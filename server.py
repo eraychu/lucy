@@ -11,7 +11,6 @@ from pathlib import Path
 from typing import Set
 from fastapi import FastAPI, File, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -21,29 +20,40 @@ from core import state_manager
 
 app = FastAPI(title="Jarvis 3D Bridge")
 
-# ---- LAN erişim kontrolü: komut/ses/dosya/mod/sohbet geçmişi uzaktan token ister ----
+# ---- Erişim kontrolü (varsayılan KORUMALI) ----
+# 1) Host başlığı bizim adresimiz olmalı (DNS rebinding).
+# 2) Tarayıcıdan gelen /api isteği Lucy'nin kendi sayfasından gelmeli (CSRF: açık herhangi bir
+#    web sayfası 127.0.0.1'e komut gönderemesin). CORS middleware bilerek YOK: tüm meşru
+#    istemciler aynı kaynaktan (same-origin) gelir.
+# 3) Uzak (LAN/Tailscale) istemci her /api ucu için token ister; yalnız PUBLIC_API açık.
 from core import api_auth  # noqa: E402
 
-PROTECTED_PATHS = ("/api/command", "/api/voice", "/api/upload", "/api/lucy/mode", "/api/chat")
+PUBLIC_API = ("/api/status",)
+
+
+def _guard_reason(path: str, client_host: str, headers, query) -> tuple[int, str]:
+    """(0, "") = izin; aksi halde (HTTP kodu, neden)."""
+    if not api_auth.host_ok(headers.get("host")):
+        return 403, "host"
+    if path.startswith("/api/") or path == "/ws":
+        if not api_auth.browser_ok(headers):
+            return 403, "kaynak"
+        if path not in PUBLIC_API and not api_auth.allowed(
+                client_host, headers.get(api_auth.HEADER), query.get("token")):
+            return 401, "token"
+    return 0, ""
 
 
 @app.middleware("http")
 async def _lan_guard(request: Request, call_next):
     path = request.url.path
-    if any(path == p or path.startswith(p + "/") for p in PROTECTED_PATHS):
-        host = request.client.host if request.client else ""
-        if not api_auth.allowed(host, request.headers.get(api_auth.HEADER),
-                                request.query_params.get("token")):
-            _phone_log.warning(f"[GÜVENLİK] yetkisiz istek reddedildi: {host} {path}")
-            return JSONResponse({"status": "error", "error": "yetkisiz"}, status_code=401)
+    host = request.client.host if request.client else ""
+    code, why = _guard_reason(path, host, request.headers, request.query_params)
+    if code:
+        _phone_log.warning(f"[GÜVENLİK] istek reddedildi ({why}): {host} {request.method} {path} "
+                           f"origin={request.headers.get('origin', '-')}")
+        return JSONResponse({"status": "error", "error": "yetkisiz"}, status_code=code)
     return await call_next(request)
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
 
 
 @app.middleware("http")
@@ -173,7 +183,16 @@ async def api_debug_health():
             "bus": {**bus.stats(), "errors": bus.errors(5)},
             "modules": modules.all_modules(),
             "voice": voice_gate.recent_log(8), "actions": actions.snapshot(),
-            "initiative": _initiative_describe(), "omni": _omni_status()}
+            "initiative": _initiative_describe(), "omni": _omni_status(),
+            "lifecycle": _lifecycle_status()}
+
+
+def _lifecycle_status() -> dict:
+    try:
+        from core import lifecycle
+        return lifecycle.status()
+    except Exception:
+        return {}
 
 
 def _omni_status() -> dict:
@@ -605,7 +624,7 @@ async def upload_file(file: UploadFile = File(...), note: str = ""):
                         {"status": "error", "error": f"Dosya çok büyük (üst sınır {MAX_UPLOAD_MB} MB)"},
                         status_code=413,
                     )
-                fh.write(chunk)
+                await asyncio.to_thread(fh.write, chunk)  # disk yazımı event loop'u bloklamasın
     except Exception as exc:
         print(f"[server] upload hatası: {exc}")
         return JSONResponse({"status": "error", "error": f"Kaydedilemedi: {exc}"}, status_code=500)
@@ -650,6 +669,11 @@ async def upload_file(file: UploadFile = File(...), note: str = ""):
 
 @app.websocket("/ws")
 async def websocket_endpoint(ws: WebSocket):
+    # WebSocket'e CORS uygulanmaz: başka sitenin sayfası ws://127.0.0.1'e bağlanabilir. Kaynağı burada kes.
+    if not (api_auth.host_ok(ws.headers.get("host")) and api_auth.browser_ok(ws.headers)):
+        _phone_log.warning(f"[GÜVENLİK] yabancı kaynaklı WS reddedildi: origin={ws.headers.get('origin', '-')}")
+        await ws.close(code=1008)
+        return
     await ws.accept()
     clients.add(ws)
     # Uzak istemci token'sızsa yalnız izleyebilir; komut/durdurma/ses kabul edilmez.

@@ -15,6 +15,9 @@
 | Kullanıcı kuralı ("sus", "konuşma") | `core/self_control.py` |
 | Veto / trip atma mekaniği | `core/veto_gate.py` |
 | Güvenlik kill switch | `core/safety_shield.py` |
+| **API erişim kapısı: Origin/Host (CSRF, WS ele geçirme, DNS rebinding) + LAN token** | `core/api_auth.py` + `server._guard_reason` |
+| Araç onay kapısı (PowerShell olumlu liste, betik/başlangıç yazımı, dış içerik sonrası yazma) | `core/brain_exec._needs_approval` + `core/brain_policy.py` |
+| Yaşam döngüsü: tek kapanış yolu + beyin süpervizörü + durum | `core/lifecycle.py` |
 | Hitap algılama ("Jarvis/Lucy" diye seslenme) | `core/addressee.py` |
 
 ## Zihin (Düşünce & Konuşma)

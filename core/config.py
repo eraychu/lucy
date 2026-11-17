@@ -54,6 +54,7 @@ SETTINGS: dict[str, Setting] = {
     "omni.interest_threshold": Setting(float, 0.6, "Bu ilginçlik skorunun üstünde kolaj VLM'e bakılır", prefs=True),
     "omni.collage_per_hour": Setting(int, 30, "Saatte en fazla kolaj VLM çağrısı", prefs=True),
     # ---- Sunucu ----
+    "server.lan": Setting(bool, True, "Telefon/LAN erişimi (kapalıysa sunucu yalnız 127.0.0.1'i dinler)", prefs=True),
     "upload.max_mb": Setting(int, 200, "Telefondan yüklenebilecek en büyük dosya (MB)"),
     "upload.dir": Setting(str, "", "Yükleme klasörü (boş = Masaüstü/Jarvis Yüklemeleri)"),
     # ---- Kendiliğinden konuşma (preferences.json ile de ayarlanabilir) ----

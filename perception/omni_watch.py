@@ -206,6 +206,11 @@ def start(on_screen_change: Callable[[dict], None] | None = None,
         _state["thread"] = th
     th.start()
     _start_audio()
+    try:
+        from core import lifecycle
+        lifecycle.register("omni", stop)  # kaydedici + yakalama döngüsü kapanışta durur
+    except Exception:
+        pass
     _log("info", "Omni-Watch başladı")
     return True
 

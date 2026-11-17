@@ -103,7 +103,10 @@ def _tailscale_ip():
 
 def log_phone_urls():
     log = get_logger("run_jarvis3d")
-    from core import api_auth
+    from core import api_auth, config as _cfg
+    if not _cfg.get("server.lan"):
+        log.info("Telefon/LAN erişimi kapalı (server.lan=false)")
+        return
     lan, ts = _lan_ip(), _tailscale_ip()
     if lan:
         log.info(f"Telefon (aynı Wi-Fi/LAN): {api_auth.phone_url(lan, PORT)}")
@@ -115,19 +118,41 @@ def start_fastapi():
     loop = asyncio.new_event_loop()
     asyncio.set_event_loop(loop)
     bind_event_loop(loop)
-    config = uvicorn.Config(app, host="0.0.0.0", port=PORT, log_level="warning")
+    from core import config as _cfg
+    # Telefon kapalıysa ağa hiç açılma; açıksa her /api ucu token ister (server._lan_guard).
+    host = "0.0.0.0" if _cfg.get("server.lan") else "127.0.0.1"
+    config = uvicorn.Config(app, host=host, port=PORT, log_level="warning")
     server = uvicorn.Server(config)
     loop.run_until_complete(server.serve())
 
 
 def start_jarvis():
-    try:
+    """Beyin süpervizörü: çökerse geri çekilerek yeniden başlatır (saatte en fazla 5);
+    vedalaşmayla ("görüşürüz") dönerse uygulamayı kapatır. Durum: /api/debug/health → lifecycle."""
+    from core import lifecycle
+
+    def _run():
         import main
         main.main()
-    except BaseException:
-        import traceback
-        print("[run_jarvis3d] Jarvis thread'i çöktü:")
-        traceback.print_exc()
+
+    outcome = lifecycle.supervise(_run)
+    if outcome in ("returned", "exit"):
+        lifecycle.request_quit(f"beyin: {outcome}")
+    elif outcome == "gave_up":
+        print("[run_jarvis3d] Beyin art arda çöktü; yeniden başlatma durdu. Ayrıntı: logs/system.log")
+
+
+def _single_instance() -> bool:
+    """Adlandırılmış Windows mutex'i: iki Lucy aynı anda açılamaz (port yoklaması yarışa açık)."""
+    try:
+        kernel32 = ctypes.windll.kernel32
+        kernel32.CreateMutexW.restype = ctypes.c_void_p
+        handle = kernel32.CreateMutexW(None, False, r"Local\LucyJarvisDesktop")
+        globals()["_INSTANCE_MUTEX"] = handle  # süreç boyunca açık kalsın
+        return kernel32.GetLastError() != 183  # ERROR_ALREADY_EXISTS
+    except Exception:
+        _swallowed()
+        return True
 
 
 class _POINT(ctypes.Structure):
@@ -1228,6 +1253,9 @@ class DesktopPetWindow(QMainWindow):
 
 
 if __name__ == "__main__":
+    if not _single_instance():
+        print("[HATA] Lucy zaten açık.")
+        sys.exit(1)
     if _port_busy():
         get_logger("run_jarvis3d").critical(f"Port {PORT} dolu: Jarvis zaten açık.")
         print(f"\n[HATA] Port {PORT} dolu. Eski pencereyi kapatıp tekrar aç.")
@@ -1237,6 +1265,13 @@ if __name__ == "__main__":
     threading.Thread(target=start_jarvis, daemon=True).start()
 
     qt_app = QApplication(sys.argv)
+    from core import lifecycle as _lifecycle
+    from PySide6.QtCore import QMetaObject
+    # Tek kapanış yolu: pencere kapanınca / vedalaşınca / Ctrl+C → kayıtlı durdurucular (≤3 sn).
+    _lifecycle.set_quit_callback(lambda: QMetaObject.invokeMethod(qt_app, "quit", Qt.QueuedConnection))
+    qt_app.aboutToQuit.connect(lambda: _lifecycle.shutdown(timeout=3.0))
+    import signal as _signal
+    _signal.signal(_signal.SIGINT, lambda *_a: _lifecycle.request_quit("Ctrl+C"))
     win = DesktopPetWindow()
     win.show()
     print(f"[run_jarvis3d] Hazır — Lucy masaüstünde ({GENISLIK}x{YUKSEKLIK}). Çıkmak için Ctrl+C.")

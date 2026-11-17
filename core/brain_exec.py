@@ -7,14 +7,18 @@ import time
 from core.jarvis_log import swallowed as _swallowed
 from core.brain_policy import (
     AUTONOMOUS_TOOLS,
+    AUTOSTART_PATH_PARTS,
     CRITICAL_BROWSER_PATTERNS,
     CRITICAL_CLICK_WORDS,
     CRITICAL_POWERSHELL_PATTERNS,
     DESTRUCTIVE_TYPE_PATTERNS,
+    EXECUTABLE_EXTS,
     MAX_TOOL_RESULT_CHARS,
+    RISKY_AFTER_UNTRUSTED,
     ROUTINE_GUI_TOOLS,
     SENSITIVE_WINDOW_KEYWORDS,
     STATE_CHANGING_TOOLS,
+    UNTRUSTED_SOURCE_TOOLS,
 )
 from core.brain_util import (
     _REPEAT_GUARD_LIMIT,
@@ -38,6 +42,7 @@ from tools.local import (
     clipboard_set,
     edit_file,
     get_active_context,
+    is_safe_readonly_powershell,
     list_dir,
     media_control,
     open_target,
@@ -54,17 +59,26 @@ from tools.web import search_web_live
 
 class ToolExecutorMixin:
     def _needs_approval(self, tool_name, arguments=None):
+        args = arguments if isinstance(arguments, dict) else {}
+        # Bu turda web/ekran/dosya içeriği okunduysa yazma/zamanlama/kod araçları onaysız çalışmaz.
+        if tool_name in RISKY_AFTER_UNTRUSTED and getattr(self, "_turn_untrusted", False):
+            return True
+        if tool_name in ("write_file", "edit_file"):
+            p = str(args.get("path") or args.get("file_path") or "").casefold().replace("/", "\\")
+            if p.endswith(EXECUTABLE_EXTS) or any(part in p for part in AUTOSTART_PATH_PARTS):
+                return True
         if tool_name in AUTONOMOUS_TOOLS:
             return False
-
-        args = arguments or {}
         if tool_name in ("browser_click", "browser_type"):
             blob = _norm_tr(json.dumps(args, ensure_ascii=False))
             return any(pat in blob for pat in CRITICAL_BROWSER_PATTERNS)
 
         if tool_name == "run_powershell":
-            cmd_low = _norm_tr(str(args.get("command", "")))
-            return any(pat in cmd_low for pat in CRITICAL_POWERSHELL_PATTERNS)
+            # OLUMLU liste: yalnız salt-okur komutlar onaysız. Kara liste (substring) atlatılabiliyordu.
+            cmd = str(args.get("command", ""))
+            cmd_low = _norm_tr(cmd)
+            return (not is_safe_readonly_powershell(cmd)
+                    or any(pat in cmd_low for pat in CRITICAL_POWERSHELL_PATTERNS))
 
         if tool_name in ROUTINE_GUI_TOOLS:
             if tool_name == "press":
@@ -200,7 +214,10 @@ class ToolExecutorMixin:
         if _is_esc_pressed():
             return "ACİL DURDURMA (ESC): İşlem kullanıcı tarafından iptal edildi."
 
-        if self._needs_approval(name, arguments):
+        _needs = self._needs_approval(name, arguments)
+        if name in UNTRUSTED_SOURCE_TOOLS:
+            self._turn_untrusted = True  # sonraki riskli araçlar bu tur onay ister
+        if _needs:
             approved = (
                 on_approval(name, arguments)
                 if on_approval is not None

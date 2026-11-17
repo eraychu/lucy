@@ -1400,8 +1400,11 @@ def main():
         print("[UYARI] Turn-based sesli mod kaldırıldı; normal sesli mod açılıyor.")
 
     jarvis = Jarvis()
-    from core import modules
+    from core import lifecycle, modules
     modules.load_builtin()  # olay abonelikleri (iç ses, izleme, etkileşim tepkisi)
+    # Pencere kapanınca (daemon thread öldürülmeden önce) aynı temizlik çalışsın.
+    lifecycle.register("modules", modules.shutdown_all)
+    lifecycle.register("brain", jarvis.close)
 
     try:
         if mode == "text":

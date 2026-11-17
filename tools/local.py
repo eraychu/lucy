@@ -103,7 +103,9 @@ DANGEROUS_PS_TOKENS = (
     ";", "&&", "||", ">", ">>", "`", "$(", "remove-", "del ", "erase ",
     "rm ", "rmdir", "set-content", "out-file", "add-content", "new-item",
     "rename-item", "move-item", "copy-item", "stop-process", "kill ",
-    "stop-service", "restart-", "shutdown", "format-", "invoke-expression",
+    "stop-service", "restart-", "shutdown", "format-volume", "format-disk", "invoke-expression",
+    # Metot çağrısı / .NET tipi / splat / çağrı operatörü: `$_.Delete()`, `[IO.File]::...`, `& x.exe`
+    "(", "[", "@", "&",
     "iex", "invoke-webrequest", "iwr", "curl ", "wget ", "start-process",
     "reg ", "set-item", "clear-content",
 )

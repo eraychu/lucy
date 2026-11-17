@@ -48,3 +48,10 @@ tools/*.png
 
 # LAN API token (gizli)
 data/api_token.txt
+
+# Kilo Code çalışma kopyaları (tam proje kopyası; grep/refactor'ları ikiye katlar)
+.kilo/worktrees/
+
+# Kullanıcıya özel / model üretimi kayıtlar (çalışma zamanında yazılır; dosya yoksa boş başlar)
+data/custom_skills.json
+data/synthesized_tools.json

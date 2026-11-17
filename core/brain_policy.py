@@ -12,11 +12,27 @@ AUTONOMOUS_TOOLS = {
     "read_file", "write_file", "edit_file", "get_active_context", "clipboard_get", "clipboard_set",
     "media_control", "screen_click", "open_target", "open_youtube_latest", "browser_open", "browser_state", "browser_scroll",
     "browser_back", "browser_close",
-    "start_background_task", "list_background_tasks", "cancel_background_task",
+    "list_background_tasks", "cancel_background_task",
     "schedule_job", "list_scheduled_jobs", "cancel_scheduled_job",
     "watch_context", "start_video_commentary", "stop_video_commentary",
     "set_behavior_mode",
 }
+
+# start_background_task = model yazdığı Python kodunu çalıştırır → her zaman onay (otonom DEĞİL).
+
+# Dış (güvenilmez) içerik getiren araçlar: web, tarayıcı, dosya, pano, ekran. Bunlardan biri bu turda
+# çalıştıysa metin içine gömülü talimat (prompt injection) olabilir; aşağıdaki araçlar o tur onay ister.
+UNTRUSTED_SOURCE_TOOLS = {
+    "web_search", "browser_open", "browser_state", "browser_scroll", "read_file", "clipboard_get",
+    "see", "see_screen", "read_text", "screenshot", "watch_context",
+}
+RISKY_AFTER_UNTRUSTED = {"write_file", "edit_file", "schedule_job", "start_background_task"}
+
+# Çalıştırılabilir/otomatik başlayan dosyalara yazmak her zaman onay ister.
+EXECUTABLE_EXTS = (".ps1", ".psm1", ".py", ".pyw", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".hta",
+                   ".lnk", ".reg", ".scr", ".com", ".url")
+AUTOSTART_PATH_PARTS = (r"\startup", "start menu", r"\appdata\roaming\microsoft\windows")
+
 
 # Sohbet (araçsız) modundayken bile, bekleyen iş/hatırlatma varken yönetilebilen güvenli araç alt kümesi.
 MANAGE_TOOL_NAMES = {

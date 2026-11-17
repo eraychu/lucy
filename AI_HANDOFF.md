@@ -1,7 +1,7 @@
 # 🤝 AI_HANDOFF — Kilo Code ↔ Claude Desktop Nöbet Değişimi
 
 > Proje: Lucy (Nihai Yaşayan AI Companion)
-> Son güncelleme: 2026-11-17 gece (Claude: Omni-Watch algı katmanı; B.4 hâlâ açık, sıra Kilo'da)
+> Son güncelleme: 2026-11-18 (Claude: Faz 8 Dalga 1-2 güvenlik + dayanıklılık; B.4 hâlâ açık)
 > Protokol: Bu dosya her kod değişikliğinden sonra güncellenir. Devralan AI (Kilo Code veya Claude Desktop) önce bu dosyayı, ARCHITECTURE.md ve MODULE_MAP.md'yi okur.
 
 ---
@@ -117,6 +117,27 @@ atlanma nedeni); `system.log` → `omni` kategorisi. Ayar: `omni.interest_thresh
 **Phase C/D notu:** `perception/` artık gerçek Algı organı; `core/screen_watcher.py`, `tools/video.py` (izleme),
 `tools/video_audio.py` taşınırken Omni'nin kullandığı `_grab_screen`, `_thumb`, `_own_window_active`,
 `compute_frame_diff`, `record_change` ve `video._auto["recorder"]` paylaşımı korunmalı.
+
+### Claude oturumu — Faz 8 / Dalga 1-2: güvenlik + dayanıklılık ✅
+
+Genel inceleme planı: `~/.claude/plans/nerde-kalm-t-k-lively-gizmo.md` (Dalga 1-6). Bu turda Dalga 1 + Dalga 2'nin 1, 2, 4, 5. maddeleri.
+
+| Konu | Ne değişti |
+|:---|:---|
+| **CSRF / WS ele geçirme** | Tarayıcıda açık HERHANGİ bir site 127.0.0.1:8765'e komut gönderebiliyordu (CORS `*` + localhost muafiyeti). Artık `/api/*` ve `/ws` için Origin/Sec-Fetch-Site aynı kaynak olmalı, Host bizim adresimiz olmalı (`api_auth.browser_ok/host_ok`). CORS middleware kaldırıldı. |
+| **Varsayılan korumalı** | Uzak istemci her `/api` ucunda token ister (yalnız `PUBLIC_API=("/api/status",)` açık). Telefon için `frontend/js/auth.js` kendi kaynağımıza giden `/api` fetch'lerine token ekler. |
+| **Bind** | `server.lan` ayarı (prefs, varsayılan AÇIK — telefon kullanılıyor). Kapalıysa yalnız 127.0.0.1. |
+| **PowerShell** | Kara liste yerine olumlu liste: `is_safe_readonly_powershell` dışı her komut onay ister; `(`, `[`, `@`, `&` engelli. |
+| **Yazma / kod** | Betik uzantıları (.ps1/.py/.vbs/.lnk…) ve Başlangıç klasörü onay ister. `start_background_task` (model kodu çalıştırır) otonom değil. Web/ekran/dosya/pano okunan turda (`_turn_untrusted`) yazma/zamanlama/kod onay ister. |
+| **Süpervizör** | `run_jarvis3d.start_jarvis` → `lifecycle.supervise`: çökerse 2→60 sn geri çekilmeyle yeniden başlatır, saatte >5 çökmede bırakır; vedalaşmada ("görüşürüz") uygulamayı kapatır (eskiden pencere beyinsiz kalıyordu). debugPanel "Sağlık" → `beyin:` satırı. |
+| **Kapanış** | Qt `aboutToQuit` + Ctrl+C → `lifecycle.shutdown(3 sn)`; kayıtlı: omni, modules, brain. |
+| **Tek örnek** | `Local\LucyJarvisDesktop` mutex (port yoklaması yarışa açıktı). |
+| **Küçük** | `brain._safe_tool_args` (bozuk araç JSON'u turu düşürüyordu), upload yazımı `asyncio.to_thread`. |
+| **Hijyen** | `.kilo/worktrees/` ignore; `data/custom_skills.json` + `data/synthesized_tools.json` git'ten çıkarıldı (diskte duruyor). |
+
+**Test:** `tests/security_resilience_test.py` 46/46 (TestClient davranış testleri); `python tests/run_all.py` → **33/33**.
+**Kilo için not:** yeni `/api` ucu eklerken bir şey yapmana gerek yok (varsayılan korumalı); uzaktan token'sız açık olmalıysa `server.PUBLIC_API`'ye ekle. Yeni uzun ömürlü thread/kaynak → `lifecycle.register(ad, durdurucu)`.
+**Sıradaki (plan):** Dalga 2.3 thread kaydı + kalp atışı, 2.6 tek ekran algısı girişi; Dalga 3 gecikme ölçümü + prompt sırası + token bütçesi.
 
 ### Altyapı / Dosyalar
 

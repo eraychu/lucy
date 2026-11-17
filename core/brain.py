@@ -298,6 +298,15 @@ def _voice_short(text: str, limit: int = 260) -> str:
     return _trim_to_sentence(out) if out and not out.endswith((".", "!", "?")) else out
 
 
+
+def _safe_tool_args(raw) -> dict:
+    """Model'in araç argümanı JSON'u bozuksa turu düşürme: boş sözlük (onay kapısı yine çalışır)."""
+    try:
+        val = json.loads(raw or "{}")
+        return val if isinstance(val, dict) else {}
+    except (ValueError, TypeError):
+        return {}
+
 class Jarvis(ToolExecutorMixin):
     @property
     def _agent_task_id(self):
@@ -801,6 +810,7 @@ class Jarvis(ToolExecutorMixin):
 
         if not _is_esc_pressed():
             _clear_stale_mcp_cancel()
+        self._turn_untrusted = False  # dış içerik bayrağı tur başına (bkz. brain_exec._needs_approval)
 
         try:
             from core import latency as _lat
@@ -1169,7 +1179,7 @@ class Jarvis(ToolExecutorMixin):
                 can_parallel = (
                     len(batch) > 1
                     and (tool_call_count + len(batch)) <= MAX_TOOL_CALLS
-                    and all(not self._needs_approval(tc.function.name, json.loads(tc.function.arguments or "{}") if (tc.function.arguments or "").strip().startswith("{") else {}) for tc in batch)
+                    and all(not self._needs_approval(tc.function.name, _safe_tool_args(tc.function.arguments)) for tc in batch)
                 )
                 if can_parallel:
                     tool_call_count += len(batch)
