@@ -1,17 +1,22 @@
 # 🤝 AI_HANDOFF — Kilo Code ↔ Claude Desktop Nöbet Değişimi
 
 > Proje: Lucy (Nihai Yaşayan AI Companion)
-> Son güncelleme: 2026-11-17 20:00 TRT (B.4 Claude'a devredildi)
+> Son güncelleme: 2026-11-17 akşam (Claude: canlı oturum düzeltmeleri; B.4 hâlâ açık, sıra Kilo'da)
 > Protokol: Bu dosya her kod değişikliğinden sonra güncellenir. Devralan AI (Kilo Code veya Claude Desktop) önce bu dosyayı, ARCHITECTURE.md ve MODULE_MAP.md'yi okur.
 
 ---
 
 ## 1. 📌 ŞU ANKİ AKTİF FAZ VE DURUM
 
-**Faz 1 — Anatomik Yeniden Yapılandırma: %60 tamam. B.4 Claude'a devredildi.**
+**Faz 1 — Anatomik Yeniden Yapılandırma: %60 tamam. B.4 AÇIK (Claude bu oturumda canlı hatalara öncelik verdi; sıradaki ajan alabilir).**
+
+> ⚠️ **Phase E notu:** "Otonom kalp atışı" hedefi büyük ölçüde `core/mind/initiative.py` ile karşılandı
+> (etkinlik algısı + sıkılma + rica → tetik güdümlü konuşma/gezinme/kıpırdanma/laf atma). Phase E bunun
+> ÜZERİNE kurulmalı; ikinci bir zamanlayıcı/otonomi sistemi yazılmamalı. `HEARTBEAT_TICK`/`AUTONOMOUS_IMPULSE`
+> olayları kullanılacaksa `initiative.tick()` içinden yayınlanabilir.
 
 - **Phase A (Nervous System)** ✅ TAMAM
-- **Phase B (main.py decouple)** 🔄 KISMİ: B.1 ✅, B.2 ✅, B.3 ✅, **B.4 → Claude'a devredildi** (plan aşağıda)
+- **Phase B (main.py decouple)** 🔄 KISMİ: B.1 ✅, B.2 ✅, B.3 ✅, **B.4 açık** (plan aşağıda; main.py'de `_awaiting_answer`, `reason_not_for_jarvis` kullanımı ve fidget kaydı korunmalı)
 - **Phase C (run_jarvis3d.py decouple)** ⏳ Beklemede
 - **Phase D (organ migration: soul/body/action dizinleri)** ⏳ Beklemede.
 - **Phase E (autonomous heartbeat)** ⏳ Beklemede.
@@ -62,6 +67,36 @@
 | Kilo Code | `mind/answer_detector.py` ⚠️ ORPHAN | `awaiting_answer`, `ANSWER_WINDOW_SEC` — **main.py tarafından import edilmiyor.** **SİL.** |
 | Kilo Code | `mind/dialog_loop.py` ❌ | **HİÇ OLUŞTURULMADI.** Asıl iş burada. |
 | Kilo Code | main.py 1416 satır | `run_voice_mode` (649-1377), `run_text_mode` (320-538) ve 10+ yardımcı fonksiyon hâlâ main.py içinde. |
+
+### Claude oturumu — 2026-11-17 akşam (canlı oturum hataları) ✅
+
+Kullanıcının canlı denemesinde (17:06–17:13 logları) bulunan hatalar düzeltildi. Kilo'nun
+commit edilmemiş Phase A + B.1–B.3 işi ayrı commit olarak kaydedildi (`0453e2c`), dokunulmadı.
+**B.4'e bu oturumda başlanmadı — hâlâ açık (aşağıdaki Bölüm 3 planı geçerli).**
+
+| Commit | Ne | Dosyalar |
+|:---|:---|:---|
+| `5c77acb` | Dokunma her zaman sesli tepki (VoiceGate `reactive`), Qt dürtme/sallama da tetikler; hitap filtresi ("Pfff,", "Alkış," yutuluyordu); bayat iniş zamanlayıcısı; sohbete tekrar-etme listesi; kulaklık sorusu kaydedilir | `core/mind/voice_gate.py`, `core/interaction_react.py`, `server.py`, `core/addressee.py`, `run_jarvis3d.py`, `core/brain.py`, `main.py` |
+| `02c2f32` | **İnisiyatif motoru** `core/mind/initiative.py`: katı sessiz mod KALDIRILDI. Etkinlik (pencere/tam ekran/ses/girdi) + sıkılma + kullanıcı ricası → konuşma/gezinme/kıpırdanma/laf atma; rastgele/sabit zamanlayıcı yok, yalnız tetiklerde | `core/mind/initiative.py` (yeni), `core/inner_monologue.py`, `core/watch_react.py`, `core/jealousy_guard.py`, `core/self_control.py`, `core/state_manager.py` (`restraint`, `set_restraint`, `can()` süre hatası), `core/state_schema.py` (lucy_state v3), `run_jarvis3d.py` (`_initiative_roam`) |
+| `adf309a` | **Duyguya bağlı jest** `core/mind/gesture.py`: LLM `[anim]` yalnız öneri; secde/takla/dans yalnız yerinde ya da istenince, 20 sn aralık | `core/mind/gesture.py` (yeni), `core/brain.py` (`_wrap_directives`, `DIRECTIVE_INSTRUCTION`), `core/lucy_presence.py`, `frontend/js/avatar.js` (Bashful/nod/greet), `main.py` (fidget kaydı) |
+| `106e40a` | Testler yeni sözleşmeye; hitap ince ayarı (iyelikli hitap yalnız virgülle) | `tests/*`, `core/addressee.py` |
+| `8d53370` | **Fare takibi**: pencere dışında da çalışır, ~30° baş+boyun, hareketsizlikte ortalanır | `run_jarvis3d.py` (`_push_cursor`), `frontend/js/vrm/gazeController.js`, `frontend/js/vrm/animationManager.js` (`applyGazeHead`), `frontend/js/avatar.js`, `tools/gaze_probe.py` |
+| `8ec78ad` | **Pencereye oturma** eylemi (ses/LLM) + `ActionLedger.fail` + bilinç bloğunda "yapamadığın eylemler" | `core/pet_windows.py` (`choose_seat_window`), `run_jarvis3d.py` (`_sit_on_window`, op `sit_on_window`), `jarvis_bridge.py`, `core/mind/action_ledger.py`, `core/nervous_system/consciousness.py` (1 blok), `core/self_control.py`, `core/lucy_presence.py`, `core/mind/gesture.py`, `tests/live_session_fixes_test.py` |
+
+**Kilitli çekirdek notu (Bölüm 5):** Kullanıcı onayıyla bu oturumda şu "kilitli" dosyalar değişti:
+`frontend/js/vrm/gazeController.js`, `run_jarvis3d.py`, `core/mind/voice_gate.py`, `core/brain.py`,
+`main.py` (yalnız fidget kaydı + daha önceki commit'ler). Phase C/B.4 planlarken bu değişiklikleri koru:
+`_push_cursor` (QCursor, ±8), `_initiative_roam`, `_sit_on_window`, `_record_pose_if_settled`.
+
+**Yeni otoriteler (MODULE_MAP'e eklenmeli):**
+- Kendiliğinden davranış kararı → `core/mind/initiative.py` (`allows_speech`, `allows_motion`, `tick`, `restrain/release`)
+- Jest seçimi → `core/mind/gesture.py` (`choose`, `idle_fidget`)
+- "sus/yorum yapma" → artık bayrak değil `initiative.restrain`; `modes.quiet_mode` KULLANILMIYOR
+
+**Test durumu:** `python tests/run_all.py` → **31/31 yeşil** (görsel test dahil, sunucu açıkken).
+**Canlı (Qt) deneme YAPILMADI:** dürtme tepkisi, inisiyatif kararları, pencereye oturma ve fare takibi
+yalnız birim testleri + headless tarayıcıda doğrulandı. Sıradaki canlı denemede bakılacaklar:
+debugPanel "Sağlık" kutusu → `inisiyatif:` satırı ve `SÖYLEDİ/SUSTU` kararları; `system.log` → `initiative`, `gesture`, `gaze` kategorileri.
 
 ### Altyapı / Dosyalar
 
