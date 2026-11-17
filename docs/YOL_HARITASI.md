@@ -61,18 +61,40 @@ Ayrı kalanlar (birleştirilmez, tek kapıdan beslenir): `mood.py` (duygu motoru
 Efor: S küçük, M orta, L büyük. Çıkış kriteri karşılanmadan sonraki faza geçilmez.
 
 ### Faz 0 — Güvenlik ağı (S–M, davranış değişmez)
-- [ ] `.gitignore` tamamla; `git init` + `baseline-v0` etiketi.
-- [ ] `tests/run_all.py`: tüm testleri tek komutla çalıştır, özet + çıkış kodu.
-- [ ] Mevcut test sonuçlarını baseline olarak kaydet (`docs/BASELINE.md`).
-- [ ] `pet_visual_test.py`'ye senaryo: `ledge_sitting` + `speaking` + jest →
+- [x] `.gitignore` tamamla; `git init` + `baseline-v0` etiketi.
+- [x] `tests/run_all.py`: tüm testleri tek komutla çalıştır, özet + çıkış kodu.
+- [x] Mevcut test sonuçlarını baseline olarak kaydet (`docs/BASELINE.md`).
+- [x] `pet_visual_test.py`'ye senaryo: `ledge_sitting` + `speaking` + jest →
       poz `ledge_sitting` kalmalı. (Bugün beklenen: hatayı yakalaması.)
-- [ ] Poz izi (`pose_trace`): Python + JS, `kaynak | eski → yeni | neden`.
-- [ ] `_swallowed` sayacı debugPanel'de görünür.
-- [ ] Güvenli temizlik: yedek sonrası yalnız Chromium `Cache` + `Crashpad/*.dmp`.
+- [x] Poz izi (`pose_trace`): Python + JS, `kaynak | eski → yeni | neden`.
+- [x] `_swallowed` sayacı debugPanel'de görünür.
+- [x] Güvenli temizlik: yedek sonrası yalnız Chromium `Cache` + `Crashpad/*.dmp`.
+
+**Kanıt (2026-11-17):** poz izi oturma bozulmasının iki yolunu gösterdi:
+`ws:lucy_state | ledge_sitting -> sitting` (durum mesajı `sitting` ledge'i düşürüyor) ve
+`ws:pose | sitting -> standing` (korumasız `{type:'pose'}` Lucy'yi kaldırıyor).
+Konuşma, jest ve `lucy_state standing` korumalı. Baseline: 22/23 (`agents_test` kırmızı).
 
 **Çıkış:** Tek komutla test, git baseline, oturma hatasının yolu logda kanıtlı.
 
-### Faz 1 — Kanıtlı küçük düzeltmeler (S, her biri ayrı commit)
+### Faz 1 — PostureMachine + alt/üst vücut ayrımı (M–L)
+- [ ] Saf Python durum makinesi + birim test. Durumlar: STAND, WALK, SIT_LEDGE,
+      SIT, LIE, SLEEP, SULK, GRABBED, FALLING, LANDING.
+      Öncelik: kullanıcı > fiziksel temas > kural > otonom > konuşma.
+- [ ] Gölge mod → sapma 0 → frontend yalnız `posture` olayını dinler.
+- [ ] Kaldırılanlar: `state_manager.pose` yayını, `self_state.pose` yazarları,
+      korumasız `handle('pose')`, 5 kopya "oturuyor muyum?" kontrolü,
+      3 farklı "oturma pozları" kümesi.
+- [ ] Üst vücut (`speaking`/`gesturing`/`headpat`) yalnız UpperOverlay; BasePosture'a dokunamaz.
+- [ ] `lucy_state` `sitting` ↔ `ledge_sitting` düşürmesi ve korumasız `{type:'pose'}` (Faz 0 kanıtı).
+- [ ] Ledge drop tek alan + 20 px histerezis kilidi (`_ledge_drop` / `_sitting["drop"]` / `_ledge_seat_drop_px`).
+- [ ] `posture_contract_test.py` grep testleri → davranış testleri.
+
+**Çıkış:** Otururken konuşma/dürtme/okşama/mod değiştirme/reload senaryolarında poz kaymıyor.
+
+### Faz 2 — Kanıtlı küçük düzeltmeler + TurnPipeline iskeleti (S–M, her biri ayrı commit)
+- [ ] `core/turn/pipeline.py`: `fast_lane.classify()` turda bir kez; Chat Lane'de router/critic/
+      recovery/repair_loop/veto_gate hiç import edilmez; Tool Lane yalnız açık masaüstü görevi.
 - [ ] `router.py`: `max_retries=0`, toplam süre sınırı, düşerse yerel rota.
 - [ ] Literal örnek kalıpların kaldırılması: `brain.BASE_SYSTEM_PROMPT`
       ("canım/yakışıklı/kuzum", "Hıh, sanki..."), `mood.prompt_line`
@@ -84,19 +106,6 @@ Efor: S küçük, M orta, L büyük. Çıkış kriteri karşılanmadan sonraki f
 - [ ] Bozuk turn-based mod devre dışı.
 
 **Çıkış:** Sohbette router kaynaklı gecikme < 1,5 sn; yetkisiz LAN komutu reddediliyor.
-
-### Faz 2 — PostureMachine (M–L)
-- [ ] Saf Python durum makinesi + birim test. Durumlar: STAND, WALK, SIT_LEDGE,
-      SIT, LIE, SLEEP, SULK, GRABBED, FALLING, LANDING.
-      Öncelik: kullanıcı > fiziksel temas > kural > otonom > konuşma.
-- [ ] Gölge mod → sapma 0 → frontend yalnız `posture` olayını dinler.
-- [ ] Kaldırılanlar: `state_manager.pose` yayını, `self_state.pose` yazarları,
-      korumasız `handle('pose')`, 5 kopya "oturuyor muyum?" kontrolü,
-      3 farklı "oturma pozları" kümesi.
-- [ ] Ledge drop tek alan (`_ledge_drop` / `_sitting["drop"]` / `_ledge_seat_drop_px`).
-- [ ] `posture_contract_test.py` grep testleri → davranış testleri.
-
-**Çıkış:** Otururken konuşma/dürtme/okşama/mod değiştirme/reload senaryolarında poz kaymıyor.
 
 ### Faz 3 — Olay yolu + modül sözleşmesi (M)
 - [ ] Tipli süreç içi `bus` ve tek hata kanalı (`_swallowed` yerine raporlanan hata).
@@ -161,4 +170,7 @@ Her özellik eklenmeden önce yazılı cevap verir:
 
 ## Durum
 
-- Faz 0: başladı (plan, `.gitignore`, `tests/run_all.py`).
+- Faz 0: **tamam** (`faz0-tamam`). Git deposu `Jarvis/` içinde; testler sistem Python ile
+  (`python tests/run_all.py`). `pet_visual_test` için `playwright install chromium` gerekli.
+- Sıra değişti: PostureMachine artık Faz 1, küçük düzeltmeler + TurnPipeline Faz 2.
+- Sıradaki: Faz 1 — PostureMachine (gölge mod).
