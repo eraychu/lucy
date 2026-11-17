@@ -44,6 +44,8 @@ SETTINGS: dict[str, Setting] = {
     "metrics.daily_token_budget": Setting(int, 0, "Günlük token bütçesi (0 = sınırsız)", env="JARVIS_DAILY_TOKEN_BUDGET"),
     "prompt.dynamic_budget_chars": Setting(int, 9000, "Dinamik bağlam (bellek, bilinç, görevler…) üst sınırı (karakter)"),
     "prompt.section_cap_chars": Setting(int, 3000, "Tek dinamik bölüm üst sınırı (karakter)"),
+    "memory.retention_days": Setting(int, 180, "Özetlenmiş ham sohbet mesajları kaç gün saklanır (0 = sınırsız)", prefs=True),
+    "memory.clipboard_retention_days": Setting(int, 7, "Pano geçmişi kaç gün saklanır (0 = sınırsız)", prefs=True),
     # ---- Görme ----
     "vision.fast_model": Setting(str, "qwen/qwen3-vl-8b-instruct", "Hızlı görme modeli", env="JARVIS_FAST_VISION_MODEL"),
     "vision.screen_model": Setting(str, "google/gemini-3.5-flash-lite", "Ekran görme modeli", env="JARVIS_SCREEN_VISION_MODEL"),

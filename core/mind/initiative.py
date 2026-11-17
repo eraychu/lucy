@@ -37,6 +37,11 @@ ACTIVITY_PATTERNS: list[tuple[str, re.Pattern]] = [
                              r"notion|obsidian|figma|blender|unity|unreal|photoshop|premiere|cursor", re.I)),
     ("geziniyor", re.compile(r"chrome|edge|firefox|opera|brave|explorer|dosya gezgini", re.I)),
 ]
+GAME_RE = re.compile(
+    r"valorant|league of legends|counter-strike|\bcs2\b|dota ?2|minecraft|fortnite|roblox|"
+    r"grand theft auto|\bgta\b|genshin|apex legends|overwatch|elden ring|rocket league|pubg|"
+    r"call of duty|warzone|rainbow six|ea sports fc|\bfifa\b|euro truck|the sims|terraria|"
+    r"hollow knight|cyberpunk 2077|red dead|baldur's gate|steam big picture", re.I)
 # Kullanıcının bu etkinlikte bölünebilirliği (0 = asla, 1 = tamamen serbest).
 INTERRUPTIBILITY = {
     "görüşme": 0.0, "oyun": 0.1, "izliyor": 0.3, "odaklı_iş": 0.35,
@@ -169,6 +174,10 @@ def classify(title: str, idle_sec: float, audio: float, fullscreen: bool, since_
     for name, rx in ACTIVITY_PATTERNS[:1]:  # görüşme her şeyden önce
         if rx.search(title):
             return name
+    # Bilinen oyunlar: oyunların neredeyse hepsi ses çıkarır; aşağıdaki "tam ekran + ses = izliyor"
+    # kuralı onları yanlışlıkla izliyor (bölünebilirlik 0.3) sayıyordu (eval: activity suite).
+    if GAME_RE.search(title):
+        return "oyun"
     media = ACTIVITY_PATTERNS[1][1].search(title)
     if media or (fullscreen and audio >= AUDIO_ON and not ACTIVITY_PATTERNS[2][1].search(title)):
         return "izliyor"

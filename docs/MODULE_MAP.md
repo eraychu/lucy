@@ -21,6 +21,10 @@
 | **Uçtan uca gecikme (konuşma sonu → ilk ses), p50/p95** | `core/latency.py` (+ `listener.listen_once`, `speaker._play_wav_bytes`, `brain.ask`) |
 | Prompt sırası + dinamik bağlam bütçesi | `core/brain.py` (`_fit_budget`, `_sanitize_history`, `_ask_impl` mesaj dizilimi) |
 | LLM zaman aşımları (amaç başına, akış ilk parça) + akış usage | `core/llm_gateway.py` (`PURPOSE_TIMEOUT`, `_stream_timeout`) |
+| Beyin yardımcıları: bağlam bütçesi, prompt sürümü (`prompt_v`), güvenli araç argümanı | `core/brain_prompt.py` |
+| Bellek geri çağırma (Türkçe kök `stem_tr`, arka plan embedding senkronu, devam sorusu bağlamı) | `memory/retrieval.py` |
+| Saklama süresi + "her şeyi unut" (iki adımlı onay) | `memory/retention.py` (komut: `core/self_control.apply` başında) |
+| **Değerlendirme seti** (çevrimdışı: hitap/etkinlik/bellek/unutma; `--live`: görev/bellek kullanımı/üslup hakemi) | `tools/eval.py` → `logs/eval/` |
 | Hitap algılama ("Jarvis/Lucy" diye seslenme) | `core/addressee.py` |
 
 ## Zihin (Düşünce & Konuşma)

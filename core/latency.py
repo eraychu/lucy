@@ -91,6 +91,13 @@ def mark_once(name: str) -> None:
             _flush_locked()
 
 
+def annotate(**kw) -> None:
+    """Tur kaydına etiket ekle (ör. prompt_v, model). Açık tur yoksa yok sayılır."""
+    with _LOCK:
+        if _t0 is not None:
+            _meta.update({k: v for k, v in kw.items() if v is not None})
+
+
 def record(name: str, ms: float) -> None:
     """`<name>_ms` = açık süre (ms)."""
     with _LOCK:

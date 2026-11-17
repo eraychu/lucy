@@ -34,6 +34,9 @@ from core.self_awareness import (
 from memory.database import initialize, save_message, get_history, get_latest_message_id
 from memory.learner import learn_from_message
 from memory.retrieval import format_memory_context
+from core.brain_prompt import (  # noqa: F401 — yeniden dışa verilir
+    _fit_budget, _lat_mark, _note_prompt_version, _safe_tool_args, prompt_version,
+)
 from memory.sessions import format_session_context, summarize_pending
 from tools.browser import (
     browser_back,
@@ -220,30 +223,6 @@ def _sanitize_history(history):
     return cleaned
 
 
-def _fit_budget(sections, budget, section_cap, protect=()):
-    """Dinamik bağlam bütçesi: tek bölüm `section_cap`'i, toplam `budget`'ı aşmasın.
-
-    Bölüm atılmaz, kuyruğu kısaltılır (en uzundan başlayarak); `protect` içindekilere ve kısa
-    bölümlere (≤400) dokunulmaz. Dönüş: (bölümler, kısaltılan bölüm sayısı).
-    """
-    keep = set(protect)
-    out = [s if (s in keep or len(s) <= section_cap) else s[:section_cap] + " …(kısaltıldı)" for s in sections]
-    trimmed = sum(1 for a, b in zip(sections, out) if a is not b)
-    total = sum(len(s) for s in out)
-    guard = 0
-    while total > budget and guard < 50:
-        guard += 1
-        cands = [(len(s), i) for i, s in enumerate(out) if s not in keep and len(s) > 400]
-        if not cands:
-            break
-        ln, i = max(cands)
-        new_len = max(400, ln - (total - budget))
-        out[i] = out[i][:new_len] + " …(kısaltıldı)"
-        trimmed += 1
-        total = sum(len(s) for s in out)
-    return out, trimmed
-
-
 def _clear_stale_mcp_cancel():
     cancel_file = Path(tempfile.gettempdir()) / "opencode-cu.cancelled"
     if cancel_file.is_file():
@@ -330,20 +309,6 @@ def _voice_short(text: str, limit: int = 260) -> str:
 
 
 
-def _lat_mark(name: str) -> None:
-    try:
-        from core import latency
-        latency.mark_once(name)
-    except Exception:
-        _swallowed()
-
-def _safe_tool_args(raw) -> dict:
-    """Model'in araç argümanı JSON'u bozuksa turu düşürme: boş sözlük (onay kapısı yine çalışır)."""
-    try:
-        val = json.loads(raw or "{}")
-        return val if isinstance(val, dict) else {}
-    except (ValueError, TypeError):
-        return {}
 
 class Jarvis(ToolExecutorMixin):
     @property
@@ -920,9 +885,12 @@ class Jarvis(ToolExecutorMixin):
         _set_status("Düşünüyorum")
         from core.turn import plan_turn
 
+        _prev_user = next((str(m.get("content") or "") for m in reversed(recent_history or [])
+                           if m.get("role") == "user" and str(m.get("content") or "").strip() != str(message).strip()), "")
+
         def _memory_ctx(msg):
             try:
-                return format_memory_context(msg)
+                return format_memory_context(msg, context=_prev_user)
             except Exception as error:
                 print(f"JARVIS GERİ ÇAĞIRMA UYARISI > {error}")
                 return ""
@@ -1000,6 +968,7 @@ class Jarvis(ToolExecutorMixin):
         )
         system_content = "\n\n".join(parts)
         dynamic_content = "\n\n".join(dyn)
+        _note_prompt_version(system_content)
         history = _sanitize_history(get_history(limit=20, min_id=self._session_min_id))
         # Önbellek dostu sıra: [statik sistem] + [geçmiş] + [dinamik bağlam] + [son kullanıcı mesajı].
         # Dinamik blok (saat, bilinç, bellek) her tur değişir; geçmişin ÖNÜNDE dururken DeepSeek

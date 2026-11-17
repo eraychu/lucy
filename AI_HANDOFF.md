@@ -1,7 +1,7 @@
 # 🤝 AI_HANDOFF — Kilo Code ↔ Claude Desktop Nöbet Değişimi
 
 > Proje: Lucy (Nihai Yaşayan AI Companion)
-> Son güncelleme: 2026-11-18 (Claude: Faz 8 Dalga 1-3 — güvenlik, dayanıklılık, gecikme ölçümü; B.4 hâlâ açık)
+> Son güncelleme: 2026-11-18 (Claude: Faz 8 Dalga 1-4 — güvenlik, dayanıklılık, gecikme, bellek/eval; B.4 hâlâ açık)
 > Protokol: Bu dosya her kod değişikliğinden sonra güncellenir. Devralan AI (Kilo Code veya Claude Desktop) önce bu dosyayı, ARCHITECTURE.md ve MODULE_MAP.md'yi okur.
 
 ---
@@ -156,6 +156,24 @@ Genel inceleme planı: `~/.claude/plans/nerde-kalm-t-k-lively-gizmo.md` (Dalga 1
 
 **Test:** `tests/latency_prompt_test.py` 26/26; `python tests/run_all.py` → **34/34**.
 **Sıradaki:** Canlı deneme sonrası `python -m core.latency` ile darboğazı gör. Plan: Dalga 2.3 (thread kaydı + kalp atışı), Dalga 4 (bellek retrieval + eval), Dalga 5 (pyproject/ruff, venv'li başlatıcı).
+
+### Claude oturumu — Faz 8 / Dalga 4: bellek + kalite ölçümü ✅
+
+| Konu | Ne değişti |
+|:---|:---|
+| **Retrieval bloklamıyor** | Eksik embedding varken sohbet turunun İÇİNDE toplu ağ çağrısı (15 sn'ye kadar) yapılıyordu, başarısızsa her tur tekrar. Artık `schedule_embedding_sync` arka planda, tek iş, başarısızlıkta 60 sn→30 dk geri çekilme. |
+| **Türkçe kök** | `stem_tr`: "kedimin"→"kedi", "annemin"→"anne" (embedding yokken leksikal recall 0.75 → 1.00). |
+| **Devam sorusu** | Kısa soruda (≤6 kelime) önceki kullanıcı mesajı yalnız anlamsal sorguya eklenir ("peki ne zaman?"). |
+| **Prompt sürümü** | Statik sistem prompt'unun 8 haneli hash'i her gecikme kaydında `prompt_v`; yeni sürüm ilk görülünce `system.log` `prompt`. |
+| **Saklama** | Açılışta: ÖZETLENMİŞ ham mesajlar `memory.retention_days` (180) günden eskiyse, pano geçmişi `memory.clipboard_retention_days` (7) günden eskiyse silinir. Bilgi grafiği süreyle silinmez. |
+| **Her şeyi unut** | "Lucy her şeyi unut" → ne silineceğini söyler; 45 sn içinde "evet, hepsini unut" → sohbet + özet + pano + bilgi grafiği + gist. Hatırlatmalar/rutinler/ayarlar kalır. LLM'e gitmez (`self_control.apply`). |
+| **Eval** | `python -m tools.eval` (çevrimdışı, ~1 sn) + `--live` (görev, bellek kullanımı, LLM hakemli üslup). Sonuçlar `logs/eval/`, öncekiyle kıyas. Çevrimdışı paketler `tests/memory_quality_test.py`'de regresyon kapısı (hepsi 1.00 olmalı). |
+| **Eval'in bulduğu hata** | Tam ekran + sesli oyun (VALORANT) "izliyor" (bölünebilirlik 0.3) sayılıyordu → oyunda Lucy fazla konuşabilirdi. `initiative.GAME_RE` eklendi. |
+| **Boyut** | `brain.py` 1600 satır korkuluğu için yardımcılar `core/brain_prompt.py`'ye taşındı (brain yeniden dışa verir). |
+
+**Test:** `tests/memory_quality_test.py` 26/26; `python tests/run_all.py` → **35/35**.
+**Bilinen:** "benim adım ne" leksikal sıralamada "Max Agent Round ayarı" (açıklamada "adım"=step) üstte; canlıda embedding ayırıyor — eval'e eşanlamlı vaka eklenebilir.
+**Sıradaki:** `python -m tools.eval --live` ile ilk canlı taban çizgisi; Dalga 5 (pyproject/ruff, venv'li başlatıcı, sessiz hatalar) veya Dalga 2.3 (thread kaydı + kalp atışı).
 
 ### Altyapı / Dosyalar
 

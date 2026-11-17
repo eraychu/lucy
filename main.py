@@ -1405,6 +1405,11 @@ def main():
     # Pencere kapanınca (daemon thread öldürülmeden önce) aynı temizlik çalışsın.
     lifecycle.register("modules", modules.shutdown_all)
     lifecycle.register("brain", jarvis.close)
+    try:
+        from memory import retention
+        retention.apply_in_background()  # süresi dolan sohbet/pano kayıtları (özetlenmiş olanlar)
+    except Exception:
+        _swallowed()
 
     try:
         if mode == "text":

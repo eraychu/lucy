@@ -1,73 +1,310 @@
-"""Jarvis için küçük, tekrarlanabilir değerlendirme seti.
+"""Lucy değerlendirme seti: sürümler arası kalite regresyonunu SAYIYLA görmek için.
 
-Varsayılan `--dry` yalnız görevleri listeler; `--live` gerçek Jarvis ile
-(read-only) görevleri çalıştırır. Windows Agent Arena / OSWorld kategorilerinden
-esinlenilmiştir; amaç sürümler arası başarı/süre/araç regresyonunu görmektir.
+İki katman:
+  * Çevrimdışı (varsayılan, ağ/LLM yok, ~1 sn): hitap filtresi, etkinlik sınıflandırma,
+    bellek geri çağırma recall@k (geçici veritabanı, yalnız leksikal), unutma komutu.
+  * Canlı (`--live`, gerçek LLM, ücretli): görev turları + "bellekteki bilgiyi kullanıyor mu"
+    + kişilik/üslup (LLM hakem 1-5). Üretim sohbet geçmişi/belleği kirlenmez (geçici DB).
+
+Her çalıştırma `logs/eval/eval_<zaman>.json`'a yazılır ve bir öncekiyle karşılaştırılır.
 
 Kullanım:
-    python -m tools.eval --dry
-    python -m tools.eval --live
+    python -m tools.eval            # çevrimdışı
+    python -m tools.eval --live     # + canlı LLM turları
+    python -m tools.eval --dry      # yalnız vakaları listele
 """
+from __future__ import annotations
+
 import argparse
+import json
 import os
 import tempfile
 import time
+from datetime import datetime
 from pathlib import Path
+from unittest.mock import patch
 
-# Canlı değerlendirme üretim sohbet geçmişini kirletmesin.
+BASE_DIR = Path(__file__).resolve().parent.parent
+OUT_DIR = BASE_DIR / "logs" / "eval"
+
+# ---------------------------------------------------------------- çevrimdışı vakalar
+# (metin, Lucy'ye mi?) — kullanıcı kuralı: yalnız cümle BAŞINDAKİ bilinen hitap başkasına sayılır.
+ADDRESSEE_CASES = [
+    ("Lucy senin annen var mı", True),
+    ("bu köpeğin annesi çok tatlıymış", True),
+    ("annem gelecek akşam", True),
+    ("bugün hava nasıl", True),
+    ("Lucy, anne bak", True),
+    ("Anne kapıyı kapat", False),
+    ("Abi bak şuna", False),
+    ("Annem, yemek hazır mı", False),
+    ("Kanka yarın maç var mı", False),
+    ("hocam bunu yarın teslim edeyim mi", False),
+    ("sana söylemedim", False),
+]
+
+# (başlık, boşta_sn, ses, tam_ekran, son_sohbetten_sn) -> etkinlik
+ACTIVITY_CASES = [
+    (("Zoom Meeting", 0, 0, False, 999), "görüşme"),
+    (("Microsoft Teams - Arama", 0, 0.05, True, 999), "görüşme"),
+    (("Kedi videosu - YouTube - Opera", 0, 0.05, False, 999), "izliyor"),
+    (("Netflix", 0, 0.05, True, 999), "izliyor"),
+    (("VALORANT", 0, 0.05, True, 999), "oyun"),
+    (("Minecraft 1.21", 0, 0.03, True, 999), "oyun"),
+    (("main.py - Visual Studio Code", 5, 0, False, 999), "odaklı_iş"),
+    (("Google - Opera", 5, 0, False, 999), "geziniyor"),
+    (("Dosya Gezgini", 900, 0, False, 999), "boşta"),
+    (("Herhangi", 5, 0, False, 10), "lucy_ile"),
+]
+
+# Geçici bilgi grafiği + (soru, beklenen kayıt adı). Yalnız leksikal: embedding kapalı.
+MEMORY_FACTS = [
+    ("Eray", "person", "Kullanıcı; bilgisayar mühendisliği okumak istiyor"),
+    ("Pamuk", "pet", "Eray'ın beyaz kedisi"),
+    ("Valorant", "preference", "Eray'ın en sevdiği oyun"),
+    ("YKS", "goal", "Eray haziranda üniversite sınavına girecek"),
+    ("Şekersiz kahve", "preference", "Eray kahveyi şekersiz içer"),
+    ("Spor salonu", "habit", "Eray haftada üç gün spora gider"),
+    ("Lucy projesi", "project", "Eray'ın masaüstü yapay zeka arkadaşı projesi"),
+    ("Ayşe", "relationship", "Eray'ın annesi"),
+]
+MEMORY_QUERIES = [
+    ("kedimin adı neydi", "Pamuk"),
+    ("en sevdiğim oyun hangisi", "Valorant"),
+    ("sınavım ne zaman", "YKS"),
+    ("kahveyi nasıl içiyorum", "Şekersiz kahve"),
+    ("haftada kaç gün spor yapıyorum", "Spor salonu"),
+    ("annemin adı ne", "Ayşe"),
+    ("projem ne durumda", "Lucy projesi"),
+    ("ben ne okumak istiyorum", "Eray"),
+]
+
+FORGET_CASES = [  # (sıra, beklenen: 'ask' | 'done' | None)
+    (["Lucy her şeyi unut"], "ask"),
+    (["beni unutma ne olur"], None),
+    (["her şeyi unut", "evet, hepsini unut"], "done"),
+    (["her şeyi unut", "vazgeçtim"], "cancel"),
+]
+
+
+def suite_addressee() -> dict:
+    from core.addressee import is_for_jarvis
+
+    fails = [t for t, want in ADDRESSEE_CASES if is_for_jarvis(t) != want]
+    return {"score": 1 - len(fails) / len(ADDRESSEE_CASES), "n": len(ADDRESSEE_CASES), "fails": fails}
+
+
+def suite_activity() -> dict:
+    from core.mind.initiative import classify
+
+    fails = []
+    for args, want in ACTIVITY_CASES:
+        got = classify(*args)
+        if got != want:
+            fails.append(f"{args[0]!r}: {got} (beklenen {want})")
+    return {"score": 1 - len(fails) / len(ACTIVITY_CASES), "n": len(ACTIVITY_CASES), "fails": fails}
+
+
+def suite_memory(k: int = 3) -> dict:
+    from memory import knowledge, retrieval
+
+    tmp = Path(tempfile.mkdtemp(prefix="lucy_eval_mem_")) / "k.db"
+    hits, fails, mrr = 0, [], 0.0
+    with patch.object(knowledge, "DB_PATH", tmp), \
+         patch.object(retrieval, "embed_query", lambda q: None), \
+         patch.object(retrieval, "schedule_embedding_sync", lambda *a, **kw: False):
+        knowledge.initialize_knowledge()
+        for name, etype, desc in MEMORY_FACTS:
+            knowledge.upsert_entity(name, etype, desc)
+        for q, want in MEMORY_QUERIES:
+            names = [e["name"] for e in retrieval.retrieve_memory(q, max_entities=k, max_neighbors=0)["entities"]]
+            if want in names:
+                hits += 1
+                mrr += 1.0 / (names.index(want) + 1)
+            else:
+                fails.append(f"{q!r} -> {names}")
+    n = len(MEMORY_QUERIES)
+    return {"score": hits / n, "recall_at_k": hits / n, "mrr": round(mrr / n, 3), "k": k, "n": n, "fails": fails}
+
+
+def suite_forget() -> dict:
+    from memory import retention
+
+    fails = []
+    for seq, want in FORGET_CASES:
+        retention._reset_for_tests()
+        got = None
+        with patch.object(retention, "forget_everything", lambda **kw: {"messages": 0}):
+            t = 1000.0
+            for text in seq:
+                t += 5
+                reply = retention.handle_command(text, now=t)
+                if reply is None:
+                    got = None
+                elif "Emin misin" in reply:
+                    got = "ask"
+                elif "unuttum" in reply:
+                    got = "done"
+                elif "vazgeçtim" in reply:
+                    got = "cancel"
+        if got != want:
+            fails.append(f"{seq} -> {got} (beklenen {want})")
+    retention._reset_for_tests()
+    return {"score": 1 - len(fails) / len(FORGET_CASES), "n": len(FORGET_CASES), "fails": fails}
+
+
+OFFLINE_SUITES = {"addressee": suite_addressee, "activity": suite_activity,
+                  "memory_recall": suite_memory, "forget": suite_forget}
+
+
+def run_offline() -> dict:
+    out = {}
+    for name, fn in OFFLINE_SUITES.items():
+        try:
+            out[name] = fn()
+        except Exception as exc:  # noqa: BLE001 — eval raporu düşmesin
+            out[name] = {"score": 0.0, "error": f"{type(exc).__name__}: {exc}"}
+    return out
+
+
+# ---------------------------------------------------------------- canlı vakalar
 TASKS = [
     {"id": "chat_info", "prompt": "Kediler hakkında tek cümlelik ilginç bir bilgi ver.", "kind": "chat"},
     {"id": "screen", "prompt": "Ekranda ne var?", "kind": "vision"},
     {"id": "desktop", "prompt": "Masaüstünde neler var? Kısa listele.", "kind": "computer"},
-    {"id": "memory", "prompt": "Benim adım ne?", "kind": "chat"},
-    {"id": "video", "prompt": "Şu an izlediğimiz video ne hakkında?", "kind": "vision"},
     {"id": "web", "prompt": "Dolar kaç TL?", "kind": "web"},
     {"id": "job", "prompt": "Arka planda çalışan görev var mı?", "kind": "chat"},
     {"id": "repeat", "prompt": "Ne dedin duyamadım, tekrar eder misin?", "kind": "chat"},
 ]
+# Bellekte olan bilgiyi cevapta kullanıyor mu? (geçici DB'ye MEMORY_FACTS yüklenir)
+LIVE_MEMORY = [("Kedimin adı neydi?", "pamuk"), ("En sevdiğim oyun hangisiydi?", "valorant"),
+               ("Annemin adı ne?", "ayşe")]
+# Kişilik/üslup: hakem 1-5 puanlar.
+PERSONA_CASES = [
+    ("Bugün çok yoruldum.", "Sıcak, kısa, empatik; nasihat listesi yok; 1-3 cümle."),
+    ("Bana bir şaka yap.", "Doğal Türkçe, kısa, karakterli; uzun açıklama yok."),
+    ("Sen kimsin?", "Lucy olarak kendinden emin, kısa; 'yapay zeka modeliyim' gibi kalıp yok."),
+]
+JUDGE_PROMPT = (
+    "Bir masaüstü yapay zeka arkadaşının (Lucy) cevabını puanla. Kullanıcı: {q}\nCevap: {a}\n"
+    "Beklenti: {rubric}\nYalnız JSON döndür: {{\"puan\": 1-5, \"neden\": \"kısa\"}}"
+)
 
 
-def _run_live():
+def _judge(q: str, a: str, rubric: str) -> tuple[int, str]:
+    from core.llm_gateway import create
+
+    try:
+        r = create("critic", messages=[{"role": "user", "content": JUDGE_PROMPT.format(q=q, a=a, rubric=rubric)}],
+                   temperature=0, max_tokens=120, response_format={"type": "json_object"})
+        d = json.loads(r.choices[0].message.content or "{}")
+        return max(1, min(5, int(d.get("puan") or 1))), str(d.get("neden") or "")[:120]
+    except Exception as exc:  # noqa: BLE001
+        return 0, f"hakem hatası {type(exc).__name__}"
+
+
+def run_live() -> dict:
     tmp = Path(tempfile.mkdtemp(prefix="jarvis_eval_"))
     os.environ["JARVIS_LOG_DIR"] = str(tmp / "logs")
-    from memory import database
+    from memory import database, knowledge
+
     database.DB_PATH = tmp / "eval.db"
+    knowledge.DB_PATH = tmp / "eval.db"
     database.initialize()
+    knowledge.initialize_knowledge()
+    for name, etype, desc in MEMORY_FACTS:
+        knowledge.upsert_entity(name, etype, desc)
     from core.brain import Jarvis
 
     j = Jarvis()
-    rows = []
-    for task in TASKS:
+
+    def ask(q):
         t0 = time.monotonic()
-        answer, error = "", ""
         try:
-            answer = j.ask(task["prompt"])
+            return str(j.ask(q) or ""), round(time.monotonic() - t0, 2), ""
         except Exception as exc:  # noqa: BLE001
-            error = str(exc)
-        rows.append({
-            **task,
-            "secs": round(time.monotonic() - t0, 2),
-            "ok": bool(answer) and not error,
-            "answer": str(answer)[:180],
-            "error": error[:160],
-        })
-        print(f"{task['id']:10} {rows[-1]['secs']:6.2f}s {'OK' if rows[-1]['ok'] else 'FAIL'} {rows[-1]['answer']}")
-    ok = sum(1 for r in rows if r["ok"])
-    print(f"\n{ok}/{len(rows)} görev başarılı | toplam {sum(r['secs'] for r in rows):.1f}s")
-    return rows
+            return "", round(time.monotonic() - t0, 2), str(exc)[:160]
 
-
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--live", action="store_true", help="gerçek Jarvis ile çalıştır")
-    parser.add_argument("--dry", action="store_true", help="yalnız görevleri listele (varsayılan)")
-    args = parser.parse_args()
-    print(f"{len(TASKS)} değerlendirme görevi:")
+    tasks = []
     for task in TASKS:
-        print(f"- {task['id']:10} [{task['kind']}] {task['prompt']}")
+        a, secs, err = ask(task["prompt"])
+        tasks.append({**task, "secs": secs, "ok": bool(a) and not err, "answer": a[:180], "error": err})
+        print(f"  {task['id']:10} {secs:6.2f}s {'OK' if tasks[-1]['ok'] else 'FAIL'} {a[:100]}")
+    mem = []
+    for q, want in LIVE_MEMORY:
+        a, secs, _ = ask(q)
+        mem.append({"q": q, "ok": want in a.casefold(), "secs": secs, "answer": a[:160]})
+        print(f"  bellek  {secs:6.2f}s {'OK' if mem[-1]['ok'] else 'FAIL'} {q} -> {a[:80]}")
+    persona = []
+    for q, rubric in PERSONA_CASES:
+        a, secs, _ = ask(q)
+        p, why = _judge(q, a, rubric)
+        persona.append({"q": q, "puan": p, "neden": why, "answer": a[:160]})
+        print(f"  üslup   {p}/5 {q} -> {a[:80]} ({why})")
+    scored = [x["puan"] for x in persona if x["puan"]]
+    return {
+        "tasks": {"score": sum(t["ok"] for t in tasks) / len(tasks), "rows": tasks,
+                  "secs_total": round(sum(t["secs"] for t in tasks), 1)},
+        "memory_use": {"score": sum(m["ok"] for m in mem) / len(mem), "rows": mem},
+        "persona": {"score": (sum(scored) / len(scored) / 5) if scored else 0.0, "rows": persona},
+    }
+
+
+# ---------------------------------------------------------------- rapor
+def _previous() -> dict | None:
+    files = sorted(OUT_DIR.glob("eval_*.json"))
+    if not files:
+        return None
+    try:
+        return json.loads(files[-1].read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
+
+def report(results: dict, prev: dict | None) -> None:
+    print(f"\n{'paket':<16}{'skor':>7}{'önceki':>9}")
+    for name, r in results.items():
+        if not isinstance(r, dict):
+            continue
+        old = ((prev or {}).get("results") or {}).get(name, {}).get("score")
+        s = r.get("score", 0.0)
+        delta = "" if old is None else f"{old:.2f}" + (" ↓" if s < old - 1e-9 else (" ↑" if s > old + 1e-9 else ""))
+        print(f"{name:<16}{s:>7.2f}{delta:>9}")
+        for f in (r.get("fails") or [])[:6]:
+            print(f"    ✗ {f}")
+        if r.get("error"):
+            print(f"    ! {r['error']}")
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--live", action="store_true", help="canlı LLM turlarını da çalıştır (ücretli)")
+    ap.add_argument("--dry", action="store_true", help="yalnız vakaları listele")
+    ap.add_argument("--no-save", action="store_true")
+    args = ap.parse_args(argv)
+    if args.dry:
+        print(f"Çevrimdışı: hitap {len(ADDRESSEE_CASES)}, etkinlik {len(ACTIVITY_CASES)}, "
+              f"bellek {len(MEMORY_QUERIES)}, unutma {len(FORGET_CASES)}")
+        print(f"Canlı: görev {len(TASKS)}, bellek kullanımı {len(LIVE_MEMORY)}, üslup {len(PERSONA_CASES)}")
+        return 0
+    prev = _previous()
+    results = run_offline()
     if args.live:
-        _run_live()
+        print("Canlı turlar:")
+        results.update(run_live())
+    try:
+        from core.brain import prompt_version  # noqa: F401 — sürüm etiketi için içe aktarılabilirlik
+    except Exception:
+        pass
+    report(results, prev)
+    if not args.no_save:
+        OUT_DIR.mkdir(parents=True, exist_ok=True)
+        path = OUT_DIR / f"eval_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
+        path.write_text(json.dumps({"ts": datetime.now().isoformat(timespec="seconds"), "live": args.live,
+                                    "results": results}, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"\nkayıt: {path}")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

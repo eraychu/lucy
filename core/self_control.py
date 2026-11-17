@@ -150,6 +150,14 @@ def _sync_pose(pose: str | None, source: str = "user", reason: str = "") -> None
 
 def apply(text: str, source: str = "user") -> dict | None:
     """Kuralı uygular; uygulandıysa {reply, kind, state} döndürür."""
+    # "Her şeyi unut" (iki adımlı onay) LLM'e gitmeden burada yakalanır.
+    try:
+        from memory import retention
+        forget_reply = retention.handle_command(text)
+    except Exception:
+        forget_reply = None
+    if forget_reply:
+        return {"reply": forget_reply, "kind": "forget", "state": state_manager.get()}
     parsed = interpret(text)
     if not parsed:
         return None
