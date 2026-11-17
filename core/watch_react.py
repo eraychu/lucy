@@ -146,13 +146,7 @@ def maybe_react(scene: str, prev: str = "", diff: float = 0.0, media: str = "",
             _state["skipped"] = "self_window"
             _state["self_window_skips"] = int(_state.get("self_window_skips") or 0) + 1
         return None
-    try:
-        from core import state_manager
-        if not state_manager.can("screen_comment"):
-            _state["skipped"] = "state_locked"
-            return None
-    except Exception:
-        pass
+    # Konuşma izni (kullanıcı etkinliği + rica) VoiceGate → core.mind.initiative'de verilir.
     if is_chat_active():
         # Kullanıcıyla sohbet sürüyor (veya cevap bekleniyor): proaktif yorum yapma.
         _state["skipped"] = "chat_active"

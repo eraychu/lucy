@@ -24,6 +24,7 @@ _brain = None
 _speaking_fn = None
 _user_speaking_fn = None
 
+PROACTIVE_KINDS = frozenset({"jealousy", "spontaneous", "neglect"})
 MIN_SPEAK_GAP = 7.0       # sn: aynı/farklı temasta sesli tepki aralığı
 SAME_REGION_GAP = 12.0    # sn: aynı bölgeye tekrar temasta ek koruma
 
@@ -117,8 +118,11 @@ def _say(kind: str, region: str, intensity: float, deliver) -> str:
         return True
 
     # Dokunma/aksiyon kullanıcı başlatır: kendiliğinden-konuşma kısıtı (rica/etkinlik) uygulanmaz.
-    res = mind.say(f"interaction:{kind}", lambda avoid: _generate(kind, region, intensity, avoid), _deliver,
-                   reactive=True)
+    # Kıskançlık/kendiliğinden olaylar ise Lucy'nin inisiyatifidir → kısıta tabi.
+    proactive = str(kind or "").lower() in PROACTIVE_KINDS
+    res = mind.say("jealousy" if proactive else f"interaction:{kind}",
+                   lambda avoid: _generate(kind, region, intensity, avoid), _deliver,
+                   reactive=not proactive)
     if not res.spoken:
         return ""
     with _LOCK:

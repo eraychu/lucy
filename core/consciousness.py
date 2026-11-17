@@ -172,6 +172,12 @@ def prompt_block() -> str:
     if d.get("activity"):
         lines.append(f"- Ortam: {d['activity']}")
     try:
+        from core.mind import initiative
+
+        lines.append(initiative.prompt_line())
+    except Exception:
+        pass
+    try:
         from core import self_state
 
         snippet = self_state.snippet()

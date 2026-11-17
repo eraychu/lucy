@@ -54,8 +54,6 @@ SETTINGS: dict[str, Setting] = {
     "watch.react_min_gap_sec": Setting(float, 25.0, "İki izleme yorumu arası en az süre", prefs=True),
     "watch.react_max_per_10min": Setting(int, 6, "10 dakikada en fazla yorum", prefs=True),
     "watch.react_max_per_hour": Setting(int, 90, "Saatte en fazla yorum", prefs=True),
-    "inner_monologue.min_idle_sec": Setting(float, 150.0, "İç ses için en az sessizlik (sn)", prefs=True),
-    "inner_monologue.max_idle_sec": Setting(float, 300.0, "İç ses için en çok sessizlik (sn)", prefs=True),
 }
 
 _TRUE = {"1", "true", "on", "yes", "evet"}

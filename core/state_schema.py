@@ -18,7 +18,7 @@ from typing import Callable
 
 CURRENT: dict[str, int] = {
     "character_state": 2,
-    "lucy_state": 2,
+    "lucy_state": 3,
     "mood": 1,
     "preferences": 1,
 }
@@ -38,9 +38,24 @@ def _lucy_v1_to_v2(d: dict) -> dict:
     return d
 
 
+def _lucy_v2_to_v3(d: dict) -> dict:
+    # Katı "sessiz mod" kaldırıldı: kalıcı quiet_mode / yorum kapatma, inisiyatif motorunun
+    # zamanla çözülen yumuşak kısıtlamasına çevrilir (activity "*": her etkinlikte, çözülerek).
+    modes = d.get("modes") or {}
+    if modes.get("quiet_mode") or modes.get("screen_comments") is False or modes.get("proactive_chat") is False:
+        d["restraint"] = {"level": 0.7, "activity": "*", "at": time.time(), "reason": "eski sessiz mod kaydı"}
+    for k in ("quiet_mode",):
+        modes[k] = False
+    modes["screen_comments"] = True
+    modes["proactive_chat"] = True
+    d["modes"] = modes
+    return d
+
+
 MIGRATIONS: dict[tuple[str, int], Callable[[dict], dict]] = {
     ("character_state", 1): _character_v1_to_v2,
     ("lucy_state", 1): _lucy_v1_to_v2,
+    ("lucy_state", 2): _lucy_v2_to_v3,
 }
 
 

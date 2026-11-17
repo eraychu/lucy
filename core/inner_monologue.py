@@ -7,7 +7,6 @@ mod kapalıyken susar.
 """
 from __future__ import annotations
 
-import random
 import threading
 import time
 from collections import deque
@@ -24,7 +23,6 @@ _state = {
     "last_spoke": 0.0,
     "last_screen": 0.0,
     "screen_dirty": False,
-    "idle_gap": 180.0,
     "times": deque(maxlen=32),
     "lines": deque(maxlen=12),
     "skipped": "",
@@ -36,12 +34,6 @@ MIN_GAP_SEC = 45.0
 MIN_USER_QUIET_FOR_SCREEN = 20.0
 SCREEN_SETTLE_SEC = 8.0
 MAX_PER_HOUR = 12
-
-
-def _cfg(key, default):
-    """Ayar: tek katman (core.config: ortam > preferences.json > varsayılan)."""
-    from core import config
-    return config.get(key, default)
 
 
 def _busy() -> bool:
@@ -169,42 +161,54 @@ def recent_lines(limit: int = 8) -> list[str]:
 
 
 def _should_try(now: float) -> tuple[bool, str]:
+    """Ekran değişimi olayı (sahne oturdu, kullanıcı bir süredir sessiz) iç sese uygun mu?
+    Sessizlik/sıkılma tetikleri artık core.mind.initiative'de (rastgele zamanlayıcı yok)."""
     with _lock:
         if now - float(_state["last_spoke"] or 0.0) < MIN_GAP_SEC:
             return False, "min_gap"
         recent = [t for t in _state["times"] if now - t <= 3600]
         if len(recent) >= MAX_PER_HOUR:
             return False, "hour_limit"
-        idle_gap = float(_state.get("idle_gap") or 180.0)
-        idle_due = (now - float(_state["last_user"] or 0.0)) >= idle_gap
         screen_due = (
             bool(_state["screen_dirty"])
             and (now - float(_state["last_screen"] or 0.0)) >= SCREEN_SETTLE_SEC
             and (now - float(_state["last_user"] or 0.0)) >= MIN_USER_QUIET_FOR_SCREEN
         )
-        return (idle_due or screen_due), ("idle" if idle_due else "screen" if screen_due else "not_due")
+        return screen_due, ("screen" if screen_due else "not_due")
 
 
-def tick() -> str:
+_INTENT_HINT = {
+    "inner_monologue": "",
+    "callout": ("Şu an canın sıkıldı ve Eray'a doğrudan seslenmek istiyorsun. Onun o an yaptığı şeye "
+                "uygun, kısa ve doğal bir laf at (soru, takılma ya da öneri); onu bölmeyecek bir tonda."),
+}
+
+
+def speak(intent: str = "inner_monologue", extra: str = "") -> bool:
+    """Kendiliğinden tek cümle (iç ses ya da kullanıcıya laf atma). İzin kararı VoiceGate→initiative."""
     now = time.monotonic()
     if _busy():
-        return ""
-    ok, why = _should_try(now)
-    if not ok:
-        _state["skipped"] = why
-        return ""
+        _state["skipped"] = "busy"
+        return False
+    with _lock:
+        if now - float(_state["last_spoke"] or 0.0) < MIN_GAP_SEC:
+            _state["skipped"] = "min_gap"
+            return False
+        if len([x for x in _state["times"] if now - x <= 3600]) >= MAX_PER_HOUR:
+            _state["skipped"] = "hour_limit"
+            return False
     brain = _state.get("brain")
     speaker = _state.get("speaker")
     if brain is None or speaker is None:
         _state["skipped"] = "no_brain"
-        return ""
-    with _lock:
-        _state["screen_dirty"] = False
+        return False
     from core import bus, mind
+
+    ctx_extra = "\n".join(x for x in (_context(), extra, _INTENT_HINT.get(intent, "")) if x)
 
     def _produce(avoid: str) -> str:
         try:
-            return brain.inner_voice("spontaneous", extra=_context(), avoid=avoid)
+            return brain.inner_voice("spontaneous", extra=ctx_extra, avoid=avoid)
         except Exception:
             return ""
 
@@ -212,10 +216,10 @@ def tick() -> str:
         speaker.speak(line, block=False, interrupt=False)
         return True
 
-    res = mind.say("inner_monologue", _produce, _deliver)
+    res = mind.say(intent, _produce, _deliver)
     if not res.spoken:
         _state["skipped"] = res.reason or "empty"
-        return ""
+        return False
     text = res.text
     note_lucy_spoke(text)
     bus.publish(bus.CHAT_ACTIVE, hold_sec=10)
@@ -227,14 +231,29 @@ def tick() -> str:
     with _lock:
         _state["spoken"] = int(_state.get("spoken") or 0) + 1
         _state["skipped"] = ""
-        _state["idle_gap"] = random.uniform(
-            float(_cfg("inner_monologue.min_idle_sec", 150) or 150),
-            float(_cfg("inner_monologue.max_idle_sec", 300) or 300),
-        )
-        # Bir sonraki spontan cümle için sessizlik sayacını sıfırla.
+        _state["times"].append(now)
         _state["last_user"] = time.monotonic()
-    print(f"\n[İÇ SES] {text}")
-    return text
+    print(f"\n[{'LAF ATTI' if intent == 'callout' else 'İÇ SES'}] {text}")
+    return True
+
+
+def tick() -> str:
+    """Döngü adımı: önce inisiyatif motoru (tetik varsa davranış seçer), sonra ekran-değişimi iç sesi."""
+    try:
+        from core.mind import initiative
+        initiative.tick()
+    except Exception:
+        pass
+    now = time.monotonic()
+    if _busy():
+        return ""
+    ok, why = _should_try(now)
+    if not ok:
+        _state["skipped"] = why
+        return ""
+    with _lock:
+        _state["screen_dirty"] = False
+    return "screen" if speak("inner_monologue") else ""
 
 
 def _loop() -> None:
@@ -251,13 +270,14 @@ def start(speaker=None, listener=None, brain=None) -> None:
         _state.update(speaker=speaker, listener=listener, brain=brain)
         _state["last_user"] = time.monotonic()
         _state["last_spoke"] = 0.0
-        _state["idle_gap"] = random.uniform(
-            float(_cfg("inner_monologue.min_idle_sec", 150) or 150),
-            float(_cfg("inner_monologue.max_idle_sec", 300) or 300),
-        )
         if _state["started"]:
             return
         _state["started"] = True
+        try:
+            from core.mind import initiative
+            initiative.register(speak=speak)
+        except Exception:
+            pass
         _state["stop"] = threading.Event()
         _state["thread"] = threading.Thread(target=_loop, daemon=True)
         _state["thread"].start()

@@ -38,8 +38,6 @@ WALK_STEP_PX = 7
 WALK_TICK_MS = 16
 DROP_GRAVITY = 2400.0
 DROP_FRICTION = 3.0          # bırakma sonrası yatay sürtünme (1/s)
-ROAM_MIN = 25.0
-ROAM_MAX = 50.0
 
 # --- Derinlik (ileri/geri yürüme) -----------------------------------------
 # Pencere YÜKSEKLİĞİ büyür/küçülür; alt kenar görev çubuğunda sabit kalır.
@@ -272,10 +270,12 @@ class DesktopPetWindow(QMainWindow):
         self._move_timer = QTimer(self)
         self._move_timer.timeout.connect(self._pump_moves)
         self._move_timer.start(WALK_TICK_MS)
-        self._roam_timer = QTimer(self)
-        self._roam_timer.timeout.connect(self._maybe_roam)
-        self._roam_timer.start(1000)
-        self._roam_next = time.time() + random.uniform(ROAM_MIN, ROAM_MAX)
+        # Gezinme zamanlayıcıyla değil, inisiyatif motorunun kararıyla olur (core.mind.initiative).
+        try:
+            from core.mind import initiative
+            initiative.register(roam=self._initiative_roam)
+        except Exception:
+            _swallowed()
         self._cursor_timer = QTimer(self)
         self._cursor_timer.timeout.connect(self._push_cursor)
         self._cursor_timer.start(33)
@@ -1040,28 +1040,23 @@ class DesktopPetWindow(QMainWindow):
         except Exception:
             _swallowed()
 
-    def _maybe_roam(self):
+    def _initiative_roam(self) -> bool:
+        """İnisiyatif motoru 'gezin' dedi: uygunsa bir yöne yürü (thread-safe kuyruk). Yürüdüyse True."""
         try:
-            from core import state_manager
-            if not state_manager.can("roam") or getattr(self, "_pose", "standing") != "standing":
-                return
+            from core import posture
+            if posture.current() != "standing":
+                return False
         except Exception:
-            return
-        now = time.time()
-        if now < self._roam_next:
-            return
-        self._roam_next = now + random.uniform(ROAM_MIN, ROAM_MAX)
+            return False
         if self._dragging or self._dropping or self._walk_target:
-            return
+            return False
         if getattr(self, "_sitting", None) is not None:
-            return
+            return False
         if abs(self._depth_target - self._depth) > 1e-4:
-            return
-        # İleri/geri de artık gezinmeye dahil: pencere büyüyüp küçülür.
-        d = random.choices(
-            ["left", "right", "forward", "back"],
-            weights=[34, 34, 16, 16], k=1)[0]
-        self.enqueue({"op": "walk_dir", "dir": d})
+            return False
+        # Yön çeşitliliği: ileri/geri pencereyi büyütüp küçültür.
+        d = random.choices(["left", "right", "forward", "back"], weights=[34, 34, 16, 16], k=1)[0]
+        return bool(self.enqueue({"op": "walk_dir", "dir": d}))
 
     def _on_load_finished(self, ok):
         if not ok and self._load_tries < 20:

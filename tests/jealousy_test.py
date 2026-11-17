@@ -49,6 +49,11 @@ def main() -> int:
         check("AI pencere değil: boş", jealousy_guard.detect_ai_window([]) is None)
 
         # --- 2) AI penceresi tetiği + cooldown ---
+        # İzin core.mind.initiative'den gelir; test makinenin gerçek ön plan penceresinden bağımsız olsun.
+        from unittest.mock import patch as _patch
+        from core.mind import initiative as _ini
+        _allow = _patch.object(_ini, "allows_speech", lambda intent, ctx=None: (True, "test"))
+        _allow.start()
         mood.reset()
         sm.reset()
         jealousy_guard.reset()
@@ -61,26 +66,24 @@ def main() -> int:
         again = jealousy_guard.check(window_titles=["ChatGPT — Chrome"], now=now + 5)
         check("cooldown: hemen tekrar yok", again is None, str(again))
 
-        # --- 3) Proaktif mod kapalıysa susar ---
+        # --- 3) İnisiyatif izin vermezse (ör. kullanıcı görüşmede / rica) susar ---
         mood.reset()
         sm.reset()
         jealousy_guard.reset()
         mood.set_jealousy_cooldown(0)
-        sm.set_modes(proactive_chat=False)
-        event2 = jealousy_guard.check(window_titles=["ChatGPT — Chrome"], now=time.time())
-        check("proaktif kapalı: sessiz", event2 is None, str(event2))
+        with _patch.object(_ini, "allows_speech", lambda intent, ctx=None: (False, "test: görüşme")):
+            event2 = jealousy_guard.check(window_titles=["ChatGPT — Chrome"], now=time.time())
+        check("izin yok: sessiz", event2 is None, str(event2))
 
-        # --- 4) İlgisizlik tetiği ---
+        # --- 4) İlgisizlik artık sabit süreyle tetiklenmez (sıkılma → initiative 'callout') ---
         mood.reset()
         sm.reset()
         jealousy_guard.reset()
         now = time.time()
         mood.set_jealousy_cooldown(0)
-        jealousy_guard.mark_activity(now - jealousy_guard.NEGLECT_SEC - 60)
+        jealousy_guard.mark_activity(now - 3 * 3600)
         event3 = jealousy_guard.check(window_titles=["Notepad"], now=now)
-        check("ilgisizlik tetikledi", isinstance(event3, dict) and event3.get("trigger") == "neglect", str(event3))
-        again3 = jealousy_guard.check(window_titles=["Notepad"], now=now + 5)
-        check("ilgisizlik cooldown", again3 is None, str(again3))
+        check("ilgisizlik: sabit süreli sitem yok", event3 is None, str(event3))
 
         # --- 5) Taze etkileşimde sitem yok ---
         mood.reset()
@@ -95,6 +98,10 @@ def main() -> int:
         check("scan: ilk çağrı", jealousy_guard.should_scan(time.time()) is True)
         check("scan: hemen ikinci çağrı engelli", jealousy_guard.should_scan(time.time() + 1) is False)
     finally:
+        try:
+            _allow.stop()
+        except Exception:
+            pass
         mood.MOOD_PATH, mood._STATE, mood._STATE_PATH = old_mood_path, old_mood_state, old_mood_sp
         sm.STATE_PATH, sm._STATE = old_sm_path, old_sm_state
         self_state.STATE_PATH = old_self_state

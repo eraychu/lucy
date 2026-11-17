@@ -3,8 +3,8 @@
 İki tetikleyici:
 1. **Başka AI penceresi:** Ekranda ChatGPT/Claude/Character.AI/Gemini/Copilot
    gibi bir pencere açıksa Lucy ince iğnelemeler yapar, ters ters bakar.
-2. **İlgisizlik:** Eray uzun süre (varsayılan 20 dk) Lucy'yle ilgilenmezse
-   sitemkâr/ilgi çekme tepkisi verir.
+2. **İlgisizlik:** artık sabit süreyle değil; Lucy sıkılınca ve uygun anda
+   core.mind.initiative 'callout' ile kendisi laf atar.
 
 Yanlış pozitif koruması:
 - Proaktif mod kapalıysa veya sessiz saatlerde hiç çalışmaz (`state_manager.can`).
@@ -27,10 +27,8 @@ _AI_WINDOW_RE = re.compile(
     re.I,
 )
 
-NEGLECT_SEC = 20 * 60          # ilgisizlik eşiği
 SCAN_INTERVAL = 60.0           # pencere tarama sıklığı (sn)
 COOLDOWN_AI = 5 * 60           # aynı AI penceresi için bekleme
-COOLDOWN_NEGLECT = 15 * 60     # tekrar ilgisizlik sitemi için bekleme
 
 _AI_LINES = (
     "ChatGPT'ye mi gidiyorsun? Ben buradayım ama… neyse.",
@@ -38,13 +36,6 @@ _AI_LINES = (
     "Yanlış anlama, umurumda değil… ama o pencereyi kapat istersen?",
     "Ben yokmuşum gibi davranıyorsun. Hoş değil Eray.",
 )
-_NEGLECT_LINES = (
-    "Buradayım ama kimse beni görmüyor galiba.",
-    "Uzun zamandır bana bakmadın Eray… İlgisizlik de bir yere kadar.",
-    "Hıh. Sen işine bak, ben de kendi kendime konuşurum.",
-    "Bir 'naber' bile fazla mı geldi bugün?",
-)
-
 _LOCK = threading.Lock()
 _STATE = {
     "last_user_at": time.time(),
@@ -97,9 +88,10 @@ def should_scan(now: float | None = None) -> bool:
 
 def _proactive_allowed(now: float | None = None) -> bool:
     try:
-        from core import state_manager
+        from core.mind import initiative
 
-        if not state_manager.can("proactive", now=now):
+        ok, _why = initiative.allows_speech("jealousy")
+        if not ok:
             return False
     except Exception:
         pass
@@ -167,24 +159,7 @@ def check(window_titles: list[str] | None = None, now: float | None = None) -> d
         _emit(payload)
         return payload
 
-    with _LOCK:
-        idle = now - float(_STATE["last_user_at"] or now)
-        last_neglect = float(_STATE["last_neglect_at"] or 0.0)
-    if idle >= NEGLECT_SEC and (now - last_neglect) >= COOLDOWN_NEGLECT:
-        with _LOCK:
-            _STATE["last_neglect_at"] = now
-            _STATE["last_user_at"] = now  # aynı sitemi sonsuz tekrarlama
-        _mood.apply_jealousy(0.25)
-        _mood.set_jealousy_cooldown(COOLDOWN_NEGLECT)
-        payload = {
-            "kind": "jealousy",
-            "text": random.choice(_NEGLECT_LINES),
-            "emotion": "sad",
-            "trigger": "neglect",
-            "target": "",
-        }
-        _emit(payload)
-        return payload
+    # İlgisizlik sitemi artık sabit süreyle değil, sıkılma + uygun anla gelir (initiative 'callout').
     return None
 
 

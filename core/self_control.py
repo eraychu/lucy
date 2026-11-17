@@ -24,6 +24,11 @@ _RE_SCREEN_OFF = re.compile(
 _RE_SCREEN_ON = re.compile(
     r"\b(yorum(lar)?[i]? (yapabilirsin|ac|baslat)|yorum yap(?!\s*ma)|konusabilirsin)\b"
 )
+# "Konuşsana / artık konuşabilirsin / niye konuşmuyorsun / susma" → kısıtlama kalkar.
+_RE_RELEASE = re.compile(
+    r"\b(konussana|konus artik|artik konus|biraz konus|konusabilirsin|konusmuyo\w*|susma|"
+    r"sessiz(?:lik)? (?:bitti|yeter)|sessiz moddan cik|cenen dusmesin)\b"
+)
 _RE_QUIET = re.compile(
     r"\b(sessiz ol|sus|konusma|rahatsiz etme|beni rahatsiz etme|do not disturb)\b"
 )
@@ -47,6 +52,7 @@ _ACK = {
     "sit": "Oturdum.",
     "stand": "Kalktım.",
     "clear": "Tamam, serbestsin. Yine konuşurum.",
+    "release": "Tamam, konuşurum o zaman.",
     "mode": "Tamam, ayarladım.",
 }
 
@@ -80,26 +86,16 @@ def interpret(text: str) -> dict | None:
     if _word_count(norm) > 12 and not re.search(r"\b(kural|serbestsin)\b", norm):
         return None
 
+    if _RE_RELEASE.search(norm):
+        return {"kind": "release", "modes": None, "pose": None, "pose_locked": None}
     if _RE_CLEAR.search(norm):
         return {"kind": "clear", "modes": None, "pose": "standing", "pose_locked": False}
     if _RE_SCREEN_ON.search(norm):
-        return {
-            "kind": "screen_on",
-            "modes": {"screen_comments": True, "proactive_chat": True, "quiet_mode": False},
-            "pose": None, "pose_locked": None,
-        }
+        return {"kind": "release", "modes": None, "pose": None, "pose_locked": None}
     if _RE_SCREEN_OFF.search(norm):
-        return {
-            "kind": "screen_off",
-            "modes": {"screen_comments": False, "proactive_chat": False},
-            "pose": None, "pose_locked": None,
-        }
+        return {"kind": "screen_off", "modes": None, "pose": None, "pose_locked": None}
     if _RE_QUIET.search(norm):
-        return {
-            "kind": "quiet",
-            "modes": {"quiet_mode": True, "screen_comments": False, "proactive_chat": False},
-            "pose": None, "pose_locked": None,
-        }
+        return {"kind": "quiet", "modes": None, "pose": None, "pose_locked": None}
     if _RE_ROAM_OFF.search(norm):
         return {
             "kind": "roam_off",
@@ -159,7 +155,23 @@ def apply(text: str, source: str = "user") -> dict | None:
     pose = parsed.get("pose")
     modes = parsed.get("modes") or {}
 
+    if kind in ("quiet", "screen_off", "release"):
+        # Bayrak yok: o anki etkinliğe bağlı, zamanla çözülen rica (core.mind.initiative).
+        try:
+            from core.mind import initiative
+            if kind == "release":
+                initiative.release(f"kullanıcı: {str(text)[:40]}")
+            else:
+                initiative.restrain(0.9 if kind == "quiet" else 0.8, f"kullanıcı: {str(text)[:40]}")
+        except Exception:
+            pass
+        return {"reply": ack_for(kind), "kind": kind, "state": state_manager.get()}
     if kind == "clear":
+        try:
+            from core.mind import initiative
+            initiative.release("kural temizlendi")
+        except Exception:
+            pass
         st = state_manager.clear_override(reset_pose=True)
     else:
         st = state_manager.apply_rule(
@@ -171,7 +183,7 @@ def apply(text: str, source: str = "user") -> dict | None:
         if kind in ("screen_on", "roam_on", "stand") and not st["modes"].get("override_lock"):
             st = state_manager.clear_rule()
     _sync_pose(pose, "user", f"kullanıcı kuralı: {str(text)[:60]}")
-    if kind in ("clear", "screen_on"):
+    if kind == "clear":
         try:
             from tools import video
             video.start_auto_watch()

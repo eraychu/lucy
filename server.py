@@ -172,7 +172,16 @@ async def api_debug_health():
             "posture": {**posture.snapshot(), "decisions": posture.get_machine().recent(10)},
             "bus": {**bus.stats(), "errors": bus.errors(5)},
             "modules": modules.all_modules(),
-            "voice": voice_gate.recent_log(8), "actions": actions.snapshot()}
+            "voice": voice_gate.recent_log(8), "actions": actions.snapshot(),
+            "initiative": _initiative_describe()}
+
+
+def _initiative_describe() -> dict:
+    try:
+        from core.mind import initiative
+        return initiative.describe()
+    except Exception:
+        return {}
 
 
 # ---- Karakter durumu (pose / ekran / temas) köprüsü ----

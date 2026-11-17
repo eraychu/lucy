@@ -35,7 +35,7 @@ DEFAULT_MODES = {
 }
 
 DEFAULTS = {
-    "schema": 2,  # core.state_schema.CURRENT["lucy_state"]
+    "schema": 3,  # core.state_schema.CURRENT["lucy_state"]
     "rev": 1,
     "updated_at": None,
     "pose": "standing",
@@ -44,6 +44,9 @@ DEFAULTS = {
     "rule": {"text": "", "source": "", "created_at": None, "expires_at": None},
     "quiet_hours": {"enabled": False, "start": "23:30", "end": "08:00"},
     "veto": {"used": False, "used_at": None, "reason": "", "anger_at": 0.0},
+    # Kullanıcının "sus/yorum yapma" ricası: bayrak değil, etkinliğe bağlı yumuşak kısıtlama
+    # (karar core.mind.initiative'de). {level, activity, at, reason}
+    "restraint": {},
 }
 
 _ACTION_MODES = {
@@ -96,6 +99,7 @@ def _merge_defaults(raw: dict) -> dict:
     if isinstance(raw.get("rule"), dict):
         rule.update(raw["rule"])
     data["rule"] = rule
+    data["restraint"] = dict(raw.get("restraint") or {}) if isinstance(raw.get("restraint"), dict) else {}
     if data.get("pose") not in VALID_POSES:
         data["pose"] = "standing"
     data.pop("version", None)
@@ -227,6 +231,14 @@ def set_pose(pose: str, locked: bool | None = None) -> dict:
         return _save(data)
 
 
+def set_restraint(restraint: dict | None) -> dict:
+    """İnisiyatif motorunun yumuşak kısıtlamasını kalıcı yaz ({} = yok)."""
+    with _LOCK:
+        data = _load()
+        data["restraint"] = dict(restraint or {})
+        return _save(data, notify=False)
+
+
 def set_modes(**modes) -> dict:
     with _LOCK:
         data = _load()
@@ -354,17 +366,16 @@ def can(action: str, now: float | None = None) -> bool:
     if not key:
         return True
     data = _load()
-    modes = data.get("modes") or {}
-    if not modes.get(key, True):
-        return False
-    if key in _PROACTIVE and modes.get("quiet_mode"):
-        return False
-    if key in _PROACTIVE and in_quiet_hours(now):
-        return False
     rule = data.get("rule") or {}
     expires = rule.get("expires_at")
     if expires and float(expires) > 0 and time.time() > float(expires):
-        return True
+        clear_rule(keep_modes=False)  # süresi dolan kural modlarıyla birlikte kalkar
+        data = _load()
+    modes = data.get("modes") or {}
+    if not modes.get(key, True):
+        return False
+    if key in _PROACTIVE and in_quiet_hours(now):
+        return False
     return True
 
 

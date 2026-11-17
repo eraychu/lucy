@@ -210,6 +210,11 @@ export function createDebugPanel(av) {
       for (const v of (d.voice || []).slice(-3)) {
         out.push(`${v.spoken ? 'SÖYLEDİ' : 'SUSTU'} [${v.intent}] ${v.text || ''} ${v.reason ? '(' + v.reason + ')' : ''}`);
       }
+      const ini = d.initiative || {};
+      if (ini.activity) {
+        out.push(`-- inisiyatif: ${ini.activity} | sıkılma ${ini.boredom} | rica ${ini.restraint} --`);
+        for (const x of (ini.decisions || []).slice(-3)) out.push(`  ${x.kind}: ${x.text}`);
+      }
       const ac = d.actions || {};
       if ((ac.unconfirmed || []).length) out.push(`doğrulanmayan aksiyon: ${ac.unconfirmed.join(', ')}`);
       const ps = d.posture || {};
