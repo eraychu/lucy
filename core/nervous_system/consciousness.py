@@ -59,6 +59,15 @@ class ConsciousnessSnapshot:
         except Exception:
             pass
         try:
+            from core.mind import actions
+
+            fails = actions.recent_failures(300)
+            if fails:
+                lines.append("- YAPAMADIĞIN son eylemler (yaptım DEME, nedenini dürüstçe söyle): "
+                             + "; ".join(f"{f['id']} → {f['reason']}" for f in fails[-3:]))
+        except Exception:
+            pass
+        try:
             from core import self_state
 
             snippet = self_state.snippet()

@@ -258,6 +258,36 @@ def pick_ledge(
     return best
 
 
+def choose_seat_window(
+    rects: list[WindowRect],
+    pet_cx: int,
+    pet_w: int,
+    pet_h: int,
+    *,
+    screen_top: int = 0,
+    exclude_hwnds: set[int] | None = None,
+) -> WindowRect | None:
+    """'Pencereye otur' komutu için en uygun pencere (saf fonksiyon, test edilebilir).
+
+    Şartlar: üst kenarın üstünde Lucy'nin sığacağı boşluk (pet_h * 0.6) olmalı ve pencere
+    Lucy'nin yarısından dar olmamalı. Tercih: öndeki (aktif) pencere, sonra Lucy'ye yatayda en yakın.
+    """
+    exclude = {int(h) for h in (exclude_hwnds or set())}
+    best, best_score = None, None
+    for r in rects or []:
+        if r.hwnd in exclude or r.width < max(LEDGE_MIN_WIDTH, int(pet_w * 0.5)):
+            continue
+        if int(r.top) - int(screen_top) < int(pet_h * 0.6):
+            continue  # üstünde yer yok (ekranın tepesine yapışık / tam ekran)
+        cx = (r.left + r.right) / 2.0
+        dist = 0.0 if r.left <= pet_cx <= r.right else min(abs(pet_cx - r.left), abs(pet_cx - r.right))
+        # "Şu pencereye otur" çoğunlukla kullanıcının o an kullandığı (öndeki) pencereyi kasteder.
+        score = dist + 0.05 * abs(cx - pet_cx) - (1e6 if getattr(r, "active", False) else 0.0)
+        if best_score is None or score < best_score:
+            best, best_score = r, score
+    return best
+
+
 def find_ledge(
     x_left: int,
     x_right: int,

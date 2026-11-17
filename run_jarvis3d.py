@@ -522,6 +522,17 @@ class DesktopPetWindow(QMainWindow):
                 self._leave_ledge("grab command")
             self._set_pose("grabbed", reason="cmd:grab")
             self._record_pose_safe("grabbed")
+        elif op == "sit_on_window":
+            ok, why = self._sit_on_window()
+            try:
+                from core.mind import actions
+                if ok:
+                    actions.confirm("sit_on_window")
+                else:
+                    actions.fail("sit_on_window", why)
+            except Exception:
+                _swallowed()
+            _ledge_log(f"sit_on_window {'ok' if ok else 'başarısız'}: {why}")
         elif op == "drop":
             if getattr(self, "_sitting", None) is not None:
                 # Otururken bırakma: önce kalk, sonra normal düşme (tekrar oturma yok).
@@ -721,6 +732,38 @@ class DesktopPetWindow(QMainWindow):
             _ledge_log(f"restore drop={drop} -> ({nx},{ny})")
         except Exception:
             _swallowed()
+
+    def _sit_on_window(self) -> tuple[bool, str]:
+        """Sesli/LLM 'pencereye otur': uygun pencereyi seç, üstüne taşı, kenarına otur."""
+        if getattr(self, "_sitting", None) is not None:
+            return True, "zaten pencere kenarında"
+        if self._dragging:
+            return False, "şu an tutuluyor"
+        try:
+            rects = pet_windows.list_windows(self._own_hwnds())
+        except Exception as exc:
+            return False, f"pencereler okunamadı: {type(exc).__name__}"
+        if not rects:
+            return False, "ekranda oturulacak pencere yok"
+        # Pencere dikdörtgenleri fiziksel piksel; Lucy'nin konumu mantıksal → karşılaştırmayı mantıksal yap.
+        logical = [(r, self._ledge_logical(r)) for r in rects]
+        sb = self._screen_bounds_logical()
+        top = int(sb[1]) if sb else 0
+        pick = pet_windows.choose_seat_window(
+            [lr for _r, lr in logical], self.x() + self.width() // 2, self.width(), self.height(),
+            screen_top=top, exclude_hwnds=set())
+        if pick is None:
+            return False, "üstünde yer olan uygun pencere yok"
+        original = next(r for r, lr in logical if lr is pick)
+        # Pencerenin üstüne, yatayda pencere içinde kalacak şekilde taşı; oturmayı _sit_on_ledge yapar.
+        nx = max(pick.left, min(pick.right - self.width(), self.x()))
+        ny = int(pick.top) - self.height()
+        self._walk_target = None
+        self._set_locomotion("stop")
+        self.move(*self._clamp_pos(nx, ny))
+        if self._sit_on_ledge(original):
+            return True, f"'{pick.title[:40]}' penceresine oturdu"
+        return False, f"'{pick.title[:40]}' kenarına oturamadı (dar/ekran dışı)"
 
     def _sit_on_ledge(self, ledge) -> bool:
         """Pencere üst kenarına otur; görünür title bar + yumuşak takip başlat."""

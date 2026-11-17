@@ -19,6 +19,7 @@ _LOCK = threading.Lock()
 _pending: dict[str, deque] = {}
 _done: deque[dict] = deque(maxlen=30)
 _expired: deque[dict] = deque(maxlen=30)
+_failed: deque[dict] = deque(maxlen=20)
 
 
 def pending(action_id: str, params: dict | None = None) -> None:
@@ -52,6 +53,24 @@ def confirm(action_id: str) -> bool:
     return True
 
 
+def fail(action_id: str, reason: str = "") -> None:
+    """Eylem denendi ama YAPILAMADI (ör. oturacak pencere yok): bekleyenden düş, nedenle kaydet."""
+    aid = str(action_id or "").strip()
+    with _LOCK:
+        q = _pending.get(aid)
+        if q:
+            q.popleft()
+            if not q:
+                _pending.pop(aid, None)
+        _failed.append({"id": aid, "reason": str(reason or "")[:120], "ts": time.time()})
+
+
+def recent_failures(within_sec: float = 300.0) -> list[dict]:
+    now = time.time()
+    with _LOCK:
+        return [f for f in _failed if now - f["ts"] <= within_sec]
+
+
 def _expire() -> None:
     now = time.time()
     for aid in list(_pending):
@@ -67,7 +86,8 @@ def snapshot() -> dict:
         _expire()
         return {"pending": [i["id"] for q in _pending.values() for i in q],
                 "done": [i["id"] for i in list(_done)[-8:]],
-                "unconfirmed": [i["id"] for i in list(_expired)[-8:]]}
+                "unconfirmed": [i["id"] for i in list(_expired)[-8:]],
+                "failed": [f"{f['id']}: {f['reason']}" for f in list(_failed)[-5:]]}
 
 
 def reset() -> None:
@@ -75,3 +95,4 @@ def reset() -> None:
         _pending.clear()
         _done.clear()
         _expired.clear()
+        _failed.clear()

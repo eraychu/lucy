@@ -22,7 +22,7 @@ import time
 
 LIGHT = {"wave", "nod", "bashful", "look_away", "greet", "celebrate", "relieved_sigh", "angry_gesture"}
 DRAMATIC = {"bow", "flip_forward", "flip_back", "cartwheel", "dance", "turn_around", "jump"}
-BODY = {"sit", "lie_down", "walk", "run", "run_away", "come_back", "stand_to_sit", "sit_to_stand", "sulk"}
+BODY = {"sit_on_window", "sit", "lie_down", "walk", "run", "run_away", "come_back", "stand_to_sit", "sit_to_stand", "sulk"}
 
 # Duygu → uygun hafif jestler (ilk tercih başta).
 EMOTION_GESTURES = {
@@ -45,6 +45,7 @@ REQUEST_WORDS = {
     "cartwheel": r"takla|perende",
     "turn_around": r"dön|don|arkanı",
     "sit": r"otur",
+    "sit_on_window": r"pencere|kenar|üstüne|ustune",
     "lie_down": r"yat|uzan",
     "walk": r"yürü|yuru|gez",
     "run": r"koş|kos",

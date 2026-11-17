@@ -39,6 +39,8 @@ _RE_ROAM_ON = re.compile(
     r"\b(yuruyebilirsin|gezinebilirsin|dolasar?bilirsin|hareket edebilirsin)\b"
 )
 _RE_LIE = re.compile(r"\b(yan yat|yere yat|uzan|uzanip kal|yat ve kal)\b")
+# "Pencereye otur" bir kural değil eylemdir (kabuk pencere kenarına oturtur) → lucy_presence'a kalsın.
+_RE_WINDOW_SEAT = re.compile(r"\b(pencere\w*|ustune|kenarina)\s+(otur|cik)")
 _RE_SIT = re.compile(r"\b(otur|otur ve kal|otur oyle)\b")
 _RE_STAND = re.compile(r"\b(ayaga kalk|kalk|toparlan)\b")
 
@@ -108,7 +110,7 @@ def interpret(text: str) -> dict | None:
             "modes": {"autonomous_movement": False},
             "pose": "lying_side", "pose_locked": True,
         }
-    if _RE_SIT.search(norm):
+    if _RE_SIT.search(norm) and not _RE_WINDOW_SEAT.search(norm):
         return {
             "kind": "sit",
             "modes": {"autonomous_movement": False},

@@ -194,6 +194,16 @@ def send_action(action_id: str, params: dict | None = None, source: str = "auto"
     """
     if not action_id:
         return
+    if str(action_id) == "sit_on_window":
+        # Pencere kenarına oturma kabuk işidir (konum + kenar takibi); sonucu ActionLedger'a yazılır.
+        try:
+            from core.mind import actions
+            actions.pending("sit_on_window")
+            if window_command({"op": "sit_on_window", "source": source}) is None:
+                actions.fail("sit_on_window", "masaüstü penceresi yok")
+        except Exception:
+            _swallowed()
+        return
     try:
         from core import posture
         target = posture.posture_for_action(action_id)
