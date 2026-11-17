@@ -21,11 +21,14 @@ _ACK_RE = re.compile(
     r"^(?:(?:tamam|peki|evet|olur|güzel|süper|anladım|aynen|iyi|ok|okey|hı hı|hmm|hım)[\s,.!?]*)+$"
 )
 _FILLER_RE = re.compile(r"^(?:h+m+|h[ıi]m+|ı{2,}|e{2,}|a{2,}|hı\s*hı|m+)[.!?…]*$")
-# Cümle başında seslenme olarak kullanılan akraba/hitap kelimeleri (yalnız BAŞTA).
+# Cümle BAŞINDA tek başına seslenme sayılan hitaplar ("Anne kapıyı kapat", "Abi bak").
 _VOCATIVES = (
-    "anne", "annem", "anneciğim", "baba", "babam", "babacığım", "abi", "abim", "abla", "ablam",
-    "kardeş", "kardeşim", "arkadaşlar", "kanka", "komşu", "hocam", "öğretmenim",
+    "anne", "anneciğim", "baba", "babacığım", "abi", "abla", "kanka", "hocam", "öğretmenim",
     "çocuklar", "millet", "beyler", "hanımlar",
+)
+# İyelikli/çoğul biçimler ancak ardından VİRGÜL gelirse seslenmedir ("Annem, bak" ama "annem gelecek" değil).
+_COMMA_VOCATIVES = (
+    "annem", "babam", "abim", "ablam", "kardeş", "kardeşim", "arkadaş", "arkadaşım", "arkadaşlar", "komşu",
 )
 _WITHDRAW_RE = re.compile(r"\bsana\s+(?:söylemedim|demiyorum|değil)\b")
 _FIRST_WORD_RE = re.compile(r"^([a-zçğıöşü]+)")
@@ -62,7 +65,8 @@ def reason_not_for_jarvis(text: str) -> str:
         return "açık geri çekilme ('sana söylemedim')"
     m = _FIRST_WORD_RE.match(s)
     first = m.group(1) if m else ""
-    if first in _VOCATIVES:
+    comma = bool(m) and s[m.end():m.end() + 2].lstrip().startswith(",")
+    if first in _VOCATIVES or (first in _COMMA_VOCATIVES and comma):
         return f"başka birine seslenme ('{first}')"
     if first and first in _other_names():
         return f"bilinen kişiye seslenme ('{first}')"

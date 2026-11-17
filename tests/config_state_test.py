@@ -59,7 +59,10 @@ def test_schema() -> None:
     d = S.upgrade("character_state", {"pose": "sitting", "ledge": {}})
     check("şema: kenarsız oturma değişmez", d["pose"] == "sitting")
     d = S.upgrade("lucy_state", {"version": 1, "pose": "standing"})
-    check("şema: lucy_state version -> schema", "version" not in d and d["schema"] == 2)
+    check("şema: lucy_state version -> schema", "version" not in d and d["schema"] == S.CURRENT["lucy_state"])
+    d = S.upgrade("lucy_state", {"schema": 2, "modes": {"quiet_mode": True, "screen_comments": False}})
+    check("şema v3: eski sessiz mod -> yumuşak kısıtlama", not d["modes"]["quiet_mode"]
+          and d["modes"]["screen_comments"] and d["restraint"]["level"] > 0)
     with tempfile.TemporaryDirectory() as tmp:
         bad = Path(tmp) / "mood.json"
         bad.write_text("{bozuk json", encoding="utf-8")

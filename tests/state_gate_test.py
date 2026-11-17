@@ -53,32 +53,35 @@ def main() -> int:
     try:
         sm.reset()
         pet = RoamStub()
-        pet._maybe_roam = types.MethodType(rj.DesktopPetWindow._maybe_roam, pet)
-
+        pet._initiative_roam = types.MethodType(rj.DesktopPetWindow._initiative_roam, pet)
+        from core import posture
+        posture.reset_machine()
+        check("roam: ayakta -> komut var", pet._initiative_roam() and len(pet.cmds) == 1, str(pet.cmds))
+        posture.get_machine().base = "lying_side"
+        check("roam: yatarken -> komut yok", not pet._initiative_roam() and len(pet.cmds) == 1, str(pet.cmds))
+        posture.reset_machine()
+        pet._sitting = {"hwnd": 1}
+        check("roam: kenarda otururken -> komut yok", not pet._initiative_roam() and len(pet.cmds) == 1)
+        pet._sitting = None
         sm.set_modes(autonomous_movement=False)
-        pet._roam_next = 0.0
-        pet._maybe_roam()
-        check("roam: state kapalı -> komut yok", pet.cmds == [], str(pet.cmds))
-
+        from core.mind import initiative
+        ok, why = initiative.allows_motion("roam")
+        check("roam: 'yerinde dur' kuralı varken inisiyatif gezinmez", not ok, why)
         sm.set_modes(autonomous_movement=True)
-        pet._roam_next = 0.0
-        pet._maybe_roam()
-        check("roam: state açık -> komut var", len(pet.cmds) == 1, str(pet.cmds))
-
-        pet._pose = "lying_side"
-        pet._roam_next = 0.0
-        pet._maybe_roam()
-        check("roam: posture -> komut yok", len(pet.cmds) == 1, str(pet.cmds))
 
         # watch_react: state kapalıyken hiç yorum üretmemeli
         watch_react.set_handler(lambda text: True)
         watch_react._state["last"] = 0.0
         watch_react._state["times"].clear()
         watch_react._state["chat_until"] = 0.0
-        sm.set_modes(screen_comments=False)
-        out = watch_react.maybe_react("ekranda yeni bir sahne var", prev="", diff=0.5)
-        check("watch_react: state kapalı -> None", out is None, str(out))
-        check("watch_react: skipped state_locked", watch_react.status().get("skipped") == "state_locked", str(watch_react.status()))
+        # Konuşma izni artık inisiyatiften: izin yoksa yorum üretilmez ve nedeni kaydedilir.
+        from unittest.mock import patch as _patch
+        with _patch("core.mind.initiative.allows_speech", lambda intent, ctx=None: (False, "susar: test")), \
+             _patch("core.live_voice.generate_live_reaction", lambda *a, **k: "Bu sahne çok güzel olmuş"):
+            out = watch_react.maybe_react("ekranda yeni bir sahne var", prev="", diff=0.5)
+        check("watch_react: izin yok -> None", out is None, str(out))
+        check("watch_react: neden kaydedildi", "susar" in str(watch_react.status().get("skipped")),
+              str(watch_react.status()))
     finally:
         sm.STATE_PATH, sm._STATE = old_path, old_state
 

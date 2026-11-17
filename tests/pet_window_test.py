@@ -117,6 +117,9 @@ class _StubPet:
     def _log_depth(self, now):
         pass
 
+    def _record_pose_if_settled(self):
+        pass
+
     def _record_pose_safe(self, pose):
         self.pose = pose
 

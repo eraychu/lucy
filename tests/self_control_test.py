@@ -44,7 +44,8 @@ def main() -> int:
             ("yan yat ve öyle kal", "lie"),
             ("sessiz ol", "quiet"),
             ("devam et", "clear"),
-            ("yorum yapabilirsin", "screen_on"),
+            ("yorum yapabilirsin", "release"),
+            ("biraz konuşsana", "release"),
             ("otur ve kal", "sit"),
             ("ayağa kalk", "stand"),
         ]
@@ -57,10 +58,12 @@ def main() -> int:
         long_text = "bugün çok yoruldum ve bütün gün kod yazdım sonra film izledim ama yorum yapma dedim sana"
         check("negatif: uzun cümle", sc.interpret(long_text) is None)
 
+        from core.mind import initiative
+        initiative.reset_for_tests()
         res = sc.apply("film izliyorum yorum yapma")
-        check("apply: screen_off", bool(res) and sm.can("screen_comment") is False)
-        check("apply: proactive off", sm.can("proactive") is False)
-        check("apply: override", sm.get()["modes"]["override_lock"] is True)
+        r = sm.get().get("restraint") or {}
+        check("apply: yorum yapma -> mod değil kısıtlama", bool(res) and r.get("level", 0) >= 0.7
+              and sm.get()["modes"]["screen_comments"] is True, str(r))
 
         res = sc.apply("yan yat ve öyle kal")
         check("apply: lie pose", sm.get()["pose"] == "lying_side", sm.get()["pose"])
@@ -77,8 +80,10 @@ def main() -> int:
         check("tool: screen on", sm.can("screen_comment") is True)
 
         res = sc.apply("sessiz ol")
-        check("apply: quiet", sm.get()["modes"]["quiet_mode"] is True)
-        check("apply: quiet can false", sm.can("proactive") is False)
+        check("apply: sus -> kısıtlama (katı sessiz mod yok)",
+              (sm.get().get("restraint") or {}).get("level", 0) >= 0.85 and not sm.get()["modes"]["quiet_mode"])
+        res = sc.apply("biraz konuşsana")
+        check("apply: konuşsana -> kısıtlama kalktı", not (sm.get().get("restraint") or {}).get("level"))
     finally:
         sc._sync_pose = old_sync
         sm.STATE_PATH = old_path

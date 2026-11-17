@@ -47,21 +47,21 @@ def test_voice_gate() -> None:
         return "Kahve içmek istiyorum şimdi" if not avoid else "Çay da fena olmaz aslında"
 
     spoken = []
-    with patch.object(voice_gate, "_quiet", lambda: False):
+    with patch.object(voice_gate, "_proactive_allowed", lambda i: (True, "")):
         res = mind.say("test", produce, lambda t: spoken.append(t) or True)
     check("gate: tekrar yakalanınca bir kez yeniden üretir", res.spoken and res.attempts == 2 and calls[1] != "")
     check("gate: yeni cümle teslim edildi + hafızada", spoken == ["Çay da fena olmaz aslında"]
           and not mind.guard().check("Çay da fena olmaz aslında").ok)
-    with patch.object(voice_gate, "_quiet", lambda: False):
+    with patch.object(voice_gate, "_proactive_allowed", lambda i: (True, "")):
         res = mind.say("test", lambda a: "Kahve içmek istiyorum şimdi", lambda t: True)
     check("gate: ikinci deneme de tekrar ise susar", not res.spoken and res.reason.startswith("tekrar"))
-    with patch.object(voice_gate, "_quiet", lambda: False):
+    with patch.object(voice_gate, "_proactive_allowed", lambda i: (True, "")):
         res = mind.say("test", lambda a: "[SESSIZ]", lambda t: True)
     check("gate: [SESSIZ] = konuşma yok", not res.spoken)
-    with patch.object(voice_gate, "_quiet", lambda: True):
+    with patch.object(voice_gate, "_proactive_allowed", lambda i: (False, "susar: test")):
         res = mind.say("test", lambda a: "Bambaşka bir şey", lambda t: True)
-    check("gate: sessiz modda konuşmaz", not res.spoken and res.reason == "sessiz mod")
-    with patch.object(voice_gate, "_quiet", lambda: False):
+    check("gate: inisiyatif izin vermezse konuşmaz", not res.spoken and res.reason == "susar: test")
+    with patch.object(voice_gate, "_proactive_allowed", lambda i: (True, "")):
         res = mind.say("test", lambda a: "Teslim edilemeyen cümle burada", lambda t: False)
     check("gate: teslim edilmeyen hafızaya yazılmaz", not res.spoken
           and mind.guard().check("Teslim edilemeyen cümle burada").ok)

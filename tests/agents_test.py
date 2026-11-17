@@ -367,7 +367,7 @@ def test_watch_react():
     # Gerçek data/lucy_state.json'dan bağımsız: kullanıcı sessiz mod açmış olabilir.
     from unittest.mock import patch as _patch
     _iso = [_patch("core.state_manager.can", lambda *a, **k: True),
-            _patch("core.mind.voice_gate._quiet", lambda: False)]
+            _patch("core.mind.voice_gate._proactive_allowed", lambda i: (True, ""))]
     for _p in _iso:
         _p.start()
     from core import mind as _mind
