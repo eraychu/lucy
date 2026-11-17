@@ -80,13 +80,8 @@ def load() -> dict:
     with _LOCK:
         if _cache["data"] is not None and _cache["sig"] == sig:
             return _cache["data"]
-        data = {}
-        try:
-            raw = json.loads(PATH.read_text(encoding="utf-8"))
-            if isinstance(raw, dict):
-                data = raw
-        except Exception:
-            data = {}
+        from core import state_schema
+        data = state_schema.read_json(PATH, "preferences")
         merged = _deep_merge(DEFAULTS, data)
         _cache.update(sig=sig, data=merged)
         return merged
@@ -96,7 +91,9 @@ def _save(data: dict) -> bool:
     try:
         PATH.parent.mkdir(parents=True, exist_ok=True)
         tmp = PATH.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        from core import state_schema
+        tmp.write_text(json.dumps(state_schema.stamp("preferences", data), ensure_ascii=False, indent=1),
+                       encoding="utf-8")
         os.replace(tmp, PATH)
         _cache.update(sig=_path_sig(), data=data)
         return True

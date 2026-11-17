@@ -29,12 +29,13 @@ from core.model_policy import chain_for, infer_provider, price_for
 
 log = get_logger("llm")
 
-COOLDOWN_429 = float(os.getenv("JARVIS_KEY_COOLDOWN_429", "30"))
-COOLDOWN_ERROR = float(os.getenv("JARVIS_KEY_COOLDOWN_ERR", "10"))
+from core import config as _config  # noqa: E402
+COOLDOWN_429 = _config.get("llm.key_cooldown_429")
+COOLDOWN_ERROR = _config.get("llm.key_cooldown_err")
 # Sağlayıcı `retry-after` başlığı gönderdiyse onu kullan (Groq/OpenRouter gönderiyor);
 # makul bir üst sınırla: dakikalarca kilitlenmesin.
-MAX_COOLDOWN = float(os.getenv("JARVIS_KEY_COOLDOWN_MAX", "600"))
-DEFAULT_TIMEOUT = float(os.getenv("JARVIS_LLM_TIMEOUT", "60"))
+MAX_COOLDOWN = _config.get("llm.key_cooldown_max")
+DEFAULT_TIMEOUT = _config.get("llm.timeout")
 
 _LOCK = threading.Lock()
 _slots: dict[str, list["_Slot"]] = {}

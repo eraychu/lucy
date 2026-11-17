@@ -240,8 +240,9 @@ def remember_chat(role: str, text: str):
 _default_upload = Path.home() / "OneDrive" / "Desktop" / "Lucy_Gelenler"
 if not (Path.home() / "OneDrive").is_dir():
     _default_upload = Path.home() / "Desktop" / "Lucy_Gelenler"
-UPLOAD_DIR = Path(os.getenv("JARVIS_UPLOAD_DIR", str(_default_upload)))
-MAX_UPLOAD_MB = int(os.getenv("JARVIS_MAX_UPLOAD_MB", "200"))
+from core import config as _config  # noqa: E402
+UPLOAD_DIR = Path(_config.get("upload.dir") or str(_default_upload))
+MAX_UPLOAD_MB = _config.get("upload.max_mb")
 MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024
 
 _IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".heic"}

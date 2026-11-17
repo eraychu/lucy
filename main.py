@@ -84,10 +84,8 @@ _COMMAND_RE = re.compile(
 
 # Whisper'ın ortalama log-olasılığı bu değerin altındaysa (netlik düşük) eylem komutları teyit edilir.
 # Net konuşmada tipik değer -0.1 ... -0.5, bozuk/yabancı sözcüklerde -0.8 ve altıdır.
-try:
-    STT_CONFIRM_LOGPROB = float(os.getenv("JARVIS_STT_CONFIRM_LOGPROB", "-0.85"))
-except ValueError:
-    STT_CONFIRM_LOGPROB = -0.85
+from core import config as _config  # noqa: E402
+STT_CONFIRM_LOGPROB = _config.get("stt.confirm_logprob")
 _YES_WORDS = ("evet", "aynen", "doğru", "dogru", "tamam", "olur", "yap", "he")
 _NO_WORDS = ("hayır", "hayir", "yok", "değil", "degil", "yanlış", "yanlis", "boşver", "bosver", "iptal", "vazgeç", "vazgec")
 
@@ -675,7 +673,7 @@ def _audio_mode() -> bool:
     Etkileşimsiz başlatmada (stdin yok/tty değil) sormadan varsayılana düşer;
     böylece servis/otomasyon başlatmalarında Jarvis soruya takılmaz.
     """
-    env = str(os.environ.get("JARVIS_AUDIO_MODE", "") or "").strip().lower()
+    env = str(_config.get("audio.mode") or "").strip().lower()
     if env in ("headphones", "kulaklik", "kulaklık", "e", "evet", "yes", "1", "true"):
         return True
     if env in ("speakers", "hoparlor", "hoparlör", "h", "hayir", "hayır", "no", "0", "false"):

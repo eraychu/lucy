@@ -34,7 +34,7 @@ DEFAULT_MODES = {
 }
 
 DEFAULTS = {
-    "version": 1,
+    "schema": 2,  # core.state_schema.CURRENT["lucy_state"]
     "rev": 1,
     "updated_at": None,
     "pose": "standing",
@@ -70,6 +70,12 @@ def _now() -> float:
     return round(time.time(), 3)
 
 
+def _schema_version() -> int:
+    from core.state_schema import CURRENT
+
+    return CURRENT["lucy_state"]
+
+
 def _merge_defaults(raw: dict) -> dict:
     data = copy.deepcopy(DEFAULTS)
     data.update({k: v for k, v in (raw or {}).items() if k in DEFAULTS})
@@ -91,7 +97,8 @@ def _merge_defaults(raw: dict) -> dict:
     data["rule"] = rule
     if data.get("pose") not in VALID_POSES:
         data["pose"] = "standing"
-    data["version"] = 1
+    data.pop("version", None)
+    data["schema"] = _schema_version()
     try:
         data["rev"] = max(1, int(data.get("rev") or 1))
     except Exception:
@@ -104,13 +111,8 @@ def _load() -> dict:
     with _LOCK:
         if _STATE is not None and _STATE_PATH == str(STATE_PATH):
             return _STATE
-        raw = {}
-        try:
-            raw = json.loads(Path(STATE_PATH).read_text(encoding="utf-8-sig"))
-            if not isinstance(raw, dict):
-                raw = {}
-        except Exception:
-            raw = {}
+        from core import state_schema
+        raw = state_schema.read_json(STATE_PATH, "lucy_state", encoding="utf-8-sig")
         data = _merge_defaults(raw)
         _STATE, _STATE_PATH = data, str(STATE_PATH)
         return data
@@ -151,7 +153,7 @@ def _save(data: dict, notify: bool = True) -> dict:
     try:
         path = Path(STATE_PATH)
         path.parent.mkdir(parents=True, exist_ok=True)
-        data["version"] = 1
+        data["schema"] = _schema_version()
         data["rev"] = max(1, int(data.get("rev") or 1) + 1)
         data["updated_at"] = _now()
         tmp = path.with_suffix(".tmp")

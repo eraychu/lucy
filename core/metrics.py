@@ -24,10 +24,8 @@ LOG_DIR = BASE_DIR / "logs"
 TURN_LOG = LOG_DIR / "metrics.jsonl"
 USAGE_PATH = BASE_DIR / "data" / "usage.json"
 
-try:
-    DAILY_TOKEN_BUDGET = int(os.getenv("JARVIS_DAILY_TOKEN_BUDGET", "0") or 0)
-except ValueError:
-    DAILY_TOKEN_BUDGET = 0
+from core import config as _config  # noqa: E402
+DAILY_TOKEN_BUDGET = _config.get("metrics.daily_token_budget")
 
 _LOCK = threading.RLock()
 _usage = None

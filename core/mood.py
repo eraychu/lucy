@@ -130,14 +130,11 @@ def _load() -> dict:
         if _STATE is not None and _STATE_PATH == str(MOOD_PATH):
             return _STATE
         data = copy.deepcopy(DEFAULTS)
-        try:
-            raw = json.loads(Path(MOOD_PATH).read_text(encoding="utf-8"))
-            if isinstance(raw, dict):
-                for key in DEFAULTS:
-                    if key in raw:
-                        data[key] = raw[key]
-        except Exception:
-            pass
+        from core import state_schema
+        raw = state_schema.read_json(MOOD_PATH, "mood")
+        for key in DEFAULTS:
+            if key in raw:
+                data[key] = raw[key]
         # Faz 2: eksik/bozuk `axes` alt sözlüğünü varsayılanlarla tamamla.
         axes = dict(DEFAULT_AXES)
         if isinstance(data.get("axes"), dict):
@@ -154,7 +151,9 @@ def _save(data: dict) -> bool:
         path = Path(MOOD_PATH)
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        from core import state_schema
+        tmp.write_text(json.dumps(state_schema.stamp("mood", dict(data)), ensure_ascii=False, indent=1),
+                       encoding="utf-8")
         os.replace(tmp, path)
         _STATE, _STATE_PATH = data, str(path)
         return True

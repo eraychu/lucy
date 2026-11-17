@@ -1,0 +1,130 @@
+"""Tek ayar katmanı.
+
+    from core import config
+    config.get("router.budget_sec")      # -> 1.8 (float)
+    config.get("watch.react_min_gap_sec")
+
+Çözüm sırası (ilk bulunan kazanır):
+  1. Ortam değişkeni  JARVIS_<ANAHTAR>   ("router.budget_sec" -> JARVIS_ROUTER_BUDGET_SEC)
+  2. Kullanıcı tercihi data/preferences.json  (yalnız `prefs=True` ayarlar; ör. watch.*)
+  3. Aşağıdaki SETTINGS tablosundaki varsayılan
+
+Yeni ayar = SETTINGS'e bir satır (tip, varsayılan, açıklama). `describe()` hepsini
+listeler; debugPanel/dokümantasyon buradan beslenebilir. Bilinmeyen anahtar
+istenirse KeyError verir (yazım hatası sessizce varsayılana düşmesin).
+"""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from typing import Any
+
+
+@dataclass(frozen=True)
+class Setting:
+    type: type
+    default: Any
+    help: str
+    prefs: bool = False          # data/preferences.json'dan da okunabilir mi
+    env: str = ""                # özel ortam değişkeni adı (boşsa JARVIS_<ANAHTAR>)
+
+
+SETTINGS: dict[str, Setting] = {
+    # ---- Sohbet turu / router ----
+    "router.budget_sec": Setting(float, 1.8, "Router LLM toplam süre bütçesi (sn); dolunca yerel rota"),
+    "semantic_router": Setting(bool, True, "Yüksek güvenli yerel (semantic) rota; LLM router'ı atlar"),
+    "stt.confirm_logprob": Setting(float, -0.85, "Whisper netliği bunun altındaysa eylem komutu teyit edilir"),
+    "audio.mode": Setting(str, "", "Ses çıkışı: 'headphones' | 'speakers' | '' (sor)"),
+    # ---- LLM ağ geçidi ----
+    "llm.timeout": Setting(float, 60.0, "LLM çağrısı varsayılan zaman aşımı (sn)", env="JARVIS_LLM_TIMEOUT"),
+    "llm.key_cooldown_429": Setting(float, 30.0, "429 sonrası anahtar soğuma (sn)", env="JARVIS_KEY_COOLDOWN_429"),
+    "llm.key_cooldown_err": Setting(float, 10.0, "Hata sonrası anahtar soğuma (sn)", env="JARVIS_KEY_COOLDOWN_ERR"),
+    "llm.key_cooldown_max": Setting(float, 600.0, "Azami anahtar soğuma (sn)", env="JARVIS_KEY_COOLDOWN_MAX"),
+    "metrics.daily_token_budget": Setting(int, 0, "Günlük token bütçesi (0 = sınırsız)", env="JARVIS_DAILY_TOKEN_BUDGET"),
+    # ---- Görme ----
+    "vision.fast_model": Setting(str, "qwen/qwen3-vl-8b-instruct", "Hızlı görme modeli", env="JARVIS_FAST_VISION_MODEL"),
+    "vision.screen_model": Setting(str, "google/gemini-3.5-flash-lite", "Ekran görme modeli", env="JARVIS_SCREEN_VISION_MODEL"),
+    # ---- Sunucu ----
+    "upload.max_mb": Setting(int, 200, "Telefondan yüklenebilecek en büyük dosya (MB)"),
+    "upload.dir": Setting(str, "", "Yükleme klasörü (boş = Masaüstü/Jarvis Yüklemeleri)"),
+    # ---- Kendiliğinden konuşma (preferences.json ile de ayarlanabilir) ----
+    "watch.react": Setting(bool, True, "Video izlerken kendiliğinden yorum", prefs=True),
+    "watch.react_min_gap_sec": Setting(float, 25.0, "İki izleme yorumu arası en az süre", prefs=True),
+    "watch.react_max_per_10min": Setting(int, 6, "10 dakikada en fazla yorum", prefs=True),
+    "watch.react_max_per_hour": Setting(int, 90, "Saatte en fazla yorum", prefs=True),
+    "inner_monologue.min_idle_sec": Setting(float, 150.0, "İç ses için en az sessizlik (sn)", prefs=True),
+    "inner_monologue.max_idle_sec": Setting(float, 300.0, "İç ses için en çok sessizlik (sn)", prefs=True),
+}
+
+_TRUE = {"1", "true", "on", "yes", "evet"}
+_FALSE = {"0", "false", "off", "no", "hayir", "hayır", ""}
+
+
+def env_name(key: str) -> str:
+    s = SETTINGS.get(key)
+    if s and s.env:
+        return s.env
+    return "JARVIS_" + key.upper().replace(".", "_")
+
+
+def _coerce(t: type, value: Any) -> Any:
+    if t is bool:
+        if isinstance(value, bool):
+            return value
+        v = str(value).strip().casefold()
+        if v in _TRUE:
+            return True
+        if v in _FALSE:
+            return False
+        raise ValueError(value)
+    return t(value)
+
+
+def _from_prefs(key: str) -> Any:
+    try:
+        from core import preferences
+
+        sentinel = object()
+        v = preferences.get(key, sentinel)
+        return None if v is sentinel else v
+    except Exception:
+        return None
+
+
+def get(key: str, default: Any = None) -> Any:
+    """Ayarın etkin değeri. `default` yalnız tabloda olmayan anahtarlar için geçerlidir."""
+    s = SETTINGS.get(key)
+    if s is None:
+        if default is not None:
+            return default
+        raise KeyError(f"bilinmeyen ayar: {key!r} (core/config.py SETTINGS'e ekleyin)")
+    raw = os.getenv(env_name(key))
+    if raw is not None and raw.strip() != "":
+        try:
+            return _coerce(s.type, raw)
+        except (TypeError, ValueError):
+            pass  # bozuk ortam değeri: sıradaki kaynağa düş
+    if s.prefs:
+        v = _from_prefs(key)
+        if v is not None:
+            try:
+                return _coerce(s.type, v)
+            except (TypeError, ValueError):
+                pass
+    return s.default
+
+
+def source(key: str) -> str:
+    """Değer nereden geldi: env | prefs | default."""
+    s = SETTINGS[key]
+    raw = os.getenv(env_name(key))
+    if raw is not None and raw.strip() != "":
+        return "env"
+    if s.prefs and _from_prefs(key) is not None:
+        return "prefs"
+    return "default"
+
+
+def describe() -> list[dict]:
+    return [{"key": k, "value": get(k), "source": source(k), "env": env_name(k),
+             "default": s.default, "help": s.help} for k, s in sorted(SETTINGS.items())]

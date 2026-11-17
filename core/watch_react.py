@@ -96,11 +96,9 @@ def is_chat_active() -> bool:
 
 
 def _cfg(key, default):
-    try:
-        from core import preferences
-        return preferences.get(key, default)
-    except Exception:
-        return default
+    """Ayar: tek katman (core.config: ortam > preferences.json > varsayılan)."""
+    from core import config
+    return config.get(key, default)
 
 
 def _words(text: str) -> set:

@@ -236,8 +236,10 @@ def _analyze_with_openrouter(base64_data: str, mime_type: str, prompt_text: str,
 # Sıra (15.11.2026 ölçümü): Qwen3-VL-8B 1,47 sn / 166 giriş tokenı (en ucuz-hızlı),
 # Gemini Flash-Lite 1,53 sn ama 1110 giriş tokenı (4-5 kat pahalı), Qwen3-VL-30B 1,3-5,0 sn.
 # Her modelin gecikmesi öğrenilir (`_fast_stats`), yavaşlayan model geriye düşer.
+from core import config as _config  # noqa: E402
+
 FAST_VISION_MODELS = (
-    os.getenv("JARVIS_FAST_VISION_MODEL", "") or "qwen/qwen3-vl-8b-instruct",
+    _config.get("vision.fast_model"),
     "google/gemini-3.5-flash-lite",
     "qwen/qwen3-vl-30b-a3b-instruct",
 )
@@ -509,7 +511,7 @@ _SCREEN_DETAIL_RE = re.compile(
     r"(tıkla|tikla|koordinat|oku|hata|buton|link|detay|kaydır|kaydir|form|yaz\s+alan)",
     re.I,
 )
-_FAST_SCREEN_MODEL = os.getenv("JARVIS_SCREEN_VISION_MODEL", "google/gemini-3.5-flash-lite")
+_FAST_SCREEN_MODEL = _config.get("vision.screen_model")
 
 
 def _screen_vision_model(question: str):

@@ -39,11 +39,9 @@ MAX_PER_HOUR = 12
 
 
 def _cfg(key, default):
-    try:
-        from core import preferences
-        return preferences.get(key, default)
-    except Exception:
-        return default
+    """Ayar: tek katman (core.config: ortam > preferences.json > varsayılan)."""
+    from core import config
+    return config.get(key, default)
 
 
 def _busy() -> bool:

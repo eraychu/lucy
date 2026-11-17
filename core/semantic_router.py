@@ -134,7 +134,8 @@ _MIN_MARGIN = 0.15
 
 
 def enabled() -> bool:
-    return os.getenv("JARVIS_SEMANTIC_ROUTER", "1").strip().lower() not in ("0", "false", "off", "no")
+    from core import config
+    return bool(config.get("semantic_router"))
 
 
 def route_fast(message: str):

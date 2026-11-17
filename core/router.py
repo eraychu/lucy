@@ -101,7 +101,8 @@ SADECE GEÇERLİ JSON DÖNDÜR."""
 
 # Router TOPLAM süre bütçesi (sn). OpenAI istemcisinin varsayılan 2 yeniden denemesi
 # kapalı: eskiden Groq 1,2 sn x 3 + Gemini 2,5 sn x 3 = ~11 sn'ye kadar bekleniyordu.
-ROUTER_BUDGET_SEC = float(os.getenv("JARVIS_ROUTER_BUDGET_SEC", "1.8") or 1.8)
+from core import config as _config  # noqa: E402
+ROUTER_BUDGET_SEC = _config.get("router.budget_sec")
 
 _groq_client: Optional[OpenAI] = None
 _gemini_client: Optional[OpenAI] = None

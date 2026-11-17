@@ -77,15 +77,11 @@ def _log(msg: str) -> None:
 
 
 def _load_disk() -> dict:
-    try:
-        data = json.loads(STATE_PATH.read_text(encoding="utf-8"))
-        if isinstance(data, dict):
-            out = copy.deepcopy(_DEFAULT)
-            out.update(data)
-            return out
-    except Exception:
-        pass
-    return copy.deepcopy(_DEFAULT)
+    from core import state_schema
+
+    out = copy.deepcopy(_DEFAULT)
+    out.update(state_schema.read_json(STATE_PATH, "character_state"))
+    return state_schema.stamp("character_state", out)
 
 
 def _load() -> dict:
@@ -103,6 +99,8 @@ def _save(data: dict) -> None:
     try:
         STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
         data["updated_at"] = _now()
+        from core import state_schema
+        state_schema.stamp("character_state", data)
         tmp = STATE_PATH.with_suffix(".tmp")
         tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
         tmp.replace(STATE_PATH)
