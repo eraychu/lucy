@@ -1,0 +1,44 @@
+{
+  "version": 2,
+  "note": "Model zincirleri, kapsam bütçeleri ve token fiyatları. Kod: core/model_policy.py + core/llm_gateway.py. null model = saglayicinin varsayilani. Zincirdeki sira = fallback sirasi. pricing: [giris, cikis, cache_hit] $/1M token (0/0 = ucretsiz, maliyet kaydedilmez); 'saglayici:model' anahtari modele gore oncelikli.",
+  "purposes": {
+    "chat": [["deepseek", null], ["openrouter", "deepseek/deepseek-v4.1-flash-1017"], ["gemini", "gemini-3.5-flash-lite"], ["groq", "openai/gpt-oss-120b"]],
+    "router": [["groq", "openai/gpt-oss-120b"], ["gemini", "gemini-3.5-flash-lite"], ["openrouter", "meta-llama/llama-3.1-8b-instruct"]],
+    "critic": [["gemini", "gemini-3.5-flash-lite"], ["openrouter", "meta-llama/llama-3.1-8b-instruct"], ["groq", "openai/gpt-oss-120b"], ["deepseek", null]],
+    "observer": [["groq", "openai/gpt-oss-120b"], ["gemini", "gemini-3.5-flash-lite"], ["openrouter", "meta-llama/llama-3.1-8b-instruct"]],
+    "planner": [["deepseek", null], ["openrouter", "deepseek/deepseek-v4.1-flash-1017"], ["gemini", "gemini-3.5-flash-lite"]],
+    "summarize": [["deepseek", null], ["openrouter", "deepseek/deepseek-v4.1-flash-1017"]],
+    "learn": [["deepseek", null], ["openrouter", "deepseek/deepseek-v4.1-flash-1017"]],
+    "live": [["deepseek", "deepseek-chat"], ["groq", "openai/gpt-oss-120b"], ["openrouter", "meta-llama/llama-3.1-8b-instruct"]],
+    "recovery": [["deepseek", null], ["openrouter", "deepseek/deepseek-v4.1-flash-1017"], ["gemini", "gemini-3.5-flash-lite"]]
+  },
+  "pricing": {
+    "deepseek-flash": [0.15, 0.6, 0.003],
+    "deepseek-chat": [0.15, 0.6, 0.003],
+    "deepseek-v4-pro": [0.66, 1.98, 0.022],
+    "deepseek/deepseek-v4.1-flash-1017": [0.02, 0.108, 0.02],
+    "meta-llama/llama-3.1-8b-instruct": [0.02, 0.04, 0.02],
+    "meta-llama/llama-3.3-70b-instruct": [0.71, 0.71, 0.71],
+    "z-ai/glm-5.2": [0.007, 6.8, 0.007],
+    "openrouter:openai/gpt-oss-120b": [0.15, 0.6, 0.15],
+    "openai/gpt-oss-120b": [0, 0],
+    "gemini-3.5-flash-lite": [0, 0]
+  },
+  "agents": {
+    "worker": { "purpose": "chat", "temperature": 0.75, "max_tokens": 1200, "timeout": 90 },
+    "observer": { "purpose": "observer", "temperature": 0.0, "max_tokens": 200, "timeout": 8 },
+    "critic": { "purpose": "critic", "temperature": 0.0, "max_tokens": 420, "timeout": 12 },
+    "recovery": { "purpose": "recovery", "temperature": 0.3, "max_tokens": 380, "timeout": 30 }
+  },
+  "scope": {
+    "standard_max_attempts": 1,
+    "full_max_attempts": 2,
+    "standard_deadline_sec": 120,
+    "full_deadline_sec": 600,
+    "standard_token_budget": 40000,
+    "full_token_budget": 150000,
+    "critic_enabled": true,
+    "observer_llm": "on_anomaly",
+    "tool_policy": { "enabled": true }
+  }
+}

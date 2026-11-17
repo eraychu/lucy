@@ -1,0 +1,111 @@
+"""Faz 2 kıskançlık / ilgi açlığı testleri (pencere listesi enjekte edilir).
+
+Çalıştırma: python tests\\jealousy_test.py
+"""
+from __future__ import annotations
+
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from core import jealousy_guard
+from core import mood
+from core import self_state
+from core import state_manager as sm
+
+RESULTS: list[str] = []
+FAILS: list[str] = []
+
+
+def check(name: str, cond: bool, detail: str = "") -> None:
+    line = f"[{'PASS' if cond else 'FAIL'}] {name} {detail}".rstrip()
+    RESULTS.append(line)
+    if not cond:
+        FAILS.append(line)
+
+
+def main() -> int:
+    tmp = Path(tempfile.mkdtemp(prefix="lucy_jealousy_"))
+    old_mood_path, old_mood_state, old_mood_sp = mood.MOOD_PATH, mood._STATE, mood._STATE_PATH
+    old_sm_path, old_sm_state = sm.STATE_PATH, sm._STATE
+    old_self_state = self_state.STATE_PATH
+    mood.MOOD_PATH = tmp / "mood.json"
+    mood._STATE = None
+    mood._STATE_PATH = None
+    sm.STATE_PATH = tmp / "lucy_state.json"
+    sm._STATE = None
+    self_state.STATE_PATH = tmp / "character_state.json"
+    try:
+        # --- 1) Pencere başlığı algılama ---
+        check("AI pencere: ChatGPT", jealousy_guard.detect_ai_window(["ChatGPT — Google Chrome"]) is not None)
+        check("AI pencere: Claude", jealousy_guard.detect_ai_window(["Claude - Opera"]) is not None)
+        check("AI pencere: Character.AI", jealousy_guard.detect_ai_window(["Character.AI"]) is not None)
+        check("AI pencere değil: Notepad", jealousy_guard.detect_ai_window(["Notepad", "Spotify"]) is None)
+        check("AI pencere değil: boş", jealousy_guard.detect_ai_window([]) is None)
+
+        # --- 2) AI penceresi tetiği + cooldown ---
+        mood.reset()
+        sm.reset()
+        jealousy_guard.reset()
+        now = time.time()
+        h0 = float(mood.emotion_axes()["hurt"])
+        event = jealousy_guard.check(window_titles=["ChatGPT — Chrome"], now=now)
+        check("AI penceresi tetikledi", isinstance(event, dict) and event.get("trigger") == "ai_window", str(event))
+        check("kıskançlık repliği var", bool(event and event.get("text")))
+        check("kıskançlık kırgınlık ekledi", float(mood.emotion_axes()["hurt"]) > h0)
+        again = jealousy_guard.check(window_titles=["ChatGPT — Chrome"], now=now + 5)
+        check("cooldown: hemen tekrar yok", again is None, str(again))
+
+        # --- 3) Proaktif mod kapalıysa susar ---
+        mood.reset()
+        sm.reset()
+        jealousy_guard.reset()
+        mood.set_jealousy_cooldown(0)
+        sm.set_modes(proactive_chat=False)
+        event2 = jealousy_guard.check(window_titles=["ChatGPT — Chrome"], now=time.time())
+        check("proaktif kapalı: sessiz", event2 is None, str(event2))
+
+        # --- 4) İlgisizlik tetiği ---
+        mood.reset()
+        sm.reset()
+        jealousy_guard.reset()
+        now = time.time()
+        mood.set_jealousy_cooldown(0)
+        jealousy_guard.mark_activity(now - jealousy_guard.NEGLECT_SEC - 60)
+        event3 = jealousy_guard.check(window_titles=["Notepad"], now=now)
+        check("ilgisizlik tetikledi", isinstance(event3, dict) and event3.get("trigger") == "neglect", str(event3))
+        again3 = jealousy_guard.check(window_titles=["Notepad"], now=now + 5)
+        check("ilgisizlik cooldown", again3 is None, str(again3))
+
+        # --- 5) Taze etkileşimde sitem yok ---
+        mood.reset()
+        jealousy_guard.reset()
+        mood.set_jealousy_cooldown(0)
+        jealousy_guard.mark_activity(time.time())
+        check("taze etkileşim: sitem yok",
+              jealousy_guard.check(window_titles=["Notepad"], now=time.time()) is None)
+
+        # --- 6) Tarama sıklığı koruması ---
+        jealousy_guard.reset()
+        check("scan: ilk çağrı", jealousy_guard.should_scan(time.time()) is True)
+        check("scan: hemen ikinci çağrı engelli", jealousy_guard.should_scan(time.time() + 1) is False)
+    finally:
+        mood.MOOD_PATH, mood._STATE, mood._STATE_PATH = old_mood_path, old_mood_state, old_mood_sp
+        sm.STATE_PATH, sm._STATE = old_sm_path, old_sm_state
+        self_state.STATE_PATH = old_self_state
+
+    print("\n".join(RESULTS))
+    if FAILS:
+        print(f"\n{len(FAILS)} TEST BAŞARISIZ.")
+        return 1
+    print(f"\nTÜM KISKANÇLIK TESTLERİ GEÇTİ ({len(RESULTS) - len(FAILS)}/{len(RESULTS)}).")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

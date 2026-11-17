@@ -1,0 +1,1791 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>J.A.R.V.I.S // Neural Second Brain</title>
+  <script src="https://unpkg.com/3d-force-graph"></script>
+  <style>
+    :root {
+      --bg: #000105;
+      --panel: rgba(3, 8, 18, 0.78);
+      --border: rgba(34, 211, 238, 0.36);
+      --accent: #22d3ee;
+      --accent-soft: rgba(34, 211, 238, 0.14);
+      --accent-glow: rgba(34, 211, 238, 0.35);
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      overflow: hidden;
+      user-select: none;
+    }
+
+    #fxCanvas, #graph, #hudCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+    }
+    #fxCanvas { z-index: 1; }
+    #graph { z-index: 2; }
+    #hudCanvas { z-index: 3; pointer-events: none; }
+
+    .scanlines {
+      position: fixed;
+      inset: 0;
+      z-index: 4;
+      pointer-events: none;
+      background:
+        radial-gradient(circle at center, transparent 62%, rgba(0, 1, 5, 0.72) 100%),
+        repeating-linear-gradient(
+          to bottom,
+          rgba(255, 255, 255, 0.01) 0px,
+          rgba(255, 255, 255, 0.01) 1px,
+          transparent 1px,
+          transparent 4px
+        );
+    }
+
+    .corner {
+      position: fixed;
+      width: 30px;
+      height: 30px;
+      border-color: var(--accent);
+      opacity: 0.6;
+      border-style: solid;
+      pointer-events: none;
+      z-index: 6;
+    }
+    .c-tl { top: 12px; left: 12px; border-width: 2px 0 0 2px; }
+    .c-tr { top: 12px; right: 12px; border-width: 2px 2px 0 0; }
+    .c-bl { bottom: 12px; left: 12px; border-width: 0 0 2px 2px; }
+    .c-br { bottom: 12px; right: 12px; border-width: 0 2px 2px 0; }
+
+    .glass {
+      background: var(--panel);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--border);
+      box-shadow:
+        0 0 28px rgba(0, 0, 0, 0.55),
+        inset 0 0 22px var(--accent-soft);
+    }
+
+    .top-bar {
+      position: fixed;
+      top: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 6px 16px 6px 8px;
+      border-radius: 999px;
+      font-family: Consolas, monospace;
+      font-size: 12px;
+      letter-spacing: 0.1em;
+      color: var(--text);
+    }
+
+    .mini-avatar {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      object-fit: cover;
+      border: 1.5px solid var(--accent);
+      box-shadow: 0 0 12px var(--accent-glow);
+      background: rgba(15, 23, 42, 0.9);
+    }
+
+    .pulse-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 12px var(--accent);
+      animation: pulse 1.6s infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.35; transform: scale(0.75); }
+    }
+
+    .sep {
+      width: 1px;
+      height: 14px;
+      background: var(--border);
+    }
+
+    .toggle-hud {
+      position: fixed;
+      top: 16px;
+      left: 20px;
+      z-index: 11;
+    }
+
+    .hud-left {
+      position: fixed;
+      top: 64px;
+      left: 16px;
+      z-index: 10;
+      width: 328px;
+      max-height: calc(100vh - 96px);
+      overflow-y: auto;
+      border-radius: 14px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+      transition: transform 0.25s ease, opacity 0.25s ease;
+    }
+    .hud-left.collapsed {
+      transform: translateX(-360px);
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .hud-left::-webkit-scrollbar,
+    .inspector::-webkit-scrollbar { width: 4px; }
+    .hud-left::-webkit-scrollbar-thumb,
+    .inspector::-webkit-scrollbar-thumb {
+      background: var(--border);
+      border-radius: 999px;
+    }
+
+    /* JARVIS Profil Kartı */
+    .avatar-card {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px;
+      border-radius: 12px;
+      background: rgba(6, 14, 28, 0.72);
+      border: 1px solid var(--border);
+    }
+    .avatar-ring {
+      position: relative;
+      width: 58px;
+      height: 58px;
+      flex-shrink: 0;
+      border-radius: 50%;
+      padding: 2px;
+      background: conic-gradient(from 0deg, var(--accent), #a855f7, var(--accent));
+      box-shadow: 0 0 18px var(--accent-glow);
+    }
+    .avatar-img {
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      object-fit: cover;
+      display: block;
+      background: #070d1d;
+    }
+    .avatar-fallback {
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 20px;
+      color: var(--accent);
+      background: #070d1d;
+    }
+    .avatar-title {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: #ffffff;
+      letter-spacing: 0.06em;
+    }
+    .avatar-sub {
+      font-size: 11px;
+      color: var(--accent);
+      font-family: Consolas, monospace;
+      margin-top: 2px;
+    }
+    .avatar-note {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .search-row { display: flex; gap: 6px; }
+
+    input[type="text"] {
+      flex: 1;
+      background: rgba(4, 10, 22, 0.92);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: #f8fafc;
+      padding: 7px 10px;
+      font-size: 12.5px;
+      outline: none;
+    }
+    input[type="text"]:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 12px var(--accent-soft);
+    }
+
+    .btn-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 6px;
+    }
+
+    button {
+      background: var(--accent-soft);
+      border: 1px solid var(--border);
+      color: #f1f5f9;
+      border-radius: 8px;
+      padding: 7px 10px;
+      font-size: 11.5px;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+    button:hover {
+      border-color: var(--accent);
+      box-shadow: 0 0 12px var(--accent-glow);
+    }
+    button.active {
+      background: var(--accent-glow);
+      border-color: var(--accent);
+      color: #ffffff;
+      box-shadow: 0 0 14px var(--accent-glow);
+    }
+
+    .section-label {
+      font-size: 10px;
+      font-family: Consolas, monospace;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin-bottom: 5px;
+    }
+
+    /* Özelleştirme Kutusu */
+    .settings-box {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: rgba(4, 10, 22, 0.72);
+      overflow: hidden;
+    }
+    .settings-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 10px;
+      cursor: pointer;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #f8fafc;
+    }
+    .settings-head:hover { background: var(--accent-soft); }
+    .settings-body {
+      display: none;
+      flex-direction: column;
+      gap: 9px;
+      padding: 10px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .settings-box.open .settings-body { display: flex; }
+
+    .setting-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 11.5px;
+      color: #cbd5e1;
+    }
+    .setting-row input[type="range"] {
+      width: 125px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    .theme-pills {
+      display: flex;
+      gap: 5px;
+    }
+    .theme-btn {
+      padding: 4px 8px;
+      font-size: 10.5px;
+      border-radius: 999px;
+    }
+
+    .legend { display: flex; flex-wrap: wrap; gap: 5px; }
+
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      background: rgba(6, 14, 28, 0.85);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      color: #cbd5e1;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .chip:hover { border-color: var(--accent); color: #fff; }
+    .chip.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      box-shadow: 0 0 8px currentColor;
+    }
+
+    .hub-tree { display: flex; flex-direction: column; gap: 6px; }
+
+    .hub-group {
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      background: rgba(4, 10, 22, 0.72);
+      overflow: hidden;
+    }
+
+    .hub-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 8px 10px;
+      cursor: pointer;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #f8fafc;
+    }
+    .hub-header:hover { background: var(--accent-soft); }
+
+    .hub-title {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+    }
+    .hub-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .hub-meta {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+      font-family: Consolas, monospace;
+      font-size: 10.5px;
+      color: var(--accent);
+    }
+
+    .hub-children {
+      display: none;
+      flex-direction: column;
+      gap: 3px;
+      padding: 4px 8px 8px 14px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      background: rgba(2, 6, 14, 0.7);
+    }
+    .hub-group.open .hub-children { display: flex; }
+
+    .child-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 5px 8px;
+      border-radius: 6px;
+      font-size: 11.5px;
+      color: #cbd5e1;
+      cursor: pointer;
+      border-left: 2px solid var(--border);
+      transition: all 0.14s;
+    }
+    .child-item:hover {
+      background: var(--accent-soft);
+      color: #ffffff;
+      border-left-color: var(--accent);
+    }
+    .child-item.historical {
+      opacity: 0.55;
+      border-left-color: rgba(148, 163, 184, 0.35);
+    }
+    .child-item.historical .child-name {
+      text-decoration: line-through;
+      color: #94a3b8;
+    }
+    .child-rel { font-size: 10px; color: var(--accent); flex-shrink: 0; }
+
+    .inspector {
+      position: fixed;
+      top: 64px;
+      right: 16px;
+      z-index: 10;
+      width: 330px;
+      max-height: calc(100vh - 100px);
+      overflow-y: auto;
+      border-radius: 14px;
+      padding: 16px;
+      display: none;
+    }
+    .inspector.open { display: block; animation: slideIn 0.2s ease-out; }
+    @keyframes slideIn {
+      from { opacity: 0; transform: translateX(14px); }
+      to { opacity: 1; transform: translateX(0); }
+    }
+
+    .insp-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .insp-name { font-size: 16px; font-weight: 700; color: #ffffff; }
+    .insp-badges { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+    .insp-badge {
+      display: inline-block;
+      font-size: 10.5px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-weight: 700;
+      color: #02050d;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+    .insp-status {
+      display: inline-block;
+      font-size: 10.5px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+    }
+    .insp-status.active {
+      background: rgba(16, 185, 129, 0.2);
+      border: 1px solid rgba(16, 185, 129, 0.6);
+      color: #6ee7b7;
+    }
+    .insp-status.historical {
+      background: rgba(148, 163, 184, 0.16);
+      border: 1px solid rgba(148, 163, 184, 0.45);
+      color: #cbd5e1;
+    }
+    .insp-desc {
+      font-size: 13px;
+      line-height: 1.5;
+      color: #dbeafe;
+      margin-bottom: 10px;
+      padding: 10px;
+      border-radius: 9px;
+      background: rgba(6, 14, 28, 0.72);
+      border: 1px solid var(--border);
+    }
+    .insp-meta {
+      font-size: 10.5px;
+      color: var(--accent);
+      margin-bottom: 12px;
+      font-family: Consolas, monospace;
+    }
+    .rel-item {
+      font-size: 12px;
+      padding: 7px 9px;
+      border-radius: 8px;
+      background: rgba(6, 14, 28, 0.78);
+      border: 1px solid var(--border);
+      margin-bottom: 6px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .rel-item:hover { background: var(--accent-soft); border-color: var(--accent); }
+    .rel-type { color: var(--accent); font-size: 11px; font-weight: 600; }
+
+    .hint {
+      position: fixed;
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10;
+      font-family: Consolas, monospace;
+      font-size: 11px;
+      color: rgba(226, 232, 240, 0.68);
+      background: rgba(3, 8, 18, 0.65);
+      padding: 5px 14px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+    }
+
+    .error-banner {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      background: rgba(127, 29, 29, 0.92);
+      padding: 18px 24px;
+      border-radius: 12px;
+      font-size: 14px;
+      display: none;
+      z-index: 20;
+    }
+
+    .insp-actions { display: flex; gap: 6px; margin-top: 10px; margin-bottom: 12px; }
+    .btn-warn { background: rgba(245, 158, 11, 0.16); border-color: rgba(245, 158, 11, 0.5); color: #fcd34d; }
+    .btn-danger { background: rgba(244, 63, 94, 0.16); border-color: rgba(244, 63, 94, 0.5); color: #fda4af; }
+    .hist-box { font-size: 11.5px; color: #94a3b8; border-left: 2px solid var(--border); padding-left: 8px; margin-bottom: 6px; }
+    .add-box { display: none; flex-direction: column; gap: 6px; padding: 10px; border-radius: 10px; background: rgba(4, 10, 22, 0.85); border: 1px solid var(--border); }
+    .add-box.open { display: flex; }
+    .add-box select, .add-box textarea {
+      background: rgba(4, 10, 22, 0.92); border: 1px solid var(--border); border-radius: 7px;
+      color: #f8fafc; padding: 6px 8px; font-size: 12px; font-family: inherit; outline: none;
+    }
+    </style>
+</head>
+<body>
+  <canvas id="fxCanvas"></canvas>
+  <div id="graph"></div>
+  <canvas id="hudCanvas"></canvas>
+  <div class="scanlines"></div>
+
+  <div class="corner c-tl"></div>
+  <div class="corner c-tr"></div>
+  <div class="corner c-bl"></div>
+  <div class="corner c-br"></div>
+
+  <button class="toggle-hud" id="toggleHudBtn">Paneli Gizle</button>
+
+  <div class="top-bar glass">
+    <img src="/avatar" class="mini-avatar" alt="JARVIS" onerror="this.style.display='none'" />
+    <span class="pulse-dot"></span>
+    <span>J.A.R.V.I.S // NEURAL GALAXY</span>
+    <span class="sep"></span>
+    <span id="stats">YÜKLENİYOR</span>
+  </div>
+
+  <div class="hud-left glass" id="hudLeft">
+    <div class="avatar-card">
+      <div class="avatar-ring">
+        <img src="/avatar" id="avatarImg" class="avatar-img" alt="JARVIS"
+             onerror="this.style.display='none';document.getElementById('avatarFallback').style.display='flex';" />
+        <div id="avatarFallback" class="avatar-fallback">J</div>
+      </div>
+      <div>
+        <div class="avatar-title">J.A.R.V.I.S</div>
+        <div class="avatar-sub">SECOND BRAIN ONLINE</div>
+        <div class="avatar-note" id="avatarNote">Eray'ın Kişisel Bilgi Ağı</div>
+      </div>
+    </div>
+
+    <div class="search-row">
+      <input type="text" id="search" placeholder="Anlamsal veya kelime ara (Enter)..." />
+      <button id="refreshBtn">Yenile</button>
+    </div>
+    <div class="btn-grid">
+      <button id="toggleAddBtn">+ Yeni Anı Ekle</button>
+      <button id="liveSyncBtn" class="active">Canlı: AÇIK</button>
+    </div>
+    <div class="add-box" id="addBox">
+      <input type="text" id="newName" placeholder="Başlık (ör: Protein hedefi)" />
+      <select id="newType">
+        <option value="preference">preference</option>
+        <option value="goal">goal</option>
+        <option value="project">project</option>
+        <option value="health">health</option>
+        <option value="habit">habit</option>
+        <option value="person">person</option>
+        <option value="skill">skill</option>
+        <option value="finance">finance</option>
+        <option value="other">other</option>
+      </select>
+      <textarea id="newDesc" rows="2" placeholder="Kısa ve net açıklama..."></textarea>
+      <button id="saveNewBtn">Kaydet ve İndeksle</button>
+    </div>
+
+    <div class="btn-grid">
+      <button id="orbitBtn" class="active">Döndür: AÇIK</button>
+      <button id="labelsBtn" class="active">Etiket: ANA</button>
+      <button id="fitBtn">Merkezle</button>
+      <button id="clearBtn">Sıfırla</button>
+    </div>
+
+    <!-- Özelleştirme Ayarları -->
+    <div class="settings-box" id="settingsBox">
+      <div class="settings-head" id="settingsHead">
+        <span>⚙ Özelleştirme</span>
+        <span>▾</span>
+      </div>
+      <div class="settings-body">
+        <div class="setting-row">
+          <span>Tema</span>
+          <div class="theme-pills">
+            <button class="theme-btn" data-theme="cyan">Cyan</button>
+            <button class="theme-btn" data-theme="purple">Mor</button>
+            <button class="theme-btn" data-theme="gold">Altın</button>
+          </div>
+        </div>
+        <div class="setting-row">
+          <span>Eski Kayıtlar</span>
+          <button id="histToggleBtn">Göster</button>
+        </div>
+        <div class="setting-row">
+          <span>Enerji Akışı</span>
+          <button id="particlesBtn" class="active">Açık</button>
+        </div>
+        <div class="setting-row">
+          <span>Dönüş Hızı</span>
+          <input type="range" id="orbitSpeed" min="0" max="15" value="5" />
+        </div>
+        <div class="setting-row">
+          <span>Galaksi Parlaklığı</span>
+          <input type="range" id="galaxyBright" min="30" max="180" value="100" />
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="section-label">Kategoriler</div>
+      <div class="legend" id="legend"></div>
+    </div>
+
+    <div>
+      <div class="section-label">Ana Düğümler & Bağlı Anılar</div>
+      <div class="hub-tree" id="hubTree"></div>
+    </div>
+  </div>
+
+  <div class="inspector glass" id="inspector">
+    <div class="insp-head">
+      <div class="insp-name" id="inspName"></div>
+      <button id="closeInsp">Kapat</button>
+    </div>
+    <div class="insp-badges">
+      <span class="insp-badge" id="inspType"></span>
+      <span class="insp-status" id="inspStatus"></span>
+    </div>
+    <div class="insp-desc" id="inspDesc"></div>
+    <div class="insp-meta" id="inspMeta"></div>
+    <div class="insp-actions">
+      <button id="archiveNodeBtn" class="btn-warn">Geçmişe Al</button>
+      <button id="deleteNodeBtn" class="btn-danger">Sil</button>
+    </div>
+    <div id="inspHistoryWrap" style="display:none;margin-bottom:10px;">
+      <div class="section-label">Önceki Kayıtlar</div>
+      <div id="inspHistory"></div>
+    </div>
+    <div id="inspSourcesWrap" style="display:none;margin-bottom:10px;">
+      <div class="section-label">Kaynak Alıntıları</div>
+      <div id="inspSources"></div>
+    </div>
+    <div class="section-label">Bağlı Anılar</div>
+    <div id="inspRels"></div>
+  </div>
+
+  <div class="hint">SOL TIK: DÖNDÜR • SAĞ TIK: KAYDIR • TEKERLEK: YAKINLAŞ • DÜĞÜM: KİLİTLEN</div>
+  <div class="error-banner" id="errorBanner"></div>
+
+  <script>
+    const THEMES = {
+      cyan:   { accent: "#22d3ee", border: "rgba(34, 211, 238, 0.36)", soft: "rgba(34, 211, 238, 0.14)", glow: "rgba(34, 211, 238, 0.35)" },
+      purple: { accent: "#c084fc", border: "rgba(192, 132, 252, 0.38)", soft: "rgba(192, 132, 252, 0.16)", glow: "rgba(192, 132, 252, 0.35)" },
+      gold:   { accent: "#fbbf24", border: "rgba(251, 191, 36, 0.38)", soft: "rgba(251, 191, 36, 0.15)", glow: "rgba(251, 191, 36, 0.35)" }
+    };
+
+    const TYPE_COLORS = {
+      person: "#22d3ee",
+      goal: "#f59e0b",
+      health: "#10b981",
+      habit: "#a78bfa",
+      project: "#f43f5e",
+      preference: "#ec4899",
+      skill: "#38bdf8",
+      finance: "#84cc16",
+      relationship: "#fb7185",
+      event: "#f97316",
+      other: "#94a3b8"
+    };
+
+    const trLower = (s) => (s || "").replace(/İ/g, "i").replace(/I/g, "ı").toLowerCase();
+    const getColor = (type) => TYPE_COLORS[type] || TYPE_COLORS.other;
+    const linkEndId = (end) => (typeof end === "object" ? end.id : end);
+
+    const prefs = Object.assign({
+      theme: "cyan",
+      labelMode: "hubs", // "hubs" | "all" | "off"
+      hideHistorical: false,
+      showParticles: true,
+      orbitSpeed: 5,
+      galaxyBright: 100
+    }, JSON.parse(localStorage.getItem("jarvis_3d_prefs") || "{}"));
+
+    function savePrefs() {
+      localStorage.setItem("jarvis_3d_prefs", JSON.stringify(prefs));
+    }
+
+    function applyTheme(name) {
+      const t = THEMES[name] || THEMES.cyan;
+      const root = document.documentElement.style;
+      root.setProperty("--accent", t.accent);
+      root.setProperty("--border", t.border);
+      root.setProperty("--accent-soft", t.soft);
+      root.setProperty("--accent-glow", t.glow);
+      document.querySelectorAll(".theme-btn").forEach(b => {
+        b.classList.toggle("active", b.dataset.theme === name);
+      });
+    }
+
+    let graphInstance = null;
+    let rawData = { nodes: [], links: [] };
+    let currentData = { nodes: [], links: [] };
+    let hubIds = new Set();
+    let searchQuery = "";
+    let semanticIds = new Set();
+    let graphVersion = "";
+    let liveSync = true;
+    let searchTimer = null;
+    let activeType = null;
+    let selectedNode = null;
+    let hoverNode = null;
+    let highlightNodes = new Set();
+    let highlightLinks = new Set();
+    let autoOrbit = true;
+    let tickTime = 0;
+
+    function showError(msg) {
+      const el = document.getElementById("errorBanner");
+      el.textContent = msg;
+      el.style.display = "block";
+    }
+
+    function mulMat4Vec(m, x, y, z, w) {
+      return [
+        m[0]*x + m[4]*y + m[8]*z  + m[12]*w,
+        m[1]*x + m[5]*y + m[9]*z  + m[13]*w,
+        m[2]*x + m[6]*y + m[10]*z + m[14]*w,
+        m[3]*x + m[7]*y + m[11]*z + m[15]*w
+      ];
+    }
+
+    function projectPoint3D(x, y, z, canvasW, canvasH) {
+      if (!graphInstance) return null;
+      const cam = graphInstance.camera();
+      if (!cam || !cam.matrixWorldInverse || !cam.projectionMatrix) return null;
+
+      const [vx, vy, vz, vw] = mulMat4Vec(cam.matrixWorldInverse.elements, x, y, z, 1);
+      const [cx, cy, cz, cw] = mulMat4Vec(cam.projectionMatrix.elements, vx, vy, vz, vw);
+      if (cw <= 0.001) return null;
+
+      const ndcX = cx / cw;
+      const ndcY = cy / cw;
+      const ndcZ = cz / cw;
+      if (ndcZ < -1 || ndcZ > 1) return null;
+
+      return {
+        x: (ndcX * 0.5 + 0.5) * canvasW,
+        y: (-ndcY * 0.5 + 0.5) * canvasH,
+        dist: Math.hypot(vx, vy, vz)
+      };
+    }
+
+    const fxCanvas = document.getElementById("fxCanvas");
+    const fxCtx = fxCanvas.getContext("2d");
+    const hudCanvas = document.getElementById("hudCanvas");
+    const hudCtx = hudCanvas.getContext("2d");
+
+    function resizeCanvases() {
+      fxCanvas.width = window.innerWidth;
+      fxCanvas.height = window.innerHeight;
+      hudCanvas.width = window.innerWidth;
+      hudCanvas.height = window.innerHeight;
+    }
+    window.addEventListener("resize", resizeCanvases);
+    resizeCanvases();
+
+    const MAIN_GALAXY_STARS = [];
+    const MAIN_ARMS = 4;
+    const TILT_X = 0.36;
+    const TILT_Z = -0.2;
+    const cosTX = Math.cos(TILT_X), sinTX = Math.sin(TILT_X);
+    const cosTZ = Math.cos(TILT_Z), sinTZ = Math.sin(TILT_Z);
+
+    for (let i = 0; i < 1100; i++) {
+      const arm = i % MAIN_ARMS;
+      const r = 240 + Math.pow(Math.random(), 0.84) * 3600;
+      const twist = r * 0.0022;
+      const spread = (Math.random() - 0.5) * (0.38 + r * 0.0002);
+      const angle = (arm * (Math.PI * 2 / MAIN_ARMS)) + twist + spread;
+      const height = (Math.random() - 0.5) * (240 * Math.exp(-r / 1700) + 40);
+
+      const roll = Math.random();
+      let rgb;
+      if (roll > 0.85) rgb = [253, 230, 138];
+      else if (roll > 0.62) rgb = [248, 250, 252];
+      else if (arm % 2 === 0) rgb = [125, 211, 252];
+      else rgb = [196, 181, 253];
+
+      MAIN_GALAXY_STARS.push({
+        r, angle, y0: height,
+        size: Math.random() * 2.0 + 0.65,
+        alpha: Math.random() * 0.68 + 0.28,
+        rgb,
+        speed: 0.00028 + (900 / (r + 500)) * 0.00022
+      });
+    }
+
+    const NEBULA_PUFFS = Array.from({ length: 18 }, (_, i) => {
+      const arm = i % MAIN_ARMS;
+      const r = 420 + Math.random() * 2400;
+      const angle = (arm * (Math.PI * 2 / MAIN_ARMS)) + r * 0.0022;
+      return {
+        r, angle, y0: (Math.random() - 0.5) * 90,
+        radius: 200 + Math.random() * 250,
+        color: arm % 2 === 0 ? "56, 189, 248" : "139, 92, 246",
+        alpha: 0.048 + Math.random() * 0.032,
+        speed: 0.00024
+      };
+    });
+
+    const DISTANT_STARS = Array.from({ length: 700 }, () => {
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.acos(2 * Math.random() - 1);
+      const rad = 2600 + Math.random() * 5000;
+      const roll = Math.random();
+      const rgb = roll > 0.8 ? "254, 240, 138" : roll > 0.45 ? "248, 250, 252" : "186, 230, 253";
+      return {
+        x: rad * Math.sin(phi) * Math.cos(theta),
+        y: rad * Math.cos(phi),
+        z: rad * Math.sin(phi) * Math.sin(theta),
+        size: Math.random() * 1.55 + 0.55,
+        phase: Math.random() * Math.PI * 2,
+        rgb
+      };
+    });
+
+    const DISTANT_GALAXY_SPECS = [
+      { x: 3600,  y: 1350,  z: -3200, radius: 560, tiltX: 0.7,  tiltZ: 0.4,  core: "253, 224, 130", arm: "147, 197, 253" },
+      { x: -4100, y: -1100, z: -2800, radius: 500, tiltX: -0.5, tiltZ: 0.8,  core: "244, 114, 182", arm: "196, 181, 253" },
+      { x: -2900, y: 2100,  z: 3600,  radius: 460, tiltX: 0.9,  tiltZ: -0.5, core: "165, 243, 252", arm: "56, 189, 248"  },
+      { x: 3200,  y: -1800, z: 3400,  radius: 520, tiltX: 0.4,  tiltZ: 0.9,  core: "253, 186, 116", arm: "251, 113, 133" },
+      { x: 700,   y: 3400,  z: -4200, radius: 440, tiltX: 1.1,  tiltZ: 0.2,  core: "167, 243, 208", arm: "125, 211, 252" }
+    ];
+
+    const DISTANT_GALAXIES = DISTANT_GALAXY_SPECS.map(spec => {
+      const stars = [];
+      for (let i = 0; i < 150; i++) {
+        const arm = i % 2;
+        const r = 18 + Math.pow(Math.random(), 0.75) * spec.radius;
+        const angle = arm * Math.PI + r * 0.011 + (Math.random() - 0.5) * 0.55;
+        stars.push({
+          r, angle, y0: (Math.random() - 0.5) * 28 * Math.exp(-r / 250),
+          size: Math.random() * 1.45 + 0.55,
+          alpha: 0.35 + (1 - r / spec.radius) * 0.6,
+          isCore: r < spec.radius * 0.28
+        });
+      }
+      return {
+        ...spec,
+        cosX: Math.cos(spec.tiltX), sinX: Math.sin(spec.tiltX),
+        cosZ: Math.cos(spec.tiltZ), sinZ: Math.sin(spec.tiltZ),
+        spin: 0, stars
+      };
+    });
+
+    function drawSpaceBackdrop() {
+      const w = fxCanvas.width;
+      const h = fxCanvas.height;
+      const bright = prefs.galaxyBright / 100;
+
+      const bg = fxCtx.createRadialGradient(w * 0.5, h * 0.5, 10, w * 0.5, h * 0.5, Math.max(w, h) * 0.85);
+      bg.addColorStop(0, "#020510");
+      bg.addColorStop(0.45, "#010207");
+      bg.addColorStop(1, "#000104");
+      fxCtx.fillStyle = bg;
+      fxCtx.fillRect(0, 0, w, h);
+
+      for (let i = 0; i < DISTANT_STARS.length; i++) {
+        const s = DISTANT_STARS[i];
+        const p = projectPoint3D(s.x, s.y, s.z, w, h);
+        if (!p || p.x < -4 || p.x > w + 4 || p.y < -4 || p.y > h + 4) continue;
+        const tw = Math.min(1, (0.35 + 0.65 * (0.5 + 0.5 * Math.sin(tickTime * 0.022 + s.phase))) * bright);
+        fxCtx.fillStyle = `rgba(${s.rgb}, ${tw})`;
+        fxCtx.fillRect(p.x, p.y, s.size, s.size);
+      }
+
+      for (let gIdx = 0; gIdx < DISTANT_GALAXIES.length; gIdx++) {
+        const g = DISTANT_GALAXIES[gIdx];
+        g.spin += 0.0018;
+
+        const coreP = projectPoint3D(g.x, g.y, g.z, w, h);
+        if (coreP && coreP.x > -200 && coreP.x < w + 200 && coreP.y > -200 && coreP.y < h + 200) {
+          const glowR = Math.max(20, Math.min(82, 180000 / Math.max(coreP.dist, 800)));
+          const neb = fxCtx.createRadialGradient(coreP.x, coreP.y, 1, coreP.x, coreP.y, glowR);
+          neb.addColorStop(0, `rgba(${g.core}, ${Math.min(1, 0.55 * bright)})`);
+          neb.addColorStop(0.4, `rgba(${g.arm}, ${Math.min(1, 0.18 * bright)})`);
+          neb.addColorStop(1, "rgba(0, 0, 0, 0)");
+          fxCtx.fillStyle = neb;
+          fxCtx.beginPath();
+          fxCtx.arc(coreP.x, coreP.y, glowR, 0, Math.PI * 2);
+          fxCtx.fill();
+        }
+
+        for (let i = 0; i < g.stars.length; i++) {
+          const st = g.stars[i];
+          const a = st.angle + g.spin;
+          const lx = Math.cos(a) * st.r;
+          const lz = Math.sin(a) * st.r;
+          const ly = st.y0;
+
+          const y1 = ly * g.cosX - lz * g.sinX;
+          const z1 = ly * g.sinX + lz * g.cosX;
+          const x2 = lx * g.cosZ - y1 * g.sinZ;
+          const y2 = lx * g.sinZ + y1 * g.cosZ;
+
+          const p = projectPoint3D(g.x + x2, g.y + y2, g.z + z1, w, h);
+          if (!p || p.x < -5 || p.x > w + 5 || p.y < -5 || p.y > h + 5) continue;
+
+          const col = st.isCore ? g.core : g.arm;
+          fxCtx.fillStyle = `rgba(${col}, ${Math.min(1, st.alpha * bright)})`;
+          fxCtx.fillRect(p.x, p.y, st.size, st.size);
+        }
+      }
+
+      for (let i = 0; i < NEBULA_PUFFS.length; i++) {
+        const n = NEBULA_PUFFS[i];
+        n.angle += n.speed;
+        const x0 = Math.cos(n.angle) * n.r;
+        const z0 = Math.sin(n.angle) * n.r;
+        const y1 = n.y0 * cosTX - z0 * sinTX;
+        const z1 = n.y0 * sinTX + z0 * cosTX;
+        const x2 = x0 * cosTZ - y1 * sinTZ;
+        const y2 = x0 * sinTZ + y1 * cosTZ;
+
+        const p = projectPoint3D(x2, y2, z1, w, h);
+        if (!p || p.x < -300 || p.x > w + 300 || p.y < -300 || p.y > h + 300) continue;
+
+        const pr = Math.max(40, Math.min(280, (n.radius * 550) / Math.max(p.dist, 220)));
+        const grad = fxCtx.createRadialGradient(p.x, p.y, 0, p.x, p.y, pr);
+        grad.addColorStop(0, `rgba(${n.color}, ${Math.min(0.4, n.alpha * bright)})`);
+        grad.addColorStop(1, "rgba(0,0,0,0)");
+        fxCtx.fillStyle = grad;
+        fxCtx.beginPath();
+        fxCtx.arc(p.x, p.y, pr, 0, Math.PI * 2);
+        fxCtx.fill();
+      }
+
+      for (let i = 0; i < MAIN_GALAXY_STARS.length; i++) {
+        const s = MAIN_GALAXY_STARS[i];
+        s.angle += s.speed;
+
+        const x0 = Math.cos(s.angle) * s.r;
+        const z0 = Math.sin(s.angle) * s.r;
+        const y1 = s.y0 * cosTX - z0 * sinTX;
+        const z1 = s.y0 * sinTX + z0 * cosTX;
+        const x2 = x0 * cosTZ - y1 * sinTZ;
+        const y2 = x0 * sinTZ + y1 * cosTZ;
+
+        const p = projectPoint3D(x2, y2, z1, w, h);
+        if (!p || p.x < -10 || p.x > w + 10 || p.y < -10 || p.y > h + 10) continue;
+
+        const scale = Math.max(0.55, Math.min(2.3, 680 / Math.max(p.dist, 180)));
+        const sz = s.size * scale;
+        const [r, g, b] = s.rgb;
+        fxCtx.fillStyle = `rgba(${r}, ${g}, ${b}, ${Math.min(1, s.alpha * bright)})`;
+        if (sz < 1.55) {
+          fxCtx.fillRect(p.x, p.y, sz, sz);
+        } else {
+          fxCtx.beginPath();
+          fxCtx.arc(p.x, p.y, sz * 0.65, 0, Math.PI * 2);
+          fxCtx.fill();
+        }
+      }
+    }
+
+    function drawEnergyNodesAndLabels() {
+      hudCtx.clearRect(0, 0, hudCanvas.width, hudCanvas.height);
+      if (!graphInstance || !currentData.nodes.length) return;
+
+      const focusTarget = hoverNode || selectedNode;
+      const accentHex = (THEMES[prefs.theme] || THEMES.cyan).accent;
+
+      currentData.nodes.forEach(node => {
+        if (node.x === undefined) return;
+        const pt = projectPoint3D(node.x, node.y, node.z, hudCanvas.width, hudCanvas.height);
+        if (!pt) return;
+
+        const isHub = hubIds.has(node.id);
+        const isHistorical = node.status === "historical";
+        const isFocused = focusTarget && focusTarget.id === node.id;
+        const isNeighbor = highlightNodes.has(node.id);
+        const searchHit = searchQuery && isNodeVisibleMatch(node);
+        const dimmed = (focusTarget && !isNeighbor) || ((searchQuery || activeType) && !isNodeVisibleMatch(node));
+
+        const color = isHistorical ? "#64748b" : getColor(node.entity_type);
+        const baseRadius = isHub ? 14 : (isHistorical ? 5.5 : 7.5);
+        const radius = Math.max(5, Math.min(34, (baseRadius * 280) / Math.max(pt.dist, 70)));
+
+        if (!dimmed) {
+          if (isHistorical) {
+            hudCtx.save();
+            hudCtx.strokeStyle = "rgba(148, 163, 184, 0.45)";
+            hudCtx.lineWidth = 1;
+            hudCtx.setLineDash([3, 4]);
+            hudCtx.beginPath();
+            hudCtx.arc(pt.x, pt.y, radius * 1.4, 0, Math.PI * 2);
+            hudCtx.stroke();
+            hudCtx.restore();
+          } else {
+            const aura = hudCtx.createRadialGradient(pt.x, pt.y, 0, pt.x, pt.y, radius * 2.5);
+            aura.addColorStop(0, "#ffffffcc");
+            aura.addColorStop(0.28, color + "aa");
+            aura.addColorStop(0.65, color + "24");
+            aura.addColorStop(1, "rgba(0,0,0,0)");
+            hudCtx.fillStyle = aura;
+            hudCtx.beginPath();
+            hudCtx.arc(pt.x, pt.y, radius * 2.5, 0, Math.PI * 2);
+            hudCtx.fill();
+
+            if (isHub || isFocused || searchHit) {
+              hudCtx.save();
+              hudCtx.translate(pt.x, pt.y);
+              hudCtx.rotate(tickTime * 0.018 * (isFocused ? 1.8 : 1));
+              hudCtx.strokeStyle = isFocused ? "#ffffff" : color;
+              hudCtx.lineWidth = isFocused ? 1.8 : 1.25;
+              hudCtx.setLineDash([radius * 0.65, radius * 0.4]);
+              hudCtx.beginPath();
+              hudCtx.arc(0, 0, radius * 1.45, 0, Math.PI * 2);
+              hudCtx.stroke();
+              hudCtx.restore();
+
+              hudCtx.save();
+              hudCtx.translate(pt.x, pt.y);
+              hudCtx.rotate(-tickTime * 0.012);
+              hudCtx.strokeStyle = color + "88";
+              hudCtx.lineWidth = 0.9;
+              hudCtx.setLineDash([3, 5]);
+              hudCtx.beginPath();
+              hudCtx.arc(0, 0, radius * 1.9, 0, Math.PI * 2);
+              hudCtx.stroke();
+              hudCtx.restore();
+            } else {
+              hudCtx.strokeStyle = color + "aa";
+              hudCtx.lineWidth = 1;
+              hudCtx.beginPath();
+              hudCtx.arc(pt.x, pt.y, radius * 1.35, 0, Math.PI * 2);
+              hudCtx.stroke();
+            }
+          }
+        }
+
+        if (isFocused) {
+          hudCtx.font = "10px Consolas, monospace";
+          hudCtx.fillStyle = isHistorical ? "#94a3b8" : accentHex;
+          hudCtx.fillText(
+            `NODE // [${node.x.toFixed(0)}, ${node.y.toFixed(0)}, ${node.z.toFixed(0)}]`,
+            pt.x + radius * 2 + 12,
+            pt.y + 15
+          );
+        }
+
+        let showLabel = false;
+        if (isFocused || searchHit || (focusTarget && isNeighbor)) {
+          showLabel = true;
+        } else if (prefs.labelMode === "all" && !dimmed) {
+          showLabel = true;
+        } else if (prefs.labelMode === "hubs" && isHub && !dimmed) {
+          showLabel = true;
+        }
+
+        if (showLabel) {
+          const lx = pt.x + radius * 1.9 + 8;
+          const ly = pt.y - 3;
+          const baseName = node.name.length > 26 ? node.name.slice(0, 24) + "…" : node.name;
+          const text = isHistorical ? `${baseName} (eski)` : baseName;
+
+          hudCtx.strokeStyle = isFocused ? accentHex : color + "88";
+          hudCtx.lineWidth = 1;
+          hudCtx.beginPath();
+          hudCtx.moveTo(pt.x + radius * 1.1, pt.y);
+          hudCtx.lineTo(lx, ly - 3);
+          hudCtx.stroke();
+
+          hudCtx.font = isHub || isFocused
+            ? "700 12px Segoe UI, sans-serif"
+            : "600 11px Segoe UI, sans-serif";
+          const tw = hudCtx.measureText(text).width;
+
+          hudCtx.fillStyle = isFocused ? "rgba(6, 22, 46, 0.9)" : "rgba(3, 9, 24, 0.78)";
+          hudCtx.strokeStyle = isFocused ? accentHex : color + "88";
+          hudCtx.lineWidth = 1;
+          hudCtx.beginPath();
+          hudCtx.roundRect(lx, ly - 15, tw + 12, 19, 5);
+          hudCtx.fill();
+          hudCtx.stroke();
+
+          hudCtx.fillStyle = isHistorical ? "#94a3b8" : (isFocused ? "#ffffff" : "#e2e8f0");
+          hudCtx.fillText(text, lx + 6, ly - 2);
+        }
+      });
+    }
+
+    function animate() {
+      tickTime += 1;
+
+      if (autoOrbit && graphInstance && prefs.orbitSpeed > 0) {
+        const cam = graphInstance.cameraPosition();
+        const r = Math.hypot(cam.x, cam.z) || 240;
+        const angle = Math.atan2(cam.x, cam.z) + (prefs.orbitSpeed * 0.0011);
+        graphInstance.cameraPosition({
+          x: r * Math.sin(angle),
+          y: cam.y,
+          z: r * Math.cos(angle)
+        });
+      }
+
+      drawSpaceBackdrop();
+      drawEnergyNodesAndLabels();
+      requestAnimationFrame(animate);
+    }
+
+    function computeHubs(nodes) {
+      hubIds.clear();
+      if (!nodes.length) return;
+
+      const sorted = [...nodes].sort((a, b) => (b.degree || 0) - (a.degree || 0));
+      sorted.forEach(n => {
+        if ((n.degree || 0) >= 2) hubIds.add(n.id);
+      });
+
+      if (hubIds.size === 0) {
+        sorted.slice(0, Math.min(3, sorted.length)).forEach(n => hubIds.add(n.id));
+      }
+    }
+
+    function isNodeVisibleMatch(node) {
+      if (activeType && node.entity_type !== activeType) return false;
+      if (searchQuery) {
+        if (semanticIds.size > 0) return semanticIds.has(node.id);
+        return trLower(node.name).includes(searchQuery) || trLower(node.description).includes(searchQuery);
+      }
+      return true;
+    }
+
+    function updateHighlight() {
+      highlightNodes.clear();
+      highlightLinks.clear();
+
+      const focusTarget = hoverNode || selectedNode;
+      if (focusTarget) {
+        highlightNodes.add(focusTarget.id);
+        currentData.links.forEach(l => {
+          const s = linkEndId(l.source);
+          const t = linkEndId(l.target);
+          if (s === focusTarget.id || t === focusTarget.id) {
+            highlightLinks.add(l);
+            highlightNodes.add(s);
+            highlightNodes.add(t);
+          }
+        });
+      }
+
+      if (!graphInstance) return;
+      graphInstance
+        .nodeColor(graphInstance.nodeColor())
+        .linkColor(graphInstance.linkColor())
+        .linkWidth(graphInstance.linkWidth())
+        .linkDirectionalParticles(graphInstance.linkDirectionalParticles());
+    }
+
+    function focusNode(node) {
+      if (!graphInstance || !node || node.x === undefined) return;
+      autoOrbit = false;
+      const ob = document.getElementById("orbitBtn");
+      ob.classList.remove("active");
+      ob.textContent = "Döndür: KAPALI";
+
+      const distance = 115;
+      const len = Math.hypot(node.x, node.y, node.z);
+      const pos = len < 1
+        ? { x: 0, y: 0, z: distance }
+        : {
+            x: node.x * (1 + distance / len),
+            y: node.y * (1 + distance / len),
+            z: node.z * (1 + distance / len)
+          };
+      graphInstance.cameraPosition(pos, node, 850);
+    }
+
+    function selectAndInspect(node) {
+      selectedNode = node;
+      updateHighlight();
+      if (!node) {
+        document.getElementById("inspector").classList.remove("open");
+        return;
+      }
+
+      document.getElementById("inspName").textContent = node.name;
+      const badge = document.getElementById("inspType");
+      badge.textContent = node.entity_type;
+      badge.style.background = getColor(node.entity_type);
+
+      const statusEl = document.getElementById("inspStatus");
+      const isHist = node.status === "historical";
+      statusEl.className = "insp-status " + (isHist ? "historical" : "active");
+      statusEl.textContent = isHist ? "ESKİ / GEÇMİŞ" : "GÜNCEL";
+
+      document.getElementById("inspDesc").textContent = node.description || "Açıklama yok.";
+      document.getElementById("inspMeta").textContent = node.updated_at
+        ? `SON GÜNCELLEME // ${node.updated_at}`
+        : "";
+
+      const relBox = document.getElementById("inspRels");
+      relBox.innerHTML = "";
+
+      const nodeMap = new Map(currentData.nodes.map(n => [n.id, n]));
+      const connected = currentData.links.filter(l => {
+        const s = linkEndId(l.source);
+        const t = linkEndId(l.target);
+        return s === node.id || t === node.id;
+      });
+
+      if (connected.length === 0) {
+        relBox.innerHTML = '<div style="font-size:12px;color:#64748b;">Bağlantı yok.</div>';
+      } else {
+        connected.forEach(l => {
+          const sId = linkEndId(l.source);
+          const tId = linkEndId(l.target);
+          const isOut = sId === node.id;
+          const other = nodeMap.get(isOut ? tId : sId);
+          if (!other) return;
+
+          const item = document.createElement("div");
+          item.className = "rel-item";
+          const tag = other.status === "historical" ? " (eski)" : "";
+          item.innerHTML = isOut
+            ? `<span class="rel-type">${l.relation_type} →</span> ${other.name}${tag}`
+            : `${other.name}${tag} <span class="rel-type">→ ${l.relation_type}</span>`;
+          item.onclick = () => {
+            focusNode(other);
+            selectAndInspect(other);
+          };
+          relBox.appendChild(item);
+        });
+      }
+
+      const histWrap = document.getElementById("inspHistoryWrap");
+      const histBox = document.getElementById("inspHistory");
+      histBox.innerHTML = "";
+      const histList = node.history || [];
+      if (histList.length > 0 || node.archive_reason) {
+        histWrap.style.display = "block";
+        if (node.archive_reason) {
+          const d = document.createElement("div");
+          d.className = "hist-box";
+          d.textContent = "Arşiv sebebi: " + node.archive_reason;
+          histBox.appendChild(d);
+        }
+        histList.slice().reverse().forEach(h => {
+          const d = document.createElement("div");
+          d.className = "hist-box";
+          d.textContent = `[${h.archived_at || "eski"}] ${h.description || ""}`;
+          histBox.appendChild(d);
+        });
+      } else {
+        histWrap.style.display = "none";
+      }
+
+      const srcWrap = document.getElementById("inspSourcesWrap");
+      const srcBox = document.getElementById("inspSources");
+      srcBox.innerHTML = "";
+      const srcList = node.sources || [];
+      if (srcList.length > 0) {
+        srcWrap.style.display = "block";
+        srcList.forEach(s => {
+          const d = document.createElement("div");
+          d.className = "hist-box";
+          d.textContent = `${s.title || ""} (${s.created_at || ""})`;
+          srcBox.appendChild(d);
+        });
+      } else {
+        srcWrap.style.display = "none";
+      }
+
+      const isProtected = ["eray", "jarvis"].includes(trLower(node.name));
+      document.getElementById("archiveNodeBtn").style.display = (isProtected || isHist) ? "none" : "inline-block";
+      document.getElementById("deleteNodeBtn").style.display = isProtected ? "none" : "inline-block";
+
+      document.getElementById("inspector").classList.add("open");
+    }
+
+    function buildLegend(nodes) {
+      const types = [...new Set(nodes.map(n => n.entity_type))];
+      const legend = document.getElementById("legend");
+      legend.innerHTML = "";
+      types.forEach(t => {
+        const chip = document.createElement("div");
+        chip.className = "chip" + (activeType === t ? " active" : "");
+        chip.innerHTML = `<span class="dot" style="background:${getColor(t)};color:${getColor(t)}"></span>${t}`;
+        chip.onclick = () => {
+          activeType = activeType === t ? null : t;
+          buildLegend(currentData.nodes);
+          updateHighlight();
+        };
+        legend.appendChild(chip);
+      });
+    }
+
+    function buildHubTree(nodes, links) {
+      const tree = document.getElementById("hubTree");
+      tree.innerHTML = "";
+
+      const nodeMap = new Map(nodes.map(n => [n.id, n]));
+      const hubs = nodes
+        .filter(n => hubIds.has(n.id))
+        .sort((a, b) => (b.degree || 0) - (a.degree || 0));
+
+      const assignedChildIds = new Set();
+
+      hubs.forEach((hub, idx) => {
+        const group = document.createElement("div");
+        group.className = "hub-group" + (idx === 0 ? " open" : "");
+
+        const children = [];
+        const seenOther = new Set();
+
+        links.forEach(l => {
+          const s = linkEndId(l.source);
+          const t = linkEndId(l.target);
+          if (s !== hub.id && t !== hub.id) return;
+
+          const otherId = s === hub.id ? t : s;
+          if (seenOther.has(otherId)) return;
+          seenOther.add(otherId);
+
+          const other = nodeMap.get(otherId);
+          if (!other) return;
+          if (!hubIds.has(other.id)) assignedChildIds.add(other.id);
+
+          children.push({ node: other, rel: l.relation_type });
+        });
+
+        children.sort((a, b) => {
+          const histDiff = (a.node.status === "historical" ? 1 : 0) - (b.node.status === "historical" ? 1 : 0);
+          if (histDiff !== 0) return histDiff;
+          return (hubIds.has(a.node.id) ? 1 : 0) - (hubIds.has(b.node.id) ? 1 : 0);
+        });
+
+        const header = document.createElement("div");
+        header.className = "hub-header";
+        header.innerHTML = `
+          <div class="hub-title">
+            <span class="dot" style="background:${getColor(hub.entity_type)};color:${getColor(hub.entity_type)}"></span>
+            <span class="hub-name">${hub.name}</span>
+          </div>
+          <div class="hub-meta">
+            <span>${children.length}</span>
+            <span>▾</span>
+          </div>
+        `;
+        header.onclick = () => {
+          group.classList.toggle("open");
+          focusNode(hub);
+          selectAndInspect(hub);
+        };
+
+        const childBox = document.createElement("div");
+        childBox.className = "hub-children";
+
+        if (children.length === 0) {
+          childBox.innerHTML = '<div style="font-size:11px;color:#64748b;padding:4px 6px;">Bağlı alt kayıt yok</div>';
+        } else {
+          children.forEach(({ node: child, rel }) => {
+            const isHist = child.status === "historical";
+            const row = document.createElement("div");
+            row.className = "child-item" + (isHist ? " historical" : "");
+            row.innerHTML = `
+              <span class="child-name" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${child.name}${isHist ? " (eski)" : ""}</span>
+              <span class="child-rel">${rel}</span>
+            `;
+            row.onclick = (e) => {
+              e.stopPropagation();
+              focusNode(child);
+              selectAndInspect(child);
+            };
+            childBox.appendChild(row);
+          });
+        }
+
+        group.appendChild(header);
+        group.appendChild(childBox);
+        tree.appendChild(group);
+      });
+
+      const orphans = nodes.filter(n => !hubIds.has(n.id) && !assignedChildIds.has(n.id));
+      if (orphans.length > 0) {
+        const group = document.createElement("div");
+        group.className = "hub-group";
+
+        const header = document.createElement("div");
+        header.className = "hub-header";
+        header.innerHTML = `
+          <div class="hub-title">
+            <span class="dot" style="background:#94a3b8;color:#94a3b8"></span>
+            <span class="hub-name">Diğer Kayıtlar</span>
+          </div>
+          <div class="hub-meta"><span>${orphans.length}</span><span>▾</span></div>
+        `;
+        header.onclick = () => group.classList.toggle("open");
+
+        const childBox = document.createElement("div");
+        childBox.className = "hub-children";
+        orphans.forEach(item => {
+          const isHist = item.status === "historical";
+          const row = document.createElement("div");
+          row.className = "child-item" + (isHist ? " historical" : "");
+          row.innerHTML = `<span class="child-name">${item.name}${isHist ? " (eski)" : ""}</span><span class="child-rel">${item.entity_type}</span>`;
+          row.onclick = () => {
+            focusNode(item);
+            selectAndInspect(item);
+          };
+          childBox.appendChild(row);
+        });
+
+        group.appendChild(header);
+        group.appendChild(childBox);
+        tree.appendChild(group);
+      }
+    }
+
+    function applyDataFilters() {
+      const nodes = prefs.hideHistorical
+        ? rawData.nodes.filter(n => n.status !== "historical")
+        : rawData.nodes;
+      const visibleIds = new Set(nodes.map(n => n.id));
+      const links = rawData.links.filter(l => {
+        const s = linkEndId(l.source);
+        const t = linkEndId(l.target);
+        return visibleIds.has(s) && visibleIds.has(t);
+      });
+
+      currentData = {
+        nodes: nodes.map(n => ({ ...n })),
+        links: links.map(l => ({ ...l }))
+      };
+
+      computeHubs(currentData.nodes);
+      document.getElementById("stats").textContent =
+        `${currentData.nodes.length} NÖRON • ${currentData.links.length} SİNAPS`;
+      document.getElementById("avatarNote").textContent =
+        `${rawData.nodes.length} kayıt • ${rawData.links.length} bağlantı`;
+      buildLegend(currentData.nodes);
+      buildHubTree(currentData.nodes, currentData.links);
+
+      if (graphInstance) {
+        graphInstance.graphData(currentData);
+        setTimeout(() => graphInstance.zoomToFit(700, 95), 400);
+      }
+    }
+
+    function syncControlUI() {
+      applyTheme(prefs.theme);
+
+      const lblBtn = document.getElementById("labelsBtn");
+      const lblMap = { hubs: "Etiket: ANA", all: "Etiket: HEPSİ", off: "Etiket: KAPALI" };
+      lblBtn.textContent = lblMap[prefs.labelMode] || "Etiket: ANA";
+      lblBtn.classList.toggle("active", prefs.labelMode !== "off");
+
+      const histBtn = document.getElementById("histToggleBtn");
+      histBtn.textContent = prefs.hideHistorical ? "Gizli" : "Göster";
+      histBtn.classList.toggle("active", !prefs.hideHistorical);
+
+      const partBtn = document.getElementById("particlesBtn");
+      partBtn.textContent = prefs.showParticles ? "Açık" : "Kapalı";
+      partBtn.classList.toggle("active", prefs.showParticles);
+
+      document.getElementById("orbitSpeed").value = prefs.orbitSpeed;
+      document.getElementById("galaxyBright").value = prefs.galaxyBright;
+    }
+
+    async function loadGraph() {
+      if (typeof ForceGraph3D === "undefined") {
+        showError("3D kütüphanesi yüklenemedi. İnternet bağlantını kontrol et.");
+        return;
+      }
+
+      const res = await fetch("/api/graph", { cache: "no-store" });
+      rawData = await res.json();
+      graphVersion = rawData.version || "";
+
+      if (!graphInstance) {
+        graphInstance = ForceGraph3D({
+          rendererConfig: { alpha: true, antialias: true }
+        })(document.getElementById("graph"))
+          .backgroundColor("rgba(0,0,0,0)")
+          .showNavInfo(false)
+          .nodeResolution(28)
+          .nodeRelSize(2.6)
+          .nodeOpacity(0.92)
+          .nodeLabel(() => "")
+          .nodeVal(n => {
+            const isHub = hubIds.has(n.id);
+            const base = isHub ? Math.max(4, (n.degree || 1) * 1.9) : (n.status === "historical" ? 0.9 : 1.4);
+            return highlightNodes.has(n.id) ? base * 1.25 : base;
+          })
+          .nodeColor(n => {
+            const focusActive = hoverNode || selectedNode;
+            if (focusActive && !highlightNodes.has(n.id)) return "rgba(51, 65, 85, 0.16)";
+            if ((searchQuery || activeType) && !isNodeVisibleMatch(n)) return "rgba(51, 65, 85, 0.14)";
+            if (searchQuery && isNodeVisibleMatch(n)) return "#ffffff";
+            if (n.status === "historical") return "rgba(100, 116, 139, 0.34)";
+            return getColor(n.entity_type);
+          })
+          .linkCurvature(0.24)
+          .linkLabel(l => l.relation_type)
+          .linkColor(l => {
+            const accent = (THEMES[prefs.theme] || THEMES.cyan).accent;
+            if (hoverNode || selectedNode) {
+              return highlightLinks.has(l) ? accent : "rgba(56, 189, 248, 0.08)";
+            }
+            return "rgba(34, 211, 238, 0.42)";
+          })
+          .linkWidth(l => (highlightLinks.has(l) ? 2.2 : 1.0))
+          .linkDirectionalArrowLength(3.2)
+          .linkDirectionalArrowRelPos(1)
+          .linkDirectionalParticles(l => {
+            if (!prefs.showParticles) return 0;
+            return highlightLinks.has(l) ? 6 : 3;
+          })
+          .linkDirectionalParticleSpeed(l => (highlightLinks.has(l) ? 0.01 : 0.005))
+          .linkDirectionalParticleWidth(l => (highlightLinks.has(l) ? 2.6 : 1.5))
+          .linkDirectionalParticleColor(() => "#a5f3fc")
+          .onNodeHover(node => {
+            hoverNode = node || null;
+            document.body.style.cursor = node ? "pointer" : "default";
+            updateHighlight();
+          })
+          .onNodeClick(node => {
+            focusNode(node);
+            selectAndInspect(node);
+          })
+          .onBackgroundClick(() => {
+            selectAndInspect(null);
+          });
+
+        if (graphInstance.renderer) {
+          graphInstance.renderer().setClearColor(0x000000, 0);
+        }
+
+        const cam = graphInstance.camera();
+        if (cam) {
+          cam.far = 30000;
+          cam.updateProjectionMatrix();
+        }
+
+        document.getElementById("graph").addEventListener("pointerdown", () => {
+          if (autoOrbit) {
+            autoOrbit = false;
+            const ob = document.getElementById("orbitBtn");
+            ob.classList.remove("active");
+            ob.textContent = "Döndür: KAPALI";
+          }
+        });
+      }
+
+      applyDataFilters();
+    }
+
+    syncControlUI();
+
+    document.getElementById("refreshBtn").onclick = loadGraph;
+    document.getElementById("closeInsp").onclick = () => selectAndInspect(null);
+    document.getElementById("fitBtn").onclick = () => graphInstance && graphInstance.zoomToFit(700, 95);
+
+    document.getElementById("orbitBtn").onclick = () => {
+      autoOrbit = !autoOrbit;
+      const btn = document.getElementById("orbitBtn");
+      btn.classList.toggle("active", autoOrbit);
+      btn.textContent = autoOrbit ? "Döndür: AÇIK" : "Döndür: KAPALI";
+    };
+
+    document.getElementById("labelsBtn").onclick = () => {
+      const order = ["hubs", "all", "off"];
+      const next = order[(order.indexOf(prefs.labelMode) + 1) % order.length];
+      prefs.labelMode = next;
+      savePrefs();
+      syncControlUI();
+    };
+
+    document.getElementById("settingsHead").onclick = () =>
+      document.getElementById("settingsBox").classList.toggle("open");
+
+    document.querySelectorAll(".theme-btn").forEach(btn => {
+      btn.onclick = () => {
+        prefs.theme = btn.dataset.theme;
+        savePrefs();
+        syncControlUI();
+        updateHighlight();
+      };
+    });
+
+    document.getElementById("histToggleBtn").onclick = () => {
+      prefs.hideHistorical = !prefs.hideHistorical;
+      savePrefs();
+      syncControlUI();
+      applyDataFilters();
+    };
+
+    document.getElementById("particlesBtn").onclick = () => {
+      prefs.showParticles = !prefs.showParticles;
+      savePrefs();
+      syncControlUI();
+      updateHighlight();
+    };
+
+    document.getElementById("orbitSpeed").oninput = (e) => {
+      prefs.orbitSpeed = Number(e.target.value);
+      savePrefs();
+    };
+
+    document.getElementById("galaxyBright").oninput = (e) => {
+      prefs.galaxyBright = Number(e.target.value);
+      savePrefs();
+    };
+
+    document.getElementById("toggleHudBtn").onclick = () => {
+      const panel = document.getElementById("hudLeft");
+      const btn = document.getElementById("toggleHudBtn");
+      panel.classList.toggle("collapsed");
+      btn.textContent = panel.classList.contains("collapsed") ? "Paneli Göster" : "Paneli Gizle";
+    };
+
+    document.getElementById("clearBtn").onclick = () => {
+      searchQuery = "";
+      semanticIds.clear();
+      activeType = null;
+      document.getElementById("search").value = "";
+      selectAndInspect(null);
+      buildLegend(currentData.nodes);
+      updateHighlight();
+      if (graphInstance) graphInstance.zoomToFit(700, 95);
+    };
+
+    async function runSemanticSearch(q, flyToTop) {
+      if (!q) {
+        semanticIds.clear();
+        updateHighlight();
+        return;
+      }
+      try {
+        const res = await fetch("/api/search?q=" + encodeURIComponent(q), { cache: "no-store" });
+        const data = await res.json();
+        const matches = data.matches || [];
+        semanticIds = new Set(matches.filter(m => !m.is_neighbor).map(m => m.id));
+        updateHighlight();
+        if (flyToTop && matches.length > 0) {
+          const topNode = currentData.nodes.find(n => n.id === matches[0].id);
+          if (topNode) {
+            focusNode(topNode);
+            selectAndInspect(topNode);
+          }
+        }
+      } catch (e) {}
+    }
+
+    const searchInput = document.getElementById("search");
+    searchInput.addEventListener("input", () => {
+      const rawQ = searchInput.value.trim();
+      searchQuery = trLower(rawQ);
+      clearTimeout(searchTimer);
+      if (!rawQ) {
+        semanticIds.clear();
+        updateHighlight();
+        return;
+      }
+      updateHighlight();
+      searchTimer = setTimeout(() => runSemanticSearch(rawQ, false), 320);
+    });
+    searchInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && searchInput.value.trim()) {
+        clearTimeout(searchTimer);
+        runSemanticSearch(searchInput.value.trim(), true);
+      }
+    });
+
+    document.getElementById("toggleAddBtn").onclick = () =>
+      document.getElementById("addBox").classList.toggle("open");
+
+    document.getElementById("saveNewBtn").onclick = async () => {
+      const name = document.getElementById("newName").value.trim();
+      const entity_type = document.getElementById("newType").value;
+      const description = document.getElementById("newDesc").value.trim();
+      if (!name || !description) return;
+      await fetch("/api/entity", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, entity_type, description })
+      });
+      document.getElementById("newName").value = "";
+      document.getElementById("newDesc").value = "";
+      document.getElementById("addBox").classList.remove("open");
+      await loadGraph();
+    };
+
+    document.getElementById("archiveNodeBtn").onclick = async () => {
+      if (!selectedNode) return;
+      await fetch("/api/archive", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: selectedNode.name })
+      });
+      selectAndInspect(null);
+      await loadGraph();
+    };
+
+    document.getElementById("deleteNodeBtn").onclick = async () => {
+      if (!selectedNode) return;
+      await fetch("/api/delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: selectedNode.name })
+      });
+      selectAndInspect(null);
+      await loadGraph();
+    };
+
+    document.getElementById("liveSyncBtn").onclick = () => {
+      liveSync = !liveSync;
+      const b = document.getElementById("liveSyncBtn");
+      b.classList.toggle("active", liveSync);
+      b.textContent = liveSync ? "Canlı: AÇIK" : "Canlı: KAPALI";
+    };
+
+    setInterval(async () => {
+      if (!liveSync) return;
+      try {
+        const res = await fetch("/api/version", { cache: "no-store" });
+        const d = await res.json();
+        if (d.version && graphVersion && d.version !== graphVersion) {
+          await loadGraph();
+        }
+      } catch (e) {}
+    }, 5000);
+
+    loadGraph()
+      .then(() => requestAnimationFrame(animate))
+      .catch(err => showError("Graf yüklenemedi: " + err.message));
+  </script>
+</body>
+</html>

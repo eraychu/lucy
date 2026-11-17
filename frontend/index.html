@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <title>Jarvis VRM</title>
+  <style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: transparent !important; user-select: none; }
+    #stage, canvas { display: block; width: 100%; height: 100%; background: transparent !important; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/static/vendor/three/three.module.js",
+        "three/addons/": "/static/vendor/three/addons/",
+        "@pixiv/three-vrm": "/static/vendor/three-vrm/three-vrm.module.min.js",
+        "@pixiv/three-vrm-animation": "/static/vendor/three-vrm-animation/three-vrm-animation.module.min.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="stage"></div>
+  <script type="module">
+    import { createAvatar } from '/static/js/avatar.js';
+    import { createDebugPanel } from '/static/js/debugPanel.js';
+    import { installGlobalLogging } from '/static/js/systemLog.js';
+    installGlobalLogging();
+    const av = createAvatar({ container: document.getElementById('stage'), mode: 'full' });
+    createDebugPanel(av);
+  </script>
+</body>
+</html>

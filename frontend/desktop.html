@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Lucy • Panel</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: #0b1020; color: #e8ecff; font: 13px/1.45 system-ui, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
+    #app { display: flex; height: 100vh; }
+    #stage { flex: 1 1 58%; position: relative; background: radial-gradient(120% 90% at 50% 0%, #1a2350 0%, #0b1020 65%); }
+    #stage canvas { display: block; width: 100%; height: 100%; }
+    #panel { flex: 1 1 42%; min-width: 320px; display: flex; flex-direction: column; border-left: 1px solid #243059; background: #0e1428; }
+    header { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid #243059; }
+    header h1 { margin: 0; font-size: 16px; letter-spacing: .3px; }
+    header h1 span { color: #39e6ff; }
+    #status { margin-left: auto; font-size: 11px; color: #8b95b8; }
+    #petbtn { border: 1px solid #2a3560; background: #1b2440; color: #cfe0ff; border-radius: 8px; padding: 6px 10px; cursor: pointer; font-size: 12px; }
+    #log { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+    .b { max-width: 88%; padding: 8px 12px; border-radius: 14px; white-space: pre-wrap; word-break: break-word; }
+    .b.user { align-self: flex-end; background: linear-gradient(135deg,#2a5bff,#7a3dff); }
+    .b.assistant { align-self: flex-start; background: #171f3b; border: 1px solid #243059; }
+    .b.system { align-self: center; font-size: 11px; color: #8b95b8; background: transparent; }
+    #actions { display: flex; flex-wrap: wrap; gap: 5px; padding: 8px 12px; border-top: 1px solid #1b2440; }
+    .act { background: #1b2440; border: 1px solid #2a3560; color: #cfe0ff; border-radius: 8px; padding: 5px 9px; cursor: pointer; font-size: 11px; }
+    .act:hover { background: #26325a; }
+    form { display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid #243059; }
+    #text { flex: 1; background: #141b33; border: 1px solid #2a3560; color: #e8ecff; border-radius: 18px; padding: 10px 14px; outline: none; font-size: 13px; }
+    #text:focus { border-color: #39e6ff; }
+    form button { border: 0; border-radius: 18px; padding: 0 16px; background: linear-gradient(135deg,#39e6ff,#4a7cff); color: #fff; cursor: pointer; font-weight: 600; }
+    #state { padding: 6px 14px 12px; font-size: 11px; color: #6f7aa0; white-space: pre-wrap; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/static/vendor/three/three.module.js",
+        "three/addons/": "/static/vendor/three/addons/",
+        "@pixiv/three-vrm": "/static/vendor/three-vrm/three-vrm.module.min.js",
+        "@pixiv/three-vrm-animation": "/static/vendor/three-vrm-animation/three-vrm-animation.module.min.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="app">
+    <div id="stage"></div>
+    <div id="panel">
+      <header>
+        <h1>LUCY<span>.</span></h1>
+        <span id="status">Bağlanıyor…</span>
+        <button id="petbtn" title="Kompakt pet moduna geç">Pet Modu</button>
+      </header>
+      <div id="log"></div>
+      <div id="actions"></div>
+      <form id="composer" autocomplete="off">
+        <input id="text" placeholder="Lucy'ye yaz…" enterkeyhint="send" />
+        <button type="submit">Gönder</button>
+      </form>
+      <div id="state"></div>
+    </div>
+  </div>
+  <script type="module">
+    import { createAvatar } from '/static/js/avatar.js';
+    import { installGlobalLogging } from '/static/js/systemLog.js';
+    installGlobalLogging();
+
+    const log = document.getElementById('log');
+    const statusEl = document.getElementById('status');
+    const stateEl = document.getElementById('state');
+    const LABEL = { idle: 'bekliyor', listening: 'dinliyor', thinking: 'düşünüyor', speaking: 'konuşuyor', talking: 'konuşuyor', watching: 'izliyor', acting: 'hareket' };
+
+    function bubble(role, text) {
+      const d = document.createElement('div');
+      d.className = 'b ' + role;
+      d.textContent = text;
+      log.appendChild(d);
+      log.scrollTop = log.scrollHeight;
+      while (log.children.length > 200) log.removeChild(log.firstChild);
+    }
+
+    const av = createAvatar({
+      container: document.getElementById('stage'),
+      mode: 'full',
+      onMessage(d) {
+        if (d.type === 'chat') { bubble(d.role, d.text); return; }
+        if (d.type === 'state') { statusEl.textContent = LABEL[d.value] || d.value; return; }
+        if (d.type === 'emotion') { statusEl.textContent = (LABEL[av.state] || av.state) + ' · ' + d.value; return; }
+        if (d.type === '_open') { statusEl.textContent = 'Bağlandı'; return; }
+        if (d.type === '_close') { statusEl.textContent = 'Bağlantı koptu…'; return; }
+      },
+    });
+
+    const ACTIONS = [
+      ['El salla', 'wave'], ['Zıpla', 'jump'], ['Dans', 'dance'], ['Otur', 'sit'],
+      ['Eğil', 'bow'], ['Kutla', 'celebrate'], ['Takla', 'flip_forward'], ['Ters takla', 'flip_back'],
+      ['Yürü', 'walk'], ['Koş', 'run'], ['Dur', 'stop'],
+    ];
+    const actWrap = document.getElementById('actions');
+    for (const [label, id] of ACTIONS) {
+      const b = document.createElement('button');
+      b.className = 'act'; b.textContent = label;
+      b.addEventListener('click', () => av.inject({ type: 'action', id }));
+      actWrap.appendChild(b);
+    }
+
+    document.getElementById('composer').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const inp = document.getElementById('text');
+      const v = (inp.value || '').trim();
+      if (!v) return;
+      bubble('user', v);
+      av.sendCommand(v);
+      inp.value = '';
+    });
+
+    document.getElementById('petbtn').addEventListener('click', () => { location.href = '/'; });
+
+    async function pollState() {
+      try {
+        const r = await fetch('/api/character-state', { cache: 'no-store' });
+        const s = await r.json();
+        const sc = s.screen || {};
+        stateEl.textContent = 'pose=' + (s.pose || '-') + ' | ekran=(' + (sc.x ?? 0) + ',' + (sc.y ?? 0) + ')'
+          + ' | duygu=' + (s.emotion || '-') + ' | anim=' + (s.animation || '-')
+          + '\nson eylem: ' + ((s.last_actions || []).slice(-1)[0] || {}).action
+          + ' | tamamlanan görev: ' + ((s.completed_tasks || []).length);
+      } catch (e) { /* yoksay */ }
+    }
+    setInterval(pollState, 1500);
+    pollState();
+  </script>
+</body>
+</html>

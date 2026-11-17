@@ -1,0 +1,447 @@
+"""Birlikte video izleme: sistem sesini dinler, yazıya döker, başlık/oynatma bilgisiyle birleştirir."""
+import re
+import threading
+import time
+from collections import deque
+
+from core.jarvis_log import get_logger
+from tools import video_audio
+
+log = get_logger("video")
+CHUNK_SEC = 14.0          # her parça bu kadar saniyelik ses
+KEEP_SEC = 15 * 60        # transkript hafızası
+MAX_SESSION_SEC = 4 * 3600
+
+_lock = threading.Lock()
+_transcript = deque()     # (monotonic_zaman, metin)
+_comments = deque(maxlen=6)
+_state = {"thread": None, "stop": threading.Event(), "recorder": None, "started": 0.0,
+          "error": "", "chunks": 0, "speech": 0, "shared": False}
+_HALL_RE = re.compile(r"(altyazı|izlediğiniz için|abone ol|amara\.org|thanks for watching)", re.I)
+
+# Görsel kare örnekleme durumu: "göremedim ama duydum" sorununu çözer.
+_vision = {
+    "desc": "", "at": 0.0, "sent": 0, "hour": 0, "count": 0,
+    "thread": None, "error": "", "prev": None,
+}
+
+
+_media_cache = {"at": 0.0, "text": ""}
+
+
+def _cached_media(ttl: float = 45.0) -> str:
+    """Medya/ön plan bilgisini seyrek günceller (PowerShell çağrısı yavaş olabilir)."""
+    now = time.monotonic()
+    if _media_cache["text"] and (now - _media_cache["at"]) < ttl:
+        return _media_cache["text"]
+    try:
+        _media_cache["text"] = _media_line()
+        _media_cache["at"] = now
+    except Exception:
+        _media_cache["text"] = ""
+    return _media_cache["text"]
+
+
+def _vision_worker(stop):
+    """Uyarlanabilir sahne takibi: 0,35 sn'de bir ucuz fark kontrolü, gerekirse VLM.
+
+    - Sahne eşiğin üstünde değiştiyse HEMEN analiz (tipik ~1,3 sn).
+    - Değişmese bile `frame_interval_sec` kadar sonra tazele (bilgi bayatlamasın).
+    - Analiz sürerken yeni kare biriktirilmez (tek işçi, son kare önceliği).
+    """
+    from core import preferences
+
+    poll = max(0.2, float(preferences.get("watch.poll_sec", 0.25) or 0.25))
+    max_gap = max(0.8, float(preferences.get("watch.frame_interval_sec", 1.0) or 1.0))
+    width = int(preferences.get("watch.frame_width", 512) or 512)
+    trigger = float(preferences.get("watch.diff_trigger", 0.022) or 0.022)
+    limit = int(preferences.get("watch.max_frames_per_hour", 1200) or 1200)
+    spike_on = bool(preferences.get("watch.audio_spike", True))
+    last_at = 0.0
+    prev_thumb = None
+    prev_level = 0.0
+    while not stop.is_set():
+        if stop.wait(poll):
+            break
+        try:
+            from core import state_manager
+            if not state_manager.can("watch"):
+                continue
+        except Exception:
+            pass
+        try:
+            if not preferences.get("watch.vision_frames", True):
+                continue
+            try:
+                from core import metrics
+                if metrics.economy_mode():
+                    continue
+            except Exception:
+                pass
+            rec = _state.get("recorder")
+            level = float(getattr(rec, "level", 0.0) or 0.0) if rec is not None else 0.0
+            if level < 0.002:
+                prev_thumb = None  # ses yok: döndüğünde "tam değişim" sayılsın
+                prev_level = level
+                continue
+            # Ses patlaması (kahkaha/bağırma/müzik girişi): görüntü sabit olsa da tepki ver.
+            spike = bool(spike_on and level > 0.02 and level > max(0.008, prev_level * 2.2))
+            prev_level = level
+            img = _grab_screen(width)
+            thumb = _thumb(img)
+            diff = 1.0
+            if prev_thumb is not None:
+                from core.screen_watcher import compute_frame_diff
+                diff = compute_frame_diff(prev_thumb, thumb)
+            now = time.monotonic()
+            if not spike and diff < trigger and (now - last_at) < max_gap:
+                continue  # sahne aynı ve tazeleme zamanı gelmedi
+            hour = int(time.time() // 3600)
+            if _vision.get("hour") != hour:
+                _vision.update(hour=hour, count=0)
+            if int(_vision.get("count", 0)) >= limit:
+                continue  # saatlik kota
+            from tools import vision as _vis
+            text = _vis.analyze_frame_fast(_encode_jpeg(img))
+            last_at = time.monotonic()
+            if not text:
+                _vision["error"] = "hızlı analiz boş döndü"
+                prev_thumb = thumb
+                continue
+            old_desc = _vision.get("desc") or ""
+            _vision.update(desc=text[:600], at=time.monotonic(), sent=int(_vision.get("sent", 0)) + 1,
+                           count=int(_vision.get("count", 0)) + 1, prev=thumb, error="")
+            prev_thumb = thumb
+            try:
+                from core import metrics
+                metrics.count("vision_cagri", 1)
+            except Exception:
+                pass
+            try:
+                from core import watch_react
+                heard = " ".join(_recent_transcript(40)[-3:])
+                watch_react.maybe_react(text, prev=old_desc, diff=diff,
+                                        media=_cached_media(), heard=heard, spike=spike,
+                                        self_window=_own_window_active())
+            except Exception:
+                pass
+        except Exception as exc:
+            _vision["error"] = f"{type(exc).__name__}: {exc}"[:120]
+
+
+def last_frame_desc() -> str:
+    """Son alınan karenin (VLM) özeti, yaş bilgisiyle. Yoksa ""."""
+    if not _vision.get("desc"):
+        return ""
+    age = max(0, int(time.monotonic() - float(_vision.get("at") or 0.0)))
+    return f"{_vision['desc']} (yaklaşık {age} sn önce)"
+
+
+def _own_window_active() -> bool:
+    """Ön plandaki pencere Lucy/Jarvis'in kendi penceresi mi?"""
+    try:
+        from core import pet_windows
+        own = pet_windows.get_own_hwnds()
+        if not own:
+            return False
+        import ctypes
+        return int(ctypes.windll.user32.GetForegroundWindow() or 0) in own
+    except Exception:
+        return False
+
+
+def _mask_own_windows(img, mon) -> None:
+    """Lucy/Jarvis pencerelerini ekran görüntüsünde siyahla kapat."""
+    try:
+        from core import pet_windows
+        from PIL import ImageDraw
+        own = pet_windows.get_own_hwnds()
+        if not own:
+            return
+        sx = img.width / max(1, int(mon.get("width") or img.width))
+        sy = img.height / max(1, int(mon.get("height") or img.height))
+        draw = ImageDraw.Draw(img)
+        for hwnd in own:
+            r = pet_windows.get_window_rect(int(hwnd))
+            if r is None:
+                continue
+            x1 = int((int(r.left) - int(mon.get("left", 0))) * sx)
+            y1 = int((int(r.top) - int(mon.get("top", 0))) * sy)
+            x2 = int((int(r.right) - int(mon.get("left", 0))) * sx)
+            y2 = int((int(r.bottom) - int(mon.get("top", 0))) * sy)
+            if x2 > 0 and y2 > 0 and x1 < img.width and y1 < img.height:
+                draw.rectangle([max(0, x1), max(0, y1), min(img.width, x2), min(img.height, y2)],
+                               fill=(0, 0, 0))
+    except Exception:
+        pass
+
+
+def _grab_screen(max_width: int = 640):
+    """Ana monitörden küçültülmüş PIL kare (yakalama ~15 ms)."""
+    import mss
+    from PIL import Image
+
+    with mss.mss() as sct:
+        mon = sct.monitors[1] if len(sct.monitors) > 1 else sct.monitors[0]
+        raw = sct.grab(mon)
+        img = Image.frombytes("RGB", raw.size, raw.bgra, "raw", "BGRX")
+    if img.width > max_width:
+        ratio = max_width / float(img.width)
+        img = img.resize((max_width, max(1, int(img.height * ratio))), Image.Resampling.BILINEAR)
+    _mask_own_windows(img, mon)
+    return img
+
+
+def _encode_jpeg(img, quality: int = 70) -> str:
+    import base64
+    import io
+
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", quality=quality)
+    return base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+def _thumb(img):
+    """160x90 gri parmak izi (piksel farkı için)."""
+    from PIL import Image
+
+    return img.convert("L").resize((160, 90), Image.Resampling.BILINEAR)
+
+
+def _grab_frame_b64(max_width: int = 720):
+    """Küçük JPEG kare + 160x90 gri parmak izi (geriye dönük uyumlu)."""
+    img = _grab_screen(max_width)
+    return _encode_jpeg(img), _thumb(img)
+
+
+
+def _worker(stop, rec):
+    last_text = ""
+    while not stop.is_set():
+        if time.monotonic() - _state["started"] > MAX_SESSION_SEC:
+            break
+        if stop.wait(1.0):
+            break
+        if rec.buffered_seconds() < CHUNK_SEC:
+            continue
+        audio = rec.take()
+        # Sessiz parçayı çeviriye gönderme (Groq Whisper ücreti + boş transkript).
+        if float(getattr(rec, "level", 0.0) or 0.0) < 0.002:
+            continue
+        _state["chunks"] += 1
+        try:
+            text = video_audio.transcribe(audio)
+        except Exception as exc:
+            log.warning(f"transkripsiyon hatası: {exc}")
+            continue
+        text = (text or "").strip()
+        if not text or _HALL_RE.search(text) or text == last_text:
+            continue
+        last_text = text
+        _state["speech"] += 1
+        with _lock:
+            _transcript.append((time.monotonic(), text))
+            cutoff = time.monotonic() - KEEP_SEC
+            while _transcript and _transcript[0][0] < cutoff:
+                _transcript.popleft()
+    # Oto-izleme kayıt cihazı paylaşıldıysa onu kapatma (yeniden kullanılacak).
+    if not _state.get("shared"):
+        rec.stop()
+    _state["shared"] = False
+    log.info("video dinleme durdu")
+
+
+def start_listening(existing_recorder=None) -> str:
+    """Sistem sesini dinlemeyi başlatır (zaten açıksa dokunmaz).
+
+    `existing_recorder`: oto-izleme zaten bir kayıt cihazı açtıysa onu kullan
+    (aynı hoparlör kaynağına iki kez bağlanmayalım).
+    """
+    th = _state["thread"]
+    if th is not None and th.is_alive():
+        return "Video sesini zaten dinliyorum."
+    rec = existing_recorder or video_audio.LoopbackRecorder()
+    if existing_recorder is None and not rec.start():
+        _state["error"] = rec.error
+        return f"Video sesini dinleyemiyorum: {rec.error}"
+    stop = threading.Event()
+    _state.update(stop=stop, recorder=rec, started=time.monotonic(), error="", chunks=0, speech=0,
+                  shared=bool(existing_recorder))
+    with _lock:
+        _transcript.clear()
+    t = threading.Thread(target=_worker, args=(stop, rec), name="VideoListen", daemon=True)
+    _state["thread"] = t
+    t.start()
+
+    # Görsel kare örnekleme: "göremedim ama duydum" yerine gerçek sahne bilgisi.
+    _vision.update(desc="", at=0.0, prev=None, error="")
+    try:
+        from core import preferences
+        if preferences.get("watch.vision_frames", True):
+            vt = threading.Thread(target=_vision_worker, args=(stop,), name="VideoFrames", daemon=True)
+            _vision["thread"] = vt
+            vt.start()
+    except Exception as exc:
+        log.warning(f"kare örnekleme başlatılamadı: {exc}")
+    try:
+        import jarvis_bridge
+        jarvis_bridge.send_status("Videoyu birlikte izliyorum")
+    except Exception:
+        pass
+    return "Video sesini dinlemeye başladım."
+
+
+def stop_listening() -> str:
+    th = _state["thread"]
+    if th is None or not th.is_alive():
+        return "Zaten dinlemiyordum."
+    _state["stop"].set()
+    return "Video dinlemeyi bıraktım."
+
+
+def is_listening() -> bool:
+    th = _state["thread"]
+    return bool(th and th.is_alive())
+
+
+_auto = {"thread": None, "stop": threading.Event(), "recorder": None}
+
+
+def start_auto_watch() -> str:
+    """Sistem sesi çalmaya başlayınca izlemeyi KENDİLİĞİNDEN başlatır.
+
+    Mikrofon dinlemesinden bağımsızdır (WASAPI loopback). Sessizlikte hiçbir ücret
+    oluşmaz: ses seviyesi eşiğin altındayken kare/transkript işlenmez.
+    """
+    from core import preferences
+
+    try:
+        from core import state_manager
+        if not state_manager.can("watch"):
+            return "otomatik izleme kapalı (durum kilidi)"
+    except Exception:
+        pass
+    if not preferences.get("watch.auto_start", True):
+        return "otomatik izleme kapalı"
+    th = _auto.get("thread")
+    if th is not None and th.is_alive():
+        return "otomatik izleme zaten açık"
+    _auto["stop"] = threading.Event()
+    stop = _auto["stop"]
+
+    def _loop():
+        rec = video_audio.LoopbackRecorder()
+        if not rec.start():
+            _state["error"] = rec.error
+            log.warning(f"oto-izleme: sistem sesi yakalanamadı: {rec.error}")
+            return
+        _auto["recorder"] = rec
+        log.info("oto-izleme: sistem sesi bekleniyor (eşik 0,004)")
+        hot = 0
+        while not stop.is_set():
+            if stop.wait(0.6):
+                break
+            try:
+                lvl = float(getattr(rec, "level", 0.0) or 0.0)
+            except Exception:
+                lvl = 0.0
+            hot = hot + 1 if lvl >= 0.004 else 0
+            if hot >= 3 and not is_listening():
+                log.info("oto-izleme: ses algılandı -> birlikte izleme başlıyor")
+                try:
+                    start_listening(existing_recorder=rec)
+                    print("\n[İZLEME] Ses algıladım; sahneyi takip etmeye başladım.")
+                except Exception as exc:
+                    log.warning(f"oto-izleme başlatılamadı: {exc}")
+                hot = 0
+        try:
+            rec.stop()
+        except Exception:
+            pass
+        _auto["recorder"] = None
+        log.info("oto-izleme durdu")
+
+    _auto["thread"] = threading.Thread(target=_loop, name="AutoWatch", daemon=True)
+    _auto["thread"].start()
+    return "otomatik izleme açık"
+
+
+def stop_auto_watch() -> str:
+    th = _auto.get("thread")
+    if th is None or not th.is_alive():
+        return "otomatik izleme kapalıydı"
+    _auto["stop"].set()
+    return "otomatik izleme durduruldu"
+
+
+def _media_line() -> str:
+    try:
+        from tools.local import media_control
+        info = media_control("now_playing")
+    except Exception as exc:
+        info = f"medya bilgisi alınamadı: {exc}"
+    try:
+        from tools.window_state import foreground_title
+        fg = foreground_title()
+    except Exception:
+        fg = ""
+    return f"Medya: {info}" + (f" | Ön plan penceresi: {fg}" if fg else "")
+
+
+def _recent_transcript(seconds=150):
+    now = time.monotonic()
+    with _lock:
+        items = [(now - ts, tx) for ts, tx in _transcript if now - ts <= seconds]
+    return [f"[{int(age)} sn önce] {tx}" for age, tx in items]
+
+
+def get_watch_context() -> str:
+    """Araç çıktısı: şu an izlenen şey + son konuşmalar (duyulanlar) + önceki yorumlar."""
+    if not is_listening():
+        start_listening()
+    lines = [_media_line()]
+    if _state["error"]:
+        lines.append(f"[SES YOK] {_state['error']} — videonun sesini duyamıyorsun, bunu söyle ve uydurma.")
+    else:
+        rec = _state["recorder"]
+        lvl = getattr(rec, "level", 0.0)
+        heard = _recent_transcript()
+        if heard:
+            lines.append("DUYULAN SES (son ~2,5 dk, videodan ve ortamdan gelen konuşma):")
+            lines.extend(heard[-10:])
+        elif _state["chunks"] == 0:
+            lines.append("[Dinleme yeni başladı; henüz duyulan bir şey yok. Birkaç saniye sonra tekrar bak.]")
+        elif lvl < 0.002:
+            lines.append("[Şu an ses çıkışı sessiz: video duraklatılmış, sessizde ya da müzikli/sözsüz bir bölüm olabilir.]")
+        else:
+            lines.append("[Ses var ama anlaşılır konuşma yok: müzik/efekt olabilir. Ekrana bakıp görüntüden yorum yap.]")
+    frame = last_frame_desc()
+    if frame:
+        lines.append(f"EKRANDAKİ SAHNE (otomatik kare): {frame}")
+    elif _vision.get("error"):
+        lines.append(f"[GÖRSEL KARE ALINAMADI] {_vision['error']} — göremediğin şeyi uydurma; yalnızca gerçekten gerekiyorsa see_screen çağır.")
+    else:
+        lines.append("[Henüz görsel kare alınmadı. `watch_context` bağlamıyla yetin; yalnızca yeni ayrıntı gerekiyorsa see_screen çağır.]")
+    if _comments:
+        lines.append("ÖNCEKİ YORUMLARIN (tekrar etme): " + " | ".join(_comments))
+    return "\n".join(lines)
+
+
+def record_comment(text: str):
+    text = (text or "").strip()
+    if text:
+        _comments.append(text[:220])
+
+
+def build_commentary_payload(note: str = "") -> str:
+    """Zamanlanmış 'Video yorumu' görevinin istemi; aynı zamanda sesli dinlemeyi başlatır."""
+    start_listening()
+    style = f" Yorum tarzı: {note.strip()}." if note and note.strip() else ""
+    return (
+        "Eray'la birlikte video izliyorsun. Önce `watch_context` aracını çağır (duyulan konuşma, başlık, önceki yorumlar). "
+        "Bu bağlam çoğu zaman yeterlidir; yalnızca gerçekten yeni bir görsel ayrıntı gerekiyorsa `see_screen` çağır. "
+        "Duyduğun ve gördüğün şeye dayanarak arkadaşça, doğal, EN FAZLA 2 kısa cümlelik bir yorum yaz. "
+        "Önceki yorumlarını tekrar etme; duymadığın/görmediğin hiçbir şeyi uydurma. "
+        "Ekranda gördüğün kedi kulaklı anime karakter senin kendi bedenin; onu yabancı bir sahne gibi yorumlama. "
+        "Video durmuş, sessiz ya da değişmemişse SADECE [SESSIZ] yaz (başka hiçbir şey yazma)." + style
+    )

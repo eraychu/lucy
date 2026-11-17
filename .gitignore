@@ -1,0 +1,47 @@
+# Gizli anahtarlar
+.env
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+
+# Kalıcı hafıza veritabanı ve çalışma zamanı günlükleri
+memory/*.db
+memory/gist_tail.jsonl
+logs/
+*.log
+
+# Tarayıcı profili (önbellek, çökme dökümleri, oturum çerezleri)
+data/browser_profile/
+
+# Çalışma zamanı durum dosyaları (her çalıştırmada değişir)
+data/character_state.json
+data/lucy_state.json
+data/mood.json
+data/usage.json
+data/pet_bone_probe.json
+data/*.tmp
+
+# Üretilen büyük meta veriler
+config/.code_state.json
+config/changelog_history.jsonl
+
+# Elle alınmış eski yedekler (geçmiş artık git'te tutulur)
+backups/
+
+# VRM modeli ve büyük ikili dosyalar
+model/
+
+# Araç / editör
+node_modules/
+.cache/
+dist/
+build/
+
+# Çalışma zamanı üretimleri
+voice/cache/
+tools/generated/
+tools/*.png

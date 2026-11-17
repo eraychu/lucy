@@ -1,0 +1,627 @@
+import asyncio
+import os
+import queue
+import re
+import socket
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from pathlib import Path
+from typing import Set
+from fastapi import FastAPI, File, Request, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from core.jarvis_log import get_logger, swallowed as _swallowed
+from core.system_log import system_log, recent as recent_system_logs, ring_size as system_ring_size
+from core import state_manager
+
+app = FastAPI(title="Jarvis 3D Bridge")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.middleware("http")
+async def _log_http_requests(request: Request, call_next):
+    """Her API isteğini (statik ve log-poll hariç) system.log'a yazar."""
+    import time as _t
+    t0 = _t.perf_counter()
+    response = await call_next(request)
+    try:
+        path = request.url.path
+        # /api/character-state yüksek frekanslı telemetridir (headpat/poke). Her
+        # istekte system.log'a senkron yazmak 479 ms'lik bloklamanın parçasıydı.
+        if not (path.startswith("/static/") or path == "/model.vrm"
+                or path.startswith("/api/client-log") or path == "/api/character-state"):
+            ms = int((_t.perf_counter() - t0) * 1000)
+            lvl = "warning" if response.status_code >= 400 else "info"
+            system_log(lvl, "http", f"{request.method} {path} -> {response.status_code} {ms}ms")
+    except Exception:
+        pass
+    return response
+
+BASE_DIR = Path(__file__).resolve().parent
+FRONTEND_DIR = BASE_DIR / "frontend"
+clients: Set[WebSocket] = set()
+on_remote_command = None
+# Cevap sesini telefonda çalmak isteyen istemciler ("Sesi aç" düğmesine basan telefonlar).
+audio_clients: Set[WebSocket] = set()
+# Telefondan 'stop' (barge-in) gelince çağrılır; main.py konuşmayı kesen fonksiyonu bağlar.
+on_stop = None
+# Poke/headpat tepkisini sese çevirmek için main.py bağlar.
+on_interaction = None
+_last_interaction = {"kind": "", "at": 0.0}
+_phone_log = get_logger("phone")
+
+
+def _apply_touch_async(kind: str, intensity: float) -> None:
+    """Fiziksel temasın ruh hali etkisini POST dışında çalıştır (disk bloklamasın)."""
+    k = str(kind or "").lower()
+    try:
+        from core import mood as _mood_mod
+        from core import emotion_sync
+        if k == "headpat":
+            _mood_mod.apply_headpat(float(intensity))
+            emotion_sync.push(force=True)
+        elif k == "poke":
+            _mood_mod.note("poke", valence=-0.02 * float(intensity),
+                           patience=-0.04 * float(intensity),
+                           affinity=-0.005 * float(intensity))
+            emotion_sync.push()
+        elif k in ("shake", "harsh_shake"):
+            _mood_mod.note("harsh_shake", valence=-0.04 * float(intensity),
+                           patience=-0.08 * float(intensity))
+            emotion_sync.push()
+    except Exception:
+        pass
+
+
+# Tek worker: art arda headpat/poke'da thread çorbası oluşmasın.
+_TOUCH_POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="lucy-touch")
+
+# Telefon/uzak istemciden gelen komutlar burada birikir; main.py ses döngüsü bunu tüketir.
+remote_queue: "queue.Queue[dict]" = queue.Queue()
+# Yeni bağlanan istemciye (telefon) son durumu göstermek için.
+last_state = {"state": "idle", "emotion": "neutral"}
+# Son komut nereden geldi? "phone" (yazı/ses/dosya) ya da "desktop" (PC mikrofonu).
+# Cevap sesi buna göre yönlendirilir: telefondan geldiyse yalnızca telefonda çalar.
+last_source = {"v": "desktop"}
+
+
+def set_source(value: str):
+    last_source["v"] = value
+
+
+def audio_goes_to_phone() -> bool:
+    """Cevap sesi telefona mı gitmeli? (Komut telefondan geldi VE telefon sesi açık.)"""
+    return last_source["v"] == "phone" and phone_audio_count() > 0
+chat_log: list = []  # son mesajlar (kullanıcı/asistan) - telefon sayfası açılınca geçmişi görsün
+_CHAT_MAX = 40
+
+if FRONTEND_DIR.is_dir():
+    app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR)), name="static")
+
+
+# ---- Frontend log köprüsü (bkz. core/system_log.py) ----
+@app.post("/api/client-log")
+async def api_client_log(request: Request):
+    """Tarayıcıdan gelen log(lar)ı birleşik system.log'a yazar. Tek nesne veya liste kabul eder."""
+    try:
+        data = await request.json()
+    except Exception:
+        return {"status": "ignored"}
+    entries = data if isinstance(data, list) else [data]
+    count = 0
+    for e in entries[:60]:
+        if not isinstance(e, dict):
+            continue
+        try:
+            system_log(
+                str(e.get("level") or "info"),
+                "web." + str(e.get("module") or "?"),
+                str(e.get("message") or "")[:4000],
+            )
+            count += 1
+        except Exception:
+            pass
+    return {"status": "ok", "count": count}
+
+
+@app.get("/api/client-log/recent")
+async def api_client_log_recent(n: int = 50):
+    """debugPanel'in canlı akışı için son n sistem log satırı."""
+    try:
+        return {"lines": recent_system_logs(max(1, min(500, int(n)))), "count": system_ring_size()}
+    except Exception:
+        return {"lines": [], "count": 0}
+
+
+# ---- Karakter durumu (pose / ekran / temas) köprüsü ----
+@app.post("/api/character-state")
+async def api_character_state(request: Request):
+    """Frontend'ten gelen pose/ekran/temas bilgisini RAM'de tek batch'te işler."""
+    try:
+        data = await request.json()
+    except Exception:
+        return {"status": "ignored"}
+    if not isinstance(data, dict):
+        return {"status": "ignored"}
+    try:
+        from core import self_state
+        # RAM'de anında mutasyon; disk yazımı debounced arka plan flusher'ında.
+        self_state.record_batch(data, flush_after=False)
+
+        ph = data.get("physical")
+        if isinstance(ph, dict):
+            _kind = str(ph.get("kind") or "touch").lower()
+            _region = str(ph.get("region") or "?")
+            _inten = float(ph.get("intensity") or 0.5)
+            if _kind == "headpat":
+                # Görsel/duygu tepkisi anında; sesli LLM main tarafında arka planda.
+                await _emit_interaction("headpat", _region, _inten, "physical")
+            # Disk yazımı (mood.json) POST'u bloklamasın: arka plan thread'i.
+            if _kind in ("headpat", "poke", "shake", "harsh_shake"):
+                _TOUCH_POOL.submit(_apply_touch_async, _kind, _inten)
+    except Exception:
+        pass
+    return {"status": "ok"}
+
+
+@app.get("/api/character-state")
+async def api_character_state_get():
+    """debugPanel'in canlı durum kutusu için character_state.json içeriği."""
+    try:
+        from core import self_state
+        return self_state.get()
+    except Exception:
+        return {}
+
+
+@app.get("/desktop")
+async def desktop_panel():
+    """Geniş masaüstü sohbet/kontrol paneli (pet modundan tek tıkla geçiş)."""
+    f = FRONTEND_DIR / "desktop.html"
+    if f.is_file():
+        return FileResponse(str(f))
+    return HTMLResponse("<h1>desktop.html bulunamadı</h1>", status_code=404)
+
+
+class CommandPayload(BaseModel):
+    text: str
+
+
+def remember_chat(role: str, text: str):
+    """Sohbet günlüğüne ekler (WebSocket yayını jarvis_bridge tarafından ayrıca yapılır)."""
+    if not text:
+        return
+    chat_log.append({"role": role, "text": text})
+    del chat_log[:-_CHAT_MAX]
+
+
+# ---- Dosya yükleme (telefon/masaüstü -> Lucy) ----
+# Varsayılan hedef: masaüstünde "Lucy_Gelenler" klasörü. JARVIS_UPLOAD_DIR ile değiştirilebilir.
+_default_upload = Path.home() / "OneDrive" / "Desktop" / "Lucy_Gelenler"
+if not (Path.home() / "OneDrive").is_dir():
+    _default_upload = Path.home() / "Desktop" / "Lucy_Gelenler"
+UPLOAD_DIR = Path(os.getenv("JARVIS_UPLOAD_DIR", str(_default_upload)))
+MAX_UPLOAD_MB = int(os.getenv("JARVIS_MAX_UPLOAD_MB", "200"))
+MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024
+
+_IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".heic"}
+_SAFE_RE = re.compile(r"[^\w\s.\-()\[\]]+", re.UNICODE)
+
+
+def _safe_name(name: str) -> str:
+    """Windows'ta sorun çıkarabilecek karakterleri temizler, uzunluğu sınırlar."""
+    name = Path(name or "dosya").name.strip().replace("\\", "_")
+    stem, ext = Path(name).stem, Path(name).suffix
+    stem = _SAFE_RE.sub("_", stem).strip(" .") or "dosya"
+    stem = stem[:80]
+    ext = _SAFE_RE.sub("", ext)[:12]
+    return f"{stem}{ext}"
+
+
+def _unique_path(folder: Path, name: str) -> Path:
+    target = folder / name
+    if not target.exists():
+        return target
+    stem, ext = target.stem, target.suffix
+    stamp = datetime.now().strftime("%H%M%S")
+    i = 1
+    while True:
+        candidate = folder / f"{stem}_{stamp}{'' if i == 1 else f'_{i}'}{ext}"
+        if not candidate.exists():
+            return candidate
+        i += 1
+
+
+def _human_size(num: int) -> str:
+    for unit in ("B", "KB", "MB", "GB"):
+        if num < 1024 or unit == "GB":
+            return f"{num:.0f} {unit}" if unit == "B" else f"{num:.1f} {unit}"
+        num /= 1024.0
+    return f"{num:.1f} GB"
+
+
+def lan_addresses():
+    """Telefondan açılacak adresleri (LAN + Tailscale) döndürür."""
+    found = []
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ip = info[4][0]
+            if not ip.startswith(("127.", "169.254.")) and ip not in found:
+                found.append(ip)
+    except Exception:
+        pass
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))
+        ip = s.getsockname()[0]
+        s.close()
+        if ip not in found:
+            found.insert(0, ip)
+    except Exception:
+        pass
+    return found
+
+
+def phone_audio_count() -> int:
+    """Sesi telefonda çalmaya hazır (Sesi aç'a basmış) bağlı istemci sayısı."""
+    return len([w for w in audio_clients if w in clients])
+
+
+async def _send_to(targets, message: dict) -> int:
+    sent = 0
+    for ws in list(targets):
+        try:
+            await ws.send_json(message)
+            sent += 1
+        except Exception:
+            clients.discard(ws)
+            audio_clients.discard(ws)
+    return sent
+
+
+async def broadcast(message: dict):
+    sent = await _send_to(clients, message)
+    # Telefona cevap ulaşıyor mu? Teşhis için asistan balonları loglanır.
+    if message.get("type") == "chat" and message.get("role") == "assistant":
+        _phone_log.info(f"[TELEFON] cevap {sent}/{len(clients)} istemciye gönderildi")
+
+
+async def broadcast_audio(message: dict) -> int:
+    """Ses parçasını yalnızca sesi açmış telefonlara yollar (diğer istemcileri şişirmez)."""
+    return await _send_to(audio_clients, message)
+
+
+async def _emit_interaction(kind: str, region: str = "?", intensity: float = 0.5, source: str = "web"):
+    # Aynı tür 0.8 sn içinde tekrar gelirse (WS + POST) iki kez konuşma.
+    global _last_interaction
+    try:
+        if not state_manager.can("pet"):
+            return
+    except Exception:
+        pass
+    now = time.time()
+    if _last_interaction.get("kind") == kind and (now - float(_last_interaction.get("at") or 0.0)) < 0.8:
+        return
+    _last_interaction = {"kind": kind, "at": now}
+    try:
+        from core import interaction_react
+        payload = interaction_react.react(kind, region, intensity)
+    except Exception:
+        return
+    payload["source"] = source
+    payload["trigger"] = str(kind or "").strip().lower()
+    # Metin boş olsa bile duygu/ifade yayınlanır (madde 1: sesli LLM ayrı kapı).
+    _emotion = str(payload.get("emotion") or "")
+    if _emotion:
+        try:
+            from core import self_state as _ss
+            _ss.record_emotion(_emotion)
+        except Exception:
+            pass
+        try:
+            asyncio.get_running_loop().create_task(
+                broadcast({"type": "emotion", "value": _emotion, "hold": 1200})
+            )
+        except Exception:
+            pass
+    try:
+        # POST yanıtı yavaş WS istemcisini beklemesin.
+        asyncio.get_running_loop().create_task(broadcast({"type": "lucy_event", **payload}))
+    except Exception:
+        pass
+    if callable(on_interaction):
+        try:
+            on_interaction(payload)
+        except Exception:
+            pass
+
+
+def emit_interaction_threadsafe(kind: str, region: str = "?", intensity: float = 0.5,
+                                source: str = "pet"):
+    """Qt/pet thread'inden fiziksel olayı server event loop'una güvenle gönder."""
+    try:
+        import jarvis_bridge
+        return jarvis_bridge.submit_coroutine(
+            _emit_interaction(kind, region, intensity, source)
+        )
+    except Exception:
+        return None
+
+
+def _accept_command(text: str, source: str = "remote"):
+    text = (text or "").strip()
+    if not text:
+        return False
+    remote_queue.put({"text": text, "source": source})
+    remember_chat("user", text)
+    _phone_log.info(f"[TELEFON] komut ({source}): {text[:100]}")
+    if callable(on_remote_command):
+        try:
+            on_remote_command(text)
+        except Exception as exc:
+            print(f"[server] remote command hatası: {exc}")
+    return True
+
+
+@app.get("/")
+async def get_index():
+    return HTMLResponse((FRONTEND_DIR / "index.html").read_text(encoding="utf-8"))
+
+
+@app.get("/mobile")
+async def get_mobile():
+    return HTMLResponse((FRONTEND_DIR / "mobile.html").read_text(encoding="utf-8"))
+
+
+@app.get("/api/status")
+async def api_status():
+    return JSONResponse({"state": last_state, "clients": len(clients), "addresses": lan_addresses()})
+
+
+@app.get("/api/lucy/state")
+async def api_lucy_state():
+    return JSONResponse(state_manager.get())
+
+
+@app.get("/api/lucy/emotion")
+async def api_lucy_emotion():
+    """Çok eksenli duygu anlık görüntüsü (frontend hidrasyonu; yayın yapmaz)."""
+    try:
+        from core import emotion_sync
+        return JSONResponse(emotion_sync.snapshot())
+    except Exception:
+        return JSONResponse({"label": "neutral", "bond": "close", "sulking": False})
+
+
+@app.post("/api/lucy/mode")
+async def api_lucy_mode(request: Request):
+    try:
+        data = await request.json()
+    except Exception:
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    modes = data.get("modes")
+    if isinstance(modes, dict):
+        state_manager.set_modes(**{k: bool(v) for k, v in modes.items() if v is not None})
+    if data.get("pose"):
+        state_manager.set_pose(str(data.get("pose")), locked=data.get("pose_locked"))
+    qh = data.get("quiet_hours")
+    if isinstance(qh, dict):
+        state_manager.set_quiet_hours(qh.get("enabled"), qh.get("start"), qh.get("end"))
+    st = state_manager.get()
+    try:
+        import jarvis_bridge
+        jarvis_bridge.window_command({"op": "pose", "pose": st.get("pose") or "standing",
+                                      "source": "user"})
+        jarvis_bridge.send_lucy_state(st)
+    except Exception:
+        pass
+    try:
+        await broadcast({"type": "lucy_state", **st})
+    except Exception:
+        pass
+    return JSONResponse(st)
+
+
+@app.get("/api/chat")
+async def api_chat():
+    return JSONResponse({"messages": chat_log})
+
+
+@app.get("/model.vrm")
+async def get_vrm():
+    # Avatar modeli 16,8 MB: telefonda her açılışta yeniden indirmesin.
+    cache = {"Cache-Control": "public, max-age=86400"}
+    candidates = []
+    try:
+        from core import persona
+
+        vrm = str((persona.avatar() or {}).get("vrm") or "").strip()
+        if vrm:
+            candidates.append(BASE_DIR / vrm)
+    except Exception:
+        _swallowed()
+    candidates += [BASE_DIR / "model" / "lucy.vrm", BASE_DIR / "model" / "Teala Pounce- VRM-1.vrm"]
+    for preferred in candidates:
+        if preferred.exists():
+            return FileResponse(preferred, media_type="application/octet-stream", headers=cache)
+    vrm_files = list((BASE_DIR / "model").rglob("*.vrm")) or list(BASE_DIR.rglob("*.vrm"))
+    if not vrm_files:
+        return {"error": "Klasörde .vrm dosyası bulunamadı"}
+    return FileResponse(vrm_files[0], media_type="application/octet-stream")
+
+
+@app.post("/api/command")
+async def remote_command(payload: CommandPayload):
+    ok = _accept_command(payload.text, "http")
+    return {"status": "ok" if ok else "empty", "received": payload.text}
+
+
+@app.post("/api/voice")
+async def remote_voice(request: Request):
+    """Telefonda kaydedilen konuşma (ham ses gövdesi) -> Groq Whisper -> komut kuyruğu."""
+    body = await request.body()
+    if len(body) > 15 * 1024 * 1024:
+        return JSONResponse({"status": "error", "error": "Kayıt çok uzun"}, status_code=413)
+    ctype = request.headers.get("content-type", "audio/webm")
+    from voice import phone_stt
+    text = await asyncio.to_thread(phone_stt.transcribe, body, ctype)
+    if text:
+        try:
+            from voice.listener import _is_hallucination
+            if _is_hallucination(text):
+                _phone_log.info(f"[TELEFON] STT halüsinasyon sayıldı: {text!r}")
+                text = ""
+        except Exception:
+            pass
+    if not text:
+        return {"status": "empty", "text": ""}
+    _accept_command(text, "voice")
+    return {"status": "ok", "text": text}
+
+
+@app.get("/api/upload/info")
+async def upload_info():
+    return JSONResponse({"dir": str(UPLOAD_DIR), "max_mb": MAX_UPLOAD_MB})
+
+
+@app.post("/api/upload")
+async def upload_file(file: UploadFile = File(...), note: str = ""):
+    """Telefondan/masaüstünden gelen dosyayı kaydeder ve Lucy'ye haber verir."""
+    if not file or not file.filename:
+        return JSONResponse({"status": "error", "error": "Dosya adı okunamadı"}, status_code=400)
+
+    original = file.filename
+    suffix = Path(original).suffix.lower()
+    try:
+        UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+        target = _unique_path(UPLOAD_DIR, _safe_name(original))
+        total = 0
+        with open(target, "wb") as fh:
+            while True:
+                chunk = await file.read(1024 * 1024)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > MAX_UPLOAD_BYTES:
+                    fh.close()
+                    try:
+                        target.unlink(missing_ok=True)
+                    except Exception:
+                        pass
+                    return JSONResponse(
+                        {"status": "error", "error": f"Dosya çok büyük (üst sınır {MAX_UPLOAD_MB} MB)"},
+                        status_code=413,
+                    )
+                fh.write(chunk)
+    except Exception as exc:
+        print(f"[server] upload hatası: {exc}")
+        return JSONResponse({"status": "error", "error": f"Kaydedilemedi: {exc}"}, status_code=500)
+
+    size_txt = _human_size(total)
+    kind = "görsel" if suffix in _IMAGE_EXT else "dosya"
+    bubble_text = f"📎 {target.name} ({size_txt})"
+    remember_chat("user", bubble_text)
+    try:
+        await broadcast({"type": "chat", "role": "user", "text": bubble_text})
+    except Exception:
+        pass
+
+    prompt = (
+        f"Eray telefondan bir {kind} gönderdi: {target.name} ({size_txt}). "
+        f"Kaydedilen tam yol: {target}. "
+    )
+    if (note or "").strip():
+        prompt += f"Gönderirken eklediği not: \"{note.strip()[:500]}\". "
+    prompt += (
+        "Henüz ne yapmamı istediğini söylemedi. Kısaca dosyayı aldığını söyle "
+        "ve ne yapmamı istediğini sor. Dosyayı okuman gerekirse read_file veya PowerShell kullanabilirsin."
+    )
+    remote_queue.put({"text": prompt, "source": "upload", "files": [str(target)]})
+    if callable(on_remote_command):
+        try:
+            on_remote_command(prompt)
+        except Exception:
+            pass
+
+    return JSONResponse(
+        {
+            "status": "ok",
+            "name": target.name,
+            "path": str(target),
+            "size": total,
+            "size_human": size_txt,
+            "dir": str(UPLOAD_DIR),
+        }
+    )
+
+
+@app.websocket("/ws")
+async def websocket_endpoint(ws: WebSocket):
+    await ws.accept()
+    clients.add(ws)
+    try:
+        await ws.send_json({"type": "state", "value": last_state["state"]})
+        await ws.send_json({"type": "emotion", "value": last_state["emotion"]})
+        try:
+            await ws.send_json({"type": "lucy_state", **state_manager.get()})
+        except Exception:
+            pass
+    except Exception:
+        pass
+    try:
+        while True:
+            try:
+                data = await ws.receive_json()
+            except WebSocketDisconnect:
+                break
+            except ValueError:
+                # Bozuk/JSON olmayan mesaj bağlantıyı düşürmesin.
+                continue
+            except Exception:
+                # Bağlantı kopmuş (ör. RuntimeError): döngüde takılma.
+                break
+            if not isinstance(data, dict):
+                continue
+            if data.get("type") == "command":
+                _accept_command(data.get("text", ""), "ws")
+            elif data.get("type") == "audio":
+                # Telefon cevap sesini kendi hoparlöründe çalmak istiyor / istemiyor.
+                if data.get("on"):
+                    audio_clients.add(ws)
+                else:
+                    audio_clients.discard(ws)
+                _phone_log.info(f"[TELEFON] ses {'açık' if data.get('on') else 'kapalı'} ({phone_audio_count()} telefon)")
+            elif data.get("type") == "stop":
+                _phone_log.info("[TELEFON] stop (barge-in)")
+                if callable(on_stop):
+                    try:
+                        on_stop()
+                    except Exception as exc:
+                        _phone_log.warning(f"[TELEFON] stop hatası: {exc}")
+            elif data.get("type") == "ping":
+                try:
+                    await ws.send_json({"type": "pong"})
+                except Exception:
+                    break
+            elif data.get("type") == "poke":
+                _phone_log.info(f"[AVATAR] poke: {data.get('region')}")
+                await _emit_interaction("poke", str(data.get("region") or "?"), 0.6, "ws")
+            elif data.get("type") == "action_done":
+                last_state["state"] = "idle"
+                _phone_log.info(f"[AVATAR] aksiyon bitti: {data.get('id')}")
+    finally:
+        clients.discard(ws)
+        audio_clients.discard(ws)

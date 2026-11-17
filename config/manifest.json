@@ -1,0 +1,313 @@
+{
+    "name":  "JARVIS",
+    "changelog":  [
+                      {
+                          "version":  "0.11.6",
+                          "date":  "2026-11-15",
+                          "summary":  "Canlı barge-in: ses algılanınca anında sus, STT sonrası Jarvis'e değilse kaldığı yerden devam et; üç nokta cümle bölmesi düzeltildi.",
+                          "items":  [
+                                        "barge: on_speech_start artık anında speaker.stop() çağırıyor; böylece Jarvis konuşurken 11 sn bekleyen barge gecikmesi bitti",
+                                        "resume: stop anındaki remaining + barge sırasında üretilen resume_tail, STT sonucu boş/ack/başkasına ise yeni stream'e aktarılıyor; cevap kaldığı yerden sürüyor",
+                                        "addressee: core/addressee.py — Lucy/Jarvis, soru/komut/ikinci şahıs Jarvis'e; anne/baba/arkadaşlar/başka ada seslenme, boş/filler/ack Jarvis'e değil",
+                                        "ellipsis: brain ve speaker cümle ayırıcıları '...'ı cümle sonu saymıyor; clean_text_for_speech SSML <break> yerine virgül üretiyor (Fish'te bozuk okuma/parçalanma bitti)",
+                                        "tests: addressee, üç nokta ve resume_interrupted testleri eklendi; features/agents/log/headless/phone geçiyor"
+                                    ]
+                      },
+                      {
+                          "version":  "0.11.5",
+                          "date":  "2026-11-15",
+                          "summary":  "Ses kesilmesi düzeltmesi: barge-in STT sonrasına alındı, ack cevabı korunuyor, erken kesilen akış tekrar okuyor, worker bildirimi çökmesi giderildi.",
+                          "items":  [
+                                        "main: on_speech_start artık anında speaker.stop() çağırmıyor; geçerli barge-in kararı STT dönüşünde veriliyor. Öksürük/yankı/klavye cevabı öldürmüyor.",
+                                        "main: chat sırasında 'tamam/evet/peki' ack olarak yutuluyor; cevap kesilmiyor. 'tamam dur' hâlâ durduruyor.",
+                                        "main: on_sentence start_stream() False dönerse cümle pending_sentences'e alınıyor ve akış açılınca sırayla flush ediliyor; ilk cümle kaybı bitti.",
+                                        "speaker: _stream_completed durumu eklendi; erken kesilen akış 'zaten seslendirildi' sayılmıyor, final cevap tekrar okunabiliyor. stop() kalan cümleleri _last_interrupt'a yazıyor.",
+                                        "main: _drain_bg_events konuşma sürerken worker notlarını tüketmiyor; arka plan bildirimi cevabı kesmiyor, sıraya alınıyor.",
+                                        "worker_agent: _worker içindeki yerel generate_live_reaction importu kaldırıldı; UnboundLocalError ve kaybolan arka plan bildirimi düzeltildi.",
+                                        "tests: speaker stream tamamlanma/kalan metin testi + worker spawn regresyon testi eklendi; features/agents/log/headless/phone paketleri geçiyor."
+                                    ]
+                      },
+                      {
+                          "version":  "0.11.4",
+                          "date":  "2026-11-15",
+                          "summary":  "Canlı test düzeltmeleri: durum sorusu reflex'i, critic kapsamı, semantic normalizasyon, hızlı ekran ve birebir tekrar.",
+                          "items":  [
+                                        "worker_agent: 'arka planda çalışan görev var mı' durum sorusu artık görev başlatmıyor; reflex None dönüp beyin yanıtlıyor (_BG_TRIGGER artık eylem fiili istiyor)",
+                                        "brain: critic yalnız _action araçlarında; COMPUTER_TASK intent'i watch_context/list_dir gibi okuma turlarında critic açmıyor",
+                                        "semantic_router: 'masa üstü' normalizasyonu, tamam/dur/canim/musun stop sözcükleri, video→vision; 'masa üstünde' ve 'tamam kuzu dur ekranda' LLM'siz",
+                                        "vision: see_screen basit soruda Gemini Flash-Lite + 1280px + ana monitör (1,99 sn); koordinat/okuma/hata detayında ağır model",
+                                        "brain: 'ne dedin/duyamadım/tekrar eder misin' önceki cevabı birebir döndürüyor (canlı 0,02 sn)",
+                                        "recovery: 'alakasız/ilgisiz/konu dışı' gerekçeleri hard red; clipboard çeviri yanlış cevabı recovery'ye gider"
+                                    ]
+                      },
+                      {
+                          "version":  "0.11.3",
+                          "date":  "2026-11-15",
+                          "summary":  "Faz A: semantic router, Tool RAG, prompt cache ayrımı ve değerlendirme iskeleti.",
+                          "items":  [
+                                        "core/semantic_router.py: Türkçe token/örtüşme tabanlı rota; yüksek güvende LLM router'ı atlar, belirsizde Groq/Gemini fallback; JARVIS_SEMANTIC_ROUTER=0 ile kapatılır",
+                                        "router: semantic rota metrics.record_call('semantic','router') ile görünür (canlı: CHAT/COMPUTER LLM'siz)",
+                                        "tool_policy.rank_definitions: Tool RAG — sorguya en yakın 4 + ALWAYS çekirdek; karmaşık görevlerde 50 şema yerine ~15",
+                                        "brain: statik prefix (persona+TOOL) ile dinamik bağlam (mood/hafıza/işler) ayrı system mesajlarında; DeepSeek cache 1920 hit / 234 miss",
+                                        "tools/eval.py: 8 görevlik --dry/--live değerlendirme iskeleti; üretim DB'sini kirletmeden çalışır",
+                                        "Yedek: backups/pre_v12_full_20261115_1942 (219,5 MB, 1846 dosya)"
+                                    ]
+                      },
+                      {
+                          "version":  "0.11.2",
+                          "date":  "2026-11-15",
+                          "summary":  "Faz 1 optimizasyon: task_id izolasyonu, purpose bazlı model, learner filtresi, router Groq+ölçüm, JSONL rotation.",
+                          "items":  [
+                                        "brain._agent_task_id thread-local; run_background_task kendi bg task_id'sini açar → eşzamanlı sohbet/arka plan denetimi karışmaz (canlı: bg3b5c5b71 vs turn480f9bbe)",
+                                        "DEEPSEEK_FAST_MODEL=deepseek-flash: learn/summarize/quick_status/summarize_for_speech yardımcı çağrıları hızlı modele bağlandı",
+                                        "learner: kişisel bilgi ipucu olmayan soru/sohbet istekleri LLM'e gitmeden atlanır; mevcut varlık limiti 100→30, bağlam 4→2 (canlı learn +0)",
+                                        "router: önce Groq (1,2 sn) → Gemini (2,5 sn); her iki çağrı metrics.record_call(router) ile görünür (canlı 4 çağrı kaydı)",
+                                        "agents.jsonl + metrics.jsonl 5 MB rotation; metrics/router amaç kırılımı",
+                                        "Yeni testler: task_id thread-local, purpose model, learner filtresi, router Groq önceliği"
+                                    ]
+                      },
+                      {
+                          "version":  "0.11.1",
+                          "date":  "2026-11-15",
+                          "summary":  "Sohbet kalitesi: deepseek-chat + thinking açık; critic/recovery yanlış redleri ve gereksiz araç çağrıları kapatıldı; TOOL/şema daraltıldı.",
+                          "items":  [
+                                        "DEEPSEEK_MODEL varsayılanı deepseek-chat (fiyat aynı, kalite yüksek); .env + settings",
+                                        "NO_THINKING_PURPOSES: chat çıkarıldı (thinking açık), stream max_tokens=3072; critic/observer/live kapalı",
+                                        "run_background_task critic kapsamı _is_action_tool (video yorumu/okuma: critic yok; canlı 2,62 sn / 0 critic)",
+                                        "recovery.should_retry: eşik 35; 'sessiz/yorum yok/susma' yumuşak red → yeni tur yok",
+                                        "Critic hedefi route_info.query değil kullanıcı mesajı (araç adı zorunluluk sanılmıyor)",
+                                        "Router: izleme bağlamında sohbet=chat; web_search yalnız güncel/canlı veri",
+                                        "main.worker metrics.attach_turn → javris_turu + araç süreleri ölçülüyor",
+                                        "TOOL_SYSTEM_ADDON 55→22 satır; tool_policy.ALWAYS 11 araç; basit istekte şema 50→12 (arka plan dahil)",
+                                        "Canlı: sohbet 2,69 sn; 'duyamadım' birebir tekrar 1,61 sn; deepseek-chat 0,94 sn; testler geçti"
+                                    ]
+                      },
+                      {
+                          "version":  "0.11.0",
+                          "date":  "2026-11-15",
+                          "summary":  "Karakter tek dosyada (config/persona.yaml) + system prompt çelişki temizliği: kimlik, üslup, modlar, ses/avatar tek yerden.",
+                          "items":  [
+                                        "config/persona.yaml: kimlik metni (85 satır birebir taşındı, kısaltılmadı), {user} yer tutucusu, style, modes (voice/text/background/watch), mood (sulk_turns + label_map), voice, avatar",
+                                        "core/persona.py: YAML yükle/doğrula/önbellekle; bozuk/eksikse gömülü metne fallback; JARVIS_PERSONA ile başka karakter dosyası; prompt_for(mode)",
+                                        "brain: kimlik persona'dan (yoksa gömülü BASE), [SESLİ MOD] satırı persona.modes.voice'tan, summarize/live_voice isimleri persona'dan türetiliyor",
+                                        "P1 çelişkileri: 'bir yapay zekâsın' ↔ kimlik kuralı; 'araçlar TAMAMEN AKTİF' ↔ dürüstlük; 'tek kelimelik cevap' ↔ 1-3 cümle; emoji yalnız yazılı; kimlik kuralı ciddi teknik sorunda dürüst; kurulumda onay; hafızada 'sildim' deme; video başlatma/bağlam ayrımı",
+                                        "XML/DSML uyarısı 4 yerden 1'e indirildi (temizleyici zaten var); 'kısa konuş' tek kurala bağlandı",
+                                        "fish_voice.voice_id: preferences > persona > .env; server VRM yolu persona.avatar'dan; mood küslük süresi + avatar duygu eşlemesi persona'dan",
+                                        "tools/doctor: Persona kontrolü (şema + aktif karakter özeti); requirements.txt'e pyyaml",
+                                        "Testler: persona 7 kontrol (kimlik, {user}, mod satırı, doğrulama, fallback) — üç paket geçiyor"
+                                    ]
+                      },
+                      {
+                          "version":  "0.10.1",
+                          "date":  "2026-11-15",
+                          "summary":  "Kurulum doktoru + adaptif lip-sync + main.py giriş düzeltmesi: eksikler artık sessizce kalmıyor.",
+                          "items":  [
+                                        "tools/doctor.py: anahtar, modül, mikrofon/hoparlör, port 8765, kritik dosyalar, TTS/klon, log izni ve disk kontrolü; her eksik için çözüm komutu (kritik=HATA, diğer=UYARI)",
+                                        "python -m tools.doctor [--online] ve python main.py --doctor; --online Fish bakiye + klon limitini de sorar",
+                                        "Doctor .env'i kendisi yükler (config.settings import edilmeden de doğru sonuç); pygame banner'ı bastırılır",
+                                        "compute_rms_envelope: adaptif lip-sync normalizasyonu (klibin tepe sesine göre, 0.85 eğri) → sessiz klonda dudak dolgun oynar, sessiz klipte kapalı kalır",
+                                        "main.py'de if __name__ == '__main__' bloğu eksikti: python main.py (--doctor/--text/--turn-voice) artık çalışıyor",
+                                        "requirements.txt: pyautogui + pyperclip eklendi (UI koordinat/pano; doctor eksikse uyarıyor)",
+                                        "Testler: lip-sync 3 + doktor 5 yeni kontrol; üç paket geçiyor. Doctor çıktısı: 0 kritik, 3 uyarı (pyautogui, pyperclip, port dolu)"
+                                    ]
+                      },
+                      {
+                          "version":  "0.10.0",
+                          "date":  "2026-11-15",
+                          "summary":  "Tek konuşma sahibi (SpeechQueue politikası) + sohbet kilidi + görev bitti bildirimi geri geldi: sesler artık kesilmiyor.",
+                          "items":  [
+                                        "speaker.speak/speak_cached/speak_random_cached: interrupt=False → overlay sesi mevcut konuşmayı KESMEZ, yeni stream açmaz",
+                                        "İzleme yorumları interrupt=False ile konuşuyor; sohbet cevabı sürerken yorum düşüyor (ses kesilmesi bitti)",
+                                        "watch_react.set_chat_active(): tur başında 30 sn, cevap sonunda 25 sn, açılışta 15 sn kilit; kilitliyken proaktif yorum üretilmiyor (skipped=chat_active)",
+                                        "İzleme sıklığı: min aralık 10→25 sn, 10 dakika limiti 12→6",
+                                        "worker_agent artık kendi seslendirmesini yapmıyor (bind_worker_speaker(None)); bildirimler main._drain_bg_events'te tüketiliyor",
+                                        "Görev bitti bildirimi: konuşma sürüyorsa worker_intro ile araya girip worker_resume ile yarım kalan cümleye dönüyor; pop_completed_notifications kuyruğu (maxlen 20) artık tüketiliyor",
+                                        "Testler: sohbet kilidi 4, overlay interrupt 3, işçi bildirimi 2 yeni kontrol — üç paket geçiyor"
+                                    ]
+                      },
+                      {
+                          "version":  "0.9.9",
+                          "date":  "2026-11-15",
+                          "summary":  "Sohbet zekâsı/gecikmesi düzeltildi: critic kapsamı daraltıldı, yumuşak redler recovery açmıyor, sesli özet LLM'siz, chat thinking kapalı.",
+                          "items":  [
+                                        "Critic yalnız yan etkili araçlarda (write/edit/powershell/schedule/background/multistep/click-type) veya computer_task niyetinde çalışıyor; see_screen/watch_context/read_file/web_search turlarında atlanıyor (ölçülen red oranı %39)",
+                                        "Critic istemi: 'kullanıcı mesajında araç adı geçmesi zorunluluk değildir', 'video yorumunda sessiz/yorum yok geçerli sonuçtur'; critic hedefi artık route_info.query",
+                                        "Recovery kapısı: puan < 50 veya somut çelişki/kanıtsızlık yoksa yeni tam tur açılmıyor (yumuşak red sadece loglanıyor)",
+                                        "summarize_for_speech: araç raporları kural tabanlı ilk 2 cümleye indiriliyor; LLM özet çağrısı yok → 1-2 sn kazanç ve anlam kaybı yok",
+                                        "İzleme bağlamında sistem istemine 'watch_context yeterlidir, see_screen yalnız gerçekten gerekirse' satırı eklendi",
+                                        "DeepSeek chat'te thinking kapatıldı, stream sıcaklığı 0,75 → 0,65 (ilk cümle daha erken, cevap daha az dağılıyor)",
+                                        "metrics: critic ve recovery süreleri ayrı aşama olarak ölçülüyor",
+                                        "Testler: critic kapsamı, sesli kısaltma ve recovery kapısı için 10 yeni kontrol — üç paket de geçiyor"
+                                    ]
+                      },
+                      {
+                          "version":  "0.9.8",
+                          "date":  "2026-11-15",
+                          "summary":  "Lucy'ye kalıcı ruh hali (mood/banter) ve izleme hattına [SESSIZ] sözleşmesi eklendi: küsme, takılma, boş laf etmeme.",
+                          "items":  [
+                                        "core/mood.py: valence/sabır/yakınlık eksenleri, 20 dakikada yarılanma, data/mood.json (atomik)",
+                                        "Tetikleyiciler: iltifat/özür/teşekkür → yumuşama + yakınlık; hakaret/'yapay zeka' → sabır düşer, 2-3 tur küsme; üst üste tek kelimelik cevaplar → sabır aşınması",
+                                        "Sistem istemine her turda [RUH HALİ] satırı (brain.ask) + BASE_SYSTEM_PROMPT'a '### 7. Ruh Halin' davranış kuralı",
+                                        "Avatar: mood.bias_emotion cümle duygusunu ruh haliyle harmanlar (kırgınken 'happy' → 'smug'), emotion hold_ms ile duygu idle'da korunur (avatar.js)",
+                                        "[SESSIZ] sözleşmesi: watch_react + live_voice + video yorumu — model konuşmaya değer bulmazsa hiç konuşulmaz; sessiz sayacı status()'ta",
+                                        "clean_text_for_speech gizli [etiket]leri ayıklar; summarize_for_speech [SESSIZ] cevabını seslendirmez",
+                                        "Testler: mood 10 kontrol, [SESSIZ] 3 kontrol (features_test + agents_test) — hepsi geçiyor"
+                                    ]
+                      },
+                      {
+                          "version":  "0.9.7",
+                          "date":  "2026-11-15",
+                          "summary":  "Açılış ve log sorunları düzeltildi: etkileşimsiz başlatma kilidi, Cartesia 402 thread çökmesi, testlerin üretim loglarını kirletmesi.",
+                          "items":  [
+                                        "Açılıştaki 'Kulaklık mı kullanıyorsun?' sorusu etkileşimsiz başlatmayı kilitliyordu: JARVIS_AUDIO_MODE=headphones|speakers veya ses.audio_mode tercihi ile atlanıyor; stdin yoksa varsayılana düşüyor",
+                                        "[SES] Fish klonu satırı artık soru sorulmadan önce basılıyor (açılışta anında doğrulanabilir)",
+                                        "Cartesia WebSocket ısıtma thread'i fish/auto modunda kapatıldı; 401/402/403'te 600 sn devre dışı → thread CRITICAL çökmesi ve log şişmesi bitti",
+                                        "Testler üretim loglarını kirletmiyor: JARVIS_LOG_DIR ile geçici klasör (agents.jsonl, jarvis.log, swallowed.log)",
+                                        "logs/agents.jsonl'deki 1.246 sahte test olayı temizlendi (yedek agents.jsonl.bak; 220 gerçek olay kaldı)",
+                                        "see_screen: ImageGrab 0x80070005 (ekran kilitli/UAC) hatasında mss ile ikinci deneme + açıklayıcı mesaj",
+                                        "Doğrulama: Fish 86 çağrı / 0 hata / 112,9 sn; yeni oturumda 0 WARNING-ERROR"
+                                    ]
+                      },
+                      {
+                          "version":  "0.9.6",
+                          "date":  "2026-11-15",
+                          "summary":  "Kalıcı Kano klonu açıldı: 17 sn'lik orijinal kaynakla eğitildi, her cümle ~0,5 sn'de klon sesle geliyor.",
+                          "items":  [
+                                        "Fish Audio API kredisi yüklendi (6 $) → model oluşturma limiti 0/0'dan 1'e açıldı; eski 10 sn'lik klon silinip orijinalin tamamıyla (kano.wav 16,98 sn) yeniden eğitildi",
+                                        "Yeni klon: dde5c42725294e0bba0314303f4a430b (trained, private, tr) — data/preferences.json tts.fish_voice_id",
+                                        "Ölçüm: kalıcı klon medyan 0,51 sn (0,48-1,45; ilk çağrı soğuk), klonsuz 0,55 sn → inline klonun 0,43 sn cezası kalktı",
+                                        "Referans 17 sn'ye çıktı (1.462 KB, 238 karakter Groq Whisper transkripti); 10 sn'lik sürüm kano_ref_10s.wav olarak yedeklendi",
+                                        "health() artık bakiye + kümülatif yükleme + klon limiti/sayısı + voice_id/state döndürür",
+                                        "Ücretsiz model (s2.1-pro-free) 4-6 sn olduğu için yalnız kredi bittiğinde yedek; kredi varken s2.1-pro kullanılıyor"
+                                    ]
+                      },
+                      {
+                          "version":  "0.9.5",
+                          "date":  "2026-11-15",
+                          "summary":  "Seslendirme Fish Audio'ya taşındı: her cümle Kano klonuyla, önce ücretsiz/ucuz yol.",
+                          "items":  [
+                                        "Sağlayıcı katmanı: TTS_PROVIDER=fish|cartesia|auto (fish birincil, cartesia yedek, hata soğuması)",
+                                        "Fish Audio istemcisi (tools/fish_voice.py): WAV 44.1 kHz 16-bit mono çıktı; inline klon MessagePack + ham byte referans",
+                                        "Klon referansı: kano.wav ilk 10 sn + Groq Whisper transkripti (kano_ref.wav / kano_ref.txt)",
+                                        "Kalıcı klon (POST /model) bakiye yüklenince: python -m tools.fish_voice clone",
+                                        "Ölçüm: inline p50 1,09 sn; referanssız 1,03 sn; tts_karakter sayacı ve fish çağrı metriği"
+                                    ]
+                      },
+                      {
+                          "version":  "0.9.4",
+                          "date":  "2026-11-15",
+                          "summary":  "İzleme canlı moda alındı: sahne değişiminde ~1 sn'de yeni bilgi, 10 sn'de bir doğal yorum, ses patlamasına tepki.",
+                          "items":  [
+                                        "Hız: 512 px / 32 token hızlı şerit (qwen3-vl-8b 0,78-1,66 sn, kare ~0,00007 $); poll 0,25 sn, tazeleme 1 sn, değişim eşiği 0,022, saatlik kota 1200",
+                                        "Ses patlaması tetikleyicisi: görüntü sabitken kahkaha/bağırma/müzik girişi de yorum tetikler",
+                                        "Daha gerçekçi yorumlar: 8 tavır rotasyonu (merak, şaka, tahmin, soru...), duyulan transkript ve medya bağlamı, son 4 yorumu tekrar etmeme",
+                                        "Yorum sıklığı: min 10 sn ara, 10 dakikada 12, saatte 90",
+                                        "Model gecikmesi öğrenilir; en hızlı model öne alınır, yavaşlayan geriye düşer"
+                                    ]
+                      },
+                      {
+                          "version":  "0.9.3",
+                          "date":  "2026-11-15",
+                          "summary":  "İzleme uyarlanabilir hâle geldi: sahne değişiminde ~2 sn içinde yeni bilgi ve kendiliğinden kısa yorum.",
+                          "items":  [
+                                        "Uyarlanabilir tetikleme: 0,35 sn'de bir piksel farkı; eşik aşılırsa hemen, değilse en geç 3 sn'de analiz (eski: 9 sn sabit)",
+                                        "Hızlı vision şeridi (640 px / 40 token): model gecikmesi ölçülüp en hızlı model öne alınıyor (gemini-3.5-flash-lite ~1,9 sn)",
+                                        "Kendiliğinden tepki motoru (core/watch_react.py): 30 sn ara, 10 dk'da 4, saatte 20 sınırı; benzer sahne tekrarı ve konuşma sırasında susma",
+                                        "Ses bağlantısı main._bind_watch_reactor ile speaker'a; yorumlar [İZLEME] satırı olarak konsolda",
+                                        "Oto-başlatma: sistem sesi çalınca izleme kendiliğinden başlar (watch.auto_start); sessizlikte STT/kare ücreti yok",
+                                        "Yeni tercihler: watch.poll_sec, frame_interval_sec, frame_width, diff_trigger, react_*, auto_start ve vision_model"
+                                    ]
+                      },
+                      {
+                          "version":  "0.9.2",
+                          "date":  "2026-11-15",
+                          "summary":  "Alışkanlık katmanı (Opera GX), araç politikası ile hız, Observer AI ikinci görüşü ve izlerken görme.",
+                          "items":  [
+                                        "Varsayılan tarayıcı tercihi ve alışkanlık öğrenme (core/preferences.py, data/preferences.json): site/video açma Opera GX ile; browser_open yalnız sayfa içi işlem için",
+                                        "Araç politikası (core/tool_policy.py): basit isteklerde dar araç listesi + ipucu, 'kanalın son videosunu aç' için ön çalıştırma (43 sn/15 araç -> ~3,5 sn/1 araç)",
+                                        "Observer AI: anomali olduğunda ucuz modelden ikinci görüş (continue/fix/abort), görev başına tek çağrı, fail-open",
+                                        "İzlerken görme: video sesi varken 9 sn'de bir kare + sahne değişimi kontrolü + saatlik kota; watch_context artık ekrandaki sahneyi de söylüyor",
+                                        "config/settings.py load_dotenv(override=True): kullanıcı ortam değişkeni .env'i gölgeleyemez (OpenRouter 401 kök nedeni)"
+                                    ]
+                      },
+                      {
+                          "version":  "0.9.1",
+                          "date":  "2026-11-15",
+                          "summary":  "Sağlayıcı limitleri araştırıldı; OpenRouter yedek zincire girdi, retry-after ve maliyet takibi eklendi.",
+                          "items":  [
+                                        "Resmi doküman doğrulaması: DeepSeek limitleri hesap, Groq organizasyon, Gemini proje düzeyinde -> aynı hesaptan ek anahtar hız kazandırmaz",
+                                        "OpenRouter artık zincirlerde: chat yedeği deepseek-v4.1-flash, Critic'te farklı aile (Llama 3.1 8B)",
+                                        "429 yanıtlarındaki retry-after başlığı soğuma süresine uygulanıyor; 401/403'te anahtar uzun süre devre dışı",
+                                        "Çağrı başına tahmini maliyet (config/agents.json pricing) ve günlük toplam; kullanım özetinde sesli bildirim",
+                                        "Geçersiz OpenRouter varsayılan modeli (qwen/qwen3-235b) düzeltildi",
+                                        "DeepSeek thinking modu denetçi/gözlemci/canlı tepkilerde kapatıldı (max_tokens'ı CoT yiyordu, cevap boş kalıyordu)",
+                                        "Critic şema dışı JSON'ları da yorumluyor; testler gerçek kullanım istatistiğini kirletmiyor"
+                                    ]
+                      },
+                      {
+                          "version":  "0.9.0",
+                          "date":  "2026-11-15",
+                          "summary":  "Çoklu sağlayıcı/anahtar geçidi ve çoklu ajan denetimi: Worker + Observer + Critic + Recovery.",
+                          "items":  [
+                                        "Anahtar havuzu: DEEPSEEK_API_KEY_2/3/4 round-robin, 429'da soğuma, sağlayıcı fallback (DeepSeek/Gemini/Groq/OpenRouter)",
+                                        "Görev türüne göre model politikası (config/agents.json) ve maliyet/gecikme ölçümü (metrics.record_call)",
+                                        "Araç kullanan her görevde bağımsız Critic denetimi; reddedilirse sınırlı Recovery turu",
+                                        "Kural tabanlı Observer: tekrar döngüsü, üst üste hata, araç bütçesi aşımı -> logs/agents.jsonl",
+                                        "Yazma öncesi anlık görüntü + geri alma (memory/agent_journal.py), denetim reddederse otomatik rollback",
+                                        "Arka plan görevlerinde FULL kapsam (2 düzeltme turu)"
+                                    ]
+                      },
+                      {
+                          "version":  "0.8.0",
+                          "date":  "2026-11-15",
+                          "summary":  "Telefon arayüzü (ses + mikrofon + dosya), yeni avatar animasyon motoru, birlikte video izleme, merkezi log ve süre ölçümü.",
+                          "items":  [
+                                        "Telefon: /mobile sayfası; cevap sesi telefonda çalar, mikrofonla konuşma Groq Whisper ile metne çevrilir, barge-in ve dosya gönderme",
+                                        "Avatar: yeni hareket motoru (duygu, durum, jest, bakış, göz kırpma, nefes), yerel three.js",
+                                        "Birlikte video izleme: sistem sesi WASAPI loopback ile dinlenir ve yazıya dökülür",
+                                        "Log sistemi: logs/jarvis.log, swallowed.log, events.jsonl, metrics.jsonl; her araç süresi ve sonucu kayıtlı",
+                                        "Cevap sesi komutun geldiği cihazda çalar (telefondan yazıldıysa telefonda)"
+                                    ]
+                      },
+                      {
+                          "version":  "0.7.0",
+                          "date":  "2026-11-14",
+                          "summary":  "4 Katmanlı Yürütme (CLI/Kod + Playwright Tarayıcı + UI Otomasyonu + 200px Koordinatlı Vision) ve Planla-Uygula-Doğrula otonomisi eklendi.",
+                          "items":  [
+                                        "Gerçek tarayıcı kontrolü (tools/browser.py: Playwright kalıcı oturum, öğe numaralandırma, CAPTCHA tespiti)",
+                                        "Satır bazlı güvenli kod düzenleme (edit_file) ve proje içi arama (search_files)",
+                                        "200px cyan koordinat ızgaralı görsel analiz (tools/vision.py)",
+                                        "Rutin işlerde tam otonomi; yalnızca silme, ödeme, şifre, UAC ve dış gönderim için onay"
+                                    ]
+                      },
+                      {
+                          "version":  "0.6.0",
+                          "date":  "2026-11-14",
+                          "summary":  "Birleşik Agent omurgası, RAM paralel ses ön-indirme ve sürekli açık mikrofon."
+                      }
+                  ],
+    "version":  "0.11.6",
+    "updated_at":  "2026-11-15",
+    "capabilities":  {
+                         "tested":  [
+                                        "Windows UI Automation: Erişilebilirlik ağacı okuma, isimle buton tıklama, Türkçe karakter destekli yazma ve yumuşak sürükle-bırak (tools/ui_tree.py)",
+                                        "Güvenlik Kalkanı: Global Kill-Switch (Ctrl+Alt+Space), banka/şifre pencerelerinde bulut ekran görüntüsü engeli ve klasör kum havuzu (core/safety_shield.py)",
+                                        "Çok Adımlı Görev Planlayıcı ve Otonom B Planı: Hedefi alt adımlara bölme ve hata anında alternatif stratejiye geçme (core/task_planner.py)",
+                                        "Arka Plan Pano (Clipboard) Nöbetçisi: Kopyalanan URL, hata izi ve uzun metinleri otomatik sınıflandırma (core/clipboard_watcher.py)",
+                                        "Düşük Gecikmeli Piksel Değişim İzleyici: ~70 ms kare yakalama ile görsel değişim algılama (core/screen_watcher.py)",
+                                        "Kendini Yenileyen Canlı Ses Havuzu ve Arka Plan İşçi Ajanı (core/live_voice.py, core/worker_agent.py)",
+                                        "Telefon arayüzü: avatar, yazılı ve sesli komut, dosya gönderme, cevap sesini telefonda çalma ve söz kesme (frontend/mobile.html, frontend/js/mobile*.js, server.py)",
+                                        "Yeni avatar hareket motoru: duyguya göre yüz ifadesi, dinleme/düşünme/konuşma duruşları, jestler, göz takibi ve kırpma (frontend/js/avatar_motion.js)",
+                                        "Birlikte video izleme: videonun sesini duyup yorum yapma (tools/video.py, tools/video_audio.py)",
+                                        "Merkezi log ve ölçüm: logs/jarvis.log, swallowed.log, events.jsonl, metrics.jsonl (core/jarvis_log.py, core/metrics.py)",
+                                        "Çoklu sağlayıcı geçidi ve anahtar havuzu; görev türüne göre model seçimi ve fallback (core/llm_gateway.py, core/model_policy.py)",
+                                        "Çoklu ajan denetimi: Observer (kural), Critic (bağımsız model), Recovery (sınırlı tur + rollback), logs/agents.jsonl"
+                                    ],
+                         "partial_or_untested":  [
+                                                     "Tam yerel NPU/GPU üzerinde çalışan çevrimdışı VLM modeli (şu an bulut Vision + yerel gizlilik kalkanı aktif)"
+                                                 ],
+                         "not_implemented":  [
+
+                                             ]
+                     }
+}

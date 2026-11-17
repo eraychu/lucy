@@ -1,0 +1,194 @@
+/* ============================================================
+   LUCY ANIMATION KIT  v1
+   Kendi yazdığım, harici kütüphane gerektirmeyen CSS animasyonları.
+   Kullanım: <div class="anim fade-up"> ... </div>
+   Hız: .speed-fast / .speed-slow  |  Gecikme: .d1 ... .d8
+   ============================================================ */
+
+:root{
+  --lucy-cyan:#39e6ff;
+  --lucy-blue:#4a7cff;
+  --lucy-purple:#a855ff;
+  --lucy-ease:cubic-bezier(.22,.9,.28,1);
+  --lucy-spring:cubic-bezier(.34,1.56,.64,1);
+}
+
+/* ---------- 1. TEMEL GİRİŞ ANİMASYONLARI ---------- */
+
+@keyframes lucyFadeUp{
+  from{opacity:0; transform:translate3d(0,28px,0) scale(.96); filter:blur(6px)}
+  to  {opacity:1; transform:translate3d(0,0,0) scale(1);       filter:blur(0)}
+}
+@keyframes lucyFadeDown{
+  from{opacity:0; transform:translate3d(0,-28px,0) scale(.96); filter:blur(6px)}
+  to  {opacity:1; transform:translate3d(0,0,0) scale(1);       filter:blur(0)}
+}
+@keyframes lucyFadeLeft{
+  from{opacity:0; transform:translate3d(-40px,0,0); filter:blur(6px)}
+  to  {opacity:1; transform:translate3d(0,0,0);    filter:blur(0)}
+}
+@keyframes lucyFadeRight{
+  from{opacity:0; transform:translate3d(40px,0,0); filter:blur(6px)}
+  to  {opacity:1; transform:translate3d(0,0,0);   filter:blur(0)}
+}
+@keyframes lucyZoomIn{
+  0%  {opacity:0; transform:scale(.72); filter:blur(10px)}
+  60% {opacity:1; transform:scale(1.04); filter:blur(0)}
+  100%{opacity:1; transform:scale(1)}
+}
+@keyframes lucyFlipIn{
+  from{opacity:0; transform:perspective(800px) rotateX(-70deg)}
+  to  {opacity:1; transform:perspective(800px) rotateX(0deg)}
+}
+
+.anim{ animation-fill-mode:both; animation-duration:.75s; animation-timing-function:var(--lucy-ease); }
+.fade-up   { animation-name:lucyFadeUp }
+.fade-down { animation-name:lucyFadeDown }
+.fade-left { animation-name:lucyFadeLeft }
+.fade-right{ animation-name:lucyFadeRight }
+.zoom-in   { animation-name:lucyZoomIn }
+.flip-in   { animation-name:lucyFlipIn }
+
+/* ---------- 2. IŞIK / GLOW ---------- */
+
+@keyframes lucyGlow{
+  0%,100%{ box-shadow:0 0 0 0 rgba(57,230,255,0); }
+  50%    { box-shadow:0 0 28px 4px rgba(57,230,255,.55); }
+}
+@keyframes lucyBreath{
+  0%,100%{ transform:scale(1);    opacity:.85 }
+  50%    { transform:scale(1.045); opacity:1  }
+}
+@keyframes lucyHoloScan{
+  0%  { background-position:0 -120% }
+  100%{ background-position:0 220% }
+}
+
+.glow       { animation:lucyGlow 2.6s ease-in-out infinite }
+.breath     { animation:lucyBreath 3.4s ease-in-out infinite }
+.holo::after{
+  content:""; position:absolute; inset:0; pointer-events:none; border-radius:inherit;
+  background:linear-gradient(180deg,transparent 0%,rgba(57,230,255,.35) 50%,transparent 100%);
+  background-size:100% 60%;
+  animation:lucyHoloScan 2.2s linear infinite;
+  mix-blend-mode:screen;
+}
+
+/* ---------- 3. RENK GEÇİŞİ / SHIMMER ---------- */
+
+@keyframes lucyGradient{
+  0%  { background-position:0% 50% }
+  50% { background-position:100% 50% }
+  100%{ background-position:0% 50% }
+}
+@keyframes lucyShimmer{
+  0%  { transform:translateX(-130%) skewX(-18deg) }
+  100%{ transform:translateX(230%)  skewX(-18deg) }
+}
+
+.gradient-text{
+  background:linear-gradient(90deg,var(--lucy-cyan),var(--lucy-blue),var(--lucy-purple),var(--lucy-cyan));
+  background-size:300% 100%;
+  -webkit-background-clip:text; background-clip:text; color:transparent;
+  animation:lucyGradient 6s ease infinite;
+}
+.shimmer{ position:relative; overflow:hidden }
+.shimmer::after{
+  content:""; position:absolute; top:0; left:0; width:45%; height:100%; pointer-events:none;
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,.45),transparent);
+  animation:lucyShimmer 2.4s ease-in-out infinite;
+}
+
+/* ---------- 4. HAREKET / YÜZME ---------- */
+
+@keyframes lucyFloat{
+  0%,100%{ transform:translateY(0) }
+  50%    { transform:translateY(-10px) }
+}
+@keyframes lucySpin{ to{ transform:rotate(360deg) } }
+@keyframes lucySpinRev{ to{ transform:rotate(-360deg) } }
+@keyframes lucyOrbit{
+  from{ transform:rotate(0deg) translateX(var(--orbit-r,80px)) rotate(0deg) }
+  to  { transform:rotate(360deg) translateX(var(--orbit-r,80px)) rotate(-360deg) }
+}
+
+.float      { animation:lucyFloat 4s ease-in-out infinite }
+.spin-slow  { animation:lucySpin 14s linear infinite }
+.spin-rev   { animation:lucySpinRev 9s linear infinite }
+.orbit      { animation:lucyOrbit 7s linear infinite }
+
+/* ---------- 5. YAZMA / NABIZ (konuşma göstergesi) ---------- */
+
+@keyframes lucyDot{
+  0%,80%,100%{ transform:translateY(0) scale(.8); opacity:.45 }
+  40%        { transform:translateY(-7px) scale(1.15); opacity:1 }
+}
+@keyframes lucyWave{
+  0%,100%{ height:8px }
+  50%    { height:26px }
+}
+
+.dots span{
+  display:inline-block; width:8px; height:8px; margin:0 3px; border-radius:50%;
+  background:var(--lucy-cyan); animation:lucyDot 1.3s ease-in-out infinite;
+}
+.dots span:nth-child(2){ animation-delay:.16s }
+.dots span:nth-child(3){ animation-delay:.32s }
+
+.wave{ display:flex; align-items:center; gap:4px; height:28px }
+.wave i{
+  display:block; width:4px; border-radius:3px;
+  background:linear-gradient(180deg,var(--lucy-cyan),var(--lucy-blue));
+  animation:lucyWave .9s ease-in-out infinite;
+}
+.wave i:nth-child(1){ animation-delay:0s }
+.wave i:nth-child(2){ animation-delay:.1s }
+.wave i:nth-child(3){ animation-delay:.2s }
+.wave i:nth-child(4){ animation-delay:.3s }
+.wave i:nth-child(5){ animation-delay:.4s }
+
+/* ---------- 6. ETKİLEŞİM (hover / tıklama) ---------- */
+
+@keyframes lucyRipple{
+  from{ transform:scale(0); opacity:.6 }
+  to  { transform:scale(4); opacity:0 }
+}
+
+.lift{ transition:transform .35s var(--lucy-spring), box-shadow .35s ease, border-color .35s ease; }
+.lift:hover{ transform:translateY(-4px) scale(1.015); box-shadow:0 12px 34px rgba(57,230,255,.22) }
+.press:active{ transform:scale(.97) }
+
+.ripple-host{ position:relative; overflow:hidden }
+.ripple-host .ripple{
+  position:absolute; border-radius:50%; pointer-events:none;
+  width:24px; height:24px; margin:-12px 0 0 -12px;
+  background:radial-gradient(circle,rgba(57,230,255,.85),transparent 70%);
+  animation:lucyRipple .65s ease-out forwards;
+}
+
+/* ---------- 7. KENAR / ÇERÇEVE ---------- */
+
+@keyframes lucyBorderRun{
+  0%  { background-position:0% 50% }
+  100%{ background-position:200% 50% }
+}
+.border-run{
+  position:relative; border-radius:14px; padding:1px;
+  background:linear-gradient(90deg,var(--lucy-cyan),var(--lucy-purple),var(--lucy-cyan));
+  background-size:200% 100%;
+  animation:lucyBorderRun 4s linear infinite;
+}
+.border-run > *{ border-radius:13px; background:#080d18 }
+
+/* ---------- 8. MODİFİKATÖRLER ---------- */
+
+.speed-fast{ animation-duration:.35s !important }
+.speed-lazy{ animation-duration:1.4s !important }
+.d1{ animation-delay:.08s } .d2{ animation-delay:.16s } .d3{ animation-delay:.24s }
+.d4{ animation-delay:.32s } .d5{ animation-delay:.4s }  .d6{ animation-delay:.48s }
+.d7{ animation-delay:.56s } .d8{ animation-delay:.64s }
+
+@media (prefers-reduced-motion: reduce){
+  .anim,.glow,.breath,.float,.spin-slow,.spin-rev,.orbit,.dots span,.wave i,
+  .gradient-text,.shimmer::after,.holo::after,.border-run{ animation:none !important }
+}

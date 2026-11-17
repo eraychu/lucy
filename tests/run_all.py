@@ -1,0 +1,140 @@
+"""Tüm testleri tek komutla çalıştırır (Faz 0 güvenlik ağı).
+
+Her `tests/*_test.py` ayrı süreçte çalışır; biri çökse diğerleri etkilenmez.
+Canlı sunucu isteyen testler (pet_visual_test) sunucu kapalıysa ATLANIR.
+
+Kullanım:
+    .venv\\Scripts\\python.exe tests\\run_all.py
+    .venv\\Scripts\\python.exe tests\\run_all.py --only pet_          # ada göre filtre
+    .venv\\Scripts\\python.exe tests\\run_all.py --skip agents_test    # birini atla
+    .venv\\Scripts\\python.exe tests\\run_all.py --save docs\\BASELINE.md
+
+Çıkış kodu: tüm çalıştırılan testler geçtiyse 0, aksi halde 1.
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import socket
+import subprocess
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+TESTS = ROOT / "tests"
+
+# Canlı sunucu (http://127.0.0.1:8765) gerektiren testler.
+LIVE_TESTS = {"pet_visual_test"}
+LIVE_PORT = 8765
+DEFAULT_TIMEOUT = 180
+
+
+def _server_up(port: int = LIVE_PORT) -> bool:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.settimeout(0.5)
+        return s.connect_ex(("127.0.0.1", port)) == 0
+
+
+def _tail(text: str, n: int = 12) -> str:
+    lines = [ln for ln in (text or "").splitlines() if ln.strip()]
+    return "\n".join(lines[-n:])
+
+
+def run_one(path: Path, timeout: int) -> dict:
+    t0 = time.monotonic()
+    env = dict(os.environ)
+    env.setdefault("PYTHONIOENCODING", "utf-8")
+    env.setdefault("JARVIS_AUDIO_MODE", "headphones")  # etkileşimli soru sormasın
+    try:
+        proc = subprocess.run(
+            [sys.executable, str(path)],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            env=env,
+            stdin=subprocess.DEVNULL,
+        )
+        status = "PASS" if proc.returncode == 0 else "FAIL"
+        out = (proc.stdout or "") + ("\n" + proc.stderr if proc.stderr else "")
+        code = proc.returncode
+    except subprocess.TimeoutExpired as exc:
+        status, code = "TIMEOUT", None
+        out = (exc.stdout or "") if isinstance(exc.stdout, str) else ""
+    return {
+        "name": path.stem,
+        "status": status,
+        "code": code,
+        "secs": round(time.monotonic() - t0, 1),
+        "tail": _tail(out),
+    }
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--only", default="", help="ada göre filtre (alt dize)")
+    ap.add_argument("--skip", action="append", default=[], help="atlanacak test adı")
+    ap.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT)
+    ap.add_argument("--save", default="", help="sonucu markdown olarak kaydet")
+    ap.add_argument("-v", "--verbose", action="store_true", help="geçen testlerin çıktısını da göster")
+    args = ap.parse_args()
+
+    files = sorted(p for p in TESTS.glob("*_test.py"))
+    if args.only:
+        files = [p for p in files if args.only in p.stem]
+    files = [p for p in files if p.stem not in set(args.skip)]
+
+    live = _server_up()
+    results = []
+    for path in files:
+        if path.stem in LIVE_TESTS and not live:
+            results.append({"name": path.stem, "status": "SKIP", "code": None, "secs": 0.0,
+                            "tail": f"sunucu kapalı (127.0.0.1:{LIVE_PORT}); run_jarvis3d.py açıkken çalıştır"})
+            print(f"[SKIP]    {path.stem}  (sunucu kapalı)")
+            continue
+        print(f"[....]    {path.stem}", end="\r", flush=True)
+        r = run_one(path, args.timeout)
+        results.append(r)
+        print(f"[{r['status']:<7}] {r['name']}  ({r['secs']} sn)")
+        if r["status"] != "PASS" or args.verbose:
+            for ln in r["tail"].splitlines():
+                print(f"          {ln}")
+
+    counts = {k: sum(1 for r in results if r["status"] == k) for k in ("PASS", "FAIL", "TIMEOUT", "SKIP")}
+    summary = (f"PASS {counts['PASS']} | FAIL {counts['FAIL']} | TIMEOUT {counts['TIMEOUT']} "
+               f"| SKIP {counts['SKIP']} | toplam {len(results)}")
+    print("\n" + summary)
+
+    if args.save:
+        out = Path(args.save)
+        if not out.is_absolute():
+            out = ROOT / out
+        out.parent.mkdir(parents=True, exist_ok=True)
+        lines = [
+            "# Test Baseline",
+            "",
+            f"Tarih: {datetime.now():%Y-%m-%d %H:%M}  ",
+            f"Sunucu: {'açık' if live else 'kapalı'}  ",
+            f"Özet: {summary}",
+            "",
+            "| Test | Durum | Süre (sn) |",
+            "|---|---|---|",
+        ]
+        lines += [f"| {r['name']} | {r['status']} | {r['secs']} |" for r in results]
+        bad = [r for r in results if r["status"] in ("FAIL", "TIMEOUT")]
+        if bad:
+            lines += ["", "## Başarısız / zaman aşımı çıktıları", ""]
+            for r in bad:
+                lines += [f"### {r['name']}", "", "```", r["tail"], "```", ""]
+        out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        print(f"Kaydedildi: {out}")
+
+    return 0 if counts["FAIL"] == 0 and counts["TIMEOUT"] == 0 else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

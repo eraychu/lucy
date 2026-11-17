@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Lucy Animasyon Test</title>
+<link rel="stylesheet" href="lucy-anim.css">
+<style>
+  body{
+    margin:0; min-height:100vh; padding:40px; box-sizing:border-box;
+    background:radial-gradient(circle at 20% 10%,#0d1b2e,#05070d 65%);
+    color:#dff6ff; font-family:Segoe UI,system-ui,sans-serif;
+  }
+  h1{font-size:26px;margin:0 0 26px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:16px}
+  .card{
+    position:relative; padding:18px; border-radius:14px;
+    background:rgba(14,26,44,.85); border:1px solid rgba(57,230,255,.18);
+    cursor:pointer;
+  }
+  .card b{display:block;font-size:13px;color:#39e6ff;margin-bottom:10px;letter-spacing:.4px}
+  .card p{margin:0;font-size:13px;line-height:1.5;color:#9fc4d8}
+  .center{display:flex;align-items:center;gap:10px}
+  .ring{
+    width:46px;height:46px;border-radius:50%;
+    border:2px solid rgba(57,230,255,.55); border-top-color:transparent;
+  }
+  .core{width:14px;height:14px;border-radius:50%;background:#39e6ff;box-shadow:0 0 18px #39e6ff}
+</style>
+</head>
+<body>
+  <h1 class="anim fade-up gradient-text">Lucy Animation Kit</h1>
+
+  <div class="grid">
+    <div class="card anim fade-up   d1 lift press ripple-host"><b>fade-up</b><p>Yumuşak yukarı giriş</p></div>
+    <div class="card anim fade-left d2 lift press ripple-host"><b>fade-left</b><p>Soldan kayma</p></div>
+    <div class="card anim zoom-in   d3 lift press ripple-host"><b>zoom-in</b><p>Yaylı büyüme</p></div>
+    <div class="card anim flip-in   d4 lift press shimmer"><b>flip-in + shimmer</b><p>3B açılma ve ışık süzülmesi</p></div>
+
+    <div class="card anim fade-up d5 glow"><b>glow</b><p>Nefes alan ışık halkası</p></div>
+    <div class="card anim fade-up d6"><b>holo</b><p class="center" style="position:relative;height:44px;border-radius:9px;background:rgba(57,230,255,.06)">Holo tarama<span class="holo" style="position:absolute;inset:0;border-radius:9px"></span></p></div>
+    <div class="card anim fade-up d7"><b>dots / wave</b><p class="center"><span class="dots"><span></span><span></span><span></span></span><span class="wave"><i></i><i></i><i></i><i></i><i></i></span></p></div>
+    <div class="card anim fade-up d8"><b>orbit + spin</b><p class="center" style="height:56px;position:relative"><span class="core orbit" style="--orbit-r:20px"></span><span class="ring spin-slow" style="position:absolute;left:0"></span></p></div>
+
+    <div class="card anim fade-up lift breath"><b>breath + lift</b><p>Hover: yaylı yükselme</p></div>
+    <div class="card anim fade-up"><b class="border-run"><span style="display:block;padding:14px">border-run</span></b><p style="margin-top:8px">Dönen gradyan çerçeve</p></div>
+  </div>
+
+<script>
+  // tıklama dalgası
+  document.querySelectorAll('.ripple-host').forEach(el=>{
+    el.addEventListener('click',e=>{
+      const r=document.createElement('span');
+      const b=el.getBoundingClientRect();
+      r.className='ripple';
+      r.style.left=(e.clientX-b.left)+'px';
+      r.style.top=(e.clientY-b.top)+'px';
+      el.appendChild(r);
+      setTimeout(()=>r.remove(),700);
+    });
+  });
+</script>
+</body>
+</html>

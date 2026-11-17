@@ -1,0 +1,565 @@
+import ctypes
+from core.jarvis_log import swallowed as _swallowed
+import os
+import sys
+import time
+import re
+import subprocess
+from pathlib import Path
+
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+BLOCKED_NAME_PARTS = (".env", "jarvis.db", "id_rsa", "id_ed25519")
+BLOCKED_DIR_PARTS = {".git", ".venv", "__pycache__", "backups"}
+
+SAFE_APP_ALIASES = {
+    "notepad": "notepad.exe",
+    "not defteri": "notepad.exe",
+    "calc": "calc.exe",
+    "hesap makinesi": "calc.exe",
+    "mspaint": "mspaint.exe",
+    "paint": "mspaint.exe",
+    "explorer": "explorer.exe",
+    "dosya gezgini": "explorer.exe",
+    "opera": "opera-gx",
+    "opera gx": "opera-gx",
+    "operagx": "opera-gx",
+    "chrome": "chrome.exe",
+    "google chrome": "chrome.exe",
+    "edge": "msedge.exe",
+    "msedge": "msedge.exe",
+    "code": "code",
+    "vscode": "code",
+    "wt": "wt.exe",
+    "terminal": "wt.exe",
+    "taskmgr": "taskmgr.exe",
+    "görev yöneticisi": "taskmgr.exe",
+    "ayarlar": "ms-settings:",
+    "settings": "ms-settings:",
+    "spotify": "spotify:",
+    "discord": "discord:",
+}
+
+# Tarayıcı adı -> kurulum yolları (ilk bulunan kullanılır). Opera'nın sistem varsayılanı
+# olmasına rağmen Jarvis'in Edge açması Playwright kanalından kaynaklanıyordu; burada
+# doğrudan exe ile açıyoruz ki kullanıcının alışkanlığı korunsun.
+BROWSERS = {
+    "opera-gx": (
+        ("LOCALAPPDATA", r"Programs\Opera GX\opera.exe"),
+        ("PROGRAMFILES", r"Opera GX\opera.exe"),
+        ("PROGRAMFILES(X86)", r"Opera GX\opera.exe"),
+    ),
+    "opera": (
+        ("LOCALAPPDATA", r"Programs\Opera\opera.exe"),
+        ("PROGRAMFILES", r"Opera\opera.exe"),
+        ("PROGRAMFILES(X86)", r"Opera\opera.exe"),
+        # Düz "Opera" kurulu değilse GX'e düş (kullanıcıda yalnız Opera GX var).
+        ("LOCALAPPDATA", r"Programs\Opera GX\opera.exe"),
+        ("PROGRAMFILES", r"Opera GX\opera.exe"),
+    ),
+    "edge": (
+        ("PROGRAMFILES(X86)", r"Microsoft\Edge\Application\msedge.exe"),
+        ("PROGRAMFILES", r"Microsoft\Edge\Application\msedge.exe"),
+    ),
+    "chrome": (
+        ("PROGRAMFILES", r"Google\Chrome\Application\chrome.exe"),
+        ("LOCALAPPDATA", r"Google\Chrome\Application\chrome.exe"),
+    ),
+    "firefox": (
+        ("PROGRAMFILES", r"Mozilla Firefox\firefox.exe"),
+        ("PROGRAMFILES(X86)", r"Mozilla Firefox\firefox.exe"),
+    ),
+}
+
+
+def browser_exe(name: str) -> str:
+    """Tarayıcının gerçek exe yolunu döndürür (yoksa "")."""
+    key = (name or "").strip().lower()
+    for env_name, rel in BROWSERS.get(key, ()):
+        root = os.getenv(env_name) or os.getenv("PROGRAMFILES")
+        if not root:
+            continue
+        path = Path(root) / rel
+        if path.exists():
+            return str(path)
+    return ""
+
+SAFE_DOC_EXTS = {
+    ".txt", ".md", ".log", ".json", ".csv", ".pdf",
+    ".docx", ".xlsx", ".pptx", ".html", ".png", ".jpg", ".jpeg", ".webp",
+}
+
+READONLY_PS_PREFIXES = (
+    "get-date", "get-location", "pwd", "get-childitem", "dir", "ls",
+    "get-process", "ps", "get-service", "whoami", "hostname",
+    "ipconfig", "systeminfo", "get-clipboard", "test-path",
+    "get-content", "gc", "cat", "type", "select-string",
+    "where-object", "select-object", "sort-object", "measure-object",
+    "format-table", "format-list",
+)
+
+DANGEROUS_PS_TOKENS = (
+    ";", "&&", "||", ">", ">>", "`", "$(", "remove-", "del ", "erase ",
+    "rm ", "rmdir", "set-content", "out-file", "add-content", "new-item",
+    "rename-item", "move-item", "copy-item", "stop-process", "kill ",
+    "stop-service", "restart-", "shutdown", "format-", "invoke-expression",
+    "iex", "invoke-webrequest", "iwr", "curl ", "wget ", "start-process",
+    "reg ", "set-item", "clear-content",
+)
+
+
+def _norm_mixed(text: str) -> str:
+    if not text:
+        return ""
+    return text.lower() + " " + text.replace("İ", "i").replace("I", "ı").casefold()
+
+
+def _resolve_path(raw_path: str) -> Path:
+    raw = (raw_path or ".").strip()
+    low = raw.lower().replace("\\", "/")
+    for prefix, folder in (
+        ("desktop/", "Desktop"),
+        ("masaüstü/", "Desktop"),
+        ("masaustu/", "Desktop"),
+        ("documents/", "Documents"),
+        ("belgeler/", "Documents"),
+        ("downloads/", "Downloads"),
+        ("indirilenler/", "Downloads"),
+    ):
+        if low == prefix[:-1] or low.startswith(prefix):
+            rest = raw[len(prefix[:-1]):].lstrip("/\\")
+            return (Path.home() / folder / rest).resolve() if rest else (Path.home() / folder).resolve()
+
+    expanded = os.path.expandvars(os.path.expanduser(raw))
+    p = Path(expanded)
+    if not p.is_absolute():
+        p = BASE_DIR / p
+    return p.resolve()
+
+
+def _is_protected_path(path: Path) -> bool:
+    low = _norm_mixed(str(path))
+    if any(part in low for part in BLOCKED_NAME_PARTS):
+        return True
+    if any(d in {p.lower() for p in path.parts} for d in (".git", ".venv", "__pycache__")):
+        return True
+    if "c:\\windows" in low or "c:/windows" in low:
+        return True
+    return False
+
+
+def list_dir(path: str = ".", max_items: int = 120) -> str:
+    try:
+        target = _resolve_path(path)
+        if _is_protected_path(target):
+            return "HATA: Bu dizine güvenlik nedeniyle erişilemiyor."
+        if not target.exists():
+            return f"HATA: Yol bulunamadı: {target}"
+        if not target.is_dir():
+            return f"HATA: Bu bir klasör değil: {target}"
+
+        entries = sorted(target.iterdir(), key=lambda p: (not p.is_dir(), p.name.casefold()))
+        lines = [f"[KLASÖR: {target}]"]
+        shown = 0
+        for item in entries:
+            if item.name in {".git", ".venv", "__pycache__"} or item.name.startswith(".env"):
+                continue
+            tag = "[DIR]" if item.is_dir() else f"[{item.stat().st_size} B]"
+            lines.append(f"- {item.name} {tag}")
+            shown += 1
+            if shown >= max_items:
+                lines.append(f"... (toplam {len(entries)} öğeden ilk {max_items} gösterildi)")
+                break
+        return "\n".join(lines) if shown else f"[KLASÖR BOŞ: {target}]"
+    except Exception as exc:
+        return f"KLASÖR OKUMA HATASI: {exc}"
+
+
+def read_file(path: str, max_chars: int = 14000) -> str:
+    try:
+        target = _resolve_path(path)
+        if _is_protected_path(target):
+            return "HATA: Güvenlik nedeniyle .env, veritabanı veya sistem dosyaları okunamaz."
+        if not target.is_file():
+            return f"HATA: Dosya bulunamadı: {target}"
+        if target.stat().st_size > 2 * 1024 * 1024:
+            return f"HATA: Dosya çok büyük ({target.stat().st_size} B)."
+
+        content = target.read_text(encoding="utf-8", errors="replace")
+        if len(content) > max_chars:
+            return content[:max_chars] + f"\n\n[... kısaltıldı, toplam {len(content)} karakter]"
+        return content or "[Dosya boş]"
+    except Exception as exc:
+        return f"DOSYA OKUMA HATASI: {exc}"
+
+
+def write_file(path: str, content: str, mode: str = "overwrite") -> str:
+    try:
+        target = _resolve_path(path)
+        if _is_protected_path(target):
+            return "HATA: Güvenlik nedeniyle korumalı dosyalara yazılamaz."
+        if target.suffix.lower() in (".exe", ".dll", ".sys", ".bat", ".cmd"):
+            return "HATA: Bu uzantıya doğrudan yazma güvenlik nedeniyle kapalı."
+
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if mode == "append" and target.exists():
+            with open(target, "a", encoding="utf-8") as f:
+                f.write(content)
+            return f"Başarılı: '{target}' sonuna {len(content)} karakter eklendi."
+
+        target.write_text(content, encoding="utf-8")
+        return f"Başarılı: '{target}' yazıldı ({len(content)} karakter)."
+    except Exception as exc:
+        return f"DOSYA YAZMA HATASI: {exc}"
+
+
+def edit_file(path: str, old_text: str, new_text: str) -> str:
+    try:
+        target = _resolve_path(path)
+        if _is_protected_path(target):
+            return "HATA: Güvenlik nedeniyle korumalı dosyalar düzenlenemez."
+        if not target.is_file():
+            return f"HATA: Dosya bulunamadı: {target}"
+        if not old_text:
+            return "HATA: Değiştirilecek eski metin (old_text) boş olamaz."
+
+        content = target.read_text(encoding="utf-8", errors="replace")
+        count = content.count(old_text)
+        if count == 0:
+            return "HATA: Belirtilen old_text dosya içinde bulunamadı. Önce read_file ile içeriği doğrula."
+        if count > 1:
+            return f"HATA: old_text dosyada {count} kez geçiyor; benzersiz olması için çevresinden birkaç satır daha ekle."
+
+        updated = content.replace(old_text, new_text, 1)
+        target.write_text(updated, encoding="utf-8")
+        return f"Başarılı: '{target}' içinde belirtilen blok güncellendi."
+    except Exception as exc:
+        return f"DOSYA DÜZENLEME HATASI: {exc}"
+
+
+def search_files(pattern: str, path: str = ".", file_glob: str = "*", max_matches: int = 50) -> str:
+    try:
+        root = _resolve_path(path)
+        if _is_protected_path(root):
+            return "HATA: Korumalı dizinde arama yapılamaz."
+        if not root.exists():
+            return f"HATA: Yol bulunamadı: {root}"
+
+        regex = re.compile(pattern, re.IGNORECASE)
+        matches = []
+        for fpath in root.rglob(file_glob or "*"):
+            if not fpath.is_file():
+                continue
+            if any(part in BLOCKED_DIR_PARTS for part in fpath.parts):
+                continue
+            if _is_protected_path(fpath) or fpath.stat().st_size > 512 * 1024:
+                continue
+            try:
+                text = fpath.read_text(encoding="utf-8", errors="ignore")
+            except Exception:
+                continue
+            for idx, line in enumerate(text.splitlines(), 1):
+                if regex.search(line):
+                    rel = fpath.relative_to(root) if root.is_dir() else fpath.name
+                    matches.append(f"{rel}:{idx}: {line.strip()[:160]}")
+                    if len(matches) >= max_matches:
+                        return "\n".join(matches) + f"\n... (ilk {max_matches} eşleşme)"
+        return "\n".join(matches) if matches else "Eşleşme bulunamadı."
+    except Exception as exc:
+        return f"ARAMA HATASI: {exc}"
+
+
+_URL_LIKE_RE = re.compile(r"^(?:[\w-]+\.)+[a-z]{2,}(?:[/?#]\S*)?$", re.I)
+
+
+def _looks_like_url(text: str) -> bool:
+    low = (text or "").strip()
+    if not low or " " in low:
+        return False
+    if low.startswith(("www.", "youtube.com", "youtu.be")):
+        return True
+    return bool(_URL_LIKE_RE.match(low))
+
+
+def _launch_browser(name: str, url: str = "", explicit: bool = False) -> str:
+    """Tarayıcıyı exe ile açar; tercihi/alışkanlığı günceller. Başarısızsa ""."""
+    try:
+        from core import preferences
+    except Exception:
+        return ""
+    exe = browser_exe(name)
+    if not exe:
+        return ""
+    try:
+        subprocess.Popen([exe] + ([url] if url else []), close_fds=True)
+    except Exception as exc:
+        return f"TARAYICI AÇMA HATASI: {exc}"
+    note = preferences.note_explicit_browser(name) if explicit else preferences.remember_browser(name)
+    label = preferences.DISPLAY.get(name, name)
+    head = f"{label} açıldı: {url}" if url else f"{label} başlatıldı."
+    return head + (f" {note}" if note else "")
+
+
+def open_url(url: str, browser: str = "") -> str:
+    """URL'yi açık tercih > kullanıcı alışkanlığı > Windows varsayılanı sırasıyla açar."""
+    raw = (url or "").strip()
+    if not raw:
+        return "HATA: URL belirtilmedi."
+    if not raw.lower().startswith(("http://", "https://")):
+        raw = "https://" + raw
+    try:
+        from core import preferences
+        explicit = bool(preferences.normalize_browser(browser))
+        name = preferences.effective_browser(browser)
+    except Exception:
+        explicit, name = False, ""
+    if name:
+        res = _launch_browser(name, raw, explicit=explicit)
+        if res and not res.startswith("TARAYICI AÇMA HATASI"):
+            return res
+    os.startfile(raw)
+    return f"Varsayılan tarayıcıda açıldı: {raw}"
+
+
+def open_target(target: str, browser: str = "") -> str:
+    raw = (target or "").strip()
+    if not raw:
+        return "HATA: Hedef belirtilmedi."
+
+    low = raw.lower()
+    try:
+        if low.startswith(("http://", "https://")) or _looks_like_url(low):
+            return open_url(raw, browser)
+
+        if low in SAFE_APP_ALIASES:
+            cmd = SAFE_APP_ALIASES[low]
+            if cmd in BROWSERS:
+                res = _launch_browser(cmd, explicit=True)
+                if res:
+                    return res
+                return f"HATA: {raw} için kurulu tarayıcı bulunamadı."
+            os.startfile(cmd)
+            return f"Uygulama başlatıldı: {raw}"
+
+        p = _resolve_path(raw)
+        if _is_protected_path(p):
+            return "HATA: Korumalı dosya/klasör açılamaz."
+        if p.is_dir():
+            os.startfile(str(p))
+            return f"Klasör açıldı: {p}"
+        if p.is_file() and p.suffix.lower() in SAFE_DOC_EXTS:
+            os.startfile(str(p))
+            return f"Dosya açıldı: {p}"
+
+        return "BİLGİ: Doğrudan açılacak güvenli liste veya belge eşleşmedi; gerekiyorsa `run_powershell` kullan."
+    except Exception as exc:
+        return f"AÇMA HATASI: {exc}"
+
+
+def clipboard_get() -> str:
+    try:
+        res = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; Get-Clipboard -Raw"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5,
+        )
+        out = (res.stdout or "").strip()
+        return out if out else "[Pano boş]"
+    except Exception as exc:
+        return f"PANO OKUMA HATASI: {exc}"
+
+
+def clipboard_set(text: str) -> str:
+    try:
+        res = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "$input | Set-Clipboard"],
+            input=text or "", capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5,
+        )
+        if res.returncode != 0:
+            return f"PANO YAZMA HATASI: {res.stderr.strip()}"
+        return "Metin panoya kopyalandı."
+    except Exception as exc:
+        return f"PANO YAZMA HATASI: {exc}"
+
+
+def is_safe_readonly_powershell(command: str) -> bool:
+    cmd = (command or "").strip()
+    if not cmd:
+        return False
+    low = _norm_mixed(cmd)
+    if any(tok in low for tok in DANGEROUS_PS_TOKENS):
+        return False
+    if any(part in low for part in BLOCKED_NAME_PARTS):
+        return False
+    segments = [seg.strip() for seg in cmd.lower().split("|") if seg.strip()]
+    if not segments:
+        return False
+    for seg in segments:
+        first_word = re.split(r"\s+", seg, maxsplit=1)[0]
+        if first_word not in READONLY_PS_PREFIXES:
+            return False
+    return True
+
+
+def run_powershell(command: str, timeout: int = 45, cwd: str = "") -> str:
+    cmd = (command or "").strip()
+    if not cmd:
+        return "HATA: Boş komut."
+    low = _norm_mixed(cmd)
+    if any(part in low for part in BLOCKED_NAME_PARTS):
+        return "HATA: Korumalı dosyalara (.env / jarvis.db) PowerShell üzerinden erişilemez."
+
+    work_dir = _resolve_path(cwd) if cwd else BASE_DIR
+    if not work_dir.is_dir():
+        work_dir = BASE_DIR
+
+    wrapped = f"[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; {cmd}"
+    try:
+        res = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", wrapped],
+            cwd=str(work_dir),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+        )
+        out = (res.stdout or "").strip()
+        err = (res.stderr or "").strip()
+        parts = [f"[ÇIKIŞ KODU: {res.returncode} | DİZİN: {work_dir}]"]
+        if out:
+            parts.append(out[:10000])
+        if err:
+            parts.append(f"[STDERR]\n{err[:2500]}")
+        return "\n".join(parts)
+    except subprocess.TimeoutExpired:
+        return f"HATA: Komut {timeout} saniye içinde tamamlanamadı."
+    except Exception as exc:
+        return f"KOMUT HATASI: {exc}"
+
+_MEDIA_VK = {
+    "play_pause": 0xB3,
+    "play": 0xB3,
+    "pause": 0xB3,
+    "stop": 0xB2,
+    "next": 0xB0,
+    "prev": 0xB1,
+    "previous": 0xB1,
+    "volume_up": 0xAF,
+    "volume_down": 0xAE,
+    "mute": 0xAD,
+}
+
+
+def _get_now_playing() -> str:
+    ps_script = r"""
+$ErrorActionPreference = 'SilentlyContinue'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+try {
+    Add-Type -AssemblyName System.Runtime.WindowsRuntime
+    $asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+        $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'
+    })[0]
+    $mgrType = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType=WindowsRuntime]
+    $op = $mgrType::RequestAsync()
+    $task = $asTaskGeneric.MakeGenericMethod([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]).Invoke($null, @($op))
+    $mgr = $task.GetAwaiter().GetResult()
+    $session = $mgr.GetCurrentSession()
+    if ($session) {
+        $infoOp = $session.TryGetMediaPropertiesAsync()
+        $infoTask = $asTaskGeneric.MakeGenericMethod([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties]).Invoke($null, @($infoOp))
+        $props = $infoTask.GetAwaiter().GetResult()
+        $pb = $session.GetPlaybackInfo()
+        $status = if ($pb) { $pb.PlaybackStatus.ToString() } else { "" }
+        $artist = ($props.Artist | Out-String).Trim()
+        $title = ($props.Title | Out-String).Trim()
+        $app = $session.SourceAppUserModelId
+        if ($title -or $artist) {
+            Write-Output ("PLAYING: " + $artist + " - " + $title + " [" + $status + " | " + $app + "]")
+            exit 0
+        }
+    }
+} catch {}
+$sp = Get-Process -Name Spotify -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle } | Select-Object -First 1
+if ($sp) { Write-Output ("SPOTIFY: " + $sp.MainWindowTitle); exit 0 }
+Write-Output "NO_MEDIA"
+"""
+    try:
+        res = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", ps_script],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=6,
+        )
+        out = (res.stdout or "").strip()
+        if not out or out == "NO_MEDIA":
+            return "Şu an aktif bir medya oturumu bulunamadı."
+        return out
+    except Exception as exc:
+        return f"MEDYA BİLGİ HATASI: {exc}"
+
+
+def media_control(action: str = "play_pause") -> str:
+    if sys.platform != "win32":
+        return "HATA: Yalnızca Windows desteklenir."
+    key = (action or "play_pause").strip().lower()
+    if key in ("now_playing", "status", "current"):
+        return _get_now_playing()
+    vk = _MEDIA_VK.get(key)
+    if not vk:
+        return f"HATA: Geçersiz medya komutu '{action}'. Seçenekler: now_playing, {', '.join(_MEDIA_VK.keys())}"
+    try:
+        u32 = ctypes.windll.user32
+        u32.keybd_event(vk, 0, 0, 0)
+        time.sleep(0.03)
+        u32.keybd_event(vk, 0, 2, 0)
+        return f"Medya komutu gönderildi: {key}"
+    except Exception as exc:
+        return f"MEDYA HATASI: {exc}"
+
+
+def screen_click(x: int, y: int, button: str = "left", double: bool = False) -> str:
+    if sys.platform != "win32":
+        return "HATA: Yalnızca Windows desteklenir."
+    try:
+        try:
+            ctypes.windll.shcore.SetProcessDpiAwareness(2)
+        except Exception:
+            _swallowed()
+        u32 = ctypes.windll.user32
+        ix, iy = int(x), int(y)
+        u32.SetCursorPos(ix, iy)
+        time.sleep(0.04)
+
+        btn = (button or "left").strip().lower()
+        down_flag, up_flag = (0x0008, 0x0010) if btn == "right" else (0x0002, 0x0004)
+        clicks = 2 if double else 1
+        for _ in range(clicks):
+            u32.mouse_event(down_flag, 0, 0, 0, 0)
+            time.sleep(0.02)
+            u32.mouse_event(up_flag, 0, 0, 0, 0)
+            if double:
+                time.sleep(0.06)
+        return f"Tıklandı: ({ix}, {iy}) [{btn}{', çift' if double else ''}]"
+    except Exception as exc:
+        return f"TIKLAMA HATASI: {exc}"
+
+
+def get_active_context() -> str:
+    win_title = ""
+    if sys.platform == "win32":
+        try:
+            u32 = ctypes.windll.user32
+            hwnd = u32.GetForegroundWindow()
+            if hwnd:
+                length = u32.GetWindowTextLengthW(hwnd)
+                if length > 0:
+                    buf = ctypes.create_unicode_buffer(length + 1)
+                    u32.GetWindowTextW(hwnd, buf, length + 1)
+                    win_title = buf.value.strip()
+        except Exception:
+            _swallowed()
+    clip = clipboard_get()
+    if any(k in clip.lower() for k in ("password", "api_key", "sk-", "token", "secret")):
+        clip = "[Hassas içerik nedeniyle gizlendi]"
+    elif len(clip) > 400:
+        clip = clip[:400] + "..."
+    return f"[AKTİF PENCERE]: {win_title or 'Bilinmiyor'}\n[PANO]: {clip}"
