@@ -1,14 +1,14 @@
 # 🤝 AI_HANDOFF — Kilo Code ↔ Claude Desktop Nöbet Değişimi
 
 > Proje: Lucy (Nihai Yaşayan AI Companion)
-> Son güncelleme: 2026-11-18 (Claude: B.4 ✅ — main.py 62 satır, döngüler mind/dialog_loop.py; sıradaki Phase C Claude, Phase D Kilo)
+> Son güncelleme: 2026-11-18 (Claude: B.4 ✅ + Phase C ✅ — main.py 62, run_jarvis3d.py 270 satır; sıradaki Phase D)
 > Protokol: Bu dosya her kod değişikliğinden sonra güncellenir. Devralan AI (Kilo Code veya Claude Desktop) önce bu dosyayı, ARCHITECTURE.md ve MODULE_MAP.md'yi okur.
 
 ---
 
 ## 1. 📌 ŞU ANKİ AKTİF FAZ VE DURUM
 
-**Faz 1 — Anatomik Yeniden Yapılandırma: %75 tamam. B.4 ✅ (Claude, 2026-11-18). Sıradaki: Phase C (Claude), Phase D (Kilo).**
+**Faz 1 — Anatomik Yeniden Yapılandırma: %85 tamam. B.4 ✅, Phase C ✅ (2026-11-18). Sıradaki: Phase D (Claude yürütür; Kilo yalnız limit dolunca kaldığı yerden devam eder).**
 
 > ⚠️ **Phase E notu:** "Otonom kalp atışı" hedefi büyük ölçüde `core/mind/initiative.py` ile karşılandı
 > (etkinlik algısı + sıkılma + rica → tetik güdümlü konuşma/gezinme/kıpırdanma/laf atma). Phase E bunun
@@ -17,8 +17,8 @@
 
 - **Phase A (Nervous System)** ✅ TAMAM
 - **Phase B (main.py decouple)** ✅ TAMAM: B.1-B.3 (Kilo), B.4 (Claude) — `main.py` 62 satır başlatıcı, döngüler `mind/dialog_loop.py`
-- **Phase C (run_jarvis3d.py decouple)** ⏳ Sıradaki — sahibi **Claude**
-- **Phase D (organ migration: soul/body/action dizinleri)** ⏳ C'den sonra — sahibi **Kilo** (protokol Bölüm 3)
+- **Phase C (run_jarvis3d.py decouple)** ✅ TAMAM — `run_jarvis3d.py` 270 satır; pencere davranışları `body/` mixin'lerinde
+- **Phase D (organ migration: soul/body/action dizinleri)** ⏳ C'den sonra (protokol Bölüm 3)
 - **Phase E (autonomous heartbeat)** ⏳ Beklemede.
 
 ---
@@ -207,18 +207,23 @@ Genel inceleme planı: `~/.claude/plans/nerde-kalm-t-k-lively-gizmo.md` (Dalga 1
 
 ### ✅ B.4 bitti — ayrıntı Bölüm 2. Sonraki (ayrı iş): `run_voice_mode` (~730 satır, `mind/dialog_loop.py`) → `VoiceSession` (dinle / tur / boşalt).
 
-### Phase C — run_jarvis3d.py decouple (SAHİBİ: Claude)
+### Phase C — run_jarvis3d.py decouple ✅ (2026-11-18)
 
-`run_jarvis3d.py` 1257 satır; `DesktopPetWindow` metotları (2026-11-18 haritası):
-- **Yürüme/hareket:** `_pump_moves` (966-1095, 130), `_send_motion`, `_set_locomotion`, `_initiative_roam`
-- **Kenar/oturma:** `_tick_sitting` (878-964, 87), `_sit_on_ledge` (51), `_sit_on_window`, `_leave_ledge`, `_fall_from_ledge`,
-  `_ledge_logical`, `_ledge_seat_drop_px`, `_restore_ledge_drop`, `_screen_bounds_logical`
-- **Dokunma/tutma:** `eventFilter` (63), `_probe_grab_region`, `_on_grab_hit`, `_probe_poke`, `_on_poke_result`, `_start_drop` (38)
-- **Komut köprüsü:** `_handle_cmd` (82), `enqueue`, `_js`, `_set_pose`, `_apply_pose_js`, `_record_pose_*`
-- **Derinlik/geometri:** `_apply_depth`, `_geom`, `_clamp_pos`, `_screen_avail`, `_bottom_y`, `_place_bottom_right`, `_virtual_bounds`
-Hedef: `body/locomotion.py`, `body/ledge.py`, `body/touch.py`, `body/bridge.py` mixin'leri; `DesktopPetWindow` ince kabuk.
-Kural: B.4 ile aynı — birebir taşıma + AST eşitliği + `python tools/lint.py` + `python tests/run_all.py` (sunucu açık; `pet_*` testleri).
-Kilitli dosyalara (posture, gaze, spring bone) dokunulmaz.
+| Dosya | İçerik |
+|:---|:---|
+| `run_jarvis3d.py` 1257 → 270 satır | Süreç başlatma (FastAPI, beyin süpervizörü, tek örnek, telefon URL) + `DesktopPetWindow(GeometryMixin, BridgeMixin, TouchMixin, LocomotionMixin, LedgeMixin, QMainWindow)` — yalnız `__init__`. Sabitler geriye uyumluluk için yeniden dışa verilir (`rj.DEPTH_*`, `rj._virtual_bounds`). |
+| `body/pet_config.py` | 29 sabit + `_POINT`, `_virtual_bounds`, `_walk_log/_hold_log/_ledge_log/_touch_log` |
+| `body/geometry.py` | `GeometryMixin`: geometri, ekran sınırları, derinlik (10 metot) |
+| `body/bridge.py` | `BridgeMixin`: JS köprüsü, komut kuyruğu (`_handle_cmd`), poz kaydı, sayfa yükleme (13) |
+| `body/touch.py` | `TouchMixin`: `eventFilter`, tutma/dürtme yoklaması, imleç (6) |
+| `body/locomotion.py` | `LocomotionMixin`: `_pump_moves`, `_start_drop`, `_initiative_roam` (3) |
+| `body/ledge.py` | `LedgeMixin`: oturma/takip/kalkma/düşme, `_tick_sitting` (9) |
+
+Doğrulama: 42 metot + 13 yardımcı + 29 sabitin `ast.dump`'ı birebir aynı (davranış değişikliği yok); offscreen gerçek Qt
+penceresinde Qt sanal `eventFilter`'ı mixin'den çağırıyor (yoklama 616 çağrı), `tools/pet_qt_smoke.py` derinlik yürüyüşü PASS.
+**Test notu:** pencere metotları global adları (`time`, `QTimer`, `pet_windows`, `_virtual_bounds`) artık `body/*` modüllerinden
+çözer → `pet_window_test`/`pet_ledge_logic_test` sahteyi `_set_global()` ile hepsine koyar. Yeni testte de böyle yap.
+**Sonraki (ayrı iş):** mixin'ler için ortak `Protocol` (self alanları) → `body` paketini mypy hedeflerine almak (şu an 61 attr-defined).
 
 ### Phase D — Organ Migration (C BİTİNCE)
 
@@ -230,7 +235,7 @@ Kilitli dosyalara (posture, gaze, spring bone) dokunulmaz.
 
 Kural: Her taşımada `core/`'de import proxy bırak, test çalıştır.
 
-**Kilo için Phase D protokolü (dosya BAŞINA bir döngü, toplu taşıma YOK):**
+**Phase D protokolü (hangi ajan yürütürse yürütsün; dosya BAŞINA bir döngü, toplu taşıma YOK):**
 1. `git mv core/X.py soul/X.py` (veya body/action).
 2. `core/X.py`'yi vekil yap: `from soul.X import *  # noqa: F401,F403` + modülün `_` ile başlayan ve dışarıda kullanılan adlarını
    açıkça yeniden dışa ver (`grep -rn "X\._" --include=*.py .` ile bul). `patch("core.X.ad")` kullanan testler için vekil yetmez:

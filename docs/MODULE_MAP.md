@@ -129,6 +129,13 @@
 | Sistem günlüğü | `core/system_log.py`, `core/jarvis_log.py` |
 | Metrik / performans | `core/metrics.py` |
 | Başlatıcı (mod seçimi, Jarvis kurulumu, lifecycle kayıtları) | `main.py` |
+| Masaüstü penceresi: süreç başlatma + `DesktopPetWindow.__init__` | `run_jarvis3d.py` |
+| Pencere sabitleri + log yardımcıları + sanal ekran sınırı | `body/pet_config.py` |
+| Pencere geometrisi / derinlik (ileri-geri yürüme boyutu) | `body/geometry.py` |
+| JS köprüsü, pencere komut kuyruğu (`_handle_cmd`), poz kaydı | `body/bridge.py` |
+| Tıklama/sürükleme olayları, tutma/dürtme yoklaması, imleç takibi | `body/touch.py` |
+| Yürüme pompası, bırakma fiziği, inisiyatif gezinmesi | `body/locomotion.py` |
+| Pencere kenarına/üstüne oturma, takip, kalkma | `body/ledge.py` |
 | **Sesli/yazılı sohbet döngüsü** (`run_voice_mode`, `run_text_mode`, arka plan olayları, cevap bekleme) | `mind/dialog_loop.py` |
 | Başlatıcı (masaüstü penceresi) | `run_jarvis3d.py` |
 | HTTP/WS sunucu | `server.py` |

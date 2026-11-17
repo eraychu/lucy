@@ -17,6 +17,24 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import run_jarvis3d as rj
+
+# Phase C: pencere metotları body/ mixin'lerinde; global adlar (time, QTimer, pet_windows, _virtual_bounds)
+# o modüllerden çözülür. Sahte nesneyi HEPSİNE koy (yalnız rj'ye koymak gerçek pencereleri kullandırırdı).
+import body.bridge  # noqa: E402
+import body.geometry  # noqa: E402
+import body.ledge  # noqa: E402
+import body.locomotion  # noqa: E402
+import body.pet_config  # noqa: E402
+import body.touch  # noqa: E402
+
+_BODY_MODULES = (rj, body.bridge, body.geometry, body.ledge, body.locomotion, body.pet_config, body.touch)
+
+
+def _set_global(name, value):
+    for mod in _BODY_MODULES:
+        if hasattr(mod, name):
+            setattr(mod, name, value)
+from core import pet_windows as _real_pet_windows  # noqa: E402
 from core import self_state
 
 RESULTS: list[str] = []
@@ -32,8 +50,8 @@ def check(name: str, cond: bool, detail: str = "") -> None:
 
 class FakeWindows:
     def __init__(self):
-        self._real = rj.pet_windows
-        self.WindowRect = rj.pet_windows.WindowRect
+        self._real = _real_pet_windows
+        self.WindowRect = _real_pet_windows.WindowRect
         self.ledge = self.WindowRect(42, "VS Code", 400, 220, 1200, 900)
         self.rect = self.ledge
         self.find_calls = 0
@@ -105,14 +123,14 @@ def bind(pet, name):
 
 def main() -> int:
     fake = FakeWindows()
-    real_pw = rj.pet_windows
+    real_pw = _real_pet_windows
     real_bounds = rj._virtual_bounds
     saved = (self_state.record_ledge, self_state.clear_ledge, self_state.record_contact)
     self_state.record_ledge = lambda *a, **k: None
     self_state.clear_ledge = lambda *a, **k: None
     self_state.record_contact = lambda *a, **k: None
-    rj.pet_windows = fake
-    rj._virtual_bounds = lambda: (-1080, -545, 3000, 1920)
+    _set_global("pet_windows", fake)
+    _set_global("_virtual_bounds", lambda: (-1080, -545, 3000, 1920))
     try:
         pet = StubPet()
         pet._sit_on_ledge = bind(pet, "_sit_on_ledge")
@@ -256,8 +274,8 @@ def main() -> int:
         check("follow_ledge: alt kenarda drop kırpılır", f2["ok"] and f2["drop"] == 75
               and f2["y"] + 450 == 1375, str(f2))
     finally:
-        rj.pet_windows = real_pw
-        rj._virtual_bounds = real_bounds
+        _set_global("pet_windows", real_pw)
+        _set_global("_virtual_bounds", real_bounds)
         self_state.record_ledge, self_state.clear_ledge, self_state.record_contact = saved
 
     print("\n".join(RESULTS))

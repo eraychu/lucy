@@ -103,7 +103,7 @@ def main() -> int:
     tuner = (ROOT / "frontend/js/vrm/springBoneTuner.js").read_text(encoding="utf-8")
     colliders = (ROOT / "frontend/js/vrm/springColliders.js").read_text(encoding="utf-8")
     avatar = (ROOT / "frontend/js/avatar.js").read_text(encoding="utf-8")
-    runner = (ROOT / "run_jarvis3d.py").read_text(encoding="utf-8")
+    runner = "".join(p.read_text(encoding="utf-8") for p in [ROOT / "run_jarvis3d.py", *sorted((ROOT / "body").glob("*.py"))])
 
     check("petting havuzu: headpat1 kullanılır", "animations/vrma/headpat1.vrma" in ic)
     check("petting havuzu: eski el-jesti klibi oynatılmıyor", "happy hand gesture.vrma" not in ic)

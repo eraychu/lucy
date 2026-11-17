@@ -27,7 +27,7 @@ CEILINGS = {
 }
 MYPY_TARGETS = ["-p", "core.mind", "-p", "core.turn", "-p", "perception",
                 "-m", "core.lifecycle", "-m", "core.latency", "-m", "core.api_auth", "-m", "memory.retention",
-                "-m", "core.brain_prompt"]
+                "-m", "core.brain_prompt", "-m", "body.pet_config"]
 
 
 def _run(args: list[str]) -> subprocess.CompletedProcess:

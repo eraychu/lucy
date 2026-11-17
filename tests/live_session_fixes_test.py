@@ -84,6 +84,7 @@ def test_initiative_trigger_driven() -> None:
     check("etkinlik değişince bir davranış seçildi", third != "", f"{third} {calls}")
     srcs = {p: (ROOT / p).read_text(encoding="utf-8") for p in
             ("core/inner_monologue.py", "run_jarvis3d.py", "core/jealousy_guard.py")}
+    srcs["run_jarvis3d.py"] += "".join(q.read_text(encoding="utf-8") for q in sorted((ROOT / "body").glob("*.py")))
     check("rastgele iç ses aralığı kalmadı", "random.uniform" not in srcs["core/inner_monologue.py"])
     check("rastgele gezinme zamanlayıcısı kalmadı", "_roam_next" not in srcs["run_jarvis3d.py"]
           and "ROAM_MIN" not in srcs["run_jarvis3d.py"])
@@ -159,7 +160,7 @@ def test_window_seat() -> None:
 
 
 def test_stale_landing_timer() -> None:
-    src = (ROOT / "run_jarvis3d.py").read_text(encoding="utf-8")
+    src = "".join(p.read_text(encoding="utf-8") for p in [ROOT / "run_jarvis3d.py", *sorted((ROOT / "body").glob("*.py"))])
     check("iniş zamanlayıcısı makinenin duruşunu yazar", 'QTimer.singleShot(750, lambda: self._record_pose_safe("standing"))' not in src
           and "_record_pose_if_settled" in src)
 

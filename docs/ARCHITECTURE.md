@@ -96,4 +96,4 @@ Tüm olaylar `core/nervous_system/event_bus.py` içinde tanımlıdır. Yeni olay
 |:---|:---|:---|
 | Dalga 1 | EventBus (14 olay) + ConsciousnessSnapshot (RAM bilinç) + ARCHITECTURE.md + MODULE_MAP.md | ✅ TAMAMLANDI |
 | Dalga 2 | `soul/`, `perception/`, `body/`, `action/` dizinlerine taşıma (import proxy'leriyle) | ⬜ Bekliyor |
-| Dalga 3 | `main.py` → `core/turn/` ayrıştırma + `run_jarvis3d.py` → `body/` ayrıştırma | ⬜ Bekliyor |
+| Dalga 3 | `main.py` → `mind/dialog_loop.py` (B.4) + `run_jarvis3d.py` → `body/` mixin'leri (Phase C) | ✅ |

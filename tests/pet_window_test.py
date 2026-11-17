@@ -18,6 +18,23 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import run_jarvis3d as rj
+
+# Phase C: pencere metotları body/ mixin'lerinde; global adlar (time, QTimer, pet_windows, _virtual_bounds)
+# o modüllerden çözülür. Sahte nesneyi HEPSİNE koy (yalnız rj'ye koymak gerçek pencereleri kullandırırdı).
+import body.bridge  # noqa: E402
+import body.geometry  # noqa: E402
+import body.ledge  # noqa: E402
+import body.locomotion  # noqa: E402
+import body.pet_config  # noqa: E402
+import body.touch  # noqa: E402
+
+_BODY_MODULES = (rj, body.bridge, body.geometry, body.ledge, body.locomotion, body.pet_config, body.touch)
+
+
+def _set_global(name, value):
+    for mod in _BODY_MODULES:
+        if hasattr(mod, name):
+            setattr(mod, name, value)
 from core import pet_physics as pp
 
 RESULTS: list[str] = []
@@ -141,8 +158,8 @@ def _tick(pet, pump, clock, frames=1):
 
 def main() -> int:
     real_time = rj.time
-    rj.time = _Clock()
-    rj.QTimer = _FakeTimer
+    _set_global("time", _Clock())
+    _set_global("QTimer", _FakeTimer)
     try:
         clock = rj.time
         pet = _StubPet()
@@ -248,7 +265,7 @@ def main() -> int:
             h = pp.window_height(d, 450)
             check(f"eşleme depth={d}", h == expect, f"h={h}")
     finally:
-        rj.time = real_time
+        _set_global("time", real_time)
 
     print("\n".join(RESULTS))
     if FAILS:

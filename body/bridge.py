@@ -1,0 +1,224 @@
+"""Frontend köprüsü: JS çağrıları, komut kuyruğu, poz kaydı, sayfa yükleme (run_jarvis3d.DesktopPetWindow'dan birebir taşındı; Phase C)."""
+import sys
+import time
+from PySide6.QtCore import QTimer
+from PySide6.QtCore import QUrl
+from body.pet_config import (  # noqa: F401
+    DEPTH_MAX, DEPTH_MIN, GENISLIK, MOTION_HZ, PORT, WALK_STEP_PX, YUKSEKLIK, _ledge_log, _walk_log,
+)
+from core import pet_physics as pp
+from core.jarvis_log import swallowed as _swallowed
+
+
+class BridgeMixin:
+    """DesktopPetWindow karışımı: frontend köprüsü: js çağrıları, komut kuyruğu, poz kaydı, sayfa yükleme."""
+
+    # ---------- frontend köprüsü ----------
+    def _js(self, code):
+        try:
+            self.view.page().runJavaScript(code)
+        except Exception:
+            _swallowed()
+
+    def _set_locomotion(self, direction):
+        self._walk_dir = direction
+        self._js(f"window.__lucy && window.__lucy.setLocomotion && window.__lucy.setLocomotion('{direction}')")
+
+    def _set_pose(self, pose, reason=""):
+        """Poz uygula: önce PostureMachine'e sor (tek otorite), kabul edilirse çiz."""
+        tag = reason or sys._getframe(1).f_code.co_name
+        from core import posture
+        d = posture.gate(pose, posture.source_from_tag(tag), tag)
+        if not d.accepted:
+            return False
+        self._apply_pose_js(d.new, tag)
+        return True
+
+    def _apply_pose_js(self, pose, tag):
+        """Karar verilmiş duruşu frontend'e çizdir (karar vermez)."""
+        self._shell_pose = str(pose)
+        self._js(f"window.__lucy && window.__lucy.setPose && window.__lucy.setPose('{pose}', 'shell:{tag}')")
+
+    def _bump(self):
+        self._js("window.__lucy && window.__lucy.bump && window.__lucy.bump()")
+
+    def enqueue(self, cmd):
+        """Thread-safe komut kuyruğu (walk_to/walk_dir/grab/drop/stop)."""
+        try:
+            self._cmd_q.put(cmd)
+            return True
+        except Exception:
+            return False
+
+    # ---------- hareket motoru ----------
+    def _handle_cmd(self, cmd):
+        op = (cmd or {}).get("op")
+        if getattr(self, "_sitting", None) is not None and op in ("walk_to", "walk_dir"):
+            _ledge_log(f"pencere kenarında otururken {op} yoksayıldı")
+            return True
+        if op == "walk_to":
+            x = int(cmd.get("x", self.x()))
+            tx = x - self.width() // 2
+            tx, ty = self._clamp_pos(tx, self._bottom_y())
+            self._walk_target = (tx, ty)
+            self._set_locomotion("left" if tx < self.x() else "right")
+            _walk_log(f"walk_to x={x} target=({tx},{ty}) depth={self._depth:.2f}")
+        elif op == "walk_dir":
+            d = str(cmd.get("dir", "right")).lower()
+            if d in ("left", "right"):
+                tx = self.x() + (-WALK_STEP_PX * 20 if d == "left" else WALK_STEP_PX * 20)
+                tx, ty = self._clamp_pos(tx, self._bottom_y())
+                self._walk_target = (tx, ty)
+                self._set_locomotion(d)
+                _walk_log(f"walk_dir dir={d} target=({tx},{ty}) depth={self._depth:.2f}")
+            elif d in ("forward", "back"):
+                # İLERİ/GERİ: konum hedefi yok; DERİNLİK değişir → pencere büyür/küçülür.
+                self._walk_target = None
+                self._depth_target = DEPTH_MAX if d == "forward" else DEPTH_MIN
+                if abs(self._depth_target - self._depth) < 0.005:
+                    self._set_locomotion("stop")
+                    _walk_log(f"walk_dir dir={d} zaten hedefte (depth={self._depth:.2f})")
+                else:
+                    self._set_locomotion(d)
+                    _walk_log(f"walk_dir dir={d} depth {self._depth:.2f} -> {self._depth_target:.2f}")
+            else:
+                # ESKİ HATA: bilinmeyen yön sessizce 'sağa' yürütüyordu.
+                _walk_log(f"walk_dir BİLİNMEYEN dir={d!r} (yoksayıldı)", level="warning")
+        elif op == "stop":
+            self._walk_target = None
+            self._depth_target = self._depth
+            self._set_locomotion("stop")
+            _walk_log(f"stop depth={self._depth:.2f}")
+        elif op in ("pose", "stand"):
+            if op == "stand":
+                pose, source = "standing", "user"
+            else:
+                pose = str(cmd.get("pose") or "standing").lower()
+                source = str(cmd.get("source") or "auto").lower()
+            tag = f"cmd:{source}"
+            from core import posture
+            d = posture.gate(pose, posture.source_from_tag(tag), str(cmd.get("reason") or tag))
+            if not d.accepted:
+                _ledge_log(f"pose={pose} reddedildi ({source}): {d.reason}")
+                return True
+            if self._sitting is not None and d.new != "ledge_sitting":
+                self._leave_ledge(f"{op} command", restore=True)
+            self._walk_target = None
+            self._depth_target = self._depth
+            self._set_locomotion("stop")
+            self._apply_pose_js(d.new, tag)
+            self._record_pose_safe(d.new)
+            _ledge_log(f"pose={d.new} ({source})")
+        elif op == "grab":
+            if getattr(self, "_sitting", None) is not None:
+                self._leave_ledge("grab command")
+            self._set_pose("grabbed", reason="cmd:grab")
+            self._record_pose_safe("grabbed")
+        elif op == "sit_on_window":
+            ok, why = self._sit_on_window()
+            try:
+                from core.mind import actions
+                if ok:
+                    actions.confirm("sit_on_window")
+                else:
+                    actions.fail("sit_on_window", why)
+            except Exception:
+                _swallowed()
+            _ledge_log(f"sit_on_window {'ok' if ok else 'başarısız'}: {why}")
+        elif op == "drop":
+            if getattr(self, "_sitting", None) is not None:
+                # Otururken bırakma: önce kalk, sonra normal düşme (tekrar oturma yok).
+                self._leave_ledge("drop command", restore=True)
+                self._start_drop(allow_ledge=False)
+            else:
+                self._start_drop()
+        return True
+
+    def _send_motion(self, force=False):
+        """Pencere hızını (px/s, +y YUKARI) frontend'e gönder — 30 Hz throttle."""
+        now = time.time()
+        if not force and (now - self._last_motion_t) < (1.0 / MOTION_HZ):
+            return
+        dtm = now - self._last_motion_t if self._last_motion_t > 0 else (1.0 / MOTION_HZ)
+        dtm = max(1.0 / 240.0, min(0.25, dtm))
+        self._drag_ax = pp.clamp_velocity((self._hold_vx - self._prev_motion_v[0]) / dtm, 20000.0)
+        self._drag_ay = pp.clamp_velocity((self._hold_vy - self._prev_motion_v[1]) / dtm, 20000.0)
+        self._prev_motion_v = (self._hold_vx, self._hold_vy)
+        self._last_motion_t = now
+        self._js("window.__lucy && window.__lucy.setMotion && "
+                 f"window.__lucy.setMotion({self._hold_vx:.0f},{self._hold_vy:.0f},"
+                 f"{self._drag_ax:.0f},{self._drag_ay:.0f})")
+
+    def _record_pose_if_settled(self):
+        """İnişten sonra kaydı makinenin GERÇEK duruşuyla yaz (tekrar tutulduysa 'standing' yazma)."""
+        try:
+            from core import posture
+            self._record_pose_safe(posture.current())
+        except Exception:
+            _swallowed()
+
+    def _record_pose_safe(self, pose):
+        self._pose = str(pose or "standing")
+        try:
+            from core import self_state
+            self_state.record_pose(pose)
+        except Exception:
+            _swallowed()
+
+    def _report_screen(self):
+        now = time.time()
+        if now - self._last_report < 0.4:
+            return
+        self._last_report = now
+        try:
+            from core import self_state
+            self_state.record_screen(self.x(), self.y())
+            self_state.record_window(self.width(), self.height())
+            # Konum telemetrisi: daha önce hiç yazılmıyordu (JSON'da hep 0 kalıyordu).
+            self_state.record_position(self.x(), self.y(), 0)
+        except Exception:
+            _swallowed()
+
+    def _on_load_finished(self, ok):
+        if not ok and self._load_tries < 20:
+            self._load_tries += 1
+            QTimer.singleShot(500, lambda: self.view.load(QUrl(f"http://127.0.0.1:{PORT}/")))
+            return
+        self._report_screen()
+        # Duruşun sahibi PostureMachine; sayfa yenilense de RAM'deki duruş geri çizilir.
+        pose = "standing"
+        try:
+            from core import posture, state_manager
+            st = state_manager.get()
+            posture.set_locked(bool(st.get("pose_locked")))
+            if not getattr(self, "_posture_restored", False):
+                self._posture_restored = True
+                want = str(st.get("pose") or "standing")
+                if want != "standing":
+                    posture.gate(want, "rule", "açılışta kayıtlı kural")
+            pose = posture.current()
+        except Exception:
+            _swallowed()
+        self._record_pose_safe(pose)
+        if pose != "standing":
+            self._apply_pose_js(pose, "reload")
+        self._apply_depth(force=True)
+
+    def _on_url_changed(self, url):
+        """Panel (/desktop) modunda pencereyi genişlet; pet (/) modunda kompaktlaştır."""
+        try:
+            is_panel = "/desktop" in (url.path() or "")
+        except Exception:
+            is_panel = False
+        if is_panel:
+            self.resize(self._panel_w, self._panel_h)
+            g = self._screen_avail() or self._geom()
+            if g:
+                self.move(max(g.left(), g.center().x() - self._panel_w // 2),
+                          max(g.top(), g.center().y() - self._panel_h // 2))
+        else:
+            h = pp.window_height(self._depth, YUKSEKLIK, max_h=self._max_window_height())
+            self.resize(GENISLIK, h)
+            self._place_bottom_right()
+            self._apply_depth(force=True)
+        self._report_screen()

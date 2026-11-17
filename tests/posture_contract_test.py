@@ -25,7 +25,7 @@ def main() -> int:
     speech = (ROOT / "frontend/js/vrm/speechGesture.js").read_text(encoding="utf-8")
     avatar = (ROOT / "frontend/js/avatar.js").read_text(encoding="utf-8")
     physics = (ROOT / "frontend/js/vrm/physicsStates.js").read_text(encoding="utf-8")
-    runner = (ROOT / "run_jarvis3d.py").read_text(encoding="utf-8")
+    runner = "".join(p.read_text(encoding="utf-8") for p in [ROOT / "run_jarvis3d.py", *sorted((ROOT / "body").glob("*.py"))])
 
     check("behavior: clipMode", "setClipMode" in behavior and "this.clipMode" in behavior)
     check("behavior: gait clip modunda kapalı", "if (this.clipMode) return;" in behavior)
