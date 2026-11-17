@@ -10,6 +10,7 @@ Kullanım:
     sys_prompt, user_prompt = snapshot().inner_voice_context("headpat", "head", 0.8)
 """
 from __future__ import annotations
+from core.jarvis_log import swallowed as _swallowed
 
 from dataclasses import dataclass, field
 
@@ -57,7 +58,7 @@ class ConsciousnessSnapshot:
 
             lines.append(initiative.prompt_line())
         except Exception:
-            pass
+            _swallowed()
         try:
             from core.mind import actions
 
@@ -66,7 +67,7 @@ class ConsciousnessSnapshot:
                 lines.append("- YAPAMADIĞIN son eylemler (yaptım DEME, nedenini dürüstçe söyle): "
                              + "; ".join(f"{f['id']} → {f['reason']}" for f in fails[-3:]))
         except Exception:
-            pass
+            _swallowed()
         try:
             from core import self_state
 
@@ -74,7 +75,7 @@ class ConsciousnessSnapshot:
             if snippet:
                 lines.append(snippet)
         except Exception:
-            pass
+            _swallowed()
         return "\n".join(lines)[:2400]
 
     def inner_voice_context(self, kind: str, region: str = "", intensity: float = 0.5,
@@ -122,7 +123,7 @@ class ConsciousnessSnapshot:
             if identity:
                 system = f"{identity}\n\n{system}"
         except Exception:
-            pass
+            _swallowed()
         return system, user
 
 
@@ -151,7 +152,7 @@ def _collect() -> dict:
 
         pose = posture.current()
     except Exception:
-        pass
+        _swallowed()
 
     inner_lines = ()
     inner_last_at = 0.0
@@ -162,7 +163,7 @@ def _collect() -> dict:
         inner_lines = tuple(inner_status.get("lines") or [])[-3:]
         inner_last_at = float(inner_status.get("last_at") or 0.0)
     except Exception:
-        pass
+        _swallowed()
 
     fg = ""
     try:
@@ -170,14 +171,14 @@ def _collect() -> dict:
 
         fg = str(foreground_title() or "")[:120]
     except Exception:
-        pass
+        _swallowed()
 
     activity = {}
     try:
         if fg:
             activity["foreground"] = fg
     except Exception:
-        pass
+        _swallowed()
     try:
         from core.screen_watcher import get_screen_change_status
 
@@ -185,7 +186,7 @@ def _collect() -> dict:
         if ev.get("changed"):
             activity["screen_change"] = str(ev.get("active_window") or "")[:120]
     except Exception:
-        pass
+        _swallowed()
 
     recent_lines = ()
     try:
@@ -193,7 +194,7 @@ def _collect() -> dict:
 
         recent_lines = tuple(guard().recent(20))
     except Exception:
-        pass
+        _swallowed()
 
     return {
         "pose": pose,

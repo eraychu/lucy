@@ -17,6 +17,7 @@ etkinlik sürdükçe güçlü kalır, etkinlik değişince/zamanla çözülür, 
 anında kalkar. Dokunma gibi kullanıcının başlattığı tepkiler bu motora tabi değildir.
 """
 from __future__ import annotations
+from core.jarvis_log import swallowed as _swallowed
 
 import math
 import re
@@ -122,7 +123,7 @@ def _foreground() -> tuple[str, bool]:
 
         title = foreground_title() or ""
     except Exception:
-        pass
+        _swallowed()
     if sys.platform == "win32":
         try:
             import ctypes
@@ -144,7 +145,7 @@ def _foreground() -> tuple[str, bool]:
                     m = mi.rcMonitor
                     full = (r.left <= m.left and r.top <= m.top and r.right >= m.right and r.bottom >= m.bottom)
         except Exception:
-            pass
+            _swallowed()
     return title, full
 
 
@@ -155,7 +156,7 @@ def _audio_level() -> float:
         if RING.seconds() > 0:
             return float(RING.level_fast)  # yumuşatılmış (anlık tek örnek yerine)
     except Exception:
-        pass
+        _swallowed()
     try:
         from tools import video
 
@@ -163,7 +164,7 @@ def _audio_level() -> float:
             if rec is not None:
                 return float(getattr(rec, "level", 0.0) or 0.0)
     except Exception:
-        pass
+        _swallowed()
     return 0.0
 
 
@@ -253,7 +254,7 @@ def _load_restraint() -> None:
             with _LOCK:
                 _S.restraint = dict(r)
     except Exception:
-        pass
+        _swallowed()
 
 
 def _persist_restraint() -> None:
@@ -262,7 +263,7 @@ def _persist_restraint() -> None:
 
         state_manager.set_restraint(dict(_S.restraint))
     except Exception:
-        pass
+        _swallowed()
 
 
 def restrain(level: float = 0.9, reason: str = "") -> dict:
@@ -313,7 +314,7 @@ def _decide_log(kind: str, text: str) -> None:
 
         system_log("info", "initiative", f"{kind}: {text}", echo_console=False)
     except Exception:
-        pass
+        _swallowed()
 
 
 def _speech_desire(intent: str, b: float) -> float:
@@ -364,7 +365,7 @@ def allows_motion(kind: str, ctx: Context | None = None) -> tuple[bool, str]:
         if not state_manager.can("roam"):
             return False, "gezinme kapalı (kullanıcı 'yerinde dur' dedi)"
     except Exception:
-        pass
+        _swallowed()
     ok = ctx.activity in ("boşta", "geziniyor", "diğer", "lucy_ile") and b >= 0.35 and r < 0.5
     return ok, f"gezinme {'evet' if ok else 'hayır'}: {ctx.activity} sıkılma {b:.2f} rica {r:.2f}"
 
@@ -475,7 +476,7 @@ def prompt_line() -> str:
         if last and not last.startswith(("0", "1")):
             parts.append(f"- Ekranda az önce dikkatini çeken an: {last.split(': ', 1)[-1][:100]}")
     except Exception:
-        pass
+        _swallowed()
     if d["restraint"] >= 0.3:
         parts.append(f"- Eray senden şimdilik sessiz kalmanı rica etti (kısıtlama {d['restraint']:.1f}); "
                      "o sormadıkça araya girme, kısa ve sakin ol.")
@@ -504,4 +505,4 @@ try:
     _bus.subscribe(_bus.USER_ACTIVITY, lambda **_p: note_user_chat(), module="initiative")
     _bus.subscribe(_bus.PHYSICAL_CONTACT, lambda **_p: engaged(0.7), module="initiative")
 except Exception:
-    pass
+    _swallowed()

@@ -1,3 +1,4 @@
+from core.jarvis_log import swallowed as _swallowed
 from core.worker_agent import try_worker_reflex
 import re
 from core.live_voice import generate_live_reaction, warmup_live_buffers
@@ -92,5 +93,5 @@ def try_fast_reflex(text, interrupted_context=None):
                 result["answer"] = veto_gate.grudging_line(str(result.get("answer") or ""))
                 result.setdefault("emotion", "angry")
         except Exception:
-            pass
+            _swallowed()
     return result

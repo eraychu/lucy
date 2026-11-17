@@ -8,6 +8,7 @@ doğrular. Sonuçlar `logs/system.log`'a `[ledge_probe]` olarak yazılır.
     python tools\\pet_ledge_probe.py
 """
 from __future__ import annotations
+from core.jarvis_log import swallowed as _swallowed
 
 import sys
 import time
@@ -85,7 +86,7 @@ def main() -> int:
         try:
             win.close()
         except Exception:
-            pass
+            _swallowed()
 
     print("\n".join(RESULTS))
     if FAILS:

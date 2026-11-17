@@ -13,6 +13,7 @@ Unutma (iki adımlı, sesli):
   Zamanlanmış işler, öğrenilmiş rutinler ve ayarlar KALIR.
 """
 from __future__ import annotations
+from core.jarvis_log import swallowed as _swallowed
 
 import re
 import sqlite3
@@ -53,7 +54,7 @@ def _log(msg: str) -> None:
         from core.system_log import system_log
         system_log("info", "memory", msg)
     except Exception:
-        pass
+        _swallowed()
 
 
 def apply(db_path: Path | None = None, retention_days: int | None = None,
@@ -63,7 +64,7 @@ def apply(db_path: Path | None = None, retention_days: int | None = None,
         from core import config
         retention_days = config.get("memory.retention_days") if retention_days is None else retention_days
         clipboard_days = config.get("memory.clipboard_retention_days") if clipboard_days is None else clipboard_days
-    out = {"messages": 0, "clipboard": 0}
+    out: dict[str, int | str] = {"messages": 0, "clipboard": 0}
     try:
         with _connect(db_path) as db:
             tabs = _tables(db)
@@ -108,12 +109,12 @@ def forget_everything(db_path: Path | None = None, clear_gist: bool = True) -> d
             from core import memory_gist
             memory_gist.clear()
         except Exception:
-            pass
+            _swallowed()
     try:
         from memory import embeddings
         embeddings._QUERY_CACHE.clear()
     except Exception:
-        pass
+        _swallowed()
     _log(f"KULLANICI İSTEĞİYLE HER ŞEY UNUTULDU: {out}")
     return out
 

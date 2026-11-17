@@ -11,6 +11,9 @@ Akış (her yakalama adımında, ~1 Hz):
        d) `SCENE_OBSERVED` → mevcut watch_react → VoiceGate → konuşma (yine inisiyatif kapısı)
 """
 from __future__ import annotations
+from core.jarvis_log import swallowed as _swallowed
+
+from typing import Any
 
 import base64
 import io
@@ -23,7 +26,7 @@ from collections import deque
 from perception import interest as _interest
 
 _LOCK = threading.RLock()  # status() kilit altında _hour_count() çağırır
-_state = {
+_state: dict[str, Any] = {
     "last_score": 0.0, "last_parts": {}, "last_reasons": (), "last_trigger": 0.0,
     "last_spike": 0.0, "busy": False, "last_scene": "", "last_result": "",
     "collage_times": deque(maxlen=200), "skipped": "", "triggers": 0, "collages": 0,
@@ -46,7 +49,7 @@ def _log(level: str, msg: str) -> None:
 
         system_log(level, "omni", msg, echo_console=False)
     except Exception:
-        pass
+        _swallowed()
 
 
 def _user_chatting() -> bool:
@@ -85,7 +88,7 @@ def on_tick(now: float, diff: float, title: str) -> _interest.Interest:
 
             bus.publish(bus.AUDIO_SPIKE, rms=a["level_fast"], threshold=a["baseline"])
         except Exception:
-            pass
+            _swallowed()
 
     thr = float(_cfg("omni.interest_threshold", 0.6))
     if res.score >= thr and since_trig >= 20.0 and not _state["busy"]:
@@ -99,7 +102,7 @@ def on_tick(now: float, diff: float, title: str) -> _interest.Interest:
 
             initiative.note_interest(res.score, res.reasons)
         except Exception:
-            pass
+            _swallowed()
         threading.Thread(target=_consider, args=(now, res, title), name="omni-attention", daemon=True).start()
     return res
 
@@ -156,7 +159,7 @@ def parse_vlm(text: str) -> tuple[str, int]:
             d = json.loads(m.group(0))
             return str(d.get("ne") or "").strip()[:200], int(d.get("ilginc") or 0)
         except Exception:
-            pass
+            _swallowed()
     n = re.search(r'"?ilginc"?\s*[:=]\s*(\d)', t)
     desc = re.sub(r"[{}\"]|ilginc\s*[:=]\s*\d|ne\s*:", " ", t)
     return " ".join(desc.split())[:200], int(n.group(1)) if n else 0
@@ -194,7 +197,7 @@ def _consider(now: float, res, title: str) -> None:
 
             metrics.count("omni_kolaj", 1)
         except Exception:
-            pass
+            _swallowed()
         from tools import vision
 
         raw = vision.analyze_frame_fast(base64.b64encode(jpeg).decode("ascii"), COLLAGE_PROMPT, max_tokens=90)
@@ -231,7 +234,7 @@ def _transcribe_recent(seconds: float) -> str:
 
             metrics.count("stt_saniye", round(len(audio) / AUDIO.rate))
         except Exception:
-            pass
+            _swallowed()
         return (transcribe(audio) or "").strip()[:300]
     except Exception:
         return ""

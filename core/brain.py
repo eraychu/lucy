@@ -174,7 +174,7 @@ def _wrap_directives(on_sentence, user_text=""):
                     system_log("info", "gesture", f"öneri={action} duygu={emotion} -> {chosen} ({why})",
                                echo_console=False)
                 except Exception:
-                    pass
+                    _swallowed()
                 if chosen:
                     jarvis_bridge.send_action(chosen, {}, source="rule")
         except Exception:
@@ -618,7 +618,7 @@ class Jarvis(ToolExecutorMixin):
             try:
                 self._voice_lock.release()
             except Exception:
-                pass
+                _swallowed()
         if re.search(r"\[\s*sess[İIiıi]z\s*\]", raw, re.IGNORECASE):
             return ""
         if "</think>" in raw:
@@ -957,7 +957,7 @@ class Jarvis(ToolExecutorMixin):
 
         mode_label = "GÖREV YÖNETİMİ" if manage_only else ("AÇIK" if needs_tools else "SOHBET")
         if fast_lane:
-            print(f"\n[FAST-LANE] Niyet: SOHBET | Router/denetim kapalı")
+            print("\n[FAST-LANE] Niyet: SOHBET | Router/denetim kapalı")
         else:
             print(f"\n[ROUTER] Niyet: {intent.value.upper()} | Araçlar: {mode_label}")
 

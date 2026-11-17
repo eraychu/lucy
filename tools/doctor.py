@@ -8,6 +8,7 @@ Kullanım:
 Çıkış kodu: 0 = kritik sorun yok, 1 = kritik sorun var.
 Amaç: "neden çalışmıyor?" turlarını bitirmek; her eksik için **çözüm komutu** yazmak.
 """
+from core.jarvis_log import swallowed as _swallowed
 import importlib
 import os
 import shutil
@@ -25,7 +26,7 @@ try:
 
     load_dotenv(BASE_DIR / ".env", override=True)
 except Exception:
-    pass
+    _swallowed()
 
 _results: list[dict] = []
 
@@ -122,7 +123,7 @@ def check_port(port: int = 8765) -> None:
         busy = False
     add(f"Port {port}", not busy,
         "dolu (Jarvis zaten çalışıyor olabilir)" if busy else "boş",
-        f"Eski Jarvis penceresini kapat; tek kopya çalıştır")
+        "Eski Jarvis penceresini kapat; tek kopya çalıştır")
 
 
 def check_files() -> None:
@@ -188,7 +189,7 @@ def check_fs() -> None:
         add("Disk alanı", free_gb >= 2.0, f"{free_gb:.1f} GB boş",
             "En az 2 GB boş alan bırak")
     except Exception:
-        pass
+        _swallowed()
 
 
 def check_persona() -> None:

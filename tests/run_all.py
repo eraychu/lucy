@@ -4,10 +4,11 @@ Her `tests/*_test.py` ayrı süreçte çalışır; biri çökse diğerleri etkil
 Canlı sunucu isteyen testler (pet_visual_test) sunucu kapalıysa ATLANIR.
 
 Kullanım:
-    .venv\\Scripts\\python.exe tests\\run_all.py
-    .venv\\Scripts\\python.exe tests\\run_all.py --only pet_          # ada göre filtre
-    .venv\\Scripts\\python.exe tests\\run_all.py --skip agents_test    # birini atla
-    .venv\\Scripts\\python.exe tests\\run_all.py --save docs\\BASELINE.md
+    python tests/run_all.py                       # hepsi (SİSTEM Python 3.12; .venv eksik ortam)
+    python tests/run_all.py --quick               # hızlı alt küme (~15 sn; pre-commit kancası)
+    python tests/run_all.py --only pet_           # ada göre filtre
+    python tests/run_all.py --skip agents_test    # birini atla
+    python tests/run_all.py --save docs/BASELINE.md
 
 Çıkış kodu: tüm çalıştırılan testler geçtiyse 0, aksi halde 1.
 """
@@ -29,6 +30,12 @@ TESTS = ROOT / "tests"
 # Canlı sunucu (http://127.0.0.1:8765) gerektiren testler.
 LIVE_TESTS = {"pet_visual_test"}
 LIVE_PORT = 8765
+# Hızlı, ağsız, sunucusuz çekirdek sözleşmeler (pre-commit kancası). Yavaş/görsel testler tam koşuda.
+QUICK_TESTS = {
+    "security_resilience_test", "latency_prompt_test", "memory_quality_test", "mind_test",
+    "config_state_test", "bus_modules_test", "posture_machine_test", "brain_structure_test",
+    "turn_pipeline_test", "omni_watch_test",
+}
 DEFAULT_TIMEOUT = 180
 
 
@@ -86,6 +93,7 @@ def main() -> int:
             pass
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", default="", help="ada göre filtre (alt dize)")
+    ap.add_argument("--quick", action="store_true", help="yalnız hızlı çekirdek testler (QUICK_TESTS)")
     ap.add_argument("--skip", action="append", default=[], help="atlanacak test adı")
     ap.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT)
     ap.add_argument("--save", default="", help="sonucu markdown olarak kaydet")
@@ -95,6 +103,8 @@ def main() -> int:
     files = sorted(p for p in TESTS.glob("*_test.py"))
     if args.only:
         files = [p for p in files if args.only in p.stem]
+    if args.quick:
+        files = [p for p in files if p.stem in QUICK_TESTS]
     files = [p for p in files if p.stem not in set(args.skip)]
 
     live = _server_up()

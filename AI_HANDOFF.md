@@ -1,7 +1,7 @@
 # 🤝 AI_HANDOFF — Kilo Code ↔ Claude Desktop Nöbet Değişimi
 
 > Proje: Lucy (Nihai Yaşayan AI Companion)
-> Son güncelleme: 2026-11-18 (Claude: Faz 8 Dalga 1-4 — güvenlik, dayanıklılık, gecikme, bellek/eval; B.4 hâlâ açık)
+> Son güncelleme: 2026-11-18 (Claude: Faz 8 Dalga 1-5 — güvenlik, dayanıklılık, gecikme, bellek/eval, hijyen; B.4 hâlâ açık)
 > Protokol: Bu dosya her kod değişikliğinden sonra güncellenir. Devralan AI (Kilo Code veya Claude Desktop) önce bu dosyayı, ARCHITECTURE.md ve MODULE_MAP.md'yi okur.
 
 ---
@@ -174,6 +174,22 @@ Genel inceleme planı: `~/.claude/plans/nerde-kalm-t-k-lively-gizmo.md` (Dalga 1
 **Test:** `tests/memory_quality_test.py` 26/26; `python tests/run_all.py` → **35/35**.
 **Bilinen:** "benim adım ne" leksikal sıralamada "Max Agent Round ayarı" (açıklamada "adım"=step) üstte; canlıda embedding ayırıyor — eval'e eşanlamlı vaka eklenebilir.
 **Sıradaki:** `python -m tools.eval --live` ile ilk canlı taban çizgisi; Dalga 5 (pyproject/ruff, venv'li başlatıcı, sessiz hatalar) veya Dalga 2.3 (thread kaydı + kalp atışı).
+
+### Claude oturumu — Faz 8 / Dalga 5: mühendislik hijyeni ✅
+
+| Konu | Ne değişti |
+|:---|:---|
+| **Ortam gerçeği** | Lucy SİSTEM Python 3.12 ile çalışır. `.venv` EKSİK bir eski ortam (PySide6/fastapi/pyaudiowpatch yok) — kullanma. `tests/run_all.py` belgesi düzeltildi. |
+| **Başlatıcı** | `jarvisModel.bat`: `py -3.12` (yoksa `python`), sürüm + kritik paket kontrolü; eksikse kurulum komutunu söyler. |
+| **Bağımlılıklar** | `requirements.txt` aralıklı (test edilen ≤ x < sonraki ana); `requirements.lock` = 74 paketin tam sürümü (yalnız Lucy ağacı, marker'lar `packaging` ile). `python tools/freeze_deps.py --check` ortam/kilit farkını gösterir. `requirements-dev.txt`: ruff, mypy. |
+| **pyproject.toml** | `requires-python >=3.12,<3.13`; ruff KAPI kuralları (E9/F63/F7/F82/F541/F811/F841 — temiz); mypy ayarları. |
+| **tools/lint.py** | Kapı + DİŞLİ (S110 19, F401 66, BLE001 732 — yalnız aşağı; yeni borç = lint düşer) + mypy 8 hedef (`core.mind`, `core.turn`, `perception`, lifecycle, latency, api_auth, retention, brain_prompt — temiz). |
+| **Sessiz hatalar** | 158 `except Exception: pass` → `_swallowed()` (51 dosya; sayılır, dakikada bir loglanır, debugPanel "Sağlık"ta görünür). Kalan 19 S110 bilinçli dar türler. Loglama altyapısı ve testler hariç. |
+| **Tipler** | Karışık durum sözlükleri `dict[str, Any]` (omni_watch, attention, gesture, lifecycle, video._auto). |
+| **pre-commit** | `.githooks/pre-commit` (repoda): `tools/lint.py --fast` + `tests/run_all.py --quick` (10 çekirdek test, ~30 sn). Bu depoda `core.hooksPath=.githooks` AYARLANDI. Kilo da commit atarken çalışır. Acil: `--no-verify`, sonra mutlaka tam kontrol. |
+
+**Test:** `python tests/run_all.py` → **35/35**; `python tools/lint.py` → GEÇTİ.
+**Sıradaki:** Dalga 2.3 (thread kaydı + kalp atışı), Dalga 2.6 (tek ekran algısı girişi), dişli tavanlarını düşürme (F401 temizliği dikkatle: yeniden dışa vermeler), Dalga 6 (ses: Silero VAD, yerel uyanma sözcüğü, akışlı TTS).
 
 ### Altyapı / Dosyalar
 

@@ -257,7 +257,7 @@ def _rank_fast_models() -> list[str]:
         if pref:
             models = [pref] + [m for m in models if m != pref]
     except Exception:
-        pass
+        _swallowed()
     with _fast_lock:
         def score(m):
             s = _fast_stats.get(m) or {}
@@ -558,7 +558,7 @@ def _mask_own_windows_on_shot(shot, ox: int, oy: int) -> None:
                                 min(shot.width, box[2]), min(shot.height, box[3])],
                                fill=(0, 0, 0))
     except Exception:
-        pass
+        _swallowed()
 
 
 def capture_and_analyze_screen(question="", monitor=0):

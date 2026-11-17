@@ -7,6 +7,7 @@ ailesiyle** çalışır (varsayılan: Gemini -> Groq -> DeepSeek).
 İlke: şüphe varsa ONAYLA. Critic yalnızca açık çelişki/eksiklik görürse reddeder;
 aksi halde kullanıcıyı gereksiz düzeltme turuyla bekletmiş oluruz.
 """
+from core.jarvis_log import swallowed as _swallowed
 import json
 import re
 import time
@@ -105,7 +106,7 @@ def evaluate(goal: str, answer: str, observation: dict | None = None,
         if metrics.economy_mode():
             return Verdict(accepted=True, skipped="economy_mode")
     except Exception:
-        pass
+        _swallowed()
 
     # Fail-open: yalnızca okuma/görme aracı varsa LLM'e gitme. Kanıt listesi
     # boşsa eski davranış korunur (çağıran zaten action turunda olmalı).

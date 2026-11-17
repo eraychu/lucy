@@ -108,7 +108,7 @@ class _BrowserActor:
                 if pref in ("edge", "chrome"):
                     order.append({"channel": "msedge" if pref == "edge" else "chrome"})
             except Exception:
-                pass
+                _swallowed()
             order += [{"channel": "msedge"}, {"channel": "chrome"}, {}]
             for opts in order:
                 try:

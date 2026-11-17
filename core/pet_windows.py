@@ -9,6 +9,7 @@ DWM tarafından gizlenmiş (cloaked) ve araç pencereleri elenir. Diğer platfor
 boş liste döner (pet normal şekilde görev çubuğuna iner).
 """
 from __future__ import annotations
+from core.jarvis_log import swallowed as _swallowed
 
 import math
 import sys
@@ -161,7 +162,7 @@ def _visible_rect_of(hwnd) -> tuple[int, int, int, int] | None:  # pragma: no co
         if int(hr) == 0 and (int(r.right) - int(r.left)) >= 1 and (int(r.bottom) - int(r.top)) >= 1:
             return int(r.left), int(r.top), int(r.right), int(r.bottom)
     except Exception:
-        pass
+        _swallowed()
     return _rect_of(hwnd)
 
 
@@ -205,7 +206,7 @@ def list_windows(exclude_hwnds: set[int] | None = None) -> list[WindowRect]:
                 return True
             out.append(WindowRect(h, title, left, top, right, bottom, active=(h == fg)))
         except Exception:
-            pass
+            _swallowed()
         return True
 
     try:

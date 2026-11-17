@@ -33,6 +33,7 @@ Kurallar:
 Kalıcı dosya: `data/mood.json` (atomik yazım). Testler `MOOD_PATH`'i geçici
 dosyaya çevirip `reset()` çağırır.
 """
+from core.jarvis_log import swallowed as _swallowed
 import copy
 import json
 import os
@@ -561,7 +562,7 @@ def avatar_emotion() -> str:
         if isinstance(mapping, dict) and mapping.get(lab):
             return str(mapping[lab])
     except Exception:
-        pass
+        _swallowed()
     return {
         "sulk": "sad",
         "annoyed": "angry",

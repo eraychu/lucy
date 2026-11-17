@@ -9,6 +9,7 @@ Eski dosya açılışta adım adım güncellenir; kullanıcı verisi kaybolmaz.
 `<dosya>.corrupt-<zaman>.json` olarak yedekler ve log'a yazar.
 """
 from __future__ import annotations
+from core.jarvis_log import swallowed as _swallowed
 
 import json
 import shutil
@@ -65,7 +66,7 @@ def _log(level: str, msg: str) -> None:
 
         system_log(level, "state", msg, echo_console=False)
     except Exception:
-        pass
+        _swallowed()
 
 
 def upgrade(name: str, data: dict) -> dict:

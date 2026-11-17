@@ -23,6 +23,7 @@ tur (`summary()` → debugPanel p50/p95).
 Oku: `python -m core.latency [YYYY-MM-DD]`
 """
 from __future__ import annotations
+from core.jarvis_log import swallowed as _swallowed
 
 import json
 import statistics
@@ -154,13 +155,13 @@ def _flush_locked(reason: str = "") -> None:
         with open(log_path(), "a", encoding="utf-8") as f:
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
     except Exception:
-        pass
+        _swallowed()
     try:
         from core.system_log import system_log
         system_log("info", "latency", f"[{rec.get('src', '?')}] "
                    + " ".join(f"{k}={v}" for k, v in rec.items() if k.endswith("_ms")))
     except Exception:
-        pass
+        _swallowed()
 
 
 def flush(**extra) -> None:

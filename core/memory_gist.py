@@ -5,6 +5,7 @@ her sohbet satırını buraya ekler; `brain` her turda `snippet()`'i prompt'a ek
 Ağır LLM özeti yerine son N satırı kısaltıp birleştirir (hızlı, ucuz, bağımlılıksız).
 """
 from __future__ import annotations
+from core.jarvis_log import swallowed as _swallowed
 
 import json
 import threading
@@ -34,7 +35,7 @@ def append_turn(role: str, text: str) -> None:
             lines.append(json.dumps(rec, ensure_ascii=False))
             GIST_PATH.write_text("\n".join(lines[-_MAX_LINES:]), encoding="utf-8")
     except Exception:
-        pass
+        _swallowed()
 
 
 def _load() -> list:
@@ -72,4 +73,4 @@ def clear() -> None:
             if GIST_PATH.exists():
                 GIST_PATH.write_text("", encoding="utf-8")
     except Exception:
-        pass
+        _swallowed()

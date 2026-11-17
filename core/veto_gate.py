@@ -13,6 +13,7 @@ Kurallar:
 Performans: tamamı sözlük/regex; LLM yok (≪ 1 ms).
 """
 from __future__ import annotations
+from core.jarvis_log import swallowed as _swallowed
 
 import random
 import re
@@ -114,7 +115,7 @@ def check(text: str, is_cmd: bool | None = None, critical: bool | None = None) -
             ax = _mood.emotion_axes()
             _sm.mark_veto(reason=t[:160], anger=float(ax.get("anger") or 0.0))
         except Exception:
-            pass
+            _swallowed()
         return {"allowed": False, "mode": "veto", "is_command": True, "critical": False, "reason": "furious_veto"}
 
     if furious or sulking or annoyed:

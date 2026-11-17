@@ -11,6 +11,7 @@
 * Dağıtım eşzamanlıdır; uzun iş yapan abone kendi thread'ini açar.
 """
 from __future__ import annotations
+from core.jarvis_log import swallowed as _swallowed
 
 import threading
 import time
@@ -109,7 +110,7 @@ def _report(sub: _Sub, exc: Exception) -> None:
 
         system_log("error", "bus", f"{sub.module} <- {sub.topic}: {entry['error']}", echo_console=False)
     except Exception:
-        pass
+        _swallowed()
 
 
 def errors(n: int = 10) -> list[dict]:

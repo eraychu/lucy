@@ -13,6 +13,7 @@ s2.1-pro ($15/1M) veya s2.1-pro-free ($0, fair-use). `[whisper]`/`[laugh]` gibi 
 parantezli etiketler S2 ailesi ve drama-3'te ton olarak yorumlanır (temizliği
 `voice/speaker.py` yapar; FISH_EMOTION_TAGS=0 ile kapatılır).
 """
+from core.jarvis_log import swallowed as _swallowed
 import base64
 import json
 import threading
@@ -175,7 +176,7 @@ def voice_id() -> str:
         if vid:
             return vid
     except Exception:
-        pass
+        _swallowed()
     return (FISH_VOICE_ID or "").strip()
 
 

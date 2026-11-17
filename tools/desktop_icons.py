@@ -7,6 +7,7 @@ Kullanım:
 `core/physical_tasks.py` bunu "yürü ve tıkla" için kullanır.
 """
 from __future__ import annotations
+from core.jarvis_log import swallowed as _swallowed
 
 import re
 import sys
@@ -97,7 +98,7 @@ def list_icons():
             except Exception:
                 continue
     except Exception:
-        pass
+        _swallowed()
     return out
 
 

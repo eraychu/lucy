@@ -15,6 +15,8 @@
    - Bölüm 1'e: Güncel faz/durum değiştiyse güncelle.
    - Bölüm 4'e: Yeni bir hata keşfettiysen veya canlı test yapıldıysa ekle.
 2. **Testleri çalıştır:** `python tests/run_all.py` — kırmızı varsa AI_HANDOFF.md'ye yaz.
+3. **Lint:** `python tools/lint.py` — commit'te `.githooks/pre-commit` otomatik çalışır (lint + hızlı testler).
+   Dişli tavanlarını (tools/lint.py CEILINGS) ASLA yükseltme; yeni `except Exception: pass` yerine `_swallowed()`.
 
 ## CLAUDE DESKTOP İLE EŞGÜDÜM
 

@@ -4,6 +4,7 @@ Kullanım:  python tools/omni_probe.py [saniye=60]
 Not: Gerçek ekranı yakalar ama hiçbir şeyi diske yazmaz; sistem sesi için loopback kaydediciyi açar.
 """
 from __future__ import annotations
+from core.jarvis_log import swallowed as _swallowed
 
 import os
 import sys
@@ -31,7 +32,7 @@ def main() -> int:
             return orig(*a, **k)
         vision.analyze_frame_fast = counted
     except Exception:
-        pass
+        _swallowed()
     rec = None
     try:
         from tools.video_audio import LoopbackRecorder

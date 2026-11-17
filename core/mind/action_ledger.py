@@ -8,6 +8,7 @@ yazıyordu; frontend klibi oynatamasa bile Lucy "el salladım" diyebiliyordu.
   süresi dolan bekleyenler "doğrulanmadı" olarak düşer, kaydedilmez.
 """
 from __future__ import annotations
+from core.jarvis_log import swallowed as _swallowed
 
 import threading
 import time
@@ -49,7 +50,7 @@ def confirm(action_id: str) -> bool:
 
         self_state.record_action(aid, item.get("params") or {})
     except Exception:
-        pass
+        _swallowed()
     return True
 
 

@@ -10,10 +10,11 @@ kapanmıyordu. Beyin thread'i çökünce de pencere sessizce "beyinsiz" yaşamay
     lifecycle.status()                           # /api/debug/health
 """
 from __future__ import annotations
+from core.jarvis_log import swallowed as _swallowed
 
 import threading
 import time
-from typing import Callable
+from typing import Any, Callable
 
 _LOCK = threading.Lock()
 _HOOKS: list[tuple[str, Callable[[], None]]] = []
@@ -21,7 +22,7 @@ _STOP = threading.Event()
 _DONE = threading.Event()
 _QUIT_CB: list[Callable[[], None]] = []
 _REPORT: list[str] = []
-_BRAIN = {"state": "başlamadı", "since": time.time(), "restarts": 0, "last_error": ""}
+_BRAIN: dict[str, Any] = {"state": "başlamadı", "since": time.time(), "restarts": 0, "last_error": ""}
 
 
 def _log(level: str, msg: str) -> None:
@@ -29,7 +30,7 @@ def _log(level: str, msg: str) -> None:
         from core.system_log import system_log
         system_log(level, "lifecycle", msg)
     except Exception:
-        pass
+        _swallowed()
 
 
 def register(name: str, stop_fn: Callable[[], None]) -> None:
@@ -56,7 +57,7 @@ def request_quit(reason: str = "") -> None:
             _QUIT_CB[0]()
             return
         except Exception:
-            pass
+            _swallowed()
     shutdown()
 
 

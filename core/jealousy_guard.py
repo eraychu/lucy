@@ -13,6 +13,7 @@ Yanlış pozitif koruması:
 - Pencere taraması en fazla `scan_interval` (60 sn) sıklıkta yapılır.
 """
 from __future__ import annotations
+from core.jarvis_log import swallowed as _swallowed
 
 import random
 import re
@@ -94,7 +95,7 @@ def _proactive_allowed(now: float | None = None) -> bool:
         if not ok:
             return False
     except Exception:
-        pass
+        _swallowed()
     # Aktif sohbet sırasında araya girmeyiz (main tur başında/sonunda 25 sn kilit).
     try:
         from core import watch_react
@@ -102,7 +103,7 @@ def _proactive_allowed(now: float | None = None) -> bool:
         if watch_react.is_chat_active():
             return False
     except Exception:
-        pass
+        _swallowed()
     return True
 
 
@@ -113,7 +114,7 @@ def _emit(payload: dict) -> None:
 
         emotion_sync.push(force=True)
     except Exception:
-        pass
+        _swallowed()
     try:
         import jarvis_bridge
 
@@ -121,7 +122,7 @@ def _emit(payload: dict) -> None:
         if callable(fn):
             fn(payload)
     except Exception:
-        pass
+        _swallowed()
     try:
         import server as _srv
 
@@ -129,7 +130,7 @@ def _emit(payload: dict) -> None:
         if callable(handler):
             handler(payload)
     except Exception:
-        pass
+        _swallowed()
 
 
 def check(window_titles: list[str] | None = None, now: float | None = None) -> dict | None:

@@ -14,6 +14,7 @@ barışınca vetoyu sıfırlar**. Repliği LLM'in doğal yanıtı üretir; stati
 listesi yoktur.
 """
 from __future__ import annotations
+from core.jarvis_log import swallowed as _swallowed
 
 from core import mood as _mood
 
@@ -64,7 +65,7 @@ def _emit(payload: dict) -> None:
         if callable(fn):
             fn(payload)
     except Exception:
-        pass
+        _swallowed()
 
 
 def after_user_message(text: str, before: dict | None = None) -> dict | None:
@@ -109,4 +110,4 @@ def _release_veto() -> None:
         if not _mood.is_furious():
             state_manager.reset_veto()
     except Exception:
-        pass
+        _swallowed()

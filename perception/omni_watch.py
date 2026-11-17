@@ -14,19 +14,20 @@ Açma: `core.config` → `omni.enabled` (preferences.json `omni.enabled: true` y
 `JARVIS_OMNI_ENABLED=1`). Kapalıyken eski `screen_watcher` aynen çalışır.
 """
 from __future__ import annotations
+from core.jarvis_log import swallowed as _swallowed
 
 import io
 import re
 import threading
 import time
 from collections import deque
-from typing import Callable
+from typing import Any, Callable
 
 from perception.frame_ring import RING as FRAMES
 from perception.frame_ring import Frame, dhash
 
 _LOCK = threading.Lock()
-_state = {
+_state: dict[str, Any] = {
     "running": False, "thread": None, "stop": None, "paused": "", "ticks": 0,
     "frames": 0, "changes": 0, "last_diff": 0.0, "last_title": "", "tick_ms": 0.0,
     "on_change": None, "on_tick": None,
@@ -61,7 +62,7 @@ def _sensitive_reason(title: str) -> str:
             if kw in t:
                 return "hassas pencere"
     except Exception:
-        pass
+        _swallowed()
     return ""
 
 
@@ -89,7 +90,7 @@ def _log(level: str, msg: str) -> None:
 
         system_log(level, "omni", msg, echo_console=False)
     except Exception:
-        pass
+        _swallowed()
 
 
 def _clear_rings() -> None:
@@ -99,7 +100,7 @@ def _clear_rings() -> None:
 
         AUDIO.clear()
     except Exception:
-        pass
+        _swallowed()
 
 
 def title_dwell(now: float | None = None) -> tuple[str, float]:
@@ -156,7 +157,7 @@ def _tick(prev_thumb, last_frame_at: float):
         try:
             record_change(ev)
         except Exception:
-            pass
+            _swallowed()
         cb = _state.get("on_change")
         if callable(cb):
             cb(ev)
@@ -187,7 +188,7 @@ def _loop(stop: threading.Event) -> None:
 
 
 def start(on_screen_change: Callable[[dict], None] | None = None,
-          on_tick: Callable[..., None] | None = None) -> bool:
+          on_tick: Callable[..., object] | None = None) -> bool:
     """Omni açıksa yakalama döngüsünü başlat (True). Kapalıysa False → çağıran eski izleyiciyi kullanır."""
     if not enabled():
         return False
@@ -210,7 +211,7 @@ def start(on_screen_change: Callable[[dict], None] | None = None,
         from core import lifecycle
         lifecycle.register("omni", stop)  # kaydedici + yakalama döngüsü kapanışta durur
     except Exception:
-        pass
+        _swallowed()
     _log("info", "Omni-Watch başladı")
     return True
 
@@ -251,7 +252,7 @@ def stop() -> None:
                 video._auto["recorder"] = None
             rec.stop()
         except Exception:
-            pass
+            _swallowed()
     _clear_rings()
 
 

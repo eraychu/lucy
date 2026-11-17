@@ -6,6 +6,7 @@ ucuz modelden ikinci görüş istenir; bu dosya o kararı da verir.
 
 Kural tabanlı olduğu için maliyeti sıfırdır ve her görevde çalışabilir.
 """
+from core.jarvis_log import swallowed as _swallowed
 import json
 import re
 import threading
@@ -259,7 +260,7 @@ def second_opinion(task_id: str, goal: str, answer: str = "", scope: str = "stan
     try:
         agent_events.emit("observer_verdict", task_id=task_id, **res)
     except Exception:
-        pass
+        _swallowed()
     if res["verdict"] != "continue":
         log.warning(f"[OBSERVER] LLM görüşü: {res['verdict']} — {res['reason'][:100]}")
     return res

@@ -13,6 +13,7 @@ Tasarım notları:
 """
 
 from __future__ import annotations
+from core.jarvis_log import swallowed as _swallowed
 
 import json
 import os
@@ -154,7 +155,7 @@ class StdioMCPClient:
                     except subprocess.TimeoutExpired:
                         self.process.kill()
         except Exception:
-            pass
+            _swallowed()
         finally:
             self.process = None
 
@@ -223,7 +224,7 @@ class MultiMCPManager:
             try:
                 client.close()
             except Exception:
-                pass
+                _swallowed()
 
 
 

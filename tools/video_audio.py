@@ -1,4 +1,5 @@
 """Sistem sesini (WASAPI loopback) yakalar ve konuşmayı yazıya çevirir: videoyu 'duymak' için."""
+from core.jarvis_log import swallowed as _swallowed
 import io
 import threading
 import wave
@@ -85,7 +86,7 @@ class LoopbackRecorder:
                         from perception.audio_ring import RING
                         RING.push(out)  # Omni-Watch: son ~3 dk sabit boyutlu halka (yalnız RAM)
                     except Exception:
-                        pass
+                        _swallowed()
                     with self._lock:
                         self._chunks.append(out)
                         self._samples += len(out)

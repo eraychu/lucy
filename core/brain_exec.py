@@ -362,7 +362,7 @@ class ToolExecutorMixin:
                 if not state_manager.can("screen_comment"):
                     return "Eray şu an ekran yorumlarını kapattı. Önce 'yorum yapabilirsin' demeli."
             except Exception:
-                pass
+                _swallowed()
             from tools.video import build_commentary_payload
             interval = float(arguments.get("interval_minutes") or 3.5)
             interval = max(1.0, min(30.0, interval))

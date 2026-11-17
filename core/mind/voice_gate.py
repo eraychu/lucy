@@ -13,6 +13,7 @@ Modüller kendi zamanlama/meşguliyet kurallarını (aralık, sohbet kilidi) kor
 VoiceGate ortak olanı yapar: sessizlik, tekrar yasağı, kayıt.
 """
 from __future__ import annotations
+from core.jarvis_log import swallowed as _swallowed
 
 import re
 import threading
@@ -102,7 +103,7 @@ def remember(text: str, source: str = "chat") -> None:
 
         bus.publish(bus.LUCY_SPOKE, text=t, source=source)
     except Exception:
-        pass
+        _swallowed()
 
 
 def recent_log(n: int = 15) -> list[dict]:

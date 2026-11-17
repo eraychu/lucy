@@ -1249,7 +1249,7 @@ class DesktopPetWindow(QMainWindow):
             self._js("window.__setCursor && window.__setCursor("
                      f"{nx:.4f},{ny:.4f},{'true' if pressed else 'false'},{'true' if inside else 'false'});")
         except Exception:
-            pass
+            _swallowed()
 
 
 if __name__ == "__main__":

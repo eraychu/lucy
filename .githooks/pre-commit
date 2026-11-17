@@ -1,0 +1,11 @@
+#!/bin/sh
+# Lucy pre-commit: lint kapısı + dişli + hızlı çekirdek testler (~20 sn).
+# Kurulum (bir kez): git config core.hooksPath .githooks
+# Acil atlama: git commit --no-verify  (sonra MUTLAKA: python tools/lint.py && python tests/run_all.py)
+export PYTHONIOENCODING=utf-8
+PY=python
+command -v py >/dev/null 2>&1 && PY="py -3.12"
+echo "[pre-commit] lint..."
+$PY tools/lint.py --fast || { echo "[pre-commit] LINT BAŞARISIZ — commit durduruldu"; exit 1; }
+echo "[pre-commit] hızlı testler..."
+$PY tests/run_all.py --quick || { echo "[pre-commit] TEST BAŞARISIZ — commit durduruldu"; exit 1; }

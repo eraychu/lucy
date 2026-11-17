@@ -18,6 +18,7 @@ Yeni özellik eklerken bu 5 soruya cevap verilir: ne okur, ne yazar, hangi
 bayrağın arkasında, hangi olayları yayınlar/dinler, nasıl kapatılır.
 """
 from __future__ import annotations
+from core.jarvis_log import swallowed as _swallowed
 
 import os
 import threading
@@ -93,7 +94,7 @@ def load_builtin() -> list[str]:
             importlib.import_module(name)
             loaded.append(name)
         except Exception:
-            pass
+            _swallowed()
     return loaded
 
 
@@ -105,4 +106,4 @@ def shutdown_all() -> None:
             try:
                 m.shutdown()
             except Exception:
-                pass
+                _swallowed()

@@ -14,6 +14,7 @@ Kullanım:
     python -m tools.eval --dry      # yalnız vakaları listele
 """
 from __future__ import annotations
+from core.jarvis_log import swallowed as _swallowed
 
 import argparse
 import json
@@ -295,7 +296,7 @@ def main(argv=None) -> int:
     try:
         from core.brain import prompt_version  # noqa: F401 — sürüm etiketi için içe aktarılabilirlik
     except Exception:
-        pass
+        _swallowed()
     report(results, prev)
     if not args.no_save:
         OUT_DIR.mkdir(parents=True, exist_ok=True)

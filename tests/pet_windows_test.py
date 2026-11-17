@@ -31,7 +31,7 @@ def check(name: str, cond: bool, detail: str = "") -> None:
 def main() -> int:
     vs = pw.WindowRect(1, "Visual Studio Code", 500, 200, 1500, 900)
     chrome = pw.WindowRect(2, "Chrome", 100, 400, 900, 1000)
-    small = pw.WindowRect(3, "Küçük", 520, 201, 620, 260)
+    pw.WindowRect(3, "Küçük", 520, 201, 620, 260)
 
     # 1) Üst kenar pet tabanına yakın → seçilir
     r = pw.pick_ledge([vs, chrome], 600, 900, 265)

@@ -1,7 +1,9 @@
 """Birlikte video izleme: sistem sesini dinler, yazıya döker, başlık/oynatma bilgisiyle birleştirir."""
+from core.jarvis_log import swallowed as _swallowed
 import re
 import threading
 import time
+from typing import Any
 from collections import deque
 
 from core.jarvis_log import get_logger
@@ -68,7 +70,7 @@ def _vision_worker(stop):
             if not state_manager.can("watch"):
                 continue
         except Exception:
-            pass
+            _swallowed()
         try:
             if not preferences.get("watch.vision_frames", True):
                 continue
@@ -77,7 +79,7 @@ def _vision_worker(stop):
                 if metrics.economy_mode():
                     continue
             except Exception:
-                pass
+                _swallowed()
             rec = _state.get("recorder")
             level = float(getattr(rec, "level", 0.0) or 0.0) if rec is not None else 0.0
             if level < 0.002:
@@ -116,7 +118,7 @@ def _vision_worker(stop):
                 from core import metrics
                 metrics.count("vision_cagri", 1)
             except Exception:
-                pass
+                _swallowed()
             try:
                 from core import bus, modules
                 modules.load_builtin()
@@ -125,7 +127,7 @@ def _vision_worker(stop):
                             media=_cached_media(), heard=heard, spike=spike,
                             self_window=_own_window_active())
             except Exception:
-                pass
+                _swallowed()
         except Exception as exc:
             _vision["error"] = f"{type(exc).__name__}: {exc}"[:120]
 
@@ -174,7 +176,7 @@ def _mask_own_windows(img, mon) -> None:
                 draw.rectangle([max(0, x1), max(0, y1), min(img.width, x2), min(img.height, y2)],
                                fill=(0, 0, 0))
     except Exception:
-        pass
+        _swallowed()
 
 
 def _grab_screen(max_width: int = 640):
@@ -287,7 +289,7 @@ def start_listening(existing_recorder=None) -> str:
         import jarvis_bridge
         jarvis_bridge.send_status("Videoyu birlikte izliyorum")
     except Exception:
-        pass
+        _swallowed()
     return "Video sesini dinlemeye başladım."
 
 
@@ -304,7 +306,7 @@ def is_listening() -> bool:
     return bool(th and th.is_alive())
 
 
-_auto = {"thread": None, "stop": threading.Event(), "recorder": None}
+_auto: dict[str, Any] = {"thread": None, "stop": threading.Event(), "recorder": None}
 
 
 def start_auto_watch() -> str:
@@ -320,7 +322,7 @@ def start_auto_watch() -> str:
         if not state_manager.can("watch"):
             return "otomatik izleme kapalı (durum kilidi)"
     except Exception:
-        pass
+        _swallowed()
     if not preferences.get("watch.auto_start", True):
         return "otomatik izleme kapalı"
     try:
@@ -328,7 +330,7 @@ def start_auto_watch() -> str:
         if omni_watch.status().get("running"):
             return "Omni-Watch açık: izleme onun içinde (ayrı otomatik izleme başlatılmadı)"
     except Exception:
-        pass
+        _swallowed()
     th = _auto.get("thread")
     if th is not None and th.is_alive():
         return "otomatik izleme zaten açık"
@@ -363,7 +365,7 @@ def start_auto_watch() -> str:
         try:
             rec.stop()
         except Exception:
-            pass
+            _swallowed()
         _auto["recorder"] = None
         log.info("oto-izleme durdu")
 

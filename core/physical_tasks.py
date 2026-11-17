@@ -8,6 +8,7 @@ Akış:
   4. Sonuç `character_state.json` + `logs/system.log`'a yazılır.
 """
 from __future__ import annotations
+from core.jarvis_log import swallowed as _swallowed
 
 
 def _log(level: str, msg: str) -> None:
@@ -15,7 +16,7 @@ def _log(level: str, msg: str) -> None:
         from core.system_log import system_log
         system_log(level, "physical", msg)
     except Exception:
-        pass
+        _swallowed()
 
 
 def find_icon(target: str):
@@ -61,7 +62,7 @@ def walk_and_click(target: str, dry_run: bool = False):
         from core import self_state
         self_state.record_task(f"'{found['name']}' simgesine yürüyüp tıklama", ok=(clicked or dry_run))
     except Exception:
-        pass
+        _swallowed()
 
     return {"ok": True, "target": found, "moved": moved, "clicked": clicked, "dry_run": dry_run}
 

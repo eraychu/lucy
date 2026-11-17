@@ -6,6 +6,7 @@ Konuşma sırasında, kullanıcı konuşurken, sohbet kilidi varken ve proaktif
 mod kapalıyken susar.
 """
 from __future__ import annotations
+from core.jarvis_log import swallowed as _swallowed
 
 import threading
 import time
@@ -55,7 +56,7 @@ def _busy() -> bool:
             _state["skipped"] = "state_locked"
             return True
     except Exception:
-        pass
+        _swallowed()
     try:
         from core import watch_react
         if watch_react.is_chat_active():
@@ -66,7 +67,7 @@ def _busy() -> bool:
             _state["skipped"] = "watch_recent"
             return True
     except Exception:
-        pass
+        _swallowed()
     return False
 
 
@@ -92,21 +93,21 @@ def _context() -> str:
         parts.append(f"Ruh hali: {snap.get('label')}")
         parts.append(f"Duruş: {snap.get('pose')}")
     except Exception:
-        pass
+        _swallowed()
     try:
         from core.screen_watcher import get_screen_change_status
         ev = get_screen_change_status() or {}
         if ev.get("changed") and (time.time() - float(ev.get("ts") or 0.0)) < 120:
             parts.append(f"Ekranda son değişim: {ev.get('active_window') or 'bilinmiyor'}")
     except Exception:
-        pass
+        _swallowed()
     try:
         from tools.window_state import foreground_title
         fg = foreground_title()
         if fg and not _own_window_active():
             parts.append(f"Ön plan penceresi: {fg}")
     except Exception:
-        pass
+        _swallowed()
     try:
         from tools import video
         if video.is_listening():
@@ -114,7 +115,7 @@ def _context() -> str:
             if desc:
                 parts.append(f"İzlenen sahne: {desc}")
     except Exception:
-        pass
+        _swallowed()
     if _own_window_active():
         parts.append("Ön planda kendi penceren var; bunu sahne sanma.")
     return "\n".join(parts)
@@ -133,7 +134,7 @@ def note_screen_change(ev=None) -> None:
         if "jarvis" in active or _own_window_active():
             return  # kendi penceremizin hareketi sahne değişimi sayılmasın
     except Exception:
-        pass
+        _swallowed()
     with _lock:
         _state["last_screen"] = time.monotonic()
         _state["screen_dirty"] = True
@@ -151,7 +152,7 @@ def note_lucy_spoke(text: str = "") -> None:
 
             consciousness.note_line(str(text))
         except Exception:
-            pass
+            _swallowed()
 
 
 def recent_lines(limit: int = 8) -> list[str]:
@@ -227,7 +228,7 @@ def speak(intent: str = "inner_monologue", extra: str = "") -> bool:
         import jarvis_bridge
         jarvis_bridge.send_chat("assistant", text)
     except Exception:
-        pass
+        _swallowed()
     with _lock:
         _state["spoken"] = int(_state.get("spoken") or 0) + 1
         _state["skipped"] = ""
@@ -243,7 +244,7 @@ def tick() -> str:
         from core.mind import initiative
         initiative.tick()
     except Exception:
-        pass
+        _swallowed()
     now = time.monotonic()
     if _busy():
         return ""
@@ -277,7 +278,7 @@ def start(speaker=None, listener=None, brain=None) -> None:
             from core.mind import initiative
             initiative.register(speak=speak)
         except Exception:
-            pass
+            _swallowed()
         _state["stop"] = threading.Event()
         _state["thread"] = threading.Thread(target=_loop, daemon=True)
         _state["thread"].start()

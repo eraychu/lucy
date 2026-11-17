@@ -12,6 +12,7 @@ Router yalnız `fast_lane` emin olamadığında ("unknown"/"command") çağrıl�
 bellek bağlamı onunla paralel hazırlanır.
 """
 from __future__ import annotations
+from core.jarvis_log import swallowed as _swallowed
 
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -106,7 +107,7 @@ def plan_turn(
                 route_info = {**route_info, "needs_tools": True}
                 notes.append("bekleyen iş varken yönetim isteği")
         except Exception:
-            pass
+            _swallowed()
     return TurnPlan(lane=lane, route_info=route_info, classified=classified,
                     used_router=used_router, secs=time.monotonic() - t0,
                     memory_context=memory, notes=tuple(notes))

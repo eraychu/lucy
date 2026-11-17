@@ -16,6 +16,8 @@ Sesli komutlar ("zıpla", "dans et") bu süzgeçten geçmez (main → jarvis_bri
 """
 from __future__ import annotations
 
+from typing import Any
+
 import re
 import threading
 import time
@@ -58,7 +60,7 @@ MIN_GAP_SEC = 20.0
 DRAMATIC_GAP_SEC = 600.0
 
 _LOCK = threading.Lock()
-_state = {"last_at": 0.0, "last": "", "dramatic_at": 0.0}
+_state: dict[str, Any] = {"last_at": 0.0, "last": "", "dramatic_at": 0.0}
 
 
 def _mood_emotion() -> str:

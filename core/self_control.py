@@ -6,6 +6,7 @@ bozuyordu. Bu modül kısa komutları regex ile tanır, `state_manager`'a yazar 
 pencereye poz komutu gönderir. LLM'e yalnızca burada karşılanmayan niyetler kalır.
 """
 from __future__ import annotations
+from core.jarvis_log import swallowed as _swallowed
 
 import re
 
@@ -140,12 +141,12 @@ def _sync_pose(pose: str | None, source: str = "user", reason: str = "") -> None
         if pose:
             posture.request(str(pose), source, reason or "öz-denetim kuralı")
     except Exception:
-        pass
+        _swallowed()
     try:
         import jarvis_bridge
         jarvis_bridge.send_lucy_state(st)
     except Exception:
-        pass
+        _swallowed()
 
 
 def apply(text: str, source: str = "user") -> dict | None:
@@ -174,14 +175,14 @@ def apply(text: str, source: str = "user") -> dict | None:
             else:
                 initiative.restrain(0.9 if kind == "quiet" else 0.8, f"kullanıcı: {str(text)[:40]}")
         except Exception:
-            pass
+            _swallowed()
         return {"reply": ack_for(kind), "kind": kind, "state": state_manager.get()}
     if kind == "clear":
         try:
             from core.mind import initiative
             initiative.release("kural temizlendi")
         except Exception:
-            pass
+            _swallowed()
         st = state_manager.clear_override(reset_pose=True)
     else:
         st = state_manager.apply_rule(
@@ -198,7 +199,7 @@ def apply(text: str, source: str = "user") -> dict | None:
             from tools import video
             video.start_auto_watch()
         except Exception:
-            pass
+            _swallowed()
     return {"reply": ack_for(kind), "kind": kind, "state": st}
 
 

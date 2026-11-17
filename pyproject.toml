@@ -1,0 +1,32 @@
+# Lucy (Jarvis) — proje meta + geliştirme araçları.
+# Uygulama paket olarak kurulmaz; bu dosya Python sürümünü ve lint/tip denetimini tek yerde tanımlar.
+# Kontrol: `python tools/lint.py` (pre-commit kancası da bunu çalıştırır).
+
+[project]
+name = "lucy-jarvis"
+version = "0.8.0"
+description = "Windows masaüstünde yaşayan VRM tabanlı otonom AI companion"
+# Çalışan ortam SİSTEM Python 3.12 (PySide6/pyaudiowpatch orada kurulu). .venv eksik bir eski ortam.
+requires-python = ">=3.12,<3.13"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+extend-exclude = [".kilo", "data", "logs", "model", "backups", "frontend", "tools/generated", "node_modules"]
+
+[tool.ruff.lint]
+# KAPI (temiz olmak ZORUNDA): sözdizimi, tanımsız ad, kullanılmayan değişken, yer tutucusuz f-string,
+# yeniden tanımlanan ad. Mevcut kod bu kurallarda temiz (Faz 8 / Dalga 5).
+select = ["E9", "F63", "F7", "F82", "F541", "F811", "F841"]
+
+# RAPOR (henüz kapı değil, `python tools/lint.py --report`): F401 kullanılmayan import,
+# BLE001 geniş except, S110 except-pass. Sayılar `tools/lint.py` içindeki tavanları aşmamalı;
+# yeni kod bunları artırırsa lint düşer (dişli: yalnız azalabilir).
+
+[tool.mypy]
+python_version = "3.12"
+explicit_package_bases = true
+ignore_missing_imports = true
+follow_imports = "silent"
+warn_unused_ignores = true
+# Kademeli: yalnız yeni/temiz modüller denetlenir; liste `tools/lint.py` MYPY_TARGETS'ta.

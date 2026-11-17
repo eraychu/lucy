@@ -17,6 +17,7 @@ Akış:
 Frontend hiçbir poz kararı vermez; yalnız bu olayları/komutları çizer.
 """
 from __future__ import annotations
+from core.jarvis_log import swallowed as _swallowed
 
 from typing import Callable
 
@@ -61,7 +62,7 @@ def _trace(d: Decision, origin: str, reason: str) -> None:
         pose_trace.trace(f"{origin}:{d.source}", d.old, d.requested, d.reason if not reason else
                          f"{reason} ({d.reason})", ignored=not d.accepted)
     except Exception:
-        pass
+        _swallowed()
 
 
 def gate(pose: str, source: str, reason: str = "") -> Decision:
@@ -75,7 +76,7 @@ def gate(pose: str, source: str, reason: str = "") -> Decision:
 
             bus.publish(bus.POSTURE_CHANGED, old=d.old, new=d.new, source=d.source)
         except Exception:
-            pass
+            _swallowed()
     return d
 
 
@@ -92,13 +93,13 @@ def request(pose: str, source: str, reason: str = "") -> Decision | None:
             _applier({"op": "pose", "pose": pose, "source": src, "reason": str(reason or "")})
             return None
         except Exception:
-            pass
+            _swallowed()
     d = gate(pose, src, reason)
     if d.changed and _broadcaster is not None:
         try:
             _broadcaster({"type": "posture", "base": d.new, "source": src})
         except Exception:
-            pass
+            _swallowed()
     return d
 
 

@@ -77,7 +77,7 @@ def test_initiative_trigger_driven() -> None:
                roam=lambda: calls.append("roam") or True, fidget=lambda: calls.append("fidget") or True)
     ctxs = iter([_ctx("geziniyor"), _ctx("geziniyor"), _ctx("boşta")])
     with patch.object(I, "sense", lambda: next(ctxs)), patch.object(I, "boredom", lambda now=None: 0.3):
-        first = I.tick()
+        I.tick()
         second = I.tick()   # tetik yok → hiçbir şey
         third = I.tick()    # etkinlik değişti → karar
     check("tetik yokken davranış yok (zamanlayıcı yok)", second == "", str(calls))

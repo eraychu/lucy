@@ -64,7 +64,7 @@ def main() -> int:
         print(f"  geri:  h={rows[-1][0]} y={rows[-1][1]} depth={rows[-1][2]} dir={rows[-1][3]}")
     far = rows[-1]
 
-    bottom = win._bottom_y() + win.height()
+    win._bottom_y() + win.height()
     ok_near = near[0] == 549 and near[2] > 1.2
     ok_far = far[0] == 387 and far[2] < 0.88
     ok_bottom = all(h + y == rows[0][0] + rows[0][1] for h, y, _, _ in rows)

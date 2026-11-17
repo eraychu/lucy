@@ -8,6 +8,7 @@ Ekrandaki sahne değiştiğinde Lucy kısa bir yorum yapar — ama spam yapmaz:
 
 Ses çıkışı `set_handler()` ile dışarıdan bağlanır (main.py -> speaker.speak).
 """
+from core.jarvis_log import swallowed as _swallowed
 import re
 import threading
 import time
@@ -51,7 +52,7 @@ def _note_scene(scene: str) -> None:
         try:
             _state["seen_descs"].append(scene)
         except Exception:
-            pass
+            _swallowed()
 
 
 def _scene_seen(scene: str) -> bool:
@@ -120,13 +121,13 @@ def _busy() -> bool:
         if lucy_speaking():
             return True
     except Exception:
-        pass
+        _swallowed()
     try:
         from core import metrics
         if metrics.economy_mode():
             return True
     except Exception:
-        pass
+        _swallowed()
     return False
 
 
@@ -249,7 +250,7 @@ def maybe_react(scene: str, prev: str = "", diff: float = 0.0, media: str = "",
         from core import agent_events
         agent_events.emit("watch_reaction", scene=scene[:200], line=line, diff=round(float(diff or 0), 3))
     except Exception:
-        pass
+        _swallowed()
     log.info(f"kendiliğinden yorum: {line}")
     return line
 

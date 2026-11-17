@@ -7,6 +7,7 @@ Amaç: normal sohbeti ve fiziksel etkileşimleri ağır ajan katmanlarından
 mutasyonu yapmaz, veto hakkı tüketmez.
 """
 from __future__ import annotations
+from core.jarvis_log import swallowed as _swallowed
 
 import re
 
@@ -67,7 +68,7 @@ def classify(text: str) -> str:
         if veto_gate.classify(clean) == "command":
             return "command"
     except Exception:
-        pass
+        _swallowed()
 
     if ACTION_HINT_RE.search(clean) or SCHEDULE_RE.search(clean) or SCHEDULE_RE.search(folded):
         return "command"

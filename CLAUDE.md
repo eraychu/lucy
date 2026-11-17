@@ -17,6 +17,7 @@ Python backend + Three.js/VRM frontend + Qt şeffaf pencere.
 1. `AI_HANDOFF.md` dosyasını güncelle.
 2. Hangi dosyaları değiştirdiğini, sıradaki adımı yaz.
 3. Testleri çalıştırmayı unutma: `python tests/run_all.py`
+4. Lint: `python tools/lint.py` (commit kancası da çalıştırır; dişli tavanlarını yükseltme).
 
 ## Kilo Code ile Eşgüdüm
 Bu projede Kilo Code ile dönüşümlü çalışıyoruz. `AI_HANDOFF.md` ortak hafızamızdır.

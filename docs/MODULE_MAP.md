@@ -25,6 +25,9 @@
 | Bellek geri çağırma (Türkçe kök `stem_tr`, arka plan embedding senkronu, devam sorusu bağlamı) | `memory/retrieval.py` |
 | Saklama süresi + "her şeyi unut" (iki adımlı onay) | `memory/retention.py` (komut: `core/self_control.apply` başında) |
 | **Değerlendirme seti** (çevrimdışı: hitap/etkinlik/bellek/unutma; `--live`: görev/bellek kullanımı/üslup hakemi) | `tools/eval.py` → `logs/eval/` |
+| Lint kapısı + dişli (tavanlar yalnız aşağı) + mypy hedefleri | `tools/lint.py`, `pyproject.toml` |
+| Bağımlılık kilidi üret/denetle | `tools/freeze_deps.py` → `requirements.lock` |
+| pre-commit kancası (lint + hızlı testler) | `.githooks/pre-commit` (`git config core.hooksPath .githooks`) |
 | Hitap algılama ("Jarvis/Lucy" diye seslenme) | `core/addressee.py` |
 
 ## Zihin (Düşünce & Konuşma)

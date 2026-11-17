@@ -4,6 +4,7 @@ Davranış değiştirmez; yalnız gözlemler. system.log'a `pose_trace` kategori
 ve son 200 kaydı RAM'de tutar (`recent()`), böylece oturma bozulmasının yolu görülür.
 """
 from __future__ import annotations
+from core.jarvis_log import swallowed as _swallowed
 
 import threading
 import time
@@ -35,7 +36,7 @@ def trace(source: str, old, new, reason: str = "", *, ignored: bool = False) -> 
 
         system_log("info", "pose_trace", msg, echo_console=False)
     except Exception:
-        pass
+        _swallowed()
 
 
 def recent(n: int = 50) -> list[dict]:

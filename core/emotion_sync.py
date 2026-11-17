@@ -16,6 +16,7 @@ yoksa veya 350 ms throttle içindeyse hiçbir şey yayınlanmaz (WebSocket trafi
 şişmez). Disk yazımı yoktur — kalıcılık `mood.py`'nin işidir.
 """
 from __future__ import annotations
+from core.jarvis_log import swallowed as _swallowed
 
 import threading
 import time
@@ -96,13 +97,13 @@ def _emit(payload: dict, hold_ms: int = 0) -> None:
         if callable(fn_axes):
             fn_axes(payload)
     except Exception:
-        pass
+        _swallowed()
     try:
         from core import self_state
 
         self_state.record_emotion(str(payload.get("label") or "neutral"))
     except Exception:
-        pass
+        _swallowed()
     # Bağ aşaması evrimi (yeni → arkadaş → yakın → özel): geçişte tek olay.
     try:
         trans = _mood.check_bond_transition()
@@ -119,7 +120,7 @@ def _emit(payload: dict, hold_ms: int = 0) -> None:
                     **trans,
                 })
     except Exception:
-        pass
+        _swallowed()
 
 
 def push(force: bool = False, hold_ms: int = 0, min_interval: float = _MIN_INTERVAL) -> dict | None:

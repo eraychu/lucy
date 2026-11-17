@@ -47,7 +47,7 @@ def _is_busy() -> bool:
         if callable(user) and user():
             return True
     except Exception:
-        pass
+        _swallowed()
     return False
 
 

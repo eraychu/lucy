@@ -8,6 +8,7 @@ Dosya: data/lucy_state.json (atomik yazım). Testler STATE_PATH'i geçici
 dosyaya çevirip reset() çağırır.
 """
 from __future__ import annotations
+from core.jarvis_log import swallowed as _swallowed
 
 import copy
 import json
@@ -128,7 +129,7 @@ def _notify(snapshot: dict) -> None:
         try:
             fn(copy.deepcopy(snapshot))
         except Exception:
-            pass
+            _swallowed()
 
 
 _TRACED_POSE: str | None = None
@@ -149,7 +150,7 @@ def _trace_pose(data: dict) -> None:
         caller = sys._getframe(2).f_code.co_name
         pose_trace.trace("state_manager", old, new, caller)
     except Exception:
-        pass
+        _swallowed()
 
 
 def _save(data: dict, notify: bool = True) -> dict:
@@ -206,7 +207,7 @@ def _clamp_time(value: str, default: str) -> str:
         if 0 <= h <= 23 and 0 <= m <= 59:
             return f"{h:02d}:{m:02d}"
     except Exception:
-        pass
+        _swallowed()
     return default
 
 

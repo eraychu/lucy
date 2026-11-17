@@ -30,13 +30,13 @@ def submit_coroutine(coro):
             try:
                 coro.close()
             except Exception:
-                pass
+                _swallowed()
             return None
     # Loop yok (test/erken açılış): yarım kalan coroutine uyarısını önle.
     try:
         coro.close()
     except Exception:
-        pass
+        _swallowed()
     return None
 
 
@@ -78,7 +78,7 @@ def _remember(key: str, value: str):
         import server
         server.last_state[key] = value
     except Exception:
-        pass
+        _swallowed()
 
 
 def set_state(state: str):
@@ -109,7 +109,7 @@ def set_emotion(emotion: str, hold_ms: int = 0):
         if int(hold_ms or 0) > 0:
             payload["hold"] = int(hold_ms)
     except Exception:
-        pass
+        _swallowed()
     _send(payload)
     try:
         from core import self_state
@@ -133,7 +133,7 @@ def set_blush(level: float, hold_ms: int = 0):
         if int(hold_ms or 0) > 0:
             payload["hold"] = int(hold_ms)
     except Exception:
-        pass
+        _swallowed()
     _send(payload)
 
 
@@ -165,12 +165,12 @@ def send_chat(role: str, text: str):
         import server
         server.remember_chat(role, text)
     except Exception:
-        pass
+        _swallowed()
     try:
         from core import memory_gist
         memory_gist.append_turn(role, text)
     except Exception:
-        pass
+        _swallowed()
     _send({"type": "chat", "role": role, "text": text})
 
 
@@ -241,7 +241,7 @@ def infer_emotion(text: str) -> str:
         if _e and _s >= 0.85:
             return _e
     except Exception:
-        pass
+        _swallowed()
     if any(w in t for w in _SHY):
         return "shy"
     if any(w in t for w in _ANGRY):
@@ -343,4 +343,4 @@ try:
     from core import state_manager as _state_manager
     _state_manager.subscribe(lambda st: _send({"type": "lucy_state", **st}))
 except Exception:
-    pass
+    _swallowed()

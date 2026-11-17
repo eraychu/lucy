@@ -72,7 +72,7 @@ async def _log_http_requests(request: Request, call_next):
             lvl = "warning" if response.status_code >= 400 else "info"
             system_log(lvl, "http", f"{request.method} {path} -> {response.status_code} {ms}ms")
     except Exception:
-        pass
+        _swallowed()
     return response
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -108,7 +108,7 @@ def _apply_touch_async(kind: str, intensity: float) -> None:
                            patience=-0.08 * float(intensity))
             emotion_sync.push()
     except Exception:
-        pass
+        _swallowed()
 
 
 # Tek worker: art arda headpat/poke'da thread çorbası oluşmasın.
@@ -158,7 +158,7 @@ async def api_client_log(request: Request):
             )
             count += 1
         except Exception:
-            pass
+            _swallowed()
     return {"status": "ok", "count": count}
 
 
@@ -247,7 +247,7 @@ async def api_character_state(request: Request):
             if _kind in ("headpat", "poke", "shake", "harsh_shake"):
                 _TOUCH_POOL.submit(_apply_touch_async, _kind, _inten)
     except Exception:
-        pass
+        _swallowed()
     return {"status": "ok"}
 
 
@@ -337,7 +337,7 @@ def lan_addresses():
             if not ip.startswith(("127.", "169.254.")) and ip not in found:
                 found.append(ip)
     except Exception:
-        pass
+        _swallowed()
     try:
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         s.connect(("8.8.8.8", 80))
@@ -346,7 +346,7 @@ def lan_addresses():
         if ip not in found:
             found.insert(0, ip)
     except Exception:
-        pass
+        _swallowed()
     return found
 
 
@@ -411,7 +411,7 @@ async def _emit_interaction(kind: str, region: str = "?", intensity: float = 0.5
         if not state_manager.can("pet"):
             return
     except Exception:
-        pass
+        _swallowed()
     now = time.time()
     if _last_interaction.get("kind") == kind and (now - float(_last_interaction.get("at") or 0.0)) < 0.8:
         return
@@ -430,23 +430,23 @@ async def _emit_interaction(kind: str, region: str = "?", intensity: float = 0.5
             from core import self_state as _ss
             _ss.record_emotion(_emotion)
         except Exception:
-            pass
+            _swallowed()
         try:
             asyncio.get_running_loop().create_task(
                 broadcast({"type": "emotion", "value": _emotion, "hold": 1200})
             )
         except Exception:
-            pass
+            _swallowed()
     try:
         # POST yanıtı yavaş WS istemcisini beklemesin.
         asyncio.get_running_loop().create_task(broadcast({"type": "lucy_event", **payload}))
     except Exception:
-        pass
+        _swallowed()
     if callable(on_interaction):
         try:
             on_interaction(payload)
         except Exception:
-            pass
+            _swallowed()
 
 
 def emit_interaction_threadsafe(kind: str, region: str = "?", intensity: float = 0.5,
@@ -534,11 +534,11 @@ async def api_lucy_mode(request: Request):
         import jarvis_bridge
         jarvis_bridge.send_lucy_state(st)
     except Exception:
-        pass
+        _swallowed()
     try:
         await broadcast({"type": "lucy_state", **st})
     except Exception:
-        pass
+        _swallowed()
     return JSONResponse(st)
 
 
@@ -592,7 +592,7 @@ async def remote_voice(request: Request):
                 _phone_log.info(f"[TELEFON] STT halüsinasyon sayıldı: {text!r}")
                 text = ""
         except Exception:
-            pass
+            _swallowed()
     if not text:
         return {"status": "empty", "text": ""}
     _accept_command(text, "voice")
@@ -627,7 +627,7 @@ async def upload_file(file: UploadFile = File(...), note: str = ""):
                     try:
                         target.unlink(missing_ok=True)
                     except Exception:
-                        pass
+                        _swallowed()
                     return JSONResponse(
                         {"status": "error", "error": f"Dosya çok büyük (üst sınır {MAX_UPLOAD_MB} MB)"},
                         status_code=413,
@@ -644,7 +644,7 @@ async def upload_file(file: UploadFile = File(...), note: str = ""):
     try:
         await broadcast({"type": "chat", "role": "user", "text": bubble_text})
     except Exception:
-        pass
+        _swallowed()
 
     prompt = (
         f"Eray telefondan bir {kind} gönderdi: {target.name} ({size_txt}). "
@@ -661,7 +661,7 @@ async def upload_file(file: UploadFile = File(...), note: str = ""):
         try:
             on_remote_command(prompt)
         except Exception:
-            pass
+            _swallowed()
 
     return JSONResponse(
         {
@@ -693,9 +693,9 @@ async def websocket_endpoint(ws: WebSocket):
         try:
             await ws.send_json({"type": "lucy_state", **state_manager.get()})
         except Exception:
-            pass
+            _swallowed()
     except Exception:
-        pass
+        _swallowed()
     try:
         while True:
             try:

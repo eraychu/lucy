@@ -17,6 +17,7 @@ Kullanım (mevcut kodla uyumlu):
     client = make_client("chat")
     resp = client.chat.completions.create(model="deepseek-chat", messages=[...], tools=[...])
 """
+from core.jarvis_log import swallowed as _swallowed
 import os
 import threading
 import time
@@ -214,7 +215,7 @@ def _record_cost(provider: str, model: str, usage):
         usd = ((pt - hit) * p_in + hit * p_hit + ct * p_out) / 1_000_000
         metrics.record_cost(model, usd)
     except Exception:
-        pass
+        _swallowed()
 
 
 # DeepSeek'te thinking modu VARSAYILAN AÇIK (effort=high) ve `max_tokens` bütçesini CoT yer.
@@ -245,13 +246,13 @@ def _record(slot: _Slot, purpose: str, model: str, t0: float, resp, ok=True, exc
     try:
         metrics.record_call(slot.provider, purpose, secs, ok=ok, key_id=slot.key_id, model=model)
     except Exception:
-        pass
+        _swallowed()
     usage = getattr(resp, "usage", None) if resp is not None else None
     if usage is not None:
         try:
             metrics.record_llm(slot.provider, purpose, usage)
         except Exception:
-            pass
+            _swallowed()
         _record_cost(slot.provider, model, usage)
     log.debug(f"llm {slot.provider}#{slot.key_id} {model} {purpose} {secs:.2f}s ok={ok}")
 

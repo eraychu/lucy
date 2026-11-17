@@ -14,6 +14,7 @@ Erişim:
     self_state.snippet()   # prompt'a eklenecek metin
 """
 from __future__ import annotations
+from core.jarvis_log import swallowed as _swallowed
 
 import atexit
 import json
@@ -73,7 +74,7 @@ def _log(msg: str) -> None:
         from core.system_log import system_log
         system_log("info", "selfstate", msg)
     except Exception:
-        pass
+        _swallowed()
 
 
 def _load_disk() -> dict:
@@ -105,7 +106,7 @@ def _save(data: dict) -> None:
         tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
         tmp.replace(STATE_PATH)
     except Exception:
-        pass
+        _swallowed()
 
 
 def _queue_log(msg: str | None) -> None:
@@ -215,7 +216,7 @@ def _update(mutator, log_msg: str | None = None, flush: bool = False) -> dict:
 
             pose_trace.trace("self_state", _pose_before, _pose_after, log_msg or "")
         except Exception:
-            pass
+            _swallowed()
     _queue_log(log_msg)
     _schedule_flush()
     if flush:
