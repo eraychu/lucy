@@ -364,6 +364,14 @@ def test_watch_react():
 
     lv.generate_live_reaction = fake_gen
     W._cfg = cfg
+    # Gerçek data/lucy_state.json'dan bağımsız: kullanıcı sessiz mod açmış olabilir.
+    from unittest.mock import patch as _patch
+    _iso = [_patch("core.state_manager.can", lambda *a, **k: True),
+            _patch("core.mind.voice_gate._quiet", lambda: False)]
+    for _p in _iso:
+        _p.start()
+    from core import mind as _mind
+    _mind.guard().clear()
     W._state.update(last=0.0, times=__import__("collections").deque(maxlen=64),
                     last_desc="", last_line="", spoken=0, skipped="", styles=0,
                     silent=0, lines=__import__("collections").deque(maxlen=4))
@@ -409,6 +417,8 @@ def test_watch_react():
         W.set_chat_active(False)
         check("sohbet kilidi kalkınca serbest", W.status()["chat_active"] is False)
     finally:
+        for _p in _iso:
+            _p.stop()
         W._cfg = old_cfg
         lv.generate_live_reaction = old_gen
         W.set_handler(None)

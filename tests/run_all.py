@@ -17,6 +17,7 @@ import argparse
 import os
 import socket
 import subprocess
+import tempfile
 import sys
 import time
 from datetime import datetime
@@ -47,6 +48,8 @@ def run_one(path: Path, timeout: int) -> dict:
     env = dict(os.environ)
     env.setdefault("PYTHONIOENCODING", "utf-8")
     env.setdefault("JARVIS_AUDIO_MODE", "headphones")  # etkileşimli soru sormasın
+    # Her test temiz bir davranış durumuyla başlasın (kullanıcının gerçek sessiz modu/kuralı sızmasın).
+    env.setdefault("JARVIS_LUCY_STATE_FILE", str(Path(tempfile.mkdtemp(prefix="jarvis_test_")) / "lucy_state.json"))
     try:
         proc = subprocess.run(
             [sys.executable, str(path)],

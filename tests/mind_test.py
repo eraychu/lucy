@@ -78,8 +78,12 @@ def test_action_ledger() -> None:
         check("defter: doğrulama kaydeder", actions.confirm("wave") and recorded == ["wave"])
         check("defter: bekleyen olmadan doğrulama yok", not actions.confirm("dance") and recorded == ["wave"])
         import time as _t
+        import types
+
+        from core.mind import action_ledger
         actions.pending("jump")
-        with patch("core.mind.action_ledger.time.time", lambda: _t.time() + 999):
+        later = _t.time() + 999
+        with patch.object(action_ledger, "time", types.SimpleNamespace(time=lambda: later)):
             snap = actions.snapshot()
         check("defter: süresi dolan doğrulanmadı sayılır", "jump" in snap["unconfirmed"] and "jump" not in snap["pending"])
 
@@ -97,7 +101,7 @@ def test_snapshot_and_wiring() -> None:
     srcs = {p: (ROOT / p).read_text(encoding="utf-8") for p in
             ("core/watch_react.py", "core/inner_monologue.py", "core/interaction_react.py", "core/brain.py",
              "core/lucy_presence.py", "jarvis_bridge.py")}
-    check("tek filtre: watch_react kendi tekrar kontrolünü yapmıyor", "repeat_line" not in srcs["core/watch_react.py"])
+    check("tek filtre: watch_react kendi tekrar kontrolünü yapmıyor", "_similar(line" not in srcs["core/watch_react.py"])
     check("tek filtre: inner_monologue önek karşılaştırması yok", "text[:60].casefold()" not in srcs["core/inner_monologue.py"])
     check("tek filtre: brain.inner_voice filtre yok", "len(words & old_words)" not in srcs["core/brain.py"])
     check("tek filtre: propose_speech kaldırıldı", "def propose_speech" not in srcs["core/lucy_presence.py"])

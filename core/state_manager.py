@@ -17,7 +17,8 @@ import time
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-STATE_PATH = BASE_DIR / "data" / "lucy_state.json"
+# JARVIS_LUCY_STATE_FILE: testler gerçek kullanıcı modlarından (sessiz mod vb.) yalıtılsın.
+STATE_PATH = Path(os.getenv("JARVIS_LUCY_STATE_FILE") or (BASE_DIR / "data" / "lucy_state.json"))
 
 VALID_POSES = {
     "standing", "walking", "sitting", "ledge_sitting", "lying_side", "sleeping", "sulking",

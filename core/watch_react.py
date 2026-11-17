@@ -235,7 +235,11 @@ def maybe_react(scene: str, prev: str = "", diff: float = 0.0, media: str = "",
     if not res.spoken:
         if res.reason == "sessiz/boş":
             _state["silent"] = int(_state.get("silent") or 0) + 1
-        _state["skipped"] = res.reason or "not_spoken"
+            _state["skipped"] = "silent_tag"
+        elif res.reason.startswith("tekrar"):
+            _state["skipped"] = "repeat_line"
+        else:
+            _state["skipped"] = res.reason or "not_spoken"
         _note_scene(scene)
         return None
     line = res.text
