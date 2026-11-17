@@ -22,6 +22,7 @@ from typing import Callable
 
 from core.posture.machine import (
     BASE_POSTURES,
+    POSTURE_ACTIONS,
     PRIORITY,
     SEATED,
     Decision,
@@ -34,6 +35,7 @@ __all__ = [
     "BASE_POSTURES", "PRIORITY", "SEATED", "Decision", "PostureMachine",
     "get_machine", "reset_machine", "request", "gate", "current", "snapshot",
     "set_locked", "register_applier", "register_broadcaster", "source_from_tag",
+    "POSTURE_ACTIONS", "posture_for_action", "set_overlay",
 ]
 
 _applier: Callable[[dict], object] | None = None
@@ -91,6 +93,16 @@ def request(pose: str, source: str, reason: str = "") -> Decision | None:
         except Exception:
             pass
     return d
+
+
+def posture_for_action(action_id: str) -> str | None:
+    """Aksiyon bir duruş değişimiyse hedef duruşu döndür (`sit` -> `sitting`)."""
+    return POSTURE_ACTIONS.get(str(action_id or "").strip().lower())
+
+
+def set_overlay(overlay: str) -> str:
+    """Üst vücut durumu (konuşma/aksiyon/dinleme). Alt vücudu ASLA değiştirmez."""
+    return get_machine().set_overlay(overlay)
 
 
 def current() -> str:

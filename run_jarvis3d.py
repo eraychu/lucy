@@ -246,7 +246,7 @@ class DesktopPetWindow(QMainWindow):
         self._last_drag_pt = None
         # Pencere kenarına oturma + sürükleme telemetrisi
         self._sitting = None          # {hwnd, title, top, left, right, bottom}
-        self._ledge_drop = 0          # otururken pencere kaydırma miktarı (px, uygulanan)
+        self._ledge_drop = 0          # otururken pencere kaydırma miktarı (px) — TEK kaynak
         self._ledge_last_leave_at = 0.0
         self._ledge_last_hwnd = 0
         self._pose = "standing"
@@ -700,9 +700,6 @@ class DesktopPetWindow(QMainWindow):
         except Exception:
             return 0
 
-    # Geriye dönük uyum: eski test/araçlar bu adı kullanıyor.
-    _ledge_seat_drop = _ledge_seat_drop_px
-
     def _restore_ledge_drop(self) -> None:
         """Oturmadan çıkarken pencereyi eski (ayaklar ledge üstünde) konuma al."""
         drop = int(getattr(self, "_ledge_drop", 0) or 0)
@@ -720,11 +717,7 @@ class DesktopPetWindow(QMainWindow):
         """Pencere üst kenarına otur; görünür title bar + yumuşak takip başlat."""
         try:
             ledge = self._ledge_logical(ledge)
-            # Test/alt sınıf uyumu: metot yoksa aynı formülle hesapla.
-            try:
-                drop = int(self._ledge_seat_drop_px())
-            except AttributeError:
-                drop = int(round(max(0, self.height()) * LEDGE_SIT_DROP_RATIO))
+            drop = int(self._ledge_seat_drop_px())
             fit = pet_windows.follow_ledge(
                 ledge, self.x(), self.width(), self.height(),
                 min_overlap=LEDGE_MIN_OVERLAP, screen_bounds=self._screen_bounds_logical(),
@@ -749,7 +742,6 @@ class DesktopPetWindow(QMainWindow):
                 "hwnd": int(ledge.hwnd), "title": str(ledge.title),
                 "top": int(ledge.top), "left": int(ledge.left),
                 "right": int(ledge.right), "bottom": int(ledge.bottom),
-                "drop": int(fit.get("drop") or 0),
                 "last_poll": now,
             }
             self._ledge_last_poll = now
@@ -838,14 +830,12 @@ class DesktopPetWindow(QMainWindow):
             self._fall_from_ledge(f"window_teleport jump={jump}")
             return True
 
-        seat_drop = (int(old["drop"]) if "drop" in old
-                     else int(getattr(self, "_ledge_drop", 0) or self._ledge_seat_drop_px()))
         fit = pet_windows.follow_ledge(
             r, self.x(), self.width(), self.height(),
             min_overlap=LEDGE_MIN_OVERLAP, screen_bounds=self._screen_bounds_logical(),
             # Başlangıçta uygulanan (ekran altı kırpılmış) drop'u kullan; yeniden
             # hesaplama hedefi kaydırıp oturma titremesi üretmesin.
-            seat_drop=seat_drop,
+            seat_drop=int(self._ledge_drop),
         )
         if not fit.get("ok"):
             reason = str(fit.get("reason") or "?")

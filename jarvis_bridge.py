@@ -86,6 +86,11 @@ def set_state(state: str):
     _remember("state", state)
     _send({"type": "state", "value": state})
     try:
+        from core import posture
+        posture.set_overlay(str(state))  # üst vücut; alt vücut değişmez
+    except Exception:
+        _swallowed()
+    try:
         from core import self_state
         self_state.record_state(str(state))
     except Exception:
@@ -180,10 +185,24 @@ def send_lucy_state(state: dict):
         _send({"type": "lucy_state", **state})
 
 
-def send_action(action_id: str, params: dict | None = None):
-    """Avatara aksiyon komutu gönderir (git/dön/takla/zıplama/dans...)."""
+def send_action(action_id: str, params: dict | None = None, source: str = "auto"):
+    """Avatara aksiyon komutu gönderir (git/dön/takla/zıplama/dans...).
+
+    Duruş değiştiren aksiyonlar (otur/yat/kalk/küs) klip olarak gönderilmez;
+    duruş otoritesine (PostureMachine) istek olarak gider. `source`: sesli
+    kullanıcı komutu için "user", LLM direktifi için "rule".
+    """
     if not action_id:
         return
+    try:
+        from core import posture
+        target = posture.posture_for_action(action_id)
+        if target:
+            posture.request(target, source, f"aksiyon:{action_id}")
+            return
+        posture.set_overlay("acting")
+    except Exception:
+        _swallowed()
     _send({"type": "action", "id": str(action_id), "params": params or {}})
     try:
         from core import self_state

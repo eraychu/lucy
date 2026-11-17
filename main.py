@@ -1360,7 +1360,7 @@ def run_voice_mode(jarvis):
                 if _act:
                     try:
                         import jarvis_bridge as _jb
-                        _jb.send_action(_act["id"], _act.get("params") or {})
+                        _jb.send_action(_act["id"], _act.get("params") or {}, source="user")
                     except Exception:
                         _swallowed()
                     _bridge_state("acting")

@@ -843,7 +843,7 @@ def _wrap_directives(on_sentence):
             if emotion:
                 jarvis_bridge.set_emotion(str(emotion), hold_ms=6000)
             if action:
-                jarvis_bridge.send_action(str(action), {})
+                jarvis_bridge.send_action(str(action), {}, source="rule")
         except Exception:
             _swallowed()
         if clean:

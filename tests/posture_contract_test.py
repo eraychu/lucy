@@ -42,7 +42,8 @@ def main() -> int:
     check("physics: ledge_sitting posture", "'ledge_sitting'" in physics)
     check("physics: posture landing kapalı", "!POSTURE_POSES.has(this.pose)" in physics)
     check("runner: 20 px histerezis", "LEDGE_HYSTERESIS_PX = 20" in runner)
-    check("runner: drop uygulanan değer", "seat_drop=seat_drop" in runner and "int(old[\"drop\"])" in runner)
+    check("runner: takip tek drop alanını kullanır", "seat_drop=int(self._ledge_drop)" in runner)
+    check("runner: _sitting içinde kopya drop yok", '"drop": int(fit' not in runner)
     check("runner: seat drop px metodu", "_ledge_seat_drop_px" in runner)
 
     print("\n".join(RESULTS))

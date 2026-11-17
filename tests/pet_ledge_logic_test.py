@@ -96,6 +96,7 @@ class StubPet:
     def _js(self, code): self.js.append(code)
     def _ledge_logical(self, r): return r
     def _screen_bounds_logical(self): return rj._virtual_bounds()
+    def _ledge_seat_drop_px(self): return rj.DesktopPetWindow._ledge_seat_drop_px(self)
 
 
 def bind(pet, name):
@@ -116,14 +117,13 @@ def main() -> int:
         pet = StubPet()
         pet._sit_on_ledge = bind(pet, "_sit_on_ledge")
         pet._leave_ledge = bind(pet, "_leave_ledge")
-        pet._ledge_seat_drop = bind(pet, "_ledge_seat_drop")
         pet._restore_ledge_drop = bind(pet, "_restore_ledge_drop")
         pet._start_drop = bind(pet, "_start_drop")
         pet._fall_from_ledge = bind(pet, "_fall_from_ledge")
         start_drop = pet._start_drop
         sit_tick = bind(pet, "_tick_sitting")
 
-        drop = pet._ledge_seat_drop()
+        drop = pet._ledge_seat_drop_px()
         check("seat drop: %29 / 450 px", drop == 130, str(drop))
 
         # 1) Bırakınca yakın pencere üst kenarına otur (kalça = ledge hizası)
@@ -221,7 +221,7 @@ def main() -> int:
 
         # 9b) Kenarda otururken otomatik/kural istekleri Lucy'yi kaldıramaz
         posture.reset_machine().base = "ledge_sitting"
-        pet4._sitting = {"hwnd": 1, "title": "x", "top": 0, "drop": 0}
+        pet4._sitting = {"hwnd": 1, "title": "x", "top": 0}
         pet4.pose = pet4._pose = "ledge_sitting"
         for src, want in (("auto", "standing"), ("rule", "sitting"), ("rule", "standing")):
             pet4._handle_cmd({"op": "pose", "pose": want, "source": src})

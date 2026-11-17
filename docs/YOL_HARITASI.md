@@ -90,10 +90,13 @@ Konuşma, jest ve `lucy_state standing` korumalı. Baseline: 22/23 (`agents_test
 - [x] Okuyucular otoriteden: `consciousness` (LLM bilinç bloğu), `interaction_react`.
 - [x] `_sit_on_ledge` artık `self_state`'e de `ledge_sitting` yazıyor.
 - [x] Faz 0 kenar senaryosu yeşil (`pet_visual_test`), kabuk kenar kararları `pet_ledge_logic_test`'te.
-- [ ] Üst vücut (`speaking`/`gesturing`/`headpat`) makinenin UpperOverlay'ine bağlansın (bugün frontend
-      oturuyken zaten yalnız üst vücut klibi oynatıyor; makine overlay'i henüz beslenmiyor).
-- [ ] Ledge drop tek alan + 20 px histerezis (`_ledge_drop` / `_sitting["drop"]` / `_ledge_seat_drop_px`).
-- [ ] `state_manager.pose` yalnız "kural isteği" olarak kalsın; `self_state.pose` makineden türetilsin.
+- [x] UpperOverlay: `set_state` ve aksiyonlar makinenin overlay'ini besler; alt vücuda dokunmaz.
+- [x] Duruş aksiyonları (`sit`, `lie_down`, `sulk`, `sit_to_stand`, `stand_to_sit`) klip değil duruş isteği:
+      `jarvis_bridge.send_action` → `posture.request` (sesli komut=user, LLM direktifi=rule).
+      Oturuyken her aksiyon yalnız üst vücut.
+- [x] Ledge drop tek alan: `self._ledge_drop` (formül `_ledge_seat_drop_px`); 20 px histerezis mevcut.
+- [x] `self_state` LLM özeti duruşu makineden okur; frontend bildirimi pozu yazmaz.
+      `state_manager.pose` yalnız kayıtlı kural isteği (açılışta bir kez otoriteye sorulur).
 - [ ] Kalan `posture_contract_test.py` grep kontrolleri → davranış testleri.
 
 **Çıkış:** Otururken konuşma/dürtme/okşama/mod değiştirme/reload senaryolarında poz kaymıyor.
@@ -180,4 +183,4 @@ Her özellik eklenmeden önce yazılı cevap verir:
   (`python tests/run_all.py`). `pet_visual_test` çalışıyor (Playwright kurulu); kenar senaryosu 5 kontrolle kırmızı.
 - Sıra değişti: PostureMachine artık Faz 1, küçük düzeltmeler + TurnPipeline Faz 2.
 - Faz 1: **PostureMachine devrede** (2026-11-17). Testler 24/25 (yalnız bilinen `agents_test`).
-- Sıradaki: Faz 1 kalanları (UpperOverlay, ledge drop tek alan), sonra Faz 2.
+- Faz 1 tamam (`faz1-tamam`). Sıradaki: Faz 2 — TurnPipeline + kanıtlı küçük düzeltmeler.

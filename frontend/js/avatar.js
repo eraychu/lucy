@@ -440,7 +440,8 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
       return;
     }
     // Otururken tam gövde jesti taban klibi ezmesin: yalnız üst vücut.
-    if (isSeatedPosture() && id !== 'sit_to_stand' && id !== 'stand_to_sit') {
+    // Otururken HER aksiyon yalnız üst vücut (duruş geçişleri backend otoritesinden gelir).
+    if (isSeatedPosture()) {
       const key = ACTION_CLIPS[id];
       const url = key && CLIPS[key];
       if (useClips && url && movement) {

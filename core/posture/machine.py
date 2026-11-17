@@ -29,6 +29,12 @@ OVERLAYS = ("idle", "listening", "thinking", "speaking", "acting", "gesturing", 
 PRIORITY = {"speech": 0, "auto": 1, "rule": 2, "physical": 3, "user": 4}
 
 SEATED = frozenset({"sitting", "ledge_sitting", "lying_side", "sleeping", "sulking"})
+
+# Aslında DURUŞ değiştiren aksiyonlar: klip olarak değil, duruş isteği olarak işlenir.
+POSTURE_ACTIONS = {
+    "sit": "sitting", "stand_to_sit": "sitting", "sit_to_stand": "standing",
+    "lie_down": "lying_side", "sulk": "sulking", "stand": "standing",
+}
 PHYSICAL_FLOW = frozenset({"grabbed", "falling", "landing"})
 LANDING_SEC = 0.9
 

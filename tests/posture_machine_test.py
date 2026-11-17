@@ -103,9 +103,33 @@ def test_landing_settles() -> None:
     check("iniş sonrası otomatik oturma kabul", m.request("sitting", "auto").accepted)
 
 
+def test_actions_and_overlay() -> None:
+    import jarvis_bridge  # sunucuyu yükler; sunucu kendi yayıncısını kaydeder → önce import
+
+    posture.reset_machine()
+    sent: list = []
+    posture.register_applier(None)
+    posture.register_broadcaster(sent.append)
+    check("aksiyon: sit duruş isteğidir", posture.posture_for_action("sit") == "sitting")
+    check("aksiyon: sit_to_stand duruş isteğidir", posture.posture_for_action("sit_to_stand") == "standing")
+    check("aksiyon: wave duruş değil", posture.posture_for_action("wave") is None)
+    jarvis_bridge.send_action("sit", {}, source="user")
+    check("bridge: 'otur' aksiyonu makinede oturttu", posture.current() == "sitting"
+          and sent and sent[-1]["base"] == "sitting")
+    posture.get_machine().base = "ledge_sitting"
+    jarvis_bridge.send_action("sit_to_stand", {}, source="rule")
+    check("bridge: kenarda LLM sit_to_stand kaldıramaz", posture.current() == "ledge_sitting")
+    jarvis_bridge.set_state("speaking")
+    snap = posture.snapshot()
+    check("overlay: konuşma üst vücut, alt vücut aynı", snap["overlay"] == "speaking" and snap["base"] == "ledge_sitting")
+    posture.register_broadcaster(None)
+    posture.reset_machine()
+
+
 def main() -> int:
     for fn in (test_ledge_holds, test_speech_never_moves_base, test_physical_flow,
-               test_lock_and_seated, test_authority_api, test_landing_settles):
+               test_lock_and_seated, test_authority_api, test_landing_settles,
+               test_actions_and_overlay):
         fn()
     print("\n".join(RESULTS))
     if FAILS:

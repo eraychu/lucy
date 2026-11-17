@@ -423,8 +423,6 @@ def record_batch(payload: dict, flush_after: bool = False) -> dict:
             if k in payload]
 
     def _m(d):
-        if payload.get("pose"):
-            d["pose"] = str(payload.get("pose") or "standing")
         sc = payload.get("screen")
         if isinstance(sc, dict):
             d["screen"] = {"x": int(sc.get("x", 0) or 0), "y": int(sc.get("y", 0) or 0)}
@@ -495,6 +493,16 @@ def get() -> dict:
         return _load()
 
 
+def _posture_now(d: dict) -> str:
+    """Duruşun tek kaynağı PostureMachine; buradaki `pose` yalnız kayıt/aynadır."""
+    try:
+        from core import posture
+
+        return posture.current()
+    except Exception:
+        return str(d.get("pose") or "standing")
+
+
 def snippet() -> str:
     """Prompt'a eklenecek gerçek-durum bloğu (kesin dürüstlük kuralıyla)."""
     d = get()
@@ -512,7 +520,7 @@ def snippet() -> str:
         f"- fiziksel hafıza: headpat={phys.get('headpats', 0)}, poke={phys.get('pokes', 0)}, shake={phys.get('shakes', 0)}"
         + (f" | son: {phys.get('last')}" if phys.get("last") else "") + "\n"
         f"- konum: x={pos.get('x', 0)}, y={pos.get('y', 0)}, z={pos.get('z', 0)}\n"
-        f"- duruş: {d.get('pose')} | ekran: x={(d.get('screen') or {}).get('x', 0)}, y={(d.get('screen') or {}).get('y', 0)}\n"
+        f"- duruş: {_posture_now(d)} | ekran: x={(d.get('screen') or {}).get('x', 0)}, y={(d.get('screen') or {}).get('y', 0)}\n"
         + (f"- oturduğu pencere kenarı: {led.get('title')} (top={led.get('top')})\n" if led.get("title") else "")
         + "- son fiziksel temaslar: "
         + ("; ".join(f"{c.get('kind')}:{c.get('region')}@{c.get('ts_ms', '')}" for c in (d.get('last_contacts') or [])[-4:]) or "yok") + "\n"
