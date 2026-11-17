@@ -2,6 +2,8 @@ from core.worker_agent import bind_worker_speaker
 from core.jarvis_log import swallowed as _swallowed
 from core.live_voice import speak_live_event
 from core.addressee import is_for_jarvis, reason_not_for_jarvis
+from core.nervous_system.frontend_bridge import set_state, publish_screen_change, set_chat_hold, send_chat
+from perception.remote_input import pop_remote_command
 import warnings
 warnings.filterwarnings("ignore")
 import os
@@ -19,79 +21,21 @@ from core.router import route_request
 from memory.database import get_history
 from voice.listener import JarvisListener, extract_wake_command
 from voice.speaker import JarvisSpeaker
+from core import config as _config
 
-
-EXIT_PHRASES = (
-    "jarvis kapat",
-    "lucy kapat",
-    "kendini kapat",
-    "programı kapat",
-    "görüşürüz jarvis",
-    "çıkış yap",
-    "sohbeti bitir",
+from mind.command_patterns import (
+    EXIT_PHRASES, SLEEP_PHRASES, BARE_STOP_RE, PAUSE_RE, RESUME_RE, STOP_RE,
 )
-
-SLEEP_PHRASES = (
-    "uyku moduna geç",
-    "beklemeye geç",
-    "şimdilik sus",
-    "uykuya geç",
-    "uyku modu",
+from mind.intent_patterns import (
+    _ACK_RE, _FILLER_RE, _QUESTION_START_RE, _COMMAND_RE,
+    STT_CONFIRM_LOGPROB, _YES_WORDS, _NO_WORDS,
+    _norm, _is_valid_speech, is_ack, is_filler, is_command,
+    stt_needs_confirm,
 )
-
-# Live voice reactions enabled
-
-BARE_STOP_RE = re.compile(r"^(?:tamam\s+)?(?:dur|durdur|sus|kes|iptal|boşver|yeter)[.!?]*$")
-PAUSE_RE = re.compile(r"(?<!\w)(?:bekle|duraklat|bir saniye)(?!\w)")
-RESUME_RE = re.compile(r"(?<!\w)(?:devam|devam et|sürdür|hadi)(?!\w)")
-STOP_RE = re.compile(r"(?<!\w)(?:dur|durdur|iptal|vazgeç|kes|bırak|yeter|boşver|sus)(?!\w)")
-
-
-def _norm(text):
-    return (text or "").replace("İ", "i").replace("I", "ı").casefold().strip()
-
-
-def _is_valid_speech(text: str) -> bool:
-    if not text:
-        return False
-    clean = text.strip()
-    if len(clean) < 3:
-        return False
-    if len(set(clean)) == 1 and len(clean) < 5:
-        return False
-    return True
 
 
 # Eray konuşurken hazır olan bildirimler kaybolmasın diye bekletilir: (konuşulacak_parçalar, hatırlatma_alert_idleri)
 _DEFERRED_SPEECH = []
-
-# Görev sürerken söylenen "tamam/evet" gibi onaylar yeni komut ya da soru değildir.
-_ACK_RE = re.compile(
-    r"^(?:(?:tamam|peki|evet|olur|güzel|süper|anladım|aynen|iyi|ok|okey|hı hı|hmm|hım)[\s,.!?]*)+$"
-)
-# Sadece dolgu sesleri: bunlar komut değil, LLM turu açmaya değmez.
-_FILLER_RE = re.compile(r"^(?:h+m+|h[ıi]m+|ı{2,}|e{2,}|a{2,}|hı\s*hı|m+)[.!?…]*$")
-_QUESTION_START_RE = re.compile(
-    r"^(?:ne|neden|niye|niçin|nasıl|nerede|nereye|nereden|kim|kime|kimin|hangi|kaç|ne zaman|ne kadar|neresi)(?!\w)"
-)
-_COMMAND_RE = re.compile(
-    r"(?<!\w)(?:kapat|kapa|aç|çal|oynat|başlat|git|bul|ara|araştır|yaz|sil|tıkla|göster|getir|indir|kur|"
-    r"çalıştır|gönder|kaydet)"
-    r"(?:ır|ir|ur|ür|ar|er|sana|sene|abilir|ebilir)?"
-    r"(?:\s+(?:mısın|misin|musun|müsün))?(?!\w)"
-)
-
-
-# Whisper'ın ortalama log-olasılığı bu değerin altındaysa (netlik düşük) eylem komutları teyit edilir.
-# Net konuşmada tipik değer -0.1 ... -0.5, bozuk/yabancı sözcüklerde -0.8 ve altıdır.
-from core import config as _config  # noqa: E402
-STT_CONFIRM_LOGPROB = _config.get("stt.confirm_logprob")
-_YES_WORDS = ("evet", "aynen", "doğru", "dogru", "tamam", "olur", "yap", "he")
-_NO_WORDS = ("hayır", "hayir", "yok", "değil", "degil", "yanlış", "yanlis", "boşver", "bosver", "iptal", "vazgeç", "vazgec")
-
-
-def _is_ack(norm_text):
-    return bool(_ACK_RE.match(norm_text.strip()))
 
 
 # Lucy'nin son cümlesi soruysa bu süre içinde gelen "evet/tamam" bir CEVAPTIR.
@@ -116,40 +60,13 @@ def _awaiting_answer(min_id=0, now=None):
         return False
 
 
-def _bridge_state(state):
-    """Avatar durumunu (thinking/watching...) güvenle ayarlar; arayüz yoksa sessizce geçer."""
-    try:
-        import jarvis_bridge
-        jarvis_bridge.set_state(state)
-        # Tur başında ruh hali yüze yansısın (kırgınken düşünürken bile serin dursun).
-        if str(state) == "thinking":
-            try:
-                from core import mood
-                _emo = mood.avatar_emotion()
-                if _emo and _emo != "neutral":
-                    jarvis_bridge.set_emotion(_emo, hold_ms=20000)
-            except Exception:
-                pass
-    except Exception:
-        _swallowed()
 
 
-def _publish_screen_change(ev=None):
-    """Ekran izleyici geri çağrısı → olay yolu (abone: inner_monologue)."""
-    try:
-        from core import bus
-        bus.publish(bus.SCREEN_CHANGED, event=ev)
-    except Exception:
-        _swallowed()
 
 
-def _chat_hold(hold_sec=25.0):
-    """Sohbet kilidi: izleme yorumları bu süre boyunca susar (tur başı/sonu)."""
-    try:
-        from core import bus
-        bus.publish(bus.CHAT_ACTIVE, hold_sec=hold_sec)
-    except Exception:
-        _swallowed()
+
+
+
 
 
 def _veto_check(text):
@@ -200,13 +117,13 @@ def _apply_self_control(text, speaker=None):
     reply = str(res.get("reply") or "").strip()
     if reply:
         print(f"\n[KURAL] {reply}")
-        _bridge_chat("assistant", reply)
+        send_chat("assistant", reply)
         if speaker is not None:
             try:
                 speaker.speak(reply, block=False, interrupt=False)
             except Exception:
                 _swallowed()
-    _chat_hold(15)
+    set_chat_hold(15)
     return True
 
 
@@ -233,45 +150,9 @@ def _speak_worker_notes(speaker, listener, notes):
         _DEFERRED_SPEECH.append(([payload], []))
 
 
-def _bridge_chat(role, text):
-    try:
-        import jarvis_bridge
-        jarvis_bridge.send_chat(role, text)
-    except Exception:
-        _swallowed()
 
 
-def _pop_remote_command():
-    """Telefon/web arayüzünden gelen yazılı komutu alır (yoksa None)."""
-    try:
-        import server
-        item = server.remote_queue.get_nowait()
-        text = (item.get("text") or "").strip() or None
-        if text:
-            server.set_source("phone")  # cevap sesi telefona yönlendirilsin
-        return text
-    except Exception:
-        return None
 
-
-def _stt_needs_confirm(text, conf):
-    """Ses tanıma güveni düşükse VE cümle bir eylem emri gibiyse True (yanlış duyulan komut uygulanmasın)."""
-    if not conf:
-        return False
-    lp = conf.get("avg_logprob")
-    if lp is None:
-        return False
-    nsp = conf.get("no_speech", 0.0) or 0.0
-    low = lp < STT_CONFIRM_LOGPROB or (nsp > 0.35 and lp < STT_CONFIRM_LOGPROB + 0.25)
-    return bool(low and _is_new_command(_norm(text)))
-
-
-def _is_new_command(norm_text):
-    """Görev sürerken araya girilen cümle yeni bir iş isteği mi (soru değil, emir)?"""
-    t = norm_text.strip()
-    if _QUESTION_START_RE.match(t) or re.search(r"(?<!\w)(?:mı|mi|mu|mü)[\s?.!]*$", t):
-        return False
-    return bool(_COMMAND_RE.search(t))
 
 
 
@@ -424,7 +305,7 @@ def _ensure_background_watchers(on_kill=None):
     try:
         from core.screen_watcher import start_screen_watcher
         from core import inner_monologue as _inner
-        start_screen_watcher(on_screen_change=_publish_screen_change)
+        start_screen_watcher(on_screen_change=publish_screen_change)
     except Exception:
         _swallowed()
     try:
@@ -732,7 +613,7 @@ def _bind_watch_reactor(speaker, listener):
             if speaker.speak(text, block=False, interrupt=False) is False:
                 return False
             try:
-                _bridge_state("speaking")
+                set_state("speaking")
             except Exception:
                 _swallowed()
             return True
@@ -750,61 +631,25 @@ def _bind_watch_reactor(speaker, listener):
 
 
 def _bind_interaction_reactor(speaker, listener, jarvis):
-    """Poke/headpat/grab/drop → arka planda LLM iç sesi; 7 sn spam kapısı modülde."""
-    try:
-        from core import interaction_react
-
-        interaction_react.set_brain(jarvis)
-        interaction_react.set_busy_fns(
-            getattr(speaker, "is_speaking", None),
-            getattr(listener, "is_user_speaking", None),
-        )
-
-        def _on_interaction(payload):
-            data = payload or {}
-            kind = str(data.get("trigger") or data.get("kind") or "").strip().lower()
-            if kind.endswith("_ack"):
-                kind = kind[:-4]
-            if not kind:
-                return
-            try:
-                if speaker is None or speaker.is_speaking():
-                    return
-                if listener is not None and listener.is_user_speaking():
-                    return
-            except Exception:
-                return
-
-            def _deliver(text):
-                try:
-                    if not text:
-                        return
-                    speaker.speak(text, block=False, interrupt=False)
-                    try:
-                        import jarvis_bridge
-                        jarvis_bridge.send_chat("assistant", text)
-                    except Exception:
-                        _swallowed()
-                    _chat_hold(8)
-                except Exception:
-                    _swallowed()
-
-            from core import bus
-            bus.publish(bus.PHYSICAL_CONTACT, kind=kind,
-                        region=str(data.get("region") or "?"),
-                        intensity=float(data.get("intensity") or 0.5),
-                        deliver=_deliver)
-
-        return _on_interaction
-    except Exception:
-        _swallowed()
-        return None
+    """Poke/headpat/grab/drop → arka planda LLM iç sesi."""
+    from mind.touch_reflex import set_brain, set_busy_fns, handle_physical_contact
+    
+    set_brain(jarvis)
+    set_busy_fns(
+        getattr(speaker, "is_speaking", None),
+        getattr(listener, "is_user_speaking", None),
+    )
+    
+    def _on_interaction(payload):
+        handle_physical_contact(payload, speaker)
+    
+    return _on_interaction
 
 
 def run_voice_mode(jarvis):
     _log_tts_mode()
     use_headphones = _audio_mode()
-    _chat_hold(15)  # açılış konuşması sırasında izleme yorumu araya girmesin
+    set_chat_hold(15)  # açılış konuşması sırasında izleme yorumu araya girmesin
     # Kulaklıkta yankı yok: araya girme eşiği düşük tutulur, konuşmaya başladığın an Lucy susar.
     barge_mult = 1.5 if use_headphones else 3.0
     # Kulaklıkta önceki dinleme turundan kalan son ~3 sn ses atılmaz; STT/LLM beklerken söylediklerin kaybolmaz.
@@ -817,7 +662,7 @@ def run_voice_mode(jarvis):
     try:
         from core.screen_watcher import start_screen_watcher
         from core import inner_monologue as _inner
-        start_screen_watcher(on_screen_change=_publish_screen_change)
+        start_screen_watcher(on_screen_change=publish_screen_change)
     except Exception:
         _swallowed()
     try:
@@ -881,11 +726,11 @@ def run_voice_mode(jarvis):
         def _on_agent_event(ev):
             kind = ev.get("kind")
             if kind == "critic_started":
-                _bridge_state("thinking")
+                set_state("thinking")
             elif kind == "critic_verdict":
                 if not ev.get("accepted"):
                     print(f"\n[DENETİM] Cevap reddedildi: {str(ev.get('reasons') or '')[:120]}")
-                    _bridge_state("thinking")
+                    set_state("thinking")
                 else:
                     print(f"\n[DENETİM] Cevap onaylandı (puan {ev.get('score')}).")
             elif kind == "observer_verdict":
@@ -895,7 +740,7 @@ def run_voice_mode(jarvis):
                     print(f"\n[GÖZLEMCİ] {etiket}: {str(ev.get('reason') or '')[:110]}")
             elif kind == "recovery_started":
                 print(f"\n[DENETİM] Düzeltme turu {ev.get('attempt')}: {str(ev.get('hint') or '')[:100]}")
-                _bridge_state("thinking")
+                set_state("thinking")
 
         _aev.subscribe(_on_agent_event)
     except Exception:
@@ -1152,7 +997,7 @@ def run_voice_mode(jarvis):
                     speak_live_event(speaker, "Eray durmanı istedi, konuşmayı/işlemi hemen kestin.", "Durdum.", cache_key="stopped")
                     break
                 # Ack/onay ya da başka kişiye hitap varsa resume
-                if _is_ack(norm_i) or not is_for_jarvis(interruption):
+                if is_ack(norm_i) or not is_for_jarvis(interruption):
                     _resume_from_barge()
                     continue
                 # Geniş stop kalıpları da burada değerlendirilmeli
@@ -1181,10 +1026,10 @@ def run_voice_mode(jarvis):
                 pause_event.clear()
                 speak_live_event(speaker, "Eray durmanı istedi, konuşmayı/işlemi hemen kestin.", "Durdum.", cache_key="stopped")
                 break
-            elif _is_ack(norm_i) or not is_for_jarvis(interruption):
+            elif is_ack(norm_i) or not is_for_jarvis(interruption):
                 _resume_from_barge()
                 continue
-            elif _is_new_command(norm_i):
+            elif is_command(norm_i):
                 # "Videoyu kapat" gibi yeni bir iş: sahte durum yanıtı verme, mevcut işi bırakıp yenisini yap.
                 barge_state.clear("durdur/yeni komut")
                 cancel_event.set()
@@ -1311,7 +1156,7 @@ def run_voice_mode(jarvis):
             if active_chat:
                 from_pending = bool(pending_text)
                 heard_conf = None
-                remote_cmd = _pop_remote_command()
+                remote_cmd = pop_remote_command()
                 if remote_cmd and not pending_text:
                     pending_text = remote_cmd
                     from_pending = True
@@ -1352,11 +1197,11 @@ def run_voice_mode(jarvis):
                 if not text or not _is_valid_speech(text):
                     _resume_if_halted()
                     continue
-                _chat_hold(30)  # kullanıcı konuştu: izleme yorumları 30 sn sussun
+                set_chat_hold(30)  # kullanıcı konuştu: izleme yorumları 30 sn sussun
 
                 if not from_pending:
                     print(f"\nERAY (SES) > {text}")
-                    _bridge_chat("user", text)
+                    send_chat("user", text)
                 norm_t = _norm(text)
 
                 # Yalnızca dolgu sesi ("hmm", "ııı", "eee") ise LLM turu açma; boşa konuşup sohbeti bölmesin.
@@ -1393,7 +1238,7 @@ def run_voice_mode(jarvis):
                 # "tamam/evet/peki" bir onaydır: devam eden cevabı yeni bir LLM turuyla kesme.
                 # AMA Lucy az önce soru sorduysa ve konuşmuyorsa bu bir CEVAPTIR → normal tur.
                 answering = (not barge_state.halted) and _awaiting_answer(jarvis._session_min_id)
-                if _is_ack(norm_t) and not answering:
+                if is_ack(norm_t) and not answering:
                     _resume_if_halted()
                     continue
 
@@ -1407,7 +1252,7 @@ def run_voice_mode(jarvis):
                         continue
 
                 # Düşük güvenle duyulmuş bir eylem komutu (ör. İngilizce kelimeli, bozuk cümle) uygulanmadan önce teyit edilir.
-                if not from_pending and _stt_needs_confirm(text, heard_conf):
+                if not from_pending and stt_needs_confirm(text, heard_conf):
                     listener_conf_text[0] = f"avg_logprob={heard_conf.get('avg_logprob')}, no_speech={heard_conf.get('no_speech')}"
                     confirmed = _confirm_heard(text)
                     if confirmed is None:
@@ -1426,7 +1271,7 @@ def run_voice_mode(jarvis):
                         _jb.send_action(_act["id"], _act.get("params") or {}, source="user")
                     except Exception:
                         _swallowed()
-                    _bridge_state("acting")
+                    set_state("acting")
                     if _act.get("ack"):
                         speaker.speak(_act["ack"], block=False)
                     else:
@@ -1440,7 +1285,7 @@ def run_voice_mode(jarvis):
                             )
                         except Exception:
                             _swallowed()
-                    _chat_hold(20)
+                    set_chat_hold(20)
                     continue
 
                 # Faz 2 veto kapısı: yalnız komut isteklerinde. Sohbet fast-lane.
@@ -1451,11 +1296,11 @@ def run_voice_mode(jarvis):
                         _vline = _veto_line()
                         print(f"\n[VETO] JARVIS > {_vline}\n")
                         try:
-                            _bridge_chat("assistant", _vline)
+                            send_chat("assistant", _vline)
                         except Exception:
                             _swallowed()
                         speaker.speak(_vline, block=False)
-                        _chat_hold(15)
+                        set_chat_hold(15)
                         continue
 
                 # Barge-in anında kesilen cümle bilgisi çalma thread'inde biraz sonra hazır olur; şimdi tazele.
@@ -1469,22 +1314,22 @@ def run_voice_mode(jarvis):
                     speaker.speak(ans, block=False)
                     continue
 
-                _bridge_state("thinking")
+                set_state("thinking")
                 answer, already_streamed, next_text = run_task_with_live_voice(text)
                 last_activity = time.monotonic()
                 if next_text:
                     pending_text = next_text
                 if answer:
                     print(f"\nJARVIS > {answer}\n")
-                    _bridge_chat("assistant", answer)
+                    send_chat("assistant", answer)
                     if not already_streamed:
                         _speech = jarvis.summarize_for_speech(answer)
                         # Kullanıcı o anda konuşuyorsa cevabı kaybetme; sonraki turda oku.
                         if _speech and speaker.speak(_speech, block=False) is False:
                             _DEFERRED_SPEECH.append(([_speech], []))
                 if not (speaker.is_speaking() or already_streamed):
-                    _bridge_state("idle")
-                _chat_hold(25)  # cevap bitti: izleme 25 sn daha sussun
+                    set_state("idle")
+                set_chat_hold(25)  # cevap bitti: izleme 25 sn daha sussun
             else:
                 # Uyku modunda bile Lucy bir bildirim okurken sen konuşmaya başlarsan sussun.
                 text = listener.listen_once(

@@ -1,0 +1,218 @@
+# 🤝 AI_HANDOFF — Kilo Code ↔ Claude Desktop Nöbet Değişimi
+
+> Proje: Lucy (Nihai Yaşayan AI Companion)
+> Son güncelleme: 2026-11-17 20:00 TRT (B.4 Claude'a devredildi)
+> Protokol: Bu dosya her kod değişikliğinden sonra güncellenir. Devralan AI (Kilo Code veya Claude Desktop) önce bu dosyayı, ARCHITECTURE.md ve MODULE_MAP.md'yi okur.
+
+---
+
+## 1. 📌 ŞU ANKİ AKTİF FAZ VE DURUM
+
+**Faz 1 — Anatomik Yeniden Yapılandırma: %60 tamam. B.4 Claude'a devredildi.**
+
+- **Phase A (Nervous System)** ✅ TAMAM
+- **Phase B (main.py decouple)** 🔄 KISMİ: B.1 ✅, B.2 ✅, B.3 ✅, **B.4 → Claude'a devredildi** (plan aşağıda)
+- **Phase C (run_jarvis3d.py decouple)** ⏳ Beklemede
+- **Phase D (organ migration: soul/body/action dizinleri)** ⏳ Beklemede.
+- **Phase E (autonomous heartbeat)** ⏳ Beklemede.
+
+---
+
+## 2. ✅ SON TAMAMLANAN İŞLEMLER
+
+### Phase A — Nervous System (TAMAM)
+
+| Kim | İşlem | Detay |
+|:---|:---|:---|
+| Kilo Code | `core/nervous_system/event_bus.py` (14 event) | 7 mevcut + 7 yeni topic (HEARTBEAT_TICK, AUTONOMOUS_IMPULSE, USER_GAZE, AUDIO_SPIKE, BOND_CHANGED, RECONCILIATION, AFFECTION_PULSE) |
+| Kilo Code | `core/bus.py` → import proxy | Tüm mevcut `from core.bus import` çağrıları çalışıyor |
+| Kilo Code | `core/nervous_system/consciousness.py` | `ConsciousnessSnapshot` dataclass (12 alan) + `prompt_block()` + `inner_voice_context()` |
+| Kilo Code | `core/consciousness.py` → import proxy | `snapshot()` dict döner; `note_line()`/`recent_lines()`/`too_similar()` delegate |
+| Kilo Code | `docs/ARCHITECTURE.md` | 7 organ haritası, veri akışı, 14 olay kataloğu, 10 değişmez ilke |
+| Kilo Code | `docs/MODULE_MAP.md` | 7 bölüm, 80+ "X özelliği → dosya" eşlemesi |
+
+### Phase B.1 — Command/Intent Patterns (TAMAM)
+
+| Kim | İşlem | Detay |
+|:---|:---|:---|
+| Kilo Code | `mind/command_patterns.py` | EXIT/SLEEP phrases + BARE_STOP/PAUSE/RESUME/STOP regex'leri |
+| Kilo Code | `mind/intent_patterns.py` | ACK/FILLER/QUESTION/COMMAND detection + `_is_valid_speech` + `stt_needs_confirm` |
+| Kilo Code | `main.py` küçüldü | Pattern tanımları `mind/` modüllerine taşındı (~79 satır çıkarıldı) |
+
+### Phase B.2 — Bridge + Perception (TAMAM)
+
+| Kim | İşlem | Detay |
+|:---|:---|:---|
+| Kilo Code | `core/nervous_system/frontend_bridge.py` | 4 fonksiyon: `set_state`, `publish_screen_change`, `set_chat_hold`, `send_chat` |
+| Kilo Code | `perception/remote_input.py` | `pop_remote_command` — telefon/web komut kuyruğu |
+| Kilo Code | `main.py` küçüldü | ~40 satır çıkarıldı; 5 bridge wrapper kaldırıldı, 22 call site güncellendi |
+
+### Phase B.3 — Touch Reflex (TAMAM)
+
+| Kim | İşlem | Detay |
+|:---|:---|:---|
+| Kilo Code | `mind/touch_reflex.py` | `handle_physical_contact` + `set_brain` + `set_busy_fns` |
+| Kilo Code | `main.py` küçüldü | `_bind_interaction_reactor`: 50 satır → 14 satır thin wrapper |
+
+### Phase B.4 — Dialog Loop Extraction (DEVREDİLDİ — Claude'a)
+
+| Kim | İşlem | Detay |
+|:---|:---|:---|
+| Kilo Code | `mind/dialog_utils.py` ⚠️ ORPHAN | `log_tts_mode`, `audio_mode`, `ensure_background_watchers` — **main.py tarafından import edilmiyor.** Circular import düzeltildi (`from main` → `from core.jealousy_guard`). **SİL.** |
+| Kilo Code | `mind/answer_detector.py` ⚠️ ORPHAN | `awaiting_answer`, `ANSWER_WINDOW_SEC` — **main.py tarafından import edilmiyor.** **SİL.** |
+| Kilo Code | `mind/dialog_loop.py` ❌ | **HİÇ OLUŞTURULMADI.** Asıl iş burada. |
+| Kilo Code | main.py 1416 satır | `run_voice_mode` (649-1377), `run_text_mode` (320-538) ve 10+ yardımcı fonksiyon hâlâ main.py içinde. |
+
+### Altyapı / Dosyalar
+
+| Kim | İşlem | Detay |
+|:---|:---|:---|
+| Kilo Code | `AI_HANDOFF.md` | Bu dosya — 6 bölüm |
+| Kilo Code | `CLAUDE.md` | Claude Desktop bağlam dosyası |
+| Kilo Code | `.kilo/rules/handoff-protocol.md` | Kilo Code kural dosyası |
+| Kilo Code | `.clineignore` silindi | Kullanılmayan Cline dosyası |
+| Kilo Code | `.cursor/rules/` temizlendi | Eski cursor kuralları |
+
+---
+
+## 3. 🚧 YARIM KALAN / SIRADAKİ İŞ
+
+### ⚠️ B.4 — Dialog Loop Extraction (Claude'a devredildi)
+
+**main.py şu anda 1416 satır** (orijinal ~1571, ~155 satır B.1-B.3 ile çıkarıldı).
+
+#### B.4 ÖNCESİ TEMİZLİK (çift kopyalar):
+- `mind/dialog_utils.py`: `log_tts_mode`, `audio_mode`, `ensure_background_watchers` var → **main.py hiç import etmiyor (orphan).**
+- `mind/answer_detector.py`: `awaiting_answer`, `ANSWER_WINDOW_SEC` var → **main.py hiç import etmiyor (orphan).**
+- **Bu iki dosyayı SIL.** Yeniden yazılacak.
+
+#### ADIM 1: `mind/dialog_loop.py` oluştur.
+Aşağıdaki tüm import'ları `main.py:1-34`'ten kopyala + `_DEFERRED_SPEECH` listesini (line 38) TAŞI:
+
+```python
+# main.py → mind/dialog_loop.py taşınacak import'lar:
+from core.worker_agent import bind_worker_speaker
+from core.jarvis_log import swallowed as _swallowed
+from core.live_voice import speak_live_event
+from core.addressee import is_for_jarvis, reason_not_for_jarvis
+from core.nervous_system.frontend_bridge import set_state, publish_screen_change, set_chat_hold, send_chat
+from perception.remote_input import pop_remote_command
+from core.brain import Jarvis
+from core import fast_lane
+from core.fast_reflex import try_fast_reflex
+from core.router import route_request
+from memory.database import get_history
+from voice.listener import JarvisListener, extract_wake_command
+from voice.speaker import JarvisSpeaker
+from core import config as _config
+from mind.command_patterns import (EXIT_PHRASES, SLEEP_PHRASES, BARE_STOP_RE, PAUSE_RE, RESUME_RE, STOP_RE)
+from mind.intent_patterns import (_ACK_RE, _FILLER_RE, _QUESTION_START_RE, _COMMAND_RE, STT_CONFIRM_LOGPROB, _YES_WORDS, _NO_WORDS, _norm, _is_valid_speech, is_ack, is_filler, is_command, stt_needs_confirm)
+import queue, re, threading, time
+```
+
+#### ADIM 2: Bu fonksiyon/değişkenleri main.py'den dialog_loop.py'ye TAŞI (silip yapıştır):
+
+| Taşınacak | main.py satır | Not |
+|:---|---|:---|
+| `_DEFERRED_SPEECH = []` | 38 | modül seviyesi değişken |
+| `ANSWER_WINDOW_SEC = 180.0` | 42 | (sonraki adımda kullanılır) |
+| `_awaiting_answer()` | 45-60 | |
+| `_veto_check()` | 72-81 | |
+| `_veto_line()` | 84-89 | |
+| `_JEALOUSY_THREAD = None` + `_start_jealousy_guard()` | 92-103 | |
+| `_apply_self_control()` | 108-127 | |
+| `_speak_worker_notes()` | 130-150 | |
+| `_drain_bg_events()` | 159-295 | |
+| `_ensure_background_watchers()` | 297-317 | |
+| `run_text_mode()` | 320-538 | içinde `execute_hybrid_task()`, `console_reader()` var |
+| `_log_tts_mode()` | 541-555 | |
+| `_audio_mode()` | 558-595 | |
+| `_bind_watch_reactor()` | 598-630 | |
+| `_bind_interaction_reactor()` | 633-646 | **sadece 14 satır, ama touch_reflex.py import ediyor** |
+| `run_voice_mode()` | 649-1377 | **ANA FONKSİYON, ~728 satır** |
+
+#### ADIM 3: main.py'yi ~140 satır launcher'a indir:
+main.py'de sadece şunlar kalmalı:
+- `import warnings, os` başlangıcı
+- **Taşınan tüm import'ların yerine:** `from mind.dialog_loop import run_voice_mode, run_text_mode`
+- `def main()` fonksiyonu (1380-1416, dokunma)
+- `if __name__ == "__main__"` (1415-1416)
+
+**ÖNEMLİ:** `_bind_interaction_reactor` (633-646) `from mind.touch_reflex import ...` yapıyor — bu import'u dialog_loop.py'nin başına ekle. Ya da bu fonksiyonu main.py'de bırak (sadece 14 satır).
+
+#### ADIM 4: Test. `python tests/run_all.py`
+Hedef: 22/30 PASS (baseline aynı kalmalı).
+
+#### ADIM 5: AI_HANDOFF.md Bölüm 2'yi güncelle, B.4'ü ✅ işaretle.
+
+---
+
+### Phase C — run_jarvis3d.py decouple (B.4 BİTİNCE)
+
+- `run_jarvis3d.py` (~1188 satır) → locomotion/ledge/touch kodunu `body/` modüllerine çıkar.
+- `_pump_moves()`, `_tick_sitting()`, touch handler → `body/locomotion.py`, `body/ledge.py`, `body/touch_handler.py`
+
+### Phase D — Organ Migration (C BİTİNCE)
+
+| Hedef dizin | Taşınacak dosyalar |
+|:---|:---|
+| `soul/` | `core/mood.py`, `core/persona.py`, `core/jealousy_guard.py`, `core/repair_loop.py`, `core/self_control.py`, `core/veto_gate.py`, `core/safety_shield.py`, `core/addressee.py` |
+| `body/` | `core/posture/`, `core/pet_physics.py`, `core/pet_windows.py` (kilitli: sadece import proxy) |
+| `action/` | `tools/` altındaki eylem dosyaları |
+
+Kural: Her taşımada `core/`'de import proxy bırak, test çalıştır.
+
+---
+
+## 4. 🐛 BİLİNEN HATALAR VE CANLI TEST DURUMU
+
+| Durum | Detay |
+|:---|:---|
+| **Test baseline** | `tests/run_all.py`: 22/30 PASS (7 FAIL + 1 SKIP). turn_pipeline_test geçiyor (indentation fix). Hiçbir başarısızlık bridge/perception ekstraksiyonundan kaynaklanmıyor. |
+| **Canlı test** | ⚠️ **HENÜZ YAPILMADI.** Dizin yapısı değişmeden önce Eray'ın canlı test yapması önerilir. |
+| **Bilinen bug** | `agents_test.py` kırmızı — Faz 0'dan beri böyle, kritik değil. |
+| **Görsel test** | `pet_visual_test.py` ve `pet_ledge_logic_test.py` — sunucu açıkken çalıştırılmalı. |
+
+---
+
+## 5. 🔒 DOKUNULMASI YASAK KİLİTLİ ÇEKİRDEK
+
+Bu dosyalar Faz 1 boyunca **kesinlikle değiştirilmemelidir**. Sadece `import` yolu proxy'si eklenebilir:
+
+| Dosya | Sebep |
+|:---|:---|
+| `frontend/js/vrm/springBoneTuner.js` | 71 eklem SpringBone fiziği |
+| `frontend/js/vrm/springColliders.js` | Bacak collider fiziği |
+| `frontend/js/vrm/gazeController.js` | Gözle imleç takibi (Box3 raycast) |
+| `frontend/js/vrm/heldPhysics.js` | Tutulma/sallanma çoklu kemik pendulum fiziği |
+| `frontend/js/vrm/physicsStates.js` | Fizik pozları (grabbed/falling/landing) |
+| `frontend/js/vrm/movementController.js` | AnimationMixer tabanlı klip motoru |
+| `frontend/js/avatar.js` (içindeki `placeCamera()`) | VRM kamera Box3 kadrajı |
+| `core/pet_windows.py` | Pencere algılama ve ledge hesaplama |
+| `core/pet_physics.py` | Derinlik/ivme fizik parametreleri |
+| `core/posture/machine.py` | PostureMachine durum makinesi |
+| `core/posture/__init__.py` | Poz otoritesi giriş kapısı |
+| `core/mind/repeat_guard.py` | Tekrar engelleme |
+| `core/mind/voice_gate.py` | Konuşma izin kapısı |
+| `core/brain.py` + `brain_*.py` | Faz 2'ye kadar beklemede |
+| `main.py` > `run_voice_mode()` içindeki barge-in mantığı | Faz 2'ye kadar beklemede |
+| `run_jarvis3d.py` > `_pump_moves()` ve `_tick_sitting()` | Çoklu monitör yürüyüşü + ledge takibi |
+
+---
+
+## 6. 🧠 Geçmişte Çözülen Kritik Buglar ve Dersler (Asla Tekrarlama)
+
+| # | Bug / Hata | Ders |
+|:--|:---|:---|
+| 1 | Otururken konuşma/jest/durum mesajı Lucy'yi ayağa kaldırıyordu (`ledge_sitting → sitting → standing`). | **Her durumun TEK otoritesi olmalı.** WS mesajları doğrudan poz değiştiremez; PostureMachine kurulana kadar `ws:lucy_state` ve `ws:pose` poz bozuyordu. |
+| 2 | `addressee.py` virgülden önceki HER kelimeyi isim sandı — "Pfff,", "Alkış,", "Yo," yutulup Lucy sessiz kalıyordu. | **Regex filtreleri canlı konuşma testiyle doğrulanmadan güvenilmez.** Sadece cümle başı hitap + bilinen isimler filtrelenmeli. |
+| 3 | `brain.py` ayrıştırması (Faz 5) metin modunda `last_interrupt` NameError yaptı; değişken scope dışı kaldı. | **Ayrıştırma sonrası HER kod yolunu test et.** Hem sesli hem yazılı modun kendi kod yolları var; biri çalışırken diğeri çökebilir. |
+| 4 | İniş zamanlayıcısı (750ms sonra) bayat poz yazıyordu — o sırada Lucy tekrar tutulmuşsa "standing" kaydediliyordu. | **Gecikmeli callback'lerde durumu callback anında TEKRAR oku.** Eski snapshot'ı kaydetme; `posture.current()` ile canlı oku. |
+| 5 | `_sitting['drop']` ve `self._ledge_drop` aynı veriyi iki yerde tutuyordu; biri güncellenince diğeri bayatladı. | **Her verinin TEK KAYNAĞI (Single Source of Truth) olmalı.** Kopya/alias/takma ad yasak. Faz 1'de `_ledge_drop` tek alan yapıldı. |
+| 6 | Akışlı (stream) sohbet cevapları RepeatGuard'a yazılmıyordu → Lucy aynı cümleleri tekrarlıyordu. | **Her ses çıkışı (stream dahil) tekrar hafızasına girmeli.** `on_sentence` callback'i bile `mind.remember()` çağırmalı. |
+| 7 | Bilinmeyen `walk_dir` yönü sessizce "right" (sağa yürü) olarak yorumlanıyordu. | **Hatalı girdi sessizce varsayılan davranışa düşmemeli.** Logla (`[locomotion]` uyarısı) ve yoksay. |
+| 8 | Qt tıklaması WS + POST olarak çift geliyordu → aynı poke/headpat iki kez işleniyordu. | **Fiziksel olaylarda debounce şart.** 0.8 sn içinde aynı tür olay ikinci kez gelirse yoksay (`_last_interaction`). |
+| 9 | `core.addressee.py` dosyada iki kopya halinde bulunuyordu; biri güncel diğeri bayattı. | **Çift kopya dosya/import yasak.** Refaktör sonrası eski kopyayı SIL; Grep ile kontrol et. |
+| 10 | 20 px marj yüzünden ayaklar görev çubuğuna tam değmiyor, boşluk kalıyordu. | **Görsel hizalama piksel-hassas olmalı.** `availableGeometry().bottom()` ile tam hizala; sihirli sabit marj ekleme. |
+| 11 | `state_manager` açılışta kendi kaydettiği pozu PostureMachine'i atlayarak doğrudan uyguluyordu. | **Tüm poz değişiklikleri PostureMachine'den geçmeli.** `state_manager` sadece kullanıcı kuralını saklar; açılışta `posture.gate()` ile makineye sor. |
+| 12 | LLM sessiz modda cevap üretip çöpe atıyor, ama sonraki turda "az önce dediğim gibi" diyerek halüsinasyon yapıyordu. | **Sessiz modda üretilen ama söylenmeyen cevap tekrar havuzuna girmemeli.** VoiceGate sessiz çıktıyı `remember()`'a yazmaz. |

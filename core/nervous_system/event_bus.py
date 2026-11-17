@@ -1,0 +1,134 @@
+"""Nervous system event bus — all inter-module communication.
+
+    from core.nervous_system.event_bus import subscribe, publish, TOPICS
+    subscribe(USER_ACTIVITY, handler, module="inner_monologue")
+    publish(USER_ACTIVITY, text="selam")
+
+* Olaylar tiplidir: yalnız aşağıda tanımlı konular yayınlanabilir (yazım hatası
+  sessizce kaybolmaz, ValueError verir).
+* Abone hatası diğer aboneleri durdurmaz ve YUTULMAZ: tek hata kanalına
+  (`errors()`, system.log `bus` kategorisi, debugPanel) raporlanır.
+* Dağıtım eşzamanlıdır; uzun iş yapan abone kendi thread'ini açar.
+"""
+from __future__ import annotations
+
+import threading
+import time
+import traceback
+from collections import deque
+from dataclasses import dataclass, field
+from typing import Callable
+
+# ---- Konular (topic) — tek liste. Yeni olay = buraya bir satır. ----
+USER_ACTIVITY = "user.activity"            # kullanıcı yazdı/konuştu {text}
+CHAT_ACTIVE = "chat.active"                # sohbet kilidi {hold_sec}
+LUCY_SPOKE = "lucy.spoke"                  # Lucy bir cümle söyledi {text, source}
+SCREEN_CHANGED = "screen.changed"          # ekran/aktif pencere değişti {event}
+SCENE_OBSERVED = "scene.observed"          # görsel sahne açıklaması {scene, prev, diff, media, heard, spike, self_window}
+HEARTBEAT_TICK = "heartbeat.tick"           # adaptive heartbeat cycle {dt, mode}
+AUTONOMOUS_IMPULSE = "autonomous.impulse"   # autonomous decision {action, context}
+USER_GAZE = "user.gaze"                     # cursor on/near Lucy {inside, nx, ny}
+AUDIO_SPIKE = "audio.spike"                 # system audio spike detected {rms, threshold}
+BOND_CHANGED = "bond.changed"               # bond stage changed {from, to, up}
+RECONCILIATION = "reconciliation.event"     # reconciliation stage {stage, trigger}
+AFFECTION_PULSE = "affection.pulse"         # affection level changed {value, delta}
+POSTURE_CHANGED = "posture.changed"        # alt vücut değişti {old, new, source}
+PHYSICAL_CONTACT = "physical.contact"      # dokunma/aksiyon {kind, region, intensity, deliver}
+
+TOPICS = frozenset({USER_ACTIVITY, CHAT_ACTIVE, LUCY_SPOKE, SCREEN_CHANGED,
+                    SCENE_OBSERVED, HEARTBEAT_TICK, AUTONOMOUS_IMPULSE, USER_GAZE,
+                    AUDIO_SPIKE, BOND_CHANGED, RECONCILIATION, AFFECTION_PULSE,
+                    POSTURE_CHANGED, PHYSICAL_CONTACT})
+
+
+@dataclass
+class _Sub:
+    topic: str
+    handler: Callable[..., object]
+    module: str
+    calls: int = 0
+    errors: int = 0
+
+
+@dataclass
+class _BusState:
+    subs: dict = field(default_factory=dict)        # topic -> list[_Sub]
+    published: dict = field(default_factory=dict)   # topic -> sayaç
+    errors: deque = field(default_factory=lambda: deque(maxlen=50))
+
+
+_LOCK = threading.RLock()
+_S = _BusState()
+
+
+def subscribe(topic: str, handler: Callable[..., object], *, module: str) -> Callable[[], None]:
+    """Aboneliği kaydet; aynı modül+handler ikinci kez eklenmez. Abonelikten çıkış fonksiyonu döner."""
+    if topic not in TOPICS:
+        raise ValueError(f"bilinmeyen olay konusu: {topic!r}")
+    with _LOCK:
+        lst = _S.subs.setdefault(topic, [])
+        for s in lst:
+            if s.module == module and s.handler is handler:
+                return lambda: unsubscribe(topic, handler)
+        lst.append(_Sub(topic, handler, str(module)))
+    return lambda: unsubscribe(topic, handler)
+
+
+def unsubscribe(topic: str, handler: Callable[..., object]) -> None:
+    with _LOCK:
+        _S.subs[topic] = [s for s in _S.subs.get(topic, []) if s.handler is not handler]
+
+
+def publish(topic: str, **payload) -> int:
+    """Olayı tüm abonelere ilet; başarılı teslim sayısını döndür."""
+    if topic not in TOPICS:
+        raise ValueError(f"bilinmeyen olay konusu: {topic!r}")
+    with _LOCK:
+        subs = list(_S.subs.get(topic, []))
+        _S.published[topic] = _S.published.get(topic, 0) + 1
+    ok = 0
+    for s in subs:
+        try:
+            s.handler(**payload)
+            s.calls += 1
+            ok += 1
+        except Exception as exc:
+            s.errors += 1
+            _report(s, exc)
+    return ok
+
+
+def _report(sub: _Sub, exc: Exception) -> None:
+    entry = {"ts": time.time(), "topic": sub.topic, "module": sub.module,
+             "error": f"{type(exc).__name__}: {exc}"[:200],
+             "where": "".join(traceback.format_exception_only(type(exc), exc)).strip()[:200]}
+    with _LOCK:
+        _S.errors.append(entry)
+    try:
+        from core.system_log import system_log
+
+        system_log("error", "bus", f"{sub.module} <- {sub.topic}: {entry['error']}", echo_console=False)
+    except Exception:
+        pass
+
+
+def errors(n: int = 10) -> list[dict]:
+    with _LOCK:
+        return list(_S.errors)[-max(1, int(n)):]
+
+
+def stats() -> dict:
+    with _LOCK:
+        return {
+            "published": dict(_S.published),
+            "subscribers": {t: [f"{s.module}({s.calls}/{s.errors})" for s in lst]
+                            for t, lst in _S.subs.items() if lst},
+            "error_count": len(_S.errors),
+        }
+
+
+def reset() -> None:
+    """Testler için."""
+    global _S
+    with _LOCK:
+        _S = _BusState()

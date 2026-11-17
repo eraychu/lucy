@@ -1,0 +1,241 @@
+"""Tekil bilinç anlık görüntüsü — fiziksel duruş + duygu + iç ses + tekrar yasağı.
+
+ConsciousnessSnapshot, Lucy'nin bilinç durumunun TEK KAYNAĞIDIR.
+Pure RAM, 0ms, no disk writes.
+
+Kullanım:
+    from core.nervous_system.consciousness import snapshot, prompt_block, inner_voice_context
+    snap = snapshot()
+    block = snap.prompt_block()
+    sys_prompt, user_prompt = snapshot().inner_voice_context("headpat", "head", 0.8)
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+
+@dataclass(frozen=True)
+class ConsciousnessSnapshot:
+    """RAM'de tekil bilinç otoritesi — her tur bir kez üretilir."""
+    pose: str
+    emotion_label: str
+    emotion_axes: dict = field(default_factory=dict)
+    mood_line: str = ""
+    bond_stage: str = "new"
+    affection: float = 0.5
+    annoyance: float = 0.0
+    recent_lines: tuple = ()
+    inner_lines: tuple = ()
+    inner_last_at: float = 0.0
+    foreground_window: str = ""
+    last_contacts: tuple = ()
+    completed_tasks: tuple = ()
+    raw: dict = field(default_factory=dict, repr=False)
+
+    def prompt_block(self) -> str:
+        """Sohbet sistem bağlamına eklenecek tek parça bilinç bloğu (max 2400 karakter)."""
+        r = self.raw
+        phys = r.get("physical") or {}
+        ledge = r.get("ledge") or {}
+        lines = [
+            "## LUCY BİLİNÇ ANLIK GÖRÜNTÜSÜ (tek doğru kaynak)",
+            f"- Beden: duruş={self.pose} | duygu={r.get('emotion') or self.emotion_label} | "
+            f"headpat={phys.get('headpats', 0)} poke={phys.get('pokes', 0)} shake={phys.get('shakes', 0)}",
+        ]
+        if ledge.get("title"):
+            lines.append(f"- Oturduğu pencere kenarı: {ledge.get('title')} (top={ledge.get('top')})")
+        if self.mood_line:
+            lines.append(self.mood_line)
+        inner = " / ".join(self.inner_lines) if self.inner_lines else "yok"
+        lines.append(f"- Son iç seslerin: {inner}")
+        recent = " / ".join(self.recent_lines[:10]) if self.recent_lines else "yok"
+        lines.append(f"- Son 10 cümlen (BUNLARI ASLA TEKRAR ETME): {recent}")
+        if r.get("activity"):
+            lines.append(f"- Ortam: {r['activity']}")
+        try:
+            from core.mind import initiative
+
+            lines.append(initiative.prompt_line())
+        except Exception:
+            pass
+        try:
+            from core import self_state
+
+            snippet = self_state.snippet()
+            if snippet:
+                lines.append(snippet)
+        except Exception:
+            pass
+        return "\n".join(lines)[:2400]
+
+    def inner_voice_context(self, kind: str, region: str = "", intensity: float = 0.5,
+                            extra: str = "") -> tuple[str, str]:
+        """Fiziksel temas/spontan an için kısa iç ses istemi (router/critic yok)."""
+        r = self.raw
+        recent = " / ".join(list(self.recent_lines)[:10]) if self.recent_lines else "yok"
+        event_tr = {
+            "headpat": "Eray başını okşadı",
+            "poke": "Eray seni dürttü",
+            "grab": "Eray seni tuttu",
+            "drop": "Eray seni bıraktı",
+            "spontaneous": "Ortamda kendi kendine bir an",
+            "action": "Bir beden hareketi yaptın",
+        }.get(str(kind or "").lower(), str(kind or "temas"))
+        phys = r.get("physical") or {}
+        state_line = (
+            f"duruş={self.pose} | son temas={phys.get('last') or '-'} | "
+            f"affection={self.affection} | annoyance={self.annoyance} | mood={r.get('mood')}"
+        )
+        ledge = r.get("ledge") or {}
+        if ledge.get("title"):
+            state_line += f" | oturduğu pencere={ledge.get('title')}"
+        user = (
+            f"Olay: {event_tr} | bölge: {region or '-'} | yoğunluk: {float(intensity or 0.5):.2f}\n"
+            f"{self.mood_line or ''}\n"
+            f"Şu anki gerçek durumun: {state_line}\n"
+            f"Son 10 cümlen (bunları ASLA tekrar etme): {recent}\n"
+            f"{extra}\n"
+            "Şimdi kendi içinden geçen TEK kısa cümleyi yaz. Dışarıdan biriyle uzun sohbet etme; "
+            "en fazla 12 kelime. Ruh halini etiketleme; tonunla ve kelime seçiminle belli et. "
+            "Aynı kalıbı/kelimeyi tekrar etme. Söyleyecek gerçek bir şeyin yoksa SADECE [SESSIZ] yaz."
+        )
+        system = (
+            "Sen Lucy'sin; Eray'ın masaüstünde yaşayan, kedi kulaklı 3D karakterisin. "
+            "Şu an dışarıdan biriyle değil, kendi içinden konuşuyorsun. "
+            "Samimi, doğal, kısa Türkçe; emoji ve tırnak yok. "
+            "Kırgınken kısa/serin, utanınca nazlı, keyifliyken muzip ol. "
+            "Yapmadığın bir şeyi söyleme; sadece o anki hissini/düşünceni dışa vur."
+        )
+        try:
+            from core import persona
+
+            identity = persona.identity()
+            if identity:
+                system = f"{identity}\n\n{system}"
+        except Exception:
+            pass
+        return system, user
+
+
+def _collect() -> dict:
+    """Tüm alt sistemlerden veri topla (salt okunur, disk yazmaz)."""
+    try:
+        from core import self_state
+
+        st = self_state.get() or {}
+    except Exception:
+        st = {}
+
+    try:
+        from core import mood
+
+        label = str(mood.label())
+        axes = dict(mood.emotion_axes() or {})
+        mood_line = str(mood.prompt_line())
+        bond = str(mood.bond_stage())
+    except Exception:
+        label, axes, mood_line, bond = "neutral", {}, "", "new"
+
+    pose = str(st.get("pose") or "standing")
+    try:
+        from core import posture
+
+        pose = posture.current()
+    except Exception:
+        pass
+
+    inner_lines = ()
+    inner_last_at = 0.0
+    try:
+        from core import inner_monologue
+
+        inner_status = inner_monologue.status() or {}
+        inner_lines = tuple(inner_status.get("lines") or [])[-3:]
+        inner_last_at = float(inner_status.get("last_at") or 0.0)
+    except Exception:
+        pass
+
+    fg = ""
+    try:
+        from tools.window_state import foreground_title
+
+        fg = str(foreground_title() or "")[:120]
+    except Exception:
+        pass
+
+    activity = {}
+    try:
+        if fg:
+            activity["foreground"] = fg
+    except Exception:
+        pass
+    try:
+        from core.screen_watcher import get_screen_change_status
+
+        ev = get_screen_change_status() or {}
+        if ev.get("changed"):
+            activity["screen_change"] = str(ev.get("active_window") or "")[:120]
+    except Exception:
+        pass
+
+    recent_lines = ()
+    try:
+        from core.mind.repeat_guard import guard
+
+        recent_lines = tuple(guard().recent(20))
+    except Exception:
+        pass
+
+    return {
+        "pose": pose,
+        "emotion": str(st.get("emotion") or label),
+        "label": label,
+        "axes": axes,
+        "mood_line": mood_line,
+        "bond_stage": bond,
+        "affection": st.get("affection"),
+        "annoyance": st.get("annoyance"),
+        "mood": st.get("mood"),
+        "physical": st.get("physical") or {},
+        "ledge": st.get("ledge") or {},
+        "last_contacts": st.get("last_contacts") or [],
+        "last_actions": st.get("last_actions") or [],
+        "completed_tasks": st.get("completed_tasks") or [],
+        "inner_lines": inner_lines,
+        "inner_last_at": inner_last_at,
+        "recent_lines": recent_lines,
+        "foreground": fg,
+        "activity": activity,
+    }
+
+
+def snapshot() -> ConsciousnessSnapshot:
+    """Salt okunur birleşik bilinç durumu. LLM/disk yok."""
+    r = _collect()
+    return ConsciousnessSnapshot(
+        pose=str(r.get("pose") or "standing"),
+        emotion_label=str(r.get("label") or "neutral"),
+        emotion_axes=dict(r.get("axes") or {}),
+        mood_line=str(r.get("mood_line") or ""),
+        bond_stage=str(r.get("bond_stage") or "new"),
+        affection=float(r.get("affection") if r.get("affection") is not None else 0.5),
+        annoyance=float(r.get("annoyance") if r.get("annoyance") is not None else 0.0),
+        recent_lines=tuple(r.get("recent_lines") or ()),
+        inner_lines=tuple(r.get("inner_lines") or ()),
+        inner_last_at=float(r.get("inner_last_at") or 0.0),
+        foreground_window=str(r.get("foreground") or ""),
+        last_contacts=tuple(r.get("last_contacts") or ()),
+        completed_tasks=tuple(r.get("completed_tasks") or ()),
+        raw=r,
+    )
+
+
+def prompt_block() -> str:
+    """Kısayol: anlık görüntünün prompt bloğunu döndür."""
+    return snapshot().prompt_block()
+
+
+def inner_voice_context(kind: str, region: str = "", intensity: float = 0.5,
+                        extra: str = "") -> tuple[str, str]:
+    """Kısayol: anlık görüntüden iç ses istemi üret."""
+    return snapshot().inner_voice_context(kind, region, intensity, extra)
