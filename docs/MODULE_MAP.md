@@ -23,6 +23,7 @@
 |:---|:---|
 | Kendi kendine konuşma (iç ses) sıklığı | `core/inner_monologue.py` |
 | İnisiyatif / otonom davranış kararları | `core/mind/initiative.py` |
+| Duyguya bağlı jest seçimi (LLM [anim] süzgeci) | `core/mind/gesture.py` |
 | Cümle tekrar etme hassasiyeti | `core/mind/repeat_guard.py` |
 | Konuşma izni (ne zaman susar) | `core/mind/voice_gate.py` |
 | "Yaptım" diyebilme (eylem doğrulama) | `core/mind/action_ledger.py` |
@@ -42,7 +43,13 @@
 
 | Değiştirilecek / Eklenecek | Dosya |
 |:---|:---|
-| Ekran değişim algılama | `core/screen_watcher.py` |
+| **Omni-Watch: 7/24 ekran algısı (tek yakalama döngüsü, gizlilik duraklaması, başlık geçmişi)** | `perception/omni_watch.py` |
+| Ekran kare halkası (son 3 dk, RAM) | `perception/frame_ring.py` |
+| Sistem sesi halkası + ses istatistikleri (son 3 dk, RAM) | `perception/audio_ring.py` |
+| 0 token ilginçlik skoru (ağırlıklar, sönümler) | `perception/interest.py` |
+| İlginç anda kolaj VLM + istek üzerine transkript | `perception/attention.py` |
+| Lucy pencerelerini ekran yakalamadan dışlama | `core/pet_windows.py` (`exclude_from_capture`) |
+| Ekran değişim algılama (Omni kapalıyken) | `core/screen_watcher.py` |
 | Pano (clipboard) izleme | `core/clipboard_watcher.py` |
 | Ses algılama / mikrofon / STT | `voice/listener.py` |
 | Seslendirme / TTS | `voice/speaker.py` |
