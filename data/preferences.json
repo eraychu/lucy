@@ -25,5 +25,8 @@
   "react_min_gap_sec": 25,
   "react_max_per_10min": 6,
   "react_max_per_hour": 90
+ },
+ "omni": {
+  "enabled": true
  }
 }

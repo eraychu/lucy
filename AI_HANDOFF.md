@@ -108,7 +108,7 @@ Vizyonun Algı ayağı. Kod `perception/` organında; Kilo'nun dosyalarına doku
 | `80ae7a5` | Sınırlı ses/kare halkaları (RAM), tek yakalama döngüsü (1 Hz), gizlilik duraklaması, `WDA_EXCLUDEFROMCAPTURE`, `tools/omni_probe.py`; `LoopbackRecorder` sızıntısı giderildi (take() çağrılmazsa saatte ~230 MB) |
 | `597e0d8` | 0 token ilginçlik (`perception/interest.py`), dikkat + kapılı 3x2 kolaj VLM (`perception/attention.py`), `AUDIO_SPIKE` ilk yayıncı, inisiyatife "ilginç an" + "ne zamandır aynı pencerede", sağlık paneli |
 
-**Durum:** `omni.enabled` = **kapalı doğdu** (ilke 5). Açmak: `data/preferences.json` → `"omni": {"enabled": true}`
+**Durum:** `omni.enabled` kapalı doğdu (ilke 5); **kullanıcı onayıyla 2026-11-17'de AÇILDI** (`data/preferences.json`). Açmak: `data/preferences.json` → `"omni": {"enabled": true}`
 ya da `JARVIS_OMNI_ENABLED=1`. Kapalıyken her şey eski yoldan çalışır.
 **Ölçüm:** CPU %2,8 (tek çekirdek), kare halkası ~6 MB / 3 dk, ses halkası 11,5 MB sabit, sakin ekranda 0 LLM çağrısı.
 **Test:** `tests/omni_watch_test.py` 36/36; `python tests/run_all.py` → **32/32**.
