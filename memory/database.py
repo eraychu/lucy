@@ -43,6 +43,19 @@ def get_history(limit=20, min_id=0):
     return [{"role": role, "content": content} for role, content in reversed(rows)]
 
 
+def get_last_message(min_id=0):
+    """Son mesaj: {role, content, ts} (ts = UNIX saniye, UTC) veya None."""
+    with connect() as db:
+        row = db.execute(
+            "SELECT role, content, CAST(strftime('%s', created_at) AS REAL) FROM messages "
+            "WHERE id > ? ORDER BY id DESC LIMIT 1",
+            (min_id,),
+        ).fetchone()
+    if not row:
+        return None
+    return {"role": row[0], "content": row[1], "ts": row[2]}
+
+
 def clear_history():
     with connect() as db:
         db.execute("DELETE FROM messages")

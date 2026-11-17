@@ -99,6 +99,10 @@ KURALLAR:
 
 SADECE GEÇERLİ JSON DÖNDÜR."""
 
+# Router TOPLAM süre bütçesi (sn). OpenAI istemcisinin varsayılan 2 yeniden denemesi
+# kapalı: eskiden Groq 1,2 sn x 3 + Gemini 2,5 sn x 3 = ~11 sn'ye kadar bekleniyordu.
+ROUTER_BUDGET_SEC = float(os.getenv("JARVIS_ROUTER_BUDGET_SEC", "1.8") or 1.8)
+
 _groq_client: Optional[OpenAI] = None
 _gemini_client: Optional[OpenAI] = None
 
@@ -119,7 +123,8 @@ def _get_groq_client() -> Optional[OpenAI]:
     if _groq_client is None:
         key = _get_api_key("GROQ_API_KEY")
         if key:
-            _groq_client = OpenAI(api_key=key, base_url="https://api.groq.com/openai/v1", timeout=1.2)
+            _groq_client = OpenAI(api_key=key, base_url="https://api.groq.com/openai/v1",
+                                  timeout=1.2, max_retries=0)
     return _groq_client
 
 
@@ -132,6 +137,7 @@ def _get_gemini_client() -> Optional[OpenAI]:
                 api_key=key,
                 base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
                 timeout=2.5,
+                max_retries=0,
             )
     return _gemini_client
 
@@ -206,14 +212,14 @@ def _classify_with_groq(user_payload: str) -> Optional[Dict]:
         return None
 
 
-def _classify_with_gemini(user_payload: str) -> Optional[Dict]:
+def _classify_with_gemini(user_payload: str, timeout: float = 2.5) -> Optional[Dict]:
     t0 = time.monotonic()
     resp = None
     try:
         client = _get_gemini_client()
         if not client:
             return None
-        resp = client.chat.completions.create(
+        resp = client.with_options(timeout=max(0.3, float(timeout))).chat.completions.create(
             model="gemini-flash-lite-latest",
             messages=[
                 {"role": "system", "content": ROUTER_SYSTEM_PROMPT},
@@ -273,16 +279,19 @@ def route_request(message: str, recent_history=None) -> Dict:
 
     has_file_or_fx = bool(re.search(r"(?:\.[a-z0-9]{2,4}\b|\bdolar\b|\beuro\b|\bhava\s*durumu\b)", clean, re.IGNORECASE))
 
-    # Önce hızlı Groq (1,2 sn), olmazsa Gemini (2,5 sn). Model zinciri artık gerçekten uygulanıyor.
-    res = _classify_with_groq(payload) or _classify_with_gemini(payload)
+    # Önce hızlı Groq (≤1,2 sn); kalan bütçe yeterse Gemini; yoksa yerel rota.
+    t_start = time.monotonic()
+    res = _classify_with_groq(payload)
+    if not res:
+        left = ROUTER_BUDGET_SEC - (time.monotonic() - t_start)
+        if left >= 0.4:
+            res = _classify_with_gemini(payload, timeout=left)
     if res:
         if not res["needs_tools"] and has_file_or_fx:
             res["intent"] = IntentType.COMPUTER_TASK
             res["needs_tools"] = True
         res["query"] = res["query"] or clean
         return res
-
-    
 
     fallback_tools = bool(ACTION_HINT_RE.search(clean))
     return {

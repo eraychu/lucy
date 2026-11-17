@@ -19,6 +19,7 @@ import { GazeController } from './vrm/gazeController.js';
 import { InteractionController } from './vrm/interactionController.js';
 import { PhysicsStates } from './vrm/physicsStates.js';
 import { clientLog } from './systemLog.js';
+import { withToken } from './auth.js';
 
 // Paket klip URL'leri (animations.pak içindeki anahtarlar).
 const CLIPS = {
@@ -358,7 +359,7 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
   }
 
   function connect() {
-    ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+    ws = new WebSocket(withToken(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`));
     ws.onopen = () => {
       retry = 1000;
       clearInterval(pingT);

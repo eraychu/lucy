@@ -1,6 +1,7 @@
 import { createAvatar } from '/static/js/avatar.js';
 import { createPlayer } from '/static/js/mobile_audio.js';
 import { createVoice, micAvailable } from '/static/js/mobile_voice.js';
+import { authHeaders } from '/static/js/auth.js';
 
 const chat = document.getElementById('chat');
 const dot = document.getElementById('dot');
@@ -23,7 +24,7 @@ async function loadHistory() {
   if (historyLoaded) return;
   historyLoaded = true;
   try {
-    const r = await (await fetch('/api/chat')).json();
+    const r = await (await fetch('/api/chat', { headers: authHeaders() })).json();
     chat.innerHTML = '';
     r.messages.forEach((m) => bubble(m.role, m.text));
   } catch (e) { /* geçmiş yüklenemedi, sorun değil */ }
@@ -92,7 +93,7 @@ async function sendSegment(blob) {
   bubble('progress', '🎙️ Duyuluyor…');
   const prog = chat.lastChild;
   try {
-    const r = await fetch('/api/voice', { method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: blob });
+    const r = await fetch('/api/voice', { method: 'POST', headers: authHeaders({ 'Content-Type': 'audio/wav' }), body: blob });
     const j = await r.json();
     if (prog && prog.parentNode) prog.remove();
     if (j.status === 'ok' && j.text) { localEcho.add(j.text); bubble('user', '🎤 ' + j.text); }
@@ -177,7 +178,7 @@ fileIn.addEventListener('change', async () => {
     try {
       const fd = new FormData();
       fd.append('file', f, f.name);
-      const r = await fetch('/api/upload', { method: 'POST', body: fd });
+      const r = await fetch('/api/upload', { method: 'POST', headers: authHeaders(), body: fd });
       const j = await r.json();
       if (prog && prog.parentNode) prog.remove();
       if (j.status !== 'ok') bubble('system', 'Yüklenemedi: ' + (j.error || r.status));

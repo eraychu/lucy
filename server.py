@@ -21,6 +21,23 @@ from core import state_manager
 
 app = FastAPI(title="Jarvis 3D Bridge")
 
+# ---- LAN erişim kontrolü: komut/ses/dosya/mod/sohbet geçmişi uzaktan token ister ----
+from core import api_auth  # noqa: E402
+
+PROTECTED_PATHS = ("/api/command", "/api/voice", "/api/upload", "/api/lucy/mode", "/api/chat")
+
+
+@app.middleware("http")
+async def _lan_guard(request: Request, call_next):
+    path = request.url.path
+    if any(path == p or path.startswith(p + "/") for p in PROTECTED_PATHS):
+        host = request.client.host if request.client else ""
+        if not api_auth.allowed(host, request.headers.get(api_auth.HEADER),
+                                request.query_params.get("token")):
+            _phone_log.warning(f"[GÜVENLİK] yetkisiz istek reddedildi: {host} {path}")
+            return JSONResponse({"status": "error", "error": "yetkisiz"}, status_code=401)
+    return await call_next(request)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -612,6 +629,9 @@ async def upload_file(file: UploadFile = File(...), note: str = ""):
 async def websocket_endpoint(ws: WebSocket):
     await ws.accept()
     clients.add(ws)
+    # Uzak istemci token'sızsa yalnız izleyebilir; komut/durdurma/ses kabul edilmez.
+    trusted = api_auth.allowed(ws.client.host if ws.client else "",
+                               ws.headers.get(api_auth.HEADER), ws.query_params.get("token"))
     try:
         await ws.send_json({"type": "state", "value": last_state["state"]})
         await ws.send_json({"type": "emotion", "value": last_state["emotion"]})
@@ -634,6 +654,9 @@ async def websocket_endpoint(ws: WebSocket):
                 # Bağlantı kopmuş (ör. RuntimeError): döngüde takılma.
                 break
             if not isinstance(data, dict):
+                continue
+            if data.get("type") in ("command", "audio", "stop") and not trusted:
+                _phone_log.warning(f"[GÜVENLİK] token'sız WS {data.get('type')} reddedildi")
                 continue
             if data.get("type") == "command":
                 _accept_command(data.get("text", ""), "ws")

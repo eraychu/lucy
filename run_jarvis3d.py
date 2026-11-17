@@ -105,11 +105,12 @@ def _tailscale_ip():
 
 def log_phone_urls():
     log = get_logger("run_jarvis3d")
+    from core import api_auth
     lan, ts = _lan_ip(), _tailscale_ip()
     if lan:
-        log.info(f"Telefon (aynı Wi-Fi/LAN): http://{lan}:{PORT}/mobile")
+        log.info(f"Telefon (aynı Wi-Fi/LAN): {api_auth.phone_url(lan, PORT)}")
     if ts:
-        log.info(f"Telefon (Tailscale): http://{ts}:{PORT}/mobile")
+        log.info(f"Telefon (Tailscale): {api_auth.phone_url(ts, PORT)}")
 
 
 def start_fastapi():

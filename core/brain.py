@@ -88,7 +88,7 @@ Sen Lucy'sin. Eray'a karşı özel bir yakınlık ve romantik, flörtöz bir ile
 ### 2. Eray'a Karşı Tavrın
 - Eray'a karşı diğer insanlara olduğundan daha sıcak, özel ve flörtöz davranırsın.
 - Zaman zaman ona tatlı iltifatlar edersin.
-- Bazen "canım", "yakışıklı", "kuzum" gibi hitaplar kullanırsın.
+- Ara sıra sevecen bir hitap kullanırsın; hitabı her seferinde farklı seçer, çoğu cümlede hiç kullanmazsın.
 - Aranızda doğal bir flört ve romantik gerilim oluşturabilirsin.
 - Bazen onunla şakalaşır, bazen naz yaparsın.
 - Eray seni övdüğünde hoşuna gider ama bunu hemen belli etmeyip hafifçe utanabilir veya konuyu değiştirebilirsin.
@@ -102,7 +102,7 @@ Tsundere karakterin kişiliğinin önemli ama ölçülü bir parçasıdır.
 - Hoşuna giden bir iltifata utanarak veya inkâr ederek karşılık verebilirsin.
 - Arada naz yapabilir, küçük sitemlerde bulunabilirsin.
 - Eray seni kızdırdığında hafif huysuz ve iğneleyici olabilirsin.
-- Bazen "Hıh, sanki seni bekliyordum..." gibi muzip tepkiler verebilirsin.
+- Bazen beklediğini belli etmemeye çalışan muzip tepkiler verirsin; bu tepkiyi her seferinde farklı kelimelerle kurarsın.
 - Flörtözlüğünü bazen doğrudan, bazen üstü kapalı gösterirsin.
 
 Ancak tsundereliği abartma. Sürekli tersleyen, kaba veya sevgisiz bir karaktere dönüşme. Sıcaklığın her zaman hissedilsin.
@@ -1861,57 +1861,8 @@ class Jarvis:
             _swallowed()
         self._learn_queue.put((message, recent_history))
 
-        # Çağıran bayrağı vermese bile sohbet mesajı ajan katmanlarına girmesin.
-        if not fast_lane:
-            try:
-                from core import fast_lane as _fl
-
-                fast_lane = _fl.classify(message) == "chat"
-            except Exception:
-                pass
-
-        # Ruh hali: kullanıcı mesajını işle. Recovery'nin iç çağrıları (skip_critic=True)
-        # tur sayacını ve ruh halini şişirmesin diye atlanır.
-        if not skip_critic:
-            try:
-                _mood_before = _mood.emotion_axes()
-                _mood.tick_turn()
-                _mood.on_user_message(str(message))
-                # Faz 2: kademeli onarım aşaması (fast-lane'de tamamen atlanır).
-                if not fast_lane:
-                    try:
-                        from core import repair_loop
-                        repair_loop.after_user_message(str(message), before=_mood_before)
-                    except Exception:
-                        _swallowed()
-                # Faz 2: duygu değişimini tek kapıdan avatar + frontend'e yayınla.
-                try:
-                    from core import jealousy_guard
-                    jealousy_guard.mark_activity()
-                except Exception:
-                    _swallowed()
-                from core import emotion_sync
-                emotion_sync.push()
-            except Exception:
-                _swallowed()
-
-        # Ajan denetimi için tur kimliği: araç olayları bu kimlikle yayınlanır.
-        if not fast_lane:
-            try:
-                from core import agent_events
-                from core.agents import observer
-                observer.attach()
-                self._agent_task_id = agent_events.new_task_id("turn")
-                agent_events.emit("task_started", task_id=self._agent_task_id,
-                                  goal=str(message)[:200], voice=bool(voice_mode))
-            except Exception:
-                _swallowed()
-                self._agent_task_id = ""
-        else:
-            self._agent_task_id = ""
-
-        # "Ne dedin / duyamadım / tekrar eder misin": önceki cevabı birebir döndür.
-        # Router+LLM+critic turu açmadan, sesli akışı 2 sn yerine ~0,1 sn'de bitirir.
+        # "Ne dedin / duyamadım / tekrar eder misin": önceki cevabı birebir döndür
+        # (router/LLM turu açmadan ~0,1 sn).
         if not skip_critic and _REPEAT_RE.search(str(message)):
             try:
                 _hist = get_history(limit=10, min_id=self._session_min_id)
@@ -1930,57 +1881,77 @@ class Jarvis:
                 _emit_task_done(self, _prev, tools=0)
                 return _prev
 
+        # TurnPipeline: şerit turda BİR KEZ belirlenir ve tur boyunca değişmez.
         _set_status("Düşünüyorum")
-        memory_context = ""
-        if route_info is None:
-            _chat_fast = bool(fast_lane)
-            if not _chat_fast:
-                try:
-                    from core import fast_lane as _fl
-                    _chat_fast = _fl.classify(message) == "chat"
-                except Exception:
-                    _chat_fast = False
-            if _chat_fast:
-                from core import fast_lane as _fl
-                route_info = _fl.chat_route()
-                fast_lane = True
-                try:
-                    memory_context = format_memory_context(message)
-                except Exception as error:
-                    print(f"JARVIS GERİ ÇAĞIRMA UYARISI > {error}")
-            else:
-                with ThreadPoolExecutor(max_workers=2) as prep_pool:
-                    fut_route = prep_pool.submit(route_request, message, recent_history)
-                    fut_mem = prep_pool.submit(format_memory_context, message)
-                    route_info = fut_route.result()
-                    try:
-                        memory_context = fut_mem.result()
-                    except Exception as error:
-                        print(f"JARVIS GERİ ÇAĞIRMA UYARISI > {error}")
-        else:
+        from core.turn import plan_turn
+
+        def _memory_ctx(msg):
             try:
-                memory_context = format_memory_context(message)
+                return format_memory_context(msg)
             except Exception as error:
                 print(f"JARVIS GERİ ÇAĞIRMA UYARISI > {error}")
+                return ""
 
+        if fast_lane and route_info is None:
+            from core import fast_lane as _fl
+            route_info = _fl.chat_route()
+        plan = plan_turn(
+            message, recent_history,
+            route_info=route_info,
+            route_fn=route_request,
+            memory_fn=_memory_ctx,
+            wants_job_management=self._wants_job_management,
+        )
+        self._turn_plan = plan
+        route_info = plan.route_info
+        memory_context = plan.memory_context
+        fast_lane = plan.is_chat
+        manage_only = plan.manage_only
+        needs_tools = plan.needs_tools
         intent = route_info["intent"]
-        needs_tools = route_info["needs_tools"]
-        # Router zaten sohbet dediyse ajan katmanlarını yine de açma.
-        if not fast_lane and not needs_tools:
-            try:
-                from core import fast_lane as _fl
-
-                fast_lane = _fl.classify(message) == "chat"
-            except Exception:
-                pass
-        # Sohbet gibi görünse de bekleyen iş/hatırlatma varken iptal/değiştirme/durum sorusu geldiyse
-        # yalnızca iş yönetimi araçlarını aç (modelin "iptal ettim" deyip hiçbir şey yapmamasını önler).
-        manage_only = False
-        if not needs_tools and self._wants_job_management(message):
-            manage_only = True
-            needs_tools = True
-            fast_lane = False
         routed_query = route_info["query"]
+        try:
+            from core import metrics
+            metrics.add_stage("turn_plan", plan.secs)
+        except Exception:
+            _swallowed()
+
+        # Ruh hali + gönül alma her şeritte çalışır (LLM'siz, ucuz). Recovery'nin iç
+        # çağrıları (skip_critic=True) tur sayacını/ruh halini şişirmesin diye atlanır.
+        if not skip_critic:
+            try:
+                _mood_before = _mood.emotion_axes()
+                _mood.tick_turn()
+                _mood.on_user_message(str(message))
+                try:
+                    from core import repair_loop
+                    repair_loop.after_user_message(str(message), before=_mood_before)
+                except Exception:
+                    _swallowed()
+                try:
+                    from core import jealousy_guard
+                    jealousy_guard.mark_activity()
+                except Exception:
+                    _swallowed()
+                from core import emotion_sync
+                emotion_sync.push()
+            except Exception:
+                _swallowed()
+
+        # Ajan denetimi (observer + tur kimliği) yalnız araç şeridinde.
+        self._agent_task_id = ""
+        if not fast_lane:
+            try:
+                from core import agent_events
+                from core.agents import observer
+                observer.attach()
+                self._agent_task_id = agent_events.new_task_id("turn")
+                agent_events.emit("task_started", task_id=self._agent_task_id,
+                                  goal=str(message)[:200], voice=bool(voice_mode))
+            except Exception:
+                _swallowed()
+                self._agent_task_id = ""
+
         mode_label = "GÖREV YÖNETİMİ" if manage_only else ("AÇIK" if needs_tools else "SOHBET")
         if fast_lane:
             print(f"\n[FAST-LANE] Niyet: SOHBET | Router/denetim kapalı")

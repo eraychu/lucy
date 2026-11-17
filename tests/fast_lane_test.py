@@ -36,9 +36,9 @@ def main() -> int:
     check("chat route araçsız", fast_lane.chat_route()["needs_tools"] is False)
 
     brain = (ROOT / "core/brain.py").read_text(encoding="utf-8")
-    check("brain: fast_lane parametresi", "fast_lane=False" in brain and "fast_lane = True" in brain)
-    check("brain: critic fast-lane kapalı", "not fast_lane and needs_tools and _action" in brain)
-    check("brain: repair fast-lane kapalı", "if not fast_lane:" in brain)
+    check("brain: şerit TurnPipeline'dan (tek plan)", "plan_turn(" in brain and "fast_lane = plan.is_chat" in brain)
+    check("brain: classify turda tekrar çağrılmaz", "_fl.classify(" not in brain)
+    check("brain: critic sohbet şeridinde kapalı", "not fast_lane and needs_tools and _action" in brain)
 
     main = (ROOT / "main.py").read_text(encoding="utf-8")
     check("main: veto yalnız komut", "if _lane == \"command\":" in main)

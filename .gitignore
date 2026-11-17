@@ -45,3 +45,6 @@ build/
 voice/cache/
 tools/generated/
 tools/*.png
+
+# LAN API token (gizli)
+data/api_token.txt

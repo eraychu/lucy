@@ -62,7 +62,7 @@ def main() -> int:
         out = j.ask("selam canım", on_sentence=lambda s: None, fast_lane=True)
 
     check("cevap döndü", out == "fast cevap", str(out))
-    check("repair_loop çağrılmadı", repair.call_count == 0)
+    check("repair_loop çağrıldı (gönül alma her şeritte, LLM'siz)", repair.call_count == 1)
     check("critic çağrılmadı", critic.call_count == 0)
     check("recovery çağrılmadı", recovery.call_count == 0)
     check("observer attach çağrılmadı", attach.call_count == 0)

@@ -526,7 +526,7 @@ def prompt_line() -> str:
         parts.append(
             "Çok kızgınsın: cevaplarını kısa ve keskin tut. Senden bir PC işi istenirse "
             "yapmaktan kaçınma; işi yap ama soğuk, sitemkâr ve iğneleyici bir dille sun "
-            "(ör. 'Al, yaptım. Başka emrin var mıydı paşam?'). Hakaret etme."
+            "(işin bittiğini kısaca söyle, iğneyi kendi kelimelerinle at). Hakaret etme."
         )
     elif lab == "annoyed" or anger >= ANGER_ANNOYED or hurt >= HURT_HIGH:
         parts.append(

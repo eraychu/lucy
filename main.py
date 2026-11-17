@@ -96,6 +96,28 @@ def _is_ack(norm_text):
     return bool(_ACK_RE.match(norm_text.strip()))
 
 
+# Lucy'nin son cümlesi soruysa bu süre içinde gelen "evet/tamam" bir CEVAPTIR.
+ANSWER_WINDOW_SEC = 180.0
+
+
+def _awaiting_answer(min_id=0, now=None):
+    """Lucy'nin son mesajı yakın zamanda sorulmuş bir soru muydu? O zaman 'evet' yutulmaz."""
+    try:
+        from memory.database import get_last_message
+        last = get_last_message(min_id)
+    except Exception:
+        return False
+    if not last or last.get("role") != "assistant":
+        return False
+    text = str(last.get("content") or "").strip().rstrip(" .…\"'")
+    if not text.endswith("?"):
+        return False
+    try:
+        return (now or time.time()) - float(last.get("ts")) <= ANSWER_WINDOW_SEC
+    except (TypeError, ValueError):
+        return False
+
+
 def _bridge_state(state):
     """Avatar durumunu (thinking/watching...) güvenle ayarlar; arayüz yoksa sessizce geçer."""
     try:
@@ -1333,7 +1355,9 @@ def run_voice_mode(jarvis):
                     continue
 
                 # "tamam/evet/peki" bir onaydır: devam eden cevabı yeni bir LLM turuyla kesme.
-                if _is_ack(norm_t):
+                # AMA Lucy az önce soru sorduysa ve konuşmuyorsa bu bir CEVAPTIR → normal tur.
+                if _is_ack(norm_t) and (barge_state["halted"]
+                                        or not _awaiting_answer(jarvis._session_min_id)):
                     _resume_if_halted()
                     continue
 
@@ -1468,87 +1492,6 @@ def run_voice_mode(jarvis):
         speaker.close()
 
 
-def run_turn_based_voice_mode(jarvis):
-    """Sırayla konuşulan, yankı ve mikrofon çakışması yaratmayan turn-based sesli mod."""
-    print("\n[TURN-BASED SESLİ MOD] Mikrofon ve hoparlör senkronize çalışıyor. Konuşmak için seslen.")
-    try:
-        from voice.speaker import JarvisSpeaker
-        from voice.listener import JarvisListener
-    except Exception:
-        print("Ses modülleri yüklenemedi, text moda dönülüyor.")
-        run_text_mode(jarvis)
-        return
-
-    speaker = JarvisSpeaker()
-    listener = JarvisListener()
-    _ensure_background_watchers(on_kill=lambda: speaker.stop())
-    _bind_watch_reactor(speaker, listener)
-    try:
-        from core import inner_monologue
-        inner_monologue.start(speaker, listener, jarvis)
-    except Exception:
-        _swallowed()
-    try:
-        import server as _srv_tv
-        _srv_tv.on_interaction = _bind_interaction_reactor(speaker, listener, jarvis)
-    except Exception:
-        _swallowed()
-    listener.start()
-    speaker.speak("Turn-based sesli mod aktif, dinliyorum Eray.", block=True)
-
-    try:
-        while True:
-            print("\n[Dinleniyor... Konuşabilirsin]")
-            text = listener.listen_once(timeout=None, silence_duration=1.5, smart_endpoint=True)
-            if not text or not _is_valid_speech(text):
-                continue
-            print(f"\n[ERAY] > {text}")
-            _chat_hold(60)  # turn-based: izleme yorumu sohbeti bölmesin
-            if any(p in _norm(text) for p in EXIT_PHRASES):
-                speaker.speak("Görüşürüz Eray.", block=True)
-                break
-
-            if _apply_self_control(text, speaker):
-                continue
-
-            # Faz 2 veto kapısı (turn-based): yalnız komut isteklerinde.
-            _lane_t = fast_lane.classify(text)
-            if _lane_t == "command":
-                _gate = _veto_check(text)
-                if _gate.get("mode") == "veto":
-                    _vline = _veto_line()
-                    print(f"\n[VETO] JARVIS > {_vline}\n")
-                    speaker.speak(_vline, block=True)
-                    continue
-
-            # Görev yürütme
-            try:
-                if _lane_t == "chat":
-                    route_info = fast_lane.chat_route()
-                else:
-                    from core.router import route_task
-                    route_info = route_task(text)
-                is_tool = route_info["needs_tools"]
-                if is_tool:
-                    print(f"[TURN-BASED] Araçlar çalıştırılıyor...")
-                answer, _, _ = jarvis.ask(
-                    text, on_status_update=lambda s: print(f"  [Durum] {s}"),
-                    fast_lane=(_lane_t == "chat" and not is_tool),
-                )
-                if answer:
-                    print(f"\n[JARVIS] > {answer}\n")
-                    speaker.speak(answer, block=True) # Turn-based: tam bittiğinde seslendir
-            except Exception as e:
-                err_msg = f"Bir hata oluştu: {e}"
-                print(err_msg)
-                speaker.speak("Bir hata oluştu.", block=True)
-    except KeyboardInterrupt:
-        print("\n[TURN-BASED] Sonlandırıldı.")
-    finally:
-        listener.stop()
-        speaker.close()
-
-
 def main():
     import sys
     # --doctor: Jarvis'i başlatmadan kurulum raporu (setup_logging'den ÖNCE, çıktı konsola gitsin).
@@ -1565,15 +1508,13 @@ def main():
     if "--text" in sys.argv or "-t" in sys.argv:
         mode = "text"
     elif "--turn-voice" in sys.argv or "--tv" in sys.argv:
-        mode = "turn_voice"
+        print("[UYARI] Turn-based sesli mod kaldırıldı; normal sesli mod açılıyor.")
 
     jarvis = Jarvis()
 
     try:
         if mode == "text":
             run_text_mode(jarvis)
-        elif mode == "turn_voice":
-            run_turn_based_voice_mode(jarvis)
         else:
             run_voice_mode(jarvis)
     finally:

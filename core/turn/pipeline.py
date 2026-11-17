@@ -1,0 +1,112 @@
+"""TurnPipeline — bir sohbet turunun şeridine TEK yerde karar verir.
+
+Eskiden `brain.ask` içinde `fast_lane.classify()` bir turda 4 kez çağrılıyor,
+`fast_lane` bayrağı farklı yerlerde yeniden yazılıyordu. Şimdi tur başında bir
+kez plan çıkarılır ve tur boyunca değişmez:
+
+    chat   : sohbet. Router LLM, critic, recovery, observer, veto YOK.
+    tool   : açık masaüstü/araç görevi. Araçlar + (yan etkili araçta) critic.
+    manage : bekleyen iş/hatırlatma yönetimi (yalnız iş yönetimi araçları).
+
+Router yalnız `fast_lane` emin olamadığında ("unknown"/"command") çağrılır ve
+bellek bağlamı onunla paralel hazırlanır.
+"""
+from __future__ import annotations
+
+import time
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from typing import Callable
+
+LANES = ("chat", "tool", "manage")
+
+
+@dataclass(frozen=True)
+class TurnPlan:
+    lane: str
+    route_info: dict
+    classified: str          # fast_lane sonucu: chat | command | unknown | given
+    used_router: bool
+    secs: float
+    memory_context: str = ""
+    notes: tuple = field(default_factory=tuple)
+
+    @property
+    def is_chat(self) -> bool:
+        return self.lane == "chat"
+
+    @property
+    def needs_tools(self) -> bool:
+        return self.lane in ("tool", "manage")
+
+    @property
+    def manage_only(self) -> bool:
+        return self.lane == "manage"
+
+
+def _chat_route() -> dict:
+    from core import fast_lane
+
+    return fast_lane.chat_route()
+
+
+def plan_turn(
+    message: str,
+    recent_history=None,
+    *,
+    route_info: dict | None = None,
+    route_fn: Callable | None = None,
+    classify_fn: Callable | None = None,
+    memory_fn: Callable | None = None,
+    wants_job_management: Callable[[str], bool] | None = None,
+) -> TurnPlan:
+    """Turun şeridini ve rotasını çıkar. Yan etkisi yok (durum yazmaz)."""
+    t0 = time.monotonic()
+    if classify_fn is None:
+        from core import fast_lane
+
+        classify_fn = fast_lane.classify
+    if route_fn is None:
+        from core.router import route_request
+
+        route_fn = route_request
+
+    def _memory() -> str:
+        if memory_fn is None:
+            return ""
+        try:
+            return str(memory_fn(message) or "")
+        except Exception:
+            return ""
+
+    used_router = False
+    if route_info is not None:
+        classified = "given"
+        memory = _memory()
+    else:
+        classified = classify_fn(message)
+        if classified == "chat":
+            route_info = _chat_route()
+            memory = _memory()
+        else:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                fut_route = pool.submit(route_fn, message, recent_history)
+                fut_mem = pool.submit(_memory)
+                route_info = fut_route.result()
+                memory = fut_mem.result()
+            used_router = True
+
+    needs_tools = bool(route_info.get("needs_tools"))
+    lane = "tool" if needs_tools else "chat"
+    notes = []
+    if not needs_tools and wants_job_management is not None:
+        try:
+            if wants_job_management(message):
+                lane = "manage"
+                route_info = {**route_info, "needs_tools": True}
+                notes.append("bekleyen iş varken yönetim isteği")
+        except Exception:
+            pass
+    return TurnPlan(lane=lane, route_info=route_info, classified=classified,
+                    used_router=used_router, secs=time.monotonic() - t0,
+                    memory_context=memory, notes=tuple(notes))

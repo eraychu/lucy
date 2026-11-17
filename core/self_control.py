@@ -62,18 +62,13 @@ def _word_count(norm: str) -> int:
 
 
 def ack_for(kind: str) -> str:
-    """Ruh haline hafif ton eklenmiş kısa onay cümlesi."""
-    base = _ACK.get(kind, _ACK["mode"])
-    try:
-        from core import mood
-        lab = mood.label()
-        if lab in ("angry", "sulk"):
-            return "Hıh. " + base
-        if lab == "playful":
-            return "Peki canım, " + base[:1].lower() + base[1:]
-    except Exception:
-        pass
-    return base
+    """Kısa, nötr onay cümlesi.
+
+    Ruh hali tonu buraya sabit önek ("Hıh.", "Peki canım,") olarak EKLENMEZ:
+    sabit önekler her onayda aynı kalıbı tekrar ettiriyordu. Ton, Lucy'nin
+    sonraki doğal cümlelerinden (LLM) gelir.
+    """
+    return _ACK.get(kind, _ACK["mode"])
 
 
 def interpret(text: str) -> dict | None:
