@@ -1,0 +1,86 @@
+"""Araç güvenlik/izin politikası: otonom araçlar, kritik kalıplar, yönetim modu."""
+import re
+
+SENSITIVE_WINDOW_KEYWORDS = (
+    "banka", "bank", "garanti", "ziraat", "akbank", "işcep", "isbank", "yapı kredi", "yapikredi",
+    "enpara", "papara", "parola", "şifre", "password", "bitwarden", "1password", "keepass",
+    "oturum aç", "sign in", "giriş yap", "kimlik doğrulama", "2fa", "authenticator"
+)
+AUTONOMOUS_TOOLS = {
+    "see", "see_screen", "ui_tree", "inspect_ui_tree", "get_context_snapshot", "run_self_diagnosis", "run_multistep_plan", "wait_for_screen_change", "get_screen_change_status", "find", "read_text", "screenshot",
+    "windows", "wait", "web_search", "list_dir", "search_files",
+    "read_file", "write_file", "edit_file", "get_active_context", "clipboard_get", "clipboard_set",
+    "media_control", "screen_click", "open_target", "open_youtube_latest", "browser_open", "browser_state", "browser_scroll",
+    "browser_back", "browser_close",
+    "start_background_task", "list_background_tasks", "cancel_background_task",
+    "schedule_job", "list_scheduled_jobs", "cancel_scheduled_job",
+    "watch_context", "start_video_commentary", "stop_video_commentary",
+    "set_behavior_mode",
+}
+
+# Sohbet (araçsız) modundayken bile, bekleyen iş/hatırlatma varken yönetilebilen güvenli araç alt kümesi.
+MANAGE_TOOL_NAMES = {
+    "schedule_job", "list_scheduled_jobs", "cancel_scheduled_job",
+    "list_background_tasks", "cancel_background_task",
+    "stop_video_commentary",
+}
+
+# Pencere durumunu değiştirebilen araçlar: çağrıdan önce/sonra pencere listesi karşılaştırılır (A1).
+STATE_CHANGING_TOOLS = {
+    "screen_click", "click_ui_element", "type_into_ui_element", "smooth_drag", "browser_close",
+    "media_control", "open_target", "open_youtube_latest", "run_powershell",
+    "click", "press", "type", "focus", "drag", "tap", "move",
+}
+
+MANAGE_MODE_ADDON = (
+    "[GÖREV YÖNETİMİ MODU]: Yalnızca zamanlanmış iş/hatırlatma ve arka plan görev yönetimi araçlarını kullanabilirsin. "
+    "Eray bir hatırlatmayı, izlemeyi, yorumu ya da arka plan görevini durdurmak, değiştirmek veya sormak istiyorsa "
+    "ilgili aracı GERÇEKTEN ÇAĞIR (önce list_scheduled_jobs / list_background_tasks ile bak). Aracı çağırmadan "
+    "'iptal ettim / durdurdum' deme. Konu bu değilse normal sohbet et."
+)
+
+_MANAGE_RE = re.compile(
+    r"(iptal|vazgeç|vazgec|durdur|bırak|birak|gerek\s*yok|gerekmiyor|yapma|kaldır|kaldir|sil\b|artık|artik|"
+    r"hatırlat|hatirlat|alarm|zamanlay|ne\s*zaman|kaç\s*dakika|kac\s*dakika|kurduğun|kurdugun|zamanlanmış|"
+    r"zamanlanmis|görev|gorev|arka\s*plan|bitti\s*mi|ne\s*durumda|izleme|yorum|takip)",
+    re.IGNORECASE,
+)
+_EXPLICIT_SCHEDULE_RE = re.compile(
+    r"(hatırlat|hatirlat|alarm\s*kur|zamanlayıcı\s*kur|\d+\s*(?:dakika|dk|saat|saniye|sn)\s*sonra)",
+    re.IGNORECASE,
+)
+
+ROUTINE_GUI_TOOLS = {
+    "focus", "move", "scroll", "click", "tap", "drag", "type", "press", "click_ui_element", "type_into_ui_element", "smooth_drag",
+}
+
+CRITICAL_POWERSHELL_PATTERNS = (
+    "remove-item", "rm ", "rm -", "del ", "erase ", "rmdir", "rd ",
+    "format-volume", "clear-disk", "stop-computer", "restart-computer",
+    "shutdown", "reg delete", "net user", "runas", "start-process -verb runas",
+    "send-mailmessage", "şifre", "sifre", "password", "ödeme", "odeme",
+    "c:\\windows", "c:/windows", "program files",
+)
+
+CRITICAL_BROWSER_PATTERNS = (
+    "ödeme", "odeme", "satın al", "satin al", "siparişi onayla", "siparisi onayla",
+    "pay now", "checkout", "purchase", "place order", "buy now",
+    "hesabı sil", "hesabi sil", "delete account",
+    "mail gönder", "send email", "send message", "şifre", "sifre", "password",
+)
+
+DESTRUCTIVE_TYPE_PATTERNS = (
+    "rm ", "rm -", "del ", "erase ", "rmdir ", "remove-item",
+    "format ", "reg delete", "shutdown", "şifre", "sifre", "password",
+)
+
+CRITICAL_CLICK_WORDS = (
+    "sil", "delete", "kaldır", "kaldir", "kalıcı sil",
+    "ödeme", "odeme", "satın al", "satin al", "siparişi onayla",
+    "gönder", "send mail", "hesabı sil",
+)
+
+# Ajan döngüsü sınırları
+MAX_AGENT_ROUNDS = 36
+MAX_TOOL_CALLS = 55
+MAX_TOOL_RESULT_CHARS = 14000

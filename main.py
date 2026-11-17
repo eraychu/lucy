@@ -440,6 +440,7 @@ def _ensure_background_watchers(on_kill=None):
 
 def run_text_mode(jarvis):
     _ensure_background_watchers()
+    last_interrupt = [None]  # metin modunda söz kesme yok; execute_hybrid_task bunu okur
     try:
         import server as _srv_txt
         _srv_txt.on_interaction = lambda p: print(f"\n[ETKİLEŞİM] {p.get('text')}")
@@ -837,7 +838,8 @@ def run_voice_mode(jarvis):
 
     last_interrupt = [None]
     # Barge-in: ses algılanınca Jarvis anında susar; STT sonrası ya resume ya iptal.
-    barge_state = {"halted": False}
+    from core.turn.state import TurnState
+    barge_state = TurnState()  # söz kesme durumu: açık geçişler + neden kaydı
 
     # Telefondan "stop" (barge-in) gelirse konuşmayı hem PC'de hem telefonda kes.
     try:
@@ -879,7 +881,7 @@ def run_voice_mode(jarvis):
         # ise buradan kaldığı yerden devam edilir.
         try:
             if speaker.is_speaking():
-                barge_state["halted"] = True
+                barge_state.halt("kullanıcı araya girdi")
                 speaker.stop()
             last_interrupt[0] = speaker.get_last_interrupt() or last_interrupt[0]
         except Exception:
@@ -887,9 +889,9 @@ def run_voice_mode(jarvis):
 
     def _resume_if_halted():
         """Görev dışındaki (idle) barge'da kesilen sesi kaldığı yerden sürdür."""
-        if not barge_state["halted"]:
+        if not barge_state.halted:
             return False
-        barge_state["halted"] = False
+        barge_state.resume("idle barge sonrası sürdür")
         try:
             return speaker.resume_interrupted()
         except Exception:
@@ -934,7 +936,7 @@ def run_voice_mode(jarvis):
             "resume_tail": [],
             "resumed": False,
         }
-        barge_state["halted"] = False
+        barge_state.clear("yeni tur başladı")
         task_status = {"text": "Hazırlanıyorum"}
         task_done = threading.Event()
         approval_pending = threading.Event()
@@ -952,7 +954,7 @@ def run_voice_mode(jarvis):
             # Araçlı uzun görevlerin çıktısını cümle cümle okuyup kilitleme; bitince harmanlayıp söyle
             if is_tool_task:
                 return
-            if barge_state["halted"]:
+            if barge_state.halted:
                 # Ses kesildi ama LLM üretmeye devam ediyor: cümleyi kaybetme.
                 if state["streamed"]:
                     state["resume_tail"].append(sentence)
@@ -974,7 +976,7 @@ def run_voice_mode(jarvis):
 
         def _resume_from_barge():
             """Kesilen cevabı kaldığı yerden sürdür; yeni üretilen cümleleri de ekle."""
-            if not barge_state["halted"]:
+            if not barge_state.halted:
                 return False
             intr = speaker.get_last_interrupt() or {}
             remaining = (intr.get("remaining") or "").strip()
@@ -986,7 +988,7 @@ def run_voice_mode(jarvis):
             state["pending_sentences"].clear()
             if not remaining and not tail:
                 # Henüz okunmuş bir şey yok; normal akış devam edebilir.
-                barge_state["halted"] = False
+                barge_state.resume("kesilen cevap sürdürüldü")
                 return False
             # Metni state'e aldık; start_stream başarısız olsa bile eski interrupt'ı
             # tekrar tekrar okumayalım.
@@ -998,7 +1000,7 @@ def run_voice_mode(jarvis):
                 # Kullanıcı hâlâ konuşuyor: metni kaybetme, sonra tekrar dene.
                 state["resume_tail"] = ([remaining] if remaining else []) + tail
                 return False
-            barge_state["halted"] = False
+            barge_state.resume("kesilen cevap sürdürüldü")
             state["streamed"] = True
             state["resumed"] = True
             if remaining:
@@ -1118,7 +1120,7 @@ def run_voice_mode(jarvis):
             if not is_tool_task:
                 # Önce hızlı stop kontrolü: "dur", "yeter", "kes" gibi
                 if BARE_STOP_RE.match(norm_i):
-                    barge_state["halted"] = False
+                    barge_state.clear("durdur/yeni komut")
                     cancel_event.set()
                     speaker.stop()
                     speak_live_event(speaker, "Eray durmanı istedi, konuşmayı/işlemi hemen kestin.", "Durdum.", cache_key="stopped")
@@ -1129,13 +1131,13 @@ def run_voice_mode(jarvis):
                     continue
                 # Geniş stop kalıpları da burada değerlendirilmeli
                 if STOP_RE.search(norm_i):
-                    barge_state["halted"] = False
+                    barge_state.clear("durdur/yeni komut")
                     cancel_event.set()
                     speaker.stop()
                     speak_live_event(speaker, "Eray durmanı istedi, konuşmayı/işlemi hemen kestin.", "Durdum.", cache_key="stopped")
                     break
                 # Yeni komut gibi görünüyorsa bırak ve yönlendir
-                barge_state["halted"] = False
+                barge_state.clear("durdur/yeni komut")
                 cancel_event.set()
                 speaker.stop()
                 result_box["next_text"] = interruption
@@ -1148,7 +1150,7 @@ def run_voice_mode(jarvis):
                 pause_event.clear()
                 _resume_from_barge()
             elif STOP_RE.search(norm_i):
-                barge_state["halted"] = False
+                barge_state.clear("durdur/yeni komut")
                 cancel_event.set()
                 pause_event.clear()
                 speak_live_event(speaker, "Eray durmanı istedi, konuşmayı/işlemi hemen kestin.", "Durdum.", cache_key="stopped")
@@ -1158,7 +1160,7 @@ def run_voice_mode(jarvis):
                 continue
             elif _is_new_command(norm_i):
                 # "Videoyu kapat" gibi yeni bir iş: sahte durum yanıtı verme, mevcut işi bırakıp yenisini yap.
-                barge_state["halted"] = False
+                barge_state.clear("durdur/yeni komut")
                 cancel_event.set()
                 pause_event.clear()
                 result_box["next_text"] = interruption
@@ -1171,13 +1173,13 @@ def run_voice_mode(jarvis):
                     continue
                 print(f"\nJARVIS (CANLI) > {live_reply}")
                 state["spoke_live"] = True
-                barge_state["halted"] = False
+                barge_state.clear("durdur/yeni komut")
                 speaker.speak(live_reply, block=False)
 
         t.join(timeout=2.0)
 
         # Görev, barge sırasında bittiyse ve resume hâlâ yapılmadıysa şimdi tamamla.
-        if barge_state["halted"] and not cancel_event.is_set():
+        if barge_state.halted and not cancel_event.is_set():
             _resume_from_barge()
         if state["resumed"]:
             speaker.end_stream()
@@ -1219,7 +1221,7 @@ def run_voice_mode(jarvis):
             smart_endpoint=False,
             drain_keep=drain_keep,
         )
-        barge_state["halted"] = False
+        barge_state.clear("durdur/yeni komut")
         reply_n = _norm(reply or "")
         if not reply or not _is_valid_speech(reply):
             speak_live_event(speaker, "Eray'ın söylediğini teyit edemedin, komutu yapmıyorsun; tekrar söylemesini iste.",
@@ -1337,13 +1339,13 @@ def run_voice_mode(jarvis):
                     continue
 
                 if any(p in norm_t for p in EXIT_PHRASES):
-                    barge_state["halted"] = False
+                    barge_state.clear("durdur/yeni komut")
                     speak_live_event(speaker, "Eray vedalaşıyor ve programı kapatıyorsun.", "Görüşürüz Eray.", block=True)
                     break
 
                 if any(p in norm_t for p in SLEEP_PHRASES):
                     active_chat = False
-                    barge_state["halted"] = False
+                    barge_state.clear("durdur/yeni komut")
                     speak_live_event(speaker, "Eray uyku moduna geçmeni istedi, seslenene kadar bekleyeceksin.", "Tamam, seslenince buradayım.", block=True, cache_key="sleep")
                     print("\n[Uyku modu: 'Lucy' diyerek uyandırabilirsin]")
                     continue
@@ -1352,7 +1354,7 @@ def run_voice_mode(jarvis):
                     continue
 
                 if BARE_STOP_RE.match(norm_t):
-                    barge_state["halted"] = False
+                    barge_state.clear("durdur/yeni komut")
                     speaker.stop()
                     try:
                         import jarvis_bridge as _jb
@@ -1364,7 +1366,7 @@ def run_voice_mode(jarvis):
 
                 # "tamam/evet/peki" bir onaydır: devam eden cevabı yeni bir LLM turuyla kesme.
                 # AMA Lucy az önce soru sorduysa ve konuşmuyorsa bu bir CEVAPTIR → normal tur.
-                if _is_ack(norm_t) and (barge_state["halted"]
+                if _is_ack(norm_t) and (barge_state.halted
                                         or not _awaiting_answer(jarvis._session_min_id)):
                     _resume_if_halted()
                     continue

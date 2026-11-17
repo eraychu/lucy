@@ -1,0 +1,515 @@
+"""Yerleşik araç tanımları (LLM function-calling şemaları). brain.py'den ayrıldı."""
+
+BUILTIN_TOOL_DEFINITIONS = [
+    {
+        "type": "function",
+        "function": {
+            "name": "web_search",
+            "description": "İnternette canlı arama yapar; güncel döviz (USD/EUR), canlı hava durumu (şehir adıyla) ve web sonuçları getirir.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Temiz ve net arama sorgusu."}
+                },
+                "required": ["query"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "browser_open",
+            "description": "Gerçek Chromium/Edge tarayıcı penceresinde URL açar ve sayfadaki numaralı [1], [2]... öğeleri döndürür.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "url": {"type": "string", "description": "Açılacak web adresi (ör: 'https://github.com')."}
+                },
+                "required": ["url"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "browser_state",
+            "description": "Açık tarayıcı sekmesinin güncel başlığını, URL'ini, numaralı öğelerini ve görünür metnini okur.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "browser_click",
+            "description": "Tarayıcıda numaralı bir öğeye (`element_id`) veya görünen metne (`text`) tıklar.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "element_id": {"type": "integer", "description": "browser_state çıktısındaki [numara]."},
+                    "text": {"type": "string", "description": "Alternatif olarak tıklanacak buton/link metni."}
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "browser_type",
+            "description": "Tarayıcıdaki bir giriş alanına metin yazar; istenirse Enter'a basar.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "text": {"type": "string", "description": "Yazılacak metin."},
+                    "element_id": {"type": "integer", "description": "Input alanının [numara] ID'si."},
+                    "clear": {"type": "boolean", "description": "Önce alanı temizle (varsayılan true)."},
+                    "press_enter": {"type": "boolean", "description": "Yazdıktan sonra Enter'a bas."}
+                },
+                "required": ["text"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "browser_scroll",
+            "description": "Tarayıcı sayfasını yukarı veya aşağı kaydırır.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "direction": {"type": "string", "enum": ["down", "up"]},
+                    "amount": {"type": "integer", "description": "Piksel miktarı (varsayılan 650)."}
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "browser_back",
+            "description": "Tarayıcıda bir önceki sayfaya döner.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "browser_close",
+            "description": "JARVIS'in açtığı tarayıcı penceresini kapatır.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "list_dir",
+            "description": "Belirtilen klasördeki dosya ve alt klasörleri listeler (ör: '.', 'Desktop', 'C:/Users/Eraychu').",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Klasör yolu."}
+                },
+                "required": ["path"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "search_files",
+            "description": "Klasör ve alt klasörlerdeki dosyalarda metin/regex arar, dosya:satır olarak döndürür.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "pattern": {"type": "string", "description": "Aranacak metin veya regex."},
+                    "path": {"type": "string", "description": "Aranacak kök klasör (varsayılan '.')."},
+                    "file_glob": {"type": "string", "description": "Dosya filtresi (ör: '*.py')."}
+                },
+                "required": ["pattern"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "read_file",
+            "description": "Bir metin/kod dosyasının içeriğini hızlıca okur.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Okunacak dosya yolu."}
+                },
+                "required": ["path"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "write_file",
+            "description": "Yeni bir dosya oluşturur, üzerine yazar veya sonuna ekleme yapar.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Dosya yolu (ör: 'Desktop/durum.txt')."},
+                    "content": {"type": "string", "description": "Yazılacak içerik."},
+                    "mode": {"type": "string", "enum": ["overwrite", "append"]}
+                },
+                "required": ["path", "content"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "edit_file",
+            "description": "Var olan bir dosyanın sadece belirtilen bölümünü güvenli şekilde değiştirir (baştan yazmaya gerek bırakmaz).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Dosya yolu."},
+                    "old_text": {"type": "string", "description": "Dosyadaki birebir eski kod/metin bloğu."},
+                    "new_text": {"type": "string", "description": "Yeni kod/metin bloğu."}
+                },
+                "required": ["path", "old_text", "new_text"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "open_target",
+            "description": "Uygulama (notepad, calc, opera, opera gx, chrome, edge, code, explorer, spotify vb.), web URL'i veya belgeyi doğrudan başlatır. Site/video AÇMAK için bunu kullan (browser_open yalnızca sayfa içinde tıklama/yazma gerekiyorsa).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "target": {"type": "string", "description": "Uygulama adı, URL veya belge yolu."},
+                    "browser": {"type": "string", "description": "Kullanıcı belirli tarayıcı istediyse: 'opera gx', 'opera', 'edge', 'chrome', 'firefox'. Aksi halde boş bırak; varsayılan/alışkanlık tarayıcı kullanılır."}
+                },
+                "required": ["target"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "media_control",
+            "description": "Çalan şarkı bilgisini (now_playing) ve müzik/video/ses kontrolünü 1 adımda anında yapar (Spotify, tarayıcı, YouTube dahil; pencere odaklama veya see_screen gerekmez).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "action": {
+                        "type": "string",
+                        "enum": ["now_playing", "play_pause", "next", "prev", "stop", "volume_up", "volume_down", "mute"],
+                        "description": "Medya işlemi ('now_playing' çalan şarkıyı ve uygulamayı döndürür)."
+                    }
+                },
+                "required": ["action"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "screen_click",
+            "description": "1. veya 2. monitördeki gerçek masaüstü (X, Y) koordinatına tıklar (see_screen çıktısındaki koordinatlarla birebir uyumludur).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "x": {"type": "integer", "description": "Masaüstü X koordinatı (sol monitör için negatif olabilir)."},
+                    "y": {"type": "integer", "description": "Masaüstü Y koordinatı."},
+                    "button": {"type": "string", "enum": ["left", "right"]},
+                    "double": {"type": "boolean"}
+                },
+                "required": ["x", "y"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_active_context",
+            "description": "Şu an önde açık olan Windows penceresinin başlığını ve panodaki (clipboard) metni tek adımda okur.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "clipboard_get",
+            "description": "Windows panosundaki (clipboard) mevcut metni okur.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "clipboard_set",
+            "description": "Verilen metni Windows panosuna (clipboard) kopyalar.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "text": {"type": "string", "description": "Kopyalanacak metin."}
+                },
+                "required": ["text"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "run_powershell",
+            "description": "Windows PowerShell komutu çalıştırır (paket/program kurulumu, python/test çalıştırma, sistem sorguları). Yalnızca silme/sistem/şifre/ödeme/dış gönderim onay ister.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "command": {"type": "string", "description": "Çalıştırılacak PowerShell komutu."},
+                    "cwd": {"type": "string", "description": "İsteğe bağlı çalışma klasörü."}
+                },
+                "required": ["command"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "start_background_task",
+            "description": "Uzun sürecek bir işi (paket kurma, kod yazma/test, çok adımlı dosya/araştırma) arka plana atar; ön yüzde sohbet kesintisiz devam eder.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "task_prompt": {"type": "string", "description": "Arka plan ajanının eksiksiz yapacağı görev talimatı."},
+                    "title": {"type": "string", "description": "Kısa görev başlığı (ör: 'Test betiği oluşturma')."}
+                },
+                "required": ["task_prompt"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "list_background_tasks",
+            "description": "Arka planda çalışan veya tamamlanan görevlerin ID, durum ve ilerleme bilgisini listeler.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "cancel_background_task",
+            "description": "Belirtilen ID'deki (ör: 'T1') arka plan görevini iptal eder.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "task_id": {"type": "string", "description": "İptal edilecek görev ID'si (ör: 'T1')."}
+                },
+                "required": ["task_id"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "schedule_job",
+            "description": "Hatırlatma ('reminder') veya otonom arka plan görevi ('task') kurar. Zaman ya göreli (delay_minutes) ya da mutlak (run_at) verilir; istenirse periyodik tekrarlar.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "title": {"type": "string", "description": "Kısa başlık."},
+                    "delay_minutes": {"type": "number", "description": "Kaç dakika sonra çalışacağı (ör: 15 veya 0.5). run_at verilmişse gerekmez."},
+                    "run_at": {"type": "string", "description": "Mutlak yerel zaman: 'YYYY-MM-DD HH:MM' (ya da bugün/yarın için 'HH:MM'). [ŞU AN] bilgisinden hesapla."},
+                    "kind": {"type": "string", "enum": ["reminder", "task"], "description": "'reminder' = sesli hatırlatma, 'task' = otonom ajan görevi."},
+                    "payload": {"type": "string", "description": "reminder için Eray'a SÖYLENECEK nihai cümle; task için ajanın yapacağı görev talimatı."},
+                    "repeat_minutes": {"type": "number", "description": "Tekrar aralığı (0 = tek seferlik)."}
+                },
+                "required": ["title", "payload"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "list_scheduled_jobs",
+            "description": "Bekleyen zamanlanmış hatırlatma ve görevleri listeler.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "cancel_scheduled_job",
+            "description": "Zamanlanmış hatırlatma/görevi iptal eder: ID ile (job_id) ya da başlığında metin geçenlerin hepsini (title_contains).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "job_id": {"type": "integer", "description": "İptal edilecek görev ID'si."},
+                    "title_contains": {"type": "string", "description": "Başlığında bu metin geçen tüm bekleyen işleri iptal eder (ör: 'Video yorumu')."}
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "watch_context",
+            "description": "Şu an oynayan videonun/medyanın başlığını, kanalını, oynatma konumunu ve (varsa) o konum çevresindeki transkriptini ve önceki yorumlarını verir. Eray'la birlikte video izlerken ve videonun ne hakkında olduğunu öğrenmek için kullan; ekran görüntüsünden tahmin yürütme.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "start_video_commentary",
+            "description": "Eray'la birlikte video izleyip düzenli aralıklarla sesli yorum yapmayı başlatır (tekrarlı zamanlı görev). Kendini zincirleyen schedule_job yerine bunu kullan.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "interval_minutes": {"type": "number", "description": "Yorumlar arası dakika (varsayılan 3.5)."},
+                    "note": {"type": "string", "description": "İsteğe bağlı yorum tarzı notu (ör: 'esprili ol', 'kısa tut')."}
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "stop_video_commentary",
+            "description": "Birlikte video izleme yorumlarını durdurur (zamanlanmış yorum işlerini iptal eder).",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+]
+
+SEE_SCREEN_DEF = {
+    "type": "function",
+    "function": {
+        "name": "see_screen",
+        "description": "Belirtilen monitörün (veya tüm monitörlerin) koordinat ızgaralı güncel görüntüsünü analiz eder; pencereleri, metinleri ve tıklanacak öğelerin gerçek (X, Y) koordinatlarını bildirir.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "question": {"type": "string", "description": "Ekranda özellikle neye ve hangi öğenin koordinatına bakılacağı."},
+                "monitor": {"type": "integer", "description": "1 = Sağ Ana Monitör, 2 = Sol Dikey Monitör, 0 = Tüm monitörler (varsayılan)."}
+            },
+        },
+    },
+}
+
+EXTRA_AUTONOMOUS_DEFS = [
+    {
+        "type": "function",
+        "function": {
+            "name": "open_youtube_latest",
+            "description": "Bir YouTube kanalının (veya arama sözcüğünün) EN SON videosunu yt-dlp ile bulur ve varsayılan tarayıcıda açar. 'Kanalın son videosunu aç' isteklerinde UI tıklama/gezinme yerine BUNU kullan: tek adımda sonuç verir.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Kanal adı veya arama metni (ör: 'MyLifeAsASlime', 'Mita videoları')."},
+                    "open": {"type": "boolean", "description": "true ise videoyu açar (varsayılan), false ise yalnızca bulur ve bağlantıyı döndürür."}
+                },
+                "required": ["query"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "inspect_ui_tree",
+            "description": "Windows Erişilebilirlik Ağacını (UI Automation) okuyarak aktif penceredeki tüm tıklanabilir buton, sekme ve metin kutularını gerçek isim ve merkez koordinatlarıyla listeler.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "max_items": {"type": "integer", "description": "Listelenecek maksimum öğe sayısı (varsayılan 45)."}
+                }
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "click_ui_element",
+            "description": "Ekrandaki bir butonu, sekmeyi, menüyü veya bağlantıyı görsel tahmine gerek kalmadan doğrudan UI Automation ismiyle bulup merkezine tıklar.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "target_name": {"type": "string", "description": "Tıklanacak buton veya öğenin ekrandaki adı."},
+                    "double_click": {"type": "boolean", "description": "Çift tıklama gerekiyorsa true."},
+                    "right_click": {"type": "boolean", "description": "Sağ tıklama gerekiyorsa true."}
+                },
+                "required": ["target_name"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "type_into_ui_element",
+            "description": "Ekrandaki bir metin kutusunu veya arama alanını UI Automation ismiyle bulur, odaklar ve Türkçe karakter destekli olarak metni içine yazar.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "target_name": {"type": "string", "description": "Metin kutusunun adı."},
+                    "text": {"type": "string", "description": "Yazılacak metin."},
+                    "press_enter": {"type": "boolean", "description": "Yazdıktan sonra Enter tuşuna basılsın mı?"}
+                },
+                "required": ["target_name", "text"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "smooth_drag",
+            "description": "İnsan benzeri yumuşak fare hareketiyle (x1, y1) noktasından (x2, y2) noktasına sürükle-bırak yapar.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "x1": {"type": "integer"},
+                    "y1": {"type": "integer"},
+                    "x2": {"type": "integer"},
+                    "y2": {"type": "integer"}
+                },
+                "required": ["x1", "y1", "x2", "y2"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_context_snapshot",
+            "description": "Aktif pencere başlığını, fare imlecinin anlık (X, Y) koordinatını ve son pano (clipboard) olayını tek seferde döndürür.",
+            "parameters": {"type": "object", "properties": {}}
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "run_multistep_plan",
+            "description": "Birden fazla uygulamayı veya adımı içeren karmaşık bir hedefi (örn: dosyayı bul, veriyi çıkar, kaydet) alt adımlara böler, her adımda hata olursa otonom B planını devreye sokarak yürütür.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "goal": {"type": "string", "description": "Tamamlanacak çok adımlı karmaşık hedef."}
+                },
+                "required": ["goal"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "set_behavior_mode",
+            "description": "Kullanıcının davranış sınırlarını uygular: ekran yorumları, otonom hareket, proaktif sohbet, sessiz mod ve poz. Kullanıcı 'yorum yapma', 'yürüme', 'yan yat' gibi bir kural söylediğinde çağır.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "screen_comments": {"type": "boolean"},
+                    "autonomous_movement": {"type": "boolean"},
+                    "proactive_chat": {"type": "boolean"},
+                    "quiet_mode": {"type": "boolean"},
+                    "pose": {"type": "string", "enum": ["standing", "sitting", "lying_side", "sleeping", "sulking"]}
+                },
+                "required": []
+            }
+        }
+    }
+]
