@@ -1,7 +1,7 @@
 from core.worker_agent import bind_worker_speaker
 from core.jarvis_log import swallowed as _swallowed
 from core.live_voice import speak_live_event
-from core.addressee import is_for_jarvis
+from core.addressee import is_for_jarvis, reason_not_for_jarvis
 import warnings
 warnings.filterwarnings("ignore")
 import os
@@ -441,7 +441,15 @@ def run_text_mode(jarvis):
     last_interrupt = [None]  # metin modunda söz kesme yok; execute_hybrid_task bunu okur
     try:
         import server as _srv_txt
-        _srv_txt.on_interaction = lambda p: print(f"\n[ETKİLEŞİM] {p.get('text')}")
+        from core import interaction_react as _ir_txt
+        _ir_txt.set_brain(jarvis)
+
+        def _text_interaction(p):
+            # Metin modu: tepkiyi LLM'den üret ve yazdır (önceden hep boş metin basıyordu).
+            _ir_txt.spawn_line(str(p.get("trigger") or p.get("kind") or ""), str(p.get("region") or "?"),
+                               float(p.get("intensity") or 0.5),
+                               lambda line: print(f"\n[ETKİLEŞİM] Lucy > {line}"))
+        _srv_txt.on_interaction = _text_interaction
     except Exception:
         _swallowed()
     print("\n[Hibrit Yazılı Mod: İster konuş, ister klavyeden yaz. JARVIS sadece yazar, ses çıkarmaz.]")
@@ -692,11 +700,18 @@ def _audio_mode() -> bool:
         if not _sys.stdin or not _sys.stdin.isatty():
             print("[SES] Kulaklık sorusu atlandı (etkileşimsiz başlatma) — varsayılan: kulaklık.")
             return True
-        ans = input("Kulaklık mı kullanıyorsun? (E/h): ").strip().lower()
-    except (EOFError, OSError):
-        print("[SES] Kulaklık sorusu yanıtsız — varsayılan: kulaklık.")
+        ans = input("Kulaklık mı kullanıyorsun? (E/h) [bir kez sorulur, kaydedilir]: ").strip().lower()
+    except (EOFError, OSError, KeyboardInterrupt):
+        print("[SES] Kulaklık sorusu yanıtsız — varsayılan: kulaklık (kaydedilmedi).")
         return True
-    return ans not in ("h", "hayır", "hayir", "hoparlör", "hoparlor", "no")
+    headphones = ans not in ("h", "hayır", "hayir", "hoparlör", "hoparlor", "no")
+    try:
+        from core import preferences
+        preferences.set("ses.audio_mode", "headphones" if headphones else "speakers")
+        print("[SES] Tercih kaydedildi (data/preferences.json → ses.audio_mode).")
+    except Exception:
+        _swallowed()
+    return headphones
 
 
 def _bind_watch_reactor(speaker, listener):
@@ -818,6 +833,12 @@ def run_voice_mode(jarvis):
     except Exception:
         _swallowed()
     listener = JarvisListener(model_size="small")
+    # Dokunma tepkisi kalibrasyon/açılış sırasında da çalışsın (önceden bu süre içindeki dürtmeler kayboluyordu).
+    try:
+        import server as _srv_int
+        _srv_int.on_interaction = _bind_interaction_reactor(speaker, listener, jarvis)
+    except Exception:
+        _swallowed()
     listener.calibrate()
     # Kullanıcı konuşurken hiçbir kaynak (canlı tepki, bildirim, ilerleme) Lucy'yi konuşturamaz.
     speaker.user_speaking_fn = listener.is_user_speaking
@@ -825,12 +846,6 @@ def run_voice_mode(jarvis):
     try:
         from core import inner_monologue
         inner_monologue.start(speaker, listener, jarvis)
-    except Exception:
-        _swallowed()
-
-    try:
-        import server as _srv_int
-        _srv_int.on_interaction = _bind_interaction_reactor(speaker, listener, jarvis)
     except Exception:
         _swallowed()
 
@@ -1364,16 +1379,19 @@ def run_voice_mode(jarvis):
 
                 # "tamam/evet/peki" bir onaydır: devam eden cevabı yeni bir LLM turuyla kesme.
                 # AMA Lucy az önce soru sorduysa ve konuşmuyorsa bu bir CEVAPTIR → normal tur.
-                if _is_ack(norm_t) and (barge_state.halted
-                                        or not _awaiting_answer(jarvis._session_min_id)):
+                answering = (not barge_state.halted) and _awaiting_answer(jarvis._session_min_id)
+                if _is_ack(norm_t) and not answering:
                     _resume_if_halted()
                     continue
 
-                # Başka birine söylenen/ortam cümlesi: Jarvis cevabı kaldığı yerden sürsün.
-                # Telefon/klavye komutu (from_pending) addressee filtresine takılmasın.
-                if not from_pending and not is_for_jarvis(text):
-                    _resume_if_halted()
-                    continue
+                # Başka birine söylenen/ortam cümlesi: Lucy cevabı kaldığı yerden sürsün.
+                # Telefon/klavye komutu (from_pending) ve Lucy'nin sorusuna cevap filtreye takılmaz.
+                if not from_pending and not answering:
+                    _why_not = reason_not_for_jarvis(text)
+                    if _why_not:
+                        print(f"\n[HİTAP] Lucy'ye değil sayıldı ({_why_not}): {text}")
+                        _resume_if_halted()
+                        continue
 
                 # Düşük güvenle duyulmuş bir eylem komutu (ör. İngilizce kelimeli, bozuk cümle) uygulanmadan önce teyit edilir.
                 if not from_pending and _stt_needs_confirm(text, heard_conf):

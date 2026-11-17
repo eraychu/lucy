@@ -195,9 +195,10 @@ async def api_character_state(request: Request):
             _kind = str(ph.get("kind") or "touch").lower()
             _region = str(ph.get("region") or "?")
             _inten = float(ph.get("intensity") or 0.5)
-            if _kind == "headpat":
+            if _kind in ("headpat", "poke", "shake", "harsh_shake"):
                 # Görsel/duygu tepkisi anında; sesli LLM main tarafında arka planda.
-                await _emit_interaction("headpat", _region, _inten, "physical")
+                # (Qt'den gelen dürtme yalnız POST eder; WS+POST çifti 0,8 sn debounce ile elenir.)
+                await _emit_interaction(_kind, _region, _inten, "physical")
             # Disk yazımı (mood.json) POST'u bloklamasın: arka plan thread'i.
             if _kind in ("headpat", "poke", "shake", "harsh_shake"):
                 _TOUCH_POOL.submit(_apply_touch_async, _kind, _inten)

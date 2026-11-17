@@ -116,7 +116,9 @@ def _say(kind: str, region: str, intensity: float, deliver) -> str:
             return deliver(text)
         return True
 
-    res = mind.say(f"interaction:{kind}", lambda avoid: _generate(kind, region, intensity, avoid), _deliver)
+    # Dokunma/aksiyon kullanıcı başlatır: kendiliğinden-konuşma kısıtı (rica/etkinlik) uygulanmaz.
+    res = mind.say(f"interaction:{kind}", lambda avoid: _generate(kind, region, intensity, avoid), _deliver,
+                   reactive=True)
     if not res.spoken:
         return ""
     with _LOCK:

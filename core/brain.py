@@ -750,8 +750,14 @@ class Jarvis(ToolExecutorMixin):
                 dyn.append(_g)
         except Exception:
             _swallowed()
+        try:
+            from core import mind
+            _avoid = mind.guard().avoid_hint()
+            if _avoid:
+                dyn.append(f"[TEKRAR ETME]: {_avoid}. Aynı hitabı/kalıbı art arda kullanma.")
+        except Exception:
+            _swallowed()
         dyn.append(DIRECTIVE_INSTRUCTION)
-
         return parts, dyn
 
     def ask(

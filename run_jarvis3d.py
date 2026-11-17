@@ -546,6 +546,14 @@ class DesktopPetWindow(QMainWindow):
                  f"window.__lucy.setMotion({self._hold_vx:.0f},{self._hold_vy:.0f},"
                  f"{self._drag_ax:.0f},{self._drag_ay:.0f})")
 
+    def _record_pose_if_settled(self):
+        """İnişten sonra kaydı makinenin GERÇEK duruşuyla yaz (tekrar tutulduysa 'standing' yazma)."""
+        try:
+            from core import posture
+            self._record_pose_safe(posture.current())
+        except Exception:
+            _swallowed()
+
     def _record_pose_safe(self, pose):
         self._pose = str(pose or "standing")
         try:
@@ -994,7 +1002,7 @@ class DesktopPetWindow(QMainWindow):
                          f"window.__lucy.setMotion(0,{min(1500.0, impact * 0.35):.0f})")
                 QTimer.singleShot(160, lambda: self._js(
                     "window.__lucy && window.__lucy.setMotion && window.__lucy.setMotion(0,0)"))
-                QTimer.singleShot(750, lambda: self._record_pose_safe("standing"))
+                QTimer.singleShot(750, self._record_pose_if_settled)
                 _hold_log(f"landed impact={impact:.0f} at=({self.x()},{self.y()})")
             return
         if self._walk_target:

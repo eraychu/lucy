@@ -1,87 +1,19 @@
-"""Hızlı "bu söz Jarvis'e mi söylendi?" sezgileri.
+"""Hızlı "bu söz Lucy'ye mi söylendi?" sezgisi (LLM'siz, düşük gecikme).
 
-Canlı sesli sohbette her duyulan cümle Jarvis'e bir komut değildir. Özellikle
-başka bir kişiye söylenen kısa cümlelerde Jarvis'in araya girmemesi gerekir.
-Bu modül LLM çağırmadan, düşük gecikmeyle bariz durumları ayırır.
+Kural: belirsizse Lucy'ye söylenmiş kabul edilir. Yalnız AÇIK durumlar başkasına sayılır:
+  * boş / dolgu ("hmm", "ııı") / salt onay ("tamam", "evet") cümleleri,
+  * cümle BAŞINDA başka birine seslenme: "Anne, kapıyı kapat", "Abi bir bakar mısın",
+    ya da ayarlardaki ev halkı isimleri (`addressee.other_names`): "Ahmet, gel buraya",
+  * "sana söylemedim" gibi açık geri çekilme.
+
+Bilinçli olarak YAPILMAYANLAR (eski hatalar):
+  * Virgülden önceki her ilk kelimeyi isim saymak — "Pfff, …", "Alkış, …", "Yo, …" yutuluyordu.
+  * Cümle içinde "anne/baba" geçmesini başkasına konuşma saymak — "Lucy senin annen var mı",
+    "bu köpeğin annesi çok tatlıymış" Lucy'ye söylenmiştir.
+Lucy'nin adı geçerse her zaman Lucy'ye.
 """
-import re
+from __future__ import annotations
 
-_ALIASES = ("lucy", "jarvis", "kano", "kuzu", "kuzum", "canım", "aşkım")
-_ACK_RE = re.compile(
-    r"^(?:(?:tamam|peki|evet|olur|güzel|süper|anladım|aynen|iyi|ok|okey|hı hı|hmm|hım)[\s,.!?]*)+$"
-)
-_FILLER_RE = re.compile(r"^(?:h+m+|h[ıi]m+|ı{2,}|e{2,}|a{2,}|hı\s*hı|m+)[.!?…]*$")
-_OTHER_START_RE = re.compile(
-    r"^(?:anne|annem|anneciğim|baba|babam|babacığım|abi|abim|abla|ablam|"
-    r"kardeş|kardeşim|arkadaş|arkadaşım|arkadaşlar|kanka|komşu|hocam|öğretmenim|"
-    r"doktor|çocuklar|millet|beyler|hanımlar)\b",
-    re.I,
-)
-_OTHER_RE = re.compile(
-    r"\b(?:anne|baba|abi|abla|annem|babam|anneme|babama|kardeşim|arkadaşım|arkadaşlar|kankam)\b",
-    re.I,
-)
-_SECOND_RE = re.compile(r"\b(?:sen|seni|sana|senin|seninle|sende|senden)\b", re.I)
-_QUESTION_RE = re.compile(
-    r"^(?:ne|neden|niye|niçin|nasıl|nerede|nereye|nereden|kim|kime|kimin|"
-    r"hangi|kaç|ne zaman|ne kadar|neresi|naber|nasılsın)\b|\?\s*$",
-    re.I,
-)
-_COMMAND_RE = re.compile(
-    r"(?<!\w)(?:kapat|kapa|aç|çal|oynat|başlat|git|bul|ara|araştır|yaz|sil|"
-    r"tıkla|göster|getir|indir|kur|çalıştır|gönder|kaydet|at|bak|söyle|anlat)"
-    r"(?:ır|ir|ur|ür|ar|er|sana|sene|abilir|ebilir)?"
-    r"(?:\s+(?:mısın|misin|musun|müsün))?(?!\w)",
-    re.I,
-)
-_LEADING_NAME_RE = re.compile(r"^([a-zçğıöşü]{2,})\s*,?", re.I)
-_NON_NAMES = {
-    "bugün", "yarın", "dün", "bir", "bu", "şu", "o", "evet", "hayır", "tamam",
-    "peki", "iyi", "güzel", "tabii", "belki", "sonra", "şimdi", "hmm", "hı",
-    "anne", "annem", "baba", "babam", "abi", "abla", "kardeş", "arkadaş",
-    "kanka", "hocam", "millet", "beyler", "hanımlar",
-}
-
-def _norm(text: str) -> str:
-    return (text or "").replace("İ", "i").replace("I", "ı").casefold().strip()
-
-def is_for_jarvis(text: str) -> bool:
-    """Bariz şekilde Jarvis'e söylenmemiş/boş cümlelerde False döndürür.
-
-    Amaç "her cümleyi komut sayma" değil; yalnızca boş, dolgu, onay veya açıkça
-    başka bir muhataba yönelmiş sözlerde Jarvis'in cevabı bölmesini engellemek.
-    Belirsiz cümlelerde Jarvis'e söylenmiş kabul edilir (canlı sohbet akışı bozulmasın).
-    """
-    s = _norm(text)
-    if not s or len(s) < 3:
-        return False
-    if _FILLER_RE.match(s.strip(" .!?…,")) or _ACK_RE.match(s.strip(" .!?…,")):
-        return False
-    if any(alias in s for alias in _ALIASES):
-        return True
-    # "Anne, kapıyı kapat" gibi başka birine seslenme: cümle komut içerse bile Jarvis'e değil.
-    if _OTHER_START_RE.match(s):
-        return False
-    # "sana söylemedim" gibi açık geri çekilme.
-    if re.search(r"\bsana\s+(?:söylemedim|demiyorum|değil)\b", s):
-        return False
-    # "Ahmet, ne yapıyorsun?" gibi başka bir ada seslenme; soru/komuttan önce bak.
-    # Yaygın zaman/bağlaç sözcüklerini ("bugün, ...", "tamam, ...") dışla.
-    m = _LEADING_NAME_RE.match(s)
-    if m and m.group(1) not in _NON_NAMES:
-        return False
-    # Başka kişiden söz eden, soru/komut/ikinci şahıs içermeyen cümle: ortam konuşması.
-    if _OTHER_RE.search(s) and not (_QUESTION_RE.search(s) or _SECOND_RE.search(s) or _COMMAND_RE.search(s)):
-        return False
-    if _QUESTION_RE.search(s) or _SECOND_RE.search(s) or _COMMAND_RE.search(s):
-        return True
-    return True
-"""Hızlı "bu söz Jarvis'e mi söylendi?" sezgileri.
-
-Canlı sesli sohbette her duyulan cümle Jarvis'e bir komut değildir. Özellikle
-başka bir kişiye söylenen kısa cümlelerde Jarvis'in araya girmemesi gerekir.
-Bu modül LLM çağırmadan, düşük gecikmeyle bariz durumları ayırır.
-"""
 import re
 
 _ALIASES = ("lucy", "jarvis", "kano")
@@ -89,70 +21,53 @@ _ACK_RE = re.compile(
     r"^(?:(?:tamam|peki|evet|olur|güzel|süper|anladım|aynen|iyi|ok|okey|hı hı|hmm|hım)[\s,.!?]*)+$"
 )
 _FILLER_RE = re.compile(r"^(?:h+m+|h[ıi]m+|ı{2,}|e{2,}|a{2,}|hı\s*hı|m+)[.!?…]*$")
-_OTHER_START_RE = re.compile(
-    r"^(?:anne|annem|anneciğim|baba|babam|babacığım|abi|abim|abla|ablam|"
-    r"kardeş|kardeşim|arkadaş|arkadaşım|arkadaşlar|kanka|komşu|hocam|öğretmenim|"
-    r"doktor|çocuklar|millet|beyler|hanımlar)\b",
-    re.I,
+# Cümle başında seslenme olarak kullanılan akraba/hitap kelimeleri (yalnız BAŞTA).
+_VOCATIVES = (
+    "anne", "annem", "anneciğim", "baba", "babam", "babacığım", "abi", "abim", "abla", "ablam",
+    "kardeş", "kardeşim", "arkadaşlar", "kanka", "komşu", "hocam", "öğretmenim",
+    "çocuklar", "millet", "beyler", "hanımlar",
 )
-_OTHER_RE = re.compile(
-    r"\b(?:annem|babam|anneme|babama|kardeşim|arkadaşım|arkadaşlar|kankam)\b",
-    re.I,
-)
-_SECOND_RE = re.compile(r"\b(?:sen|seni|sana|senin|seninle|sende|senden)\b", re.I)
-_QUESTION_RE = re.compile(
-    r"^(?:ne|neden|niye|niçin|nasıl|nerede|nereye|nereden|kim|kime|kimin|"
-    r"hangi|kaç|ne zaman|ne kadar|neresi|naber|nasılsın)\b|\?\s*$",
-    re.I,
-)
-_COMMAND_RE = re.compile(
-    r"(?<!\w)(?:kapat|kapa|aç|çal|oynat|başlat|git|bul|ara|araştır|yaz|sil|"
-    r"tıkla|göster|getir|indir|kur|çalıştır|gönder|kaydet|at|bak|söyle|anlat)"
-    r"(?:ır|ir|ur|ür|ar|er|sana|sene|abilir|ebilir)?"
-    r"(?:\s+(?:mısın|misin|musun|müsün))?(?!\w)",
-    re.I,
-)
-_LEADING_NAME_RE = re.compile(r"^([a-zçğıöşü]{2,})\s*,", re.I)
-_NON_NAMES = {
-    "bugün", "yarın", "dün", "bir", "bu", "şu", "o", "evet", "hayır", "tamam",
-    "peki", "iyi", "güzel", "tabii", "belki", "sonra", "şimdi", "hmm", "hı",
-    "anne", "annem", "baba", "babam", "abi", "abla", "kardeş", "arkadaş",
-    "kanka", "hocam", "millet", "beyler", "hanımlar",
-}
+_WITHDRAW_RE = re.compile(r"\bsana\s+(?:söylemedim|demiyorum|değil)\b")
+_FIRST_WORD_RE = re.compile(r"^([a-zçğıöşü]+)")
 
 
 def _norm(text: str) -> str:
     return (text or "").replace("İ", "i").replace("I", "ı").casefold().strip()
 
 
-def is_for_jarvis(text: str) -> bool:
-    """Bariz şekilde Jarvis'e söylenmemiş/boş cümlelerde False döndürür.
+def _other_names() -> set[str]:
+    """Ayarlardaki ev halkı/arkadaş isimleri (virgülle ayrılmış)."""
+    try:
+        from core import config
 
-    Amaç "her cümleyi komut sayma" değil; yalnızca boş, dolgu, onay veya açıkça
-    başka bir muhataba yönelmiş sözlerde Jarvis'in cevabı bölmesini engellemek.
-    Belirsiz cümlelerde Jarvis'e söylenmiş kabul edilir (canlı sohbet akışı bozulmasın).
-    """
+        raw = str(config.get("addressee.other_names") or "")
+    except Exception:
+        raw = ""
+    return {_norm(n) for n in raw.split(",") if n.strip()}
+
+
+def reason_not_for_jarvis(text: str) -> str:
+    """Lucy'ye söylenmediyse kısa neden; söylendiyse "" döndürür (loglama için)."""
     s = _norm(text)
     if not s or len(s) < 3:
-        return False
-    if _FILLER_RE.match(s.strip(" .!?…,")) or _ACK_RE.match(s.strip(" .!?…,")):
-        return False
+        return "boş/çok kısa"
+    bare = s.strip(" .!?…,")
+    if _FILLER_RE.match(bare):
+        return "dolgu sesi"
+    if _ACK_RE.match(bare):
+        return "salt onay"
     if any(alias in s for alias in _ALIASES):
-        return True
-    # "Anne, kapıyı kapat" gibi başka birine seslenme: cümle komut içerse bile Jarvis'e değil.
-    if _OTHER_START_RE.match(s):
-        return False
-    # "sana söylemedim" gibi açık geri çekilme.
-    if re.search(r"\bsana\s+(?:söylemedim|demiyorum|değil)\b", s):
-        return False
-    # "Ahmet, ne yapıyorsun?" gibi başka bir ada seslenme; soru/komuttan önce bak.
-    # Yaygın zaman/bağlaç sözcüklerini ("bugün, ...", "tamam, ...") dışla.
-    m = _LEADING_NAME_RE.match(s)
-    if m and m.group(1) not in _NON_NAMES:
-        return False
-    # Başka kişiden söz eden, soru/komut/ikinci şahıs içermeyen cümle: ortam konuşması.
-    if _OTHER_RE.search(s) and not (_QUESTION_RE.search(s) or _SECOND_RE.search(s) or _COMMAND_RE.search(s)):
-        return False
-    if _QUESTION_RE.search(s) or _SECOND_RE.search(s) or _COMMAND_RE.search(s):
-        return True
-    return True
+        return ""
+    if _WITHDRAW_RE.search(s):
+        return "açık geri çekilme ('sana söylemedim')"
+    m = _FIRST_WORD_RE.match(s)
+    first = m.group(1) if m else ""
+    if first in _VOCATIVES:
+        return f"başka birine seslenme ('{first}')"
+    if first and first in _other_names():
+        return f"bilinen kişiye seslenme ('{first}')"
+    return ""
+
+
+def is_for_jarvis(text: str) -> bool:
+    return reason_not_for_jarvis(text) == ""

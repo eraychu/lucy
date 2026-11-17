@@ -36,13 +36,14 @@ class SayResult:
     attempts: int = 0
 
 
-def _quiet() -> bool:
+def _proactive_allowed(intent: str) -> tuple[bool, str]:
+    """Kendiliğinden konuşmaya şu an izin var mı? Karar core.mind.initiative'de."""
     try:
-        from core import state_manager
+        from core.mind import initiative
 
-        return bool(((state_manager.get() or {}).get("modes") or {}).get("quiet_mode"))
+        return initiative.allows_speech(intent)
     except Exception:
-        return False
+        return True, ""
 
 
 def _log(intent: str, res: SayResult) -> SayResult:
@@ -53,9 +54,13 @@ def _log(intent: str, res: SayResult) -> SayResult:
 
 
 def say(intent: str, produce: Callable[[str], str], deliver: Callable[[str], object], *,
-        respect_quiet: bool = True) -> SayResult:
-    if respect_quiet and _quiet():
-        return _log(intent, SayResult(False, reason="sessiz mod"))
+        reactive: bool = False) -> SayResult:
+    """`reactive=True`: kullanıcı başlattı (dokunma/aksiyon) → kendiliğinden-konuşma kısıtı uygulanmaz.
+    `reactive=False`: Lucy kendiliğinden konuşuyor → inisiyatif kararına tabi."""
+    if not reactive:
+        allowed, why = _proactive_allowed(intent)
+        if not allowed:
+            return _log(intent, SayResult(False, reason=why))
     g = guard()
     attempts = 0
     text, reason = "", ""
