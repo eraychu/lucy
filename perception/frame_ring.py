@@ -63,7 +63,7 @@ class FrameRing:
         with self._lock:
             old = [f.dhash for f in self._frames if now - f.ts > exclude_recent_sec]
         if not old:
-            return 64
+            return 0  # henüz karşılaştıracak geçmiş yok: "bilmiyorum" ≠ "yeni"
         return min(hamming(h, o) for o in old)
 
     def clear(self) -> None:

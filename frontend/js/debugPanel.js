@@ -210,6 +210,16 @@ export function createDebugPanel(av) {
       for (const v of (d.voice || []).slice(-3)) {
         out.push(`${v.spoken ? 'SÖYLEDİ' : 'SUSTU'} [${v.intent}] ${v.text || ''} ${v.reason ? '(' + v.reason + ')' : ''}`);
       }
+      const om = d.omni || {};
+      if (om.enabled) {
+        const at = om.attention || {};
+        out.push(`-- Omni: ${om.running ? (om.paused ? 'DURDU (' + om.paused + ')' : 'açık') : 'kapalı'} | `
+          + `kare ${om.frames} (${om.frames_mb} MB) | ${om.tick_ms} ms | ilginçlik ${at.score ?? '-'} `
+          + `| kolaj ${at.collages_hour ?? 0}/saat --`);
+        if ((at.reasons || []).length) out.push(`  neden: ${at.reasons.join(', ')}`);
+        if (at.last_result) out.push(`  son kolaj: ${at.last_result}`);
+        if (at.skipped) out.push(`  atlandı: ${at.skipped}`);
+      }
       const ini = d.initiative || {};
       if (ini.activity) {
         out.push(`-- inisiyatif: ${ini.activity} | sıkılma ${ini.boredom} | rica ${ini.restraint} --`);

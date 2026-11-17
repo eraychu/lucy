@@ -314,14 +314,16 @@ def _openrouter_vision(model: str, base64_data: str, mime_type: str, prompt_text
     return text or None
 
 
-def analyze_frame_fast(base64_data: str, question: str = "", mime_type: str = "image/jpeg") -> str:
+def analyze_frame_fast(base64_data: str, question: str = "", mime_type: str = "image/jpeg",
+                       max_tokens: int = 32) -> str:
     """İzleme için hızlı/ucuz sahne analizi (ızgara yok, ~1,9 sn). Hata → ""."""
     if not base64_data:
         return ""
     prompt = (question or "Tek cümlede ekranda ne olduğunu söyle; önemli yazıları aktar.").strip()
     for model in _rank_fast_models():
         t0 = time.monotonic()
-        text = _openrouter_vision(model, base64_data, mime_type, prompt, max_tokens=32, timeout=5.0)
+        text = _openrouter_vision(model, base64_data, mime_type, prompt, max_tokens=int(max_tokens),
+                                  timeout=5.0 if max_tokens <= 32 else 8.0)
         elapsed_ms = (time.monotonic() - t0) * 1000.0
         if text:
             _note_fast(model, ms=elapsed_ms)

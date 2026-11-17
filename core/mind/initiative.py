@@ -82,6 +82,7 @@ class _State:
     last_ctx: Context = field(default_factory=Context)
     decisions: list = field(default_factory=list)
     callbacks: dict = field(default_factory=dict)  # speak / roam / fidget
+    interest: tuple = ()   # (zaman, skor, nedenler) — Omni-Watch'tan son ilginç an
     loaded: bool = False
 
 
@@ -143,6 +144,13 @@ def _foreground() -> tuple[str, bool]:
 
 
 def _audio_level() -> float:
+    try:
+        from perception.audio_ring import RING
+
+        if RING.seconds() > 0:
+            return float(RING.level_fast)  # yumuşatılmış (anlık tek örnek yerine)
+    except Exception:
+        pass
     try:
         from tools import video
 
@@ -383,6 +391,9 @@ def _triggers(ctx: Context) -> list[str]:
         if _S.prev_chat_flag and not chat_flag:
             out.append("sohbet bitti")
         _S.prev_chat_flag = chat_flag
+        if _S.interest and time.time() - _S.interest[0] < 6.0:
+            out.append(f"ilginç an ({_S.interest[1]:.2f})")
+            _S.interest = ()
         band = sum(1 for th in BOREDOM_BANDS if boredom() >= th)
         if band > _S.boredom_band:
             out.append(f"sıkılma eşiği {BOREDOM_BANDS[band - 1]:.1f}")
@@ -399,6 +410,14 @@ def tick() -> str:
     why = ", ".join(trig)
     b = boredom()
     activity_hint = f"Eray şu an: {ctx.activity}" + (f" ({ctx.title[:50]})" if ctx.title else "")
+    if all(t.startswith("ilginç an") for t in trig):
+        # Ekrandaki ilginç anın SÖZÜ dikkat modülünde (kolaj → watch_react); burada yalnız beden tepkisi,
+        # yoksa aynı an için iki kez konuşulur.
+        ok, r3 = allows_motion("fidget", ctx)
+        if ok and _call("fidget"):
+            _decide_log("ekrana tepki", f"{why} | {r3}")
+            return "fidget"
+        return ""
     # Çok sıkıldıysa ve uygun anda: doğrudan laf at.
     if b >= 0.6:
         ok, r = allows_speech("callout", ctx)
@@ -437,11 +456,29 @@ def describe() -> dict:
 def prompt_line() -> str:
     d = describe()
     parts = [f"- Eray şu an: {d['activity']}" + (f" ({d['title'][:60]})" if d["title"] else "")]
+    try:
+        from perception import omni_watch, attention
+
+        title, dwell = omni_watch.title_dwell()
+        if title and dwell >= 120:
+            parts.append(f"- {int(dwell // 60)} dakikadır aynı pencerede ({title[:50]})")
+        last = attention.status().get("last_result") or ""
+        if last and not last.startswith(("0", "1")):
+            parts.append(f"- Ekranda az önce dikkatini çeken an: {last.split(': ', 1)[-1][:100]}")
+    except Exception:
+        pass
     if d["restraint"] >= 0.3:
         parts.append(f"- Eray senden şimdilik sessiz kalmanı rica etti (kısıtlama {d['restraint']:.1f}); "
                      "o sormadıkça araya girme, kısa ve sakin ol.")
     parts.append(f"- Sıkılma düzeyin: {d['boredom']:.1f}")
     return "\n".join(parts)
+
+
+def note_interest(score: float, reasons=()) -> None:
+    """Omni-Watch ilginç bir an yakaladı: bir sonraki tick'te tetik olur, sıkılma biraz düşer."""
+    with _LOCK:
+        _S.interest = (time.time(), float(score), tuple(reasons))
+    engaged(0.3)
 
 
 def reset_for_tests() -> None:

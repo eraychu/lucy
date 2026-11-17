@@ -198,12 +198,34 @@ def start(on_screen_change: Callable[[dict], None] | None = None,
             if on_tick:
                 _state["on_tick"] = on_tick
             return True
+        if on_tick is None:
+            from perception import attention
+            on_tick = attention.on_tick
         _state.update(running=True, on_change=on_screen_change, on_tick=on_tick, stop=threading.Event())
         th = threading.Thread(target=_loop, args=(_state["stop"],), name="omni-watch", daemon=True)
         _state["thread"] = th
     th.start()
+    _start_audio()
     _log("info", "Omni-Watch başladı")
     return True
+
+
+def _start_audio() -> None:
+    """Sistem sesi kaydedicisi: ses halkasını besler; tools.video ile paylaşılır (tek aygıt)."""
+    try:
+        from tools import video
+        from tools.video_audio import LoopbackRecorder
+
+        if video._auto.get("recorder") is not None:
+            return
+        rec = LoopbackRecorder()
+        if rec.start():
+            video._auto["recorder"] = rec
+            _state["recorder"] = rec
+        else:
+            _log("warning", f"ses yakalanamadı: {rec.error}")
+    except Exception as exc:
+        _log("warning", f"ses başlatılamadı: {type(exc).__name__}: {exc}")
 
 
 def set_tick_hook(fn: Callable[..., None] | None) -> None:
@@ -216,6 +238,15 @@ def stop() -> None:
         _state["running"] = False
     if ev is not None:
         ev.set()
+    rec = _state.pop("recorder", None)
+    if rec is not None:
+        try:
+            from tools import video
+            if video._auto.get("recorder") is rec:
+                video._auto["recorder"] = None
+            rec.stop()
+        except Exception:
+            pass
     _clear_rings()
 
 

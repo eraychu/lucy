@@ -271,7 +271,13 @@ def start_listening(existing_recorder=None) -> str:
     _vision.update(desc="", at=0.0, prev=None, error="")
     try:
         from core import preferences
-        if preferences.get("watch.vision_frames", True):
+        try:
+            from perception import omni_watch
+            _omni_on = bool(omni_watch.status().get("running"))
+        except Exception:
+            _omni_on = False
+        # Omni-Watch açıkken kare-başı VLM yok: ilginç anlarda tek kolaj çağrısı (perception.attention).
+        if preferences.get("watch.vision_frames", True) and not _omni_on:
             vt = threading.Thread(target=_vision_worker, args=(stop,), name="VideoFrames", daemon=True)
             _vision["thread"] = vt
             vt.start()
@@ -317,6 +323,12 @@ def start_auto_watch() -> str:
         pass
     if not preferences.get("watch.auto_start", True):
         return "otomatik izleme kapalı"
+    try:
+        from perception import omni_watch
+        if omni_watch.status().get("running"):
+            return "Omni-Watch açık: izleme onun içinde (ayrı otomatik izleme başlatılmadı)"
+    except Exception:
+        pass
     th = _auto.get("thread")
     if th is not None and th.is_alive():
         return "otomatik izleme zaten açık"

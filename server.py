@@ -173,7 +173,15 @@ async def api_debug_health():
             "bus": {**bus.stats(), "errors": bus.errors(5)},
             "modules": modules.all_modules(),
             "voice": voice_gate.recent_log(8), "actions": actions.snapshot(),
-            "initiative": _initiative_describe()}
+            "initiative": _initiative_describe(), "omni": _omni_status()}
+
+
+def _omni_status() -> dict:
+    try:
+        from perception import attention, omni_watch
+        return {**omni_watch.status(), "attention": attention.status()}
+    except Exception:
+        return {}
 
 
 def _initiative_describe() -> dict:
