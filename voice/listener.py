@@ -519,6 +519,7 @@ class JarvisListener:
         self._user_speaking = False
         if triggered:
             jarvis_bridge.set_state("idle")
+            self._last_voice_end = last_voice_time  # gecikme ölçümü: kullanıcının sustuğu an
 
         if not recorded or active_speech_frames < 5:
             return ""
@@ -595,6 +596,13 @@ class JarvisListener:
                 else:
                     break
 
+        if text and getattr(self, "_last_voice_end", 0.0):
+            try:
+                from core import latency
+                latency.turn_start(at=self._last_voice_end, src="voice")
+                latency.mark_once("stt_done")
+            except Exception:
+                _swallowed()
         return text
 
     def stop(self):

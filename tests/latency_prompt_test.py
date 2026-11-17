@@ -1,0 +1,191 @@
+"""Faz 8 / Dalga 3: uçtan uca gecikme ölçümü, önbellek dostu prompt sırası, bağlam bütçesi, LLM geçidi.
+
+Davranış testleri: gerçek `brain.ask` (sahte LLM ile), gerçek `core.latency`, gerçek geçit yardımcıları.
+"""
+from __future__ import annotations
+
+import queue
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from core import latency as L  # noqa: E402
+
+L.LOGS_DIR = Path(tempfile.mkdtemp(prefix="lucy_latency_test_"))  # gerçek logs/'u kirletme
+
+RESULTS: list[str] = []
+FAILS: list[str] = []
+
+
+def check(name: str, cond: bool, detail: str = "") -> None:
+    line = f"[{'PASS' if cond else 'FAIL'}] {name} {detail}".rstrip()
+    RESULTS.append(line)
+    if not cond:
+        FAILS.append(line)
+
+
+def test_voice_turn() -> None:
+    L._reset_for_tests()
+    t_end = time.monotonic() - 0.25  # kullanıcı 250 ms önce sustu
+    L.turn_start(at=t_end, src="voice")
+    L.mark_once("stt_done")
+    L.ensure_turn()  # ask başı: sesli tur saati korunmalı
+    L.mark_once("llm_first_token")
+    L.mark_once("first_sentence")
+    L.finish(expect_audio=True, model="x")
+    check("ses gelmeden tur yazılmaz (ilk ses beklenir)", len(L._RECENT) == 0)
+    L.mark_once("first_audio")
+    check("ilk seste tur yazılır", len(L._RECENT) == 1)
+    rec = L._RECENT[-1] if L._RECENT else {}
+    check("saat kullanıcının sustuğu andan başlar", rec.get("stt_done_at_ms", 0) >= 240, str(rec))
+    check("ilk ses ≥ ilk cümle ≥ STT", rec.get("first_audio_at_ms", -1) >= rec.get("first_sentence_at_ms", 0)
+          >= rec.get("stt_done_at_ms", 0), str(rec))
+    check("kaynak + şerit etiketi", rec.get("src") == "voice" and rec.get("lane") == "chat", str(rec))
+    check("dosyaya bir satır", L.log_path().exists() and len(L.log_path().read_text(encoding="utf-8").splitlines()) == 1)
+
+
+def test_edge_cases() -> None:
+    L._reset_for_tests()
+    L.turn_start(at=time.monotonic() - 60, src="voice")  # uyandırma sözcüğü yoktu, ask gelmedi
+    L.ensure_turn()
+    check("bayat sesli saat kullanılmaz (yeni 'ask' turu)", L._meta.get("src") == "ask")
+    check("ask'a ulaşmayan sesli tur kaydedilmez", len(L._RECENT) == 0)
+    L.finish(expect_audio=True)
+    L.turn_start(src="voice")
+    check("ses hiç gelmediyse sonraki turda notla yazılır",
+          len(L._RECENT) == 1 and L._RECENT[-1].get("note") == "ses gelmedi", str(list(L._RECENT)))
+    L._reset_for_tests()
+    for v in (100, 200, 300, 400, 1000):
+        L.turn_start(at=time.monotonic() - v / 1000, src="voice")
+        L.mark_once("first_audio")
+        L.finish()
+    s = L.summary("voice")
+    check("p50/p95 özeti", s["turns"] == 5 and s["first_audio"]["p50"] >= 300 and s["first_audio"]["p95"] >= 1000,
+          str(s))
+
+
+def _fake_jarvis(B, captured):
+    j = object.__new__(B.Jarvis)
+    j._agent_local = threading.local()
+    j._session_min_id = 0
+    j._learn_queue = queue.Queue()
+    j.available_tools = []
+    j.mcp_tool_names = set()
+    j.tool_definitions = []
+    j.scheduler = SimpleNamespace(list_jobs=lambda limit=6: [])
+    j.tasks = SimpleNamespace(list_tasks=lambda: [])
+    j._wants_job_management = lambda message: False
+
+    def fake_stream(messages, on_sentence, cancel_event=None):
+        captured.append(messages)
+        on_sentence("Merhaba.")
+        return "Merhaba."
+
+    j._stream_completion = fake_stream
+    return j
+
+
+def test_prompt_order_and_ask_latency() -> None:
+    from core import brain as B
+
+    L._reset_for_tests()
+    hist = [{"role": "user", "content": "dünkü soru"}, {"role": "assistant", "content": "x" * 5000},
+            {"role": "user", "content": "selam canım"}]
+    captured: list = []
+    j = _fake_jarvis(B, captured)
+    with patch.object(B, "get_history", return_value=hist), \
+         patch.object(B, "save_message"), \
+         patch.object(B, "format_memory_context", return_value=""), \
+         patch.object(B, "format_self_awareness_context", return_value=""), \
+         patch.object(B, "get_runtime_summary", return_value=""), \
+         patch.object(B._mood, "tick_turn"), \
+         patch.object(B._mood, "on_user_message", return_value={}), \
+         patch.object(B._mood, "emotion_axes", return_value={}), \
+         patch.object(B._mood, "on_lucy_reply"), \
+         patch("core.emotion_sync.push"), \
+         patch("core.jealousy_guard.mark_activity"), \
+         patch("core.inner_monologue.note_user_activity"), \
+         patch("core.repair_loop.after_user_message"), \
+         patch("core.agent_events.emit"):
+        out = j.ask("selam canım", on_sentence=lambda s: None, fast_lane=True, voice_mode=False)
+    msgs = captured[-1] if captured else []
+    roles = [m["role"] for m in msgs]
+    check("ask cevap döndü", out == "Merhaba.", str(out))
+    check("sıra: statik sistem → geçmiş → dinamik sistem → son kullanıcı",
+          roles == ["system", "user", "assistant", "system", "user"], str(roles))
+    check("son mesaj güncel kullanıcı mesajı", msgs and msgs[-1]["content"] == "selam canım")
+    check("dinamik blok saat bilgisini taşır (geçmişin önünde değil)",
+          len(msgs) > 3 and "202" in msgs[3]["content"] and "202" not in msgs[0]["content"])
+    check("eski uzun geçmiş mesajı kısaltılır", len(msgs[2]["content"]) < 2100 if len(msgs) > 2 else False)
+    rec = L._RECENT[-1] if L._RECENT else {}
+    check("yazılı turda ask kaydı (ses beklenmez)", rec.get("src") == "ask" and "first_sentence_at_ms" in rec
+          and "answer_done_at_ms" in rec, str(rec))
+
+
+def test_budget() -> None:
+    from core.brain import _fit_budget
+
+    secs = ["kısa bölüm", "A" * 5000, "B" * 2000, "DIREKTIF" * 100]
+    out, n = _fit_budget(secs, budget=4000, section_cap=3000, protect=(secs[3],))
+    check("toplam bütçe korunur", sum(len(s) for s in out) <= 4000 + 3 * 20, str(sum(len(s) for s in out)))
+    check("korunan bölüm ve kısa bölüm değişmez", out[3] == secs[3] and out[0] == secs[0])
+    check("bölüm atılmaz, kısaltılır", len(out) == 4 and out[1].startswith("AAA") and n >= 1)
+    same, n0 = _fit_budget(["a", "b"], budget=9000, section_cap=3000)
+    check("bütçe içindeyse dokunulmaz", same == ["a", "b"] and n0 == 0)
+
+
+def test_gateway() -> None:
+    from core import llm_gateway as G
+
+    check("sohbet zaman aşımı 60 → 40 sn", G.timeout_for("chat") == 40.0)
+    check("router/live hızlı düşer", G.timeout_for("router") <= 6 and G.timeout_for("live") <= 12)
+    check("açık verilen zaman aşımı korunur", G.timeout_for("chat", 7) == 7.0)
+    t = G._stream_timeout(40.0)
+    check("akışta ilk parça zaman aşımı 12 sn", getattr(t, "read", None) == 12.0, str(t))
+
+    sent = {}
+
+    class FakeCompletions:
+        def create(self, **kw):
+            sent.update(kw)
+            chunk = SimpleNamespace(choices=[], usage={"prompt_tokens": 10, "completion_tokens": 3})
+            return iter([chunk])
+
+    slot = SimpleNamespace(provider="deepseek", key_id="t", calls=0, errors=0, cooldown=0.0,
+                           client=SimpleNamespace(chat=SimpleNamespace(completions=FakeCompletions())))
+    recorded = []
+    with patch.object(G, "_pick", lambda p: slot), \
+         patch.object(G.metrics, "record_llm", lambda prov, purpose, usage: recorded.append(usage)), \
+         patch.object(G.metrics, "record_call", lambda *a, **k: None):
+        list(G._stream_iter("chat", 0, {"messages": []}, 40.0, [("deepseek", "deepseek-chat")]))
+    check("akışta usage istenir (stream_options)", sent.get("stream_options") == {"include_usage": True}, str(sent))
+    check("akış usage'ı metriklere yazılır", recorded and recorded[0]["prompt_tokens"] == 10, str(recorded))
+
+
+def main() -> int:
+    for fn in (test_voice_turn, test_edge_cases, test_prompt_order_and_ask_latency, test_budget, test_gateway):
+        try:
+            fn()
+        except Exception as exc:
+            import traceback
+            traceback.print_exc()
+            check(f"{fn.__name__} çöktü", False, f"{type(exc).__name__}: {exc}")
+    L._reset_for_tests()
+    print("\n".join(RESULTS))
+    if FAILS:
+        print(f"\n{len(FAILS)} TEST BAŞARISIZ.")
+        return 1
+    print(f"\nGECİKME/PROMPT TESTLERİ GEÇTİ ({len(RESULTS)}/{len(RESULTS)}).")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

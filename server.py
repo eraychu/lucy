@@ -184,7 +184,15 @@ async def api_debug_health():
             "modules": modules.all_modules(),
             "voice": voice_gate.recent_log(8), "actions": actions.snapshot(),
             "initiative": _initiative_describe(), "omni": _omni_status(),
-            "lifecycle": _lifecycle_status()}
+            "lifecycle": _lifecycle_status(), "latency": _latency_summary()}
+
+
+def _latency_summary() -> dict:
+    try:
+        from core import latency
+        return latency.summary()
+    except Exception:
+        return {}
 
 
 def _lifecycle_status() -> dict:

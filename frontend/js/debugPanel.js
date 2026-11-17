@@ -216,6 +216,13 @@ export function createDebugPanel(av) {
         out.push(`${bad ? 'BEYİN ÇÖKTÜ' : '-- beyin'}: ${br.state} (${br.for_sec} sn) | yeniden başlatma ${br.restarts}`
           + `${br.last_error ? ' | son hata: ' + br.last_error : ''}${bad ? '' : ' --'}`);
       }
+      const lt = d.latency || {};
+      if (lt.turns) {
+        const f = (k, label) => (lt[k] ? `${label} ${lt[k].p50}/${lt[k].p95}` : '');
+        out.push(`-- gecikme (ms, p50/p95, ${lt.turns} tur): `
+          + [f('first_audio', 'ilk ses'), f('first_sentence', 'ilk cümle'), f('llm_first_token', 'ilk token'),
+             f('llm_first_done', 'araç LLM'), f('stt_done', 'STT')].filter(Boolean).join(' | ') + ' --');
+      }
       const om = d.omni || {};
       if (om.enabled) {
         const at = om.attention || {};

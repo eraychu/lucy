@@ -260,10 +260,8 @@ def learn_from_message(
     if client is None:
         if not DEEPSEEK_API_KEY:
             raise RuntimeError("DeepSeek API anahtarı bulunamadı.")
-        client = OpenAI(
-            api_key=DEEPSEEK_API_KEY,
-            base_url=DEEPSEEK_BASE_URL,
-        )
+        from core.llm_gateway import make_client
+        client = make_client("learn")
 
     existing_map, existing_types, existing_text = _load_existing_entities()
     user_payload = _format_learning_input(

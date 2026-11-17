@@ -1,7 +1,7 @@
 # 🤝 AI_HANDOFF — Kilo Code ↔ Claude Desktop Nöbet Değişimi
 
 > Proje: Lucy (Nihai Yaşayan AI Companion)
-> Son güncelleme: 2026-11-18 (Claude: Faz 8 Dalga 1-2 güvenlik + dayanıklılık; B.4 hâlâ açık)
+> Son güncelleme: 2026-11-18 (Claude: Faz 8 Dalga 1-3 — güvenlik, dayanıklılık, gecikme ölçümü; B.4 hâlâ açık)
 > Protokol: Bu dosya her kod değişikliğinden sonra güncellenir. Devralan AI (Kilo Code veya Claude Desktop) önce bu dosyayı, ARCHITECTURE.md ve MODULE_MAP.md'yi okur.
 
 ---
@@ -138,6 +138,24 @@ Genel inceleme planı: `~/.claude/plans/nerde-kalm-t-k-lively-gizmo.md` (Dalga 1
 **Test:** `tests/security_resilience_test.py` 46/46 (TestClient davranış testleri); `python tests/run_all.py` → **33/33**.
 **Kilo için not:** yeni `/api` ucu eklerken bir şey yapmana gerek yok (varsayılan korumalı); uzaktan token'sız açık olmalıysa `server.PUBLIC_API`'ye ekle. Yeni uzun ömürlü thread/kaynak → `lifecycle.register(ad, durdurucu)`.
 **Sıradaki (plan):** Dalga 2.3 thread kaydı + kalp atışı, 2.6 tek ekran algısı girişi; Dalga 3 gecikme ölçümü + prompt sırası + token bütçesi.
+
+### Claude oturumu — Faz 8 / Dalga 3: gecikme + maliyet ✅
+
+| Konu | Ne değişti |
+|:---|:---|
+| **Gecikme ölçümü** | `core/latency.py` yeniden yazıldı. Saat kullanıcının SUSTUĞU an başlar (`listener._last_voice_end`); işaretler: `stt_done`, `llm_first_token` (sohbet akışı), `llm_first_done` (araç şeridi), `first_sentence`, `first_audio` (speaker), `answer_done`. Kayıt ilk ses gelince yazılır; `logs/latency_<gün>.jsonl` + debugPanel "Sağlık" → `gecikme` satırı (p50/p95). Okuma: `python -m core.latency`. |
+| **ask sarmalayıcı** | `Jarvis.ask` artık ince sarmalayıcı (saat + `finish`), iş `_ask_impl`'de. Düzeltme turu `_ask_impl`'i çağırır (tur erken kapanmasın). |
+| **Prompt sırası** | statik sistem → geçmiş → dinamik sistem → son kullanıcı mesajı (DeepSeek prefix cache geçmişi yakalasın). Araç politikası ipucu `_dyn_idx` ile aynı mesajı günceller. |
+| **Bütçe** | Dinamik bağlam toplam 9000 / bölüm 3000 karakter (`prompt.*` ayarları); bölüm atılmaz, kuyruğu kısaltılır, `DIRECTIVE_INSTRUCTION` korunur; kısaltma olursa `system.log` `prompt`. Eski geçmiş mesajı ≤2000 karakter. |
+| **Maliyet** | Akış çağrılarında `stream_options.include_usage` (deepseek/openrouter/groq): ana sohbetin token/maliyeti artık metriklerde. |
+| **Geri düşüş** | Amaç başına zaman aşımı (`chat` 40, `router` 6, `live` 12 …; eskiden hepsi 60). Akışta ilk parça/parçalar arası 12 sn (`llm.stream_read_timeout`) → sıradaki sağlayıcı. `skill_learner`, `tool_synthesizer`, `memory/learner` artık geçitten (yedek zincir + metrik). `core/router.py` bilerek kendi sıkı bütçeli istemcisinde. |
+
+**Bilinçli olarak YAPILMADI:**
+- Ses modunda `max_tokens` düşürme: sohbet şeridinde DeepSeek thinking açık ve bütçeyi akıl yürütme yiyor → boş cevap riski.
+- Araç şeridinde son turu akışla alma: thinking + araç çağrısında `reasoning_content` geri gönderilmeli; akışta parça toplamak riskli. Önce `llm_first_done` / `first_audio` verisine bak; araç şeridi gerçekten yavaşsa yapılacak.
+
+**Test:** `tests/latency_prompt_test.py` 26/26; `python tests/run_all.py` → **34/34**.
+**Sıradaki:** Canlı deneme sonrası `python -m core.latency` ile darboğazı gör. Plan: Dalga 2.3 (thread kaydı + kalp atışı), Dalga 4 (bellek retrieval + eval), Dalga 5 (pyproject/ruff, venv'li başlatıcı).
 
 ### Altyapı / Dosyalar
 

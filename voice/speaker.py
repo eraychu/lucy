@@ -495,6 +495,11 @@ class JarvisSpeaker:
                 _swallowed()
             jarvis_bridge.set_emotion(_emo, hold_ms=_hold)
         jarvis_bridge.set_state("speaking")
+        try:
+            from core import latency
+            latency.mark_once("first_audio")
+        except Exception:
+            _swallowed()
 
         # Komut telefondan geldiyse ve telefon sesi açıksa ses yalnızca telefonda çalar (PC susar).
         # Telefon bağlı değilse ya da sesi açmadıysa otomatik olarak PC hoparlörüne düşer.

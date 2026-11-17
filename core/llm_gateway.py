@@ -36,6 +36,26 @@ COOLDOWN_ERROR = _config.get("llm.key_cooldown_err")
 # makul bir üst sınırla: dakikalarca kilitlenmesin.
 MAX_COOLDOWN = _config.get("llm.key_cooldown_max")
 DEFAULT_TIMEOUT = _config.get("llm.timeout")
+# Amaç başına zaman aşımı (çağıran açıkça vermediyse). Eskiden her şey 60 sn bekliyordu:
+# asılı bir DeepSeek çağrısı yedeğe geçişi bir dakika geciktiriyordu.
+PURPOSE_TIMEOUT = {"chat": 40.0, "router": 6.0, "live": 12.0, "observer": 15.0, "critic": 20.0,
+                   "summarize": 30.0, "learn": 30.0, "planner": 30.0, "recovery": 40.0}
+# Akışta ilk parça (ve parçalar arası) en fazla bu kadar beklenir; gelmezse sıradaki sağlayıcı.
+STREAM_READ_TIMEOUT = _config.get("llm.stream_read_timeout")
+# Akış sonunda token kullanımı gönderen sağlayıcılar (stream_options.include_usage).
+USAGE_IN_STREAM = {"deepseek", "openrouter", "groq"}
+
+
+def timeout_for(purpose: str, explicit=None) -> float:
+    return float(explicit or PURPOSE_TIMEOUT.get(purpose) or DEFAULT_TIMEOUT)
+
+
+def _stream_timeout(total: float):
+    try:
+        import httpx
+        return httpx.Timeout(total, connect=min(5.0, total), read=min(STREAM_READ_TIMEOUT, total))
+    except Exception:
+        return total
 
 _LOCK = threading.Lock()
 _slots: dict[str, list["_Slot"]] = {}
@@ -270,11 +290,14 @@ def _stream_iter(purpose, start_index, kw, timeout, chain):
             continue
         kw2 = _prepare(provider, purpose, kw)
         kw2["model"] = model_name
+        if provider in USAGE_IN_STREAM:
+            # Bu olmadan akış turlarında usage hiç gelmiyordu: ana sohbetin token/maliyeti kayıp.
+            kw2.setdefault("stream_options", {"include_usage": True})
         t0 = time.monotonic()
         got = False
         usage = None
         try:
-            stream = slot.client.chat.completions.create(timeout=timeout, stream=True, **kw2)
+            stream = slot.client.chat.completions.create(timeout=_stream_timeout(timeout), stream=True, **kw2)
             for chunk in stream:
                 got = True
                 u = getattr(chunk, "usage", None)
@@ -303,7 +326,7 @@ def create(purpose="chat", timeout=None, **kw):
     """
     stream = bool(kw.pop("stream", False))
     chain = build_chain(purpose, kw.get("model"))
-    timeout = timeout or DEFAULT_TIMEOUT
+    timeout = timeout_for(purpose, timeout)
     if stream:
         return _stream_iter(purpose, 0, kw, timeout, chain)
 
@@ -349,7 +372,7 @@ class GatewayClient:
 
     def __init__(self, purpose="chat", timeout=None):
         self.purpose = purpose
-        self.timeout = timeout or DEFAULT_TIMEOUT
+        self.timeout = timeout_for(purpose, timeout)
         self.chat = _Chat(self.purpose, self.timeout)
 
 

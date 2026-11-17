@@ -1,11 +1,11 @@
 import json, os, re, subprocess, sys
 from datetime import datetime
-from openai import OpenAI
-from config.settings import DEEPSEEK_API_KEY, DEEPSEEK_BASE_URL
+from config.settings import DEEPSEEK_API_KEY
+from core.llm_gateway import make_client
 
 _GEN_DIR = os.path.join("tools", "generated")
 _REG_PATH = os.path.join("data", "synthesized_tools.json")
-_ds = OpenAI(api_key=DEEPSEEK_API_KEY, base_url=DEEPSEEK_BASE_URL, timeout=20.0) if DEEPSEEK_API_KEY else None
+_ds = make_client("planner", timeout=20.0) if DEEPSEEK_API_KEY else None  # geçit: yedek zincir + metrik
 
 def _load_registry() -> list[dict]:
     if not os.path.exists(_REG_PATH):

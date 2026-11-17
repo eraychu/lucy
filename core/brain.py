@@ -202,16 +202,46 @@ def _trim_to_sentence(text):
     return t
 
 
+HISTORY_MSG_CAP = 2000  # eski geçmiş mesajı başına karakter (son mesaj kesilmez)
+
+
 def _sanitize_history(history):
     cleaned = []
-    for item in history:
+    n = len(history)
+    for i, item in enumerate(history):
         content = str(item.get("content") or "")
         if "DSML" in content or "<tool_call" in content:
             content = _clean_dsml_leak(content)
             if not content:
                 continue
+        if i < n - 1 and len(content) > HISTORY_MSG_CAP:
+            content = content[:HISTORY_MSG_CAP] + " …(kısaltıldı)"
         cleaned.append({"role": item["role"], "content": content})
     return cleaned
+
+
+def _fit_budget(sections, budget, section_cap, protect=()):
+    """Dinamik bağlam bütçesi: tek bölüm `section_cap`'i, toplam `budget`'ı aşmasın.
+
+    Bölüm atılmaz, kuyruğu kısaltılır (en uzundan başlayarak); `protect` içindekilere ve kısa
+    bölümlere (≤400) dokunulmaz. Dönüş: (bölümler, kısaltılan bölüm sayısı).
+    """
+    keep = set(protect)
+    out = [s if (s in keep or len(s) <= section_cap) else s[:section_cap] + " …(kısaltıldı)" for s in sections]
+    trimmed = sum(1 for a, b in zip(sections, out) if a is not b)
+    total = sum(len(s) for s in out)
+    guard = 0
+    while total > budget and guard < 50:
+        guard += 1
+        cands = [(len(s), i) for i, s in enumerate(out) if s not in keep and len(s) > 400]
+        if not cands:
+            break
+        ln, i = max(cands)
+        new_len = max(400, ln - (total - budget))
+        out[i] = out[i][:new_len] + " …(kısaltıldı)"
+        trimmed += 1
+        total = sum(len(s) for s in out)
+    return out, trimmed
 
 
 def _clear_stale_mcp_cancel():
@@ -298,6 +328,14 @@ def _voice_short(text: str, limit: int = 260) -> str:
     return _trim_to_sentence(out) if out and not out.endswith((".", "!", "?")) else out
 
 
+
+
+def _lat_mark(name: str) -> None:
+    try:
+        from core import latency
+        latency.mark_once(name)
+    except Exception:
+        _swallowed()
 
 def _safe_tool_args(raw) -> dict:
     """Model'in araç argümanı JSON'u bozuksa turu düşürme: boş sözlük (onay kapısı yine çalışır)."""
@@ -442,6 +480,8 @@ class Jarvis(ToolExecutorMixin):
             delta = (chunk.choices[0].delta.content or "") if chunk.choices else ""
             if not delta:
                 continue
+            if not full_chunks:
+                _lat_mark("llm_first_token")
             full_chunks.append(delta)
             buf += delta
 
@@ -780,9 +820,41 @@ class Jarvis(ToolExecutorMixin):
         except Exception:
             _swallowed()
         dyn.append(DIRECTIVE_INSTRUCTION)
+        try:
+            from core import config as _cfg
+            before = sum(len(s) for s in dyn)
+            dyn, _cut = _fit_budget(dyn, _cfg.get("prompt.dynamic_budget_chars"),
+                                    _cfg.get("prompt.section_cap_chars"), protect=(DIRECTIVE_INSTRUCTION,))
+            if _cut:
+                from core.system_log import system_log
+                system_log("info", "prompt", f"dinamik bağlam {before} → {sum(len(s) for s in dyn)} karakter "
+                                             f"({_cut} bölüm kısaltıldı)")
+        except Exception:
+            _swallowed()
         return parts, dyn
 
-    def ask(
+    def ask(self, message, *args, **kwargs):
+        """Tur girişi: gecikme saati + her çıkış yolunda tur kaydı (asıl iş `_ask_impl`)."""
+        from core import latency
+        latency.ensure_turn()
+        on_sentence = kwargs.get("on_sentence")
+        if on_sentence is not None:
+            def _timed(s, _f=on_sentence):
+                _lat_mark("first_sentence")
+                return _f(s)
+            kwargs["on_sentence"] = _timed
+        ok = False
+        try:
+            out = self._ask_impl(message, *args, **kwargs)
+            ok = True
+            return out
+        finally:
+            try:
+                latency.finish(expect_audio=bool(kwargs.get("voice_mode")), ok=ok)
+            except Exception:
+                _swallowed()
+
+    def _ask_impl(
         self,
         message,
         on_tool_start=None,
@@ -811,12 +883,6 @@ class Jarvis(ToolExecutorMixin):
         if not _is_esc_pressed():
             _clear_stale_mcp_cancel()
         self._turn_untrusted = False  # dış içerik bayrağı tur başına (bkz. brain_exec._needs_approval)
-
-        try:
-            from core import latency as _lat
-            _lat.turn_start()
-        except Exception:
-            _swallowed()
 
         if on_sentence is not None:
             on_sentence = _wrap_directives(on_sentence, user_text=str(message or ""))
@@ -935,10 +1001,17 @@ class Jarvis(ToolExecutorMixin):
         system_content = "\n\n".join(parts)
         dynamic_content = "\n\n".join(dyn)
         history = _sanitize_history(get_history(limit=20, min_id=self._session_min_id))
+        # Önbellek dostu sıra: [statik sistem] + [geçmiş] + [dinamik bağlam] + [son kullanıcı mesajı].
+        # Dinamik blok (saat, bilinç, bellek) her tur değişir; geçmişin ÖNÜNDE dururken DeepSeek
+        # prefix cache geçmişi hiç yakalayamıyordu.
         messages = [{"role": "system", "content": system_content}]
+        tail = history[-1:] if history and history[-1].get("role") == "user" else []
+        messages.extend(history[:len(history) - len(tail)])
+        _dyn_idx = None
         if dynamic_content:
             messages.append({"role": "system", "content": dynamic_content})
-        messages.extend(history)
+            _dyn_idx = len(messages) - 1
+        messages.extend(tail)
 
         if not needs_tools and on_sentence is not None:
             answer = self._stream_completion(messages, on_sentence, cancel_event)
@@ -950,11 +1023,6 @@ class Jarvis(ToolExecutorMixin):
                 except Exception:
                     _swallowed()
                 _emit_task_done(self, answer, tools=0)
-                try:
-                    from core import latency as _lat2
-                    _lat2.flush(model=getattr(self, "model", None))
-                except Exception:
-                    _swallowed()
                 return answer
             # Eğer model araç/XML çağırmak istediği için boş kaldıysa araçları açıp normal ajan döngüsüne geç
             needs_tools = True
@@ -985,10 +1053,13 @@ class Jarvis(ToolExecutorMixin):
                     _tpol_hint = _tpol.hint_block(policy_plan)
                     if _tpol_hint:
                         dyn.append(_tpol_hint)
-                        if len(messages) > 1 and messages[1].get("role") == "system":
-                            messages[1] = {"role": "system", "content": "\n\n".join(dyn)}
+                        _dyn_msg = {"role": "system", "content": "\n\n".join(dyn)}
+                        if _dyn_idx is not None:
+                            messages[_dyn_idx] = _dyn_msg
                         else:
-                            messages.insert(1, {"role": "system", "content": "\n\n".join(dyn)})
+                            _at = len(messages) - 1 if messages[-1].get("role") == "user" else len(messages)
+                            messages.insert(_at, _dyn_msg)
+                            _dyn_idx = _at
             except Exception:
                 _swallowed()
 
@@ -1073,6 +1144,7 @@ class Jarvis(ToolExecutorMixin):
                     request["tool_choice"] = "auto"
 
                 response = self.client.chat.completions.create(**request)
+                _lat_mark("llm_first_done")
                 assistant_message = response.choices[0].message
 
                 if _is_cancelled():
@@ -1321,7 +1393,8 @@ class Jarvis(ToolExecutorMixin):
             _t_rec = time.monotonic()
             try:
                 # Düzeltme turu: aynı araç döngüsü, denetim tekrar açılmasın (sonsuz döngü koruması).
-                new_answer = self.ask(
+                # Aynı tur: gecikme saati dış ask'ta (iç ask turu erken kapatmasın).
+                new_answer = getattr(self, "_ask_impl", self.ask)(
                     retry_prompt,
                     cancel_event=cancel_event,
                     voice_mode=voice_mode,

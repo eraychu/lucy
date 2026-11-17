@@ -1,13 +1,13 @@
 from datetime import datetime
 import json, os, re, webbrowser
-from openai import OpenAI
-from config.settings import DEEPSEEK_API_KEY, DEEPSEEK_BASE_URL
+from config.settings import DEEPSEEK_API_KEY
+from core.llm_gateway import make_client
 from core.live_voice import generate_live_reaction
 from tools.local import media_control, open_target
 
 _SKILLS_PATH = os.path.join("data", "custom_skills.json")
 _FOLD = str.maketrans("çğıöşü", "cgiosu")
-_ds = OpenAI(api_key=DEEPSEEK_API_KEY, base_url=DEEPSEEK_BASE_URL, timeout=10.0) if DEEPSEEK_API_KEY else None
+_ds = make_client("learn", timeout=10.0) if DEEPSEEK_API_KEY else None  # geçit: yedek zincir + metrik
 
 _TEACH_RE = re.compile(
     r"\b(bundan\s+sonra|ogren|rutin\s+olustur|kisayol\s+ekle|aliskanlik\s+ekle|dedigimde|deyince)\b",
