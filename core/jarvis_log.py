@@ -163,6 +163,17 @@ def setup_logging(app="jarvis"):
         return root
 
 
+_swallow_total = 0
+_swallow_by_where: dict = {}
+
+
+def swallowed_stats(top: int = 5) -> dict:
+    """Faz 0: yutulan hata sayacı (debugPanel'de gösterilir)."""
+    with _swallow_lock:
+        items = sorted(_swallow_by_where.items(), key=lambda kv: kv[1], reverse=True)[:max(0, int(top))]
+        return {"total": _swallow_total, "top": [{"where": w, "count": c} for w, c in items]}
+
+
 def swallowed(note=""):
     """`except ...: pass` yerine çağrılır. Hatayı swallowed.log'a yazar; tekrar edenleri seyreltir."""
     et, ev, tb = sys.exc_info()
@@ -175,7 +186,10 @@ def swallowed(note=""):
         where = "?"
     key = (where, et.__name__, str(ev)[:80])
     now = time.monotonic()
+    global _swallow_total
     with _swallow_lock:
+        _swallow_total += 1
+        _swallow_by_where[where] = _swallow_by_where.get(where, 0) + 1
         count, last = _swallow_seen.get(key, (0, 0.0))
         count += 1
         should_log = count == 1 or (now - last) >= 60.0

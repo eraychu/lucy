@@ -75,6 +75,12 @@ def run_one(path: Path, timeout: int) -> dict:
 
 
 def main() -> int:
+    # Windows konsolu (cp1254) test çıktısındaki Unicode'da çökmesin.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors="replace")
+        except Exception:
+            pass
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", default="", help="ada göre filtre (alt dize)")
     ap.add_argument("--skip", action="append", default=[], help="atlanacak test adı")

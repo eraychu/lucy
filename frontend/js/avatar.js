@@ -397,6 +397,16 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
     }
   }
 
+  // Faz 0 poz izi: `kaynak | eski -> yeni` (yoksayılanlar `-x>`). Davranış değiştirmez.
+  const poseTraceRing = [];
+  function poseTrace(source, from, to, ignored = false) {
+    if (from === to && !ignored) return;
+    const e = { t: Date.now(), source: String(source || '?'), from: String(from || '-'), to: String(to || '-'), ignored: !!ignored };
+    poseTraceRing.push(e);
+    if (poseTraceRing.length > 100) poseTraceRing.shift();
+    clientLog('info', 'pose_trace', `${e.source} | ${e.from} ${ignored ? '-x>' : '->'} ${e.to}`);
+  }
+
   // Oturma/uzanma taban duruşu: tam gövde aksiyonları ayağa kaldırmasın.
   function isSeatedPosture() {
     return posture === 'sitting' || posture === 'ledge_sitting'
@@ -471,7 +481,7 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
     } else if (d.type === 'action') {
       handleAction(d.id, d.params || {});
     } else if (d.type === 'pose') {
-      api.debug.setPose(d.value || d.pose || 'standing');
+      api.debug.setPose(d.value || d.pose || 'standing', 'ws:pose');
     } else if (d.type === 'lucy_state') {
       if (d.pose) {
         const incoming = String(d.pose).toLowerCase();
@@ -479,8 +489,9 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
         const seated = posture === 'sitting' || posture === 'ledge_sitting';
         if (seated && (incoming === 'standing' || incoming === 'walking')) {
           clientLog('debug', 'pose', `lucy_state ${incoming} otururken yoksayıldı`);
+          poseTrace('ws:lucy_state', posture, incoming, true);
         } else {
-          api.debug.setPose(d.pose);
+          api.debug.setPose(d.pose, 'ws:lucy_state');
         }
       }
     }
@@ -853,7 +864,7 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
     behavior,
     // run_jarvis3d / panel için üst-seviye köprüler (debug'a delege eder).
     setLocomotion(dir) { try { api.debug.setLocomotion(dir); } catch { /* yoksay */ } },
-    setPose(p) { try { api.debug.setPose(p); } catch { /* yoksay */ } },
+    setPose(p, source) { try { api.debug.setPose(p, source || 'api'); } catch { /* yoksay */ } },
     setMotion(vx, vy) { try { api.debug.setMotion(vx, vy); } catch { /* yoksay */ } },
     setGrabRegion(region) { try { return api.debug.setGrabRegion(region); } catch { return null; } },
     setLanding(impact) { try { return api.debug.setLanding(impact); } catch { return null; } },
@@ -923,11 +934,12 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
           clientLog('debug', 'locomotion', 'dir=' + d + ' tgt=' + facingTgt.toFixed(2));
         } catch { /* yoksay */ }
       },
-      setPose(p) {
+      setPose(p, source) {
         try {
           const pose = String(p || 'standing').toLowerCase();
           if (!VALID_POSES.has(pose)) return posture;
           const prevPose = posture;
+          poseTrace(source || 'debug', prevPose, pose);
           const walking = !!(movement && movement.baseUrl === CLIPS.walk);
           if (physicsStates) physicsStates.setPose(pose);
           clientLog('info', 'pose', pose);
@@ -954,6 +966,7 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
           if (pose === 'landing') {
             landPoseTimer = setTimeout(() => {
               landPoseTimer = null;
+              poseTrace('timer:landing', posture, 'standing');
               if (physicsStates) physicsStates.setPose('standing');
               posture = 'standing';
             }, 700);
@@ -971,6 +984,7 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
       },
       /** Test: kadraj ölçümleri (ayak/kafa boşluğu, piksel boy, mesafe). */
       frameMetrics() { try { return frameMetrics(); } catch { return null; } },
+      poseTrace() { return poseTraceRing.slice(); },
       groundState() { return { on: groundSnapOn, offset: +groundOffset.toFixed(4), target: +groundTarget.toFixed(4) }; },
       /** Test: ekran NDC → bölge (head/chest/waist/legs) veya null. */
       hitTest(nx, ny) { try { return apiHitTest ? apiHitTest(nx, ny) : null; } catch { return null; } },

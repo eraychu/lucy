@@ -168,7 +168,8 @@ export function createDebugPanel(av) {
     let lines = [];
     try { const d = await pollRecent(50); lines = (d && d.lines) || []; } catch (e) { /* yoksay */ }
     const text = '===== Lucy SystemLog (son 50) =====\n' + lines.join('\n')
-      + '\n\n===== Durum Özeti =====\n' + stateSummary();
+      + '\n\n===== Durum Özeti =====\n' + stateSummary()
+      + '\n\n===== Sağlık / Poz İzi =====\n' + (lastHealth || '-');
     let ok = false;
     try { await navigator.clipboard.writeText(text); ok = true; } catch (e) { /* fallback */ }
     if (!ok) {
@@ -185,6 +186,40 @@ export function createDebugPanel(av) {
 
   setInterval(refreshLogs, 1000);
   refreshLogs();
+
+  // 🩺 Faz 0: yutulan hata sayacı + poz izi (Python + JS)
+  const healthRow = section('🩺 Sağlık: yutulan hata + poz izi');
+  const healthBox = document.createElement('pre');
+  healthBox.className = 'ld-logbox';
+  healthBox.textContent = '(yükleniyor…)';
+  healthRow.parentNode.appendChild(healthBox);
+  let lastHealth = '';
+
+  async function refreshHealth() {
+    if (!root.classList.contains('open')) return;
+    const out = [];
+    try {
+      const r = await fetch('/api/debug/health', { cache: 'no-store' });
+      const d = await r.json();
+      const sw = d.swallowed || {};
+      out.push(`_swallowed toplam: ${sw.total ?? '?'}`);
+      for (const t of sw.top || []) out.push(`  ${t.count}× ${t.where}`);
+      out.push('-- poz izi (Python) --');
+      for (const e of (d.pose_trace || []).slice(-8)) {
+        out.push(`${e.source} | ${e.old} ${e.ignored ? '-x>' : '->'} ${e.new} | ${e.reason || '-'}`);
+      }
+    } catch (e) { out.push('(sağlık uç noktası yok: ' + (e?.message || e) + ')'); }
+    out.push('-- poz izi (JS) --');
+    try {
+      for (const e of ((av.debug && av.debug.poseTrace && av.debug.poseTrace()) || []).slice(-8)) {
+        out.push(`${e.source} | ${e.from} ${e.ignored ? '-x>' : '->'} ${e.to}`);
+      }
+    } catch (e) { /* yoksay */ }
+    lastHealth = out.join('\n');
+    healthBox.textContent = lastHealth;
+  }
+  setInterval(refreshHealth, 2000);
+  toggle.addEventListener('click', () => refreshHealth());
 
   function section(title) {
     const s = document.createElement('div');

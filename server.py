@@ -144,6 +144,15 @@ async def api_client_log_recent(n: int = 50):
         return {"lines": [], "count": 0}
 
 
+@app.get("/api/debug/health")
+async def api_debug_health():
+    """Faz 0: yutulan hata sayacı + Python tarafı son poz izi (debugPanel)."""
+    from core.jarvis_log import swallowed_stats
+    from core import pose_trace
+
+    return {"swallowed": swallowed_stats(5), "pose_trace": pose_trace.recent(15)}
+
+
 # ---- Karakter durumu (pose / ekran / temas) köprüsü ----
 @app.post("/api/character-state")
 async def api_character_state(request: Request):

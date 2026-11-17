@@ -205,10 +205,19 @@ def _update(mutator, log_msg: str | None = None, flush: bool = False) -> dict:
     global _CACHE, _CACHE_PATH, _DIRTY
     with _LOCK:
         data = _load()
+        _pose_before = data.get("pose")
         mutator(data)
+        _pose_after = data.get("pose")
         _CACHE = copy.deepcopy(data)
         _CACHE_PATH = str(STATE_PATH)
         _DIRTY = True
+    if _pose_before != _pose_after:
+        try:
+            from core import pose_trace
+
+            pose_trace.trace("self_state", _pose_before, _pose_after, log_msg or "")
+        except Exception:
+            pass
     _queue_log(log_msg)
     _schedule_flush()
     if flush:

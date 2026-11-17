@@ -426,8 +426,15 @@ class DesktopPetWindow(QMainWindow):
         self._walk_dir = direction
         self._js(f"window.__lucy && window.__lucy.setLocomotion && window.__lucy.setLocomotion('{direction}')")
 
-    def _set_pose(self, pose):
-        self._js(f"window.__lucy && window.__lucy.setPose && window.__lucy.setPose('{pose}')")
+    def _set_pose(self, pose, reason=""):
+        caller = reason or sys._getframe(1).f_code.co_name
+        try:
+            from core import pose_trace
+            pose_trace.trace("shell", getattr(self, "_shell_pose", None), pose, caller)
+        except Exception:
+            _swallowed()
+        self._shell_pose = str(pose)
+        self._js(f"window.__lucy && window.__lucy.setPose && window.__lucy.setPose('{pose}', 'shell:{caller}')")
 
     def _bump(self):
         self._js("window.__lucy && window.__lucy.bump && window.__lucy.bump()")
@@ -489,6 +496,12 @@ class DesktopPetWindow(QMainWindow):
                 # Açık kullanıcı niyeti (source=user) ve farklı pozlar kalkabilir.
                 if pose in ("standing", "walking") and source != "user":
                     _ledge_log(f"pose={pose} otururken yoksayıldı (source={source})")
+                    try:
+                        from core import pose_trace
+                        pose_trace.trace("shell", getattr(self, "_shell_pose", None), pose,
+                                         f"cmd source={source}", ignored=True)
+                    except Exception:
+                        _swallowed()
                     return True
                 self._leave_ledge("pose command", restore=True)
             self._walk_target = None

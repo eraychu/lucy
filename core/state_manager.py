@@ -124,8 +124,30 @@ def _notify(snapshot: dict) -> None:
             pass
 
 
+_TRACED_POSE: str | None = None
+
+
+def _trace_pose(data: dict) -> None:
+    """Faz 0 poz izi: kaydedilen poz önceki kayıttan farklıysa çağıranla birlikte logla."""
+    global _TRACED_POSE
+    new = data.get("pose")
+    if new == _TRACED_POSE:
+        return
+    old, _TRACED_POSE = _TRACED_POSE, new
+    try:
+        import sys
+
+        from core import pose_trace
+
+        caller = sys._getframe(2).f_code.co_name
+        pose_trace.trace("state_manager", old, new, caller)
+    except Exception:
+        pass
+
+
 def _save(data: dict, notify: bool = True) -> dict:
     global _STATE, _STATE_PATH
+    _trace_pose(data)
     try:
         path = Path(STATE_PATH)
         path.parent.mkdir(parents=True, exist_ok=True)
