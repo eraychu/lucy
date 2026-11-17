@@ -78,10 +78,13 @@ Konuşma, jest ve `lucy_state standing` korumalı. Baseline: 22/23 (`agents_test
 **Çıkış:** Tek komutla test, git baseline, oturma hatasının yolu logda kanıtlı.
 
 ### Faz 1 — PostureMachine + alt/üst vücut ayrımı (M–L)
-- [ ] Saf Python durum makinesi + birim test. Durumlar: STAND, WALK, SIT_LEDGE,
+- [x] Saf Python durum makinesi + birim test (`core/posture/machine.py`, `tests/posture_machine_test.py`). Durumlar: STAND, WALK, SIT_LEDGE,
       SIT, LIE, SLEEP, SULK, GRABBED, FALLING, LANDING.
       Öncelik: kullanıcı > fiziksel temas > kural > otonom > konuşma.
-- [ ] Gölge mod → sapma 0 → frontend yalnız `posture` olayını dinler.
+- [x] Gölge mod: frontend gerçek geçişleri `/api/posture/observed` → `core/posture/shadow.py`;
+      sapmalar `posture_shadow` logunda + debugPanel'de.
+- [ ] Gerçek kullanımda sapma yalnız bilinen 2 hatada görülene kadar gözlem.
+- [ ] Devreye alma: frontend yalnız `posture` olayını dinler.
 - [ ] Kaldırılanlar: `state_manager.pose` yayını, `self_state.pose` yazarları,
       korumasız `handle('pose')`, 5 kopya "oturuyor muyum?" kontrolü,
       3 farklı "oturma pozları" kümesi.
@@ -173,4 +176,7 @@ Her özellik eklenmeden önce yazılı cevap verir:
 - Faz 0: **tamam** (`faz0-tamam`). Git deposu `Jarvis/` içinde; testler sistem Python ile
   (`python tests/run_all.py`). `pet_visual_test` çalışıyor (Playwright kurulu); kenar senaryosu 5 kontrolle kırmızı.
 - Sıra değişti: PostureMachine artık Faz 1, küçük düzeltmeler + TurnPipeline Faz 2.
-- Sıradaki: Faz 1 — PostureMachine (gölge mod).
+- Faz 1: **gölge modda** (2026-11-17). Elle senaryoda 8 geçişin 6'sında makine = gerçek; 2 sapma
+  tam olarak bilinen hatalar (`lucy_state sitting` kenarı düşürüyor, `ws:pose` kaldırıyor).
+- Not: `_sit_on_ledge` frontend'e `ledge_sitting` ama `self_state`'e `sitting` yazıyor (devreye almada düzelecek).
+- Sıradaki: Lucy'yi normal kullanıp debugPanel'deki gölge sapmalarını gözlemek, sonra devreye alma.

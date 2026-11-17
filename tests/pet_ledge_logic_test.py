@@ -87,7 +87,7 @@ class StubPet:
     def _screen_avail(self): return None
     def _geom(self): return None
     def _set_locomotion(self, d): self.loco.append(d)
-    def _set_pose(self, p): self.pose = p
+    def _set_pose(self, p, reason=""): self.pose = p
     def _record_pose_safe(self, p):
         self.pose = p
         self._pose = p

@@ -99,7 +99,7 @@ class _StubPet:
         self._walk_dir = d
         self.loco.append(d)
 
-    def _set_pose(self, p):
+    def _set_pose(self, p, reason=""):
         self.pose = p
 
     def _js(self, code):

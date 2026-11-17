@@ -507,19 +507,19 @@ class DesktopPetWindow(QMainWindow):
             self._walk_target = None
             self._depth_target = self._depth
             self._set_locomotion("stop")
-            self._set_pose(pose)
+            self._set_pose(pose, reason=f"cmd:{source}")
             self._record_pose_safe(pose)
             _ledge_log(f"pose={pose}")
         elif op == "stand":
             self._leave_ledge("stand command", restore=True)
             self._walk_target = None
             self._set_locomotion("stop")
-            self._set_pose("standing")
+            self._set_pose("standing", reason="cmd:stand")
             self._record_pose_safe("standing")
         elif op == "grab":
             if getattr(self, "_sitting", None) is not None:
                 self._leave_ledge("grab command")
-            self._set_pose("grabbed")
+            self._set_pose("grabbed", reason="cmd:grab")
             self._record_pose_safe("grabbed")
         elif op == "drop":
             if getattr(self, "_sitting", None) is not None:

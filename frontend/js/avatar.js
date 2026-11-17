@@ -405,6 +405,13 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
     poseTraceRing.push(e);
     if (poseTraceRing.length > 100) poseTraceRing.shift();
     clientLog('info', 'pose_trace', `${e.source} | ${e.from} ${ignored ? '-x>' : '->'} ${e.to}`);
+    // Faz 1 gölge mod: gerçek geçişi PostureMachine ile karşılaştırması için bildir.
+    try {
+      fetch('/api/posture/observed', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(e), keepalive: true,
+      }).catch(() => {});
+    } catch { /* yoksay */ }
   }
 
   // Oturma/uzanma taban duruşu: tam gövde aksiyonları ayağa kaldırmasın.

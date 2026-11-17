@@ -149,8 +149,25 @@ async def api_debug_health():
     """Faz 0: yutulan hata sayacı + Python tarafı son poz izi (debugPanel)."""
     from core.jarvis_log import swallowed_stats
     from core import pose_trace
+    from core.posture import shadow
 
-    return {"swallowed": swallowed_stats(5), "pose_trace": pose_trace.recent(15)}
+    return {"swallowed": swallowed_stats(5), "pose_trace": pose_trace.recent(15),
+            "posture_shadow": shadow.stats()}
+
+
+@app.post("/api/posture/observed")
+async def api_posture_observed(request: Request):
+    """Faz 1 gölge mod: frontend'in gerçek poz geçişi → PostureMachine karşılaştırması."""
+    try:
+        d = await request.json()
+        from core.posture import shadow
+
+        e = shadow.observe(str(d.get("source") or "?"), str(d.get("from") or "-"),
+                           str(d.get("to") or "-"), bool(d.get("ignored")))
+        return {"ok": True, "divergent": e["divergent"]}
+    except Exception:
+        _swallowed()
+        return {"ok": False}
 
 
 # ---- Karakter durumu (pose / ekran / temas) köprüsü ----

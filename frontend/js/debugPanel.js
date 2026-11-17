@@ -204,6 +204,11 @@ export function createDebugPanel(av) {
       const sw = d.swallowed || {};
       out.push(`_swallowed toplam: ${sw.total ?? '?'}`);
       for (const t of sw.top || []) out.push(`  ${t.count}× ${t.where}`);
+      const ps = d.posture_shadow || {};
+      out.push(`-- PostureMachine gölge: ${ps.divergent ?? '?'} sapma / ${ps.observed ?? '?'} geçiş --`);
+      for (const v of (ps.last || []).slice(-4)) {
+        out.push(`SAPMA ${v.source} ${v.old}->${v.new}: gerçek=${v.actual} makine=${v.machine}`);
+      }
       out.push('-- poz izi (Python) --');
       for (const e of (d.pose_trace || []).slice(-8)) {
         out.push(`${e.source} | ${e.old} ${e.ignored ? '-x>' : '->'} ${e.new} | ${e.reason || '-'}`);
