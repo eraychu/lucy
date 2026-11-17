@@ -194,7 +194,7 @@ class ToolExecutorMixin:
         return ""
 
     def _execute_tool_inner(self, name, arguments, question="", on_approval=None):
-        from core.safety_shield import is_killed, check_sandbox_path
+        from soul.safety_shield import is_killed, check_sandbox_path
         _guard_msg = self._repeat_guard(name, arguments)
         if _guard_msg:
             try:
@@ -228,7 +228,7 @@ class ToolExecutorMixin:
 
         if name == "set_behavior_mode":
             try:
-                from core import self_control
+                from soul import self_control
                 res = self_control.set_behavior_mode(**{k: v for k, v in (arguments or {}).items() if v is not None})
                 st = res.get("state") or {}
                 return f"Davranış ayarlandı: modlar={st.get('modes')} | poz={st.get('pose')}"

@@ -1,0 +1,169 @@
+"""Tek dosyada karakter: kimlik, üslup, mod davranışları, ses/avatar varsayılanları.
+
+Ana kaynak `config/persona.yaml`. Bozuk/eksikse boş döner; çağıran taraf gömülü
+güvenli metne düşer (Jarvis kilitlenmez). `JARVIS_PERSONA` ile başka dosya seçilir.
+
+Kullanım:
+    from soul import persona
+    persona.identity()          # kişilik metni ({user} doldurulmuş)
+    persona.prompt_for("voice") # kimlik + sesli mod satırı
+    persona.voice() / persona.avatar() / persona.mood_cfg()
+    python -m core.persona      # özet + doğrulama
+"""
+import os
+import threading
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+PERSONA_PATH = Path(os.getenv("JARVIS_PERSONA") or (BASE_DIR / "config" / "persona.yaml"))
+
+_LOCK = threading.Lock()
+_cache = {"mtime": None, "data": None}
+
+DEFAULTS = {
+    "name": "Lucy",
+    "user_name": "Eray",
+    "identity": "",
+    "style": {},
+    "modes": {},
+    "mood": {},
+    "voice": {},
+    "avatar": {},
+}
+
+
+def _path() -> Path:
+    return Path(PERSONA_PATH)
+
+
+def _load_raw() -> dict:
+    path = _path()
+    try:
+        mtime = path.stat().st_mtime
+    except Exception:
+        return {}
+    with _LOCK:
+        if _cache["data"] is not None and _cache["mtime"] == mtime:
+            return dict(_cache["data"])
+    try:
+        import yaml
+
+        raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        if not isinstance(raw, dict):
+            raw = {}
+    except Exception:
+        raw = {}
+    data = dict(DEFAULTS)
+    for key, default in DEFAULTS.items():
+        value = raw.get(key, default)
+        data[key] = value if isinstance(value, type(default)) or default == "" else default
+    with _LOCK:
+        _cache.update(mtime=mtime, data=dict(data))
+    return data
+
+
+def _format(text: str) -> str:
+    """Metindeki {user}/{name} yer tutucularını doldurur; hatalı süslü parantez metni bozmaz."""
+    t = str(text or "")
+    if not t:
+        return ""
+    data = _load_raw()
+    try:
+        return t.format(user=data.get("user_name") or "Eray", name=data.get("name") or "Lucy")
+    except Exception:
+        return t
+
+
+def load() -> dict:
+    return _load_raw()
+
+
+def name() -> str:
+    return str(_load_raw().get("name") or "Lucy")
+
+
+def user_name() -> str:
+    return str(_load_raw().get("user_name") or "Eray")
+
+
+def identity() -> str:
+    return _format(_load_raw().get("identity") or "").strip()
+
+
+def style() -> dict:
+    value = _load_raw().get("style")
+    return value if isinstance(value, dict) else {}
+
+
+def modes() -> dict:
+    value = _load_raw().get("modes")
+    return value if isinstance(value, dict) else {}
+
+
+def mood_cfg() -> dict:
+    value = _load_raw().get("mood")
+    return value if isinstance(value, dict) else {}
+
+
+def voice() -> dict:
+    value = _load_raw().get("voice")
+    return value if isinstance(value, dict) else {}
+
+
+def avatar() -> dict:
+    value = _load_raw().get("avatar")
+    return value if isinstance(value, dict) else {}
+
+
+def live_system() -> str:
+    return _format(style().get("live_system") or "").strip()
+
+
+def prompt_for(mode: str = "chat") -> str:
+    """Kimlik + istenen mod satırı (voice/text/background/watch)."""
+    parts = [identity()]
+    mode_line = _format(modes().get(mode) or "").strip()
+    if mode_line:
+        parts.append(mode_line)
+    return "\n\n".join(p for p in parts if p)
+
+
+def validate() -> list[str]:
+    """Doctor/test için: sorun listesi (boş = sağlıklı)."""
+    problems = []
+    path = _path()
+    if not path.exists():
+        return [f"persona dosyası yok: {path}"]
+    try:
+        import yaml
+
+        raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    except Exception as exc:
+        return [f"YAML okunamadı: {type(exc).__name__}: {exc}"]
+    if not isinstance(raw, dict):
+        return ["persona kökü sözlük değil"]
+    if len(str(raw.get("identity") or "")) < 200:
+        problems.append("identity çok kısa (<200 karakter)")
+    if not str(raw.get("name") or "").strip():
+        problems.append("name boş")
+    if not str(raw.get("user_name") or "").strip():
+        problems.append("user_name boş")
+    if not isinstance(raw.get("modes"), dict) or not raw["modes"].get("voice"):
+        problems.append("modes.voice eksik")
+    return problems
+
+
+def summary() -> str:
+    data = _load_raw()
+    return (
+        f"{data.get('name')} ({data.get('user_name')}) | identity {len(str(data.get('identity') or ''))} char "
+        f"| modlar: {', '.join(sorted((data.get('modes') or {})))} | dosya: {_path().name}"
+    )
+
+
+if __name__ == "__main__":
+    print(summary())
+    issues = validate()
+    print("DOGRULAMA:", "sorun yok" if not issues else "; ".join(issues))
+    print("\nprompt_for('voice') ilk 300 karakter:\n", prompt_for("voice")[:300])
+    raise SystemExit(1 if issues else 0)

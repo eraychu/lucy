@@ -7,14 +7,14 @@
 
 | Değiştirilecek / Eklenecek | Dosya |
 |:---|:---|
-| Lucy'nin konuşma tonu / kişiliği / kimliği | `core/persona.py` → `config/persona.yaml` |
-| Duygu tetikleyicileri (övgü/hakaret/özür algılama) | `core/mood.py` (tetikleyici regex'leri) |
-| Bağ aşamaları (new→friend→close→partner) | `core/mood.py` (bond_stages) |
-| Kıskançlık / AI penceresi algılama | `core/jealousy_guard.py` |
-| Barışma aşamaları (cold_break→softening→peace) | `core/repair_loop.py` |
-| Kullanıcı kuralı ("sus", "konuşma") | `core/self_control.py` |
-| Veto / trip atma mekaniği | `core/veto_gate.py` |
-| Güvenlik kill switch | `core/safety_shield.py` |
+| Lucy'nin konuşma tonu / kişiliği / kimliği | `soul/persona.py` → `config/persona.yaml` |
+| Duygu tetikleyicileri (övgü/hakaret/özür algılama) | `soul/mood.py` (tetikleyici regex'leri) |
+| Bağ aşamaları (new→friend→close→partner) | `soul/mood.py` (bond_stages) |
+| Kıskançlık / AI penceresi algılama | `soul/jealousy_guard.py` |
+| Barışma aşamaları (cold_break→softening→peace) | `soul/repair_loop.py` |
+| Kullanıcı kuralı ("sus", "konuşma") | `soul/self_control.py` |
+| Veto / trip atma mekaniği | `soul/veto_gate.py` |
+| Güvenlik kill switch | `soul/safety_shield.py` |
 | **API erişim kapısı: Origin/Host (CSRF, WS ele geçirme, DNS rebinding) + LAN token** | `core/api_auth.py` + `server._guard_reason` |
 | Araç onay kapısı (PowerShell olumlu liste, betik/başlangıç yazımı, dış içerik sonrası yazma) | `core/brain_exec._needs_approval` + `core/brain_policy.py` |
 | Yaşam döngüsü: tek kapanış yolu + beyin süpervizörü + durum | `core/lifecycle.py` |
@@ -28,7 +28,7 @@
 | Lint kapısı + dişli (tavanlar yalnız aşağı) + mypy hedefleri | `tools/lint.py`, `pyproject.toml` |
 | Bağımlılık kilidi üret/denetle | `tools/freeze_deps.py` → `requirements.lock` |
 | pre-commit kancası (lint + hızlı testler) | `.githooks/pre-commit` (`git config core.hooksPath .githooks`) |
-| Hitap algılama ("Jarvis/Lucy" diye seslenme) | `core/addressee.py` |
+| Hitap algılama ("Jarvis/Lucy" diye seslenme) | `soul/addressee.py` |
 
 ## Zihin (Düşünce & Konuşma)
 
@@ -61,7 +61,7 @@
 | Sistem sesi halkası + ses istatistikleri (son 3 dk, RAM) | `perception/audio_ring.py` |
 | 0 token ilginçlik skoru (ağırlıklar, sönümler) | `perception/interest.py` |
 | İlginç anda kolaj VLM + istek üzerine transkript | `perception/attention.py` |
-| Lucy pencerelerini ekran yakalamadan dışlama | `core/pet_windows.py` (`exclude_from_capture`) |
+| Lucy pencerelerini ekran yakalamadan dışlama | `body/pet_windows.py` (`exclude_from_capture`) |
 | Ekran değişim algılama (Omni kapalıyken) | `core/screen_watcher.py` |
 | Pano (clipboard) izleme | `core/clipboard_watcher.py` |
 | Ses algılama / mikrofon / STT | `voice/listener.py` |
@@ -81,8 +81,8 @@
 | Yürüme / derinlik / düşme fiziği | `run_jarvis3d.py` (_pump_moves, _handle_cmd) |
 | Pencere kenarı oturma fiziği | `run_jarvis3d.py` (_tick_sitting, _sit_on_ledge) |
 | Tutma / sürükleme / poke / drop | `run_jarvis3d.py` (eventFilter, _start_drop) |
-| Pencere algılama (ledge detection) | `core/pet_windows.py` |
-| Fizik parametreleri (hız, derinlik) | `core/pet_physics.py` |
+| Pencere algılama (ledge detection) | `body/pet_windows.py` |
+| Fizik parametreleri (hız, derinlik) | `body/pet_physics.py` |
 | Masaüstünde yürüyüp tıklama | `core/physical_tasks.py` |
 | Hareket / jest motoru | `frontend/js/vrm/movementController.js` |
 | Yüz ifadeleri / lip-sync | `frontend/js/vrm/face.js` |
@@ -125,7 +125,7 @@
 | Ajan olay sistemi | `core/agent_events.py` |
 | Duygu → avatar senkronizasyonu | `core/emotion_sync.py` |
 | Karakter fiziksel durumu (disk) | `core/self_state.py` |
-| Kişilik / kimlik tanımı | `core/persona.py` |
+| Kişilik / kimlik tanımı | `soul/persona.py` |
 | Sistem günlüğü | `core/system_log.py`, `core/jarvis_log.py` |
 | Metrik / performans | `core/metrics.py` |
 | Başlatıcı (mod seçimi, Jarvis kurulumu, lifecycle kayıtları) | `main.py` |

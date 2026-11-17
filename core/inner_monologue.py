@@ -73,7 +73,7 @@ def _busy() -> bool:
 
 def _own_window_active() -> bool:
     try:
-        from core import pet_windows
+        from body import pet_windows
         own = pet_windows.get_own_hwnds()
         if not own:
             return False

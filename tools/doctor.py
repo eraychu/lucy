@@ -195,7 +195,7 @@ def check_fs() -> None:
 def check_persona() -> None:
     """Karakter dosyası: geçerli mi, hangi karakter aktif?"""
     try:
-        from core import persona
+        from soul import persona
 
         issues = persona.validate()
         add("Persona", not issues,

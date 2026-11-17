@@ -21,8 +21,8 @@ from config.settings import (
     DEEPSEEK_FAST_MODEL,
 )
 from core.llm_gateway import make_client
-from core import mood as _mood
-from core import persona as _persona
+from soul import mood as _mood
+from soul import persona as _persona
 from core.router import IntentType, route_request
 from core.scheduler import JarvisScheduler
 from core.tasks import BackgroundTaskManager
@@ -927,12 +927,12 @@ class Jarvis(ToolExecutorMixin):
                 _mood.tick_turn()
                 _mood.on_user_message(str(message))
                 try:
-                    from core import repair_loop
+                    from soul import repair_loop
                     repair_loop.after_user_message(str(message), before=_mood_before)
                 except Exception:
                     _swallowed()
                 try:
-                    from core import jealousy_guard
+                    from soul import jealousy_guard
                     jealousy_guard.mark_activity()
                 except Exception:
                     _swallowed()

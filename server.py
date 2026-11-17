@@ -93,7 +93,7 @@ def _apply_touch_async(kind: str, intensity: float) -> None:
     """Fiziksel temasın ruh hali etkisini POST dışında çalıştır (disk bloklamasın)."""
     k = str(kind or "").lower()
     try:
-        from core import mood as _mood_mod
+        from soul import mood as _mood_mod
         from core import emotion_sync
         if k == "headpat":
             _mood_mod.apply_headpat(float(intensity))
@@ -553,7 +553,7 @@ async def get_vrm():
     cache = {"Cache-Control": "public, max-age=86400"}
     candidates = []
     try:
-        from core import persona
+        from soul import persona
 
         vrm = str((persona.avatar() or {}).get("vrm") or "").strip()
         if vrm:

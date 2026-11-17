@@ -1,4 +1,4 @@
-"""`core/pet_physics.py` birim testleri (Qt gerekmez).
+"""`body/pet_physics.py` birim testleri (Qt gerekmez).
 
 Çalıştırma:  .venv\\Scripts\\python.exe tests\\pet_physics_test.py
 """
@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core import pet_physics as pp
+from body import pet_physics as pp
 
 
 def _simulate_depth(cur, target, dt=1 / 60.0, max_t=10.0, rate=pp.DEPTH_RATE):

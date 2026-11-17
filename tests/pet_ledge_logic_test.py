@@ -34,7 +34,7 @@ def _set_global(name, value):
     for mod in _BODY_MODULES:
         if hasattr(mod, name):
             setattr(mod, name, value)
-from core import pet_windows as _real_pet_windows  # noqa: E402
+from body import pet_windows as _real_pet_windows  # noqa: E402
 from core import self_state
 
 RESULTS: list[str] = []

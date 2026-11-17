@@ -2,7 +2,7 @@
 
 Bu belge, pet penceresinin fiziksel davranışını ve ayarlarını açıklar.
 Değişiklikler: `frontend/js/avatar.js`, `frontend/js/vrm/{heldPhysics,physicsStates,springBoneTuner}.js`,
-`run_jarvis3d.py`, `core/pet_physics.py`, `server.py`, `frontend/js/debugPanel.js`.
+`run_jarvis3d.py`, `body/pet_physics.py`, `server.py`, `frontend/js/debugPanel.js`.
 
 ## 1) Ayaklar görev çubuğuna değiyor (boşluk yok)
 
@@ -188,7 +188,7 @@ sönümlü yaylar çalışır:
 
 ## 14) Pencere kenarına oturma (Window Ledge Sitting)
 
-* `core/pet_windows.py`: `EnumWindows` + `GetWindowRect` + DWM cloaked filtresi;
+* `body/pet_windows.py`: `EnumWindows` + `GetWindowRect` + DWM cloaked filtresi;
   görünmez/simge durumundaki/araç pencereleri elenir.
 * **Kalça hizası (Faz 2.1):** `Sitting_idle.vrma` bir sandalye oturmasıdır
   (paket analizi: kalça ayaklardan ~0.52 m yukarıda, uyluk -86.5°, baldır +83.4°).

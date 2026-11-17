@@ -117,7 +117,7 @@ class ConsciousnessSnapshot:
             "Yapmadığın bir şeyi söyleme; sadece o anki hissini/düşünceni dışa vur."
         )
         try:
-            from core import persona
+            from soul import persona
 
             identity = persona.identity()
             if identity:
@@ -137,7 +137,7 @@ def _collect() -> dict:
         st = {}
 
     try:
-        from core import mood
+        from soul import mood
 
         label = str(mood.label())
         axes = dict(mood.emotion_axes() or {})

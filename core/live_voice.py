@@ -19,7 +19,7 @@ _FAST_MODEL = "deepseek-chat"
 def _persona_live_system() -> str:
     """Persona dosyasındaki canlı tepki üslubu (yoksa boş)."""
     try:
-        from core import persona
+        from soul import persona
 
         return persona.live_system()
     except Exception:

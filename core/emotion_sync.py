@@ -1,6 +1,6 @@
 """Duygu yayınının TEK kapısı (backend → avatar + frontend).
 
-Faz 2 mimarisi: `core/mood.py` iç durumun tek doğru kaynağıdır. Bu modül o
+Faz 2 mimarisi: `soul/mood.py` iç durumun tek doğru kaynağıdır. Bu modül o
 durumu okur ve **tek noktadan** şu kanallara dağıtır:
 
 1. `jarvis_bridge.set_emotion()` → VRM yüz ifadesi (avatar duygu sözlüğü).
@@ -21,7 +21,7 @@ from core.jarvis_log import swallowed as _swallowed
 import threading
 import time
 
-from core import mood as _mood
+from soul import mood as _mood
 
 _LOCK = threading.RLock()
 _MIN_INTERVAL = 0.35   # sn; aynı duygu için art arda yayınları bastırır

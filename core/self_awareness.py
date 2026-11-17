@@ -296,7 +296,7 @@ def run_self_diagnosis() -> str:
     checks.append(f"[OK] Second Brain SQLite: {entities} varlık, {relations} bağlantı")
 
     try:
-        from core.safety_shield import is_killed
+        from soul.safety_shield import is_killed
         checks.append(f"[OK] Kill-Switch Durumu: {'TETİKLENDİ' if is_killed() else 'Hazır (Ctrl+Alt+Space)'}")
     except Exception as e:
         checks.append(f"[HATA] Kill-Switch: {e}")

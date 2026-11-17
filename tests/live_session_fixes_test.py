@@ -83,12 +83,12 @@ def test_initiative_trigger_driven() -> None:
     check("tetik yokken davranış yok (zamanlayıcı yok)", second == "", str(calls))
     check("etkinlik değişince bir davranış seçildi", third != "", f"{third} {calls}")
     srcs = {p: (ROOT / p).read_text(encoding="utf-8") for p in
-            ("core/inner_monologue.py", "run_jarvis3d.py", "core/jealousy_guard.py")}
+            ("core/inner_monologue.py", "run_jarvis3d.py", "soul/jealousy_guard.py")}
     srcs["run_jarvis3d.py"] += "".join(q.read_text(encoding="utf-8") for q in sorted((ROOT / "body").glob("*.py")))
     check("rastgele iç ses aralığı kalmadı", "random.uniform" not in srcs["core/inner_monologue.py"])
     check("rastgele gezinme zamanlayıcısı kalmadı", "_roam_next" not in srcs["run_jarvis3d.py"]
           and "ROAM_MIN" not in srcs["run_jarvis3d.py"])
-    check("sabit 20 dk ilgisizlik sitemi kalmadı", "NEGLECT_SEC" not in srcs["core/jealousy_guard.py"])
+    check("sabit 20 dk ilgisizlik sitemi kalmadı", "NEGLECT_SEC" not in srcs["soul/jealousy_guard.py"])
 
 
 def test_touch_is_reactive() -> None:
@@ -130,7 +130,7 @@ def test_gesture_rules() -> None:
 
 
 def test_window_seat() -> None:
-    from core.pet_windows import WindowRect, choose_seat_window
+    from body.pet_windows import WindowRect, choose_seat_window
 
     rects = [
         WindowRect(1, "Uzak", 2000, 500, 2600, 900),
@@ -154,7 +154,8 @@ def test_window_seat() -> None:
     snap = actions.snapshot()
     check("kabuk yoksa 'pencereye otur' başarısız ve nedenli", any("sit_on_window" in f for f in snap["failed"]), str(snap))
     check("başarısız eylem 'yapıldı' sayılmaz", "sit_on_window" not in snap["done"])
-    from core import lucy_presence, self_control
+    from core import lucy_presence
+    from soul import self_control
     check("ses: 'pencereye otur' eylemi", (lucy_presence.dispatch_action("pencereye otur") or {}).get("id") == "sit_on_window")
     check("kural yorumlayıcı 'pencereye otur'u yere oturmaya çevirmez", self_control.interpret("pencereye otur") is None)
 

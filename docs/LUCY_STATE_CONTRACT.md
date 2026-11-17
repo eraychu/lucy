@@ -103,7 +103,7 @@ ayaklardan ≈0.52 m yukarıda). Ledge'e otururken pencere `seat_drop = %29·yü
 
 ### 6.1 Tek doğru kaynak
 
-Duygu durumunun tek kaynağı `data/mood.json`'dur (yalnız `core/mood.py` yazar).
+Duygu durumunun tek kaynağı `data/mood.json`'dur (yalnız `soul/mood.py` yazar).
 `data/character_state.json` içindeki `affection`/`annoyance`/`mood` alanları
 **salt okunur** telemetridir; frontend artık bunları yazmaz
 (`interactionController.report` yalnız `physical` gönderir).
@@ -162,7 +162,7 @@ Baş okşama (`apply_headpat`) öfkeyi/kırgınlığı azaltır, utancı artır�
 
 ### 6.5 Kıskançlık
 
-`core/jealousy_guard.py`: ChatGPT/Claude/Character.AI/Gemini/Copilot vb. pencere
+`soul/jealousy_guard.py`: ChatGPT/Claude/Character.AI/Gemini/Copilot vb. pencere
 başlıkları ve 20 dk ilgisizlik tetikler. `state_manager.can("proactive")`,
 sessiz saatler ve aktif sohbet kilidi (`watch_react.is_chat_active`) geçerlidir.
 Cooldown `mood.json`'dadır (AI 5 dk, ilgisizlik 15 dk). Tarama 60 sn'de bir.

@@ -5,7 +5,7 @@ from PySide6.QtGui import QGuiApplication
 from body.pet_config import (  # noqa: F401
     LEDGE_DEADZONE, LEDGE_FOLLOW_SPEED, LEDGE_HYSTERESIS_PX, LEDGE_LOST_TOLERANCE, LEDGE_MAX_JUMP, LEDGE_MIN_OVERLAP, LEDGE_POLL_SEC, LEDGE_SETTLE_SEC, LEDGE_SIT_DROP_RATIO, LEDGE_TOL, LEDGE_TOP_JUMP, _ledge_log, _virtual_bounds,
 )
-from core import pet_windows
+from body import pet_windows
 from core.jarvis_log import swallowed as _swallowed
 
 

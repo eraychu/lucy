@@ -129,8 +129,8 @@ def test_awaiting_answer() -> None:
 def test_no_literal_templates() -> None:
     brain = (ROOT / "core/brain.py").read_text(encoding="utf-8")
     persona = (ROOT / "config/persona.yaml").read_text(encoding="utf-8")
-    sc = (ROOT / "core/self_control.py").read_text(encoding="utf-8")
-    mood = (ROOT / "core/mood.py").read_text(encoding="utf-8")
+    sc = (ROOT / "soul/self_control.py").read_text(encoding="utf-8")
+    mood = (ROOT / "soul/mood.py").read_text(encoding="utf-8")
     check("kalıp: istemde 'canım/yakışıklı/kuzum' örneği yok", '"yakışıklı"' not in brain and '"yakışıklı"' not in persona)
     check("kalıp: 'Hıh, sanki' örneği yok", "Hıh, sanki" not in brain and "Hıh, sanki" not in persona)
     check("kalıp: 'paşam' örneği yok", "paşam" not in mood)

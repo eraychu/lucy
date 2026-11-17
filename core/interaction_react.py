@@ -31,7 +31,7 @@ SAME_REGION_GAP = 12.0    # sn: aynı bölgeye tekrar temasta ek koruma
 
 def _mood_label() -> str:
     try:
-        from core import mood
+        from soul import mood
         return mood.label()
     except Exception:
         return "neutral"

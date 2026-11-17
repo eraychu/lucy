@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core import pet_windows as pw
+from body import pet_windows as pw
 
 RESULTS: list[str] = []
 FAILS: list[str] = []

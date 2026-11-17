@@ -21,7 +21,7 @@ if str(ROOT) not in sys.path:
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QMainWindow
 
-from core import pet_windows
+from body import pet_windows
 from core.system_log import system_log
 
 RESULTS: list[str] = []

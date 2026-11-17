@@ -8,7 +8,7 @@ def set_state(state):
         jarvis_bridge.set_state(state)
         if str(state) == "thinking":
             try:
-                from core import mood
+                from soul import mood
                 _emo = mood.avatar_emotion()
                 if _emo and _emo != "neutral":
                     jarvis_bridge.set_emotion(_emo, hold_ms=20000)

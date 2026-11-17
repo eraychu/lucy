@@ -7,7 +7,7 @@ from PySide6.QtGui import QCursor
 from body.pet_config import (  # noqa: F401
     _hold_log, _touch_log,
 )
-from core import pet_physics as pp
+from body import pet_physics as pp
 from core.jarvis_log import swallowed as _swallowed
 
 

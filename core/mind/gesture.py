@@ -65,7 +65,7 @@ _state: dict[str, Any] = {"last_at": 0.0, "last": "", "dramatic_at": 0.0}
 
 def _mood_emotion() -> str:
     try:
-        from core import mood
+        from soul import mood
 
         return str(mood.avatar_emotion() or "neutral")
     except Exception:
@@ -74,7 +74,7 @@ def _mood_emotion() -> str:
 
 def _playful() -> float:
     try:
-        from core import mood
+        from soul import mood
 
         return float((mood.emotion_axes() or {}).get("playful", 0.0))
     except Exception:

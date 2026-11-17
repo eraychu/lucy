@@ -15,7 +15,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core import emotion_sync
-from core import mood
+from soul import mood
 from core import self_state
 
 RESULTS: list[str] = []
@@ -87,7 +87,7 @@ def main() -> int:
         check("özür öfkeyi azalttı", float(after_apology["anger"]) < float(before_apology["anger"]))
         check("özür öfkeyi sıfırlamadı", float(after_apology["anger"]) > 0.25, str(after_apology["anger"]))
 
-        from core import repair_loop
+        from soul import repair_loop
         check("onarım aşaması soğukluk", repair_loop.stage_for(after_apology) == "cold_break",
               repair_loop.stage_for(after_apology))
         for _ in range(4):

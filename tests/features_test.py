@@ -85,7 +85,7 @@ def test_video():
 def test_mood():
     """Ruh hali motoru: iltifat/hakaret/özür döngüsü ve avatar harmanı (dosya geçici)."""
     import tempfile as _t
-    from core import mood
+    from soul import mood
 
     old_path = mood.MOOD_PATH
     mood.MOOD_PATH = Path(_t.mkdtemp(prefix="mood_test_")) / "mood.json"
@@ -138,7 +138,7 @@ def test_speaker_interrupt():
 
 def test_addressee_and_ellipsis():
     """Barge kararı: başkasına/boş söz Jarvis'e değil; üç nokta cümle bölmesin."""
-    from core.addressee import is_for_jarvis
+    from soul.addressee import is_for_jarvis
     from core.brain import _SENTENCE_SPLIT_RE as brain_split
     from voice.speaker import _SENTENCE_SPLIT_RE as speaker_split, clean_text_for_speech
 
@@ -273,7 +273,7 @@ def test_doctor():
 def test_persona():
     """Persona dosyası: kimlik, {user} doldurma, mod satırı, doğrulama, bozuk dosya fallback."""
     import tempfile as _t
-    from core import persona
+    from soul import persona
 
     ident = persona.identity()
     check("persona kimliği yüklendi", len(ident) > 500)

@@ -542,7 +542,7 @@ def _scaled_image(b64_data: str, mime_type: str, max_width: int = 1280):
 def _mask_own_windows_on_shot(shot, ox: int, oy: int) -> None:
     """Lucy/Jarvis pencerelerini ekran görüntüsünde siyahla kapat (kendi bedenini sahne sanmasın)."""
     try:
-        from core import pet_windows
+        from body import pet_windows
         own = pet_windows.get_own_hwnds()
         if not own:
             return

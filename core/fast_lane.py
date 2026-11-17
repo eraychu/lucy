@@ -63,7 +63,7 @@ def classify(text: str) -> str:
 
     # Veto kapısının saf regex sınıflandırması: check() DEĞİL, yan etkisiz.
     try:
-        from core import veto_gate
+        from soul import veto_gate
 
         if veto_gate.classify(clean) == "command":
             return "command"

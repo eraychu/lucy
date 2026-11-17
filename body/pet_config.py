@@ -1,7 +1,7 @@
 """Masaüstü penceresi sabitleri + ortak yardımcılar (run_jarvis3d.py'den birebir taşındı)."""
 import ctypes
 from PySide6.QtGui import QGuiApplication
-from core import pet_physics as pp
+from body import pet_physics as pp
 from core.jarvis_log import swallowed as _swallowed
 
 # Kompakt, şeffaf, her zaman üstte Desktop Pet penceresi + pencere-yürüme.

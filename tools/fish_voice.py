@@ -170,7 +170,7 @@ def voice_id() -> str:
     if vid:
         return vid
     try:
-        from core import persona
+        from soul import persona
 
         vid = str((persona.voice() or {}).get("fish_voice_id") or "").strip()
         if vid:

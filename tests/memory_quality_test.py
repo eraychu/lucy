@@ -147,7 +147,7 @@ def test_forget_everything() -> None:
 
 
 def test_self_control_routes_forget() -> None:
-    from core import self_control
+    from soul import self_control
     from memory import retention
 
     retention._reset_for_tests()

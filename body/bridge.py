@@ -6,7 +6,7 @@ from PySide6.QtCore import QUrl
 from body.pet_config import (  # noqa: F401
     DEPTH_MAX, DEPTH_MIN, GENISLIK, MOTION_HZ, PORT, WALK_STEP_PX, YUKSEKLIK, _ledge_log, _walk_log,
 )
-from core import pet_physics as pp
+from body import pet_physics as pp
 from core.jarvis_log import swallowed as _swallowed
 
 

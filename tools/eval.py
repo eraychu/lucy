@@ -89,7 +89,7 @@ FORGET_CASES = [  # (sıra, beklenen: 'ask' | 'done' | None)
 
 
 def suite_addressee() -> dict:
-    from core.addressee import is_for_jarvis
+    from soul.addressee import is_for_jarvis
 
     fails = [t for t, want in ADDRESSEE_CASES if is_for_jarvis(t) != want]
     return {"score": 1 - len(fails) / len(ADDRESSEE_CASES), "n": len(ADDRESSEE_CASES), "fails": fails}

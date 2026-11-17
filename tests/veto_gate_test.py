@@ -12,9 +12,9 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core import mood
+from soul import mood
 from core import state_manager as sm
-from core import veto_gate
+from soul import veto_gate
 
 RESULTS: list[str] = []
 FAILS: list[str] = []

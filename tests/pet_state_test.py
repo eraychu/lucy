@@ -19,7 +19,7 @@ if str(ROOT) not in sys.path:
 
 from fastapi.testclient import TestClient
 
-from core import mood as mood_mod
+from soul import mood as mood_mod
 from core import self_state
 from server import app
 

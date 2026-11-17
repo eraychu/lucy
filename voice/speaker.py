@@ -95,7 +95,7 @@ def _restore_fish_tags(text):
 def _mood_speech_tag() -> str:
     """Ruh haline göre Fish TTS duygu etiketi (whitelist içinden) seçer."""
     try:
-        from core import mood
+        from soul import mood
 
         ax = mood.emotion_axes()
     except Exception:
@@ -487,7 +487,7 @@ class JarvisSpeaker:
             _emo = jarvis_bridge.infer_emotion(text)
             _hold = 0
             try:
-                from core import mood
+                from soul import mood
                 _emo = mood.bias_emotion(_emo)
                 if mood.is_active():
                     _hold = 25000

@@ -9,12 +9,12 @@
 | Organ | Dizin | Sorumluluk | Ana Dosyalar |
 |:---|:---|:---|:---|
 | ⚡ Sinir Sistemi | `core/nervous_system/` | EventBus (14 olay) + Tekil Bilinç Otoritesi (RAM) | `event_bus.py`, `consciousness.py` |
-| ❤️ Ruh | `core/` → `soul/` (inşa hâlinde) | Kimlik + Duygu + Bağ + Veto + Barışma | `mood.py`, `persona.py`, `jealousy_guard.py`, `repair_loop.py`, `self_control.py`, `veto_gate.py`, `safety_shield.py`, `addressee.py` |
+| ❤️ Ruh | `soul/` ✅ (`core/X.py` = aynı-nesne vekili) | Kimlik + Duygu + Bağ + Veto + Barışma | `mood.py`, `persona.py`, `jealousy_guard.py`, `repair_loop.py`, `self_control.py`, `veto_gate.py`, `safety_shield.py`, `addressee.py` |
 | 🧠 Zihin | `core/mind/` | Sohbet + İç Ses + Tekrar Engeli + Konuşma Kapısı + İnisiyatif | `repeat_guard.py`, `voice_gate.py`, `initiative.py`, `action_ledger.py` |
-| 👁️ Algı | `core/` → `perception/` (inşa hâlinde) | Ekran + Ses + Dokunma + Pencere Takibi | `screen_watcher.py`, `clipboard_watcher.py`, `pet_windows.py` |
-| 💃 Beden | `core/` → `body/` (inşa hâlinde) | Duruş Otoritesi + Fizik + Lokomasyon | `core/posture/machine.py`, `core/pet_physics.py`, `core/pet_windows.py` |
-| 🎮 Eylem | `tools/` → `action/` (inşa hâlinde) | Bilgisayar Kontrolü + Web + Vizyon + MCP | `tools/computer.py`, `tools/browser.py`, `tools/web.py`, `tools/vision.py` |
-| 🔄 Tur | `core/turn/` (inşa hâlinde) | Sohbet Turu + Barge-In + Intent Router | `core/turn/pipeline.py`, `core/turn/state.py`, `core/turn/intent_router.py` |
+| 👁️ Algı | `perception/` ✅ | Ekran + Ses (Omni-Watch, halkalar, ilginçlik, dikkat) | `omni_watch.py`, `attention.py`, `interest.py`, `audio_ring.py`, `frame_ring.py` |
+| 💃 Beden | `body/` ✅ (+ kilitli `core/posture/`) | Duruş Otoritesi + Fizik + Lokomasyon + Pencere davranışları | `core/posture/machine.py`, `body/pet_physics.py`, `body/pet_windows.py`, `body/{geometry,bridge,touch,locomotion,ledge}.py` |
+| 🎮 Eylem | `tools/` (bilinçli yerinde; bkz. AI_HANDOFF Phase D) | Bilgisayar Kontrolü + Web + Vizyon + MCP | `tools/computer.py`, `tools/browser.py`, `tools/web.py`, `tools/vision.py` |
+| 🔄 Tur | `core/turn/` + `mind/dialog_loop.py` (B.4) | Sohbet Turu + Barge-In + Intent Router | `core/turn/pipeline.py`, `core/turn/state.py`, `core/turn/intent_router.py` |
 
 ## Veri Akışı
 

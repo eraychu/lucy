@@ -35,7 +35,7 @@ def _set_global(name, value):
     for mod in _BODY_MODULES:
         if hasattr(mod, name):
             setattr(mod, name, value)
-from core import pet_physics as pp
+from body import pet_physics as pp
 
 RESULTS: list[str] = []
 FAILS: list[str] = []

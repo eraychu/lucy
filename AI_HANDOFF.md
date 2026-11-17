@@ -1,14 +1,14 @@
 # 🤝 AI_HANDOFF — Kilo Code ↔ Claude Desktop Nöbet Değişimi
 
 > Proje: Lucy (Nihai Yaşayan AI Companion)
-> Son güncelleme: 2026-11-18 (Claude: B.4 ✅ + Phase C ✅ — main.py 62, run_jarvis3d.py 270 satır; sıradaki Phase D)
+> Son güncelleme: 2026-11-18 (Claude: Faz 1 TAMAM — B.4, Phase C (body/ mixin'leri), Phase D (soul/ + aynı-nesne vekilleri))
 > Protokol: Bu dosya her kod değişikliğinden sonra güncellenir. Devralan AI (Kilo Code veya Claude Desktop) önce bu dosyayı, ARCHITECTURE.md ve MODULE_MAP.md'yi okur.
 
 ---
 
 ## 1. 📌 ŞU ANKİ AKTİF FAZ VE DURUM
 
-**Faz 1 — Anatomik Yeniden Yapılandırma: %85 tamam. B.4 ✅, Phase C ✅ (2026-11-18). Sıradaki: Phase D (Claude yürütür; Kilo yalnız limit dolunca kaldığı yerden devam eder).**
+**Faz 1 — Anatomik Yeniden Yapılandırma: ✅ TAMAM (2026-11-18): A, B.1-B.4, C, D. Phase E `core/mind/initiative.py` ile karşılandı. Tüm işleri Claude yürütür; Kilo yalnız limit dolunca kaldığı yerden devam eder.**
 
 > ⚠️ **Phase E notu:** "Otonom kalp atışı" hedefi büyük ölçüde `core/mind/initiative.py` ile karşılandı
 > (etkinlik algısı + sıkılma + rica → tetik güdümlü konuşma/gezinme/kıpırdanma/laf atma). Phase E bunun
@@ -18,7 +18,7 @@
 - **Phase A (Nervous System)** ✅ TAMAM
 - **Phase B (main.py decouple)** ✅ TAMAM: B.1-B.3 (Kilo), B.4 (Claude) — `main.py` 62 satır başlatıcı, döngüler `mind/dialog_loop.py`
 - **Phase C (run_jarvis3d.py decouple)** ✅ TAMAM — `run_jarvis3d.py` 270 satır; pencere davranışları `body/` mixin'lerinde
-- **Phase D (organ migration: soul/body/action dizinleri)** ⏳ C'den sonra (protokol Bölüm 3)
+- **Phase D (organ migration)** ✅ TAMAM — `soul/` (8 modül) + `body/pet_physics|pet_windows`; `action/` bilinçli yapılmadı (aşağıda)
 - **Phase E (autonomous heartbeat)** ⏳ Beklemede.
 
 ---
@@ -225,27 +225,25 @@ penceresinde Qt sanal `eventFilter`'ı mixin'den çağırıyor (yoklama 616 ça�
 çözer → `pet_window_test`/`pet_ledge_logic_test` sahteyi `_set_global()` ile hepsine koyar. Yeni testte de böyle yap.
 **Sonraki (ayrı iş):** mixin'ler için ortak `Protocol` (self alanları) → `body` paketini mypy hedeflerine almak (şu an 61 attr-defined).
 
-### Phase D — Organ Migration (C BİTİNCE)
+### Phase D — Organ Migration ✅ (2026-11-18)
 
-| Hedef dizin | Taşınacak dosyalar |
+| Hedef | Taşınan |
 |:---|:---|
-| `soul/` | `core/mood.py`, `core/persona.py`, `core/jealousy_guard.py`, `core/repair_loop.py`, `core/self_control.py`, `core/veto_gate.py`, `core/safety_shield.py`, `core/addressee.py` |
-| `body/` | `core/posture/`, `core/pet_physics.py`, `core/pet_windows.py` (kilitli: sadece import proxy) |
-| `action/` | `tools/` altındaki eylem dosyaları |
+| `soul/` | `mood`, `persona`, `jealousy_guard`, `repair_loop`, `self_control`, `veto_gate`, `safety_shield`, `addressee` |
+| `body/` | `pet_physics`, `pet_windows` (+ Phase C mixin'leri) |
+| `core/posture/` | Kilitli çekirdek: yerinde kaldı |
 
-Kural: Her taşımada `core/`'de import proxy bırak, test çalıştır.
+**Vekil türü (önemli):** `core/X.py` artık `sys.modules[__name__] = soul.X` yapan AYNI-NESNE vekili. Kilo'nun planındaki
+`from soul.X import *` kopyası KULLANILMADI: o durumda `patch("core.mood.f")` gerçek modülü değil kopyayı yamalardı
+(testler sessizce yanlış şeyi doğrulardı). Doğrulandı: 10 modülde `core.X is soul.X/body.X`, `patch("core.mood…")` gerçeği etkiler.
+**Importlar:** depodaki 84 eski import kanonik yola çevrildi (`from soul import mood`, `from body import pet_windows`);
+vekiller yalnız geriye uyumluluk / eski `patch("core.X…")` dizeleri için. Yeni kod `soul.*` / `body.*` kullansın
+(mypy vekilin içini göremez — kanonik yol şart).
+**`action/` YAPILMADI (bilinçli):** `tools/` zaten tutarlı eylem paketi; 20+ dosyayı taşımak fayda getirmeden karmaşa üretir.
+Gerekirse önce geliştirici betikleri (`lint`, `eval`, `*_probe`, `doctor`, `freeze_deps`) `devtools/`'a ayrılmalı.
+**Gözlem:** Phase D sonrası ilk tam koşuda bir test 180 sn zaman aşımına düştü (hangisi yakalanamadı); ardışık 3 koşu 35/35.
+Tekrar ederse `python tests/run_all.py -v` ile adını yakala.
 
-**Phase D protokolü (hangi ajan yürütürse yürütsün; dosya BAŞINA bir döngü, toplu taşıma YOK):**
-1. `git mv core/X.py soul/X.py` (veya body/action).
-2. `core/X.py`'yi vekil yap: `from soul.X import *  # noqa: F401,F403` + modülün `_` ile başlayan ve dışarıda kullanılan adlarını
-   açıkça yeniden dışa ver (`grep -rn "X\._" --include=*.py .` ile bul). `patch("core.X.ad")` kullanan testler için vekil yetmez:
-   `grep -rn "core.X" tests` → testi yeni yola çevir.
-3. `python tools/lint.py` + `python tests/run_all.py` (sunucu açık) → yeşil değilse geri al (`git checkout -- .`), AI_HANDOFF'a yaz.
-4. Commit (pre-commit kancası lint + hızlı testleri kendisi çalıştırır; `--no-verify` KULLANMA).
-5. Dişli tavanlarını (tools/lint.py CEILINGS) ASLA yükseltme.
-
-
----
 
 ## 4. 🐛 BİLİNEN HATALAR VE CANLI TEST DURUMU
 

@@ -210,7 +210,7 @@ def sense() -> Context:
 # ---------------------------------------------------------------- iç durum
 def _energy() -> float:
     try:
-        from core import mood
+        from soul import mood
 
         return float((mood.emotion_axes() or {}).get("energy", 0.7))
     except Exception:
@@ -325,7 +325,7 @@ def _speech_desire(intent: str, b: float) -> float:
     if intent == "callout":
         return b
     try:
-        from core import mood
+        from soul import mood
 
         playful = float((mood.emotion_axes() or {}).get("playful", 0.0))
     except Exception:

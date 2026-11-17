@@ -87,7 +87,7 @@ def try_fast_reflex(text, interrupted_context=None):
     result = _try_fast_reflex_impl(text, interrupted_context)
     if result and result.get("handled"):
         try:
-            from core import veto_gate
+            from soul import veto_gate
 
             if veto_gate.tone_mode(text) == "grudging":
                 result["answer"] = veto_gate.grudging_line(str(result.get("answer") or ""))

@@ -6,8 +6,8 @@ from PySide6.QtWidgets import QApplication
 from body.pet_config import (  # noqa: F401
     DEPTH_MAX, DEPTH_MODE, GENISLIK, RESIZE_MIN_INTERVAL, YUKSEKLIK, _virtual_bounds, _walk_log,
 )
-from core import pet_physics as pp
-from core import pet_windows
+from body import pet_physics as pp
+from body import pet_windows
 from core.jarvis_log import swallowed as _swallowed
 
 

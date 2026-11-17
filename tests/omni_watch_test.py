@@ -133,7 +133,7 @@ def test_privacy() -> None:
     check("hassas pencerede yakalama yapılmaz + halkalar boşaltılır", out[0] is None and cleared == [1]
           and O._state["paused"] == "görüşme")
     O._state["paused"] = ""
-    src = (ROOT / "core/pet_windows.py").read_text(encoding="utf-8")
+    src = (ROOT / "body/pet_windows.py").read_text(encoding="utf-8")
     check("Lucy pencereleri yakalamadan dışlanır (WDA_EXCLUDEFROMCAPTURE)", "SetWindowDisplayAffinity" in src)
 
 

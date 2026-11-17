@@ -143,7 +143,7 @@ def last_frame_desc() -> str:
 def _own_window_active() -> bool:
     """Ön plandaki pencere Lucy/Jarvis'in kendi penceresi mi?"""
     try:
-        from core import pet_windows
+        from body import pet_windows
         own = pet_windows.get_own_hwnds()
         if not own:
             return False
@@ -156,7 +156,7 @@ def _own_window_active() -> bool:
 def _mask_own_windows(img, mon) -> None:
     """Lucy/Jarvis pencerelerini ekran görüntüsünde siyahla kapat."""
     try:
-        from core import pet_windows
+        from body import pet_windows
         from PIL import ImageDraw
         own = pet_windows.get_own_hwnds()
         if not own:

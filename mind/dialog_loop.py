@@ -8,7 +8,7 @@ Sıradaki adım (ayrı iş): `run_voice_mode` (~730 satır) → `VoiceSession` (
 from core.worker_agent import bind_worker_speaker
 from core.jarvis_log import swallowed as _swallowed
 from core.live_voice import speak_live_event
-from core.addressee import is_for_jarvis, reason_not_for_jarvis
+from soul.addressee import is_for_jarvis, reason_not_for_jarvis
 from core.nervous_system.frontend_bridge import set_state, publish_screen_change, set_chat_hold, send_chat
 from perception.remote_input import pop_remote_command
 import warnings
@@ -82,7 +82,7 @@ def _veto_check(text):
     `veto` modunda hak tüketilir; çağıran isteği uygulamamalıdır.
     """
     try:
-        from core import veto_gate
+        from soul import veto_gate
         return veto_gate.check(text)
     except Exception:
         return {"allowed": True, "mode": "normal", "is_command": False, "critical": False}
@@ -90,7 +90,7 @@ def _veto_check(text):
 
 def _veto_line():
     try:
-        from core import veto_gate
+        from soul import veto_gate
         return veto_gate.veto_line()
     except Exception:
         return "Şu an sana çok sinirliyim Eray, kendin yap."
@@ -104,7 +104,7 @@ def _start_jealousy_guard():
     global _JEALOUSY_THREAD
     try:
         if _JEALOUSY_THREAD is None:
-            from core import jealousy_guard
+            from soul import jealousy_guard
             _JEALOUSY_THREAD = jealousy_guard.start_background(interval=60.0)
     except Exception:
         _swallowed()
@@ -115,7 +115,7 @@ def _start_jealousy_guard():
 def _apply_self_control(text, speaker=None):
     # Kullanıcı kuralını LLM/reflex'ten ÖNCE uygular. Uygulandıysa True.
     try:
-        from core import self_control
+        from soul import self_control
         res = self_control.apply(text)
     except Exception:
         return False
@@ -318,7 +318,7 @@ def _ensure_background_watchers(on_kill=None):
     except Exception:
         _swallowed()
     try:
-        from core.safety_shield import start_global_killswitch
+        from soul.safety_shield import start_global_killswitch
         start_global_killswitch(on_trigger=on_kill)
     except Exception:
         _swallowed()
@@ -677,7 +677,7 @@ def run_voice_mode(jarvis):
     except Exception:
         _swallowed()
     try:
-        from core.safety_shield import start_global_killswitch, reset_kill_switch
+        from soul.safety_shield import start_global_killswitch, reset_kill_switch
         start_global_killswitch(on_trigger=lambda: speaker.stop())
     except Exception:
         _swallowed()
@@ -782,7 +782,7 @@ def run_voice_mode(jarvis):
 
     def run_task_with_live_voice(user_text):
         try:
-            from core.safety_shield import reset_kill_switch; reset_kill_switch()
+            from soul.safety_shield import reset_kill_switch; reset_kill_switch()
         except Exception:
             _swallowed()
         try:

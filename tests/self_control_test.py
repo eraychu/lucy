@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core import self_control as sc
+from soul import self_control as sc
 from core import state_manager as sm
 
 RESULTS: list[str] = []

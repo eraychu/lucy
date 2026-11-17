@@ -6,7 +6,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core.brain import Jarvis
-from core.safety_shield import trigger_kill_switch, reset_kill_switch
+from soul.safety_shield import trigger_kill_switch, reset_kill_switch
 
 
 def main():
