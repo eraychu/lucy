@@ -56,6 +56,24 @@ _OWN_HWNDS: set[int] = set()
 _OWN_LOCK = threading.Lock()
 
 
+WDA_EXCLUDEFROMCAPTURE = 0x11
+_AFFINITY_DONE: set[int] = set()
+
+
+def exclude_from_capture(hwnd: int) -> bool:
+    """Pencere ekran görüntülerinde hiç görünmesin (Lucy kendini 'görmesin'). Başarılıysa True.
+    Desteklenmeyen sistemde False döner; o zaman eski siyah maske (tools/video) devrede kalır."""
+    if not _IS_WIN or not hwnd:
+        return False
+    try:
+        ok = bool(ctypes.windll.user32.SetWindowDisplayAffinity(int(hwnd), WDA_EXCLUDEFROMCAPTURE))
+        if ok:
+            _AFFINITY_DONE.add(int(hwnd))
+        return ok
+    except Exception:
+        return False
+
+
 def set_own_hwnds(hwnds) -> None:
     try:
         ids = {int(h) for h in (hwnds or set()) if h}
@@ -64,6 +82,8 @@ def set_own_hwnds(hwnds) -> None:
     with _OWN_LOCK:
         _OWN_HWNDS.clear()
         _OWN_HWNDS.update(ids)
+    for h in ids - _AFFINITY_DONE:
+        exclude_from_capture(h)
 
 
 def get_own_hwnds() -> set[int]:

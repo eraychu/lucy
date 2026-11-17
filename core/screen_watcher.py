@@ -59,6 +59,13 @@ def wait_for_screen_change(timeout_sec: float = 5.0, threshold: float = 0.018, p
     return f"ZAMAN AŞIMI: {timeout_sec} sn içinde belirgin ekran değişimi olmadı."
 
 
+def record_change(ev: dict) -> None:
+    """Başka bir yakalayıcı (Omni-Watch) ekran değişimi bulduğunda son durumu güncelle."""
+    global _LAST_CHANGE_EVENT
+    with _LOCK:
+        _LAST_CHANGE_EVENT = dict(ev or {})
+
+
 def get_screen_change_status() -> dict:
     with _LOCK:
         return dict(_LAST_CHANGE_EVENT)

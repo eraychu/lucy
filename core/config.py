@@ -46,6 +46,13 @@ SETTINGS: dict[str, Setting] = {
     "vision.screen_model": Setting(str, "google/gemini-3.5-flash-lite", "Ekran görme modeli", env="JARVIS_SCREEN_VISION_MODEL"),
     # ---- Hitap filtresi ----
     "addressee.other_names": Setting(str, "", "Cümle başında geçince başkasına söylenmiş sayılacak isimler (virgülle)", prefs=True),
+    # ---- Omni-Watch (algı) ----
+    "omni.enabled": Setting(bool, False, "7/24 ekran+ses algısı (RAM halkası, 0 token ön eleme)", prefs=True),
+    "omni.tick_sec": Setting(float, 1.0, "Ekran fark kontrol aralığı (sn)", prefs=True),
+    "omni.frame_sec": Setting(float, 1.0, "Halkaya kare ekleme aralığı (sn)", prefs=True),
+    "omni.change_threshold": Setting(float, 0.035, "SCREEN_CHANGED için en az piksel farkı", prefs=True),
+    "omni.interest_threshold": Setting(float, 0.6, "Bu ilginçlik skorunun üstünde kolaj VLM'e bakılır", prefs=True),
+    "omni.collage_per_hour": Setting(int, 30, "Saatte en fazla kolaj VLM çağrısı", prefs=True),
     # ---- Sunucu ----
     "upload.max_mb": Setting(int, 200, "Telefondan yüklenebilecek en büyük dosya (MB)"),
     "upload.dir": Setting(str, "", "Yükleme klasörü (boş = Masaüstü/Jarvis Yüklemeleri)"),

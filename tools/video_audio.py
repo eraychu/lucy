@@ -12,6 +12,8 @@ from core.jarvis_log import get_logger
 log = get_logger("video.audio")
 TARGET_RATE = 16000
 MIN_RMS = 0.0025
+# take() bekleyen tampon en fazla bu kadar tutulur; eskiden take() çağrılmazsa saatte ~230 MB büyüyordu.
+MAX_PENDING_SEC = 30.0
 _HTTP = httpx.Client(timeout=25.0)
 _local_model = None
 
@@ -79,9 +81,17 @@ class LoopbackRecorder:
                     if lucy_speaking():
                         out = np.zeros_like(out)
                     self.level = float(np.sqrt(np.mean(out ** 2)))
+                    try:
+                        from perception.audio_ring import RING
+                        RING.push(out)  # Omni-Watch: son ~3 dk sabit boyutlu halka (yalnız RAM)
+                    except Exception:
+                        pass
                     with self._lock:
                         self._chunks.append(out)
                         self._samples += len(out)
+                        limit = int(MAX_PENDING_SEC * TARGET_RATE)
+                        while self._samples > limit and len(self._chunks) > 1:
+                            self._samples -= len(self._chunks.pop(0))
                 except Exception as exc:
                     log.warning(f"loopback callback: {exc}")
                 return (None, pyaudio.paContinue)

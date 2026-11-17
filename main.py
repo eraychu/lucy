@@ -305,7 +305,9 @@ def _ensure_background_watchers(on_kill=None):
     try:
         from core.screen_watcher import start_screen_watcher
         from core import inner_monologue as _inner
-        start_screen_watcher(on_screen_change=publish_screen_change)
+        from perception import omni_watch as _omni
+        if not _omni.start(on_screen_change=publish_screen_change):  # Omni kapalıysa eski izleyici
+            start_screen_watcher(on_screen_change=publish_screen_change)
     except Exception:
         _swallowed()
     try:
@@ -662,7 +664,9 @@ def run_voice_mode(jarvis):
     try:
         from core.screen_watcher import start_screen_watcher
         from core import inner_monologue as _inner
-        start_screen_watcher(on_screen_change=publish_screen_change)
+        from perception import omni_watch as _omni
+        if not _omni.start(on_screen_change=publish_screen_change):  # Omni kapalıysa eski izleyici
+            start_screen_watcher(on_screen_change=publish_screen_change)
     except Exception:
         _swallowed()
     try:
