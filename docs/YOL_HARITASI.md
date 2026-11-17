@@ -171,6 +171,6 @@ Her özellik eklenmeden önce yazılı cevap verir:
 ## Durum
 
 - Faz 0: **tamam** (`faz0-tamam`). Git deposu `Jarvis/` içinde; testler sistem Python ile
-  (`python tests/run_all.py`). `pet_visual_test` için `playwright install chromium` gerekli.
+  (`python tests/run_all.py`). `pet_visual_test` çalışıyor (Playwright kurulu); kenar senaryosu 5 kontrolle kırmızı.
 - Sıra değişti: PostureMachine artık Faz 1, küçük düzeltmeler + TurnPipeline Faz 2.
 - Sıradaki: Faz 1 — PostureMachine (gölge mod).
