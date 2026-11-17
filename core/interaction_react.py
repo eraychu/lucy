@@ -192,7 +192,8 @@ def react(kind: str, region: str = "", intensity: float = 0.5) -> dict:
     k = str(kind or "").strip().lower()
     r = str(region or "?").strip().lower()
     try:
-        pose = str((state_manager.get() or {}).get("pose") or "standing")
+        from core import posture
+        pose = posture.current()
     except Exception:
         pose = "standing"
     return {

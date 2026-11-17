@@ -148,26 +148,10 @@ async def api_client_log_recent(n: int = 50):
 async def api_debug_health():
     """Faz 0: yutulan hata sayacı + Python tarafı son poz izi (debugPanel)."""
     from core.jarvis_log import swallowed_stats
-    from core import pose_trace
-    from core.posture import shadow
+    from core import pose_trace, posture
 
     return {"swallowed": swallowed_stats(5), "pose_trace": pose_trace.recent(15),
-            "posture_shadow": shadow.stats()}
-
-
-@app.post("/api/posture/observed")
-async def api_posture_observed(request: Request):
-    """Faz 1 gölge mod: frontend'in gerçek poz geçişi → PostureMachine karşılaştırması."""
-    try:
-        d = await request.json()
-        from core.posture import shadow
-
-        e = shadow.observe(str(d.get("source") or "?"), str(d.get("from") or "-"),
-                           str(d.get("to") or "-"), bool(d.get("ignored")))
-        return {"ok": True, "divergent": e["divergent"]}
-    except Exception:
-        _swallowed()
-        return {"ok": False}
+            "posture": {**posture.snapshot(), "decisions": posture.get_machine().recent(10)}}
 
 
 # ---- Karakter durumu (pose / ekran / temas) köprüsü ----
@@ -323,6 +307,31 @@ async def broadcast(message: dict):
         _phone_log.info(f"[TELEFON] cevap {sent}/{len(clients)} istemciye gönderildi")
 
 
+_server_loop: asyncio.AbstractEventLoop | None = None
+
+
+@app.on_event("startup")
+async def _capture_loop():
+    global _server_loop
+    _server_loop = asyncio.get_running_loop()
+
+
+def _posture_broadcast(message: dict) -> None:
+    """Duruş otoritesi kabuk yokken kabul edilen duruşu tüm istemcilere yayar (her thread'den)."""
+    try:
+        asyncio.get_running_loop().create_task(broadcast(message))
+    except RuntimeError:
+        if _server_loop is not None and _server_loop.is_running():
+            asyncio.run_coroutine_threadsafe(broadcast(message), _server_loop)
+
+
+try:
+    from core import posture as _posture
+    _posture.register_broadcaster(_posture_broadcast)
+except Exception:
+    _swallowed()
+
+
 async def broadcast_audio(message: dict) -> int:
     """Ses parçasını yalnızca sesi açmış telefonlara yollar (diğer istemcileri şişirmez)."""
     return await _send_to(audio_clients, message)
@@ -448,9 +457,14 @@ async def api_lucy_mode(request: Request):
         state_manager.set_quiet_hours(qh.get("enabled"), qh.get("start"), qh.get("end"))
     st = state_manager.get()
     try:
+        from core import posture
+        posture.set_locked(bool(st.get("pose_locked")))
+        if data.get("pose"):
+            posture.request(str(data.get("pose")), "user", "panel modu")
+    except Exception:
+        _swallowed()
+    try:
         import jarvis_bridge
-        jarvis_bridge.window_command({"op": "pose", "pose": st.get("pose") or "standing",
-                                      "source": "user"})
         jarvis_bridge.send_lucy_state(st)
     except Exception:
         pass

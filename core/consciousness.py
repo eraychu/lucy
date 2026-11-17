@@ -120,6 +120,16 @@ def _activity() -> dict:
     return out
 
 
+def _posture_now(st: dict) -> str:
+    """Duruşun tek kaynağı PostureMachine; erişilemezse self_state kaydı."""
+    try:
+        from core import posture
+
+        return posture.current()
+    except Exception:
+        return str(st.get("pose") or "standing")
+
+
 def snapshot() -> dict:
     """Salt okunur birleşik durum. LLM/disk yok."""
     try:
@@ -149,7 +159,7 @@ def snapshot() -> dict:
     except Exception:
         interaction_status = {}
     return {
-        "pose": str(st.get("pose") or "standing"),
+        "pose": _posture_now(st),
         "emotion": str(st.get("emotion") or label),
         "label": label,
         "axes": axes,

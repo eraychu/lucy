@@ -286,6 +286,11 @@ class DesktopPetWindow(QMainWindow):
             jarvis_bridge.set_window_controller(self.enqueue)
         except Exception:
             _swallowed()
+        try:
+            from core import posture
+            posture.register_applier(self.enqueue)
+        except Exception:
+            _swallowed()
 
         # Hareket emniyet kemeri için son konum/zaman
         self._last_pos = (self.x(), self.y())
@@ -427,14 +432,19 @@ class DesktopPetWindow(QMainWindow):
         self._js(f"window.__lucy && window.__lucy.setLocomotion && window.__lucy.setLocomotion('{direction}')")
 
     def _set_pose(self, pose, reason=""):
-        caller = reason or sys._getframe(1).f_code.co_name
-        try:
-            from core import pose_trace
-            pose_trace.trace("shell", getattr(self, "_shell_pose", None), pose, caller)
-        except Exception:
-            _swallowed()
+        """Poz uygula: önce PostureMachine'e sor (tek otorite), kabul edilirse çiz."""
+        tag = reason or sys._getframe(1).f_code.co_name
+        from core import posture
+        d = posture.gate(pose, posture.source_from_tag(tag), tag)
+        if not d.accepted:
+            return False
+        self._apply_pose_js(d.new, tag)
+        return True
+
+    def _apply_pose_js(self, pose, tag):
+        """Karar verilmiş duruşu frontend'e çizdir (karar vermez)."""
         self._shell_pose = str(pose)
-        self._js(f"window.__lucy && window.__lucy.setPose && window.__lucy.setPose('{pose}', 'shell:{caller}')")
+        self._js(f"window.__lucy && window.__lucy.setPose && window.__lucy.setPose('{pose}', 'shell:{tag}')")
 
     def _bump(self):
         self._js("window.__lucy && window.__lucy.bump && window.__lucy.bump()")
@@ -486,36 +496,26 @@ class DesktopPetWindow(QMainWindow):
             self._depth_target = self._depth
             self._set_locomotion("stop")
             _walk_log(f"stop depth={self._depth:.2f}")
-        elif op == "pose":
-            pose = str(cmd.get("pose") or "standing").lower()
-            if pose not in ("standing", "walking", "sitting", "ledge_sitting", "lying_side", "sleeping", "sulking", "grabbed", "falling", "landing"):
+        elif op in ("pose", "stand"):
+            if op == "stand":
+                pose, source = "standing", "user"
+            else:
+                pose = str(cmd.get("pose") or "standing").lower()
+                source = str(cmd.get("source") or "auto").lower()
+            tag = f"cmd:{source}"
+            from core import posture
+            d = posture.gate(pose, posture.source_from_tag(tag), str(cmd.get("reason") or tag))
+            if not d.accepted:
+                _ledge_log(f"pose={pose} reddedildi ({source}): {d.reason}")
                 return True
-            source = str(cmd.get("source") or "auto").lower()
-            if self._sitting is not None and pose not in ("sitting", "ledge_sitting"):
-                # Otururken otomatik/idle kaynaklı "standing" Lucy'yi kaldırmasın.
-                # Açık kullanıcı niyeti (source=user) ve farklı pozlar kalkabilir.
-                if pose in ("standing", "walking") and source != "user":
-                    _ledge_log(f"pose={pose} otururken yoksayıldı (source={source})")
-                    try:
-                        from core import pose_trace
-                        pose_trace.trace("shell", getattr(self, "_shell_pose", None), pose,
-                                         f"cmd source={source}", ignored=True)
-                    except Exception:
-                        _swallowed()
-                    return True
-                self._leave_ledge("pose command", restore=True)
+            if self._sitting is not None and d.new != "ledge_sitting":
+                self._leave_ledge(f"{op} command", restore=True)
             self._walk_target = None
             self._depth_target = self._depth
             self._set_locomotion("stop")
-            self._set_pose(pose, reason=f"cmd:{source}")
-            self._record_pose_safe(pose)
-            _ledge_log(f"pose={pose}")
-        elif op == "stand":
-            self._leave_ledge("stand command", restore=True)
-            self._walk_target = None
-            self._set_locomotion("stop")
-            self._set_pose("standing", reason="cmd:stand")
-            self._record_pose_safe("standing")
+            self._apply_pose_js(d.new, tag)
+            self._record_pose_safe(d.new)
+            _ledge_log(f"pose={d.new} ({source})")
         elif op == "grab":
             if getattr(self, "_sitting", None) is not None:
                 self._leave_ledge("grab command")
@@ -757,7 +757,7 @@ class DesktopPetWindow(QMainWindow):
             self._ledge_teleport_count = 0
             self._ledge_settle_until = now + LEDGE_SETTLE_SEC
             self._set_pose("ledge_sitting")
-            self._record_pose_safe("sitting")
+            self._record_pose_safe("ledge_sitting")
             self._js("window.__lucy && window.__lucy.setMotion && window.__lucy.setMotion(0,0)")
             try:
                 from core import self_state
@@ -1070,15 +1070,23 @@ class DesktopPetWindow(QMainWindow):
             QTimer.singleShot(500, lambda: self.view.load(QUrl(f"http://127.0.0.1:{PORT}/")))
             return
         self._report_screen()
-        # Poz sahibi Python: frontend'e POST ettirmiyoruz (yarış koşulu vardı).
+        # Duruşun sahibi PostureMachine; sayfa yenilense de RAM'deki duruş geri çizilir.
+        pose = "standing"
         try:
-            from core import state_manager
-            pose = str(state_manager.get().get("pose") or "standing")
+            from core import posture, state_manager
+            st = state_manager.get()
+            posture.set_locked(bool(st.get("pose_locked")))
+            if not getattr(self, "_posture_restored", False):
+                self._posture_restored = True
+                want = str(st.get("pose") or "standing")
+                if want != "standing":
+                    posture.gate(want, "rule", "açılışta kayıtlı kural")
+            pose = posture.current()
         except Exception:
-            pose = "standing"
+            _swallowed()
         self._record_pose_safe(pose)
         if pose != "standing":
-            self.enqueue({"op": "pose", "pose": pose})
+            self._apply_pose_js(pose, "reload")
         self._apply_depth(force=True)
 
     def _on_url_changed(self, url):

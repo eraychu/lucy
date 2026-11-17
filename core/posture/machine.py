@@ -11,10 +11,8 @@ Temel kurallar:
     (tutulma, düşme) kalkışa yol açar. Kural/otomatik "sitting" kenarı düşürmez
     (zaten oturuyor), "standing/walking" reddedilir.
   * Poz kilidi (kullanıcı kuralı) varken otomatik istekler reddedilir.
-  * Fiziksel akış (grabbed -> falling -> landing -> standing) her zaman geçer.
-
-Faz 1 başlangıcı: gölge mod. Makine karar vermez; `core/posture/shadow.py`
-gerçek frontend geçişlerini makinenin kararıyla karşılaştırıp sapmaları loglar.
+  * Fiziksel akış (grabbed -> falling -> landing -> standing) her zaman geçer;
+    `landing` LANDING_SEC sonra kendiliğinden `standing` olur.
 """
 from __future__ import annotations
 
@@ -32,6 +30,7 @@ PRIORITY = {"speech": 0, "auto": 1, "rule": 2, "physical": 3, "user": 4}
 
 SEATED = frozenset({"sitting", "ledge_sitting", "lying_side", "sleeping", "sulking"})
 PHYSICAL_FLOW = frozenset({"grabbed", "falling", "landing"})
+LANDING_SEC = 0.9
 
 
 @dataclass(frozen=True)
@@ -43,19 +42,29 @@ class Decision:
     source: str
     reason: str
 
+    @property
+    def changed(self) -> bool:
+        return self.accepted and self.new != self.old
+
 
 @dataclass
 class PostureMachine:
     base: str = "standing"
     overlay: str = "idle"
     locked: bool = False
+    entered_at: float = field(default_factory=time.monotonic)
     history: list = field(default_factory=list)
-    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    clock: object = field(default=time.monotonic, repr=False)
+    _lock: threading.RLock = field(default_factory=threading.RLock, repr=False)
 
     # ---- karar (yan etkisiz) ----
     def decide(self, pose: str, source: str, reason: str = "") -> Decision:
-        req = str(pose or "").strip().lower()
-        src = source if source in PRIORITY else "auto"
+        with self._lock:
+            self._settle()
+            return self._decide(str(pose or "").strip().lower(),
+                                source if source in PRIORITY else "auto")
+
+    def _decide(self, req: str, src: str) -> Decision:
         cur = self.base
 
         def out(ok: bool, why: str) -> Decision:
@@ -67,43 +76,33 @@ class PostureMachine:
             return out(False, "konuşma/jest alt vücudu değiştiremez")
         if req == cur:
             return out(True, "zaten bu duruşta")
-
-        # Fiziksel akış her şeyi ezer (tutulma, düşme, iniş).
         if src == "physical":
             return out(True, "fiziksel olay")
         if cur in PHYSICAL_FLOW and src != "user":
-            # Havada/tutulurken yalnız fiziksel akış ilerletebilir.
-            return out(False, f"{cur} sürerken {src} isteği bekletilmez")
-
+            return out(False, f"{cur} sürerken {src} isteği uygulanmaz")
         if cur == "ledge_sitting":
+            if req == "sitting":
+                return out(False, "kenarda zaten oturuyor")
             if src == "user":
                 return out(True, "kullanıcı kenardan kaldırdı")
-            if req == "sitting":
-                return out(False, "kenarda zaten oturuyor (sitting ≠ kenardan in)")
             return out(False, f"kenarda otururken {src} {req} reddedildi")
-
         if self.locked and src == "auto":
             return out(False, "poz kilitli (kullanıcı kuralı)")
-
         if cur in SEATED and src == "auto" and req in ("standing", "walking"):
             return out(False, f"otururken otomatik {req} reddedildi")
-
         return out(True, f"{src} isteği kabul")
 
     # ---- uygulama ----
     def request(self, pose: str, source: str, reason: str = "") -> Decision:
         with self._lock:
-            d = self.decide(pose, source, reason)
-            if d.accepted:
+            self._settle()
+            d = self._decide(str(pose or "").strip().lower(),
+                             source if source in PRIORITY else "auto")
+            if d.changed:
                 self.base = d.new
+                self.entered_at = self.clock()
             self._remember(d, reason)
             return d
-
-    def force(self, pose: str, note: str = "") -> None:
-        """Gölge modda makineyi gerçek duruma hizalar (karar vermeden)."""
-        with self._lock:
-            if pose in BASE_POSTURES:
-                self.base = pose
 
     def set_overlay(self, overlay: str) -> str:
         with self._lock:
@@ -115,11 +114,29 @@ class PostureMachine:
         with self._lock:
             self.locked = bool(locked)
 
+    def current(self) -> str:
+        with self._lock:
+            self._settle()
+            return self.base
+
     def snapshot(self) -> dict:
         with self._lock:
-            return {"base": self.base, "overlay": self.overlay, "locked": self.locked}
+            self._settle()
+            return {"base": self.base, "overlay": self.overlay, "locked": self.locked,
+                    "seated": self.base in SEATED}
+
+    def recent(self, n: int = 15) -> list:
+        with self._lock:
+            return list(self.history[-max(1, int(n)):])
+
+    def _settle(self) -> None:
+        if self.base == "landing" and self.clock() - self.entered_at >= LANDING_SEC:
+            self.base = "standing"
+            self.entered_at = self.clock()
 
     def _remember(self, d: Decision, reason: str) -> None:
+        if d.accepted and not d.changed:
+            return  # no-op istekleri geçmişi doldurmasın
         self.history.append({"ts": time.time(), "source": d.source, "old": d.old,
                              "requested": d.requested, "accepted": d.accepted,
                              "why": d.reason, "reason": str(reason or "")[:120]})

@@ -78,20 +78,23 @@ Konuşma, jest ve `lucy_state standing` korumalı. Baseline: 22/23 (`agents_test
 **Çıkış:** Tek komutla test, git baseline, oturma hatasının yolu logda kanıtlı.
 
 ### Faz 1 — PostureMachine + alt/üst vücut ayrımı (M–L)
-- [x] Saf Python durum makinesi + birim test (`core/posture/machine.py`, `tests/posture_machine_test.py`). Durumlar: STAND, WALK, SIT_LEDGE,
-      SIT, LIE, SLEEP, SULK, GRABBED, FALLING, LANDING.
-      Öncelik: kullanıcı > fiziksel temas > kural > otonom > konuşma.
-- [x] Gölge mod: frontend gerçek geçişleri `/api/posture/observed` → `core/posture/shadow.py`;
-      sapmalar `posture_shadow` logunda + debugPanel'de.
-- [ ] Gerçek kullanımda sapma yalnız bilinen 2 hatada görülene kadar gözlem.
-- [ ] Devreye alma: frontend yalnız `posture` olayını dinler.
-- [ ] Kaldırılanlar: `state_manager.pose` yayını, `self_state.pose` yazarları,
-      korumasız `handle('pose')`, 5 kopya "oturuyor muyum?" kontrolü,
-      3 farklı "oturma pozları" kümesi.
-- [ ] Üst vücut (`speaking`/`gesturing`/`headpat`) yalnız UpperOverlay; BasePosture'a dokunamaz.
-- [ ] `lucy_state` `sitting` ↔ `ledge_sitting` düşürmesi ve korumasız `{type:'pose'}` (Faz 0 kanıtı).
-- [ ] Ledge drop tek alan + 20 px histerezis kilidi (`_ledge_drop` / `_sitting["drop"]` / `_ledge_seat_drop_px`).
-- [ ] `posture_contract_test.py` grep testleri → davranış testleri.
+- [x] Saf Python durum makinesi + birim test (`core/posture/machine.py`, `tests/posture_machine_test.py`).
+      Öncelik: kullanıcı > fiziksel > kural > otonom > konuşma. `landing` 0,9 sn sonra `standing`.
+- [x] Tek kapı `core.posture.request(poz, kaynak, neden)`; kabuk `posture.gate()` ile karar alır,
+      kabul edilmeyen poz uygulanmaz. Kabuk yokken `{type:'posture'}` yayını (`server.py`).
+- [x] Gölge mod atlandı (kullanıcı kararı, 2026-11-17); doğrudan devreye alındı.
+- [x] Frontend karar vermez: yalnız `{type:'posture'}` ve kabuk komutunu çizer.
+      `lucy_state.pose` artık çizilmez; korumasız `{type:'pose'}` kaldırıldı.
+- [x] Kural yolları otoriteye bağlı: `self_control` (kullanıcı=user, LLM=rule, kilit), `/api/lucy/mode`,
+      `jarvis_bridge.set_pose`, açılış/yeniden yükleme (duruş RAM'deki makineden geri çizilir).
+- [x] Okuyucular otoriteden: `consciousness` (LLM bilinç bloğu), `interaction_react`.
+- [x] `_sit_on_ledge` artık `self_state`'e de `ledge_sitting` yazıyor.
+- [x] Faz 0 kenar senaryosu yeşil (`pet_visual_test`), kabuk kenar kararları `pet_ledge_logic_test`'te.
+- [ ] Üst vücut (`speaking`/`gesturing`/`headpat`) makinenin UpperOverlay'ine bağlansın (bugün frontend
+      oturuyken zaten yalnız üst vücut klibi oynatıyor; makine overlay'i henüz beslenmiyor).
+- [ ] Ledge drop tek alan + 20 px histerezis (`_ledge_drop` / `_sitting["drop"]` / `_ledge_seat_drop_px`).
+- [ ] `state_manager.pose` yalnız "kural isteği" olarak kalsın; `self_state.pose` makineden türetilsin.
+- [ ] Kalan `posture_contract_test.py` grep kontrolleri → davranış testleri.
 
 **Çıkış:** Otururken konuşma/dürtme/okşama/mod değiştirme/reload senaryolarında poz kaymıyor.
 
@@ -176,7 +179,5 @@ Her özellik eklenmeden önce yazılı cevap verir:
 - Faz 0: **tamam** (`faz0-tamam`). Git deposu `Jarvis/` içinde; testler sistem Python ile
   (`python tests/run_all.py`). `pet_visual_test` çalışıyor (Playwright kurulu); kenar senaryosu 5 kontrolle kırmızı.
 - Sıra değişti: PostureMachine artık Faz 1, küçük düzeltmeler + TurnPipeline Faz 2.
-- Faz 1: **gölge modda** (2026-11-17). Elle senaryoda 8 geçişin 6'sında makine = gerçek; 2 sapma
-  tam olarak bilinen hatalar (`lucy_state sitting` kenarı düşürüyor, `ws:pose` kaldırıyor).
-- Not: `_sit_on_ledge` frontend'e `ledge_sitting` ama `self_state`'e `sitting` yazıyor (devreye almada düzelecek).
-- Sıradaki: Lucy'yi normal kullanıp debugPanel'deki gölge sapmalarını gözlemek, sonra devreye alma.
+- Faz 1: **PostureMachine devrede** (2026-11-17). Testler 24/25 (yalnız bilinen `agents_test`).
+- Sıradaki: Faz 1 kalanları (UpperOverlay, ledge drop tek alan), sonra Faz 2.

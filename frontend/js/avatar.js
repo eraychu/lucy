@@ -405,13 +405,6 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
     poseTraceRing.push(e);
     if (poseTraceRing.length > 100) poseTraceRing.shift();
     clientLog('info', 'pose_trace', `${e.source} | ${e.from} ${ignored ? '-x>' : '->'} ${e.to}`);
-    // Faz 1 gölge mod: gerçek geçişi PostureMachine ile karşılaştırması için bildir.
-    try {
-      fetch('/api/posture/observed', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(e), keepalive: true,
-      }).catch(() => {});
-    } catch { /* yoksay */ }
   }
 
   // Oturma/uzanma taban duruşu: tam gövde aksiyonları ayağa kaldırmasın.
@@ -487,21 +480,12 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
       if (!api.localAmp) targetAmp = d.value;
     } else if (d.type === 'action') {
       handleAction(d.id, d.params || {});
-    } else if (d.type === 'pose') {
-      api.debug.setPose(d.value || d.pose || 'standing', 'ws:pose');
-    } else if (d.type === 'lucy_state') {
-      if (d.pose) {
-        const incoming = String(d.pose).toLowerCase();
-        // Otururken periyodik/otomatik "standing" mesajı taban duruşu ezmesin.
-        const seated = posture === 'sitting' || posture === 'ledge_sitting';
-        if (seated && (incoming === 'standing' || incoming === 'walking')) {
-          clientLog('debug', 'pose', `lucy_state ${incoming} otururken yoksayıldı`);
-          poseTrace('ws:lucy_state', posture, incoming, true);
-        } else {
-          api.debug.setPose(d.pose, 'ws:lucy_state');
-        }
-      }
+    } else if (d.type === 'posture') {
+      // Duruşun TEK kaynağı backend PostureMachine; frontend karar vermez, çizer.
+      api.debug.setPose(d.base || 'standing', 'authority:' + (d.source || '?'));
     }
+    // Not: `lucy_state.pose` bir kural/izin alanıdır, duruş komutu DEĞİLDİR → çizilmez.
+    // Eski korumasız `{type:'pose'}` mesajı kaldırıldı.
     if (onMessage) onMessage(d);
   }
 

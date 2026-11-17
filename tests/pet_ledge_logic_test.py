@@ -88,6 +88,7 @@ class StubPet:
     def _geom(self): return None
     def _set_locomotion(self, d): self.loco.append(d)
     def _set_pose(self, p, reason=""): self.pose = p
+    def _apply_pose_js(self, p, tag=""): self.pose = p
     def _record_pose_safe(self, p):
         self.pose = p
         self._pose = p
@@ -128,7 +129,7 @@ def main() -> int:
         # 1) Bırakınca yakın pencere üst kenarına otur (kalça = ledge hizası)
         pet.move(600, 500)
         start_drop()
-        check("sit: pose sitting", pet.pose == "sitting", pet.pose)
+        check("sit: pose ledge_sitting", pet.pose == "ledge_sitting", pet.pose)
         check("sit: pencere altı = top + drop", pet.y() + pet.height() == fake.ledge.top + drop,
               f"petBottom={pet.y() + pet.height()} top={fake.ledge.top} drop={drop}")
         check("sit: _ledge_drop kaydı", pet._ledge_drop == drop, str(pet._ledge_drop))
@@ -142,7 +143,7 @@ def main() -> int:
         handled = sit_tick(time.time() + 1.0)
         check("follow: tick handled", handled is True)
         check("follow: sitting korunur", pet._sitting is not None)
-        check("follow: pose sitting", pet.pose == "sitting", pet.pose)
+        check("follow: pose ledge_sitting", pet.pose == "ledge_sitting", pet.pose)
         check("follow: pencere altı yeni top + drop", pet.y() + pet.height() == 250 + drop,
               f"petBottom={pet.y() + pet.height()}")
         check("follow: motion gönderildi", any("setMotion" in j for j in pet.js))
@@ -206,7 +207,9 @@ def main() -> int:
         bind(pet3, "_start_drop")()
         check("off-screen ledge: falling", pet3.pose == "falling", pet3.pose)
 
-        # 9) Poz komutu: lying_side / stand
+        # 9) Poz komutu: lying_side / stand (karar PostureMachine'de)
+        from core import posture
+        posture.reset_machine()
         pet4 = StubPet()
         pet4._leave_ledge = bind(pet4, "_leave_ledge")
         pet4._restore_ledge_drop = bind(pet4, "_restore_ledge_drop")
@@ -215,6 +218,18 @@ def main() -> int:
         check("pose cmd: lying", pet4.pose == "lying_side" and pet4._pose == "lying_side", pet4.pose)
         pet4._handle_cmd({"op": "stand"})
         check("pose cmd: stand", pet4.pose == "standing" and pet4._pose == "standing", pet4.pose)
+
+        # 9b) Kenarda otururken otomatik/kural istekleri Lucy'yi kaldıramaz
+        posture.reset_machine().base = "ledge_sitting"
+        pet4._sitting = {"hwnd": 1, "title": "x", "top": 0, "drop": 0}
+        pet4.pose = pet4._pose = "ledge_sitting"
+        for src, want in (("auto", "standing"), ("rule", "sitting"), ("rule", "standing")):
+            pet4._handle_cmd({"op": "pose", "pose": want, "source": src})
+            check(f"kenar: {src} {want} reddedildi", pet4.pose == "ledge_sitting" and pet4._sitting is not None,
+                  pet4.pose)
+        pet4._handle_cmd({"op": "pose", "pose": "standing", "source": "user"})
+        check("kenar: kullanıcı kaldırdı", pet4.pose == "standing" and pet4._sitting is None, pet4.pose)
+        posture.reset_machine()
 
         # 10) Oturmadan kalkınca pencere drop kadar yukarı döner
         pet5 = StubPet()

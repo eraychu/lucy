@@ -61,10 +61,10 @@ def window_command(cmd: dict):
         return None
 
 
-def set_pose(pose: str):
-    # Pencere kontrolcüsüne poz komutu (yoksa sessizce geçer).
-    # source=auto: otururken gelen otomatik "standing" Lucy'yi kaldırmasın.
-    return window_command({"op": "pose", "pose": str(pose or "standing"), "source": "auto"})
+def set_pose(pose: str, source: str = "auto", reason: str = "bridge"):
+    """Geriye uyumluluk: pozu duruş otoritesine iletir (karar orada verilir)."""
+    from core import posture
+    return posture.request(str(pose or "standing"), source, reason)
 
 
 def _send(payload: dict):

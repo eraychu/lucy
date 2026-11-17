@@ -34,7 +34,7 @@ def main() -> int:
     sm._STATE = None
     poses: list[str] = []
     old_sync = sc._sync_pose
-    sc._sync_pose = lambda pose: poses.append(str(pose)) if pose else None
+    sc._sync_pose = lambda pose, source="user", reason="": poses.append(str(pose)) if pose else None
     try:
         sm.reset()
 

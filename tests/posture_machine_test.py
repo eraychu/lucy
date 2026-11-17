@@ -9,7 +9,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core.posture import machine as M  # noqa: E402
-from core.posture import shadow  # noqa: E402
+from core import posture  # noqa: E402
 
 RESULTS: list[str] = []
 FAILS: list[str] = []
@@ -69,26 +69,43 @@ def test_lock_and_seated() -> None:
     check("aynı poz no-op kabul", m.request("standing", "auto").accepted and m.base == "standing")
 
 
-def test_shadow_divergence() -> None:
-    M.reset_machine()
-    shadow.reset()
-    # Faz 0 kenar senaryosunun gerçek frontend izi:
-    shadow.observe("test", "standing", "ledge_sitting")
-    shadow.observe("ws:lucy_state", "ledge_sitting", "standing", ignored=True)
-    e1 = shadow.observe("ws:lucy_state", "ledge_sitting", "sitting")
-    e2 = shadow.observe("ws:pose", "sitting", "standing")
-    st = shadow.stats()
-    check("gölge: kenar düşürmesi sapma", e1["divergent"] and e1["machine"] == "ret")
-    check("gölge: korumasız pose sapma", e2["divergent"] and e2["machine"] == "ret")
-    check("gölge: korunan yol sapma değil", st["divergent"] == 2 and st["observed"] == 4, str(st))
-    check("gölge: makine gerçeğe hizalı", st["machine"]["base"] == "standing")
-    check("kaynak: kenara oturma fizik", shadow.map_source("shell:_sit_on_ledge") == "physical")
-    check("kaynak: cmd:user kullanıcı", shadow.map_source("shell:cmd:user") == "user")
+def test_authority_api() -> None:
+    posture.reset_machine()
+    sent: list = []
+    posture.register_applier(None)
+    posture.register_broadcaster(sent.append)
+    d = posture.request("ledge_sitting", "physical", "test")
+    check("api: kabuk yokken karar + yayın", d.accepted and sent[-1] == {"type": "posture", "base": "ledge_sitting", "source": "physical"})
+    n = len(sent)
+    d = posture.request("sitting", "rule")
+    check("api: kenarda kural sitting reddedilir, yayın yok", not d.accepted and len(sent) == n and posture.current() == "ledge_sitting")
+    d = posture.request("sitting", "user")
+    check("api: kullanıcı 'otur' kenarda no-op (zaten oturuyor)", not d.accepted and posture.current() == "ledge_sitting")
+    queued: list = []
+    posture.register_applier(queued.append)
+    check("api: kabuk varken istek kuyruğa", posture.request("standing", "user", "panel") is None
+          and queued[-1]["op"] == "pose" and queued[-1]["source"] == "user")
+    posture.register_applier(None)
+    posture.register_broadcaster(None)
+    check("etiket: kenara oturma fizik", posture.source_from_tag("_sit_on_ledge") == "physical")
+    check("etiket: cmd:user kullanıcı", posture.source_from_tag("cmd:user") == "user")
+    check("etiket: cmd:grab fizik", posture.source_from_tag("cmd:grab") == "physical")
+    check("etiket: bilinmeyen cmd otomatik", posture.source_from_tag("cmd:xyz") == "auto")
+
+
+def test_landing_settles() -> None:
+    now = [100.0]
+    m = M.PostureMachine(clock=lambda: now[0])
+    m.request("landing", "physical")
+    check("iniş: hemen otomatik istek reddedilir", not m.decide("sitting", "auto").accepted)
+    now[0] += M.LANDING_SEC + 0.01
+    check("iniş: süre dolunca standing", m.current() == "standing")
+    check("iniş sonrası otomatik oturma kabul", m.request("sitting", "auto").accepted)
 
 
 def main() -> int:
     for fn in (test_ledge_holds, test_speech_never_moves_base, test_physical_flow,
-               test_lock_and_seated, test_shadow_divergence):
+               test_lock_and_seated, test_authority_api, test_landing_settles):
         fn()
     print("\n".join(RESULTS))
     if FAILS:

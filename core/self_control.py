@@ -138,14 +138,19 @@ def interpret(text: str) -> dict | None:
     return None
 
 
-def _sync_pose(pose: str | None) -> None:
-    """Pozu pencere kontrolcüsüne ve arayüze iletir (yoksa sessizce geçer)."""
-    if not pose:
-        return
+def _sync_pose(pose: str | None, source: str = "user", reason: str = "") -> None:
+    """Pozu duruş otoritesine (PostureMachine) iletir; arayüze durum yayınlar."""
+    st = state_manager.get()
+    try:
+        from core import posture
+        posture.set_locked(bool(st.get("pose_locked")))
+        if pose:
+            posture.request(str(pose), source, reason or "öz-denetim kuralı")
+    except Exception:
+        pass
     try:
         import jarvis_bridge
-        jarvis_bridge.window_command({"op": "pose", "pose": str(pose)})
-        jarvis_bridge.send_lucy_state(state_manager.get())
+        jarvis_bridge.send_lucy_state(st)
     except Exception:
         pass
 
@@ -170,7 +175,7 @@ def apply(text: str, source: str = "user") -> dict | None:
         )
         if kind in ("screen_on", "roam_on", "stand") and not st["modes"].get("override_lock"):
             st = state_manager.clear_rule()
-    _sync_pose(pose)
+    _sync_pose(pose, "user", f"kullanıcı kuralı: {str(text)[:60]}")
     if kind in ("clear", "screen_on"):
         try:
             from tools import video
@@ -196,5 +201,5 @@ def set_behavior_mode(**kwargs) -> dict:
         st = state_manager.clear_rule()
     else:
         st = state_manager.apply_rule("llm:self-control", "llm", modes=modes or None)
-    _sync_pose(pose)
+    _sync_pose(pose, "rule", "LLM öz-denetim aracı")
     return {"reply": ack_for("mode"), "kind": "mode", "state": st}
