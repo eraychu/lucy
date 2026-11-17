@@ -514,12 +514,14 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
 
   // --- Fare / imleç takibi (masaüstü penceresinden global imleç de gelir) ---
   function applyCursor(nx, ny, inside, pressed) {
-    const x = Number(nx) || 0;
-    const y = Number(ny) || 0;
+    const rx = Number(nx) || 0;   // ham: pencere dışındaysa |değer| > 1
+    const ry = Number(ny) || 0;
+    const x = Math.max(-1, Math.min(1, rx));
+    const y = Math.max(-1, Math.min(1, ry));
     input.mouse.x = x;
     input.mouse.y = y;
     if (anim) anim.setMouse(x, y);
-    if (gaze) gaze.setCursor(x, y, inside !== false, !!pressed);
+    if (gaze) gaze.setCursor(rx, ry, inside !== false, !!pressed);
     if (interaction) interaction.setCursor(x, y, inside !== false, !!pressed);
   }
 
@@ -775,6 +777,7 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
         }
       }
       if (springTuner) springTuner.update(dt, clock.elapsedTime);
+      if (anim && typeof anim.applyGazeHead === 'function') anim.applyGazeHead(nodes.get('head'));
       vrm.update(dt);
       applyGroundSnap(dt);
       updateHitProxies();   // tıklama/poke proxy'leri son poza göre hizala

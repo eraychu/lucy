@@ -208,6 +208,22 @@ export class AnimationManager {
       && Math.abs(this.headCur.z) < threshold;
   }
 
+  /** Bakışın baş kemiği payı: tüm katmanlar yazdıktan sonra (vrm.update öncesi) EKLENİR. */
+  applyGazeHead(head) {
+    if (!head) return;
+    const r = head.rotation;
+    // Bu kare hiçbir katman başı yeniden yazmadıysa önceki karenin payı hâlâ üstündedir:
+    // önce onu geri al ki ekleme birikip baş giderek dönmesin.
+    const prev = this._gazeHeadPrev;
+    if (prev && Math.abs(r.x - prev.rx) < 1e-6 && Math.abs(r.y - prev.ry) < 1e-6 && Math.abs(r.z - prev.rz) < 1e-6) {
+      r.x -= prev.gx; r.y -= prev.gy; r.z -= prev.gz;
+    }
+    const g = this._gazeHeadBone;
+    if (!g) { this._gazeHeadPrev = null; return; }
+    r.x += g.x; r.y += g.y; r.z += g.z;
+    this._gazeHeadPrev = { rx: r.x, ry: r.y, rz: r.z, gx: g.x, gy: g.y, gz: g.z };
+  }
+
   _applyEyeLerp(factor) {
     if (!this.eyeLookAtTarget) return;
     this._eyeTmp.set(this.eyeTgtPos.x, this.eyeBaseY + this.eyeTgtPos.y, this.eyeTgtPos.z);
@@ -426,25 +442,34 @@ export class AnimationManager {
       else if (this.state === 'talking') this.updateTalkingState(dt, cfg);
     }
 
-    // Harici imleç takibi: durum katmanının üstüne göz hedefi + baş ofseti.
+    // Harici imleç takibi: göz + baş. gazeX/gazeY -1..1 = imlecin başa göre yönü (yumuşak doygun).
+    // Göz: VRM lookAt girişi açı ister; hedefi gerçek açıya (yaw ≤ ~70°, pitch ≤ ~50°) koyarız ki
+    // göz çıkışı (~10-14°) tam kullanılsın. Eskiden hedef ~25° → gözler yalnız 3-4° dönüyordu.
     let gh = null;
-    if (this.gazeWeight > 0.001) {
-      this.eyeTgtPos.set(this.gazeX * 2.2, this.gazeY * 1.1, 4.6);
-      this._applyEyeLerp(0.22 + 0.20 * this.gazeWeight);
-      gh = {
-        x: -this.gazeY * 0.11 * this.gazeWeight,
-        y: this.gazeX * 0.18 * this.gazeWeight,
-        z: -this.gazeX * 0.05 * this.gazeWeight,
-      };
+    const w = this.gazeWeight;
+    if (w > 0.001) {
+      const yaw = this.gazeX * 1.22;
+      const pitch = this.gazeY * 0.87;
+      const z = 4.6;
+      this.eyeTgtPos.set(Math.tan(yaw) * z, Math.tan(pitch) * z, z);
+      this._applyEyeLerp(0.25 + 0.25 * w);
+      // Baş toplamı ≈ 26° yaw / 16° pitch; %40 boyun, %60 baş (baş payı applyGazeHead'de).
+      const total = { x: -this.gazeY * 0.28 * w, y: this.gazeX * 0.45 * w, z: -this.gazeX * 0.06 * w };
+      gh = { x: total.x * 0.4, y: total.y * 0.4, z: total.z * 0.4 };
+      this._gazeHeadBone = { x: total.x * 0.6, y: total.y * 0.6, z: total.z * 0.6 };
+    } else {
+      this._gazeHeadBone = null;
     }
     this._gazeHead = gh;
 
-    // Boyun rotasyonunu uygula (mixer'ın boyun yazımının üstüne).
+    // Boyun rotasyonunu uygula (mixer'ın boyun yazımının üstüne). Bakarken boştaki rastgele
+    // baş gezinmesi (±43°'ye kadar) bastırılır; yoksa bakışı yutuyordu.
     if (this.neck) {
+      const keep = 1 - 0.75 * w;
       this.neck.rotation.set(
-        this.headCur.x + (gh ? gh.x : 0),
-        this.headCur.y + (gh ? gh.y : 0),
-        this.headCur.z + (gh ? gh.z : 0),
+        this.headCur.x * keep + (gh ? gh.x : 0),
+        this.headCur.y * keep + (gh ? gh.y : 0),
+        this.headCur.z * keep + (gh ? gh.z : 0),
       );
     }
 

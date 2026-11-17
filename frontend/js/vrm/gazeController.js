@@ -33,19 +33,27 @@ export class GazeController {
   }
 
   setCursor(x, y, inside = true, pressed = false) {
-    this.cursor.x = Number.isFinite(Number(x)) ? clamp(Number(x), -1, 1) : 0;
-    this.cursor.y = Number.isFinite(Number(y)) ? clamp(Number(y), -1, 1) : 0;
+    // Pencere dışı da gelir (|x|,|y| > 1): bakış ekranın her yerindeki imleci izler.
+    const nx = Number.isFinite(Number(x)) ? clamp(Number(x), -8, 8) : 0;
+    const ny = Number.isFinite(Number(y)) ? clamp(Number(y), -8, 8) : 0;
+    // Tazelik GERÇEK harekete göre: Python 30 Hz aynı konumu gönderse de hareketsizlik sayılır.
+    if (Math.abs(nx - this.cursor.x) > 0.004 || Math.abs(ny - this.cursor.y) > 0.004) {
+      this.cursor.lastMove = performance.now();
+    }
+    this.cursor.x = nx;
+    this.cursor.y = ny;
     this.cursor.inside = !!inside;
     this.cursor.pressed = !!pressed;
-    this.cursor.lastMove = performance.now();
   }
 
   /** anim.update'ten ÖNCE: hedefi ve ağırlığı hazırla. */
   preUpdate(dt, ctx = {}) {
     const state = ctx.state || 'idle';
     const held = !!ctx.held;
-    const canLook = !held && (state === 'idle' || state === 'listening');
-    const fresh = (performance.now() - this.cursor.lastMove) < 4000;
+    // Boşta/dinlerken tam; düşünürken/konuşurken yarım ağırlık (göz teması), tutulurken yok.
+    const stateW = held ? 0 : (state === 'idle' || state === 'listening') ? 1
+      : (state === 'thinking' || state === 'speaking' || state === 'talking') ? 0.55 : 0.4;
+    const fresh = (performance.now() - this.cursor.lastMove) < 6000;
     const head = this.headNode || this.nodes.get('head');
     if (!head) return;
 
@@ -56,19 +64,20 @@ export class GazeController {
       this.proximity = Math.hypot(this.cursor.x - this._ndc.x, this.cursor.y - this._ndc.y);
     } catch (e) { this.proximity = 9; }
 
-    const near = this.cursor.inside && fresh && this.proximity < 1.15;
-    const want = canLook && near;
-    this.weight = damp(this.weight, want ? 1 : 0, want ? 6 : 4, dt);
+    // Eskiden yalnız imleç PENCERE İÇİNDE ve başa yakınken (prox<1.15) bakıyordu.
+    const want = stateW > 0 && fresh;
+    this.weight = damp(this.weight, want ? stateW : 0, want ? 6 : 2.5, dt);
     this.active = this.weight > 0.05;
 
-    // İmleç göz hizasına göre yumuşak takip (doğal gecikme).
-    const tx = clamp(this.cursor.x * 1.15, -1, 1);
-    const ty = clamp((this.cursor.y - 0.15) * 0.95, -1, 1);
-    this.look.x = damp(this.look.x, want ? tx : 0, 4.5, dt);
-    this.look.y = damp(this.look.y, want ? ty : 0, 4.5, dt);
+    // Yön: imlecin BAŞA göre konumu (pencere NDC birimi), yumuşak doygunluk (tanh).
+    // Ekranın uzak köşesi ≈ tam dönüş; yüze yakın küçük hareketler ince ama görünür.
+    const tx = Math.tanh((this.cursor.x - this._ndc.x) * 0.85);
+    const ty = Math.tanh((this.cursor.y - this._ndc.y) * 0.85);
+    this.look.x = damp(this.look.x, want ? tx : 0, want ? 5 : 2, dt);
+    this.look.y = damp(this.look.y, want ? ty : 0, want ? 5 : 2, dt);
 
-    // Yüze çok yakın → utanma/ göz kısma mikro-ifadesi.
-    const shyNow = want && this.proximity < 0.45;
+    // Yüze çok yakın (pencere içinde) → utanma / göz kısma mikro-ifadesi.
+    const shyNow = want && this.cursor.inside && this.proximity < 0.45;
     this._shyT = shyNow ? (this._shyT + dt) : Math.max(0, this._shyT - dt * 2.0);
     this.shy = damp(this.shy, this._shyT > 0.35 ? 1 : 0, 3.0, dt);
 
@@ -76,6 +85,12 @@ export class GazeController {
       this.anim.setGaze(this.look.x, this.look.y, this.weight * (1 - this.shy * 0.15));
     }
 
+    const now = performance.now();
+    if (this.active && now - this._lastLog > 3000) {
+      this._lastLog = now;
+      clientLog('debug', 'gaze', `w=${this.weight.toFixed(2)} look=(${this.look.x.toFixed(2)},${this.look.y.toFixed(2)}) `
+        + `cursor=(${this.cursor.x.toFixed(2)},${this.cursor.y.toFixed(2)}) inside=${this.cursor.inside}`);
+    }
     if (this.shy > 0.5 && !this._wasShy) {
       this._wasShy = true;
       clientLog('info', 'gaze', `shy micro-expression prox=${this.proximity.toFixed(2)}`);

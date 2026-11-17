@@ -16,7 +16,7 @@ import time
 import uvicorn
 
 from PySide6.QtCore import Qt, QUrl, QEvent, QTimer, QPoint
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QCursor, QGuiApplication
 from PySide6.QtWidgets import QApplication, QMainWindow
 from PySide6.QtWebEngineWidgets import QWebEngineView
 
@@ -1169,13 +1169,14 @@ class DesktopPetWindow(QMainWindow):
 
     def _push_cursor(self):
         try:
-            pt = _POINT()
-            ctypes.windll.user32.GetCursorPos(ctypes.byref(pt))
-            gx = (pt.x - self.x()) / max(1, self.width())
-            gy = (pt.y - self.y()) / max(1, self.height())
+            # QCursor.pos() Qt'nin mantıksal koordinatıdır (DPI ölçekli ekranda da pencereyle aynı birim).
+            pt = QCursor.pos()
+            gx = (pt.x() - self.x()) / max(1, self.width())
+            gy = (pt.y() - self.y()) / max(1, self.height())
             inside = (0.0 <= gx <= 1.0 and 0.0 <= gy <= 1.0)
-            nx = max(-1.0, min(1.0, gx * 2 - 1))
-            ny = max(-1.0, min(1.0, -(gy * 2 - 1)))
+            # ±1'e kırpma YOK: imleç pencere dışındayken ne kadar uzakta olduğu bakışa gitsin.
+            nx = max(-8.0, min(8.0, gx * 2 - 1))
+            ny = max(-8.0, min(8.0, -(gy * 2 - 1)))
             pressed = bool(ctypes.windll.user32.GetAsyncKeyState(0x01) & 0x8000)
             self._js("window.__setCursor && window.__setCursor("
                      f"{nx:.4f},{ny:.4f},{'true' if pressed else 'false'},{'true' if inside else 'false'});")
