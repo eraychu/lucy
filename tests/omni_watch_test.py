@@ -144,7 +144,7 @@ def test_disabled_default_and_fallback() -> None:
     with patch("core.preferences.get", lambda k, d=None: d):
         check("Omni kapalı doğar", O.enabled() is False)
         check("kapalıyken start False (eski izleyici çalışır)", O.start() is False)
-    main = (ROOT / "main.py").read_text(encoding="utf-8")
+    main = ((ROOT / "main.py").read_text(encoding="utf-8") + (ROOT / "mind/dialog_loop.py").read_text(encoding="utf-8"))
     check("main: Omni yoksa screen_watcher", "if not _omni.start(on_screen_change=publish_screen_change):" in main)
 
 

@@ -86,7 +86,7 @@ def test_builtin_wiring() -> None:
 
 def test_no_direct_calls() -> None:
     brain = (ROOT / "core/brain.py").read_text(encoding="utf-8")
-    main = (ROOT / "main.py").read_text(encoding="utf-8")
+    main = ((ROOT / "main.py").read_text(encoding="utf-8") + (ROOT / "mind/dialog_loop.py").read_text(encoding="utf-8"))
     video = (ROOT / "tools/video.py").read_text(encoding="utf-8")
     check("çağıran: brain iç sese doğrudan bağlı değil", "inner_monologue.note_user_activity()" not in brain)
     check("çağıran: main temas tepkisine doğrudan bağlı değil", "interaction_react.spawn_line(" not in main)

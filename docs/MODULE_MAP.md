@@ -128,7 +128,8 @@
 | Kişilik / kimlik tanımı | `core/persona.py` |
 | Sistem günlüğü | `core/system_log.py`, `core/jarvis_log.py` |
 | Metrik / performans | `core/metrics.py` |
-| Başlatıcı (sesli mod) | `main.py` |
+| Başlatıcı (mod seçimi, Jarvis kurulumu, lifecycle kayıtları) | `main.py` |
+| **Sesli/yazılı sohbet döngüsü** (`run_voice_mode`, `run_text_mode`, arka plan olayları, cevap bekleme) | `mind/dialog_loop.py` |
 | Başlatıcı (masaüstü penceresi) | `run_jarvis3d.py` |
 | HTTP/WS sunucu | `server.py` |
 | Frontend-backend köprüsü | `jarvis_bridge.py` |

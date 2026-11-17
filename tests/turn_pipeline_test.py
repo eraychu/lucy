@@ -135,7 +135,7 @@ def test_no_literal_templates() -> None:
     check("kalıp: 'Hıh, sanki' örneği yok", "Hıh, sanki" not in brain and "Hıh, sanki" not in persona)
     check("kalıp: 'paşam' örneği yok", "paşam" not in mood)
     check("kalıp: onaya sabit önek yok", '"Hıh. "' not in sc and '"Peki canım, "' not in sc)
-    check("turn-based mod kaldırıldı", "def run_turn_based_voice_mode" not in (ROOT / "main.py").read_text(encoding="utf-8"))
+    check("turn-based mod kaldırıldı", "def run_turn_based_voice_mode" not in ((ROOT / "main.py").read_text(encoding="utf-8") + (ROOT / "mind/dialog_loop.py").read_text(encoding="utf-8")))
 
 
 def main() -> int:

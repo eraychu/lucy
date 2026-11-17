@@ -48,7 +48,7 @@ def main() -> int:
     check("TurnState: resume", not t.halted and len(t.history) == 2 and t.history[-1][3] == "onay")
     t.clear()
     check("TurnState: aynı durum geçmişe yazılmaz", len(t.history) == 2)
-    main_src = (ROOT / "main.py").read_text(encoding="utf-8")
+    main_src = ((ROOT / "main.py").read_text(encoding="utf-8") + (ROOT / "mind/dialog_loop.py").read_text(encoding="utf-8"))
     check("main: sözlük bayrağı kalmadı", 'barge_state["halted"]' not in main_src and "TurnState()" in main_src)
     text_mode = main_src[main_src.index("def run_text_mode"):main_src.index("def run_voice_mode")]
     check("main: metin modunda last_interrupt tanımlı", "last_interrupt = [None]" in text_mode)

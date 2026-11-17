@@ -40,7 +40,7 @@ def main() -> int:
     check("brain: classify turda tekrar çağrılmaz", "_fl.classify(" not in brain)
     check("brain: critic sohbet şeridinde kapalı", "not fast_lane and needs_tools and _action" in brain)
 
-    main = (ROOT / "main.py").read_text(encoding="utf-8")
+    main = ((ROOT / "main.py").read_text(encoding="utf-8") + (ROOT / "mind/dialog_loop.py").read_text(encoding="utf-8"))
     check("main: veto yalnız komut", "if _lane == \"command\":" in main)
     check("main: chat router atlanır", "fast_lane.chat_route()" in main)
 

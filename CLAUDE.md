@@ -26,7 +26,7 @@ Birbirimizin değişikliklerini ezmeyin; önce handoff dosyasını okuyun.
 ## Önemli Dosyalar
 - `docs/YOL_HARITASI.md` — Faz planı ve değişmez ilkeler
 - `docs/LUCY_STATE_CONTRACT.md` — Poz/duygu/izin sözleşmesi
-- `main.py` — Sesli mod ana döngü (Faz 2'ye kadar dokunma)
+- `main.py` — Başlatıcı (62 satır); sohbet döngüsü `mind/dialog_loop.py`
 - `run_jarvis3d.py` — Qt masaüstü penceresi (Faz 2'ye kadar dokunma)
 - `core/brain.py` — Merkezi beyin (Faz 2'ye kadar dokunma)
 - `core/posture/` — Duruş otoritesi (dokunma)

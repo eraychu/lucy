@@ -1,14 +1,14 @@
 # 🤝 AI_HANDOFF — Kilo Code ↔ Claude Desktop Nöbet Değişimi
 
 > Proje: Lucy (Nihai Yaşayan AI Companion)
-> Son güncelleme: 2026-11-18 (Claude: Faz 8 Dalga 1-5 — güvenlik, dayanıklılık, gecikme, bellek/eval, hijyen; B.4 hâlâ açık)
+> Son güncelleme: 2026-11-18 (Claude: B.4 ✅ — main.py 62 satır, döngüler mind/dialog_loop.py; sıradaki Phase C Claude, Phase D Kilo)
 > Protokol: Bu dosya her kod değişikliğinden sonra güncellenir. Devralan AI (Kilo Code veya Claude Desktop) önce bu dosyayı, ARCHITECTURE.md ve MODULE_MAP.md'yi okur.
 
 ---
 
 ## 1. 📌 ŞU ANKİ AKTİF FAZ VE DURUM
 
-**Faz 1 — Anatomik Yeniden Yapılandırma: %60 tamam. B.4 AÇIK (Claude bu oturumda canlı hatalara öncelik verdi; sıradaki ajan alabilir).**
+**Faz 1 — Anatomik Yeniden Yapılandırma: %75 tamam. B.4 ✅ (Claude, 2026-11-18). Sıradaki: Phase C (Claude), Phase D (Kilo).**
 
 > ⚠️ **Phase E notu:** "Otonom kalp atışı" hedefi büyük ölçüde `core/mind/initiative.py` ile karşılandı
 > (etkinlik algısı + sıkılma + rica → tetik güdümlü konuşma/gezinme/kıpırdanma/laf atma). Phase E bunun
@@ -16,9 +16,9 @@
 > olayları kullanılacaksa `initiative.tick()` içinden yayınlanabilir.
 
 - **Phase A (Nervous System)** ✅ TAMAM
-- **Phase B (main.py decouple)** 🔄 KISMİ: B.1 ✅, B.2 ✅, B.3 ✅, **B.4 açık** (plan aşağıda; main.py'de `_awaiting_answer`, `reason_not_for_jarvis` kullanımı ve fidget kaydı korunmalı)
-- **Phase C (run_jarvis3d.py decouple)** ⏳ Beklemede
-- **Phase D (organ migration: soul/body/action dizinleri)** ⏳ Beklemede.
+- **Phase B (main.py decouple)** ✅ TAMAM: B.1-B.3 (Kilo), B.4 (Claude) — `main.py` 62 satır başlatıcı, döngüler `mind/dialog_loop.py`
+- **Phase C (run_jarvis3d.py decouple)** ⏳ Sıradaki — sahibi **Claude**
+- **Phase D (organ migration: soul/body/action dizinleri)** ⏳ C'den sonra — sahibi **Kilo** (protokol Bölüm 3)
 - **Phase E (autonomous heartbeat)** ⏳ Beklemede.
 
 ---
@@ -59,14 +59,14 @@
 | Kilo Code | `mind/touch_reflex.py` | `handle_physical_contact` + `set_brain` + `set_busy_fns` |
 | Kilo Code | `main.py` küçüldü | `_bind_interaction_reactor`: 50 satır → 14 satır thin wrapper |
 
-### Phase B.4 — Dialog Loop Extraction (DEVREDİLDİ — Claude'a)
+### Phase B.4 — Dialog Loop Extraction ✅ (Claude, 2026-11-18)
 
-| Kim | İşlem | Detay |
-|:---|:---|:---|
-| Kilo Code | `mind/dialog_utils.py` ⚠️ ORPHAN | `log_tts_mode`, `audio_mode`, `ensure_background_watchers` — **main.py tarafından import edilmiyor.** Circular import düzeltildi (`from main` → `from core.jealousy_guard`). **SİL.** |
-| Kilo Code | `mind/answer_detector.py` ⚠️ ORPHAN | `awaiting_answer`, `ANSWER_WINDOW_SEC` — **main.py tarafından import edilmiyor.** **SİL.** |
-| Kilo Code | `mind/dialog_loop.py` ❌ | **HİÇ OLUŞTURULMADI.** Asıl iş burada. |
-| Kilo Code | main.py 1416 satır | `run_voice_mode` (649-1377), `run_text_mode` (320-538) ve 10+ yardımcı fonksiyon hâlâ main.py içinde. |
+| İşlem | Detay |
+|:---|:---|
+| `mind/dialog_loop.py` (yeni) | main.py'deki 14 fonksiyon + modül değişkenleri (`_DEFERRED_SPEECH`, `ANSWER_WINDOW_SEC`, `_JEALOUSY_THREAD`) + import'lar **BİREBİR** taşındı. Doğrulama: 41 üst düzey düğümün `ast.dump`'ı eski main.py ile aynı; `main()` aynı. Davranış değişikliği yok. |
+| `main.py` 1427 → 62 satır | Başlatıcı: uyarı/ortam, `main()` (lifecycle + retention kayıtları), `__main__`. Geriye uyumluluk: `main._awaiting_answer`, `main._drain_bg_events` yeniden dışa verilir. |
+| Öksüzler silindi | `mind/dialog_utils.py`, `mind/answer_detector.py` (hiçbir yer import etmiyordu). |
+| Testler | main.py metnini okuyan 6 kontrol artık `main.py + mind/dialog_loop.py` birleşik kaynağını okuyor (anlam aynı). |
 
 ### Claude oturumu — 2026-11-17 akşam (canlı oturum hataları) ✅
 
@@ -205,80 +205,20 @@ Genel inceleme planı: `~/.claude/plans/nerde-kalm-t-k-lively-gizmo.md` (Dalga 1
 
 ## 3. 🚧 YARIM KALAN / SIRADAKİ İŞ
 
-### ⚠️ B.4 — Dialog Loop Extraction (Claude'a devredildi)
+### ✅ B.4 bitti — ayrıntı Bölüm 2. Sonraki (ayrı iş): `run_voice_mode` (~730 satır, `mind/dialog_loop.py`) → `VoiceSession` (dinle / tur / boşalt).
 
-**main.py şu anda 1416 satır** (orijinal ~1571, ~155 satır B.1-B.3 ile çıkarıldı).
+### Phase C — run_jarvis3d.py decouple (SAHİBİ: Claude)
 
-#### B.4 ÖNCESİ TEMİZLİK (çift kopyalar):
-- `mind/dialog_utils.py`: `log_tts_mode`, `audio_mode`, `ensure_background_watchers` var → **main.py hiç import etmiyor (orphan).**
-- `mind/answer_detector.py`: `awaiting_answer`, `ANSWER_WINDOW_SEC` var → **main.py hiç import etmiyor (orphan).**
-- **Bu iki dosyayı SIL.** Yeniden yazılacak.
-
-#### ADIM 1: `mind/dialog_loop.py` oluştur.
-Aşağıdaki tüm import'ları `main.py:1-34`'ten kopyala + `_DEFERRED_SPEECH` listesini (line 38) TAŞI:
-
-```python
-# main.py → mind/dialog_loop.py taşınacak import'lar:
-from core.worker_agent import bind_worker_speaker
-from core.jarvis_log import swallowed as _swallowed
-from core.live_voice import speak_live_event
-from core.addressee import is_for_jarvis, reason_not_for_jarvis
-from core.nervous_system.frontend_bridge import set_state, publish_screen_change, set_chat_hold, send_chat
-from perception.remote_input import pop_remote_command
-from core.brain import Jarvis
-from core import fast_lane
-from core.fast_reflex import try_fast_reflex
-from core.router import route_request
-from memory.database import get_history
-from voice.listener import JarvisListener, extract_wake_command
-from voice.speaker import JarvisSpeaker
-from core import config as _config
-from mind.command_patterns import (EXIT_PHRASES, SLEEP_PHRASES, BARE_STOP_RE, PAUSE_RE, RESUME_RE, STOP_RE)
-from mind.intent_patterns import (_ACK_RE, _FILLER_RE, _QUESTION_START_RE, _COMMAND_RE, STT_CONFIRM_LOGPROB, _YES_WORDS, _NO_WORDS, _norm, _is_valid_speech, is_ack, is_filler, is_command, stt_needs_confirm)
-import queue, re, threading, time
-```
-
-#### ADIM 2: Bu fonksiyon/değişkenleri main.py'den dialog_loop.py'ye TAŞI (silip yapıştır):
-
-| Taşınacak | main.py satır | Not |
-|:---|---|:---|
-| `_DEFERRED_SPEECH = []` | 38 | modül seviyesi değişken |
-| `ANSWER_WINDOW_SEC = 180.0` | 42 | (sonraki adımda kullanılır) |
-| `_awaiting_answer()` | 45-60 | |
-| `_veto_check()` | 72-81 | |
-| `_veto_line()` | 84-89 | |
-| `_JEALOUSY_THREAD = None` + `_start_jealousy_guard()` | 92-103 | |
-| `_apply_self_control()` | 108-127 | |
-| `_speak_worker_notes()` | 130-150 | |
-| `_drain_bg_events()` | 159-295 | |
-| `_ensure_background_watchers()` | 297-317 | |
-| `run_text_mode()` | 320-538 | içinde `execute_hybrid_task()`, `console_reader()` var |
-| `_log_tts_mode()` | 541-555 | |
-| `_audio_mode()` | 558-595 | |
-| `_bind_watch_reactor()` | 598-630 | |
-| `_bind_interaction_reactor()` | 633-646 | **sadece 14 satır, ama touch_reflex.py import ediyor** |
-| `run_voice_mode()` | 649-1377 | **ANA FONKSİYON, ~728 satır** |
-
-#### ADIM 3: main.py'yi ~140 satır launcher'a indir:
-main.py'de sadece şunlar kalmalı:
-- `import warnings, os` başlangıcı
-- **Taşınan tüm import'ların yerine:** `from mind.dialog_loop import run_voice_mode, run_text_mode`
-- `def main()` fonksiyonu (1380-1416, dokunma)
-- `if __name__ == "__main__"` (1415-1416)
-
-**ÖNEMLİ:** `_bind_interaction_reactor` (633-646) `from mind.touch_reflex import ...` yapıyor — bu import'u dialog_loop.py'nin başına ekle. Ya da bu fonksiyonu main.py'de bırak (sadece 14 satır).
-
-#### ADIM 4: Test. `python tests/run_all.py`
-Hedef: 22/30 PASS (baseline aynı kalmalı).
-
-#### ADIM 5: AI_HANDOFF.md Bölüm 2'yi güncelle, B.4'ü ✅ işaretle.
-
----
-
-### Phase C — run_jarvis3d.py decouple (B.4 BİTİNCE)
-
-- `run_jarvis3d.py` (~1188 satır) → locomotion/ledge/touch kodunu `body/` modüllerine çıkar.
-- `_pump_moves()`, `_tick_sitting()`, touch handler → `body/locomotion.py`, `body/ledge.py`, `body/touch_handler.py`
+`run_jarvis3d.py` 1257 satır; `DesktopPetWindow` metotları (2026-11-18 haritası):
+- **Yürüme/hareket:** `_pump_moves` (966-1095, 130), `_send_motion`, `_set_locomotion`, `_initiative_roam`
+- **Kenar/oturma:** `_tick_sitting` (878-964, 87), `_sit_on_ledge` (51), `_sit_on_window`, `_leave_ledge`, `_fall_from_ledge`,
+  `_ledge_logical`, `_ledge_seat_drop_px`, `_restore_ledge_drop`, `_screen_bounds_logical`
+- **Dokunma/tutma:** `eventFilter` (63), `_probe_grab_region`, `_on_grab_hit`, `_probe_poke`, `_on_poke_result`, `_start_drop` (38)
+- **Komut köprüsü:** `_handle_cmd` (82), `enqueue`, `_js`, `_set_pose`, `_apply_pose_js`, `_record_pose_*`
+- **Derinlik/geometri:** `_apply_depth`, `_geom`, `_clamp_pos`, `_screen_avail`, `_bottom_y`, `_place_bottom_right`, `_virtual_bounds`
+Hedef: `body/locomotion.py`, `body/ledge.py`, `body/touch.py`, `body/bridge.py` mixin'leri; `DesktopPetWindow` ince kabuk.
+Kural: B.4 ile aynı — birebir taşıma + AST eşitliği + `python tools/lint.py` + `python tests/run_all.py` (sunucu açık; `pet_*` testleri).
+Kilitli dosyalara (posture, gaze, spring bone) dokunulmaz.
 
 ### Phase D — Organ Migration (C BİTİNCE)
 
@@ -289,6 +229,16 @@ Hedef: 22/30 PASS (baseline aynı kalmalı).
 | `action/` | `tools/` altındaki eylem dosyaları |
 
 Kural: Her taşımada `core/`'de import proxy bırak, test çalıştır.
+
+**Kilo için Phase D protokolü (dosya BAŞINA bir döngü, toplu taşıma YOK):**
+1. `git mv core/X.py soul/X.py` (veya body/action).
+2. `core/X.py`'yi vekil yap: `from soul.X import *  # noqa: F401,F403` + modülün `_` ile başlayan ve dışarıda kullanılan adlarını
+   açıkça yeniden dışa ver (`grep -rn "X\._" --include=*.py .` ile bul). `patch("core.X.ad")` kullanan testler için vekil yetmez:
+   `grep -rn "core.X" tests` → testi yeni yola çevir.
+3. `python tools/lint.py` + `python tests/run_all.py` (sunucu açık) → yeşil değilse geri al (`git checkout -- .`), AI_HANDOFF'a yaz.
+4. Commit (pre-commit kancası lint + hızlı testleri kendisi çalıştırır; `--no-verify` KULLANMA).
+5. Dişli tavanlarını (tools/lint.py CEILINGS) ASLA yükseltme.
+
 
 ---
 

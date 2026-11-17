@@ -41,9 +41,9 @@ Tüm olaylar `core/nervous_system/event_bus.py` içinde tanımlıdır. Yeni olay
 
 | # | Topic | Payload | Yayıncı(lar) | Abone(ler) |
 |:--|:---|:---|:---|:---|
-| 1 | `user.activity` | `{text}` | `main.py` (yazılı giriş), `voice/listener.py` (STT çıktısı) | `inner_monologue`, `turn/pipeline` |
+| 1 | `user.activity` | `{text}` | `mind/dialog_loop.py` (yazılı giriş), `voice/listener.py` (STT çıktısı) | `inner_monologue`, `turn/pipeline` |
 | 2 | `chat.active` | `{hold_sec}` | `turn/pipeline` (sohbet kilidi başladı) | `voice_gate`, `fast_reflex` (barge-in) |
-| 3 | `lucy.spoke` | `{text, source}` | `main.py`, `inner_monologue` (çıkış anı) | `repeat_guard`, `action_ledger`, `mood` |
+| 3 | `lucy.spoke` | `{text, source}` | `mind/dialog_loop.py`, `inner_monologue` (çıkış anı) | `repeat_guard`, `action_ledger`, `mood` |
 | 4 | `screen.changed` | `{event}` | `screen_watcher` (ekran/pencere değişimi) | `watch_react`, `inner_monologue` |
 | 5 | `scene.observed` | `{scene, prev, diff, media, heard, spike, self_window}` | `screen_watcher` (VLM sahne analizi) | `watch_react`, `inner_monologue` |
 | 6 | `heartbeat.tick` | `{dt, mode}` | `run_jarvis3d.py` (adaptive döngü) | `posture/machine`, `inner_monologue`, `initiative` |
@@ -73,7 +73,7 @@ Tüm olaylar `core/nervous_system/event_bus.py` içinde tanımlıdır. Yeni olay
 - ✅ PostureMachine (duruş otoritesi) — `core/posture/machine.py`
 - ✅ RepeatGuard + VoiceGate (konuşma kalitesi) — `core/mind/`
 - ✅ ARCHITECTURE.md + MODULE_MAP.md — `docs/`
-- ⬜ `main.py` parçalama (diyalog döngüsü ayrıştırma) → `core/turn/`
+- ✅ `main.py` parçalama (diyalog döngüsü → `mind/dialog_loop.py`, B.4); sıradaki: `run_voice_mode` → `VoiceSession`
 - ⬜ `run_jarvis3d.py` parçalama (lokomasyon, ledge, dokunma) → `body/`
 - ⬜ Organ göçü: `soul/`, `perception/`, `body/`, `action/` dizinlerine taşıma (import proxy'leriyle)
 
