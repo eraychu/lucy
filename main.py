@@ -844,6 +844,19 @@ def run_voice_mode(jarvis):
     speaker.user_speaking_fn = listener.is_user_speaking
     _bind_watch_reactor(speaker, listener)
     try:
+        from core.mind import gesture as _gesture, initiative as _initiative
+        import jarvis_bridge as _jb_fidget
+
+        def _fidget():
+            g = _gesture.idle_fidget()
+            if not g:
+                return False
+            _jb_fidget.send_action(g, {}, source="auto")
+            return True
+        _initiative.register(fidget=_fidget)
+    except Exception:
+        _swallowed()
+    try:
         from core import inner_monologue
         inner_monologue.start(speaker, listener, jarvis)
     except Exception:

@@ -43,6 +43,9 @@ const CLIPS = {
   angry: 'animations/vrma_gen/mixamo/Angry.vrma',
   look_away: 'animations/vrma_gen/mixamo/Gestures Pack Basic/look away gesture.vrma',
   angry_gesture: 'animations/vrma_gen/mixamo/Gestures Pack Basic/angry gesture.vrma',
+  bashful: 'animations/vrma_gen/mixamo/Bashful.vrma',
+  nod: 'animations/vrma_gen/mixamo/Gestures Pack Basic/head nod yes.vrma',
+  greet: 'animations/vrma/Greeting.vrma',
   relieved: 'animations/vrma_gen/mixamo/Gestures Pack Basic/relieved sigh.vrma',
   stand_to_sit: 'animations/vrma_gen/mixamo/female_locomotion_pack/Stand To Sit.vrma',
   sit_to_stand: 'animations/vrma_gen/mixamo/female_locomotion_pack/Sit To Stand.vrma',
@@ -56,6 +59,7 @@ const ACTION_CLIPS = {
   walk: 'walk', run: 'run',
   lie_down: 'lie', sulk: 'sad_idle', angry: 'angry', look_away: 'look_away',
   relieved_sigh: 'relieved', stand_to_sit: 'stand_to_sit', sit_to_stand: 'sit_to_stand',
+  bashful: 'bashful', nod: 'nod', greet: 'greet', angry_gesture: 'angry_gesture',
 };
 
 const BONES = [

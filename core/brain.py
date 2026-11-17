@@ -135,19 +135,23 @@ def _now_context():
 
 # ---- Otonom animasyon/duygu direktifleri + gerçek durum enjeksiyonu ----
 DIRECTIVE_INSTRUCTION = (
-    "[ANİMASYON & İFADE ETİKETLERİ]: Uygun olduğunda cümlenin BAŞINA tek bir etiket grubu ekle: "
-    "[anim: <eylem>, ifade: <duygu>]. Eylemler: el_salla, zıpla, takla, ters_takla, yan_takla, dans, "
-    "otur, eğil, kutla, dön, yürü, koş. Duygular: mutlu, üzgün, kızgın, şaşkın, sakin, utangaç, "
-    "kendinden_emin, nötr. Bu etiketler seslendirilmez; bedenini/yüzünü hareket ettirir. "
-    "Her cümlede değil, yalnızca gerçekten uygun anda kullan. "
+    "[ANİMASYON & İFADE ETİKETLERİ]: Gerçekten bir şey hissettiğin anda cümlenin BAŞINA tek bir etiket "
+    "grubu ekleyebilirsin: [anim: <jest>, ifade: <duygu>]. Çoğu cümlede etiket KULLANMA; ifade etiketi "
+    "tek başına da yeterlidir. Jestler (hafif, üst vücut): utan, başını_salla, el_salla, bakışını_kaçır, "
+    "iç_çek, sinirlen, selam, kutla. Abartılı hareketler (eğil/yere kapan, takla, dans, zıpla, dön) ve "
+    "yer/duruş değiştirenler (otur, yat, yürü, koş) yalnız Eray istediğinde ya da gerçekten yerindeyse; "
+    "zaten hissine göre süzülürler. Duygular: mutlu, üzgün, kızgın, şaşkın, sakin, utangaç, "
+    "kendinden_emin, nötr. Etiketler seslendirilmez. "
     "Sesli modda ayrıca ses tonu etiketi kullanabilirsin: [whisper], [laugh], [sigh], [gasp], "
     "[excited], [sad], [angry], [surprised], [pause]. Bunlar da seslendirilmez, sesin tonunu "
     "değiştirir; cümle başına en fazla bir ton etiketi ekle."
 )
 
 
-def _wrap_directives(on_sentence):
-    """on_sentence'i sarar: [anim:..]/[ifade:..] etiketlerini ayıkla, aksiyon/duygu gönder."""
+def _wrap_directives(on_sentence, user_text=""):
+    """on_sentence'i sarar: [anim:..]/[ifade:..] etiketlerini ayıkla, duygu + jest gönder.
+
+    `[anim]` yalnız öneridir; oynatılacak jesti core.mind.gesture o anki duyguya göre seçer."""
     def _speaker(sentence):
         clean, action, emotion = sentence, None, None
         try:
@@ -160,7 +164,16 @@ def _wrap_directives(on_sentence):
             if emotion:
                 jarvis_bridge.set_emotion(str(emotion), hold_ms=6000)
             if action:
-                jarvis_bridge.send_action(str(action), {}, source="rule")
+                from core.mind import gesture
+                chosen, why = gesture.choose(str(action), emotion, clean, user_text)
+                try:
+                    from core.system_log import system_log
+                    system_log("info", "gesture", f"öneri={action} duygu={emotion} -> {chosen} ({why})",
+                               echo_console=False)
+                except Exception:
+                    pass
+                if chosen:
+                    jarvis_bridge.send_action(chosen, {}, source="rule")
         except Exception:
             _swallowed()
         if clean:
@@ -796,7 +809,7 @@ class Jarvis(ToolExecutorMixin):
             _swallowed()
 
         if on_sentence is not None:
-            on_sentence = _wrap_directives(on_sentence)
+            on_sentence = _wrap_directives(on_sentence, user_text=str(message or ""))
 
         recent_history = _sanitize_history(get_history(limit=4, min_id=self._session_min_id))
         save_message("user", message)

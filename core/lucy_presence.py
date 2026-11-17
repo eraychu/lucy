@@ -49,7 +49,7 @@ def dispatch_action(text):
 
 # ---------- LLM direktifleri: [anim: el_salla, ifade: mutlu] ----------
 _ANIM_MAP = {
-    "el_salla": "wave", "el_salla_ver": "wave", "selam": "wave", "selam_ver": "wave", "wave": "wave",
+    "el_salla": "wave", "el_salla_ver": "wave", "selam": "greet", "selam_ver": "greet", "wave": "wave",
     "zıpla": "jump", "zipla": "jump", "jump": "jump", "hopla": "jump",
     "takla": "flip_forward", "takla_at": "flip_forward", "flip_forward": "flip_forward", "one_takla": "flip_forward",
     "ters_takla": "flip_back", "geri_takla": "flip_back", "backflip": "flip_back",
@@ -61,6 +61,12 @@ _ANIM_MAP = {
     "dön": "turn_around", "don": "turn_around", "turn_around": "turn_around",
     "yürü": "walk", "yuru": "walk", "walk": "walk",
     "koş": "run", "kos": "run", "run": "run",
+    "utan": "bashful", "utangaç": "bashful", "utangac": "bashful", "bashful": "bashful",
+    "başını_salla": "nod", "basini_salla": "nod", "kafa_salla": "nod", "onayla": "nod", "nod": "nod",
+    "bakışını_kaçır": "look_away", "bakisini_kacir": "look_away", "bakma": "look_away", "look_away": "look_away",
+    "iç_çek": "relieved_sigh", "ic_cek": "relieved_sigh", "of": "relieved_sigh",
+    "sinirlen": "angry_gesture", "kızgın_jest": "angry_gesture", "angry_gesture": "angry_gesture",
+    "yere_kapan": "bow", "secde": "bow",
 }
 _EMO_MAP = {
     "mutlu": "happy", "mutluluk": "happy", "neşeli": "happy", "neseli": "happy",
