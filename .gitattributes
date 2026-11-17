@@ -1,0 +1,4 @@
+# Kabuk betikleri (git kancaları) her zaman LF; Windows toplu dosyaları CRLF.
+.githooks/* text eol=lf
+*.sh text eol=lf
+*.bat text eol=crlf
