@@ -161,6 +161,30 @@ def main() -> int:
         check("poz: landing uygulandi", mid == "landing", f"mid={mid}")
         check("poz: standing'e dondu", after == "standing", f"after={after}")
 
+        # --- Faz 0: kenarda otururken konuşma + jest + periyodik durum mesajı ---
+        # Beklenen: alt vücut ledge_sitting KALIR. Bugün kırmızı çıkması hatayı kanıtlar.
+        page.evaluate("() => window.__lucy.setPose('ledge_sitting')")
+        page.wait_for_timeout(900)
+        seat_clip = page.evaluate("() => window.__lucy.engine.movement.baseUrl")
+        steps = [
+            ("speaking", "{type:'state', value:'speaking'}"),
+            ("lip_sync", "{type:'lip_sync', value:0.7}"),
+            ("jest wave", "{type:'action', id:'wave'}"),
+            ("lucy_state standing", "{type:'lucy_state', pose:'standing'}"),
+            ("lucy_state sitting", "{type:'lucy_state', pose:'sitting'}"),
+            ("pose standing (WS)", "{type:'pose', value:'standing'}"),
+            ("idle", "{type:'state', value:'idle'}"),
+        ]
+        for label, msg in steps:
+            page.evaluate(f"() => window.__lucy.inject({msg})")
+            page.wait_for_timeout(500)
+            pose_now = page.evaluate("() => window.__lucy.debug.holdState()['pose']")
+            clip_now = page.evaluate("() => window.__lucy.engine.movement.baseUrl")
+            check(f"kenar: {label} sonrasi ledge_sitting", pose_now == "ledge_sitting", f"pose={pose_now}")
+            check(f"kenar: {label} sonrasi oturma klibi", clip_now == seat_clip,
+                  f"clip={str(clip_now).rsplit('/', 1)[-1]}")
+        page.evaluate("() => window.__lucy.setPose('standing')")
+
         browser.close()
 
     print("\n".join(RESULTS))
