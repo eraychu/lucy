@@ -207,6 +207,11 @@ export function createDebugPanel(av) {
       const bs = d.bus || {};
       out.push(`-- olay yolu: ${bs.error_count ?? 0} hata | modüller: ${(d.modules || []).map(m => m.name + (m.enabled ? '' : '(kapalı)')).join(', ') || '-'} --`);
       for (const e of (bs.errors || []).slice(-3)) out.push(`BUS HATA ${e.module} <- ${e.topic}: ${e.error}`);
+      for (const v of (d.voice || []).slice(-3)) {
+        out.push(`${v.spoken ? 'SÖYLEDİ' : 'SUSTU'} [${v.intent}] ${v.text || ''} ${v.reason ? '(' + v.reason + ')' : ''}`);
+      }
+      const ac = d.actions || {};
+      if ((ac.unconfirmed || []).length) out.push(`doğrulanmayan aksiyon: ${ac.unconfirmed.join(', ')}`);
       const ps = d.posture || {};
       out.push(`-- PostureMachine: ${ps.base ?? '?'}${ps.locked ? ' (kilitli)' : ''} --`);
       for (const v of (ps.decisions || []).slice(-5)) {

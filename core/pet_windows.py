@@ -152,17 +152,6 @@ def _foreground_hwnd() -> int:  # pragma: no cover
         return 0
 
 
-def _window_state(hwnd) -> dict:  # pragma: no cover
-    try:
-        return {
-            "visible": bool(_user32.IsWindowVisible(hwnd)),
-            "minimized": bool(_user32.IsIconic(hwnd)),
-            "maximized": bool(_user32.IsZoomed(hwnd)),
-        }
-    except Exception:
-        return {"visible": False, "minimized": True, "maximized": False}
-
-
 def list_windows(exclude_hwnds: set[int] | None = None) -> list[WindowRect]:
     """Görünür, başlıklı, gerçek üst düzey pencereler (dikdörtgenleriyle)."""
     if not _IS_WIN:
@@ -287,10 +276,6 @@ def find_ledge(
 
 
 LEDGE_MIN_WIDTH = 90
-
-
-def ledge_min_width() -> int:
-    return LEDGE_MIN_WIDTH
 
 
 def follow_ledge(

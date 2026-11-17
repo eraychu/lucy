@@ -96,12 +96,3 @@ def is_command(text: str) -> bool:
     return classify(text) == "command"
 
 
-def is_physical(kind: str) -> bool:
-    """Fiziksel etkileşim olayı mı? (Sohbet/araç şeridine düşmemeli.)"""
-    k = str(kind or "").strip().lower()
-    if k.endswith("_ack"):
-        k = k[:-4]
-    return k in {
-        "headpat", "poke", "grab", "drop", "shake", "harsh_shake",
-        "hug", "pat", "sit", "action", "spontaneous", "touch",
-    }

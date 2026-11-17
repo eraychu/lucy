@@ -146,16 +146,6 @@ DIRECTIVE_INSTRUCTION = (
 )
 
 
-def _self_state_snippet():
-    """Gerçek durum/eylem kaydını prompt'a ekler (sahte 'yaptım' cevaplarını engeller)."""
-    try:
-        from core.self_state import snippet as _snip
-        return _snip()
-    except Exception:
-        _swallowed()
-        return ""
-
-
 def _wrap_directives(on_sentence):
     """on_sentence'i sarar: [anim:..]/[ifade:..] etiketlerini ayıkla, aksiyon/duygu gönder."""
     def _speaker(sentence):
@@ -179,14 +169,6 @@ def _wrap_directives(on_sentence):
             except Exception:
                 _swallowed()
     return _speaker
-
-
-
-
-
-
-
-
 
 
 def _clean_dsml_leak(text):
@@ -217,8 +199,6 @@ def _sanitize_history(history):
                 continue
         cleaned.append({"role": item["role"], "content": content})
     return cleaned
-
-
 
 
 def _clear_stale_mcp_cancel():

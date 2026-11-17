@@ -166,11 +166,13 @@ async def api_debug_health():
     """Faz 0: yutulan hata sayacı + Python tarafı son poz izi (debugPanel)."""
     from core.jarvis_log import swallowed_stats
     from core import bus, modules, pose_trace, posture
+    from core.mind import actions, voice_gate
 
     return {"swallowed": swallowed_stats(5), "pose_trace": pose_trace.recent(15),
             "posture": {**posture.snapshot(), "decisions": posture.get_machine().recent(10)},
             "bus": {**bus.stats(), "errors": bus.errors(5)},
-            "modules": modules.all_modules()}
+            "modules": modules.all_modules(),
+            "voice": voice_gate.recent_log(8), "actions": actions.snapshot()}
 
 
 # ---- Karakter durumu (pose / ekran / temas) köprüsü ----

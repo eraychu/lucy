@@ -209,13 +209,6 @@ def _thumb(img):
     return img.convert("L").resize((160, 90), Image.Resampling.BILINEAR)
 
 
-def _grab_frame_b64(max_width: int = 720):
-    """Küçük JPEG kare + 160x90 gri parmak izi (geriye dönük uyumlu)."""
-    img = _grab_screen(max_width)
-    return _encode_jpeg(img), _thumb(img)
-
-
-
 def _worker(stop, rec):
     last_text = ""
     while not stop.is_set():

@@ -1529,6 +1529,10 @@ def main():
         else:
             run_voice_mode(jarvis)
     finally:
+        try:
+            modules.shutdown_all()  # thread'li modülleri (iç ses vb.) düzgün durdur
+        except Exception:
+            _swallowed()
         jarvis.close()
 
 

@@ -136,10 +136,6 @@ def summary(task_id: str) -> dict:
     }
 
 
-def high_severity(task_id: str) -> list[dict]:
-    return [a for a in summary(task_id)["anomalies"] if a.get("severity") == "high"]
-
-
 # --------------------------------------------------------------------- LLM ikinci görüş
 _JSON_RE = re.compile(r"\{.*\}", re.DOTALL)
 _VERDICTS = {"continue", "fix", "abort"}

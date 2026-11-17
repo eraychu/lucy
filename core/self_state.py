@@ -263,10 +263,6 @@ def record_position(x: float, y: float, z: float) -> None:
     _update(_m)
 
 
-def record_wind(wind: float) -> None:
-    _update(lambda d: d.__setitem__("wind", round(float(wind), 3)))
-
-
 def _clamp01(v) -> float:
     try:
         x = float(v)
@@ -285,30 +281,6 @@ def _mood_from(affection: float, annoyance: float) -> str:
     if affection >= 0.62:
         return "shy"
     return "neutral"
-
-
-def record_affection(value) -> None:
-    _update(lambda d: d.__setitem__("affection", round(_clamp01(value), 3)))
-
-
-def record_annoyance(value) -> None:
-    _update(lambda d: d.__setitem__("annoyance", round(_clamp01(value), 3)))
-
-
-def record_mood(mood: str | None = None, affection=None, annoyance=None) -> None:
-    def _m(d):
-        if affection is not None:
-            d["affection"] = round(_clamp01(affection), 3)
-        if annoyance is not None:
-            d["annoyance"] = round(_clamp01(annoyance), 3)
-        if mood:
-            d["mood"] = str(mood)
-        else:
-            d["mood"] = _mood_from(
-                _clamp01(d.get("affection", 0.5)),
-                _clamp01(d.get("annoyance", 0.0)),
-            )
-    _update(_m)
 
 
 def _apply_physical(d: dict, kind: str, region: str, intensity: float,
@@ -331,36 +303,6 @@ def _apply_physical(d: dict, kind: str, region: str, intensity: float,
     aff = _clamp01(d.get("affection", 0.5))
     ann = _clamp01(d.get("annoyance", 0.0))
     d["mood"] = _mood_from(aff, ann)
-
-
-def record_physical(kind: str, region: str = "?", intensity: float = 0.5,
-                    mood_note: bool = True) -> None:
-    """Fiziksel etkileşim (headpat/poke/shake/ledge) → character_state.json.
-
-    Ayrıca `core.mood.note` ile sohbet ruh haline YUMUŞAK etki eder; böylece
-    Lucy sohbet sırasında başına gelenlerin farkında olur.
-    `mood_note=False`: server gibi çağıranlar mood yazımını ayrı thread'e alabilir.
-    """
-    k = str(kind or "touch").lower()
-    r = str(region or "?")
-    inten = _clamp01(intensity if intensity is not None else 0.5)
-
-    def _m(d):
-        _apply_physical(d, k, r, inten)
-    _update(_m, f"physical={k}:{r} i={inten:.2f}")
-
-    if not mood_note:
-        return
-    try:
-        from core import mood as _mood
-        if k == "headpat":
-            _mood.note("headpat", valence=0.03 * inten, patience=0.02 * inten, affinity=0.03 * inten)
-        elif k == "poke":
-            _mood.note("poke", valence=-0.02 * inten, patience=-0.04 * inten, affinity=-0.005 * inten)
-        elif k in ("shake", "harsh_shake"):
-            _mood.note("harsh_shake", valence=-0.04 * inten, patience=-0.08 * inten)
-    except Exception:
-        pass
 
 
 def record_ledge(title: str = "", top: int = 0, hwnd: int = 0) -> None:

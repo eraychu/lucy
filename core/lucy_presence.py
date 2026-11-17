@@ -10,7 +10,6 @@ komutu tanır, kısa bir "farkındalık" cümlesi üretir ve aksiyon kimliğini 
 import re
 
 
-
 def _norm(text):
     return (text or "").replace("İ", "i").replace("I", "ı").casefold().strip()
 
@@ -43,21 +42,6 @@ def dispatch_action(text):
         if re.search(pat, t):
             return {"id": aid, "params": {}, "ack": ""}
     return None
-
-
-def current_emotion(text):
-    """Cümle duygusu + kalıcı ruh hali → tek duygu (avatar ve ses aynı değeri kullanır)."""
-    try:
-        import jarvis_bridge
-        emo = jarvis_bridge.infer_emotion(text)
-    except Exception:
-        emo = "neutral"
-    try:
-        from core import mood
-        emo = mood.bias_emotion(emo)
-    except Exception:
-        pass
-    return emo
 
 
 # Proaktif konuşma kapısı ve tekrar yasağı: core.mind (VoiceGate + RepeatGuard).

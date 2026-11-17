@@ -101,49 +101,43 @@ Konuşma, jest ve `lucy_state standing` korumalı. Baseline: 22/23 (`agents_test
 
 **Çıkış:** Otururken konuşma/dürtme/okşama/mod değiştirme/reload senaryolarında poz kaymıyor.
 
-### Faz 2 — Kanıtlı küçük düzeltmeler + TurnPipeline iskeleti (S–M, her biri ayrı commit)
-- [ ] `core/turn/pipeline.py`: `fast_lane.classify()` turda bir kez; Chat Lane'de router/critic/
-      recovery/repair_loop/veto_gate hiç import edilmez; Tool Lane yalnız açık masaüstü görevi.
-- [ ] `router.py`: `max_retries=0`, toplam süre sınırı, düşerse yerel rota.
-- [ ] Literal örnek kalıpların kaldırılması: `brain.BASE_SYSTEM_PROMPT`
-      ("canım/yakışıklı/kuzum", "Hıh, sanki..."), `mood.prompt_line`
-      ("paşam"), `self_control.ack_for` ("Hıh." / "Peki canım,").
-- [ ] `_is_ack`: Lucy soru sorduysa "evet/tamam" yutulmaz.
-- [ ] `fast_lane`: uzun doğal sohbetin gereksiz router'a düşmesini azalt.
-- [ ] API güvenliği: `/api/command`, `/api/voice`, `/api/upload`,
-      `/api/lucy/mode` için token (telefon akışı korunarak).
-- [ ] Bozuk turn-based mod devre dışı.
+### Faz 2 — TurnPipeline + kanıtlı küçük düzeltmeler ✅ (`faz2-tamam`)
+- [x] `core/turn/pipeline.py`: şerit (chat/tool/manage) turda BİR KEZ; sohbette router/critic/observer yok.
+- [x] Gönül alma (`repair_loop`) her şeritte (LLM'siz) — önceden sohbette özür işlenmiyordu.
+- [x] `router.py`: `max_retries=0`, toplam 1,8 sn bütçe (önceden ~11 sn'ye kadar), yerel rota.
+- [x] Birebir kopyalanan kalıplar ("canım/kuzum/yakışıklı", "Hıh, sanki…", "paşam", "Hıh."/"Peki canım") → davranış tarifi.
+- [x] Lucy soru sorduysa "evet/tamam" cevap olarak işlenir (180 sn pencere).
+- [x] LAN token (`core/api_auth.py`): komut/ses/dosya/mod/sohbet geçmişi uzaktan token ister; localhost serbest.
+      Telefon linki açılışta logda: `http://<ip>:8765/mobile?token=…`.
+- [x] Bozuk turn-based ses modu kaldırıldı.
 
-**Çıkış:** Sohbette router kaynaklı gecikme < 1,5 sn; yetkisiz LAN komutu reddediliyor.
+### Faz 3 — Olay yolu + modül sözleşmesi ✅ (`faz3-tamam`)
+- [x] `core/bus.py`: tipli konular, abone hatası tek kanala raporlanır (yutulmaz).
+- [x] `core/modules.py`: Manifest (okur/yazar/dinler/yayınlar/bayrak/kapatma), `JARVIS_MODULE_<AD>=0`.
+- [x] `inner_monologue`, `watch_react`, `interaction_react` olaylara taşındı (davranış aynı).
 
-### Faz 3 — Olay yolu + modül sözleşmesi (M)
-- [ ] Tipli süreç içi `bus` ve tek hata kanalı (`_swallowed` yerine raporlanan hata).
-- [ ] Modül manifesti: okur / yazar / bayrak / yayınladığı olaylar / kapatma yolu.
-- [ ] `interaction_react`, `watch_react`, `inner_monologue` bus'a taşınır (davranış aynı).
+### Faz 4 — `core/mind/` ✅ (`faz4-tamam`)
+- [x] RepeatGuard: 5 ayrı benzerlik filtresi tek hafızaya (sohbet cevapları dahil).
+- [x] VoiceGate (`mind.say`): sessiz mod → üretim → tekrar ise yasak listesiyle bir kez yeniden üretim → teslim.
+- [x] ActionLedger: "yaptım" yalnız frontend `action_done` doğrulayınca.
+- [x] MindSnapshot: tur başına değişmez zihin durumu.
+- [ ] Frontend'in yerel affection/annoyance tahmini hâlâ var (backend'den beslenir; yalnız anlık tepki için).
 
-### Faz 4 — `mind/` (L)
-- [ ] `MindSnapshot`: tur başına tek, değişmez anlık görüntü.
-- [ ] `VoiceGate.say(intent, snapshot)`: meşgul/sessiz/oran kapısı + üretim + TTS + log.
-- [ ] `RepeatGuard`: son 15 cümle, açılış kelimeleri, n-gram; yakalanırsa
-      yasak listesiyle bir kez yeniden üret (susmak yerine).
-- [ ] `ActionLedger`: eylem frontend `action_done` ile doğrulanınca kaydedilir.
-- [ ] Duygu → ifade yolu tek (frontend'deki ayrı affection/annoyance kaldırılır).
-- [ ] Geçiş sırası: interaction → inner_monologue → watch → chat cevabı.
+### Faz 5 — `brain.py` ayrıştırma + TurnState ✅ (`faz5-tamam`)
+- [x] `brain.py` 2658 → ~1490 satır: `brain_prompts`, `brain_tools`, `brain_policy`, `brain_util`,
+      `brain_exec.ToolExecutorMixin`; `ask` içinden `_build_context`.
+- [x] `main.py` `barge_state` sözlüğü → `core/turn/state.TurnState` (geçiş + neden geçmişi).
+- [x] Hata: metin modunda araç görevleri `last_interrupt` NameError ile çöküyordu.
+- [ ] `ask` hâlâ ~480 satır: araç döngüsü ayrı metoda çıkarılabilir.
 
-**Çıkış:** Benzersiz açılış oranı ölçülerek yükseldi; 4 ayrı benzerlik filtresi tek yola indi.
+### Faz 6 — Ayar katmanı + durum şeması ✅ (`faz6-tamam`)
+- [x] `core/config.py`: tek ayar tablosu; ortam > preferences.json > varsayılan.
+- [x] `core/state_schema.py`: 4 durum dosyasına `schema` + migration; bozuk JSON yedeklenir.
 
-### Faz 5 — TurnPipeline + `brain.py` ayrıştırma (L)
-- [ ] `main.py` barge-in/closure boolean'ları → açık `TurnState` makinesi.
-- [ ] `brain.py` (121 KB) bölünür: istem kurulumu, araç kaydı, ask döngüsü.
-- [ ] Aşama süre bütçeleri (`metrics.add_stage`); hedef: sohbette ilk ses < ~1,5 sn.
-- [ ] `critic`/`recovery` yalnız araç şeridinde.
-
-### Faz 6 — Yapılandırma + durum şeması (M)
-- [ ] Tek ayar katmanı; durum dosyalarına sürüm + migration.
-
-### Faz 7 — Temizlik (S–M)
-- [ ] Ölü kod: `behavior.js` gait/aksiyon, `avatar_motion.js` fallback, turn-based mod.
-- [ ] `backups/` içindeki elle yedekler git geçmişine devredilip arşivlenir.
+### Faz 7 — Temizlik ✅ (`faz7-tamam`)
+- [x] 146 satır ölü fonksiyon silindi (eski `self_state.record_*`, router sarmalayıcıları, worker önbelleği…).
+- [x] `backups/` (227 MB) proje dışına taşındı: `C:\Users\Eraychu\Jarvis_eski_yedekler`.
+- [x] `behavior.js` / `avatar_motion.js` BİLEREK korundu: animasyon paketi yüklenemezse yedek motor.
 
 ### Faz 8 — Algı katmanı (ilk yeni modül)
 Omni-Watch: ayrı süreç, özellik bayrağı arkasında, CPU/RAM bütçesiyle;
@@ -179,8 +173,6 @@ Her özellik eklenmeden önce yazılı cevap verir:
 
 ## Durum
 
-- Faz 0: **tamam** (`faz0-tamam`). Git deposu `Jarvis/` içinde; testler sistem Python ile
-  (`python tests/run_all.py`). `pet_visual_test` çalışıyor (Playwright kurulu); kenar senaryosu 5 kontrolle kırmızı.
-- Sıra değişti: PostureMachine artık Faz 1, küçük düzeltmeler + TurnPipeline Faz 2.
-- Faz 1: **PostureMachine devrede** (2026-11-17). Testler 24/25 (yalnız bilinen `agents_test`).
-- Faz 1 tamam (`faz1-tamam`). Sıradaki: Faz 2 — TurnPipeline + kanıtlı küçük düzeltmeler.
+- Faz 0–7 tamam (2026-11-17). Etiketler: `baseline-v0`, `faz0-tamam` … `faz7-tamam`.
+- Testler: `python tests/run_all.py` (sistem Python 3.12); görsel test için sunucu açık olmalı.
+- Sıradaki: Faz 8 — yeni özellikler (`docs/FIKIRLER.md`), her biri "Yeni özellik şablonu" ile.

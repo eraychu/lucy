@@ -20,36 +20,7 @@ def _init_worker_db():
     except Exception:
         _swallowed()
 
-def _get_cached_worker_result(task_text: str):
-    try:
-        _init_worker_db()
-        h = hashlib.sha256(task_text.strip().lower().encode("utf-8")).hexdigest()[:24]
-        with sqlite3.connect(_JARVIS_DB, timeout=10.0) as db:
-            row = db.execute("SELECT last_result FROM worker_cache WHERE task_hash = ?", (h,)).fetchone()
-            if row:
-                db.execute("UPDATE worker_cache SET hit_count = hit_count + 1, updated_at = CURRENT_TIMESTAMP WHERE task_hash = ?", (h,))
-                return row[0]
-    except Exception:
-        _swallowed()
-    return None
 
-def _save_worker_to_db(task_text: str, result_text: str):
-    try:
-        _init_worker_db()
-        h = hashlib.sha256(task_text.strip().lower().encode("utf-8")).hexdigest()[:24]
-        with sqlite3.connect(_JARVIS_DB, timeout=10.0) as db:
-            db.execute("""
-                INSERT INTO worker_cache (task_hash, task_text, last_result, hit_count, updated_at)
-                VALUES (?, ?, ?, 1, CURRENT_TIMESTAMP)
-                ON CONFLICT(task_hash) DO UPDATE SET
-                    last_result = excluded.last_result,
-                    hit_count = worker_cache.hit_count + 1,
-                    updated_at = CURRENT_TIMESTAMP
-            """, (h, task_text.strip(), result_text.strip()))
-        from memory.database import save_message
-        save_message("system", f"[Arka Plan İşçi Raporu - {task_text.strip()}]: {result_text.strip()}")
-    except Exception:
-        _swallowed()
 import random
 import time
 from collections import deque

@@ -94,13 +94,6 @@ def can_speak(kind: str, region: str = "") -> bool:
     return True
 
 
-def note_spoken(text: str) -> None:
-    """Geriye uyum: dış kaynaklı konuşmayı tek tekrar hafızasına yaz."""
-    from core import mind
-
-    mind.remember(text, "external")
-
-
 def _generate(kind: str, region: str, intensity: float, avoid: str = "") -> str:
     if _brain is None:
         return ""  # brain bağlı değilse statik cümle yok; sus
@@ -132,12 +125,6 @@ def _say(kind: str, region: str, intensity: float, deliver) -> str:
         _last_kind = str(kind or "").strip().lower()
         _last_region = str(region or "").strip().lower()
     return res.text
-
-
-def generate_line(kind: str, region: str = "", intensity: float = 0.5) -> str:
-    if not can_speak(kind, region):
-        return ""
-    return _say(kind, region, float(intensity or 0.5), None)
 
 
 def spawn_line(kind: str, region: str = "", intensity: float = 0.5, deliver=None) -> bool:

@@ -259,16 +259,6 @@ def begin_turn(label=""):
         return _turn
 
 
-def begin_turn_if_none(label=""):
-    """Aktif tur yoksa başlatır ve True döner (çağıran bitirmekle yükümlüdür)."""
-    global _turn
-    with _LOCK:
-        if _turn is None:
-            _turn = _Turn(label)
-            return True
-        return False
-
-
 def attach_turn():
     """Çağıran thread'i aktif turun ölçümlerine dahil eder."""
     t = _turn

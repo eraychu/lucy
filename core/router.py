@@ -302,10 +302,3 @@ def route_request(message: str, recent_history=None) -> Dict:
     }
 
 
-def route_with_query(message: str, recent_history=None) -> Tuple[IntentType, str]:
-    res = route_request(message, recent_history=recent_history)
-    return res["intent"], res["query"]
-
-
-def route_message(message: str, recent_history=None) -> IntentType:
-    return route_request(message, recent_history=recent_history)["intent"]
