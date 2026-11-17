@@ -69,6 +69,13 @@ def gate(pose: str, source: str, reason: str = "") -> Decision:
     d = get_machine().request(pose, source, reason)
     if d.changed or not d.accepted:
         _trace(d, "posture", reason)
+    if d.changed:
+        try:
+            from core import bus
+
+            bus.publish(bus.POSTURE_CHANGED, old=d.old, new=d.new, source=d.source)
+        except Exception:
+            pass
     return d
 
 

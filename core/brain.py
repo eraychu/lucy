@@ -1855,8 +1855,8 @@ class Jarvis:
         recent_history = _sanitize_history(get_history(limit=4, min_id=self._session_min_id))
         save_message("user", message)
         try:
-            from core import inner_monologue
-            inner_monologue.note_user_activity()
+            from core import bus
+            bus.publish(bus.USER_ACTIVITY, text=str(message)[:200])
         except Exception:
             _swallowed()
         self._learn_queue.put((message, recent_history))

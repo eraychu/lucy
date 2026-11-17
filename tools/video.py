@@ -118,11 +118,12 @@ def _vision_worker(stop):
             except Exception:
                 pass
             try:
-                from core import watch_react
+                from core import bus, modules
+                modules.load_builtin()
                 heard = " ".join(_recent_transcript(40)[-3:])
-                watch_react.maybe_react(text, prev=old_desc, diff=diff,
-                                        media=_cached_media(), heard=heard, spike=spike,
-                                        self_window=_own_window_active())
+                bus.publish(bus.SCENE_OBSERVED, scene=text, prev=old_desc, diff=diff,
+                            media=_cached_media(), heard=heard, spike=spike,
+                            self_window=_own_window_active())
             except Exception:
                 pass
         except Exception as exc:

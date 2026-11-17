@@ -204,6 +204,9 @@ export function createDebugPanel(av) {
       const sw = d.swallowed || {};
       out.push(`_swallowed toplam: ${sw.total ?? '?'}`);
       for (const t of sw.top || []) out.push(`  ${t.count}× ${t.where}`);
+      const bs = d.bus || {};
+      out.push(`-- olay yolu: ${bs.error_count ?? 0} hata | modüller: ${(d.modules || []).map(m => m.name + (m.enabled ? '' : '(kapalı)')).join(', ') || '-'} --`);
+      for (const e of (bs.errors || []).slice(-3)) out.push(`BUS HATA ${e.module} <- ${e.topic}: ${e.error}`);
       const ps = d.posture || {};
       out.push(`-- PostureMachine: ${ps.base ?? '?'}${ps.locked ? ' (kilitli)' : ''} --`);
       for (const v of (ps.decisions || []).slice(-5)) {

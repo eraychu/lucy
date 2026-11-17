@@ -216,3 +216,26 @@ def status() -> dict:
             "inflight": bool(_inflight),
             "busy": _busy(),
         }
+
+
+# ---- Modül sözleşmesi + olay abonelikleri (Faz 3) ----
+from core import bus as _bus  # noqa: E402
+from core import modules as _modules  # noqa: E402
+
+MANIFEST = _modules.register(_modules.Manifest(
+    name="interaction_react",
+    summary="Dokunma/okşama/aksiyon sonrası kısa iç ses tepkisi",
+    reads=("mood", "posture", "consciousness"),
+    writes=("voice", "interaction_lines"),
+    subscribes=(_bus.PHYSICAL_CONTACT,),
+    publishes=(),
+    flag="JARVIS_MODULE_INTERACTION_REACT",
+))
+
+
+def _on_contact(kind="", region="", intensity=0.5, deliver=None, **_p) -> None:
+    if MANIFEST.enabled():
+        spawn_line(kind, region, intensity, deliver)
+
+
+_bus.subscribe(_bus.PHYSICAL_CONTACT, _on_contact, module="interaction_react")

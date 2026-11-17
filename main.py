@@ -136,11 +136,20 @@ def _bridge_state(state):
         _swallowed()
 
 
+def _publish_screen_change(ev=None):
+    """Ekran izleyici geri çağrısı → olay yolu (abone: inner_monologue)."""
+    try:
+        from core import bus
+        bus.publish(bus.SCREEN_CHANGED, event=ev)
+    except Exception:
+        _swallowed()
+
+
 def _chat_hold(hold_sec=25.0):
     """Sohbet kilidi: izleme yorumları bu süre boyunca susar (tur başı/sonu)."""
     try:
-        from core import watch_react
-        watch_react.set_chat_active(True, hold_sec=hold_sec)
+        from core import bus
+        bus.publish(bus.CHAT_ACTIVE, hold_sec=hold_sec)
     except Exception:
         _swallowed()
 
@@ -417,7 +426,7 @@ def _ensure_background_watchers(on_kill=None):
     try:
         from core.screen_watcher import start_screen_watcher
         from core import inner_monologue as _inner
-        start_screen_watcher(on_screen_change=_inner.note_screen_change)
+        start_screen_watcher(on_screen_change=_publish_screen_change)
     except Exception:
         _swallowed()
     try:
@@ -766,12 +775,11 @@ def _bind_interaction_reactor(speaker, listener, jarvis):
                 except Exception:
                     _swallowed()
 
-            interaction_react.spawn_line(
-                kind,
-                str(data.get("region") or "?"),
-                float(data.get("intensity") or 0.5),
-                _deliver,
-            )
+            from core import bus
+            bus.publish(bus.PHYSICAL_CONTACT, kind=kind,
+                        region=str(data.get("region") or "?"),
+                        intensity=float(data.get("intensity") or 0.5),
+                        deliver=_deliver)
 
         return _on_interaction
     except Exception:
@@ -795,7 +803,7 @@ def run_voice_mode(jarvis):
     try:
         from core.screen_watcher import start_screen_watcher
         from core import inner_monologue as _inner
-        start_screen_watcher(on_screen_change=_inner.note_screen_change)
+        start_screen_watcher(on_screen_change=_publish_screen_change)
     except Exception:
         _swallowed()
     try:
@@ -1393,10 +1401,11 @@ def run_voice_mode(jarvis):
                     else:
                         # Statik ack yok: kısa iç ses LLM'den gelsin (animasyon beklemez).
                         try:
-                            from core import interaction_react
-                            interaction_react.spawn_line(
-                                "action", str(_act.get("id") or "action"), 0.6,
-                                lambda line: speaker.speak(line, block=False, interrupt=False),
+                            from core import bus
+                            bus.publish(
+                                bus.PHYSICAL_CONTACT, kind="action",
+                                region=str(_act.get("id") or "action"), intensity=0.6,
+                                deliver=lambda line: speaker.speak(line, block=False, interrupt=False),
                             )
                         except Exception:
                             _swallowed()
@@ -1511,6 +1520,8 @@ def main():
         print("[UYARI] Turn-based sesli mod kaldırıldı; normal sesli mod açılıyor.")
 
     jarvis = Jarvis()
+    from core import modules
+    modules.load_builtin()  # olay abonelikleri (iç ses, izleme, etkileşim tepkisi)
 
     try:
         if mode == "text":

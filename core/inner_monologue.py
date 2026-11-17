@@ -289,3 +289,32 @@ def status() -> dict:
             "last_at": float(_state.get("last_spoke") or 0.0),
             "lines": list(_state["lines"]),
         }
+
+
+# ---- Modül sözleşmesi + olay abonelikleri (Faz 3) ----
+from core import bus as _bus  # noqa: E402
+from core import modules as _modules  # noqa: E402
+
+MANIFEST = _modules.register(_modules.Manifest(
+    name="inner_monologue",
+    summary="Sessizlikte/ekran değişince kendi içinden kısa cümle (iç ses)",
+    reads=("mood", "posture", "consciousness", "screen"),
+    writes=("voice", "inner_lines"),
+    subscribes=(_bus.USER_ACTIVITY, _bus.SCREEN_CHANGED),
+    publishes=(),
+    flag="JARVIS_MODULE_INNER_MONOLOGUE",
+    shutdown=stop,
+))
+
+
+def _on_user_activity(**_payload) -> None:
+    note_user_activity()
+
+
+def _on_screen_changed(event=None, **_payload) -> None:
+    if MANIFEST.enabled():
+        note_screen_change(event)
+
+
+_bus.subscribe(_bus.USER_ACTIVITY, _on_user_activity, module="inner_monologue")
+_bus.subscribe(_bus.SCREEN_CHANGED, _on_screen_changed, module="inner_monologue")

@@ -270,3 +270,32 @@ def status() -> dict:
                 "self_window_skips": int(_state.get("self_window_skips") or 0),
                 "chat_active": time.monotonic() < float(_state.get("chat_until") or 0.0),
                 "handler": bool(_state["handler"])}
+
+
+# ---- Modül sözleşmesi + olay abonelikleri (Faz 3) ----
+from core import bus as _bus  # noqa: E402
+from core import modules as _modules  # noqa: E402
+
+MANIFEST = _modules.register(_modules.Manifest(
+    name="watch_react",
+    summary="Ekranda yeni/ilginç sahne görünce kısa canlı yorum",
+    reads=("scene", "mood", "chat_lock"),
+    writes=("voice",),
+    subscribes=(_bus.SCENE_OBSERVED, _bus.CHAT_ACTIVE),
+    publishes=(),
+    flag="JARVIS_MODULE_WATCH_REACT",
+))
+
+
+def _on_scene(scene="", prev="", diff=0.0, media="", heard="", spike=False, self_window=False, **_p):
+    if MANIFEST.enabled():
+        maybe_react(scene, prev=prev, diff=diff, media=media, heard=heard, spike=spike,
+                    self_window=self_window)
+
+
+def _on_chat_active(hold_sec=25.0, active=True, **_p) -> None:
+    set_chat_active(active, hold_sec=hold_sec)
+
+
+_bus.subscribe(_bus.SCENE_OBSERVED, _on_scene, module="watch_react")
+_bus.subscribe(_bus.CHAT_ACTIVE, _on_chat_active, module="watch_react")

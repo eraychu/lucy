@@ -165,10 +165,12 @@ async def api_client_log_recent(n: int = 50):
 async def api_debug_health():
     """Faz 0: yutulan hata sayacı + Python tarafı son poz izi (debugPanel)."""
     from core.jarvis_log import swallowed_stats
-    from core import pose_trace, posture
+    from core import bus, modules, pose_trace, posture
 
     return {"swallowed": swallowed_stats(5), "pose_trace": pose_trace.recent(15),
-            "posture": {**posture.snapshot(), "decisions": posture.get_machine().recent(10)}}
+            "posture": {**posture.snapshot(), "decisions": posture.get_machine().recent(10)},
+            "bus": {**bus.stats(), "errors": bus.errors(5)},
+            "modules": modules.all_modules()}
 
 
 # ---- Karakter durumu (pose / ekran / temas) köprüsü ----
