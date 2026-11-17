@@ -2,11 +2,7 @@
 from __future__ import annotations
 
 import re
-import threading
-from collections import deque
 
-_LOCK = threading.Lock()
-_EXTRA_LINES: deque[str] = deque(maxlen=40)
 _TAG_RE = re.compile(r"\[[^\]\n]{1,24}\]")
 _WORD_RE = re.compile(r"[0-9a-zçğıöşü]+")
 
@@ -26,13 +22,10 @@ def _words(text: str) -> set[str]:
 
 
 def note_line(text: str) -> None:
-    t = _clean(text)
-    if not t:
-        return
-    with _LOCK:
-        if _EXTRA_LINES and _norm(_EXTRA_LINES[-1]) == _norm(t):
-            return
-        _EXTRA_LINES.append(t)
+    """Geriye uyum: Lucy cümlesini tek tekrar hafızasına (RepeatGuard) yaz."""
+    from core.mind.repeat_guard import guard
+
+    guard().remember(text, "legacy")
 
 
 def _history_lines(limit: int = 40) -> list[str]:
@@ -54,31 +47,16 @@ def _history_lines(limit: int = 40) -> list[str]:
 
 
 def recent_lines(limit: int = 10) -> list[str]:
-    """Tüm kaynaklardan son N tekil Lucy cümlesi (en eski → en yeni)."""
-    merged: list[str] = []
-    merged.extend(_history_lines(limit * 3))
-    try:
-        from core import inner_monologue
+    """Son N tekil Lucy cümlesi (en eski → en yeni): sohbet geçmişi + RepeatGuard hafızası."""
+    from core.mind.repeat_guard import guard
 
-        merged.extend(inner_monologue.recent_lines(limit * 2))
-    except Exception:
-        pass
-    try:
-        from core import interaction_react
-
-        merged.extend((interaction_react.status() or {}).get("lines") or [])
-    except Exception:
-        pass
-    with _LOCK:
-        merged.extend(list(_EXTRA_LINES))
+    merged = _history_lines(limit * 3) + guard().recent(limit * 3)
     seen: set[str] = set()
     out: list[str] = []
     for raw in merged:
         t = _clean(raw)
-        if not t:
-            continue
         key = _norm(t)
-        if key in seen:
+        if not t or key in seen:
             continue
         seen.add(key)
         out.append(t)
@@ -86,17 +64,10 @@ def recent_lines(limit: int = 10) -> list[str]:
 
 
 def too_similar(text: str, limit: int = 10) -> bool:
-    words = _words(text)
-    if not words:
-        return False
-    for old in recent_lines(limit):
-        old_words = _words(old)
-        if not old_words:
-            continue
-        overlap = len(words & old_words) / max(1, min(len(words), len(old_words)))
-        if overlap >= 0.6:
-            return True
-    return False
+    """Geriye uyum: karar RepeatGuard'da."""
+    from core.mind.repeat_guard import guard
+
+    return not guard().check(text).ok
 
 
 def _activity() -> dict:

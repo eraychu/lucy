@@ -205,8 +205,9 @@ def send_action(action_id: str, params: dict | None = None, source: str = "auto"
         _swallowed()
     _send({"type": "action", "id": str(action_id), "params": params or {}})
     try:
-        from core import self_state
-        self_state.record_action(str(action_id), params or {})
+        # "Yaptım" ancak frontend `action_done` ile doğrulayınca kaydedilir (ActionLedger).
+        from core.mind import actions
+        actions.pending(str(action_id), params or {})
     except Exception:
         _swallowed()
 

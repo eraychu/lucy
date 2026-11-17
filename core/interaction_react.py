@@ -2,11 +2,11 @@
 
 Artık statik replik havuzu YOK. `react()` yalnızca anlık duygu/ifade
 koordinatını döndürür; sesli metin `brain.inner_voice` üzerinden arka planda
-LLM'den üretilir. 7 sn spam kapısı ve son cümle tekrar filtresi buradadır.
+LLM'den üretilir. 7 sn spam kapısı burada; tekrar yasağı core.mind'da (VoiceGate).
 """
 from __future__ import annotations
 
-import re
+
 import threading
 import time
 from collections import deque
@@ -26,8 +26,6 @@ _user_speaking_fn = None
 
 MIN_SPEAK_GAP = 7.0       # sn: aynı/farklı temasta sesli tepki aralığı
 SAME_REGION_GAP = 12.0    # sn: aynı bölgeye tekrar temasta ek koruma
-_SILENT_RE = re.compile(r"\[\s*sess[İIiıi]z\s*\]", re.IGNORECASE)
-_TAG_RE = re.compile(r"\[[^\]\n]{1,24}\]")
 
 
 def _mood_label() -> str:
@@ -96,71 +94,50 @@ def can_speak(kind: str, region: str = "") -> bool:
     return True
 
 
-def _similar(a: str, b: str) -> bool:
-    """Geriye dönük uyum için eski benzerlik yardımcısı (kullanılmıyor)."""
-    wa = {w for w in re.findall(r"[0-9a-zçğıöşü]+", (a or "").lower()) if len(w) > 2}
-    wb = {w for w in re.findall(r"[0-9a-zçğıöşü]+", (b or "").lower()) if len(w) > 2}
-    if not wa or not wb:
-        return False
-    return len(wa & wb) / max(1, min(len(wa), len(wb))) >= 0.6
-
-
 def note_spoken(text: str) -> None:
-    """Dış kaynaklı (watch/inner) konuşmayı da tekrar filtresine ekle."""
-    global _last_spoken_at
-    t = " ".join(str(text or "").split())[:180]
-    if not t:
-        return
-    with _LOCK:
-        _spoken_lines.append(t)
-        _last_spoken_at = time.monotonic()
+    """Geriye uyum: dış kaynaklı konuşmayı tek tekrar hafızasına yaz."""
+    from core import mind
+
+    mind.remember(text, "external")
+
+
+def _generate(kind: str, region: str, intensity: float, avoid: str = "") -> str:
+    if _brain is None:
+        return ""  # brain bağlı değilse statik cümle yok; sus
     try:
-        from core import consciousness
-
-        consciousness.note_line(t)
+        return str(_brain.inner_voice(kind, region, intensity, avoid=avoid) or "")
     except Exception:
-        pass
-
-
-def _produce(kind: str, region: str, intensity: float) -> str:
-    global _last_spoken_at, _last_kind, _last_region
-    if _brain is not None:
-        try:
-            line = _brain.inner_voice(kind, region, intensity)
-        except Exception:
-            line = ""
-    else:
-        # Brain bağlı değilse statik/fallback cümle söyleme; sus.
-        line = ""
-    line = " ".join(_TAG_RE.sub(" ", str(line or "")).split())[:180]
-    if not line or _SILENT_RE.search(line):
         return ""
-    # Tekil bilinç paketi: son 10 cümleye karşı tekrar yasağı.
-    try:
-        from core import consciousness
 
-        if consciousness.too_similar(line, 10):
-            return ""
-    except Exception:
-        pass
+
+def _say(kind: str, region: str, intensity: float, deliver) -> str:
+    """Üret -> tekrar yasağı (gerekirse bir kez yeniden) -> teslim. Hepsi core.mind'da."""
+    global _last_spoken_at, _last_kind, _last_region
+    from core import mind
+
+    spoken: list[str] = []
+
+    def _deliver(text: str):
+        spoken.append(text)
+        if callable(deliver):
+            return deliver(text)
+        return True
+
+    res = mind.say(f"interaction:{kind}", lambda avoid: _generate(kind, region, intensity, avoid), _deliver)
+    if not res.spoken:
+        return ""
     with _LOCK:
-        _spoken_lines.append(line)
+        _spoken_lines.append(res.text)
         _last_spoken_at = time.monotonic()
         _last_kind = str(kind or "").strip().lower()
         _last_region = str(region or "").strip().lower()
-    try:
-        from core import consciousness
-
-        consciousness.note_line(line)
-    except Exception:
-        pass
-    return line
+    return res.text
 
 
 def generate_line(kind: str, region: str = "", intensity: float = 0.5) -> str:
     if not can_speak(kind, region):
         return ""
-    return _produce(kind, region, float(intensity or 0.5))
+    return _say(kind, region, float(intensity or 0.5), None)
 
 
 def spawn_line(kind: str, region: str = "", intensity: float = 0.5, deliver=None) -> bool:
@@ -176,9 +153,7 @@ def spawn_line(kind: str, region: str = "", intensity: float = 0.5, deliver=None
     def _run():
         global _inflight
         try:
-            line = _produce(kind, region, float(intensity or 0.5))
-            if line and callable(deliver):
-                deliver(line)
+            _say(kind, region, float(intensity or 0.5), deliver)
         finally:
             with _INFLIGHT_LOCK:
                 _inflight = False

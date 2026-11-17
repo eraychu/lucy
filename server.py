@@ -686,7 +686,13 @@ async def websocket_endpoint(ws: WebSocket):
                 await _emit_interaction("poke", str(data.get("region") or "?"), 0.6, "ws")
             elif data.get("type") == "action_done":
                 last_state["state"] = "idle"
-                _phone_log.info(f"[AVATAR] aksiyon bitti: {data.get('id')}")
+                try:
+                    from core.mind import actions
+                    confirmed = actions.confirm(str(data.get("id") or ""))
+                except Exception:
+                    confirmed = False
+                    _swallowed()
+                _phone_log.info(f"[AVATAR] aksiyon bitti: {data.get('id')} (doğrulandı={confirmed})")
     finally:
         clients.discard(ws)
         audio_clients.discard(ws)

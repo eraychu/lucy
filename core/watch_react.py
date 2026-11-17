@@ -211,38 +211,36 @@ def maybe_react(scene: str, prev: str = "", diff: float = 0.0, media: str = "",
         "değişim önemsiz) SADECE [SESSIZ] yaz; boş laf kalabalığı yapma."
         + (f" Şu son yorumlarını TEKRAR ETME: {recent}" if recent else "")
     )
-    raw_line = ""
-    try:
-        from core.live_voice import generate_live_reaction
-        raw_line = (generate_live_reaction(context, fallback="") or "").strip()
-    except Exception as exc:
-        log.warning(f"yorum üretilemedi: {exc}")
-    # [SESSIZ] sözleşmesi: model konuşmaya değmez dediyse hiç konuşma.
-    if _SILENT_RE.search(raw_line):
-        _state["skipped"] = "silent_tag"
-        _state["silent"] = int(_state.get("silent") or 0) + 1
-        _note_scene(scene)
-        return None
-    line = " ".join(_TAG_RE.sub(" ", raw_line).split())[:180]
-    if len(_words(line)) < 2:
-        _state["skipped"] = "empty_line"
-        _note_scene(scene)
-        return None
-    if any(_similar(line, old) for old in list(_state.get("lines") or [])) or (
-            _state.get("last_line") and _similar(line, _state["last_line"])):
-        _state["skipped"] = "repeat_line"
-        _note_scene(scene)
-        return None
+    from core import mind
 
-    ok = False
-    try:
-        ok = bool(handler(line))
-    except Exception as exc:
-        log.warning(f"yorum konuşulamadı: {exc}")
-    if not ok:
-        _state["skipped"] = "not_spoken"
+    def _produce(avoid: str) -> str:
+        try:
+            from core.live_voice import generate_live_reaction
+            ctx = context + (f" {avoid}." if avoid else "")
+            raw = (generate_live_reaction(ctx, fallback="") or "").strip()
+        except Exception as exc:
+            log.warning(f"yorum üretilemedi: {exc}")
+            return ""
+        line = " ".join(_TAG_RE.sub(" ", raw).split())[:180]
+        if not _SILENT_RE.search(raw) and len(_words(line)) < 2:
+            return ""
+        return raw
+
+    def _deliver(line: str) -> bool:
+        try:
+            return bool(handler(line))
+        except Exception as exc:
+            log.warning(f"yorum konuşulamadı: {exc}")
+            return False
+
+    res = mind.say("watch", _produce, _deliver)
+    if not res.spoken:
+        if res.reason == "sessiz/boş":
+            _state["silent"] = int(_state.get("silent") or 0) + 1
+        _state["skipped"] = res.reason or "not_spoken"
         _note_scene(scene)
         return None
+    line = res.text
 
     _note_scene(scene)
     with _lock:

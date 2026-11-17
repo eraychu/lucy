@@ -1766,7 +1766,7 @@ class Jarvis:
         return consciousness.inner_voice_context(kind, region, intensity, extra)
 
     def inner_voice(self, kind: str, region: str = "", intensity: float = 0.5,
-                    extra: str = "") -> str:
+                    extra: str = "", avoid: str = "") -> str:
         """Fiziksel temas / spontan an için LLM'den tek kısa iç ses cümlesi üret.
 
         Statik replik YOK. LLM yoksa/başarısızsa boş döner; çağıran susar.
@@ -1774,7 +1774,8 @@ class Jarvis:
         if not self._voice_lock.acquire(blocking=False):
             return ""
         try:
-            system, user = self._voice_context(kind, region, intensity, extra)
+            system, user = self._voice_context(kind, region, intensity,
+                                               " ".join(x for x in (extra, avoid) if x).strip())
             from core.llm_gateway import create
             resp = create(
                 "live",
@@ -1800,18 +1801,8 @@ class Jarvis:
         line = " ".join(str(raw).strip().strip('"“”').split())[:180]
         if not line:
             return ""
-        words = {w for w in re.findall(r"[0-9a-zçğıöşü]+", line.lower()) if len(w) > 2}
-        for old in list(self._voice_recent)[-8:]:
-            old_words = {w for w in re.findall(r"[0-9a-zçğıöşü]+", old.lower()) if len(w) > 2}
-            if words and old_words and len(words & old_words) / max(1, min(len(words), len(old_words))) >= 0.6:
-                return ""
+        # Tekrar kararı + hafızaya yazma tek yerde: core.mind (VoiceGate/RepeatGuard).
         self._voice_recent.append(line)
-        try:
-            from core import consciousness
-
-            consciousness.note_line(line)
-        except Exception:
-            pass
         return line
 
     def ask(
@@ -2419,6 +2410,11 @@ class Jarvis:
             except Exception:
                 _swallowed()
         save_message("assistant", answer)
+        try:
+            from core import mind
+            mind.remember(answer, "chat")
+        except Exception:
+            _swallowed()
         _emit_task_done(self, answer, tools=tool_call_count)
         return answer
 

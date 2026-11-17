@@ -202,33 +202,25 @@ def tick() -> str:
         return ""
     with _lock:
         _state["screen_dirty"] = False
-    try:
-        text = brain.inner_voice("spontaneous", extra=_context())
-    except Exception:
-        text = ""
-    if not text:
-        _state["skipped"] = "empty"
-        return ""
-    with _lock:
-        if any(text[:60].casefold() == old[:60].casefold() for old in _state["lines"]):
-            _state["skipped"] = "repeat"
+    from core import bus, mind
+
+    def _produce(avoid: str) -> str:
+        try:
+            return brain.inner_voice("spontaneous", extra=_context(), avoid=avoid)
+        except Exception:
             return ""
-    try:
-        speaker.speak(text, block=False, interrupt=False)
-    except Exception:
-        _state["skipped"] = "speak_failed"
+
+    def _deliver(line: str) -> bool:
+        speaker.speak(line, block=False, interrupt=False)
+        return True
+
+    res = mind.say("inner_monologue", _produce, _deliver)
+    if not res.spoken:
+        _state["skipped"] = res.reason or "empty"
         return ""
+    text = res.text
     note_lucy_spoke(text)
-    try:
-        from core import interaction_react
-        interaction_react.note_spoken(text)
-    except Exception:
-        pass
-    try:
-        from core import watch_react
-        watch_react.set_chat_active(True, hold_sec=10)
-    except Exception:
-        pass
+    bus.publish(bus.CHAT_ACTIVE, hold_sec=10)
     try:
         import jarvis_bridge
         jarvis_bridge.send_chat("assistant", text)

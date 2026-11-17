@@ -418,7 +418,7 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
   async function playActionClip(id) {
     const key = ACTION_CLIPS[id];
     const url = key && CLIPS[key];
-    if (!useClips || !url || !movement) { behavior.trigger(id, {}); return; }
+    if (!useClips || !url || !movement) { behavior.trigger(id, {}); sendActionDone(id); return; }
     try {
       clientLog('info', 'anim', 'aksiyon: ' + id + ' -> ' + url);
       applyState('acting');
@@ -458,6 +458,11 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
     }
     if (ACTION_CLIPS[id]) { playActionClip(id); return; }
     behavior.trigger(id, params);
+    sendActionDone(id);
+  }
+
+  function sendActionDone(id) {
+    try { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'action_done', id })); } catch { /* yoksay */ }
   }
 
   function handle(d) {

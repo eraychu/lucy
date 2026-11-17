@@ -2,18 +2,13 @@
 
 - Sesli komutları aksiyona çevirir (git/dön/takla/zıpla/dans/otur/selam...).
 - Duygu boru hattı: cümle duygusu + kalıcı ruh hali → tek duygu (avatar + ses).
-- Tek konuşma kapısı: proaktif yorumların çift/tekrar olmasını engeller.
+- Proaktif konuşma kapısı artık core.mind (VoiceGate + RepeatGuard).
 
 Aksiyonlar frontend'deki behavior.js tarafından oynatılır; bu modül yalnızca
 komutu tanır, kısa bir "farkındalık" cümlesi üretir ve aksiyon kimliğini döndürür.
 """
-import random
 import re
-import threading
-import time
-from collections import deque
 
-_LOCK = threading.Lock()
 
 
 def _norm(text):
@@ -65,43 +60,7 @@ def current_emotion(text):
     return emo
 
 
-# --- Tek konuşma kapısı (proaktif yorumlar için) ---
-_state = {"last": 0.0, "last_line": "", "lines": deque(maxlen=6), "class_until": {}}
-_MIN_GAP = 20.0
-
-
-def _words(s):
-    return {w for w in re.findall(r"[0-9a-zçğıöşü]+", (s or "").lower()) if len(w) > 2}
-
-
-def _similar(a, b):
-    wa, wb = _words(a), _words(b)
-    if not wa or not wb:
-        return False
-    return len(wa & wb) / max(1, min(len(wa), len(wb))) >= 0.6
-
-
-def propose_speech(intent_class, text, min_gap=_MIN_GAP):
-    """Proaktif yorumu tek kapıdan geçirir. Uygunsa True (konuşulabilir) döner.
-
-    Aynı niyet sınıfından (ör. "soru") 60 sn içinde ikinci yorum geçmez; bu,
-    arka arkaya iki "ne yapıyorsun?" sorusunu yapısal olarak engeller.
-    """
-    now = time.monotonic()
-    with _LOCK:
-        if now - _state["last"] < min_gap:
-            return False
-        if now < _state["class_until"].get(intent_class, 0.0):
-            return False
-        if _state["last_line"] and _similar(text, _state["last_line"]):
-            return False
-        if any(_similar(text, old) for old in _state["lines"]):
-            return False
-        _state["last"] = now
-        _state["last_line"] = text
-        _state["lines"].append(text)
-        _state["class_until"][intent_class] = now + 60.0
-        return True
+# Proaktif konuşma kapısı ve tekrar yasağı: core.mind (VoiceGate + RepeatGuard).
 
 
 # ---------- LLM direktifleri: [anim: el_salla, ifade: mutlu] ----------

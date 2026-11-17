@@ -1,0 +1,77 @@
+"""ActionLedger — Lucy "yaptım" diyebileceği eylemleri yalnız DOĞRULANINCA kaydeder.
+
+Eskiden `send_action` aksiyonu gönderir göndermez `self_state`'e "yapıldı"
+yazıyordu; frontend klibi oynatamasa bile Lucy "el salladım" diyebiliyordu.
+Şimdi:
+  pending(id)  -> gönderildi, henüz yapılmadı
+  confirm(id)  -> frontend `action_done` gönderdi -> self_state.record_action
+  süresi dolan bekleyenler "doğrulanmadı" olarak düşer, kaydedilmez.
+"""
+from __future__ import annotations
+
+import threading
+import time
+from collections import deque
+
+PENDING_TTL_SEC = 20.0
+
+_LOCK = threading.Lock()
+_pending: dict[str, deque] = {}
+_done: deque[dict] = deque(maxlen=30)
+_expired: deque[dict] = deque(maxlen=30)
+
+
+def pending(action_id: str, params: dict | None = None) -> None:
+    aid = str(action_id or "").strip()
+    if not aid:
+        return
+    with _LOCK:
+        _expire()
+        _pending.setdefault(aid, deque()).append({"id": aid, "params": params or {}, "ts": time.time()})
+
+
+def confirm(action_id: str) -> bool:
+    """Frontend aksiyonu bitirdi. Bekleyen varsa kaydet ve True döndür."""
+    aid = str(action_id or "").strip()
+    with _LOCK:
+        _expire()
+        q = _pending.get(aid)
+        if not q:
+            return False
+        item = q.popleft()
+        if not q:
+            _pending.pop(aid, None)
+        item["done_at"] = time.time()
+        _done.append(item)
+    try:
+        from core import self_state
+
+        self_state.record_action(aid, item.get("params") or {})
+    except Exception:
+        pass
+    return True
+
+
+def _expire() -> None:
+    now = time.time()
+    for aid in list(_pending):
+        q = _pending[aid]
+        while q and now - q[0]["ts"] > PENDING_TTL_SEC:
+            _expired.append(q.popleft())
+        if not q:
+            _pending.pop(aid, None)
+
+
+def snapshot() -> dict:
+    with _LOCK:
+        _expire()
+        return {"pending": [i["id"] for q in _pending.values() for i in q],
+                "done": [i["id"] for i in list(_done)[-8:]],
+                "unconfirmed": [i["id"] for i in list(_expired)[-8:]]}
+
+
+def reset() -> None:
+    with _LOCK:
+        _pending.clear()
+        _done.clear()
+        _expired.clear()
