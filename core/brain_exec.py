@@ -490,6 +490,9 @@ class ToolExecutorMixin:
         if name == "delete_file":
             from tools.local import delete_file
             return delete_file(str(arguments.get("path", "")))
+        if name == "restore_file":
+            from tools.local import restore_file
+            return restore_file(str(arguments.get("name") or arguments.get("path") or ""))
         if name == "close_app":
             from tools.close_app import close_app
             return close_app(str(arguments.get("target", "")), bool(arguments.get("force", False)))

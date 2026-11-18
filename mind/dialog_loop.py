@@ -986,7 +986,10 @@ def run_voice_mode(jarvis):
                 reply = listener.listen_once(timeout=12, silence_duration=0.95, smart_endpoint=False)
                 print(f"ERAY (ONAY) > {reply}")
                 if approval.parse(reply or ""):
-                    speak_live_event(speaker, "Eray kritik işleme onay verdi, devam ediyorsun.", "Tamam, yapıyorum.")
+                    # Canlı test 3b: burada "İşlem tamam... sorunsuz ilerliyor" uyduruluyordu — iş daha başlamamıştı.
+                    speak_live_event(speaker, "Eray onay verdi. İşi ŞİMDİ başlatıyorsun; sonuç henüz yok. Bittiğini, "
+                                              "tamamlandığını ya da sorunsuz olduğunu söyleme; yalnız başladığını belli "
+                                              "eden çok kısa bir söz.", "", forbid_done=True)
                     box["approved"] = True
                 else:
                     speak_live_event(speaker, "Eray kritik işlemi iptal etti, vazgeçtin.", "İptal ettim.")

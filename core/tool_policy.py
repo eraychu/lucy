@@ -46,6 +46,15 @@ _RULES = [
         "göremiyorsan bunu söyle.",
     ),
     (
+        # Geri getirme: geri dönüşüm kutusundan özgün yerine (R1). Canlı test 3b: araç yoktu, PowerShell COM yazılıp
+        # iki kez onay soruluyordu. "sil" kuralından ÖNCE: "geri getir" cümlesinde "sildiğin" geçebilir.
+        "restore_file",
+        re.compile(r"geri\s+(getir|al|yükle|yukle|koy)|çöpten|copten|geri\s+dönüşüm\w*\s+kutusundan", re.I),
+        {"restore_file", "list_dir"},
+        "Geri getirmek için `restore_file` kullan (ad yeter; özgün yerine döner, doğrular). Birden fazla eşleşme ya da "
+        "BULUNAMADI dönerse tahmin etme, Eray'a sor.",
+    ),
+    (
         # Silme: geri dönüşüm kutusuna taşıyan, doğrulayan araç (ADR-036 R1). Eskiden silme istekleri araçsız
         # sohbete düşüyor, Lucy "sildim" diye uyduruyordu (canlı test 3, 2026-11-18).
         "delete_file",

@@ -201,6 +201,77 @@ def _similar_names(target: Path, n: int = 4) -> list[str]:
     return out[:n]
 
 
+_RESTORE_PS = r"""
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$want = $env:LUCY_RESTORE_NAME
+$sh = New-Object -ComObject Shell.Application
+$rb = $sh.Namespace(10)
+$all = @($rb.Items())
+$hits = @()
+foreach ($it in $all) {
+  $name = $rb.GetDetailsOf($it, 0)
+  $orig = $rb.GetDetailsOf($it, 1)
+  $ext = [System.IO.Path]::GetExtension($it.Path)
+  $full = if ($ext -and -not $name.ToLower().EndsWith($ext.ToLower())) { $name + $ext } else { $name }
+  if ($full -like "*$want*" -or $name -like "*$want*") { $hits += [pscustomobject]@{name=$full; orig=$orig; item=$it} }
+}
+$exact = @($hits | Where-Object { $_.name -ieq $want })
+if ($exact.Count -eq 1) { $hits = $exact }
+if ($hits.Count -eq 0) {
+  Write-Output ("YOK::" + (($all | Select-Object -First 12 | ForEach-Object { $rb.GetDetailsOf($_, 0) }) -join ' | '))
+  exit 0
+}
+if ($hits.Count -gt 1) {
+  Write-Output ("COK::" + (($hits | Select-Object -First 8 | ForEach-Object { $_.name + ' (' + $_.orig + ')' }) -join ' | '))
+  exit 0
+}
+$h = $hits[0]
+$dest = $sh.Namespace($h.orig)
+if ($null -eq $dest) { Write-Output ("HEDEF::" + $h.orig); exit 0 }
+$dest.MoveHere($h.item, 16)
+$path = Join-Path $h.orig $h.name
+for ($i = 0; $i -lt 20 -and -not (Test-Path -LiteralPath $path); $i++) { Start-Sleep -Milliseconds 150 }
+Write-Output ("TAMAM::" + $path + "::" + (Test-Path -LiteralPath $path))
+"""
+
+
+def restore_file(name: str) -> str:
+    """Geri Dönüşüm Kutusu'ndaki öğeyi ÖZGÜN yerine geri getirir (geri alınabilir → R1, onaysız) ve doğrular.
+
+    Canlı test 3b (2026-11-19): "geri getirir misin" için araç yoktu; Lucy PowerShell COM komutu yazdı, onay sorusu
+    komutu okudu, iki kez onay istedi. Ad (yol değil) ile çalışır; birden fazla eşleşmede tahmin etmez, sorar.
+    """
+    if sys.platform != "win32":
+        return "HATA: Geri Dönüşüm Kutusu yalnız Windows'ta."
+    want = re.split(r"[\\/]", str(name or "").strip().strip('"'))[-1]
+    if not want:
+        return "HATA: geri getirilecek öğenin adını ver (ör. 'api.txt')."
+    env = dict(os.environ, LUCY_RESTORE_NAME=want)   # ad komut metnine gömülmez (enjeksiyon yok)
+    try:
+        res = subprocess.run(["powershell", "-NoProfile", "-Command", _RESTORE_PS], capture_output=True, text=True,
+                             encoding="utf-8", errors="replace", timeout=40, env=env)
+    except subprocess.TimeoutExpired:
+        return "ZAMAN AŞIMI: geri getirme 40 sn içinde bitmedi."
+    except OSError as exc:
+        return f"GERİ GETİRME HATASI: {exc}"
+    line = next((ln for ln in reversed((res.stdout or "").splitlines()) if "::" in ln), "")
+    kind, _, rest = line.partition("::")
+    if kind == "YOK":
+        return (f"BULUNAMADI: Geri Dönüşüm Kutusu'nda '{want}' yok. İçindekilerden bazıları: {rest or '(boş)'}. "
+                "Tahminle başka öğe getirme; Eray'a sor.")
+    if kind == "COK":
+        return f"DOĞRULANAMADI: '{want}' ile birden fazla öğe eşleşti: {rest}. Hangisi olduğunu Eray'a sor."
+    if kind == "HEDEF":
+        return f"HATA: öğenin özgün klasörü artık yok ({rest}); nereye konacağını Eray'a sor."
+    if kind == "TAMAM":
+        path, _, ok = rest.rpartition("::")
+        if ok.strip().lower() == "true":
+            return f"GERİ GETİRİLDİ (doğrulandı): {path}"
+        return f"DOĞRULANAMADI: {path} yerinde görünmüyor. 'Geri getirdim' deme."
+    err = (res.stderr or "").strip().splitlines()[:1]
+    return f"GERİ GETİRME HATASI: {err[0] if err else 'beklenmeyen çıktı'}"
+
+
 def delete_file(path: str) -> str:
     """Dosya/klasörü GERİ DÖNÜŞÜM KUTUSU'na taşır (geri alınabilir → R1, ADR-036) ve doğrular.
 

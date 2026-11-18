@@ -146,7 +146,24 @@ def warmup_live_buffers():
             _INFLIGHT.add(idx)
         threading.Thread(target=_batch_fill_group, args=(idx,), daemon=True).start()
 
-def generate_live_reaction(event_context: str, fallback: str = "", cache_key: str = "") -> str:
+_DONE_CLAIM_RE = re.compile(r"(bitti|tamamland|sorunsuz|hallett|işlem tamam|yaptım|oldu\b|gitti\b|sildim|getirdim)",
+                            re.IGNORECASE)
+
+
+def claims_done(line: str) -> bool:
+    """Cümle işin BİTTİĞİNİ iddia ediyor mu? (Onaydan hemen sonra "İşlem tamam... sorunsuz ilerliyor" uydurması —
+    canlı test 3b, 2026-11-19: iş daha başlamamıştı.)"""
+    from core.mind.claims import claims_action
+
+    return bool(claims_action(line)) or bool(_DONE_CLAIM_RE.search(str(line or "").replace("İ", "i")))
+
+
+def generate_live_reaction(event_context: str, fallback: str = "", cache_key: str = "",
+                           forbid_done: bool = False) -> str:
+    """forbid_done=True: iş henüz bitmemişken üretilen "bitti/sorunsuz" cümlesi söylenmez (hazır replik de yok → sus)."""
+    if forbid_done:
+        line = _call_single(event_context)
+        return "" if (not line or _SILENT_RE.search(line) or claims_done(line)) else line
     if cache_key:
         need_refill = False
         line = ""
@@ -174,15 +191,16 @@ def generate_live_reaction(event_context: str, fallback: str = "", cache_key: st
     return line
 
 def speak_live_event(speaker, event_context: str, fallback: str = "", block: bool = False,
-                     cache_key: str = "", interrupt: bool = True):
+                     cache_key: str = "", interrupt: bool = True, forbid_done: bool = False):
     """Kısa canlı tepki üretip konuşturur.
 
     interrupt=False: izleme/arka plan tepkisi mevcut konuşmayı bölmez (düşer).
+    forbid_done=True: iş henüz sürerken "bitti" iddiası söylenmez.
     """
     def _run():
         get_epoch = getattr(speaker, "get_epoch", None)
         epoch = get_epoch() if callable(get_epoch) else None
-        line = generate_live_reaction(event_context, fallback=fallback, cache_key=cache_key)
+        line = generate_live_reaction(event_context, fallback=fallback, cache_key=cache_key, forbid_done=forbid_done)
         if not line:
             return  # [SESSIZ]: konuşmaya değer bir şey yok
         # Cümle LLM'den gelene kadar araya giren bir susturma/başka konuşma olduysa bayat say.

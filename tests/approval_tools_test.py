@@ -32,7 +32,9 @@ def test_parser():
                "evet ama yapma", "tamam hayır", "", "hmm", "ne?", "bilmiyorum"):
         check(not A.parse(no), f"ret/belirsiz: {no!r}")
     q = A.question("run_powershell", {"command": "Remove-Item C:/x.txt"})
-    check("PowerShell" in q and "run_powershell" in q and "Remove-Item" in q, f"soru araç + etki + hedef: {q}")
+    # Canlı test 3b: soru ham komutu/tam yolu okuyordu ("saçma şeyler"). Araç İNSAN dilinde + etki + hedefin adı.
+    check("PowerShell" in q and "KALICI" in q and "x.txt" in q, f"soru araç + etki + hedef: {q}")
+    check("Remove-Item" not in q and "run_powershell" not in q and "C:/" not in q, f"ham komut/yol okunmaz: {q}")
     src = (ROOT / "mind" / "dialog_loop.py").read_text(encoding="utf-8")
     check('("evet", "onayla", "tamam", "olur", "yap", "devam")' not in src
           and '("evet", "onayla", "tamam", "olur", "yap")' not in src, "eski alt dize ayrıştırıcı kalmadı")

@@ -119,6 +119,23 @@ BUILTIN_TOOL_DEFINITIONS = [
     {
         "type": "function",
         "function": {
+            "name": "restore_file",
+            "description": "Geri Dönüşüm Kutusu'ndaki dosya/klasörü ÖZGÜN yerine geri getirir (geri alınabilir, onaysız) ve "
+                           "gerçekten döndüğünü doğrular. 'Geri getir / geri al / geri yükle' istekleri için HER ZAMAN bunu "
+                           "kullan; run_powershell ile Shell.Application YAZMA. Ad yeter (ör. 'api.txt'). Birden fazla "
+                           "eşleşme ya da 'BULUNAMADI' dönerse tahmin etme, Eray'a sor.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string", "description": "Geri getirilecek öğenin adı (ör. 'api.txt')."}
+                },
+                "required": ["name"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "close_app",
             "description": "Bir uygulamayı ya da pencereyi (Opera, Chrome, Spotify, Not Defteri, oyun vb.) NAZİKÇE kapatır ve "
                            "gerçekten kapandığını doğrular. Pencere/uygulama kapatmak için HER ZAMAN bunu kullan; "
