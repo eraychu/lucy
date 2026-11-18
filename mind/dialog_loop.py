@@ -239,9 +239,10 @@ def _drain_bg_events(jarvis, speaker=None, listener=None):
             tid, title, tool_name, arguments, ev, box = req
             print(f"\n[ARKA PLAN ONAYI - {tid} ({title})] Araç: {tool_name} | {arguments}")
             if speaker is not None and listener is not None:
-                speaker.speak(f"Eray, arka plandaki {title} görevi için {tool_name} onayı gerekiyor. Onaylıyor musun?", block=True)
+                from mind import approval
+                speaker.speak(f"Arka plandaki {title} görevi için. " + approval.question(tool_name, arguments), block=True)
                 rep = listener.listen_once(timeout=12, silence_duration=0.95, smart_endpoint=False) or ""
-                box["approved"] = any(w in _norm(rep) for w in ("evet", "onayla", "tamam", "olur", "yap"))
+                box["approved"] = approval.parse(rep)   # ret sözcüğü kazanır; boş/zaman aşımı = ret
             else:
                 ans = input("Onaylıyor musun? (e/H): ").strip().lower()
                 box["approved"] = ans in ("e", "evet", "y", "yes")
@@ -979,15 +980,12 @@ def run_voice_mode(jarvis):
                 tool_name, arguments, resp_event, box = approval_q.get_nowait()
                 approval_pending.clear()
                 print(f"\n[SESLİ KRİTİK ONAY] Araç: {tool_name} | {arguments}")
-                speaker.speak_cached(
-                    "approval_ask",
-                    "Dikkat, bu işlem bir dosyayı veya sistemi değiştirebilir. Onaylıyor musun?",
-                    block=True,
-                )
+                from mind import approval
+                # G-SEC (a): soru aracın adını ve etkisini söyler; ret sözcüğü kazanır; zaman aşımı = ret.
+                speaker.speak(approval.question(tool_name, arguments), block=True)
                 reply = listener.listen_once(timeout=12, silence_duration=0.95, smart_endpoint=False)
                 print(f"ERAY (ONAY) > {reply}")
-                norm_r = _norm(reply or "")
-                if any(w in norm_r for w in ("evet", "onayla", "tamam", "olur", "yap", "devam")):
+                if approval.parse(reply or ""):
                     speak_live_event(speaker, "Eray kritik işleme onay verdi, devam ediyorsun.", "Tamam, yapıyorum.")
                     box["approved"] = True
                 else:

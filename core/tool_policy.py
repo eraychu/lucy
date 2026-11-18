@@ -29,6 +29,17 @@ _SIMPLE_MAX = 110
 # (id, desen, izinli araçlar, ipucu)
 _RULES = [
     (
+        # ADR-030: pencere/uygulama kapatma R1 → close_app (onaysız + doğrulamalı). run_powershell
+        # Stop-Process'e düşerse onay istiyordu ("Operayı kapatır mısın?" → onay, 2026-11-18).
+        "close_app",
+        # "sekme" geçen istek bu kurala girmez: close_app TÜM tarayıcıyı kapatır.
+        re.compile(r"^(?!.*sekme)(?!.*tab).*?(?<![a-zçğıöşü])(kapat|kapa|sonland[ıi]r|[çc][ıi]k[ıi][şs] yap)",
+                   re.I | re.S),
+        {"close_app", "browser_close", "media_control"},
+        "Uygulama/pencere kapatmak için `close_app` kullan (run_powershell Stop-Process DEĞİL). "
+        "Sonuç 'DOĞRULANAMADI' ise 'kapattım' deme.",
+    ),
+    (
         "youtube_latest",
         re.compile(r"(?:(son|en\s+son|yeni)\s+(video|yay[ıi]n|vlog))", re.I),
         {"open_youtube_latest", "watch_context", "media_control"},

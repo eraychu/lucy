@@ -101,6 +101,24 @@ BUILTIN_TOOL_DEFINITIONS = [
     {
         "type": "function",
         "function": {
+            "name": "close_app",
+            "description": "Bir uygulamayı ya da pencereyi (Opera, Chrome, Spotify, Not Defteri, oyun vb.) NAZİKÇE kapatır ve "
+                           "gerçekten kapandığını doğrular. Pencere/uygulama kapatmak için HER ZAMAN bunu kullan; "
+                           "run_powershell ile Stop-Process/taskkill YAZMA. TEK SEKME kapatmak için KULLANMA (tüm tarayıcı kapanır). "
+                           "Sonuç 'DOĞRULANAMADI' ise 'kapattım' deme.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "target": {"type": "string", "description": "Uygulama adı ya da pencere başlığından bir parça (ör. 'opera', 'spotify', 'Not Defteri')."},
+                    "force": {"type": "boolean", "description": "Nazik kapatma işe yaramazsa zorlamasız taskkill dene (yalnız Eray açıkça isterse)."}
+                },
+                "required": ["target"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "list_dir",
             "description": "Belirtilen klasördeki dosya ve alt klasörleri listeler (ör: '.', 'Desktop', 'C:/Users/Eraychu').",
             "parameters": {

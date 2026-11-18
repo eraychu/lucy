@@ -486,6 +486,9 @@ class ToolExecutorMixin:
                 str(arguments.get("old_text", "")),
                 str(arguments.get("new_text", "")),
             )
+        if name == "close_app":
+            from tools.close_app import close_app
+            return close_app(str(arguments.get("target", "")), bool(arguments.get("force", False)))
         if name == "open_target":
             return open_target(str(arguments.get("target", "")), str(arguments.get("browser", "")))
         if name == "open_youtube_latest":

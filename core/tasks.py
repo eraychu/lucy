@@ -4,6 +4,8 @@ import threading
 import time
 from typing import Callable, Optional
 
+APPROVAL_TIMEOUT_SEC = 120.0  # arka plan onayı cevapsız kalırsa RET (ADR-013 ölçüt a)
+
 
 @dataclass
 class TaskRecord:
@@ -53,9 +55,9 @@ class BackgroundTaskManager:
             ev = threading.Event()
             box = {"approved": False}
             self._approvals.put((rec.id, rec.title, tool_name, arguments, ev, box))
-            ev.wait()
+            answered = ev.wait(timeout=APPROVAL_TIMEOUT_SEC)   # G-SEC (a): zaman aşımı = ret
             rec.status = prev_status
-            return box["approved"]
+            return bool(answered and box["approved"])
 
         def _worker():
             try:

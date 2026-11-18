@@ -59,7 +59,7 @@ def _is_esc_pressed():
 
 _REPEAT_GUARD_TOOLS = {
     "screen_click", "click", "tap", "press", "type", "smooth_drag", "drag",
-    "media_control", "open_target", "open_youtube_latest",
+    "media_control", "open_target", "open_youtube_latest", "close_app",
     "browser_click", "browser_type",
 }
 
