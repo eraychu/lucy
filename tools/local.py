@@ -366,7 +366,15 @@ def clipboard_get() -> str:
             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5,
         )
         out = (res.stdout or "").strip()
-        return out if out else "[Pano boş]"
+        if not out:
+            return "[Pano boş]"
+        from core import secret_filter
+
+        # G-SEC (c): gizli bilgi bulut LLM'e gitmez; Eray'a türü söylenir, içerik okunmaz.
+        kind = secret_filter.classify(out)
+        if kind:
+            return f"[Panoda gizli bilgi var ({kind}); güvenlik nedeniyle içeriğini okumuyorum]"
+        return secret_filter.redact(out)
     except Exception as exc:
         return f"PANO OKUMA HATASI: {exc}"
 

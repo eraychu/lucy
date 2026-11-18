@@ -43,6 +43,28 @@ def _save_clip_db(kind: str, content: str):
         _swallowed()
 
 
+def _sensitive_window() -> bool:
+    """Parola yöneticisi / banka / giriş penceresi öndeyken pano OKUNMAZ (G-SEC c)."""
+    try:
+        from core.brain_policy import SENSITIVE_WINDOW_KEYWORDS
+        from tools.window_state import foreground_title
+
+        title = (foreground_title() or "").casefold()
+        return any(k in title for k in SENSITIVE_WINDOW_KEYWORDS)
+    except ImportError:
+        return False
+
+
+def screen_clip(cur: str) -> tuple[str, str]:
+    """(kaydedilecek metin, gizli türü). Gizliyse metin boş döner: DB'ye ve RAM'e GİRMEZ (G-SEC c)."""
+    from core import secret_filter
+
+    kind = secret_filter.classify(cur)
+    if kind and len(cur.strip()) <= 160:
+        return "", kind             # kısa pano = büyük ihtimalle yalnız gizli bilginin kendisi
+    return secret_filter.redact(cur), ""   # uzun metin (log vb.): gizliler sansürlenerek saklanır
+
+
 def get_latest_clipboard_event() -> dict:
     return dict(_LATEST_CLIP_EVENT)
 
@@ -71,6 +93,14 @@ def start_clipboard_watcher(on_actionable_clip: Optional[Callable[[str, str, str
                 cur = pyperclip.paste() or ""
                 if cur and cur != last_seen:
                     last_seen = cur
+                    if _sensitive_window():
+                        continue
+                    cur, secret = screen_clip(cur)
+                    if secret:
+                        # İçerik değil, yalnız TÜR loglanır.
+                        from core.system_log import system_log
+                        system_log("info", "clipboard", f"gizli bilgi ({secret}) kaydedilmedi", echo_console=False)
+                        continue
                     kind = classify_clipboard(cur)
                     _save_clip_db(kind, cur)
                     if kind in ("url", "error", "long_text"):
