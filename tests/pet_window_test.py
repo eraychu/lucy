@@ -260,6 +260,34 @@ def main() -> int:
               any("setMotion(0," in c for c in pet.js), f"{pet.js[-2:]}")
         check("iniş: tabana oturdu", pet.y() == pet._bottom_y(), f"y={pet.y()} bottom={pet._bottom_y()}")
 
+        # 10b) Havada yakalama (canlı test 2026-11-18): düşerken tutulan Lucy, fare hiç
+        # kıpırdamasa da yerinde kalmalı; eskiden _dropping açık kalıp yerçekimi sürüyordu.
+        pet.pos = (1000, 100)
+        pet._dropping = True
+        pet._drop_vy = 300.0
+        pet._drop_vx = 200.0
+        _tick(pet, pump, clock, frames=6)
+        check("havada: önce düşüyor", pet._dropping and pet.y() > 100, f"y={pet.y()}")
+        pet._sitting = None
+        pet._press_global = None
+        pet._probe_grab_region = lambda _pt: None
+        pet._leave_ledge = lambda _why: None
+        caught_at = pet.pos
+        _bind(pet, "_begin_grab")(types.SimpleNamespace(x=lambda: 1150, y=lambda: 400), clock.t, mid_air=True)
+        pet._dragging = True
+        check("havada: düşüş durdu", not pet._dropping and pet._drop_vy == 0.0 and pet.pose == "grabbed",
+              f"dropping={pet._dropping} vy={pet._drop_vy} pose={pet.pose}")
+        _tick(pet, pump, clock, frames=60)   # 1 sn, fare HİÇ kıpırdamıyor
+        check("havada: elde kalır (kaymaz)", pet.pos == caught_at, f"{caught_at} -> {pet.pos}")
+        pet._dropping = True                   # yarış: tutulurken düşme bayrağı yeniden açılsa bile
+        pet._drop_vy = 500.0
+        _tick(pet, pump, clock, frames=10)
+        check("havada: tutarken yerçekimi yok", pet.pos == caught_at and not pet._dropping, f"{pet.pos}")
+        pet._dragging = False
+        touch_src = (ROOT / "body" / "touch.py").read_text(encoding="utf-8")
+        check("havada: basınca hemen yakalar",
+              'self._begin_grab(self._press_global, self._press_t, mid_air=True)' in touch_src)
+
         # 11) Derinlik yükseklik eşlemesi + taban sabitliği
         for d, expect in ((0.86, 387), (1.0, 450), (1.22, 549)):
             h = pp.window_height(d, 450)

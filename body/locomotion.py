@@ -133,6 +133,11 @@ class LocomotionMixin:
             if cur_dir:
                 self._last_drag_dir = cur_dir
 
+        if self._dropping and self._dragging:
+            # Emniyet: elde tutulan Lucy'ye yerçekimi UYGULANMAZ (tutma düşüşü bitirir).
+            self._dropping = False
+            self._drop_vx = 0.0
+            self._drop_vy = 0.0
         if self._dropping:
             self._drop_vy += DROP_GRAVITY * dt
             nx = self.x() + int(self._drop_vx * dt)

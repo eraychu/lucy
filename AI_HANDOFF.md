@@ -36,6 +36,14 @@ Bulunan sorunlar ve çözümleri, her biri AYRI commit:
 | `e913546` (B) | "Operayı kapatır mısın", "sekmesini kapatır mısın" çalışmadı; "kapatıyorum" dedi; Opera'yı adı sandı | `fast_lane._CMD_WORD_RE` yalnız çıplak kökü (`kapat`) yakalıyordu → kibar istek ≤72 karakter "chat" → araçsız tur → uydurma | Kök + kibar istek ekleri (`-ır mısın`, `-ar mısın`, `-abilir`, `-sana`, `-ıver`, `kaydeder`). `-ın/-in` bilerek yok ("yazın" = mevsim). Eval'de yeni çevrimdışı `lane` paketi (17 vaka, kapı 1.00). |
 | `98d39f7` (C) | Pencere kenarına oturma çok dar (yalnız ayak bilekleri kenardayken) | `pick_ledge` ayak tabanını üst kenara ±70 px istiyordu | `pick_ledge/find_ledge` isteğe bağlı `tol_above/tol_below` (verilmezse eski ±tol). Bırakmada ayak üst kenarın 70 px üstünden pencere boyunun %45 altına kadar (`LEDGE_DROP_BELOW_RATIO`). |
 
+**E — Havada tutunca düşmeye devam ediyor (Eray, aynı gün):**
+- Kök neden: tutma başlayınca `_dropping` kapanmıyordu. `_pump_moves` her karede yerçekimini sürdürdü; fare durunca Lucy elden kayıyordu.
+- Ayrıca sürükleme ancak fare 6 px kıpırdayınca başlıyordu; havada basıp fareyi sabit tutunca tutma hiç başlamıyordu.
+- Düzeltme (`body/touch.py`): tutma başlangıcı tek yerde, `_begin_grab`. Düşüşü anında bitirir. Lucy düşerken basılırsa 6 px beklenmeden hemen yakalanır.
+- Düzeltme (`body/locomotion.py`): `_pump_moves` sürüklenirken yerçekimi uygulamaz (emniyet).
+- Test: `tests/pet_window_test.py` 10b — düşerken yakala, 1 sn fare sabit → konum değişmez; tutarken düşme bayrağı açılsa bile yerçekimi yok. 31/31.
+- Ekransız Qt duman testi (`tools/pet_qt_smoke.py`) PASS.
+
 **D — Oturunca ayak kesilmesi: YENİDEN ÜRETİLEMEDİ, kod değişmedi.** Ölçümler:
 - Frontend yalnız sunucuyla yerleşik tarayıcıda 300×450 açıldı, `ledge_sitting` (Sitting_idle) pozunda 6 sn örneklendi.
 - En alçak nokta `rightToes` y=0.028 m: alt kenarın ~7 px ÜSTÜNDE.

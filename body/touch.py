@@ -75,6 +75,36 @@ class TouchMixin:
             _swallowed()
 
     # ---------- tut / sürükle / düş ----------
+    def _begin_grab(self, pt, now, *, mid_air: bool = False):
+        """Tutmayı başlat. Havada (düşerken) yakalandıysa düşüş ANINDA durur.
+
+        Eskiden `_dropping` tutulunca kapanmıyordu: `_pump_moves` her karede yerçekimini uygulamaya
+        devam ediyor, fare durunca Lucy elden kayıp düşüyordu (canlı test 2026-11-18).
+        """
+        self._dragging = True
+        if getattr(self, "_dropping", False):
+            self._dropping = False
+            self._drop_vx = 0.0
+            self._drop_vy = 0.0
+        self._walk_target = None
+        self._depth_target = self._depth      # tutarken derinlik DONAR
+        self._set_locomotion("stop")
+        if self._sitting is not None:
+            self._leave_ledge("drag start")
+        self._prev_motion_v = (0.0, 0.0)
+        self._last_drag_dir = 0
+        self._set_pose("grabbed")
+        self._hold_vx = 0.0
+        self._hold_vy = 0.0
+        self._last_drag_t = now
+        self._last_drag_pt = pt
+        self._last_motion_t = 0.0
+        self._record_pose_safe("grabbed")
+        # Basılan bölgeyi (bel/göğüs/baş) JS raycast'ten al.
+        self._probe_grab_region(self._press_global if self._press_global is not None else pt)
+        _hold_log(f"grab at=({pt.x()},{pt.y()}) depth={self._depth:.2f} h={self.height()}"
+                  + (" (havada yakalandı)" if mid_air else ""))
+
     def eventFilter(self, obj, event):
         if hasattr(obj, "window") and obj.window() is self:
             et = event.type()
@@ -84,29 +114,16 @@ class TouchMixin:
                 self._press_t = time.time()
                 self._press_global = event.globalPosition().toPoint()
                 self._drag_offset = self._press_global - self.frameGeometry().topLeft()
+                if getattr(self, "_dropping", False):
+                    # Düşerken basıldı: fare kıpırdamasa da HEMEN yakala (6 px eşiği beklenmez;
+                    # yoksa pencere imlecin altından kayıp gidiyordu).
+                    self._begin_grab(self._press_global, self._press_t, mid_air=True)
             elif et == QEvent.Type.MouseMove and self._pressed and (event.buttons() & Qt.MouseButton.LeftButton):
                 pt = event.globalPosition().toPoint()
                 now = time.time()
                 if not self._dragging and self._press_global is not None:
                     if (pt - self._press_global).manhattanLength() > 6:
-                        self._dragging = True
-                        self._walk_target = None
-                        self._depth_target = self._depth      # tutarken derinlik DONAR
-                        self._set_locomotion("stop")
-                        if self._sitting is not None:
-                            self._leave_ledge("drag start")
-                        self._prev_motion_v = (0.0, 0.0)
-                        self._last_drag_dir = 0
-                        self._set_pose("grabbed")
-                        self._hold_vx = 0.0
-                        self._hold_vy = 0.0
-                        self._last_drag_t = now
-                        self._last_drag_pt = pt
-                        self._last_motion_t = 0.0
-                        self._record_pose_safe("grabbed")
-                        # Basılan bölgeyi (bel/göğüs/baş) JS raycast'ten al.
-                        self._probe_grab_region(self._press_global)
-                        _hold_log(f"grab at=({pt.x()},{pt.y()}) depth={self._depth:.2f} h={self.height()}")
+                        self._begin_grab(pt, now)
                 if self._dragging and self._drag_offset is not None:
                     # Pencere hızı: son ölçümden bu yana gerçek yer değişimi.
                     dtm = max(1e-3, now - self._last_drag_t)
