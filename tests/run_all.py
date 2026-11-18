@@ -26,6 +26,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 TESTS = ROOT / "tests"
+TEST_LOG_DIR = ROOT / "logs" / "test"  # test koşularının günlükleri (üretimden ayrı)
 
 # Canlı sunucu (http://127.0.0.1:8765) gerektiren testler.
 LIVE_TESTS = {"pet_visual_test"}
@@ -55,6 +56,8 @@ def run_one(path: Path, timeout: int) -> dict:
     env = dict(os.environ)
     env.setdefault("PYTHONIOENCODING", "utf-8")
     env.setdefault("JARVIS_AUDIO_MODE", "headphones")  # etkileşimli soru sormasın
+    # Test günlükleri üretim logs/'una karışmasın (system.log, latency_*, metrics, agents, events).
+    env.setdefault("JARVIS_LOG_DIR", str(TEST_LOG_DIR))
     # Her test temiz bir davranış durumuyla başlasın (kullanıcının gerçek sessiz modu/kuralı sızmasın).
     env.setdefault("JARVIS_LUCY_STATE_FILE", str(Path(tempfile.mkdtemp(prefix="jarvis_test_")) / "lucy_state.json"))
     try:

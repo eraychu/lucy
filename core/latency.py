@@ -26,6 +26,7 @@ from __future__ import annotations
 from core.jarvis_log import swallowed as _swallowed
 
 import json
+import os
 import statistics
 import threading
 import time
@@ -35,7 +36,8 @@ from datetime import datetime
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-LOGS_DIR = BASE_DIR / "logs"
+# Diğer günlüklerle aynı kural: testler JARVIS_LOG_DIR ile ayrı dizine yazar (üretim ölçümü kirlenmesin).
+LOGS_DIR = Path(os.environ.get("JARVIS_LOG_DIR") or (BASE_DIR / "logs"))
 
 STALE_SEC = 20.0  # sesli tur saati bu kadar eskiyse (ör. uyandırma sözcüğü yoktu) yeni tur say
 

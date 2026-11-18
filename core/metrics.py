@@ -20,7 +20,7 @@ from datetime import date
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-LOG_DIR = BASE_DIR / "logs"
+LOG_DIR = Path(os.environ.get("JARVIS_LOG_DIR") or (BASE_DIR / "logs"))
 TURN_LOG = LOG_DIR / "metrics.jsonl"
 USAGE_PATH = BASE_DIR / "data" / "usage.json"
 

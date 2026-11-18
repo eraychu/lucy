@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parent.parent
 # Faz 8 / Dalga 5 ölçümü (2026-11-18). YALNIZ AŞAĞI.
 CEILINGS = {
     "S110": 19,     # except-pass (bilinçli dar türler: OSError, ImportError…); geniş olanlar _swallowed()
-    "F401": 66,     # kullanılmayan import (bazıları yeniden dışa verme; dikkatle temizle)
+    "F401": 65,     # kullanılmayan import (bazıları yeniden dışa verme; dikkatle temizle)
     "BLE001": 724,  # geniş `except Exception` (çoğu _swallowed() ile görünür; daralt)
 }
 MYPY_TARGETS = ["-p", "core.mind", "-p", "core.turn", "-p", "perception",

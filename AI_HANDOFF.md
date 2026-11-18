@@ -1,7 +1,7 @@
 # 🤝 AI_HANDOFF — Kilo Code ↔ Claude Desktop Nöbet Değişimi
 
 > Proje: Lucy (Nihai Yaşayan AI Companion)
-> Son güncelleme: 2026-11-18 (Claude: Faz 1 TAMAM — B.4, Phase C (body/ mixin'leri), Phase D (soul/ + aynı-nesne vekilleri))
+> Son güncelleme: 2026-11-18 (Claude: Baş Mimar & Karakter Psikolojisi röntgeni — `docs/LUCY_ROENTGEN_2026-11-18.md`; öncesi: Faz 1 TAMAM)
 > Protokol: Bu dosya her kod değişikliğinden sonra güncellenir. Devralan AI (Kilo Code veya Claude Desktop) önce bu dosyayı, ARCHITECTURE.md ve MODULE_MAP.md'yi okur.
 
 ---
@@ -24,6 +24,42 @@
 ---
 
 ## 2. ✅ SON TAMAMLANAN İŞLEMLER
+
+### Claude oturumu — Röntgen Adım 0: ölçüm tabanı ✅ (2026-11-18)
+
+| Konu | Ne değişti |
+|:---|:---|
+| **Test logları ayrıldı** | `tests/run_all.py` alt süreçlere `JARVIS_LOG_DIR=logs/test` verir. `core/latency.py` ve `core/metrics.py` artık `JARVIS_LOG_DIR`'e uyuyor (eskiden sabit `logs/`). Üretim `logs/system.log`, `latency_*`, `metrics.jsonl`, `agents.jsonl`, `events.jsonl` test gürültüsünden arındı. Doğrulandı: tam koşudan sonra üretim `latency_2026-11-18.jsonl` 14 satırda kaldı. |
+| **`tools/liveliness.py` (yeni)** | `memory/jarvis.db`'yi SALT-OKUNUR açar, hiçbir şey yazmaz. Metrikler: açılış çeşitliliği, en sık açılışın payı, `?` ile bitme oranı, etiket oranı, hitap ("canım"…) oranı, birebir tekrar, 3-gram tekrarı, kalıp cümleler, sızıntılar (markdown/DSML/"asistanım"/"dil modeli"), "niye cevap vermedin" şikâyetleri, cevapsız kullanıcı satırları, gerçek sesli turlardan `first_audio`. Rapor `logs/eval/liveliness_<zaman>.json` dosyasına yazılır, önceki raporla ✓/✗ okla karşılaştırılır. Çalıştırma: `python -m tools.liveliness [--last N] [--since YYYY-MM-DD]`. |
+| **Taban çizgisi** (son 200 satır, 11-15 → 11-17) | açılış çeşitliliği 0.505, en sık açılış "tamam" (pay 0.14), `?` oranı **0.485**, etiket oranı **0.43**, hitap oranı 0.24, birebir tekrar 0.03, 3-gram tekrarı 0.065, kalıp cümleler 0.05, sızıntı 0.0, şikâyet 3, cevapsız 1. En çok tekrarlanan 3-gram «bir şey mi» ×25. Kayıt: `logs/eval/liveliness_20261118_033318.json`. |
+| **first_audio** | Ölçüm yolu yerinde (`voice/listener.py:602` turu başlatır, `voice/speaker.py:500` ilk sesi işaretler). Dalga 3'ten beri **canlı sesli tur hiç kaydedilmedi**; eldeki `latency_*` satırları test kaynaklıydı. İlk canlı sesli denemeden sonra `python -m tools.liveliness` p50/p95 değerlerini gösterecek. |
+| **Lint** | F401 tavanı 66'dan 65'e düşürüldü (gerçek sayı 65). |
+
+**Test:** `tests/liveliness_test.py` 22/22. `python tests/run_all.py` → **35/35** (+1 SKIP: `pet_visual_test`, sunucu kapalıydı). `python tools/lint.py` GEÇTİ.
+**Not:** Testler hâlâ `data/usage.json` gibi üretim veri dosyalarına yazabilir; bu Adım 0'ın kapsamı dışında kaldı (yalnız loglar ayrıldı).
+**Sıradaki:** Adım 1 (kanama durdurma). Kilitli çekirdeğe dokunduğu için Eray'ın onayı gerekli. Her alt düzeltmeden sonra `python -m tools.liveliness` ile tabanla karşılaştır.
+
+### Claude oturumu — Derin röntgen raporu (2026-11-18, KOD DEĞİŞMEDİ) 🔍
+
+Tam rapor: **`docs/LUCY_ROENTGEN_2026-11-18.md`** (5 bölüm: kişilik/log analizi, güçlü yanlar, çürümeler, öncelikli özellikler, Adım 0-7 yol haritası).
+Kaynak: `memory/jarvis.db` (778 Lucy satırı), `logs/*`, `data/mood.json|character_state.json|lucy_state.json`, persona/soul/mind/body/frontend.
+
+**Kanıtlı en kritik bulgular (elle doğrulananlar ✔):**
+
+| # | Bulgu | Yer |
+|:--|:---|:---|
+| 1 | ✔ "kapat" `_INSULT`'ta + alt-dize eşleşmesi → "pencereyi kapat" = hakaret; "canım sıkıldı" = sevgi | `soul/mood.py:113`, `:233` |
+| 2 | ✔ "Tekrar etme" listesi en ESKİ 10 cümleyi veriyor (`recent(20)` eskiden yeniye, blok `[:10]`) | `core/nervous_system/consciousness.py:52,85`, `core/mind/repeat_guard.py:80` |
+| 3 | ✔ `mood.on_lucy_reply` yalnız araç şeridinde → sesli sohbette küslük sayacı hiç azalmıyor | `core/brain.py:1291` (akış `:985-995` erken döner) |
+| 4 | Etiket temizleme regex'i ≤24 kr → `[anim: eğil, ifade: utangaç]` geçmişe/gist'e ham yazılıyor, model kalıbı kopyalıyor | `repeat_guard.py:22`, `consciousness.py:51` |
+| 5 | 7 ayrı duygu deposu; prompt'ta iki "TEK DOĞRU KAYNAK" bloğu farklı değer veriyor | `mood.json` vs `character_state.json` vs `interactionController.js:64` |
+| 6 | 5 sessiz cevap yutulma noktası (`speaker.speak` False dönüşü yok sayılıyor) | `mind/dialog_loop.py:1059,1287,1313,1325,1380` |
+| 7 | Sesli modda router seri → `plan_turn` paralel havuzu hiç çalışmıyor; tur p50 3.4 sn / p95 11.7 sn | `dialog_loop.py:799`, `core/turn/pipeline.py:84-97` |
+| 8 | LLM `[anim]` `source="rule"` → zeminde taban pozu değiştirebiliyor; `_sit_on_ledge` gate sonucunu yok sayıyor; iniş zamanı 3 yerde (0.9 sn / 700 ms / 750 ms) | `brain.py:179`, `body/ledge.py:120-134`, `machine.py:39`, `avatar.js:970` |
+| 9 | 14 bus topic'inden 6'sı ölü; ARCHITECTURE.md olmayan kablolamayı anlatıyor | `core/nervous_system/event_bus.py` |
+| 10 | Testler üretim `system.log`'una yazıyor ("beyin çöktü" ×126 test kaynaklı) | `tests/security_resilience_test.py:140` |
+
+**Loglardaki kişilik kokuları:** "Tamam, işlemi durdurdum." ×15 (barge-in kalıbı yanlış yerde), "canım" %18 satırda, son dönem cevapların %47'si soruyla bitiyor, `[pause]` %43, tek hitap kelimesiyle anında affetme, id 1527 "oturdum işte" (gerçekte tutuluyordu), "…seviyorum seni" cevapsız kaldı.
 
 ### Phase A — Nervous System (TAMAM)
 
@@ -205,6 +241,21 @@ Genel inceleme planı: `~/.claude/plans/nerde-kalm-t-k-lively-gizmo.md` (Dalga 1
 
 ## 3. 🚧 YARIM KALAN / SIRADAKİ İŞ
 
+### ▶️ SIRADAKİ: Röntgen yol haritası (`docs/LUCY_ROENTGEN_2026-11-18.md` Bölüm 5)
+
+| Adım | İş | Durum |
+|:--|:---|:---|
+| **0** | Ölçüm tabanı: testler ayrı log dizinine; `tools/liveliness.py` canlılık metrikleri; gerçek `first_audio` | ✅ (aşağıda) |
+| **1** | Kanama durdurma: tek ses kapısı + yutulma kuyruğu, etiket hijyeni, `recent_lines[-10:]`, bilinç bloğu sırası (kurallar başa), mood `\b` eşleşmesi + "kapat" çıkar, `on_lucy_reply` akışta, `[anim]`→`speech`, `_sit_on_ledge` gate'e uysun, tek iniş zamanlayıcısı, `behavior.poke` | ⏭️ sıradaki |
+| 2 | Gecikme: router paralel/sohbette atla, debounced mood/state yazımı, bus handler'ları arka plana | ⏳ |
+| 3 | Tek duygu kaynağı (`soul/affect/`), kalıp havuzları → mood-duyarlı üretim | ⏳ |
+| 4 | İlişki + kırgınlık hafızası + epizodik ortak anılar | ⏳ |
+| 5 | Tekil bilinç + appraisal + ölü bus topic'lerinin kablolanması | ⏳ |
+| 6 | İki vitesli beyin + özel iç ses (+ `run_voice_mode` → `VoiceSession`) | ⏳ |
+| 7 | Yenilikçi katman: alt metin, biyolojik saat, Lucy'nin günlüğü, ritüeller, kişilik kayması, beden-duygu overlay | ⏳ |
+
+> ⚠️ Adım 1 kilitli çekirdeğe dokunur (`brain.py`, `voice_gate.py`, `repeat_guard.py`, `run_voice_mode` barge-in) → Eray'ın onayı gerekir.
+
 ### ✅ B.4 bitti — ayrıntı Bölüm 2. Sonraki (ayrı iş): `run_voice_mode` (~730 satır, `mind/dialog_loop.py`) → `VoiceSession` (dinle / tur / boşalt).
 
 ### Phase C — run_jarvis3d.py decouple ✅ (2026-11-18)
@@ -252,6 +303,7 @@ Tekrar ederse `python tests/run_all.py -v` ile adını yakala.
 | **Test baseline** | `tests/run_all.py`: 22/30 PASS (7 FAIL + 1 SKIP). turn_pipeline_test geçiyor (indentation fix). Hiçbir başarısızlık bridge/perception ekstraksiyonundan kaynaklanmıyor. |
 | **Canlı test** | ⚠️ **HENÜZ YAPILMADI.** Dizin yapısı değişmeden önce Eray'ın canlı test yapması önerilir. |
 | **Bilinen bug** | `agents_test.py` kırmızı — Faz 0'dan beri böyle, kritik değil. |
+| **Canlı log hataları (11-16/17)** | `behavior.poke is not a function` ×76 (dokunuş tepkisiz), `DesktopPetWindow has no attribute '_maybe_roam'` ×9, `walk_dir='zipla'` ×63 yoksayıldı, `vision.py:304 ReadTimeout` ×7, cevaplarda ham `<｜DSML｜ invoke>` ×3 ve "[Arka plan özeti]" ×11 sesli okundu. Ayrıntı: `docs/LUCY_ROENTGEN_2026-11-18.md` §1.1, §3.3. |
 | **Görsel test** | `pet_visual_test.py` ve `pet_ledge_logic_test.py` — sunucu açıkken çalıştırılmalı. |
 
 ---
