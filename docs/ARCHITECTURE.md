@@ -5,8 +5,9 @@
 > Vizyon: `docs/LUCY_VISION.md` · Kararlar: `docs/ARCHITECTURE_DECISIONS.md` (ADR-xxx) ·
 > Sıra: `docs/DEVELOPMENT_ROADMAP.md` · "X hangi dosyada?": `docs/MODULE_MAP.md`
 >
-> **Okuma kuralı:** Bölüm 5 ve sonrasındaki ★ işaretli bileşenlerin **hiçbiri bugün çalışmıyor**. Envanterde
-> "Planlı" ya da "Yok" etiketiyle durur. Bir bileşen kodlanıp doğrulanınca etiketi burada değişir.
+> **Okuma kuralı:** Bölüm 5 ve sonrasındaki ★ işaretli bileşenler bugün çalışmıyor; tek istisna **Activity
+> otoritesinin 2a dilimi** (2026-11-18, birim testli, canlı doğrulama bekliyor). Envanterde etiketler kanıtla
+> değişir.
 
 ## Durum etiketleri (tek tanım yeri)
 
@@ -77,7 +78,7 @@ Arıza davranışı (doğrulandı: kod okuması):
 | Kural / mod / izin | `core/state_manager.py` → `data/lucy_state.json` | `docs/LUCY_STATE_CONTRACT.md` |
 | Konuşma çıkışı | `core/mind/voice_gate.py` + `repeat_guard.py` | Tüm yollar henüz tek kapıdan geçmiyor |
 | "Yaptım" (animasyon) | `core/mind/action_ledger.py` | Yalnız avatar eylemleri; araç sonuçlarını kapsamaz |
-| Lucy'nin etkinliği / niyeti | **Yok** | ★ Activity otoritesi (ADR-017) |
+| Lucy'nin etkinliği | `core/activity/` → `data/activity.json` | Aşama 2a (2026-11-18): kanıtlı kayıt; niyet/agenda henüz yok (ADR-017) |
 | Görevler | **Yok** (RAM'de dağınık) | ★ Task Runner (ADR-019) |
 
 ### Olay kataloğu (gerçek kablolama, 2026-11-18 grep ile doğrulandı)
@@ -89,7 +90,8 @@ Arıza davranışı (doğrulandı: kod okuması):
 | `screen.changed` | `core/nervous_system/frontend_bridge.py` | `core/inner_monologue.py` | canlı |
 | `scene.observed` | `perception/attention.py`, `tools/video.py` | `core/watch_react.py` | canlı |
 | `physical.contact` | `mind/touch_reflex.py` | `core/interaction_react.py`, `core/mind/initiative.py` | canlı |
-| `lucy.spoke` | `core/mind/voice_gate.py` | — | dinleyicisiz |
+| `lucy.spoke` | `core/mind/voice_gate.py` | `core/activity` (yalnız süren sohbetin kanıtını tazeler) | canlı (2026-11-18) |
+| `activity.changed` | `core/activity` | (henüz yok; hedef dinleyiciler: kişilik, Body Director, Agenda, bellek) | yeni, sözleşme v1 |
 | `posture.changed` | `core/posture/__init__.py` | (yalnız test) | dinleyicisiz |
 | `audio.spike` | `perception/attention.py` | — | dinleyicisiz |
 | `heartbeat.tick`, `autonomous.impulse`, `user.gaze`, `bond.changed`, `reconciliation.event`, `affection.pulse` | — | — | ölü (tanımlı, kullanılmıyor) |
@@ -101,8 +103,31 @@ bus'tan değil, modülleri doğrudan okuyarak toplanır.
 ### ConsciousnessSnapshot (bugün)
 `core/nervous_system/consciousness.py` — her çağrıda yeniden toplanan, RAM'de, frozen dataclass. Alanlar: poz,
 duygu etiketi ve eksenleri, ruh hali satırı, bağ aşaması, affection/annoyance (mood'dan türetilir), son cümleler,
-iç ses satırları, ön plandaki pencere, son dokunuşlar, biten görevler, `raw`. **"Lucy şu an ne yapıyor / neden /
-sonra ne" alanı yok**; `raw.activity` Eray'ın ön plan penceresidir.
+iç ses satırları, ön plandaki pencere, son dokunuşlar, biten görevler, `lucy_activity`, `raw`.
+`lucy_activity` (2026-11-18) Lucy'nin kanıtlı etkinliğidir (odak / duraklatılan / arka plan) ve bilinç bloğuna
+"Şu an yaptığın (kanıtlı)" satırı olarak girer (ayar `activity.prompt_line`, varsayılan açık). "Neden / sonra ne"
+(niyet, agenda) henüz yok. Karıştırma: `raw.activity` Eray'ın ön plan penceresidir.
+
+### Etkinlik otoritesi (Aşama 2a, 2026-11-18)
+- `core/activity/registry.py`: tür kaydı. `register_kind()` ile yeni tür eklenir; makine ve olay sözleşmesi
+  değişmez. Katmanlar: `focus` (en yüksek öncelikli odak; diğerleri duraklatılmış, odak bitince kendiliğinden
+  devam) ve `background` (eşzamanlı). Kanıt besleyicisi olan türler: `conversing`, `watching`, `working`.
+  Tanımlı ama besleyicisi olmayanlar: `reading`, `researching`, `browsing`, `coding`, `listening_music`,
+  `sleeping`.
+- `core/activity/machine.py`: saf makine. Kanıtsız etkinlik reddedilir. Kanıt `evidence_ttl` içinde
+  tazelenmezse kaynağına sorulur (probe); doğrulanamazsa etkinlik "kanıt kayboldu" sonucuyla biter.
+- Kanıt kaynakları: `tools/video.py` (dinleme açık **ve** sistem sesi son 20 sn içinde gerçekten çalıyor;
+  "YouTube" etiketi yalnız medya/pencere başlığında görülürse), `core/tasks.py` (görevin gerçek durumu),
+  `user.activity` olayı (sohbet; `lucy.spoke` tazeler, 150 sn sessizlikte biter).
+- Kalıcılık `data/activity.json` (`JARVIS_ACTIVITY_FILE`). Yeniden başlatmada etkinlikler sürdürülmez;
+  önceki oturum `last_session` olarak bilgi amaçlı kalır. Görevlerin kendi kalıcılığı Task Runner'ın işidir
+  (Aşama 4); bugün `core/tasks.py` RAM'dedir.
+- Olay sözleşmesi v1 (`activity.changed`): `{v, change: started|ended|paused|resumed, activity, focus,
+  prev_focus, outcome, ts}`. Dinleyiciler yayıncının iş parçacığında çalışır; hafif kalmalı.
+- Kanıt kontrolü `core/inner_monologue.py` döngüsünde (~5 sn) ve her `snapshot()` okumasında yapılır.
+- debugPanel "Sağlık" → `-- Etkinlik: … --` satırı.
+- Sınır: video kanıtı sistem sesine dayanır; video yerine müzik çalıyorsa da "Bir video izliyorum" denir.
+  Gerçek oynatma doğrulaması (SMTC / sayfa durumu) Aşama 3'te gelir.
 
 ## 3. Alt sistem envanteri (bugün)
 
@@ -120,14 +145,16 @@ Kaynak: 2026-11-18 salt-okur taramalar + elle doğrulama + `docs/LUCY_ROENTGEN_2
 | 8 | Ekran içeriğine dönme / bakma | Yok | bakış yalnız imleç (`gazeController.js`); yaw yalnız yürürken | — | Aşama 5b |
 | 9 | Click-through | Yok | maske / `WS_EX_TRANSPARENT` yok | 300×450 dikdörtgenin hepsi girdi alıyor | Aşama 5d |
 | 10 | Çoklu monitör / DPI | Kısmi | sanal sınırlar, ekran başı çalışma alanı | "tek DPI" varsayımı; karışık DPI test edilmedi (Bilinmiyor) | Aşama 5d |
-| 11 | Etkinlik ↔ beden bağı | Yok | `watching` hiç gönderilmiyor; JS'de idle'a eşli; `tools/video.py` yalnız durum metni gönderir | — | Aşama 2 + 5b |
-| 12 | EventBus | Kısmi | yukarıdaki katalog | 6 ölü, 3 dinleyicisiz topic | Aşama 2 |
-| 13 | Bilinç anlık görüntüsü | Kısmi | `tests/consciousness_test.py` | etkinlik/niyet alanı yok; modülleri doğrudan okur | Aşama 2 |
+| 11 | Etkinlik ↔ beden bağı | Yok | etkinlik kaydı var (2a) ama avatar dinlemiyor; `watching` JS'de idle'a eşli | — | Aşama 5b |
+| 12 | EventBus | Kısmi | yukarıdaki katalog | 6 ölü, 2 dinleyicisiz topic | Aşama 2c |
+| 13 | Bilinç anlık görüntüsü | Kısmi | `tests/consciousness_test.py`, `tests/activity_test.py` | kanıtlı etkinlik alanı var (2a); niyet/agenda yok; modülleri doğrudan okur | Aşama 2b/7 |
+| 13a | Etkinlik otoritesi (Lucy'nin kanıtlı etkinliği) | Doğrulandı (birim) | `core/activity/`, `tests/activity_test.py` 50/50; besleyiciler video / görev / sohbet | canlı doğrulama yapılmadı; video kanıtı yalnız sistem sesi; niyet/agenda yok | canlı kontrol; Aşama 3 (oynatma doğrulayıcısı) |
 | 14 | Durum depoları | Güvenilmez | — | poz 3 yerde, konuşma geçmişi 5, beceri 3, sessizlik bayrağı 2 (`lucy_state` modları + inisiyatif kısıtı) | Aşama 2 |
 | 15 | Duygu motoru | Doğrulandı (birim) | `soul/mood.py` (valence, sabır, affinity + öfke/kırgınlık/utanma/oyunbazlık/enerji/konuşma yorgunluğu), bağ aşamaları, barışma, veto, takılma izni; birim testleri | regex tabanlı değerlendirme; canlıda kısmen görüldü | K izi |
 | 16 | Kişilik evrimi | Yok | yalnız affinity → bağ aşaması | ilgi/fikir/şaka deposu yok (persona vaat ediyor) | Aşama 6, K4–K5 |
 | 17 | Sesli diyalog | Doğrulandı | Groq Whisper / faster-whisper, Fish TTS, barge-in, şeritler; canlı | `first_audio` p50 4.1 sn; `run_voice_mode` ~730 satır | K6 |
 | 18 | İnisiyatif (refleks) | Kısmi | `core/mind/initiative.py` (tetik + sıkılma + kısıt); testli | araç kullanmaz; çoğu mod şu an kapalı ("Sus artık") | Aşama 7 (üstüne Agenda) |
+| 19a | Gülme algısı (K2) | Kısmi | `perception/laughter.py` (YAMNet ONNX, yerel, ~5 ms/yama), `tests/laughter_test.py`; dinleyici atılan+kabul edilen parçaları gözler | GÖLGE MOD: bayrak kapalı, yalnız ölçer/loglar; eşik Eray'ın kayıtlarıyla kalibre edilmedi; Lucy konuşurken gülme henüz yakalanmıyor | K2→K3 |
 | 19 | Omni-Watch | Kısmi | `perception/*`, `tests/omni_watch_test.py`; açık (`data/preferences.json`) | canlı davranışı doğrulanmadı | izleme |
 | 20 | Lucy'nin kendi etkinlikleri | Yok | otonomi yalnız Eray'ın ekranına tepki | — | Aşama 7 |
 | 21 | Bellek — semantik | Doğrulandı | `memory/knowledge.py`, `memory/retrieval.py` (Türkçe kök + Gemini embedding), `tests/memory_quality_test.py`, `python -m tools.eval` | geri çağırma tüm varlıkları tarar | Aşama 6 |
@@ -206,7 +233,7 @@ manifest/adaptör gerektirir.
 
 | Bileşen | Sorumluluk | Mevcut taban | ADR |
 |---|---|---|---|
-| ★ Activity otoritesi (`core/activity/`) | "Ne yapıyorum / neden / sonra ne" tek kaydı. Alanlar: `kind` (resting, conversing, watching, reading, researching, working, sleeping), `origin` (user/self), `goal`, `why`, `resources` (hwnd, sekme, task_id), `interruptible`, `agenda`. **Yalnız doğrulanmış kanıtla başlar/biter.** Kalıcı; `ACTIVITY_CHANGED` yayınlar; snapshot ve prompt'a girer | PostureMachine deseni | 017 |
+| Activity otoritesi (`core/activity/`) — **2a uygulandı** (kayıt + kanıt + olay); ★ niyet/agenda planlı | "Ne yapıyorum / neden / sonra ne" tek kaydı. Alanlar: `kind` (resting, conversing, watching, reading, researching, working, sleeping), `origin` (user/self), `goal`, `why`, `resources` (hwnd, sekme, task_id), `interruptible`, `agenda`. **Yalnız doğrulanmış kanıtla başlar/biter.** Kalıcı; `ACTIVITY_CHANGED` yayınlar; snapshot ve prompt'a girer | PostureMachine deseni | 017 |
 | ★ Body Director | Etkinlik + masaüstü modelinden çapa (görev çubuğu / pencere üst kenarı / zemin), yön (kullanıcı / hedef pencere / yan), bakış hedefi (ör. video dikdörtgeni). PostureMachine'e yalnız istekte bulunur | `body/pet_windows.py`, `core/posture/` | 017, 021 |
 | ★ Animasyon kataloğu | `frontend/animations/catalog.json`: klip başına kategori, döngü, katman (full/lower/upper/face/additive), başlangıç-bitiş pozu, geçişler, gereken çapa, amaç. Python + JS aynı dosyayı okur | 87 klip, iki mixer | 021 |
 | ★ Tool Runtime | Tek `ToolSpec` kaydı (şema, işleyici, kategori, risk, read_only, zaman aşımı, doğrulayıcı, köken, sürüm, yaşam döngüsü, `provides`, sahip katman). Yapısal `ToolResult`. İzin profili kaynağa göre | `brain_tools/brain_exec/brain_policy` sarmalanır | 018 |
@@ -464,7 +491,7 @@ görev başarısız: "bu iş için araç yok" → eksik yetenek kaydı (provides
 
 Mevcut ilkeler (Faz 1'den beri):
 1. **Her durumun tek otoritesi var.** PostureMachine duruşun, `mood.py` duygunun, `state_manager` kural/modun tek
-   yazarıdır. (★ Activity etkinliğin, ★ Task Runner görevlerin tek yazarı olacak.)
+   yazarıdır. `core/activity` etkinliğin tek yazarıdır (2a); ★ Task Runner görevlerin tek yazarı olacak.
 2. **Organlar birbirinin iç koduna erişemez.** EventBus ve public API üzerinden haberleşir.
 3. **Frontend karar vermez.** Yalnız backend komutlarını çizer.
 4. **Her ses çıkışı RepeatGuard'a girer.** Akış dahil.

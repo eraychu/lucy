@@ -166,6 +166,16 @@
 - **Alternatifler:** Etkinliği `initiative` içinde tutmak (refleks ile niyeti karıştırır); frontend'de durum
   (ADR-002 ihlali).
 - **Sonuçlar:** Aşama 2 (otorite), 5b (Body Director), 7 (Agenda, G-SEC'e tabi).
+- **Durum güncellemesi (2026-11-18): otorite kısmı KABUL ve 2a olarak uygulandı.** Eray'ın şartları:
+  (1) genişletilebilir tür kaydı (`core/activity/registry.py`, `register_kind`); (2) eşzamanlılık ve öncelik
+  engellenmez — `focus` katmanında öncelik sırası (eşitlikte user > self > system), diğerleri duraklatılmış
+  ve odak bitince kendiliğinden devam; `background` katmanı eşzamanlı; (3) kayıt ≠ gerçeklik — kanıt
+  kaynağına yeniden sorulur, doğrulanamazsa etkinlik biter; (4) yeniden başlatmada sürdürülmez, görevlerin
+  kendi kalıcılığı Task Runner'a aittir; (5) `activity.changed` sürümlü sözleşme (v1) ile yayınlanır, gelecekteki
+  kişilik/avatar/otonomi/bellek dinleyicileri için; (6) kapsam 2a ile sınırlı, kilitli dosyalara dokunulmadı.
+  Prompt satırı metinleri Eray'ın verdiği cümlelerdir; tek sapma: "YouTube videosu izliyorum" yalnız
+  medya/pencere başlığında YouTube görülünce söylenir, aksi halde "Bir video izliyorum" (kanıtsız iddia olmasın).
+  Agenda ve Body Director hâlâ Önerildi.
 
 ### ADR-018 — Tool Runtime
 - **Karar:** Tek `ToolSpec` kaydı: şema, işleyici, kategori, risk katmanı (R0–R4), read_only, zaman aşımı,

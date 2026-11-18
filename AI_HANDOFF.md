@@ -9,7 +9,7 @@
 ## 1. 📌 ŞU ANKİ AKTİF FAZ VE DURUM
 
 **2026-11-18 itibarıyla etkin plan `docs/DEVELOPMENT_ROADMAP.md` (ADR-016).** Aşama 0 (doğruluk kaynağı) ✅.
-**Sıradaki etkin iş: Aşama 2 — Activity otoritesi + tek gerçeklik.** Aşama 1 (güvenlik borcu) Eray kararıyla
+**Aşama 2a (etkinlik otoritesi) ✅ birim testli; sohbet kısmı canlıda doğrulandı, video/görev canlı kontrolü bekliyor. Sıradaki: Aşama 2b (durum kopyaları).** Aşama 1 (güvenlik borcu) Eray kararıyla
 ⏸ ertelendi; **G-SEC** geçidi (ADR-013) kapanmadan Aşama 7, Aşama 9 ve yetenek kazanmanın canlı adımları yapılamaz.
 Aşağıdaki Faz 1 / Röntgen / Karakter kayıtları geçmiştir; kalan adımları roadmap'e dağıtıldı.
 
@@ -29,6 +29,63 @@ Aşağıdaki Faz 1 / Röntgen / Karakter kayıtları geçmiştir; kalan adımlar
 ---
 
 ## 2. ✅ SON TAMAMLANAN İŞLEMLER
+
+### Claude oturumu — K2 gerçek gülme algısı: GÖLGE MOD ✅ (2026-11-18, commit YOK — Eray isteyince)
+
+**Model:** Eray onayıyla indirildi.
+- Kaynak: Qualcomm AI Hub YamNet v0.66.0, float ONNX, MIT lisans. Resmî `huggingface.co/qualcomm/YamNet` manifesti → Qualcomm S3 (`yamnet-onnx-float.zip`, 13,893,349 bayt, sha256 `cf08212c…abd309`).
+- Yer: `model/yamnet/` (`yamnet.onnx`, `yamnet.data`, `labels.txt`, `metadata.json`); git dışı.
+- Girdi [1,1,96,64] log-mel, çıktı [1,521] **ham logit** (sigmoid kodda uygulanır).
+
+**Büyük iş şablonu:**
+- Okuduğu otorite: yalnız mikrofon parçası (dinleyici). Yazdığı: yalnız kendi RAM halkası + `system.log` `laughter`.
+- Bayrak: `laughter.enabled` (kapalı doğar), `laughter.threshold` (0.35, kalibre edilecek).
+- Olay: yok. `event_bus.py`'de başka oturumun commit'lenmemiş işi olduğu için LAUGHTER konusu eklenmedi; K3'te eklenecek.
+- Risk: R0, yerel algı, davranış değiştirmez.
+- Kapatma: bayrak kapalı ya da `model/yamnet` silinir.
+
+| Dosya | Ne |
+|:---|:---|
+| `perception/laughter.py` (yeni) | YAMNet log-mel ön işlemesi numpy ile (16 kHz, 25/10 ms, 64 mel, 125–7500 Hz, log+0.001, 96/48 yama). `analyze()` → gülme/konuşma olasılığı, süre, en güçlü sınıf. `observe()` arka planda puanlar + loglar (gölge mod), `recent()` |
+| `voice/listener.py` | `listen_once`: STT'den sonra hem ATILAN ("Altyazı M.K.") hem kabul edilen parça `_observe_laughter` ile gözlenir (bayrak kapalıyken hiçbir şey yapmaz) |
+| `core/config.py` | `laughter.enabled`, `laughter.threshold` |
+| `tools/laugh_probe.py` (yeni) | Kalibrasyon: N gülme + N konuşma kaydı → puan tablosu → yanlış pozitif ≤ %5 veren en iyi eşik; kayıtlar `data/laugh_samples/` (git dışı, `.gitignore`) |
+| `tests/laughter_test.py` (yeni) | 25 kontrol: ön işleme biçimleri, model akıl sağlığı (sessizlik→Silence, 1 kHz→Beep/Sine, gürültü→White noise, hiçbiri gülme değil), gölge mod, bağlantı |
+
+**Doğrulama:** `tests/laughter_test.py` 25/25; `python tests/run_all.py` 44/44; lint GEÇTİ (mypy 10 hedef). Model CPU'da ~5 ms/yama.
+**CANLI / GERÇEK GÜLME İLE DOĞRULANMADI.** Sıradaki adımlar:
+1. Eray: `python -m tools.laugh_probe` → 6 gerçek gülme + 6 konuşma; önerilen eşik raporlanır.
+2. Eşik iyiyse `data/preferences.json` → `"laughter": {"enabled": true, "threshold": X}` → birkaç gün gölge modda `system.log` `laughter` satırları izlenir.
+3. Sonra K3: LAUGHTER olayı → ruh hali + şaka defteri. Lucy konuşurken gülmeyi de yakala; gülme barge-in sayılmasın.
+
+
+### Claude oturumu — Aşama 2a: etkinlik otoritesi ✅ (2026-11-18)
+
+Lucy'nin "şu an ne yapıyorum" kaydı artık TEK yerde ve yalnız kanıtla (ADR-017 güncellemesi). Kilitli dosyaya dokunulmadı.
+
+| Dosya | Ne |
+|:---|:---|
+| `core/activity/registry.py` (yeni) | Tür kaydı (`register_kind`): focus/background katmanı, öncelik, kanıt süresi. Besleyicili: conversing, watching, working; tanımlı ama besleyicisiz: reading, researching, browsing, coding, listening_music, sleeping |
+| `core/activity/machine.py` (yeni) | Saf makine: kanıtsız etkinlik yok; eşzamanlı etkinlikler (odak/duraklatılan/arka plan, türetilmiş); bayat kanıt kaynağına sorulur (probe), doğrulanamazsa biter; olay sözleşmesi v1 |
+| `core/activity/__init__.py` (yeni) | Kapı: kalıcılık `data/activity.json` (`JARVIS_ACTIVITY_FILE`, gecikmeli tek yazım), `activity.changed` yayını, `user.activity`/`lucy.spoke` bağları, `prompt_line()` (ayar `activity.prompt_line`), `describe()` |
+| `core/nervous_system/event_bus.py` | `ACTIVITY_CHANGED` konusu |
+| `core/state_schema.py` | `activity` şeması v1 |
+| `tools/video.py` | `is_playing()` (dinleme + son 20 sn gerçek ses), `_note_audio` besleyicisi, YouTube etiketi yalnız başlıkta görülünce, dinleme bitince `end` |
+| `core/tasks.py` | Görev başlayınca `working` (probe = gerçek durum), bitince `end(outcome=status)` |
+| `core/inner_monologue.py` | Döngü adımında `activity.tick()` (kanıt kontrolü) |
+| `core/nervous_system/consciousness.py` | `lucy_activity` alanı + "Şu an yaptığın (kanıtlı): …" satırı |
+| `server.py`, `frontend/js/debugPanel.js` | Sağlık → `-- Etkinlik: … --` |
+| `tests/activity_test.py` (yeni), `tests/run_all.py`, `tools/lint.py` | 50 test; testler üretim `data/activity.json`'a yazmaz; mypy hedefine `core.activity` |
+
+**Test:** `tests/activity_test.py` 50/50; `python tests/run_all.py` 42 PASS + 1 SKIP (görsel, sunucu kapalı); `python tools/lint.py` GEÇTİ (mypy 10 hedef); `node tools/js_check.mjs` 0 hata.
+**Canlı deneme (kısmi, 2026-11-18 11:42–11:46; Claude, `run_jarvis3d.py` + `/api/command` + `/api/debug/health`):**
+- ✅ Açılış: kayıt boş (odak yok = "Dinleniyorum"); önceki oturumdan diriltilen etkinlik yok.
+- ✅ Yazılı mesaj ("Lucy, şu an ne yapıyorsun?") → `conversing` odak, kanıt `user.activity`.
+- ✅ Lucy'nin cevabı kayıtla uyumlu: "Seninle konuşuyorum ya…" (uydurma etkinlik yok).
+- ✅ 150 sn sessizlik → `ended conversing (kanıt süresi doldu)`.
+- ⏳ Video (watching + YouTube etiketi + sohbetle duraklatma/geri gelme + kapatınca düşme) ve görev (`working`) canlıda
+  DENENMEDİ: gerçek video sesi ve Eray'ın "birlikte izleyelim" demesi gerekiyor.
+**Bilinen sınır:** video kanıtı sistem sesi; müzik çalıyorsa da "Bir video izliyorum" denir (gerçek oynatma doğrulayıcısı Aşama 3). `activity.changed`'in henüz dinleyicisi yok (hedef: kişilik, Body Director, Agenda, bellek). `worker_agent._TASKS` besleyici değil.
 
 ### Claude oturumu — Ana vizyon, envanter ve kalıcı belgeler ✅ (2026-11-18, KOD DEĞİŞMEDİ)
 
@@ -390,7 +447,7 @@ Genel inceleme planı: `~/.claude/plans/nerde-kalm-t-k-lively-gizmo.md` (Dalga 1
 
 ## 3. 🚧 YARIM KALAN / SIRADAKİ İŞ
 
-### ▶️ SIRADAKİ: `docs/DEVELOPMENT_ROADMAP.md` Aşama 2 (Activity otoritesi + tek gerçeklik)
+### ▶️ SIRADAKİ: Aşama 2a canlı kontrolü, ardından Aşama 2b (durum kopyaları) — `docs/DEVELOPMENT_ROADMAP.md`
 
 Aşağıdaki Röntgen tablosu tarihî kayıttır; kalan adımlar (3b, 4–7) roadmap'e dağıtıldı (3b → Aşama 2).
 

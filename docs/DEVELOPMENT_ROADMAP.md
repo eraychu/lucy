@@ -70,7 +70,19 @@ Her satır: **neden** gerekli · **neyi mümkün kılar** · **bağımlılık** 
 - Çıkış: dört ölçüt için birim testleri; canlıda "yapma" denemesi. Efor S–M. Kilitli: `mind/dialog_loop.py`
   (barge-in yakını), `core/brain*` → Eray onayı.
 
-### Aşama 2 — Tek gerçeklik ▶ SIRADAKİ ETKİN İŞ
+### Aşama 2 — Tek gerçeklik ▶ ETKİN İŞ
+
+Dilimler (Eray, 2026-11-18):
+- **2a — Etkinlik otoritesi ✅ (2026-11-18, birim testli; canlı kontrol bekliyor).** `core/activity/` (tür kaydı,
+  saf makine, kapı), `activity.changed` sözleşme v1, kanıt besleyicileri: video (`tools/video.py`), görev
+  (`core/tasks.py`), sohbet (`user.activity` + `lucy.spoke`), bilinç bloğu satırı, debugPanel "Etkinlik".
+  Test: `tests/activity_test.py` 50/50; tam koşu yeşil; lint geçti. Canlı bakılacak: video aç → "izliyor";
+  Lucy'ye konuş → video "duraklatıldı", sohbet odak; 150 sn sessizlik → video devam; video kapat → 20 sn içinde
+  kayıt düşer; "ne yapıyorsun?" cevabı kayıtla aynı.
+- **2b — Durum kopyalarının birleştirilmesi** (sıradaki): poz, konuşma geçmişi, sessizlik bayrakları, Röntgen 3b.
+- **2c — Ölü/dinleyicisiz olay konuları:** kablolama ya da silme.
+
+Aşamanın tamamı:
 - İçerik: ★ Activity otoritesi (`core/activity/`, ADR-017) + `ACTIVITY_CHANGED` + snapshot/prompt + kalıcılık; ilk
   besleyiciler: sohbet, video izleme (`tools/video.py`), arka plan görevi, dinlenme. Durum tekilleştirme: poz (3 →
   1), konuşma geçmişi (5 kopya → kaynak + görünümler), sessizlik bayrakları (`lucy_state` modları + inisiyatif
@@ -146,7 +158,7 @@ Her satır: **neden** gerekli · **neyi mümkün kılar** · **bağımlılık** 
 ### K — Karakter (ayrıntı: `docs/LUCY_KARAKTER_PLANI.md`)
 | Adım | İş | Not |
 |---|---|---|
-| K2 | Gerçek gülme algısı (YAMNet ONNX) | model indirme izni gerekir |
+| K2 | Gerçek gülme algısı (YAMNet ONNX) | 🟡 gölge mod hazır (2026-11-18): model indirildi (Eray onayı), `perception/laughter.py` + `tools/laugh_probe.py`, bayrak kapalı; **kalibrasyon bekliyor** (Eray'ın gerçek kayıtları, yanlış pozitif < %5) |
 | K3 | Şaka defteri | K2 |
 | K4 | Ortak anılar + ilişki + özlem | Aşama 6 cephesini kullanır |
 | K5 | Özel iç ses + benlik dosyası | Aşama 6 cephesini kullanır (`lucy_self`) |

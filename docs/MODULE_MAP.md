@@ -38,6 +38,8 @@
 |:---|:---|
 | Kendi kendine konuşma (iç ses) sıklığı | `core/inner_monologue.py` |
 | İnisiyatif / otonom davranış kararları | `core/mind/initiative.py` |
+| **Lucy'nin kanıtlı etkinliği** (ne yapıyorum: odak / duraklatılan / arka plan), `activity.changed` olayı | `core/activity/__init__.py` (kapı), `core/activity/machine.py` (kurallar) |
+| Yeni etkinlik türü eklemek (okuma, araştırma, kodlama…) | `core/activity/registry.py` (`register_kind`) + kanıt besleyicisi `activity.start(...)` |
 | Duyguya bağlı jest seçimi (LLM [anim] süzgeci) | `core/mind/gesture.py` |
 | Cümle tekrar etme hassasiyeti | `core/mind/repeat_guard.py` |
 | Konuşma izni (ne zaman susar) | `core/mind/voice_gate.py` |
@@ -63,6 +65,7 @@
 | Sistem sesi halkası + ses istatistikleri (son 3 dk, RAM) | `perception/audio_ring.py` |
 | 0 token ilginçlik skoru (ağırlıklar, sönümler) | `perception/interest.py` |
 | İlginç anda kolaj VLM + istek üzerine transkript | `perception/attention.py` |
+| Gerçek gülme algısı (YAMNet, gölge mod) + kalibrasyon aracı | `perception/laughter.py`, `tools/laugh_probe.py` |
 | Lucy pencerelerini ekran yakalamadan dışlama | `body/pet_windows.py` (`exclude_from_capture`) |
 | Ekran değişim algılama (Omni kapalıyken) | `core/screen_watcher.py` |
 | Pano (clipboard) izleme | `core/clipboard_watcher.py` |
