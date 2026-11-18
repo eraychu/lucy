@@ -108,7 +108,9 @@ def on_event(ev: dict):
         else:
             w.errors = 0
         prev = str(ev.get("preview") or "")
-        if prev.startswith("HATA") or prev.startswith("EKRAN YAKALAMA HATASI"):
+        from core import tool_result
+
+        if tool_result.classify(prev, name).status in ("error", "timeout"):
             _flag(w, "tool_error_text", "low", f"'{name}' hata metni döndürdü: {prev[:70]}", name)
 
 

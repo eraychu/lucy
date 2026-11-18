@@ -77,6 +77,7 @@ def _build_mcp_manager():
 
 # Veri blokları ayrı modüllerde (Faz 5); isimler burada aynen erişilebilir.
 from core.brain_exec import ToolExecutorMixin  # noqa: E402
+from core import tool_result as _tool_result  # noqa: E402 — G-SEC (d): araç sonucu tek sınıflandırıcı
 from core.brain_util import (  # noqa: E402,F401
     _DT_CLOCK_RE,
     _DT_FULL_RE,
@@ -1096,7 +1097,7 @@ class Jarvis(ToolExecutorMixin):
                 pre_text = self._execute_tool(_pf["name"], _pf.get("args") or {}, question=message)
             except Exception:
                 _swallowed()
-            if pre_text and not str(pre_text).startswith(("HATA", "SONUÇ YOK", "ARAMA HATASI", "TARAYICI AÇMA HATASI")):
+            if pre_text and _tool_result.is_ok(pre_text, _pf["name"]):
                 tool_call_count = 1
                 used_tool_names.append(_pf["name"])
                 messages.append({
@@ -1253,17 +1254,17 @@ class Jarvis(ToolExecutorMixin):
                         except Exception:
                             _swallowed()
                         txt = str(res or "")
-                        ok_flag = not (txt.startswith("Araç çağrısı işlenemedi") or txt.startswith("HATA"))
+                        _tr = _tool_result.classify(txt, t_name)
                         preview = " ".join(txt.split())[:140]
                         try:
                             from core.jarvis_log import log_event
-                            log_event("tool", name=t_name, sec=round(dt, 2), len=len(txt), ok=ok_flag, preview=preview)
+                            log_event("tool", name=t_name, sec=round(dt, 2), len=len(txt), ok=_tr.ok, preview=preview)
                         except Exception:
                             _swallowed()
                         try:
                             from core import agent_events
                             agent_events.emit("tool_finished", task_id=_tid, name=t_name,
-                                              sec=round(dt, 2), ok=ok_flag, preview=preview)
+                                              sec=round(dt, 2), ok=_tr.ok, status=_tr.status, preview=preview)
                         except Exception:
                             _swallowed()
                     return tc.id, res
@@ -1571,6 +1572,7 @@ class Jarvis(ToolExecutorMixin):
                     )
                 except Exception as exc:
                     res_text = f"Araç hatası: {exc}"
+                _tool_result.note_finished(getattr(self, "_agent_task_id", ""), tname, res_text)
                 messages.append({
                     "role": "tool",
                     "tool_call_id": tc.id,

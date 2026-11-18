@@ -51,7 +51,9 @@ def _try_fast_reflex_impl(text, interrupted_context=None):
     m_app = _OPEN_APP_RE.match(norm)
     if m_app and m_app.group(1).strip() in _APPS:
         alias, name = _APPS[m_app.group(1).strip()]
-        if not open_target(alias).startswith("HATA"):
+        from core import tool_result
+
+        if tool_result.is_ok(open_target(alias), "open_target"):   # eskiden "AÇMA HATASI" = açıldı sanılıyordu
             return {"handled": True, "answer": f"{name}: " + generate_live_reaction(f"Eray {name} uygulamasını açmanı istedi, açtın.", "Açtım.", cache_key="app_open")}
 
     if _NEXT_RE.match(norm):

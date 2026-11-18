@@ -65,13 +65,14 @@ def execute_with_fallback(
         f"Görev adımı: {step_action}\n"
         f"Önceki adımlardan gelen veri: {context_so_far or 'Yok'}"
     )
+    from core import tool_result
+
     out = str(executor_fn(primary_prompt) or "").strip()
-    failed = (
-        not out
-        or out.startswith("HATA")
-        or out.startswith("BULUNAMADI")
-        or "Traceback" in out
-    )
+    status = tool_result.classify(out).status
+    if status in ("denied", "blocked"):
+        # Eray reddettiyse / güvenlik engellediyse B planıyla ETRAFINDAN DOLAŞILMAZ.
+        return False, out, False
+    failed = status != "ok" or "Traceback" in out
     if not failed:
         return True, out, False
 
@@ -84,7 +85,7 @@ def execute_with_fallback(
         "Farklı bir yöntem (örneğin UI yerine doğrudan PowerShell/Python veya kısayol) kullanarak görevi tamamla."
     )
     out_b = str(executor_fn(recovery_prompt) or "").strip()
-    ok_b = bool(out_b) and not out_b.startswith("HATA") and not out_b.startswith("BULUNAMADI")
+    ok_b = tool_result.is_ok(out_b) and "Traceback" not in out_b
     return ok_b, out_b, True
 
 
