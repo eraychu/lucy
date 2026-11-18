@@ -14,6 +14,8 @@ AUTONOMOUS_TOOLS = {
     "browser_back", "browser_close",
     # R1 — kullanıcı isteğinde onaysız (ADR-030; ARCHITECTURE §5.2): nazik kapatma + doğrulama.
     "close_app",
+    # R1 — geri dönüşüm kutusuna silme (geri alınabilir; ADR-036). Kalıcı silme run_powershell'de onaylı kalır.
+    "delete_file",
     "list_background_tasks", "cancel_background_task",
     "schedule_job", "list_scheduled_jobs", "cancel_scheduled_job",
     "watch_context", "start_video_commentary", "stop_video_commentary",
@@ -46,7 +48,7 @@ MANAGE_TOOL_NAMES = {
 # Pencere durumunu değiştirebilen araçlar: çağrıdan önce/sonra pencere listesi karşılaştırılır (A1).
 STATE_CHANGING_TOOLS = {
     "screen_click", "click_ui_element", "type_into_ui_element", "smooth_drag", "browser_close",
-    "media_control", "open_target", "open_youtube_latest", "run_powershell", "close_app",
+    "media_control", "open_target", "open_youtube_latest", "run_powershell", "close_app", "delete_file",
     "click", "press", "type", "focus", "drag", "tap", "move",
 }
 

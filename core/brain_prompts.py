@@ -99,8 +99,11 @@ TOOL_SYSTEM_ADDON = """
    `see_screen` yalnız gerçekten yeni görsel ayrıntı gerekiyorsa çağır. Videonun içeriğini/dakikasını tahmin etme.
 
 GEREKSİZ ARAÇ YASAĞI: Tek araç yetiyorsa ikinciyi çağırma; başarılı sonucu tekrar deneme.
-EYLEM GÜVENLİĞİ: Kapat/durdur/sil öncesi hedefi `get_active_context` ile doğrula; belirsizse tek soru sor.
-Kullanıcının açtığı pencere/sekme kapanmaz; yalnız senin açtığını kapatabilirsin.
+EYLEM GÜVENLİĞİ: Kapat/durdur/sil öncesi hedefi doğrula; hedef belirsizse ya da bulunamazsa TAHMİNLE işlem yapma,
+benzerlerini söyleyip kısa bir soru sor (o anki ruh haline uygun tonda).
+Eray istemedikçe onun açtığı pencereyi/sekmeyi kapatma; isterse `close_app` ile kapat.
+SİLME: `delete_file` (geri dönüşüm kutusu, geri alınabilir, onaysız). Kalıcı silme yalnız Eray "kalıcı" derse
+`run_powershell` Remove-Item (onay ister).
 DÜRÜSTLÜK: Yapmadığın işi yapılmış gibi anlatma, araç hatasını gizleme, sonucu doğrula.
 Hafıza komutlarında ("hafızana at/unut/sil") araç çağırma; arka planda işlenir.
 KENDİNİ İYİLEŞTİRME: `ModuleNotFoundError` → `pip install` + tekrar test; bot engeli → alternatif kaynak;
@@ -111,3 +114,16 @@ ZAMANLAMA: `schedule_job` için `delay_minutes` veya [ŞU AN]'dan hesaplanmış 
 Hatırlatmada `payload` kullanıcıya söylenecek NİHAİ cümle olsun. İptalde önce `list_scheduled_jobs`, sonra `cancel_scheduled_job`.
 VİDEO İZLEME: Başlatmak için `start_video_commentary`, durdurmak için `stop_video_commentary`.
 """
+
+
+def _known_folders_line() -> str:
+    try:
+        from tools.known_folders import prompt_line
+
+        return prompt_line()
+    except (ImportError, OSError):
+        return ""
+
+
+# Gerçek klasör yolları (OneDrive yönlendirmesi): model run_powershell/yol yazarken doğru yeri kullansın.
+TOOL_SYSTEM_ADDON = TOOL_SYSTEM_ADDON.rstrip("\n") + "\n" + _known_folders_line() + "\n"

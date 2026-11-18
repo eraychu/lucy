@@ -120,24 +120,30 @@ def _norm_mixed(text: str) -> str:
 def _resolve_path(raw_path: str) -> Path:
     raw = (raw_path or ".").strip()
     low = raw.lower().replace("\\", "/")
-    for prefix, folder in (
-        ("desktop/", "Desktop"),
-        ("masaüstü/", "Desktop"),
-        ("masaustu/", "Desktop"),
-        ("documents/", "Documents"),
-        ("belgeler/", "Documents"),
-        ("downloads/", "Downloads"),
-        ("indirilenler/", "Downloads"),
+    # Gerçek bilinen klasörler (OneDrive yönlendirmesi dahil). Eskiden Path.home()/"Desktop" kullanılıyordu →
+    # Eray'ın masaüstü OneDrive'dayken Lucy yanlış klasöre bakıp "dosya yok" diyordu (canlı test 2026-11-18).
+    from tools.known_folders import known_folder, remap_legacy
+
+    for prefix, key in (
+        ("desktop/", "desktop"),
+        ("masaüstü/", "desktop"),
+        ("masaustu/", "desktop"),
+        ("masa üstü/", "desktop"),
+        ("documents/", "documents"),
+        ("belgeler/", "documents"),
+        ("downloads/", "downloads"),
+        ("indirilenler/", "downloads"),
     ):
         if low == prefix[:-1] or low.startswith(prefix):
             rest = raw[len(prefix[:-1]):].lstrip("/\\")
-            return (Path.home() / folder / rest).resolve() if rest else (Path.home() / folder).resolve()
+            root = known_folder(key)
+            return (root / rest).resolve() if rest else root.resolve()
 
     expanded = os.path.expandvars(os.path.expanduser(raw))
     p = Path(expanded)
     if not p.is_absolute():
         p = BASE_DIR / p
-    return p.resolve()
+    return remap_legacy(p.resolve())
 
 
 def _is_protected_path(path: Path) -> bool:
@@ -176,6 +182,55 @@ def list_dir(path: str = ".", max_items: int = 120) -> str:
         return "\n".join(lines) if shown else f"[KLASÖR BOŞ: {target}]"
     except Exception as exc:
         return f"KLASÖR OKUMA HATASI: {exc}"
+
+
+def _similar_names(target: Path, n: int = 4) -> list[str]:
+    """Bulunamayan dosya için aynı klasörde benzer adlar (Lucy tahminle değil, sorarak ilerlesin)."""
+    import difflib
+
+    parent = target.parent
+    if not parent.is_dir():
+        return []
+    names = [p.name for p in parent.iterdir() if not p.name.startswith(".")]
+    want = target.name.casefold()
+    close = difflib.get_close_matches(want, [x.casefold() for x in names], n=n, cutoff=0.45)
+    by_fold = {x.casefold(): x for x in names}
+    stem = target.stem.casefold()
+    extra = [x for x in names if stem and stem in x.casefold()]
+    out = [by_fold[c] for c in close] + [x for x in extra if x.casefold() not in close]
+    return out[:n]
+
+
+def delete_file(path: str) -> str:
+    """Dosya/klasörü GERİ DÖNÜŞÜM KUTUSU'na taşır (geri alınabilir → R1, ADR-036) ve doğrular.
+
+    Kalıcı silme bu araçla yapılmaz (`run_powershell Remove-Item`, onaylı R2).
+    """
+    try:
+        target = _resolve_path(path)
+        if _is_protected_path(target):
+            return "HATA: Bu yol güvenlik nedeniyle silinemez."
+        if not target.exists():
+            similar = _similar_names(target)
+            hint = f" Aynı klasörde benzerleri: {', '.join(similar)}." if similar else ""
+            return f"BULUNAMADI: {target.name} ({target.parent}) yok.{hint} Tahminle silme; Eray'a hangisi olduğunu sor."
+        if sys.platform != "win32":
+            return "HATA: Geri dönüşüm kutusu yalnız Windows'ta."
+        kind = "DeleteDirectory" if target.is_dir() else "DeleteFile"
+        script = ("Add-Type -AssemblyName Microsoft.VisualBasic; "
+                  f"[Microsoft.VisualBasic.FileIO.FileSystem]::{kind}($env:LUCY_DEL_PATH, 'OnlyErrorDialogs', "
+                  "'SendToRecycleBin')")
+        env = dict(os.environ, LUCY_DEL_PATH=str(target))   # yol komut metnine gömülmez (tırnak/enjeksiyon yok)
+        res = subprocess.run(["powershell", "-NoProfile", "-Command", script], capture_output=True, text=True,
+                             encoding="utf-8", errors="replace", timeout=20, env=env)
+        if target.exists():
+            err = (res.stderr or res.stdout or "").strip().splitlines()[:1]
+            return f"DOĞRULANAMADI: {target} hâlâ yerinde. {err[0] if err else ''} 'Sildim' deme.".strip()
+        return f"SİLİNDİ (doğrulandı, Geri Dönüşüm Kutusu'nda; geri alınabilir): {target}"
+    except subprocess.TimeoutExpired:
+        return "ZAMAN AŞIMI: silme 20 sn içinde bitmedi."
+    except OSError as exc:
+        return f"SİLME HATASI: {exc}"
 
 
 def read_file(path: str, max_chars: int = 14000) -> str:

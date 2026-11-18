@@ -208,7 +208,7 @@ class ToolExecutorMixin:
             return "ACİL KILL-SWITCH AKTİF: Tüm otonom işlemler durduruldu. Devam etmek için yeni komut ver."
         for _k in ("path", "file_path", "target", "directory"):
             if isinstance(arguments, dict) and arguments.get(_k):
-                _ok_sb, _msg_sb = check_sandbox_path(str(arguments.get(_k)), write_mode=(name in ("write_file", "edit_file")))
+                _ok_sb, _msg_sb = check_sandbox_path(str(arguments.get(_k)), write_mode=(name in ("write_file", "edit_file", "delete_file")))
                 if not _ok_sb:
                     return _msg_sb
         if _is_esc_pressed():
@@ -486,6 +486,9 @@ class ToolExecutorMixin:
                 str(arguments.get("old_text", "")),
                 str(arguments.get("new_text", "")),
             )
+        if name == "delete_file":
+            from tools.local import delete_file
+            return delete_file(str(arguments.get("path", "")))
         if name == "close_app":
             from tools.close_app import close_app
             return close_app(str(arguments.get("target", "")), bool(arguments.get("force", False)))

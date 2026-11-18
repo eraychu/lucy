@@ -29,6 +29,16 @@ _SIMPLE_MAX = 110
 # (id, desen, izinli araçlar, ipucu)
 _RULES = [
     (
+        # Silme: geri dönüşüm kutusuna taşıyan, doğrulayan araç (ADR-036 R1). Eskiden silme istekleri araçsız
+        # sohbete düşüyor, Lucy "sildim" diye uyduruyordu (canlı test 3, 2026-11-18).
+        "delete_file",
+        re.compile(r"(?<![a-zçğıöşü])sil(?:er|ebilir|sene|sin|iver|mek|me)?(?![a-zçğıöşü])|"
+                   r"(?<![a-zçğıöşü])sil(?:er|ebilir)\s+mi", re.I),
+        {"delete_file", "list_dir", "search_files"},
+        "Silmek için `delete_file` kullan (geri dönüşüm kutusu; geri alınabilir). Dosya bulunamazsa tahminle başka "
+        "dosya silme; `list_dir` ile benzerlerine bakıp Eray'a hangisi olduğunu sor.",
+    ),
+    (
         # ADR-030: pencere/uygulama kapatma R1 → close_app (onaysız + doğrulamalı). run_powershell
         # Stop-Process'e düşerse onay istiyordu ("Operayı kapatır mısın?" → onay, 2026-11-18).
         "close_app",

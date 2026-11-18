@@ -101,6 +101,24 @@ BUILTIN_TOOL_DEFINITIONS = [
     {
         "type": "function",
         "function": {
+            "name": "delete_file",
+            "description": "Dosya ya da klasörü GERİ DÖNÜŞÜM KUTUSU'na taşır (geri alınabilir) ve gerçekten gittiğini doğrular. "
+                           "Silme istekleri için HER ZAMAN bunu kullan (run_powershell Remove-Item yalnız Eray açıkça 'kalıcı "
+                           "olarak sil' derse). 'masaüstü/ad.txt' gibi kısa yol verebilirsin; gerçek masaüstüne çözülür. "
+                           "Sonuç 'BULUNAMADI' ise tahminle başka dosya silme; benzerlerini söyleyip Eray'a sor. "
+                           "'DOĞRULANAMADI' ise 'sildim' deme.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Silinecek dosya/klasör yolu (ör. 'masaüstü/api.txt')."}
+                },
+                "required": ["path"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "close_app",
             "description": "Bir uygulamayı ya da pencereyi (Opera, Chrome, Spotify, Not Defteri, oyun vb.) NAZİKÇE kapatır ve "
                            "gerçekten kapandığını doğrular. Pencere/uygulama kapatmak için HER ZAMAN bunu kullan; "
