@@ -99,6 +99,22 @@ def plan_turn(
         if classified == "chat":
             route_info = _chat_route()
             memory = _memory()
+        elif classified == "command":
+            # Komut kesin: LLM yönlendiriciyi BEKLEME, doğrudan araç şeridi (yerel niyet). Yönlendirici çökse de
+            # komut sohbete düşmez; ~1.9 sn de kazanılır (canlı test 3, 2026-11-18).
+            from core.router import local_route
+
+            route_info = local_route(message)
+            pool = ThreadPoolExecutor(max_workers=1)
+            try:
+                try:
+                    memory = pool.submit(_memory).result(timeout=MEMORY_WAIT_SEC)
+                except FutureTimeout:
+                    memory = ""
+                    notes.append(f"bellek {MEMORY_WAIT_SEC:.0f} sn aştı → bağlamsız")
+            finally:
+                pool.shutdown(wait=False)
+            notes.append("komut: yerel rota (LLM yönlendirici atlandı)")
         else:
             # Bekleme SINIRLI (eskiden zaman aşımsızdı; `with` çıkışı yavaş belleği de bekliyordu).
             pool = ThreadPoolExecutor(max_workers=2)

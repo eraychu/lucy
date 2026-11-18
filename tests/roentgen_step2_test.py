@@ -54,7 +54,8 @@ def test_plan_turn_bounded():
         plan = pipeline.plan_turn(
             "masaüstündeki dosyayı aç", [],
             route_fn=lambda m, h: time.sleep(3) or {"needs_tools": True, "intent": None, "query": m},
-            classify_fn=lambda m: "command",
+            # D2 (canlı test 3): "command" artık yönlendiriciyi hiç beklemez; zaman aşımı yolu "unknown" ile sınanır.
+            classify_fn=lambda m: "unknown",
             memory_fn=lambda m: time.sleep(3) or "geç bellek",
         )
         secs = time.monotonic() - t
@@ -62,6 +63,14 @@ def test_plan_turn_bounded():
         check(plan.memory_context == "", "yavaş bellek → bağlamsız")
         check(any("router" in n for n in plan.notes) and any("bellek" in n for n in plan.notes), str(plan.notes))
         check("needs_tools" in plan.route_info, "yerel rota döner")
+        t = time.monotonic()
+        cmd = pipeline.plan_turn(
+            "masaüstündeki dosyayı aç", [],
+            route_fn=lambda m, h: time.sleep(3) or {"needs_tools": False, "intent": None, "query": m},
+            classify_fn=lambda m: "command", memory_fn=lambda m: time.sleep(3) or "geç",
+        )
+        check(time.monotonic() - t < 1.5 and cmd.lane == "tool" and not cmd.used_router,
+              "komut: yönlendirici beklenmez, araç şeridi")
 
         fast = pipeline.plan_turn(
             "selam", [], route_fn=lambda m, h: {"needs_tools": False, "intent": None, "query": ""},

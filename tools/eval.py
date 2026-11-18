@@ -82,6 +82,9 @@ MEMORY_QUERIES = [
 
 # (metin, beklenen şerit) — kibar istekler araç şeridine, adlar/sohbet hızlı şeride (canlı test 2026-11-18).
 LANE_CASES = [
+    # Canlı test 3 (2026-11-18): silme istekleri araçsız kalıp "sildim" uyduruluyordu.
+    ("Lucy, masaüstündeki vücutgeliştirme.txt dosyasını siler misin?", "command"),
+    ("masaüstündeki api.txt'yi sil", "command"),
     ("Operayı kapatır mısın", "command"),
     ("Lucy, Browser'ımdaki Open Routers sekmesini kapatır mısın?", "command"),
     ("müziği açar mısın", "command"),

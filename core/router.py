@@ -177,6 +177,46 @@ def _parse_router_json(raw: str) -> Optional[Dict]:
         return None
 
 
+# Sağlayıcı başına devre kesici. Canlı test 3 (2026-11-18): Groq 15 Kasım'dan beri HER çağrıda başarısızdı,
+# hata yutuluyordu; her tur bütçenin bir kısmını yiyip Gemini'yi süre sınırına itiyordu → komutlar sohbete düşüyordu.
+BREAKER_FAILS = 3
+BREAKER_OPEN_SEC = 15 * 60
+_BREAKER: Dict[str, dict] = {}
+
+
+def _breaker(provider: str) -> dict:
+    return _BREAKER.setdefault(provider, {"fails": 0, "open_until": 0.0, "logged": False})
+
+
+def _provider_open(provider: str) -> bool:
+    """True: sağlayıcı şu an atlanıyor (art arda hata)."""
+    return time.monotonic() < float(_breaker(provider)["open_until"])
+
+
+def _provider_result(provider: str, ok: bool, exc: Exception | None = None) -> None:
+    b = _breaker(provider)
+    if ok:
+        b.update(fails=0, open_until=0.0, logged=False)
+        return
+    b["fails"] = int(b["fails"]) + 1
+    if not b["logged"]:
+        b["logged"] = True
+        try:
+            from core.system_log import system_log
+            detail = f"{type(exc).__name__}: {str(exc)[:160]}" if exc else "geçersiz/boş cevap"
+            system_log("warning", "router", f"{provider} başarısız ({detail})", echo_console=False)
+        except (ImportError, OSError):
+            _swallowed()
+    if b["fails"] >= BREAKER_FAILS:
+        b["open_until"] = time.monotonic() + BREAKER_OPEN_SEC
+        try:
+            from core.system_log import system_log
+            system_log("warning", "router", f"{provider} {BREAKER_FAILS} kez üst üste başarısız → "
+                       f"{BREAKER_OPEN_SEC // 60} dk atlanacak", echo_console=False)
+        except (ImportError, OSError):
+            _swallowed()
+
+
 def _record_router(provider, model, t0, resp=None, ok=True):
     """Router çağrısını kullanım/gecikme defterine yazar (S9: router görünmüyordu)."""
     try:
@@ -189,6 +229,8 @@ def _record_router(provider, model, t0, resp=None, ok=True):
 
 
 def _classify_with_groq(user_payload: str) -> Optional[Dict]:
+    if _provider_open("groq"):
+        return None
     t0 = time.monotonic()
     resp = None
     try:
@@ -207,13 +249,17 @@ def _classify_with_groq(user_payload: str) -> Optional[Dict]:
         )
         out = _parse_router_json(resp.choices[0].message.content or "")
         _record_router("groq", "openai/gpt-oss-20b", t0, resp, ok=bool(out))
+        _provider_result("groq", bool(out))
         return out
-    except Exception:
+    except Exception as exc:
         _record_router("groq", "openai/gpt-oss-20b", t0, resp, ok=False)
+        _provider_result("groq", False, exc)
         return None
 
 
 def _classify_with_gemini(user_payload: str, timeout: float = 2.5) -> Optional[Dict]:
+    if _provider_open("gemini"):
+        return None
     t0 = time.monotonic()
     resp = None
     try:
@@ -232,9 +278,11 @@ def _classify_with_gemini(user_payload: str, timeout: float = 2.5) -> Optional[D
         )
         out = _parse_router_json(resp.choices[0].message.content or "")
         _record_router("gemini", "gemini-flash-lite-latest", t0, resp, ok=bool(out))
+        _provider_result("gemini", bool(out))
         return out
-    except Exception:
+    except Exception as exc:
         _record_router("gemini", "gemini-flash-lite-latest", t0, resp, ok=False)
+        _provider_result("gemini", False, exc)
         return None
 
 
@@ -297,10 +345,34 @@ def route_request(message: str, recent_history=None) -> Dict:
     return fallback_route(clean)
 
 
+def local_route(message: str) -> Dict:
+    """LLM'siz yerel rota: `route_request`'in regex kısmı. `fast_lane` "command" dediğinde kullanılır.
+
+    Komut kesin olduğu için varsayılan ARAÇLI rotadır (COMPUTER_TASK); görme/web/sohbet kalıpları niyeti inceltir.
+    Canlı test 3: komutlar LLM yönlendiricinin çökmesi yüzünden sohbete düşüyordu.
+    """
+    clean = str(message or "").strip()
+    folded = _fold_tr(clean)
+    if FAST_VISION.search(clean) or FAST_VISION.search(folded):
+        return {"intent": IntentType.VISION, "needs_tools": True, "query": clean}
+    if FAST_WEB.search(clean):
+        return {"intent": IntentType.WEB_SEARCH, "needs_tools": True, "query": clean}
+    return {"intent": IntentType.COMPUTER_TASK, "needs_tools": True, "query": clean}
+
+
 def fallback_route(message: str) -> Dict:
     """LLM'siz yerel rota (router sağlayıcıları yanıt vermezse ya da süre aşılırsa)."""
     clean = str(message or "").strip()
     fallback_tools = bool(ACTION_HINT_RE.search(clean))
+    if not fallback_tools:
+        # Komut fiili (kibar ekleriyle) ya da dosya uzantısı varsa araçlı rota (eskiden "siler misin" sohbet sayılıyordu).
+        try:
+            from core import fast_lane
+
+            fallback_tools = fast_lane.classify(clean) == "command"
+        except ImportError:
+            fallback_tools = False
+        fallback_tools = fallback_tools or bool(re.search(r"\.[a-z0-9]{2,4}\b", clean, re.IGNORECASE))
     return {
         "intent": IntentType.COMPUTER_TASK if fallback_tools else IntentType.CHAT,
         "needs_tools": fallback_tools,
