@@ -1,0 +1,1591 @@
+{
+ "version": 1,
+ "pak_sha256": "63f051d29168fc0a68e470a61affcd6e26c96887bef78592385ad783cd4fd5b2",
+ "clip_count": 87,
+ "unused": [
+  "animations/vrma/001_motion_pose.vrma",
+  "animations/vrma/003_humidai.vrma",
+  "animations/vrma/004_hello_1.vrma",
+  "animations/vrma/005_smartphone.vrma",
+  "animations/vrma/006_drinkwater.vrma",
+  "animations/vrma/007_gekirei.vrma",
+  "animations/vrma/008_gatan.vrma",
+  "animations/vrma/Model_pose.vrma",
+  "animations/vrma/Peace_sign.vrma",
+  "animations/vrma/Shoot.vrma",
+  "animations/vrma/Squat.vrma",
+  "animations/vrma/kiss_kit.vrma",
+  "animations/vrma/kiss_kitsune.vrma",
+  "animations/vrma/shikanoko.vrma",
+  "animations/vrma/show_full_body.vrma",
+  "animations/vrma/walking_modiff.vrma",
+  "animations/vrma_gen/mixamo/Bicycle Crunch.vrma",
+  "animations/vrma_gen/mixamo/Catwalk Walk.vrma",
+  "animations/vrma_gen/mixamo/Cross Punch.vrma",
+  "animations/vrma_gen/mixamo/Flying Kick.vrma",
+  "animations/vrma_gen/mixamo/Goofy Running.vrma",
+  "animations/vrma_gen/mixamo/Kiss.vrma",
+  "animations/vrma_gen/mixamo/Loser.vrma",
+  "animations/vrma_gen/mixamo/Punch Combo.vrma",
+  "animations/vrma_gen/mixamo/Running Forward Flip.vrma",
+  "animations/vrma_gen/mixamo/Sitting.vrma",
+  "animations/vrma_gen/mixamo/Sneak Walk.vrma",
+  "animations/vrma_gen/mixamo/Standing Idle.vrma",
+  "animations/vrma_gen/mixamo/Talking.vrma",
+  "animations/vrma_gen/mixamo/Thinking.vrma",
+  "animations/vrma_gen/mixamo/Walking.vrma",
+  "animations/vrma_gen/mixamo/female_locomotion_pack/Sitting_idle.vrma",
+  "animations/vrma_gen/mixamo/female_locomotion_pack/idle.vrma",
+  "animations/vrma_gen/mixamo/female_locomotion_pack/left strafe walk.vrma",
+  "animations/vrma_gen/mixamo/female_locomotion_pack/left strafe.vrma",
+  "animations/vrma_gen/mixamo/female_locomotion_pack/left turn.vrma",
+  "animations/vrma_gen/mixamo/female_locomotion_pack/right strafe walk.vrma",
+  "animations/vrma_gen/mixamo/female_locomotion_pack/right strafe.vrma",
+  "animations/vrma_gen/mixamo/female_locomotion_pack/right turn.vrma",
+  "animations/vrma_gen/mixamo/female_locomotion_pack/walking.vrma",
+  "animations/vrma_gen/mixamo/idle_calm.vrma",
+  "animations/vrma_xr/goldshi.vrma",
+  "animations/vrma_xr/headpat1.vrma",
+  "animations/vrma_xr/lookleft.vrma",
+  "animations/vrma_xr/lookright.vrma",
+  "animations/vrma_xr/woah.vrma"
+ ],
+ "duplicate_suspects": [
+  [
+   "animations/vrma/headpat1.vrma",
+   "animations/vrma_xr/headpat1.vrma"
+  ],
+  [
+   "animations/vrma_gen/mixamo/Gestures Pack Basic/look away gesture.vrma",
+   "animations/vrma_gen/mixamo/Gestures Pack Basic/sarcastic head nod.vrma"
+  ],
+  [
+   "animations/vrma_gen/mixamo/Sitting.vrma",
+   "animations/vrma_gen/mixamo/Sitting_idle.vrma",
+   "animations/vrma_gen/mixamo/female_locomotion_pack/Sitting_idle.vrma"
+  ],
+  [
+   "animations/vrma_gen/mixamo/Standing Idle.vrma",
+   "animations/vrma_gen/mixamo/idle_calm.vrma"
+  ],
+  [
+   "animations/vrma_gen/mixamo/Walking.vrma",
+   "animations/vrma_gen/mixamo/Walking_inplace.vrma",
+   "animations/vrma_gen/mixamo/female_locomotion_pack/walking.vrma"
+  ]
+ ],
+ "unknown_refs": [],
+ "clips": {
+  "animations/vrma/001_motion_pose.vrma": {
+   "name": "001_motion_pose",
+   "duration": 19.967,
+   "family": "el yapımı (vrma)",
+   "roles": [],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 51,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 1.017,
+   "hips_end": 1.016,
+   "used_in": []
+  },
+  "animations/vrma/002_dogeza.vrma": {
+   "name": "002_dogeza",
+   "duration": 7.3,
+   "family": "el yapımı (vrma)",
+   "roles": [
+    "eylem",
+    "hata ayıklama paneli"
+   ],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 51,
+   "pose_start": "oturuyor",
+   "pose_end": "oturuyor",
+   "hips_start": 0.439,
+   "hips_end": 0.444,
+   "used_in": [
+    "avatar.js:CLIPS",
+    "debugPanel.js:ACTIONS"
+   ]
+  },
+  "animations/vrma/003_humidai.vrma": {
+   "name": "003_humidai",
+   "duration": 2.267,
+   "family": "el yapımı (vrma)",
+   "roles": [],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 51,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.948,
+   "hips_end": 0.951,
+   "used_in": []
+  },
+  "animations/vrma/004_hello_1.vrma": {
+   "name": "004_hello_1",
+   "duration": 15.767,
+   "family": "el yapımı (vrma)",
+   "roles": [],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 51,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.963,
+   "hips_end": 0.997,
+   "used_in": []
+  },
+  "animations/vrma/005_smartphone.vrma": {
+   "name": "005_smartphone",
+   "duration": 10.367,
+   "family": "el yapımı (vrma)",
+   "roles": [],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 51,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.975,
+   "hips_end": 0.976,
+   "used_in": []
+  },
+  "animations/vrma/006_drinkwater.vrma": {
+   "name": "006_drinkwater",
+   "duration": 23.667,
+   "family": "el yapımı (vrma)",
+   "roles": [],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 51,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.975,
+   "hips_end": 0.98,
+   "used_in": []
+  },
+  "animations/vrma/007_gekirei.vrma": {
+   "name": "007_gekirei",
+   "duration": 21.5,
+   "family": "el yapımı (vrma)",
+   "roles": [],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 51,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.97,
+   "hips_end": 0.971,
+   "used_in": []
+  },
+  "animations/vrma/008_gatan.vrma": {
+   "name": "008_gatan",
+   "duration": 11.4,
+   "family": "el yapımı (vrma)",
+   "roles": [],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 51,
+   "pose_start": "oturuyor",
+   "pose_end": "oturuyor",
+   "hips_start": 0.656,
+   "hips_end": 0.655,
+   "used_in": []
+  },
+  "animations/vrma/Bling-Bang-Bang-Born.vrma": {
+   "name": "Bling-Bang-Bang-Born",
+   "duration": 19.167,
+   "family": "el yapımı (vrma)",
+   "roles": [
+    "eylem",
+    "hata ayıklama paneli"
+   ],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.999,
+   "hips_end": 0.952,
+   "used_in": [
+    "avatar.js:CLIPS",
+    "debugPanel.js:ACTIONS"
+   ]
+  },
+  "animations/vrma/Greeting.vrma": {
+   "name": "Greeting",
+   "duration": 7.267,
+   "family": "el yapımı (vrma)",
+   "roles": [
+    "eylem"
+   ],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "oturuyor",
+   "pose_end": "ayakta",
+   "hips_start": 0.353,
+   "hips_end": 0.934,
+   "used_in": [
+    "avatar.js:CLIPS"
+   ]
+  },
+  "animations/vrma/Model_pose.vrma": {
+   "name": "Model_pose",
+   "duration": 7.517,
+   "family": "el yapımı (vrma)",
+   "roles": [],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.991,
+   "hips_end": 0.991,
+   "used_in": []
+  },
+  "animations/vrma/Peace_sign.vrma": {
+   "name": "Peace_sign",
+   "duration": 11.684,
+   "family": "el yapımı (vrma)",
+   "roles": [],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.959,
+   "hips_end": 0.959,
+   "used_in": []
+  },
+  "animations/vrma/Shoot.vrma": {
+   "name": "Shoot",
+   "duration": 9.6,
+   "family": "el yapımı (vrma)",
+   "roles": [],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.958,
+   "hips_end": 0.961,
+   "used_in": []
+  },
+  "animations/vrma/Spin.vrma": {
+   "name": "Spin",
+   "duration": 9.317,
+   "family": "el yapımı (vrma)",
+   "roles": [
+    "eylem",
+    "hata ayıklama paneli"
+   ],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 1.005,
+   "hips_end": 1.005,
+   "used_in": [
+    "avatar.js:CLIPS",
+    "debugPanel.js:ACTIONS"
+   ]
+  },
+  "animations/vrma/Squat.vrma": {
+   "name": "Squat",
+   "duration": 11.517,
+   "family": "el yapımı (vrma)",
+   "roles": [],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 1.006,
+   "hips_end": 1.007,
+   "used_in": []
+  },
+  "animations/vrma/headpat1.vrma": {
+   "name": "headpat1",
+   "duration": 3.7,
+   "family": "el yapımı (vrma)",
+   "roles": [
+    "etkileşim"
+   ],
+   "loop": false,
+   "layer": "upper",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.977,
+   "hips_end": 0.978,
+   "used_in": [
+    "interactionController.js:PET_POOL_LOVE"
+   ]
+  },
+  "animations/vrma/kiss_kit.vrma": {
+   "name": "kiss_kit",
+   "duration": 16.567,
+   "family": "el yapımı (vrma)",
+   "roles": [],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 50,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.961,
+   "hips_end": 0.92,
+   "used_in": []
+  },
+  "animations/vrma/kiss_kitsune.vrma": {
+   "name": "kiss_kitsune",
+   "duration": 32.7,
+   "family": "el yapımı (vrma)",
+   "roles": [],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 1.001,
+   "hips_end": 0.997,
+   "used_in": []
+  },
+  "animations/vrma/shikanoko.vrma": {
+   "name": "shikanoko",
+   "duration": 13.0,
+   "family": "el yapımı (vrma)",
+   "roles": [],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.996,
+   "hips_end": 1.016,
+   "used_in": []
+  },
+  "animations/vrma/show_full_body.vrma": {
+   "name": "show_full_body",
+   "duration": 11.8,
+   "family": "el yapımı (vrma)",
+   "roles": [],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.958,
+   "hips_end": 0.956,
+   "used_in": []
+  },
+  "animations/vrma/walking_modiff.vrma": {
+   "name": "walking_modiff",
+   "duration": 9.75,
+   "family": "el yapımı (vrma)",
+   "roles": [],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 21,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.981,
+   "hips_end": 1.009,
+   "used_in": []
+  },
+  "animations/vrma_gen/mixamo/Angry.vrma": {
+   "name": "Angry",
+   "duration": 19.167,
+   "family": "mixamo",
+   "roles": [
+    "eylem"
+   ],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.975,
+   "hips_end": 0.975,
+   "used_in": [
+    "avatar.js:CLIPS"
+   ]
+  },
+  "animations/vrma_gen/mixamo/Backflip.vrma": {
+   "name": "Backflip",
+   "duration": 4.083,
+   "family": "mixamo",
+   "roles": [
+    "eylem",
+    "hata ayıklama paneli"
+   ],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.997,
+   "hips_end": 0.998,
+   "used_in": [
+    "avatar.js:CLIPS",
+    "debugPanel.js:ACTIONS"
+   ]
+  },
+  "animations/vrma_gen/mixamo/Bashful.vrma": {
+   "name": "Bashful",
+   "duration": 11.0,
+   "family": "mixamo",
+   "roles": [
+    "eylem",
+    "etkileşim"
+   ],
+   "loop": false,
+   "layer": "upper",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.975,
+   "hips_end": 0.975,
+   "used_in": [
+    "avatar.js:CLIPS",
+    "interactionController.js:MOOD_HAPPY_POOL"
+   ]
+  },
+  "animations/vrma_gen/mixamo/Bicycle Crunch.vrma": {
+   "name": "Bicycle Crunch",
+   "duration": 1.083,
+   "family": "mixamo",
+   "roles": [],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "yerde/yatıyor",
+   "pose_end": "yerde/yatıyor",
+   "hips_start": 0.181,
+   "hips_end": 0.181,
+   "used_in": []
+  },
+  "animations/vrma_gen/mixamo/Catwalk Walk.vrma": {
+   "name": "Catwalk Walk",
+   "duration": 15.133,
+   "family": "mixamo",
+   "roles": [],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.953,
+   "hips_end": 0.953,
+   "used_in": []
+  },
+  "animations/vrma_gen/mixamo/Cross Punch.vrma": {
+   "name": "Cross Punch",
+   "duration": 2.0,
+   "family": "mixamo",
+   "roles": [],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.877,
+   "hips_end": 0.877,
+   "used_in": []
+  },
+  "animations/vrma_gen/mixamo/Excited.vrma": {
+   "name": "Excited",
+   "duration": 6.55,
+   "family": "mixamo",
+   "roles": [
+    "eylem",
+    "hata ayıklama paneli"
+   ],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.975,
+   "hips_end": 0.975,
+   "used_in": [
+    "avatar.js:CLIPS",
+    "debugPanel.js:ACTIONS"
+   ]
+  },
+  "animations/vrma_gen/mixamo/Flying Kick.vrma": {
+   "name": "Flying Kick",
+   "duration": 1.5,
+   "family": "mixamo",
+   "roles": [],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.824,
+   "hips_end": 0.846,
+   "used_in": []
+  },
+  "animations/vrma_gen/mixamo/Front Flip.vrma": {
+   "name": "Front Flip",
+   "duration": 1.667,
+   "family": "mixamo",
+   "roles": [
+    "eylem",
+    "hata ayıklama paneli"
+   ],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "oturuyor",
+   "hips_start": 0.921,
+   "hips_end": 0.707,
+   "used_in": [
+    "avatar.js:CLIPS",
+    "debugPanel.js:ACTIONS"
+   ]
+  },
+  "animations/vrma_gen/mixamo/Gestures Pack Basic/acknowledging.vrma": {
+   "name": "acknowledging",
+   "duration": 1.933,
+   "family": "mixamo jest paketi",
+   "roles": [
+    "konuşma jesti"
+   ],
+   "loop": false,
+   "layer": "upper",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.991,
+   "hips_end": 0.991,
+   "used_in": [
+    "speechGesture.js:POOLS"
+   ]
+  },
+  "animations/vrma_gen/mixamo/Gestures Pack Basic/angry gesture.vrma": {
+   "name": "angry gesture",
+   "duration": 2.2,
+   "family": "mixamo jest paketi",
+   "roles": [
+    "eylem",
+    "konuşma jesti"
+   ],
+   "loop": false,
+   "layer": "upper",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.991,
+   "hips_end": 0.991,
+   "used_in": [
+    "avatar.js:CLIPS",
+    "speechGesture.js:POOLS"
+   ]
+  },
+  "animations/vrma_gen/mixamo/Gestures Pack Basic/annoyed head shake.vrma": {
+   "name": "annoyed head shake",
+   "duration": 2.567,
+   "family": "mixamo jest paketi",
+   "roles": [
+    "konuşma jesti"
+   ],
+   "loop": false,
+   "layer": "upper",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.991,
+   "hips_end": 0.991,
+   "used_in": [
+    "speechGesture.js:POOLS"
+   ]
+  },
+  "animations/vrma_gen/mixamo/Gestures Pack Basic/being cocky.vrma": {
+   "name": "being cocky",
+   "duration": 2.9,
+   "family": "mixamo jest paketi",
+   "roles": [
+    "konuşma jesti"
+   ],
+   "loop": false,
+   "layer": "upper",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.991,
+   "hips_end": 0.991,
+   "used_in": [
+    "speechGesture.js:POOLS"
+   ]
+  },
+  "animations/vrma_gen/mixamo/Gestures Pack Basic/dismissing gesture.vrma": {
+   "name": "dismissing gesture",
+   "duration": 3.267,
+   "family": "mixamo jest paketi",
+   "roles": [
+    "konuşma jesti"
+   ],
+   "loop": false,
+   "layer": "upper",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.991,
+   "hips_end": 0.991,
+   "used_in": [
+    "speechGesture.js:POOLS"
+   ]
+  },
+  "animations/vrma_gen/mixamo/Gestures Pack Basic/happy hand gesture.vrma": {
+   "name": "happy hand gesture",
+   "duration": 2.933,
+   "family": "mixamo jest paketi",
+   "roles": [
+    "konuşma jesti"
+   ],
+   "loop": false,
+   "layer": "upper",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.991,
+   "hips_end": 0.991,
+   "used_in": [
+    "speechGesture.js:POOLS"
+   ]
+  },
+  "animations/vrma_gen/mixamo/Gestures Pack Basic/hard head nod.vrma": {
+   "name": "hard head nod",
+   "duration": 1.633,
+   "family": "mixamo jest paketi",
+   "roles": [
+    "konuşma jesti"
+   ],
+   "loop": false,
+   "layer": "upper",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.991,
+   "hips_end": 0.991,
+   "used_in": [
+    "speechGesture.js:POOLS"
+   ]
+  },
+  "animations/vrma_gen/mixamo/Gestures Pack Basic/head nod yes.vrma": {
+   "name": "head nod yes",
+   "duration": 2.6,
+   "family": "mixamo jest paketi",
+   "roles": [
+    "eylem",
+    "konuşma jesti"
+   ],
+   "loop": false,
+   "layer": "upper",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.991,
+   "hips_end": 0.991,
+   "used_in": [
+    "avatar.js:CLIPS",
+    "speechGesture.js:POOLS"
+   ]
+  },
+  "animations/vrma_gen/mixamo/Gestures Pack Basic/lengthy head nod.vrma": {
+   "name": "lengthy head nod",
+   "duration": 1.733,
+   "family": "mixamo jest paketi",
+   "roles": [
+    "konuşma jesti"
+   ],
+   "loop": false,
+   "layer": "upper",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.991,
+   "hips_end": 0.991,
+   "used_in": [
+    "speechGesture.js:POOLS"
+   ]
+  },
+  "animations/vrma_gen/mixamo/Gestures Pack Basic/look away gesture.vrma": {
+   "name": "look away gesture",
+   "duration": 2.333,
+   "family": "mixamo jest paketi",
+   "roles": [
+    "eylem",
+    "konuşma jesti"
+   ],
+   "loop": false,
+   "layer": "upper",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.991,
+   "hips_end": 0.991,
+   "used_in": [
+    "avatar.js:CLIPS",
+    "speechGesture.js:POOLS"
+   ]
+  },
+  "animations/vrma_gen/mixamo/Gestures Pack Basic/relieved sigh.vrma": {
+   "name": "relieved sigh",
+   "duration": 3.0,
+   "family": "mixamo jest paketi",
+   "roles": [
+    "eylem",
+    "boşta koreografi",
+    "konuşma jesti"
+   ],
+   "loop": false,
+   "layer": "upper",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.991,
+   "hips_end": 0.991,
+   "used_in": [
+    "avatar.js:CLIPS",
+    "idleChoreography.js:BEHAVIORS",
+    "speechGesture.js:POOLS"
+   ]
+  },
+  "animations/vrma_gen/mixamo/Gestures Pack Basic/sarcastic head nod.vrma": {
+   "name": "sarcastic head nod",
+   "duration": 2.333,
+   "family": "mixamo jest paketi",
+   "roles": [
+    "konuşma jesti"
+   ],
+   "loop": false,
+   "layer": "upper",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.991,
+   "hips_end": 0.991,
+   "used_in": [
+    "speechGesture.js:POOLS"
+   ]
+  },
+  "animations/vrma_gen/mixamo/Gestures Pack Basic/shaking head no.vrma": {
+   "name": "shaking head no",
+   "duration": 1.8,
+   "family": "mixamo jest paketi",
+   "roles": [
+    "konuşma jesti"
+   ],
+   "loop": false,
+   "layer": "upper",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.991,
+   "hips_end": 0.991,
+   "used_in": [
+    "speechGesture.js:POOLS"
+   ]
+  },
+  "animations/vrma_gen/mixamo/Gestures Pack Basic/thoughtful head shake.vrma": {
+   "name": "thoughtful head shake",
+   "duration": 3.067,
+   "family": "mixamo jest paketi",
+   "roles": [
+    "konuşma jesti"
+   ],
+   "loop": false,
+   "layer": "upper",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.991,
+   "hips_end": 0.991,
+   "used_in": [
+    "speechGesture.js:POOLS"
+   ]
+  },
+  "animations/vrma_gen/mixamo/Gestures Pack Basic/weight shift.vrma": {
+   "name": "weight shift",
+   "duration": 9.433,
+   "family": "mixamo jest paketi",
+   "roles": [
+    "boşta koreografi"
+   ],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.991,
+   "hips_end": 0.991,
+   "used_in": [
+    "idleChoreography.js:BEHAVIORS"
+   ]
+  },
+  "animations/vrma_gen/mixamo/Goofy Running.vrma": {
+   "name": "Goofy Running",
+   "duration": 0.633,
+   "family": "mixamo",
+   "roles": [],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.932,
+   "hips_end": 0.932,
+   "used_in": []
+  },
+  "animations/vrma_gen/mixamo/Happy.vrma": {
+   "name": "Happy",
+   "duration": 10.0,
+   "family": "mixamo",
+   "roles": [
+    "etkileşim"
+   ],
+   "loop": false,
+   "layer": "upper",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.975,
+   "hips_end": 0.975,
+   "used_in": [
+    "interactionController.js:MOOD_HAPPY_POOL"
+   ]
+  },
+  "animations/vrma_gen/mixamo/Idle.vrma": {
+   "name": "Idle",
+   "duration": 8.333,
+   "family": "mixamo",
+   "roles": [
+    "eylem",
+    "poz tabanı"
+   ],
+   "loop": true,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.974,
+   "hips_end": 0.974,
+   "used_in": [
+    "avatar.js:CLIPS",
+    "avatar.js:POSE_BASE"
+   ]
+  },
+  "animations/vrma_gen/mixamo/Kiss.vrma": {
+   "name": "Kiss",
+   "duration": 3.75,
+   "family": "mixamo",
+   "roles": [],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.998,
+   "hips_end": 0.998,
+   "used_in": []
+  },
+  "animations/vrma_gen/mixamo/Laying Sleeping.vrma": {
+   "name": "Laying Sleeping",
+   "duration": 1.7,
+   "family": "mixamo",
+   "roles": [
+    "eylem",
+    "poz tabanı"
+   ],
+   "loop": true,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 1.086,
+   "hips_end": 1.086,
+   "used_in": [
+    "avatar.js:CLIPS",
+    "avatar.js:POSE_BASE"
+   ]
+  },
+  "animations/vrma_gen/mixamo/Look Around.vrma": {
+   "name": "Look Around",
+   "duration": 13.333,
+   "family": "mixamo",
+   "roles": [
+    "boşta koreografi"
+   ],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.991,
+   "hips_end": 0.991,
+   "used_in": [
+    "idleChoreography.js:BEHAVIORS"
+   ]
+  },
+  "animations/vrma_gen/mixamo/Loser.vrma": {
+   "name": "Loser",
+   "duration": 3.25,
+   "family": "mixamo",
+   "roles": [],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.975,
+   "hips_end": 0.975,
+   "used_in": []
+  },
+  "animations/vrma_gen/mixamo/Punch Combo.vrma": {
+   "name": "Punch Combo",
+   "duration": 2.183,
+   "family": "mixamo",
+   "roles": [],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.845,
+   "hips_end": 0.845,
+   "used_in": []
+  },
+  "animations/vrma_gen/mixamo/Running Forward Flip.vrma": {
+   "name": "Running Forward Flip",
+   "duration": 1.1,
+   "family": "mixamo",
+   "roles": [],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.907,
+   "hips_end": 0.907,
+   "used_in": []
+  },
+  "animations/vrma_gen/mixamo/Sad Idle.vrma": {
+   "name": "Sad Idle",
+   "duration": 2.783,
+   "family": "mixamo",
+   "roles": [
+    "eylem",
+    "poz tabanı"
+   ],
+   "loop": true,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.984,
+   "hips_end": 0.984,
+   "used_in": [
+    "avatar.js:CLIPS",
+    "avatar.js:POSE_BASE"
+   ]
+  },
+  "animations/vrma_gen/mixamo/Sitting.vrma": {
+   "name": "Sitting",
+   "duration": 9.567,
+   "family": "mixamo",
+   "roles": [],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "oturuyor",
+   "pose_end": "oturuyor",
+   "hips_start": 0.564,
+   "hips_end": 0.564,
+   "used_in": []
+  },
+  "animations/vrma_gen/mixamo/Sitting_idle.vrma": {
+   "name": "Sitting_idle",
+   "duration": 9.567,
+   "family": "mixamo",
+   "roles": [
+    "eylem",
+    "poz tabanı",
+    "hata ayıklama paneli"
+   ],
+   "loop": true,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "oturuyor",
+   "pose_end": "oturuyor",
+   "hips_start": 0.564,
+   "hips_end": 0.564,
+   "used_in": [
+    "avatar.js:CLIPS",
+    "avatar.js:POSE_BASE",
+    "debugPanel.js:ACTIONS"
+   ]
+  },
+  "animations/vrma_gen/mixamo/Sneak Walk.vrma": {
+   "name": "Sneak Walk",
+   "duration": 0.883,
+   "family": "mixamo",
+   "roles": [],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "oturuyor",
+   "pose_end": "oturuyor",
+   "hips_start": 0.704,
+   "hips_end": 0.704,
+   "used_in": []
+  },
+  "animations/vrma_gen/mixamo/Standing Idle.vrma": {
+   "name": "Standing Idle",
+   "duration": 6.0,
+   "family": "mixamo",
+   "roles": [],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.99,
+   "hips_end": 0.99,
+   "used_in": []
+  },
+  "animations/vrma_gen/mixamo/Talking.vrma": {
+   "name": "Talking",
+   "duration": 9.458,
+   "family": "mixamo",
+   "roles": [],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.971,
+   "hips_end": 0.971,
+   "used_in": []
+  },
+  "animations/vrma_gen/mixamo/Thinking.vrma": {
+   "name": "Thinking",
+   "duration": 16.917,
+   "family": "mixamo",
+   "roles": [],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.964,
+   "hips_end": 0.964,
+   "used_in": []
+  },
+  "animations/vrma_gen/mixamo/Walking.vrma": {
+   "name": "Walking",
+   "duration": 0.967,
+   "family": "mixamo",
+   "roles": [],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.965,
+   "hips_end": 0.965,
+   "used_in": []
+  },
+  "animations/vrma_gen/mixamo/Walking_inplace.vrma": {
+   "name": "Walking_inplace",
+   "duration": 0.967,
+   "family": "mixamo",
+   "roles": [
+    "eylem",
+    "hata ayıklama paneli"
+   ],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.965,
+   "hips_end": 0.965,
+   "used_in": [
+    "avatar.js:CLIPS",
+    "debugPanel.js:ACTIONS"
+   ]
+  },
+  "animations/vrma_gen/mixamo/Waving.vrma": {
+   "name": "Waving",
+   "duration": 4.733,
+   "family": "mixamo",
+   "roles": [
+    "eylem",
+    "hata ayıklama paneli"
+   ],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.998,
+   "hips_end": 0.998,
+   "used_in": [
+    "avatar.js:CLIPS",
+    "debugPanel.js:ACTIONS"
+   ]
+  },
+  "animations/vrma_gen/mixamo/female_locomotion_pack/Sit To Stand.vrma": {
+   "name": "Sit To Stand",
+   "duration": 2.267,
+   "family": "mixamo hareket paketi",
+   "roles": [
+    "eylem"
+   ],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "oturuyor",
+   "pose_end": "ayakta",
+   "hips_start": 0.537,
+   "hips_end": 0.99,
+   "used_in": [
+    "avatar.js:CLIPS"
+   ]
+  },
+  "animations/vrma_gen/mixamo/female_locomotion_pack/Sitting_idle.vrma": {
+   "name": "Sitting_idle",
+   "duration": 9.567,
+   "family": "mixamo hareket paketi",
+   "roles": [],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "oturuyor",
+   "pose_end": "oturuyor",
+   "hips_start": 0.564,
+   "hips_end": 0.564,
+   "used_in": []
+  },
+  "animations/vrma_gen/mixamo/female_locomotion_pack/Stand To Sit.vrma": {
+   "name": "Stand To Sit",
+   "duration": 2.233,
+   "family": "mixamo hareket paketi",
+   "roles": [
+    "eylem"
+   ],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "oturuyor",
+   "hips_start": 0.99,
+   "hips_end": 0.537,
+   "used_in": [
+    "avatar.js:CLIPS"
+   ]
+  },
+  "animations/vrma_gen/mixamo/female_locomotion_pack/idle.vrma": {
+   "name": "idle",
+   "duration": 8.333,
+   "family": "mixamo hareket paketi",
+   "roles": [],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.972,
+   "hips_end": 0.972,
+   "used_in": []
+  },
+  "animations/vrma_gen/mixamo/female_locomotion_pack/jump.vrma": {
+   "name": "jump",
+   "duration": 1.667,
+   "family": "mixamo hareket paketi",
+   "roles": [
+    "eylem",
+    "hata ayıklama paneli"
+   ],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.972,
+   "hips_end": 0.972,
+   "used_in": [
+    "avatar.js:CLIPS",
+    "debugPanel.js:ACTIONS"
+   ]
+  },
+  "animations/vrma_gen/mixamo/female_locomotion_pack/left strafe walk.vrma": {
+   "name": "left strafe walk",
+   "duration": 0.933,
+   "family": "mixamo hareket paketi",
+   "roles": [],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.957,
+   "hips_end": 0.957,
+   "used_in": []
+  },
+  "animations/vrma_gen/mixamo/female_locomotion_pack/left strafe.vrma": {
+   "name": "left strafe",
+   "duration": 0.667,
+   "family": "mixamo hareket paketi",
+   "roles": [],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.9,
+   "hips_end": 0.9,
+   "used_in": []
+  },
+  "animations/vrma_gen/mixamo/female_locomotion_pack/left turn.vrma": {
+   "name": "left turn",
+   "duration": 1.167,
+   "family": "mixamo hareket paketi",
+   "roles": [],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.972,
+   "hips_end": 0.972,
+   "used_in": []
+  },
+  "animations/vrma_gen/mixamo/female_locomotion_pack/right strafe walk.vrma": {
+   "name": "right strafe walk",
+   "duration": 0.933,
+   "family": "mixamo hareket paketi",
+   "roles": [],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.962,
+   "hips_end": 0.962,
+   "used_in": []
+  },
+  "animations/vrma_gen/mixamo/female_locomotion_pack/right strafe.vrma": {
+   "name": "right strafe",
+   "duration": 0.667,
+   "family": "mixamo hareket paketi",
+   "roles": [],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.898,
+   "hips_end": 0.898,
+   "used_in": []
+  },
+  "animations/vrma_gen/mixamo/female_locomotion_pack/right turn.vrma": {
+   "name": "right turn",
+   "duration": 1.167,
+   "family": "mixamo hareket paketi",
+   "roles": [],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.972,
+   "hips_end": 0.972,
+   "used_in": []
+  },
+  "animations/vrma_gen/mixamo/female_locomotion_pack/running.vrma": {
+   "name": "running",
+   "duration": 0.7,
+   "family": "mixamo hareket paketi",
+   "roles": [
+    "eylem",
+    "hata ayıklama paneli"
+   ],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.86,
+   "hips_end": 0.86,
+   "used_in": [
+    "avatar.js:CLIPS",
+    "debugPanel.js:ACTIONS"
+   ]
+  },
+  "animations/vrma_gen/mixamo/female_locomotion_pack/walking.vrma": {
+   "name": "walking",
+   "duration": 0.967,
+   "family": "mixamo hareket paketi",
+   "roles": [],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.965,
+   "hips_end": 0.965,
+   "used_in": []
+  },
+  "animations/vrma_gen/mixamo/idle_calm.vrma": {
+   "name": "idle_calm",
+   "duration": 6.0,
+   "family": "mixamo",
+   "roles": [],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.99,
+   "hips_end": 0.99,
+   "used_in": []
+  },
+  "animations/vrma_xr/goldshi.vrma": {
+   "name": "goldshi",
+   "duration": 4.7,
+   "family": "xr",
+   "roles": [],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.984,
+   "hips_end": 0.983,
+   "used_in": []
+  },
+  "animations/vrma_xr/headpat1.vrma": {
+   "name": "headpat1",
+   "duration": 3.7,
+   "family": "xr",
+   "roles": [],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.977,
+   "hips_end": 0.978,
+   "used_in": []
+  },
+  "animations/vrma_xr/headpat_cover.vrma": {
+   "name": "headpat_cover",
+   "duration": 4.067,
+   "family": "xr",
+   "roles": [
+    "etkileşim"
+   ],
+   "loop": false,
+   "layer": "upper",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.985,
+   "hips_end": 0.992,
+   "used_in": [
+    "interactionController.js:PET_POOL_LOVE"
+   ]
+  },
+  "animations/vrma_xr/headpat_swat.vrma": {
+   "name": "headpat_swat",
+   "duration": 3.5,
+   "family": "xr",
+   "roles": [
+    "etkileşim"
+   ],
+   "loop": false,
+   "layer": "upper",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.98,
+   "hips_end": 0.976,
+   "used_in": [
+    "interactionController.js:PET_POOL_ANGRY"
+   ]
+  },
+  "animations/vrma_xr/lookleft.vrma": {
+   "name": "lookleft",
+   "duration": 3.7,
+   "family": "xr",
+   "roles": [],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.985,
+   "hips_end": 0.989,
+   "used_in": []
+  },
+  "animations/vrma_xr/lookright.vrma": {
+   "name": "lookright",
+   "duration": 3.333,
+   "family": "xr",
+   "roles": [],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.987,
+   "hips_end": 0.986,
+   "used_in": []
+  },
+  "animations/vrma_xr/stop_it.vrma": {
+   "name": "stop_it",
+   "duration": 2.8,
+   "family": "xr",
+   "roles": [
+    "etkileşim"
+   ],
+   "loop": false,
+   "layer": "upper",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.981,
+   "hips_end": 0.978,
+   "used_in": [
+    "interactionController.js:PET_POOL_ANGRY"
+   ]
+  },
+  "animations/vrma_xr/touch_ears.vrma": {
+   "name": "touch_ears",
+   "duration": 4.767,
+   "family": "xr",
+   "roles": [
+    "etkileşim"
+   ],
+   "loop": false,
+   "layer": "upper",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.978,
+   "hips_end": 0.981,
+   "used_in": [
+    "interactionController.js:PET_POOL_LOVE"
+   ]
+  },
+  "animations/vrma_xr/woah.vrma": {
+   "name": "woah",
+   "duration": 4.333,
+   "family": "xr",
+   "roles": [],
+   "loop": false,
+   "layer": "full",
+   "root_motion": true,
+   "bones": 52,
+   "pose_start": "ayakta",
+   "pose_end": "ayakta",
+   "hips_start": 0.974,
+   "hips_end": 0.985,
+   "used_in": []
+  }
+ }
+}
