@@ -23,9 +23,11 @@ _LINE_CAP = 140
 
 def append_turn(role: str, text: str) -> None:
     """Sohbet satırını (user/assistant) gist kuyruğuna ekle."""
+    from core.mind.repeat_guard import strip_tags
+    text = strip_tags(text)  # [anim]/[pause] kalıbı özete girip modele örnek olmasın
     if not text:
         return
-    rec = {"ts": time.strftime("%H:%M:%S"), "role": str(role), "text": str(text)[:400]}
+    rec = {"ts": time.strftime("%H:%M:%S"), "role": str(role), "text": text[:400]}
     try:
         with _LOCK:
             GIST_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -58,7 +60,8 @@ def snippet() -> str:
             d = json.loads(raw)
         except Exception:
             continue
-        txt = (d.get("text") or "").replace("\n", " ").strip()
+        from core.mind.repeat_guard import strip_tags
+        txt = strip_tags(d.get("text") or "")  # eski (etiketli) kayıtlar için de
         if not txt:
             continue
         out.append(f"{d.get('role', '?')}: {txt[:_LINE_CAP]}")

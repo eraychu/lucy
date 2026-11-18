@@ -113,12 +113,24 @@ def set_overlay(overlay: str) -> str:
     return get_machine().set_overlay(overlay)
 
 
+def _read(fn):
+    """Okuma sırasında landing→standing kendiliğinden geçtiyse bunu da yayınla (eskiden sessizdi)."""
+    m = get_machine()
+    before = m.base
+    out = fn(m)
+    if before == "landing" and m.base != "landing":
+        from core import bus  # publish: dinleyici hataları bus içinde yalıtılır
+
+        bus.publish(bus.POSTURE_CHANGED, old=before, new=m.base, source="physical")
+    return out
+
+
 def current() -> str:
-    return get_machine().current()
+    return _read(lambda m: m.current())
 
 
 def snapshot() -> dict:
-    return get_machine().snapshot()
+    return _read(lambda m: m.snapshot())
 
 
 def set_locked(locked: bool) -> None:

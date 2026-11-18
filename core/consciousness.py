@@ -48,7 +48,7 @@ def _history_lines(limit: int = 40) -> list[str]:
     except Exception:
         return []
     import re
-    _tag_re = re.compile(r"\[[^\]\n]{1,24}\]")
+    _tag_re = re.compile(r"\[[^\[\]\n]{1,80}\]")
     def _clean(text: str) -> str:
         t = " ".join(str(text or "").split())
         t = _tag_re.sub(" ", t)
@@ -68,7 +68,7 @@ def recent_lines(limit: int = 10) -> list[str]:
     """Son N tekil Lucy cümlesi (en eski → en yeni): sohbet geçmişi + RepeatGuard hafızası."""
     from core.mind.repeat_guard import guard
     import re
-    _tag_re = re.compile(r"\[[^\]\n]{1,24}\]")
+    _tag_re = re.compile(r"\[[^\[\]\n]{1,80}\]")
     _word_re = re.compile(r"[0-9a-zçğıöşü]+")
 
     def _clean(text: str) -> str:

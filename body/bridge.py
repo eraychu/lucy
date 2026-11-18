@@ -10,6 +10,23 @@ from body import pet_physics as pp
 from core.jarvis_log import swallowed as _swallowed
 
 
+def _may_walk(pet, cmd) -> bool:
+    """Yerde otururken/yatarken yürüme komutu: önce PostureMachine'e kalkmayı sor (tek otorite).
+
+    Eskiden yalnız pencere kenarı (`_sitting`) kontrol ediliyordu → duruş "sitting" iken yürüyebiliyordu.
+    """
+    from core import posture
+    if posture.current() not in posture.SEATED:
+        return True
+    src = str((cmd or {}).get("source") or "user")
+    d = posture.gate("standing", src if src in posture.PRIORITY else "user", "yürümek için kalk")
+    if not d.accepted:
+        _walk_log(f"{(cmd or {}).get('op')} reddedildi: {d.reason}", level="warning")
+        return False
+    pet._apply_pose_js(d.new, "walk")
+    return True
+
+
 class BridgeMixin:
     """DesktopPetWindow karışımı: frontend köprüsü: js çağrıları, komut kuyruğu, poz kaydı, sayfa yükleme."""
 
@@ -55,6 +72,8 @@ class BridgeMixin:
         op = (cmd or {}).get("op")
         if getattr(self, "_sitting", None) is not None and op in ("walk_to", "walk_dir"):
             _ledge_log(f"pencere kenarında otururken {op} yoksayıldı")
+            return True
+        if op in ("walk_to", "walk_dir") and not _may_walk(self, cmd):
             return True
         if op == "walk_to":
             x = int(cmd.get("x", self.x()))

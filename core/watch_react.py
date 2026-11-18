@@ -23,7 +23,7 @@ _NEG = {"bir", "bu", "şu", "ve", "ile", "çok", "daha", "gibi", "olan", "var", 
 # Sessizlik sözleşmesi: model "konuşmaya değmez" derse SADECE bu etiketi yazar.
 _SILENT_RE = re.compile(r"\[\s*sess[İIiıi]z\s*\]", re.IGNORECASE)
 # Cümle içindeki gizli etiketler ([mutlu] vb.) sese/karşılaştırmaya karışmasın.
-_TAG_RE = re.compile(r"\[[^\]\n]{1,24}\]", re.IGNORECASE)
+_TAG_RE = re.compile(r"\[[^\[\]\n]{1,80}\]", re.IGNORECASE)
 _lock = threading.Lock()
 _state = {
     "handler": None,

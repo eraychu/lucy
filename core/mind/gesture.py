@@ -26,6 +26,9 @@ LIGHT = {"wave", "nod", "bashful", "look_away", "greet", "celebrate", "relieved_
 DRAMATIC = {"bow", "flip_forward", "flip_back", "cartwheel", "dance", "turn_around", "jump"}
 BODY = {"sit_on_window", "sit", "lie_down", "walk", "run", "run_away", "come_back", "stand_to_sit", "sit_to_stand", "sulk"}
 
+# choose() bu nedeni döndürdüyse jest kullanıcının açık isteğidir (duruş otoritesine "user" gider).
+WHY_REQUESTED = "kullanıcı istedi"
+
 # Duygu → uygun hafif jestler (ilk tercih başta).
 EMOTION_GESTURES = {
     "shy": ("bashful", "look_away"),
@@ -111,7 +114,7 @@ def choose(suggested: str | None, emotion: str | None = None, text: str = "", us
                 and feel == "happy" and _playful() >= 0.7)
         )
         if requested:
-            chosen, why = suggested, "kullanıcı istedi"
+            chosen, why = suggested, WHY_REQUESTED
         elif fits and dramatic_ok and suggested in DRAMATIC:
             chosen, why = suggested, f"yerinde ({feel})"
         else:

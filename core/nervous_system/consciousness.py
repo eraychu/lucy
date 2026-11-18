@@ -14,6 +14,8 @@ from core.jarvis_log import swallowed as _swallowed
 
 from dataclasses import dataclass, field
 
+BLOCK_MAX = 2400  # prompt bloğu üst sınırı (karakter)
+
 
 @dataclass(frozen=True)
 class ConsciousnessSnapshot:
@@ -47,10 +49,6 @@ class ConsciousnessSnapshot:
             lines.append(f"- Oturduğu pencere kenarı: {ledge.get('title')} (top={ledge.get('top')})")
         if self.mood_line:
             lines.append(self.mood_line)
-        inner = " / ".join(self.inner_lines) if self.inner_lines else "yok"
-        lines.append(f"- Son iç seslerin: {inner}")
-        recent = " / ".join(self.recent_lines[:10]) if self.recent_lines else "yok"
-        lines.append(f"- Son 10 cümlen (BUNLARI ASLA TEKRAR ETME): {recent}")
         if r.get("activity"):
             lines.append(f"- Ortam: {r['activity']}")
         try:
@@ -76,13 +74,24 @@ class ConsciousnessSnapshot:
                 lines.append(snippet)
         except Exception:
             _swallowed()
-        return "\n".join(lines)[:2400]
+        # Beden/dürüstlük kuralları ÖNCE, uzun cümle listeleri SONA: 2400 sınırı yalnız listeyi
+        # kısaltır (eskiden "yapamadığın eylemler" satırı kesilip düşüyordu).
+        head = "\n".join(lines)
+        inner = " / ".join(self.inner_lines) if self.inner_lines else "yok"
+        tail = [f"- Son iç seslerin: {inner}",
+                f"- Son cümlelerin, yeniden eskiye (BUNLARI ASLA TEKRAR ETME): {self.recent_block()}"]
+        return (head + "\n" + "\n".join(tail))[:BLOCK_MAX]
+
+    def recent_block(self, n: int = 10, cap: int = 120) -> str:
+        """Son `n` cümle, EN YENİ önce (guard.recent eskiden yeniye döner; eskiden ilk 10 = en eski 10'du)."""
+        items = [str(x)[:cap] for x in list(self.recent_lines)[-n:]][::-1]
+        return " / ".join(items) if items else "yok"
 
     def inner_voice_context(self, kind: str, region: str = "", intensity: float = 0.5,
                             extra: str = "") -> tuple[str, str]:
         """Fiziksel temas/spontan an için kısa iç ses istemi (router/critic yok)."""
         r = self.raw
-        recent = " / ".join(list(self.recent_lines)[:10]) if self.recent_lines else "yok"
+        recent = self.recent_block()
         event_tr = {
             "headpat": "Eray başını okşadı",
             "poke": "Eray seni dürttü",

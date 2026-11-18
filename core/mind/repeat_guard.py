@@ -19,13 +19,20 @@ import time
 from collections import deque
 from dataclasses import dataclass
 
-_TAG_RE = re.compile(r"\[[^\]\n]{1,24}\]")
+# Jest/ses etiketleri: [pause], [whisper], [anim: eğil, ifade: utangaç], [Arka Plan Özeti]…
+# Eski sınır 24 karakterdi → uzun [anim: …] etiketleri temizlenmiyor, geçmişe/tekrar hafızasına
+# ham giriyor ve model kendi etiket kalıbını kopyalıyordu (röntgen 2026-11-18).
+_TAG_RE = re.compile(r"\[[^\[\]\n]{1,80}\]")
 _WORD_RE = re.compile(r"[0-9a-zçğıöşü]+")
 
 
+def strip_tags(text: str) -> str:
+    """Etiketleri atar, boşlukları sadeleştirir (kesmez). Saklama/karşılaştırma için tek kaynak."""
+    return " ".join(_TAG_RE.sub(" ", str(text or "")).split())
+
+
 def clean(text: str) -> str:
-    t = _TAG_RE.sub(" ", str(text or ""))
-    return " ".join(t.split()).strip(" \"“”")[:220]
+    return strip_tags(text).strip(" \"“”")[:220]
 
 
 def _norm(text: str) -> str:

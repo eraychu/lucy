@@ -160,7 +160,10 @@ class LocomotionMixin:
                          f"window.__lucy.setMotion(0,{min(1500.0, impact * 0.35):.0f})")
                 QTimer.singleShot(160, lambda: self._js(
                     "window.__lucy && window.__lucy.setMotion && window.__lucy.setMotion(0,0)"))
-                QTimer.singleShot(750, self._record_pose_if_settled)
+                # Tek iniş saati PostureMachine.LANDING_SEC: kayıt ondan SONRA (eskiden 750 ms < 900 ms
+                # → character_state "landing"de kalıyordu).
+                from core.posture.machine import LANDING_SEC
+                QTimer.singleShot(int(LANDING_SEC * 1000) + 60, self._record_pose_if_settled)
                 _hold_log(f"landed impact={impact:.0f} at=({self.x()},{self.y()})")
             return
         if self._walk_target:

@@ -130,7 +130,11 @@ class LedgeMixin:
             self._ledge_lost_count = 0
             self._ledge_teleport_count = 0
             self._ledge_settle_until = now + LEDGE_SETTLE_SEC
-            self._set_pose("ledge_sitting")
+            if self._set_pose("ledge_sitting") is False:
+                # Makine reddettiyse kabuk "oturuyorum" sanmasın, dosyaya da yazılmasın (tek otorite).
+                self._sitting = None
+                _ledge_log(f"reject reason=posture_gate title={ledge.title!r}", level="warning")
+                return False
             self._record_pose_safe("ledge_sitting")
             self._js("window.__lucy && window.__lucy.setMotion && window.__lucy.setMotion(0,0)")
             try:

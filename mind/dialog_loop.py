@@ -134,6 +134,25 @@ def _apply_self_control(text, speaker=None):
     return True
 
 
+_SPEECH_DEFERRED_COUNT = [0]
+
+
+def _say(speaker, text, where=""):
+    """Sohbet cevabı için tek kapı: söylenemezse (Eray konuşuyor) ASLA sessiz kaybolmaz → erteleme
+    kuyruğu (`_drain_bg_events` sonra okur) + system.log `speech` kaydı. Röntgen 2026-11-18: refleks,
+    veto, eylem onayı, canlı durum ve uyanma yolu `speak()`'in False dönüşünü yok sayıyordu."""
+    text = str(text or "").strip()
+    if not text or speaker is None:
+        return False
+    ok = speaker.speak(text, block=False)
+    if ok is False:
+        _DEFERRED_SPEECH.append(([text], []))
+        _SPEECH_DEFERRED_COUNT[0] += 1
+        from core.system_log import system_log  # kendi içinde hata yutar
+        system_log("warning", "speech", f"ertelendi ({where or '?'}): {text[:80]}")
+    return ok
+
+
 def _speak_worker_notes(speaker, listener, notes):
     """İşçi ajanı bildirimleri: mevcut cevabı ASLA kesme; uygun değilse sıraya al."""
     lines = []
@@ -1056,7 +1075,7 @@ def run_voice_mode(jarvis):
                 print(f"\nJARVIS (CANLI) > {live_reply}")
                 state["spoke_live"] = True
                 barge_state.clear("durdur/yeni komut")
-                speaker.speak(live_reply, block=False)
+                _say(speaker, live_reply, "canlı durum")
 
         t.join(timeout=2.0)
 
@@ -1284,7 +1303,7 @@ def run_voice_mode(jarvis):
                         _swallowed()
                     set_state("acting")
                     if _act.get("ack"):
-                        speaker.speak(_act["ack"], block=False)
+                        _say(speaker, _act["ack"], "eylem onayı")
                     else:
                         # Statik ack yok: kısa iç ses LLM'den gelsin (animasyon beklemez).
                         try:
@@ -1310,7 +1329,7 @@ def run_voice_mode(jarvis):
                             send_chat("assistant", _vline)
                         except Exception:
                             _swallowed()
-                        speaker.speak(_vline, block=False)
+                        _say(speaker, _vline, "veto")
                         set_chat_hold(15)
                         continue
 
@@ -1322,7 +1341,7 @@ def run_voice_mode(jarvis):
                         last_interrupt[0] = None
                     ans = reflex["answer"]
                     print(f"\n[REFLEKS] JARVIS > {ans}\n")
-                    speaker.speak(ans, block=False)
+                    _say(speaker, ans, "refleks")
                     continue
 
                 set_state("thinking")
@@ -1334,10 +1353,8 @@ def run_voice_mode(jarvis):
                     print(f"\nJARVIS > {answer}\n")
                     send_chat("assistant", answer)
                     if not already_streamed:
-                        _speech = jarvis.summarize_for_speech(answer)
                         # Kullanıcı o anda konuşuyorsa cevabı kaybetme; sonraki turda oku.
-                        if _speech and speaker.speak(_speech, block=False) is False:
-                            _DEFERRED_SPEECH.append(([_speech], []))
+                        _say(speaker, jarvis.summarize_for_speech(answer), "cevap")
                 if not (speaker.is_speaking() or already_streamed):
                     set_state("idle")
                 set_chat_hold(25)  # cevap bitti: izleme 25 sn daha sussun
@@ -1376,8 +1393,9 @@ def run_voice_mode(jarvis):
                         pending_text = next_text
                     if answer:
                         print(f"\nJARVIS > {answer}\n")
+                        send_chat("assistant", answer)  # uyanma yolu da sohbet paneline yazsın
                         if not already_streamed:
-                            speaker.speak(answer, block=False)
+                            _say(speaker, jarvis.summarize_for_speech(answer), "uyanma")
                 else:
                     speak_live_event(speaker, "Uyku modundaydın, Eray sana Lucy diye seslendi ve uyandın.", "Dinliyorum.", cache_key="wake")
 

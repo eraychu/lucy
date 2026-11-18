@@ -25,6 +25,25 @@
 
 ## 2. ✅ SON TAMAMLANAN İŞLEMLER
 
+### Claude oturumu — Röntgen Adım 1: kanama durdurma ✅ (2026-11-18, Eray "tam yetki" verdi — kilitli dosyalar dahil)
+
+| Konu | Ne değişti | Dosya |
+|:---|:---|:---|
+| **Ruh hali sözlüğü** | `_hits` kelime BAŞINDAN eşleşir (ekler serbest: "aptalsın" eşleşir, "başka"daki "şaka" eşleşmez). "kapat" hakaret listesinden çıktı. "canım sıkıldı/yandı/çıktı…" deyimleri sevgi sayılmaz (`_IDIOMS_RE`). | `soul/mood.py` |
+| **Küslük sayacı** | Sohbet (akış) şeridi de `on_lucy_reply` çağırır; ortak yardımcı `brain._after_lucy_reply`. Sesli sohbette küslük artık bitiyor. | `core/brain.py` |
+| **Etiket hijyeni** | Tek temizleyici `repeat_guard.strip_tags` (sınır 24 → 80 karakter). Asistan geçmişi (`_sanitize_history`, eski DB satırları dahil), gist (yazarken + okurken), tekrar hafızası, watch_react, iç ses temizlenir. "[Arka Plan Özeti]" de geçmişten silinir. | `core/mind/repeat_guard.py`, `core/brain.py`, `core/memory_gist.py`, `core/watch_react.py`, `core/consciousness.py` |
+| **Bilinç bloğu** | "Tekrar etme" listesi EN YENİ 10 cümle, en yeni önce (`recent_block()`); kurallar (beden, inisiyatif, yapamadığın eylemler, self_state) önce, uzun listeler sonda → 2400 sınırı yalnız listeyi kısaltır. | `core/nervous_system/consciousness.py` |
+| **Ses kapısı** | `dialog_loop._say`: refleks, veto, eylem onayı, canlı durum, ana cevap ve uyanma yolu söylenemezse `_DEFERRED_SPEECH`'e ertelenir + `system.log` `speech` uyarısı. Uyanma yolu artık `send_chat` yapar ve `summarize_for_speech` kullanır. | `mind/dialog_loop.py` |
+| **İptal cümlesi** | "Tamam, işlemi durdurdum." → `brain.CANCEL_LINE`; geçmişe/tekrar hafızasına/ruh haline YAZILMAZ (15 kez kayda girip kalıp olmuştu). | `core/brain.py` |
+| **LLM jesti** | `[anim]` → kullanıcı istediyse `source="user"`, değilse `"speech"` (taban pozu değiştiremez). `gesture.WHY_REQUESTED` sabiti. | `core/brain.py`, `core/mind/gesture.py` |
+| **Kenara oturma** | `_set_pose("ledge_sitting") is False` ise `_sitting` geri alınır, dosyaya yazılmaz. | `body/ledge.py` |
+| **Tek iniş saati** | Kabuk kaydı `LANDING_SEC*1000+60` ms (eskiden 750 < 900), JS `LANDING_MS = 900` (eskiden 700). `posture.current()/snapshot()` landing→standing geçişini `POSTURE_CHANGED` ile yayınlar. | `body/locomotion.py`, `frontend/js/avatar.js`, `core/posture/__init__.py` |
+| **Yerde otururken yürüme** | `body.bridge._may_walk`: oturuyor/yatıyorsa önce makineye `standing` sorulur (`source` yoksa "user"); otomatik istek reddedilir. | `body/bridge.py` |
+
+**Zaten çözülmüş çıktı (kod değişmedi):** `behavior.poke is not a function` (son görülme 11-16 22:31; fonksiyon 11-17 taban commit'inde var), `_maybe_roam` (kodda başvuru kalmadı), `walk_dir='zipla'` (bir testin bilinmeyen yön kontrolüydü; Adım 0'dan beri test logları ayrı).
+**Test:** `tests/roentgen_step1_test.py` 41/41. `python tests/run_all.py` → **36/36** (+1 SKIP görsel). `python tools/lint.py` GEÇTİ (BLE001 724, artış yok).
+**Canlı deneme YAPILMADI.** Bakılacaklar: "pencereyi kapat" sonrası Lucy kırılmamalı; sesli sohbette küslük birkaç turda bitmeli; Eray konuşurken gelen cevap kaybolmadan sonra okunmalı (`system.log` `speech` kategorisi); cevaplar "[anim: eğil, ifade: utangaç] [pause]" kalıbına sıkışmamalı; ardından `python -m tools.liveliness` (tag_rate, question_end_rate tabana göre düşmeli).
+
 ### Claude oturumu — Röntgen Adım 0: ölçüm tabanı ✅ (2026-11-18)
 
 | Konu | Ne değişti |
@@ -246,8 +265,8 @@ Genel inceleme planı: `~/.claude/plans/nerde-kalm-t-k-lively-gizmo.md` (Dalga 1
 | Adım | İş | Durum |
 |:--|:---|:---|
 | **0** | Ölçüm tabanı: testler ayrı log dizinine; `tools/liveliness.py` canlılık metrikleri; gerçek `first_audio` | ✅ (aşağıda) |
-| **1** | Kanama durdurma: tek ses kapısı + yutulma kuyruğu, etiket hijyeni, `recent_lines[-10:]`, bilinç bloğu sırası (kurallar başa), mood `\b` eşleşmesi + "kapat" çıkar, `on_lucy_reply` akışta, `[anim]`→`speech`, `_sit_on_ledge` gate'e uysun, tek iniş zamanlayıcısı, `behavior.poke` | ⏭️ sıradaki |
-| 2 | Gecikme: router paralel/sohbette atla, debounced mood/state yazımı, bus handler'ları arka plana | ⏳ |
+| **1** | Kanama durdurma: tek ses kapısı + yutulma kuyruğu, etiket hijyeni, `recent_lines[-10:]`, bilinç bloğu sırası (kurallar başa), mood `\b` eşleşmesi + "kapat" çıkar, `on_lucy_reply` akışta, `[anim]`→`speech`, `_sit_on_ledge` gate'e uysun, tek iniş zamanlayıcısı, `behavior.poke` | ✅ (aşağıda) |
+| **2** | Gecikme: router paralel/sohbette atla, debounced mood/state yazımı, bus handler'ları arka plana | ⏭️ sıradaki |
 | 3 | Tek duygu kaynağı (`soul/affect/`), kalıp havuzları → mood-duyarlı üretim | ⏳ |
 | 4 | İlişki + kırgınlık hafızası + epizodik ortak anılar | ⏳ |
 | 5 | Tekil bilinç + appraisal + ölü bus topic'lerinin kablolanması | ⏳ |
@@ -303,7 +322,7 @@ Tekrar ederse `python tests/run_all.py -v` ile adını yakala.
 | **Test baseline** | `tests/run_all.py`: 22/30 PASS (7 FAIL + 1 SKIP). turn_pipeline_test geçiyor (indentation fix). Hiçbir başarısızlık bridge/perception ekstraksiyonundan kaynaklanmıyor. |
 | **Canlı test** | ⚠️ **HENÜZ YAPILMADI.** Dizin yapısı değişmeden önce Eray'ın canlı test yapması önerilir. |
 | **Bilinen bug** | `agents_test.py` kırmızı — Faz 0'dan beri böyle, kritik değil. |
-| **Canlı log hataları (11-16/17)** | `behavior.poke is not a function` ×76 (dokunuş tepkisiz), `DesktopPetWindow has no attribute '_maybe_roam'` ×9, `walk_dir='zipla'` ×63 yoksayıldı, `vision.py:304 ReadTimeout` ×7, cevaplarda ham `<｜DSML｜ invoke>` ×3 ve "[Arka plan özeti]" ×11 sesli okundu. Ayrıntı: `docs/LUCY_ROENTGEN_2026-11-18.md` §1.1, §3.3. |
+| **Canlı log hataları (11-16/17)** | ~~`behavior.poke is not a function` ×76~~, ~~`_maybe_roam` ×9~~, ~~`walk_dir='zipla'` ×63~~ (üçü de Adım 1'de doğrulandı: çözülmüş/test gürültüsü), `vision.py:304 ReadTimeout` ×7, cevaplarda ham `<｜DSML｜ invoke>` ×3 ve "[Arka plan özeti]" ×11 sesli okundu. Ayrıntı: `docs/LUCY_ROENTGEN_2026-11-18.md` §1.1, §3.3. |
 | **Görsel test** | `pet_visual_test.py` ve `pet_ledge_logic_test.py` — sunucu açıkken çalıştırılmalı. |
 
 ---

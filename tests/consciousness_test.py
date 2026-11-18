@@ -36,7 +36,7 @@ def main() -> int:
     for key in ("pose", "label", "axes", "physical", "recent_lines"):
         check(f"snapshot: {key}", key in snap)
     block = consciousness.prompt_block()
-    check("prompt bloğu", "LUCY BİLİNÇ" in block and "Son 10 cümlen" in block, str(len(block)))
+    check("prompt bloğu", "LUCY BİLİNÇ" in block and "Son cümlelerin" in block, str(len(block)))
     check("prompt sınırı", len(block) <= 2400, str(len(block)))
 
     print("\n".join(RESULTS))

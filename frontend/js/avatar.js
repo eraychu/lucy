@@ -146,6 +146,8 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
   // Python'dan gelen derinlik bilgisi (debug/ölçüm + "headroom" fallback modu).
   let depthInfo = { depth: 1, maxDepth: 1.22, headroom: false, h: 0 };
   const VALID_POSES = new Set(['standing', 'walking', 'sitting', 'ledge_sitting', 'lying_side', 'sleeping', 'sulking', 'grabbed', 'falling', 'landing']);
+  // İniş süresi: core/posture/machine.py LANDING_SEC (0.9 sn) ile AYNI olmalı (tek iniş saati).
+  const LANDING_MS = 900;
   const POSE_BASE = {
     standing: 'animations/vrma_gen/mixamo/Idle.vrma',
     sitting: 'animations/vrma_gen/mixamo/Sitting_idle.vrma',
@@ -974,7 +976,7 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
               poseTrace('timer:landing', posture, 'standing');
               if (physicsStates) physicsStates.setPose('standing');
               posture = 'standing';
-            }, 700);
+            }, LANDING_MS);
           }
           posture = pose;
           return posture;

@@ -176,7 +176,10 @@ def _wrap_directives(on_sentence, user_text=""):
                 except Exception:
                     _swallowed()
                 if chosen:
-                    jarvis_bridge.send_action(chosen, {}, source="rule")
+                    # Eray istediyse kullanıcı yetkisi; yoksa yalnız jest (speech) — PostureMachine
+                    # ilkesi: konuşma/jest alt vücudu değiştiremez (eskiden "rule" ile zeminde değiştirebiliyordu).
+                    src = "user" if why == gesture.WHY_REQUESTED else "speech"
+                    jarvis_bridge.send_action(chosen, {}, source=src)
         except Exception:
             _swallowed()
         if clean:
@@ -208,6 +211,21 @@ def _trim_to_sentence(text):
 HISTORY_MSG_CAP = 2000  # eski geçmiş mesajı başına karakter (son mesaj kesilmez)
 
 
+# İptal (barge-in/"dur") sonucu. Sohbet geçmişine YAZILMAZ: 15 kez kayda girip modele kalıp
+# oluyordu ve uyandırma sözcüğüne bile "işlemi durdurdum" deniyordu (röntgen 2026-11-18).
+CANCEL_LINE = "Tamam, işlemi durdurdum."
+
+
+def _after_lucy_reply(answer):
+    """Lucy cevabı sonrası ruh hali: küslük sayacı bir tur azalır, yorgunluk birikir; avatar senkronu."""
+    try:
+        _mood.on_lucy_reply(answer)
+        from core import emotion_sync
+        emotion_sync.push()
+    except Exception:
+        _swallowed()
+
+
 def _sanitize_history(history):
     cleaned = []
     n = len(history)
@@ -215,6 +233,13 @@ def _sanitize_history(history):
         content = str(item.get("content") or "")
         if "DSML" in content or "<tool_call" in content:
             content = _clean_dsml_leak(content)
+            if not content:
+                continue
+        if item.get("role") == "assistant" and "[" in content:
+            # Geçmişteki [anim]/[pause]/[Arka Plan Özeti] etiketleri modele kalıp örneği oluyordu
+            # (son 20 turun neredeyse hepsi "[anim: eğil, ifade: utangaç] [pause]" ile başladı).
+            from core.mind.repeat_guard import strip_tags
+            content = strip_tags(content)
             if not content:
                 continue
         if i < n - 1 and len(content) > HISTORY_MSG_CAP:
@@ -623,7 +648,7 @@ class Jarvis(ToolExecutorMixin):
             return ""
         if "</think>" in raw:
             raw = raw.split("</think>")[-1].strip()
-        raw = re.sub(r"\[[^\]\n]{1,24}\]", " ", raw)
+        raw = re.sub(r"\[[^\[\]\n]{1,80}\]", " ", raw)
         line = " ".join(str(raw).strip().strip('"“”').split())[:180]
         if not line:
             return ""
@@ -985,6 +1010,10 @@ class Jarvis(ToolExecutorMixin):
         if not needs_tools and on_sentence is not None:
             answer = self._stream_completion(messages, on_sentence, cancel_event)
             if answer:
+                # Sohbet şeridi de küslük sayacını/konuşma yorgunluğunu işler (eskiden yalnız
+                # araç şeridi çağırıyordu → sesli sohbette küslük hiç bitmiyordu).
+                if not skip_critic:
+                    _after_lucy_reply(answer)
                 save_message("assistant", answer)
                 try:
                     from core import mind
@@ -1072,7 +1101,7 @@ class Jarvis(ToolExecutorMixin):
         try:
             for round_number in range(MAX_AGENT_ROUNDS):
                 if _is_cancelled():
-                    answer = "Tamam, işlemi durdurdum."
+                    answer = CANCEL_LINE
                     break
 
                 if esc_triggered.is_set() or _is_esc_pressed():
@@ -1086,7 +1115,7 @@ class Jarvis(ToolExecutorMixin):
                     time.sleep(0.1)
 
                 if _is_cancelled():
-                    answer = "Tamam, işlemi durdurdum."
+                    answer = CANCEL_LINE
                     break
 
                 can_use_tools = bool(
@@ -1117,7 +1146,7 @@ class Jarvis(ToolExecutorMixin):
                 assistant_message = response.choices[0].message
 
                 if _is_cancelled():
-                    answer = "Tamam, işlemi durdurdum."
+                    answer = CANCEL_LINE
                     break
 
                 if not assistant_message.tool_calls:
@@ -1238,7 +1267,7 @@ class Jarvis(ToolExecutorMixin):
                         messages.append({"role": "tool", "tool_call_id": tc_id, "content": result_text})
 
                 if _is_cancelled():
-                    answer = "Tamam, işlemi durdurdum."
+                    answer = CANCEL_LINE
                     break
                 if esc_triggered.is_set():
                     answer = "Tamam, ESC algılandı; bilgisayar işlemlerini durdurdum."
@@ -1286,13 +1315,11 @@ class Jarvis(ToolExecutorMixin):
                 _critic_goal, answer, scope="standard", cancel_event=cancel_event, voice_mode=voice_mode
             )
 
+        if answer == CANCEL_LINE:
+            _emit_task_done(self, answer, tools=tool_call_count)
+            return answer
         if not skip_critic:
-            try:
-                _mood.on_lucy_reply(answer)
-                from core import emotion_sync
-                emotion_sync.push()
-            except Exception:
-                _swallowed()
+            _after_lucy_reply(answer)
         save_message("assistant", answer)
         try:
             from core import mind

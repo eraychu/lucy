@@ -110,8 +110,14 @@ _THANKS = ("teşekkür", "tesekkur", "sağ ol", "sag ol", "sağol", "sagol", "ey
 _INSULT = (
     "aptal", "salak", "gerizekalı", "gerizekali", "işe yaramaz", "ise yaramaz",
     "beceriksiz", "sus artık", "sus artik", "kes sesini", "boşver sen", "bosver sen",
-    "yapamadın", "yapamadin", "berbat", "rezalet", "kapat", "sen kimsin",
+    "yapamadın", "yapamadin", "berbat", "rezalet", "sen kimsin",
 )
+# Sevgi sözcüğü içeren ama sevgi OLMAYAN deyimler ("canım sıkıldı" = canı sıkıldı). Eşleşmeden önce silinir.
+_IDIOMS_RE = re.compile(
+    r"\bcan[ıi]m(ı|i)?\s+(s[ıi]k|yan|ac[ıi]|[çc][ıi]k|isti|ist[ie]|al[ıi]n)\w*", re.IGNORECASE)
+# Kelime BAŞI sınırı: "kapat" gibi alt dizeler başka kelimenin ortasında eşleşmesin; Türkçe ekler serbest
+# ("aptalsın", "canımsın" eşleşir).
+_WORD_START = r"(?<![0-9a-zçğıöşüâîû])"
 _AI_LABEL = (
     "yapay zeka", "robotsun", "robot musun", "gerçek değilsin", "gercek degilsin",
     "rol yapma", "sadece bir program", "sadece programsın", "asistansın", "asistansin",
@@ -229,8 +235,16 @@ def _norm(text: str) -> str:
     return " ".join(str(text or "").lower().split())
 
 
+_HIT_CACHE: dict = {}
+
+
 def _hits(text: str, words) -> int:
-    return sum(1 for w in words if w in text)
+    """Sözlükte kelime BAŞINDAN eşleşen öğe sayısı (eskiden `w in text` → "pencereyi kapat" hakaretti)."""
+    pat = _HIT_CACHE.get(words)
+    if pat is None:
+        pat = [re.compile(_WORD_START + re.escape(w)) for w in words]
+        _HIT_CACHE[words] = pat
+    return sum(1 for p in pat if p.search(text))
 
 
 _SINCERE_HITS = (
@@ -263,8 +277,8 @@ def apology_quality(text: str) -> float:
 
 def _analyze(data: dict, text: str) -> None:
     """Kullanıcı mesajını ruha işler (kaydetmez)."""
-    t = _norm(text)
-    if not t:
+    t = _IDIOMS_RE.sub(" ", _norm(text))
+    if not t.strip():
         return
     words = re.findall(r"[0-9a-zçğıöşü]+", t)
     insult = _hits(t, _INSULT)
