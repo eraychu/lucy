@@ -114,7 +114,8 @@ def main() -> int:
     check("hitTest: Box3 cache (modelBounds)", "function modelBounds" in avatar and
           "boundsPose === posture" in avatar)
     check("hitTest: raycast 90 ms", "> 90" in ic)
-    check("oturma: LEDGE_SIT_DROP_RATIO", "LEDGE_SIT_DROP_RATIO = 0.29" in runner)
+    check("oturma: LEDGE_SIT_DROP_RATIO", "LEDGE_SIT_BASE_RATIO = 0.29" in runner
+          and "LEDGE_SIT_DROP_RATIO = LEDGE_SIT_BASE_RATIO + LEDGE_FOOT_LIFT" in runner)
     check("oturma: seat_drop kullanımı",
           "seat_drop=drop" in runner and "_ledge_seat_drop_px" in runner,
           "seat_drop=drop / _ledge_seat_drop_px")

@@ -142,7 +142,8 @@ def main() -> int:
         sit_tick = bind(pet, "_tick_sitting")
 
         drop = pet._ledge_seat_drop_px()
-        check("seat drop: %29 / 450 px", drop == 130, str(drop))
+        # Faz F: %29 kalça + %8 ayak payı (frontend LEDGE_FOOT_LIFT ile aynı) → 450 px'te 166 px.
+        check("seat drop: %37 / 450 px", drop == 166, str(drop))
 
         # 1) Bırakınca yakın pencere üst kenarına otur (kalça = ledge hizası)
         pet.move(600, 500)

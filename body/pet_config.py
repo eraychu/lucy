@@ -45,7 +45,12 @@ LEDGE_MIN_WIDTH = 90
 # Paketteki Sitting_idle klibinde kalça, ayaklardan ~0.52 m yukarıda (model 1.75 m,
 # 450 px pencere ≈ 446 px gövde) → ~132 px ≈ %29. Böylece kalça ledge üstüne
 # oturur, alt bacaklar pencereden aşağı sarkar (ayaklar değil).
-LEDGE_SIT_DROP_RATIO = 0.29
+LEDGE_SIT_BASE_RATIO = 0.29
+# Sarkan ayak tuvalin altına taşıp bilekten kesiliyordu (canlı test 2026-11-18): frontend oturunca modeli
+# tuvalde LEDGE_FOOT_LIFT (avatar.js, model boyunun %8'i) kadar kaldırır; pencere de aynı oranda fazladan
+# aşağı kayar → kalça yine kenarda, ayak için altta pay kalır. İki sabit birlikte değişir.
+LEDGE_FOOT_LIFT = 0.08
+LEDGE_SIT_DROP_RATIO = LEDGE_SIT_BASE_RATIO + LEDGE_FOOT_LIFT
 
 # Oturma histerezisi: pencere 15-20 px oynadığında Lucy kalkıp geri oturmasın.
 # Mevcut LEDGE_* sözleşme değerleri korunur; yalnızca yeni toleranslar eklenir.

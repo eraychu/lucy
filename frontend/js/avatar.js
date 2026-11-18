@@ -157,6 +157,9 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
     sulking: 'animations/vrma_gen/mixamo/Sad Idle.vrma',
   };
   const POSE_GROUND_SNAP = new Set(['sitting', 'ledge_sitting', 'lying_side', 'sleeping', 'sulking']);
+  // Pencere kenarında modeli tuvalde kaldırma payı (model boyuna oran). body/pet_config.py
+  // LEDGE_SIT_DROP_RATIO = 0.29 + bu değer olmalı (kalça hizası korunur). Değiştirirsen ikisini birlikte değiştir.
+  const LEDGE_FOOT_LIFT = 0.08;
   let posture = 'standing';
   let groundSnapOn = false;
   let groundSnapT = 0;
@@ -832,6 +835,21 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
   tick();
 
   /** Pozun en alt noktasını pencere alt kenarına (ledge üstü) hizalar. */
+  const LOW_BONES = ['leftToes', 'rightToes', 'leftFoot', 'rightFoot', 'leftLowerLeg', 'rightLowerLeg',
+    'hips', 'head', 'leftHand', 'rightHand', 'leftLowerArm', 'rightLowerArm'];
+  const SOLE_PAD = 0.035;   // kemik merkezi ile taban/deri arası (m)
+  const _lowV = new THREE.Vector3();
+  function lowestBoneY() {
+    let low = Infinity;
+    for (const name of LOW_BONES) {
+      const b = nodes.get(name);
+      if (!b) continue;
+      b.getWorldPosition(_lowV);
+      if (_lowV.y < low) low = _lowV.y;
+    }
+    return low - SOLE_PAD;
+  }
+
   function applyGroundSnap(dt) {
     if (!vrm) return;
     if (!groundSnapOn) {
@@ -843,9 +861,17 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
     groundSnapT += dt;
     if (groundSnapT >= 0.1) {
       groundSnapT = 0;
-      const box = new THREE.Box3().setFromObject(vrm.scene);
-      const baseMin = box.min.y - groundOffset;
-      groundTarget = frame.minY - baseMin;
+      if (posture === 'ledge_sitting') {
+        // Pencere kenarında: SABİT kaldırma. Kalça hizası Python'da LEDGE_SIT_DROP_RATIO ile aynı oranda
+        // telafi edilir (body/pet_config.py) → kalça kenarda kalır, sarkan ayak için altta pay olur
+        // (canlı test 2026-11-18: aşağıdaki ayak bilekten kesiliyordu).
+        groundTarget = frame.H * LEDGE_FOOT_LIFT;
+      } else {
+        // Eskiden Box3.setFromObject: three.js SkinnedMesh kutusunu bir kez (dinlenme pozunda) önbellekler
+        // → oturma pozunun alt noktası hiç ölçülmüyordu. Artık kemiklerin dünya Y'si (ucuz ve güncel).
+        const baseMin = lowestBoneY() - groundOffset;
+        if (Number.isFinite(baseMin)) groundTarget = frame.minY - baseMin;
+      }
     }
     groundOffset = damp(groundOffset, groundTarget, 10, dt);
     rootGroup.position.y = groundOffset;
