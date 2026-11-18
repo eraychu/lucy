@@ -201,6 +201,12 @@ def sense() -> Context:
         # Lucy'nin kendi penceresi önde: kullanıcının etkinliği değişmedi say.
         title, full = prev.title, prev.fullscreen
     idle, audio = _idle_seconds(), _audio_level()
+    try:
+        from core import presence
+
+        presence.observe(idle, audio)   # varlığın tek yazarı core/presence (ADR-032)
+    except ImportError:
+        _swallowed()
     ctx = Context(classify(title, idle, audio, full, since_chat), title[:120], idle, audio, full, since_chat)
     with _LOCK:
         _S.last_ctx = ctx
@@ -336,6 +342,13 @@ def _speech_desire(intent: str, b: float) -> float:
 def allows_speech(intent: str, ctx: Context | None = None) -> tuple[bool, str]:
     """Lucy şu an KENDİLİĞİNDEN konuşabilir mi? (bool, neden)."""
     ctx = ctx or sense()
+    # Eray yoksa / bir süredir bilgisayara dokunmuyorsa Lucy kendiliğinden SESLİ konuşmaz (vizyon §7:
+    # bildirim sistemi gibi davranmaz). İç dünyası sürer; dönüşte bunu kendisi fark eder.
+    from core import presence
+
+    here, why_not = presence.audible_ok()
+    if not here:
+        return False, f"susar: {why_not}"
     if ctx.activity in ("görüşme", "oyun"):
         return False, f"kullanıcı {ctx.activity}"
     r = restraint_level(ctx.activity)
@@ -466,6 +479,11 @@ def describe() -> dict:
 def prompt_line() -> str:
     d = describe()
     parts = [f"- Eray şu an: {d['activity']}" + (f" ({d['title'][:60]})" if d["title"] else "")]
+    from core import presence
+
+    pl = presence.prompt_line()
+    if pl:
+        parts.append(pl)
     try:
         from perception import omni_watch, attention
 
@@ -496,6 +514,9 @@ def reset_for_tests() -> None:
     with _LOCK:
         _S = _State()
         _S.loaded = True
+    from core import presence
+
+    presence.reset_for_tests()
 
 
 # Sohbet olayını dinle: kullanıcı konuşunca "lucy_ile" + sıkılma sıfırlanır.

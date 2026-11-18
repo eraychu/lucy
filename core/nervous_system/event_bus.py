@@ -38,11 +38,16 @@ PHYSICAL_CONTACT = "physical.contact"      # dokunma/aksiyon {kind, region, inte
 # Lucy'nin kanıtlı etkinliği değişti (core/activity; sözleşme v1, core/activity/machine.py):
 # {v, change: started|ended|paused|resumed, activity, focus, prev_focus, outcome, ts}
 ACTIVITY_CHANGED = "activity.changed"
+# Eray'ın varlığı değişti (core/presence; sözleşme v1): {old, new, view={v, state, for_sec, returned, ...}}
+PRESENCE_CHANGED = "presence.changed"
+# Lucy'nin duygu durumu değişti (soul/affect; sözleşme v1): {v, cause, kind, snapshot}
+AFFECT_CHANGED = "affect.changed"
 
 TOPICS = frozenset({USER_ACTIVITY, CHAT_ACTIVE, LUCY_SPOKE, SCREEN_CHANGED,
                     SCENE_OBSERVED, HEARTBEAT_TICK, AUTONOMOUS_IMPULSE, USER_GAZE,
                     AUDIO_SPIKE, BOND_CHANGED, RECONCILIATION, AFFECTION_PULSE,
-                    POSTURE_CHANGED, PHYSICAL_CONTACT, ACTIVITY_CHANGED})
+                    POSTURE_CHANGED, PHYSICAL_CONTACT, ACTIVITY_CHANGED,
+                    PRESENCE_CHANGED, AFFECT_CHANGED})
 
 
 @dataclass
