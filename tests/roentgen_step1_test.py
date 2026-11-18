@@ -148,7 +148,8 @@ def test_posture():
     from core import posture, bus
     from core.mind import gesture
 
-    src = (ROOT / "core" / "brain.py").read_text(encoding="utf-8")
+    # Cümle sarmalayıcısı core/brain.py'den core/turn/speech.py'ye ayrıştırıldı (ADR-038 C, 2026-11-18).
+    src = (ROOT / "core" / "turn" / "speech.py").read_text(encoding="utf-8")
     check('src = "user" if why == gesture.WHY_REQUESTED else "speech"' in src, "LLM jesti kaynağı")
     check(gesture.WHY_REQUESTED == "kullanıcı istedi", "gesture nedeni sabiti")
 

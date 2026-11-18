@@ -152,43 +152,7 @@ DIRECTIVE_INSTRUCTION = (
 )
 
 
-def _wrap_directives(on_sentence, user_text=""):
-    """on_sentence'i sarar: [anim:..]/[ifade:..] etiketlerini ayıkla, duygu + jest gönder.
-
-    `[anim]` yalnız öneridir; oynatılacak jesti core.mind.gesture o anki duyguya göre seçer."""
-    def _speaker(sentence):
-        clean, action, emotion = sentence, None, None
-        try:
-            from core.lucy_presence import parse_directives
-            clean, action, emotion = parse_directives(sentence)
-        except Exception:
-            _swallowed()
-        try:
-            import jarvis_bridge
-            if emotion:
-                jarvis_bridge.set_emotion(str(emotion), hold_ms=6000)
-            if action:
-                from core.mind import gesture
-                chosen, why = gesture.choose(str(action), emotion, clean, user_text)
-                try:
-                    from core.system_log import system_log
-                    system_log("info", "gesture", f"öneri={action} duygu={emotion} -> {chosen} ({why})",
-                               echo_console=False)
-                except Exception:
-                    _swallowed()
-                if chosen:
-                    # Eray istediyse kullanıcı yetkisi; yoksa yalnız jest (speech) — PostureMachine
-                    # ilkesi: konuşma/jest alt vücudu değiştiremez (eskiden "rule" ile zeminde değiştirebiliyordu).
-                    src = "user" if why == gesture.WHY_REQUESTED else "speech"
-                    jarvis_bridge.send_action(chosen, {}, source=src)
-        except Exception:
-            _swallowed()
-        if clean:
-            try:
-                on_sentence(clean)
-            except Exception:
-                _swallowed()
-    return _speaker
+from core.turn.speech import _wrap_directives  # noqa: E402,F401 — yeniden dışa verilir
 
 
 def _clean_dsml_leak(text):
@@ -476,7 +440,7 @@ class Jarvis(ToolExecutorMixin):
         buf = ""
 
         for chunk in stream:
-            if cancel_event and cancel_event.is_set():
+            if (cancel_event and cancel_event.is_set()) or getattr(on_sentence, "tripped", False):
                 break
             delta = (chunk.choices[0].delta.content or "") if chunk.choices else ""
             if not delta:
@@ -1032,7 +996,10 @@ class Jarvis(ToolExecutorMixin):
         messages.extend(tail)
 
         if not needs_tools and on_sentence is not None:
-            answer = self._stream_completion(messages, on_sentence, cancel_event)
+            from core.mind.claims import ClaimGate
+            gate = ClaimGate(on_sentence)   # araçsız "sildim/kapattım" iddiası → araç şeridi (core/mind/claims.py)
+            answer = self._stream_completion(messages, gate, cancel_event)
+            answer = "" if gate.tripped else answer
             if answer:
                 # Sohbet şeridi de küslük sayacını/konuşma yorgunluğunu işler (eskiden yalnız
                 # araç şeridi çağırıyordu → sesli sohbette küslük hiç bitmiyordu).
