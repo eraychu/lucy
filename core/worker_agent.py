@@ -50,6 +50,15 @@ _STATUS_QUERY_RE = re.compile(
 )
 
 
+def synthesis_enabled() -> bool:
+    """`agents.code_synthesis` (varsayılan KAPALI): onaysız kod üretip çalıştırma yolu (ADR-013 G-SEC ölçüt b)."""
+    try:
+        from core import config
+        return bool(config.get("agents.code_synthesis"))
+    except (ImportError, KeyError):
+        return False
+
+
 def bind_worker_speaker(speaker) -> None:
     global _SPEAKER_REF
     _SPEAKER_REF = speaker
@@ -177,6 +186,10 @@ def try_worker_reflex(raw_text: str) -> dict | None:
 
 
     if _BG_TRIGGER_RE.search(low):
+        if not synthesis_enabled():
+            # G-SEC (b): LLM'in yazdığı kodu onaysız çalıştırma kapalı; istek beyne gider (onaylı arka plan
+            # görevi / araçlar). Lucy'nin kendi aracını üretmesi STAGING → test → onay hattıyla gelir (Y2/Y4).
+            return None
         return spawn_background_task(raw)
 
     return None

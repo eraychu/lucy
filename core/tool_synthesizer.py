@@ -22,6 +22,10 @@ def _save_registry(items: list[dict]) -> None:
         json.dump(items, f, ensure_ascii=False, indent=2)
 
 def synthesize_and_run(task_description: str, save_name: str = "") -> dict:
+    # G-SEC (b) kapalı-güvenli koruma: bayrak kapalıysa hiçbir çağıran bu yoldan kod çalıştıramaz.
+    from core.worker_agent import synthesis_enabled
+    if not synthesis_enabled():
+        return {"ok": False, "summary": "Onaysız kod üretip çalıştırma güvenlik nedeniyle kapalı (G-SEC)."}
     if not _ds:
         return {"ok": False, "summary": "Kod üretici API anahtarı bulunamadı."}
 

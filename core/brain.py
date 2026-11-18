@@ -1495,8 +1495,11 @@ class Jarvis(ToolExecutorMixin):
         # Arka plan ajanı kendi kendini zincirleyen iş (yeni arka plan görevi / video yorumu başlatma) kuramaz.
         bg_tools = [
             t for t in self.tool_definitions
-            if (t.get("function") or {}).get("name") not in ("start_background_task", "start_video_commentary")
+            if (t.get("function") or {}).get("name") not in ("start_background_task", "start_video_commentary",
+                                                             "run_multistep_plan")
         ]
+        # G-SEC (b): onay kanalı yoksa RET (eskiden Qt penceresinin arkasındaki konsol input()'una düşüyordu).
+        on_approval = on_approval or (lambda _name, _args: False)
         try:
             from core import tool_policy
             _plan = tool_policy.advice(task_prompt)
