@@ -4,7 +4,7 @@ import random
 import time
 from PySide6.QtCore import QTimer
 from body.pet_config import (  # noqa: F401
-    DEPTH_RATE, DRAG_LOG_HZ, DROP_FRICTION, DROP_GRAVITY, LEDGE_MIN_OVERLAP, LEDGE_RESIT_COOLDOWN_SEC, LEDGE_TOL, WALK_STEP_PX, _hold_log, _walk_log,
+    DEPTH_RATE, DRAG_LOG_HZ, DROP_FRICTION, DROP_GRAVITY, LEDGE_DROP_BELOW_RATIO, LEDGE_MIN_OVERLAP, LEDGE_RESIT_COOLDOWN_SEC, LEDGE_TOL, WALK_STEP_PX, _hold_log, _walk_log,
 )
 from body import pet_physics as pp
 from body import pet_windows
@@ -24,6 +24,8 @@ class LocomotionMixin:
                     self.x(), self.x() + self.width(), self.y() + self.height(),
                     exclude_hwnds=getattr(self, "_own_hwnds", lambda: set())(),
                     tol=LEDGE_TOL, min_overlap=LEDGE_MIN_OVERLAP,
+                    tol_above=LEDGE_TOL,
+                    tol_below=int(self.height() * LEDGE_DROP_BELOW_RATIO),
                 )
             except Exception:
                 ledge = None

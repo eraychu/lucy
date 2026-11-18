@@ -248,11 +248,18 @@ def pick_ledge(
     tol: int = 70,
     min_overlap: float = 0.35,
     exclude_hwnds: set[int] | None = None,
+    tol_above: int | None = None,
+    tol_below: int | None = None,
 ) -> WindowRect | None:
     """Üst kenarı `y_bottom`'a yakın ve yatay olarak örtüşen en iyi pencereyi seç.
 
     Saf fonksiyon: testler sahte `WindowRect` listesi verebilir.
+    `tol_above`/`tol_below`: ayak tabanı üst kenarın en fazla bu kadar ÜSTÜNDE / ALTINDA olabilir
+    (verilmezse ikisi de `tol` → eski simetrik davranış). Bırakırken bacaklar pencerenin önüne
+    sarkabilsin diye alt tolerans geniş tutulur (canlı test 2026-11-18: ±70 px çok dardı).
     """
+    above = int(tol if tol_above is None else tol_above)
+    below = int(tol if tol_below is None else tol_below)
     exclude = {int(h) for h in (exclude_hwnds or set())}
     pet_w = max(1, int(x_right) - int(x_left))
     best = None
@@ -260,9 +267,10 @@ def pick_ledge(
     for r in rects or []:
         if r.hwnd in exclude or r.bottom <= r.top or r.right <= r.left:
             continue
-        dy = abs(int(r.top) - int(y_bottom))
-        if dy > tol:
+        delta = int(y_bottom) - int(r.top)   # + : ayak üst kenarın altında
+        if delta < -above or delta > below:
             continue
+        dy = abs(delta)
         overlap = min(r.right, int(x_right)) - max(r.left, int(x_left))
         if overlap <= 0:
             continue
@@ -317,12 +325,15 @@ def find_ledge(
     exclude_hwnds: set[int] | None = None,
     tol: int = 70,
     min_overlap: float = 0.35,
+    tol_above: int | None = None,
+    tol_below: int | None = None,
 ) -> WindowRect | None:
     """Gerçek pencereler arasından ledge arar (pencere kontrolcüsü kullanır)."""
     return pick_ledge(
         list_windows(exclude_hwnds),
         x_left, x_right, y_bottom,
         tol=tol, min_overlap=min_overlap, exclude_hwnds=exclude_hwnds,
+        tol_above=tol_above, tol_below=tol_below,
     )
 
 

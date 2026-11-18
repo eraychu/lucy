@@ -31,6 +31,7 @@ RESIZE_MIN_INTERVAL = 0.033     # en fazla ~30 Hz yeniden boyutlandırma
 MOTION_HZ = 60.0                # pencere hızını frontend'e gönderme sıklığı (60 FPS)
 LEDGE_TOL = 70                  # bırakırken üst kenara dikey tolerans (px)
 LEDGE_MIN_OVERLAP = 0.35        # yatay örtüşme oranı
+LEDGE_DROP_BELOW_RATIO = 0.45   # bırakırken ayak, üst kenarın pencere boyunun bu oranı kadar ALTINDA olabilir (~kalça)
 DRAG_LOG_HZ = 5.0               # sürükleme hız/ivme log sıklığı
 
 # Pencere üstünde oturma: yumuşak takip (sticky) + kopma eşikleri
