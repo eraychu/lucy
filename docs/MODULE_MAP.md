@@ -26,6 +26,7 @@
 | Bellek geri çağırma (Türkçe kök `stem_tr`, arka plan embedding senkronu, devam sorusu bağlamı) | `memory/retrieval.py` |
 | Saklama süresi + "her şeyi unut" (iki adımlı onay) | `memory/retention.py` (komut: `core/self_control.apply` başında) |
 | **Değerlendirme seti** (çevrimdışı: hitap/etkinlik/bellek/unutma; `--live`: görev/bellek kullanımı/üslup hakemi) | `tools/eval.py` → `logs/eval/` |
+| **Bilgisayar kullanımı ölçümü** (gerçek masaüstü; 14 alanda 69 istek; bağımsız kontrol; varsayılan yalnız listeler, `--run` ile çalışır; ADR-040 CU-1a) | `tools/computer_eval.py` + derlem `tools/computer_eval_cases.py` → `logs/eval/computer_*` |
 | Lint kapısı + dişli (tavanlar yalnız aşağı) + mypy hedefleri | `tools/lint.py`, `pyproject.toml` |
 | Bağımlılık kilidi üret/denetle | `tools/freeze_deps.py` → `requirements.lock` |
 | pre-commit kancası (lint + hızlı testler) | `.githooks/pre-commit` (`git config core.hooksPath .githooks`) |
@@ -131,6 +132,7 @@
 | MCP araç yöneticisi | `tools/mcp_manager.py` (**kullanılmıyor**; beyin `ComputerMCP`'yi doğrudan kullanır) |
 | Bilgisayar kontrolü MCP sunucusu (tıklama/klavye/pencere) | harici üçüncü taraf repo `C:\Users\Eraychu\open-code-computer-use-win` (yol: `tools/computer.py`) |
 | Araç şemaları / dağıtım / izin listeleri | `core/brain_tools.py`, `core/brain_exec.py`, `core/brain_policy.py`, `core/tool_policy.py` |
+| Çok amaçlı ajan planı: yetenek kataloğu, `yetenek_ac`, `ise_gec`, risk sınıfları, CU-1…CU-7 (**planlı**; ADR-040) | katalog `core/tool_policy.py`; yeni araçlar **planlı**: `tools/apps.py` (`open_app`, CU-1d), `tools/windows_ctl.py` (`window_manage`, CU-1e) |
 | Araç sonucu denetimi (gözlemci / critic / kurtarma) | `core/agents/observer.py`, `core/agents/critic.py`, `core/agents/recovery.py` |
 | LLM'in yazıp çalıştırdığı betikler (**doğrulanmamış; G-SEC açık çelişki**, ADR-013) | `core/tool_synthesizer.py` → `tools/generated/` (STAGING adayı) |
 

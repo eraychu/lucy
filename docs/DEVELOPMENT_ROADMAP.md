@@ -1,6 +1,7 @@
 # Lucy — Geliştirme Yol Haritası (tek etkin plan)
 
-> Son güncelleme: 2026-11-18 gece (nihai plan: Eray kararları 4/7/18/19/20/21 işlendi, v1 uygulama dilimleri)
+> Son güncelleme: 2026-11-18 gece (çok amaçlı ajan planı ADR-040: CU-1…CU-7 sıraya "b" satırlarıyla eklendi; önceki:
+> Eray kararları 4/7/18/19/20/21, v1 uygulama dilimleri)
 > Bu belge **tek etkin plandır** (ADR-016). `docs/YOL_HARITASI.md` (Faz 0–8) tarihî kayıttır.
 > Durum etiketleri `docs/ARCHITECTURE.md`'de tanımlıdır; kararlar `docs/ARCHITECTURE_DECISIONS.md`'dedir.
 > "Faz" numaralarıyla karışmasın diye **Aşama** kullanılır. Aşama 0–9 numaraları sabittir. Ek işler ayrı
@@ -190,6 +191,9 @@ Aşamanın tamamı:
 - Mümkün kılar: 4, 6, 7, 8, Y; G-SEC ölçüt (d).
 - Çıkış: doğrulayıcı testleri; `python -m tools.eval` görev paketi; Opera denemesinin sonucu ADR-014'e. Efor L.
   Kilitli: `core/brain*` → onay.
+- **ADR-040 (2026-11-18):** bu aşama ayrı bir soyutlama işi olarak beklemez; CU-1…CU-4 içinde parça parça gerçekleşir
+  (katalog = ToolSpec kaydının başlangıcı, CU-2 doğrulayıcılar + yapısal sonuç, CU-4 Opera denemesi). Kalan (tam kayıt,
+  ADR-027 kirlenme izleme) sıra 9'dadır.
 
 ### Aşama 4 — Task Runner + dayanıklılık
 - İçerik: ★ kalıcı görevler + adımlar (ADR-019), checkpoint, öncelik, iptal (alt süreç öldürme), adım/onay zaman
@@ -308,22 +312,26 @@ kuralı geçerlidir (seçmez ya da takip edemediğini söyler).
 | # | İş | Teknik gerekçe / bağımlılık | Eray'ın gözlemleyeceği değişiklik (dijital yaşama katkı) |
 |---|---|---|---|
 | 0 | **Canlı test 3** + eşik düzeltmeleri + G-SEC kapanışı — *büyük kısmı yapıldı (2026-11-18); bulgular D1–D6 ile düzeltildi (`49844cd` D1, `97db34a` D2, `9a70b6c` D3, `6a011ea` D4, `9e5c15f` D5, `32c3d3f` D6); kalan: düzeltmelerin canlı kontrolü, 10 dk yokluk, "kalıcı olarak sil" ile "yapma" denemesi* | Yaşam döngüsü test edilmemiş Faz A–F'ye dayanıyor (varlık, oynatma kanıtı, duygu, kenar) | Dokunma, duygu, varlık, video algısı ve uygulama kapatma gerçekten doğru çalışır |
-| 1 | **Özgürlük dilimi** (ADR-036): `run_powershell` yalnız yıkıcı sınıflar onaylı; `start_background_task` onaysız; güvenilmez-kaynak kuralı yalnız dışa gönderme/silme/çalıştırılabilir-otomatik başlatma/zamanlanmış görev için; + **pano kaldırma**; + ADR-015 belge düzeltmesi | Faz E dosyaları canlıda doğrulandıktan sonra tek seferde; ~yarım gün | Gündelik isteklerde onay soruları neredeyse biter; Lucy bilgisayarı serbestçe kullanır |
-| 2 | **★ Yaşam Döngüsü v1 — ilk otonom etkinlik** (aşağıdaki bölüm; ADR-037): kendi geliştirdiği ilgi alanları, Eray boştayken başlatma, ikinci monitör önceliği, etkinlik penceresini takip + taşınınca yeniden yerleşme | Yalnız 0'a dayanır (pencere taşınınca yeniden yerleşme kilitli `_tick_sitting`'e dokunur → Açık karar 21) | Lucy ilk kez kendi seçtiği bir videoyu gerçekten izler, anlar, hisseder, uygun anda paylaşır, hatırlar; pencere nereye giderse oraya gidip oturur |
-| 3 | **Deneyim değerlendirmesi** — yeni altyapı YOK | 2 | Lucy birkaç gün kendi etkinliğini yaşar; deneyim kayıtları + güven düzeyleri + canlılık metrikleri + Eray'ın gözlemleri → eksik listesi. 4–14 bu bulgularla yeniden süzülür |
+| 1 | **CU-1 Erişim** (ADR-040; eski **özgürlük dilimi** ADR-036 dahil): ölçüm aracı + taban ölçümü (*CU-1a ✅ araç ve 69 isteklik derlem hazır; taban koşulmadı*); yetenek kataloğu + `yetenek_ac`; sohbetten işe geçiş `ise_gec`; `open_app` (doğrulamalı); `window_manage` (doğrulamalı); `run_powershell` yalnız yıkıcı sınıflar onaylı + **satır sonu açığı kapanır**; görev içi onay/ret belleği; `start_background_task` onaysız; güvenilmez-kaynak kuralı yalnız dışa gönderme/silme/çalıştırılabilir-otomatik başlatma/zamanlanmış görev için; buglar (tekrar koruması, MCP zaman aşımında yeniden deneme, `type_into` belge silme, Türkçe harf eşleşmesi, `open_target`); + **pano kaldırma**; + ADR-015 belge düzeltmesi | 0 (aynı dosyalar: `core/brain*`, `tool_policy`, `tools/local.py`) | "Steam'i / Word'ü aç", "pencereyi sağa yasla, diğer ekrana at", "Not Defteri'ne şunu yaz", "Spotify'ı öne getir" çalışır ve doğrulanır; gündelik işte onay sorusu kalmaz. Ölçüt: derlemde ≥ %45 doğrulanmış tamamlama, R0/R1'de 0 onay sorusu |
+| 1b | **CU-2 Güvenilirlik** (ADR-040): durum değiştiren her araçta doğrulama; yöntem merdiveni (aynı hedefte 2 başarısızlıkta yöntem değişir); arka planda uzun iş + ilerleme + dürüst rapor (`core/tasks.py` + görev defteri); denetçiye kanıt; araç şeridinde sahte eylem kapısı | 1 | Yaptığını kontrol eder, takılınca başka yoldan dener, uzun işi arkada yaparken sohbet eder; "yaptım" yalnız kanıtla. Ölçüt: ≥ %60, sahte "yaptım" 0 |
+| 2 | **★ Yaşam Döngüsü v1 — ilk otonom etkinlik** (aşağıdaki bölüm; ADR-037): kendi geliştirdiği ilgi alanları, Eray boştayken başlatma, ikinci monitör önceliği, etkinlik penceresini takip + taşınınca yeniden yerleşme | 0; L2 sıra 1'deki `open_app`/`window_manage`'i kullanır (pencere taşınınca yeniden yerleşme kilitli `_tick_sitting`'e dokunur → Açık karar 21). 1b'den sonra başka işe ertelenmez (ADR-040) | Lucy ilk kez kendi seçtiği bir videoyu gerçekten izler, anlar, hisseder, uygun anda paylaşır, hatırlar; pencere nereye giderse oraya gidip oturur |
+| 3 | **Deneyim değerlendirmesi** — yeni altyapı YOK | 2 | Lucy birkaç gün kendi etkinliğini yaşar; deneyim kayıtları + güven düzeyleri + canlılık metrikleri + Eray'ın gözlemleri → eksik listesi. 3b–14 bu bulgularla yeniden süzülür |
+| 3b | **CU-3 Sistem ve bakım** (ADR-040): `settings` (ses, parlaklık, koyu mod, Wi-Fi, Bluetooth, rahatsız etme, güç, kilitle/uyku/kapat, ayar sayfaları); `system_info`; süreçler; winget (kurulum R2); disk analizi/temizliği; ekran görüntüsünü dosyaya kaydetme | 1b | "Sesi %30 yap", "koyu moda geç", "Bluetooth'u kapat", "bilgisayarı ne yavaşlatıyor", "VLC'yi kur", "C'de yer aç". Ölçüt: ≥ %70 |
 | 4 | **Yaşam Döngüsü v1.1 — bağlılık ve birlikte izleme**: Eray başka şey izlerken sessiz + altyazıyla izleme; favoriler / dizi takibi (kaldığı yer); gerçekten çok merak ettiğinde birlikte izleme teklifi ya da Eray'dan açmasını isteme (nadir, gerçek ilgiden, reddedilince ısrar yok) | 2 (ilgi modeli + deneyim kayıtları), 3 (gerçek davranış verisi) | Lucy'nin favorileri oluşur; "şu dizinin devamını çok merak ediyorum, birlikte izler miyiz?" gibi kendi isteğinden doğan anlar |
 | 5 | **Ekran Algısı v1** (ADR-034) | 1'deki daraltma olmadan her ekran okuması onay doğururdu | Lucy ekranda ne yazdığını okur; okuma/araştırma etkinliklerinin gözü; altyazıyı ekrandan okuma yedeği |
+| 5b | **CU-4 Web ve belgeler** (ADR-040): `web_read` (sayfa okuma); çok kaynaklı araştırma; indirmeler; gerçek tarayıcı profili + formlar (Opera, ADR-014); Word/Excel/PDF/PowerPoint/CSV (paketler → Açık karar 22); görseller; dosya taşı/kopyala/yeniden adlandır/zip/toplu düzenleme | 1b | "Şunu araştır, 5 maddede özetle", "bu PDF'i özetle", "harcamalarımı Excel'e dök", "indirilenleri türüne göre klasörle". Ölçüt: ≥ %80 |
 | 6 | **İkinci etkinlik:** kendi ilgisini araştırıp keşfini paylaşma (Agenda'ya ikinci üretici) | 2 (Agenda, ilgi modeli), 5 (okuma) | İlgi alanları derinleşir; "bugün şunu öğrendim" |
 | 7 | **B3 veri yedeği** (+ D1 asgari yol otoritesi) | Y2 ve bellek değişikliğinin ön koşulu; özgürlüğün güvencesi | Bir şey ters giderse Lucy'nin belleği, duygusu, ilgileri ve ilişkisi geri gelir |
-| 8 | **Y2 izole kod ortamı (hafif)** — `agents.code_synthesis` kapalılığının yerine | 7 + asgari çalışma klasörü (Task Runner gerekmez) | Lucy kendi betiklerini/araçlarını yazıp onaysız dener |
-| 9 | **Aşama 3 Tool Runtime** (kayıt, tipli sonuç, doğrulayıcılar, Opera mekanizması ADR-014) | İki etkinlik + kod ortamı varken soyutlama gerçek ihtiyaca oturur | "Yaptım" dediği her şey doğrulanır; yeni yetenek eklemek kolaylaşır |
+| 8 | **CU-5 Kod ve otomasyon = Y2 izole kod ortamı (hafif)** (ADR-040) — `agents.code_synthesis` kapalılığının yerine: `run_python` (çalışma klasörü + statik risk taraması), rutinler ve tekrarlayan otomasyon (`schedule_job` + betik), işe yarayan betiğin araç adaylığı (STAGING; canlısı G-SEC) | 7 + asgari çalışma klasörü (Task Runner gerekmez) | Özel aracı olmayan işleri betik yazarak yapar; "her sabah 9'da şunu yap", "her cuma indirilenleri temizle"; kendi betiklerini onaysız dener |
+| 8b | **CU-6 İletişim** (ADR-040): Discord/WhatsApp mesajı (UIA), e-posta taslağı/gönderimi (içerik birebir gösterilip onay, R3 → Açık karar 23), bildirimleri okuma (Windows izni) | 1b | "Ahmet'e Discord'dan geç kalacağımı yaz", "gelen bildirimler neydi". Ölçüt (derlem geneli): ≥ %90 |
+| 9 | **Aşama 3 Tool Runtime'ın kalanı** — çoğu CU-1/1b/5b içinde gerçekleşir (ADR-040); burada: tam ToolSpec kaydı, ADR-027 görev başına kirlenme izleme | 1b, 5b | Yeni yetenek eklemek tek kayıt satırı; dış içerikten gelen talimat riski görev düzeyinde izlenir |
 | 10 | **Aşama 6 bellek**: deneyim + ilişki + ortak anılar (K4; favoriler ve birlikte izlenenler buraya bağlanır), depolama kararı | 7 (yedek), 2/4/6 (gerçek deneyim verisi) | "Geçen hafta birlikte izlediğimiz…" — süreklilik ve ortak geçmiş |
 | 11 | **Beden derinliği**: monitörler/pencereler arası doğal geçiş animasyonları, katalog JS adımı, Body Director, ekrana/videoya dönme, görev çubuğu, tepki projesi (5e) | 2'nin beden ihtiyaçları netleşmiş olur | Ne yaptığı ile nasıl durduğu tam örtüşür; yer değiştirmesi canlı görünür |
 | 12 | **Karakter**: K3 şaka defteri (gülme kalibrasyonu sonrası), K5 özel iç ses/benlik | 10 (bellek kanalı) | Ortak şakalar, kendine ait iç dünya |
 | 13 | **Aşama 4 Task Runner** + `brain.py` / `run_voice_mode` ayrıştırma | Uzun çok adımlı etkinlik ihtiyacı doğunca | Yarıda kalan uzun işler sürer |
-| 14 | Aşama 8 beceri öğrenme, Y3/Y4, Aşama 9, ADR-020 süreç ayrımı | 8, 9, 13 | Deneyimini beceriye çevirir, kendini kontrollü geliştirir |
+| 14 | **CU-7 öğrenme ve genişleme** (yalnız doğrulanmış beceri, uygulamaya özgü yöntem belleği, yeni MCP alanları Eray onayıyla) + Aşama 8 beceri öğrenme, Y3/Y4, Aşama 9, ADR-020 süreç ayrımı | 8, 9, 13 | İkinci seferde daha hızlı ve doğru; uygulamaları zamanla tanır; deneyimini beceriye çevirir, kendini kontrollü geliştirir |
 
-**4–14 geçicidir:** 3'teki deneyim değerlendirmesi sırayı değiştirebilir; "teknik gerekçe" sütunundaki bağımlılıklar
+**3b–14 geçicidir:** 3'teki deneyim değerlendirmesi sırayı değiştirebilir; "teknik gerekçe" sütunundaki bağımlılıklar
 korunur, bağımlılık olmadan aşama atlanmaz. Her an yapılabilir (kritik yolu etkilemez): gülme kalibrasyonu (Eray,
 `python -m tools.laugh_probe`), B2 GitHub (Eray), Aşama 2b kopyaları bir etkinliği bozduğu an küçük dilim.
 
@@ -333,10 +341,10 @@ korunur, bağımlılık olmadan aşama atlanmaz. Her an yapılabilir (kritik yol
 |---|---|---|---|
 | Canlı test 3 / G-SEC | **Zorunlu** | Döngünün her adımı test edilmemiş Faz A–F'ye dayanıyor; G-SEC'in kalan tek ölçütü burada | — |
 | Yaşam Döngüsü v1 parçaları (Agenda, ilgi modeli, düşünme, deneyim kaydı, yeniden yerleşme) | **Zorunlu** | Kodda yok, başka aşama sağlamıyor | — |
-| Özgürlük dilimi + pano | Bloke etmez (öncesinde yapılır, küçük) | Aynı dosyalar, tek test | Gündelik deneyim hemen |
+| CU-1 + CU-2 (özgürlük dilimi + pano dahil; ADR-040) | Önce yapılır (Eray onayı: hedef çok amaçlı ajan) | v1 L2 `open_app`/`window_manage`'i kullanır; doğrulama döngüsü dürüst deneyimi güçlendirir; aynı dosyalar | Her gündelik istek — hemen |
 | Sessiz + altyazıyla izleme (Eray başka şey izlerken) | Sonra (v1.1) | Sistem sesi karışır; v1 Eray boştayken başlar | Eray'la aynı anda izleme |
 | Ekran Algısı v1 | Sonra | Video için başlık + ses dökümü + oynatma kanıtı yeter | Okuma/araştırma, altyazı yedeği, genel doğrulama |
-| Tool Runtime | Sonra | Döngü 3–4 araç kullanıyor; kanıtı media feeder veriyor | Araç sayısı ve etkinlik türü büyüyünce |
+| Tool Runtime | CU-1/CU-2 içinde başlar (ADR-040); kalanı sonra | Katalog + doğrulama CU'nun parçası; döngünün oynatma kanıtını media feeder veriyor | Tam kayıt: araç sayısı ve etkinlik türü büyüyünce (sıra 9) |
 | Task Runner | Sonra | İzleme yeniden başlatmada sürdürülmüyor (ADR-017 şart 4) | Uzun çok adımlı işler |
 | B3 tam yedek | Sonra | Deneyim ve ilgiler mevcut bellek arayüzüne yazılır, şema göçü yok | Y2 ve bellek depolama değişikliği öncesi |
 | Gelişmiş geçiş animasyonları, Body Director tam, katalog JS adımı | Sonra | v1'de mevcut yürüme + takip + yeniden oturma yeter | Doğal monitörler arası geçiş, ekrana dönme |
@@ -397,6 +405,21 @@ testi beklerken yazılması için Eray'ın açık onayı gerekir.
   anılara (K4) bağlanır.
 
 **Ertelenen:** B2 GitHub (Eray açınca), K6 gecikme (first_audio p50 3.9 sn bugün kabul edilebilir).
+
+### Bilgisayar kullanımı (CU) — çok amaçlı ajan (ADR-040; sıra 1, 1b, 3b, 5b, 8, 8b, 14)
+- **Hedef (Eray):** Lucy sohbet etmekle kalmaz; her isteği yerine getirebilen çok amaçlı bir ajandır. Sınırsız istek
+  kümesi için iki katman: özel araçlar (sık işler, doğrulamalı) + evrensel eller (kabuk, betik, her uygulamada arayüz,
+  tarayıcı); model bir yetenek kataloğundan seçer. Ayrıntı ve risk sınıfları: ADR-040.
+- **Ölçüm önce gelir:** `python -m tools.computer_eval` (yalnız listeler) / `--run [--set cu1|base|all]` — 14 alanda 69
+  gündelik istek, gerçek masaüstünde, bağımsız kontrollerle; rapor `logs/eval/computer_<zaman>.json`, öncekiyle
+  karşılaştırılır. Taban ölçümü CU-1 kodundan ÖNCE koşulur (Eray'ın onayıyla; masaüstü ~1 saat meşgul olur).
+- **CU-1 dilimleri (her biri ayrı commit):** a ölçüm + taban ✅ (araç; taban bekliyor) · b katalog (`tool_policy`,
+  `brain`, `brain_tools`, `brain_prompts`) · c `ise_gec` (sohbet şeridi + `core/turn/pipeline.py`) · d `open_app`
+  (`tools/apps.py`: Başlat menüsü + AppsFolder + App Paths, açılış doğrulaması; `open_target` sıra hatası) · e
+  `window_manage` (`tools/windows_ctl.py`; `close_app.find_windows` yeniden kullanılır) · f evrensel eller ve sürtünme
+  (`tools/local.py` PowerShell sınıfları + satır sonu açığı, `brain_exec` onay belleği, tekrar koruması, `tools/computer.py`
+  zaman aşımında yeniden denemez, `tools/ui_tree.py`) · g belgeler. Kilitli dosya: yalnız `core/brain*` (grup C, tam test).
+- **Sıra kuralı:** CU-1b–g kodu canlı test 3b'yi bekler (aynı dosyalar); CU-1a beklemeden yapıldı.
 
 ## Her adımın sonunda
 - `python tests/run_all.py` + `python tools/lint.py` yeşil; ilgiliyse `python -m tools.eval` ve

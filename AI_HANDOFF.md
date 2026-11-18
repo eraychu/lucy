@@ -1,7 +1,7 @@
 # 🤝 AI_HANDOFF — Kilo Code ↔ Claude Desktop Nöbet Değişimi
 
 > Proje: Lucy (Nihai Yaşayan AI Companion)
-> Son güncelleme: 2026-11-18 gece (Claude: canlı test 3 bulguları D1–D6 düzeltildi — komut şeridi, gerçek masaüstü + geri dönüşümlü silme, sahte eylem kapısı, görev defteri, dürüst görme, laf sokma ayarı)
+> Son güncelleme: 2026-11-18 gece (Claude: çok amaçlı ajan planı ADR-040 kabul edildi; CU-1a ölçüm aracı + 69 isteklik derlem eklendi — taban ölçümü koşulmadı. Önceki: canlı test 3 bulguları D1–D6)
 > Protokol: Bu dosya her değişiklikten sonra güncellenir. Devralan AI (Kilo Code veya Claude) önce bu dosyayı, sonra `CLAUDE.md`'deki okuma sırasını izler (`docs/LUCY_VISION.md` → `docs/ARCHITECTURE.md` → `docs/DEVELOPMENT_ROADMAP.md` → `docs/ARCHITECTURE_DECISIONS.md` → `docs/MODULE_MAP.md`).
 
 ---
@@ -29,6 +29,26 @@ Aşağıdaki Faz 1 / Röntgen / Karakter kayıtları geçmiştir; kalan adımlar
 ---
 
 ## 2. ✅ SON TAMAMLANAN İŞLEMLER
+
+### Claude oturumu — Çok amaçlı ajan planı (ADR-040) + CU-1a ölçüm aracı (2026-11-18 gece; birim testli, CANLI KOŞULMADI)
+- **Eray'ın hedefi:** Lucy yalnız sohbet değil, "her isteğimi yerine getirebilen multitool agent". Plan onaylandı:
+  iki katman (özel araçlar + evrensel eller: kabuk, betik, arayüz, tarayıcı), 14 alanlı yetenek kataloğu +
+  `yetenek_ac`, sohbetten işe geçiş `ise_gec`, doğrulama, yöntem merdiveni, R0–R4 risk sınıfları, görev içi onay belleği.
+  Aşamalar CU-1…CU-7; sıra tablosuna "b" satırlarıyla eklendi (mevcut sıra numaraları korunarak).
+- **Denetim bulguları (kod + 15–18 Kasım logları):** turların %6'sı araç şeridine gitti; araç çıktılarının %20'si hata ama
+  "ok" kaydedildi; MCP arayüz/OCR/pencere araçları hiç çağrılmadı (modele sunulmuyor); `run_powershell` onayı satır sonuyla
+  atlanabiliyor (güvenlik, CU-1f'de kapanacak); `type_into_ui_element` belgeyi siliyor; tekrar koruması tur başında
+  sıfırlanmıyor; MCP zaman aşımında yeniden deniyor; beceri sonuca bakılmadan kaydediliyor.
+- **Yapılan (CU-1a):** `tools/computer_eval.py` (gerçek masaüstünde ölçüm; varsayılan yalnız listeler, `--run` ile çalışır;
+  Lucy uygulaması açıksa ya da `lucy_eval*` kalıntısı varsa durur; R2/R3/R4 onayları her zaman ret; bellek/sohbet/ruh hali/
+  görev defteri geçici kopyada; tema/ses/pencereler geri yüklenir) + `tools/computer_eval_cases.py` (14 alanda 69 istek,
+  bağımsız kontroller) + `tests/computer_eval_test.py` (434 kontrol). Yalnız okuyan yoklamalar bu makinede denendi: ses
+  (Core Audio, comtypes), tema, 2 monitör, kurulu uygulamalar çalışıyor; pil/Wi-Fi/Spotify yok → o vakalar atlanır.
+- **Belgeler:** ADR-040 + Açık karar 22 (belge paketleri) ve 23 (iletişimde gönderimi kim yapar); roadmap sıra 1 = CU-1
+  (özgürlük dilimi + pano dahil), 1b CU-2, 3b CU-3, 5b CU-4, 8 CU-5 (= Y2), 8b CU-6, 9 Tool Runtime kalanı, 14 CU-7;
+  yeni bölüm "Bilgisayar kullanımı (CU)"; `docs/MODULE_MAP.md`.
+- **Bekleyen:** taban ölçümü (`python -m tools.computer_eval --run`; ~1 saat masaüstü meşgul; Eray'ın onayıyla), sonra
+  canlı test 3b, sonra CU-1b–g.
 
 ### Claude oturumu — Canlı test 3 bulguları düzeltildi (2026-11-18 gece; birim testli, canlıda DOĞRULANMADI)
 - **Bulgular (Eray):** silme hiç gerçekleşmedi; adı anlamayınca sordu ama netleştirmeden sonra işi unuttu; "buldum,
@@ -579,13 +599,13 @@ Genel inceleme planı: `~/.claude/plans/nerde-kalm-t-k-lively-gizmo.md` (Dalga 1
 
 ## 3. 🚧 YARIM KALAN / SIRADAKİ İŞ
 
-### ▶️ SIRADAKİ: Eray'ın düzeltme kontrolü (canlı test 3b, aşağıdaki liste) + 10 dk yokluk + "yapma" denemesi → G-SEC kapanışı → sıra 1 özgürlük dilimi + pano → sıra 2 ★ Yaşam Döngüsü v1 (L1–L8) — `docs/DEVELOPMENT_ROADMAP.md` "Önerilen sıra"
+### ▶️ SIRADAKİ: CU taban ölçümü (`python -m tools.computer_eval --run`, Eray'ın onayıyla) + Eray'ın düzeltme kontrolü (canlı test 3b, aşağıdaki liste) + 10 dk yokluk + "yapma" denemesi → G-SEC kapanışı → sıra 1 CU-1 (özgürlük dilimi + pano dahil; ADR-040) → sıra 1b CU-2 → sıra 2 ★ Yaşam Döngüsü v1 (L1–L8) — `docs/DEVELOPMENT_ROADMAP.md` "Önerilen sıra"
 
 > **Kalıcı geliştirme ilkesi (ADR-035):** her aşamadan önce beş soru yazılı cevaplanır (gerçek dünyada yeni ne yapıyor / yalnız altyapı mı / gerekli mi / daha sade yol var mı / Eray'ın deneyiminde ne değişecek). Altyapı kendi başına başarı değildir. İlk otonom etkinlik (Lucy'nin kendi seçtiği videoyu izleyip tepki vermesi) koşullar sağlanınca ertelenmez.
 >
 > **Kalıcı güvenlik ilkesi (ADR-036):** maksimum özgürlük, orantılı güvenlik. Somut tehdit (T1–T5) yoksa yeni onay/kısıtlama eklenmez; geri alınabilir yerel işler serbest; korumalar arka planda. Mevcut korumaların koru/incelt/geçici tablosu ADR-036'da.
 >
-> **Kural:** canlı test 3 bitmeden yeni özellik / kod değişikliği YOK (Eray, 2026-11-18). Pano özelliği kaldırılacak (Eray kararı) — sıra 1 özgürlük dilimiyle, canlı testten hemen sonra.
+> **Kural:** canlı test 3 bitmeden yeni özellik / kod değişikliği YOK (Eray, 2026-11-18). İstisna (Eray'ın onayladığı ADR-040 planı): CU-1a ölçüm aracı, çalışan koda dokunmadığı için yapıldı. Pano özelliği kaldırılacak (Eray kararı) — sıra 1 CU-1 içinde, canlı testten hemen sonra.
 
 Canlı test 3b listesi (D1–D6 düzeltmelerinin kontrolü):
 (1) "Masaüstündeki api.txt'yi siler misin" → dosya Geri Dönüşüm Kutusu'na gider, Lucy doğrulanmış sonucu söyler (onay

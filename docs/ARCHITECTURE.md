@@ -167,7 +167,7 @@ Kaynak: 2026-11-18 salt-okur taramalar + elle doğrulama + `docs/LUCY_ROENTGEN_2
 | 26 | Öğrenme döngüsü | Yok | yalnız tur içi critic/recovery yeniden denemesi | — | Aşama 8 |
 | 27 | Yetenek kazanma | Yok (güvensiz öncül var) | `core/tool_synthesizer.py`: LLM'e Python yazdırıp **onaysız** çalıştırır; 19 betik `tools/generated/`; kayıt hiç okunmaz | keşif, değerlendirme, test, sürüm, geri alma yok | Y izi (G-SEC'e tabi) |
 | 28 | Kendini geliştirme | Yok | `core/self_awareness.py` yalnız kod değişimini hash'le fark eder | — | Aşama 9 |
-| 29 | Araç katmanı | Kısmi | ~51 araç; şema `core/brain_tools.py`, dağıtım `core/brain_exec.py`, izin `core/brain_policy.py`, critic listesi iki yerde | tek kayıt yok; sonuç metin önekinden tahmin ediliyor | Aşama 3 |
+| 29 | Araç katmanı | Kısmi | ~51 araç; şema `core/brain_tools.py`, dağıtım `core/brain_exec.py`, izin `core/brain_policy.py`, critic listesi iki yerde | tek kayıt yok; sonuç metin önekinden tahmin ediliyor; denetim (2026-11-18, loglar): turların %6'sı araç şeridinde, MCP arayüz/OCR/pencere araçları modele sunulmadığı için hiç çağrılmadı, kurulu herhangi bir uygulamayı açma / pencere yönetimi / ayar aracı yok, `run_powershell` onayı satır sonuyla atlanabiliyor | ADR-040 CU-1…CU-7 (Aşama 3'ün ilk hali) |
 | 30 | Windows kontrolü | Kısmi | ctypes user32, `uiautomation`, `pyautogui`, harici computer-use MCP; `open_target` | uygulama kapatma / süreç / pencere taşıma aracı yok; test az | Aşama 3, Y |
 | 31 | Tarayıcı | Kısmi | Playwright (Edge→Chrome→Chromium, `data/browser_profile`); Opera GX yalnız exe ile başlatılıyor | sekme yönetimi yok; Opera denetimi yalnız tuş vuruşu; indirme Bilinmiyor; testi yok | Aşama 3 (ADR-014) |
 | 32 | Terminal / dosya | Kısmi | `run_powershell` (olumlu liste + onay), `read/write/edit_file`, dosya geri alma günlüğü | sesli onay hatası (aşağıda) | Aşama 1 |
@@ -179,7 +179,7 @@ Kaynak: 2026-11-18 salt-okur taramalar + elle doğrulama + `docs/LUCY_ROENTGEN_2
 | 38 | Yol / yerleşim otoritesi | Yok | ~15 modül `BASE_DIR / "data"` hesaplıyor; yalnız `JARVIS_LOG_DIR` tutarlı | — | D1 |
 | 39 | Kod yedeği (uzak) | Yok | `git remote -v` boş | kod geçmişi tek diskte | B1, B2 |
 | 40 | Veri yedeği | Yok | `memory/jarvis.db`, `data/*.json`, gist, `model/` hiçbir düzenli yedekte değil | avatar fiilen yedeksiz (tek kopya: 3 günlük, aynı disk, eksik) | B3 |
-| 41 | Gözlemlenebilirlik | Doğrulandı | `core/system_log.py`, `core/latency.py`, `core/metrics.py`, debugPanel "Sağlık", `tools/eval.py`, `tools/liveliness.py`, `tools/lint.py` dişlisi, pre-commit | etkinlik/görev zaman çizelgesi yok | Aşama 2, 4 |
+| 41 | Gözlemlenebilirlik | Doğrulandı | `core/system_log.py`, `core/latency.py`, `core/metrics.py`, debugPanel "Sağlık", `tools/eval.py`, `tools/liveliness.py`, `tools/lint.py` dişlisi, pre-commit; bilgisayar kullanımı ölçümü `tools/computer_eval.py` (birim testli; **canlı koşulmadı**, ADR-040) | etkinlik/görev zaman çizelgesi yok; CU taban ölçümü yok | Aşama 2, 4 |
 
 ## 4. Bilinen açıklar ve riskler (bugün)
 
@@ -239,7 +239,7 @@ manifest/adaptör gerektirir.
 | Activity otoritesi (`core/activity/`) — **2a uygulandı** (kayıt + kanıt + olay); ★ niyet/agenda planlı | "Ne yapıyorum / neden / sonra ne" tek kaydı. Alanlar: `kind` (resting, conversing, watching, reading, researching, working, sleeping), `origin` (user/self), `goal`, `why`, `resources` (hwnd, sekme, task_id), `interruptible`, `agenda`. **Yalnız doğrulanmış kanıtla başlar/biter.** Kalıcı; `ACTIVITY_CHANGED` yayınlar; snapshot ve prompt'a girer | PostureMachine deseni | 017 |
 | ★ Body Director | Etkinlik + masaüstü modelinden çapa (görev çubuğu / pencere üst kenarı / zemin), yön (kullanıcı / hedef pencere / yan), bakış hedefi (ör. video dikdörtgeni). PostureMachine'e yalnız istekte bulunur | `body/pet_windows.py`, `core/posture/` | 017, 021 |
 | ★ Animasyon kataloğu | `frontend/animations/catalog.json`: klip başına kategori, döngü, katman (full/lower/upper/face/additive), başlangıç-bitiş pozu, geçişler, gereken çapa, amaç. Python + JS aynı dosyayı okur | 87 klip, iki mixer | 021 |
-| ★ Tool Runtime | Tek `ToolSpec` kaydı (şema, işleyici, kategori, risk, read_only, zaman aşımı, doğrulayıcı, köken, sürüm, yaşam döngüsü, `provides`, sahip katman). Yapısal `ToolResult`. İzin profili kaynağa göre | `brain_tools/brain_exec/brain_policy` sarmalanır | 018 |
+| ★ Tool Runtime | Tek `ToolSpec` kaydı (şema, işleyici, kategori, risk, read_only, zaman aşımı, doğrulayıcı, köken, sürüm, yaşam döngüsü, `provides`, sahip katman). Yapısal `ToolResult`. İzin profili kaynağa göre. İlk hali: 14 alanlı yetenek kataloğu + `yetenek_ac` + evrensel eller + yöntem merdiveni (çok amaçlı ajan) | `brain_tools/brain_exec/brain_policy` sarmalanır | 018, 040 |
 | ★ Task Runner | Kalıcı görevler + adımlar; checkpoint, öncelik, iptal (alt süreç öldürme), zaman aşımı, devam. Adımlar = deneyim kaydı | `core/scheduler.py` (kalıcı), `core/tasks.py` | 019 |
 | ★ Yetenek kazanma | Yetenek yaşam döngüsü (§6) | `core/tool_synthesizer.py` (güvensiz öncül) | 024 |
 | Bellek cephesi | **Tek arayüz kesin hedef**; kanallar: epizodik, semantik, prosedürel, proje, benlik, bağlamsal. **Depolama yerleşimi AÇIK** (ölçüm + ADR) | `memory/*` | 022 |

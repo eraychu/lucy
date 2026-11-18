@@ -594,6 +594,57 @@
   unutmaz. Yaşam Döngüsü v1'in dürüst deneyim ilkesinin ön koşulu karşılandı. Groq'un neden çöktüğü artık günlükte görünür.
 - **Durum:** Kabul + uygulandı (`49844cd` D1, `97db34a` D2, `9a70b6c` D3, `6a011ea` D4, `9e5c15f` D5, `32c3d3f` D6); **canlıda doğrulanmadı**.
 
+### ADR-040 — Çok amaçlı ajan: iki katman, yetenek kataloğu, risk sınıfları; Tool Runtime'ın ilk hali (Kabul)
+- **Bağlam (Eray, 2026-11-18):** Lucy'nin hedefi yalnız sohbet değil; "her isteğimi yerine getirebilen bir multitool
+  agent". İşlevsel denetim (kod + 15–18 Kasım logları): turların yalnız %6'sı araç şeridine gitti; araç çıktılarının
+  %20'si hataydı ama "ok" kaydedildi; harici MCP bilgisayar kontrol motorunun araçları (UIA `find`/`tap`, OCR
+  `read_text`, `type`, `press`, `windows`/`focus`…) **hiç** çağrılmadı — kelime eşleşmeli süzgeç (sabit 11 araç + kural +
+  ilk 4) onları modele sunmuyor, açıklamaları İngilizce. Eksik temel yetenekler: kurulu herhangi bir uygulamayı açma,
+  pencere yönetimi, ayarlar, sistem bilgisi, belge, sayfa okuma, kurulum, iletişim. Doğrulama döngüsü, yöntem merdiveni
+  ve görev içi onay belleği yok; beceri sonuca bakılmadan kaydediliyor. Güvenlik açığı (T1): `run_powershell` onay
+  denetimi satır sonuyla atlanabiliyor (`"Get-Date\n<yıkıcı komut>"`).
+- **Karar:**
+  1. **İki katman:** özel araçlar (sık işler; güvenilir, doğrulamalı) + **evrensel eller** (risk sınıflı kabuk, çalışma
+     klasöründe geçici Python betiği, her uygulamada MCP arayüz kontrolü, tarayıcı). Yöntem merdiveni: özel araç →
+     kabuk/betik/API → UIA → klavye kısayolu → görsel tıklama; aynı hedefte bir yöntem 2 kez başarısızsa sıradakine geçilir.
+     "Bunun için aracım yok" son cevap değildir.
+  2. **Yetenek kataloğu** (`core/tool_policy.py`): 14 alan (uygulama/pencere, arayüz, dosya, belge, web, sistem/ayar,
+     kurulum, medya, iletişim, zaman, kod, bilgi, algı, bellek). Her araç turunda katalog özeti + isteğe göre önceden
+     yüklenmiş alanların birleşimi + `yetenek_ac(alanlar)` meta-aracı; sabit 11 + ilk 4 düzeninin yerini alır. MCP
+     araçları Türkçe ad/açıklama alır; yerel araçlar MCP'den bağımsız kaydedilir; yeni MCP sunucuları
+     (`tools/mcp_manager.py`) kataloğa yeni alan olarak girer (kurulumu Eray onayıyla).
+  3. **Sohbetten işe geçiş:** sohbet şeridine tek araç `ise_gec` — ADR-039 sahte eylem kapısının proaktif hali; yönlendirici
+     kaçırsa da iş kaybolmaz.
+  4. **Doğrulama:** durum değiştiren her araç "doğrulandı / doğrulanamadı" + kanıt döndürür (`core/tool_result.py`); denetçi
+     argümanı ve kanıtı görür; sahte eylem kapısı araç şeridinde de geçerli.
+  5. **Risk sınıfları (ADR-036'nın alanlara uygulanması):** R0 gözlem serbest; R1 geri alınabilir yerel iş serbest ve
+     doğrulamalı; R2 geri döndürülemez/sistem işi görev başına bir kez onay; R3 dışa giden iş (T3) her gönderimde içerik
+     birebir gösterilerek onay; R4 para/kimlik — satın alma açık onayla, Lucy parola/kart numarası yazmaz (T4; oturumlar
+     mevcut profilden ya da Eray yazar). Reddedilen istek aynı görevde başka sözcüklerle yeniden sorulmaz; Eray yokken
+     (presence away) R2/R3 bekler. Satır sonu açığı kapanır.
+  6. **Görev yürütücü:** `core/tasks.py` + `run_multistep_plan` + görev defteri birleşir; uzun iş arka planda kanıtlı
+     "working" etkinliğiyle yürür, Lucy bu sırada konuşabilir, bitince doğrulanmış sonucu kendi sesiyle söyler.
+  7. **Öğrenme:** yalnız doğrulanmış beceri kaydedilir (argüman özeti + kanıt + uygulamaya özgü yöntem); mevcut `skills`
+     tablosu (şema değişikliği öncesi yedek, ADR-029). İşe yarayan betiğin araca dönüşmesi STAGING → test → onay; canlıda
+     G-SEC'e bağlı. Tek seferlik betik çalıştırmak kendini geliştirme sayılmaz; kod çalışma klasöründe kalır, CORE'a girmez.
+  8. **Önce ölçüm:** `tools/computer_eval.py` + `tools/computer_eval_cases.py` — 14 alanda 69 gündelik Türkçe istek;
+     başarıyı Lucy'nin sözü değil bağımsız kontrol belirler. Metrikler: doğrulanmış tamamlama oranı (genel/alan/risk),
+     sahte "yaptım", R0/R1 işte onay sorusu, araç kullanan adım oranı. Eşikler: CU-1 ≥ %45 ve R0/R1'de 0 onay sorusu;
+     CU-2 ≥ %60 ve sahte "yaptım" 0; CU-3 ≥ %70; CU-4 ≥ %80; CU-6 sonu ≥ %90.
+- **Aşamalar:** CU-1 erişim (ölçüm + taban, katalog, `ise_gec`, `open_app`, `window_manage`, PowerShell sınıfları + satır
+  sonu açığı, onay belleği, buglar) → CU-2 güvenilirlik (doğrulama, merdiven, arka plan görev) → Yaşam Döngüsü v1 →
+  CU-3 sistem/bakım → CU-4 web/belgeler (Opera, ADR-014) → CU-5 kod/otomasyon (Y2 hafif) → CU-6 iletişim → CU-7
+  öğrenme/genişleme. Sıra ve gerekçe: `docs/DEVELOPMENT_ROADMAP.md` "Önerilen sıra".
+- **Alternatifler:** her istek türüne ayrı araç (sınırsız istek kümesi kapanmaz — reddedildi); tüm araçları her turda
+  sunmak (ucuz modelde seçim isabeti düşer — reddedildi); ayrı bir "bilgisayar kullanımı platformu" (yeni katman; mevcut
+  MCP motoru + yerel araçlar yeterli — reddedildi).
+- **Sonuçlar:** Aşama 3 Tool Runtime ayrı bir soyutlama işi olarak beklemez; CU aşamalarında parça parça gerçekleşir
+  (ToolSpec kaydı katalogla başlar). Eski sıra 1 "özgürlük dilimi" CU-1'e, Y2 hafif kod ortamı CU-5'e katıldı. Yaşam
+  Döngüsü v1 CU-1/CU-2'den sonra gelir (Eray onayı: hedef multitool; v1 L2 `open_app`/`window_manage`'e dayanır) —
+  ADR-035 "ilk otonom etkinlik ertelenmez" ilkesinin bilinçli ve sınırlı istisnası: CU-2'den sonra v1 başka işe ertelenmez.
+- **Durum:** Kabul (Eray, 2026-11-18). CU-1a (ölçüm aracı + 69 isteklik derlem + birim testi) uygulandı; **taban ölçümü
+  henüz koşulmadı** (gerçek masaüstünde, Eray'ın onayıyla). CU-1b–g kodu canlı test 3b'yi bekler (aynı dosyalar).
+
 ## Açık kararlar
 
 Sonraki oturumlarda küçük gruplar halinde Eray'a sorulur. Karar verilince ilgili ADR güncellenir ve madde buradan
@@ -622,3 +673,5 @@ Sonraki oturumlarda küçük gruplar halinde Eray'a sorulur. Karar verilince ilg
 | 19 | Kilitli çekirdek grupları (A/B/C) ve kilit listesi yolları | ADR-038 | **Karar verildi (Eray): öneri kabul.** Belgeye işlendi (`AI_HANDOFF.md` Bölüm 5, `CLAUDE.md` özeti) |
 | 20 | G-SEC kapsamı | ADR-013, 038 (Ek B) | **Karar verildi (Eray):** değişiklik yok; Claude kendi inisiyatifindeki her adımda vizyon uygunluğunu kontrol eder |
 | 21 | Etkinlik penceresi taşınınca yeniden yerleşme için kilitli `body/ledge.py _tick_sitting`'e dokunmak (bugün büyük sıçramada Lucy düşüyor) | ADR-037, 038 | **Karar verildi (Eray; uygulanmadı):** evet — yalnız Lucy'nin etkinlik penceresi için "git ve yeniden otur"; diğer pencerelerde mevcut sözleşme; tam test + canlı kontrol |
+| 22 | CU-4 belge yetenekleri için Python paketleri (`python-docx`, `openpyxl`, `pypdf`) kurulsun mu? (indirme = Eray onayı) | ADR-040 | Evet, CU-4 başında; Office kuruluysa COM ile Word/Excel ikinci yol |
+| 23 | CU-6 iletişim: Lucy mesajı/e-postayı kendisi mi göndersin, yoksa taslak hazırlayıp gönderimi Eray mı yapsın? | ADR-040, 036 (T3) | İçerik birebir gösterilip sesli onayla Lucy gönderir (R3); alıcı ilk kez görülüyorsa ayrıca adı doğrulanır |
