@@ -49,6 +49,12 @@ class ConsciousnessSnapshot:
             lines.append(f"- Oturduğu pencere kenarı: {ledge.get('title')} (top={ledge.get('top')})")
         if self.mood_line:
             lines.append(self.mood_line)
+        # Takılma izni + konuşma çeşitliliği: gerçek durum bildirimi, hazır cümle değil (hata içeride yutulur).
+        from soul import conversation
+
+        lines.extend(conversation.prompt_lines(
+            self.recent_lines, bond=self.bond_stage,
+            anger=float((self.emotion_axes or {}).get("anger") or 0.0)))
         if r.get("activity"):
             lines.append(f"- Ortam: {r['activity']}")
         try:

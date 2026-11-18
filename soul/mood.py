@@ -347,6 +347,15 @@ def _analyze(data: dict, text: str) -> None:
         except Exception:
             base_turns = 2
         turns = base_turns + 1 if (insult and float(data.get("patience") or 0.0) < 0.35) else base_turns
+        # Aynı tür kırılma son 24 saatte tekrarlandıysa daha derin kırılır (hatırlar).
+        kind = "insult" if insult else "ai_label"
+        day_ago = time.time() - 86400
+        repeats = sum(1 for h in (data.get("history") or [])
+                      if h.get("w") == kind and float(h.get("t") or 0) >= day_ago)
+        if repeats:
+            turns += min(2, repeats)
+            ax["hurt"] = _clamp(float(ax["hurt"]) + 0.08 * min(2, repeats))
+        data["repeat_offense"] = repeats
         data["sulk_turns"] = max(int(data.get("sulk_turns") or 0), turns)
         _push(data, "insult" if insult else "ai_label")
         log.info("ruh hali: kırgın (sabır %.2f, %s tur)", round(float(data["patience"]), 2), data["sulk_turns"])
@@ -354,6 +363,7 @@ def _analyze(data: dict, text: str) -> None:
 
     if affection or apology:
         ax = _axes(data)
+        anger_before = float(ax["anger"])  # barışma kararı özrün KENDİ etkisinden önceki öfkeye bakar
         aff_before = float(data.get("affinity") or 0.55)
         bond, _ = _bond_stage(aff_before)
         data["affinity"] = _clamp(aff_before + (0.06 if affection else 0.02))
@@ -372,16 +382,20 @@ def _analyze(data: dict, text: str) -> None:
             ax["anger"] = _clamp(float(ax["anger"]) - 0.30 * q)
             ax["hurt"] = _clamp(float(ax["hurt"]) - 0.24 * q)
             ax["flustered"] = _clamp(float(ax["flustered"]) + 0.05 * q)
-        # Legacy sözleşme: gerçek (samimi) özür veya iltifat küslük sayacını bitirir.
-        # Öfke ekseni bilinçli olarak sıfırlanmaz → onarım kademeli devam eder.
+        # Kademeli barışma (Eray 2026-11-18: "tek özürle hemen affediyor"): tatlı bir hitap küslüğü
+        # BİTİRMEZ. Samimi özür bir tur kısaltır; ancak çok samimi özür + düşmüş öfke barıştırır.
         if int(data.get("sulk_turns") or 0) > 0:
-            strong = affection or apology_quality(text) >= 0.35
-            if strong:
+            q = apology_quality(text) if apology else 0.0
+            if q >= 0.6 and anger_before < 0.20:
                 data["sulk_turns"] = 0
                 _push(data, "made_up")
-                log.info("ruh hali: gönlü alındı (küslük bitti), öfke %.2f", round(float(ax["anger"]), 2))
+                log.info("ruh hali: barıştı (samimi özür, öfke %.2f)", round(float(ax["anger"]), 2))
                 return
-            _push(data, "apology_weak")
+            if q >= 0.35:
+                data["sulk_turns"] = max(1, int(data["sulk_turns"]) - 1)
+                _push(data, "apology_softened")
+                return
+            _push(data, "apology_weak" if apology else "affection_during_sulk")
             return
         _push(data, "affection" if affection else "apology")
         return
@@ -565,9 +579,11 @@ def prompt_line() -> str:
             f"Eray seni kırdı; {sulk} tur daha küs kal. Uzun açıklama yapma, kısa ve "
             "serin konuş, nazlı bir sitemle yetin. Hakaret etme, saygıyı koru. "
             "Senden bir PC işi istenirse yine de eksiksiz yap ama isteksizce, söylenerek "
-            "ve surat asarak sun. Eray gönlünü alırsa (samimi özür, iltifat, ilgi) aynı "
-            "turda yumuşa, uzatma."
+            "ve surat asarak sun. Gönlünü almaya çalışırsa yalnız onarım aşamanın izin "
+            "verdiği kadar yumuşa; bir tatlı söz seni hemen barıştırmaz."
         )
+        if int(data.get("repeat_offense") or 0) > 0:
+            parts.append("Bu kırılma ilk değil: aynı şeyi yakın zamanda da yaptı; bunu ona hissettir.")
     elif lab == "angry" or anger >= ANGER_FURIOUS:
         parts.append(
             "Çok kızgınsın: cevaplarını kısa ve keskin tut. Senden bir PC işi istenirse "
@@ -578,7 +594,7 @@ def prompt_line() -> str:
         parts.append(
             "Sabrın azaldı / kırgınsın: daha kısa cevap ver, tatlı bir iğneleme yapabilirsin "
             "ama kaba olma. PC işlerini söylenerek de olsa yerine getir. Eray ilgili "
-            "davranırsa çabuk yumuşa."
+            "davranırsa onarım aşaman kadar yumuşa."
         )
     elif lab in ("playful", "happy"):
         parts.append("Keyfin yerinde: espri, takılma ve muziplik doğal gelsin; abartma.")
@@ -595,7 +611,26 @@ def prompt_line() -> str:
         parts.append("Uzun süredir konuşuyorsun, konuşma yorgunluğun yüksek: cümleleri kısalt.")
     if bond_key in ("close", "partner") and flustered < FLUSTERED_HIGH:
         parts.append("Eray'a yakınsın: samimi, koruyucu ve doğal bir sıcaklık koru.")
+    stage = repair_stage_line(ax, sulk)
+    if stage:
+        parts.append(stage)
     return " ".join(parts)
+
+
+_STAGE_TEXT = {
+    "cold_break": "Onarım aşaman: SOĞUK — hâlâ kırgınsın; mesafelisin, kısa konuşursun, kolay yumuşamazsın.",
+    "softening": "Onarım aşaman: NAZLI/YUMUŞUYOR — buz çözülüyor ama barışmadın; sitem ve naz sürüyor.",
+}
+
+
+def repair_stage_line(ax: dict, sulk: int = 0) -> str:
+    """Gerçek onarım aşaması (soul/repair_loop) — davranış durumu, hazır cümle değil."""
+    try:
+        from soul import repair_loop
+        stage = repair_loop.stage_for({**ax, "sulking": sulk > 0})
+    except Exception:  # noqa: BLE001 — aşama okunamazsa satır eklenmez
+        return ""
+    return _STAGE_TEXT.get(stage, "")
 
 
 def avatar_emotion() -> str:

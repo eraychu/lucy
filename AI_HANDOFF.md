@@ -25,6 +25,31 @@
 
 ## 2. ✅ SON TAMAMLANAN İŞLEMLER
 
+### Claude oturumu — KARAKTER PLANI Adım 1: karakter çekirdeği ✅ (2026-11-18)
+
+**Yeni yön belgesi:** `docs/LUCY_KARAKTER_PLANI.md`. Eray'ın şartı: SIFIR YAPAYLIK.
+- Hız için hazır cümle, önceden üretilmiş nida ya da sabit replik YOK.
+- Ortak şakalar ancak Eray GERÇEKTEN gülünce doğar.
+- Lucy yeri gelince Eray'ı (sevgiyle) zorbalar.
+- Kod cümle yazmaz; yalnız durum ve izin bildirir.
+
+Adım sırası: 1 karakter çekirdeği → 2 gerçek gülme algısı (YAMNet, **indirme izni gerekir**) → 3 kendiliğinden ortak şakalar → 4 ortak anılar/ilişki → 5 özel iç ses + benlik dosyası → 6 gerçek hız (dolgusuz).
+
+| Konu | Ne değişti | Dosya |
+|:---|:---|:---|
+| **Persona** | §1–7 yeniden yazıldı. Asistan değil, kendi benliği olan biri. Kuru/gözlemci mizah (ezber espri yok). Sevgiyle zorbalık + sınırları. Kademeli kırgınlık. Her cevap soru değil, susmak da cevap. "Aynı turda yumuşarsın" KALDIRILDI. Yetenek/kimlik/görünüş bölümleri aynı. | `config/persona.yaml` |
+| **Kademeli barışma** | Tatlı hitap küslüğü bitirmez. Samimi özür (≥0.35) bir tur kısaltır. Barışma: çok samimi özür (≥0.6) + özürden ÖNCEKİ öfke <0.20. Hakaretin hemen ardından tek özür barıştırmaz. Aynı kırılma 24 saatte tekrarlanırsa +1/+2 tur, kırgınlık artar, isteme "bu kırılma ilk değil" girer. `[RUH HALİ]` satırına `repair_loop` aşaması eklenir ("SOĞUK", "NAZLI/YUMUŞUYOR"). "Aynı turda yumuşa" ve "çabuk yumuşa" talimatları kaldırıldı. | `soul/mood.py` |
+| **Konuşma durumu** | Yeni `soul/conversation.py`. `[TAKILMA İZNİ]` açık/ölçülü/kapalı + gerekçe (Eray'ın son mesajında yorgunluk/üzüntü/hastalık → kapalı; acil iş → ölçülü; Lucy çok kızgın → ölçülü; bağ yakın/arkadaş → açık; gece 2–6 → açık). `[KONUŞMA ÇEŞİTLİLİĞİ]`: Lucy'nin kendi son 5 cümlesinden soru oranı, tekrar eden açılış, tekrar eden 3'lü kalıp (yalnız gerekiyorsa). İkisi de bilinç bloğunda, kurallarla birlikte. | `soul/conversation.py`, `core/nervous_system/consciousness.py` |
+
+**Test:** `tests/character_step1_test.py` 28/28. `tests/features_test.py` yeni sözleşmeye güncellendi (ilk özür barıştırmaz, birkaç samimi turda barışır). Tam koşu yeşil, lint GEÇTİ.
+**Canlı bakılacak:**
+- Kırdıktan sonra "özür dilerim" → hemen barışmamalı, 2–3 samimi adımda yumuşamalı.
+- Saçma bir şey yap → takılmalı / dalga geçmeli.
+- "Çok yoruldum" de → şefkatli olmalı, dalga geçmemeli.
+- `python -m tools.liveliness --since 2026-11-18` → soru oranı < 0.30, en sık açılış payı < 0.08.
+
+**Sıradaki: Adım 2 (gerçek gülme algısı).** YAMNet ONNX (~15 MB) indirilecek → Eray'dan izin al. Sonra `tools/laugh_probe.py` ile Eray'ın 10 gülme + 10 konuşma kaydında isabet ölç (yanlış pozitif < %5).
+
 ### Claude oturumu — Canlı test (04:12–04:17) düzeltmeleri ✅ (2026-11-18)
 
 Eray'ın canlı testi (Adım 1/2/3a sonrası): cevaplar daha hızlı. `first_audio` p50 4.1 sn: STT 1.66 → ilk token 3.28 → ilk cümle 3.58 → ilk ses 4.14 sn (n=5).

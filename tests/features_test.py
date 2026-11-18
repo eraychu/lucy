@@ -101,8 +101,16 @@ def test_mood():
         check("mood: kırgınken keyifli yüz olmaz", mood.bias_emotion("happy") in ("smug", "angry"))
         mood.on_lucy_reply("Hıh.")
         check("mood: küslük tur tur azalıyor", mood.status()["sulk_turns"] < s["sulk_turns"])
+        # Karakter planı: kademeli barışma — hakaretten hemen sonraki tek özür küslüğü BİTİRMEZ,
+        # samimi gönül alma birkaç turda barıştırır.
         mood.on_user_message("özür dilerim aşkım, haklısın")
-        check("mood: gönül alınınca küslük bitti", mood.status()["sulk_turns"] == 0)
+        check("mood: ilk özür hemen barıştırmaz", mood.status()["sulk_turns"] > 0)
+        for _ in range(3):
+            if mood.status()["sulk_turns"] == 0:
+                break
+            mood.apply_headpat(0.8)
+            mood.on_user_message("özür dilerim aşkım, haklısın, benim hatam")
+        check("mood: samimi gönül alma birkaç turda barıştırır", mood.status()["sulk_turns"] == 0)
         check("mood: istem satırı üretiliyor", "[RUH HALİ]" in mood.prompt_line())
         check("mood: avatar duygusu eşlendi",
               mood.avatar_emotion() in ("neutral", "happy", "sad", "angry", "shy", "smug"))
