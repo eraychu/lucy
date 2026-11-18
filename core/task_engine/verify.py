@@ -15,7 +15,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 from core.task_engine import proc
 from core.task_engine.workspace import WorkspaceError, resolve_in
@@ -175,5 +175,5 @@ def run_check(check, ws: str | Path, ctx: VerifyContext | None = None) -> tuple[
         return False, f"G/Ç hatası: {exc}"[:160]
 
 
-def run_all(checks, ws: str | Path, ctx: VerifyContext | None = None) -> list[tuple[object, bool | None, str]]:
+def run_all(checks, ws: str | Path, ctx: VerifyContext | None = None) -> list[tuple[Any, bool | None, str]]:
     return [(c, *run_check(c, ws, ctx)) for c in (checks or [])]
