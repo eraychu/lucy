@@ -211,6 +211,41 @@ def _thumb(img):
     return img.convert("L").resize((160, 90), Image.Resampling.BILINEAR)
 
 
+VIDEO_ACTIVITY_KEY = "video"
+AUDIO_EVIDENCE_SEC = 20.0   # sistem sesi bu kadar sn susarsa "izliyor" kanıtı düşer
+
+
+def is_playing(window: float = AUDIO_EVIDENCE_SEC) -> bool:
+    """Etkinlik kanıtı: dinleme açık VE sistem sesi son `window` sn içinde gerçekten çaldı."""
+    return is_listening() and (time.monotonic() - float(_state.get("audio_at") or 0.0)) < window
+
+
+def _watch_label() -> str:
+    """Kanıta dayalı etiket: YouTube yalnız medya/pencere başlığında gerçekten görünüyorsa söylenir."""
+    from tools.window_state import foreground_title
+
+    seen = f"{_media_cache.get('text') or ''} {foreground_title() or ''}".lower()
+    return "YouTube videosu izliyorum." if "youtube" in seen else "Bir video izliyorum."
+
+
+def _note_audio(rec) -> None:
+    """Ses gerçekten çalıyorsa izleme etkinliğini başlat/tazele (core/activity, Aşama 2a)."""
+    level = float(getattr(rec, "level", 0.0) or 0.0)
+    if level < 0.002:
+        return
+    _state["audio_at"] = time.monotonic()
+    from core import activity
+
+    if activity.touch(VIDEO_ACTIVITY_KEY):
+        return
+    user_asked = _state.get("origin") == "user"
+    activity.start("watching", key=VIDEO_ACTIVITY_KEY, origin="user" if user_asked else "self",
+                   evidence_source="tools.video", evidence_detail=f"sistem sesi çalıyor (seviye {level:.3f})",
+                   goal="ekranda oynayan videoyu izlemek",
+                   why="Eray birlikte izlemeyi istedi" if user_asked else "sistem sesi algılanınca birlikte izleme",
+                   label=_watch_label(), probe=is_playing)
+
+
 def _worker(stop, rec):
     last_text = ""
     while not stop.is_set():
@@ -218,6 +253,7 @@ def _worker(stop, rec):
             break
         if stop.wait(1.0):
             break
+        _note_audio(rec)
         if rec.buffered_seconds() < CHUNK_SEC:
             continue
         audio = rec.take()
@@ -244,6 +280,9 @@ def _worker(stop, rec):
     if not _state.get("shared"):
         rec.stop()
     _state["shared"] = False
+    from core import activity
+
+    activity.end(VIDEO_ACTIVITY_KEY, outcome="video dinleme durdu")
     log.info("video dinleme durdu")
 
 
@@ -262,7 +301,9 @@ def start_listening(existing_recorder=None) -> str:
         return f"Video sesini dinleyemiyorum: {rec.error}"
     stop = threading.Event()
     _state.update(stop=stop, recorder=rec, started=time.monotonic(), error="", chunks=0, speech=0,
-                  shared=bool(existing_recorder))
+                  shared=bool(existing_recorder), audio_at=0.0,
+                  # oto-izleme kayıt cihazını devrettiyse Lucy kendiliğinden başladı; yoksa istek üzerine
+                  origin="self" if existing_recorder else "user")
     with _lock:
         _transcript.clear()
     t = threading.Thread(target=_worker, args=(stop, rec), name="VideoListen", daemon=True)

@@ -238,6 +238,15 @@ export function createDebugPanel(av) {
         out.push(`-- inisiyatif: ${ini.activity} | sıkılma ${ini.boredom} | rica ${ini.restraint} --`);
         for (const x of (ini.decisions || []).slice(-3)) out.push(`  ${x.kind}: ${x.text}`);
       }
+      const act = d.activity || {};
+      if (act.count !== undefined) {
+        // Lucy'nin KANITLI etkinliği (core/activity): odak, duraklatılan, arka plan, son değişiklikler.
+        const fmt = (x) => `${x.kind}${x.goal ? ' "' + x.goal + '"' : ''} [${x.origin}, kanıt ${x.evidence?.source} ${x.evidence?.age_sec}s]`;
+        out.push(`-- Etkinlik: ${act.focus ? fmt(act.focus) : 'dinleniyor (kanıtlı etkinlik yok)'} --`);
+        for (const x of act.paused || []) out.push(`  duraklatıldı: ${fmt(x)}`);
+        for (const x of act.background || []) out.push(`  arka plan: ${fmt(x)}`);
+        for (const h of (act.recent || []).slice(-3)) out.push(`  ${h.change}: ${h.kind}${h.outcome ? ' (' + h.outcome + ')' : ''}`);
+      }
       const ac = d.actions || {};
       if ((ac.unconfirmed || []).length) out.push(`doğrulanmayan aksiyon: ${ac.unconfirmed.join(', ')}`);
       const ps = d.posture || {};

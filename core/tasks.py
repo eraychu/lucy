@@ -36,6 +36,13 @@ class BackgroundTaskManager:
             rec = TaskRecord(id=tid, title=clean_title, prompt=prompt)
             self._tasks[tid] = rec
 
+        # Etkinlik kaydı (core/activity): kanıt = görevin GERÇEK durumu; biter bitmez kayıt da biter.
+        from core import activity
+        activity.start("working", key=f"task:{tid}", origin="user", evidence_source="core.tasks",
+                       evidence_detail=f"{tid} çalışıyor", goal=clean_title,
+                       why="Eray'ın verdiği arka plan görevi", resources={"task_id": tid},
+                       probe=lambda: rec.finished_at is None and rec.status in ("running", "waiting_approval"))
+
         def _on_status(txt: str):
             rec.progress = (txt or "").strip()[:120]
 
@@ -71,6 +78,7 @@ class BackgroundTaskManager:
                 rec.progress = f"Hata: {exc}"
             finally:
                 rec.finished_at = time.time()
+                activity.end(f"task:{rec.id}", outcome=rec.status)
                 self._notifications.put({
                     "id": rec.id,
                     "title": rec.title,

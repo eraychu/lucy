@@ -35,11 +35,14 @@ RECONCILIATION = "reconciliation.event"     # reconciliation stage {stage, trigg
 AFFECTION_PULSE = "affection.pulse"         # affection level changed {value, delta}
 POSTURE_CHANGED = "posture.changed"        # alt vücut değişti {old, new, source}
 PHYSICAL_CONTACT = "physical.contact"      # dokunma/aksiyon {kind, region, intensity, deliver}
+# Lucy'nin kanıtlı etkinliği değişti (core/activity; sözleşme v1, core/activity/machine.py):
+# {v, change: started|ended|paused|resumed, activity, focus, prev_focus, outcome, ts}
+ACTIVITY_CHANGED = "activity.changed"
 
 TOPICS = frozenset({USER_ACTIVITY, CHAT_ACTIVE, LUCY_SPOKE, SCREEN_CHANGED,
                     SCENE_OBSERVED, HEARTBEAT_TICK, AUTONOMOUS_IMPULSE, USER_GAZE,
                     AUDIO_SPIKE, BOND_CHANGED, RECONCILIATION, AFFECTION_PULSE,
-                    POSTURE_CHANGED, PHYSICAL_CONTACT})
+                    POSTURE_CHANGED, PHYSICAL_CONTACT, ACTIVITY_CHANGED})
 
 
 @dataclass

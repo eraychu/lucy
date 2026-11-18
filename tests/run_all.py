@@ -60,6 +60,8 @@ def run_one(path: Path, timeout: int) -> dict:
     env.setdefault("JARVIS_LOG_DIR", str(TEST_LOG_DIR))
     # Her test temiz bir davranış durumuyla başlasın (kullanıcının gerçek sessiz modu/kuralı sızmasın).
     env.setdefault("JARVIS_LUCY_STATE_FILE", str(Path(tempfile.mkdtemp(prefix="jarvis_test_")) / "lucy_state.json"))
+    # Etkinlik kaydı da üretim data/activity.json'una yazılmasın (core/activity).
+    env.setdefault("JARVIS_ACTIVITY_FILE", str(Path(tempfile.mkdtemp(prefix="jarvis_test_")) / "activity.json"))
     try:
         proc = subprocess.run(
             [sys.executable, str(path)],

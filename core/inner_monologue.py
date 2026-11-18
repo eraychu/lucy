@@ -245,6 +245,12 @@ def tick() -> str:
         initiative.tick()
     except Exception:
         _swallowed()
+    # Etkinlik kanıtlarını kaynağına sor (bayat kanıt → etkinlik biter; core/activity).
+    try:
+        from core import activity
+        activity.tick()
+    except (ImportError, RuntimeError, OSError, ValueError):
+        _swallowed()
     now = time.monotonic()
     if _busy():
         return ""

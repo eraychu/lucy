@@ -187,7 +187,17 @@ async def api_debug_health():
             "modules": modules.all_modules(),
             "voice": voice_gate.recent_log(8), "actions": actions.snapshot(),
             "initiative": _initiative_describe(), "omni": _omni_status(),
+            "activity": _activity_describe(),
             "lifecycle": _lifecycle_status(), "latency": _latency_summary()}
+
+
+def _activity_describe() -> dict:
+    """Lucy'nin kanıtlı etkinlik kaydı (core/activity) — debugPanel "Etkinlik" satırı."""
+    try:
+        from core import activity
+        return activity.describe()
+    except (ImportError, RuntimeError, OSError, ValueError, TypeError):
+        return {}
 
 
 def _latency_summary() -> dict:

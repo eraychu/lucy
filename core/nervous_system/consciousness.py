@@ -33,6 +33,9 @@ class ConsciousnessSnapshot:
     foreground_window: str = ""
     last_contacts: tuple = ()
     completed_tasks: tuple = ()
+    # Lucy'nin KANITLI etkinliği (core/activity): {"focus", "paused", "background", "count"}.
+    # Not: raw["activity"] Eray'ın ortamıdır (ön plan penceresi); bu alan Lucy'nin kendisidir.
+    lucy_activity: dict = field(default_factory=dict)
     raw: dict = field(default_factory=dict, repr=False)
 
     def prompt_block(self) -> str:
@@ -47,6 +50,12 @@ class ConsciousnessSnapshot:
         ]
         if ledge.get("title"):
             lines.append(f"- Oturduğu pencere kenarı: {ledge.get('title')} (top={ledge.get('top')})")
+        if self.lucy_activity:
+            from core import activity
+
+            act_line = activity.prompt_line(self.lucy_activity)
+            if act_line:
+                lines.append(act_line)
         if self.mood_line:
             lines.append(self.mood_line)
         # Takılma izni + konuşma çeşitliliği: gerçek durum bildirimi, hazır cümle değil (hata içeride yutulur).
@@ -226,6 +235,14 @@ def _collect() -> dict:
     except Exception:
         _swallowed()
 
+    lucy_activity: dict = {}
+    try:
+        from core import activity as _activity
+
+        lucy_activity = _activity.snapshot()
+    except (ImportError, RuntimeError, OSError, ValueError, TypeError):
+        _swallowed()
+
     return {
         "pose": pose,
         # Duygu TEK kaynaktan (soul/mood). character_state'in eski affection/annoyance/mood alanları
@@ -249,6 +266,7 @@ def _collect() -> dict:
         "recent_lines": recent_lines,
         "foreground": fg,
         "activity": activity,
+        "lucy_activity": lucy_activity,
     }
 
 
@@ -269,6 +287,7 @@ def snapshot() -> ConsciousnessSnapshot:
         foreground_window=str(r.get("foreground") or ""),
         last_contacts=tuple(r.get("last_contacts") or ()),
         completed_tasks=tuple(r.get("completed_tasks") or ()),
+        lucy_activity=dict(r.get("lucy_activity") or {}),
         raw=r,
     )
 

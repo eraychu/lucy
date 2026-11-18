@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Callable
 
 CURRENT: dict[str, int] = {
+    "activity": 1,
     "character_state": 2,
     "lucy_state": 3,
     "mood": 1,
