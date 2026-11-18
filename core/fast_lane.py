@@ -23,14 +23,19 @@ _FOLD = str.maketrans("çğıöşü", "cgiosu")
 
 # Kısa sohbet cümlelerinde geçen komut fiilleri. Bu fiiller varsa router'a
 # bırakılır; böylece "video aç" gibi istekler sohbet sanılmaz.
-_CMD_WORD_RE = re.compile(
-    r"\b(?:a[cç]|kapa|kapat|[cç]al|oynat|ba[sş]lat|[cç]al[ıi][sş]t[ıi]r|"
+# Kök + KİBAR İSTEK ekleri: "kapatır mısın", "açar mısın", "bulabilir misin", "kapatsana", "kapatıver".
+# Eskiden yalnız çıplak kök (\bkapat\b) eşleşiyordu → kibar istekler sohbet sanılıp araçsız
+# "kapatıyorum" uyduruluyordu (canlı test 2026-11-18). Katlanmış (ASCII) metinde çalışır.
+# "-ın/-in" (çoğul emir) bilinçli yok: "yazın" (mevsim) gibi adlar komut sanılmasın.
+_CMD_STEMS = (
+    r"a[cç]|kapa|kapat|[cç]al|oynat|ba[sş]lat|[cç]al[ıi][sş]t[ıi]r|"
     r"indir|kur|yaz|t[ıi]kla|g[öo]ster|getir|bul|ara|[cç]o[kğ]alt|"
     r"kopyala|yap[ıi][sş]t[ıi]r|d[üu]zenle|listele|olu[sş]tur|"
-    r"de[gğ]i[sş]tir|g[üu]ncelle|kaydet|g[öo]nder|hat[ıi]rlat|zamanla|"
-    r"d[üu]zelt|onar|tamir|incele|analiz|kontrol|[cç]evir|hesapla|temizle|sil)\b",
-    re.IGNORECASE,
+    r"de[gğ]i[sş]tir|g[üu]ncelle|kayde[td]|g[öo]nder|hat[ıi]rlat|zamanla|"
+    r"d[üu]zelt|onar|tamir|incele|analiz|kontrol|[cç]evir|hesapla|temizle|sil"
 )
+_CMD_SUFFIX = r"(?:r|ar|er|ir|ur|abilir|ebilir|iver|uver|sana|sene|sin|sun|alim|elim|ma|me|ayim|eyim)?"
+_CMD_WORD_RE = re.compile(r"\b(?:" + _CMD_STEMS + r")" + _CMD_SUFFIX + r"\b", re.IGNORECASE)
 
 
 _LIVE_DATA_RE = re.compile(

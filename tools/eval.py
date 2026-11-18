@@ -80,6 +80,27 @@ MEMORY_QUERIES = [
     ("ben ne okumak istiyorum", "Eray"),
 ]
 
+# (metin, beklenen şerit) — kibar istekler araç şeridine, adlar/sohbet hızlı şeride (canlı test 2026-11-18).
+LANE_CASES = [
+    ("Operayı kapatır mısın", "command"),
+    ("Lucy, Browser'ımdaki Open Routers sekmesini kapatır mısın?", "command"),
+    ("müziği açar mısın", "command"),
+    ("videoyu oynatır mısın", "command"),
+    ("şunu bulabilir misin", "command"),
+    ("sekmeyi kapatsana", "command"),
+    ("dosyayı kaydeder misin", "command"),
+    ("pencereyi kapatıver", "command"),
+    ("acaba ne yapsak", "chat"),
+    ("açık mısın bugün", "chat"),
+    ("araba sever misin", "chat"),
+    ("bulutlar çok güzel", "chat"),
+    ("nasılsın", "chat"),
+    ("kursa gittim bugün", "chat"),
+    ("yazın tatile gidelim", "chat"),
+    ("bulmaca seviyor musun", "chat"),
+    ("kapıyı çalan kim", "chat"),
+]
+
 FORGET_CASES = [  # (sıra, beklenen: 'ask' | 'done' | None)
     (["Lucy her şeyi unut"], "ask"),
     (["beni unutma ne olur"], None),
@@ -128,6 +149,13 @@ def suite_memory(k: int = 3) -> dict:
     return {"score": hits / n, "recall_at_k": hits / n, "mrr": round(mrr / n, 3), "k": k, "n": n, "fails": fails}
 
 
+def suite_lane() -> dict:
+    from core.fast_lane import classify
+
+    fails = [f"{t!r}: {got} (beklenen {want})" for t, want in LANE_CASES if (got := classify(t)) != want]
+    return {"score": 1 - len(fails) / len(LANE_CASES), "n": len(LANE_CASES), "fails": fails}
+
+
 def suite_forget() -> dict:
     from memory import retention
 
@@ -154,7 +182,7 @@ def suite_forget() -> dict:
     return {"score": 1 - len(fails) / len(FORGET_CASES), "n": len(FORGET_CASES), "fails": fails}
 
 
-OFFLINE_SUITES = {"addressee": suite_addressee, "activity": suite_activity,
+OFFLINE_SUITES = {"addressee": suite_addressee, "activity": suite_activity, "lane": suite_lane,
                   "memory_recall": suite_memory, "forget": suite_forget}
 
 
@@ -284,7 +312,7 @@ def main(argv=None) -> int:
     ap.add_argument("--no-save", action="store_true")
     args = ap.parse_args(argv)
     if args.dry:
-        print(f"Çevrimdışı: hitap {len(ADDRESSEE_CASES)}, etkinlik {len(ACTIVITY_CASES)}, "
+        print(f"Çevrimdışı: hitap {len(ADDRESSEE_CASES)}, etkinlik {len(ACTIVITY_CASES)}, şerit {len(LANE_CASES)}, "
               f"bellek {len(MEMORY_QUERIES)}, unutma {len(FORGET_CASES)}")
         print(f"Canlı: görev {len(TASKS)}, bellek kullanımı {len(LIVE_MEMORY)}, üslup {len(PERSONA_CASES)}")
         return 0
