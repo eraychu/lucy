@@ -688,7 +688,7 @@
   .py dosyaları derleniyor, sahte ekranla 5 sn Traceback'siz, VS Code penceresi, R1 onay 0), S9 `run_background_task`
   devri — S5'ten itibaren canlı test 3b + CU-1'in PowerShell/onay belleği kısmı beklenir. Planlayıcı rolü
   `mission_planner` = `deepseek-v4-pro` (maliyet sorun değil, karar 4).
-- **Durum:** Kabul (Eray, 2026-11-19). S1–S4 bu oturumda kapalı bayrakla; canlıda kullanılmıyor.
+- **Durum:** Kabul (Eray, 2026-11-19). **S1–S4 uygulandı** (`bf3591b`, `2df3113`, `65d7006`, `004ce83`; birim testli, sahte modelle uçtan uca) — kapalı bayrak, canlı yola bağlı değil, gerçek modelle denenmedi. S5+ canlı test 3b ve CU-1'in PowerShell/onay belleği kısmını bekler.
 
 ## Açık kararlar
 

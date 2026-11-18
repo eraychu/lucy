@@ -132,6 +132,8 @@
 | MCP araç yöneticisi | `tools/mcp_manager.py` (**kullanılmıyor**; beyin `ComputerMCP`'yi doğrudan kullanır) |
 | Bilgisayar kontrolü MCP sunucusu (tıklama/klavye/pencere) | harici üçüncü taraf repo `C:\Users\Eraychu\open-code-computer-use-win` (yol: `tools/computer.py`) |
 | Araç şemaları / dağıtım / izin listeleri | `core/brain_tools.py`, `core/brain_exec.py`, `core/brain_policy.py`, `core/tool_policy.py` |
+| **Görev Motoru** — tek istekten çok adımlı iş: plan → adım → kanıtla doğrulama → yeniden plan (ADR-041; **kapalı bayrak, canlı yola bağlı değil**) | `core/task_engine/` (`engine.py` yönetici, `planner.py`, `step_runner.py`, `verify.py` doğrulayıcı kaydı, `ws_tools.py` proje araçları, `workspace.py`, `proc.py`, `scan.py`, `mission.py`, `voice.py`, `env_probe.py`) |
+| Araç kaydı (ToolSpec: şema, alan, risk, işleyici) — yeni yetenek = bir kayıt | `core/tool_registry.py` |
 | Çok amaçlı ajan planı: yetenek kataloğu, `yetenek_ac`, `ise_gec`, risk sınıfları, CU-1…CU-7 (**planlı**; ADR-040) | katalog `core/tool_policy.py`; yeni araçlar **planlı**: `tools/apps.py` (`open_app`, CU-1d), `tools/windows_ctl.py` (`window_manage`, CU-1e) |
 | Araç sonucu denetimi (gözlemci / critic / kurtarma) | `core/agents/observer.py`, `core/agents/critic.py`, `core/agents/recovery.py` |
 | LLM'in yazıp çalıştırdığı betikler (**doğrulanmamış; G-SEC açık çelişki**, ADR-013) | `core/tool_synthesizer.py` → `tools/generated/` (STAGING adayı) |

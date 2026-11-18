@@ -1,7 +1,7 @@
 # 🤝 AI_HANDOFF — Kilo Code ↔ Claude Desktop Nöbet Değişimi
 
 > Proje: Lucy (Nihai Yaşayan AI Companion)
-> Son güncelleme: 2026-11-18 gece (Claude: çok amaçlı ajan planı ADR-040 kabul edildi; CU-1a ölçüm aracı + 69 isteklik derlem eklendi — taban ölçümü koşulmadı. Önceki: canlı test 3 bulguları D1–D6)
+> Son güncelleme: 2026-11-19 (Claude: Görev Motoru ADR-041 S1–S4 kapalı bayrakla yazıldı — tek istekten çok adımlı işi planlayıp kanıtla bitirme; CU tabanı %66. Önceki: ADR-040 çok amaçlı ajan planı)
 > Protokol: Bu dosya her değişiklikten sonra güncellenir. Devralan AI (Kilo Code veya Claude) önce bu dosyayı, sonra `CLAUDE.md`'deki okuma sırasını izler (`docs/LUCY_VISION.md` → `docs/ARCHITECTURE.md` → `docs/DEVELOPMENT_ROADMAP.md` → `docs/ARCHITECTURE_DECISIONS.md` → `docs/MODULE_MAP.md`).
 
 ---
@@ -29,6 +29,28 @@ Aşağıdaki Faz 1 / Röntgen / Karakter kayıtları geçmiştir; kalan adımlar
 ---
 
 ## 2. ✅ SON TAMAMLANAN İŞLEMLER
+
+### Claude oturumu — Görev Motoru S1–S4 (ADR-041) + CU tabanı (2026-11-19; birim testli, KAPALI BAYRAK, canlıda yok)
+- **Eray'ın hedefi:** "Basit bir satranç oyunu yap" gibi TEK bir görevden Lucy yöntemleri karşılaştırıp seçsin, VS Code'u
+  açıp yazsın, çalıştırıp düzeltsin, kanıtla bitirsin; bu sırada iletişim kopmasın; yeni yetenek eklemek her şeyi baştan
+  yazdırmasın. Plan onaylandı (S1–S4 canlı test 3b beklenmeden, yalnız yeni dosyalar + kapalı bayrak).
+- **Denetim bulguları:** gerçek görev motoru yoktu (`task_planner` ilk hatada duruyor, başarıyı modelin cümlesinden
+  tahmin ediyor, her onayı reddediyor); arka plan görevleri ilerleme söyleyemiyor/ek talimat alamıyor; çıkış kodu ≠ 0
+  "başarılı" sayılıyordu; göreli yollar Jarvis deposuna çözülüyor (CORE kuralı kodda yok — S5'te kapanacak).
+- **Yapılan:** `core/task_engine/` — `mission.py` (durum makinesi, `data/missions/<id>.json`, görev içi onay/ret belleği,
+  not kuyruğu, ilerleme satırı), `workspace.py` (`Belgeler\LucyProjeleri`, klasör dışı reddi, `is_core_path`), `proc.py`
+  (süreç AĞACINI öldürme, TAMAM/BAŞARISIZ önekleri), `verify.py` (doğrulayıcı kaydı: başarının tek kaynağı),
+  `env_probe.py`, `planner.py` (`mission_planner` = deepseek-v4-pro; ≤3 yöntem + seçim + neden, varsayım/engelleyici soru,
+  her adım ≥1 doğrulayıcı, şema denetimi + onarım), `scan.py`, `ws_tools.py` (proje araçları; paket YALNIZ projeye
+  `.lucy/pkgs`), `step_runner.py`, `engine.py` (2. deneme → yöntem değiştirerek yeniden plan ≤2; çalıştırma onayı görev
+  başına bir kez; Eray yokken bekler; onay kanalı yoksa ret), `voice.py` (kilometre taşları, 60 sn aralık);
+  `core/tool_registry.py` (ToolSpec — ADR-040 kataloğunun ilk parçası). Bayraklar `task_engine.*` (KAPALI).
+- **CU ölçüm tabanı:** %66 (2. koşu `logs/eval/computer_20261119_000906.json`); ölçüm aracı düzeltmeleri (`9b45490`).
+- **Testler:** tam koşu 68/68 (+1 canlı SKIP), lint (mypy 11 hedef), eval 6 paket 1.00. Yeni: `task_engine_mission_test`,
+  `task_engine_planner_test`, `task_engine_tools_test`, `task_engine_engine_test` (sahte model, gerçek dosya/süreç).
+- **Commitler:** `9b45490` ölçüm düzeltmeleri, `419c641` S0 belgeler, `bf3591b` S1, `2df3113` S2, `65d7006` S3, `004ce83` S4.
+- **Bilinen sınırlar:** canlı yol bağlı DEĞİL (S5); gerçek modelle hiç denenmedi; `core/brain.py:395` kapanışta
+  `_learn_queue` None yarışı (küçük, ayrı iş); ses %100'de bulundu (ilk koşudan önce %78'di — Eray'a söylendi).
 
 ### Claude oturumu — Çok amaçlı ajan planı (ADR-040) + CU-1a ölçüm aracı (2026-11-18 gece; birim testli, CANLI KOŞULMADI)
 - **Eray'ın hedefi:** Lucy yalnız sohbet değil, "her isteğimi yerine getirebilen multitool agent". Plan onaylandı:
@@ -599,13 +621,13 @@ Genel inceleme planı: `~/.claude/plans/nerde-kalm-t-k-lively-gizmo.md` (Dalga 1
 
 ## 3. 🚧 YARIM KALAN / SIRADAKİ İŞ
 
-### ▶️ SIRADAKİ: CU taban ölçümü (`python -m tools.computer_eval --run`, Eray'ın onayıyla) + Eray'ın düzeltme kontrolü (canlı test 3b, aşağıdaki liste) + 10 dk yokluk + "yapma" denemesi → G-SEC kapanışı → sıra 1 CU-1 (özgürlük dilimi + pano dahil; ADR-040) → sıra 1b CU-2 → sıra 2 ★ Yaşam Döngüsü v1 (L1–L8) — `docs/DEVELOPMENT_ROADMAP.md` "Önerilen sıra"
+### ▶️ SIRADAKİ: Eray'ın canlı test 3b'si (aşağıdaki liste) + 10 dk yokluk + "yapma" denemesi → G-SEC kapanışı → sıra 1 CU-1 (en az PowerShell satır sonu açığı + onay belleği) → Görev Motoru S5 (kancalar + CORE koruması) → S6 konuşma/kontrol → S7 duygu/öğrenme → S8 `tools/mission_eval.py` + Eray'la "basit bir satranç oyunu yap" canlı denemesi → bayrak açılır → sıra 2 ★ Yaşam Döngüsü v1 — `docs/DEVELOPMENT_ROADMAP.md`
 
 > **Kalıcı geliştirme ilkesi (ADR-035):** her aşamadan önce beş soru yazılı cevaplanır (gerçek dünyada yeni ne yapıyor / yalnız altyapı mı / gerekli mi / daha sade yol var mı / Eray'ın deneyiminde ne değişecek). Altyapı kendi başına başarı değildir. İlk otonom etkinlik (Lucy'nin kendi seçtiği videoyu izleyip tepki vermesi) koşullar sağlanınca ertelenmez.
 >
 > **Kalıcı güvenlik ilkesi (ADR-036):** maksimum özgürlük, orantılı güvenlik. Somut tehdit (T1–T5) yoksa yeni onay/kısıtlama eklenmez; geri alınabilir yerel işler serbest; korumalar arka planda. Mevcut korumaların koru/incelt/geçici tablosu ADR-036'da.
 >
-> **Kural:** canlı test 3 bitmeden yeni özellik / kod değişikliği YOK (Eray, 2026-11-18). İstisna (Eray'ın onayladığı ADR-040 planı): CU-1a ölçüm aracı, çalışan koda dokunmadığı için yapıldı. Pano özelliği kaldırılacak (Eray kararı) — sıra 1 CU-1 içinde, canlı testten hemen sonra.
+> **Kural:** canlı test 3 bitmeden yeni özellik / kod değişikliği YOK (Eray, 2026-11-18). İstisnalar (Eray'ın onaylı planları): CU-1a ölçüm aracı ve Görev Motoru S1–S4 — çalışan koda dokunmadıkları (yalnız yeni dosyalar + kapalı bayrak) için yapıldı. Pano özelliği kaldırılacak (Eray kararı) — sıra 1 CU-1 içinde, canlı testten hemen sonra.
 
 Canlı test 3b listesi (D1–D6 düzeltmelerinin kontrolü):
 (1) "Masaüstündeki api.txt'yi siler misin" → dosya Geri Dönüşüm Kutusu'na gider, Lucy doğrulanmış sonucu söyler (onay
