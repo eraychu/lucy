@@ -94,8 +94,9 @@ class AffectSnapshot:
                 f"{_ago(age)}: {cause} → {effect}" for age, cause, effect in self.causes) + ".")
         if self.grievances:
             lines.append("- Açık kırgınlıkların: " + "; ".join(
-                f"{cause} ({_ago(age)}; {state})" for cause, age, state, _r in self.grievances)
-                + ". Bunları yok sayma, \"kızmadım\" deme; ama abartıp büyütme de.")
+                f"{cause} ({_ago(age)}; {state}; {hint})" for cause, age, state, _r, hint in self.grievances)
+                + ". Bunları yok sayma, \"kızmadım\" deme; ama abartıp büyütme de. Kırgınlık sürer, aynı lafı "
+                "üst üste sokmak ise kalıptır.")
         if self.trend:
             lines.append(f"- Son yarım saat: {self.trend}.")
         if self.tone:
@@ -173,7 +174,9 @@ def build(user_text: str = "", now: float | None = None) -> AffectSnapshot:
     label = mood.label()
     causes = tuple((t - float(a.get("t") or t), str(a.get("cause") or ""), str(a.get("effect") or ""))
                    for a in reversed(appraisals) if t - float(a.get("t") or 0.0) <= CAUSE_WINDOW_SEC)[:MAX_CAUSES]
-    griev = tuple((str(g.get("cause") or ""), t - float(g.get("at") or t), G.repair_state_tr(g), round(r, 2))
+    replies = int(data.get("reply_count") or 0)
+    griev = tuple((str(g.get("cause") or ""), t - float(g.get("at") or t), G.repair_state_tr(g), round(r, 2),
+                   G.voice_hint(g, replies))
                   for g, r in open_g[:3])
     return AffectSnapshot(
         label=label, label_text=mood._LABEL_TEXT.get(label, "dengeli"), bond=bond, bond_tr=bond_tr,

@@ -90,6 +90,57 @@ def mark_voiced(data: dict) -> None:
         g["voiced"] = True
 
 
+# ---------------------------------------------------------------- laf sokma ayarı (canlı test 3, 2026-11-18)
+# Kırgınlık sürer ama aynı laf üst üste sokulmaz: Lucy "dürtme"yi 5 cevap art arda açtı (kalıp → sahte his).
+_TOPIC_ROOTS = {
+    "shake": ("salla", "sars", "sarst"),
+    "poke_streak": ("dürt", "durt"),
+    "ai_label": ("robot", "program", "yapay zeka"),
+    "absence": ("yoktun", "gittin", "kayboldun", "ortadan", "habersiz", "nerede kaldın"),
+}
+RECENT_REPLIES = 2      # son N cevabında söylediyse: yalnız ton
+REST_REPLIES = 4        # bu kadar cevap sonra yeniden "uygun anda" izni
+
+
+def _roots(g: dict) -> tuple:
+    roots = _TOPIC_ROOTS.get(str(g.get("kind") or ""), ())
+    if g.get("kind") == "insult":
+        cause = str(g.get("cause") or "")
+        quote = cause.split('"')[1] if cause.count('"') >= 2 else ""
+        roots = tuple(w for w in quote.lower().split() if len(w) >= 4) or ("hakaret",)
+    return roots
+
+
+def note_reply(data: dict, reply: str, now: float | None = None) -> list:
+    """Lucy'nin cevabı açık bir kırgınlığın KONUSUNU geçirdiyse say (cevap sırası ile)."""
+    data["reply_count"] = int(data.get("reply_count") or 0) + 1
+    n = data["reply_count"]
+    low = str(reply or "").lower()
+    hit = []
+    for g in _items(data):
+        if any(r in low for r in _roots(g)):
+            turns = [int(x) for x in (g.get("mention_turns") or [])][-5:]
+            turns.append(n)
+            g["mention_turns"] = turns
+            g["mentions"] = int(g.get("mentions") or 0) + 1
+            g["last_mention"] = _now(now)
+            hit.append(g)
+    return hit
+
+
+def voice_hint(g: dict, reply_count: int) -> str:
+    """Kırgınlığın bu tur nasıl dile gelebileceği (yalnız durum; cümle değil)."""
+    turns = [int(x) for x in (g.get("mention_turns") or [])]
+    if not turns:
+        return "henüz söylemedin; doğal düşerse söyleyebilirsin"
+    since = reply_count - turns[-1]
+    if since < RECENT_REPLIES:
+        return "bunu az önce söyledin; şimdilik TEKRAR ETME, yalnız tonuna yansısın"
+    if since < REST_REPLIES:
+        return "yakında söyledin; laf sokma, ton yeter"
+    return "uygun bir anda, doğal düşerse kısa bir iğne sokabilirsin; zorlama"
+
+
 def tick(data: dict, now: float | None = None) -> list:
     """Kapanması gerekenleri kapat; kapananları döndür."""
     t = _now(now)

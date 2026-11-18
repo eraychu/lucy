@@ -590,6 +590,7 @@ def on_lucy_reply(text: str) -> dict:
         if data.get("grievances"):
             from soul.affect import grievances
             grievances.mark_voiced(data)   # konuştu: artık "kızmadım" diyemez
+            grievances.note_reply(data, text)   # laf sokma sayacı: aynı laf üst üste gelmesin
         if int(data.get("sulk_turns") or 0) > 0:
             data["sulk_turns"] = int(data["sulk_turns"]) - 1
             _push(data, "sulk_tick" if data["sulk_turns"] else "sulk_end")
