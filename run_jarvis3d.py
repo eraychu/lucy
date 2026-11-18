@@ -261,8 +261,8 @@ if __name__ == "__main__":
     _lifecycle.set_quit_callback(lambda: QMetaObject.invokeMethod(qt_app, "quit", Qt.QueuedConnection))
     qt_app.aboutToQuit.connect(lambda: _lifecycle.shutdown(timeout=3.0))
     import signal as _signal
-    _signal.signal(_signal.SIGINT, lambda *_a: _lifecycle.request_quit("Ctrl+C"))
+    _signal.signal(_signal.SIGINT, lambda *_a: _lifecycle.on_interrupt())   # tek basış kopyalamadır, kapatmaz
     win = DesktopPetWindow()
     win.show()
-    print(f"[run_jarvis3d] Hazır — Lucy masaüstünde ({GENISLIK}x{YUKSEKLIK}). Çıkmak için Ctrl+C.")
+    print(f"[run_jarvis3d] Hazır — Lucy masaüstünde ({GENISLIK}x{YUKSEKLIK}). Çıkmak için iki kez Ctrl+C.")
     sys.exit(qt_app.exec())

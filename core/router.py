@@ -245,7 +245,10 @@ def _classify_with_groq(user_payload: str) -> Optional[Dict]:
             ],
             response_format={"type": "json_object"},
             temperature=0.0,
-            max_tokens=80,
+            # gpt-oss düşünen model: 80 belirteçlik sınırı düşünmeye gidiyor, JSON yarım kalıyordu → Groq 400
+            # "Failed to validate JSON" (15 Kasım'dan beri her çağrı; canlı test 3b, 2026-11-19).
+            max_tokens=400,
+            extra_body={"reasoning_effort": "low"},
         )
         out = _parse_router_json(resp.choices[0].message.content or "")
         _record_router("groq", "openai/gpt-oss-20b", t0, resp, ok=bool(out))

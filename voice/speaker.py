@@ -393,6 +393,10 @@ class JarvisSpeaker:
             except Exception:
                 _swallowed()
             return wav
+        if stop_event is not None and stop_event.is_set():
+            # Söz kesme sentezi yarıda bıraktı: Fish arızalı DEĞİL. Eskiden burada 60 sn kapatılıyordu → sonraki
+            # cevap anahtarsız Cartesia'ya düşüp sessiz kalıyordu ("anlatmayı bırak" cevabı duyulmadı; 3b, 2026-11-19).
+            return None
         # Kota/anahtar sorunu: her cümlede beklememek için kısa süre devre dışı.
         self._fish_block_until = time.time() + 60
         return None
@@ -447,6 +451,8 @@ class JarvisSpeaker:
             fish_wav = self._try_fish(text, stop_event)
             if fish_wav is not None:
                 return fish_wav, False
+            if stop_event is not None and stop_event.is_set():
+                return None, False   # söz kesildi: yedek sağlayıcıyı boşuna deneme
         # Fish başarısızsa Cartesia'ya duygu etiketleri sızmasın (okunabilir hale gelirdi).
         plain = strip_emotion_tags(text) if getattr(self, "_fish_tags", False) else text
         if time.time() < getattr(self, "_cartesia_block_until", 0.0):

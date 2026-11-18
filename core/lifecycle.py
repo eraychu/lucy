@@ -49,6 +49,27 @@ def set_quit_callback(fn: Callable[[], None]) -> None:
     _QUIT_CB[:] = [fn]
 
 
+CTRL_C_WINDOW_SEC = 3.0
+_LAST_INTERRUPT = [0.0]
+
+
+def on_interrupt(now: float | None = None) -> bool:
+    """Konsol Ctrl+C: tek basış KAPATMAZ (Eray terminalden yazı kopyalarken Lucy kapanıyordu — canlı test 3b,
+    2026-11-19, iki kez). `CTRL_C_WINDOW_SEC` içinde ikinci basış kapatır. Kapattıysa True."""
+    import time as _time
+
+    t = _time.monotonic() if now is None else float(now)
+    if t - _LAST_INTERRUPT[0] <= CTRL_C_WINDOW_SEC:
+        _LAST_INTERRUPT[0] = 0.0
+        request_quit("Ctrl+C (iki kez)")
+        return True
+    _LAST_INTERRUPT[0] = t
+    _log("info", "Ctrl+C alındı (kopyalama olabilir); kapatmak için 3 sn içinde tekrar bas")
+    print(f"\n[Lucy] Kapatmak için {CTRL_C_WINDOW_SEC:g} sn içinde tekrar Ctrl+C'ye bas. "
+          "(Terminalden kopyalarken tek basış kapatmaz.)")
+    return False
+
+
 def request_quit(reason: str = "") -> None:
     """Herhangi bir thread'den: uygulamayı kapat (Qt varsa onun üzerinden → aboutToQuit → shutdown)."""
     _log("info", f"kapanış istendi: {reason or '-'}")
