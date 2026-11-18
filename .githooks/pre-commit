@@ -5,6 +5,8 @@
 export PYTHONIOENCODING=utf-8
 PY=python
 command -v py >/dev/null 2>&1 && PY="py -3.12"
+echo "[pre-commit] gizli bilgi taraması..."
+$PY -m tools.secret_scan --staged || { echo "[pre-commit] OLASI GİZLİ BİLGİ — commit durduruldu"; exit 1; }
 echo "[pre-commit] lint..."
 $PY tools/lint.py --fast || { echo "[pre-commit] LINT BAŞARISIZ — commit durduruldu"; exit 1; }
 echo "[pre-commit] hızlı testler..."
