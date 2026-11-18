@@ -25,6 +25,44 @@
 
 ## 2. ✅ SON TAMAMLANAN İŞLEMLER
 
+### Claude oturumu — Canlı test (04:12–04:17) düzeltmeleri ✅ (2026-11-18)
+
+Eray'ın canlı testi (Adım 1/2/3a sonrası): cevaplar daha hızlı. `first_audio` p50 4.1 sn: STT 1.66 → ilk token 3.28 → ilk cümle 3.58 → ilk ses 4.14 sn (n=5).
+Bulunan sorunlar ve çözümleri, her biri AYRI commit:
+
+| Commit | Sorun | Kök neden | Düzeltme |
+|:---|:---|:---|:---|
+| `79e478f` (A) | Okşama/dürtme/sallama/oturmaya HİÇ sesli tepki yok | **Kilo B.3 regresyonu (`0453e2c`)**: eski `main._bind_interaction_reactor` `interaction_react.set_brain/set_busy_fns` çağırıyordu; `mind/touch_reflex` yalnız kendi kopyasını tuttu → `interaction_react._brain is None` → iç ses `""` | `touch_reflex.set_brain/set_busy_fns` `interaction_react`'i de bağlar; pencereye oturunca `"sit"` olayı; iç ses sözlüğüne shake/harsh_shake/sit. Test `roentgen_fix_a_test.py` gerçek bağlama yolunu kullanır (düzeltmesiz kırmızı olduğu doğrulandı). |
+| `e913546` (B) | "Operayı kapatır mısın", "sekmesini kapatır mısın" çalışmadı; "kapatıyorum" dedi; Opera'yı adı sandı | `fast_lane._CMD_WORD_RE` yalnız çıplak kökü (`kapat`) yakalıyordu → kibar istek ≤72 karakter "chat" → araçsız tur → uydurma | Kök + kibar istek ekleri (`-ır mısın`, `-ar mısın`, `-abilir`, `-sana`, `-ıver`, `kaydeder`). `-ın/-in` bilerek yok ("yazın" = mevsim). Eval'de yeni çevrimdışı `lane` paketi (17 vaka, kapı 1.00). |
+| `98d39f7` (C) | Pencere kenarına oturma çok dar (yalnız ayak bilekleri kenardayken) | `pick_ledge` ayak tabanını üst kenara ±70 px istiyordu | `pick_ledge/find_ledge` isteğe bağlı `tol_above/tol_below` (verilmezse eski ±tol). Bırakmada ayak üst kenarın 70 px üstünden pencere boyunun %45 altına kadar (`LEDGE_DROP_BELOW_RATIO`). |
+
+**D — Oturunca ayak kesilmesi: YENİDEN ÜRETİLEMEDİ, kod değişmedi.** Ölçümler:
+- Frontend yalnız sunucuyla yerleşik tarayıcıda 300×450 açıldı, `ledge_sitting` (Sitting_idle) pozunda 6 sn örneklendi.
+- En alçak nokta `rightToes` y=0.028 m: alt kenarın ~7 px ÜSTÜNDE.
+- Kalça y=0.559 m = model boyunun %32'si; kabuk kaydırması `LEDGE_SIT_DROP_RATIO` 0.29 ile uyumlu.
+- `groundState` hedef 0 (kutu ayakta duruşla aynı alt noktayı veriyor; bu pozda zararsız).
+- Pencere `WindowStaysOnTopHint` ile açılıyor, maske (`setMask`) yok.
+- Bugünkü oturma logu tutarlı: `top=245 pet y=-75 h=450 drop=130`.
+
+Sonraki adım: Eray'dan kesilmenin ekran görüntüsü. Şunu ayırt etmek lazım:
+- (a) parmaklar Lucy penceresinin alt kenarında mı kesiliyor,
+- (b) bacaklar oturduğu pencerenin arkasında mı kalıyor,
+- (c) ekranın/görev çubuğunun altına mı taşıyor.
+
+Not: WebGL tuvali saydam olduğu için tarayıcı ekran görüntüsü siyah çıkıyor; Qt'de `tools/pet_ledge_probe.py` kullanılmalı.
+
+**Kapsam dışı, sıradaki:**
+- Sohbet şeridinde `turn_plan` 0.44–0.59 sn (bellek geri çağırma).
+- Anında affetme ("bu seferlik unutuyorum") → Adım 4.
+- Frontend `interactionController` kendi `annoyance=1.00` değerini tutuyor → Adım 3b.
+- Canlılık ölçümü artık `python -m tools.liveliness --since 2026-11-18` ile yapılmalı (200 satırlık pencere çoğunlukla eski satırlar).
+
+**Test:** `python tests/run_all.py` → 40/40 (+1 SKIP görsel). Lint GEÇTİ. `python -m tools.eval` → tüm paketler 1.00.
+**Canlı bakılacak:**
+- Okşa, dürt, salla → kısa sesli tepki (`system.log` `speech`/`initiative` satırları).
+- Pencereye bırak → geniş aralıkta oturur, oturunca tepki verir.
+- "Operayı kapatır mısın" → `[ROUTER]` araç şeridi, pencere gerçekten kapanır.
+
 ### Claude oturumu — Röntgen Adım 3a: tek duygu kaynağı (prompt tarafı) ✅ (2026-11-18)
 
 Ayrı commit. Canlıda ayırt etme: Lucy'nin kendi duygusundan bahsederken tutarlı olması, sallamaya gerçekten kızması, canlı tepkilerin ruh haline uyması.
