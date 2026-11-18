@@ -642,8 +642,53 @@
   (ToolSpec kaydı katalogla başlar). Eski sıra 1 "özgürlük dilimi" CU-1'e, Y2 hafif kod ortamı CU-5'e katıldı. Yaşam
   Döngüsü v1 CU-1/CU-2'den sonra gelir (Eray onayı: hedef multitool; v1 L2 `open_app`/`window_manage`'e dayanır) —
   ADR-035 "ilk otonom etkinlik ertelenmez" ilkesinin bilinçli ve sınırlı istisnası: CU-2'den sonra v1 başka işe ertelenmez.
-- **Durum:** Kabul (Eray, 2026-11-18). CU-1a (ölçüm aracı + 69 isteklik derlem + birim testi) uygulandı; **taban ölçümü
-  henüz koşulmadı** (gerçek masaüstünde, Eray'ın onayıyla). CU-1b–g kodu canlı test 3b'yi bekler (aynı dosyalar).
+- **Durum:** Kabul (Eray, 2026-11-18). CU-1a (ölçüm aracı + 69 isteklik derlem + birim testi) uygulandı. **Taban
+  ölçümü (2026-11-19, 2. koşu, `logs/eval/computer_20261119_000906.json`): %66 doğrulanmış tamamlama** (43 geçti / 22
+  kaldı / 2 atlandı); R0/R1 işte 32 onay sorusu; araç kullanan adım %61. Başlıca bulgular: sohbet şeridindeki model araç
+  çağrısını düz metin yazıyor (`[tool: read_file]{…}`, "bu turda araç çağırmam yasak"); araçsız uydurmalar ("bir saat sonra
+  kapanacak, tamam", C'de "78 GB boş" — gerçek 122); Lucy'nin sahte eylem kapısı "ekledim/yazdım/not ettim/getirdim"i
+  tanımıyor; mutlak ses, tema, PDF, iletişim yok. Taban beklenenden yüksek olduğundan eşikler yeniden ayarlandı: **CU-1
+  ≥ %80 ve R0/R1'de 0 onay sorusu; CU-2 ≥ %85 ve sahte "yaptım" 0**. CU-1b–g kodu canlı test 3b'yi bekler (aynı dosyalar).
+
+### ADR-041 — Görev Motoru: tek istekten çok adımlı işi planlayıp kanıtla bitirme (Kabul — S1–S4 kapalı bayrakla)
+- **Bağlam (Eray, 2026-11-19):** "Her istediğimi yapsın" yalnız tek adımlık komut değil: "basit bir satranç oyunu yap"
+  gibi tek bir görevden Lucy yöntemleri düşünmeli, en mantıklısını seçmeli (ör. Python + pygame, VS Code), açıp yazmalı,
+  çalıştırıp düzeltmeli, bitirmeli ve bu sırada Eray'la iletişimi kopmamalı; yeteneği yoksa kazanma yolunu bulmalı;
+  ileride yeni yetenek eklemek her şeyi baştan yazmayı gerektirmemeli. Denetim: gerçek görev motoru yok —
+  `core/task_planner.py` araç/ortam bilmeden 2–5 adım çıkarıyor, başarıyı modelin cümlesinden tahmin ediyor, ilk hatada
+  duruyor, her onayı reddediyor (`.py` yazmak hep başarısız); arka plan görevleri ilerleme söyleyemiyor, ek talimat
+  alamıyor, görev defterine yazılmıyor, RAM'de; çıkış kodu ≠ 0 "başarılı" sayılıyor; göreli yollar Jarvis deposuna
+  çözülüyor (CORE kuralı kodda yok, T1).
+- **Karar:** ADR-019 Task Runner'ın ilk hali, yeni paket `core/task_engine/` (bayrak `task_engine.enabled`, varsayılan
+  kapalı). Akış: anla (varsayımı söyle, yalnız sonucu belirgin değiştirecekse sor) → yöntem seçenekleri + seçim + neden →
+  doğrulanabilir başarı ölçütleri → adım adım uygula (adım başına kendi araç döngüsü, önceki adımların özeti) → her adım
+  ve sonda **yalnız doğrulayıcı kanıtıyla** başarı (`verify.py`: dosya var, içerik, derleme, çıkış kodu, süreç yaşıyor,
+  pencere başlığı) → takılınca 2. deneme, sonra yöntem değiştirerek yeniden plan (en fazla 2) → kanıtla bildir → yalnız
+  doğrulanmış bitişte tarif (beceri) olarak öğren (ADR-023 L1). Görev `data/missions/<id>.json` (şema sürümlü; veritabanı
+  şeması değişmez, ADR-022 açık kalır). Çalışma klasörü `Belgeler\LucyProjeleri\<ad>-<tarih>`: içinde yazma/düzenleme
+  R1 serbest; kodu çalıştırma G-SEC kapanana kadar **görev başına bir kez onay** (G-SEC ölçüt (b) korunur), taramada
+  isabet ya da görevde web içeriği okunmuşsa R2; `pip install` R2. Çalıştırma aracı süreç ağacını öldürür, çıktıyı
+  `TAMAM (çıkış 0)` / `BAŞARISIZ (çıkış N)` ile başlatır. CORE koruması: `write_file/edit_file/delete_file` Jarvis kod
+  klasörlerine yazmaz. Konuşma: kilometre taşları (yöntem seçildi, ilk görünür sonuç, aşılamayan sorun, girdi gereksinimi,
+  kanıtlı bitiş/dürüst başarısızlık) arka plan bildirimi olarak tek ses kanalından (`_drain_bg_events`), en az 60 sn aralık,
+  Eray yokken bekler; "ne durumda?" görevin ilerleme satırından; görev sürerken "dur/duraklat/devam/şunu da ekle" kontrolü;
+  netleştirme sorusu onay kuyruğunun genelleşmesiyle. Bütünlük: "working" etkinliği görev bitene kadar (kanıtlı),
+  duygu motoruna "work" olayı (başarı/sıkışma/övgü), görev defteri, tek "[Görev Özeti]". Genişletilebilirlik:
+  `core/tool_registry.py` (ToolSpec — ADR-040 kataloğunun ilk parçası) + doğrulayıcı kaydı + tarifler; yeni iş türü =
+  araç kaydı + doğrulayıcı + tarif, motor değişmez. Yetenek eksikse: paket kurulumu (R2) → çalışma klasöründe betik →
+  kalıcı araç için STAGING adayı (`data/missions/gaps.jsonl`; canlısı G-SEC/ADR-024).
+- **Alternatifler:** `run_background_task`'ı adım başına kullanmak (araçları ilk 4'e süzer, `max_tokens` yok, her çağrı
+  sohbete özet yazar, denetçi yolu konsol onayına düşer — reddedildi; S9'da tersine o motora devredilir); yeni bus konusu
+  TASK_PROGRESS (mevcut bildirim kuyruğu + `activity.touch` yeterli — reddedildi); görev için veritabanı şeması (ADR-022
+  açık — reddedildi).
+- **Sonuçlar:** CU-2'nin "uzun iş arka planda" maddesinin genişletilmiş hali; CU-5'in asgari çalışma klasörü ve sıra 13
+  Task Runner'ın ilk hali öne çekildi. `brain.py`'ye satır eklenmez (S9'da ~80 satır azalır). Dilimler: S1–S4 yalnız yeni
+  dosyalar + kapalı bayrak (CU-1a emsaliyle canlı test 3b beklenmeden; Eray onayı 2026-11-19); S5 kancalar + CORE
+  koruması, S6 konuşma/kontrol, S7 duygu/etkinlik/öğrenme, S8 `tools/mission_eval.py` (M1 "basit bir satranç oyunu yap":
+  .py dosyaları derleniyor, sahte ekranla 5 sn Traceback'siz, VS Code penceresi, R1 onay 0), S9 `run_background_task`
+  devri — S5'ten itibaren canlı test 3b + CU-1'in PowerShell/onay belleği kısmı beklenir. Planlayıcı rolü
+  `mission_planner` = `deepseek-v4-pro` (maliyet sorun değil, karar 4).
+- **Durum:** Kabul (Eray, 2026-11-19). S1–S4 bu oturumda kapalı bayrakla; canlıda kullanılmıyor.
 
 ## Açık kararlar
 

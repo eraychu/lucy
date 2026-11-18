@@ -1,6 +1,6 @@
 # Lucy — Geliştirme Yol Haritası (tek etkin plan)
 
-> Son güncelleme: 2026-11-18 gece (çok amaçlı ajan planı ADR-040: CU-1…CU-7 sıraya "b" satırlarıyla eklendi; önceki:
+> Son güncelleme: 2026-11-19 (Görev Motoru ADR-041 sıra 1b'ye eklendi; CU tabanı %66. Önceki: çok amaçlı ajan planı ADR-040: CU-1…CU-7 sıraya "b" satırlarıyla eklendi; önceki:
 > Eray kararları 4/7/18/19/20/21, v1 uygulama dilimleri)
 > Bu belge **tek etkin plandır** (ADR-016). `docs/YOL_HARITASI.md` (Faz 0–8) tarihî kayıttır.
 > Durum etiketleri `docs/ARCHITECTURE.md`'de tanımlıdır; kararlar `docs/ARCHITECTURE_DECISIONS.md`'dedir.
@@ -312,8 +312,8 @@ kuralı geçerlidir (seçmez ya da takip edemediğini söyler).
 | # | İş | Teknik gerekçe / bağımlılık | Eray'ın gözlemleyeceği değişiklik (dijital yaşama katkı) |
 |---|---|---|---|
 | 0 | **Canlı test 3** + eşik düzeltmeleri + G-SEC kapanışı — *büyük kısmı yapıldı (2026-11-18); bulgular D1–D6 ile düzeltildi (`49844cd` D1, `97db34a` D2, `9a70b6c` D3, `6a011ea` D4, `9e5c15f` D5, `32c3d3f` D6); kalan: düzeltmelerin canlı kontrolü, 10 dk yokluk, "kalıcı olarak sil" ile "yapma" denemesi* | Yaşam döngüsü test edilmemiş Faz A–F'ye dayanıyor (varlık, oynatma kanıtı, duygu, kenar) | Dokunma, duygu, varlık, video algısı ve uygulama kapatma gerçekten doğru çalışır |
-| 1 | **CU-1 Erişim** (ADR-040; eski **özgürlük dilimi** ADR-036 dahil): ölçüm aracı + taban ölçümü (*CU-1a ✅ araç ve 69 isteklik derlem hazır; taban koşulmadı*); yetenek kataloğu + `yetenek_ac`; sohbetten işe geçiş `ise_gec`; `open_app` (doğrulamalı); `window_manage` (doğrulamalı); `run_powershell` yalnız yıkıcı sınıflar onaylı + **satır sonu açığı kapanır**; görev içi onay/ret belleği; `start_background_task` onaysız; güvenilmez-kaynak kuralı yalnız dışa gönderme/silme/çalıştırılabilir-otomatik başlatma/zamanlanmış görev için; buglar (tekrar koruması, MCP zaman aşımında yeniden deneme, `type_into` belge silme, Türkçe harf eşleşmesi, `open_target`); + **pano kaldırma**; + ADR-015 belge düzeltmesi | 0 (aynı dosyalar: `core/brain*`, `tool_policy`, `tools/local.py`) | "Steam'i / Word'ü aç", "pencereyi sağa yasla, diğer ekrana at", "Not Defteri'ne şunu yaz", "Spotify'ı öne getir" çalışır ve doğrulanır; gündelik işte onay sorusu kalmaz. Ölçüt: derlemde ≥ %45 doğrulanmış tamamlama, R0/R1'de 0 onay sorusu |
-| 1b | **CU-2 Güvenilirlik** (ADR-040): durum değiştiren her araçta doğrulama; yöntem merdiveni (aynı hedefte 2 başarısızlıkta yöntem değişir); arka planda uzun iş + ilerleme + dürüst rapor (`core/tasks.py` + görev defteri); denetçiye kanıt; araç şeridinde sahte eylem kapısı | 1 | Yaptığını kontrol eder, takılınca başka yoldan dener, uzun işi arkada yaparken sohbet eder; "yaptım" yalnız kanıtla. Ölçüt: ≥ %60, sahte "yaptım" 0 |
+| 1 | **CU-1 Erişim** (ADR-040; eski **özgürlük dilimi** ADR-036 dahil): ölçüm aracı + taban ölçümü (*CU-1a ✅ araç + 69 isteklik derlem; taban 2026-11-19: %66, R0/R1'de 32 onay sorusu*); yetenek kataloğu + `yetenek_ac`; sohbetten işe geçiş `ise_gec`; `open_app` (doğrulamalı); `window_manage` (doğrulamalı); `run_powershell` yalnız yıkıcı sınıflar onaylı + **satır sonu açığı kapanır**; görev içi onay/ret belleği; `start_background_task` onaysız; güvenilmez-kaynak kuralı yalnız dışa gönderme/silme/çalıştırılabilir-otomatik başlatma/zamanlanmış görev için; buglar (tekrar koruması, MCP zaman aşımında yeniden deneme, `type_into` belge silme, Türkçe harf eşleşmesi, `open_target`); + **pano kaldırma**; + ADR-015 belge düzeltmesi | 0 (aynı dosyalar: `core/brain*`, `tool_policy`, `tools/local.py`) | "Steam'i / Word'ü aç", "pencereyi sağa yasla, diğer ekrana at", "Not Defteri'ne şunu yaz", "Spotify'ı öne getir" çalışır ve doğrulanır; gündelik işte onay sorusu kalmaz. Ölçüt (taban %66'ya göre yeniden ayarlandı): derlemde ≥ %80 doğrulanmış tamamlama, R0/R1'de 0 onay sorusu |
+| 1b | **CU-2 Güvenilirlik + ★ Görev Motoru** (ADR-040, ADR-041): durum değiştiren her araçta doğrulama; yöntem merdiveni (aynı hedefte 2 başarısızlıkta yöntem değişir); denetçiye kanıt; araç şeridinde sahte eylem kapısı; **Görev Motoru** (`core/task_engine/`): tek istekten yöntem seçimi + doğrulanabilir ölçütler + adım adım yürütme + kanıtla doğrulama + yeniden plan; çalışma klasörü `Belgeler\LucyProjeleri` (CU-5'in asgari kısmı öne çekildi); görev sürerken konuşma/kontrol; CORE yazma koruması. *S1–S4 kapalı bayrakla yazıldı; S5+ canlı test 3b ve CU-1'den sonra* | 1 (PowerShell sınıfları, onay belleği) | "Basit bir satranç oyunu yap" → yöntemi söyler, VS Code'u açar, yazar, çalıştırıp düzeltir, kanıtla bitirir; bu sırada "ne durumda?", "şunu da ekle" çalışır. Ölçüt: CU derlemi ≥ %85, sahte "yaptım" 0; görev derlemi M1–M5 ≥ 4/5 |
 | 2 | **★ Yaşam Döngüsü v1 — ilk otonom etkinlik** (aşağıdaki bölüm; ADR-037): kendi geliştirdiği ilgi alanları, Eray boştayken başlatma, ikinci monitör önceliği, etkinlik penceresini takip + taşınınca yeniden yerleşme | 0; L2 sıra 1'deki `open_app`/`window_manage`'i kullanır (pencere taşınınca yeniden yerleşme kilitli `_tick_sitting`'e dokunur → Açık karar 21). 1b'den sonra başka işe ertelenmez (ADR-040) | Lucy ilk kez kendi seçtiği bir videoyu gerçekten izler, anlar, hisseder, uygun anda paylaşır, hatırlar; pencere nereye giderse oraya gidip oturur |
 | 3 | **Deneyim değerlendirmesi** — yeni altyapı YOK | 2 | Lucy birkaç gün kendi etkinliğini yaşar; deneyim kayıtları + güven düzeyleri + canlılık metrikleri + Eray'ın gözlemleri → eksik listesi. 3b–14 bu bulgularla yeniden süzülür |
 | 3b | **CU-3 Sistem ve bakım** (ADR-040): `settings` (ses, parlaklık, koyu mod, Wi-Fi, Bluetooth, rahatsız etme, güç, kilitle/uyku/kapat, ayar sayfaları); `system_info`; süreçler; winget (kurulum R2); disk analizi/temizliği; ekran görüntüsünü dosyaya kaydetme | 1b | "Sesi %30 yap", "koyu moda geç", "Bluetooth'u kapat", "bilgisayarı ne yavaşlatıyor", "VLC'yi kur", "C'de yer aç". Ölçüt: ≥ %70 |
@@ -328,7 +328,7 @@ kuralı geçerlidir (seçmez ya da takip edemediğini söyler).
 | 10 | **Aşama 6 bellek**: deneyim + ilişki + ortak anılar (K4; favoriler ve birlikte izlenenler buraya bağlanır), depolama kararı | 7 (yedek), 2/4/6 (gerçek deneyim verisi) | "Geçen hafta birlikte izlediğimiz…" — süreklilik ve ortak geçmiş |
 | 11 | **Beden derinliği**: monitörler/pencereler arası doğal geçiş animasyonları, katalog JS adımı, Body Director, ekrana/videoya dönme, görev çubuğu, tepki projesi (5e) | 2'nin beden ihtiyaçları netleşmiş olur | Ne yaptığı ile nasıl durduğu tam örtüşür; yer değiştirmesi canlı görünür |
 | 12 | **Karakter**: K3 şaka defteri (gülme kalibrasyonu sonrası), K5 özel iç ses/benlik | 10 (bellek kanalı) | Ortak şakalar, kendine ait iç dünya |
-| 13 | **Aşama 4 Task Runner** + `brain.py` / `run_voice_mode` ayrıştırma | Uzun çok adımlı etkinlik ihtiyacı doğunca | Yarıda kalan uzun işler sürer |
+| 13 | **Aşama 4 Task Runner'ın kalanı** (ilk hali = Görev Motoru, sıra 1b / ADR-041): kalıcı adım devamı, checkpoint, öncelik + `brain.py` / `run_voice_mode` ayrıştırma | Uzun çok adımlı etkinlik ihtiyacı doğunca | Yarıda kalan uzun işler kaldığı yerden sürer |
 | 14 | **CU-7 öğrenme ve genişleme** (yalnız doğrulanmış beceri, uygulamaya özgü yöntem belleği, yeni MCP alanları Eray onayıyla) + Aşama 8 beceri öğrenme, Y3/Y4, Aşama 9, ADR-020 süreç ayrımı | 8, 9, 13 | İkinci seferde daha hızlı ve doğru; uygulamaları zamanla tanır; deneyimini beceriye çevirir, kendini kontrollü geliştirir |
 
 **3b–14 geçicidir:** 3'teki deneyim değerlendirmesi sırayı değiştirebilir; "teknik gerekçe" sütunundaki bağımlılıklar
@@ -412,14 +412,27 @@ testi beklerken yazılması için Eray'ın açık onayı gerekir.
   tarayıcı); model bir yetenek kataloğundan seçer. Ayrıntı ve risk sınıfları: ADR-040.
 - **Ölçüm önce gelir:** `python -m tools.computer_eval` (yalnız listeler) / `--run [--set cu1|base|all]` — 14 alanda 69
   gündelik istek, gerçek masaüstünde, bağımsız kontrollerle; rapor `logs/eval/computer_<zaman>.json`, öncekiyle
-  karşılaştırılır. Taban ölçümü CU-1 kodundan ÖNCE koşulur (Eray'ın onayıyla; masaüstü ~1 saat meşgul olur).
-- **CU-1 dilimleri (her biri ayrı commit):** a ölçüm + taban ✅ (araç; taban bekliyor) · b katalog (`tool_policy`,
+  karşılaştırılır. Taban (2026-11-19, 2. koşu, ~8 dk): **%66**, `logs/eval/computer_20261119_000906.json`.
+- **CU-1 dilimleri (her biri ayrı commit):** a ölçüm + taban ✅ (%66) · b katalog (`tool_policy`,
   `brain`, `brain_tools`, `brain_prompts`) · c `ise_gec` (sohbet şeridi + `core/turn/pipeline.py`) · d `open_app`
   (`tools/apps.py`: Başlat menüsü + AppsFolder + App Paths, açılış doğrulaması; `open_target` sıra hatası) · e
   `window_manage` (`tools/windows_ctl.py`; `close_app.find_windows` yeniden kullanılır) · f evrensel eller ve sürtünme
   (`tools/local.py` PowerShell sınıfları + satır sonu açığı, `brain_exec` onay belleği, tekrar koruması, `tools/computer.py`
   zaman aşımında yeniden denemez, `tools/ui_tree.py`) · g belgeler. Kilitli dosya: yalnız `core/brain*` (grup C, tam test).
 - **Sıra kuralı:** CU-1b–g kodu canlı test 3b'yi bekler (aynı dosyalar); CU-1a beklemeden yapıldı.
+
+### ★ Görev Motoru — tek istekten çok adımlı iş (ADR-041; sıra 1b)
+- **Hedef (Eray):** "basit bir satranç oyunu yap" → Lucy yöntemleri karşılaştırır, seçer, VS Code'u açar, yazar, çalıştırıp
+  düzeltir, kanıtla bitirir; bu sırada konuşur, "ne durumda?"/"şunu da ekle"/"dur" çalışır; yeteneği yoksa kazanma yolu
+  (paket → betik → STAGING adayı). Yeni iş türü = araç kaydı + doğrulayıcı + tarif; motor değişmez.
+- **Dilimler:** S1 görev/çalışma klasörü/doğrulayıcılar · S2 ortam yoklaması + planlayıcı (`mission_planner` rolü) · S3 araç
+  kaydı + proje araçları + statik tarama · S4 adım döngüsü + motor + konuşma politikası — *S1–S4 yalnız yeni dosyalar,
+  kapalı bayrak, canlı test 3b beklenmeden (Eray onayı 2026-11-19)* · **3b + CU-1 (PowerShell sınıfları, onay belleği)** ·
+  S5 kancalar + CORE koruması · S6 konuşma/kontrol · S7 duygu "work" olayı, etkinlik ayrıntısı, öğrenme, yeniden başlatma ·
+  S8 `tools/mission_eval.py` (M1–M5) + Eray'la canlı deneme → bayrak açılır · S9 `run_background_task` devri (`brain.py`
+  küçülür), `task_planner` emekliye.
+- **Ölçüt:** M1–M5 ≥ 4/5 (M5 imkânsız istek: dürüst başarısızlık başarı sayılır); sahte "bitti" 0; R1 onay sorusu 0
+  (çalıştırma onayı hariç); görev başına 3–6 konuşma cümlesi; M1 ortanca ≤ 6 dk.
 
 ## Her adımın sonunda
 - `python tests/run_all.py` + `python tools/lint.py` yeşil; ilgiliyse `python -m tools.eval` ve
