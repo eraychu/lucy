@@ -33,11 +33,18 @@ değerlendir. Yerel iyileştirme bütünü bozamaz. Önceki bir kod ya da talima
 ## Büyük işten önce (yeni özellik şablonu)
 Yazılı cevapla: hangi otoriteleri okuyor, hangilerine yazıyor; hangi bayrağın arkasında; hangi olayları yayınlıyor;
 hangi risk katmanında (R0–R4); nasıl test edilir, nasıl kapatılır/geri alınır.
+Ayrıca ADR-035/036 soruları (`docs/DEVELOPMENT_ROADMAP.md` "Geliştirme ilkesi"): Lucy gerçek dünyada yeni ne
+yapabilecek; yalnız altyapı mı, gerekli mi; daha sade/uyumlu yol var mı; Eray'ın deneyiminde ne değişecek;
+güvenlik/kısıtlama içeriyorsa hangi somut tehdidi azaltıyor ve Lucy'nin özgürlüğüne maliyeti ne.
 
 ## Değişmez kurallar (özet; tam liste `docs/ARCHITECTURE.md` §10)
 - **Her durumun tek otoritesi var.** Frontend karar vermez. Kopya durum yasak.
 - **Komut başarı kanıtı değildir.** Etkinlik yalnız doğrulanmış kanıtla başlar/biter; sahte meşguliyet yok.
 - **Yetenek ≠ izin.** Lucy'nin yeteneği tam olabilir; her çağrı risk katmanı ve izin profilinden geçer.
+- **Orantılı güvenlik, maksimum özgürlük (ADR-036).** Somut tehdit yoksa yeni onay/kısıtlama yok; geri alınabilir
+  yerel işlerde Lucy serbest; geri döndürülemez, dışa giden, satın alma ve ciddi sistem değişikliği korunur.
+- **Altyapı kendi başına başarı değildir (ADR-035).** Her iş açtığı gerçek yeteneği adıyla yazar; ilk otonom
+  etkinlik koşullar sağlanınca ertelenmez.
 - **G-SEC:** Güvenlik borcu (roadmap Aşama 1) kapanmadan otonom etkinlikler ve kendini geliştirme mekanizmaları
   (Aşama 7, Aşama 9, yetenek kazanmanın canlı adımları) **canlı etkinleştirilemez** (ADR-013). Salt okunur analiz,
   tasarım ve kapalı bayrak/test/sandbox hazırlığı serbest.
@@ -61,9 +68,10 @@ Kilo Code ile dönüşümlü çalışıyoruz; kuralları `.kilo/rules/handoff-pr
 Birbirimizin değişikliklerini ezmeyiz; önce handoff okunur.
 
 ## Kilitli çekirdek
-Tam liste `AI_HANDOFF.md` Bölüm 5. Özet: `frontend/js/vrm/*` fizik ve bakış dosyaları, `core/posture/`,
-`core/mind/repeat_guard.py`, `core/mind/voice_gate.py`, `core/brain.py` + `brain_*.py`, `run_voice_mode` barge-in,
-`body/locomotion.py` `_pump_moves` ve `body/ledge.py` `_tick_sitting`. Dokunmak için Eray'ın onayı gerekir.
+Tam liste ve gruplar `AI_HANDOFF.md` Bölüm 5 (ADR-038, Eray kararı 2026-11-18). **A** (JS fizik/bakış/kadraj, testi
+yok): yalnız vizyon gerektirdiğinde, canlı görsel kontrolle, çalışan davranışı bozmadan. **B** (duruş, konuşma kapısı,
+tekrar koruması, kenar/yürüme, barge-in): tam test koşusu yeşil + yazılı canlı kontrol maddesiyle. **C**
+(`core/brain*.py`): tam test koşusu yeşilse; 1600 satır korkuluğu planlı ayrıştırma tetikleyicisi.
 
 ## Önemli dosyalar
 - `main.py` — başlatıcı; sohbet döngüsü `mind/dialog_loop.py`.

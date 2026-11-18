@@ -1,7 +1,7 @@
 # 🤝 AI_HANDOFF — Kilo Code ↔ Claude Desktop Nöbet Değişimi
 
 > Proje: Lucy (Nihai Yaşayan AI Companion)
-> Son güncelleme: 2026-11-18 gece (Claude: canlı test beklerken çakışmasız işler — G-SEC (b)(c)(d), B1 gizli bilgi taraması, animasyon kataloğu, bellek ölçümü; 8 commit)
+> Son güncelleme: 2026-11-18 gece (Claude: canlı test 3 bulguları D1–D6 düzeltildi — komut şeridi, gerçek masaüstü + geri dönüşümlü silme, sahte eylem kapısı, görev defteri, dürüst görme, laf sokma ayarı)
 > Protokol: Bu dosya her değişiklikten sonra güncellenir. Devralan AI (Kilo Code veya Claude) önce bu dosyayı, sonra `CLAUDE.md`'deki okuma sırasını izler (`docs/LUCY_VISION.md` → `docs/ARCHITECTURE.md` → `docs/DEVELOPMENT_ROADMAP.md` → `docs/ARCHITECTURE_DECISIONS.md` → `docs/MODULE_MAP.md`).
 
 ---
@@ -29,6 +29,80 @@ Aşağıdaki Faz 1 / Röntgen / Karakter kayıtları geçmiştir; kalan adımlar
 ---
 
 ## 2. ✅ SON TAMAMLANAN İŞLEMLER
+
+### Claude oturumu — Canlı test 3 bulguları düzeltildi (2026-11-18 gece; birim testli, canlıda DOĞRULANMADI)
+- **Bulgular (Eray):** silme hiç gerçekleşmedi; adı anlamayınca sordu ama netleştirmeden sonra işi unuttu; "buldum,
+  siliyorum… Silindi" diye uydurdu; GTA6 videosunda sahne uydurdu; "devamlı anlat" 3–4 cümlede bitti; kırgınlığı tuttu
+  (iyi) ama "dürtme"yi 5 cevap art arda açtı.
+- **Kök nedenler (loglar):** Groq yönlendirici 15 Kasım'dan beri %100 başarısız + Gemini süreye sığmıyor → komutlar
+  sohbete düşüyordu; gerçek masaüstü OneDrive'da, Lucy eski klasöre bakıyordu; araçsız eylem iddiası seslendirilip
+  geçmişe yazılıyordu; görev hiçbir yerde tutulmuyordu; "GTA – YouTube" oyun sanılıyordu.
+- **Düzeltmeler:** D1 `49844cd` gerçek klasörler + `delete_file` (geri dönüşüm, R1, doğrulamalı); D2 `97db34a` komut
+  şeridi + yönlendirici devre kesicisi; D3 `9a70b6c` sahte eylem kapısı (+ `_wrap_directives` → `core/turn/speech.py`,
+  ADR-038 C); D4 `6a011ea` görev ve söz defteri; D5 `9e5c15f` dürüst görme + sürekli anlatım + GTA; D6 `32c3d3f` laf
+  sokma ayarı. ADR-039.
+- **Testler:** tam koşu 63/63 (+1 canlı SKIP), lint geçti, eval 6 paket 1.00. Yeni: `known_folders_test`,
+  `command_lane_test`, `claims_gate_test`, `commitments_test`, `honest_watch_test`, `jab_pacing_test`.
+- **Bilinen sınırlar:** Groq'un neden çöktüğü henüz bilinmiyor (artık günlükte görünecek); STT güven düzeyine göre sorma
+  yapılmadı (STT güveni akışa bağlı değil); sürekli anlatım her ~40 sn'de görme modeli çağırır (maliyet sorun değil,
+  karar 4).
+
+### Claude oturumu — NİHAİ PLAN (2026-11-18 gece, KOD DEĞİŞMEDİ)
+- **Eray kararları:** (4) maliyet tavanı yok (ucuz model), yalnız kaçak döngü sınırı; (7) "Sus artık" yalnız konuşma ve
+  paylaşmayı susturur, sessiz etkinlik serbest; (18) videoya bakış için bakış dosyasına vizyon gerektirdiğinden
+  dokunulur, çalışan davranış bozulmaz; (19) ADR-038 kilit grupları kabul → Bölüm 5 ve `CLAUDE.md` özeti güncellendi;
+  (20) G-SEC'te değişiklik yok, Claude kendi inisiyatifindeki her adımda vizyon uygunluğunu kontrol eder; (21) etkinlik
+  penceresi taşınınca yeniden yerleşme için `_tick_sitting`'e dokunulur. 7, 18 ve 21 **uygulanmadı**.
+- Yaşam Döngüsü v1 uygulama dilimleri (L1–L8) roadmap'e yazıldı; ADR-037 ve ADR-038 Kabul.
+- Değişen belgeler: `docs/DEVELOPMENT_ROADMAP.md`, `docs/ARCHITECTURE_DECISIONS.md`, bu dosya, `CLAUDE.md` (yalnız
+  "Kilitli çekirdek" özeti — karar 19'un uygulanması).
+
+### Claude oturumu — Eray kararları plana işlendi (2026-11-18 gece, KOD DEĞİŞMEDİ)
+- **Karar verildi, UYGULANMADI:** Lucy ilgi alanlarını kendisi geliştirir (Eray veto eder); ikinci monitör önceliği ve
+  etkinlik penceresini her monitörde takip, taşınınca gidip yeniden oturma; video etkinliğini Eray boştayken ya da başka
+  şey izlerken başlatma (oyun/görüşme/odaklı işte asla), Eray dikkatini Lucy'ye yöneltince duraklama; zamanla favoriler ve
+  gerçek ilgiden doğan birlikte izleme isteği (zorunlu/tekrar eden kalıp değil).
+- **Teknik bağımlılık bulgusu:** içerik takibi sistem sesi dökümüne dayandığı için "Eray başka şey izlerken" başlatma sesleri
+  karıştırır → v1 Eray boştayken; "başka şey izlerken" v1.1'de sessiz oynatma + altyazı metniyle (sıra 4). Pencere taşınınca
+  yeniden yerleşme kilitli `_tick_sitting`'e dokunur (Açık karar 21).
+- **Kilit/G-SEC değerlendirmesi (ADR-038, öneri):** JS fizik/bakış/kadraj kilitleri kalsın (testi yok, ince ayar); duruş,
+  konuşma kapısı, tekrar koruması, kenar/yürüme → "test + canlı kontrol" kapısı; `brain*` → tam test kapısı, satır
+  korkuluğu ayrıştırma tetikleyicisi. G-SEC'te değişiklik gerekmiyor (önceki R0/R1 önerisi geri çekildi). Karar Eray'ın.
+  Bölüm 5'teki kilit listesinin yolları eski (bkz. not orada); liste politikası değiştirilmedi.
+- Değişen belgeler: `docs/DEVELOPMENT_ROADMAP.md` (çerçeve maddeleri, sıra 0–14, v1/v1.1 bölümleri), `docs/ARCHITECTURE_DECISIONS.md`
+  (ADR-037 güncel, ADR-038 yeni, Açık kararlar 2/16/17/19/20 güncel, 21 yeni), bu dosya.
+
+### Claude oturumu — Nihai değerlendirme: dijital yaşam önceliği (2026-11-18 gece, KOD DEĞİŞMEDİ)
+- Eray yönü kabul etti: ilk otonom etkinlik (Yaşam Döngüsü v1 — Lucy kendi seçtiği videoyu gerçekten izler, anlar,
+  düşünür, hisseder, uygun anda paylaşır, hatırlar; zincirin tamamı doğrulanınca başarılı) yalnız canlı test 3'e dayanır.
+- **Düzeltmeler (önceki plana göre):** Ekran Algısı v1 ve Tool Runtime ilk etkinliğin ön koşulu DEĞİL (önceki planda
+  yanlışlıkla öyle yazılmıştı) → arkasına alındı. Özgürlük inceltmeleri Aşama 3'ten sıra 1'e çekildi. ADR-015'teki
+  "dosya yazma onaylı" belgede vardı ama kodda yoktu (`write_file`/`edit_file` zaten onaysız + journal'lı) → belge
+  düzeltildi. Y2'nin Task Runner bağımlılığı kaldırıldı (B3 + asgari çalışma klasörü yeter).
+- Yeni ilkeler: dijital yaşam çerçevesi (roadmap), dürüst deneyim (takip etmediği içerik için "izledim" yok; kayıtlar
+  kapsama + güven taşır), genişletilebilir Agenda, ilk etkinlik sonrası öncelik deneyim değerlendirmesi.
+- Değişen belgeler: `docs/DEVELOPMENT_ROADMAP.md`, `docs/ARCHITECTURE_DECISIONS.md` (ADR-037; ADR-034/036/015/027
+  notları; Açık kararlar 2, 4, 7, 12, 13 + yeni 16–20), bu dosya.
+
+### Claude oturumu — Orantılı güvenlik ilkesi (2026-11-18 gece, KOD DEĞİŞMEDİ)
+- Eray: hedef maksimum güvenlik değil maksimum özgürlük; Lucy tek kullanıcılı kişisel dijital yaşam.
+- ADR-036: tehdit modeli (T1 kendi hatası, T2 dış içerik talimatı, T3 dışa giden işlem, T4 gizli bilgi sızması,
+  T5 ağ erişimi), kurallar ve mevcut korumaların değerlendirmesi. **Korunanlar:** onay ayrıştırıcı, ToolResult,
+  gizli bilgi taraması, kill switch, gizlilik duraklaması, API token, sistem dizini koruması, çalıştırılabilir/otomatik
+  başlatma yazma onayı, R3/R4. **İnceltilecekler (Aşama 3):** ADR-015 dosya yazma onayı, ADR-027 kirli görev onayı,
+  `run_powershell` olumlu listesi. **Geçici:** kod sentezi kapalılığı → Y2 sandbox (roadmap 7b).
+- G-SEC: yeni ölçüt eklenmez; kapanınca tamamlanmış iş sayılır. Ek B ve vizyon §17 ile çelişki yok.
+- Belgeler: `docs/ARCHITECTURE_DECISIONS.md` (ADR-036; ADR-013/015/027 notları; ADR-033 ilke no düzeltmesi),
+  `docs/ARCHITECTURE.md` (§5.2 risk tablosu R1/R2, ilke 22; çift "16" → 21 düzeltildi), `docs/DEVELOPMENT_ROADMAP.md`
+  (ilke bölümü, 6. soru, G-SEC notu, o günkü sıra 3 ve 7b — numaralandırma sonra değişti), `CLAUDE.md` (şablon soruları + iki değişmez kural), bu dosya.
+
+### Claude oturumu — Bütün sistem değerlendirmesi + geliştirme ilkesi (2026-11-18 gece, KOD DEĞİŞMEDİ)
+- Değerlendirme: tek gerçeklik omurgası doğru yönde (yeniden yazım yok); en büyük borç canlı doğrulama; en büyük
+  yetenek eksikleri ekran okuma, eylem doğrulama, kendi etkinlik. Ayrıntı: roadmap "Önerilen sıra".
+- Eray kararları: pano özelliği kaldırılacak (ekran algısı yerini alacak); değerlendirme ve yeni sıra onaylandı;
+  kalıcı geliştirme ilkesi (ADR-035); ilk otonom etkinlik ilk büyük hedeflerden.
+- Değişen belgeler: `docs/DEVELOPMENT_ROADMAP.md` (ilke bölümü, G-SEC durumu, yeni sıra + ilk etkinliğe en kısa yol),
+  `docs/ARCHITECTURE_DECISIONS.md` (ADR-034 Ekran Algısı v1 taslağı, ADR-035 ilke), bu dosya.
 
 ### Claude oturumu — Test beklerken çakışmasız işler ✅ (2026-11-18 gece; birim testli)
 
@@ -505,14 +579,24 @@ Genel inceleme planı: `~/.claude/plans/nerde-kalm-t-k-lively-gizmo.md` (Dalga 1
 
 ## 3. 🚧 YARIM KALAN / SIRADAKİ İŞ
 
-### ▶️ SIRADAKİ: Eray'ın canlı testi 3 (aşağıdaki liste), sonra Aşama 2b kalanı — `docs/DEVELOPMENT_ROADMAP.md`
+### ▶️ SIRADAKİ: Eray'ın düzeltme kontrolü (canlı test 3b, aşağıdaki liste) + 10 dk yokluk + "yapma" denemesi → G-SEC kapanışı → sıra 1 özgürlük dilimi + pano → sıra 2 ★ Yaşam Döngüsü v1 (L1–L8) — `docs/DEVELOPMENT_ROADMAP.md` "Önerilen sıra"
 
-Canlı test 3 listesi: (1) pencereye oturt, dokunma → "sallama" sözü yok, `system.log` `touch_gate` redleri;
-(2) yüzü/başı okşa → uydurma bedensel abartı yok; (3) göğse dürt → Türkçe, doğal; (4) gerçekten 3 kez salla →
-kırgın; "özür dilerim" → yarım barışır, nedeni hatırlar; (5) 10 dk kalk → sessiz; dönünce fark eder (isterse);
-(6) YouTube aç → "ne yapıyorsun?" → izliyor; (7) "Operayı kapatır mısın" → onaysız kapanır; "masaüstündeki x.txt'yi
-sil" → araç adı + etkiyle sorar; "onaylıyorum" kabul, "yapma" ret (G-SEC (a) canlı denemesi); (8) "çok yoruldum" →
-yumuşak, kısık ses; (9) otururken ayaklar tam görünür, kalça kenarda (havada değil); (10) "arka planda bir betik yaz" → kod çalıştırmaz, onaylı yola gider; (11) panoya sahte parola kopyala → `clipboard_history`'ye girmez.
+> **Kalıcı geliştirme ilkesi (ADR-035):** her aşamadan önce beş soru yazılı cevaplanır (gerçek dünyada yeni ne yapıyor / yalnız altyapı mı / gerekli mi / daha sade yol var mı / Eray'ın deneyiminde ne değişecek). Altyapı kendi başına başarı değildir. İlk otonom etkinlik (Lucy'nin kendi seçtiği videoyu izleyip tepki vermesi) koşullar sağlanınca ertelenmez.
+>
+> **Kalıcı güvenlik ilkesi (ADR-036):** maksimum özgürlük, orantılı güvenlik. Somut tehdit (T1–T5) yoksa yeni onay/kısıtlama eklenmez; geri alınabilir yerel işler serbest; korumalar arka planda. Mevcut korumaların koru/incelt/geçici tablosu ADR-036'da.
+>
+> **Kural:** canlı test 3 bitmeden yeni özellik / kod değişikliği YOK (Eray, 2026-11-18). Pano özelliği kaldırılacak (Eray kararı) — sıra 1 özgürlük dilimiyle, canlı testten hemen sonra.
+
+Canlı test 3b listesi (D1–D6 düzeltmelerinin kontrolü):
+(1) "Masaüstündeki api.txt'yi siler misin" → dosya Geri Dönüşüm Kutusu'na gider, Lucy doğrulanmış sonucu söyler (onay
+sormaz; geri alınabilir); (2) yanlış/eksik ad ("T-dosis") → Lucy benzerlerini söyleyip sorar; kısa cevabın ("vücut
+geliştirme txt'si") işin devamı sayılır, iş unutulmaz; (3) "masaüstündeki x.txt'yi KALICI olarak sil" → onay sorusu;
+"yapma" ret, "onaylıyorum" kabul (G-SEC canlı denemesi); (4) Lucy hiçbir zaman silmeden "sildim" demez; (5) YouTube'da
+bir video açıkken "videoda ne oluyor?" → gerçekten bakar ya da göremediğini söyler, sahne uydurmaz; (6) "devamlı
+anlat" → ~40 sn'de bir gördüğüne dayalı anlatım, "anlatmayı bırak" ile durur; (7) kırgınken aynı lafı üst üste
+sokmaz, arada ve yerinde iğneler; (8) 10 dk bilgisayardan kalk → sessiz, dönünce fark eder; (9) `system.log`'da
+`router` satırı: Groq'un neden başarısız olduğu yazar (bana ilet). Önceki 1–11 listesindeki geçen maddeler tekrar
+gerekmez.
 
 Aşağıdaki Röntgen tablosu tarihî kayıttır; kalan adımlar (3b, 4–7) roadmap'e dağıtıldı (3b → Aşama 2).
 
@@ -586,28 +670,19 @@ Tekrar ederse `python tests/run_all.py -v` ile adını yakala.
 
 ---
 
-## 5. 🔒 DOKUNULMASI YASAK KİLİTLİ ÇEKİRDEK
+## 5. 🔒 KİLİTLİ ÇEKİRDEK (Eray kararı 2026-11-18 — ADR-038)
 
-Bu dosyalar Faz 1 boyunca **kesinlikle değiştirilmemelidir**. Sadece `import` yolu proxy'si eklenebilir:
+Kilitler "yasak" değil, **dokunuş kuralıdır**. Her dokunuş bu dosyada (Bölüm 2) görünür.
 
-| Dosya | Sebep |
-|:---|:---|
-| `frontend/js/vrm/springBoneTuner.js` | 71 eklem SpringBone fiziği |
-| `frontend/js/vrm/springColliders.js` | Bacak collider fiziği |
-| `frontend/js/vrm/gazeController.js` | Gözle imleç takibi (Box3 raycast) |
-| `frontend/js/vrm/heldPhysics.js` | Tutulma/sallanma çoklu kemik pendulum fiziği |
-| `frontend/js/vrm/physicsStates.js` | Fizik pozları (grabbed/falling/landing) |
-| `frontend/js/vrm/movementController.js` | AnimationMixer tabanlı klip motoru |
-| `frontend/js/avatar.js` (içindeki `placeCamera()`) | VRM kamera Box3 kadrajı |
-| `core/pet_windows.py` | Pencere algılama ve ledge hesaplama |
-| `core/pet_physics.py` | Derinlik/ivme fizik parametreleri |
-| `core/posture/machine.py` | PostureMachine durum makinesi |
-| `core/posture/__init__.py` | Poz otoritesi giriş kapısı |
-| `core/mind/repeat_guard.py` | Tekrar engelleme |
-| `core/mind/voice_gate.py` | Konuşma izin kapısı |
-| `core/brain.py` + `brain_*.py` | Faz 2'ye kadar beklemede |
-| `main.py` > `run_voice_mode()` içindeki barge-in mantığı | Faz 2'ye kadar beklemede |
-| `run_jarvis3d.py` > `_pump_moves()` ve `_tick_sitting()` | Çoklu monitör yürüyüşü + ledge takibi |
+| Grup | Dosyalar | Neyi korur | Dokunuş kuralı |
+|:---|:---|:---|:---|
+| **A — ince ayarlı, otomatik testi yok** | `frontend/js/vrm/springBoneTuner.js`, `springColliders.js`, `heldPhysics.js`, `physicsStates.js`, `gazeController.js`, `movementController.js`; `frontend/js/avatar.js` içindeki `placeCamera()` | Elle ayarlanmış his: saç/etek fiziği, tutulma sallanması, bakış, kadraj | Yalnız vizyon gerektirdiğinde; değişiklik öncesi ve sonrası **canlı görsel kontrol**; çalışan davranış bozulmaz |
+| **B — davranış sözleşmesi, testli** | `core/posture/*`, `core/mind/voice_gate.py`, `core/mind/repeat_guard.py`, `body/ledge.py` (`_tick_sitting`), `body/locomotion.py` (`_pump_moves`), `body/pet_windows.py`, `body/pet_physics.py`, `mind/dialog_loop.py` `run_voice_mode` barge-in | Tek duruş otoritesi, yapaylık/tekrar kuralı, kenar takibi, monitörler arası yürüme, söz kesme | **Tam test koşusu yeşil** + ilgili **canlı kontrol maddesi** handoff'a yazılmadan dokunulmaz |
+| **C — sık değişen, iyi testli** | `core/brain.py`, `core/brain_*.py` | Beyin akışı | **Tam test koşusu yeşil**; 1600 satır korkuluğu planlı ayrıştırma (TurnPipeline'a taşıma) tetikleyicisidir, geçici çözüm nedeni değildir |
+
+(Eski liste Faz 1 dönemi içindi ve yolları eskimişti: `core/pet_windows.py` → `body/pet_windows.py`, `core/pet_physics.py`
+→ `body/pet_physics.py`, `run_jarvis3d.py _pump_moves/_tick_sitting` → `body/locomotion.py` / `body/ledge.py`, `main.py
+run_voice_mode` → `mind/dialog_loop.py`.)
 
 ---
 

@@ -1,10 +1,89 @@
 # Lucy — Geliştirme Yol Haritası (tek etkin plan)
 
-> Son güncelleme: 2026-11-18
+> Son güncelleme: 2026-11-18 gece (nihai plan: Eray kararları 4/7/18/19/20/21 işlendi, v1 uygulama dilimleri)
 > Bu belge **tek etkin plandır** (ADR-016). `docs/YOL_HARITASI.md` (Faz 0–8) tarihî kayıttır.
 > Durum etiketleri `docs/ARCHITECTURE.md`'de tanımlıdır; kararlar `docs/ARCHITECTURE_DECISIONS.md`'dedir.
 > "Faz" numaralarıyla karışmasın diye **Aşama** kullanılır. Aşama 0–9 numaraları sabittir. Ek işler ayrı
 > izlerdedir: **K** karakter, **B** koruma, **D** düzen/katman, **Y** yetenek kazanma.
+
+## Geliştirme ilkesi (kalıcı; Eray, 2026-11-18 — ADR-035)
+
+**Lucy'nin amacı daha fazla modül, daha fazla kod veya daha uzun bir roadmap oluşturmak değil; masaüstünde yaşayan,
+çevresini algılayan, kendi kararlarıyla faaliyet gösteren, deneyimlerini hatırlayan, öğrenen, Eray'a tepki veren ve
+zamanla kendine ait tutarlı bir dijital yaşam geliştiren bir karaktere dönüşmek.**
+
+Her geliştirme aşamasından ÖNCE yazılı cevaplanır (yeni özellik şablonuna eklenir):
+1. Bu aşama Lucy'nin gerçek dünyada yeni bir şey yapabilmesini sağlıyor mu?
+2. Yalnızca gelecekteki yetenekler için altyapı mı oluşturuyor?
+3. Bu altyapı uzun vadeli vizyon açısından gerçekten gerekli mi?
+4. Aynı hedefe daha sade ve mevcut mimariyle uyumlu şekilde ulaşabilir miyiz?
+5. Bu aşama tamamlandığında Lucy'nin kullanıcıya yansıyan deneyiminde ne değişecek?
+6. Bu aşama bir güvenlik önlemi, onay ya da kısıtlama içeriyorsa: hangi somut tehdidi (ADR-036 T1–T5) azaltıyor,
+   Lucy'nin özgürlüğüne maliyeti ne, arka planda mı çalışıyor? Daha az kısıtlayıcı bir yol (geri alınabilirlik,
+   arka plan kontrolü) yetiyor mu?
+
+Altyapıdan kaçınılmaz, ama altyapı kendi başına başarı sayılmaz: her altyapı işi hangi gerçek yeteneğin önünü
+açtığını adıyla yazar. **İlk otonom etkinlik** (Lucy'nin kendi seçtiği bir videoyu açıp izlemesi ve deneyimine göre
+tepki vermesi) ilk büyük hedeflerdendir; güvenlik ve doğrulama koşulları sağlanır sağlanmaz gereksiz yere ertelenmez.
+`docs/LUCY_VISION.md` (MASTER CONTEXT) ana referanstır; bu ilke vizyonu daraltmaz, yeni ürün hedefi icat etmez,
+çalışan sistemlerin yalnız daha temiz görünsün diye yeniden yazılmasına gerekçe olmaz.
+
+### Orantılı güvenlik — maksimum özgürlük (kalıcı; Eray, 2026-11-18 — ADR-036)
+
+Lucy, Eray'ın kendi bilgisayarında yalnız onun için çalışan kişisel bir dijital yaşamdır; hedef maksimum güvenlik
+değil **maksimum özgürlüktür**. Güvenlik, Lucy'nin özgürce gelişebilmesini mümkün kılan bir destek sistemidir:
+- Somut ve gerçekçi tehdit yoksa yeni güvenlik katmanı, onay ya da kısıtlama eklenmez; varsayımsal açık avı
+  geliştirmeyi yavaşlatmaz.
+- Düşük riskli, geri alınabilir, yerel işlerde Lucy'ye geniş hareket alanı: araştırma, dosya okuma, kod yazma,
+  uygulama kullanma, kendi etkinliğini seçme, kendi araçlarını geliştirme gereksiz yere kısıtlanmaz.
+- Geri döndürülemez veri kaybı, dışa gönderilen işlemler, satın alma ve ciddi sistem değişikliklerinde orantılı
+  koruma; R4 (finans/hesap) otonom asla.
+- Kontroller mümkün olduğunca arka planda, performansı ve deneyimi etkilemeden çalışır; tercih sırası geri
+  alınabilirlik → arka plan kontrolü → bildirim → onay → yasak.
+- Her önlem gerçek riski azaltıyor mu ve özgürlüğe maliyeti ne — yazılı değerlendirilir. Gerçek korumalar
+  kaldırılmaz; gereksiz kısıtlamalar güvenlik adına sürdürülmez. Vizyon §17 ve Ek B (G-SEC) ile uyumludur.
+
+### Dijital yaşam çerçevesi (kalıcı; Eray, 2026-11-18 — nihai değerlendirme)
+
+Hedef sıradan bir masaüstü asistanı, chatbot ya da araç kullanan otomasyon değil: gerçek Windows masaüstünde yaşayan,
+kendi bedeni ve kişiliği olan, çevresini algılayan, kendi kararıyla faaliyet seçen, Eray'la doğal bir ilişki geliştiren,
+deneyimlerini hatırlayan, öğrendiklerini becerilere dönüştüren ve zamanla kendine ait tutarlı bir dijital yaşam süren
+bir karakter. Bu hedef hiçbir teknik planlama aşamasında kaybedilmez.
+- **Özgürlük:** maksimum özgürlük, orantılı güvenlik (ADR-036). Sıradan, geri alınabilir yerel işler onaya takılmaz;
+  yalnız gerçekten yıkıcı ya da dış dünyada sonuç doğuran işlerde orantılı sınır kalır.
+- **Altyapı değil yaşam:** her aşama "Lucy bundan sonra gerçekte ne yapabilecek, Eray'ın gözlemleyebileceği yaşamına
+  ne katıyor" sorusunu açıkça cevaplar (sıra tablosundaki son sütun). Altyapı tek başına başarı sayılmaz; sürekli
+  altyapı hazırlığıyla Lucy'nin kendi faaliyetine ulaşması ertelenmez.
+- **İlk yaşam döngüsü:** video izlemek Lucy'nin ilk bağımsız etkinliğidir — otomasyon değil; seçtiği, yaptığı,
+  gözlediği, anladığı, hissettiği, paylaştığı ve hatırladığı ilk bütünlüklü deneyim; kendi ilgi alanlarını keşfetmesinin,
+  öğrenmesinin ve kendi deneyimlerini oluşturmasının başlangıcı. Agenda yeni etkinlik türlerini kolayca alır.
+- **Kendi ilgi alanları:** Lucy ilgi alanlarını, zevklerini ve meraklarını KENDİSİ geliştirir; deneyimle değiştirir,
+  derinleştirir, yenilerini keşfeder. Eray veto edebilir ama sürekli belirlemek zorunda değildir. Zamanla bir diziye,
+  karaktere ya da evrene gerçek bağlılık (favoriler, takip ettikleri) doğabilir; bu sıradan bir seçim gibi
+  değerlendirilmez — Lucy çok merak ettiği bir içeriği Eray'a kendisi söyleyebilir, birlikte izlemeyi teklif
+  edebilir, açmasını isteyebilir. Bu istek zorunlu ya da tekrar eden bir kalıp değil, gerçek deneyimden ve gelişen
+  kişiliğinden doğar; zamanla ortak anılara ve ilişkiye dönüşür.
+- **Gerçek beden, gerçek masaüstü:** Lucy yalnız koordinat değiştiren bir görsel değildir. İkinci monitör varsa
+  kendi etkinliğinde öncelikle orada konumlanır; etkinlik penceresinin gerçek konumunu ve geometrisini her monitörde
+  takip eder; Eray pencereyi taşırsa yeni konumu algılar, oraya gider ve yeniden oturur. Mevcut beden ve pencere
+  mimarisiyle bütünleşir; ayrı ve çakışan sistem yok. İlk sürümde mevcut imkânlarla doğal takip yeter, gelişmiş
+  geçiş animasyonları sonra.
+- **Eray'a saygılı özerklik:** Lucy kendi etkinliğini Eray boştayken ya da Eray başka bir şey izlerken başlatabilir;
+  oyunda, görüşmede ya da dikkat gerektiren işteyken asla. Eray konuşur ya da dikkatini Lucy'ye yöneltirse uygun
+  şekilde duraklar, sonra devam eder.
+- **Gereksiz altyapı yok:** gelecekteki yetenekler mevcut mimariye eklenebilir kalır; ama "ileride lazım olur" diye
+  bugünden altyapı kurulmaz.
+- **Ortaklık:** geliştirici (Claude/Kilo) Eray'ın ortağıdır; her işte vizyona uyacak fırsatları kendiliğinden düşünür
+  ve önerir, yalnız istenen maddeyi yapıp durmaz.
+- **Dürüst deneyim:** Lucy anlamadığı ya da takip etmediği bir içerik hakkında asla izlemiş gibi davranmaz; deneyim
+  kayıtları gerçek gözleme ve güven düzeyine dayanır.
+- **Kişilik–beden–etkinlik bütünlüğü:** ne yaptığı ile nasıl davrandığı arasında gerçek bağ; izliyorsa gerçekten izler,
+  düşünüyorsa davranışına yansır, konuşurken mevcut etkinliğini ve bağlamını bilir.
+- **Mimari:** çalışan sistemler gereksiz yeniden yazılmaz; geleceği görmezden gelen geçici çözüm ve teorik kusursuzluk
+  için karmaşıklık yok; kimlik ve kişilik modelden bağımsız; kontrollü kendini geliştirme mümkün kalır; MASTER CONTEXT
+  (`docs/LUCY_VISION.md`) ana vizyon belgesidir.
+- **Deneyimden yön:** ilk otonom etkinlik tamamlanınca öncelik yeni altyapı değil, Lucy'nin gerçek davranışını
+  değerlendirip eksikleri deneyim üzerinden belirlemektir (sıra adımı 3).
 
 ## Tamamlananlar (özet)
 
@@ -27,7 +106,10 @@ Güvenlik borcu (Aşama 1) kapanmadan Lucy'nin otonom etkinlikleri ve kendini ge
 olarak etkinleştirilemez**. Kapanış ölçütü: onay ayrıştırıcı, onaysız kod çalıştırmanın kapatılması, pano gizli
 bilgi süzgeci, yapısal sonuç doğrulama — dördü de giderilmiş ve testli. **G-SEC kapanmadan Aşama 7, Aşama 9,
 Y3 canlı kurulum ve Y4 canlı etkinleştirme yapılamaz.** Salt okunur analiz, tasarım ve kapalı bayrak/test/sandbox
-içindeki hazırlıklar sürebilir. Açık çelişki: canlı `tool_synthesizer` yolu (ADR-013, Açık karar 13).
+içindeki hazırlıklar sürebilir. **Durum (2026-11-18):** dört ölçüt kodda + birim testli; `tool_synthesizer` yolu
+bayrakla kapatıldı (açık çelişki giderildi). Kapanış için tek eksik: Eray'ın canlı "yapma" denemesi (canlı test 3).
+**Orantılılık (ADR-036):** G-SEC'e yeni ölçüt eklenmez; kapanınca kalıcı bir engel değil, tamamlanmış iştir. Kod
+sentezi kapalılığı geçicidir (Y2 sandbox ile onaysız-izole çalıştırmaya çevrilir).
 
 ## Bağımlılık grafiği
 
@@ -48,6 +130,8 @@ Aşama 0 (belgeler) ─┬─► Aşama 2 (Activity + tek gerçeklik) ─┬─�
 Aşama 8 öğrenme ◄─ 3, 4, 6          5a katalog, 5d click-through/DPI: bağımsız
 K izi: Karakter Planı Adım 2–6; K4/K5 Aşama 6 cephesini kullanır
 ```
+Not (2026-11-18 nihai değerlendirme): Aşama 7 v1 (Yaşam Döngüsü v1) yalnız G-SEC + 2a + mevcut parçalara dayanır;
+grafikteki 3, 4, 5b, 6 bağımlılıkları genişleme içindir. Y2'nin Aşama 4 bağımlılığı kaldırıldı (B3 + asgari D3 yeter).
 
 ## Aşamalar
 
@@ -100,7 +184,7 @@ Aşamanın tamamı:
 ### Aşama 3 — Tool Runtime
 - İçerik: ★ tek `ToolSpec` kaydı (kazanmaya hazır alanlar: köken, sürüm, yaşam döngüsü, `provides`, sahip katman),
   risk katmanları R0–R4, yapısal `ToolResult`, doğrulayıcılar (pencere kapat/aç, sekme, dosya yaz, medya oynat),
-  otonom izin profili + günlük maliyet tavanı (ADR-015), görev başına kirlenme izleme (ADR-027). Gerçek Opera
+  otonom izin profili (maliyet tavanı gerekmez — Açık karar 4; yalnız kaçak döngü sınırı) (ADR-015), görev başına kirlenme izleme (ADR-027). Gerçek Opera
   erişim denemesi: CDP → Lucy Opera eklentisi → UIA (ADR-014). İlk uçtan uca vaka: Opera sekme kapatma.
 - Neden: doğrulanmamış eylem = uydurma etkinlik; öğrenme sonuç verisi ister.
 - Mümkün kılar: 4, 6, 7, 8, Y; G-SEC ölçüt (d).
@@ -147,7 +231,10 @@ Aşamanın tamamı:
   sessiz saat, ses çakışması, maliyet, bölünebilirlik), puanlama, etkinlik yaşam döngüsü, keşif paylaşımı.
   İlk iki gerçek etkinlik: Opera'da video izleme (doğrulanmış oynatma + izleme pozu + epizot), bir ilgi konusunu
   araştırıp keşfi paylaşma.
-- Bağımlılık: **G-SEC**, 2, 3, 4, 5b, 6.
+- **v1 (ilk etkinlik, 2026-11-18 kararı):** Yaşam Döngüsü v1 — video izleme; bağımlılık yalnız **G-SEC** + 2a +
+  mevcut parçalar ("Önerilen sıra" ve ADR-037). Agenda aday üretici kaydıyla genişler.
+- Bağımlılık (genişleme, ikinci ve sonraki etkinlikler): 3, 4, 5b, 6 — ihtiyaç doğdukça; deneyim değerlendirmesi
+  (sıra 3) belirler.
 - Çıkış: eval senaryoları (oyundayken seçmez, boştayken seçer); her etkinliğin doğrulanmış çıktısı var; sahte
   meşguliyet yok. Efor L.
 
@@ -191,7 +278,7 @@ Aşamanın tamamı:
 | Adım | İş | Bağımlılık | Çıkış |
 |---|---|---|---|
 | Y1 | Taksonomi + `provides`, salt okunur yerel yetenek haritası, çakışma denetimi | 3, D3 | harita raporu; çakışma testi |
-| Y2 | STAGING sandbox (venv + alt süreç + Job Object + arındırılmış ortam), test koşucusu, sürüm pin + geri alma, extensions git deposu — **kapalı bayrak arkasında geliştirilebilir** | 4, D3, B3 | sandbox kaçış testleri; geri alma provası |
+| Y2 | STAGING sandbox (venv + alt süreç + Job Object + arındırılmış ortam), test koşucusu, sürüm pin + geri alma, extensions git deposu — **kapalı bayrak arkasında geliştirilebilir** | B3, D3-asgari (çalışma klasörü) — Task Runner gerekmez (2026-11-18) | sandbox kaçış testleri; geri alma provası |
 | Y3 | Dış kaynak adaptörleri: MCP, CLI-Hub/CLI-Anything, PyPI, PowerShell, UIA/COM, HTTP API (+ gizli bilgi deposu) | Y2; **canlı kurulum: G-SEC + Eray onayı** | her adaptör türü için bir uçtan uca aday → etkin örneği |
 | Y4 | Lucy'nin kendi araçlarını üretmesi (`tool_synthesizer` → STAGING hattı, L4) | Y2, 8; **canlı: G-SEC** | üretilen araç yalnız testli + onaylı terfiyle etkin |
 
@@ -199,16 +286,117 @@ Aşamanın tamamı:
 - `core/router.py` gateway'e alınır; DeepSeek zorunluluğu ayara taşınır; istenirse Anthropic sağlayıcısı eklenir.
 - `tests/posture_contract_test.py` grep kontrolleri → davranış testleri (YOL_HARITASI Faz 1 kalanı).
 
-## Önerilen sıra (Eray son sözü söyler)
+## Önerilen sıra (Eray onayı, 2026-11-18 — nihai değerlendirme, Eray kararlarıyla güncel)
 
-1. Aşama 2.
-2. B1 + D1 + B3 — ucuz ve koruyucu; avatar ve kişisel veri şu an yedeksiz.
-3. Aşama 3, Aşama 4.
-4. D2/D3, Y1, Y2.
-5. Aşama 5 ve 6.
-6. G-SEC kapanınca: Aşama 7, Y3, Aşama 8, Aşama 9, Y4.
+**Değerlendirme özeti.** Tek gerçeklik omurgası (Posture · Activity · Affect · Presence · Rules → ConsciousnessSnapshot)
+doğru; yeniden yazım yok. İlk video yaşam döngüsünün parçalarının çoğu kodda VAR: YouTube bul/aç
+(`tools/youtube_fast.py`), medya tuşları (`media_control`), oynatma kanıtı (`core/activity/feeders/media.py`), ses dökümü
+(`tools/video.py start_listening`), `watching` türü + `origin=self` + duraklat/devam (`core/activity`), ne zaman uygun
+(`initiative`, `presence`), konuşma kapısı (`voice_gate`), nedenli duygu (`soul/affect`), pencereye oturma
+(`sit_on_window`), oturduğu pencereyi izleme (`body/ledge.py` takip), monitörler arası yürüme (`body/locomotion.py`),
+bellek + geri çağırma (`memory/knowledge.py`). Eksik olan altyapı değil, bunları bir yaşam döngüsünde birleştiren karar,
+ilgi ve deneyim katmanı. **Düzeltme:** önceki sırada Ekran Algısı v1 ve Tool Runtime ilk etkinliğin ön koşulu sayılmıştı —
+teknik bağımlılık yok; arkasına alındı. Özgürlük inceltmeleri Aşama 3'ten sıra 1'e çekildi.
 
-K izi araya serpiştirilir. Aşama 1 Eray'ın kararıyla ertelendi; G-SEC nedeniyle en geç Aşama 7'den önce açılmalıdır.
+**Teknik bağımlılık kontrolü (Eray kararı 3'ün sonucu):** Lucy'nin içeriği takip etmesi bugün sistem sesinin yazıya
+dökülmesine dayanır (loopback). Eray başka bir şey izlerken iki ses karışır ve Lucy'nin sesi Eray'ınkine çakışır. Bu yüzden
+"Eray boştayken" başlatma v1'de tam desteklenir; "Eray başka şey izlerken" başlatma Lucy'nin videosunu **sessiz** oynatıp
+içeriği **altyazı metninden** takip etmeyi gerektirir → v1.1 (sıra 4). Altyazı kaynağı v1.1'de denenir (videonun altyazı
+izi, R0 web okuma); olmazsa ekrandaki altyazıyı okuma Ekran Algısı'na (sıra 5) kalır. Altyazısı olmayan videoda dürüstlük
+kuralı geçerlidir (seçmez ya da takip edemediğini söyler).
+
+| # | İş | Teknik gerekçe / bağımlılık | Eray'ın gözlemleyeceği değişiklik (dijital yaşama katkı) |
+|---|---|---|---|
+| 0 | **Canlı test 3** + eşik düzeltmeleri + G-SEC kapanışı — *büyük kısmı yapıldı (2026-11-18); bulgular D1–D6 ile düzeltildi (`49844cd` D1, `97db34a` D2, `9a70b6c` D3, `6a011ea` D4, `9e5c15f` D5, `32c3d3f` D6); kalan: düzeltmelerin canlı kontrolü, 10 dk yokluk, "kalıcı olarak sil" ile "yapma" denemesi* | Yaşam döngüsü test edilmemiş Faz A–F'ye dayanıyor (varlık, oynatma kanıtı, duygu, kenar) | Dokunma, duygu, varlık, video algısı ve uygulama kapatma gerçekten doğru çalışır |
+| 1 | **Özgürlük dilimi** (ADR-036): `run_powershell` yalnız yıkıcı sınıflar onaylı; `start_background_task` onaysız; güvenilmez-kaynak kuralı yalnız dışa gönderme/silme/çalıştırılabilir-otomatik başlatma/zamanlanmış görev için; + **pano kaldırma**; + ADR-015 belge düzeltmesi | Faz E dosyaları canlıda doğrulandıktan sonra tek seferde; ~yarım gün | Gündelik isteklerde onay soruları neredeyse biter; Lucy bilgisayarı serbestçe kullanır |
+| 2 | **★ Yaşam Döngüsü v1 — ilk otonom etkinlik** (aşağıdaki bölüm; ADR-037): kendi geliştirdiği ilgi alanları, Eray boştayken başlatma, ikinci monitör önceliği, etkinlik penceresini takip + taşınınca yeniden yerleşme | Yalnız 0'a dayanır (pencere taşınınca yeniden yerleşme kilitli `_tick_sitting`'e dokunur → Açık karar 21) | Lucy ilk kez kendi seçtiği bir videoyu gerçekten izler, anlar, hisseder, uygun anda paylaşır, hatırlar; pencere nereye giderse oraya gidip oturur |
+| 3 | **Deneyim değerlendirmesi** — yeni altyapı YOK | 2 | Lucy birkaç gün kendi etkinliğini yaşar; deneyim kayıtları + güven düzeyleri + canlılık metrikleri + Eray'ın gözlemleri → eksik listesi. 4–14 bu bulgularla yeniden süzülür |
+| 4 | **Yaşam Döngüsü v1.1 — bağlılık ve birlikte izleme**: Eray başka şey izlerken sessiz + altyazıyla izleme; favoriler / dizi takibi (kaldığı yer); gerçekten çok merak ettiğinde birlikte izleme teklifi ya da Eray'dan açmasını isteme (nadir, gerçek ilgiden, reddedilince ısrar yok) | 2 (ilgi modeli + deneyim kayıtları), 3 (gerçek davranış verisi) | Lucy'nin favorileri oluşur; "şu dizinin devamını çok merak ediyorum, birlikte izler miyiz?" gibi kendi isteğinden doğan anlar |
+| 5 | **Ekran Algısı v1** (ADR-034) | 1'deki daraltma olmadan her ekran okuması onay doğururdu | Lucy ekranda ne yazdığını okur; okuma/araştırma etkinliklerinin gözü; altyazıyı ekrandan okuma yedeği |
+| 6 | **İkinci etkinlik:** kendi ilgisini araştırıp keşfini paylaşma (Agenda'ya ikinci üretici) | 2 (Agenda, ilgi modeli), 5 (okuma) | İlgi alanları derinleşir; "bugün şunu öğrendim" |
+| 7 | **B3 veri yedeği** (+ D1 asgari yol otoritesi) | Y2 ve bellek değişikliğinin ön koşulu; özgürlüğün güvencesi | Bir şey ters giderse Lucy'nin belleği, duygusu, ilgileri ve ilişkisi geri gelir |
+| 8 | **Y2 izole kod ortamı (hafif)** — `agents.code_synthesis` kapalılığının yerine | 7 + asgari çalışma klasörü (Task Runner gerekmez) | Lucy kendi betiklerini/araçlarını yazıp onaysız dener |
+| 9 | **Aşama 3 Tool Runtime** (kayıt, tipli sonuç, doğrulayıcılar, Opera mekanizması ADR-014) | İki etkinlik + kod ortamı varken soyutlama gerçek ihtiyaca oturur | "Yaptım" dediği her şey doğrulanır; yeni yetenek eklemek kolaylaşır |
+| 10 | **Aşama 6 bellek**: deneyim + ilişki + ortak anılar (K4; favoriler ve birlikte izlenenler buraya bağlanır), depolama kararı | 7 (yedek), 2/4/6 (gerçek deneyim verisi) | "Geçen hafta birlikte izlediğimiz…" — süreklilik ve ortak geçmiş |
+| 11 | **Beden derinliği**: monitörler/pencereler arası doğal geçiş animasyonları, katalog JS adımı, Body Director, ekrana/videoya dönme, görev çubuğu, tepki projesi (5e) | 2'nin beden ihtiyaçları netleşmiş olur | Ne yaptığı ile nasıl durduğu tam örtüşür; yer değiştirmesi canlı görünür |
+| 12 | **Karakter**: K3 şaka defteri (gülme kalibrasyonu sonrası), K5 özel iç ses/benlik | 10 (bellek kanalı) | Ortak şakalar, kendine ait iç dünya |
+| 13 | **Aşama 4 Task Runner** + `brain.py` / `run_voice_mode` ayrıştırma | Uzun çok adımlı etkinlik ihtiyacı doğunca | Yarıda kalan uzun işler sürer |
+| 14 | Aşama 8 beceri öğrenme, Y3/Y4, Aşama 9, ADR-020 süreç ayrımı | 8, 9, 13 | Deneyimini beceriye çevirir, kendini kontrollü geliştirir |
+
+**4–14 geçicidir:** 3'teki deneyim değerlendirmesi sırayı değiştirebilir; "teknik gerekçe" sütunundaki bağımlılıklar
+korunur, bağımlılık olmadan aşama atlanmaz. Her an yapılabilir (kritik yolu etkilemez): gülme kalibrasyonu (Eray,
+`python -m tools.laugh_probe`), B2 GitHub (Eray), Aşama 2b kopyaları bir etkinliği bozduğu an küçük dilim.
+
+### İlk otonom etkinlik için ne zorunlu, ne sonra
+
+| Aşama | İlk etkinlik için | Neden | Ne zaman gerçekten gerekli |
+|---|---|---|---|
+| Canlı test 3 / G-SEC | **Zorunlu** | Döngünün her adımı test edilmemiş Faz A–F'ye dayanıyor; G-SEC'in kalan tek ölçütü burada | — |
+| Yaşam Döngüsü v1 parçaları (Agenda, ilgi modeli, düşünme, deneyim kaydı, yeniden yerleşme) | **Zorunlu** | Kodda yok, başka aşama sağlamıyor | — |
+| Özgürlük dilimi + pano | Bloke etmez (öncesinde yapılır, küçük) | Aynı dosyalar, tek test | Gündelik deneyim hemen |
+| Sessiz + altyazıyla izleme (Eray başka şey izlerken) | Sonra (v1.1) | Sistem sesi karışır; v1 Eray boştayken başlar | Eray'la aynı anda izleme |
+| Ekran Algısı v1 | Sonra | Video için başlık + ses dökümü + oynatma kanıtı yeter | Okuma/araştırma, altyazı yedeği, genel doğrulama |
+| Tool Runtime | Sonra | Döngü 3–4 araç kullanıyor; kanıtı media feeder veriyor | Araç sayısı ve etkinlik türü büyüyünce |
+| Task Runner | Sonra | İzleme yeniden başlatmada sürdürülmüyor (ADR-017 şart 4) | Uzun çok adımlı işler |
+| B3 tam yedek | Sonra | Deneyim ve ilgiler mevcut bellek arayüzüne yazılır, şema göçü yok | Y2 ve bellek depolama değişikliği öncesi |
+| Gelişmiş geçiş animasyonları, Body Director tam, katalog JS adımı | Sonra | v1'de mevcut yürüme + takip + yeniden oturma yeter | Doğal monitörler arası geçiş, ekrana dönme |
+| Aşama 2b kalan kopyalar | Sonra | Etkinliği bozduğu görülmedi | Bozduğu an |
+
+### Yaşam Döngüsü v1 — ilk otonom etkinlik (ADR-037)
+
+Bir video açma otomasyonu değil; mevcut otoritelerin üstünde bütünlüklü yaşam döngüsü. **Başarı = zincirin TAMAMI
+canlıda doğrulandı**; tek tek parçaların çalışması başarı sayılmaz.
+
+| Halka | Ne olur | Doğrulanacak kanıt |
+|---|---|---|
+| **İlgi** | Lucy ilk açılışta kendi kişiliğinden kendi meraklarını üretir (Eray belirlemez); her deneyimle ağırlıkları değişir, derinleşir; izlediklerinde geçen yeni konuları keşif adayı yapar; Eray veto listesi tutabilir | İlgi kaydı: konu, ağırlık, derinlik, kaynak (kendi keşfi / deneyim), son temas, veto |
+| **Seç** | İnisiyatifin üstünde hafif Agenda: ilgi modelinden aday (keşif + bildiği ilgiler dengesi); süzgeç: Eray boşta mı (v1), oyun/görüşme/odaklı iş asla, varlık, rica/kısıt ("Sus artık" yalnız konuşmayı ve paylaşmayı susturur, sessiz etkinliği değil — karar 7), kaçak döngü sınırı (saatte birkaç kendi etkinliği, aynı içerik tekrarı yok; maliyet tavanı yok — karar 4), saat | Agenda karar günlüğü (aday, süzgeç sonuçları, puan) + Activity kaydı `origin=self`, `goal`, `why` |
+| **Yap** | Opera'da Lucy'ye ait yeni pencere — ikinci monitör varsa orada (Eray'ın sekmelerine dokunmaz); Eray konuşur, dokunur ya da dikkatini Lucy'ye yöneltirse duraklatır, sonra devam; bitince yalnız kendi penceresini kapatır | Oynatma kanıtı (media feeder) + pencere kimliği ve monitörü; duraklat/devam olayları |
+| **Gözle ve anla** | Ses dökümü parçaları + başlık → izleme notları; kısa özet ve ana noktalar | **Kapsama** (izlenen sürenin ne kadarı yazıya döküldü) + **güven düzeyi** |
+| **Düşün** | Kişilik bağlamlı kendi düşüncesi (model katmanı, kimlik persona'da) | Her düşünce dökümdeki somut bir parçaya (zamanıyla) bağlı |
+| **Hisset** | `soul/affect`'e "deneyim" olayı (beğendi / sıkıldı / güldü / şaşırdı; nedeni içerikten) → yüz ifadesi ve ton | Duygu kaydında içerikten gelen neden |
+| **Paylaş** | Eray buradaysa ve bölünebilirse yalnız gerçek bir düşüncesini (hazır cümle yok, `voice_gate`); "ne izledin" sorusuna kayıttan cevap | Paylaşılan cümle ↔ düşünce kaydı; cevap ↔ deneyim kaydı tutarlı |
+| **Hatırla ve öğren** | Deneyim kaydı (başlık, özet, düşünceler, beğeni, güven, kapsama) mevcut bellek arayüzüne (paralel depo yok); ilgi ağırlığı ve derinliği güncellenir | Ertesi gün geri çağrılır; sonraki seçim değişir |
+| **Beden** | Etkinlik başlayınca video penceresinin üst kenarına gider ve oturur (`sit_on_window` + hedef pencere; gerekirse mevcut monitörler arası yürüme); pencereyi her monitörde izler; Eray pencereyi taşırsa yeni konumu algılar, oraya gider ve yeniden oturur (bugün büyük sıçramada düşüyor); ifade duygu otoritesinden; videoya bakar (bakış dosyası, karar 18 — çalışan bakış davranışı bozulmadan) | Duruş kaydı ↔ etkinlik kaydı; pencere taşıma sonrası yeniden oturma kaydı |
+
+- **Dürüstlük kuralı:** kapsama ya da güven düşükse (ses yoktu, yarıda kaldı, döküm başarısız) Lucy "izledim" demez; ne
+  kadarını takip ettiğini söyler. Deneyim kaydı güven düzeyini taşır; dökümde karşılığı olmayan içerik hakkında düşünce
+  üretilmez. Bu, ilke 11–12'nin (komut başarı kanıtı değildir; etkinlik yalnız kanıtla) deneyime uygulanmasıdır.
+- **Genişletilebilirlik:** Agenda = etkinlik türü başına aday üretici kaydı (`core/activity/registry.register_kind` ile
+  aynı desen); video ilk üreticidir. İkinci etkinlik (araştırma) yeni üretici + yeni tür ekler, Agenda çekirdeği
+  değişmez. Deneyim kaydı ve ilgi modeli türden bağımsızdır. İlgi kaydında "derinlik" alanı v1'de vardır (favori ve
+  bağlılığın v1.1'de yeniden tasarım gerektirmeden büyümesi için; ek altyapı değil, aynı kaydın bir alanı).
+- **Canlı kabul senaryosu:** Eray boştayken Lucy kendi merakından bir video seçer → ikinci monitörde (varsa) açar →
+  avatar o pencerenin kenarına gidip oturup izler → Eray pencereyi taşır, Lucy yeni yerine gidip yeniden oturur → Eray
+  dönüp "ne izledin?" deyince içerikten gerçek cevap → ertesi gün hatırlar → sonraki seçimi ve ilgileri değişir → Eray
+  konuşunca durur ve sonra devam eder → takip edemediği bir videoda bunu dürüstçe söyler.
+
+#### Yaşam Döngüsü v1 — uygulama dilimleri (her biri ayrı commit; bayrak `life.v1`)
+
+| Dilim | Dosyalar | Lucy'de görünen | Canlı test 3'ten önce yazılabilir mi? |
+|---|---|---|---|
+| L1 İlgi modeli | yeni `soul/interests.py`; kayıt mevcut bellek arayüzünde (`memory/knowledge.py`, tür `lucy_interest`) | Lucy'nin kendi ürettiği merak listesi oluşur (debugPanel'de görünür) | Evet — yeni dosya, çalışan sisteme dokunmaz |
+| L2 Etkinlik penceresi | yeni `tools/media_window.py`: Opera'da Lucy'ye ait yeni pencere, pencere kimliği, ikinci monitöre yerleştirme, yalnız kendi penceresini kapatma; mevcut `tools/youtube_fast.py` arama | Videosu kendi penceresinde, ikinci monitörde | Evet |
+| L3 İzleme notları | yeni `perception/watch_notes.py`: `tools/video.py` dinleme oturumunun döküm parçaları, kapsama, güven | Ne kadarını takip ettiği ölçülür | Evet |
+| L4 Düşünme | yeni `core/mind/reflection.py`: model katmanı + persona; her düşünce bir döküm parçasına bağlı | Kendi düşünceleri oluşur | Evet |
+| L5 Deneyim + öğrenme | yeni `memory/experiences.py` (mevcut bellek arayüzü, tür `lucy_experience`) + ilgi ağırlığı/derinliği güncellemesi | Hatırlar, ilgileri değişir | Evet |
+| L6 Agenda + bağlama | yeni `core/mind/agenda.py`; dokunulan `core/mind/initiative.py` (tick kancası), `soul/affect` ("deneyim" olayı), konuşma kapısında paylaşma niyeti, bilinç bloğu, duraklat/devam | Kendi başına seçer, hisseder, uygun anda paylaşır, Eray konuşunca durup devam eder | Hayır — test edilmemiş Faz B/C/D dosyaları |
+| L7 Beden | dokunulan `body/bridge.py` (hedef pencereye otur), `body/ledge.py _tick_sitting` (etkinlik penceresi taşınınca yeniden yerleşme — karar 21), `frontend/js/vrm/gazeController.js` (videoya bakış — karar 18) | Pencereye gider, oturur, videoya bakar; pencere taşınınca peşinden gider | Hayır — Faz A/F dosyaları; kilit grupları A/B kuralıyla |
+| L8 Canlı kabul | — | Kabul senaryosunun tamamı | Canlı test 3 ve L1–L7 sonrası |
+
+Eray'ın kuralı "canlı test 3 bitmeden kod yok"tur; L1–L5'in (yalnız yeni dosyalar, kapalı bayrak, birim testli) canlı
+testi beklerken yazılması için Eray'ın açık onayı gerekir.
+
+### Yaşam Döngüsü v1.1 — bağlılık ve birlikte izleme (sıra 4)
+- **Eray başka şey izlerken:** Lucy'nin videosu sessiz; içerik altyazı metninden takip edilir (yukarıdaki teknik not).
+- **Favoriler ve takip:** ilgi kaydındaki derinlik yükseldiğinde konu/dizi/karakter "favori" olur; kaldığı yer hatırlanır.
+- **Birlikte izleme isteği:** yalnız gerçekten yüksek merak ve bağlılıktan doğar; Eray müsait ve bölünebilirken söylenir;
+  sıklık sınırı ve reddedilme hafızası vardır (ısrar ve kalıp yok). Lucy Eray'dan açmasını isteyebilir; Eray uygunsa ve
+  ikinci monitör varsa Lucy kendi ekranında izler.
+- **İlişkiye dönüşme:** birlikte izlenenler ve favoriler deneyim kaydına "ortak" işaretiyle yazılır; Aşama 6'da ortak
+  anılara (K4) bağlanır.
+
+**Ertelenen:** B2 GitHub (Eray açınca), K6 gecikme (first_audio p50 3.9 sn bugün kabul edilebilir).
 
 ## Her adımın sonunda
 - `python tests/run_all.py` + `python tools/lint.py` yeşil; ilgiliyse `python -m tools.eval` ve

@@ -251,15 +251,18 @@ manifest/adaptör gerektirir.
 | ★ Yedek / geri yükleme | §8 | — | 026 |
 | LLM Gateway | Amaç başına zincir; tek yol olmalı (router dahil); DeepSeek zorunluluğu ayara | `core/llm_gateway.py` | 011 |
 
-### 5.2 Risk katmanları ve izin profilleri (Planlı; ADR-015, 018)
+### 5.2 Risk katmanları ve izin profilleri (Planlı; ADR-015, 018, **036 orantılı güvenlik**)
 
 | Katman | Örnek | Kullanıcı isteği | Lucy'nin kendi işi (otonom) | Arka plan |
 |---|---|---|---|---|
 | R0 okuma | ekran, sayfa okuma, web arama, dosya okuma | serbest | serbest | serbest |
-| R1 geri alınabilir yerel | sekme açma, medya oynatma, pencere odaklama | serbest | izleme/araştırma için serbest (Eray kararı); diğerleri onay | onay |
-| R2 yıkıcı / sistem | dosya yazma/silme, kurulum, süreç öldürme, ayar değişikliği | mevcut kapılar + onay | onay | onay |
+| R1 geri alınabilir yerel | sekme/uygulama açma-kapama, medya, pencere odaklama, Lucy'nin kendi alanına yazma, kullanıcı dosyasına **journal'lı (undo'lu)** yazma, yıkıcı olmayan yerel komut | serbest | **serbest + günlüklü** (ADR-036) | serbest + günlüklü |
+| R2 yıkıcı / sistem | silme, geri alınamaz üzerine yazma, kurulum, zorla süreç öldürme, sistem/güvenlik ayarı, kayıt defteri | onay | onay | onay |
 | R3 dış iletişim / yayın | mesaj, e-posta, gönderi | onay | onay | onay |
 | R4 finans / hesap | ödeme, hesap ayarı | açık onay | **asla** | **asla** |
+
+Kod çalıştırma: Lucy'nin yazdığı kod STAGING sandbox'ında (Y2) onaysız ama izole çalışır; sandbox dışına etki R2
+kuralına tabidir. Sandbox hazır olana kadar onaysız kod sentezi kapalıdır (`agents.code_synthesis`, geçici).
 
 - **Yetenek ≠ izin:** Eray kararıyla Lucy bilgisayarın her şeyini kullanabilir ve görebilir (ADR-014); izinler
   bu tabloya göre katmanlıdır.
@@ -528,9 +531,13 @@ Yeni ilkeler (2026-11-18):
 18. **Lucy'nin ürettiği kod CORE'a doğrudan girmez.** STAGING → test → onay → EXTENSIONS (ya da L4 worktree).
 19. **Veri göçünden önce doğrulanmış yedek.** Göç öncesi ve sonrası geri yükleme provası.
 20. **Gerekçeli ADR olmadan çalışan depo birleştirilmez/bölünmez.**
-16. **Algı kanıtla kabul edilir.** Dokunma gibi algılar duyguya ancak kanıt kaynağıyla (masaüstü kabuğu) çapraz
+21. **Algı kanıtla kabul edilir.** Dokunma gibi algılar duyguya ancak kanıt kaynağıyla (masaüstü kabuğu) çapraz
     doğrulanınca girer; frontend yalnız önerir (ADR-033). Duygu nedensiz yazılmaz; her etkinin Türkçe nedeni kayıtlıdır
     (ADR-031).
+22. **Orantılı güvenlik — maksimum özgürlük (ADR-036).** Koruma yalnız somut tehdide (T1–T5) karşı ve
+    maliyeti yazılı gerekçeyle eklenir; tercih sırası geri alınabilirlik → arka plan kontrolü → bildirim →
+    onay → yasak. Geri alınabilir yerel işlerde Lucy serbesttir; geri döndürülemez, dışa giden, satın alma ve
+    ciddi sistem değişikliği onaylıdır; R4 otonom asla.
 
 ## 11. Bilinen sınırlar ve açık riskler (özet)
 
