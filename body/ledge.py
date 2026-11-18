@@ -136,6 +136,8 @@ class LedgeMixin:
                 _ledge_log(f"reject reason=posture_gate title={ledge.title!r}", level="warning")
                 return False
             self._record_pose_safe("ledge_sitting")
+            from perception import touch_gate
+            touch_gate.note_settle()
             self._js("window.__lucy && window.__lucy.setMotion && window.__lucy.setMotion(0,0)")
             try:
                 from core import self_state

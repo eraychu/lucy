@@ -11,6 +11,11 @@ from body import pet_physics as pp
 from core.jarvis_log import swallowed as _swallowed
 
 
+def _gate():
+    from perception import touch_gate
+    return touch_gate
+
+
 class TouchMixin:
     """DesktopPetWindow karışımı: dokunma/tutma: tıklama-sürükleme olayları, tutma bölgesi, dürtme, imleç."""
 
@@ -82,6 +87,7 @@ class TouchMixin:
         devam ediyor, fare durunca Lucy elden kayıp düşüyordu (canlı test 2026-11-18).
         """
         self._dragging = True
+        _gate().note_grab_start()
         if getattr(self, "_dropping", False):
             self._dropping = False
             self._drop_vx = 0.0
@@ -150,6 +156,7 @@ class TouchMixin:
                 self._last_drag_pt = None
                 self._press_t = 0.0
                 if was_drag:
+                    _gate().note_grab_end()
                     self._start_drop()
                 elif press_pt is not None and 0.0 < held_ms <= 0.30:
                     # Hızlı tek tıklama → poke (bölge raycast ile belirlenir).

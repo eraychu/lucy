@@ -13,7 +13,7 @@ import { clientLog } from '../systemLog.js';
  * Raycast 70 ms throttle + yalnızca imleç hareket ettiğinde çalışır; kare
  * başına ek raycast maliyeti yoktur (60 FPS hedefi).
  */
-const HEAD_REGIONS = new Set(['head', 'ear', 'cheek']);
+const HEAD_REGIONS = new Set(['head', 'ear', 'cheek', 'face']);
 const HEADPAT_TRAVEL = 0.12;   // NDC toplam yatay yol
 const HEADPAT_IDLE = 0.50;     // s hareket durunca bitiş
 const QUICK_POKE_MS = 290;
@@ -38,13 +38,17 @@ const MOOD_HAPPY_POOL = [
 const PET_CLIP_COOLDOWN_MS = 6000;
 
 export class InteractionController {
-  constructor({ vrm, nodes, behavior, hitTest, getState, getHeld, setEmotion, playClip, playUpperBodyClip, getPosture, reportState, isBusy }) {
+  constructor({ vrm, nodes, behavior, hitTest, getState, getHeld, getGrabbed, setEmotion, playClip, playUpperBodyClip, getPosture, reportState, isBusy }) {
     this.vrm = vrm;
     this.nodes = nodes;
     this.behavior = behavior;
     this.hitTest = hitTest || (() => null);
     this.getCharState = getState || (() => 'idle');
     this.getHeld = getHeld || (() => false);
+    // Sallama yalnız GERÇEKTEN elde tutulurken (düşerken değil) sayılır.
+    this.getGrabbed = getGrabbed || this.getHeld;
+    this._grabbedSince = 0;
+    this._flips = [];
     this.setEmotion = setEmotion || (() => {});
     this.playClip = playClip || null;
     this.playUpperBodyClip = playUpperBodyClip || null;
@@ -156,13 +160,21 @@ export class InteractionController {
     this._motion.ay = Number(ay) || 0;
     this._motion.energy = Number(energy) || 0;
     const now = performance.now();
-    if (!this.getHeld()) return;
+    // Tutma başlangıcındaki tek hız sıçraması (0 → sürükleme hızı) ve düşüş/iniş sallama DEĞİLDİR
+    // (canlı test 2026-11-18: her tutuş "harsh shake" sayılıyordu). Şart: gerçekten tutuluyor,
+    // ilk 400 ms geçti, 1.2 sn içinde en az 3 hızlı yön değişimi.
+    if (!this.getGrabbed()) { this._grabbedSince = 0; this._flips.length = 0; return; }
+    if (!this._grabbedSince) this._grabbedSince = now;
     const a = Math.hypot(this._motion.ax, this._motion.ay);
     const flip = Math.sign(this._motion.vx) !== 0 && Math.sign(this._prevVx) !== 0
       && Math.sign(this._motion.vx) !== Math.sign(this._prevVx);
     this._prevVx = this._motion.vx;
-    if (now - this._lastShakeAt > 1100 && (a > 4200 || (flip && Math.abs(this._motion.vx) > 1200))) {
+    if (now - this._grabbedSince < 400) return;
+    if (flip && Math.abs(this._motion.vx) > 600) this._flips.push(now);
+    while (this._flips.length && now - this._flips[0] > 1200) this._flips.shift();
+    if (now - this._lastShakeAt > 1100 && this._flips.length >= 3) {
       this._lastShakeAt = now;
+      this._flips.length = 0;
       this.shakes++;
       const add = clamp(0.05 + a / 60000, 0.05, 0.16);
       this.annoyance = clamp(this.annoyance + add, 0, 1);

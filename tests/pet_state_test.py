@@ -82,7 +82,9 @@ def main() -> int:
         snip = self_state.snippet()
         # Röntgen Adım 3a: ruh hali TEK kaynaktan (soul/mood, bilinç bloğu); burada yazılmaz.
         check("snippet: ruh hali yazmaz", "affection=" not in snip and "annoyance=" not in snip, snip[:80])
-        check("snippet: fiziksel hafıza", "headpat=" in snip and "poke=" in snip)
+        # ADR-033: ömür boyu sayaç / ham dict yerine taze temas Türkçe ve yaşıyla.
+        check("snippet: taze temas Türkçe", "okşama" in snip and "headpat=" not in snip and "{'kind'" not in snip,
+              snip[:300])
 
         # 5) Ledge yazımı / temizliği
         client.post("/api/character-state", json={
@@ -90,7 +92,10 @@ def main() -> int:
         })
         d = client.get("/api/character-state").json()
         check("ledge yazıldı", (d.get("ledge") or {}).get("title") == "Visual Studio Code", f"{d.get('ledge')}")
-        check("snippet: ledge", "Visual Studio Code" in self_state.snippet())
+        check("snippet: ayaktayken eski ledge yazılmaz", "Visual Studio Code" not in self_state.snippet())
+        from unittest.mock import patch as _patch
+        with _patch.object(self_state, "_posture_now", lambda _d: "ledge_sitting"):
+            check("snippet: otururken ledge", "Visual Studio Code" in self_state.snippet())
         client.post("/api/character-state", json={"ledge": {"title": ""}})
         d = client.get("/api/character-state").json()
         check("ledge temizlendi", (d.get("ledge") or {}).get("title") == "", f"{d.get('ledge')}")

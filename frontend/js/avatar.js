@@ -315,6 +315,7 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
       hitTest: (x, y) => hitTest(x, y),
       getState: () => input.state,
       getHeld: () => !!(physicsStates && physicsStates.isHeld),
+      getGrabbed: () => !!(physicsStates && physicsStates.pose === 'grabbed'),
       setEmotion: (e, ms) => {
         input.emotion = e || 'neutral';
         emoUntil = Date.now() + (Number(ms) || 2000);
@@ -636,17 +637,37 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
     const box = modelBounds();
     const rel = box ? (hits[0].point.y - box.min.y) / Math.max(0.001, box.max.y - box.min.y) : 0.5;
     let region = hits[0].object.userData.region || 'chest';
-    // Kafa küresinin üst bandı kulak, alt bandı yanak.
+    // Kafa bölgesi KÜRENİN KENDİ koordinatından (eskiden tüm model kutusuna göre `rel` kullanılıyordu;
+    // kutu dinlenme pozunda önbelleklendiği için oturunca kafanın tamamı "cheek" çıkıyordu → yüz
+    // okşanınca "yanağım" saçmalığı, canlı test 2026-11-18). Üst yarı = baş, yan üst = kulak,
+    // alt yan = yanak, alt orta = yüz.
     if (region === 'head') {
-      if (rel > 0.90 && Math.abs(ndc.x) > 0.045) region = 'ear';
-      else if (rel < 0.80) region = 'cheek';
+      const m = hits[0].object;
+      const r = Math.max(0.001, m.scale.x);
+      const ly = (hits[0].point.y - m.position.y) / r;
+      const lx = Math.abs(hits[0].point.x - m.position.x) / r;
+      if (ly > 0.15) region = (lx > 0.62 ? 'ear' : 'head');
+      else if (lx > 0.45) region = 'cheek';
+      else region = 'face';
     }
     return { region, rel: +rel.toFixed(3), ny: +ndc.y.toFixed(3) };
   }
   apiHitTest = hitTest;
 
+  // Sürükleme sonrası bırakma da tarayıcıda `click` üretir (pencere imleçle birlikte taşındığı için
+  // sayfa koordinatı değişmez) → hayalet "poke". Ekran koordinatı ve süreyle ayırt edilir.
+  let clickDown = null;
+  renderer.domElement.addEventListener('pointerdown', (e) => {
+    clickDown = { sx: e.screenX, sy: e.screenY, t: performance.now() };
+  });
   renderer.domElement.addEventListener('click', (e) => {
     if (!vrm) return;
+    const d = clickDown;
+    clickDown = null;
+    if (!d) return;
+    if (Math.abs(e.screenX - d.sx) + Math.abs(e.screenY - d.sy) > 6) return;   // sürüklendi
+    if (performance.now() - d.t > 300) return;                               // uzun basış = tutma
+    if (physicsStates && physicsStates.isHeld) return;
     const rect = renderer.domElement.getBoundingClientRect();
     const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
     const ny = -((e.clientY - rect.top) / rect.height) * 2 + 1;

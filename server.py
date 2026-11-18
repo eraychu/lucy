@@ -244,6 +244,15 @@ async def api_character_state(request: Request):
         return {"status": "ignored"}
     try:
         from core import self_state
+        ph0 = data.get("physical")
+        if isinstance(ph0, dict) and str(ph0.get("kind") or "").lower() in ("headpat", "poke", "shake", "harsh_shake"):
+            # Kanıt kapısı (ADR-033): kabuk tutmuyorken "sallama" vb. ne duyguya ne son-temas kaydına girer.
+            from perception import touch_gate
+            _ok, _why = touch_gate.check(str(ph0.get("kind")), str(ph0.get("region") or "?"))
+            if not _ok:
+                data = {k: v for k, v in data.items() if k != "physical"}
+                self_state.record_batch(data, flush_after=False)
+                return {"status": "rejected", "why": _why}
         # RAM'de anında mutasyon; disk yazımı debounced arka plan flusher'ında.
         self_state.record_batch(data, flush_after=False)
 
@@ -756,6 +765,9 @@ async def websocket_endpoint(ws: WebSocket):
                     break
             elif data.get("type") == "poke":
                 _phone_log.info(f"[AVATAR] poke: {data.get('region')}")
+                from perception import touch_gate
+                if not touch_gate.check("poke", str(data.get("region") or "?"))[0]:
+                    continue
                 await _emit_interaction("poke", str(data.get("region") or "?"), 0.6, "ws")
             elif data.get("type") == "action_done":
                 last_state["state"] = "idle"

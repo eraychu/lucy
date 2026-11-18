@@ -148,6 +148,8 @@ class DesktopPetWindow(GeometryMixin, BridgeMixin, TouchMixin, LocomotionMixin, 
 
         self._pressed = False
         self._dragging = False
+        from perception import touch_gate
+        touch_gate.shell_attached()   # dokunma kanıtı artık kabuktan (ADR-033)
         self._press_global = None
         self._drag_offset = None
 

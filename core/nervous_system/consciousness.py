@@ -14,6 +14,14 @@ from core.jarvis_log import swallowed as _swallowed
 
 from dataclasses import dataclass, field
 
+
+def _ledge_if_sitting(pose: str, raw: dict) -> str:
+    """Pencere kenarı yalnız duruş GERÇEKTEN ledge_sitting iken (eski kayıt saatlerce bayatlıyordu)."""
+    if str(pose or "") != "ledge_sitting":
+        return ""
+    return str((raw.get("ledge") or {}).get("title") or "")
+
+
 BLOCK_MAX = 2400  # prompt bloğu üst sınırı (karakter)
 
 
@@ -41,15 +49,13 @@ class ConsciousnessSnapshot:
     def prompt_block(self) -> str:
         """Sohbet sistem bağlamına eklenecek tek parça bilinç bloğu (max 2400 karakter)."""
         r = self.raw
-        phys = r.get("physical") or {}
-        ledge = r.get("ledge") or {}
         lines = [
             "## LUCY BİLİNÇ ANLIK GÖRÜNTÜSÜ (tek doğru kaynak)",
-            f"- Beden: duruş={self.pose} | duygu={r.get('emotion') or self.emotion_label} | "
-            f"headpat={phys.get('headpats', 0)} poke={phys.get('pokes', 0)} shake={phys.get('shakes', 0)}",
+            f"- Beden: duruş={self.pose} | yüz ifaden={r.get('emotion') or self.emotion_label}",
         ]
-        if ledge.get("title"):
-            lines.append(f"- Oturduğu pencere kenarı: {ledge.get('title')} (top={ledge.get('top')})")
+        ledge_title = _ledge_if_sitting(self.pose, r)
+        if ledge_title:
+            lines.append(f"- Şu an oturduğun pencere kenarı: {ledge_title}")
         if self.lucy_activity:
             from core import activity
 
@@ -114,20 +120,24 @@ class ConsciousnessSnapshot:
             "drop": "Eray seni bıraktı",
             "shake": "Eray seni tutup sarstı",
             "harsh_shake": "Eray seni tutup sertçe sarstı",
-            "sit": "Bir pencerenin üst kenarına oturdun",
+            "sit": "Bir pencerenin üst kenarına oturdun (kimse seni sallamıyor; yalnız oturma anı)",
             "spontaneous": "Ortamda kendi kendine bir an",
             "action": "Bir beden hareketi yaptın",
         }.get(str(kind or "").lower(), str(kind or "temas"))
-        phys = r.get("physical") or {}
-        state_line = (
-            f"duruş={self.pose} | son temas={phys.get('last') or '-'} | "
-            f"yakınlık={self.affection} | sinir={self.annoyance} | ruh hali={r.get('mood')}"
-        )
-        ledge = r.get("ledge") or {}
-        if ledge.get("title"):
-            state_line += f" | oturduğu pencere={ledge.get('title')}"
+        from core import self_state
+
+        # Frontend'in yerel yakınlık/sinir kopyası ve ham "son temas" dict'i artık girmez (ADR-033);
+        # duygu yalnız mood_line'dan (tek otorite) gelir.
+        contacts = self_state.recent_contacts_tr()
+        state_line = f"duruş={self.pose} | son 2 dk temaslar: {contacts or 'yok'}"
+        ledge_title = _ledge_if_sitting(self.pose, r)
+        if ledge_title:
+            state_line += f" | oturduğun pencere={ledge_title}"
+        reg = self_state.REGION_TR.get(str(region or "").lower(), "")
+        inten = float(intensity or 0.5)
+        strength = "hafif" if inten < 0.4 else ("sert" if inten > 0.75 else "orta")
         user = (
-            f"Olay: {event_tr} | bölge: {region or '-'} | yoğunluk: {float(intensity or 0.5):.2f}\n"
+            f"Olay (ŞU AN, kanıtlı): {event_tr}{' | bölge: ' + reg if reg else ''} | şiddet: {strength}\n"
             f"{self.mood_line or ''}\n"
             f"Şu anki gerçek durumun: {state_line}\n"
             f"Son 10 cümlen (bunları ASLA tekrar etme): {recent}\n"

@@ -160,6 +160,8 @@ class LocomotionMixin:
                 self._js("window.__lucy && window.__lucy.setLanding && "
                          f"window.__lucy.setLanding({impact:.0f})")
                 self._set_pose("landing")
+                from perception import touch_gate
+                touch_gate.note_settle()
                 self._bump()
                 self._record_pose_safe("landing")
                 # İniş darbesi: kumaş aşağı savrulur (vy pozitif → sözde kuvvet aşağı).

@@ -48,7 +48,8 @@ def test_single_source():
     check(snap.annoyance > 0.5, f"sinir mood'dan türetilir: {snap.annoyance}")
     check(abs(snap.affection - mood.status()["affinity"]) < 0.01, "yakınlık = mood affinity")
     _s, user = snap.inner_voice_context("poke")
-    check("sinir=" in user and "affection=0.9" not in user, "iç ses eski alanları görmez")
+    # ADR-033: iç ses sayısal yakınlık/sinir görmez; duygu yalnız mood_line'dan (tek otorite).
+    check("sinir=" not in user and "affection=0.9" not in user, "iç ses eski alanları görmez")
 
     import core.self_state as SS
     snip = SS.snippet()

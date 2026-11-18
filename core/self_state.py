@@ -444,6 +444,46 @@ def _posture_now(d: dict) -> str:
         return str(d.get("pose") or "standing")
 
 
+# ---- Temasın prompt dili (ADR-033 hijyeni) ----
+REGION_TR = {"head": "baş", "ear": "kulak", "cheek": "yanak", "face": "yüz", "chest": "göğüs",
+             "shoulder": "omuz", "waist": "bel", "legs": "bacaklar", "body": "beden", "ledge": "pencere kenarı"}
+KIND_TR = {"headpat": "okşama", "poke": "dürtme", "shake": "sarsma", "harsh_shake": "sert sarsma",
+           "grab": "elle tutup kaldırma", "drop": "bırakma", "sit": "pencere kenarına oturma"}
+CONTACT_MAX_AGE_SEC = 120
+
+
+def _age_tr(sec: float) -> str:
+    sec = max(0, int(sec))
+    return f"{sec} sn önce" if sec < 90 else f"{sec // 60} dk önce"
+
+
+def recent_contacts_tr(max_age_sec: float = CONTACT_MAX_AGE_SEC, n: int = 4, now_ms: int | None = None) -> str:
+    """Son TAZE temaslar Türkçe ve yaşıyla: "dürtme → göğüs (40 sn önce)". Yoksa ""."""
+    now = _now_ms() if now_ms is None else int(now_ms)
+    out = []
+    for c in (get().get("last_contacts") or [])[::-1]:
+        try:
+            age = (now - int(c.get("ts_ms") or 0)) / 1000.0
+        except (TypeError, ValueError):
+            continue
+        kind = KIND_TR.get(str(c.get("kind") or "").lower())
+        if not kind or age < 0 or age > max_age_sec:
+            continue
+        reg = REGION_TR.get(str(c.get("region") or "").lower(), "")
+        out.append(f"{kind}{' → ' + reg if reg else ''} ({_age_tr(age)})")
+        if len(out) >= n:
+            break
+    return "; ".join(out)
+
+
+def ledge_title_if_sitting(d: dict | None = None) -> str:
+    """Oturduğu pencere ancak duruş GERÇEKTEN ledge_sitting iken (eski kayıt "hâlâ kenardayım" dedirtiyordu)."""
+    d = get() if d is None else d
+    if _posture_now(d) != "ledge_sitting":
+        return ""
+    return str((d.get("ledge") or {}).get("title") or "")
+
+
 def snippet() -> str:
     """Prompt'a eklenecek gerçek-durum bloğu (kesin dürüstlük kuralıyla)."""
     d = get()
@@ -452,18 +492,17 @@ def snippet() -> str:
     act_txt = "; ".join(f"{a.get('action')}@{a.get('ts', '')}" for a in acts[-5:]) or "yok"
     task_txt = "; ".join(f"{t.get('task')}@{t.get('ts', '')}" for t in tasks[-5:]) or "yok"
     pos = d.get("position") or {}
-    phys = d.get("physical") or {}
-    led = d.get("ledge") or {}
+    led_title = ledge_title_if_sitting(d)
+    contacts = recent_contacts_tr()
+    # Ham dict, İngilizce bölge adı ve ömür boyu sayaçlar prompta girmez (ADR-033 hijyeni; "pokenin
+    # anlamı ne" ve saatler sonra "hâlâ sallanıyor" bunlardan geliyordu).
     return (
         "## BEDEN VE EYLEM KAYDIN (character_state.json — beden/eylem için doğru kaynak; ruh halin yukarıda)\n"
-        f"- beden/durum: state={d.get('state')} | yüz ifaden={d.get('emotion')} | animasyon={d.get('animation')} | rüzgar={d.get('wind')}\n"
-        f"- fiziksel hafıza: headpat={phys.get('headpats', 0)}, poke={phys.get('pokes', 0)}, shake={phys.get('shakes', 0)}"
-        + (f" | son: {phys.get('last')}" if phys.get("last") else "") + "\n"
+        f"- beden/durum: state={d.get('state')} | yüz ifaden={d.get('emotion')} | animasyon={d.get('animation')}\n"
         f"- konum: x={pos.get('x', 0)}, y={pos.get('y', 0)}, z={pos.get('z', 0)}\n"
-        f"- duruş: {_posture_now(d)} | ekran: x={(d.get('screen') or {}).get('x', 0)}, y={(d.get('screen') or {}).get('y', 0)}\n"
-        + (f"- oturduğu pencere kenarı: {led.get('title')} (top={led.get('top')})\n" if led.get("title") else "")
-        + "- son fiziksel temaslar: "
-        + ("; ".join(f"{c.get('kind')}:{c.get('region')}@{c.get('ts_ms', '')}" for c in (d.get('last_contacts') or [])[-4:]) or "yok") + "\n"
+        f"- duruş: {_posture_now(d)}\n"
+        + (f"- şu an oturduğun pencere kenarı: {led_title}\n" if led_title else "")
+        + f"- son 2 dakikadaki fiziksel temaslar: {contacts or 'yok (şu an kimse sana dokunmuyor)'}\n"
         f"- son GERÇEK eylemler: {act_txt}\n"
         f"- tamamlanan GERÇEK işler: {task_txt}\n"
         "KESİN KURAL: Yalnızca yukarıda GERÇEKTEN kayıtlı eylemleri ve durumları sahiplen. "

@@ -47,7 +47,13 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--url", default="http://127.0.0.1:8765/")
     ap.add_argument("--timeout", type=float, default=90.0)
+    ap.add_argument("--live", action="store_true",
+                    help="çalışan Lucy'ye bağlan (sahte tutma/sallama olayları canlı duyguya yazılır!)")
     args = ap.parse_args()
+    if ":8765" in args.url and not args.live:
+        # 2026-11-18: bu test canlı sunucuya bağlanıp sahte "sallama" bastı → Lucy otururken kızdı.
+        print("pet_visual_test canlı Lucy'ye ancak --live ile bağlanır (olaylar gerçek duyguya yazılır).")
+        return 2
 
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)

@@ -64,7 +64,7 @@ def run_one(path: Path, timeout: int) -> dict:
     env.setdefault("JARVIS_ACTIVITY_FILE", str(Path(tempfile.mkdtemp(prefix="jarvis_test_")) / "activity.json"))
     try:
         proc = subprocess.run(
-            [sys.executable, str(path)],
+            [sys.executable, str(path)] + (["--live"] if path.stem in LIVE_TESTS else []),
             cwd=str(ROOT),
             capture_output=True,
             text=True,
@@ -101,6 +101,8 @@ def main() -> int:
     ap.add_argument("--quick", action="store_true", help="yalnız hızlı çekirdek testler (QUICK_TESTS)")
     ap.add_argument("--skip", action="append", default=[], help="atlanacak test adı")
     ap.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT)
+    ap.add_argument("--live", action="store_true",
+                    help="canlı Lucy'ye bağlanan testleri de koş (sahte tutma/sallama olayları gerçek duyguya yazılır)")
     ap.add_argument("--save", default="", help="sonucu markdown olarak kaydet")
     ap.add_argument("-v", "--verbose", action="store_true", help="geçen testlerin çıktısını da göster")
     args = ap.parse_args()
@@ -112,13 +114,15 @@ def main() -> int:
         files = [p for p in files if p.stem in QUICK_TESTS]
     files = [p for p in files if p.stem not in set(args.skip)]
 
-    live = _server_up()
+    # 2026-11-18: Lucy açıkken tam koşu pet_visual_test'i canlıya bağlayıp sahte "sallama" bastı → Lucy
+    # otururken kızdı. Artık yalnız açık --live ile.
+    live = bool(args.live) and _server_up()
     results = []
     for path in files:
         if path.stem in LIVE_TESTS and not live:
             results.append({"name": path.stem, "status": "SKIP", "code": None, "secs": 0.0,
-                            "tail": f"sunucu kapalı (127.0.0.1:{LIVE_PORT}); run_jarvis3d.py açıkken çalıştır"})
-            print(f"[SKIP]    {path.stem}  (sunucu kapalı)")
+                            "tail": "canlı test: run_jarvis3d.py açıkken --live ile çalıştır"})
+            print(f"[SKIP]    {path.stem}  (canlı; --live gerekir)")
             continue
         print(f"[....]    {path.stem}", end="\r", flush=True)
         r = run_one(path, args.timeout)
