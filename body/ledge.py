@@ -145,6 +145,12 @@ class LedgeMixin:
                 _swallowed()
             _ledge_log(f"sit hwnd={ledge.hwnd} title={ledge.title!r} top={ledge.top} "
                        f"pet=({nx},{ny}) drop={self._ledge_drop} tol={LEDGE_TOL}")
+            try:
+                # Oturma da bir beden olayı: kısa iç ses tepkisi (grab/drop ile aynı yol).
+                from server import emit_interaction_threadsafe
+                emit_interaction_threadsafe("sit", "ledge", 0.5, "pet")  # kendi içinde hata yutar
+            except ImportError:  # sunucusuz testler
+                _swallowed()
             self._report_screen()
             return True
         except Exception as exc:

@@ -97,6 +97,9 @@ class ConsciousnessSnapshot:
             "poke": "Eray seni dürttü",
             "grab": "Eray seni tuttu",
             "drop": "Eray seni bıraktı",
+            "shake": "Eray seni tutup sarstı",
+            "harsh_shake": "Eray seni tutup sertçe sarstı",
+            "sit": "Bir pencerenin üst kenarına oturdun",
             "spontaneous": "Ortamda kendi kendine bir an",
             "action": "Bir beden hareketi yaptın",
         }.get(str(kind or "").lower(), str(kind or "temas"))

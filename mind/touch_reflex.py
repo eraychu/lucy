@@ -25,9 +25,15 @@ _state = {
 
 
 def set_brain(brain) -> None:
-    """LLM bağlamı için brain örneğini kaydet."""
+    """LLM bağlamı için brain örneğini kaydet.
+
+    İç sesi `core.interaction_react` üretir; ona da bağlanır. (B.3 refaktöründe bu çağrı düşmüştü →
+    sesli modda dokunma/okşama/sallama tepkisi HİÇ üretilmiyordu; canlı test 2026-11-18.)
+    """
     with _LOCK:
         _state["brain"] = brain
+    from core import interaction_react
+    interaction_react.set_brain(brain)
 
 
 def set_busy_fns(busy_fn, user_busy_fn) -> None:
@@ -35,6 +41,8 @@ def set_busy_fns(busy_fn, user_busy_fn) -> None:
     with _LOCK:
         _state["busy_fn"] = busy_fn
         _state["user_busy_fn"] = user_busy_fn
+    from core import interaction_react
+    interaction_react.set_busy_fns(busy_fn, user_busy_fn)
 
 
 def _is_busy() -> bool:
