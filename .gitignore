@@ -24,6 +24,7 @@ data/mood.json
 data/usage.json
 data/pet_bone_probe.json
 data/*.tmp
+data/*.bak.json
 
 # Üretilen büyük meta veriler
 config/.code_state.json

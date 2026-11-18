@@ -162,6 +162,7 @@ def _tick(prev_thumb, last_frame_at: float):
         if callable(cb):
             cb(ev)
 
+    _feed_media(title)
     hook = _state.get("on_tick")
     if callable(hook):
         try:
@@ -169,6 +170,18 @@ def _tick(prev_thumb, last_frame_at: float):
         except Exception as exc:
             _log("warning", f"on_tick hatası: {type(exc).__name__}: {exc}")
     return thumb, last_frame_at
+
+
+def _feed_media(title: str) -> None:
+    """Video izleme kanıtı (core/activity/feeders/media): ses + medya penceresi → `watching`."""
+    rec = _state.get("recorder")
+    level = float(getattr(rec, "level", 0.0) or 0.0) if rec is not None else 0.0
+    try:
+        from core.activity.feeders import media
+
+        media.observe(level, title)
+    except Exception as exc:  # noqa: BLE001 — besleyici hatası yakalama döngüsünü durdurmasın; görünür kalsın
+        _log("warning", f"medya besleyici hatası: {type(exc).__name__}: {exc}")
 
 
 def _loop(stop: threading.Event) -> None:

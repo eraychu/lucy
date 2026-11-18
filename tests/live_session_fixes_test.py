@@ -35,7 +35,10 @@ def test_activity_classify() -> None:
     check("etkinlik: tam ekran sessiz = oyun", classify("Valorant", 0, 0.0, True, 1e9) == "oyun")
     check("etkinlik: uzun süre girdi yok = boşta", classify("Masaüstü", 400, 0.0, False, 1e9) == "boşta")
     check("etkinlik: VS Code = odaklı iş", classify("main.py - Visual Studio Code", 3, 0, False, 1e9) == "odaklı_iş")
-    check("etkinlik: az önce sohbet = lucy_ile", classify("YouTube", 0, 0.01, False, 20) == "lucy_ile")
+    # Faz D (2026-11-18): video SESLİ oynarken sohbet "izliyor"u ezmez (Lucy "sana bakıyorum" diyordu);
+    # medya sessizse sohbet önde.
+    check("etkinlik: sohbet + sesli video = izliyor", classify("YouTube", 0, 0.01, False, 20) == "izliyor")
+    check("etkinlik: az önce sohbet = lucy_ile", classify("YouTube", 0, 0.0, False, 20) == "lucy_ile")
 
 
 def test_initiative_rules() -> None:

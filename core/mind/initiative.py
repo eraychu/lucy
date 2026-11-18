@@ -169,8 +169,14 @@ def _audio_level() -> float:
 
 
 def classify(title: str, idle_sec: float, audio: float, fullscreen: bool, since_chat: float) -> str:
-    """Saf sınıflandırma (test edilebilir)."""
+    """Saf sınıflandırma (test edilebilir).
+
+    Medya penceresinde ses çalıyorsa "izliyor" son sohbetin ÖNÜNDEDİR (Eray video açıp Lucy'ye "ne
+    yapıyorsun?" dediğinde eskiden "lucy_ile" çıkıyordu → video görünmüyordu).
+    """
     if since_chat < CHAT_RECENT_SEC:
+        if ACTIVITY_PATTERNS[1][1].search(title) and audio >= AUDIO_ON:
+            return "izliyor"
         return "lucy_ile"
     for name, rx in ACTIVITY_PATTERNS[:1]:  # görüşme her şeyden önce
         if rx.search(title):
