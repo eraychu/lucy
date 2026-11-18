@@ -117,6 +117,85 @@ def restore_tool():
     check(tool_policy.advice("masaüstündeki api.txt'yi siler misin")["rule"] == "delete_file", "silme kuralı bozulmadı")
 
 
+class _Sched:
+    def __init__(self):
+        self.jobs = []
+
+    def list_jobs(self, limit=15):
+        return list(self.jobs)
+
+    def add_job(self, title, delay_seconds=0, kind="reminder", payload="", interval_sec=0, run_at=None):
+        self.jobs.append({"id": len(self.jobs) + 1, "title": title, "interval_sec": interval_sec,
+                          "delay": delay_seconds, "payload": payload})
+        return len(self.jobs)
+
+    def cancel_matching(self, text):
+        n = sum(1 for j in self.jobs if text.casefold() in j["title"].casefold())
+        self.jobs = [j for j in self.jobs if text.casefold() not in j["title"].casefold()]
+        return n
+
+
+class _Tasks:
+    def __init__(self):
+        self.items, self.cancelled = [], []
+
+    def list_tasks(self):
+        return list(self.items)
+
+    def cancel(self, tid):
+        self.cancelled.append(tid)
+        return True
+
+
+def narration_authority():
+    import time as _t
+    from types import SimpleNamespace
+
+    from core import narration as N
+
+    j = SimpleNamespace(scheduler=_Sched(), tasks=_Tasks())
+    N.bind(j)
+    check(not N.active() and N.prompt_line() == "", "anlatım yokken kapalı")
+    for stop in ("Tamam anlatmayı bırak.", "Tamam anlatma artık.", "Anlatma yeter.", "sus artık", "yeter",
+                 "Tamam neden hala anlatıp duruyorsun sürekli? Anlatma yeter."):
+        check(N.is_stop_request(stop), f"durdurma isteği: {stop}")
+    for not_stop in ("susadım", "bu videoda ne oluyor", "bana bu filmin konusunu anlatır mısın biraz da detaylı olarak "
+                     "anlat lütfen hadi"):
+        check(not N.is_stop_request(not_stop), f"durdurma değil: {not_stop}")
+    created = _t.time()
+    j.scheduler.add_job("Video yorumu", interval_sec=21)
+    j.tasks.items.append(SimpleNamespace(id="T3", title="Video yorumu", status="running"))
+    N.note_started(21)
+    check(N.active() and "AÇIK" in N.prompt_line() and "21 sn" in N.prompt_line(), "açık anlatım bilinçte görünür")
+    check(N.handle("bu videoda ne oluyor") is None and N.active(), "durdurma olmayan söz anlatımı kesmez")
+    r = N.handle("Tamam anlatmayı bırak.")
+    check(r == {"jobs": 1, "tasks": 1} and j.tasks.cancelled == ["T3"], f"garantili durdurma: {r}")
+    j.tasks.items.clear()
+    check(not N.active() and N.stopped_after(created), "durdurmadan önce başlamış yorum sonradan söylenmez")
+    check(N.handle("anlatma") is None, "kapalıyken durdurma sözü bir şey yapmaz")
+
+    from soul import self_control
+    j.scheduler.add_job("Video yorumu", interval_sec=21)
+    N.note_started(21)
+    with patch("core.live_voice.generate_live_reaction", return_value="Peki, bıraktım."):
+        res = self_control.apply("Tamam anlatma artık.")
+    check(res and res["kind"] == "narration_stop" and res["reply"] == "Peki, bıraktım." and not N.active(),
+          "self_control: model beklenmeden durdurur, Lucy kendi sözüyle kabul eder")
+    j.scheduler.add_job("Video yorumu", interval_sec=21)
+    res = self_control.apply("sessiz ol")
+    check(res and res["kind"] == "quiet" and not N.active(), "karar 7: sessiz ol / sus artık anlatımı da durdurur")
+    N.bind(None)
+
+
+def commentary_tool_text():
+    src = (ROOT / "core" / "brain_exec.py").read_text(encoding="utf-8")
+    check("0.35 if narrate" in src and "birkaç saniye içinde" in src and "narration.note_started" in src,
+          "anlatım ~20 sn'de bir, hemen başlar, gerçek zamanı söyler")
+    check("İlk yorum yaklaşık 1 dk sonra, ardından her" not in src, "eski yanlış metin kalmadı")
+    dl = (ROOT / "mind" / "dialog_loop.py").read_text(encoding="utf-8")
+    check("narration.stopped_after" in dl, "durdurulmuş anlatımın geç gelen sonucu düşer")
+
+
 def main():
     ctrl_c()
     fish_not_disabled_on_barge_in()
@@ -124,6 +203,8 @@ def main():
     approval_in_human_words()
     no_premature_done()
     restore_tool()
+    narration_authority()
+    commentary_tool_text()
     print(f"CANLI TEST 3B DUZELTMELERI TESTI GECTI ({PASS} kontrol)")
 
 

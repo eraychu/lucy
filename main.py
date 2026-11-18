@@ -34,6 +34,8 @@ def main():
         print("[UYARI] Turn-based sesli mod kaldırıldı; normal sesli mod açılıyor.")
 
     jarvis = Jarvis()
+    from core import narration
+    narration.bind(jarvis)   # anlatım otoritesi: "anlatma/sus" modele bırakılmadan durdurur (canlı test 3b)
     from core import lifecycle, modules
     modules.load_builtin()  # olay abonelikleri (iç ses, izleme, etkileşim tepkisi)
     # Pencere kapanınca (daemon thread öldürülmeden önce) aynı temizlik çalışsın.

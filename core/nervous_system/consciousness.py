@@ -94,6 +94,11 @@ class ConsciousnessSnapshot:
         seen = _media.knowledge_line()
         if seen:
             lines.append(seen)
+        from core import narration
+
+        narrating = narration.prompt_line()
+        if narrating:
+            lines.append(narrating)
         from core.mind import commitments
 
         work = commitments.prompt_line()

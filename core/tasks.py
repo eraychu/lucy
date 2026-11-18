@@ -87,6 +87,7 @@ class BackgroundTaskManager:
                     "status": rec.status,
                     "result": rec.result,
                     "error": rec.error,
+                    "created_at": rec.created_at,   # durdurmadan önce başlamış yorum sonradan söylenmesin
                 })
 
         t = threading.Thread(target=_worker, daemon=True)

@@ -63,7 +63,9 @@ def main():
         pay = V.build_commentary_payload("", narrate=True)
     check("SÜREKLİ ANLAT" in pay and "uydurma YOK" in pay, "anlatım istemi kanıta bağlı")
     src = (ROOT / "core" / "brain_exec.py").read_text(encoding="utf-8")
-    check("delay_seconds=3.0 if narrate else 60.0" in src and "0.5 if narrate else 1.0" in src, "anlatım hemen ve sık")
+    # Canlı test 3b: anlatım ~40 sn → ~20 sn (varsayılan 0.35 dk, alt sınır 0.3 dk), 3 sn içinde başlar.
+    check("delay = 3.0 if narrate else 60.0" in src and "0.3 if narrate else 1.0" in src and "0.35 if narrate" in src,
+          "anlatım hemen ve sık")
     cons = (ROOT / "core" / "nervous_system" / "consciousness.py").read_text(encoding="utf-8")
     check("_media.knowledge_line()" in cons, "bilinç bloğunda içerik bilgisi")
     print(f"DURUST GORME TESTI GECTI ({PASS} kontrol)")

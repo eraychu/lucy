@@ -364,28 +364,31 @@ class ToolExecutorMixin:
             except Exception:
                 _swallowed()
             from tools.video import build_commentary_payload
+            from core import narration
             narrate = str(arguments.get("mode") or "").lower().startswith("anlat")
-            interval = float(arguments.get("interval_minutes") or (0.7 if narrate else 3.5))
-            interval = max(0.5 if narrate else 1.0, min(30.0, interval))
+            # Canlı test 3b: "devamlı/durmadan anlat" ~40 sn'de bir oluyordu; anlatım ~20 sn'de bir.
+            interval = float(arguments.get("interval_minutes") or (0.35 if narrate else 3.5))
+            interval = max(0.3 if narrate else 1.0, min(30.0, interval))
+            delay = 3.0 if narrate else 60.0   # anlatım istendiğinde hemen başlar
             self.scheduler.cancel_matching("Video yorumu")  # eski yorum işi varsa çiftlenmesin
             jid = self.scheduler.add_job(
                 title="Video yorumu",
-                delay_seconds=3.0 if narrate else 60.0,   # anlatım istendiğinde hemen başlar
+                delay_seconds=delay,
                 kind="task",
                 payload=build_commentary_payload(str(arguments.get("note") or ""), narrate=narrate),
                 interval_sec=int(interval * 60),
             )
-            return (
-                f"Birlikte izleme yorumları başladı -> ID: {jid}. İlk yorum yaklaşık 1 dk sonra, ardından her "
-                f"{interval:g} dk'da bir gelecek. Durdurmak için stop_video_commentary."
-            )
+            narration.note_started(int(interval * 60))
+            # Gerçek zamanları söyle (eskiden anlatımda bile "ilk yorum ~1 dk sonra" yazıyordu → Lucy yanlış söyledi).
+            first = "birkaç saniye içinde" if delay < 10 else "yaklaşık 1 dk sonra"
+            return (f"{'Sürekli anlatım' if narrate else 'Birlikte izleme yorumları'} başladı -> ID: {jid}. İlk "
+                    f"{'anlatım' if narrate else 'yorum'} {first}, ardından her ~{int(interval * 60)} sn'de bir. "
+                    "Eray 'anlatma/bırak/yeter' derse sistem kendisi durdurur.")
         if name == "stop_video_commentary":
-            n = self.scheduler.cancel_matching("Video yorumu")
-            stopped = 0
-            for t in self.tasks.list_tasks():
-                if (t.title or "").casefold().startswith("video yorumu") and self.tasks.cancel(t.id):
-                    stopped += 1
-            return f"Video yorumu durduruldu ({n} zamanlı iş iptal, {stopped} çalışan görev durduruldu)." if (n or stopped) else "Bekleyen veya çalışan video yorumu görevi yoktu."
+            from core import narration
+            r = narration.stop("araç")
+            return (f"Video yorumu durduruldu (doğrulandı: {r['jobs']} zamanlı iş iptal, {r['tasks']} çalışan görev "
+                    "durduruldu)." if (r["jobs"] or r["tasks"]) else "Bekleyen veya çalışan video yorumu görevi yoktu.")
 
         if name == "start_background_task":
             tp = str(arguments.get("task_prompt") or question).strip()

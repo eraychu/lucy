@@ -80,6 +80,18 @@ def ack_for(kind: str) -> str:
     return _ACK.get(kind, _ACK["mode"])
 
 
+def _narration_stopped_reply() -> str:
+    """Anlatım GERÇEKTEN durdu: Lucy bunu kendi sözüyle kabul eder (hazır replik yalnız üretilemezse)."""
+    try:
+        from core.live_voice import generate_live_reaction
+
+        return generate_live_reaction(
+            "Eray anlatmayı bırakmanı istedi; anlatımı durdurdun (sistem doğruladı, artık anlatmıyorsun). "
+            "Çok kısa, doğal bir kabul; özür dileme, açıklama yapma.", fallback=ack_for("quiet"))
+    except ImportError:
+        return ack_for("quiet")
+
+
 def interpret(text: str) -> dict | None:
     """Kısa komutu kural setine çevirir; kural değilse None."""
     norm = _norm(text)
@@ -159,10 +171,18 @@ def apply(text: str, source: str = "user") -> dict | None:
         forget_reply = None
     if forget_reply:
         return {"reply": forget_reply, "kind": "forget", "state": state_manager.get()}
+    # Anlatım açıkken "anlatma / bırak / yeter / sus" → model beklenmeden GERÇEKTEN durdurulur (canlı test 3b:
+    # model aracı çağırmadan "kestim" dedi, anlatım ~40 sn'de bir sürdü).
+    from core import narration
+    stopped = narration.handle(text)
+    if stopped is not None:
+        return {"reply": _narration_stopped_reply(), "kind": "narration_stop", "state": state_manager.get()}
     parsed = interpret(text)
     if not parsed:
         return None
     kind = parsed["kind"]
+    if kind in ("quiet", "screen_off") and narration.active():
+        narration.stop(f"kural: {kind}")   # karar 7: "sus artık" konuşmayı VE paylaşımı (anlatımı) susturur
     pose = parsed.get("pose")
     modes = parsed.get("modes") or {}
 

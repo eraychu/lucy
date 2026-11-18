@@ -265,6 +265,9 @@ def _drain_bg_events(jarvis, speaker=None, listener=None):
                 # Birlikte video izleme yorumları "görev bitti" haberi değil, doğrudan yorum olarak söylenir.
                 if n["status"] != "completed" or not (n["result"] or "").strip():
                     continue
+                from core import narration
+                if narration.stopped_after(n.get("created_at")):
+                    continue  # Eray durdurduktan sonra biten eski yorum söylenmez (canlı test 3b)
                 if _norm(n["result"]).strip(" .!") in ("sessiz", "sessiz.", "yorum yok"):
                     continue  # video durmuş/değişmemiş: söyleyecek bir şey yok
                 try:
