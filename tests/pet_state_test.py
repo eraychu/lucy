@@ -64,9 +64,14 @@ def main() -> int:
         check("poke sayacı", int((d.get("physical") or {}).get("pokes", 0)) == 1, f"{d.get('physical')}")
         check("poke son temas", (d.get("last_contacts") or [])[-1].get("kind") == "poke",
               f"{(d.get('last_contacts') or [])[-1:]}")
-        check("affection yazıldı", abs(float(d.get("affection", 0)) - 0.42) < 1e-6, f"{d.get('affection')}")
-        check("annoyance yazıldı", abs(float(d.get("annoyance", 0)) - 0.81) < 1e-6, f"{d.get('annoyance')}")
-        check("mood yazıldı", d.get("mood") == "angry", f"{d.get('mood')}")
+        # ADR-031: frontend POST'u duygu YAZAMAZ; alanlar duygu otoritesinin aynası.
+        from soul import mood as _mood
+        st = _mood.status()
+        check("affection frontend'den yazılamaz", abs(float(d.get("affection", 0)) - 0.42) > 1e-6
+              and abs(float(d.get("affection", 0)) - float(st["affinity"])) < 1e-3, f"{d.get('affection')}")
+        check("annoyance = otorite öfkesi", abs(float(d.get("annoyance", 0)) - float(st["axes"]["anger"])) < 0.05,
+              f"{d.get('annoyance')}")
+        check("mood = otorite etiketi", d.get("mood") == st["label"], f"{d.get('mood')}")
 
         # 3) Headpat sayacı + poem mood
         client.post("/api/character-state", json={
@@ -76,7 +81,7 @@ def main() -> int:
         })
         d = client.get("/api/character-state").json()
         check("headpat sayacı", int((d.get("physical") or {}).get("headpats", 0)) == 1, f"{d.get('physical')}")
-        check("mood yeniden hesaplandı", d.get("mood") == "happy", f"{d.get('mood')}")
+        check("mood otoriteden", d.get("mood") == _mood.label(), f"{d.get('mood')}")
 
         # 4) Snippet sohbet bağlamına fiziksel hafızayı koyar
         snip = self_state.snippet()

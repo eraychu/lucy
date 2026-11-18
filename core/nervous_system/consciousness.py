@@ -15,6 +15,15 @@ from core.jarvis_log import swallowed as _swallowed
 from dataclasses import dataclass, field
 
 
+def _last_user_text() -> str:
+    try:
+        from soul import conversation
+
+        return conversation.last_user_text()
+    except ImportError:
+        return ""
+
+
 def _ledge_if_sitting(pose: str, raw: dict) -> str:
     """Pencere kenarı yalnız duruş GERÇEKTEN ledge_sitting iken (eski kayıt saatlerce bayatlıyordu)."""
     if str(pose or "") != "ledge_sitting":
@@ -22,7 +31,7 @@ def _ledge_if_sitting(pose: str, raw: dict) -> str:
     return str((raw.get("ledge") or {}).get("title") or "")
 
 
-BLOCK_MAX = 2400  # prompt bloğu üst sınırı (karakter)
+BLOCK_MAX = 3000  # prompt bloğu üst sınırı (karakter) = prompt.section_cap_chars
 
 
 @dataclass(frozen=True)
@@ -47,7 +56,7 @@ class ConsciousnessSnapshot:
     raw: dict = field(default_factory=dict, repr=False)
 
     def prompt_block(self) -> str:
-        """Sohbet sistem bağlamına eklenecek tek parça bilinç bloğu (max 2400 karakter)."""
+        """Sohbet sistem bağlamına eklenecek tek parça bilinç bloğu (max BLOCK_MAX karakter)."""
         r = self.raw
         lines = [
             "## LUCY BİLİNÇ ANLIK GÖRÜNTÜSÜ (tek doğru kaynak)",
@@ -62,14 +71,8 @@ class ConsciousnessSnapshot:
             act_line = activity.prompt_line(self.lucy_activity)
             if act_line:
                 lines.append(act_line)
-        if self.mood_line:
-            lines.append(self.mood_line)
-        # Takılma izni + konuşma çeşitliliği: gerçek durum bildirimi, hazır cümle değil (hata içeride yutulur).
-        from soul import conversation
-
-        lines.extend(conversation.prompt_lines(
-            self.recent_lines, bond=self.bond_stage,
-            anger=float((self.emotion_axes or {}).get("anger") or 0.0)))
+        # Sıra = kırpma önceliği: Lucy'nin etkinliği, Eray'ın hali/ortam ve duygular önce; uzun listeler
+        # sonda (eskiden kırpmada "Ortam" satırı düşüyor, Lucy video izlerken "sana bakıyorum" diyordu).
         if r.get("activity"):
             lines.append(f"- Ortam: {r['activity']}")
         try:
@@ -78,6 +81,14 @@ class ConsciousnessSnapshot:
             lines.append(initiative.prompt_line())
         except Exception:
             _swallowed()
+        if self.mood_line:
+            lines.append(self.mood_line)
+        # Takılma izni + konuşma çeşitliliği: gerçek durum bildirimi, hazır cümle değil (hata içeride yutulur).
+        from soul import conversation
+
+        lines.extend(conversation.prompt_lines(
+            self.recent_lines, bond=self.bond_stage,
+            anger=float((self.emotion_axes or {}).get("anger") or 0.0)))
         try:
             from core.mind import actions
 
@@ -95,7 +106,7 @@ class ConsciousnessSnapshot:
                 lines.append(snippet)
         except Exception:
             _swallowed()
-        # Beden/dürüstlük kuralları ÖNCE, uzun cümle listeleri SONA: 2400 sınırı yalnız listeyi
+        # Beden/dürüstlük kuralları ÖNCE, uzun cümle listeleri SONA: BLOCK_MAX sınırı yalnız listeyi
         # kısaltır (eskiden "yapamadığın eylemler" satırı kesilip düşüyordu).
         head = "\n".join(lines)
         inner = " / ".join(self.inner_lines) if self.inner_lines else "yok"
@@ -191,6 +202,11 @@ def _collect() -> dict:
         mood_line = str(ms.get("prompt") or "")
         bond = str(ms.get("bond") or "new")
         affection, annoyance = mood_feelings(ms)
+        from soul import affect
+
+        if affect.enabled():
+            # Duygu otoritesi v2 (ADR-031): sayı yerine his + NEDEN + açık kırgınlıklar.
+            mood_line = affect.prompt_block(_last_user_text())
     except Exception:
         label, axes, mood_line, bond = "neutral", {}, "", "new"
         affection, annoyance = 0.5, 0.0

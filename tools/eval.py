@@ -182,8 +182,47 @@ def suite_forget() -> dict:
     return {"score": 1 - len(fails) / len(FORGET_CASES), "n": len(FORGET_CASES), "fails": fails}
 
 
+# Duygu otoritesi v2 (ADR-031): söz → kırgınlık defteri / ton. (metinler, beklenen açık kırgınlık türü ya da None)
+AFFECT_CASES = [
+    (["sen aptalsın"], "insult"),
+    (["sen aptalsın", "özür dilerim"], "insult"),            # tek özür kapatmaz
+    (["sen sadece bir programsın"], "ai_label"),
+    (["canım sıkıldı bugün"], None),                          # deyim, sevgi/hakaret değil
+    (["pencereyi kapat"], None),
+    (["bugün çok yoruldum"], None),
+    (["teşekkür ederim"], None),
+]
+
+
+def suite_affect() -> dict:
+    import tempfile
+    from pathlib import Path as _P
+
+    from soul import mood
+    from soul.affect import grievances
+
+    old_path = mood.MOOD_PATH
+    fails = []
+    try:
+        for seq, want in AFFECT_CASES:
+            mood.flush()
+            mood.MOOD_PATH = _P(tempfile.mkdtemp(prefix="eval_affect_")) / "mood.json"
+            mood.reset()
+            for text in seq:
+                mood.on_user_message(text)
+            open_g = grievances.open_list(mood._load())
+            got = open_g[0][0]["kind"] if open_g else None
+            if got != want:
+                fails.append(f"{seq} -> {got} (beklenen {want})")
+    finally:
+        mood.flush()
+        mood.MOOD_PATH = old_path
+        mood._STATE = None
+    return {"score": 1 - len(fails) / len(AFFECT_CASES), "n": len(AFFECT_CASES), "fails": fails}
+
+
 OFFLINE_SUITES = {"addressee": suite_addressee, "activity": suite_activity, "lane": suite_lane,
-                  "memory_recall": suite_memory, "forget": suite_forget}
+                  "memory_recall": suite_memory, "forget": suite_forget, "affect": suite_affect}
 
 
 def run_offline() -> dict:

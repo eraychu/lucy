@@ -39,9 +39,10 @@ _BUFFER_MOOD: dict[str, str] = {}  # önbellek cümlesi hangi ruh halinde üreti
 def _mood_now() -> tuple[str, str]:
     """(etiket, istem satırı) — canlı tepkiler o anki ruh haline göre konuşsun."""
     try:
-        from soul import mood
+        from soul import affect, mood
 
-        return str(mood.label()), str(mood.prompt_line())
+        # Duygu otoritesi v2: canlı tepkiler de aynı nedenli bloğu okur (ayrı sayı satırı yok).
+        return str(mood.label()), str(affect.prompt_block() if affect.enabled() else mood.prompt_line())
     except Exception:  # noqa: BLE001 — ruh hali okunamazsa nötr konuş
         return "neutral", ""
 

@@ -21,7 +21,7 @@ CURRENT: dict[str, int] = {
     "activity": 1,
     "character_state": 2,
     "lucy_state": 3,
-    "mood": 1,
+    "mood": 2,
     "preferences": 1,
 }
 
@@ -54,10 +54,20 @@ def _lucy_v2_to_v3(d: dict) -> dict:
     return d
 
 
+def _mood_v1_to_v2(d: dict) -> dict:
+    # Duygu otoritesi v2 (ADR-031): nedenli değerlendirme halkası, kırgınlık defteri (K4'ün ilk dilimi),
+    # son konuşmaların tonu. Eski eksenler aynen korunur.
+    d.setdefault("appraisals", [])
+    d.setdefault("grievances", [])
+    d.setdefault("tone", [])
+    return d
+
+
 MIGRATIONS: dict[tuple[str, int], Callable[[dict], dict]] = {
     ("character_state", 1): _character_v1_to_v2,
     ("lucy_state", 1): _lucy_v1_to_v2,
     ("lucy_state", 2): _lucy_v2_to_v3,
+    ("mood", 1): _mood_v1_to_v2,
 }
 
 
@@ -120,4 +130,24 @@ def read_json(path: Path | str, name: str, *, encoding: str = "utf-8") -> dict:
         return {}
     if not isinstance(raw, dict):
         return {}
+    _backup_before_migration(p, name, raw)
     return upgrade(name, raw)
+
+
+def _backup_before_migration(p: Path, name: str, raw: dict) -> None:
+    """Veri göçünden önce doğrulanmış yedek (CLAUDE.md, ADR-029): `<ad>.v<eski>.bak.json`, bir kez."""
+    try:
+        old = int(raw.get("schema") or 1)
+    except (TypeError, ValueError):
+        old = 1
+    if not raw or old >= CURRENT[name]:
+        return
+    backup = p.with_name(f"{p.stem}.v{old}.bak{p.suffix}")
+    if backup.exists():
+        return
+    try:
+        shutil.copy2(p, backup)
+        ok = json.loads(backup.read_text(encoding="utf-8")) == raw   # doğrula
+        _log("info" if ok else "error", f"{name}: göç öncesi yedek {backup.name} ({'doğrulandı' if ok else 'UYUŞMUYOR'})")
+    except (OSError, ValueError):
+        _log("error", f"{name}: göç öncesi yedek alınamadı")

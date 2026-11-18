@@ -93,7 +93,20 @@ def _restore_fish_tags(text):
 
 
 def _mood_speech_tag() -> str:
-    """Ruh haline göre Fish TTS duygu etiketi (whitelist içinden) seçer."""
+    """Ruh haline göre Fish TTS duygu etiketi (whitelist içinden) seçer.
+
+    Duygu otoritesi v2 açıkken tek ifade eşlemesi (`soul.affect` `expression()`): şefkat bağlamında
+    (Eray yorgun/üzgün) yumuşak ton. Kapalıysa eski eşik tablosu.
+    """
+    try:
+        from soul import affect
+
+        if affect.enabled():
+            from soul import conversation
+
+            return affect.expression(conversation.last_user_text()).tts_tag
+    except Exception:  # noqa: BLE001 — ifade okunamazsa eski tablo
+        _swallowed()
     try:
         from soul import mood
 
@@ -118,6 +131,18 @@ def _mood_speech_tag() -> str:
     except Exception:
         return ""
     return ""
+
+
+def _expression_gain() -> float:
+    """Çalma kazancı: şefkatli anda kısık (Eray 2026-11-18: "şefkatli ama biraz sesi yüksek")."""
+    try:
+        from soul import affect, conversation
+
+        if affect.enabled():
+            return max(0.5, min(1.0, float(affect.expression(conversation.last_user_text()).gain)))
+    except Exception:  # noqa: BLE001 — kazanç okunamazsa tam ses
+        _swallowed()
+    return 1.0
 
 
 def _apply_mood_tags(text: str) -> str:
@@ -519,6 +544,7 @@ class JarvisSpeaker:
                 return
             if not routed_phone:
                 self._ensure_mixer()
+                sound.set_volume(_expression_gain())
                 self._channel.play(sound)
 
         try:

@@ -60,9 +60,10 @@ def test_single_source():
 
 def test_touch_dynamics():
     mood = _fresh_mood()
-    src = (ROOT / "server.py").read_text(encoding="utf-8")
-    check('"harsh_shake", valence=-0.04 * float(intensity),' in src and "anger=0.10 * float(intensity)" in src,
-          "sallama öfke üretir")
+    # ADR-031: temasın duygu etkisi tek kapıda (mood.apply_touch); sunucu oraya yönlendirir.
+    src = (ROOT / "soul" / "mood.py").read_text(encoding="utf-8")
+    check('ax["anger"] = _clamp(float(ax["anger"]) + 0.10 * i)' in src, "sallama öfke üretir")
+    check("affect.appraise" in (ROOT / "server.py").read_text(encoding="utf-8"), "sunucu duygu kapısını kullanır")
     before = mood.emotion_axes()["anger"]
     for _ in range(6):
         mood.note("harsh_shake", valence=-0.04, patience=-0.08, anger=0.10, hurt=0.03, flustered=-0.05)

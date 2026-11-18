@@ -57,7 +57,7 @@ def test_server_rejects_before_mood():
     G._reset_for_tests()
     G.shell_attached()
     calls = []
-    with patch.object(server, "_apply_touch_async", lambda k, i: calls.append(k)), \
+    with patch.object(server, "_apply_touch_async", lambda k, *a: calls.append(k)), \
             patch.object(server, "_emit_interaction", lambda *a, **k: calls.append("emit")):
         r = TestClient(server.app).post("/api/character-state",
                                         json={"physical": {"kind": "shake", "region": "body", "intensity": 0.9}})

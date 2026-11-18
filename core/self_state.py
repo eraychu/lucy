@@ -348,6 +348,19 @@ def record_contact(region: str, kind: str = "touch") -> None:
     _update(_m, f"contact={kind}:{region}")
 
 
+def _mood_mirror(d: dict) -> None:
+    """affection/annoyance/mood = duygu otoritesinin aynası (yazılamaz)."""
+    try:
+        from soul import mood
+
+        st = mood.status()
+        d["affection"] = round(_clamp01(st.get("affinity", 0.5)), 3)
+        d["annoyance"] = round(_clamp01((st.get("axes") or {}).get("anger", 0.0)), 3)
+        d["mood"] = str(st.get("label") or "neutral")
+    except ImportError:
+        d["mood"] = _mood_from(_clamp01(d.get("affection", 0.5)), _clamp01(d.get("annoyance", 0.0)))
+
+
 def record_batch(payload: dict, flush_after: bool = False) -> dict:
     """Frontend character-state POST'unu TEK mutasyon + (varsayılan) RAM işlemiyle işle.
 
@@ -401,18 +414,10 @@ def record_batch(payload: dict, flush_after: bool = False) -> dict:
                 "ts_ms": _now_ms(),
             })
             d["last_contacts"] = d["last_contacts"][-_MAX_LIST:]
-        # Ruh hali: açık etiket varsa o; yoksa affection/annoyance'tan hesapla.
-        if payload.get("affection") is not None:
-            d["affection"] = round(_clamp01(payload.get("affection")), 3)
-        if payload.get("annoyance") is not None:
-            d["annoyance"] = round(_clamp01(payload.get("annoyance")), 3)
-        if payload.get("mood"):
-            d["mood"] = str(payload.get("mood"))
-        else:
-            d["mood"] = _mood_from(
-                _clamp01(d.get("affection", 0.5)),
-                _clamp01(d.get("annoyance", 0.0)),
-            )
+        # Ruh hali ALANLARI salt okunur aynadır (ADR-001/031): frontend POST'u affection/annoyance/mood
+        # YAZAMAZ; değerler duygu otoritesinden (soul/mood) türetilir. Eskiden frontend'in yerel
+        # tahmini mood.json ile çelişen ikinci bir "duygu" üretiyordu.
+        _mood_mirror(d)
         led = payload.get("ledge")
         if isinstance(led, dict):
             if led.get("title"):

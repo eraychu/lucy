@@ -76,6 +76,11 @@ DEFAULTS = {
     "axes": dict(DEFAULT_AXES),
     "bond_seen": "close",   # en son bildirilen bağ aşaması (geçiş diyaloğu için)
     "jealousy_until": 0.0,  # kıskançlık cooldown bitiş epoch'u
+    # --- Duygu otoritesi v2 (ADR-031; şema 2) ---
+    "appraisals": [],       # neden kayıtları (soul/affect/appraisal.py)
+    "grievances": [],       # kırgınlık defteri (soul/affect/grievances.py)
+    "tone": [],             # son konuşmaların tonu
+    "leave_notice_at": 0.0,  # Eray "birazdan gelirim" dediği an
 }
 
 # Bağ aşamaları: affinity kalıcı evrimleşir, ortalamaya geri sönmez.
@@ -129,6 +134,17 @@ _SHORT_OK = ("ok", "okay", "tamam", "tmm", "he", "hee", "hmm", "hm", "evet", "yo
 
 def _clamp(v, lo=0.0, hi=1.0):
     return max(lo, min(hi, float(v)))
+
+
+def _num(data: dict, key: str, default: float) -> float:
+    """None-güvenli sayı: 0.0 GEÇERLİ bir değerdir (eskiden `x or 0.68` sabrı 0'ken 0.68 okuyordu)."""
+    v = data.get(key)
+    if v is None:
+        return float(default)
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return float(default)
 
 
 def _load() -> dict:
@@ -221,7 +237,7 @@ def _decay(data: dict) -> None:
     - affinity **kalıcıdır** (Faz 2): ortalamaya geri sönmez.
     """
     now = time.time()
-    last = float(data.get("last_ts") or 0.0)
+    last = _num(data, "last_ts", 0.0)
     data["last_ts"] = now
     if last <= 0:
         return
@@ -230,8 +246,8 @@ def _decay(data: dict) -> None:
         return
     # 20 dakikada yarılanma (klasik eksenler)
     f = 0.5 ** (minutes / 20.0)
-    data["valence"] = _clamp(float(data.get("valence") or 0.0) * f + 0.05 * (1.0 - f), -1.0, 1.0)
-    pat = float(data.get("patience") or 0.68)
+    data["valence"] = _clamp(_num(data, "valence", 0.0) * f + 0.05 * (1.0 - f), -1.0, 1.0)
+    pat = _num(data, "patience", 0.68)
     data["patience"] = _clamp(pat + (0.68 - pat) * (1.0 - f))
     # affinity kalıcı: ortalama geri çekilme YOK (Faz 2 bağ evrimi).
 
@@ -249,7 +265,31 @@ def _decay(data: dict) -> None:
     # Enerji: kısa aralıkta toparlan, uzun sessizlikte düş (ilgi açlığı/yorgunluk).
     target = 0.72 if minutes < 10.0 else 0.45
     move = (1.0 - 0.5 ** (minutes / 45.0)) * 0.6
-    ax["energy"] = _clamp(float(ax.get("energy") or 0.72) + (target - float(ax.get("energy") or 0.72)) * move)
+    ax["energy"] = _clamp(_num(ax, "energy", 0.72) + (target - _num(ax, "energy", 0.72)) * move)
+    _grievance_floor(data, now)
+
+
+def _grievance_floor(data: dict, now: float | None = None) -> None:
+    """Açık kırgınlıklar eksenlerin TABANIDIR (öfke sönse de kırgınlık yok sayılamaz; ADR-031)."""
+    from soul.affect import grievances
+
+    grievances.tick(data, now)
+    hurt_floor, anger_floor = grievances.floor(data, now)
+    ax = _axes(data)
+    if hurt_floor > float(ax["hurt"]):
+        ax["hurt"] = round(hurt_floor, 3)
+    if anger_floor > float(ax["anger"]):
+        ax["anger"] = round(anger_floor, 3)
+
+
+def _publish_affect() -> None:
+    """Değerlendirmeleri AFFECT_CHANGED olarak yayınla — mood kilidi DIŞINDA çağrılır."""
+    try:
+        from soul import affect
+
+        affect.publish_pending()
+    except ImportError:
+        _swallowed()
 
 
 
@@ -257,8 +297,8 @@ def _push(data: dict, trigger: str) -> None:
     data["last_trigger"] = trigger
     hist = list(data.get("history") or [])
     hist.append({"t": round(time.time(), 1), "w": trigger,
-                 "v": round(float(data.get("valence") or 0.0), 2),
-                 "p": round(float(data.get("patience") or 0.0), 2),
+                 "v": round(_num(data, "valence", 0.0), 2),
+                 "p": round(_num(data, "patience", 0.0), 2),
                  "s": int(data.get("sulk_turns") or 0)})
     data["history"] = hist[-20:]
 
@@ -322,11 +362,11 @@ def _analyze(data: dict, text: str) -> None:
 
     if insult or ai_label:
         penalty = 0.22 if insult else 0.10
-        data["patience"] = _clamp(float(data.get("patience") or 0.68) - penalty)
+        data["patience"] = _clamp(_num(data, "patience", 0.68) - penalty)
         data["valence"] = _clamp(
-            float(data.get("valence") or 0.0) - (0.30 if insult else 0.15), -1.0, 1.0
+            _num(data, "valence", 0.0) - (0.30 if insult else 0.15), -1.0, 1.0
         )
-        data["affinity"] = _clamp(float(data.get("affinity") or 0.55) - (0.05 if insult else 0.02))
+        data["affinity"] = _clamp(_num(data, "affinity", 0.55) - (0.05 if insult else 0.02))
         # Faz 2 eksenleri: hakaret öfkeyi, AI etiketi kırgınlığı büyütür.
         ax = _axes(data)
         if insult:
@@ -346,7 +386,7 @@ def _analyze(data: dict, text: str) -> None:
             base_turns = int((persona.mood_cfg() or {}).get("sulk_turns") or 2)
         except Exception:
             base_turns = 2
-        turns = base_turns + 1 if (insult and float(data.get("patience") or 0.0) < 0.35) else base_turns
+        turns = base_turns + 1 if (insult and _num(data, "patience", 0.0) < 0.35) else base_turns
         # Aynı tür kırılma son 24 saatte tekrarlandıysa daha derin kırılır (hatırlar).
         kind = "insult" if insult else "ai_label"
         day_ago = time.time() - 86400
@@ -364,11 +404,11 @@ def _analyze(data: dict, text: str) -> None:
     if affection or apology:
         ax = _axes(data)
         anger_before = float(ax["anger"])  # barışma kararı özrün KENDİ etkisinden önceki öfkeye bakar
-        aff_before = float(data.get("affinity") or 0.55)
+        aff_before = _num(data, "affinity", 0.55)
         bond, _ = _bond_stage(aff_before)
         data["affinity"] = _clamp(aff_before + (0.06 if affection else 0.02))
-        data["patience"] = _clamp(float(data.get("patience") or 0.68) + (0.10 if affection else 0.05))
-        data["valence"] = _clamp(float(data.get("valence") or 0.0) + (0.18 if affection else 0.06), -1.0, 1.0)
+        data["patience"] = _clamp(_num(data, "patience", 0.68) + (0.10 if affection else 0.05))
+        data["valence"] = _clamp(_num(data, "valence", 0.0) + (0.18 if affection else 0.06), -1.0, 1.0)
         if affection:
             # Bağ yakınlaştıkça iltifat daha çok utandırır (kızarma).
             ax["flustered"] = _clamp(float(ax["flustered"]) + (0.32 if bond in ("close", "partner") else 0.18))
@@ -401,9 +441,9 @@ def _analyze(data: dict, text: str) -> None:
         return
 
     if thanks:
-        data["affinity"] = _clamp(float(data.get("affinity") or 0.55) + 0.03)
-        data["patience"] = _clamp(float(data.get("patience") or 0.68) + 0.05)
-        data["valence"] = _clamp(float(data.get("valence") or 0.0) + 0.10, -1.0, 1.0)
+        data["affinity"] = _clamp(_num(data, "affinity", 0.55) + 0.03)
+        data["patience"] = _clamp(_num(data, "patience", 0.68) + 0.05)
+        data["valence"] = _clamp(_num(data, "valence", 0.0) + 0.10, -1.0, 1.0)
         ax = _axes(data)
         ax["flustered"] = _clamp(float(ax["flustered"]) + 0.10)
         ax["energy"] = _clamp(float(ax["energy"]) + 0.05)
@@ -412,8 +452,8 @@ def _analyze(data: dict, text: str) -> None:
         return
 
     if joke:
-        data["valence"] = _clamp(float(data.get("valence") or 0.0) + 0.08, -1.0, 1.0)
-        data["patience"] = _clamp(float(data.get("patience") or 0.68) + 0.02)
+        data["valence"] = _clamp(_num(data, "valence", 0.0) + 0.08, -1.0, 1.0)
+        data["patience"] = _clamp(_num(data, "patience", 0.68) + 0.02)
         ax = _axes(data)
         ax["playful"] = _clamp(float(ax["playful"]) + 0.18)
         ax["energy"] = _clamp(float(ax["energy"]) + 0.06)
@@ -425,7 +465,7 @@ def _analyze(data: dict, text: str) -> None:
     if len(words) <= 1 and words and words[0] in _SHORT_OK:
         data["short_streak"] = int(data.get("short_streak") or 0) + 1
         if int(data["short_streak"]) >= 3:
-            data["patience"] = _clamp(float(data.get("patience") or 0.68) - 0.03)
+            data["patience"] = _clamp(_num(data, "patience", 0.68) - 0.03)
             ax = _axes(data)
             ax["hurt"] = _clamp(float(ax["hurt"]) + 0.03)
             ax["energy"] = _clamp(float(ax["energy"]) - 0.03)
@@ -448,13 +488,94 @@ def tick_turn() -> dict:
 
 
 def on_user_message(text: str) -> dict:
-    """Kullanıcı mesajını ruh haline işler ve kaydeder."""
+    """Kullanıcı mesajını ruh haline işler ve kaydeder (+ neden kaydı, kırgınlık defteri, ton; ADR-031)."""
+    from soul.affect import appraisal
+
     with _LOCK:
         data = _load()
         _decay(data)
+        prev_trigger = str(data.get("last_trigger") or "")
+        prev_len = len(data.get("history") or [])
         _analyze(data, text)
+        pushed = len(data.get("history") or []) != prev_len or str(data.get("last_trigger") or "") != prev_trigger
+        trigger = str(data.get("last_trigger") or "") if pushed else ""
+        appraisal.utterance(data, text, trigger, apology_q=apology_quality(text))
+        _grievance_floor(data)
         _save(data)
-        return dict(data)
+        out = dict(data)
+    _publish_affect()
+    return out
+
+
+def apply_touch(kind: str, region: str = "", intensity: float = 0.5) -> dict:
+    """DOĞRULANMIŞ fiziksel temas (perception/touch_gate) → duygu + neden (+ gerekirse kırgınlık).
+
+    Eskiden `server._apply_touch_async` içinde dağınıktı; artık tek kapı burası.
+    """
+    from soul.affect import appraisal
+
+    k = str(kind or "").lower()
+    i = _clamp(intensity)
+    if k == "headpat":
+        apply_headpat(i)   # kendi kilidi + kaydı
+        with _LOCK:
+            data = _load()
+            appraisal.touch(data, k, region, i)
+            _grievance_floor(data)
+            _save(data)
+            out = dict(data)
+        _publish_affect()
+        return out
+    with _LOCK:
+        data = _load()
+        _decay(data)
+        extra = appraisal.touch(data, k, region, i)
+        ax = _axes(data)
+        if k == "poke":
+            data["valence"] = _clamp(_num(data, "valence", 0.0) - 0.02 * i, -1.0, 1.0)
+            data["patience"] = _clamp(_num(data, "patience", 0.68) - 0.04 * i)
+            data["affinity"] = _clamp(_num(data, "affinity", 0.55) - 0.005 * i)
+        elif k in ("shake", "harsh_shake"):
+            # Sallama ÖFKE de üretir; öfke 22 dk yarılanır; baş okşama onarır.
+            data["valence"] = _clamp(_num(data, "valence", 0.0) - 0.04 * i, -1.0, 1.0)
+            data["patience"] = _clamp(_num(data, "patience", 0.68) - 0.08 * i)
+            ax["anger"] = _clamp(float(ax["anger"]) + 0.10 * i)
+            ax["hurt"] = _clamp(float(ax["hurt"]) + 0.03 * i)
+            ax["flustered"] = _clamp(float(ax["flustered"]) - 0.05 * i)
+            k = "harsh_shake"
+        for key, delta in (extra or {}).items():
+            if key in ax:
+                ax[key] = _clamp(float(ax[key]) + float(delta))
+        _push(data, k or "touch")
+        _grievance_floor(data)
+        _save(data)
+        out = dict(data)
+    _publish_affect()
+    return out
+
+
+def apply_absence(minutes: float) -> dict:
+    """Eray döndü (core/presence): bağa göre özlem; uzun ve habersizse hafif kırgınlık."""
+    from soul.affect import appraisal
+
+    with _LOCK:
+        data = _load()
+        _decay(data)
+        bond, _tr = _bond_stage(_num(data, "affinity", 0.55))
+        deltas = appraisal.absence(data, minutes, bond)
+        ax = _axes(data)
+        for key, delta in deltas.items():
+            if key == "valence":
+                data["valence"] = _clamp(_num(data, "valence", 0.0) + float(delta), -1.0, 1.0)
+            elif key in ax:
+                ax[key] = _clamp(float(ax[key]) + float(delta))
+        if deltas:
+            _push(data, "absence")
+        _grievance_floor(data)
+        _save(data)
+        out = dict(data)
+    _publish_affect()
+    return out
 
 
 def on_lucy_reply(text: str) -> dict:
@@ -466,10 +587,13 @@ def on_lucy_reply(text: str) -> dict:
     """
     with _LOCK:
         data = _load()
+        if data.get("grievances"):
+            from soul.affect import grievances
+            grievances.mark_voiced(data)   # konuştu: artık "kızmadım" diyemez
         if int(data.get("sulk_turns") or 0) > 0:
             data["sulk_turns"] = int(data["sulk_turns"]) - 1
             _push(data, "sulk_tick" if data["sulk_turns"] else "sulk_end")
-        val = float(data.get("valence") or 0.0)
+        val = _num(data, "valence", 0.0)
         if val < -0.2:
             data["valence"] = _clamp(val + 0.04, -1.0, 1.0)
         ax = _axes(data)
@@ -489,9 +613,9 @@ def label() -> str:
     data = _load()
     if int(data.get("sulk_turns") or 0) > 0:
         return "sulk"
-    pat = float(data.get("patience") or 0.68)
-    val = float(data.get("valence") or 0.0)
-    aff = float(data.get("affinity") or 0.55)
+    pat = _num(data, "patience", 0.68)
+    val = _num(data, "valence", 0.0)
+    aff = _num(data, "affinity", 0.55)
     ax = _axes(data)
     anger = float(ax["anger"])
     hurt = float(ax["hurt"])
@@ -528,8 +652,8 @@ def is_active() -> bool:
     ax = _axes(data)
     return (
         int(data.get("sulk_turns") or 0) > 0
-        or abs(float(data.get("valence") or 0.0)) >= 0.25
-        or float(data.get("patience") or 0.68) < 0.45
+        or abs(_num(data, "valence", 0.0)) >= 0.25
+        or _num(data, "patience", 0.68) < 0.45
         or float(ax["anger"]) >= ANGER_ANNOYED
         or float(ax["hurt"]) >= HURT_HIGH
         or float(ax["flustered"]) >= FLUSTERED_HIGH
@@ -557,8 +681,8 @@ def prompt_line() -> str:
     """
     data = _load()
     lab = label()
-    pat = float(data.get("patience") or 0.68)
-    aff = float(data.get("affinity") or 0.55)
+    pat = _num(data, "patience", 0.68)
+    aff = _num(data, "affinity", 0.55)
     sulk = int(data.get("sulk_turns") or 0)
     ax = _axes(data)
     anger = float(ax["anger"])
@@ -569,11 +693,31 @@ def prompt_line() -> str:
     fatigue = float(ax["speech_fatigue"])
     bond_key, bond_tr = _bond_stage(aff)
     text = _LABEL_TEXT.get(lab, "dengeli")
-    parts = [
+    head = [
         f"[RUH HALİ] Şu an {text}. Sabır {pat:.2f}, yakınlık {aff:.2f} (bağ: {bond_tr}).",
         f"İç durum: öfke {anger:.2f}, kırgınlık {hurt:.2f}, utanma {flustered:.2f}, "
         f"oyunbazlık {playful:.2f}, enerji {energy:.2f}, konuşma yorgunluğu {fatigue:.2f}.",
     ]
+    return " ".join(head + _directives(data, lab, ax, sulk, bond_key))
+
+
+def prompt_directives() -> str:
+    """Yalnız davranış yönergeleri (sayısız) — duygu otoritesi v2 bloğu kullanır (soul/affect/snapshot)."""
+    data = _load()
+    lab = label()
+    ax = _axes(data)
+    bond_key, _tr = _bond_stage(_num(data, "affinity", 0.55))
+    return " ".join(_directives(data, lab, ax, int(data.get("sulk_turns") or 0), bond_key))
+
+
+def _directives(data: dict, lab: str, ax: dict, sulk: int, bond_key: str) -> list:
+    anger = float(ax["anger"])
+    hurt = float(ax["hurt"])
+    flustered = float(ax["flustered"])
+    playful = float(ax["playful"])
+    energy = float(ax["energy"])
+    fatigue = float(ax["speech_fatigue"])
+    parts: list = []
     if sulk > 0:
         parts.append(
             f"Eray seni kırdı; {sulk} tur daha küs kal. Uzun açıklama yapma, kısa ve "
@@ -602,7 +746,7 @@ def prompt_line() -> str:
         parts.append("Utangaçsın: iltifatı üstü kapalı kabul et, hemen konuyu değiştirme.")
     # Bağımsız ek direktifler (etiketten bağımsız ince tonlar).
     if flustered >= FLUSTERED_HIGH and lab != "shy":
-        parts.append("Yüzün kızarıyor: utanmışsın, bunu inkâr etmeye çalışsan da belli et.")
+        parts.append("Utanmışsın: inkâr etmeye çalışsan da belli et; ama \"yanağım yanıyor\" gibi bedensel abartı uydurma.")
     if playful >= PLAYFUL_HIGH and lab not in ("playful", "angry", "annoyed", "sulk"):
         parts.append("Muzipliğin üstünde: hafif takılma ve şaka dozu artabilir.")
     if energy < ENERGY_LOW:
@@ -614,7 +758,7 @@ def prompt_line() -> str:
     stage = repair_stage_line(ax, sulk)
     if stage:
         parts.append(stage)
-    return " ".join(parts)
+    return parts
 
 
 _STAGE_TEXT = {
@@ -691,12 +835,12 @@ def bias_emotion(emotion: str) -> str:
 def status() -> dict:
     data = _load()
     ax = _axes(data)
-    aff = float(data.get("affinity") or 0.55)
+    aff = _num(data, "affinity", 0.55)
     bond_key, bond_tr = _bond_stage(aff)
     return {
         "label": label(),
-        "valence": round(float(data.get("valence") or 0.0), 2),
-        "patience": round(float(data.get("patience") or 0.0), 2),
+        "valence": round(_num(data, "valence", 0.0), 2),
+        "patience": round(_num(data, "patience", 0.0), 2),
         "affinity": round(aff, 2),
         "sulk_turns": int(data.get("sulk_turns") or 0),
         "turns": int(data.get("turns") or 0),
@@ -716,9 +860,9 @@ def note(trigger: str, valence: float = 0.0, patience: float = 0.0,
     with _LOCK:
         data = _load()
         _decay(data)  # olay anına kadar geçen süre önce işlenir (bayat duyguyla toplama yapılmasın)
-        data["valence"] = _clamp(float(data.get("valence") or 0.0) + valence, -1.0, 1.0)
-        data["patience"] = _clamp(float(data.get("patience") or 0.68) + patience)
-        data["affinity"] = _clamp(float(data.get("affinity") or 0.55) + affinity)
+        data["valence"] = _clamp(_num(data, "valence", 0.0) + valence, -1.0, 1.0)
+        data["patience"] = _clamp(_num(data, "patience", 0.68) + patience)
+        data["affinity"] = _clamp(_num(data, "affinity", 0.55) + affinity)
         if sulk_turns:
             data["sulk_turns"] = max(int(data.get("sulk_turns") or 0), int(sulk_turns))
         ax = _axes(data)
@@ -750,7 +894,7 @@ def reset() -> dict:
 def _bond_stage(aff: float | None = None) -> tuple[str, str]:
     """affinity → (anahtar, Türkçe etiket)."""
     if aff is None:
-        aff = float(_load().get("affinity") or 0.55)
+        aff = _num(_load(), "affinity", 0.55)
     for threshold, key, label in BOND_STAGES:
         if float(aff) >= threshold:
             return key, label
@@ -771,7 +915,7 @@ def emotion_axes() -> dict:
     """Karar katmanları için tam iç durum (axes + label + bond + sulking)."""
     data = _load()
     ax = _axes(data)
-    key, tr = _bond_stage(float(data.get("affinity") or 0.55))
+    key, tr = _bond_stage(_num(data, "affinity", 0.55))
     out = {k: round(float(ax[k]), 3) for k in DEFAULT_AXES}
     out["bond"] = key
     out["bond_label"] = tr
@@ -789,14 +933,14 @@ def is_sulking() -> bool:
 def is_furious() -> bool:
     """Kritik öfke eşiği aşıldı mı? (1 kerelik veto hakkı için)"""
     data = _load()
-    return float(_axes(data)["anger"]) >= ANGER_FURIOUS or float(data.get("patience") or 0.68) < 0.22
+    return float(_axes(data)["anger"]) >= ANGER_FURIOUS or _num(data, "patience", 0.68) < 0.22
 
 
 def check_bond_transition() -> dict | None:
     """Bağ aşaması değişti mi? Değiştiyse {'from','to','label','up'} döndürür."""
     with _LOCK:
         data = _load()
-        key, tr = _bond_stage(float(data.get("affinity") or 0.55))
+        key, tr = _bond_stage(_num(data, "affinity", 0.55))
         seen = str(data.get("bond_seen") or "")
         if not seen:
             data["bond_seen"] = key
@@ -823,14 +967,14 @@ def apply_headpat(intensity: float = 0.8) -> dict:
         _decay(data)  # dokunma anında da zaman aksın (eskiden yalnız kullanıcı mesajında)
         ax = _axes(data)
         # Sabır da toparlanır (eskiden sallamayla 0'a inen sabrı okşama geri getirmiyordu).
-        data["patience"] = _clamp(float(data.get("patience") or 0.68) + 0.06 * i)
+        data["patience"] = _clamp(_num(data, "patience", 0.68) + 0.06 * i)
         ax["anger"] = _clamp(float(ax["anger"]) - 0.14 * i)
         ax["hurt"] = _clamp(float(ax["hurt"]) - 0.12 * i)
         ax["flustered"] = _clamp(float(ax["flustered"]) + 0.20 * i)
         ax["playful"] = _clamp(float(ax["playful"]) + 0.05 * i)
         ax["energy"] = _clamp(float(ax["energy"]) + 0.03 * i)
-        data["valence"] = _clamp(float(data.get("valence") or 0.0) + 0.08 * i, -1.0, 1.0)
-        data["affinity"] = _clamp(float(data.get("affinity") or 0.55) + 0.01 * i)
+        data["valence"] = _clamp(_num(data, "valence", 0.0) + 0.08 * i, -1.0, 1.0)
+        data["affinity"] = _clamp(_num(data, "affinity", 0.55) + 0.01 * i)
         if int(data.get("sulk_turns") or 0) > 0 and float(ax["anger"]) < 0.30:
             data["sulk_turns"] = max(0, int(data["sulk_turns"]) - 1)
         _push(data, "headpat")
@@ -860,14 +1004,14 @@ def apply_compliment(intensity: float = 0.7) -> dict:
     with _LOCK:
         data = _load()
         ax = _axes(data)
-        bond, _ = _bond_stage(float(data.get("affinity") or 0.55))
+        bond, _ = _bond_stage(_num(data, "affinity", 0.55))
         ax["flustered"] = _clamp(float(ax["flustered"]) + (0.28 if bond in ("close", "partner") else 0.16) * i)
         ax["playful"] = _clamp(float(ax["playful"]) + 0.07 * i)
         ax["energy"] = _clamp(float(ax["energy"]) + 0.05 * i)
         ax["hurt"] = _clamp(float(ax["hurt"]) - 0.04 * i)
-        data["valence"] = _clamp(float(data.get("valence") or 0.0) + 0.10 * i, -1.0, 1.0)
-        data["affinity"] = _clamp(float(data.get("affinity") or 0.55) + 0.03 * i)
-        data["patience"] = _clamp(float(data.get("patience") or 0.68) + 0.04 * i)
+        data["valence"] = _clamp(_num(data, "valence", 0.0) + 0.10 * i, -1.0, 1.0)
+        data["affinity"] = _clamp(_num(data, "affinity", 0.55) + 0.03 * i)
+        data["patience"] = _clamp(_num(data, "patience", 0.68) + 0.04 * i)
         if int(data.get("sulk_turns") or 0) > 0 and float(ax["anger"]) < 0.50:
             data["sulk_turns"] = max(0, int(data["sulk_turns"]) - 1)
         _push(data, "compliment")
@@ -921,7 +1065,7 @@ def set_axes(**values) -> dict:
 def jealousy_ready(now: float | None = None) -> bool:
     """Kıskançlık tepkisi cooldown'ı doldu mu?"""
     data = _load()
-    return float(now if now is not None else time.time()) >= float(data.get("jealousy_until") or 0.0)
+    return float(now if now is not None else time.time()) >= _num(data, "jealousy_until", 0.0)
 
 
 def set_jealousy_cooldown(seconds: float = 300.0) -> None:

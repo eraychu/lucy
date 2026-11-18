@@ -249,7 +249,7 @@ def test_consciousness() -> None:
     check("snapshot'ta lucy_activity", "focus" in snap.lucy_activity)
     block = snap.prompt_block()
     check("bilinç bloğunda kanıtlı etkinlik satırı", "Şu an yaptığın (kanıtlı): Dinleniyorum." in block)
-    check("bilinç bloğu sınırı korunur", len(block) <= 2400, str(len(block)))
+    check("bilinç bloğu sınırı korunur", len(block) <= 3000, str(len(block)))
 
 
 def main() -> int:

@@ -89,27 +89,14 @@ _last_interaction = {"kind": "", "at": 0.0}
 _phone_log = get_logger("phone")
 
 
-def _apply_touch_async(kind: str, intensity: float) -> None:
-    """Fiziksel temasın ruh hali etkisini POST dışında çalıştır (disk bloklamasın)."""
+def _apply_touch_async(kind: str, intensity: float, region: str = "") -> None:
+    """Doğrulanmış temasın duygu etkisi POST dışında (disk bloklamasın). Tek kapı: duygu otoritesi."""
     k = str(kind or "").lower()
     try:
-        from soul import mood as _mood_mod
+        from soul import affect
         from core import emotion_sync
-        if k == "headpat":
-            _mood_mod.apply_headpat(float(intensity))
-            emotion_sync.push(force=True)
-        elif k == "poke":
-            _mood_mod.note("poke", valence=-0.02 * float(intensity),
-                           patience=-0.04 * float(intensity),
-                           affinity=-0.005 * float(intensity))
-            emotion_sync.push()
-        elif k in ("shake", "harsh_shake"):
-            # Sallama ÖFKE de üretir (eskiden yalnız sabır düşüyordu → sabır 0 "furious" ama öfke 0,
-            # onarım döngüsü "barış" diyordu). Öfke 22 dk yarılanır; baş okşama onarır.
-            _mood_mod.note("harsh_shake", valence=-0.04 * float(intensity),
-                           patience=-0.08 * float(intensity), anger=0.10 * float(intensity),
-                           hurt=0.03 * float(intensity), flustered=-0.05 * float(intensity))
-            emotion_sync.push()
+        affect.appraise(affect.AffectEvent("touch", sub=k, region=region, intensity=float(intensity)))
+        emotion_sync.push(force=(k == "headpat"))
     except Exception:
         _swallowed()
 
@@ -267,7 +254,7 @@ async def api_character_state(request: Request):
                 await _emit_interaction(_kind, _region, _inten, "physical")
             # Disk yazımı (mood.json) POST'u bloklamasın: arka plan thread'i.
             if _kind in ("headpat", "poke", "shake", "harsh_shake"):
-                _TOUCH_POOL.submit(_apply_touch_async, _kind, _inten)
+                _TOUCH_POOL.submit(_apply_touch_async, _kind, _inten, _region)
     except Exception:
         _swallowed()
     return {"status": "ok"}

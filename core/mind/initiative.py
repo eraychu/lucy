@@ -498,7 +498,11 @@ def prompt_line() -> str:
     if d["restraint"] >= 0.3:
         parts.append(f"- Eray senden şimdilik sessiz kalmanı rica etti (kısıtlama {d['restraint']:.1f}); "
                      "o sormadıkça araya girme, kısa ve sakin ol.")
-    parts.append(f"- Sıkılma düzeyin: {d['boredom']:.1f}")
+    b = float(d["boredom"])
+    if b >= 0.4:
+        # Sayı değil his (ADR-031): model "0.4" görüp sebep uydurmasın.
+        parts.append("- " + ("Epey sıkıldın" if b >= 0.7 else "Biraz sıkılmaya başladın")
+                     + " (bir süredir seninle ilgilenen olmadı).")
     return "\n".join(parts)
 
 
