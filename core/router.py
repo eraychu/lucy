@@ -294,6 +294,12 @@ def route_request(message: str, recent_history=None) -> Dict:
         res["query"] = res["query"] or clean
         return res
 
+    return fallback_route(clean)
+
+
+def fallback_route(message: str) -> Dict:
+    """LLM'siz yerel rota (router sağlayıcıları yanıt vermezse ya da süre aşılırsa)."""
+    clean = str(message or "").strip()
     fallback_tools = bool(ACTION_HINT_RE.search(clean))
     return {
         "intent": IntentType.COMPUTER_TASK if fallback_tools else IntentType.CHAT,

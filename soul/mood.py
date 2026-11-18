@@ -34,6 +34,7 @@ Kalıcı dosya: `data/mood.json` (atomik yazım). Testler `MOOD_PATH`'i geçici
 dosyaya çevirip `reset()` çağırır.
 """
 from core.jarvis_log import swallowed as _swallowed
+import atexit
 import copy
 import json
 import os
@@ -152,20 +153,51 @@ def _load() -> dict:
         return data
 
 
+FLUSH_DELAY_SEC = 1.0  # disk yazımı bu kadar sonra, tek seferde (tur başına 2-3 senkron yazım vardı)
+_PENDING: tuple | None = None  # (yol, veri kopyası) — yazılmayı bekleyen son durum
+_FLUSH_TIMER: threading.Timer | None = None
+_WRITE_LOCK = threading.Lock()
+
+
 def _save(data: dict) -> bool:
-    global _STATE, _STATE_PATH
+    """RAM durumu ANINDA güncellenir; disk yazımı gecikmeli tek yazıcıya devredilir (sıcak yol bloklanmaz)."""
+    global _STATE, _STATE_PATH, _PENDING, _FLUSH_TIMER
+    path = str(MOOD_PATH)
+    with _WRITE_LOCK:
+        _STATE, _STATE_PATH = data, path
+        _PENDING = (path, copy.deepcopy(data))
+        if _FLUSH_TIMER is None:
+            _FLUSH_TIMER = threading.Timer(FLUSH_DELAY_SEC, flush)
+            _FLUSH_TIMER.daemon = True
+            _FLUSH_TIMER.start()
+    return True
+
+
+def flush() -> bool:
+    """Bekleyen durumu atomik yaz (zamanlayıcı, kapanış ve testler çağırır)."""
+    global _PENDING, _FLUSH_TIMER
+    with _WRITE_LOCK:
+        pending, _PENDING = _PENDING, None
+        _FLUSH_TIMER = None
+    if pending is None:
+        return True
+    return _write_file(Path(pending[0]), pending[1])
+
+
+def _write_file(path: Path, data: dict) -> bool:
     try:
-        path = Path(MOOD_PATH)
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
         from core import state_schema
         tmp.write_text(json.dumps(state_schema.stamp("mood", dict(data)), ensure_ascii=False, indent=1),
                        encoding="utf-8")
         os.replace(tmp, path)
-        _STATE, _STATE_PATH = data, str(path)
         return True
     except Exception:
         return False
+
+
+atexit.register(flush)
 
 
 def _axes(data: dict) -> dict:

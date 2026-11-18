@@ -25,6 +25,22 @@
 
 ## 2. ✅ SON TAMAMLANAN İŞLEMLER
 
+### Claude oturumu — Röntgen Adım 2: gecikme ✅ (2026-11-18)
+
+Eray'ın kararı: birbirinden kolay ayrılan adımlar üst üste yapılır, canlı test toplu yapılır. **Her adım AYRI commit** —
+canlıda sorun çıkarsa `git revert <adım commit'i>` ile kaynak ayrılır. Log kategorileri: Adım 1 → `speech`, Adım 2 → `prefetch`.
+
+| Konu | Ne değişti | Dosya |
+|:---|:---|:---|
+| **Bellek ön-getirme** | Sesli modda router çağrılmadan ÖNCE `jarvis.prefetch_memory(text)` bellek geri çağırmayı başlatır; `ask` aynı mesaj için hazır sonucu alır (≤4 sn bekler, aşarsa bağlamsız). Eskiden router + bellek SERİ bekleniyordu. Genel modül: `core/turn/prefetch.py` (`start/take`, hata/zaman aşımı → `system.log` `prefetch`). | `core/turn/prefetch.py` (yeni), `core/brain.py` (`prefetch_memory`, `_prev_user_text`, `MEMORY_PREFETCH_WAIT`), `mind/dialog_loop.py` |
+| **plan_turn sınırlı** | Router ≤8 sn (aşarsa `router.fallback_route` yerel rota), bellek ≤4 sn; havuz `shutdown(wait=False)` (eskiden `with` yavaş belleği bekliyordu). Not `plan.notes`'a düşer. | `core/turn/pipeline.py`, `core/router.py` (`fallback_route` ayrıldı) |
+| **Ruh hali yazımı** | `mood._save` RAM'i anında günceller, diske 1 sn sonra TEK yazım (tur başına 2-3 senkron yazım vardı). `mood.flush()`; `atexit` + `lifecycle.register("mood", mood.flush)`. | `soul/mood.py`, `main.py` |
+| **Panel modu** | `/api/lucy/mode` disk yazan `state_manager` işini `asyncio.to_thread(_apply_lucy_mode)` ile olay döngüsü DIŞINDA yapar. | `server.py` |
+
+**Bilinçli YAPILMADI:** bus handler'larını arka plana almak (`USER_ACTIVITY` → inner_monologue/initiative). Handler'lar hafif; sıralama varsayımlarını bozma riski kazançtan büyük. Canlı `latency` verisinde görünürse ayrı iş.
+**Test:** `tests/roentgen_step2_test.py` 22/22. `python tests/run_all.py` → **37/37** (+1 SKIP görsel). Lint GEÇTİ.
+**Canlı bakılacak:** araçlı sesli komutlarda (`router` çağrılan turlar) `python -m core.latency` → `llm_first_*` ve `first_audio` düşmeli; `system.log` `prefetch` uyarısı sık çıkıyorsa bellek yavaş. Kapatıp açınca ruh hali korunmalı (flush).
+
 ### Claude oturumu — Röntgen Adım 1: kanama durdurma ✅ (2026-11-18, Eray "tam yetki" verdi — kilitli dosyalar dahil)
 
 | Konu | Ne değişti | Dosya |
@@ -266,8 +282,8 @@ Genel inceleme planı: `~/.claude/plans/nerde-kalm-t-k-lively-gizmo.md` (Dalga 1
 |:--|:---|:---|
 | **0** | Ölçüm tabanı: testler ayrı log dizinine; `tools/liveliness.py` canlılık metrikleri; gerçek `first_audio` | ✅ (aşağıda) |
 | **1** | Kanama durdurma: tek ses kapısı + yutulma kuyruğu, etiket hijyeni, `recent_lines[-10:]`, bilinç bloğu sırası (kurallar başa), mood `\b` eşleşmesi + "kapat" çıkar, `on_lucy_reply` akışta, `[anim]`→`speech`, `_sit_on_ledge` gate'e uysun, tek iniş zamanlayıcısı, `behavior.poke` | ✅ (aşağıda) |
-| **2** | Gecikme: router paralel/sohbette atla, debounced mood/state yazımı, bus handler'ları arka plana | ⏭️ sıradaki |
-| 3 | Tek duygu kaynağı (`soul/affect/`), kalıp havuzları → mood-duyarlı üretim | ⏳ |
+| **2** | Gecikme: router paralel/sohbette atla, debounced mood/state yazımı, bus handler'ları arka plana | ✅ (aşağıda) |
+| **3** | Tek duygu kaynağı (`soul/affect/`), kalıp havuzları → mood-duyarlı üretim | ⏭️ sıradaki |
 | 4 | İlişki + kırgınlık hafızası + epizodik ortak anılar | ⏳ |
 | 5 | Tekil bilinç + appraisal + ölü bus topic'lerinin kablolanması | ⏳ |
 | 6 | İki vitesli beyin + özel iç ses (+ `run_voice_mode` → `VoiceSession`) | ⏳ |

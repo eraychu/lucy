@@ -506,14 +506,8 @@ async def api_lucy_emotion():
         return JSONResponse({"label": "neutral", "bond": "close", "sulking": False})
 
 
-@app.post("/api/lucy/mode")
-async def api_lucy_mode(request: Request):
-    try:
-        data = await request.json()
-    except Exception:
-        data = {}
-    if not isinstance(data, dict):
-        data = {}
+def _apply_lucy_mode(data: dict) -> dict:
+    """Panel modu: disk yazan state_manager + poz isteği (senkron; olay döngüsünde ÇALIŞTIRILMAZ)."""
     modes = data.get("modes")
     if isinstance(modes, dict):
         state_manager.set_modes(**{k: bool(v) for k, v in modes.items() if v is not None})
@@ -535,6 +529,19 @@ async def api_lucy_mode(request: Request):
         jarvis_bridge.send_lucy_state(st)
     except Exception:
         _swallowed()
+    return st
+
+
+@app.post("/api/lucy/mode")
+async def api_lucy_mode(request: Request):
+    try:
+        data = await request.json()
+    except Exception:
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    # state_manager kilit altında senkron disk yazar + abonelere haber verir: olay döngüsünü bloklamasın.
+    st = await asyncio.to_thread(_apply_lucy_mode, data)
     try:
         await broadcast({"type": "lucy_state", **st})
     except Exception:

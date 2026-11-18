@@ -816,6 +816,8 @@ def run_voice_mode(jarvis):
         if _lane == "chat":
             route_info = fast_lane.chat_route()
         else:
+            # Bellek geri çağırma router'ı BEKLEMESİN: paralel başlat, ask hazır alır (Röntgen Adım 2).
+            jarvis.prefetch_memory(user_text)  # yalnız iş kuyruğa alınır; hata işin içinde kalır
             route_info = route_request(user_text, recent_history=recent)
         try:
             if _metrics is not None:

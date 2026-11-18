@@ -39,6 +39,8 @@ def main():
     # Pencere kapanınca (daemon thread öldürülmeden önce) aynı temizlik çalışsın.
     lifecycle.register("modules", modules.shutdown_all)
     lifecycle.register("brain", jarvis.close)
+    from soul import mood
+    lifecycle.register("mood", mood.flush)  # gecikmeli ruh hali yazımı kapanışta diske insin
     try:
         from memory import retention
         retention.apply_in_background()  # süresi dolan sohbet/pano kayıtları (özetlenmiş olanlar)

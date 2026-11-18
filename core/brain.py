@@ -216,6 +216,16 @@ HISTORY_MSG_CAP = 2000  # eski geçmiş mesajı başına karakter (son mesaj kes
 CANCEL_LINE = "Tamam, işlemi durdurdum."
 
 
+# Ön-getirilmiş bellek bağlamı için en fazla bekleme (sn); aşılırsa bağlamsız devam.
+MEMORY_PREFETCH_WAIT = 4.0
+
+
+def _prev_user_text(recent_history, message):
+    """Son kullanıcı mesajı (şimdiki hariç) — kısa devam sorularında bellek sorgusuna eklenir."""
+    return next((str(m.get("content") or "") for m in reversed(recent_history or [])
+                 if m.get("role") == "user" and str(m.get("content") or "").strip() != str(message).strip()), "")
+
+
 def _after_lucy_reply(answer):
     """Lucy cevabı sonrası ruh hali: küslük sayacı bir tur azalır, yorgunluk birikir; avatar senkronu."""
     try:
@@ -844,6 +854,16 @@ class Jarvis(ToolExecutorMixin):
             except Exception:
                 _swallowed()
 
+    def prefetch_memory(self, message):
+        """Bellek geri çağırmayı ŞİMDİ başlat (router'la paralel); `ask` aynı mesaj için hazır alır."""
+        from core.turn import prefetch
+
+        def job():
+            recent = _sanitize_history(get_history(limit=4, min_id=self._session_min_id))
+            return format_memory_context(message, context=_prev_user_text(recent, message))
+
+        prefetch.start("memory", message, job)
+
     def _ask_impl(
         self,
         message,
@@ -910,10 +930,13 @@ class Jarvis(ToolExecutorMixin):
         _set_status("Düşünüyorum")
         from core.turn import plan_turn
 
-        _prev_user = next((str(m.get("content") or "") for m in reversed(recent_history or [])
-                           if m.get("role") == "user" and str(m.get("content") or "").strip() != str(message).strip()), "")
+        _prev_user = _prev_user_text(recent_history, message)
 
         def _memory_ctx(msg):
+            from core.turn import prefetch
+            got = prefetch.take("memory", msg, timeout=MEMORY_PREFETCH_WAIT, default="")
+            if got is not prefetch.MISSING:
+                return got  # sesli modda router'la paralel hazırlandı
             try:
                 return format_memory_context(msg, context=_prev_user)
             except Exception as error:

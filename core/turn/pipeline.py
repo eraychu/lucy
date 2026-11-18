@@ -16,10 +16,19 @@ from core.jarvis_log import swallowed as _swallowed
 
 import time
 from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass, field
 from typing import Callable
 
 LANES = ("chat", "tool", "manage")
+ROUTE_WAIT_SEC = 8.0    # router kendi bütçesiyle çoğunlukla <2 sn; bu yalnız sigorta
+MEMORY_WAIT_SEC = 4.0   # bellek geri çağırma bundan uzun sürerse bağlamsız devam
+
+
+def _fallback_route(message: str) -> dict:
+    from core.router import fallback_route
+
+    return fallback_route(message)
 
 
 @dataclass(frozen=True)
@@ -81,6 +90,7 @@ def plan_turn(
             return ""
 
     used_router = False
+    notes: list[str] = []
     if route_info is not None:
         classified = "given"
         memory = _memory()
@@ -90,16 +100,27 @@ def plan_turn(
             route_info = _chat_route()
             memory = _memory()
         else:
-            with ThreadPoolExecutor(max_workers=2) as pool:
+            # Bekleme SINIRLI (eskiden zaman aşımsızdı; `with` çıkışı yavaş belleği de bekliyordu).
+            pool = ThreadPoolExecutor(max_workers=2)
+            try:
                 fut_route = pool.submit(route_fn, message, recent_history)
                 fut_mem = pool.submit(_memory)
-                route_info = fut_route.result()
-                memory = fut_mem.result()
+                try:
+                    route_info = fut_route.result(timeout=ROUTE_WAIT_SEC)
+                except FutureTimeout:
+                    route_info = _fallback_route(message)
+                    notes.append(f"router {ROUTE_WAIT_SEC:.0f} sn aştı → yerel rota")
+                try:
+                    memory = fut_mem.result(timeout=MEMORY_WAIT_SEC)
+                except FutureTimeout:
+                    memory = ""
+                    notes.append(f"bellek {MEMORY_WAIT_SEC:.0f} sn aştı → bağlamsız")
+            finally:
+                pool.shutdown(wait=False)
             used_router = True
 
     needs_tools = bool(route_info.get("needs_tools"))
     lane = "tool" if needs_tools else "chat"
-    notes = []
     if not needs_tools and wants_job_management is not None:
         try:
             if wants_job_management(message):
