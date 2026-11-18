@@ -59,7 +59,7 @@ Her satır: **neden** gerekli · **neyi mümkün kılar** · **bağımlılık** 
 - Mümkün kılar: her oturumun aynı vizyon ve durumdan başlaması.
 - Çıkış: vizyon, mimari, ADR, roadmap yazıldı; yol denetimi geçti; kod değişmedi. Efor M. Kilitli: yok.
 
-### Aşama 1 — Güvenlik borcu — ⏸ ERTELENDİ (Eray, 2026-11-18)
+### Aşama 1 — Güvenlik borcu — ⏸ ERTELENDİ (Eray, 2026-11-18); (a) kodda ✅ (2026-11-18, ADR-030), canlı "yapma" denemesi bekliyor
 - İçerik: (a) onay ayrıştırıcı (ret kelimeleri, araç adı + etki, zaman aşımı = ret) — `mind/dialog_loop.py:244`,
   `:990`, `core/brain_exec.py`; (b) `worker_agent → tool_synthesizer` yolunu bayrakla kapat, `run_multistep_plan`
   görünmez konsol onayını kaldır; (c) pano gizli bilgi süzgeci (`core/clipboard_watcher.py`); (d) yapısal sonuç
@@ -79,7 +79,11 @@ Dilimler (Eray, 2026-11-18):
   Test: `tests/activity_test.py` 50/50; tam koşu yeşil; lint geçti. Canlı bakılacak: video aç → "izliyor";
   Lucy'ye konuş → video "duraklatıldı", sohbet odak; 150 sn sessizlik → video devam; video kapat → 20 sn içinde
   kayıt düşer; "ne yapıyorsun?" cevabı kayıtla aynı.
-- **2b — Durum kopyalarının birleştirilmesi** (sıradaki): poz, konuşma geçmişi, sessizlik bayrakları, Röntgen 3b.
+- **2b — Durum kopyalarının birleştirilmesi** (kısmen): ✅ duygu (2026-11-18, ADR-031: `character_state` duygu alanları
+  salt okunur ayna, nedenli duygu `soul/affect`), ✅ varlık otoritesi `core/presence` (ADR-032), ✅ dokunma kanıt kapısı
+  (ADR-033). Kalan: poz, konuşma geçmişi, sessizlik bayrakları, frontend yerel görsel duygu tahmini (Röntgen 3b).
+  Canlı test 2 düzeltmeleri commit'leri: `ecef462` (A), `352bd84` (B), `942ae62` (C), `b30260f` (D), `930e97a` (E),
+  `4714b29` (F) — **canlı doğrulama bekliyor**.
 - **2c — Ölü/dinleyicisiz olay konuları:** kablolama ya da silme.
 
 Aşamanın tamamı:
@@ -120,6 +124,10 @@ Aşamanın tamamı:
 - 5c Yeni klipler: kenarda bacak sallayarak oturma, yaslanma, tek bacak yukarı, arkası dönük izleme, görev
   çubuğunda oturma. Kaynak açık karar 3. Efor M–L.
 - 5d Click-through (kemik vekili/alfa isabet bölgesi), karışık DPI düzeltmesi. Bağımsız. Efor M.
+- 5e **Tepki projesi — duygu → bedensel karşılık** (Eray, 2026-11-18): art arda gerçekten sallanınca sinirleniyor ama
+  bedenle karşılık vermiyor (eli itme, uzaklaşma, sırt dönme, kol kavuşturma, surat asıp oturma). Girdi:
+  `AFFECT_CHANGED` + `soul/affect` `expression()` (ADR-031); karar Body Director'da (5b), klipler katalogda (ADR-021).
+  Bağımlılık: 5a, 5b, 5c. Kod yok; kayıt.
 - Neden: vizyon §2, §3, §12–14.
 - Çıkış: `tests/pet_visual_test.py` yeni senaryolar; probe'lar; canlıda "izle" → izleme pozu, Lucy ekrana döner.
 - Kilitli: `core/posture/machine.py`, `frontend/js/avatar.js`, `frontend/js/vrm/*` → onay.
@@ -160,7 +168,7 @@ Aşamanın tamamı:
 |---|---|---|
 | K2 | Gerçek gülme algısı (YAMNet ONNX) | 🟡 gölge mod hazır (2026-11-18): model indirildi (Eray onayı), `perception/laughter.py` + `tools/laugh_probe.py`, bayrak kapalı; **kalibrasyon bekliyor** (Eray'ın gerçek kayıtları, yanlış pozitif < %5) |
 | K3 | Şaka defteri | K2 |
-| K4 | Ortak anılar + ilişki + özlem | Aşama 6 cephesini kullanır |
+| K4 | Ortak anılar + ilişki + özlem | Aşama 6 cephesini kullanır. İlk dilim ✅ (2026-11-18): kırgınlık defteri + dönüşte özlem `soul/affect` (ADR-031), `mood.json` içinde; cephe kurulunca taşınır |
 | K5 | Özel iç ses + benlik dosyası | Aşama 6 cephesini kullanır (`lucy_self`) |
 | K6 | Gerçek hız (VAD, erken akış) + `run_voice_mode` → `VoiceSession` | Röntgen Adım 6 |
 

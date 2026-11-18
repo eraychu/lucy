@@ -121,6 +121,30 @@ Duygu durumunun tek kaynağı `data/mood.json`'dur (yalnız `soul/mood.py` yazar
 `affinity` kalıcıdır (ortalamaya geri sönmez). Bağ aşamaları:
 `new` (yeni) → `friend` (arkadaş) → `close` (yakın) → `partner` (özel).
 
+**Şema 2 (2026-11-18, ADR-031)** — aynı dosyaya eklenen alanlar (paralel depo yok; göç öncesi
+`data/mood.v1.bak.json` doğrulanmış yedek):
+
+```json
+{
+  "appraisals": [{"t": 0.0, "kind": "poke", "cause": "göğsüme dürttü (son 1 dk'da 3. kez)", "effect": "sinir", "w": 0.6}],
+  "grievances": [{"kind": "shake", "cause": "beni tutup defalarca sarstı", "severity": 0.45, "repaired": 0.2,
+                  "repeats": 1, "at": 0.0, "last": 0.0, "voiced": false}],
+  "tone": [{"t": 0.0, "tone": "yorgun"}],
+  "leave_notice_at": 0.0
+}
+```
+
+Kırgınlık kalanı eksenlere TABAN olur (`hurt`/`anger` altına inemez). Yazma kapıları: `mood.on_user_message`,
+`mood.apply_touch` (yalnız `perception/touch_gate` kabul ettiyse), `mood.apply_absence`, `soul.affect.appraise`.
+Tek okuma: `soul.affect.snapshot()` / `prompt_block()` / `expression()`.
+
+### 6.1a Olaylar (EventBus, sürümlü sözleşme v1)
+
+| Konu | Yük |
+|---|---|
+| `affect.changed` | `{v: 1, kind, cause, effect}` — her değerlendirmede (dokunma, söz, yokluk) |
+| `presence.changed` | `{old, new, view: {v: 1, state, for_sec, away_minutes_so_far, returned, return_ago_sec, last_away_minutes}}` |
+
 ### 6.2 WebSocket mesajları (yeni)
 
 ```json

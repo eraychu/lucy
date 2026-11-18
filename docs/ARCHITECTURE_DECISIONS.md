@@ -19,7 +19,9 @@
   `core/state_manager.py`). Diğerleri okur ya da istekte bulunur.
 - **Alternatifler:** Bileşen başına yerel durum (eskiden vardı; sapma üretti).
 - **Sonuçlar:** Yeni durum türleri (etkinlik, görev) de tek otoriteyle gelir (ADR-017, 019). Kalan kopyalar
-  (poz 3 yerde, konuşma geçmişi 5 yerde) teknik borçtur (Aşama 2).
+  (poz 3 yerde, konuşma geçmişi 5 yerde) teknik borçtur (Aşama 2). 2026-11-18: duygu kopyaları söküldü —
+  `character_state` duygu alanları salt okunur ayna, duygu nedenleri `soul/affect` (ADR-031); varlık için yeni
+  otorite `core/presence` (ADR-032).
 - **Durum:** Kabul (2026-11-17).
 
 ### ADR-002 — Frontend karar vermez
@@ -278,6 +280,58 @@
 - **Bağlam:** `core/state_schema.py` yalnız 4 JSON dosyasını kapsar; SQLite tablolarında göç çerçevesi yok.
 - **Karar:** Her depo için şema sürümü + ileri/geri göç; göç öncesi doğrulanmış yedek (ilke 19). Aşama 6 ve D2'nin
   ön koşulu.
+
+### ADR-030 — R1 günlük işler kullanıcı isteğinde onaysız; ilk ToolSpec dilimi
+- **Bağlam:** Pencere kapatmak için araç yoktu; model `run_powershell Stop-Process -Force` yazıyor, bu R2 onayına
+  düşüyordu ("Operayı kapatır mısın?" → onay; canlı test 2026-11-18). Ayrıca sesli onay ayrıştırıcı "onaylıyorum"u
+  ret, "yapma"yı onay sayıyordu.
+- **Karar (Eray, 2026-11-18: "günlük işlerde kaldır"):** §5.2 R1 (geri alınabilir yerel işlem) kullanıcı isteğinde
+  onaysızdır. İlk araç `close_app` (`tools/close_app.py`): `WM_CLOSE` ile nazik kapatma + **doğrulama** (ilke 11),
+  süreç adı öncelikli eşleşme, Lucy'nin kendi penceresi ve sistem süreçleri korunur. `core/tool_policy` "kapat"
+  isteğini bu araca yönlendirir (tek sekme hariç). R2/R3/R4 (silme, kurulum, mesaj, finans, zorla süreç öldürme)
+  onaylı kalır. Onay ayrıştırıcı `mind/approval.py`: ret sözcüğü kazanır, belirsiz/boş = ret, soru aracın adını +
+  etkisini + hedefini söyler; arka plan onayında 120 sn zaman aşımı = ret.
+- **Sonuçlar:** G-SEC ölçüt (a) kodda karşılandı (birim testli); **canlıda "yapma" denemesi bekliyor**. Tam
+  `ToolSpec` kaydı Aşama 3'te; `close_app` oraya ilk R1 + doğrulayıcı örneği olarak taşınır.
+- **Durum:** Kabul + uygulandı (`930e97a`).
+
+### ADR-031 — Duygu otoritesi v2: nedenli değerlendirme + kırgınlık defteri
+- **Bağlam:** Duygu tek otoriteydi (ADR-001) ama nedensizdi: model sayıları görüp sebep uyduruyordu ("yanağım
+  yanıyor", "pokenin anlamı ne"); dokunma öfkesi/ihmal iz bırakmıyor, tek "özür dilerim" her şeyi siliyordu;
+  `patience or 0.68` sabrı 0'ken 0.68 okuyordu; frontend ve `character_state` duyguyu ayrıca yazıyordu.
+- **Karar:** `soul/mood.py` sayısal çekirdek ve TEK depo kalır (`data/mood.json`, şema 2). Üstüne `soul/affect/`:
+  `appraisal` (olay → etki + Türkçe neden; mood kilidi altında), `grievances` (kırgınlık defteri — K4 ilişki
+  kanalının ilk dilimi: neden, şiddet, onarım, tekrar; öfkeden yavaş söner, eksenlere taban olur; özür yalnız
+  ilgili kırgınlığı samimiyeti oranında, tek seferde en fazla yarısını onarır; kapanış = onarım + zaman),
+  `snapshot` (tek okuma: sayısız `prompt_block`, tek `expression` eşlemesi → TTS etiketi + kazanç + avatar).
+  Yazma kapıları: `mood.on_user_message`, `mood.apply_touch` (yalnız ADR-033'ten geçen temas), `mood.apply_absence`
+  (ADR-032 dönüşü). `AFFECT_CHANGED` v1 yayınlanır. `character_state` duygu alanları salt okunur ayna.
+- **Alternatifler:** Ayrı `relationship.json` deposu (ADR-022 açık kararı ve "paralel depo yok" ilkesiyle çelişir;
+  K4 cephesi kurulunca taşınabilir); LLM ile her olayı değerlendirmek (gecikme + maliyet; arayüz buna açık).
+- **Sonuçlar:** Her ses yolu (diyalog, iç ses, dokunma, inisiyatif, live_voice) aynı nedenli bloğu okur. İleride
+  Body Director "tepki projesi" (roadmap 5e), K3 (gülme → duygu), Agenda (duyguya göre etkinlik) bu olayı dinler.
+  Kalan kopya: frontend `interactionController` yerel görsel tahmini (backend `lucy_emotion` ile ezilir; Röntgen 3b).
+- **Durum:** Kabul + uygulandı (`942ae62`), bayrak `affect.v2`; canlı doğrulama bekliyor.
+
+### ADR-032 — Varlık (Presence) otoritesi
+- **Bağlam:** "Eray burada mı / ne zamandır yok / yeni mi döndü" bilgisi `initiative` içinde dağınıktı; Lucy Eray
+  PC'den kalkınca sıkılma eşiğiyle sesli söyleniyordu (vizyon §7: bildirim sistemi gibi davranmaz).
+- **Karar:** `core/presence/`: saf `PresenceMachine` (present / idle ≥3 dk / away ≥8 dk, medya sesi çalıyorsa
+  away değil) + dönüş kaydı (kaç dk yoktu). Kanıt: `GetLastInputInfo`, Eray'ın sözü, medya sesi. Tek yazar; okuyucular
+  `initiative.allows_speech` (idle/away → kendiliğinden sesli konuşma yok), bilinç satırı, duygu otoritesi (dönüşte
+  özlem; habersiz ≥60 dk hafif sitem). `PRESENCE_CHANGED` v1.
+- **Durum:** Kabul + uygulandı (`352bd84`), bayrak `presence.enabled`.
+
+### ADR-033 — Kanıtlı algı kapısı (dokunma)
+- **Bağlam:** Frontend her tutuşun hız sıçramasını, düşüşü ve oturma anını "sert sallama", sürükleme sonrası
+  bırakmayı "dürtme" sayıyordu; canlı sunucuya bağlanan bir test sayfası (`run_all` → `pet_visual_test`) sahte
+  sallama bastı. Backend bunları doğrulamadan duyguya yazıyordu (fiilen ADR-002 ihlali).
+- **Karar:** `perception/touch_gate.py`: masaüstü kabuğu (Qt) tutma/bırakma/oturma/iniş anlarını bildirir; sallama
+  yalnız kabuk gerçekten tutarken (ilk 400 ms ve oturma/iniş anı hariç), dürtme sürükleme sırasında/hemen sonrasında
+  reddedilir; reddedilen olay ne duyguya ne son-temas kaydına girer (`system.log` `touch_gate`). Kabuk yoksa eski
+  davranış. Prompt hijyeni: ham dict, İngilizce bölge, ömür boyu sayaç prompta girmez; son 2 dk temaslar Türkçe ve
+  yaşlı; pencere kenarı yalnız gerçekten otururken. Canlı testler yalnız `--live` ile.
+- **Durum:** Kabul + uygulandı (`ecef462`), bayrak `perception.touch_gate`. Yeni ilke 16 (ARCHITECTURE §10).
 
 ---
 

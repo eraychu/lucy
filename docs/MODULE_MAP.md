@@ -31,6 +31,9 @@
 | pre-commit kancası (lint + hızlı testler) | `.githooks/pre-commit` (`git config core.hooksPath .githooks`) |
 | Hitap algılama ("Jarvis/Lucy" diye seslenme) | `soul/addressee.py` |
 | Takılma izni + konuşma çeşitliliği (bilinç bloğu satırları) | `soul/conversation.py` |
+| **Duygu NEDENLERİ** (olay → etki + Türkçe neden), `affect.changed` | `soul/affect/appraisal.py` (+ çekirdek `soul/mood.py` `apply_touch` / `apply_absence` / `on_user_message`) |
+| Kırgınlık defteri (neden, şiddet, onarım; özür kısmen onarır) | `soul/affect/grievances.py` |
+| Duygunun prompt bloğu / ses tonu + kazanç / avatar ifadesi (tek okuma) | `soul/affect/snapshot.py` (`prompt_block`, `expression`) |
 
 ## Zihin (Düşünce & Konuşma)
 
@@ -40,6 +43,10 @@
 | İnisiyatif / otonom davranış kararları | `core/mind/initiative.py` |
 | **Lucy'nin kanıtlı etkinliği** (ne yapıyorum: odak / duraklatılan / arka plan), `activity.changed` olayı | `core/activity/__init__.py` (kapı), `core/activity/machine.py` (kurallar) |
 | Yeni etkinlik türü eklemek (okuma, araştırma, kodlama…) | `core/activity/registry.py` (`register_kind`) + kanıt besleyicisi `activity.start(...)` |
+| Video izleme kanıtı (ses + medya penceresi → `watching`) | `core/activity/feeders/media.py` (Omni döngüsü besler) |
+| **Eray burada mı / ne zamandır yok / döndü mü**, `presence.changed` | `core/presence/__init__.py` |
+| Onay sorusu + onay ayrıştırıcı (ret kazanır) | `mind/approval.py` |
+| Uygulama/pencere kapatma (onaysız R1 + doğrulama) | `tools/close_app.py` |
 | Duyguya bağlı jest seçimi (LLM [anim] süzgeci) | `core/mind/gesture.py` |
 | Cümle tekrar etme hassasiyeti | `core/mind/repeat_guard.py` |
 | Konuşma izni (ne zaman susar) | `core/mind/voice_gate.py` |
@@ -77,6 +84,7 @@
 | Sistem sesi algılama | `tools/video_audio.py` |
 | Aktif pencere takibi | `tools/window_state.py` |
 | UI erişilebilirlik ağacı | `tools/ui_tree.py` |
+| Dokunma kanıt kapısı (sahte sallama/hayalet dürtme reddi) | `perception/touch_gate.py` |
 
 ## Beden (Fizik & Görünüm)
 

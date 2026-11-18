@@ -1,7 +1,7 @@
 # 🤝 AI_HANDOFF — Kilo Code ↔ Claude Desktop Nöbet Değişimi
 
 > Proje: Lucy (Nihai Yaşayan AI Companion)
-> Son güncelleme: 2026-11-18 (Claude: ana vizyon + kalıcı belgeler — `docs/LUCY_VISION.md`, `docs/ARCHITECTURE.md`, `docs/ARCHITECTURE_DECISIONS.md`, `docs/DEVELOPMENT_ROADMAP.md`; kod değişmedi)
+> Son güncelleme: 2026-11-18 akşam (Claude: canlı test 2 → algı kapısı, varlık otoritesi, duygu otoritesi v2, video kanıtı, close_app + onay ayrıştırıcı, kenar ayak payı; 6 commit + belgeler)
 > Protokol: Bu dosya her değişiklikten sonra güncellenir. Devralan AI (Kilo Code veya Claude) önce bu dosyayı, sonra `CLAUDE.md`'deki okuma sırasını izler (`docs/LUCY_VISION.md` → `docs/ARCHITECTURE.md` → `docs/DEVELOPMENT_ROADMAP.md` → `docs/ARCHITECTURE_DECISIONS.md` → `docs/MODULE_MAP.md`).
 
 ---
@@ -9,7 +9,7 @@
 ## 1. 📌 ŞU ANKİ AKTİF FAZ VE DURUM
 
 **2026-11-18 itibarıyla etkin plan `docs/DEVELOPMENT_ROADMAP.md` (ADR-016).** Aşama 0 (doğruluk kaynağı) ✅.
-**Aşama 2a (etkinlik otoritesi) ✅ birim testli; sohbet kısmı canlıda doğrulandı, video/görev canlı kontrolü bekliyor. Sıradaki: Aşama 2b (durum kopyaları).** Aşama 1 (güvenlik borcu) Eray kararıyla
+**Aşama 2a ✅ birim testli. Aşama 2b kısmen ✅ (duygu kopyaları + varlık + dokunma kapısı, ADR-030–033; CANLI DOĞRULAMA BEKLİYOR). Sıradaki: Eray'ın canlı testi 3 (aşağıda Bölüm 3), sonra 2b kalanı (poz, konuşma geçmişi, sessizlik bayrakları).** Aşama 1 (güvenlik borcu) Eray kararıyla
 ⏸ ertelendi; **G-SEC** geçidi (ADR-013) kapanmadan Aşama 7, Aşama 9 ve yetenek kazanmanın canlı adımları yapılamaz.
 Aşağıdaki Faz 1 / Röntgen / Karakter kayıtları geçmiştir; kalan adımları roadmap'e dağıtıldı.
 
@@ -29,6 +29,42 @@ Aşağıdaki Faz 1 / Röntgen / Karakter kayıtları geçmiştir; kalan adımlar
 ---
 
 ## 2. ✅ SON TAMAMLANAN İŞLEMLER
+
+### Claude oturumu — Canlı test 2: algı, varlık ve duygu otoritesi ✅ (2026-11-18 akşam; birim testli, canlıda DOĞRULANMADI)
+
+**Eray'ın bulguları:** otururken "beni sallayıp durma"; yüz okşanınca "yanağım yanıyor"; göğse dürtmede "pokenin anlamı
+ne"; Opera'yı kapatmak için onay + "Onaylıyorum" ret sayıldı; PC başından kalkınca sesli söylendi, tek özürle barıştı;
+video izlerken "sana bakıyorum"; ayak bilekten kesik; şefkatli ses yüksek. İstek: tüm parametrelere bakan, başka
+işlerde de kullanılacak ayrıntılı **duygu takip modülü**.
+
+**Kök nedenler (loglar):** frontend her tutuşun ilk hız sıçramasını / düşüşü / oturmayı "sert sallama" sayıyordu;
+sürükleme sonrası `click` hayalet dürtme; kafa bölgesi dinlenme pozundaki model kutusuna göre → oturunca hep "cheek";
+**12:18 sallaması `run_all` → `pet_visual_test`'in canlı Lucy'ye bağlanmasından**; prompta ham dict + İngilizce bölge +
+ömür boyu sayaç sızıyordu; duygu nedensiz, dokunma öfkesi/ihmal kırgınlık bırakmıyordu; `patience or 0.68`;
+`initiative` Eray yokken konuşuyordu; Omni açıkken `watching` hiç başlamıyordu; kapatma aracı yoktu; onay ayrıştırıcı
+alt dize; three.js `Box3` SkinnedMesh kutusunu önbellekliyordu.
+
+| Faz | Commit | Ne |
+|---|---|---|
+| A | `ecef462` | `perception/touch_gate.py` (ADR-033) + prompt hijyeni + frontend sallama/hayalet dürtme/kafa bölgesi + canlı testler yalnız `--live` |
+| B | `352bd84` | `core/presence/` (ADR-032): Eray idle/away → kendiliğinden sesli konuşma yok; dönüş kaydı |
+| C | `942ae62` | `soul/affect/` (ADR-031): nedenli değerlendirme, kırgınlık defteri, sayısız prompt bloğu, şefkatte yumuşak+kısık ses; mood şema 2 + göç yedeği; `character_state` duygu aynası salt okunur |
+| D | `b30260f` | `core/activity/feeders/media.py`: ses + medya penceresi → `watching`; sohbet sesli videoyu ezmez |
+| E | `930e97a` | `tools/close_app.py` (ADR-030, R1 onaysız + doğrulama), `mind/approval.py` (ret kazanır; G-SEC (a) kodda), arka plan onayı 120 sn zaman aşımı. **Kilitli `core/brain_*` dosyalarına Eray'ın onayladığı plan kapsamında dokunuldu.** |
+| F | `4714b29` | `avatar.js` kenarda %8 kaldırma + kemik tabanlı zemin; `LEDGE_SIT_DROP_RATIO` 0.29 → 0.37 (kalça kenarda kalır) |
+
+**Bayraklar (hepsi varsayılan açık, `data/preferences.json` ile kapatılabilir):** `perception.touch_gate`,
+`presence.enabled`, `affect.v2`. **Testler:** `touch_gate_test`, `presence_test`, `affect_test`, `media_feeder_test`,
+`approval_tools_test`, `ledge_feet_test` (+ güncellenen eski testler); tam koşu 50/50 (+1 canlı SKIP), lint geçti,
+eval 6 paket 1.00 (yeni `affect`).
+
+**Bilinen sınırlar:** söz değerlendirmesi hâlâ regex; frontend `interactionController` yerel görsel duygu tahmini
+(backend `lucy_emotion` ile eziliyor) kaldı; SMTC (Windows medya oturumu) kanıtı yok (`winsdk` kurulumu Eray onayı);
+ayak payı %8 tahmini — canlıda bakılmalı; Cartesia/ElevenLabs yolları eski anahtar kelime tonunu kullanıyor (Fish
+varsayılan yol yeni ifade eşlemesinde).
+
+**Kayıt — Tepki projesi (çözülmedi, roadmap 5e):** art arda gerçekten sallanınca sinirleniyor ama bedenle karşılık
+vermiyor (eli itme, uzaklaşma, sırt dönme). Girdi `AFFECT_CHANGED` + `expression()`; karar Body Director'da.
 
 ### Claude oturumu — K2 gerçek gülme algısı: GÖLGE MOD ✅ (2026-11-18, commit YOK — Eray isteyince)
 
@@ -447,7 +483,14 @@ Genel inceleme planı: `~/.claude/plans/nerde-kalm-t-k-lively-gizmo.md` (Dalga 1
 
 ## 3. 🚧 YARIM KALAN / SIRADAKİ İŞ
 
-### ▶️ SIRADAKİ: Aşama 2a canlı kontrolü, ardından Aşama 2b (durum kopyaları) — `docs/DEVELOPMENT_ROADMAP.md`
+### ▶️ SIRADAKİ: Eray'ın canlı testi 3 (aşağıdaki liste), sonra Aşama 2b kalanı — `docs/DEVELOPMENT_ROADMAP.md`
+
+Canlı test 3 listesi: (1) pencereye oturt, dokunma → "sallama" sözü yok, `system.log` `touch_gate` redleri;
+(2) yüzü/başı okşa → uydurma bedensel abartı yok; (3) göğse dürt → Türkçe, doğal; (4) gerçekten 3 kez salla →
+kırgın; "özür dilerim" → yarım barışır, nedeni hatırlar; (5) 10 dk kalk → sessiz; dönünce fark eder (isterse);
+(6) YouTube aç → "ne yapıyorsun?" → izliyor; (7) "Operayı kapatır mısın" → onaysız kapanır; "masaüstündeki x.txt'yi
+sil" → araç adı + etkiyle sorar; "onaylıyorum" kabul, "yapma" ret (G-SEC (a) canlı denemesi); (8) "çok yoruldum" →
+yumuşak, kısık ses; (9) otururken ayaklar tam görünür, kalça kenarda (havada değil).
 
 Aşağıdaki Röntgen tablosu tarihî kayıttır; kalan adımlar (3b, 4–7) roadmap'e dağıtıldı (3b → Aşama 2).
 

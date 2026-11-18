@@ -150,10 +150,12 @@ Kaynak: 2026-11-18 salt-okur taramalar + elle doğrulama + `docs/LUCY_ROENTGEN_2
 | 13 | Bilinç anlık görüntüsü | Kısmi | `tests/consciousness_test.py`, `tests/activity_test.py` | kanıtlı etkinlik alanı var (2a); niyet/agenda yok; modülleri doğrudan okur | Aşama 2b/7 |
 | 13a | Etkinlik otoritesi (Lucy'nin kanıtlı etkinliği) | Doğrulandı (birim) | `core/activity/`, `tests/activity_test.py` 50/50; besleyiciler video / görev / sohbet | canlı doğrulama yapılmadı; video kanıtı yalnız sistem sesi; niyet/agenda yok | canlı kontrol; Aşama 3 (oynatma doğrulayıcısı) |
 | 14 | Durum depoları | Güvenilmez | — | poz 3 yerde, konuşma geçmişi 5, beceri 3, sessizlik bayrağı 2 (`lucy_state` modları + inisiyatif kısıtı) | Aşama 2 |
-| 15 | Duygu motoru | Doğrulandı (birim) | `soul/mood.py` (valence, sabır, affinity + öfke/kırgınlık/utanma/oyunbazlık/enerji/konuşma yorgunluğu), bağ aşamaları, barışma, veto, takılma izni; birim testleri | regex tabanlı değerlendirme; canlıda kısmen görüldü | K izi |
+| 15 | Duygu motoru (otorite v2) | Doğrulandı (birim) | `soul/mood.py` sayısal çekirdek + tek depo (şema 2) + `soul/affect/` (ADR-031): nedenli değerlendirme, kırgınlık defteri (K4 ilk dilimi), sayısız prompt bloğu, tek ifade eşlemesi (TTS etiketi + kazanç + avatar); `tests/affect_test.py`, eval `affect` 1.00 | canlıda doğrulanmadı; söz değerlendirmesi hâlâ regex; frontend yerel görsel tahmini kalıntı | K3, K4, 5e |
 | 16 | Kişilik evrimi | Yok | yalnız affinity → bağ aşaması | ilgi/fikir/şaka deposu yok (persona vaat ediyor) | Aşama 6, K4–K5 |
 | 17 | Sesli diyalog | Doğrulandı | Groq Whisper / faster-whisper, Fish TTS, barge-in, şeritler; canlı | `first_audio` p50 4.1 sn; `run_voice_mode` ~730 satır | K6 |
 | 18 | İnisiyatif (refleks) | Kısmi | `core/mind/initiative.py` (tetik + sıkılma + kısıt); testli | araç kullanmaz; çoğu mod şu an kapalı ("Sus artık") | Aşama 7 (üstüne Agenda) |
+| 18a | Varlık (Presence) | Doğrulandı (birim) | `core/presence/` (ADR-032): present/idle/away + dönüş; Eray yokken kendiliğinden sesli konuşma yok; `tests/presence_test.py` | canlıda doğrulanmadı | — |
+| 18b | Dokunma kanıt kapısı | Doğrulandı (birim) | `perception/touch_gate.py` (ADR-033): kabuk tutmuyorsa sallama yok, hayalet dürtme yok; prompt hijyeni; `tests/touch_gate_test.py` | canlıda doğrulanmadı | — |
 | 19a | Gülme algısı (K2) | Kısmi | `perception/laughter.py` (YAMNet ONNX, yerel, ~5 ms/yama), `tests/laughter_test.py`; dinleyici atılan+kabul edilen parçaları gözler | GÖLGE MOD: bayrak kapalı, yalnız ölçer/loglar; eşik Eray'ın kayıtlarıyla kalibre edilmedi; Lucy konuşurken gülme henüz yakalanmıyor | K2→K3 |
 | 19 | Omni-Watch | Kısmi | `perception/*`, `tests/omni_watch_test.py`; açık (`data/preferences.json`) | canlı davranışı doğrulanmadı | izleme |
 | 20 | Lucy'nin kendi etkinlikleri | Yok | otonomi yalnız Eray'ın ekranına tepki | — | Aşama 7 |
@@ -212,7 +214,7 @@ manifest/adaptör gerektirir.
 ```
                  ┌──────────── Lucy Core (başsız Python; hedefte ayrı süreç) ─────────────┐
  Algı ──olay──►  │ EventBus ─► Otoriteler (her durumun TEK yazarı)                        │
- (Omni, ses,     │   Posture · Affect(mood) · Rules(state_manager) · ★Activity · ★Tasks  │
+ (Omni, ses,     │ Posture · Affect(mood+affect) · Presence · Rules · Activity · ★Tasks  │
   pencere,       │        └──────► ConsciousnessSnapshot (tek okuma noktası) ◄──────┘     │
   dokunma)       │ Zihin: Dialog · Initiative(refleks) · ★Agenda(etkinlik seçimi)        │
                  │ ★Tool Runtime (ToolSpec+risk+yapısal sonuç+doğrulayıcı) ─► Dünya      │
@@ -525,6 +527,9 @@ Yeni ilkeler (2026-11-18):
 18. **Lucy'nin ürettiği kod CORE'a doğrudan girmez.** STAGING → test → onay → EXTENSIONS (ya da L4 worktree).
 19. **Veri göçünden önce doğrulanmış yedek.** Göç öncesi ve sonrası geri yükleme provası.
 20. **Gerekçeli ADR olmadan çalışan depo birleştirilmez/bölünmez.**
+16. **Algı kanıtla kabul edilir.** Dokunma gibi algılar duyguya ancak kanıt kaynağıyla (masaüstü kabuğu) çapraz
+    doğrulanınca girer; frontend yalnız önerir (ADR-033). Duygu nedensiz yazılmaz; her etkinin Türkçe nedeni kayıtlıdır
+    (ADR-031).
 
 ## 11. Bilinen sınırlar ve açık riskler (özet)
 

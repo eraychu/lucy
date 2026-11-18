@@ -78,6 +78,8 @@ Persona metni (`config/persona.yaml`) yeniden yazılır. Özü:
 ### 2.5 İlişki ve ortak anılar (ADIM 4)
 - **`memory/episodes.py`:** önemli anlar (duygu sıçraması, ilkler, "seviyorum seni", büyük kavga, barışma). Önem puanı ve tarihiyle tutulur.
 - **`soul/relationship.py`:** bağ, güven, özlem, açık kırgınlıklar (neden, şiddet, tekrar sayısı).
+  - **İlk dilim yapıldı (2026-11-18, ADR-031):** açık kırgınlıklar (neden, şiddet, onarım, tekrar) ve dönüşte özlem/
+    habersiz yokluk sitemi `soul/affect/` içinde, `data/mood.json`'da. Bellek cephesi (Aşama 6) kurulunca buraya taşınır.
 - **Kendiliğinden anma:** günde 1–2, ilgiliyse. `memory/sessions.py:125` "sorulmadıkça anma" yasağı bu kontrollü hakla değişir.
 - **Özlem:** uzun aradan sonra açılışta, gerçek ayrılık süresiyle orantılı karşılama. Kalıp yok; durum bildirimi.
 
