@@ -25,7 +25,7 @@ CEILINGS = {
     "F401": 65,     # kullanılmayan import (bazıları yeniden dışa verme; dikkatle temizle)
     "BLE001": 724,  # geniş `except Exception` (çoğu _swallowed() ile görünür; daralt)
 }
-MYPY_TARGETS = ["-p", "core.mind", "-p", "core.turn", "-p", "perception", "-p", "core.activity",
+MYPY_TARGETS = ["-p", "core.mind", "-p", "core.turn", "-p", "perception", "-p", "core.activity", "-p", "core.task_engine",
                 "-m", "core.lifecycle", "-m", "core.latency", "-m", "core.api_auth", "-m", "memory.retention",
                 "-m", "core.brain_prompt", "-m", "body.pet_config"]
 

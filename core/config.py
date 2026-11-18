@@ -47,6 +47,12 @@ SETTINGS: dict[str, Setting] = {
     "memory.retention_days": Setting(int, 180, "Özetlenmiş ham sohbet mesajları kaç gün saklanır (0 = sınırsız)", prefs=True),
     "agents.code_synthesis": Setting(bool, False, "LLM'in yazdığı Python'u onaysız üretip çalıştırma (işçi ajan). G-SEC (ADR-013) kapanana kadar KAPALI", prefs=True),
     "memory.clipboard_retention_days": Setting(int, 7, "Pano geçmişi kaç gün saklanır (0 = sınırsız)", prefs=True),
+    # ---- Görev Motoru (ADR-041) ----
+    "task_engine.enabled": Setting(bool, False, "Görev Motoru: tek istekten çok adımlı işi planlayıp kanıtla bitirme (ADR-041; S8 canlı denemesine kadar KAPALI)", prefs=True),
+    "task_engine.workspace_root": Setting(str, "", "Görev projelerinin kök klasörü (boş = Belgeler\\LucyProjeleri)", prefs=True),
+    "task_engine.run_free": Setting(bool, False, "Temiz taramalı proje kodunu onaysız çalıştır (G-SEC kapanana kadar KAPALI: görev başına bir onay)", prefs=True),
+    "task_engine.speak_gap_sec": Setting(float, 60.0, "Görev sırasında iki kendiliğinden ilerleme cümlesi arası en az süre (sn)", prefs=True),
+    "task_engine.max_minutes": Setting(float, 30.0, "Bir görevin en uzun süresi (dk); aşılınca dürüst başarısızlık", prefs=True),
     # ---- Görme ----
     "vision.fast_model": Setting(str, "qwen/qwen3-vl-8b-instruct", "Hızlı görme modeli", env="JARVIS_FAST_VISION_MODEL"),
     "vision.screen_model": Setting(str, "google/gemini-3.5-flash-lite", "Ekran görme modeli", env="JARVIS_SCREEN_VISION_MODEL"),
