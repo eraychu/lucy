@@ -53,6 +53,9 @@ SETTINGS: dict[str, Setting] = {
     "addressee.other_names": Setting(str, "", "Cümle başında geçince başkasına söylenmiş sayılacak isimler (virgülle)", prefs=True),
     # ---- Omni-Watch (algı) ----
     "omni.enabled": Setting(bool, False, "7/24 ekran+ses algısı (RAM halkası, 0 token ön eleme)", prefs=True),
+    "laughter.enabled": Setting(bool, False, "Gerçek gülme algısı (YAMNet, gölge mod: yalnız ölçer/loglar)", prefs=True),
+    "laughter.threshold": Setting(float, 0.35, "Gülme sayılacak YAMNet olasılığı (laugh_probe ile ayarlanır)", prefs=True),
+    "omni.hide_self_from_capture": Setting(bool, True, "Lucy'nin penceresi ekran görüntülerinden gizlensin (kapatınca SS'de görünür; yeniden başlatma gerekir)", prefs=True),
     "omni.tick_sec": Setting(float, 1.0, "Ekran fark kontrol aralığı (sn)", prefs=True),
     "omni.frame_sec": Setting(float, 1.0, "Halkaya kare ekleme aralığı (sn)", prefs=True),
     "omni.change_threshold": Setting(float, 0.035, "SCREEN_CHANGED için en az piksel farkı", prefs=True),

@@ -186,6 +186,16 @@ def _log_stt(text, conf, seconds, audio_sec, dropped):
         _swallowed()
 
 
+def _observe_laughter(seg, text, dropped):
+    """Gülme algısı (K2, gölge mod): bayrak açıksa ARKA PLANDA puanlar ve loglar; dinlemeyi geciktirmez,
+    davranışı değiştirmez. Whisper'ın attığı ("Altyazı M.K.") parçalar en değerli örneklerdir."""
+    try:
+        from perception import laughter
+        laughter.observe(seg, SAMPLE_RATE, text=text, dropped=dropped)
+    except ImportError:
+        _swallowed()
+
+
 def _looks_incomplete(text: str) -> bool:
     if not text:
         return False
@@ -567,8 +577,10 @@ class JarvisListener:
         conf = self.last_confidence or {}
         if _is_hallucination(text) and not self._is_confident_soft(text):
             _log_stt(text, conf, time.monotonic() - t0, len(seg) / SAMPLE_RATE, dropped=True)
+            _observe_laughter(seg, text, dropped=True)
             return ""
         _log_stt(text, conf, time.monotonic() - t0, len(seg) / SAMPLE_RATE, dropped=False)
+        _observe_laughter(seg, text, dropped=False)
 
         if smart_endpoint:
             for _ in range(2):

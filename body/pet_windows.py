@@ -83,8 +83,19 @@ def set_own_hwnds(hwnds) -> None:
     with _OWN_LOCK:
         _OWN_HWNDS.clear()
         _OWN_HWNDS.update(ids)
+    if not _hide_self_from_capture():
+        return  # Eray ekran görüntüsü alabilsin diye kapatıldı; Omni'nin siyah maskesi devrede kalır
     for h in ids - _AFFINITY_DONE:
         exclude_from_capture(h)
+
+
+def _hide_self_from_capture() -> bool:
+    """`omni.hide_self_from_capture` (varsayılan açık). Kapalıysa Lucy ekran görüntülerinde görünür."""
+    try:
+        from core import config
+        return bool(config.get("omni.hide_self_from_capture"))
+    except (ImportError, KeyError):
+        return True
 
 
 def get_own_hwnds() -> set[int]:
