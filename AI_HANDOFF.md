@@ -1,7 +1,7 @@
 # 🤝 AI_HANDOFF — Kilo Code ↔ Claude Desktop Nöbet Değişimi
 
 > Proje: Lucy (Nihai Yaşayan AI Companion)
-> Son güncelleme: 2026-11-18 akşam (Claude: canlı test 2 → algı kapısı, varlık otoritesi, duygu otoritesi v2, video kanıtı, close_app + onay ayrıştırıcı, kenar ayak payı; 6 commit + belgeler)
+> Son güncelleme: 2026-11-18 gece (Claude: canlı test beklerken çakışmasız işler — G-SEC (b)(c)(d), B1 gizli bilgi taraması, animasyon kataloğu, bellek ölçümü; 8 commit)
 > Protokol: Bu dosya her değişiklikten sonra güncellenir. Devralan AI (Kilo Code veya Claude) önce bu dosyayı, sonra `CLAUDE.md`'deki okuma sırasını izler (`docs/LUCY_VISION.md` → `docs/ARCHITECTURE.md` → `docs/DEVELOPMENT_ROADMAP.md` → `docs/ARCHITECTURE_DECISIONS.md` → `docs/MODULE_MAP.md`).
 
 ---
@@ -29,6 +29,28 @@ Aşağıdaki Faz 1 / Röntgen / Karakter kayıtları geçmiştir; kalan adımlar
 ---
 
 ## 2. ✅ SON TAMAMLANAN İŞLEMLER
+
+### Claude oturumu — Test beklerken çakışmasız işler ✅ (2026-11-18 gece; birim testli)
+
+Eray canlı test 2'nin düzeltmelerini (`ecef462`…`4714b29`) henüz denemedi; bu işler o dosyalara dokunmadan yapıldı
+(istisnalar: `core/config.py`'ye yalnız yeni ayar satırı; `core/tool_policy.py`'de Faz E'nin kendi hatasının
+düzeltmesi).
+
+| İş | Commit | Ne |
+|---|---|---|
+| G-SEC (b) | `a3fdb79` | `agents.code_synthesis` varsayılan KAPALI: "arka planda betik yaz" işçi ajanı başlatmaz, istek beyne gider; `synthesize_and_run` kapalı-güvenli; arka plan görevinde onay kanalı yoksa RET (görünmez konsol `input()` yok); arka plan ajanı `run_multistep_plan` zincirleyemez. ADR-013 açık çelişkisi giderildi. |
+| G-SEC (c) | `26632c9` | `core/secret_filter.py` (anahtar, token, özel anahtar, IBAN mod-97, kart Luhn, TC, parola sezgisi); pano: kısa gizli içerik DB/RAM'e girmez, uzun metinde sansür, parola yöneticisi/banka penceresi öndeyken okunmaz; `clipboard_get` gizliyi LLM'e vermez. |
+| G-SEC (d) | `4ef45ed` | `core/tool_result.py` tek sınıflandırıcı; "X HATASI"/onay reddi/kill-switch/sandbox artık başarı sayılmaz; arka plan ajanı `tool_finished` üretir; reddedilen adım B planıyla dolanılmaz; `fast_reflex` "AÇMA HATASI"nda "açtım" demez. |
+| B1 | `fc93d31` | `tools/secret_scan.py` + pre-commit staged taraması; tüm git geçmişi TEMİZ. |
+| Hijyen | `123fb77` | Kabuk heredoc'u regex `\b`'yi 0x08'e çevirmişti (`tool_policy` "kapa" kalıbı ölü) → düzeltildi; `tests/source_hygiene_test.py`. **Ders: regex içeren kod düzenlemelerini heredoc ile değil Edit/Write ya da betik dosyasıyla yap.** |
+| 5a | `8f24df7` | Animasyon kataloğu (salt okunur): 87 klip, 46'sı kullanılmıyor, 5 kopya şüphesi grubu; `core/anim_catalog.py`. Davranış değişmedi. |
+| 6 | `07c798c` | `tools/memory_measure.py` (salt okunur). Ölçek küçük (1.1 MB); geri çağırma gecikmesi ölçülmüyor; clipboard_history'de süzgeç öncesinden kalma anahtar/parola kalıpları var (7 gün saklama siler). |
+
+**Testler:** 57/57 (+1 canlı SKIP), lint geçti, eval 6 paket 1.00. **G-SEC:** dört ölçüt kodda; kapanış için Eray'ın
+canlı "yapma" denemesi gerekiyor (ADR-013 "Ölçüt durumu").
+
+**Eray'a soruldu:** clipboard_history'deki eski gizli kayıtlar elle silinsin mi (geri alınamaz; aksi halde 7 günde
+kendiliğinden silinir)?
 
 ### Claude oturumu — Canlı test 2: algı, varlık ve duygu otoritesi ✅ (2026-11-18 akşam; birim testli, canlıda DOĞRULANMADI)
 
@@ -181,7 +203,7 @@ Bulunan sorunlar ve çözümleri, her biri AYRI commit:
 | Commit | Sorun | Kök neden | Düzeltme |
 |:---|:---|:---|:---|
 | `79e478f` (A) | Okşama/dürtme/sallama/oturmaya HİÇ sesli tepki yok | **Kilo B.3 regresyonu (`0453e2c`)**: eski `main._bind_interaction_reactor` `interaction_react.set_brain/set_busy_fns` çağırıyordu; `mind/touch_reflex` yalnız kendi kopyasını tuttu → `interaction_react._brain is None` → iç ses `""` | `touch_reflex.set_brain/set_busy_fns` `interaction_react`'i de bağlar; pencereye oturunca `"sit"` olayı; iç ses sözlüğüne shake/harsh_shake/sit. Test `roentgen_fix_a_test.py` gerçek bağlama yolunu kullanır (düzeltmesiz kırmızı olduğu doğrulandı). |
-| `e913546` (B) | "Operayı kapatır mısın", "sekmesini kapatır mısın" çalışmadı; "kapatıyorum" dedi; Opera'yı adı sandı | `fast_lane._CMD_WORD_RE` yalnız çıplak kökü (`kapat`) yakalıyordu → kibar istek ≤72 karakter "chat" → araçsız tur → uydurma | Kök + kibar istek ekleri (`-ır mısın`, `-ar mısın`, `-abilir`, `-sana`, `-ıver`, `kaydeder`). `-ın/-in` bilerek yok ("yazın" = mevsim). Eval'de yeni çevrimdışı `lane` paketi (17 vaka, kapı 1.00). |
+| `e913546` (B) | "Operayı kapatır mısın", "sekmesini kapatır mısın" çalışmadı; "kapatıyorum" dedi; Opera'yı adı sandı | `fast_lane._CMD_WORD_RE` yalnız çıplak kökü (`\bkapat\b`) yakalıyordu → kibar istek ≤72 karakter "chat" → araçsız tur → uydurma | Kök + kibar istek ekleri (`-ır mısın`, `-ar mısın`, `-abilir`, `-sana`, `-ıver`, `kaydeder`). `-ın/-in` bilerek yok ("yazın" = mevsim). Eval'de yeni çevrimdışı `lane` paketi (17 vaka, kapı 1.00). |
 | `98d39f7` (C) | Pencere kenarına oturma çok dar (yalnız ayak bilekleri kenardayken) | `pick_ledge` ayak tabanını üst kenara ±70 px istiyordu | `pick_ledge/find_ledge` isteğe bağlı `tol_above/tol_below` (verilmezse eski ±tol). Bırakmada ayak üst kenarın 70 px üstünden pencere boyunun %45 altına kadar (`LEDGE_DROP_BELOW_RATIO`). |
 
 **E — Havada tutunca düşmeye devam ediyor (Eray, aynı gün):**
@@ -490,7 +512,7 @@ Canlı test 3 listesi: (1) pencereye oturt, dokunma → "sallama" sözü yok, `s
 kırgın; "özür dilerim" → yarım barışır, nedeni hatırlar; (5) 10 dk kalk → sessiz; dönünce fark eder (isterse);
 (6) YouTube aç → "ne yapıyorsun?" → izliyor; (7) "Operayı kapatır mısın" → onaysız kapanır; "masaüstündeki x.txt'yi
 sil" → araç adı + etkiyle sorar; "onaylıyorum" kabul, "yapma" ret (G-SEC (a) canlı denemesi); (8) "çok yoruldum" →
-yumuşak, kısık ses; (9) otururken ayaklar tam görünür, kalça kenarda (havada değil).
+yumuşak, kısık ses; (9) otururken ayaklar tam görünür, kalça kenarda (havada değil); (10) "arka planda bir betik yaz" → kod çalıştırmaz, onaylı yola gider; (11) panoya sahte parola kopyala → `clipboard_history`'ye girmez.
 
 Aşağıdaki Röntgen tablosu tarihî kayıttır; kalan adımlar (3b, 4–7) roadmap'e dağıtıldı (3b → Aşama 2).
 

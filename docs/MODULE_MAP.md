@@ -47,6 +47,12 @@
 | **Eray burada mı / ne zamandır yok / döndü mü**, `presence.changed` | `core/presence/__init__.py` |
 | Onay sorusu + onay ayrıştırıcı (ret kazanır) | `mind/approval.py` |
 | Uygulama/pencere kapatma (onaysız R1 + doğrulama) | `tools/close_app.py` |
+| Araç sonucu ok/hata/ret/engel sınıflandırması | `core/tool_result.py` |
+| Gizli bilgi kalıpları (pano süzgeci + tarayıcı tek kaynak) | `core/secret_filter.py` |
+| Commit'te / geçmişte gizli bilgi taraması | `tools/secret_scan.py` (`.githooks/pre-commit`) |
+| Animasyon kataloğu (klip rolü, poz, katman) | `frontend/animations/catalog.json` ← `tools/anim_catalog_build.py`; okuyucu `core/anim_catalog.py` |
+| Bellek depoları ölçümü | `tools/memory_measure.py` |
+| Onaysız kod üretme bayrağı (G-SEC b) | `core/worker_agent.py` `synthesis_enabled` (`agents.code_synthesis`) |
 | Duyguya bağlı jest seçimi (LLM [anim] süzgeci) | `core/mind/gesture.py` |
 | Cümle tekrar etme hassasiyeti | `core/mind/repeat_guard.py` |
 | Konuşma izni (ne zaman susar) | `core/mind/voice_gate.py` |

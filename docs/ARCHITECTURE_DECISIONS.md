@@ -125,7 +125,14 @@
   canlıdır**. İlke kabul edildiği anda mevcut kod onu ihlal ediyor. Bu görevde kod değiştirilmediği için çözülmedi.
   Öneri: güvenlik borcu yeniden açılınca (ya da Eray isterse hemen) ilk iş bu yolu bayrakla kapatmak. Karar Eray'ın
   (Açık karar 13).
-- **Durum:** Kabul (2026-11-18); yorum maddesi ve açık çelişki bekliyor.
+- **Durum:** Kabul (2026-11-18); yorum maddesi bekliyor.
+- **Ölçüt durumu (2026-11-18 akşam, kodda + birim testli; canlı doğrulama bekliyor):**
+  (a) onay ayrıştırıcı ✅ `930e97a` (`mind/approval.py`) — canlıda "yapma" denemesi BEKLİYOR;
+  (b) onaysız kod çalıştırma kapalı ✅ `a3fdb79` (`agents.code_synthesis` varsayılan kapalı; synthesizer
+  kapalı-güvenli; arka planda onay kanalı yoksa ret, `run_multistep_plan` zincirlenemez) — **açık çelişki
+  giderildi**; (c) pano gizli bilgi süzgeci ✅ `26632c9` (`core/secret_filter.py`); (d) yapısal sonuç ✅
+  sınıflandırıcı dilimi `4ef45ed` (`core/tool_result.py`; tipli dönüş Aşama 3). **G-SEC kapanışı yalnız
+  Eray'ın canlı "yapma" denemesinden sonra yazılır.**
 
 ### ADR-014 — Tarayıcı ve erişim: gerçek Opera, tam yetenek
 - **Karar (Eray):** Lucy bilgisayarın her şeyini kullanabilsin ve görebilsin; tarayıcı önceliği **Eray'ın gerçek
@@ -186,6 +193,9 @@
   kayda. Mevcut araç kodu sarmalanır, yeniden yazılmaz.
 - **Alternatifler:** Mevcut beş dağınık liste (tutarsızlık üretiyor).
 - **Sonuçlar:** G-SEC ölçüt (d)'nin altyapısı; yetenek kazanmaya hazır (ADR-024).
+- **İlk dilimler (2026-11-18):** `close_app` R1 + doğrulayıcı (ADR-030); `core/tool_result.py` tek
+  sınıflandırıcı (ok/error/denied/blocked/timeout/empty/unverified) — beyin olayları, gözlemci, planlayıcı,
+  hızlı refleks kullanır; reddedilen adım B planıyla dolanılmaz.
 
 ### ADR-019 — Task Runner ve deneyim kaydı
 - **Karar:** Kalıcı görevler + adımlar; checkpoint, öncelik, iptal (alt süreç öldürme), adım/onay zaman aşımı,
@@ -207,6 +217,10 @@
   başlangıç/bitiş pozu, geçişler, gereken çapa, amaç. JS sabit tabloları kataloğa geçer (önce davranış aynı);
   geçiş klipleri gerçekten oynar. Birleşim: taban + üst gövde + additive + yüz + prosedürel bakış.
 - **Açık:** yeni kliplerin kaynağı (Açık karar 3).
+- **Adım 1 ✅ (2026-11-18, `8f24df7`):** `tools/anim_catalog_build.py` → `frontend/animations/catalog.json`
+  (salt okunur türetme: süre, kök hareket, kemik kümesi, kalça Y → poz, JS kullanımı → rol/döngü/katman, pak
+  sha256) + `core/anim_catalog.py`. Bulgular: 46/87 klip hiçbir tabloda yok; 5 kopya şüphesi grubu.
+  Adım 2 (JS tablolarının kataloğu okuması) kilitli `frontend/js/vrm/*` → Eray onayı.
 
 ### ADR-022 — Bellek cephesi: tek arayüz; depolama yerleşimi AÇIK
 - **Karar (kesin hedef):** Tek bellek arayüzü; kanallar epizodik, semantik, prosedürel, proje, benlik/kişilik,
@@ -218,6 +232,13 @@
   kök + vektör). Girdi: bugün `jarvis.db` bellekle operasyonel veriyi (`scheduled_jobs`, `task_plans`,
   `worker_cache`, `clipboard_history`) karıştırıyor.
 - **Kural:** Gerekçeli ADR olmadan çalışan depolar ne birleştirilir ne bölünür (3 beceri deposu dahil).
+
+- **Ölçüm (2026-11-18, `07c798c`, `python -m tools.memory_measure`):** `jarvis.db` 1.1 MB; messages
+  1641 satır (~274/aktif gün, ~250 KB), entities 120 + gömme 120 × 3 KB (~370 KB, en büyük kalem), relations
+  119, skills 40, clipboard_history 44. Dosya depoları 18 dosya ~420 KB (çoğu log). Bellek geri çağırma
+  süresi latency kayıtlarında **ölçülmüyor** (ölçüm noktası eksik). Hassas veri: clipboard_history'de süzgeç
+  öncesinden kalma anahtar/parola kalıpları (7 günlük saklama siler). Ölçek küçük: tek SQLite bugün
+  darboğaz değil; karar Eray'ın (Açık karar 8).
 
 ### ADR-023 — Öğrenme ve kendini geliştirme seviyeleri (L0–L4)
 - **Karar:** L0 olgu (otomatik); L1 prosedürel beceri, kod yok (doğrulanınca otomatik); L2 davranış tercihi
@@ -263,6 +284,10 @@
   tek kopyası 3 günlük, aynı diskte, eksik.
 - **Açık:** makine dışı hedef ve şifreleme yöntemi (Açık karar 10); `voice/studio/*.wav` GitHub'a gitsin mi
   (Açık karar 15).
+
+- **B1 ✅ (2026-11-18, `fc93d31`):** `tools/secret_scan.py` (kalıplar `core/secret_filter.py` ile ortak;
+  rapor gizli metni yazmaz) + pre-commit staged taraması. Tüm git geçmişi tarandı: **temiz** (adaylar three.js
+  sabitleri ve log testindeki sahte anahtarlardı).
 
 ### ADR-027 — Dış içerik güveni: görev başına kirlenme izleme
 - **Bağlam:** ADR-014 ile Lucy oturum açılmış hesaplara erişecek; otonom gezinmede sayfa talimat enjekte edebilir.

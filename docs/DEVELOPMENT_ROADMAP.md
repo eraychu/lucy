@@ -59,7 +59,7 @@ Her satır: **neden** gerekli · **neyi mümkün kılar** · **bağımlılık** 
 - Mümkün kılar: her oturumun aynı vizyon ve durumdan başlaması.
 - Çıkış: vizyon, mimari, ADR, roadmap yazıldı; yol denetimi geçti; kod değişmedi. Efor M. Kilitli: yok.
 
-### Aşama 1 — Güvenlik borcu — ⏸ ERTELENDİ (Eray, 2026-11-18); (a) kodda ✅ (2026-11-18, ADR-030), canlı "yapma" denemesi bekliyor
+### Aşama 1 — Güvenlik borcu — ⏸ ERTELENDİ (Eray, 2026-11-18); (a)(b)(c)(d) kodda ✅ (2026-11-18, ADR-013 "Ölçüt durumu"), canlı "yapma" denemesi bekliyor → sonra G-SEC kapanır
 - İçerik: (a) onay ayrıştırıcı (ret kelimeleri, araç adı + etki, zaman aşımı = ret) — `mind/dialog_loop.py:244`,
   `:990`, `core/brain_exec.py`; (b) `worker_agent → tool_synthesizer` yolunu bayrakla kapat, `run_multistep_plan`
   görünmez konsol onayını kaldır; (c) pano gizli bilgi süzgeci (`core/clipboard_watcher.py`); (d) yapısal sonuç
@@ -117,8 +117,8 @@ Aşamanın tamamı:
   görevler etkilenmez. Efor L. Kilitli: `run_jarvis3d.py` → onay.
 
 ### Aşama 5 — Beden
-- 5a ★ animasyon kataloğu (ADR-021): 87 klibin üst bilgisi; JS tabloları kataloğa geçer (önce davranış aynı);
-  geçiş klipleri oynar. Bağımsız. Efor M.
+- 5a ★ animasyon kataloğu (ADR-021): adım 1 ✅ (2026-11-18: `catalog.json` + `core/anim_catalog.py`, salt okunur);
+  adım 2: JS tabloları kataloğa geçer (önce davranış aynı; kilitli dosyalar → onay); geçiş klipleri oynar. Efor M.
 - 5b ★ Body Director: etkinlik → çapa / yön / bakış; görev çubuğu algısı (`SHAppBarMessage`); pencereye/ekran
   içeriğine dönme; bakış hedefi = ekran dikdörtgeni. Bağımlılık: Aşama 2. Efor L.
 - 5c Yeni klipler: kenarda bacak sallayarak oturma, yaslanma, tek bacak yukarı, arkası dönük izleme, görev
@@ -133,7 +133,8 @@ Aşamanın tamamı:
 - Kilitli: `core/posture/machine.py`, `frontend/js/avatar.js`, `frontend/js/vrm/*` → onay.
 
 ### Aşama 6 — Bellek
-- İçerik: önce **ölçüm** (tablo/satır, büyüme, gecikme, varlık sayısı, yazma sıklığı, hassas veri) → **depolama
+- İçerik: önce **ölçüm** ✅ (2026-11-18, `tools/memory_measure.py`; sonuç ADR-022; geri çağırma gecikmesi ölçüm
+  noktası eksik) → **depolama
   ADR'si** (ADR-022 açık kararı). Sonra ★ bellek cephesi ve kanallar: episodes, relationship, lucy_self, projects,
   beceri durumu (aday/doğrulanmış/emekli). Çalışan depolar ancak ADR ile birleşir/bölünür. Şema göç çerçevesi
   (ADR-029).
@@ -175,7 +176,7 @@ Aşamanın tamamı:
 ### B — Koruma (ADR-026)
 | Adım | İş | Bağımlılık | Çıkış |
 |---|---|---|---|
-| B1 | Gizli bilgi hijyeni: tüm geçmişte tarama, `.gitignore` denetimi, pre-commit gizli bilgi kapısı (`tools/lint.py`) | — | tarayıcı testli; "geçmiş temiz" raporu |
+| B1 ✅ | Gizli bilgi hijyeni: tüm geçmişte tarama, `.gitignore` denetimi, pre-commit gizli bilgi kapısı (`tools/secret_scan.py`) | — | tarayıcı testli; geçmiş TEMİZ (2026-11-18) |
 | B2 | Özel GitHub deposu (Eray açar) + extensions için ayrı uzak depo | B1 | push Eray onayıyla; README'de "veri yedeği değildir" |
 | B3 | Bağımsız şifreli veri yedeği + `model/` varlıkları + zamanlanmış geri yükleme provası | D1 | prova otomatik geçer; makine dışı kopya var |
 

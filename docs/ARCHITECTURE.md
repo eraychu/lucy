@@ -183,7 +183,8 @@ Kaynak: 2026-11-18 salt-okur taramalar + elle doğrulama + `docs/LUCY_ROENTGEN_2
 
 ## 4. Bilinen açıklar ve riskler (bugün)
 
-Güvenlik borcu (Eray kararıyla **ertelendi**, ADR-013; G-SEC geçidine bağlı):
+Güvenlik borcu (Eray kararıyla **ertelendi**, ADR-013; G-SEC geçidine bağlı). **2026-11-18 akşam: 1–6 kodda
+giderildi ve birim testli** (ADR-013 "Ölçüt durumu"); canlıda "yapma" denemesi bekliyor. Tarihî liste:
 1. **Sesli onay** `mind/dialog_loop.py:244` ve `:990` alt-dize eşleşmesi: "yapma", "devam etme" onay sayılır. Soru aracın adını söylemez.
 2. **Onaysız kod çalıştırma:** `core/worker_agent.py:77` → `tool_synthesizer.synthesize_and_run` (regex tetikli).
 3. `run_multistep_plan` otonom; onay gerekince Qt'de görünmeyen konsol `input()`'a düşer.
@@ -297,7 +298,7 @@ Risk = §5.2. "Bilinmiyor" hücreleri doğrulanmadı; tahminle doldurulmadı.
 | OS | Pencere yönetimi | listele/odakla (MCP `windows/focus`, `tools/window_state.py`) | Kısmi (taşı/boyutla/küçült/kapat yok) | R1 | Win32 çekirdek aracı |
 | OS | Uygulama başlatma | `open_target` (`tools/local.py`) | Doğrulandı (birim değil, canlı) | R1 | çekirdek |
 | OS | Uygulama kapatma / süreç | yalnız `run_powershell Stop-Process` (onaylı) | Kısmi | R2 | çekirdek + doğrulayıcı |
-| OS | Pano | `clipboard_get/set`, `core/clipboard_watcher.py` | Kısmi (gizli bilgi süzgeci yok) | R0/R1 | çekirdek |
+| OS | Pano | `clipboard_get/set`, `core/clipboard_watcher.py`, `core/secret_filter.py` | Kısmi (gizli bilgi süzgeci var, birim testli) | R0/R1 | çekirdek |
 | OS | Ekran gözlemi | Omni-Watch, `see_screen`, `tools/vision.py` | Kısmi | R0 | çekirdek |
 | OS | Görev çubuğu / pencere geometrisi | `body/pet_windows.py`, `body/geometry.py` | Kısmi | R0 | çekirdek |
 | OS | Çoklu monitör / DPI | `tools/vision.py`, `body/pet_config.py` | Kısmi | R0 | çekirdek |
@@ -421,7 +422,7 @@ Veri şeması: bugün `core/state_schema.py` yalnız 4 JSON dosyasını kapsar; 
 
 | Katman | Kapsam | Bugün | Hedef kurallar |
 |---|---|---|---|
-| 1. Yerel git | kod, belgeler, testler | Doğrulandı | aşama etiketleri; pre-commit'e regex tabanlı gizli bilgi tarayıcısı (`tools/lint.py`); Lucy'nin L4 commit'leri yalnız dal/worktree'de, birleştirmeyi Eray yapar |
+| 1. Yerel git | kod, belgeler, testler | Doğrulandı | aşama etiketleri; pre-commit gizli bilgi tarayıcısı ✅ (`tools/secret_scan.py`, 2026-11-18; geçmiş temiz); Lucy'nin L4 commit'leri yalnız dal/worktree'de, birleştirmeyi Eray yapar |
 | 2. Özel GitHub | kodun ve belgelerin uzak geçmişi (+ ayrı extensions deposu) | Yok | ön koşul: tüm geçmişte gizli bilgi taraması, `.gitignore` denetimi, `voice/studio/*.wav` ve `data/preferences.json` kararı; depoyu Eray açar; push yalnız Eray onayıyla; **veri yedeği değildir** |
 | 3. Bağımsız veri yedeği | DATA, `model/`, kişisel ayarlar, ayrı ve şifreli gizli bilgi | Yok | SQLite çevrim içi yedek API'si; zaman damgalı şifreli arşiv; proje dışı + makine dışı ikinci hedef; 7 gün / 4 hafta / 12 ay saklama; Windows Görev Zamanlayıcı (Lucy kapalıyken de); **geri yükleme provası** (geçici klasöre geri yükle, `PRAGMA integrity_check`, şema kontrolü, çevrimdışı bellek eval'i, manifest özeti) ayda bir ve her veri göçünden önce/sonra; sonuç debugPanel "Sağlık" + `AI_HANDOFF.md` |
 
