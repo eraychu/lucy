@@ -364,14 +364,15 @@ class ToolExecutorMixin:
             except Exception:
                 _swallowed()
             from tools.video import build_commentary_payload
-            interval = float(arguments.get("interval_minutes") or 3.5)
-            interval = max(1.0, min(30.0, interval))
+            narrate = str(arguments.get("mode") or "").lower().startswith("anlat")
+            interval = float(arguments.get("interval_minutes") or (0.7 if narrate else 3.5))
+            interval = max(0.5 if narrate else 1.0, min(30.0, interval))
             self.scheduler.cancel_matching("Video yorumu")  # eski yorum işi varsa çiftlenmesin
             jid = self.scheduler.add_job(
                 title="Video yorumu",
-                delay_seconds=60.0,
+                delay_seconds=3.0 if narrate else 60.0,   # anlatım istendiğinde hemen başlar
                 kind="task",
-                payload=build_commentary_payload(str(arguments.get("note") or "")),
+                payload=build_commentary_payload(str(arguments.get("note") or ""), narrate=narrate),
                 interval_sec=int(interval * 60),
             )
             return (

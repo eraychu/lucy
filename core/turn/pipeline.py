@@ -98,7 +98,22 @@ def plan_turn(
         from core.mind import commitments
 
         follow = commitments.is_followup(message)
-    if follow is not None:
+    watch_q = None
+    if follow is None and not (route_info and route_info.get("needs_tools")):
+        # İzlerken "ne oluyor / anlat / devamlı anlat" sohbet değil: Lucy gerçekten bakmalı (canlı test 3: GTA
+        # videosunda yalnız başlığı bilip sahne uydurdu).
+        from core.activity.feeders import media as _media
+
+        if _media.WATCH_QUESTION_RE.search(message or "") and _media.watching_now():
+            watch_q = "narrate" if _media.NARRATE_RE.search(message or "") else "look"
+    if watch_q is not None:
+        from core.router import IntentType
+
+        classified = "watch"
+        route_info = {"intent": IntentType.VISION, "needs_tools": True, "query": message}
+        memory = _memory()
+        notes.append("izlerken içerik: " + ("sürekli anlatım" if watch_q == "narrate" else "ekrana bak"))
+    elif follow is not None:
         from core.router import IntentType
 
         classified = "followup"

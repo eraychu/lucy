@@ -73,3 +73,42 @@ def reset_for_tests() -> None:
     with _LOCK:
         _S.update(audio_at=0.0, media_title_at=0.0)
         _TITLE["media"] = ""
+
+
+# ---------------------------------------------------------------- dürüst içerik bilgisi (canlı test 3)
+import re as _re
+
+WATCH_QUESTION_RE = _re.compile(
+    r"(?<![a-zçğıöşü])(videoda|ekranda|izledi[gğ]in|izliyorsun|ne oluyor|neler oluyor|ne yap[ıi]yor(?:lar)?|"
+    r"kim bu|kimler|ne var|anlat|anlatsana|anlat[ıi]r m[ıi]s[ıi]n|yorumla|devam[l]?[ıi]|s[üu]rekli)",
+    _re.IGNORECASE)
+NARRATE_RE = _re.compile(r"(?<![a-zçğıöşü])(devaml[ıi]|s[üu]rekli|durmadan|soluksuz|hep)\b.*(anlat|yorumla|konu[şs])|"
+                         r"(anlat|yorumla)\w*\s+(devaml[ıi]|s[üu]rekli|durmadan)", _re.IGNORECASE)
+
+
+def watching_now() -> bool:
+    """Lucy'nin kayıtlı bir izleme etkinliği var mı (odakta ya da sohbet yüzünden duraklatılmış)?"""
+    try:
+        from core import activity
+
+        return any(getattr(a, "kind", "") == "watching" for a in activity.get_machine().items.values())
+    except (ImportError, AttributeError):
+        return False
+
+
+def knowledge_line() -> str:
+    """İzlerken içerik hakkında GERÇEKTEN ne bildiğini söyleyen bilinç satırı (uydurma sahne olmasın)."""
+    if not watching_now():
+        return ""
+    with _LOCK:
+        title = _TITLE["media"]
+    heard = False
+    try:
+        from tools import video
+
+        heard = bool(video.is_listening())
+    except ImportError:
+        heard = False
+    known = "ses dökümü var (`watch_context`)" if heard else f"YALNIZ başlık: \"{title[:70]}\""
+    return (f"- İzlediğin içerik hakkında bildiğin: {known}. Sahneyi görmedin; ne olduğu sorulursa UYDURMA — "
+            "ekrana bak (`see_screen` / `watch_context`) ya da göremediğini söyle.")

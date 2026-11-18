@@ -482,10 +482,21 @@ def record_comment(text: str):
         _comments.append(text[:220])
 
 
-def build_commentary_payload(note: str = "") -> str:
-    """Zamanlanmış 'Video yorumu' görevinin istemi; aynı zamanda sesli dinlemeyi başlatır."""
+def build_commentary_payload(note: str = "", narrate: bool = False) -> str:
+    """Zamanlanmış 'Video yorumu' görevinin istemi; aynı zamanda sesli dinlemeyi başlatır.
+
+    narrate=True: Eray "devamlı anlat" dedi → fikir değil, o an NE OLDUĞUNU kısaca anlat (kanıta dayalı).
+    """
     start_listening()
     style = f" Yorum tarzı: {note.strip()}." if note and note.strip() else ""
+    if narrate:
+        return (
+            "Eray senden izlediğiniz videoyu SÜREKLİ ANLATMANI istedi. Önce `watch_context` çağır; sahneyi görmek "
+            "gerekiyorsa `see_screen` çağır. Son anlatımından bu yana gerçekten NE OLDUĞUNU 1-2 kısa cümleyle anlat. "
+            "Yalnız gördüğün/duyduğun şeyi söyle; tahmin ya da uydurma YOK. Görüntü/ses yoksa ya da göremiyorsan "
+            "bunu kısaca söyle. Önceki anlatımını tekrar etme. Ekrandaki kedi kulaklı karakter senin kendi bedenin."
+            + style
+        )
     return (
         "Eray'la birlikte video izliyorsun. Önce `watch_context` aracını çağır (duyulan konuşma, başlık, önceki yorumlar). "
         "Bu bağlam çoğu zaman yeterlidir; yalnızca gerçekten yeni bir görsel ayrıntı gerekiyorsa `see_screen` çağır. "

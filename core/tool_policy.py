@@ -29,6 +29,23 @@ _SIMPLE_MAX = 110
 # (id, desen, izinli araçlar, ipucu)
 _RULES = [
     (
+        # "Devamlı / sürekli anlat" = kalıcı talimat: kanıtlı anlatım işi başlar (canlı test 3).
+        "narrate",
+        re.compile(r"(?<![a-zçğıöşü])(devaml[ıi]|s[üu]rekli|durmadan|soluksuz)\b.*(anlat|yorumla|konu[şs])|"
+                   r"(anlat|yorumla)\w*\s+(devaml[ıi]|s[üu]rekli|durmadan)", re.I),
+        {"start_video_commentary", "stop_video_commentary", "watch_context", "see_screen"},
+        "Eray sürekli anlatım istiyor: `start_video_commentary` çağır, mode=\"anlatim\" (sık ve hemen başlar). "
+        "Anlatım yalnız `watch_context`/`see_screen` kanıtına dayanır; görmediğini anlatma.",
+    ),
+    (
+        # İzlerken içerik sorusu: önce gerçekten bak.
+        "watch_question",
+        re.compile(r"(?<![a-zçğıöşü])(videoda|ekranda|ne oluyor|neler oluyor|ne yap[ıi]yor(?:lar)?|kim bu|anlat)", re.I),
+        {"watch_context", "see_screen"},
+        "Önce `watch_context`; görsel ayrıntı gerekiyorsa `see_screen`. Gördüğün/duyduğun dışında sahne uydurma; "
+        "göremiyorsan bunu söyle.",
+    ),
+    (
         # Silme: geri dönüşüm kutusuna taşıyan, doğrulayan araç (ADR-036 R1). Eskiden silme istekleri araçsız
         # sohbete düşüyor, Lucy "sildim" diye uyduruyordu (canlı test 3, 2026-11-18).
         "delete_file",

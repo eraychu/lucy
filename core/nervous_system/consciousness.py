@@ -89,6 +89,11 @@ class ConsciousnessSnapshot:
         lines.extend(conversation.prompt_lines(
             self.recent_lines, bond=self.bond_stage,
             anger=float((self.emotion_axes or {}).get("anger") or 0.0)))
+        from core.activity.feeders import media as _media
+
+        seen = _media.knowledge_line()
+        if seen:
+            lines.append(seen)
         from core.mind import commitments
 
         work = commitments.prompt_line()

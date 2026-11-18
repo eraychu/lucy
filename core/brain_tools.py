@@ -399,7 +399,9 @@ BUILTIN_TOOL_DEFINITIONS = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "interval_minutes": {"type": "number", "description": "Yorumlar arası dakika (varsayılan 3.5)."},
+                    "interval_minutes": {"type": "number", "description": "Yorumlar arası dakika (varsayılan 3.5; anlatımda 0.7)."},
+                    "mode": {"type": "string", "enum": ["yorum", "anlatim"],
+                             "description": "yorum: ara sıra fikir; anlatim: Eray 'devamlı anlat' dediyse o an ne olduğunu sık sık anlat."},
                     "note": {"type": "string", "description": "İsteğe bağlı yorum tarzı notu (ör: 'esprili ol', 'kısa tut')."}
                 },
             },

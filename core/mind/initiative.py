@@ -181,11 +181,15 @@ def classify(title: str, idle_sec: float, audio: float, fullscreen: bool, since_
     for name, rx in ACTIVITY_PATTERNS[:1]:  # görüşme her şeyden önce
         if rx.search(title):
             return name
+    media = ACTIVITY_PATTERNS[1][1].search(title)
+    # Medya başlığı oyun adından ÖNCE: "GTA 6 – YouTube" bir oyun değil, video (canlı test 3, 2026-11-18:
+    # Lucy Eray'ı oyunda sanıp sustu, sahneyi göremedi).
+    if media and not fullscreen:
+        return "izliyor"
     # Bilinen oyunlar: oyunların neredeyse hepsi ses çıkarır; aşağıdaki "tam ekran + ses = izliyor"
     # kuralı onları yanlışlıkla izliyor (bölünebilirlik 0.3) sayıyordu (eval: activity suite).
-    if GAME_RE.search(title):
+    if GAME_RE.search(title) and not media:
         return "oyun"
-    media = ACTIVITY_PATTERNS[1][1].search(title)
     if media or (fullscreen and audio >= AUDIO_ON and not ACTIVITY_PATTERNS[2][1].search(title)):
         return "izliyor"
     if fullscreen and not media:
