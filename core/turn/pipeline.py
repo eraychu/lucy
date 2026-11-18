@@ -91,7 +91,22 @@ def plan_turn(
 
     used_router = False
     notes: list[str] = []
-    if route_info is not None:
+    follow = None
+    if not (route_info and route_info.get("needs_tools")):
+        # Lucy bir iş için netleştirme sorduysa Eray'ın kısa cevabı sohbet değil, o işin DEVAMIDIR
+        # (canlı test 3: "vücut geliştirme txt dosyası, masaüstünde" sohbet sanıldı, iş unutuldu).
+        from core.mind import commitments
+
+        follow = commitments.is_followup(message)
+    if follow is not None:
+        from core.router import IntentType
+
+        classified = "followup"
+        route_info = {"intent": IntentType.COMPUTER_TASK, "needs_tools": True,
+                      "query": f"{follow['goal']} — Eray'ın ek bilgisi: {message}"}
+        memory = _memory()
+        notes.append(f"açık işin devamı: {follow['goal'][:60]}")
+    elif route_info is not None:
         classified = "given"
         memory = _memory()
     else:

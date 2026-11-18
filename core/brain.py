@@ -247,6 +247,13 @@ def _emit_task_done(jarvis, answer, tools=0):
             anomalies=len(s.get("anomalies") or []),
             answer_len=len(str(answer or "")),
         )
+        from core.mind import commitments   # görev defteri: işi unutma (canlı test 3)
+        plan = getattr(jarvis, "_turn_plan", None)
+        goal = next((e.get("goal") for e in agent_events.recent(200, task_id=tid, kind="task_started")), "")
+        statuses = [str(e.get("status") or ("ok" if e.get("ok") else "error"))
+                    for e in agent_events.recent(50, task_id=tid, kind="tool_finished")]
+        commitments.on_turn_done(goal, str(answer or ""), statuses, lane=getattr(plan, "lane", ""),
+                                 continuing=any("açık işin devamı" in n for n in getattr(plan, "notes", ())))
     except Exception:
         _swallowed()
 
@@ -919,6 +926,8 @@ class Jarvis(ToolExecutorMixin):
             wants_job_management=self._wants_job_management,
         )
         self._turn_plan = plan
+        from core.mind import commitments
+        commitments.note_user(message)   # "vazgeç/boşver" → açık iş kapanır
         route_info = plan.route_info
         memory_context = plan.memory_context
         fast_lane = plan.is_chat

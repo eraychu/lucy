@@ -62,6 +62,7 @@ def run_one(path: Path, timeout: int) -> dict:
     env.setdefault("JARVIS_LUCY_STATE_FILE", str(Path(tempfile.mkdtemp(prefix="jarvis_test_")) / "lucy_state.json"))
     # Etkinlik kaydı da üretim data/activity.json'una yazılmasın (core/activity).
     env.setdefault("JARVIS_ACTIVITY_FILE", str(Path(tempfile.mkdtemp(prefix="jarvis_test_")) / "activity.json"))
+    env.setdefault("JARVIS_COMMITMENTS_FILE", str(Path(tempfile.mkdtemp(prefix="jarvis_test_")) / "commitments.json"))
     try:
         proc = subprocess.run(
             [sys.executable, str(path)] + (["--live"] if path.stem in LIVE_TESTS else []),
