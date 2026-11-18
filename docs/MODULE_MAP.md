@@ -1,6 +1,7 @@
 # 🗺️ Lucy Modül Keşif Haritası
 
-> Son güncelleme: 2026-11-17
+> Son güncelleme: 2026-11-18 (Beden bölümü `body/*`'a göre düzeltildi; eksik modüller eklendi)
+> Durum/hedef için `docs/ARCHITECTURE.md`; ★ planlı bileşenler burada yer almaz (henüz dosyaları yok).
 > "X özelliğini değiştirmek veya eklemek için doğrudan şu dosyaya git."
 
 ## Ruh (Kişilik & Duygu)
@@ -29,6 +30,7 @@
 | Bağımlılık kilidi üret/denetle | `tools/freeze_deps.py` → `requirements.lock` |
 | pre-commit kancası (lint + hızlı testler) | `.githooks/pre-commit` (`git config core.hooksPath .githooks`) |
 | Hitap algılama ("Jarvis/Lucy" diye seslenme) | `soul/addressee.py` |
+| Takılma izni + konuşma çeşitliliği (bilinç bloğu satırları) | `soul/conversation.py` |
 
 ## Zihin (Düşünce & Konuşma)
 
@@ -78,9 +80,9 @@
 | Değiştirilecek / Eklenecek | Dosya |
 |:---|:---|
 | Duruş otoritesi (hangi poz, ne zaman) | `core/posture/machine.py`, `core/posture/__init__.py` |
-| Yürüme / derinlik / düşme fiziği | `run_jarvis3d.py` (_pump_moves, _handle_cmd) |
-| Pencere kenarı oturma fiziği | `run_jarvis3d.py` (_tick_sitting, _sit_on_ledge) |
-| Tutma / sürükleme / poke / drop | `run_jarvis3d.py` (eventFilter, _start_drop) |
+| Yürüme / derinlik / düşme fiziği | `body/locomotion.py` (`_pump_moves`, `_start_drop`), komut kuyruğu `body/bridge.py` (`_handle_cmd`) |
+| Pencere kenarı oturma fiziği | `body/ledge.py` (`_tick_sitting`, `_sit_on_ledge`) |
+| Tutma / sürükleme / poke / drop | `body/touch.py` (`eventFilter`, `_begin_grab`) |
 | Pencere algılama (ledge detection) | `body/pet_windows.py` |
 | Fizik parametreleri (hız, derinlik) | `body/pet_physics.py` |
 | Masaüstünde yürüyüp tıklama | `core/physical_tasks.py` |
@@ -95,7 +97,7 @@
 | Fizik pozları (grabbed/falling/landing) | `frontend/js/vrm/physicsStates.js` |
 | Animasyon paketi yükleme | `frontend/js/vrm/animationPack.js`, `frontend/js/vrm/packedClips.js` |
 | VRM model yükleme | `frontend/js/vrm/vrmLoader.js` |
-| Qt pencere yönetimi | `run_jarvis3d.py` (DesktopPetWindow) |
+| Qt pencere yönetimi | `run_jarvis3d.py` (`DesktopPetWindow.__init__`) + `body/*` mixin'leri |
 
 ## Eylem (Dijital Dünya)
 
@@ -109,7 +111,11 @@
 | Masaüstü ikon algılama | `tools/desktop_icons.py` |
 | Ses klonlama (Fish.AI) | `tools/fish_voice.py` |
 | YouTube kontrolü | `tools/youtube_fast.py` |
-| MCP araç yöneticisi | `tools/mcp_manager.py` |
+| MCP araç yöneticisi | `tools/mcp_manager.py` (**kullanılmıyor**; beyin `ComputerMCP`'yi doğrudan kullanır) |
+| Bilgisayar kontrolü MCP sunucusu (tıklama/klavye/pencere) | harici üçüncü taraf repo `C:\Users\Eraychu\open-code-computer-use-win` (yol: `tools/computer.py`) |
+| Araç şemaları / dağıtım / izin listeleri | `core/brain_tools.py`, `core/brain_exec.py`, `core/brain_policy.py`, `core/tool_policy.py` |
+| Araç sonucu denetimi (gözlemci / critic / kurtarma) | `core/agents/observer.py`, `core/agents/critic.py`, `core/agents/recovery.py` |
+| LLM'in yazıp çalıştırdığı betikler (**doğrulanmamış; G-SEC açık çelişki**, ADR-013) | `core/tool_synthesizer.py` → `tools/generated/` (STAGING adayı) |
 
 ## Altyapı
 

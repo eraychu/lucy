@@ -1,99 +1,511 @@
-# 🏗️ Lucy Mimarisi — Biyolojik Modüler Anatomi
+# Lucy Mimarisi — Gerçek Durum ve Hedef
 
-> Son güncelleme: 2026-11-17
-> Bu dosya mimari büyük resim ve veri akışını belgeler.
-> "X nasıl çalışıyor?" → bu dosya. "X hangi dosyada?" → MODULE_MAP.md
+> Son güncelleme: 2026-11-18 (Claude: ilk görev — envanter + hedef mimari)
+> Bu belge **bugün ne çalışıyor** (Bölüm 1–4) ve **hedef ne** (Bölüm 5–9) sorularını ayrı ayrı cevaplar.
+> Vizyon: `docs/LUCY_VISION.md` · Kararlar: `docs/ARCHITECTURE_DECISIONS.md` (ADR-xxx) ·
+> Sıra: `docs/DEVELOPMENT_ROADMAP.md` · "X hangi dosyada?": `docs/MODULE_MAP.md`
+>
+> **Okuma kuralı:** Bölüm 5 ve sonrasındaki ★ işaretli bileşenlerin **hiçbiri bugün çalışmıyor**. Envanterde
+> "Planlı" ya da "Yok" etiketiyle durur. Bir bileşen kodlanıp doğrulanınca etiketi burada değişir.
 
-## Organ Haritası
+## Durum etiketleri (tek tanım yeri)
 
-| Organ | Dizin | Sorumluluk | Ana Dosyalar |
-|:---|:---|:---|:---|
-| ⚡ Sinir Sistemi | `core/nervous_system/` | EventBus (14 olay) + Tekil Bilinç Otoritesi (RAM) | `event_bus.py`, `consciousness.py` |
-| ❤️ Ruh | `soul/` ✅ (`core/X.py` = aynı-nesne vekili) | Kimlik + Duygu + Bağ + Veto + Barışma | `mood.py`, `persona.py`, `jealousy_guard.py`, `repair_loop.py`, `self_control.py`, `veto_gate.py`, `safety_shield.py`, `addressee.py` |
-| 🧠 Zihin | `core/mind/` | Sohbet + İç Ses + Tekrar Engeli + Konuşma Kapısı + İnisiyatif | `repeat_guard.py`, `voice_gate.py`, `initiative.py`, `action_ledger.py` |
-| 👁️ Algı | `perception/` ✅ | Ekran + Ses (Omni-Watch, halkalar, ilginçlik, dikkat) | `omni_watch.py`, `attention.py`, `interest.py`, `audio_ring.py`, `frame_ring.py` |
-| 💃 Beden | `body/` ✅ (+ kilitli `core/posture/`) | Duruş Otoritesi + Fizik + Lokomasyon + Pencere davranışları | `core/posture/machine.py`, `body/pet_physics.py`, `body/pet_windows.py`, `body/{geometry,bridge,touch,locomotion,ledge}.py` |
-| 🎮 Eylem | `tools/` (bilinçli yerinde; bkz. AI_HANDOFF Phase D) | Bilgisayar Kontrolü + Web + Vizyon + MCP | `tools/computer.py`, `tools/browser.py`, `tools/web.py`, `tools/vision.py` |
-| 🔄 Tur | `core/turn/` + `mind/dialog_loop.py` (B.4) | Sohbet Turu + Barge-In + Intent Router | `core/turn/pipeline.py`, `core/turn/state.py`, `core/turn/intent_router.py` |
+| Etiket | Anlamı | Direktifteki karşılığı |
+|---|---|---|
+| **Doğrulandı** | Kod var + test ya da canlı kullanımda doğrulandı | Implemented and verified |
+| **Kısmi** | Bir kısmı var ve çalışıyor; önemli parçalar eksik | Partially implemented |
+| **Güvenilmez** | Var ama yanlış ya da tutarsız sonuç veriyor | Present but unreliable |
+| **Planlı** | Tasarlandı (bu belge/ADR); kod yok | Planned |
+| **Yok** | Ne kod ne tasarım | Missing |
+| **Bilinmiyor** | Doğrulanmadı | Unknown |
 
-## Veri Akışı
+Kod var diye bir şey "Doğrulandı" sayılmaz. "Doğrulandı (birim)" yalnız birim testiyle doğrulandığını belirtir.
+
+---
+
+## 1. Gerçek süreç yapısı (bugün)
 
 ```
-[Algı: screen_watcher, voice_listener, clipboard_watcher]
-        ↓ EventBus (SCREEN_CHANGED, USER_ACTIVITY, PHYSICAL_CONTACT, AUDIO_SPIKE, USER_GAZE...)
-[Zihin: inner_monologue, watch_react, interaction_react, fast_reflex]
-        ↓ EventBus (AUTONOMOUS_IMPULSE, LUCY_SPOKE, CHAT_ACTIVE, POSTURE_CHANGED...)
-[Beden: posture/machine, locomotion, ledge_physics]
-        ↓ WebSocket (state, emotion, action, lip_sync, pose, status)
-[Frontend: Three.js/VRM renderer — karar vermez, sadece çizer]
-        ↑ WebSocket (interaction: poke/headpat/grab/drop, character-state)
-[Algı] ← geri bildirim döngüsü
+jarvisModel.bat  (py -3.12; .venv KULLANILMAZ — ADR-007)
+   └─ run_jarvis3d.py  ── TEK Python süreci ─────────────────────────────────────┐
+        ├─ Qt ana iş parçacığı: DesktopPetWindow (PySide6 QMainWindow, frameless,  │
+        │    WindowStaysOnTop, Tool, saydam) + QWebEngineView → http://127.0.0.1:8765/
+        ├─ uvicorn/FastAPI iş parçacığı: server.py (REST + /ws), 127.0.0.1:8765   │
+        │    (server.lan açıkken 0.0.0.0 + token)                                  │
+        ├─ beyin iş parçacığı: lifecycle.supervise(main.main) → mind/dialog_loop   │
+        │    (çökerse 2→60 sn geri çekilme, saatte >5 çökmede bırakır)              │
+        └─ çok sayıda daemon iş parçacığı (inner_monologue döngüsü, Omni-Watch,    │
+             zamanlayıcı, pano izleyici, embedding senkronu …)                     │
+   Alt süreçler: QtWebEngineProcess (çizici) · Node computer-use MCP             ─┘
+     (C:\Users\Eraychu\open-code-computer-use-win, üçüncü taraf repo klonu) + PowerShell/C# arka ucu ·
+     Playwright sürücüsü + Edge/Chrome (ilk tarayıcı kullanımında) · kısa ömürlü powershell / yt-dlp /
+     tools/generated betikleri
 ```
 
-Merkezde `core/nervous_system/consciousness.py` → `ConsciousnessSnapshot` (12 alanlı frozen dataclass)
-tüm organların okuyabileceği TEK RAM doğruluk kaynağıdır (0ms, disksiz).
-Her tur bir kez `snapshot()` ile üretilir; `prompt_block()` ile LLM sistem bağlamına,
-`inner_voice_context()` ile iç ses istemine dönüştürülür.
+`main.py --text` başsız konsol modudur.
 
-## Olay Kataloğu (14 olay)
+Arıza davranışı (doğrulandı: kod okuması):
 
-Tüm olaylar `core/nervous_system/event_bus.py` içinde tanımlıdır. Yeni olay eklemek için `TOPICS` frozenset'ine bir satır eklenir.
+| Arıza | Bugün olan |
+|---|---|
+| Beyinde Python istisnası | Aynı süreçte yeniden başlatılır (`core/lifecycle.py`) |
+| Yerel (native) çökme | Her şey düşer; beyin ayrı süreçte değil |
+| Çizici süreci ölürse | İşleyen yok; yalnız sayfa yükleme yeniden denemesi var (`body/bridge.py`). Avatar muhtemelen donar (Bilinmiyor) |
+| uvicorn düşerse | Gözetimsiz (Bilinmiyor) |
+| Tek örnek | `Local\LucyJarvisDesktop` mutex |
 
-| # | Topic | Payload | Yayıncı(lar) | Abone(ler) |
-|:--|:---|:---|:---|:---|
-| 1 | `user.activity` | `{text}` | `mind/dialog_loop.py` (yazılı giriş), `voice/listener.py` (STT çıktısı) | `inner_monologue`, `turn/pipeline` |
-| 2 | `chat.active` | `{hold_sec}` | `turn/pipeline` (sohbet kilidi başladı) | `voice_gate`, `fast_reflex` (barge-in) |
-| 3 | `lucy.spoke` | `{text, source}` | `mind/dialog_loop.py`, `inner_monologue` (çıkış anı) | `repeat_guard`, `action_ledger`, `mood` |
-| 4 | `screen.changed` | `{event}` | `screen_watcher` (ekran/pencere değişimi) | `watch_react`, `inner_monologue` |
-| 5 | `scene.observed` | `{scene, prev, diff, media, heard, spike, self_window}` | `screen_watcher` (VLM sahne analizi) | `watch_react`, `inner_monologue` |
-| 6 | `heartbeat.tick` | `{dt, mode}` | `run_jarvis3d.py` (adaptive döngü) | `posture/machine`, `inner_monologue`, `initiative` |
-| 7 | `autonomous.impulse` | `{action, context}` | `initiative` (otonom karar) | `posture/machine`, `inner_monologue`, `turn/pipeline` |
-| 8 | `user.gaze` | `{inside, nx, ny}` | `frontend/js/vrm/gazeController.js` → WS → `jarvis_bridge.py` | `inner_monologue`, `mood` |
-| 9 | `audio.spike` | `{rms, threshold}` | `tools/video_audio.py` (WASAPI loopback) | `watch_react`, `inner_monologue` |
-| 10 | `bond.changed` | `{from, to, up}` | `mood` (bağ aşaması değişti) | `inner_monologue`, `persona` |
-| 11 | `reconciliation.event` | `{stage, trigger}` | `repair_loop` (barışma aşaması) | `mood`, `inner_monologue` |
-| 12 | `affection.pulse` | `{value, delta}` | `mood` (sevgi seviyesi değişimi) | `inner_monologue`, `self_state` |
-| 13 | `posture.changed` | `{old, new, source}` | `posture/machine` (duruş değişti) | `frontend` (WS üzerinden), `inner_monologue`, `self_state` |
-| 14 | `physical.contact` | `{kind, region, intensity, deliver}` | `run_jarvis3d.py` (Qt eventFilter: poke/headpat/grab/drop) | `interaction_react`, `fast_reflex`, `mood`, `posture/machine` |
+## 2. Organlar ve otoriteler (bugün)
 
-### Olay haberleşme prensipleri
+| Organ | Dizin | Sorumluluk | Durum |
+|---|---|---|---|
+| Sinir sistemi | `core/nervous_system/` | EventBus (14 tipli topic) + ConsciousnessSnapshot | Kısmi (aşağıda) |
+| Ruh | `soul/` (`core/X.py` = aynı-nesne vekili, ADR-005) | Kişilik, duygu, bağ, veto, barışma, takılma izni | Doğrulandı (birim) |
+| Zihin | `core/mind/`, `mind/` | Tekrar engeli, ses kapısı, inisiyatif, jest, eylem defteri, sohbet döngüsü | Kısmi |
+| Algı | `perception/` | Omni-Watch: ekran + sistem sesi halkaları, ilginçlik, dikkat | Kısmi |
+| Beden | `body/` + kilitli `core/posture/` | Pencere kabuğu, yürüme, kenara oturma, dokunma, duruş otoritesi | Doğrulandı |
+| Eylem | `tools/` (ADR-006) | Bilgisayar, tarayıcı, web, vizyon, MCP | Kısmi |
+| Tur | `core/turn/`, `mind/dialog_loop.py` | Sohbet turu, şerit, barge-in, intent router | Doğrulandı (canlı, gecikme yüksek) |
+| Bellek | `memory/` | Mesajlar, özetler, bilgi grafiği, embedding, beceriler, saklama | Kısmi |
+| Altyapı | `core/` | LLM gateway, ayarlar, durum şeması, yaşam döngüsü, log, metrik, gecikme | Doğrulandı |
 
-- **Tipli:** `publish("bilinmeyen_topic")` → `ValueError`. Yazım hatası sessizce kaybolmaz.
-- **Abone hatası yutulmaz:** Tek hata kanalına (`errors()`) ve `system_log("bus")` kategorisine yazılır.
-- **Eşzamanlı dağıtım:** Uzun iş yapan abone kendi thread'ini açar.
-- **Tekrarlı abonelik engeli:** Aynı modül+handler ikinci kez kaydedilmez.
-- **Abonelikten çıkış:** `subscribe()` bir lambda döner; çağırınca abonelik kalkar.
+### Tek otoriteler (bugün var olanlar)
 
-## Mevcut Durum (Faz 1 — Omurga İnşası)
+| Durum | Otorite (tek yazar) | Not |
+|---|---|---|
+| Duruş (taban + overlay) | `core/posture/machine.py` (kilitli) | Öncelik: user > physical > rule > auto > speech |
+| Duygu | `soul/mood.py` → `data/mood.json` | `character_state.json`'daki duygu alanları salt-okunur kalıntı |
+| Kural / mod / izin | `core/state_manager.py` → `data/lucy_state.json` | `docs/LUCY_STATE_CONTRACT.md` |
+| Konuşma çıkışı | `core/mind/voice_gate.py` + `repeat_guard.py` | Tüm yollar henüz tek kapıdan geçmiyor |
+| "Yaptım" (animasyon) | `core/mind/action_ledger.py` | Yalnız avatar eylemleri; araç sonuçlarını kapsamaz |
+| Lucy'nin etkinliği / niyeti | **Yok** | ★ Activity otoritesi (ADR-017) |
+| Görevler | **Yok** (RAM'de dağınık) | ★ Task Runner (ADR-019) |
 
-- ✅ EventBus (14 olay) — `core/nervous_system/event_bus.py`
-- ✅ `core/bus.py` → geriye uyum proxy'si
-- ✅ ConsciousnessSnapshot (RAM bilinç otoritesi, 12 alan) — `core/nervous_system/consciousness.py`
-- ✅ `core/consciousness.py` → geriye uyum proxy'si
-- ✅ PostureMachine (duruş otoritesi) — `core/posture/machine.py`
-- ✅ RepeatGuard + VoiceGate (konuşma kalitesi) — `core/mind/`
-- ✅ ARCHITECTURE.md + MODULE_MAP.md — `docs/`
-- ✅ `main.py` parçalama (diyalog döngüsü → `mind/dialog_loop.py`, B.4); sıradaki: `run_voice_mode` → `VoiceSession`
-- ⬜ `run_jarvis3d.py` parçalama (lokomasyon, ledge, dokunma) → `body/`
-- ⬜ Organ göçü: `soul/`, `perception/`, `body/`, `action/` dizinlerine taşıma (import proxy'leriyle)
+### Olay kataloğu (gerçek kablolama, 2026-11-18 grep ile doğrulandı)
 
-## Değişmez İlkeler
+| Topic | Yayıncı | Abone | Durum |
+|---|---|---|---|
+| `user.activity` | `core/brain.py:904` | `core/inner_monologue.py`, `core/mind/initiative.py` | canlı |
+| `chat.active` | `core/inner_monologue.py`, `core/nervous_system/frontend_bridge.py` | `core/watch_react.py` | canlı |
+| `screen.changed` | `core/nervous_system/frontend_bridge.py` | `core/inner_monologue.py` | canlı |
+| `scene.observed` | `perception/attention.py`, `tools/video.py` | `core/watch_react.py` | canlı |
+| `physical.contact` | `mind/touch_reflex.py` | `core/interaction_react.py`, `core/mind/initiative.py` | canlı |
+| `lucy.spoke` | `core/mind/voice_gate.py` | — | dinleyicisiz |
+| `posture.changed` | `core/posture/__init__.py` | (yalnız test) | dinleyicisiz |
+| `audio.spike` | `perception/attention.py` | — | dinleyicisiz |
+| `heartbeat.tick`, `autonomous.impulse`, `user.gaze`, `bond.changed`, `reconciliation.event`, `affection.pulse` | — | — | ölü (tanımlı, kullanılmıyor) |
 
-1. **Her durumun tek otoritesi var.** PostureMachine duruşun, ConsciousnessSnapshot bilincin, `mood.py` duygunun tek kaynağı.
-2. **Organlar birbirinin iç koduna erişemez.** Sadece EventBus ve public API üzerinden haberleşir.
-3. **Frontend karar vermez.** Sadece backend'den gelen komutları çizer.
-4. **Her ses çıkışı RepeatGuard'a girer.** Stream dahil.
-5. **Yeni özellik kapalı doğar.** Özellik bayrağı arkasında, test edilerek açılır.
-6. **Gecikmeli callback'lerde durumu callback anında TEKRAR oku.** Eski snapshot'ı kaydetme.
-7. **Her verinin TEK KAYNAĞI (Single Source of Truth) olmalı.** Kopya/alias/takma ad yasak.
-8. **Fiziksel olaylarda debounce şart.** Aynı tür olay 0.8 sn içinde ikinci kez gelirse yoksay.
-9. **Çift kopya dosya/import yasak.** Refaktör sonrası eski kopyayı sil.
-10. **Hatalı girdi sessizce varsayılan davranışa düşmemeli.** Logla ve yoksay.
+Bus ilkeleri (doğrulandı): tipli (`publish("bilinmeyen")` → `ValueError`), abone hatası tek kanala yazılır,
+eşzamanlı dağıtım (yayıncının iş parçacığında), tekrarlı abonelik engeli. Not: ConsciousnessSnapshot bugün
+bus'tan değil, modülleri doğrudan okuyarak toplanır.
 
-## Faz 1 / Dalga Planı
+### ConsciousnessSnapshot (bugün)
+`core/nervous_system/consciousness.py` — her çağrıda yeniden toplanan, RAM'de, frozen dataclass. Alanlar: poz,
+duygu etiketi ve eksenleri, ruh hali satırı, bağ aşaması, affection/annoyance (mood'dan türetilir), son cümleler,
+iç ses satırları, ön plandaki pencere, son dokunuşlar, biten görevler, `raw`. **"Lucy şu an ne yapıyor / neden /
+sonra ne" alanı yok**; `raw.activity` Eray'ın ön plan penceresidir.
 
-| Dalga | İçerik | Durum |
-|:---|:---|:---|
-| Dalga 1 | EventBus (14 olay) + ConsciousnessSnapshot (RAM bilinç) + ARCHITECTURE.md + MODULE_MAP.md | ✅ TAMAMLANDI |
-| Dalga 2 | `soul/`, `perception/`, `body/`, `action/` dizinlerine taşıma (import proxy'leriyle) | ⬜ Bekliyor |
-| Dalga 3 | `main.py` → `mind/dialog_loop.py` (B.4) + `run_jarvis3d.py` → `body/` mixin'leri (Phase C) | ✅ |
+## 3. Alt sistem envanteri (bugün)
+
+Kaynak: 2026-11-18 salt-okur taramalar + elle doğrulama + `docs/LUCY_ROENTGEN_2026-11-18.md`.
+
+| # | Alt sistem | Durum | Uygulama / kanıt | Eksik / sorun | Sıradaki adım |
+|---|---|---|---|---|---|
+| 1 | Masaüstü penceresi | Doğrulandı | `run_jarvis3d.py`, `body/*`; frameless + saydam + topmost, 300×450, derinlik = pencere boyu; `tools/pet_qt_smoke.py`; canlı | click-through yok | Aşama 5d |
+| 2 | Çizici | Doğrulandı | three r180, three-vrm 3.5.5, three-vrm-animation (yerel `frontend/vendor/`); `frontend/js/avatar.js` | `avatar.js` 1076 satır, çok sorumluluk | Aşama 5 |
+| 3 | VRM fizik (spring, tutulma, iniş, bakış) | Doğrulandı | `frontend/js/vrm/*` (kilitli), probe'lar, `tests/pet_visual_test.py` | — | korunur |
+| 4 | Duruş otoritesi | Doğrulandı | `core/posture/machine.py` (10 taban, 7 overlay), `tests/posture_machine_test.py` | yeni pozlar (yaslanma, tek bacak, görev çubuğu) yok | Aşama 5 |
+| 5 | Pencere kenarına oturma + takip | Doğrulandı | `body/pet_windows.py` (EnumWindows + DWM sınırları), `body/ledge.py`; 30 test + Win32 probe + canlı | tek poz (sandalye oturuşu); z-sırası yok (hep en üstte) | Aşama 5c |
+| 6 | Animasyon sistemi | Kısmi | `frontend/animations/animations.pak` (87 klip, RKAP), iki mixer (taban + üst gövde), prosedürel baş/göz (`animationManager.js`), yüz + RMS lip-sync | **üst bilgi yok**; seçim sabit tablolarda; geçiş klipleri hiç oynamıyor; 3 aynı `Sitting_idle` | Aşama 5a |
+| 7 | Görev çubuğu | Kısmi | zemin = çalışma alanı alt kenarı (`body/geometry.py`); üstünde durur | görev çubuğu algısı yok; oturma klibi yok; yan/üst görev çubuğu yok | Aşama 5b/5c |
+| 8 | Ekran içeriğine dönme / bakma | Yok | bakış yalnız imleç (`gazeController.js`); yaw yalnız yürürken | — | Aşama 5b |
+| 9 | Click-through | Yok | maske / `WS_EX_TRANSPARENT` yok | 300×450 dikdörtgenin hepsi girdi alıyor | Aşama 5d |
+| 10 | Çoklu monitör / DPI | Kısmi | sanal sınırlar, ekran başı çalışma alanı | "tek DPI" varsayımı; karışık DPI test edilmedi (Bilinmiyor) | Aşama 5d |
+| 11 | Etkinlik ↔ beden bağı | Yok | `watching` hiç gönderilmiyor; JS'de idle'a eşli; `tools/video.py` yalnız durum metni gönderir | — | Aşama 2 + 5b |
+| 12 | EventBus | Kısmi | yukarıdaki katalog | 6 ölü, 3 dinleyicisiz topic | Aşama 2 |
+| 13 | Bilinç anlık görüntüsü | Kısmi | `tests/consciousness_test.py` | etkinlik/niyet alanı yok; modülleri doğrudan okur | Aşama 2 |
+| 14 | Durum depoları | Güvenilmez | — | poz 3 yerde, konuşma geçmişi 5, beceri 3, sessizlik bayrağı 2 (`lucy_state` modları + inisiyatif kısıtı) | Aşama 2 |
+| 15 | Duygu motoru | Doğrulandı (birim) | `soul/mood.py` (valence, sabır, affinity + öfke/kırgınlık/utanma/oyunbazlık/enerji/konuşma yorgunluğu), bağ aşamaları, barışma, veto, takılma izni; birim testleri | regex tabanlı değerlendirme; canlıda kısmen görüldü | K izi |
+| 16 | Kişilik evrimi | Yok | yalnız affinity → bağ aşaması | ilgi/fikir/şaka deposu yok (persona vaat ediyor) | Aşama 6, K4–K5 |
+| 17 | Sesli diyalog | Doğrulandı | Groq Whisper / faster-whisper, Fish TTS, barge-in, şeritler; canlı | `first_audio` p50 4.1 sn; `run_voice_mode` ~730 satır | K6 |
+| 18 | İnisiyatif (refleks) | Kısmi | `core/mind/initiative.py` (tetik + sıkılma + kısıt); testli | araç kullanmaz; çoğu mod şu an kapalı ("Sus artık") | Aşama 7 (üstüne Agenda) |
+| 19 | Omni-Watch | Kısmi | `perception/*`, `tests/omni_watch_test.py`; açık (`data/preferences.json`) | canlı davranışı doğrulanmadı | izleme |
+| 20 | Lucy'nin kendi etkinlikleri | Yok | otonomi yalnız Eray'ın ekranına tepki | — | Aşama 7 |
+| 21 | Bellek — semantik | Doğrulandı | `memory/knowledge.py`, `memory/retrieval.py` (Türkçe kök + Gemini embedding), `tests/memory_quality_test.py`, `python -m tools.eval` | geri çağırma tüm varlıkları tarar | Aşama 6 |
+| 22 | Bellek — epizodik | Kısmi | `messages`, `session_summaries`, gist | aranabilir olay belleği yok; Lucy'nin kendi deneyimi yok | Aşama 6, K4 |
+| 23 | Bellek — prosedürel | Güvenilmez | `memory/skills.py`, `core/skill_learner.py`, `data/custom_skills.json` | beceri critic'ten ÖNCE kaydediliyor → başarısızlar başarı sayılıyor | Aşama 6, 8 |
+| 24 | Bellek — proje | Yok | yalnız bilgi grafiğinde "project" türü | — | Aşama 6 |
+| 25 | Bellek — kişilik/benlik | Yok | — | — | Aşama 6, K5 |
+| 26 | Öğrenme döngüsü | Yok | yalnız tur içi critic/recovery yeniden denemesi | — | Aşama 8 |
+| 27 | Yetenek kazanma | Yok (güvensiz öncül var) | `core/tool_synthesizer.py`: LLM'e Python yazdırıp **onaysız** çalıştırır; 19 betik `tools/generated/`; kayıt hiç okunmaz | keşif, değerlendirme, test, sürüm, geri alma yok | Y izi (G-SEC'e tabi) |
+| 28 | Kendini geliştirme | Yok | `core/self_awareness.py` yalnız kod değişimini hash'le fark eder | — | Aşama 9 |
+| 29 | Araç katmanı | Kısmi | ~51 araç; şema `core/brain_tools.py`, dağıtım `core/brain_exec.py`, izin `core/brain_policy.py`, critic listesi iki yerde | tek kayıt yok; sonuç metin önekinden tahmin ediliyor | Aşama 3 |
+| 30 | Windows kontrolü | Kısmi | ctypes user32, `uiautomation`, `pyautogui`, harici computer-use MCP; `open_target` | uygulama kapatma / süreç / pencere taşıma aracı yok; test az | Aşama 3, Y |
+| 31 | Tarayıcı | Kısmi | Playwright (Edge→Chrome→Chromium, `data/browser_profile`); Opera GX yalnız exe ile başlatılıyor | sekme yönetimi yok; Opera denetimi yalnız tuş vuruşu; indirme Bilinmiyor; testi yok | Aşama 3 (ADR-014) |
+| 32 | Terminal / dosya | Kısmi | `run_powershell` (olumlu liste + onay), `read/write/edit_file`, dosya geri alma günlüğü | sesli onay hatası (aşağıda) | Aşama 1 |
+| 33 | Sonuç doğrulama | Kısmi | observer (kural), critic (farklı aile LLM), recovery; pencere farkı notu | dünyayı değil cevabı denetler; critic hata verirse kabul eder; arka plan görevleri kanıt olayı göndermez | Aşama 3 |
+| 34 | Arka plan görevleri | Güvenilmez | `core/scheduler.py` (SQLite, kalıcı, testsiz); `core/tasks.py` RAM'de | yeniden başlatmada devam yok; onay sonsuz bekler; toplam zaman aşımı yok | Aşama 4 |
+| 35 | Model soyutlaması | Kısmi | `core/llm_gateway.py` (DeepSeek, Groq, Gemini, OpenRouter), amaç başına zincir (`config/agents.json`) | DeepSeek zorunlu; `core/router.py` gateway'i atlıyor; "anthropic" tanımlı değil | bağımsız iş |
+| 36 | Kimlik model bağımsızlığı | Doğrulandı | `config/persona.yaml` → `soul/persona.py` | — | — |
+| 37 | Güvenlik kapıları | Doğrulandı + açıklar | Origin/Host (CSRF), LAN token, PS olumlu liste, kill switch, sandbox yolu; `tests/security_resilience_test.py` | §4'teki açıklar | Aşama 1 |
+| 38 | Yol / yerleşim otoritesi | Yok | ~15 modül `BASE_DIR / "data"` hesaplıyor; yalnız `JARVIS_LOG_DIR` tutarlı | — | D1 |
+| 39 | Kod yedeği (uzak) | Yok | `git remote -v` boş | kod geçmişi tek diskte | B1, B2 |
+| 40 | Veri yedeği | Yok | `memory/jarvis.db`, `data/*.json`, gist, `model/` hiçbir düzenli yedekte değil | avatar fiilen yedeksiz (tek kopya: 3 günlük, aynı disk, eksik) | B3 |
+| 41 | Gözlemlenebilirlik | Doğrulandı | `core/system_log.py`, `core/latency.py`, `core/metrics.py`, debugPanel "Sağlık", `tools/eval.py`, `tools/liveliness.py`, `tools/lint.py` dişlisi, pre-commit | etkinlik/görev zaman çizelgesi yok | Aşama 2, 4 |
+
+## 4. Bilinen açıklar ve riskler (bugün)
+
+Güvenlik borcu (Eray kararıyla **ertelendi**, ADR-013; G-SEC geçidine bağlı):
+1. **Sesli onay** `mind/dialog_loop.py:244` ve `:990` alt-dize eşleşmesi: "yapma", "devam etme" onay sayılır. Soru aracın adını söylemez.
+2. **Onaysız kod çalıştırma:** `core/worker_agent.py:77` → `tool_synthesizer.synthesize_and_run` (regex tetikli).
+3. `run_multistep_plan` otonom; onay gerekince Qt'de görünmeyen konsol `input()`'a düşer.
+4. Pano izleyici tüm metni SQLite'a yazar (7 gün saklama) — gizli bilgiler dahil olabilir.
+5. Araç başarısı metin önekinden tahmin edilir; "TARAYICI HATASI" ya da PowerShell hata çıkışı ok=True sayılır.
+6. **Açık çelişki:** madde 2'deki yol, G-SEC ilkesinin kapsadığı bir kendini geliştirme mekanizmasıdır ve bugün
+   canlıdır (ADR-013).
+
+Diğer riskler:
+- `_turn_untrusted` paylaşılan tek bayrak; arka plan iş parçacıklarıyla yarışabilir (dış içerik güveni, ADR-027).
+- Computer-use MCP üçüncü taraf repo klonu (`datuloar/open-code-computer-use-win`), sabit yol
+  (`tools/computer.py:9`), sürümü sabitlenmemiş.
+- `data/preferences.json` git'te izleniyor ama çalışma zamanında değişiyor.
+- Röntgen raporundaki kişilik/gecikme bulgularının bir kısmı açık (Röntgen 3b, 4–7).
+- Bilinen hata listesi: `AI_HANDOFF.md` Bölüm 4.
+
+---
+
+## 5. Hedef mimari
+
+İlke: **evrim, yeniden yazım değil.** Korunan dört sistem (kamera kadrajı, pencere tabanlı yürüme + çoklu monitör,
+spring fizik + collider, bakış takibi) ve mevcut otoriteler kalır; eksik olan bağ dokusu eklenir.
+
+İlke: **mimari tam, uygulama aşamalı.** Vizyon §5'teki bütün yetenek kategorileri ve edinilen yetenekler, kayıt
+şeması, risk katmanları ve taksonomi ile baştan kapsanır. Yeni bir yetenek mimari değişiklik değil, yeni bir
+manifest/adaptör gerektirir.
+
+```
+                 ┌──────────── Lucy Core (başsız Python; hedefte ayrı süreç) ─────────────┐
+ Algı ──olay──►  │ EventBus ─► Otoriteler (her durumun TEK yazarı)                        │
+ (Omni, ses,     │   Posture · Affect(mood) · Rules(state_manager) · ★Activity · ★Tasks  │
+  pencere,       │        └──────► ConsciousnessSnapshot (tek okuma noktası) ◄──────┘     │
+  dokunma)       │ Zihin: Dialog · Initiative(refleks) · ★Agenda(etkinlik seçimi)        │
+                 │ ★Tool Runtime (ToolSpec+risk+yapısal sonuç+doğrulayıcı) ─► Dünya      │
+                 │      ▲ etkin yetenekler                                               │
+                 │ ★Yetenek Kazanma: keşif→değerlendir→STAGING→test→sürüm→EXTENSIONS     │
+                 │ ★Task Runner (kalıcı, checkpoint) ─► deneyim kaydı ─► ★Öğrenme         │
+                 │ Bellek cephesi (tek arayüz): epizodik·semantik·prosedürel·proje·benlik│
+                 │ ★Body Director: etkinlik+masaüstü → çapa/yön/bakış/poz isteği         │
+                 │ LLM Gateway (amaç başına zincir; kimlik modelden bağımsız)            │
+                 │ ★Yol otoritesi (paths) · ★Gizli bilgi deposu · ★Yedek/geri yükleme    │
+                 └───────────────▲─────────────── WS/HTTP (Body protokolü) ──────────────┘
+                                 ▼
+                 Body Shell (Qt + QtWebEngine + Three.js/VRM): kinematik, girdi, çizim.
+                 Karar vermez; yeniden bağlanınca Core'dan durumu alır.          ★ = Planlı
+```
+
+### 5.1 Bileşenler (★ = Planlı)
+
+| Bileşen | Sorumluluk | Mevcut taban | ADR |
+|---|---|---|---|
+| ★ Activity otoritesi (`core/activity/`) | "Ne yapıyorum / neden / sonra ne" tek kaydı. Alanlar: `kind` (resting, conversing, watching, reading, researching, working, sleeping), `origin` (user/self), `goal`, `why`, `resources` (hwnd, sekme, task_id), `interruptible`, `agenda`. **Yalnız doğrulanmış kanıtla başlar/biter.** Kalıcı; `ACTIVITY_CHANGED` yayınlar; snapshot ve prompt'a girer | PostureMachine deseni | 017 |
+| ★ Body Director | Etkinlik + masaüstü modelinden çapa (görev çubuğu / pencere üst kenarı / zemin), yön (kullanıcı / hedef pencere / yan), bakış hedefi (ör. video dikdörtgeni). PostureMachine'e yalnız istekte bulunur | `body/pet_windows.py`, `core/posture/` | 017, 021 |
+| ★ Animasyon kataloğu | `frontend/animations/catalog.json`: klip başına kategori, döngü, katman (full/lower/upper/face/additive), başlangıç-bitiş pozu, geçişler, gereken çapa, amaç. Python + JS aynı dosyayı okur | 87 klip, iki mixer | 021 |
+| ★ Tool Runtime | Tek `ToolSpec` kaydı (şema, işleyici, kategori, risk, read_only, zaman aşımı, doğrulayıcı, köken, sürüm, yaşam döngüsü, `provides`, sahip katman). Yapısal `ToolResult`. İzin profili kaynağa göre | `brain_tools/brain_exec/brain_policy` sarmalanır | 018 |
+| ★ Task Runner | Kalıcı görevler + adımlar; checkpoint, öncelik, iptal (alt süreç öldürme), zaman aşımı, devam. Adımlar = deneyim kaydı | `core/scheduler.py` (kalıcı), `core/tasks.py` | 019 |
+| ★ Yetenek kazanma | Yetenek yaşam döngüsü (§6) | `core/tool_synthesizer.py` (güvensiz öncül) | 024 |
+| Bellek cephesi | **Tek arayüz kesin hedef**; kanallar: epizodik, semantik, prosedürel, proje, benlik, bağlamsal. **Depolama yerleşimi AÇIK** (ölçüm + ADR) | `memory/*` | 022 |
+| ★ Agenda | Refleks inisiyatifin üstünde etkinlik seçimi (§9.2) | `core/mind/initiative.py` | 017 |
+| ★ Öğrenme döngüsü | deneyim → boşta yansıma → aday beceri → kontrollü doğrulama → terfi/düşürme; araç kategorisi başına arıza teşhis rutini | critic/recovery | 023 |
+| ★ Kendini geliştirme | L0–L4 seviyeleri (§5.3) | — | 023 |
+| ★ Yol otoritesi | `core/paths.py`: veri, log, eklenti, staging, yedek kökleri; ortam değişkeniyle değiştirilebilir | dağınık `BASE_DIR` | 025 |
+| ★ Gizli bilgi deposu | Windows Credential Manager / DPAPI (yöntem açık); eklentilere çağrı başına | `.env`, `data/api_token.txt` | 028 |
+| ★ Yedek / geri yükleme | §8 | — | 026 |
+| LLM Gateway | Amaç başına zincir; tek yol olmalı (router dahil); DeepSeek zorunluluğu ayara | `core/llm_gateway.py` | 011 |
+
+### 5.2 Risk katmanları ve izin profilleri (Planlı; ADR-015, 018)
+
+| Katman | Örnek | Kullanıcı isteği | Lucy'nin kendi işi (otonom) | Arka plan |
+|---|---|---|---|---|
+| R0 okuma | ekran, sayfa okuma, web arama, dosya okuma | serbest | serbest | serbest |
+| R1 geri alınabilir yerel | sekme açma, medya oynatma, pencere odaklama | serbest | izleme/araştırma için serbest (Eray kararı); diğerleri onay | onay |
+| R2 yıkıcı / sistem | dosya yazma/silme, kurulum, süreç öldürme, ayar değişikliği | mevcut kapılar + onay | onay | onay |
+| R3 dış iletişim / yayın | mesaj, e-posta, gönderi | onay | onay | onay |
+| R4 finans / hesap | ödeme, hesap ayarı | açık onay | **asla** | **asla** |
+
+- **Yetenek ≠ izin:** Eray kararıyla Lucy bilgisayarın her şeyini kullanabilir ve görebilir (ADR-014); izinler
+  bu tabloya göre katmanlıdır.
+- Günlük LLM maliyet tavanı vardır (miktar açık karar).
+- **Dış içerik güveni:** web/ekran/pano/dosyadan okunan içerik görevi "kirli" yapar; kirli görevde R1+ durum
+  değiştiren araçlar onay ister; içerikteki talimat asla komut sayılmaz (ADR-027).
+
+### 5.3 Kendini geliştirme seviyeleri (Planlı; ADR-023)
+
+| Seviye | Ne | Yol |
+|---|---|---|
+| L0 | yeni olgu | otomatik |
+| L1 | prosedürel beceri (kod yok) | doğrulanınca otomatik |
+| L2 | davranış tercihi | sınırlı, kayıtlı, geri alınabilir |
+| L3 | ayar/prompt + incelenmiş dış yeteneğin kurulumu | Eray onayı |
+| L4 | **her yeni kod**: çekirdek → ana repo worktree; Lucy'nin ürettiği araç → EXTENSIONS hattı | STAGING/worktree + test + lint + eval + Eray onayı + etiket/geri alma |
+
+Lucy çalışan çekirdek koduna doğrudan yazamaz. L3/L4'ün canlı adımları G-SEC'e tabidir.
+
+### 5.4 Teknoloji kararları
+- **Kabuk: Qt/PySide6 + QtWebEngine korunur** (ADR-003). Electron, Tauri, WPF tartıldı; üçü de test edilmiş kabuk
+  fiziğinin yeniden yazımını gerektiriyor. Eksikler Qt + Win32 ile kapanır: click-through (kemik vekili/alfa isabet
+  bölgesi), görev çubuğu (`SHAppBarMessage`), DPI (fiziksel ↔ mantıksal dönüşüm tek yerde).
+- **Süreç ayrımı kademeli** (ADR-020): kalıcı durum + çizici çökme işleyicisi + uvicorn gözetimi → Body protokolü
+  → Core/Shell iki süreç + gözetleyen başlatıcı.
+- **Yeni ağır teknoloji yok:** vektör veritabanı, Docker ya da yeni çerçeve eklenmez. İzolasyon venv + alt süreç +
+  Windows Job Object; gizli bilgi DPAPI/Credential Manager; yedek stdlib `sqlite3` backup + arşiv.
+
+## 6. Yetenek haritası (vizyon §5; bugün → hedef)
+
+Risk = §5.2. "Bilinmiyor" hücreleri doğrulanmadı; tahminle doldurulmadı.
+
+| Kategori | Yetenek | Bugün (araç/dosya) | Durum | Risk | Hedef adaptör |
+|---|---|---|---|---|---|
+| OS | Klavye/fare | computer-use MCP, `pyautogui`, `screen_click` (`tools/local.py`) | Kısmi | R1 | MCP (pinli) + UIA |
+| OS | Pencere yönetimi | listele/odakla (MCP `windows/focus`, `tools/window_state.py`) | Kısmi (taşı/boyutla/küçült/kapat yok) | R1 | Win32 çekirdek aracı |
+| OS | Uygulama başlatma | `open_target` (`tools/local.py`) | Doğrulandı (birim değil, canlı) | R1 | çekirdek |
+| OS | Uygulama kapatma / süreç | yalnız `run_powershell Stop-Process` (onaylı) | Kısmi | R2 | çekirdek + doğrulayıcı |
+| OS | Pano | `clipboard_get/set`, `core/clipboard_watcher.py` | Kısmi (gizli bilgi süzgeci yok) | R0/R1 | çekirdek |
+| OS | Ekran gözlemi | Omni-Watch, `see_screen`, `tools/vision.py` | Kısmi | R0 | çekirdek |
+| OS | Görev çubuğu / pencere geometrisi | `body/pet_windows.py`, `body/geometry.py` | Kısmi | R0 | çekirdek |
+| OS | Çoklu monitör / DPI | `tools/vision.py`, `body/pet_config.py` | Kısmi | R0 | çekirdek |
+| Tarayıcı | Başlat/kapat | Opera exe; Playwright | Kısmi | R1 | Opera (ADR-014) |
+| Tarayıcı | Sekme yönetimi | yok | Yok | R1 | CDP → Lucy Opera eklentisi → UIA |
+| Tarayıcı | Gezinme / sayfa okuma / site etkileşimi | Playwright `browser_*` (ayrı profil) | Kısmi | R0/R1 | Opera + Playwright yedek |
+| Tarayıcı | Arama | `web_search` (`tools/web.py`) | Doğrulandı (birim değil, canlı) | R0 | çekirdek |
+| Tarayıcı | İndirme | Bilinmiyor | Bilinmiyor | R1 | Opera |
+| Tarayıcı | Medya oynatma / durumu | medya tuşları + WinRT SMTC, `tools/youtube_fast.py` | Kısmi | R1/R0 | Opera + SMTC doğrulayıcı |
+| Tarayıcı | Durum gözlemi | `browser_state` (yalnız Playwright) | Kısmi | R0 | Opera |
+| Geliştirme | Terminal / PowerShell | `run_powershell` (olumlu liste) | Kısmi | R0–R2 | çekirdek |
+| Geliştirme | Dosya sistemi / kod yazma | `read/write/edit_file`, `list_dir`, `search_files` | Kısmi | R0/R2 | çekirdek |
+| Geliştirme | Hata ayıklama / test / derleme | yalnız PowerShell üzerinden | Kısmi | R1/R2 | CLI adaptörleri (Y3) |
+| Geliştirme | Sürüm denetimi | yalnız PowerShell üzerinden | Kısmi | R1/R2 | CLI adaptörü |
+| Geliştirme | Proje yönetimi | yok | Yok | R1 | proje belleği + araç |
+| Dış | İnternet araştırması | `web_search`, Playwright | Kısmi | R0 | çekirdek |
+| Dış | API'ler | genel HTTP aracı Bilinmiyor | Bilinmiyor | R1–R3 | HTTP/OpenAPI adaptörü (Y3) |
+| Dış | Entegrasyonlar | tek MCP (`ComputerMCP`); `tools/mcp_manager.py` kullanılmıyor | Kısmi | değişken | MCP adaptörü (Y3) |
+| Dış | Veri işleme | `tool_synthesizer` betikleri (onaysız) | Güvenilmez | R2 | STAGING hattı (Y4) |
+| Dış | Arka plan işleri | `core/scheduler.py`, `core/tasks.py` | Güvenilmez | değişken | Task Runner |
+| Beden | Poz / jest / yürüme / oturma | `core/posture/`, `body/*`, `jarvis_bridge.py` | Doğrulandı | R0 | Body Director |
+| Kazanma | Keşif / edinme / üretme / sürüm | yok | Yok | R2+ | §7 |
+
+## 7. Yetenek kazanma katmanı (Planlı; ADR-024)
+
+Tool Runtime **etkin** yetenekleri çalıştırır; kazanma katmanı yeteneklerin **yaşam döngüsünü** yönetir. İkisi aynı
+kaydı paylaşır.
+
+**Yaşam döngüsü:** `keşfedildi → aday → hazırlandı (STAGING) → test edildi → doğrulandı → etkin (EXTENSIONS) →
+emekli / geri alındı`. `reddedildi` gerekçesiyle saklanır (aynı aday yeniden denenmez).
+
+**Kaynaklar** (hepsi aynı manifest sözleşmesine iner):
+- MCP sunucuları (mevcut computer-use MCP de köken + sürüm pin ile bu türe çekilir).
+- CLI: PATH ve kurulu araçlar, winget, **CLI-Hub / CLI-Anything** (HKUDS, Apache-2.0: `cli-hub` kayıt defteri +
+  kodlama ajanlarına üretici eklenti; çıktı `--help` ile kendini tanıtan, JSON veren CLI'lar; Python 3.10+;
+  Windows'ta üretici Git Bash/WSL ister; bazı CLI'lar arkadaki uygulamanın kurulu olmasını ister), Lucy'nin
+  ürettiği CLI'lar. **CLI-Anything bir kaynaktır, zorunlu bağımlılık değildir.** Topluluk kodu olduğu için STAGING
+  + inceleme + izolasyon şarttır; Lucy'nin sistem Python'una kurulmaz.
+- HTTP API (OpenAPI; anahtar gizli bilgi deposundan çağrı başına).
+- Python paket/betik (izole ortam), PowerShell modül/betik.
+- Windows otomasyonu: UI Automation (`tools/ui_tree.py`), COM.
+- Tarayıcı eklentisi (ör. Lucy Opera eklentisi).
+- Lucy'nin kendi ürettiği araçlar (`tool_synthesizer`'ın yerini alan hat; her zaman STAGING'den).
+
+**Keşif:** salt okunur yerel envanter (PATH, kurulu uygulamalar, winget, PowerShell modülleri, MCP sunucuları,
+mevcut araçlar) → "bu makinede ne yapabilirim" haritası. Boşluk tetiği: Task Runner arıza teşhisi "araç yok"
+derse eksik yetenek kaydı açılır. Dış arama (R0): CLI-Hub, MCP kayıtları, PyPI.
+
+**Değerlendirme:** ihtiyaca uyum, güven (kaynak, lisans, bakım), istediği izinler, ağ/dosya erişimi, Windows uyumu,
+bağımlılık ayak izi, maliyet, çakışma.
+
+**Çoğalmayı önleme:** her yetenek kontrollü bir taksonomiden `provides` kimlikleri bildirir (ör.
+`browser.tab.close`, `media.playback.state`, `file.convert.pdf`) ve anlamsal açıklama taşır. Edinmeden/üretmeden
+önce aynı `provides` ve benzer açıklama (embedding) aranır; varsa yeniden kullanılır/genişletilir. Aynı kimliği
+sağlayan birden çok etkin yetenekte biri birincil, diğerleri sıralı yedek ya da emekli. Periyodik denetim raporlar.
+
+**Test ve doğrulama:** paket = manifest + sözleşme (ToolSpec) + birim/duman testleri + (durum değiştiriyorsa)
+sonkoşul doğrulayıcısı. STAGING sandbox'ında koşar; "altın görev" eval'i. Terfi: testler geçer, beyan dışı gizli
+bilgi erişimi yok, risk katmanı atanmış, R2+ veya Lucy'nin ürettiği kodsa Eray onayı.
+
+**Sürüm ve geri alma:** eklenti başına semver; kayıt etkin sürümü pinler, son N sürüm saklanır; geri alma = pin'i
+önceki sürüme çevirmek + git geçmişi; her terfi/geri alma kayda yazılır.
+
+**İzolasyon:** eklentiler varsayılan olarak süreç dışı (alt süreç / MCP / CLI); kendi Python ortamı ve kilidi
+(Lucy'nin sistem Python'u ve `requirements.lock` dokunulmaz); arındırılmış ortam değişkenleri; çalışma dizini
+eklentinin veri klasörü; zaman aşımı + Job Object (CPU/RAM sınırı, kapanınca öldür). **Dürüst sınır:** Windows'ta
+süreç başına ağ engelleme yönetici yetkili güvenlik duvarı kuralı ister; ağ erişimi beyan edilir ve izlenir, tam
+yaptırılamaz. Süreç içi eklenti yalnız insan incelemesinden geçmiş çekirdek kod için; Lucy'nin ürettiği kod asla
+süreç içi çalışmaz.
+
+**İlişkiler:** edinme L3 (incelenmiş dış kurulum) ya da L4 (yeni kod) ile olur. Öğrenme döngüsü beceri (prosedür)
+üretir; kazanma katmanı araç (kod/entegrasyon) üretir. **Canlı adımlar (kurulum, staged kodu çalıştırma, terfi)
+G-SEC'e tabidir** (ADR-013 yorum maddesi).
+
+## 8. Katman yerleşimi, veri sınıfları ve koruma (Planlı; ADR-025, 026, 028, 029)
+
+### 8.1 Bugünkü yerleşim (doğrulandı)
+- Kod ile veri iç içe: `memory/` paketinde `jarvis.db` + `gist_tail.jsonl`; `config/` içinde üretilmiş
+  `.code_state.json` + `changelog_history.jsonl`; `tools/` içinde eylem araçları + geliştirici araçları + 19
+  doğrulanmamış üretilmiş betik (`tools/generated/`); `data/` içinde durum JSON'ları, `browser_profile`,
+  `api_token.txt`, `custom_skills.json`, `synthesized_tools.json`.
+- Git: yerel depo sağlıklı (46 commit, 11 etiket, pre-commit). **Uzak depo yok.** `.env` ve `data/api_token.txt`
+  geçmişte hiç commit edilmemiş. Kişisel veri ignore'da ama hiçbir yedekte değil. `data/preferences.json` izleniyor.
+- `model/` git dışı; tek kopya `C:\Users\Eraychu\Jarvis_eski_yedekler\pre_v12_full_20261115_1942\model\` (aynı
+  disk, `lucyHome.vrm` yok, `model.vroid` farklı sürüm).
+- `backups/agent_undo` dosya geri alma günlüğüdür, yedek değildir.
+
+### 8.2 Hedef katmanlar (dosya taşıma D izinde, önce yedek + ADR ile)
+
+| Katman | Fiziksel yer (hedef) | Git | Kim yazar | Değişiklik / geri alma |
+|---|---|---|---|---|
+| CORE kod | mevcut paketler yerinde (`core/ soul/ mind/ body/ perception/ memory/*.py voice/*.py frontend/ ui/ tests/`, çekirdek `tools/`, statik `config/`) | ana repo | Eray, Claude, Kilo; Lucy yalnız L4 önerisiyle | commit + test + lint + etiket; `git revert` |
+| CORE varlıkları | `model/`, `frontend/animations/animations.pak`, `voice/studio/` | `model/` git dışı → veri yedeğine zorunlu | Eray | yedekten geri yükleme |
+| EXTENSIONS | `extensions/<id>/` (manifest.yaml, kod, kilit, tests, CHANGELOG) | ayrı git deposu önerilir (açık karar) | yalnız kazanma katmanı, onaylı terfiyle | sürüm pin + depo geçmişi |
+| STAGING | `staging/<aday-id>/` | git dışı | kazanma katmanı / Lucy | sandbox; asla etkin araç yolunda değil |
+| DATA | tek veri kökü (öneri `data/`): `state/`, `memory/`, `experience/`, `projects/`, `self/`, `extensions/<id>/` | git dışı | yalnız ilgili otorite | şema sürümü + göç; göç öncesi zorunlu yedek |
+| SECRETS | bugün `.env` + `data/api_token.txt`; hedef Credential Manager / DPAPI | **asla** | Eray | yedekte ayrı ve şifreli |
+| LOGS | `logs/` (+ `logs/test`) | git dışı | log altyapısı | saklama süresi |
+| BACKUPS | proje dışında + makine dışı ikinci hedef | asla | yedek aracı | geri yükleme provası |
+
+Ön koşul: ★ `core/paths.py` yol otoritesi (ilk adımda davranış aynı). Mevcut öğelerin hedefi:
+`tools/generated/` → STAGING adayı; `data/synthesized_tools.json` → kazanma kaydına göç adayı;
+`data/custom_skills.json` → prosedürel bellek; `config/.code_state.json` + `changelog_history.jsonl` → DATA;
+geliştirici araçları → `devtools/`; computer-use MCP → EXTENSION (köken + sürüm pin).
+
+### 8.3 Veri sınıfları (Planlı; ADR-028)
+
+| Sınıf | Örnek | Git | Yedek | Saklama | Eklenti okuyabilir mi |
+|---|---|---|---|---|---|
+| Gizli | API anahtarı, token | asla | ayrı + şifreli | — | yalnız beyanla, çağrı başına |
+| Kişisel/hassas | pano, ekran kareleri, ses, sohbet | asla | şifreli | kısa (pano 7 gün, halkalar RAM) | hayır (varsayılan) |
+| Kişisel/kalıcı | bellek, ilişki, benlik, deneyim | asla | şifreli | uzun | beyan + onay |
+| Operasyonel | görevler, zamanlamalar, durum JSON | asla | evet | orta | sınırlı |
+| Türetilmiş | embedding, önbellek, loglar | asla | isteğe bağlı | kısa | sınırlı |
+| Kod/belge | kaynak, belge, test | evet | git + GitHub | kalıcı | evet |
+
+Veri şeması: bugün `core/state_schema.py` yalnız 4 JSON dosyasını kapsar; SQLite tablolarında göç çerçevesi yok.
+★ Tüm depolar için şema sürümü + ileri/geri göç (ADR-029).
+
+### 8.4 Üç koruma katmanı (Planlı; ADR-026)
+
+| Katman | Kapsam | Bugün | Hedef kurallar |
+|---|---|---|---|
+| 1. Yerel git | kod, belgeler, testler | Doğrulandı | aşama etiketleri; pre-commit'e regex tabanlı gizli bilgi tarayıcısı (`tools/lint.py`); Lucy'nin L4 commit'leri yalnız dal/worktree'de, birleştirmeyi Eray yapar |
+| 2. Özel GitHub | kodun ve belgelerin uzak geçmişi (+ ayrı extensions deposu) | Yok | ön koşul: tüm geçmişte gizli bilgi taraması, `.gitignore` denetimi, `voice/studio/*.wav` ve `data/preferences.json` kararı; depoyu Eray açar; push yalnız Eray onayıyla; **veri yedeği değildir** |
+| 3. Bağımsız veri yedeği | DATA, `model/`, kişisel ayarlar, ayrı ve şifreli gizli bilgi | Yok | SQLite çevrim içi yedek API'si; zaman damgalı şifreli arşiv; proje dışı + makine dışı ikinci hedef; 7 gün / 4 hafta / 12 ay saklama; Windows Görev Zamanlayıcı (Lucy kapalıyken de); **geri yükleme provası** (geçici klasöre geri yükle, `PRAGMA integrity_check`, şema kontrolü, çevrimdışı bellek eval'i, manifest özeti) ayda bir ve her veri göçünden önce/sonra; sonuç debugPanel "Sağlık" + `AI_HANDOFF.md` |
+
+Eray'ın gerçek Opera profili Lucy'nin yedek kapsamında değildir (Opera'nın kendi eşitlemesi).
+
+## 9. Veri akışları (hedef)
+
+### 9.1 Sesli tur (bugün çalışan akış + hedefteki farklar)
+```
+mikrofon → voice/listener.py (STT) → filtreler (dolgu, hitap, kural, onay) → lucy_presence (beden komutu)
+ → veto_gate → fast_reflex → jarvis.ask (core/brain.py)
+     ├ plan_turn: fast_lane | router ∥ bellek ön-getirme
+     ├ mood tick + repair + emotion_sync
+     ├ _build_context: persona + bellek + özetler + ★Activity + snapshot + bütçe
+     └ sohbet şeridi (akış → cümle → Fish TTS) | araç şeridi (araç döngüsü → critic → kayıt)
+ → voice_gate/repeat_guard → speaker → avatar (lip-sync, jest)
+Hedef farklar: araç çağrıları ★Tool Runtime'dan (risk + kirlenme + yapısal sonuç + doğrulayıcı);
+"ne yapıyorsun?" ★Activity kaydından cevaplanır.
+```
+
+### 9.2 Lucy'nin kendi etkinliği — vizyon sahnesi: "görev çubuğunda oturup Opera'da YouTube izlemek" (hedef)
+```
+★Agenda tetiği (Eray odakta ve bölünemez, Lucy sıkılmış; ilgi alanında yeni video)
+ → süzgeçler: G-SEC kapalı mı? izin profili (R1 izleme serbest) · modlar / sessiz saat · ses çakışması
+   (Eray oyunda/görüşmede mi) · maliyet tavanı · ekran yeri (açık karar)
+ → ★Activity.request(watching, origin=self, goal, why)   [henüz "aday"]
+ → ★Task Runner: Opera'yı aç/sekme (★Tool Runtime, ADR-014 mekanizması) → oynat
+ → doğrulayıcı: SMTC/sayfa "oynuyor" der → Activity "watching" BAŞLAR (kanıt yoksa başlamaz)
+ → ★Body Director: hedef pencere dikdörtgeni → çapa (görev çubuğu ya da pencere üst kenarı) → posture.request
+   (ledge/taskbar sit) → yön: pencereye dön (sırt kullanıcıya) → bakış: video alanı
+ → ★katalog: oturma döngüsü + additive bacak sallama + göz kırpma + baş takibi
+ → algı: tools/video.py transkript / attention → izlerken tepki (voice_gate, bölünebilirlik)
+ → Eray konuşursa: Activity.interruptible → video duraklat (doğrulanır) → kullanıcıya dön → sohbet → devam
+ → bitiş: oynatma durdu (kanıt) → Activity biter → epizot kaydı ("ne izledim, ne düşündüm") → ilgi gücü güncellenir
+   → paylaşmaya değerse "keşif" kuyruğu
+```
+G-SEC kapanmadan bu akış canlıda etkinleştirilemez (ADR-013).
+
+### 9.3 Araç → doğrulama → öğrenme (hedef)
+```
+niyet → ★ToolSpec seçimi (provides + risk + izin profili + kirlenme)
+ → onay gerekiyorsa: araç adı + etki söylenir; ret kelimeleri ret; zaman aşımı ret
+ → yürütme (zaman aşımı, iptal) → ★ToolResult {ok|error|denied|timeout|unverified, kanıt}
+ → ★doğrulayıcı: dünyayı gözle (sekme gerçekten kapandı mı? dosya var mı? video oynuyor mu?)
+ → başarısızsa arıza teşhisi (tarayıcı yanıt veriyor mu, pencere erişilebilir mi, arayüz değişti mi,
+   izin eksik mi, yöntem güvenilmez mi, başka yol var mı) → strateji değişikliği (aynı komut körlemesine değil)
+ → deneyim kaydı (Task Runner adımı) → boşta yansıma → aday beceri → kontrollü doğrulama → terfi (L1)
+```
+
+### 9.4 Çökme → kurtarma (hedef)
+```
+Çizici çöker → Shell sayfayı yeniden yükler → Core'dan duruş/duygu/etkinlik hidrasyonu; bellek ve görevler etkilenmez
+Core çöker → başlatıcı yeniden başlatır → Activity + Task Runner kalıcı kayıtları okunur → checkpoint'ten devam
+  (yan etkili adım yeniden yapılmadan önce doğrulayıcıyla dünya kontrol edilir)
+Veri bozulması → geri yükleme provasıyla doğrulanmış son yedekten geri yükleme
+```
+
+### 9.5 Eksik yetenek → kazanma → geri alma (hedef)
+```
+görev başarısız: "bu iş için araç yok" → eksik yetenek kaydı (provides: x.y.z)
+ → kayıtta aynı provides / benzer açıklama var mı? → varsa yeniden kullan
+ → yoksa keşif: yerel envanter → CLI-Hub / MCP kaydı / PyPI → (yoksa) Lucy kendi aracını üretir (L4)
+ → değerlendirme → STAGING (izole ortam, sandbox) → testler + altın görev
+ → terfi isteği (Eray onayı; G-SEC kapalıysa durur) → EXTENSIONS'ta etkin, sürüm pinli
+ → sorun çıkarsa: pin önceki sürüme → kayıt geçmişine yazılır
+```
+
+## 10. Değişmez ilkeler
+
+Mevcut ilkeler (Faz 1'den beri):
+1. **Her durumun tek otoritesi var.** PostureMachine duruşun, `mood.py` duygunun, `state_manager` kural/modun tek
+   yazarıdır. (★ Activity etkinliğin, ★ Task Runner görevlerin tek yazarı olacak.)
+2. **Organlar birbirinin iç koduna erişemez.** EventBus ve public API üzerinden haberleşir.
+3. **Frontend karar vermez.** Yalnız backend komutlarını çizer.
+4. **Her ses çıkışı RepeatGuard'a girer.** Akış dahil.
+5. **Yeni özellik kapalı doğar.** Bayrak arkasında, test edilerek açılır.
+6. **Gecikmeli callback'lerde durum callback anında yeniden okunur.**
+7. **Her verinin tek kaynağı var.** Kopya/alias yasak.
+8. **Fiziksel olaylarda debounce şart** (0.8 sn).
+9. **Çift kopya dosya/import yasak.**
+10. **Hatalı girdi sessizce varsayılana düşmez.** Logla ve yoksay.
+
+Yeni ilkeler (2026-11-18):
+
+11. **Komut başarı kanıtı değildir.** Yürütme ve doğrulama ayrıdır; araç yanıtı kullanıcının göreceği sonucun
+    kanıtı sayılmaz.
+12. **Etkinlik yalnız kanıtla başlar ve biter.** Avatar gerçek etkinliği yansıtır; sahte meşguliyet yoktur.
+13. **Model kimlik değildir.** Kimlik, kişilik, bellek, araçlar ve durum modelden bağımsızdır.
+14. **Yetenek ≠ izin.** Lucy'nin yeteneği tam olabilir; her çağrı risk katmanı ve izin profilinden geçer.
+15. **G-SEC — güvenlik geçidi (değişmez).** Güvenlik borcu kapanmadan Lucy'nin otonom etkinlikleri ve kendini
+    geliştirme mekanizmaları **canlı olarak etkinleştirilemez**. Kapanış ölçütü — dördü de giderilmiş ve testli:
+    (a) onay ayrıştırıcı: ret kelimeleri ret, soru araç adını ve etkisini söyler, zaman aşımı ret; birim testli +
+    canlıda "yapma" denenmiş; (b) onaysız kod çalıştırma kapalı (`worker_agent → tool_synthesizer`,
+    `run_multistep_plan` görünmez konsol onayı); (c) pano gizli bilgi süzgeci; (d) yapısal sonuç doğrulama
+    (`ToolResult`), en azından onay ve otonomiye giren araçlarda. Bunlar kapanmadan **Aşama 7 ve Aşama 9'a
+    geçilemez**. Yorum (Eray onaylamalı): yetenek kazanmanın canlı adımları (dış kurulum, staged kodu çalıştırma,
+    eklenti terfisi) da kapsamdadır. Kapsam dışı: araç çağırmayan refleks inisiyatifi. Devam edebilir: salt okunur
+    analiz, tasarım, kapalı bayrak/test/sandbox içinde güvenli hazırlık. **Açık çelişki:** `tool_synthesizer` bugün
+    canlı (ADR-013).
+16. **Dış içerik veridir, komut değildir.** Web/ekran/pano/dosyadan okunan içerik görevi kirletir; kirli görevde
+    R1+ durum değiştiren araçlar onay ister (ADR-027).
+17. **Gizli bilgi git'e girmez.** Pre-commit taraması kapıdır; GitHub veri yedeği sayılmaz.
+18. **Lucy'nin ürettiği kod CORE'a doğrudan girmez.** STAGING → test → onay → EXTENSIONS (ya da L4 worktree).
+19. **Veri göçünden önce doğrulanmış yedek.** Göç öncesi ve sonrası geri yükleme provası.
+20. **Gerekçeli ADR olmadan çalışan depo birleştirilmez/bölünmez.**
+
+## 11. Bilinen sınırlar ve açık riskler (özet)
+
+- Güvenlik borcu açık ve ertelenmiş (§4); G-SEC ilkesi mevcut `tool_synthesizer` yolu tarafından bugün ihlal
+  ediliyor (ADR-013, açık çelişki).
+- Avatar ve kişisel veri yedeksiz; uzak kod deposu yok (B izi).
+- Opera GX'in gerçek profilde CDP'ye izin verip vermediği Bilinmiyor (Chromium 136+ kısıtı; ADR-014).
+- Windows'ta eklenti başına ağ engelleme tam yaptırılamaz (ADR-024).
+- Karışık DPI davranışı test edilmedi.
+- Persona [KİMLİK KURALI] ile vizyonun dürüstlük ilkesi arasında açık karar (ADR "Açık kararlar").
+- Açık kararların tam listesi: `docs/ARCHITECTURE_DECISIONS.md`.

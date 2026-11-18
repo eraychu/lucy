@@ -1,5 +1,8 @@
 # Lucy — Karakter ve Canlılık Planı (2026-11-18)
 
+> Bu belge yol haritasındaki **K izinin** ayrıntılı tasarımıdır; sıra ve bağımlılıklar `docs/DEVELOPMENT_ROADMAP.md`'de.
+> Adım 4–5'in depoları Aşama 6 bellek cephesini kullanır (ADR-022).
+
 > Eray'ın şartı: **Sıfır yapaylık.** Hız için hazır cümle, önceden üretilmiş nida, sabit replik havuzu, zorlama şaka YOK.
 > Kişilik her şeyin önünde. Ortak şakalar zamanla KENDİLİĞİNDEN oluşmalı. Lucy, Eray gerçekten gülünce anlamalı.
 > Yeri gelince Eray'ı zorbalamalı.

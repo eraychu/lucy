@@ -1,5 +1,9 @@
 # Lucy — Stabil Çekirdek Yol Haritası
 
+> **TARİHÎ BELGE (2026-11-18).** Faz 0–8 tamamlandı. Etkin plan artık `docs/DEVELOPMENT_ROADMAP.md`
+> (ADR-016). Bu dosya geçmiş kararların kaydı olarak korunur; değişmez ilkeleri `docs/ARCHITECTURE.md` §10'a
+> taşındı.
+
 Son güncelleme: 2026-11-17. Bu dosya projenin yeniden yapılandırma planıdır.
 Her faz bitiminde "Durum" bölümü güncellenir.
 

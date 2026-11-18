@@ -1,12 +1,17 @@
 # 🤝 AI_HANDOFF — Kilo Code ↔ Claude Desktop Nöbet Değişimi
 
 > Proje: Lucy (Nihai Yaşayan AI Companion)
-> Son güncelleme: 2026-11-18 (Claude: Baş Mimar & Karakter Psikolojisi röntgeni — `docs/LUCY_ROENTGEN_2026-11-18.md`; öncesi: Faz 1 TAMAM)
-> Protokol: Bu dosya her kod değişikliğinden sonra güncellenir. Devralan AI (Kilo Code veya Claude Desktop) önce bu dosyayı, ARCHITECTURE.md ve MODULE_MAP.md'yi okur.
+> Son güncelleme: 2026-11-18 (Claude: ana vizyon + kalıcı belgeler — `docs/LUCY_VISION.md`, `docs/ARCHITECTURE.md`, `docs/ARCHITECTURE_DECISIONS.md`, `docs/DEVELOPMENT_ROADMAP.md`; kod değişmedi)
+> Protokol: Bu dosya her değişiklikten sonra güncellenir. Devralan AI (Kilo Code veya Claude) önce bu dosyayı, sonra `CLAUDE.md`'deki okuma sırasını izler (`docs/LUCY_VISION.md` → `docs/ARCHITECTURE.md` → `docs/DEVELOPMENT_ROADMAP.md` → `docs/ARCHITECTURE_DECISIONS.md` → `docs/MODULE_MAP.md`).
 
 ---
 
 ## 1. 📌 ŞU ANKİ AKTİF FAZ VE DURUM
+
+**2026-11-18 itibarıyla etkin plan `docs/DEVELOPMENT_ROADMAP.md` (ADR-016).** Aşama 0 (doğruluk kaynağı) ✅.
+**Sıradaki etkin iş: Aşama 2 — Activity otoritesi + tek gerçeklik.** Aşama 1 (güvenlik borcu) Eray kararıyla
+⏸ ertelendi; **G-SEC** geçidi (ADR-013) kapanmadan Aşama 7, Aşama 9 ve yetenek kazanmanın canlı adımları yapılamaz.
+Aşağıdaki Faz 1 / Röntgen / Karakter kayıtları geçmiştir; kalan adımları roadmap'e dağıtıldı.
 
 **Faz 1 — Anatomik Yeniden Yapılandırma: ✅ TAMAM (2026-11-18): A, B.1-B.4, C, D. Phase E `core/mind/initiative.py` ile karşılandı. Tüm işleri Claude yürütür; Kilo yalnız limit dolunca kaldığı yerden devam eder.**
 
@@ -24,6 +29,31 @@
 ---
 
 ## 2. ✅ SON TAMAMLANAN İŞLEMLER
+
+### Claude oturumu — Ana vizyon, envanter ve kalıcı belgeler ✅ (2026-11-18, KOD DEĞİŞMEDİ)
+
+Eray'ın "Lucy master vision" direktifi + aynı gün verdiği 5 ek talimat (yetenek kazanma, CORE/EXTENSIONS/STAGING/DATA
+ayrımı, git/GitHub/bağımsız yedek, G-SEC geçidi, bellek depolama kararının açık bırakılması) belgelere işlendi.
+
+| Dosya | Ne |
+|:---|:---|
+| `docs/LUCY_VISION.md` (yeni) | Vizyonun Türkçe tam aktarımı + Ek A özgün İngilizce direktif (birebir) + Ek B ek talimatlar (birebir) |
+| `docs/ARCHITECTURE.md` (yeniden) | Gerçek süreç yapısı, gerçek bus kablolaması, 41 satırlık envanter (etiketli), yetenek haritası, hedef mimari (★ = Planlı), yetenek kazanma, katman yerleşimi, veri sınıfları, koruma katmanları, 5 veri akışı, 20 değişmez ilke |
+| `docs/ARCHITECTURE_DECISIONS.md` (yeni) | ADR-001…029 + 15 açık karar |
+| `docs/DEVELOPMENT_ROADMAP.md` (yeni) | Tek etkin plan: Aşama 0–9 + K/B/D/Y izleri + G-SEC + önerilen sıra |
+| `CLAUDE.md`, `.kilo/rules/handoff-protocol.md` | Yollar düzeldi (`docs/`), okuma sırası, bütün-sistem kuralı, değişmez kurallar |
+| `docs/MODULE_MAP.md`, `docs/PET_FIZIK.md`, `docs/YOL_HARITASI.md`, `docs/LUCY_KARAKTER_PLANI.md` | Bayat satırlar düzeldi; YOL_HARITASI "tarihî" işaretlendi |
+
+**Kanıtlı yeni bulgular** (ayrıntı `docs/ARCHITECTURE.md` §3–4, §8):
+- Sesli onayda "yapma" / "devam etme" ONAY sayılıyor (`mind/dialog_loop.py:244`, `:990`, alt-dize eşleşmesi).
+- `core/worker_agent.py:77 → tool_synthesizer` LLM'in yazdığı Python'u onaysız çalıştırıyor → **G-SEC açık çelişki** (ADR-013).
+- Uzak git deposu yok; `memory/jarvis.db`, `data/*.json`, `model/` hiçbir düzenli yedekte değil. Avatarın tek kopyası 3 günlük, aynı diskte, eksik (`lucyHome.vrm` yok).
+- `.env` ve `data/api_token.txt` geçmişte hiç commit edilmemiş ✔.
+- 6 bus topic'i ölü, 3'ü dinleyicisiz; Lucy'nin "ne yapıyorum" kaydı yok; avatar gerçek etkinliği yansıtmıyor.
+- Click-through yok; görev çubuğu algısı yok; animasyonların üst bilgisi yok.
+
+**Eray kararları:** belge dili Türkçe; güvenlik borcu ertelendi + G-SEC değişmez; tarayıcı = Eray'ın gerçek Opera'sı, tam erişim (yetenek ≠ izin); otonom profil: okuma/izleme serbest, gerisi onaylı, günlük maliyet tavanı.
+**Sıradaki:** Aşama 2 (roadmap). Açık kararlar `docs/ARCHITECTURE_DECISIONS.md` sonunda (15 madde; en acili #13: canlı `tool_synthesizer` yolu).
 
 ### Claude oturumu — KARAKTER PLANI Adım 1: karakter çekirdeği ✅ (2026-11-18)
 
@@ -360,7 +390,11 @@ Genel inceleme planı: `~/.claude/plans/nerde-kalm-t-k-lively-gizmo.md` (Dalga 1
 
 ## 3. 🚧 YARIM KALAN / SIRADAKİ İŞ
 
-### ▶️ SIRADAKİ: Röntgen yol haritası (`docs/LUCY_ROENTGEN_2026-11-18.md` Bölüm 5)
+### ▶️ SIRADAKİ: `docs/DEVELOPMENT_ROADMAP.md` Aşama 2 (Activity otoritesi + tek gerçeklik)
+
+Aşağıdaki Röntgen tablosu tarihî kayıttır; kalan adımlar (3b, 4–7) roadmap'e dağıtıldı (3b → Aşama 2).
+
+### (Tarihî) Röntgen yol haritası (`docs/LUCY_ROENTGEN_2026-11-18.md` Bölüm 5)
 
 | Adım | İş | Durum |
 |:--|:---|:---|
@@ -420,7 +454,9 @@ Tekrar ederse `python tests/run_all.py -v` ile adını yakala.
 
 | Durum | Detay |
 |:---|:---|
-| **Test baseline** | `tests/run_all.py`: 22/30 PASS (7 FAIL + 1 SKIP). turn_pipeline_test geçiyor (indentation fix). Hiçbir başarısızlık bridge/perception ekstraksiyonundan kaynaklanmıyor. |
+| **Test baseline** | Son tam koşu (2026-11-18, canlı test düzeltmeleri sonrası): 40/40 + 1 SKIP görsel (bkz. Bölüm 2). Eski "22/30" satırı bayattı. |
+| **Güvenlik borcu (ERTELENDİ, ADR-013)** | Sesli onayda "yapma"/"devam etme" onay sayılıyor (`mind/dialog_loop.py:244`, `:990`); `worker_agent → tool_synthesizer` onaysız kod çalıştırıyor (**G-SEC açık çelişki**); `run_multistep_plan` görünmez konsol onayı; pano gizli bilgi saklıyor; araç başarısı metin önekinden tahmin ediliyor. Roadmap Aşama 1. |
+| **Yedek / uzak depo** | Uzak git deposu yok. Kişisel veri ve `model/` (avatar) düzenli yedekte değil. Roadmap B1–B3. |
 | **Canlı test** | ⚠️ **HENÜZ YAPILMADI.** Dizin yapısı değişmeden önce Eray'ın canlı test yapması önerilir. |
 | **Bilinen bug** | `agents_test.py` kırmızı — Faz 0'dan beri böyle, kritik değil. |
 | **Canlı log hataları (11-16/17)** | ~~`behavior.poke is not a function` ×76~~, ~~`_maybe_roam` ×9~~, ~~`walk_dir='zipla'` ×63~~ (üçü de Adım 1'de doğrulandı: çözülmüş/test gürültüsü), `vision.py:304 ReadTimeout` ×7, cevaplarda ham `<｜DSML｜ invoke>` ×3 ve "[Arka plan özeti]" ×11 sesli okundu. Ayrıntı: `docs/LUCY_ROENTGEN_2026-11-18.md` §1.1, §3.3. |

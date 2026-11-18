@@ -82,6 +82,10 @@ Tutulurken profil: `stiffness ×0.75, gravity ×1.35, drag ×1.10` (yumuşak ge�
 
 ## 7) Telemetri / poz sahipliği
 
+> **Düzeltme (2026-11-18):** Aşağıdaki "tek sahip `run_jarvis3d.py`" notu bayattır. Duruşun tek otoritesi artık
+> `core/posture/` (PostureMachine); kabuk (`body/bridge.py`) kararı `posture.gate()` ile alır. Bkz.
+> `docs/ARCHITECTURE.md` §2.
+
 * Pozun **tek sahibi** `run_jarvis3d.py`; frontend artık `pose` POST etmiyor
   (eskiden "landing" takılı kalıyordu).
 * `_report_screen()` artık `record_position` da yazıyor (önceden JSON'da konum hep 0'dı).
