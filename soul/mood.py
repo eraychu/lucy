@@ -680,6 +680,7 @@ def note(trigger: str, valence: float = 0.0, patience: float = 0.0,
     """Elle ruh hali düzeltmesi (test / araç / olay kancaları)."""
     with _LOCK:
         data = _load()
+        _decay(data)  # olay anına kadar geçen süre önce işlenir (bayat duyguyla toplama yapılmasın)
         data["valence"] = _clamp(float(data.get("valence") or 0.0) + valence, -1.0, 1.0)
         data["patience"] = _clamp(float(data.get("patience") or 0.68) + patience)
         data["affinity"] = _clamp(float(data.get("affinity") or 0.55) + affinity)
@@ -784,7 +785,10 @@ def apply_headpat(intensity: float = 0.8) -> dict:
     i = _clamp(intensity)
     with _LOCK:
         data = _load()
+        _decay(data)  # dokunma anında da zaman aksın (eskiden yalnız kullanıcı mesajında)
         ax = _axes(data)
+        # Sabır da toparlanır (eskiden sallamayla 0'a inen sabrı okşama geri getirmiyordu).
+        data["patience"] = _clamp(float(data.get("patience") or 0.68) + 0.06 * i)
         ax["anger"] = _clamp(float(ax["anger"]) - 0.14 * i)
         ax["hurt"] = _clamp(float(ax["hurt"]) - 0.12 * i)
         ax["flustered"] = _clamp(float(ax["flustered"]) + 0.20 * i)

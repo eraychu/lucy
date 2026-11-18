@@ -455,9 +455,8 @@ def snippet() -> str:
     phys = d.get("physical") or {}
     led = d.get("ledge") or {}
     return (
-        "## ŞU ANKİ GERÇEK DURUMUN (character_state.json — TEK DOĞRU KAYNAK)\n"
-        f"- beden/durum: state={d.get('state')} | duygu={d.get('emotion')} | animasyon={d.get('animation')} | rüzgar={d.get('wind')}\n"
-        f"- ruh hali: affection={d.get('affection')} | annoyance={d.get('annoyance')} | mood={d.get('mood')}\n"
+        "## BEDEN VE EYLEM KAYDIN (character_state.json — beden/eylem için doğru kaynak; ruh halin yukarıda)\n"
+        f"- beden/durum: state={d.get('state')} | yüz ifaden={d.get('emotion')} | animasyon={d.get('animation')} | rüzgar={d.get('wind')}\n"
         f"- fiziksel hafıza: headpat={phys.get('headpats', 0)}, poke={phys.get('pokes', 0)}, shake={phys.get('shakes', 0)}"
         + (f" | son: {phys.get('last')}" if phys.get("last") else "") + "\n"
         f"- konum: x={pos.get('x', 0)}, y={pos.get('y', 0)}, z={pos.get('z', 0)}\n"

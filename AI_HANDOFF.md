@@ -25,6 +25,19 @@
 
 ## 2. ✅ SON TAMAMLANAN İŞLEMLER
 
+### Claude oturumu — Röntgen Adım 3a: tek duygu kaynağı (prompt tarafı) ✅ (2026-11-18)
+
+Ayrı commit. Canlıda ayırt etme: Lucy'nin kendi duygusundan bahsederken tutarlı olması, sallamaya gerçekten kızması, canlı tepkilerin ruh haline uyması.
+
+| Konu | Ne değişti | Dosya |
+|:---|:---|:---|
+| **Tek duygu kaynağı** | Bilinç bloğu, iç ses ve snapshot duyguyu YALNIZ `soul/mood`'dan alır (`mood.status()`); `affection/annoyance` artık mood'dan türetilir (`consciousness.mood_feelings`). `character_state.emotion` yalnız `avatar_expression` alanında. `self_state.snippet()` ruh hali satırını ve "TEK DOĞRU KAYNAK" başlığını bıraktı → "BEDEN VE EYLEM KAYDIN". | `core/nervous_system/consciousness.py`, `core/self_state.py` |
+| **Sallama → öfke** | Sallama artık `anger +0.10·i`, `hurt +0.03·i` da üretir (eskiden yalnız sabır → "öfkesiz furious"). Baş okşama sabrı `+0.06·i` toparlar. `note()` ve `apply_headpat()` önce zaman sönümünü uygular (dokunmada da zaman akar). | `server.py`, `soul/mood.py` |
+| **"Asistan" çelişkisi** | `persona.yaml` `live_system` ve `live_voice` yedek sistemi "asistan" demez. | `config/persona.yaml`, `core/live_voice.py` |
+| **Canlı tepki ruh hali** | `live_voice` sistemine o anki `[RUH HALİ]` satırı eklenir; önbellek cümleleri üretildiği ruh haliyle etiketlenir, ruh hali değişince atılır (keyifliyken üretilen cümle küskünken söylenmez). | `core/live_voice.py` |
+
+**Test:** `tests/roentgen_step3a_test.py` 16/16; `tests/pet_state_test.py` yeni sözleşmeye güncellendi (snippet ruh hali YAZMAZ). Tam koşu yeşil, lint GEÇTİ.
+
 ### Claude oturumu — Röntgen Adım 2: gecikme ✅ (2026-11-18)
 
 Eray'ın kararı: birbirinden kolay ayrılan adımlar üst üste yapılır, canlı test toplu yapılır. **Her adım AYRI commit** —
@@ -283,7 +296,8 @@ Genel inceleme planı: `~/.claude/plans/nerde-kalm-t-k-lively-gizmo.md` (Dalga 1
 | **0** | Ölçüm tabanı: testler ayrı log dizinine; `tools/liveliness.py` canlılık metrikleri; gerçek `first_audio` | ✅ (aşağıda) |
 | **1** | Kanama durdurma: tek ses kapısı + yutulma kuyruğu, etiket hijyeni, `recent_lines[-10:]`, bilinç bloğu sırası (kurallar başa), mood `\b` eşleşmesi + "kapat" çıkar, `on_lucy_reply` akışta, `[anim]`→`speech`, `_sit_on_ledge` gate'e uysun, tek iniş zamanlayıcısı, `behavior.poke` | ✅ (aşağıda) |
 | **2** | Gecikme: router paralel/sohbette atla, debounced mood/state yazımı, bus handler'ları arka plana | ✅ (aşağıda) |
-| **3** | Tek duygu kaynağı (`soul/affect/`), kalıp havuzları → mood-duyarlı üretim | ⏭️ sıradaki |
+| **3a** | Tek duygu kaynağı — prompt/iç ses/canlı tepki tarafı, sallama→öfke, persona "asistan" | ✅ (aşağıda) |
+| **3b** | Frontend `interactionController` kendi affection/annoyance'ını bırakıp backend'den hidrate olsun; `self_state.record_batch` duygu yazmasın; `mood.py` bölünmesi (`soul/affect/`); kalıp havuzları (`_GRUDGING_*`, `_ACK`, `_VETO_LINES`) → ruh haline duyarlı üretim | ⏭️ sıradaki |
 | 4 | İlişki + kırgınlık hafızası + epizodik ortak anılar | ⏳ |
 | 5 | Tekil bilinç + appraisal + ölü bus topic'lerinin kablolanması | ⏳ |
 | 6 | İki vitesli beyin + özel iç ses (+ `run_voice_mode` → `VoiceSession`) | ⏳ |

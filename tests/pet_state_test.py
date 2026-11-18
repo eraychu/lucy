@@ -80,7 +80,8 @@ def main() -> int:
 
         # 4) Snippet sohbet bağlamına fiziksel hafızayı koyar
         snip = self_state.snippet()
-        check("snippet: ruh hali", "affection=" in snip and "annoyance=" in snip, snip[:80])
+        # Röntgen Adım 3a: ruh hali TEK kaynaktan (soul/mood, bilinç bloğu); burada yazılmaz.
+        check("snippet: ruh hali yazmaz", "affection=" not in snip and "annoyance=" not in snip, snip[:80])
         check("snippet: fiziksel hafıza", "headpat=" in snip and "poke=" in snip)
 
         # 5) Ledge yazımı / temizliği

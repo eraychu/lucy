@@ -103,7 +103,7 @@ class ConsciousnessSnapshot:
         phys = r.get("physical") or {}
         state_line = (
             f"duruş={self.pose} | son temas={phys.get('last') or '-'} | "
-            f"affection={self.affection} | annoyance={self.annoyance} | mood={r.get('mood')}"
+            f"yakınlık={self.affection} | sinir={self.annoyance} | ruh hali={r.get('mood')}"
         )
         ledge = r.get("ledge") or {}
         if ledge.get("title"):
@@ -136,6 +136,15 @@ class ConsciousnessSnapshot:
         return system, user
 
 
+def mood_feelings(ms: dict) -> tuple[float, float]:
+    """mood.status() → (yakınlık, sinir) 0..1 — iç ses ve eski alan adları için türetilmiş görünüm."""
+    axes = ms.get("axes") or {}
+    affection = round(float(ms.get("affinity") or 0.55), 2)
+    patience = float(ms.get("patience") if ms.get("patience") is not None else 0.68)
+    annoyance = max(float(axes.get("anger") or 0.0), (0.68 - patience) / 0.68, 0.0)
+    return affection, round(min(1.0, annoyance), 2)
+
+
 def _collect() -> dict:
     """Tüm alt sistemlerden veri topla (salt okunur, disk yazmaz)."""
     try:
@@ -148,12 +157,15 @@ def _collect() -> dict:
     try:
         from soul import mood
 
-        label = str(mood.label())
-        axes = dict(mood.emotion_axes() or {})
-        mood_line = str(mood.prompt_line())
-        bond = str(mood.bond_stage())
+        ms = mood.status()
+        label = str(ms.get("label") or "neutral")
+        axes = dict(ms.get("axes") or {})
+        mood_line = str(ms.get("prompt") or "")
+        bond = str(ms.get("bond") or "new")
+        affection, annoyance = mood_feelings(ms)
     except Exception:
         label, axes, mood_line, bond = "neutral", {}, "", "new"
+        affection, annoyance = 0.5, 0.0
 
     pose = str(st.get("pose") or "standing")
     try:
@@ -207,14 +219,17 @@ def _collect() -> dict:
 
     return {
         "pose": pose,
-        "emotion": str(st.get("emotion") or label),
+        # Duygu TEK kaynaktan (soul/mood). character_state'in eski affection/annoyance/mood alanları
+        # prompt'a girmez (röntgen: iki "tek doğru kaynak" bloğu farklı değer veriyordu).
+        "emotion": label,
         "label": label,
         "axes": axes,
         "mood_line": mood_line,
         "bond_stage": bond,
-        "affection": st.get("affection"),
-        "annoyance": st.get("annoyance"),
-        "mood": st.get("mood"),
+        "affection": affection,
+        "annoyance": annoyance,
+        "mood": label,
+        "avatar_expression": st.get("emotion"),
         "physical": st.get("physical") or {},
         "ledge": st.get("ledge") or {},
         "last_contacts": st.get("last_contacts") or [],

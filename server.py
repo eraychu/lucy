@@ -104,8 +104,11 @@ def _apply_touch_async(kind: str, intensity: float) -> None:
                            affinity=-0.005 * float(intensity))
             emotion_sync.push()
         elif k in ("shake", "harsh_shake"):
+            # Sallama ÖFKE de üretir (eskiden yalnız sabır düşüyordu → sabır 0 "furious" ama öfke 0,
+            # onarım döngüsü "barış" diyordu). Öfke 22 dk yarılanır; baş okşama onarır.
             _mood_mod.note("harsh_shake", valence=-0.04 * float(intensity),
-                           patience=-0.08 * float(intensity))
+                           patience=-0.08 * float(intensity), anger=0.10 * float(intensity),
+                           hurt=0.03 * float(intensity), flustered=-0.05 * float(intensity))
             emotion_sync.push()
     except Exception:
         _swallowed()

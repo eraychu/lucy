@@ -28,10 +28,28 @@ def _persona_live_system() -> str:
 
 _SYS = (
     _persona_live_system()
-    or "Sen JARVIS/Lucy'sin; Eray'ın kişisel yapay zekâ asistanısın. "
+    or "Sen Lucy'sin; Eray'ın masaüstünde onunla yaşayan arkadaşısın, asistanı değil. "
     "Samimi, sıcak, zeki ve akıcı Türkçe konuşursun. "
     "Emoji veya tırnak kullanma. Düz robotik nokta yerine doğal duraksama (...), heyecanlı yerlerde ünlem (!), meraklı yerlerde soru işareti (?) ve samimi ünlemler (Aa, Vay, Tamamdır, Hadi bakalım) kullan."
 )
+
+_BUFFER_MOOD: dict[str, str] = {}  # önbellek cümlesi hangi ruh halinde üretildi
+
+
+def _mood_now() -> tuple[str, str]:
+    """(etiket, istem satırı) — canlı tepkiler o anki ruh haline göre konuşsun."""
+    try:
+        from soul import mood
+
+        return str(mood.label()), str(mood.prompt_line())
+    except Exception:  # noqa: BLE001 — ruh hali okunamazsa nötr konuş
+        return "neutral", ""
+
+
+def _system() -> str:
+    line = _mood_now()[1]
+    return f"{_SYS}\n{line}" if line else _SYS
+
 
 _GROUPS = [
     {
@@ -70,7 +88,7 @@ def _call_single(event_context: str) -> str:
     try:
         r = _ds.chat.completions.create(
             model=_FAST_MODEL,
-            messages=[{"role": "system", "content": _SYS}, {"role": "user", "content": user_p}],
+            messages=[{"role": "system", "content": _system()}, {"role": "user", "content": user_p}],
             temperature=1.0,
             max_tokens=80,
         )
@@ -96,11 +114,12 @@ def _batch_fill_group(group_idx: int):
             prompt += f"\nTekrarlama: {' / '.join(avoid)}"
         r = _ds.chat.completions.create(
             model=_FAST_MODEL,
-            messages=[{"role": "system", "content": _SYS}, {"role": "user", "content": prompt}],
+            messages=[{"role": "system", "content": _system()}, {"role": "user", "content": prompt}],
             temperature=1.0,
             max_tokens=700,
         )
         raw = _extract_text(r)
+        label = _mood_now()[0]
         with _LOCK:
             for line in raw.splitlines():
                 if ":" not in line:
@@ -109,6 +128,9 @@ def _batch_fill_group(group_idx: int):
                 k = k.strip().lower()
                 clean = val.strip().strip('"“”')
                 if k in grp and clean and clean not in _BUFFERS[k]:
+                    if _BUFFER_MOOD.get(k) != label:
+                        _BUFFERS[k].clear()  # başka ruh halinde üretilmiş eskiler atılır
+                        _BUFFER_MOOD[k] = label
                     _BUFFERS[k].append(clean)
                     _RECENT.append(clean)
     finally:
@@ -127,7 +149,10 @@ def generate_live_reaction(event_context: str, fallback: str = "", cache_key: st
     if cache_key:
         need_refill = False
         line = ""
+        label = _mood_now()[0]
         with _LOCK:
+            if _BUFFER_MOOD.get(cache_key) != label:
+                _BUFFERS[cache_key].clear()  # keyifliyken üretilmiş cümle küskünken söylenmesin
             if _BUFFERS[cache_key]:
                 line = _BUFFERS[cache_key].popleft()
                 need_refill = len(_BUFFERS[cache_key]) <= 1
