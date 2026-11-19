@@ -301,7 +301,7 @@ Risk = §5.2. "Bilinmiyor" hücreleri doğrulanmadı; tahminle doldurulmadı.
 | OS | Pencere yönetimi | listele/odakla (MCP `windows/focus`, `tools/window_state.py`) | Kısmi (taşı/boyutla/küçült/kapat yok) | R1 | Win32 çekirdek aracı |
 | OS | Uygulama başlatma | `open_target` (`tools/local.py`) | Doğrulandı (birim değil, canlı) | R1 | çekirdek |
 | OS | Uygulama kapatma / süreç | yalnız `run_powershell Stop-Process` (onaylı) | Kısmi | R2 | çekirdek + doğrulayıcı |
-| OS | Pano | `clipboard_get/set`, `core/clipboard_watcher.py`, `core/secret_filter.py` | Kısmi (gizli bilgi süzgeci var, birim testli) | R0/R1 | çekirdek |
+| OS | Pano | **kaldırıldı** (2026-11-19, Eray kararı); `core/secret_filter.py` kalır (araç çıktısı, gizli tarama) | — | — | — |
 | OS | Ekran gözlemi | Omni-Watch, `see_screen`, `tools/vision.py` | Kısmi | R0 | çekirdek |
 | OS | Görev çubuğu / pencere geometrisi | `body/pet_windows.py`, `body/geometry.py` | Kısmi | R0 | çekirdek |
 | OS | Çoklu monitör / DPI | `tools/vision.py`, `body/pet_config.py` | Kısmi | R0 | çekirdek |

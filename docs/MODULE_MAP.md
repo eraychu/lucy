@@ -82,7 +82,9 @@
 | Gerçek gülme algısı (YAMNet, gölge mod) + kalibrasyon aracı | `perception/laughter.py`, `tools/laugh_probe.py` |
 | Lucy pencerelerini ekran yakalamadan dışlama | `body/pet_windows.py` (`exclude_from_capture`) |
 | Ekran değişim algılama (Omni kapalıyken) | `core/screen_watcher.py` |
-| Pano (clipboard) izleme | `core/clipboard_watcher.py` |
+| Pano (clipboard) izleme | **KALDIRILDI** (2026-11-19, Eray kararı; ekran algısı yeterli). `clipboard_history` tablosu saklama süresiyle silinir |
+| Anlatım otoritesi (sürekli anlatım açık mı / garantili durdurma) | `core/narration.py` |
+| Geri dönüşüm kutusundan geri getirme (R1, doğrulamalı) | `tools/local.py` `restore_file` |
 | Ses algılama / mikrofon / STT | `voice/listener.py` |
 | Seslendirme / TTS | `voice/speaker.py` |
 | Telefon STT | `voice/phone_stt.py` |

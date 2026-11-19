@@ -392,7 +392,7 @@
      (ADR-008) ve `core/secret_filter.py`'ye tabi; Lucy pencereleri dışlanır.
   3. **Tüketiciler:** bilinç bloğunda kısaltılmış "ekranda şu an" satırı (yalnız soru/bağlam gerektirince); Activity
      kanıtı (okuma, video başlığı); Aşama 3 doğrulayıcıları için `verify(predicate)` arayüzü.
-  4. **Pano kaldırma aynı dilimde:** izleyici, `clipboard_get/set` araçları, `get_active_context` /
+  4. **Pano kaldırma aynı dilimde** (*uygulandı 2026-11-19 `ae2187e`; tablo silinmedi — veri göçü yok, 7 günlük saklama temizler*): izleyici, `clipboard_get/set` araçları, `get_active_context` /
      `get_context_snapshot` pano kısmı, `clipboard_history` tablosu (öncesinde doğrulanmış DB yedeği), ilgili ayar ve
      testler. `core/secret_filter.py` kalır (tarayıcı + ekran okuma süzgeci).
 - **Alternatifler:** Panoyu süzgeçle tutmak (gizli kanal; vizyona katkısı küçük — reddedildi); her karede VLM

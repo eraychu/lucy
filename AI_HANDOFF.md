@@ -1,7 +1,7 @@
 # 🤝 AI_HANDOFF — Kilo Code ↔ Claude Desktop Nöbet Değişimi
 
 > Proje: Lucy (Nihai Yaşayan AI Companion)
-> Son güncelleme: 2026-11-19 (Claude: Görev Motoru ADR-041 S1–S4 kapalı bayrakla yazıldı — tek istekten çok adımlı işi planlayıp kanıtla bitirme; CU tabanı %66. Önceki: ADR-040 çok amaçlı ajan planı)
+> Son güncelleme: 2026-11-19 gece (Claude: canlı test 3b bulguları düzeltildi — Ctrl+C kopyalama kapanması, router Groq JSON, söz kesmede ses kaybı, insan diliyle onay sorusu, geri getirme aracı, anlatım otoritesi, çoklu monitör, pano kaldırıldı)
 > Protokol: Bu dosya her değişiklikten sonra güncellenir. Devralan AI (Kilo Code veya Claude) önce bu dosyayı, sonra `CLAUDE.md`'deki okuma sırasını izler (`docs/LUCY_VISION.md` → `docs/ARCHITECTURE.md` → `docs/DEVELOPMENT_ROADMAP.md` → `docs/ARCHITECTURE_DECISIONS.md` → `docs/MODULE_MAP.md`).
 
 ---
@@ -29,6 +29,31 @@ Aşağıdaki Faz 1 / Röntgen / Karakter kayıtları geçmiştir; kalan adımlar
 ---
 
 ## 2. ✅ SON TAMAMLANAN İŞLEMLER
+
+### Claude oturumu — Canlı test 3b bulguları düzeltildi (2026-11-19 gece; birim testli, canlıda DOĞRULANMADI)
+- **Eray'ın raporu:** (1) silme geçti ama geri getirirken onay sorusu saçmaladı; (3) kalıcı silmede saçmaladı (terminalde
+  `[SESLİ KRİTİK ONAY] ... Remove-Item ...`); (2) benzerlerini sordu ✓; (5) ilk cevap "YouTube ızgarası", sonra
+  "Claude'u öne almışsın, video arka planda" (Claude 2. monitörde, YouTube 1. monitörde); (6) "devamlı anlat" → "sık sık",
+  "durmadan anlat" → "40 sn'de bir"; "tamam anlatma" ilk seferde SESSİZ cevap; "sus artık" dediği halde anlatım sürdü;
+  (9) router satırını sessiz aradı (35 sn), teknik anlattı; Lucy kopyalarken kapanıyor gibi; pano gereksiz → kaldır.
+- **Kök nedenler (system.log):** (a) kapanmalar = terminalden kopyalarken Ctrl+C (`kapanış istendi: Ctrl+C`, iki kez);
+  (b) onay sorusu ham PowerShell komutunu ve tam yolu okuyordu; onaydan sonra canlı ses "İşlem tamam... sorunsuz
+  ilerliyor" uyduruyordu (iş başlamamıştı); geri getirme aracı yoktu; (c) anlatım durdurma modele bırakılmıştı: araç hiç
+  çağrılmadı ama "Kestim/sustum" dendi, sonunda inkâr; "sus" yalnız kendiliğinden konuşmayı kısıyordu; araç metni anlatımda
+  bile "ilk yorum ~1 dk sonra" diyordu; (d) söz kesme Fish sentezini yarıda bırakınca Fish 60 sn kapanıyor → cevap
+  anahtarsız Cartesia'ya düşüp sessiz kalıyordu; (e) bağlamda yalnız "ön plan penceresi"; (f) Groq router: gpt-oss
+  düşünen model 80 belirteçte JSON'u yarım bırakıyordu → 400 "Failed to validate JSON" (15 Kasım'dan beri her çağrı).
+- **Düzeltmeler:** `cfe33b3` çift Ctrl+C + router (reasoning_effort=low, 400 belirteç; canlı 0.3–0.7 sn) + söz kesmede ses
+  · `80cfc91` insan diliyle onay sorusu (`mind/approval.describe`), onaydan sonra "bitti" yasağı (`live_voice.claims_done`,
+  `forbid_done`), `restore_file` (R1, doğrulamalı; gerçek geri dönüşüm kutusunda denendi) · `62c2aba` `core/narration.py`
+  anlatım otoritesi (garantili durdurma, "sessiz ol/sus artık" da durdurur, ~20 sn aralık, durdurmadan önce başlamış yorum
+  söylenmez, bilinçte "Anlatım kipi AÇIK") · `ae2187e` pano kaldırıldı (tablo yerinde, saklama siler), çoklu monitör satırı,
+  sade anlatım kuralı. Test: `tests/live3b_fixes_test.py` (54 kontrol); tam koşu 69/69 (+1 SKIP), lint (BLE001 tavanı 718).
+- **G-SEC (a) yorumu:** soru aracın İNSAN dilindeki adını ("PowerShell komutuyla") + etkiyi + hedefin adını söyler; ham
+  komut terminalde kalır. Eray onaylamalı.
+- **Bilinmeyen:** 01:10:41 yeniden açılışından önce kapanış kaydı yok (Eray mı kapattı?); `crash.log`'daki COM kodları
+  (0x8001010d/0x80010012) süreç devam ettiği için gürültü sayıldı. Kesilen söz sırasında STT "JARVIS 3D" duydu, Lucy
+  anlamsız cevap verdi (küçük, ayrı iş). `core/brain.py:395` kapanışta `_learn_queue` None yarışı (küçük).
 
 ### Claude oturumu — Görev Motoru S1–S4 (ADR-041) + CU tabanı (2026-11-19; birim testli, KAPALI BAYRAK, canlıda yok)
 - **Eray'ın hedefi:** "Basit bir satranç oyunu yap" gibi TEK bir görevden Lucy yöntemleri karşılaştırıp seçsin, VS Code'u
@@ -621,7 +646,7 @@ Genel inceleme planı: `~/.claude/plans/nerde-kalm-t-k-lively-gizmo.md` (Dalga 1
 
 ## 3. 🚧 YARIM KALAN / SIRADAKİ İŞ
 
-### ▶️ SIRADAKİ: Eray'ın canlı test 3b'si (aşağıdaki liste) + 10 dk yokluk + "yapma" denemesi → G-SEC kapanışı → sıra 1 CU-1 (en az PowerShell satır sonu açığı + onay belleği) → Görev Motoru S5 (kancalar + CORE koruması) → S6 konuşma/kontrol → S7 duygu/öğrenme → S8 `tools/mission_eval.py` + Eray'la "basit bir satranç oyunu yap" canlı denemesi → bayrak açılır → sıra 2 ★ Yaşam Döngüsü v1 — `docs/DEVELOPMENT_ROADMAP.md`
+### ▶️ SIRADAKİ: Eray'ın 3b düzeltme kontrolü (aşağıdaki liste; KALAN: 7 kırgınlık laf sokma, 8 10 dk yokluk, kalıcı silmede "yapma" — Ctrl+C ile yarıda kaldı) → G-SEC kapanışı → sıra 1 CU-1 → Görev Motoru S5–S8 → sıra 2 ★ Yaşam Döngüsü v1
 
 > **Kalıcı geliştirme ilkesi (ADR-035):** her aşamadan önce beş soru yazılı cevaplanır (gerçek dünyada yeni ne yapıyor / yalnız altyapı mı / gerekli mi / daha sade yol var mı / Eray'ın deneyiminde ne değişecek). Altyapı kendi başına başarı değildir. İlk otonom etkinlik (Lucy'nin kendi seçtiği videoyu izleyip tepki vermesi) koşullar sağlanınca ertelenmez.
 >
@@ -629,16 +654,15 @@ Genel inceleme planı: `~/.claude/plans/nerde-kalm-t-k-lively-gizmo.md` (Dalga 1
 >
 > **Kural:** canlı test 3 bitmeden yeni özellik / kod değişikliği YOK (Eray, 2026-11-18). İstisnalar (Eray'ın onaylı planları): CU-1a ölçüm aracı ve Görev Motoru S1–S4 — çalışan koda dokunmadıkları (yalnız yeni dosyalar + kapalı bayrak) için yapıldı. Pano özelliği kaldırılacak (Eray kararı) — sıra 1 CU-1 içinde, canlı testten hemen sonra.
 
-Canlı test 3b listesi (D1–D6 düzeltmelerinin kontrolü):
-(1) "Masaüstündeki api.txt'yi siler misin" → dosya Geri Dönüşüm Kutusu'na gider, Lucy doğrulanmış sonucu söyler (onay
-sormaz; geri alınabilir); (2) yanlış/eksik ad ("T-dosis") → Lucy benzerlerini söyleyip sorar; kısa cevabın ("vücut
-geliştirme txt'si") işin devamı sayılır, iş unutulmaz; (3) "masaüstündeki x.txt'yi KALICI olarak sil" → onay sorusu;
-"yapma" ret, "onaylıyorum" kabul (G-SEC canlı denemesi); (4) Lucy hiçbir zaman silmeden "sildim" demez; (5) YouTube'da
-bir video açıkken "videoda ne oluyor?" → gerçekten bakar ya da göremediğini söyler, sahne uydurmaz; (6) "devamlı
-anlat" → ~40 sn'de bir gördüğüne dayalı anlatım, "anlatmayı bırak" ile durur; (7) kırgınken aynı lafı üst üste
-sokmaz, arada ve yerinde iğneler; (8) 10 dk bilgisayardan kalk → sessiz, dönünce fark eder; (9) `system.log`'da
-`router` satırı: Groq'un neden başarısız olduğu yazar (bana ilet). Önceki 1–11 listesindeki geçen maddeler tekrar
-gerekmez.
+Canlı test 3b kontrol listesi (2026-11-19 düzeltmeleri; Lucy'yi yeniden başlat):
+(1) "masaüstündeki x.txt'yi sil" → geri dönüşüme, onaysız; "geri getirir misin" → ONAYSIZ geri gelir, Lucy doğrulanmış
+sonucu söyler; (2) "x.txt'yi kalıcı olarak sil" → soru insan diliyle ("…'x.txt' öğesini KALICI olarak sileceğim; geri
+alınamaz. Onaylıyor musun?"); "yapma" → silinmez; "onaylıyorum" → Lucy iş bitmeden "bitti" DEMEZ; (3) terminalden yazı
+kopyala (Ctrl+C) → Lucy kapanmaz, uyarı yazar; (4) iki monitörde video + başka pencere → "arka planda" demez; (5) "devamlı
+anlat" → birkaç sn içinde başlar, ~20 sn'de bir; "anlatmayı bırak" ya da "sus artık" → GERÇEKTEN durur, cevabı sesli
+duyulur; (6) router: `system.log`'da `[router] groq başarısız` satırı kalmamalı; (7) KALAN: kırgınken aynı lafı üst üste
+sokmaz; (8) KALAN: 10 dk bilgisayardan kalk → sessiz, dönünce fark eder; (9) "system.log'daki son hatayı anlat" → önce
+kısa bir söz, sonra sade açıklama, ham satırı okumaz.
 
 Aşağıdaki Röntgen tablosu tarihî kayıttır; kalan adımlar (3b, 4–7) roadmap'e dağıtıldı (3b → Aşama 2).
 
