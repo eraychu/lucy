@@ -44,7 +44,7 @@ _ACCEPT_WORDS = {"success", "ok", "accepted", "accept", "pass", "passed", "appro
 _READ_ONLY_HINTS = (
     "see_screen", "watch_context", "read_file", "web_search", "windows", "ui_tree",
     "screenshot", "get_active_context", "browser_state", "get_context",
-    "wait_for_screen_change", "clipboard_get", "read_text",
+    "wait_for_screen_change", "read_text",
 )
 
 

@@ -51,41 +51,8 @@ def test_redact_and_findings():
     check(all(isinstance(pos, int) for _, pos in f) and FAKE_KEY not in repr(f), "bulgu gizli metni içermez")
 
 
-def test_clipboard_never_stores_secret():
-    from core import clipboard_watcher as W
-
-    db = Path(tempfile.mkdtemp(prefix="clip_")) / "jarvis.db"
-    with patch.object(W, "_DB_PATH", db):
-        for raw in (FAKE_KEY, "Gizli#Parola2026", "normal not: süt al"):
-            text, secret = W.screen_clip(raw)
-            if not secret:
-                W._save_clip_db(W.classify_clipboard(text), text)
-        rows = [r[0] for r in sqlite3.connect(db).execute("SELECT content FROM clipboard_history")]
-    check(rows == ["normal not: süt al"], f"DB'de yalnız normal metin: {rows}")
-    text, secret = W.screen_clip(f"log satırı {FAKE_KEY} bitti")
-    check(text == "" and secret == "api anahtarı", "kısa panodaki anahtar hiç saklanmaz")
-    nl = chr(10)
-    long_log = ("INFO başlatıldı" + nl) * 12 + f"istek başlığı ve anahtar {FAKE_KEY}" + nl + ("INFO bitti" + nl) * 5
-    text, secret = W.screen_clip(long_log)
-    check(not secret and FAKE_KEY not in text and "[gizli: api anahtarı]" in text and "INFO bitti" in text,
-          "uzun metinde yalnız anahtar sansürlenir")
-    with patch("tools.window_state.foreground_title", lambda: "Bitwarden - Kasa"):
-        check(W._sensitive_window(), "parola yöneticisi öndeyken pano okunmaz")
-
-
-def test_clipboard_get_redacts():
-    from tools import local
-
-    class _R:
-        stdout = FAKE_KEY
-
-    with patch("subprocess.run", lambda *a, **k: _R()):
-        out = local.clipboard_get()
-    check(FAKE_KEY not in out and "gizli bilgi" in out, f"LLM'e gitmez: {out}")
-
-
 def main():
-    for fn in (test_classify, test_redact_and_findings, test_clipboard_never_stores_secret, test_clipboard_get_redacts):
+    for fn in (test_classify, test_redact_and_findings):
         fn()
     print(f"GIZLI BILGI SUZGECI TESTI GECTI ({PASS} kontrol)")
 

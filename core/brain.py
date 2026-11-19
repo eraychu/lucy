@@ -49,8 +49,6 @@ from tools.browser import (
 )
 from tools.computer import ComputerMCP
 from tools.local import (
-    clipboard_get,
-    clipboard_set,
     edit_file,
     get_active_context,
     list_dir,
@@ -275,7 +273,7 @@ def _emit_sentences(text, on_sentence, cancel_event=None):
 _CRITIC_TOOL_HINTS = ("write", "edit", "delete", "remove", "send", "payment", "install", "powershell")
 _CRITIC_TOOLS = {
     "schedule_job", "cancel_scheduled_job", "start_background_task", "run_multistep_plan",
-    "browser_click", "browser_type", "clipboard_set", "press", "type", "click", "drag", "tap",
+    "browser_click", "browser_type", "press", "type", "click", "drag", "tap",
 }
 
 

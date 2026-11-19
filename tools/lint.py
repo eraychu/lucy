@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CEILINGS = {
     "S110": 19,     # except-pass (bilinçli dar türler: OSError, ImportError…); geniş olanlar _swallowed()
     "F401": 65,     # kullanılmayan import (bazıları yeniden dışa verme; dikkatle temizle)
-    "BLE001": 724,  # geniş `except Exception` (çoğu _swallowed() ile görünür; daralt)
+    "BLE001": 718,  # geniş `except Exception` (çoğu _swallowed() ile görünür; daralt) — 724→718 pano kaldırıldı
 }
 MYPY_TARGETS = ["-p", "core.mind", "-p", "core.turn", "-p", "perception", "-p", "core.activity", "-p", "core.task_engine",
                 "-m", "core.lifecycle", "-m", "core.latency", "-m", "core.api_auth", "-m", "memory.retention",

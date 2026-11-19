@@ -430,11 +430,13 @@ def _media_line() -> str:
     except Exception as exc:
         info = f"medya bilgisi alınamadı: {exc}"
     try:
-        from tools.window_state import foreground_title
+        from tools.window_state import foreground_title, monitors_line
         fg = foreground_title()
+        mons = monitors_line()
     except Exception:
-        fg = ""
-    return f"Medya: {info}" + (f" | Ön plan penceresi: {fg}" if fg else "")
+        fg, mons = "", ""
+    return (f"Medya: {info}" + (f" | Odaktaki (klavye) pencere: {fg}" if fg else "")
+            + (f" | {mons}" if mons else ""))
 
 
 def _recent_transcript(seconds=150):

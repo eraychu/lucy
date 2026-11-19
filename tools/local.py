@@ -485,39 +485,6 @@ def open_target(target: str, browser: str = "") -> str:
         return f"AÇMA HATASI: {exc}"
 
 
-def clipboard_get() -> str:
-    try:
-        res = subprocess.run(
-            ["powershell", "-NoProfile", "-Command", "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; Get-Clipboard -Raw"],
-            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5,
-        )
-        out = (res.stdout or "").strip()
-        if not out:
-            return "[Pano boş]"
-        from core import secret_filter
-
-        # G-SEC (c): gizli bilgi bulut LLM'e gitmez; Eray'a türü söylenir, içerik okunmaz.
-        kind = secret_filter.classify(out)
-        if kind:
-            return f"[Panoda gizli bilgi var ({kind}); güvenlik nedeniyle içeriğini okumuyorum]"
-        return secret_filter.redact(out)
-    except Exception as exc:
-        return f"PANO OKUMA HATASI: {exc}"
-
-
-def clipboard_set(text: str) -> str:
-    try:
-        res = subprocess.run(
-            ["powershell", "-NoProfile", "-Command", "$input | Set-Clipboard"],
-            input=text or "", capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5,
-        )
-        if res.returncode != 0:
-            return f"PANO YAZMA HATASI: {res.stderr.strip()}"
-        return "Metin panoya kopyalandı."
-    except Exception as exc:
-        return f"PANO YAZMA HATASI: {exc}"
-
-
 def is_safe_readonly_powershell(command: str) -> bool:
     cmd = (command or "").strip()
     if not cmd:
@@ -693,9 +660,9 @@ def get_active_context() -> str:
                     win_title = buf.value.strip()
         except Exception:
             _swallowed()
-    clip = clipboard_get()
-    if any(k in clip.lower() for k in ("password", "api_key", "sk-", "token", "secret")):
-        clip = "[Hassas içerik nedeniyle gizlendi]"
-    elif len(clip) > 400:
-        clip = clip[:400] + "..."
-    return f"[AKTİF PENCERE]: {win_title or 'Bilinmiyor'}\n[PANO]: {clip}"
+    # Pano okuma kaldırıldı (Eray kararı, canlı test 3b): ekran algısı yeterli. Birden çok monitörde
+    # odakta olmayan pencere de görünür → "arka planda" yanılgısı olmasın.
+    from tools.window_state import monitors_line
+
+    mons = monitors_line()
+    return f"[ODAKTAKİ PENCERE]: {win_title or 'Bilinmiyor'}" + (f"\n{mons}" if mons else "")

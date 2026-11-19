@@ -326,13 +326,6 @@ def _drain_bg_events(jarvis, speaker=None, listener=None):
 
 def _ensure_background_watchers(on_kill=None):
     try:
-        from core.clipboard_watcher import start_clipboard_watcher
-        start_clipboard_watcher(
-            on_actionable_clip=lambda kind, content, hint: print(f"\n[PANO NÖBETÇİSİ - {kind.upper()}] {hint}")
-        )
-    except Exception:
-        _swallowed()
-    try:
         from core.screen_watcher import start_screen_watcher
         from core import inner_monologue as _inner
         from perception import omni_watch as _omni
@@ -702,13 +695,6 @@ def run_voice_mode(jarvis):
     try:
         from soul.safety_shield import start_global_killswitch, reset_kill_switch
         start_global_killswitch(on_trigger=lambda: speaker.stop())
-    except Exception:
-        _swallowed()
-    try:
-        from core.clipboard_watcher import start_clipboard_watcher
-        start_clipboard_watcher(
-            on_actionable_clip=lambda kind, content, hint: print(f"\n[PANO NÖBETÇİSİ - {kind.upper()}] {hint}")
-        )
     except Exception:
         _swallowed()
     listener = JarvisListener(model_size="small")

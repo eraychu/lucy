@@ -281,30 +281,8 @@ BUILTIN_TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "get_active_context",
-            "description": "Şu an önde açık olan Windows penceresinin başlığını ve panodaki (clipboard) metni tek adımda okur.",
+            "description": "Odaktaki Windows penceresinin başlığını ve (birden çok monitörde) her monitörde görünen pencereyi okur.",
             "parameters": {"type": "object", "properties": {}},
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "clipboard_get",
-            "description": "Windows panosundaki (clipboard) mevcut metni okur.",
-            "parameters": {"type": "object", "properties": {}},
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "clipboard_set",
-            "description": "Verilen metni Windows panosuna (clipboard) kopyalar.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "text": {"type": "string", "description": "Kopyalanacak metin."}
-                },
-                "required": ["text"],
-            },
         },
     },
     {

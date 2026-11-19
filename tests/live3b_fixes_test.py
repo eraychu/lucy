@@ -196,6 +196,26 @@ def commentary_tool_text():
     check("narration.stopped_after" in dl, "durdurulmuş anlatımın geç gelen sonucu düşer")
 
 
+def monitors_and_clipboard():
+    from tools import window_state as W
+
+    with patch.object(W, "visible_by_monitor", return_value=[("ana monitör", "Video - YouTube - Opera"),
+                                                               ("diğer monitör", "Claude")]):
+        line = W.monitors_line()
+    check("YouTube" in line and "Claude" in line and "arka planda" in line, f"iki monitörde görünenler: {line}")
+    with patch.object(W, "visible_by_monitor", return_value=[("ana monitör", "Claude")]):
+        check(W.monitors_line() == "", "tek monitörde satır yok")
+    check(not (ROOT / "core" / "clipboard_watcher.py").exists(), "pano izleyicisi kaldırıldı")
+    from core import brain_policy
+    from core.brain_tools import BUILTIN_TOOL_DEFINITIONS
+    names = {d["function"]["name"] for d in BUILTIN_TOOL_DEFINITIONS}
+    check(not ({"clipboard_get", "clipboard_set"} & names), "pano araçları modele sunulmuyor")
+    check("clipboard_get" not in brain_policy.AUTONOMOUS_TOOLS, "politikada pano yok")
+    from core import brain_prompts
+    check("SADE ANLATIM" in brain_prompts.TOOL_SYSTEM_ADDON and "logs/system.log" in brain_prompts.TOOL_SYSTEM_ADDON,
+          "sade anlatım + kendi kayıtların yolu")
+
+
 def main():
     ctrl_c()
     fish_not_disabled_on_barge_in()
@@ -205,6 +225,7 @@ def main():
     restore_tool()
     narration_authority()
     commentary_tool_text()
+    monitors_and_clipboard()
     print(f"CANLI TEST 3B DUZELTMELERI TESTI GECTI ({PASS} kontrol)")
 
 

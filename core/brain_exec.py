@@ -38,8 +38,6 @@ from tools.browser import (
     browser_type,
 )
 from tools.local import (
-    clipboard_get,
-    clipboard_set,
     edit_file,
     get_active_context,
     is_safe_readonly_powershell,
@@ -288,12 +286,7 @@ class ToolExecutorMixin:
 
         if name == "get_context_snapshot":
             from tools.ui_tree import get_context_snapshot
-            from core.clipboard_watcher import get_latest_clipboard_event
-            snap = get_context_snapshot()
-            clip = get_latest_clipboard_event()
-            if clip:
-                snap["latest_clipboard"] = {"kind": clip.get("kind"), "hint": clip.get("hint"), "preview": (clip.get("content") or "")[:160]}
-            return str(snap)
+            return str(get_context_snapshot())
 
         # Yazma öncesi anlık görüntü: Recovery yanlış giden değişikliği geri alabilsin.
         if name in ("write_file", "edit_file"):
@@ -509,10 +502,6 @@ class ToolExecutorMixin:
             return youtube_fast.find_latest(q)
         if name == "get_active_context":
             return get_active_context()
-        if name == "clipboard_get":
-            return clipboard_get()
-        if name == "clipboard_set":
-            return clipboard_set(str(arguments.get("text", "")))
         if name == "run_powershell":
             return run_powershell(
                 str(arguments.get("command", "")),

@@ -88,6 +88,63 @@ def list_windows() -> dict:
     return found
 
 
+def visible_by_monitor() -> list[tuple[str, str]]:
+    """[(monitör adı, o monitörde EN ÜSTTE görünen pencere başlığı)] — ana monitör önce.
+
+    Canlı test 3b (2026-11-19): Claude 2. monitörde odaktaydı, YouTube 1. monitörde açıkça görünüyordu; bağlamda
+    yalnız "ön plan penceresi: Claude" olduğu için Lucy "video arka planda oynuyor" dedi. EnumWindows z-sırasıyla
+    (üstten alta) döner: her monitörde ilk görünür, küçültülmemiş, gizlenmemiş pencere o monitörde görülendir.
+    """
+    if not _OK:
+        return []
+    import re
+
+    own = re.compile(r"jarvis 3d|jarvis vrm|^lucy$", re.I)
+    first: dict[int, str] = {}
+
+    class _MI(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT),
+                    ("dwFlags", wintypes.DWORD)]
+
+    def _cb(hwnd, _lparam):
+        try:
+            if not _user32.IsWindowVisible(hwnd) or _user32.IsIconic(hwnd) or _is_cloaked(hwnd):
+                return True
+            title = _title(hwnd)
+            if not title or title.casefold() in _IGNORED_TITLES or own.search(title):
+                return True
+            ex = _user32.GetWindowLongW(hwnd, _GWL_EXSTYLE)
+            if (ex & _WS_EX_TOOLWINDOW) and not (ex & _WS_EX_APPWINDOW):
+                return True
+            mon = int(_user32.MonitorFromWindow(hwnd, 2) or 0)
+            first.setdefault(mon, title)
+        except Exception:
+            _swallowed()
+        return True
+
+    try:
+        _user32.EnumWindows(_WNDENUMPROC(_cb), 0)
+    except Exception:
+        _swallowed()
+    rows = []
+    for mon, title in first.items():
+        mi = _MI()
+        mi.cbSize = ctypes.sizeof(_MI)
+        primary = bool(_user32.GetMonitorInfoW(wintypes.HMONITOR(mon), ctypes.byref(mi)) and mi.dwFlags & 1)
+        rows.append(("ana monitör" if primary else "diğer monitör", title))
+    return sorted(rows, key=lambda r: r[0] != "ana monitör")
+
+
+def monitors_line() -> str:
+    """Bağlam için tek satır; tek monitörde boş."""
+    rows = visible_by_monitor()
+    if len(rows) < 2:
+        return ""
+    shown = "; ".join(f"{name}: {_short(title, 60)}" for name, title in rows)
+    return (f"Monitörlerde görünen: {shown}. Birden çok monitör var: odakta olmayan pencere de AÇIKÇA görünür; "
+            "'arka planda' deme.")
+
+
 def snapshot() -> dict:
     return {"windows": list_windows(), "fg": foreground_title()}
 

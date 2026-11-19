@@ -281,7 +281,6 @@ def run_self_diagnosis() -> str:
         ("UI Automation (Paket A)", "tools.ui_tree"),
         ("Güvenlik Kalkanı (Paket B)", "core.safety_shield"),
         ("Çok Adımlı Planlayıcı (Paket C)", "core.task_planner"),
-        ("Pano Nöbetçisi (Paket C)", "core.clipboard_watcher"),
         ("Piksel Değişim İzleyici", "core.screen_watcher"),
         ("Canlı Ses Havuzu", "core.live_voice"),
     ]

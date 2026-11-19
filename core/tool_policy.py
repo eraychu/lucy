@@ -117,7 +117,7 @@ _RULES = [
         "file",
         re.compile(r"(dosya|klas[öo]r|masa[üu]st[üu]|desktop|belgeler|oku|yaz|d[üu]zenle|kaydet|listele|sil|ta[şs][ıi])", re.I),
         {"list_dir", "read_file", "write_file", "edit_file", "search_files",
-         "run_powershell", "clipboard_get", "clipboard_set"},
+         "run_powershell"},
         "Dosya işlerinde `list_dir`/`read_file`/`write_file`/`edit_file`/`search_files` kullan; "
         "`browser_*` ve `see_screen` çağırma.",
     ),

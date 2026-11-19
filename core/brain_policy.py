@@ -9,7 +9,7 @@ SENSITIVE_WINDOW_KEYWORDS = (
 AUTONOMOUS_TOOLS = {
     "see", "see_screen", "ui_tree", "inspect_ui_tree", "get_context_snapshot", "run_self_diagnosis", "run_multistep_plan", "wait_for_screen_change", "get_screen_change_status", "find", "read_text", "screenshot",
     "windows", "wait", "web_search", "list_dir", "search_files",
-    "read_file", "write_file", "edit_file", "get_active_context", "clipboard_get", "clipboard_set",
+    "read_file", "write_file", "edit_file", "get_active_context",
     "media_control", "screen_click", "open_target", "open_youtube_latest", "browser_open", "browser_state", "browser_scroll",
     "browser_back", "browser_close",
     # R1 — kullanıcı isteğinde onaysız (ADR-030; ARCHITECTURE §5.2): nazik kapatma + doğrulama.
@@ -29,7 +29,7 @@ AUTONOMOUS_TOOLS = {
 # Dış (güvenilmez) içerik getiren araçlar: web, tarayıcı, dosya, pano, ekran. Bunlardan biri bu turda
 # çalıştıysa metin içine gömülü talimat (prompt injection) olabilir; aşağıdaki araçlar o tur onay ister.
 UNTRUSTED_SOURCE_TOOLS = {
-    "web_search", "browser_open", "browser_state", "browser_scroll", "read_file", "clipboard_get",
+    "web_search", "browser_open", "browser_state", "browser_scroll", "read_file",
     "see", "see_screen", "read_text", "screenshot", "watch_context",
 }
 RISKY_AFTER_UNTRUSTED = {"write_file", "edit_file", "schedule_job", "start_background_task"}

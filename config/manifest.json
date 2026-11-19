@@ -293,7 +293,6 @@
                                         "Windows UI Automation: Erişilebilirlik ağacı okuma, isimle buton tıklama, Türkçe karakter destekli yazma ve yumuşak sürükle-bırak (tools/ui_tree.py)",
                                         "Güvenlik Kalkanı: Global Kill-Switch (Ctrl+Alt+Space), banka/şifre pencerelerinde bulut ekran görüntüsü engeli ve klasör kum havuzu (core/safety_shield.py)",
                                         "Çok Adımlı Görev Planlayıcı ve Otonom B Planı: Hedefi alt adımlara bölme ve hata anında alternatif stratejiye geçme (core/task_planner.py)",
-                                        "Arka Plan Pano (Clipboard) Nöbetçisi: Kopyalanan URL, hata izi ve uzun metinleri otomatik sınıflandırma (core/clipboard_watcher.py)",
                                         "Düşük Gecikmeli Piksel Değişim İzleyici: ~70 ms kare yakalama ile görsel değişim algılama (core/screen_watcher.py)",
                                         "Kendini Yenileyen Canlı Ses Havuzu ve Arka Plan İşçi Ajanı (core/live_voice.py, core/worker_agent.py)",
                                         "Telefon arayüzü: avatar, yazılı ve sesli komut, dosya gönderme, cevap sesini telefonda çalma ve söz kesme (frontend/mobile.html, frontend/js/mobile*.js, server.py)",
