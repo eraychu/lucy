@@ -390,7 +390,10 @@ class Jarvis(ToolExecutorMixin):
             except Exception:
                 _swallowed()
             finally:
-                self._learn_queue.task_done()
+                q = self._learn_queue
+                if q is None:   # kapanışta kuyruk kaldırıldı (eskiden Traceback basıyordu)
+                    return
+                q.task_done()
 
     def _summarize_previous_sessions(self):
         try:

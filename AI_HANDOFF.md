@@ -30,6 +30,17 @@ Aşağıdaki Faz 1 / Röntgen / Karakter kayıtları geçmiştir; kalan adımlar
 
 ## 2. ✅ SON TAMAMLANAN İŞLEMLER
 
+### 📦 Sürüm notu — `lucy-2026-11-19` (git etiketi; yedek `Belgeler\LucyYedek\2026-11-19`)
+- **İçerik:** canlı test 3 düzeltmeleri D1–D6 (komut şeridi, gerçek masaüstü + geri dönüşümlü silme, sahte eylem kapısı,
+  görev defteri, dürüst görme, laf sokma ayarı) · canlı test 3b düzeltmeleri (çift Ctrl+C, router Groq, söz kesmede ses,
+  insan diliyle onay sorusu, `restore_file`, anlatım otoritesi, çoklu monitör, pano kaldırıldı, sahte eylem sözlüğü,
+  kapanış yarışı) · CU ölçümü (`tools/computer_eval.py`, taban %66) · Görev Motoru S1–S4 (`core/task_engine/`, KAPALI bayrak).
+- **Canlıda doğrulanmadı:** 3b düzeltmeleri; Görev Motoru hiç canlıda değil.
+- **Sıradaki:** 3b kalanları (7 laf sokma, 8 10 dk yokluk, kalıcı silmede "yapma") → G-SEC kapanışı → CU-1 → Görev Motoru
+  S5–S8 → Yaşam Döngüsü v1. Ana plan: `docs/DEVELOPMENT_ROADMAP.md`, ADR-040, ADR-041.
+- **Geri dönüş:** `git clone lucy-2026-11-19.bundle Jarvis`; `memory/jarvis.db`, `data/*.json`, `model/` yedekten kopyalanır;
+  `.env` ve `data/api_token.txt` yedekte YOK (Eray ayrıca saklar).
+
 ### Claude oturumu — Canlı test 3b bulguları düzeltildi (2026-11-19 gece; birim testli, canlıda DOĞRULANMADI)
 - **Eray'ın raporu:** (1) silme geçti ama geri getirirken onay sorusu saçmaladı; (3) kalıcı silmede saçmaladı (terminalde
   `[SESLİ KRİTİK ONAY] ... Remove-Item ...`); (2) benzerlerini sordu ✓; (5) ilk cevap "YouTube ızgarası", sonra

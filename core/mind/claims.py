@@ -19,7 +19,9 @@ ACTION_CLAIM_RE = re.compile(
     r"indir(?:dim|iyorum)|indirildi|gönder(?:dim|iyorum)|gönderildi|kaydet(?:tim)|kaydediyorum|kaydedildi|"
     r"oluştur(?:dum|uyorum)|oluşturuldu|taşı(?:dım|yorum)|taşındı|kopyala(?:dım|yorum)|kopyalandı|"
     r"yükle(?:dim|yorum)|yüklendi|kur(?:dum|uyorum)|kuruldu|başlat(?:tım|ıyorum)|başlatıldı|"
-    r"çalıştır(?:dım|ıyorum)|durdur(?:dum|uyorum)|durduruldu|yeniden adlandırdım|hallettim|tamamladım"
+    r"çalıştır(?:dım|ıyorum)|durdur(?:dum|uyorum)|durduruldu|yeniden adlandırdım|hallettim|tamamladım|"
+    # Canlı test 3b / CU tabanı: araçsız "Kestim", "getirdim", "ayarladım" geçiyordu ("yazdım" bilerek yok: sohbet).
+    r"kestim|getirdim|ayarla(?:dım|ndı)|iptal ettim|ekledim"
     r")(?![a-zçğıöşü])",
     re.IGNORECASE,
 )

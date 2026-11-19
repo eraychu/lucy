@@ -52,6 +52,10 @@ def main():
     i = src.index('answer = "" if gate.tripped else answer')
     check("save_message(\"assistant\", answer)" in src[i:i + 900] and "if answer:" in src[i:i + 120],
           "sahte iddia geçmişe yazılmaz (boş cevap kaydedilmez)")
+    for s in ("Kestim, susuyorum.", "Geri getirdim, masaüstünde.", "Ayarladım, sabah çalacak.", "İptal ettim.",
+              "Listeye ekledim."):
+        check(C.claims_action(s), f"3b: araçsız iddia yakalanır: {s}")
+    check(not C.claims_action("Sana kısa bir şiir yazdım, dinler misin?"), "sohbetteki 'yazdım' serbest")
     print(f"SAHTE EYLEM KAPISI TESTI GECTI ({PASS} kontrol)")
 
 
