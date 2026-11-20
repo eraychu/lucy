@@ -27,11 +27,12 @@ COLD_ANGER = 0.55
 
 
 def stage_for(axes: dict | None = None) -> str:
-    """Anlık eksenlere göre onarım aşaması."""
+    """Anlık eksenlere göre onarım aşaması. Küslük (`sulking`) eksenlerle gelir; gelmezse duygu otoritesinden okunur
+    (bayrak açık: kırgınlıktan doğan `kus`, C3; kapalı: `sulk_turns`)."""
     ax = axes or _mood.emotion_axes()
     anger = float(ax.get("anger") or 0.0)
     hurt = float(ax.get("hurt") or 0.0)
-    sulking = bool(ax.get("sulking"))
+    sulking = bool(ax["sulking"]) if "sulking" in ax else _mood.is_sulking()
     if anger >= COLD_ANGER:
         return "cold_break"
     if anger >= PEACE_ANGER or hurt >= PEACE_HURT or sulking:
@@ -52,6 +53,12 @@ def is_repair_attempt(text: str) -> bool:
         return False
 
 
+def is_repair_signal(signals) -> bool:
+    """Anlama'nın tutumunda gönül alma (özür ya da sevgi) var mı? (A3c; canlı yol)"""
+    return any(str(getattr(s, "tur", None) or (s.get("tur") if isinstance(s, dict) else "")) in ("ozur", "sevgi")
+               for s in (signals or ()))
+
+
 def _emit(payload: dict) -> None:
     """Onarım olayını UI'ya yayınla (seslendirme LLM'in doğal yanıtına bırakılır).
 
@@ -68,13 +75,13 @@ def _emit(payload: dict) -> None:
         _swallowed()
 
 
-def after_user_message(text: str, before: dict | None = None) -> dict | None:
+def after_user_message(text: str, before: dict | None = None, signals=None) -> dict | None:
     """Kullanıcı mesajı mood'a işlendikten sonra onarım aşamasını değerlendir.
 
     Dönen sözlük: {kind: "repair", stage, text, emotion, axes}. Onarım girişimi
     yoksa veya onarılacak bir şey yoksa None.
     """
-    if not is_repair_attempt(text):
+    if not (is_repair_attempt(text) if signals is None else is_repair_signal(signals)):
         return None
     after = _mood.emotion_axes()
     before = before or {}
@@ -103,7 +110,10 @@ def after_user_message(text: str, before: dict | None = None) -> dict | None:
 
 
 def _release_veto() -> None:
-    """Tam barışmada Lucy vetosunu iade eder (1 kerelik hak yenilenir)."""
+    """Tam barışmada Lucy vetosunu iade eder (1 kerelik hak yenilenir). Yalnız bayrak kapalı yol: açıkken (C3) "1
+    kerelik hak" bir sayaçtır, ret Lucy'nin öfkeyle verdiği karardır; iade edilecek hak yoktur."""
+    if _mood._canlilik():
+        return
     try:
         from core import state_manager
 

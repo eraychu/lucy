@@ -1,0 +1,96 @@
+"""Anlaşılmış davranış değişikliklerinin uygulanması + araya giren sözün süren işi (tur 7, kök neden).
+
+Ses ve yazılı yol AYNI kapıdan geçer (`mind/turn_control._start_understanding` → `apply_changes`). İşler görev
+defterinin (`core/mind/commitments.py`) tek otoritesindedir; süren iş de defterdedir (her araç turu başında kimlik
+alır). Bu yüzden vazgeçme hedefi yalnız KİMLİKLE seçilir (`commitments.vazgec_targets`): kimliksiz vazgec görev
+sürerken süren işi kapatır (eski işi değil), belirsiz vazgec hiçbir işi kapatmaz ve tek "hangi iş?" sorusunu açar,
+cevap o soruyu kapatır. Eski nokta düzeltmeleri (`interrupting` atlaması, "süren iş defterde değil" ipucu,
+`decide_turn`un her vazgec+netleştirmeyi soruya çevirmesi) bu modelde gereksizdir ve kaldırıldı.
+"""
+from __future__ import annotations
+
+import dataclasses
+import time
+
+APPLIED: dict = {"text": "", "at": 0.0, "done": [], "keys": []}
+REPEAT_WINDOW_SEC = 20.0   # aynı söz bu süre içinde yeniden anlaşılırsa (araya giren söz yeni tura döndü) tekrar uygulanmaz
+
+
+def change_key(ch) -> tuple:
+    """Değişikliğin kimliği: tür + (rica ise) davranış ve yön + (vazgec ise) işin kimliği — katalog/kimlik alanları.
+    Serbest metin (`ayrinti`) anahtara girmez: aynı söz ikinci kez anlaşılınca model onu başka kelimelerle yazabilir."""
+    return ch.tur, ch.davranis, ch.yon, str(getattr(ch, "is_id", "") or "")
+
+
+def apply_changes(anlam, text: str, running: str | None = None) -> list[str]:
+    """Anlaşılmış davranış değişikliklerini kesin uygular (`soul/self_control.apply_change`). Dönüş: bu sözde
+    uygulanmış olanların hepsi (vazgec'te kapanan işin adıyla).
+
+    `running`: None → Lucy boşta; "" → söz araya girdi ama süren iş yok; "isN" → süren işin kimliği (defterde).
+    - Aynı söz kısa sürede ikinci kez anlaşılırsa yalnız zaten uygulanmış değişiklikler yeniden uygulanmaz (ilk
+      duyuşta uygulanmamış olan şimdi uygulanır; tek sözdeki iki rica ikisi de uygulanır). Bu söz için bir iş zaten
+      kapandıysa hiçbir vazgec yeniden uygulanmaz (kapanan iş listeden düşünce ikinci anlama başka işi yazabilir).
+    - vazgec: hangi işler kapanır `commitments.vazgec_targets` (yalnız kimlik); farklı kimlikler her biri bir kez.
+      Belirsizse hiçbir iş kapanmaz, tek "hangi iş?" sorusu açılır (`commitments.ask`). Hiçbir iş kapanmadıysa vazgec
+      uygulandı sayılmaz (Lucy'ye "sistem doğruladı" denmez).
+    - Sözün cevapladığı "hangi iş?" sorusu kapanır (`commitments.settle_answers`; yazılı kısa yolda da).
+    """
+    from core.mind import commitments
+    from soul import self_control
+
+    now = time.monotonic()
+    recent = bool(text) and APPLIED["text"] == text and now - APPLIED["at"] < REPEAT_WINDOW_SEC
+    seen = {tuple(k) for k in APPLIED["keys"]} if recent else set()
+    done = list(APPLIED["done"]) if recent else []
+    fresh: list[str] = []
+    keys: list[tuple] = []
+    changes = anlam.changes()
+    closed_before = any(k[0] == "vazgec" for k in seen)
+    ids, kip = commitments.vazgec_targets(changes, running=running, clarifying=bool(getattr(anlam, "netlestir", "")))
+    if closed_before:
+        ids, kip = [], ""
+    pending_ids = list(ids)   # bu sözde henüz uygulanmamış hedefler (kimliksiz vazgec süren işe çözülür)
+    closed = False
+    for ch in changes:
+        if ch.tur == "vazgec":
+            if ch.is_id and ch.is_id in pending_ids:
+                target = ch
+            elif not ch.is_id and kip == "son":
+                kip, target = "", ch   # boşta kimliksiz: en son açık iş (bir kez)
+            elif not ch.is_id and running and running in pending_ids:
+                target = dataclasses.replace(ch, is_id=running, is_id_gecersiz=False)
+            else:
+                continue
+            pending_ids = [i for i in pending_ids if i != target.is_id]
+        else:
+            target = ch
+        key = change_key(target)
+        if key in seen:
+            continue
+        r = self_control.apply_change(target, text)
+        if ch.tur == "vazgec":
+            if not (isinstance(r, dict) and r.get("closed")):
+                continue   # hiçbir iş kapanmadı (kapanmış işin kimliği / açık iş yok) — uygulandı denmez
+            closed = True
+        if r:
+            label = (r.get("closed") if isinstance(r, dict) and ch.tur == "vazgec" else "") or ch.ayrinti
+            fresh.append(ch.tur + (f" ({label})" if label else ""))
+            keys.append(key)
+    commitments.settle_answers(anlam, closed)
+    if kip == "sor":
+        commitments.ask(text, f"Eray'ın «{text[:80]}» sözü — hangi iş: {anlam.netlestir[:120]}", istek=False,
+                        vazgec=True)
+    if fresh:
+        APPLIED.update(text=text, at=now, done=done + fresh, keys=sorted(seen | set(keys)))
+    return done + fresh
+
+
+def doing_now(user_text: str, status: str, running: str) -> dict:
+    """Araya giren sözün anlama bağlamı için Lucy'nin ŞU AN yaptığı (`lucy_su_an`). Süren iş defterdedir: anlama onu
+    acik_isler'de kimliğiyle ("şu an çalışıyor") görür."""
+    soz = " ".join(str(user_text or "").split())[:120]
+    if running:
+        durum = " ".join(str(status or "").split())[:80]
+        return {"lucy_su_an": f"Eray'ın «{soz}» isteği için şu an bir iş yapıyor (durum: {durum}); bu iş acik_isler'de "
+                              f"{running} (şu an çalışıyor)"}
+    return {"lucy_su_an": f"Eray'ın «{soz}» sözüne şu an cevap veriyor (süren bir iş yok)"}

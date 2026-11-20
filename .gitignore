@@ -21,8 +21,15 @@ data/browser_profile/
 data/character_state.json
 data/lucy_state.json
 data/mood.json
+data/rapport.json
+data/will.json
+data/will.json.*.bak
 data/usage.json
 data/pet_bone_probe.json
+data/tool_effects.json
+data/tool_effects.json.*.bak
+data/lucy_accounts.json
+data/absence.json
 data/*.tmp
 data/*.bak.json
 
@@ -49,9 +56,6 @@ tools/*.png
 
 # LAN API token (gizli)
 data/api_token.txt
-
-# Kilo Code çalışma kopyaları (tam proje kopyası; grep/refactor'ları ikiye katlar)
-.kilo/worktrees/
 
 # Kullanıcıya özel / model üretimi kayıtlar (çalışma zamanında yazılır; dosya yoksa boş başlar)
 data/custom_skills.json

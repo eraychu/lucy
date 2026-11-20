@@ -47,9 +47,12 @@ def test_worker_gate():
 
 
 def test_background_approval_fail_closed():
-    src = (ROOT / "core" / "brain.py").read_text(encoding="utf-8")
-    body = src[src.index("def run_background_task"):src.index("def close(self)")]
-    check("on_approval = on_approval or (lambda _name, _args: False)" in body, "onay kanalı yoksa ret")
+    src = (ROOT / "core" / "brain_agent.py").read_text(encoding="utf-8")   # Task 0: arka plan ajanı mixin'de (son metot)
+    body = src[src.index("def run_background_task"):]
+    check("on_approval = _tool_guard.approval_channel(on_approval, cancel_event)" in body, "onay kanalı yoksa ret")
+    from core.turn import tool_guard   # tur 12 R12-1: kanal yoksa ret (davranış); düzeltme turu da aynı kanalı alır
+    check(not tool_guard.approval_channel(None)("run_powershell", {}), "kanalsız onay reddedilir")
+    check("on_approval=on_approval)" in body, "arka plan düzeltme turu görevin kanalını alır")
     check('"run_multistep_plan")' in body or "\"run_multistep_plan\"" in body, "arka plan çok adımlı plan zincirleyemez")
     # brain_exec: on_approval verilince _request_approval (konsol input) hiç çağrılmaz.
     ex = (ROOT / "core" / "brain_exec.py").read_text(encoding="utf-8")

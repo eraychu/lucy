@@ -250,16 +250,27 @@ def voice_policy():
     from core.task_engine.mission import Mission
     from core.task_engine.voice import VoicePolicy
 
-    t = [0.0]
-    v = VoicePolicy(gap_sec=60, clock=lambda: t[0])
-    m = Mission(id="M9", goal="x")
-    check(v.milestone(m, "plan", "a") is not None, "plan her zaman")
-    t[0] = 10
-    check(v.milestone(m, "progress", "b") is None, "60 sn dolmadan ilerleme söylenmez")
-    check(v.milestone(m, "need_input", "c")["urgent"], "girdi gereksinimi beklemez")
-    t[0] = 100
-    check(v.milestone(m, "visible", "d") is not None and v.milestone(m, "visible", "e") is None, "görünür sonuç bir kez")
-    check(v.milestone(m, "done", "f")["final"], "bitiş her zaman")
+    # Eski yol (canlilik.v1 kapalı) sabitlenir: bayrak açıkken kilometre taşı olaydır, ara yok
+    # (tests/consumers_urges_test.gorev_sesi).
+    old = os.environ.get("JARVIS_CANLILIK_V1")
+    os.environ["JARVIS_CANLILIK_V1"] = "0"
+    try:
+        t = [0.0]
+        v = VoicePolicy(gap_sec=60, clock=lambda: t[0])
+        m = Mission(id="M9", goal="x")
+        check(v.milestone(m, "plan", "a") is not None, "plan her zaman")
+        t[0] = 10
+        check(v.milestone(m, "progress", "b") is None, "60 sn dolmadan ilerleme söylenmez")
+        check(v.milestone(m, "need_input", "c")["urgent"], "girdi gereksinimi beklemez")
+        t[0] = 100
+        check(v.milestone(m, "visible", "d") is not None and v.milestone(m, "visible", "e") is None,
+              "görünür sonuç bir kez")
+        check(v.milestone(m, "done", "f")["final"], "bitiş her zaman")
+    finally:
+        if old is None:
+            os.environ.pop("JARVIS_CANLILIK_V1", None)
+        else:
+            os.environ["JARVIS_CANLILIK_V1"] = old
 
 
 def main():

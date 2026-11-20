@@ -36,7 +36,11 @@ SETTINGS: dict[str, Setting] = {
     "stt.confirm_logprob": Setting(float, -0.85, "Whisper netliği bunun altındaysa eylem komutu teyit edilir"),
     "audio.mode": Setting(str, "", "Ses çıkışı: 'headphones' | 'speakers' | '' (sor)"),
     # ---- LLM ağ geçidi ----
+    "llm.brain": Setting(str, "deepseek", "Lucy'nin beyni: 'deepseek' (varsayılan; Claude zincirlerden çıkar) | "
+                         "'claude' (rol zincirinin başında Claude; ANTHROPIC_API_KEY gerekir). Geçişi Eray yapar",
+                         env="JARVIS_LLM_BRAIN"),
     "llm.timeout": Setting(float, 60.0, "LLM çağrısı varsayılan zaman aşımı (sn)", env="JARVIS_LLM_TIMEOUT"),
+    "llm.runaway_per_min": Setting(int, 90, "Kaçak döngü sigortası: bir amaç 60 sn'de bundan fazla model çağırırsa devre kesilir (bütçe tavanı DEĞİL)"),
     "llm.stream_read_timeout": Setting(float, 12.0, "Akışta ilk parça/parçalar arası azami bekleme (sn); aşılırsa yedek sağlayıcı"),
     "llm.key_cooldown_429": Setting(float, 30.0, "429 sonrası anahtar soğuma (sn)", env="JARVIS_KEY_COOLDOWN_429"),
     "llm.key_cooldown_err": Setting(float, 10.0, "Hata sonrası anahtar soğuma (sn)", env="JARVIS_KEY_COOLDOWN_ERR"),
@@ -53,6 +57,9 @@ SETTINGS: dict[str, Setting] = {
     "task_engine.run_free": Setting(bool, False, "Temiz taramalı proje kodunu onaysız çalıştır (G-SEC kapanana kadar KAPALI: görev başına bir onay)", prefs=True),
     "task_engine.speak_gap_sec": Setting(float, 60.0, "Görev sırasında iki kendiliğinden ilerleme cümlesi arası en az süre (sn)", prefs=True),
     "task_engine.max_minutes": Setting(float, 30.0, "Bir görevin en uzun süresi (dk); aşılınca dürüst başarısızlık", prefs=True),
+    # ---- Kırmızı çizgi (Adım 4) ----
+    # mühendislik: bir işten önce alınacak agent_journal anlık görüntüsünün toplam sınırı; aşılırsa iş geri alınamaz sayılır
+    "kirmizi_cizgi.snapshot_max_mb": Setting(float, 512.0, "Üzerine yazma öncesi anlık görüntü toplam sınırı (MB; mühendislik değeri)"),
     # ---- Görme ----
     "vision.fast_model": Setting(str, "qwen/qwen3-vl-8b-instruct", "Hızlı görme modeli", env="JARVIS_FAST_VISION_MODEL"),
     "vision.screen_model": Setting(str, "google/gemini-3.5-flash-lite", "Ekran görme modeli", env="JARVIS_SCREEN_VISION_MODEL"),
@@ -61,7 +68,11 @@ SETTINGS: dict[str, Setting] = {
     # ---- Omni-Watch (algı) ----
     "omni.enabled": Setting(bool, False, "7/24 ekran+ses algısı (RAM halkası, 0 token ön eleme)", prefs=True),
     "perception.touch_gate": Setting(bool, True, "Dokunma kanıt kapısı: sallama yalnız gerçekten tutulurken, hayalet dürtme yok (ADR-033)", prefs=True),
+    "understanding.enabled": Setting(bool, True, "Anlama çekirdeği (ADR-043): Eray'ın sözü bağlamıyla anlaşılır; kapalıyken onay istenen işler yapılmaz, kurallar yalnız beynin aracıyla uygulanır", prefs=True),
     "presence.enabled": Setting(bool, True, "Varlık otoritesi: Eray yokken/boştayken Lucy kendiliğinden sesli konuşmaz; dönüşü fark eder (ADR-032)", prefs=True),
+    "canlilik.v1": Setting(bool, True, "Canlılık (ADR-044, Adım 3): kendiliğinden söz dürtü motoru ve konuşma zemininden "
+                           "doğar (core/mind/urges); kapalıyken eski kota/sabit sohbet kilidi yolu aynen çalışır",
+                           prefs=True),
     "affect.v2": Setting(bool, True, "Duygu otoritesi v2: nedenli duygu bloğu, kırgınlık defteri, şefkatte yumuşak/kısık ses (ADR-031)", prefs=True),
     "laughter.enabled": Setting(bool, False, "Gerçek gülme algısı (YAMNet, gölge mod: yalnız ölçer/loglar)", prefs=True),
     "laughter.threshold": Setting(float, 0.35, "Gülme sayılacak YAMNet olasılığı (laugh_probe ile ayarlanır)", prefs=True),
@@ -71,6 +82,13 @@ SETTINGS: dict[str, Setting] = {
     "omni.change_threshold": Setting(float, 0.035, "SCREEN_CHANGED için en az piksel farkı", prefs=True),
     "omni.interest_threshold": Setting(float, 0.6, "Bu ilginçlik skorunun üstünde kolaj VLM'e bakılır", prefs=True),
     "omni.collage_per_hour": Setting(int, 30, "Saatte en fazla kolaj VLM çağrısı", prefs=True),
+    # Ekran Durumu (ADR-043 A4): değişimde net görme + izlerken hızlı duyma. Bütçe tavanı yok; kaçak döngü sigortası var.
+    "screen.vision_on_change": Setting(bool, True, "Medya sayfası değişince/oynarken medya penceresine bakılsın", prefs=True),
+    "screen.vision_refresh_sec": Setting(float, 12.0, "Oynarken sahne değiştiyse en geç bu kadar sn'de yeniden bakılır", prefs=True),
+    "screen.vision_width": Setting(int, 1280, "Bakılan pencere karesinin en fazla genişliği (px)", prefs=True),
+    "screen.vision_max_tokens": Setting(int, 160, "Bakış cevabının en fazla token'ı (sahne + okunan yazılar)", prefs=True),
+    "screen.listen_while_watching": Setting(bool, True, "Medya oynamaya başlayınca sistem sesi dökümü kendiliğinden başlar", prefs=True),
+    "watch.chunk_sec": Setting(float, 6.0, "İzlerken ses dökümü parça uzunluğu (sn; eskiden 14)", prefs=True),
     # ---- Sunucu ----
     "server.lan": Setting(bool, True, "Telefon/LAN erişimi (kapalıysa sunucu yalnız 127.0.0.1'i dinler)", prefs=True),
     "upload.max_mb": Setting(int, 200, "Telefondan yüklenebilecek en büyük dosya (MB)"),

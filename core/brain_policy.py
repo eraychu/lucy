@@ -10,7 +10,7 @@ AUTONOMOUS_TOOLS = {
     "see", "see_screen", "ui_tree", "inspect_ui_tree", "get_context_snapshot", "run_self_diagnosis", "run_multistep_plan", "wait_for_screen_change", "get_screen_change_status", "find", "read_text", "screenshot",
     "windows", "wait", "web_search", "list_dir", "search_files",
     "read_file", "write_file", "edit_file", "get_active_context",
-    "media_control", "screen_click", "open_target", "open_youtube_latest", "browser_open", "browser_state", "browser_scroll",
+    "media_control", "screen_click", "open_target", "open_youtube_latest", "youtube_find", "browser_tab", "browser_open", "browser_state", "browser_scroll",
     "browser_back", "browser_close",
     # R1 — kullanıcı isteğinde onaysız (ADR-030; ARCHITECTURE §5.2): nazik kapatma + doğrulama.
     "close_app",

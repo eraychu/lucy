@@ -1,0 +1,613 @@
+"""Adım 3 / Task 2 (ADR-044) — `initiative` dürtü motoruna bağlanır: alıcılık, zemin girişleri, konuşma yorgunluğu.
+
+- Bayrak `canlilik.v1` açıkken kendiliğinden söz `urges` zemininden geçer: zemin Eray'da ya da Lucy'de iken HİÇBİR
+  niyet konuşamaz (tek kesin kural). Zemin atomik alınır (VoiceGate talebi) ve sözden hemen önce yeniden denetlenir.
+- Alıcılık (Eray'ın dikkat olasılığı) varlık, etkinlik, son etkileşim, rica eğimi ve konuşma yorgunluğundan doğar.
+- `LUCY_SPOKE` konuşma yorgunluğunu artırır; Lucy'nin cevabı küslük sayacını düşürmez (eski tur bağı kalktı).
+- Bayrak kapalıyken davranış bugünküyle aynıdır.
+Ağ yok; tohumlu; birkaç saniye.
+"""
+import contextlib
+import math
+import os
+import sys
+import tempfile
+import threading
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+os.environ.setdefault("JARVIS_LOG_DIR", tempfile.mkdtemp(prefix="jarvis_test_logs_"))
+TMP = Path(tempfile.mkdtemp(prefix="initiative_urges_"))
+os.environ["JARVIS_RAPPORT_FILE"] = str(TMP / "rapport.json")
+
+PASS = 0
+INTENTS = ("watch", "inner_monologue", "callout", "jealousy")
+
+
+def check(cond, msg):
+    global PASS
+    assert cond, msg
+    PASS += 1
+
+
+@contextlib.contextmanager
+def flag(on: bool):
+    old = os.environ.get("JARVIS_CANLILIK_V1")
+    os.environ["JARVIS_CANLILIK_V1"] = "1" if on else "0"
+    try:
+        yield
+    finally:
+        if old is None:
+            os.environ.pop("JARVIS_CANLILIK_V1", None)
+        else:
+            os.environ["JARVIS_CANLILIK_V1"] = old
+
+
+def _ctx(activity: str, since_chat: float = 1e9):
+    from core.mind.initiative import Context
+
+    return Context(activity=activity, title="x", idle_sec=0, audio=0, fullscreen=False, since_chat=since_chat)
+
+
+def _fresh(seed: str = "init-urges"):
+    from core.mind import initiative as I, rapport, urges as U
+    from soul import mood
+
+    I.reset_for_tests()
+    U.reset_for_tests()
+    U.set_seed_for_tests(seed)
+    rapport.reset_for_tests(str(TMP / f"rapport_{seed}.json"))
+    mood.flush()
+    mood.MOOD_PATH = TMP / f"mood_{seed}.json"
+    mood.reset()
+    return I, U
+
+
+def zemin_kesin_kural():
+    with flag(True):
+        for holder in ("eray", "lucy"):
+            I, U = _fresh(f"zemin-{holder}")
+            for ch in U.CHANNELS:
+                U.feed(ch, 1000.0, "çok güçlü an")
+            U.floor_set(holder)
+            with patch.object(I, "boredom", lambda now=None: 0.95):
+                hits = sum(1 for _ in range(500) for intent in INTENTS
+                           for ctx in (_ctx("boşta"), _ctx("lucy_ile", 5.0), _ctx("izliyor"))
+                           if I.allows_speech(intent, ctx)[0])
+            check(hits == 0, f"zemin {holder} iken hiçbir niyet konuşamaz (oldu: {hits})")
+            check(I.claim_floor("watch") == "", f"zemin {holder} iken zemin talebi alınamaz")
+        I, U = _fresh("zemin-bos")
+        U.feed("seslenme", 1000.0, "çok sıkıldı")
+        with patch.object(I, "boredom", lambda now=None: 0.95):
+            ok = any(I.allows_speech("callout", _ctx("boşta"))[0] for _ in range(50))
+        check(ok, "zemin boşken güçlü seslenme dürtüsü söze dönüşebilir")
+
+
+def yokken_sessiz():
+    from core import presence as P
+
+    with flag(True):
+        I, U = _fresh("away")
+        for ch in U.CHANNELS:
+            U.feed(ch, 1000.0, "çok güçlü an")
+        P.observe(600.0, 0.0, now=50_000.0)
+        check(P.state() == "away", "Eray yok")
+        for intent in INTENTS:
+            check(I.receptivity(intent, _ctx("boşta")) == 0.0, f"{intent}: yokken alıcılık 0")
+            ok, why = I.allows_speech(intent, _ctx("boşta"))
+            check(not ok and "Eray yok" in why, f"{intent}: yokken sesli söz yok ({why})")
+        I.reset_for_tests()
+
+
+def alicilik_rica():
+    from core.mind import rapport
+
+    with flag(True):
+        I, U = _fresh("rica")
+        cur = {"tur": "izliyor", "medya": ""}
+        with patch.object(rapport, "situation", lambda: dict(cur)):
+            r0 = I.receptivity("watch", _ctx("izliyor"))
+            check(0.0 < r0 < math.inf, f"izlerken alıcılık pozitif: {r0}")
+            rapport.accept("yorum", "artir", "Eray daha çok yorum yapmamı istedi", siddet=0.7, gecerlilik="bugun",
+                           current=cur)
+            r1 = I.receptivity("watch", _ctx("izliyor"))
+            check(r1 > r0, f"'daha çok yorum' ricası alıcılığı artırır: {r0:.3f} -> {r1:.3f}")
+            rapport.reset_for_tests(str(TMP / "rapport_sus.json"))
+            rapport.accept("konusma", "azalt", "Eray sessiz kalmamı istedi", siddet=0.9, gecerlilik="bugun",
+                           current=cur)
+            r2 = I.receptivity("watch", _ctx("izliyor"))
+            check(r2 < r0, f"'sus' ricası alıcılığı düşürür: {r0:.3f} -> {r2:.3f}")
+        I, U = _fresh("rica-gorusme")
+        check(I.receptivity("watch", _ctx("görüşme")) == 0.0, "Eray başkasıyla görüşürken alıcılık 0")
+        near = I.receptivity("callout", _ctx("lucy_ile", since_chat=5.0))
+        far = I.receptivity("callout", _ctx("odaklı_iş"))
+        check(near > far, f"az önce konuştuysa dikkati Lucy'ye daha yakın: {near:.3f} > {far:.3f}")
+        from soul import mood
+        fresh = I.receptivity("callout", _ctx("diğer"))
+        mood.note("test", speech_fatigue=0.9)
+        tired = I.receptivity("callout", _ctx("diğer"))
+        check(tired < fresh, f"konuşma yorgunluğu alıcılığı kısar: {fresh:.3f} -> {tired:.3f}")
+        src = (ROOT / "core" / "mind" / "initiative.py").read_text(encoding="utf-8")
+        body = src.split("def receptivity", 1)[1].split("\ndef ", 1)[0]
+        check("INTERRUPTIBILITY" not in body, "alıcılık sabit bölünebilirlik tablosunu kullanmaz")
+
+
+def bayrak_kapali_eski_yol():
+    with flag(False):
+        I, U = _fresh("legacy")
+        U.floor_set("eray")   # bayrak kapalıyken zemin hiçbir şeyi değiştirmez
+        with patch.object(I, "boredom", lambda now=None: 0.9):
+            ok, why = I.allows_speech("callout", _ctx("boşta"))
+            check(ok and "puan" in why, f"eski yol: boşta + çok sıkılmış laf atabilir ({why})")
+            ok, why = I.allows_speech("inner_monologue", _ctx("görüşme"))
+            check(not ok, "eski yol: görüşmede konuşmaz")
+        with patch.object(I, "boredom", lambda now=None: 0.1):
+            check(not I.allows_speech("callout", _ctx("boşta"))[0], "eski yol: sıkılmamışken laf atmaz")
+        check(I.claim_floor("watch") is None, "bayrak kapalı: zemin talebi yok (eski yol)")
+
+
+def konusma_yorgunlugu_kusluk():
+    from core import bus
+    from soul import mood
+
+    with flag(True):
+        _fresh("fatigue")
+        f0 = mood.emotion_axes()["speech_fatigue"]
+        bus.publish(bus.LUCY_SPOKE, text="Bu oldukça uzun bir cümle; Lucy epey konuştu, sesi biraz yoruldu. " * 3,
+                    source="watch")
+        f1 = mood.emotion_axes()["speech_fatigue"]
+        check(f1 > f0, f"LUCY_SPOKE konuşma yorgunluğunu artırır: {f0} -> {f1}")
+        mood.on_lucy_reply("Uzun bir cevap daha, yorgunluk burada ikinci kez sayılmamalı. " * 3)
+        f2 = mood.emotion_axes()["speech_fatigue"]
+        check(abs(f2 - f1) < 1e-9, f"cevap yorgunluğu ikinci kez saymaz (tek yol LUCY_SPOKE): {f1} -> {f2}")
+        # C3 Task 1: bayrak açık yolda küslük elle tur yazılarak değil hakaretin açtığı kırgınlıktan doğar (`kus`).
+        mood.on_user_message("sen aptalsın")
+        k0 = dict(mood._load()["kus"])
+        mood.on_lucy_reply("Hıh.")
+        check(k0["duzey"] > 0 and mood._load()["kus"] == k0 and mood.status()["sulk_turns"] == 0,
+              "Lucy'nin cevabı küslüğe dokunmaz (tur bağı kalktı)")
+    with flag(False):
+        _fresh("fatigue-off")
+        f0 = mood.emotion_axes()["speech_fatigue"]
+        bus.publish(bus.LUCY_SPOKE, text="uzun bir cümle " * 20, source="watch")
+        check(mood.emotion_axes()["speech_fatigue"] == f0, "bayrak kapalı: LUCY_SPOKE yorgunluğa dokunmaz")
+        mood.on_lucy_reply("uzun bir cevap " * 20)
+        check(mood.emotion_axes()["speech_fatigue"] > f0, "bayrak kapalı: cevap yorgunluğu eski yerinde")
+        mood.note("test", sulk_turns=3)
+        s0 = mood.status()["sulk_turns"]
+        mood.on_lucy_reply("Hıh.")
+        check(mood.status()["sulk_turns"] == s0 - 1, "bayrak kapalı: küslük tur tur azalır (eski)")
+
+
+def zemin_talebi():
+    """M1: should_fire True ile söz arasındaki yarış — zemin atomik alınır, sözden önce yeniden denetlenir."""
+    from core.mind import urges as U
+
+    U.reset_for_tests()
+    tok = U.try_claim("yorum")
+    check(bool(tok) and U.floor_state()["holder"] == "lucy", "talep zemini Lucy'ye geçirir")
+    check(U.try_claim("seslenme") == "", "zemin Lucy'deyken ikinci talep alınamaz")
+    check(U.claim_valid(tok), "talep geçerli")
+    U.floor_set("bos")
+    check(U.claim_valid(tok) and U.floor_state()["holder"] == "lucy", "sohbet döngüsünün 'boş'u süren talebi bozmaz")
+    U.floor_set("eray")
+    check(not U.claim_valid(tok) and U.floor_state()["holder"] == "eray", "Eray konuşmaya başlayınca talep düşer")
+    check(U.release_claim(tok, spoke=False) is False and U.floor_state()["holder"] == "eray",
+          "düşmüş talep bırakılınca Eray'ın zeminine dokunmaz")
+    U.floor_set("bos")
+    tok2 = U.try_claim("yorum")
+    lv0 = U.floor_state()["liveliness"]
+    check(U.release_claim(tok2, spoke=True) and U.floor_state()["holder"] == "bos", "söz bitince zemin boşa döner")
+    check(U.floor_state()["liveliness"] > lv0, "söylenen söz sohbet canlılığını artırır")
+    check(U.release_claim(tok2, spoke=True) is False, "aynı talep iki kez bırakılamaz")
+    # Yarış: aynı anda 16 iş parçacığı → tam bir talep.
+    U.reset_for_tests()
+    got, start = [], threading.Barrier(16)
+
+    def _try():
+        start.wait()
+        t = U.try_claim("yorum")
+        if t:
+            got.append(t)
+
+    ths = [threading.Thread(target=_try) for _ in range(16)]
+    for th in ths:
+        th.start()
+    for th in ths:
+        th.join()
+    check(len(got) == 1, f"eşzamanlı taleplerden yalnız biri zemini alır: {len(got)}")
+    # Mühendislik sigortası: bırakılmayan talep sonsuza dek susturmaz.
+    U.reset_for_tests()
+    tok3 = U.try_claim("yorum", now=1000.0)
+    check(U.floor_state(now=1000.0 + 5)["holder"] == "lucy", "taze talep sürer")
+    check(U.floor_state(now=1000.0 + 10_000)["holder"] == "bos" and not U.claim_valid(tok3, now=1000.0 + 10_000),
+          "unutulmuş talep sigortayla düşer")
+    # M3: sonlu olmayan güç bekletir.
+    U.reset_for_tests()
+    check(U.floor_blocks(float("nan")) is True and U.floor_blocks(float("inf")) is True,
+          "sonlu olmayan dürtü gücü zemin tarafından bekletilir")
+
+
+def voice_gate_zemin():
+    from core.mind import urges as U, voice_gate as V
+
+    with flag(True):
+        I, _ = _fresh("vg")
+        U.feed("seslenme", 1000.0, "çok sıkıldı")
+        produced, delivered = [], []
+
+        def produce(avoid):
+            produced.append(avoid)
+            return "Eray, biraz ara versene, gözlerin kızarmış."
+
+        with patch.object(I, "boredom", lambda now=None: 0.95), patch.object(I, "sense", lambda: _ctx("boşta")):
+            U.floor_set("eray")
+            res = V.say("callout", produce, lambda t: delivered.append(t) or True)
+            check(not res.spoken and not produced, f"zemin Eray'dayken üretim bile başlamaz: {res.reason}")
+            U.floor_set("bos")
+
+            def produce_barge(avoid):
+                U.floor_set("eray")    # Lucy düşünürken Eray konuşmaya başladı
+                return "Bir şey diyecektim aslında."
+
+            res = V.say("callout", produce_barge, lambda t: delivered.append(t) or True)
+            check(not res.spoken and not delivered, f"sözden hemen önce zemin yeniden denetlenir: {res.reason}")
+            check(U.floor_state()["holder"] == "eray", "Eray'ın zemini korunur")
+            check(U.level("seslenme") > 900, "söylenemeyen söz dürtüyü harcamaz (blocked)")
+            U.floor_set("bos")
+            seen_holder = []
+            res = V.say("callout", produce, lambda t: seen_holder.append(U.floor_state()["holder"]) or True)
+            check(res.spoken and seen_holder == ["lucy"], f"söz sırasında zemin Lucy'de: {res.reason} {seen_holder}")
+            check(U.floor_state()["holder"] == "bos", "söz bitince zemin boşa döner")
+            check(U.level("seslenme") < 1.0, "söylenen söz dürtüyü harcar")
+
+            U.feed("seslenme", 1000.0, "yine sıkıldı")
+
+            def boom(avoid):
+                raise RuntimeError("model düştü")
+
+            res = V.say("callout", boom, lambda t: True)
+            check(not res.spoken and U.floor_state()["holder"] == "bos", "üretim hatasında zemin boşa döner")
+            res = V.say("callout", lambda a: "[SESSIZ]", lambda t: True)
+            check(not res.spoken and U.floor_state()["holder"] == "bos", "[SESSIZ] sonrası zemin boşa döner")
+
+
+def zemin_girisleri():
+    from core import watch_react as W
+    from core.mind import urges as U
+    from core.nervous_system import frontend_bridge as FB
+
+    with flag(True):
+        _fresh("fb")
+        FB.set_chat_hold(30, floor="lucy", turn="eray")
+        st = U.floor_state()
+        check(st["holder"] == "lucy" and st["son_konusan"] == "eray", f"Eray konuştu → Lucy'nin sırası: {st}")
+        check(W.is_chat_active(), "izleme: sohbet kilidi zeminden okunur")
+        FB.set_chat_hold(25, floor="bos", turn="lucy")
+        st = U.floor_state()
+        check(st["holder"] == "bos" and st["liveliness"] > 0.5, f"cevap bitti → zemin boş, sohbet canlı: {st}")
+        check(not W.is_chat_active(), "izleme: sabit süreli kilit yok (zemin boş)")
+        FB.set_floor("eray")
+        check(U.floor_state()["holder"] == "eray", "Eray'ın sesi başlayınca zemin Eray'da")
+        FB.set_floor("bos")
+        FB.set_chat_hold(8)
+        check(U.floor_state()["holder"] == "bos" and U.floor_state()["son_konusan"] == "lucy",
+              "eski çağrı (yalnız süre) Lucy'nin sözü sayılır, zemini tutmaz")
+        src = (ROOT / "core" / "watch_react.py").read_text(encoding="utf-8")
+        body = src.split("def is_chat_active", 1)[1].split("\ndef ", 1)[0]
+        check("floor" in body, "izleme sohbet kilidi zemine bağlı")
+    with flag(False):
+        _fresh("fb-off")
+        W.set_chat_active(False)
+        FB.set_chat_hold(30, floor="lucy", turn="eray")
+        check(U.floor_state()["holder"] == "bos", "bayrak kapalı: zemine yazılmaz")
+        check(W.is_chat_active(), "bayrak kapalı: eski sabit süreli kilit çalışır")
+        FB.set_floor("eray")
+        check(U.floor_state()["holder"] == "bos", "bayrak kapalı: set_floor etkisiz")
+        W.set_chat_active(False)
+
+
+def tick_seslenme():
+    from core.mind import urges as U
+
+    with flag(True):
+        I, _ = _fresh("tick")
+        calls = []
+        I.register(speak=lambda intent, extra: calls.append(intent) or True)
+        t = [10_000.0]
+        with patch.object(I, "boredom", lambda now=None: 0.9), patch.object(I, "sense", lambda: _ctx("boşta")), \
+             patch.object(I.time, "time", lambda: t[0]):
+            for _ in range(400):
+                t[0] += 5.0
+                I.tick()
+                if "callout" in calls:
+                    break
+        check(U.snapshot()["kanallar"]["seslenme"]["neden"] != "", "sıkılma seslenme dürtüsünü besler")
+        check("callout" in calls, f"sıkılan Lucy tetik beklemeden seslenebilir: {calls}")
+        I, _ = _fresh("tick-eray")
+        calls.clear()
+        I.register(speak=lambda intent, extra: calls.append(intent) or True)
+        U.floor_set("eray")
+        t = [10_000.0]
+        with patch.object(I, "boredom", lambda now=None: 0.9), patch.object(I, "sense", lambda: _ctx("boşta")), \
+             patch.object(I.time, "time", lambda: t[0]):
+            for _ in range(400):
+                t[0] += 5.0
+                I.tick()
+        check(not [c for c in calls if c in ("callout", "inner_monologue")], f"Eray konuşurken seslenmez: {calls}")
+        I.reset_for_tests()
+
+
+def hazir_durtu():
+    """Ateşlenen dürtü söze dönene kadar hazır kalır (ön kontrol + VoiceGate iki kez zar atmaz)."""
+    from core.mind import urges as U
+
+    with flag(True):
+        I, _ = _fresh("hazir")
+        U.feed("seslenme", 1000.0, "çok sıkıldı")
+        with patch.object(I, "boredom", lambda now=None: 0.9):
+            first = next((n for n in range(200) if I.allows_speech("callout", _ctx("boşta"))[0]), None)
+            check(first is not None, "güçlü dürtü ateşlenir")
+            check(all(I.allows_speech("callout", _ctx("boşta"))[0] for _ in range(20)),
+                  "ateşlenmiş dürtü söylenene kadar hazır kalır")
+            I.note_spoken("callout", "spoke")
+            check(U.level("seslenme") == 0.0, "söylenince dürtü harcanır")
+            check(not any(I.allows_speech("callout", _ctx("boşta"))[0] for _ in range(50)),
+                  "harcanan dürtü hemen yeniden ateşlenmez")
+
+
+def hazir_durtu_rica_sonrasi():
+    """Fix 1: ateşlenen istek, ardından gelen "sus" ricasıyla yeniden tartılır (hazır durum ricayı ezmez)."""
+    from core.mind import rapport, urges as U
+
+    with flag(True):
+        I, _ = _fresh("hazir-rica")
+        U.feed("seslenme", 1000.0, "çok sıkıldı")
+        cur = {"tur": "diğer", "medya": ""}
+        with patch.object(I, "boredom", lambda now=None: 0.9), patch.object(rapport, "situation", lambda: dict(cur)):
+            fired = any(I.allows_speech("callout", _ctx("diğer"))[0] for _ in range(200))
+            check(fired, "güçlü dürtü ateşlendi (hazır)")
+            rapport.accept("konusma", "azalt", "Eray sessiz kalmamı istedi", siddet=0.9, gecerlilik="bugun",
+                           current=cur)
+            check(I.restraint_level("diğer", intent="callout") > 0.5, "sus ricası kabul edildi")
+            after = [I.allows_speech("callout", _ctx("diğer"))[0] for _ in range(5)]
+            check(not any(after), f"ricadan sonra hazır istek söze dönmez: {after}")
+            calls = []
+            I.register(speak=lambda intent, extra: calls.append(intent) or True)
+            with patch.object(I, "sense", lambda: _ctx("diğer")):
+                I.tick()
+            check("callout" not in calls, f"ricadan sonraki tick seslenmez: {calls}")
+
+
+def uretim_sonrasi_ret():
+    """Fix 2: üretimden sonraki ret (teslim edilmedi, tekrar, hata) kısmen harcar, hazır durumu bitirir — model her tick
+    yeniden çağrılmaz. Yalnız zemin reddi `blocked`dır."""
+    from core.mind import urges as U, voice_gate as V
+
+    with flag(True):
+        I, _ = _fresh("uretim-ret")
+        U.feed("seslenme", 1000.0, "çok sıkıldı")
+        produced = []
+
+        def produce(avoid):
+            produced.append(avoid)
+            return f"Eray, şuna bir bak {len(produced)}."
+
+        with patch.object(I, "boredom", lambda now=None: 0.9), patch.object(I, "sense", lambda: _ctx("boşta")):
+            first = None
+            for _ in range(200):
+                res = V.say("callout", produce, lambda t: False)
+                if produced:
+                    first = res
+                    break
+            check(first is not None and not first.spoken and first.reason == "teslim edilmedi",
+                  f"teslim edilemeyen söz: {first}")
+            lvl = U.level("seslenme")
+            check(lvl < 1000.0 * 0.95, f"teslim edilemeyen söz dürtüyü kısmen harcar: {lvl:.1f}")
+            check("seslenme" not in I._S.ready, "teslim edilemeyen sözden sonra hazır durum biter")
+            n = len(produced)
+            for _ in range(5):
+                V.say("callout", produce, lambda t: False)
+            check(len(produced) - n <= 1, f"model her denemede yeniden çağrılmaz: {len(produced) - n}")
+    for reason, outcome in (("zemin dolu", "blocked"), ("zemin: söz sırası başkasına geçti", "blocked"),
+                            ("tekrar: aynı açılış", "silent"), ("bayat: ekran değişti", "silent"),
+                            ("teslim hatası: OSError", "silent"), ("üretim hatası: RuntimeError", "silent"),
+                            ("sessiz/boş", "silent")):
+        check(V._outcome(V.SayResult(False, reason=reason)) == outcome, f"sonuç eşlemesi: {reason} -> {outcome}")
+    check(V._outcome(V.SayResult(True, text="x")) == "spoke", "söz -> spoke")
+
+
+def kusluk_kirginlikla_biter():
+    """Fix 3 → C3 Task 1: bayrak açık — küslük (`kus`) kırgınlıktan doğar, zamanla çözülür (sayaç yok); küslük ≠
+    kırgınlık: küslük yarım saat mertebesinde geçer, kırgınlık saatlerce iz bırakır (eski ~3.4 sa "taban HURT_HIGH
+    altına inene dek küs" geçici kararının yerini aldı)."""
+    from soul import mood
+    from soul.affect import grievances
+
+    def age(hours):
+        data = mood._load()
+        for g in data.get("grievances") or []:
+            g["at"] = float(g["at"]) - hours * 3600
+            g["last"] = float(g.get("last") or g["at"]) - hours * 3600
+        data["last_ts"] = float(data.get("last_ts") or 0.0) - hours * 3600
+        if isinstance(data.get("kus"), dict):
+            data["kus"]["at"] = float(data["kus"].get("at") or 0.0) - hours * 3600
+
+    with flag(True):
+        _fresh("kusluk")
+        mood.on_user_message("sen aptalsın")
+        check(mood.label() == "sulk" and mood.status()["sulk_turns"] == 0, "hakaret küstürdü (tur yazılmadan)")
+        k0 = dict(mood._load()["kus"])
+        for _ in range(4):
+            mood.on_lucy_reply("Hıh.")
+        check(mood._load()["kus"] == k0 and mood.label() == "sulk", "cevaplar küslüğe dokunmaz")
+        age(1.0)
+        mood.on_user_message("bugün hava nasıl")
+        check(mood.label() != "sulk", f"1 saat sonra küslük çözüldü: {mood.kus_level()}")
+        check(bool(grievances.open_list(mood._load())), "kırgınlık ise sürüyor (küslük ≠ kırgınlık)")
+        age(12.0)
+        mood.on_user_message("bugün hava nasıl")
+        check(not grievances.open_list(mood._load()) and mood.kus_level() == 0.0, "kırgınlık kapanınca küslük yok")
+    with flag(False):
+        _fresh("kusluk-off")
+        mood.on_user_message("sen aptalsın")
+        age(4.0)
+        mood.on_user_message("bugün hava nasıl")
+        check(mood.status()["sulk_turns"] > 0, "bayrak kapalı: küslük kırgınlık tabanıyla bitmez (eski yol)")
+
+
+def zemin_ses_ve_talep_hatasi():
+    """Fix 4: Lucy'nin önceki sözü hâlâ duyuluyorsa yeni söz başlamaz. Fix 7: talep alınamazsa (hata) söz yok."""
+    from core.mind import urges as U, voice_gate as V
+
+    with flag(True):
+        I, _ = _fresh("ses")
+        tok = U.try_claim("seslenme")
+        playing = [True]
+        I.register(audible=lambda: playing[0])
+        check(not I.floor_still_mine(tok), "Lucy'nin sesi sürerken talep söz başlatmaz")
+        playing[0] = False
+        check(I.floor_still_mine(tok), "ses bitince talep geçerli")
+        U.release_claim(tok, spoke=False)
+        produced = []
+        with patch.object(V, "_proactive_allowed", lambda i: (True, "")), \
+             patch.object(V, "_claim", side_effect=RuntimeError("zemin okunamadı")):
+            res = V.say("callout", lambda a: produced.append(a) or "Merhaba.", lambda t: True)
+        check(not res.spoken and not produced and res.reason == "zemin dolu",
+              f"bayrak açıkken talep hatası = söz yok: {res}")
+    with flag(False):
+        produced = []
+        with patch.object(V, "_proactive_allowed", lambda i: (True, "")), \
+             patch.object(V, "_claim", side_effect=RuntimeError("x")):
+            res = V.say("callout", lambda a: produced.append(a) or "Merhaba dünya canım.", lambda t: True)
+        check(res.spoken, f"bayrak kapalı: eski yol (talep yok) — {res}")
+
+
+def ic_ses_teslim():
+    """Fix 5: inner_monologue teslimi speak() False dönerse söylenmiş sayılmaz."""
+    import collections
+    import types
+    from core import inner_monologue as M
+    from core.mind import urges as U
+
+    with flag(True):
+        I, _ = _fresh("ic-ses-teslim")
+        U.feed("seslenme", 1000.0, "çok sıkıldı")
+        sp = types.SimpleNamespace(speak=lambda *a, **k: False, is_speaking=lambda: False)
+        br = types.SimpleNamespace(inner_voice=lambda *a, **k: "Eray, biraz mola versene artık.")
+        old = dict(M._state)
+        M._state.update(brain=br, speaker=sp, listener=None, last_spoke=0.0, times=collections.deque(maxlen=32))
+        try:
+            with patch.object(I, "boredom", lambda now=None: 0.9), patch.object(I, "sense", lambda: _ctx("boşta")), \
+                 patch.object(M, "_busy", lambda: False), patch.object(M, "_context", lambda: ""):
+                results = [M.speak("callout") for _ in range(50)]
+            check(not any(results), "speak() False → iç ses söylenmiş sayılmaz")
+        finally:
+            M._state.clear()
+            M._state.update(old)
+
+
+def ses_durumu_takilmaz():
+    """Fix round 2 / 1: sentez hatasında yayınlanan "speaking" takılı kalmaz; `_lucy_audible` canlı oynatma bayrağına
+    güvenir, konuşmacı yoksa yayınlanan duruma yalnız tazeyse."""
+    import types
+    import jarvis_bridge
+    from voice import speaker as S
+
+    fake = types.SimpleNamespace(last_state={"state": "idle"})
+    states = []
+
+    def fake_set_state(st):
+        jarvis_bridge._STATE_AT["at"] = __import__("time").monotonic()
+        fake.last_state["state"] = st
+        states.append(st)
+
+    sp = S.JarvisSpeaker.__new__(S.JarvisSpeaker)
+    sp.__dict__.update(_speaking=False, _stream_completed=False, _play_lock=threading.Lock(), _mixer_ready=False,
+                       _channel=None, _epoch=0, _current_stop_event=None, _text_queue=None, _audio_queue=None,
+                       _synth_thread=None, _play_thread=None, _pending_texts=[], _spoken_texts=[],
+                       _last_interrupt=None, user_speaking_fn=None, _fish_tags=False)
+    with patch.dict(sys.modules, {"server": fake}), patch.object(jarvis_bridge, "set_state", fake_set_state), \
+         patch.object(jarvis_bridge, "send_amplitude", lambda *a: None), \
+         patch.object(jarvis_bridge, "send_audio_stop", lambda *a: None), \
+         patch.object(sp, "_synthesize_bytes", lambda text, stop_event: None):
+        check(sp.speak("Bu cümle seslendirilemeyecek.", block=False, interrupt=False) is True, "akış başladı")
+        fake_set_state("speaking")   # izleme tutucusu speak() True dönünce böyle yapıyor (dialog_loop)
+        sp._synth_thread.join(5)
+        sp._play_thread.join(5)
+        check(not sp.is_speaking(), "sentez hatası: konuşmacı konuşmuyor")
+        check(fake.last_state["state"] == "idle", f"sentez hatası: yayınlanan durum boşa döner ({states})")
+
+        from core.mind import initiative as I
+        I.reset_for_tests()
+        I.register(audible=sp.is_speaking)
+        fake.last_state["state"] = "speaking"      # bayat/takılı yayın
+        check(not I._lucy_audible(), "canlı oynatma bayrağı yayınlanan bayat 'speaking'i yener")
+        sp._speaking = True
+        check(I._lucy_audible(), "konuşmacı çalıyorsa Lucy duyuluyor")
+        sp._speaking = False
+        I.reset_for_tests()                         # konuşmacı kayıtlı değil: yayına yalnız tazeyse güven
+        jarvis_bridge._STATE_AT["at"] = __import__("time").monotonic()
+        check(I._lucy_audible(), "taze 'speaking' yayını duyuluyor sayılır")
+        jarvis_bridge._STATE_AT["at"] = __import__("time").monotonic() - 10 * I._SES_BAYAT_SN
+        check(not I._lucy_audible(), "bayat 'speaking' yayını Lucy'yi susturmaz")
+
+
+def hazir_oran_tek_zar():
+    """Fix round 2 / 2–3: oran reddinde dt baştan başlar; bir denemede (tick → VoiceGate) oran bir kez tartılır."""
+    from core.mind import rapport, urges as U
+
+    with flag(True):
+        I, _ = _fresh("oran")
+        U.feed("seslenme", 1000.0, "çok sıkıldı")
+        cur = {"tur": "diğer", "medya": ""}
+        with patch.object(I, "boredom", lambda now=None: 0.9), patch.object(rapport, "situation", lambda: dict(cur)):
+            rec_hi = I.receptivity("callout", _ctx("diğer"))
+            rapport.accept("konusma", "azalt", "Eray biraz daha az konuşmamı istedi", siddet=0.5, gecerlilik="bugun",
+                           current=cur)
+            rec_lo = I.receptivity("callout", _ctx("diğer"))
+            ratio = rec_lo / rec_hi
+            check(0.3 < ratio < 0.7, f"yarı alıcılık: {ratio:.2f}")
+            both = 0
+            n = 600
+            for _ in range(n):
+                t = I.time.time()
+                with I._LOCK:
+                    I._S.ready["seslenme"] = (t, rec_hi)
+                first = I.allows_speech("callout", _ctx("diğer"))[0]
+                if not first:
+                    check(I._S.rolled.get("seslenme", 0.0) >= t, "oran reddinde zar aralığı şimdiden başlar")
+                    continue
+                if I.allows_speech("callout", _ctx("diğer"))[0]:
+                    both += 1
+            rate = both / n
+            check(abs(rate - ratio) < 0.08, f"bir denemede oran bir kez tartılır: {rate:.2f} ≈ {ratio:.2f} "
+                                            f"(ratio² = {ratio * ratio:.2f})")
+
+
+def main():
+    zemin_kesin_kural()
+    yokken_sessiz()
+    alicilik_rica()
+    bayrak_kapali_eski_yol()
+    konusma_yorgunlugu_kusluk()
+    zemin_talebi()
+    voice_gate_zemin()
+    zemin_girisleri()
+    tick_seslenme()
+    hazir_durtu()
+    hazir_durtu_rica_sonrasi()
+    uretim_sonrasi_ret()
+    kusluk_kirginlikla_biter()
+    zemin_ses_ve_talep_hatasi()
+    ic_ses_teslim()
+    ses_durumu_takilmaz()
+    hazir_oran_tek_zar()
+    print(f"INISIYATIF + DURTU TESTI GECTI ({PASS} kontrol)")
+
+
+if __name__ == "__main__":
+    main()

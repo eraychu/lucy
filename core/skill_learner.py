@@ -1,13 +1,13 @@
 from datetime import datetime
 import json, os, re, webbrowser
-from config.settings import DEEPSEEK_API_KEY
-from core.llm_gateway import make_client
+from core.llm_gateway import any_keys, make_client
 from core.live_voice import generate_live_reaction
 from tools.local import media_control, open_target
 
 _SKILLS_PATH = os.path.join("data", "custom_skills.json")
 _FOLD = str.maketrans("çğıöşü", "cgiosu")
-_ds = make_client("learn", timeout=10.0) if DEEPSEEK_API_KEY else None  # geçit: yedek zincir + metrik
+# Geçit: model `learn` rol zincirinden (llm.brain) + yedek zincir + metrik; herhangi bir LLM anahtarı yeter.
+_ds = make_client("learn", timeout=10.0) if any_keys() else None
 
 _TEACH_RE = re.compile(
     r"\b(bundan\s+sonra|ogren|rutin\s+olustur|kisayol\s+ekle|aliskanlik\s+ekle|dedigimde|deyince)\b",
@@ -55,7 +55,6 @@ def _parse_skill_from_natural_text(raw_text: str) -> dict | None:
     )
     try:
         r = _ds.chat.completions.create(
-            model="deepseek-chat",
             messages=[{"role": "system", "content": sys_p}, {"role": "user", "content": raw_text}],
             response_format={"type": "json_object"},
             temperature=0.2,

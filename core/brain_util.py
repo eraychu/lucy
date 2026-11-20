@@ -1,4 +1,5 @@
-"""brain yardımcıları: tarih ayrıştırma/biçimleme, Türkçe normalize, ESC kontrolü, araç tekrar sınırı."""
+"""brain yardımcıları: tarih ayrıştırma/biçimleme, Türkçe normalize, ESC kontrolü, araç tekrar sınırı,
+DSML artığı temizliği."""
 import ctypes
 import datetime as _datetime
 import re
@@ -65,3 +66,13 @@ _REPEAT_GUARD_TOOLS = {
 
 
 _REPEAT_GUARD_LIMIT = 2
+
+
+# Modelin metnine sızan DSML / <tool_call> artığı (core/brain.py'den taşındı; Task 0, 2026-11-20).
+_DSML_LEAK_RE = re.compile(r"(?:<\s*[｜|/]*\s*DSML.*|<\s*tool_call\b.*)", flags=re.DOTALL | re.IGNORECASE)
+
+
+def _clean_dsml_leak(text):
+    if not text:
+        return ""
+    return _DSML_LEAK_RE.sub("", text).strip()

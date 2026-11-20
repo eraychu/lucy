@@ -1,32 +1,38 @@
-"""Anlatım otoritesi — birlikte izleme yorumu / "devamlı anlat" kipi AÇIK mı, nasıl durur (canlı test 3b).
+"""Anlatım otoritesi — birlikte izleme yorumu / "devamlı anlat" kipi AÇIK mı, nasıl durur.
 
-Kök neden (2026-11-19 logları): Eray "anlatmayı bırak", "anlatma artık", "neden hâlâ anlatıyorsun" dedi; model
-durdurma aracını HİÇ çağırmadı, yine de "Kestim, susuyorum" / "Tamam, sustum" dedi; zamanlanmış anlatım işleri
-~40 sn'de bir sürdü; sonunda Lucy "son iki mesaj senin anlat demenden önceydi" diye inkâr etti. "Sus" da yalnız
-kendiliğinden konuşmayı kısıyordu (karar 7: "sus artık" konuşmayı VE paylaşımı susturur).
+Kök nedenler: canlı test 3b (model durdurma aracını çağırmadan "kestim" dedi) ve 2026-11-19 (anlatım SQLite'ta kalıcı
+42 sn'lik işti; uzun cümledeki "anlatmanı istemiyorum" durdurmadı).
 
-Bu modül:
-- `active()` — tek doğru kaynak: zamanlayıcıda bekleyen ya da çalışan "Video yorumu" işi var mı.
-- `stop()` — modele bırakılmadan, garantili durdurur (zamanlı işler + çalışan görevler) ve zamanı not eder:
-  durdurmadan ÖNCE başlamış bir yorum sonradan biterse söylenmez (`stopped_after`).
-- `handle(metin)` — anlatım açıkken kısa durdurma isteği ("anlatma", "bırak", "yeter", "sus", "kes") → `stop()`.
+Bu modül anlatımı ANLAMAZ, yalnız durumunu tutar ve kesin uygular (ADR-043):
+- `active()` — tek doğru kaynak: anlatım kipi açık mı (bayrak açık: oturum ömürlü RAM kipi + Eray'ın ricası sürüyor;
+  bayrak kapalı ya da eski kalıntı: zamanlayıcıda bekleyen ya da çalışan "Video yorumu" işi).
+- `stop()` — garantili durdurma (kip + zamanlı işler + çalışan görevler + bekleyen anlatım dürtüsü); durdurmadan ÖNCE
+  başlamış yorum sonradan biterse söylenmez (`stopped_after`). Durdurma isteğini Anlama çekirdeği anlar
+  (`anlatim_kapat` / `sessizlik`) ve `soul/self_control.apply_change` buraya iletir — kelime kalıbı YOK.
+- `clear_leftovers()` — anlatım oturum ömürlü: açılışta önceki oturumdan kalan iş iptal (Dilim 0).
 - `prompt_line()` — bilinç bloğu için gerçek durum (Lucy açık anlatımı "kapattım" diyemesin).
+
+Bayrak `canlilik.v1` açık (ADR-044, Adım 3): "sürekli anlat" zamanlayıcı işi KURMAZ. `start()` kipi açar, Eray'ın
+ricasını `rapport`'a yazar (`anlatim` `artir`, o etkinlik boyunca) ve anlatım dürtüsünü besler. Ekran Durumu sürümü
+değiştikçe (`screen.state`) ve yeni sahne görüldükçe (`scene.observed`) dürtü birikir; ateşlenince (initiative tick ya
+da sahne anı) söz VoiceGate'ten geçer. Sabit aralık yoktur. Rica biterse (Eray başka işe geçti) kip de biter.
 """
 from __future__ import annotations
 
-import re
+import threading
 import time
 from typing import Any
 
-TITLE = "Video yorumu"
-_STATE: dict[str, Any] = {"jarvis": None, "stopped_at": 0.0, "interval_sec": 0}
+from core.jarvis_log import swallowed as _swallowed
 
-_STOP_RE = re.compile(
-    r"(?<![a-zçğıöşü])(anlatma(?:y[ıi]\s+(?:b[ıi]rak|kes|durdur|kapat))?|anlatmas[ıi]n|anlatm[ıi]yor|"
-    r"yorum(?:u|lar[ıi])?\s+(?:kes|durdur|b[ıi]rak|kapat|yapma)|yorumlama|yeter|sus(?:sana|un|ar\s+m[ıi]s[ıi]n)?|"
-    r"kes(?:\s+art[ıi]k)?|"
-    r"b[ıi]rak(?:\s+art[ıi]k)?|kapat\s+(?:anlat|yorum)\w*|dur\b|durdur)(?![a-zçğıöşü])", re.I)
-MAX_WORDS = 10
+TITLE = "Video yorumu"
+_STATE: dict[str, Any] = {"jarvis": None, "stopped_at": 0.0, "interval_sec": 0,
+                          "kip": "", "note": "", "started_at": 0.0, "origin": "", "anchor": "",
+                          # Kip kuşağı: her başlatma/durdurmada artar; üretimi başka kuşakta başlamış söz söylenmez.
+                          "gen": 0}
+_LOCK = threading.RLock()
+# kip → rapport davranışı (Eray'ın ricası bu davranışa yazılır; kip bu rica sürdükçe açıktır).
+_KIP_DAVRANIS = {"anlatim": "anlatim", "yorum": "yorum"}
 
 
 def bind(jarvis: Any) -> None:
@@ -37,7 +43,23 @@ def _j():
     return _STATE.get("jarvis")
 
 
-def active() -> bool:
+def live() -> bool:
+    """Bayrak `canlilik.v1`: anlatım dürtü motoruyla mı yürür?"""
+    from core.mind import initiative
+
+    return initiative.canlilik_acik()
+
+
+def _log(msg: str) -> None:
+    try:
+        from core.system_log import system_log
+
+        system_log("info", "narration", msg)
+    except ImportError:
+        _swallowed()
+
+
+def _legacy_active() -> bool:
     j = _j()
     if j is None:
         return False
@@ -50,31 +72,124 @@ def active() -> bool:
         return False
 
 
+def _kip() -> str:
+    """Açık kip ("anlatim" | "yorum" | ""). Eray istediyse kip onun ricası sürdükçe açıktır (başka işe geçti, gün
+    döndü → biter); Lucy kendisi açtıysa (rica yok) başladığı etkinlik sürdükçe."""
+    with _LOCK:
+        kip, origin, anchor = str(_STATE.get("kip") or ""), _STATE.get("origin"), str(_STATE.get("anchor") or "")
+    if not kip:
+        return ""
+    try:
+        from core.mind import rapport
+
+        if origin == "user":
+            alive = rapport.tilt(_KIP_DAVRANIS[kip]) > 0.0
+        else:
+            cur = str(rapport.situation().get("tur") or "")
+            alive = not (anchor and cur and cur not in ("lucy_ile", "boşta") and cur != anchor)
+    except (ImportError, KeyError, OSError, ValueError):
+        alive = True   # okunamadıysa kip kendiliğinden kapanmaz; durdurma yine garantili
+    if alive:
+        return kip
+    with _LOCK:
+        if _STATE.get("kip") == kip:
+            _STATE["kip"] = ""
+            _STATE["gen"] = int(_STATE.get("gen") or 0) + 1
+    _log(f"anlatım kipi bitti ({kip}): {'Eray ricası' if origin == 'user' else 'etkinlik'} sona erdi")
+    return ""
+
+
+def active() -> bool:
+    return bool(_kip()) or _legacy_active()
+
+
+def narrating() -> bool:
+    """Sürekli anlatım kipi (yalnız `anlatim`; birlikte izleme yorumu değil) açık mı?"""
+    return _kip() == "anlatim"
+
+
 def note_started(interval_sec: int) -> None:
     _STATE["interval_sec"] = int(interval_sec)
     _STATE["stopped_at"] = 0.0
 
 
-def stop(reason: str = "") -> dict:
-    """Garantili durdurma. Dönen: {"jobs": iptal edilen zamanlı iş, "tasks": durdurulan çalışan görev}."""
-    j = _j()
-    out = {"jobs": 0, "tasks": 0}
-    _STATE["stopped_at"] = time.time()
-    if j is None:
-        return out
+def start(narrate: bool, note: str = "", origin: str = "user") -> str:
+    """Bayrak açık: anlatım / birlikte izleme kipini aç (zamanlayıcı işi YOK). Araç sonucu metnini döndürür.
+    `origin`: "user" YALNIZ Eray'ın turunda (Eray istedi → ricası `rapport`'a yazılır); "self" Lucy'nin kendi kararı
+    (rica yazılmaz; kip başladığı etkinlik sürdükçe)."""
+    origin = "user" if origin == "user" else "self"
     try:
-        out["jobs"] = int(j.scheduler.cancel_matching(TITLE) or 0)
-        for t in j.tasks.list_tasks():
-            if (t.title or "").startswith(TITLE) and j.tasks.cancel(t.id):
-                out["tasks"] += 1
-    except (AttributeError, RuntimeError):
-        return out
-    try:
-        from core.system_log import system_log
+        from tools.video import start_listening
 
-        system_log("info", "narration", f"anlatım durduruldu ({reason or '-'}): {out}")
-    except ImportError:
-        return out
+        start_listening(origin=origin)   # tur 2 N2: "user" yalnız Eray'ın açık isteğinde
+    except (ImportError, RuntimeError, OSError):
+        _swallowed()
+    j = _j()
+    if j is not None:
+        try:
+            j.scheduler.cancel_matching(TITLE)   # eski yoldan kalan iş çiftlenmesin
+        except (AttributeError, RuntimeError):
+            _swallowed()
+    kip = "anlatim" if narrate else "yorum"
+    from core.mind import initiative, rapport
+
+    sit = rapport.situation()
+    anchor = str(sit.get("tur") or "")
+    if anchor in ("", "lucy_ile", "boşta"):
+        anchor = initiative.work_activity()
+    if origin == "user":
+        metin = ("Eray izlediğimizi sürekli anlatmamı istedi" if narrate
+                 else "Eray izlerken yorum yapmamı istedi")
+        # Rica izlenen etkinliğe çapalanır (tek bir videoya değil): Eray izlemeyi bırakıp başka işe geçince biter.
+        rapport.accept(_KIP_DAVRANIS[kip], "artir", metin, gecerlilik="bu_etkinlik",
+                       ayrinti=" ".join(str(note or "").split())[:160], current={"tur": sit.get("tur", ""), "medya": ""})
+    with _LOCK:
+        _STATE.update(kip=kip, note=" ".join(str(note or "").split())[:200], started_at=time.time(), stopped_at=0.0,
+                      interval_sec=0, origin=origin, anchor=anchor, gen=int(_STATE.get("gen") or 0) + 1)
+    if narrate:
+        initiative.feed_event("anlatim", "anlatim_istegi",
+                              reason="Eray sürekli anlatmamı istedi" if origin == "user" else "anlatmak istedim")
+    _log(f"anlatım kipi açıldı ({kip}, {'Eray istedi' if origin == 'user' else 'kendim açtım'})")
+    if narrate:
+        return ("Sürekli anlatım başladı (zamanlayıcı yok): ekranda yeni bir şey oldukça kısaca anlatacaksın; ilk "
+                "anlatım birkaç saniye içinde. Eray 'anlatma/bırak/yeter' derse sistem kendisi durdurur.")
+    return ("Birlikte izleme yorumları açık (zamanlayıcı yok): içinden geldikçe yorum yapacaksın. Eray "
+            "'yorum yapma/bırak/yeter' derse sistem kendisi durdurur.")
+
+
+def stop(reason: str = "") -> dict:
+    """Garantili durdurma. Dönen: {"jobs": iptal edilen zamanlı iş, "tasks": durdurulan çalışan görev,
+    "mode": kapatılan anlatım kipi (0/1)}."""
+    j = _j()
+    out = {"jobs": 0, "tasks": 0, "mode": 0}
+    _STATE["stopped_at"] = time.time()
+    with _LOCK:
+        kip, origin = str(_STATE.get("kip") or ""), _STATE.get("origin")
+        _STATE["kip"] = ""
+        _STATE["gen"] = int(_STATE.get("gen") or 0) + 1   # üretimi sürmekte olan söz artık söylenmez
+    if kip:
+        out["mode"] = 1
+        why = reason or "anlatım durduruldu"
+        try:
+            from core.mind import initiative, rapport
+
+            if origin == "user":
+                rapport.end(_KIP_DAVRANIS[kip], neden=why)
+            initiative.drop_urge("anlatim", why)
+            if kip == "yorum":
+                initiative.drop_urge("yorum", why)   # birlikte izleme yorumu: hazır yorum isteği de söner
+        except (ImportError, KeyError, OSError, ValueError):
+            _swallowed()
+    if j is not None:
+        try:
+            out["jobs"] = int(j.scheduler.cancel_matching(TITLE) or 0)
+            for t in j.tasks.list_tasks():
+                if (t.title or "").startswith(TITLE) and j.tasks.cancel(t.id):
+                    out["tasks"] += 1
+        except (AttributeError, RuntimeError):
+            return out
+    if j is not None or kip:
+        _log(f"anlatım durduruldu ({reason or '-'}): {out}")
     return out
 
 
@@ -84,22 +199,132 @@ def stopped_after(created_at: float | None) -> bool:
     return bool(at) and float(created_at or 0.0) <= at
 
 
-def is_stop_request(text: str) -> bool:
-    t = " ".join(str(text or "").replace("İ", "i").replace("I", "ı").casefold().split())
-    return bool(t) and len(t.split()) <= MAX_WORDS and bool(_STOP_RE.search(t))
+def clear_leftovers() -> int:
+    """Açılış temizliği: anlatım oturum ömürlüdür. Önceki oturumdan zamanlayıcıda kalan "Video yorumu" işleri iptal.
 
+    Kök neden (2026-11-19): 3b testinde kurulan 42 sn'lik iş SQLite'ta kalıcıydı; `_recover_missed` her açılışta
+    sürdürdü ve Lucy Eray yokken bile "hâlâ video yok" dedi.
+    """
+    j = _j()
+    if j is None:
+        return 0
+    # Açılış sınırı: zamanlayıcı bu temizlikten önceki birkaç saniyede kalıntı işi bir kez tetiklemiş olabilir;
+    # o yorumun sonucu söylenmez (`stopped_after`) ve görevi iptal edilir.
+    _STATE["stopped_at"] = time.time()
+    try:
+        n = int(j.scheduler.cancel_matching(TITLE) or 0)
+        for t in j.tasks.list_tasks():
+            if (t.title or "").startswith(TITLE) and t.status in ("running", "waiting_approval"):
+                j.tasks.cancel(t.id)
+    except (AttributeError, RuntimeError):
+        return 0
+    if n:
+        try:
+            from core.system_log import system_log
 
-def handle(text: str) -> dict | None:
-    """Anlatım açıkken kısa durdurma isteği → garantili durdur. Uygulandıysa sonuç, değilse None."""
-    if not is_stop_request(text) or not active():
-        return None
-    return stop(f"Eray: {str(text)[:40]}")
+            system_log("info", "narration", f"açılış: önceki oturumdan kalan {n} anlatım işi iptal edildi")
+        except ImportError:
+            pass
+    return n
 
 
 def prompt_line() -> str:
-    if not active():
+    kip = _kip()
+    if kip == "anlatim":
+        return ("- Anlatım kipi AÇIK (Eray sürekli anlatmanı istedi; ekranda yeni bir şey oldukça kısaca anlatırsın). "
+                "Eray bırakmanı isterse sistem durdurur; kapanmadan 'kapattım/sustum' deme.")
+    if kip == "yorum":
+        return ("- Birlikte izleme yorumları AÇIK (Eray izlerken yorum yapmanı istedi). Eray bırakmanı isterse sistem "
+                "durdurur; kapanmadan 'kapattım/sustum' deme.")
+    if not _legacy_active():
         return ""
     every = int(_STATE.get("interval_sec") or 0)
-    return (f"- Anlatım kipi AÇIK (her ~{every} sn'de bir kısa anlatım). Eray 'anlatma/bırak/yeter' derse sistem "
-            "durdurur; kapanmadan 'kapattım/sustum' deme." if every else
+    return (f"- Anlatım kipi AÇIK (her ~{every} sn'de bir kısa anlatım). Eray bırakmanı isterse sistem durdurur; "
+            "kapanmadan 'kapattım/sustum' deme." if every else
             "- Anlatım kipi AÇIK. Kapanmadan 'kapattım/sustum' deme.")
+
+
+# ---------------------------------------------------------------- bayrak açık: anlatım dürtüsü
+def _feed(scale: float, reason: str) -> None:
+    """Anlatım kipi açıkken ekrandaki yeni durum anlatım dürtüsünü besler; kapalıyken (durdurulduysa) BESLEMEZ."""
+    if not live() or not narrating():
+        return
+    from core.mind import initiative
+
+    initiative.feed_event("anlatim", "anlatim", scale=scale, reason=reason)
+
+
+def _on_screen_state(kind: str = "", version: int = 0, page_title: str = "", **_p) -> None:
+    """Ekran Durumu sürümü değişti (`screen.state`): anlatılacak yeni bir durum."""
+    _feed(1.0, f"ekran: {kind} {str(page_title or '')[:60]}".strip())
+
+
+def on_scene(scene: str = "", diff: float = 0.0, spike: bool = False, screen_version=None, self_window: bool = False,
+             **_p) -> bool:
+    """Yeni sahne görüldü (`scene.observed`): ne kadar değiştiyse dürtü o kadar birikir; ateşlenirse anlatır."""
+    if self_window or not str(scene or "").strip() or not live() or not narrating():
+        return False
+    _feed(min(1.0, max(float(diff or 0.0), 1.0 if spike else 0.0)), f"sahne: {str(scene)[:80]}")
+    return _attempt(screen_version)
+
+
+def tick() -> bool:
+    """initiative tick'i (bayrak açık): anlatım kipi açıksa dürtü ateşlenirse anlatır."""
+    if not live() or not narrating():
+        return False
+    return _attempt(None)
+
+
+def _attempt(screen_version) -> bool:
+    """Tek anlatım denemesi: VoiceGate (dürtü + zemin + tekrar + tazelik) → teslimden hemen önce durdurulmadı mı."""
+    from core import mind, watch_react
+
+    if not watch_react.has_handler():
+        return False
+    with _LOCK:
+        note, gen = str(_STATE.get("note") or ""), int(_STATE.get("gen") or 0)
+
+    def _produce(avoid: str) -> str:
+        try:
+            from tools.video import get_watch_context
+            from core.live_voice import generate_live_reaction
+
+            seen = get_watch_context()
+        except (ImportError, RuntimeError, OSError) as exc:
+            _log(f"anlatım bağlamı alınamadı: {type(exc).__name__}")
+            return ""
+        ctx = ("Eray senden izlediğiniz şeyi SÜREKLİ ANLATMANI istedi. Son anlatımından bu yana gerçekten NE "
+               "OLDUĞUNU kısaca anlat; yalnız gördüğün/duyduğun şeyi söyle, tahmin ya da uydurma yok. Ekrandaki kedi "
+               "kulaklı karakter senin kendi bedenin. Anlatacak yeni bir şey yoksa SADECE [SESSIZ] yaz.\n"
+               f"{seen}" + (f"\nAnlatım tarzı: {note}." if note else "") + (f" {avoid}." if avoid else ""))
+        return (generate_live_reaction(ctx, fallback="") or "").strip()
+
+    def _deliver(line: str) -> bool:
+        # Eray üretim sürerken durdurduysa / yeniden başlattıysa ya da kip bittiyse söz söylenmez (canlı test 3b).
+        with _LOCK:
+            same = int(_STATE.get("gen") or 0) == gen
+        if not same or not narrating():
+            return False
+        if not watch_react.deliver(line):
+            return False
+        try:
+            from tools.video import record_comment
+
+            record_comment(line)
+        except ImportError:
+            _swallowed()
+        return True
+
+    res = mind.say("narration", _produce, _deliver, screen_version=screen_version)
+    if res.spoken:
+        _log(f"anlattı: {res.text[:80]}")
+    return bool(res.spoken)
+
+
+try:
+    from core import bus as _bus
+
+    _bus.subscribe(_bus.SCREEN_STATE, _on_screen_state, module="narration")
+    _bus.subscribe(_bus.SCENE_OBSERVED, on_scene, module="narration")
+except ImportError:
+    _swallowed()

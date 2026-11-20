@@ -1,6 +1,6 @@
 @echo off
 cd /d "%~dp0"
-title Jarvis 3D
+title Lucy
 rem Lucy SISTEM Python 3.12 ile calisir (.venv eksik, kullanilmiyor). 'py -3.12' PATH degisse de dogru surumu bulur.
 set "PY=python"
 where py >nul 2>nul && set "PY=py -3.12"

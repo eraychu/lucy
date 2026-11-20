@@ -33,10 +33,16 @@ def main() -> int:
     check("brain.py küçüldü (< 1600 satır)", brain_lines < 1600, str(brain_lines))
     sizes = method_sizes(ROOT / "core/brain.py", "Jarvis")
     check("ask < 500 satır", sizes.get("ask", 9999) < 500, str(sizes.get("ask")))
-    check("istem kurulumu ayrı metot", "_build_context" in sizes)
+    # Task 0 (2026-11-20): istem kurulumu ContextMixin'de, arka plan ajanı + denetim AgentLoopMixin'de.
+    ctx_sizes = method_sizes(ROOT / "core/brain_context.py", "ContextMixin")
+    check("istem kurulumu ayrı metot (mixin'de)", "_build_context" in ctx_sizes and "_build_context" not in sizes
+          and hasattr(b.Jarvis, "_build_context"))
+    agent_sizes = method_sizes(ROOT / "core/brain_agent.py", "AgentLoopMixin")
+    check("arka plan ajanı + denetim mixin'de", {"run_background_task", "_verify_and_recover"} <= set(agent_sizes)
+          and hasattr(b.Jarvis, "run_background_task") and hasattr(b.Jarvis, "_verify_and_recover"))
     check("araç çalıştırıcı mixin'de", "_execute_tool_inner" not in sizes and hasattr(b.Jarvis, "_execute_tool_inner"))
     for name in ("BASE_SYSTEM_PROMPT", "BUILTIN_TOOL_DEFINITIONS", "AUTONOMOUS_TOOLS", "MAX_TOOL_CALLS",
-                 "_REPEAT_RE", "_SENTENCE_SPLIT_RE", "_is_action_tool", "_voice_short", "_parse_local_dt"):
+                 "_SENTENCE_SPLIT_RE", "_is_action_tool", "_voice_short", "_parse_local_dt"):
         check(f"geriye uyum: core.brain.{name}", hasattr(b, name))
 
     from core.turn.state import TurnState

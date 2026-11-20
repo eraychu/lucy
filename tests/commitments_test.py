@@ -29,30 +29,44 @@ def main():
     it = C.on_turn_done(goal, "Masaüstünde T-dosis yok; vücut geliştirme.txt mi demek istedin?", ["empty"],
                         lane="tool", now=t0)
     check(it and it["status"] == "netleştirme bekliyor", f"soru sordu → netleştirme bekliyor: {it}")
-    check(C.is_followup("vücut geliştirme txt dosyası, masaüstünde", now=t0 + 20), "kısa cevap işin devamı")
-    check(not C.is_followup("boşver gerek yok", now=t0 + 20), "vazgeçme devam sayılmaz")
-    check(not C.is_followup("x", now=t0 + C.FOLLOWUP_SEC + 5), "süre dolunca devam sayılmaz")
+    # ADR-043 A3c: Lucy'nin sorusu Bekleyen Sorular'a açılır; cevap olup olmadığını ANLAMA söyler (eskiden kısa olması
+    # ve vazgeçme kelime kalıbı yeterliydi). Ayrıntılı akış: tests/understanding_a3c_test.py.
+    from core.mind import pending as P
+    check(it.get("soru_id") and P.get(it["soru_id"]).kind == "netlestirme", "netleştirme sorusu Bekleyen Sorular'da")
 
+    import json as _json
+    import threading as _th
     from core.turn import plan_turn
+    from core.understanding.schema import parse
 
     C.reset_for_tests(str(TMP / "c2.json"))
+    P.reset_for_tests()
     import time as _t
     now = _t.time()
-    C.on_turn_done(goal, "Hangisi, vücutgeliştirme.txt mi?", ["empty"], lane="tool", now=now)
-    p = plan_turn("evet o, masaüstünde", route_info={"intent": None, "needs_tools": False, "query": ""},
+    it = C.on_turn_done(goal, "Hangisi, vücutgeliştirme.txt mi?", ["empty"], lane="tool", now=now)
+    a = parse(_json.dumps({"kime": "lucy", "anlam": "Eray hangi dosya olduğunu söylüyor", "guven": 0.9,
+                           "bekleyen_sorular": [{"soru_id": it["soru_id"], "ilgili": True, "eray_ne_diyor": "evet o, masaüstünde"}]},
+                          ensure_ascii=False))
+    ev = _th.Event()
+    ev.set()
+    p = plan_turn("evet o, masaüstünde", anlam_box={"ev": ev, "anlam": a},
                   route_fn=lambda m, h: (_ for _ in ()).throw(AssertionError("router yok")))
-    check(p.lane == "tool" and any("açık işin devamı" in n for n in p.notes), f"verilen sohbet rotası bile ezilir: {p}")
+    check(p.lane == "tool" and any("açık işin devamı" in n for n in p.notes), f"cevap işin devamı: {p}")
     check("siler misin" in p.route_info["query"] and "masaüstünde" in p.route_info["query"], "hedef korunur")
 
-    done = C.on_turn_done("x", "Sildim, geri dönüşüm kutusunda.", ["ok"], lane="tool", continuing=True, now=now + 30)
+    # Tur 7: devam turu asıl işin kimliğini plandan taşır (tur başında `begin`), sonuç tur kimliğiyle o işe yazılır.
+    check(p.capability.job_id == it["id"], f"devam planı işin kimliğini taşır: {p.capability}")
+    C.begin("evet o, masaüstünde", task_id="tur-devam", job_id=p.capability.job_id, now=now + 20)
+    done = C.on_turn_done("x", "Sildim, geri dönüşüm kutusunda.", ["ok"], task_id="tur-devam", now=now + 30)
     check(done["status"] == "yapıldı" and done["goal"] == goal[:160], "devam turunda AYNI iş güncellenir ve kapanır")
+    check(len(C._ITEMS) == 1, "devam turu yeni iş açmaz")
     check(C.pending(now + 31) is None, "açık iş kalmadı")
     line = C.prompt_line(now + 40)
     check("yapıldı" in line and "doğrulandı" in line, f"bilinç satırı: {line}")
 
     C.on_turn_done("Operayı kapat", "Opera kapanmadı, hâlâ açık.", ["unverified"], lane="tool", now=now + 50)
     check(C.pending(now + 51)["status"] == "başarısız", "başarısız iş unutulmaz")
-    C.note_user("boşver kalsın", now=now + 60)
+    C.cancel_latest(now=now + 60)   # Anlama `vazgec` değişikliği bunu çağırır (soul/self_control.apply_change)
     check(C.pending(now + 61) is None, "Eray vazgeçti → kapandı")
     check(C.on_turn_done("selam", "Selam!", [], lane="chat", now=now) is None, "sohbet turu iş açmaz")
 

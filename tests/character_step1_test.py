@@ -1,6 +1,7 @@
 """Karakter planı Adım 1 (docs/LUCY_KARAKTER_PLANI.md): karakter çekirdeği, kademeli kırgınlık,
 konuşma çeşitliliği, takılma izni. İlke: kod cümle üretmez, yalnız durum bildirir.
 """
+import contextlib
 import os
 import sys
 import tempfile
@@ -42,7 +43,54 @@ def test_persona_and_prompt():
     check("aynı \"\n            \"turda yumuşa" not in src and "çabuk yumuşa" not in src, "ruh hali satırı hızlı affetme istemez")
 
 
+@contextlib.contextmanager
+def _flag(on: bool):
+    """C3 Task 1: tur küslüğü yalnız bayrak kapalı yolda; açık yolda küslük kırgınlıktan doğar (`kus`)."""
+    from core.mind import urges
+
+    old = os.environ.get("JARVIS_CANLILIK_V1")
+    os.environ["JARVIS_CANLILIK_V1"] = "1" if on else "0"
+    urges.set_seed_for_tests("karakter-adim1")   # günlük kayma sabit: sonuç güne göre değişmesin
+    try:
+        yield
+    finally:
+        urges.set_seed_for_tests(None)
+        if old is None:
+            os.environ.pop("JARVIS_CANLILIK_V1", None)
+        else:
+            os.environ["JARVIS_CANLILIK_V1"] = old
+
+
 def test_staged_forgiveness():
+    with _flag(False):
+        _staged_forgiveness_turns()
+    with _flag(True):
+        _staged_forgiveness_kus()
+
+
+def _staged_forgiveness_kus():
+    """Bayrak açık: aynı kademeli barışma, tur yerine küslük düzeyiyle."""
+    mood = _fresh()
+    mood.on_user_message("sen aptalsın")
+    k0 = mood.kus_level()
+    check(mood.label() == "sulk" and k0 > 0, "hakaret küsme başlatır")
+    mood.on_user_message("canım benim")
+    check(mood.label() == "sulk", f"tatlı hitap küslüğü bitirmez: {mood.kus_level()}")
+    mood.on_user_message("pardon")
+    check(mood.label() == "sulk", "zayıf özür küslüğü bitirmez")
+    mood2 = _fresh()
+    mood2.on_user_message("sen aptalsın")
+    first = mood2.kus_level()
+    sincere = "özür dilerim haklısın canım, kırmak istemedim"
+    mood2.on_user_message(sincere)
+    k1 = mood2.kus_level()
+    check(0 < k1 < first and mood2.label() == "sulk", f"ilk samimi özür yalnız yumuşatır: {first} -> {k1}")
+    check("Onarım aşaman" in mood2.prompt_line(), "aşama istemde durum olarak girer")
+    mood2.on_user_message(sincere)
+    check(mood2.label() != "sulk", f"ikinci samimi adımda (öfke inmişken) barışır: {mood2.kus_level()}")
+
+
+def _staged_forgiveness_turns():
     mood = _fresh()
     d = mood.on_user_message("sen aptalsın")
     first = d["sulk_turns"]
@@ -63,6 +111,18 @@ def test_staged_forgiveness():
 
 
 def test_repeat_offense():
+    with _flag(False):
+        _repeat_offense_turns()
+    with _flag(True):
+        mood = _fresh()
+        mood.on_user_message("sen aptalsın")
+        mood.set_axes(anger=0.0, hurt=0.0)
+        second = mood.on_user_message("aptal mısın")
+        check(second.get("repeat_offense", 0) >= 1, "bayrak açık: tekrar sayısı tutulur")
+        check("ilk değil" in mood.prompt_line(), "bayrak açık: tekrar istemde durum olarak girer")
+
+
+def _repeat_offense_turns():
     mood = _fresh()
     first = mood.on_user_message("sen aptalsın")["sulk_turns"]
     mood.set_axes(anger=0.0, hurt=0.0)

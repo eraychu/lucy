@@ -15,17 +15,17 @@ Dönüş metni modelin dürüst konuşması içindir: "KAPANDI (doğrulandı)" /
 from __future__ import annotations
 
 import os
-import re
 import subprocess
 import sys
 import time
+
+from tools.window_state import OWN_TITLE_RE  # Lucy'nin kendi pencereleri: tek kaynak (Dilim 0)
 
 PROTECTED_PROCS = {
     "explorer.exe", "svchost.exe", "csrss.exe", "winlogon.exe", "dwm.exe", "lsass.exe", "services.exe",
     "smss.exe", "wininit.exe", "system", "taskmgr.exe", "searchhost.exe", "startmenuexperiencehost.exe",
     "shellexperiencehost.exe", "textinputhost.exe", "sihost.exe", "ctfmon.exe",
 }
-OWN_TITLE_RE = re.compile(r"jarvis 3d|jarvis vrm|^lucy$", re.I)
 VERIFY_SEC = 3.0
 _WM_CLOSE = 0x0010
 

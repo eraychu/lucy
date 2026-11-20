@@ -1,6 +1,13 @@
 # 🗺️ Lucy Modül Keşif Haritası
 
-> Son güncelleme: 2026-11-18 (Beden bölümü `body/*`'a göre düzeltildi; eksik modüller eklendi)
+> Son güncelleme: 2026-11-20 (3. adım, ADR-048: dürtü motoru `urges`, irade `will`, özel iç ses `private_voice`,
+> `canlilik.v1`, `ic_dunya:`, irade etiketleri temizliği, kıskançlık dürtüsü, zamanlayıcısız anlatım, sağlayıcı yedeği;
+> kilitli çekirdek ayrıştırması: `brain_context`, `brain_agent`, `turn_control`, `bg_events`, `console_io`; silinen
+> `core/fast_reflex.py`. Önceki: hata döngüsü: görev defteri kimlik/durumları, `core/turn/interruption.py`,
+> `core/turn/speech.py`, `core/turn/tool_guard.py`, konsol onayı; silinen `mind/command_patterns.py`; ADR-049.
+> Önceki: Claude beyni satırları: sağlayıcı, `llm.brain`, rol profilleri, görme, ölçüm; ADR-047.
+> Önceki: Altyapı'ya anayasa belgeleri satırı eklendi, ADR-046. Önceki: 2026-11-18 Beden bölümü
+> `body/*`'a göre düzeltildi; eksik modüller eklendi)
 > Durum/hedef için `docs/ARCHITECTURE.md`; ★ planlı bileşenler burada yer almaz (henüz dosyaları yok).
 > "X özelliğini değiştirmek veya eklemek için doğrudan şu dosyaya git."
 
@@ -11,9 +18,10 @@
 | Lucy'nin konuşma tonu / kişiliği / kimliği | `soul/persona.py` → `config/persona.yaml` |
 | Duygu tetikleyicileri (övgü/hakaret/özür algılama) | `soul/mood.py` (tetikleyici regex'leri) |
 | Bağ aşamaları (new→friend→close→partner) | `soul/mood.py` (bond_stages) |
-| Kıskançlık / AI penceresi algılama | `soul/jealousy_guard.py` |
+| Kıskançlık / AI penceresi algılama (bayrak açık: yeni rakip `kiskanclik` dürtüsünü `yakınlık × yenilik` besler, hazır cümle yok, tarama döngüsü yok; `speech_hint` modele durum verir) | `soul/jealousy_guard.py` (`note_rivals`, `speech_hint`); olay `screen.rival_ai` ← `perception/screen_state.update`; abonelik `core/mind/initiative._on_rival_ai` |
+| Küslüğün bitişi (bayrak açık: cevap saymaz; gönül alma ya da kırgınlık tabanı `HURT_HIGH` altına inince) + konuşma yorgunluğu (`LUCY_SPOKE`) | `soul/mood.py` (`_grievance_floor`, `note_spoken`) |
 | Barışma aşamaları (cold_break→softening→peace) | `soul/repair_loop.py` |
-| Kullanıcı kuralı ("sus", "konuşma") | `soul/self_control.py` |
+| Kullanıcı kuralının UYGULANMASI (anlamı `core/understanding`'den gelir; kelime kalıbı yok — ADR-043) | `soul/self_control.py` (`apply_change`) |
 | Veto / trip atma mekaniği | `soul/veto_gate.py` |
 | Güvenlik kill switch | `soul/safety_shield.py` |
 | **API erişim kapısı: Origin/Host (CSRF, WS ele geçirme, DNS rebinding) + LAN token** | `core/api_auth.py` + `server._guard_reason` |
@@ -21,6 +29,9 @@
 | Yaşam döngüsü: tek kapanış yolu + beyin süpervizörü + durum | `core/lifecycle.py` |
 | **Uçtan uca gecikme (konuşma sonu → ilk ses), p50/p95** | `core/latency.py` (+ `listener.listen_once`, `speaker._play_wav_bytes`, `brain.ask`) |
 | Prompt sırası + dinamik bağlam bütçesi | `core/brain.py` (`_fit_budget`, `_sanitize_history`, `_ask_impl` mesaj dizilimi) |
+| Beynin tur başı bağlamı (saat, persona, bellek, bilinç; `DIRECTIVE_INSTRUCTION`) | `core/brain_context.py` (`ContextMixin._build_context`, `_now_context`) |
+| Arka plan görevi ajan döngüsü + doğrulama/kurtarma, eylem aracı mı | `core/brain_agent.py` (`AgentLoopMixin.run_background_task`, `_verify_and_recover`, `_is_action_tool`) |
+| DSML sızıntısı temizliği | `core/brain_util.py` (`_clean_dsml_leak`) |
 | LLM zaman aşımları (amaç başına, akış ilk parça) + akış usage | `core/llm_gateway.py` (`PURPOSE_TIMEOUT`, `_stream_timeout`) |
 | Beyin yardımcıları: bağlam bütçesi, prompt sürümü (`prompt_v`), güvenli araç argümanı | `core/brain_prompt.py` |
 | Bellek geri çağırma (Türkçe kök `stem_tr`, arka plan embedding senkronu, devam sorusu bağlamı) | `memory/retrieval.py` |
@@ -40,13 +51,43 @@
 
 | Değiştirilecek / Eklenecek | Dosya |
 |:---|:---|
-| Kendi kendine konuşma (iç ses) sıklığı | `core/inner_monologue.py` |
-| İnisiyatif / otonom davranış kararları | `core/mind/initiative.py` |
+| Kendi kendine konuşma (iç ses): bayrak açıkken "düşün" (`think`, `consider`, `_wants_to_think`) ile "söyle" (`_speak_live`) ayrı; iç sesin `[istek:]` etiketi | `core/inner_monologue.py` |
+| İnisiyatif / otonom davranış kararları (tick'in tek otoritesi; alıcılık `receptivity`, olay girişleri `feed_event`/`drop_urge`/`note_spoken`/`floor_input`, zemin talebi `claim_floor`/`floor_still_mine`/`release_floor`, öneri `_propose`) | `core/mind/initiative.py` |
+| **Dürtü motoru + konuşma zemini** (kanal düzeyi, sönme, olasılıklı ateşleme, zemin `eray`/`lucy`/`bos` + canlılık, atomik talep) — ADR-048 | `core/mind/urges.py` (`feed`, `level`, `should_fire`, `discharge`, `floor_set`, `floor_note_turn`, `floor_state`, `floor_blocks`, `try_claim`, `claim_valid`, `release_claim`, `params`, `snapshot`) |
+| Dürtü hızları, besleme miktarları, alıcılık çarpanları, özel ses / irade sönme süreleri (TEK yer; günlük kayma; huy ayarı değil) | `config/persona.yaml` → `ic_dunya:` (okuyucu `soul/persona.ic_dunya()` → `urges.params()`) |
+| Canlılık bayrağı `canlilik.v1` (varsayılan açık; ortam `JARVIS_CANLILIK_V1=0` eski yol) | `core/config.py` → `core/mind/initiative.canlilik_acik()` |
+| **Lucy'nin istekleri / irade** (istek → öneri → ret → müzakere → ukde; K1 ret uzakta da bağlar; K2 teklif söz olur) — ADR-048 | `core/mind/will.py` (`desire`, `propose`, `on_answer`, `choose_stance`, `decay`, `open_items`, `grudges`, `next_proposal`, `may_pursue`, `note_reply`, `desire_from_tags`, `handle_understanding`, `prompt_line`) → `data/will.json` |
+| Lucy'nin kişiliğindeki irade tarifi (dört tavır, etiket kuralı) | `config/persona.yaml` → `irade:` ("### 8. İraden"; yalnız `canlilik.v1` açıkken `identity`'deki `{irade}` yerine girer, `soul/persona.identity`) |
+| Öneriye Eray'ın cevabı (kanıtlı; şema v8 `oneri_cevabi`) | `core/understanding/schema.py` (`OneriCevabi`, `Anlam.proposal_answer`, `ONERI_MIN_CONF`); uygulayan `mind/turn_control._apply_will` |
+| Lucy'nin teklif sözü (`rapport` söz kaydı) | `core/mind/rapport.py` (`promise`) |
+| İrade etiketlerini (`[tavir:]`, `[teklif:]`, `[istek:]`) konuşmadan / panelden / geçmişten ayırmak (ham metin yalnız `will.note_reply`) | `core/turn/speech.py` (`split_will_tags`, `_wrap_directives`), `core/mind/will.py` (`strip_tags`, `TAG_OPEN_RE`), `core/lucy_presence.parse_directives`, `voice/speaker.clean_text_for_speech`, `core/mind/repeat_guard.strip_tags` |
+| **Özel iç ses** (söylenmemiş düşünceler + ukdeler; bilinç satırları; doğal sönme) — ADR-048 | `core/mind/private_voice.py` (`note_thought`, `recent`, `strongest_unspoken`, `mark_spoken`, `prompt_lines`); bilinç `core/nervous_system/consciousness.py` |
 | **Lucy'nin kanıtlı etkinliği** (ne yapıyorum: odak / duraklatılan / arka plan), `activity.changed` olayı | `core/activity/__init__.py` (kapı), `core/activity/machine.py` (kurallar) |
 | Yeni etkinlik türü eklemek (okuma, araştırma, kodlama…) | `core/activity/registry.py` (`register_kind`) + kanıt besleyicisi `activity.start(...)` |
 | Video izleme kanıtı (ses + medya penceresi → `watching`) | `core/activity/feeders/media.py` (Omni döngüsü besler) |
 | **Eray burada mı / ne zamandır yok / döndü mü**, `presence.changed` | `core/presence/__init__.py` |
-| Onay sorusu + onay ayrıştırıcı (ret kazanır) | `mind/approval.py` |
+| **Anlama çekirdeği** (Eray'ın sözü + bağlam → sürümlü `Anlam`; kanıtlı onay `consent_for` + bağımsız denetçi `verify_consent`; geçit amacı `understand`) — ADR-043 | `core/understanding/` (`schema.py`, `context.py`, `__init__.py`) |
+| Sesli sözün kararı (cevap ver / yok say / geri bildirim / uyu / kapan / hızlı iş; görev sürerken sürdür / durdur / duraklat / devam / yeni istek) ve hızlı işin uygulanması — ADR-043 A3a | `core/understanding/turn.py` (`decide_turn`, `decide_interruption`, `run_quick`) |
+| **Yetenek kataloğu** (aile → şerit + araçlar + ipucu; çekirdek araç kümesinin tek kaynağı; `plan_for(anlam)`) — ADR-043 A3b | `core/understanding/capabilities.py` |
+| Turun şeridi (sohbet / araç / iş yönetimi) — tek otorite `TurnPlan`; anlam henüz yoksa spekülatif sohbet ve söylenmeden araç şeridine geçiş | `core/turn/pipeline.py` (`plan_turn`), `core/turn/lane.py` (`LaneGate`) |
+| Lucy'nin açık soruları (onay, netleştirme) — tek otorite | `core/mind/pending.py` |
+| Eray'ın davranış ricaları + Lucy'nin Eray hakkındaki izlenimleri (ADR-044; huy ayarı yok) | `core/mind/rapport.py` (`accept`, `release`, `reset`, `tilt`, `prompt_line`, `note_impression`) |
+| **Ekranda şu an ne var** (ön plan, iki monitör, sayfa türü, medya durumu + kanıt, görülen sahne; sürüm; `screen.state` olayı) — ADR-043 A4 | `perception/screen_state.py` (yazar: `perception/omni_watch._update_screen`) |
+| Değişimde net görme (medya penceresine bakış → görülen sahne) | `perception/screen_vision.py` |
+| Bayat kendiliğinden sözü atmak (tazelik bekçisi) | `core/mind/voice_gate.say(screen_version=…)` |
+| Eray'ın Lucy'ye tutumunu duyguya işlemek (hakaret, özür, sevgi…; anlamdan `tutum`, tek kapı `soul/affect.appraise`) — ADR-043 A3c | `mind/turn_control._apply_feelings` → `soul/affect` → `soul/mood.on_user_message(signals=…)` |
+| Anlama kapısı (sözü anlamaya başlatma, araya giren sözü anlama, görevi durdurma, "hangi iş?" sorusu, öz-denetim uygulama) — `dialog_loop`'tan ayrıştırıldı (ADR-048 Task 0a) | `mind/turn_control.py` (`_start_understanding`, `_understand_interruption`, `_take_understanding`, `_text_turn_control`, `_apply_self_control`, `_stop_task`, `_ask_clarification`, `_after_stop`) |
+| Görev defteri (iş otoritesi, ADR-049): iş tur başında kalıcı kimlik alır ("is7"; `çalışıyor`), sonuç tur kimliğiyle yalnız o işe; netleştirme cevabı = aynı işin devamı (kimlik planda); vazgeçme yalnız kimlikle, belirsizse tek "hangi iş?" sorusu. Durumlar: `çalışıyor` · `netleştirme bekliyor` · `açık` · `başarısız` · `durduruldu` · `yapıldı` · `vazgeçildi` (`docs/LUCY_STATE_CONTRACT.md` §7) | `core/mind/commitments.py` (`begin`, `stop`, `running_id`, `on_turn_done`, `open_jobs`, `followup_for`, `vazgec_targets`, `cancel`, `cancel_latest`, `ask`, `settle_answers`) → `data/commitments.json` |
+| Kalemin tura ve iş parçacığına sahipliği (yalnız sahibi açar/kapatır; arka plan / zamanlayıcı / kurtarma turu kalem açmaz), paralel araç havuzuna tur kimliği, iptal durumu, critic reddi → `başarısız` | `core/turn/lane.py` (`begin_turn`, `turn_task`, `start_agent_audit`, `end_turn`, `pooled`, `cancel_set`, `turn_plan`) |
+| Araya giren sözün değişikliklerini uygulamak (vazgeç kimliği, aynı sözün 20 sn içinde tekrarında çift uygulama yok) + "Lucy şu an ne yapıyor" (`lucy_su_an`, süren işin kimliğiyle) — ses ve yazılı tek yol | `core/turn/interruption.py` (`APPLIED`, `change_key`, `apply_changes`, `doing_now`); çağıran `mind/turn_control._understand_interruption(worker=…)` |
+| Cevabı cümle cümle seslendirmek (söylenenleri döndürür), kesilen turda duyulmuş cevabı geçmişe yazmak, cevabı belleğe işlemek | `core/turn/speech.py` (`_emit_sentences`, `heard_reply`, `remember_reply`; `core/brain.py` yeniden dışa verir) |
+| Araç onay kanalı (kanal yoksa ret; onaylar sırayla; iptal / kill switch sonrası geç "evet" ret) + tur/görev başına güvenilmeyen içerik kutusu (arka plan görevi ve zamanlayıcı işi devralır) | `core/turn/tool_guard.py` (`approval_channel`, `begin_turn`, `task_scope`, `task_scoped`); kill nesli `soul/safety_shield.kill_generation`; bayrak taşıma `core/brain_exec._taint_kw`, `core/tasks.py`, `core/scheduler.py` (`scheduled_job_flags`) |
+| Konsol onayı ve çıkış (yazılı mod tek okuyucu; EOF/Ctrl+C → işi durdur, reddet, çık) | `mind/console_io.py` (`_console_answer`, `_console_approval`, `_queued_approval`, `_refuse_pending`, `_interrupt_running`, `_console_exit`) |
+| ~~Yazılı mod araya girme kelime kalıpları~~ — **silindi** (2026-11-20 tur 7; `mind/command_patterns.py`, ADR-043) | yerine `mind/turn_control._understand_interruption` |
+| Belleğin tamamını silmek (R4, her zaman onaylı) | `forget_all_memory` aracı → `core/brain_exec.forget_all_memory_tool` → `memory/retention.forget_everything` |
+| Onay konuşması (insan diliyle soru, açıklama, kanıtla izin; kelime ayrıştırıcısı YOK) | `mind/approval.py` (`converse`, `describe`, `why`, `ApprovalResult`, `_approval_followup`) |
+| Davranış değişikliğini uygulama (sessizlik, duruş, anlatımı kapat…) | `soul/self_control.apply_change` |
+| Anlama ölçümü (gerçek Eray cümleleri; yanlış izin = 0 kapısı; `--model claude-sonnet-5-5` ile model seçimi, ADR-047) | `tools/understand_eval.py` + derlem `tools/understand_cases.py` |
 | Uygulama/pencere kapatma (onaysız R1 + doğrulama) | `tools/close_app.py` |
 | Araç sonucu ok/hata/ret/engel sınıflandırması | `core/tool_result.py` |
 | Gizli bilgi kalıpları (pano süzgeci + tarayıcı tek kaynak) | `core/secret_filter.py` |
@@ -56,12 +97,13 @@
 | Onaysız kod üretme bayrağı (G-SEC b) | `core/worker_agent.py` `synthesis_enabled` (`agents.code_synthesis`) |
 | Duyguya bağlı jest seçimi (LLM [anim] süzgeci) | `core/mind/gesture.py` |
 | Cümle tekrar etme hassasiyeti | `core/mind/repeat_guard.py` |
-| Konuşma izni (ne zaman susar) | `core/mind/voice_gate.py` |
+| Konuşma izni (ne zaman susar; bayrak açık: zemin talebi → üretim → zemin hâlâ Lucy'de mi → teslim) | `core/mind/voice_gate.py` (`say`, `_say_claimed`, `_outcome`) |
 | "Yaptım" diyebilme (eylem doğrulama) | `core/mind/action_ledger.py` |
 | Jest seçimi (el sallama, eğilme, dans...) | `core/mind/gesture.py` |
 | Poke/headpat/grab/drop tepkisi | `core/interaction_react.py` |
-| Birlikte izleme yorumları | `core/watch_react.py` |
-| Hızlı refleks (router/critic atlamalı) | `core/fast_reflex.py` |
+| Birlikte izleme yorumları (bayrak açık: `_react_live`, kota/tavır sırası yok, `yorum` dürtüsü; kapalı: `_react_legacy`) | `core/watch_react.py` |
+| ~~Hızlı refleks~~ — **silindi** (2026-11-20, ADR-048; ölü yol) | güvenli uygulama listesi `core/understanding/turn._SAFE_APPS`, hızlı iş `run_quick` |
+| Görev ilerleme sesi (bayrak açık: kilometre taşı olaydır, `speak_gap_sec` yok) | `core/task_engine/voice.py` |
 | Sohbet turu yönetimi (şerit, barge-in) | `core/turn/pipeline.py` |
 | Intent sınıflandırma (chat/vision/web/computer) | `core/router.py` |
 | Sohbet hızlı şerit (LLM'siz sınıflandırma) | `core/fast_lane.py` |
@@ -83,12 +125,16 @@
 | Lucy pencerelerini ekran yakalamadan dışlama | `body/pet_windows.py` (`exclude_from_capture`) |
 | Ekran değişim algılama (Omni kapalıyken) | `core/screen_watcher.py` |
 | Pano (clipboard) izleme | **KALDIRILDI** (2026-11-19, Eray kararı; ekran algısı yeterli). `clipboard_history` tablosu saklama süresiyle silinir |
-| Anlatım otoritesi (sürekli anlatım açık mı / garantili durdurma) | `core/narration.py` |
+| Anlatım otoritesi (sürekli anlatım açık mı / garantili durdurma / açılışta kalıntı temizliği / "anlatmam" sözünü uygulama; bayrak açık: zamanlayıcısız oturum kipi `anlatim`/`yorum` + rica + `anlatim` dürtüsü, kuşak sayacı `gen`) | `core/narration.py` (`start`, `stop`, `active`, `on_scene`, `tick`, `prompt_line`) |
+| Arka plan bildirim kapısı (Eray yokken susma, bayat izleme yorumunu atma) + tek konuşma kapısı `_say` | `mind/bg_events.py` (`_drain_bg_events`, `_watch_note_stale`, `_say`, `_speak_worker_notes`) |
+| Lucy'nin kendi pencereleri (başlık kuralı, tek kaynak) | `tools/window_state.py` (`OWN_TITLE_RE`, `is_own_title`) |
+| Kaçak döngü sigortası (amaç başına dakikalık çağrı sınırı; bütçe tavanı değil) | `core/llm_gateway.py` (`fuse_check`, ayar `llm.runaway_per_min`) |
+| Görme çağrılarının ölçümü (süre, token, maliyet) | `tools/vision.py` (`_metered_post`) |
 | Geri dönüşüm kutusundan geri getirme (R1, doğrulamalı) | `tools/local.py` `restore_file` |
 | Ses algılama / mikrofon / STT | `voice/listener.py` |
 | Seslendirme / TTS | `voice/speaker.py` |
 | Telefon STT | `voice/phone_stt.py` |
-| Canlı tepki ses üretimi | `core/live_voice.py` |
+| Canlı tepki ses üretimi (havuzsuz: her tepki o anda modelden; hazır ünlem / kelime sınırı yok) | `core/live_voice.py` (`generate_live_reaction`) |
 | Video/medya oynatma algılama | `tools/video.py` |
 | Sistem sesi algılama | `tools/video_audio.py` |
 | Aktif pencere takibi | `tools/window_state.py` |
@@ -127,10 +173,12 @@
 | Tarayıcı kontrolü | `tools/browser.py` |
 | Yerel işlemler (medya, uygulama) | `tools/local.py` |
 | Web arama / fetch | `tools/web.py` |
-| Görüntü analizi / ekran okuma | `tools/vision.py` |
+| Görüntü analizi / ekran okuma (Claude beyninde önce `vision` amacıyla Claude, sonra OpenRouter → Gemini → Groq; ADR-047) | `tools/vision.py` (`_analyze_with_claude`, `_send_vision_request`) |
 | Masaüstü ikon algılama | `tools/desktop_icons.py` |
 | Ses klonlama (Fish.AI) | `tools/fish_voice.py` |
-| YouTube kontrolü | `tools/youtube_fast.py` |
+| YouTube kontrolü | `tools/youtube_fast.py` (ESKİ: ilk sonucu körlemesine açar) |
+| **YouTube adayları** (kanal, süre, izlenme, yükleme tarihi; SEÇMEZ — Lucy anlamla seçer) — A2 | `tools/youtube_find.py` (araç `youtube_find`) |
+| **Lucy'nin sekmeleri** (takip, aynı sekmede açma, onaysız + doğrulanmış kapatma; yalnız aktif sekmeye kısayol) — A2 | `tools/browser_tabs.py` (araç `browser_tab`) |
 | MCP araç yöneticisi | `tools/mcp_manager.py` (**kullanılmıyor**; beyin `ComputerMCP`'yi doğrudan kullanır) |
 | Bilgisayar kontrolü MCP sunucusu (tıklama/klavye/pencere) | harici üçüncü taraf repo `C:\Users\Eraychu\open-code-computer-use-win` (yol: `tools/computer.py`) |
 | Araç şemaları / dağıtım / izin listeleri | `core/brain_tools.py`, `core/brain_exec.py`, `core/brain_policy.py`, `core/tool_policy.py` |
@@ -138,7 +186,7 @@
 | Araç kaydı (ToolSpec: şema, alan, risk, işleyici) — yeni yetenek = bir kayıt | `core/tool_registry.py` |
 | Çok amaçlı ajan planı: yetenek kataloğu, `yetenek_ac`, `ise_gec`, risk sınıfları, CU-1…CU-7 (**planlı**; ADR-040) | katalog `core/tool_policy.py`; yeni araçlar **planlı**: `tools/apps.py` (`open_app`, CU-1d), `tools/windows_ctl.py` (`window_manage`, CU-1e) |
 | Araç sonucu denetimi (gözlemci / critic / kurtarma) | `core/agents/observer.py`, `core/agents/critic.py`, `core/agents/recovery.py` |
-| LLM'in yazıp çalıştırdığı betikler (**doğrulanmamış; G-SEC açık çelişki**, ADR-013) | `core/tool_synthesizer.py` → `tools/generated/` (STAGING adayı) |
+| LLM'in yazıp çalıştırdığı betikler (**doğrulanmamış**; G-SEC açık çelişkisi `a3fdb79` ile bayrakla kapatıldı, ADR-013; hedef: 2. kırmızı çizgiyle STAGING/alt süreç, ADR-046) | `core/tool_synthesizer.py` → `tools/generated/` (STAGING adayı) |
 
 ## Altyapı
 
@@ -146,7 +194,11 @@
 |:---|:---|
 | Tüm olay haberleşmesi | `core/nervous_system/event_bus.py` |
 | Tekil bilinç durumu (RAM) | `core/nervous_system/consciousness.py` |
-| LLM ağ geçidi | `core/llm_gateway.py` |
+| LLM ağ geçidi (amaç başına rol zinciri, `brain()`, `any_keys()`, `build_chain`) | `core/llm_gateway.py` |
+| Sağlayıcı yedeği: 402/bakiye hatası uzun soğuma + tek uyarı, soğumadaki sağlayıcıyı sona alma, OpenRouter akıl yürütme kapalı (hızlı amaçlar), Groq `gpt-oss` `reasoning_effort=low` (ADR-048 eki) | `core/llm_gateway.py` (`_is_billing`, `_penalize`, `_healthy_first`, `_prepare`); model adından sağlayıcı `core/model_policy.infer_provider` |
+| Claude sağlayıcısı: OpenAI biçimi ↔ Messages API, rol profilleri, önbellek, düşünme blokları, ret yedeği, akış (**hazır, kapalı; canlıda denenmedi**, ADR-047) | `core/llm/providers/anthropic_provider.py` |
+| Beyin seçimi `llm.brain` (`deepseek` varsayılan / `claude`; ortam `JARVIS_LLM_BRAIN`; ADR-047) | `core/config.py` (ayar) → `core/llm_gateway.brain()` |
+| Rol → model zinciri, Claude profilleri (model/thinking/effort), fiyatlar | `core/model_policy.py` (`anthropic_profile`) + `config/agents.json` (`purposes`, `anthropic_profiles`, `pricing`) |
 | Ayar katmanı | `core/config.py` |
 | Durum şeması / migration | `core/state_schema.py` |
 | İzin / mod yönetimi | `core/state_manager.py` |
@@ -165,7 +217,8 @@
 | Tıklama/sürükleme olayları, tutma/dürtme yoklaması, imleç takibi | `body/touch.py` |
 | Yürüme pompası, bırakma fiziği, inisiyatif gezinmesi | `body/locomotion.py` |
 | Pencere kenarına/üstüne oturma, takip, kalkma | `body/ledge.py` |
-| **Sesli/yazılı sohbet döngüsü** (`run_voice_mode`, `run_text_mode`, arka plan olayları, cevap bekleme) | `mind/dialog_loop.py` |
+| **Sesli/yazılı sohbet döngüsü** (`run_voice_mode`, `run_text_mode`, cevap bekleme, zemin girişleri `set_floor`/`set_chat_hold(floor=…)`; anlama kapısı `mind/turn_control.py`, arka plan olayları `mind/bg_events.py`, konsol `mind/console_io.py`) | `mind/dialog_loop.py` |
 | Başlatıcı (masaüstü penceresi) | `run_jarvis3d.py` |
 | HTTP/WS sunucu | `server.py` |
 | Frontend-backend köprüsü | `jarvis_bridge.py` |
+| Anayasa direktifi ve adım tasarımları/planları (ADR-046) | `docs/LUCY_VISION.md` Ek D, `docs/superpowers/specs/`, `docs/superpowers/plans/` |

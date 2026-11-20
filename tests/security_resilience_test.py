@@ -114,7 +114,9 @@ def test_approval_gate() -> None:
     check("Başlangıç klasörüne yazım onay ister",
           need("write_file", {"path": r"C:\Users\E\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\a.txt"}))
     check("model kod sentezi (start_background_task) onay ister", need("start_background_task", {"task": "x"}))
-    x._turn_untrusted = True
+    from core.turn import provenance   # Adım 4: kirli tur iş parçacığının köken kutusu (eski `_turn_untrusted`)
+    provenance.begin_turn(None)
+    provenance.note_content("web_search", "")
     check("web/ekran okunduktan sonra dosya yazımı onay ister", need("write_file", {"path": "Desktop/not.txt"}))
     check("…zamanlanmış iş de onay ister", need("schedule_job", {"text": "x"}))
     check("…ama okuma araçları serbest", not need("read_file", {"path": "Desktop/not.txt"}))

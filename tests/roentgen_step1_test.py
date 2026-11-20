@@ -45,7 +45,9 @@ def test_mood_lexicon():
 
         fresh()
         hit = mood.on_user_message("sen aptalsın")
-        check(hit["sulk_turns"] > 0, "gerçek hakaret ('aptalsın') hâlâ eşleşmeli (ek serbest)")
+        # C3 Task 1: bayrak açık yolda küslük tur değil, kırgınlıktan doğan `kus` düzeyidir.
+        sulked = hit["sulk_turns"] > 0 or float((hit.get("kus") or {}).get("duzey") or 0.0) > 0.0
+        check(hit["last_trigger"] == "insult" and sulked, "gerçek hakaret ('aptalsın') hâlâ eşleşmeli (ek serbest)")
 
         fresh()
         before = mood.on_user_message("selam")
@@ -117,7 +119,7 @@ class _Speaker:
 
 
 def test_say_defers():
-    from mind import dialog_loop as dl
+    from mind import bg_events as dl   # Task 0: _say + erteleme kuyruğu dialog_loop'tan ayrıştı
 
     dl._DEFERRED_SPEECH.clear()
     check(dl._say(_Speaker(True), "merhaba", "test") is True and not dl._DEFERRED_SPEECH, "söylenince ertelenmez")
@@ -126,7 +128,9 @@ def test_say_defers():
     check(dl._say(_Speaker(False), "   ", "boş") is False and len(dl._DEFERRED_SPEECH) == 1, "boş metin ertelenmez")
     dl._DEFERRED_SPEECH.clear()
     src = (ROOT / "mind" / "dialog_loop.py").read_text(encoding="utf-8")
-    for where in ("canlı durum", "eylem onayı", "veto", "refleks", "uyanma", "cevap"):
+    # ADR-043 A3a (2026-11-19): kelimeyle tetiklenen "eylem onayı" (beden komutu), "veto" ve "refleks" yolları kaldırıldı;
+    # yerlerini Anlama kararlı "hızlı iş" ve "devam" aldı — onlar da tek konuşma kapısından geçmeli.
+    for where in ("canlı durum", "hızlı iş", "devam", "uyanma", "cevap"):
         check(f'"{where}")' in src, f"{where} yolu _say kapısından geçmeli")
 
 
@@ -137,7 +141,7 @@ def test_brain_reply_paths():
     src = (ROOT / "core" / "brain.py").read_text(encoding="utf-8")
     check(src.count("answer = CANCEL_LINE") == 4 and '"Tamam, işlemi durdurdum."' not in src.replace(
         'CANCEL_LINE = "Tamam, işlemi durdurdum."', ""), "iptal cümlesi tek sabitten gelmeli")
-    check("if answer == CANCEL_LINE:" in src, "iptal cümlesi geçmişe yazılmamalı")
+    check("if answer == CANCEL_LINE" in src, "iptal cümlesi geçmişe yazılmamalı")
     stream = src[src.index("answer = self._stream_completion("):src.index("needs_tools = True\n")]
     check("_after_lucy_reply(answer)" in stream, "sohbet şeridi küslük sayacını işlemeli")
     check(brain.CANCEL_LINE == "Tamam, işlemi durdurdum.", "sabit")

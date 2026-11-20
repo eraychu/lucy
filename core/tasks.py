@@ -19,6 +19,8 @@ class TaskRecord:
     created_at: float = field(default_factory=time.time)
     finished_at: Optional[float] = None
     cancel_event: threading.Event = field(default_factory=threading.Event)
+    # Başlatan tur/işin yetkisi + dış içerik izi (`core/turn/provenance.handoff`; tur 13 R13-1, Adım 4). None → kökensiz.
+    provenance: Optional[dict] = None
 
 
 class BackgroundTaskManager:
@@ -30,12 +32,12 @@ class BackgroundTaskManager:
         self._notifications: "queue.Queue[dict]" = queue.Queue()
         self._approvals: "queue.Queue[tuple]" = queue.Queue()
 
-    def submit(self, prompt: str, title: str = "") -> TaskRecord:
+    def submit(self, prompt: str, title: str = "", provenance: Optional[dict] = None) -> TaskRecord:
         with self._lock:
             self._counter += 1
             tid = f"T{self._counter}"
             clean_title = (title or prompt).strip().replace("\n", " ")[:60]
-            rec = TaskRecord(id=tid, title=clean_title, prompt=prompt)
+            rec = TaskRecord(id=tid, title=clean_title, prompt=prompt, provenance=provenance)
             self._tasks[tid] = rec
 
         # Etkinlik kaydı (core/activity): kanıt = görevin GERÇEK durumu; biter bitmez kayıt da biter.
@@ -66,6 +68,7 @@ class BackgroundTaskManager:
                     cancel_event=rec.cancel_event,
                     on_status_update=_on_status,
                     on_approval=_on_approval,
+                    **({"provenance": rec.provenance} if rec.provenance is not None else {}),
                 )
                 if rec.cancel_event.is_set():
                     rec.status = "cancelled"

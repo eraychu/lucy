@@ -72,8 +72,10 @@ def test_builtin_wiring() -> None:
     with patch.object(watch_react, "maybe_react") as mr:
         bus.publish(bus.SCENE_OBSERVED, scene="kedi videosu", prev="", diff=0.3)
     check("olay: sahne -> watch_react", mr.call_count == 1 and mr.call_args[0][0] == "kedi videosu")
-    bus.publish(bus.CHAT_ACTIVE, hold_sec=5)
-    check("olay: sohbet kilidi -> watch_react", watch_react.is_chat_active())
+    # Sabit süreli sohbet kilidi eski yoldur (canlilik.v1 kapalı); açık yolda zemin (tests/initiative_urges_test.py).
+    with patch.dict(os.environ, {"JARVIS_CANLILIK_V1": "0"}):
+        bus.publish(bus.CHAT_ACTIVE, hold_sec=5)
+        check("olay: sohbet kilidi -> watch_react", watch_react.is_chat_active())
     with patch.object(inner_monologue, "note_user_activity") as nua:
         bus.publish(bus.USER_ACTIVITY, text="selam")
     check("olay: kullanıcı -> inner_monologue", nua.call_count == 1)
@@ -85,8 +87,11 @@ def test_builtin_wiring() -> None:
 
 
 def test_no_direct_calls() -> None:
-    brain = (ROOT / "core/brain.py").read_text(encoding="utf-8")
-    main = ((ROOT / "main.py").read_text(encoding="utf-8") + (ROOT / "mind/dialog_loop.py").read_text(encoding="utf-8"))
+    # Task 0: beyin ve döngü yardımcıları ayrıştırıldı; denetim ayrılan modülleri de kapsar.
+    brain = "".join((ROOT / p).read_text(encoding="utf-8")
+                    for p in ("core/brain.py", "core/brain_context.py", "core/brain_agent.py"))
+    main = "".join((ROOT / p).read_text(encoding="utf-8") for p in (
+        "main.py", "mind/dialog_loop.py", "mind/turn_control.py", "mind/bg_events.py", "mind/console_io.py"))
     video = (ROOT / "tools/video.py").read_text(encoding="utf-8")
     check("çağıran: brain iç sese doğrudan bağlı değil", "inner_monologue.note_user_activity()" not in brain)
     check("çağıran: main temas tepkisine doğrudan bağlı değil", "interaction_react.spawn_line(" not in main)

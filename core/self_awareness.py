@@ -161,6 +161,32 @@ def inspect_codebase():
     return _SESSION_CHANGES
 
 
+def _first_model(purpose: str, fallback: str) -> str:
+    """Etkin beynin (llm.brain) `purpose` için gerçekte ilk deneyeceği model (ağ geçidi `build_chain`: tek otorite).
+
+    Yalnız anahtarı olan çiftler sayılır: `build_chain` kullanılabilir çift yoksa ilk çifti döndürür (`chain[:1]`),
+    ama o yol gerçekte çalışmaz (ör. Claude beyni + Anthropic anahtarı yok → görme OpenRouter'dan, `tools/vision`).
+    Kullanılabilir çift yoksa `fallback` (gerçek yedek yolun modeli) — Lucy kendini yanlış modelle anlatmasın."""
+    try:
+        from core import llm_gateway
+
+        usable = [p for p in llm_gateway.build_chain(purpose) if llm_gateway.has_keys(p[0])]
+        return (usable[0][1] if usable else "") or fallback
+    except (ImportError, IndexError, KeyError, TypeError, ValueError):
+        return fallback
+
+
+def _chat_model_label() -> str:
+    """Sohbet modeli + beyin adı (ör. "deepseek-chat (beyin: deepseek)")."""
+    try:
+        from core import llm_gateway
+
+        brain = llm_gateway.brain()
+    except ImportError:
+        return DEEPSEEK_MODEL
+    return f"{_first_model('chat', DEEPSEEK_MODEL)} (beyin: {brain})"
+
+
 def get_runtime_summary(available_tools=None):
     manifest = load_manifest()
     version = manifest.get("version", "bilinmiyor")
@@ -170,7 +196,7 @@ def get_runtime_summary(available_tools=None):
         if t.get("name") and t.get("name") != "indicator"
     ]
     return (
-        f"[SİSTEM DURUMU: JARVIS v{version} | Chat: {DEEPSEEK_MODEL} | Vision: {OPENROUTER_VISION_MODEL} | "
+        f"[SİSTEM DURUMU: JARVIS v{version} | Chat: {_chat_model_label()} | Vision: {_first_model('vision', OPENROUTER_VISION_MODEL)} | "
         f"Aktif MCP Araçları: {len(tool_names)} | "
         f"Second Brain: {entities} varlık, {relations} bağlantı]"
     )
@@ -213,7 +239,7 @@ def format_self_awareness_context(query, available_tools=None):
     lines.extend([
         "[SÜRÜM VE YETENEK ENVANTERİ]",
         f"Kayıtlı Sürüm (manifest.json): v{manifest.get('version', '?')} (Tarih: {manifest.get('updated_at', '?')})",
-        f"Aktif Model: {DEEPSEEK_MODEL}",
+        f"Aktif Model: {_chat_model_label()}",
         f"Canlı Hafıza: {entities} varlık, {relations} bağlantı",
         f"Canlı Bağlı MCP Araçları ({len(tool_names)}): {', '.join(tool_names) if tool_names else 'Yok (yalnızca sohbet modu)'}",
     ])
@@ -282,7 +308,7 @@ def run_self_diagnosis() -> str:
         ("Güvenlik Kalkanı (Paket B)", "core.safety_shield"),
         ("Çok Adımlı Planlayıcı (Paket C)", "core.task_planner"),
         ("Piksel Değişim İzleyici", "core.screen_watcher"),
-        ("Canlı Ses Havuzu", "core.live_voice"),
+        ("Canlı Tepki Sesi", "core.live_voice"),
     ]
     for label, mod_name in modules:
         try:

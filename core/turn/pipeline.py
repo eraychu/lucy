@@ -10,6 +10,11 @@ kez plan çıkarılır ve tur boyunca değişmez:
 
 Router yalnız `fast_lane` emin olamadığında ("unknown"/"command") çağrılır ve
 bellek bağlamı onunla paralel hazırlanır.
+
+ADR-043 A3b: Eray'ın sözü anlam kutusuyla (`anlam_box`) gelirse şerit ANLAMDAN çıkar (yetenek kataloğu,
+`core/understanding/capabilities.plan_for`); `fast_lane`, router ve kelime kuralları çağrılmaz. Anlam henüz hazır
+değilse plan spekülatif sohbettir (`speculative`): beyin akışı başlatır, anlam araç derse aynı tur araç şeridine geçer
+(`core/turn/lane.LaneGate`). Kelime yolu yalnız anlam kutusu olmayan eski çağıranlar (Lucy'nin kendi metinleri) içindir.
 """
 from __future__ import annotations
 from core.jarvis_log import swallowed as _swallowed
@@ -40,6 +45,8 @@ class TurnPlan:
     secs: float
     memory_context: str = ""
     notes: tuple = field(default_factory=tuple)
+    speculative: bool = False     # A3b: anlam bekleniyor, tur sohbette akıyor
+    capability: object = None     # A3b: anlamdan çıkan yetenek planı (capabilities.Plan)
 
     @property
     def is_chat(self) -> bool:
@@ -69,6 +76,8 @@ def plan_turn(
     classify_fn: Callable | None = None,
     memory_fn: Callable | None = None,
     wants_job_management: Callable[[str], bool] | None = None,
+    anlam_box: dict | None = None,
+    anlam_wait: float = 0.0,
 ) -> TurnPlan:
     """Turun şeridini ve rotasını çıkar. Yan etkisi yok (durum yazmaz)."""
     t0 = time.monotonic()
@@ -91,15 +100,14 @@ def plan_turn(
 
     used_router = False
     notes: list[str] = []
+    # Lucy bir iş için netleştirme sorduysa Eray'ın cevabı o işin DEVAMIDIR (canlı test 3: "vücut geliştirme txt
+    # dosyası, masaüstünde" sohbet sanılıp iş unutulmuştu). A3c: bu artık ANLAMDAN (Bekleyen Sorular,
+    # `core/turn/lane.turn_plan`); eskiden kısa olması ve vazgeçme kalıbı yeterliydi.
     follow = None
-    if not (route_info and route_info.get("needs_tools")):
-        # Lucy bir iş için netleştirme sorduysa Eray'ın kısa cevabı sohbet değil, o işin DEVAMIDIR
-        # (canlı test 3: "vücut geliştirme txt dosyası, masaüstünde" sohbet sanıldı, iş unutuldu).
-        from core.mind import commitments
-
-        follow = commitments.is_followup(message)
     watch_q = None
-    if follow is None and not (route_info and route_info.get("needs_tools")):
+    speculative = False
+    capability = None
+    if follow is None and anlam_box is None and not (route_info and route_info.get("needs_tools")):
         # İzlerken "ne oluyor / anlat / devamlı anlat" sohbet değil: Lucy gerçekten bakmalı (canlı test 3: GTA
         # videosunda yalnız başlığı bilip sahne uydurdu).
         from core.activity.feeders import media as _media
@@ -124,6 +132,30 @@ def plan_turn(
     elif route_info is not None:
         classified = "given"
         memory = _memory()
+    elif anlam_box is not None:
+        ev = anlam_box["ev"]
+        if not ev.is_set() and anlam_wait > 0:
+            ev.wait(anlam_wait)
+        memory = _memory()
+        if ev.is_set():
+            from core.turn.lane import turn_plan
+
+            capability = turn_plan(anlam_box.get("anlam"))
+            if capability is None:
+                classified = "anlam_yok"
+                route_info = _chat_route()
+                notes.append("anlam alınamadı → sohbet (eylem iddiası kapısı araç şeridine geçirir)")
+            else:
+                classified = "anlam"
+                route_info = capability.route_info()
+                if capability.continuing:
+                    notes.append(f"açık işin devamı: {capability.query[:60]}")
+                if capability.families:
+                    notes.append("anlam: " + ",".join(capability.families))
+        else:
+            classified = "anlam_bekleniyor"
+            speculative = True
+            route_info = _chat_route()
     else:
         classified = classify_fn(message)
         if classified == "chat":
@@ -167,7 +199,9 @@ def plan_turn(
 
     needs_tools = bool(route_info.get("needs_tools"))
     lane = "tool" if needs_tools else "chat"
-    if not needs_tools and wants_job_management is not None:
+    if capability is not None:
+        lane = capability.lane
+    elif not needs_tools and wants_job_management is not None and anlam_box is None:
         try:
             if wants_job_management(message):
                 lane = "manage"
@@ -177,4 +211,4 @@ def plan_turn(
             _swallowed()
     return TurnPlan(lane=lane, route_info=route_info, classified=classified,
                     used_router=used_router, secs=time.monotonic() - t0,
-                    memory_context=memory, notes=tuple(notes))
+                    memory_context=memory, notes=tuple(notes), speculative=speculative, capability=capability)

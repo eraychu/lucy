@@ -74,15 +74,40 @@ class ConsciousnessSnapshot:
         # Sıra = kırpma önceliği: Lucy'nin etkinliği, Eray'ın hali/ortam ve duygular önce; uzun listeler
         # sonda (eskiden kırpmada "Ortam" satırı düşüyor, Lucy video izlerken "sana bakıyorum" diyordu).
         if r.get("activity"):
-            lines.append(f"- Ortam: {r['activity']}")
+            # Ekran Durumu varsa ortam (ön plan, monitörler, medya) oradan ayrı ve kırpılmayan satırla gelir (ADR-043
+            # A4); burada yalnız Omni kapalıyken ön plan başlığı kalır. Eskiden ham sözlük basılıyordu (kopya).
+            from perception import screen_state
+
+            if not screen_state.snapshot().ts:
+                lines.append(f"- Ortam: ön planda «{r['activity'].get('foreground', '')}»")
         try:
             from core.mind import initiative
 
             lines.append(initiative.prompt_line())
         except Exception:
             _swallowed()
+        try:
+            from core.mind import rapport   # Eray'a verdiği sözler + Eray hakkındaki izlenimleri (ADR-044)
+
+            bond = rapport.prompt_line()
+            if bond:
+                lines.append(bond)
+        except Exception:  # noqa: BLE001 — ilişki satırı okunamazsa blok yine kurulur
+            _swallowed()
         if self.mood_line:
             lines.append(self.mood_line)
+        try:
+            from core.mind import initiative, private_voice, will
+
+            if initiative.canlilik_acik():
+                # Söylemediği düşünceler + ukdeler: doğal söner; bölüm kendi sınırında (private_voice.BOLUM_SINIRI).
+                lines.extend(private_voice.prompt_lines())
+                # İrade: içindeki / önerdiği / müzakeredeki istekler (will.BOLUM_SINIRI; ukdeler yukarıdaki satırda).
+                desire_line = will.prompt_line()
+                if desire_line:
+                    lines.append(desire_line)
+        except (ImportError, KeyError, TypeError, ValueError, OSError):
+            _swallowed()
         # Takılma izni + konuşma çeşitliliği: gerçek durum bildirimi, hazır cümle değil (hata içeride yutulur).
         from soul import conversation
 
@@ -168,8 +193,8 @@ class ConsciousnessSnapshot:
             f"Şu anki gerçek durumun: {state_line}\n"
             f"Son 10 cümlen (bunları ASLA tekrar etme): {recent}\n"
             f"{extra}\n"
-            "Şimdi kendi içinden geçen TEK kısa cümleyi yaz. Dışarıdan biriyle uzun sohbet etme; "
-            "en fazla 12 kelime. Ruh halini etiketleme; tonunla ve kelime seçiminle belli et. "
+            "Şimdi kendi içinden geçeni yaz. Dışarıdan biriyle uzun sohbet etme; bir anın tepkisi kadar, "
+            "uzunluğunu o an ne hissettiğin belirler. Ruh halini etiketleme; tonunla ve kelime seçiminle belli et. "
             "Aynı kalıbı/kelimeyi tekrar etme. Söyleyecek gerçek bir şeyin yoksa SADECE [SESSIZ] yaz."
         )
         system = (

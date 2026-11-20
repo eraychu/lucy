@@ -181,12 +181,21 @@ def _consider(now: float, res, title: str) -> None:
             return
         if _hour_count(now) >= int(_cfg("omni.collage_per_hour", 30)):
             _state["skipped"] = "saatlik kolaj sınırı"
+            _not_looked(initiative)
             return
+        from perception import screen_state
         from perception.frame_ring import RING as FRAMES
 
-        frames = pick_keyframes(FRAMES.since(now - 20.0))
+        # Bakılan anın ekranı (tazelik bekçisi, ADR-043 A4) kareler seçilmeden ÖNCE alınır ve kareler yalnız bu
+        # sayfanın kareleridir (hata avı C6: 20 sn'lik pencerede önceki videonun kareleri yeni sayfanın sahnesi
+        # diye yayınlanıyordu).
+        # Tur 2 N3: kareler ANA monitörden; video 2. monitördeyse kolaj videonun sahnesi değildir → damga ana monitör /
+        # odak kimliği (Eray o ekrandan ayrılınca yorum bayatlar) ve sahne Ekran Durumu'na yazılmaz.
+        stamp, on_page, frames_from = screen_state.frame_stamp(screen_state.snapshot())
+        frames = pick_keyframes(FRAMES.since(max(now - 20.0, float(frames_from or 0.0))))
         if len(frames) < 2:
             _state["skipped"] = "yeterli kare yok"
+            _not_looked(initiative)
             return
         jpeg = build_collage(frames)
         with _LOCK:
@@ -206,7 +215,15 @@ def _consider(now: float, res, title: str) -> None:
         _log("info", f"kolaj → ilginçlik {level}: {desc}")
         if not desc or level < 2:
             _state["skipped"] = f"VLM sıradan dedi ({level})"
+            if initiative.canlilik_acik():
+                initiative.note_spoken("watch", "silent")   # baktı ve söylenecek bir şey görmedi: kısmen harcanır
             return
+        if screen_state.stale(stamp):
+            _state["skipped"] = "bayat: bakarken ekran değişti"
+            _not_looked(initiative)
+            return
+        if on_page:
+            screen_state.set_visual(desc, stamp)
         heard = _transcribe_recent(15.0)
         prev = _state["last_scene"]
         _state["last_scene"] = desc
@@ -214,11 +231,18 @@ def _consider(now: float, res, title: str) -> None:
 
         bus.publish(bus.SCENE_OBSERVED, scene=desc, prev=prev, diff=max(f.diff for f in frames),
                     media=title[:120], heard=heard, spike=res.parts.get("ses", 0.0) >= 0.6,
-                    self_window=False, interest=res.score)
+                    self_window=False, interest=res.score, screen_version=stamp)
     except Exception as exc:
         _log("warning", f"dikkat hatası: {type(exc).__name__}: {exc}")
     finally:
         _state["busy"] = False
+
+
+def _not_looked(initiative) -> None:
+    """Ön kontrol yorum isteğini ateşledi ama Lucy bakamadı (sigorta, kare yok, bayat): hazır istek bu ana taşınmaz,
+    dürtü harcanmaz (bayrak `canlilik.v1`)."""
+    if initiative.canlilik_acik():
+        initiative.clear_ready("watch")
 
 
 def _transcribe_recent(seconds: float) -> str:

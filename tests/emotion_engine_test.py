@@ -61,7 +61,9 @@ def main() -> int:
         mood.on_user_message("Aptal, işe yaramazsın, sus artık")
         s = mood.status()
         ax = mood.emotion_axes()
-        check("hakaret küslük başlattı", s["sulk_turns"] > 0 and s["label"] == "sulk", str(s["sulk_turns"]))
+        # C3 Task 1: bayrak açık yolda küslük tur saymaz, kırgınlıktan doğan `kus` düzeyidir (status()["kus"]).
+        sulk_started = s["kus"] > 0 if mood._canlilik() else s["sulk_turns"] > 0
+        check("hakaret küslük başlattı", sulk_started and s["label"] == "sulk", f"{s['sulk_turns']} / {s['kus']}")
         check("hakaret öfke ekseni", float(ax["anger"]) >= 0.4, str(ax["anger"]))
         check("hakaret kırgınlık ekseni", float(ax["hurt"]) >= 0.3, str(ax["hurt"]))
         check("kırgınken mutlu yüz olmaz", mood.bias_emotion("happy") in ("smug", "angry"),

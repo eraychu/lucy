@@ -190,6 +190,16 @@ Baş okşama (`apply_headpat`) öfkeyi/kırgınlığı azaltır, utancı artır�
 başlıkları ve 20 dk ilgisizlik tetikler. `state_manager.can("proactive")`,
 sessiz saatler ve aktif sohbet kilidi (`watch_react.is_chat_active`) geçerlidir.
 Cooldown `mood.json`'dadır (AI 5 dk, ilgisizlik 15 dk). Tarama 60 sn'de bir.
+*(Yukarısı `canlilik.v1` KAPALI yoldur.)*
+
+**`canlilik.v1` açık (2026-11-20, ADR-048; birim testli, canlıda denenmedi):** tarama döngüsü, cooldown ve hazır cümle
+yoktur. Rakip kimliği süreçten gelir (`tools/window_state.other_ai_titles`; başlıktaki "Claude" kelimesi rakip değildir).
+`perception/screen_state.update` yeni beliren / görünmez olan rakipleri `screen.rival_ai` (`{titles, all, gone}`)
+olayıyla yayınlar; `core/mind/initiative` `jealousy_guard.note_rivals`'a iletir. Besleme `kiskanclik` dürtüsüne
+`yakınlık (affinity) × yenilik`; yenilik rakibin son görüldüğü andan `1 - exp(-görünmezlik / tau_sn)`. Duygu
+`mood.apply_jealousy(scale × (1 − hurt))`. Söz dürtü ateşlenince modelden VoiceGate ile çıkar (`speech_hint` yalnız
+durum verir). Sınır: girdi yalnız Omni-Watch tick'inden gelir; Omni kapalıyken ya da metin kipinde başlatılmadıysa
+kıskançlık beslenmez.
 
 ### 6.6 Ledge takip sözleşmesi (Faz 1, korunur)
 
@@ -205,3 +215,147 @@ saç/etek doğal salınır.
   (drop `LEDGE_SIT_DROP_RATIO=0.29`); ekran altına taşarsa kırpılır.
 - Hit test (sürükleme/poke/headpat): skinned mesh yerine **kemik proxy küreleri**
   (`head/chest/shoulder/waist/legs`) — `hitTest < 0.1 ms`.
+
+## 7. Görev defteri — `data/commitments.json` (2026-11-20; ADR-039 + ADR-049)
+
+Lucy'nin işlerinin tek otoritesi `core/mind/commitments.py`'dir; dosyayı yalnız bu modül yazar (git dışı; son 1 saat,
+en çok 20 iş; süren iş atılmaz). Durum: **birim testli** (`tests/job_ledger_test.py`), **canlıda denenmedi**.
+
+### 7.1 Kayıt ve kimlik
+
+```json
+{"items": [{"id": "is7", "goal": "masaüstündeki rapor.txt'yi sil", "created": 1763600000.0,
+            "status": "çalışıyor", "updated": 1763600004.0, "task_id": "…", "soru_id": "…",
+            "last": "…", "tools": ["ok"]}]}
+```
+
+- `id`: kısa, kalıcı iş kimliği `isN` (defterdeki en büyük numara + 1). Tur 5 öncesi kimliksiz kayıtlar yüklenirken
+  kimlik alır. Her araç şeridi turu iş kimliğini tur BAŞINDA alır; devam turu (Lucy'nin netleştirme sorusunun
+  cevabı) yeni kimlik açmaz, özgün kimliği taşır (plan → beyin → tur sonu).
+- `task_id`: iş hangi kullanıcı turunun (yalnız RAM anlamlı; yüklemede silinir). Sonuç yalnız bu tur kimliğiyle
+  kendi kalemine yazılır ("en son açık iş" sezgisi yok).
+- `soru_id`: işe bağlı açık soru (`core/mind/pending.py`, Bekleyen Sorular).
+
+### 7.2 Durumlar
+
+| Durum | Anlamı | Açık mı |
+|---|---|---|
+| `çalışıyor` | Araç turu sürüyor (`begin`). Anlama bağlamında "şu an çalışıyor" | evet (süre penceresinden bağımsız) |
+| `netleştirme bekliyor` | Lucy sordu; cevap bu işin devamıdır (soru 5 dk açık) | evet |
+| `açık` | Lucy söz verdi ya da devam turu sonuçsuz bitti | evet |
+| `başarısız` | Araç sonucu hata/boş/doğrulanmamış/zaman aşımı/engel; ya da critic son kararda reddetti / geri aldı | evet |
+| `durduruldu` | Tur kesildi ("dur", Ctrl+C, çıkış, yeni kullanıcı turu) ya da süreç yarıda kapandı (yüklemede `çalışıyor` → `durduruldu`) | evet — Eray sonra bırakabilir ya da sürdürebilir |
+| `yapıldı` | Doğrulanmış başarılı araç sonucu (critic reddi yok) | hayır |
+| `vazgeçildi` | Eray bu işten vazgeçti (kimlikle) ya da onayı reddetti | hayır |
+
+Açık işler 15 dk (`KEEP_OPEN_SEC`) anlama bağlamında (`acik_isler`) ve bilinç bloğunda görünür; süren iş her zaman.
+Kapanmış bir iş, geç biten işçinin sonucuyla yeniden açılmaz.
+
+### 7.3 Kim yazar (tüm yazma `commitments` işlevleriyle)
+
+| Geçiş | Çağıran |
+|---|---|
+| yeni iş → `çalışıyor` (`begin`); önceki turun hâlâ `çalışıyor` işi → `durduruldu` | `core/turn/lane.start_agent_audit` — yalnız kullanıcı turunun sahibi iş parçacığı, turun ilk denetiminde, araç şeridinde. Arka plan görevi, zamanlayıcı ve critic kurtarma turları iş AÇMAZ |
+| `çalışıyor` → sonuç (`on_turn_done`) | `core/turn/lane.end_turn` (en dıştaki `Jarvis.ask` `finally`'si; iptal → `durduruldu`, critic reddi/geri alma → `başarısız`) |
+| `çalışıyor` → `durduruldu` hemen (`stop`) | `mind/turn_control._stop_task` (durdur / yeni istek / kapan / EOF / Ctrl+C) |
+| → `vazgeçildi` (`cancel(is_id)` ya da boşta kimliksiz `cancel_latest`) | `soul/self_control.apply_change(vazgec)`; hedefi `commitments.vazgec_targets` seçer |
+| → `netleştirme bekliyor` + tek "hangi iş?" sorusu (`ask`), soru kapanışı (`settle_answers`) | `mind/turn_control._ask_clarification`, `core/turn/interruption.apply_changes` |
+
+### 7.4 Vazgeçme kuralı (yalnız kimlikle; ADR-043, ADR-049)
+
+Anlama `DurumDegisikligi.is_id` (şema v7) yalnız bağlamdaki `acik_isler` kimliklerinden olabilir; geçersiz → None.
+- Kimlik süren işinki ya da görev sürerken kimliksiz (başka iş anılmadan) → görev durur, süren iş kapanır.
+- Kimlik başka bir açık işinki → yalnız o kapanır, görev sürer. İkisi birden → ikisi kapanır, görev durur.
+- Kimliksiz + netleştirme (belirsiz) → hiçbir iş kapanmaz; süren görev durur ve `durduruldu` kalır; TEK "hangi iş?"
+  sorusu açılır; cevap yalnız anılan kimliği kapatır.
+- Boşta, kimliksiz, netleştirme yok → en son güncellenen açık iş kapanır (süren iş hariç). Boşta geçersiz kimlik →
+  hiçbir şey kapanmaz.
+- Aynı söz 20 sn içinde yeniden anlaşılırsa değişiklik ikinci kez uygulanmaz (`core/turn/interruption.APPLIED`).
+
+## 8. Dürtüler ve konuşma zemini — `core/mind/urges.py` (2026-11-20; ADR-048)
+
+Durum: **birim testli** (`tests/urges_test.py`, `tests/initiative_urges_test.py`, `tests/consumers_urges_test.py`),
+**canlıda denenmedi**. Yalnız `canlilik.v1` açıkken etkindir (varsayılan açık; `JARVIS_CANLILIK_V1=0` eski yol).
+RAM'dedir; kalıcı değildir (yeniden başlatmada dürtüler sıfırdan başlar).
+
+### 8.1 Otorite ve yazarlar
+
+| Durum | Tek otorite | Yazan | Okuyan |
+|---|---|---|---|
+| Kanal düzeyi (`yorum`, `seslenme`, `ic_ses`, `anlatim`, `kiskanclik`, `oneri`) | `urges` | `core/mind/initiative` (tick beslemesi: sıkılma, yaşayan istek; olay girişleri `feed_event`, `note_interest`, `drop_urge`; tüketim `note_spoken` → `discharge`). Olay kaynakları: `watch_react`, `narration`, `inner_monologue.think`, `jealousy_guard.note_rivals`, `will.desire` — hepsi `initiative` üzerinden | `initiative.allows_speech`, `voice_gate`, debug `snapshot()` |
+| Zemin sahibi (`eray` / `lucy` / `bos`) + canlılık | `urges.floor` | `initiative.floor_input` ← `frontend_bridge.set_floor` / `set_chat_hold(floor=…, turn=…)` ← `mind/dialog_loop` (ses başlayınca `eray`, geçerli söz, cevap bitti, döngü başı ve `finally` → `bos`), `mind/touch_reflex`, `mind/turn_control` | `initiative`, `voice_gate`, `watch_react.is_chat_active` (bayrak açık), `inner_monologue` (düşünme sessizliği) |
+| Kendiliğinden söz talebi (jeton) | `urges.try_claim` / `claim_valid` / `release_claim` | yalnız `core/mind/voice_gate.say` (`initiative.claim_floor` / `floor_still_mine` / `release_floor`) | — |
+
+- **Tek kesin kural:** zemin `eray` ya da `lucy` iken hiçbir kanal ateşlenmez, talep alınamaz. Talep sürerken zemin
+  `eray`/`lucy` olursa talep düşer ve söz seslendirilmez; `bos` girdisi süren talebe dokunmaz.
+- Lucy'nin sesi hâlâ çalıyorsa (`initiative._lucy_audible`: kayıtlı konuşmacının canlı bayrağı; yoksa 30 sn'den taze
+  "speaking" yayını) yeni söz bekler.
+- Bırakılmayan talep 180 sn sonra düşer (mühendislik sigortası; system_log uyarısı).
+- Sayıların tek yeri `config/persona.yaml` `ic_dunya:`; kod yalnız mühendislik yedeklerini taşır (ADR-044).
+
+### 8.2 Tüketim sonucu
+
+| Sonuç | Ne zaman | Etki |
+|---|---|---|
+| `spoke` | söz teslim edildi | düzey 0, zemin `bos`'a döner + Lucy'nin sözü canlılığa sayılır |
+| `silent` | `[SESSIZ]`, boş, tekrar, bayat, teslim hatası, VLM "sıradan" | düzey × (1 − `kismi_tuketim`), hazır durum biter |
+| `blocked` | zemin reddi ("zemin dolu", "söz sırası başkasına geçti") | düzey değişmez, istek hazır kalır |
+
+## 9. İrade — `data/will.json` (2026-11-20; ADR-048)
+
+Lucy'nin isteklerinin tek otoritesi `core/mind/will.py`'dir; dosyayı yalnız bu modül yazar (git dışı; env
+`JARVIS_WILL_FILE`; atomik tmp + replace; okuma hatası salt-okur yapmaz, okununca birleştirilir; kayıpla okunan dosya
+yedeklenir `data/will.json.*.bak`). Durum: **birim testli** (`tests/will_test.py`, `tests/adim3_final_fixes_test.py`),
+**canlıda denenmedi**. Bayrak kapalıyken will motoru çalışmaz; persona `irade:` bölümü ve `[tavir:]` sözleşmesi de
+isteme girmez (`soul/persona.identity`).
+
+### 9.1 Kayıt
+
+```json
+{"istekler": [{"id": "3f9c1a2b7d", "metin": "birlikte bir belgesel izlemek", "istek_siddeti": 0.7,
+               "kaynak": "ic_ses", "durum": "muzakere", "at": 0.0, "soru_id": "…", "soz": "…",
+               "eray_cevaplari": [{"tur": "ret", "alinti": "hayır şimdi değil", "ciddi": false, "at": 0.0}],
+               "reddedildi": true, "kritik": false, "tavir": "yag_cekme", "tavirlar": [{"tavir": "yag_cekme", "at": 0.0}],
+               "teklif": "", "bekleyen_tavir": {}, "ukde": "", "ukde_siddet": 0.0, "ukde_at": 0.0,
+               "kapanis": "", "son": 0.0}]}
+```
+
+- Şiddet `istek_siddeti · exp(-(şimdi − at) / istek_tau_sn)`; `unutma_esigi` altında istek kapanır. Ukde kendi
+  `ukde_tau_sn`'siyle söner. Sayılar `ic_dunya.irade` / `ic_dunya.ozel_ses`.
+- Ret bir iç olaydır: `on_answer(ret)` şiddeti `1 - ret_etkisi · güven · (0.5 + yakınlık) · (1 - 0.5 · oyunbazlık)`
+  payına indirir (`at` = ret anı). Koşul şiddete dokunmaz. Reddedilmiş / müzakeredeki isteğin `desire` tekrarı
+  şiddeti yükseltmez, `at`'i sıfırlamaz, öneriyi beslemez.
+- Okuma yolu (`prompt_line`, `describe`, `view`) salt okunurdur: sönmeyi uygulamaz, `pending` çözmez, dosya yazmaz.
+  Sönme `open_items` → `decay` ile tick'te (`initiative._feed_desires`) yürür.
+- Yaşayan kayıtlar (`acik`, `onerildi`, `ertelendi`, `muzakere`, `ukde`) hep saklanır; kapanmışların yalnız sonuncuları
+  (mühendislik sınırı).
+
+### 9.2 Durumlar ve geçişler
+
+| Durum | Anlamı | Giren geçiş (çağıran) |
+|---|---|---|
+| `acik` | İstek içinde yaşıyor, henüz önerilmedi | `desire` (`inner_monologue.think` → `will.desire_from_tags`); cevapsız öneri (`decay`) |
+| `onerildi` | Lucy dile getirdi; `pending` `oneri` sorusu açık | `propose` (`initiative._propose`, söz VoiceGate'ten çıktıktan sonra) |
+| `kabul` | Eray kabul etti — **yalnız kayıt**, hiçbir iş başlamaz | `on_answer(kabul)` |
+| `ertelendi` | "Şimdi olmaz, sonra"; ret değildir, K1 bağlamaz | `on_answer(erteleme)` |
+| `muzakere` | Ret ya da koşul; istek silinmez, Lucy tavır seçer | `on_answer(ret/kosul)`; tavır `choose_stance` (`note_reply` ← `remember_reply`) |
+| `vazgecti` | Acil/ciddi retle bırakıldı ya da müzakerede unutma eşiğinin altına söndü | `on_answer` (`ciddi` / `kritik`), `decay` |
+| `ukde` | Gönülsüz geçiştirme ya da reddedilmiş pazarlığın hevesi söndü (şiddet `muzakere_esigi` altında, unutma eşiği üstünde; açık üsteleme sorusu yokken); içte kalan istek (kalıcı) | `choose_stance(gecistirme)`, `on_answer(ret)` / `decay` (`_settle_negotiation`; koşulda değil) |
+| `sondu` | Kendiliğinden söndü (istek ya da ukde) | `decay` |
+
+- **Ret/kabul yalnız Anlama'dan** (`mind/turn_control._apply_will` → `will.handle_understanding` →
+  `Anlam.proposal_answer`, şema v8 `oneri_cevabi`): kime `lucy`, soru kimliği eşleşmeli, güven ≥ `ONERI_MIN_CONF`
+  (0.75), alıntı sözde kelime sınırında geçmeli. Aksi halde hiçbir şey değişmez. Kelime yedeği yoktur (ADR-043).
+- **K1:** `reddedildi` true iken Eray `away` ise öneri yapılmaz; `may_pursue` yalnız `kabul` ve reddedilmemiş istekte
+  true. Eray dönünce yeniden sorulabilir; ret yine bağlar.
+- **K2:** teklif `rapport.promise(davranis="teklif")` ile söz olur (varsayılan geçerlilik `bugun`).
+- **Etiketler:** `[tavir: yag_cekme|tartisma|diretme|gecistirme]`, `[teklif: …]`, `[istek: 0-1 | metin]` — cevabın en
+  sonunda. Ses, panel, konsol, DB ve bellek etiketsiz metni görür; ham metin yalnız `will.note_reply`'a gider. Etiket
+  yalnız `muzakere`deki isteğe uygulanır; müzakere henüz açılmadıysa `bekleyen_tavir` olarak 20 sn bekler ve yalnız
+  cevaplanan söz duyulduktan SONRA yazıldıysa uygulanır (söz damgası `heard_at`, `mind/turn_control`).
+- Açık `oneri` sorusu olan `muzakere` kaydı (Lucy üsteledi, cevap bekliyor) yeniden önerilmez ve öneriyi beslemez.
+  `oneri` sorusunun ömrü `ic_dunya.irade.oneri_bekleme_sn` (600 sn).
+- Bilinç bloğu: `will.prompt_line()` ("açık isteğin …, Eray reddetti: '…', duygun …") ve `private_voice.prompt_lines()`
+  ("Söylemediğin düşüncelerin…", "Ukdelerin…" — ukdeler `will.grudges()`'dan okunur, kopya yok).
+- Bilinen boşluklar: ukde duyguya bağlı değil; `kritik` üreticisi yok (ayrılmış); 600 sn'den geç gelen cevap öneriye
+  bağlanmaz.

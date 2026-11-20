@@ -112,7 +112,10 @@ def planning():
 def roles():
     from core import model_policy
 
-    check(model_policy.chain_for("mission_planner")[0] == ("deepseek", "deepseek-v4-pro"), "planlayıcı güçlü model")
+    # Claude beyni (Adım 2): zincir başında Opus; DeepSeek beyninde (varsayılan) ağ geçidi anthropic'i çıkarır.
+    chain = model_policy.chain_for("mission_planner")
+    check(chain[0] == ("anthropic", "claude-opus-5-5"), "planlayıcı Claude'da güçlü model (Opus)")
+    check([p for p in chain if p[0] != "anthropic"][0] == ("deepseek", "deepseek-v4-pro"), "planlayıcı güçlü model")
     check(len(model_policy.chain_for("mission_worker")) >= 2, "işçi rolü yedekli")
 
 

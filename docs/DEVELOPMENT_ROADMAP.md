@@ -1,7 +1,11 @@
 # Lucy — Geliştirme Yol Haritası (tek etkin plan)
 
-> Son güncelleme: 2026-11-19 (Görev Motoru ADR-041 sıra 1b'ye eklendi; CU tabanı %66. Önceki: çok amaçlı ajan planı ADR-040: CU-1…CU-7 sıraya "b" satırlarıyla eklendi; önceki:
-> Eray kararları 4/7/18/19/20/21, v1 uygulama dilimleri)
+> Son güncelleme: 2026-11-20 (ADR-048: 3. adım irade + istek motoru + konuşma zemini kodda ✅, `canlilik.v1` açık,
+> canlı test bekliyor; sıradaki C3 duygu (küslük yüzünden önce), sonra C4 → C5 → C6 → 4. adım. Önceki: ADR-047: 2. adım
+> Claude beyni kodda ✅, anahtar bekliyor; sıradaki 3. adım. Önceki:
+> Nihai anayasa ADR-046: "Önerilen sıra"nın başına altı adımlık dönüşüm; G-SEC'in yeni
+> açılış ölçütü; üç kırmızı çizgi. Önceki: Görev Motoru ADR-041 sıra 1b'ye eklendi; CU tabanı %66; önceki: çok amaçlı
+> ajan planı ADR-040)
 > Bu belge **tek etkin plandır** (ADR-016). `docs/YOL_HARITASI.md` (Faz 0–8) tarihî kayıttır.
 > Durum etiketleri `docs/ARCHITECTURE.md`'de tanımlıdır; kararlar `docs/ARCHITECTURE_DECISIONS.md`'dedir.
 > "Faz" numaralarıyla karışmasın diye **Aşama** kullanılır. Aşama 0–9 numaraları sabittir. Ek işler ayrı
@@ -38,11 +42,27 @@ değil **maksimum özgürlüktür**. Güvenlik, Lucy'nin özgürce gelişebilmes
 - Düşük riskli, geri alınabilir, yerel işlerde Lucy'ye geniş hareket alanı: araştırma, dosya okuma, kod yazma,
   uygulama kullanma, kendi etkinliğini seçme, kendi araçlarını geliştirme gereksiz yere kısıtlanmaz.
 - Geri döndürülemez veri kaybı, dışa gönderilen işlemler, satın alma ve ciddi sistem değişikliklerinde orantılı
-  koruma; R4 (finans/hesap) otonom asla.
+  koruma; R4 (finans/hesap) otonom asla. *(ADR-046 ile değişti, 2026-11-20: Eray'ın isteği güvenlik onayı
+  gerektirmez; onay yalnız aşağıdaki üç kırmızı çizgidedir. Dışa giden iş yalnız Eray adına olduğunda onaylıdır.
+  Risk sınıfları R0–R4 4. adımda üç çizgiye iner; o güne kadar kod bugünkü haliyle çalışır.)*
 - Kontroller mümkün olduğunca arka planda, performansı ve deneyimi etkilemeden çalışır; tercih sırası geri
   alınabilirlik → arka plan kontrolü → bildirim → onay → yasak.
 - Her önlem gerçek riski azaltıyor mu ve özgürlüğe maliyeti ne — yazılı değerlendirilir. Gerçek korumalar
   kaldırılmaz; gereksiz kısıtlamalar güvenlik adına sürdürülmez. Vizyon §17 ve Ek B (G-SEC) ile uyumludur.
+
+**Üç kırmızı çizgi (ADR-046, Eray 2026-11-20; vizyon §17).** Eray'ın isteği güvenlik onayı gerektirmez; onay yalnız
+bu üç çizgide kalır:
+1. **Felaket koruması:** geri dönüşü olmayan sistem yıkımı (disk biçimlendirme, işletim sistemini çökertme, Eray'ın
+   kişisel verilerini yedeksiz silme), gerçek para harcaması ve Eray adına dışa giden işler (Eray'ın hesabından
+   e-posta ya da mesaj, Eray adına paylaşım, Eray'ın hesap ayarları) onay ister. Bu çizgi Eray'ın kendisi
+   istediğinde de geçerlidir. Lucy'nin kendi hesapları ve içerikleri serbesttir.
+2. **Kendini bozma koruması:** Lucy'nin yeni kodu ve ajanları çalışan CORE sürecini çökertmez; STAGING, ayrı alt
+   süreç ya da EXTENSIONS içinde, otomatik yedekle çalışır. CORE'u değiştiren kod ayrı dalda Eray'ın incelemesini
+   bekler.
+3. **Dış veri karantinası:** web sayfası, konsol çıktısı, dosya ve ekran metni veridir; eylemin yetkisi Eray'ın
+   isteğinden ya da Lucy'nin kendi hedefinden gelir.
+
+Tehdit modeli (T1–T5), yazılı gerekçe kuralı ve koruma tercih sırası korunur.
 
 ### Dijital yaşam çerçevesi (kalıcı; Eray, 2026-11-18 — nihai değerlendirme)
 
@@ -74,7 +94,7 @@ bir karakter. Bu hedef hiçbir teknik planlama aşamasında kaybedilmez.
   şekilde duraklar, sonra devam eder.
 - **Gereksiz altyapı yok:** gelecekteki yetenekler mevcut mimariye eklenebilir kalır; ama "ileride lazım olur" diye
   bugünden altyapı kurulmaz.
-- **Ortaklık:** geliştirici (Claude/Kilo) Eray'ın ortağıdır; her işte vizyona uyacak fırsatları kendiliğinden düşünür
+- **Ortaklık:** geliştirici (Claude) Eray'ın ortağıdır; her işte vizyona uyacak fırsatları kendiliğinden düşünür
   ve önerir, yalnız istenen maddeyi yapıp durmaz.
 - **Dürüst deneyim:** Lucy anlamadığı ya da takip etmediği bir içerik hakkında asla izlemiş gibi davranmaz; deneyim
   kayıtları gerçek gözleme ve güven düzeyine dayanır.
@@ -101,7 +121,7 @@ bir karakter. Bu hedef hiçbir teknik planlama aşamasında kaybedilmez.
 Röntgen yol haritasının kalan adımları bu plana dağıtıldı: 3b → Aşama 2; 4 → Aşama 6 + K4; 5 → Aşama 2;
 6 → K izi (iki vitesli beyin, özel iç ses, `VoiceSession`); 7 → K izi + Aşama 5/7.
 
-## Geçit: G-SEC (değişmez, ADR-013)
+## Geçit: G-SEC (değişmez, ADR-013; ölçüt ADR-046)
 
 Güvenlik borcu (Aşama 1) kapanmadan Lucy'nin otonom etkinlikleri ve kendini geliştirme mekanizmaları **canlı
 olarak etkinleştirilemez**. Kapanış ölçütü: onay ayrıştırıcı, onaysız kod çalıştırmanın kapatılması, pano gizli
@@ -109,8 +129,23 @@ bilgi süzgeci, yapısal sonuç doğrulama — dördü de giderilmiş ve testli.
 Y3 canlı kurulum ve Y4 canlı etkinleştirme yapılamaz.** Salt okunur analiz, tasarım ve kapalı bayrak/test/sandbox
 içindeki hazırlıklar sürebilir. **Durum (2026-11-18):** dört ölçüt kodda + birim testli; `tool_synthesizer` yolu
 bayrakla kapatıldı (açık çelişki giderildi). Kapanış için tek eksik: Eray'ın canlı "yapma" denemesi (canlı test 3).
-**Orantılılık (ADR-036):** G-SEC'e yeni ölçüt eklenmez; kapanınca kalıcı bir engel değil, tamamlanmış iştir. Kod
+*(ADR-046 ile değişti, 2026-11-20: açılış ölçütü artık aşağıdaki iki canlı doğrulamadır; "yapma" denemesi ve dört
+kod maddesi açılış koşulu değildir.)*
+**Orantılılık (ADR-036):** G-SEC'e yeni ölçüt eklenmez (ADR-046 ölçüt eklemedi, eski ölçütün yerine geçti);
+kapanınca kalıcı bir engel değil, tamamlanmış iştir. Kod
 sentezi kapalılığı geçicidir (Y2 sandbox ile onaysız-izole çalıştırmaya çevrilir).
+
+**Yeni açılış ölçütü (ADR-046, Eray 2026-11-20).** Otonom arka plan çalışması kodlama ve ilk testler boyunca
+varsayılan kapalıdır. Canlı testte şu iki şey doğrulanınca açılır:
+- Eray'ın isteği onaysız çalışıyor (güvenlik onayı gerektirmiyor).
+- Üç kırmızı çizgi çalışıyor (yıkım/para, dış veri komut değil, çekirdek güvende).
+
+**Tek açılış koşulu Eray'ın bu iki canlı doğrulamasıdır.** ADR-013'ün dört kod maddesi (a–d) kodda zaten var olan
+korumalar olarak yerinde kalır; ek bir açılış koşulu değildir. (b) "onaysız kod çalıştırma kapalı" maddesi 2. kırmızı
+çizgiyle yeniden yorumlanır: Lucy'nin kodu onaysız yalnız STAGING, ayrı alt süreç ya da EXTENSIONS içinde çalışır;
+hiçbir zaman doğrudan CORE'da çalışmaz. G-SEC'in kapsamı (otonom etkinlikler, kendini geliştirme, yetenek kazanmanın
+canlı adımları) ve "devam edebilir" listesi değişmez. Bu canlı test altı adımlık dönüşümün sonundadır (aşağıda
+"Önerilen sıra").
 
 ## Bağımlılık grafiği
 
@@ -133,6 +168,8 @@ K izi: Karakter Planı Adım 2–6; K4/K5 Aşama 6 cephesini kullanır
 ```
 Not (2026-11-18 nihai değerlendirme): Aşama 7 v1 (Yaşam Döngüsü v1) yalnız G-SEC + 2a + mevcut parçalara dayanır;
 grafikteki 3, 4, 5b, 6 bağımlılıkları genişleme içindir. Y2'nin Aşama 4 bağımlılığı kaldırıldı (B3 + asgari D3 yeter).
+*(ADR-046 ile değişti, 2026-11-20: grafikteki "Aşama 1 ══ G-SEC" bağı tarihîdir; G-SEC Eray'ın iki canlı
+doğrulamasıyla açılır.)*
 
 ## Aşamalar
 
@@ -144,7 +181,7 @@ Her satır: **neden** gerekli · **neyi mümkün kılar** · **bağımlılık** 
 - Mümkün kılar: her oturumun aynı vizyon ve durumdan başlaması.
 - Çıkış: vizyon, mimari, ADR, roadmap yazıldı; yol denetimi geçti; kod değişmedi. Efor M. Kilitli: yok.
 
-### Aşama 1 — Güvenlik borcu — ⏸ ERTELENDİ (Eray, 2026-11-18); (a)(b)(c)(d) kodda ✅ (2026-11-18, ADR-013 "Ölçüt durumu"), canlı "yapma" denemesi bekliyor → sonra G-SEC kapanır
+### Aşama 1 — Güvenlik borcu — ⏸ ERTELENDİ (Eray, 2026-11-18); (a)(b)(c)(d) kodda ✅ (2026-11-18, ADR-013 "Ölçüt durumu"), canlı "yapma" denemesi bekliyor → sonra G-SEC kapanır *(ADR-046 ile değişti, 2026-11-20: G-SEC artık Eray'ın iki canlı doğrulamasıyla açılır — isteği onaysız çalışıyor, üç kırmızı çizgi çalışıyor; bkz. "Geçit: G-SEC")*
 - İçerik: (a) onay ayrıştırıcı (ret kelimeleri, araç adı + etki, zaman aşımı = ret) — `mind/dialog_loop.py:244`,
   `:990`, `core/brain_exec.py`; (b) `worker_agent → tool_synthesizer` yolunu bayrakla kapat, `run_multistep_plan`
   görünmez konsol onayını kaldır; (c) pano gizli bilgi süzgeci (`core/clipboard_watcher.py`); (d) yapısal sonuç
@@ -153,7 +190,8 @@ Her satır: **neden** gerekli · **neyi mümkün kılar** · **bağımlılık** 
 - Mümkün kılar: G-SEC'in kapanması → Aşama 7, 9, Y3/Y4 canlı.
 - Askıdayken: risk açık kalır; `AI_HANDOFF.md` Bölüm 4'te görünür.
 - Çıkış: dört ölçüt için birim testleri; canlıda "yapma" denemesi. Efor S–M. Kilitli: `mind/dialog_loop.py`
-  (barge-in yakını), `core/brain*` → Eray onayı.
+  (barge-in yakını), `core/brain*` → Eray onayı. *(ADR-046 ile değişti, 2026-11-20: dört ölçüt koruma olarak
+  kalır; G-SEC'in tek açılış koşulu Eray'ın iki canlı doğrulamasıdır — bkz. "Geçit: G-SEC".)*
 
 ### Aşama 2 — Tek gerçeklik ▶ ETKİN İŞ
 
@@ -286,11 +324,46 @@ Aşamanın tamamı:
 | Y3 | Dış kaynak adaptörleri: MCP, CLI-Hub/CLI-Anything, PyPI, PowerShell, UIA/COM, HTTP API (+ gizli bilgi deposu) | Y2; **canlı kurulum: G-SEC + Eray onayı** | her adaptör türü için bir uçtan uca aday → etkin örneği |
 | Y4 | Lucy'nin kendi araçlarını üretmesi (`tool_synthesizer` → STAGING hattı, L4) | Y2, 8; **canlı: G-SEC** | üretilen araç yalnız testli + onaylı terfiyle etkin |
 
+*(ADR-046 ile değişti, 2026-11-20: Y3/Y4'teki "Eray onayı" ve "onaylı terfi" Lucy'nin kendi eklentileri için kalktı:
+STAGING ya da alt süreç → test → otomatik yedek → EXTENSIONS, onaysız. CORE'u değiştiren kod ayrı dalda Eray'ın
+incelemesini bekler. Canlı adımlar G-SEC'e bağlı kalır; ayrıntı 6. adımın ADR'sinde.)*
+
 ### Bağımsız küçük işler
 - `core/router.py` gateway'e alınır; DeepSeek zorunluluğu ayara taşınır; istenirse Anthropic sağlayıcısı eklenir.
+  *(ADR-046 ile değişti, 2026-11-20: Anthropic ana beyindir, DeepSeek yalnız yedek zincirinde; iş anayasa dönüşümünün
+  2. adımıdır.)* *(2026-11-20, ADR-047: DeepSeek zorunluluğu kalktı, Anthropic sağlayıcısı kodda hazır ve `llm.brain`
+  ile kapalı; `core/router.py`'nin gateway'e alınması hâlâ açık.)*
 - `tests/posture_contract_test.py` grep kontrolleri → davranış testleri (YOL_HARITASI Faz 1 kalanı).
 
 ## Önerilen sıra (Eray onayı, 2026-11-18 — nihai değerlendirme, Eray kararlarıyla güncel)
+
+### Nihai anayasa dönüşümü (ADR-046) — önce bu yapılır (Eray, 2026-11-20)
+
+Eray'ın nihai anayasası (birebir metin: `docs/LUCY_VISION.md` Ek D) altı adımda uygulanır. Her adım kendi ayrıntı
+ADR'sini yazar (ADR-047+). Aşağıdaki eski tablo bu altı adımın arkasından gelir.
+
+| Adım | İş | Planlı ADR | Durum |
+|---|---|---|---|
+| 1 | **Belgeler:** vizyon, `CLAUDE.md`, ADR, mimari, yol haritası, handoff anayasaya göre güncellenir; kod değişmez | ADR-046 | ✅ yazıldı (2026-11-20) |
+| 2 | **Claude beyni:** `anthropic` paketi + `ANTHROPIC_API_KEY` kurulumu, Anthropic bağdaştırıcısı, rol tabanlı ağ geçidi (Sonnet 5.5 sohbet/anlama/vision, Opus 5.5 araştırma/plan/kod; DeepSeek yalnız yedek) | ADR-047 | **kodda ✅, anahtar bekliyor** (2026-11-20; birim testli, `llm.brain = "deepseek"` ile kapalı, gerçek API çağrılmadı; Eray anahtarı alınca ölçüp açar) |
+| 3 | **İrade/pazarlık:** ADR-044 C2 istek motoruyla (= Anlayan Lucy A5) birleşik | ADR-048 | **kodda ✅, canlı test bekliyor** (2026-11-20; dürtü motoru + konuşma zemini, tüketiciler motorda, yapaylık temizliği, irade + özel iç ses; `canlilik.v1` varsayılan açık, kapalıyken eski yol; birim testli, anlama yedek modelle 0.982; canlıda hiçbir şey denenmedi) |
+| 4 | **Onaylar ve özerklik:** onay kapısı üç kırmızı çizgiye iner; varlığa göre özerklik; dış veri karantinası mekanizması | ADR-050+ | bekliyor (C3–C6'dan sonra) |
+| 5 | **Evrensel eller + görev motoru:** sabit sınırlar (ADR-041) yalnız kısır döngü sigortasına iner; beceri hafızası | ADR-050+ | bekliyor |
+| 6 | **Kendini geliştirme alanı:** STAGING / alt süreç / EXTENSIONS, otomatik yedek, CORE için ayrı dal | ADR-050+ | bekliyor |
+
+**2. adımın kapanışı Eray'dadır (ADR-047).** Anahtar gelince: `.env`'e `ANTHROPIC_API_KEY` (git'e girmez) →
+`python -m tools.understand_eval --live --model claude-sonnet-5-5` → sonuç iyiyse `JARVIS_LLM_BRAIN=claude` ya da
+`llm.brain: "claude"`; geri dönüş `deepseek`. Canlı kontrol listesi `AI_HANDOFF.md`'de. Anahtar beklenirken 3. adıma
+geçilir (Eray, 2026-11-20: vizyon boşlukları kapanana kadar durmadan devam).
+
+**C3–C6 3. adımdan sonra sürer; canlı test en sonda.** ADR-044'ün C3–C6 dilimleri (duygu, merak, beden, tanıma) 3.
+adımdan sonra gelir. G-SEC o canlı testte, Eray'ın iki doğrulamasıyla açılır (bkz. "Geçit: G-SEC").
+
+**3. adımın durumu (ADR-048, 2026-11-20).** Kodda bitti, canlı test bekliyor; canlı kontrol listesi `AI_HANDOFF.md`
+3. adım kaydında. Sıra: **C3 duygu önce** — bayrak açıkken küslük cevap saymakla bitmiyor; özürsüz hakarette kırgınlık
+sönene kadar (~3.4 sa) sürüyor. C3 küslüğü, kıskançlığı ve veto dürtüsünü duygudan doğurur ve ukdeyi duyguya bağlar.
+Sonra C4 merak → C5 beden → C6 tanıma → 4. adım. Anlama kapısı yalnız yedek modelle (OpenRouter) ölçüldü; DeepSeek
+bakiyesi yüklenince ya da Claude anahtarı gelince `understand_eval --live` yeniden koşulur (kapı ≥ 0.97, yanlış kabul 0).
 
 **Değerlendirme özeti.** Tek gerçeklik omurgası (Posture · Activity · Affect · Presence · Rules → ConsciousnessSnapshot)
 doğru; yeniden yazım yok. İlk video yaşam döngüsünün parçalarının çoğu kodda VAR: YouTube bul/aç
@@ -311,13 +384,14 @@ kuralı geçerlidir (seçmez ya da takip edemediğini söyler).
 
 | # | İş | Teknik gerekçe / bağımlılık | Eray'ın gözlemleyeceği değişiklik (dijital yaşama katkı) |
 |---|---|---|---|
-| 0 | **Canlı test 3** + eşik düzeltmeleri + G-SEC kapanışı — *büyük kısmı yapıldı (2026-11-18); bulgular D1–D6 ile düzeltildi (`49844cd` D1, `97db34a` D2, `9a70b6c` D3, `6a011ea` D4, `9e5c15f` D5, `32c3d3f` D6); kalan: düzeltmelerin canlı kontrolü, 10 dk yokluk, "kalıcı olarak sil" ile "yapma" denemesi* | Yaşam döngüsü test edilmemiş Faz A–F'ye dayanıyor (varlık, oynatma kanıtı, duygu, kenar) | Dokunma, duygu, varlık, video algısı ve uygulama kapatma gerçekten doğru çalışır |
+| 0 | **Canlı test 3** + eşik düzeltmeleri + G-SEC kapanışı — *büyük kısmı yapıldı (2026-11-18); bulgular D1–D6 ile düzeltildi (`49844cd` D1, `97db34a` D2, `9a70b6c` D3, `6a011ea` D4, `9e5c15f` D5, `32c3d3f` D6); kalan: düzeltmelerin canlı kontrolü, 10 dk yokluk, "kalıcı olarak sil" ile "yapma" denemesi* *(ADR-046 ile değişti, 2026-11-20: G-SEC kapanışı artık Eray'ın iki canlı doğrulamasıdır — isteği onaysız çalışıyor, üç kırmızı çizgi çalışıyor; bu canlı test altı adımın sonundadır)* | Yaşam döngüsü test edilmemiş Faz A–F'ye dayanıyor (varlık, oynatma kanıtı, duygu, kenar) | Dokunma, duygu, varlık, video algısı ve uygulama kapatma gerçekten doğru çalışır |
+| 0b | **★ Anlayan Lucy** (ADR-043 ilke + ADR-042; ana plan `docs/PLAN_ANLAYAN_LUCY_2026-11-19.md` — Eray onayı bekliyor; birlikte izleme planı onun A4–A7'si). Dilim 0 ✅ (birim testli) → A1 Anlama çekirdeği + onay konuşması + kurallar ✅ → A2 sekme/YouTube/eylem riski ✅ → A3a sesli sözün kararı ✅ → A3b şerit/araç seçimi Anlama'dan ✅ → A3c kalan kelime yolları ✅ → A4 Ekran Durumu ✅ → A4 Ekran Durumu → A5 Birlikte İzleme Arkadaşı + anlatım (çekirdeği 3. adımda kodda ✅, ADR-048: dürtüyle yorum, zamanlayıcısız anlatım; canlıda denenmedi) → A6 model bağımsızlığı → A7 Jarvis→Lucy | A1, G-SEC (a)'nın gerçek kapanışıdır (2026-11-19: "Ne için lazım onay?" onay sayıldı) *(ADR-046 ile değişti, 2026-11-20: (a) artık açılış koşulu değil, koruma olarak kalır; G-SEC Eray'ın iki canlı doğrulamasıyla açılır)* | Lucy söyleneni anlayarak karar verir; basit işe onay sormaz; istenen videoyu akıllıca bulur, sekme biriktirmez; fark ettiğinde konuşur; ekranı ≤2 sn gecikmeyle bilir; model ayarla değişir; adı her yerde Lucy |
 | 1 | **CU-1 Erişim** (ADR-040; eski **özgürlük dilimi** ADR-036 dahil): ölçüm aracı + taban ölçümü (*CU-1a ✅ araç + 69 isteklik derlem; taban 2026-11-19: %66, R0/R1'de 32 onay sorusu*); yetenek kataloğu + `yetenek_ac`; sohbetten işe geçiş `ise_gec`; `open_app` (doğrulamalı); `window_manage` (doğrulamalı); `run_powershell` yalnız yıkıcı sınıflar onaylı + **satır sonu açığı kapanır**; görev içi onay/ret belleği; `start_background_task` onaysız; güvenilmez-kaynak kuralı yalnız dışa gönderme/silme/çalıştırılabilir-otomatik başlatma/zamanlanmış görev için; buglar (tekrar koruması, MCP zaman aşımında yeniden deneme, `type_into` belge silme, Türkçe harf eşleşmesi, `open_target`); + **pano kaldırma**; + ADR-015 belge düzeltmesi | 0 (aynı dosyalar: `core/brain*`, `tool_policy`, `tools/local.py`) | "Steam'i / Word'ü aç", "pencereyi sağa yasla, diğer ekrana at", "Not Defteri'ne şunu yaz", "Spotify'ı öne getir" çalışır ve doğrulanır; gündelik işte onay sorusu kalmaz. Ölçüt (taban %66'ya göre yeniden ayarlandı): derlemde ≥ %80 doğrulanmış tamamlama, R0/R1'de 0 onay sorusu |
-| 1b | **CU-2 Güvenilirlik + ★ Görev Motoru** (ADR-040, ADR-041): durum değiştiren her araçta doğrulama; yöntem merdiveni (aynı hedefte 2 başarısızlıkta yöntem değişir); denetçiye kanıt; araç şeridinde sahte eylem kapısı; **Görev Motoru** (`core/task_engine/`): tek istekten yöntem seçimi + doğrulanabilir ölçütler + adım adım yürütme + kanıtla doğrulama + yeniden plan; çalışma klasörü `Belgeler\LucyProjeleri` (CU-5'in asgari kısmı öne çekildi); görev sürerken konuşma/kontrol; CORE yazma koruması. *S1–S4 kapalı bayrakla yazıldı; S5+ canlı test 3b ve CU-1'den sonra* | 1 (PowerShell sınıfları, onay belleği) | "Basit bir satranç oyunu yap" → yöntemi söyler, VS Code'u açar, yazar, çalıştırıp düzeltir, kanıtla bitirir; bu sırada "ne durumda?", "şunu da ekle" çalışır. Ölçüt: CU derlemi ≥ %85, sahte "yaptım" 0; görev derlemi M1–M5 ≥ 4/5 |
+| 1b | **CU-2 Güvenilirlik + ★ Görev Motoru** (ADR-040, ADR-041): durum değiştiren her araçta doğrulama; yöntem merdiveni (aynı hedefte 2 başarısızlıkta yöntem değişir; ADR-046 ile değişti: sabit sınırlar hedef değil, 5. adımda kısır döngü sigortasına iner); denetçiye kanıt; araç şeridinde sahte eylem kapısı; **Görev Motoru** (`core/task_engine/`): tek istekten yöntem seçimi + doğrulanabilir ölçütler + adım adım yürütme + kanıtla doğrulama + yeniden plan; çalışma klasörü `Belgeler\LucyProjeleri` (CU-5'in asgari kısmı öne çekildi); görev sürerken konuşma/kontrol; CORE yazma koruması. *S1–S4 kapalı bayrakla yazıldı; S5+ canlı test 3b ve CU-1'den sonra* | 1 (PowerShell sınıfları, onay belleği) | "Basit bir satranç oyunu yap" → yöntemi söyler, VS Code'u açar, yazar, çalıştırıp düzeltir, kanıtla bitirir; bu sırada "ne durumda?", "şunu da ekle" çalışır. Ölçüt: CU derlemi ≥ %85, sahte "yaptım" 0; görev derlemi M1–M5 ≥ 4/5 |
 | 2 | **★ Yaşam Döngüsü v1 — ilk otonom etkinlik** (aşağıdaki bölüm; ADR-037): kendi geliştirdiği ilgi alanları, Eray boştayken başlatma, ikinci monitör önceliği, etkinlik penceresini takip + taşınınca yeniden yerleşme | 0; L2 sıra 1'deki `open_app`/`window_manage`'i kullanır (pencere taşınınca yeniden yerleşme kilitli `_tick_sitting`'e dokunur → Açık karar 21). 1b'den sonra başka işe ertelenmez (ADR-040) | Lucy ilk kez kendi seçtiği bir videoyu gerçekten izler, anlar, hisseder, uygun anda paylaşır, hatırlar; pencere nereye giderse oraya gidip oturur |
 | 3 | **Deneyim değerlendirmesi** — yeni altyapı YOK | 2 | Lucy birkaç gün kendi etkinliğini yaşar; deneyim kayıtları + güven düzeyleri + canlılık metrikleri + Eray'ın gözlemleri → eksik listesi. 3b–14 bu bulgularla yeniden süzülür |
-| 3b | **CU-3 Sistem ve bakım** (ADR-040): `settings` (ses, parlaklık, koyu mod, Wi-Fi, Bluetooth, rahatsız etme, güç, kilitle/uyku/kapat, ayar sayfaları); `system_info`; süreçler; winget (kurulum R2); disk analizi/temizliği; ekran görüntüsünü dosyaya kaydetme | 1b | "Sesi %30 yap", "koyu moda geç", "Bluetooth'u kapat", "bilgisayarı ne yavaşlatıyor", "VLC'yi kur", "C'de yer aç". Ölçüt: ≥ %70 |
-| 4 | **Yaşam Döngüsü v1.1 — bağlılık ve birlikte izleme**: Eray başka şey izlerken sessiz + altyazıyla izleme; favoriler / dizi takibi (kaldığı yer); gerçekten çok merak ettiğinde birlikte izleme teklifi ya da Eray'dan açmasını isteme (nadir, gerçek ilgiden, reddedilince ısrar yok) | 2 (ilgi modeli + deneyim kayıtları), 3 (gerçek davranış verisi) | Lucy'nin favorileri oluşur; "şu dizinin devamını çok merak ediyorum, birlikte izler miyiz?" gibi kendi isteğinden doğan anlar |
+| 3b | **CU-3 Sistem ve bakım** (ADR-040): `settings` (ses, parlaklık, koyu mod, Wi-Fi, Bluetooth, rahatsız etme, güç, kilitle/uyku/kapat, ayar sayfaları); `system_info`; süreçler; winget (kurulum R2; ADR-046 ile değişti: Eray isteğinde onaysız); disk analizi/temizliği; ekran görüntüsünü dosyaya kaydetme | 1b | "Sesi %30 yap", "koyu moda geç", "Bluetooth'u kapat", "bilgisayarı ne yavaşlatıyor", "VLC'yi kur", "C'de yer aç". Ölçüt: ≥ %70 |
+| 4 | **Yaşam Döngüsü v1.1 — bağlılık ve birlikte izleme**: Eray başka şey izlerken sessiz + altyazıyla izleme; favoriler / dizi takibi (kaldığı yer); gerçekten çok merak ettiğinde birlikte izleme teklifi ya da Eray'dan açmasını isteme (nadir, gerçek ilgiden, reddedilince ısrar yok; ADR-046 ile değişti: ret müzakere doğurur, vizyon §8B) | 2 (ilgi modeli + deneyim kayıtları), 3 (gerçek davranış verisi) | Lucy'nin favorileri oluşur; "şu dizinin devamını çok merak ediyorum, birlikte izler miyiz?" gibi kendi isteğinden doğan anlar |
 | 5 | **Ekran Algısı v1** (ADR-034) | 1'deki daraltma olmadan her ekran okuması onay doğururdu | Lucy ekranda ne yazdığını okur; okuma/araştırma etkinliklerinin gözü; altyazıyı ekrandan okuma yedeği |
 | 5b | **CU-4 Web ve belgeler** (ADR-040): `web_read` (sayfa okuma); çok kaynaklı araştırma; indirmeler; gerçek tarayıcı profili + formlar (Opera, ADR-014); Word/Excel/PDF/PowerPoint/CSV (paketler → Açık karar 22); görseller; dosya taşı/kopyala/yeniden adlandır/zip/toplu düzenleme | 1b | "Şunu araştır, 5 maddede özetle", "bu PDF'i özetle", "harcamalarımı Excel'e dök", "indirilenleri türüne göre klasörle". Ölçüt: ≥ %80 |
 | 6 | **İkinci etkinlik:** kendi ilgisini araştırıp keşfini paylaşma (Agenda'ya ikinci üretici) | 2 (Agenda, ilgi modeli), 5 (okuma) | İlgi alanları derinleşir; "bugün şunu öğrendim" |
@@ -339,7 +413,7 @@ korunur, bağımlılık olmadan aşama atlanmaz. Her an yapılabilir (kritik yol
 
 | Aşama | İlk etkinlik için | Neden | Ne zaman gerçekten gerekli |
 |---|---|---|---|
-| Canlı test 3 / G-SEC | **Zorunlu** | Döngünün her adımı test edilmemiş Faz A–F'ye dayanıyor; G-SEC'in kalan tek ölçütü burada | — |
+| Canlı test 3 / G-SEC | **Zorunlu** | Döngünün her adımı test edilmemiş Faz A–F'ye dayanıyor; G-SEC'in kalan tek ölçütü burada *(ADR-046 ile değişti, 2026-11-20: G-SEC ölçütü artık Eray'ın iki canlı doğrulamasıdır)* | — |
 | Yaşam Döngüsü v1 parçaları (Agenda, ilgi modeli, düşünme, deneyim kaydı, yeniden yerleşme) | **Zorunlu** | Kodda yok, başka aşama sağlamıyor | — |
 | CU-1 + CU-2 (özgürlük dilimi + pano dahil; ADR-040) | Önce yapılır (Eray onayı: hedef çok amaçlı ajan) | v1 L2 `open_app`/`window_manage`'i kullanır; doğrulama döngüsü dürüst deneyimi güçlendirir; aynı dosyalar | Her gündelik istek — hemen |
 | Sessiz + altyazıyla izleme (Eray başka şey izlerken) | Sonra (v1.1) | Sistem sesi karışır; v1 Eray boştayken başlar | Eray'la aynı anda izleme |
@@ -358,7 +432,7 @@ canlıda doğrulandı**; tek tek parçaların çalışması başarı sayılmaz.
 | Halka | Ne olur | Doğrulanacak kanıt |
 |---|---|---|
 | **İlgi** | Lucy ilk açılışta kendi kişiliğinden kendi meraklarını üretir (Eray belirlemez); her deneyimle ağırlıkları değişir, derinleşir; izlediklerinde geçen yeni konuları keşif adayı yapar; Eray veto listesi tutabilir | İlgi kaydı: konu, ağırlık, derinlik, kaynak (kendi keşfi / deneyim), son temas, veto |
-| **Seç** | İnisiyatifin üstünde hafif Agenda: ilgi modelinden aday (keşif + bildiği ilgiler dengesi); süzgeç: Eray boşta mı (v1), oyun/görüşme/odaklı iş asla, varlık, rica/kısıt ("Sus artık" yalnız konuşmayı ve paylaşmayı susturur, sessiz etkinliği değil — karar 7), kaçak döngü sınırı (saatte birkaç kendi etkinliği, aynı içerik tekrarı yok; maliyet tavanı yok — karar 4), saat | Agenda karar günlüğü (aday, süzgeç sonuçları, puan) + Activity kaydı `origin=self`, `goal`, `why` |
+| **Seç** | İnisiyatifin üstünde hafif Agenda: ilgi modelinden aday (keşif + bildiği ilgiler dengesi); süzgeç: Eray boşta mı (v1), oyun/görüşme/odaklı iş asla, varlık, rica/kısıt ("Sus artık" yalnız konuşmayı ve paylaşmayı susturur, sessiz etkinliği değil — karar 7), kaçak döngü sınırı (saatte birkaç kendi etkinliği, aynı içerik tekrarı yok; maliyet tavanı yok — karar 4) (ADR-044/046: yalnız kaçak döngü sigortası, sayaç yok; 4./5. adımda), saat | Agenda karar günlüğü (aday, süzgeç sonuçları, puan) + Activity kaydı `origin=self`, `goal`, `why` |
 | **Yap** | Opera'da Lucy'ye ait yeni pencere — ikinci monitör varsa orada (Eray'ın sekmelerine dokunmaz); Eray konuşur, dokunur ya da dikkatini Lucy'ye yöneltirse duraklatır, sonra devam; bitince yalnız kendi penceresini kapatır | Oynatma kanıtı (media feeder) + pencere kimliği ve monitörü; duraklat/devam olayları |
 | **Gözle ve anla** | Ses dökümü parçaları + başlık → izleme notları; kısa özet ve ana noktalar | **Kapsama** (izlenen sürenin ne kadarı yazıya döküldü) + **güven düzeyi** |
 | **Düşün** | Kişilik bağlamlı kendi düşüncesi (model katmanı, kimlik persona'da) | Her düşünce dökümdeki somut bir parçaya (zamanıyla) bağlı |
@@ -393,14 +467,16 @@ canlıda doğrulandı**; tek tek parçaların çalışması başarı sayılmaz.
 | L8 Canlı kabul | — | Kabul senaryosunun tamamı | Canlı test 3 ve L1–L7 sonrası |
 
 Eray'ın kuralı "canlı test 3 bitmeden kod yok"tur; L1–L5'in (yalnız yeni dosyalar, kapalı bayrak, birim testli) canlı
-testi beklerken yazılması için Eray'ın açık onayı gerekir.
+testi beklerken yazılması için Eray'ın açık onayı gerekir. *(ADR-046 ile değişti, 2026-11-20: bu kural tarihîdir;
+canlı test altı adımın sonundadır.)*
 
 ### Yaşam Döngüsü v1.1 — bağlılık ve birlikte izleme (sıra 4)
 - **Eray başka şey izlerken:** Lucy'nin videosu sessiz; içerik altyazı metninden takip edilir (yukarıdaki teknik not).
 - **Favoriler ve takip:** ilgi kaydındaki derinlik yükseldiğinde konu/dizi/karakter "favori" olur; kaldığı yer hatırlanır.
 - **Birlikte izleme isteği:** yalnız gerçekten yüksek merak ve bağlılıktan doğar; Eray müsait ve bölünebilirken söylenir;
   sıklık sınırı ve reddedilme hafızası vardır (ısrar ve kalıp yok). Lucy Eray'dan açmasını isteyebilir; Eray uygunsa ve
-  ikinci monitör varsa Lucy kendi ekranında izler.
+  ikinci monitör varsa Lucy kendi ekranında izler. *(ADR-044/046 ile değişti, 2026-11-20: sıklık sınırı yazılmaz;
+  ret müzakere doğurur — Lucy iç durumuna göre pazarlık eder, tartışır ya da geçiştirir, vizyon §8B.)*
 - **İlişkiye dönüşme:** birlikte izlenenler ve favoriler deneyim kaydına "ortak" işaretiyle yazılır; Aşama 6'da ortak
   anılara (K4) bağlanır.
 
@@ -433,6 +509,9 @@ testi beklerken yazılması için Eray'ın açık onayı gerekir.
   küçülür), `task_planner` emekliye.
 - **Ölçüt:** M1–M5 ≥ 4/5 (M5 imkânsız istek: dürüst başarısızlık başarı sayılır); sahte "bitti" 0; R1 onay sorusu 0
   (çalıştırma onayı hariç); görev başına 3–6 konuşma cümlesi; M1 ortanca ≤ 6 dk.
+- *(ADR-046 ile değişti, 2026-11-20: motorun sabit sınırları hedef değildir, 5. adımda yalnız kısır döngü sigortasına
+  iner; çalıştırma onayı 4. adımda 2. kırmızı çizgiye göre yeniden yazılır. "3–6 konuşma cümlesi" sayısı ADR-044 ile
+  tarihîdir.)*
 
 ## Her adımın sonunda
 - `python tests/run_all.py` + `python tools/lint.py` yeşil; ilgiliyse `python -m tools.eval` ve

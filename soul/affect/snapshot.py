@@ -64,10 +64,17 @@ class AffectSnapshot:
     directives: str = ""
     user_text: str = ""
     extra: dict = field(default_factory=dict)
+    kus: float = 0.0              # C3 küslük düzeyi (bayrak açık; sönmüş)
 
     # ---------------------------------------------------------------- prompt
     def feelings(self) -> list[str]:
         out = []
+        # C3: küslük his sözüyle (sayısız): eşikteyse küs; küsmüştü ve eşiğin altında hâlâ sürüyorsa çözülüyor.
+        if self.extra.get("canlilik"):   # yalnız bayrak açık yol (kapalıyken istem birebir eskisi)
+            if self.label == "sulk":
+                out.append("küssün; mesafelisin")
+            elif _level(self.kus):
+                out.append("küslüğün çözülüyor")
         for key, tr in _AXIS_TR.items():
             lv = _level(float(self.axes.get(key) or 0.0))
             if lv:
@@ -171,15 +178,20 @@ def build(user_text: str = "", now: float | None = None) -> AffectSnapshot:
         valence = mood._num(data, "valence", 0.0)
         patience = mood._num(data, "patience", 0.68)
         bond, bond_tr = mood._bond_stage(mood._num(data, "affinity", 0.55))
+        kustu = bool((data.get("kus") or {}).get("kustu")) if isinstance(data.get("kus"), dict) else False
     label = mood.label()
+    kus = mood.kus_level(t) if kustu else 0.0   # hiç küsmediyse (yalnız sitem) "çözülüyor" denmez
     causes = tuple((t - float(a.get("t") or t), str(a.get("cause") or ""), str(a.get("effect") or ""))
                    for a in reversed(appraisals) if t - float(a.get("t") or 0.0) <= CAUSE_WINDOW_SEC)[:MAX_CAUSES]
+    live = mood._canlilik()
     replies = int(data.get("reply_count") or 0)
+    # Laf sokma ipucu — bayrak açık: son söyleyiş izinden (zamanla; C3); kapalı: cevap sırasından (eski yol).
     griev = tuple((str(g.get("cause") or ""), t - float(g.get("at") or t), G.repair_state_tr(g), round(r, 2),
-                   G.voice_hint(g, replies))
+                   G.voice_hint(g, now=t) if live else G.voice_hint(g, replies))
                   for g, r in open_g[:3])
     return AffectSnapshot(
         label=label, label_text=mood._LABEL_TEXT.get(label, "dengeli"), bond=bond, bond_tr=bond_tr,
         axes={k: round(float(v), 3) for k, v in ax.items()}, valence=valence, patience=patience,
         causes=causes, grievances=griev, trend=trend, tone=tone, last_tone=last_tone,
-        directives=mood.prompt_directives(), user_text=str(user_text or ""))
+        directives=mood.prompt_directives(), user_text=str(user_text or ""), kus=kus,
+        extra={"canlilik": live})

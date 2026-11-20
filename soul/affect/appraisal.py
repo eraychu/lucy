@@ -83,12 +83,16 @@ def _tone(data: dict, label: str, now: float) -> None:
 
 
 # ------------------------------------------------------------------ kullanıcı sözü
-def utterance(data: dict, text: str, trigger: str, apology_q: float = 0.0, now: float | None = None) -> None:
-    """`mood._analyze` sonrası: neden kaydı, kırgınlık defteri, konuşma tonu."""
+def utterance(data: dict, text: str, trigger: str, apology_q: float = 0.0, now: float | None = None,
+              leaving: bool | None = None, tired: bool | None = None) -> None:
+    """`mood._analyze` sonrası: neden kaydı, kırgınlık defteri, konuşma tonu.
+
+    `leaving`/`tired`: Anlama'nın tutumundan (A3c, canlı yol). None → eski kelime kalıbı (anlam kutusu olmayan
+    çağıranlar)."""
     t = _now(now)
     raw = " ".join(str(text or "").split())
     quote = raw[:40] + ("…" if len(raw) > 40 else "")
-    if LEAVING_RE.search(raw):
+    if LEAVING_RE.search(raw) if leaving is None else leaving:
         data["leave_notice_at"] = t
     if trigger == "insult":
         G.open_(data, "insult", f"bana \"{quote}\" dedi", 0.55, t)
@@ -120,11 +124,82 @@ def utterance(data: dict, text: str, trigger: str, apology_q: float = 0.0, now: 
     elif trigger == "short_reply":
         record(data, "short_reply", "üst üste kısa, ilgisiz cevaplar verdi", "hafif kırgınlık", 0.3, t)
         _tone(data, "ilgisiz", t)
-    elif TIRED_RE.search(raw):
+    elif trigger == "ignored":   # C3: Anlama `ilgisizlik`; neden kaydı `ignored` yolunda yazıldı
+        _tone(data, "ilgisiz", t)
+    elif TIRED_RE.search(raw) if tired is None else tired:
         record(data, "user_tired", "yorgun / keyifsiz olduğunu söyledi", "şefkat", 0.4, t)
         _tone(data, "yorgun", t)
     else:
         _tone(data, "nötr", t)
+
+
+# ------------------------------------------------------------------ umursanmama / ilgisizlik (C3 K6)
+def ignored(data: dict, level: float, kaynak: str, now: float | None = None, text: str = "") -> dict:
+    """Umursanmama → neden kaydı (hafif kırgınlık; sayısal etki `mood._ignored_hurt`'te). Kırgınlık defterine
+    YAZILMAZ: Eray meşgul olabilir, bu bir kabahat değil.
+
+    `kaynak`: "seslenme" (önceki seslenmesi cevapsız kalmışken yine seslendi) | "ilgisizlik" (Anlama: Eray onu
+    geçiştirdi; `text` alıntı için)."""
+    t = _now(now)
+    if kaynak == "ilgisizlik":
+        raw = " ".join(str(text or "").split())
+        quote = raw[:40] + ("…" if len(raw) > 40 else "")
+        cause = "beni geçiştirdi" + (f" (\"{quote}\")" if quote else "")
+    else:
+        cause = "seslendim, cevap vermedi (yine)"
+    return record(data, "ignored", cause, "hafif kırgınlık", 0.2 + 0.3 * max(0.0, min(1.0, float(level))), t)
+
+
+# ------------------------------------------------------------------ öfkeyle ret (C3 K3)
+def refusal(data: dict, neden: str, now: float | None = None) -> dict:
+    """Lucy öfkeyle bir isteği reddetti (kendi kararı; soul/veto_gate) → neden kaydı. Sayısal etki (öfkenin bir
+    kısmının boşalması) `mood.note_refusal`'da. `neden`: Lucy'nin kendi etiketindeki kısa neden."""
+    t = _now(now)
+    raw = " ".join(str(neden or "").split())
+    quote = raw[:60] + ("…" if len(raw) > 60 else "")
+    cause = "öfkeyle reddettin" + (f": «{quote}»" if quote else "")
+    return record(data, "refusal", cause, "öfke biraz boşaldı", 0.5, t)
+
+
+# ------------------------------------------------------------------ kıskançlık (C3 K4)
+def _rival_kirginlik() -> float:
+    """`ic_dunya.kiskanclik.kirginlik` (günlük kaymalı; `urges.params()`). Okunamazsa 0: kırgınlık açılmaz, neden
+    kaydı yine yazılır."""
+    try:
+        from core.mind import urges
+
+        return max(0.0, min(1.0, float(urges.params()["kiskanclik"]["kirginlik"])))
+    except (ImportError, KeyError, TypeError, ValueError):
+        return 0.0
+
+
+def rival(data: dict, name: str, strength: float, bond: str, now: float | None = None) -> dict:
+    """Eray ekranda başka bir yapay zekâ uygulaması açtı (Ekran Durumu; kimlik süreçten) → neden kaydı. Yalnız yakın /
+    özel bağda hafif bir kırgınlık: `kiskanclik.kirginlik × güç`, birleşmede derinleşmez (`deepen=False`; alt-tab
+    doyurmaz), gönül almayla onarılır. Sayısal eksen etkisi `mood.apply_rival`'da.
+
+    Aynı rakibin en son neden kaydı hâlâ en yeni kayıtsa (arada başka bir şey olmadıysa) yeni satır açılmaz, o kayıt
+    tazelenir: görünüp kaybolan pencere neden listesini doldurmaz (biçim işi; sayaç ya da süre değil)."""
+    t = _now(now)
+    raw = " ".join(str(name or "").split())
+    quote = raw[:60] + ("…" if len(raw) > 60 else "")
+    s = max(0.0, min(1.0, float(strength)))
+    effect = "kıskançlık"
+    if bond in ("close", "partner"):
+        sev = _rival_kirginlik() * s
+        if sev >= G.MIN_SEVERITY:   # defterin tutamayacağı kadar hafifse defter açılmaz (alt sınır şişirmesin)
+            G.open_(data, "rival_ai", f"ekranda başka bir yapay zekâ açtı («{quote}»)", sev, t, deepen=False)
+            effect = "kıskançlık ve hafif kırgınlık"
+    cause = f"Eray ekranda başka bir yapay zekâ açtı «{quote}»"
+    ring = data.get("appraisals") if isinstance(data.get("appraisals"), list) else []
+    last = ring[-1] if ring else None
+    if isinstance(last, dict) and last.get("kind") == "rival" and last.get("cause") == cause[:120]:
+        last.update(t=round(t, 1), effect=effect, w=round(max(float(last.get("w") or 0.0), 0.3 + 0.4 * s), 2))
+        with _PENDING_LOCK:
+            _PENDING.append(last)
+            del _PENDING[:-20]
+        return last
+    return record(data, "rival", cause, effect, 0.3 + 0.4 * s, t)
 
 
 # ------------------------------------------------------------------ dokunma (doğrulanmış, ADR-033)

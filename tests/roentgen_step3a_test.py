@@ -84,16 +84,13 @@ def test_no_assistant_wording():
     from core import live_voice as LV
     from unittest.mock import patch
 
-    LV._BUFFERS["wake"].clear()
-    LV._BUFFERS["wake"].extend(["Keyifli günaydın!", "Yaşasın!"])
-    LV._BUFFER_MOOD["wake"] = "happy"
+    # Önceden üretilmiş cümle havuzu yok (Adım 3 Task 4): tepki o anki ruh haliyle o anda üretilir.
+    check(not hasattr(LV, "_BUFFERS"), "canlı tepki önbellek havuzu yok")
     with patch.object(LV, "_mood_now", lambda: ("sulk", "[RUH HALİ] küs")), \
-         patch.object(LV, "_call_single", lambda ctx: "Hıh, uyandım."), \
-         patch.object(LV, "warmup_live_buffers", lambda: None):
+         patch.object(LV, "_call_single", lambda ctx: "Hıh, uyandım."):
         line = LV.generate_live_reaction("uyandın", cache_key="wake")
         sys_text = LV._system()
-    check(line == "Hıh, uyandım.", f"başka ruh halinde üretilmiş önbellek atılır: {line}")
-    check(not LV._BUFFERS["wake"], "bayat önbellek temizlendi")
+    check(line == "Hıh, uyandım.", f"tepki o anki ruh haliyle o anda üretilir: {line}")
     check("[RUH HALİ] küs" in sys_text, "canlı tepki sistemi ruh halini içerir")
 
 

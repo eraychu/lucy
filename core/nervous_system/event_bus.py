@@ -42,12 +42,17 @@ ACTIVITY_CHANGED = "activity.changed"
 PRESENCE_CHANGED = "presence.changed"
 # Lucy'nin duygu durumu değişti (soul/affect; sözleşme v1): {v, cause, kind, snapshot}
 AFFECT_CHANGED = "affect.changed"
+# Ekran Durumu değişti (perception/screen_state; ADR-043 A4): {kind, version, page_version, page, page_title, durum}
+SCREEN_STATE = "screen.state"
+# Ekranda başka bir YZ uygulamasının penceresi belirdi / görünmez oldu (perception/screen_state; kimlik süreçten,
+# başlıktan değil): {titles: yeni belirenler, gone: görünmez olanlar, all: görünen rakiplerin tamamı}
+SCREEN_RIVAL_AI = "screen.rival_ai"
 
 TOPICS = frozenset({USER_ACTIVITY, CHAT_ACTIVE, LUCY_SPOKE, SCREEN_CHANGED,
                     SCENE_OBSERVED, HEARTBEAT_TICK, AUTONOMOUS_IMPULSE, USER_GAZE,
                     AUDIO_SPIKE, BOND_CHANGED, RECONCILIATION, AFFECTION_PULSE,
                     POSTURE_CHANGED, PHYSICAL_CONTACT, ACTIVITY_CHANGED,
-                    PRESENCE_CHANGED, AFFECT_CHANGED})
+                    PRESENCE_CHANGED, AFFECT_CHANGED, SCREEN_STATE, SCREEN_RIVAL_AI})
 
 
 @dataclass

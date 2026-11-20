@@ -4,12 +4,11 @@ import sqlite3
 import time
 from pathlib import Path
 from typing import Callable, Optional
-from config.settings import DEEPSEEK_API_KEY
-from core.llm_gateway import make_client
+from core.llm_gateway import any_keys, make_client
 
 _DB_PATH = Path(__file__).resolve().parent.parent / "memory" / "jarvis.db"
-# Planlama da anahtar havuzunu ve sağlayıcı fallback'ini kullanır.
-_ds = make_client("planner", timeout=20.0) if DEEPSEEK_API_KEY else None
+# Planlama da anahtar havuzunu ve sağlayıcı fallback'ini kullanır; model `planner` rol zincirinden (llm.brain).
+_ds = make_client("planner", timeout=20.0) if any_keys() else None
 
 
 def _init_planner_db():
@@ -38,7 +37,6 @@ def decompose_goal(goal: str) -> list[dict]:
     )
     try:
         r = _ds.chat.completions.create(
-            model="deepseek-chat",
             messages=[{"role": "user", "content": prompt}],
             temperature=0.2,
             max_tokens=500,

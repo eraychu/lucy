@@ -1,3 +1,4 @@
+import json
 import threading
 from core.jarvis_log import swallowed as _swallowed
 import time
@@ -34,6 +35,61 @@ def initialize_scheduler():
                 delivered_at REAL
             )
         """)
+        # Tur 13 R13-1: dış içerik okumuş turda kurulan görev işi ateşlenince korumalı başlar (kalıcı). Ayrı tablo:
+        # mevcut `scheduled_jobs` satırlarına/şemasına dokunulmaz (veri göçü yok); kaydı olmayan iş temizdir.
+        # Adım 4'ten beri YAZILMAZ, yalnız okunur: eski `untrusted=1` satırı kirli (kökensiz) yetki sayılır.
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS scheduled_job_flags (
+                job_id INTEGER PRIMARY KEY,
+                untrusted INTEGER NOT NULL DEFAULT 0
+            )
+        """)
+        # Adım 4 S4.1: işi kuran turun yetkisi + dış içerik izi (`provenance.handoff()` JSON'u). Ateşlenince görev
+        # aynı yetkiyle ve izle başlar (`provenance.restore`). Yan tablo; var olan satırlar göç etmez.
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS scheduled_job_provenance (
+                job_id INTEGER PRIMARY KEY,
+                yetki_json TEXT NOT NULL
+            )
+        """)
+
+
+def _job_provenance(yetki_json, legacy_untrusted) -> Optional[dict]:
+    """İşin köken kaydı (`provenance.handoff` JSON'u). Okunamayan kayıt kirli + kökensiz sayılır (güvenli taraf; yetki
+    uydurulmaz); eski `scheduled_job_flags.untrusted=1` → kirli + kökensiz; hiç kaydı yoksa None (kökensiz, temiz)."""
+    if yetki_json:
+        try:
+            d = json.loads(yetki_json)
+        except ValueError:
+            d = None
+        return d if isinstance(d, dict) else {"seen": True}
+    return {"seen": True} if legacy_untrusted else None
+
+
+def _drop_provenance(db, job_id) -> None:
+    """İş bitti / iptal / kaçırıldı: köken kaydı da gider (yalnız bekleyen işin kaydı yaşar)."""
+    db.execute("DELETE FROM scheduled_job_provenance WHERE job_id = ?", (int(job_id),))
+
+
+def forget_job_content(db) -> int:
+    """"Her şeyi unut" (`memory.retention.forget_everything`): zamanlı işler KALIR, köken kayıtlarındaki okunan
+    içerik parmak izleri silinir. Yetki ve kirlilik kalır (iş güvenli tarafta koşar: kirli iş kirli kalır). Okunamayan
+    kayıt kirli + kökensiz yazılır. Değişen satır sayısı döner."""
+    n = 0
+    for job_id, raw in db.execute("SELECT job_id, yetki_json FROM scheduled_job_provenance").fetchall():
+        try:
+            d = json.loads(raw)
+        except ValueError:
+            d = None
+        if not isinstance(d, dict):
+            d = {"seen": True}
+        elif not d.get("icerik"):
+            continue
+        d["icerik"] = []
+        db.execute("UPDATE scheduled_job_provenance SET yetki_json = ? WHERE job_id = ?",
+                   (json.dumps(d, ensure_ascii=False), job_id))
+        n += 1
+    return n
 
 
 def _next_run(run_at: float, interval: int, now: float) -> float:
@@ -57,7 +113,7 @@ class JarvisScheduler:
 
     # ---- iş yönetimi -------------------------------------------------------------------
     def add_job(self, title: str, delay_seconds: float = 0, kind: str = "reminder", payload: str = "",
-                interval_sec: int = 0, run_at: Optional[float] = None) -> int:
+                interval_sec: int = 0, run_at: Optional[float] = None, provenance: Optional[dict] = None) -> int:
         when = float(run_at) if run_at else time.time() + max(1.0, float(delay_seconds))
         clean_kind = "task" if kind == "task" else "reminder"
         clean_title = (title or payload or "Zamanlı görev").strip()[:100]
@@ -67,7 +123,11 @@ class JarvisScheduler:
                 INSERT INTO scheduled_jobs (title, kind, payload, run_at, interval_sec, status)
                 VALUES (?, ?, ?, ?, ?, 'pending')
             """, (clean_title, clean_kind, clean_payload, when, max(0, int(interval_sec))))
-            return int(cur.lastrowid)
+            jid = int(cur.lastrowid)
+            if provenance is not None:
+                db.execute("INSERT OR REPLACE INTO scheduled_job_provenance (job_id, yetki_json) VALUES (?, ?)",
+                           (jid, json.dumps(provenance, ensure_ascii=False)))
+            return jid
 
     def list_jobs(self, limit: int = 15) -> list[dict]:
         with connect() as db:
@@ -86,6 +146,8 @@ class JarvisScheduler:
                 "UPDATE scheduled_jobs SET status = 'cancelled' WHERE id = ? AND status = 'pending'",
                 (int(job_id),),
             )
+            if cur.rowcount > 0:
+                _drop_provenance(db, job_id)
             return cur.rowcount > 0
 
     def cancel_matching(self, text: str) -> int:
@@ -162,6 +224,7 @@ class JarvisScheduler:
                     else:
                         status = "completed" if r["kind"] == "reminder" else "missed"
                         db.execute("UPDATE scheduled_jobs SET status = ? WHERE id = ?", (status, r["id"]))
+                        _drop_provenance(db, r["id"])
         except Exception:
             _swallowed()
 
@@ -171,10 +234,12 @@ class JarvisScheduler:
                 now = time.time()
                 with connect() as db:
                     due = db.execute("""
-                        SELECT id, title, kind, payload, run_at, interval_sec
-                        FROM scheduled_jobs
-                        WHERE status = 'pending' AND run_at <= ?
-                        ORDER BY run_at ASC
+                        SELECT j.id, j.title, j.kind, j.payload, j.run_at, j.interval_sec,
+                               COALESCE(f.untrusted, 0) AS untrusted, p.yetki_json
+                        FROM scheduled_jobs j LEFT JOIN scheduled_job_flags f ON f.job_id = j.id
+                        LEFT JOIN scheduled_job_provenance p ON p.job_id = j.id
+                        WHERE j.status = 'pending' AND j.run_at <= ?
+                        ORDER BY j.run_at ASC
                     """, (now,)).fetchall()
 
                     for r in due:
@@ -190,10 +255,13 @@ class JarvisScheduler:
                                 "UPDATE scheduled_jobs SET status = 'completed' WHERE id = ?",
                                 (r["id"],),
                             )
+                            _drop_provenance(db, r["id"])   # köken `due` satırında; görev aşağıda onunla başlar
 
                 for r in due:
                     if r["kind"] == "task":
-                        self._task_submitter(r["payload"], title=r["title"])
+                        prov = _job_provenance(r["yetki_json"], r["untrusted"])
+                        self._task_submitter(r["payload"], title=r["title"],
+                                             **({"provenance": prov} if prov is not None else {}))
             except Exception:
                 _swallowed()
             self._stop_event.wait(2.0)

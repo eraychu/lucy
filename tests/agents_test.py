@@ -124,8 +124,9 @@ def test_fallback():
 
 
 def test_chain_config():
-    chat = [p for p, _ in chain_for("chat")]
-    critic = [p for p, _ in chain_for("critic")]
+    # DeepSeek beyni (llm.brain varsayılanı): ağ geçidi anthropic çiftlerini çıkarır; Claude başı claude_gateway_test'te.
+    chat = [p for p, _ in chain_for("chat") if p != "anthropic"]
+    critic = [p for p, _ in chain_for("critic") if p != "anthropic"]
     check("chat zinciri deepseek ile başlar", chat[0] == "deepseek")
     check("chat zincirinde OpenRouter yedek var", "openrouter" in chat)
     check("critic farklı sağlayıcı ailesiyle başlar", critic[0] in ("gemini", "groq"))
@@ -304,9 +305,9 @@ def test_tool_policy():
     yt = T.advice("Bilim kanalının son videosunu aç")
     check("YouTube kuralı eşleşti", yt["rule"] == "youtube_latest")
     check("YouTube için ön çalıştırma hazır", bool(yt["prefetch"])
-          and yt["prefetch"]["name"] == "open_youtube_latest"
-          and yt["prefetch"]["args"]["query"] == "Bilim")
-    check("kısa görevde araç listesi daraltıldı", yt["tools"] and len(yt["tools"]) <= 12)
+          and yt["prefetch"]["name"] == "youtube_find"      # A2: ön çalıştırma yalnız aday arar, Lucy seçer
+          and yt["prefetch"]["args"]["sorgu"] == "Bilim")
+    check("kısa görevde araç listesi daraltıldı", yt["tools"] and len(yt["tools"]) <= 14)
 
     vis = T.advice("ekranda ne var")
     check("ekran sorusunda see_screen var", "see_screen" in vis["tools"])
@@ -375,6 +376,10 @@ def test_watch_react():
     W._state.update(last=0.0, times=__import__("collections").deque(maxlen=64),
                     last_desc="", last_line="", spoken=0, skipped="", styles=0,
                     silent=0, lines=__import__("collections").deque(maxlen=4))
+    # Bu bölüm eski yolu (en az ara, 10 dk tavanı, tavır sırası) sınar: canlilik.v1 kapalı sabitlenir. Bayrak açık yol
+    # (dürtü motoru, kota/sıra yok) tests/consumers_urges_test.py'de.
+    _outer_flag = _os.environ.get("JARVIS_CANLILIK_V1")
+    _os.environ["JARVIS_CANLILIK_V1"] = "0"
     try:
         check("handler yoksa yorum yok", W.maybe_react("Ekranda bir grafik var") is None)
 
@@ -407,7 +412,10 @@ def test_watch_react():
         check("[SESSIZ] sayacı arttı", W.status()["silent"] >= 1)
         lv.generate_live_reaction = fake_gen
 
-        # Sohbet kilidi: aktifken proaktif yorum üretilmez (sohbeti bölmesin).
+        # Sohbet kilidi: aktifken proaktif yorum üretilmez (sohbeti bölmesin). Sabit süreli kilit eski yoldur
+        # (canlilik.v1 kapalı); bayrak açık yolda yerini konuşma zemini alır (tests/initiative_urges_test.py).
+        _old_flag = _os.environ.get("JARVIS_CANLILIK_V1")
+        _os.environ["JARVIS_CANLILIK_V1"] = "0"
         W._state["times"].clear()
         W._state["last"] = 0.0
         W.set_chat_active(True, hold_sec=30)
@@ -416,7 +424,15 @@ def test_watch_react():
         check("sohbet kilidi durumu görünür", W.status()["chat_active"] is True)
         W.set_chat_active(False)
         check("sohbet kilidi kalkınca serbest", W.status()["chat_active"] is False)
+        if _old_flag is None:
+            _os.environ.pop("JARVIS_CANLILIK_V1", None)
+        else:
+            _os.environ["JARVIS_CANLILIK_V1"] = _old_flag
     finally:
+        if _outer_flag is None:
+            _os.environ.pop("JARVIS_CANLILIK_V1", None)
+        else:
+            _os.environ["JARVIS_CANLILIK_V1"] = _outer_flag
         for _p in _iso:
             _p.stop()
         W._cfg = old_cfg
@@ -755,8 +771,9 @@ def test_critic_scope_and_voice_short():
     check("critic: see_screen kapsam dışı", not B._is_action_tool("see_screen"))
     check("critic: watch_context kapsam dışı", not B._is_action_tool("watch_context"))
     check("critic: boş ad kapsam dışı", not B._is_action_tool(""))
-    short = B._voice_short("Birinci cümle burada. İkinci cümle burada. Üçüncü cümle atılmalı.", 60)
-    check("sesli kısaltma 2 cümle", short == "Birinci cümle burada. İkinci cümle burada.")
+    # Adım 3 Task 4: sesli okuma cevabı cümle sayısıyla kesmez (uzunluğu Lucy seçer); yalnız kaçak sigortası.
+    short = B._voice_short("Birinci cümle burada. İkinci cümle burada. Üçüncü cümle de okunur.")
+    check("sesli okuma cümle kesmez", short == "Birinci cümle burada. İkinci cümle burada. Üçüncü cümle de okunur.")
     check("sesli kısaltma boş", B._voice_short("") == "")
 
 
@@ -925,15 +942,13 @@ def test_tool_rag():
 
 def test_status_and_repeat():
     from core.worker_agent import try_worker_reflex
-    from core.brain import _REPEAT_RE
     from tools.vision import _screen_vision_model
 
     check("durum sorusu reflex'e takılmaz",
           try_worker_reflex("Arka planda calisan gorev var mi?") is None)
-    check("tekrar kalıbı algılanır",
-          bool(_REPEAT_RE.search("Ne dedin duyamadım tekrar eder misin")))
-    check("normal soru tekrar sayılmaz",
-          not _REPEAT_RE.search("Kediler hakkında bilgi ver"))
+    # "ne dedin" artık anlamadan (hızlı iş `tekrarla`, ADR-043 A3c): tests/understanding_a3c_test.py
+    from core.understanding.schema import HIZLI_EYLEMLER
+    check("tekrar isteği anlamanın hızlı işi", "tekrarla" in HIZLI_EYLEMLER)
     check("basit ekran hızlı model", _screen_vision_model("ekranda ne var") is not None)
     check("detay ekran ağır model", _screen_vision_model("ekrandaki yazıyı oku") is None)
 

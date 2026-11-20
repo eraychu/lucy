@@ -162,6 +162,7 @@ def _tick(prev_thumb, last_frame_at: float):
         if callable(cb):
             cb(ev)
 
+    _update_screen(title, now=now)
     _feed_media(title)
     hook = _state.get("on_tick")
     if callable(hook):
@@ -172,14 +173,87 @@ def _tick(prev_thumb, last_frame_at: float):
     return thumb, last_frame_at
 
 
-def _feed_media(title: str) -> None:
-    """Video izleme kanıtı (core/activity/feeders/media): ses + medya penceresi → `watching`."""
+def _audio_level() -> float:
     rec = _state.get("recorder")
-    level = float(getattr(rec, "level", 0.0) or 0.0) if rec is not None else 0.0
+    return float(getattr(rec, "level", 0.0) or 0.0) if rec is not None else 0.0
+
+
+def _update_screen(title: str, now: float) -> None:
+    """Ekran Durumu'nun TEK yazarı (perception/screen_state; ADR-043 A4): ön plan + iki monitör + ses + SMTC."""
+    try:
+        from perception import screen_state
+        from tools import window_state
+
+        events = screen_state.update(now=now, fg=title, monitors=window_state.visible_by_monitor(),
+                                     audio_level=_audio_level(), smtc=screen_state.smtc_now(),
+                                     ai_windows=window_state.other_ai_titles())   # tur 3 #2: süreç kimliğinden
+    except Exception as exc:  # noqa: BLE001 — durum güncellenemezse yakalama döngüsü sürsün; görünür kalsın
+        _log("warning", f"ekran durumu hatası: {type(exc).__name__}: {exc}")
+        return
+    # Tur 2 N5: seviye tetiklemeli — medya oynuyor ve dökümü yapan yoksa başlat. Yalnız "playback_started" kenarına
+    # bakınca, duraklatma sonrası durmakta olan işçi henüz bitmemişken video sürdürülürse dinleme hiç dönmüyordu.
+    if "playback_started" in events or screen_state.snapshot().medya.durum == "oynuyor":
+        _listen_while_watching()
+    _stop_listening_when_media_gone(now)
+
+
+# Mühendislik payı: kısa duraklatma, reklam arası ya da sekme geçişi kendiliğinden başlayan dökümü kesmesin.
+LISTEN_GRACE_SEC = 30.0
+
+
+def _stop_listening_when_media_gone(now: float) -> None:
+    """Hata avı C4: `playback_started` ile kendiliğinden başlayan döküm, medya durunca / kapanınca (kısa bir bekleme
+    sonrası) durur; eskiden 4 saat sürüp her sistem sesini "video" sayıyordu. Eray'ın istediği dinlemeye dokunulmaz."""
+    try:
+        from perception import screen_state
+        from tools import video
+
+        playing = screen_state.snapshot().medya.durum == "oynuyor"
+        if playing or not video.is_listening() or video._state.get("origin") != "self":
+            _state["media_gone_at"] = 0.0
+            return
+        since = float(_state.get("media_gone_at") or 0.0)
+        if not since:
+            _state["media_gone_at"] = now
+            return
+        if now - since >= LISTEN_GRACE_SEC:
+            _state["media_gone_at"] = 0.0
+            video.stop_listening()
+            _log("info", "medya durdu / kapandı → video sesi dökümü durdu")
+    except Exception as exc:  # noqa: BLE001 — durdurulamazsa döküm sürer (üst sınır MAX_SESSION_SEC); görünür kalsın
+        _log("warning", f"dinleme durdurulamadı: {type(exc).__name__}: {exc}")
+
+
+def _listen_while_watching() -> None:
+    """Medya oynamaya başladı: sistem sesi dökümü kendiliğinden başlar (yalnız hoparlör sesi, mikrofon değil; ADR-043
+    A4e). Eray yokken başlamaz. Kayıt cihazı Omni'ninkiyle paylaşılır (tek aygıt)."""
+    rec = _state.get("recorder")
+    if rec is None or not bool(_cfg("screen.listen_while_watching", True)):
+        return
+    try:
+        from core import presence
+
+        if presence.is_away():
+            return
+        from tools import video
+
+        if not video.is_listening():
+            video.start_listening(existing_recorder=rec)
+            _log("info", "medya oynuyor → video sesi dökümü başladı")
+    except Exception as exc:  # noqa: BLE001 — dinleme başlamazsa izleme sürer; görünür kalsın
+        _log("warning", f"dinleme başlatılamadı: {type(exc).__name__}: {exc}")
+
+
+def _feed_media(title: str) -> None:
+    """Video izleme kanıtı (core/activity/feeders/media): ses (ya da SMTC "oynuyor") + medya penceresi (iki
+    monitörde de; Ekran Durumu) → `watching`."""
     try:
         from core.activity.feeders import media
+        from perception import screen_state
 
-        media.observe(level, title)
+        snap = screen_state.snapshot()
+        media.observe(_audio_level(), snap.media_window or title,
+                      smtc_playing=snap.medya.kaynak == "smtc" and snap.medya.durum == "oynuyor")
     except Exception as exc:  # noqa: BLE001 — besleyici hatası yakalama döngüsünü durdurmasın; görünür kalsın
         _log("warning", f"medya besleyici hatası: {type(exc).__name__}: {exc}")
 
@@ -221,6 +295,12 @@ def start(on_screen_change: Callable[[dict], None] | None = None,
     th.start()
     _start_audio()
     try:
+        from perception import screen_state, screen_vision
+        screen_state.start_smtc()
+        screen_vision.start()   # değişimde net görme (ADR-043 A4d)
+    except Exception:
+        _swallowed()
+    try:
         from core import lifecycle
         lifecycle.register("omni", stop)  # kaydedici + yakalama döngüsü kapanışta durur
     except Exception:
@@ -257,6 +337,11 @@ def stop() -> None:
         _state["running"] = False
     if ev is not None:
         ev.set()
+    try:
+        from perception import screen_vision
+        screen_vision.stop()
+    except Exception:
+        _swallowed()
     rec = _state.pop("recorder", None)
     if rec is not None:
         try:

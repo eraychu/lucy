@@ -1,11 +1,11 @@
 import json, os, re, subprocess, sys
 from datetime import datetime
-from config.settings import DEEPSEEK_API_KEY
-from core.llm_gateway import make_client
+from core.llm_gateway import any_keys, make_client
 
 _GEN_DIR = os.path.join("tools", "generated")
 _REG_PATH = os.path.join("data", "synthesized_tools.json")
-_ds = make_client("planner", timeout=20.0) if DEEPSEEK_API_KEY else None  # geçit: yedek zincir + metrik
+# Geçit: model `planner` rol zincirinden (llm.brain) + yedek zincir + metrik; herhangi bir LLM anahtarı yeter.
+_ds = make_client("planner", timeout=20.0) if any_keys() else None
 
 def _load_registry() -> list[dict]:
     if not os.path.exists(_REG_PATH):
@@ -38,7 +38,6 @@ def synthesize_and_run(task_description: str, save_name: str = "") -> dict:
     )
     try:
         r = _ds.chat.completions.create(
-            model="deepseek-chat",
             messages=[{"role": "system", "content": sys_p}, {"role": "user", "content": task_description}],
             response_format={"type": "json_object"},
             temperature=0.1,
@@ -69,7 +68,6 @@ def synthesize_and_run(task_description: str, save_name: str = "") -> dict:
         if proc.returncode != 0:
             # Hata aldıysa 1 kez otomatik onarım dene
             fix_r = _ds.chat.completions.create(
-                model="deepseek-chat",
                 messages=[
                     {"role": "system", "content": sys_p},
                     {"role": "user", "content": f"Görev: {task_description}\nÖnceki kod hata verdi:\n{err}\nKodu düzeltip tekrar JSON döndür."},

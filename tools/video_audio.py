@@ -127,11 +127,60 @@ class LoopbackRecorder:
         self._stream = self._pa = None
 
 
+VAD_PAD_MS = 250
+
+
+def speech_only(audio):
+    """Silero VAD (faster_whisper, kurulu; ADR-043 A4e): yalnız konuşma bölümleri. Konuşma yoksa None (STT'ye gitmez:
+    müzik/efekt/sessizlik). VAD kullanılamazsa ses aynen döner (duyma kaybolmasın)."""
+    try:
+        from faster_whisper.vad import VadOptions, get_speech_timestamps
+    except ImportError:
+        return audio
+    try:
+        spans = get_speech_timestamps(audio, VadOptions(min_silence_duration_ms=400, speech_pad_ms=VAD_PAD_MS))
+    except Exception as exc:  # noqa: BLE001 — VAD hatası duymayı engellemesin
+        log.debug(f"VAD hatası: {exc}")
+        return audio
+    if not spans:
+        return None
+    return np.concatenate([audio[int(s["start"]):int(s["end"])] for s in spans])
+
+
+def join_tail(tail, audio):
+    """Örtüşme: önceki parçanın son kısmı bu parçanın başına (kelime parça sınırında bölünmesin)."""
+    if tail is None or not len(tail):
+        return audio
+    return np.concatenate([tail, audio])
+
+
+OVERLAP_MAX_WORDS = 6   # mühendislik: 0,8 sn örtüşmeye sığabilecek kelime sayısının üstü (daha uzun eşleşme tesadüf)
+
+
+def _word_key(w: str) -> str:
+    return "".join(ch for ch in w.casefold() if ch.isalnum())
+
+
+def drop_overlap(prev: str, text: str, max_words: int = OVERLAP_MAX_WORDS) -> str:
+    """Örtüşen kuyruk iki parçada da yazıya dökülür; yeni metnin başındaki, öncekinin sonuyla AYNI kelimeleri at
+    (hata avı C11). Biçim karşılaştırması: büyük/küçük harf ve noktalama yok sayılır."""
+    words = str(text or "").split()
+    prev_keys = [_word_key(w) for w in str(prev or "").split()][-max_words:]
+    new_keys = [_word_key(w) for w in words]
+    for k in range(min(len(prev_keys), len(new_keys), max_words), 0, -1):
+        if prev_keys[-k:] == new_keys[:k] and any(prev_keys[-k:]):
+            return " ".join(words[k:]).strip()
+    return " ".join(words).strip()
+
+
 def transcribe(audio) -> str:
-    """16 kHz mono float32 ses -> metin. Groq Whisper; yoksa yerel faster-whisper."""
+    """16 kHz mono float32 ses -> metin. Groq Whisper; yoksa yerel faster-whisper. Konuşma yoksa (VAD) gönderilmez."""
     if audio is None or len(audio) < TARGET_RATE * 1.5:
         return ""
     if float(np.sqrt(np.mean(audio ** 2))) < MIN_RMS:
+        return ""
+    audio = speech_only(audio)
+    if audio is None or len(audio) < TARGET_RATE * 0.4:
         return ""
     if GROQ_API_KEY:
         try:

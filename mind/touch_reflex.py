@@ -75,7 +75,7 @@ def _deliver(text: str, speaker, deliver_fn=None) -> bool:
             except Exception:
                 _swallowed()
             from core.nervous_system.frontend_bridge import set_chat_hold
-            set_chat_hold(8)
+            set_chat_hold(8, turn="lucy")   # canlilik.v1: Lucy'nin sözü (zemini tutmaz)
             return True
     except Exception:
         _swallowed()

@@ -1,0 +1,490 @@
+"""Dürtü motoru ve konuşma zemini — Lucy bir şeyi İSTEDİĞİ için yapar (ADR-044; vizyon §8A; Adım 3 tasarımı).
+
+Lucy'nin kendiliğinden davranışları (yorum, seslenme, iç ses, anlatım, kıskançlık, öneri) saat, kota ya da sayaçla
+yönetilmez. Her kanalda bir **dürtü düzeyi** vardır:
+
+- **Birikme:** kaynak olaylar (ekranda bir an, sıkılma, duygu, Eray'ın yokluğu) `feed` ile düzeyi artırır.
+- **Sönme:** düzey kendiliğinden, üstel olarak söner (`tau_sn`); söylenmeyen istek zamanla geçer.
+- **Ateşleme:** olasılıklıdır, `p = 1 - exp(-k · düzey · alıcılık · dt)`. Alıcılığı (Eray'ın dikkat olasılığı, rica
+  eğimi, konuşma yorgunluğu) çağıran hesaplar; burada yalnız çarpandır. Böylece Lucy bazen dakikalarca susar, bazen
+  arka arkaya konuşur; iki ateşleme arasında sabit bir taban yoktur.
+- **Tüketim:** söz söylenince (`spoke`) dürtü harcanır; model bakıp susmayı seçerse (`[SESSIZ]` → `silent`) kısmen
+  harcanır; söz hiç başlamadıysa (`blocked`) harcanmaz.
+
+**Konuşma zemini** (`floor_*`): zemin kimde (`eray` / `lucy` / `bos`) ve sohbetin canlılığı (her sözle doygunluğa
+yaklaşır, sürekli söner). Tek kesin kural: zemin `eray` ya da `lucy` iken yeni kendiliğinden söz BAŞLAMAZ. Zemin
+boşken canlı sohbette zayıf dürtü bekler, çok güçlü bir an araya girebilir (`zemin_esigi · canlılık`).
+Kendiliğinden söz zemini **atomik talep** ile alır (`try_claim` → `claim_valid` sözden hemen önce → `release_claim`):
+ateşleme ile sözün başlaması arasındaki yarışta iki kaynak üst üste konuşamaz, Eray araya girerse talep düşer.
+
+Hızlar ve katsayılar yalnız `config/persona.yaml` → `ic_dunya:` altında durur (iç dünyanın doğal akışı, huy ayarı
+değil) ve her gün küçük bir rastgele kayma alır (tohum = tarih). Bu modül saf durum + matematiktir: kendi iş parçacığı
+yoktur; `initiative` tick'i ve olay girişleri sürer. Tek yazar burasıdır; durum modül `RLock`'u ile korunur.
+"""
+from __future__ import annotations
+
+import copy
+import math
+import random
+import threading
+import time
+import uuid
+
+from core.jarvis_log import swallowed as _swallowed
+
+CHANNELS = ("yorum", "seslenme", "ic_ses", "anlatim", "kiskanclik", "oneri")
+HOLDERS = ("eray", "lucy", "bos")
+OUTCOMES = ("spoke", "silent", "blocked")
+_KEYS = ("tau_sn", "k", "kismi_tuketim", "zemin_esigi")
+
+# Mühendislik: persona.yaml okunamaz ya da bir değer bozuksa motor çökmesin diye tek tip yedek. Gerçek değerler
+# persona.yaml'dadır (test: her kanal orada tanımlı); bu yedek kanallara özgü bir kişilik taşımaz.
+_YEDEK_KANAL = {"tau_sn": 120.0, "k": 0.02, "kismi_tuketim": 0.4, "zemin_esigi": 1.5}
+_YEDEK_ZEMIN = {"canlilik_artis": 0.5, "canlilik_tau_sn": 45.0}
+# Mühendislik: tick başına dosya durumu sorgulanmasın diye persona.yaml en çok bu sıklıkta yeniden denetlenir.
+_YENIDEN_OKU_SN = 5.0
+# Mühendislik sigortası (davranış sayısı DEĞİL): VoiceGate talebi bir hata yüzünden hiç bırakılmazsa Lucy sonsuza
+# dek susmasın. LLM üretimi + teslim bundan çok kısadır (llm.timeout 60 sn); normalde talep `release_claim` ile biter.
+_TALEP_SIGORTA_SN = 180.0
+# Alıcılık ve besleme yedekleri (persona okunamazsa; gerçek değerler persona.yaml `ic_dunya`'da). Kişilik taşımaz.
+_YEDEK_ALICILIK = {"varsayilan": 0.5, "etkilesim_tau_sn": 120.0, "yorgunluk": 0.5}
+_YEDEK_BESLEME = {"ilginc_an": 1.0, "sikilma": 0.003, "sahne": 0.1, "ekran_olayi": 0.2, "anlatim": 0.3,
+                  "anlatim_istegi": 1.0, "dusunce": 0.5}
+_YEDEK_BESLEME_KISKANCLIK = {"rakip_ai": 1.0}
+_YEDEK_BESLEME_IRADE = {"istek": 1.0, "istek_surekli": 0.0003}
+_YEDEK_IRADE = {"istek_tau_sn": 10800.0, "unutma_esigi": 0.08}
+# Son inceleme düzeltmeleri (Adım 3): retin isteğe etkisi, pazarlığın doğal bitişi, öneri sorusunun ömrü; konuşma
+# yorgunluğunun sönmesi (soul/mood); sıkılmanın akışı (initiative); görmezden gelinen seslenme (alıcılık). Kişilik
+# taşımaz; gerçek değerler persona.yaml `ic_dunya`'da. Hepsi `_compute`'un SONUNA eklenir (önceki kayma dizisi aynı).
+_YEDEK_IRADE_RET = {"ret_etkisi": 0.4, "muzakere_esigi": 0.3, "oneri_bekleme_sn": 600.0}
+_YEDEK_DUYGU = {"konusma_yorgunlugu_tau_sn": 1040.0}
+_YEDEK_SIKILMA = {"tau_sn": 900.0}
+_YEDEK_SIKILMA_ESIKLER = (0.4, 0.6, 0.8)
+_YEDEK_SOZ_GIDERIR = {"seslenme": 0.6, "kiskanclik": 0.4, "ic_ses": 0.4, "oneri": 0.4}
+_YEDEK_UMURSANMAMA = {"umursanmama": 0.5, "umursanmama_tau_sn": 1800.0}
+_YEDEK_OZEL_SES = {"dusunce_tau_sn": 1800.0, "ukde_tau_sn": 43200.0, "unutma_esigi": 0.05, "dusunme": 1.0,
+                   "tekrar_yenilik": 0.3, "girdi_tau_sn": 20.0, "guc_taban": 0.5, "guc_ic_durum": 0.5}
+# C3 Duygu (Task 1): küslüğün doğuşu ve çözülmesi (soul/mood `kus`). Mühendislik yedeği; kişilik taşımaz, gerçek
+# değerler persona.yaml `ic_dunya.kuslik`'te. `_compute`'un SONUNA eklenir (önceki kayma dizisi aynı kalır).
+_YEDEK_KUSLIK = {"alinganlik": 2.5, "tau_sn": 1600.0, "esik": 0.4, "tekrar_derinlik": 1.0, "yakinlik_etkisi": 1.0,
+                 "rica_etkisi": 0.5, "ofke_etkisi": 1.0, "onarim": 0.6, "sicaklik": 0.3, "oksama": 0.3}
+# C3 Duygu (Task 3): laf sokma izinin sönmesi (soul/affect/grievances) ve umursanmamanın hafif kırgınlığı (soul/mood).
+# Mühendislik yedeği; kişilik taşımaz. `_compute`'un SONUNA eklenir (önceki kayma dizisi aynı kalır).
+_YEDEK_KUSLIK_IZ = {"sitem_izi_tau_sn": 480.0}
+_YEDEK_DUYGU_KIRGINLIK = {"umursanmama_kirginlik": 0.2}
+# C3 Duygu (Task 4): öfkeyle reddetmenin öfkeyi boşaltması (soul/mood.note_refusal). Mühendislik yedeği; kişilik
+# taşımaz, gerçek değer persona.yaml `ic_dunya.ofke`'de. `_compute`'un SONUNA eklenir (önceki kayma dizisi aynı kalır).
+_YEDEK_OFKE = {"ret_bosalma": 0.35}
+# C3 Duygu (Task 5): kıskançlığın yakın bağda açtığı hafif kırgınlık (soul/affect/appraisal.rival). Mühendislik
+# yedeği; kişilik taşımaz, gerçek değer persona.yaml `ic_dunya.kiskanclik`'te. `_compute`'un SONUNA eklenir (önceki
+# kayma dizisi aynı kalır).
+_YEDEK_KISKANCLIK = {"kirginlik": 0.15}
+
+_LOCK = threading.RLock()
+_RNG = random.Random()
+
+
+def _blank() -> dict:
+    return {
+        "kanallar": {ch: {"duzey": 0.0, "t": 0.0, "neden": "", "besleme_at": 0.0} for ch in CHANNELS},
+        "zemin": {"holder": "bos", "since": 0.0, "canlilik": 0.0, "t": 0.0, "son_konusan": "", "talep": None},
+        "seed": None,          # test tohumu; None = bugünün tarihi
+        "params_cache": None,  # (tohum, ham ic_dunya, sonuç, monotonik denetim anı)
+    }
+
+
+_S: dict = _blank()
+
+
+# ---------------------------------------------------------------- parametreler (persona.yaml ic_dunya + günlük kayma)
+def _raw() -> dict:
+    try:
+        from soul import persona
+
+        return persona.ic_dunya()
+    except ImportError:
+        _swallowed()
+        return {}
+
+
+def _num(value: object, fallback: float, positive: bool = True) -> float:
+    try:
+        x = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return fallback
+    if not math.isfinite(x) or (positive and x <= 0) or x < 0:
+        return fallback
+    return x
+
+
+def _seed() -> str:
+    seed = _S["seed"]
+    return str(seed) if seed is not None else time.strftime("%Y-%m-%d")
+
+
+def _dict(value: object) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+def _compute(raw: dict, seed: str) -> dict:
+    drift = min(0.5, _num(raw.get("gunluk_kayma"), 0.0, positive=False))
+    rng = random.Random(f"ic_dunya:{seed}")
+
+    def jitter(x: float) -> float:
+        return x * rng.uniform(1.0 - drift, 1.0 + drift) if drift else x
+
+    kanallar_raw = _dict(raw.get("kanallar"))
+    kanallar: dict = {}
+    for ch in CHANNELS:
+        src = _dict(kanallar_raw.get(ch))
+        row = {}
+        for key in _KEYS:
+            base = _num(src.get(key), _YEDEK_KANAL[key], positive=key != "kismi_tuketim")
+            row[key] = jitter(base)
+        row["kismi_tuketim"] = max(0.0, min(1.0, row["kismi_tuketim"]))
+        kanallar[ch] = row
+    zsrc = _dict(raw.get("zemin"))
+    zemin = {
+        "canlilik_artis": max(0.0, min(1.0, jitter(_num(zsrc.get("canlilik_artis"), _YEDEK_ZEMIN["canlilik_artis"])))),
+        "canlilik_tau_sn": jitter(_num(zsrc.get("canlilik_tau_sn"), _YEDEK_ZEMIN["canlilik_tau_sn"])),
+    }
+    # Alıcılık (Lucy'nin sezgisi: Eray onu duymaya ne kadar açık) ve besleme miktarları — aynı tek yer, aynı kayma.
+    asrc = _dict(raw.get("alicilik"))
+    alicilik: dict = {key: jitter(_num(asrc.get(key), fb)) for key, fb in _YEDEK_ALICILIK.items()}
+    alicilik["varsayilan"] = min(1.0, alicilik["varsayilan"])
+    alicilik["yorgunluk"] = min(1.0, alicilik["yorgunluk"])
+    alicilik["etkinlik"] = {str(name): min(1.0, jitter(_num(val, alicilik["varsayilan"], positive=False)))
+                            for name, val in _dict(asrc.get("etkinlik")).items()}
+    bsrc = _dict(raw.get("besleme"))
+    besleme = {key: jitter(_num(bsrc.get(key), fb)) for key, fb in _YEDEK_BESLEME.items()}
+    # Özel iç sesin (söylenmeyen düşünce, ukde) doğal sönmesi — core/mind/private_voice okur.
+    osrc = _dict(raw.get("ozel_ses"))
+    ozel_ses = {key: jitter(_num(osrc.get(key), fb)) for key, fb in _YEDEK_OZEL_SES.items()}
+    # Kıskançlık beslemesi (Task 4) sona eklenir: önceki değerlerin günlük kayma dizisi değişmez.
+    besleme.update({key: jitter(_num(bsrc.get(key), fb)) for key, fb in _YEDEK_BESLEME_KISKANCLIK.items()})
+    # İrade (Task 5): öneri beslemesi ve isteklerin doğal sönmesi (core/mind/will) — yine sona: önceki dizi aynı kalır.
+    besleme.update({key: jitter(_num(bsrc.get(key), fb)) for key, fb in _YEDEK_BESLEME_IRADE.items()})
+    isrc = _dict(raw.get("irade"))
+    irade = {key: jitter(_num(isrc.get(key), fb)) for key, fb in _YEDEK_IRADE.items()}
+    irade["unutma_esigi"] = min(0.9, irade["unutma_esigi"])
+    # Son inceleme düzeltmeleri — yine sona (önceki kayma dizisi aynı kalır).
+    irade.update({key: jitter(_num(isrc.get(key), fb)) for key, fb in _YEDEK_IRADE_RET.items()})
+    irade["ret_etkisi"] = min(1.0, irade["ret_etkisi"])
+    irade["muzakere_esigi"] = min(0.95, max(irade["unutma_esigi"], irade["muzakere_esigi"]))
+    dsrc = _dict(raw.get("duygu"))
+    duygu = {key: jitter(_num(dsrc.get(key), fb)) for key, fb in _YEDEK_DUYGU.items()}
+    ssrc = _dict(raw.get("sikilma"))
+    sikilma: dict = {key: jitter(_num(ssrc.get(key), fb)) for key, fb in _YEDEK_SIKILMA.items()}
+    bands_raw = ssrc.get("esikler")
+    bands = [_num(b, -1.0, positive=False) for b in bands_raw] if isinstance(bands_raw, (list, tuple)) else []
+    bands = sorted(min(0.99, jitter(b)) for b in bands if 0.0 < b < 1.0) or list(_YEDEK_SIKILMA_ESIKLER)
+    sikilma["esikler"] = tuple(bands)
+    gsrc = _dict(ssrc.get("soz_giderir"))
+    sikilma["soz_giderir"] = {key: min(1.0, jitter(_num(gsrc.get(key), fb))) for key, fb in _YEDEK_SOZ_GIDERIR.items()}
+    alicilik.update({key: jitter(_num(asrc.get(key), fb)) for key, fb in _YEDEK_UMURSANMAMA.items()})
+    alicilik["umursanmama"] = min(1.0, alicilik["umursanmama"])
+    # C3 Duygu: küslüğün akışı (soul/mood) — yine sona (önceki kayma dizisi aynı kalır).
+    ksrc = _dict(raw.get("kuslik"))
+    kuslik = {key: jitter(_num(ksrc.get(key), fb)) for key, fb in _YEDEK_KUSLIK.items()}
+    kuslik["esik"] = min(0.95, kuslik["esik"])   # mühendislik: kaymayla eşik doygunluğun (1) üstüne çıkmasın
+    # C3 Task 3 — yine sona (önceki kayma dizisi aynı kalır).
+    kuslik.update({key: jitter(_num(ksrc.get(key), fb)) for key, fb in _YEDEK_KUSLIK_IZ.items()})
+    duygu.update({key: jitter(_num(dsrc.get(key), fb)) for key, fb in _YEDEK_DUYGU_KIRGINLIK.items()})
+    duygu["umursanmama_kirginlik"] = min(1.0, duygu["umursanmama_kirginlik"])   # mühendislik: doygunluk sigortası
+    # C3 Task 4 — yine sona (önceki kayma dizisi aynı kalır).
+    fsrc = _dict(raw.get("ofke"))
+    ofke = {key: jitter(_num(fsrc.get(key), fb)) for key, fb in _YEDEK_OFKE.items()}
+    ofke["ret_bosalma"] = min(0.95, ofke["ret_bosalma"])   # mühendislik: kaymayla öfke bir retle sıfırlanmasın
+    # C3 Task 5 — yine sona (önceki kayma dizisi aynı kalır).
+    jsrc = _dict(raw.get("kiskanclik"))
+    kiskanclik = {key: jitter(_num(jsrc.get(key), fb)) for key, fb in _YEDEK_KISKANCLIK.items()}
+    kiskanclik["kirginlik"] = min(1.0, kiskanclik["kirginlik"])   # mühendislik: doygunluk sigortası
+    return {"tohum": seed, "gunluk_kayma": drift, "zemin": zemin, "kanallar": kanallar, "alicilik": alicilik,
+            "besleme": besleme, "ozel_ses": ozel_ses, "irade": irade, "duygu": duygu, "sikilma": sikilma,
+            "kuslik": kuslik, "ofke": ofke, "kiskanclik": kiskanclik}
+
+
+def _params() -> dict:
+    """Önbellekli iç sürüm (kopyasız; yalnız kilit altında okunur). Tohum değişince (gün dönünce) yeniden hesaplanır;
+    persona.yaml düzenlemesi en geç `_YENIDEN_OKU_SN` içinde görülür."""
+    seed, mono = _seed(), time.monotonic()
+    cache = _S["params_cache"]
+    if cache is not None and cache[0] == seed and mono - cache[3] < _YENIDEN_OKU_SN:
+        return cache[2]
+    raw = _raw()
+    if cache is not None and cache[0] == seed and cache[1] == raw:
+        _S["params_cache"] = (seed, cache[1], cache[2], mono)
+        return cache[2]
+    out = _compute(raw, seed)
+    _S["params_cache"] = (seed, copy.deepcopy(raw), out, mono)
+    return out
+
+
+def params() -> dict:
+    """Bugünün iç dünya akışı: persona.yaml `ic_dunya` + günlük küçük kayma (tohum = tarih)."""
+    with _LOCK:
+        return copy.deepcopy(_params())
+
+
+def set_seed_for_tests(seed: object | None) -> None:
+    """Günlük kayma tohumunu sabitle (None = bugünün tarihi) ve modülün yedek rastgele üretecini tohumla."""
+    with _LOCK:
+        _S["seed"] = seed
+        _S["params_cache"] = None
+        if seed is not None:
+            _RNG.seed(f"urges:{seed}")
+
+
+# ---------------------------------------------------------------- dürtüler
+def _check_channel(channel: str) -> None:
+    if channel not in CHANNELS:
+        raise ValueError(f"bilinmeyen dürtü kanalı: {channel}")
+
+
+def _now(now: float | None) -> float:
+    return time.time() if now is None else float(now)
+
+
+def _decayed(channel: str, now: float) -> float:
+    st = _S["kanallar"][channel]
+    if st["duzey"] <= 0.0:
+        return 0.0
+    tau = _params()["kanallar"][channel]["tau_sn"]
+    return float(st["duzey"] * math.exp(-max(0.0, now - st["t"]) / tau))
+
+
+def _settle(channel: str, now: float) -> dict:
+    """Düzeyi `now` anına sönmüş haliyle yaz (sonraki işlem bu andan başlar)."""
+    st = _S["kanallar"][channel]
+    st["duzey"], st["t"] = _decayed(channel, now), max(now, st["t"])
+    return st
+
+
+def feed(channel: str, amount: float, reason: str = "", now: float | None = None) -> None:
+    """Dürtüyü besle (an, sıkılma, duygu…). Eksi ya da sonlu olmayan besleme yok sayılır."""
+    _check_channel(channel)
+    try:
+        amt = float(amount)
+    except (TypeError, ValueError):
+        return
+    if not math.isfinite(amt) or amt <= 0.0:
+        return
+    t = _now(now)
+    with _LOCK:
+        st = _settle(channel, t)
+        st["duzey"] += amt
+        st["besleme_at"] = t
+        if reason:
+            st["neden"] = " ".join(str(reason).split())[:160]
+
+
+def level(channel: str, now: float | None = None) -> float:
+    """Kanalın şu anki (sönmüş) dürtü düzeyi."""
+    _check_channel(channel)
+    t = _now(now)
+    with _LOCK:
+        return _decayed(channel, t)
+
+
+def should_fire(channel: str, receptivity: float, dt: float, rng: random.Random | None = None,
+                now: float | None = None) -> bool:
+    """Bu `dt` aralığında dürtü söze/eyleme dönüşüyor mu? `p = 1 - exp(-k · düzey · alıcılık · dt)`.
+
+    Zemin Eray'da ya da Lucy'de ise her zaman False (tek kesin kural). Canlı sohbette zayıf dürtü bekler. Ateşleme
+    dürtüyü kendiliğinden harcamaz: sonucu çağıran `discharge` ile bildirir (söz / [SESSIZ] / bloklandı)."""
+    _check_channel(channel)
+    t = _now(now)
+    with _LOCK:
+        _expire_claim(t)
+        if _S["zemin"]["holder"] in ("eray", "lucy"):
+            return False
+        try:
+            rec, step = float(receptivity), float(dt)
+        except (TypeError, ValueError):
+            return False
+        if not (math.isfinite(rec) and math.isfinite(step)) or rec <= 0.0 or step <= 0.0:
+            return False
+        lvl = _decayed(channel, t)
+        if lvl <= 0.0 or floor_blocks(lvl, channel=channel, now=t):
+            return False
+        p = 1.0 - math.exp(-_params()["kanallar"][channel]["k"] * lvl * rec * step)
+        return (rng or _RNG).random() < p
+
+
+def discharge(channel: str, outcome: str, now: float | None = None) -> None:
+    """Eylemin sonucu: `spoke` harcar, `silent` ([SESSIZ]) kısmen harcar, `blocked` harcamaz."""
+    _check_channel(channel)
+    if outcome not in OUTCOMES:
+        raise ValueError(f"bilinmeyen sonuç: {outcome}")
+    if outcome == "blocked":
+        return
+    t = _now(now)
+    with _LOCK:
+        st = _settle(channel, t)
+        if outcome == "spoke":
+            st["duzey"] = 0.0
+        else:
+            st["duzey"] *= 1.0 - _params()["kanallar"][channel]["kismi_tuketim"]
+
+
+# ---------------------------------------------------------------- konuşma zemini
+def _liveliness(now: float) -> float:
+    z = _S["zemin"]
+    if z["canlilik"] <= 0.0:
+        return 0.0
+    tau = _params()["zemin"]["canlilik_tau_sn"]
+    return float(z["canlilik"] * math.exp(-max(0.0, now - z["t"]) / tau))
+
+
+def _expire_claim(now: float) -> None:
+    """Mühendislik sigortası: unutulmuş VoiceGate talebi zemini sonsuza dek tutmasın (kilit altında çağrılır)."""
+    z = _S["zemin"]
+    talep = z.get("talep")
+    if talep is not None and now - float(talep["at"]) >= _TALEP_SIGORTA_SN:
+        z["talep"] = None
+        if z["holder"] == "lucy":
+            z["holder"], z["since"] = "bos", now
+        _log_note(f"zemin talebi sigortayla düştü ({talep['channel']})")
+
+
+def _log_note(msg: str) -> None:
+    try:
+        from core.system_log import system_log
+
+        system_log("warn", "urges", msg, echo_console=False)
+    except ImportError:
+        _swallowed()
+
+
+def floor_set(holder: str, now: float | None = None) -> None:
+    """Zemin kimde: `eray` (Eray konuşuyor), `lucy` (Lucy'nin sohbet sırası), `bos`.
+
+    Süren bir kendiliğinden söz talebi (`try_claim`) varken: `eray` ve `lucy` talebi düşürür (Eray araya girdi ya da
+    sohbet cevabı önceliklidir; VoiceGate sözden hemen önce bunu görür). `bos` talebe dokunmaz — sohbet döngüsünün
+    "sıra bitti" girdisi süren kendiliğinden sözü bozmaz; talep kendi sahibince bırakılır."""
+    if holder not in HOLDERS:
+        raise ValueError(f"bilinmeyen zemin sahibi: {holder}")
+    t = _now(now)
+    with _LOCK:
+        z = _S["zemin"]
+        _expire_claim(t)
+        if z.get("talep") is not None:
+            if holder == "bos":
+                return
+            z["talep"] = None
+        if z["holder"] != holder:
+            z["holder"], z["since"] = holder, t
+
+
+def try_claim(channel: str, now: float | None = None) -> str:
+    """Kendiliğinden söz başlamadan zemini ATOMİK al: zemin boşsa Lucy'ye geçer, talep jetonu döner; doluysa "".
+
+    `should_fire` True ile sözün gerçekten başlaması arasındaki yarışı kapatır (iki kaynak aynı anda konuşamaz; Eray
+    araya girerse `floor_set("eray")` talebi düşürür). Talep `release_claim` ile bırakılır."""
+    _check_channel(channel)
+    t = _now(now)
+    with _LOCK:
+        _expire_claim(t)
+        z = _S["zemin"]
+        if z["holder"] != "bos" or z.get("talep") is not None:
+            return ""
+        token = f"{channel}:{uuid.uuid4().hex}"   # tohumlu üreteci tüketmez (istatistik testleri)
+        z["talep"] = {"token": token, "channel": channel, "at": t}
+        z["holder"], z["since"] = "lucy", t
+        return token
+
+
+def claim_valid(token: str, now: float | None = None) -> bool:
+    """Talep hâlâ zeminin sahibi mi? (sözden hemen önceki yeniden denetim)"""
+    if not token:
+        return False
+    with _LOCK:
+        _expire_claim(_now(now))
+        talep = _S["zemin"].get("talep")
+        return bool(talep is not None and talep["token"] == token and _S["zemin"]["holder"] == "lucy")
+
+
+def release_claim(token: str, spoke: bool, now: float | None = None) -> bool:
+    """Talebi bırak: zemin boşa döner; söz söylendiyse sohbet canlılığı artar (`floor_note_turn("lucy")`).
+    Talep zaten düşmüşse (Eray araya girdi, sigorta) hiçbir şeye dokunmaz ve False döner."""
+    if not token:
+        return False
+    t = _now(now)
+    with _LOCK:
+        z = _S["zemin"]
+        talep = z.get("talep")
+        if talep is None or talep["token"] != token:
+            return False
+        z["talep"] = None
+        if z["holder"] == "lucy":
+            z["holder"], z["since"] = "bos", t
+        if spoke:
+            floor_note_turn("lucy", now=t)
+        return True
+
+
+def floor_note_turn(who: str, now: float | None = None) -> None:
+    """Bir söz söylendi (Eray ya da Lucy): sohbetin canlılığı doygunluğa doğru artar."""
+    if who not in ("eray", "lucy"):
+        raise ValueError(f"bilinmeyen konuşan: {who}")
+    t = _now(now)
+    with _LOCK:
+        z = _S["zemin"]
+        cur = _liveliness(t)
+        z["canlilik"] = cur + _params()["zemin"]["canlilik_artis"] * (1.0 - cur)
+        z["t"], z["son_konusan"] = max(t, z["t"]), who
+
+
+def floor_state(now: float | None = None) -> dict:
+    """`{"holder", "liveliness", "since", "son_konusan"}` (canlılık 0..1, sönmüş haliyle)."""
+    t = _now(now)
+    with _LOCK:
+        _expire_claim(t)
+        z = _S["zemin"]
+        talep = z.get("talep")
+        return {"holder": z["holder"], "liveliness": _liveliness(t), "since": z["since"],
+                "son_konusan": z["son_konusan"], "talep": talep["channel"] if talep else ""}
+
+
+def floor_blocks(strength: float, channel: str | None = None, now: float | None = None) -> bool:
+    """Zemin bu güçteki bir dürtüyü bekletir mi? Zemin `eray`/`lucy` → her zaman. Boşken: dürtü, kanalın
+    `zemin_esigi` × sohbet canlılığından zayıfsa bekler (kanal verilmezse kanalların ortalama eşiği). Sonlu olmayan
+    ya da sayı olmayan güç her zaman bekler (bozuk girdi zemini delemez)."""
+    t = _now(now)
+    try:
+        s = float(strength)
+    except (TypeError, ValueError):
+        return True
+    if not math.isfinite(s):
+        return True
+    with _LOCK:
+        _expire_claim(t)
+        if _S["zemin"]["holder"] in ("eray", "lucy"):
+            return True
+        kanallar = _params()["kanallar"]
+        if channel is not None:
+            _check_channel(channel)
+            esik = kanallar[channel]["zemin_esigi"]
+        else:
+            esik = sum(kanallar[ch]["zemin_esigi"] for ch in CHANNELS) / len(CHANNELS)
+        return s < esik * _liveliness(t)
+
+
+# ---------------------------------------------------------------- teşhis / test
+def snapshot(now: float | None = None) -> dict:
+    """Bilinç / teşhis özeti: kanal düzeyleri ve son nedenleri, zemin, bugünün tohumu."""
+    t = _now(now)
+    with _LOCK:
+        return {
+            "kanallar": {ch: {"duzey": round(_decayed(ch, t), 4), "neden": _S["kanallar"][ch]["neden"],
+                              "besleme_at": _S["kanallar"][ch]["besleme_at"]} for ch in CHANNELS},
+            "zemin": floor_state(t),
+            "tohum": _seed(),
+        }
+
+
+def reset_for_tests() -> None:
+    with _LOCK:
+        _S.clear()
+        _S.update(_blank())
+        _RNG.seed()

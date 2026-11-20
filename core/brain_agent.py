@@ -1,0 +1,275 @@
+"""Beyin arka plan ajanı + denetim: `AgentLoopMixin.run_background_task` (arka plan araç döngüsü) ve
+`_verify_and_recover` (Critic + sınırlı Recovery + geri alma); critic kapsamı `_is_action_tool`.
+
+`core/brain.py`'den BİREBİR taşındı (Task 0, 2026-11-20; C grubu korkuluğu, ast.dump eşitliği doğrulandı).
+`self` alanları `Jarvis`'indir: client, tool_definitions, _agent_task_id, _execute_tool, _ask_impl.
+"""
+import json
+import time
+
+from core import tool_result as _tool_result
+from core.jarvis_log import swallowed as _swallowed
+from core.brain_context import _now_context
+from core.brain_policy import MAX_AGENT_ROUNDS, MAX_TOOL_CALLS
+from core.brain_prompts import BASE_SYSTEM_PROMPT, TOOL_SYSTEM_ADDON
+from core.brain_util import _clean_dsml_leak
+from core.turn import provenance as _provenance, tool_guard as _tool_guard
+from memory.database import save_message
+
+
+# Critic yalnız YAN ETKİLİ (eylem) araçlarda çalışır. Okuma/görme turlarında
+# (see_screen, watch_context, read_file, web_search...) critic hem 2-3 sn gecikme
+# hem de "araç çağrılmadı" gibi yanlış redler üretiyordu (ölçülen red oranı %39).
+_CRITIC_TOOL_HINTS = ("write", "edit", "delete", "remove", "send", "payment", "install", "powershell")
+_CRITIC_TOOLS = {
+    "schedule_job", "cancel_scheduled_job", "start_background_task", "run_multistep_plan",
+    "browser_click", "browser_type", "press", "type", "click", "drag", "tap",
+}
+
+
+def _is_action_tool(name: str) -> bool:
+    """Araç yan etki yaratıyor mu? (critic yalnız bunlarda çalışsın)"""
+    n = str(name or "").strip().lower()
+    if not n:
+        return False
+    return n in _CRITIC_TOOLS or any(h in n for h in _CRITIC_TOOL_HINTS)
+
+
+class AgentLoopMixin:
+    """Jarvis'in arka plan görev döngüsü ve cevap denetimi."""
+
+    def _verify_and_recover(self, goal, answer, scope="standard", cancel_event=None, voice_mode=False, on_approval=None):
+        """Cevabı Critic'e denetletir; reddedilirse Recovery ile en fazla N kez yeniden dener. Düzeltme turu çağıranın
+        onay kanalını kullanır (tur 12 R12-1; kanal yoksa `_ask_impl` reddeder, konsola düşmez)."""
+        try:
+            from core import agent_events
+            from core.agents import critic, recovery, observer
+            from core.model_policy import scope_settings
+        except Exception:
+            return answer
+
+        sc = scope_settings()
+        if not sc.get("critic_enabled", True):
+            return answer
+        tid = getattr(self, "_agent_task_id", "")
+        attempts = 0
+        verdict = None
+        deadline = time.monotonic() + float(
+            sc.get("full_deadline_sec" if scope == "full" else "standard_deadline_sec") or 120
+        )
+        budget = float(sc.get("full_token_budget" if scope == "full" else "standard_token_budget") or 0)
+        spent_tokens = 0
+
+        llm_view = None
+
+        def _stop():   # tur 9 R9-4: "dur" denetim/düzeltme sırasında geldi → yeni denetim, düzeltme, geri alma yok
+            return bool(cancel_event and cancel_event.is_set())
+        while not _stop():
+            obs = observer.summary(tid) if tid else {}
+            if tid and llm_view is None:
+                # Observer AI: YALNIZ anomali varsa devreye girer, görev başına tek çağrı.
+                # Anomali yoksa None döner (0 ms / 0 $). Hata olursa fail-open: None.
+                try:
+                    llm_view = observer.second_opinion(tid, goal, answer, scope)
+                except Exception:
+                    _swallowed()
+                if llm_view:
+                    obs["llm"] = llm_view
+            observer_abort = bool(llm_view and llm_view.get("verdict") == "abort")
+            tools = agent_events.recent(14, task_id=tid, kind="tool_finished") if tid else []
+            agent_events.emit("critic_started", task_id=tid, attempt=attempts + 1)
+            _t_crit = time.monotonic()
+            verdict = critic.evaluate(goal=goal, answer=answer, observation=obs, tool_log=tools)
+            try:
+                from core import metrics as _metrics
+                _metrics.add_stage("critic", time.monotonic() - _t_crit)
+            except Exception:
+                _swallowed()
+            agent_events.emit("critic_verdict", task_id=tid, attempt=attempts + 1, **verdict.as_dict())
+            if verdict.accepted or observer_abort or _stop() or not recovery.should_retry(verdict, attempts, scope):
+                if observer_abort and not verdict.accepted:
+                    agent_events.emit("recovery_skipped", task_id=tid, reason="observer_abort")
+                break
+            if time.monotonic() > deadline:
+                agent_events.emit("recovery_skipped", task_id=tid, reason="deadline")
+                break
+            if budget and spent_tokens >= budget:
+                agent_events.emit("recovery_skipped", task_id=tid, reason="token_budget")
+                break
+            attempts += 1
+            agent_events.emit("recovery_started", task_id=tid, attempt=attempts, hint=verdict.fix_hint)
+            retry_prompt = recovery.build_prompt(goal, answer, verdict)
+            _t_rec = time.monotonic()
+            try:
+                # Düzeltme turu: aynı araç döngüsü, denetim tekrar açılmasın (sonsuz döngü koruması).
+                # Aynı tur: gecikme saati dış ask'ta (iç ask turu erken kapatmasın).
+                new_answer = getattr(self, "_ask_impl", self.ask)(
+                    retry_prompt,
+                    cancel_event=cancel_event,
+                    voice_mode=voice_mode,
+                    skip_critic=True,
+                    on_approval=on_approval,
+                )
+            except Exception as exc:
+                try:
+                    from core import metrics as _metrics
+                    _metrics.add_stage("recovery", time.monotonic() - _t_rec)
+                except Exception:
+                    _swallowed()
+                agent_events.emit("recovery_failed", task_id=tid, error=f"{type(exc).__name__}: {exc}"[:150])
+                break
+            try:
+                from core import metrics as _metrics
+                _metrics.add_stage("recovery", time.monotonic() - _t_rec)
+            except Exception:
+                _swallowed()
+            if new_answer:
+                answer = new_answer
+                spent_tokens += len(retry_prompt) // 3  # kaba tahmin (bütçe freni için)
+                tid = getattr(self, "_agent_task_id", tid)
+                agent_events.emit("recovery_finished", task_id=tid, attempt=attempts, answer_len=len(str(answer)))
+
+        if _stop():   # durdurulan işte geri alma BAŞLAMAZ (yedekler kalır); not kaydedilmez (_ask_impl → CANCEL_LINE)
+            return answer
+        restored = 0
+        rejected = verdict is not None and not verdict.accepted and not verdict.skipped
+        if rejected or observer_abort:
+            # Denetim reddetti (veya Observer AI "dur" dedi): değiştirilen dosyaları geri al.
+            try:
+                from memory import agent_journal
+                if agent_journal.touched(tid):
+                    restored = agent_journal.rollback(tid)
+                    agent_events.emit("recovery_rollback", task_id=tid, files=restored)
+            except Exception:
+                _swallowed()
+            reason = (verdict.reasons or [""])[0][:90] if rejected else ""
+            if not reason and llm_view:
+                reason = str(llm_view.get("reason") or "")[:90]
+            head = "gözlemci kanıtla çelişki gördü" if (observer_abort and not rejected) else "bu cevabı tam doğrulayamadım"
+            if restored:
+                note = f"(Not: {head}, yaptığım {restored} dosya değişikliğini geri aldım."
+                note += f" {reason})" if reason else ")"
+            else:
+                note = f"(Not: {head}"
+                note += f", {reason})" if reason else ", istersen tekrar bakayım.)"
+            answer = f"{str(answer).rstrip()}\n\n{note}"
+        else:
+            # Başarılı görev: yedekleri temizle (disk şişmesin).
+            try:
+                from memory import agent_journal
+                agent_journal.cleanup(tid)
+            except Exception:
+                _swallowed()
+        return answer
+
+    @_provenance.task_scoped   # köken kutusu görev başına (eşzamanlı tur sıfırlamaz; R12-2)
+    def run_background_task(
+        self,
+        task_prompt,
+        cancel_event=None,
+        on_status_update=None,
+        on_approval=None,
+        provenance=None,   # başlatan turun yetkisi + izi (`provenance.handoff`; R13-1 — task_scoped okur)
+    ):
+        def _set_status(txt):
+            if on_status_update is not None:
+                try:
+                    on_status_update(txt)
+                except Exception:
+                    _swallowed()
+
+        # Bu görev kendi thread'inde çalışır; task_id thread-local olduğu için eşzamanlı
+        # sohbetin denetim/ölçüm kimliğini ezmez (S3).
+        try:
+            from core import agent_events
+            self._agent_task_id = agent_events.new_task_id("bg")
+            agent_events.emit("task_started", task_id=self._agent_task_id,
+                              goal=str(task_prompt)[:200], background=True)
+        except Exception:
+            _swallowed()
+        # Arka plan ajanı kendi kendini zincirleyen iş (yeni arka plan görevi / video yorumu başlatma) kuramaz.
+        bg_tools = [
+            t for t in self.tool_definitions
+            if (t.get("function") or {}).get("name") not in ("start_background_task", "start_video_commentary",
+                                                             "run_multistep_plan")
+        ]
+        # G-SEC (b): onay kanalı yoksa RET (eskiden Qt penceresinin arkasındaki konsol input()'una düşüyordu).
+        on_approval = _tool_guard.approval_channel(on_approval, cancel_event)
+        try:
+            from core import tool_policy
+            _plan = tool_policy.advice(task_prompt)
+            bg_tools = tool_policy.filter_definitions(bg_tools, _plan)
+            if _plan and (not _plan.get("rule") or not _plan.get("tools")):
+                _ranked = tool_policy.rank_definitions(bg_tools, task_prompt, k=4)
+                if _ranked:
+                    bg_tools = _ranked
+            _hint = tool_policy.hint_block(_plan)
+        except Exception:
+            _plan, _hint = None, ""
+        sys_prompt = (
+            BASE_SYSTEM_PROMPT.strip()
+            + "\n\n"
+            + TOOL_SYSTEM_ADDON.strip()
+            + "\n\n[ARKA PLAN MODU]: Şu an arka planda otonom görev yürütüyorsun. "
+            "Planla-Uygula-Doğrula döngüsüyle işi eksiksiz tamamla, sonucu test edip doğrula ve özünü kısa, net biçimde özetle."
+            "\n\n" + _now_context()
+        )
+        if _hint:
+            sys_prompt += "\n\n" + _hint
+        messages = [
+            {"role": "system", "content": sys_prompt},
+            {"role": "user", "content": task_prompt},
+        ]
+        tool_call_count = 0
+        used_tool_names = []
+        for round_idx in range(MAX_AGENT_ROUNDS):
+            if cancel_event and cancel_event.is_set():
+                return "Görev iptal edildi."
+            can_tools = round_idx < MAX_AGENT_ROUNDS - 1 and tool_call_count < MAX_TOOL_CALLS
+            req = {
+                "messages": messages,
+                "temperature": 0.4,
+            }
+            if can_tools:
+                req["tools"] = bg_tools
+                req["tool_choice"] = "auto"
+
+            resp = self.client.chat.completions.create(**req)
+            msg = resp.choices[0].message
+            if not msg.tool_calls:
+                ans = _clean_dsml_leak(msg.content or "") or "Arka plan görevi tamamlandı."
+                # Critic yalnız YAN ETKİLİ araçlarda (yazma/silme/powershell...).
+                # Video yorumu/okuma görevlerinde critic gereksiz 2-3 sn + yanlış red üretiyordu.
+                if tool_call_count > 0 and any(_is_action_tool(n) for n in used_tool_names):
+                    ans = self._verify_and_recover(task_prompt, ans, scope="full", cancel_event=cancel_event,
+                                                   on_approval=on_approval)
+                save_message("assistant", f"[Arka Plan Özeti] {ans}")
+                return ans
+
+            messages.append(msg.model_dump(exclude_none=True))
+            for tc in msg.tool_calls:
+                if cancel_event and cancel_event.is_set():
+                    return "Görev iptal edildi."
+                tname = tc.function.name
+                try:
+                    args = json.loads(tc.function.arguments or "{}")
+                    if not isinstance(args, dict):
+                        args = {}
+                    _set_status(f"{tname} çalışıyor")
+                    tool_call_count += 1
+                    used_tool_names.append(tname)
+                    res_text = self._execute_tool(
+                        tname,
+                        args,
+                        question=task_prompt,
+                        on_approval=on_approval,
+                    )
+                except Exception as exc:
+                    res_text = f"Araç hatası: {exc}"
+                _tool_result.note_finished(getattr(self, "_agent_task_id", ""), tname, res_text)
+                messages.append({
+                    "role": "tool",
+                    "tool_call_id": tc.id,
+                    "content": res_text,
+                })
+        return "Arka plan görevi adım sınırına ulaştı."

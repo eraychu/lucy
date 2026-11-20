@@ -2,6 +2,7 @@
 # Çalıştığı doğrulanmış tam sürümler. Kurulum: python -m pip install -r requirements.lock
 annotated-doc==0.0.6
 annotated-types==0.8.0
+anthropic==2.11.0
 anyio==4.16.0
 av==19.0.2
 certifi==2026.10.23
@@ -11,6 +12,7 @@ colorama==0.4.6
 comtypes==1.5.0
 ctranslate2==4.9.0
 ddgs==9.16.1
+docstring_parser==0.18.0
 fastapi==0.163.0
 faster-whisper==1.2.1
 filelock==4.2.10
@@ -73,4 +75,5 @@ typing_extensions==4.16.0
 uiautomation==2.0.29
 uvicorn==0.54.0
 websockets==17.4
+winsdk==1.0.0b10
 yt-dlp==2026.10.26

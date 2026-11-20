@@ -1,0 +1,459 @@
+"""Adım 2 / Task 2 — Claude beyni ağ geçidinde: `llm.brain` geçiş anahtarı, anthropic slotu, rol zincirleri, profil.
+
+Ağ yok: anthropic slotları gerçek SDK + sahte HTTP taşıyıcıyla (httpx2.MockTransport) kurulur, öteki sağlayıcılar sahte
+istemcidir. Anahtarlar sahte ("test-key", "x"). Denetlenen:
+- `llm.brain = "deepseek"` (varsayılan): her amacın zinciri bugünküyle (config/agents.json ve kod varsayılanları) AYNI;
+  `anthropic` yalnız açıkça `claude-*` model istenince başa girer.
+- `llm.brain = "claude"`: rol tablosundaki Claude modeli başta; anahtar yoksa atlanır.
+- Slot = `AnthropicChatAdapter`; `_prepare` yalnız anthropic'e `_lucy_purpose` ekler; uçtan uca `create` + metrics;
+  429 + retry-after → soğuma ve sıradaki sağlayıcı.
+- `model_policy`: varsayılan model, fiyatlar, `vision` amacı, `anthropic_profile` (spec tablosu, agents.json aynası).
+"""
+import json
+import logging
+import os
+import sys
+import tempfile
+import time
+import traceback
+from pathlib import Path
+from types import SimpleNamespace
+
+logging.disable(logging.WARNING)
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+os.environ.setdefault("JARVIS_LOG_DIR", tempfile.mkdtemp(prefix="claude_gw_"))
+
+import anthropic  # noqa: E402
+import httpx2  # noqa: E402
+
+from config.settings import DEEPSEEK_MODEL, OPENROUTER_VISION_MODEL  # noqa: E402
+from core import config  # noqa: E402
+from core import llm_gateway as gw  # noqa: E402
+from core import metrics  # noqa: E402
+from core import model_policy as mp  # noqa: E402
+from core.llm.providers import anthropic_provider as AP  # noqa: E402
+
+metrics.USAGE_PATH = Path(tempfile.mkdtemp()) / "usage.json"
+metrics._usage = None
+
+PASS = 0
+SONNET = "claude-sonnet-5-5"
+OPUS = "claude-opus-5-5"
+DS = DEEPSEEK_MODEL
+OR_FLASH = "deepseek/deepseek-v4.1-flash-1017"
+OR_LLAMA = "meta-llama/llama-3.1-8b-instruct"
+GEM = "gemini-3.5-flash-lite"
+GROQ = "openai/gpt-oss-120b"
+
+# Spec tablosu (docs/superpowers/specs/2026-11-20-claude-beyni-design.md) — yetkili kaynak.
+LOW = ("understand", "live", "router", "observer")
+CONVERSE = ("chat", "summarize", "vision")
+DEEP = ("planner", "mission_planner", "mission_worker", "critic", "learn", "recovery")
+TABLE = {
+    **{p: (SONNET, {"type": "between_tools"}, "low") for p in LOW},
+    **{p: (SONNET, {"type": "between_tools"}, "medium") for p in CONVERSE},
+    **{p: (OPUS, {"type": "adaptive"}, "high") for p in DEEP},
+}
+
+# Değişiklikten ÖNCE (2026-11-20) config/agents.json ile çözülen zincirler — DeepSeek konumunda aynen kalmalı.
+BEFORE_CONFIG = {
+    "chat": [("deepseek", DS), ("openrouter", OR_FLASH), ("gemini", GEM), ("groq", GROQ)],
+    "router": [("groq", GROQ), ("gemini", GEM), ("openrouter", OR_LLAMA)],
+    "critic": [("gemini", GEM), ("openrouter", OR_LLAMA), ("groq", GROQ), ("deepseek", DS)],
+    "observer": [("groq", GROQ), ("gemini", GEM), ("openrouter", OR_LLAMA)],
+    "planner": [("deepseek", DS), ("openrouter", OR_FLASH), ("gemini", GEM)],
+    "summarize": [("deepseek", DS), ("openrouter", OR_FLASH)],
+    "learn": [("deepseek", DS), ("openrouter", OR_FLASH)],
+    "live": [("deepseek", "deepseek-chat"), ("groq", GROQ), ("openrouter", OR_LLAMA)],
+    # 2026-11-20: DeepSeek bakiyesi bitince (402) anlama Groq'a düşüp JSON'da çöküyordu → OpenRouter DeepSeek yedeği.
+    "understand": [("deepseek", DS), ("openrouter", OR_FLASH), ("groq", GROQ)],
+    "recovery": [("deepseek", DS), ("openrouter", OR_FLASH), ("gemini", GEM)],
+    "mission_planner": [("deepseek", "deepseek-v4-pro"), ("deepseek", DS), ("openrouter", OR_FLASH), ("gemini", GEM)],
+    "mission_worker": [("deepseek", DS), ("openrouter", OR_FLASH), ("gemini", GEM)],
+    "__bilinmeyen__": [("deepseek", DS), ("openrouter", OR_FLASH), ("gemini", GEM), ("groq", GROQ)],
+}
+# Aynısı, agents.json yokken (kod varsayılanları `_DEFAULTS`).
+_CHAT_DEF = [("deepseek", DS), ("openrouter", OR_FLASH), ("gemini", GEM), ("groq", GROQ)]
+BEFORE_DEFAULTS = {
+    "chat": _CHAT_DEF,
+    "router": [("groq", GROQ), ("gemini", GEM)],
+    "critic": [("gemini", GEM), ("openrouter", OR_LLAMA), ("groq", GROQ), ("deepseek", DS)],
+    "observer": [("groq", GROQ), ("gemini", GEM)],
+    "planner": [("deepseek", DS), ("openrouter", OR_FLASH), ("gemini", GEM)],
+    "summarize": [("deepseek", DS), ("openrouter", OR_FLASH)],
+    "learn": [("deepseek", DS), ("openrouter", OR_FLASH)],
+    "live": [("deepseek", "deepseek-chat"), ("groq", GROQ), ("openrouter", OR_LLAMA)],
+    "understand": [("deepseek", DS), ("openrouter", OR_FLASH), ("groq", GROQ)],
+    "recovery": [("deepseek", DS), ("openrouter", OR_FLASH), ("gemini", GEM)],
+    "mission_planner": _CHAT_DEF,
+    "mission_worker": _CHAT_DEF,
+    "__bilinmeyen__": _CHAT_DEF,
+}
+
+
+def _dedupe(chain):
+    out = []
+    for p in chain:
+        if p not in out:
+            out.append(p)
+    return out
+
+
+def check(cond, msg):
+    global PASS
+    assert cond, msg
+    PASS += 1
+
+
+# ---------------------------------------------------------------- ortam yalıtımı
+
+_ENV_KEYS = (["DEEPSEEK_API_KEY"] + [f"DEEPSEEK_API_KEY_{i}" for i in range(2, 11)]
+             + ["GROQ_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENROUTER_API_KEY",
+                "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "JARVIS_LLM_BRAIN"])
+_SAVED_ENV = {k: os.environ.get(k) for k in _ENV_KEYS}
+ALL_KEYS = {"DEEPSEEK_API_KEY": "x", "GROQ_API_KEY": "x", "GEMINI_API_KEY": "x", "OPENROUTER_API_KEY": "x",
+            "ANTHROPIC_API_KEY": "test-key"}
+
+
+def _reset_slots():
+    gw.reset_for_tests()
+
+
+def env(brain=None, **keys):
+    """Sağlayıcı anahtarlarını ve `llm.brain`'i yalnız verilenlerle kurar; slot önbelleğini sıfırlar."""
+    for k in _ENV_KEYS:
+        os.environ.pop(k, None)
+    for k, v in keys.items():
+        os.environ[k] = v
+    if brain is not None:
+        os.environ["JARVIS_LLM_BRAIN"] = brain
+    _reset_slots()
+
+
+def restore_env():
+    for k, v in _SAVED_ENV.items():
+        if v is None:
+            os.environ.pop(k, None)
+        else:
+            os.environ[k] = v
+    _reset_slots()
+
+
+# ---------------------------------------------------------------- sahte taşıyıcı / slot
+
+class Fake:
+    def __init__(self, *responses):
+        self.responses = list(responses)
+        self.requests = []
+
+    def handler(self, request):
+        self.requests.append({"body": json.loads(request.content.decode("utf-8")), "headers": dict(request.headers)})
+        r = self.responses.pop(0) if len(self.responses) > 1 else self.responses[0]
+        return httpx2.Response(r.status_code, headers=r.headers, content=r.content)
+
+    @property
+    def body(self):
+        return self.requests[-1]["body"]
+
+    def adapter(self):
+        client = anthropic.Anthropic(api_key="test-key", max_retries=0,
+                                     http_client=anthropic.DefaultHttpxClient(transport=httpx2.MockTransport(self.handler)))
+        return AP.AnthropicChatAdapter(api_key="test-key", client=client)
+
+
+def message(text, model=SONNET):
+    return httpx2.Response(200, json={
+        "id": "msg_test", "type": "message", "role": "assistant", "model": model,
+        "content": [{"type": "text", "text": text}], "stop_reason": "end_turn", "stop_sequence": None,
+        "usage": {"input_tokens": 10, "output_tokens": 5, "cache_read_input_tokens": 0,
+                  "cache_creation_input_tokens": 0},
+    })
+
+
+class _FakeCompletions:
+    def __init__(self):
+        self.calls = []
+
+    def create(self, **kw):
+        self.calls.append(kw)
+        return SimpleNamespace(usage=None, model=kw.get("model"),
+                               choices=[SimpleNamespace(message=SimpleNamespace(content="yedek"))])
+
+
+def slot(provider, client):
+    s = gw._Slot.__new__(gw._Slot)
+    s.provider, s.key_id, s.client = provider, "1", client
+    s.cooldown, s.errors, s.calls = 0.0, 0, 0
+    return s
+
+
+def fake_openai_slot(provider):
+    return slot(provider, SimpleNamespace(chat=SimpleNamespace(completions=_FakeCompletions())))
+
+
+def install(mapping):
+    with gw._LOCK:
+        gw._slots.clear()
+        gw._slots.update(mapping)
+        gw._rr.clear()
+        for name in mapping:
+            gw._rr[name] = 0
+
+
+# ---------------------------------------------------------------- testler: geçiş anahtarı
+
+def test_ayar_varsayilan():
+    env()
+    check(config.get("llm.brain") == "deepseek", f"llm.brain varsayılanı deepseek: {config.get('llm.brain')}")
+    s = config.SETTINGS["llm.brain"]
+    check(s.env == "JARVIS_LLM_BRAIN" and "deepseek" in s.help and "claude" in s.help, f"ayar tanımı: {s}")
+    check(gw.brain() == "deepseek", "brain() varsayılan deepseek")
+    for raw, want in (("claude", "claude"), (" Claude ", "claude"), ("DEEPSEEK", "deepseek"), ("gpt", "deepseek")):
+        os.environ["JARVIS_LLM_BRAIN"] = raw
+        check(gw.brain() == want, f"brain({raw!r}) == {want}: {gw.brain()}")
+
+
+def test_brain_varsayilan_deepseek():
+    env(**ALL_KEYS)
+    chain = gw.build_chain("chat")
+    check(chain[0][0] == "deepseek", f"chat zinciri deepseek ile başlar: {chain}")
+    for purpose in list(TABLE) + ["__bilinmeyen__"]:
+        check(all(p != "anthropic" for p, _ in gw.build_chain(purpose)), f"{purpose}: anthropic yok")
+
+
+def test_deepseek_zincirleri_bugunku_gibi():
+    """DeepSeek konumunda her amaç (agents.json ile ve onsuz) değişiklikten önceki sırayla çözülür."""
+    env(**ALL_KEYS)
+    for purpose, want in BEFORE_CONFIG.items():
+        got = gw.build_chain(purpose)
+        check(got == _dedupe(want), f"{purpose} (agents.json): {got} != {want}")
+    old = mp.CONFIG_PATH
+    try:
+        mp.CONFIG_PATH = Path(tempfile.mkdtemp()) / "yok.json"
+        for purpose, want in BEFORE_DEFAULTS.items():
+            got = gw.build_chain(purpose)
+            check(got == _dedupe(want), f"{purpose} (kod varsayılanı): {got} != {want}")
+    finally:
+        mp.CONFIG_PATH = old
+    # Açık model isteği bugünkü gibi başa geçer.
+    check(gw.build_chain("chat", "deepseek-v4-pro")[0] == ("deepseek", "deepseek-v4-pro"), "açık deepseek modeli başta")
+
+
+def test_brain_claude():
+    env(brain="claude", **ALL_KEYS)
+    check(gw.build_chain("chat")[0] == ("anthropic", SONNET), f"chat: {gw.build_chain('chat')}")
+    check(gw.build_chain("planner")[0] == ("anthropic", OPUS), f"planner: {gw.build_chain('planner')}")
+    for purpose, (model, _t, _e) in TABLE.items():
+        chain = gw.build_chain(purpose)
+        check(chain[0] == ("anthropic", model), f"{purpose} başı {model}: {chain}")
+        if purpose == "vision":   # hata avı A3: görmenin yedeği geçitte değil, tools/vision.py bugünkü yolunda
+            check(chain == [("anthropic", model)], f"vision yalnız Claude: {chain}")
+            continue
+        check(len(chain) > 1 and all(p != "anthropic" for p, _ in chain[1:]), f"{purpose}: yedekler Claude dışı: {chain}")
+    # Claude'dan sonra yedekler bugünkü sırayla.
+    for purpose, want in BEFORE_CONFIG.items():
+        if purpose in TABLE:
+            check(gw.build_chain(purpose)[1:] == _dedupe(want), f"{purpose} yedek sırası bugünkü")
+
+
+def test_anahtar_yoksa_atlanir():
+    keys = dict(ALL_KEYS)
+    keys.pop("ANTHROPIC_API_KEY")
+    env(brain="claude", **keys)
+    chain = gw.build_chain("chat")
+    check(chain[0][0] != "anthropic", f"anahtarsız Claude atlanır: {chain}")
+    check(chain[0] == ("deepseek", DS), f"bugünkü birincil devralır: {chain}")
+    check(gw.has_keys("anthropic") is False, "anthropic anahtarı yok")
+
+
+def test_acik_model_istisnasi():
+    env(**ALL_KEYS)
+    chain = gw.build_chain("understand", SONNET)
+    check(chain[0] == ("anthropic", SONNET), f"açık claude-* başta: {chain}")
+    check(chain[1:] == BEFORE_CONFIG["understand"], f"gerisi bugünkü: {chain}")
+    chain = gw.build_chain("planner", SONNET)
+    check(chain[0] == ("anthropic", SONNET) and [p for p, _ in chain].count("anthropic") == 1,
+          f"yalnız istenen Claude çifti kalır (Opus profili girmez): {chain}")
+
+
+def test_slot_adaptor():
+    env(DEEPSEEK_API_KEY="x", ANTHROPIC_API_KEY="test-key")
+    slots = gw.slots_for("anthropic")
+    check(len(slots) == 1 and isinstance(slots[0].client, AP.AnthropicChatAdapter), f"slot adaptör: {slots}")
+    check(slots[0].provider == "anthropic", "sağlayıcı adı")
+    check(isinstance(gw.slots_for("deepseek")[0].client, gw.OpenAI), "deepseek slotu OpenAI istemcisi kalır")
+    env(ANTHROPIC_API_KEY="test-key", ANTHROPIC_BASE_URL="http://127.0.0.1:9/")
+    base = str(gw.slots_for("anthropic")[0].client.client.base_url)
+    check(base.startswith("http://127.0.0.1:9"), f"ANTHROPIC_BASE_URL kullanılır: {base}")
+    env()
+    check(gw.slots_for("anthropic") == [], "anahtar yoksa slot yok")
+    check(gw._SPECS.get("anthropic") is not None, "anthropic _SPECS'te")
+
+
+def test_reset_for_tests():
+    env(ANTHROPIC_API_KEY="test-key")
+    first = gw.slots_for("anthropic")[0]
+    gw.reset_for_tests()
+    check(gw.slots_for("anthropic")[0] is not first, "reset_for_tests slot önbelleğini temizler")
+
+
+def test_prepare():
+    kw = {"messages": [], "max_tokens": 5}
+    out = gw._prepare("anthropic", "understand", kw)
+    check(out.get("_lucy_purpose") == "understand", f"anthropic'e amaç gider: {out}")
+    check("extra_body" not in out, "anthropic'e DeepSeek extra_body eklenmez")
+    check("_lucy_purpose" not in kw, "girdi sözlüğü değişmez")
+    ds = gw._prepare("deepseek", "understand", kw)
+    check("_lucy_purpose" not in ds and ds["extra_body"] == {"thinking": {"type": "disabled"}}, f"deepseek aynı: {ds}")
+    check("_lucy_purpose" not in gw._prepare("groq", "chat", kw), "öteki sağlayıcılara amaç gitmez")
+
+
+def test_create_uctan_uca():
+    env(brain="claude", **ALL_KEYS)
+    gw.reset_fuse_for_tests()
+    f = Fake(message("Tamam, anladım."))
+    ds = fake_openai_slot("deepseek")
+    install({"anthropic": [slot("anthropic", f.adapter())], "deepseek": [ds], "groq": [fake_openai_slot("groq")]})
+    seen = []
+    orig_call, orig_llm = metrics.record_call, metrics.record_llm
+    metrics.record_call = lambda *a, **k: seen.append(("call", a, k))
+    metrics.record_llm = lambda *a, **k: seen.append(("llm", a, k))
+    try:
+        resp = gw.create("understand", messages=[{"role": "user", "content": "aç şunu"}], max_tokens=50,
+                         temperature=0)
+    finally:
+        metrics.record_call, metrics.record_llm = orig_call, orig_llm
+    check(resp.choices[0].message.content == "Tamam, anladım.", f"içerik: {resp.choices[0].message.content!r}")
+    b = f.body
+    check(b["model"] == SONNET, f"model: {b['model']}")
+    check("temperature" not in b and "extra_body" not in b and "_lucy_purpose" not in b, f"gövde temiz: {sorted(b)}")
+    check(b["thinking"] == {"type": "between_tools"} and b["output_config"] == {"effort": "low"},
+          f"understand profili: {b['thinking']} {b['output_config']}")
+    check(b["max_tokens"] == 50, f"max_tokens: {b['max_tokens']}")
+    calls = [x for x in seen if x[0] == "call"]
+    check(len(calls) == 1 and calls[0][1][0] == "anthropic" and calls[0][1][1] == "understand"
+          and calls[0][2].get("ok") is True and calls[0][2].get("model") == SONNET, f"metrics çağrı kaydı: {calls}")
+    check(any(x[0] == "llm" and x[1][0] == "anthropic" for x in seen), "metrics token kaydı")
+    check(ds.client.chat.completions.calls == [], "başarılıysa yedeğe gidilmez")
+
+
+def test_hata_yolu():
+    env(brain="claude", **ALL_KEYS)
+    gw.reset_fuse_for_tests()
+    f = Fake(httpx2.Response(429, headers={"retry-after": "3"},
+                             json={"type": "error", "error": {"type": "rate_limit_error", "message": "yavaş"}}))
+    a = slot("anthropic", f.adapter())
+    ds = fake_openai_slot("deepseek")
+    install({"anthropic": [a], "deepseek": [ds], "groq": [fake_openai_slot("groq")]})
+    t0 = time.time()
+    resp = gw.create("understand", messages=[{"role": "user", "content": "x"}], max_tokens=50, temperature=0)
+    check(resp.choices[0].message.content == "yedek", "sıradaki sağlayıcı (deepseek) cevapladı")
+    check(len(f.requests) == 1, "Claude bir kez denendi")
+    check(t0 + 3.0 <= a.cooldown <= time.time() + 4.0, f"retry-after (3 sn) soğuması: {a.cooldown - t0:.2f}")
+    check(a.errors == 1, "hata sayıldı")
+    kw = ds.client.chat.completions.calls[0]
+    check(kw["model"] == DS and "_lucy_purpose" not in kw, f"deepseek isteği bugünkü gibi: {kw}")
+    check(kw.get("extra_body") == {"thinking": {"type": "disabled"}}, "deepseek understand düşünme kapalı kalır")
+
+
+# ---------------------------------------------------------------- testler: model politikası
+
+def test_politika_varsayilanlari():
+    check(mp.DEFAULT_MODEL["anthropic"] == SONNET, f"DEFAULT_MODEL anthropic: {mp.DEFAULT_MODEL['anthropic']}")
+    check("haiku" not in json.dumps(mp.DEFAULT_MODEL), "eski haiku varsayılanı gitti")
+    check(mp.price_for("anthropic", SONNET) == (2.0, 10.0, 0.10), f"sonnet fiyatı: {mp.price_for('anthropic', SONNET)}")
+    check(mp.price_for("anthropic", OPUS) == (4.0, 20.0, 0.20), f"opus fiyatı: {mp.price_for('anthropic', OPUS)}")
+    check(mp._PRICING.get(SONNET) == (2.0, 10.0, 0.10) and mp._PRICING.get(OPUS) == (4.0, 20.0, 0.20),
+          "kod fiyat tablosu (agents.json yokken)")
+    check(gw.PURPOSE_TIMEOUT.get("vision"), "vision zaman aşımı")
+    check(mp.infer_provider(SONNET) == "anthropic" and mp.infer_provider(OPUS) == "anthropic", "claude-* → anthropic")
+
+
+def test_politika_zincirleri():
+    for purpose, (model, _t, _e) in TABLE.items():
+        chain = mp.chain_for(purpose)
+        check(chain[0] == ("anthropic", model), f"agents.json {purpose} başı {model}: {chain}")
+    vision = mp.chain_for("vision")
+    # Hata avı A3 (2026-11-20): Claude görme denemesi yalnız Claude; OpenRouter yedeği tools/vision.py'nin bugünkü
+    # yolunda (geçit kendi içinde ağır qwen modeline düşüp hızlı yolu atlamasın).
+    check(vision and all(p == "anthropic" for p, _m in vision), f"vision zinciri yalnız anthropic: {vision}")
+    check(("openrouter", OPENROUTER_VISION_MODEL) not in vision, "OpenRouter görme yedeği geçitte değil")
+    old = mp.CONFIG_PATH
+    try:
+        mp.CONFIG_PATH = Path(tempfile.mkdtemp()) / "yok.json"
+        for purpose, (model, _t, _e) in TABLE.items():
+            if purpose in mp._DEFAULTS:
+                check(mp.chain_for(purpose)[0] == ("anthropic", model), f"kod varsayılanı {purpose} başı {model}")
+        check("vision" in mp._DEFAULTS, "vision kod varsayılanında")
+    finally:
+        mp.CONFIG_PATH = old
+
+
+def test_profil_tablosu():
+    check(mp.anthropic_profile("understand")["thinking"] == {"type": "between_tools"}, "understand between_tools")
+    check(mp.anthropic_profile("critic")["effort"] == "high", "critic effort high")
+    for purpose, (model, thinking, effort) in TABLE.items():
+        prof = mp.anthropic_profile(purpose)
+        check(prof.get("model") == model and prof.get("thinking") == thinking and prof.get("effort") == effort,
+              f"{purpose} profili: {prof}")
+        if model == OPUS:
+            check(prof["thinking"]["type"] == "adaptive", f"{purpose}: Opus'a between_tools/disabled gitmez")
+    check(mp.anthropic_profile("__bilinmeyen__") == mp.anthropic_profile("chat"), "bilinmeyen amaç → chat profili")
+    p = mp.anthropic_profile("understand")
+    p["thinking"]["type"] = "bozuk"
+    check(mp.anthropic_profile("understand")["thinking"] == {"type": "between_tools"}, "dönen sözlük kopyadır")
+    raw = json.loads(mp.CONFIG_PATH.read_text(encoding="utf-8"))
+    table = raw.get("anthropic_profiles") or {}
+    for purpose, (model, thinking, effort) in TABLE.items():
+        entry = table.get(purpose) or {}
+        check(entry.get("model") == model and entry.get("thinking") == thinking and entry.get("effort") == effort,
+              f"agents.json anthropic_profiles[{purpose}]: {entry}")
+    old = mp.CONFIG_PATH
+    try:
+        mp.CONFIG_PATH = Path(tempfile.mkdtemp()) / "yok.json"
+        for purpose, (model, thinking, effort) in TABLE.items():
+            prof = mp.anthropic_profile(purpose)
+            check((prof["model"], prof["thinking"], prof["effort"]) == (model, thinking, effort),
+                  f"kod tablosu {purpose}: {prof}")
+    finally:
+        mp.CONFIG_PATH = old
+    # Bağdaştırıcı profili model_policy'den okur.
+    check(AP.profile_for("critic", OPUS)["effort"] == "high", "adaptör critic profili")
+    check(AP.profile_for("live", SONNET) == {"thinking": {"type": "between_tools"}, "effort": "low"}, "adaptör live")
+
+
+def test_fiyat_agents_json():
+    raw = json.loads(mp.CONFIG_PATH.read_text(encoding="utf-8"))
+    pricing = raw.get("pricing") or {}
+    check(pricing.get(SONNET) == [2.0, 10.0, 0.10], f"agents.json sonnet fiyatı: {pricing.get(SONNET)}")
+    check(pricing.get(OPUS) == [4.0, 20.0, 0.20], f"agents.json opus fiyatı: {pricing.get(OPUS)}")
+    purposes = raw.get("purposes") or {}
+    check("vision" in purposes, "agents.json vision amacı")
+
+
+def main():
+    failed = []
+    try:
+        for name, fn in list(globals().items()):
+            if name.startswith("test_") and callable(fn):
+                try:
+                    fn()
+                    print(f"  ok  {name}")
+                except (AssertionError, AttributeError, KeyError, IndexError, TypeError) as exc:
+                    failed.append(name)
+                    print(f"  FAIL {name}: {type(exc).__name__}: {exc}")
+                    if not isinstance(exc, AssertionError):
+                        traceback.print_exc(limit=3)
+    finally:
+        restore_env()
+    if failed:
+        print(f"CLAUDE AG GECIDI TESTI BASARISIZ: {', '.join(failed)} ({PASS} kontrol gecti)")
+        sys.exit(1)
+    print(f"CLAUDE AG GECIDI TESTI GECTI ({PASS} kontrol)")
+
+
+if __name__ == "__main__":
+    main()

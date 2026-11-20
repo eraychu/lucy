@@ -19,8 +19,9 @@ Faz 2 çok eksenli durum (`axes` alt sözlüğü):
   hesaplanır; yükselince daha kısa, sakin cevaplar verir.
 
 Kurallar:
-- Hakaret/azarlama sabrı düşürür, öfke/kırgınlığı yükseltir ve **birkaç tur
-  süren küsme** (`sulk_turns`) başlatır.
+- Hakaret/azarlama sabrı düşürür, öfke/kırgınlığı yükseltir ve küsme başlatır. Bayrak `canlilik.v1` açık (C3):
+  küslük (`kus`) açık kırgınlıktan doğar, zamanla (yakınlık, rica, öfke çarpanlarıyla) ve gönül almayla çözülür;
+  tur saymaz. Kapalı (eski yol): **birkaç tur süren küsme** (`sulk_turns`).
 - İltifat, özür, teşekkür küsneyi çözer; utanma/oyunbazlığı ve keyfi yükseltir.
 - Öfke/kırgınlık Lucy cevap verdikçe mekanik olarak silinmez; `core.repair_loop`
   kademeli gönül alma yapar.
@@ -37,6 +38,7 @@ from core.jarvis_log import swallowed as _swallowed
 import atexit
 import copy
 import json
+import math
 import os
 import re
 import threading
@@ -81,6 +83,9 @@ DEFAULTS = {
     "grievances": [],       # kırgınlık defteri (soul/affect/grievances.py)
     "tone": [],             # son konuşmaların tonu
     "leave_notice_at": 0.0,  # Eray "birazdan gelirim" dediği an
+    "eray_ts": 0.0,         # Eray'ın da içinde olduğu son duygu olayı (enerji hedefi; Lucy'nin kendi sözü saymaz)
+    # --- C3 Duygu (bayrak canlilik.v1 açık yol): küslük kırgınlıktan doğar, kendiliğinden söner (tur saymaz) ---
+    "kus": {"duzey": 0.0, "at": 0.0},
 }
 
 # Bağ aşamaları: affinity kalıcı evrimleşir, ortalamaya geri sönmez.
@@ -228,17 +233,25 @@ def _axes(data: dict) -> dict:
     return ax
 
 
-def _decay(data: dict) -> None:
+def _decay(data: dict, eray: bool = True) -> None:
     """Geçen zamana göre sönüm.
 
     - valence nötre, patience 0.68'e döner (Faz 1 davranışı korunur).
     - anger/hurt/flustered/playful/fatigue kendi yarılanma süreleriyle azalır.
     - energy uzun sessizlikte düşer, kısa aralıklarda toparlanır.
     - affinity **kalıcıdır** (Faz 2): ortalamaya geri sönmez.
+    - küslük (`kus`, C3) burada sönmez: düzeyi okunduğu an hesaplanır (`_kus_value`); Eray'la yaşanan olayın sonunda
+      `_kus_pace` oturtur. Böylece Lucy'nin kendi sözleri küslüğü hiç etkilemez.
+
+    `eray=False`: olay Lucy'nin kendi sözüdür (`note_spoken`). Zaman yine akar, ama enerjinin "kısa aralıkta toparlan"
+    hedefi Eray'ın son etkileşiminden ölçülür: Lucy'nin kendi kendine konuşması Eray yokken enerjisini yüksek tutmaz.
     """
     now = time.time()
     last = _num(data, "last_ts", 0.0)
     data["last_ts"] = now
+    eray_last = _num(data, "eray_ts", 0.0) or last
+    if eray:
+        data["eray_ts"] = now
     if last <= 0:
         return
     minutes = (now - last) / 60.0
@@ -258,15 +271,32 @@ def _decay(data: dict) -> None:
         ("hurt", 30.0),
         ("flustered", 6.0),
         ("playful", 12.0),
-        ("speech_fatigue", 12.0),
     ):
         base = 0.0
         ax[key] = _clamp(base + (float(ax.get(key) or 0.0) - base) * (0.5 ** (minutes / half_life)))
+    ax["speech_fatigue"] = _clamp(float(ax.get("speech_fatigue") or 0.0) * _fatigue_factor(minutes * 60.0))
     # Enerji: kısa aralıkta toparlan, uzun sessizlikte düş (ilgi açlığı/yorgunluk).
-    target = 0.72 if minutes < 10.0 else 0.45
+    quiet = minutes if eray else (now - eray_last) / 60.0 if eray_last > 0 else minutes
+    target = 0.72 if quiet < 10.0 else 0.45
     move = (1.0 - 0.5 ** (minutes / 45.0)) * 0.6
     ax["energy"] = _clamp(_num(ax, "energy", 0.72) + (target - _num(ax, "energy", 0.72)) * move)
     _grievance_floor(data, now)
+
+
+def _fatigue_factor(seconds: float) -> float:
+    """Konuşma yorgunluğunun `seconds` içinde kalan oranı. Bayrak `canlilik.v1` açık: kendi zaman sabitiyle doğal söner
+    (persona `ic_dunya.duygu.konusma_yorgunlugu_tau_sn`; ADR-044 — tek yer, günlük kaymalı). Kapalı: eski 12 dk
+    yarılanma aynen."""
+    dt = max(0.0, float(seconds))
+    if _canlilik():
+        try:
+            from core.mind import urges
+
+            tau = float(urges.params()["duygu"]["konusma_yorgunlugu_tau_sn"])
+            return math.exp(-dt / max(1.0, tau))
+        except (ImportError, KeyError, TypeError, ValueError):
+            _swallowed()
+    return 0.5 ** (dt / 60.0 / 12.0)
 
 
 def _grievance_floor(data: dict, now: float | None = None) -> None:
@@ -275,6 +305,9 @@ def _grievance_floor(data: dict, now: float | None = None) -> None:
 
     grievances.tick(data, now)
     hurt_floor, anger_floor = grievances.floor(data, now)
+    if _canlilik() and _kus_raw(data)[0] > 0.0 and not grievances.open_list(data, now):
+        # C3: küslük kırgınlıktan doğar — açık kırgınlık kalmadıysa (gönül alındı ya da zamanla geçti) küslük de yok.
+        data["kus"] = {"duzey": 0.0, "at": time.time() if now is None else float(now)}
     ax = _axes(data)
     if hurt_floor > float(ax["hurt"]):
         ax["hurt"] = round(hurt_floor, 3)
@@ -292,6 +325,166 @@ def _publish_affect() -> None:
         _swallowed()
 
 
+# ---------------------------------------------------------------- küslük (C3 Duygu; yalnız bayrak canlilik.v1 açık)
+# Küslük ≠ kırgınlık. Kırgınlık (soul/affect/grievances) saatlerce süren izdir; küslük Lucy'nin aldığı mesafeli
+# duruştur: bir kırgınlık açılınca ya da derinleşince doğar, kendiliğinden ve gönlü alındıkça çözülür. Tur, cevap
+# sayısı, "N dk" yoktur; hızlar persona `ic_dunya.kuslik`'te (günlük kaymalı, `urges.params()`). Açık kırgınlık yoksa
+# küslük de yoktur. Kilit sırası: Eray'ın ricası (`rapport.tilt`) yalnız Eray'la yaşanan bir olayda (yazma kapıları),
+# mood kilidi DIŞINDA okunur ve `_kus_pace` ile küslüğün hız girdisi olarak saklanır (`kus.rica`). Okuma yolları
+# (label, is_sulking, emotion_axes, status, kus_level) yalnız saklı durumu okur: rapport'a / algıya hiç gitmez
+# (initiative ↔ rapport kilitleri arasında ters sıra doğmaz; algı hatası okuma yolunu düşürmez).
+def _kus_p() -> dict | None:
+    try:
+        from core.mind import urges
+
+        return urges.params()["kuslik"]
+    except (ImportError, KeyError, TypeError):
+        _swallowed()
+        return None
+
+
+def _kus_raw(data: dict) -> tuple[float, float]:
+    """(saklı düzey, oturtulduğu an) — salt okunur, bozuk kayıt sıfır sayılır (eski mood.json'da anahtar yok)."""
+    k = data.get("kus")
+    if not isinstance(k, dict):
+        return 0.0, 0.0
+    return _clamp(_num(k, "duzey", 0.0)), _num(k, "at", 0.0)
+
+
+def _kus_rica() -> float:
+    """Eray'ın küslük ricası (`rapport.tilt("kuslik")`; − = "bana bu kadar küsme"). Yalnız yazma kapılarında, MOOD
+    KİLİDİ DIŞINDA çağrılır (okuma yolları çağırmaz). Bayrak kapalıysa rapport'a hiç sorulmaz."""
+    if not _canlilik():
+        return 0.0
+    try:
+        from core.mind import rapport
+
+        return max(-1.0, min(1.0, float(rapport.tilt("kuslik", commit=False))))
+    except (ImportError, TypeError, ValueError, OSError, AttributeError, KeyError, RuntimeError):
+        _swallowed()   # rica okunamazsa küslük ricasız çözülür; duygu olayı yine işlenir
+        return 0.0
+
+
+def _kus_tau(data: dict, p: dict) -> float:
+    """Küslüğün o anki çözülme süresi: `tau_sn` × yakınlık × rica × öfke çarpanları (üstel). Bağ derinleştikçe daha
+    çabuk, "bana bu kadar küsme" deyince daha çabuk, öfke yüksekken çözülmez gibi yavaş çözülür. Öfke, Eray'la son
+    yaşanan olayın sonundaki öfkedir (`kus.ofke`; küslüğün kendi hız girdisi, eksenin kopyası değil): iki olay arası
+    hız sabittir, bu yüzden düzey okunduğu an kesin hesaplanır ve Lucy'nin kendi sözleri (ekseni söndürse de) onu
+    değiştirmez. Rica da aynı olayda saklanan değerdir (`kus.rica`); rica bir Eray olayıdır (canlıda Anlama'nın
+    davranış değişikliği `_apply_changes` duygudan `_apply_feelings` ÖNCE uygulanır, aynı söz ricayı saklar)."""
+    aff = _num(data, "affinity", DEFAULTS["affinity"])
+    k = data.get("kus") if isinstance(data.get("kus"), dict) else {}
+    anger = _clamp(_num(k, "ofke", float(_axes(data)["anger"])))   # Eray'la son olaydaki öfke (`_kus_pace`)
+    rica = max(-1.0, min(1.0, _num(k, "rica", 0.0)))
+    x = (float(p["yakinlik_etkisi"]) * (DEFAULTS["affinity"] - aff) + float(p["rica_etkisi"]) * rica
+         + float(p["ofke_etkisi"]) * anger)
+    return max(1.0, float(p["tau_sn"]) * math.exp(x))   # mühendislik: sıfıra bölme sigortası
+
+
+def _kus_value(data: dict, now: float, p: dict | None = None) -> float:
+    """`now` anında sönmüş küslük düzeyi (salt okunur). Bayrak kapalıysa ya da açık kırgınlık yoksa 0."""
+    if not _canlilik():
+        return 0.0
+    duzey, at = _kus_raw(data)
+    if duzey <= 0.0:
+        return 0.0
+    from soul.affect import grievances
+
+    if not grievances.open_list(data, now):
+        return 0.0
+    p = p if p is not None else _kus_p()
+    if p is None:
+        return 0.0
+    return duzey * math.exp(-max(0.0, float(now) - at) / _kus_tau(data, p))
+
+
+def _kus_put(data: dict, duzey: float, at: float) -> None:
+    old = data.get("kus") if isinstance(data.get("kus"), dict) else {}
+    data["kus"] = {**old, "duzey": _clamp(duzey), "at": float(at)}
+
+
+def _kus_settle(data: dict, now: float) -> float:
+    """Kilit altında: düzeyi `now` anına sönmüş haliyle yaz (sonraki işlem bu andan başlar)."""
+    if _kus_raw(data)[0] <= 0.0:
+        return 0.0
+    level = _kus_value(data, now)
+    _kus_put(data, level, now)
+    return level
+
+
+def _kus_pace(data: dict, now: float, rica: float) -> None:
+    """Kilit altında, Eray'la yaşanan bir olayın (söz, dokunma, dönüş) SONUNDA: küslüğü bu ana oturt (geçen aralık
+    eski hız girdileriyle), sonra çözülme hızının girdilerini güncelle: olaydan sonraki öfke ve kapı dışında okunmuş
+    rica (`rica`). Lucy'nin kendi sözü bunu çağırmaz."""
+    if not _canlilik() or _kus_raw(data)[0] <= 0.0:
+        return
+    if _kus_settle(data, now) > 0.0:
+        data["kus"]["ofke"] = round(float(_axes(data)["anger"]), 6)
+        data["kus"]["rica"] = round(max(-1.0, min(1.0, float(rica))), 6)
+
+
+def _kus_rise(data: dict, delta_severity: float, kind: str, now: float) -> None:
+    """Kilit altında: açılan / derinleşen kırgınlık küslüğü doygunluğa yaklaştırır. Güç = eklenen şiddet ×
+    `alinganlik` × (1 + `tekrar_derinlik` × tekrar), karesiyle: hafif kırgınlık küstürmez (sitem), ağır olan küstürür.
+    `kind` yalnız tekrar hesabı içindir (o türün en taze kırgınlığının tekrarı)."""
+    p = _kus_p()
+    if p is None or float(delta_severity) <= 0.0 or not _canlilik():
+        return
+    level = _kus_settle(data, now)
+    same = [g for g in data.get("grievances") or [] if g.get("kind") == kind]
+    rep = int(max(same, key=lambda g: float(g.get("last") or 0.0)).get("repeats") or 0) if same else 0
+    x = float(p["alinganlik"]) * float(delta_severity) * (1.0 + float(p["tekrar_derinlik"]) * rep)
+    new = level + (1.0 - level) * (1.0 - math.exp(-x * x))
+    _kus_put(data, new, now)
+    if new >= float(p["esik"]):
+        data["kus"]["kustu"] = True   # bu kırgınlıkta gerçekten küstü ("küslüğün çözülüyor" hissi buna bağlı)
+
+
+def _kus_thaw(data: dict, amount: float, now: float) -> float:
+    """Kilit altında: gönül alma küslüğün `amount` (0..1) kadarını çözer (`kus *= 1 − amount`). Yeni düzeyi döndürür."""
+    level = _kus_settle(data, now)
+    a = _clamp(amount)
+    if level <= 0.0 or a <= 0.0 or not _canlilik():
+        return level
+    _kus_put(data, level * (1.0 - a), now)
+    return level * (1.0 - a)
+
+
+def _kus_from_grievances(data: dict, before: dict, now: float) -> None:
+    """Kilit altında: olay sırasında açılan / derinleşen her kırgınlık küslüğü besler (`grievances.open_`'ın eklediği
+    şiddet; önce/sonra farkı)."""
+    if not _canlilik():
+        return
+    from soul.affect import grievances
+
+    for key, (sev, _rep) in grievances.severities(data).items():
+        delta = sev - before.get(key, (0.0, 0))[0]
+        if delta > 1e-9:
+            _kus_rise(data, delta, key[0], now)
+
+
+def _kus_sulking(data: dict, now: float | None = None) -> bool:
+    """Bayrak açık: sönmüş küslük eşikte mi? (salt okunur; yalnız saklı durum)"""
+    p = _kus_p()
+    if p is None:
+        return False
+    t = time.time() if now is None else float(now)
+    return _kus_value(data, t, p) >= float(p["esik"])
+
+
+def kus_level(now: float | None = None) -> float:
+    """Küslüğün şu anki (sönmüş) düzeyi 0..1 — salt okunur (bayrak kapalıyken 0); yalnız saklı durumu okur."""
+    data = _load()
+    t = time.time() if now is None else float(now)
+    return _kus_value(data, t)
+
+
+def _sulking_now(data: dict) -> bool:
+    """Küs mü? Bayrak açık: küslük düzeyi eşikte; kapalı: eski `sulk_turns` sayacı."""
+    if _canlilik():
+        return _kus_sulking(data)
+    return int(data.get("sulk_turns") or 0) > 0
+
 
 def _push(data: dict, trigger: str) -> None:
     data["last_trigger"] = trigger
@@ -301,6 +494,36 @@ def _push(data: dict, trigger: str) -> None:
                  "p": round(_num(data, "patience", 0.0), 2),
                  "s": int(data.get("sulk_turns") or 0)})
     data["history"] = hist[-20:]
+
+
+def _last_push(data: dict):
+    """Geçmişin son kaydı (kimliğiyle karşılaştırmak için: tavanlı geçmişte uzunluk değişmeyebilir)."""
+    hist = data.get("history") or []
+    return hist[-1] if hist else None
+
+
+def _ignored_hurt(data: dict, level: float, kaynak: str, now: float, text: str = "") -> bool:
+    """Kilit altında (bayrak açık; C3 K6): umursanmama / geçiştirilme → hafif kırgınlık + neden kaydı.
+
+    hurt += `ic_dunya.duygu.umursanmama_kirginlik` × düzey × (0.5 + yakınlık) × (1 − hurt). Kırgınlık defterine
+    yazılmaz (Eray meşgul olabilir; kabahat değil), bu yüzden küslük de doğmaz. Uygulandıysa True."""
+    lvl = _clamp(level)
+    if lvl <= 0.0 or not _canlilik():
+        return False
+    try:
+        from core.mind import urges
+
+        k = float(urges.params()["duygu"]["umursanmama_kirginlik"])
+    except (ImportError, KeyError, TypeError, ValueError):
+        _swallowed()
+        return False
+    from soul.affect import appraisal
+
+    ax = _axes(data)
+    hurt = float(ax["hurt"])
+    ax["hurt"] = _clamp(hurt + k * lvl * (0.5 + _num(data, "affinity", DEFAULTS["affinity"])) * (1.0 - hurt))
+    appraisal.ignored(data, lvl, kaynak, now, text=text)
+    return True
 
 
 def _norm(text: str) -> str:
@@ -347,18 +570,75 @@ def apology_quality(text: str) -> float:
 
 
 
-def _analyze(data: dict, text: str) -> None:
-    """Kullanıcı mesajını ruha işler (kaydetmez)."""
+def _detect(text: str) -> dict:
+    """ESKİ kelime yolu: yalnız anlam kutusu olmayan çağıranlar (testler, ölçüm aracı). Canlı yolda tetiği Anlama'nın
+    `tutum`u verir (ADR-043 A3c; `signals_to_hits`)."""
+    t = _IDIOMS_RE.sub(" ", _norm(text))
+    out = {"insult": _hits(t, _INSULT), "ai_label": _hits(t, _AI_LABEL), "affection": _hits(t, _AFFECTION),
+           "apology": _hits(t, _APOLOGY), "thanks": _hits(t, _THANKS), "joke": _hits(t, _JOKE),
+           "apology_q": apology_quality(text), "leaving": None, "tired": None}
+    out["warmth"] = 0.5 if (out["affection"] or out["thanks"] or out["joke"]) else 0.0
+    return out
+
+
+def signals_to_hits(signals) -> dict:
+    """Anlama'nın `tutum` listesi → motorun tetikleri (sayısal etkiler aynen; yalnız tetiği kim söylüyor değişir)."""
+    out = {"insult": 0, "ai_label": 0, "affection": 0, "apology": 0, "thanks": 0, "joke": 0, "apology_q": 0.0,
+           "leaving": False, "tired": False, "warmth": 0.0, "ignored": 0.0}
+    for s in signals or ():
+        tur = str(getattr(s, "tur", None) or (s.get("tur") if isinstance(s, dict) else "") or "")
+        raw = getattr(s, "siddet", None) if not isinstance(s, dict) else s.get("siddet")
+        sid = _clamp(0.5 if raw is None else float(raw))
+        if tur in ("sevgi", "saka", "tesekkur"):
+            out["warmth"] = max(float(out["warmth"]), sid)   # C3: sıcak sözün gücü küslüğü çözer
+        if tur == "hakaret":
+            out["insult"] = max(out["insult"], 1 + round(2 * sid))
+        elif tur == "kucumseme":
+            out["ai_label"] = 1
+        elif tur == "sevgi":
+            out["affection"] = 1
+        elif tur == "ozur":
+            out["apology"] = 1
+            out["apology_q"] = max(float(out["apology_q"]), sid)
+        elif tur == "tesekkur":
+            out["thanks"] = 1
+        elif tur == "saka":
+            out["joke"] = 1
+        elif tur == "ayrilma":
+            out["leaving"] = True
+        elif tur == "yorgunluk":
+            out["tired"] = True
+        elif tur == "ilgisizlik":   # C3 (şema v9): Eray Lucy'yi geçiştiriyor — şiddeti; etkisi hafif kırgınlık yolunda
+            out["ignored"] = max(float(out["ignored"]), sid)
+    return out
+
+
+def _warm_thaw(data: dict, hits: dict, now: float | None) -> None:
+    """Bayrak açık (C3): Eray'ın sıcak sözü (şaka, teşekkür) küslüğün `sicaklik` × şiddet kadarını çözer."""
+    if not _canlilik():
+        return
+    p = _kus_p()
+    if p is not None:
+        _kus_thaw(data, float(p["sicaklik"]) * float(hits.get("warmth", 0.5)),
+                  time.time() if now is None else float(now))
+
+
+def _analyze(data: dict, text: str, hits: dict | None = None, now: float | None = None) -> None:
+    """Kullanıcı mesajını ruha işler (kaydetmez). `hits` yoksa eski kelime yolu (`_detect`; kısa cevap sayacı dahil).
+    `hits` Anlama'dansa (`signals_to_hits`) bayrak açık yolda kelime okunmaz. `now`: küslüğün çözülmesi için olay anı
+    (bayrak açık yol)."""
     t = _IDIOMS_RE.sub(" ", _norm(text))
     if not t.strip():
         return
+    word_path = hits is None   # anlam kutusu yok: eski kelime yolu (kısa cevap sayacı dahil)
+    hits = hits if hits is not None else _detect(text)
     words = re.findall(r"[0-9a-zçğıöşü]+", t)
-    insult = _hits(t, _INSULT)
-    ai_label = _hits(t, _AI_LABEL)
-    affection = _hits(t, _AFFECTION)
-    apology = _hits(t, _APOLOGY)
-    thanks = _hits(t, _THANKS)
-    joke = _hits(t, _JOKE)
+    insult = int(hits["insult"])
+    ai_label = int(hits["ai_label"])
+    affection = int(hits["affection"])
+    apology = int(hits["apology"])
+    thanks = int(hits["thanks"])
+    joke = int(hits["joke"])
 
     if insult or ai_label:
         penalty = 0.22 if insult else 0.10
@@ -378,27 +658,33 @@ def _analyze(data: dict, text: str) -> None:
         ax["flustered"] = _clamp(float(ax["flustered"]) - 0.10)
         ax["playful"] = _clamp(float(ax["playful"]) - 0.25)
         ax["energy"] = _clamp(float(ax["energy"]) + 0.05)
-        # Küsme 2-3 tur sürer; sabır iyice düştüyse daha uzun. Süre persona'dan ayarlanabilir.
-        base_turns = 2
-        try:
-            from soul import persona
-
-            base_turns = int((persona.mood_cfg() or {}).get("sulk_turns") or 2)
-        except Exception:
-            base_turns = 2
-        turns = base_turns + 1 if (insult and _num(data, "patience", 0.0) < 0.35) else base_turns
         # Aynı tür kırılma son 24 saatte tekrarlandıysa daha derin kırılır (hatırlar).
         kind = "insult" if insult else "ai_label"
         day_ago = time.time() - 86400
         repeats = sum(1 for h in (data.get("history") or [])
                       if h.get("w") == kind and float(h.get("t") or 0) >= day_ago)
         if repeats:
-            turns += min(2, repeats)
             ax["hurt"] = _clamp(float(ax["hurt"]) + 0.08 * min(2, repeats))
         data["repeat_offense"] = repeats
-        data["sulk_turns"] = max(int(data.get("sulk_turns") or 0), turns)
+        if not _canlilik():
+            # Eski yol: küsme 2-3 tur sürer; sabır iyice düştüyse daha uzun. Süre persona'dan ayarlanabilir.
+            base_turns = 2
+            try:
+                from soul import persona
+
+                base_turns = int((persona.mood_cfg() or {}).get("sulk_turns") or 2)
+            except Exception:
+                base_turns = 2
+            turns = base_turns + 1 if (insult and _num(data, "patience", 0.0) < 0.35) else base_turns
+            if repeats:
+                turns += min(2, repeats)
+            data["sulk_turns"] = max(int(data.get("sulk_turns") or 0), turns)
+        # Bayrak açık (C3): küslük burada değil, açılan kırgınlıktan doğar (`_kus_from_grievances`).
         _push(data, "insult" if insult else "ai_label")
-        log.info("ruh hali: kırgın (sabır %.2f, %s tur)", round(float(data["patience"]), 2), data["sulk_turns"])
+        if _canlilik():
+            log.info("ruh hali: kırıldı (sabır %.2f)", round(float(data["patience"]), 2))
+        else:
+            log.info("ruh hali: kırgın (sabır %.2f, %s tur)", round(float(data["patience"]), 2), data["sulk_turns"])
         return
 
     if affection or apology:
@@ -418,14 +704,33 @@ def _analyze(data: dict, text: str) -> None:
             ax["hurt"] = _clamp(float(ax["hurt"]) - 0.05)
         if apology:
             # Samimiyet ölçüsünde kademeli yumuşama: 'pardon' tek başına öfkeyi silmez.
-            q = apology_quality(text)
+            q = float(hits["apology_q"])
             ax["anger"] = _clamp(float(ax["anger"]) - 0.30 * q)
             ax["hurt"] = _clamp(float(ax["hurt"]) - 0.24 * q)
             ax["flustered"] = _clamp(float(ax["flustered"]) + 0.05 * q)
-        # Kademeli barışma (Eray 2026-11-18: "tek özürle hemen affediyor"): tatlı bir hitap küslüğü
+        if _canlilik():
+            # C3: gönül alma küslüğü olayın gücü kadar çözer (sayaçsız). Özür: onarım × samimiyet (Anlama) ×
+            # (1 − özürden önceki öfke) — öfke yüksekken samimi özür bile tek seferde bitirmez. Sıcak söz: × sicaklik.
+            p = _kus_p()
+            t_now = time.time() if now is None else float(now)
+            was = _kus_value(data, t_now, p) if p is not None else 0.0
+            if p is not None and was > 0.0:
+                amount = float(p["onarim"]) * float(hits["apology_q"]) * (1.0 - anger_before) if apology else 0.0
+                if affection:
+                    amount = 1.0 - (1.0 - amount) * (1.0 - float(p["sicaklik"]) * float(hits.get("warmth", 0.5)))
+                after = _kus_thaw(data, amount, t_now)
+                if was >= float(p["esik"]):
+                    if apology:
+                        _push(data, "made_up" if after < float(p["esik"]) else "apology_softened")
+                    else:
+                        _push(data, "affection_during_sulk")
+                    return
+            _push(data, "affection" if affection else "apology")
+            return
+        # Eski yol — kademeli barışma (Eray 2026-11-18: "tek özürle hemen affediyor"): tatlı bir hitap küslüğü
         # BİTİRMEZ. Samimi özür bir tur kısaltır; ancak çok samimi özür + düşmüş öfke barıştırır.
-        if int(data.get("sulk_turns") or 0) > 0:
-            q = apology_quality(text) if apology else 0.0
+        if not _canlilik() and int(data.get("sulk_turns") or 0) > 0:
+            q = float(hits["apology_q"]) if apology else 0.0
             if q >= 0.6 and anger_before < 0.20:
                 data["sulk_turns"] = 0
                 _push(data, "made_up")
@@ -448,6 +753,7 @@ def _analyze(data: dict, text: str) -> None:
         ax["flustered"] = _clamp(float(ax["flustered"]) + 0.10)
         ax["energy"] = _clamp(float(ax["energy"]) + 0.05)
         ax["playful"] = _clamp(float(ax["playful"]) + 0.06)
+        _warm_thaw(data, hits, now)
         _push(data, "thanks")
         return
 
@@ -458,49 +764,73 @@ def _analyze(data: dict, text: str) -> None:
         ax["playful"] = _clamp(float(ax["playful"]) + 0.18)
         ax["energy"] = _clamp(float(ax["energy"]) + 0.06)
         ax["hurt"] = _clamp(float(ax["hurt"]) - 0.04)
+        _warm_thaw(data, hits, now)
         _push(data, "joke")
         return
 
-    # İlgisizlik: üst üste tek kelimelik "ok/tamam/hmm" sabrı hafifçe düşürür.
-    if len(words) <= 1 and words and words[0] in _SHORT_OK:
-        data["short_streak"] = int(data.get("short_streak") or 0) + 1
-        if int(data["short_streak"]) >= 3:
-            data["patience"] = _clamp(_num(data, "patience", 0.68) - 0.03)
-            ax = _axes(data)
-            ax["hurt"] = _clamp(float(ax["hurt"]) + 0.03)
-            ax["energy"] = _clamp(float(ax["energy"]) - 0.03)
-            data["short_streak"] = 0
-            _push(data, "short_reply")
-        return
-    data["short_streak"] = 0
+    # İlgisizlik — ESKİ kelime yolu: üst üste tek kelimelik "ok/tamam/hmm" sabrı hafifçe düşürür. Yalnız bayrak
+    # kapalıyken ya da anlam kutusu olmayan eski çağıranda (`word_path`). Bayrak açık canlı yolda ilgisizliği Anlama'nın
+    # `tutum`u söyler (`_ignored_hurt`; ADR-043).
+    if not _canlilik() or word_path:
+        if len(words) <= 1 and words and words[0] in _SHORT_OK:
+            data["short_streak"] = int(data.get("short_streak") or 0) + 1
+            if int(data["short_streak"]) >= 3:
+                data["patience"] = _clamp(_num(data, "patience", 0.68) - 0.03)
+                ax = _axes(data)
+                ax["hurt"] = _clamp(float(ax["hurt"]) + 0.03)
+                ax["energy"] = _clamp(float(ax["energy"]) - 0.03)
+                data["short_streak"] = 0
+                _push(data, "short_reply")
+            return
+        data["short_streak"] = 0
     # Sıradan her mesaj hafifçe etkileşim enerjisi verir (tavan düşük tutulur).
     _axes(data)["energy"] = _clamp(float(_axes(data)["energy"]) + 0.01)
 
 
 def tick_turn() -> dict:
     """Her kullanıcı turunda: zaman sönümü + tur sayacı."""
+    rica = _kus_rica()   # kilit sırası: rapport mood kilidi DIŞINDA (yalnız yazma kapısı)
     with _LOCK:
         data = _load()
         _decay(data)
         data["turns"] = int(data.get("turns") or 0) + 1
+        _kus_pace(data, time.time(), rica)
         _save(data)
         return dict(data)
 
 
-def on_user_message(text: str) -> dict:
-    """Kullanıcı mesajını ruh haline işler ve kaydeder (+ neden kaydı, kırgınlık defteri, ton; ADR-031)."""
+def on_user_message(text: str, signals=None) -> dict:
+    """Kullanıcı mesajını ruh haline işler ve kaydeder (+ neden kaydı, kırgınlık defteri, ton; ADR-031).
+
+    `signals`: Anlama'nın `tutum` listesi (ADR-043 A3c; canlı yol). Verilmezse eski kelime yolu (testler/ölçüm)."""
     from soul.affect import appraisal
 
+    from soul.affect import grievances
+
+    hits = _detect(text) if signals is None else signals_to_hits(signals)
+    rica = _kus_rica()   # kilit sırası: rapport mood kilidi DIŞINDA (yalnız yazma kapısı)
     with _LOCK:
         data = _load()
+        now = time.time()
         _decay(data)
+        before = grievances.severities(data)
         prev_trigger = str(data.get("last_trigger") or "")
         prev_len = len(data.get("history") or [])
-        _analyze(data, text)
+        prev_last = _last_push(data)
+        _analyze(data, text, hits if signals is not None else None, now=now)
+        ignored = float(hits.get("ignored") or 0.0)
+        ign_trigger = False
+        if ignored > 0.0 and _canlilik() and _ignored_hurt(data, ignored, "ilgisizlik", now, text=text) \
+                and _last_push(data) is prev_last:
+            _push(data, "ignored")   # başka bir tetik yoksa sözün tetiği geçiştirme (konuşma tonu "ilgisiz")
+            ign_trigger = True
         pushed = len(data.get("history") or []) != prev_len or str(data.get("last_trigger") or "") != prev_trigger
-        trigger = str(data.get("last_trigger") or "") if pushed else ""
-        appraisal.utterance(data, text, trigger, apology_q=apology_quality(text))
+        trigger = "ignored" if ign_trigger else str(data.get("last_trigger") or "") if pushed else ""
+        appraisal.utterance(data, text, trigger, apology_q=float(hits["apology_q"]), leaving=hits["leaving"],
+                            tired=hits["tired"])
+        _kus_from_grievances(data, before, now)
         _grievance_floor(data)
+        _kus_pace(data, now, rica)
         _save(data)
         out = dict(data)
     _publish_affect()
@@ -514,6 +844,8 @@ def apply_touch(kind: str, region: str = "", intensity: float = 0.5) -> dict:
     """
     from soul.affect import appraisal
 
+    from soul.affect import grievances
+
     k = str(kind or "").lower()
     i = _clamp(intensity)
     if k == "headpat":
@@ -526,9 +858,12 @@ def apply_touch(kind: str, region: str = "", intensity: float = 0.5) -> dict:
             out = dict(data)
         _publish_affect()
         return out
+    rica = _kus_rica()   # kilit sırası: rapport mood kilidi DIŞINDA (yalnız yazma kapısı)
     with _LOCK:
         data = _load()
+        now = time.time()
         _decay(data)
+        before = grievances.severities(data)
         extra = appraisal.touch(data, k, region, i)
         ax = _axes(data)
         if k == "poke":
@@ -547,7 +882,9 @@ def apply_touch(kind: str, region: str = "", intensity: float = 0.5) -> dict:
             if key in ax:
                 ax[key] = _clamp(float(ax[key]) + float(delta))
         _push(data, k or "touch")
+        _kus_from_grievances(data, before, now)
         _grievance_floor(data)
+        _kus_pace(data, now, rica)
         _save(data)
         out = dict(data)
     _publish_affect()
@@ -556,11 +893,14 @@ def apply_touch(kind: str, region: str = "", intensity: float = 0.5) -> dict:
 
 def apply_absence(minutes: float) -> dict:
     """Eray döndü (core/presence): bağa göre özlem; uzun ve habersizse hafif kırgınlık."""
-    from soul.affect import appraisal
+    from soul.affect import appraisal, grievances
 
+    rica = _kus_rica()   # kilit sırası: rapport mood kilidi DIŞINDA (yalnız yazma kapısı)
     with _LOCK:
         data = _load()
+        now = time.time()
         _decay(data)
+        before = grievances.severities(data)
         bond, _tr = _bond_stage(_num(data, "affinity", 0.55))
         deltas = appraisal.absence(data, minutes, bond)
         ax = _axes(data)
@@ -571,7 +911,98 @@ def apply_absence(minutes: float) -> dict:
                 ax[key] = _clamp(float(ax[key]) + float(delta))
         if deltas:
             _push(data, "absence")
+        _kus_from_grievances(data, before, now)
         _grievance_floor(data)
+        _kus_pace(data, now, rica)
+        _save(data)
+        out = dict(data)
+    _publish_affect()
+    return out
+
+
+def apply_ignored(level: float, kaynak: str = "seslenme") -> dict:
+    """Umursanmama (C3 K6; `affect.appraise(AffectEvent("ignored"))`): önceki seslenmesi cevapsız kalmışken yine
+    seslendi (`level` = "umursanmadım" düzeyi). Önce zaman sönmesi, sonra hafif kırgınlık + neden kaydı; kırgınlık
+    defterine yazılmaz. Bayrak kapalıysa etkisi yok (eski yol). Eray'la yaşanan bir olay değildir: enerji hedefi Eray'ın
+    son etkileşiminden ölçülür (`_decay(eray=False)`), rica okunmaz (rapport'a gidilmez). `initiative` bunu kendi kilidi
+    DIŞINDA çağırır."""
+    if not _canlilik():
+        with _LOCK:
+            return dict(_load())
+    with _LOCK:
+        data = _load()
+        now = time.time()
+        _decay(data, eray=False)
+        if _ignored_hurt(data, level, kaynak, now):
+            _push(data, "ignored")
+        _grievance_floor(data, now)
+        _save(data)
+        out = dict(data)
+    _publish_affect()
+    return out
+
+
+def note_refusal(neden: str, now: float | None = None) -> dict:
+    """Öfkeyle ret (C3 K3; `soul/veto_gate.note_reply`, araç çağrılmayan turda `[ret: …]`): reddetmek öfkenin bir
+    kısmını boşaltır — önce zaman sönmesi, sonra öfke × (1 − `ic_dunya.ofke.ret_bosalma`), neden kaydı ("öfkeyle
+    reddettin: «…»"), açık kırgınlık tabanı korunur. Sayaç değildir: üst üste reddetmeyi bu ve Eray'ın gönül alması
+    frenler. Lucy'nin kendi kararıdır (Eray'la yaşanan olay değil: `_decay(eray=False)`, rica okunmaz). AFFECT_CHANGED
+    (kind="refusal") mood kilidi bırakıldıktan sonra yayınlanır. Bayrak kapalıysa etkisi yok (eski yol)."""
+    if not _canlilik():
+        with _LOCK:
+            return dict(_load())
+    try:
+        from core.mind import urges
+
+        k = _clamp(float(urges.params()["ofke"]["ret_bosalma"]))
+    except (ImportError, KeyError, TypeError, ValueError):
+        _swallowed()
+        k = 0.0
+    from soul.affect import appraisal
+
+    with _LOCK:
+        data = _load()
+        _decay(data, eray=False)
+        t = time.time() if now is None else float(now)
+        ax = _axes(data)
+        ax["anger"] = _clamp(float(ax["anger"]) * (1.0 - k))
+        appraisal.refusal(data, neden, t)
+        _push(data, "refusal")
+        _grievance_floor(data, t)
+        _save(data)
+        out = dict(data)
+    _publish_affect()
+    return out
+
+
+def _canlilik() -> bool:
+    """Bayrak `canlilik.v1` (ADR-044, Adım 3)."""
+    try:
+        from core import config
+
+        return bool(config.get("canlilik.v1"))
+    except (ImportError, KeyError):
+        return False
+
+
+def _spend_voice(data: dict, text: str) -> None:
+    """Söylenen sözün hacminden konuşma yorgunluğu birikir, enerji hafifçe düşer (kilit altında)."""
+    ax = _axes(data)
+    chars = len(re.sub(r"\s+", " ", str(text or "")).strip())
+    if chars:
+        ax["speech_fatigue"] = _clamp(float(ax["speech_fatigue"]) + min(0.08, chars / 1600.0))
+        ax["energy"] = _clamp(float(ax["energy"]) - min(0.02, chars / 4000.0))
+
+
+def note_spoken(text: str) -> dict:
+    """Lucy bir şey söyledi (sohbet cevabı ya da kendiliğinden söz; `LUCY_SPOKE`): konuşma yorgunluğu birikir.
+    Bayrak `canlilik.v1` açıkken yorgunluğun TEK yolu budur (cevap ve kendiliğinden söz aynı yerden sayılır). Önce
+    geçen zamanın sönmesi uygulanır (diğer olay yollarıyla aynı kalıp): Eray hiç konuşmasa da yorgunluk söyledikçe
+    birikir, sustukça kendi zaman sabitiyle söner — doğrusal yığılmaz."""
+    with _LOCK:
+        data = _load()
+        _decay(data, eray=False)
+        _spend_voice(data, text)
         _save(data)
         out = dict(data)
     _publish_affect()
@@ -579,29 +1010,31 @@ def apply_absence(minutes: float) -> dict:
 
 
 def on_lucy_reply(text: str) -> dict:
-    """Lucy'nin cevabı sonrası: küslük bir tur azalır, keyif hafifçe toparlanır.
+    """Lucy'nin cevabı sonrası: kırgınlık defteri (dile getirdi / laf sokma), keyif hafifçe toparlanır.
 
-    Faz 2: gerçek cevap hacminden konuşma yorgunluğu (`speech_fatigue`) hesaplanır
-    ve enerji hafifçe düşer. Öfke/kırgınlık bilinçli olarak azaltılmaz — duygusal
-    momentum korunur, onarım `core.repair_loop` ile kademeli yapılır.
+    Bayrak `canlilik.v1` açık (ADR-044, C3): Lucy'nin cevabı küslüğe hiç dokunmaz — küslük (`kus`) zamanla, gönül
+    almayla (özür, sıcak söz, okşama) çözülür ve açık kırgınlık kalmayınca biter; konuşma yorgunluğu `note_spoken`
+    (LUCY_SPOKE) yolundan gelir.
+    Kapalı (eski yol): küslük bir tur azalır, yorgunluk burada birikir. Öfke/kırgınlık bilinçli olarak azaltılmaz —
+    duygusal momentum korunur, onarım `core.repair_loop` ile kademeli yapılır.
     """
+    live = _canlilik()
     with _LOCK:
         data = _load()
         if data.get("grievances"):
             from soul.affect import grievances
             grievances.mark_voiced(data)   # konuştu: artık "kızmadım" diyemez
-            grievances.note_reply(data, text)   # laf sokma sayacı: aynı laf üst üste gelmesin
-        if int(data.get("sulk_turns") or 0) > 0:
+            # Laf sokma izi: aynı laf üst üste gelmesin. Bayrak açık: söyleyiş anı (zamanla sönen iz, cevap sayılmaz);
+            # kapalı: eski cevap sırası.
+            grievances.note_reply(data, text, time.time(), by_turn=not live)
+        if not live and int(data.get("sulk_turns") or 0) > 0:
             data["sulk_turns"] = int(data["sulk_turns"]) - 1
             _push(data, "sulk_tick" if data["sulk_turns"] else "sulk_end")
         val = _num(data, "valence", 0.0)
         if val < -0.2:
             data["valence"] = _clamp(val + 0.04, -1.0, 1.0)
-        ax = _axes(data)
-        chars = len(re.sub(r"\s+", " ", str(text or "")).strip())
-        if chars:
-            ax["speech_fatigue"] = _clamp(float(ax["speech_fatigue"]) + min(0.08, chars / 1600.0))
-            ax["energy"] = _clamp(float(ax["energy"]) - min(0.02, chars / 4000.0))
+        if not live:
+            _spend_voice(data, text)
         _save(data)
         return dict(data)
 
@@ -609,10 +1042,18 @@ def on_lucy_reply(text: str) -> dict:
 def label() -> str:
     """O anki ruh halinin etiketi (avatar, veto, istem için).
 
-    Öncelik: küsme → öfke → kırgınlık → utanma → oyunbazlık → klasik valence.
+    Öncelik: küsme → öfke → kırgınlık → utanma → oyunbazlık → klasik valence. Bayrak açık (C3): küsme ⇔ sönmüş
+    küslük düzeyi ≥ `ic_dunya.kuslik.esik`; kapalı: `sulk_turns`. Salt okunur (saklı durum; rapport'a gitmez).
     """
-    data = _load()
-    if int(data.get("sulk_turns") or 0) > 0:
+    return _label(_load(), time.time())
+
+
+def _label(data: dict, now: float) -> str:
+    """`label`ın saf hâli (benzetim düzeneği bir durum kopyası üzerinde çağırır)."""
+    if _canlilik():
+        if _kus_sulking(data, now):
+            return "sulk"
+    elif int(data.get("sulk_turns") or 0) > 0:
         return "sulk"
     pat = _num(data, "patience", 0.68)
     val = _num(data, "valence", 0.0)
@@ -652,7 +1093,7 @@ def is_active() -> bool:
     data = _load()
     ax = _axes(data)
     return (
-        int(data.get("sulk_turns") or 0) > 0
+        _sulking_now(data)
         or abs(_num(data, "valence", 0.0)) >= 0.25
         or _num(data, "patience", 0.68) < 0.45
         or float(ax["anger"]) >= ANGER_ANNOYED
@@ -684,7 +1125,7 @@ def prompt_line() -> str:
     lab = label()
     pat = _num(data, "patience", 0.68)
     aff = _num(data, "affinity", 0.55)
-    sulk = int(data.get("sulk_turns") or 0)
+    sulk = _sulk_arg(data, lab)
     ax = _axes(data)
     anger = float(ax["anger"])
     hurt = float(ax["hurt"])
@@ -708,7 +1149,14 @@ def prompt_directives() -> str:
     lab = label()
     ax = _axes(data)
     bond_key, _tr = _bond_stage(_num(data, "affinity", 0.55))
-    return " ".join(_directives(data, lab, ax, int(data.get("sulk_turns") or 0), bond_key))
+    return " ".join(_directives(data, lab, ax, _sulk_arg(data, lab), bond_key))
+
+
+def _sulk_arg(data: dict, lab: str) -> int:
+    """`_directives`'in küslük girdisi: bayrak açık → küs mü (0/1; sayı istemde görünmez); kapalı → kalan tur."""
+    if _canlilik():
+        return 1 if lab == "sulk" else 0
+    return int(data.get("sulk_turns") or 0)
 
 
 def _directives(data: dict, lab: str, ax: dict, sulk: int, bond_key: str) -> list:
@@ -720,8 +1168,10 @@ def _directives(data: dict, lab: str, ax: dict, sulk: int, bond_key: str) -> lis
     fatigue = float(ax["speech_fatigue"])
     parts: list = []
     if sulk > 0:
+        # Bayrak açık (C3): küslük his olarak söylenir, sayı ve tur yok; ne kadar süreceği iç durumundan doğar.
+        lead = "Eray seni kırdı; küssün, mesafelisin." if _canlilik() else f"Eray seni kırdı; {sulk} tur daha küs kal."
         parts.append(
-            f"Eray seni kırdı; {sulk} tur daha küs kal. Uzun açıklama yapma, kısa ve "
+            lead + " Uzun açıklama yapma, kısa ve "
             "serin konuş, nazlı bir sitemle yetin. Hakaret etme, saygıyı koru. "
             "Senden bir PC işi istenirse yine de eksiksiz yap ama isteksizce, söylenerek "
             "ve surat asarak sun. Gönlünü almaya çalışırsa yalnız onarım aşamanın izin "
@@ -772,7 +1222,7 @@ def repair_stage_line(ax: dict, sulk: int = 0) -> str:
     """Gerçek onarım aşaması (soul/repair_loop) — davranış durumu, hazır cümle değil."""
     try:
         from soul import repair_loop
-        stage = repair_loop.stage_for({**ax, "sulking": sulk > 0})
+        stage = repair_loop.stage_for({**ax, "sulking": sulk > 0})   # bayrak açık: sulk = küs mü (0/1)
     except Exception:  # noqa: BLE001 — aşama okunamazsa satır eklenmez
         return ""
     return _STAGE_TEXT.get(stage, "")
@@ -843,7 +1293,8 @@ def status() -> dict:
         "valence": round(_num(data, "valence", 0.0), 2),
         "patience": round(_num(data, "patience", 0.0), 2),
         "affinity": round(aff, 2),
-        "sulk_turns": int(data.get("sulk_turns") or 0),
+        "sulk_turns": 0 if _canlilik() else int(data.get("sulk_turns") or 0),   # bayrak açık: tur yok
+        "kus": round(kus_level(), 3),   # C3 küslük düzeyi (debugPanel)
         "turns": int(data.get("turns") or 0),
         "last_trigger": str(data.get("last_trigger") or ""),
         "axes": {k: round(float(v), 2) for k, v in ax.items()},
@@ -857,14 +1308,16 @@ def note(trigger: str, valence: float = 0.0, patience: float = 0.0,
          affinity: float = 0.0, sulk_turns: int = 0,
          anger: float = 0.0, hurt: float = 0.0, flustered: float = 0.0,
          playful: float = 0.0, energy: float = 0.0, speech_fatigue: float = 0.0) -> dict:
-    """Elle ruh hali düzeltmesi (test / araç / olay kancaları)."""
+    """Elle ruh hali düzeltmesi (test / araç / olay kancaları). `sulk_turns` yalnız bayrak kapalı yolda yazılır;
+    açıkken küslük elle yazılmaz, kırgınlıktan doğar (C3)."""
+    rica = _kus_rica()   # kilit sırası: rapport mood kilidi DIŞINDA (yalnız yazma kapısı)
     with _LOCK:
         data = _load()
         _decay(data)  # olay anına kadar geçen süre önce işlenir (bayat duyguyla toplama yapılmasın)
         data["valence"] = _clamp(_num(data, "valence", 0.0) + valence, -1.0, 1.0)
         data["patience"] = _clamp(_num(data, "patience", 0.68) + patience)
         data["affinity"] = _clamp(_num(data, "affinity", 0.55) + affinity)
-        if sulk_turns:
+        if sulk_turns and not _canlilik():
             data["sulk_turns"] = max(int(data.get("sulk_turns") or 0), int(sulk_turns))
         ax = _axes(data)
         for key, delta in (
@@ -874,6 +1327,7 @@ def note(trigger: str, valence: float = 0.0, patience: float = 0.0,
             if delta:
                 ax[key] = _clamp(float(ax[key]) + float(delta))
         _push(data, trigger or "note")
+        _kus_pace(data, time.time(), rica)
         _save(data)
         return dict(data)
 
@@ -918,17 +1372,23 @@ def emotion_axes() -> dict:
     ax = _axes(data)
     key, tr = _bond_stage(_num(data, "affinity", 0.55))
     out = {k: round(float(ax[k]), 3) for k in DEFAULT_AXES}
+    if _canlilik():
+        # Salt okunur sönmüş görünüm (yazmaz): son olaydan bu yana yorgunluk kendi zaman sabitiyle söndü. Karar
+        # katmanları (alıcılık) bir sonraki duygu olayını beklemeden bugünkü yorgunluğu görür.
+        last = _num(data, "last_ts", 0.0)
+        if last > 0:
+            out["speech_fatigue"] = round(float(ax["speech_fatigue"]) * _fatigue_factor(time.time() - last), 3)
     out["bond"] = key
     out["bond_label"] = tr
     out["label"] = label()
-    out["sulking"] = bool(int(data.get("sulk_turns") or 0) > 0 or float(ax["hurt"]) >= HURT_HIGH)
+    out["sulking"] = bool(_sulking_now(data) or float(ax["hurt"]) >= HURT_HIGH)   # bayrak açık: `kus`tan (C3)
     return out
 
 
 def is_sulking() -> bool:
-    """Trip/kırgınlık var mı? (veto ve seslendirme tonu için)"""
+    """Trip/kırgınlık var mı? (veto ve seslendirme tonu için). Bayrak açık: küslük `kus`tan (C3)."""
     data = _load()
-    return bool(int(data.get("sulk_turns") or 0) > 0 or float(_axes(data)["hurt"]) >= HURT_HIGH)
+    return bool(_sulking_now(data) or float(_axes(data)["hurt"]) >= HURT_HIGH)
 
 
 def is_furious() -> bool:
@@ -963,6 +1423,7 @@ def check_bond_transition() -> dict | None:
 def apply_headpat(intensity: float = 0.8) -> dict:
     """Baş okşama: öfkeyi/kırgınlığı azaltır, utangaçlığı artırır (onarım yolu)."""
     i = _clamp(intensity)
+    rica = _kus_rica()   # kilit sırası: rapport mood kilidi DIŞINDA (yalnız yazma kapısı)
     with _LOCK:
         data = _load()
         _decay(data)  # dokunma anında da zaman aksın (eskiden yalnız kullanıcı mesajında)
@@ -976,9 +1437,14 @@ def apply_headpat(intensity: float = 0.8) -> dict:
         ax["energy"] = _clamp(float(ax["energy"]) + 0.03 * i)
         data["valence"] = _clamp(_num(data, "valence", 0.0) + 0.08 * i, -1.0, 1.0)
         data["affinity"] = _clamp(_num(data, "affinity", 0.55) + 0.01 * i)
-        if int(data.get("sulk_turns") or 0) > 0 and float(ax["anger"]) < 0.30:
+        if _canlilik():
+            p = _kus_p()   # C3: okşama küslüğün `oksama` × şiddet kadarını çözer
+            if p is not None:
+                _kus_thaw(data, float(p["oksama"]) * i, time.time())
+        elif int(data.get("sulk_turns") or 0) > 0 and float(ax["anger"]) < 0.30:
             data["sulk_turns"] = max(0, int(data["sulk_turns"]) - 1)
         _push(data, "headpat")
+        _kus_pace(data, time.time(), rica)
         _save(data)
         return dict(data)
 
@@ -986,15 +1452,22 @@ def apply_headpat(intensity: float = 0.8) -> dict:
 def apply_apology(quality: float = 0.5) -> dict:
     """Özür: samimiyet oranında öfke/kırgınlığı kademeli azaltır."""
     q = _clamp(quality)
+    rica = _kus_rica()   # kilit sırası: rapport mood kilidi DIŞINDA (yalnız yazma kapısı)
     with _LOCK:
         data = _load()
         ax = _axes(data)
+        anger_before = float(ax["anger"])
         ax["anger"] = _clamp(float(ax["anger"]) - 0.30 * q)
         ax["hurt"] = _clamp(float(ax["hurt"]) - 0.26 * q)
         ax["flustered"] = _clamp(float(ax["flustered"]) + 0.04 * q)
-        if int(data.get("sulk_turns") or 0) > 0 and q >= 0.45:
+        if _canlilik():
+            p = _kus_p()   # C3: özür küslüğün onarım × samimiyet × (1 − öfke) kadarını çözer
+            if p is not None:
+                _kus_thaw(data, float(p["onarim"]) * q * (1.0 - anger_before), time.time())
+        elif int(data.get("sulk_turns") or 0) > 0 and q >= 0.45:
             data["sulk_turns"] = max(0, int(data["sulk_turns"]) - 1)
         _push(data, "repair_apology")
+        _kus_pace(data, time.time(), rica)
         _save(data)
         return dict(data)
 
@@ -1002,6 +1475,7 @@ def apply_apology(quality: float = 0.5) -> dict:
 def apply_compliment(intensity: float = 0.7) -> dict:
     """İltifat/güzel söz: utangaçlığı ve keyfi artırır, kırgınlığı azaltır."""
     i = _clamp(intensity)
+    rica = _kus_rica()   # kilit sırası: rapport mood kilidi DIŞINDA (yalnız yazma kapısı)
     with _LOCK:
         data = _load()
         ax = _axes(data)
@@ -1013,15 +1487,60 @@ def apply_compliment(intensity: float = 0.7) -> dict:
         data["valence"] = _clamp(_num(data, "valence", 0.0) + 0.10 * i, -1.0, 1.0)
         data["affinity"] = _clamp(_num(data, "affinity", 0.55) + 0.03 * i)
         data["patience"] = _clamp(_num(data, "patience", 0.68) + 0.04 * i)
-        if int(data.get("sulk_turns") or 0) > 0 and float(ax["anger"]) < 0.50:
+        if _canlilik():
+            p = _kus_p()   # C3: güzel söz küslüğün `sicaklik` × şiddet kadarını çözer
+            if p is not None:
+                _kus_thaw(data, float(p["sicaklik"]) * i, time.time())
+        elif int(data.get("sulk_turns") or 0) > 0 and float(ax["anger"]) < 0.50:
             data["sulk_turns"] = max(0, int(data["sulk_turns"]) - 1)
         _push(data, "compliment")
+        _kus_pace(data, time.time(), rica)
         _save(data)
         return dict(data)
 
 
+def apply_rival(strength: float, name: str = "") -> dict:
+    """Kıskançlık (C3 K4; `affect.appraise(AffectEvent("rival"))`, `soul/jealousy_guard.note_rivals`): Eray ekranda
+    başka bir yapay zekâ açtı. Önce zaman sönmesi (bayat kırgınlıkla toplama yok), sonra eksen etkisi `apply_jealousy`
+    ile aynı ve kırgınlıkla azalan (güç × (1 − sönmüş kırgınlık): alt-tab sıklığı doyurmaz), neden kaydı, yakın / özel
+    bağda hafif kırgınlık (`appraisal.rival`; birleşmede derinleşmez), açık kırgınlık tabanı. Eray'la Lucy arasında
+    yaşanan bir etkileşim değildir (`_decay(eray=False)`); kırgınlık açılırsa küslük ondan doğabileceği için ricası
+    mood kilidi DIŞINDA okunur (yazma kapısı). AFFECT_CHANGED (kind="rival") kilit bırakıldıktan sonra yayınlanır.
+    Bayrak kapalıysa etkisiz: eski yol `apply_jealousy` (jealousy_guard.check)."""
+    if not _canlilik():
+        with _LOCK:
+            return dict(_load())
+    from soul.affect import appraisal, grievances
+
+    raw = _clamp(strength)
+    rica = _kus_rica()   # kilit sırası: rapport mood kilidi DIŞINDA (yalnız yazma kapısı)
+    with _LOCK:
+        data = _load()
+        now = time.time()
+        _decay(data, eray=False)
+        if raw > 0.0:
+            before = grievances.severities(data)
+            ax = _axes(data)
+            s = raw * (1.0 - float(ax["hurt"]))
+            ax["hurt"] = _clamp(float(ax["hurt"]) + 0.16 * s)
+            ax["anger"] = _clamp(float(ax["anger"]) + 0.06 * s)
+            ax["playful"] = _clamp(float(ax["playful"]) + 0.04 * s)
+            ax["energy"] = _clamp(float(ax["energy"]) + 0.03 * s)
+            bond, _tr = _bond_stage(_num(data, "affinity", DEFAULTS["affinity"]))
+            appraisal.rival(data, name, s, bond, now)
+            _push(data, "jealousy")
+            _kus_from_grievances(data, before, now)
+        _grievance_floor(data, now)
+        _kus_pace(data, now, rica)
+        _save(data)
+        out = dict(data)
+    _publish_affect()
+    return out
+
+
 def apply_jealousy(strength: float = 0.5) -> dict:
-    """Kıskançlık/ilgi açlığı: kırgınlığı büyütür, hafif öfke ekler."""
+    """Kıskançlık/ilgi açlığı: kırgınlığı büyütür, hafif öfke ekler. Yalnız bayrak kapalı yol (`jealousy_guard.check`);
+    bayrak açık yol `apply_rival` (önce sönme, neden kaydı)."""
     s = _clamp(strength)
     with _LOCK:
         data = _load()
@@ -1075,6 +1594,20 @@ def set_jealousy_cooldown(seconds: float = 300.0) -> None:
         data = _load()
         data["jealousy_until"] = time.time() + max(0.0, float(seconds))
         _save(data)
+
+
+def _on_lucy_spoke(text: str = "", **_p) -> None:
+    """`LUCY_SPOKE`: Lucy'nin söylediği her söz (cevap + kendiliğinden) yorgunluğa sayılır — yalnız canlilik.v1 açık."""
+    if _canlilik():
+        note_spoken(text)
+
+
+try:
+    from core import bus as _bus
+
+    _bus.subscribe(_bus.LUCY_SPOKE, _on_lucy_spoke, module="mood")
+except (ImportError, ValueError):
+    _swallowed()
 
 
 if __name__ == "__main__":

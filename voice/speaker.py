@@ -184,6 +184,10 @@ def clean_text_for_speech(text, fish_tags=False):
         r"\[\s*(?:anim|animasyon|action|ifade|duygu|emotion|expr)\s*:[^\]]*\]?",
         " ", cleaned, flags=re.IGNORECASE,
     )
+    # İrade etiketleri (Adım 3 / C3: [tavir: …], [teklif: …], [istek: …], [ret: …]) uzunluğundan bağımsız; kapanmamışsa
+    # sonuna kadar — tek liste core/mind/will.IRADE_ETIKETLERI.
+    from core.mind.will import TAG_RE as _will_tag_re
+    cleaned = _will_tag_re.sub(" ", cleaned)
     if fish_tags:
         # Fish S2/drama-3: whitelist etiketleri koru ([laugh] vb.), gerisini sil.
         cleaned = _FISH_TAG_RE.sub(_fish_tag_sub, cleaned)
@@ -204,6 +208,22 @@ def clean_text_for_speech(text, fish_tags=False):
     if not re.search(r"[0-9a-zA-ZçğıöşüÇĞİÖŞÜ]", cleaned):
         return ""
     return cleaned
+
+
+def _release_speaking_state() -> None:
+    """Akış bitti (söz, sentez/çözme hatası, kesilme): yayınlanan durum hâlâ "speaking" ise boşa çek. Eskiden yalnız
+    `_play_wav_bytes` sonunda iniyordu; sentez/çözme hatasında hiç oraya varılmıyor ve durum "speaking"de takılıyordu
+    (dışarıdan `set_state("speaking")` çağıranlar: izleme yorumu). Başka bir durumu (thinking) ezmez."""
+    import sys
+
+    srv = sys.modules.get("server")
+    state = getattr(srv, "last_state", None) if srv is not None else None
+    if isinstance(state, dict) and state.get("state") == "speaking":
+        try:
+            jarvis_bridge.send_amplitude(0.0)
+            jarvis_bridge.set_state("idle")
+        except (AttributeError, RuntimeError, OSError):
+            _swallowed()
 
 
 def _infer_voice_controls(text: str) -> dict:
@@ -639,6 +659,7 @@ class JarvisSpeaker:
         finally:
             if self._current_stop_event is stop_event:
                 self._speaking = False
+                _release_speaking_state()
                 # stop() ile kesilmediyse akış doğal olarak tamamlanmıştır.
                 self._stream_completed = not stop_event.is_set()
 
@@ -658,6 +679,7 @@ class JarvisSpeaker:
         finally:
             if self._current_stop_event is stop_event:
                 self._speaking = False
+                _release_speaking_state()
 
     def _user_is_speaking(self):
         fn = self.user_speaking_fn

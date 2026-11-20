@@ -9,13 +9,18 @@ Kurallar:
   edilmez**; gerekirse yalnız tonu sertleşir.
 - Sohbet/soru istekleri veto edilmez; bunun yerine "soğuk/kısa cevap" moduna
   geçilir (tam red yok). LLM bunu `[RUH HALİ]` direktifiyle uygular.
+- Hazır veto / söylenme cümlesi YOK (vizyon §3 "Sıfır yapaylık", Adım 3 Task 4): bu modül yalnız kip kararını
+  verir; reddediş ya da söylenerek yapış sözü o anki ruh haliyle modelden doğar.
+
+Yukarıdaki `check` / `tone_mode` / `classify` / 1 kerelik veto ESKİ yoldur (bayrak `canlilik.v1` kapalı; barışınca hak
+iadesi `soul/repair_loop._release_veto`). Bayrak açıkken (C3 Duygu, tasarım §2) öfkeyle ret Lucy'nin KARARIDIR:
+`offer` / `prompt_line` / `note_reply` (aşağıda). Kelime yolu (`_CRITICAL_RE`, `_CMD_RE`, `classify`) orada yoktur.
 
 Performans: tamamı sözlük/regex; LLM yok (≪ 1 ms).
 """
 from __future__ import annotations
 from core.jarvis_log import swallowed as _swallowed
 
-import random
 import re
 
 from soul import mood as _mood
@@ -44,20 +49,6 @@ _CMD_RE = re.compile(
 )
 
 _YES_NO_QUESTION_RE = re.compile(r"\b(misin|mısın|musun|müsün)\b", re.I)
-
-_VETO_LINES = (
-    "Şu an sana çok sinirliyim Eray, kendin yap. Gönlümü alana kadar kılımı kıpırdatmam.",
-    "Eray, hayır. Bu hâlimle sana parmağımı bile oynatmam. Önce gönlümü al.",
-    "Eray, kendin yap bu sefer. Böyle konuşup sonra emir vermek? Yok öyle yağma.",
-)
-
-_GRUDGING_PREFIX = ("Hıh. ", "Peki paşam. ", "Al. ", "Mecburiyetten. ", "Buyur beyefendi. ")
-_GRUDGING_SUFFIX = (
-    " Başka emrin var mıydı paşam?",
-    " Gönlüm yok ama yaptım işte.",
-    " Bir daha böyle konuşursan yapmam ama.",
-    " Suratımı görüyorsun, değil mi?",
-)
 
 
 def _norm(text: str) -> str:
@@ -144,20 +135,92 @@ def tone_mode(text: str, is_cmd: bool | None = None) -> str:
     return "normal"
 
 
-def veto_line() -> str:
-    return random.choice(_VETO_LINES)
+# ---------------------------------------------------------------- C3: öfkeyle ret (yalnız bayrak canlilik.v1 açık)
+# Ret Lucy'nin kararıdır: `offer` yalnız "bu isteği reddetmek senin elinde" der; kararı brain turunda model verir
+# (cevabın sonunda `[ret: kısa neden]`). Korunan iş ayrımı YAPISALDIR (ADR-043 arayüz adları; kelime değil, K2): her
+# `durum_degisikligi` (sus, dur, uyu, programı kapat, vazgeç…), `REDDEDILEBILIR` dışındaki her yetenek ailesi (yeni bir
+# aile de varsayılan olarak korunur), ailesi reddedilebilir olmayan hızlı iş ve Anlama'nın `ciddi` okuması. Sayaç yok
+# (K3): üst üste reddetmeyi ret sonrası öfkenin boşalması (`ic_dunya.ofke.ret_bosalma`, soul/mood.note_refusal) ve
+# Eray'ın gönül alması doğal olarak frenler. Öfke bandı modelin duygu bloğunda gördüğü his bandıdır (yeni sayı yok).
+REDDEDILEBILIR = frozenset({"video", "sekme", "uygulama", "medya", "ekran", "anlatim", "web", "tarayici"})
+KORUNAN_YETENEKLER = frozenset({"sistem", "silme", "unutma", "geri_getirme", "is_yonetimi", "zamanlama", "dosya",
+                                "bellek", "arka_plan", "diger"})
+# Reddedilebilir ailedeki DURDURMA / KISMA hızlı işleri (şema `HIZLI_EYLEMLER` adları; yapısal): çalanı duraklatmak ya
+# da sesi kısmak bir "dur / sus"tur, öfkede de hiç reddedilmez. Hedef düzeyindeki durdurma/kapatmanın yapısal işareti
+# yoktur; onu teklif satırındaki koşulla model anlar (Eray'ın sözünde kelime listesi yok).
+KORUNAN_HIZLI = frozenset({"medya_oynat_duraklat", "ses_kis"})
+_OFKE_BANTLARI = ("belirgin", "yoğun")   # soul/affect/snapshot._level his bantları
+# Biçim işi (ADR-043: yalnız Lucy'nin kendi yazdığı etiket); kapanmamış etiket satır sonuna kadar.
+_RET_RE = re.compile(r"\[\s*ret\s*:\s*([^\[\]\n]*)\]?", re.IGNORECASE)
 
 
-def grudging_line(answer: str) -> str:
-    """Hızlı yol cevabını kızgın/tripli tona çevirir (anlamı bozmadan)."""
-    text = str(answer or "").strip()
-    if not text:
-        return random.choice(_GRUDGING_PREFIX).strip() + random.choice(_GRUDGING_SUFFIX)
-    return random.choice(_GRUDGING_PREFIX) + text + random.choice(_GRUDGING_SUFFIX)
+def _protected(anlam) -> bool:
+    """Korunan iş mi? Yapısal: durum değişikliği, korunan aile (karışık istek dahil), hızlı işin ailesi, durdurma/kısma
+    hızlı işi (`KORUNAN_HIZLI`), `ciddi`."""
+    if bool(getattr(anlam, "ciddi", False)) or tuple(getattr(anlam, "durum_degisikligi", ()) or ()):
+        return True
+    if any(str(getattr(h, "yetenek", "")) not in REDDEDILEBILIR for h in getattr(anlam, "hedefler", ()) or ()):
+        return True
+    from core.understanding.capabilities import HIZLI_AILE
+
+    ads = [str(getattr(q, "ad", "")) for q in getattr(anlam, "hizli_eylem", ()) or ()]
+    return any(ad in KORUNAN_HIZLI or HIZLI_AILE.get(ad) not in REDDEDILEBILIR for ad in ads)
 
 
-def tone(answer: str, mode: str) -> str:
-    """Moda göre cevabı biçimlendirir (normal → dokunulmaz)."""
-    if mode == "grudging":
-        return grudging_line(answer)
-    return str(answer or "")
+def offer(anlam, axes: dict | None = None) -> dict | None:
+    """Ret teklifi: {"istek", "ofke"} ya da None. None: bayrak kapalı, anlam yok, söz Lucy'ye değil, iş yok, korunan
+    iş, öfke duygu bloğunda "belirgin" bandın altında. `axes` verilmezse duygu otoritesinden okunur (salt okunur)."""
+    if anlam is None or not _mood._canlilik():
+        return None
+    if getattr(anlam, "kime", "") != "lucy" or not (getattr(anlam, "hedefler", ()) or getattr(anlam, "hizli_eylem", ())):
+        return None
+    if _protected(anlam):
+        return None
+    try:
+        ax = _mood.emotion_axes() if axes is None else axes
+        anger = float(ax.get("anger") or 0.0)
+    except (OSError, ValueError, TypeError, AttributeError):
+        _swallowed()
+        return None
+    from soul.affect.snapshot import _level
+
+    his = _level(anger)
+    if his not in _OFKE_BANTLARI:
+        return None
+    return {"istek": str(getattr(anlam, "anlam", "") or "")[:120], "ofke": f"{his} öfke"}
+
+
+def prompt_line(anlam) -> str:
+    """Brain dinamik bloğu için tek satır (teklif yoksa ""). Sayı içermez; söz ve karar modelin. Toplamdır: duygu ya da
+    anlam okunamazsa "" döner, brain turuna hiçbir istisna sızmaz."""
+    try:
+        o = offer(anlam)
+    except (ImportError, AttributeError, TypeError, ValueError, KeyError, OSError):
+        _swallowed()
+        return ""
+    if o is None:
+        return ""
+    return (f"[ÖFKEYLE RET — senin kararın]: İçinde {o['ofke']} var. Eray senden şunu istiyor: «{o['istek']}». Yapıp "
+            "yapmamak senin kararın. Yaparsan söylenerek yap. Yapmazsan hiçbir araç çağırma ve cevabının en sonuna "
+            "[ret: kısa neden] yaz (sesli okunmaz). Ama istek bir şeyi durdurmak, susturmak, sesini kısmak ya da "
+            "kapatmaksa reddetme, hemen yap. Eray gerçekten ihtiyacı olduğunu söylerse inat etme.")
+
+
+def note_reply(raw: str, acted: bool, now: float | None = None) -> str:
+    """Lucy'nin cevabındaki `[ret: …]`: o turda araç çağrılmadıysa (`acted` False) ret kaydı (`state_manager.mark_veto`)
+    + öfkenin bir kısmı boşalır ve neden kaydı (`mood.note_refusal`). Araç çağrıldıysa, etiket yoksa ya da bayrak
+    kapalıysa hiçbir şey yazılmaz (""). Dönüş: etiketin nedeni (boşsa "ret"). Hiçbir kilit tutulmadan çağrılır."""
+    if acted or not _mood._canlilik():
+        return ""
+    m = _RET_RE.search(str(raw or ""))
+    if not m:
+        return ""
+    reason = " ".join(m.group(1).split())[:160]
+    try:
+        anger = float(_mood.emotion_axes().get("anger") or 0.0)
+    except (OSError, ValueError, TypeError):
+        _swallowed()
+        anger = 0.0
+    _sm.mark_veto(reason=reason, anger=anger)
+    _mood.note_refusal(reason, now=now)
+    return reason or "ret"

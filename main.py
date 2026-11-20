@@ -12,7 +12,8 @@ from core.brain import Jarvis  # noqa: E402
 from core.jarvis_log import swallowed as _swallowed  # noqa: E402
 from mind.dialog_loop import run_text_mode, run_voice_mode  # noqa: E402
 # Geriye uyumluluk: eski `main._awaiting_answer` / `main._drain_bg_events` içe aktarmaları çalışsın.
-from mind.dialog_loop import _awaiting_answer, _drain_bg_events  # noqa: E402,F401
+from mind.dialog_loop import _awaiting_answer  # noqa: E402,F401
+from mind.bg_events import _drain_bg_events  # noqa: E402,F401
 
 
 def main():
@@ -24,7 +25,7 @@ def main():
     from core.jarvis_log import setup_logging
     setup_logging("main")
     print("\n================================")
-    print("        JARVIS ONLINE (v3.0)")
+    print("        LUCY ONLINE (v3.0)")
     print("================================")
 
     mode = "voice"
@@ -36,6 +37,9 @@ def main():
     jarvis = Jarvis()
     from core import narration
     narration.bind(jarvis)   # anlatım otoritesi: "anlatma/sus" modele bırakılmadan durdurur (canlı test 3b)
+    narration.clear_leftovers()   # anlatım oturum ömürlü: önceki oturumdan kalan 42 sn'lik iş sürmesin (Dilim 0)
+    from core import understanding
+    understanding.bind(jarvis)    # Anlama çekirdeği bu oturumun konuşmasını bağlam olarak görsün (ADR-043)
     from core import lifecycle, modules
     modules.load_builtin()  # olay abonelikleri (iç ses, izleme, etkileşim tepkisi)
     # Pencere kapanınca (daemon thread öldürülmeden önce) aynı temizlik çalışsın.

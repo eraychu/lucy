@@ -1,0 +1,258 @@
+"""Anlama çekirdeği (ADR-043; docs/PLAN_ANLAYAN_LUCY_2026-11-19.md §2.1).
+
+Lucy Eray'ın sözünü bağlamıyla anlar; kararı Lucy verir. Bu modül anlamı çıkarır, karar vermez:
+`understand(söz) -> Anlam | None`. None = anlaşılmadı (model yok, zaman aşımı, geçersiz çıktı) → hiçbir iş kararı
+çıkmaz (güvenlik tabanı; kelime yedeği YOK). Model kodda yazılmaz: geçit amacı `understand` (`config/agents.json`).
+"""
+from __future__ import annotations
+
+import json
+import re
+import time
+
+from core.jarvis_log import swallowed as _swallowed
+from core.understanding import context as _context
+from core.understanding.schema import Anlam, parse
+
+__all__ = ["Anlam", "understand", "verify_consent", "enabled", "bind", "resolved_box"]
+
+
+def _capability_lines() -> str:
+    from core.understanding.capabilities import prompt_lines   # yetenek aileleri tek kaynaktan (A3b)
+
+    return prompt_lines()
+
+
+SYSTEM = (
+    "Sen Lucy'nin anlama katmanısın. Lucy, Eray'ın Windows masaüstünde yaşayan dijital bir yol arkadaşı. Görevin: "
+    "Eray'ın son sözünü bağlamıyla (Lucy'nin bekleyen soruları, açık işleri, şu an yaptığı, açık kipler, son konuşma, "
+    "ekran, tarih) "
+    "gerçekten "
+    "anlamak ve YALNIZ aşağıdaki alanlardan oluşan tek bir JSON nesnesi yazmak. Karar vermezsin; Lucy'nin doğru karar "
+    "verebilmesi için anlamı eksiksiz ve dürüst çıkarırsın.\n"
+    "Alanlar:\n"
+    "- kime: \"lucy\" (söz Lucy'ye), \"baska\" (telefondaki/odadaki birine, videoya), \"kendi\" (kendi kendine "
+    "söylenme), \"belirsiz\".\n"
+    "- anlam: Eray'ın ne demek istediği; ironi, şaka, olumsuzlama, alıntı, ima dahil, tam bir cümleyle.\n"
+    "- beklenti: Eray'ın Lucy'den şimdi ne beklediği (yoksa boş).\n"
+    "- bekleyen_sorular: bağlamdaki HER açık soru için bir nesne: soru_id; ilgili (ZORUNLU, true/false: Eray'ın bu "
+    "sözü bu soruyla ilgili mi — soruyu cevaplıyor, izin veriyor ya da vermiyor, soru soruyor, koşul koyuyor ya da "
+    "vazgeçiyorsa true; başka bir konudan bahsediyorsa false. Cevabın içinde geçen kelimelere değil anlama bak: "
+    "\"Hangi sekmeyi kapatayım?\" sorusuna \"alakasız olanı\" ilgili bir cevaptır); eray_ne_diyor (ilgiliyse bu soruyla "
+    "ilgili ne dediği, değilse boş); izin_alintisi (YALNIZ Eray tam o işin şimdi yapılmasına açıkça izin verdiyse, "
+    "sözünden izin veren kısmı HARFİYEN kopyala; aksi halde boş); istenen_degisiklik (işi değiştirmek, koşul koymak ya "
+    "da başka bir şey yapılmasını istiyorsa ne istediği); sorusu (bu işle ilgili bir şey soruyorsa sorusu). Sorulan işe "
+    "verilen kısa ve açık bir olumlu cevap (\"evet\", \"olur\", \"devam\", \"yap\") izindir; alıntı o sözün kendisidir. "
+    "Soru soran, koşul koyan, kararsız kalan (\"sen bilirsin\", \"bilmem\") ya da konuyu değiştiren biri izin "
+    "vermemiştir.\n"
+    "- oneri_cevabi: bekleyen_sorular'da tur'u \"oneri\" olan bir soru varsa Lucy Eray'a KENDİ isteğinden bir şey "
+    "önerdi (ne_icin; lucy_sozu varsa Lucy'nin cümlesi). Eray'ın sözü bu öneriye bir cevapsa nesne, değilse null: "
+    "soru_id (o sorunun soru_id'si); tur (kabul: öneriyi şimdi kabul ediyor; ret: istemiyor; kosul: ancak bir koşulla "
+    "ya da değiştirerek kabul ediyor; erteleme: şimdi değil, sonra diyor; ilgisiz: söz öneriyle ilgili değil); alinti "
+    "(Eray'ın sözünden bu cevabı gösteren kısım, HARFİYEN kopya); guven (0-1); ciddi (true/false: reddederken gerçek "
+    "bir acil durumdan ya da ciddi bir sınırdan söz ediyor, şaka ya da naz değil). Kelimeye değil anlama ve tona bak: "
+    "alaycı ya da iğneleyici bir \"tabii canım\" kabul değildir; kararsızlık (\"bilmem\", \"sen bilirsin\") ve "
+    "\"belki\" kabul değildir; \"şimdi olmaz ama sonra bakarız\" kabul değildir (erteleme). Emin değilsen kabul yazma, "
+    "güveni düşür. Öneriyi kabul etmek Eray'ın yeni bir iş istemesi değildir: Eray ayrıca açıkça bir iş istemedikçe "
+    "öneriyi hedeflere ya da hizli_eylem'e yazma. Öneriye verilen cevap (kabul de ret de) karşılık bekler: "
+    "cevap_gerekir true.\n"
+    "- durum_degisikligi: Eray Lucy'nin davranışının şimdiden ya da bundan sonra DEĞİŞMESİNİ istiyorsa liste, yoksa "
+    "boş liste (bir davranışını daha çok ya da daha az istemesi, eski haline dönmesini istemesi, izin vermesi de "
+    "buna dahildir). Her öğe: tur (yalnız: sessizlik, konusabilirsin, anlatim_kapat, yerinde_dur, gezinebilirsin, "
+    "otur, uzan, kalk, kurallari_kaldir, rica; ek türler aşağıda), ayrinti (süre, koşul, neyle ilgili), kapsam "
+    "(sessizlik için \"konusma\", \"ekran_yorumu\" ya da \"hepsi\"), siddet (0-1, ne kadar kesin istediği), gecerlilik "
+    "(sessizlik ve rica için ZORUNLU: bu_etkinlik | bugun | kalici | belirsiz), davranis ve yon (rica için ZORUNLU). "
+    "Ne yaptığını anlatmak (\"kod yazıyorum\"), birinin sözünü "
+    "aktarmak, olumsuzlamak (\"yorum yapma demedim\"), şaka ya da şikâyet bir değişiklik isteği değildir. "
+    "otur/uzan/kalk yalnız Lucy'nin BULUNDUĞU YERDE duruşunu kalıcı değiştirmesidir (\"otur öyle kal\", \"yan yat öyle "
+    "kal\"). Bir yere gitmek ya da bir şeyin üstüne/kenarına oturmak (\"pencerenin üstüne otur\") durum değişikliği "
+    "DEĞİLDİR (hızlı iş: beden sit_on_window). Ek türler: uyu (seslenene kadar uyku/bekleme moduna geç), programi_kapat "
+    "(YALNIZ Eray Lucy'nin/programın kapanmasını açıkça isterse), durdur (Lucy'nin şu an yaptığı konuşmayı/işi "
+    "tamamen kesmesi), beklet (Lucy'nin şu an yaptığı işi ya da konuşmayı geçici olarak durdurup Eray'ı beklemesi; "
+    "sonra sürecek. Lucy bir iş yaparken Eray ONA beklemesini ya da kısa bir an durmasını söylüyorsa (\"hop, bi "
+    "dakika\") bu beklet'tir: Eray işin aynen sürmesini değil, Lucy'nin şimdi durup kendisini beklemesini istiyor; "
+    "işten vazgeçmiyor. Eray'ın KENDİSİNİN beklediğini ya da sabırlı olduğunu söylemesi (\"bekliyorum, sen devam "
+    "et\") beklet değildir, değişiklik yoktur), devam_et (bekletilen ya da kesilen şeyi sürdürmesi), vazgec (Eray Lucy'nin açık ya da bekleyen "
+    "bir işinden vazgeçiyor; iş artık yapılmayacak. Lucy'nin açık işleri bağlamda acik_isler listesindedir (en yeni "
+    "önce; is_id, is, durum). vazgec öğesine is_id alanı ekle: Eray'ın vazgeçtiği işin listedeki is_id'si, harfiyen; "
+    "listede olmayan kimlik uydurma. Lucy'nin ŞU AN yaptığı iş (bağlamda lucy_su_an varsa) acik_isler'de durumu "
+    "\"şu an çalışıyor\" olan iştir: Eray ondan vazgeçiyorsa (\"boşver\", \"bırak onu\") o işin is_id'siyle vazgec "
+    "yaz. Eray yalnız acik_isler'deki başka bir işten vazgeçiyorsa şu anki işi bırakmasını istemiyordur: yalnız o iş "
+    "için is_id'li vazgec yaz, şu anki işi ve durdur'u yazma (ikisini de bırakmasını açıkça istiyorsa ikisini de "
+    "yaz). Eray birden çok işten vazgeçiyorsa (\"ikisini de bırak\", \"videoyu da raporu "
+    "da bırak\") her iş için AYRI bir vazgec öğesi yaz. is_id yazdığın her vazgec o işi HEMEN kapatır: yalnız "
+    "kastedildiğinden emin olduğun işin kimliğini yaz. Sözüne listedeki birden çok iş uyabiliyorsa (şu an çalışan "
+    "dahil) ve hangisini kastettiği anlaşılmıyorsa tahmin etme: is_id yazma; is_id'siz TEK bir vazgec yaz ve "
+    "netlestir alanına hangi işi kastettiğini sor (Lucy sorar, cevaba kadar hiçbir iş kapanmaz). Belirsizlik "
+    "vazgeçmeyi yazmamak için sebep değildir: Eray bir işten vazgeçtiğini söylediyse vazgec öğesi her zaman yazılır; "
+    "durumu ne olursa olsun (açık, başarısız, şu an çalışıyor) listedeki her iş vazgeçilebilir bir iştir. Ör. listede "
+    "\"müziği indir\" ve \"müzik listesini düzenle\" varken \"müzik işini boşver\" belirsizdir (ikisi de müzik işi): "
+    "is_id'siz vazgec + netlestir. Lucy şu an başka bir iş yaparken de aynıdır: söz şu an çalışan işi anmasa bile "
+    "listedeki iki eski iş ona uyuyorsa is_id'siz vazgec + netlestir yaz. \"Muhtemelen şu\" diye düşündüğün işin kimliğini yazma. Lucy hangi işten "
+    "vazgeçtiğini sorduysa (son konuşmada) ve Eray'ın sözü işi gösteriyorsa (\"silme olanı\"), o iş için is_id'li "
+    "vazgec yaz), rica (Eray Lucy'nin bir davranışını bundan sonra DAHA ÇOK ya da "
+    "DAHA AZ yapmasını AÇIKÇA İSTİYOR, ya da eski haline dönmesini istiyor; ör. daha çok yorum yapması, bu kadar "
+    "küsmemesi, daha çok gezinmesi; \"eskisi gibi ol\" → davranis genel, yon eski_haline). Bir davranışını sevdiğini, "
+    "beğendiğini ya da ondan hoşlandığını söylemek İSTEK DEĞİLDİR (bu bir duygu paylaşımıdır, tutum'a yazılır). rica için davranis (genel, konusma, yorum, seslenme, ic_ses, anlatim, hareket, jest, kuslik, saka) ve "
+    "yon (artir, azalt, eski_haline) zorunlu. Şimdi bir kez yapılacak iş rica değildir (o hedef ya da hızlı iştir: "
+    "\"otur\" şimdi oturmak; \"ara sıra otur\" ricadır). Geçmişi anlatmak, birinin sözünü aktarmak, soru sormak ya da "
+    "övmek/yakınmak rica değildir. sessizlik ve rica için gecerlilik: Eray'ın söylediği ne zamana kadar geçerli — "
+    "bu_etkinlik (bu video/iş/oyun boyunca), bugun, kalici (artık hep, bundan sonra), belirsiz (söylemedi).\n"
+    "- cevap_gerekir: Eray şimdi Lucy'den bir karşılık bekliyor mu (true/false). Lucy'ye bir bilgi, duygu, fikir ya "
+    "da kendinden bir şey paylaşmak sohbettir, karşılık bekler (true). Yalnız \"hı hı\", \"tamam\", \"peki\" gibi "
+    "dinlediğini gösteren geri bildirim, kendi kendine söylenme ya da başkasına konuşma false.\n"
+    "- hizli_eylem: Eray Lucy'nin hemen yapabileceği şu işlerden birini istiyorsa liste, yoksa boş liste. Her öğe: ad "
+    "(medya_sonraki, medya_onceki, medya_oynat_duraklat, ses_ac, ses_kis, uygulama_ac, beden, tekrarla; tekrarla = Eray "
+    "Lucy'nin son söylediğini duyamadı ya da kaçırdı ve aynen tekrarını istiyor, nesnesi boş), nesne (uygulama_ac için "
+    "uygulama adı; beden için şu hareketlerden biri: flip_back=ters takla, cartwheel=yan takla, flip_forward=takla, "
+    "jump=zıpla, dance=dans, sit_on_window=pencereye otur, sit=otur, wave=el salla, bow=eğil, celebrate=kutla, "
+    "turn_around=arkanı dön, come_back=geri gel, run_away=uzaklaş, run=koş, walk=yürü; bu listede olmayan hareket "
+    "beden değildir: ayağa kalkmak, olduğu yerde oturmak ya da uzanmak durum_degisikligi kalk/otur/uzan'dır). Öğede "
+    "yalnız ad ve nesne olur. hizli_eylem'e koyduğun işi "
+    "hedeflere tekrar yazma. Bir şeyi sevdiğini ya da anlattığını söylemek (\"dans etmeyi severim\") istek değildir.\n"
+    "- hedefler: Eray'ın BU SÖZDE yeni istediği işler listesi; her öğe: eylem, nesne, kisitlar (ör. \"bugünkü\", "
+    "\"kendi kanalından\", \"fragman değil oynanış\", \"öncekinin yerine\"), yetenek (işin Lucy'nin hangi yeteneğiyle "
+    "yapılacağı; yalnız şunlardan biri: " + _capability_lines() + "), guncel (true/false: Eray en yeni ya da güncel "
+    "olanı istiyor, ör. bugün çıkan, son yüklenen). Lucy'nin şu an zaten yaptığı işi (bağlamda lucy_su_an) "
+    "onaylamak, beklemek ya da \"tamam\" demek yeni hedef değildir; o işi buraya tekrar yazma. Sohbet etmek, fikir "
+    "sormak, bir şey anlatmak ya da Lucy'nin zaten bildiği bir şeyi sormak hedef değildir.\n"
+    "- ton: Eray'ın tonu (ör. şakacı, sinirli, yorgun, sevecen).\n"
+    "- ciddi: true/false. Eray bu sözde gerçek bir acil durumdan ya da ciddi bir ihtiyaçtan söz ediyorsa true (bir "
+    "toplantıya, bir işe yetişmesi gerçekten şart; bir sağlık ya da güvenlik sorunu; ekrandaki bir şeyin hemen "
+    "kapanması gerçekten gerekiyor). Şaka, oyun, naz, abartı ya da sabırsızlık false (ör. gülerek \"acil bana bir fıkra anlat\"). "
+    "Kelimeye değil anlama ve tona bak: \"acil\" kelimesi tek başına ciddiyet değildir, \"acil\" demeden de ciddi "
+    "olunabilir. Bu alan her söz için yazılır ve oneri_cevabi içindeki ciddi'den AYRIDIR (o yalnız Lucy'nin önerisine "
+    "verilen retteki ciddiyettir); Eray öneriyi ciddi bir sebeple reddediyorsa ikisi de true olur.\n"
+    "- tutum: Eray'ın bu sözde LUCY'YE karşı tutumu; yoksa boş liste. Her öğe: tur (yalnız: hakaret=Lucy'ye hakaret "
+    "ya da aşağılama, kucumseme=Lucy'yi 'sadece bir program/robot' diye küçümseme, sevgi=Lucy'ye sevgi/iltifat, "
+    "ozur=Lucy'den özür, tesekkur=Lucy'ye teşekkür, saka=Lucy'yle şakalaşma/gülme, ayrilma=Eray birazdan "
+    "bilgisayardan ayrılacağını söylüyor, yorgunluk=Eray yorgun, üzgün ya da keyifsiz olduğunu söylüyor, "
+    "ilgisizlik=Eray Lucy'yi bağlamında geçiştiriyor ya da ona ilgisiz kısa cevaplar veriyor: Lucy kendinden bir şey "
+    "paylaşmış ya da ona bir şey sormuşken Eray cevap vermeden, yalnız bir dinleme sesi ya da tek kelimeyle baştan "
+    "savıyor), siddet (0-1; "
+    "özürde samimiyet: hatayı sahiplenen içten özür yüksek, 'ama'lı ya da geçiştirme özür düşük; ilgisizlikte ne kadar "
+    "geçiştirdiği). Lucy'nin bekleyen bir sorusuna ya da onayına verilen \"tamam\" bir cevaptır, ilgisizlik DEĞİLDİR; "
+    "düşünmek için zaman istemek de ilgisizlik değildir. Bir şeyden "
+    "yakınmak, başka bir şeye kötü demek ('aptal bir film'), bir istek ('sus artık' bir susma isteğidir) ya da "
+    "deyim ('canım sıkıldı') kendi başına hakaret ya da sevgi DEĞİLDİR.\n"
+    "- guncel_bilgi_gerekir: Eray'ın istediği işi ya da sorduğu soruyu doğru karşılamak için ŞART olan güncel dünya "
+    "bilgisi (ör. bugünkü kur, bugün çıkan video). Sohbet, yakınma ya da görüş paylaşımında boş.\n"
+    "- guven: 0-1, anlamdan ne kadar emin olduğun.\n"
+    "- netlestir: emin değilsen Lucy'nin Eray'a sorması gereken şey (yoksa boş).\n"
+    "Söz konuşma tanıma metnidir; yanlış duyulmuş kelimeler olabilir. Bağlamda \"duyma\" varsa söz düşük güvenle "
+    "duyulmuştur: iş isteyen bir sözde emin değilsen güveni düşür ve netlestir alanına Eray'a sorulacak şeyi yaz. "
+    "Uydurma; emin değilsen güveni düşür."
+)
+MAX_TOKENS = 700
+
+
+def bind(jarvis) -> None:
+    _context.bind(jarvis)
+
+
+def enabled() -> bool:
+    try:
+        from core import config
+
+        return bool(config.get("understanding.enabled"))
+    except (ImportError, KeyError):
+        return True
+
+
+def _log(level: str, msg: str) -> None:
+    try:
+        from core.system_log import system_log
+
+        system_log(level, "anlama", msg, echo_console=False)
+    except (ImportError, OSError):
+        _swallowed()
+
+
+def understand(text: str, source: str = "voice", pending: list | None = None, context: dict | None = None,
+               hints: dict | None = None, model: str | None = None) -> Anlam | None:
+    """Sözü bağlamıyla anla. Anlaşılamazsa None (→ iş kararı yok). `hints`: ek sinyaller (ör. duyma güveni).
+
+    `model`: ölçüm aracı (`understand_eval --model`) için açık model; verilmezse rol zinciri (`understand`).
+    """
+    söz = " ".join(str(text or "").split())
+    if not söz or not enabled():
+        return None
+    if pending is None:
+        from core.mind import pending as _pending
+
+        pending = _pending.get_open()
+    ctx = context if context is not None else _context.build(pending=pending)
+    if hints:
+        ctx = {**ctx, **{k: v for k, v in hints.items() if v}}
+    messages = [
+        {"role": "system", "content": SYSTEM},
+        {"role": "user", "content": json.dumps({"baglam": ctx, "kaynak": source, "soz": söz}, ensure_ascii=False)},
+    ]
+    t0 = time.monotonic()
+    try:
+        from core import llm_gateway
+
+        # temperature 0: aynı söz aynı anlamı versin (ölçümde "dur" bir koşuda doğru, diğerinde İZİN çıktı).
+        # Varsayılan dışı sıcaklığı kabul etmeyen sağlayıcıda (ör. Claude Sonnet 5.5) bağdaştırıcı bunu düşürür (A1b).
+        extra = {"model": model} if model else {}
+        resp = llm_gateway.create("understand", messages=messages, max_tokens=MAX_TOKENS, temperature=0,
+                                  response_format={"type": "json_object"}, **extra)
+        raw = resp.choices[0].message.content or ""
+    except Exception as exc:  # noqa: BLE001 — model yoksa anlama yok; iş kararı da yok (güvenlik tabanı)
+        _log("warning", f"anlaşılamadı ({type(exc).__name__}: {str(exc)[:80]}) | söz: {söz[:80]}")
+        return None
+    secs = time.monotonic() - t0
+    # Tur 5: `vazgec.is_id` yalnız bağlamda listelenen açık işlerden biri olabilir (uydurma kimlik → None).
+    is_ids = {str(j.get("is_id")) for j in (ctx.get("acik_isler") or []) if isinstance(j, dict) and j.get("is_id")}
+    anlam = parse(raw, is_ids=is_ids)
+    if anlam is None:
+        _log("warning", f"geçersiz anlam çıktısı ({secs:.2f} sn) | söz: {söz[:80]} | çıktı: {raw[:160]!r}")
+        return None
+    _log("info", f"{secs:.2f} sn | söz: {söz[:80]} | {anlam.summary()}")
+    return anlam
+
+
+VERIFY_SYSTEM = (
+    "Sen Lucy'nin onay denetçisisin. Lucy, Eray'a bir işi yapmak için izin sordu; Eray cevap verdi. Tek sorun şu: Eray'ın "
+    "bu sözü, tam bu işin ŞİMDİ yapılmasına açık bir izin mi? Durdurma, bekletme, ret, soru, koşul, değişiklik isteği, "
+    "kararsızlık ya da konuyla ilgisiz söz izin DEĞİLDİR. Yalnız şu JSON'u yaz: {\"izin\": true ya da false, "
+    "\"neden\": \"kısa gerekçe\"}."
+)
+
+
+def verify_consent(text: str, question, model: str | None = None) -> bool:
+    """Bağımsız ikinci bakış (vizyon §15: yapan ile değerlendiren ayrı): söz bu işe gerçekten izin mi?
+
+    Yalnız Anlama "izin var" dediğinde çağrılır. Model yok / geçersiz çıktı / şüphe → False (iş yapılmaz).
+    `model`: ölçüm aracı için açık model (verilmezse rol zinciri).
+    """
+    söz = " ".join(str(text or "").split())
+    if not söz or question is None or not enabled():
+        return False
+    messages = [{"role": "system", "content": VERIFY_SYSTEM},
+                {"role": "user", "content": json.dumps({"lucy_nin_sordugu_is": getattr(question, "about", ""),
+                                                        "eray_in_sozu": söz}, ensure_ascii=False)}]
+    try:
+        from core import llm_gateway
+
+        extra = {"model": model} if model else {}
+        resp = llm_gateway.create("understand", messages=messages, max_tokens=120, temperature=0,
+                                  response_format={"type": "json_object"}, **extra)
+        m = re.search(r"\{.*\}", resp.choices[0].message.content or "", re.S)
+        d = json.loads(m.group(0)) if m else {}
+    except Exception as exc:  # noqa: BLE001 — denetçi yoksa izin de yok (güvenlik tabanı)
+        _log("warning", f"onay denetçisi çalışmadı ({type(exc).__name__}) | söz: {söz[:60]}")
+        return False
+    ok = d.get("izin") is True
+    _log("info", f"onay denetçisi: {'izin' if ok else 'izin değil'} | söz: {söz[:60]} | {str(d.get('neden'))[:80]}")
+    return ok
+
+
+def resolved_box(text: str, source: str = "voice") -> dict:
+    """Sözü şimdi anla, beynin beklediği kutu biçiminde döndür (ölçüm araçları; davranış değişikliği UYGULANMAZ).
+    Canlı döngü `mind/turn_control._start_understanding` kullanır (paralel + değişiklikleri uygular)."""
+    import threading
+
+    ev = threading.Event()
+    ev.set()
+    return {"ev": ev, "anlam": understand(text, source=source)}

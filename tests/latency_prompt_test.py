@@ -95,6 +95,7 @@ def _fake_jarvis(B, captured):
 
 def test_prompt_order_and_ask_latency() -> None:
     from core import brain as B
+    from core import brain_context as BC   # istem kurulumu (Task 0 ayrıştırması)
 
     L._reset_for_tests()
     hist = [{"role": "user", "content": "dünkü soru"}, {"role": "assistant", "content": "x" * 5000},
@@ -104,8 +105,8 @@ def test_prompt_order_and_ask_latency() -> None:
     with patch.object(B, "get_history", return_value=hist), \
          patch.object(B, "save_message"), \
          patch.object(B, "format_memory_context", return_value=""), \
-         patch.object(B, "format_self_awareness_context", return_value=""), \
-         patch.object(B, "get_runtime_summary", return_value=""), \
+         patch.object(BC, "format_self_awareness_context", return_value=""), \
+         patch.object(BC, "get_runtime_summary", return_value=""), \
          patch.object(B._mood, "tick_turn"), \
          patch.object(B._mood, "on_user_message", return_value={}), \
          patch.object(B._mood, "emotion_axes", return_value={}), \
@@ -119,11 +120,13 @@ def test_prompt_order_and_ask_latency() -> None:
     msgs = captured[-1] if captured else []
     roles = [m["role"] for m in msgs]
     check("ask cevap döndü", out == "Merhaba.", str(out))
-    check("sıra: statik sistem → geçmiş → dinamik sistem → son kullanıcı",
-          roles == ["system", "user", "assistant", "system", "user"], str(roles))
-    check("son mesaj güncel kullanıcı mesajı", msgs and msgs[-1]["content"] == "selam canım")
-    check("dinamik blok saat bilgisini taşır (geçmişin önünde değil)",
-          len(msgs) > 3 and "202" in msgs[3]["content"] and "202" not in msgs[0]["content"])
+    # İstem önbelleği (Adım 2): dinamik blok son kullanıcı mesajından SONRA → statik önek + geçmiş + kullanıcı
+    # turlar arası bayt bayt aynı kalır; Claude bağdaştırıcısı onu geçerli konuşma içi sistem mesajı olarak tutar.
+    check("sıra: statik sistem → geçmiş → son kullanıcı → dinamik sistem",
+          roles == ["system", "user", "assistant", "user", "system"], str(roles))
+    check("dinamikten önceki mesaj güncel kullanıcı mesajı", len(msgs) > 1 and msgs[-2]["content"] == "selam canım")
+    check("dinamik blok saat bilgisini taşır (en sonda, geçmişin önünde değil)",
+          len(msgs) > 4 and "202" in msgs[4]["content"] and "202" not in msgs[0]["content"])
     check("eski uzun geçmiş mesajı kısaltılır", len(msgs[2]["content"]) < 2100 if len(msgs) > 2 else False)
     rec = L._RECENT[-1] if L._RECENT else {}
     check("yazılı turda ask kaydı (ses beklenmez)", rec.get("src") == "ask" and "first_sentence_at_ms" in rec

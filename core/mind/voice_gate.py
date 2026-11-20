@@ -7,8 +7,10 @@
         deliver=lambda text: speak(text),      # True dönerse konuşuldu sayılır
     )
 
-Sıra: sessiz mod kapısı -> üretim -> RepeatGuard -> (tekrar ise) yasak listesiyle
-BİR kez yeniden üretim -> teslim -> hafızaya yaz + LUCY_SPOKE olayı.
+Sıra: sessiz mod kapısı -> (canlilik.v1) zeminin atomik talebi -> üretim -> RepeatGuard -> (tekrar ise) yasak
+listesiyle BİR kez yeniden üretim -> tazelik (ekran değiştiyse bayat söz atılır; ADR-043 A4) -> zemin hâlâ Lucy'de mi
+(Eray araya girdiyse söz başlamaz) -> teslim -> hafızaya yaz + LUCY_SPOKE olayı. Talep her yolda (söz, [SESSIZ],
+bloklanma, hata) bırakılır ve sonuç dürtüye bildirilir.
 Modüller kendi zamanlama/meşguliyet kurallarını (aralık, sohbet kilidi) korur;
 VoiceGate ortak olanı yapar: sessizlik, tekrar yasağı, kayıt.
 """
@@ -47,6 +49,48 @@ def _proactive_allowed(intent: str) -> tuple[bool, str]:
         return True, ""
 
 
+def _claim(intent: str) -> str | None:
+    """Zemini atomik al (core.mind.initiative → urges). None = bayrak kapalı (eski yol, talep yok); "" = zemin dolu."""
+    from core.mind import initiative
+
+    return initiative.claim_floor(intent)
+
+
+def _canlilik_on() -> bool:
+    try:
+        from core.mind import initiative
+
+        return initiative.canlilik_acik()
+    except (ImportError, KeyError):
+        return False
+
+
+def _floor_still_mine(token: str | None) -> bool:
+    from core.mind import initiative
+
+    return initiative.floor_still_mine(token)
+
+
+def _release(token: str | None, intent: str, outcome: str) -> None:
+    if token is None:
+        return
+    try:
+        from core.mind import initiative
+
+        initiative.release_floor(token, intent, outcome)
+    except (ImportError, ValueError, RuntimeError):
+        _swallowed()
+
+
+def _outcome(res: SayResult) -> str:
+    """Sözün dürtüye sonucu. `blocked` (harcamaz, istek hazır kalır) YALNIZ zemin söz başlatmaya izin vermediyse;
+    üretimden sonraki her ret (tekrar, bayat, teslim edilmedi/hatası, üretim hatası, [SESSIZ]) kısmen harcar —
+    yoksa aynı hazır istek her tick'te modeli yeniden çağırırdı."""
+    if res.spoken:
+        return "spoke"
+    return "blocked" if res.reason.startswith("zemin") else "silent"
+
+
 def _log(intent: str, res: SayResult) -> SayResult:
     with _LOCK:
         _LOG.append({"ts": time.time(), "intent": intent, "spoken": res.spoken,
@@ -54,14 +98,46 @@ def _log(intent: str, res: SayResult) -> SayResult:
     return res
 
 
+def _stale(screen_version: int | None) -> bool:
+    """Söz, dayandığı ekran sürümünden sonra sayfa/başlık değiştiyse bayattır (perception/screen_state)."""
+    if screen_version is None:
+        return False
+    try:
+        from perception import screen_state
+
+        return screen_state.stale(screen_version)
+    except ImportError:
+        return False
+
+
 def say(intent: str, produce: Callable[[str], str], deliver: Callable[[str], object], *,
-        reactive: bool = False) -> SayResult:
+        reactive: bool = False, screen_version: int | None = None) -> SayResult:
     """`reactive=True`: kullanıcı başlattı (dokunma/aksiyon) → kendiliğinden-konuşma kısıtı uygulanmaz.
-    `reactive=False`: Lucy kendiliğinden konuşuyor → inisiyatif kararına tabi."""
+    `reactive=False`: Lucy kendiliğinden konuşuyor → inisiyatif kararına tabi.
+    `screen_version`: sözün dayandığı ekran sayfa sürümü; teslimden hemen önce sayfa değiştiyse söz atılır
+    (canlı test 2026-11-19: video açıldıktan sonra "hâlâ ana sayfadasın" denmişti)."""
+    token = None
     if not reactive:
         allowed, why = _proactive_allowed(intent)
         if not allowed:
             return _log(intent, SayResult(False, reason=why))
+        try:
+            token = _claim(intent)
+        except (ImportError, ValueError, RuntimeError):
+            _swallowed()
+            token = "" if _canlilik_on() else None   # bayrak açıkken talep alınamadıysa söz başlamaz
+        if token == "":
+            return _log(intent, SayResult(False, reason="zemin dolu"))
+    res = SayResult(False, reason="teslim edilmedi")
+    try:
+        res = _say_claimed(intent, produce, deliver, screen_version, token)
+        return res
+    finally:
+        _release(token, intent, _outcome(res))
+
+
+def _say_claimed(intent: str, produce: Callable[[str], str], deliver: Callable[[str], object],
+                 screen_version: int | None, token: str | None) -> SayResult:
     g = guard()
     attempts = 0
     text, reason = "", ""
@@ -82,6 +158,10 @@ def say(intent: str, produce: Callable[[str], str], deliver: Callable[[str], obj
         reason = f"tekrar: {v.reason}"
     else:
         return _log(intent, SayResult(False, text=text, reason=reason, attempts=attempts))
+    if _stale(screen_version):
+        return _log(intent, SayResult(False, text=text, reason="bayat: ekran değişti", attempts=attempts))
+    if not _floor_still_mine(token):
+        return _log(intent, SayResult(False, text=text, reason="zemin: söz sırası başkasına geçti", attempts=attempts))
     try:
         delivered = deliver(text)
     except Exception as exc:

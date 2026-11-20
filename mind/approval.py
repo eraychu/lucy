@@ -1,43 +1,48 @@
-"""Onay ayrıştırıcı + onay sorusu — G-SEC kapanış ölçütü (a) (ADR-013).
+"""Onay — bir KONUŞMADIR, kelime ayrıştırıcısı değil (ADR-043; G-SEC ölçüt (a), ADR-013).
 
-Eski ayrıştırıcı alt dize arıyordu: "onaylıyorum" içinde "onayla" yok → RET sayıldı (canlı test 2026-11-18:
-Eray "Onaylıyorum" dedi, Lucy "İptal ettin" dedi); "yapma" içinde "yap", "devam etme" içinde "devam" var →
-ONAY sayılıyordu (güvenlik açığı). Kurallar:
+Kök neden (canlı test 2026-11-19 20:42:59): Eray "Ne için lazım onay?" dedi; eski ayrıştırıcı "onay" kelimesini görüp
+ONAY saydı ve fare tıklama PowerShell'i gerçekten çalıştı ("onay vermiyorum" da onaydı). Yeni akış (`converse`):
 
-1. Ret sözcüğü her zaman kazanır (olumsuzluk eki dahil: yapma, etme, onaylamıyorum, istemiyorum).
-2. Onay yalnız açık olumlu sözcükle (sözcük başı eşleşme).
-3. Belirsiz / boş / zaman aşımı = RET.
-4. Soru aracın adını ve etkisini söyler.
+1. Lucy işi insan diliyle sorar (aracın adı + etkisi + hedefin adı; ham kod ve tam yol okunmaz).
+2. Eray'ın cevabı Anlama çekirdeğinden geçer (bağlam: bu soru, son konuşma, kipler).
+3. İş yalnız KANITLA yapılır: Eray'ın sözünden tam bu işe izin veren kısmın alıntısı sözde gerçekten geçer; soru,
+   değişiklik/koşul yok; güven yeterli (`Anlam.consent_for`).
+4. Soru → Lucy kendi sözüyle açıklar ve yeniden sorar. Değişiklik/koşul → iş yapılmaz; Eray'ın sözü ve anlamı araç
+   sonucuna gider, model planı değiştirir. Anlaşılmayan / cevapsız → iş yapılmaz (kelime yedeği YOK).
 """
 from __future__ import annotations
 
 import re
 
-_W = r"(?<![0-9a-zçğıöşüâîû])"
+from core.jarvis_log import swallowed as _swallowed
 
-_NO_RE = re.compile(
-    _W + r"(hay[ıi]r|yok|iptal|vazge[çc]|dur\b|durdur|bo[şs]ver|olmaz|sak[ıi]n|"
-    r"yapma|etme|onaylam|istem|kabul etm|devam etme|ge[çc]me|bekle)", re.IGNORECASE)
-_YES_RE = re.compile(
-    _W + r"(evet|onay|tamam|olur|yap|devam|kabul|aynen|tabii|tabi\b|peki|he\b|hee|elbette|ok\b|okey)",
-    re.IGNORECASE)
+MAX_ROUNDS = 3   # kaçak döngü sınırı: soru-cevap doğal sürer ama sonsuza gitmez
 
 
-def _norm(text: str) -> str:
-    return " ".join(str(text or "").replace("İ", "i").replace("I", "ı").casefold().split())
+class ApprovalResult:
+    """Onay sonucu: bool gibi davranır (eski kodla uyumlu) + `note` (Eray'ın sözü ve anlamı → araç sonucuna).
+    `stop`: Eray cevabında görevi durdurdu/vazgeçti (döngü görevi keser). `changes`: cevabın anlaşılmış davranış
+    değişiklikleri (ör. "sus"; döngü uygular), `reply`: Eray'ın sözü."""
 
+    __slots__ = ("approved", "note", "stop", "changes", "reply")
 
-def parse(reply: str) -> bool:
-    """True yalnız açık onayda. Ret, belirsizlik, boşluk → False."""
-    t = _norm(reply)
-    if not t:
-        return False
-    if _NO_RE.search(t):
-        return False
-    return bool(_YES_RE.search(t))
+    def __init__(self, approved: bool, note: str = "", *, stop: bool = False, changes: tuple = (), reply: str = ""):
+        self.approved = bool(approved)
+        self.note = str(note or "")
+        self.stop = bool(stop)
+        self.changes = tuple(changes or ())
+        self.reply = str(reply or "")
+
+    def __bool__(self) -> bool:
+        return self.approved
+
+    def __repr__(self) -> str:
+        return f"ApprovalResult({self.approved}, {self.note!r}{', stop' if self.stop else ''})"
 
 
 _EFFECT = {
+    "forget_all_memory": "konuşmalarımızı, öğrendiğim her şeyi ve pano geçmişini KALICI olarak sileceğim; geri alınamaz "
+                         "(hatırlatmalar ve rutinler kalır)",
     "run_powershell": "bilgisayarda bir PowerShell komutu çalıştıracağım",
     "write_file": "bir dosyaya yazacağım",
     "edit_file": "bir dosyayı değiştireceğim",
@@ -55,6 +60,10 @@ _EFFECT = {
 # "Hedef: $shell = New-Object -ComObject Shell.Application…" → Eray "saçma şeyler söyledi"). Ham komut terminalde kalır.
 # (desen, hedefli kalıp, hedefsiz kalıp) — ilk eşleşen kazanır.
 _PS_ACTIONS: list[tuple[re.Pattern, str, str]] = [
+    # Canlı test 2026-11-19: fare tıklaması "'[DllImport(...)…' programını başlatacağım" diye okunuyordu.
+    (re.compile(r"setcursorpos|mouse_event|sendinput|\.click\(\)", re.I),
+     "fareyle {t} tıklayacağım", "fareyle ekranda bir yere tıklayacağım"),
+    (re.compile(r"sendkeys|keybd_event", re.I), "klavyeden tuşlara basacağım", "klavyeden tuşlara basacağım"),
     (re.compile(r"namespace\(\s*10\s*\).*(movehere|invokeverb|undelete|restore)|restore-recyclebin", re.I | re.S),
      "Geri Dönüşüm Kutusu'ndaki '{t}' öğesini geri getireceğim", "Geri Dönüşüm Kutusu'ndan bir öğeyi geri getireceğim"),
     (re.compile(r"namespace\(\s*10\s*\)|recycle", re.I),
@@ -77,7 +86,9 @@ _PS_ACTIONS: list[tuple[re.Pattern, str, str]] = [
     (re.compile(r"rename-item|\bren\b", re.I), "'{t}' öğesinin adını değiştireceğim", "bir dosyanın adını değiştireceğim"),
     (re.compile(r"copy-item|\bcopy\b|\bcp\b", re.I), "'{t}' öğesini kopyalayacağım", "bir dosyayı kopyalayacağım"),
     (re.compile(r"new-item|\bmkdir\b|\bmd\b", re.I), "'{t}' oluşturacağım", "yeni bir dosya ya da klasör oluşturacağım"),
-    (re.compile(r"start-process|\bstart\b", re.I), "'{t}' programını başlatacağım", "bir program başlatacağım"),
+    # "Start-Sleep" (bekle) program başlatmak değildir: tireli PowerShell komut adları hariç.
+    (re.compile(r"start-process|(?<![\w-])start(?![\w-])", re.I), "'{t}' programını başlatacağım",
+     "bir program başlatacağım"),
 ]
 _QUOTED = re.compile(r"\"([^\"]+)\"|'([^']+)'")
 _PATHISH = re.compile(r"[A-Za-z]:[\\/][^\s;|\"']+|[^\s;|\"']+\.[A-Za-z0-9]{1,5}\b")
@@ -93,7 +104,9 @@ def _ps_target(cmd: str) -> str:
     """İlk tırnaklı değer (değişken/biçim değil) ya da yol benzeri sözcük → yalnız adı."""
     for a, b in _QUOTED.findall(cmd):
         val = (a or b).strip().strip("*")
-        if val and not val.startswith(("$", "{")):
+        # Kod parçası hedef adı değildir (ör. '[DllImport("user32.dll")] public static…' sesli okunuyordu).
+        # Parantez kod işareti sayılmaz: "Yeni Metin Belgesi (2).txt" gerçek bir dosya adıdır.
+        if val and not val.startswith(("$", "{")) and not any(ch in val for ch in "[];{}=<>"):
             return _short(val)
     m = _PATHISH.search(cmd)
     if m:
@@ -108,6 +121,9 @@ def describe(tool_name: str, arguments: dict | None = None) -> str:
     if tool_name == "run_powershell":
         cmd = str(args.get("command") or "")
         t = _ps_target(cmd)
+        pos = re.search(r"setcursorpos\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)", cmd, re.I)
+        if pos:   # fare tıklaması: hedef, ekrandaki yerin insan dilindeki adı
+            t = "ekranın üst kısmına" if int(pos.group(2)) < 120 else "ekranda bir yere"
         for rx, with_t, without_t in _PS_ACTIONS:
             if rx.search(cmd):
                 return "PowerShell komutuyla " + (with_t.format(t=t) if t and "{t}" in with_t else without_t)
@@ -130,3 +146,110 @@ def describe(tool_name: str, arguments: dict | None = None) -> str:
 def question(tool_name: str, arguments: dict | None = None) -> str:
     """Aracın (insan dilinde) adı + etkisi + hedefin adı (G-SEC ölçüt a). Sesli okunur: ham kod ve tam yol YOK."""
     return f"Onay lazım: {describe(tool_name, arguments)}. Onaylıyor musun?"
+
+
+def why(tool_name: str, arguments: dict | None = None) -> str:
+    """Bu iş neden onay istiyor — Eray "ne için lazım?" diye sorarsa Lucy'nin açıklamasına giren gerçek neden."""
+    if tool_name == "run_powershell":
+        return ("PowerShell komutu bilgisayarda değişiklik yapabildiği için yalnız okuma yapan komutları sormadan "
+                "çalıştırıyorum; bu komut okumanın ötesine geçiyor")
+    if tool_name in ("write_file", "edit_file"):
+        return "çalıştırılabilir bir dosyaya ya da otomatik başlayan bir yere yazacağım"
+    return "bu iş bilgisayarda kalıcı bir değişiklik yapabilir ya da dışarıya bir şey gönderebilir"
+
+
+def _explain_default(ctx: dict) -> str:
+    """Lucy, Eray'ın onayla ilgili sorusunu kendi sözüyle cevaplar ve yeniden sorar (hazır cümle yok)."""
+    try:
+        from core.live_voice import generate_live_reaction
+
+        return generate_live_reaction(
+            f"Eray'a şu iş için onay sordun: {ctx['ne']}. Eray'ın isteği: {ctx.get('istek') or 'bilinmiyor'}. "
+            f"Neden onay gerekiyor: {ctx['neden']}. Eray şunu dedi: «{ctx['soz']}» (anlamı: {ctx['anlam']}). "
+            "Sorusunu kendi sözünle, kısa ve dürüst cevapla; sonunda bu işi yapıp yapmamanı tekrar sor.",
+            fallback=ctx["soru"])
+    except ImportError:
+        return ctx["soru"]
+
+
+def _speak(speaker, text: str) -> None:
+    if speaker is None or not text:
+        return
+    try:
+        speaker.speak(text, block=True)
+    except Exception:  # noqa: BLE001 — ses düşse de onay kararı güvenli kalır (iş yapılmaz)
+        _swallowed()
+
+
+def converse(speaker, listener, tool_name: str, arguments: dict | None = None, *, prefix: str = "",
+             request: str = "", understand_fn=None, explain_fn=None, verify_fn=None) -> ApprovalResult:
+    """Onay konuşması. İş yalnız Eray'ın sözündeki KANITLA ve bağımsız denetçinin de onayıyla yapılır; diğer her
+    durumda karar Lucy'ye/modele döner."""
+    from core.mind import pending
+
+    if understand_fn is None:
+        from core.understanding import understand as understand_fn
+    if verify_fn is None:
+        from core.understanding import verify_consent as verify_fn
+    explain_fn = explain_fn or _explain_default
+    ne = describe(tool_name, arguments)
+    soru = question(tool_name, arguments)
+    q = pending.open("onay", ne, details={"tool": str(tool_name), "neden": why(tool_name, arguments),
+                                          "istek": str(request or "")[:200]})
+    _speak(speaker, f"{prefix}{soru}")
+    changes: tuple = ()   # konuşma boyunca anlaşılan davranış değişiklikleri ("sus, ne için lazım?" kaybolmasın)
+    for _round in range(MAX_ROUNDS):
+        reply = ""
+        try:
+            reply = str(listener.listen_once(timeout=12, silence_duration=0.95, smart_endpoint=False) or "").strip()
+        except Exception:  # noqa: BLE001 — dinleme hatası = cevap yok = iş yapılmaz
+            _swallowed()
+        if not reply:
+            pending.resolve(q.id, "cevap yok")
+            return ApprovalResult(False, "Eray cevap vermedi; iş yapılmadı.")
+        anlam = understand_fn(reply, source="voice", pending=[q])
+        if anlam is None:
+            pending.resolve(q.id, "anlaşılamadı")
+            return ApprovalResult(False, f"Eray'ın cevabı anlaşılamadı («{reply}»); iş yapılmadı. Gerekirse ona sor.")
+        changes += tuple(c for c in anlam.changes() if c not in changes)
+        if any(c.tur in ("durdur", "vazgec") for c in changes):
+            # "dur dur, hepsini bırak": iş yapılmaz VE görev durur (eskiden "planı değiştir" denip döngü sürüyordu).
+            pending.resolve(q.id, "durduruldu")
+            return ApprovalResult(False, f"Eray'ın sözü: «{reply}». Anlamı: {anlam.anlam}. Eray görevi durdurdu; "
+                                         "görev durduruldu, başka araç deneme.", stop=True, changes=changes, reply=reply)
+        ok, neden = anlam.consent_for(q.id, reply)
+        if ok and verify_fn(reply, q):
+            pending.resolve(q.id, "onay")
+            return ApprovalResult(True, f"Eray onay verdi ({neden}).", changes=changes, reply=reply)
+        if ok:   # anlama "izin" dedi ama bağımsız denetçi katılmadı → emin değiliz: Lucy yeniden sorar, iş yapılmaz
+            _speak(speaker, explain_fn({"ne": ne, "neden": why(tool_name, arguments), "istek": request, "soz": reply,
+                                        "anlam": f"{anlam.anlam} (Lucy bu cevaptan emin olamadı)", "soru": soru}))
+            continue
+        cevap = anlam.answer(q.id)
+        if cevap is not None and cevap.sorusu and not cevap.istenen_degisiklik:
+            _speak(speaker, explain_fn({"ne": ne, "neden": why(tool_name, arguments), "istek": request, "soz": reply,
+                                        "anlam": anlam.anlam, "soru": soru}))
+            continue
+        pending.resolve(q.id, "yapılmadı")
+        ek = f" İstediği değişiklik: {cevap.istenen_degisiklik}." if cevap is not None and cevap.istenen_degisiklik else ""
+        return ApprovalResult(False, f"Eray'ın sözü: «{reply}». Anlamı: {anlam.anlam}.{ek} Bu haliyle yapılmadı; "
+                                     "Eray'ın istediğine göre planı değiştir ya da ona sor.", changes=changes, reply=reply)
+    pending.resolve(q.id, "sonuçlanmadı")
+    return ApprovalResult(False, "Onay konuşması sonuçlanmadı; iş yapılmadı.", changes=changes, reply=reply)
+
+
+def _approval_followup(result, cancel_event=None):
+    """Onay cevabının anlamı: davranış değişiklikleri (ör. "sus") uygulanır; durdurma/vazgeçme görevi gerçekten keser
+    (`cancel_event`). Görev durduysa True."""
+    from soul import self_control
+    for ch in getattr(result, "changes", ()) or ():
+        if ch.tur in ("durdur", "vazgec"):
+            continue   # görevi durdurmak cancel_event'in işi; vazgeç eski bir işi kapatmasın
+        try:
+            self_control.apply_change(ch, getattr(result, "reply", ""))
+        except Exception:  # noqa: BLE001 — değişiklik uygulanamazsa onay kararı yine geçerli
+            _swallowed()
+    if getattr(result, "stop", False) and cancel_event is not None:
+        cancel_event.set()
+        return True
+    return False

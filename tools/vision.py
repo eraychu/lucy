@@ -29,9 +29,50 @@ KURALLAR:
 1) Sadece sorulan öğeleri ve ana pencereleri madde madde yaz; boş alanları veya sıradan görev çubuğu ikonlarını tek tek sayma, aynı satırı asla tekrarlama.
 2) Her öğenin hangi monitörde (`[MON 1]` / `[MON 2]`) olduğunu, üzerindeki önemli yazıyı ve cyan koordinat ızgarasına göre merkez noktasını `(X, Y)` olarak yaz (sol monitörde X negatiftir, ör: `(-540, 620)`).
 3) Görmediğin hiçbir şeyi uydurma.
-4) Ekranın bir köşesinde küçük bir pencerede duran kedi kulaklı anime kız 3D karakter, asistan Lucy'nin kendi avatarıdır; görürsen "Lucy'nin avatarı" diye adlandır."""
+4) Ekranın bir köşesinde küçük bir pencerede duran kedi kulaklı anime kız 3D karakter, asistan Lucy'nin kendi avatarıdır; görürsen "Lucy'nin avatarı" diye adlandır.
+5) Lucy'nin kendi pencereleri YALNIZ başlığı "Jarvis 3D", "Jarvis VRM" ya da "Lucy" olan pencerelerdir (run_jarvis3d süreci; görüntüde siyahla kapatılmış olabilir). Claude (masaüstü uygulaması, Claude Code terminali, claude.ai), ChatGPT, Gemini, Copilot gibi başka yapay zekâ uygulamalarının pencereleri Lucy değildir: onları "Lucy'nin penceresi" ya da "asistanın kendi arayüzü" diye anlatma; adlarıyla yaz (ör. "Claude masaüstü uygulaması")."""
 
 _HTTP = httpx.Client(timeout=18.0)
+
+
+def _usage_of(resp) -> dict:
+    """Yanıttaki token kullanımı (OpenAI biçimi ya da Gemini `usageMetadata`) → {prompt_tokens, completion_tokens}."""
+    try:
+        data = resp.json()
+    except (ValueError, AttributeError):
+        return {}
+    u = data.get("usage") if isinstance(data, dict) else None
+    if isinstance(u, dict):
+        return u
+    g = data.get("usageMetadata") if isinstance(data, dict) else None
+    if isinstance(g, dict):
+        return {"prompt_tokens": int(g.get("promptTokenCount") or 0),
+                "completion_tokens": int(g.get("candidatesTokenCount") or 0)}
+    return {}
+
+
+def _metered_post(provider: str, model: str, url: str, **kw):
+    """Görme çağrısı: kaçak döngü sigortası + süre/başarı/token/tahmini maliyet ölçümü (P10, Dilim 0).
+
+    Eskiden görme çağrıları model geçidini atladığı için hiç ölçülmüyordu; "tasarruf" kısıtlarının gerçek bedeli
+    bilinmiyordu. Hata sınıfı çağıranın beklediği gibi yukarı çıkar (çağıranlar zaten yakalıyor).
+    """
+    from core import llm_gateway, metrics
+
+    llm_gateway.fuse_check("vision")
+    t0 = time.monotonic()
+    resp = None
+    try:
+        resp = _HTTP.post(url, **kw)
+        return resp
+    finally:
+        ok = resp is not None and getattr(resp, "status_code", 0) == 200
+        # metrics.* ve _record_cost hatayı kendi içinde yutar; _usage_of da güvenli → ek try gerekmez.
+        metrics.record_call(provider, "vision", time.monotonic() - t0, ok=ok, model=model or "")
+        usage = _usage_of(resp) if ok else {}
+        if usage:
+            metrics.record_llm(provider, "vision", usage)
+            llm_gateway._record_cost(provider, model or "", usage)
 _CACHED_GEMINI_MODEL = None
 _THINK_RE = re.compile(r"<think>.*?</think>", flags=re.DOTALL | re.IGNORECASE)
 
@@ -211,7 +252,7 @@ def _analyze_with_openrouter(base64_data: str, mime_type: str, prompt_text: str,
     }
     for attempt in range(1):
         try:
-            resp = _HTTP.post(url, headers=headers, json=payload, timeout=12.0)
+            resp = _metered_post("openrouter", payload["model"], url, headers=headers, json=payload, timeout=12.0)
             if resp.status_code in (429, 500, 502, 503, 504) and attempt == 0:
                 time.sleep(0.5)
                 continue
@@ -279,7 +320,8 @@ def _openrouter_vision(model: str, base64_data: str, mime_type: str, prompt_text
     if not OPENROUTER_API_KEY or not model:
         return None
     try:
-        resp = _HTTP.post(
+        resp = _metered_post(
+            "openrouter", model,
             f"{OPENROUTER_BASE_URL.rstrip('/')}/chat/completions",
             headers={
                 "Authorization": f"Bearer {OPENROUTER_API_KEY}",
@@ -374,7 +416,8 @@ def _analyze_with_groq_vision(base64_data: str, mime_type: str, prompt_text: str
         return None
     for model_id in ("meta-llama/llama-4-scout-17b-16e-instruct", "llama-3.2-11b-vision-preview"):
         try:
-            resp = _HTTP.post(
+            resp = _metered_post(
+                "groq", model_id,
                 "https://api.groq.com/openai/v1/chat/completions",
                 headers={
                     "Authorization": f"Bearer {GROQ_API_KEY}",
@@ -404,8 +447,39 @@ def _analyze_with_groq_vision(base64_data: str, mime_type: str, prompt_text: str
     return None
 
 
+def _analyze_with_claude(base64_data: str, mime_type: str, prompt_text: str):
+    """Claude beyni (`llm.brain = "claude"` + anahtar): görme amacı ağ geçidinden (rol zinciri `vision`).
+
+    DeepSeek beyninde ya da anahtar yokken hiç denenmez (None). Hata ya da boş cevap → None; çağıran bugünkü yola
+    (OpenRouter/Gemini/Groq) düşer.
+    """
+    from core import llm_gateway
+
+    if llm_gateway.brain() != "claude" or not llm_gateway.has_keys("anthropic"):
+        return None
+    try:
+        resp = llm_gateway.create("vision", max_tokens=1400, messages=[{
+            "role": "user",
+            "content": [
+                {"type": "text", "text": prompt_text},
+                {"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{base64_data}"}},
+            ],
+        }])
+        return _clean_vlm_text(resp.choices[0].message.content or "") or None
+    except Exception:  # noqa: BLE001 — zincirdeki her sağlayıcı hatası (SDK/HTTP/sigorta) → bugünkü yol
+        _swallowed()
+        return None
+
+
 def _send_vision_request(send_b64: str, send_mime: str, prompt_text: str, gemini_api_key=None, model=None,
                          openrouter_model=None):
+    # 0. Claude beyni: ilk deneme ağ geçidinden (hata/boş → aşağıdaki bugünkü yol aynen). Bu deneme hızlı OpenRouter
+    #    modelini (`openrouter_model`) yok sayar; o yalnız aşağıdaki OpenRouter adımında kullanılır.
+    if model is None and gemini_api_key is None:
+        claude_res = _analyze_with_claude(send_b64, send_mime, prompt_text)
+        if claude_res:
+            return claude_res
+
     # 1. OpenRouter: basit ekran sorularında hızlı 8B, detay/koordinatta ağır model.
     if model is None and gemini_api_key is None:
         or_res = _analyze_with_openrouter(send_b64, send_mime, prompt_text, model=openrouter_model)
@@ -431,7 +505,7 @@ def _send_vision_request(send_b64: str, send_mime: str, prompt_text: str, gemini
 
         for attempt in range(1):
             try:
-                resp = _HTTP.post(url, headers=headers, json=payload, timeout=12.0)
+                resp = _metered_post("gemini", model_name, url, headers=headers, json=payload, timeout=12.0)
 
                 if resp.status_code == 404 and model is None:
                     fallback = _pick_flash_model(api_key)
@@ -639,6 +713,7 @@ def capture_and_analyze_screen(question="", monitor=0):
         send_b64, send_mime = _scaled_image(send_b64, send_mime, max_width=1280)
     analysis = _send_vision_request(send_b64, send_mime, prompt_text, openrouter_model=fast_screen_model)
     if fast_screen_model and str(analysis).startswith(("EKRAN ANALİZ HATASI", "EKRAN YAKALAMA HATASI")):
+        # Claude beyninde Claude burada yeniden denenir; buraya yalnız her yol (Claude dahil) düştüyse gelinir.
         analysis = _send_vision_request(send_b64, send_mime, prompt_text, openrouter_model=None)
     if str(analysis).startswith(("EKRAN ANALİZ HATASI", "EKRAN YAKALAMA HATASI")):
         # VLM servisi cevap veremedi ama video izlerken kare özetimiz olabilir.

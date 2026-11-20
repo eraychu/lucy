@@ -12,16 +12,12 @@ Kapatma: config/agents.json -> scope.tool_policy.enabled = false
 import re
 
 from core.semantic_router import tokens as _tokens
+from core.understanding.capabilities import CORE_TOOLS
 
-# Her durumda görünür kalan çekirdek (11 araç). 50 şemayı her tura göndermek modelin
-# dikkatini dağıtıp yanlış/ekstra araç çağırmasına yol açıyordu.
-# (windows/ui_tree/read_text bilinçli olarak YOK: "ekranda ne var" gibi sorularda
-#  modele verildiğinde gereksiz zincir kuruyordu.)
-ALWAYS = {
-    "open_target", "run_powershell", "get_active_context",
-    "see_screen", "watch_context", "media_control",
-    "web_search", "list_dir", "read_file", "write_file", "edit_file",
-}
+# Çekirdek araç kümesi: tek kaynak yetenek kataloğu (ADR-043 A3b). Eray'ın sözü için araç seçimi artık anlamdan
+# (`core/understanding/capabilities.plan_for`); buradaki kelime kuralları yalnız Lucy'nin kendi görev metinleri
+# (arka plan görevi, düzeltme turu) ve anlam kutusu olmayan eski çağıranlar için kalır.
+ALWAYS = set(CORE_TOOLS)
 
 _MULTI_RE = re.compile(r"\b(ve\s+sonra|ard[ıi]ndan|sonra\s+da|ayr[ıi]ca|bir\s+de|hem\s+\w+\s+hem)\b", re.I)
 _SIMPLE_MAX = 110
@@ -71,16 +67,17 @@ _RULES = [
         # "sekme" geçen istek bu kurala girmez: close_app TÜM tarayıcıyı kapatır.
         re.compile(r"^(?!.*sekme)(?!.*tab\b).*?(?<![a-zçğıöşü])(kapat|kapa\b|sonland[ıi]r|[çc][ıi]k[ıi][şs] yap)",
                    re.I | re.S),
-        {"close_app", "browser_close", "media_control"},
-        "Uygulama/pencere kapatmak için `close_app` kullan (run_powershell Stop-Process DEĞİL). "
+        {"close_app", "browser_close", "media_control", "browser_tab"},
+        "Bir sekmeyi/videoyu kapatmak için `browser_tab` (eylem='kapat'); uygulamanın TAMAMI için `close_app` kullan "
+        "(run_powershell Stop-Process ya da tıklama DEĞİL). "
         "Sonuç 'DOĞRULANAMADI' ise 'kapattım' deme.",
     ),
     (
         "youtube_latest",
         re.compile(r"(?:(son|en\s+son|yeni)\s+(video|yay[ıi]n|vlog))", re.I),
-        {"open_youtube_latest", "watch_context", "media_control"},
-        "Bu görev için en uygun araç `open_youtube_latest`. `query` alanına kanal/ad yaz; "
-        "tek çağrı yeterli. Sonuç geldiyse başka araç çağırma, `browser_*` kullanma.",
+        {"youtube_find", "browser_tab", "watch_context", "media_control"},
+        "`youtube_find` ile adaylara bak (kanal doğru adla, güncel istekte siralama='yeni'), Eray'ın isteğine uyanı "
+        "SEÇ ve `browser_tab` ile aç (öncekinin yerine ise nerede='ayni').",
     ),
     (
         "vision",
@@ -189,7 +186,9 @@ def advice(message: str) -> dict | None:
     if simple and rule_id == "youtube_latest" and _YT_VERB_RE.search(msg):
         query = youtube_query(msg)
         if query:
-            prefetch = {"name": "open_youtube_latest", "args": {"query": query}}
+            # A2 (ADR-043): ön çalıştırma yalnız ADAY arar (R0); seçip açmayı Lucy yapar. Eskiden ilk sonucu
+            # körlemesine açıyordu (2026-11-19: başka kanaldan fragman klibi açıldı).
+            prefetch = {"name": "youtube_find", "args": {"sorgu": query, "siralama": "yeni"}}
     # Kural eşleşmese bile basit istekte 50 şema yerine çekirdek araçlar gönderilir.
     # Karmaşık görevlerde filtre uygulanmaz (görev çok araç gerektirebilir).
     tools = (set(ALWAYS) | (allowed or set())) if simple else None

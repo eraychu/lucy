@@ -1,4 +1,5 @@
 import asyncio
+import time
 import io
 import wave
 import numpy as np
@@ -81,8 +82,18 @@ def _remember(key: str, value: str):
         _swallowed()
 
 
+_STATE_AT = {"at": 0.0}
+
+
+def state_age() -> float | None:
+    """Son `set_state` çağrısından bu yana geçen süre (sn; hiç çağrılmadıysa None) — bayat durum bekçisi."""
+    at = _STATE_AT["at"]
+    return (time.monotonic() - at) if at else None
+
+
 def set_state(state: str):
     """state: 'idle' | 'listening' | 'thinking' | 'speaking' | 'watching'"""
+    _STATE_AT["at"] = time.monotonic()
     _remember("state", state)
     _send({"type": "state", "value": state})
     try:

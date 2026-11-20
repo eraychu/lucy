@@ -10,7 +10,8 @@ from core.jarvis_log import get_logger
 from tools import video_audio
 
 log = get_logger("video")
-CHUNK_SEC = 14.0          # her parça bu kadar saniyelik ses
+CHUNK_SEC = 14.0          # ESKİ parça uzunluğu; izlerken `watch.chunk_sec` (6 sn, örtüşmeli + VAD; ADR-043 A4e)
+OVERLAP_SEC = 0.8
 KEEP_SEC = 15 * 60        # transkript hafızası
 MAX_SESSION_SEC = 4 * 3600
 
@@ -26,22 +27,6 @@ _vision = {
     "desc": "", "at": 0.0, "sent": 0, "hour": 0, "count": 0,
     "thread": None, "error": "", "prev": None,
 }
-
-
-_media_cache = {"at": 0.0, "text": ""}
-
-
-def _cached_media(ttl: float = 45.0) -> str:
-    """Medya/ön plan bilgisini seyrek günceller (PowerShell çağrısı yavaş olabilir)."""
-    now = time.monotonic()
-    if _media_cache["text"] and (now - _media_cache["at"]) < ttl:
-        return _media_cache["text"]
-    try:
-        _media_cache["text"] = _media_line()
-        _media_cache["at"] = now
-    except Exception:
-        _media_cache["text"] = ""
-    return _media_cache["text"]
 
 
 def _vision_worker(stop):
@@ -104,6 +89,9 @@ def _vision_worker(stop):
             if int(_vision.get("count", 0)) >= limit:
                 continue  # saatlik kota
             from tools import vision as _vis
+            from perception import screen_state
+            # Kare ana monitörden: damga ana monitör / odak kimliğine göre (tur 2 N3; screen_state.frame_stamp).
+            page_version = screen_state.frame_stamp()[0]
             text = _vis.analyze_frame_fast(_encode_jpeg(img))
             last_at = time.monotonic()
             if not text:
@@ -124,12 +112,22 @@ def _vision_worker(stop):
                 modules.load_builtin()
                 heard = " ".join(_recent_transcript(40)[-3:])
                 bus.publish(bus.SCENE_OBSERVED, scene=text, prev=old_desc, diff=diff,
-                            media=_cached_media(), heard=heard, spike=spike,
-                            self_window=_own_window_active())
+                            media=_media_line(), heard=heard, spike=spike,
+                            self_window=_own_window_active(), screen_version=page_version)
             except Exception:
                 _swallowed()
         except Exception as exc:
             _vision["error"] = f"{type(exc).__name__}: {exc}"[:120]
+
+
+def _scene_line() -> str:
+    """Görülen sahne: Ekran Durumu'nda bu sayfaya ait taze bakış varsa o (ADR-043 A4), yoksa eski otomatik kare."""
+    from perception import screen_state
+
+    s = screen_state.snapshot()
+    if s.gorsel and s.gorsel.page_version == s.page_version:
+        return f"{s.gorsel.metin} (yaklaşık {max(0, int(time.time() - s.gorsel.ts))} sn önce)"
+    return last_frame_desc()
 
 
 def last_frame_desc() -> str:
@@ -222,23 +220,59 @@ def is_playing(window: float = AUDIO_EVIDENCE_SEC) -> bool:
 
 def _watch_label() -> str:
     """Kanıta dayalı etiket: YouTube yalnız medya/pencere başlığında gerçekten görünüyorsa söylenir."""
-    from tools.window_state import foreground_title
+    from perception import screen_state
 
-    seen = f"{_media_cache.get('text') or ''} {foreground_title() or ''}".lower()
-    return "YouTube videosu izliyorum." if "youtube" in seen else "Bir video izliyorum."
+    s = screen_state.snapshot()
+    if s.ts:
+        page = s.page
+    else:   # Omni kapalı: Ekran Durumu yazılmıyor → ön plan başlığının biçimi
+        from tools.window_state import foreground_title
+
+        page = screen_state.page_of(foreground_title())[0]
+    return "YouTube videosu izliyorum." if page in ("youtube", "youtube_ana") else "Bir video izliyorum."
+
+
+def _omni_paused() -> bool:
+    """Omni görüşme / hassas pencere yüzünden yakalamayı durdurdu mu? O sırada hoparlör sesi (karşı tarafın sesi)
+    yazıya dökülmez ve "izliyorum" denmez (hata avı C4)."""
+    try:
+        from perception import omni_watch
+
+        return bool(omni_watch._state.get("paused"))
+    except ImportError:
+        return False
+
+
+def _media_evidence() -> bool:
+    """Ekranda medya var mı (Ekran Durumu: medya penceresi görünüyor ya da medya oynuyor)? Kendiliğinden başlayan
+    dinlemede "video izliyorum" yalnız bununla denir; oyun / Discord / Spotify sesi video değildir (hata avı C4)."""
+    from perception import screen_state
+
+    s = screen_state.snapshot()
+    if s.ts:
+        return bool(s.media_window) or s.medya.durum == "oynuyor"
+    try:   # Omni kapalı: Ekran Durumu yazılmıyor → görünen pencere başlıklarının biçimi
+        from tools.window_state import foreground_title, visible_by_monitor
+
+        titles = [foreground_title() or ""] + [t for _n, t in visible_by_monitor()]
+        return any(screen_state.page_of(t)[0] in ("youtube", "youtube_ana", "medya") for t in titles if t)
+    except Exception:  # noqa: BLE001 — başlıklar okunamazsa "bilinmiyor" ≠ "yok": ses kanıtı yeter
+        return True
 
 
 def _note_audio(rec) -> None:
     """Ses gerçekten çalıyorsa izleme etkinliğini başlat/tazele (core/activity, Aşama 2a)."""
     level = float(getattr(rec, "level", 0.0) or 0.0)
-    if level < 0.002:
+    if level < 0.002 or _omni_paused():
+        return
+    user_asked = _state.get("origin") == "user"
+    if not user_asked and not _media_evidence():
         return
     _state["audio_at"] = time.monotonic()
     from core import activity
 
     if activity.touch(VIDEO_ACTIVITY_KEY):
         return
-    user_asked = _state.get("origin") == "user"
     activity.start("watching", key=VIDEO_ACTIVITY_KEY, origin="user" if user_asked else "self",
                    evidence_source="tools.video", evidence_detail=f"sistem sesi çalıyor (seviye {level:.3f})",
                    goal="ekranda oynayan videoyu izlemek",
@@ -246,27 +280,51 @@ def _note_audio(rec) -> None:
                    label=_watch_label(), probe=is_playing)
 
 
+def _chunk_sec() -> float:
+    try:
+        from core import config
+
+        return max(3.0, float(config.get("watch.chunk_sec")))
+    except (ImportError, KeyError, TypeError, ValueError):
+        return 6.0
+
+
 def _worker(stop, rec):
     last_text = ""
+    prev_chunk_text = ""   # örtüşen kuyruğun önceki parçadaki metni (hata avı C11: sınırda kelime tekrarı)
+    tail = None
     while not stop.is_set():
         if time.monotonic() - _state["started"] > MAX_SESSION_SEC:
             break
         if stop.wait(1.0):
             break
+        if _omni_paused():
+            # Görüşme / hassas pencere: hoparlördeki ses (karşı tarafın sesi) STT'ye gitmez, tampon atılır.
+            if rec.buffered_seconds() > 0:
+                rec.take()
+            tail, prev_chunk_text = None, ""
+            continue
         _note_audio(rec)
-        if rec.buffered_seconds() < CHUNK_SEC:
+        if rec.buffered_seconds() < _chunk_sec():
             continue
         audio = rec.take()
-        # Sessiz parçayı çeviriye gönderme (Groq Whisper ücreti + boş transkript).
+        # Sessiz parçayı çeviriye gönderme (boş transkript). Konuşma olmayan parçayı VAD ayrıca eler.
         if float(getattr(rec, "level", 0.0) or 0.0) < 0.002:
+            tail, prev_chunk_text = None, ""
             continue
+        chunk = video_audio.join_tail(tail, audio)
+        overlapped = tail is not None and len(tail) > 0
+        tail = audio[-int(OVERLAP_SEC * video_audio.TARGET_RATE):] if len(audio) else None
         _state["chunks"] += 1
         try:
-            text = video_audio.transcribe(audio)
+            raw = video_audio.transcribe(chunk)
         except Exception as exc:
             log.warning(f"transkripsiyon hatası: {exc}")
+            prev_chunk_text = ""
             continue
-        text = (text or "").strip()
+        raw = (raw or "").strip()
+        text = video_audio.drop_overlap(prev_chunk_text, raw) if overlapped else raw
+        prev_chunk_text = raw
         if not text or _HALL_RE.search(text) or text == last_text:
             continue
         last_text = text
@@ -286,26 +344,43 @@ def _worker(stop, rec):
     log.info("video dinleme durdu")
 
 
-def start_listening(existing_recorder=None) -> str:
-    """Sistem sesini dinlemeyi başlatır (zaten açıksa dokunmaz).
+def _page_key() -> str:
+    """Dinlenen sayfanın kimliği (Ekran Durumu; biçim). Aynı sayfada yeniden başlayan dinleme dökümü korur."""
+    try:
+        from perception import screen_state
+
+        s = screen_state.snapshot()
+        return f"{s.page}|{s.page_title}" if s.ts else ""
+    except ImportError:
+        return ""
+
+
+def start_listening(existing_recorder=None, origin: str = "self") -> str:
+    """Sistem sesini dinlemeyi başlatır (zaten açıksa dokunmaz; yalnız kökeni "user"a yükseltebilir).
 
     `existing_recorder`: oto-izleme zaten bir kayıt cihazı açtıysa onu kullan
     (aynı hoparlör kaynağına iki kez bağlanmayalım).
+    `origin` (tur 2 N2): "user" YALNIZ Eray'ın açık isteğinde (birlikte izleme / anlatım). Lucy'nin kendi araç
+    çağrısı (`watch_context`) ya da oto-izleme "self"dir: medya kanıtı ister, medya gidince kendiliğinden durur.
     """
+    origin = "user" if origin == "user" else "self"
     th = _state["thread"]
     if th is not None and th.is_alive():
+        if origin == "user":
+            _state["origin"] = "user"   # Eray'ın isteği süren kendiliğinden dinlemeyi sahiplenir (oto-durdurma yok)
         return "Video sesini zaten dinliyorum."
     rec = existing_recorder or video_audio.LoopbackRecorder()
     if existing_recorder is None and not rec.start():
         _state["error"] = rec.error
         return f"Video sesini dinleyemiyorum: {rec.error}"
     stop = threading.Event()
+    page = _page_key()
+    same_page = bool(page) and page == _state.get("page")
     _state.update(stop=stop, recorder=rec, started=time.monotonic(), error="", chunks=0, speech=0,
-                  shared=bool(existing_recorder), audio_at=0.0,
-                  # oto-izleme kayıt cihazını devrettiyse Lucy kendiliğinden başladı; yoksa istek üzerine
-                  origin="self" if existing_recorder else "user")
-    with _lock:
-        _transcript.clear()
+                  shared=bool(existing_recorder), audio_at=0.0, origin=origin, page=page)
+    if not same_page:   # tur 2 N5: aynı videoda duraklat-sürdür sonrası önceki döküm (bağlam) kaybolmaz
+        with _lock:
+            _transcript.clear()
     t = threading.Thread(target=_worker, args=(stop, rec), name="VideoListen", daemon=True)
     _state["thread"] = t
     t.start()
@@ -424,19 +499,29 @@ def stop_auto_watch() -> str:
 
 
 def _media_line() -> str:
-    try:
-        from tools.local import media_control
-        info = media_control("now_playing")
-    except Exception as exc:
-        info = f"medya bilgisi alınamadı: {exc}"
+    """Medya + sayfa + monitörler TEK otoriteden (perception/screen_state; ADR-043 A4). Eskiden PowerShell medya
+    sorgusu + 45 sn önbellekti; "medya oturumu yok" Lucy'ye "video yok" diye okunuyordu (2026-11-19 17:33)."""
+    from perception import screen_state
+
+    if screen_state.snapshot().ts:
+        return screen_state.media_line()
+    # Omni kapalı (kod varsayılanı): Ekran Durumu yazılmıyor → ön plan + monitörler (hata avı C12; _watch_label gibi).
     try:
         from tools.window_state import foreground_title, monitors_line
-        fg = foreground_title()
-        mons = monitors_line()
-    except Exception:
+
+        fg, mons = " ".join(str(foreground_title() or "").split()), monitors_line() or ""
+    except Exception:  # noqa: BLE001 — pencere başlıkları okunamazsa yalnız "bilinmiyor"
         fg, mons = "", ""
-    return (f"Medya: {info}" + (f" | Odaktaki (klavye) pencere: {fg}" if fg else "")
-            + (f" | {mons}" if mons else ""))
+    out = "Medya: bilinmiyor (Ekran Durumu kapalı; yalnız pencere başlıkları)"
+    page, title = screen_state.page_of(fg)
+    label = screen_state.page_label(page)
+    if label:
+        out += f" | Sayfa: {label}" + (f" «{title[:80]}»" if title else "")
+    if fg:
+        out += f" | Odaktaki (klavye) pencere: {fg[:80]}"
+    if mons:
+        out += f" | {mons}"
+    return out
 
 
 def _recent_transcript(seconds=150):
@@ -449,7 +534,7 @@ def _recent_transcript(seconds=150):
 def get_watch_context() -> str:
     """Araç çıktısı: şu an izlenen şey + son konuşmalar (duyulanlar) + önceki yorumlar."""
     if not is_listening():
-        start_listening()
+        start_listening(origin="self")   # Lucy'nin kendi aracı: Eray istemedi (tur 2 N2)
     lines = [_media_line()]
     if _state["error"]:
         lines.append(f"[SES YOK] {_state['error']} — videonun sesini duyamıyorsun, bunu söyle ve uydurma.")
@@ -466,7 +551,7 @@ def get_watch_context() -> str:
             lines.append("[Şu an ses çıkışı sessiz: video duraklatılmış, sessizde ya da müzikli/sözsüz bir bölüm olabilir.]")
         else:
             lines.append("[Ses var ama anlaşılır konuşma yok: müzik/efekt olabilir. Ekrana bakıp görüntüden yorum yap.]")
-    frame = last_frame_desc()
+    frame = _scene_line()
     if frame:
         lines.append(f"EKRANDAKİ SAHNE (otomatik kare): {frame}")
     elif _vision.get("error"):
@@ -489,7 +574,7 @@ def build_commentary_payload(note: str = "", narrate: bool = False) -> str:
 
     narrate=True: Eray "devamlı anlat" dedi → fikir değil, o an NE OLDUĞUNU kısaca anlat (kanıta dayalı).
     """
-    start_listening()
+    start_listening(origin="user")   # Eray açıkça birlikte izleme / anlatım istedi (tur 2 N2)
     style = f" Yorum tarzı: {note.strip()}." if note and note.strip() else ""
     if narrate:
         return (

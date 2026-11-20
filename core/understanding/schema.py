@@ -1,0 +1,369 @@
+"""`Anlam` şeması (sürüm 9) —Eray'ın bir sözünün bağlamıyla anlaşılmış hali (ADR-043).
+
+Kalıp değil zengin anlam (Eray, 2026-11-19 madde 11): alanların çoğu serbest metindir. Sabit adlı tek yer
+`durum_degisikligi.tur`: Lucy'nin bedeninin/otoritelerinin YAPABİLDİĞİ işlerin adları (bir arayüz; anlamı sınırlamaz).
+Bir işin yapılması bir etiketle değil KANITLA olur (`consent_for`): Eray'ın sözünden tam o işe izin veren kısmın
+alıntısı sözde gerçekten geçmeli; soru ya da istenen değişiklik varsa iş yapılmaz, karar Lucy'nin tam beynine döner.
+Geçersiz/eksik model çıktısı uydurulmaz → `parse` None döner (güvenlik tabanı: anlamadan eylem yok).
+"""
+from __future__ import annotations
+
+import json
+import math
+import re
+from dataclasses import dataclass, field
+
+# v6 (Y2): bekleyen_sorular[].ilgili zorunlu bool; v7 (tur 5): vazgec.is_id; v8 (Adım 3): oneri_cevabi;
+# v9 (C3 Duygu): Anlam.ciddi (korunan iş ayrımı) + tutum ilgisizlik
+SCHEMA_VERSION = 9
+KIME = ("lucy", "baska", "kendi", "belirsiz")
+# Lucy'nin bugün uygulayabildiği durum değişiklikleri (yeni yetenek = buraya ad + `soul/self_control.apply_change`).
+DURUM_TURLERI = ("sessizlik", "konusabilirsin", "anlatim_kapat", "yerinde_dur", "gezinebilirsin", "otur", "uzan",
+                 "kalk", "kurallari_kaldir",
+                 # v2 (A3a): sesli döngünün durumu — eskiden EXIT/SLEEP/BARE_STOP/PAUSE/RESUME kelime kapılarıydı.
+                 "uyu", "programi_kapat", "durdur", "beklet", "devam_et",
+                 # v4 (A3c): açık/bekleyen bir işten vazgeçmek (eskiden commitments._CANCEL_RE).
+                 "vazgec",
+                 # v5 (ADR-044 C1): Eray Lucy'nin bir davranışını daha çok/az istiyor ya da eski haline dönmesini
+                 # istiyor — Lucy'nin kabul ettiği bir RİCA (huy ayarı değil; core/mind/rapport).
+                 "rica")
+# v5 (ADR-044): ricanın etkilediği davranış (arayüz kataloğu; "konusma" şemsiye, "genel" hepsi), yönü ve ne zamana kadar
+# geçerli olduğu (anlama modeli sözden çıkarır; core/mind/rapport duruma bakarak bitirir — süre sayısı yok).
+DAVRANISLAR = ("genel", "konusma", "yorum", "seslenme", "ic_ses", "anlatim", "hareket", "jest", "kuslik", "saka")
+YONLER = ("artir", "azalt", "eski_haline")
+GECERLILIK = ("bu_etkinlik", "bugun", "kalici", "belirsiz")
+# v2 (A3a): Lucy'nin beyin turu olmadan hemen yapabildiği işler (eskiden `fast_reflex` / `lucy_presence` kalıpları).
+HIZLI_EYLEMLER = ("medya_sonraki", "medya_onceki", "medya_oynat_duraklat", "ses_ac", "ses_kis", "uygulama_ac", "beden",
+                  "tekrarla")   # v4 (A3c): son söyleneni aynen tekrar (eskiden beyindeki _REPEAT_RE)
+# Beden hareketleri: frontend behavior.js katalogu (core/lucy_presence._ACTIONS kimlikleri).
+BEDEN_EYLEMLERI = ("flip_back", "cartwheel", "flip_forward", "jump", "dance", "sit_on_window", "sit", "wave", "bow",
+                   "celebrate", "turn_around", "come_back", "run_away", "run", "walk")
+# v3 (A3b): Lucy'nin yetenek aileleri — hedefin hangi yetenekle yapılacağı (arayüz; ayrıntısı, araçları ve şeridi
+# `core/understanding/capabilities.py` kataloğunda). Eskiden router + fast_lane + tool_policy kelime kurallarıydı.
+YETENEKLER = ("video", "sekme", "uygulama", "medya", "ekran", "anlatim", "dosya", "silme", "geri_getirme",
+              "web", "tarayici", "zamanlama", "is_yonetimi", "arka_plan", "bellek", "unutma", "sistem", "diger")
+# v4 (A3c): Eray'ın Lucy'ye tutumu — duygu motorunun girdi arayüzü (eskiden soul/mood kelime sözlükleri). Sayısal
+# etkiler soul/mood'da; burada yalnız "ne oldu" (özürde siddet = samimiyet).
+# v9 (C3): ilgisizlik — Eray Lucy'yi bağlamında geçiştiriyor (eskiden short_streak/_SHORT_OK kelime sayacı).
+TUTUM_TURLERI = ("hakaret", "kucumseme", "sevgi", "ozur", "tesekkur", "saka", "ayrilma", "yorgunluk", "ilgisizlik")
+# v8 (Adım 3, irade): Eray'ın Lucy'nin KENDİ önerisine cevabı (core/mind/will). Kelimeyle değil anlamdan; kanıt
+# alıntısıyla doğrulanır (`Anlam.proposal_answer`).
+ONERI_TURLERI = ("kabul", "ret", "kosul", "erteleme", "ilgisiz")
+KAPANMA_MIN_CONF = 0.85
+CONSENT_MIN_CONF = 0.75
+CHANGE_MIN_CONF = 0.6
+ONERI_MIN_CONF = 0.75   # öneri cevabı (kabul/ret/koşul/erteleme) bunun altında belirsizdir → hiçbir şey değişmez
+
+
+def _s(v, limit: int = 400) -> str:
+    return " ".join(str(v or "").split())[:limit]
+
+
+def _fold(text: str) -> str:
+    """Alıntı doğrulaması için biçim normalleştirme (büyük/küçük harf, noktalama, boşluk) — anlam yorumu DEĞİL."""
+    t = str(text or "").replace("İ", "i").replace("I", "ı").casefold()
+    return " ".join(re.sub(r"[^\w\s]", " ", t).split())
+
+
+@dataclass(frozen=True)
+class BekleyenCevap:
+    soru_id: str
+    ilgili: bool = False       # zorunlu: söz bu soruyla ilgili mi (eskiden eray_ne_diyor = "ilgisiz" nöbetçisi)
+    eray_ne_diyor: str = ""
+    izin_alintisi: str = ""
+    istenen_degisiklik: str = ""
+    sorusu: str = ""
+
+
+@dataclass(frozen=True)
+class OneriCevabi:
+    """v8: Eray'ın Lucy'nin önerisine cevabı. `alinti`: sözden cevabı gösteren kısım (harfiyen); `ciddi`: reddederken
+    gerçek bir acil durumdan / ciddi bir sınırdan söz ediyor (müzakere açılmaz)."""
+    soru_id: str
+    tur: str
+    alinti: str = ""
+    guven: float = 0.0
+    ciddi: bool = False
+
+
+@dataclass(frozen=True)
+class DurumDegisikligi:
+    tur: str
+    ayrinti: str = ""
+    kapsam: str = ""
+    siddet: float = 0.0
+    davranis: str = ""        # v5: rica için (DAVRANISLAR)
+    yon: str = ""             # v5: rica için (YONLER)
+    gecerlilik: str = "belirsiz"   # v5: rica ve sessizlik için (GECERLILIK)
+    is_id: str | None = None       # v7: vazgec için — bağlamdaki açık işlerden modelin seçtiği kimlik
+    # Tur 6 N2: model bir kimlik yazdı ama doğrulanamadı (biçim, büyük harf, serbest metin, listede yok). "Kimlik yok"
+    # (belirsiz vazgec → en son açık iş) ile karıştırılmaz: böyle bir vazgec hiçbir işi kapatmaz.
+    is_id_gecersiz: bool = False
+
+
+@dataclass(frozen=True)
+class HizliEylem:
+    ad: str
+    nesne: str = ""
+
+
+@dataclass(frozen=True)
+class Tutum:
+    tur: str
+    siddet: float = 0.5
+
+
+@dataclass(frozen=True)
+class Hedef:
+    eylem: str
+    nesne: str = ""
+    kisitlar: tuple = ()
+    yetenek: str = "diger"   # v3: YETENEKLER'den
+    guncel: bool = False     # v3: Eray en yeni/güncel olanı istiyor
+
+
+@dataclass(frozen=True)
+class Anlam:
+    kime: str
+    anlam: str
+    guven: float
+    beklenti: str = ""
+    bekleyen_sorular: tuple = ()
+    durum_degisikligi: tuple = ()
+    hedefler: tuple = ()
+    ton: str = ""
+    guncel_bilgi_gerekir: str = ""
+    netlestir: str = ""
+    cevap_gerekir: bool = True
+    hizli_eylem: tuple = ()
+    tutum: tuple = ()
+    oneri_cevabi: OneriCevabi | None = None   # v8: yapısal olarak geçerli ham okuma; doğrulama proposal_answer'da
+    # v9 (C3): Eray gerçek bir acil durumdan / ciddi bir ihtiyaçtan söz ediyor (şaka, naz, sabırsızlık değil). Korunan
+    # iş ayrımının yapısal girdisi (ret teklifi oluşmaz). `OneriCevabi.ciddi`den ayrı: o yalnız öneriye verilen ret.
+    ciddi: bool = False
+    surum: int = SCHEMA_VERSION
+    ham: dict = field(default_factory=dict, compare=False, repr=False)
+
+    def answer(self, soru_id: str) -> BekleyenCevap | None:
+        return next((b for b in self.bekleyen_sorular if b.soru_id == soru_id), None)
+
+    def consent_for(self, soru_id: str, utterance: str) -> tuple[bool, str]:
+        """Bu söz, `soru_id`'deki işi ŞİMDİ yapmaya izin veriyor mu? (izin, neden). Kanıt yoksa izin yok."""
+        if self.kime != "lucy":
+            return False, f"söz Lucy'ye değil ({self.kime})"
+        b = self.answer(soru_id)
+        if b is None:
+            return False, "bu soruya cevap değil"
+        if not b.ilgili:   # tur 3 #5: şemanın kuralı (eksik → ilgisiz) en tehlikeli tüketicide de geçerli
+            return False, "söz bu soruyla ilgili değil"
+        if b.sorusu:
+            return False, f"Eray soru soruyor: {b.sorusu}"
+        if b.istenen_degisiklik:
+            return False, f"Eray değişiklik/koşul istiyor: {b.istenen_degisiklik}"
+        quote = _fold(b.izin_alintisi)
+        if not quote:
+            return False, "izin veren söz yok"
+        if f" {quote} " not in f" {_fold(utterance)} ":   # kelime sınırında ("yap" ≠ "sakın yapma")
+            return False, f"izin alıntısı sözde geçmiyor: {b.izin_alintisi!r}"
+        if self.guven < CONSENT_MIN_CONF:
+            return False, f"güven düşük ({self.guven:.2f})"
+        return True, f"kanıt: {b.izin_alintisi!r}"
+
+    def proposal_answer(self, soru_id: str, utterance: str) -> OneriCevabi | None:
+        """v8: Bu söz Lucy'nin `soru_id` önerisine KANITLI bir cevap mı? Söz Lucy'ye olmalı, alıntı sözde kelime
+        sınırında geçmeli ("olur" ≠ "olursa"), güven (alanın ve anlamın) eşiğin üstünde olmalı; yoksa None — kanıtsız
+        ya da belirsiz söz ret de kabul de sayılmaz. `ilgisiz` kanıt istemez (hiçbir şeyi değiştirmez)."""
+        oc = self.oneri_cevabi
+        if oc is None or self.kime != "lucy" or not soru_id or oc.soru_id != soru_id:
+            return None
+        if min(oc.guven, self.guven) < ONERI_MIN_CONF:
+            return None
+        if oc.tur == "ilgisiz":
+            return oc
+        quote = _fold(oc.alinti)
+        if not quote or f" {quote} " not in f" {_fold(utterance)} ":
+            return None
+        return oc
+
+    def changes(self) -> tuple:
+        """Uygulanabilir durum değişiklikleri (Lucy'ye söylenmiş ve yeterince emin)."""
+        if self.kime != "lucy" or self.guven < CHANGE_MIN_CONF:
+            return ()
+        return self.durum_degisikligi
+
+    def summary(self) -> str:
+        parts = [f"{self.kime}", f"güven {self.guven:.2f}", self.anlam[:120]]
+        if self.ciddi:
+            parts.append("(ciddi)")
+        if self.durum_degisikligi:
+            parts.append("değişiklik: " + ", ".join(d.tur + (f"[{d.is_id}]" if d.is_id else "[geçersiz]"
+                                                             if d.is_id_gecersiz else "")
+                                                    for d in self.durum_degisikligi))
+        if self.hedefler:
+            parts.append("hedef: " + ", ".join(f"{h.yetenek}:{h.eylem} {h.nesne}".strip()[:60] for h in self.hedefler))
+        if self.hizli_eylem:
+            parts.append("hızlı: " + ", ".join(f"{h.ad} {h.nesne}".strip() for h in self.hizli_eylem))
+        if self.tutum:
+            parts.append("tutum: " + ", ".join(f"{t.tur} {t.siddet:.1f}" for t in self.tutum))
+        if self.oneri_cevabi is not None:
+            oc = self.oneri_cevabi
+            parts.append(f"öneri {oc.soru_id}: {oc.tur} {oc.guven:.2f}" + (f" «{oc.alinti[:40]}»" if oc.alinti else "")
+                         + (" (ciddi)" if oc.ciddi else ""))
+        for b in self.bekleyen_sorular:
+            parts.append(f"{b.soru_id}: " + (b.eray_ne_diyor[:60] if b.ilgili else "ilgisiz")
+                         + (f" | izin «{b.izin_alintisi}»" if b.izin_alintisi else ""))
+        return " | ".join(p for p in parts if p)
+
+
+def _extract_json(text: str) -> dict | None:
+    t = str(text or "").strip()
+    if not t:
+        return None
+    m = re.search(r"\{.*\}", t, re.S)
+    if not m:
+        return None
+    try:
+        d = json.loads(m.group(0))
+    except ValueError:
+        return None
+    return d if isinstance(d, dict) else None
+
+
+def _conf(v) -> float | None:
+    """Güven/şiddet sayısı [0, 1]. Bool, NaN ve sonsuz geçersizdir (NaN her `<` kapısından geçiyordu)."""
+    if isinstance(v, bool):
+        return None
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(f):
+        return None
+    return 0.0 if f < 0 else 1.0 if f > 1 else f
+
+
+def _kisitlar(v) -> tuple:
+    """Hedefin kısıtları: liste beklenir; tek dize tek kısıttır (harflerine bölünmez), başka tür yok sayılır."""
+    if isinstance(v, str):
+        v = [v]
+    if not isinstance(v, (list, tuple)):
+        return ()
+    return tuple(_s(k, 120) for k in v if k)
+
+
+_IS_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,16}")
+
+
+def _is_id(tur: str, v, is_ids) -> str | None:
+    """v7: `vazgec`in iş kimliği. Yalnız kısa bir kimlik dizesi; `is_ids` verilmişse (bağlamda listelenen açık işler)
+    yalnız onlardan biri. Geçersiz/bilinmeyen kimlik → None (uydurma kimlik bir işi kapatmaz)."""
+    if tur != "vazgec" or not isinstance(v, str):
+        return None
+    v = v.strip()
+    if not _IS_ID_RE.fullmatch(v) or (is_ids is not None and v not in is_ids):
+        return None
+    return v
+
+
+def _vazgec_ids(v, is_ids) -> list[tuple[str | None, bool]]:
+    """Tur 6 N2: `vazgec.is_id` alanı → [(kimlik, geçersiz mi)]. Alan yok / null / boş dize → [(None, False)] (kimlik
+    verilmedi). Liste → her öğe ayrı vazgec (model birden çok işi tek alana yazdı). Yazılmış ama doğrulanamayan kimlik
+    → (None, True): hiçbir iş kapanmaz (en son işe düşmez)."""
+    vals = v if isinstance(v, list) else [v]
+    out: list[tuple[str | None, bool]] = []
+    for x in vals:
+        if x is None or (isinstance(x, str) and not x.strip()):
+            continue
+        ok = _is_id("vazgec", x, is_ids)
+        out.append((ok, ok is None))
+    return out or [(None, False)]
+
+
+def _oneri(v) -> OneriCevabi | None:
+    """v8: `oneri_cevabi` alanı. Yapısal olarak bozuksa (bilinmeyen tür, geçersiz güven, sözlük değil) alan okunmaz
+    (None) — anlamın geri kalanı yine geçerli; öneri cevabı uydurulmaz. Kanıt denetimi `proposal_answer`da."""
+    if not isinstance(v, dict):
+        return None
+    tur = str(v.get("tur") or "").strip().lower()
+    guven = _conf(v.get("guven"))
+    sid = v.get("soru_id")
+    if tur not in ONERI_TURLERI or guven is None or not isinstance(sid, str) or not sid.strip():
+        return None
+    return OneriCevabi(soru_id=_s(sid, 40), tur=tur, alinti=_s(v.get("alinti"), 200), guven=guven,
+                       ciddi=v.get("ciddi") is True)
+
+
+def parse(text: str, is_ids=None) -> Anlam | None:
+    """Model çıktısını katı biçimde okur. Bilinmeyen değer, eksik zorunlu alan → None. `is_ids`: bağlamda listelenen
+    açık işlerin kimlikleri (verilirse `vazgec.is_id` yalnız bunlardan biri olabilir)."""
+    d = _extract_json(text)
+    if d is None:
+        return None
+    kime = str(d.get("kime") or "").strip().lower()
+    anlam = _s(d.get("anlam"), 600)
+    guven = _conf(d.get("guven"))
+    if kime not in KIME or not anlam or guven is None:
+        return None
+    try:
+        bekleyen = tuple(
+            BekleyenCevap(soru_id=_s(b["soru_id"], 40), ilgili=b.get("ilgili") is True,   # yalnız gerçek bool
+                          eray_ne_diyor=_s(b.get("eray_ne_diyor")),
+                          izin_alintisi=_s(b.get("izin_alintisi"), 200), istenen_degisiklik=_s(b.get("istenen_degisiklik")),
+                          sorusu=_s(b.get("sorusu")))
+            for b in (d.get("bekleyen_sorular") or []) if isinstance(b, dict))
+        degisiklik = []
+        for c in d.get("durum_degisikligi") or []:
+            tur = str((c or {}).get("tur") or "").strip().lower()
+            if tur not in DURUM_TURLERI:
+                return None
+            davranis = str(c.get("davranis") or "").strip().lower()
+            yon = str(c.get("yon") or "").strip().lower()
+            gecerlilik = str(c.get("gecerlilik") or "belirsiz").strip().lower()
+            if gecerlilik not in GECERLILIK or tur not in ("rica", "sessizlik"):
+                gecerlilik = "belirsiz" if tur in ("rica", "sessizlik") else "belirsiz"
+            if tur == "rica":
+                if davranis not in DAVRANISLAR or yon not in YONLER:
+                    return None   # ricanın davranışı/yönü uydurulmaz
+            else:
+                davranis, yon = "", ""
+            ids = _vazgec_ids(c.get("is_id"), is_ids) if tur == "vazgec" else [(None, False)]
+            for is_id, gecersiz in ids:
+                degisiklik.append(DurumDegisikligi(tur=tur, ayrinti=_s(c.get("ayrinti")), kapsam=_s(c.get("kapsam"), 60),
+                                                   siddet=_conf(c.get("siddet")) or 0.0, davranis=davranis, yon=yon,
+                                                   gecerlilik=gecerlilik, is_id=is_id, is_id_gecersiz=gecersiz))
+        hizli = []
+        for h in d.get("hizli_eylem") or []:
+            ad = str((h or {}).get("ad") or "").strip().lower()
+            nesne = _s((h or {}).get("nesne"), 80)
+            if ad not in HIZLI_EYLEMLER or (ad == "beden" and nesne not in BEDEN_EYLEMLERI):
+                return None
+            hizli.append(HizliEylem(ad=ad, nesne=nesne))
+        hedef_list = []
+        for h in d.get("hedefler") or []:
+            if not isinstance(h, dict) or not h.get("eylem"):
+                continue
+            yetenek = str(h.get("yetenek") or "diger").strip().lower()
+            if yetenek not in YETENEKLER:
+                return None
+            hedef_list.append(Hedef(eylem=_s(h.get("eylem"), 80), nesne=_s(h.get("nesne"), 200),
+                                    kisitlar=_kisitlar(h.get("kisitlar")),
+                                    yetenek=yetenek, guncel=h.get("guncel") is True))
+        hedefler = tuple(hedef_list)
+        tutum = []
+        for t in d.get("tutum") or []:
+            tur = str((t or {}).get("tur") or "").strip().lower()
+            if tur not in TUTUM_TURLERI:
+                return None
+            sid = _conf((t or {}).get("siddet"))
+            tutum.append(Tutum(tur=tur, siddet=0.5 if sid is None else sid))
+    except (KeyError, TypeError, AttributeError):
+        return None
+    cg = d.get("cevap_gerekir")
+    cevap_gerekir = cg if isinstance(cg, bool) else True   # yalnız gerçek bool; "false" dizesi vb. → cevap verilir
+    return Anlam(kime=kime, anlam=anlam, guven=guven, beklenti=_s(d.get("beklenti")), bekleyen_sorular=bekleyen,
+                 durum_degisikligi=tuple(degisiklik), hedefler=hedefler, ton=_s(d.get("ton"), 80),
+                 guncel_bilgi_gerekir=_s(d.get("guncel_bilgi_gerekir")), netlestir=_s(d.get("netlestir")),
+                 cevap_gerekir=cevap_gerekir,
+                 hizli_eylem=tuple(hizli), tutum=tuple(tutum), oneri_cevabi=_oneri(d.get("oneri_cevabi")),
+                 ciddi=d.get("ciddi") is True,   # v9: yalnız gerçek bool; "true" dizesi, 1, eksik → False
+                 ham=d)

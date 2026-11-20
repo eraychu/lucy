@@ -1,15 +1,20 @@
-"""Görev ve söz defteri — Lucy'nin açık işleri (canlı test 3 bulgusu, 2026-11-18).
+"""Görev ve söz defteri — Lucy'nin işlerinin TEK otoritesi (canlı test 3 bulgusu, 2026-11-18; tur 7 kök neden).
 
 Eray "masaüstündeki dosyayı sil" dedi; Lucy adı anlamayıp sordu ("körlemesine silmeyeyim"). Eray netleştirince
 cevap sohbet sanıldı, Lucy "bakıyorum, bulunca söylerim" deyip işi unuttu. Eray'ın isteği: "her şeyi kaydetsin,
 söylediklerini unutmasın, görevler dahil; anlamadığında o anki ruh haline göre sorsun".
 
-Bu modül bir araç şeridi turunun SONUCUNU okur (agent_events: görev hedefi + araç sonuçları, `core/tool_result`)
-ve işi kaydeder:
-- netleştirme bekliyor: Lucy soru sorduysa → Eray'ın sonraki kısa cevabı işin devamı sayılır (`plan_turn`),
-- yapıldı: doğrulanmış başarılı araç + soru yok,
-- başarısız: araç hatası / bulunamadı / doğrulanamadı (Lucy bunu unutmaz, sorulunca dürüstçe söyler),
-- vazgeçildi: Eray "vazgeç / boşver / gerek yok" dedi.
+Model (tur 7, koordinatör kararı — üç tur nokta düzeltmesinin kök nedeni süren işin defterde olmamasıydı):
+- Her araç şeridi turu BAŞINDA kalıcı kimlikli bir iş alır (`begin`, "is7"; durum "çalışıyor"). Devam turu (Eray
+  Lucy'nin netleştirme sorusunu cevapladı, `followup_for`) yeni iş AÇMAZ: asıl işin kimliği plan → beyin →
+  `on_turn_done` boyunca taşınır ve sonuç YALNIZ o işe yazılır (tur kimliği `task_id` ile; "en son açık iş" ya da
+  zaman sezgisi yok).
+- Anlama bağlamı açık işleri süren iş dahil listeler (`open_jobs`; süren iş "şu an çalışıyor").
+- Vazgeçme yalnız kimlikle (`vazgec_targets`): süren işin kimliği ya da (görev sürerken) kimliksiz vazgec → süren iş
+  kapanır; başka işin kimliği → yalnız o; belirsiz (kimliksiz + netleştirme) → hiçbir iş kapanmaz, TEK "hangi iş?"
+  sorusu açılır (`ask`), cevap o soruyu kapatır (`settle_answers`) ve yalnız anılan işi kapatır.
+Durumlar: çalışıyor · netleştirme bekliyor (Lucy sordu; soru Bekleyen Sorular'da) · açık (söz verdi) · başarısız ·
+durduruldu (tur kesildi; iş açık kalır) · yapıldı (doğrulanmış başarılı araç) · vazgeçildi.
 Açık işler bilinç bloğunda görünür (en çok 3). Kod cümle yazmaz (ADR-010): yalnız durum bildirir.
 Kalıcılık: `data/commitments.json` (son 1 saat; git dışı).
 """
@@ -24,13 +29,13 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 STORE = Path(os.getenv("JARVIS_COMMITMENTS_FILE") or (BASE_DIR / "data" / "commitments.json"))
-OPEN_STATES = ("netleştirme bekliyor", "açık", "başarısız")
-FOLLOWUP_SEC = 5 * 60       # netleştirme cevabı bu süre içinde gelirse işin devamı
+RUNNING = "çalışıyor"
+STOPPED = "durduruldu"
+OPEN_STATES = ("netleştirme bekliyor", "açık", "başarısız", STOPPED, RUNNING)
+FOLLOWUP_SEC = 5 * 60       # Lucy'nin netleştirme sorusu bu kadar açık kalır
 KEEP_OPEN_SEC = 15 * 60     # açık iş bilinç bloğunda bu kadar kalır
 KEEP_FILE_SEC = 60 * 60
 
-_CANCEL_RE = re.compile(r"(?<![a-zçğıöşü])(vazge[çc]|bo[şs]ver|gerek yok|unut gitsin|iptal|kalsın|kalsin)",
-                        re.IGNORECASE)
 _ASK_RE = re.compile(r"\?\s*$|(?<![a-zçğıöşü])(hangisi|hangisini|emin misin|onu mu|bunu mu|ne demek istedin)",
                      re.IGNORECASE)
 _PROMISE_RE = re.compile(r"(?<![a-zçğıöşü])(bakıyorum|bakayım|bulunca söylerim|hallederim|hemen yapıyorum|ilgileniyorum)",
@@ -45,6 +50,12 @@ def _now() -> float:
     return time.time()
 
 
+def _new_id() -> str:
+    """Kısa, kalıcı iş kimliği ("is7"): defterdeki en büyük numaranın bir fazlası. Kilit içinde çağrılır."""
+    nums = [int(m.group(1)) for x in _ITEMS if (m := re.fullmatch(r"is(\d+)", str(x.get("id") or "")))]
+    return f"is{max(nums, default=0) + 1}"
+
+
 def _load() -> None:
     if _LOADED["v"]:
         return
@@ -55,6 +66,12 @@ def _load() -> None:
         _ITEMS.extend(x for x in (data.get("items") or []) if float(x.get("updated") or 0) >= cutoff)
     except (OSError, ValueError, AttributeError):
         pass
+    for x in _ITEMS:   # kimliksiz eski kayıtlar (tur 5 öncesi) kimlik alır
+        if not x.get("id"):
+            x["id"] = _new_id()
+        if x.get("status") == RUNNING:   # önceki süreçte süren iş yarıda kaldı: çalışmıyor, durdurulmuş
+            x["status"] = STOPPED
+        x.pop("task_id", None)
 
 
 def _save() -> None:
@@ -67,77 +84,307 @@ def _save() -> None:
         pass
 
 
+def _trim() -> None:
+    """Defter en çok 20 iş tutar; süren iş (tur sürüyor) atılmaz. Kilit içinde çağrılır."""
+    while len(_ITEMS) > 20:
+        drop = next((x for x in _ITEMS if x.get("status") != RUNNING), _ITEMS[0])
+        _ITEMS.remove(drop)
+
+
 def pending(now: float | None = None) -> dict | None:
-    """En son açık iş (netleştirme bekliyor / açık / başarısız), süresi dolmamışsa."""
+    """En son açık iş (süren iş hariç), süresi dolmamışsa."""
     t = _now() if now is None else now
     with _LOCK:
         _load()
-        for item in reversed(_ITEMS):
-            if item["status"] in OPEN_STATES and t - float(item["updated"]) <= KEEP_OPEN_SEC:
-                return dict(item)
+        return next((dict(x) for x in _open_items(t) if x["status"] != RUNNING), None)
+
+
+def _close_question(item: dict, outcome: str) -> None:
+    qid = str(item.get("soru_id") or "")
+    if not qid:
+        return
+    try:
+        from core.mind import pending as _pending
+
+        _pending.resolve(qid, outcome)
+    except ImportError:
+        pass
+
+
+def _open_items(t: float) -> list[dict]:
+    """Hâlâ açık sayılan işler, en yeni önce: süren iş her zaman; diğerleri KEEP_OPEN_SEC içinde. Kilit içinde."""
+    return [x for x in reversed(_ITEMS) if x["status"] == RUNNING
+            or (x["status"] in OPEN_STATES and t - float(x.get("updated") or 0) <= KEEP_OPEN_SEC)]
+
+
+def _job(job_id: str, t: float) -> dict | None:
+    return next((x for x in _open_items(t) if str(x.get("id")) == str(job_id or "")), None) if job_id else None
+
+
+def open_jobs(now: float | None = None) -> list[dict]:
+    """Anlama bağlamı için açık işler (en yeni önce; süren iş "şu an çalışıyor"): kısa kalıcı kimlik + hedef metni +
+    durum. Eray bir işten vazgeçince hangisi olduğunu anlama modeli bu listeden seçer (ADR-043 — metin eşleştirme yok)."""
+    t = _now() if now is None else now
+    with _LOCK:
+        _load()
+        return [{"is_id": str(x["id"]), "is": str(x.get("goal") or "")[:120],
+                 "durum": "şu an çalışıyor" if x["status"] == RUNNING else x["status"],
+                 "ne_zaman": _ago(t - float(x.get("updated") or 0))} for x in _open_items(t)]
+
+
+def running_id(task_id: str | None = None) -> str:
+    """Şu an süren işin kimliği (Lucy bir araç turunda) ya da "". `task_id`: kesilen kullanıcı turunun kimliği
+    (`lane.turn_task`) → YALNIZ o turun işi hâlâ çalışıyorsa onun kimliği (tur 8 N1; "" → o turda iş yok). None →
+    en yeni süren iş (araç turu yalnız kullanıcı turunda iş açtığından tek)."""
+    with _LOCK:
+        _load()
+        if task_id is not None:
+            return next((str(x["id"]) for x in _ITEMS if task_id and x.get("task_id") == task_id
+                         and x["status"] == RUNNING), "")
+        return next((str(x["id"]) for x in reversed(_ITEMS) if x["status"] == RUNNING), "")
+
+
+def stop(is_id: str, now: float | None = None) -> dict | None:
+    """Döngü süren işi durdurdu (Eray "dur"/"bırak"; `cancel_event`): iş ŞİMDİ "durduruldu" olur — işçisi uzun bir
+    araçta takılı kalsa da (tur 8 N4). Yalnız "çalışıyor" iş değişir (kapanmış iş öyle kalır). Geç dönen işçi sonucunu
+    yine tur kimliğiyle kendi işine yazar (iptal → durduruldu)."""
+    t = _now() if now is None else now
+    with _LOCK:
+        _load()
+        item = next((x for x in _ITEMS if is_id and str(x.get("id")) == str(is_id) and x["status"] == RUNNING), None)
+        if item is None:
+            return None
+        item.update(status=STOPPED, updated=t)
+        _save()
+        return dict(item)
+
+
+def begin(goal: str, *, task_id: str, job_id: str = "", now: float | None = None) -> str:
+    """Araç şeridi turu BAŞLADI: iş deftere şimdi yazılır ("çalışıyor"). `job_id`: devam edilen işin kimliği (Eray
+    Lucy'nin sorusunu cevapladı; plandan) — yeni iş açılmaz; o iş artık açık değilse (Eray vazgeçti) hiçbir iş
+    çalışmaz. Yeni kullanıcı turu başladıysa hâlâ "çalışıyor" görünen önceki tur kesilmiştir (durduruldu); işçisi geç
+    biterse sonucunu yine kendi işine yazar. Dönüş: işin kimliği ya da ""."""
+    t = _now() if now is None else now
+    with _LOCK:
+        _load()
+        for x in _ITEMS:
+            if x["status"] == RUNNING and x.get("task_id") != task_id:
+                x.update(status=STOPPED, updated=t)
+        if job_id:
+            item = _job(job_id, t)
+            if item is None:
+                _save()
+                return ""
+        else:
+            item = {"id": _new_id(), "goal": str(goal or "")[:160], "created": t, "yeni": True}
+            _ITEMS.append(item)
+        item.update(status=RUNNING, updated=t, task_id=str(task_id or ""))
+        _trim()
+        _save()
+        return str(item["id"])
+
+
+def _result(answer: str, statuses: list[str]) -> str | None:
+    """Turun sonucu (cevap + araç sonuçları) → iş durumu; belirsizse None."""
+    if _ASK_RE.search(answer):
+        return "netleştirme bekliyor"
+    ok = any(s == "ok" for s in statuses)
+    bad = [s for s in statuses if s in ("error", "empty", "unverified", "timeout", "blocked", "denied")]
+    if "denied" in statuses:
+        return "vazgeçildi"
+    if ok and not bad:
+        return "yapıldı"
+    if bad:
+        return "başarısız"
+    return "açık" if _PROMISE_RE.search(answer) else None
+
+
+def on_turn_done(goal: str, answer: str, statuses: list[str], *, lane: str = "", task_id: str = "",
+                 cancelled: bool = False, now: float | None = None) -> dict | None:
+    """Araç şeridi turu bitti: sonucu işe yaz. `task_id`: turun kimliği (`begin`) — sonuç YALNIZ o turun işine
+    yazılır (devam turunda asıl iş). Tur sürerken iş kapandıysa (Eray vazgeçti) iş yeniden açılmaz. `cancelled`: tur
+    kesildi → iş "durduruldu" (açık kalır). Sonuçsuz yeni iş (araç yok, soru yok, söz yok) defterde kalmaz.
+    `task_id` yoksa (tur başında açılmamış kayıt) `lane == "tool"` ise yeni bir iş yazılır — "devam" sezgisi yok."""
+    t = _now() if now is None else now
+    ans = " ".join(str(answer or "").split())
+    status = STOPPED if cancelled else _result(ans, list(statuses))
+    with _LOCK:
+        _load()
+        if task_id:
+            target = next((x for x in reversed(_ITEMS) if x.get("task_id") == task_id), None)
+            if target is None:
+                return None
+            target.pop("task_id", None)
+            if target["status"] not in (RUNNING, STOPPED):   # tur sürerken kapandı (vazgeçildi): öyle kalır
+                _save()
+                return dict(target)
+            if status is None:
+                if target.pop("yeni", False):
+                    _ITEMS.remove(target)
+                    _save()
+                    return None
+                status = "açık"   # devam turu sonuçsuz bitti: iş yapılmadı, açık kalır
+        elif lane != "tool" or status is None:
+            return None
+        else:
+            target = {"id": _new_id(), "goal": str(goal or "")[:160], "created": t}
+            _ITEMS.append(target)
+        target.pop("yeni", None)
+        if target.get("soru_id"):   # önceki soru kapanır (iş bitti ya da Lucy yeniden soruyor)
+            _close_question(target, status)
+        target.update(status=status, updated=t, last=ans[:160], tools=list(statuses)[-6:])
+        if status == "netleştirme bekliyor":
+            # Lucy'nin sorusu Bekleyen Sorular'a açılır: Eray'ın sonraki sözü bu bağlamla anlaşılır (ADR-043 A3c).
+            try:
+                from core.mind import pending as _pending
+
+                q = _pending.open("netlestirme", f"\"{target['goal'][:100]}\" işi için Lucy sordu: {ans[:140]}",
+                                  details={"goal": target["goal"], "is_id": target["id"]}, ttl_sec=FOLLOWUP_SEC)
+                target["soru_id"] = q.id
+            except ImportError:
+                pass
+        _trim()
+        _save()
+        return dict(target)
+
+
+def _drops(anlam) -> list:
+    return [d for d in anlam.changes() if getattr(d, "tur", "") == "vazgec"]
+
+
+def followup_for(anlam, now: float | None = None, peek: bool = False) -> dict | None:
+    """Eray'ın sözü (Anlama) Lucy'nin bir iş için sorduğu netleştirme sorusunu cevaplıyor mu? Öyleyse işin kendisi
+    (kimliğiyle) + Eray'ın bilgisi (`ek`) döner: tur o işin DEVAMIDIR (yeni iş açılmaz) ve soru kapanır. Sözü kelimeyle
+    değil anlamdan değerlendirir (zorunlu `ilgili`). Cevap bu işten vazgeçiyorsa (kimliğiyle ya da kimliksiz) devam
+    yoktur; başka bir işten vazgeçmesi isteği düşürmez (tur 7 R7-3). Defter kaydı olmayan "hangi iş?" sorusu iş
+    değildir (`settle_answers` kapatır). `peek`: yalnız bak (soru kapanmaz; yazılı mod şerit seçimi)."""
+    if anlam is None or getattr(anlam, "kime", "") != "lucy":
+        return None
+    try:
+        from core.mind import pending as _pending
+    except ImportError:
+        return None
+    t = _now() if now is None else now
+    drops = _drops(anlam)
+    for b in anlam.bekleyen_sorular:
+        q = _pending.get(b.soru_id)
+        said = " ".join(str(b.eray_ne_diyor or "").split())
+        if q is None or q.kind != "netlestirme" or q.status != "acik" or not b.ilgili or not said:
+            continue
+        with _LOCK:
+            _load()
+            item = next((x for x in _open_items(t) if x.get("soru_id") == q.id), None)
+            if item is None or item["status"] != "netleştirme bekliyor":
+                continue
+            if any(not d.is_id or d.is_id == item["id"] for d in drops):
+                continue   # Eray bu işten vazgeçiyor (ya da hangisinden belli değil): devam yok
+            if not peek:
+                _pending.resolve(q.id, "cevaplandı")
+            return {**item, "ek": said}
     return None
 
 
-def is_followup(message: str, now: float | None = None) -> dict | None:
-    """Bu mesaj, netleştirme bekleyen işin cevabı mı? (kısa, iptal değil, birkaç dakika içinde)"""
-    t = _now() if now is None else now
-    item = pending(t)
-    if not item or item["status"] != "netleştirme bekliyor" or t - float(item["updated"]) > FOLLOWUP_SEC:
-        return None
-    text = str(message or "").strip()
-    if not text or _CANCEL_RE.search(text) or len(text) > 140:
-        return None
-    return item
+def vazgec_targets(changes, *, running: str | None = None, clarifying: bool = False) -> tuple[list[str], str]:
+    """Anlamın vazgec öğelerinden hangi işler kapanır — YALNIZ kimlikle (ADR-043; metin eşleştirme yok).
+
+    `running`: None → Lucy boşta; "" → araya girildi ama süren iş yok (yalnız konuşuyordu); "isN" → süren işin
+    kimliği. `clarifying`: anlam netleştirme istiyor. Dönüş (kapanacak kimlikler, kip): kip "sor" = belirsiz (hiçbir iş
+    kapanmaz, hangi iş sorulur), "son" = boşta kimliksiz vazgec (en son açık iş). Kimlikli vazgec her zaman o işi
+    kapatır (netleştirme ilgisiz bir şeyi sorabilir); kimlikli varken kimliksiz kopya yok sayılır. Görev sürerken
+    doğrulanamayan kimlik başka işi adlandırmaz: kimliksiz sayılır (süren iş; tur 7 R7-5); boşta hiçbir işi kapatmaz."""
+    vz = [d for d in changes if getattr(d, "tur", "") == "vazgec"]
+    ids: list[str] = []
+    for d in vz:
+        if d.is_id and d.is_id not in ids:
+            ids.append(d.is_id)
+    vague = any(not d.is_id and (running is not None or not d.is_id_gecersiz) for d in vz)
+    if ids or not vague:
+        return ids, ""
+    if clarifying:
+        return [], "sor"
+    if running:
+        return [running], ""
+    return [], "son" if running is None else ""
 
 
-def note_user(message: str, now: float | None = None) -> None:
-    """Eray vazgeçtiyse açık işi kapat."""
-    if not _CANCEL_RE.search(str(message or "")):
-        return
+def cancel(is_id: str, now: float | None = None) -> dict | None:
+    """Eray TAM bu işten vazgeçti (Anlama `vazgec.is_id`): iş hâlâ açıksa (süren iş dahil) kapanır, açık sorusu da
+    kapanır. İş yoksa, çoktan kapandıysa ya da KEEP_OPEN_SEC dışındaysa None — başka bir iş yerine kapatılmaz."""
     t = _now() if now is None else now
     with _LOCK:
         _load()
-        for item in reversed(_ITEMS):
-            if item["status"] in OPEN_STATES:
-                item.update(status="vazgeçildi", updated=t)
-                _save()
-                return
+        item = _job(str(is_id or ""), t)
+        return _close(item, t) if item is not None else None
 
 
-def on_turn_done(goal: str, answer: str, statuses: list[str], *, lane: str, continuing: bool = False,
-                 now: float | None = None) -> dict | None:
-    """Araç şeridi turu bitti: işi kaydet/güncelle. `continuing`: tur, açık işin devamıydı."""
-    if lane != "tool":
-        return None
+def _close(item: dict, t: float) -> dict:
+    item.update(status="vazgeçildi", updated=t)
+    _save()
+    _close_question(item, "vazgeçildi")
+    return dict(item)
+
+
+def cancel_latest(now: float | None = None) -> dict | None:
+    """Lucy boştayken Eray vazgeçti ama anlama belirli bir işi seçmedi (ve sormadı): en son açık iş kapanır — en son
+    GÜNCELLENEN (az önce durdurulan devam işi defterde önde dursa da; tur 8 N4). Süren iş burada kapanmaz (o kimlikle
+    kapanır); Eray'ın anmadığı eski (pencere dışı) iş de kapanmaz."""
     t = _now() if now is None else now
-    ans = " ".join(str(answer or "").split())
-    asked = bool(_ASK_RE.search(ans))
-    ok = any(s == "ok" for s in statuses)
-    bad = [s for s in statuses if s in ("error", "empty", "unverified", "timeout", "blocked", "denied")]
-    if asked:
-        status = "netleştirme bekliyor"
-    elif "denied" in statuses:
-        status = "vazgeçildi"
-    elif ok and not bad:
-        status = "yapıldı"
-    elif bad:
-        status = "başarısız"
-    elif _PROMISE_RE.search(ans):
-        status = "açık"
+    with _LOCK:
+        _load()
+        items = [x for x in _open_items(t) if x["status"] != RUNNING]
+        return _close(max(items, key=lambda x: float(x.get("updated") or 0)), t) if items else None
+
+
+def _which_questions(_pending) -> list:
+    return [q for q in _pending.get_open() if q.kind == "netlestirme" and "vazgec_sozu" in q.details]
+
+
+def ask(text: str, about: str, *, istek: bool, vazgec: bool, now: float | None = None):
+    """Lucy netleştirme soruyor (iş yapılmadı). Her zaman TEK soru: aynı söz için açık "hangi iş?" sorusu varsa o
+    kullanılır; başka bir sözün "hangi iş?" sorusu yerini yenisine bırakır. `istek`: söz bir iş isteği → iş deftere
+    "netleştirme bekliyor" olarak açılır (cevap o işin devamıdır, `followup_for`). `vazgec`: hangi işten vazgeçildiği
+    belli değil (cevap işi kimliğiyle kapatır, `settle_answers` soruyu kapatır). Dönüş: soru."""
+    from core.mind import pending as _pending
+
+    t = _now() if now is None else now
+    text = str(text or "")
+    q = None
+    if vazgec:
+        for old in _which_questions(_pending):
+            if old.details.get("vazgec_sozu") == text and q is None:
+                q = old
+            else:
+                _pending.resolve(old.id, "yeniden soruldu")
+    if q is None:
+        details = {"vazgec_sozu": text} if vazgec else {}
+        q = _pending.open("netlestirme", about, details=details, ttl_sec=FOLLOWUP_SEC)
     else:
-        return None
-    with _LOCK:
-        _load()
-        target = None
-        if continuing:
-            target = next((x for x in reversed(_ITEMS) if x["status"] in OPEN_STATES), None)
-        if target is None:
-            target = {"goal": str(goal or "")[:160], "created": t}
-            _ITEMS.append(target)
-        target.update(status=status, updated=t, last=ans[:160], tools=list(statuses)[-6:])
-        del _ITEMS[:-20]
-        _save()
-        return dict(target)
+        q.about = about
+    if istek:
+        q.details["istek"] = text
+        with _LOCK:
+            _load()
+            if not any(x.get("soru_id") == q.id for x in _ITEMS):
+                _ITEMS.append({"id": _new_id(), "goal": text[:160], "created": t, "status": "netleştirme bekliyor",
+                               "updated": t, "soru_id": q.id})
+                _trim()
+                _save()
+    return q
+
+
+def settle_answers(anlam, closed: bool) -> None:
+    """Eray'ın sözü Lucy'nin "hangi iş?" sorusunu cevapladıysa (anlam: ilgili) soru kapanır — sözün bir işi kapatıp
+    kapatmadığı (`closed`) sonuçtur. İş isteği taşıyan soru `followup_for`'da kapanır (cevap o işin devamı). Ses ve
+    yazılı yol aynı yerden geçer (değişiklikler uygulanırken; tur 7 R7-4)."""
+    try:
+        from core.mind import pending as _pending
+    except ImportError:
+        return
+    for b in getattr(anlam, "bekleyen_sorular", ()):
+        q = _pending.get(b.soru_id)
+        if q is None or q.status != "acik" or not b.ilgili or "vazgec_sozu" not in q.details or "istek" in q.details:
+            continue
+        _pending.resolve(q.id, "vazgeçildi" if closed else "cevaplandı")
 
 
 def _ago(sec: float) -> str:
@@ -150,11 +397,12 @@ def prompt_line(now: float | None = None) -> str:
     t = _now() if now is None else now
     with _LOCK:
         _load()
-        items = [x for x in _ITEMS if x["status"] in OPEN_STATES and t - float(x["updated"]) <= KEEP_OPEN_SEC][-3:]
+        items = list(reversed(_open_items(t)))[-3:]
         done = [x for x in _ITEMS if x["status"] == "yapıldı" and t - float(x["updated"]) <= 600][-2:]
     if not items and not done:
         return ""
-    parts = [f"\"{x['goal'][:70]}\" → {x['status']} ({_ago(t - float(x['updated']))})" for x in items]
+    parts = [f"\"{x['goal'][:70]}\" → {'şu an çalışıyor' if x['status'] == RUNNING else x['status']} "
+             f"({_ago(t - float(x['updated']))})" for x in items]
     parts += [f"\"{x['goal'][:50]}\" → yapıldı, doğrulandı ({_ago(t - float(x['updated']))})" for x in done]
     return ("- İşlerin (görev defteri): " + "; ".join(parts) + ". Açık işi unutma: Eray'ın şimdiki sözü onun devamı "
             "olabilir; bitirince ya da yapamazsan sonucu kendin söyle. Yapılmamış işi yapıldı gibi anlatma.")

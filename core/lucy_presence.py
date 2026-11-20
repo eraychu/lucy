@@ -124,5 +124,9 @@ def parse_directives(text):
         r"\[\s*(anim|animasyon|action|ifade|duygu|emotion|expr)\s*:[^\]]*",
         "", clean, flags=re.I,
     )
+    # İrade etiketleri (Adım 3 / C3: [tavir: …], [teklif: …], [istek: …], [ret: …]; kapanmamış olanlar dahil) sesli
+    # okunmaz — tek liste core/mind/will.IRADE_ETIKETLERI.
+    from core.mind.will import TAG_RE as _will_tag_re
+    clean = _will_tag_re.sub("", clean)
     clean = re.sub(r"\s{2,}", " ", clean).strip()
     return clean, action, emotion

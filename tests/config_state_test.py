@@ -46,7 +46,8 @@ def test_config() -> None:
         check("config: bilinmeyen anahtar hata verir", True)
     check("config: describe tüm ayarları listeler", len(config.describe()) == len(config.SETTINGS))
     sites = {p: (ROOT / p).read_text(encoding="utf-8") for p in
-             ("core/router.py", "core/llm_gateway.py", "core/metrics.py", "server.py", "main.py", "mind/dialog_loop.py", "tools/vision.py")}
+             ("core/router.py", "core/llm_gateway.py", "core/metrics.py", "server.py", "main.py", "mind/dialog_loop.py", "tools/vision.py",
+              "mind/turn_control.py", "mind/bg_events.py", "mind/console_io.py")}   # Task 0: döngü yardımcıları
     check("config: dağınık os.getenv('JARVIS_…') kalmadı",
           not any('os.getenv("JARVIS_' in s for s in sites.values()), "")
 

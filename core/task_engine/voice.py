@@ -5,7 +5,11 @@ Kod Lucy'nin cümlesini yazmaz (ADR-010): burada üretilen metin bir DURUM bildi
 
 Söylenenler: seçilen yöntem (+ neden, varsayımlar), görünür ilk sonuç, iki denemeyi aşan sorun ya da yöntem
 değişimi, Eray'dan girdi gereksinimi, kanıtlı bitiş ya da nedeniyle dürüst başarısızlık. Sıradan adım bitişi
-söylenmez (yalnız ilerleme satırını günceller). Acil/son olmayan iki cümle arasında en az `gap_sec`.
+söylenmez (yalnız ilerleme satırını günceller).
+
+`canlilik.v1` açık (ADR-044, Adım 3): kilometre taşı bir OLAYDIR; iki cümle arasında sabit en az ara yoktur (görünür
+ilk sonuç yine bir kez — "ilk" olayın kendisidir). Bayrak kapalı (eski yol): acil/son olmayan iki cümle arasında en az
+`gap_sec` (ayar `task_engine.speak_gap_sec`).
 """
 from __future__ import annotations
 
@@ -16,19 +20,33 @@ FINAL = {"done", "failed", "cancelled"}
 URGENT = {"need_input"}
 
 
+def _olay_kipi() -> bool:
+    try:
+        from core.mind import initiative
+
+        return initiative.canlilik_acik()
+    except ImportError:
+        return False
+
+
 class VoicePolicy:
     def __init__(self, gap_sec: float | None = None, clock=time.monotonic):
-        if gap_sec is None:
-            try:
-                from core import config
-
-                gap_sec = float(config.get("task_engine.speak_gap_sec"))
-            except (ImportError, TypeError, ValueError):
-                gap_sec = 60.0
-        self.gap = float(gap_sec)
+        self._gap_sec = gap_sec
         self.clock = clock
         self.last = -1e9
         self.said_visible = False
+
+    @property
+    def gap(self) -> float:
+        """Eski yol (bayrak kapalı): iki kendiliğinden ilerleme cümlesi arası en az süre."""
+        if self._gap_sec is not None:
+            return float(self._gap_sec)
+        try:
+            from core import config
+
+            return float(config.get("task_engine.speak_gap_sec"))
+        except (ImportError, TypeError, ValueError):
+            return 60.0
 
     def milestone(self, m, kind: str, text: str) -> dict | None:
         """Söylenecekse bildirim yükü, değilse None."""
@@ -37,7 +55,7 @@ class VoicePolicy:
             if self.said_visible:
                 return None
             self.said_visible = True
-        if kind not in ALWAYS and now - self.last < self.gap:
+        if kind not in ALWAYS and not _olay_kipi() and now - self.last < self.gap:
             return None
         self.last = now
         return {"mission": m.id, "task_id": m.task_id, "kind": kind, "text": str(text)[:400],

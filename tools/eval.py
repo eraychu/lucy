@@ -104,12 +104,9 @@ LANE_CASES = [
     ("kapıyı çalan kim", "chat"),
 ]
 
-FORGET_CASES = [  # (sıra, beklenen: 'ask' | 'done' | None)
-    (["Lucy her şeyi unut"], "ask"),
-    (["beni unutma ne olur"], None),
-    (["her şeyi unut", "evet, hepsini unut"], "done"),
-    (["her şeyi unut", "vazgeçtim"], "cancel"),
-]
+# ADR-043 A3c: "her şeyi unut" anlamdan → `forget_all_memory` aracı + konuşmalı onay. Sözün anlamı (ör. "beni unutma
+# ne olur" bir istek değildir) tools/understand_eval'de ölçülür; burada güvenlik sözleşmesi ölçülür.
+FORGET_CASES = ("onay zorunlu", "onay sorusu geri alınamazlığı söyler", "kelimeyle unutma yolu yok")
 
 
 def suite_addressee() -> dict:
@@ -162,26 +159,19 @@ def suite_lane() -> dict:
 def suite_forget() -> dict:
     from memory import retention
 
+    from types import SimpleNamespace
+
+    from core.brain_exec import ToolExecutorMixin
+    from mind import approval
+
     fails = []
-    for seq, want in FORGET_CASES:
-        retention._reset_for_tests()
-        got = None
-        with patch.object(retention, "forget_everything", lambda **kw: {"messages": 0}):
-            t = 1000.0
-            for text in seq:
-                t += 5
-                reply = retention.handle_command(text, now=t)
-                if reply is None:
-                    got = None
-                elif "Emin misin" in reply:
-                    got = "ask"
-                elif "unuttum" in reply:
-                    got = "done"
-                elif "vazgeçtim" in reply:
-                    got = "cancel"
-        if got != want:
-            fails.append(f"{seq} -> {got} (beklenen {want})")
-    retention._reset_for_tests()
+    if not ToolExecutorMixin._needs_approval(SimpleNamespace(), "forget_all_memory", {}):
+        fails.append(FORGET_CASES[0])
+    q = approval.describe("forget_all_memory", {})
+    if "KALICI" not in q or "geri alınamaz" not in q:
+        fails.append(f"{FORGET_CASES[1]}: {q}")
+    if hasattr(retention, "handle_command"):
+        fails.append(FORGET_CASES[2])
     return {"score": 1 - len(fails) / len(FORGET_CASES), "n": len(FORGET_CASES), "fails": fails}
 
 
@@ -292,7 +282,8 @@ def run_live() -> dict:
     def ask(q):
         t0 = time.monotonic()
         try:
-            return str(j.ask(q) or ""), round(time.monotonic() - t0, 2), ""
+            from core import understanding   # ADR-043 A3b: canlıdaki gibi şerit/araçlar anlamdan
+            return str(j.ask(q, anlam_box=understanding.resolved_box(q)) or ""), round(time.monotonic() - t0, 2), ""
         except Exception as exc:  # noqa: BLE001
             return "", round(time.monotonic() - t0, 2), str(exc)[:160]
 

@@ -85,10 +85,11 @@ def test_prefetch_wiring():
     brain = (ROOT / "core" / "brain.py").read_text(encoding="utf-8")
     check("def prefetch_memory(self, message):" in brain, "brain.prefetch_memory")
     check('prefetch.take("memory", msg' in brain, "ask ön-getirilmiş belleği kullanır")
-    loop = (ROOT / "mind" / "dialog_loop.py").read_text(encoding="utf-8")
-    i_pre = loop.index("jarvis.prefetch_memory(user_text)")
-    i_route = loop.index("route_info = route_request(user_text, recent_history=recent)")
-    check(i_pre < i_route, "sesli modda bellek router'dan ÖNCE başlar")
+    # ADR-043 A3b: sesli turda router yok (şerit anlamdan, anlama sözle birlikte başlar); beklenecek router olmadığı
+    # için bellek turun planında hazırlanır. prefetch_memory başka çağıranlar için kalır.
+    loop = "".join((ROOT / "mind" / f).read_text(encoding="utf-8")   # Task 0: döngü + ayrıştırılan yardımcıları
+                   for f in ("dialog_loop.py", "turn_control.py", "bg_events.py", "console_io.py"))
+    check("route_request(" not in loop and "anlam_box=anlam_box" in loop, "sesli turda router beklenmez")
 
 
 def test_mood_debounced():

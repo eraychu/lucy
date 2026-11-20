@@ -1,7 +1,6 @@
 import atexit
 from core.jarvis_log import swallowed as _swallowed
 import ctypes
-import datetime as _datetime
 import json
 import os
 from collections import deque
@@ -14,30 +13,22 @@ import tempfile
 import threading
 import time
 
-from config.settings import (
-    DEEPSEEK_API_KEY,
-    DEEPSEEK_BASE_URL,
-    DEEPSEEK_MODEL,
-    DEEPSEEK_FAST_MODEL,
-)
+from config.settings import DEEPSEEK_FAST_MODEL
+from core import llm_gateway as _llm_gateway
 from core.llm_gateway import make_client
 from soul import mood as _mood
 from soul import persona as _persona
 from core.router import IntentType, route_request
 from core.scheduler import JarvisScheduler
 from core.tasks import BackgroundTaskManager
-from memory.skills import format_skills_context, save_skill
-from core.self_awareness import (
-    format_self_awareness_context,
-    get_runtime_summary,
-)
+from memory.skills import save_skill
 from memory.database import initialize, save_message, get_history, get_latest_message_id
 from memory.learner import learn_from_message
 from memory.retrieval import format_memory_context
 from core.brain_prompt import (  # noqa: F401 — yeniden dışa verilir
     _fit_budget, _lat_mark, _note_prompt_version, _safe_tool_args, prompt_version,
 )
-from memory.sessions import format_session_context, summarize_pending
+from memory.sessions import summarize_pending
 from tools.browser import (
     browser_back,
     browser_click,
@@ -75,8 +66,12 @@ def _build_mcp_manager():
 
 # Veri blokları ayrı modüllerde (Faz 5); isimler burada aynen erişilebilir.
 from core.brain_exec import ToolExecutorMixin  # noqa: E402
+from core.brain_context import ContextMixin  # noqa: E402 — tur istemi (Task 0 ayrıştırması)
+from core.brain_agent import AgentLoopMixin, _is_action_tool  # noqa: E402 — arka plan ajanı + denetim
 from core import tool_result as _tool_result  # noqa: E402 — G-SEC (d): araç sonucu tek sınıflandırıcı
 from core.brain_util import (  # noqa: E402,F401
+    _DSML_LEAK_RE,
+    _clean_dsml_leak,
     _DT_CLOCK_RE,
     _DT_FULL_RE,
     _parse_local_dt,
@@ -113,50 +108,11 @@ from core.brain_policy import (  # noqa: E402,F401
 
 # Üç nokta (...) bir cümle sonu değildir; "Hmm.." + "belki" gibi parçalara bölünmesin.
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])(?<!\.\.)\s+|\n+")
-_REPEAT_RE = re.compile(
-    r"\b(ne dedin|duyamad[ıi]m|duyamadim|tekrar eder misin|tekrar s[öo]yler misin|anlamad[ıi]m tekrar)\b",
-    re.I,
-)
-_DSML_LEAK_RE = re.compile(r"(?:<\s*[｜|/]*\s*DSML.*|<\s*tool_call\b.*)", flags=re.DOTALL | re.IGNORECASE)
 _PARTIAL_DSML_TAIL_RE = re.compile(r"<\s*(?:[｜|/]*(?:D(?:S(?:ML?)?)?)?|t(?:o(?:o(?:l(?:_(?:c(?:a(?:l(?:l)?)?)?)?)?)?)?)?)?$", flags=re.IGNORECASE)
 
 
-_TR_DAYS = ("Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar")
-_TR_MONTHS = ("Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos",
-              "Eylül", "Ekim", "Kasım", "Aralık")
-
-
-def _now_context():
-    """Modelin saati/tarihi uydurmaması için her turda verilen gerçek yerel zaman."""
-    n = _datetime.datetime.now()
-    return (
-        f"[ŞU AN]: {n.day} {_TR_MONTHS[n.month - 1]} {n.year} {_TR_DAYS[n.weekday()]}, {n:%H:%M} (yerel saat). "
-        "Hatırlatma ve zamanlamalarda bunu esas al; saat veya tarih uydurma."
-    )
-
-
-# ---- Otonom animasyon/duygu direktifleri + gerçek durum enjeksiyonu ----
-DIRECTIVE_INSTRUCTION = (
-    "[ANİMASYON & İFADE ETİKETLERİ]: Gerçekten bir şey hissettiğin anda cümlenin BAŞINA tek bir etiket "
-    "grubu ekleyebilirsin: [anim: <jest>, ifade: <duygu>]. Çoğu cümlede etiket KULLANMA; ifade etiketi "
-    "tek başına da yeterlidir. Jestler (hafif, üst vücut): utan, başını_salla, el_salla, bakışını_kaçır, "
-    "iç_çek, sinirlen, selam, kutla. Abartılı hareketler (eğil/yere kapan, takla, dans, zıpla, dön) ve "
-    "yer/duruş değiştirenler (otur, yat, yürü, koş) yalnız Eray istediğinde ya da gerçekten yerindeyse; "
-    "zaten hissine göre süzülürler. Duygular: mutlu, üzgün, kızgın, şaşkın, sakin, utangaç, "
-    "kendinden_emin, nötr. Etiketler seslendirilmez. "
-    "Sesli modda ayrıca ses tonu etiketi kullanabilirsin: [whisper], [laugh], [sigh], [gasp], "
-    "[excited], [sad], [angry], [surprised], [pause]. Bunlar da seslendirilmez, sesin tonunu "
-    "değiştirir; cümle başına en fazla bir ton etiketi ekle."
-)
-
-
-from core.turn.speech import _wrap_directives  # noqa: E402,F401 — yeniden dışa verilir
-
-
-def _clean_dsml_leak(text):
-    if not text:
-        return ""
-    return _DSML_LEAK_RE.sub("", text).strip()
+from core.turn.speech import _wrap_directives, _emit_sentences, heard_reply, remember_reply, split_will_tags  # noqa: E402,F401
+from core.turn import lane as _lane, tool_guard as _tool_guard  # noqa: E402 — A3b şerit; tur 12 onay/dış içerik
 
 
 _SENTENCE_END_RE = re.compile(r"[.!?…](?=\s|$)")
@@ -245,77 +201,61 @@ def _emit_task_done(jarvis, answer, tools=0):
             anomalies=len(s.get("anomalies") or []),
             answer_len=len(str(answer or "")),
         )
-        from core.mind import commitments   # görev defteri: işi unutma (canlı test 3)
-        plan = getattr(jarvis, "_turn_plan", None)
-        goal = next((e.get("goal") for e in agent_events.recent(200, task_id=tid, kind="task_started")), "")
-        statuses = [str(e.get("status") or ("ok" if e.get("ok") else "error"))
-                    for e in agent_events.recent(50, task_id=tid, kind="tool_finished")]
-        commitments.on_turn_done(goal, str(answer or ""), statuses, lane=getattr(plan, "lane", ""),
-                                 continuing=any("açık işin devamı" in n for n in getattr(plan, "notes", ())))
     except Exception:
         _swallowed()
-
-
-def _emit_sentences(text, on_sentence, cancel_event=None):
-    if not text or on_sentence is None:
-        return
-    for part in _SENTENCE_SPLIT_RE.split(text.strip()):
-        if cancel_event and cancel_event.is_set():
-            break
-        clean = _clean_dsml_leak(part)
-        if clean:
-            on_sentence(clean)
-
-
-# Critic yalnız YAN ETKİLİ (eylem) araçlarda çalışır. Okuma/görme turlarında
-# (see_screen, watch_context, read_file, web_search...) critic hem 2-3 sn gecikme
-# hem de "araç çağrılmadı" gibi yanlış redler üretiyordu (ölçülen red oranı %39).
-_CRITIC_TOOL_HINTS = ("write", "edit", "delete", "remove", "send", "payment", "install", "powershell")
-_CRITIC_TOOLS = {
-    "schedule_job", "cancel_scheduled_job", "start_background_task", "run_multistep_plan",
-    "browser_click", "browser_type", "press", "type", "click", "drag", "tap",
-}
-
-
-def _is_action_tool(name: str) -> bool:
-    """Araç yan etki yaratıyor mu? (critic yalnız bunlarda çalışsın)"""
-    n = str(name or "").strip().lower()
-    if not n:
-        return False
-    return n in _CRITIC_TOOLS or any(h in n for h in _CRITIC_TOOL_HINTS)
 
 
 # Aynı koordinata / aynı medya komutuna 3. kez üst üste gitmeyi engelle.
 
 
-def _voice_short(text: str, limit: int = 260) -> str:
-    """Sesli okuma için kural tabanlı kısaltma: ilk 2 cümle / ~limit karakter.
+# Mühendislik sigortası (davranış sınırı DEĞİL): bir araç ya da model kaçak üretimle sayfalarca metin döndürürse ses
+# dakikalarca okumasın. Normal cevaplar bunun çok altındadır; cevabın uzunluğunu Lucy seçer (Adım 3 Task 4).
+_SES_KACAK_SINIRI = 4000
+_SES_KACAK_TOKEN = 400   # aynı sigorta, sesli özet / durum cevabı üretiminde (mühendislik)
+_MD_FENCE_RE = re.compile(r"```.*?```", re.S)
+_MD_MARK_RE = re.compile(r"\*\*|__|`|^[ \t]*[-*•][ \t]+|^[ \t]*#{1,6}[ \t]+", re.M)
 
-    Uzun araç raporlarını ek bir LLM çağrısıyla özetlemek 1-2 sn gecikme ve anlam
-    kaybı üretiyordu; kuralla kısaltmak hem hızlı hem sadık.
+
+def _voice_short(text: str, limit: int = _SES_KACAK_SINIRI) -> str:
+    """Sesli okuma metni: yalnız biçim temizliği (kod bloğu, markdown işaretleri). Cevap cümle sayısıyla ya da kısa bir
+    karakter sınırıyla KESİLMEZ (eskiden ilk 2 cümle / ~260 karakter); yalnız `_SES_KACAK_SINIRI` kaçak sigortası."""
+    t = _MD_MARK_RE.sub("", _MD_FENCE_RE.sub(" ", str(text or "")))
+    t = " ".join(t.split())
+    return _trim_to_sentence(t[:limit]) if len(t) > limit else t
+
+
+def _require_llm_key() -> None:
+    """Etkin beyin için kullanılabilir LLM anahtarı yoksa kurulum düşer (Claude beyninde yalnız Claude anahtarı yeter)."""
+    if not _llm_gateway.any_keys():
+        if _llm_gateway.has_keys("anthropic"):
+            raise RuntimeError("Claude anahtarı var ama llm.brain = deepseek: Claude'u kullanmak için llm.brain'i "
+                               "'claude' yap ya da bir DeepSeek/OpenRouter/Gemini/Groq anahtarı ekle.")
+        raise RuntimeError("Hiçbir LLM API anahtarı bulunamadı (DeepSeek/Anthropic/OpenRouter/Gemini/Groq). "
+                           ".env dosyasını kontrol et.")
+
+
+def _fast_model():
+    """Kısa yardımcı çağrılar: DeepSeek beyninde bugünkü hızlı model; Claude beyninde rol zinciri seçer (None)."""
+    return DEEPSEEK_FAST_MODEL if _llm_gateway.brain() == "deepseek" else None
+
+
+def _put_dynamic(messages: list, idx, content: str):
+    """Dinamik sistem bloğunu (saat, bilinç, bellek, araç ipucu) yerleştirir ya da yerinde günceller → konum.
+
+    Hep son kullanıcı mesajından SONRA durur: statik önek + geçmiş + kullanıcı turlar arası bayt bayt aynı kalır
+    (DeepSeek önek önbelleği, Claude istem önbelleği); Claude bağdaştırıcısı onu konuşma içi sistem mesajı tutar.
     """
-    t = " ".join(str(text or "").split())
-    if not t:
-        return ""
-    out = ""
-    for part in _SENTENCE_SPLIT_RE.split(t):
-        part = part.strip()
-        if not part:
-            continue
-        if out and len(out) + len(part) + 1 > limit:
-            break
-        out = f"{out} {part}".strip()
-        if len(out) >= int(limit * 0.6):
-            break
-    if not out:
-        out = t[:limit].rsplit(" ", 1)[0]
-    return _trim_to_sentence(out) if out and not out.endswith((".", "!", "?")) else out
+    if not content:
+        return idx
+    msg = {"role": "system", "content": content}
+    if idx is not None:
+        messages[idx] = msg
+        return idx
+    messages.append(msg)
+    return len(messages) - 1
 
 
-
-
-
-class Jarvis(ToolExecutorMixin):
+class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
     @property
     def _agent_task_id(self):
         """Thread-local görev kimliği: arka plan görevi sohbetin task_id'sini ezmez."""
@@ -330,10 +270,9 @@ class Jarvis(ToolExecutorMixin):
 
     def __init__(self):
         self._agent_local = threading.local()
-        if not DEEPSEEK_API_KEY:
-            raise RuntimeError("DeepSeek API anahtarı bulunamadı. .env dosyasını kontrol et.")
+        _require_llm_key()
 
-        # Anahtar havuzu + sağlayıcı fallback: DeepSeek anahtarları sırayla, hata olursa diğer sağlayıcı.
+        # Anahtar havuzu + sağlayıcı fallback: model rol zincirinden (llm.brain), hata olursa sıradaki sağlayıcı.
         self.client = make_client("chat")
         self._learn_client = make_client("learn")
         self._status_client = make_client("summarize")
@@ -366,10 +305,10 @@ class Jarvis(ToolExecutorMixin):
             self.mcp_tool_names = {t.get("name") for t in self.available_tools if t.get("name")}
             mcp_defs = self._prepare_tools(self.available_tools)
             self.tool_definitions = list(BUILTIN_TOOL_DEFINITIONS) + [SEE_SCREEN_DEF] + EXTRA_AUTONOMOUS_DEFS + mcp_defs
-            print(f"JARVIS araçları hazır: {len(self.tool_definitions)} araç (MCP + Tarayıcı + Yerel + Web).")
+            print(f"Lucy'nin araçları hazır: {len(self.tool_definitions)} araç (MCP + Tarayıcı + Yerel + Web).")
         except Exception as error:
             print(f"MCP bağlantısı kurulamadı: {error}")
-            print(f"JARVIS tarayıcı + yerel + web araçlarıyla çalışacak ({len(self.tool_definitions)} araç).")
+            print(f"Lucy tarayıcı + yerel + web araçlarıyla çalışacak ({len(self.tool_definitions)} araç).")
 
         atexit.register(self.close)
 
@@ -397,9 +336,9 @@ class Jarvis(ToolExecutorMixin):
 
     def _summarize_previous_sessions(self):
         try:
-            summarize_pending(self._status_client, DEEPSEEK_FAST_MODEL, self._session_min_id)
+            summarize_pending(self._status_client, _fast_model(), self._session_min_id)
         except Exception as error:
-            print(f"JARVIS OTURUM ÖZETİ UYARISI > {error}")
+            print(f"LUCY OTURUM ÖZETİ UYARISI > {error}")
 
     def _wants_job_management(self, message):
         """Mesaj, bekleyen/çalışan bir iş ya da hatırlatma hakkında mı (iptal, durum, değiştirme)?"""
@@ -438,7 +377,6 @@ class Jarvis(ToolExecutorMixin):
 
     def _stream_completion(self, messages, on_sentence, cancel_event=None):
         stream = self.client.chat.completions.create(
-            model=DEEPSEEK_MODEL,
             messages=messages,
             temperature=0.65,
             max_tokens=3072,
@@ -488,7 +426,7 @@ class Jarvis(ToolExecutorMixin):
 
     def summarize_for_speech(self, text, instruction=None, fallback=None):
         """
-        Metni sesli söylenecek 1-2 kısa cümleye çevirir.
+        Metni sesli söylenecek konuşma diline çevirir (uzunluğu cevabın kendisi belirler; kesme yok).
 
         instruction: Modele verilen TALİMAT (ör. "arka plan görevi bitti, haber ver"). Talimat ayrı bir
         sistem mesajıdır; konuşulacak içerik (text) ise veri olarak verilir, böylece talimat cümlesi
@@ -502,13 +440,13 @@ class Jarvis(ToolExecutorMixin):
             return ""
         if not instruction and len(raw) <= 240 and "```" not in raw and "\n-" not in raw and "\n*" not in raw:
             return raw
-        # Sesli okuma hızlı yolu: araç raporlarını LLM'e özetletmek yerine ilk 2 cümleye indir.
+        # Sesli okuma hızlı yolu: ek LLM çağrısı yok; yalnız biçim temizliği (cevap kesilmez, uzunluğu Lucy seçer).
         if not instruction:
             return _voice_short(raw)
 
         base_rules = (
             "Markdown, yıldız, kod, dosya yolu veya uzun sayı listesi okuma. "
-            "En fazla 2 kısa, akıcı, samimi Türkçe cümle yaz; cümleleri mutlaka tamamla."
+            "Akıcı, samimi Türkçe konuşma diliyle, özü kısa ve yerinde söyle; cümleleri mutlaka tamamla."
         )
         if instruction:
             system = (
@@ -530,9 +468,9 @@ class Jarvis(ToolExecutorMixin):
         safe_fallback = fallback if fallback is not None else _trim_to_sentence(raw[:220])
         try:
             resp = self._status_client.chat.completions.create(
-                model=DEEPSEEK_FAST_MODEL,
+                model=_fast_model(),
                 temperature=0.5,
-                max_tokens=240,
+                max_tokens=_SES_KACAK_TOKEN,
                 messages=[
                     {"role": "system", "content": system},
                     {"role": "user", "content": user_content},
@@ -549,9 +487,9 @@ class Jarvis(ToolExecutorMixin):
     def quick_status_reply(self, user_question, current_status):
         try:
             resp = self._status_client.chat.completions.create(
-                model=DEEPSEEK_FAST_MODEL,
+                model=_fast_model(),
                 temperature=0.7,
-                max_tokens=200,
+                max_tokens=_SES_KACAK_TOKEN,
                 messages=[
                     {
                         "role": "system",
@@ -559,7 +497,7 @@ class Jarvis(ToolExecutorMixin):
                             "Sen " + _persona.name() + " olarak konuşan asistansın ("
                             + _persona.user_name() + " arada " + _persona.name() + " de der). Sıcak ve doğal bir tonda konuş. "
                             f"Şu an arka planda şu görevi yapıyorsun: {current_status}. "
-                            "Eray araya girip soru sordu; görevi bozmadan 1-2 kısa, TAMAMLANMIŞ cümleyle yanıtla. "
+                            "Eray araya girip soru sordu; görevi bozmadan kısaca, TAMAMLANMIŞ cümlelerle yanıtla. "
                             "ÖNEMLİ: Bu yanıtta hiçbir araç çalıştıramazsın, yalnızca durum bilgisi verebilirsin. "
                             "Yapmadığın hiçbir şeyi (kapattım, açtım, durdurdum, iptal ettim vb.) yapmış gibi söyleme; "
                             "durumdan emin değilsen 'şu an şunu yapıyorum' de."
@@ -600,10 +538,11 @@ class Jarvis(ToolExecutorMixin):
         return consciousness.inner_voice_context(kind, region, intensity, extra)
 
     def inner_voice(self, kind: str, region: str = "", intensity: float = 0.5,
-                    extra: str = "", avoid: str = "") -> str:
+                    extra: str = "", avoid: str = "", tags: list | None = None) -> str:
         """Fiziksel temas / spontan an için LLM'den tek kısa iç ses cümlesi üret.
 
-        Statik replik YOK. LLM yoksa/başarısızsa boş döner; çağıran susar.
+        Statik replik YOK. LLM yoksa/başarısızsa boş döner; çağıran susar. `tags` verilirse modelin yazdığı köşeli
+        etiketler (ör. iç sesin isteği `[istek: …]`, Adım 3) temizlenmeden önce buraya eklenir (biçim işi).
         """
         if not self._voice_lock.acquire(blocking=False):
             return ""
@@ -616,10 +555,12 @@ class Jarvis(ToolExecutorMixin):
                 messages=[{"role": "system", "content": system},
                           {"role": "user", "content": user}],
                 temperature=0.95,
-                max_tokens=90,
+                max_tokens=_SES_KACAK_TOKEN,   # yalnız kaçak sigortası; söz uzunluğu modelin (kısa sınır yok)
                 timeout=6,
             )
-            raw = (resp.choices[0].message.content or "").strip()
+            choice = resp.choices[0]
+            raw = (choice.message.content or "").strip()
+            cut = getattr(choice, "finish_reason", None) == "length"
         except Exception:
             return ""
         finally:
@@ -631,180 +572,18 @@ class Jarvis(ToolExecutorMixin):
             return ""
         if "</think>" in raw:
             raw = raw.split("</think>")[-1].strip()
-        raw = re.sub(r"\[[^\[\]\n]{1,80}\]", " ", raw)
-        line = " ".join(str(raw).strip().strip('"“”').split())[:180]
+        if tags is not None:
+            tags.extend(re.findall(r"\[[^\[\]\n]{1,200}\]", raw))
+        raw = re.sub(r"\[[^\[\]\n]{1,200}\]" if tags is not None else r"\[[^\[\]\n]{1,80}\]", " ", raw)
+        line = " ".join(str(raw).strip().strip('"“”').split())
+        if cut or len(line) > _SES_KACAK_SINIRI:
+            # Söz kelimenin ortasında kesilmez: sigortaya takılan söz son tam cümlede biter.
+            line = _trim_to_sentence(line[:_SES_KACAK_SINIRI])
         if not line:
             return ""
         # Tekrar kararı + hafızaya yazma tek yerde: core.mind (VoiceGate/RepeatGuard).
         self._voice_recent.append(line)
         return line
-
-    def _build_context(self, message, *, needs_tools, manage_only, memory_context,
-                       voice_mode, interrupted_context, routed_query):
-        """Tur istemini kur: (statik parçalar, dinamik bağlam). Statik ön ek cache'lenebilir."""
-        runtime_summary = ""
-        self_context = ""
-        try:
-            if needs_tools:
-                runtime_summary = get_runtime_summary(self.available_tools)
-            self_context = format_self_awareness_context(message, self.available_tools)
-        except Exception as error:
-            print(f"JARVIS ÖZ FARKINDALIK UYARISI > {error}")
-
-        jobs_context = ""
-        try:
-            pending_jobs = self.scheduler.list_jobs(limit=6)
-            if pending_jobs:
-                jl = ["[ZAMANLANMIŞ İŞLER]"]
-                for j in pending_jobs:
-                    rep_note = f", her {int(j['interval_sec'] // 60)} dk tekrar" if j.get("interval_sec") else ""
-                    jl.append(f"- ID {j['id']} [{j['kind']}] {j['title']} @ {_fmt_when(j['run_at'])}{rep_note}")
-                jobs_context = "\n".join(jl)
-        except Exception:
-            _swallowed()
-
-        tasks_context = ""
-        if hasattr(self, "tasks"):
-            tlist = self.tasks.list_tasks()
-            if tlist:
-                tlines = ["[CANLI ARKA PLAN GÖREVLERİ]"]
-                for t in tlist[-6:]:
-                    res_preview = (t.result or t.error or t.progress or "").replace("\n", " ")[:180]
-                    tlines.append(f"- {t.id} [{t.status}] {t.title} :: {res_preview}")
-                tasks_context = "\n".join(tlines)
-
-        # Statik prefix (cache'lenebilir) + dinamik bağlam ayrımı:
-        # DeepSeek prefix cache yalnız değişmeyen ön eki tekrar kullanır.
-        parts = [(_persona.identity() or BASE_SYSTEM_PROMPT.strip())]
-        dyn = []
-        # Ruh hali + fiziksel durum + son 10 cümle tek bilinç bloğundan gelir.
-        # (Eski ayrı mood/self_state parçaları burada tekrar edilmez.)
-        # İzleme bağlamı: duyulan/görülen sahne zaten `watch_context` ile geliyor. Her turda
-        # `see_screen` çağrısı 3-5 sn ekliyordu; yalnız gerçekten yeni görsel ayrıntı gerekirse çağrılsın.
-        try:
-            from tools import video as _video_ctx
-            if _video_ctx.is_listening():
-                dyn.append(
-                    "[İZLEME BAĞLAMI] Şu an videoyu birlikte izliyorsun; duyulan konuşma ve sahne "
-                    "sana zaten bağlam olarak geliyor. Soruya doğrudan cevap ver; `see_screen` "
-                    "yalnızca gerçekten yeni bir görsel ayrıntı gerekiyorsa çağır."
-                )
-        except Exception:
-            _swallowed()
-        if manage_only:
-            parts.append(MANAGE_MODE_ADDON)
-        elif needs_tools:
-            parts.append(TOOL_SYSTEM_ADDON.strip())
-        else:
-            parts.append("Doğrudan doğal Türkçe yanıt ver.")
-        if runtime_summary:
-            dyn.append(runtime_summary)
-        if needs_tools and not manage_only:
-            # Alışkanlıklar (varsayılan tarayıcı vb.) → modelin doğru aracı seçmesi için.
-            try:
-                from core import preferences as _prefs
-                _pref_line = _prefs.summary_line()
-                if _pref_line:
-                    dyn.append(f"[ALIŞKANLIKLAR] {_pref_line}")
-            except Exception:
-                _swallowed()
-        if memory_context:
-            dyn.append(memory_context)
-        try:
-            session_ctx = format_session_context()
-            if session_ctx:
-                dyn.append(session_ctx)
-        except Exception:
-            _swallowed()
-        if self_context:
-            dyn.append(self_context)
-        if needs_tools and not manage_only:
-            try:
-                sk_ctx = format_skills_context(message)
-                if sk_ctx:
-                    dyn.append(sk_ctx)
-            except Exception:
-                _swallowed()
-        # Gerçek yetenek envanteri: "kaç aracın var / ne yapabiliyorsun" sorularında uydurma cevabı engeller.
-        try:
-            from core.self_awareness import load_manifest
-            _man = load_manifest()
-            _caps = _man.get("capabilities") or {}
-            _mcp = len([n for n in self.mcp_tool_names if n])
-            dyn.append(
-                f"[YETENEK ENVANTERİ - GERÇEK]: Sürüm v{_man.get('version', '?')} | Toplam {len(self.tool_definitions)} araç "
-                f"(MCP {_mcp}, yerleşik {max(0, len(self.tool_definitions) - _mcp)}) | "
-                f"Doğrulanmış yetenek {len(_caps.get('tested') or [])} | Telefon arayüzü, birlikte video izleme ve log sistemi aktif. "
-                "Yetenekler hakkında sorulduğunda yalnızca bu bilgiye dayan; sayı ve özellik uydurma."
-            )
-        except Exception:
-            _swallowed()
-        if tasks_context:
-            dyn.append(tasks_context)
-        if jobs_context:
-            dyn.append(jobs_context)
-        try:
-            from tools import video as _video
-            if _video.is_listening():
-                _heard = _video._recent_transcript(120)
-                if _heard:
-                    dyn.append(
-                        "[BİRLİKTE İZLENEN VİDEONUN SESİ - az önce duyduklarından]\n" + "\n".join(_heard[-6:]) +
-                        "\nEray'la birlikte video izliyorsun; bu satırlar videodan duyduğun konuşmadır. "
-                        "Sorularını buna dayanarak yanıtla, duymadığın şeyi uydurma."
-                    )
-        except Exception:
-            _swallowed()
-        if voice_mode:
-            parts.append(
-                _persona.modes().get("voice")
-                or "[SESLİ MOD]: Şu an sesli konuşuyorsun. En fazla 1–3 kısa ve doğal cümle kur; uzun listeler ve kod blokları yazma."
-            )
-        if interrupted_context and interrupted_context.get("remaining"):
-            dyn.append(
-                f"[SÖZ KESME BAĞLAMI]: Az önce konuşurken Eray tam '{interrupted_context.get('cut_word', '')}' kelimesinde sözünü kesti. "
-                f"Söylemeye devam edeceğin kalan kısım şuydu: \"{interrupted_context['remaining']}\". "
-                "Eray 'ne diyordun / kaldığın yerden devam et' derse doğrudan kaldığın kelimeden devam et. "
-                "Eğer yeni bir iş isteyip sonra devam etmeni istediyse önce işi yap/başlat, ardından kalan kısmı söyle."
-            )
-        if needs_tools and not manage_only and routed_query and routed_query != message.strip():
-            dyn.append(f"[NİYET İPUCU]: Temiz görev/arama odağı -> {routed_query}")
-        dyn.append(_now_context())
-        try:
-            from core import consciousness
-
-            _snap = consciousness.prompt_block()
-            if _snap:
-                dyn.append(_snap)
-        except Exception:
-            _swallowed()
-        try:
-            from core.memory_gist import snippet as _gist
-            _g = _gist()
-            if _g:
-                dyn.append(_g)
-        except Exception:
-            _swallowed()
-        try:
-            from core import mind
-            _avoid = mind.guard().avoid_hint()
-            if _avoid:
-                dyn.append(f"[TEKRAR ETME]: {_avoid}. Aynı hitabı/kalıbı art arda kullanma.")
-        except Exception:
-            _swallowed()
-        dyn.append(DIRECTIVE_INSTRUCTION)
-        try:
-            from core import config as _cfg
-            before = sum(len(s) for s in dyn)
-            dyn, _cut = _fit_budget(dyn, _cfg.get("prompt.dynamic_budget_chars"),
-                                    _cfg.get("prompt.section_cap_chars"), protect=(DIRECTIVE_INSTRUCTION,))
-            if _cut:
-                from core.system_log import system_log
-                system_log("info", "prompt", f"dinamik bağlam {before} → {sum(len(s) for s in dyn)} karakter "
-                                             f"({_cut} bölüm kısaltıldı)")
-        except Exception:
-            _swallowed()
-        return parts, dyn
 
     def ask(self, message, *args, **kwargs):
         """Tur girişi: gecikme saati + her çıkış yolunda tur kaydı (asıl iş `_ask_impl`)."""
@@ -816,16 +595,28 @@ class Jarvis(ToolExecutorMixin):
                 _lat_mark("first_sentence")
                 return _f(s)
             kwargs["on_sentence"] = _timed
-        ok = False
+        ok, out, own = False, None, _lane.begin_turn()   # görev defteri işi YALNIZ kullanıcı turunda (tur 8 N1)
         try:
             out = self._ask_impl(message, *args, **kwargs)
             ok = True
             return out
-        finally:
+        finally:   # tur başında açılan iş kapanır; iptal DURUMDUR (cancel_event), cevap metni değil (tur 8 N2)
+            _lane.end_turn(out, ok, cancelled=out == CANCEL_LINE or _lane.cancel_set(args, kwargs), owner=own)
             try:
                 latency.finish(expect_audio=bool(kwargs.get("voice_mode")), ok=ok)
             except Exception:
                 _swallowed()
+
+    def last_reply(self):
+        """Lucy'nin bu oturumdaki son cevabı (ADR-043 A3c: "ne dedin" → hızlı iş `tekrarla`; eskiden beyinde kalıptı)."""
+        try:
+            hist = get_history(limit=10, min_id=self._session_min_id)
+        except Exception:  # noqa: BLE001 — geçmiş okunamazsa tekrar edilecek söz yok
+            return ""
+        from core.mind.repeat_guard import strip_tags   # [anim]/[pause] etiketleri sesli okunmasın
+
+        return next((strip_tags(m.get("content")) for m in reversed(hist)
+                     if m.get("role") == "assistant" and strip_tags(m.get("content"))), "")
 
     def prefetch_memory(self, message):
         """Bellek geri çağırmayı ŞİMDİ başlat (router'la paralel); `ask` aynı mesaj için hazır alır."""
@@ -852,6 +643,8 @@ class Jarvis(ToolExecutorMixin):
         interrupted_context=None,
         skip_critic=False,
         fast_lane=False,
+        anlam_box=None,
+        on_lane=None,
     ):
         def _is_cancelled():
             return bool(cancel_event and cancel_event.is_set())
@@ -865,39 +658,26 @@ class Jarvis(ToolExecutorMixin):
 
         if not _is_esc_pressed():
             _clear_stale_mcp_cancel()
-        self._turn_untrusted = False  # dış içerik bayrağı tur başına (bkz. brain_exec._needs_approval)
+        if not skip_critic:   # dış içerik koruması tur başına; düzeltme (iç) turu aynı turdur, sıfırlamaz (R12-2)
+            _tool_guard.begin_turn()
+        on_approval = _tool_guard.approval_channel(on_approval, cancel_event)   # kanal yok → RET, konsol yok (R12-1)
 
         if on_sentence is not None:
             on_sentence = _wrap_directives(on_sentence, user_text=str(message or ""))
 
         recent_history = _sanitize_history(get_history(limit=4, min_id=self._session_min_id))
-        save_message("user", message)
         try:
             from core import bus
             bus.publish(bus.USER_ACTIVITY, text=str(message)[:200])
         except Exception:
             _swallowed()
-        self._learn_queue.put((message, recent_history))
+        _saved = []
 
-        # "Ne dedin / duyamadım / tekrar eder misin": önceki cevabı birebir döndür
-        # (router/LLM turu açmadan ~0,1 sn).
-        if not skip_critic and _REPEAT_RE.search(str(message)):
-            try:
-                _hist = get_history(limit=10, min_id=self._session_min_id)
-                _prev = next(
-                    (
-                        str(m.get("content") or "").strip()
-                        for m in reversed(_hist)
-                        if m.get("role") == "assistant" and str(m.get("content") or "").strip()
-                    ),
-                    "",
-                )
-            except Exception:
-                _prev = ""
-            if _prev:
-                save_message("assistant", _prev)
-                _emit_task_done(self, _prev, tools=0)
-                return _prev
+        def _commit_user():   # söz geçmişe/öğrenmeye YALNIZ kapı geçince, bir kez; düzeltme turunun iç istemi hiç (R11-3)
+            if not _saved and not skip_critic:
+                _saved.append(1)
+                save_message("user", message)
+                self._learn_queue.put((message, recent_history))
 
         # TurnPipeline: şerit turda BİR KEZ belirlenir ve tur boyunca değişmez.
         _set_status("Düşünüyorum")
@@ -913,7 +693,7 @@ class Jarvis(ToolExecutorMixin):
             try:
                 return format_memory_context(msg, context=_prev_user)
             except Exception as error:
-                print(f"JARVIS GERİ ÇAĞIRMA UYARISI > {error}")
+                print(f"LUCY GERİ ÇAĞIRMA UYARISI > {error}")
                 return ""
 
         if fast_lane and route_info is None:
@@ -925,10 +705,9 @@ class Jarvis(ToolExecutorMixin):
             route_fn=route_request,
             memory_fn=_memory_ctx,
             wants_job_management=self._wants_job_management,
+            anlam_box=anlam_box, anlam_wait=0.0 if on_sentence is not None else _lane.TEXT_WAIT_SEC,
         )
         self._turn_plan = plan
-        from core.mind import commitments
-        commitments.note_user(message)   # "vazgeç/boşver" → açık iş kapanır
         route_info = plan.route_info
         memory_context = plan.memory_context
         fast_lane = plan.is_chat
@@ -936,6 +715,11 @@ class Jarvis(ToolExecutorMixin):
         needs_tools = plan.needs_tools
         intent = route_info["intent"]
         routed_query = route_info["query"]
+        cap_plan = plan.capability   # ADR-043 A3b: şerit ve araçlar anlamdan (core/understanding/capabilities)
+        if anlam_box is not None and not plan.speculative and on_lane is not None and not on_lane(plan.lane):
+            return ""   # söz Lucy'ye değil / yalnız geri bildirim / hızlı iş: tur dinleyicide, hiçbir araç çalışmaz
+        if not plan.speculative or on_sentence is None:   # spekülatif akışta kapı akışın içinde (aşağıda)
+            _commit_user()
         try:
             from core import metrics
             metrics.add_stage("turn_plan", plan.secs)
@@ -948,12 +732,10 @@ class Jarvis(ToolExecutorMixin):
             try:
                 _mood_before = _mood.emotion_axes()
                 _mood.tick_turn()
-                _mood.on_user_message(str(message))
-                try:
+                if anlam_box is None:   # A3c: anlam varsa Eray'ın tutumu anlamdan (mind/turn_control._apply_feelings)
+                    _mood.on_user_message(str(message))
                     from soul import repair_loop
                     repair_loop.after_user_message(str(message), before=_mood_before)
-                except Exception:
-                    _swallowed()
                 try:
                     from soul import jealousy_guard
                     jealousy_guard.mark_activity()
@@ -965,21 +747,12 @@ class Jarvis(ToolExecutorMixin):
                 _swallowed()
 
         # Ajan denetimi (observer + tur kimliği) yalnız araç şeridinde.
-        self._agent_task_id = ""
-        if not fast_lane:
-            try:
-                from core import agent_events
-                from core.agents import observer
-                observer.attach()
-                self._agent_task_id = agent_events.new_task_id("turn")
-                agent_events.emit("task_started", task_id=self._agent_task_id,
-                                  goal=str(message)[:200], voice=bool(voice_mode))
-            except Exception:
-                _swallowed()
-                self._agent_task_id = ""
+        self._agent_task_id = "" if fast_lane else _lane.start_agent_audit(message, voice_mode, plan)
 
         mode_label = "GÖREV YÖNETİMİ" if manage_only else ("AÇIK" if needs_tools else "SOHBET")
-        if fast_lane:
+        if plan.classified.startswith("anlam"):
+            print(f"\n[ANLAM] Şerit: {plan.lane.upper()}{' (spekülatif)' if plan.speculative else ''} {plan.notes}")
+        elif fast_lane:
             print("\n[FAST-LANE] Niyet: SOHBET | Router/denetim kapalı")
         else:
             print(f"\n[ROUTER] Niyet: {intent.value.upper()} | Araçlar: {mode_label}")
@@ -989,41 +762,54 @@ class Jarvis(ToolExecutorMixin):
             memory_context=memory_context, voice_mode=voice_mode,
             interrupted_context=interrupted_context, routed_query=routed_query,
         )
+        if anlam_box is not None and anlam_box["ev"].is_set():   # C3: öfkeyle ret teklifi; karar Lucy'nin (soul/veto_gate)
+            from soul import veto_gate
+            dyn.extend(filter(None, [veto_gate.prompt_line(anlam_box.get("anlam"))]))
         system_content = "\n\n".join(parts)
         dynamic_content = "\n\n".join(dyn)
         _note_prompt_version(system_content)
         history = _sanitize_history(get_history(limit=20, min_id=self._session_min_id))
-        # Önbellek dostu sıra: [statik sistem] + [geçmiş] + [dinamik bağlam] + [son kullanıcı mesajı].
-        # Dinamik blok (saat, bilinç, bellek) her tur değişir; geçmişin ÖNÜNDE dururken DeepSeek
-        # prefix cache geçmişi hiç yakalayamıyordu.
-        messages = [{"role": "system", "content": system_content}]
-        tail = history[-1:] if history and history[-1].get("role") == "user" else []
-        messages.extend(history[:len(history) - len(tail)])
-        _dyn_idx = None
-        if dynamic_content:
-            messages.append({"role": "system", "content": dynamic_content})
-            _dyn_idx = len(messages) - 1
-        messages.extend(tail)
+        if not _saved:   # spekülatif tur: söz henüz yazılmadı (kapı bekleniyor) ama model onu görür
+            history.append({"role": "user", "content": str(message)})
+        # Önbellek dostu sıra: [statik sistem] + [geçmiş] + [son kullanıcı mesajı] + [dinamik bağlam].
+        # Dinamik blok (saat, bilinç, bellek) her tur değişir; geçmişin ÖNÜNDE dururken önek önbelleği geçmişi
+        # yakalayamıyordu. En sonda: önceki turun öneki bu turda bayt bayt aynı (DeepSeek ve Claude önbelleği).
+        messages = [{"role": "system", "content": system_content}] + history
+        _dyn_idx = _put_dynamic(messages, None, dynamic_content)
 
         if not needs_tools and on_sentence is not None:
             from core.mind.claims import ClaimGate
             gate = ClaimGate(on_sentence)   # araçsız "sildim/kapattım" iddiası → araç şeridi (core/mind/claims.py)
-            answer = self._stream_completion(messages, gate, cancel_event)
+            gate = _lane.wrap_speculative(gate, plan, anlam_box, on_lane)   # A3b: anlam araç derse söylenmeden geçiş
+            with _lane.commit_on_error(gate, _commit_user):   # sağlayıcı düşse de Lucy'ye söylenen söz kaybolmaz
+                answer = self._stream_completion(messages, gate, cancel_event)
+            if getattr(gate, "cancelled", False):
+                return ""   # söz Lucy'ye değildi: hiçbir şey söylenmedi, geçmişe yazılmaz
+            answer, raw_answer = split_will_tags(answer)   # Adım 3: irade etiketleri yalnız note_reply'a (ham)
+            if not gate.tripped and (_lane.tags_only(raw_answer) or (raw_answer.strip() and not answer.strip())):
+                if not skip_critic:   # D-3: yalnız etiket = Lucy sustu; tavır etiketi yine irade'ye ulaşır
+                    remember_reply("", raw=raw_answer)
+                return _commit_user() or ""
             answer = "" if gate.tripped else answer
             if answer:
                 # Sohbet şeridi de küslük sayacını/konuşma yorgunluğunu işler (eskiden yalnız
                 # araç şeridi çağırıyordu → sesli sohbette küslük hiç bitmiyordu).
-                if not skip_critic:
+                if not skip_critic:   # R11-3: düzeltme turu kaydetmez; tek kayıt dış turda
                     _after_lucy_reply(answer)
-                save_message("assistant", answer)
-                try:
-                    from core import mind
-                    mind.remember(answer, "chat")
-                except Exception:
-                    _swallowed()
+                    _commit_user()
+                    save_message("assistant", answer)
+                    remember_reply(answer, raw=raw_answer)
                 _emit_task_done(self, answer, tools=0)
                 return answer
             # Eğer model araç/XML çağırmak istediği için boş kaldıysa araçları açıp normal ajan döngüsüne geç
+            if getattr(gate, "escalate", False):   # A3b: anlam araç / iş yönetimi gerektiriyor
+                cap_plan, route_info, manage_only = gate.plan, gate.plan.route_info(), gate.plan.lane == "manage"
+                if on_lane is not None and not on_lane(gate.plan.lane):
+                    return ""
+            _commit_user()
+            self._turn_plan = _lane.escalated_plan(plan, gate)   # görev defteri araç turunu ve "devam"ı görsün
+            fast_lane = False   # araç şeridi: denetim (observer/critic) de açılır
+            self._agent_task_id = self._agent_task_id or _lane.start_agent_audit(message, voice_mode, self._turn_plan)
             needs_tools = True
             if TOOL_SYSTEM_ADDON.strip() not in parts:
                 parts.insert(1, TOOL_SYSTEM_ADDON.strip())
@@ -1039,10 +825,10 @@ class Jarvis(ToolExecutorMixin):
         if needs_tools and not manage_only and tool_defs:
             try:
                 from core import tool_policy as _tpol
-                policy_plan = _tpol.advice(message)
+                policy_plan, _may_rank = _lane.tool_policy(message, cap_plan, anlam_box)   # A3b: anlamdan
                 if policy_plan:
                     filtered = _tpol.filter_definitions(tool_defs, policy_plan)
-                    if not policy_plan.get("rule") or not policy_plan.get("tools"):
+                    if _may_rank and (not policy_plan.get("rule") or not policy_plan.get("tools")):
                         # Karmaşık/kural dışı görev: 50 şema yerine sorguya en yakın 4 + çekirdek.
                         ranked = _tpol.rank_definitions(tool_defs, message, k=4)
                         if ranked:
@@ -1052,13 +838,7 @@ class Jarvis(ToolExecutorMixin):
                     _tpol_hint = _tpol.hint_block(policy_plan)
                     if _tpol_hint:
                         dyn.append(_tpol_hint)
-                        _dyn_msg = {"role": "system", "content": "\n\n".join(dyn)}
-                        if _dyn_idx is not None:
-                            messages[_dyn_idx] = _dyn_msg
-                        else:
-                            _at = len(messages) - 1 if messages[-1].get("role") == "user" else len(messages)
-                            messages.insert(_at, _dyn_msg)
-                            _dyn_idx = _at
+                        _dyn_idx = _put_dynamic(messages, _dyn_idx, "\n\n".join(dyn))
             except Exception:
                 _swallowed()
 
@@ -1077,17 +857,25 @@ class Jarvis(ToolExecutorMixin):
             if pre_text and _tool_result.is_ok(pre_text, _pf["name"]):
                 tool_call_count = 1
                 used_tool_names.append(_pf["name"])
-                messages.append({
-                    "role": "system",
-                    "content": (
-                        f"[ÖN SONUÇ — {_pf['name']}]\n{str(pre_text)[:1400]}\n\n"
-                        "Bu sonucu kullanarak Eray'a kısa ve doğal Türkçe cevap ver. "
-                        "Sonucu uydurmadan aktar; başka araç çağırma."
-                    ),
-                })
-                tool_defs = []
+                if _pf["name"] == "youtube_find":
+                    # A2 (ADR-043): ön sonuç ADAYLARDIR; seçimi ve açmayı Lucy yapar (araçlar açık kalır).
+                    messages.append({"role": "system", "content": (
+                        f"[ÖN SONUÇ — youtube_find]\n{str(pre_text)[:2200]}\n\n"
+                        "Eray'ın isteğine (kanal, tür, güncellik) uyan adayı SEÇ ve browser_tab ile aç; uyan yoksa "
+                        "youtube_find ile farklı ara ya da dürüstçe söyle.")})
+                else:
+                    messages.append({
+                        "role": "system",
+                        "content": (
+                            f"[ÖN SONUÇ — {_pf['name']}]\n{str(pre_text)[:1400]}\n\n"
+                            "Bu sonucu kullanarak Eray'a kısa ve doğal Türkçe cevap ver. "
+                            "Sonucu uydurmadan aktar; başka araç çağırma."
+                        ),
+                    })
+                    tool_defs = []
 
-        answer = None
+        _pre_calls = tool_call_count   # C3: ön arama (R0 aday) Lucy'nin işi yapması değildir (öfkeyle ret kaydı)
+        answer = spoken = None   # spoken: denetimden önce söylenen son cevap (R10-1)
         esc_stop_event = threading.Event()
         esc_triggered = threading.Event()
 
@@ -1134,7 +922,6 @@ class Jarvis(ToolExecutorMixin):
                     }]
 
                 request = {
-                    "model": DEEPSEEK_MODEL,
                     "messages": req_messages,
                     "temperature": 0.75,
                 }
@@ -1155,7 +942,6 @@ class Jarvis(ToolExecutorMixin):
                     answer = _clean_dsml_leak(raw_text)
                     if not answer:
                         retry_resp = self.client.chat.completions.create(
-                            model=DEEPSEEK_MODEL,
                             messages=messages + [{
                                 "role": "system",
                                 "content": "Eray'ın son mesajına doğrudan doğal Türkçe yanıt ver; araç çağırma.",
@@ -1164,7 +950,7 @@ class Jarvis(ToolExecutorMixin):
                         )
                         answer = _clean_dsml_leak(retry_resp.choices[0].message.content or "") or "Buradayım, seni dinliyorum."
                     if on_sentence is not None:
-                        _emit_sentences(answer, on_sentence, cancel_event)
+                        spoken = _emit_sentences(answer, on_sentence, cancel_event)
                     break
 
                 if watcher is None:
@@ -1206,7 +992,7 @@ class Jarvis(ToolExecutorMixin):
                         args = json.loads(tc.function.arguments or "{}")
                         if not isinstance(args, dict):
                             args = {}
-                        print(f"\nJARVIS ARAÇ > {t_name}")
+                        print(f"\nLUCY ARAÇ > {t_name}")
                         _set_status(f"{t_name} uygulanıyor")
                         if on_tool_start is not None:
                             try:
@@ -1255,7 +1041,7 @@ class Jarvis(ToolExecutorMixin):
                 if can_parallel:
                     tool_call_count += len(batch)
                     with ThreadPoolExecutor(max_workers=min(4, len(batch))) as pool:
-                        tc_results = list(pool.map(_run_one_tc, batch))
+                        tc_results = list(pool.map(_lane.pooled(_run_one_tc, self), batch))   # tur kimliği havuzda
                     for tc_id, result_text in tc_results:
                         messages.append({"role": "tool", "tool_call_id": tc_id, "content": result_text})
                 else:
@@ -1278,7 +1064,6 @@ class Jarvis(ToolExecutorMixin):
 
         if answer is None:
             response = self.client.chat.completions.create(
-                model=DEEPSEEK_MODEL,
                 temperature=0.75,
                 messages=messages + [{
                     "role": "system",
@@ -1287,7 +1072,7 @@ class Jarvis(ToolExecutorMixin):
             )
             answer = _clean_dsml_leak(response.choices[0].message.content or "") or "Tamamladım."
             if on_sentence is not None:
-                _emit_sentences(answer, on_sentence, cancel_event)
+                spoken = _emit_sentences(answer, on_sentence, cancel_event)
 
         if len(used_tool_names) >= 2 and not _is_cancelled() and not esc_triggered.is_set():
             try:
@@ -1307,255 +1092,30 @@ class Jarvis(ToolExecutorMixin):
                                   (route_info or {}).get("intent")) or "")
         except Exception:
             _intent = ""
-        _action = any(_is_action_tool(n) for n in used_tool_names)
+        _action = any(_is_action_tool(n) for n in used_tool_names) and not _is_cancelled()   # iptal: denetim yok
         if tool_call_count > 0 and not skip_critic and not fast_lane and needs_tools and _action:
             # Critic'e ROUTER'ın özeti değil, kullanıcının GERÇEK mesajı verilir. Aksi halde
             # özet/bağlamdaki araç adları "zorunlu araç" sanılıp yanlış red üretiliyordu.
             _critic_goal = message or str((route_info or {}).get("query") or "").strip()
-            answer = self._verify_and_recover(
-                _critic_goal, answer, scope="standard", cancel_event=cancel_event, voice_mode=voice_mode
-            )
+            answer = self._verify_and_recover(_critic_goal, answer, scope="standard", cancel_event=cancel_event,
+                                              voice_mode=voice_mode, on_approval=on_approval)
 
-        if answer == CANCEL_LINE:
+        # D-3: yalnız etiket ("[ifade: sakin]") = boş söz. Tur 9 R9-4: denetim/düzeltmede "dur" da iptaldir (kaydedilmez);
+        # R10-1: ama Eray'ın DUYDUĞU (denetimden önce söylenen) cevap, notsuz, yine kaydedilir; tur iptal döner.
+        heard, stopped = heard_reply(spoken, cancel_event)
+        answer, raw_answer = split_will_tags(heard or answer)   # Adım 3: irade etiketleri yalnız note_reply'a
+        if answer == CANCEL_LINE or (stopped and not heard) or _lane.tags_only(raw_answer) \
+                or (raw_answer.strip() and not answer.strip()):
+            if not skip_critic and not stopped and raw_answer.strip() and raw_answer != CANCEL_LINE:
+                remember_reply("", raw=raw_answer, acted=tool_call_count > _pre_calls)   # yalnız etiket: tavır/ret ulaşır
             _emit_task_done(self, answer, tools=tool_call_count)
-            return answer
-        if not skip_critic:
+            return CANCEL_LINE if answer == CANCEL_LINE or stopped else ""
+        if not skip_critic:   # R11-3: düzeltme (iç) turu geçmişe/belleğe yazmaz; düzeltilen cevabı dış tur BİR KEZ yazar
             _after_lucy_reply(answer)
-        save_message("assistant", answer)
-        try:
-            from core import mind
-            mind.remember(answer, "chat")
-        except Exception:
-            _swallowed()
+            save_message("assistant", answer)
+            remember_reply(answer, raw=raw_answer, acted=tool_call_count > _pre_calls)
         _emit_task_done(self, answer, tools=tool_call_count)
-        return answer
-
-    def _verify_and_recover(self, goal, answer, scope="standard", cancel_event=None, voice_mode=False):
-        """Cevabı Critic'e denetletir; reddedilirse Recovery ile en fazla N kez yeniden dener."""
-        try:
-            from core import agent_events
-            from core.agents import critic, recovery, observer
-            from core.model_policy import scope_settings
-        except Exception:
-            return answer
-
-        sc = scope_settings()
-        if not sc.get("critic_enabled", True):
-            return answer
-        tid = getattr(self, "_agent_task_id", "")
-        attempts = 0
-        verdict = None
-        deadline = time.monotonic() + float(
-            sc.get("full_deadline_sec" if scope == "full" else "standard_deadline_sec") or 120
-        )
-        budget = float(sc.get("full_token_budget" if scope == "full" else "standard_token_budget") or 0)
-        spent_tokens = 0
-
-        llm_view = None
-        while True:
-            obs = observer.summary(tid) if tid else {}
-            if tid and llm_view is None:
-                # Observer AI: YALNIZ anomali varsa devreye girer, görev başına tek çağrı.
-                # Anomali yoksa None döner (0 ms / 0 $). Hata olursa fail-open: None.
-                try:
-                    llm_view = observer.second_opinion(tid, goal, answer, scope)
-                except Exception:
-                    _swallowed()
-                if llm_view:
-                    obs["llm"] = llm_view
-            observer_abort = bool(llm_view and llm_view.get("verdict") == "abort")
-            tools = agent_events.recent(14, task_id=tid, kind="tool_finished") if tid else []
-            agent_events.emit("critic_started", task_id=tid, attempt=attempts + 1)
-            _t_crit = time.monotonic()
-            verdict = critic.evaluate(goal=goal, answer=answer, observation=obs, tool_log=tools)
-            try:
-                from core import metrics as _metrics
-                _metrics.add_stage("critic", time.monotonic() - _t_crit)
-            except Exception:
-                _swallowed()
-            agent_events.emit("critic_verdict", task_id=tid, attempt=attempts + 1, **verdict.as_dict())
-            if verdict.accepted or observer_abort or not recovery.should_retry(verdict, attempts, scope):
-                if observer_abort and not verdict.accepted:
-                    agent_events.emit("recovery_skipped", task_id=tid, reason="observer_abort")
-                break
-            if time.monotonic() > deadline:
-                agent_events.emit("recovery_skipped", task_id=tid, reason="deadline")
-                break
-            if budget and spent_tokens >= budget:
-                agent_events.emit("recovery_skipped", task_id=tid, reason="token_budget")
-                break
-            attempts += 1
-            agent_events.emit("recovery_started", task_id=tid, attempt=attempts, hint=verdict.fix_hint)
-            retry_prompt = recovery.build_prompt(goal, answer, verdict)
-            _t_rec = time.monotonic()
-            try:
-                # Düzeltme turu: aynı araç döngüsü, denetim tekrar açılmasın (sonsuz döngü koruması).
-                # Aynı tur: gecikme saati dış ask'ta (iç ask turu erken kapatmasın).
-                new_answer = getattr(self, "_ask_impl", self.ask)(
-                    retry_prompt,
-                    cancel_event=cancel_event,
-                    voice_mode=voice_mode,
-                    skip_critic=True,
-                )
-            except Exception as exc:
-                try:
-                    from core import metrics as _metrics
-                    _metrics.add_stage("recovery", time.monotonic() - _t_rec)
-                except Exception:
-                    _swallowed()
-                agent_events.emit("recovery_failed", task_id=tid, error=f"{type(exc).__name__}: {exc}"[:150])
-                break
-            try:
-                from core import metrics as _metrics
-                _metrics.add_stage("recovery", time.monotonic() - _t_rec)
-            except Exception:
-                _swallowed()
-            if new_answer:
-                answer = new_answer
-                spent_tokens += len(retry_prompt) // 3  # kaba tahmin (bütçe freni için)
-                tid = getattr(self, "_agent_task_id", tid)
-                agent_events.emit("recovery_finished", task_id=tid, attempt=attempts, answer_len=len(str(answer)))
-
-        restored = 0
-        rejected = verdict is not None and not verdict.accepted and not verdict.skipped
-        if rejected or observer_abort:
-            # Denetim reddetti (veya Observer AI "dur" dedi): değiştirilen dosyaları geri al.
-            try:
-                from memory import agent_journal
-                if agent_journal.touched(tid):
-                    restored = agent_journal.rollback(tid)
-                    agent_events.emit("recovery_rollback", task_id=tid, files=restored)
-            except Exception:
-                _swallowed()
-            reason = (verdict.reasons or [""])[0][:90] if rejected else ""
-            if not reason and llm_view:
-                reason = str(llm_view.get("reason") or "")[:90]
-            head = "gözlemci kanıtla çelişki gördü" if (observer_abort and not rejected) else "bu cevabı tam doğrulayamadım"
-            if restored:
-                note = f"(Not: {head}, yaptığım {restored} dosya değişikliğini geri aldım."
-                note += f" {reason})" if reason else ")"
-            else:
-                note = f"(Not: {head}"
-                note += f", {reason})" if reason else ", istersen tekrar bakayım.)"
-            answer = f"{str(answer).rstrip()}\n\n{note}"
-        else:
-            # Başarılı görev: yedekleri temizle (disk şişmesin).
-            try:
-                from memory import agent_journal
-                agent_journal.cleanup(tid)
-            except Exception:
-                _swallowed()
-        return answer
-
-    def run_background_task(
-        self,
-        task_prompt,
-        cancel_event=None,
-        on_status_update=None,
-        on_approval=None,
-    ):
-        def _set_status(txt):
-            if on_status_update is not None:
-                try:
-                    on_status_update(txt)
-                except Exception:
-                    _swallowed()
-
-        # Bu görev kendi thread'inde çalışır; task_id thread-local olduğu için eşzamanlı
-        # sohbetin denetim/ölçüm kimliğini ezmez (S3).
-        try:
-            from core import agent_events
-            self._agent_task_id = agent_events.new_task_id("bg")
-            agent_events.emit("task_started", task_id=self._agent_task_id,
-                              goal=str(task_prompt)[:200], background=True)
-        except Exception:
-            _swallowed()
-        # Arka plan ajanı kendi kendini zincirleyen iş (yeni arka plan görevi / video yorumu başlatma) kuramaz.
-        bg_tools = [
-            t for t in self.tool_definitions
-            if (t.get("function") or {}).get("name") not in ("start_background_task", "start_video_commentary",
-                                                             "run_multistep_plan")
-        ]
-        # G-SEC (b): onay kanalı yoksa RET (eskiden Qt penceresinin arkasındaki konsol input()'una düşüyordu).
-        on_approval = on_approval or (lambda _name, _args: False)
-        try:
-            from core import tool_policy
-            _plan = tool_policy.advice(task_prompt)
-            bg_tools = tool_policy.filter_definitions(bg_tools, _plan)
-            if _plan and (not _plan.get("rule") or not _plan.get("tools")):
-                _ranked = tool_policy.rank_definitions(bg_tools, task_prompt, k=4)
-                if _ranked:
-                    bg_tools = _ranked
-            _hint = tool_policy.hint_block(_plan)
-        except Exception:
-            _plan, _hint = None, ""
-        sys_prompt = (
-            BASE_SYSTEM_PROMPT.strip()
-            + "\n\n"
-            + TOOL_SYSTEM_ADDON.strip()
-            + "\n\n[ARKA PLAN MODU]: Şu an arka planda otonom görev yürütüyorsun. "
-            "Planla-Uygula-Doğrula döngüsüyle işi eksiksiz tamamla, sonucu test edip doğrula ve en fazla 2-3 net cümleyle özetle."
-            "\n\n" + _now_context()
-        )
-        if _hint:
-            sys_prompt += "\n\n" + _hint
-        messages = [
-            {"role": "system", "content": sys_prompt},
-            {"role": "user", "content": task_prompt},
-        ]
-        tool_call_count = 0
-        used_tool_names = []
-        for round_idx in range(MAX_AGENT_ROUNDS):
-            if cancel_event and cancel_event.is_set():
-                return "Görev iptal edildi."
-            can_tools = round_idx < MAX_AGENT_ROUNDS - 1 and tool_call_count < MAX_TOOL_CALLS
-            req = {
-                "model": DEEPSEEK_MODEL,
-                "messages": messages,
-                "temperature": 0.4,
-            }
-            if can_tools:
-                req["tools"] = bg_tools
-                req["tool_choice"] = "auto"
-
-            resp = self.client.chat.completions.create(**req)
-            msg = resp.choices[0].message
-            if not msg.tool_calls:
-                ans = _clean_dsml_leak(msg.content or "") or "Arka plan görevi tamamlandı."
-                # Critic yalnız YAN ETKİLİ araçlarda (yazma/silme/powershell...).
-                # Video yorumu/okuma görevlerinde critic gereksiz 2-3 sn + yanlış red üretiyordu.
-                if tool_call_count > 0 and any(_is_action_tool(n) for n in used_tool_names):
-                    ans = self._verify_and_recover(task_prompt, ans, scope="full", cancel_event=cancel_event)
-                save_message("assistant", f"[Arka Plan Özeti] {ans}")
-                return ans
-
-            messages.append(msg.model_dump(exclude_none=True))
-            for tc in msg.tool_calls:
-                if cancel_event and cancel_event.is_set():
-                    return "Görev iptal edildi."
-                tname = tc.function.name
-                try:
-                    args = json.loads(tc.function.arguments or "{}")
-                    if not isinstance(args, dict):
-                        args = {}
-                    _set_status(f"{tname} çalışıyor")
-                    tool_call_count += 1
-                    used_tool_names.append(tname)
-                    res_text = self._execute_tool(
-                        tname,
-                        args,
-                        question=task_prompt,
-                        on_approval=on_approval,
-                    )
-                except Exception as exc:
-                    res_text = f"Araç hatası: {exc}"
-                _tool_result.note_finished(getattr(self, "_agent_task_id", ""), tname, res_text)
-                messages.append({
-                    "role": "tool",
-                    "tool_call_id": tc.id,
-                    "content": res_text,
-                })
-        return "Arka plan görevi adım sınırına ulaştı."
+        return CANCEL_LINE if heard else answer
 
     def close(self):
         if getattr(self, 'scheduler', None) is not None:

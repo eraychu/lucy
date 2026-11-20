@@ -19,16 +19,20 @@ import time
 from collections import deque
 from dataclasses import dataclass
 
+from core.mind.will import TAG_RE as _WILL_TAG_RE
+
 # Jest/ses etiketleri: [pause], [whisper], [anim: eğil, ifade: utangaç], [Arka Plan Özeti]…
 # Eski sınır 24 karakterdi → uzun [anim: …] etiketleri temizlenmiyor, geçmişe/tekrar hafızasına
 # ham giriyor ve model kendi etiket kalıbını kopyalıyordu (röntgen 2026-11-18).
 _TAG_RE = re.compile(r"\[[^\[\]\n]{1,80}\]")
+# İrade etiketleri (`_WILL_TAG_RE`; Adım 3, C3 `ret` dahil): tek liste core/mind/will.IRADE_ETIKETLERI — uzunluktan
+# bağımsız, kapanmamışsa sonuna kadar.
 _WORD_RE = re.compile(r"[0-9a-zçğıöşü]+")
 
 
 def strip_tags(text: str) -> str:
     """Etiketleri atar, boşlukları sadeleştirir (kesmez). Saklama/karşılaştırma için tek kaynak."""
-    return " ".join(_TAG_RE.sub(" ", str(text or "")).split())
+    return " ".join(_TAG_RE.sub(" ", _WILL_TAG_RE.sub(" ", str(text or ""))).split())
 
 
 def clean(text: str) -> str:

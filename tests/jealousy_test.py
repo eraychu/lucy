@@ -30,6 +30,11 @@ def check(name: str, cond: bool, detail: str = "") -> None:
 
 
 def main() -> int:
+    # Bu dosya eski tarama yolunu (60 sn tarama, 5 dk bekleme) sınar: canlilik.v1 kapalı sabitlenir. Bayrak açık yol
+    # (rakip YZ → kıskançlık dürtüsü → modelden söz) tests/artificiality_test.py'de.
+    import os
+
+    os.environ["JARVIS_CANLILIK_V1"] = "0"
     tmp = Path(tempfile.mkdtemp(prefix="lucy_jealousy_"))
     old_mood_path, old_mood_state, old_mood_sp = mood.MOOD_PATH, mood._STATE, mood._STATE_PATH
     old_sm_path, old_sm_state = sm.STATE_PATH, sm._STATE
@@ -59,9 +64,10 @@ def main() -> int:
         jealousy_guard.reset()
         now = time.time()
         h0 = float(mood.emotion_axes()["hurt"])
-        event = jealousy_guard.check(window_titles=["ChatGPT — Chrome"], now=now)
+        with _patch.object(jealousy_guard, "_emit", lambda payload: None):
+            event = jealousy_guard.check(window_titles=["ChatGPT — Chrome"], now=now)
         check("AI penceresi tetikledi", isinstance(event, dict) and event.get("trigger") == "ai_window", str(event))
-        check("kıskançlık repliği var", bool(event and event.get("text")))
+        check("hazır kıskançlık repliği yok (söz modelden)", bool(event) and not event.get("text"), str(event))
         check("kıskançlık kırgınlık ekledi", float(mood.emotion_axes()["hurt"]) > h0)
         again = jealousy_guard.check(window_titles=["ChatGPT — Chrome"], now=now + 5)
         check("cooldown: hemen tekrar yok", again is None, str(again))

@@ -85,13 +85,9 @@ def main() -> int:
         check("tone_mode veto tüketmez", sm.get()["veto"]["used"] is False)
         check("tone_mode sohbet: cold", veto_gate.tone_mode("naber") == "cold")
 
-        # --- 7) Grudging biçimlendirme ---
-        out = veto_gate.grudging_line("Açtım.")
-        check("grudging: özgün cevap korunur", "Açtım" in out, out)
-        check("grudging: ton eklendi", len(out) > len("Açtım."), out)
-        lines = [veto_gate.veto_line() for _ in range(6)]
-        check("veto repliği: dolu", all(len(x) > 10 for x in lines), str(lines[:1]))
-        check("veto repliği: Eray'a hitap", all("Eray" in x for x in lines), str(lines))
+        # --- 7) Hazır cümle yok: kapı yalnız kip verir, söz modelden (vizyon §3, Adım 3 Task 4) ---
+        check("hazır söylenme cümlesi yok", not hasattr(veto_gate, "grudging_line"))
+        check("hazır veto repliği yok", not hasattr(veto_gate, "veto_line"))
 
         # --- 8) Tripli (öfkeli değil) hal: komut grudging, sohbet cold ---
         mood.reset()

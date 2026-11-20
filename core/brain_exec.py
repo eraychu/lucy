@@ -5,6 +5,7 @@ import json
 import time
 
 from core.jarvis_log import swallowed as _swallowed
+from core.turn import provenance as _provenance
 from core.brain_policy import (
     AUTONOMOUS_TOOLS,
     AUTOSTART_PATH_PARTS,
@@ -55,11 +56,27 @@ from tools.web import search_web_live
 
 
 
+def forget_all_memory_tool() -> str:
+    """R4 (geri alınamaz; onaysız ÇALIŞMAZ — AUTONOMOUS_TOOLS'ta değil): belleği kalıcı siler, silineni sayarak döner
+    (ADR-043 A3c; eskiden kelimeyle tetik + kelimeyle onay)."""
+    from memory import retention
+
+    try:
+        res = retention.forget_everything()
+    except Exception as exc:  # noqa: BLE001 — silme yarıda kaldıysa dürüstçe söylenir
+        return f"HATA: bellek silinemedi ({type(exc).__name__}); hiçbir şeyin silindiğinden emin değilim."
+    counts = {k: v for k, v in res.items() if isinstance(v, int)}
+    detail = ", ".join(f"{k}: {v}" for k, v in counts.items())
+    return (f"TAMAM: bellek kalıcı olarak silindi — toplam {sum(counts.values())} kayıt silindi ({detail}). "
+            "Hatırlatmalar, rutinler ve ayarlar duruyor.")
+
+
 class ToolExecutorMixin:
     def _needs_approval(self, tool_name, arguments=None):
         args = arguments if isinstance(arguments, dict) else {}
-        # Bu turda web/ekran/dosya içeriği okunduysa yazma/zamanlama/kod araçları onaysız çalışmaz.
-        if tool_name in RISKY_AFTER_UNTRUSTED and getattr(self, "_turn_untrusted", False):
+        # Bu tur/görevde web/ekran/dosya içeriği okunduysa yazma/zamanlama/kod araçları onaysız çalışmaz. Durum iş
+        # parçacığının köken kutusudur (`core/turn/provenance`; tur 12 R12-2), paylaşılan nesne özelliği değil.
+        if tool_name in RISKY_AFTER_UNTRUSTED and _provenance.seen():
             return True
         if tool_name in ("write_file", "edit_file"):
             p = str(args.get("path") or args.get("file_path") or "").casefold().replace("/", "\\")
@@ -97,7 +114,7 @@ class ToolExecutorMixin:
 
     def _request_approval(self, tool_name, arguments):
         print("\n" + "=" * 48)
-        print("JARVIS KRİTİK İŞLEM ONAYI")
+        print("LUCY KRİTİK İŞLEM ONAYI")
         print(f"Araç: {tool_name}")
 
         safe_arguments = dict(arguments)
@@ -127,7 +144,7 @@ class ToolExecutorMixin:
                     img_data = item.get("data", "")
                     mime_type = item.get("mimeType", "image/png")
                     if img_data:
-                        print("JARVIS EKRAN > Görüntü analiz ediliyor...")
+                        print("LUCY EKRAN > Görüntü analiz ediliyor...")
                         analysis = analyze_image_base64(img_data, mime_type=mime_type, question=question)
                         parts.append(f"[EKRAN ANALİZİ]\n{analysis}")
                     else:
@@ -192,7 +209,8 @@ class ToolExecutorMixin:
         return ""
 
     def _execute_tool_inner(self, name, arguments, question="", on_approval=None):
-        from soul.safety_shield import is_killed, check_sandbox_path
+        from soul.safety_shield import is_killed, check_sandbox_path, kill_generation
+        _kill_gen = kill_generation()
         _guard_msg = self._repeat_guard(name, arguments)
         if _guard_msg:
             try:
@@ -214,16 +232,35 @@ class ToolExecutorMixin:
 
         _needs = self._needs_approval(name, arguments)
         if name in UNTRUSTED_SOURCE_TOOLS:
-            self._turn_untrusted = True  # sonraki riskli araçlar bu tur onay ister
+            # Sonraki riskli araçlar bu tur/görev boyunca (düzeltme turu dahil) onay ister. İşaret eski noktada (erken
+            # dönüşlerden — tekrar koruması, kill switch, sandbox/T4, ESC — SONRA, araç çalışmadan önce; eski karar
+            # birebir); okunan metin yalnız araç gerçekten çalışınca aşağıda iz kaydına girer.
+            _provenance.note_content(name, "")
         if _needs:
+            # Beyin turları kanalı her zaman verir (`tool_guard.approval_channel`: kanal yoksa RET, tur 12 R12-1);
+            # konsol sorusu yalnız kanalsız doğrudan çağıranlar için (açık CLI yolu).
             approved = (
                 on_approval(name, arguments)
                 if on_approval is not None
                 else self._request_approval(name, arguments)
             )
             if not approved:
-                return "Kullanıcı onay vermedi. İşlem gerçekleştirilmedi."
+                # ADR-043: onay konuşması Eray'ın sözünü ve anlamını taşır ("önce yandakini kapat") → model planı değiştirir.
+                note = str(getattr(approved, "note", "") or "")
+                return "Kullanıcı onay vermedi. İşlem gerçekleştirilmedi." + (f" {note}" if note else "")
+        # Araç çalışmadan hemen önce: onay beklenirken acil durdurma basıldıysa (sonra sıfırlansa da) geç "evet" geçmez.
+        if is_killed() or kill_generation() != _kill_gen:
+            return "ACİL KILL-SWITCH: Acil durdurma basıldı; onay geç geldi, işlem yapılmadı."
+        if _needs and _is_esc_pressed():
+            return "ACİL DURDURMA (ESC): İşlem kullanıcı tarafından iptal edildi."
 
+        result = self._dispatch_tool(name, arguments, question)
+        if name in UNTRUSTED_SOURCE_TOOLS:   # Adım 4 S4.2: GERÇEKTEN çalışan kaynak aracın sonucu iz kaydına (türeme)
+            _provenance.note_content(name, result)
+        return result
+
+    def _dispatch_tool(self, name, arguments, question=""):
+        """Kapılardan (`_execute_tool_inner`: tekrar koruması, kill switch, sandbox, onay) geçmiş aracı çalıştırır."""
         if name == "set_behavior_mode":
             try:
                 from soul import self_control
@@ -301,10 +338,16 @@ class ToolExecutorMixin:
         if name == "run_multistep_plan":
             from core.task_planner import run_multistep_plan
             goal_txt = str(arguments.get("goal") or question).strip()
-            return run_multistep_plan(
-                goal_txt,
-                executor_fn=lambda step_p: self.run_background_task(step_p),
-            )
+            turn_tid = getattr(self, "_agent_task_id", "")
+
+            def _step(step_p):
+                # Adım bu iş parçacığında koşar ve kendi `bg` kimliğini açar; turun kimliği geri gelmezse aynı turun
+                # sonraki araçları, denetim kararı ve geri alma turun işinin dışında kalıyordu (tur 9 R9-1).
+                try:
+                    return self.run_background_task(step_p)
+                finally:
+                    self._agent_task_id = turn_tid
+            return run_multistep_plan(goal_txt, executor_fn=_step)
         if name == "schedule_job":
             rep_min = float(arguments.get("repeat_minutes", 0) or 0)
             run_at_raw = str(arguments.get("run_at") or "").strip()
@@ -325,6 +368,7 @@ class ToolExecutorMixin:
                 payload=str(arguments.get("payload", "")),
                 interval_sec=int(rep_min * 60),
                 run_at=run_at,
+                provenance=_provenance.handoff(),   # iş ateşlenince turun yetkisi + izi (tur 13 R13-1; Adım 4)
             )
             when = run_at if run_at else time.time() + max(1.0, delay_min * 60.0)
             extra = f", {rep_min:g} dk'da bir tekrarlanır" if rep_min > 0 else ""
@@ -359,6 +403,11 @@ class ToolExecutorMixin:
             from tools.video import build_commentary_payload
             from core import narration
             narrate = str(arguments.get("mode") or "").lower().startswith("anlat")
+            if narration.live():   # canlilik.v1: zamanlayıcı işi yok; anlatım dürtüsü + Eray'ın ricası (ADR-044)
+                from core.turn import lane as _lane
+                # Eray'ın isteği yalnız onun turunda (arka plan görevi / zamanlayıcı Lucy'nin kendi kararıdır).
+                return narration.start(narrate=narrate, note=str(arguments.get("note") or ""),
+                                       origin="user" if _lane.in_user_turn() else "self")
             # Canlı test 3b: "devamlı/durmadan anlat" ~40 sn'de bir oluyordu; anlatım ~20 sn'de bir.
             interval = float(arguments.get("interval_minutes") or (0.35 if narrate else 3.5))
             interval = max(0.3 if narrate else 1.0, min(30.0, interval))
@@ -370,6 +419,7 @@ class ToolExecutorMixin:
                 kind="task",
                 payload=build_commentary_payload(str(arguments.get("note") or ""), narrate=narrate),
                 interval_sec=int(interval * 60),
+                provenance=_provenance.handoff(),
             )
             narration.note_started(int(interval * 60))
             # Gerçek zamanları söyle (eskiden anlatımda bile "ilk yorum ~1 dk sonra" yazıyordu → Lucy yanlış söyledi).
@@ -380,13 +430,15 @@ class ToolExecutorMixin:
         if name == "stop_video_commentary":
             from core import narration
             r = narration.stop("araç")
+            if r.get("mode") and not (r["jobs"] or r["tasks"]):
+                return "Video anlatımı/yorumu durduruldu (doğrulandı: kip kapandı, bekleyen anlatım dürtüsü söndü)."
             return (f"Video yorumu durduruldu (doğrulandı: {r['jobs']} zamanlı iş iptal, {r['tasks']} çalışan görev "
                     "durduruldu)." if (r["jobs"] or r["tasks"]) else "Bekleyen veya çalışan video yorumu görevi yoktu.")
 
         if name == "start_background_task":
             tp = str(arguments.get("task_prompt") or question).strip()
             tt = str(arguments.get("title") or "").strip()
-            rec = self.tasks.submit(tp, title=tt)
+            rec = self.tasks.submit(tp, title=tt, provenance=_provenance.handoff())   # yetki + iz devri (R13-1)
             return (
                 f"Arka plan görevi başlatıldı -> ID: {rec.id} | Başlık: {rec.title}\n"
                 "[NOT: Görev az önce kuyruğa alındı; henüz hiçbir adım yapılmadı. Eray'a yalnızca başlattığını söyle; "
@@ -489,11 +541,26 @@ class ToolExecutorMixin:
         if name == "restore_file":
             from tools.local import restore_file
             return restore_file(str(arguments.get("name") or arguments.get("path") or ""))
+        if name == "forget_all_memory":
+            return forget_all_memory_tool()
         if name == "close_app":
             from tools.close_app import close_app
             return close_app(str(arguments.get("target", "")), bool(arguments.get("force", False)))
         if name == "open_target":
             return open_target(str(arguments.get("target", "")), str(arguments.get("browser", "")))
+        if name == "youtube_find":
+            from tools.youtube_find import find
+            return find(str(arguments.get("sorgu") or arguments.get("query") or ""),
+                        kanal=str(arguments.get("kanal") or ""), siralama=str(arguments.get("siralama") or "yeni"))
+        if name == "browser_tab":
+            from tools import browser_tabs
+            eylem = str(arguments.get("eylem") or "").strip()
+            if eylem == "ac":
+                return browser_tabs.ac(str(arguments.get("url") or ""), nerede=str(arguments.get("nerede") or "yeni"),
+                                       baslik=str(arguments.get("baslik") or ""))
+            if eylem == "kapat":
+                return browser_tabs.kapat()
+            return browser_tabs.durum()
         if name == "open_youtube_latest":
             from tools import youtube_fast
             q = str(arguments.get("query", "") or arguments.get("channel", "")).strip()
@@ -519,7 +586,7 @@ class ToolExecutorMixin:
             )
 
         if name in ("see", "see_screen"):
-            print("JARVIS GÖZ > Monitörler analiz ediliyor...")
+            print("LUCY GÖZ > Monitörler analiz ediliyor...")
             q = arguments.get("question") or question or "Tüm monitörlerde ne var?"
             mon = arguments.get("monitor", 0)
             analysis = capture_and_analyze_screen(question=q, monitor=mon)

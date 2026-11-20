@@ -8,7 +8,8 @@ katmanıdır:
 - `snapshot`   — tek okuma API'si (`AffectSnapshot`, `prompt_block`, `expression`).
 
 Yazma kapıları (hepsi mood çekirdeğine iner): `appraise(AffectEvent)`, `mood.on_user_message`,
-`mood.apply_touch`, `mood.apply_absence`. Her değişim `AFFECT_CHANGED` (v1) olarak yayınlanır; avatar,
+`mood.apply_touch`, `mood.apply_absence`, `mood.apply_ignored`, `mood.apply_rival` (C3 kıskançlık), `mood.note_refusal`
+(C3 öfkeyle ret). Her değişim `AFFECT_CHANGED` (v1) olarak yayınlanır; avatar,
 ses tonu, inisiyatif ve ileride Body Director ("tepki projesi") ile Agenda bunu dinler.
 Bayrak: `affect.v2` (kapalıyken prompt eski `mood.prompt_line` yolunu kullanır).
 """
@@ -21,8 +22,8 @@ CONTRACT_VERSION = 1
 
 @dataclass(frozen=True)
 class AffectEvent:
-    kind: str                 # touch | utterance | absence
-    sub: str = ""             # touch: headpat/poke/shake ; utterance: (boş)
+    kind: str                 # touch | utterance | absence | ignored | rival
+    sub: str = ""             # touch: headpat/poke/shake ; utterance: (boş) ; ignored: kaynak (seslenme)
     region: str = ""
     intensity: float = 0.5
     text: str = ""
@@ -45,9 +46,16 @@ def appraise(event: AffectEvent) -> dict:
     if event.kind == "touch":
         return mood.apply_touch(event.sub, event.region, event.intensity)
     if event.kind == "utterance":
-        return mood.on_user_message(event.text)
+        # A3c: canlı yolda tetik Anlama'nın tutumu (meta["tutum"]); yoksa eski kelime yolu.
+        return mood.on_user_message(event.text, signals=event.meta["tutum"] if "tutum" in event.meta else None)
     if event.kind == "absence":
         return mood.apply_absence(event.minutes)
+    if event.kind == "ignored":
+        # C3 K6: cevapsız seslenme ("umursanmadım" düzeyi = intensity) → hafif kırgınlık + neden (defter değil).
+        return mood.apply_ignored(event.intensity, event.sub or "seslenme")
+    if event.kind == "rival":
+        # C3 K4: ekranda başka bir YZ (soul/jealousy_guard; text = rakibin adı, intensity = yakınlık × yenilik).
+        return mood.apply_rival(event.intensity, event.text)
     raise ValueError(f"bilinmeyen duygu olayı: {event.kind}")
 
 

@@ -13,6 +13,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core import brain as B
+from core import brain_context as BC   # istem kurulumu (Task 0 ayrıştırması)
 
 RESULTS: list[str] = []
 FAILS: list[str] = []
@@ -45,8 +46,8 @@ def main() -> int:
     with patch.object(B, "get_history", return_value=[]), \
          patch.object(B, "save_message"), \
          patch.object(B, "format_memory_context", return_value=""), \
-         patch.object(B, "format_self_awareness_context", return_value=""), \
-         patch.object(B, "get_runtime_summary", return_value=""), \
+         patch.object(BC, "format_self_awareness_context", return_value=""), \
+         patch.object(BC, "get_runtime_summary", return_value=""), \
          patch.object(B._mood, "tick_turn"), \
          patch.object(B._mood, "on_user_message", return_value={}), \
          patch.object(B._mood, "emotion_axes", return_value={}), \

@@ -1,6 +1,7 @@
 # Lucy — Mimari Kararlar (ADR Günlüğü)
 
-> Son güncelleme: 2026-11-18
+> Son güncelleme: 2026-11-20 (ADR-048 irade + istek motoru + konuşma zemini, 3. adım; ADR-044 C2 ve ADR-046 notları;
+> Açık karar 24 K1 ile kapandı). Önceki: ADR-049 iş defteri + onay kanalı; ADR-043 notu.
 > Her önemli mimari karar burada **tek yerde** tutulur; diğer belgeler ADR numarasıyla atıf yapar.
 > Durumlar: **Kabul** (geçerli) · **Önerildi** (tasarlandı, Eray onayı ve uygulama bekliyor) · **Açık** (karar
 > verilmedi) · **Yerine geçti** (yeni ADR'ye bağlantı).
@@ -113,7 +114,10 @@
     etkisini söyler, zaman aşımı ret; birim testli + canlıda "yapma" denenmiş; (b) onaysız kod çalıştırma kapalı
     (`worker_agent → tool_synthesizer`, `run_multistep_plan` görünmez onayı); (c) pano gizli bilgi süzgeci;
     (d) yapısal sonuç doğrulama (`ToolResult`), en azından onay ve otonomiye giren araçlarda.
-  - Bunlar kapanmadan Aşama 7 ve Aşama 9'a geçilemez.
+  - (ADR-046 ile değişti, 2026-11-20) Bu kapanış ölçütü artık açılış koşulu değildir; yeni ölçüt aşağıdaki
+    "ADR-046 ile değişti" notunda.
+  - Bunlar kapanmadan Aşama 7 ve Aşama 9'a geçilemez. (tarihî ölçüt; ADR-046 notu: Aşama 7/9 artık Eray'ın iki
+    canlı doğrulamasıyla açılır)
   - Devam edebilir: salt okunur analiz, mimari tasarım, güvenli geliştirme hazırlıkları (kapalı bayrak, test,
     STAGING sandbox).
 - **Kapsam sınırı:** İlke araç kullanan otonom etkinliği hedefler. Araç çağırmayan mevcut refleks inisiyatifi
@@ -126,6 +130,13 @@
   Öneri: güvenlik borcu yeniden açılınca (ya da Eray isterse hemen) ilk iş bu yolu bayrakla kapatmak. Karar Eray'ın
   (Açık karar 13).
 - **Durum:** Kabul (2026-11-18); yorum maddesi bekliyor.
+- **ADR-046 ile değişti (2026-11-20):** açılış ölçütü Eray'ın iki canlı doğrulamasıdır: (1) Eray'ın isteği onaysız
+  çalışıyor (güvenlik onayı gerektirmiyor); (2) üç kırmızı çizgi çalışıyor (yıkım/para, dış veri komut değil,
+  çekirdek güvende). Otonom arka plan çalışması kodlama ve ilk testler boyunca varsayılan kapalıdır. **Tek açılış
+  koşulu bu iki doğrulamadır.** Dört kod maddesi (a–d) kodda zaten var olan korumalar olarak kalır; ek bir açılış
+  koşulu değildir. (b) 2. kırmızı çizgiyle yeniden yorumlanır: Lucy'nin kodu onaysız yalnız STAGING, ayrı alt süreç
+  ya da EXTENSIONS içinde çalışır; hiçbir zaman doğrudan CORE'da çalışmaz. Kapsam ve "devam edebilir" listesi
+  değişmez. Aşağıdaki "canlı 'yapma' denemesi" şartı tarihî kayıttır.
 - **Ölçüt durumu (2026-11-18 akşam, kodda + birim testli; canlı doğrulama bekliyor):**
   (a) onay ayrıştırıcı ✅ `930e97a` (`mind/approval.py`) — canlıda "yapma" denemesi BEKLİYOR;
   (b) onaysız kod çalıştırma kapalı ✅ `a3fdb79` (`agents.code_synthesis` varsayılan kapalı; synthesizer
@@ -156,12 +167,18 @@
   mesaj gönderme ve sistem değişikliği onay ister; günlük LLM maliyet tavanı olur. R4 (finans/hesap) asla otonom
   değildir. Tablo: `docs/ARCHITECTURE.md` §5.2.
 - **Maliyet tavanı (Açık karar 4, Eray 2026-11-18):** tavan gerekmez — ucuz model kullanılıyor; yalnız kaçak döngüye
-  karşı davranışsal sınır (saatte birkaç kendi etkinliği, aynı içerik tekrarı yok).
+  karşı davranışsal sınır (saatte birkaç kendi etkinliği, aynı içerik tekrarı yok). (ADR-044/046: yalnız kaçak
+  döngü sigortası, sayaç yok; 4./5. adımda.) (ADR-046 ile değişti, 2026-11-20: tavansızlığın gerekçesi artık ucuz
+  model değil, vizyon §19A — kalite kısılmaz, yalnız israf kesilir.)
 - **İnceltme (ADR-036, 2026-11-18):** "dosya yazma onay ister" daraltıldı: Lucy'nin kendi alanına yazma serbest;
   kullanıcı dosyasına geri alınabilir (journal'lı) yazma R1 serbest; silme / geri alınamaz üzerine yazma, kurulum,
   mesaj ve sistem değişikliği onaylı kalır; R4 asla otonom. **Kod gerçeği (2026-11-18):** `write_file`/`edit_file`
   kodda zaten onaysız (`AUTONOMOUS_TOOLS`) ve yazmadan önce `agent_journal` anlık görüntüsü alınıyor; ek iş yok,
   belge koda uyduruldu.
+- **(ADR-046 ile değişti, 2026-11-20):** kurulum, mesaj ve sistem değişikliği artık kendiliğinden onay gerektirmez.
+  Eray uzaktayken (`away`) Lucy özgürdür; Eray başındayken (`present`) büyük iş ya da kurulumdan önce nezaketen
+  sorar (güvenlik onayı değil). Lucy'nin kendi hesapları serbesttir. Onay yalnız üç kırmızı çizgide kalır (Eray
+  adına mesaj ve hesap ayarı 1. çizginin parçası; R4/para hâlâ onaylı). Uygulama 4. adımda.
 - **Durum:** Kabul (ADR-036 ile inceltildi).
 
 ### ADR-016 — Tek etkin yol haritası
@@ -255,6 +272,9 @@
   lint + eval + Eray onayı + etiket/geri alma. Lucy çalışan çekirdek koduna doğrudan yazamaz. Öğrenme döngüsü
   deneyim → yansıma → aday → kontrollü doğrulama → terfi/düşürme; arıza teşhis rutini.
 - **Sonuçlar:** L3/L4 canlı adımları G-SEC'e tabi (ADR-013).
+- **(ADR-046 ile değişti, 2026-11-20):** L3/L4'teki "Eray onayı" ikiye ayrılır: Lucy'nin kendi eklentileri ve
+  ajanları onaysız kurulur (STAGING ya da alt süreç → test → otomatik yedek → EXTENSIONS); CORE'u değiştiren kod
+  ayrı dalda Eray'ın incelemesini bekler. Uygulama 6. adımda.
 
 ### ADR-024 — Yetenek Kazanma Katmanı
 - **Bağlam:** Vizyon Ek B madde 1. Bugünkü tek öncül `core/tool_synthesizer.py` güvensizdir.
@@ -306,6 +326,9 @@
   dosyası ve sistem değişikliği için; geri alınabilir yerel yazma serbest + günlüklü. "İçerikteki talimat komut
   sayılmaz" ilkesi aynen geçerli. Uygulama: sıra 1 "özgürlük dilimi" (Ekran Algısı'ndan önce; yoksa her ekran
   okuması onay doğururdu).
+- **(ADR-046 ile değişti, 2026-11-20):** kirli görevdeki onay, 4. adımda 3. kırmızı çizginin (dış veri
+  karantinası) mekanizmasıyla değişir: eylemin yetkisi Eray'ın isteğinden ya da Lucy'nin kendi hedefinden gelir,
+  okunan içerikten gelmez. O güne kadar kod bugünkü haliyle çalışır.
 
 ### ADR-028 — Veri sınıflandırması ve gizli bilgi deposu
 - **Karar:** Sınıflar: gizli · kişisel/hassas · kişisel/kalıcı · operasyonel · türetilmiş · kod/belge. Sınıf git'e
@@ -328,7 +351,8 @@
   isteğini bu araca yönlendirir (tek sekme hariç). R2/R3/R4 (silme, kurulum, mesaj, finans, zorla süreç öldürme)
   onaylı kalır. Onay ayrıştırıcı `mind/approval.py`: ret sözcüğü kazanır, belirsiz/boş = ret, soru aracın adını +
   etkisini + hedefini söyler; arka plan onayında 120 sn zaman aşımı = ret.
-- **Sonuçlar:** G-SEC ölçüt (a) kodda karşılandı (birim testli); **canlıda "yapma" denemesi bekliyor**. Tam
+- **Sonuçlar:** G-SEC ölçüt (a) kodda karşılandı (birim testli); **canlıda "yapma" denemesi bekliyor** (ADR-046 ile
+  değişti, 2026-11-20: açılış ölçütü artık Eray'ın iki canlı doğrulaması; ADR-013 notu). Tam
   `ToolSpec` kaydı Aşama 3'te; `close_app` oraya ilk R1 + doğrulayıcı örneği olarak taşınır.
 - **Durum:** Kabul + uygulandı (`930e97a`).
 
@@ -466,7 +490,7 @@
   | Kill switch / ESC | T1 | 0 | **Koru** |
   | API token (`server.lan`) | T5 | 0 | **Koru** |
   | R3/R4 onay ve R4 otonom yasağı | T3 | gerekli | **Koru** (vizyon §17) |
-  | G-SEC geçidinin kendisi (Ek B, değişmez) | — | ölçütler kodda tamam; yalnız canlı "yapma" denemesi kaldı | **Koru**, ama YENİ ölçüt eklenmez; kapanınca kalıcı bir engel değil tamamlanmış iştir |
+  | G-SEC geçidinin kendisi (Ek B, değişmez) | — | ölçütler kodda tamam; yalnız canlı "yapma" denemesi kaldı (ADR-046 ile değişti, 2026-11-20: açılış ölçütü Eray'ın iki canlı doğrulaması — ADR-013 notu) | **Koru**, ama YENİ ölçüt eklenmez; kapanınca kalıcı bir engel değil tamamlanmış iştir |
   | ADR-013 yorum maddesi (Y3/Y4 canlı adımları G-SEC kapsamında) | T1 | yetenek kazanmayı bekletir | Öneri: G-SEC kapanınca yetenek kazanma STAGING → test → geri alma mekanizmasıyla yürür; EXTENSIONS terfisinde Eray onayı tek adımlı / toplu (§11, §11B korunur; CORE'a doğrudan giriş yasağı korunur) |
 
 - **Sonuçlar:** Aşama 3 Tool Runtime'ın risk katmanları ve izin profilleri bu ADR'ye göre tasarlanır
@@ -474,6 +498,12 @@
   işleri yalnız somut tehdit ve maliyet gerekçesiyle açılır.
 - **Durum:** Kabul (Eray, 2026-11-18). Tablodaki "İncelt/Kaldır" maddeleri sıra 1 "özgürlük dilimi"nde (canlı test
   3'ten hemen sonra) uygulanır; Ekran Algısı v1'in ön koşuludur.
+- **ADR-046 ile değişti (2026-11-20):** onay listesi. Eray'ın isteği güvenlik onayı gerektirmez; onay yalnız üç
+  kırmızı çizgidedir (yıkım/para + Eray adına dışa giden işler, çekirdek güvende, dış veri komut değil). Dışa giden
+  iş yalnız Eray adına olduğunda onaylıdır; Lucy'nin kendi hesapları serbesttir. Tehdit modeli, gerekçe kuralı ve
+  koruma tercih sırası korunur. Kod 4. adımda değişir. Yukarıdaki "§17 aynen geçerlidir" ve "EXTENSIONS terfisinde
+  Eray onayı" ifadeleri de tarihîdir: Lucy'nin kendi eklentileri test + otomatik yedekle onaysız EXTENSIONS'a geçer;
+  Eray incelemesi yalnız CORE'u değiştiren kodda kalır (ADR-046 Claude kararı).
 
 ### ADR-037 — Yaşam Döngüsü v1: ilk otonom etkinlik, kendi ilgi alanları ve hafif Agenda (Kabul — uygulanmadı)
 - **Bağlam:** Vizyonun kalbi olan kendi etkinlikleri (§6) sıfır. Video yaşam döngüsünün parçalarının çoğu kodda var
@@ -560,7 +590,8 @@
   | B — Davranış sözleşmesi, testli | `core/posture/*`, `voice_gate`, `repeat_guard`, `body/ledge.py _tick_sitting`, `body/locomotion.py _pump_moves`, barge-in | Tek otorite, yapaylık/tekrar kuralı, kenar ve yürüme davranışı | Testler sözleşmeyi koruyor ama his canlıda görülür | **Kilit → "test + canlı kontrol" kapısı**: tam test koşusu yeşil + ilgili canlı kontrol maddesi yazılı olmadan dokunulmaz; Eray her dokunuşu handoff'tan görür |
   | C — Sık değişen, iyi testli | `core/brain.py`, `core/brain_*.py` | Beyin akışının bozulmaması | Kilit pratikte her seferinde onayla aşılıyor; asıl engel satır korkuluğu | **Kilit → tam test kapısı**; 1600 satır korkuluğu kalsın ama "aşılınca planlı ayrıştırma (TurnPipeline'a taşıma) tetikleyicisi" olsun, geçici çözüm üretme nedeni değil |
   Ek: kilit listesi yolları güncellenmeli (eski yollar) — bu bir belge düzeltmesidir, politika değişikliği değil.
-- **G-SEC kapsamı:** dört ölçüt kodda tamam; kalan tek şey canlı "yapma" denemesi (canlı test 3). Kapanınca G-SEC hiçbir
+- **G-SEC kapsamı:** (ADR-046 ile değişti, 2026-11-20: açılış ölçütü artık Eray'ın iki canlı doğrulaması; ADR-013
+  notu) dört ölçüt kodda tamam; kalan tek şey canlı "yapma" denemesi (canlı test 3). Kapanınca G-SEC hiçbir
   şeyi bloke etmez. **Öneri: G-SEC'te değişiklik gerekmiyor** (önceki "R0/R1 otonom etkinlikler G-SEC'i beklemesin"
   önerisi geri çekildi: pratik etkisi yok ve Ek B Eray'ın değişmez ilkesi). G-SEC ileride yeniden açılırsa R0/R1 ayrımı o
   zaman değerlendirilir.
@@ -649,6 +680,10 @@
   kapanacak, tamam", C'de "78 GB boş" — gerçek 122); Lucy'nin sahte eylem kapısı "ekledim/yazdım/not ettim/getirdim"i
   tanımıyor; mutlak ses, tema, PDF, iletişim yok. Taban beklenenden yüksek olduğundan eşikler yeniden ayarlandı: **CU-1
   ≥ %80 ve R0/R1'de 0 onay sorusu; CU-2 ≥ %85 ve sahte "yaptım" 0**. CU-1b–g kodu canlı test 3b'yi bekler (aynı dosyalar).
+- **ADR-046 ile değişti (2026-11-20):** risk sınıfları (karar 5, R0–R4) 4. adımda üç kırmızı çizgiye iner; Eray'ın
+  isteği güvenlik onayı gerektirmez, R3 onayı yalnız Eray adına dışa giden işlerde kalır. O güne kadar kod bugünkü
+  haliyle çalışır. Karar 7'deki "betiğin araca dönüşmesi STAGING → test → onay" de değişti: Lucy'nin kendi aracı
+  test + otomatik yedekle onaysız EXTENSIONS'a geçer; CORE'u değiştiren kod Eray'ın incelemesini bekler.
 
 ### ADR-041 — Görev Motoru: tek istekten çok adımlı işi planlayıp kanıtla bitirme (Kabul — S1–S4 kapalı bayrakla)
 - **Bağlam (Eray, 2026-11-19):** "Her istediğimi yapsın" yalnız tek adımlık komut değil: "basit bir satranç oyunu yap"
@@ -689,6 +724,697 @@
   devri — S5'ten itibaren canlı test 3b + CU-1'in PowerShell/onay belleği kısmı beklenir. Planlayıcı rolü
   `mission_planner` = `deepseek-v4-pro` (maliyet sorun değil, karar 4).
 - **Durum:** Kabul (Eray, 2026-11-19). **S1–S4 uygulandı** (`bf3591b`, `2df3113`, `65d7006`, `004ce83`; birim testli, sahte modelle uçtan uca) — kapalı bayrak, canlı yola bağlı değil, gerçek modelle denenmedi. S5+ canlı test 3b ve CU-1'in PowerShell/onay belleği kısmını bekler.
+- **ADR-046 ile değişti (2026-11-20):** görev motorunun sabit sınırları (`MAX_REPLANS=2`, `MAX_STEP_ATTEMPTS=2`,
+  `MAX_STEPS=10`, `MAX_AGENT_ROUNDS=36`, `MAX_TOOL_CALLS=55`; yukarıdaki "en fazla 2 yeniden plan" dahil) hedef
+  değildir. 5. adımda yalnız kısır döngü sigortasına (aynı başarısız çağrının tekrarı) iner; görev motoru sonuca
+  ulaşana kadar derinleşir (vizyon §5A). Çalışma klasöründe kod çalıştırma onayı 4. adımda 2. kırmızı çizgiye göre
+  yeniden yazılır. `mission_planner` rolü 2. adımda vizyon §19 rol tablosuna taşınır.
+
+### ADR-042 — Birlikte izleme: saat değil fark etme; Ekran Durumu otoritesi; performans önce, akıllı maliyet (Kabul — Dilim 0 uygulandı)
+- **Bağlam (Eray, 2026-11-19; 17:23–17:37 logu):** Lucy video izlerken her 42 sn'de bir konuşuyordu; Eray yokken 11 kez
+  "hâlâ video yok" dedi; "anlatmanı istemiyorum" anlatımı durdurmadı; video açıldıktan sonra "hâlâ ana sayfadasın" dedi.
+  Kök nedenler: anlatım SQLite'ta kalıcı 42 sn'lik zamanlayıcı işiydi (her açılışta sürüyordu); bildirim yolu varlık
+  kapısından geçmiyordu; durdurma kalıbı 10 kelimeyle sınırlıydı; ekranın tek, zaman damgalı otoritesi yok; doğal tepki yolu
+  (Omni → `watch_react`) sohbet sırasında ×0.3 sönümle fiilen kapalıydı. Ayrıntı ve tam plan:
+  `docs/PLAN_BIRLIKTE_IZLEME_2026-11-19.md`.
+- **Karar:** (1) Lucy saatle değil **fark ettiğinde** konuşur: olay güdümlü "Birlikte İzleme Arkadaşı" (istek modeli: fark
+  edilen anların ağırlığı birikir/söner; hava payı, Eray'ın tepkisi ve rica ritmi belirler; sabit boşluk ve sırayla dönen tavır
+  listesi yok). (2) **Ekran Durumu otoritesi** (`perception/screen_state.py`, ADR-034'ün ilk canlı dilimi): tek yazar Omni;
+  sayfa/başlık/oynatma olayları; "bilinmiyor ≠ yok"; tazelik bekçisi (söz dayandığı ekran sürümü değiştiyse söylenmez).
+  (3) Anlatım kipi oturum ömürlüdür, kalıcı zamanlayıcıya yazılmaz. (4) **Performans kısılmaz** (Eray): maliyet yalnız israfı
+  keserek düşer (P1–P11); tek sınır kaçak döngü sigortası (karar 4). (5) Model bağımsızlığı M1–M6 (vizyon §19), Jarvis → Lucy
+  adı R0–R5 (klasör dahil; bellek yeniden yazılmaz, kimlik bilgisi eklenir); SMTC (`winsdk`) kurulur.
+- **Alternatifler:** Aralığı uzatmak/rastgeleleştirmek (hâlâ saat; reddedildi); anlatımı modele bırakmak (3b'de araç
+  çağrılmadı; reddedildi); her karede görme modeli (israf; yerine değişim kapılı + kırpılmış + iki kademeli görme); maliyet
+  için kalite kısmak (Eray reddetti).
+- **Dilim 0 (uygulandı 2026-11-19, birim testli, canlıda DOĞRULANMADI):** açılışta kalıntı anlatım işinin ve
+  temizlikten önce tetiklenmiş yorum görevinin iptali, açılıştan önce başlamış yorumun söylenmemesi
+  (`narration.clear_leftovers`); uzun cümlede de durdurma + kısa istekte hızlı cevap, uzun istekte tur modele gider;
+  "anlatmam" sözü kipi gerçekten kapatır (`narration.honor_reply`, `brain._after_lucy_reply`); bildirim kapısı (Eray yokken
+  hiçbir şey seslendirilmez, iş sonuçları dönüşe saklanır, izleme yorumu atılır; >15 sn ya da Eray'ın son sözünden eski yorum
+  söylenmez); görünür ad Lucy (pencere/konsol başlığı, `LUCY >`, kimlik bilgisi; kendi pencere kuralı tek kaynak
+  `tools/window_state.OWN_TITLE_RE`); görme çağrıları ölçülüyor (`tools/vision._metered_post`); kaçak döngü sigortası
+  (`llm_gateway.fuse_check`, `llm.runaway_per_min`=90). Test: `tests/watch_dilim0_test.py`.
+- **Durum:** Kabul (Eray, 2026-11-19).
+- **Dilim 1 = Anlayan Lucy A4 uygulandı (2026-11-20): Ekran Durumu otoritesi** (`docs/PLAN_ANLAYAN_LUCY_2026-11-19.md`
+  §6F).
+  - **Otorite:** `perception/screen_state.py`; tek yazar Omni tick'i.
+    - Kanallar: ön plan, iki monitör, ses düzeyi, Windows medya oturumu (`winsdk` kuruldu; Opera GX oturumu
+      okunuyor).
+    - Başlıktan sayfa türü okunur.
+    - Medya durumu `oynuyor` / `duraklatildi` / `bilinmiyor` / `gorunmuyor` + kanıt; "bilinmiyor" asla "yok" sayılmaz.
+    - Sürüm/sayfa sürümü tutulur; `screen.state` olayı yayınlanır.
+  - **Okuyucular:**
+    - Ekran satırı bağlama ayrı bölüm olarak girer ve kırpılmaz.
+    - Bilinç bloğundaki ham "Ortam" kopyası kalktı.
+    - `tools/video._media_line` ve `watch_context` bu otoriteden okur (PowerShell medya sorgusu ve 45 sn önbellek
+      kalktı).
+    - Medya kanıtı iki monitör + SMTC'den gelir.
+  - **Tazelik bekçisi:** `voice_gate.say(screen_version=…)`; izleme tepkileri bakılan anın sürümünü taşır.
+  - **Değişimde net görme:** `perception/screen_vision.py`.
+    - Medya sayfası değişince ya da oynarken sahne değişince (≤12 sn) medya penceresinin kendisine bakılır (iki
+      monitör, ≤1280 px, ≤160 token).
+    - Bakarken sayfa değiştiyse sonuç yazılmaz.
+    - Eray yokken ve hassas pencerede bakılmaz.
+  - **Duyma:** izlerken parça 6 sn + 0,8 sn örtüşme. Silero VAD konuşma olmayan parçayı STT'ye göndermez. Medya
+    oynamaya başlayınca döküm kendiliğinden başlar.
+  - **Ölçüm:**
+    - Sayfa/başlık/medya bilgisi ≤1 sn (Omni tick'i).
+    - Ayrıntılı görsel bakış gerçek pencerede ~6 sn (1280 px, 160 token; hedef 1–2 sn idi → A6 model ölçümünde
+      hızlandırılacak).
+  - **Test ve doğrulama:**
+    - `tests/screen_state_test.py` (54 kontrol); tam test 78 PASS; lint geçti.
+    - Gerçek masaüstünde iki monitör + SMTC + pencere bakışı denendi.
+    - **Canlı birlikte izlemede denenmedi.**
+
+### ADR-043 — Anlama ilkesi: Lucy Eray'ın sözünü anlayarak karar verir, anahtar kelimeyle değil (İLKE Kabul — tasarım onay bekliyor)
+- **Bağlam (canlı test, 2026-11-19 20:38–20:43):** onay ayrıştırıcısı (`mind/approval.parse`, 18 kalıp) "Ne için lazım
+  onay?" sorusunu ONAY saydı → fare tıklama komutu gerçekten çalıştı (`logs/agents.jsonl` status ok); "onay vermiyorum"
+  da onay çıkıyor. `soul/self_control.interpret` "Bu kod yazıyorum"u ve "yorum yapma demedim"i "ekran yorumu kapat"
+  komutu saydı (3 kez, hazır cümleyle). Dilim 0'ın anlatım durdurma kalıpları da aynı yaklaşımdı. Ölçüm: Eray'ın sözüne
+  kelime eşleşmesiyle karar veren ≥12 modül, 70+ kalıp (approval, self_control, narration, fast_lane, command/intent
+  patterns, addressee, veto_gate, retention, media, router yedeği…). G-SEC ölçüt (a) bu yüzden kapanmış SAYILAMAZ.
+- **İlke (Eray: "en önemli yapı taşlarımızdan biri"):** Lucy duyar, bağlamıyla anlar, ne yapacağına kendisi karar verir.
+  Kararlar (onay, durdurma, kural, niyet, hitap) model katmanında anlamaya dayanır; regex yalnız biçim işlerinde kalır.
+  Anlaşılamayan sözde iş yapılmaz, Lucy sorar (güvenlik: anlamadan eylem yok).
+- **Karar (öneri; tasarım `docs/PLAN_ANLAYAN_LUCY_2026-11-19.md`):** Duy → Anla → Karar ver → Yap → Doğrula → Öğren.
+  `core/understanding/` her sözü bağlam paketiyle (bekleyen sorular, açık kipler, son konuşma, Ekran Durumu, Lucy'nin
+  açtıkları, tarih) tek hızlı yapısal çağrıda sürümlü `Anlam` şemasına çevirir; kararı Lucy verir. Bekleyen Sorular
+  otoritesi (`core/mind/pending.py`) onayı konuşmaya çevirir. Risk araca değil eyleme göre (R1 sekme/tıklama/tuş onaysız).
+  12 kelime kapısı A1–A3'te Anlama'ya taşınır; regex yalnız biçim işinde kalır; model yoksa eylem yok.
+- **Ek ilke (Eray, 2026-11-19):** yapay zekânın bütün imkânları kullanılır; hiçbir şey evet/hayır gibi dar kalıplara
+  indirgenmez. Anlam zengin metindir; işin yapılması etiketle değil kanıtla olur (Eray'ın sözünden alıntı) ve **bağımsız
+  onay denetçisi** de onaylamalıdır (vizyon §15). Ölçümde gerçek model bir koşuda "dur"u izin saymıştı → temperature 0 +
+  denetçi eklendi.
+- **Durum:** İlke kabul; tasarım Eray onaylı ("başlayabilirsin", 2026-11-19). **A1 uygulandı (2026-11-19 gece):**
+  - Bileşenler: `core/understanding/`, `core/mind/pending.py`, `mind/approval.converse` (kelime ayrıştırıcısı
+    kaldırıldı), `soul/self_control.apply_change` (kalıplar ve hazır cümleler kaldırıldı), Dilim 0 anlatım kalıpları ve
+    `honor_reply` kaldırıldı.
+  - Ana sesli yolda Anlama beyin turuyla paralel çalışır.
+  - Gerçek model ölçümü (`tools/understand_eval.py --live`, 53 vaka): iki ardışık koşuda doğruluk 1,00; yanlış izin 0;
+    yanlış değişiklik 0; anlama p50 ~1,7 sn.
+  - Tam test 72/72 (+1 SKIP); lint geçti (mypy 12 hedef).
+  - **Canlı sesli kullanımda doğrulanmadı.** G-SEC (a) canlı denemeyle kapanır.
+  - Sırada: A1b (model ölçümü, Anthropic anahtarı gerekir), A2, A3.
+- **A2 uygulandı (2026-11-19 gece):**
+  - `tools/youtube_find.py`: adaylar + üst bilgi, seçmez. Gerçek ağda: Elraenn'in kendi kanalındaki bugünkü
+    "GTA VI BÖLÜM 2/3" ile başka kanaldaki eski fragman klibi ayrı görünüyor.
+  - `tools/browser_tabs.py`: Lucy'nin sekmeleri; aynı sekmede açma; onaysız ve doğrulanmış kapatma. Kısayol yalnız
+    Lucy'nin aktif sekmesine gider, başka pencereye tuş gitmez.
+  - İki araç `ALWAYS` ve `AUTONOMOUS_TOOLS`'ta; "kapat" kuralı sekmeyi uygulamadan ayırıyor.
+  - "Son video" ön çalıştırması artık ilk sonucu körlemesine açmıyor, yalnız aday arıyor.
+  - Birim testli; gerçek Opera'da kısayol akışı **canlıda denenmedi**.
+- **A3a uygulandı (2026-11-19 gece): sesli sözün kararı Anlama'dan.**
+  - Sesli yoldan kaldırılan kelime kapıları: programı kapatma ve uyku alt dizeleri, "dur/sus" kalıbı, "tamam"
+    yutucu, hitap kalıbı, beden komutu kalıbı, veto + hızlı şerit, hızlı refleks. Görev sürerken de
+    `PAUSE_RE`/`RESUME_RE`/`STOP_RE`/`is_ack`/`is_command` kaldırıldı.
+  - Şema v2:
+    - `cevap_gerekir` alanı,
+    - `hizli_eylem` (medya, ses, güvenli listeden uygulama, `core/lucy_presence` beden hareketleri),
+    - yeni durum türleri: `uyu`, `programi_kapat`, `durdur`, `beklet`, `devam_et`.
+  - `core/understanding/turn.py`: `decide_turn`, `decide_interruption`, `run_quick` (sonuç doğrulanır).
+  - Programı kapatma için güven ≥ 0,85 gerekir; altındaysa Lucy cevap verir.
+  - `run_voice_mode` (B grubu):
+    - Anlama turla paralel çalışır.
+    - Sohbet şeridinde ilk cümleden önce en fazla 3 sn, araçlı şeritte araçtan önce en fazla 4 sn karar beklenir.
+    - "Cevap verme" kararında tur sessizce iptal edilir.
+  - Kalanlar:
+    - Ses kesme akustik refleksi aynen kalır.
+    - Yazılı mod klavye komutları açık bir arayüzdür, kalır.
+    - Dolgu süzgeci ve STT güven teyidi sinyaldir, kalır.
+    - Modül dosyaları (`fast_lane`, `veto_gate`, `fast_reflex`, `addressee`) kalır; araç seçimindeki kullanımları A3b'de
+      ele alınır.
+  - Gerçek model ölçümü (73 vaka; 20'si karar vakası):
+    - Son koşuda doğruluk 1,00.
+    - Yanlış izin, yanlış değişiklik ve tehlikeli karar (yanlış kapanma ya da yanlış hızlı iş) 0.
+    - p50 1,61 sn.
+    - Önceki koşularda kaçanlar: "tamam" (görev sürerken), "bir saniye bekle", "dans etmeyi severim". Kural
+      eklenmedi; istem alan tanımlarıyla netleştirildi.
+  - Tam test 75 PASS / 0 FAIL / 1 SKIP; lint geçti.
+  - **Canlı sesli kullanımda denenmedi** (canlı test 4'te; kontrol maddeleri `AI_HANDOFF.md`'de).
+- **A3b uygulandı (2026-11-19 gece): şerit ve araç seçimi Anlama'dan.**
+  - Eray'ın sözü için kullanılmayanlar: router (Groq/Gemini JSON + kalıp yedeği), `fast_lane` fiil kalıbı,
+    `tool_policy` kelime kuralları, yazılı moddaki veto kelime kapısı. Tur başına bir model çağrısı (router) azaldı.
+  - Şema v3: `Hedef.yetenek` (yetenek ailesi; katalog bir arayüzdür, bilinmeyen ad kabul edilmez) ve `Hedef.guncel`.
+  - `core/understanding/capabilities.py`: yetenek kataloğu.
+    - Her ailenin tanımı, şeridi, araçları ve ipucu vardır.
+    - Çekirdek araç kümesinin tek kaynağıdır.
+    - `plan_for(anlam)` şerit, araçlar, ipucu ve ön çalıştırmayı çıkarır.
+    - Söz Lucy'ye değilse araç yoktur.
+  - `core/turn/lane.py`: spekülatif sohbet kapısı (`LaneGate`).
+    - Anlam henüz yoksa tur sohbette akar; sohbet turunda ek gecikme yoktur.
+    - Anlam araç derse hiçbir cümle söylenmeden aynı tur araç şeridine geçer; denetim (observer/critic) de açılır.
+  - Şeridin tek otoritesi `TurnPlan`'dır; ses döngüsü onu `on_lane` ile öğrenir.
+    - Tur cevap gerektirmiyorsa (başkasına söylendi, geri bildirim, hızlı iş) hiçbir araç çalışmaz.
+    - A3a'nın araçtan önceki kapısı buraya taşındı.
+  - Telefon/klavye sözleri de anlam kutusuyla gelir: şerit anlamdan, hitap kararı uygulanmaz.
+  - Ölçüm araçları (`tools/eval.py`, `tools/computer_eval.py`) da anlamla çalışır (`understanding.resolved_box`).
+  - Yan düzeltmeler:
+    - "Onu bırak, YouTube'u aç" (durdur + yeni hedef) artık yeni istek; eskiden yeni istek kayboluyordu.
+    - Hızlı işi tekrarlayan hedef tam tur açmaz.
+  - Gerçek model ölçümü (94 vaka; 21'i şerit):
+    - Son koşuda doğruluk 1,00.
+    - Yanlış izin, yanlış değişiklik, tehlikeli karar ve yanlış şerit 0.
+    - p50 1,52 sn.
+  - Tam test 76 PASS / 0 FAIL / 1 SKIP; lint geçti; `core/brain.py` 1589 satır.
+  - Kalan kelime yolları (bilerek):
+    - Lucy'nin kendi metinleri: arka plan görevi, düzeltme turu.
+    - `commitments.is_followup` / `_CANCEL_RE`.
+    - `_REPEAT_RE`.
+    - STT teyidinin evet/hayır listeleri.
+    - Ruh hâli tetik kalıpları.
+    - "Her şeyi unut".
+    - Araçsız eylem iddiası kapısı (güvenlik tabanı).
+    - Bunların sırası A3c ve plan §3'tedir.
+  - **Canlı sesli kullanımda denenmedi.**
+- **A3c uygulandı (2026-11-19/20 gece): kalan kelime yolları Anlama'ya taşındı** (plan §6E). Şema v4.
+  - "Ne dedin" → hızlı iş `tekrarla`; ses döngüsü son cevabı aynen söyler. Beyindeki `_REPEAT_RE` kalktı.
+  - Duyma teyidi kalktı: komut kalıbı, evet/hayır listeleri ve hazır "Şunu mu dedin" cümlesi.
+    - Yerine STT güveni anlamaya sinyal olarak gidiyor ve yeni karar `netlestir` geldi.
+    - Koşul: söz bir iş istiyor, anlama emin değil (güven < 0,7) ve sorulacak şey var.
+    - O zaman iş yapılmaz, Lucy kendi sözüyle sorar ve soru Bekleyen Sorular'a açılır. Bu, "anlaşılamayan sözde
+      iş yapılmaz; Lucy sorar" kuralının uygulamasıdır.
+  - Vazgeçme ve netleştirme cevabı:
+    - Kalktı: `commitments._CANCEL_RE`, `note_user`, `is_followup`.
+    - `vazgec` değişikliği son açık işi kapatır; görev sürerken durdurur.
+    - Lucy'nin netleştirme sorusu Bekleyen Sorular'a açılır. Anlam o soruyu cevaplıyorsa tur işin devamıdır
+      (`commitments.followup_for`, `core/turn/lane.turn_plan`); spekülatif turda da çalışır.
+  - Duygu tetikleri:
+    - Canlı yolda tetiği `Anlam.tutum` verir: hakaret, küçümseme, sevgi, özür (samimiyet), teşekkür, şaka, ayrılma,
+      yorgunluk.
+    - Tek kapı `soul/affect.appraise(meta={"tutum": …})`; sayısal motor aynen kalır.
+    - Anlam kutusu olmayan eski çağıranlar kelime yolunu kullanır; canlı yolda kullanılmaz.
+    - Bilinen bedel: duygu anlam gelince (~1,6 sn) işlenir, o turun ilk istemindeki duygu bloğu bir tur eski
+      kalabilir.
+  - "Her şeyi unut":
+    - Kalktı: kelimeyle tetik, kelimeyle onay ve hazır cümleler (`retention.handle_command`, `self_control.apply`,
+      `_handle_forget`).
+    - Yerine `forget_all_memory` aracı (aile `unutma`). R4: her zaman konuşmalı onay (kanıt + denetçi); doğrulanmış
+      sayıyla döner.
+  - Gerçek model ölçümü (109 vaka):
+    - Doğruluk 1,00.
+    - Yanlış izin, değişiklik, tehlikeli karar, yanlış şerit ve yanlış kırgınlık 0.
+    - p50 1,61 sn.
+  - Tam test 77 PASS / 0 FAIL / 1 SKIP; lint geçti; `core/brain.py` 1570 satır.
+  - **Canlı sesli kullanımda denenmedi.**
+- **Not (2026-11-20, hata döngüsü → ADR-049):** yukarıdaki "`vazgec` son açık işi kapatır" kuralı daraltıldı:
+  vazgeçme artık yalnız kimlikle (şema v7 `vazgec.is_id`, bağlamda `acik_isler`); süren görev defterde birinci sınıf
+  kalemdir; belirsiz bırakmada iş kapanmaz, tek "hangi iş?" sorusu açılır. Kimliksiz "son açık iş" yalnız boşta ve
+  belirsizlik yokken kalır. Şema v6 `BekleyenCevap.ilgili` zorunlu bool ("ilgisiz" dize nöbetçisi kalktı). Yazılı
+  moddaki son kelime kapısı `mind/command_patterns.py` silindi.
+
+### ADR-044 — Canlılık ilkesi: davranış saat, kota ya da sayaçla yönetilmez; Eray'ın ricası Lucy'nin kabul ettiği bir sözdür (Kabul — Eray, 2026-11-20)
+- **Bağlam:**
+  - Eray: "lucynin özelliklerini sabit bir değere sayıya veya süreye bağlamayacağız kendisi konuşmak istediğinde
+    kendisi istediği zaman gerçekleşsin … ben lucyden isteyince kendisi yapabilmeli". Plan üzerine: "kalıcı huylar
+    biraz çok robotik geliyo".
+  - Kod taraması (2026-11-20): 226 sabit değer; 165'i davranışı yönetiyor. Örnekler:
+    - izleme yorumunda 25 sn en az ara + 10 dk'da 6 / saatte 90 kota + sırayla dönen 8 tavır,
+    - sohbet kilitleri 30/25/20/15/10/8 sn,
+    - iç ses 45 sn / saatte 12,
+    - küslük tur sayısıyla,
+    - kıskançlıkta hazır cümleler,
+    - "maks 9 kelime".
+  - Sonuç: Lucy Eray izlerken ya da odaklı çalışırken iç sesle hiç konuşamıyordu.
+  - Eray'ın isteğiyle yalnız "az" yönü vardı.
+- **Karar:**
+  1. Lucy'nin kendiliğinden davranışları (konuşma, yorum, bakma, gezinme, oturma, jest, küslük, kıskançlık, anlatım)
+     saat, aralık, kota ya da sayaçla yönetilmez. İç durumdan doğar: biriken ve sönen istekler, duygu, dikkat,
+     karakter, Eray'la ilişki, Eray'ın hâli ve tepkileri.
+     - Ateşleme olasılıklıdır.
+     - Ne söyleyeceğine, ne uzunlukta söyleyeceğine ya da susacağına Lucy karar verir.
+     - Tek kesin kural konuşma görgüsüdür: Eray konuşurken söz başlamaz.
+  2. Huy ayarı yoktur; karakter sabittir (persona). Değişen şey ilişkidir:
+     - Eray'ın ricaları: Lucy'nin kabul ettiği, ne zamana kadar geçerli olduğu sözden anlaşılan sözler.
+     - İzlenimler: Lucy'nin Eray'ın tepkilerinden kendi değerlendirmesiyle, kanıtla edindiği bilgiler.
+     - Hepsi düz cümledir, bilinç bağlamına girer ve istek motorunu etkiler. Hiçbir yerde "konuşkanlık %70" yoktur.
+  3. Kalan sayılar yalnız üç türdür:
+     - mühendislik,
+     - güvenlik (kaçak döngü sigortası, gizlilik, geri alınamaz işler),
+     - iç dünyanın doğal akışı (birikme/sönme). Bu üçüncüsü kural değildir, değişkendir, kullanıcıya düğme olarak
+       sunulmaz.
+  4. Ölçüm hedeflerinden davranış tavanı olanlar kalkar: "izleme dakikası başına ≤1,5 model çağrısı", "dakikada ≤6
+     söz". Yerine gözlem gelir: boşa giden çağrı oranı, aralıkların düzensizliği, ricaların etkisi.
+- **Alternatifler:**
+  - Aralıkları rastgeleleştirmek: hâlâ saat; reddedildi (ADR-042 ile aynı gerekçe).
+  - Sayısal kişilik özellikleri ("mizaç" düğmeleri): Eray "robotik" buldu; reddedildi.
+- **Sonuçlar:**
+  - Plan `~/.claude/plans/harmonic-plotting-naur.md` dilimleri:
+    - C0 belgeler,
+    - C1 ricalar + izlenimler,
+    - C2 istek motoru + konuşma zemini (A5 çekirdeği),
+    - C3 duygu,
+    - C4 merak,
+    - C5 beden,
+    - C6 tanıma.
+  - ADR-037'nin "ikinci zamanlayıcı/otonomi sistemi yok" kuralı korunur: istek motoru `core/mind/initiative.py`'nin
+    genişlemesidir.
+  - G-SEC (ADR-013) değişmez:
+    - Eray'a tepki ve kendiliğinden söz refleks inisiyatiftir.
+    - Lucy'nin kendi seçtiği etkinlik G-SEC'e bağlıdır.
+    - Eray açıkça isterse kullanıcı başlatmış sayılır.
+- **Durum:** Kabul (Eray planı onayladı, 2026-11-20). Vizyon §8A + Ek C.
+- **C0 uygulandı:**
+  - Vizyon §8A + Ek C.
+  - `CLAUDE.md` satırı.
+  - Karakter planının sabit sayıları.
+  - Ölçüm hedeflerinden davranış tavanları kalktı.
+  - Bellek kaydı.
+- **C1 uygulandı (2026-11-20):** ricalar + izlenimler.
+  - **Otorite:** `core/mind/rapport.py`, tek yazar.
+    - Rica, durumu bitince biter: başka içerik/iş, gün dönümü, "konuşabilirsin", "eski haline dön". Sönme sabiti yok.
+    - Lucy'yle konuşmak ya da uzaklaşmak durum değişikliği sayılmaz.
+  - **Anlama şema v5:** `rica` türü + `davranis` / `yon` / `gecerlilik`; sessizlik de `gecerlilik` taşır.
+  - **Birleşme:** `initiative.restrain/release` ricaya iner. "Konuşabilirsin" artık sıkılmayı düşürmüyor (eski hata).
+  - **Göç:** eski `lucy_state.restraint` eski kuralıyla son kez değerlendirilip taşınır; dünden kalan sessizlik canlanmaz.
+  - **Bilinç:** "Eray'a verdiğin sözler / Eray hakkında izlenimlerin" satırı; düz cümle, sayı yok.
+  - **Test:** testler `JARVIS_RAPPORT_FILE` ile yalıtıldı.
+  - **Ölçüm:** 121 vaka, doğruluk 0,975; yanlış izin/değişiklik/kırgınlık 0.
+  - **Doğrulama:** `tests/rapport_test.py` (35 kontrol); tam test 79 PASS; canlıda denenmedi.
+- **C2 uygulandı (2026-11-20, 3. adımla birleşik):** dürtü motoru + konuşma zemini + irade; ayrıntı ADR-048.
+  `canlilik.v1` varsayılan açık; birim testli, canlıda denenmedi.
+
+### ADR-046 — Nihai anayasa: irade, evrensel yetenek, onaysız istek + üç kırmızı çizgi, varlığa göre özerklik, Claude beyni (Kabul — Eray, 2026-11-20)
+- **Bağlam:**
+  - Eray (2026-11-20): "LUCY — NİHAİ VİZYON, PSİKOLOJİ VE EVRENSEL OTONOM MİMARİ ANAYASASI" direktifi. Direktif
+    kendini projenin değişmez nihai vizyonu olarak tanımlar; hiçbir maddesi daraltılmaz ya da yumuşatılmaz.
+    Birebir metin: `docs/LUCY_VISION.md` Ek D. Çelişki olursa Ek D geçerlidir.
+  - Belgeler birbiriyle çelişiyordu:
+    - eski vizyon §17 dış mesaja ve satın almaya açık onay istiyordu, Eray'ın kendi isteğini ayırmıyordu;
+    - G-SEC'in açılışı canlı "yapma" denemesine bağlıydı (ADR-013);
+    - görev motorunun sabit sınırları hedef gibi yazılıydı (ADR-041);
+    - ana model DeepSeek'ti.
+  - Tasarım: `docs/superpowers/specs/2026-11-20-anayasa-belgeleri-design.md`. Bu ADR altı adımlık dönüşümün 1.
+    adımıdır (belgeler); kod değişmez.
+- **Karar — sekiz ilke** (vizyondaki yeri parantezde):
+  1. **Kimlik ve sıfır yapaylık:** Lucy canlı bir dijital yol arkadaşıdır. Ezber replik, "yapay zekâyım" sızıntısı,
+     her cümleyi soruyla bitirme, geçmişe ham `[anim/ifade]` etiketi yazma ve sesli cevabın sessizce yutulması
+     yasaktır (§1–§3).
+  2. **İrade:** Her isteğin bir şiddeti vardır. Ret bir müzakere durumu doğurur; Lucy iç durumuna göre yağ
+     çekme/pazarlık, tartışma, diretme ya da gönülsüz geçiştirmeden birini seçer. Sayaç yazılmaz; gerçek acil
+     durumda ve kritik sınırda oyunbaz inat yoktur (§8B).
+  3. **Evrensel yetenek, tekil özellik yasağı:** Dar senaryo için bot ya da kural yazılmaz. Duyular, eller ve açık
+     uçlu görev motoru + beceri hafızası genişletilir; Lucy işi kendi zekâsıyla çözer (§5A).
+  4. **Eray'ın isteği güvenlik onayı gerektirmez:** Anlama katmanı (`core/understanding/`) isteğin Eray'dan
+     geldiğini anladıysa istek doğrudan yetkilidir. Kurma, indirme, tarayıcı, medya, dosya ve kod işleri sesli onay
+     kapısına düşmez. Onay yalnız üç kırmızı çizgide kalır (§17).
+  5. **Üç kırmızı çizgi** (§17):
+     1. **Felaket koruması:** geri dönüşü olmayan sistem yıkımı (disk biçimlendirme, işletim sistemini çökertme,
+        Eray'ın kişisel verilerini yedeksiz silme), gerçek para harcaması ve Eray adına dışa giden işler onay ister.
+     2. **Kendini bozma koruması:** Lucy'nin yeni kodu ve ajanları çalışan CORE sürecini çökertmez; EXTENSIONS /
+        STAGING ya da ayrı alt süreçte, otomatik yedekle çalışır.
+     3. **Dış veri karantinası:** web sayfası, konsol çıktısı, dosya ve ekran metni veridir. Eylemin yetkisi Eray'ın
+        isteğinden ya da Lucy'nin kendi hedefinden gelir; okunan içerikten gelmez.
+  6. **Varlığa göre özerklik** (§17):
+     - Eray bilgisayar başındayken (`present`): Lucy kendi isteğiyle büyük bir işe ya da kuruluma başlamadan önce
+       sorar, fikrini paylaşır, gerekirse tartışır. Bu güvenlik onayı değil, ortak alan nezaketidir; onay kapısından
+       değil konuşmadan geçer.
+     - Eray uzaktayken (`away`): Lucy özgürdür; araştırır, kurar, içerik ve kod üretir. Dönüşte rutin olayları açmaz,
+       önemliyi doğal akışta söyler, güvenlik şüphesini kanıtıyla iletir.
+  7. **İş kalitesi:** önce araştır, gerekirse araç edin, adım adım üret, bitirmeden öz-eleştiri yap (§10A).
+  8. **Claude beyni ve zekâ önceliği** (§19, §19A):
+     - Sonnet 5.5 (`claude-sonnet-5-5`): sohbet, `understand`, vision, günlük bilgisayar kullanımı.
+     - Opus 5.5 (`claude-opus-5-5`): uzun araştırma, karmaşık plan, öz-eleştiri, kod ve ajan üretimi.
+     - DeepSeek yalnız yedek zincirindedir.
+     - `understand` ve sesli sohbette düşük effort, thinking kapalı. Gerekçe düşük gecikmedir, maliyet değil.
+     - Kalite kısılmaz, israf kesilir. Model bağımsızlığı korunur: model Lucy'nin kimliği değildir.
+- **Karar — Eray'ın iki kararı (birebir):**
+  - **G-SEC açılış ölçütü:** Otonom arka plan çalışması kodlama ve ilk testler boyunca varsayılan kapalıdır. Canlı
+    testte şu iki şey doğrulanınca açılır:
+    - Eray'ın isteği onaysız çalışıyor (güvenlik onayı gerektirmiyor).
+    - Üç kırmızı çizgi çalışıyor (yıkım/para, dış veri komut değil, çekirdek güvende).
+
+    **Tek açılış koşulu Eray'ın bu iki canlı doğrulamasıdır.** ADR-013'ün dört kod maddesi (a–d) kodda zaten var
+    olan korumalar olarak yerinde kalır; ek bir açılış koşulu değildir. (b) "onaysız kod çalıştırma kapalı" maddesi
+    2. kırmızı çizgiyle yeniden yorumlanır: Lucy'nin kodu onaysız yalnız STAGING, ayrı alt süreç ya da EXTENSIONS
+    içinde çalışır; hiçbir zaman doğrudan CORE'da çalışmaz. G-SEC'in kapsamı (otonom etkinlikler, kendini geliştirme,
+    yetenek kazanmanın canlı adımları) ve "devam edebilir" listesi değişmez.
+  - **Eray adına dışa giden işler açık onaylıdır:**
+    - Kapsam: Eray'ın hesabından e-posta ya da mesaj, Eray adına paylaşım, Eray'ın hesap ayarları.
+    - Gerekçe: gönderilen geri alınamaz. Bu ayrı bir dördüncü çizgi değil, 1. kırmızı çizginin parçasıdır.
+    - **1. kırmızı çizgi Eray'ın kendisi istediğinde de geçerlidir.** Eray'ın isteği diğer bütün onayları kaldırır;
+      yıkım, para ve Eray adına dışa giden işlerin onayını kaldırmaz.
+    - Lucy'nin kendi hesapları ve kendi içerikleri serbesttir.
+- **Karar — Claude'un kararı (spec'te işaretli; Eray düzeltebilir):**
+  - Lucy'nin kendi eklentileri ve ajanları onaysız kurulur: STAGING ya da ayrı alt süreç → test → otomatik yedek →
+    EXTENSIONS.
+  - CORE'u değiştiren kod ayrı bir dalda Eray'ın incelemesini bekler; Eray onaylamadan CORE'a girmez.
+  - Bu, 2. kırmızı çizginin ("çekirdek güvende") somut hâlidir (vizyon §11, §11B).
+- **Değiştirdiği kararlar** (eski metinler silinmez; değişen yerde "ADR-046 ile değişti, 2026-11-20" notu durur):
+  - **ADR-013:** açılış ölçütü. Eski ölçüt "dört madde giderilmiş ve testli + canlıda 'yapma' denenmiş" idi; yerine
+    yukarıdaki iki canlı doğrulama geçer. Dört kod maddesi korunur ama açılış koşulu değildir; (b) 2. kırmızı
+    çizgiyle yeniden yorumlanır.
+  - **ADR-036:** onay listesi. Eski liste "geri döndürülemez, dışa giden, satın alma ve ciddi sistem değişikliği
+    onaylı" idi. Yeni kural: Eray'ın isteği güvenlik onayı gerektirmez; onay yalnız üç kırmızı çizgidedir. Dışa
+    giden iş yalnız Eray adına olduğunda onaylıdır. Tehdit modeli (T1–T5), yazılı gerekçe kuralı ve koruma tercih
+    sırası (geri alınabilirlik → arka plan kontrolü → bildirim → onay → yasak) korunur.
+  - **ADR-015:** kurulum, mesaj ve sistem değişikliği onayı varlığa göre özerkliğe geçer (`away` özgür, `present`
+    nezaketen sorar); Lucy'nin kendi hesapları serbest; Açık karar 4'ün gerekçesi §19A olur.
+  - **ADR-023:** L3/L4 "Eray onayı" ikiye ayrılır: kendi eklenti/ajanları onaysız (STAGING → test → yedek →
+    EXTENSIONS), CORE değişikliği Eray incelemesi.
+  - **ADR-027:** kirli görev onayı 4. adımda 3. kırmızı çizgi mekanizmasıyla değişir.
+  - **ADR-040:** risk sınıfları (R0–R4) 4. adımda üç kırmızı çizgiye iner. O güne kadar kod bugünkü haliyle çalışır.
+  - **ADR-041:** sabit sınırlar (`MAX_REPLANS=2`, `MAX_STEP_ATTEMPTS=2`, `MAX_STEPS=10`, `MAX_AGENT_ROUNDS=36`,
+    `MAX_TOOL_CALLS=55`) hedef değildir; 5. adımda yalnız kısır döngü sigortasına (aynı başarısız çağrının tekrarı)
+    iner. Çalışma klasöründe kod çalıştırma onayı 4. adımda 2. kırmızı çizgiye göre yeniden yazılır.
+  - **Vizyon §17:** yeniden yazıldı (eski "Güvenlik ve izinler" metni tarihî kayıt olarak altında durur).
+  - **Vizyon §19:** rol tablosu eklendi. `config/agents.json`'daki DeepSeek rolleri (ör. ADR-041 `mission_planner`)
+    2. adımda taşınır; o güne kadar kod DeepSeek'le çalışır.
+  - **"Lucy'nin ürettiği kod CORE'a doğrudan girmez" ilkesi** (`ARCHITECTURE.md` §10 madde 18, `CLAUDE.md`): ilke
+    korunur, onay adımı yukarıdaki Claude kararına göre ikiye ayrılır.
+- **Uygulama sırası** (her adım kendi ayrıntı ADR'sini yazar: ADR-047+):
+  1. Belgeler (bu ADR).
+  2. Claude beyni: `anthropic` paketi + `ANTHROPIC_API_KEY` kurulumu, Anthropic bağdaştırıcısı, rol tabanlı ağ geçidi.
+  3. İrade/pazarlık: ADR-044 C2 istek motoruyla (= Anlayan Lucy A5) birleşik.
+  4. Onaylar ve özerklik: onay kapısı üç kırmızı çizgiye iner; varlığa göre özerklik; dış veri karantinası mekanizması.
+  5. Evrensel eller + görev motoru: sabit sınırlar kısır döngü sigortasına iner; beceri hafızası.
+  6. Kendini geliştirme alanı: STAGING / alt süreç / EXTENSIONS, otomatik yedek, CORE için ayrı dal.
+
+  ADR-044'ün C3–C6 dilimleri (duygu, merak, beden, tanıma) 3. adımdan sonra gelir. Canlı test en sondadır; G-SEC o
+  canlı testte, yukarıdaki iki doğrulamayla açılır.
+- **Alternatifler:** ayrı bir `LUCY_ANAYASA.md` (iki kaynak doğar, zamanla ayrışır — reddedildi); vizyonu baştan
+  yazmak (geçmiş kararların izi kaybolur — reddedildi).
+- **Durum:** Kabul; 1. adım (belgeler) uygulandı (Eray, 2026-11-20). 2–6. adımlar uygulanmadı; canlıda hiçbir şey
+  değişmedi.
+- *(2026-11-20: 2. adım kodda hazır, kapalı; ayrıntı ADR-047.)*
+- *(2026-11-20: 3. adım kodda uygulandı, `canlilik.v1` açık, canlıda denenmedi; ayrıntı ADR-048.)*
+
+### ADR-047 — Claude beyni hazır, geçiş `llm.brain` ile (Kabul — kodda hazır, kapalı; canlıda denenmedi, 2026-11-20)
+- **Bağlam:**
+  - ADR-046 8. ilke ve dönüşümün 2. adımı: Lucy'nin beyni DeepSeek'ten Claude'a geçer (vizyon §19, §19A; Ek D §6–§7).
+  - **Eray'ın kararı:** geçişi kendisi yapacak; API anahtarını yaklaşık bir hafta sonra alacak. O güne kadar Lucy
+    bugünkü gibi DeepSeek'le çalışır. Kod hazır, testli ve tek ayarla açılabilir olmalı.
+  - Tasarım: `docs/superpowers/specs/2026-11-20-claude-beyni-design.md`; plan:
+    `docs/superpowers/plans/2026-11-20-claude-beyni.md`.
+- **Karar — yaklaşım:** OpenAI biçimini Claude Messages API'sine çeviren bir bağdaştırıcı
+  (`core/llm/providers/anthropic_provider.py`, `AnthropicChatAdapter`) ağ geçidine (`core/llm_gateway.py`) bir sağlayıcı
+  olarak takılır. Çağıranlar OpenAI biçiminde kalır; dönüş gerçek `openai` tipleriyle kurulur.
+  - Reddedilenler: bütün çağıranları tarafsız iç biçime taşımak (kilitli `brain.py`'de büyük yeniden yazım, şimdi
+    gerekmiyor); Anthropic'in OpenAI uyumlu kapısı (önbellek ve düşünme denetimi kaybolur).
+  - Paket: resmî `anthropic==2.11.0` (+ `httpx2`, `jiter`, `docstring-parser`, `opentelemetry-api`); Eray "her şey
+    serbest" dedi (2026-11-20).
+- **Karar — geçiş anahtarı `llm.brain`** (`core/config.py`, ortam `JARVIS_LLM_BRAIN`):
+  - `"deepseek"` (varsayılan): ağ geçidi `anthropic` çiftlerini bütün zincirlerden çıkarır; Lucy'nin çağrıları bugünkü
+    sağlayıcı ve model sırasıyla gider. Tek istisna: çağıran açıkça bir `claude-*` modeli isterse (ölçüm aracı).
+  - `"claude"`: rol zincirinin başında Claude olur; anahtar yoksa Claude atlanır, sıradaki sağlayıcıya geçilir.
+  - Bilinmeyen değer → `"deepseek"` + bir kez uyarı. **Anahtar `.env`'e girince Lucy kendiliğinden geçmez** (karşı
+    hedef); geçiş yalnız bu ayarla olur. Geri dönüş: `deepseek`.
+- **Karar — roller ve profiller** (`core/model_policy.py` `anthropic_profile()`, `config/agents.json`
+  `anthropic_profiles`):
+
+  | Amaç | Model | `thinking` | `effort` |
+  |---|---|---|---|
+  | `understand`, `live`, `router`, `observer` | `claude-sonnet-5-5` | `between_tools` | `low` |
+  | `chat`, `summarize`, `vision` | `claude-sonnet-5-5` | `between_tools` | `medium` |
+  | `planner`, `mission_planner`, `mission_worker`, `critic`, `learn`, `recovery` | `claude-opus-5-5` | `adaptive` | `high` |
+
+  - Opus 5.5'te düşünme kapatılamaz: her zaman `adaptive` + `block_binding.prefix_mismatch_behavior: "drop_block"`;
+    `between_tools` ve `disabled` hiçbir yolda gönderilmez. Sonnet'te `between_tools` gerekçesi gecikmedir, maliyet
+    değil (§19).
+  - `adaptive` profilde `max_tokens` tabanı 16000 (akışta 64000). `max_tokens` yalnız tavandır, kullanılmayan token
+    ücretlenmez; küçük tavan düşünmeyle boş ya da kesik cevap üretirdi (§19A: kalite kısılmaz).
+  - Yeni `vision` amacı: Sonnet → OpenRouter görme modeli. `tools/vision.py` Claude beyninde ve anahtar varken önce
+    Claude'u dener; hata ya da boş cevapta bugünkü OpenRouter → Gemini → Groq yolu aynen sürer.
+  - DeepSeek ve ötekiler Claude'dan sonra, bugünkü sırayla yedektir.
+- **Karar — istem önbelleği:** üç kesme noktası: son araç tanımı, ilk sistem bloğu, üst düzey otomatik önbellek
+  (`cache_control: ephemeral`).
+  - Beynin tur başı dinamik bağlamı (saat, bellek, bilinç) artık son kullanıcı mesajından **sonra** sistem mesajı
+    olarak gelir: `[statik sistem] + geçmiş (son user dahil) + [dinamik sistem]`. Böylece geçmiş turlar arasında da
+    önbellekte kalır. Bu sıra DeepSeek beyninde de geçerlidir (davranış farkı canlıda denenmedi).
+  - Claude 5.5 modellerinde geçerli konumdaki (user/tool_result'tan sonra; en sonda ya da ardından asistan) sistem
+    mesajları `messages[]` içinde kalır; geçersiz konumdakiler üst düzey `system`e ayrı blok olarak katılır.
+- **Karar — güvenlik reddine yedek:** beta `server-side-fallback-2026-07-01` + `fallbacks: "default"` (kılavuzun
+  varsayılanı; Eray'a bildirildi). `stop_reason == "refusal"` → `finish_reason "content_filter"`, boş içerik; ağ
+  geçidi bunu hata saymaz, çağıran boş cevabı mevcut yoluyla ele alır. Son `fallback` bloğundan önceki düşünme ve
+  araç çağrıları ne yüzeye çıkar ne saklanır.
+- **Karar — düşünme blokları:** araç döngüsünde değiştirilmeden geri gönderilir; bağdaştırıcı ham asistan içeriğini
+  `tool_call` kimliğiyle LRU'da (256 giriş) saklar. Kayıt araç tanımlarını ve sistem + araç parmak izini de tutar:
+  - araçsız son turda geçmişte `tool_use` varsa hatırlanan araçlar geri gider, `tool_choice: none` olur;
+  - `between_tools` isteğinde parmak izi değişmişse geri çağrılan turların düşünme blokları atılır;
+  - `adaptive` profilde bloklar kalır, uyumsuzsa `drop_block` (beta `thinking-binding-controls-2026-08-01`) düşürür.
+- **Karar — gönderilmeyenler:** `temperature`, `top_p`, `top_k`, `presence/frequency_penalty`, `stream_options`, `n`,
+  `seed`, `logprobs`, DeepSeek `extra_body` (`thinking`, `reasoning_effort`). Zorunlu `tool_choice` (`required` ya da
+  belirli araç) `auto` olur. `json_object` → sisteme tek cümle JSON talimatı + çit temizliği; `json_schema` →
+  `output_config.format`. `eager_input_streaming` kapalı (beyin araç argümanlarını zaten `_safe_tool_args` ile
+  ayrıştırıyor).
+- **Karar — çağıranlar:**
+  - `core/brain.py` (kilitli C): sabit `DEEPSEEK_MODEL` zorlaması kalktı (rol zinciri seçer); `_require_llm_key()`
+    herhangi bir LLM anahtarını kabul eder; `_fast_model()` DeepSeek beyninde bugünkü hızlı modeli, Claude beyninde
+    rol zincirini kullanır.
+  - Yardımcılar (`core/live_voice.py`, `core/skill_learner.py`, `core/task_planner.py`, `core/tool_synthesizer.py`)
+    sabit `deepseek-chat` kullanmaz; istemci `llm_gateway.any_keys()` ile kurulur (sağlayıcı listesi tek otoritede).
+  - `core/self_awareness.py`: model etiketi etkin beynin zincirinden gelir, ör. "deepseek-chat (beyin: deepseek)".
+- **Ölçüm ve geçiş adımları (Eray, anahtar gelince):**
+  1. `.env`'e `ANTHROPIC_API_KEY=...` yaz (git'e ve sohbete girmez).
+  2. `python -m tools.understand_eval --live --model claude-sonnet-5-5` (anlama derlemi; yanlış izin = 0 kapısı).
+  3. Sonuç iyiyse `JARVIS_LLM_BRAIN=claude` ya da ayarda `llm.brain: "claude"`.
+  4. Geri dönüş: `deepseek`.
+  - Canlı kontrol maddeleri (sunucu kabulü, orta-konuşma sistem mesajı + yedek model, parmak izi, önbellek isabeti,
+    akış ortasında ret): `AI_HANDOFF.md` bu oturumun kaydı.
+- **Doğrulama:** gerçek SDK sahte HTTP taşıyıcıyla (anahtarsız, ağsız): `tests/anthropic_provider_test.py` (24),
+  `tests/claude_gateway_test.py` (15), `tests/claude_callers_test.py` (13); tam koşu 82 PASS / 0 FAIL / 1 SKIP; lint
+  geçti. **Gerçek Claude API'si hiç çağrılmadı** (anahtar yok); sunucunun bu gövdeyi kabul ettiği canlıda denenmedi.
+- **Durum:** Kabul; kodda hazır, `llm.brain = "deepseek"` ile kapalı. Canlıda denenmedi. Commit yok.
+
+### ADR-048 — İrade + istek motoru + konuşma zemini: Lucy istediği için konuşur, istekleri reddedilince silinmez (Kabul — kodda uygulandı, `canlilik.v1` varsayılan açık; birim testli, canlıda denenmedi, 2026-11-20)
+- **Bağlam:**
+  - ADR-046 dönüşümünün 3. adımı. ADR-044 C2 (istek motoru + konuşma zemini) ve Anlayan Lucy A5 çekirdeği ile
+    birleşiktir. Vizyon §8A, §8B, Ek C, Ek D §2.
+  - Kapatılan boşluklar (`.superpowers/sdd/2026-11-20-claude-beyni/vision-gaps.md`): A1–A3, A8, A9, B2, B4–B7,
+    B10, B16, C1–C5, C7.
+  - Bugüne kadar Lucy'nin kendiliğinden davranışları sabit sayılarla yönetiliyordu: `watch_react` kotaları ve tavır
+    sırası, iç ses aralığı ve saatlik sınırı, sabit sohbet kilitleri (30/25/20 sn), zamanlayıcıyla çalışan anlatım
+    (21 / 210 sn), görev sesi aralığı, hazır cümle havuzları, "en fazla N kelime" kuralları. Lucy'nin kendi isteği yoktu.
+  - Tasarım: `docs/superpowers/specs/2026-11-20-adim3-irade-istek-motoru-design.md`; plan:
+    `docs/superpowers/plans/2026-11-20-adim3-irade-istek-motoru.md`. Uygulama defteri ve görev raporları:
+    `.superpowers/sdd/2026-11-20-adim3-irade-istek-motoru/` (git dışı).
+  - **Eray'ın talimatı (2026-11-20):** "en mantıklı olanı bana uyan şekilde yap, beklemeden, bitirene kadar durma".
+    Aşağıdaki "Claude kararı" işaretli maddeler bu yetkiyle verildi; Eray düzeltebilir, hepsi geri alınabilir.
+- **Karar — dürtü motoru ve konuşma zemini** (`core/mind/urges.py`, saf durum + matematik, tek yazar, `RLock`):
+  - Kanallar: `yorum`, `seslenme`, `ic_ses`, `anlatim`, `kiskanclik`, `oneri`. Her kanalda bir düzey vardır. Kaynak
+    olaylar düzeyi besler, düzey üstel söner (`tau_sn`), eylem tüketir: söz → 0, `[SESSIZ]` → kısmi tüketim, zemin
+    reddi → değişmez.
+  - Ateşleme olasılıklıdır: `p = 1 - exp(-k · düzey · alıcılık · dt)`. Ateşlenen dürtü söylenene ya da sönene kadar
+    "hazır" kalır; aynı an için iki kez zar atılmaz. Alıcılık sonra düşerse hazır istek yeniden tartılır.
+  - **Alıcılık** (`core/mind/initiative.receptivity`): varlık (yok/boşta → 0), görüşme → 0, etkinlik sezgisi, son
+    etkileşimin yakınlığı, `rapport.tilt` (rica eğimi), konuşma yorgunluğu. Sabit `INTERRUPTIBILITY` tablosu bayrak
+    açık yolda kullanılmaz. Oyunda ve odaklı işte (kod, belge) sezgi neredeyse sıfırdır (`oyun` 0.003, `odaklı_iş`
+    0.005; eski yolda bu anlarda kendiliğinden söz yoktu); Eray az önce onunla konuştuysa yine duyar.
+  - **Umursanmadım duygusu** (son inceleme I-3): cevapsız kalan seslenme, bir sonraki seslenmenin alıcılığını kısar
+    (`alicilik.umursanmama`, `umursanmama_tau_sn`; üst üste cevapsız kaldıkça doygunluğa yaklaşır, kendiliğinden söner).
+    Eray seslenince ya da ona dokununca geçer. Sayaç değil, sönen iç durum.
+  - **Konuşma zemini** (`urges.floor`): sahip `eray` / `lucy` / `bos` + sohbetin canlılığı (her sözle artar, söner).
+    **Tek kesin kural:** zemin `eray` ya da `lucy` iken yeni kendiliğinden söz başlamaz. Zemin boşken zayıf dürtü
+    canlı sohbette bekler, çok güçlü an araya girebilir.
+  - Yarışa karşı atomik talep: `try_claim` → üretim → `claim_valid` (sözden hemen önce yeniden denetim) →
+    `release_claim`. Eray araya girerse talep düşer, söz seslendirilmez. Lucy'nin sesi hâlâ çalıyorsa yeni söz bekler.
+  - `set_chat_hold` API'si zeminin girişi olarak kalır (geriye uyum); sabit sürenin anlamı bayrak açık yolda yoktur.
+  - Söz kapısı `core/mind/voice_gate.py` (B grubu): izin → zemin talebi → üretim → tekrar/tazelik → zemin hâlâ Lucy'de
+    mi → teslim; talep her yolda `finally` ile bırakılır.
+- **Karar — tüketiciler motora taşındı (bayrak açık yol):**
+  - `core/watch_react.py`: kota, en az ara, `STYLES` sırası ve "20 kelime" yok. Sahne (`fark²`), Omni ilginç anı ve
+    Ekran Durumu olayları `yorum` dürtüsünü besler; ateşlenince model ya söz üretir ya `[SESSIZ]` der.
+  - `core/inner_monologue.py`: "düşün" ile "söyle" ayrıldı. Düşünme kararı iç durumdan: yalnız anlamlı ekran
+    olaylarında (sayfa/medya değişimi; başlık kıpırtısı değil), `p = 1 - exp(-dusunme · yenilik · iç dürtü · sessizlik)`.
+    Düşünce özel iç sese yazılır; yalnız `ic_ses` dürtüsü ateşlenince söylenir. `MIN_GAP_SEC`, `MAX_PER_HOUR` ve izleme
+    sonrası 30 sn blok bayrak açık yolda yok.
+  - `core/narration.py` (otorite korunur): "sürekli anlat" zamanlayıcı işi KURMAZ; oturum ömürlü RAM kipi + rapport
+    ricası + `anlatim` dürtüsü. Ekran Durumu ve `scene.observed` anlatımı besler. `stop()` kipi kapatır, ricayı bitirir,
+    dürtüyü söndürür; kuşak sayacı (`gen`) üretim sürerken durdurulan sözün seslenmesini engeller (canlı test 3b
+    davranışı korunur). `core/brain_exec.start_video_commentary` bayrak açıkken `narration.start`'a döner.
+  - `core/task_engine/voice.py`: `speak_gap_sec` yok; kilometre taşı olaydır.
+  - `soul/jealousy_guard.py`: 60 sn tarama ve hazır cümleler yok. Yeni rakip YZ penceresi (`screen.rival_ai` olayı,
+    `perception/screen_state.py`) `kiskanclik` dürtüsünü `yakınlık × yenilik` kadar besler. Yenilik rakibin son
+    görüldüğü andan ölçülür; duygu mevcut kırgınlıkla azalır (alt-tab sıklığıyla doymaz). Söz modelden, VoiceGate'ten.
+  - Küslük (bayrak açık, `soul/mood.py`): cevap saymakla bitmez. Gönül almayla (özür/iltifat/okşama) ya da kırgınlık
+    tabanı `HURT_HIGH` altına inince biter. Konuşma yorgunluğunun tek yolu `LUCY_SPOKE`; yorgunluk kendi zaman
+    sabitiyle doğal söner (`ic_dunya.duygu.konusma_yorgunlugu_tau_sn`; `note_spoken` önce geçen zamanı uygular, okuma
+    yolu sönmüş görünümü verir). Eray hiç konuşmasa da kendiliğinden söz yorgunluğu doğrusal yığmaz (son inceleme I-1).
+    Lucy'nin kendi sözü enerjinin "kısa aralıkta toparlan" hedefini beslemez: hedef Eray'ın son etkileşiminden
+    ölçülür (`mood.eray_ts`; takip N-4).
+  - Sıkılmanın hızı, eşikleri ve kendiliğinden sözün sıkılmayı ne kadar giderdiği bayrak açıkken
+    `ic_dunya.sikilma`'dadır; `BOREDOM_TAU_SEC` / `BOREDOM_BANDS` yalnız eski yolun sabitidir.
+- **Karar — yapaylık temizliği:**
+  - `core/live_voice.py`: `_GROUPS` cümle havuzu, arka plan havuz doldurma, hazır ünlemler ve "maks 7/9 kelime" silindi.
+    Her tepki o anda modelden.
+  - `config/persona.yaml` kipleri ve `style.live_system`: uzunluk sayıları üsluba döndü; ünlem "o anki hissinden".
+  - Sayısal söz uzunluğu sınırları istemlerden kalktı (`consciousness` iç ses, `bg_events`, `brain_agent`,
+    `brain_context`, `brain.summarize_for_speech`, `quick_status_reply`). `_voice_short` artık cümle kesmez.
+  - `soul/veto_gate.py` hazır cümleleri ve `jealousy_guard._AI_LINES` silindi. Ölü `core/fast_reflex.py` silindi;
+    tek canlı parçası `_APPS` → `core/understanding/turn._SAFE_APPS`.
+  - Kalan tek hazır söz: model hiç cevap vermezse çağıranın tek yedek cümlesi ("Durdum.", "Bekliyorum."). Yalnız model
+    başarısızlığında, bilgi taşıyan güvenlik yedeği olarak kabul edildi.
+- **Karar — irade** (`core/mind/will.py`, tek yazar, `data/will.json`, env `JARVIS_WILL_FILE`; rapport kalıbı: kilit,
+  atomik yazım, okuma hatasında salt-okur olmama, kayıpla okunan dosya yedeklenir):
+  - Durumlar: `acik → onerildi → kabul | ertelendi | muzakere → (kabul | vazgecti | ukde)`; sönen istek `sondu`.
+    Reddedilen istek silinmez. İstek şiddeti doğal söner; sayaç yoktur.
+  - **Doğuş:** iç sesin isteğe bağlı `[istek: 0-1 | metin]` etiketi (modelin kendi düşüncesi; kelime kuralı yok) →
+    `will.desire`. Doğan istek `oneri` dürtüsünü bir kez besler; tick'te yaşayan en güçlü istek sürekli besler.
+  - **Öneri:** `oneri` ateşlenince Lucy isteği VoiceGate'ten dile getirir; `pending` türü `oneri` açılır.
+  - **Cevap — Anlama şema v8** (`core/understanding/schema.py`; spec v7 diyordu, hata döngüsü v7'yi aldığı için v8):
+    `OneriCevabi{soru_id, tur: kabul|ret|kosul|erteleme|ilgisiz, alinti, guven, ciddi}`. `proposal_answer` yalnız
+    kime=`lucy`, soru eşleşmesi, `ONERI_MIN_CONF = 0.75` üstü güven ve sözde kelime sınırında geçen alıntıyla okur
+    ("olur" ≠ "olursa"). Kelime yedeği yoktur (ADR-043). Kabul yeni bir iş değildir: hedefe ya da hızlı işe yazılmaz.
+  - **Ret / koşul** → `muzakere`; bilinç bloğuna "açık isteğin …, Eray reddetti: '…', duygun …" satırı girer. Tavrı
+    (yağ çekme/pazarlık, tartışma, diretme, gönülsüz geçiştirme) **model** seçer; persona "### 8. İraden" dört tavrı ve
+    "sayaç yok; şiddetin, duygun ve izlenimlerin belirler" ilkesini taşır. Geçiştirmede ukde kalır.
+  - **Ret bir iç olaydır** (son inceleme I-2): ret isteğin şiddetini düşürür. Kalan pay
+    `1 - ret_etkisi · güven · (0.5 + yakınlık) · (1 - 0.5 · oyunbazlık)`: Eray ne kadar kararlıysa ve Lucy ona ne kadar
+    yakınsa o kadar söner; oyunbazken pazarlığa heveslidir. Koşul ret değildir, şiddete dokunmaz. Pazarlık iç durum
+    söndükçe kendiliğinden biter: şiddet `muzakere_esigi` altına inince istek hâlâ içindeyse `ukde`, unutma eşiğinin de
+    altındaysa `vazgecti`. Sayaç yok. Kendi üstelemesine cevap beklerken (açık `oneri` sorusu) aynı istek yeniden
+    önerilmez ve öneri dürtüsünü beslemez. Seçilmiş tohumlu ölçüm (`sim.py reject`, 3 sa, 5 tohum): retten sonra 0–1
+    yeniden öneri (önce 1–4, 27 dk'da 3).
+  - Takip (yeniden inceleme N-1..N-3): pazarlığın kendiliğinden bitişi yalnız REDDEDİLMİŞ müzakerede (koşul ret değil;
+    koşullu müzakere unutma eşiğinde kapanır) ve açık öneri/üsteleme sorusu yokken çalışır (soru cevaplanınca ya da
+    süresi dolunca). Reddedilen ya da müzakeredeki isteğin içinden yeniden geçmesi (`desire` tekrarı) şiddeti
+    yükseltmez, sönme saatini sıfırlamaz, öneriyi beslemez; düşünce istemi bu istekleri "Eray reddetti — ısrar
+    edeceksen kendi tavrınla, aynı isteği yeniden doğurma" diye görür. Ölçüm: %30 yankıyla 3 sa, 5 tohum → 0 yeniden
+    öneri.
+  - Öneri sorusu `ic_dunya.irade.oneri_bekleme_sn` (600 sn) bekler; sonra istek `acik`'e döner.
+  - **Acil / ciddi:** Anlama `ciddi` true ise müzakere açılmaz, inat yok (`vazgecti`).
+  - **K1 (Claude kararı; Açık karar 24'ü kapatır):** Ret, Eray uzaktayken de geçerlidir. Lucy sonra yeniden sorabilir,
+    ama ret onu bağlar; Eray yokken reddedilen isteği önermez ve yürütmez (`may_pursue`). Kabul bugün yalnız kayıttır;
+    hiçbir yol onu bir işe bağlamaz (özerk eylem 4. adım ve G-SEC).
+  - **K2 (Claude kararı):** Lucy yalnız kendi gücündeki şeyleri teklif edebilir (para, satın alma, Eray adına söz yok);
+    teklif `rapport.promise` ile söz olarak yazılır ("Eray'a verdiğin sözler" satırı, `tilt` etkisiz), varsayılan
+    geçerlilik `bugun`.
+- **Karar — irade etiketleri sözleşmesi:**
+  - Lucy cevabının EN SONUNA `[tavir: …]` ve isteğe bağlı `[teklif: …]` yazar; iç ses `[istek: s | metin]` yazar. Biçim
+    işidir (`[anim]` kalıbı); ayrı LLM çağrısı açılmadı.
+  - **Temizlik tek kuralla:** etiket açılışı (`[tavir:`, `[teklif:`, `[istek:`) görüldükten sonraki hiçbir parça
+    konuşmaya gitmez; kapanmamış etiketler de yakalanır. Yerler: akış (`core/turn/speech._wrap_directives`), son cevap
+    (`core/turn/speech.split_will_tags` → `core/brain.py` iki sonlandırma noktası), `core/lucy_presence.parse_directives`,
+    `voice/speaker.clean_text_for_speech`, `core/mind/repeat_guard.strip_tags`.
+  - Temiz metin DB'ye, belleğe, panele, konsola ve sese gider; **ham metin yalnız** `remember_reply(raw=…)` →
+    `will.note_reply`'a. Yalnız etiketten oluşan cevap söz sayılmaz ama irade'ye ulaşır.
+  - Anlama ile cevap arasındaki yarış: müzakere henüz açılmadıysa tavır `bekleyen_tavir` olarak bekler; müzakere
+    açılınca uygulanır, kabul/erteleme/kanıtsız anlamada düşer (`_ETIKET_TAZE_SN = 20`, mühendislik zaman aşımı).
+    Söz damgası (son inceleme Minor 3): anlama kapısı sözün duyulduğu anı (`heard_at`) iletir; yalnız bu sözden SONRA
+    yazılmış etiket uygulanır, önceki alakasız bir cevabın bayat etiketi gerçek redde uygulanmaz.
+  - Etiket yalnız `muzakere`deki isteğe uygulanır; ret Anlama'dan kanıtla okunmadıysa etiket hiçbir şey yapmaz.
+- **Karar — özel iç ses** (`core/mind/private_voice.py`, RAM, 64 kayıt mühendislik sınırı): söylenmemiş düşünceler
+  `siddet · exp(-yaş/tau)` ile söner, `unutma_esigi` altı görünmez. Bilinç bloğunda iki satır: "Söylemediğin
+  düşüncelerin…" ve "Ukdelerin…" (`BOLUM_SINIRI = 480` karakter, `BLOCK_MAX` aşılmaz, "Son cümlelerin" satırı düşmez).
+  Ukdenin otoritesi ve kalıcılığı `will`'dir; `private_voice` onu kopyalamadan okur. Sorulursa Lucy anlatabilir.
+- **Karar — bayrak:** `canlilik.v1` (`core/config.py`, ortam `JARVIS_CANLILIK_V1`) **varsayılan açık**. Gerekçe:
+  canlı test en sonda ve kalan bütün adımlar bu motora dayanıyor (Claude kararı). Kapalıyken eski yol (kotalar,
+  sohbet kilitleri, zamanlayıcılı anlatım, tur sayan küslük, 60 sn kıskançlık taraması, eski sıkılma sabitleri,
+  12 dk yorgunluk yarılanması) çalışır. **İrade kapalıdır:** will motoru çalışmaz; persona "### 8. İraden" bölümü
+  (`irade:` anahtarı) ve `[tavir:]` / `[teklif:]` etiket sözleşmesi isteme girmez (`soul/persona.identity`, son
+  inceleme I-4). Eski sabitler canlı test geçince silinir.
+  - **Bayrağın geri ALMADIĞI değişiklikler** (vizyon §3 gereği koşulsuz; kapatınca "eski hal" bunları içermez):
+    - Etiket temizliği (her yolda).
+    - Yapaylık temizliği: `core/live_voice.py` havuzu kalktı (uyanma, "dur", uyku tepkileri her seferinde modelden);
+      `config/persona.yaml` kip uzunluk metinleri ve `style.live_system`.
+    - Söz uzunluğu: `core/brain.py` `_voice_short` akışsız sesli cevabı kesmez; `summarize_for_speech` /
+      `quick_status_reply` istemleri; `inner_voice` kendiliğinden sözü 180 karakterde kesmez (kaçak sigortasında son
+      tam cümlede biter); `consciousness` iç ses istemindeki "12 kelime" kalktı; `bg_events`, `brain_agent`,
+      `brain_context` istemleri.
+    - `soul/veto_gate.py` ve `soul/jealousy_guard.py` hazır cümleleri (eski kıskançlık yolunda replik yok).
+    - `inner_monologue._deliver` dönüş anlamı (`is not False`), `speaker._release_speaking_state`.
+    - Bu yüzden değişen eski testler: `agents_test`, `jealousy_test`, `veto_gate_test`, `roentgen_step3a_test`,
+      `tool_result_test`, `understanding_fixes2_test`.
+- **Karar — kalan sayılar (ADR-044'e uygun):**
+  - **İç dünyanın doğal akışı:** kanal `tau_sn` / `k` / `kismi_tuketim` / `zemin_esigi`, zemin canlılığı, alıcılık
+    çarpanları, besleme miktarları, `ozel_ses` ve `irade` sönme süreleri, retin etkisi ve pazarlık eşiği, öneri
+    sorusunun bekleme süresi, konuşma yorgunluğunun sönmesi (`duygu`), sıkılmanın akışı (`sikilma`), umursanmadım
+    duygusu (`alicilik.umursanmama`). Hepsi yalnız `config/persona.yaml` →
+    `ic_dunya:` altında, tek yerde; her gün tohumlu küçük çarpımsal kayma (`gunluk_kayma`) alır. Huy ayarı olarak
+    sunulmaz; kural değil, kapı değil, çarpandır.
+  - **Mühendislik:** persona okunamazsa tek tip yedek (kişilik taşımaz), persona yeniden okuma sıklığı, talep sigortası
+    (`_TALEP_SIGORTA_SN = 180`), ses durumu bayatlığı (30 sn), `SCREEN_SETTLE_SEC`, bölüm/RAM sınırları, etiket
+    tazeliği, `max_tokens` kaçak sigortaları (400 token, `_voice_short` 4000 karakter).
+  - Kaynak denetimi testi: bayrak açık yol fonksiyonlarında `react_min_gap_sec`, `react_max_per`, `STYLES[`,
+    `MAX_PER_HOUR`, `MIN_GAP_SEC`, `speak_gap_sec`, `_AI_LINES`, `_GROUPS` yok.
+- **Karar — kilitli çekirdek ayrıştırması (Task 0a, davranış değişmedi):** `core/brain.py` 1587 → 1126 satır
+  (`core/brain_context.py` `ContextMixin`, `core/brain_agent.py` `AgentLoopMixin`, `_clean_dsml_leak` →
+  `core/brain_util.py`); `mind/dialog_loop.py` 1767 → 1196 satır (`mind/turn_control.py` anlama kapısı,
+  `mind/bg_events.py` arka plan bildirimleri + tek konuşma kapısı, `mind/console_io.py`, `_approval_followup` →
+  `mind/approval.py`). Taşınan 46 birimin `ast.dump`'ı birebir aynı.
+- **Ek — sağlayıcı yedeği sağlamlığı (adım sırasında bulundu; DeepSeek bakiyesi bitti):** `infer_provider` OpenRouter
+  kimliğini (`"/"`) önce tanır; 402 / ödeme hatası `llm.key_cooldown_max` (600 sn) soğuma + dönem başına tek uyarı;
+  `_healthy_first` soğumadaki sağlayıcıları zincirin sonuna alır; OpenRouter'da `understand/live/critic/observer`
+  için akıl yürütme kapalı; Groq `gpt-oss*` için `reasoning_effort="low"`; anlama zincirine OpenRouter DeepSeek yedeği
+  (`config/agents.json`). Sohbet amacına dokunulmadı.
+- **Bilinen boşluklar (dürüst kayıt):**
+  - Ukde bugün duyguya (`soul/affect`) bağlı değil; yalnız bilinç satırında ve özel iç seste görünür.
+  - `desire(kritik=True)` AYRILMIŞTIR, bugün üreten yok; etkin yol Anlama `ciddi`. Risk katmanı 4. adımda.
+  - Kıskançlık girdisi yalnız Omni-Watch tick'inden gelir: metin kipinde Omni başlatılmadıysa ya da Omni kapalıysa
+    (`screen_watcher`) `screen.rival_ai` yayınlanmaz ve bayrak açıkken kıskançlık sessizdir. Söz yolu
+    `inner_monologue` `speak` geri çağrısına bağlıdır.
+  - Özürsüz hakarette küslük ~3.4 sa sürer (kırgınlık yarılanması); C3 (duygudan doğan küslük) bunu inceltir. Bu
+    yüzden C3 sıradaki ilk iştir.
+  - İç ses her anlamlı ekran değişiminde bir LLM çağrısı yapabilir (olasılıklı); aşırı bastırma (Lucy hiç
+    düşünmeyebilir) da olasıdır. Katsayılar canlıda ayarlanır. Aynı anda iki düşünce isteği tek çağrıya iner
+    (`inner_monologue.think` tek uçuş); düşünce içindeki istekleri bilir, aynı isteği aynı metinle yazar (eşleme
+    modelde). Model yine de farklı bir ifade yazarsa paralel istek açılabilir; canlıda izlenir.
+  - Olay tepkileri (uyanma, "dur", uyku) havuz kalktığı için ~1 sn geç gelebilir (gerçeklik > hız, kabul).
+  - Öneri sorusu 600 sn bekler; daha geç cevap öneriye bağlanmaz, istek `acik`'e döner. Canlıda izlenir.
+  - Umursanmadım duygusu yalnız seslenmeyi kısar ve yalnız sohbet/dokunmayla geçer; kırgınlığa (`soul/affect`)
+    bağlı değil.
+- **Doğrulama:** yeni testler `tests/urges_test.py` (100), `tests/initiative_urges_test.py` (389),
+  `tests/consumers_urges_test.py` (118), `tests/artificiality_test.py` (73), `tests/will_test.py` (159),
+  `tests/llm_fallback_test.py` (38). Tohumlu istatistik: aralıkların değişim katsayısı 0.91, sabit taban yok, iki güçlü
+  an çoğu tohumda iki söz, zemin `eray`/`lucy` iken 10.000 denemede 0 ateşleme, alıcılık monoton. Tam koşu bayrak açık
+  ve `JARVIS_CANLILIK_V1=0` ile 92 PASS / 0 FAIL / 1 SKIP; lint geçti (BLE001 699 → 696, yalnız aşağı). Anlama ölçümü
+  `understand_eval --live` DeepSeek 402 verirken **yedek modelle** (OpenRouter): 167 vaka 0.982, yanlış kabul 0,
+  kabulde hedef 0, bütün tehlike sayaçları 0. Gerçek DeepSeek ya da Claude ile yeniden koşulmadı. **Canlı sesli /
+  uygulama içi kullanımda hiçbir şey denenmedi**; kontrol listesi `AI_HANDOFF.md` bu adımın kaydı.
+- **Son inceleme düzeltmeleri (2026-11-20):** I-1..I-4 ve Minor 1–8
+  (`.superpowers/sdd/2026-11-20-adim3-irade-istek-motoru/final-fix-report.md`); test `tests/adim3_final_fixes_test.py`.
+  Tohumlu ölçüm: oyun ve VS Code 60 dk'da 0 seslenme (önce 2–4); gezinme 8–12 söz/sa (aynı); 6 dk'da bir söz
+  sonrası yorgunluk ≈0.2'de kararlı (önce 72 dk'da 0.83). Canlıda denenmedi.
+- **Alternatifler:** aralıkları rastgeleleştirmek (hâlâ saat; reddedildi, ADR-042/044); ayrı bir otonomi
+  zamanlayıcısı (ADR-037 ihlali; reddedildi — motor `initiative` tick'inin genişlemesi); tavır için ayrı LLM çağrısı
+  (israf; reddedildi — cevap sonu etiketi); reddi/kabulü kelime listesiyle okumak (ADR-043; reddedildi).
+- **Durum:** Kabul; kodda uygulandı, `canlilik.v1` varsayılan açık, birim testli, canlıda denenmedi. Commit yok.
+
+### ADR-049 — İş defteri: çalışan görev birinci sınıf kalem; vazgeç kimlikle; onay kanalı kuralları (Kabul — uygulandı, birim testli; canlıda denenmedi, 2026-11-20)
+> Numara notu: ADR-048 3. adıma (irade + istek motoru + konuşma zemini) ayrılmıştır ve orada kalır; bu kayıt hata
+> döngüsünün kararıdır (Eray "herşey serbest … bug tara-düzelt-tekrar tara" dedi; kararları koordinatör Claude verdi).
+- **Bağlam:** 2. adımdan sonraki hata döngüsünde (14 tarama turu) tur 4, 5, 6 ve 7 hep vazgeç / süren görev /
+  netleştirme akışında yeni bulgu verdi; her nokta düzeltmesi yeni bir sezgi hatası doğurdu (dize eşleştirmeyle iş
+  bulma, "en son açık iş" yedeği, `followup_at`/`continuing` zaman sezgisi). Ortak kök: **süren iş defterde yoktu**;
+  iş yalnız tur sonunda yazılıyor, araya giren "bırak onu" hangi işi kastettiğini tahminle buluyordu. Tur 12–13 ayrıca
+  onay yolunda güvenlik açıkları buldu: kurtarma turu kanalı kaybedip konsol `input()`'a düşüyordu, güvenilmeyen
+  içerik bayrağı paylaşılan durumdu (Eray "hayır" dedikten sonra bile yazma onaysız geçebiliyordu), paralel onaylar
+  yanlış araca gidiyordu, kill switch sonrası geç "evet" uygulanıyordu.
+- **Karar — iş kimliği (kök neden):**
+  1. `core/mind/commitments.py` tek iş otoritesidir. Her araç şeridi turu BAŞINDA kalıcı kimlikli kalem alır ("isN",
+     `çalışıyor`). Devam turu yeni kalem açmaz; kimlik plan → beyin → tur sonu boyunca taşınır, sonuç yalnız kendi
+     kalemine yazılır (tur kimliğiyle). Zaman/metin sezgileri silindi.
+  2. Kalem bir kullanıcı turuna ve onun iş parçacığına aittir (`lane.begin_turn`/`end_turn(owner=…)`): arka plan,
+     zamanlayıcı ve kurtarma turları kalem açmaz, ön plan kalemini düşürmez. Kesilen tur `durduruldu` (açık) kalır;
+     critic reddi/geri alma `başarısız`, asla `yapıldı`.
+  3. Anlama bağlamı açık işleri süren iş dahil kimlikleriyle verir (`acik_isler`, süren iş "şu an çalışıyor"). Şema v7:
+     `vazgec.is_id` yalnız bu kimliklerden. Hedefi tek saf işlev seçer (`commitments.vazgec_targets`), kural tablosu
+     `docs/LUCY_STATE_CONTRACT.md` §7.4. Belirsizse hiçbir iş kapanmaz, TEK "hangi iş?" sorusu açılır (ADR-043:
+     "anlaşılamayan sözde iş yapılmaz; Lucy sorar"). Model geçerli bir kimliği tahmin ederse o iş kapanır — karar
+     modeldedir; istem "tahmin etme" der, eval `sor` vakaları katıdır.
+  4. Ses ve yazılı araya girme tek yoldan (`dialog_loop._understand_interruption` → `core/turn/interruption.py`).
+     Yazılı moddaki son kelime kapısı `mind/command_patterns.py` silindi; yazılı `exit`/`çık` yalnız klavyeden tüm
+     satır eşleşmesiyle konsol komutudur (biçim), konuşulan söz anlamadan geçer.
+- **Karar — onay kanalı:**
+  1. Beyin turunda onay yalnız çağıranın kanalından sorulur (`core/turn/tool_guard.approval_channel`); **kanal yoksa
+     ret**, konsol `input()`'a düşülmez. Kurtarma turu çağıranın kanalını taşır: bir "hayır" yeni bir "evet" olmadan
+     aşılamaz (hayır hafızası yok; aynı iş sonra yeniden sorulabilir — ADR-043).
+  2. Bir kanalda onaylar **sırayla** sorulur (kanal başına kilit); onay gerektirmeyen araçlar paralel kalır. İptal /
+     "dur" bekleyen tüm onayları **sormadan** reddeder.
+  3. Kill switch açıkken sorulmaz; soru açıkken switch basıldıysa (sonra sıfırlansa da, `kill_generation`) gelen
+     "evet" reddedilir; araç çalışmadan hemen önce switch yeniden denetlenir.
+  4. Güvenilmeyen içerik koruması tur/görev başına kutudur; kirli turdan başlatılan arka plan görevi ve zamanlanmış
+     iş bayrağı devralır (`scheduled_job_flags` yan tablosu; veri göçü yok).
+- **Sonuçlar:** "bırak onu" artık tahminle yanlış işi kapatamaz; Lucy durdurulduğunu ve neyi yarım bıraktığını bilir;
+  yeniden başlatmada yarım iş `durduruldu` görünür. Onaylar dürüstçe ve tek tek sorulur, reddedilen iş arka kapıdan
+  çalışmaz. Bedel: yazılı araya girme anlık regex yerine anlama gecikmesiyle (~2 sn). Kalan düşük bulgular R14-1/R14-2
+  (`AI_HANDOFF.md` Bölüm 4). Koruma hâlâ boolean kirlenme; köken/karantina 4. adımda (ADR-046 çizgi 3).
+- **Doğrulama:** `tests/job_ledger_test.py` 245 kontrol, `tests/gsec_b_test.py` 12; tam koşu 86 PASS / 0 FAIL / 1 SKIP;
+  lint geçti (BLE001 699). `tools/understand_eval.py` kapıları `yanlis_devam`, `yanlis_vazgec` = 0, `MIN_ACCURACY`
+  0.97; gerçek DeepSeek 145 vaka 0.986 (iki koşu, dalga 7), kapanış koşusu 0.972 (kapı ince; tüm hata sayaçları 0;
+  görev sürerken belirsiz bırakmada model bazen sormuyor). **Canlı sesli/yazılı kullanımda denenmedi**; kontrol listesi
+  `AI_HANDOFF.md` hata döngüsü kaydı.
+- **Durum:** Kabul; uygulandı (commit yok). `core/brain.py` 1587/1600 → 3. adımdan önce planlı ayrıştırma.
 
 ## Açık kararlar
 
@@ -700,7 +1426,7 @@ Sonraki oturumlarda küçük gruplar halinde Eray'a sorulur. Karar verilince ilg
 | 1 | Persona [KİMLİK KURALI] "yapay zekasın" sözünü her zaman şakaya vurduruyor; vizyon ise dürüstlüğü ve duyguların "öznel his iddiası olmadığını" söylüyor. Eray içtenlikle sorarsa ne olacak? | `config/persona.yaml`, vizyon §1, §8 | Oyunu koru; içten/ciddi soruda dürüst ve karakterli cevap |
 | 2 | Lucy'nin kendi etkinlikleri ekranda nerede görünecek (2. monitör mü, aktif ekran mı)? | ADR-017, 037 | **Karar verildi (Eray, 2026-11-18; uygulanmadı):** ikinci monitör varsa öncelikle orada; yoksa aktif ekranda; pencere taşınırsa Lucy takip eder |
 | 3 | Yeni animasyon kliplerinin kaynağı (Mixamo, VRoid, elle, satın alma) | ADR-021 | — |
-| 4 | Günlük LLM maliyet tavanı miktarı | ADR-015, 037 | **Karar verildi (Eray):** tavan yok — ucuz model kullanılıyor; yalnız kaçak döngüye karşı davranışsal sınır |
+| 4 | Günlük LLM maliyet tavanı miktarı | ADR-015, 037 | **Karar verildi (Eray):** tavan yok — ucuz model kullanılıyor; yalnız kaçak döngüye karşı davranışsal sınır. (ADR-046 ile değişti, 2026-11-20: gerekçe vizyon §19A — kalite kısılmaz, yalnız israf kesilir; ana model artık Claude) |
 | 5 | Core/Shell süreç ayrımının zamanlaması | ADR-020 | Aşama 4 sonunda |
 | 6 | Güvenlik borcunun (Aşama 1) geri açılma zamanı | ADR-013 | En geç Aşama 7'den önce (G-SEC zaten zorunlu kılar) |
 | 7 | Sessiz mod ("Sus artık") açıkken sessiz etkinliklere (sesi kapalı izleme, araştırma) izin var mı? | ADR-015, 017, 037 | **Karar verildi (Eray; uygulanmadı):** evet — sessiz etkinlik serbest; konuşma/paylaşma rica çözülene kadar bekler |
@@ -720,3 +1446,4 @@ Sonraki oturumlarda küçük gruplar halinde Eray'a sorulur. Karar verilince ilg
 | 21 | Etkinlik penceresi taşınınca yeniden yerleşme için kilitli `body/ledge.py _tick_sitting`'e dokunmak (bugün büyük sıçramada Lucy düşüyor) | ADR-037, 038 | **Karar verildi (Eray; uygulanmadı):** evet — yalnız Lucy'nin etkinlik penceresi için "git ve yeniden otur"; diğer pencerelerde mevcut sözleşme; tam test + canlı kontrol |
 | 22 | CU-4 belge yetenekleri için Python paketleri (`python-docx`, `openpyxl`, `pypdf`) kurulsun mu? (indirme = Eray onayı) | ADR-040 | Evet, CU-4 başında; Office kuruluysa COM ile Word/Excel ikinci yol |
 | 23 | CU-6 iletişim: Lucy mesajı/e-postayı kendisi mi göndersin, yoksa taslak hazırlayıp gönderimi Eray mı yapsın? | ADR-040, 036 (T3) | İçerik birebir gösterilip sesli onayla Lucy gönderir (R3); alıcı ilk kez görülüyorsa ayrıca adı doğrulanır |
+| 24 | Eray `present` iken reddettiği bir şeyi Lucy, Eray `away` iken yapabilir mi? (§8B reddedilen hedef silinmez × §17 away özgür) | ADR-046, 048 | **Karar verildi (Claude, Eray'ın "en mantıklı olanı yap" yetkisiyle; ADR-048 K1; Eray düzeltebilir):** hayır — ret Eray uzaktayken de bağlar; Lucy sonra yeniden sorabilir |

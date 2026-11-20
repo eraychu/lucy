@@ -42,6 +42,14 @@ def test_activity_classify() -> None:
 
 
 def test_initiative_rules() -> None:
+    # Eski puan yolu (canlilik.v1 kapalı). Bayrak açık yol: tests/initiative_urges_test.py.
+    import os
+
+    with patch.dict(os.environ, {"JARVIS_CANLILIK_V1": "0"}):
+        _initiative_rules_legacy()
+
+
+def _initiative_rules_legacy() -> None:
     from core.mind import initiative as I
 
     I.reset_for_tests()
@@ -56,8 +64,9 @@ def test_initiative_rules() -> None:
         check("izlerken + rica: yerinde kıpırdanma olabilir", ok, why)
         ok, why = I.allows_motion("roam", _ctx("izliyor"))
         check("izlerken: ekranda gezinme yok", not ok, why)
-        check("rica: etkinlik değişince büyük ölçüde çözülür",
-              I.restraint_level("boşta") < I.restraint_level("izliyor") * 0.5)
+        before = I.restraint_level("izliyor")
+        check("rica (ADR-044): Eray uzaklaşınca sürer, başka işe geçince biter (sönme süresi yok)",
+              before > 0.5 and I.restraint_level("boşta") == before and I.restraint_level("odaklı_iş") == 0.0)
         I.release("test")
         check("konuşsana: rica anında kalkar", I.restraint_level("izliyor") == 0.0)
         ok, why = I.allows_speech("callout", _ctx("boşta"))
@@ -160,7 +169,11 @@ def test_window_seat() -> None:
     from core import lucy_presence
     from soul import self_control
     check("ses: 'pencereye otur' eylemi", (lucy_presence.dispatch_action("pencereye otur") or {}).get("id") == "sit_on_window")
-    check("kural yorumlayıcı 'pencereye otur'u yere oturmaya çevirmez", self_control.interpret("pencereye otur") is None)
+    # ADR-043: kural kalıbı yok; "pencereye otur"un duruş kuralı DEĞİL hedef olduğunu Anlama anlar → ölçüm derleminde.
+    from tools import understand_cases as UC
+    check("kural kalıbı yok; 'pencereye otur' anlama ölçümünde 'değişiklik değil' olarak sınanır",
+          not hasattr(self_control, "interpret")
+          and any(c["soz"] == "pencerenin üstüne otur" and c["degisiklik"] == [] for c in UC.CASES))
 
 
 def test_stale_landing_timer() -> None:

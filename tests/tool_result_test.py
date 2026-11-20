@@ -45,12 +45,14 @@ def test_classify():
 
 
 def test_consumers():
-    from core import fast_reflex as F
+    # Hızlı yol (eskiden ölü core/fast_reflex; şimdi Anlama → core/understanding/turn.run_quick): açma hatası başarı
+    # sayılmaz.
+    from core.understanding import schema as S, turn as U
 
-    with patch.object(F, "open_target", lambda alias: "AÇMA HATASI: yok"), \
-            patch.object(F, "generate_live_reaction", lambda *a, **k: "açtım"):
-        r = F.try_fast_reflex("not defterini aç") if hasattr(F, "try_fast_reflex") else None
-    check(not (r and r.get("handled") and "açtım" in str(r.get("answer"))), f"açma hatası 'açtım' denmez: {r}")
+    with patch("tools.local.open_target", lambda alias: "AÇMA HATASI: yok"):
+        r = U.run_quick(S.Anlam(kime="lucy", anlam="not defterini aç", guven=0.9,
+                                hizli_eylem=(S.HizliEylem(ad="uygulama_ac", nesne="not defteri"),)))
+    check(r and r[0]["ok"] is False, f"açma hatası 'açtım' sayılmaz: {r}")
     from core import task_planner as P
 
     calls = []
@@ -68,7 +70,8 @@ def test_consumers():
         T.note_finished("bg-1", "write_file", "DOSYA YAZMA HATASI: x")
     check(events and events[0][0] == "tool_finished" and events[0][1]["ok"] is False
           and events[0][1]["status"] == "error", f"arka plan olayı: {events}")
-    src = (ROOT / "core" / "brain.py").read_text(encoding="utf-8")
+    src = "".join((ROOT / "core" / f).read_text(encoding="utf-8")   # Task 0: arka plan ajanı brain_agent'ta
+                  for f in ("brain.py", "brain_agent.py", "brain_context.py"))
     check('txt.startswith("HATA")' not in src and "_tool_result.note_finished" in src, "beyin tek sınıflandırıcıyı kullanır")
 
 

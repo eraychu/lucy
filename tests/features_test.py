@@ -89,6 +89,10 @@ def test_mood():
 
     old_path = mood.MOOD_PATH
     mood.MOOD_PATH = Path(_t.mkdtemp(prefix="mood_test_")) / "mood.json"
+    # Küslüğün cevap sayısıyla ("tur tur") azalması eski yoldur (canlilik.v1 kapalı; ADR-044 açık yolda kalktı —
+    # tests/initiative_urges_test.py).
+    old_flag = _os.environ.get("JARVIS_CANLILIK_V1")
+    _os.environ["JARVIS_CANLILIK_V1"] = "0"
     try:
         mood.reset()
         check("mood: başlangıç nötr", mood.label() == "neutral")
@@ -118,6 +122,10 @@ def test_mood():
         check("mood: sabır azalınca huysuzlaşıyor", mood.label() in ("annoyed", "angry", "sulk"))
     finally:
         mood.MOOD_PATH = old_path
+        if old_flag is None:
+            _os.environ.pop("JARVIS_CANLILIK_V1", None)
+        else:
+            _os.environ["JARVIS_CANLILIK_V1"] = old_flag
         # Üretim dosyasına dokunmadan belleği sıfırla.
         mood._STATE = None
         mood._STATE_PATH = None

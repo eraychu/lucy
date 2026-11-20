@@ -27,27 +27,52 @@ DEFAULT_MODEL = {
     "gemini": GEMINI_CHAT_MODEL,
     "groq": GROQ_CHAT_MODEL,
     "openrouter": OPENROUTER_CHAT_MODEL,
-    "anthropic": os.getenv("ANTHROPIC_MODEL", "claude-3-5-haiku-latest"),
+    "anthropic": os.getenv("ANTHROPIC_MODEL", "claude-sonnet-5-5"),
     "vision": OPENROUTER_VISION_MODEL,
 }
+
+# Claude beyni (Adım 2, ADR-046/047): rol tabanlı model. Sonnet 5.5 = sohbet/anlama/canlı/görme/özet;
+# Opus 5.5 = plan/görev/öz-eleştiri/öğrenme/kurtarma. Zincirlerin başında durur ama `llm.brain = "deepseek"`
+# (varsayılan) iken ağ geçidi `build_chain` anthropic çiftlerini çıkarır: bugünkü sıra aynen kalır.
+CLAUDE_SONNET = "claude-sonnet-5-5"
+CLAUDE_OPUS = "claude-opus-5-5"
+_SONNET = ("anthropic", CLAUDE_SONNET)
+_OPUS = ("anthropic", CLAUDE_OPUS)
 
 # Görev türü -> [(sağlayıcı, model|None), ...]
 _DEFAULTS = {
     # Ana sohbet/araç döngüsü: DeepSeek birincil (mevcut davranış), diğerleri yedek.
     # OpenRouter ikinci: DeepSeek çökerse farklı altyapı devralır (gerçek yedeklilik).
-    "chat": [("deepseek", None), ("openrouter", None), ("gemini", None), ("groq", None)],
+    "chat": [_SONNET, ("deepseek", None), ("openrouter", None), ("gemini", None), ("groq", None)],
     # Niyet sınıflandırma zaten hızlı sağlayıcılarla çalışıyor.
-    "router": [("groq", None), ("gemini", None)],
+    "router": [_SONNET, ("groq", None), ("gemini", None)],
     # Denetçi, işçiden farklı aile: Gemini -> OpenRouter (Llama) -> Groq -> DeepSeek.
-    "critic": [("gemini", None), ("openrouter", OPENROUTER_REVIEW_MODEL), ("groq", None), ("deepseek", None)],
+    "critic": [_OPUS, ("gemini", None), ("openrouter", OPENROUTER_REVIEW_MODEL), ("groq", None), ("deepseek", None)],
     # Gözlemci yalnızca anomali şüphesinde çağrılır: en ucuz/hızlı sağlayıcı.
-    "observer": [("groq", None), ("gemini", None)],
-    "planner": [("deepseek", None), ("openrouter", None), ("gemini", None)],
-    "summarize": [("deepseek", None), ("openrouter", None)],
-    "learn": [("deepseek", None), ("openrouter", None)],
+    "observer": [_SONNET, ("groq", None), ("gemini", None)],
+    "planner": [_OPUS, ("deepseek", None), ("openrouter", None), ("gemini", None)],
+    "summarize": [_SONNET, ("deepseek", None), ("openrouter", None)],
+    "learn": [_OPUS, ("deepseek", None), ("openrouter", None)],
     # Canlı kısa tepkiler: en hızlı model (OpenRouter son yedek, gecikme eklemesin).
-    "live": [("deepseek", "deepseek-chat"), ("groq", None), ("openrouter", OPENROUTER_REVIEW_MODEL)],
-    "recovery": [("deepseek", None), ("openrouter", None), ("gemini", None)],
+    "live": [_SONNET, ("deepseek", "deepseek-chat"), ("groq", None), ("openrouter", OPENROUTER_REVIEW_MODEL)],
+    # Anlama (ADR-043): Eray'ın sözü + bağlam → yapısal anlam. Onayın kanıtı buradan çıktığı için zayıf/küçük modele
+    # DÜŞMEZ; model A1b ölçümüyle seçilir (Claude dahil) — burada yalnız varsayılan zincir.
+    "understand": [_SONNET, ("deepseek", None), ("openrouter", None), ("groq", None)],
+    "recovery": [_OPUS, ("deepseek", None), ("openrouter", None), ("gemini", None)],
+    # Ekrana bakma (görme): yalnız Claude denemesi. Yedek (görebilen OpenRouter modeli, hızlı/ağır seçimiyle)
+    # tools/vision.py `_send_vision_request` bugünkü yolunda; geçit içinde ağır modele düşüp onu atlamasın.
+    "vision": [_SONNET],
+}
+
+# Rol profilleri (spec tablosu; config/agents.json → anthropic_profiles önceliklidir). Opus 5.5'te düşünme
+# kapatılamaz: her zaman `adaptive`. Sonnet'te `between_tools` gecikme içindir, maliyet için değil (§19).
+_LOW_LATENCY = {"model": CLAUDE_SONNET, "thinking": {"type": "between_tools"}, "effort": "low"}
+_CONVERSE = {"model": CLAUDE_SONNET, "thinking": {"type": "between_tools"}, "effort": "medium"}
+_DEEP = {"model": CLAUDE_OPUS, "thinking": {"type": "adaptive"}, "effort": "high"}
+_ANTHROPIC_PROFILES: dict[str, dict] = {
+    **{p: _LOW_LATENCY for p in ("understand", "live", "router", "observer")},
+    **{p: _CONVERSE for p in ("chat", "summarize", "vision")},
+    **{p: _DEEP for p in ("planner", "mission_planner", "mission_worker", "critic", "learn", "recovery")},
 }
 
 _cache = {"path": None, "data": None}
@@ -102,17 +127,35 @@ def infer_provider(model: str | None) -> str | None:
     if not model:
         return None
     low = model.lower()
+    # "sağlayıcı/model" biçimi OpenRouter kimliğidir ve önce bakılır: "deepseek/deepseek-v4.1-flash-1017" DeepSeek
+    # API'sine gidiyordu (P0 2026-11-20: bakiye bitince açık OpenRouter isteği de 402 alıyordu).
+    if "/" in low:
+        return "openrouter"
     if low.startswith("deepseek"):
         return "deepseek"
     if low.startswith("gemini"):
         return "gemini"
-    if "/" in low:
-        return "openrouter"
     if low.startswith(("llama", "mixtral", "gemma", "qwen-2.5", "whisper")):
         return "groq"
     if low.startswith("claude"):
         return "anthropic"
     return None
+
+
+def anthropic_profile(purpose: str) -> dict:
+    """Amaç → Claude rol profili `{"model", "thinking": {"type": ...}, "effort"}` (kopya).
+
+    Öncelik: `config/agents.json` → `anthropic_profiles[amaç]` (kod tablosunun üstüne yazılır), yoksa koddaki tablo.
+    Bilinmeyen amaç `chat` profilini alır. API'ye gidecek son biçimi (Opus'ta adaptive zorunluluğu, block_binding)
+    bağdaştırıcının `profile_for`'u kurar.
+    """
+    base = _ANTHROPIC_PROFILES.get(purpose) or _ANTHROPIC_PROFILES["chat"]
+    prof = json.loads(json.dumps(base))
+    table = _load_config().get("anthropic_profiles")
+    user = table.get(purpose) if isinstance(table, dict) else None
+    if isinstance(user, dict):
+        prof.update({k: json.loads(json.dumps(v)) for k, v in user.items() if v is not None})
+    return prof
 
 
 def agent_settings(name: str) -> dict:
@@ -166,6 +209,8 @@ _PRICING = {
     "meta-llama/llama-3.3-70b-instruct": (0.71, 0.71, 0.71),
     "z-ai/glm-5.2": (0.007, 6.8, 0.007),
     "openrouter:openai/gpt-oss-120b": (0.15, 0.6, 0.15),
+    "claude-sonnet-5-5": (2.0, 10.0, 0.10),
+    "claude-opus-5-5": (4.0, 20.0, 0.20),
 }
 
 

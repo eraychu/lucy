@@ -136,6 +136,17 @@ BUILTIN_TOOL_DEFINITIONS = [
     {
         "type": "function",
         "function": {
+            "name": "forget_all_memory",
+            "description": "Lucy'nin belleğini KALICI olarak siler: konuşma geçmişi, özetler, pano geçmişi, bilgi grafiği. "
+                           "Hatırlatmalar, rutinler ve ayarlar kalır. GERİ ALINAMAZ; her zaman Eray'ın onayıyla çalışır. "
+                           "Yalnız Eray belleğinin tamamen silinmesini açıkça isterse kullan (tek bir şeyi unutmak için "
+                           "DEĞİL). Sonuçtaki silinen kayıt sayısını dürüstçe söyle.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "close_app",
             "description": "Bir uygulamayı ya da pencereyi (Opera, Chrome, Spotify, Not Defteri, oyun vb.) NAZİKÇE kapatır ve "
                            "gerçekten kapandığını doğrular. Pencere/uygulama kapatmak için HER ZAMAN bunu kullan; "
@@ -431,8 +442,51 @@ EXTRA_AUTONOMOUS_DEFS = [
     {
         "type": "function",
         "function": {
+            "name": "youtube_find",
+            "description": (
+                "YouTube'da video ADAYLARINI üst bilgiyle getirir (kanal, süre, izlenme, yükleme tarihi, canlı yayın kaydı "
+                "mı, bugünün tarihi). SEÇMEZ: Eray'ın isteğini anlayıp uygun olanı SEN seçersin — kanal gerçekten o kişi mi "
+                "(klip/tepki kanalı değil), tür (oynanış/fragman/tepki), güncellik ('bugün çıkan', 'yeni'). İsim yanlış "
+                "duyulmuş olabilir (ör. 'Elrenin' → Elraenn); kanalı doğru adla ara. Seçtiğini browser_tab ile aç."),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "sorgu": {"type": "string", "description": "Arama metni (ör: 'GTA 6 oynanış')."},
+                    "kanal": {"type": "string", "description": "Biliniyorsa kanal/kişi adı, doğru yazımla (ör: 'Elraenn')."},
+                    "siralama": {"type": "string", "enum": ["yeni", "alaka"],
+                                 "description": "'yeni' = yükleme tarihine göre (güncel istekler için), 'alaka' = genel."},
+                },
+                "required": ["sorgu"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "browser_tab",
+            "description": (
+                "Lucy'nin açtığı tarayıcı sekmelerini yönetir (onaysız, doğrulamalı). eylem='ac': URL'yi açar — Eray önceki "
+                "videonun/sayfanın YERİNE istiyorsa nerede='ayni' (sekmeler birikmez), ayrı istiyorsa 'yeni'. "
+                "eylem='kapat': Lucy'nin açtığı son sekmeyi kapatır (yalnız o sekme aktifse; başkasının sekmesine dokunmaz). "
+                "eylem='durum': açtığın sekmeler. Bir sekmeyi/videoyu kapatmak için close_app (tüm tarayıcıyı kapatır) ya da "
+                "PowerShell tıklaması KULLANMA; bunu kullan."),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "eylem": {"type": "string", "enum": ["ac", "kapat", "durum"]},
+                    "url": {"type": "string", "description": "eylem='ac' için adres."},
+                    "baslik": {"type": "string", "description": "Açılan sayfanın beklenen başlığı (doğrulama için; YouTube adayındaki başlık)."},
+                    "nerede": {"type": "string", "enum": ["ayni", "yeni"], "description": "eylem='ac' için: önceki sekmenin yerine mi, yeni sekme mi."},
+                },
+                "required": ["eylem"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "open_youtube_latest",
-            "description": "Bir YouTube kanalının (veya arama sözcüğünün) EN SON videosunu yt-dlp ile bulur ve varsayılan tarayıcıda açar. 'Kanalın son videosunu aç' isteklerinde UI tıklama/gezinme yerine BUNU kullan: tek adımda sonuç verir.",
+            "description": "ESKİ: ilk sonucu körlemesine açar (yanlış kanalı/eski videoyu açabilir). Bunun yerine youtube_find ile adaylara bak, uygun olanı seç ve browser_tab ile aç.",
             "parameters": {
                 "type": "object",
                 "properties": {

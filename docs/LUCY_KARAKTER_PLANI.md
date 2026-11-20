@@ -37,13 +37,14 @@ Persona metni (`config/persona.yaml`) yeniden yazılır. Özü:
 - **Gerçek onarım aşaması:** `soul/repair_loop.stage_for` aşaması isteme girer: "şu an nazlı aşamadasın". Bu cümle değil, durum bildirimi.
 - **Küslük anında sıfırlanmaz:**
   - `mood._analyze`'da tek bir sevgi sözcüğü küslüğü bitirmez.
-  - Samimi özür küslüğü bir tur kısaltır; güçlü özür (kalite ≥ 0.6) ve düşük öfke birlikte gerekirse bitirir.
-  - Aynı tür kırılma 24 saat içinde tekrarlanırsa küslük daha uzun sürer.
+  - Küslük tur sayısıyla değil, açık kırgınlıktan hissedilir (ADR-044): özrün etkisi samimiyetiyle orantılıdır,
+    kırgınlık onarıldıkça ve zaman geçtikçe yumuşar.
+  - Aynı tür kırılma yakın zamanda tekrarlanırsa kırgınlık derinleşir ve daha zor geçer.
 - **Konuşma çeşitliliği (durum bildirimi, kalıp değil):** Bilinç bloğuna Lucy'nin *kendi* son cümlelerinden hesaplanan bir satır girer:
   - "Son 4 cevabının 3'ü soruyla bitti."
   - "Şu açılışları üst üste kullandın: Tamam, Hıh."
   - "Bu turda soru sormak zorunda değilsin; susmak da cevap."
-- **Ölçüm:** soru oranı 0.49'dan 0.30'un altına inmeli; en sık açılış payı 0.135'ten 0.08'in altına.
+- **Gözlem (sınır değil, ADR-044):** soru oranı ve en sık açılış payı izlenir (2026-11-18: 0.49 ve 0.135). Düşmesi beklenir; Lucy'ye kota olarak konmaz.
 
 ### 2.2 Takılma izni ve Eray'ı okuma (ADIM 1 içinde)
 - Her tur bir **takılma izni** hesaplanır ve gerekçesiyle bilinç bloğuna yazılır: **açık / ölçülü / kapalı**.
@@ -69,10 +70,11 @@ Persona metni (`config/persona.yaml`) yeniden yazılır. Özü:
   - **Ortak şaka:** aynı öz ikinci kez (farklı bağlamda) gülmeye yol açarsa.
   - Benzerlik embedding + anahtar kelimelerle bulunur. LLM bir kerelik kısa bir ad verir: "döner/yol karışıklığı", "Lücci".
 - **Kullanım (geri çağırma):**
-  - Bilinç bloğuna yalnız ilgili bağlamda ve seyrek girer: aynı şaka en fazla 2 günde bir, günde en fazla 2 şaka.
+  - Bilinç bloğuna yalnız ilgili bağlamda girer; aynı şakayı ne sıklıkla anacağına Lucy karar verir. Şakanın
+    yakın zamanda anıldığı ve Eray'ın son tepkisi durum olarak bildirilir (kota yok, ADR-044).
   - Form: "Aranızdaki şaka: … (son kez 3 gün önce güldü)."
   - Lucy kullanıp kullanmamaya kendi karar verir.
-- **Sönme:** geri çağrıldığında Eray gülmezse güç düşer; 3 sessiz denemede emekli olur. Zorlama yok.
+- **Sönme:** geri çağrıldığında Eray gülmezse güç düşer; Lucy tutmadığını görünce bırakır (sayaç yok). Zorlama yok.
 - **Eray'ın kalıpları:** Eray'ın tekrar eden hitapları ve yanlış telaffuzları ("Lücci", "kızım") da aday olur. Ama ancak bunlarla gülüştülerse şakaya dönüşür.
 
 ### 2.5 İlişki ve ortak anılar (ADIM 4)
@@ -80,7 +82,7 @@ Persona metni (`config/persona.yaml`) yeniden yazılır. Özü:
 - **`soul/relationship.py`:** bağ, güven, özlem, açık kırgınlıklar (neden, şiddet, tekrar sayısı).
   - **İlk dilim yapıldı (2026-11-18, ADR-031):** açık kırgınlıklar (neden, şiddet, onarım, tekrar) ve dönüşte özlem/
     habersiz yokluk sitemi `soul/affect/` içinde, `data/mood.json`'da. Bellek cephesi (Aşama 6) kurulunca buraya taşınır.
-- **Kendiliğinden anma:** günde 1–2, ilgiliyse. `memory/sessions.py:125` "sorulmadıkça anma" yasağı bu kontrollü hakla değişir.
+- **Kendiliğinden anma:** ilgili olduğunda ve Lucy istediğinde (kota yok, ADR-044). `memory/sessions.py:125` "sorulmadıkça anma" yasağı bu kontrollü hakla değişir.
 - **Özlem:** uzun aradan sonra açılışta, gerçek ayrılık süresiyle orantılı karşılama. Kalıp yok; durum bildirimi.
 
 ### 2.6 Özel iç dünya (ADIM 5)
@@ -99,7 +101,7 @@ Persona metni (`config/persona.yaml`) yeniden yazılır. Özü:
 
 | Adım | İş | Kabul |
 |:--|:--|:--|
-| 1 | Karakter çekirdeği, kademeli kırgınlık, konuşma çeşitliliği, takılma izni | Testler; canlıda soru oranı < 0.30, anında affetme yok |
+| 1 | Karakter çekirdeği, kademeli kırgınlık, konuşma çeşitliliği, takılma izni | Testler; canlıda soru oranı belirgin düşer (gözlem), anında affetme yok |
 | 2 | Gerçek gülme algısı (YAMNet) — **indirme izni gerekir** | Gerçek kayıtlarda yanlış pozitif < %5 |
 | 3 | Şaka defteri + kendiliğinden ortak şakalar | Gülme → aday → ikinci gülme → ortak; zorlama yok |
 | 4 | Ortak anılar + ilişki + özlem | Eval: ilgili anı kullanımı |

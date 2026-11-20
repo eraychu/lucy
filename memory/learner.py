@@ -5,10 +5,10 @@ import re
 from openai import OpenAI
 
 from config.settings import (
-    DEEPSEEK_API_KEY,
     DEEPSEEK_BASE_URL,
     DEEPSEEK_FAST_MODEL,
 )
+from core import llm_gateway
 
 from memory.embeddings import sync_missing_embeddings
 from memory.knowledge import (
@@ -258,10 +258,9 @@ def learn_from_message(
         }
 
     if client is None:
-        if not DEEPSEEK_API_KEY:
-            raise RuntimeError("DeepSeek API anahtarı bulunamadı.")
-        from core.llm_gateway import make_client
-        client = make_client("learn")
+        if not llm_gateway.any_keys():   # etkin beyin için kullanılabilir herhangi bir LLM anahtarı yeter
+            raise RuntimeError("Bellek öğrenimi için kullanılabilir LLM API anahtarı bulunamadı.")
+        client = llm_gateway.make_client("learn")
 
     existing_map, existing_types, existing_text = _load_existing_entities()
     user_payload = _format_learning_input(
@@ -271,7 +270,9 @@ def learn_from_message(
     )
 
     response = client.chat.completions.create(
-        model=DEEPSEEK_FAST_MODEL,
+        # DeepSeek beyninde bugünkü hızlı model; Claude beyninde "learn" rol zinciri seçer (Opus; açık model
+        # verilirse geçit onu zincirin başına koyuyordu).
+        model=DEEPSEEK_FAST_MODEL if llm_gateway.brain() == "deepseek" else None,
         messages=[
             {"role": "system", "content": LEARNING_PROMPT},
             {"role": "user", "content": user_payload},

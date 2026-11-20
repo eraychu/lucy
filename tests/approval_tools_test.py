@@ -26,19 +26,23 @@ def check(cond, msg):
 def test_parser():
     from mind import approval as A
 
-    for yes in ("Evet.", "Onaylıyorum.", "onayla", "tamam yap", "olur", "devam", "kabul ediyorum", "evet onaylıyorum"):
-        check(A.parse(yes), f"onay: {yes!r}")
-    for no in ("Yapma.", "devam etme", "hayır", "iptal", "dur", "onaylamıyorum", "istemiyorum", "vazgeç",
-               "evet ama yapma", "tamam hayır", "", "hmm", "ne?", "bilmiyorum"):
-        check(not A.parse(no), f"ret/belirsiz: {no!r}")
+    # ADR-043 (2026-11-19): kelime ayrıştırıcısı kaldırıldı ("Ne için lazım onay?" onay sayılıyordu). Buradaki eski
+    # onay/ret cümleleri anlama ölçüm derlemine taşındı (`tools/understand_cases.py`, gerçek modelle `--live`);
+    # akışın güvenlik tabanı `tests/approval_converse_test.py`'de.
+    check(not hasattr(A, "parse"), "kelime ayrıştırıcısı yok")
+    from tools import understand_cases as UC
+    olds = {c["soz"] for c in UC.CASES}
+    for s in ("Evet.", "Onaylıyorum.", "Yapma.", "devam etme", "evet ama yapma", "ne?", "bilmiyorum"):
+        check(s in olds, f"eski onay cümlesi ölçüm derleminde: {s!r}")
     q = A.question("run_powershell", {"command": "Remove-Item C:/x.txt"})
     # Canlı test 3b: soru ham komutu/tam yolu okuyordu ("saçma şeyler"). Araç İNSAN dilinde + etki + hedefin adı.
     check("PowerShell" in q and "KALICI" in q and "x.txt" in q, f"soru araç + etki + hedef: {q}")
     check("Remove-Item" not in q and "run_powershell" not in q and "C:/" not in q, f"ham komut/yol okunmaz: {q}")
-    src = (ROOT / "mind" / "dialog_loop.py").read_text(encoding="utf-8")
+    src = "".join((ROOT / "mind" / f).read_text(encoding="utf-8")   # Task 0: döngü + ayrıştırılan yardımcıları
+                  for f in ("dialog_loop.py", "turn_control.py", "bg_events.py", "console_io.py"))
     check('("evet", "onayla", "tamam", "olur", "yap", "devam")' not in src
           and '("evet", "onayla", "tamam", "olur", "yap")' not in src, "eski alt dize ayrıştırıcı kalmadı")
-    check(src.count("approval.parse(") >= 2, "sesli ve arka plan onayı aynı ayrıştırıcı")
+    check(src.count("approval.converse(") >= 2, "sesli ve arka plan onayı aynı konuşmadan geçer")
 
 
 def test_policy():
@@ -56,7 +60,8 @@ def test_policy():
     a = tool_policy.advice("Operayı kapatır mısın")
     check(a["rule"] == "close_app" and "close_app" in a["tools"], f"kapatma isteği → close_app: {a}")
     check(tool_policy.advice("şu sekmeyi kapat")["rule"] != "close_app", "sekme kapatma tüm tarayıcıyı kapatmaz")
-    check(len(tool_policy.ALWAYS) <= 11, "çekirdek liste şişmedi")
+    # A2 (ADR-043, 2026-11-19): youtube_find + browser_tab bilinçli eklendi (kelime kuralından bağımsız sunulmalı).
+    check(len(tool_policy.ALWAYS) <= 13, "çekirdek liste şişmedi")
 
 
 def test_tasks_timeout():

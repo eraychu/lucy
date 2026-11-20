@@ -127,7 +127,8 @@ def test_awaiting_answer() -> None:
 
 
 def test_no_literal_templates() -> None:
-    brain = (ROOT / "core/brain.py").read_text(encoding="utf-8")
+    brain = "".join((ROOT / p).read_text(encoding="utf-8")   # Task 0: istem metni brain_context'te
+                    for p in ("core/brain.py", "core/brain_context.py", "core/brain_agent.py"))
     persona = (ROOT / "config/persona.yaml").read_text(encoding="utf-8")
     sc = (ROOT / "soul/self_control.py").read_text(encoding="utf-8")
     mood = (ROOT / "soul/mood.py").read_text(encoding="utf-8")

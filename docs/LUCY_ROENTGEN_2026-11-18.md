@@ -171,7 +171,7 @@ Plan onaylanınca (kod değiştirmeden) `AI_HANDOFF.md` güncellenir:
 - Bölüm 2'ye yeni alt başlık: "Claude oturumu — Derin röntgen raporu" — kanıtlı en kritik bulgular (7 duygu deposu, "kapat"=hakaret, `recent_lines[:10]` hatası, etiket regex 24 kr, akışta `on_lucy_reply` yok, 5 sessiz yutulma noktası, seri router, LLM `[anim]`=rule, `_sit_on_ledge` gate'i yok sayıyor, test logları üretim loguna yazıyor).
 - Bölüm 3 "Sıradaki iş" → bu raporun Adım 0-7 yol haritası (Adım 0 + Adım 1 sıradaki).
 - Bölüm 4 bilinen hatalar → `behavior.poke is not a function`, `_maybe_roam` yok, `walk_dir='zipla'`, `[Arka plan özeti]`/DSML sızıntısı.
-- Tam raporun yeri: `C:\Users\Eraychu\.claude\plans\pasted-content-id-d386-sunny-meerkat.md` (gerekirse `docs/LUCY_ROENTGEN_2026-11-18.md` olarak repoya kopyalanır ki Kilo da okuyabilsin).
+- Tam raporun yeri: `C:\Users\Eraychu\.claude\plans\pasted-content-id-d386-sunny-meerkat.md` (gerekirse `docs/LUCY_ROENTGEN_2026-11-18.md` olarak repoya kopyalanır).
 - Commit atılmaz (kullanıcı istemedikçe).
 
 ## Doğrulama (rapor için)

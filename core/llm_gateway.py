@@ -21,6 +21,7 @@ from core.jarvis_log import swallowed as _swallowed
 import os
 import threading
 import time
+from collections import deque
 
 from openai import OpenAI
 
@@ -40,7 +41,8 @@ DEFAULT_TIMEOUT = _config.get("llm.timeout")
 # Amaç başına zaman aşımı (çağıran açıkça vermediyse). Eskiden her şey 60 sn bekliyordu:
 # asılı bir DeepSeek çağrısı yedeğe geçişi bir dakika geciktiriyordu.
 PURPOSE_TIMEOUT = {"chat": 40.0, "router": 6.0, "live": 12.0, "observer": 15.0, "critic": 20.0,
-                   "summarize": 30.0, "learn": 30.0, "planner": 30.0, "recovery": 40.0}
+                   "summarize": 30.0, "learn": 30.0, "planner": 30.0, "recovery": 40.0,
+                   "understand": 8.0, "vision": 20.0}
 # Akışta ilk parça (ve parçalar arası) en fazla bu kadar beklenir; gelmezse sıradaki sağlayıcı.
 STREAM_READ_TIMEOUT = _config.get("llm.stream_read_timeout")
 # Akış sonunda token kullanımı gönderen sağlayıcılar (stream_options.include_usage).
@@ -66,16 +68,23 @@ _rr: dict[str, int] = {}
 class _Slot:
     """Tek bir (sağlayıcı, anahtar) çifti ve sağlık durumu."""
 
-    __slots__ = ("provider", "key_id", "client", "cooldown", "errors", "calls")
+    __slots__ = ("provider", "key_id", "client", "cooldown", "errors", "calls", "billing")
 
     def __init__(self, provider, key_id, api_key, base_url):
         self.provider = provider
         self.key_id = key_id
-        # max_retries=0: SDK'nın kendi tekrar denemesi zaman aşımını 3'e katlıyordu (critic 26 sn asılı kaldı).
-        self.client = OpenAI(api_key=api_key, base_url=base_url, max_retries=0)
+        if provider == "anthropic":
+            # Claude: OpenAI yüzlü bağdaştırıcı (kendi içinde max_retries=0). Geç içe aktarma: DeepSeek beyninde
+            # anthropic SDK'sı hiç yüklenmez.
+            from core.llm.providers.anthropic_provider import AnthropicChatAdapter
+            self.client = AnthropicChatAdapter(api_key, base_url)
+        else:
+            # max_retries=0: SDK'nın kendi tekrar denemesi zaman aşımını 3'e katlıyordu (critic 26 sn asılı kaldı).
+            self.client = OpenAI(api_key=api_key, base_url=base_url, max_retries=0)
         self.cooldown = 0.0
         self.errors = 0
         self.calls = 0
+        self.billing = False   # son hata bakiye/ödeme (402) mi — uyarı dönem başına bir kez
 
 
 def _deepseek_keys() -> list[tuple[str, str]]:
@@ -100,7 +109,25 @@ _SPECS = {
                if (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")) else []),
     "openrouter": ("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1",
                    lambda: [("1", os.getenv("OPENROUTER_API_KEY"))] if os.getenv("OPENROUTER_API_KEY") else []),
+    # Claude (Adım 2): taban yoksa None → SDK'nın varsayılanı. Yalnız `llm.brain = "claude"` ya da açık claude-*
+    # model isteğinde zincire girer (build_chain).
+    "anthropic": ("ANTHROPIC_BASE_URL", None,
+                  lambda: [("1", os.getenv("ANTHROPIC_API_KEY"))] if os.getenv("ANTHROPIC_API_KEY") else []),
 }
+
+BRAINS = ("deepseek", "claude")
+_BRAIN_WARNED: set[str] = set()
+
+
+def brain() -> str:
+    """Etkin beyin (`llm.brain`): "deepseek" | "claude". Bilinmeyen değer → "deepseek" (bir kez uyarı)."""
+    raw = str(_config.get("llm.brain") or "").strip().lower()
+    if raw in BRAINS:
+        return raw
+    if raw not in _BRAIN_WARNED:
+        _BRAIN_WARNED.add(raw)
+        log.warning(f"llm.brain bilinmeyen değer {raw!r}; 'deepseek' kullanılıyor (geçerli: {', '.join(BRAINS)})")
+    return "deepseek"
 
 
 def _build(provider: str) -> list[_Slot]:
@@ -130,6 +157,14 @@ def slots_for(provider: str) -> list[_Slot]:
 
 def has_keys(provider: str) -> bool:
     return bool(slots_for(provider))
+
+
+def any_keys() -> bool:
+    """Etkin beyin için KULLANILABİLİR bir LLM sağlayıcısının (`_SPECS`: tek otorite) anahtarı var mı? Anthropic
+    yalnız `llm.brain = "claude"` iken sayılır: DeepSeek beyninde `build_chain` onu çıkarır (yalnız Claude anahtarıyla
+    Lucy açılıp her turda "sağlayıcı yok" diye düşüyordu)."""
+    claude = brain() == "claude"
+    return any(has_keys(p) for p in _SPECS if p != "anthropic" or claude)
 
 
 def _pick(provider: str):
@@ -168,10 +203,31 @@ def _retry_after(exc: Exception) -> float:
         return 0.0
 
 
+# Hesap düzeyi ödeme hatası (DeepSeek "Insufficient Balance", OpenRouter "Insufficient credits"): HTTP 402 ya da
+# durum kodu kaybolmuş sarılı hata metni. Biçim tanıma (sağlayıcı hata metni), anlam kararı değil.
+_BILLING_HINTS = ("insufficient balance", "insufficient credits", "payment required", "insufficient_quota")
+
+
+def _is_billing(status, text: str) -> bool:
+    return status == 402 or any(h in text for h in _BILLING_HINTS)
+
+
 def _penalize(slot: _Slot, exc: Exception):
-    """Hataya göre anahtarı kısa süre devre dışı bırak (429 ise daha uzun)."""
+    """Hataya göre anahtarı kısa süre devre dışı bırak (429 ise daha uzun; 401/403/402 azami)."""
     status = getattr(exc, "status_code", None)
     text = str(exc).lower()
+    if _is_billing(status, text):
+        # Bakiye bitti: tekrar denemek her turda gecikme ekler (canlı: her anlama çağrısı önce 402 yiyordu).
+        # Azami soğuma; bitince kendiliğinden bir kez yeniden denenir (bakiye yüklendiyse geri döner).
+        slot.errors += 1
+        slot.cooldown = time.time() + MAX_COOLDOWN
+        if not getattr(slot, "billing", False):
+            slot.billing = True
+            log.warning(f"{slot.provider}#{slot.key_id} hesap bakiyesi/ödeme hatası (HTTP {status}); "
+                        f"{MAX_COOLDOWN:.0f} sn devre dışı, yedek sağlayıcılar devralıyor ({str(exc)[:70]})")
+        else:
+            log.debug(f"{slot.provider}#{slot.key_id} bakiye hâlâ yok; {MAX_COOLDOWN:.0f} sn daha devre dışı")
+        return
     rate_limited = status == 429 or "rate limit" in text or "quota" in text
     auth_failed = status in (401, 403)
     slot.errors += 1
@@ -225,17 +281,51 @@ def _record_cost(provider: str, model: str, usage):
 # Doküman: {"thinking": {"type": "disabled"}}.
 # `chat` BİLİNÇLİ olarak dışarıda: ana sohbet tam kapasite (thinking açık) çalışır.
 # Thinking yalnız hız/kota kritik yardımcı amaçlarda (critic/observer/live) kapatılır.
-NO_THINKING_PURPOSES = {"critic", "observer", "live"}
+NO_THINKING_PURPOSES = {"critic", "observer", "live", "understand"}
 
 
 def _prepare(provider: str, purpose: str, kw: dict) -> dict:
-    """Sağlayıcıya özel istek hazırlığı (şu an: DeepSeek thinking modu)."""
+    """Sağlayıcıya özel istek hazırlığı: DeepSeek thinking modu; Claude'a amaç (rol profili seçimi)."""
     out = dict(kw)
-    if provider == "deepseek" and purpose in NO_THINKING_PURPOSES:
+    if provider == "anthropic":
+        # Bağdaştırıcı bu özel anahtarla düşünme/effort profilini seçer ve istekten çıkarır.
+        out["_lucy_purpose"] = purpose
+        return out
+    if purpose not in NO_THINKING_PURPOSES:
+        return out
+    if provider == "deepseek":
         extra = dict(out.get("extra_body") or {})
         extra.setdefault("thinking", {"type": "disabled"})
         out["extra_body"] = extra
+    elif provider == "openrouter":
+        # OpenRouter'daki DeepSeek de akıl yürütmeyi varsayılan açık getiriyor: 700 token'lık anlama bütçesini
+        # reasoning yiyip boş içerik (finish=length) bırakıyordu → "anlaşılamadı" (P0 2026-11-20, canlı ölçüldü).
+        # Birleşik parametre; akıl yürütmeyen modeller yok sayar.
+        extra = dict(out.get("extra_body") or {})
+        extra.setdefault("reasoning", {"enabled": False})
+        out["extra_body"] = extra
+    elif provider == "groq" and str(out.get("model") or "").lower().startswith("openai/gpt-oss"):
+        # gpt-oss kapatılamıyor; düşük çaba bütçeyi bırakır (yoksa "Failed to validate JSON", failed_generation boş).
+        out.setdefault("reasoning_effort", "low")
     return out
+
+
+def _healthy_first(chain: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """Bütün anahtarları soğumada olan sağlayıcıları zincirin sonuna al (sıra korunur).
+
+    `_pick` hepsi soğumadaysa yine bir slot döndürür (son çare); bu yüzden 402/401 alan tek anahtarlı sağlayıcı her
+    çağrıda yeniden deneniyordu. Sağlıklı yedek varken önce o denenir; soğumadakiler en erken açılandan başlayarak
+    son çare kalır (402'li 600 sn'lik sağlayıcı, 10 sn'lik zaman aşımı soğumasındakinin önüne geçmez).
+    """
+    now = time.time()
+
+    def opens_at(provider: str) -> float:
+        slots = slots_for(provider)
+        return min(s.cooldown for s in slots) if slots else 0.0
+
+    healthy = [p for p in chain if opens_at(p[0]) <= now]
+    cooling = sorted((p for p in chain if opens_at(p[0]) > now), key=lambda p: opens_at(p[0]))
+    return healthy + cooling
 
 
 def _record(slot: _Slot, purpose: str, model: str, t0: float, resp, ok=True, exc=None):
@@ -243,6 +333,8 @@ def _record(slot: _Slot, purpose: str, model: str, t0: float, resp, ok=True, exc
     slot.calls += 1
     if not ok and exc is not None:
         _penalize(slot, exc)
+    elif ok:
+        slot.billing = False
     try:
         metrics.record_call(slot.provider, purpose, secs, ok=ok, key_id=slot.key_id, model=model)
     except Exception:
@@ -258,15 +350,23 @@ def _record(slot: _Slot, purpose: str, model: str, t0: float, resp, ok=True, exc
 
 
 def build_chain(purpose: str, model: str | None = None) -> list[tuple[str, str]]:
-    """İstenen model (varsa) + politika zinciri; anahtarı olmayan sağlayıcılar çıkarılır."""
+    """İstenen model (varsa) + politika zinciri; anahtarı olmayan sağlayıcılar çıkarılır.
+
+    `llm.brain != "claude"` iken anthropic çiftleri çıkarılır (bugünkü sıra aynen kalır). Tek istisna: çağıran
+    açıkça bir claude-* model istediyse yalnız o çift başta kalır (ölçüm aracı).
+    """
     chain: list[tuple[str, str]] = []
+    explicit = None
     if model:
         prov = infer_provider(model)
         if prov:
-            chain.append((prov, model))
+            explicit = (prov, model)
+            chain.append(explicit)
     for pair in chain_for(purpose):
         if pair not in chain:
             chain.append(pair)
+    if brain() != "claude":
+        chain = [p for p in chain if p[0] != "anthropic" or p == explicit]
     usable = [p for p in chain if has_keys(p[0])]
     return usable or chain[:1]
 
@@ -289,7 +389,7 @@ def _stream_iter(purpose, start_index, kw, timeout, chain):
         slot = _pick(provider)
         if slot is None:
             continue
-        kw2 = _prepare(provider, purpose, kw)
+        kw2 = _prepare(provider, purpose, {**kw, "model": model_name})
         kw2["model"] = model_name
         if provider in USAGE_IN_STREAM:
             # Bu olmadan akış turlarında usage hiç gelmiyordu: ana sohbetin token/maliyeti kayıp.
@@ -320,13 +420,67 @@ def _stream_iter(purpose, start_index, kw, timeout, chain):
         raise last
 
 
+class RunawayLoop(RuntimeError):
+    """Kaçak döngü sigortası attı: bir amaç kısa sürede olağan dışı sayıda model çağırdı."""
+
+
+# Eray kararı 4 (2026-11-18): maliyet tavanı YOK, yalnız kaçak döngü sınırı. Normal kullanım (sohbet, araç döngüsü,
+# izleme) dakikada bunun çok altında kalır; sınır yalnız sonsuz döngü / hızlı hata sarmalını keser (P10, Dilim 0).
+RUNAWAY_PER_MIN = int(_config.get("llm.runaway_per_min") or 90)
+_FUSE_WINDOW_SEC = 60.0
+_FUSE: dict[str, deque] = {}
+_FUSE_WARNED: dict[str, float] = {}
+_FUSE_LOCK = threading.Lock()
+
+
+def fuse_check(purpose: str, now: float | None = None) -> None:
+    """Çağrıyı say; amaç son 60 sn'de `RUNAWAY_PER_MIN`'i aştıysa `RunawayLoop` fırlat (pencere geçince düzelir)."""
+    t = time.monotonic() if now is None else float(now)
+    with _FUSE_LOCK:
+        q = _FUSE.setdefault(purpose, deque())
+        while q and t - q[0] > _FUSE_WINDOW_SEC:
+            q.popleft()
+        tripped = len(q) >= RUNAWAY_PER_MIN
+        if not tripped:
+            q.append(t)
+        warn = tripped and t - _FUSE_WARNED.get(purpose, -1e9) > _FUSE_WINDOW_SEC
+        if warn:
+            _FUSE_WARNED[purpose] = t
+    if tripped:
+        msg = f"kaçak döngü sigortası: '{purpose}' son 60 sn'de {RUNAWAY_PER_MIN} çağrıyı aştı; çağrı yapılmadı"
+        if warn:
+            log.warning(msg)
+            try:
+                from core.system_log import system_log
+                system_log("warning", "llm", msg)
+            except (ImportError, OSError):
+                _swallowed()
+        raise RunawayLoop(msg)
+
+
+def reset_fuse_for_tests() -> None:
+    with _FUSE_LOCK:
+        _FUSE.clear()
+        _FUSE_WARNED.clear()
+
+
+def reset_for_tests() -> None:
+    """Slot önbelleği, round-robin, sigorta ve beyin uyarıları sıfırlanır (ortam değişince slotlar yeniden kurulur)."""
+    with _LOCK:
+        _slots.clear()
+        _rr.clear()
+    _BRAIN_WARNED.clear()
+    reset_fuse_for_tests()
+
+
 def create(purpose="chat", timeout=None, **kw):
     """LLM çağrısı: zincirdeki sağlayıcıları sırayla dener, ilk başarılı yanıtı döndürür.
 
     OpenAI `chat.completions.create` ile aynı parametreleri alır (model, messages, tools, ...).
     """
+    fuse_check(purpose)
     stream = bool(kw.pop("stream", False))
-    chain = build_chain(purpose, kw.get("model"))
+    chain = _healthy_first(build_chain(purpose, kw.get("model")))
     timeout = timeout_for(purpose, timeout)
     if stream:
         return _stream_iter(purpose, 0, kw, timeout, chain)
@@ -336,7 +490,7 @@ def create(purpose="chat", timeout=None, **kw):
         slot = _pick(provider)
         if slot is None:
             continue
-        kw2 = _prepare(provider, purpose, kw)
+        kw2 = _prepare(provider, purpose, {**kw, "model": model_name})
         kw2["model"] = model_name
         t0 = time.monotonic()
         try:

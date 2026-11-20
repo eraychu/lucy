@@ -37,12 +37,17 @@ def main() -> int:
 
     brain = (ROOT / "core/brain.py").read_text(encoding="utf-8")
     check("brain: şerit TurnPipeline'dan (tek plan)", "plan_turn(" in brain and "fast_lane = plan.is_chat" in brain)
-    check("brain: classify turda tekrar çağrılmaz", "_fl.classify(" not in brain)
+    check("brain: classify turda tekrar çağrılmaz", all("_fl.classify(" not in (ROOT / p).read_text(encoding="utf-8")
+          for p in ("core/brain.py", "core/brain_context.py", "core/brain_agent.py")))
     check("brain: critic sohbet şeridinde kapalı", "not fast_lane and needs_tools and _action" in brain)
 
-    main = ((ROOT / "main.py").read_text(encoding="utf-8") + (ROOT / "mind/dialog_loop.py").read_text(encoding="utf-8"))
-    check("main: veto yalnız komut", "if _lane == \"command\":" in main)
-    check("main: chat router atlanır", "fast_lane.chat_route()" in main)
+    main = "".join((ROOT / p).read_text(encoding="utf-8") for p in (   # Task 0: döngü + ayrıştırılan yardımcıları
+        "main.py", "mind/dialog_loop.py", "mind/turn_control.py", "mind/bg_events.py", "mind/console_io.py"))
+    # ADR-043 A3b: döngüler şeridi kelime sınıflandırıcısından değil ANLAMDAN alır (fast_lane modülü dosya olarak kalır;
+    # Lucy'nin kendi metinleri için TurnPipeline'ın eski yolunda kullanılır). Veto kelime kapısı da döngüden kalktı.
+    check("main: döngüde kelime şeridi yok", "fast_lane.classify(" not in main and "_veto_check(" not in main)
+    # Tur 7: yazılı döngü şeridi `turn_plan(anlam, peek=True)` ile alır (plan_for + açık işin devamı, yan etkisiz).
+    check("main: şerit anlamdan", "turn_plan(anlam_box" in main and "on_lane=on_lane" in main)
 
     ir = (ROOT / "core/interaction_react.py").read_text(encoding="utf-8")
     check("interaction_react: statik liste yok",

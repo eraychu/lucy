@@ -125,40 +125,30 @@ def test_forget_everything() -> None:
 
     db = Path(tempfile.mkdtemp()) / "m.db"
     _make_db(db)
-    retention._reset_for_tests()
     with patch("core.memory_gist.clear") as gist_clear:
-        ask = retention.handle_command("Lucy her şeyi unut", now=100.0, db_path=db)
-        with sqlite3.connect(db) as c:
-            before = c.execute("SELECT COUNT(*) FROM messages").fetchone()[0]
-        late = retention.handle_command("evet, hepsini unut", now=100.0 + 60, db_path=db)  # süre doldu
-        retention.handle_command("her şeyi unut", now=200.0, db_path=db)
-        done = retention.handle_command("evet, hepsini unut", now=210.0, db_path=db)
+        out = retention.forget_everything(db_path=db)
     with sqlite3.connect(db) as c:
         msgs = c.execute("SELECT COUNT(*) FROM messages").fetchone()[0]
         ents = c.execute("SELECT COUNT(*) FROM entities").fetchone()[0]
         jobs = c.execute("SELECT COUNT(*) FROM scheduled_jobs").fetchone()[0]
-    check("ilk komut yalnız onay ister, hiçbir şey silmez", "Emin misin" in (ask or "") and before == 6)
-    check("onay penceresi geçince 'evet' silmez (yeniden sorar)", "unuttum" not in (late or "")
-          and "Emin misin" in (late or ""), str(late))
-    check("onayla: sohbet + bilgi grafiği silinir", msgs == 0 and ents == 0 and "unuttum" in (done or ""), str(done))
+    check("sohbet + bilgi grafiği silinir, sayılır", msgs == 0 and ents == 0 and out.get("messages") == 6, str(out))
     check("zamanlanmış işler (hatırlatmalar) kalır", jobs == 1)
     check("son konuşma özeti de temizlenir", gist_clear.called)
-    retention._reset_for_tests()
 
 
-def test_self_control_routes_forget() -> None:
-    from soul import self_control
+def test_forget_needs_approval() -> None:
+    """ADR-043 A3c: "her şeyi unut" kelimeyle değil, anlamdan → `forget_all_memory` aracı; geri alınamaz (R4), her zaman
+    konuşmalı onay (kanıt + denetçi). Eskiden kelimeyle tetik + kelimeyle onay + hazır cümlelerdi."""
+    from types import SimpleNamespace
+    from core.brain_exec import ToolExecutorMixin
+    from mind import approval
     from memory import retention
 
-    retention._reset_for_tests()
-    with patch.object(retention, "forget_everything", lambda **k: {"messages": 1}):
-        r1 = self_control.apply("Lucy her şeyi unut")
-        r2 = self_control.apply("evet, hepsini unut")
-    check("sesli komut LLM'e gitmeden yakalanır", r1 and r1["kind"] == "forget" and "Emin" in r1["reply"])
-    check("onay sesli komutla tamamlanır", r2 and "unuttum" in r2["reply"], str(r2))
-    check("'beni unutma' komut değildir", self_control.apply("beni unutma ne olur") is None
-          or self_control.apply("beni unutma ne olur").get("kind") != "forget")
-    retention._reset_for_tests()
+    check("unutma aracı her zaman onay ister",
+          ToolExecutorMixin._needs_approval(SimpleNamespace(), "forget_all_memory", {}) is True)
+    q = approval.describe("forget_all_memory", {})
+    check("onay sorusu geri alınamazlığı söyler", "KALICI" in q and "geri alınamaz" in q, q)
+    check("kelimeyle unutma yolu yok", not hasattr(retention, "handle_command"))
 
 
 def test_prompt_version() -> None:
@@ -178,7 +168,7 @@ def test_prompt_version() -> None:
 
 def main() -> int:
     for fn in (test_offline_eval_gate, test_retrieval_never_blocks_on_sync, test_followup_context_in_semantic_query,
-               test_retention, test_forget_everything, test_self_control_routes_forget, test_prompt_version):
+               test_retention, test_forget_everything, test_forget_needs_approval, test_prompt_version):
         try:
             fn()
         except Exception as exc:

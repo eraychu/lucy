@@ -5,6 +5,7 @@ import time
 from pathlib import Path
 
 KILL_EVENT = threading.Event()
+_KILL_GEN = [0]   # her acil durdurmada artar: soru açıkken basılıp sonra sıfırlansa da geç "evet" yakalanır (R13-3)
 _MONITOR_STARTED = False
 
 BLOCKED_PATH_FRAGMENTS = (
@@ -20,12 +21,17 @@ def is_killed() -> bool:
     return KILL_EVENT.is_set()
 
 
+def kill_generation() -> int:
+    return _KILL_GEN[0]
+
+
 def reset_kill_switch():
     KILL_EVENT.clear()
 
 
 def trigger_kill_switch(reason: str = "Ctrl+Alt+Space"):
     if not KILL_EVENT.is_set():
+        _KILL_GEN[0] += 1
         KILL_EVENT.set()
         print(f"\n[ACİL KILL-SWITCH AKTİF - {reason}] Tüm otonom eylemler ve konuşma donduruldu!")
 

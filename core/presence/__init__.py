@@ -165,6 +165,11 @@ def state() -> str:
         return _M.state
 
 
+def is_away() -> bool:
+    """Eray bilgisayarın başında değil mi? (Otorite kapalıysa hayır.) Bildirimler bu durumda bekletilir."""
+    return _enabled() and state() == "away"
+
+
 def audible_ok() -> tuple[bool, str]:
     """Lucy KENDİLİĞİNDEN sesli konuşabilir mi? Eray yoksa/boştaysa hayır (iç dünya sürer)."""
     if not _enabled():

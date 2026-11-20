@@ -7,38 +7,18 @@ Saklama (açılışta bir kez, `apply()`):
   * Bilgi grafiği (entities/relations) uzun vadeli bellektir: süreyle silinmez.
   0 gün = sınırsız.
 
-Unutma (iki adımlı, sesli):
-  "Lucy her şeyi unut"  → ne silineceğini söyler, onay ister (45 sn)
-  "evet, hepsini unut"  → sohbet geçmişi, özetler, pano, bilgi grafiği, son konuşma özeti silinir.
-  Zamanlanmış işler, öğrenilmiş rutinler ve ayarlar KALIR.
+Unutma (`forget_everything`): sohbet geçmişi, özetler, pano, bilgi grafiği, son konuşma özeti silinir; zamanlanmış
+işler, öğrenilmiş rutinler ve ayarlar KALIR. Yalnız `forget_all_memory` aracıyla, Eray'ın konuşmalı onayıyla çalışır
+(R4, geri alınamaz; ADR-043 A3c). Eskiden kelimeyle tetik + kelimeyle onay + hazır cümlelerdi.
 """
 from __future__ import annotations
 from core.jarvis_log import swallowed as _swallowed
 
-import re
 import sqlite3
 import threading
-import time
 from pathlib import Path
 
 _DB_DEFAULT = Path(__file__).resolve().parent / "jarvis.db"
-CONFIRM_WINDOW_SEC = 45.0
-
-_FOLD = str.maketrans("çğıöşü", "cgiosu")
-_RE_FORGET = re.compile(
-    r"\b(her ?seyi unut|hepsini unut|tum hafizani (sil|temizle|sifirla)|hafizani (sil|temizle|sifirla)|"
-    r"beni unut|butun hafizani sil)\b")
-_RE_CONFIRM = re.compile(r"\b(evet\W*(hepsini|her ?seyi) unut|evet\W*sil|onayliyorum|eminim\W*sil)\b")
-_RE_CANCEL = re.compile(r"\b(vazgectim|iptal|hayir|unutma|silme)\b")
-
-_LOCK = threading.Lock()
-_pending = {"at": 0.0}
-
-
-def _norm(text: str) -> str:
-    t = (text or "").replace("İ", "i").replace("I", "ı").casefold().translate(_FOLD)
-    t = re.sub(r"^(?:hey\s+|tamam\s+)?(?:lucy|jarvis)[,\s]+", "", t)
-    return re.sub(r"\s+", " ", t).strip(" .,!?…")
 
 
 def _connect(db_path: Path | None = None):
@@ -104,6 +84,11 @@ def forget_everything(db_path: Path | None = None, clear_gist: bool = True) -> d
         for t in FORGET_TABLES:
             if t in tabs:
                 out[t] = db.execute(f"DELETE FROM {t}").rowcount or 0  # noqa: S608 — sabit liste
+        if "scheduled_job_provenance" in tabs:
+            # Adım 4: zamanlı işler kalır; köken kayıtlarındaki okunan içerik parmak izleri unutulur (yetki ve
+            # kirlilik kalır → kirli iş güvenli tarafta koşar). Silinen kayıt değil, sayıya katılmaz.
+            from core.scheduler import forget_job_content
+            forget_job_content(db)
     if clear_gist:
         try:
             from core import memory_gist
@@ -117,39 +102,3 @@ def forget_everything(db_path: Path | None = None, clear_gist: bool = True) -> d
         _swallowed()
     _log(f"KULLANICI İSTEĞİYLE HER ŞEY UNUTULDU: {out}")
     return out
-
-
-def handle_command(text: str, now: float | None = None, db_path: Path | None = None) -> str | None:
-    """Unutma komutu ve onayı. Cevap cümlesi ya da (komut değilse) None."""
-    norm = _norm(text)
-    if not norm:
-        return None
-    now = time.monotonic() if now is None else now
-    with _LOCK:
-        waiting = _pending["at"] > 0 and now - _pending["at"] < CONFIRM_WINDOW_SEC
-        if waiting and _RE_CONFIRM.search(norm):
-            _pending["at"] = 0.0
-            confirm = True
-        elif waiting and _RE_CANCEL.search(norm):
-            _pending["at"] = 0.0
-            return "Tamam, vazgeçtim. Hiçbir şeyi silmedim."
-        elif _RE_FORGET.search(norm) and len(norm.split()) <= 8:
-            _pending["at"] = now
-            return ("Bu, konuşmalarımızı, öğrendiğim her şeyi ve pano geçmişini kalıcı olarak siler, geri "
-                    "alınamaz. Hatırlatmaların ve rutinlerin kalır. Emin misin? Eminsen 'evet, hepsini unut' de.")
-        else:
-            return None
-    if confirm:
-        try:
-            res = forget_everything(db_path=db_path)
-        except Exception as exc:
-            _log(f"unutma başarısız: {type(exc).__name__}: {exc}")
-            return "Silmeye çalıştım ama bir hata oldu; hiçbir şeyin silindiğinden emin değilim."
-        n = sum(v for v in res.values() if isinstance(v, int))
-        return f"Tamam. Her şeyi unuttum ({n} kayıt silindi). Yeni bir sayfa açıyoruz."
-    return None
-
-
-def _reset_for_tests() -> None:
-    with _LOCK:
-        _pending["at"] = 0.0

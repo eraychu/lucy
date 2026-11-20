@@ -1,0 +1,199 @@
+"""Lucy'nin yetenek kataloğu — anlaşılan hedeften şerit + araçlar + ipucu (ADR-043 A3b; plan §6D).
+
+Eskiden Eray'ın sözüne hangi şeritte ve hangi araçlarla karşılık verileceğine kelime sistemleri karar veriyordu
+(`fast_lane` fiil kalıbı, router JSON + kalıp yedeği, `tool_policy` kuralları). Şimdi anlama katmanı her hedefin
+hangi YETENEK ailesiyle yapılacağını söyler (`Hedef.yetenek`); bu katalog aileyi Lucy'nin araçlarına bağlar.
+Katalog bir arayüzdür, anlamı sınırlamaz: bilinmeyen iş `diger`'dir ve beyne tüm araçlar verilir (model seçer).
+
+Yeni yetenek = buraya bir aile (ve `schema.YETENEKLER`'e adı) ya da var olan aileye araç. Saf modül: durum yazmaz.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+# Her araç turunda görünür kalan çekirdek (eskiden `tool_policy.ALWAYS`; tek kaynak artık burası).
+# windows/ui_tree/read_text bilinçli YOK: "ekranda ne var" gibi sorularda gereksiz zincir kuruyordu.
+# A2: sekme ve video bulma her zaman sunulur ("videoyu kapat" eskiden close_app kuralına düşüyordu).
+CORE_TOOLS = frozenset({
+    "open_target", "run_powershell", "get_active_context",
+    "see_screen", "watch_context", "media_control",
+    "web_search", "list_dir", "read_file", "write_file", "edit_file",
+    "youtube_find", "browser_tab",
+})
+
+_MANAGE = frozenset({"schedule_job", "list_scheduled_jobs", "cancel_scheduled_job", "list_background_tasks",
+                     "cancel_background_task", "stop_video_commentary"})   # core.brain_policy.MANAGE_TOOL_NAMES
+
+
+@dataclass(frozen=True)
+class Yetenek:
+    ad: str
+    tanim: str                 # anlama istemine girer (modelin aileyi seçmesi için)
+    serit: str                 # "tool" | "chat" | "manage"
+    araclar: frozenset | None  # None → tüm araçlar (model seçer); boş → araç gerekmez
+    ipucu: str = ""            # beyne kullanım ipucu (eskiden tool_policy kurallarındaydı)
+
+
+def _y(ad, tanim, serit, araclar, ipucu=""):
+    return ad, Yetenek(ad, tanim, serit, None if araclar is None else frozenset(araclar), ipucu)
+
+
+CATALOG: dict[str, Yetenek] = dict([
+    _y("video", "YouTube'da video bulmak, açmak, izletmek", "tool",
+       {"youtube_find", "browser_tab", "watch_context", "media_control"},
+       "`youtube_find` ile adaylara bak (kanal doğru adla; güncel istekte siralama='yeni'), Eray'ın isteğine uyanı SEÇ "
+       "ve `browser_tab` ile aç (öncekinin yerine ise nerede='ayni')."),
+    _y("sekme", "tarayıcı sekmesini ya da sekmede açık videoyu/sayfayı açmak, kapatmak, değiştirmek", "tool",
+       {"browser_tab", "open_target"},
+       "Sekme işleri için `browser_tab` (ac/kapat/durum); tarayıcının tamamını kapatma. Sonuç 'DOĞRULANAMADI' ise "
+       "'kapattım' deme."),
+    _y("uygulama", "bir programı ya da pencereyi açmak, kapatmak", "tool",
+       {"open_target", "close_app", "browser_close", "browser_tab", "get_active_context"},
+       "Açmak için `open_target`. Bir sekmeyi/videoyu kapatmak için `browser_tab` (eylem='kapat'); uygulamanın TAMAMI "
+       "için `close_app` (run_powershell Stop-Process ya da tıklama DEĞİL). Sonuç 'DOĞRULANAMADI' ise 'kapattım' deme."),
+    _y("medya", "çalan müziği/videoyu oynatmak, duraklatmak, sonraki/önceki, ses düzeyi (kapatmak değil)", "tool",
+       {"media_control"},
+       "Medya işleri için `media_control` kullan; pencere/ekran araçlarıyla dolaşma."),
+    _y("ekran", "ekranda ne olduğuna bakmak, ekrandaki yazıyı/hatayı okumak", "tool", {"see_screen", "watch_context"},
+       "Ekran için `see_screen` (gerekirse monitor=2), izlenen içerik için `watch_context`. Gördüğün dışında uydurma; "
+       "göremiyorsan bunu söyle."),
+    _y("anlatim", "izlenen videoyu sürekli anlatmak/yorumlamak ya da bunu bırakmak", "tool",
+       {"start_video_commentary", "stop_video_commentary", "watch_context", "see_screen"},
+       "Sürekli anlatım için `start_video_commentary` (mode=\"anlatim\"); anlatım yalnız `watch_context`/`see_screen` "
+       "kanıtına dayanır, görmediğini anlatma."),
+    _y("dosya", "dosya/klasör okumak, yazmak, düzenlemek, listelemek, taşımak", "tool",
+       {"list_dir", "read_file", "write_file", "edit_file", "search_files", "run_powershell"},
+       "Dosya işlerinde `list_dir`/`read_file`/`write_file`/`edit_file`/`search_files` kullan; `browser_*` ve "
+       "`see_screen` çağırma."),
+    _y("silme", "dosya ya da klasör silmek", "tool", {"delete_file", "list_dir", "search_files"},
+       "Silmek için `delete_file` (geri dönüşüm kutusu; geri alınabilir). Dosya bulunamazsa tahminle başka dosya silme; "
+       "`list_dir` ile benzerlerine bakıp Eray'a hangisi olduğunu sor."),
+    _y("geri_getirme", "silinmiş bir şeyi geri dönüşüm kutusundan geri getirmek", "tool", {"restore_file", "list_dir"},
+       "Geri getirmek için `restore_file` (ad yeter; özgün yerine döner, doğrular). Birden fazla eşleşme ya da BULUNAMADI "
+       "dönerse tahmin etme, Eray'a sor."),
+    _y("web", "internette güncel bilgi aramak (haber, kur, hava, skor, fiyat, yeni çıkan şeyler)", "tool",
+       {"web_search"}, "Güncel bilgi için `web_search` kullan; tarayıcı otomasyonuna gerek yok."),
+    _y("tarayici", "bir sitede gezinmek, tıklamak, form doldurmak, giriş yapmak, indirmek", "tool",
+       {"browser_open", "browser_state", "browser_click", "browser_type", "browser_scroll", "browser_back",
+        "browser_close", "browser_tab"},
+       "Sayfa içinde işlem: `browser_open` + `browser_state` ile başla, her adımda tek araç çağır."),
+    _y("zamanlama", "hatırlatma, alarm, ileri bir zamana iş kurmak", "tool",
+       {"schedule_job", "list_scheduled_jobs", "cancel_scheduled_job"},
+       "Zamanlama için `schedule_job` (veya liste/iptal) kullan."),
+    _y("is_yonetimi", "bekleyen/çalışan bir iş ya da hatırlatma hakkında durum, iptal, değişiklik", "manage", _MANAGE,
+       "Bekleyen işler ve hatırlatmalar için listele/iptal/değiştir araçlarını kullan."),
+    _y("arka_plan", "uzun sürecek bir işi arka planda yürütmek", "tool", {"start_background_task"},
+       "İş uzun sürecek: `start_background_task` ile arka plana at, ön yüzde sohbeti kesme."),
+    _y("bellek", "Lucy'nin bir şeyi aklında tutması ya da tek bir şeyi unutması (bilgisayarda iş yok)", "chat", set()),
+    _y("unutma", "Lucy'nin BÜTÜN belleğini (konuşmalar, öğrendikleri) kalıcı olarak silmek", "tool",
+       {"forget_all_memory"},
+       "`forget_all_memory` geri alınamaz ve her zaman Eray'ın onayıyla çalışır; onay sorusunu sistem sorar. Sonuçtaki "
+       "silinen kayıt sayısını dürüstçe söyle."),
+    _y("sistem", "PowerShell/komut, program kurmak/güncellemek, kod çalıştırmak, sistem ayarı", "tool", None),
+    _y("diger", "yukarıdakilerin hiçbiri ya da emin değilsin", "tool", None),
+])
+
+# Hızlı işler tam turda yapılırsa (telefon/klavye yolu ya da güvenli liste dışı uygulama) hangi aileyle yapılır.
+HIZLI_AILE = {"medya_sonraki": "medya", "medya_onceki": "medya", "medya_oynat_duraklat": "medya", "ses_ac": "medya",
+               "ses_kis": "medya", "uygulama_ac": "uygulama"}
+
+
+def prompt_lines() -> str:
+    """Anlama istemi için aile listesi (tek kaynak)."""
+    return "; ".join(f"{y.ad}={y.tanim}" for y in CATALOG.values())
+
+
+@dataclass(frozen=True)
+class Plan:
+    lane: str                  # "chat" | "tool" | "manage"
+    families: tuple
+    tools: frozenset | None    # None → tüm araçlar
+    hint: str
+    prefetch: dict | None
+    query: str
+    continuing: bool = False   # A3c: Lucy'nin netleştirme sorusuna cevap → açık işin devamı
+    job_id: str = ""           # tur 7: devam edilen işin defterdeki kimliği (yeni iş açılmaz; sonuç bu işe yazılır)
+
+    def as_policy(self) -> dict:
+        """Beynin araç politikası biçimi (eski `tool_policy.advice` ile aynı alanlar)."""
+        hint = (f"Anlaşılan istek: {self.query}. " if self.query else "") + self.hint
+        return {"rule": "anlam:" + ",".join(self.families), "tools": set(self.tools) if self.tools else None,
+                "hint": hint.strip(), "prefetch": self.prefetch}
+
+    def route_info(self) -> dict:
+        from core.router import IntentType
+
+        if self.lane == "chat":
+            intent = IntentType.CHAT
+        elif set(self.families) <= {"ekran"}:
+            intent = IntentType.VISION
+        elif set(self.families) <= {"web"}:
+            intent = IntentType.WEB_SEARCH
+        else:
+            intent = IntentType.COMPUTER_TASK
+        return {"intent": intent, "needs_tools": self.lane != "chat", "query": self.query}
+
+
+def followup_plan(goal: str, extra: str, base: Plan | None, job_id: str = "") -> Plan:
+    """Açık işin devamı (Eray netleştirme sorusunu cevapladı): işin kendisi (defter kimliğiyle) + Eray'ın bilgisi,
+    araç şeridi."""
+    query = f"{goal} — Eray'ın ek bilgisi: {extra}"
+    hint = f"Açık işin devamı: «{goal}». Eray'ın ek bilgisi: {extra}. İşi şimdi yap ya da yapamazsan dürüstçe söyle."
+    if base is not None and base.lane != "chat":
+        return Plan(lane=base.lane, families=base.families, tools=base.tools, hint=(hint + " " + base.hint).strip(),
+                    prefetch=base.prefetch, query=query, continuing=True, job_id=job_id)
+    return Plan(lane="tool", families=("diger",), tools=None, hint=hint, prefetch=None, query=query, continuing=True,
+                job_id=job_id)
+
+
+def _chat(query: str = "") -> Plan:
+    return Plan(lane="chat", families=(), tools=frozenset(), hint="", prefetch=None, query=query)
+
+
+def plan_for(anlam) -> Plan | None:
+    """Anlamdan tur planı. Anlam yoksa None: beyin sözü kendisi anlar (kelime yedeği yok)."""
+    if anlam is None:
+        return None
+    from core.understanding.turn import decide_turn
+
+    query = "; ".join(
+        " ".join(p for p in (h.eylem, h.nesne, f"({', '.join(h.kisitlar)})" if h.kisitlar else "") if p)
+        for h in anlam.hedefler) or ""
+    # Söz Lucy'ye değilse, yalnız geri bildirimse ya da uyku/kapanma/devamsa araç yok (ses döngüsü turu yönetir).
+    if decide_turn(anlam) not in ("cevap", "hizli"):
+        return _chat(query)
+    families: list[str] = []
+    for h in anlam.hedefler:
+        if h.yetenek not in families:
+            families.append(h.yetenek)
+    for q in anlam.hizli_eylem:
+        fam = HIZLI_AILE.get(q.ad)
+        if fam and fam not in families:
+            families.append(fam)
+    if anlam.guncel_bilgi_gerekir and "web" not in families:
+        families.append("web")
+    work = [f for f in families if CATALOG[f].serit != "chat"]
+    if not work:
+        return _chat(query)
+    lane = "manage" if all(CATALOG[f].serit == "manage" for f in work) else "tool"
+    tools: frozenset | None = frozenset(CORE_TOOLS)
+    for f in work:
+        extra = CATALOG[f].araclar
+        tools = None if (tools is None or extra is None) else tools | extra
+    hints: list[str] = []
+    for f in work:
+        if CATALOG[f].ipucu and CATALOG[f].ipucu not in hints:
+            hints.append(CATALOG[f].ipucu)
+    from core.understanding.turn import held_drop
+
+    if held_drop(anlam):   # tur 7 R7-3: açık hedef yapılır; belirsiz vazgec bekler — Lucy hangi işi diye sorar
+        hints.append(f"Eray bir işinden vazgeçtiğini de söyledi ama hangisi belli değil; hiçbir işi kapatmadın. "
+                     f"Ona sor: {anlam.netlestir}")
+    prefetch = None
+    if len(anlam.hedefler) == 1 and anlam.hedefler[0].yetenek == "video" and anlam.hedefler[0].nesne:
+        h = anlam.hedefler[0]
+        # Yalnız ADAY arar (R0); seçip açmayı Lucy yapar.
+        prefetch = {"name": "youtube_find", "args": {
+            "sorgu": h.nesne, "siralama": "yeni" if (h.guncel or anlam.guncel_bilgi_gerekir) else "alaka"}}
+    return Plan(lane=lane, families=tuple(work), tools=tools, hint=" ".join(hints), prefetch=prefetch,
+                query=query or anlam.anlam)

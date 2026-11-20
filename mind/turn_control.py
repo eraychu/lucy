@@ -1,0 +1,244 @@
+"""Anlama kapısı (ADR-043): söz arka planda anlaşılır, davranış değişiklikleri uygulanır, duygu işlenir; araya
+giren söz kararı, süren işi durdurma, netleştirme sorusu, durma tepkisi ve yalnız-değişiklik karşılığı. Ses ve
+yazılı yol AYNI kapıdan geçer.
+
+`mind/dialog_loop.py`'den BİREBİR taşındı (Task 0, 2026-11-20; B grubu, ast.dump eşitliği doğrulandı).
+"""
+import threading
+import time
+
+from core.jarvis_log import swallowed as _swallowed
+from core.live_voice import speak_live_event
+from core.nervous_system.frontend_bridge import send_chat, set_chat_hold
+from core.turn import interruption as _interruption
+from mind.bg_events import _say
+
+
+# Değişikliklerin uygulanması ve vazgeç hedefi (görev defteri kimliğiyle): core/turn/interruption.py (tur 7).
+_APPLIED = _interruption.APPLIED   # aynı sözün yeniden anlaşılma kaydı (tek sözlük)
+_apply_changes = _interruption.apply_changes
+
+
+_FELT = {"text": "", "at": 0.0}
+
+
+def _apply_feelings(anlam, text):
+    """A3c: Eray'ın Lucy'ye tutumu (Anlama) duygu motoruna TEK kapıdan işlenir (eskiden mood kelime sözlükleri).
+    Başkasına söylenen söz Lucy'yi kırmaz/sevindirmez. Aynı söz kısa sürede ikinci kez anlaşılırsa (araya giren söz
+    yeni tura döndüğünde) duygu iki kez sayılmaz."""
+    if anlam is None or anlam.kime != "lucy":
+        return
+    now = time.monotonic()
+    if _FELT["text"] == text and now - _FELT["at"] < 20.0:
+        return
+    _FELT.update(text=text, at=now)
+    try:
+        from soul import mood, repair_loop
+        from soul.affect import AffectEvent, appraise
+        before = mood.emotion_axes()
+        appraise(AffectEvent(kind="utterance", text=text, meta={"tutum": anlam.tutum}))
+        repair_loop.after_user_message(text, before=before, signals=anlam.tutum)
+        from core import emotion_sync
+        emotion_sync.push()
+    except Exception:  # noqa: BLE001 — duygu işlenemezse sohbet yine sürer
+        _swallowed()
+
+
+def _apply_will(anlam, text, heard_at=None):
+    """Adım 3 (irade): Eray'ın sözü Lucy'nin açık bir önerisine cevapsa (Anlama `oneri_cevabi`, kanıt alıntısı kelime
+    sınırında ve güven eşiğinde) `core/mind/will` durumu ilerler (kabul / ertelendi / müzakere). Kanıtsız söz hiçbir
+    şeyi değiştirmez; kabul hiçbir işi başlatmaz (öneri yalnız sözdür). Ses ve yazılı yol aynı kapıdan. `heard_at`:
+    sözün duyulduğu an — Lucy'nin bu söze verdiği cevabın tavır etiketi ile önceki bir cevabın bayat etiketi ayrılır."""
+    try:
+        from core.mind import initiative, will
+        if not initiative.canlilik_acik():
+            return   # bayrak kapalı: davranış bugünküyle aynı (irade yok)
+        will.handle_understanding(anlam, text, heard_at=heard_at)
+    except (ImportError, OSError, KeyError, TypeError, ValueError):
+        _swallowed()
+
+
+def _start_understanding(text, hints=None, running=None):
+    """Sözü arka planda anla; davranış değişikliklerini gelir gelmez uygula. Kutu: {"ev": Event, "anlam": Anlam|None}.
+    `hints`: anlamaya giden ek sinyaller (ör. {"duyma": "düşük güven"}; A3c; araya giren sözde `lucy_su_an`).
+    `running`: söz araya girdiyse süren işin defter kimliği ("" → yalnız konuşuyordu; None → boşta;
+    `core/turn/interruption.apply_changes`). `applied`: gerçekten uygulananlar."""
+    box = {"ev": threading.Event(), "anlam": None, "applied": []}
+    heard_at = time.time()   # söz damgası: bu söze verilen cevabın etiketi bundan sonra yazılır (irade)
+
+    def _run():
+        try:
+            from core import understanding
+            anlam = understanding.understand(text, source="voice", hints=hints)
+            box["anlam"] = anlam
+            if anlam is not None:
+                box["applied"] = _apply_changes(anlam, text, running=running)
+                _apply_feelings(anlam, text)
+                _apply_will(anlam, text, heard_at)
+        except Exception:  # noqa: BLE001 — anlama yoksa karar "cevap ver" (beyin anlar); kelime yedeği yok
+            _swallowed()
+        finally:
+            box["ev"].set()
+
+    threading.Thread(target=_run, name="anlama", daemon=True).start()
+    return box
+
+
+def _understand_now(text, timeout=8.0):
+    box = _start_understanding(text)
+    box["ev"].wait(timeout)
+    return box["anlam"]
+
+
+def _understand_interruption(text, user_text, status, paused, worker=None):
+    """Görev/cevap sürerken araya giren söz — ses ve yazılı yol AYNI (tur 7; kelime kapısı yok). Süren iş görev
+    defterindedir: kesilen turun (`worker` iş parçacığı) KENDİ işi (`lane.turn_task`; tur 8 N1 — arka plan işi değil).
+    Anlama onu acik_isler'de "şu an çalışıyor" diye görür, vazgeç kimlikle uygulanır
+    (`core/turn/interruption.apply_changes`), karar `decide_interruption`. Dönüş: (kutu, karar); kutu["running"]."""
+    from core.understanding.turn import decide_interruption
+    running = _turn_running(worker)
+    box = _start_understanding(text, hints=_interruption.doing_now(user_text, status, running), running=running)
+    box["running"] = running
+    box["ev"].wait(8.0)
+    return box, decide_interruption(box["anlam"], paused, running)
+
+
+def _turn_running(worker=None):
+    """Kesilen turun süren işinin defter kimliği (`worker` iş parçacığının kullanıcı turu) ya da ""."""
+    from core.mind import commitments
+    from core.turn import lane as _lane
+    return commitments.running_id(_lane.turn_task(worker) if worker is not None else None)
+
+
+def _stop_task(cancel_event, box_i):
+    """Araya giren söz süren işi durdurdu: iptal + defterde iş ŞİMDİ "durduruldu" (işçi uzun bir araçta takılı kalsa da;
+    tur 8 N4 — boşta kimliksiz "boşver o işi" bu işi hedefler, ilgisiz eski işi değil)."""
+    cancel_event.set()
+    from core.mind import commitments
+    commitments.stop(str((box_i or {}).get("running") or ""))
+
+
+def _take_understanding(carried, text, hints=None):
+    """Araya giren söz yeni tura döndüyse o sözün ZATEN anlaşılmış kutusu taşınır: yeniden anlaşılmaz, değişiklikleri
+    ikinci kez uygulanmaz. Taşınan kutu yoksa (ya da söz farklıysa) söz şimdi anlaşılmaya başlar."""
+    box = carried.get("box") if carried.get("text") == text else None
+    carried.clear()
+    return box if box is not None else _start_understanding(text, hints=hints)
+
+
+def _text_turn_control(anlam, applied, mic_active):
+    """Yazılı mod: Anlama kararı gerçekten uygulanır (eskiden "programı kapat/uyu" uygulanmadan "sistem doğruladı"
+    deniyordu). ("exit" | "ask" | "turn", uygulananlar). Uyku yazılı modda mikrofon dinlemesini kapatır (klavye açık
+    kalır). "ask": netleştirme — Lucy sorar, iş yapılmaz."""
+    if anlam is None:
+        return "turn", list(applied or [])
+    from core.understanding.turn import decide_turn
+    kind = decide_turn(anlam)
+    if kind == "kapan":
+        return "exit", list(applied or [])
+    done = list(applied or [])
+    if kind == "netlestir":
+        return "ask", done   # tur 6 #4: yazılı modda da iş yapılmaz, Lucy sorar (`_ask_clarification`)
+    if kind == "uyu":
+        mic_active[0] = False
+        done.append("uyu (mikrofon dinlemesi kapandı; yazınca ya da 'mikrofonu aç' deyince döner)")
+    return "turn", done
+
+
+def _apply_self_control(text, speaker=None, wait=True):
+    """Eray'ın davranış isteğini ANLAYARAK uygular (ADR-043; kelime kalıbı yok). Söz yalnız buysa ve ele alındıysa True.
+
+    wait=False: Anlama arka planda çalışır, değişiklik gelince uygulanır (ek gecikme yok); cevabı Lucy'nin beyni verir.
+    wait=True (yazılı mod): Anlama beklenir; söz yalnız bir davranış değişikliğiyse Lucy kendi sözüyle kısa karşılık
+    verir (hazır cümle yok) ve tur açılmaz.
+    """
+    if not wait:
+        _start_understanding(text)
+        return False
+    box = _start_understanding(text)
+    box["ev"].wait(8.0)
+    return _reply_if_only_change(box["anlam"], text, speaker, applied=box.get("applied"))
+
+
+def _reply_if_only_change(anlam, text, speaker=None, applied=None):
+    """Söz yalnız bir davranış değişikliğiyse (uygulandı) Lucy kendi sözüyle kısa karşılık verir; True = tur açılmaz.
+    `applied`: GERÇEKTEN uygulananlar (`_apply_changes` sonucu); uygulanmamış değişiklik doğrulanmış diye söylenmez."""
+    if anlam is None:
+        return False
+    done = list(applied or [])
+    only_change = (bool(done) and not anlam.hedefler and not anlam.netlestir and not anlam.hizli_eylem
+                   and not any(b.sorusu for b in anlam.bekleyen_sorular))
+    if not only_change:
+        return False
+    try:
+        from core.live_voice import generate_live_reaction
+        line = generate_live_reaction(
+            f"Eray şunu dedi: «{text}». Anlamı: {anlam.anlam}. Uyguladığın değişiklik (sistem doğruladı): "
+            f"{', '.join(done)}. Kendi sözünle kısa ve doğal karşılık ver; susman istendiyse çok kısa ol ya da "
+            "yalnız [SESSIZ] yaz.", fallback="")
+    except Exception:  # noqa: BLE001 — cümle üretilemezse susar (hazır cümle yok)
+        line = ""
+    if line:
+        print(f"\nLUCY > {line}")
+        send_chat("assistant", line)
+        if speaker is not None:
+            try:
+                speaker.speak(line, block=False, interrupt=False)
+            except Exception:
+                _swallowed()
+    set_chat_hold(15, turn="lucy")   # canlilik.v1: Lucy'nin sözü (zemini tutmaz)
+    return True
+
+
+def _ask_clarification(anlam, text, speaker=None, note=""):
+    """Netleştirme kapısı (ses ve yazılı yol; A3c): iş isteyen ama emin olunamayan söz ya da hangi işten vazgeçildiği
+    belli olmayan söz → iş YAPILMAZ, Lucy kendi sözüyle sorar; soru Bekleyen Sorular'a açılır, Eray'ın cevabı bu
+    bağlamla anlaşılır. Soru görev defterinde açılır (`commitments.ask`, her zaman TEK soru): iş isteği deftere
+    "netleştirme bekliyor" olarak yazılır (cevap o işin devamı); yalnız vazgec bekleten sorunun `istek`i yoktur
+    (vazgeçme cümlesi iş değildir). `note`: Lucy'nin bilmesi gereken doğrulanmış durum (ör. süren işi durdurdu).
+    Dönüş: sorulan cümle."""
+    from core.mind import commitments
+    from core.understanding.turn import held_drop
+    wants_work = bool(anlam.hedefler or anlam.hizli_eylem)
+    situation = ("İşi YAPMADIN" if wants_work else
+                 "Eray bir işinden vazgeçtiğini söyledi ama hangisi olduğu belli değil; hiçbir işi kapatmadın")
+    situation += f". {note}" if note else ""
+    try:
+        from core.live_voice import generate_live_reaction
+        line = generate_live_reaction(
+            f"Eray şunu dedi ama tam anlaşılamadı: «{text}». Anladığın: {anlam.anlam}. Netleştirmen gereken: "
+            f"{anlam.netlestir}. {situation}. Kendi sözünle çok kısa sor.", fallback="")
+    except Exception:  # noqa: BLE001 — cümle üretilemezse anlama katmanının sorusu kullanılır (hazır cümle yok)
+        line = ""
+    line = line or anlam.netlestir
+    commitments.ask(text, f"Eray'ın «{text[:80]}» sözü — Lucy sordu: {line[:120]}", istek=wants_work,
+                    vazgec=held_drop(anlam))
+    print(f"\nLUCY (NETLEŞTİRME) > {line}")
+    send_chat("assistant", line)
+    if speaker is not None:
+        _say(speaker, line, "netleştirme")
+    return line
+
+
+def _after_stop(anlam, text, speaker):
+    """Araya giren söz süren işi durdurdu (decide_interruption "durdur"; ses ve yazılı yol). Hangi işten vazgeçildiği
+    belli değilse (kimliksiz vazgec + netleştirme) "hangi iş?" sorusu (tek soru) sorulur; Lucy durduğunu ve soruyu tek
+    sözle söyler. Değilse kısa durma tepkisi. Dönüş: "asked" | "stopped"."""
+    from core.understanding.turn import decide_turn
+    if anlam is not None and decide_turn(anlam) == "netlestir":
+        _ask_clarification(anlam, text, speaker, note="Şu an yaptığın işi de durdurdun")
+        return "asked"
+    if speaker is None:
+        print("\n[LUCY] Görev durduruldu.")
+    else:
+        speak_live_event(speaker, "Eray durmanı istedi, konuşmayı/işlemi hemen kestin.", "Durdum.", cache_key="stopped")
+    return "stopped"
+
+
+def _interruption_change_reply(anlam, text, speaker, applied):
+    """Lucy bir iş yaparken Eray defterdeki BAŞKA bir işten vazgeçti (kimliğiyle); süren iş durmaz, tur normal
+    cevaplanır — Lucy doğrulanmış kapanışı kendi sözüyle söyler (durum yanıtı yapmadığını söylemesin diye kapanışı
+    bilmez). Kapanan iş yoksa False (durum yanıtı)."""
+    if anlam is None or not applied or not any(ch.tur == "vazgec" for ch in anlam.changes()):
+        return False
+    return _reply_if_only_change(anlam, text, speaker, applied=applied)

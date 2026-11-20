@@ -8,7 +8,8 @@ görülen pencere bir medya penceresi (YouTube, Netflix, VLC…). İkisi birden 
 Kayıt kanıtı kaynağına yeniden sorar (`is_playing`); ses 20 sn susarsa etkinlik kendiliğinden biter.
 `tools/video` kendi dinleme oturumunu yürütüyorsa (anahtar "video") ikinci kayıt açılmaz.
 
-Windows medya oturumu (SMTC) kanıtı ileride eklenebilir (`winsdk` kurulumu Eray onayına bağlı).
+Windows medya oturumu (SMTC, `winsdk`) "oynuyor" diyorsa o da ses kanıtı sayılır; medya penceresi iki monitörde de
+aranır (Ekran Durumu, ADR-043 A4).
 """
 from __future__ import annotations
 
@@ -45,13 +46,13 @@ def _label(title: str) -> str:
     return "YouTube videosu izliyorum." if "youtube" in (title or "").lower() else "Bir video izliyorum."
 
 
-def observe(level: float, title: str, now: float | None = None) -> str:
+def observe(level: float, title: str, now: float | None = None, smtc_playing: bool = False) -> str:
     """Omni döngüsünden kanıt. Döndürür: "started" | "touched" | "" (kanıt yok)."""
     t = time.monotonic() if now is None else now
     with _LOCK:
         if is_media_title(title):
             _TITLE["media"], _S["media_title_at"] = title, t
-        if float(level or 0.0) >= AUDIO_ON:
+        if float(level or 0.0) >= AUDIO_ON or smtc_playing:
             _S["audio_at"] = t
         title_seen = _TITLE["media"]
     if not is_playing(t):
