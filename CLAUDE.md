@@ -106,6 +106,16 @@ does it reduce and what does it cost Lucy's freedom.
      commit (pre-commit runs them too).
 4. Commit/push only when Eray asks.
 
+## Subagents and tools
+- Model by work type, always pass model + effort: Opus (medium/high) for controllers, reviews, design, security
+  (red-line/approval/quarantine) code, locked core and root cause; Sonnet (low/medium) for clear plan tasks, doc
+  edits, E2E; Haiku (low) for running tests and mechanical checks.
+- Independent plan tasks that edit disjoint files run in parallel, at most 3–4 subagents at once.
+- **Antigravity (agy/Gemini) is free for Eray:** delegate bulk, verifiable work (translation, test generation, long
+  digests, second-model review) to cut Claude tokens without lowering quality; never security code, locked core or
+  secrets; always verify its output. Jobs: `agy-job start --tier <flash|pro> --timeout 0 [--mode accept-edits |
+  --read-only --digest] --dir . "<task>"` (default timeout is 5 min; `--read-only` forbids shell, so ask for file tools).
+
 ## Memory logbook
 Eray and Claude develop Lucy together. `AI_HANDOFF.md` is the only memory between sessions: every session reads it
 first and updates it when the work is done.

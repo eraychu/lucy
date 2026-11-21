@@ -391,7 +391,7 @@ Final constitution transformation (ADR-046, approved by Eray 2026-11-20): six st
 |---|---|---|
 | 1 | Documents (vision Appendix D, `CLAUDE.md`, ADR-046) | ✅ |
 | 2 | Claude brain (ADR-047) | ✅ in code, off; awaiting key (~11-27) |
-| 3 | Will + urge engine + conversational floor (ADR-048) | ✅ in code, `canlilik.v1` on; partly seen live (CT1) |
+| 3 | Will + urge engine + conversational floor (ADR-048) | ✅ in code, `canlilik.v1` legacy path removed 2026-11-21; partly seen live (CT1) |
 | C3 | Emotion: sulking/jealousy/veto from emotion, ukde → emotion | ✅ in code (ADR-050, 2026-11-21), unit-tested; not tried live |
 | 4 | Approvals and autonomy: three red lines, presence-based autonomy, external data quarantine | tasks 0–3 ✅, 4–12 pending |
 | C4 / C5 / C6 | Curiosity / body / recognition (impressions) | planned (spec + plan written) |
@@ -399,7 +399,7 @@ Final constitution transformation (ADR-046, approved by Eray 2026-11-20): six st
 | 6 | Self-improvement space (STAGING / subprocess / EXTENSIONS, automatic backup, CORE on a separate branch) | planned |
 
 Order (coordinator ruling under Eray's full authority, 2026-11-20 night; updated 2026-11-21): **CT1 fixes →
-C3 ∥ step 4 → `canlilik.v1` legacy path cleanup → Y1 Life engine (Utility AI; the selection layer of C4/C5) → C4
+C3 ∥ step 4 → `canlilik.v1` legacy path cleanup ✅ → Y1 Life engine (Utility AI; the selection layer of C4/C5) → C4
 (+reactions while watching) ∥ C6 (+tone adaptation, emotional memory) → C5 (+0-token reflex, corner/middle, non-verbal
 communication) → step 5 → Y2 Her own space → step 6 → full test + backup + live test 2 (G-SEC verifications) →
 animation.** Live test 1 was done on the evening of 2026-11-20 (§7).

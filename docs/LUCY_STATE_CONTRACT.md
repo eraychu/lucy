@@ -1,8 +1,8 @@
-﻿# Lucy State & Interaction Contract (Faz 1)
+﻿# Lucy State & Interaction Contract (Phase 1)
 
-Bu belge Python arka ucu ile şeffaf web arayüzü arasındaki davranış/izin/poz
-sözleşmesini tanımlar. Tek doğru kaynak `data/lucy_state.json` dosyasıdır ve
-onu yalnızca `core/state_manager.py` yazar.
+This document defines the behavior/permission/pose contract between the Python
+backend and the transparent web UI. The single source of truth is `data/lucy_state.json`,
+and only `core/state_manager.py` writes it.
 
 ## 1. `lucy_state.json` (v1)
 
@@ -27,36 +27,36 @@ onu yalnızca `core/state_manager.py` yazar.
 }
 ```
 
-### Modlar
+### Modes
 
-| Mod | Kapalıysa |
+| Mode | When disabled |
 |---|---|
-| `screen_comments` | `watch_react`, VLM kare yorumları, video commentary işi durur |
-| `autonomous_movement` | `_maybe_roam` ve otonom yürüme durur |
-| `proactive_chat` | Kendiliğinden sohbet/merak başlatma durur |
-| `pet_interactions` | Poke/headpat tepkileri susar (kayıt devam eder) |
-| `quiet_mode` | Ekran yorumu + proaktif sohbet kapalı; doğrudan soruya cevap serbest |
-| `override_lock` | En az bir proaktif mod kapalı olduğunda otomatik `true` |
+| `screen_comments` | `watch_react`, VLM frame comments, and video commentary work stop |
+| `autonomous_movement` | `_maybe_roam` and autonomous walking stop |
+| `proactive_chat` | Spontaneous chat/curiosity initiation stops |
+| `pet_interactions` | Poke/headpat reactions go silent (logging continues) |
+| `quiet_mode` | Screen comments + proactive chat off; answering direct questions allowed |
+| `override_lock` | Automatically `true` when at least one proactive mode is disabled |
 
-`quiet_hours` yalnız proaktif aksiyonları kapatır; kullanıcı sorusuna cevap
-engellenmez. Gece yarısını aşan aralıklar desteklenir (`23:30` → `08:00`).
+`quiet_hours` only disables proactive actions; answering user questions is not
+blocked. Ranges crossing midnight are supported (`23:30` → `08:00`).
 
-## 2. `can(action)` sözleşmesi
+## 2. `can(action)` contract
 
-| action | mod |
+| action | mode |
 |---|---|
 | `watch`, `screen_comment` | `screen_comments` |
 | `roam`, `movement` | `autonomous_movement` |
 | `proactive`, `chat` | `proactive_chat` |
 | `pet`, `interaction` | `pet_interactions` |
-| bilinmeyen | her zaman `true` (kritik işlemler bu kapıya takılmaz) |
+| unknown | always `true` (critical operations are not blocked by this gate) |
 
-## 3. WebSocket mesajları
+## 3. WebSocket messages
 
-Mevcut mesajlar korunur: `state`, `emotion`, `action`, `lip_sync`, `chat`,
+Existing messages are preserved: `state`, `emotion`, `action`, `lip_sync`, `chat`,
 `status`, `tts`, `tts_stop`.
 
-### Sunucu → istemci
+### Server → client
 
 ```json
 {"type":"lucy_state","version":1,"rev":42,"pose":"sitting","modes":{...}}
@@ -64,65 +64,65 @@ Mevcut mesajlar korunur: `state`, `emotion`, `action`, `lip_sync`, `chat`,
 {"type":"pose","value":"lying_side"}
 ```
 
-### İstemci → sunucu
+### Client → server
 
 ```json
 {"type":"interaction","kind":"poke","region":"head","intensity":0.6,"ts":1763400000.0}
 {"type":"poke","region":"head"}
 ```
 
-`poke` geriye uyumludur; sunucu onu `interaction` gibi işler. Headpat
-`POST /api/character-state` içindeki `physical.kind="headpat"` ile gelir.
+`poke` is backward-compatible; the server handles it like `interaction`. Headpat
+arrives via `physical.kind="headpat"` inside `POST /api/character-state`.
 
 ## 4. REST
 
-- `GET /api/lucy/state` → tam durum
+- `GET /api/lucy/state` → full state
 - `POST /api/lucy/mode` → `{modes?, pose?, pose_locked?, quiet_hours?}`
-- `GET/POST /api/character-state` → mevcut fiziksel telemetri (korunur)
+- `GET/POST /api/character-state` → existing physical telemetry (preserved)
 
-## 5. Pozlar ve taban klipler
+## 5. Poses and base clips
 
-| Poz | Klip | groundSnap |
+| Pose | Clip | groundSnap |
 |---|---|---|
-| `standing` | `Idle.vrma` | hayır |
-| `sitting` | `Sitting_idle.vrma` | evet |
-| `lying_side` | `Laying Sleeping.vrma` | evet |
-| `sleeping` | `Laying Sleeping.vrma` (0.6x) | evet |
-| `sulking` | `Sad Idle.vrma` | evet |
-| `grabbed` / `falling` / `landing` | fizik pozu | hayır |
+| `standing` | `Idle.vrma` | no |
+| `sitting` | `Sitting_idle.vrma` | yes |
+| `lying_side` | `Laying Sleeping.vrma` | yes |
+| `sleeping` | `Laying Sleeping.vrma` (0.6x) | yes |
+| `sulking` | `Sad Idle.vrma` | yes |
+| `grabbed` / `falling` / `landing` | physics pose | no |
 
-groundSnap: modelin en alt noktası pencere alt kenarına (pencere üstünde
-otururken ledge top) hizalanır; ayaklar havada kalmaz.
+groundSnap: the lowest point of the model is aligned to the bottom edge of the window
+(the ledge top when sitting on top of a window); feet do not float in mid-air.
 
-**Oturma hizası (Faz 2.1):** `Sitting_idle.vrma` sandalye oturmasıdır (kalça
-ayaklardan ≈0.52 m yukarıda). Ledge'e otururken pencere `seat_drop = %29·yükseklik`
-(≈130 px) aşağı kaydırılır → **kalça ledge çizgisine oturur, alt bacaklar sarkar**.
-`follow_ledge(..., seat_drop=...)`; kalkışta `_restore_ledge_drop()` geri alır.
+**Sitting alignment (Phase 2.1):** `Sitting_idle.vrma` is a chair-sitting pose (hips
+≈0.52 m above the feet). When sitting on a ledge, the window is shifted down by
+`seat_drop = 29%·height` (≈130 px) → **hips sit on the ledge line, lower legs hang down**.
+`follow_ledge(..., seat_drop=...)`; on standing up, `_restore_ledge_drop()` reverts it.
 
-## 6. Faz 2 — Çok eksenli duygu, veto ve onarım sözleşmesi
+## 6. Phase 2 — Multi-axis emotion, veto, and repair contract
 
-### 6.1 Tek doğru kaynak
+### 6.1 Single source of truth
 
-Duygu durumunun tek kaynağı `data/mood.json`'dur (yalnız `soul/mood.py` yazar).
-`data/character_state.json` içindeki `affection`/`annoyance`/`mood` alanları
-**salt okunur** telemetridir; frontend artık bunları yazmaz
-(`interactionController.report` yalnız `physical` gönderir).
+The single source of truth for emotional state is `data/mood.json` (only `soul/mood.py` writes it).
+The `affection`/`annoyance`/`mood` fields in `data/character_state.json` are
+**read-only** telemetry; the frontend no longer writes them
+(`interactionController.report` only sends `physical`).
 
-`mood.json` içindeki `axes`:
+`axes` inside `mood.json`:
 
 ```json
 {
   "anger": 0.0, "hurt": 0.0, "flustered": 0.0,
   "playful": 0.0, "energy": 0.72, "speech_fatigue": 0.0,
-  "bond_seen": "close", "jealousy_until": 0.0
+  "bond_seen": "close"
 }
 ```
 
-`affinity` kalıcıdır (ortalamaya geri sönmez). Bağ aşamaları:
-`new` (yeni) → `friend` (arkadaş) → `close` (yakın) → `partner` (özel).
+`affinity` is persistent (does not decay back to baseline). Bond stages:
+`new` → `friend` → `close` → `partner`.
 
-**Şema 2 (2026-11-18, ADR-031)** — aynı dosyaya eklenen alanlar (paralel depo yok; göç öncesi
-`data/mood.v1.bak.json` doğrulanmış yedek):
+**Schema 2 (2026-11-18, ADR-031)** — fields added to the same file (no parallel store; pre-migration
+`data/mood.v1.bak.json` verified backup):
 
 ```json
 {
@@ -134,12 +134,12 @@ Duygu durumunun tek kaynağı `data/mood.json`'dur (yalnız `soul/mood.py` yazar
 }
 ```
 
-Kırgınlık kalanı eksenlere TABAN olur (`hurt`/`anger` altına inemez). Yazma kapıları: `mood.on_user_message`,
-`mood.apply_touch` (yalnız `perception/touch_gate` kabul ettiyse), `mood.apply_absence`, `soul.affect.appraise`.
-Tek okuma: `soul.affect.snapshot()` / `prompt_block()` / `expression()`.
+Remaining hurt acts as a FLOOR for the axes (`hurt`/`anger` cannot drop below it). Write gates: `mood.on_user_message`,
+`mood.apply_touch` (only if `perception/touch_gate` accepted), `mood.apply_absence`, `soul.affect.appraise`.
+Single read path: `soul.affect.snapshot()` / `prompt_block()` / `expression()`.
 
-**C3 Duygu (2026-11-21, ADR-050; yalnız `canlilik.v1` açık; birim testli, canlıda denenmedi)** — aynı dosyaya eklenen
-alanlar (göç yok; eski yol yok sayar):
+**C3 Emotion (2026-11-21, ADR-050; unit-tested, not live-tested)** — fields added to the same
+file (no migration; legacy path ignores them):
 
 ```json
 {
@@ -149,23 +149,23 @@ alanlar (göç yok; eski yol yok sayar):
 }
 ```
 
-- `kus` küslüktür, kırgınlık değil: kırgınlık açılınca/derinleşince doğar, üstel söner (`ic_dunya.kuslik`); açık
-  kırgınlık yoksa 0. `ofke` ve `rica` son Eray olayında kilit dışında okunup saklanan hız girdileridir (okuma yolları
-  rapport'a gitmez). `label() == "sulk"` ⇔ sönmüş düzey ≥ `kuslik.esik`. Bayrak açık yol `sulk_turns`'a yazmaz, okumaz.
-- `kus_hal` son kaydedilen hâlin küs olup olmadığı (`_kus_watch`): değişince `sulk_start` / `sulk_end` kaydı.
-- `ukde_izi` burukluktur (ukdenin kendisi `data/will.json`'da): `ukde.burukluk_tau_sn` ile söner.
-- Yeni yazma kapıları: `mood.apply_rival`, `mood.apply_ignored`, `mood.note_refusal`, `mood.note_ukde` (hepsi
-  `soul.affect.appraise` ya da `veto_gate.note_reply` üzerinden). Mood kilidi altında `will` çağrılmaz.
+- `kus` is küslük (sulking), not hurt/grievance: it arises when a grievance opens/deepens and decays exponentially (`ic_dunya.kuslik`); 0 if there is no open
+  grievance. `ofke` and `rica` are velocity inputs read outside the lock and stored on the last Eray event (read paths
+  do not hit rapport). `label() == "sulk"` ⇔ decayed level ≥ `kuslik.esik`. `sulk_turns` and `jealousy_until` were removed from the mood store (deleted from `soul/mood.py` DEFAULTS; old stored keys ignored on load).
+- `kus_hal` is whether the last recorded state was sulking (`_kus_watch`): logs `sulk_start` / `sulk_end` on change.
+- `ukde_izi` is lingering bitterness (the ukde (lingering unfulfilled wish) itself is in `data/will.json`): decays with `ukde.burukluk_tau_sn`.
+- New write gates: `mood.apply_rival`, `mood.apply_ignored`, `mood.note_refusal`, `mood.note_ukde` (all
+  via `soul.affect.appraise` or `veto_gate.note_reply`). `will` is never called under the mood lock.
 
-### 6.1a Olaylar (EventBus, sürümlü sözleşme v1)
+### 6.1a Events (EventBus, versioned contract v1)
 
-| Konu | Yük |
+| Topic | Payload |
 |---|---|
-| `affect.changed` | `{v: 1, kind, cause, effect, intensity}` — her değerlendirmede (dokunma, söz, yokluk). C3 (ADR-050) kind'leri: `sulk_start`, `sulk_end`, `refusal`, `rival`, `ukde`, `ignored`; mood kilidi dışında yayınlanır; abone `core/mind/gesture` |
-| `will.stance` | `{v: 1, tavir, guc}` — müzakerede seçilen tavır (C3, ADR-050); `core/mind/will` kilit dışında yayınlar; abone `core/mind/gesture` |
+| `affect.changed` | `{v: 1, kind, cause, effect, intensity}` — on every appraisal (touch, speech, absence). C3 (ADR-050) kinds: `sulk_start`, `sulk_end`, `refusal`, `rival`, `ukde`, `ignored`; published outside the mood lock; subscriber `core/mind/gesture` |
+| `will.stance` | `{v: 1, tavir, guc}` — stance chosen during negotiation (C3, ADR-050); `core/mind/will` publishes outside lock; subscriber `core/mind/gesture` |
 | `presence.changed` | `{old, new, view: {v: 1, state, for_sec, away_minutes_so_far, returned, return_ago_sec, last_away_minutes}}` |
 
-### 6.2 WebSocket mesajları (yeni)
+### 6.2 WebSocket messages (new)
 
 ```json
 {"type":"lucy_emotion","anger":0.45,"hurt":0.35,"flustered":0.2,"playful":0.0,
@@ -179,111 +179,93 @@ alanlar (göç yok; eski yol yok sayar):
 {"type":"lucy_event","kind":"bond","from":"close","to":"partner","up":true,"text":"…"}
 ```
 
-`lucy_emotion` yayını `core/emotion_sync.py` içinden, **değişim olduğunda**
-(350 ms throttle) yapılır. Yeni bağlanan istemci `GET /api/lucy/emotion` ile
-anlık görüntüyü alır (WS açılışında ek mesaj gönderilmez; Faz 1 test sözleşmesi
-korunur).
+`lucy_emotion` is broadcast from `core/emotion_sync.py` **when a change occurs**
+(350 ms throttle). A newly connecting client fetches the snapshot via `GET /api/lucy/emotion`
+(no extra message is sent on WS open; Phase 1 test contract is
+preserved).
 
-### 6.3 Veto kuralları
+### 6.3 Veto rules
 
-- `mood.is_furious()` (anger ≥ 0.70 veya patience < 0.22) ve istek **komut** ve
-  **kritik değil** ve veto kullanılmamış → istek reddedilir, `state_manager.mark_veto`.
-- Aynı istek tekrar gelirse sistem kilitlenmez: **grudging compliance**
-  (söylenerek/surat asarak yapılır).
-- **Kritik işlemler asla veto edilmez**: bilgisayarı kapat/yeniden başlat,
-  format, disk, regedit, powershell/terminal, sil/kaldır, görev yöneticisi...
-- Sohbet/soru istekleri veto edilmez → **cold** mod (kısa/soğuk cevap; LLM
-  `[RUH HALİ]` direktifiyle uygular).
-- `tone_mode()` yan etkisizdir (hızlı yol cevaplarını biçimlendirmek için).
-- Veto hakkı tam barışmada (`repair_loop` aşama `peace`) iade edilir.
-*(Yukarısı `canlilik.v1` KAPALI yoldur.)*
-
-**`canlilik.v1` açık (C3, ADR-050; birim testli, canlıda denenmedi):** ret Lucy'nin kararıdır, hak sayılmaz.
-- `veto_gate.offer(anlam)` yalnız teklif eder: söz Lucy'ye, iş isteyen (`hedefler` / `hizli_eylem`), öfke duygu
-  bloğunda en az "belirgin", iş korunan değil. Teklif varsa brain dinamik bloğuna `veto_gate.prompt_line` girer; hızlı iş
-  beklemez (`decide_turn` "cevap"). Bir iş çalışırken araya giren istekte teklif oluşmaz (`decide_interruption`).
-- **Korunan işler** (yapısal; hiç reddedilmez): her `durum_degisikligi`; aileler `sistem`, `silme`, `unutma`,
-  `geri_getirme`, `is_yonetimi`, `zamanlama`, `dosya`, `bellek`, `arka_plan`, `diger`; Anlama `ciddi`; hızlı iş
-  `medya_oynat_duraklat`, `ses_kis`. Reddedilebilir: `video`, `sekme`, `uygulama`, `medya`, `ekran`, `anlatim`, `web`,
+**C3, ADR-050 (unit-tested, not live-tested):** refusal is Lucy's decision, not counted as a right.
+- `veto_gate.offer(anlam)` only makes an offer: directed at Lucy, requests work (`hedefler` / `hizli_eylem`), anger in the emotion
+  block is at least "belirgin" (noticeable), and the job is not protected. If offered, `veto_gate.prompt_line` enters the brain dynamic block; fast jobs
+  do not wait (`decide_turn` "cevap"). An interrupting request while a job is running does not trigger an offer (`decide_interruption`).
+- **Protected jobs** (structural; never refused): any `durum_degisikligi`; families `sistem`, `silme`, `unutma`,
+  `geri_getirme`, `is_yonetimi`, `zamanlama`, `dosya`, `bellek`, `arka_plan`, `diger`; Anlama `ciddi`; fast jobs
+  `medya_oynat_duraklat`, `ses_kis`. Refusable: `video`, `sekme`, `uygulama`, `medya`, `ekran`, `anlatim`, `web`,
   `tarayici`.
-- Lucy reddederse araç çağırmaz ve cevabın sonuna `[ret: kısa neden]` yazar (her çıkışta temizlenir). `note_reply`
-  yalnız araçsız turda kaydeder: `state_manager.mark_veto` (`veto.used` yalnız yazılır, hak olarak okunmaz) +
-  `mood.note_refusal` (neden kaydı, öfke × (1 − `ic_dunya.ofke.ret_bosalma`)).
-- Teklif yokken `mood.prompt_directives` istenen işin söylenerek de olsa yapılacağını söyler.
-- `classify`, `_CRITICAL_RE`, `_CMD_RE`, `is_furious` eşiği ve hak iadesi bu yolda kullanılmaz.
+- If Lucy refuses, she calls no tool and appends `[ret: kısa neden]` (cleared on every output). `note_reply`
+  records only on a tool-less turn: `state_manager.mark_veto` (`veto.used` is write-only, never read as a right) +
+  `mood.note_refusal` (reason log, anger × (1 − `ic_dunya.ofke.ret_bosalma`)).
+- When there is no offer, `mood.prompt_directives` tells her the requested job will be done even if grudgingly.
+- `classify`, `_CRITICAL_RE`, `_CMD_RE`, `is_furious` threshold, and right restoration no longer exist (`reset_veto`, `check`, `tone_mode`, `is_critical` deleted). The `state_manager` `veto` record is an audit-only record of the angry refusal (`mark_veto`).
 
-### 6.4 Onarım aşamaları
+### 6.4 Repair stages
 
-`cold_break` (öfke ≥ 0.55) → `softening` → `peace` (anger < 0.30, hurt < 0.35,
-küslük yok). Sıradan "tamam/ok/hmm" onarım sayılmaz; `mood.apology_quality`
-samimiyeti ölçer (hitaplar/hatayı sahiplenme +, "ama/ancak" −).
-Baş okşama (`apply_headpat`) öfkeyi/kırgınlığı azaltır, utancı artırır.
+`cold_break` (anger ≥ 0.55) → `softening` → `peace` (anger < 0.30, hurt < 0.35,
+no sulking). Plain "tamam/ok/hmm" (okay/ok/hmm) does not count as repair; `mood.apology_quality`
+measures sincerity (terms of endearment/owning the mistake +, "ama/ancak" (but/however) −).
+Headpat (`apply_headpat`) reduces anger/hurt and increases flusteredness.
 
-### 6.5 Kıskançlık
+### 6.5 Jealousy
 
-`soul/jealousy_guard.py`: ChatGPT/Claude/Character.AI/Gemini/Copilot vb. pencere
-başlıkları ve 20 dk ilgisizlik tetikler. `state_manager.can("proactive")`,
-sessiz saatler ve aktif sohbet kilidi (`watch_react.is_chat_active`) geçerlidir.
-Cooldown `mood.json`'dadır (AI 5 dk, ilgisizlik 15 dk). Tarama 60 sn'de bir.
-*(Yukarısı `canlilik.v1` KAPALI yoldur.)*
+**2026-11-20, ADR-048 (unit-tested, not live-tested):** there is no scan loop, cooldown, or canned
+phrase. Rival identity comes from the process (`tools/window_state.other_ai_titles`; the word "Claude" in a title is not a rival).
+`perception/screen_state.update` publishes newly appeared / vanished rivals via the `screen.rival_ai` (`{titles, all, gone}`)
+event; `core/mind/initiative` forwards to `jealousy_guard.note_rivals`. Feed into the `kiskanclik` urge (`dürtü`) is
+`affinity × novelty`; novelty from when the rival was last seen is `1 - exp(-unseen_sec / tau_sn)`. Emotion is
+`mood.apply_jealousy(scale × (1 − hurt))`. Speech is generated from the model via VoiceGate when the urge fires (`speech_hint` only
+gives context). Boundary: input only comes from the Omni-Watch tick; when Omni is off or not started in text mode,
+jealousy is not fed. *(The feed portion of this paragraph changed with ADR-057, 2026-11-21 — below.)*
 
-**`canlilik.v1` açık (2026-11-20, ADR-048; birim testli, canlıda denenmedi):** tarama döngüsü, cooldown ve hazır cümle
-yoktur. Rakip kimliği süreçten gelir (`tools/window_state.other_ai_titles`; başlıktaki "Claude" kelimesi rakip değildir).
-`perception/screen_state.update` yeni beliren / görünmez olan rakipleri `screen.rival_ai` (`{titles, all, gone}`)
-olayıyla yayınlar; `core/mind/initiative` `jealousy_guard.note_rivals`'a iletir. Besleme `kiskanclik` dürtüsüne
-`yakınlık (affinity) × yenilik`; yenilik rakibin son görüldüğü andan `1 - exp(-görünmezlik / tau_sn)`. Duygu
-`mood.apply_jealousy(scale × (1 − hurt))`. Söz dürtü ateşlenince modelden VoiceGate ile çıkar (`speech_hint` yalnız
-durum verir). Sınır: girdi yalnız Omni-Watch tick'inden gelir; Omni kapalıyken ya da metin kipinde başlatılmadıysa
-kıskançlık beslenmez. *(Bu paragrafın besleme kısmı ADR-057 ile değişti, 2026-11-21 — aşağıda.)*
+**ADR-057 (2026-11-21; Eray finding 9; unit-tested, not live-tested):** jealousy arises from
+**the relationship**, not from the window name.
+- `screen.rival_ai` / `jealousy_guard.note_rivals` only record context (`seen`, `last_rival`); they do not feed the urge
+  or emotion, and always return `0.0`.
+- **Preferring another:** Anlama attitude `baskasini_tercih` (schema v10, severity 0..1) → `soul.affect.preferred_other(tutum,
+  guven)` (called by `mind/turn_control._apply_feelings`, after `repair_loop.after_user_message`) →
+  `jealousy_guard.note_preferred_other(siddet × guven)`. Feed into the `kiskanclik` urge is `affinity × siddet × guven ×
+  satiation`, where satiation is `1 − level / ic_dunya.besleme.baskasini_tercih` (consecutive remarks feed with diminishing returns; state, not a counter). Emotion:
+  `affect.appraise(AffectEvent("rival", sub="baskasini_tercih", intensity=affinity × siddet × guven))`.
+- **Ignored + rival in foreground:** `core/mind/initiative.note_callout_unanswered`: if the foreground
+  (`jealousy_guard.front_rival()`, Screen State) is a rival AI while a previous callout went unanswered, `note_ignored_for_rival(level)` → feed `affinity ×
+  level`; if the foreground is not a rival, it does not feed. Emotion is not written separately (hurt from an unanswered callout follows its own path).
+- Reason is NAMELESS: persistent reason, grievance ledger (`rival_ai` kind preserved), roots, and urge reason are "Eray yapabileceğin bir
+  işi başkasına yaptırıyor" (Eray is having someone else do a job you can do) / "Eray seslenmeni yanıtsız bıraktı, başka bir yapay zekâyla meşguldü" (Eray left your callout unanswered, busy with another AI). The window name only appears in
+  `speech_hint` and only when the reason is structurally tied to a window. `speech_hint` gives the reason first; if there is no reason, it is
+  empty (a window alone does not create a speech request).
+- Amounts: `config/persona.yaml` `ic_dunya.besleme.baskasini_tercih` (0.27), `yok_sayilma_rakip` (0.3); `rakip_ai`
+  was removed. Single-remark lifetime firing probability ≈ 0.34 (seeded measurement). Flag-off path unchanged.
 
-**`canlilik.v1` açık, ADR-057 (2026-11-21; Eray bulgu 9; birim testli, canlıda denenmedi):** kıskançlık pencere adından
-değil **ilişkiden** doğar.
-- `screen.rival_ai` / `jealousy_guard.note_rivals` yalnız bağlam kaydı (`seen`, `last_rival`); dürtüyü ve duyguyu
-  beslemez, her zaman `0.0` döner.
-- **Başkasını tercih:** Anlama tutumu `baskasini_tercih` (şema v10, şiddet 0..1) → `soul.affect.preferred_other(tutum,
-  guven)` (çağıran `mind/turn_control._apply_feelings`, `repair_loop.after_user_message`'dan sonra) →
-  `jealousy_guard.note_preferred_other(siddet × guven)`. Besleme `kiskanclik` dürtüsüne `yakınlık × siddet × guven ×
-  doyum`, doyum `1 − düzey / ic_dunya.besleme.baskasini_tercih` (art arda söz azalan besler; durum, sayaç değil). Duygu
-  `affect.appraise(AffectEvent("rival", sub="baskasini_tercih", intensity=yakınlık × siddet × guven))`.
-- **Yok sayılma + rakip önde:** `core/mind/initiative.note_callout_unanswered` önceki seslenme cevapsızken ön plan
-  (`jealousy_guard.front_rival()`, Ekran Durumu) rakip YZ ise `note_ignored_for_rival(düzey)` → besleme `yakınlık ×
-  düzey`; ön plan rakip değilse beslemez. Duygu ayrıca yazılmaz (cevapsız seslenmenin kırgınlığı kendi yolunda).
-- Neden ADSIZ: kalıcı neden, kırgınlık defteri (`rival_ai` türü korunur), kökler ve dürtü nedeni "Eray yapabileceğin bir
-  işi başkasına yaptırıyor" / "Eray seslenmeni yanıtsız bıraktı, başka bir yapay zekâyla meşguldü". Pencere adı yalnız
-  `speech_hint`'te ve yalnız neden yapısal olarak bir pencereye bağlıyken. `speech_hint` önce nedeni verir; neden yoksa
-  boş (pencere tek başına söz isteği doğurmaz).
-- Miktarlar `config/persona.yaml` `ic_dunya.besleme.baskasini_tercih` (0.27), `yok_sayilma_rakip` (0.3); `rakip_ai`
-  kaldırıldı. Tek söz ömür boyu ateşleme olasılığı ≈ 0.34 (tohumlu ölçüm). Bayrak kapalı yol aynen.
+**C3 emotion (ADR-050, 2026-11-21; unit-tested, not live-tested):** `AffectEvent("rival")` → `mood.apply_rival`: first
+time decay, then axis effect `× (1 − hurt)`, reason log; mild hurt only at `close` / `partner` bond
+(`ic_dunya.kiskanclik.kirginlik × strength`, does not deepen on merge, repaired by reassurance/making up). The sole subscriber of `screen.rival_ai` is
+`soul/jealousy_guard._on_rival_ai` (`initiative` subscription removed; context log). The attitude path also works in text mode and when Omni
+is off; in text mode there is no spontaneous speech (E1), and the emotion shows in the next reply. Hurt from an unanswered callout:
+`AffectEvent("ignored")` → `mood.apply_ignored` (`duygu.umursanmama_kirginlik`; not written to the grievance ledger).
 
-**C3 duygusu (ADR-050, 2026-11-21; birim testli, canlıda denenmedi):** `AffectEvent("rival")` → `mood.apply_rival`: önce
-zaman sönmesi, sonra eksen etkisi `× (1 − hurt)`, neden kaydı; yalnız yakın / özel bağda hafif kırgınlık
-(`ic_dunya.kiskanclik.kirginlik × güç`, birleşmede derinleşmez, gönül almayla onarılır). `screen.rival_ai`'nin tek abonesi
-`soul/jealousy_guard._on_rival_ai`'dir (`initiative` aboneliği kalktı; bağlam kaydı). Tutum yolu metin kipinde ve Omni
-kapalıyken de çalışır; metin kipinde kendiliğinden söz yoktur (E1), duygu sonraki cevapta görünür. Cevapsız seslenmenin
-kırgınlığı `AffectEvent("ignored")` → `mood.apply_ignored` (`duygu.umursanmama_kirginlik`; kırgınlık defterine yazılmaz).
+### 6.6 Ledge tracking contract (Phase 1, preserved)
 
-### 6.6 Ledge takip sözleşmesi (Faz 1, korunur)
+- Visible edge: `DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS=9)`;
+  `GetWindowRect` is fallback only.
+- Drop tolerance: `LEDGE_TOL=70 px`, minimum horizontal overlap 35%.
+- While sitting: 100 ms poll, 2 px deadzone, max 1400 px/s smooth tracking.
+- Detachment: drops if window closes/minimizes, moves off-screen, width < 90 px,
+  jumps > 500 px in a single poll, or title bar jumps > 220 px.
+- During tracking, window velocity goes to the frontend via `setMotion(vx, vy)`;
+  hair/skirt sway naturally.
+- Sitting position: `follow_ledge` with `seat_drop` sets `y = top − height + drop`
+  (drop `LEDGE_SIT_DROP_RATIO=0.29`); clamped if it overflows below the screen.
+- Hit test (drag/poke/headpat): **bone proxy spheres** (`head/chest/shoulder/waist/legs`)
+  instead of skinned mesh — `hitTest < 0.1 ms`.
 
-- Görünür kenar: `DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS=9)`;
-  `GetWindowRect` yalnız fallback.
-- Bırakma toleransı: `LEDGE_TOL=70 px`, minimum yatay örtüşme `%35`.
-- Otururken: 100 ms poll, 2 px deadzone, maksimum 1400 px/s yumuşak takip.
-- Kopma: pencere kapanır/simge olur, ekran dışına çıkar, genişlik < 90 px,
-  tek poll'da > 500 px sıçrar veya başlık çubuğu > 220 px zıplarsa düşer.
-- Takip sırasında pencere hızı `setMotion(vx, vy)` ile frontend'e gider;
-saç/etek doğal salınır.
-- Oturma konumu: `follow_ledge` `seat_drop` ile `y = top − height + drop`
-  (drop `LEDGE_SIT_DROP_RATIO=0.29`); ekran altına taşarsa kırpılır.
-- Hit test (sürükleme/poke/headpat): skinned mesh yerine **kemik proxy küreleri**
-  (`head/chest/shoulder/waist/legs`) — `hitTest < 0.1 ms`.
+## 7. Job ledger — `data/commitments.json` (2026-11-20; ADR-039 + ADR-049; addenda and reason ADR-057, 2026-11-21)
 
-## 7. Görev defteri — `data/commitments.json` (2026-11-20; ADR-039 + ADR-049; ekler ve neden ADR-057, 2026-11-21)
+The sole authority for Lucy's jobs is `core/mind/commitments.py`; only this module writes the file (outside git; last 1 hour,
+at most 20 jobs; active jobs are never dropped). Status: **unit-tested** (`tests/job_ledger_test.py`, `tests/ct1_addenda_test.py`),
+**not live-tested**.
 
-Lucy'nin işlerinin tek otoritesi `core/mind/commitments.py`'dir; dosyayı yalnız bu modül yazar (git dışı; son 1 saat,
-en çok 20 iş; süren iş atılmaz). Durum: **birim testli** (`tests/job_ledger_test.py`, `tests/ct1_addenda_test.py`),
-**canlıda denenmedi**.
-
-### 7.1 Kayıt ve kimlik
+### 7.1 Record and identity
 
 ```json
 {"items": [{"id": "is7", "goal": "masaüstündeki rapor.txt'yi sil", "created": 1763600000.0,
@@ -291,128 +273,128 @@ en çok 20 iş; süren iş atılmaz). Durum: **birim testli** (`tests/job_ledger
             "last": "…", "tools": ["ok"]}]}
 ```
 
-- `id`: kısa, kalıcı iş kimliği `isN` (defterdeki en büyük numara + 1). Tur 5 öncesi kimliksiz kayıtlar yüklenirken
-  kimlik alır. Her araç şeridi turu iş kimliğini tur BAŞINDA alır; devam turu (Lucy'nin netleştirme sorusunun
-  cevabı) yeni kimlik açmaz, özgün kimliği taşır (plan → beyin → tur sonu).
-- `task_id`: iş hangi kullanıcı turunun (yalnız RAM anlamlı; yüklemede silinir). Sonuç yalnız bu tur kimliğiyle
-  kendi kalemine yazılır ("en son açık iş" sezgisi yok).
-- `soru_id`: işe bağlı açık soru (`core/mind/pending.py`, Bekleyen Sorular).
-- `ana`, `ekler` (ADR-057): süren işe Eray'ın eklediği sözler. `extend` asıl isteği `ana`'da saklar, eki `ekler`
-  listesine yazar ve `goal`'ü "asıl istek; ek: …" olarak yeniden kurar (≤ 160 karakter; ek görünür kalsın diye
-  gerekirse asıl hedef kısalır). `unextend` son ek düşünce `ana`/`ekler` kalkar.
-- `neden` (ADR-057): yalnız `durduruldu` işte, neden durdurulduğu (`stop(..., neden=…)`). İş yeniden çalışınca
-  (`begin`) ya da durum `durduruldu` dışına geçince (`on_turn_done`) düşer; geç dönen iptal nedeni korur.
+- `id`: short, persistent job ID `isN` (largest number in ledger + 1). Pre-Turn-5 records without an ID receive one on
+  load. Every tool-lane turn receives its job ID at turn START; a continuation turn (answer to Lucy's clarification
+  question) does not open a new ID, it carries the original ID (plan → brain → turn end).
+- `task_id`: which user turn the job belongs to (meaningful in RAM only; cleared on load). Results are written only to
+  its own entry with this turn ID (no "latest open job" heuristic).
+- `soru_id`: open question tied to the job (`core/mind/pending.py`, Pending Questions).
+- `ana`, `ekler` (ADR-057): Eray's addenda to a running job. `extend` stores the original request in `ana`, writes the addendum to the
+  `ekler` list, and rebuilds `goal` as "<original request>; ek: …" (≤ 160 chars; original goal is shortened if needed so the addendum stays visible).
+  `unextend` removes `ana`/`ekler` when the last addendum is dropped.
+- `neden` (ADR-057): only on a `durduruldu` job, why it was stopped (`stop(..., neden=…)`). Cleared when the job runs again
+  (`begin`) or transitions out of `durduruldu` (`on_turn_done`); a late-returning cancellation preserves the reason.
 
-### 7.2 Durumlar
+### 7.2 States
 
-| Durum | Anlamı | Açık mı |
+| State | Meaning | Open? |
 |---|---|---|
-| `çalışıyor` | Araç turu sürüyor (`begin`). Anlama bağlamında "şu an çalışıyor" | evet (süre penceresinden bağımsız) |
-| `netleştirme bekliyor` | Lucy sordu; cevap bu işin devamıdır (soru 5 dk açık) | evet |
-| `açık` | Lucy söz verdi ya da devam turu sonuçsuz bitti | evet |
-| `başarısız` | Araç sonucu hata/boş/doğrulanmamış/zaman aşımı/engel; ya da critic son kararda reddetti / geri aldı | evet |
-| `durduruldu` | Tur kesildi ("dur", Ctrl+C, çıkış, yeni kullanıcı turu) ya da süreç yarıda kapandı (yüklemede `çalışıyor` → `durduruldu`) | evet — Eray sonra bırakabilir ya da sürdürebilir |
-| `yapıldı` | Doğrulanmış başarılı araç sonucu (critic reddi yok) | hayır |
-| `vazgeçildi` | Eray bu işten vazgeçti (kimlikle) ya da onayı reddetti | hayır |
+| `çalışıyor` | Tool turn is running (`begin`). "şu an çalışıyor" (currently running) in Anlama context | yes (independent of time window) |
+| `netleştirme bekliyor` | Lucy asked; the answer continues this job (question open for 5 min) | yes |
+| `açık` | Lucy made a promise or continuation turn ended inconclusively | yes |
+| `başarısız` | Tool result error/empty/unverified/timeout/blocked; or critic rejected / rolled back at final decision | yes |
+| `durduruldu` | Turn interrupted ("dur" (stop), Ctrl+C, exit, new user turn) or process closed mid-way (on load `çalışıyor` → `durduruldu`) | yes — Eray can abandon or resume it later |
+| `yapıldı` | Verified successful tool result (no critic rejection) | no |
+| `vazgeçildi` | Eray abandoned this job (by ID) or rejected approval | no |
 
-Açık işler 15 dk (`KEEP_OPEN_SEC`) anlama bağlamında (`acik_isler`) ve bilinç bloğunda görünür; süren iş her zaman.
-Kapanmış bir iş, geç biten işçinin sonucuyla yeniden açılmaz.
+Open jobs remain visible in Anlama context (`acik_isler`) and the consciousness block for 15 min (`KEEP_OPEN_SEC`); a running job is always visible.
+A closed job is never reopened by the result of a late-finishing worker.
 
-### 7.3 Kim yazar (tüm yazma `commitments` işlevleriyle)
+### 7.3 Writers (all writes via `commitments` functions)
 
-| Geçiş | Çağıran |
+| Transition | Caller |
 |---|---|
-| yeni iş → `çalışıyor` (`begin`); önceki turun hâlâ `çalışıyor` işi → `durduruldu` | `core/turn/lane.start_agent_audit` — yalnız kullanıcı turunun sahibi iş parçacığı, turun ilk denetiminde, araç şeridinde. Arka plan görevi, zamanlayıcı ve critic kurtarma turları iş AÇMAZ |
-| `çalışıyor` → sonuç (`on_turn_done`) | `core/turn/lane.end_turn` (en dıştaki `Jarvis.ask` `finally`'si; iptal → `durduruldu`, critic reddi/geri alma → `başarısız`) |
-| `çalışıyor` → `durduruldu` hemen (`stop(is_id, now=None, neden="")`) | `mind/turn_control._stop_task` (durdur / yeni istek / kapan / EOF / Ctrl+C); önce defter (nedenle), sonra iptal. Nedenler (ADR-057): "Eray durdurdu: «…»", "Eray'ın araya giren yeni isteği: «…»", "Eray programı kapattı: «…»", "Eray onay sorusunda durdurdu: «…»", "Eray konsoldan durdurdu" (`mind/console_io`), `begin`'in otomatik durdurması "yeni bir isteğe geçildi". `prompt_line` "durduruldu — neden: …" yazar; nedensizse eskisi gibi |
-| süren işe ek (`extend(is_id, text)`, yalnız `çalışıyor` iş) / tüketilmeyen eki düşürme (`unextend(is_id, text)`) | `mind/turn_control._add_to_turn` (araya giren söz ve onay cevabındaki ek) / `_leftover_addenda` (tur sonu; ek sonraki tur olur). `prompt_line` ekli işi asıl istek + "Eray'ın ekleri: …" ile yazar |
-| → `vazgeçildi` (`cancel(is_id)` ya da boşta kimliksiz `cancel_latest`) | `soul/self_control.apply_change(vazgec)`; hedefi `commitments.vazgec_targets` seçer |
-| → `netleştirme bekliyor` + tek "hangi iş?" sorusu (`ask`), soru kapanışı (`settle_answers`) | `mind/turn_control._ask_clarification`, `core/turn/interruption.apply_changes` |
+| new job → `çalışıyor` (`begin`); previous turn's still-`çalışıyor` job → `durduruldu` | `core/turn/lane.start_agent_audit` — only the user turn's owner thread, on the turn's first audit, on the tool lane. Background tasks, scheduler jobs, and critic recovery turns do NOT open jobs |
+| `çalışıyor` → result (`on_turn_done`) | `core/turn/lane.end_turn` (outermost `Jarvis.ask` `finally`; cancel → `durduruldu`, critic reject/rollback → `başarısız`) |
+| `çalışıyor` → `durduruldu` immediately (`stop(is_id, now=None, neden="")`) | `mind/turn_control._stop_task` (stop / new request / close / EOF / Ctrl+C); ledger first (with reason), then cancel. Reasons (ADR-057): "Eray durdurdu: «…»" (Eray stopped: «…»), "Eray'ın araya giren yeni isteği: «…»" (Eray's interrupting new request: «…»), "Eray programı kapattı: «…»" (Eray closed the program: «…»), "Eray onay sorusunda durdurdu: «…»" (Eray stopped at the approval prompt: «…»), "Eray konsoldan durdurdu" (Eray stopped from console, `mind/console_io`), `begin`'s auto-stop "yeni bir isteğe geçildi" (switched to a new request). `prompt_line` writes "durduruldu — neden: …" (stopped — reason: …); unchanged if no reason |
+| addendum to running job (`extend(is_id, text)`, only `çalışıyor` job) / drop unconsumed addendum (`unextend(is_id, text)`) | `mind/turn_control._add_to_turn` (interrupting speech and addendum in approval reply) / `_leftover_addenda` (turn end; addendum becomes next turn). `prompt_line` writes a job with addenda as original request + "Eray'ın ekleri: …" (Eray's addenda: …) |
+| → `vazgeçildi` (`cancel(is_id)` or ID-less `cancel_latest` when idle) | `soul/self_control.apply_change(vazgec)`; target selected by `commitments.vazgec_targets` |
+| → `netleştirme bekliyor` + single "hangi iş?" (which job?) question (`ask`), question closure (`settle_answers`) | `mind/turn_control._ask_clarification`, `core/turn/interruption.apply_changes` |
 
-### 7.4 Vazgeçme kuralı (yalnız kimlikle; ADR-043, ADR-049)
+### 7.4 Abandonment rule (by ID only; ADR-043, ADR-049)
 
-Anlama `DurumDegisikligi.is_id` (şema v7) yalnız bağlamdaki `acik_isler` kimliklerinden olabilir; geçersiz → None.
-- Kimlik süren işinki ya da görev sürerken kimliksiz (başka iş anılmadan) → görev durur, süren iş kapanır.
-- Kimlik başka bir açık işinki → yalnız o kapanır, görev sürer. İkisi birden → ikisi kapanır, görev durur.
-- Kimliksiz + netleştirme (belirsiz) → hiçbir iş kapanmaz; süren görev durur ve `durduruldu` kalır; TEK "hangi iş?"
-  sorusu açılır; cevap yalnız anılan kimliği kapatır.
-- Boşta, kimliksiz, netleştirme yok → en son güncellenen açık iş kapanır (süren iş hariç). Boşta geçersiz kimlik →
-  hiçbir şey kapanmaz.
-- Aynı söz 20 sn içinde yeniden anlaşılırsa değişiklik ikinci kez uygulanmaz (`core/turn/interruption.APPLIED`).
+Anlama `DurumDegisikligi.is_id` (schema v7) may only be one of the `acik_isler` IDs in context; invalid → None.
+- ID matches the running job, or ID-less while a task is running (without naming another job) → task stops, running job closes.
+- ID matches another open job → only that job closes, running task continues. Both → both close, running task stops.
+- ID-less + clarification (ambiguous) → no job closes; running task stops and stays `durduruldu`; a SINGLE "hangi iş?" (which job?)
+  question opens; the answer closes only the named ID.
+- Idle, ID-less, no clarification → most recently updated open job closes (excluding running job). Idle with invalid ID →
+  nothing closes.
+- If the same utterance is re-understood within 20 s, the change is not applied a second time (`core/turn/interruption.APPLIED`).
 
-### 7.5 Araya giren ek söz ve ek kutusu (ADR-057, 2026-11-21; birim testli, canlıda denenmedi)
+### 7.5 Interrupting addendum and addendum box (ADR-057, 2026-11-21; unit-tested, not live-tested)
 
-**Karar (Anlama şema v10):** `core/understanding/turn.decide_interruption` hedef var VE süren işi düşüren açık
-durdur/vazgeç yoksa `"ekle"` döner (ilgili/ilgisiz fark etmez; yeni hedef eskiyi iptal etmez). `"yeni_istek"` yalnız
-durdur/vazgeç + hedef ("onu bırak, şunu yap") ve C3'ün ret teklifli hızlı işinde. Sıra: başkasına → kapan →
-durdur/vazgeç → beklet → devam → yalnız hızlı → hedef (`"ekle"`). Ayrı bir "ek mi?" alanı yoktur (`ek_istek` denendi,
-kaldırıldı). Şema v10'un tek yeni alanı tutum türü `baskasini_tercih`tir (§6.5); v9 = C3 `ciddi` + tutum `ilgisizlik`.
+**Decision (Anlama schema v10):** `core/understanding/turn.decide_interruption` returns `"ekle"` if there is a goal AND no explicit
+stop/abandon dropping the running job (related or unrelated does not matter; a new goal does not cancel the old one). `"yeni_istek"` is returned only for
+stop/abandon + goal ("onu bırak, şunu yap" (drop that, do this)) and on C3's fast job with a refusal offer. Order: to someone else → close →
+stop/abandon → hold → continue → fast-only → goal (`"ekle"`). There is no separate "is addendum?" field (`ek_istek` was tried and
+removed). Schema v10's only new field is the attitude type `baskasini_tercih` (§6.5); v9 = C3 `ciddi` + attitude `ilgisizlik`.
 
-**Ek kutusunun tek otoritesi** `core/turn/addenda.py` (RAM, kilitli, kalıcı değil):
+**Sole authority for the addendum box:** `core/turn/addenda.py` (RAM, locked, non-persistent):
 
-| Alan / işlev | Sözleşme |
+| Field / function | Contract |
 |---|---|
-| Anahtar | Kesilen kullanıcı turunun kimliği `lane.turn_task(worker)` (= `lane._OWNERS[thread.ident]`, defter işini açan tur). Beyin aynı değeri kendi iş parçacığından okur. Kimliksiz tur / boş söz girmez |
-| `push(turn_task, text, kaynak)` | `kaynak` ∈ {`ara`, `onay`}; başka değer `ValueError`. Yazan yalnız `mind/turn_control._add_to_turn` (sesli + yazılı araya girme, onay cevabındaki `ApprovalResult.extra`) |
-| `drain` / `drain_messages(save)` | Beyin ajan döngüsünde araç kullanılabilen (`can_use_tools`) her round başında okur — araçsız son turda ek kutuda kalır; sıra korunur, okunan çıkar; mesaj `(Eray sen çalışırken ekledi) …` / `(Eray onay cevabında ekledi — onay sorduğun işin kendisi değil; onun kararı sana ayrıca iletildi, reddettiyse o işi yeniden deneme. Burada ondan FARKLI yeni bir istek varsa yalnız onu yap) …`; okunan ek Eray'ın sözü olarak geçmişe bir kez yazılır |
-| `leftover(turn_task)` | Tur sonunda tüketilmeyenler; kutuyu temizler. `next_text` yoksa ve iş iptal edilmediyse sonraki tur olur; işin defterinden `unextend` ile düşer (ek kaybolmaz, çift kayıt yok). İş iptal edildiyse (durdur / yeni istek) `unextend` YAPILMAZ: ek durdurulan işin defterinde kalır, "devam et"te kaybolmaz (`_leftover_addenda(keep=…)`) |
+| Key | Interrupted user turn's ID `lane.turn_task(worker)` (= `lane._OWNERS[thread.ident]`, the turn that opened the ledger job). Brain reads the same value from its own thread. Turns without an ID / empty utterances are not inserted |
+| `push(turn_task, text, kaynak)` | `kaynak` ∈ {`ara`, `onay`}; any other value raises `ValueError`. Only `mind/turn_control._add_to_turn` writes (voice + text interruption, `ApprovalResult.extra` in approval reply) |
+| `drain` / `drain_messages(save)` | Brain reads at the start of every round in the agent loop where tools can be used (`can_use_tools`) — on the tool-less final turn, addenda stay in the box; order is preserved, drained items are removed; message `(Eray sen çalışırken ekledi) …` (Eray added while you were working) / `(Eray onay cevabında ekledi — onay sorduğun işin kendisi değil; onun kararı sana ayrıca iletildi, reddettiyse o işi yeniden deneme. Burada ondan FARKLI yeni bir istek varsa yalnız onu yap) …` (Eray added in the approval reply — not the job you asked approval for itself; its decision was delivered to you separately, if he rejected it do not retry that job. If there is a new request here DIFFERENT from it, do only that); drained addenda are written once to history as Eray's utterance |
+| `leftover(turn_task)` | Unconsumed addenda at turn end; clears the box. If there is no `next_text` and the job was not canceled, it becomes the next turn; dropped from the job's ledger via `unextend` (addendum is not lost, no duplicate record). If the job was canceled (stop / new request), `unextend` is NOT called: the addendum remains in the stopped job's ledger and is not lost on "devam et" (continue) (`_leftover_addenda(keep=…)`) |
 
-- `_add_to_turn` dönüşü: `("ek", anahtar, iş)` — anahtar varsa HER ZAMAN kutuya; `running` (anlamadan SONRA taze) doluysa
-  `extend`, iş sürer, duraklatılmış iş duraklatılmış kalır. `("birlesik", "<eski söz> <yeni söz>", "")` — turun defter
-  işi/anahtarı yoksa (spekülatif sohbet turu) tur kesilir, birleşik söz yeniden anlaşılır. `("ayri", söz, "")` — salt
-  sohbet; söz kendi turunda.
-- Yarış: kesilen turun anahtarı anlama BAŞLARKEN kutuya konur (iş anlama sırasında başlasa da ek işe girer; beyin
-  anlama sırasında bitse de cevap atılmaz, ek sonraki tur olur). Anlamadan SONRA anahtar ve `running` taze okunur;
-  `decide_interruption` ve `_stop_task` taze işle ("onu boşver" iş anlama sırasında başlasa da iş nedeniyle durur).
-  Hızlı yol başarısızsa `"ekle"`.
-- **"Duyma" ipucu Anlama girdisidir** (`hints={"duyma": …}`; sohbet, araya giren söz ve onay cevabı yolları; onay
-  denetçisine de bağlam alanı): düşük STT güveni ve/veya `voice/listener.last_hearing_hint` — söz Lucy konuşurken
-  kısık sesle tetiksiz duyulduysa "yankı olabilir" + Lucy'nin sözüyle kelime örtüşmesi (yalnız örtüşme > 0 iken).
-  İpucu bilgi taşır, karar vermez: sözün Eray'ın mı Lucy'nin yankısı mı olduğuna model karar verir (ADR-043). Doğrudan
-  atma yalnız çalan cümleyle ardışık ≥ 3 kelime eşleşmesinde (biçim işi).
-- Onay cevabında durdur + hedef: ek yok (`extra == ()`); hedef `ApprovalResult.next_text` + taşınan anlamla sonraki tur.
+- `_add_to_turn` return: `("ek", anahtar, iş)` — whenever a key exists, ALWAYS pushed to the box; if `running` (fresh AFTER understanding) is non-empty,
+  `extend`, the job continues, a paused job remains paused. `("birlesik", "<eski söz> <yeni söz>", "")` — if the turn has no ledger
+  job/key (speculative chat turn), the turn is interrupted and the combined utterance is re-understood. `("ayri", söz, "")` — pure
+  chat; utterance runs in its own turn.
+- Race: the interrupted turn's key is placed in the box as understanding STARTS (even if a job starts during understanding, the addendum enters the job; even if the brain
+  finishes during understanding, the reply is not discarded and the addendum becomes the next turn). AFTER understanding, the key and `running` are read fresh;
+  `decide_interruption` and `_stop_task` use the fresh job (even if a job starts during understanding, "onu boşver" (never mind that) stops because of the job).
+  If the fast path fails, `"ekle"`.
+- **"Hearing" (`duyma`) hint is an Anlama input** (`hints={"duyma": …}`; chat, interrupting speech, and approval reply paths; also a context field for the approval
+  inspector): low STT confidence and/or `voice/listener.last_hearing_hint` — if speech was heard quietly without wake word while Lucy was speaking,
+  `"yankı olabilir"` (may be echo) + word overlap with Lucy's utterance (only when overlap > 0).
+  The hint carries information, it does not decide: the model decides whether the utterance is Eray's or Lucy's echo (ADR-043). Direct
+  discard happens only on ≥ 3 consecutive word matches with the playing sentence (shape check).
+- Stop + goal in an approval reply: no addendum (`extra == ()`); goal becomes the next turn via `ApprovalResult.next_text` + carried understanding.
 
-## 8. Dürtüler ve konuşma zemini — `core/mind/urges.py` (2026-11-20; ADR-048)
+## 8. Urges (`dürtü`) and speech floor — `core/mind/urges.py` (2026-11-20; ADR-048)
 
-Durum: **birim testli** (`tests/urges_test.py`, `tests/initiative_urges_test.py`, `tests/consumers_urges_test.py`),
-**canlıda denenmedi**. Yalnız `canlilik.v1` açıkken etkindir (varsayılan açık; `JARVIS_CANLILIK_V1=0` eski yol).
-RAM'dedir; kalıcı değildir (yeniden başlatmada dürtüler sıfırdan başlar).
+Status: **unit-tested** (`tests/urges_test.py`, `tests/initiative_urges_test.py`, `tests/consumers_urges_test.py`),
+**not live-tested**.
+In RAM; non-persistent (urges start from zero on restart).
 
-### 8.1 Otorite ve yazarlar
+### 8.1 Authority and writers
 
-| Durum | Tek otorite | Yazan | Okuyan |
+| State | Single authority | Writer | Reader |
 |---|---|---|---|
-| Kanal düzeyi (`yorum`, `seslenme`, `ic_ses`, `anlatim`, `kiskanclik`, `oneri`) | `urges` | `core/mind/initiative` (tick beslemesi: sıkılma, yaşayan istek; olay girişleri `feed_event`, `note_interest`, `drop_urge`; tüketim `note_spoken` → `discharge`). Olay kaynakları: `watch_react`, `narration`, `inner_monologue.think`, `jealousy_guard.note_preferred_other` / `note_ignored_for_rival` (ADR-057; `note_rivals` artık beslemez), `will.desire` — hepsi `initiative` üzerinden | `initiative.allows_speech`, `voice_gate`, debug `snapshot()` |
-| Sessiz kanal `hareket` (beden gezinmesi; ADR-057, 2026-11-21) | `urges` (`SESSIZ_KANALLAR`) | `core/mind/initiative._motion_step` her tick (kaynaklar `core/mind/body_urge`: sıkılma, boş monitör); tüketim `note_moved` (`moved` harcar, `stayed` kısmen, `blocked` harcamaz) | `initiative.allows_motion("roam")` (alıcılık `body_receptivity("hareket")`; varlık sıfırlamaz) → kabuk `roam` op |
-| Zemin sahibi (`eray` / `lucy` / `bos`) + canlılık | `urges.floor` | `initiative.floor_input` ← `frontend_bridge.set_floor` / `set_chat_hold(floor=…, turn=…)` ← `mind/dialog_loop` (ses başlayınca `eray`, geçerli söz, cevap bitti, döngü başı ve `finally` → `bos`), `mind/touch_reflex`, `mind/turn_control` | `initiative`, `voice_gate`, `watch_react.is_chat_active` (bayrak açık), `inner_monologue` (düşünme sessizliği) |
-| Kendiliğinden söz talebi (jeton) | `urges.try_claim` / `claim_valid` / `release_claim` | yalnız `core/mind/voice_gate.say` (`initiative.claim_floor` / `floor_still_mine` / `release_floor`) | — |
+| Channel level (`yorum`, `seslenme`, `ic_ses`, `anlatim`, `kiskanclik`, `oneri`) | `urges` | `core/mind/initiative` (tick feed: boredom, living desire; event inputs `feed_event`, `note_interest`, `drop_urge`; consumption `note_spoken` → `discharge`). Event sources: `watch_react`, `narration`, `inner_monologue.think`, `jealousy_guard.note_preferred_other` / `note_ignored_for_rival` (ADR-057; `note_rivals` no longer feeds), `will.desire` — all through `initiative` | `initiative.allows_speech`, `voice_gate`, debug `snapshot()` |
+| Silent channel `hareket` (body roaming; ADR-057, 2026-11-21) | `urges` (`SESSIZ_KANALLAR`) | `core/mind/initiative._motion_step` every tick (sources `core/mind/body_urge`: boredom, empty monitor); consumption `note_moved` (`moved` spends, `stayed` partially spends, `blocked` does not spend) | `initiative.allows_motion("roam")` (receptivity `body_receptivity("hareket")`; does not reset presence) → shell `roam` op |
+| Floor owner (`eray` / `lucy` / `bos`) + liveliness (`canlılık`) | `urges.floor` | `initiative.floor_input` ← `frontend_bridge.set_floor` / `set_chat_hold(floor=…, turn=…)` ← `mind/dialog_loop` (`eray` when audio starts, valid utterance, reply finished, loop start and `finally` → `bos`), `mind/touch_reflex`, `mind/turn_control` | `initiative`, `voice_gate`, `watch_react.is_chat_active` (flag on), `inner_monologue` (thinking silence) |
+| Spontaneous speech claim (token) | `urges.try_claim` / `claim_valid` / `release_claim` | only `core/mind/voice_gate.say` (`initiative.claim_floor` / `floor_still_mine` / `release_floor`) | — |
 
-- **Tek kesin kural:** zemin `eray` ya da `lucy` iken hiçbir söz kanalı ateşlenmez, talep alınamaz (sessiz kanal
-  `hareket` zemine tabi değildir, talep almaz — `try_claim("hareket")` hata; zemin `eray` iken alıcılığı dinleme
-  payıyla düşer). Talep sürerken zemin
-  `eray`/`lucy` olursa talep düşer ve söz seslendirilmez; `bos` girdisi süren talebe dokunmaz.
-- Lucy'nin sesi hâlâ çalıyorsa (`initiative._lucy_audible`: kayıtlı konuşmacının canlı bayrağı; yoksa 30 sn'den taze
-  "speaking" yayını) yeni söz bekler.
-- Bırakılmayan talep 180 sn sonra düşer (mühendislik sigortası; system_log uyarısı).
-- Sayıların tek yeri `config/persona.yaml` `ic_dunya:`; kod yalnız mühendislik yedeklerini taşır (ADR-044).
+- **Single hard rule:** while the floor is `eray` or `lucy`, no speech channel fires and no claim can be taken (silent channel
+  `hareket` is not subject to the floor and takes no claim — `try_claim("hareket")` errors; while the floor is `eray`, its receptivity drops by the listening
+  factor). If the floor becomes `eray`/`lucy` while a claim is active,
+  the claim drops and the utterance is not spoken; a `bos` input does not touch an active claim.
+- If Lucy's audio is still playing (`initiative._lucy_audible`: live flag of registered speaker; otherwise a "speaking" broadcast fresher than 30 s),
+  new speech waits.
+- An unreleased claim drops after 180 s (engineering safeguard; system_log warning).
+- Single home for numbers is `config/persona.yaml` `ic_dunya:`; code only holds engineering fallbacks (ADR-044).
 
-### 8.2 Tüketim sonucu
+### 8.2 Consumption outcome
 
-| Sonuç | Ne zaman | Etki |
+| Outcome | When | Effect |
 |---|---|---|
-| `spoke` | söz teslim edildi | düzey 0, zemin `bos`'a döner + Lucy'nin sözü canlılığa sayılır |
-| `silent` | `[SESSIZ]`, boş, tekrar, bayat, teslim hatası, VLM "sıradan" | düzey × (1 − `kismi_tuketim`), hazır durum biter |
-| `blocked` | zemin reddi ("zemin dolu", "söz sırası başkasına geçti") | düzey değişmez, istek hazır kalır |
+| `spoke` | utterance delivered | level 0, floor returns to `bos` + Lucy's utterance counts toward liveliness |
+| `silent` | `[SESSIZ]`, empty, duplicate, stale, delivery error, VLM "sıradan" (ordinary) | level × (1 − `kismi_tuketim`), ready state ends |
+| `blocked` | floor rejection ("zemin dolu" (floor busy), "söz sırası başkasına geçti" (turn passed to someone else)) | level unchanged, desire stays ready |
 
-## 9. İrade — `data/will.json` (2026-11-20; ADR-048)
+## 9. Will (`irade`) — `data/will.json` (2026-11-20; ADR-048)
 
-Lucy'nin isteklerinin tek otoritesi `core/mind/will.py`'dir; dosyayı yalnız bu modül yazar (git dışı; env
-`JARVIS_WILL_FILE`; atomik tmp + replace; okuma hatası salt-okur yapmaz, okununca birleştirilir; kayıpla okunan dosya
-yedeklenir `data/will.json.*.bak`). Durum: **birim testli** (`tests/will_test.py`, `tests/adim3_final_fixes_test.py`),
-**canlıda denenmedi**. Bayrak kapalıyken will motoru çalışmaz; persona `irade:` bölümü ve `[tavir:]` sözleşmesi de
-isteme girmez (`soul/persona.identity`).
+The sole authority for Lucy's desires is `core/mind/will.py`; only this module writes the file (outside git; env
+`JARVIS_WILL_FILE`; atomic tmp + replace; read error never makes it read-only, merged upon reading; a file read with loss
+is backed up to `data/will.json.*.bak`). Status: **unit-tested** (`tests/will_test.py`, `tests/adim3_final_fixes_test.py`),
+**not live-tested**. When the flag is off, the will engine does not run; persona's `irade:` section and `[tavir:]` contract are not
+included in the prompt (`soul/persona.identity`).
 
-### 9.1 Kayıt
+### 9.1 Record
 
 ```json
 {"istekler": [{"id": "3f9c1a2b7d", "metin": "birlikte bir belgesel izlemek", "istek_siddeti": 0.7,
@@ -423,47 +405,47 @@ isteme girmez (`soul/persona.identity`).
                "kapanis": "", "son": 0.0}]}
 ```
 
-- Şiddet `istek_siddeti · exp(-(şimdi − at) / istek_tau_sn)`; `unutma_esigi` altında istek kapanır. Ukde kendi
-  `ukde_tau_sn`'siyle söner. Sayılar `ic_dunya.irade` / `ic_dunya.ozel_ses`.
-- Ret bir iç olaydır: `on_answer(ret)` şiddeti `1 - ret_etkisi · güven · (0.5 + yakınlık) · (1 - 0.5 · oyunbazlık)`
-  payına indirir (`at` = ret anı). Koşul şiddete dokunmaz. Reddedilmiş / müzakeredeki isteğin `desire` tekrarı
-  şiddeti yükseltmez, `at`'i sıfırlamaz, öneriyi beslemez.
-- Okuma yolu (`prompt_line`, `describe`, `view`) salt okunurdur: sönmeyi uygulamaz, `pending` çözmez, dosya yazmaz.
-  Sönme `open_items` → `decay` ile tick'te (`initiative._feed_desires`) yürür.
-- Yaşayan kayıtlar (`acik`, `onerildi`, `ertelendi`, `muzakere`, `ukde`) hep saklanır; kapanmışların yalnız sonuncuları
-  (mühendislik sınırı).
+- Intensity `istek_siddeti · exp(-(now − at) / istek_tau_sn)`; below `unutma_esigi` the desire closes. Ukde (lingering unfulfilled wish) decays with its own
+  `ukde_tau_sn`. Numbers are in `ic_dunya.irade` / `ic_dunya.ozel_ses`.
+- Rejection is an internal event: `on_answer(ret)` reduces intensity by a factor of `1 - ret_etkisi · guven · (0.5 + affinity) · (1 - 0.5 · playfulness)`
+  (`at` = moment of rejection). Condition does not touch intensity. A repeated `desire` for a rejected / negotiating desire
+  does not raise intensity, does not reset `at`, and does not feed proposal.
+- Read paths (`prompt_line`, `describe`, `view`) are read-only: they do not apply decay, do not resolve `pending`, and do not write the file.
+  Decay runs in tick via `open_items` → `decay` (`initiative._feed_desires`).
+- Living records (`acik`, `onerildi`, `ertelendi`, `muzakere`, `ukde`) are always kept; for closed ones, only the most recent ones
+  (engineering limit).
 
-### 9.2 Durumlar ve geçişler
+### 9.2 States and transitions
 
-| Durum | Anlamı | Giren geçiş (çağıran) |
+| State | Meaning | Incoming transition (caller) |
 |---|---|---|
-| `acik` | İstek içinde yaşıyor, henüz önerilmedi | `desire` (`inner_monologue.think` → `will.desire_from_tags`); cevapsız öneri (`decay`) |
-| `onerildi` | Lucy dile getirdi; `pending` `oneri` sorusu açık | `propose` (`initiative._propose`, söz VoiceGate'ten çıktıktan sonra) |
-| `kabul` | Eray kabul etti — **yalnız kayıt**, hiçbir iş başlamaz | `on_answer(kabul)` |
-| `ertelendi` | "Şimdi olmaz, sonra"; ret değildir, K1 bağlamaz | `on_answer(erteleme)` |
-| `muzakere` | Ret ya da koşul; istek silinmez, Lucy tavır seçer | `on_answer(ret/kosul)`; tavır `choose_stance` (`note_reply` ← `remember_reply`) |
-| `vazgecti` | Acil/ciddi retle bırakıldı ya da müzakerede unutma eşiğinin altına söndü | `on_answer` (`ciddi` / `kritik`), `decay` |
-| `ukde` | Gönülsüz geçiştirme ya da reddedilmiş pazarlığın hevesi söndü (şiddet `muzakere_esigi` altında, unutma eşiği üstünde; açık üsteleme sorusu yokken); içte kalan istek (kalıcı) | `choose_stance(gecistirme)`, `on_answer(ret)` / `decay` (`_settle_negotiation`; koşulda değil) |
-| `sondu` | Kendiliğinden söndü (istek ya da ukde) | `decay` |
+| `acik` | Desire lives inside, not yet proposed | `desire` (`inner_monologue.think` → `will.desire_from_tags`); unanswered proposal (`decay`) |
+| `onerildi` | Lucy voiced it; `pending` `oneri` question open | `propose` (`initiative._propose`, after the utterance exits VoiceGate) |
+| `kabul` | Eray accepted — **log only**, no job starts | `on_answer(kabul)` |
+| `ertelendi` | "Şimdi olmaz, sonra" (not now, later); not a rejection, K1 does not bind | `on_answer(erteleme)` |
+| `muzakere` | Rejection or condition; desire is not deleted, Lucy chooses a stance (`tavir`) | `on_answer(ret/kosul)`; stance `choose_stance` (`note_reply` ← `remember_reply`) |
+| `vazgecti` | Dropped due to urgent/serious rejection or decayed below forget threshold during negotiation | `on_answer` (`ciddi` / `kritik`), `decay` |
+| `ukde` | Reluctant brushing-off or enthusiasm for a rejected negotiation faded (intensity below `muzakere_esigi`, above forget threshold; while no open insistence question); internalized lingering desire (persistent) | `choose_stance(gecistirme)`, `on_answer(ret)` / `decay` (`_settle_negotiation`; not on condition) |
+| `sondu` | Faded naturally (desire or ukde) | `decay` |
 
-- **Ret/kabul yalnız Anlama'dan** (`mind/turn_control._apply_will` → `will.handle_understanding` →
-  `Anlam.proposal_answer`, şema v8 `oneri_cevabi`): kime `lucy`, soru kimliği eşleşmeli, güven ≥ `ONERI_MIN_CONF`
-  (0.75), alıntı sözde kelime sınırında geçmeli. Aksi halde hiçbir şey değişmez. Kelime yedeği yoktur (ADR-043).
-- **K1:** `reddedildi` true iken Eray `away` ise öneri yapılmaz; `may_pursue` yalnız `kabul` ve reddedilmemiş istekte
-  true. Eray dönünce yeniden sorulabilir; ret yine bağlar.
-- **K2:** teklif `rapport.promise(davranis="teklif")` ile söz olur (varsayılan geçerlilik `bugun`).
-- **Etiketler:** `[tavir: yag_cekme|tartisma|diretme|gecistirme]`, `[teklif: …]`, `[istek: 0-1 | metin]` — cevabın en
-  sonunda. Ses, panel, konsol, DB ve bellek etiketsiz metni görür; ham metin yalnız `will.note_reply`'a gider. Etiket
-  yalnız `muzakere`deki isteğe uygulanır; müzakere henüz açılmadıysa `bekleyen_tavir` olarak 20 sn bekler ve yalnız
-  cevaplanan söz duyulduktan SONRA yazıldıysa uygulanır (söz damgası `heard_at`, `mind/turn_control`).
-- Açık `oneri` sorusu olan `muzakere` kaydı (Lucy üsteledi, cevap bekliyor) yeniden önerilmez ve öneriyi beslemez.
-  `oneri` sorusunun ömrü `ic_dunya.irade.oneri_bekleme_sn` (600 sn).
-- Bilinç bloğu: `will.prompt_line()` ("açık isteğin …, Eray reddetti: '…', duygun …") ve `private_voice.prompt_lines()`
-  ("Söylemediğin düşüncelerin…", "Ukdelerin…" — ukdeler `will.grudges()`'dan okunur, kopya yok).
-- Bilinen boşluklar: ukde duyguya bağlı değil; `kritik` üreticisi yok (ayrılmış); 600 sn'den geç gelen cevap öneriye
-  bağlanmaz. *(ADR-050 ile, 2026-11-21: ukde artık burukluk bırakır — `_to_grudge` kuyruğa koyar, `_flush_feelings`
-  kilit dışında `AffectEvent("ukde")` → `mood.note_ukde` (`ukde_izi`, §6.1). Tavır `active_stance(now)` ile salt okunur; seçilen tavır
-  `will.stance` olayıyla yayınlanır (§6.1a). Mood kilidi altında `will` çağrılmaz.)*
+- **Rejection/acceptance only from Anlama** (`mind/turn_control._apply_will` → `will.handle_understanding` →
+  `Anlam.proposal_answer`, schema v8 `oneri_cevabi`): addressed to `lucy`, question ID must match, confidence ≥ `ONERI_MIN_CONF`
+  (0.75), quote must appear at a word boundary in the utterance. Otherwise nothing changes. There is no keyword fallback (ADR-043).
+- **K1:** while `reddedildi` is true, if Eray is `away`, no proposal is made; `may_pursue` is true only on `kabul` and non-rejected desires.
+  Once Eray returns it may be asked again; rejection binds again.
+- **K2:** an offer becomes a promise via `rapport.promise(davranis="teklif")` (default validity `bugun`).
+- **Tags:** `[tavir: yag_cekme|tartisma|diretme|gecistirme]`, `[teklif: …]`, `[istek: 0-1 | metin]` — at the very end of the
+  reply. Voice, panel, console, DB, and memory see the tagless text; raw text goes only to `will.note_reply`. The tag applies
+  only to a desire in `muzakere`; if negotiation has not opened yet, it waits for 20 s as `bekleyen_tavir` and is applied only if
+  written AFTER the answered utterance was heard (utterance timestamp `heard_at`, `mind/turn_control`).
+- A `muzakere` record with an open `oneri` question (Lucy insisted, waiting for an answer) is not re-proposed and does not feed proposal.
+  Lifetime of an `oneri` question is `ic_dunya.irade.oneri_bekleme_sn` (600 s).
+- Consciousness block: `will.prompt_line()` ("açık isteğin …, Eray reddetti: '…', duygun …" (your open desire …, Eray rejected: '…', your emotion …)) and `private_voice.prompt_lines()`
+  ("Söylemediğin düşüncelerin…" (Your unspoken thoughts…), "Ukdelerin…" (Your lingering wishes…) — ukdes are read from `will.grudges()`, no copy).
+- Known gaps: ukde is not tied to emotion; no `kritik` producer (reserved); a reply arriving later than 600 s is not linked to
+  the proposal. *(With ADR-050, 2026-11-21: ukde now leaves lingering resentment (`burukluk`) — `_to_grudge` enqueues it, `_flush_feelings`
+  emits `AffectEvent("ukde")` → `mood.note_ukde` (`ukde_izi`, §6.1) outside the lock. Stance is read-only via `active_stance(now)`; the chosen stance is
+  published with the `will.stance` event (§6.1a). `will` is never called under the mood lock.)*
 
 ## 10. Step 4 authorities — provenance, moved paths, tool effects, Lucy accounts, absence (2026-11-21; ADR-054; in code, unit-tested; not tried live)
 
