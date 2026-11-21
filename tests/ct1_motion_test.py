@@ -3,10 +3,10 @@
 Eray: "ağır iş yokken iki monitörde de, özellikle sol monitör boşken orada takılabilir; her zaman etrafta." Bugün
 gezinme yalnız tick tetiğinde ve sıkılma ≥ 0.35 + etkinlik beyaz listesindeydi; yön rastgele 140 px.
 
-Bayrak `canlilik.v1` açıkken gezinme ADR-044 dürtü motorundan doğar (`urges` kanalı `hareket`, zemine tabi değil):
+Gezinme ADR-044 dürtü motorundan doğar (`urges` kanalı `hareket`, zemine tabi değil):
 sıkılma ve boş monitör besler, `initiative.tick` her adımda yuvarlar; alıcılık `body_receptivity("hareket")` =
 görgü(etkinlik) × (1 + rica eğimi) × dinleme payı(zemin). Eray'ın varlığı alıcılığı SIFIRLAMAZ. Yer kabukta
-(`body/destinations.resolve("kesif")`, saf). Bayrak kapalıyken eski yol aynen. Tohumlu; sahte kabuk; Qt penceresi yok.
+(`body/destinations.resolve("kesif")`, saf). Tohumlu; sahte kabuk; Qt penceresi yok.
 """
 import contextlib
 import hashlib
@@ -35,19 +35,6 @@ def check(cond, msg):
     global PASS
     assert cond, msg
     PASS += 1
-
-
-@contextlib.contextmanager
-def flag(on: bool):
-    old = os.environ.get("JARVIS_CANLILIK_V1")
-    os.environ["JARVIS_CANLILIK_V1"] = "1" if on else "0"
-    try:
-        yield
-    finally:
-        if old is None:
-            os.environ.pop("JARVIS_CANLILIK_V1", None)
-        else:
-            os.environ["JARVIS_CANLILIK_V1"] = old
 
 
 def _ctx(activity: str, since_chat: float = 1e9):
@@ -120,8 +107,7 @@ def _gaps(xs):
 
 # ---------------------------------------------------------------- testler
 def eray_varken_gezinir():
-    with flag(True):
-        runs = {sd: _sim(sd) for sd in range(1, 6)}
+    runs = {sd: _sim(sd) for sd in range(1, 6)}
     counts = [len(v) for v in runs.values()]
     check(all(n >= 1 for n in counts), f"Eray varken 60 dk'da her tohumda en az bir gezinme: {counts}")
     gaps = [g for v in runs.values() for g in _gaps([0.0, *v])]
@@ -135,15 +121,13 @@ def eray_varken_gezinir():
 
 
 def eray_konusurken_gezinmez(bos_counts):
-    with flag(True):
-        eray = [len(_sim(sd, holder="eray")) for sd in range(1, 6)]
+    eray = [len(_sim(sd, holder="eray")) for sd in range(1, 6)]
     check(sum(eray) < sum(bos_counts), f"Eray konuşurken daha az gezinir (dinleme payı): {eray} < {bos_counts}")
     print(f"  zemin Eray'da: {eray} (zemin boş: {bos_counts})")
 
 
 def bos_monitor_besler(bos_counts):
-    with flag(True):
-        dolu = [len(_sim(sd, empty=True)) for sd in range(1, 6)]
+    dolu = [len(_sim(sd, empty=True)) for sd in range(1, 6)]
     check(sum(dolu) > sum(bos_counts), f"boş monitör hareket dürtüsünü besler: {dolu} > {bos_counts}")
     print(f"  bir monitör boşken: {dolu}")
 
@@ -151,90 +135,85 @@ def bos_monitor_besler(bos_counts):
 def agir_iste_gezinmez():
     from core.mind import commitments
 
-    with flag(True):
-        I, U = _fresh("agir")
-        clock = [70_000.0]
-        with _world(I, clock):
-            r0 = I.body_receptivity("hareket", _ctx("diğer"))
-            check(r0 > 0.0, f"iş yokken alıcılık var: {r0:.3f}")
-            jid = commitments.begin("masaüstüne bir not dosyası oluştur", task_id="turn-ct1-motion")
-            check(bool(commitments.running_id()) and jid, "Lucy bir iş yapıyor")
-            check(I.body_receptivity("hareket", _ctx("diğer")) == 0.0, "ağır işteyken gezinme alıcılığı 0")
-            ok, why = I.allows_motion("roam", _ctx("diğer"))
-            check(not ok, f"ağır işteyken gezinmez: {why}")
-        I, U = _fresh("beyin-turu")
-        with _world(I, clock):
-            U.floor_set("lucy")   # Eray konuştu, Lucy'nin cevap sırası: beyin turu sürüyor
-            check(I.body_receptivity("hareket", _ctx("diğer")) == 0.0, "beyin turu sürerken alıcılık 0")
+    I, U = _fresh("agir")
+    clock = [70_000.0]
+    with _world(I, clock):
+        r0 = I.body_receptivity("hareket", _ctx("diğer"))
+        check(r0 > 0.0, f"iş yokken alıcılık var: {r0:.3f}")
+        jid = commitments.begin("masaüstüne bir not dosyası oluştur", task_id="turn-ct1-motion")
+        check(bool(commitments.running_id()) and jid, "Lucy bir iş yapıyor")
+        check(I.body_receptivity("hareket", _ctx("diğer")) == 0.0, "ağır işteyken gezinme alıcılığı 0")
+        ok, why = I.allows_motion("roam", _ctx("diğer"))
+        check(not ok, f"ağır işteyken gezinmez: {why}")
+    I, U = _fresh("beyin-turu")
+    with _world(I, clock):
+        U.floor_set("lucy")   # Eray konuştu, Lucy'nin cevap sırası: beyin turu sürüyor
+        check(I.body_receptivity("hareket", _ctx("diğer")) == 0.0, "beyin turu sürerken alıcılık 0")
 
 
 def oyunda_kaba():
     from core.mind import urges as U
 
-    with flag(True):
-        I, _ = _fresh("oyun")
-        clock = [80_000.0]
-        with _world(I, clock, activity="oyun"):
-            gorgu = U.params()["hareket"]["gorgu"]
-            rec = I.body_receptivity("hareket", _ctx("oyun"))
-            check(rec <= gorgu["oyun"] + 1e-9, f"oyunda alıcılık görgüyü aşmaz: {rec:.3f} ≤ {gorgu['oyun']:.3f}")
-            check(gorgu["oyun"] < gorgu["diğer"] and gorgu["odaklı_iş"] < gorgu["boşta"]
-                  and gorgu["izliyor"] < gorgu["geziniyor"], f"oyun/odaklı iş/izleme düşük, boşta yüksek: {gorgu}")
-            check(I.body_receptivity("hareket", _ctx("görüşme")) == 0.0, "görüşmede 0")
-        n_oyun = sum(len(_sim(sd, activity="oyun")) for sd in range(1, 6))
-        n_bosta = sum(len(_sim(sd, activity="boşta")) for sd in range(1, 6))
-        check(n_oyun < n_bosta, f"oyunda boştakinden az gezinir: {n_oyun} < {n_bosta}")
-        print(f"  oyunda {n_oyun} / boşta {n_bosta} gezinme (5 tohum × 60 dk)")
+    I, _ = _fresh("oyun")
+    clock = [80_000.0]
+    with _world(I, clock, activity="oyun"):
+        gorgu = U.params()["hareket"]["gorgu"]
+        rec = I.body_receptivity("hareket", _ctx("oyun"))
+        check(rec <= gorgu["oyun"] + 1e-9, f"oyunda alıcılık görgüyü aşmaz: {rec:.3f} ≤ {gorgu['oyun']:.3f}")
+        check(gorgu["oyun"] < gorgu["diğer"] and gorgu["odaklı_iş"] < gorgu["boşta"]
+              and gorgu["izliyor"] < gorgu["geziniyor"], f"oyun/odaklı iş/izleme düşük, boşta yüksek: {gorgu}")
+        check(I.body_receptivity("hareket", _ctx("görüşme")) == 0.0, "görüşmede 0")
+    n_oyun = sum(len(_sim(sd, activity="oyun")) for sd in range(1, 6))
+    n_bosta = sum(len(_sim(sd, activity="boşta")) for sd in range(1, 6))
+    check(n_oyun < n_bosta, f"oyunda boştakinden az gezinir: {n_oyun} < {n_bosta}")
+    print(f"  oyunda {n_oyun} / boşta {n_bosta} gezinme (5 tohum × 60 dk)")
 
 
 def varlik_sifirlamaz():
     from core import presence as P
 
-    with flag(True):
-        I, _ = _fresh("varlik")
-        clock = [90_000.0]
-        P.observe(0.0, 0.0, now=clock[0])
-        with _world(I, clock):
-            check(P.state() == "present" and I.body_receptivity("hareket", _ctx("diğer")) > 0.0,
-                  "Eray'ın varlığı alıcılığı sıfırlamaz (B9'un özü)")
+    I, _ = _fresh("varlik")
+    clock = [90_000.0]
+    P.observe(0.0, 0.0, now=clock[0])
+    with _world(I, clock):
+        check(P.state() == "present" and I.body_receptivity("hareket", _ctx("diğer")) > 0.0,
+              "Eray'ın varlığı alıcılığı sıfırlamaz (B9'un özü)")
 
 
 def rica_egimi():
     from core.mind import rapport
 
-    with flag(True):
-        I, _ = _fresh("rica-hareket")
-        clock = [95_000.0]
-        cur = {"tur": "diğer", "medya": ""}
-        with _world(I, clock), patch.object(rapport, "situation", lambda: dict(cur)):
-            r0 = I.body_receptivity("hareket", _ctx("diğer"))
-            rapport.accept("hareket", "azalt", "Eray biraz daha az gezinmemi istedi", siddet=0.6, gecerlilik="bugun",
-                           current=cur)
-            r1 = I.body_receptivity("hareket", _ctx("diğer"))
-            check(r1 < r0, f"'daha az gezin' ricası alıcılığı kısar: {r0:.3f} -> {r1:.3f}")
+    I, _ = _fresh("rica-hareket")
+    clock = [95_000.0]
+    cur = {"tur": "diğer", "medya": ""}
+    with _world(I, clock), patch.object(rapport, "situation", lambda: dict(cur)):
+        r0 = I.body_receptivity("hareket", _ctx("diğer"))
+        rapport.accept("hareket", "azalt", "Eray biraz daha az gezinmemi istedi", siddet=0.6, gecerlilik="bugun",
+                       current=cur)
+        r1 = I.body_receptivity("hareket", _ctx("diğer"))
+        check(r1 < r0, f"'daha az gezin' ricası alıcılığı kısar: {r0:.3f} -> {r1:.3f}")
 
 
 def yerinde_dur_kurali():
-    with flag(True):
-        I, U = _fresh("yerinde-dur")
-        clock = [100_000.0]
-        U.feed("hareket", 1000.0, "çok kıpır kıpır")
-        with _world(I, clock, can_roam=False):
-            check(I.body_receptivity("hareket", _ctx("boşta")) == 0.0, "'yerinde dur' kuralı → alıcılık 0")
-            ok, why = I.allows_motion("roam", _ctx("boşta"))
-            check(not ok, f"'yerinde dur' varken gezinmez: {why}")
-            moves = []
-            I.register(roam=lambda hedef=None: moves.append(hedef) or True)
-            for _ in range(200):
-                clock[0] += 5.0
-                I.tick()
-            check(not moves, f"tick de gezinmez: {moves[:2]}")
-        I, U = _fresh("oturuyor")
-        from core import posture
-        posture.get_machine().base = "sitting"
-        with _world(I, clock):
-            check(I.body_receptivity("hareket", _ctx("boşta")) == 0.0, "otururken kendiliğinden gezinme yok (C5'e)")
-        posture.reset_machine()
+    I, U = _fresh("yerinde-dur")
+    clock = [100_000.0]
+    U.feed("hareket", 1000.0, "çok kıpır kıpır")
+    with _world(I, clock, can_roam=False):
+        check(I.body_receptivity("hareket", _ctx("boşta")) == 0.0, "'yerinde dur' kuralı → alıcılık 0")
+        ok, why = I.allows_motion("roam", _ctx("boşta"))
+        check(not ok, f"'yerinde dur' varken gezinmez: {why}")
+        moves = []
+        I.register(roam=lambda hedef=None: moves.append(hedef) or True)
+        for _ in range(200):
+            clock[0] += 5.0
+            I.tick()
+        check(not moves, f"tick de gezinmez: {moves[:2]}")
+    I, U = _fresh("oturuyor")
+    from core import posture
+    posture.get_machine().base = "sitting"
+    with _world(I, clock):
+        check(I.body_receptivity("hareket", _ctx("boşta")) == 0.0, "otururken kendiliğinden gezinme yok (C5'e)")
+    posture.reset_machine()
 
 
 def davet_besler():
@@ -244,86 +223,56 @@ def davet_besler():
 
     from soul import self_control
 
-    with flag(True):
-        I, U = _fresh("davet")
-        I._RNG.seed(7)
-        once = U.level("hareket")
-        with patch("soul.self_control.state_manager.apply_rule", return_value={"modes": {}}),                 patch("soul.self_control.state_manager.clear_rule", return_value={"modes": {}}),                 patch("soul.self_control._sync_pose"):
-            self_control.apply_change(SimpleNamespace(tur="gezinebilirsin"), "Biraz etrafta dolaş istersen.")
-        sonra = U.level("hareket")
-        check(sonra - once > 1.0, f"davet hareket dürtüsünü besler: {once:.2f} → {sonra:.2f}")
-        clock = [200_000.0]
-        moves = []
-        I.register(roam=lambda hedef=None: moves.append(clock[0]) or True)
-        U.feed("hareket", float(U.params()["besleme"]["hareket_davet"]), "davet", now=clock[0])
-        with _world(I, clock, activity="lucy_ile", boredom=0.0, empty=False):
-            for _ in range(36):   # 3 dk
-                clock[0] += 5.0
-                I.tick()
-        check(moves, "davetten sonra birkaç dakika içinde kalkar (boş monitör ve sıkılma olmadan da)")
-
-
-def eski_yol_ayni():
-    with flag(False):
-        I, U = _fresh("eski")
-        clock = [110_000.0]
-        U.feed("hareket", 1000.0, "bayrak kapalı: dürtü etkisiz olmalı")
-        with _world(I, clock, boredom=0.5):
-            ok, why = I.allows_motion("roam", _ctx("boşta"))
-            check(ok and "sıkılma 0.50" in why, f"eski yol: boşta + sıkılma 0.5 → gezinir ({why})")
-            check(not I.allows_motion("roam", _ctx("izliyor"))[0], "eski yol: izlerken gezinmez")
-            check(not I.allows_motion("roam", _ctx("oyun"))[0], "eski yol: oyunda gezinmez")
-        with _world(I, clock, boredom=0.2):
-            check(not I.allows_motion("roam", _ctx("boşta"))[0], "eski yol: sıkılmamışken gezinmez (0.35 eşiği)")
-        with _world(I, clock, boredom=0.9, can_roam=False):
-            check(not I.allows_motion("roam", _ctx("boşta"))[0], "eski yol: 'yerinde dur' kuralı")
-        # Eski yol: tetik yokken gezinme yok; tetikte kabuk ARGÜMANSIZ çağrılır (bugünkü walk_dir).
-        calls = []
-        I.register(roam=lambda *a: calls.append(a) or True)
-        I._S.prev_activity, I._S.boredom_band = "boşta", 3   # sıkılma eşikleri çoktan geçildi: tetik yok
-        with _world(I, clock, activity="boşta", boredom=0.9):
-            for _ in range(50):
-                clock[0] += 5.0
-                I.tick()
-        check(not calls, f"eski yol: tetik yokken her adımda gezinme yok: {calls[:2]}")
-        with _world(I, clock, activity="diğer", boredom=0.9):
-            I.tick()   # etkinlik değişti → tetik
-        check(calls == [()], f"eski yol: tetikte argümansız roam(): {calls}")
+    I, U = _fresh("davet")
+    I._RNG.seed(7)
+    once = U.level("hareket")
+    with patch("soul.self_control.state_manager.apply_rule", return_value={"modes": {}}),                 patch("soul.self_control.state_manager.clear_rule", return_value={"modes": {}}),                 patch("soul.self_control._sync_pose"):
+        self_control.apply_change(SimpleNamespace(tur="gezinebilirsin"), "Biraz etrafta dolaş istersen.")
+    sonra = U.level("hareket")
+    check(sonra - once > 1.0, f"davet hareket dürtüsünü besler: {once:.2f} → {sonra:.2f}")
+    clock = [200_000.0]
+    moves = []
+    I.register(roam=lambda hedef=None: moves.append(clock[0]) or True)
+    U.feed("hareket", float(U.params()["besleme"]["hareket_davet"]), "davet", now=clock[0])
+    with _world(I, clock, activity="lucy_ile", boredom=0.0, empty=False):
+        for _ in range(36):   # 3 dk
+            clock[0] += 5.0
+            I.tick()
+    check(moves, "davetten sonra birkaç dakika içinde kalkar (boş monitör ve sıkılma olmadan da)")
 
 
 def kanal_zemine_tabi_degil():
-    with flag(True):
-        I, U = _fresh("zemin-hareket")
-        check("hareket" in U.CHANNELS and "hareket" in U.SESSIZ_KANALLAR and "hareket" not in U.SOZ_KANALLARI,
-              "hareket sessiz (beden) kanalı")
-        U.feed("hareket", 5.0, "kıpır kıpır", now=1000.0)
-        for holder in ("lucy", "eray"):
-            U.floor_set(holder)
-            rng = random.Random(11)
-            fired = sum(U.should_fire("hareket", 1.0, 5.0, rng=rng, now=1000.0) for _ in range(400))
-            check(0 < fired < 400, f"zemin {holder} iken de olasılıklı ateşler: {fired}/400")
-            check(U.floor_blocks(0.0, channel="hareket", now=1000.0) is False, "zemin hareketi beklemez")
-        U.floor_set("bos")
-        try:
-            U.try_claim("hareket")
-            check(False, "hareket zemin talep edemez")
-        except ValueError:
-            check(True, "try_claim('hareket') hata")
-        # Kanalsız ortalama yalnız söz kanallarından (bugünkü ortalama değişmez).
-        p = U.params()["kanallar"]
-        soz = [p[ch]["zemin_esigi"] for ch in U.SOZ_KANALLARI]
-        for i, who in enumerate(("eray", "lucy", "eray")):
-            U.floor_note_turn(who, now=2000.0 + i)
-        live = U.floor_state(now=2003.0)["liveliness"]
-        esik = sum(soz) / len(soz) * live
-        check(U.floor_blocks(esik * 0.99, now=2003.0) and not U.floor_blocks(esik * 1.01, now=2003.0),
-              "kanalsız zemin eşiği söz kanallarının ortalaması")
-        # Söz kanalları zemin kuralını korur.
-        U.feed("yorum", 1000.0, "çok güçlü an", now=3000.0)
-        U.floor_set("eray")
-        check(not any(U.should_fire("yorum", 10.0, 1.0, rng=random.Random(3), now=3000.0) for _ in range(500)),
-              "söz kanalı zemin Eray'dayken asla ateşlenmez")
-        U.floor_set("bos")
+    I, U = _fresh("zemin-hareket")
+    check("hareket" in U.CHANNELS and "hareket" in U.SESSIZ_KANALLAR and "hareket" not in U.SOZ_KANALLARI,
+          "hareket sessiz (beden) kanalı")
+    U.feed("hareket", 5.0, "kıpır kıpır", now=1000.0)
+    for holder in ("lucy", "eray"):
+        U.floor_set(holder)
+        rng = random.Random(11)
+        fired = sum(U.should_fire("hareket", 1.0, 5.0, rng=rng, now=1000.0) for _ in range(400))
+        check(0 < fired < 400, f"zemin {holder} iken de olasılıklı ateşler: {fired}/400")
+        check(U.floor_blocks(0.0, channel="hareket", now=1000.0) is False, "zemin hareketi beklemez")
+    U.floor_set("bos")
+    try:
+        U.try_claim("hareket")
+        check(False, "hareket zemin talep edemez")
+    except ValueError:
+        check(True, "try_claim('hareket') hata")
+    # Kanalsız ortalama yalnız söz kanallarından (bugünkü ortalama değişmez).
+    p = U.params()["kanallar"]
+    soz = [p[ch]["zemin_esigi"] for ch in U.SOZ_KANALLARI]
+    for i, who in enumerate(("eray", "lucy", "eray")):
+        U.floor_note_turn(who, now=2000.0 + i)
+    live = U.floor_state(now=2003.0)["liveliness"]
+    esik = sum(soz) / len(soz) * live
+    check(U.floor_blocks(esik * 0.99, now=2003.0) and not U.floor_blocks(esik * 1.01, now=2003.0),
+          "kanalsız zemin eşiği söz kanallarının ortalaması")
+    # Söz kanalları zemin kuralını korur.
+    U.feed("yorum", 1000.0, "çok güçlü an", now=3000.0)
+    U.floor_set("eray")
+    check(not any(U.should_fire("yorum", 10.0, 1.0, rng=random.Random(3), now=3000.0) for _ in range(500)),
+          "söz kanalı zemin Eray'dayken asla ateşlenmez")
+    U.floor_set("bos")
 
 
 GOLDEN = "69837bb3ea70242354690e4040a6a2d16ba3f759e2cbc3d42e98fb0c2d3d4988"   # bu dilimden ÖNCEKİ _compute
@@ -570,7 +519,6 @@ def main():
     rica_egimi()
     yerinde_dur_kurali()
     davet_besler()
-    eski_yol_ayni()
     kanal_zemine_tabi_degil()
     gunluk_kayma_dizisi()
     bos_monitor_tercihi()

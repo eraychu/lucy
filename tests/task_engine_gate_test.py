@@ -161,7 +161,7 @@ def engine(planner_answers, worker, **kw):
     eng = Engine(MissionStore(tempfile.mkdtemp(prefix="lucy_eval_store_", dir=TMP)), planner_llm=planner_llm,
                  worker=worker, notifier=notes.append, env_text="- Python 3.12",
                  ws_base=tempfile.mkdtemp(prefix="lucy_eval_ws_", dir=TMP), run_free=False, max_minutes=5,
-                 retry_sec=0.05, wait_tries=40, voice_policy=VoicePolicy(gap_sec=0.0), **kw)
+                 retry_sec=0.05, wait_tries=40, voice_policy=VoicePolicy(), **kw)
     return eng, notes
 
 

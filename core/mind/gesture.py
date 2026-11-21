@@ -14,7 +14,7 @@ Hangi hareketin oynayacağına burada karar verilir:
 
 Sesli komutlar ("zıpla", "dans et") bu süzgeçten geçmez (main → jarvis_bridge doğrudan).
 
-C3 §5 (bayrak `canlilik.v1`): tavır ve küslük bedende. `affect.changed` (küstü / küslük geçti / öfkeyle ret /
+C3 §5: tavır ve küslük bedende. `affect.changed` (küstü / küslük geçti / öfkeyle ret /
 kıskançlık) ve `will.stance` (müzakerede seçilen tavır) olaylarına yalnız HAFİF bir jestle karşılık verilir
 (`react`; tablo aşağıda, var olan jest aralığı) ve yüz `emotion_sync.push(force=True)` ile güncellenir. Duruş, poz ya
 da kenar olayı yoktur; olay kararı tablodan gelir (kelime değil).
@@ -185,15 +185,6 @@ def react(kind: str, now: float | None = None) -> str | None:
     return g
 
 
-def _canlilik() -> bool:
-    try:
-        from core import config
-
-        return bool(config.get("canlilik.v1"))
-    except (ImportError, KeyError):
-        return False
-
-
 def _embody(kind: str) -> None:
     """Olayı bedene taşı: hafif jest (varsa; source="auto", duruş değiştirmez) + yüz güncellemesi. Hata yutulur:
     beden ulaşılamasa da duygu ve irade sürer."""
@@ -215,13 +206,13 @@ def _embody(kind: str) -> None:
 
 def _on_affect(kind: str = "", **_payload) -> None:
     """`affect.changed`: yalnız tabloda karşılığı olan olaylar (küstü, küslük geçti, öfkeyle ret, kıskançlık)."""
-    if str(kind or "") in AFFECT_GESTURES and _canlilik():
+    if str(kind or "") in AFFECT_GESTURES:
         _embody(str(kind))
 
 
 def _on_stance(tavir: str = "", **_payload) -> None:
     """`will.stance`: müzakerede seçilen tavır."""
-    if str(tavir or "") in STANCE_GESTURES and _canlilik():
+    if str(tavir or "") in STANCE_GESTURES:
         _embody(str(tavir))
 
 

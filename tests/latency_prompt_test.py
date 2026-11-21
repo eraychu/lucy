@@ -113,7 +113,6 @@ def test_prompt_order_and_ask_latency() -> None:
          patch.object(B._mood, "on_lucy_reply"), \
          patch("core.emotion_sync.push"), \
          patch("core.jealousy_guard.mark_activity"), \
-         patch("core.inner_monologue.note_user_activity"), \
          patch("core.repair_loop.after_user_message"), \
          patch("core.agent_events.emit"):
         out = j.ask("selam canım", on_sentence=lambda s: None, fast_lane=True, voice_mode=False)

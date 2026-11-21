@@ -46,9 +46,6 @@ DEFAULTS = {
         "audio_spike": True,
         # Kendiliğinden tepki (canlı ama spam değil)
         "react": True,
-        "react_min_gap_sec": 25,
-        "react_max_per_10min": 6,
-        "react_max_per_hour": 90,
     },
 }
 

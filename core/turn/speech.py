@@ -65,9 +65,7 @@ def remember_reply(answer, raw=None, acted: bool = False) -> None:
     text = str(answer if raw is None else raw or "")
     try:
         # Adım 3 (irade): müzakeredeki isteğe Lucy'nin seçtiği tavır (cevabındaki [tavir: …] / [teklif: …] etiketi).
-        from core.mind import initiative, will
-        if not initiative.canlilik_acik():
-            return
+        from core.mind import will
         will.note_reply(text)
     except (ImportError, OSError, ValueError, TypeError, KeyError):
         _swallowed()

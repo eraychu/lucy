@@ -1,20 +1,8 @@
-"""Veto kapısı + söylenerek yapma (grudging compliance) — Faz 2.
+"""Veto kapısı: iş sınıflandırma (`classify`) + öfkeyle ret (C3).
 
-Kurallar:
-- Öfke kritik eşiğin (mood.ANGER_FURIOUS / is_furious) üzerindeyse ve gelen istek
-  **kritik/acil bir sistem işlemi değilse**, Lucy 1 kereliğine isteği reddeder.
-  Red anında hak tüketilir (`state_manager.mark_veto`). Aynı istek tekrar gelirse
-  sistem kilitlenmez: Lucy söylenerek/surat asarak yerine getirir.
-- Kritik sistem işlemleri (kapatma, silme, powershell, format...) **asla veto
-  edilmez**; gerekirse yalnız tonu sertleşir.
-- Sohbet/soru istekleri veto edilmez; bunun yerine "soğuk/kısa cevap" moduna
-  geçilir (tam red yok). LLM bunu `[RUH HALİ]` direktifiyle uygular.
-- Hazır veto / söylenme cümlesi YOK (vizyon §3 "Sıfır yapaylık", Adım 3 Task 4): bu modül yalnız kip kararını
-  verir; reddediş ya da söylenerek yapış sözü o anki ruh haliyle modelden doğar.
-
-Yukarıdaki `check` / `tone_mode` / `classify` / 1 kerelik veto ESKİ yoldur (bayrak `canlilik.v1` kapalı; barışınca hak
-iadesi `soul/repair_loop._release_veto`). Bayrak açıkken (C3 Duygu, tasarım §2) öfkeyle ret Lucy'nin KARARIDIR:
-`offer` / `prompt_line` / `note_reply` (aşağıda). Kelime yolu (`_CRITICAL_RE`, `_CMD_RE`, `classify`) orada yoktur.
+Öfkeyle ret (C3 Duygu, tasarım §2) Lucy'nin KARARIDIR: `offer` / `prompt_line` / `note_reply` (aşağıda). Kelime yolu
+(`_CRITICAL_RE`, `_CMD_RE`, `classify`) orada yoktur; `classify` yalnız hızlı yolun komut/sohbet ayrımı içindir.
+Hazır veto / söylenme cümlesi YOK (vizyon §3 "Sıfır yapaylık"): ret sözü o anki ruh haliyle modelden doğar.
 
 Performans: tamamı sözlük/regex; LLM yok (≪ 1 ms).
 """
@@ -57,11 +45,6 @@ def _norm(text: str) -> str:
     return re.sub(r"\s+", " ", t).strip(" .,!?…")
 
 
-def is_critical(text: str) -> bool:
-    """İstek kritik/onay gerektiren bir sistem işlemi mi?"""
-    return bool(_CRITICAL_RE.search(_norm(text)))
-
-
 def classify(text: str) -> str:
     """'command' (PC işlemi) | 'chat' (sohbet/soru)."""
     t = _norm(text)
@@ -75,67 +58,7 @@ def classify(text: str) -> str:
     return "chat"
 
 
-def _veto_used() -> bool:
-    try:
-        return bool((_sm.get().get("veto") or {}).get("used"))
-    except Exception:
-        return False
-
-
-def check(text: str, is_cmd: bool | None = None, critical: bool | None = None) -> dict:
-    """Veto/ton kararını verir.
-
-    Dönen: {allowed, mode, is_command, critical, reason}
-      mode: normal | cold | grudging | veto
-    `veto` dönerse hak **burada** tüketilir; çağıran isteği uygulamamalıdır.
-    """
-    t = str(text or "")
-    cmd = classify(t) == "command" if is_cmd is None else bool(is_cmd)
-    crit = is_critical(t) if critical is None else bool(critical)
-    furious = _mood.is_furious()
-    sulking = _mood.is_sulking()
-    annoyed = _mood.label() in ("annoyed", "angry", "sulk")
-
-    if crit:
-        # Asla veto yok; ton yalnızca sertleşebilir.
-        mode = "grudging" if (furious or sulking or annoyed) else "normal"
-        return {"allowed": True, "mode": mode, "is_command": True, "critical": True, "reason": "critical"}
-
-    if furious and cmd and not _veto_used():
-        try:
-            ax = _mood.emotion_axes()
-            _sm.mark_veto(reason=t[:160], anger=float(ax.get("anger") or 0.0))
-        except Exception:
-            _swallowed()
-        return {"allowed": False, "mode": "veto", "is_command": True, "critical": False, "reason": "furious_veto"}
-
-    if furious or sulking or annoyed:
-        return {
-            "allowed": True,
-            "mode": "grudging" if cmd else "cold",
-            "is_command": cmd,
-            "critical": False,
-            "reason": "angry" if furious else "sulking",
-        }
-    return {"allowed": True, "mode": "normal", "is_command": cmd, "critical": False, "reason": "ok"}
-
-
-def tone_mode(text: str, is_cmd: bool | None = None) -> str:
-    """Yalnızca ton modu (yan etkisiz): normal | cold | grudging.
-
-    `check()`'ten farkı: veto hakkını **tüketmez**; hızlı yol cevaplarını
-    biçimlendirmek için güvenle çağrılabilir.
-    """
-    cmd = classify(text) == "command" if is_cmd is None else bool(is_cmd)
-    furious = _mood.is_furious()
-    sulking = _mood.is_sulking()
-    annoyed = _mood.label() in ("annoyed", "angry", "sulk")
-    if furious or sulking or annoyed:
-        return "grudging" if cmd else "cold"
-    return "normal"
-
-
-# ---------------------------------------------------------------- C3: öfkeyle ret (yalnız bayrak canlilik.v1 açık)
+# ---------------------------------------------------------------- C3: öfkeyle ret
 # Ret Lucy'nin kararıdır: `offer` yalnız "bu isteği reddetmek senin elinde" der; kararı brain turunda model verir
 # (cevabın sonunda `[ret: kısa neden]`). Korunan iş ayrımı YAPISALDIR (ADR-043 arayüz adları; kelime değil, K2): her
 # `durum_degisikligi` (sus, dur, uyu, programı kapat, vazgeç…), `REDDEDILEBILIR` dışındaki her yetenek ailesi (yeni bir
@@ -168,9 +91,9 @@ def _protected(anlam) -> bool:
 
 
 def offer(anlam, axes: dict | None = None) -> dict | None:
-    """Ret teklifi: {"istek", "ofke"} ya da None. None: bayrak kapalı, anlam yok, söz Lucy'ye değil, iş yok, korunan
+    """Ret teklifi: {"istek", "ofke"} ya da None. None: anlam yok, söz Lucy'ye değil, iş yok, korunan
     iş, öfke duygu bloğunda "belirgin" bandın altında. `axes` verilmezse duygu otoritesinden okunur (salt okunur)."""
-    if anlam is None or not _mood._canlilik():
+    if anlam is None:
         return None
     if getattr(anlam, "kime", "") != "lucy" or not (getattr(anlam, "hedefler", ()) or getattr(anlam, "hizli_eylem", ())):
         return None
@@ -209,9 +132,9 @@ def prompt_line(anlam) -> str:
 
 def note_reply(raw: str, acted: bool, now: float | None = None) -> str:
     """Lucy'nin cevabındaki `[ret: …]`: o turda araç çağrılmadıysa (`acted` False) ret kaydı (`state_manager.mark_veto`)
-    + öfkenin bir kısmı boşalır ve neden kaydı (`mood.note_refusal`). Araç çağrıldıysa, etiket yoksa ya da bayrak
-    kapalıysa hiçbir şey yazılmaz (""). Dönüş: etiketin nedeni (boşsa "ret"). Hiçbir kilit tutulmadan çağrılır."""
-    if acted or not _mood._canlilik():
+    + öfkenin bir kısmı boşalır ve neden kaydı (`mood.note_refusal`). Araç çağrıldıysa, ya da etiket yoksa
+    hiçbir şey yazılmaz (""). Dönüş: etiketin nedeni (boşsa "ret"). Hiçbir kilit tutulmadan çağrılır."""
+    if acted:
         return ""
     m = _RET_RE.search(str(raw or ""))
     if not m:

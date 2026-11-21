@@ -4,7 +4,6 @@
 """
 from __future__ import annotations
 
-import os
 import sys
 import tempfile
 from pathlib import Path
@@ -55,7 +54,6 @@ def main() -> int:
 
         # --- 3) Tek özür: soğukluk kırılır, barışma YOK ---
         mood.set_axes(anger=0.85, hurt=0.60)
-        mood.note("test", sulk_turns=2)
         before = mood.emotion_axes()
         mood.apply_apology(0.85)  # kullanıcı mesajı mood'a işlenmiş gibi
         event = repair_loop.after_user_message("özür dilerim aşkım, haklısın", before=before)
@@ -65,28 +63,15 @@ def main() -> int:
         check("ilk özür: barışmadı", sm.get()["veto"]["used"] is False and repair_loop.stage_for() != "peace",
               repair_loop.stage_for())
 
-        # --- 4) Barışma: veto iade edilir ---
+        # --- 4) Barışma ---
         sm.mark_veto("test", 0.9)
         check("veto kirli", sm.get()["veto"]["used"] is True)
         mood.reset()  # küslük sayacı + eksenler temiz, bağ korunur
         mood.set_axes(anger=0.05, hurt=0.05)
         event2 = repair_loop.after_user_message("özür dilerim aşkım, haklısın", before=before)
         check("barışma aşaması", event2 and event2.get("stage") == "peace", str(event2))
-        # C3 (R3): "1 kerelik veto hakkı" ve barışmada iadesi yalnız bayrak kapalı yolda; açıkken ret Lucy'nin
-        # öfkeyle verdiği karardır, iade edilecek bir sayaç yoktur.
-        if mood._canlilik():
-            check("barışma: bayrak açık — veto sayacı iade edilmez", sm.get()["veto"]["used"] is True)
-        old_flag = os.environ.get("JARVIS_CANLILIK_V1")
-        os.environ["JARVIS_CANLILIK_V1"] = "0"
-        try:
-            sm.mark_veto("test", 0.9)
-            repair_loop.after_user_message("özür dilerim aşkım, haklısın", before=before)
-            check("barışma: veto iade (bayrak kapalı)", sm.get()["veto"]["used"] is False)
-        finally:
-            if old_flag is None:
-                os.environ.pop("JARVIS_CANLILIK_V1", None)
-            else:
-                os.environ["JARVIS_CANLILIK_V1"] = old_flag
+        # C3 (R3): ret Lucy'nin öfkeyle verdiği karardır; "1 kerelik veto hakkı" sayacı iade edilmez.
+        check("barışma: veto sayacı iade edilmez", sm.get()["veto"]["used"] is True)
 
         # --- 5) Onarılacak bir şey yoksa olay üretilmez ---
         mood.reset()

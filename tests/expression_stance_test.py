@@ -8,7 +8,6 @@
 - Küslüğe giriş / çıkış mood'da durum kaydıdır (`sulk_start` / `sulk_end`) → `affect.changed`.
 - `core/mind/gesture` `affect.changed` ve `will.stance` dinler: yalnız `LIGHT` jest (`send_action`, source="auto") +
   `emotion_sync.push(force=True)`; var olan 20 sn jest aralığı. Duruş / kenar çağrısı yok.
-- Bayrak `canlilik.v1` kapalı: tavır yok, olay jesti yok, ifade bugünkü gibi.
 Ağ yok; sahte saat; gerçek `data/mood.json` / `data/will.json` / `data/rapport.json`a dokunulmaz.
 """
 import ast
@@ -65,20 +64,18 @@ def _fish_tags() -> set:
 
 
 @contextlib.contextmanager
-def ortam(name: str, flag: bool = True):
-    """Geçici mood / will / rapport / pending, sahte saat, tohumlu günlük kayma, bayrak, sahte beden çıkışı."""
+def ortam(name: str):
+    """Geçici mood / will / rapport / pending, sahte saat, tohumlu günlük kayma, sahte beden çıkışı."""
     import jarvis_bridge
     from core import emotion_sync
     from core.mind import gesture, pending as P, rapport, urges, will as W
     from soul import mood
     from soul.affect import appraisal
 
-    old_flag = os.environ.get("JARVIS_CANLILIK_V1")
     old = (mood.MOOD_PATH, mood._STATE, mood._STATE_PATH)
     clock = [BASE]
     sent, pushes = [], []
     mood.flush()
-    os.environ["JARVIS_CANLILIK_V1"] = "1" if flag else "0"
     urges.set_seed_for_tests(name)
     try:
         with patch.object(time, "time", lambda: clock[0]), patch.object(W, "_eray_away", lambda: False), \
@@ -86,12 +83,12 @@ def ortam(name: str, flag: bool = True):
                 patch.object(jarvis_bridge, "send_action",
                              lambda g, params=None, source="auto": sent.append((g, dict(params or {}), source))), \
                 patch.object(emotion_sync, "push", lambda *a, **kw: pushes.append(kw)):
-            mood.MOOD_PATH = TMP / f"mood_{name}_{int(flag)}.json"
+            mood.MOOD_PATH = TMP / f"mood_{name}.json"
             mood._STATE = None
             mood._STATE_PATH = None
             mood.reset()
-            rapport.reset_for_tests(str(TMP / f"rapport_{name}_{int(flag)}.json"))
-            W.reset_for_tests(str(TMP / f"will_{name}_{int(flag)}.json"))
+            rapport.reset_for_tests(str(TMP / f"rapport_{name}.json"))
+            W.reset_for_tests(str(TMP / f"will_{name}.json"))
             if hasattr(P, "reset_for_tests"):
                 P.reset_for_tests()
             gesture.reset_for_tests()
@@ -101,10 +98,6 @@ def ortam(name: str, flag: bool = True):
     finally:
         mood.MOOD_PATH, mood._STATE, mood._STATE_PATH = old
         urges.set_seed_for_tests(None)
-        if old_flag is None:
-            os.environ.pop("JARVIS_CANLILIK_V1", None)
-        else:
-            os.environ["JARVIS_CANLILIK_V1"] = old_flag
 
 
 def _cevap(tur, alinti="olmaz", guven=0.9, ciddi=False):
@@ -222,7 +215,7 @@ def oncelik():
     base = dict(label="neutral", label_text="dengeli", bond="close", bond_tr="yakın", valence=0.0, patience=0.6)
     ax0 = {"anger": 0.0, "hurt": 0.0, "flustered": 0.0, "playful": 0.0, "energy": 0.72, "speech_fatigue": 0.0}
     with ortam("oncelik"):
-        tavir = {"canlilik": True, "tavir": ("diretme", 0.6)}
+        tavir = {"tavir": ("diretme", 0.6)}
         ex = S(**base, axes={**ax0, "anger": 0.8}, extra=tavir).expression()
         check(ex.tts_tag == "angry" and ex.avatar == "angry", f"yoğun öfke tavrı ezer: {ex}")
         ex = S(**base, axes=dict(ax0), last_tone="yorgun", extra=tavir).expression()
@@ -233,9 +226,9 @@ def oncelik():
         ex = S(**base, axes={**ax0, "anger": 0.8}, last_tone="yorgun", extra=tavir).expression()
         check(ex.tts_tag == "angry", f"öfke yoğunken şefkat ezmez: {ex}")
         ex = S(**{**base, "label": "sulk"}, axes={**ax0, "hurt": 0.7}, kus=0.8,
-               extra={"canlilik": True, "tavir": ("tartisma", 0.5)}).expression()
+               extra={"tavir": ("tartisma", 0.5)}).expression()
         check(ex.tts_tag == "serious", f"tavır küslüğü ve kırgınlığı ezer: {ex}")
-        ex = S(**base, axes={**ax0, "hurt": 0.7}, extra={"canlilik": True, "tavir": None}).expression()
+        ex = S(**base, axes={**ax0, "hurt": 0.7}, extra={"tavir": None}).expression()
         check(ex.tts_tag == "disappointed" and ex.gain == 0.9, f"tavır yokken kırgınlık bugünkü gibi: {ex}")
 
 
@@ -247,8 +240,8 @@ def kus_kademeli():
                       "speech_fatigue": 0.0})
     with ortam("kademe") as e:
         k = float(_ifade()["kus_ses_kisma"])
-        derin = S(label="sulk", kus=0.95, extra={"canlilik": True}, **base).expression()
-        cozulen = S(label="neutral", kus=0.3, extra={"canlilik": True}, **base).expression()
+        derin = S(label="sulk", kus=0.95, extra={}, **base).expression()
+        cozulen = S(label="neutral", kus=0.3, extra={}, **base).expression()
         check(derin.tts_tag == "disappointed" and derin.avatar == "sad", f"derin küslük ifadesi: {derin}")
         check(abs(derin.gain - (1.0 - k * 0.95)) < 1e-9, f"kazanç = 1 − kus_ses_kisma × kus: {derin.gain}")
         check(derin.gain < cozulen.gain, f"derin küslük daha kısık: {derin.gain} < {cozulen.gain}")
@@ -261,9 +254,6 @@ def kus_kademeli():
         snap = _snap()
         check(snap.kus > 0.0 and snap.expression().gain > g_derin,
               f"çözülen küslükte kazanç yükselir: {g_derin:.3f} → {snap.expression().gain:.3f} (kus {snap.kus:.3f})")
-    with ortam("kademe_kapali", flag=False):
-        ex = S(label="sulk", kus=0.0, extra={"canlilik": False}, **base).expression()
-        check(ex.tts_tag == "disappointed" and ex.gain == 0.9, f"bayrak kapalı küs bugünkü gibi: {ex}")
 
 
 # ------------------------------------------------------------------------------------------------ olay → jest
@@ -354,18 +344,12 @@ def ret_izi():
     base = dict(label="neutral", label_text="dengeli", bond="close", bond_tr="yakın", valence=0.0, patience=0.6)
     ax0 = {"anger": 0.3, "hurt": 0.0, "flustered": 0.0, "playful": 0.0, "energy": 0.72, "speech_fatigue": 0.0}
     with ortam("ret_oncelik"):
-        ex = S(**base, axes=dict(ax0), extra={"canlilik": True, "tavir": ("tartisma", 0.3), "ret_izi": 0.5}).expression()
+        ex = S(**base, axes=dict(ax0), extra={"tavir": ("tartisma", 0.3), "ret_izi": 0.5}).expression()
         check(ex.tts_tag == "angry", f"ret izi güçlüyse ret satırı: {ex}")
-        ex = S(**base, axes=dict(ax0), extra={"canlilik": True, "tavir": ("tartisma", 0.6), "ret_izi": 0.2}).expression()
+        ex = S(**base, axes=dict(ax0), extra={"tavir": ("tartisma", 0.6), "ret_izi": 0.2}).expression()
         check(ex.tts_tag == "serious", f"tavır güçlüyse tavır satırı: {ex}")
-        ex = S(**base, axes=dict(ax0), last_tone="yorgun", extra={"canlilik": True, "ret_izi": 0.5}).expression()
+        ex = S(**base, axes=dict(ax0), last_tone="yorgun", extra={"ret_izi": 0.5}).expression()
         check(ex.caring, f"şefkat ret izini ezer: {ex}")
-    with ortam("ret_kapali", flag=False) as e:
-        e.mood.set_axes(anger=0.6)
-        e.mood.note_refusal("istemiyorum")
-        snap = _snap()
-        check(snap.extra.get("ret_izi") is None and snap.expression().tts_tag == "angry",
-              f"bayrak kapalı: ret izi yok, ifade bugünkü gibi (öfke boşalmadı): {snap.expression()}")
 
 
 def ret_izi_ofke_ve_ozur():
@@ -487,31 +471,6 @@ def kilit_sirasi():
         check(seen and not any(seen), f"will.active_stance mood kilidi altında çağrılmadı: {seen}")
 
 
-# ------------------------------------------------------------------------------------------------ bayrak kapalı
-def bayrak_kapali():
-    from core import bus
-
-    with ortam("kapali", flag=False) as e:
-        st = []
-        h = lambda **p: st.append(p)   # noqa: E731
-        bus.subscribe(bus.WILL_STANCE, h, module="expression_stance_test")
-        try:
-            rid = _muzakere(e, "Eray'la bir film izlemek")
-            e.will.choose_stance(rid, "diretme", now=e.clock[0])
-        finally:
-            bus.unsubscribe(bus.WILL_STANCE, h)
-        check(e.will.active_stance(now=e.clock[0]) is None, "bayrak kapalı: aktif tavır yok")
-        check(not st, f"bayrak kapalı: will.stance yayınlanmaz: {st}")
-        snap = _snap()
-        check(snap.extra.get("tavir") is None, "bayrak kapalı: snapshot tavırsız")
-        check(snap.expression().tts_tag == "", f"bayrak kapalı: ifade bugünkü gibi: {snap.expression()}")
-        _hakaret(e.mood)
-        kinds = [a.get("kind") for a in e.mood._load()["appraisals"]]
-        check("sulk_start" not in kinds, f"bayrak kapalı: küslük durum kaydı yok: {kinds}")
-        check(not e.sent, f"bayrak kapalı: olay jesti yok: {e.sent}")
-        check(e.mood.avatar_emotion() == "sad", "bayrak kapalı: yüz eski eşlemeyle (küs → sad)")
-
-
 # ------------------------------------------------------------------------------------------------ yedek + kayma
 def yedek_ve_kayma():
     from core.mind import urges
@@ -550,7 +509,7 @@ if __name__ == "__main__":
     real = {ROOT / "data" / n: None for n in ("mood.json", "will.json", "rapport.json")}
     real = {p: (p.stat().st_mtime_ns if p.exists() else None) for p in real}
     for fn in (tavir_tablosu, tavir_soner, oncelik, kus_kademeli, olay_jest, ret_izi, ret_izi_ofke_ve_ozur, aralik,
-               durus_yok, kilit_sirasi, bayrak_kapali, yedek_ve_kayma):
+               durus_yok, kilit_sirasi, yedek_ve_kayma):
         fn()
         print(f"OK {fn.__name__}")
     gercek_dosyalar_dokunulmadi(real)

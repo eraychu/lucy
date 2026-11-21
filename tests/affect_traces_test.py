@@ -1,12 +1,11 @@
 """C3 "Duygu" Task 3 — laf sokma izi sayaçsız; umursanmama ve ilgisizlik hafif kırgınlık (ADR-044, ADR-043; tasarım §1
 "Laf sokma izi", §3 K6 ve "İlgisizlik").
 
-- Bayrak `canlilik.v1` açık: Lucy'nin kırgınlığı en son ne zaman dile getirdiği zamanla sönen bir izdir
+- Lucy'nin kırgınlığı en son ne zaman dile getirdiği zamanla sönen bir izdir
   (`kuslik.sitem_izi_tau_sn`); kaç cevap verdiği ipucunu değiştirmez.
 - Önceki seslenme cevapsız kalmışken yeni seslenme ("umursanmadım" düzeyi > 0) ve Anlama'nın `ilgisizlik` tutumu
   hafif bir kırgınlık + neden kaydı bırakır; kırgınlık defterine yazılmaz. Mood çağrısı `initiative` kilidi dışında.
-- `signals=[]` (Anlama çalıştı, tutum yok) bayrak açıkken kelime yolu (`short_streak`, `_SHORT_OK`) yoktur.
-- Bayrak kapalı: `short_streak` ve cevap sıralı laf sokma birebir bugünkü gibi.
+- `signals=[]` (Anlama çalıştı, tutum yok) kelime yolu (`short_streak`, `_SHORT_OK`) yoktur.
 Ağ yok; sahte saat; gerçek `data/mood.json` / `data/rapport.json`a dokunulmaz.
 """
 import contextlib
@@ -26,7 +25,7 @@ TMP = Path(tempfile.mkdtemp(prefix="affect_traces_"))
 os.environ["JARVIS_RAPPORT_FILE"] = str(TMP / "rapport.json")
 os.environ["JARVIS_WILL_FILE"] = str(TMP / "will.json")
 try:
-    import config.settings  # noqa: F401 — .env'i override=True ile yükler; bayrak ortamı ONDAN SONRA yazılır
+    import config.settings  # noqa: F401 — .env'i override=True ile yükler
 except ImportError:
     pass
 
@@ -41,33 +40,27 @@ def check(cond, msg):
 
 
 @contextlib.contextmanager
-def ortam(seed: str = "iz", flag: bool = True):
-    """Geçici mood / rapport, temiz initiative, sahte saat, tohumlu günlük kayma, bayrak."""
+def ortam(seed: str = "iz"):
+    """Geçici mood / rapport, temiz initiative, sahte saat, tohumlu günlük kayma."""
     from core.mind import initiative, rapport, urges
     from soul import mood
 
-    old_flag = os.environ.get("JARVIS_CANLILIK_V1")
     old_path = mood.MOOD_PATH
     clock = [BASE]
     mood.flush()
-    os.environ["JARVIS_CANLILIK_V1"] = "1" if flag else "0"
     urges.set_seed_for_tests(seed)
     try:
         with patch.object(time, "time", lambda: clock[0]), \
                 patch.object(rapport, "situation", lambda: {"tur": "", "medya": ""}):
             rapport.reset_for_tests(str(TMP / f"rapport_{seed}.json"))
             initiative.reset_for_tests()
-            mood.MOOD_PATH = TMP / f"mood_{seed}_{int(flag)}.json"
+            mood.MOOD_PATH = TMP / f"mood_{seed}.json"
             mood.reset()
             yield mood, clock
             mood.flush()
     finally:
         mood.MOOD_PATH = old_path
         urges.set_seed_for_tests(None)
-        if old_flag is None:
-            os.environ.pop("JARVIS_CANLILIK_V1", None)
-        else:
-            os.environ["JARVIS_CANLILIK_V1"] = old_flag
 
 
 def _tutum(tur: str, siddet: float):
@@ -111,9 +104,9 @@ def sitem_izi_zamanla():
         check("tonuna yansısın" in _hint(), f"araya 10 cevap girse de ipucu değişmez (saat durağan): {_hint()}")
         data = mood._load()
         check("reply_count" not in data or int(data.get("reply_count") or 0) == 0,
-              "bayrak açık: cevap sayacı (reply_count) yazılmaz")
+              "cevap sayacı (reply_count) yazılmaz")
         check(not any(g.get("mention_turns") for g in data.get("grievances") or []),
-              "bayrak açık: cevap sırası (mention_turns) yazılmaz")
+              "cevap sırası (mention_turns) yazılmaz")
         tau = float(urges.params()["kuslik"]["sitem_izi_tau_sn"])
         clock[0] += 1.2 * tau
         check("yakında söyledin" in _hint(), f"iz yarı sönünce: yakında söyledin: {_hint()}")
@@ -241,54 +234,13 @@ def ilgisizlik_tutumu():
         for _ in range(3):
             mood.on_user_message("ok", signals=[])
         check(_hurt(mood) == h0, f"signals=[] üç 'ok' kırmaz (kelime yolu canlıda yok): {h0} -> {_hurt(mood)}")
-        check(int(mood._load().get("short_streak") or 0) == 0, "bayrak açık + Anlama: short_streak kullanılmaz")
+        check(int(mood._load().get("short_streak") or 0) == 0, "Anlama varken short_streak kullanılmaz")
         check(not any("kısa" in c for c in _causes(mood)), "short_reply neden kaydı yok")
     with ortam("ilgisiz-eski-cagiran") as (mood, clock):
         h0 = _hurt(mood)
         for _ in range(3):
             mood.on_user_message("ok")   # anlam kutusu olmayan eski çağıran (signals=None): eski kelime yolu
         check(_hurt(mood) > h0, "signals=None eski çağıran: kelime yolu sürer (R8)")
-
-
-# ---------------------------------------------------------------- bayrak kapalı
-def bayrak_kapali():
-    from core.mind import initiative as I
-    from soul.affect import grievances as G
-
-    for sig in (None, []):
-        with ortam(f"kapali-kisa-{sig is None}", flag=False) as (mood, clock):
-            h0 = _hurt(mood)
-            mood.on_user_message("ok", signals=sig)
-            mood.on_user_message("ok", signals=sig)
-            check(int(mood._load()["short_streak"]) == 2, f"bayrak kapalı ({sig}): short_streak sayar")
-            check(_hurt(mood) == h0, "iki 'ok' henüz kırmaz")
-            mood.on_user_message("ok", signals=sig)
-            check(int(mood._load()["short_streak"]) == 0, "üçüncüde sıfırlanır")
-            check(abs(_hurt(mood) - (h0 + 0.03)) < 1e-9, f"bayrak kapalı: +0.03 kırgınlık: {_hurt(mood)}")
-            check(mood._load()["last_trigger"] == "short_reply", "bayrak kapalı: short_reply tetiği")
-    with ortam("kapali-ilgisiz", flag=False) as (mood, clock):
-        h0 = _hurt(mood)
-        mood.on_user_message("ok", signals=_tutum("ilgisizlik", 0.9))
-        check(_hurt(mood) == h0, "bayrak kapalı: ilgisizlik tutumunun etkisi yok")
-    with ortam("kapali-seslenme", flag=False) as (mood, clock):
-        h0 = _hurt(mood)
-        I.note_callout_unanswered()
-        I.note_callout_unanswered()
-        check(_hurt(mood) == h0, "bayrak kapalı: umursanmama kırgınlığa bağlanmaz")
-        check(not any("seslendim" in c for c in _causes(mood)), "bayrak kapalı: neden kaydı yok")
-    with ortam("kapali-sitem", flag=False) as (mood, clock):
-        mood.on_user_message("sen aptalsın")
-        check("henüz söylemedin" in _hint(), "bayrak kapalı: henüz söylemedin")
-        mood.on_lucy_reply("Bana aptalsın demen hiç hoş değildi.")
-        check("tonuna yansısın" in _hint(), f"bayrak kapalı: az önce: {_hint()}")
-        mood.on_lucy_reply("Hı.")
-        mood.on_lucy_reply("Hı.")
-        check("yakında söyledin" in _hint(), f"bayrak kapalı: cevap sıralı (2 cevap → yakında): {_hint()}")
-        mood.on_lucy_reply("Hı.")
-        mood.on_lucy_reply("Hı.")
-        check("uygun bir anda" in _hint(), f"bayrak kapalı: 4 cevap → uygun anda: {_hint()}")
-        check(int(mood._load()["reply_count"]) == 5, "bayrak kapalı: reply_count sayar")
-        check(G.RECENT_REPLIES == 2 and G.REST_REPLIES == 4, "bayrak kapalı sabitleri aynen")
 
 
 def tau_okunamazsa_ton_yeter():
@@ -332,7 +284,7 @@ def ic_dunya_parametreleri():
 
 if __name__ == "__main__":
     for fn in (ic_dunya_parametreleri, sitem_izi_zamanla, ilk_seslenme_kirmaz, ikinci_seslenme, eray_konusunca,
-               kilit_sirasi, ilgisizlik_tutumu, bayrak_kapali, tau_okunamazsa_ton_yeter):
+               kilit_sirasi, ilgisizlik_tutumu, tau_okunamazsa_ton_yeter):
         fn()
         print(f"OK {fn.__name__}")
     print(f"affect_traces_test: {PASS} kontrol geçti")

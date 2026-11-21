@@ -21,9 +21,9 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # Faz 8 / Dalga 5 ölçümü (2026-11-18). YALNIZ AŞAĞI.
 CEILINGS = {
-    "S110": 19,     # except-pass (bilinçli dar türler: OSError, ImportError…); geniş olanlar _swallowed()
-    "F401": 59,     # kullanılmayan import (bazıları yeniden dışa verme; dikkatle temizle)
-    "BLE001": 695,  # geniş `except Exception` (çoğu _swallowed() ile görünür; daralt) — 724→718 pano kaldırıldı; 718→714 ADR-043 A3a kelime kapıları kaldırıldı; 714→709 A3b router/veto yolu; 709→703 A3c; 703→702 A4; 700→699 tur 11 R11-3; 699→697 Adım 3 Task 3 (anlatım otoritesi daraltıldı); 697→696 Task 4 (ölü fast_reflex silindi); 696→695 final wave (ceiling = current count)
+    "S110": 18,     # except-pass (bilinçli dar türler: OSError, ImportError…); geniş olanlar _swallowed()
+    "F401": 56,     # kullanılmayan import (bazıları yeniden dışa verme; dikkatle temizle)
+    "BLE001": 678,  # geniş `except Exception` (çoğu _swallowed() ile görünür; daralt) — 724→718 pano kaldırıldı; 718→714 ADR-043 A3a kelime kapıları kaldırıldı; 714→709 A3b router/veto yolu; 709→703 A3c; 703→702 A4; 700→699 tur 11 R11-3; 699→697 Adım 3 Task 3 (anlatım otoritesi daraltıldı); 697→696 Task 4 (ölü fast_reflex silindi); 696→695 final wave (ceiling = current count); 695→678 canlilik.v1 cleanup + step 4
 }
 MYPY_TARGETS = ["-p", "core.mind", "-p", "core.understanding", "-p", "core.turn", "-p", "perception", "-p", "core.activity", "-p", "core.task_engine",
                 "-p", "core.llm", "-m", "core.lifecycle", "-m", "core.latency", "-m", "core.api_auth", "-m", "memory.retention",

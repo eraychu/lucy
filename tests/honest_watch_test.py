@@ -57,15 +57,8 @@ def main():
 
     a = TP.advice("adamların ne yaptığını devamlı anlat")
     check(a and a["rule"] == "narrate" and "start_video_commentary" in (a["tools"] or set()), f"anlatım kuralı: {a}")
-    from tools import video as V
-
-    with patch.object(V, "start_listening", lambda *a, **k: "ok"):
-        pay = V.build_commentary_payload("", narrate=True)
-    check("SÜREKLİ ANLAT" in pay and "uydurma YOK" in pay, "anlatım istemi kanıta bağlı")
     src = (ROOT / "core" / "brain_exec.py").read_text(encoding="utf-8")
-    # Canlı test 3b: anlatım ~40 sn → ~20 sn (varsayılan 0.35 dk, alt sınır 0.3 dk), 3 sn içinde başlar.
-    check("delay = 3.0 if narrate else 60.0" in src and "0.3 if narrate else 1.0" in src and "0.35 if narrate" in src,
-          "anlatım hemen ve sık")
+    check("narration.start(" in src, "anlatım aracı zamanlayıcısız kipi açar")
     cons = (ROOT / "core" / "nervous_system" / "consciousness.py").read_text(encoding="utf-8")
     check("_media.knowledge_line()" in cons, "bilinç bloğunda içerik bilgisi")
     print(f"DURUST GORME TESTI GECTI ({PASS} kontrol)")

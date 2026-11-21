@@ -68,29 +68,6 @@ def _awaiting_answer(min_id=0, now=None):
         return False
 
 
-
-
-
-
-
-
-
-
-
-_JEALOUSY_THREAD = None
-
-
-def _start_jealousy_guard():
-    """Kıskançlık/ilgi açlığı tarayıcısını bir kez başlatır (daemon)."""
-    global _JEALOUSY_THREAD
-    try:
-        if _JEALOUSY_THREAD is None:
-            from soul import jealousy_guard
-            _JEALOUSY_THREAD = jealousy_guard.start_background(interval=60.0)
-    except Exception:
-        _swallowed()
-
-
 def _ensure_background_watchers(on_kill=None):
     try:
         from core.screen_watcher import start_screen_watcher
@@ -105,8 +82,11 @@ def _ensure_background_watchers(on_kill=None):
         start_global_killswitch(on_trigger=on_kill)
     except Exception:
         _swallowed()
-    # Faz 2: kıskançlık/ilgi açlığı taraması (proaktif moda ve sessiz saate saygılı).
-    _start_jealousy_guard()
+    # Rakip YZ olayının sahibi yüklensin (abonelik modül yüklenince; sesli kipte initiative de yükler).
+    try:
+        from soul import jealousy_guard as _jealousy_guard  # noqa: F401
+    except ImportError:
+        _swallowed()
 
 
 def run_text_mode(jarvis):
@@ -486,7 +466,7 @@ def _bind_interaction_reactor(speaker, listener, jarvis):
 def run_voice_mode(jarvis):
     _log_tts_mode()
     use_headphones = _audio_mode()
-    set_chat_hold(15, turn="lucy")  # açılış konuşması sırasında izleme yorumu araya girmesin (canlilik.v1: söz sayılır)
+    set_chat_hold(15, turn="lucy")  # açılış konuşması Lucy'nin sözü sayılır
     # Kulaklıkta yankı yok: araya girme eşiği düşük tutulur, konuşmaya başladığın an Lucy susar.
     barge_mult = 1.5 if use_headphones else 3.0
     # Kulaklıkta önceki dinleme turundan kalan son ~3 sn ses atılmaz; STT/LLM beklerken söylediklerin kaybolmaz.
@@ -534,7 +514,7 @@ def run_voice_mode(jarvis):
                 return False
             _jb_fidget.send_action(g, {}, source="auto")
             return True
-        # audible: Lucy'nin sesi çalıyor mu — canlı oynatma bayrağı (canlilik.v1 kendiliğinden söz bunu bekler).
+        # audible: Lucy'nin sesi çalıyor mu — canlı oynatma bayrağı (kendiliğinden söz bunu bekler).
         _initiative.register(fidget=_fidget, audible=speaker.is_speaking)
     except Exception:
         _swallowed()
@@ -602,7 +582,7 @@ def run_voice_mode(jarvis):
         except Exception:
             _swallowed()
         try:
-            set_floor("eray")   # canlilik.v1: Eray konuşuyor → hiçbir kendiliğinden söz başlamaz, süren talep düşer
+            set_floor("eray")   # Eray konuşuyor → hiçbir kendiliğinden söz başlamaz, süren talep düşer
         except (AttributeError, RuntimeError, TypeError, ValueError, OSError):
             _swallowed()
 
@@ -1078,8 +1058,8 @@ def run_voice_mode(jarvis):
 
     try:
         while True:
-            # canlilik.v1: tur bitti (her çıkış yolu buraya döner: cevap, yok say, dolgu, uyku, boş dinleme) → zemin boş.
-            # Süren kendiliğinden söz talebine dokunmaz (urges.floor_set). Bayrak kapalıyken etkisiz.
+            # Tur bitti (her çıkış yolu buraya döner: cevap, yok say, dolgu, uyku, boş dinleme) → zemin boş.
+            # Süren kendiliğinden söz talebine dokunmaz (urges.floor_set).
             set_floor("bos")
             # Barge'da kesilen cevap varsa bildirimlerden önce kaldığı yerden sürdür.
             _resume_if_halted()
@@ -1141,7 +1121,7 @@ def run_voice_mode(jarvis):
                 if not text or not _is_valid_speech(text):
                     _resume_if_halted()
                     continue
-                # kullanıcı konuştu: izleme yorumları 30 sn sussun (canlilik.v1: Eray'ın sözü, sıra Lucy'de)
+                # kullanıcı konuştu: Eray'ın sözü, sıra Lucy'de
                 set_chat_hold(30, floor="lucy", turn="eray")
 
                 if not from_pending:
@@ -1211,7 +1191,7 @@ def run_voice_mode(jarvis):
                         _say(speaker, jarvis.summarize_for_speech(answer), "cevap")
                 if not (speaker.is_speaking() or already_streamed):
                     set_state("idle")
-                # cevap bitti: izleme 25 sn daha sussun (canlilik.v1: Lucy'nin sözü, zemin boş, sohbet canlı)
+                # cevap bitti: Lucy'nin sözü, zemin boş, sohbet canlı
                 set_chat_hold(25, floor="bos", turn="lucy")
             else:
                 # Uyku modunda bile Lucy bir bildirim okurken sen konuşmaya başlarsan sussun.
@@ -1240,7 +1220,7 @@ def run_voice_mode(jarvis):
                     # ADR-043 A3a: uyandıran sözcük (ad) açık etkinleştirmedir; ardından gelen komutun kararı ANLAMDAN
                     # (eskiden programı kapatma alt dizesi burada da vardı).
                     anlam_box = _start_understanding(command)
-                    set_floor("lucy")   # canlilik.v1: uyanma komutu → Lucy'nin sırası (döngü başı boşaltır)
+                    set_floor("lucy")   # uyanma komutu → Lucy'nin sırası (döngü başı boşaltır)
                     answer, already_streamed, next_text = run_task_with_live_voice(command, anlam_box)
                     last_activity = time.monotonic()
                     _kind = turn_decision["kind"]

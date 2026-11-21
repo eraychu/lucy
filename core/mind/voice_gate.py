@@ -7,7 +7,7 @@
         deliver=lambda text: speak(text),      # True dönerse konuşuldu sayılır
     )
 
-Sıra: sessiz mod kapısı -> (canlilik.v1) zeminin atomik talebi -> üretim -> RepeatGuard -> (tekrar ise) yasak
+Sıra: sessiz mod kapısı -> zeminin atomik talebi -> üretim -> RepeatGuard -> (tekrar ise) yasak
 listesiyle BİR kez yeniden üretim -> tazelik (ekran değiştiyse bayat söz atılır; ADR-043 A4) -> zemin hâlâ Lucy'de mi
 (Eray araya girdiyse söz başlamaz) -> teslim -> hafızaya yaz + LUCY_SPOKE olayı. Talep her yolda (söz, [SESSIZ],
 bloklanma, hata) bırakılır ve sonuç dürtüye bildirilir.
@@ -49,20 +49,11 @@ def _proactive_allowed(intent: str) -> tuple[bool, str]:
         return True, ""
 
 
-def _claim(intent: str) -> str | None:
-    """Zemini atomik al (core.mind.initiative → urges). None = bayrak kapalı (eski yol, talep yok); "" = zemin dolu."""
+def _claim(intent: str) -> str:
+    """Zemini atomik al (core.mind.initiative → urges). "" = zemin dolu; diğer = talep jetonu."""
     from core.mind import initiative
 
     return initiative.claim_floor(intent)
-
-
-def _canlilik_on() -> bool:
-    try:
-        from core.mind import initiative
-
-        return initiative.canlilik_acik()
-    except (ImportError, KeyError):
-        return False
 
 
 def _floor_still_mine(token: str | None) -> bool:
@@ -125,7 +116,7 @@ def say(intent: str, produce: Callable[[str], str], deliver: Callable[[str], obj
             token = _claim(intent)
         except (ImportError, ValueError, RuntimeError):
             _swallowed()
-            token = "" if _canlilik_on() else None   # bayrak açıkken talep alınamadıysa söz başlamaz
+            token = ""   # talep alınamadıysa söz başlamaz
         if token == "":
             return _log(intent, SayResult(False, reason="zemin dolu"))
     res = SayResult(False, reason="teslim edilmedi")

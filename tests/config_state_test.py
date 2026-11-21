@@ -36,8 +36,8 @@ def test_config() -> None:
     os.environ["JARVIS_SEMANTIC_ROUTER"] = "off"
     check("config: bool çevirimi", config.get("semantic_router") is False)
     os.environ.pop("JARVIS_SEMANTIC_ROUTER", None)
-    with patch("core.preferences.get", lambda k, d=None: 99 if k == "watch.react_max_per_hour" else d):
-        check("config: preferences.json ikinci sırada", config.get("watch.react_max_per_hour") == 99)
+    with patch("core.preferences.get", lambda k, d=None: 99 if k == "watch.chunk_sec" else d):
+        check("config: preferences.json ikinci sırada", config.get("watch.chunk_sec") == 99)
     check("config: özel ortam adı", config.env_name("llm.timeout") == "JARVIS_LLM_TIMEOUT")
     try:
         config.get("yok.boyle.ayar")

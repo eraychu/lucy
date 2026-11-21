@@ -30,27 +30,21 @@ def publish_screen_change(ev=None):
 def set_chat_hold(hold_sec=25.0, *, floor=None, turn=None):
     """Sohbet kilidi / konuşma zemini girişi.
 
-    `canlilik.v1` kapalı: izleme yorumları `hold_sec` boyunca susar (eski yol, aynen).
-    Açık: sabit sürenin anlamı kalkar; `turn` (kim bir söz söyledi: "eray"/"lucy") ve `floor` (zemin kimde:
+    Sabit süreli kilit yoktur; `turn` (kim bir söz söyledi: "eray"/"lucy") ve `floor` (zemin kimde:
     "eray"/"lucy"/"bos") konuşma zeminine yazılır (core/mind/urges; tek yazar initiative). Yalnız süreyle çağrılırsa
-    (eski çağıranlar: dokunma tepkisi, kısa karşılık) Lucy'nin bir sözü sayılır; zemini tutmaz."""
+    (eski çağıranlar: dokunma tepkisi, kısa karşılık) Lucy'nin bir sözü sayılır; zemini tutmaz.
+    `hold_sec` yalnız eski konumsal çağıranlar için durur; yok sayılır."""
     try:
         from core.mind import initiative
-        if initiative.canlilik_acik():
-            if floor is None and turn is None:
-                turn = "lucy"
-            initiative.floor_input(holder=floor, turn=turn)
+        if floor is None and turn is None:
+            turn = "lucy"
+        initiative.floor_input(holder=floor, turn=turn)
     except (ImportError, ValueError):
-        _swallowed()
-    try:
-        from core.nervous_system.event_bus import publish, CHAT_ACTIVE
-        publish(CHAT_ACTIVE, hold_sec=hold_sec)
-    except Exception:
         _swallowed()
 
 
 def set_floor(holder):
-    """Konuşma zemini kimde ("eray" | "lucy" | "bos"). `canlilik.v1` kapalıyken etkisiz (eski yolda karşılığı yok)."""
+    """Konuşma zemini kimde ("eray" | "lucy" | "bos")."""
     try:
         from core.mind import initiative
         initiative.floor_input(holder=holder)

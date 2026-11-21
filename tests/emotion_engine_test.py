@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import sys
 import tempfile
-import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -61,9 +60,8 @@ def main() -> int:
         mood.on_user_message("Aptal, işe yaramazsın, sus artık")
         s = mood.status()
         ax = mood.emotion_axes()
-        # C3 Task 1: bayrak açık yolda küslük tur saymaz, kırgınlıktan doğan `kus` düzeyidir (status()["kus"]).
-        sulk_started = s["kus"] > 0 if mood._canlilik() else s["sulk_turns"] > 0
-        check("hakaret küslük başlattı", sulk_started and s["label"] == "sulk", f"{s['sulk_turns']} / {s['kus']}")
+        # C3 Task 1: küslük tur saymaz, kırgınlıktan doğan `kus` düzeyidir (status()["kus"]).
+        check("hakaret küslük başlattı", s["kus"] > 0 and s["label"] == "sulk", f"{s['kus']}")
         check("hakaret öfke ekseni", float(ax["anger"]) >= 0.4, str(ax["anger"]))
         check("hakaret kırgınlık ekseni", float(ax["hurt"]) >= 0.3, str(ax["hurt"]))
         check("kırgınken mutlu yüz olmaz", mood.bias_emotion("happy") in ("smug", "angry"),
@@ -117,15 +115,6 @@ def main() -> int:
         check("bağ etiketi Türkçe", mood.bond_label() == "özel", mood.bond_label())
         trans = mood.check_bond_transition()
         check("bağ geçişi bildirildi", bool(trans) and trans.get("to") == "partner", str(trans))
-
-        # --- 8) Kıskançlık etkisi + cooldown ---
-        mood.reset()
-        h0 = float(mood.emotion_axes()["hurt"])
-        mood.apply_jealousy(0.8)
-        check("kıskançlık kırgınlığı artırdı", float(mood.emotion_axes()["hurt"]) > h0)
-        mood.set_jealousy_cooldown(300)
-        check("kıskançlık cooldown", mood.jealousy_ready() is False)
-        check("kıskançlık cooldown biter", mood.jealousy_ready(now=time.time() + 301) is True)
 
         # --- 9) emotion_sync: tek kapı, debounce, paket şeması ---
         mood.reset()

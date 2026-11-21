@@ -88,27 +88,16 @@ def user_name() -> str:
     return str(_load_raw().get("user_name") or "Eray")
 
 
-def _irade_on() -> bool:
-    """Bayrak `canlilik.v1` (ADR-044/048): irade tarifi yalnız açıkken kimliğe girer."""
-    try:
-        from core import config
-
-        return bool(config.get("canlilik.v1"))
-    except (ImportError, KeyError):
-        return False
-
-
 def irade() -> str:
     """Persona "8. İraden" bölümü (istekler, pazarlık, `[tavir:]`/`[teklif:]` etiket sözleşmesi), {user} doldurulmuş."""
     return _format(_load_raw().get("irade") or "").strip()
 
 
 def identity() -> str:
-    """Kişilik metni. İrade bölümü (`irade`) kimlikteki `{irade}` yerine YALNIZ bayrak `canlilik.v1` açıkken girer:
-    bayrak kapalıyken will motoru da, onun tarifi ve etiket sözleşmesi de istemde yoktur (ADR-048)."""
+    """Kişilik metni. İrade bölümü (`irade`) kimlikteki `{irade}` yerine girer (ADR-048)."""
     data = _load_raw()
     text = str(data.get("identity") or "")
-    block = irade() if _irade_on() else ""
+    block = irade()
     if "{irade}" in text:
         text = text.replace("{irade}", block) if block else text.replace("\n\n{irade}", "").replace("{irade}", "")
     elif block:

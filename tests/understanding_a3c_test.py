@@ -214,8 +214,8 @@ def feelings():
         appraise(AffectEvent(kind="utterance", text="sen ne biçim bir şeysin ya",
                              meta={"tutum": A(tutum=[{"tur": "hakaret", "siddet": 0.8}]).tutum}))
         g = grievances.open_list(mood._load())
-        # C3 Task 1: bayrak açık yolda küslük tur değil, kırgınlıktan doğan `kus` (etiket "sulk").
-        sulked = mood.label() == "sulk" if mood._canlilik() else mood._load().get("sulk_turns", 0) > 0
+        # C3 Task 1: küslük tur değil, kırgınlıktan doğan `kus` (etiket "sulk").
+        sulked = mood.label() == "sulk"
         check(g and g[0][0]["kind"] == "insult" and sulked, "kalıpta olmayan hakaret de anlaşılır → kırgınlık")
         before = mood.emotion_axes()
         appraise(AffectEvent(kind="utterance", text="tamam haklısın, kusura bakma, öyle demek istemedim",

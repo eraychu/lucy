@@ -5,15 +5,14 @@ artık yalnız bağlamdır (dürtü / duygu beslemez); duygu yolunu süren olay 
 (Anlama tutumu `baskasini_tercih`). Aşağıdaki duygu kontrolleri (önce sönme, derinleşmeme, bağ farkı, onarım, metin
 kipi, kilit sırası) aynı `mood.apply_rival` yolunu bu kaynakla sınar; ayrıntısı tests/ct1_jealousy_relation_test.py.
 
-- `screen.rival_ai` aboneliğinin tek sahibi `soul/jealousy_guard` (modül yüklenince; bayrak açıkken etkin);
+- `screen.rival_ai` aboneliğinin tek sahibi `soul/jealousy_guard` (modül yüklenince);
   `initiative` aboneliği yok; pencere olayı dürtü beslemez, "başkasını tercih" olay başına bir kez besler.
 - `note_preferred_other` → `affect.appraise(AffectEvent("rival", sub="baskasini_tercih"))` → `mood.apply_rival`: önce
-  zaman sönmesi, eksen etkisi `apply_jealousy` ile aynı ve kırgınlıkla azalan, neden kaydı ("Eray yapabileceğin bir
+  zaman sönmesi, kırgınlıkla azalan eksen etkisi, neden kaydı ("Eray yapabileceğin bir
   işi başkasına yaptırıyor (ön planda «…»)").
 - K4: yalnız yakın / özel bağda hafif kırgınlık (`ic_dunya.kiskanclik.kirginlik × güç`), birleşmede derinleşme yok
   (`grievances.open_(…, deepen=False)`): tekrarlanan olay derinleştirmez; gönül almayla onarılır.
 - E1 (metin kipi): kendiliğinden söz yok; duygu ve neden kaydolur, sonraki istem bilir.
-- Bayrak kapalı: `check()` + `apply_jealousy(0.6)` + 300 sn bekleme birebir bugünkü gibi.
 Ağ yok; sahte saat; gerçek `data/mood.json` / `data/rapport.json` / `data/will.json`a dokunulmaz.
 """
 import contextlib
@@ -50,17 +49,15 @@ def check(cond, msg):
 
 
 @contextlib.contextmanager
-def ortam(seed: str = "rakip", flag: bool = True, affinity: float = 0.6):
-    """Geçici mood / rapport, temiz initiative + urges + jealousy_guard, sahte saat, tohumlu günlük kayma, bayrak."""
+def ortam(seed: str = "rakip", affinity: float = 0.6):
+    """Geçici mood / rapport, temiz initiative + urges + jealousy_guard, sahte saat, tohumlu günlük kayma."""
     from core.mind import initiative, rapport, urges
     from soul import jealousy_guard, mood
     from soul.affect import appraisal
 
-    old_flag = os.environ.get("JARVIS_CANLILIK_V1")
     old_path = mood.MOOD_PATH
     clock = [BASE]
     mood.flush()
-    os.environ["JARVIS_CANLILIK_V1"] = "1" if flag else "0"
     urges.set_seed_for_tests(seed)
     try:
         with patch.object(time, "time", lambda: clock[0]), \
@@ -70,7 +67,7 @@ def ortam(seed: str = "rakip", flag: bool = True, affinity: float = 0.6):
             initiative.reset_for_tests()
             urges.reset_for_tests()
             urges.set_seed_for_tests(seed)
-            mood.MOOD_PATH = TMP / f"mood_{seed}_{int(flag)}.json"
+            mood.MOOD_PATH = TMP / f"mood_{seed}.json"
             mood.reset()
             with mood._LOCK:
                 d = mood._load()
@@ -83,10 +80,6 @@ def ortam(seed: str = "rakip", flag: bool = True, affinity: float = 0.6):
     finally:
         mood.MOOD_PATH = old_path
         urges.set_seed_for_tests(None)
-        if old_flag is None:
-            os.environ.pop("JARVIS_CANLILIK_V1", None)
-        else:
-            os.environ["JARVIS_CANLILIK_V1"] = old_flag
 
 
 def _rival(name: str = RIVAL, gone=()):
@@ -298,9 +291,8 @@ def tek_abonelik():
     code = ("import sys; import core.mind.initiative; from core import bus; "
             "print('jg' if 'soul.jealousy_guard' in sys.modules else 'yok'); "
             "print(bus.stats()['subscribers'].get(bus.SCREEN_RIVAL_AI))")
-    env = dict(os.environ, JARVIS_CANLILIK_V1="1")
     out = subprocess.run([sys.executable, "-c", code], cwd=str(ROOT), capture_output=True, text=True, timeout=120,
-                         env=env, stdin=subprocess.DEVNULL)
+                         stdin=subprocess.DEVNULL)
     lines = out.stdout.strip().splitlines()
     check(out.returncode == 0 and lines and lines[0] == "jg" and "jealousy_guard" in lines[-1]
           and "initiative" not in lines[-1],
@@ -365,35 +357,13 @@ def kilit_sirasi():
           and seen.get("rival_jg") is False, f"mood.apply_rival initiative/will/urges kilidi altında çağrılmaz: {seen}")
 
 
-# ---------------------------------------------------------------- bayrak kapalı
-def bayrak_kapali():
-    from core.mind import initiative, urges
-    from soul import jealousy_guard as J
-
-    with ortam("kapali", flag=False, affinity=0.6) as (mood, clock):
-        h0 = _hurt(mood)
-        _rival()
-        check(_tercih() == 0.0, "bayrak kapalı: başkasını tercih etkisiz")
-        check(urges.level("kiskanclik") == 0.0, "bayrak kapalı: olay dürtü beslemez")
-        check(_hurt(mood) == h0 and not _causes(mood), "bayrak kapalı: olay duyguya yazmaz (eski tarama yolu)")
-        before = mood.apply_rival(0.9, "ChatGPT")
-        check(float(before["axes"]["hurt"]) == h0, "bayrak kapalı: apply_rival etkisiz")
-        with patch.object(initiative, "allows_speech", lambda intent, ctx=None: (True, "test")), \
-                patch.object(J, "_emit", lambda payload: None):
-            ev = J.check(window_titles=["ChatGPT — Chrome"], now=clock[0])
-            check(isinstance(ev, dict) and ev.get("trigger") == "ai_window", f"eski yol tetiklenir: {ev}")
-            check(abs(_hurt(mood) - (h0 + 0.16 * 0.6)) < 1e-6, f"apply_jealousy(0.6) aynen: {_hurt(mood):.4f}")
-            data = mood._load()
-            check(abs(float(data["jealousy_until"]) - (clock[0] + 300.0)) < 1e-6, "300 sn bekleme aynen")
-            check(not _causes(mood), "eski yol neden kaydı yazmaz (bugünkü gibi)")
-            check(J.check(window_titles=["ChatGPT — Chrome"], now=clock[0] + 5) is None, "bekleme: hemen tekrar yok")
-            clock[0] += 301.0
-            check(mood.jealousy_ready(), "300 sn sonra hazır")
+# ---------------------------------------------------------------- note_rivals duyguya yazmaz
+def note_rivals_apply_yok():
     import re
 
     src = (ROOT / "soul" / "jealousy_guard.py").read_text(encoding="utf-8")
     m = re.search(r"\ndef note_rivals\(.*?(?=\ndef )", src, re.S)
-    check(m and "apply_jealousy" not in m.group(0), "apply_jealousy yalnız bayrak kapalı yolda (note_rivals kullanmaz)")
+    check(m and "apply_jealousy" not in m.group(0), "note_rivals apply_jealousy kullanmaz")
 
 
 # ---------------------------------------------------------------- iç dünya parametresi
@@ -422,7 +392,7 @@ if __name__ == "__main__":
     import core.mind.initiative  # noqa: F401
 
     for fn in (ic_dunya_parametresi, tek_abonelik, neden_kaydi, once_sonme, doymaz, bag_farki, onarilir, metin_kipi,
-               kilit_sirasi, bayrak_kapali):
+               kilit_sirasi, note_rivals_apply_yok):
         fn()
         print(f"OK {fn.__name__}")
     print(f"jealousy_affect_test: {PASS} kontrol geçti")

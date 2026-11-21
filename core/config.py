@@ -2,7 +2,7 @@
 
     from core import config
     config.get("router.budget_sec")      # -> 1.8 (float)
-    config.get("watch.react_min_gap_sec")
+    config.get("watch.chunk_sec")
 
 Çözüm sırası (ilk bulunan kazanır):
   1. Ortam değişkeni  JARVIS_<ANAHTAR>   ("router.budget_sec" -> JARVIS_ROUTER_BUDGET_SEC)
@@ -55,7 +55,6 @@ SETTINGS: dict[str, Setting] = {
     "task_engine.enabled": Setting(bool, False, "Görev Motoru: tek istekten çok adımlı işi planlayıp kanıtla bitirme (ADR-041; S8 canlı denemesine kadar KAPALI)", prefs=True),
     "task_engine.workspace_root": Setting(str, "", "Görev projelerinin kök klasörü (boş = Belgeler\\LucyProjeleri)", prefs=True),
     "task_engine.run_free": Setting(bool, False, "ESKİ YOL (kirmizi_cizgi.v1 kapalıyken): temiz taramalı proje kodunu onaysız çalıştır (KAPALI: görev başına bir onay). Bayrak açıkken kullanılmaz: karar red_line'dan, proje kodu çalıştırma serbest (Adım 4 Görev 9)", prefs=True),
-    "task_engine.speak_gap_sec": Setting(float, 60.0, "Görev sırasında iki kendiliğinden ilerleme cümlesi arası en az süre (sn)", prefs=True),
     "task_engine.max_minutes": Setting(float, 30.0, "Bir görevin en uzun süresi (dk); aşılınca dürüst başarısızlık", prefs=True),
     # ---- Kırmızı çizgi (Adım 4) ----
     # mühendislik: bir işten önce alınacak agent_journal anlık görüntüsünün toplam sınırı; aşılırsa iş geri alınamaz sayılır
@@ -83,9 +82,6 @@ SETTINGS: dict[str, Setting] = {
     "perception.touch_gate": Setting(bool, True, "Dokunma kanıt kapısı: sallama yalnız gerçekten tutulurken, hayalet dürtme yok (ADR-033)", prefs=True),
     "understanding.enabled": Setting(bool, True, "Anlama çekirdeği (ADR-043): Eray'ın sözü bağlamıyla anlaşılır; kapalıyken onay istenen işler yapılmaz, kurallar yalnız beynin aracıyla uygulanır", prefs=True),
     "presence.enabled": Setting(bool, True, "Varlık otoritesi: Eray yokken/boştayken Lucy kendiliğinden sesli konuşmaz; dönüşü fark eder (ADR-032)", prefs=True),
-    "canlilik.v1": Setting(bool, True, "Canlılık (ADR-044, Adım 3): kendiliğinden söz dürtü motoru ve konuşma zemininden "
-                           "doğar (core/mind/urges); kapalıyken eski kota/sabit sohbet kilidi yolu aynen çalışır",
-                           prefs=True),
     "affect.v2": Setting(bool, True, "Duygu otoritesi v2: nedenli duygu bloğu, kırgınlık defteri, şefkatte yumuşak/kısık ses (ADR-031)", prefs=True),
     "laughter.enabled": Setting(bool, False, "Gerçek gülme algısı (YAMNet, gölge mod: yalnız ölçer/loglar)", prefs=True),
     "laughter.threshold": Setting(float, 0.35, "Gülme sayılacak YAMNet olasılığı (laugh_probe ile ayarlanır)", prefs=True),
@@ -108,9 +104,6 @@ SETTINGS: dict[str, Setting] = {
     "upload.dir": Setting(str, "", "Yükleme klasörü (boş = Masaüstü/Jarvis Yüklemeleri)"),
     # ---- Kendiliğinden konuşma (preferences.json ile de ayarlanabilir) ----
     "watch.react": Setting(bool, True, "Video izlerken kendiliğinden yorum", prefs=True),
-    "watch.react_min_gap_sec": Setting(float, 25.0, "İki izleme yorumu arası en az süre", prefs=True),
-    "watch.react_max_per_10min": Setting(int, 6, "10 dakikada en fazla yorum", prefs=True),
-    "watch.react_max_per_hour": Setting(int, 90, "Saatte en fazla yorum", prefs=True),
 }
 
 _TRUE = {"1", "true", "on", "yes", "evet"}

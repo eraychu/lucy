@@ -166,8 +166,7 @@ def narration_authority():
     created = _t.time()
     j.scheduler.add_job("Video yorumu", interval_sec=21)
     j.tasks.items.append(SimpleNamespace(id="T3", title="Video yorumu", status="running"))
-    N.note_started(21)
-    check(N.active() and "AÇIK" in N.prompt_line() and "21 sn" in N.prompt_line(), "açık anlatım bilinçte görünür")
+    check(N.active() and "AÇIK" in N.prompt_line(), "açık anlatım bilinçte görünür")
     from core.understanding.schema import DurumDegisikligi as DD
     from soul import self_control
     self_control.apply_change(DD("anlatim_kapat"), "Tamam anlatmayı bırak.")
@@ -182,8 +181,7 @@ def narration_authority():
 
 def commentary_tool_text():
     src = (ROOT / "core" / "brain_exec.py").read_text(encoding="utf-8")
-    check("0.35 if narrate" in src and "birkaç saniye içinde" in src and "narration.note_started" in src,
-          "anlatım ~20 sn'de bir, hemen başlar, gerçek zamanı söyler")
+    check("narration.start(" in src, "anlatım aracı narration.start ile kipi açar (zamanlayıcı işi yok)")
     check("İlk yorum yaklaşık 1 dk sonra, ardından her" not in src, "eski yanlış metin kalmadı")
     dl = (ROOT / "mind" / "bg_events.py").read_text(encoding="utf-8")   # Task 0: arka plan bildirimleri burada
     check("narration.stopped_after" in dl, "durdurulmuş anlatımın geç gelen sonucu düşer")

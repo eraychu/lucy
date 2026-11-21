@@ -71,9 +71,6 @@ def main() -> int:
 
         # watch_react: state kapalıyken hiç yorum üretmemeli
         watch_react.set_handler(lambda text: True)
-        watch_react._state["last"] = 0.0
-        watch_react._state["times"].clear()
-        watch_react._state["chat_until"] = 0.0
         # Konuşma izni artık inisiyatiften: izin yoksa yorum üretilmez ve nedeni kaydedilir.
         from unittest.mock import patch as _patch
         with _patch("core.mind.initiative.allows_speech", lambda intent, ctx=None: (False, "susar: test")), \

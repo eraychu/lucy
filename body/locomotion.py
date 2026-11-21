@@ -199,8 +199,8 @@ class LocomotionMixin:
     def _initiative_roam(self, hedef: dict | None = None) -> bool:
         """İnisiyatif motoru 'gezin' dedi: uygunsa yürü (thread-safe kuyruk). Kuyruğa girdiyse True.
 
-        `hedef` yoksa (eski yol, `canlilik.v1` kapalı) bugünkü rastgele `walk_dir`. Bayrak açık yolda (CT1 B9) backend
-        niyeti söyler (`{"niyet": "kesif"}`): inisiyatif iş parçacığından çağrıldığı için burada Qt'ye DOKUNULMAZ; niyet
+        `hedef` yoksa (doğrudan çağrı) rastgele `walk_dir`. İnisiyatif yolunda (CT1 B9) backend niyeti söyler
+        (`{"niyet": "kesif"}`): inisiyatif iş parçacığından çağrıldığı için burada Qt'ye DOKUNULMAZ; niyet
         kuyruğa `roam` komutu olarak girer, yer GUI iş parçacığında (`_handle_cmd` → `_roam_to`) kabuğun geometrisiyle
         çözülür (K4). Hazır x'li hedef doğrudan `walk_to`. Dönüş "kuyruğa girdi"dir; varış doğrulaması C5'te."""
         try:

@@ -1,9 +1,8 @@
 """C3 "Duygu" Task 1 — küslük (`kus`) kırgınlıktan doğar, zamanla ve gönül almayla çözülür (ADR-044; tasarım §1).
 
-- Bayrak `canlilik.v1` açık: küslük tur saymaz. Açık bir kırgınlık açılınca ya da derinleşince doğar, kendiliğinden
+- Küslük tur saymaz. Açık bir kırgınlık açılınca ya da derinleşince doğar, kendiliğinden
   söner (yakınlık, rica, öfke çarpanlarıyla), özür / sıcak söz / okşama çözer; Lucy'nin cevapları dokunmaz.
 - Süre ölçüleri tohumlu benzetimden (`tools/affect_sim.py`, 8 tohum; medyanlar, None = pencereden uzun = ∞).
-- Bayrak kapalı: `sulk_turns` yolu birebir bugünkü gibi.
 Ağ yok; sahte saat; gerçek `data/mood.json` / `data/rapport.json`a dokunulmaz.
 """
 import ast
@@ -24,7 +23,7 @@ TMP = Path(tempfile.mkdtemp(prefix="sulk_affect_"))
 os.environ["JARVIS_RAPPORT_FILE"] = str(TMP / "rapport.json")
 os.environ["JARVIS_WILL_FILE"] = str(TMP / "will.json")
 try:
-    import config.settings  # noqa: F401 — .env'i override=True ile yükler; bayrak ortamı ONDAN SONRA yazılır
+    import config.settings  # noqa: F401 — .env'i override=True ile yükler
 except ImportError:
     pass
 
@@ -40,32 +39,26 @@ def check(cond, msg):
 
 
 @contextlib.contextmanager
-def ortam(seed: str = "sulk", flag: bool = True):
-    """Geçici mood / rapport, sahte saat, tohumlu günlük kayma, bayrak."""
+def ortam(seed: str = "sulk"):
+    """Geçici mood / rapport, sahte saat, tohumlu günlük kayma."""
     from core.mind import rapport, urges
     from soul import mood
 
-    old_flag = os.environ.get("JARVIS_CANLILIK_V1")
     old_path = mood.MOOD_PATH
     clock = [BASE]
     mood.flush()
-    os.environ["JARVIS_CANLILIK_V1"] = "1" if flag else "0"
     urges.set_seed_for_tests(seed)
     try:
         with patch.object(time, "time", lambda: clock[0]), \
                 patch.object(rapport, "situation", lambda: {"tur": "", "medya": ""}):
             rapport.reset_for_tests(str(TMP / f"rapport_{seed}.json"))
-            mood.MOOD_PATH = TMP / f"mood_{seed}_{int(flag)}.json"
+            mood.MOOD_PATH = TMP / f"mood_{seed}.json"
             mood.reset()
             yield mood, clock
             mood.flush()
     finally:
         mood.MOOD_PATH = old_path
         urges.set_seed_for_tests(None)
-        if old_flag is None:
-            os.environ.pop("JARVIS_CANLILIK_V1", None)
-        else:
-            os.environ["JARVIS_CANLILIK_V1"] = old_flag
 
 
 def _tutum(tur: str, siddet: float):
@@ -112,8 +105,7 @@ def kuslik_sayacsiz():
             mood._on_lucy_spoke(text="Hı.")
         k1 = mood.kus_level()
         check(abs(k1 - k0) < 1e-12, f"50 Lucy cevabı küslüğü değiştirmez (saat durağan): {k0} -> {k1}")
-        check(mood.status()["sulk_turns"] == 0, "bayrak açık: sulk_turns yazılmaz (status 0)")
-        check(int(mood._load().get("sulk_turns") or 0) == 0, "bayrak açık: veride sulk_turns 0 kalır")
+        check("sulk_turns" not in mood.status(), "status() tur sayacı taşımaz")
         check("kus" in mood.status(), "status() küslük düzeyini gösterir (debugPanel)")
         check(mood.label() == "sulk", "küslük sürüyor")
 
@@ -273,77 +265,22 @@ def rica_kilit_disinda():
     check(not any(seen), f"rapport.tilt mood kilidi altında çağrılmadı: {seen.count(True)} / {len(seen)}")
 
 
-def bayrak_kapali():
-    with ortam("kapali", flag=False) as (mood, clock):
-        d = mood.on_user_message("sen aptalsın")
-        check(d["sulk_turns"] == 2, f"bayrak kapalı: hakaret 2 tur: {d['sulk_turns']}")
-        check(mood.label() == "sulk", "bayrak kapalı: küs")
-        mood.on_lucy_reply("Hıh.")
-        check(mood.status()["sulk_turns"] == 1, "bayrak kapalı: cevapla bir tur azalır")
-        mood.set_axes(anger=0.1)
-        mood.on_user_message("özür dilerim canım, haklısın, kırmak istemedim")
-        check(mood.status()["sulk_turns"] == 0, "bayrak kapalı: samimi özür + düşük öfke barıştırır")
-        check(float((mood._load().get("kus") or {}).get("duzey") or 0.0) == 0.0, "bayrak kapalı: kus yazılmaz")
-        check(mood.kus_level() == 0.0, "bayrak kapalı: kus_level 0")
-    from soul import affect
-
-    with ortam("kapali-istem", flag=False) as (mood, clock):
-        mood.on_user_message("sen aptalsın")
-        block = affect.prompt_block()
-        check(mood.label() == "sulk", "bayrak kapalı: küs (tur)")
-        check("küssün" not in block and "küslüğün çözülüyor" not in block,
-              f"bayrak kapalı: duygu bloğuna yeni küslük sözü girmez (istem birebir eski): {block}")
-        check("tur daha küs kal" in mood.prompt_directives(), "bayrak kapalı: eski tur yönergesi aynen")
-
-
 def kaynak_denetimi():
-    """`data["sulk_turns"] =` ataması yalnız bayrak kapalı dalda: `not _canlilik()` / `not live` gövdesi ya da
-    `if _canlilik():`'in else / elif kolu."""
+    """mood.py'de `sulk_turns` yazımı yok (tur sayacı kalktı); DEFAULTS'ta `kus` var."""
     src = (ROOT / "soul" / "mood.py").read_text(encoding="utf-8")
     tree = ast.parse(src)
-    parents: dict = {}
-    for node in ast.walk(tree):
-        for child in ast.iter_child_nodes(node):
-            parents[child] = node
-
-    def is_off_guard(test) -> bool:
-        parts = test.values if isinstance(test, ast.BoolOp) and isinstance(test.op, ast.And) else [test]
-        for p in parts:
-            if isinstance(p, ast.UnaryOp) and isinstance(p.op, ast.Not):
-                x = p.operand
-                if isinstance(x, ast.Call) and isinstance(x.func, ast.Name) and x.func.id == "_canlilik":
-                    return True
-                if isinstance(x, ast.Name) and x.id == "live":
-                    return True
-        return False
-
-    def is_on_test(test) -> bool:
-        return isinstance(test, ast.Call) and isinstance(test.func, ast.Name) and test.func.id == "_canlilik"
-
-    def guarded(node) -> bool:
-        child, cur = node, parents.get(node)
-        while cur is not None:
-            if isinstance(cur, ast.If) and child in cur.body and is_off_guard(cur.test):
-                return True
-            if isinstance(cur, ast.If) and child in cur.orelse and is_on_test(cur.test):
-                return True   # `if _canlilik(): … else/elif …` — else kolu bayrak kapalı yoldur
-            child, cur = cur, parents.get(cur)
-        return False
-
     writes = []
     for node in ast.walk(tree):
         targets = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(
             node, ast.AugAssign) else []
         for tgt in targets:
-            if isinstance(tgt, ast.Subscript) and isinstance(tgt.slice, ast.Constant) \
-                    and tgt.slice.value == "sulk_turns":
-                writes.append(node)
-    check(writes, "denetlenecek sulk_turns yazımı bulundu")
-    bad = [n.lineno for n in writes if not guarded(n)]
-    check(not bad, f"bayrak açık yolda sulk_turns yazımı yok (satırlar: {bad})")
+            if isinstance(tgt, ast.Subscript) and isinstance(tgt.slice, ast.Constant)                     and tgt.slice.value == "sulk_turns":
+                writes.append(node.lineno)
+    check(not writes, f"sulk_turns yazımı yok (satırlar: {writes})")
     from soul import mood
 
     check("kus" in mood.DEFAULTS, "DEFAULTS['kus'] (eski mood.json varsayılanla okunur)")
+    check("sulk_turns" not in mood.DEFAULTS, "DEFAULTS'ta tur sayacı yok (eski mood.json anahtarı yok sayılır)")
 
 
 def ic_dunya_kuslik():
@@ -428,7 +365,7 @@ def medyan_yardimcisi():
 if __name__ == "__main__":
     for fn in (medyan_yardimcisi, kaynak_denetimi, ic_dunya_kuslik, kuslik_sayacsiz, kirginliktan_dogar,
                ofkeyken_ozur_tek_seferde_bitirmez, rica_hissi_silmez, kirginlik_yoksa_kus_yok, istem_sayisiz,
-               rica_kilit_disinda, bayrak_kapali, zamanla_cozulur, ozur_samimiyeti, tekrar_daha_derin, rica_kisaltir, yakinlik,
+               rica_kilit_disinda, zamanla_cozulur, ozur_samimiyeti, tekrar_daha_derin, rica_kisaltir, yakinlik,
                sicak_sohbet, cok_cevap):
         fn()
         print(f"OK {fn.__name__}")

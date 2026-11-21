@@ -78,20 +78,19 @@ class AffectSnapshot:
     directives: str = ""
     user_text: str = ""
     extra: dict = field(default_factory=dict)
-    kus: float = 0.0              # C3 küslük düzeyi (bayrak açık; sönmüş)
-    buruk: bool = False           # C3 burukluk izi anlamlı mı (bayrak açık; `ozel_ses.unutma_esigi` üstü)
+    kus: float = 0.0              # C3 küslük düzeyi (sönmüş)
+    buruk: bool = False           # C3 burukluk izi anlamlı mı (`ozel_ses.unutma_esigi` üstü)
 
     # ---------------------------------------------------------------- prompt
     def feelings(self) -> list[str]:
         out = []
         # C3: küslük his sözüyle (sayısız): eşikteyse küs; küsmüştü ve eşiğin altında hâlâ sürüyorsa çözülüyor.
-        if self.extra.get("canlilik"):   # yalnız bayrak açık yol (kapalıyken istem birebir eskisi)
-            if self.label == "sulk":
-                out.append("küssün; mesafelisin")
-            elif _level(self.kus):
-                out.append("küslüğün çözülüyor")
-            if self.buruk:   # C3: içinde kalan bir isteğin ruh hâlindeki izi (sayısız)
-                out.append("içinde bir burukluk var")
+        if self.label == "sulk":
+            out.append("küssün; mesafelisin")
+        elif _level(self.kus):
+            out.append("küslüğün çözülüyor")
+        if self.buruk:   # C3: içinde kalan bir isteğin ruh hâlindeki izi (sayısız)
+            out.append("içinde bir burukluk var")
         for key, tr in _AXIS_TR.items():
             lv = _level(float(self.axes.get(key) or 0.0))
             if lv:
@@ -134,8 +133,7 @@ class AffectSnapshot:
 
     # ---------------------------------------------------------------- ifade (TTS + avatar)
     def expression(self) -> Expression:
-        """Öncelik: şefkat → öfke → tavır (C3) → küslük (C3) → kırgınlık → bugünkü sıra. Tavır ve küslük yalnız bayrak
-        açık yolda dolu gelir (`extra["tavir"]`, `kus`); kapalıyken sonuç birebir eski eşleme."""
+        """Öncelik: şefkat → öfke → tavır (C3) → küslük (C3) → kırgınlık → bugünkü sıra (`extra["tavir"]`, `kus`)."""
         ax = self.axes
         caring = self.last_tone == "yorgun" or self._distress()
         if caring and float(ax.get("anger") or 0.0) < 0.55:
@@ -153,7 +151,7 @@ class AffectSnapshot:
         if cand:
             tag, gain, avatar = max(cand, key=lambda c: c[0])[1]
             return Expression(tag, gain, avatar)
-        if self.extra.get("canlilik") and self.kus > 0.0 and (self.label == "sulk" or _level(self.kus)):
+        if self.kus > 0.0 and (self.label == "sulk" or _level(self.kus)):
             # Küs ya da küslüğü çözülüyor: ses derin küslükte daha kısık (kademeli; `ic_dunya.ifade.kus_ses_kisma`).
             return Expression("disappointed", 1.0 - _kus_ses_kisma() * min(1.0, self.kus), "sad")
         if float(ax.get("hurt") or 0.0) >= 0.5 or self.label == "sulk":
@@ -212,28 +210,25 @@ def build(user_text: str = "", now: float | None = None) -> AffectSnapshot:
         patience = mood._num(data, "patience", 0.68)
         bond, bond_tr = mood._bond_stage(mood._num(data, "affinity", 0.55))
         kustu = bool((data.get("kus") or {}).get("kustu")) if isinstance(data.get("kus"), dict) else False
-        buruk_iz = mood._ukde_value(data, t)   # C3: mood'un kendi izi (will'e gidilmez; bayrak kapalıyken 0)
+        buruk_iz = mood._ukde_value(data, t)   # C3: mood'un kendi izi (will'e gidilmez)
         son_ret = _last_refusal(appraisals)    # C3 §5: öfkeyle retin kaydı (mood verisi; kilit altında okunur)
     label = mood.label()
     kus = mood.kus_level(t) if kustu else 0.0   # hiç küsmediyse (yalnız sitem) "çözülüyor" denmez
     causes = tuple((t - float(a.get("t") or t), str(a.get("cause") or ""), str(a.get("effect") or ""))
                    for a in reversed(appraisals) if t - float(a.get("t") or 0.0) <= CAUSE_WINDOW_SEC
                    and a.get("kind") not in _DURUM_KAYITLARI)[:MAX_CAUSES]
-    live = mood._canlilik()
-    stance = _active_stance(t) if live else None   # C3 §5: will'den salt okunur, mood kilidi DIŞINDA (kopya yok)
-    ret_izi = _refusal_trace(son_ret, t) if live else None
-    replies = int(data.get("reply_count") or 0)
-    # Laf sokma ipucu — bayrak açık: son söyleyiş izinden (zamanla; C3); kapalı: cevap sırasından (eski yol).
+    stance = _active_stance(t)   # C3 §5: will'den salt okunur, mood kilidi DIŞINDA (kopya yok)
+    ret_izi = _refusal_trace(son_ret, t)
+    # Laf sokma ipucu: son söyleyiş izinden (zamanla; C3).
     griev = tuple((str(g.get("cause") or ""), t - float(g.get("at") or t), G.repair_state_tr(g), round(r, 2),
-                   G.voice_hint(g, now=t) if live else G.voice_hint(g, replies))
+                   G.voice_hint(g, now=t))
                   for g, r in open_g[:3])
     return AffectSnapshot(
         label=label, label_text=mood._LABEL_TEXT.get(label, "dengeli"), bond=bond, bond_tr=bond_tr,
         axes={k: round(float(v), 3) for k, v in ax.items()}, valence=valence, patience=patience,
         causes=causes, grievances=griev, trend=trend, tone=tone, last_tone=last_tone,
         directives=mood.prompt_directives(), user_text=str(user_text or ""), kus=kus,
-        buruk=live and buruk_iz > 0.0 and buruk_iz >= _unutma_esigi(), extra={"canlilik": live, "tavir": stance,
-                                                                       "ret_izi": ret_izi})
+        buruk=buruk_iz > 0.0 and buruk_iz >= _unutma_esigi(), extra={"tavir": stance, "ret_izi": ret_izi})
 
 
 # Gönül alma kayıtları (soul/affect/appraisal: `utterance` özür / sevgi, `touch` baş okşama). Retten SONRA gelen biri

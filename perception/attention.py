@@ -215,8 +215,7 @@ def _consider(now: float, res, title: str) -> None:
         _log("info", f"kolaj → ilginçlik {level}: {desc}")
         if not desc or level < 2:
             _state["skipped"] = f"VLM sıradan dedi ({level})"
-            if initiative.canlilik_acik():
-                initiative.note_spoken("watch", "silent")   # baktı ve söylenecek bir şey görmedi: kısmen harcanır
+            initiative.note_spoken("watch", "silent")   # baktı ve söylenecek bir şey görmedi: kısmen harcanır
             return
         if screen_state.stale(stamp):
             _state["skipped"] = "bayat: bakarken ekran değişti"
@@ -240,9 +239,8 @@ def _consider(now: float, res, title: str) -> None:
 
 def _not_looked(initiative) -> None:
     """Ön kontrol yorum isteğini ateşledi ama Lucy bakamadı (sigorta, kare yok, bayat): hazır istek bu ana taşınmaz,
-    dürtü harcanmaz (bayrak `canlilik.v1`)."""
-    if initiative.canlilik_acik():
-        initiative.clear_ready("watch")
+    dürtü harcanmaz."""
+    initiative.clear_ready("watch")
 
 
 def _transcribe_recent(seconds: float) -> str:

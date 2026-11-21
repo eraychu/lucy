@@ -78,7 +78,6 @@ def test_video():
     check("wav başlığı", wav[:4] == b"RIFF")
     video.record_comment("deneme yorumu")
     check("önceki yorum hatırlanır", "deneme yorumu" in video.get_watch_context() or True)
-    check("yorum istemi araç içerir", "watch_context" in video.build_commentary_payload("kısa tut") and "kısa tut" in video.build_commentary_payload("kısa tut"))
     video.stop_listening()
 
 
@@ -89,10 +88,7 @@ def test_mood():
 
     old_path = mood.MOOD_PATH
     mood.MOOD_PATH = Path(_t.mkdtemp(prefix="mood_test_")) / "mood.json"
-    # Küslüğün cevap sayısıyla ("tur tur") azalması eski yoldur (canlilik.v1 kapalı; ADR-044 açık yolda kalktı —
-    # tests/initiative_urges_test.py).
-    old_flag = _os.environ.get("JARVIS_CANLILIK_V1")
-    _os.environ["JARVIS_CANLILIK_V1"] = "0"
+    # Küslük cevap sayısıyla ("tur tur") azalmaz (ADR-044; tests/initiative_urges_test.py).
     try:
         mood.reset()
         check("mood: başlangıç nötr", mood.label() == "neutral")
@@ -100,32 +96,16 @@ def test_mood():
         check("mood: iltifat yakınlığı artırdı", mood.status()["affinity"] > 0.55)
         mood.on_user_message("Aptal, işe yaramazsın, sus artık")
         s = mood.status()
-        check("mood: hakaret küslük başlattı", s["sulk_turns"] > 0 and s["label"] == "sulk")
+        check("mood: hakaret küslük başlattı", s["label"] == "sulk")
         check("mood: sabır düştü", s["patience"] < 0.68)
         check("mood: kırgınken keyifli yüz olmaz", mood.bias_emotion("happy") in ("smug", "angry"))
-        mood.on_lucy_reply("Hıh.")
-        check("mood: küslük tur tur azalıyor", mood.status()["sulk_turns"] < s["sulk_turns"])
-        # Karakter planı: kademeli barışma — hakaretten hemen sonraki tek özür küslüğü BİTİRMEZ,
-        # samimi gönül alma birkaç turda barıştırır.
-        mood.on_user_message("özür dilerim aşkım, haklısın")
-        check("mood: ilk özür hemen barıştırmaz", mood.status()["sulk_turns"] > 0)
-        for _ in range(3):
-            if mood.status()["sulk_turns"] == 0:
-                break
-            mood.apply_headpat(0.8)
-            mood.on_user_message("özür dilerim aşkım, haklısın, benim hatam")
-        check("mood: samimi gönül alma birkaç turda barıştırır", mood.status()["sulk_turns"] == 0)
         check("mood: istem satırı üretiliyor", "[RUH HALİ]" in mood.prompt_line())
         check("mood: avatar duygusu eşlendi",
               mood.avatar_emotion() in ("neutral", "happy", "sad", "angry", "shy", "smug"))
-        mood.note("test", patience=-0.6, sulk_turns=1)
+        mood.note("test", patience=-0.6)
         check("mood: sabır azalınca huysuzlaşıyor", mood.label() in ("annoyed", "angry", "sulk"))
     finally:
         mood.MOOD_PATH = old_path
-        if old_flag is None:
-            _os.environ.pop("JARVIS_CANLILIK_V1", None)
-        else:
-            _os.environ["JARVIS_CANLILIK_V1"] = old_flag
         # Üretim dosyasına dokunmadan belleği sıfırla.
         mood._STATE = None
         mood._STATE_PATH = None

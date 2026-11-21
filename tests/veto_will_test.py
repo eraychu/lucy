@@ -1,6 +1,6 @@
 """C3 "Duygu" Task 4 — öfkeyle ret Lucy'nin kararıdır; korunan işler asla (tasarım §2, K2, K3; ADR-043/044).
 
-- Bayrak `canlilik.v1` açık: `soul/veto_gate.offer` yalnız "bu isteği reddetmek senin elinde" teklifini verir; karar
+- `soul/veto_gate.offer` yalnız "bu isteği reddetmek senin elinde" teklifini verir; karar
   brain turunda modelindir (`[ret: …]`). Korunan iş ayrımı YAPISALDIR (her `durum_degisikligi`, `REDDEDILEBILIR` dışı
   yetenek aileleri, hızlı işin ailesi, Anlama `ciddi`); kelime yolu (`_CRITICAL_RE`, `_CMD_RE`, `classify`) yoktur.
 - Teklif varsa hızlı iş beklemez: karar tam beyne gider (`decide_turn` → "cevap").
@@ -8,7 +8,6 @@
   tekrar koruması hiçbirinde görünmez.
 - Etiket yalnız araç çağrılmayan turda kayda geçer: veto kaydı + öfkenin `ofke.ret_bosalma` kadarı boşalır + neden
   kaydı + `affect.changed` (kind="refusal"). Sayaç yok: üst üste ret kodla engellenmez.
-- Bayrak kapalı: `check` / `tone_mode` / `classify` / 1 kerelik veto / barışınca iade birebir bugünkü gibi.
 Ağ yok; sahte saat; gerçek `data/mood.json` / `data/lucy_state.json`a dokunulmaz.
 """
 import contextlib
@@ -46,24 +45,22 @@ def check(cond, msg):
 
 
 @contextlib.contextmanager
-def ortam(seed: str = "ret", flag: bool = True):
-    """Geçici mood / lucy_state, sahte saat, tohumlu günlük kayma, bayrak."""
+def ortam(seed: str = "ret"):
+    """Geçici mood / lucy_state, sahte saat, tohumlu günlük kayma."""
     from core import state_manager as sm
     from core.mind import urges
     from soul import mood
 
-    old_flag = os.environ.get("JARVIS_CANLILIK_V1")
     old = (mood.MOOD_PATH, mood._STATE, mood._STATE_PATH, sm.STATE_PATH, sm._STATE)
     clock = [BASE]
     mood.flush()
-    os.environ["JARVIS_CANLILIK_V1"] = "1" if flag else "0"
     urges.set_seed_for_tests(seed)
     try:
         with patch.object(time, "time", lambda: clock[0]):
-            mood.MOOD_PATH = TMP / f"mood_{seed}_{int(flag)}.json"
+            mood.MOOD_PATH = TMP / f"mood_{seed}.json"
             mood._STATE = None
             mood._STATE_PATH = None
-            sm.STATE_PATH = TMP / f"lucy_state_{seed}_{int(flag)}.json"
+            sm.STATE_PATH = TMP / f"lucy_state_{seed}.json"
             sm._STATE = None
             mood.reset()
             sm.reset()
@@ -72,10 +69,6 @@ def ortam(seed: str = "ret", flag: bool = True):
     finally:
         mood.MOOD_PATH, mood._STATE, mood._STATE_PATH, sm.STATE_PATH, sm._STATE = old
         urges.set_seed_for_tests(None)
-        if old_flag is None:
-            os.environ.pop("JARVIS_CANLILIK_V1", None)
-        else:
-            os.environ["JARVIS_CANLILIK_V1"] = old_flag
 
 
 def _anlam(yetenekler=("medya",), hizli=(), durum=(), ciddi=False, kime="lucy", anlam="sonraki şarkıya geç"):
@@ -194,9 +187,6 @@ def hizli_beyne():
         p = plan_for(a)
         check(p is not None and p.lane == "tool" and "medya" in p.families, f"beyin turunda medya aracı açık: {p}")
         check(decide_turn(_anlam((), hizli=(("beden", "dance"),))) == "hizli", "korunan hızlı iş beklemez")
-    with ortam("hizli_kapali", flag=False) as (mood, _sm, _c):
-        mood.set_axes(anger=0.95)
-        check(decide_turn(a) == "hizli", "bayrak kapalı: hızlı iş aynen")
 
 
 # ---------------------------------------------------------------- etiket temizliği
@@ -337,8 +327,6 @@ def satir_toplam():
         check(V.prompt_line(_anlam()), "ön koşul: teklif satırı var")
         with patch.object(V._mood, "emotion_axes", side_effect=OSError("mood.json okunamadı")):
             check(V.prompt_line(_anlam()) == "", "duygu okunamazsa satır yok")
-        with patch.object(V._mood, "_canlilik", side_effect=ValueError("bozuk ayar")):
-            check(V.prompt_line(_anlam()) == "", "bayrak okunamazsa satır yok")
         bozuk = SimpleNamespace(kime="lucy", anlam="x", hedefler=(), hizli_eylem=object(), ciddi=False,
                                 durum_degisikligi=())
         check(V.prompt_line(bozuk) == "", "bozuk anlam (yinelenemez hızlı iş) satır yok")
@@ -357,37 +345,6 @@ def kelime_yolu_yok():
         bad = [t for t in ("_CRITICAL_RE", "_CMD_RE", "_SHORT_OK", "apology_quality", "classify(", "is_critical(")
                if t in src]
         check(not bad, f"{fn.__name__}: kelime yolu yok: {bad}")
-
-
-def bayrak_kapali():
-    from soul import repair_loop
-    from soul import veto_gate as V
-
-    with ortam("kapali", flag=False) as (mood, sm, _c):
-        mood.set_axes(anger=0.9)
-        check(V.offer(_anlam()) is None and V.prompt_line(_anlam()) == "", "bayrak kapalı: teklif yok")
-        a0 = _anger(mood)
-        check(V.note_reply("Hayır. [ret: istemiyorum]", acted=False) == "", "bayrak kapalı: etiket okunmaz")
-        check(sm.get()["veto"]["used"] is False and _anger(mood) == a0, "bayrak kapalı: kayıt yok, öfke aynı")
-        mood.note_refusal("x")
-        check(_anger(mood) == a0, "bayrak kapalı: note_refusal etkisiz")
-        # veto_gate_test beklentileri aynen: 1 kerelik veto, kritik asla, barışınca iade
-        g = V.check("spotify aç")
-        check(g["allowed"] is False and g["mode"] == "veto" and sm.get()["veto"]["used"] is True, f"1 kerelik veto {g}")
-        g2 = V.check("spotify aç")
-        check(g2["allowed"] is True and g2["mode"] == "grudging", "ikinci istek söylenerek")
-        sm.reset_veto()
-        check(V.check("bu dosyayı sil")["critical"] is True and sm.get()["veto"]["used"] is False, "kritik asla")
-        check(V.tone_mode("müziği aç") == "grudging" and V.classify("spotify aç") == "command", "ton / sınıf aynen")
-        sm.mark_veto("x", 0.9)
-        mood.set_axes(anger=0.1)
-        repair_loop._release_veto()
-        check(sm.get()["veto"]["used"] is False, "bayrak kapalı: barışınca hak iadesi")
-    with ortam("acik_iade") as (mood, sm, _c):
-        sm.mark_veto("x", 0.9)
-        mood.set_axes(anger=0.1)
-        repair_loop._release_veto()
-        check(sm.get()["veto"]["used"] is True, "bayrak açık: iade edilecek hak yok (R3)")
 
 
 # ---------------------------------------------------------------- I-1: davranış yönergesi ret teklifiyle çelişmez
@@ -416,17 +373,10 @@ def davranis_ret_celismez():
                 check(V.prompt_line(_anlam()), f"{ad}: aynı öfkede ret teklifi var")
             for metin in (mood.prompt_directives(), mood.prompt_line()):
                 bad = [s for s in _KOSULSUZ_YAP if s in metin]
-                check(not bad, f"{ad}: bayrak açık yönergede koşulsuz 'işi yap' yok {bad}: {metin}")
+                check(not bad, f"{ad}: yönergede koşulsuz 'işi yap' yok {bad}: {metin}")
                 check("ÖFKEYLE RET" in metin and "keyfi" in metin and "söylenerek" in metin,
                       f"{ad}: ret yalnız teklif satırı varken; yoksa söylenerek yapar: {metin}")
                 check(not re.search(r"\d", mood.prompt_directives()), f"{ad}: yönergede sayı yok")
-    eski = {"huysuz": "PC işlerini söylenerek de olsa yerine getir", "kizgin": "yapmaktan kaçınma; işi yap",
-            "kus": "Senden bir PC işi istenirse yine de eksiksiz yap"}
-    for ad, kur in durumlar:
-        with ortam(f"i1_{ad}", flag=False) as (mood, _sm, _c):
-            kur(mood)
-            d = mood.prompt_directives()
-            check(eski[ad] in d and "ÖFKEYLE RET" not in d, f"bayrak kapalı {ad}: eski yönerge aynen: {d}")
 
 
 # ---------------------------------------------------------------- iç dünya ve persona
@@ -456,19 +406,8 @@ def ic_dunya_parametreleri():
 def persona_irade():
     from soul import persona
 
-    old = os.environ.get("JARVIS_CANLILIK_V1")
-    try:
-        os.environ["JARVIS_CANLILIK_V1"] = "1"
-        on = persona.identity()
-        os.environ["JARVIS_CANLILIK_V1"] = "0"
-        off = persona.identity()
-    finally:
-        if old is None:
-            os.environ.pop("JARVIS_CANLILIK_V1", None)
-        else:
-            os.environ["JARVIS_CANLILIK_V1"] = old
-    check("reddetmek senin kararın" in on and "hiçbir zaman" in on, "bayrak açık: iki cümle istemde")
-    check("reddetmek senin kararın" not in off, "bayrak kapalı: istemde yok")
+    on = persona.identity()
+    check("reddetmek senin kararın" in on and "hiçbir zaman" in on, "iki cümle istemde")
     check("[ret:" not in persona.irade(), "etiket sözleşmesi yalnız teklif satırında (dinamik)")
 
 
@@ -482,7 +421,7 @@ def brain_satiri():
 
 if __name__ == "__main__":
     for fn in (sakin_teklif_yok, ofkeli_teklif, korunanlar_hic, hizli_beyne, etiket_temizligi, arac_cagrildiysa,
-               ret_kaydi, sayac_yok, satir_toplam, kelime_yolu_yok, bayrak_kapali, ic_dunya_parametreleri, persona_irade,
+               ret_kaydi, sayac_yok, satir_toplam, kelime_yolu_yok, ic_dunya_parametreleri, persona_irade,
                brain_satiri, davranis_ret_celismez):
         fn()
         print(f"OK {fn.__name__}")

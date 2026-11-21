@@ -81,7 +81,7 @@ def engine(planner_answers, worker, **kw):
     eng = Engine(MissionStore(tempfile.mkdtemp(prefix="te_store_")), planner_llm=planner_llm, worker=worker,
                  notifier=notes.append, env_text="- Python 3.12; pygame var", ws_base=tempfile.mkdtemp(prefix="te_ws_"),
                  run_free=False, max_minutes=5, retry_sec=0.05, wait_tries=40,
-                 voice_policy=VoicePolicy(gap_sec=0.0), **kw)
+                 voice_policy=VoicePolicy(), **kw)
     return eng, seen, notes
 
 
@@ -252,27 +252,15 @@ def voice_policy():
     from core.task_engine.mission import Mission
     from core.task_engine.voice import VoicePolicy
 
-    # Eski yol (canlilik.v1 kapalı) sabitlenir: bayrak açıkken kilometre taşı olaydır, ara yok
-    # (tests/consumers_urges_test.gorev_sesi).
-    old = os.environ.get("JARVIS_CANLILIK_V1")
-    os.environ["JARVIS_CANLILIK_V1"] = "0"
-    try:
-        t = [0.0]
-        v = VoicePolicy(gap_sec=60, clock=lambda: t[0])
-        m = Mission(id="M9", goal="x")
-        check(v.milestone(m, "plan", "a") is not None, "plan her zaman")
-        t[0] = 10
-        check(v.milestone(m, "progress", "b") is None, "60 sn dolmadan ilerleme söylenmez")
-        check(v.milestone(m, "need_input", "c")["urgent"], "girdi gereksinimi beklemez")
-        t[0] = 100
-        check(v.milestone(m, "visible", "d") is not None and v.milestone(m, "visible", "e") is None,
-              "görünür sonuç bir kez")
-        check(v.milestone(m, "done", "f")["final"], "bitiş her zaman")
-    finally:
-        if old is None:
-            os.environ.pop("JARVIS_CANLILIK_V1", None)
-        else:
-            os.environ["JARVIS_CANLILIK_V1"] = old
+    # Kilometre taşı bir olaydır: iki cümle arasında sabit en az ara yok (tests/consumers_urges_test.gorev_sesi).
+    v = VoicePolicy()
+    m = Mission(id="M9", goal="x")
+    check(v.milestone(m, "plan", "a") is not None, "plan her zaman")
+    check(v.milestone(m, "progress", "b") is not None, "ilerleme olaydır, sabit ara yok")
+    check(v.milestone(m, "need_input", "c")["urgent"], "girdi gereksinimi beklemez")
+    check(v.milestone(m, "visible", "d") is not None and v.milestone(m, "visible", "e") is None,
+          "görünür sonuç bir kez")
+    check(v.milestone(m, "done", "f")["final"], "bitiş her zaman")
 
 
 def main():

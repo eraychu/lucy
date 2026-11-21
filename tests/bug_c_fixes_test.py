@@ -530,7 +530,7 @@ def n2_listen_origin_explicit():
         _stop_video()
         video.start_listening(existing_recorder=Rec())
         check(video._state.get("origin") == "self", "N2: oto-izleme 'self'")
-        video.build_commentary_payload("")
+        video.start_listening(origin="user")
         check(video._state.get("origin") == "user",
               f"N2: Eray'ın açık yorum isteği süren kendiliğinden dinlemeyi 'user'a yükseltir: "
               f"{video._state.get('origin')}")

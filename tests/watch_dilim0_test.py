@@ -130,7 +130,6 @@ def long_stop_continues_turn():
     j = SimpleNamespace(scheduler=_Sched(), tasks=_Tasks())
     N.bind(j)
     j.scheduler.add_job("Video yorumu", interval_sec=42)
-    N.note_started(42)
     söz = "Hem anlatmanı istemiyorum ki beraber izleyelim istiyorum ben."
     with patch("core.understanding.understand", return_value=_anlam_fake(["anlatim_kapat"], ["birlikte izlemek"])):
         handled = D._apply_self_control(söz, speaker=None, wait=True)

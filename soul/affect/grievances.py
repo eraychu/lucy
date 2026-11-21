@@ -114,10 +114,9 @@ def mark_voiced(data: dict) -> None:
 
 # ---------------------------------------------------------------- laf sokma ayarı (canlı test 3, 2026-11-18)
 # Kırgınlık sürer ama aynı laf üst üste sokulmaz: Lucy "dürtme"yi 5 cevap art arda açtı (kalıp → sahte his).
-# Bayrak `canlilik.v1` açık (C3, ADR-044): Lucy'nin kırgınlığı en son ne zaman dile getirdiği zamanla sönen bir izdir
+# C3, ADR-044: Lucy'nin kırgınlığı en son ne zaman dile getirdiği zamanla sönen bir izdir
 # (`last_mention`; persona `ic_dunya.kuslik.sitem_izi_tau_sn`). Kaç cevap verdiği sayılmaz. Söyleyişin tespiti Lucy'nin
-# KENDİ cevabında kırgınlığın konusunun/alıntısının geçmesidir (biçim işi; Eray'ın sözü okunmaz). Cevap sırası
-# (`reply_count`, `mention_turns`, `RECENT_REPLIES`, `REST_REPLIES`) yalnız bayrak kapalı yoldur.
+# KENDİ cevabında kırgınlığın konusunun/alıntısının geçmesidir (biçim işi; Eray'ın sözü okunmaz).
 # Mühendislik: izin his sözüne çevrildiği bantlar (snapshot `_level` gibi; sayı modele gitmez).
 _IZ_TAZE = 0.5          # iz bunun üstündeyse: az önce söyledi
 _IZ_YAKIN = 0.2         # bunun üstündeyse: yakında söyledi
@@ -127,8 +126,6 @@ _TOPIC_ROOTS = {
     "ai_label": ("robot", "program", "yapay zeka"),
     "absence": ("yoktun", "gittin", "kayboldun", "ortadan", "habersiz", "nerede kaldın"),
 }
-RECENT_REPLIES = 2      # son N cevabında söylediyse: yalnız ton
-REST_REPLIES = 4        # bu kadar cevap sonra yeniden "uygun anda" izni
 
 
 def _roots(g: dict) -> tuple:
@@ -146,23 +143,14 @@ def _roots(g: dict) -> tuple:
     return roots
 
 
-def note_reply(data: dict, reply: str, now: float | None = None, *, by_turn: bool = True) -> list:
+def note_reply(data: dict, reply: str, now: float | None = None) -> list:
     """Lucy'nin cevabı açık bir kırgınlığın KONUSUNU geçirdiyse söyleyiş anını yaz (`last_mention`).
 
-    `by_turn` (bayrak kapalı, eski yol): cevap sayacı (`reply_count`) ve cevap sırası (`mention_turns`) da tutulur.
-    Bayrak açık yol (`by_turn=False`) cevap saymaz; ipucu yalnız söyleyiş anının zamanla sönen izinden gelir."""
-    n = 0
-    if by_turn:
-        data["reply_count"] = int(data.get("reply_count") or 0) + 1
-        n = data["reply_count"]
+    Cevap saymaz; ipucu yalnız söyleyiş anının zamanla sönen izinden gelir."""
     low = str(reply or "").lower()
     hit = []
     for g in _items(data):
         if any(r in low for r in _roots(g)):
-            if by_turn:
-                turns = [int(x) for x in (g.get("mention_turns") or [])][-5:]
-                turns.append(n)
-                g["mention_turns"] = turns
             g["mentions"] = int(g.get("mentions") or 0) + 1
             g["last_mention"] = _now(now)
             hit.append(g)
@@ -189,29 +177,17 @@ def mention_trace(g: dict, now: float | None = None, tau: float | None = None) -
     return math.exp(-max(0.0, _now(now) - float(at)) / tau)
 
 
-def voice_hint(g: dict, reply_count: int = 0, *, now: float | None = None) -> str:
-    """Kırgınlığın bu tur nasıl dile gelebileceği (yalnız durum; cümle değil).
-
-    `now` verilirse (bayrak açık yol): son söyleyiş izinden, zamanla. Verilmezse (bayrak kapalı): cevap sırasından."""
-    if now is not None:
-        if not g.get("last_mention"):
-            return "henüz söylemedin; doğal düşerse söyleyebilirsin"
-        tau = _sitem_tau()
-        if tau is None:   # iz okunamıyor: tekrar eden iğneye değil, güvenli "ton yeter" bandına düş
-            return "yakında söyledin; laf sokma, ton yeter"
-        iz = mention_trace(g, now, tau)
-        if iz >= _IZ_TAZE:
-            return "bunu az önce söyledin; şimdilik TEKRAR ETME, yalnız tonuna yansısın"
-        if iz >= _IZ_YAKIN:
-            return "yakında söyledin; laf sokma, ton yeter"
-        return "uygun bir anda, doğal düşerse kısa bir iğne sokabilirsin; zorlama"
-    turns = [int(x) for x in (g.get("mention_turns") or [])]
-    if not turns:
+def voice_hint(g: dict, *, now: float | None = None) -> str:
+    """Kırgınlığın bu tur nasıl dile gelebileceği (yalnız durum; cümle değil): son söyleyiş izinden, zamanla."""
+    if not g.get("last_mention"):
         return "henüz söylemedin; doğal düşerse söyleyebilirsin"
-    since = reply_count - turns[-1]
-    if since < RECENT_REPLIES:
+    tau = _sitem_tau()
+    if tau is None:   # iz okunamıyor: tekrar eden iğneye değil, güvenli "ton yeter" bandına düş
+        return "yakında söyledin; laf sokma, ton yeter"
+    iz = mention_trace(g, now, tau)
+    if iz >= _IZ_TAZE:
         return "bunu az önce söyledin; şimdilik TEKRAR ETME, yalnız tonuna yansısın"
-    if since < REST_REPLIES:
+    if iz >= _IZ_YAKIN:
         return "yakında söyledin; laf sokma, ton yeter"
     return "uygun bir anda, doğal düşerse kısa bir iğne sokabilirsin; zorlama"
 

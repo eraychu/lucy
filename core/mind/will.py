@@ -592,8 +592,7 @@ def choose_stance(rid: str, tavir: str, teklif: str = "", now: float | None = No
         if offer:
             rec.teklif = offer
         _save()
-        if _canlilik():   # tavır yüzde / jestte (C3 §5); bayrak kapalıyken olay yok (eski yol)
-            _STANCE_QUEUE.append((tavir, max(0.0, min(1.0, guc))))
+        _STANCE_QUEUE.append((tavir, max(0.0, min(1.0, guc))))   # tavır yüzde / jestte (C3 §5)
     _flush_feelings()   # geçiştirme → ukde → burukluk; tavır → will.stance (kilit dışında)
     if offer:
         try:
@@ -759,16 +758,6 @@ def note_stopped(rid: str, alinti: str = "", now: float | None = None) -> str:
     return durum
 
 
-def _canlilik() -> bool:
-    """Bayrak `canlilik.v1` (ADR-044): tavrın yüzde / seste görünmesi yalnız açık yolda (C3 §5)."""
-    try:
-        from core import config
-
-        return bool(config.get("canlilik.v1"))
-    except (ImportError, KeyError):
-        return False
-
-
 def _ifade_tau() -> float | None:
     """`ic_dunya.ifade.tavir_tau_sn` (günlük kaymalı; `urges.params()`). Okunamazsa None: tavır ifadeye girmez."""
     try:
@@ -784,10 +773,8 @@ def active_stance(now: float | None = None) -> tuple[str, float] | None:
     """Lucy'nin şu an yüzünde / sesinde görünen tavrı (C3 §5): SALT OKUNUR (`view` üstünden; sönme uygulamaz, dosya
     yazmaz). Müzakeredeki isteğin son tavrı — gönülsüz geçiştirmede istek ukdeye geçtiği için ukdedeki istek —, gücü
     `istek gücü × exp(−yaş / ic_dunya.ifade.tavir_tau_sn)` (yaş: tavrın seçildiği andan beri; geçiştirmede istek gücü
-    ukdenin gücü). İstek kabul edilir / bırakılırsa tavır da biter. Güç irade unutma eşiğinin altındaysa ya da bayrak
-    `canlilik.v1` kapalıysa None. En son seçilen tavır döner: (tavır, güç)."""
-    if not _canlilik():
-        return None
+    ukdenin gücü). İstek kabul edilir / bırakılırsa tavır da biter. Güç irade unutma eşiğinin altındaysa None.
+    En son seçilen tavır döner: (tavır, güç)."""
     tau = _ifade_tau()
     if tau is None:
         return None

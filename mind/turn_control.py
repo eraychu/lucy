@@ -51,9 +51,7 @@ def _apply_will(anlam, text, heard_at=None):
     şeyi değiştirmez; kabul hiçbir işi başlatmaz (öneri yalnız sözdür). Ses ve yazılı yol aynı kapıdan. `heard_at`:
     sözün duyulduğu an — Lucy'nin bu söze verdiği cevabın tavır etiketi ile önceki bir cevabın bayat etiketi ayrılır."""
     try:
-        from core.mind import initiative, will
-        if not initiative.canlilik_acik():
-            return   # bayrak kapalı: davranış bugünküyle aynı (irade yok)
+        from core.mind import will
         will.handle_understanding(anlam, text, heard_at=heard_at)
     except (ImportError, OSError, KeyError, TypeError, ValueError):
         _swallowed()
@@ -260,7 +258,7 @@ def _reply_if_only_change(anlam, text, speaker=None, applied=None):
                 speaker.speak(line, block=False, interrupt=False)
             except Exception:
                 _swallowed()
-    set_chat_hold(15, turn="lucy")   # canlilik.v1: Lucy'nin sözü (zemini tutmaz)
+    set_chat_hold(15, turn="lucy")   # Lucy'nin sözü (zemini tutmaz)
     return True
 
 

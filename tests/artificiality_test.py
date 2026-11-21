@@ -2,8 +2,8 @@
 
 - Canlı tepki (`core/live_voice`): hazır ünlem, önceden üretilmiş cümle havuzu (`_GROUPS`) ve "maks N kelime" yok;
   her tepki o anda modelden üretilir, uzunluğu Lucy seçer, `max_tokens` yalnız geniş bir kaçak sigortasıdır.
-- `persona.yaml`: konuşma kiplerinde uzunluk sayıları yok (üslup tarifi); `sulk_turns` bu adımda değişmez (C3).
-- Kıskançlık (`soul/jealousy_guard`): hazır replik (`_AI_LINES`) yok. Bayrak açıkken rakip YZ penceresi (süreç
+- `persona.yaml`: konuşma kiplerinde uzunluk sayıları yok (üslup tarifi).
+- Kıskançlık (`soul/jealousy_guard`): hazır replik (`_AI_LINES`) yok. Rakip YZ penceresi (süreç
   kimliğinden; Ekran Durumu) yalnız bağlamdır (CT1 B2: beslemez); `kiskanclik` dürtüsünü ilişki besler (Eray Lucy'nin
   işini başkasına yaptırıyor); söz dürtü ateşlenince modelden VoiceGate ile doğar; 60 sn tarama / 300 sn bekleme
   zamanlayıcısı yok. Zemin Eray'dayken dürtü ne kadar güçlü olsa da söz başlamaz.
@@ -11,7 +11,6 @@
 - Ölü `core/fast_reflex` yolu yok; güvenli uygulama listesi gerçek kaynağında (`core/understanding/turn`).
 Ağ yok; tohumlu; birkaç saniye.
 """
-import contextlib
 import os
 import re
 import sys
@@ -36,19 +35,6 @@ def check(cond, msg):
     global PASS
     assert cond, msg
     PASS += 1
-
-
-@contextlib.contextmanager
-def flag(on: bool):
-    old = os.environ.get("JARVIS_CANLILIK_V1")
-    os.environ["JARVIS_CANLILIK_V1"] = "1" if on else "0"
-    try:
-        yield
-    finally:
-        if old is None:
-            os.environ.pop("JARVIS_CANLILIK_V1", None)
-        else:
-            os.environ["JARVIS_CANLILIK_V1"] = old
 
 
 def _src(rel: str) -> str:
@@ -87,7 +73,6 @@ def kaynak_denetimi():
     modes = pers.split("\nmodes:", 1)[1].split("\nmood:", 1)[0]
     check(not _LIMIT_RE.search(modes) and not re.search(r"\d\s*[-–]\s*\d\s*(kısa|cümle)", modes),
           f"persona kiplerinde uzunluk sayısı yok: {modes.strip()[:200]}")
-    check(re.search(r"\n\s+sulk_turns:\s*2\b", pers), "sulk_turns bu adımda değişmez (C3)")
 
     for rel in ("core/nervous_system/consciousness.py", "mind/bg_events.py", "core/brain_agent.py",
                 "core/brain_context.py", "core/brain.py", "mind/dialog_loop.py"):
@@ -103,7 +88,7 @@ def kaynak_denetimi():
         body = _body("soul/jealousy_guard.py", name)
         bad = [t for t in ("SCAN_INTERVAL", "COOLDOWN_AI", "jealousy_ready", "set_jealousy_cooldown", "should_scan",
                            "time.sleep") if t in body]
-        check(not bad, f"jealousy_guard.{name}: bayrak açık yol zamanlayıcı kullanmaz: {bad}")
+        check(not bad, f"jealousy_guard.{name}: zamanlayıcı kullanmaz: {bad}")
 
     vg = _src("soul/veto_gate.py")
     for tok in ("_VETO_LINES", "_GRUDGING", "paşam", "def veto_line", "def grudging_line", "random.choice"):
@@ -204,7 +189,7 @@ def sesli_okuma_kesmez():
           f"yalnız kaçak üretime karşı geniş mühendislik sınırı: {len(cut)}")
 
 
-# ---------------------------------------------------------------- kıskançlık (bayrak açık)
+# ---------------------------------------------------------------- kıskançlık
 def _fresh(seed: str):
     from core.mind import initiative as I, rapport, urges as U
     from core.mind.repeat_guard import guard
@@ -234,42 +219,37 @@ def kiskanclik_durtu():
     from perception import screen_state as S
     from soul import mood
 
-    with flag(True):
-        # CT1 B2: rakip YZ penceresi yalnız bağlam — ne dürtü ne kırgınlık; söz isteği rakibi bağlam olarak bilir.
-        I, U, J = _fresh("kiskanc-besleme")
-        h0 = float(mood.emotion_axes()["hurt"])
-        S.reset_for_tests()
-        S.update(now=1000.0, fg="Belge - Not Defteri", ai_windows=())
-        check(U.level("kiskanclik") == 0.0, "rakip yokken kıskançlık dürtüsü yok")
-        S.update(now=1001.0, fg="ChatGPT — Google Chrome", ai_windows=("ChatGPT — Google Chrome",))
-        check(U.level("kiskanclik") == 0.0, "rakip YZ penceresi kıskançlık dürtüsü beslemez (yalnız bağlam)")
-        check(float(mood.emotion_axes()["hurt"]) == h0, "rakip penceresi kırgınlık eklemez")
-        for k in range(20):   # alt-tab da beslemez
-            S.update(now=1002.0 + 4 * k, fg="VS Code", ai_windows=())
-            S.update(now=1004.0 + 4 * k, fg="ChatGPT — Google Chrome", ai_windows=("ChatGPT — Google Chrome",))
-        check(U.level("kiskanclik") == 0.0 and float(mood.emotion_axes()["hurt"]) == h0, "alt-tab beslemez")
-        check(J.speech_hint() == "", "pencere tek başına söz isteği doğurmaz")
-        # İlişki besler: Eray Lucy'nin yapabileceği bir işi başkasına yaptırıyor (Anlama tutumu).
-        J.note_preferred_other(0.8, who="ChatGPT — Google Chrome")
-        l1 = U.level("kiskanclik")
-        check(l1 > 0.0, f"başkasını tercih kıskançlık dürtüsünü besler: {l1:.3f}")
-        check(float(mood.emotion_axes()["hurt"]) > h0, "kıskançlık duygusu da kıpırdar (kırgınlık)")
-        mood.set_axes(hurt=0.9)
-        h_hi = float(mood.emotion_axes()["hurt"])
-        J.note_preferred_other(0.8)
-        check(float(mood.emotion_axes()["hurt"]) - h_hi < 0.03, "zaten kırgınken kırgınlık az artar (doyuma yaklaşmaz)")
-        # Kimlik başlıktan değil süreçten gelir: başlığında "Claude" geçen ama YZ süreci olmayan pencere beslemez.
-        I, U, J = _fresh("kiskanc-baslik")
-        S.reset_for_tests()
-        S.update(now=2000.0, fg="claude_notes.txt - Not Defteri", ai_windows=())
-        check(U.level("kiskanclik") == 0.0, "başlık kelimesi kıskançlık doğurmaz (kimlik süreçten)")
-        # Bayrak açıkken eski 60 sn'lik tarama iş parçacığı başlamaz.
-        names = {t.name for t in threading.enumerate()}
-        th = J.start_background(interval=60.0)
-        check(th is None and "lucy-jealousy" not in {t.name for t in threading.enumerate()} - names,
-              "bayrak açıkken zamanlayıcılı tarama döngüsü yok")
-        check(bus.SCREEN_RIVAL_AI in bus.TOPICS, "rakip YZ olayı tipli bus konusu")
-        S.reset_for_tests()
+    # CT1 B2: rakip YZ penceresi yalnız bağlam — ne dürtü ne kırgınlık; söz isteği rakibi bağlam olarak bilir.
+    I, U, J = _fresh("kiskanc-besleme")
+    h0 = float(mood.emotion_axes()["hurt"])
+    S.reset_for_tests()
+    S.update(now=1000.0, fg="Belge - Not Defteri", ai_windows=())
+    check(U.level("kiskanclik") == 0.0, "rakip yokken kıskançlık dürtüsü yok")
+    S.update(now=1001.0, fg="ChatGPT — Google Chrome", ai_windows=("ChatGPT — Google Chrome",))
+    check(U.level("kiskanclik") == 0.0, "rakip YZ penceresi kıskançlık dürtüsü beslemez (yalnız bağlam)")
+    check(float(mood.emotion_axes()["hurt"]) == h0, "rakip penceresi kırgınlık eklemez")
+    for k in range(20):   # alt-tab da beslemez
+        S.update(now=1002.0 + 4 * k, fg="VS Code", ai_windows=())
+        S.update(now=1004.0 + 4 * k, fg="ChatGPT — Google Chrome", ai_windows=("ChatGPT — Google Chrome",))
+    check(U.level("kiskanclik") == 0.0 and float(mood.emotion_axes()["hurt"]) == h0, "alt-tab beslemez")
+    check(J.speech_hint() == "", "pencere tek başına söz isteği doğurmaz")
+    # İlişki besler: Eray Lucy'nin yapabileceği bir işi başkasına yaptırıyor (Anlama tutumu).
+    J.note_preferred_other(0.8, who="ChatGPT — Google Chrome")
+    l1 = U.level("kiskanclik")
+    check(l1 > 0.0, f"başkasını tercih kıskançlık dürtüsünü besler: {l1:.3f}")
+    check(float(mood.emotion_axes()["hurt"]) > h0, "kıskançlık duygusu da kıpırdar (kırgınlık)")
+    mood.set_axes(hurt=0.9)
+    h_hi = float(mood.emotion_axes()["hurt"])
+    J.note_preferred_other(0.8)
+    check(float(mood.emotion_axes()["hurt"]) - h_hi < 0.03, "zaten kırgınken kırgınlık az artar (doyuma yaklaşmaz)")
+    # Kimlik başlıktan değil süreçten gelir: başlığında "Claude" geçen ama YZ süreci olmayan pencere beslemez.
+    I, U, J = _fresh("kiskanc-baslik")
+    S.reset_for_tests()
+    S.update(now=2000.0, fg="claude_notes.txt - Not Defteri", ai_windows=())
+    check(U.level("kiskanclik") == 0.0, "başlık kelimesi kıskançlık doğurmaz (kimlik süreçten)")
+    check(not hasattr(J, "start_background"), "zamanlayıcılı tarama döngüsü yok")
+    check(bus.SCREEN_RIVAL_AI in bus.TOPICS, "rakip YZ olayı tipli bus konusu")
+    S.reset_for_tests()
 
 
 def kiskanclik_soz():
@@ -308,33 +288,15 @@ def kiskanclik_soz():
         S.reset_for_tests()
         return prompts, spoken, U
 
-    with flag(True):
-        prompts, spoken, U = run("kiskanc-soz", None)
-        check(spoken and spoken[0][0] == "jealousy", f"kıskançlık dürtüsü ateşlenince söz doğar: {spoken}")
-        check(spoken[0][1] == "Demek ChatGPT'ye soruyorsun ha... ben buradayken.",
-              f"söz modelin cümlesi (hazır replik değil): {spoken}")
-        check(prompts and "ChatGPT" not in prompts[0], f"ilişkisiz pencere adı söz isteğine sızmaz: {prompts[:1]}")
-        check(prompts and "başkasına" in prompts[0], f"model kıskançlığın gerçek nedenini bilir: {prompts[:1]}")
-        check(U.level("kiskanclik") == 0.0, "söylenen kıskançlık dürtüyü harcar")
-        prompts, spoken, U = run("kiskanc-eray", "eray")
-        check(not spoken and not prompts, f"zemin Eray'dayken kıskançlık sözü başlamaz (model de çağrılmaz): {spoken}")
-
-
-def kiskanclik_bayrak_kapali():
-    from perception import screen_state as S
-
-    with flag(False):
-        I, U, J = _fresh("kiskanc-kapali")
-        S.reset_for_tests()
-        S.update(now=3000.0, fg="x", ai_windows=())
-        S.update(now=3001.0, fg="ChatGPT — Google Chrome", ai_windows=("ChatGPT — Google Chrome",))
-        check(U.level("kiskanclik") == 0.0, "bayrak kapalıyken dürtü beslenmez (eski tarama yolu)")
-        with patch.object(I, "allows_speech", lambda intent, ctx=None: (True, "test")), \
-                patch.object(J, "_emit", lambda payload: None):
-            ev = J.check(window_titles=["ChatGPT — Chrome"], now=time.time())
-        check(isinstance(ev, dict) and ev.get("trigger") == "ai_window", f"eski yol yine tetiklenir: {ev}")
-        check(not ev.get("text"), f"eski yol da hazır replik taşımaz (söz modelden): {ev}")
-        S.reset_for_tests()
+    prompts, spoken, U = run("kiskanc-soz", None)
+    check(spoken and spoken[0][0] == "jealousy", f"kıskançlık dürtüsü ateşlenince söz doğar: {spoken}")
+    check(spoken[0][1] == "Demek ChatGPT'ye soruyorsun ha... ben buradayken.",
+          f"söz modelin cümlesi (hazır replik değil): {spoken}")
+    check(prompts and "ChatGPT" not in prompts[0], f"ilişkisiz pencere adı söz isteğine sızmaz: {prompts[:1]}")
+    check(prompts and "başkasına" in prompts[0], f"model kıskançlığın gerçek nedenini bilir: {prompts[:1]}")
+    check(U.level("kiskanclik") == 0.0, "söylenen kıskançlık dürtüyü harcar")
+    prompts, spoken, U = run("kiskanc-eray", "eray")
+    check(not spoken and not prompts, f"zemin Eray'dayken kıskançlık sözü başlamaz (model de çağrılmaz): {spoken}")
 
 
 # ---------------------------------------------------------------- veto / hızlı yol
@@ -359,7 +321,6 @@ def main():
     sesli_okuma_kesmez()
     kiskanclik_durtu()
     kiskanclik_soz()
-    kiskanclik_bayrak_kapali()
     print(f"YAPAYLIK TEMIZLIGI TESTI GECTI ({PASS} kontrol)")
 
 

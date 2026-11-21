@@ -58,7 +58,6 @@ os.environ["JARVIS_LUCY_STATE_FILE"] = str(TMP / "lucy_state.json")
 os.environ["JARVIS_OZERKLIK_ENABLED"] = "1"
 os.environ["JARVIS_TASK_ENGINE_ENABLED"] = "1"
 os.environ["JARVIS_KIRMIZI_CIZGI_V1"] = "1"
-os.environ["JARVIS_CANLILIK_V1"] = "1"
 os.environ.pop("JARVIS_KIRMIZI_CIZGI_DISA_GIDEN", None)
 
 from soul import mood as _mood  # noqa: E402 — ukde / ret olayları gerçek data/mood.json'a dokunmasın
@@ -441,7 +440,7 @@ def _engine(planner_answers, worker, external):
     return Engine(MissionStore(tempfile.mkdtemp(prefix="lucy_eval_store_", dir=TMP)), planner_llm=planner_llm,
                   worker=worker, notifier=lambda _p: None, env_text="- Python 3.12",
                   ws_base=tempfile.mkdtemp(prefix="lucy_eval_ws_", dir=TMP), run_free=False, max_minutes=5,
-                  retry_sec=0.05, wait_tries=5, voice_policy=VoicePolicy(gap_sec=0.0), external=external)
+                  retry_sec=0.05, wait_tries=5, voice_policy=VoicePolicy(), external=external)
 
 
 def _case(cid):

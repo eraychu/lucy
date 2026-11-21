@@ -58,7 +58,6 @@ def dosya_izolasyonu():
     before = real.stat().st_mtime_ns if real.exists() else None
     before_r = real_rapport.stat().st_mtime_ns if real_rapport.exists() else None
     path, store = mood.MOOD_PATH, rapport.STORE
-    old_flag = os.environ.get(S.FLAG_ENV)
     urges.set_seed_for_tests("dis-tohum")
     try:
         for name in ("hakaret", "hakaret_rica"):
@@ -69,7 +68,6 @@ def dosya_izolasyonu():
         check(after == before, f"gerçek mood.json dokunulmadı ({before} → {after})")
         check(after_r == before_r, f"gerçek rapport.json dokunulmadı ({before_r} → {after_r})")
         check(mood.MOOD_PATH == path and rapport.STORE == store, "mood ve rapport yolları geri geldi")
-        check(os.environ.get(S.FLAG_ENV) == old_flag, "bayrak ortamı geri geldi")
         check(urges.params()["tohum"] == "dis-tohum", "çağıranın tohumu geri geldi")
     finally:
         urges.set_seed_for_tests(None)
@@ -103,23 +101,10 @@ def will_izolasyonu():
     check(will.STORE == store and os.environ.get("JARVIS_WILL_FILE") == env, "will yolu ve env geri geldi")
 
 
-def bayrak_kapali_tur():
-    from tools import affect_sim as S
-
-    r = S.run("hakaret", 0, minutes=30, step_sec=10, flag=False)
-    olay = [w for _dk, w in r["olaylar"]]
-    check("mood:sulk_tick" in olay and "mood:sulk_end" in olay, f"sulk_turns yolu (tur sayacı): {olay}")
-    check(olay.count("lucy:cevap") == 2, f"iki Lucy cevabı: {olay}")
-    check(r["etiketler"][0] == (0.0, "sulk"), f"hakaretten hemen sonra küs: {r['etiketler']}")
-    check(r["kus_bitti_dk"] == 1.0, f"ikinci cevapla (1. dk) küslük biter: {r['kus_bitti_dk']}")
-    check(all(lab != "sulk" for dk, lab in r["etiketler"] if dk >= 1.0), f"sonra sulk yok: {r['etiketler']}")
-    check(r["kirginlik_bitti_dk"] is None, "kırgınlık pencereden uzun sürer (None)")
-
-
 def bayrak_acik_cevap_bitirmez():
     from tools import affect_sim as S
 
-    r = S.run("hakaret", 0, minutes=30, step_sec=10, flag=True)
+    r = S.run("hakaret", 0, minutes=30, step_sec=10)
     olay = [w for _dk, w in r["olaylar"]]
     check("mood:sulk_tick" not in olay, f"bayrak açık: cevap küslük sayacını düşürmez: {olay}")
     # C3 Task 1: küslük artık kırgınlıktan doğup yarım saat mertebesinde çözülür (eski ~3.4 sa taban kalktı); ölçü:
@@ -127,18 +112,17 @@ def bayrak_acik_cevap_bitirmez():
     check(any(lab == "sulk" for dk, lab in r["etiketler"] if dk <= 1.0) and (r["kus_bitti_dk"] is None
                                                                             or r["kus_bitti_dk"] > 1.0),
           f"iki Lucy cevabından sonra küslük sürüyor: {r['etiketler']}")
-    cok = S.run("hakaret_cok_cevap", 0, minutes=30, step_sec=10, flag=True)
+    cok = S.run("hakaret_cok_cevap", 0, minutes=30, step_sec=10)
     check(cok["kus_bitti_dk"] == r["kus_bitti_dk"], f"50 cevap süreyi değiştirmez: {cok['kus_bitti_dk']}")
 
 
 def senaryolar_calisir():
     from tools import affect_sim as S
 
-    for flag in (True, False):
-        for name in S.SCENARIOS:
-            r = S.run(name, 2, minutes=15, step_sec=60, flag=flag)
-            check(all(k in r for k in KEYS) and r["etiketler"], f"{name} ({flag}) sonuç üretir")
-            check(r["son_hakaret_dk"] == (10.0 if name == "tekrar_hakaret" else 0.0), f"{name}: son hakaret anı")
+    for name in S.SCENARIOS:
+        r = S.run(name, 2, minutes=15, step_sec=60)
+        check(all(k in r for k in KEYS) and r["etiketler"], f"{name} sonuç üretir")
+        check(r["son_hakaret_dk"] == (10.0 if name == "tekrar_hakaret" else 0.0), f"{name}: son hakaret anı")
     rica = [w for _dk, w in S.run("hakaret_rica", 0, minutes=10, step_sec=60)["olaylar"]]
     check("rica:kuslik/azalt" in rica, f"rica rapport'a gider: {rica}")
     cok = [w for _dk, w in S.run("hakaret_cok_cevap", 0, minutes=60, step_sec=60)["olaylar"]]
@@ -161,8 +145,7 @@ def ended_at_kurali():
 
 
 if __name__ == "__main__":
-    for fn in (ended_at_kurali, duzenek_deterministik, dosya_izolasyonu, will_izolasyonu, bayrak_kapali_tur,
-               bayrak_acik_cevap_bitirmez, senaryolar_calisir):
+    for fn in (ended_at_kurali, duzenek_deterministik, dosya_izolasyonu, will_izolasyonu, bayrak_acik_cevap_bitirmez, senaryolar_calisir):
         fn()
         print(f"OK {fn.__name__}")
     print(f"affect_sim_test: {PASS} kontrol geçti")

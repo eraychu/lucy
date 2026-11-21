@@ -151,9 +151,9 @@ def freshness_wiring():
     check("screen_state.frame_stamp(" in att and "screen_version=stamp" in att
           and "if on_page:\n            screen_state.set_visual(desc, stamp)" in att,
           "dikkat: bakılan anın sürümü olaya girer, sahne otoriteye yazılır")
-    # Adım 3: iki yol (bayrak açık / kapalı) ortak `_say_and_note` üzerinden aynı VoiceGate çağrısını yapar.
+    # İzleme tepkisi `_say_and_note` üzerinden VoiceGate çağrısını yapar.
     check("mind.say(intent, _produce, deliver, screen_version=screen_version)" in wr
-          and wr.count('_say_and_note("watch", context, scene, diff, screen_version') == 2,
+          and wr.count('_say_and_note("watch", context, scene, diff, screen_version') == 1,
           "izleme tepkisi tazelik bekçisinden geçer")
 
 

@@ -323,14 +323,8 @@ def clear_override(reset_pose: bool = True) -> dict:
         return _save(data)
 
 
-def reset_veto() -> dict:
-    with _LOCK:
-        data = _load()
-        data["veto"] = dict(DEFAULTS["veto"])
-        return _save(data)
-
-
 def mark_veto(reason: str = "", anger: float = 0.0) -> dict:
+    # Yalnız denetim kaydı: öfkeli retin izi; hiçbir karar buradan okumaz (ret kaydı mood'da).
     with _LOCK:
         data = _load()
         data["veto"] = {"used": True, "used_at": _now(), "reason": str(reason)[:200], "anger_at": float(anger or 0.0)}

@@ -6,7 +6,7 @@ Her takılabilir özellik kendini bir `Manifest` ile tanıtır:
         name="watch_react",
         summary="Ekranda yeni sahne görünce kısa yorum",
         reads=("mood", "posture"), writes=("voice",),
-        subscribes=(bus.SCENE_OBSERVED, bus.CHAT_ACTIVE), publishes=(bus.LUCY_SPOKE,),
+        subscribes=(bus.SCENE_OBSERVED, bus.SCREEN_STATE), publishes=(bus.LUCY_SPOKE,),
         flag="JARVIS_MODULE_WATCH_REACT",
     ))
 

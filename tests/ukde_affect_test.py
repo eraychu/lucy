@@ -9,7 +9,6 @@
 - İz `ukde.burukluk_tau_sn` ile kendiliğinden söner; sürerken valensin dinlenme hedefi `0.05 − ukde.iz × iz gücü`.
   İz anlamlıyken (`ozel_ses.unutma_esigi` üstü) duygu bloğunda sayısız "içinde bir burukluk var".
 - Kilit sırası: `mood.note_ukde` will kilidi tutulurken çağrılmaz; `snapshot.build` mood kilidi altında will'e gitmez.
-- Bayrak `canlilik.v1` kapalı: olay etkisiz, valens akışı ve istem birebir eski.
 - Persona okunamazsa urges yedeğinde `ukde` (mühendislik) ve günlük kayma (iki tohumda farklı değer).
 Ağ yok; sahte saat; gerçek `data/mood.json` / `data/will.json` / `data/rapport.json`a dokunulmaz.
 """
@@ -32,7 +31,7 @@ TMP = Path(tempfile.mkdtemp(prefix="ukde_affect_"))
 os.environ["JARVIS_RAPPORT_FILE"] = str(TMP / "rapport.json")
 os.environ["JARVIS_WILL_FILE"] = str(TMP / "will.json")
 try:
-    import config.settings  # noqa: F401 — .env'i override=True ile yükler; bayrak ortamı ONDAN SONRA yazılır
+    import config.settings  # noqa: F401 — .env'i override=True ile yükler
 except ImportError:
     pass
 
@@ -47,25 +46,23 @@ def check(cond, msg):
 
 
 @contextlib.contextmanager
-def ortam(name: str, flag: bool = True):
-    """Geçici mood / will / rapport / pending, sahte saat, tohumlu günlük kayma, bayrak."""
+def ortam(name: str):
+    """Geçici mood / will / rapport / pending, sahte saat, tohumlu günlük kayma."""
     from core.mind import pending as P, rapport, urges, will as W
     from soul import mood
 
-    old_flag = os.environ.get("JARVIS_CANLILIK_V1")
     old = (mood.MOOD_PATH, mood._STATE, mood._STATE_PATH)
     clock = [BASE]
     mood.flush()
-    os.environ["JARVIS_CANLILIK_V1"] = "1" if flag else "0"
     urges.set_seed_for_tests(name)
     try:
         with patch.object(time, "time", lambda: clock[0]), patch.object(W, "_eray_away", lambda: False):
-            mood.MOOD_PATH = TMP / f"mood_{name}_{int(flag)}.json"
+            mood.MOOD_PATH = TMP / f"mood_{name}.json"
             mood._STATE = None
             mood._STATE_PATH = None
             mood.reset()
-            rapport.reset_for_tests(str(TMP / f"rapport_{name}_{int(flag)}.json"))
-            W.reset_for_tests(str(TMP / f"will_{name}_{int(flag)}.json"))
+            rapport.reset_for_tests(str(TMP / f"rapport_{name}.json"))
+            W.reset_for_tests(str(TMP / f"will_{name}.json"))
             if hasattr(P, "reset_for_tests"):
                 P.reset_for_tests()
             yield SimpleNamespace(mood=mood, will=W, clock=clock)
@@ -73,10 +70,6 @@ def ortam(name: str, flag: bool = True):
     finally:
         mood.MOOD_PATH, mood._STATE, mood._STATE_PATH = old
         urges.set_seed_for_tests(None)
-        if old_flag is None:
-            os.environ.pop("JARVIS_CANLILIK_V1", None)
-        else:
-            os.environ["JARVIS_CANLILIK_V1"] = old_flag
 
 
 def _cevap(tur, alinti="olmaz", guven=0.9, ciddi=False):
@@ -273,34 +266,6 @@ def kilit_sirasi():
         check(not e.will._FEEL_QUEUE, "kilit bırakılınca kuyruk boşaltılır")
 
 
-# ------------------------------------------------------------------------------------------------ bayrak kapalı
-def bayrak_kapali():
-    import importlib
-
-    snapshot = importlib.import_module("soul.affect.snapshot")
-
-    with ortam("kapali", flag=False) as e:
-        rid = _muzakere(e, "Eray'la bir film izlemek", 0.9)
-        v0 = float(e.mood._load()["valence"])
-        e.will.choose_stance(rid, "gecistirme", now=e.clock[0])
-        check(e.will.grudges(now=e.clock[0]), "bayrak kapalı: ukde will'de yine kalır")
-        st = e.mood._load()
-        check(not _ukde_kayitlari(e.mood), "bayrak kapalı: neden kaydı yok")
-        check(float(st["valence"]) == v0, "bayrak kapalı: valens değişmedi")
-        check(st["ukde_izi"] == {"guc": 0.0, "at": 0.0}, f"bayrak kapalı: iz yazılmadı: {st['ukde_izi']}")
-        # Eski mood.json'da iz kalmış olsa da kapalı yol yok sayar: hedef 0.05, istemde burukluk yok.
-        with e.mood._LOCK:
-            st["ukde_izi"] = {"guc": 0.9, "at": e.clock[0]}
-            st["valence"] = 0.5
-            st["last_ts"] = e.clock[0]
-        check(e.mood.ukde_trace() == 0.0, "bayrak kapalı: iz okunmaz")
-        check("burukluk" not in snapshot.build().prompt_block(), "bayrak kapalı: istemde burukluk yok")
-        e.clock[0] += 600
-        v = _decay_now(e.mood)
-        f = 0.5 ** (10.0 / 20.0)
-        check(abs(v - (0.5 * f + 0.05 * (1.0 - f))) < 1e-9, f"bayrak kapalı: valens akışı birebir eski ({v:.5f})")
-
-
 # ------------------------------------------------------------------------------------------------ yedek + kayma
 def yedek_ve_kayma():
     from core.mind import urges
@@ -343,7 +308,7 @@ def gercek_dosyalar_dokunulmadi(before: dict):
 if __name__ == "__main__":
     real = {ROOT / "data" / n: None for n in ("mood.json", "will.json", "rapport.json")}
     real = {p: (p.stat().st_mtime_ns if p.exists() else None) for p in real}
-    for fn in (gecistirme_buruk, kendiliginden_soner, ret_ukdesi, kilit_sirasi, bayrak_kapali, yedek_ve_kayma):
+    for fn in (gecistirme_buruk, kendiliginden_soner, ret_ukdesi, kilit_sirasi, yedek_ve_kayma):
         fn()
         print(f"OK {fn.__name__}")
     gercek_dosyalar_dokunulmadi(real)

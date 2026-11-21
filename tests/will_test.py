@@ -10,7 +10,6 @@
   cevabındaki tavır etiketi (`core/turn/speech.remember_reply`) kaydedilir.
 Ağ yok; tohumlu; birkaç saniye.
 """
-import contextlib
 import json
 import os
 import sys
@@ -42,19 +41,6 @@ def check(cond, msg):
     global PASS
     assert cond, msg
     PASS += 1
-
-
-@contextlib.contextmanager
-def flag(on: bool):
-    old = os.environ.get("JARVIS_CANLILIK_V1")
-    os.environ["JARVIS_CANLILIK_V1"] = "1" if on else "0"
-    try:
-        yield
-    finally:
-        if old is None:
-            os.environ.pop("JARVIS_CANLILIK_V1", None)
-        else:
-            os.environ["JARVIS_CANLILIK_V1"] = old
 
 
 def _fresh(name: str):
@@ -325,8 +311,7 @@ def proposal_never_calls_tools():
 
 def understanding_gate():
     """Anlama kapısı (`mind/turn_control._start_understanding`): kanıtlı cevap `will`e gider; kanıtsız gitmez."""
-    with flag(True):
-        _understanding_gate()
+    _understanding_gate()
 
 
 def _understanding_gate():
@@ -361,85 +346,72 @@ def initiative_wiring():
     from core.mind import initiative as I, urges as U
 
     check("oneri" in I._DURTU_KANALLARI and I.channel_for("proposal") == "oneri", "öneri kanalı motorda")
-    with flag(True):
-        W, P = _fresh("baglanti")
-        W.desire("Eray'la bir oyun oynamak", 0.9)
-        check(U.level("oneri") > 0.5, f"istek öneri dürtüsünü besler: {U.level('oneri'):.3f}")
-    with flag(False):
-        W, P = _fresh("baglanti_kapali")
-        W.desire("Eray'la bir oyun oynamak", 0.9)
-        check(U.level("oneri") == 0.0, "bayrak kapalı: besleme yok")
-    with flag(True):
-        W, P = _fresh("tick")
-        from core import presence
+    W, P = _fresh("baglanti")
+    W.desire("Eray'la bir oyun oynamak", 0.9)
+    check(U.level("oneri") > 0.5, f"istek öneri dürtüsünü besler: {U.level('oneri'):.3f}")
+    W, P = _fresh("tick")
+    from core import presence
 
-        W.desire("Eray'la bir oyun oynamak", 1.0)
-        said = []
-        I.register(speak=lambda intent, extra="": said.append((intent, extra)) or intent == "proposal")
-        ctx = I.Context(activity="diğer", title="x", idle_sec=5, audio=0, fullscreen=False, since_chat=1e9)
-        with patch.object(I, "sense", lambda: ctx), patch.object(presence, "audible_ok", lambda: (True, "")), \
-                patch.object(I, "_lucy_audible", lambda: False):
-            U.floor_set("eray")
-            for _ in range(40):
-                I.tick()
-            check(not [s for s in said if s[0] == "proposal"], "zemin Eray'da iken öneri yok")
-            U.floor_set("bos")
-            for _ in range(400):
-                if I.tick() == "proposal":
-                    break
-        props = [s for s in said if s[0] == "proposal"]
-        check(props and "oyun oynamak" in props[0][1] and "araca" in props[0][1], f"öneri sözü durumu taşır: {props[:1]}")
-        opened = [q for q in P.get_open() if q.kind == "oneri"]
-        check(len(opened) == 1 and W.open_items()[0]["durum"] == "onerildi", "söylenen öneri pending `oneri` açtı")
-        n = len(props)
-        for _ in range(200):
+    W.desire("Eray'la bir oyun oynamak", 1.0)
+    said = []
+    I.register(speak=lambda intent, extra="": said.append((intent, extra)) or intent == "proposal")
+    ctx = I.Context(activity="diğer", title="x", idle_sec=5, audio=0, fullscreen=False, since_chat=1e9)
+    with patch.object(I, "sense", lambda: ctx), patch.object(presence, "audible_ok", lambda: (True, "")), \
+            patch.object(I, "_lucy_audible", lambda: False):
+        U.floor_set("eray")
+        for _ in range(40):
             I.tick()
-        check(len([s for s in said if s[0] == "proposal"]) == n, "cevap beklenirken aynı istek yeniden önerilmez")
+        check(not [s for s in said if s[0] == "proposal"], "zemin Eray'da iken öneri yok")
+        U.floor_set("bos")
+        for _ in range(400):
+            if I.tick() == "proposal":
+                break
+    props = [s for s in said if s[0] == "proposal"]
+    check(props and "oyun oynamak" in props[0][1] and "araca" in props[0][1], f"öneri sözü durumu taşır: {props[:1]}")
+    opened = [q for q in P.get_open() if q.kind == "oneri"]
+    check(len(opened) == 1 and W.open_items()[0]["durum"] == "onerildi", "söylenen öneri pending `oneri` açtı")
+    n = len(props)
+    for _ in range(200):
+        I.tick()
+    check(len([s for s in said if s[0] == "proposal"]) == n, "cevap beklenirken aynı istek yeniden önerilmez")
 
 
 def inner_thought_desire():
-    with flag(True):
-        W, _P = _fresh("icses")
-        from core import inner_monologue as IM
+    W, _P = _fresh("icses")
+    from core import inner_monologue as IM
 
-        def iv(kind, extra="", avoid="", tags=None):
-            if tags is not None:
-                tags.append("[istek: 0.8 | Eray'la birlikte bir oyun oynamak]")
-            return "Eray epeydir aynı sayfada, sıkıldım."
+    def iv(kind, extra="", avoid="", tags=None):
+        if tags is not None:
+            tags.append("[istek: 0.8 | Eray'la birlikte bir oyun oynamak]")
+        return "Eray epeydir aynı sayfada, sıkıldım."
 
-        with patch.dict(IM._state, {"brain": SimpleNamespace(inner_voice=iv)}), \
-                patch.object(IM, "_busy", lambda: False):
-            out = IM.think("test")
-        check(out and "[istek" not in out, "düşünce etiketsiz")
-        items = W.open_items()
-        check(items and items[0]["metin"] == "Eray'la birlikte bir oyun oynamak" and items[0]["kaynak"] == "ic_ses",
-              "iç ses düşüncesinin istek alanı will.desire'a gider")
-        W2, _ = _fresh("icses2")
-        with patch.dict(IM._state, {"brain": SimpleNamespace(inner_voice=lambda *a, **k: "Sakin bir gün.")}), \
-                patch.object(IM, "_busy", lambda: False):
-            IM.think("test")
-        check(not W2.open_items(), "istek etiketi yoksa istek yok (kelimeyle istek çıkarılmaz)")
+    with patch.dict(IM._state, {"brain": SimpleNamespace(inner_voice=iv)}), \
+            patch.object(IM, "_busy", lambda: False):
+        out = IM.think("test")
+    check(out and "[istek" not in out, "düşünce etiketsiz")
+    items = W.open_items()
+    check(items and items[0]["metin"] == "Eray'la birlikte bir oyun oynamak" and items[0]["kaynak"] == "ic_ses",
+          "iç ses düşüncesinin istek alanı will.desire'a gider")
+    W2, _ = _fresh("icses2")
+    with patch.dict(IM._state, {"brain": SimpleNamespace(inner_voice=lambda *a, **k: "Sakin bir gün.")}), \
+            patch.object(IM, "_busy", lambda: False):
+        IM.think("test")
+    check(not W2.open_items(), "istek etiketi yoksa istek yok (kelimeyle istek çıkarılmaz)")
 
 
 def consciousness_line():
-    with flag(True):
-        W, _P = _fresh("bilinc")
-        from core.nervous_system import consciousness as C
+    W, _P = _fresh("bilinc")
+    from core.nervous_system import consciousness as C
 
-        d = W.desire("Eray'la bir film izlemek " + "çok " * 40, 0.9)
-        W.propose(d["id"])
-        W.on_answer(d["id"], _cevap("ret", "hayır"))
-        for i in range(8):
-            x = W.desire(f"başka bir istek {i} " + "uzun " * 30, 0.5)
-            W.propose(x["id"])
-        block = C.snapshot().prompt_block()
-        check("Açık isteğin" in block and "Eray reddetti" in block, "bilinç bloğunda müzakere satırı")
-        check(len(block) <= C.BLOCK_MAX and "Son cümlelerin" in block, "irade satırı bloğu şişirmez")
-    with flag(False):
-        block = C.snapshot().prompt_block()
-        check("Açık isteğin" not in block, "bayrak kapalı: satır yok")
-
-
+    d = W.desire("Eray'la bir film izlemek " + "çok " * 40, 0.9)
+    W.propose(d["id"])
+    W.on_answer(d["id"], _cevap("ret", "hayır"))
+    for i in range(8):
+        x = W.desire(f"başka bir istek {i} " + "uzun " * 30, 0.5)
+        W.propose(x["id"])
+    block = C.snapshot().prompt_block()
+    check("Açık isteğin" in block and "Eray reddetti" in block, "bilinç bloğunda müzakere satırı")
+    check(len(block) <= C.BLOCK_MAX and "Son cümlelerin" in block, "irade satırı bloğu şişirmez")
 def persona_rules():
     import yaml
 
@@ -515,89 +487,87 @@ def fix1_tags_not_stored():
     import queue
     import threading
 
-    with flag(True):
-        W, _P = _fresh("fix1_kayit")
-        d = W.desire("bir bölüm daha izlemek", 0.9)
-        W.propose(d["id"])
-        W.on_answer(d["id"], _cevap("ret", "hayır"))
-        j = object.__new__(B.Jarvis)
-        j._agent_local = threading.local()
-        j._session_min_id = 0
-        j._learn_queue = queue.Queue()
-        j.available_tools, j.mcp_tool_names, j.tool_definitions = [], set(), []
-        j.scheduler = SimpleNamespace(list_jobs=lambda limit=6: [])
-        j.tasks = SimpleNamespace(list_tasks=lambda: [])
-        j._wants_job_management = lambda message: False
-        reply = "Ama çok istiyorum! [tavir: yag_cekme] " + _LONG_OFFER
-        fake = SimpleNamespace(client=SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(
-            create=lambda **kw: _chunks(reply)))))
-        j._stream_completion = lambda m, s, c=None: B.Jarvis._stream_completion(fake, m, s, c)
-        saved, remembered, spoken = [], [], []
-        with patch.object(B, "get_history", return_value=[]), \
-                patch.object(B, "save_message", lambda role, text, *a, **k: saved.append((role, text))), \
-                patch.object(B, "format_memory_context", return_value=""), \
-                patch.object(BC, "format_self_awareness_context", return_value=""), \
-                patch.object(BC, "get_runtime_summary", return_value=""), \
-                patch.object(B._mood, "tick_turn"), patch.object(B._mood, "on_user_message", return_value={}), \
-                patch.object(B._mood, "emotion_axes", return_value={}), patch.object(B._mood, "on_lucy_reply"), \
-                patch("core.emotion_sync.push"), patch("core.jealousy_guard.mark_activity"), \
-                patch("core.inner_monologue.note_user_activity"), patch("core.repair_loop.after_user_message"), \
-                patch("core.mind.remember", lambda text, *a, **k: remembered.append(text)), \
-                patch("jarvis_bridge.set_emotion", lambda *a, **k: None):
-            out = j.ask("hayır dedim ya", on_sentence=spoken.append, fast_lane=True)
-        for where, text in (("dönüş", out), ("DB", " ".join(t for r, t in saved if r == "assistant")),
-                            ("bellek", " ".join(remembered)), ("ses", " ".join(spoken))):
-            check(text and "[" not in text and "teklif" not in text and "laf atmam" not in text,
-                  f"{where} etiket görmez: {text!r}")
-        check("Ama çok istiyorum!" in out, f"söz korunur: {out!r}")
-        item = W.open_items()[0]
-        check(item["tavir"] == "yag_cekme", "ham etiket yine de irade'ye ulaştı (note_reply)")
+    W, _P = _fresh("fix1_kayit")
+    d = W.desire("bir bölüm daha izlemek", 0.9)
+    W.propose(d["id"])
+    W.on_answer(d["id"], _cevap("ret", "hayır"))
+    j = object.__new__(B.Jarvis)
+    j._agent_local = threading.local()
+    j._session_min_id = 0
+    j._learn_queue = queue.Queue()
+    j.available_tools, j.mcp_tool_names, j.tool_definitions = [], set(), []
+    j.scheduler = SimpleNamespace(list_jobs=lambda limit=6: [])
+    j.tasks = SimpleNamespace(list_tasks=lambda: [])
+    j._wants_job_management = lambda message: False
+    reply = "Ama çok istiyorum! [tavir: yag_cekme] " + _LONG_OFFER
+    fake = SimpleNamespace(client=SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(
+        create=lambda **kw: _chunks(reply)))))
+    j._stream_completion = lambda m, s, c=None: B.Jarvis._stream_completion(fake, m, s, c)
+    saved, remembered, spoken = [], [], []
+    with patch.object(B, "get_history", return_value=[]), \
+            patch.object(B, "save_message", lambda role, text, *a, **k: saved.append((role, text))), \
+            patch.object(B, "format_memory_context", return_value=""), \
+            patch.object(BC, "format_self_awareness_context", return_value=""), \
+            patch.object(BC, "get_runtime_summary", return_value=""), \
+            patch.object(B._mood, "tick_turn"), patch.object(B._mood, "on_user_message", return_value={}), \
+            patch.object(B._mood, "emotion_axes", return_value={}), patch.object(B._mood, "on_lucy_reply"), \
+            patch("core.emotion_sync.push"), patch("core.jealousy_guard.mark_activity"), \
+            patch("core.repair_loop.after_user_message"), \
+            patch("core.mind.remember", lambda text, *a, **k: remembered.append(text)), \
+            patch("jarvis_bridge.set_emotion", lambda *a, **k: None):
+        out = j.ask("hayır dedim ya", on_sentence=spoken.append, fast_lane=True)
+    for where, text in (("dönüş", out), ("DB", " ".join(t for r, t in saved if r == "assistant")),
+                        ("bellek", " ".join(remembered)), ("ses", " ".join(spoken))):
+        check(text and "[" not in text and "teklif" not in text and "laf atmam" not in text,
+              f"{where} etiket görmez: {text!r}")
+    check("Ama çok istiyorum!" in out, f"söz korunur: {out!r}")
+    item = W.open_items()[0]
+    check(item["tavir"] == "yag_cekme", "ham etiket yine de irade'ye ulaştı (note_reply)")
 
 
 def fix1_race_both_orders():
     """Sesli kipte anlama Lucy'nin cevabından SONRA bitebilir: tavır kaybolmaz. İki sıra da aynı sonuç."""
-    with flag(True):
-        # 1) önce anlama (müzakere), sonra cevap
-        W, _P = _fresh("yaris1")
-        d = W.desire("birlikte şarkı söylemek", 0.9)
-        W.propose(d["id"])
-        W.on_answer(d["id"], _cevap("ret", "hayır"))
-        W.note_reply("Ama lütfen! [tavir: diretme] [teklif: sonra sana sessiz dururum]")
-        a = W.open_items()[0]
-        # 2) önce cevap (etiket bekler), sonra anlama
-        W2, _ = _fresh("yaris2")
-        d2 = W2.desire("birlikte şarkı söylemek", 0.9)
-        W2.propose(d2["id"])
-        check(W2.note_reply("Ama lütfen! [tavir: diretme] [teklif: sonra sana sessiz dururum]") == "",
-              "müzakere yok: etiket şimdilik bir şey yapmaz")
-        check(W2.open_items()[0]["durum"] == "onerildi", "etiket tek başına ret doğurmaz")
-        W2.on_answer(d2["id"], _cevap("ret", "hayır"))
-        b = W2.open_items()[0]
-        check(a["durum"] == b["durum"] == "muzakere" and a["tavir"] == b["tavir"] == "diretme"
-              and a["teklif"] == b["teklif"] == "sonra sana sessiz dururum", f"iki sıra aynı: {a['tavir']}/{b['tavir']}")
-        # geçiştirme bekleyen etiketle de ukde olur
-        W3, _ = _fresh("yaris3")
-        d3 = W3.desire("pencerede oturmak", 0.8)
-        W3.propose(d3["id"])
-        W3.note_reply("Peki. [tavir: gecistirme]")
-        W3.on_answer(d3["id"], _cevap("ret", "hayır"))
-        check(W3.grudges() and not W3.open_items(), "bekleyen geçiştirme ret okununca ukde olur")
-        # kabul okunursa bekleyen etiket düşer
-        W4, _ = _fresh("yaris4")
-        d4 = W4.desire("pencerede oturmak", 0.8)
-        W4.propose(d4["id"])
-        W4.note_reply("Hadi ama. [tavir: diretme]")
-        check(W4.on_answer(d4["id"], _cevap("kabul", "olur")) == "kabul" and not W4.open_items(),
-              "kabulde bekleyen tavır uygulanmaz")
-        # anlama kanıtsız döndüyse bekleyen etiket düşer (sonraki bir ret eski tavrı almaz)
-        W5, P5 = _fresh("yaris5")
-        d5 = W5.desire("pencerede oturmak", 0.8)
-        qid = W5.propose(d5["id"])["soru_id"]
-        W5.note_reply("Hadi ama. [tavir: diretme]")
-        W5.handle_understanding(_anlam(None), "hmm")
-        W5.on_answer(d5["id"], _cevap("ret", "hayır"))
-        check(W5.open_items()[0]["tavir"] == "", "kanıtsız anlamadan sonra bayat tavır uygulanmaz")
-        check(P5.get(qid) is not None, "soru kaydı duruyor")
+    # 1) önce anlama (müzakere), sonra cevap
+    W, _P = _fresh("yaris1")
+    d = W.desire("birlikte şarkı söylemek", 0.9)
+    W.propose(d["id"])
+    W.on_answer(d["id"], _cevap("ret", "hayır"))
+    W.note_reply("Ama lütfen! [tavir: diretme] [teklif: sonra sana sessiz dururum]")
+    a = W.open_items()[0]
+    # 2) önce cevap (etiket bekler), sonra anlama
+    W2, _ = _fresh("yaris2")
+    d2 = W2.desire("birlikte şarkı söylemek", 0.9)
+    W2.propose(d2["id"])
+    check(W2.note_reply("Ama lütfen! [tavir: diretme] [teklif: sonra sana sessiz dururum]") == "",
+          "müzakere yok: etiket şimdilik bir şey yapmaz")
+    check(W2.open_items()[0]["durum"] == "onerildi", "etiket tek başına ret doğurmaz")
+    W2.on_answer(d2["id"], _cevap("ret", "hayır"))
+    b = W2.open_items()[0]
+    check(a["durum"] == b["durum"] == "muzakere" and a["tavir"] == b["tavir"] == "diretme"
+          and a["teklif"] == b["teklif"] == "sonra sana sessiz dururum", f"iki sıra aynı: {a['tavir']}/{b['tavir']}")
+    # geçiştirme bekleyen etiketle de ukde olur
+    W3, _ = _fresh("yaris3")
+    d3 = W3.desire("pencerede oturmak", 0.8)
+    W3.propose(d3["id"])
+    W3.note_reply("Peki. [tavir: gecistirme]")
+    W3.on_answer(d3["id"], _cevap("ret", "hayır"))
+    check(W3.grudges() and not W3.open_items(), "bekleyen geçiştirme ret okununca ukde olur")
+    # kabul okunursa bekleyen etiket düşer
+    W4, _ = _fresh("yaris4")
+    d4 = W4.desire("pencerede oturmak", 0.8)
+    W4.propose(d4["id"])
+    W4.note_reply("Hadi ama. [tavir: diretme]")
+    check(W4.on_answer(d4["id"], _cevap("kabul", "olur")) == "kabul" and not W4.open_items(),
+          "kabulde bekleyen tavır uygulanmaz")
+    # anlama kanıtsız döndüyse bekleyen etiket düşer (sonraki bir ret eski tavrı almaz)
+    W5, P5 = _fresh("yaris5")
+    d5 = W5.desire("pencerede oturmak", 0.8)
+    qid = W5.propose(d5["id"])["soru_id"]
+    W5.note_reply("Hadi ama. [tavir: diretme]")
+    W5.handle_understanding(_anlam(None), "hmm")
+    W5.on_answer(d5["id"], _cevap("ret", "hayır"))
+    check(W5.open_items()[0]["tavir"] == "", "kanıtsız anlamadan sonra bayat tavır uygulanmaz")
+    check(P5.get(qid) is not None, "soru kaydı duruyor")
 
 
 def fix1_tags_only_reply():
@@ -607,58 +577,38 @@ def fix1_tags_only_reply():
     import queue
     import threading
 
-    with flag(True):
-        W, _P = _fresh("yalniz_etiket")
-        d = W.desire("bir oyun oynamak", 0.9)
-        W.propose(d["id"])
-        W.on_answer(d["id"], _cevap("ret", "hayır"))
-        j = object.__new__(B.Jarvis)
-        j._agent_local = threading.local()
-        j._session_min_id = 0
-        j._learn_queue = queue.Queue()
-        j.available_tools, j.mcp_tool_names, j.tool_definitions = [], set(), []
-        j.scheduler = SimpleNamespace(list_jobs=lambda limit=6: [])
-        j.tasks = SimpleNamespace(list_tasks=lambda: [])
-        j._wants_job_management = lambda message: False
-        j._stream_completion = lambda *a, **k: "[tavir: gecistirme]"
-        saved = []
-        with patch.object(B, "get_history", return_value=[]), \
-                patch.object(B, "save_message", lambda role, text, *a, **k: saved.append((role, text))), \
-                patch.object(B, "format_memory_context", return_value=""), \
-                patch.object(BC, "format_self_awareness_context", return_value=""), \
-                patch.object(BC, "get_runtime_summary", return_value=""), \
-                patch.object(B._mood, "tick_turn"), patch.object(B._mood, "on_user_message", return_value={}), \
-                patch.object(B._mood, "emotion_axes", return_value={}), patch.object(B._mood, "on_lucy_reply"), \
-                patch("core.emotion_sync.push"), patch("core.jealousy_guard.mark_activity"), \
-                patch("core.inner_monologue.note_user_activity"), patch("core.repair_loop.after_user_message"), \
-                patch("core.mind.remember", lambda *a, **k: None):
-            out = j.ask("hayır", on_sentence=lambda s: None, fast_lane=True)
-        check(out == "" and not [t for r, t in saved if r == "assistant"], "yalnız etiket: söz yok, kayıt yok")
-        check(W.grudges(), "yalnız etiket cevabı yine irade'ye ulaştı (ukde)")
-
-
-def fix1_flag_off_unchanged():
-    with flag(False):
-        W, _P = _fresh("kapali")
-        d = W.desire("bir oyun oynamak", 0.9)
-        W.propose(d["id"])
-        W.on_answer(d["id"], _cevap("ret", "hayır"))
-        from core.turn import speech
-        from mind import turn_control as TC
-
-        with patch("core.mind.remember", lambda *a, **k: None):
-            speech.remember_reply("Peki. [tavir: gecistirme]")
-        check(not W.grudges() and W.open_items()[0]["tavir"] == "", "bayrak kapalı: note_reply çalışmaz")
-        W2, _ = _fresh("kapali2")
-        d2 = W2.desire("bir oyun oynamak", 0.9)
-        qid = W2.propose(d2["id"])["soru_id"]
-        TC._apply_will(_anlam({"soru_id": qid, "tur": "ret", "alinti": "hayır", "guven": 0.9}), "hayır")
-        check(W2.open_items()[0]["durum"] == "onerildi", "bayrak kapalı: _apply_will çalışmaz")
+    W, _P = _fresh("yalniz_etiket")
+    d = W.desire("bir oyun oynamak", 0.9)
+    W.propose(d["id"])
+    W.on_answer(d["id"], _cevap("ret", "hayır"))
+    j = object.__new__(B.Jarvis)
+    j._agent_local = threading.local()
+    j._session_min_id = 0
+    j._learn_queue = queue.Queue()
+    j.available_tools, j.mcp_tool_names, j.tool_definitions = [], set(), []
+    j.scheduler = SimpleNamespace(list_jobs=lambda limit=6: [])
+    j.tasks = SimpleNamespace(list_tasks=lambda: [])
+    j._wants_job_management = lambda message: False
+    j._stream_completion = lambda *a, **k: "[tavir: gecistirme]"
+    saved = []
+    with patch.object(B, "get_history", return_value=[]), \
+            patch.object(B, "save_message", lambda role, text, *a, **k: saved.append((role, text))), \
+            patch.object(B, "format_memory_context", return_value=""), \
+            patch.object(BC, "format_self_awareness_context", return_value=""), \
+            patch.object(BC, "get_runtime_summary", return_value=""), \
+            patch.object(B._mood, "tick_turn"), patch.object(B._mood, "on_user_message", return_value={}), \
+            patch.object(B._mood, "emotion_axes", return_value={}), patch.object(B._mood, "on_lucy_reply"), \
+            patch("core.emotion_sync.push"), patch("core.jealousy_guard.mark_activity"), \
+            patch("core.repair_loop.after_user_message"), \
+            patch("core.mind.remember", lambda *a, **k: None):
+        out = j.ask("hayır", on_sentence=lambda s: None, fast_lane=True)
+    check(out == "" and not [t for r, t in saved if r == "assistant"], "yalnız etiket: söz yok, kayıt yok")
+    check(W.grudges(), "yalnız etiket cevabı yine irade'ye ulaştı (ukde)")
 
 
 def main():
     for fn in (fix1_tags_never_spoken, fix1_tags_not_stored, fix1_race_both_orders, fix1_tags_only_reply,
-               fix1_flag_off_unchanged, schema_v8, transitions, ukde_and_persistence, decay_natural, k1_refusal_binds_when_away,
+               schema_v8, transitions, ukde_and_persistence, decay_natural, k1_refusal_binds_when_away,
                no_negotiation_in_emergency, k2_offer_is_promise, reply_tags, proposal_never_calls_tools,
                understanding_gate, initiative_wiring, inner_thought_desire, consciousness_line, persona_rules):
         fn()

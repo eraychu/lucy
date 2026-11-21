@@ -54,7 +54,6 @@ def main() -> int:
          patch.object(B._mood, "on_lucy_reply"), \
          patch("core.emotion_sync.push"), \
          patch("core.jealousy_guard.mark_activity"), \
-         patch("core.inner_monologue.note_user_activity"), \
          patch("core.repair_loop.after_user_message") as repair, \
          patch("core.agents.critic.evaluate") as critic, \
          patch("core.agents.recovery.should_retry") as recovery, \

@@ -5,10 +5,10 @@ Statik replik yoktur; metin `Jarvis.inner_voice` üzerinden LLM'den gelir.
 Konuşma sırasında, kullanıcı konuşurken, sohbet kilidi varken ve proaktif
 mod kapalıyken susar.
 
-`canlilik.v1` açık (ADR-044, Adım 3): "düşünmek" ile "söylemek" ayrıdır. Ekran değişimi ya da inisiyatif tetiği bir
+ADR-044 (Adım 3): "düşünmek" ile "söylemek" ayrıdır. Ekran değişimi ya da inisiyatif tetiği bir
 DÜŞÜNCE doğurur (`think`): düşünce özel iç sese (`core/mind/private_voice`) yazılır ve gücü oranında `ic_ses`
 dürtüsünü besler. Söz yalnız o dürtü ateşlenince doğar (`speak` → VoiceGate; söylenen düşünce işaretlenir). En az ara,
-saatlik tavan ve izleme yorumundan sonraki blok yoktur. Bayrak kapalıyken eski yol aynen.
+saatlik tavan ve izleme yorumundan sonraki blok yoktur.
 """
 from __future__ import annotations
 from core.jarvis_log import swallowed as _swallowed
@@ -27,36 +27,22 @@ _state = {
     "speaker": None,
     "listener": None,
     "brain": None,
-    "last_user": 0.0,
     "last_spoke": 0.0,
-    "last_screen": 0.0,
-    "screen_dirty": False,
-    # Bayrak açık: Ekran Durumu'ndan son ANLAMLI değişim (sayfa / izlenen içerik) — (an, yenilik, tür, kimlik).
+    # Ekran Durumu'ndan son ANLAMLI değişim (sayfa / izlenen içerik) — (an, yenilik, tür, kimlik).
     "meaningful": None,
     "seen_pages": deque(maxlen=32),   # mühendislik (RAM sınırı): yenilik için son görülen sayfa kimlikleri
-    "times": deque(maxlen=32),
     "lines": deque(maxlen=12),
     "skipped": "",
     "spoken": 0,
 }
 
 LOOP_SEC = 5.0
-MIN_GAP_SEC = 45.0
-MIN_USER_QUIET_FOR_SCREEN = 20.0
 SCREEN_SETTLE_SEC = 8.0
-MAX_PER_HOUR = 12
-
-
-def _canlilik() -> bool:
-    from core.mind import initiative
-
-    return initiative.canlilik_acik()
 
 
 def _busy() -> bool:
-    """Konuşmacı / dinleyici / proaktif kip / sohbet. Bayrak kapalıyken eski "izleme yorumundan sonra 30 sn" bloğu da
-    (bayrak açıkken yok: zemin ve dürtü karar verir; `initiative.canlilik_acik`)."""
-    live = _canlilik()
+    """Konuşmacı / dinleyici / proaktif kip / sohbet. "İzleme yorumundan sonra N sn" bloğu yok: zemin ve dürtü karar
+    verir."""
     sp = _state.get("speaker")
     li = _state.get("listener")
     try:
@@ -81,12 +67,7 @@ def _busy() -> bool:
         if watch_react.is_chat_active():
             _state["skipped"] = "chat_active"
             return True
-        if live:
-            return False
-        last_watch = float((watch_react.status() or {}).get("last_at") or 0.0)
-        if last_watch and (time.monotonic() - last_watch) < 30.0:
-            _state["skipped"] = "watch_recent"
-            return True
+        return False
     except Exception:
         _swallowed()
     return False
@@ -142,29 +123,9 @@ def _context() -> str:
     return "\n".join(parts)
 
 
-def note_user_activity() -> None:
-    with _lock:
-        _state["last_user"] = time.monotonic()
-
-
-def note_screen_change(ev=None) -> None:
-    try:
-        if isinstance(ev, dict) and ev.get("changed") is False:
-            return
-        active = str((ev or {}).get("active_window") or "").casefold()
-        if "jarvis" in active or _own_window_active():
-            return  # kendi penceremizin hareketi sahne değişimi sayılmasın
-    except Exception:
-        _swallowed()
-    with _lock:
-        _state["last_screen"] = time.monotonic()
-        _state["screen_dirty"] = True
-
-
 def note_lucy_spoke(text: str = "") -> None:
     with _lock:
         _state["last_spoke"] = time.monotonic()
-        _state["times"].append(time.monotonic())
         if text:
             _state["lines"].append(str(text)[:180])
     if text:
@@ -180,23 +141,6 @@ def recent_lines(limit: int = 8) -> list[str]:
     """İç monologun son cümleleri (bilinç snapshot'ı için)."""
     with _lock:
         return list(_state["lines"])[-max(1, int(limit)):]
-
-
-def _should_try(now: float) -> tuple[bool, str]:
-    """Ekran değişimi olayı (sahne oturdu, kullanıcı bir süredir sessiz) iç sese uygun mu?
-    Sessizlik/sıkılma tetikleri artık core.mind.initiative'de (rastgele zamanlayıcı yok)."""
-    with _lock:
-        if now - float(_state["last_spoke"] or 0.0) < MIN_GAP_SEC:
-            return False, "min_gap"
-        recent = [t for t in _state["times"] if now - t <= 3600]
-        if len(recent) >= MAX_PER_HOUR:
-            return False, "hour_limit"
-        screen_due = (
-            bool(_state["screen_dirty"])
-            and (now - float(_state["last_screen"] or 0.0)) >= SCREEN_SETTLE_SEC
-            and (now - float(_state["last_user"] or 0.0)) >= MIN_USER_QUIET_FOR_SCREEN
-        )
-        return screen_due, ("screen" if screen_due else "not_due")
 
 
 # Ekran Durumu olaylarından izlenen / bakılan şeyin KENDİSİNİN değiştiği anlar (biçim: olay türü). Başlık kıpırtısı
@@ -257,7 +201,7 @@ def _wants_to_think(novelty: float) -> bool:
 
 
 def _should_think(now: float) -> bool:
-    """Bayrak açık: ANLAMLI bir ekran değişimi (sayfa / izlenen içerik) yerleştiyse (mühendislik: `SCREEN_SETTLE_SEC`,
+    """ANLAMLI bir ekran değişimi (sayfa / izlenen içerik) yerleştiyse (mühendislik: `SCREEN_SETTLE_SEC`,
     kare oturmadan bakılmaz) düşünme kararı verilebilir. Söz değil; en az ara ya da saatlik tavan yok."""
     with _lock:
         m = _state.get("meaningful")
@@ -265,7 +209,7 @@ def _should_think(now: float) -> bool:
 
 
 def note_screen_state(kind: str = "", page_title: str = "", page: str = "", now: float | None = None) -> None:
-    """Ekran Durumu olayı (bayrak açık): anlamlı değişimi yeniliğiyle kaydet (görülmüş sayfa daha az yeni)."""
+    """Ekran Durumu olayı: anlamlı değişimi yeniliğiyle kaydet (görülmüş sayfa daha az yeni)."""
     if kind not in _ANLAMLI_EKRAN:
         return
     key = " ".join(str(page_title or page or "").casefold().split())[:120]
@@ -287,9 +231,9 @@ def _thought_strength() -> float:
 
 
 def consider(reason: str = "", novelty: float = 1.0) -> str:
-    """Bayrak açık: bir an (anlamlı ekran değişimi, inisiyatif tetiği) içinden bir düşünce geçirir mi? Karar iç
-    durumdan (yenilik × iç dürtü × Eray'ın sessizliği), olasılıklı; geçerse `think`."""
-    if not _canlilik() or not _wants_to_think(novelty):
+    """Bir an (anlamlı ekran değişimi, inisiyatif tetiği) içinden bir düşünce geçirir mi? Karar iç durumdan (yenilik
+    × iç dürtü × Eray'ın sessizliği), olasılıklı; geçerse `think`."""
+    if not _wants_to_think(novelty):
         with _lock:
             _state["skipped"] = "dusunmedi"
         return ""
@@ -325,8 +269,8 @@ _THINKING = threading.Lock()
 
 
 def think(reason: str = "", extra: str = "") -> str:
-    """Bayrak açık: içinden bir düşünce geçir — SÖYLEMEZ. Düşünce özel iç sese yazılır, `ic_ses` dürtüsünü besler."""
-    if not _canlilik() or _busy():
+    """İçinden bir düşünce geçir — SÖYLEMEZ. Düşünce özel iç sese yazılır, `ic_ses` dürtüsünü besler."""
+    if _busy():
         return ""
     if not _THINKING.acquire(blocking=False):
         _state["skipped"] = "zaten_dusunuyor"
@@ -425,7 +369,6 @@ def _after_spoken(text: str, intent: str, now: float) -> None:
     note_lucy_spoke(text)
     from core import bus
 
-    bus.publish(bus.CHAT_ACTIVE, hold_sec=10)
     try:
         import jarvis_bridge
         jarvis_bridge.send_chat("assistant", text)
@@ -434,13 +377,11 @@ def _after_spoken(text: str, intent: str, now: float) -> None:
     with _lock:
         _state["spoken"] = int(_state.get("spoken") or 0) + 1
         _state["skipped"] = ""
-        _state["times"].append(now)
-        _state["last_user"] = time.monotonic()
     print(f"\n[{ {'callout': 'LAF ATTI', 'jealousy': 'KISKANÇLIK', 'proposal': 'ÖNERİ'}.get(intent, 'İÇ SES') }] {text}")
 
 
 def _speak_live(intent: str, extra: str) -> bool:
-    """Bayrak açık: dürtü ateşlendi (initiative). İç seste içinden geçen en güçlü taze düşünce söylenir; tekrar
+    """Dürtü ateşlendi (initiative). İç seste içinden geçen en güçlü taze düşünce söylenir; tekrar
     çıkarsa düşünce tohum olarak yeniden söze dökülür. En az ara / saatlik tavan yok."""
     now = time.monotonic()
     if _busy():
@@ -482,44 +423,7 @@ def _speak_live(intent: str, extra: str) -> bool:
 
 def speak(intent: str = "inner_monologue", extra: str = "") -> bool:
     """Kendiliğinden tek cümle (iç ses ya da kullanıcıya laf atma). İzin kararı VoiceGate→initiative."""
-    if _canlilik():
-        return _speak_live(intent, extra)
-    now = time.monotonic()
-    if _busy():
-        _state["skipped"] = "busy"
-        return False
-    with _lock:
-        if now - float(_state["last_spoke"] or 0.0) < MIN_GAP_SEC:
-            _state["skipped"] = "min_gap"
-            return False
-        if len([x for x in _state["times"] if now - x <= 3600]) >= MAX_PER_HOUR:
-            _state["skipped"] = "hour_limit"
-            return False
-    brain = _state.get("brain")
-    speaker = _state.get("speaker")
-    if brain is None or speaker is None:
-        _state["skipped"] = "no_brain"
-        return False
-    from core import mind
-
-    ctx_extra = "\n".join(x for x in (_context(), extra, _INTENT_HINT.get(intent, "")) if x)
-
-    def _produce(avoid: str) -> str:
-        try:
-            return brain.inner_voice("spontaneous", extra=ctx_extra, avoid=avoid)
-        except Exception:
-            return ""
-
-    def _deliver(line: str) -> bool:
-        # speak() o an başka ses çalıyorsa False döner: söz söylenmiş sayılmaz (dürtü harcanmaz, kayda girmez).
-        return speaker.speak(line, block=False, interrupt=False) is not False
-
-    res = mind.say(intent, _produce, _deliver)
-    if not res.spoken:
-        _state["skipped"] = res.reason or "empty"
-        return False
-    _after_spoken(res.text, intent, now)
-    return True
+    return _speak_live(intent, extra)
 
 
 def tick() -> str:
@@ -535,22 +439,11 @@ def tick() -> str:
         activity.tick()
     except (ImportError, RuntimeError, OSError, ValueError):
         _swallowed()
-    if _canlilik():
-        return _tick_live()
-    now = time.monotonic()
-    if _busy():
-        return ""
-    ok, why = _should_try(now)
-    if not ok:
-        _state["skipped"] = why
-        return ""
-    with _lock:
-        _state["screen_dirty"] = False
-    return "screen" if speak("inner_monologue") else ""
+    return _tick_live()
 
 
 def _tick_live() -> str:
-    """Bayrak açık: anlamlı bir ekran değişimi yerleştiyse içinden bir düşünce geçebilir (olasılıklı; söz değil — söz
+    """Anlamlı bir ekran değişimi yerleştiyse içinden bir düşünce geçebilir (olasılıklı; söz değil — söz
     initiative tick'inde, `ic_ses` dürtüsü ateşlenince)."""
     now = time.monotonic()
     if _busy():
@@ -576,7 +469,6 @@ def _loop() -> None:
 def start(speaker=None, listener=None, brain=None) -> None:
     with _lock:
         _state.update(speaker=speaker, listener=listener, brain=brain)
-        _state["last_user"] = time.monotonic()
         _state["last_spoke"] = 0.0
         if _state["started"]:
             return
@@ -618,28 +510,15 @@ MANIFEST = _modules.register(_modules.Manifest(
     summary="Sessizlikte/ekran değişince kendi içinden kısa cümle (iç ses)",
     reads=("mood", "posture", "consciousness", "screen"),
     writes=("voice", "inner_lines"),
-    subscribes=(_bus.USER_ACTIVITY, _bus.SCREEN_CHANGED, _bus.SCREEN_STATE),
+    subscribes=(_bus.SCREEN_STATE,),
     publishes=(),
     flag="JARVIS_MODULE_INNER_MONOLOGUE",
     shutdown=stop,
 ))
 
 
-def _on_user_activity(**_payload) -> None:
-    note_user_activity()
-
-
-def _on_screen_changed(event=None, **_payload) -> None:
-    if MANIFEST.enabled():
-        note_screen_change(event)
-
-
-_bus.subscribe(_bus.USER_ACTIVITY, _on_user_activity, module="inner_monologue")
-_bus.subscribe(_bus.SCREEN_CHANGED, _on_screen_changed, module="inner_monologue")
-
-
 def _on_screen_state(kind="", page_title="", page="", **_payload) -> None:
-    if MANIFEST.enabled() and _canlilik():
+    if MANIFEST.enabled():
         note_screen_state(kind, page_title=page_title, page=page)
 
 

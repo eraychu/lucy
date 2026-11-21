@@ -39,14 +39,14 @@ def test_mood_lexicon():
 
         base = fresh()
         after = mood.on_user_message("pencereyi kapat lütfen")
-        check(after["sulk_turns"] == 0 and after["axes"]["anger"] <= base["axes"]["anger"] + 1e-9,
-              f"'kapat' hakaret sayılmamalı: {after['sulk_turns']} {after['axes']['anger']}")
+        check(after["axes"]["anger"] <= base["axes"]["anger"] + 1e-9,
+              f"'kapat' hakaret sayılmamalı: {after['axes']['anger']}")
         check(mood._hits("videoyu kapatır mısın", mood._INSULT) == 0, "kapat alt dizesi eşleşmemeli")
 
         fresh()
         hit = mood.on_user_message("sen aptalsın")
-        # C3 Task 1: bayrak açık yolda küslük tur değil, kırgınlıktan doğan `kus` düzeyidir.
-        sulked = hit["sulk_turns"] > 0 or float((hit.get("kus") or {}).get("duzey") or 0.0) > 0.0
+        # C3 Task 1: küslük tur değil, kırgınlıktan doğan `kus` düzeyidir.
+        sulked = float((hit.get("kus") or {}).get("duzey") or 0.0) > 0.0
         check(hit["last_trigger"] == "insult" and sulked, "gerçek hakaret ('aptalsın') hâlâ eşleşmeli (ek serbest)")
 
         fresh()

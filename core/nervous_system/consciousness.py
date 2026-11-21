@@ -155,15 +155,14 @@ class ConsciousnessSnapshot:
         if self.mood_line:
             lines.append(self.mood_line)
         try:
-            from core.mind import initiative, private_voice, will
+            from core.mind import private_voice, will
 
-            if initiative.canlilik_acik():
-                # Söylemediği düşünceler + ukdeler: doğal söner; bölüm kendi sınırında (private_voice.BOLUM_SINIRI).
-                lines.extend(private_voice.prompt_lines())
-                # İrade: içindeki / önerdiği / müzakeredeki istekler (will.BOLUM_SINIRI; ukdeler yukarıdaki satırda).
-                desire_line = will.prompt_line()
-                if desire_line:
-                    lines.append(desire_line)
+            # Söylemediği düşünceler + ukdeler: doğal söner; bölüm kendi sınırında (private_voice.BOLUM_SINIRI).
+            lines.extend(private_voice.prompt_lines())
+            # İrade: içindeki / önerdiği / müzakeredeki istekler (will.BOLUM_SINIRI; ukdeler yukarıdaki satırda).
+            desire_line = will.prompt_line()
+            if desire_line:
+                lines.append(desire_line)
         except (ImportError, KeyError, TypeError, ValueError, OSError):
             _swallowed()
         # Takılma izni + konuşma çeşitliliği: gerçek durum bildirimi, hazır cümle değil (hata içeride yutulur).

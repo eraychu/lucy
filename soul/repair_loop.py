@@ -6,11 +6,10 @@ Onarım yalnız gerçek bir özür, iltifat/güzel söz veya baş okşama ile il
 
 1. `cold_break`  — soğukluk kırılması (öfke yüksek; kısa, mesafeli hâlâ sitemli)
 2. `softening`   — sitemkâr yumuşama (buz çözülüyor)
-3. `peace`       — tam barışma (veto hakkı iade edilir, poz düzelir)
+3. `peace`       — tam barışma (poz düzelir)
 
 Eksen matematiği `core.mood` tarafındadır (`on_user_message` / `apply_apology` /
-`apply_headpat`). Bu modül yalnızca **aşamayı belirler, olayı UI'ya yayınlar,
-barışınca vetoyu sıfırlar**. Repliği LLM'in doğal yanıtı üretir; statik cümle
+`apply_headpat`). Bu modül yalnızca **aşamayı belirler, olayı UI'ya yayınlar**. Repliği LLM'in doğal yanıtı üretir; statik cümle
 listesi yoktur.
 """
 from __future__ import annotations
@@ -28,7 +27,7 @@ COLD_ANGER = 0.55
 
 def stage_for(axes: dict | None = None) -> str:
     """Anlık eksenlere göre onarım aşaması. Küslük (`sulking`) eksenlerle gelir; gelmezse duygu otoritesinden okunur
-    (bayrak açık: kırgınlıktan doğan `kus`, C3; kapalı: `sulk_turns`)."""
+    (kırgınlıktan doğan `kus`, C3)."""
     ax = axes or _mood.emotion_axes()
     anger = float(ax.get("anger") or 0.0)
     hurt = float(ax.get("hurt") or 0.0)
@@ -103,21 +102,5 @@ def after_user_message(text: str, before: dict | None = None, signals=None) -> d
                  ("anger", "hurt", "flustered", "playful", "energy", "speech_fatigue")},
         "sulking": bool(after.get("sulking")),
     }
-    if stage == "peace":
-        _release_veto()
     _emit(payload)
     return payload
-
-
-def _release_veto() -> None:
-    """Tam barışmada Lucy vetosunu iade eder (1 kerelik hak yenilenir). Yalnız bayrak kapalı yol: açıkken (C3) "1
-    kerelik hak" bir sayaçtır, ret Lucy'nin öfkeyle verdiği karardır; iade edilecek hak yoktur."""
-    if _mood._canlilik():
-        return
-    try:
-        from core import state_manager
-
-        if not _mood.is_furious():
-            state_manager.reset_veto()
-    except Exception:
-        _swallowed()

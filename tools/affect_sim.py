@@ -5,7 +5,7 @@ Ağ yok, LLM yok, gerçek dosyaya dokunmaz:
 
 - saat sahtedir (`time.time` yamalanır; taban 2026-11-20 12:00 yerel — pencere gece yarısını geçmez),
 - `mood` / `rapport` / `will` (`JARVIS_WILL_FILE` + modül yolu; C3 ukde olayı) geçici dosyalara yönelir, iş bitince
-  eski yollar, env ve bayrak geri yüklenir,
+  eski yollar ve env geri yüklenir,
 - günlük kayma tohumu `urges.set_seed_for_tests`,
 - Eray'ın sözü Anlama'nın çıktısı gibi verilir: `on_user_message(text, signals=[Tutum…])` (kelime yolu değil),
 - Lucy'nin cevabı canlıdaki gibi iki olaydır: `on_lucy_reply` + `LUCY_SPOKE` (mood aboneliği `_on_lucy_spoke`).
@@ -21,8 +21,8 @@ hissederdi). Gerçek durum yalnız senaryo olaylarıyla değişir — canlıdaki
 - `son_hakaret_dk`: senaryodaki son hakaretin anı (tekrar hakarette süreyi ondan saymak için).
 
 Kullanım:
-    python tools/affect_sim.py hakaret                    # 8 tohum, bayrak açık, 240 dk
-    python tools/affect_sim.py hakaret --minutes 720 --flag 0
+    python tools/affect_sim.py hakaret                    # 8 tohum, 240 dk
+    python tools/affect_sim.py hakaret --minutes 720
     python tools/affect_sim.py --all                      # bütün senaryolar
 """
 from __future__ import annotations
@@ -41,7 +41,6 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-FLAG_ENV = "JARVIS_CANLILIK_V1"
 # Mühendislik: sahte saatin tabanı (gün içi, pencere gece yarısını geçmesin — "bugün" ricası gün dönünce biter).
 BASE_TS = time.mktime((2026, 11, 20, 12, 0, 0, 0, 0, -1))
 _BOS_DURUM = {"tur": "", "medya": ""}   # rica geçerliliği için ekran durumu: Eray Lucy'yle konuşuyor, iş yok
@@ -62,7 +61,7 @@ def _lucy(text: str) -> tuple:
 
 def _acilis() -> list:
     """Ortak açılış: Eray hakaret eder, Lucy cevap verir; bir dakika sonra Eray konuyu geçiştirir, Lucy yine cevaplar
-    (iki gerçek tur — bayrak kapalı yolun `sulk_turns` ölçüsü bu iki cevaptan okunur)."""
+    (iki gerçek tur)."""
     return [
         (0.0, _eray("sen aptalsın", ("hakaret", 0.8))),
         (0.0, _lucy("Bunu söylemen hiç hoş değildi.")),
@@ -125,7 +124,7 @@ def _apply(step: tuple, mods: dict, now: float) -> str:
     if kind == "lucy":
         text = step[1]
         mood.on_lucy_reply(text)
-        mood._on_lucy_spoke(text=text)   # canlıda LUCY_SPOKE aboneliği; bayrak kapalıysa kendisi yok sayar
+        mood._on_lucy_spoke(text=text)   # canlıda LUCY_SPOKE aboneliği
         return "lucy:cevap"
     if kind == "rica":
         _k, davranis, yon, metin = step
@@ -171,11 +170,11 @@ def _ended_at(series: list, active) -> float | None:
     return end
 
 
-def run(scenario: str, seed: int, minutes: float = 240, step_sec: float = 10, flag: bool = True) -> dict:
+def run(scenario: str, seed: int, minutes: float = 240, step_sec: float = 10) -> dict:
     """Senaryoyu sahte saatle yürüt; küslük/kırgınlık bitiş anlarını ve etiket akışını döndür."""
     steps = sorted(_senaryo(scenario), key=lambda x: x[0])   # sıralama kararlı: aynı dakikadaki sıra korunur
     try:
-        import config.settings  # noqa: F401 — .env'i override=True ile yükler; bayrak ortamı ONDAN SONRA yazılır
+        import config.settings  # noqa: F401 — .env'i override=True ile yükler
     except ImportError:
         pass
     from core.mind import rapport, urges, will
@@ -185,7 +184,6 @@ def run(scenario: str, seed: int, minutes: float = 240, step_sec: float = 10, fl
 
     mods = {"mood": mood, "rapport": rapport, "Tutum": Tutum}
     tmp = Path(tempfile.mkdtemp(prefix="affect_sim_"))
-    old_flag = os.environ.get(FLAG_ENV)
     old_mood_path = mood.MOOD_PATH
     old_store = rapport.STORE
     old_will, old_will_env = will.STORE, os.environ.get("JARVIS_WILL_FILE")   # C3 Task 6: ukde olayı will'den iner
@@ -198,7 +196,6 @@ def run(scenario: str, seed: int, minutes: float = 240, step_sec: float = 10, fl
     son_hakaret = None
     try:
         mood.flush()
-        os.environ[FLAG_ENV] = "1" if flag else "0"
         urges.set_seed_for_tests(seed)
         with patch.object(time, "time", lambda: clock[0]), \
                 patch.object(rapport, "situation", lambda: dict(_BOS_DURUM)):
@@ -241,16 +238,11 @@ def run(scenario: str, seed: int, minutes: float = 240, step_sec: float = 10, fl
         else:
             os.environ["JARVIS_WILL_FILE"] = old_will_env
         urges.set_seed_for_tests(old_seed)
-        if old_flag is None:
-            os.environ.pop(FLAG_ENV, None)
-        else:
-            os.environ[FLAG_ENV] = old_flag
         shutil.rmtree(tmp, ignore_errors=True)
     kus_bitti = _ended_at(seri_kus, lambda v: v == "sulk")
     return {
         "senaryo": scenario,
         "tohum": seed,
-        "bayrak": bool(flag),
         "pencere_dk": float(minutes),
         "kus_bitti_dk": kus_bitti,
         "kirginlik_bitti_dk": _ended_at(seri_kirgin, bool),
@@ -291,11 +283,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--seeds", type=int, default=8)
     ap.add_argument("--minutes", type=float, default=240)
     ap.add_argument("--step", type=float, default=10)
-    ap.add_argument("--flag", type=int, default=1, choices=(0, 1))
     args = ap.parse_args(argv)
     for name in (SCENARIOS if args.all else (args.scenario,)):
-        rows = sweep(name, seeds=range(args.seeds), minutes=args.minutes, step_sec=args.step, flag=bool(args.flag))
-        print(f"\n{name} (bayrak {'açık' if args.flag else 'kapalı'}, {args.minutes:g} dk)")
+        rows = sweep(name, seeds=range(args.seeds), minutes=args.minutes, step_sec=args.step)
+        print(f"\n{name} ({args.minutes:g} dk)")
         for r in rows:
             print(f"  tohum {r['tohum']}: küslük {_fmt(r['kus_bitti_dk'])}, kırgınlık {_fmt(r['kirginlik_bitti_dk'])}"
                   f", etiketler {r['etiketler']}")

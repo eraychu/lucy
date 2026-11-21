@@ -17,15 +17,15 @@ video, başka iş, gün dönünce) ya da "konuşabilirsin" ile biter. Sönme sü
 yap" gibi ricaları da aynı yerden gelir (`rapport.tilt`). Dokunma gibi kullanıcının başlattığı tepkiler bu motora
 tabi değildir.
 
-Dürtü motoru (Adım 3, bayrak `canlilik.v1`): kendiliğinden söz `core/mind/urges` zemininden geçer. Zemin Eray'da ya da
+Dürtü motoru (Adım 3): kendiliğinden söz `core/mind/urges` zemininden geçer. Zemin Eray'da ya da
 Lucy'de iken hiçbir niyet konuşamaz; VoiceGate zemini atomik talep eder (`claim_floor`) ve sözden hemen önce yeniden
 denetler. Söz, kanalın dürtüsü ateşlenince doğar: `p = 1 - exp(-k · düzey · alıcılık · dt)`; alıcılık (`receptivity`)
 Eray'ın dikkat olasılığıdır (varlık, etkinlik, son etkileşim, rica eğimi, konuşma yorgunluğu). Bu modül dürtülerin
-olay girişlerini yazar (ilginç an → yorum, sıkılma → seslenme). Bayrak kapalıyken eski puan yolu aynen çalışır.
+olay girişlerini yazar (ilginç an → yorum, sıkılma → seslenme).
 
-Beden (CT1 B9): bayrak açıkken gezinme tetiğe ve Eray'ın yokluğuna bağlı değildir; `hareket` dürtüsü (sessiz kanal,
+Beden (CT1 B9): gezinme tetiğe ve Eray'ın yokluğuna bağlı değildir; `hareket` dürtüsü (sessiz kanal,
 zemine tabi değil) her tick beslenir ve `body_receptivity` ile yuvarlanır (`core/mind/body_urge`); yer kabukta
-(`body/destinations`). Yukarıdaki "gezinme yalnız ... sıkılmışken" maddesi yalnız eski yolu anlatır.
+(`body/destinations`).
 """
 from __future__ import annotations
 from core.jarvis_log import swallowed as _swallowed
@@ -68,8 +68,8 @@ WORK_TRANSPARENT = ("lucy_ile", "boşta")
 AUDIO_ON = 0.004            # sistem sesi çalıyor eşiği
 
 # ---------------------------------------------------------------- iç durum
-# ESKİ YOL SABİTLERİ (bayrak kapalı). Bayrak `canlilik.v1` açıkken sıkılmanın hızı, eşikleri ve sözün sıkılmayı ne
-# kadar giderdiği persona `ic_dunya.sikilma`'dan gelir (tek yer, günlük kaymalı; `_boredom_params`).
+# Sıkılmanın hızı, eşikleri ve sözün sıkılmayı ne kadar giderdiği persona `ic_dunya.sikilma`'dan gelir (tek yer,
+# günlük kaymalı; `_boredom_params`). Aşağıdaki sabitler yalnız persona okunamazsa düşülen yedektir.
 BOREDOM_TAU_SEC = 15 * 60   # sıkılma ~15 dk etkileşimsizlikte %63
 BOREDOM_BANDS = (0.4, 0.6, 0.8)
 
@@ -285,20 +285,19 @@ def _energy() -> float:
 
 
 def _boredom_params() -> tuple[float, tuple]:
-    """(sıkılma süresi sn, eşikler): bayrak açık → persona `ic_dunya.sikilma`; kapalı → eski yol sabitleri aynen."""
-    if canlilik_acik():
-        try:
-            from core.mind import urges
+    """(sıkılma süresi sn, eşikler): persona `ic_dunya.sikilma`; okunamazsa yedek sabitler."""
+    try:
+        from core.mind import urges
 
-            p = urges.params()["sikilma"]
-            return float(p["tau_sn"]), tuple(p["esikler"])
-        except (ImportError, KeyError, TypeError, ValueError):
-            _swallowed()
+        p = urges.params()["sikilma"]
+        return float(p["tau_sn"]), tuple(p["esikler"])
+    except (ImportError, KeyError, TypeError, ValueError):
+        _swallowed()
     return float(BOREDOM_TAU_SEC), BOREDOM_BANDS
 
 
 def _spoke_relief(channel: str, legacy: float) -> float:
-    """Söylenen kendiliğinden sözün sıkılmayı giderme payı (bayrak açık: persona `ic_dunya.sikilma.soz_giderir`)."""
+    """Söylenen kendiliğinden sözün sıkılmayı giderme payı (persona `ic_dunya.sikilma.soz_giderir`)."""
     try:
         from core.mind import urges
 
@@ -502,13 +501,6 @@ def _speech_desire(intent: str, b: float) -> float:
     return max(b, 0.6 * playful)
 
 
-def canlilik_acik() -> bool:
-    """Bayrak `canlilik.v1` (Adım 3 dürtü motoru). Kapalıyken eski yol aynen çalışır."""
-    from core import config
-
-    return bool(config.get("canlilik.v1"))
-
-
 def channel_for(intent: str) -> str:
     """Kendiliğinden söz türü → dürtü kanalı ("" = kanalı yok)."""
     from core.mind import urges
@@ -620,10 +612,8 @@ def _roll(channel: str, rec: float, now: float) -> tuple[bool, float]:
 def allows_speech(intent: str, ctx: Context | None = None) -> tuple[bool, str]:
     """Lucy şu an KENDİLİĞİNDEN konuşabilir mi? (bool, neden).
 
-    Bayrak açık: varlık → zemin (Eray'da / Lucy'de iken asla) → Lucy'nin sesi çalıyorsa bekler → dürtü ateşlemesi
-    (`urges.should_fire`, alıcılıkla). Kaynağı henüz motora bağlanmamış kanallarda son adım eski puandır."""
-    if not canlilik_acik():
-        return _allows_speech_legacy(intent, ctx)
+    Varlık → zemin (Eray'da / Lucy'de iken asla) → Lucy'nin sesi çalıyorsa bekler → dürtü ateşlemesi
+    (`urges.should_fire`, alıcılıkla). Kaynağı henüz motora bağlanmamış kanallarda son adım puan yoludur."""
     ctx = ctx or sense()
     from core import presence
     from core.mind import urges
@@ -651,11 +641,9 @@ def allows_speech(intent: str, ctx: Context | None = None) -> tuple[bool, str]:
     return fired, f"{'konuşur' if fired else 'susar'}: {ctx.activity} | dürtü {lvl:.2f} | alıcılık {rec:.2f}"
 
 
-def claim_floor(intent: str) -> str | None:
-    """VoiceGate: kendiliğinden söz üretilmeden zemini atomik al. None = bayrak kapalı (eski yol, talep yok);
-    "" = zemin dolu (söz başlamaz); diğer = talep jetonu (`floor_still_mine` / `release_floor`)."""
-    if not canlilik_acik():
-        return None
+def claim_floor(intent: str) -> str:
+    """VoiceGate: kendiliğinden söz üretilmeden zemini atomik al. "" = zemin dolu (söz başlamaz); diğer = talep
+    jetonu (`floor_still_mine` / `release_floor`)."""
     from core.mind import urges
 
     return urges.try_claim(channel_for(intent) or "yorum")
@@ -698,9 +686,7 @@ def note_spoken(channel: str, outcome: str) -> None:
 
 def floor_input(holder: str | None = None, turn: str | None = None) -> None:
     """Konuşma zemininin olay girişi (sohbet döngüsü, dokunma tepkisi; `frontend_bridge.set_chat_hold/set_floor`).
-    `turn`: kim bir söz söyledi (canlılık); `holder`: zemin kimde. Bayrak kapalıyken etkisiz."""
-    if not canlilik_acik():
-        return
+    `turn`: kim bir söz söyledi (canlılık); `holder`: zemin kimde."""
     from core.mind import urges
 
     if turn:
@@ -711,9 +697,7 @@ def floor_input(holder: str | None = None, turn: str | None = None) -> None:
 
 def feed_event(channel: str, kind: str, scale: float = 1.0, reason: str = "") -> float:
     """Olay girişi (tüketiciler buradan besler; dürtülerin yazarı initiative): `kind` olayının iç dünya miktarı
-    (persona `ic_dunya.besleme`) × `scale` kadar kanalı besler. Bayrak kapalıyken etkisiz. Katılan miktar döner."""
-    if not canlilik_acik():
-        return 0.0
+    (persona `ic_dunya.besleme`) × `scale` kadar kanalı besler. Katılan miktar döner."""
     from core.mind import urges
 
     try:
@@ -820,7 +804,7 @@ def _last_spoken_line() -> str:
 
 
 def _allows_speech_legacy(intent: str, ctx: Context | None = None) -> tuple[bool, str]:
-    """Eski puan yolu (bayrak kapalı; bayrak açıkken kaynağı henüz motora bağlanmamış kanallar)."""
+    """Puan yolu: kaynağı henüz motora bağlanmamış kanallar."""
     ctx = ctx or sense()
     # Eray yoksa / bir süredir bilgisayara dokunmuyorsa Lucy kendiliğinden SESLİ konuşmaz (vizyon §7:
     # bildirim sistemi gibi davranmaz). İç dünyası sürer; dönüşte bunu kendisi fark eder.
@@ -870,7 +854,7 @@ def body_receptivity(kind: str, ctx: Context | None = None) -> float:
 
 
 def _allows_roam_live(ctx: Context) -> tuple[bool, str]:
-    """Bayrak açık: `hareket` dürtüsü alıcılıkla yuvarlanır (tek yuvarlayıcı; dt = son denemeden bu yana, en çok
+    """`hareket` dürtüsü alıcılıkla yuvarlanır (tek yuvarlayıcı; dt = son denemeden bu yana, en çok
     dürtünün ömrü). Ateşleme dürtüyü harcamaz; sonucu kabuk bildirir (`note_moved`)."""
     from core.mind import urges
 
@@ -903,7 +887,7 @@ def note_moved(kind: str, outcome: str) -> None:
 
 
 def _motion_step(ctx: Context) -> bool:
-    """Bayrak açık tick adımı: hareket dürtüsünü besle, yuvarla; ateşlenirse kabuktan keşif yürüyüşü iste (yer kabukta
+    """Tick adımı: hareket dürtüsünü besle, yuvarla; ateşlenirse kabuktan keşif yürüyüşü iste (yer kabukta
     çözülür; K4). Kabuk kabul ettiyse True."""
     from core.mind import body_urge
 
@@ -924,34 +908,24 @@ def _motion_step(ctx: Context) -> bool:
 
 
 def allows_motion(kind: str, ctx: Context | None = None) -> tuple[bool, str]:
-    """kind: 'fidget' (yerinde kıpırdanma/jest) | 'roam' (ekranda gezinme). Bayrak açıkken 'roam' `hareket`
-    dürtüsünden doğar (`_allows_roam_live`); kapalıyken eski formül aynen."""
+    """kind: 'fidget' (yerinde kıpırdanma/jest) | 'roam' (ekranda gezinme). 'roam' `hareket`
+    dürtüsünden doğar (`_allows_roam_live`)."""
     ctx = ctx or sense()
-    if kind == "roam" and canlilik_acik():
+    if kind == "roam":
         return _allows_roam_live(ctx)
     # "Sus" konuşma ricasıdır, hareketi kapsamaz; hareket ricası ayrıdır ("yerinde dur" kuralı, "daha az gezin").
-    r = restraint_level(ctx.activity, intent="hareket" if kind == "roam" else "jest")
+    r = restraint_level(ctx.activity, intent="jest")
     b = boredom()
     if ctx.activity == "görüşme":
         return False, "kullanıcı görüşmede"
-    if kind == "fidget":
-        ok = b >= 0.25 and r < 0.95
-        return ok, f"kıpırdanma {'evet' if ok else 'hayır'}: sıkılma {b:.2f} rica {r:.2f}"
-    try:
-        from core import state_manager
-
-        if not state_manager.can("roam"):
-            return False, "gezinme kapalı (kullanıcı 'yerinde dur' dedi)"
-    except Exception:
-        _swallowed()
-    ok = ctx.activity in ("boşta", "geziniyor", "diğer", "lucy_ile") and b >= 0.35 and r < 0.5
-    return ok, f"gezinme {'evet' if ok else 'hayır'}: {ctx.activity} sıkılma {b:.2f} rica {r:.2f}"
+    ok = b >= 0.25 and r < 0.95
+    return ok, f"kıpırdanma {'evet' if ok else 'hayır'}: sıkılma {b:.2f} rica {r:.2f}"
 
 
 def register(**callbacks: Callable[..., object]) -> None:
     """speak(intent, extra) / think(neden) / roam() / fidget() / audible() — davranışı uygulayan modüller kaydolur
-    (`audible`: Lucy'nin sesi şu an çalıyor mu — konuşmacının canlı oynatma bayrağı; `think`: bayrak açıkken içinden
-    bir düşünce geçir, söyleme)."""
+    (`audible`: Lucy'nin sesi şu an çalıyor mu — konuşmacının canlı oynatma bayrağı; `think`: içinden bir düşünce
+    geçir, söyleme)."""
     with _LOCK:
         _S.callbacks.update({k: v for k, v in callbacks.items() if callable(v)})
 
@@ -1017,58 +991,55 @@ def tick() -> str:
     """Durumu yokla; yalnız tetik varsa ve uygunsa bir davranış seç. Seçilen davranışı döndürür."""
     ctx = sense()
     _autonomy_step()
-    live = canlilik_acik()
     activity_hint = f"Eray şu an: {ctx.activity}" + (f" ({ctx.title[:50]})" if ctx.title else "")
     trig = _triggers(ctx)
-    if live:
-        # Dürtü motoru: seslenme tetik beklemez; sıkılma dürtüyü besler, ateşlenince (ve zemin uygunsa) söz doğar.
-        _feed_boredom(time.time())
-        ok, r = allows_speech("callout", ctx)
-        if ok and _call("speak", "callout", activity_hint):
-            # Dürtünün harcanması VoiceGate'in talep bırakışında (release_floor) — burada ikinci kez yapılmaz.
-            _decide_log("laf attı", r)
-            note_callout_unanswered()
-            engaged(_spoke_relief("seslenme", 0.6))
-            return "callout"
-        # Kıskançlık: ilişki olayı dürtüyü besledi (CT1 B2); ateşlenince söz modelden (durum + neden `speech_hint`'te).
-        ok, r = allows_speech("jealousy", ctx)
-        if ok and _call("speak", "jealousy", "\n".join(x for x in (activity_hint, _jealousy_hint()) if x)):
-            _decide_log("kıskandı", r)
-            engaged(_spoke_relief("kiskanclik", 0.4))
-            return "jealousy"
-        # İç ses: içinden geçen düşünce (core/mind/private_voice) `ic_ses` dürtüsünü besler; söz yalnız o ateşlenince.
-        ok, r = allows_speech("inner_monologue", ctx)
-        if ok and _call("speak", "inner_monologue", activity_hint):
-            _decide_log("iç ses", r)
-            engaged(_spoke_relief("ic_ses", 0.4))
-            return "inner_monologue"
-        # Öneri (irade): Lucy'nin istekleri (core/mind/will) öneri dürtüsünü besler; ateşlenince isteğini önerir.
-        try:
-            _feed_desires(time.time())
-            if _propose(ctx, activity_hint):
-                engaged(_spoke_relief("oneri", 0.4))
-                return "proposal"
-        except (ImportError, KeyError, OSError, ValueError, TypeError):
-            _swallowed()
-        # Anlatım kipi açıksa (Eray "sürekli anlat" dedi) anlatım dürtüsü ekran değiştikçe birikir; ateşlenince anlatır.
-        try:
-            from core import narration
+    # Dürtü motoru: seslenme tetik beklemez; sıkılma dürtüyü besler, ateşlenince (ve zemin uygunsa) söz doğar.
+    _feed_boredom(time.time())
+    ok, r = allows_speech("callout", ctx)
+    if ok and _call("speak", "callout", activity_hint):
+        # Dürtünün harcanması VoiceGate'in talep bırakışında (release_floor) — burada ikinci kez yapılmaz.
+        _decide_log("laf attı", r)
+        note_callout_unanswered()
+        engaged(_spoke_relief("seslenme", 0.6))
+        return "callout"
+    # Kıskançlık: ilişki olayı dürtüyü besledi (CT1 B2); ateşlenince söz modelden (durum + neden `speech_hint`'te).
+    ok, r = allows_speech("jealousy", ctx)
+    if ok and _call("speak", "jealousy", "\n".join(x for x in (activity_hint, _jealousy_hint()) if x)):
+        _decide_log("kıskandı", r)
+        engaged(_spoke_relief("kiskanclik", 0.4))
+        return "jealousy"
+    # İç ses: içinden geçen düşünce (core/mind/private_voice) `ic_ses` dürtüsünü besler; söz yalnız o ateşlenince.
+    ok, r = allows_speech("inner_monologue", ctx)
+    if ok and _call("speak", "inner_monologue", activity_hint):
+        _decide_log("iç ses", r)
+        engaged(_spoke_relief("ic_ses", 0.4))
+        return "inner_monologue"
+    # Öneri (irade): Lucy'nin istekleri (core/mind/will) öneri dürtüsünü besler; ateşlenince isteğini önerir.
+    try:
+        _feed_desires(time.time())
+        if _propose(ctx, activity_hint):
+            engaged(_spoke_relief("oneri", 0.4))
+            return "proposal"
+    except (ImportError, KeyError, OSError, ValueError, TypeError):
+        _swallowed()
+    # Anlatım kipi açıksa (Eray "sürekli anlat" dedi) anlatım dürtüsü ekran değiştikçe birikir; ateşlenince anlatır.
+    try:
+        from core import narration
 
-            if narration.tick():
-                _decide_log("anlattı", "anlatım dürtüsü")
-                return "narration"
-        except (ImportError, RuntimeError, ValueError):
-            _swallowed()
-        # Beden (CT1 B9): gezinme tetik beklemez; hareket dürtüsü her adımda beslenir ve yuvarlanır.
-        try:
-            if _motion_step(ctx):
-                return "roam"
-        except (ImportError, KeyError, OSError, ValueError, TypeError):
-            _swallowed()
+        if narration.tick():
+            _decide_log("anlattı", "anlatım dürtüsü")
+            return "narration"
+    except (ImportError, RuntimeError, ValueError):
+        _swallowed()
+    # Beden (CT1 B9): gezinme tetik beklemez; hareket dürtüsü her adımda beslenir ve yuvarlanır.
+    try:
+        if _motion_step(ctx):
+            return "roam"
+    except (ImportError, KeyError, OSError, ValueError, TypeError):
+        _swallowed()
     if not trig:
         return ""
     why = ", ".join(trig)
-    b = boredom()
     if all(t.startswith("ilginç an") for t in trig):
         # Ekrandaki ilginç anın SÖZÜ dikkat modülünde (kolaj → watch_react); burada yalnız beden tepkisi,
         # yoksa aynı an için iki kez konuşulur.
@@ -1077,30 +1048,11 @@ def tick() -> str:
             _decide_log("ekrana tepki", f"{why} | {r3}")
             return "fidget"
         return ""
-    # Çok sıkıldıysa ve uygun anda: doğrudan laf at (bayrak açıkken seslenme yukarıda dürtüden doğar).
-    if b >= 0.6 and not live:
-        ok, r = allows_speech("callout", ctx)
-        if ok and _call("speak", "callout", activity_hint):
-            _decide_log("laf attı", f"{why} | {r}")
-            engaged(0.6)
-            return "callout"
     r = ""
-    if live:
-        # Tetik (etkinlik değişti, sohbet bitti, boşa düştü…) bayrak açıkken bir DÜŞÜNCE doğurur, söz değil: düşünce
-        # özel iç sese yazılır ve iç ses dürtüsünü besler (söz yukarıda, dürtü ateşlenince).
-        if _call("think", why):
-            _decide_log("düşündü", why)
-    else:
-        ok, r = allows_speech("inner_monologue", ctx)
-        if ok and _call("speak", "inner_monologue", activity_hint):
-            _decide_log("iç ses", f"{why} | {r}")
-            engaged(0.4)
-            return "inner_monologue"
-    ok, r2 = (False, "") if live else allows_motion("roam", ctx)   # bayrak açık: gezinme yukarıda, dürtüden
-    if ok and _call("roam"):
-        _decide_log("gezindi", f"{why} | {r2}")
-        engaged(0.25)
-        return "roam"
+    # Tetik (etkinlik değişti, sohbet bitti, boşa düştü…) bir DÜŞÜNCE doğurur, söz değil: düşünce özel iç sese
+    # yazılır ve iç ses dürtüsünü besler (söz yukarıda, dürtü ateşlenince). Gezinme yukarıda, dürtüden.
+    if _call("think", why):
+        _decide_log("düşündü", why)
     ok, r3 = allows_motion("fidget", ctx)
     if ok and _call("fidget"):
         _decide_log("kıpırdandı", f"{why} | {r3}")
@@ -1148,16 +1100,15 @@ def prompt_line() -> str:
 
 
 def note_interest(score: float, reasons=()) -> None:
-    """Omni-Watch ilginç bir an yakaladı: bir sonraki tick'te tetik olur, sıkılma biraz düşer; bayrak açıkken an,
-    gücü oranında yorum dürtüsünü besler."""
+    """Omni-Watch ilginç bir an yakaladı: bir sonraki tick'te tetik olur, sıkılma biraz düşer; an, gücü
+    oranında yorum dürtüsünü besler."""
     with _LOCK:
         _S.interest = (time.time(), float(score), tuple(reasons))
     engaged(0.3)
-    if canlilik_acik():
-        from core.mind import urges
+    from core.mind import urges
 
-        amount = max(0.0, float(score)) * urges.params()["besleme"]["ilginc_an"]
-        urges.feed("yorum", amount, "ilginç an: " + ", ".join(str(r) for r in tuple(reasons)[:3]))
+    amount = max(0.0, float(score)) * urges.params()["besleme"]["ilginc_an"]
+    urges.feed("yorum", amount, "ilginç an: " + ", ".join(str(r) for r in tuple(reasons)[:3]))
 
 
 def _on_contact() -> None:

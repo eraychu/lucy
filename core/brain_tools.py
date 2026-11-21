@@ -420,11 +420,10 @@ BUILTIN_TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "start_video_commentary",
-            "description": "Eray'la birlikte video izleyip düzenli aralıklarla sesli yorum yapmayı başlatır (tekrarlı zamanlı görev). Kendini zincirleyen schedule_job yerine bunu kullan.",
+            "description": "Eray'la birlikte video izleme / anlatım kipini açar (zamanlayıcı yok). Yorumlar ekran değiştikçe Lucy'nin içinden gelince doğar; durdurunca kip hemen kapanır. Kendini zincirleyen schedule_job yerine bunu kullan.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "interval_minutes": {"type": "number", "description": "Yorumlar arası dakika (varsayılan 3.5; anlatımda 0.7)."},
                     "mode": {"type": "string", "enum": ["yorum", "anlatim"],
                              "description": "yorum: ara sıra fikir; anlatim: Eray 'devamlı anlat' dediyse o an ne olduğunu sık sık anlat."},
                     "note": {"type": "string", "description": "İsteğe bağlı yorum tarzı notu (ör: 'esprili ol', 'kısa tut')."}

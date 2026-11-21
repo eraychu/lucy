@@ -338,110 +338,6 @@ def test_watch_frame():
         video._vision.update(old)
 
 
-def test_watch_react():
-    from core import watch_react as W
-
-    old_cfg, old_gen = W._cfg, None
-    spoken = []
-
-    def cfg(key, default):
-        return {"watch.react": True, "watch.react_min_gap_sec": 0,
-                "watch.react_max_per_10min": 3, "watch.react_max_per_hour": 20}.get(key, default)
-
-    import core.live_voice as lv
-    old_gen = lv.generate_live_reaction
-    counter = {"i": 0}
-    havuz = (
-        "Grafikler ilginç görünüyor, ne anlatıyor bu video?",
-        "CPU yüzde doksana fırlamış, video mu yaptı bunu?",
-        "Fanlar coştu, makine ısınıyor galiba.",
-        "Bu sahne tanıdık geldi ama emin olamadım.",
-    )
-
-    def fake_gen(ctx, fallback="", cache_key=""):
-        line = havuz[counter["i"] % len(havuz)]
-        counter["i"] += 1
-        return line
-
-    lv.generate_live_reaction = fake_gen
-    W._cfg = cfg
-    # Gerçek data/lucy_state.json'dan bağımsız: kullanıcı sessiz mod açmış olabilir.
-    from unittest.mock import patch as _patch
-    _iso = [_patch("core.state_manager.can", lambda *a, **k: True),
-            _patch("core.mind.voice_gate._proactive_allowed", lambda i: (True, ""))]
-    for _p in _iso:
-        _p.start()
-    from core import mind as _mind
-    _mind.guard().clear()
-    W._state.update(last=0.0, times=__import__("collections").deque(maxlen=64),
-                    last_desc="", last_line="", spoken=0, skipped="", styles=0,
-                    silent=0, lines=__import__("collections").deque(maxlen=4))
-    # Bu bölüm eski yolu (en az ara, 10 dk tavanı, tavır sırası) sınar: canlilik.v1 kapalı sabitlenir. Bayrak açık yol
-    # (dürtü motoru, kota/sıra yok) tests/consumers_urges_test.py'de.
-    _outer_flag = _os.environ.get("JARVIS_CANLILIK_V1")
-    _os.environ["JARVIS_CANLILIK_V1"] = "0"
-    try:
-        check("handler yoksa yorum yok", W.maybe_react("Ekranda bir grafik var") is None)
-
-        W.set_handler(lambda t: spoken.append(t) or True)
-        line = W.maybe_react("Ekranda bir grafik var", diff=0.2)
-        check("yeni sahnede yorum üretildi", bool(line) and spoken == [line])
-
-        check("aynı sahne tekrar yorumlanmaz",
-              W.maybe_react("Ekranda bir grafik var", prev="Ekranda bir grafik var", diff=0.0) is None)
-        check("benzer sahne 'similar' olarak atlandı", W.status()["skipped"] == "similar")
-
-        # Ses patlaması: görüntü aynı olsa da tepki verilmeli
-        W._state["last"] = 0.0
-        line2 = W.maybe_react("Ekranda bir grafik var", prev="Ekranda bir grafik var",
-                              diff=0.0, spike=True, heard="[5 sn önce] buna bak")
-        check("ses patlaması benzer sahneye rağmen tepki verdi", bool(line2))
-        check("stil rotasyonu ilerledi", W._state.get("styles", 0) >= 2)
-        check("son yorumlar hafızada", len(W._state.get("lines") or []) >= 2)
-
-        W._state["times"] = __import__("collections").deque(
-            [__import__("time").monotonic()] * 3, maxlen=64)
-        check("10 dakika limiti uygulandı", W.maybe_react("Bambaşka bir sahne", diff=0.3) is None)
-
-        # [SESSIZ] sözleşmesi: model konuşmaya değmez derse hiç konuşulmaz.
-        W._state["times"].clear()
-        W._state["last"] = 0.0
-        lv.generate_live_reaction = lambda *a, **k: "[SESSIZ]"
-        check("[SESSIZ] etiketi konuşmuyor", W.maybe_react("Bambaşka bir sahne", diff=0.5) is None)
-        check("[SESSIZ] nedeni kaydedildi", W.status()["skipped"] == "silent_tag")
-        check("[SESSIZ] sayacı arttı", W.status()["silent"] >= 1)
-        lv.generate_live_reaction = fake_gen
-
-        # Sohbet kilidi: aktifken proaktif yorum üretilmez (sohbeti bölmesin). Sabit süreli kilit eski yoldur
-        # (canlilik.v1 kapalı); bayrak açık yolda yerini konuşma zemini alır (tests/initiative_urges_test.py).
-        _old_flag = _os.environ.get("JARVIS_CANLILIK_V1")
-        _os.environ["JARVIS_CANLILIK_V1"] = "0"
-        W._state["times"].clear()
-        W._state["last"] = 0.0
-        W.set_chat_active(True, hold_sec=30)
-        check("sohbet kilidi yorumu engeller", W.maybe_react("Yepyeni bir sahne", diff=0.9) is None)
-        check("sohbet kilidi nedeni kaydedildi", W.status()["skipped"] == "chat_active")
-        check("sohbet kilidi durumu görünür", W.status()["chat_active"] is True)
-        W.set_chat_active(False)
-        check("sohbet kilidi kalkınca serbest", W.status()["chat_active"] is False)
-        if _old_flag is None:
-            _os.environ.pop("JARVIS_CANLILIK_V1", None)
-        else:
-            _os.environ["JARVIS_CANLILIK_V1"] = _old_flag
-    finally:
-        if _outer_flag is None:
-            _os.environ.pop("JARVIS_CANLILIK_V1", None)
-        else:
-            _os.environ["JARVIS_CANLILIK_V1"] = _outer_flag
-        for _p in _iso:
-            _p.stop()
-        W._cfg = old_cfg
-        lv.generate_live_reaction = old_gen
-        W.set_handler(None)
-        W.set_chat_active(False)
-        W._state.update(last=0.0, times=__import__("collections").deque(maxlen=64))
-
-
 def test_fast_vision_fallback():
     from tools import vision as V
 
@@ -973,7 +869,7 @@ def main():
     for fn in (test_key_rotation, test_cooldown, test_fallback, test_chain_config,
                test_retry_after_cooldown, test_cost_record, test_thinking_toggle,
                test_preferences, test_observer_llm, test_tool_policy, test_watch_frame,
-               test_watch_react, test_fast_vision_fallback, test_auto_watch_trigger,
+               test_fast_vision_fallback, test_auto_watch_trigger,
                test_fish_provider, test_fish_msgpack, test_fish_free_fallback,
                test_metrics_record, test_events_and_observer,
                test_critic_and_recovery, test_recovery_loop_cap, test_journal_rollback,

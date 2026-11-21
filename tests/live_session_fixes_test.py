@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import sys
-import time
 from pathlib import Path
 from unittest.mock import patch
 
@@ -39,45 +38,6 @@ def test_activity_classify() -> None:
     # medya sessizse sohbet önde.
     check("etkinlik: sohbet + sesli video = izliyor", classify("YouTube", 0, 0.01, False, 20) == "izliyor")
     check("etkinlik: az önce sohbet = lucy_ile", classify("YouTube", 0, 0.0, False, 20) == "lucy_ile")
-
-
-def test_initiative_rules() -> None:
-    # Eski puan yolu (canlilik.v1 kapalı). Bayrak açık yol: tests/initiative_urges_test.py.
-    import os
-
-    with patch.dict(os.environ, {"JARVIS_CANLILIK_V1": "0"}):
-        _initiative_rules_legacy()
-
-
-def _initiative_rules_legacy() -> None:
-    from core.mind import initiative as I
-
-    I.reset_for_tests()
-    with patch.object(I, "boredom", lambda now=None: 0.9), patch.object(I, "_persist_restraint", lambda: None), \
-         patch.object(I, "sense", lambda: _ctx("izliyor")):
-        I.restrain(0.9, "test")
-        ok, why = I.allows_speech("inner_monologue", _ctx("izliyor"))
-        check("izlerken + rica: iç ses yok", not ok, why)
-        ok, why = I.allows_speech("callout", _ctx("izliyor"))
-        check("izlerken + rica: laf atma yok", not ok, why)
-        ok, why = I.allows_motion("fidget", _ctx("izliyor"))
-        check("izlerken + rica: yerinde kıpırdanma olabilir", ok, why)
-        ok, why = I.allows_motion("roam", _ctx("izliyor"))
-        check("izlerken: ekranda gezinme yok", not ok, why)
-        before = I.restraint_level("izliyor")
-        check("rica (ADR-044): Eray uzaklaşınca sürer, başka işe geçince biter (sönme süresi yok)",
-              before > 0.5 and I.restraint_level("boşta") == before and I.restraint_level("odaklı_iş") == 0.0)
-        I.release("test")
-        check("konuşsana: rica anında kalkar", I.restraint_level("izliyor") == 0.0)
-        ok, why = I.allows_speech("callout", _ctx("boşta"))
-        check("boşta + çok sıkılmış: laf atabilir", ok, why)
-        ok, why = I.allows_speech("inner_monologue", _ctx("görüşme"))
-        check("görüşmede: hiç konuşmaz", not ok, why)
-        ok, why = I.allows_motion("roam", _ctx("boşta"))
-        check("boşta + sıkılmış: gezinebilir", ok, why)
-    with patch.object(I, "boredom", lambda now=None: 0.1):
-        ok, why = I.allows_speech("callout", _ctx("boşta"))
-        check("sıkılmamışken laf atmaz", not ok, why)
 
 
 def test_initiative_trigger_driven() -> None:
@@ -183,7 +143,7 @@ def test_stale_landing_timer() -> None:
 
 
 def main() -> int:
-    for fn in (test_activity_classify, test_initiative_rules, test_initiative_trigger_driven,
+    for fn in (test_activity_classify, test_initiative_trigger_driven,
                test_touch_is_reactive, test_gesture_rules, test_window_seat, test_stale_landing_timer):
         try:
             fn()

@@ -11,7 +11,6 @@
   orta olasılıkla (< %60) söze döner, üst üste söz belirgin biçimde daha olası (analitik + tohumlu benzetim).
 - Pencere adı kalıcı nedene, kırgınlık defterine, istem bloğuna ve dürtü nedenine sızmaz ("her cevapta Claude" tiki);
   ad yalnız neden yapısal olarak o pencereye bağlıysa (cevapsız seslenme) söz isteğinde bağlamdır.
-- Bayrak kapalı (`JARVIS_CANLILIK_V1=0`): eski 60 sn tarama yolu birebir; yeni kaynaklar etkisiz.
 Ağ yok; sahte saat; gerçek `data/*.json`'a dokunulmaz. Çalıştırma: python tests/ct1_jealousy_relation_test.py
 """
 import contextlib
@@ -49,27 +48,25 @@ def check(cond, msg):
 
 
 @contextlib.contextmanager
-def ortam(seed: str = "ct1-kiskanc", flag: bool = True, affinity: float = 0.6):
-    """Geçici mood / rapport, temiz initiative + urges + jealousy_guard + ekran durumu, sahte saat, bayrak."""
+def ortam(seed: str = "ct1-kiskanc", affinity: float = 0.6):
+    """Geçici mood / rapport, temiz initiative + urges + jealousy_guard + ekran durumu, sahte saat."""
     from core.mind import initiative, rapport, urges
     from perception import screen_state
     from soul import jealousy_guard, mood
     from soul.affect import appraisal
 
-    old_flag = os.environ.get("JARVIS_CANLILIK_V1")
     old_path = mood.MOOD_PATH
     clock = [BASE]
     mood.flush()
-    os.environ["JARVIS_CANLILIK_V1"] = "1" if flag else "0"
     try:
         with patch.object(time, "time", lambda: clock[0]), \
                 patch.object(rapport, "situation", lambda: {"tur": "", "medya": ""}), \
                 patch("core.emotion_sync.push", lambda *a, **k: None):
-            rapport.reset_for_tests(str(TMP / f"rapport_{seed}_{int(flag)}.json"))
+            rapport.reset_for_tests(str(TMP / f"rapport_{seed}.json"))
             initiative.reset_for_tests()
             urges.reset_for_tests()
             urges.set_seed_for_tests(seed)
-            mood.MOOD_PATH = TMP / f"mood_{seed}_{int(flag)}.json"
+            mood.MOOD_PATH = TMP / f"mood_{seed}.json"
             mood.reset()
             with mood._LOCK:
                 d = mood._load()
@@ -84,10 +81,6 @@ def ortam(seed: str = "ct1-kiskanc", flag: bool = True, affinity: float = 0.6):
     finally:
         mood.MOOD_PATH = old_path
         urges.set_seed_for_tests(None)
-        if old_flag is None:
-            os.environ.pop("JARVIS_CANLILIK_V1", None)
-        else:
-            os.environ["JARVIS_CANLILIK_V1"] = old_flag
 
 
 def _ekran(clock, fg: str, ai=()):
@@ -340,38 +333,6 @@ def soz_istegi_nedeni():
         check("başkasına" in hint and "[SESSIZ]" in hint, f"ekranda rakip yokken de neden bilinir: {hint[:300]}")
 
 
-# ---------------------------------------------------------------- 7) bayrak kapalı: eski yol aynı
-def eski_yol_ayni():
-    from core.mind import initiative as I, urges
-    from soul import jealousy_guard as J
-
-    with ortam("kapali", flag=False, affinity=0.6) as (mood, clock):
-        h0 = _hurt(mood)
-        check(J.note_preferred_other(0.9) == 0.0, "bayrak kapalı: note_preferred_other etkisiz")
-        _ekran(clock, "Claude", ai=("Claude",))
-        okunan = []
-        with patch.object(J, "front_rival", lambda: okunan.append(1) or "Claude"):
-            _hisset(_tercih(0.9))
-            I.note_callout_unanswered()
-            clock[0] += 120.0
-            I.note_callout_unanswered()
-        check(not okunan, f"bayrak kapalı: ön plan rakip okunmaz (denetçi M5): {len(okunan)}")
-        check(urges.level("kiskanclik") == 0.0 and not _causes(mood), "bayrak kapalı: yeni kaynaklar beslemez")
-        check(J.note_rivals(["Claude"]) == 0.0, "bayrak kapalı: note_rivals etkisiz")
-        h1 = _hurt(mood)
-        with patch.object(I, "allows_speech", lambda intent, ctx=None: (True, "test")), \
-                patch.object(J, "_emit", lambda payload: None):
-            ev = J.check(window_titles=["ChatGPT — Chrome"], now=clock[0])
-            check(isinstance(ev, dict) and ev.get("trigger") == "ai_window", f"eski 60 sn tarama yolu tetiklenir: {ev}")
-            check(abs(_hurt(mood) - (h1 + 0.16 * 0.6)) < 1e-6, f"apply_jealousy(0.6) aynen: {_hurt(mood):.4f}")
-            data = mood._load()
-            check(abs(float(data["jealousy_until"]) - (clock[0] + 300.0)) < 1e-6, "300 sn bekleme aynen")
-            check(J.check(window_titles=["ChatGPT — Chrome"], now=clock[0] + 5) is None, "bekleme: hemen tekrar yok")
-        check(h1 >= h0, "eski yol kırgınlığı yalnız tarama yolundan")
-        J.reset()
-        check(J.should_scan(clock[0]) is True and J.should_scan(clock[0] + 1) is False, "60 sn tarama koruması aynen")
-
-
 # ---------------------------------------------------------------- 8) iç dünya parametreleri
 def ic_dunya_parametreleri():
     import yaml
@@ -396,7 +357,7 @@ if __name__ == "__main__":
     import soul.jealousy_guard  # noqa: F401 — duygunun sahibi (abonelik modül yüklenince)
 
     for fn in (ic_dunya_parametreleri, pencere_gorunmesi_beslemez, baskasini_tercih_besler, guven_olcegi,
-               olasilikli_sayacsiz, yok_sayilma_rakipte, soz_istegi_nedeni, eski_yol_ayni):
+               olasilikli_sayacsiz, yok_sayilma_rakipte, soz_istegi_nedeni):
         fn()
         print(f"OK {fn.__name__}")
     print(f"ct1_jealousy_relation_test: {PASS} kontrol geçti")

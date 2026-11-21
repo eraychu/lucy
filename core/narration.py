@@ -4,15 +4,15 @@ Kök nedenler: canlı test 3b (model durdurma aracını çağırmadan "kestim" d
 42 sn'lik işti; uzun cümledeki "anlatmanı istemiyorum" durdurmadı).
 
 Bu modül anlatımı ANLAMAZ, yalnız durumunu tutar ve kesin uygular (ADR-043):
-- `active()` — tek doğru kaynak: anlatım kipi açık mı (bayrak açık: oturum ömürlü RAM kipi + Eray'ın ricası sürüyor;
-  bayrak kapalı ya da eski kalıntı: zamanlayıcıda bekleyen ya da çalışan "Video yorumu" işi).
+- `active()` — tek doğru kaynak: anlatım kipi açık mı (oturum ömürlü RAM kipi + Eray'ın ricası sürüyor; ya da eski
+  kalıntı: zamanlayıcıda bekleyen ya da çalışan "Video yorumu" işi).
 - `stop()` — garantili durdurma (kip + zamanlı işler + çalışan görevler + bekleyen anlatım dürtüsü); durdurmadan ÖNCE
   başlamış yorum sonradan biterse söylenmez (`stopped_after`). Durdurma isteğini Anlama çekirdeği anlar
   (`anlatim_kapat` / `sessizlik`) ve `soul/self_control.apply_change` buraya iletir — kelime kalıbı YOK.
 - `clear_leftovers()` — anlatım oturum ömürlü: açılışta önceki oturumdan kalan iş iptal (Dilim 0).
 - `prompt_line()` — bilinç bloğu için gerçek durum (Lucy açık anlatımı "kapattım" diyemesin).
 
-Bayrak `canlilik.v1` açık (ADR-044, Adım 3): "sürekli anlat" zamanlayıcı işi KURMAZ. `start()` kipi açar, Eray'ın
+ADR-044 (Adım 3): "sürekli anlat" zamanlayıcı işi KURMAZ. `start()` kipi açar, Eray'ın
 ricasını `rapport`'a yazar (`anlatim` `artir`, o etkinlik boyunca) ve anlatım dürtüsünü besler. Ekran Durumu sürümü
 değiştikçe (`screen.state`) ve yeni sahne görüldükçe (`scene.observed`) dürtü birikir; ateşlenince (initiative tick ya
 da sahne anı) söz VoiceGate'ten geçer. Sabit aralık yoktur. Rica biterse (Eray başka işe geçti) kip de biter.
@@ -26,7 +26,7 @@ from typing import Any
 from core.jarvis_log import swallowed as _swallowed
 
 TITLE = "Video yorumu"
-_STATE: dict[str, Any] = {"jarvis": None, "stopped_at": 0.0, "interval_sec": 0,
+_STATE: dict[str, Any] = {"jarvis": None, "stopped_at": 0.0,
                           "kip": "", "note": "", "started_at": 0.0, "origin": "", "anchor": "",
                           # Kip kuşağı: her başlatma/durdurmada artar; üretimi başka kuşakta başlamış söz söylenmez.
                           "gen": 0}
@@ -41,13 +41,6 @@ def bind(jarvis: Any) -> None:
 
 def _j():
     return _STATE.get("jarvis")
-
-
-def live() -> bool:
-    """Bayrak `canlilik.v1`: anlatım dürtü motoruyla mı yürür?"""
-    from core.mind import initiative
-
-    return initiative.canlilik_acik()
 
 
 def _log(msg: str) -> None:
@@ -108,13 +101,8 @@ def narrating() -> bool:
     return _kip() == "anlatim"
 
 
-def note_started(interval_sec: int) -> None:
-    _STATE["interval_sec"] = int(interval_sec)
-    _STATE["stopped_at"] = 0.0
-
-
 def start(narrate: bool, note: str = "", origin: str = "user") -> str:
-    """Bayrak açık: anlatım / birlikte izleme kipini aç (zamanlayıcı işi YOK). Araç sonucu metnini döndürür.
+    """Anlatım / birlikte izleme kipini aç (zamanlayıcı işi YOK). Araç sonucu metnini döndürür.
     `origin`: "user" YALNIZ Eray'ın turunda (Eray istedi → ricası `rapport`'a yazılır); "self" Lucy'nin kendi kararı
     (rica yazılmaz; kip başladığı etkinlik sürdükçe)."""
     origin = "user" if origin == "user" else "self"
@@ -145,7 +133,7 @@ def start(narrate: bool, note: str = "", origin: str = "user") -> str:
                        ayrinti=" ".join(str(note or "").split())[:160], current={"tur": sit.get("tur", ""), "medya": ""})
     with _LOCK:
         _STATE.update(kip=kip, note=" ".join(str(note or "").split())[:200], started_at=time.time(), stopped_at=0.0,
-                      interval_sec=0, origin=origin, anchor=anchor, gen=int(_STATE.get("gen") or 0) + 1)
+                      origin=origin, anchor=anchor, gen=int(_STATE.get("gen") or 0) + 1)
     if narrate:
         initiative.feed_event("anlatim", "anlatim_istegi",
                               reason="Eray sürekli anlatmamı istedi" if origin == "user" else "anlatmak istedim")
@@ -238,16 +226,13 @@ def prompt_line() -> str:
                 "durdurur; kapanmadan 'kapattım/sustum' deme.")
     if not _legacy_active():
         return ""
-    every = int(_STATE.get("interval_sec") or 0)
-    return (f"- Anlatım kipi AÇIK (her ~{every} sn'de bir kısa anlatım). Eray bırakmanı isterse sistem durdurur; "
-            "kapanmadan 'kapattım/sustum' deme." if every else
-            "- Anlatım kipi AÇIK. Kapanmadan 'kapattım/sustum' deme.")
+    return "- Anlatım kipi AÇIK. Kapanmadan 'kapattım/sustum' deme."
 
 
-# ---------------------------------------------------------------- bayrak açık: anlatım dürtüsü
+# ---------------------------------------------------------------- anlatım dürtüsü
 def _feed(scale: float, reason: str) -> None:
     """Anlatım kipi açıkken ekrandaki yeni durum anlatım dürtüsünü besler; kapalıyken (durdurulduysa) BESLEMEZ."""
-    if not live() or not narrating():
+    if not narrating():
         return
     from core.mind import initiative
 
@@ -262,15 +247,15 @@ def _on_screen_state(kind: str = "", version: int = 0, page_title: str = "", **_
 def on_scene(scene: str = "", diff: float = 0.0, spike: bool = False, screen_version=None, self_window: bool = False,
              **_p) -> bool:
     """Yeni sahne görüldü (`scene.observed`): ne kadar değiştiyse dürtü o kadar birikir; ateşlenirse anlatır."""
-    if self_window or not str(scene or "").strip() or not live() or not narrating():
+    if self_window or not str(scene or "").strip() or not narrating():
         return False
     _feed(min(1.0, max(float(diff or 0.0), 1.0 if spike else 0.0)), f"sahne: {str(scene)[:80]}")
     return _attempt(screen_version)
 
 
 def tick() -> bool:
-    """initiative tick'i (bayrak açık): anlatım kipi açıksa dürtü ateşlenirse anlatır."""
-    if not live() or not narrating():
+    """initiative tick'i: anlatım kipi açıksa dürtü ateşlenirse anlatır."""
+    if not narrating():
         return False
     return _attempt(None)
 

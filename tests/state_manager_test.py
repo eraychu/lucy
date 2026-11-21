@@ -7,7 +7,6 @@ from __future__ import annotations
 import json
 import sys
 import tempfile
-import time
 from datetime import datetime
 from pathlib import Path
 
@@ -87,8 +86,6 @@ def main() -> int:
 
         sm.mark_veto("test", 0.9)
         check("veto: used", sm.get()["veto"]["used"] is True)
-        sm.reset_veto()
-        check("veto: reset", sm.get()["veto"]["used"] is False)
     finally:
         sm.STATE_PATH = old_path
         sm._STATE = old_state

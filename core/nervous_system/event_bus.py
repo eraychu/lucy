@@ -22,7 +22,6 @@ from typing import Callable
 
 # ---- Konular (topic) — tek liste. Yeni olay = buraya bir satır. ----
 USER_ACTIVITY = "user.activity"            # kullanıcı yazdı/konuştu {text}
-CHAT_ACTIVE = "chat.active"                # sohbet kilidi {hold_sec}
 LUCY_SPOKE = "lucy.spoke"                  # Lucy bir cümle söyledi {text, source}
 SCREEN_CHANGED = "screen.changed"          # ekran/aktif pencere değişti {event}
 SCENE_OBSERVED = "scene.observed"          # görsel sahne açıklaması {scene, prev, diff, media, heard, spike, self_window}
@@ -57,7 +56,7 @@ DONUS_RAPORU = "donus.raporu"
 # {v, durum: basladi|bitti|beklemede|suruyor, gorev, is_id, will_id, hedef, sonuc, varlik}
 OZERK_IS = "ozerk.is"
 
-TOPICS = frozenset({USER_ACTIVITY, CHAT_ACTIVE, LUCY_SPOKE, SCREEN_CHANGED,
+TOPICS = frozenset({USER_ACTIVITY, LUCY_SPOKE, SCREEN_CHANGED,
                     SCENE_OBSERVED, HEARTBEAT_TICK, AUTONOMOUS_IMPULSE, USER_GAZE,
                     AUDIO_SPIKE, BOND_CHANGED, RECONCILIATION, AFFECTION_PULSE,
                     POSTURE_CHANGED, PHYSICAL_CONTACT, ACTIVITY_CHANGED,

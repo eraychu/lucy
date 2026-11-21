@@ -781,33 +781,13 @@ class ToolExecutorMixin:
                     return "Eray şu an ekran yorumlarını kapattı. Önce 'yorum yapabilirsin' demeli."
             except Exception:
                 _swallowed()
-            from tools.video import build_commentary_payload
             from core import narration
+            from core.turn import lane as _lane
             narrate = str(arguments.get("mode") or "").lower().startswith("anlat")
-            if narration.live():   # canlilik.v1: zamanlayıcı işi yok; anlatım dürtüsü + Eray'ın ricası (ADR-044)
-                from core.turn import lane as _lane
-                # Eray'ın isteği yalnız onun turunda (arka plan görevi / zamanlayıcı Lucy'nin kendi kararıdır).
-                return narration.start(narrate=narrate, note=str(arguments.get("note") or ""),
-                                       origin="user" if _lane.in_user_turn() else "self")
-            # Canlı test 3b: "devamlı/durmadan anlat" ~40 sn'de bir oluyordu; anlatım ~20 sn'de bir.
-            interval = float(arguments.get("interval_minutes") or (0.35 if narrate else 3.5))
-            interval = max(0.3 if narrate else 1.0, min(30.0, interval))
-            delay = 3.0 if narrate else 60.0   # anlatım istendiğinde hemen başlar
-            self.scheduler.cancel_matching("Video yorumu")  # eski yorum işi varsa çiftlenmesin
-            jid = self.scheduler.add_job(
-                title="Video yorumu",
-                delay_seconds=delay,
-                kind="task",
-                payload=build_commentary_payload(str(arguments.get("note") or ""), narrate=narrate),
-                interval_sec=int(interval * 60),
-                provenance=_provenance.handoff(),
-            )
-            narration.note_started(int(interval * 60))
-            # Gerçek zamanları söyle (eskiden anlatımda bile "ilk yorum ~1 dk sonra" yazıyordu → Lucy yanlış söyledi).
-            first = "birkaç saniye içinde" if delay < 10 else "yaklaşık 1 dk sonra"
-            return (f"{'Sürekli anlatım' if narrate else 'Birlikte izleme yorumları'} başladı -> ID: {jid}. İlk "
-                    f"{'anlatım' if narrate else 'yorum'} {first}, ardından her ~{int(interval * 60)} sn'de bir. "
-                    "Eray 'anlatma/bırak/yeter' derse sistem kendisi durdurur.")
+            # Zamanlayıcı işi yok; anlatım dürtüsü + Eray'ın ricası (ADR-044).
+            # Eray'ın isteği yalnız onun turunda (arka plan görevi / zamanlayıcı Lucy'nin kendi kararıdır).
+            return narration.start(narrate=narrate, note=str(arguments.get("note") or ""),
+                                   origin="user" if _lane.in_user_turn() else "self")
         if name == "stop_video_commentary":
             from core import narration
             r = narration.stop("araç")
