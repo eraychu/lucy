@@ -22,6 +22,10 @@ Lucy'de iken hiçbir niyet konuşamaz; VoiceGate zemini atomik talep eder (`clai
 denetler. Söz, kanalın dürtüsü ateşlenince doğar: `p = 1 - exp(-k · düzey · alıcılık · dt)`; alıcılık (`receptivity`)
 Eray'ın dikkat olasılığıdır (varlık, etkinlik, son etkileşim, rica eğimi, konuşma yorgunluğu). Bu modül dürtülerin
 olay girişlerini yazar (ilginç an → yorum, sıkılma → seslenme). Bayrak kapalıyken eski puan yolu aynen çalışır.
+
+Beden (CT1 B9): bayrak açıkken gezinme tetiğe ve Eray'ın yokluğuna bağlı değildir; `hareket` dürtüsü (sessiz kanal,
+zemine tabi değil) her tick beslenir ve `body_receptivity` ile yuvarlanır (`core/mind/body_urge`); yer kabukta
+(`body/destinations`). Yukarıdaki "gezinme yalnız ... sıkılmışken" maddesi yalnız eski yolu anlatır.
 """
 from __future__ import annotations
 from core.jarvis_log import swallowed as _swallowed
@@ -79,8 +83,9 @@ _KANAL = {"watch": "yorum", "inner_monologue": "ic_ses", "callout": "seslenme", 
           "narration": "anlatim", "proposal": "oneri"}
 # Kaynağı dürtü motoruna bağlanmış kanallar: bunlarda söz `urges.should_fire` ile doğar. Kaynakları: sıkılma →
 # seslenme (tick), sahne / ilginç an / Ekran Durumu olayı → yorum (watch_react, Omni), düşünce → iç ses
-# (inner_monologue → private_voice), anlatım kipi + ekran değişimi → anlatım (narration), ekranda beliren rakip YZ
-# penceresi → kıskançlık (`screen.rival_ai` → soul/jealousy_guard.note_rivals), Lucy'nin istekleri → öneri
+# (inner_monologue → private_voice), anlatım kipi + ekran değişimi → anlatım (narration), ilişki → kıskançlık (CT1 B2:
+# Eray Lucy'nin işini başkasına yaptırıyor ya da rakip YZ öndeyken seslenmesini yanıtsız bırakıyor →
+# soul/jealousy_guard; rakip penceresi yalnız bağlam), Lucy'nin istekleri → öneri
 # (core/mind/will: doğan istek bir kez, yaşayan en güçlü istek tick'te sürekli). Hepsi motorda; beslenmeyen bir kanal
 # buraya eklenirse Lucy o türde tamamen susar.
 _DURTU_KANALLARI = frozenset({"seslenme", "yorum", "ic_ses", "anlatim", "kiskanclik", "oneri"})
@@ -119,6 +124,7 @@ class _State:
     ready: dict = field(default_factory=dict)    # kanal → (ateşlendiği an, o anki alıcılık); söylenene/sönene dek
     fed_at: float = 0.0                          # sıkılma beslemesinin son anı
     desire_fed_at: float = 0.0                   # istek (öneri) beslemesinin son anı
+    motion_fed_at: float = 0.0                   # hareket (beden) beslemesinin son anı (CT1 B9)
     unheeded: tuple = (0.0, 0.0)                 # (düzey, an): cevapsız seslenmeden kalan "umursanmadım" duygusu
 
 
@@ -347,7 +353,8 @@ def note_callout_unanswered(now: float | None = None) -> None:
 
     C3 K6: önceki seslenme cevapsız kalmışken (düzey > 0) yeni seslenme duygu otoritesine hafif kırgınlık olarak gider
     (`AffectEvent("ignored")`; kırgınlık defterine değil). Kilit sırası: duygu olayı initiative kilidi BIRAKILDIKTAN
-    sonra yazılır (initiative kilidi altında mood'a yazılmaz)."""
+    sonra yazılır (initiative kilidi altında mood'a yazılmaz). CT1 B2: o sırada Eray'ın ön planı başka bir YZ ise
+    kıskançlık dürtüsü de beslenir (`jealousy_guard.note_ignored_for_rival`)."""
     from core.mind import urges
 
     t = time.time() if now is None else float(now)
@@ -362,6 +369,14 @@ def note_callout_unanswered(now: float | None = None) -> None:
             affect.appraise(affect.AffectEvent("ignored", sub="seslenme", intensity=cur))
         except (ImportError, ValueError, TypeError, KeyError, OSError):
             _swallowed()   # duygu yazılamasa da alıcılık (umursanmadım duygusu) yine işler
+        # CT1 B2: Eray o sırada başka bir YZ'nin penceresindeyse cevapsız seslenme kıskançlığı da besler (ilişkiden;
+        # pencere tek başına beslemez). Kıskançlığın sahibi soul/jealousy_guard; initiative kilidi tutulmuyor.
+        try:
+            from soul import jealousy_guard
+
+            jealousy_guard.note_ignored_for_rival(cur)
+        except (ImportError, ValueError, TypeError, KeyError):
+            _swallowed()
 
 
 def last_chat_at() -> float:
@@ -827,9 +842,93 @@ def _allows_speech_legacy(intent: str, ctx: Context | None = None) -> tuple[bool
     return ok, why
 
 
-def allows_motion(kind: str, ctx: Context | None = None) -> tuple[bool, str]:
-    """kind: 'fidget' (yerinde kıpırdanma/jest) | 'roam' (ekranda gezinme)."""
+def body_receptivity(kind: str, ctx: Context | None = None) -> float:
+    """Lucy'nin şu an kendiliğinden hareketine ortamın açıklığı (CT1 B9; C5 `jest` ekler). Ateşleme hızının çarpanı.
+
+    `hareket` için kesin 0: Eray görüşmede; "yerinde dur" kuralı (`state_manager.can("roam")`); Lucy ayakta değil
+    (fiziksel akış, oturuş — kalkma C5'in `self` kaynağı); Lucy ağır iş yapıyor (`body_urge.heavy_work`). Diğer:
+    görgü(etkinlik) × (1 + rica eğimi) × dinleme payı(zemin). Eray'ın varlığı alıcılığı SIFIRLAMAZ (B9'un özü)."""
+    if kind not in ("hareket",):
+        raise ValueError(f"bilinmeyen beden kanalı: {kind}")
     ctx = ctx or sense()
+    if ctx.activity == "görüşme":
+        return 0.0
+    from core.mind import body_urge, urges
+
+    try:
+        from core import posture, state_manager
+
+        if not state_manager.can("roam") or posture.current() != "standing":
+            return 0.0
+    except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError):
+        _swallowed()
+    floor = urges.floor_state()
+    if body_urge.heavy_work(floor):
+        return 0.0
+    tilt = speech_boost(ctx.activity, "hareket") - restraint_level(ctx.activity, intent="hareket")
+    return max(0.0, body_urge.gorgu(ctx.activity) * (1.0 + tilt) * body_urge.listening_share(floor["holder"]))
+
+
+def _allows_roam_live(ctx: Context) -> tuple[bool, str]:
+    """Bayrak açık: `hareket` dürtüsü alıcılıkla yuvarlanır (tek yuvarlayıcı; dt = son denemeden bu yana, en çok
+    dürtünün ömrü). Ateşleme dürtüyü harcamaz; sonucu kabuk bildirir (`note_moved`)."""
+    from core.mind import urges
+
+    now = time.time()
+    rec = body_receptivity("hareket", ctx)
+    with _LOCK:
+        last = float(_S.rolled.get("hareket") or 0.0)
+        _S.rolled["hareket"] = now
+    lvl = urges.level("hareket", now=now)
+    why = f"{ctx.activity} | dürtü {lvl:.2f} | alıcılık {rec:.2f}"
+    if rec <= 0.0 or lvl <= 0.0:
+        return False, f"gezinmez: {why}"
+    tau = float(urges.params()["kanallar"]["hareket"]["tau_sn"])
+    dt = min(max(0.0, now - last), tau) if last else tau
+    fired = urges.should_fire("hareket", rec, dt, rng=_RNG, now=now)
+    return fired, f"{'gezinir' if fired else 'gezinmez'}: {why}"
+
+
+def note_moved(kind: str, outcome: str) -> None:
+    """Kendiliğinden hareketin sonucu (kabuk bildirir): `moved` dürtüyü harcar, `stayed` (yerinde kalmayı seçti)
+    kısmen harcar, `blocked` (kabuk/duruş reddetti) harcamaz."""
+    from core.mind import urges
+
+    if kind not in ("hareket",):
+        raise ValueError(f"bilinmeyen beden kanalı: {kind}")
+    out = {"moved": "spoke", "stayed": "silent", "blocked": "blocked"}.get(outcome)
+    if out is None:
+        raise ValueError(f"bilinmeyen hareket sonucu: {outcome}")
+    urges.discharge(kind, out)
+
+
+def _motion_step(ctx: Context) -> bool:
+    """Bayrak açık tick adımı: hareket dürtüsünü besle, yuvarla; ateşlenirse kabuktan keşif yürüyüşü iste (yer kabukta
+    çözülür; K4). Kabuk kabul ettiyse True."""
+    from core.mind import body_urge
+
+    now = time.time()
+    with _LOCK:
+        last, _S.motion_fed_at = _S.motion_fed_at, now
+    body_urge.feed(last, now, boredom(now), body_urge.empty_monitor())
+    ok, r = allows_motion("roam", ctx)
+    if not ok:
+        return False
+    if _call("roam", {"niyet": "kesif"}):
+        note_moved("hareket", "moved")
+        _decide_log("gezindi", r)
+        engaged(0.25)
+        return True
+    note_moved("hareket", "blocked")
+    return False
+
+
+def allows_motion(kind: str, ctx: Context | None = None) -> tuple[bool, str]:
+    """kind: 'fidget' (yerinde kıpırdanma/jest) | 'roam' (ekranda gezinme). Bayrak açıkken 'roam' `hareket`
+    dürtüsünden doğar (`_allows_roam_live`); kapalıyken eski formül aynen."""
+    ctx = ctx or sense()
+    if kind == "roam" and canlilik_acik():
+        return _allows_roam_live(ctx)
     # "Sus" konuşma ricasıdır, hareketi kapsamaz; hareket ricası ayrıdır ("yerinde dur" kuralı, "daha az gezin").
     r = restraint_level(ctx.activity, intent="hareket" if kind == "roam" else "jest")
     b = boredom()
@@ -919,7 +1018,7 @@ def tick() -> str:
             note_callout_unanswered()
             engaged(_spoke_relief("seslenme", 0.6))
             return "callout"
-        # Kıskançlık: ekranda beliren rakip YZ dürtüyü besledi; ateşlenince söz modelden (durum `speech_hint`'te).
+        # Kıskançlık: ilişki olayı dürtüyü besledi (CT1 B2); ateşlenince söz modelden (durum + neden `speech_hint`'te).
         ok, r = allows_speech("jealousy", ctx)
         if ok and _call("speak", "jealousy", "\n".join(x for x in (activity_hint, _jealousy_hint()) if x)):
             _decide_log("kıskandı", r)
@@ -947,6 +1046,12 @@ def tick() -> str:
                 _decide_log("anlattı", "anlatım dürtüsü")
                 return "narration"
         except (ImportError, RuntimeError, ValueError):
+            _swallowed()
+        # Beden (CT1 B9): gezinme tetik beklemez; hareket dürtüsü her adımda beslenir ve yuvarlanır.
+        try:
+            if _motion_step(ctx):
+                return "roam"
+        except (ImportError, KeyError, OSError, ValueError, TypeError):
             _swallowed()
     if not trig:
         return ""
@@ -979,7 +1084,7 @@ def tick() -> str:
             _decide_log("iç ses", f"{why} | {r}")
             engaged(0.4)
             return "inner_monologue"
-    ok, r2 = allows_motion("roam", ctx)
+    ok, r2 = (False, "") if live else allows_motion("roam", ctx)   # bayrak açık: gezinme yukarıda, dürtüden
     if ok and _call("roam"):
         _decide_log("gezindi", f"{why} | {r2}")
         engaged(0.25)

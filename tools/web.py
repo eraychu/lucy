@@ -1,5 +1,6 @@
 import re
 from core.jarvis_log import swallowed as _swallowed
+import threading
 import warnings
 from typing import Optional
 import httpx
@@ -146,6 +147,36 @@ def _fetch_live_weather(query: str) -> Optional[str]:
         return None
 
 
+# CT1 B8 (kayıt: tek fiyat araştırması 18 arama, 166k token): aynı kaynakları getiren arama YENİ BİLGİ taşımaz. Sayaç
+# değil (ADR-044, sayı sınırı yok): yalnız yenilik kanıtı — model "aramayı tekrarla"yı değil "oku ya da yaz"ı seçsin.
+# Kapsam: tur/görev kutusu (`core.turn.provenance.scope_memo`: kullanıcı turu, paralel havuz, iç düzeltme turu, arka plan
+# görevi — görevler arasında paylaşılmaz). Hiçbir kapsam yoksa önek eklenmez (yanlış "elindekiyle yaz" denmez).
+NO_NEW_INFO = ("YENİ BİLGİ YOK: bu arama öncekilerle aynı kaynakları getirdi. Aramayı tekrarlama; bir kaynağı oku ya "
+               "da elindekiyle cevabı yaz.\n")
+_seen_lock = threading.Lock()
+
+
+def _scope_seen():
+    """Bu tur/görevin görülen-kaynak kümesi ya da None (kapsam yok)."""
+    try:
+        from core.turn import provenance
+    except ImportError:
+        return None
+    return provenance.scope_memo("web_seen_urls", set)
+
+
+def _note_sources(urls: list) -> bool:
+    """Kaynakları bu kapsamda görüldü say; hepsi bu tur/görevde zaten dönmüşse True (yeni bilgi yok)."""
+    urls = [u for u in urls if u]
+    seen = _scope_seen()
+    if not urls or seen is None:
+        return False
+    with _seen_lock:
+        stale = all(u in seen for u in urls)
+        seen.update(urls)
+        return stale
+
+
 def search_web_live(query: str, max_results: int = 4) -> str:
     clean_query = _clean_query(query) or query.strip()
     output_lines = []
@@ -159,8 +190,8 @@ def search_web_live(query: str, max_results: int = 4) -> str:
         output_lines.append(weather_data)
         return "\n\n".join(output_lines)
 
+    results = []
     try:
-        results = []
         with DDGS(timeout=8) as ddgs:
             results = list(ddgs.text(clean_query, region="tr-tr", max_results=max_results))
             if not results:
@@ -181,4 +212,8 @@ def search_web_live(query: str, max_results: int = 4) -> str:
     if not output_lines:
         return "İnternet aramasında sonuç bulunamadı."
 
-    return "\n\n".join(output_lines)
+    text = "\n\n".join(output_lines)
+    stale = bool(results) and _note_sources([str(item.get("href", "")).strip() for item in results])
+    if stale and not fx_data:   # canlı kur satırı her seferinde yenidir → önek yok
+        return NO_NEW_INFO + text   # sınıflandırma `ok` kalır (bilgi verilir; yalnız yenilik yok kanıtı)
+    return text

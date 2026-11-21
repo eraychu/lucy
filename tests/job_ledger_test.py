@@ -1744,6 +1744,13 @@ def r13_2_parallel_batch_approvals_one_at_a_time():
         _fresh()
         j, log = _r12_jarvis(M)
         _scripted(M, j, _ToolMsg(list(_BATCH_AB)))
+        exe = j._execute_tool
+
+        def late_read(name, args, **kw):   # okuma iş parçacığı geç başlasa da (zamanlama) yazmalar onaysız geçmez
+            if name == "web_search":
+                time.sleep(0.2)
+            return exe(name, args, **kw)
+        j._execute_tool = late_read
         lock, open_now, max_open, asked, got = threading.Lock(), set(), [0], [], {}
 
         def track(base):

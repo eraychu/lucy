@@ -8,31 +8,56 @@ import json
 import time
 
 from core import tool_result as _tool_result
-from core.jarvis_log import swallowed as _swallowed
+from core.agents import action_scope as _action_scope
+from core.jarvis_log import get_logger, swallowed as _swallowed
 from core.brain_context import _now_context
 from core.brain_policy import MAX_AGENT_ROUNDS, MAX_TOOL_CALLS
 from core.brain_prompts import BASE_SYSTEM_PROMPT, TOOL_SYSTEM_ADDON
 from core.brain_util import _clean_dsml_leak
 from core.turn import provenance as _provenance, tool_guard as _tool_guard
+from core.turn import activity_label
 from memory.database import save_message
 
-
-# Critic yalnız YAN ETKİLİ (eylem) araçlarda çalışır. Okuma/görme turlarında
-# (see_screen, watch_context, read_file, web_search...) critic hem 2-3 sn gecikme
-# hem de "araç çağrılmadı" gibi yanlış redler üretiyordu (ölçülen red oranı %39).
-_CRITIC_TOOL_HINTS = ("write", "edit", "delete", "remove", "send", "payment", "install", "powershell")
-_CRITIC_TOOLS = {
-    "schedule_job", "cancel_scheduled_job", "start_background_task", "run_multistep_plan",
-    "browser_click", "browser_type", "press", "type", "click", "drag", "tap",
-}
+_log = get_logger("critic")
 
 
 def _is_action_tool(name: str) -> bool:
-    """Araç yan etki yaratıyor mu? (critic yalnız bunlarda çalışsın)"""
-    n = str(name or "").strip().lower()
-    if not n:
+    """Araç yan etki yaratıyor mu? (critic yalnız bunlarda çalışsın) — liste tek kaynakta: `core.agents.action_scope`
+    (CT1 B7; uzlaşma da aynı listeyi kullanır)."""
+    return _action_scope.is_action_tool(name)
+
+
+def _critic_needless(tid: str, anlam_box=None, used=()) -> bool:
+    """CT1 B8 (vizyon §19A: kalite kısılmaz, israf kesilir): turun her yan etkili aracı kendi sonucunu doğruladıysa
+    ("(doğrulandı)"), beynin çağırdığı her yan etkili araç bu kanıtta varsa, Anlama'nın hedefleri doğrulanmış eylem
+    sayısını aşmıyorsa ve gözlemci bu görev için anomali görmediyse denetçi turu israftır → True (atla; ölçüye
+    `critic_skipped` + log). Anlam yoksa ya da kanıt okunamazsa False (denetçi bugünkü gibi çalışır)."""
+    if not tid:
         return False
-    return n in _CRITIC_TOOLS or any(h in n for h in _CRITIC_TOOL_HINTS)
+    try:
+        from core import agent_events
+        from core.agents import critic, observer
+
+        anlam = anlam_box.get("anlam") if anlam_box is not None and anlam_box["ev"].is_set() else None
+        goals = len(getattr(anlam, "hedefler", None) or ()) if anlam is not None else 0
+        tools = agent_events.recent(200, task_id=tid, kind="tool_finished")   # tur boyu kanıt (mühendislik tavanı)
+        if not critic.verified_turn(tools, observer.summary(tid), goals=goals, used=used):
+            return False
+    except (ImportError, AttributeError, TypeError, ValueError, KeyError, RuntimeError):
+        _swallowed()
+        return False
+    _log.info("[DENETİM] atlandı: doğrulanmış araç sonuçları")
+    try:
+        from core import metrics as _metrics
+        _metrics.add_stage("critic_skipped", 0)
+    except (ImportError, AttributeError, TypeError, ValueError, OSError):
+        _swallowed()
+    try:   # kabul edilen görevdeki gibi: geri alma yedekleri temizlenir (disk şişmesin)
+        from memory import agent_journal
+        agent_journal.cleanup(tid)
+    except (ImportError, AttributeError, TypeError, ValueError, OSError):
+        _swallowed()
+    return True
 
 
 class AgentLoopMixin:
@@ -61,6 +86,7 @@ class AgentLoopMixin:
         spent_tokens = 0
 
         llm_view = None
+        tools, reconciled = [], False
 
         def _stop():   # tur 9 R9-4: "dur" denetim/düzeltme sırasında geldi → yeni denetim, düzeltme, geri alma yok
             return bool(cancel_event and cancel_event.is_set())
@@ -80,6 +106,11 @@ class AgentLoopMixin:
             agent_events.emit("critic_started", task_id=tid, attempt=attempts + 1)
             _t_crit = time.monotonic()
             verdict = critic.evaluate(goal=goal, answer=answer, observation=obs, tool_log=tools)
+            # CT1 B7: gözlemci "kanıtsız" derken denetçi kabul edemez — her denetimde (kanıt her turda taze okunur;
+            # ret yalnız son eylemin gerçek kanıt eksiğinde; döngüyü `should_retry` sınırı keser).
+            _raw_verdict = verdict
+            verdict = critic.reconcile(verdict, llm_view, tools)
+            reconciled = verdict is not _raw_verdict
             try:
                 from core import metrics as _metrics
                 _metrics.add_stage("critic", time.monotonic() - _t_crit)
@@ -134,10 +165,12 @@ class AgentLoopMixin:
         restored = 0
         rejected = verdict is not None and not verdict.accepted and not verdict.skipped
         if rejected or observer_abort:
-            # Denetim reddetti (veya Observer AI "dur" dedi): değiştirilen dosyaları geri al.
+            # Denetim reddetti (veya Observer AI "dur" dedi): değiştirilen dosyaları geri al. CT1 B7: yalnız uzlaşmadan
+            # doğan redde son eylem `ok` ise geri alma yok (iş yapılmış; yalnız kurtarma denendi).
+            keep = reconciled and not observer_abort and critic.action_ok(critic.last_action(tools))
             try:
                 from memory import agent_journal
-                if agent_journal.touched(tid):
+                if not keep and agent_journal.touched(tid):
                     restored = agent_journal.rollback(tid)
                     agent_events.emit("recovery_rollback", task_id=tid, files=restored)
             except Exception:
@@ -255,7 +288,7 @@ class AgentLoopMixin:
                     args = json.loads(tc.function.arguments or "{}")
                     if not isinstance(args, dict):
                         args = {}
-                    _set_status(f"{tname} çalışıyor")
+                    _set_status(activity_label.label(tname))   # insan dili; araç adı sızmaz (CT1 B1)
                     tool_call_count += 1
                     used_tool_names.append(tname)
                     res_text = self._execute_tool(

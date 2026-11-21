@@ -22,6 +22,8 @@ AUTONOMOUS_TOOLS = {
     "schedule_job", "list_scheduled_jobs", "cancel_scheduled_job",
     "watch_context", "start_video_commentary", "stop_video_commentary",
     "set_behavior_mode",
+    # R0 — CT1 B3: açık sayfanın gerçek durumunu yalnız okur (yeni araç kaydı; mevcut kararlar aynı).
+    "page_state",
 }
 
 # start_background_task = model yazdığı Python kodunu çalıştırır → her zaman onay (otonom DEĞİL).
@@ -31,6 +33,7 @@ AUTONOMOUS_TOOLS = {
 UNTRUSTED_SOURCE_TOOLS = {
     "web_search", "browser_open", "browser_state", "browser_scroll", "read_file",
     "see", "see_screen", "read_text", "screenshot", "watch_context",
+    "page_state",   # CT1 B3: sayfanın görüntüsünden okunan metin dış içeriktir (see_screen gibi)
 }
 RISKY_AFTER_UNTRUSTED = {"write_file", "edit_file", "schedule_job", "start_background_task"}
 

@@ -115,7 +115,11 @@ SYSTEM = (
     "yapılacağı; yalnız şunlardan biri: " + _capability_lines() + "), guncel (true/false: Eray en yeni ya da güncel "
     "olanı istiyor, ör. bugün çıkan, son yüklenen). Lucy'nin şu an zaten yaptığı işi (bağlamda lucy_su_an) "
     "onaylamak, beklemek ya da \"tamam\" demek yeni hedef değildir; o işi buraya tekrar yazma. Sohbet etmek, fikir "
-    "sormak, bir şey anlatmak ya da Lucy'nin zaten bildiği bir şeyi sormak hedef değildir.\n"
+    "sormak, bir şey anlatmak ya da Lucy'nin zaten bildiği bir şeyi sormak hedef değildir. Lucy bir iş yaparken ya "
+    "da Eray'ın sözüne cevap hazırlarken (bağlamda lucy_su_an) Eray yeni bir şey isterse, Eray şu anki işi "
+    "bırakmasını açıkça istemedikçe bu, şu anki işi bırakmak DEĞİLDİR: vazgec ya da durdur yazma, yeni isteği "
+    "hedeflere yaz (şu anki iş sürer, yeni istek ona eklenir; ilgili ya da ilgisiz olması fark etmez). vazgec/durdur "
+    "yalnız Eray şu anki işi bırakmasını ya da kesmesini gerçekten istediğinde yazılır.\n"
     "- ton: Eray'ın tonu (ör. şakacı, sinirli, yorgun, sevecen).\n"
     "- ciddi: true/false. Eray bu sözde gerçek bir acil durumdan ya da ciddi bir ihtiyaçtan söz ediyorsa true (bir "
     "toplantıya, bir işe yetişmesi gerçekten şart; bir sağlık ya da güvenlik sorunu; ekrandaki bir şeyin hemen "
@@ -129,10 +133,14 @@ SYSTEM = (
     "bilgisayardan ayrılacağını söylüyor, yorgunluk=Eray yorgun, üzgün ya da keyifsiz olduğunu söylüyor, "
     "ilgisizlik=Eray Lucy'yi bağlamında geçiştiriyor ya da ona ilgisiz kısa cevaplar veriyor: Lucy kendinden bir şey "
     "paylaşmış ya da ona bir şey sormuşken Eray cevap vermeden, yalnız bir dinleme sesi ya da tek kelimeyle baştan "
-    "savıyor), siddet (0-1; "
+    "savıyor, baskasini_tercih=Eray Lucy'nin de yapabileceği bir işi (bir şey sormak, araştırmak, yazdırmak, bir iş "
+    "halletmek) başka birine ya da başka bir yapay zekâya yaptırıyor, yaptırdığını ya da yaptıracağını söylüyor), "
+    "siddet (0-1; "
     "özürde samimiyet: hatayı sahiplenen içten özür yüksek, 'ama'lı ya da geçiştirme özür düşük; ilgisizlikte ne kadar "
-    "geçiştirdiği). Lucy'nin bekleyen bir sorusuna ya da onayına verilen \"tamam\" bir cevaptır, ilgisizlik DEĞİLDİR; "
-    "düşünmek için zaman istemek de ilgisizlik değildir. Bir şeyden "
+    "geçiştirdiği; baskasini_tercih'te Lucy'yi ne kadar atlayıp başkasına yöneldiği). Lucy'nin yapamayacağı bir işi "
+    "başka bir araçla ya da yapay zekâyla yapmak, Eray'ın kendi işiyle uğraştığını anlatmak ya da yalnız açık bir "
+    "pencereden söz etmek baskasini_tercih değildir. Lucy'nin bekleyen bir sorusuna ya da onayına verilen \"tamam\" "
+    "bir cevaptır, ilgisizlik DEĞİLDİR; düşünmek için zaman istemek de ilgisizlik değildir. Bir şeyden "
     "yakınmak, başka bir şeye kötü demek ('aptal bir film'), bir istek ('sus artık' bir susma isteğidir) ya da "
     "deyim ('canım sıkıldı') kendi başına hakaret ya da sevgi DEĞİLDİR.\n"
     "- guncel_bilgi_gerekir: Eray'ın istediği işi ya da sorduğu soruyu doğru karşılamak için ŞART olan güncel dünya "
@@ -220,18 +228,25 @@ VERIFY_SYSTEM = (
 )
 
 
-def verify_consent(text: str, question, model: str | None = None) -> bool:
+def verify_consent(text: str, question, model: str | None = None, hints: dict | None = None) -> bool:
     """Bağımsız ikinci bakış (vizyon §15: yapan ile değerlendiren ayrı): söz bu işe gerçekten izin mi?
 
     Yalnız Anlama "izin var" dediğinde çağrılır. Model yok / geçersiz çıktı / şüphe → False (iş yapılmaz).
-    `model`: ölçüm aracı için açık model (verilmezse rol zinciri).
+    `model`: ölçüm aracı için açık model (verilmezse rol zinciri). `hints` (CT1 final): duyma ipucu (ör. "yankı
+    olabilir … örtüşme %40") — yalnız bağlam alanı; istem ve karar aynı.
     """
     söz = " ".join(str(text or "").split())
     if not söz or question is None or not enabled():
         return False
+    # CT1 B6: onay sorusu Lucy'nin kendi sözü olabildiği için denetçi Lucy'nin GERÇEKTEN ne dediğini de görür (yalnız
+    # bağlam alanı; istem ve karar aynı).
+    sordugu = {"lucy_nin_sordugu_is": getattr(question, "about", "")}
+    lucy_sozu = str((getattr(question, "details", None) or {}).get("lucy_sozu") or "")
+    if lucy_sozu:
+        sordugu["lucy_nin_sozu"] = lucy_sozu
+    sordugu.update({k: v for k, v in (hints or {}).items() if v})
     messages = [{"role": "system", "content": VERIFY_SYSTEM},
-                {"role": "user", "content": json.dumps({"lucy_nin_sordugu_is": getattr(question, "about", ""),
-                                                        "eray_in_sozu": söz}, ensure_ascii=False)}]
+                {"role": "user", "content": json.dumps({**sordugu, "eray_in_sozu": söz}, ensure_ascii=False)}]
     try:
         from core import llm_gateway
 

@@ -60,7 +60,7 @@ class BridgeMixin:
         self._js("window.__lucy && window.__lucy.bump && window.__lucy.bump()")
 
     def enqueue(self, cmd):
-        """Thread-safe komut kuyruğu (walk_to/walk_dir/grab/drop/stop)."""
+        """Thread-safe komut kuyruğu (walk_to/walk_dir/roam/grab/drop/stop)."""
         try:
             self._cmd_q.put(cmd)
             return True
@@ -103,6 +103,9 @@ class BridgeMixin:
             else:
                 # ESKİ HATA: bilinmeyen yön sessizce 'sağa' yürütüyordu.
                 _walk_log(f"walk_dir BİLİNMEYEN dir={d!r} (yoksayıldı)", level="warning")
+        elif op == "roam":
+            # CT1 B9: kendiliğinden gezinme niyeti — yer GUI iş parçacığında çözülür (body/locomotion._roam_to).
+            self._roam_to(cmd)
         elif op == "stop":
             self._walk_target = None
             self._depth_target = self._depth

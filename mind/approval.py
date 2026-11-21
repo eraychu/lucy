@@ -3,16 +3,22 @@
 Kök neden (canlı test 2026-11-19 20:42:59): Eray "Ne için lazım onay?" dedi; eski ayrıştırıcı "onay" kelimesini görüp
 ONAY saydı ve fare tıklama PowerShell'i gerçekten çalıştı ("onay vermiyorum" da onaydı). Yeni akış (`converse`):
 
-1. Lucy işi insan diliyle sorar (aracın adı + etkisi + hedefin adı; ham kod ve tam yol okunmaz).
+1. Lucy işi kendi kısa sözüyle sorar (CT1 B6: `question` → tek Lucy sesi; olaya yalnız işin insan dilindeki hali
+   girer — etki + bilinen klasörün adı + dosyanın türü; ham kod, tam yol, dosya içeriği okunmaz).
 2. Eray'ın cevabı Anlama çekirdeğinden geçer (bağlam: bu soru, son konuşma, kipler).
 3. İş yalnız KANITLA yapılır: Eray'ın sözünden tam bu işe izin veren kısmın alıntısı sözde gerçekten geçer; soru,
    değişiklik/koşul yok; güven yeterli (`Anlam.consent_for`).
 4. Soru → Lucy kendi sözüyle açıklar ve yeniden sorar. Değişiklik/koşul → iş yapılmaz; Eray'ın sözü ve anlamı araç
    sonucuna gider, model planı değiştirir. Anlaşılmayan / cevapsız → iş yapılmaz (kelime yedeği YOK).
+5. CT1 B6 (canlı test 1, 20:16:08 "Onaylıyorum. Bir de opera penceresini kapatır mısın?" → Opera hedefi düştü): cevabın
+   anlamında yeni hedef varsa (`hedefler`; onay da ret de olsa) Eray'ın sözü `extra` ile döner; döngü onu koşan turun ek
+   kutusuna koyar. Durdurma/vazgeçmede ek yok.
 """
 from __future__ import annotations
 
+import os
 import re
+import time
 
 from core.jarvis_log import swallowed as _swallowed
 
@@ -22,16 +28,24 @@ MAX_ROUNDS = 3   # kaçak döngü sınırı: soru-cevap doğal sürer ama sonsuz
 class ApprovalResult:
     """Onay sonucu: bool gibi davranır (eski kodla uyumlu) + `note` (Eray'ın sözü ve anlamı → araç sonucuna).
     `stop`: Eray cevabında görevi durdurdu/vazgeçti (döngü görevi keser). `changes`: cevabın anlaşılmış davranış
-    değişiklikleri (ör. "sus"; döngü uygular), `reply`: Eray'ın sözü."""
+    değişiklikleri (ör. "sus"; döngü uygular), `reply`: Eray'ın sözü. `extra` (CT1 B6): cevapta yeni hedef taşıyan
+    sözler (Anlama `hedefler`; sözün tamamı, kelimeyle ayrıştırılmaz) — döngü koşan turun ek kutusuna koyar.
+    `next_text` + `anlam` (yalnız `stop`): "Onu boşver, Opera'yı kapat" — görev durur, yeni hedefli söz SONRAKİ TUR olur
+    (ek değil; araya giren söz yoluyla aynı, ADR-049); anlamı taşınır, yeniden anlaşılıp değişiklikleri iki kez
+    uygulanmaz."""
 
-    __slots__ = ("approved", "note", "stop", "changes", "reply")
+    __slots__ = ("approved", "note", "stop", "changes", "reply", "extra", "next_text", "anlam")
 
-    def __init__(self, approved: bool, note: str = "", *, stop: bool = False, changes: tuple = (), reply: str = ""):
+    def __init__(self, approved: bool, note: str = "", *, stop: bool = False, changes: tuple = (), reply: str = "",
+                 extra: tuple = (), next_text: str = "", anlam=None):
         self.approved = bool(approved)
         self.note = str(note or "")
         self.stop = bool(stop)
         self.changes = tuple(changes or ())
         self.reply = str(reply or "")
+        self.extra = () if self.stop else tuple(str(x) for x in (extra or ()) if str(x or "").strip())
+        self.next_text = str(next_text or "") if self.stop else ""
+        self.anlam = anlam if self.next_text else None
 
     def __bool__(self) -> bool:
         return self.approved
@@ -58,18 +72,19 @@ _EFFECT = {
 
 # PowerShell komutunun İNSAN dilinde etkisi (canlı test 3b, 2026-11-19: soru ham komutu okuyordu —
 # "Hedef: $shell = New-Object -ComObject Shell.Application…" → Eray "saçma şeyler söyledi"). Ham komut terminalde kalır.
-# (desen, hedefli kalıp, hedefsiz kalıp) — ilk eşleşen kazanır.
+# (desen, hedefli kalıp, hedefsiz kalıp) — ilk eşleşen kazanır. Sıra AĞIRLIKTIR (CT1 B6 denetçi C1): yıkıcı/geri
+# alınamaz desenler önce gelir; birleşik komutta ("Namespace(10)… Remove-Item", "tıkla; Remove-Item") en ağır etki
+# söylenir. Tıklama/tuş, taşıma/kopyalama/oluşturma/ad değiştirmenin önünde (CT1 final: "# move cursor" yorumu fare
+# tıklamasını "taşıma" diye okutmasın). Salt-okur "Geri Dönüşüm Kutusu'na bakma" en sonda ve yalnız BETİMDİR: PowerShell
+# onay sorusu her zaman kesindir (`_needs_exact_question`).
 _PS_ACTIONS: list[tuple[re.Pattern, str, str]] = [
-    # Canlı test 2026-11-19: fare tıklaması "'[DllImport(...)…' programını başlatacağım" diye okunuyordu.
-    (re.compile(r"setcursorpos|mouse_event|sendinput|\.click\(\)", re.I),
-     "fareyle {t} tıklayacağım", "fareyle ekranda bir yere tıklayacağım"),
-    (re.compile(r"sendkeys|keybd_event", re.I), "klavyeden tuşlara basacağım", "klavyeden tuşlara basacağım"),
-    (re.compile(r"namespace\(\s*10\s*\).*(movehere|invokeverb|undelete|restore)|restore-recyclebin", re.I | re.S),
-     "Geri Dönüşüm Kutusu'ndaki '{t}' öğesini geri getireceğim", "Geri Dönüşüm Kutusu'ndan bir öğeyi geri getireceğim"),
-    (re.compile(r"namespace\(\s*10\s*\)|recycle", re.I),
-     "Geri Dönüşüm Kutusu'na bakacağım", "Geri Dönüşüm Kutusu'na bakacağım"),
-    (re.compile(r"remove-item|\b(rm|del|erase|rmdir|rd)\b|clear-recyclebin", re.I),
+    (re.compile(r"remove-item|\b(rm|del|erase|rmdir|rd)\b|clear-recyclebin|\[(system\.)?io\.(file|directory)\]::delete",
+                re.I),
      "'{t}' öğesini KALICI olarak sileceğim; geri alınamaz", "bir şeyi KALICI olarak sileceğim; geri alınamaz"),
+    # Kabuk fiili "delete" (Geri Dönüşüm Kutusu öğesini kalıcı siler): geri getirme deseninin önünde; hedefsiz (komuttaki
+    # ilk tırnaklı değer fiilin kendisidir, öğenin adı değil).
+    (re.compile(r"invokeverb\(\s*[\"']delete", re.I),
+     "bir şeyi KALICI olarak sileceğim; geri alınamaz", "bir şeyi KALICI olarak sileceğim; geri alınamaz"),
     (re.compile(r"stop-process|taskkill", re.I), "'{t}' programını zorla kapatacağım; kaydedilmemiş iş kaybolabilir",
      "bir programı zorla kapatacağım; kaydedilmemiş iş kaybolabilir"),
     (re.compile(r"restart-computer|stop-computer|shutdown", re.I), "bilgisayarı kapatacağım ya da yeniden başlatacağım",
@@ -82,6 +97,12 @@ _PS_ACTIONS: list[tuple[re.Pattern, str, str]] = [
      "bir sistem ayarını değiştireceğim ('{t}')", "bir sistem ayarını değiştireceğim"),
     (re.compile(r"invoke-webrequest|\biwr\b|\bcurl\b|\bwget\b|start-bitstransfer", re.I),
      "internetten '{t}' indireceğim", "internetten bir şey indireceğim"),
+    (re.compile(r"namespace\(\s*10\s*\).*(movehere|invokeverb|undelete|restore)|restore-recyclebin", re.I | re.S),
+     "Geri Dönüşüm Kutusu'ndaki '{t}' öğesini geri getireceğim", "Geri Dönüşüm Kutusu'ndan bir öğeyi geri getireceğim"),
+    # Canlı test 2026-11-19: fare tıklaması "'[DllImport(...)…' programını başlatacağım" diye okunuyordu.
+    (re.compile(r"setcursorpos|mouse_event|sendinput|\.click\(\)", re.I),
+     "fareyle {t} tıklayacağım", "fareyle ekranda bir yere tıklayacağım"),
+    (re.compile(r"sendkeys|keybd_event", re.I), "klavyeden tuşlara basacağım", "klavyeden tuşlara basacağım"),
     (re.compile(r"move-item|\bmove\b|\bmv\b", re.I), "'{t}' öğesini başka yere taşıyacağım", "bir dosyayı taşıyacağım"),
     (re.compile(r"rename-item|\bren\b", re.I), "'{t}' öğesinin adını değiştireceğim", "bir dosyanın adını değiştireceğim"),
     (re.compile(r"copy-item|\bcopy\b|\bcp\b", re.I), "'{t}' öğesini kopyalayacağım", "bir dosyayı kopyalayacağım"),
@@ -89,6 +110,8 @@ _PS_ACTIONS: list[tuple[re.Pattern, str, str]] = [
     # "Start-Sleep" (bekle) program başlatmak değildir: tireli PowerShell komut adları hariç.
     (re.compile(r"start-process|(?<![\w-])start(?![\w-])", re.I), "'{t}' programını başlatacağım",
      "bir program başlatacağım"),
+    (re.compile(r"namespace\(\s*10\s*\)|recycle", re.I),
+     "Geri Dönüşüm Kutusu'na bakacağım", "Geri Dönüşüm Kutusu'na bakacağım"),
 ]
 _QUOTED = re.compile(r"\"([^\"]+)\"|'([^']+)'")
 _PATHISH = re.compile(r"[A-Za-z]:[\\/][^\s;|\"']+|[^\s;|\"']+\.[A-Za-z0-9]{1,5}\b")
@@ -115,18 +138,84 @@ def _ps_target(cmd: str) -> str:
     return _short(m.group(1)) if m else ""
 
 
+# CT1 B6: dosyanın türü uzantısından (biçim işi): (uzantılar, yalın ad, belirtme hali). Dosya adı harf harf okunmaz.
+_FILE_KINDS: tuple[tuple[tuple[str, ...], str, str], ...] = (
+    ((".md", ".txt", ".rtf"), "not dosyası", "not dosyasını"),
+    ((".docx", ".doc", ".odt", ".pdf"), "belge", "belgeyi"),
+    ((".xlsx", ".xls", ".csv", ".ods"), "tablo", "tabloyu"),
+    ((".py", ".js", ".ts", ".ps1", ".bat", ".cmd", ".sh", ".vbs"), "kod dosyası", "kod dosyasını"),
+    ((".json", ".yaml", ".yml", ".ini", ".toml", ".cfg", ".xml"), "ayar dosyası", "ayar dosyasını"),
+    ((".html", ".htm", ".css"), "web sayfası", "web sayfasını"),
+)
+# Bilinen klasörler (`tools/known_folders`): yönelme ("…ne") ve bulunma ("…deki") hali.
+_PLACES = {"desktop": ("masaüstüne", "masaüstündeki"), "documents": ("Belgeler klasörüne", "Belgeler klasöründeki"),
+           "downloads": ("İndirilenler klasörüne", "İndirilenler klasöründeki")}
+
+
+def _file_kind(path: str) -> tuple[str, str]:
+    ext = os.path.splitext(str(path or "").strip().strip("\"'"))[1].lower()
+    return next(((yalin, belirtme) for exts, yalin, belirtme in _FILE_KINDS if ext in exts), ("dosya", "dosyayı"))
+
+
+def _same_dir(a: str, b: str) -> bool:
+    return bool(a and b) and os.path.normcase(os.path.normpath(a)) == os.path.normcase(os.path.normpath(b))
+
+
+def _file_place(path: str) -> tuple[str, str]:
+    """Dosyanın yeri insan dilinde (yönelme, bulunma): bilinen klasörse adı (OneDrive yönlendirmesi dahil), değilse
+    yalnız üst klasörün adı; tam yol okunmaz. Yer yoksa ("", "")."""
+    parts = [p for p in re.split(r"[\\/]", str(path or "").strip().strip("\"'")) if p]
+    if len(parts) < 2:
+        return "", ""
+    parent, leaf = "\\".join(parts[:-1]), parts[-2]
+    try:
+        from tools import known_folders as kf
+    except ImportError:
+        kf = None
+    if kf is not None:
+        for key, place in _PLACES.items():
+            names = {kf.LEGACY.get(key, "").casefold(), kf.TR_NAMES.get(key, "").casefold()}
+            if leaf.casefold() in names or _same_dir(parent, str(kf.known_folder(key))):
+                return place
+    if leaf.endswith(":"):   # sürücü kökü ("C:") klasör adı değildir
+        return "", ""
+    return f"'{_short(leaf)}' klasörüne", f"'{_short(leaf)}' klasöründeki"
+
+
+def _describe_file(tool_name: str, args: dict, known_only: bool = False) -> str:
+    """write_file / edit_file: etki + bilinen klasörün adı + tür ("masaüstüne bir not dosyası yazacağım"). İçerik ASLA.
+    `known_only`: yalnız bilinen klasörün adı (başka klasörün adı argümandan türer; model yoluna gitmez)."""
+    path = str(args.get("path") or args.get("file_path") or "")
+    place = _file_place(path)
+    if known_only and place not in _PLACES.values():
+        place = ("", "")
+    (to, at), (kind, kind_acc) = place, _file_kind(path)
+    if tool_name == "write_file":
+        return f"{to} bir {kind} yazacağım".strip()
+    return f"{at} bir {kind_acc} değiştireceğim".strip()
+
+
+def _ps_action(cmd: str) -> tuple | None:
+    """PowerShell komutunun `_PS_ACTIONS` eşleşmesi (ilk eşleşen) ya da None."""
+    return next((a for a in _PS_ACTIONS if a[0].search(cmd)), None)
+
+
 def describe(tool_name: str, arguments: dict | None = None) -> str:
-    """Onay gereken işin insan dilinde etkisi + hedefin adı (ham komut/tam yol değil)."""
+    """Onay gereken işin insan dilinde etkisi + hedefin adı (ham komut/tam yol değil). Dosya yazma/değiştirmede
+    bilinen klasörün adı + dosyanın türü; dosya adı ve içerik girmez (CT1 B6)."""
     args = arguments if isinstance(arguments, dict) else {}
+    if tool_name in ("write_file", "edit_file"):
+        return _describe_file(tool_name, args)
     if tool_name == "run_powershell":
         cmd = str(args.get("command") or "")
         t = _ps_target(cmd)
         pos = re.search(r"setcursorpos\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)", cmd, re.I)
         if pos:   # fare tıklaması: hedef, ekrandaki yerin insan dilindeki adı
             t = "ekranın üst kısmına" if int(pos.group(2)) < 120 else "ekranda bir yere"
-        for rx, with_t, without_t in _PS_ACTIONS:
-            if rx.search(cmd):
-                return "PowerShell komutuyla " + (with_t.format(t=t) if t and "{t}" in with_t else without_t)
+        act = _ps_action(cmd)
+        if act is not None:
+            _rx, with_t, without_t = act
+            return "PowerShell komutuyla " + (with_t.format(t=t) if t and "{t}" in with_t else without_t)
         return "bilgisayarda bir PowerShell komutu çalıştıracağım" + (f" ('{t}' ile ilgili)" if t else "")
     effect = _EFFECT.get(str(tool_name), f"{str(tool_name).replace('_', ' ')} aracını çalıştıracağım")
     target = ""
@@ -143,9 +232,86 @@ def describe(tool_name: str, arguments: dict | None = None) -> str:
     return effect + (f": '{target}'" if target else "")
 
 
-def question(tool_name: str, arguments: dict | None = None) -> str:
-    """Aracın (insan dilinde) adı + etkisi + hedefin adı (G-SEC ölçüt a). Sesli okunur: ham kod ve tam yol YOK."""
-    return f"Onay lazım: {describe(tool_name, arguments)}. Onaylıyor musun?"
+def _cap(text: str) -> str:
+    t = str(text or "")
+    return ("İ" if t[:1] == "i" else t[:1].upper()) + t[1:]
+
+
+# CT1 B6 + final dalga (denetçi I1, C1, I-A): Lucy YALNIZ iki geri alınabilir, salt yerel işi kendi sözüyle sorar:
+# (a) BİLİNEN bir klasöre (masaüstü, Belgeler, İndirilenler) sıradan dosya yazma/değiştirme (çalıştırılabilir ya da
+# otomatik başlayan yer değil); (b) tekrarsız hatırlatma kurma. Geri kalan her şey KESİN soruyla sorulur — etki + hedef
+# (+ dosyada onayın asıl nedeni) olduğu gibi: HER PowerShell komutu (bakma deseni silmeyi/geri getirmeyi örtemez),
+# bilinmeyen klasöre yazma, otonom görev ya da tekrarlayan iş kurma, kalıcı silme, bellek silme, zorla kapatma,
+# kaldırma/kurma, tıklama ve tuş, arka planda kod, tarayıcıda/ekranda yazma-tıklama, tanınmayan araç. Bilinçli onay
+# olasılığa bırakılmaz. Sınıf yapısal: aracın adı, argümanları ve beynin onay kuralının dosya ölçütü (`core/brain_policy`).
+
+
+def _file_risk(path: str) -> str:
+    """Dosya yazma/değiştirmenin onay nedeni (beynin onay kuralıyla aynı kaynak: `core/brain_policy`) ya da ""."""
+    from core.brain_policy import AUTOSTART_PATH_PARTS, EXECUTABLE_EXTS
+
+    p = str(path or "").casefold().replace("/", "\\")
+    if any(part in p for part in AUTOSTART_PATH_PARTS):
+        return "bu, bilgisayar açılınca kendiliğinden çalışan bir yer"
+    if p.endswith(EXECUTABLE_EXTS):
+        return "bu dosya çalıştırılabilir"
+    return ""
+
+
+def _needs_exact_question(tool_name: str, arguments: dict | None = None) -> bool:
+    """Onay sorusu kesin (deterministik) mi olmalı? Yalnız geri alınabilir, salt yerel işler Lucy'nin kendi sözüyle."""
+    args = arguments if isinstance(arguments, dict) else {}
+    if tool_name in ("write_file", "edit_file"):
+        path = str(args.get("path") or args.get("file_path") or "")
+        return bool(_file_risk(path)) or _file_place(path) not in _PLACES.values()
+    if tool_name == "schedule_job":
+        kind = str(args.get("kind") or "reminder").strip().casefold()   # yürütücünün varsayılanı: reminder
+        try:
+            repeat = float(args.get("repeat_minutes") or 0)
+        except (TypeError, ValueError):
+            return True   # anlaşılmayan tekrar → kesin
+        return kind != "reminder" or repeat != 0
+    return True
+
+
+def _effect_only(tool_name: str, arguments: dict | None = None) -> str:
+    """Model yolunun olay metni: işin etkisi + (dosyada) yalnız BİLİNEN klasörün adı. Argümandan türeyen hedef adı
+    (dosya/klasör adı, başlık, komut parçası) modele gitmez."""
+    args = arguments if isinstance(arguments, dict) else {}
+    if tool_name in ("write_file", "edit_file"):
+        return _describe_file(tool_name, args, known_only=True)
+    return _EFFECT.get(str(tool_name), f"{str(tool_name).replace('_', ' ')} aracını çalıştıracağım")
+
+
+def question(tool_name: str, arguments: dict | None = None, request: str = "") -> str:
+    """Onay sorusu (CT1 B6). Geri alınabilir yerel işte Lucy'nin kendi kısa sözü (tek Lucy sesi): modele giden olayda
+    yalnız Eray'ın isteği + işin etkisi + bilinen klasörün adı (ham kod, yol, dosya adı/içerik YOK; G-SEC ölçüt a).
+    Model susarsa, bitti derse ya da yoksa tek yedek: işin kendisi + "olur mu?" (bilgi taşır, ADR-048). Geri alınamaz /
+    yıkıcı / dışa giden işte soru KESİN: etki + hedef + "Onaylıyor musun?" (`_needs_exact_question`)."""
+    ne = describe(tool_name, arguments)
+    if _needs_exact_question(tool_name, arguments):
+        args = arguments if isinstance(arguments, dict) else {}
+        sebep = _file_risk(str(args.get("path") or args.get("file_path") or "")) \
+            if tool_name in ("write_file", "edit_file") else ""
+        return f"{_cap(ne)}{f'; {sebep}' if sebep else ''}. Onaylıyor musun?"
+    yedek = f"{_cap(ne)}, olur mu?"
+    try:
+        from core.live_voice import generate_live_reaction
+    except ImportError:
+        return yedek
+    istek = " ".join(str(request or "").split())[:200] or "bilinmiyor"
+    soz = generate_live_reaction(
+        f"Eray'ın isteği: «{istek}». Bunu yapmak için şunu yapacaksın: {_effect_only(tool_name, arguments)}. Onayını "
+        "kendi sözünle çok kısa sor; dosya yolunu, içeriği ya da komutu okuma.", fallback=yedek, forbid_done=True)
+    return soz or yedek
+
+
+def console_detail(tool_name: str, arguments: dict | None = None) -> str:
+    """Yazılı mod konsol onay satırı (CT1 B6): önce işin insan dilindeki hali, sonra argümanlar. Yalnız dosya içeriği
+    (`content`) uzunluğuyla gösterilir; komut ve yol TAM yazılır (Eray e/H'yi gördüğü komuta verir)."""
+    args = arguments if isinstance(arguments, dict) else {}
+    parts = [f"content=<{len(str(v))} karakter>" if k == "content" else f"{k}={v}" for k, v in args.items()]
+    return describe(tool_name, args) + (f" ({'; '.join(parts)})" if parts else "")
 
 
 def why(tool_name: str, arguments: dict | None = None) -> str:
@@ -154,7 +320,14 @@ def why(tool_name: str, arguments: dict | None = None) -> str:
         return ("PowerShell komutu bilgisayarda değişiklik yapabildiği için yalnız okuma yapan komutları sormadan "
                 "çalıştırıyorum; bu komut okumanın ötesine geçiyor")
     if tool_name in ("write_file", "edit_file"):
-        return "çalıştırılabilir bir dosyaya ya da otomatik başlayan bir yere yazacağım"
+        args = arguments if isinstance(arguments, dict) else {}
+        risk = _file_risk(str(args.get("path") or args.get("file_path") or ""))
+        if risk:
+            return risk
+        # Riskli olmayan dosyada onay yalnız güvenilmeyen içerik okunduktan sonra istenir (`core/brain_policy`
+        # RISKY_AFTER_UNTRUSTED): gerçek gerekçe budur (yalnız metin; onay kararı değişmez).
+        eylem = "dosyaya yazmadan" if tool_name == "write_file" else "dosyayı değiştirmeden"
+        return f"az önce dış bir kaynak okudum; okuduğum bir şey beni yönlendirmiş olmasın diye {eylem} önce soruyorum"
     return "bu iş bilgisayarda kalıcı bir değişiklik yapabilir ya da dışarıya bir şey gönderebilir"
 
 
@@ -173,18 +346,49 @@ def _explain_default(ctx: dict) -> str:
 
 
 def _speak(speaker, text: str) -> None:
+    """CT1 B4 I4: soru/açıklama BEKLEMEDEN söylenir; dinleme (`_listen_reply`) söz sürerken de açıktır — Eray soruyu
+    bitirmeden cevap verebilir ya da araya girip susturabilir (eskiden block=True: soru kesilemiyordu)."""
     if speaker is None or not text:
         return
     try:
-        speaker.speak(text, block=True)
+        speaker.speak(text, block=False)
     except Exception:  # noqa: BLE001 — ses düşse de onay kararı güvenli kalır (iş yapılmaz)
         _swallowed()
 
 
+# Lucy'nin sorusu sürerken dinleme kısa yoklamalarla döner; soru bitince cevap için tam bekleme (mühendislik).
+_REPLY_POLL_SEC = 0.5
+_REPLY_TIMEOUT_SEC = 12
+_SPEECH_GUARD_SEC = 90.0   # kaçak sigortası: konuşma bayrağı takılırsa dinleme sonsuza dek yoklamasın
+
+
+def _listen_reply(speaker, listener) -> tuple[str, str | None]:
+    """Onay cevabını dinler → (söz, duyma ipucu). Lucy soruyu söylerken barge-in açık (kısma ipucu + tetikte kesme;
+    ADR-043: kelime yok); cevap zaman aşımı soru BİTTİKTEN sonra sayılır. Barge yeteneği olmayan konuşmacıda eski tek
+    dinleme. İpucu: dinleyicinin o söz için bıraktığı `last_hearing_hint` (ör. "yankı olabilir … örtüşme %40"; CT1
+    final) — Anlama'ya gider, kararı model verir."""
+    from voice.listener import barge_listen_kwargs
+
+    def _heard(reply):
+        text = str(reply or "").strip()
+        return text, (getattr(listener, "last_hearing_hint", None) or None) if text else None
+
+    kw = barge_listen_kwargs(speaker, listener)
+    if kw:
+        guard = time.monotonic() + _SPEECH_GUARD_SEC
+        while kw["is_speaking_fn"]() and time.monotonic() < guard:
+            reply = listener.listen_once(timeout=_REPLY_POLL_SEC, silence_duration=0.95, smart_endpoint=False, **kw)
+            if reply:
+                return _heard(reply)
+    return _heard(listener.listen_once(timeout=_REPLY_TIMEOUT_SEC, silence_duration=0.95, smart_endpoint=False, **kw))
+
+
 def converse(speaker, listener, tool_name: str, arguments: dict | None = None, *, prefix: str = "",
-             request: str = "", understand_fn=None, explain_fn=None, verify_fn=None) -> ApprovalResult:
+             request: str = "", understand_fn=None, explain_fn=None, verify_fn=None,
+             question_fn=None) -> ApprovalResult:
     """Onay konuşması. İş yalnız Eray'ın sözündeki KANITLA ve bağımsız denetçinin de onayıyla yapılır; diğer her
-    durumda karar Lucy'ye/modele döner."""
+    durumda karar Lucy'ye/modele döner. Lucy'nin gerçekten sorduğu söz bekleyen soruya yazılır (`lucy_sozu`): anlama
+    ve onay denetçisi cevabı o soruya göre okur. `question_fn` (test kolaylığı): soruyu üreten işlev."""
     from core.mind import pending
 
     if understand_fn is None:
@@ -193,34 +397,44 @@ def converse(speaker, listener, tool_name: str, arguments: dict | None = None, *
         from core.understanding import verify_consent as verify_fn
     explain_fn = explain_fn or _explain_default
     ne = describe(tool_name, arguments)
-    soru = question(tool_name, arguments)
+    soru = (question_fn or question)(tool_name, arguments, request)
     q = pending.open("onay", ne, details={"tool": str(tool_name), "neden": why(tool_name, arguments),
-                                          "istek": str(request or "")[:200]})
+                                          "istek": str(request or "")[:200], "lucy_sozu": str(soru or "")[:300]})
     _speak(speaker, f"{prefix}{soru}")
     changes: tuple = ()   # konuşma boyunca anlaşılan davranış değişiklikleri ("sus, ne için lazım?" kaybolmasın)
+    extra: tuple = ()     # CT1 B6: yeni hedef taşıyan cevaplar (onay da ret de olsa koşan turun eki olur)
     for _round in range(MAX_ROUNDS):
-        reply = ""
+        reply, ipucu = "", None
         try:
-            reply = str(listener.listen_once(timeout=12, silence_duration=0.95, smart_endpoint=False) or "").strip()
+            reply, ipucu = _listen_reply(speaker, listener)
         except Exception:  # noqa: BLE001 — dinleme hatası = cevap yok = iş yapılmaz
             _swallowed()
         if not reply:
             pending.resolve(q.id, "cevap yok")
-            return ApprovalResult(False, "Eray cevap vermedi; iş yapılmadı.")
-        anlam = understand_fn(reply, source="voice", pending=[q])
+            return ApprovalResult(False, "Eray cevap vermedi; iş yapılmadı.", extra=extra)
+        # CT1 final: dinleyicinin duyma ipucu (yankı olabilir + örtüşme) Anlama'ya ve onay denetçisine bağlam olarak
+        # gider; ipucu yoksa hiç geçirilmez (karar modelde, ADR-043).
+        duyma = {"hints": {"duyma": ipucu}} if ipucu else {}
+        anlam = understand_fn(reply, source="voice", pending=[q], **duyma)
         if anlam is None:
             pending.resolve(q.id, "anlaşılamadı")
-            return ApprovalResult(False, f"Eray'ın cevabı anlaşılamadı («{reply}»); iş yapılmadı. Gerekirse ona sor.")
+            return ApprovalResult(False, f"Eray'ın cevabı anlaşılamadı («{reply}»); iş yapılmadı. Gerekirse ona sor.",
+                                  extra=extra)
         changes += tuple(c for c in anlam.changes() if c not in changes)
         if any(c.tur in ("durdur", "vazgec") for c in changes):
             # "dur dur, hepsini bırak": iş yapılmaz VE görev durur (eskiden "planı değiştir" denip döngü sürüyordu).
+            # Durdurma/vazgeç kazanır: cevapta hedef olsa da ek yok (Review Focus 2); yeni hedef varsa söz sonraki tur.
             pending.resolve(q.id, "durduruldu")
+            yeni = reply if anlam.kime == "lucy" and anlam.hedefler else ""
             return ApprovalResult(False, f"Eray'ın sözü: «{reply}». Anlamı: {anlam.anlam}. Eray görevi durdurdu; "
-                                         "görev durduruldu, başka araç deneme.", stop=True, changes=changes, reply=reply)
+                                         "görev durduruldu, başka araç deneme.", stop=True, changes=changes, reply=reply,
+                                  next_text=yeni, anlam=anlam)
+        if anlam.kime == "lucy" and anlam.hedefler and reply not in extra:
+            extra += (reply,)   # karar Anlama'dan (yapısal alan); söz kelimeyle bölünmez, tamamı ek olur
         ok, neden = anlam.consent_for(q.id, reply)
-        if ok and verify_fn(reply, q):
+        if ok and verify_fn(reply, q, **duyma):
             pending.resolve(q.id, "onay")
-            return ApprovalResult(True, f"Eray onay verdi ({neden}).", changes=changes, reply=reply)
+            return ApprovalResult(True, f"Eray onay verdi ({neden}).", changes=changes, reply=reply, extra=extra)
         if ok:   # anlama "izin" dedi ama bağımsız denetçi katılmadı → emin değiliz: Lucy yeniden sorar, iş yapılmaz
             _speak(speaker, explain_fn({"ne": ne, "neden": why(tool_name, arguments), "istek": request, "soz": reply,
                                         "anlam": f"{anlam.anlam} (Lucy bu cevaptan emin olamadı)", "soru": soru}))
@@ -233,9 +447,11 @@ def converse(speaker, listener, tool_name: str, arguments: dict | None = None, *
         pending.resolve(q.id, "yapılmadı")
         ek = f" İstediği değişiklik: {cevap.istenen_degisiklik}." if cevap is not None and cevap.istenen_degisiklik else ""
         return ApprovalResult(False, f"Eray'ın sözü: «{reply}». Anlamı: {anlam.anlam}.{ek} Bu haliyle yapılmadı; "
-                                     "Eray'ın istediğine göre planı değiştir ya da ona sor.", changes=changes, reply=reply)
+                                     "Eray'ın istediğine göre planı değiştir ya da ona sor.", changes=changes, reply=reply,
+                              extra=extra)
     pending.resolve(q.id, "sonuçlanmadı")
-    return ApprovalResult(False, "Onay konuşması sonuçlanmadı; iş yapılmadı.", changes=changes, reply=reply)
+    return ApprovalResult(False, "Onay konuşması sonuçlanmadı; iş yapılmadı.", changes=changes, reply=reply,
+                          extra=extra)
 
 
 def _approval_followup(result, cancel_event=None):

@@ -67,7 +67,7 @@ def _build_mcp_manager():
 # Veri blokları ayrı modüllerde (Faz 5); isimler burada aynen erişilebilir.
 from core.brain_exec import ToolExecutorMixin  # noqa: E402
 from core.brain_context import ContextMixin  # noqa: E402 — tur istemi (Task 0 ayrıştırması)
-from core.brain_agent import AgentLoopMixin, _is_action_tool  # noqa: E402 — arka plan ajanı + denetim
+from core.brain_agent import AgentLoopMixin, _critic_needless, _is_action_tool  # noqa: E402 — arka plan ajanı + denetim
 from core import tool_result as _tool_result  # noqa: E402 — G-SEC (d): araç sonucu tek sınıflandırıcı
 from core.brain_util import (  # noqa: E402,F401
     _DSML_LEAK_RE,
@@ -103,6 +103,8 @@ from core.brain_policy import (  # noqa: E402,F401
     CRITICAL_BROWSER_PATTERNS,
     DESTRUCTIVE_TYPE_PATTERNS,
     CRITICAL_CLICK_WORDS,
+    RISKY_AFTER_UNTRUSTED,
+    UNTRUSTED_SOURCE_TOOLS,
 )
 
 
@@ -113,6 +115,8 @@ _PARTIAL_DSML_TAIL_RE = re.compile(r"<\s*(?:[｜|/]*(?:D(?:S(?:ML?)?)?)?|t(?:o(?
 
 from core.turn.speech import _wrap_directives, _emit_sentences, heard_reply, remember_reply, split_will_tags  # noqa: E402,F401
 from core.turn import lane as _lane, tool_guard as _tool_guard  # noqa: E402 — A3b şerit; tur 12 onay/dış içerik
+from core.turn import addenda as _addenda  # noqa: E402 — CT1 B5: iş sürerken Eray'ın eklediği söz
+from core.turn import activity_label  # noqa: E402 — durum metni insan dili (CT1 B1)
 
 
 _SENTENCE_END_RE = re.compile(r"[.!?…](?=\s|$)")
@@ -444,27 +448,18 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         if not instruction:
             return _voice_short(raw)
 
-        base_rules = (
-            "Markdown, yıldız, kod, dosya yolu veya uzun sayı listesi okuma. "
-            "Akıcı, samimi Türkçe konuşma diliyle, özü kısa ve yerinde söyle; cümleleri mutlaka tamamla."
-        )
-        if instruction:
-            system = (
-                "Sen " + _persona.name() + " olarak konuşan asistansın. Sıcak ve doğal bir tonda konuşursun. "
-                f"{instruction.strip()} "
-                "Sana verilen talimatı veya görev tanımını kelimesi kelimesine OKUMA ve tekrar etme; "
-                "yalnızca Eray'a söylenecek cümleleri yaz. " + base_rules
-            )
-            user_content = f"[VERİ]\n{raw[:2500] or '(içerik yok)'}"
-        else:
-            system = (
-                "Sen " + _persona.name() + " olarak konuşan asistansın. Aşağıdaki metni "
-                + _persona.user_name() + " duyacak şekilde SESLİ söylemek için "
-                "akıcı, samimi Türkçe konuşma diline harmanla. " + base_rules + " "
-                "Ana sonucu söyle ve gerekirse 'detayları ekrana bıraktım' de."
-            )
-            user_content = raw[:2500]
+        # CT1 B1 tek ses: kimlik + duygu + ortak bağlam live_voice'tan (ayrı "asistan" istemi yok); talimat ve biçim
+        # kuralları bunun üstüne eklenir. (Talimatsız yol yukarıda LLM'siz döner.)
+        from core import live_voice
 
+        system = (
+            live_voice.speech_system() + "\n" + instruction.strip() + " "
+            "Sana verilen talimatı veya görev tanımını kelimesi kelimesine OKUMA ve tekrar etme; yalnızca "
+            + _persona.user_name() + "'a söylenecek cümleleri yaz. Markdown, yıldız, kod, dosya yolu, araç ya da "
+            "fonksiyon adı veya uzun sayı listesi okuma; işi kendi sözünle anlat. Akıcı, samimi Türkçe konuşma "
+            "diliyle, özü kısa ve yerinde söyle; cümleleri mutlaka tamamla."
+        )
+        user_content = f"[VERİ]\n{raw[:2500] or '(içerik yok)'}"
         safe_fallback = fallback if fallback is not None else _trim_to_sentence(raw[:220])
         try:
             resp = self._status_client.chat.completions.create(
@@ -477,7 +472,8 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                 ],
             )
             choice = resp.choices[0]
-            out = _clean_dsml_leak(choice.message.content or "")
+            # Son güvence; özet bitmiş/takılmış işi anlatır → araç adı zamansız ad öbeğine döner (ongoing=False).
+            out = live_voice.clean_spoken(_clean_dsml_leak(choice.message.content or ""), ongoing=False)
             if out and getattr(choice, "finish_reason", None) == "length":
                 out = _trim_to_sentence(out)
             return out or safe_fallback
@@ -485,34 +481,10 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
             return safe_fallback
 
     def quick_status_reply(self, user_question, current_status):
-        try:
-            resp = self._status_client.chat.completions.create(
-                model=_fast_model(),
-                temperature=0.7,
-                max_tokens=_SES_KACAK_TOKEN,
-                messages=[
-                    {
-                        "role": "system",
-                        "content": (
-                            "Sen " + _persona.name() + " olarak konuşan asistansın ("
-                            + _persona.user_name() + " arada " + _persona.name() + " de der). Sıcak ve doğal bir tonda konuş. "
-                            f"Şu an arka planda şu görevi yapıyorsun: {current_status}. "
-                            "Eray araya girip soru sordu; görevi bozmadan kısaca, TAMAMLANMIŞ cümlelerle yanıtla. "
-                            "ÖNEMLİ: Bu yanıtta hiçbir araç çalıştıramazsın, yalnızca durum bilgisi verebilirsin. "
-                            "Yapmadığın hiçbir şeyi (kapattım, açtım, durdurdum, iptal ettim vb.) yapmış gibi söyleme; "
-                            "durumdan emin değilsen 'şu an şunu yapıyorum' de."
-                        ),
-                    },
-                    {"role": "user", "content": user_question},
-                ],
-            )
-            choice = resp.choices[0]
-            out = (choice.message.content or "").strip()
-            if out and getattr(choice, "finish_reason", None) == "length":
-                out = _trim_to_sentence(out)
-            return out
-        except Exception:
-            return f"Şu an şu adımı yapıyorum: {current_status}."
+        """İş sürerken araya giren soru: tek Lucy sesi (CT1 B1) — kimlik + bağlam live_voice'ta."""
+        from core import live_voice
+
+        return live_voice.status_reply(user_question, current_status)
 
     def _voice_history(self, n: int = 6) -> list[str]:
         """Son n Lucy/assistant cümlesi (iç sesin kendini tekrar etmemesi için)."""
@@ -906,13 +878,16 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                 if _is_cancelled():
                     answer = CANCEL_LINE
                     break
-
                 can_use_tools = bool(
                     needs_tools
                     and tool_defs
                     and round_number < MAX_AGENT_ROUNDS - 1
                     and tool_call_count < MAX_TOOL_CALLS
                 )
+                # CT1 B5: ek söz bu ajan turunda okunur — yalnız araç kullanılabiliyorsa (final 11); değilse kutuda
+                # kalır, tur sonunda `leftover` → sonraki tur olur (yapılamayacak ek yutulmaz).
+                if can_use_tools:
+                    messages.extend(_addenda.drain_messages(save_message))
 
                 req_messages = messages
                 if not can_use_tools and tool_call_count > 0:
@@ -993,7 +968,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                         if not isinstance(args, dict):
                             args = {}
                         print(f"\nLUCY ARAÇ > {t_name}")
-                        _set_status(f"{t_name} uygulanıyor")
+                        _set_status(activity_label.label(t_name))   # insan dili; araç adı söze sızmaz (CT1 B1)
                         if on_tool_start is not None:
                             try:
                                 on_tool_start(t_name)
@@ -1040,8 +1015,18 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                 )
                 if can_parallel:
                     tool_call_count += len(batch)
+                    # Onay kararı grup öncesinde (henüz okunmamış içerikle) verildi; gruptaki dış içerik okuması riskli
+                    # yazmayla yarışırsa yazma okumanın köken işaretinden ÖNCE onaysız geçebiliyordu (iş parçacığı
+                    # sırası). Okumalar önce biter, riskli araçlar sonra karar verir; sonuç sırası modelinki kalır.
+                    _reads = [tc for tc in batch if tc.function.name in UNTRUSTED_SOURCE_TOOLS]
+                    _rest = [tc for tc in batch if tc.function.name not in UNTRUSTED_SOURCE_TOOLS]
+                    _waves = ([_reads, _rest] if _reads and any(tc.function.name in RISKY_AFTER_UNTRUSTED for tc in _rest)
+                              else [batch])
+                    _run, _by_tc = _lane.pooled(_run_one_tc, self), {}   # tur kimliği havuzda
                     with ThreadPoolExecutor(max_workers=min(4, len(batch))) as pool:
-                        tc_results = list(pool.map(_lane.pooled(_run_one_tc, self), batch))   # tur kimliği havuzda
+                        for _wave in _waves:
+                            _by_tc.update(zip(map(id, _wave), pool.map(_run, _wave)))
+                    tc_results = [_by_tc[id(tc)] for tc in batch]
                     for tc_id, result_text in tc_results:
                         messages.append({"role": "tool", "tool_call_id": tc_id, "content": result_text})
                 else:
@@ -1093,7 +1078,9 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         except Exception:
             _intent = ""
         _action = any(_is_action_tool(n) for n in used_tool_names) and not _is_cancelled()   # iptal: denetim yok
-        if tool_call_count > 0 and not skip_critic and not fast_lane and needs_tools and _action:
+        # CT1 B8: her yan etkili araç kendi sonucunu doğruladı + gözlemci anomali görmedi → denetçi israftır, atlanır.
+        if tool_call_count > 0 and not skip_critic and not fast_lane and needs_tools and _action \
+                and not _critic_needless(getattr(self, "_agent_task_id", ""), anlam_box, used_tool_names):
             # Critic'e ROUTER'ın özeti değil, kullanıcının GERÇEK mesajı verilir. Aksi halde
             # özet/bağlamdaki araç adları "zorunlu araç" sanılıp yanlış red üretiliyordu.
             _critic_goal = message or str((route_info or {}).get("query") or "").strip()

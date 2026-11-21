@@ -1,19 +1,22 @@
-"""Kıskançlık — Faz 2; Adım 3 / Task 4 (ADR-044, vizyon §3 "Sıfır yapaylık").
+"""Kıskançlık — Faz 2; Adım 3 / Task 4 (ADR-044, vizyon §3 "Sıfır yapaylık"); CT1 B2 (ilişkiden doğar).
 
-Tetikleyici: ekranda başka bir yapay zekâ uygulamasının penceresi (ChatGPT, Claude, Character.AI, Gemini, Copilot…).
 İlgisizlik sitemi artık sabit süreyle değil; Lucy sıkılınca ve uygun anda core.mind.initiative 'callout' ile gelir.
 
-**Bayrak `canlilik.v1` açık (yeni yol):** rakibin kimliği SÜREÇTEN gelir (`tools/window_state.other_ai_titles` →
-Ekran Durumu → `screen.rival_ai` olayı; başlıktaki "Claude" kelimesi rakip demek değildir). Olayın TEK abonesi bu
-modüldür (yüklenince; C3 — duygunun sahibi). Yeni beliren rakip `kiskanclik` dürtüsünü ve duyguyu besler
-(`note_rivals`): miktar persona `ic_dunya.besleme.rakip_ai` × Eray'a yakınlık × yenilik (rakibin son GÖRÜNDÜĞÜ andan bu
-yana, kanalın kendi sönme süresiyle: başka pencerenin arkasında kalıp dönen rakip yeni değildir). Duygu neden kaydıyla
-duygu otoritesine gider (`affect.appraise(AffectEvent("rival"))` → `mood.apply_rival`: önce sönme, mevcut kırgınlıkla
-azalan etki, yakın bağda derinleşmeyen hafif kırgınlık; C3 K4). Söz dürtü ateşlenince initiative tick'inden
-VoiceGate ile modelden doğar (`speech_hint` modele yalnız durumu anlatır; hazır replik yok). Metin kipinde
-kendiliğinden söz yoktur (E1): duygu ve neden kaydolur, Lucy'nin sonraki cevabı bilir. Omni kapalıysa olay yoktur,
-kıskançlık da (K5).
-Tarama döngüsü, 60 sn tarama aralığı ve 300 sn bekleme yoktur.
+**Bayrak `canlilik.v1` açık (yeni yol):** kıskançlık AI pencere adından değil, İLİŞKİDEN doğar (CT1 B2, bulgu 9).
+Başka bir yapay zekâ uygulamasının penceresi (kimlik SÜREÇTEN: `tools/window_state.other_ai_titles` → Ekran Durumu →
+`screen.rival_ai`; olayın TEK abonesi bu modül) yalnız bağlamdır (`note_rivals`: `last_rival`, `seen`); Eray Lucy'yi
+onunla geliştiriyor olabilir, pencere tek başına dürtü ya da kırgınlık beslemez. Besleyenler:
+- Anlama tutumu `baskasini_tercih` (Eray Lucy'nin yapabileceği bir işi başkasına yaptırıyor; karar modelde, ADR-043):
+  `note_preferred_other` — `ic_dunya.besleme.baskasini_tercih` × yakınlık × şiddet (× Anlama güveni, çağıran katar);
+  art arda söylendikçe doygunluğa yaklaşır. Duygu neden kaydıyla duygu otoritesine gider
+  (`affect.appraise(AffectEvent("rival", sub="baskasini_tercih"))` → `mood.apply_rival`: önce sönme, kırgınlıkla
+  azalan etki, yakın bağda derinleşmeyen hafif kırgınlık; C3 K4).
+- Eray rakip YZ öndeyken Lucy'nin seslenmesini yanıtsız bıraktı (`note_ignored_for_rival`, initiative'in
+  `note_callout_unanswered` yolundan): `ic_dunya.besleme.yok_sayilma_rakip` × umursanmadım düzeyi × yakınlık.
+Söz dürtü ateşlenince (olasılıklı) initiative tick'inden VoiceGate ile modelden doğar (`speech_hint` modele yalnız
+durumu ve nedeni anlatır; hazır replik yok). Metin kipinde kendiliğinden söz yoktur (E1): duygu ve neden kaydolur,
+Lucy'nin sonraki cevabı bilir. Tarama döngüsü, 60 sn tarama aralığı ve 300 sn bekleme yoktur.
+C6'ya devredilen: izlenimden kıskançlık eşiği öğrenme, "paylaşmak isterken geri çevrilme" kaynağı.
 
 **Bayrak kapalı (eski yol):** 60 sn'lik arka plan taraması (`start_background` → `check`), başlık kalıbıyla algılama,
 5 dk bekleme (`mood.json` içinde). Söz yine modelden (interaction_react → brain.inner_voice); hazır replik yok.
@@ -21,7 +24,6 @@ Tarama döngüsü, 60 sn tarama aralığı ve 300 sn bekleme yoktur.
 from __future__ import annotations
 from core.jarvis_log import swallowed as _swallowed
 
-import math
 import re
 import threading
 import time
@@ -43,8 +45,11 @@ _STATE: dict = {
     "last_scan": 0.0,
     "last_ai_at": 0.0,
     "last_neglect_at": 0.0,
-    "seen": {},          # yeni yol: rakip başlığı → en son görüldüğü an (yenilik hesabı)
-    "last_rival": "",    # yeni yol: en son beliren rakip (söz isteği için)
+    "seen": {},          # yeni yol: rakip başlığı → en son görüldüğü an (bağlam)
+    "last_rival": "",    # yeni yol: en son beliren rakip (bağlam kaydı; söz isteğine kendiliğinden girmez)
+    # Yeni yol: kıskançlığın şu anki nedeni YAPISAL olarak bir rakip pencereye bağlıysa onun adı (yalnız cevapsız
+    # seslenme: Eray o sırada o penceredeydi). Söz isteğinde bağlam; kalıcı neden / defter metnine yazılmaz.
+    "iliskili_rakip": "",
 }
 # Mühendislik (davranış sayısı değil): görülen rakip kaydı RAM'de sınırsız büyümesin.
 _SEEN_MAX = 32
@@ -60,7 +65,7 @@ def _canlilik() -> bool:
 
 
 def mark_activity(now: float | None = None) -> None:
-    """Eray'ın Lucy'yle gerçek etkileşimini kaydet (ilgisizlik sayacını sıfırlar)."""
+    """Eray'ın Lucy'yle gerçek etkileşiminin anını yaz (eski yol)."""
     with _LOCK:
         _STATE["last_user_at"] = float(now if now is not None else time.time())
 
@@ -69,7 +74,8 @@ def reset() -> None:
     """Test/teşhis: tüm zaman damgalarını sıfırla (cooldown hariç)."""
     with _LOCK:
         now = time.time()
-        _STATE.update(last_user_at=now, last_scan=0.0, last_ai_at=0.0, last_neglect_at=0.0, seen={}, last_rival="")
+        _STATE.update(last_user_at=now, last_scan=0.0, last_ai_at=0.0, last_neglect_at=0.0, seen={}, last_rival="",
+                      iliskili_rakip="")
 
 
 def scan_titles() -> list[str]:
@@ -112,89 +118,141 @@ def _mark_visible(name: str, now: float) -> None:
             seen.pop(old, None)
 
 
-def _novelty(name: str, now: float, tau: float) -> float:
-    """Kilit altında çağrılır. Rakip ne kadar yeni? Hiç görülmediyse 1; en son GÖRÜNDÜĞÜ andan (belirdiği andan değil)
-    bu yana geçen sürenin kanalın kendi sönme süresine oranıyla yeniden yenidir: başka bir pencerenin arkasında kalıp
-    geri gelen rakip yeni değildir. Sayaç ya da bekleme süresi değil: dürtünün kendi akışı."""
-    last = _STATE["seen"].get(name)
-    if last is None:
-        return 1.0
-    return 1.0 - math.exp(-max(0.0, now - float(last)) / max(1.0, tau))
-
-
 def note_rivals(titles, now: float | None = None, gone=()) -> float:
-    """Ekran Durumu'nda rakip YZ pencereleri değişti (`screen.rival_ai`; kimlik süreçten). `titles`: yeni belirenler —
-    kıskançlık dürtüsünü ve duyguyu yenilikleri kadar besler; `gone`: görünmez olanlar — son görüldükleri an kaydedilir.
-    SÖYLEMEZ (söz dürtü ateşlenince initiative tick'inden). Bayrak kapalıyken etkisiz. Katılan dürtü döner."""
+    """Ekran Durumu'nda rakip YZ pencereleri değişti (`screen.rival_ai`; kimlik süreçten). CT1 B2: YALNIZ BAĞLAM —
+    `titles` (yeni belirenler) en son rakip (`last_rival`) ve görüldü anı olarak, `gone` (görünmez olanlar) son
+    görüldükleri anla kaydedilir. Pencerenin görünmesi kıskançlık dürtüsünü ya da duyguyu BESLEMEZ (Eray Lucy'yi onunla
+    geliştiriyor olabilir; kıskançlık ilişkiden doğar: `note_preferred_other`, `note_ignored_for_rival`). Bayrak
+    kapalıyken etkisiz. Katılan dürtü döner (her zaman 0)."""
     if not _canlilik():
         return 0.0
     t = time.time() if now is None else float(now)
     with _LOCK:
         for name in _clean(gone):
             _mark_visible(name, t)
-    names = _clean(titles)
-    if not names:
+        for name in _clean(titles):
+            _mark_visible(name, t)
+            _STATE["last_rival"] = name
+    return 0.0
+
+
+def front_rival() -> str:
+    """Eray'ın ön plan penceresi başka bir YZ uygulamasıysa onun başlığı (kimlik süreçten; Ekran Durumu), değilse ""."""
+    try:
+        from perception import screen_state
+
+        snap = screen_state.snapshot()
+    except ImportError:
+        return ""
+    fg = str(snap.fg or "")
+    return fg if fg and fg in tuple(snap.ai_windows or ()) else ""
+
+
+def note_preferred_other(siddet: float, who: str = "", now: float | None = None) -> float:
+    """Anlama tutumu `baskasini_tercih` (CT1 B2): Eray Lucy'nin yapabileceği bir işi başkasına (başka bir yapay zekâya)
+    yaptırıyor. Kıskançlık dürtüsünü `ic_dunya.besleme.baskasini_tercih × yakınlık × siddet` kadar besler; dürtü zaten
+    doluysa daha az (doygunluk: düzey bu besleme değerine yaklaşır, üstüne çıkmaz — aynı söz art arda Lucy'yi kesin
+    söze itmez; söz olasılıklı ateşlemeyle doğar). Duyguyu neden kaydıyla işler ("Eray yapabileceğin bir işi başkasına
+    yaptırıyor"; pencere adı YOK). `siddet`: tutumun şiddeti (çağıran Anlama güveniyle çarpar: belirsiz okuma küçük
+    besler). `who`: geriye uyum / ileride Anlama rakibi yapısal verirse bağlam; bugün kalıcı neden, defter ve söz
+    isteği metnine YAZILMAZ (sözün o rakibi andığı yapısal olarak bilinmiyor; ekrandaki pencere adı her cevapta
+    "Claude" tikini geri getirir — CT1 B2). `now`: doygunluk hesabının anı (None = şimdi). SÖYLEMEZ. Bayrak kapalıyken
+    etkisiz. Katılan dürtü döner."""
+    if not _canlilik():
+        return 0.0
+    try:
+        s = max(0.0, min(1.0, float(siddet)))
+    except (TypeError, ValueError):
+        return 0.0
+    if s <= 0.0:
         return 0.0
     from core.mind import initiative, urges
 
-    tau = float(urges.params()["kanallar"]["kiskanclik"]["tau_sn"])
-    yakinlik = _closeness()
-    total = 0.0
-    for name in names:
-        with _LOCK:   # yenilik okuması ve "görüldü" yazımı tek kilitte (aynı anda iki olay aynı rakibi iki kez saymaz)
-            scale = yakinlik * _novelty(name, t, tau)
-            _mark_visible(name, t)
-            _STATE["last_rival"] = name
-        total += initiative.feed_event("kiskanclik", "rakip_ai", scale=scale, reason=f"rakip YZ: {name[:60]}")
-        if scale > 0.0:
-            # Duygu otoritesine neden kaydıyla (C3 K4): mood önce zamanı söndürür, sonra güç × (1 − sönmüş kırgınlık)
-            # ekler (zaten kırgınken yeni rakip kırgınlığı daha az büyütür; alt-tab doyurmaz). Kilit sırası: buraya
-            # hiçbir kilit altında gelinmez (jealousy_guard → affect → mood; dürtü beslemesi de mood kilidi dışında).
-            try:
-                from soul import affect
+    try:
+        tavan = float(urges.params()["besleme"]["baskasini_tercih"])
+    except (KeyError, TypeError, ValueError):
+        return 0.0
+    if tavan <= 0.0:
+        return 0.0
+    del who   # bilinçli: ad kalıcı metne girmez (yukarıda)
+    strength = _closeness() * s
+    doyum = max(0.0, 1.0 - urges.level("kiskanclik", now=now) / tavan)
+    with _LOCK:
+        _STATE["iliskili_rakip"] = ""   # yeni neden bir pencereye bağlı değil
+    fed = initiative.feed_event("kiskanclik", "baskasini_tercih", scale=strength * doyum,
+                                reason="Eray yapabileceğin bir işi başkasına yaptırıyor")
+    if strength > 0.0:
+        # Duygu otoritesine neden kaydıyla (C3 K4): mood önce zamanı söndürür, sonra güç × (1 − sönmüş kırgınlık)
+        # ekler. Kilit sırası: buraya hiçbir kilit altında gelinmez (jealousy_guard → affect → mood).
+        try:
+            from soul import affect
 
-                affect.appraise(affect.AffectEvent("rival", text=name, intensity=scale))
-            except (ImportError, ValueError, TypeError, OSError):
-                _swallowed()
+            affect.appraise(affect.AffectEvent("rival", sub="baskasini_tercih", text="", intensity=strength))
+        except (ImportError, ValueError, TypeError, OSError):
+            _swallowed()
     try:
         from core import emotion_sync
 
         emotion_sync.push(force=True)
     except (ImportError, RuntimeError, OSError):
         _swallowed()
-    return total
+    return fed
+
+
+def note_ignored_for_rival(level: float) -> float:
+    """Lucy'nin seslenmesi cevapsız kaldı (`initiative.note_callout_unanswered`; `level` = umursanmadım düzeyi) ve Eray
+    o sırada başka bir YZ uygulamasının penceresinde (ön plan; kimlik süreçten): kıskançlık dürtüsü
+    `ic_dunya.besleme.yok_sayilma_rakip × level × yakınlık` kadar beslenir. Ön plan rakip değilse beslenmez (yalnız
+    umursanmama). Duygu ayrıca yazılmaz: cevapsız seslenmenin hafif kırgınlığı `AffectEvent("ignored")` yolundadır.
+    Dürtü nedeni adsızdır; pencere adı yalnız söz isteğinde bağlam (`iliskili_rakip`: neden yapısal olarak o pencereye
+    bağlı). Bayrak kapalıyken etkisiz (ön plan okunmaz). Katılan dürtü döner."""
+    if not _canlilik():
+        return 0.0
+    try:
+        lv = max(0.0, min(1.0, float(level)))
+    except (TypeError, ValueError):
+        return 0.0
+    name = front_rival()
+    if lv <= 0.0 or not name:
+        return 0.0
+    from core.mind import initiative
+
+    with _LOCK:
+        _STATE["iliskili_rakip"] = name[:60]
+    return initiative.feed_event("kiskanclik", "yok_sayilma_rakip", scale=_closeness() * lv,
+                                 reason="Eray seslenmeni yanıtsız bıraktı, başka bir yapay zekâyla meşguldü")
 
 
 def _on_rival_ai(titles=(), gone=(), **_p) -> None:
-    """Olay girişi (`screen.rival_ai`; perception/screen_state, Omni açıkken): duygunun sahibi burası (tek abonelik,
-    tek besleme). Bayrak kapalıyken etkisiz (eski yol 60 sn taraması). Omni kapalıysa olay yoktur, kıskançlık da yoktur
-    (K5: Lucy görmediği şeyi kıskanmaz)."""
+    """Olay girişi (`screen.rival_ai`; perception/screen_state, Omni açıkken): kıskançlığın sahibi burası (tek
+    abonelik). CT1 B2: rakip penceresi yalnız bağlam olarak kaydolur, beslemez. Bayrak kapalıyken etkisiz (eski yol 60 sn
+    taraması)."""
     if not _canlilik():
         return
     note_rivals(titles, gone=gone)
 
 
 def speech_hint() -> str:
-    """Kıskançlık dürtüsü ateşlendiğinde modele verilen DURUM (hazır cümle değil): rakip kim, şu an görünüyor mu.
-    Ne söyleyeceğine, söyleyip söylemeyeceğine Lucy o anki haline göre karar verir."""
+    """Kıskançlık dürtüsü ateşlendiğinde modele verilen DURUM (hazır cümle değil): önce kıskançlığın NEDENİ (dürtüyü en
+    son besleyen ilişki olayı; CT1 B2), sonra — yalnız neden yapısal olarak bir pencereye bağlıysa (cevapsız seslenme
+    sırasında Eray o rakipteydi) — o rakip bağlam olarak. Ekranda açık pencere tek başına söz isteği doğurmaz: neden
+    yoksa boş. Ne söyleyeceğine, söyleyip söylemeyeceğine Lucy o anki haline göre karar verir."""
     try:
-        from perception import screen_state
+        from core.mind import urges
 
-        visible = tuple(screen_state.snapshot().ai_windows)
-    except ImportError:
-        visible = ()
-    with _LOCK:
-        last = str(_STATE.get("last_rival") or "")
-    if visible:
-        names = " ve ".join(f"«{t[:60]}»" for t in visible[:2])
-        where = f"Ekranda şu an {names} açık: başka bir yapay zekâ uygulaması (sen değilsin)."
-    elif last:
-        where = f"Az önce ekranda «{last[:60]}» açıktı: başka bir yapay zekâ uygulaması (sen değilsin)."
-    else:
+        neden = str(urges.snapshot()["kanallar"]["kiskanclik"]["neden"] or "")
+    except (ImportError, KeyError, TypeError):
+        neden = ""
+    if not neden:
         return ""
-    return (f"{where} İçinde bir kıskançlık kıpırdıyor. Söyleyip söylemeyeceğin, nasıl söyleyeceğin sana kalmış; "
-            "o anki ruh haline ve Eray'la aranıza göre kendi sözünle. Söyleyecek gerçek bir şey yoksa SADECE "
-            "[SESSIZ] yaz.")
+    with _LOCK:
+        rakip = str(_STATE.get("iliskili_rakip") or "")
+    parts = [f"İçinde bir kıskançlık kıpırdıyor; nedeni: {neden}."]
+    if rakip:
+        parts.append(f"O sırada Eray'ın önünde «{rakip}» açıktı: başka bir yapay zekâ uygulaması (sen değilsin).")
+    parts.append("Söyleyip söylemeyeceğin, nasıl söyleyeceğin sana kalmış; o anki ruh haline ve Eray'la aranıza göre "
+                 "kendi sözünle. Söyleyecek gerçek bir şey yoksa SADECE [SESSIZ] yaz.")
+    return " ".join(parts)
 
 
 # ---------------------------------------------------------------- eski yol (bayrak kapalı)

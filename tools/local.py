@@ -272,6 +272,49 @@ def restore_file(name: str) -> str:
     return f"GERİ GETİRME HATASI: {err[0] if err else 'beklenmeyen çıktı'}"
 
 
+def _recycle_record_path(data: bytes) -> str:
+    """Geri Dönüşüm Kutusu `$I` kaydındaki özgün yol (sürüm 2: Windows 10/11; sürüm 1: Vista/7). Biçim işi."""
+    if len(data) < 28:
+        return ""
+    if int.from_bytes(data[:8], "little") == 2:
+        n = int.from_bytes(data[24:28], "little")
+        raw = data[28:28 + 2 * n]
+    else:
+        raw = data[24:24 + 520]
+    return raw.decode("utf-16-le", errors="replace").split("\x00")[0]
+
+
+def _recycled(target: Path, since: float, bin_root: Path | None = None) -> bool | None:
+    """Silinen yol bu silmeden beri Geri Dönüşüm Kutusu'na girdi mi? True/False; kutu okunamazsa None.
+
+    Yalnız `since`'ten sonra yazılmış `$I` kayıtları okunur (birkaç dosya; tüm kutu taranmaz). Kutu sürücünün
+    kökündedir (`X:\\$Recycle.Bin\\<SID>`); başka kullanıcıların klasörü erişilemez, atlanır."""
+    root = Path(bin_root) if bin_root is not None else Path(target.anchor or "C:\\") / "$Recycle.Bin"
+    want = os.path.normcase(str(target))
+    try:
+        sids = [e.path for e in os.scandir(root) if e.is_dir()]
+    except OSError:
+        return None
+    readable = False
+    for sid in sids:
+        try:
+            entries = list(os.scandir(sid))
+        except OSError:
+            continue
+        readable = True
+        for e in entries:
+            if not e.name.upper().startswith("$I"):
+                continue
+            try:
+                if e.stat().st_mtime < since - 5:   # dosya sistemi zaman çözünürlüğü payı (mühendislik)
+                    continue
+                if os.path.normcase(_recycle_record_path(Path(e.path).read_bytes())) == want:
+                    return True
+            except OSError:
+                continue
+    return False if readable else None
+
+
 def delete_file(path: str) -> str:
     """Dosya/klasörü GERİ DÖNÜŞÜM KUTUSU'na taşır (geri alınabilir → R1, ADR-036) ve doğrular.
 
@@ -292,12 +335,23 @@ def delete_file(path: str) -> str:
                   f"[Microsoft.VisualBasic.FileIO.FileSystem]::{kind}($env:LUCY_DEL_PATH, 'OnlyErrorDialogs', "
                   "'SendToRecycleBin')")
         env = dict(os.environ, LUCY_DEL_PATH=str(target))   # yol komut metnine gömülmez (tırnak/enjeksiyon yok)
+        since = time.time()
         res = subprocess.run(["powershell", "-NoProfile", "-Command", script], capture_output=True, text=True,
                              encoding="utf-8", errors="replace", timeout=20, env=env)
         if target.exists():
             err = (res.stderr or res.stdout or "").strip().splitlines()[:1]
             return f"DOĞRULANAMADI: {target} hâlâ yerinde. {err[0] if err else ''} 'Sildim' deme.".strip()
-        return f"SİLİNDİ (doğrulandı, Geri Dönüşüm Kutusu'nda; geri alınabilir): {target}"
+        # CT1 B8: yerinde olmaması yetmez — Geri Dönüşüm Kutusu'na gittiği de denetlenir (kutu sığmayanı sessizce
+        # kalıcı silebilir; o zaman "geri alınabilir" yalan olur).
+        binned = _recycled(target, since)
+        if binned is False:
+            return (f"DOĞRULANAMADI: {target} yerinde yok ama Geri Dönüşüm Kutusu'nda bulunamadı (kalıcı silinmiş "
+                    "olabilir). 'Geri alınabilir' deme; Eray'a dürüstçe söyle.")
+        if binned is None:   # kutu okunamadı (ağ / çıkarılabilir sürücü): damga yok → denetçi görür
+            return (f"SİLİNDİ: {target} yerinde yok; Geri Dönüşüm Kutusu denetlenemedi — geri alınabilir olduğunu "
+                    "söyleme.")
+        # Damga başta: olay önizlemesi ilk 140 karakterde kesilir (denetçi kapısı onu okur).
+        return f"SİLİNDİ (doğrulandı): Geri Dönüşüm Kutusu'nda, geri alınabilir — {target}"
     except subprocess.TimeoutExpired:
         return "ZAMAN AŞIMI: silme 20 sn içinde bitmedi."
     except OSError as exc:
@@ -334,12 +388,30 @@ def write_file(path: str, content: str, mode: str = "overwrite") -> str:
         if mode == "append" and target.exists():
             with open(target, "a", encoding="utf-8") as f:
                 f.write(content)
-            return f"Başarılı: '{target}' sonuna {len(content)} karakter eklendi."
+            if not _written(target, content, tail=True):
+                return f"DOĞRULANAMADI: '{target}' sonuna ekleme geri okunamadı. 'Ekledim' deme."
+            # Damga başta: olay önizlemesi ilk 140 karakterde kesilir (denetçi kapısı onu okur; CT1 B8).
+            return f"Başarılı (doğrulandı): '{target}' sonuna {len(content)} karakter eklendi."
 
         target.write_text(content, encoding="utf-8")
-        return f"Başarılı: '{target}' yazıldı ({len(content)} karakter)."
+        if not _written(target, content):
+            return f"DOĞRULANAMADI: '{target}' yazıldı ama geri okunan içerik eşleşmiyor. 'Yazdım' deme."
+        return f"Başarılı (doğrulandı): '{target}' yazıldı ({len(content)} karakter)."
     except Exception as exc:
         return f"DOSYA YAZMA HATASI: {exc}"
+
+
+def _written(target: Path, content: str, tail: bool = False) -> bool:
+    """Yazma doğrulaması (CT1 B8): dosya diskten geri okunur; baytlar (boyut + içerik) metin kipinin yazacağıyla
+    (satır sonu `os.linesep`, UTF-8) eşleşir mi? Eklemede dosyanın sonu eklenen parçayla eşleşmeli."""
+    want = str(content).replace("\n", os.linesep).encode("utf-8")
+    try:
+        if not target.is_file():
+            return False
+        back = target.read_bytes()
+    except OSError:
+        return False
+    return back.endswith(want) if tail else back == want
 
 
 def edit_file(path: str, old_text: str, new_text: str) -> str:
@@ -458,7 +530,15 @@ def open_target(target: str, browser: str = "") -> str:
     low = raw.lower()
     try:
         if low.startswith(("http://", "https://")) or _looks_like_url(low):
-            return open_url(raw, browser)
+            # CT1 B3: komut başarı kanıtı değildir — açılan sayfanın gerçek durumu (oynuyor mu, engel kimin işi).
+            # Açmadan ÖNCEKİ tarayıcı başlıkları: pencere hâlâ eski sayfayı gösteriyorsa ona bakılmaz.
+            from tools import page_check
+
+            onceki = page_check.browser_titles()
+            res = open_url(raw, browser)
+            if res.startswith(("HATA", "TARAYICI AÇMA HATASI")):
+                return res
+            return res + "\n" + page_check.line_for("", raw, onceki)
 
         if low in SAFE_APP_ALIASES:
             cmd = SAFE_APP_ALIASES[low]

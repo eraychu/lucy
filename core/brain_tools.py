@@ -151,6 +151,8 @@ BUILTIN_TOOL_DEFINITIONS = [
             "description": "Bir uygulamayı ya da pencereyi (Opera, Chrome, Spotify, Not Defteri, oyun vb.) NAZİKÇE kapatır ve "
                            "gerçekten kapandığını doğrular. Pencere/uygulama kapatmak için HER ZAMAN bunu kullan; "
                            "run_powershell ile Stop-Process/taskkill YAZMA. TEK SEKME kapatmak için KULLANMA (tüm tarayıcı kapanır). "
+                           "Tarayıcının kapanış onay penceresini (ör. 'sekmeler kapatılsın mı?') araç kendisi geçer; "
+                           "bunun için see_screen/SendKeys/PowerShell DENEME. "
                            "Sonuç 'DOĞRULANAMADI' ise 'kapattım' deme.",
             "parameters": {
                 "type": "object",
@@ -479,6 +481,23 @@ EXTRA_AUTONOMOUS_DEFS = [
                     "nerede": {"type": "string", "enum": ["ayni", "yeni"], "description": "eylem='ac' için: önceki sekmenin yerine mi, yeni sekme mi."},
                 },
                 "required": ["eylem"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "page_state",
+            "description": (
+                "Tarayıcıda açık sayfanın GERÇEK durumunu okur (yalnız okur, onaysız): video oynuyor mu, sayfayı "
+                "engelleyen bir şey var mı ve engel senin çözebileceğin türden mi (cozulur) yoksa Eray'ın yapması "
+                "gereken bir şey mi (eray_gerekir). Bir engeli çözdükten sonra yeniden doğrulamak için kullan. "
+                "Başlık verilmezse son açtığın sekmeye bakar."),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "baslik": {"type": "string", "description": "İsteğe bağlı: bakılacak sekmenin/pencerenin başlığı."},
+                },
             },
         },
     },

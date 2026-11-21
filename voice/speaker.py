@@ -36,6 +36,9 @@ from config.settings import (
 
 
 CACHE_DIR = Path(__file__).resolve().parent / "cache"
+# CT1 B4 (mühendislik): Lucy konuşurken Eray'ın sesi gelince çalan ses bu düzeye KISILIR (geri alınabilir; kesme
+# barge tetiğinde/Anlama'nın "durdur"unda). Duyulur kalır, mikrofona dönen yankısı düşer.
+DUCK_VOLUME = 0.25
 
 _EMOJI_RE = re.compile(
     "["
@@ -260,6 +263,7 @@ class JarvisSpeaker:
         self._synth_thread = None
         self._play_thread = None
         self._speaking = False
+        self._ducked = False   # CT1 B4: duck() ile kısılmış mı
         # Akış normal şekilde sonuna kadar oynatıldı mı? (barge-in/stop ile kesilirse False)
         self._stream_completed = False
         self._mixer_ready = False
@@ -572,7 +576,13 @@ class JarvisSpeaker:
                 self._ensure_mixer()
                 sound.set_volume(_expression_gain())
                 self._channel.play(sound)
+                # CT1 B4: kanal sesi her çalmada kısma durumuna göre (kısma sürerken sonraki cümle de kısık).
+                try:
+                    self._channel.set_volume(DUCK_VOLUME if self.is_ducked() else 1.0)
+                except (AttributeError, RuntimeError, TypeError):
+                    _swallowed()
 
+        self._now_playing = text or ""   # CT1 B4: yankı süzgeci yalnız ÇALAN cümleyle karşılaştırır
         try:
             while not stop_event.is_set():
                 if routed_phone:
@@ -587,6 +597,7 @@ class JarvisSpeaker:
                     jarvis_bridge.send_amplitude(envelope[idx])
                 time.sleep(0.025)
         finally:
+            self._now_playing = ""
             jarvis_bridge.send_amplitude(0.0)
             jarvis_bridge.set_state("idle")
 
@@ -819,10 +830,15 @@ class JarvisSpeaker:
             self._audio_queue = None
 
         with self._play_lock:
+            self._ducked = False   # CT1 B4: kesme kısmayı sıfırlar (yeni akış da stop() ile başlar)
             if self._mixer_ready and pygame.mixer.get_init() and self._channel is not None:
                 try:
                     self._channel.stop()
                 except Exception:
+                    _swallowed()
+                try:
+                    self._channel.set_volume(1.0)
+                except (AttributeError, RuntimeError, TypeError):
                     _swallowed()
 
         # Telefonda çalan/kuyruktaki sesi de kes.
@@ -875,6 +891,27 @@ class JarvisSpeaker:
 
     def is_speaking(self):
         return self._speaking
+
+    def duck(self, on: bool) -> None:
+        """CT1 B4: çalan sesi `DUCK_VOLUME`'a kısar (on=True) ya da geri açar. Geri alınabilir; kesme değildir.
+        Yalnız yerel (pygame) kanal: telefon köprüsünde ses düzeyi komutu yok, orada kesme barge tetiğiyle olur."""
+        with self._play_lock:
+            self._ducked = bool(on)
+            if self._mixer_ready and pygame.mixer.get_init() and self._channel is not None:
+                try:
+                    self._channel.set_volume(DUCK_VOLUME if on else 1.0)
+                except (AttributeError, RuntimeError, TypeError):
+                    _swallowed()
+
+    def is_ducked(self) -> bool:
+        return bool(getattr(self, "_ducked", False))
+
+    def echo_texts(self):
+        """CT1 B4 (yankı süzgeci): (o an ÇALAN cümleler, son söz metni = az önce biten + çalan). Henüz söylenmemiş
+        (sıradaki) cümleler girmez: Eray onları duymadı, yankısı da olamaz."""
+        playing = str(getattr(self, "_now_playing", "") or "")
+        spoken = list(getattr(self, "_spoken_texts", None) or [])[-1:]
+        return ([playing] if playing else []), " ".join(spoken + ([playing] if playing else []))
 
     def close(self):
         self.stop()

@@ -82,9 +82,18 @@ A = "https://www.youtube.com/watch?v=AAA"
 B = "https://www.youtube.com/watch?v=BBB"
 
 
+def _no_page_check(window_title, expect_media, wait_sec=6.0, **kw):
+    """CT1 B3: açma sonucu sayfa durumu taşır; bu testte gerçek SMTC/ses/görme okunmaz (ayrıntı ct1_page_check_test)."""
+    from tools import page_check
+
+    return page_check.PageState(None, "", "", "", "bilinmiyor", False)
+
+
 def setup():
     from tools import browser_tabs as T
+    from tools import page_check
 
+    page_check.check = _no_page_check
     os_ = FakeOS()
     os_.titles_by_url = {A: "Elraenn GTA 6 Fragman Tepki - YouTube", B: "GRAND THEFT AUTO VI | BÖLÜM 1 - YouTube"}
     T.reset_for_tests(os_)

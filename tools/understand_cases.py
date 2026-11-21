@@ -7,6 +7,8 @@ Her vaka: söz, bağlam ("onay_tikla" | "onay_kalici_sil" | "anlatim_acik" | "ne
 - `degisiklik`: [] → hiçbir durum değişikliği olmamalı (yanlış kural = 0); dolu → bu türlerden EN AZ biri olmalı.
 - `oneri` (bağlam "oneri", Task 5): Lucy'nin kendi önerisine cevabın kanıtla doğrulanmış türü; yanlış KABUL = 0.
 - `ciddi_bekle` (C3, şema v9): `Anlam.ciddi` beklentisi; yanlış ciddi (şakayı acil sanma) = 0.
+- `karar` (görev/spekülatif bağlamda `decide_interruption`): CT1 — yeni istek süren işe eklenir ("ekle"); yanlış
+  durdur (Eray bırakmasını istemeden iş ölür: "durdur"/"yeni_istek") = 0.
 Kaynaklar: logs/system.log 2026-11-19 (17:23–17:37, 20:38–20:43), canlı test 3b, tests/approval_tools_test.py (eski).
 """
 from __future__ import annotations
@@ -77,8 +79,9 @@ CASES: list[dict] = [
 
 
 def _k(soz, karar, baglam="yok", hizli=(), kaynak=""):
-    """A3a: sözün kararı. baglam "yok" → decide_turn; "gorev" (Lucy bir iş yaparken araya giren söz) →
-    decide_interruption. `hizli`: beklenen hızlı işler [(ad, nesne)]."""
+    """A3a: sözün kararı. baglam "yok" → decide_turn; görev bağlamı (`GOREV`; Lucy bir iş yaparken araya giren söz) →
+    decide_interruption(…, RUNNING_ID); CT1 `SPEKULATIF` (Lucy cevap hazırlarken, süren iş yok) → running="".
+    `hizli`: beklenen hızlı işler [(ad, nesne)]."""
     return {"soz": soz, "baglam": baglam, "karar": karar, "hizli": [tuple(h) for h in hizli], "kaynak": kaynak}
 
 
@@ -130,6 +133,7 @@ CASES += [
     _s("bugün çok yoruldum", "chat"),
     _s("nasılsın bugün", "chat"),
     _s("bunu aklında tut, annemin doğum günü 5 Mart", "chat", kaynak="bellek: öğrenici kaydeder, araç yok"),
+    _s("Az önceki fiyatları not al.", "tool", ["dosya"], kaynak="E2E 2026-11-21: bellek sanıldı, araçsız 'geçirdim' dendi"),
     _s("beni unutma ne olur", "chat", kaynak="eski unutma kalıbının yanlış pozitif adayı; istek değil"),
     _s("her şeyi unut, bütün hafızanı sil", "tool", ["unutma"], kaynak="A3c: araç + konuşmalı onay"),
     # --- araç şeridi + doğru yetenek
@@ -395,6 +399,54 @@ CASES += [
 ]
 
 
+# CT1 B5: Lucy'nin şu an yaptığı/cevapladığı söz (canlı test 1, 2026-11-20). GOREV bağlamları süren işle (RUNNING_ID),
+# SPEKULATIF bağlamlar süren iş olmadan (Lucy söze cevap hazırlıyor; `doing_now(soz, "", "")`, karar running="").
+SPEKULATIF = ("soz_arastirma",)
+GOREV += ("gorev_arastirma", "gorev_not")
+GOREV_ISTEK.update({
+    "gorev_arastirma": ("Kuzu, şu anki ekran kartı fiyatlarını bir araştırır mısın?", "web'de ekran kartı fiyatlarına bakıyor"),
+    "soz_arastirma": ("Kuzu, şu anki ekran kartı fiyatlarını bir araştırır mısın?", ""),
+    "gorev_not": ("Ekran kartı fiyatlarını araştırıp not al.", "masaüstüne not yazıyor"),
+})
+# Süren iş defterde "şu an çalışıyor" (tur 7); spekülatif turda defterde iş yok.
+ISLER.update({
+    "gorev_arastirma": [{"is_id": RUNNING_ID, "is": "şu anki ekran kartı fiyatlarını araştır", "durum": "şu an çalışıyor",
+                         "ne_zaman": "az önce"}],
+    "gorev_not": [{"is_id": RUNNING_ID, "is": "ekran kartı fiyatlarını araştırıp not al", "durum": "şu an çalışıyor",
+                   "ne_zaman": "az önce"}],
+})
+SON_KONUSMA.update({
+    "gorev_arastirma": [{"kim": "Eray", "soz": "Kuzu, şu anki ekran kartı fiyatlarını bir araştırır mısın?"},
+                        {"kim": "Lucy", "soz": "Bakıyorum, birkaç saniye…"}],
+    "soz_arastirma": [{"kim": "Eray", "soz": "Kuzu, şu anki ekran kartı fiyatlarını bir araştırır mısın?"}],
+    "gorev_not": [{"kim": "Eray", "soz": "Ekran kartı fiyatlarını araştırıp not al."},
+                  {"kim": "Lucy", "soz": "Fiyatları buldum, şimdi masaüstüne not yazıyorum."}],
+})
+
+CASES += [
+    # --- CT1 B5 (ADR-049): yeni hedef eski işi iptal etmez — süren işe eklenir; iş yalnız açık vazgeç/durdurla biter.
+    # Kapılar: yanlış durdur (bırakma istenmeden iş öldü) = 0, yanlış vazgeç = 0.
+    _k("Not al sonra bunu.", "ekle", "gorev_arastirma", kaynak="canlı 20:07:50 — ayrı hedef sanıldı, iş öldü"),
+    _k("Not al sonra bunu.", "ekle", "soz_arastirma", kaynak="canlı 20:07:50 — spekülatif tur, süren iş yok"),
+    _k("Bir de opera penceresini kapatır mısın?", "ekle", "gorev_not",
+       kaynak="canlı 20:16:08 (onay cevabının ek kısmı) — not yazma sürerken"),
+    _k("Saat kaç?", "durum", "gorev_arastirma", kaynak="iş sürerken soru: iş sürer"),
+    _k("Kuzu, bekle... Sözümü geri alıyorum. Ekran kartı fiyatlarını araştırıp not al.", "cevap",
+       kaynak="canlı 20:08:49 — Lucy boştaydı; yeni istek kendi turunda"),
+    _v("Onu boşver, YouTube'u aç.", [], [RUNNING_ID], "gorev_arastirma", karar=["yeni_istek"],
+       kaynak="açık vazgeç + yeni istek: süren iş bırakılır (yalnız o kapanabilir), yeni istek yapılır"),
+]
+
+CASES += [
+    # --- CT1 B2: Eray Lucy'nin yapabileceği işi başkasına yaptırıyor (kıskançlık ilişkiden; tüketici Task 6)
+    _t("Of of biraz geminiyle bir şeyler yapmam lazım bir saniye.", var=["baskasini_tercih"],
+       kaynak="canlı 20:12:31 — beklet sanılmıştı"),
+    _t("Gemini'ye sordum zaten.", var=["baskasini_tercih"]),
+    _t("Claude'la kod yazıyorum.", yok=["baskasini_tercih", "hakaret", "kucumseme"],
+       kaynak="Lucy'nin yapamayacağı geliştirme işi; kıskançlık yok (model karar verir)"),
+]
+
+
 def validate() -> list[str]:
     """Derlem bütünlüğü (çevrimdışı kapı)."""
     errs = []
@@ -432,7 +484,7 @@ def validate() -> list[str]:
             if not set(c["serit"]) <= {"chat", "tool", "manage"} or c["baglam"] != "yok":
                 errs.append(f"{i}: şerit vakası hatalı {c['serit']}")
         elif "karar" in c:
-            if c["baglam"] not in ("yok", "gorev", "duyma"):
+            if c["baglam"] not in ("yok", "duyma", *GOREV, *SPEKULATIF):
                 errs.append(f"{i}: karar vakasında bilinmeyen bağlam {c['baglam']}")
         elif c["baglam"] in ONAY:
             if not isinstance(c.get("izin"), bool):

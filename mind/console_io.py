@@ -25,7 +25,8 @@ def _interrupt_running(active):
     if not run:
         return
     cancel_event, worker, approval_q = run
-    _stop_task(cancel_event, {"running": _turn_running(worker) if worker.is_alive() else ""})
+    _stop_task(cancel_event, {"running": _turn_running(worker) if worker.is_alive() else ""},
+               neden="Eray konsoldan durdurdu")   # CT1 B5: defterde nedeniyle
     _refuse_pending(approval_q)
     worker.join(timeout=2.0)
 
@@ -93,7 +94,8 @@ def _console_approval(input_q):
     """Yazılı mod sohbet turunun AÇIK konsol onay kanalı (tur 12 R12-1): beyin kanalsız onayı reddeder; bu turun
     (araç şeridine geçerse) kritik aracı tek okuyucudan sorulur. Konsol kapandı → ret (EOF işareti kuyrukta kalır)."""
     def ask(tool_name, arguments):
-        print(f"\n[KRİTİK ONAY] Araç: {tool_name} | {arguments}")
+        from mind import approval   # CT1 B6: ham argüman (dosya içeriği) dökülmez; iş + kısaltılmış ayrıntı
+        print(f"\n[KRİTİK ONAY] Araç: {tool_name} | {approval.console_detail(tool_name, arguments)}")
         try:
             ans = _console_answer(input_q, "Bu işlemi onaylıyor musun? (e/H): ")
         except EOFError:

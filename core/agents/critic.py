@@ -13,6 +13,7 @@ import re
 import time
 from dataclasses import dataclass, field
 
+from core.agents import action_scope
 from core.jarvis_log import get_logger
 from core.model_policy import agent_settings
 
@@ -95,6 +96,101 @@ def _evidence(observation: dict | None, tool_log: list[dict] | None, limit: int 
     if obs.get("tools") is not None:
         lines.append(f"Toplam araç çağrısı: {obs.get('tools')}")
     return "\n".join(lines) or "(araç kanıtı yok)"
+
+
+# Doğrulama sözleşmesi olan araçlar: başarı sonucu kendi "(doğrulandı)" damgasını taşır (damga denetimi tek kaynakta:
+# `tool_result.verified`; CT1 B8).
+VERIFY_CONTRACT_TOOLS = frozenset({"close_app", "delete_file", "restore_file", "write_file"})
+
+
+def _side_effect(name) -> bool:
+    n = str(name or "").strip().lower()
+    return n in VERIFY_CONTRACT_TOOLS or action_scope.is_action_tool(n)
+
+
+def verified_turn(tool_log: list | None, observation: dict | None, goals: int = 0, used=()) -> bool:
+    """Denetçi bu turda israf mı? (CT1 B8, vizyon §19A) Yalnız şu durumda True:
+    - turda en az bir yan etkili araç var; HER yan etkili araç doğrulama sözleşmelidir ve sonucu doğrulanmıştır
+      (`tool_result.verified`; olayın `ok`'u da) — sözleşmesiz araçta (PowerShell, tıklama...) çıktıdaki "doğrulandı"
+      sözcüğüne güvenilmez;
+    - beynin bu turda çağırdığı her yan etkili araç (`used`, adıyla ve sayısıyla) doğrulanmış olaylarda vardır (olay
+      kaybolduysa kanıt eksiktir);
+    - Anlama'nın hedef sayısı (`goals`, yapısal alan; ADR-043) ≥ 1 ve doğrulanmış eylem sayısını aşmaz (istenen işin
+      bir kısmı hiç yapılmadıysa denetçi görsün). Anlam yoksa `goals=0` → False;
+    - gözlemci bu görev için anomali bildirmemiştir.
+    Aksi halde False (denetçi bugünkü gibi çalışır)."""
+    from collections import Counter
+
+    from core import tool_result
+
+    if (observation or {}).get("anomalies"):
+        return False
+    actions = []
+    for e in tool_log or []:
+        if isinstance(e, dict) and _side_effect(e.get("name")):
+            actions.append((str(e.get("name") or "").strip().lower(), e))
+    if not actions or not all(name in VERIFY_CONTRACT_TOOLS and bool(e.get("ok", True))
+                              and tool_result.verified(e.get("preview"), name) for name, e in actions):
+        return False
+    if goals < 1 or goals > len(actions):
+        return False
+    have = Counter(name for name, _ in actions)
+    want = Counter(str(n or "").strip().lower() for n in used or () if _side_effect(n))
+    return all(have[n] >= k for n, k in want.items())
+
+
+def last_action(tool_log: list | None) -> dict | None:
+    """Turdaki son yan etkili araç olayı. Seçim denetimi açan izin listesiyle (`action_scope`, tek kaynak; brain_agent
+    de onu kullanır) + doğrulama sözleşmeli araçlar."""
+    for e in reversed(list(tool_log or [])):
+        if not isinstance(e, dict):
+            continue
+        name = str(e.get("name") or "").strip().lower()
+        if name in VERIFY_CONTRACT_TOOLS or action_scope.is_action_tool(name):
+            return e
+    return None
+
+
+def action_ok(entry: dict | None) -> bool:
+    """Son eylemin yapısal durumu `ok` mu? (`tool_result.classify`; olayın kendi `ok=False`'u da sayılır)"""
+    if not entry:
+        return False
+    from core import tool_result
+
+    return bool(entry.get("ok", True)) and tool_result.classify(entry.get("preview"), str(entry.get("name") or "")).ok
+
+
+def reconcile(verdict: Verdict, llm_view: dict | None, tool_log: list | None) -> Verdict:
+    """Gözlemci–denetçi uzlaşması (CT1 B7): gözlemci `fix`/`abort` derken denetçi kabul ettiyse son yan etkili araca
+    bakılır: durumu `ok` değilse (unverified/error/denied/…) ya da doğrulama sözleşmeli bir araç "doğrulandı" damgası
+    taşımıyorsa kabul kalkar (`fix_hint` = gözlemcinin gerekçesi; kurtarma `recovery.should_retry` sınırında bir tur
+    dener). Sözleşmesiz araçların `ok` sonucunda gözlemcinin itirazı kabulü kaldırmaz. Gözlemci itiraz etmediyse,
+    denetçi zaten reddettiyse, ekonomi kipi kabulüyse ya da turda yan etkili araç yoksa karar aynen döner."""
+    if verdict is None or not verdict.accepted or not isinstance(llm_view, dict):
+        return verdict
+    if verdict.skipped == "economy_mode":
+        return verdict
+    if str(llm_view.get("verdict") or "").strip().lower() not in ("fix", "abort"):
+        return verdict
+    last = last_action(tool_log)
+    if last is None:
+        return verdict
+    name = str(last.get("name") or "").strip().lower()
+    from core import tool_result
+
+    if action_ok(last) and (name not in VERIFY_CONTRACT_TOOLS or tool_result.verified(last.get("preview"), name)):
+        return verdict
+    reason = str(llm_view.get("reason") or "").strip()[:200] or "gözlemci kanıtla çelişki gördü"
+    log.warning(f"[CRITIC] uzlaşma: denetçi kabulü kalktı — son eylem ({name}) doğrulanmış kanıt taşımıyor; "
+                f"gözlemci: {reason[:100]}")
+    return Verdict(
+        accepted=False,
+        score=min(int(verdict.score or 0), 40),
+        reasons=[f"gözlemci: {reason}"[:160], f"son eylemin ({name}) doğrulanmış kanıtı yok"][:4],
+        fix_hint=reason[:300],
+        model=verdict.model,
+        seconds=verdict.seconds,
+    )
 
 
 def evaluate(goal: str, answer: str, observation: dict | None = None,

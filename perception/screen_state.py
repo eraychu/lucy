@@ -79,6 +79,14 @@ class Snapshot:
     # D-2 / tur 3 #2: görünen pencerelerden SAHİBİ başka bir YZ uygulaması süreci olanların başlıkları (kimlik
     # `tools/window_state.other_ai_titles`'tan: süreç adı; başlıktaki "Claude" kelimesi YZ penceresi demek değildir).
     ai_windows: tuple = ()
+    # CT1 B2: ön plan penceresinin ekranda kesintisiz görünür olduğu ilk an (ön planda ya da herhangi bir monitörde;
+    # biçim işaretleri atılmış başlık anahtarıyla). Uzun süredir açık pencere (Eray'ın geliştirme penceresi) her turda
+    # "yeni" gibi vurgulanmasın. `fg_at_start`: pencere Lucy'nin ilk gözleminden beri görünür (gerçek süre bilinmiyor).
+    fg_since: float = 0.0
+    fg_at_start: bool = True
+
+
+FG_SETTLED_SEC = 120.0   # bu kadar süre aynı kalan ön plan penceresi "yeni değil" (biçim eşiği, davranış sayacı değil)
 
 
 _LOCK = threading.Lock()
@@ -109,6 +117,14 @@ def page_of(title: str) -> tuple[str, str]:
     if _is_media_title(title):
         return "medya", t
     return "diger", t
+
+
+_TITLE_NOISE_RE = re.compile(r"[^\w\s]|[\d_]")
+
+
+def _title_key(title: str) -> str:
+    """Görünürlük anahtarı (biçim işi): dönen simge, "(3)" sayacı, "●" gibi işaretler ve rakamlar atılmış başlık."""
+    return " ".join(_TITLE_NOISE_RE.sub(" ", str(title or "").casefold()).split())
 
 
 def _fold(s: str) -> str:
@@ -209,10 +225,30 @@ def update(*, now: float, fg: str, monitors=(), audio_level: float = 0.0, smtc: 
         if events:
             version += 1
         gorsel = prev.gorsel if (prev.gorsel and prev.gorsel.page_version == page_version) else None
+        # CT1 I1: ön plan "ne zamandır" = başlığın ekranda (ön plan ya da herhangi bir monitör) kesintisiz görünür
+        # olduğu ilk an. Geri dönülen ama zaten görünür olan pencere ve kıpırdayan başlık (spinner, sayaç) sıfırlamaz.
+        _S.setdefault("first_ts", now)
+        seen_prev: dict = _S.get("seen") or {}
+        visible = {_title_key(t) for t in (fg, *(t for _n, t in mons))} - {""}
+        seen = {k: seen_prev.get(k, now) for k in visible}
+        fg_key = _title_key(fg)
+        if fg_key:
+            _S["fg_key"] = fg_key
+            fg_since = seen.get(fg_key, now)
+            fg_at_start = fg_since <= float(_S.get("first_ts", now))
+        else:
+            # CT1 final: boş ya da yalnız rakam/işaret başlık (yükleniyor, odak yok) pencere değişimi kanıtı değildir:
+            # önceki yaş korunur, son adlı ön plan penceresi görünür sayılmaya devam eder.
+            last_key = _S.get("fg_key", "")
+            if last_key in seen_prev:
+                seen.setdefault(last_key, seen_prev[last_key])
+            fg_since, fg_at_start = prev.fg_since, prev.fg_at_start
+        _S["seen"] = seen
         snap = Snapshot(version=version, page_version=page_version, ts=now, fg=fg, monitors=mons, page=page,
                         page_title=page_title, media_window=media_window, medya=medya, gorsel=gorsel,
                         changed_at=now if events else prev.changed_at, page_changed_at=page_changed_at,
-                        view_version=view_version, view_changed_at=view_changed_at, ai_windows=ai)
+                        view_version=view_version, view_changed_at=view_changed_at, ai_windows=ai,
+                        fg_since=fg_since, fg_at_start=fg_at_start)
         _S["snap"] = snap
         appeared = tuple(t for t in ai if t not in prev.ai_windows)
         gone = tuple(t for t in prev.ai_windows if t not in ai)
@@ -241,6 +277,19 @@ def snapshot() -> Snapshot:
 
 def media_window() -> str:
     return snapshot().media_window
+
+
+def empty_monitor_count(total: int, snap: Snapshot | None = None) -> int:
+    """Kaç monitör boş (CT1 B9; biçim işi): `monitors` her monitörde en üstte görünen pencereyi taşır — listede
+    olmayan ya da en üstünde yalnız masaüstü / Lucy'nin kendi penceresi olan monitör boştur. `total`: sistemdeki
+    monitör sayısı. Ekran Durumu henüz hiç yazılmadıysa 0 (bilinmeyen boş sayılmaz)."""
+    s = snap or snapshot()
+    if not s.ts:
+        return 0
+    from tools.window_state import is_own_title
+
+    dolu = sum(1 for _n, t in s.monitors if t and not is_own_title(t) and t.casefold() != "program manager")
+    return max(0, int(total) - dolu)
 
 
 def _primary_title(fg: str, mons) -> str:
@@ -296,13 +345,29 @@ def _age(now: float, ts: float) -> str:
     return f"{max(0, int(round(now - ts)))} sn önce"
 
 
+def _fg_age(now: float, s: Snapshot) -> str:
+    """Ön plan penceresinin ne zamandır önde olduğu (CT1 B2): kalıcı pencere "yeni değil" diye işaretlenir."""
+    if not s.fg_since:   # hiç adlı ön plan görülmedi: yaş bilinmez, uydurulmaz
+        return "ne zamandır önde olduğu bilinmiyor"
+    sec = max(0.0, now - s.fg_since)
+    if sec >= FG_SETTLED_SEC:
+        mins = int(sec // 60)
+        dur = f"{mins // 60} sa {mins % 60} dk" if mins >= 60 else f"{mins} dk"
+        # İlk gözlemden beri açıksa öncesi bilinmez: süre uydurulmaz, alt sınır söylenir (M1).
+        return f"{'en az ' if s.fg_at_start else ''}{dur}'dır önde (olağan, yeni değil)"
+    if s.fg_at_start:
+        return "sen açıldığında zaten açıktı (yeni değil)"
+    return "az önce öne geldi"
+
+
 def prompt_line(now: float | None = None) -> str:
     """Bağlam satırı (beyin bunu KIRPMAZ). Yalnız gerçekten bilinen; bilinmeyen 'bilinmiyor' olarak."""
     s = snapshot()
     if not s.ts:
         return ""
     now = time.time() if now is None else now
-    parts = [f"[EKRAN DURUMU] Ekranda şu an ({_age(now, s.ts)} doğrulandı): ön planda «{s.fg[:90] or '?'}»"]
+    parts = [f"[EKRAN DURUMU] Ekranda şu an ({_age(now, s.ts)} doğrulandı): ön planda «{s.fg[:90] or '?'}» — "
+             f"{_fg_age(now, s)}"]
     if len(s.monitors) > 1:
         parts.append("monitörler: " + "; ".join(f"{n} «{t[:70]}»" for n, t in s.monitors))
     label = _PAGE_TR.get(s.page, "")
@@ -315,9 +380,10 @@ def prompt_line(now: float | None = None) -> str:
         parts.append(f"görülen sahne ({_age(now, s.gorsel.ts)}): {s.gorsel.metin[:300]}")
     if s.ai_windows:   # kimlik süreçten (window_state.other_ai_titles), başlık kelimesinden değil (tur 3 #2)
         names = " ve ".join(f"«{t[:40]}»" for t in s.ai_windows[:2])
-        who = ("başka yapay zekâ uygulamalarının pencereleridir" if len(s.ai_windows) > 1
-               else "başka bir yapay zekâ uygulamasının penceresidir")
-        parts.append(f"{names} {who}, sen değilsin (senin kendi pencerelerin bu listede yer almaz)")
+        # CT1 (bulgu 9): kimlik karışmasın diye söylenir ama nötr — olağan bir araç, rakip değil; Eray sormadıkça anılmaz.
+        who = ("başka yapay zekâ uygulamalarının pencereleri" if len(s.ai_windows) > 1
+               else "başka bir yapay zekâ uygulamasının penceresi")
+        parts.append(f"{names} {who}: sen değilsin; Eray'ın kullandığı olağan bir araç, rakibin değil")
     return ("; ".join(parts) + ". Ekranla ilgili soruda BU satır geçmişteki eski gözlemlerden önce gelir; burada "
             "olmayan sahneyi uydurma ve 'bilinmiyor'u 'yok' diye söyleme.")
 
@@ -411,3 +477,6 @@ def reset_for_tests() -> None:
     with _LOCK:
         _S["snap"] = Snapshot()
         _S["audio_at"] = -1e9
+        _S.pop("seen", None)
+        _S.pop("first_ts", None)
+        _S.pop("fg_key", None)

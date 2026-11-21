@@ -1,4 +1,4 @@
-"""`Anlam` şeması (sürüm 9) —Eray'ın bir sözünün bağlamıyla anlaşılmış hali (ADR-043).
+"""`Anlam` şeması (sürüm 10) —Eray'ın bir sözünün bağlamıyla anlaşılmış hali (ADR-043).
 
 Kalıp değil zengin anlam (Eray, 2026-11-19 madde 11): alanların çoğu serbest metindir. Sabit adlı tek yer
 `durum_degisikligi.tur`: Lucy'nin bedeninin/otoritelerinin YAPABİLDİĞİ işlerin adları (bir arayüz; anlamı sınırlamaz).
@@ -14,8 +14,8 @@ import re
 from dataclasses import dataclass, field
 
 # v6 (Y2): bekleyen_sorular[].ilgili zorunlu bool; v7 (tur 5): vazgec.is_id; v8 (Adım 3): oneri_cevabi;
-# v9 (C3 Duygu): Anlam.ciddi (korunan iş ayrımı) + tutum ilgisizlik
-SCHEMA_VERSION = 9
+# v9 (C3 Duygu): Anlam.ciddi (korunan iş ayrımı) + tutum ilgisizlik; v10 (CT1 B2): tutum baskasini_tercih
+SCHEMA_VERSION = 10
 KIME = ("lucy", "baska", "kendi", "belirsiz")
 # Lucy'nin bugün uygulayabildiği durum değişiklikleri (yeni yetenek = buraya ad + `soul/self_control.apply_change`).
 DURUM_TURLERI = ("sessizlik", "konusabilirsin", "anlatim_kapat", "yerinde_dur", "gezinebilirsin", "otur", "uzan",
@@ -45,7 +45,10 @@ YETENEKLER = ("video", "sekme", "uygulama", "medya", "ekran", "anlatim", "dosya"
 # v4 (A3c): Eray'ın Lucy'ye tutumu — duygu motorunun girdi arayüzü (eskiden soul/mood kelime sözlükleri). Sayısal
 # etkiler soul/mood'da; burada yalnız "ne oldu" (özürde siddet = samimiyet).
 # v9 (C3): ilgisizlik — Eray Lucy'yi bağlamında geçiştiriyor (eskiden short_streak/_SHORT_OK kelime sayacı).
-TUTUM_TURLERI = ("hakaret", "kucumseme", "sevgi", "ozur", "tesekkur", "saka", "ayrilma", "yorgunluk", "ilgisizlik")
+# v10 (CT1 B2): baskasini_tercih — Eray Lucy'nin yapabileceği bir işi başkasına/başka bir yapay zekâya yaptırıyor
+# (kıskançlık ilişkiden doğar, pencere adından değil; tüketici soul tarafında).
+TUTUM_TURLERI = ("hakaret", "kucumseme", "sevgi", "ozur", "tesekkur", "saka", "ayrilma", "yorgunluk", "ilgisizlik",
+                 "baskasini_tercih")
 # v8 (Adım 3, irade): Eray'ın Lucy'nin KENDİ önerisine cevabı (core/mind/will). Kelimeyle değil anlamdan; kanıt
 # alıntısıyla doğrulanır (`Anlam.proposal_answer`).
 ONERI_TURLERI = ("kabul", "ret", "kosul", "erteleme", "ilgisiz")

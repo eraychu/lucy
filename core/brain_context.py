@@ -31,6 +31,14 @@ def _now_context():
     )
 
 
+# CT1 B2 (canlı test 1): Eray'ın geliştirme penceresi sürekli açık; ekran satırı her turda "yeni" gibi okunup
+# cevaplara giriyordu. İlke ekran satırıyla birlikte (kırpılmadan) verilir.
+SCREEN_BACKGROUND_NOTE = (
+    "Ekran arka plandır: Eray sormadıkça ya da ekranda yeni bir şey olmadıkça ekrandaki pencereleri lafa sokma; "
+    "uzun süredir önde olan bir pencere yeni bir şey değildir."
+)
+
+
 # ---- Otonom animasyon/duygu direktifleri + gerçek durum enjeksiyonu ----
 DIRECTIVE_INSTRUCTION = (
     "[ANİMASYON & İFADE ETİKETLERİ]: Gerçekten bir şey hissettiğin anda cümlenin BAŞINA tek bir etiket "
@@ -207,6 +215,7 @@ class ContextMixin:
         from perception import screen_state   # ADR-043 A4: ekranda şu an ne var — tek otorite, kırpılmaz
         _screen = screen_state.prompt_line()
         if _screen:
+            _screen = f"{_screen} {SCREEN_BACKGROUND_NOTE}"   # CT1 B2: ekran arka plandır
             dyn.append(_screen)
         try:
             from core import config as _cfg

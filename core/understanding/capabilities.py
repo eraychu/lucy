@@ -40,15 +40,16 @@ def _y(ad, tanim, serit, araclar, ipucu=""):
 
 CATALOG: dict[str, Yetenek] = dict([
     _y("video", "YouTube'da video bulmak, açmak, izletmek", "tool",
-       {"youtube_find", "browser_tab", "watch_context", "media_control"},
+       {"youtube_find", "browser_tab", "watch_context", "media_control", "page_state", "screen_click"},
        "`youtube_find` ile adaylara bak (kanal doğru adla; güncel istekte siralama='yeni'), Eray'ın isteğine uyanı SEÇ "
        "ve `browser_tab` ile aç (öncekinin yerine ise nerede='ayni')."),
     _y("sekme", "tarayıcı sekmesini ya da sekmede açık videoyu/sayfayı açmak, kapatmak, değiştirmek", "tool",
-       {"browser_tab", "open_target"},
+       {"browser_tab", "open_target", "page_state", "screen_click"},
        "Sekme işleri için `browser_tab` (ac/kapat/durum); tarayıcının tamamını kapatma. Sonuç 'DOĞRULANAMADI' ise "
        "'kapattım' deme."),
     _y("uygulama", "bir programı ya da pencereyi açmak, kapatmak", "tool",
-       {"open_target", "close_app", "browser_close", "browser_tab", "get_active_context"},
+       {"open_target", "close_app", "browser_close", "browser_tab", "get_active_context", "page_state",
+        "screen_click"},
        "Açmak için `open_target`. Bir sekmeyi/videoyu kapatmak için `browser_tab` (eylem='kapat'); uygulamanın TAMAMI "
        "için `close_app` (run_powershell Stop-Process ya da tıklama DEĞİL). Sonuç 'DOĞRULANAMADI' ise 'kapattım' deme."),
     _y("medya", "çalan müziği/videoyu oynatmak, duraklatmak, sonraki/önceki, ses düzeyi (kapatmak değil)", "tool",
@@ -61,7 +62,8 @@ CATALOG: dict[str, Yetenek] = dict([
        {"start_video_commentary", "stop_video_commentary", "watch_context", "see_screen"},
        "Sürekli anlatım için `start_video_commentary` (mode=\"anlatim\"); anlatım yalnız `watch_context`/`see_screen` "
        "kanıtına dayanır, görmediğini anlatma."),
-    _y("dosya", "dosya/klasör okumak, yazmak, düzenlemek, listelemek, taşımak", "tool",
+    _y("dosya", "dosya/klasör okumak, yazmak, düzenlemek, listelemek, taşımak; not almak, bir şeyi yazıya geçirmek",
+       "tool",
        {"list_dir", "read_file", "write_file", "edit_file", "search_files", "run_powershell"},
        "Dosya işlerinde `list_dir`/`read_file`/`write_file`/`edit_file`/`search_files` kullan; `browser_*` ve "
        "`see_screen` çağırma."),
@@ -75,7 +77,7 @@ CATALOG: dict[str, Yetenek] = dict([
        {"web_search"}, "Güncel bilgi için `web_search` kullan; tarayıcı otomasyonuna gerek yok."),
     _y("tarayici", "bir sitede gezinmek, tıklamak, form doldurmak, giriş yapmak, indirmek", "tool",
        {"browser_open", "browser_state", "browser_click", "browser_type", "browser_scroll", "browser_back",
-        "browser_close", "browser_tab"},
+        "browser_close", "browser_tab", "page_state", "screen_click"},
        "Sayfa içinde işlem: `browser_open` + `browser_state` ile başla, her adımda tek araç çağır."),
     _y("zamanlama", "hatırlatma, alarm, ileri bir zamana iş kurmak", "tool",
        {"schedule_job", "list_scheduled_jobs", "cancel_scheduled_job"},
@@ -84,7 +86,8 @@ CATALOG: dict[str, Yetenek] = dict([
        "Bekleyen işler ve hatırlatmalar için listele/iptal/değiştir araçlarını kullan."),
     _y("arka_plan", "uzun sürecek bir işi arka planda yürütmek", "tool", {"start_background_task"},
        "İş uzun sürecek: `start_background_task` ile arka plana at, ön yüzde sohbeti kesme."),
-    _y("bellek", "Lucy'nin bir şeyi aklında tutması ya da tek bir şeyi unutması (bilgisayarda iş yok)", "chat", set()),
+    _y("bellek", "Lucy'nin bir şeyi yalnız kendi aklında tutması ya da tek bir şeyi unutması (bilgisayarda iş yok). "
+       "'Not al', 'not et', 'bir yere yaz' → bellek DEĞİL, dosya (Eray yazılı not ister)", "chat", set()),
     _y("unutma", "Lucy'nin BÜTÜN belleğini (konuşmalar, öğrendikleri) kalıcı olarak silmek", "tool",
        {"forget_all_memory"},
        "`forget_all_memory` geri alınamaz ve her zaman Eray'ın onayıyla çalışır; onay sorusunu sistem sorar. Sonuçtaki "

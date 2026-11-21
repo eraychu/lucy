@@ -34,10 +34,11 @@ def _apply_feelings(anlam, text):
     _FELT.update(text=text, at=now)
     try:
         from soul import mood, repair_loop
-        from soul.affect import AffectEvent, appraise
+        from soul.affect import AffectEvent, appraise, preferred_other
         before = mood.emotion_axes()
         appraise(AffectEvent(kind="utterance", text=text, meta={"tutum": anlam.tutum}))
         repair_loop.after_user_message(text, before=before, signals=anlam.tutum)
+        preferred_other(anlam.tutum, anlam.guven)   # CT1 B2: kıskançlık ilişkiden, onarımdan sonra (güvenle ölçekli)
         from core import emotion_sync
         emotion_sync.push()
     except Exception:  # noqa: BLE001 — duygu işlenemezse sohbet yine sürer
@@ -90,16 +91,30 @@ def _understand_now(text, timeout=8.0):
     return box["anlam"]
 
 
-def _understand_interruption(text, user_text, status, paused, worker=None):
+def _understand_interruption(text, user_text, status, paused, worker=None, hearing=None):
     """Görev/cevap sürerken araya giren söz — ses ve yazılı yol AYNI (tur 7; kelime kapısı yok). Süren iş görev
     defterindedir: kesilen turun (`worker` iş parçacığı) KENDİ işi (`lane.turn_task`; tur 8 N1 — arka plan işi değil).
     Anlama onu acik_isler'de "şu an çalışıyor" diye görür, vazgeç kimlikle uygulanır
-    (`core/turn/interruption.apply_changes`), karar `decide_interruption`. Dönüş: (kutu, karar); kutu["running"]."""
+    (`core/turn/interruption.apply_changes`), karar `decide_interruption`. Dönüş: (kutu, karar); kutu["running"],
+    kutu["key"] (CT1 B5: anlama BAŞLARKEN kesilen turun kimliği — beyin anlama sürerken biterse ek yine o tura yazılır
+    ve tur sonunda alınır; `_add_to_turn`)."""
     from core.understanding.turn import decide_interruption
+    from core.turn import lane as _lane
     running = _turn_running(worker)
-    box = _start_understanding(text, hints=_interruption.doing_now(user_text, status, running), running=running)
+    if hearing:   # CT1 B4 N2: tetiksiz kısık söz "yankı olabilir" bilgisiyle gider; karar Anlama'nın
+        box = _start_understanding(text, hints=dict(_interruption.doing_now(user_text, status, running), duyma=hearing),
+                                   running=running)
+    else:
+        box = _start_understanding(text, hints=_interruption.doing_now(user_text, status, running), running=running)
     box["running"] = running
+    box["key"] = _lane.turn_task(worker) if worker is not None else ""
     box["ev"].wait(8.0)
+    # CT1 final N1: söz iş açılmadan geldiyse iş anlama sürerken başlamış olabilir — karar ve durdurma TAZE süren işle
+    # (eskiden "onu boşver" kimliksiz durduruyordu: iş "durduruldu" ama nedeni yazılmıyordu).
+    if worker is not None:
+        box["key"] = box["key"] or _lane.turn_task(worker)
+        if not running:
+            running = box["running"] = _turn_running(worker)
     return box, decide_interruption(box["anlam"], paused, running)
 
 
@@ -110,12 +125,63 @@ def _turn_running(worker=None):
     return commitments.running_id(_lane.turn_task(worker) if worker is not None else None)
 
 
-def _stop_task(cancel_event, box_i):
+def _stop_task(cancel_event, box_i, neden=""):
     """Araya giren söz süren işi durdurdu: iptal + defterde iş ŞİMDİ "durduruldu" (işçi uzun bir araçta takılı kalsa da;
-    tur 8 N4 — boşta kimliksiz "boşver o işi" bu işi hedefler, ilgisiz eski işi değil)."""
-    cancel_event.set()
+    tur 8 N4 — boşta kimliksiz "boşver o işi" bu işi hedefler, ilgisiz eski işi değil). `neden` (CT1 B5): defterde
+    işin neden durduğu (Eray'ın sözüyle); Lucy sonra olmayan bir sebep uydurmaz. Kutudaki süren iş anlama başlarken
+    yoksa (iş anlama sürerken başladı) turun kimliğinden TAZE bakılır. Önce defter, sonra iptal: işçi iptali görüp
+    turu kapatmadan iş nedeniyle "durduruldu" olur (geç dönen iptal nedeni korur)."""
+    try:
+        from core.mind import commitments
+        box_i = box_i or {}
+        running = str(box_i.get("running") or "")
+        if not running and box_i.get("key"):
+            running = commitments.running_id(box_i["key"])
+        commitments.stop(running, neden=neden)
+    finally:
+        cancel_event.set()   # defter yazılamasa da iş HER ZAMAN durur
+
+
+def _add_to_turn(said, user_text, box_i, worker, turn_box, kaynak="ara"):
+    """CT1 B5 (ADR-049): araya giren söz yeni bir iş istiyor ama süren işi bırakmıyor (`decide_interruption` "ekle";
+    karar Anlama'dan). Ses ve yazılı yol aynı yardımcıdan geçer.
+    - Kesilen tur defterde kimlikli bir araç turuysa (anlama başlarken ya da şimdi) söz o turun ek kutusuna girer
+      (`core/turn/addenda`; beyin her ajan turunun başında okur): iş SÜRER (duraklatılmışsa duraklatılmış kalır). İş
+      hâlâ çalışıyorsa (anlamadan SONRA taze bakılır) defterde işe yazılır (`commitments.extend`). Beyin anlama
+      sürerken bittiyse ek tur sonunda alınır (`_leftover_addenda`) — biten işin cevabı atılmaz, iş baştan başlamaz.
+    - Turun hiç defter işi yoksa turun KENDİ anlamına bakılır: iş isteği ya da anlam henüz gelmedi (spekülatif tur;
+      kayıttaki vaka) → iki söz BİRLEŞİK yeni tur olur (yeniden anlaşılır); salt sohbet → yeni söz kendi turunda.
+    Dönüş: ("ek", tur kimliği, işin kimliği ya da "") | ("birlesik", birleşik söz, "") | ("ayri", söz, "")."""
     from core.mind import commitments
-    commitments.stop(str((box_i or {}).get("running") or ""))
+    from core.turn import addenda, lane
+    box_i = box_i or {}
+    key = box_i.get("key") or (lane.turn_task(worker) if worker is not None else "")
+    if key:
+        running = commitments.running_id(key)
+        addenda.push(key, said, kaynak)
+        if running:
+            commitments.extend(running, said)
+        return "ek", key, running
+    anlam = turn_box.get("anlam") if turn_box is not None and turn_box["ev"].is_set() else None
+    if anlam is None or anlam.hedefler or anlam.hizli_eylem:
+        return "birlesik", f"{user_text} {said}", ""
+    return "ayri", said, ""
+
+
+def _leftover_addenda(added, keep=False):
+    """Tur bitti: beynin tüketmediği ekler (son cevaptan sonra geldi) tek söz olarak — sonraki tur olur; kutular
+    temizlenir. `added`: (tur kimliği, işin kimliği) çiftleri. Bu turda yapılmayan ek işin defterinden düşer (iş
+    "…; ek: …" ile yapıldı görünmesin; ek sonraki turda kendi işi olur). `keep` (CT1 final N2): iş durduruldu ya da
+    yeni isteğe geçildi — ek durdurulan işin defterinde KALIR ("devam et"te kaybolmaz). Ek yoksa ""."""
+    from core.mind import commitments
+    from core.turn import addenda
+    texts = []
+    for key, job in added:
+        for e in addenda.leftover(key):
+            texts.append(e["text"])
+            if job and not keep:
+                commitments.unextend(job, e["text"])
+    return " ".join(texts)
 
 
 def _take_understanding(carried, text, hints=None):

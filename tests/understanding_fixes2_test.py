@@ -845,7 +845,7 @@ def r6_7_interruption_named_job_keeps_task():
           == "durdur", "r6t#1: açık durdur + eski iş → süren iş de durur")
     check(decide_interruption(A(durum_degisikligi=[{"tur": "vazgec", "is_id": "is1"}],
                                 hedefler=[{"eylem": "aç", "nesne": "YouTube", "yetenek": "uygulama"}]), False)
-          == "yeni_istek", "r6t#1: eski iş + yeni istek → yeni tur")
+          == "ekle", "r6t#1: eski iş kapanır + yeni istek süren işe eklenir (CT1 B5; eskiden yeni tur işi öldürürdü)")
 
     # Normal cevap: Lucy kapanan işi doğrulanmış olarak söyler (durum yanıtı "yapmadığını söyleme" der).
     C, ids, _now = _jobs(("raporu sil", "Hata.", ["error"]))

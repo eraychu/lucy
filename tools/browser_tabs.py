@@ -58,8 +58,11 @@ class RealOS:
         try:
             if u.IsIconic(hwnd):
                 u.ShowWindow(hwnd, 9)          # SW_RESTORE
-            u.keybd_event(0x12, 0, 0, 0)       # Alt: Windows'un öne getirme kısıtını aşmak için
-            u.keybd_event(0x12, 0, 2, 0)
+            # Windows'un öne getirme kısıtını aşmak için bir girdi olayı (son girdi bu süreçten olsun). Alt DEĞİL: Opera'da
+            # tek Alt ana menüyü açar, ardından gelen Ctrl+W/Ctrl+L menüye gidip boşa düşüyordu (E2E 2026-11-21: ilk
+            # kapatma "doğrulanamadı", ikinci deneme). F24 hiçbir uygulamada işlev taşımaz.
+            u.keybd_event(0x87, 0, 0, 0)       # VK_F24
+            u.keybd_event(0x87, 0, 2, 0)
             u.SetForegroundWindow(hwnd)
         except Exception:  # noqa: BLE001 — öne getirilemezse aşağıdaki kontrol yakalar
             _swallowed()
@@ -206,11 +209,49 @@ def _log(msg: str) -> None:
         _swallowed()
 
 
+def pencere_basligi(baslik: str = "") -> str:
+    """Okunacak tarayıcı penceresinin gerçek başlığı: `baslik` sekmesini aktif gösteren pencere; başlık yoksa ön plandaki
+    tarayıcı penceresi; bulunamazsa verilen başlık (biçim işi — CT1 B3 sayfa durumu için)."""
+    os_ = _S["os"]
+    wins = _browser_windows(os_)
+    k = _key(baslik)
+    if k:
+        return next((t for _h, t in wins if k in _fold(t)), str(baslik or ""))
+    fg = os_.foreground()
+    return next((t for h, t in wins if h == fg), "")
+
+
+def tarayici_basliklari() -> list[str]:
+    """Şu an görünen tarayıcı pencerelerinin başlıkları (CT1 B3: açmadan önceki durum)."""
+    return [t for _h, t in _browser_windows(_S["os"])]
+
+
+def son_sekme() -> tuple[str, str]:
+    """Lucy'nin son açtığı (kapanmamış) sekmenin (adres, başlık) çifti; yoksa ("", "")."""
+    with _LOCK:
+        tab = _last_open()
+        return (tab.url, tab.title) if tab is not None else ("", "")
+
+
 def ac(url: str, nerede: str = "yeni", baslik: str = "") -> str:
-    """URL'yi aç. nerede="ayni": Lucy'nin son sekmesi aktifse onun yerine (Ctrl+L), değilse yeni sekme + dürüst not."""
+    """URL'yi aç ve sonuca sayfanın GERÇEK durumunu ekle (CT1 B3: komut başarı kanıtı değildir — oynuyor mu, engel var
+    mı, engel Lucy'nin mi Eray'ın mı). Kontrol `_LOCK` DIŞINDA: görme birkaç saniye sürebilir, sekme kapatmayı kilitlemez.
+    `_open_new` sonucu da bu yoldan geçer (yeni sekme ve aynı-sekme yedeği)."""
+    from tools import page_check
+
+    onceki = page_check.browser_titles()   # açmadan ÖNCE: sonra eski sayfaya bakılmasın (başlık yarışı)
+    res, tab = _ac(url, nerede, baslik)
+    if tab is None:   # açılmadı: bakılacak sayfa yok
+        return res
+    # Bu çağrının açtığı sekme (paralel turda "son sekme" başkası olabilir).
+    return res + "\n" + page_check.line_for(tab.title, tab.url, onceki)
+
+
+def _ac(url: str, nerede: str = "yeni", baslik: str = "") -> tuple[str, Tab | None]:
+    """(sonuç, açılan sekme ya da None) — URL'yi aç. nerede="ayni": Lucy'nin son sekmesi aktifse onun yerine (Ctrl+L), değilse yeni sekme + dürüst not."""
     url = str(url or "").strip()
     if not url:
-        return "HATA: URL yok."
+        return "HATA: URL yok.", None
     if not url.lower().startswith(("http://", "https://")):
         url = "https://" + url
     os_ = _S["os"]
@@ -227,7 +268,7 @@ def ac(url: str, nerede: str = "yeni", baslik: str = "") -> str:
                 os_.hotkey("ctrl", "l")
                 os_.sleep(0.15)
                 if os_.foreground() != hwnd:   # odak kaydıysa yazma (başka uygulamaya metin gitmesin)
-                    return "AÇILAMADI: tarayıcı penceresi öndeyken odak kaydı; hiçbir şey yazılmadı."
+                    return "AÇILAMADI: tarayıcı penceresi öndeyken odak kaydı; hiçbir şey yazılmadı.", None
                 if os_.write(url) is False:
                     # Tur 3 #6: klavye girdisi engellendi (UIPI / BlockInput). Yarım adres Esc ile geri alınır (Enter'a
                     # basılmaz), sayfa klavyesiz yoldan yeni sekmede açılır ve bu dürüstçe söylenir.
@@ -253,21 +294,21 @@ def ac(url: str, nerede: str = "yeni", baslik: str = "") -> str:
                 else:
                     durum = "DOĞRULANAMADI: başlık henüz değişmedi"
                 _log(f"aynı sekmede açıldı ({durum[:40]}): {url}")
-                return f"AYNI SEKMEDE AÇILDI ({durum}): {baslik or url} — önceki '{prev.title}' sekmesinin yerine."
+                return f"AYNI SEKMEDE AÇILDI ({durum}): {baslik or url} — önceki '{prev.title}' sekmesinin yerine.", tab
             note = (f" Not: önceki sekme ('{prev.title}') şu an aktif değil; Eray'ın başka bir sekmesinin üstüne yazmamak "
                     "için yeni sekmede açtım.")
         return _open_new(os_, url, baslik, note)
 
 
-def _open_new(os_, url: str, baslik: str, note: str) -> str:
-    """Yeni sekmede aç ve başlıkla doğrula (`_LOCK` altında çağrılır)."""
+def _open_new(os_, url: str, baslik: str, note: str) -> tuple[str, Tab]:
+    """Yeni sekmede aç ve başlıkla doğrula (`_LOCK` altında çağrılır); (sonuç, açılan sekme)."""
     res = os_.open_url(url)
     tab = Tab(url=url, title=baslik, opened_at=os_.now())
     _S["tabs"].append(tab)
     ok = _wait(os_, lambda: bool(_window_showing(os_, baslik)), VERIFY_OPEN_SEC) if baslik else False
     _log(f"yeni sekme ({'doğrulandı' if ok else 'başlık doğrulanamadı'}): {url}")
     durum = "DOĞRULANDI" if ok else ("başlık doğrulanamadı" if baslik else "başlık bilinmiyor, doğrulanamadı")
-    return f"YENİ SEKMEDE AÇILDI ({durum}): {baslik or url}.{note} [{res}]"
+    return f"YENİ SEKMEDE AÇILDI ({durum}): {baslik or url}.{note} [{res}]", tab
 
 
 def kapat() -> str:

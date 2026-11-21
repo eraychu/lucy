@@ -561,6 +561,9 @@ class ToolExecutorMixin:
             if eylem == "kapat":
                 return browser_tabs.kapat()
             return browser_tabs.durum()
+        if name == "page_state":   # CT1 B3: açık sayfanın gerçek durumu (salt okur)
+            from tools import page_check
+            return page_check.page_state(str(arguments.get("baslik") or ""))
         if name == "open_youtube_latest":
             from tools import youtube_fast
             q = str(arguments.get("query", "") or arguments.get("channel", "")).strip()

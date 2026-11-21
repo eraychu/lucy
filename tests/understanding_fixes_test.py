@@ -206,7 +206,8 @@ def b4_approval_stop():
                  bekleyen_sorular=[{"soru_id": q.id, "eray_ne_diyor": "durmamı istiyor"}])
 
     r = AP.converse(speaker, listener, "run_powershell", {"command": "Remove-Item x.txt"}, request="sil",
-                    understand_fn=understand, verify_fn=lambda *a: True, explain_fn=lambda c: "")
+                    understand_fn=understand, verify_fn=lambda *a: True, explain_fn=lambda c: "",
+                    question_fn=lambda *a: "Silinsin mi?")   # CT1 B6: soru modelden üretilebilir; testte ağ yok
     check(not r and r.stop, f"durdurma onay cevabında görevi durdurur: {r!r}")
     check("durdur" in r.note.casefold() and "planı değiştir" not in r.note, f"not görev durduruldu der: {r.note}")
     check([c.tur for c in r.changes] == ["durdur", "sessizlik"] and r.reply.startswith("dur dur"), "değişiklikler taşınır")

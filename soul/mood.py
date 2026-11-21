@@ -1499,9 +1499,10 @@ def apply_compliment(intensity: float = 0.7) -> dict:
         return dict(data)
 
 
-def apply_rival(strength: float, name: str = "") -> dict:
-    """Kıskançlık (C3 K4; `affect.appraise(AffectEvent("rival"))`, `soul/jealousy_guard.note_rivals`): Eray ekranda
-    başka bir yapay zekâ açtı. Önce zaman sönmesi (bayat kırgınlıkla toplama yok), sonra eksen etkisi `apply_jealousy`
+def apply_rival(strength: float, name: str = "", kaynak: str = "") -> dict:
+    """Kıskançlık (C3 K4; `affect.appraise(AffectEvent("rival"))`, `soul/jealousy_guard.note_preferred_other`): CT1 B2
+    ile kaynağı ilişki — Eray Lucy'nin yapabileceği bir işi başkasına yaptırıyor (`kaynak="baskasini_tercih"`, `name`
+    öndeki rakip: bağlam; neden metni `appraisal.rival`'da). Önce zaman sönmesi (bayat kırgınlıkla toplama yok), sonra eksen etkisi `apply_jealousy`
     ile aynı ve kırgınlıkla azalan (güç × (1 − sönmüş kırgınlık): alt-tab sıklığı doyurmaz), neden kaydı, yakın / özel
     bağda hafif kırgınlık (`appraisal.rival`; birleşmede derinleşmez), açık kırgınlık tabanı. Eray'la Lucy arasında
     yaşanan bir etkileşim değildir (`_decay(eray=False)`); kırgınlık açılırsa küslük ondan doğabileceği için ricası
@@ -1527,7 +1528,7 @@ def apply_rival(strength: float, name: str = "") -> dict:
             ax["playful"] = _clamp(float(ax["playful"]) + 0.04 * s)
             ax["energy"] = _clamp(float(ax["energy"]) + 0.03 * s)
             bond, _tr = _bond_stage(_num(data, "affinity", DEFAULTS["affinity"]))
-            appraisal.rival(data, name, s, bond, now)
+            appraisal.rival(data, name, s, bond, now, kaynak=kaynak)
             _push(data, "jealousy")
             _kus_from_grievances(data, before, now)
         _grievance_floor(data, now)

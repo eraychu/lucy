@@ -67,7 +67,8 @@ BEFORE_CONFIG = {
     "planner": [("deepseek", DS), ("openrouter", OR_FLASH), ("gemini", GEM)],
     "summarize": [("deepseek", DS), ("openrouter", OR_FLASH)],
     "learn": [("deepseek", DS), ("openrouter", OR_FLASH)],
-    "live": [("deepseek", "deepseek-chat"), ("groq", GROQ), ("openrouter", OR_LLAMA)],
+    # CT1 B1 (Task 1, bilinçli değişiklik): canlı sesin yedeği OpenRouter DeepSeek → Groq; 8B Llama zincirden çıktı.
+    "live": [("deepseek", "deepseek-chat"), ("openrouter", OR_FLASH), ("groq", GROQ)],
     # 2026-11-20: DeepSeek bakiyesi bitince (402) anlama Groq'a düşüp JSON'da çöküyordu → OpenRouter DeepSeek yedeği.
     "understand": [("deepseek", DS), ("openrouter", OR_FLASH), ("groq", GROQ)],
     "recovery": [("deepseek", DS), ("openrouter", OR_FLASH), ("gemini", GEM)],

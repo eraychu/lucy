@@ -65,16 +65,19 @@ def router_request():
 def approval_in_human_words():
     from mind import approval as A
 
-    rm = A.question("run_powershell", {"command": 'Remove-Item "C:\\Users\\E\\OneDrive\\Desktop\\Yeni Metin Belgesi (2).txt" '
+    # CT1 B6: soru Lucy'nin kendi sözü (modelden); işin insan dilindeki hali (olay + yedek) `describe`'da.
+    rm = A.describe("run_powershell", {"command": 'Remove-Item "C:\\Users\\E\\OneDrive\\Desktop\\Yeni Metin Belgesi (2).txt" '
                                                   '-Force; Test-Path "C:\\Users\\E\\OneDrive\\Desktop\\Yeni Metin Belgesi (2).txt"'})
     check("Yeni Metin Belgesi (2).txt" in rm and "KALICI" in rm and "geri alınamaz" in rm, f"kalıcı silme sorusu: {rm}")
     check(not any(x in rm for x in ("Remove-Item", "Test-Path", "C:\\", "OneDrive", "-Force", "run_powershell")),
           "ham komut/tam yol sesli okunmaz")
-    com = A.question("run_powershell", {"command": "$shell = New-Object -ComObject Shell.Application; $rb = $shell."
+    com = A.describe("run_powershell", {"command": "$shell = New-Object -ComObject Shell.Application; $rb = $shell."
                                                    "Namespace(10); $rb.Items() | Select-Object -First 15"})
     check("Geri Dönüşüm Kutusu" in com and "$" not in com and "ComObject" not in com, f"COM komutu okunmaz: {com}")
-    check("bir PowerShell komutu" in A.question("run_powershell", {"command": "Get-Date"}), "bilinmeyen komut: genel etki")
-    check("'a.py'" in A.question("write_file", {"path": "C:\\Users\\X\\Desktop\\a.py"}), "dosya yolu yerine yalnız ad")
+    check("bir PowerShell komutu" in A.describe("run_powershell", {"command": "Get-Date"}), "bilinmeyen komut: genel etki")
+    wf = A.describe("write_file", {"path": "C:\\Users\\X\\Desktop\\a.py"})
+    # CT1 B6: dosya yolu yerine bilinen klasörün adı + tür (dosya adı harf harf okunmaz).
+    check("masaüstüne bir kod dosyası" in wf and "C:\\" not in wf and "a.py" not in wf, f"dosya yolu yerine yer + tür: {wf}")
 
 
 def no_premature_done():
@@ -87,8 +90,9 @@ def no_premature_done():
         check(L.generate_live_reaction("onay verdi", fallback="Tamam, yapıyorum.", forbid_done=True) == "",
               "onaydan sonra uydurma söylenmez; hazır cümle de yok (sus)")
     src = (ROOT / "mind" / "dialog_loop.py").read_text(encoding="utf-8")
-    check("forbid_done=True" in src and "devam ediyorsun.\", \"Tamam, yapıyorum.\"" not in src,
-          "sesli onay yolu yeni bağlamı kullanır")
+    # CT1 B1: onay sonrası "başlıyorum" dolgu sözü tamamen kalktı (uydurma "bitti" de doğamaz; ana cevap gelir).
+    check("İşi ŞİMDİ başlatıyorsun" not in src and "devam ediyorsun.\", \"Tamam, yapıyorum.\"" not in src,
+          "sesli onay yolunda dolgu/uydurma söz yok")
 
 
 def restore_tool():

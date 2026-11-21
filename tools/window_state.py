@@ -99,6 +99,16 @@ def list_windows() -> dict:
     return found
 
 
+def monitor_count() -> int:
+    """Sistemdeki monitör sayısı (SM_CMONITORS); Windows dışında ya da okunamazsa 1."""
+    if not _OK:
+        return 1
+    try:
+        return max(1, int(_user32.GetSystemMetrics(80)))
+    except (OSError, ValueError, AttributeError):
+        return 1
+
+
 def visible_by_monitor() -> list[tuple[str, str]]:
     """[(monitör adı, o monitörde EN ÜSTTE görünen pencere başlığı)] — ana monitör önce.
 

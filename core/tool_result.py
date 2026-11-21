@@ -55,6 +55,19 @@ def is_ok(text, tool: str = "") -> bool:
     return classify(text, tool).ok
 
 
+_VERIFIED_RE = re.compile(r"(?<![\w])doğrulandı(?![\w])")
+
+
+def verified(text, tool: str = "") -> bool:
+    """Başarılı sonuç aracın kendi doğrulama damgasını ("(doğrulandı)") taşıyor mu? Biçim işi (CT1 B8): Türkçe
+    katlamayla sözcük aranır; "doğrulanamadı" sayılmaz. Tek kaynak: denetçi uzlaşması ve beynin denetçi kapısı.
+    Damgaya YALNIZ doğrulama sözleşmeli araçlarda güvenilir (`critic.VERIFY_CONTRACT_TOOLS`); seçim çağıranındır."""
+    if not classify(text, tool).ok:
+        return False
+    folded = str(text or "").replace("İ", "i").replace("I", "ı").casefold()
+    return bool(_VERIFIED_RE.search(folded))
+
+
 def note_finished(task_id: str, tool: str, text, sec: float = 0.0) -> ToolResult:
     """Arka plan ajanı da `tool_finished` olayı üretsin (critic/gözlemci kanıt görsün). Sonucu döndürür."""
     r = classify(text, tool)

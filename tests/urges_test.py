@@ -39,7 +39,9 @@ def _fresh():
 
 def birikme_sonme():
     U = _fresh()
-    check(U.CHANNELS == ("yorum", "seslenme", "ic_ses", "anlatim", "kiskanclik", "oneri"), "kanallar")
+    check(U.CHANNELS == ("yorum", "seslenme", "ic_ses", "anlatim", "kiskanclik", "oneri", "hareket"), "kanallar")
+    check(U.SOZ_KANALLARI == ("yorum", "seslenme", "ic_ses", "anlatim", "kiskanclik", "oneri"),
+          "söz kanalları (zemine tabi); hareket sessiz beden kanalı (CT1 B9)")
     check(U.level("yorum", now=T0) == 0.0, "başlangıçta dürtü yok")
     U.feed("yorum", 1.0, "güçlü an", now=T0)
     l0 = U.level("yorum", now=T0)

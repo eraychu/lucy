@@ -88,9 +88,12 @@ def decide_turn(anlam: Anlam | None) -> str:
 
 
 def decide_interruption(anlam: Anlam | None, paused: bool, running: str = "") -> str:
-    """Görev/cevap sürerken araya giren söz: "surdur" | "durdur" | "duraklat" | "devam" | "hizli" | "yeni_istek" |
-    "durum" | "kapan". `running`: süren işin defterdeki kimliği ("" → yalnız konuşuyordu). "kapan": Eray programı
-    kapatıyor (yeni sözdeki eşikle) — döngü işi durdurur, sonra çıkar (tur 8 N5; eskiden durum yanıtıyla kayboluyordu).
+    """Görev/cevap sürerken araya giren söz: "surdur" | "durdur" | "duraklat" | "devam" | "ekle" | "hizli" |
+    "yeni_istek" | "durum" | "kapan". `running`: süren işin defterdeki kimliği ("" → yalnız konuşuyordu). "kapan": Eray
+    programı kapatıyor (yeni sözdeki eşikle) — döngü işi durdurur, sonra çıkar (tur 8 N5; eskiden durum yanıtıyla
+    kayboluyordu). "ekle" (CT1 B5): söz yeni bir iş istiyor ama şu anki işi bırakmıyor — iş sürer, istek ona eklenir;
+    yeni hedef eski işi iptal etmez (ADR-049: vazgeç yalnız açık vazgeçtir). "yeni_istek" yalnız "onu bırak, şunu yap"
+    (durdur/vazgeç + hedef) ve öfkeli Lucy'nin konuşurken ret teklifi olan hızlı işidir.
 
     Anlam yoksa (anlama zaman aşımı / geçersiz çıktı) "durum": anlaşılamayan söz süren işi kesmez, yeni tur da
     açmaz; Lucy durumu söyler. Açık bir "dur" ancak anlamadan gelir. Vazgeçme yalnız kimlikle (tur 7): süren işin
@@ -118,9 +121,13 @@ def decide_interruption(anlam: Anlam | None, paused: bool, running: str = "") ->
     if _only_quick(anlam):
         # C3: ret teklifi varsa karar beyne gider — yalnız Lucy konuşurken (süren bir iş yoksa); Eray'ın süren işi
         # Lucy'nin öfkesi yüzünden kesilmez, hızlı iş o zaman eskisi gibi yapılır.
+        # CT1: ekten ÖNCE — yalnız hızlı iş (hedef onu tekrarlıyor) anında yapılır ve süren iş sürer; beyin turuna
+        # eklemek onu gereksiz yere geciktirirdi. Hızlı iş + başka bir hedef → aşağıda "ekle".
         return "yeni_istek" if not running and _refusable(anlam) else "hizli"
     if anlam.hedefler:
-        return "yeni_istek"
+        # CT1 B5 (ADR-049): yeni hedef eski işi iptal ETMEZ — ilgili ya da ilgisiz, süren işe/cevaplanan söze eklenir
+        # ("not al sonra bunu", "bir de Opera'yı kapat"). İşi bırakmak yalnız açık durdur/vazgeçle (yukarıda).
+        return "ekle"
     if not anlam.cevap_gerekir:
         return "surdur"
     return "durum"

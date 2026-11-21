@@ -218,6 +218,22 @@ def is_playing(window: float = AUDIO_EVIDENCE_SEC) -> bool:
     return is_listening() and (time.monotonic() - float(_state.get("audio_at") or 0.0)) < window
 
 
+def _lucy_speaking() -> bool:
+    """`video_audio.lucy_speaking` ile aynı kaynak (yayınlanan ön yüz durumu), ama `server`'ı içe AKTARMAZ (yüklü değilse
+    — testler, sunucusuz çalışma — konuşma yok sayılır)."""
+    import sys
+
+    srv = sys.modules.get("server")
+    state = getattr(srv, "last_state", None) if srv is not None else None
+    return isinstance(state, dict) and state.get("state") == "speaking"
+
+
+def audio_since(t0: float) -> bool:
+    """CT1 B3: `t0`'dan (time.monotonic) SONRA, Lucy konuşmuyorken sistem sesi çaldı mı? Açılan sayfanın oynatma kanıtı
+    yalnız budur: önceki videonun son 20 sn'lik sesi ya da Lucy'nin kendi sesi yeni sayfanın kanıtı değildir."""
+    return is_listening() and float(_state.get("foreign_audio_at") or 0.0) > float(t0)
+
+
 def _watch_label() -> str:
     """Kanıta dayalı etiket: YouTube yalnız medya/pencere başlığında gerçekten görünüyorsa söylenir."""
     from perception import screen_state
@@ -269,6 +285,8 @@ def _note_audio(rec) -> None:
     if not user_asked and not _media_evidence():
         return
     _state["audio_at"] = time.monotonic()
+    if not _lucy_speaking():   # CT1 B3: Lucy'nin kendi sesi sayfa kanıtı sayılmaz (`audio_since`)
+        _state["foreign_audio_at"] = _state["audio_at"]
     from core import activity
 
     if activity.touch(VIDEO_ACTIVITY_KEY):

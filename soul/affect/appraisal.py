@@ -173,24 +173,32 @@ def _rival_kirginlik() -> float:
         return 0.0
 
 
-def rival(data: dict, name: str, strength: float, bond: str, now: float | None = None) -> dict:
-    """Eray ekranda başka bir yapay zekâ uygulaması açtı (Ekran Durumu; kimlik süreçten) → neden kaydı. Yalnız yakın /
-    özel bağda hafif bir kırgınlık: `kiskanclik.kirginlik × güç`, birleşmede derinleşmez (`deepen=False`; alt-tab
-    doyurmaz), gönül almayla onarılır. Sayısal eksen etkisi `mood.apply_rival`'da.
+def rival(data: dict, name: str, strength: float, bond: str, now: float | None = None, kaynak: str = "") -> dict:
+    """Kıskançlık → neden kaydı. `kaynak="baskasini_tercih"` (CT1 B2, bayrak açık yolun tek kaynağı): Eray Lucy'nin
+    yapabileceği bir işi başkasına yaptırıyor (Anlama tutumu); `name` bu kaynakta metne girmez. Boş kaynak:
+    eski "ekranda başka bir yapay zekâ" metni (geriye uyum; pencere artık beslemez). Yalnız yakın / özel bağda hafif bir
+    kırgınlık: `kiskanclik.kirginlik × güç`, birleşmede derinleşmez (`deepen=False`), gönül almayla onarılır. Sayısal
+    eksen etkisi `mood.apply_rival`'da.
 
-    Aynı rakibin en son neden kaydı hâlâ en yeni kayıtsa (arada başka bir şey olmadıysa) yeni satır açılmaz, o kayıt
-    tazelenir: görünüp kaybolan pencere neden listesini doldurmaz (biçim işi; sayaç ya da süre değil)."""
+    Aynı nedenin en son kaydı hâlâ en yeni kayıtsa (arada başka bir şey olmadıysa) yeni satır açılmaz, o kayıt
+    tazelenir: tekrarlanan olay neden listesini doldurmaz (biçim işi; sayaç ya da süre değil)."""
     t = _now(now)
     raw = " ".join(str(name or "").split())
     quote = raw[:60] + ("…" if len(raw) > 60 else "")
     s = max(0.0, min(1.0, float(strength)))
+    if kaynak == "baskasini_tercih":
+        # Pencere adı kalıcı nedene / deftere YAZILMAZ (CT1 B2: ekrandaki "Claude" her cevaba sızmasın).
+        g_cause = "yapabileceğim bir işi başkasına yaptırdı"
+        cause = "Eray yapabileceğin bir işi başkasına yaptırıyor"
+    else:
+        g_cause = f"ekranda başka bir yapay zekâ açtı («{quote}»)"
+        cause = f"Eray ekranda başka bir yapay zekâ açtı «{quote}»"
     effect = "kıskançlık"
     if bond in ("close", "partner"):
         sev = _rival_kirginlik() * s
         if sev >= G.MIN_SEVERITY:   # defterin tutamayacağı kadar hafifse defter açılmaz (alt sınır şişirmesin)
-            G.open_(data, "rival_ai", f"ekranda başka bir yapay zekâ açtı («{quote}»)", sev, t, deepen=False)
+            G.open_(data, "rival_ai", g_cause, sev, t, deepen=False)
             effect = "kıskançlık ve hafif kırgınlık"
-    cause = f"Eray ekranda başka bir yapay zekâ açtı «{quote}»"
     ring = data.get("appraisals") if isinstance(data.get("appraisals"), list) else []
     last = ring[-1] if ring else None
     if isinstance(last, dict) and last.get("kind") == "rival" and last.get("cause") == cause[:120]:

@@ -52,7 +52,8 @@ def main():
             return _R()
 
         if sys.platform == "win32":
-            with patch("subprocess.run", fake_recycle):
+            # CT1 B8: Geri Dönüşüm Kutusu kaydı da denetlenir; gerçek kutu okunmaz (sahte: kayıt bulundu).
+            with patch("subprocess.run", fake_recycle), patch.object(L, "_recycled", return_value=True):
                 out = L.delete_file("masaüstü/api.txt")
             check(out.startswith("SİLİNDİ (doğrulandı") and not (real / "api.txt").exists(), out)
             with patch("subprocess.run", lambda *a, **k: type("R", (), {"stdout": "", "stderr": "erişim reddedildi"})()):

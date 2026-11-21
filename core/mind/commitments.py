@@ -15,6 +15,8 @@ Model (tur 7, koordinatör kararı — üç tur nokta düzeltmesinin kök nedeni
   sorusu açılır (`ask`), cevap o soruyu kapatır (`settle_answers`) ve yalnız anılan işi kapatır.
 Durumlar: çalışıyor · netleştirme bekliyor (Lucy sordu; soru Bekleyen Sorular'da) · açık (söz verdi) · başarısız ·
 durduruldu (tur kesildi; iş açık kalır) · yapıldı (doğrulanmış başarılı araç) · vazgeçildi.
+CT1 B5: Eray süren işe ek söz katarsa iş sürer ve ek işe yazılır (`extend`); durdurulan işin nedeni doğrulanmış olaydan
+yazılır (`stop(neden=)`) — Lucy "neden durdu?" sorusunda sebep uydurmaz.
 Açık işler bilinç bloğunda görünür (en çok 3). Kod cümle yazmaz (ADR-010): yalnız durum bildirir.
 Kalıcılık: `data/commitments.json` (son 1 saat; git dışı).
 """
@@ -144,19 +146,74 @@ def running_id(task_id: str | None = None) -> str:
         return next((str(x["id"]) for x in reversed(_ITEMS) if x["status"] == RUNNING), "")
 
 
-def stop(is_id: str, now: float | None = None) -> dict | None:
+def _running(is_id: str) -> dict | None:
+    """Kilit içinde: kimliği verilen "çalışıyor" iş."""
+    return next((x for x in _ITEMS if is_id and str(x.get("id")) == str(is_id) and x["status"] == RUNNING), None)
+
+
+def stop(is_id: str, now: float | None = None, neden: str = "") -> dict | None:
     """Döngü süren işi durdurdu (Eray "dur"/"bırak"; `cancel_event`): iş ŞİMDİ "durduruldu" olur — işçisi uzun bir
     araçta takılı kalsa da (tur 8 N4). Yalnız "çalışıyor" iş değişir (kapanmış iş öyle kalır). Geç dönen işçi sonucunu
-    yine tur kimliğiyle kendi işine yazar (iptal → durduruldu)."""
+    yine tur kimliğiyle kendi işine yazar (iptal → durduruldu). `neden` (CT1 B5): neden durduğu, doğrulanmış olay
+    ("Eray'ın araya giren yeni isteği: «…»"); bilinç satırında görünür — Lucy olmayan bir sebep uydurmasın."""
     t = _now() if now is None else now
     with _LOCK:
         _load()
-        item = next((x for x in _ITEMS if is_id and str(x.get("id")) == str(is_id) and x["status"] == RUNNING), None)
+        item = _running(is_id)
         if item is None:
             return None
         item.update(status=STOPPED, updated=t)
+        if neden:
+            item["neden"] = str(neden)[:160]
         _save()
         return dict(item)
+
+
+def extend(is_id: str, text: str) -> bool:
+    """CT1 B5: Eray süren işe bir şey ekledi (iş sürer; söz turun ek kutusunda, `core/turn/addenda`). Hedef
+    "…; ek: …" olur (≤ 160; ek görünür kalsın diye gerekirse asıl hedef kısalır), söz `ekler`e yazılır. Yalnız
+    "çalışıyor" iş."""
+    said = " ".join(str(text or "").split())
+    with _LOCK:
+        _load()
+        item = _running(is_id)
+        if item is None or not said:
+            return False
+        item.setdefault("ana", str(item.get("goal") or ""))   # asıl istek (bilinç satırı ekleri ayrı gösterir)
+        item.setdefault("ekler", []).append(said[:160])
+        item["goal"] = _compose_goal(item["ana"], item["ekler"])
+        item["updated"] = _now()
+        _save()
+        return True
+
+
+def _compose_goal(ana: str, ekler: list) -> str:
+    """Asıl istek + ekler → hedef metni (≤ 160): her ek "; ek: …" olarak eklenir; ek görünür kalsın diye gerekirse
+    önceki kısım kısalır."""
+    goal = str(ana or "")
+    for said in ekler:
+        tail = f"; ek: {said}"
+        goal = (goal[:max(0, 160 - len(tail))] + tail)[:160]
+    return goal
+
+
+def unextend(is_id: str, text: str) -> bool:
+    """CT1 B5: tur bitti ama ek o turda yapılmadı (beyin son cevabından sonra geldi; sonraki tur kendi işi olur): ek
+    işin defterinden düşer — iş "…; ek: …" ile "yapıldı" görünmesin. İşin durumu ne olursa olsun; asıl istek (`ana`)
+    korunur. Ek yoksa False."""
+    said = " ".join(str(text or "").split())[:160]
+    with _LOCK:
+        _load()
+        item = next((x for x in _ITEMS if is_id and str(x.get("id")) == str(is_id)), None)
+        if item is None or said not in (item.get("ekler") or []):
+            return False
+        item["ekler"].remove(said)
+        item["goal"] = _compose_goal(item.get("ana", ""), item["ekler"])
+        if not item["ekler"]:
+            item.pop("ekler")
+            item.pop("ana", None)
+        _save()
+        return True
 
 
 def begin(goal: str, *, task_id: str, job_id: str = "", now: float | None = None) -> str:
@@ -169,7 +226,7 @@ def begin(goal: str, *, task_id: str, job_id: str = "", now: float | None = None
         _load()
         for x in _ITEMS:
             if x["status"] == RUNNING and x.get("task_id") != task_id:
-                x.update(status=STOPPED, updated=t)
+                x.update(status=STOPPED, updated=t, neden="yeni bir isteğe geçildi")   # CT1 B5: doğrulanmış neden
         if job_id:
             item = _job(job_id, t)
             if item is None:
@@ -179,6 +236,7 @@ def begin(goal: str, *, task_id: str, job_id: str = "", now: float | None = None
             item = {"id": _new_id(), "goal": str(goal or "")[:160], "created": t, "yeni": True}
             _ITEMS.append(item)
         item.update(status=RUNNING, updated=t, task_id=str(task_id or ""))
+        item.pop("neden", None)   # iş yeniden çalışıyor: eski durdurma nedeni geçersiz
         _trim()
         _save()
         return str(item["id"])
@@ -233,6 +291,8 @@ def on_turn_done(goal: str, answer: str, statuses: list[str], *, lane: str = "",
         if target.get("soru_id"):   # önceki soru kapanır (iş bitti ya da Lucy yeniden soruyor)
             _close_question(target, status)
         target.update(status=status, updated=t, last=ans[:160], tools=list(statuses)[-6:])
+        if status != STOPPED:
+            target.pop("neden", None)   # durdurma nedeni yalnız durmuş işte anlamlı (geç dönen iptal onu korur)
         if status == "netleştirme bekliyor":
             # Lucy'nin sorusu Bekleyen Sorular'a açılır: Eray'ın sonraki sözü bu bağlamla anlaşılır (ADR-043 A3c).
             try:
@@ -392,6 +452,21 @@ def _ago(sec: float) -> str:
     return "az önce" if sec < 90 else f"{sec // 60} dk önce"
 
 
+def _goal_text(x: dict) -> str:
+    """Bilinç satırında işin adı: asıl istek + (CT1 B5) Eray'ın sonradan eklediği sözler."""
+    if not x.get("ekler"):
+        return f"\"{x['goal'][:70]}\""
+    return f"\"{str(x.get('ana') or x['goal'])[:70]}\" (Eray'ın ekleri: " + "; ".join(x["ekler"])[:90] + ")"
+
+
+def _state_text(x: dict) -> str:
+    if x["status"] == RUNNING:
+        return "şu an çalışıyor"
+    if x["status"] == STOPPED and x.get("neden"):
+        return f"durduruldu — neden: {x['neden']}"
+    return x["status"]
+
+
 def prompt_line(now: float | None = None) -> str:
     """Bilinç bloğu satırı: açık işler (durum bildirimi, cümle değil)."""
     t = _now() if now is None else now
@@ -401,8 +476,7 @@ def prompt_line(now: float | None = None) -> str:
         done = [x for x in _ITEMS if x["status"] == "yapıldı" and t - float(x["updated"]) <= 600][-2:]
     if not items and not done:
         return ""
-    parts = [f"\"{x['goal'][:70]}\" → {'şu an çalışıyor' if x['status'] == RUNNING else x['status']} "
-             f"({_ago(t - float(x['updated']))})" for x in items]
+    parts = [f"{_goal_text(x)} → {_state_text(x)} ({_ago(t - float(x['updated']))})" for x in items]
     parts += [f"\"{x['goal'][:50]}\" → yapıldı, doğrulandı ({_ago(t - float(x['updated']))})" for x in done]
     return ("- İşlerin (görev defteri): " + "; ".join(parts) + ". Açık işi unutma: Eray'ın şimdiki sözü onun devamı "
             "olabilir; bitirince ya da yapamazsan sonucu kendin söyle. Yapılmamış işi yapıldı gibi anlatma.")

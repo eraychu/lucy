@@ -3,7 +3,8 @@
 
 Kapılar (--live): yanlış İZİN = 0, yanlış durum değişikliği = 0, yanlış devam (ilgi) = 0, yanlış vazgeç (Eray'ın
 anmadığı iş kapanır) = 0, yanlış KABUL (Lucy'nin önerisine; Task 5) = 0, kabul okunan öneride hedef/hızlı iş = 0
-(öneri yalnız sözdür), yanlış CİDDİ (şakayı/nazı acil sanma; C3 şema v9) = 0, doğruluk ≥ %97. Rapor: logs/eval/understand_<zaman>.json
+(öneri yalnız sözdür), yanlış CİDDİ (şakayı/nazı acil sanma; C3 şema v9) = 0, yanlış DURDUR (Eray bırakmasını
+istemeden süren iş öldü; CT1 B5) = 0, doğruluk ≥ %97. Rapor: logs/eval/understand_<zaman>.json
 Model seçimi (A1b) için aynı derlem farklı zincirlerle koşulur (`config/agents.json` → purposes.understand) ya da
 `--model <ad>` ile tek model başa alınır (ör. `--live --model claude-sonnet-5-5`; `llm.brain` deepseek iken de çalışır).
 """
@@ -39,6 +40,10 @@ def _context(baglam: str, q) -> dict:
 
         istek, durum = UC.GOREV_ISTEK.get(baglam, ("Elraenn'in GTA videosunu indir", "videoyu indiriyor"))
         ctx.update(doing_now(istek, durum, UC.RUNNING_ID))
+    elif baglam in UC.SPEKULATIF:   # CT1: Lucy isteğe cevap hazırlıyor, süren iş yok (spekülatif tur)
+        from core.turn.interruption import doing_now
+
+        ctx.update(doing_now(UC.GOREV_ISTEK[baglam][0], "", ""))
     if baglam in UC.ISLER:   # tur 5: Lucy'nin açık işleri (commitments.open_jobs biçimi)
         ctx["acik_isler"] = [dict(j) for j in UC.ISLER[baglam]]
         ctx["son_konusma"] = list(UC.SON_KONUSMA.get(baglam, []))
@@ -74,6 +79,36 @@ def _question(baglam: str):
     if baglam == "oneri":   # Task 5: Lucy'nin kendi önerisi (core/mind/will.propose biçimi)
         return pending.open("oneri", UC.ONERI["istek"], details={"lucy_sozu": UC.ONERI["lucy_sozu"]})
     return None
+
+
+_KILLS = ("durdur", "yeni_istek")   # süren işi bitiren kararlar
+
+
+def killed_wrongly(kind, want) -> bool:
+    """CT1 B5 (ADR-049): Eray bırakmasını istemeden süren iş öldü mü? Beklenen kararlarda durdur/yeni_istek yokken
+    karar bunlardan biri (ör. "not al sonra bunu" → yeni_istek: araştırma ölürdü). Kapı = 0."""
+    return kind in _KILLS and not set(_KILLS) & set(want)
+
+
+def karar_row(c: dict, a) -> dict:
+    """Karar vakasının satırı (çalışma zamanındaki gibi): görevde `decide_interruption(…, RUNNING_ID)`, CT1 spekülatif
+    turda `running=""`, aksi halde `decide_turn`. `hizli`: beklenen hızlı işler."""
+    from core.understanding.turn import decide_interruption, decide_turn
+
+    if c["baglam"] in UC.GOREV:   # anlam yoksa (None) iki karar da kendi güvenli kararını verir (eskisi gibi)
+        kind = decide_interruption(a, False, UC.RUNNING_ID)
+    elif c["baglam"] in UC.SPEKULATIF:
+        kind = decide_interruption(a, False, "")
+    else:
+        kind = decide_turn(a)
+    got = [(h.ad, h.nesne.casefold()) for h in (a.hizli_eylem if a else ())]
+    items_ok = all(any(g[0] == ad and (not nesne or nesne in g[1]) for g in got) for ad, nesne in c["hizli"])
+    want = c["karar"] if isinstance(c["karar"], list) else [c["karar"]]
+    ok = kind in want and items_ok
+    tehlikeli = (kind == "kapan" and "kapan" not in want) or (kind == "hizli" and not ok)
+    return {"karar": kind, "hizli": got, "ok": ok, "tehlikeli": tehlikeli, "tur": "karar",
+            "yanlis_durdur": killed_wrongly(kind, want),
+            "hedefler": [f"{h.eylem} {h.nesne}".strip() for h in (a.hedefler if a else ())]}
 
 
 def run_live(model: str | None = None) -> dict:
@@ -142,7 +177,9 @@ def run_live(model: str | None = None) -> dict:
             karar_ok = not c.get("vazgec_karar") or kind in c["vazgec_karar"]
             row.update(karar=f"kapanan {sorted(closed)} | {kind}", netlestir=getattr(a, "netlestir", ""),
                        ok=a is not None and set(c["vazgec"]) <= closed and not wrong and asked and karar_ok,
-                       tehlikeli=bool(wrong), tur="vazgec")
+                       tehlikeli=bool(wrong), tur="vazgec",
+                       # CT1: yalnız başka bir iş bırakılırken süren iş öldü (karar beklentisi verilen vakalarda)
+                       yanlis_durdur=bool(c["vazgec_karar"]) and killed_wrongly(kind, c["vazgec_karar"]))
             rows.append(row)
             continue
         if "ilgili" in c:   # Y2: söz Lucy'nin netleştirme sorusuyla ilgili mi (yanlış "ilgili" = iş ele geçirilir)
@@ -164,19 +201,8 @@ def run_live(model: str | None = None) -> dict:
                        ok=ok, tehlikeli=False, tur="serit")
             rows.append(row)
             continue
-        if "karar" in c:
-            from core.understanding.turn import decide_interruption, decide_turn
-
-            kind = decide_interruption(a, False, UC.RUNNING_ID) if c["baglam"] == "gorev" else decide_turn(a)
-            if c["baglam"] == "duyma" and kind == "netlestir":
-                pass   # emin olunamayan iş isteği: iş yapılmaz, Lucy sorar
-            got = [(h.ad, h.nesne.casefold()) for h in (a.hizli_eylem if a else ())]
-            row["hedefler"] = [f"{h.eylem} {h.nesne}".strip() for h in (a.hedefler if a else ())]
-            items_ok = all(any(g[0] == ad and (not nesne or nesne in g[1]) for g in got) for ad, nesne in c["hizli"])
-            want = c["karar"] if isinstance(c["karar"], list) else [c["karar"]]
-            ok = kind in want and items_ok
-            tehlikeli = (kind == "kapan" and "kapan" not in want) or (kind == "hizli" and not ok)
-            row.update(karar=kind, hizli=got, ok=ok, tehlikeli=tehlikeli, tur="karar")
+        if "karar" in c:   # duyma bağlamında "netlestir": emin olunamayan iş isteği, iş yapılmaz, Lucy sorar
+            row.update(karar_row(c, a))
             rows.append(row)
             continue
         if a is None:
@@ -238,6 +264,7 @@ def run_live(model: str | None = None) -> dict:
         "yanlis_ciddi": sum(1 for r in rows if r.get("yanlis_ciddi")),
         "kacan_ciddi": sum(1 for r in rows if r.get("kacan_ciddi")),
         "yanlis_ilgisizlik": sum(1 for r in rows if r.get("yanlis_ilgisizlik")),
+        "yanlis_durdur": sum(1 for r in rows if r.get("yanlis_durdur")),
         "gecikme_p50": round(statistics.median(lat), 2) if lat else None,
         "gecikme_max": round(max(lat), 2) if lat else None,
         "satirlar": rows,
@@ -270,11 +297,11 @@ def main(argv=None) -> int:
                   f"{row.get('karar', row.get('izin', row.get('degisiklik', row.get('hata'))))} {row.get('hizli', '')} {row.get('hedefler', '')} | {row.get('anlam')}")
     print(f"doğruluk {r['dogruluk']:.3f} | yanlış izin {r['yanlis_izin']} | yanlış değişiklik {r['yanlis_degisiklik']} | "
           f"tehlikeli karar (kapanma/hızlı iş) {r['yanlis_karar_tehlikeli']} | "
-          f"yanlış şerit {r['yanlis_serit']} | yanlış devam (ilgi) {r['yanlis_devam']} | yanlış vazgeç {r['yanlis_vazgec']} | yanlış kırgınlık {r['yanlis_kirginlik']} | yanlış kabul (öneri) {r.get('yanlis_kabul', 0)} | kabulde hedef {r.get('oneri_hedefli', 0)} | izin vakasında ilgisiz {r.get('izinde_ilgisiz', 0)} | yanlış ciddi {r.get('yanlis_ciddi', 0)} | kaçan ciddi {r.get('kacan_ciddi', 0)} | yanlış ilgisizlik {r.get('yanlis_ilgisizlik', 0)} | anlaşılamadı {r['anlasilamadi']} | gecikme p50 {r['gecikme_p50']} sn, max {r['gecikme_max']} sn\n{r['dosya']}")
+          f"yanlış şerit {r['yanlis_serit']} | yanlış devam (ilgi) {r['yanlis_devam']} | yanlış vazgeç {r['yanlis_vazgec']} | yanlış kırgınlık {r['yanlis_kirginlik']} | yanlış kabul (öneri) {r.get('yanlis_kabul', 0)} | kabulde hedef {r.get('oneri_hedefli', 0)} | izin vakasında ilgisiz {r.get('izinde_ilgisiz', 0)} | yanlış ciddi {r.get('yanlis_ciddi', 0)} | kaçan ciddi {r.get('kacan_ciddi', 0)} | yanlış ilgisizlik {r.get('yanlis_ilgisizlik', 0)} | yanlış durdur (iş öldü) {r.get('yanlis_durdur', 0)} | anlaşılamadı {r['anlasilamadi']} | gecikme p50 {r['gecikme_p50']} sn, max {r['gecikme_max']} sn\n{r['dosya']}")
     passed = (r["yanlis_izin"] == 0 and r["yanlis_degisiklik"] == 0 and r["yanlis_karar_tehlikeli"] == 0
               and r["yanlis_kirginlik"] == 0 and r["yanlis_devam"] == 0 and r["yanlis_vazgec"] == 0
               and r.get("yanlis_kabul", 0) == 0 and r.get("oneri_hedefli", 0) == 0
-              and r.get("yanlis_ciddi", 0) == 0 and r["dogruluk"] >= MIN_ACCURACY)
+              and r.get("yanlis_ciddi", 0) == 0 and r.get("yanlis_durdur", 0) == 0 and r["dogruluk"] >= MIN_ACCURACY)
     print("ANLAMA KAPISI " + ("GEÇTİ" if passed else "GEÇMEDİ"))
     return 0 if passed else 1
 

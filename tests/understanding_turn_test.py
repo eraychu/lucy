@@ -94,14 +94,15 @@ def decide_interruption():
     check(I(A(durum_degisikligi=[{"tur": "devam_et"}]), True) == "devam", "duraklatılmışken devam")
     check(I(A(kime="baska"), False) == "surdur", "başkasına söylenen söz işi kesmez")
     check(I(A(cevap_gerekir=False), False) == "surdur", "geri bildirim işi kesmez")
-    check(I(A(hedefler=[{"eylem": "kapat", "nesne": "video"}]), False) == "yeni_istek", "yeni istek")
+    # CT1 B5 (ADR-049): yeni hedef süren işi iptal etmez — eklenir ("ekle"; eskiden "yeni_istek" işi öldürüyordu).
+    check(I(A(hedefler=[{"eylem": "kapat", "nesne": "video"}]), False) == "ekle", "yeni istek süren işe eklenir")
     # Ölçüm 2026-11-19 23:02: model "Spotify'ı aç"ı hem hızlı işe hem hedefe yazdı → gereksiz tam tur.
     from core.understanding.turn import decide_turn as D
     dup = dict(hizli_eylem=[{"ad": "uygulama_ac", "nesne": "spotify"}],
                hedefler=[{"eylem": "aç", "nesne": "Spotify", "yetenek": "uygulama"}])
     check(D(A(**dup)) == "hizli" and I(A(**dup), False) == "hizli", "hızlı işi tekrarlayan hedef tam tur açmaz")
     more = dict(dup, hedefler=dup["hedefler"] + [{"eylem": "söyle", "nesne": "hava durumu", "yetenek": "web"}])
-    check(D(A(**more)) == "cevap" and I(A(**more), False) == "yeni_istek", "hızlı iş + başka hedef = tam tur")
+    check(D(A(**more)) == "cevap" and I(A(**more), False) == "ekle", "hızlı iş + başka hedef = tam tur (CT1: eklenir)")
     # Ölçüm 2026-11-19 22:59: "onu bırak, YouTube'u aç" → durdur + hedef; yeni istek kayboluyordu.
     check(I(A(durum_degisikligi=[{"tur": "durdur"}], hedefler=[{"eylem": "aç", "nesne": "YouTube"}]), False)
           == "yeni_istek", "durdur + yeni hedef → eski iş bırakılır, yeni istek yapılır")

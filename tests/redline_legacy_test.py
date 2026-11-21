@@ -50,10 +50,13 @@ SNAP_AUTONOMOUS_TOOLS = frozenset({
     "schedule_job", "list_scheduled_jobs", "cancel_scheduled_job",
     "watch_context", "start_video_commentary", "stop_video_commentary",
     "set_behavior_mode",
+    # CT1 B3 (2026-11-20, bilinçli ekleme): yeni salt-okur `page_state` aracı kaydı; mevcut araçların kararı aynı.
+    "page_state",
 })
 SNAP_UNTRUSTED_SOURCE_TOOLS = frozenset({
     "web_search", "browser_open", "browser_state", "browser_scroll", "read_file",
     "see", "see_screen", "read_text", "screenshot", "watch_context",
+    "page_state",   # CT1 B3: sayfa görüntüsünden okunan metin dış içeriktir (see_screen gibi)
 })
 SNAP_RISKY_AFTER_UNTRUSTED = frozenset({"write_file", "edit_file", "schedule_job", "start_background_task"})
 SNAP_ROUTINE_GUI_TOOLS = frozenset({

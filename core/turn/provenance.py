@@ -127,7 +127,7 @@ class _Kayit:
 
 class Box:
     """Bir tur/görevin köken kutusu: yetki + iz. Havuz iş parçacıkları aynı kutuyu paylaşır → kilitli."""
-    __slots__ = ("yetki", "_lock", "_seen", "_kaynaklar", "_icerik")
+    __slots__ = ("yetki", "_lock", "_seen", "_kaynaklar", "_icerik", "memo")
 
     def __init__(self, yetki: Yetki | None = None, seen: bool = False):
         self.yetki = yetki
@@ -135,6 +135,7 @@ class Box:
         self._seen = bool(seen)
         self._kaynaklar: list[str] = []
         self._icerik: list[_Kayit] = []
+        self.memo: dict = {}   # tur/görev kapsamlı küçük notlar; köken kararına KATILMAZ (`scope_memo`)
 
     @property
     def seen(self) -> bool:
@@ -224,6 +225,16 @@ def carry() -> Box:
     if box is None:
         box = _LOCAL.box = Box()
     return box
+
+
+def scope_memo(key: str, factory: Callable[[], Any]) -> Any:
+    """Bu iş parçacığındaki tur/görev kutusuna bağlı küçük not (kutu yoksa None; kutu AÇILMAZ). Kullanıcı turu
+    (`begin_turn`), paralel havuz (`adopt`), iç düzeltme turu ve arka plan görevi (`task_scope`) kendi kapsamını
+    görür; görevler arasında paylaşılmaz. Köken/onay kararına katılmaz. CT1 B8: aramanın görülen kaynakları."""
+    box = _box()
+    if box is None:
+        return None
+    return box.memo.setdefault(key, factory())   # dict.setdefault: havuz iş parçacıklarında atomik
 
 
 def adopt(box: Box | None) -> None:

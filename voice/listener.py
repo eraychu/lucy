@@ -22,6 +22,79 @@ from config.settings import GROQ_API_KEY, GROQ_WHISPER_MODEL
 SAMPLE_RATE = 16000
 FRAME_SAMPLES = 480  # 30 ms @ 16kHz
 
+# CT1 B4 (mühendislik): Lucy'nin sesi kısılınca (speaker.DUCK_VOLUME) mikrofona dönen yankı da düşer; korunan eşik
+# `speech_threshold × max(1, çarpan × DUCK_ECHO_FACTOR)` olur (kısma 0.25 → yankı payı temkinli 0.5).
+DUCK_ECHO_FACTOR = 0.5
+# Kısma ipucunu doğuran ses bu kadar süre sönük kalırsa (öksürük, kısa ses) ipucu geri alınır → ses geri açılır.
+HINT_RELEASE_SEC = 0.6
+# Kısma ses yoluna (karıştırıcı/çıkış tamponu) bu sürede oturur; o ana dek yankı tam seslidir → düşük eşik beklenir.
+DUCK_SETTLE_SEC = 0.25
+# Tetiksiz aday sözün (kısık dinleme) en uzun süresi; yoklama zaman aşımını da en çok bu kadar uzatır.
+HINT_MAX_SEC = 4.0
+# Tetiksiz sönen aday söz en az bu kadar etkin ses taşırsa STT'ye gider ("sus" gibi kısa söz); daha kısası (öksürük) düşer.
+CAND_MIN_FRAMES = 8   # 8 × 30 ms = 240 ms
+# Oturma süresi (hoparlör) içindeki kareler yankı olabilir: tetiksiz aday, kısma OTURDUKTAN sonra da en az bu kadar
+# etkin kare taşımalı (ses kısılınca sönmeyen ses = Lucy'nin kendi yankısı değil). Kulaklıkta oturma yok.
+CAND_POST_FRAMES = 2
+
+
+def barge_log(line: str) -> None:
+    """Barge-in ölçüm satırı (system.log'a stdout yoluyla). Konsol kodlaması Δ'yı taşımazsa satır yine yazılır."""
+    try:
+        print(line)
+    except UnicodeEncodeError:
+        print(line.encode("ascii", "replace").decode("ascii"))
+
+
+def voice_hint_hooks(speaker) -> dict:
+    """CT1 B4: barge eşiğinin altındaki ses bir İPUCUdur: Lucy'nin sesi anında kısılır (geri alınabilir), kısık seste
+    korunan eşik yankı payına göre iner ve aynı ses tetikler. Kesme yine akustik tetikte ve Anlama'nın "durdur"unda
+    (ADR-043: kelime listesi yok); ses sönerse (öksürük) geri açılır. Kısma yeteneği olmayan konuşmacıda kanca yok."""
+    duck = getattr(speaker, "duck", None)
+    is_ducked = getattr(speaker, "is_ducked", None)
+    if not callable(duck) or not callable(is_ducked):
+        return {}
+
+    def _on_voice_hint(on):
+        if on:
+            if not speaker.is_speaking():
+                return   # çalan ses yok (korunma yalnız yankı penceresinden): kısılacak bir şey yok
+            duck(True)
+            barge_log("\n[BARGE-IN] ses kısıldı")
+        elif is_ducked():
+            duck(False)
+            barge_log("\n[BARGE-IN] ses geri açıldı (tetik yok)")
+
+    return {"on_voice_hint": _on_voice_hint, "is_ducked_fn": is_ducked}
+
+
+def log_barge_cut(listener) -> None:
+    """CT1 B4 ölçümü: ilk ses ipucu (yoksa tetik) anından `speaker.stop()` dönüşüne kadar geçen süre."""
+    fn = getattr(listener, "barge_elapsed_ms", None)
+    ms = fn() if callable(fn) else None
+    if ms is not None:
+        barge_log(f"[BARGE-IN] ses kesildi Δ={ms:.0f} ms")
+
+
+def barge_listen_kwargs(speaker, listener) -> dict:
+    """Lucy konuşurken dinlemenin barge-in parametreleri (ana döngü dışındaki dinlemeler için, ör. onay konuşması):
+    konuşma bayrağı, tetikte kesme + ölçüm, kısma kancaları ve oturumun çarpanı (yoksa en temkinlisi: hoparlör 3.0).
+    `is_speaking` olmayan konuşmacıda {} (eski davranış)."""
+    is_speaking = getattr(speaker, "is_speaking", None)
+    stop = getattr(speaker, "stop", None)
+    if not callable(is_speaking) or not callable(stop):
+        return {}
+
+    def _cut():
+        if is_speaking():
+            stop()
+            log_barge_cut(listener)
+
+    kw = {"is_speaking_fn": is_speaking, "on_speech_start": _cut,
+          "barge_in_multiplier": getattr(listener, "barge_multiplier", None) or 3.0}
+    kw.update(voice_hint_hooks(speaker))
+    return kw
+
 WAKE_ALIASES = (
     "lucy", "lusi", "lüsi", "lüsiy", "lucie", "luzi", "lussi", "lusy",
 )
@@ -122,6 +195,40 @@ def _norm_hall(text) -> str:
 
 
 _HALL_NORM = {_norm_hall(x) for x in WHISPER_HALLUCINATIONS}
+
+
+def _longest_run(words: list, ref: list) -> int:
+    """İki kelime dizisinin sırası korunmuş en uzun ortak ARDIŞIK parçası (kelime sayısı)."""
+    best = 0
+    prev = [0] * (len(ref) + 1)
+    for w in words:
+        cur = [0] * (len(ref) + 1)
+        for j, r in enumerate(ref, 1):
+            if w == r:
+                cur[j] = prev[j - 1] + 1
+                best = max(best, cur[j])
+        prev = cur
+    return best
+
+
+def _echo_verdict(text: str, playing: list, recent: str):
+    """CT1 B4 N2: tetiksiz (kısık) aday sözün yazısı için yankı değerlendirmesi. Dönüş: (at, ipucu).
+    Doğrudan atma YALNIZ o an çalan cümleyle sırası korunmuş ardışık ≥3 kelime eşleşmesinde (biçim: kendi sesi
+    mikrofona dönmüş). Diğer her durumda söz atılmaz; örtüşme oranı + "yankı olabilir" bilgisi Anlama'ya ipucu olarak
+    gider, kararı model verir (ADR-043). Henüz söylenmemiş cümleler karşılaştırmaya girmez."""
+    words = _norm_hall(text).split()
+    if not words:
+        return False, None
+    for cumle in playing or ():
+        if _longest_run(words, _norm_hall(cumle).split()) >= 3:
+            return True, None
+    own = set(_norm_hall(recent).split())
+    ratio = (sum(w in own for w in words) / len(words)) if own else 0.0
+    if ratio <= 0:   # CT1 final (ADR-043): Lucy'nin sözüyle hiç örtüşme yoksa ipucu yok — Eray'ın sakin "sus"u
+        return False, None   # "yankı olabilir, yok say" diye modele itilmesin
+    return False, (f"yankı olabilir: bu söz Lucy konuşurken kısık sesle ve tetiksiz duyuldu; Lucy'nin o anki/az önceki "
+                   f"sözüyle kelime örtüşmesi %{round(ratio * 100)}. Lucy'nin kendi sesi mikrofona dönmüş olabilir — "
+                   f"Eray'ın sözü değilse yok say")
 
 
 def _is_hallucination(text: str) -> bool:
@@ -263,6 +370,17 @@ class JarvisListener:
         self._user_speaking = False
         # Son çevirinin güven özeti ({'avg_logprob','no_speech'}); düşük güvenli komutlarda teyit için kullanılır.
         self.last_confidence = None
+        # CT1 B4 ölçümü (son yakalama): kısma ipucu anı / barge tetik anı (monotonic; yoksa None).
+        self.barge_hint_at = None
+        self.barge_at = None
+        # Oturumun barge çarpanı (kulaklık 1.5 / hoparlör 3.0); ses modu seçilince dialog_loop yazar.
+        self.barge_multiplier = None
+        # Lucy'nin o an söylediği metin (hoparlör kipinde tetiksiz kısık sözün kendi yankısı mı diye bakılır); dialog_loop.
+        self.echo_text_fn = None   # () -> (çalan cümleler, son söz metni); yalnız hoparlör kipinde
+        self._last_seg_untriggered = False
+        self._cand_echo = ([], "")
+        # Son dinlemenin Anlama'ya gidecek duyma ipucu (tetiksiz kısık söz; yoksa None).
+        self.last_hearing_hint = None
         # STT prompt'una eklenecek bağlam (varsayılan: ön plandaki pencere başlığı).
         self.prompt_hint_fn = default_context_hint
 
@@ -351,6 +469,24 @@ class JarvisListener:
     def is_user_speaking(self) -> bool:
         """Mikrofon şu an kullanıcı konuşması yakaladıysa True (konuşma bitince/ses kesilince False)."""
         return self._user_speaking
+
+    def _echo_snapshot(self):
+        """Lucy'nin o an ÇALAN cümle(ler)i ve son söz metni (yankı süzgeci için; aday söz sürerken toplanır)."""
+        fn = getattr(self, "echo_text_fn", None)
+        if not callable(fn):
+            return None
+        try:
+            playing, recent = fn()
+            return [str(x) for x in (playing or []) if x], str(recent or "")
+        except (AttributeError, TypeError, ValueError, RuntimeError):
+            return None
+
+    def barge_elapsed_ms(self):
+        """CT1 B4: son yakalamadaki ilk ses ipucu (yoksa tetik) anından bu yana geçen ms; ikisi de yoksa None."""
+        onset = getattr(self, "barge_hint_at", None) or getattr(self, "barge_at", None)
+        if onset is None:
+            return None
+        return max(0.0, (time.monotonic() - onset) * 1000.0)
 
     def _build_prompt(self) -> str:
         """Sabit kelime ipuçlarına ekrandaki pencere başlığını ekler (İngilizce video/uygulama adları için)."""
@@ -443,6 +579,8 @@ class JarvisListener:
         wake_event=None,
         drain_before=True,
         drain_keep=4,
+        on_voice_hint=None,
+        is_ducked_fn=None,
     ):
         if drain_before:
             self._drain_old_frames(keep_last=drain_keep)
@@ -458,73 +596,195 @@ class JarvisListener:
         echo_guard_until = 0.0
         was_bot_speaking = False
         continue_threshold = max(self.ambient_rms * 1.25, self.speech_threshold * 0.55)
+        # CT1 B4: Lucy konuşurken barge eşiğinin altında kalan ses kısma İPUCUdur (kesme değil; ADR-043: kelime yok).
+        # İpucu eşiği = kısılınca geçerli olacak korunan eşik: kısmaya değen ses, kısılınca tetikleyebilecek sestir.
+        # İki ayrı durum: `hint_on` = kısma istendi (konuşmacı kancası); `cand` = aday söz kaydı (ön tampon + kareler).
+        ducked_threshold = self.speech_threshold * max(1.0, barge_in_multiplier * DUCK_ECHO_FACTOR)
+        hint_on = False
+        cand = False
+        cand_frames = []
+        cand_active = 0
+        cand_start = 0.0
+        hint_run = 0
+        hint_last_voice = 0.0
+        duck_at = None
+        self.barge_hint_at = None
+        self.barge_at = None
+        self._last_seg_untriggered = False
+        self._cand_echo = ([], "")
+        cand_post = 0
+        # Kulaklıkta yankı yok: kısma oturma beklemesi (gecikme bedeli) yalnız hoparlör kipinde (N3).
+        settle_sec = DUCK_SETTLE_SEC if barge_in_multiplier > 1.8 else 0.0
+        echo_playing, echo_recent = [], ""
 
-        while not self._stop_event.is_set():
-            now = time.monotonic()
+        def _snap_echo():
+            nonlocal echo_recent
+            snap = self._echo_snapshot()
+            if snap is None:
+                return
+            for cumle in snap[0]:
+                if cumle not in echo_playing:
+                    echo_playing.append(cumle)
+            echo_recent = snap[1] or echo_recent
 
-            if not triggered:
-                if abort_event is not None and abort_event.is_set():
-                    return None
-                if wake_event is not None and wake_event.is_set():
-                    return None
-                if timeout is not None and (now - listen_start) >= timeout:
-                    return None
+        def _hint(on):
+            nonlocal hint_on
+            hint_on = on
+            if on_voice_hint is not None:
+                try:
+                    on_voice_hint(on)
+                except (AttributeError, TypeError, ValueError, RuntimeError, OSError) as cb_err:
+                    print(f"\nSES UYARISI (on_voice_hint) > {cb_err}")
 
+        def _ducked():
+            if is_ducked_fn is None:
+                return False
             try:
-                frame = self._frame_q.get(timeout=0.1)
-            except queue.Empty:
-                continue
+                return bool(is_ducked_fn())
+            except (AttributeError, TypeError, ValueError, RuntimeError, OSError):
+                return False
 
-            rms = float(np.sqrt(np.mean(frame ** 2)))
-            bot_speaking = bool(is_speaking_fn and is_speaking_fn())
-            if was_bot_speaking and not bot_speaking:
-                echo_guard_until = now + 0.25
-            was_bot_speaking = bot_speaking
+        def _end_cand():
+            """Aday söz söndü (tetik yok): kısma geri açılır; yeterince etkin karesi olan kısa sakin söz (ör. "sus")
+            STT'ye gider — kararı Anlama verir (CT1 B4 I3). Öksürük gibi çok kısa ses kaybolur."""
+            nonlocal cand, cand_frames, cand_active, cand_post, hint_run, duck_at
+            if cand:
+                _snap_echo()
+            if hint_on:
+                _hint(False)
+            frames, active, post = cand_frames, cand_active, cand_post
+            cand, cand_frames, cand_active, cand_post, hint_run, duck_at = False, [], 0, 0, 0, None
+            self.barge_hint_at = None
+            # Oturma süresindeki kareler süre sayılır ama yankı olmadığının kanıtı değildir: hoparlörde ses kısıldıktan
+            # SONRA da süren etkin kare gerekir (N1). Kulaklıkta oturma yok → her kare kanıttır.
+            if active < max(needed_frames, CAND_MIN_FRAMES) or post < CAND_POST_FRAMES or not frames:
+                return None
+            audio = np.concatenate(frames).astype(np.float32)
+            if len(audio) < int(SAMPLE_RATE * 0.35):
+                return None
+            self._last_voice_end = hint_last_voice
+            self._last_seg_untriggered = True
+            self._cand_echo = (list(echo_playing), echo_recent)
+            barge_log("\n[BARGE-IN] kısık söz tetiksiz bitti; Anlama'ya gidiyor")
+            return audio
 
-            guarded = bot_speaking or (now < echo_guard_until)
-            active_threshold = (
-                self.speech_threshold * barge_in_multiplier
-                if guarded
-                else self.speech_threshold
-            )
-            # Kulaklıkta (düşük çarpan) yankı olmadığı için araya girme 3 kare (~90 ms) ile tetiklenir.
-            if guarded:
-                needed_frames = 3 if barge_in_multiplier <= 1.8 else 5
-            else:
-                needed_frames = 4
+        needed_frames = 4
+        try:
+            while not self._stop_event.is_set():
+                now = time.monotonic()
 
-            if not triggered:
-                pre_roll.append(frame)
-                if rms >= active_threshold:
-                    consecutive_speech += 1
-                    if consecutive_speech >= needed_frames:
-                        triggered = True
-                        self._user_speaking = True
-                        speech_start_time = now
-                        last_voice_time = now
-                        active_speech_frames = needed_frames
-                        recorded.extend(pre_roll)
-                        jarvis_bridge.set_state("listening")
-                        if guarded:
-                            print(f"\n[BARGE-IN] rms={rms:.4f} eşik={active_threshold:.4f}")
-                        if on_speech_start is not None:
-                            try:
-                                on_speech_start()
-                            except Exception as cb_err:
-                                print(f"\nSES UYARISI (on_speech_start) > {cb_err}")
+                if not triggered:
+                    if abort_event is not None and abort_event.is_set():
+                        return None
+                    if wake_event is not None and wake_event.is_set():
+                        return None
+                    # Aday söz sürerken yoklama zaman aşımı bekler (tetik ya da sönme belirler); bekleme tavanlı.
+                    if timeout is not None and (now - listen_start) >= timeout:
+                        if not cand:
+                            return None
+                        if (now - hint_last_voice) >= HINT_RELEASE_SEC or (now - cand_start) >= HINT_MAX_SEC:
+                            return _end_cand()
+
+                try:
+                    frame = self._frame_q.get(timeout=0.1)
+                except queue.Empty:
+                    # Kare gelmiyorsa da (akış takıldı) sönmüş aday kapanır: kısma asılı kalmaz.
+                    if cand and not triggered and (now - hint_last_voice) >= HINT_RELEASE_SEC:
+                        seg = _end_cand()
+                        if seg is not None:
+                            return seg
+                    continue
+
+                rms = float(np.sqrt(np.mean(frame ** 2)))
+                bot_speaking = bool(is_speaking_fn and is_speaking_fn())
+                if was_bot_speaking and not bot_speaking:
+                    echo_guard_until = now + 0.25
+                was_bot_speaking = bot_speaking
+
+                guarded = bot_speaking or (now < echo_guard_until)
+                # Kısılmış sesin yankısı düşüktür: korunan eşik yankı payına göre iner (CT1 B4) — ama kısma ses yoluna
+                # (çıkış tamponu) oturana dek tam sesli yankı sürer: düşük eşik yalnız DUCK_SETTLE_SEC sonrası kareler.
+                low_ok = _ducked() and (duck_at is None or (now - duck_at) >= settle_sec)
+                active_threshold = (
+                    (ducked_threshold if low_ok else self.speech_threshold * barge_in_multiplier)
+                    if guarded
+                    else self.speech_threshold
+                )
+                # Kulaklıkta (düşük çarpan) yankı olmadığı için araya girme 3 kare (~90 ms) ile tetiklenir.
+                if guarded:
+                    needed_frames = 3 if barge_in_multiplier <= 1.8 else 5
                 else:
-                    # Tek bir düşük kare sayacı sıfırlamasın (doğal konuşmada kısa düşüşler olur).
-                    consecutive_speech = max(0, consecutive_speech - 1)
-            else:
-                recorded.append(frame)
-                if rms >= continue_threshold:
-                    last_voice_time = now
-                    active_speech_frames += 1
+                    needed_frames = 4
 
-                if (now - last_voice_time) >= silence_duration:
-                    break
-                if (now - speech_start_time) >= max_record_seconds:
-                    break
+                if not triggered:
+                    pre_roll.append(frame)
+                    loud = rms >= ducked_threshold
+                    if guarded or cand:
+                        hint_run = hint_run + 1 if loud else max(0, hint_run - 1)
+                    if cand:
+                        cand_frames.append(frame)
+                        if loud:
+                            cand_active += 1
+                            if duck_at is None or (now - duck_at) >= settle_sec:
+                                cand_post += 1   # kısma oturduktan sonra da süren ses (yankı değil kanıtı)
+                            if hint_run >= 2:   # sönme süresi yalnız süren sesle uzar (tek gürültü karesi uzatmaz)
+                                hint_last_voice = now
+                    if rms >= active_threshold:
+                        consecutive_speech += 1
+                        if consecutive_speech >= needed_frames:
+                            triggered = True
+                            self._user_speaking = True
+                            speech_start_time = now
+                            last_voice_time = now
+                            active_speech_frames = needed_frames
+                            # Aday söz varsa kaydı onun başından (ön tampon dahil): sakin başlangıç kaybolmaz.
+                            recorded.extend(cand_frames if cand else pre_roll)
+                            cand, cand_frames = False, []
+                            jarvis_bridge.set_state("listening")
+                            if guarded:
+                                self.barge_at = now
+                                barge_log(f"\n[BARGE-IN] rms={rms:.4f} eşik={active_threshold:.4f}"
+                                          + (" (kısık)" if hint_on else ""))
+                            if on_speech_start is not None:
+                                try:
+                                    on_speech_start()
+                                except Exception as cb_err:
+                                    print(f"\nSES UYARISI (on_speech_start) > {cb_err}")
+                    else:
+                        # Tek bir düşük kare sayacı sıfırlamasın (doğal konuşmada kısa düşüşler olur).
+                        consecutive_speech = max(0, consecutive_speech - 1)
+                    if not triggered:
+                        if on_voice_hint is not None and guarded and loud and not cand and hint_run >= needed_frames:
+                            # Kısma ipucu: korunan eşiğin altında ama kısılınca tetikleyebilecek ses, ardışık.
+                            cand, cand_frames, cand_active, cand_start = True, list(pre_roll), hint_run, now
+                            cand_post = 0
+                            echo_playing.clear()
+                            _snap_echo()
+                            hint_last_voice = now
+                            self.barge_hint_at = now
+                            duck_at = now
+                            consecutive_speech = 0   # kısma öncesi kareler tam sesli yankıyla ölçüldü (I2)
+                            _hint(True)
+                        elif not guarded and hint_on:
+                            _hint(False)   # Lucy sustu: kısılacak ses yok; aday kayıt sönme/tetiğe kadar sürer
+                        if cand and ((now - hint_last_voice) >= HINT_RELEASE_SEC
+                                     or (now - cand_start) >= HINT_MAX_SEC):
+                            seg = _end_cand()
+                            if seg is not None:
+                                return seg
+                else:
+                    recorded.append(frame)
+                    if rms >= continue_threshold:
+                        last_voice_time = now
+                        active_speech_frames += 1
+
+                    if (now - last_voice_time) >= silence_duration:
+                        break
+                    if (now - speech_start_time) >= max_record_seconds:
+                        break
+        finally:
+            if hint_on:
+                _hint(False)   # dinleme bitti (tetik, zaman aşımı, durdurma, hata): kısma asılı kalmaz
 
         self._user_speaking = False
         if triggered:
@@ -551,9 +811,12 @@ class JarvisListener:
         wake_event=None,
         smart_endpoint=True,
         drain_keep=4,
+        on_voice_hint=None,
+        is_ducked_fn=None,
     ):
         self._ensure_stream()
         self.last_confidence = None
+        self.last_hearing_hint = None
         try:
             seg = self._capture_segment(
                 timeout=timeout,
@@ -566,6 +829,8 @@ class JarvisListener:
                 wake_event=wake_event,
                 drain_before=True,
                 drain_keep=drain_keep,
+                on_voice_hint=on_voice_hint,
+                is_ducked_fn=is_ducked_fn,
             )
         finally:
             self._user_speaking = False
@@ -579,6 +844,14 @@ class JarvisListener:
             _log_stt(text, conf, time.monotonic() - t0, len(seg) / SAMPLE_RATE, dropped=True)
             _observe_laughter(seg, text, dropped=True)
             return ""
+        if getattr(self, "_last_seg_untriggered", False) and callable(getattr(self, "echo_text_fn", None)):
+            playing, recent = getattr(self, "_cand_echo", ([], ""))
+            drop, hint = _echo_verdict(text, playing, recent)
+            if drop:
+                _log_stt(text, conf, time.monotonic() - t0, len(seg) / SAMPLE_RATE, dropped=True)
+                barge_log("\n[BARGE-IN] kısık söz çalan cümlenin yankısı (ardışık ≥3 kelime); atıldı")
+                return ""
+            self.last_hearing_hint = hint
         _log_stt(text, conf, time.monotonic() - t0, len(seg) / SAMPLE_RATE, dropped=False)
         _observe_laughter(seg, text, dropped=False)
 

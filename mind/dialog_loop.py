@@ -24,6 +24,8 @@ import time
 from core.brain import Jarvis
 from core.turn import provenance as _provenance
 from voice.listener import JarvisListener, extract_wake_command
+# CT1 B4 (canlı test 1: "susma çalıştı ama çok geç"): barge altı ses → kısma ipucu; tetikte kesme + Δ ölçümü.
+from voice.listener import log_barge_cut as _log_barge_cut, voice_hint_hooks as _voice_hint_hooks
 from voice.speaker import JarvisSpeaker
 from core import config as _config
 
@@ -39,8 +41,8 @@ from mind.console_io import (
     _console_answer, _console_approval, _console_exit, _interrupt_running, _queued_approval, _refuse_pending,
 )
 from mind.turn_control import (
-    _after_stop, _ask_clarification, _interruption_change_reply, _reply_if_only_change, _start_understanding,
-    _stop_task, _take_understanding, _text_turn_control, _turn_running, _understand_interruption,
+    _add_to_turn, _after_stop, _ask_clarification, _interruption_change_reply, _leftover_addenda, _reply_if_only_change,
+    _start_understanding, _stop_task, _take_understanding, _text_turn_control, _turn_running, _understand_interruption,
 )
 
 
@@ -161,6 +163,7 @@ def run_text_mode(jarvis):
         pause_event = threading.Event()
         approval_q = queue.Queue()
         result_box = {"answer": "", "error": None}
+        ek_keys = []   # CT1 B5: süren işe ek söz konan (tur, iş) kimlikleri
 
         def on_status_update(txt):
             task_status["text"] = txt
@@ -196,12 +199,14 @@ def run_text_mode(jarvis):
             input_wake.clear()   # önce temizle, sonra kuyrukları yokla: arada gelen satır dinlemeyi yine uyandırır
             try:
                 tool_name, arguments, resp_event, box = approval_q.get_nowait()
-                print(f"\n[KRİTİK ONAY] Araç: {tool_name} | {arguments}")
+                from mind import approval as _approval
+                print(f"\n[KRİTİK ONAY] Araç: {tool_name} | {_approval.console_detail(tool_name, arguments)}")
                 try:   # cevap tek konsol okuyucusundan; ana iş parçacığında input() yok (tur 11 R11-1)
                     ans = _console_answer(input_q, "Bu işlemi onaylıyor musun? (e/H): ").strip().lower()
                 except (EOFError, KeyboardInterrupt):   # konsol kapandı / Ctrl+C onay açıkken (tur 10 R10-2)
                     ans, exit_req[0] = "", True
-                    _stop_task(cancel_event, {"running": _turn_running(t)})   # önce iptal + defter, sonra ret
+                    _stop_task(cancel_event, {"running": _turn_running(t)},   # önce iptal + defter, sonra ret
+                               neden="Eray konsoldan durdurdu (onay sorusu açıkken)")
                     pause_event.clear()
                 box["approved"] = ans in ("e", "evet", "y", "yes")
                 resp_event.set()   # işçi beklemeden çıkar: reddi ve iptali görür
@@ -235,17 +240,30 @@ def run_text_mode(jarvis):
                                                       worker=t)
             if act == "hizli":
                 from core.understanding.turn import run_quick
-                act = "surdur" if all(d["ok"] for d in run_quick(box_i["anlam"])) else "yeni_istek"
+                # CT1: hızlı yoldan yapılamadı → söz ek olur (süren iş ölmez, söz kaybolmaz)
+                act = "surdur" if all(d["ok"] for d in run_quick(box_i["anlam"])) else "ekle"
             if act == "kapan":   # iş durur (defterde durduruldu), sonra program kapanır
-                _stop_task(cancel_event, box_i)
+                _stop_task(cancel_event, box_i, neden=f"Eray programı kapattı: «{said}»")
                 pause_event.clear()
                 exit_req[0] = True
                 break
-            if act in ("durdur", "yeni_istek"):
-                _stop_task(cancel_event, box_i)
+            # CT1 B5 (ADR-049): yeni hedef eski işi iptal etmez — sesli yolla aynı yardımcı (`_add_to_turn`).
+            ek = _add_to_turn(said, prompt_text, box_i, t, anlam_box) if act == "ekle" else None
+            if ek and ek[0] == "ek":
+                if ek[1:] not in ek_keys:
+                    ek_keys.append(ek[1:])
+                print(f"\n[LUCY] Süren işe eklendi: {said}")
+                continue
+            if ek or act in ("durdur", "yeni_istek"):
+                _stop_task(cancel_event, box_i, neden=f"Eray durdurdu: «{said}»" if act == "durdur"
+                           else f"Eray'ın araya giren yeni isteği: «{said}»")
                 pause_event.clear()
                 if act == "durdur":
                     _after_stop(box_i["anlam"], said, None)
+                elif ek and ek[0] == "birlesik":
+                    carried.clear()   # birleşik söz yeniden anlaşılır
+                    next_msg[0] = ek[1]
+                    print("\n[LUCY] Ek isteğin bu isteğe katıldı; ikisini birlikte ele alıyorum.")
                 else:
                     carried.update(text=said, box=box_i)   # yeni tur bu anlamı kullanır (yeniden anlaşılmaz)
                     next_msg[0] = said
@@ -263,6 +281,9 @@ def run_text_mode(jarvis):
         active.pop("task", None)
         _refuse_pending(approval_q)   # döngü çıktı: karşılanmamış onay kalmaz (R13-2)
         t.join(timeout=2.0)
+        left = _leftover_addenda(ek_keys, keep=cancel_event.is_set())   # CT1 B5 + final N2 (iptalde ek işte kalır)
+        if left and not next_msg[0] and not cancel_event.is_set() and not exit_req[0]:
+            next_msg[0] = left
         if result_box["error"]:
             return f"Bir hata oluştu: {result_box['error']}"
         if cancel_event.is_set():
@@ -472,6 +493,7 @@ def run_voice_mode(jarvis):
     drain_keep = 100 if use_headphones else 4
 
     speaker = JarvisSpeaker()
+    _hint_kw = _voice_hint_hooks(speaker)   # CT1 B4: barge altı ses → kısma ipucu (her barge dinlemesinde)
     # İşçi kendi seslendirmesini YAPMAZ: tek konuşma sahibi main._drain_bg_events.
     # (Konuşma sürüyorsa intro + yarım cümleye dönüş orada eklenir; çift/kesik konuşma olmaz.)
     bind_worker_speaker(None)
@@ -489,6 +511,9 @@ def run_voice_mode(jarvis):
     except Exception:
         _swallowed()
     listener = JarvisListener(model_size="small")
+    listener.barge_multiplier = barge_mult   # CT1 B4: ana döngü dışındaki dinlemeler (onay) aynı çarpanla keser
+    if not use_headphones:   # CT1 B4: hoparlörde tetiksiz kısık söz Lucy'nin kendi yankısı olabilir (yazıyla süzülür)
+        listener.echo_text_fn = getattr(speaker, "echo_texts", None)
     # Dokunma tepkisi kalibrasyon/açılış sırasında da çalışsın (önceden bu süre içindeki dürtmeler kayboluyordu).
     try:
         import server as _srv_int
@@ -567,13 +592,18 @@ def run_voice_mode(jarvis):
         # Canlı sohbet barge-in: kullanıcı sesi başlar başlamaz Jarvis susar.
         # Kesilen metin speaker._last_interrupt'ta saklanır; STT sonucu boş/başkasına
         # ise buradan kaldığı yerden devam edilir.
-        set_floor("eray")   # canlilik.v1: Eray konuşuyor → hiçbir kendiliğinden söz başlamaz, süren talep düşer
+        # CT1 B4: önce ses kesilir (ölçülen süre kesmenin kendisi), sonra zemin; zemin hatası kesmeyi engellemez.
         try:
             if speaker.is_speaking():
                 barge_state.halt("kullanıcı araya girdi")
                 speaker.stop()
+                _log_barge_cut(listener)   # CT1 B4: ilk ses ipucu/tetik → ses kesildi (ms)
             last_interrupt[0] = speaker.get_last_interrupt() or last_interrupt[0]
         except Exception:
+            _swallowed()
+        try:
+            set_floor("eray")   # canlilik.v1: Eray konuşuyor → hiçbir kendiliğinden söz başlamaz, süren talep düşer
+        except (AttributeError, RuntimeError, TypeError, ValueError, OSError):
             _swallowed()
 
     def _resume_if_halted():
@@ -687,6 +717,7 @@ def run_voice_mode(jarvis):
         pause_event = threading.Event()
         approval_q = queue.Queue()
         result_box = {"answer": "", "error": None, "next_text": None}
+        ek_keys = []   # CT1 B5: süren işe ek söz konan (tur, iş) kimlikleri (tur sonunda tüketilmeyen ek alınır)
 
         def on_status_update(text):
             task_status["text"] = text
@@ -785,11 +816,8 @@ def run_voice_mode(jarvis):
             speaker.speak(progress_text, block=False)
 
         def on_tool_start(tool_name):
-            now = time.monotonic()
-            if tool_name in ("see", "see_screen", "screenshot") and not speaker.is_speaking() and not state["streamed"]:
-                if (now - state["last_cue_at"]) >= 6.5:
-                    state["last_cue_at"] = now
-                    speak_live_event(speaker, "Ekrana veya dosyaya göz atmaya başladın, kısa bekleme tepkisi ver.", "Bir saniye, bakıyorum.")
+            """CT1 B1: araç başlarken dolgu bekleme sözü yok (iş kendini anlatmaz; ana cevap gelir)."""
+            del tool_name
 
         on_approval = _queued_approval(approval_q, approval_pending, cancel_event)   # iş durunca bekleyen onay RET (R13-2)
 
@@ -839,13 +867,17 @@ def run_voice_mode(jarvis):
             try:
                 tool_name, arguments, resp_event, box = approval_q.get_nowait()
                 approval_pending.clear()
-                print(f"\n[SESLİ ONAY] Araç: {tool_name} | {arguments}")
                 from mind import approval
+                # CT1 B6: konsola ham argüman (dosya içeriği, tam yol, komut) dökülmez; araç adı + işin insan dilindeki hali.
+                print(f"\n[SESLİ ONAY] Araç: {tool_name} | {approval.describe(tool_name, arguments)}")
                 # ADR-043 (canlı test 2026-11-19: "Ne için lazım onay?" onay sayılıp komut çalışmıştı): onay bir konuşma;
                 # iş yalnız Eray'ın sözündeki KANITLA yapılır. Soru → Lucy açıklar ve yeniden sorar; değişiklik/koşul →
                 # yapılmaz ve Eray'ın sözü + anlamı araç sonucuyla modele gider (plan değişir). Cevapsız/anlaşılmaz = yapılmaz.
                 result = approval.converse(speaker, listener, tool_name, arguments, request=user_text)
                 print(f"ERAY (ONAY) > {'izin' if result else 'yapılmadı'} | {result.note}")
+                if result.stop:   # CT1 B5: iş defterde nedeniyle durur (işçi iptali görmeden önce)
+                    _stop_task(cancel_event, {"running": _turn_running(t)},
+                               neden=f"Eray onay sorusunda durdurdu: «{result.reply}»")
                 if _approval_followup(result, cancel_event):
                     # Onay cevabında "dur/vazgeç": iş yapılmaz VE görev durur (araç döngüsü başka yol denemez).
                     box["approved"] = result
@@ -854,12 +886,27 @@ def run_voice_mode(jarvis):
                     pause_event.clear()
                     speak_live_event(speaker, "Eray onay sorusuna durmanı söyledi; işi bıraktın.", "Durdum.",
                                      cache_key="stopped")
+                    if result.next_text and not result_box["next_text"]:
+                        # CT1 B6: "onu boşver, şunu yap" — yeni hedefli söz sonraki tur (araya giren söz yoluyla
+                        # aynı); anlamı taşınır (yeniden anlaşılıp vazgeç ikinci kez başka işe uygulanmaz).
+                        result_box["next_text"] = result.next_text
+                        _ev = threading.Event()
+                        _ev.set()
+                        carried.update(text=result.next_text, box={"ev": _ev, "anlam": result.anlam, "applied": []})
                     break
-                if result:
-                    # Canlı test 3b: burada "İşlem tamam... sorunsuz ilerliyor" uyduruluyordu — iş daha başlamamıştı.
-                    speak_live_event(speaker, "Eray onay verdi. İşi ŞİMDİ başlatıyorsun; sonuç henüz yok. Bittiğini, "
-                                              "tamamlandığını ya da sorunsuz olduğunu söyleme; yalnız başladığını belli "
-                                              "eden çok kısa bir söz.", "", forbid_done=True)
+                # CT1 B1: onay sonrası "başlıyorum" dolgu sözü yok — onay sorusunu Lucy kendi sözüyle sordu; iş başlar,
+                # ana cevap gelir (canlı test 3b'deki "İşlem tamam" uydurması da bu sözden doğuyordu).
+                # CT1 B6: onay cevabındaki ek hedef (onay da ret de olsa; karar Anlama'dan) koşan turun ek kutusuna girer
+                # ve defterde işe yazılır — araçlı turda olduğu gibi aynı yardımcı. Kutuya işçi sürmeden ÖNCE konur:
+                # beyin onay sonucundan sonraki ajan turunda okur. Turun defter kimliği yoksa ek sonraki tur olur.
+                for said in result.extra:
+                    ek = _add_to_turn(said, user_text, None, t, anlam_box, kaynak="onay")
+                    if ek[0] == "ek":
+                        if ek[1:] not in ek_keys:
+                            ek_keys.append(ek[1:])
+                        print(f"\n[LUCY] Onay cevabındaki ek işe eklendi: {said}")
+                    elif not result_box["next_text"]:
+                        result_box["next_text"] = said
                 box["approved"] = result
                 resp_event.set()
                 continue
@@ -871,6 +918,7 @@ def run_voice_mode(jarvis):
                 is_speaking_fn=speaker.is_speaking,
                 on_speech_start=_stop_speaking_on_user_voice,
                 barge_in_multiplier=barge_mult,
+                **_hint_kw,
                 abort_event=task_done,
                 wake_event=approval_pending,
                 smart_endpoint=False,
@@ -888,7 +936,7 @@ def run_voice_mode(jarvis):
             # işin kimliği → iş durur ve kapanır; başka işin kimliği → yalnız o kapanır, iş sürer). Yazılı modla aynı yol.
             from core.understanding.turn import run_quick
             box_i, act = _understand_interruption(interruption, user_text, task_status["text"], pause_event.is_set(),
-                                                  worker=t)
+                                                  worker=t, hearing=getattr(listener, "last_hearing_hint", None))
             anlam_i = box_i["anlam"]
             if act == "surdur":
                 _resume_from_barge()
@@ -897,14 +945,14 @@ def run_voice_mode(jarvis):
                 # Tur 8 N5: görev sürerken "çıkış yap/programı kapat" → iş durur (defterde durduruldu), sonra döngü
                 # vedalaşıp kapanır (`_apply_turn_decision("kapan")`, tur kararı üzerinden).
                 barge_state.clear("durdur/yeni komut")
-                _stop_task(cancel_event, box_i)
+                _stop_task(cancel_event, box_i, neden=f"Eray programı kapattı: «{interruption}»")
                 pause_event.clear()
                 speaker.stop()
                 turn_decision["kind"] = "kapan"
                 break
             if act == "durdur":
                 barge_state.clear("durdur/yeni komut")
-                _stop_task(cancel_event, box_i)
+                _stop_task(cancel_event, box_i, neden=f"Eray durdurdu: «{interruption}»")
                 pause_event.clear()
                 speaker.stop()
                 # Tur 6 takip #2: belirsiz "bırak" → iş durur VE "hangi iş?" sorusu açılır.
@@ -923,13 +971,27 @@ def run_voice_mode(jarvis):
                 if all(d["ok"] for d in done_q):
                     _resume_from_barge()
                     continue
-                act = "yeni_istek"   # hızlı yoldan yapılamadı: söz tam tura gider (iş kaybolmaz)
-            if act == "yeni_istek" or not mode["tool"]:
+                act = "ekle"   # CT1: hızlı yoldan yapılamadı → söz ek olur (süren iş ölmez, söz kaybolmaz)
+            # CT1 B5 (ADR-049): yeni hedef eski işi iptal etmez — süren işe eklenir (iş sürer); süren iş yoksa söz
+            # turun kendi sözüyle birleşir ya da (salt sohbette) kendi turunda ele alınır. Yazılı yolla aynı yardımcı.
+            ek = _add_to_turn(interruption, user_text, box_i, t, anlam_box) if act == "ekle" else None
+            if ek and ek[0] == "ek":
+                if ek[1:] not in ek_keys:
+                    ek_keys.append(ek[1:])
+                print(f"\n[LUCY] Süren işe eklendi: {interruption}")
+                _resume_from_barge()
+                continue
+            if ek or act == "yeni_istek" or not mode["tool"]:
                 # Yeni bir iş/soru: mevcut işi bırak, söz kendi turunda ele alınsın.
                 barge_state.clear("durdur/yeni komut")
-                _stop_task(cancel_event, box_i)
+                _stop_task(cancel_event, box_i, neden=f"Eray'ın araya giren yeni isteği: «{interruption}»")
                 pause_event.clear()
                 speaker.stop()
+                if ek and ek[0] == "birlesik":
+                    result_box["next_text"] = ek[1]
+                    carried.clear()   # birleşik söz yeniden anlaşılır (ek sözün tek başına anlamı taşınmaz)
+                    print("\n[LUCY] Ek isteğin bu isteğe katıldı; ikisini birlikte ele alıyorum.")
+                    break
                 result_box["next_text"] = interruption
                 carried.update(text=interruption, box=box_i)   # yeni tur bu anlamı kullanır (yeniden anlaşılmaz)
                 print("\n[LUCY] Mevcut iş bırakıldı, yeni isteğine geçiyorum.")
@@ -951,6 +1013,9 @@ def run_voice_mode(jarvis):
         active_task.pop("task", None)
         _refuse_pending(approval_q)   # döngü çıktı ("dur" onayda / araya giren söz): karşılanmamış onay kalmaz (R13-2)
         t.join(timeout=2.0)
+        left = _leftover_addenda(ek_keys, keep=cancel_event.is_set())   # CT1 B5 + final N2 (iptalde ek işte kalır)
+        if left and not result_box["next_text"] and not cancel_event.is_set():
+            result_box["next_text"] = left
 
         # Görev, barge sırasında bittiyse ve resume hâlâ yapılmadıysa şimdi tamamla.
         if barge_state.halted and not cancel_event.is_set():
@@ -1031,6 +1096,7 @@ def run_voice_mode(jarvis):
             if active_chat:
                 from_pending = bool(pending_text)
                 heard_conf = None
+                heard_hint = None   # CT1 B4 N2: tetiksiz kısık söz → "yankı olabilir" duyma ipucu (karar Anlama'nın)
                 remote_cmd = pop_remote_command()
                 if remote_cmd and not pending_text:
                     pending_text = remote_cmd
@@ -1047,10 +1113,12 @@ def run_voice_mode(jarvis):
                         is_speaking_fn=speaker.is_speaking,
                         on_speech_start=_stop_speaking_on_user_voice,
                         barge_in_multiplier=barge_mult,
+                        **_hint_kw,
                         smart_endpoint=True,
                         drain_keep=drain_keep,
                     )
                     heard_conf = listener.last_confidence
+                    heard_hint = getattr(listener, "last_hearing_hint", None)
                     if text:
                         try:
                             import server as _srv_src
@@ -1095,6 +1163,9 @@ def run_voice_mode(jarvis):
                 if not from_pending and stt_low_confidence(heard_conf):
                     _hints = {"duyma": "düşük güven: kelimeler yanlış duyulmuş olabilir "
                                        f"(avg_logprob={heard_conf.get('avg_logprob')})"}
+                if not from_pending and heard_hint:
+                    _hints = dict(_hints or {})
+                    _hints["duyma"] = "; ".join(x for x in (_hints.get("duyma"), heard_hint) if x)
                 # Davranış değişiklikleri anlam gelince uygulanır; araya girip buraya dönen sözün anlamı taşınır.
                 anlam_box = _take_understanding(carried, text, hints=_hints)
                 if barge_state.halted and not from_pending:
@@ -1149,6 +1220,7 @@ def run_voice_mode(jarvis):
                     is_speaking_fn=speaker.is_speaking,
                     on_speech_start=_stop_speaking_on_user_voice,
                     barge_in_multiplier=barge_mult,
+                    **_hint_kw,
                     smart_endpoint=True,
                     drain_keep=drain_keep,
                 )

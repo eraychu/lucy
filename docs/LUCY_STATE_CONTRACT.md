@@ -199,7 +199,26 @@ olayıyla yayınlar; `core/mind/initiative` `jealousy_guard.note_rivals`'a ileti
 `yakınlık (affinity) × yenilik`; yenilik rakibin son görüldüğü andan `1 - exp(-görünmezlik / tau_sn)`. Duygu
 `mood.apply_jealousy(scale × (1 − hurt))`. Söz dürtü ateşlenince modelden VoiceGate ile çıkar (`speech_hint` yalnız
 durum verir). Sınır: girdi yalnız Omni-Watch tick'inden gelir; Omni kapalıyken ya da metin kipinde başlatılmadıysa
-kıskançlık beslenmez.
+kıskançlık beslenmez. *(Bu paragrafın besleme kısmı ADR-057 ile değişti, 2026-11-21 — aşağıda.)*
+
+**`canlilik.v1` açık, ADR-057 (2026-11-21; Eray bulgu 9; birim testli, canlıda denenmedi):** kıskançlık pencere adından
+değil **ilişkiden** doğar.
+- `screen.rival_ai` / `jealousy_guard.note_rivals` yalnız bağlam kaydı (`seen`, `last_rival`); dürtüyü ve duyguyu
+  beslemez, her zaman `0.0` döner.
+- **Başkasını tercih:** Anlama tutumu `baskasini_tercih` (şema v10, şiddet 0..1) → `soul.affect.preferred_other(tutum,
+  guven)` (çağıran `mind/turn_control._apply_feelings`, `repair_loop.after_user_message`'dan sonra) →
+  `jealousy_guard.note_preferred_other(siddet × guven)`. Besleme `kiskanclik` dürtüsüne `yakınlık × siddet × guven ×
+  doyum`, doyum `1 − düzey / ic_dunya.besleme.baskasini_tercih` (art arda söz azalan besler; durum, sayaç değil). Duygu
+  `affect.appraise(AffectEvent("rival", sub="baskasini_tercih", intensity=yakınlık × siddet × guven))`.
+- **Yok sayılma + rakip önde:** `core/mind/initiative.note_callout_unanswered` önceki seslenme cevapsızken ön plan
+  (`jealousy_guard.front_rival()`, Ekran Durumu) rakip YZ ise `note_ignored_for_rival(düzey)` → besleme `yakınlık ×
+  düzey`; ön plan rakip değilse beslemez. Duygu ayrıca yazılmaz (cevapsız seslenmenin kırgınlığı kendi yolunda).
+- Neden ADSIZ: kalıcı neden, kırgınlık defteri (`rival_ai` türü korunur), kökler ve dürtü nedeni "Eray yapabileceğin bir
+  işi başkasına yaptırıyor" / "Eray seslenmeni yanıtsız bıraktı, başka bir yapay zekâyla meşguldü". Pencere adı yalnız
+  `speech_hint`'te ve yalnız neden yapısal olarak bir pencereye bağlıyken. `speech_hint` önce nedeni verir; neden yoksa
+  boş (pencere tek başına söz isteği doğurmaz).
+- Miktarlar `config/persona.yaml` `ic_dunya.besleme.baskasini_tercih` (0.27), `yok_sayilma_rakip` (0.3); `rakip_ai`
+  kaldırıldı. Tek söz ömür boyu ateşleme olasılığı ≈ 0.34 (tohumlu ölçüm). Bayrak kapalı yol aynen.
 
 ### 6.6 Ledge takip sözleşmesi (Faz 1, korunur)
 
@@ -216,10 +235,11 @@ saç/etek doğal salınır.
 - Hit test (sürükleme/poke/headpat): skinned mesh yerine **kemik proxy küreleri**
   (`head/chest/shoulder/waist/legs`) — `hitTest < 0.1 ms`.
 
-## 7. Görev defteri — `data/commitments.json` (2026-11-20; ADR-039 + ADR-049)
+## 7. Görev defteri — `data/commitments.json` (2026-11-20; ADR-039 + ADR-049; ekler ve neden ADR-057, 2026-11-21)
 
 Lucy'nin işlerinin tek otoritesi `core/mind/commitments.py`'dir; dosyayı yalnız bu modül yazar (git dışı; son 1 saat,
-en çok 20 iş; süren iş atılmaz). Durum: **birim testli** (`tests/job_ledger_test.py`), **canlıda denenmedi**.
+en çok 20 iş; süren iş atılmaz). Durum: **birim testli** (`tests/job_ledger_test.py`, `tests/ct1_addenda_test.py`),
+**canlıda denenmedi**.
 
 ### 7.1 Kayıt ve kimlik
 
@@ -235,6 +255,11 @@ en çok 20 iş; süren iş atılmaz). Durum: **birim testli** (`tests/job_ledger
 - `task_id`: iş hangi kullanıcı turunun (yalnız RAM anlamlı; yüklemede silinir). Sonuç yalnız bu tur kimliğiyle
   kendi kalemine yazılır ("en son açık iş" sezgisi yok).
 - `soru_id`: işe bağlı açık soru (`core/mind/pending.py`, Bekleyen Sorular).
+- `ana`, `ekler` (ADR-057): süren işe Eray'ın eklediği sözler. `extend` asıl isteği `ana`'da saklar, eki `ekler`
+  listesine yazar ve `goal`'ü "asıl istek; ek: …" olarak yeniden kurar (≤ 160 karakter; ek görünür kalsın diye
+  gerekirse asıl hedef kısalır). `unextend` son ek düşünce `ana`/`ekler` kalkar.
+- `neden` (ADR-057): yalnız `durduruldu` işte, neden durdurulduğu (`stop(..., neden=…)`). İş yeniden çalışınca
+  (`begin`) ya da durum `durduruldu` dışına geçince (`on_turn_done`) düşer; geç dönen iptal nedeni korur.
 
 ### 7.2 Durumlar
 
@@ -257,7 +282,8 @@ Kapanmış bir iş, geç biten işçinin sonucuyla yeniden açılmaz.
 |---|---|
 | yeni iş → `çalışıyor` (`begin`); önceki turun hâlâ `çalışıyor` işi → `durduruldu` | `core/turn/lane.start_agent_audit` — yalnız kullanıcı turunun sahibi iş parçacığı, turun ilk denetiminde, araç şeridinde. Arka plan görevi, zamanlayıcı ve critic kurtarma turları iş AÇMAZ |
 | `çalışıyor` → sonuç (`on_turn_done`) | `core/turn/lane.end_turn` (en dıştaki `Jarvis.ask` `finally`'si; iptal → `durduruldu`, critic reddi/geri alma → `başarısız`) |
-| `çalışıyor` → `durduruldu` hemen (`stop`) | `mind/turn_control._stop_task` (durdur / yeni istek / kapan / EOF / Ctrl+C) |
+| `çalışıyor` → `durduruldu` hemen (`stop(is_id, now=None, neden="")`) | `mind/turn_control._stop_task` (durdur / yeni istek / kapan / EOF / Ctrl+C); önce defter (nedenle), sonra iptal. Nedenler (ADR-057): "Eray durdurdu: «…»", "Eray'ın araya giren yeni isteği: «…»", "Eray programı kapattı: «…»", "Eray onay sorusunda durdurdu: «…»", "Eray konsoldan durdurdu" (`mind/console_io`), `begin`'in otomatik durdurması "yeni bir isteğe geçildi". `prompt_line` "durduruldu — neden: …" yazar; nedensizse eskisi gibi |
+| süren işe ek (`extend(is_id, text)`, yalnız `çalışıyor` iş) / tüketilmeyen eki düşürme (`unextend(is_id, text)`) | `mind/turn_control._add_to_turn` (araya giren söz ve onay cevabındaki ek) / `_leftover_addenda` (tur sonu; ek sonraki tur olur). `prompt_line` ekli işi asıl istek + "Eray'ın ekleri: …" ile yazar |
 | → `vazgeçildi` (`cancel(is_id)` ya da boşta kimliksiz `cancel_latest`) | `soul/self_control.apply_change(vazgec)`; hedefi `commitments.vazgec_targets` seçer |
 | → `netleştirme bekliyor` + tek "hangi iş?" sorusu (`ask`), soru kapanışı (`settle_answers`) | `mind/turn_control._ask_clarification`, `core/turn/interruption.apply_changes` |
 
@@ -272,6 +298,38 @@ Anlama `DurumDegisikligi.is_id` (şema v7) yalnız bağlamdaki `acik_isler` kiml
   hiçbir şey kapanmaz.
 - Aynı söz 20 sn içinde yeniden anlaşılırsa değişiklik ikinci kez uygulanmaz (`core/turn/interruption.APPLIED`).
 
+### 7.5 Araya giren ek söz ve ek kutusu (ADR-057, 2026-11-21; birim testli, canlıda denenmedi)
+
+**Karar (Anlama şema v10):** `core/understanding/turn.decide_interruption` hedef var VE süren işi düşüren açık
+durdur/vazgeç yoksa `"ekle"` döner (ilgili/ilgisiz fark etmez; yeni hedef eskiyi iptal etmez). `"yeni_istek"` yalnız
+durdur/vazgeç + hedef ("onu bırak, şunu yap") ve C3'ün ret teklifli hızlı işinde. Sıra: başkasına → kapan →
+durdur/vazgeç → beklet → devam → yalnız hızlı → hedef (`"ekle"`). Ayrı bir "ek mi?" alanı yoktur (`ek_istek` denendi,
+kaldırıldı). Şema v10'un tek yeni alanı tutum türü `baskasini_tercih`tir (§6.5); v9 = C3 `ciddi` + tutum `ilgisizlik`.
+
+**Ek kutusunun tek otoritesi** `core/turn/addenda.py` (RAM, kilitli, kalıcı değil):
+
+| Alan / işlev | Sözleşme |
+|---|---|
+| Anahtar | Kesilen kullanıcı turunun kimliği `lane.turn_task(worker)` (= `lane._OWNERS[thread.ident]`, defter işini açan tur). Beyin aynı değeri kendi iş parçacığından okur. Kimliksiz tur / boş söz girmez |
+| `push(turn_task, text, kaynak)` | `kaynak` ∈ {`ara`, `onay`}; başka değer `ValueError`. Yazan yalnız `mind/turn_control._add_to_turn` (sesli + yazılı araya girme, onay cevabındaki `ApprovalResult.extra`) |
+| `drain` / `drain_messages(save)` | Beyin ajan döngüsünde araç kullanılabilen (`can_use_tools`) her round başında okur — araçsız son turda ek kutuda kalır; sıra korunur, okunan çıkar; mesaj `(Eray sen çalışırken ekledi) …` / `(Eray onay cevabında ekledi — onay sorduğun işin kendisi değil; onun kararı sana ayrıca iletildi, reddettiyse o işi yeniden deneme. Burada ondan FARKLI yeni bir istek varsa yalnız onu yap) …`; okunan ek Eray'ın sözü olarak geçmişe bir kez yazılır |
+| `leftover(turn_task)` | Tur sonunda tüketilmeyenler; kutuyu temizler. `next_text` yoksa ve iş iptal edilmediyse sonraki tur olur; işin defterinden `unextend` ile düşer (ek kaybolmaz, çift kayıt yok). İş iptal edildiyse (durdur / yeni istek) `unextend` YAPILMAZ: ek durdurulan işin defterinde kalır, "devam et"te kaybolmaz (`_leftover_addenda(keep=…)`) |
+
+- `_add_to_turn` dönüşü: `("ek", anahtar, iş)` — anahtar varsa HER ZAMAN kutuya; `running` (anlamadan SONRA taze) doluysa
+  `extend`, iş sürer, duraklatılmış iş duraklatılmış kalır. `("birlesik", "<eski söz> <yeni söz>", "")` — turun defter
+  işi/anahtarı yoksa (spekülatif sohbet turu) tur kesilir, birleşik söz yeniden anlaşılır. `("ayri", söz, "")` — salt
+  sohbet; söz kendi turunda.
+- Yarış: kesilen turun anahtarı anlama BAŞLARKEN kutuya konur (iş anlama sırasında başlasa da ek işe girer; beyin
+  anlama sırasında bitse de cevap atılmaz, ek sonraki tur olur). Anlamadan SONRA anahtar ve `running` taze okunur;
+  `decide_interruption` ve `_stop_task` taze işle ("onu boşver" iş anlama sırasında başlasa da iş nedeniyle durur).
+  Hızlı yol başarısızsa `"ekle"`.
+- **"Duyma" ipucu Anlama girdisidir** (`hints={"duyma": …}`; sohbet, araya giren söz ve onay cevabı yolları; onay
+  denetçisine de bağlam alanı): düşük STT güveni ve/veya `voice/listener.last_hearing_hint` — söz Lucy konuşurken
+  kısık sesle tetiksiz duyulduysa "yankı olabilir" + Lucy'nin sözüyle kelime örtüşmesi (yalnız örtüşme > 0 iken).
+  İpucu bilgi taşır, karar vermez: sözün Eray'ın mı Lucy'nin yankısı mı olduğuna model karar verir (ADR-043). Doğrudan
+  atma yalnız çalan cümleyle ardışık ≥ 3 kelime eşleşmesinde (biçim işi).
+- Onay cevabında durdur + hedef: ek yok (`extra == ()`); hedef `ApprovalResult.next_text` + taşınan anlamla sonraki tur.
+
 ## 8. Dürtüler ve konuşma zemini — `core/mind/urges.py` (2026-11-20; ADR-048)
 
 Durum: **birim testli** (`tests/urges_test.py`, `tests/initiative_urges_test.py`, `tests/consumers_urges_test.py`),
@@ -282,11 +340,14 @@ RAM'dedir; kalıcı değildir (yeniden başlatmada dürtüler sıfırdan başlar
 
 | Durum | Tek otorite | Yazan | Okuyan |
 |---|---|---|---|
-| Kanal düzeyi (`yorum`, `seslenme`, `ic_ses`, `anlatim`, `kiskanclik`, `oneri`) | `urges` | `core/mind/initiative` (tick beslemesi: sıkılma, yaşayan istek; olay girişleri `feed_event`, `note_interest`, `drop_urge`; tüketim `note_spoken` → `discharge`). Olay kaynakları: `watch_react`, `narration`, `inner_monologue.think`, `jealousy_guard.note_rivals`, `will.desire` — hepsi `initiative` üzerinden | `initiative.allows_speech`, `voice_gate`, debug `snapshot()` |
+| Kanal düzeyi (`yorum`, `seslenme`, `ic_ses`, `anlatim`, `kiskanclik`, `oneri`) | `urges` | `core/mind/initiative` (tick beslemesi: sıkılma, yaşayan istek; olay girişleri `feed_event`, `note_interest`, `drop_urge`; tüketim `note_spoken` → `discharge`). Olay kaynakları: `watch_react`, `narration`, `inner_monologue.think`, `jealousy_guard.note_preferred_other` / `note_ignored_for_rival` (ADR-057; `note_rivals` artık beslemez), `will.desire` — hepsi `initiative` üzerinden | `initiative.allows_speech`, `voice_gate`, debug `snapshot()` |
+| Sessiz kanal `hareket` (beden gezinmesi; ADR-057, 2026-11-21) | `urges` (`SESSIZ_KANALLAR`) | `core/mind/initiative._motion_step` her tick (kaynaklar `core/mind/body_urge`: sıkılma, boş monitör); tüketim `note_moved` (`moved` harcar, `stayed` kısmen, `blocked` harcamaz) | `initiative.allows_motion("roam")` (alıcılık `body_receptivity("hareket")`; varlık sıfırlamaz) → kabuk `roam` op |
 | Zemin sahibi (`eray` / `lucy` / `bos`) + canlılık | `urges.floor` | `initiative.floor_input` ← `frontend_bridge.set_floor` / `set_chat_hold(floor=…, turn=…)` ← `mind/dialog_loop` (ses başlayınca `eray`, geçerli söz, cevap bitti, döngü başı ve `finally` → `bos`), `mind/touch_reflex`, `mind/turn_control` | `initiative`, `voice_gate`, `watch_react.is_chat_active` (bayrak açık), `inner_monologue` (düşünme sessizliği) |
 | Kendiliğinden söz talebi (jeton) | `urges.try_claim` / `claim_valid` / `release_claim` | yalnız `core/mind/voice_gate.say` (`initiative.claim_floor` / `floor_still_mine` / `release_floor`) | — |
 
-- **Tek kesin kural:** zemin `eray` ya da `lucy` iken hiçbir kanal ateşlenmez, talep alınamaz. Talep sürerken zemin
+- **Tek kesin kural:** zemin `eray` ya da `lucy` iken hiçbir söz kanalı ateşlenmez, talep alınamaz (sessiz kanal
+  `hareket` zemine tabi değildir, talep almaz — `try_claim("hareket")` hata; zemin `eray` iken alıcılığı dinleme
+  payıyla düşer). Talep sürerken zemin
   `eray`/`lucy` olursa talep düşer ve söz seslendirilmez; `bos` girdisi süren talebe dokunmaz.
 - Lucy'nin sesi hâlâ çalıyorsa (`initiative._lucy_audible`: kayıtlı konuşmacının canlı bayrağı; yoksa 30 sn'den taze
   "speaking" yayını) yeni söz bekler.

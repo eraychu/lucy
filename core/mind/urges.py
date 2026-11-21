@@ -32,7 +32,13 @@ import uuid
 
 from core.jarvis_log import swallowed as _swallowed
 
-CHANNELS = ("yorum", "seslenme", "ic_ses", "anlatim", "kiskanclik", "oneri")
+CHANNELS = ("yorum", "seslenme", "ic_ses", "anlatim", "kiskanclik", "oneri", "hareket")
+# Sessiz (beden) kanalları — CT1 B9 / C5 K1: söz değildir, konuşma zeminine TABİ DEĞİLDİR. İnsan dinlerken de kıpırdar;
+# Eray konuşurken gezinmenin kabalığı zeminle değil alıcılıkla (`initiative.body_receptivity`, dinleme payı) gözetilir.
+# `should_fire` zemin kuralını uygulamaz, `try_claim` hata verir, `floor_blocks` kanalsız ortalaması yalnız söz
+# kanallarındandır. C4/C5 (`merak`, `jest`) bu kümeye ekler; kanalın parametreleri `_compute`'un SONUNDA hesaplanır.
+SESSIZ_KANALLAR = frozenset({"hareket"})
+SOZ_KANALLARI = tuple(ch for ch in CHANNELS if ch not in SESSIZ_KANALLAR)
 HOLDERS = ("eray", "lucy", "bos")
 OUTCOMES = ("spoke", "silent", "blocked")
 _KEYS = ("tau_sn", "k", "kismi_tuketim", "zemin_esigi")
@@ -79,6 +85,15 @@ _YEDEK_OFKE = {"ret_bosalma": 0.35}
 # yedeği; kişilik taşımaz, gerçek değer persona.yaml `ic_dunya.kiskanclik`'te. `_compute`'un SONUNA eklenir (önceki
 # kayma dizisi aynı kalır).
 _YEDEK_KISKANCLIK = {"kirginlik": 0.15}
+# CT1 B2: kıskançlık ilişkiden doğar (soul/jealousy_guard.note_preferred_other, note_ignored_for_rival). Mühendislik
+# yedeği; kişilik taşımaz, gerçek değerler persona.yaml `ic_dunya.besleme`'de. `_compute`'un SONUNA eklenir (önceki kayma
+# dizisi aynı kalır). `rakip_ai` (yukarıda) artık beslemez; kayma dizisi değişmesin diye yedekte durur.
+_YEDEK_BESLEME_ILISKI = {"baskasini_tercih": 0.25, "yok_sayilma_rakip": 0.25}
+# CT1 B9: hareket (beden) dürtüsü — sıkılma ve boş monitör besler; alıcılık Eray'ın etkinliğine göre görgü × dinleme
+# payı. Mühendislik yedeği; kişilik taşımaz, gerçek değerler persona.yaml `ic_dunya.hareket` / `besleme`'de.
+# `_compute`'un SONUNA eklenir (önceki kayma dizisi aynı kalır).
+_YEDEK_BESLEME_HAREKET = {"hareket_sikilma": 0.005, "hareket_bos_ekran": 0.0015}
+_YEDEK_HAREKET = {"varsayilan": 0.5, "dinleme_payi": 0.1, "bos_ekran_tercihi": 2.0}
 
 _LOCK = threading.RLock()
 _RNG = random.Random()
@@ -135,14 +150,15 @@ def _compute(raw: dict, seed: str) -> dict:
 
     kanallar_raw = _dict(raw.get("kanallar"))
     kanallar: dict = {}
-    for ch in CHANNELS:
+
+    def kanal(ch: str) -> dict:
         src = _dict(kanallar_raw.get(ch))
-        row = {}
-        for key in _KEYS:
-            base = _num(src.get(key), _YEDEK_KANAL[key], positive=key != "kismi_tuketim")
-            row[key] = jitter(base)
+        row = {key: jitter(_num(src.get(key), _YEDEK_KANAL[key], positive=key != "kismi_tuketim")) for key in _KEYS}
         row["kismi_tuketim"] = max(0.0, min(1.0, row["kismi_tuketim"]))
-        kanallar[ch] = row
+        return row
+
+    for ch in SOZ_KANALLARI:   # sessiz kanallar en sonda (kayma dizisi korunur)
+        kanallar[ch] = kanal(ch)
     zsrc = _dict(raw.get("zemin"))
     zemin = {
         "canlilik_artis": max(0.0, min(1.0, jitter(_num(zsrc.get("canlilik_artis"), _YEDEK_ZEMIN["canlilik_artis"])))),
@@ -199,9 +215,22 @@ def _compute(raw: dict, seed: str) -> dict:
     jsrc = _dict(raw.get("kiskanclik"))
     kiskanclik = {key: jitter(_num(jsrc.get(key), fb)) for key, fb in _YEDEK_KISKANCLIK.items()}
     kiskanclik["kirginlik"] = min(1.0, kiskanclik["kirginlik"])   # mühendislik: doygunluk sigortası
+    # CT1 B2 — yine sona (önceki kayma dizisi aynı kalır).
+    besleme.update({key: jitter(_num(bsrc.get(key), fb)) for key, fb in _YEDEK_BESLEME_ILISKI.items()})
+    # CT1 B9 — sessiz (beden) kanalları ve hareketin iç dünyası yine sona (önceki kayma dizisi aynı kalır).
+    for ch in CHANNELS:
+        if ch in SESSIZ_KANALLAR:
+            kanallar[ch] = kanal(ch)
+    hsrc = _dict(raw.get("hareket"))
+    hareket: dict = {key: jitter(_num(hsrc.get(key), fb)) for key, fb in _YEDEK_HAREKET.items()}
+    hareket["varsayilan"] = min(1.0, hareket["varsayilan"])
+    hareket["dinleme_payi"] = min(1.0, hareket["dinleme_payi"])
+    hareket["gorgu"] = {str(name): min(1.0, jitter(_num(val, hareket["varsayilan"], positive=False)))
+                        for name, val in _dict(hsrc.get("gorgu")).items()}
+    besleme.update({key: jitter(_num(bsrc.get(key), fb)) for key, fb in _YEDEK_BESLEME_HAREKET.items()})
     return {"tohum": seed, "gunluk_kayma": drift, "zemin": zemin, "kanallar": kanallar, "alicilik": alicilik,
             "besleme": besleme, "ozel_ses": ozel_ses, "irade": irade, "duygu": duygu, "sikilma": sikilma,
-            "kuslik": kuslik, "ofke": ofke, "kiskanclik": kiskanclik}
+            "kuslik": kuslik, "ofke": ofke, "kiskanclik": kiskanclik, "hareket": hareket}
 
 
 def _params() -> dict:
@@ -291,12 +320,14 @@ def should_fire(channel: str, receptivity: float, dt: float, rng: random.Random 
     """Bu `dt` aralığında dürtü söze/eyleme dönüşüyor mu? `p = 1 - exp(-k · düzey · alıcılık · dt)`.
 
     Zemin Eray'da ya da Lucy'de ise her zaman False (tek kesin kural). Canlı sohbette zayıf dürtü bekler. Ateşleme
-    dürtüyü kendiliğinden harcamaz: sonucu çağıran `discharge` ile bildirir (söz / [SESSIZ] / bloklandı)."""
+    dürtüyü kendiliğinden harcamaz: sonucu çağıran `discharge` ile bildirir (söz / [SESSIZ] / bloklandı). Sessiz
+    (beden) kanalları zemine tabi değildir (`SESSIZ_KANALLAR`); kabalığı alıcılık gözetir."""
     _check_channel(channel)
     t = _now(now)
+    sessiz = channel in SESSIZ_KANALLAR
     with _LOCK:
         _expire_claim(t)
-        if _S["zemin"]["holder"] in ("eray", "lucy"):
+        if not sessiz and _S["zemin"]["holder"] in ("eray", "lucy"):
             return False
         try:
             rec, step = float(receptivity), float(dt)
@@ -305,7 +336,7 @@ def should_fire(channel: str, receptivity: float, dt: float, rng: random.Random 
         if not (math.isfinite(rec) and math.isfinite(step)) or rec <= 0.0 or step <= 0.0:
             return False
         lvl = _decayed(channel, t)
-        if lvl <= 0.0 or floor_blocks(lvl, channel=channel, now=t):
+        if lvl <= 0.0 or (not sessiz and floor_blocks(lvl, channel=channel, now=t)):
             return False
         p = 1.0 - math.exp(-_params()["kanallar"][channel]["k"] * lvl * rec * step)
         return (rng or _RNG).random() < p
@@ -380,8 +411,11 @@ def try_claim(channel: str, now: float | None = None) -> str:
     """Kendiliğinden söz başlamadan zemini ATOMİK al: zemin boşsa Lucy'ye geçer, talep jetonu döner; doluysa "".
 
     `should_fire` True ile sözün gerçekten başlaması arasındaki yarışı kapatır (iki kaynak aynı anda konuşamaz; Eray
-    araya girerse `floor_set("eray")` talebi düşürür). Talep `release_claim` ile bırakılır."""
+    araya girerse `floor_set("eray")` talebi düşürür). Talep `release_claim` ile bırakılır. Sessiz (beden) kanalı söz
+    değildir, zemin alamaz (hata)."""
     _check_channel(channel)
+    if channel in SESSIZ_KANALLAR:
+        raise ValueError(f"sessiz kanal zemin talep etmez: {channel}")
     t = _now(now)
     with _LOCK:
         _expire_claim(t)
@@ -448,8 +482,9 @@ def floor_state(now: float | None = None) -> dict:
 
 def floor_blocks(strength: float, channel: str | None = None, now: float | None = None) -> bool:
     """Zemin bu güçteki bir dürtüyü bekletir mi? Zemin `eray`/`lucy` → her zaman. Boşken: dürtü, kanalın
-    `zemin_esigi` × sohbet canlılığından zayıfsa bekler (kanal verilmezse kanalların ortalama eşiği). Sonlu olmayan
-    ya da sayı olmayan güç her zaman bekler (bozuk girdi zemini delemez)."""
+    `zemin_esigi` × sohbet canlılığından zayıfsa bekler (kanal verilmezse SÖZ kanallarının ortalama eşiği). Sonlu
+    olmayan ya da sayı olmayan güç her zaman bekler (bozuk girdi zemini delemez). Sessiz (beden) kanalı zemine tabi
+    değildir: hiç beklemez."""
     t = _now(now)
     try:
         s = float(strength)
@@ -457,6 +492,8 @@ def floor_blocks(strength: float, channel: str | None = None, now: float | None 
         return True
     if not math.isfinite(s):
         return True
+    if channel is not None and channel in SESSIZ_KANALLAR:
+        return False
     with _LOCK:
         _expire_claim(t)
         if _S["zemin"]["holder"] in ("eray", "lucy"):
@@ -466,7 +503,7 @@ def floor_blocks(strength: float, channel: str | None = None, now: float | None 
             _check_channel(channel)
             esik = kanallar[channel]["zemin_esigi"]
         else:
-            esik = sum(kanallar[ch]["zemin_esigi"] for ch in CHANNELS) / len(CHANNELS)
+            esik = sum(kanallar[ch]["zemin_esigi"] for ch in SOZ_KANALLARI) / len(SOZ_KANALLARI)
         return s < esik * _liveliness(t)
 
 

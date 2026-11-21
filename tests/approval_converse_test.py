@@ -16,6 +16,11 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 os.environ.setdefault("JARVIS_LOG_DIR", tempfile.mkdtemp(prefix="jarvis_test_logs_"))
 
+import config.settings  # noqa: E402,F401 — .env'i yükler; anahtarlar SONRA temizlenir (CT1 B6: soru modelden, ağ yok)
+
+for _k in [k for k in os.environ if k.endswith("_API_KEY") or k.endswith("_API_KEYS")]:
+    os.environ.pop(_k, None)
+
 PASS = 0
 
 
@@ -66,13 +71,14 @@ def _understand_by(table):
 def describe_in_human_words():
     from mind import approval as A
 
-    q = A.question("run_powershell", {"command": CLICK_CMD})
+    # CT1 B6: soru Lucy'nin kendi sözü (modelden); işin insan dilindeki hali (modele giden olay + yedek) `describe`.
+    q = A.describe("run_powershell", {"command": CLICK_CMD})
     check("tıklayacağım" in q and "fare" in q, f"fare tıklaması insan diliyle söylenir: {q}")
     check("DllImport" not in q and "user32" not in q and "başlatacağım" not in q,
           f"ham kod okunmaz, Start-Sleep 'program başlat' sayılmaz: {q}")
-    q2 = A.question("run_powershell", {"command": "Remove-Item C:/x.txt"})
+    q2 = A.describe("run_powershell", {"command": "Remove-Item C:/x.txt"})
     check("KALICI" in q2 and "x.txt" in q2 and "Remove-Item" not in q2, f"eski güvence korunur: {q2}")
-    q3 = A.question("run_powershell", {"command": 'Remove-Item "C:\\\\Users\\\\E\\\\Desktop\\\\Yeni Metin Belgesi (2).txt"'})
+    q3 = A.describe("run_powershell", {"command": 'Remove-Item "C:\\\\Users\\\\E\\\\Desktop\\\\Yeni Metin Belgesi (2).txt"'})
     check("Yeni Metin Belgesi (2).txt" in q3, f"parantezli gerçek dosya adı korunur: {q3}")
     check(A.why("run_powershell", {"command": CLICK_CMD}), "neden onay istendiği açıklanabilir")
 

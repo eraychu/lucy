@@ -4,8 +4,9 @@
   her tepki o anda modelden üretilir, uzunluğu Lucy seçer, `max_tokens` yalnız geniş bir kaçak sigortasıdır.
 - `persona.yaml`: konuşma kiplerinde uzunluk sayıları yok (üslup tarifi); `sulk_turns` bu adımda değişmez (C3).
 - Kıskançlık (`soul/jealousy_guard`): hazır replik (`_AI_LINES`) yok. Bayrak açıkken rakip YZ penceresi (süreç
-  kimliğinden; Ekran Durumu) `kiskanclik` dürtüsünü besler; söz dürtü ateşlenince modelden VoiceGate ile doğar;
-  60 sn tarama / 300 sn bekleme zamanlayıcısı yok. Zemin Eray'dayken dürtü ne kadar güçlü olsa da söz başlamaz.
+  kimliğinden; Ekran Durumu) yalnız bağlamdır (CT1 B2: beslemez); `kiskanclik` dürtüsünü ilişki besler (Eray Lucy'nin
+  işini başkasına yaptırıyor); söz dürtü ateşlenince modelden VoiceGate ile doğar; 60 sn tarama / 300 sn bekleme
+  zamanlayıcısı yok. Zemin Eray'dayken dürtü ne kadar güçlü olsa da söz başlamaz.
 - Veto kapısı (`soul/veto_gate`): hazır veto / söylenme cümleleri yok; söz modelden.
 - Ölü `core/fast_reflex` yolu yok; güvenli uygulama listesi gerçek kaynağında (`core/understanding/turn`).
 Ağ yok; tohumlu; birkaç saniye.
@@ -98,7 +99,7 @@ def kaynak_denetimi():
 
     jg = _src("soul/jealousy_guard.py")
     check("_AI_LINES" not in jg and "random.choice" not in jg, "kıskançlıkta hazır replik havuzu yok")
-    for name in ("note_rivals", "speech_hint", "_novelty"):
+    for name in ("note_rivals", "speech_hint", "note_preferred_other", "note_ignored_for_rival"):
         body = _body("soul/jealousy_guard.py", name)
         bad = [t for t in ("SCAN_INTERVAL", "COOLDOWN_AI", "jealousy_ready", "set_jealousy_cooldown", "should_scan",
                            "time.sleep") if t in body]
@@ -126,7 +127,8 @@ def kaynak_denetimi():
     chans = set(re.findall(r'"(\w+)"', m.group(1))) if m else set()
     check("kiskanclik" in chans, f"kıskançlık dürtü motoruna bağlı: {chans}")
     pers_ic = pers.split("ic_dunya:", 1)[1].split("\nvoice:")[0]
-    check("rakip_ai:" in pers_ic, "kıskançlık beslemesi persona.yaml ic_dunya'da: rakip_ai")
+    check("baskasini_tercih:" in pers_ic and "yok_sayilma_rakip:" in pers_ic,
+          "kıskançlık beslemesi persona.yaml ic_dunya'da (ilişkiden: baskasini_tercih, yok_sayilma_rakip)")
 
 
 # ---------------------------------------------------------------- canlı tepki (sahte LLM)
@@ -233,50 +235,28 @@ def kiskanclik_durtu():
     from soul import mood
 
     with flag(True):
+        # CT1 B2: rakip YZ penceresi yalnız bağlam — ne dürtü ne kırgınlık; söz isteği rakibi bağlam olarak bilir.
         I, U, J = _fresh("kiskanc-besleme")
         h0 = float(mood.emotion_axes()["hurt"])
         S.reset_for_tests()
         S.update(now=1000.0, fg="Belge - Not Defteri", ai_windows=())
         check(U.level("kiskanclik") == 0.0, "rakip yokken kıskançlık dürtüsü yok")
         S.update(now=1001.0, fg="ChatGPT — Google Chrome", ai_windows=("ChatGPT — Google Chrome",))
+        check(U.level("kiskanclik") == 0.0, "rakip YZ penceresi kıskançlık dürtüsü beslemez (yalnız bağlam)")
+        check(float(mood.emotion_axes()["hurt"]) == h0, "rakip penceresi kırgınlık eklemez")
+        for k in range(20):   # alt-tab da beslemez
+            S.update(now=1002.0 + 4 * k, fg="VS Code", ai_windows=())
+            S.update(now=1004.0 + 4 * k, fg="ChatGPT — Google Chrome", ai_windows=("ChatGPT — Google Chrome",))
+        check(U.level("kiskanclik") == 0.0 and float(mood.emotion_axes()["hurt"]) == h0, "alt-tab beslemez")
+        check(J.speech_hint() == "", "pencere tek başına söz isteği doğurmaz")
+        # İlişki besler: Eray Lucy'nin yapabileceği bir işi başkasına yaptırıyor (Anlama tutumu).
+        J.note_preferred_other(0.8, who="ChatGPT — Google Chrome")
         l1 = U.level("kiskanclik")
-        check(l1 > 0.0, f"rakip YZ penceresi (süreç kimliği) kıskançlık dürtüsünü besler: {l1:.3f}")
+        check(l1 > 0.0, f"başkasını tercih kıskançlık dürtüsünü besler: {l1:.3f}")
         check(float(mood.emotion_axes()["hurt"]) > h0, "kıskançlık duygusu da kıpırdar (kırgınlık)")
-        S.update(now=1002.0, fg="ChatGPT — Google Chrome", ai_windows=("ChatGPT — Google Chrome",))
-        check(abs(U.level("kiskanclik") - l1) < 0.05, "aynı rakip ekranda durdukça her taramada yeniden beslenmez")
-        hint = J.speech_hint()
-        check("ChatGPT" in hint and "[SESSIZ]" in hint, f"söz isteği rakibi ve susma hakkını taşır: {hint[:160]}")
-        S.update(now=1003.0, fg="Belge - Not Defteri", ai_windows=())
-        lvl_gone = U.level("kiskanclik")
-        S.update(now=1004.0, fg="ChatGPT — Google Chrome", ai_windows=("ChatGPT — Google Chrome",))
-        again = U.level("kiskanclik") - lvl_gone
-        check(again < 0.05 * l1, f"başka pencerenin arkasında kalıp dönen rakip yeni değildir: {again:.4f}")
-        # Uzun süre görünür kalıp kısa süre gizlenen rakip de yeni değildir (yenilik 'son görüldüğü' andan).
-        I, U, J = _fresh("kiskanc-gorunur")
-        S.reset_for_tests()
-        S.update(now=5000.0, fg="ChatGPT", ai_windows=("ChatGPT",))
-        for k in range(1, 30):   # 30 dk boyunca açık
-            S.update(now=5000.0 + 60.0 * k, fg="ChatGPT", ai_windows=("ChatGPT",))
-        S.update(now=6801.0, fg="VS Code", ai_windows=())
-        before = U.level("kiskanclik", now=6802.0)
-        S.update(now=6802.0, fg="ChatGPT", ai_windows=("ChatGPT",))
-        check(U.level("kiskanclik", now=6802.0) - before < 0.01,
-              "30 dk açık kalıp bir an gizlenen rakip yeniden 'yeni' sayılmaz")
-        # Alt-tab sıklığı kırgınlığı doyurmaz.
-        I, U, J = _fresh("kiskanc-alttab")
-        S.reset_for_tests()
-        S.update(now=8000.0, fg="x", ai_windows=())
-        S.update(now=8001.0, fg="ChatGPT", ai_windows=("ChatGPT",))
-        h1 = float(mood.emotion_axes()["hurt"])
-        for k in range(20):
-            S.update(now=8002.0 + 4 * k, fg="VS Code", ai_windows=())
-            S.update(now=8004.0 + 4 * k, fg="ChatGPT", ai_windows=("ChatGPT",))
-        h20 = float(mood.emotion_axes()["hurt"])
-        check(h20 - h1 < 0.05 and h20 < 0.5, f"20 hızlı geri dönüş kırgınlığı doyurmaz: {h1:.3f} -> {h20:.3f}")
         mood.set_axes(hurt=0.9)
-        J.reset()
         h_hi = float(mood.emotion_axes()["hurt"])
-        J.note_rivals(("Claude",), now=9000.0)
+        J.note_preferred_other(0.8)
         check(float(mood.emotion_axes()["hurt"]) - h_hi < 0.03, "zaten kırgınken kırgınlık az artar (doyuma yaklaşmaz)")
         # Kimlik başlıktan değil süreçten gelir: başlığında "Claude" geçen ama YZ süreci olmayan pencere beslemez.
         I, U, J = _fresh("kiskanc-baslik")
@@ -316,6 +296,8 @@ def kiskanclik_soz():
         with patch.object(I, "time", fake), patch.object(U, "time", fake), \
                 patch.object(I, "sense", lambda: _ctx("diğer")), patch.object(I, "boredom", lambda now=None: 0.0):
             S.update(now=t[0], fg="ChatGPT — Google Chrome", ai_windows=("ChatGPT — Google Chrome",))
+            for _ in range(3):   # CT1 B2: dürtüyü ilişki besler (Eray üst üste başkasına yaptırıyor), pencere değil
+                J.note_preferred_other(1.0)
             if holder:
                 U.floor_set(holder)
             for _ in range(720):   # 60 dk, 5 sn'de bir tick
@@ -331,7 +313,8 @@ def kiskanclik_soz():
         check(spoken and spoken[0][0] == "jealousy", f"kıskançlık dürtüsü ateşlenince söz doğar: {spoken}")
         check(spoken[0][1] == "Demek ChatGPT'ye soruyorsun ha... ben buradayken.",
               f"söz modelin cümlesi (hazır replik değil): {spoken}")
-        check(prompts and "ChatGPT" in prompts[0], "model rakibin kim olduğunu bilir")
+        check(prompts and "ChatGPT" not in prompts[0], f"ilişkisiz pencere adı söz isteğine sızmaz: {prompts[:1]}")
+        check(prompts and "başkasına" in prompts[0], f"model kıskançlığın gerçek nedenini bilir: {prompts[:1]}")
         check(U.level("kiskanclik") == 0.0, "söylenen kıskançlık dürtüyü harcar")
         prompts, spoken, U = run("kiskanc-eray", "eray")
         check(not spoken and not prompts, f"zemin Eray'dayken kıskançlık sözü başlamaz (model de çağrılmaz): {spoken}")

@@ -1,11 +1,17 @@
 """C3 "Duygu" Task 5 — kıskançlık duyguya neden kaydıyla bağlanır (tasarım §3 "Kıskançlık", K4, K5, E1; ADR-044).
 
+CT1 B2 (Task 6) güncellemesi: kıskançlık pencere adından değil ilişkiden doğar. Rakip YZ penceresi (`screen.rival_ai`)
+artık yalnız bağlamdır (dürtü / duygu beslemez); duygu yolunu süren olay `jealousy_guard.note_preferred_other`
+(Anlama tutumu `baskasini_tercih`). Aşağıdaki duygu kontrolleri (önce sönme, derinleşmeme, bağ farkı, onarım, metin
+kipi, kilit sırası) aynı `mood.apply_rival` yolunu bu kaynakla sınar; ayrıntısı tests/ct1_jealousy_relation_test.py.
+
 - `screen.rival_ai` aboneliğinin tek sahibi `soul/jealousy_guard` (modül yüklenince; bayrak açıkken etkin);
-  `initiative` aboneliği yok → `kiskanclik` dürtüsü olay başına bir kez beslenir.
-- `note_rivals` → `affect.appraise(AffectEvent("rival"))` → `mood.apply_rival`: önce zaman sönmesi, eksen etkisi
-  `apply_jealousy` ile aynı ve kırgınlıkla azalan, neden kaydı ("Eray ekranda başka bir yapay zekâ açtı «…»").
+  `initiative` aboneliği yok; pencere olayı dürtü beslemez, "başkasını tercih" olay başına bir kez besler.
+- `note_preferred_other` → `affect.appraise(AffectEvent("rival", sub="baskasini_tercih"))` → `mood.apply_rival`: önce
+  zaman sönmesi, eksen etkisi `apply_jealousy` ile aynı ve kırgınlıkla azalan, neden kaydı ("Eray yapabileceğin bir
+  işi başkasına yaptırıyor (ön planda «…»)").
 - K4: yalnız yakın / özel bağda hafif kırgınlık (`ic_dunya.kiskanclik.kirginlik × güç`), birleşmede derinleşme yok
-  (`grievances.open_(…, deepen=False)`): alt-tab doyurmaz; gönül almayla onarılır.
+  (`grievances.open_(…, deepen=False)`): tekrarlanan olay derinleştirmez; gönül almayla onarılır.
 - E1 (metin kipi): kendiliğinden söz yok; duygu ve neden kaydolur, sonraki istem bilir.
 - Bayrak kapalı: `check()` + `apply_jealousy(0.6)` + 300 sn bekleme birebir bugünkü gibi.
 Ağ yok; sahte saat; gerçek `data/mood.json` / `data/rapport.json` / `data/will.json`a dokunulmaz.
@@ -94,6 +100,13 @@ def _rival(name: str = RIVAL, gone=()):
     check(not errs, f"rakip olayının abonesi hata vermez: {errs}")
 
 
+def _tercih(siddet: float = 1.0, who: str = RIVAL):
+    """Anlama tutumu `baskasini_tercih` (CT1 B2): kıskançlığın ilişkiden doğan kaynağı; `who` öndeki rakip (bağlam)."""
+    from soul import jealousy_guard
+
+    return jealousy_guard.note_preferred_other(siddet, who=who)
+
+
 def _causes(mood, kind: str = "rival") -> list:
     return [str(a.get("cause") or "") for a in mood._load().get("appraisals") or [] if a.get("kind") == kind]
 
@@ -140,14 +153,17 @@ def neden_kaydi():
         with ortam("neden", affinity=0.6) as (mood, clock):
             h0 = _hurt(mood)
             _rival()
+            check(not _causes(mood) and _hurt(mood) == h0, "CT1 B2: rakip penceresi neden / duygu yazmaz")
+            _tercih()
             causes = _causes(mood)
-            check(causes and "ChatGPT" in causes[-1] and "yapay zek" in causes[-1],
-                  f"rakip belirdi → neden kaydı rakibin adıyla: {causes}")
+            check(causes and "başkasına" in causes[-1] and "ChatGPT" not in causes[-1],
+                  f"başkasını tercih → neden kaydı (pencere adı kalıcı metne girmez): {causes}")
             check(_hurt(mood) > h0, "kıskançlık duygusu kıpırdar (kırgınlık)")
             snap = affect.snapshot()
-            check(snap.causes and any("ChatGPT" in c for _a, c, _e in snap.causes), f"causes boş değil: {snap.causes}")
+            check(snap.causes and any("başkasına" in c for _a, c, _e in snap.causes), f"causes boş değil: {snap.causes}")
             block = affect.prompt_block()
-            check("ChatGPT" in block and "Nedenleri" in block, f"istemde rakibin adıyla neden: {block[:400]}")
+            check("başkasına" in block and "Nedenleri" in block and "ChatGPT" not in block,
+                  f"istemde neden, pencere adı yok: {block[:400]}")
             check(any(p.get("kind") == "rival" for p in seen), f"AFFECT_CHANGED kind=rival yayınlandı: {seen}")
     finally:
         bus.unsubscribe(bus.AFFECT_CHANGED, on_affect)
@@ -158,10 +174,10 @@ def once_sonme():
     with ortam("sonme", affinity=0.2) as (mood, clock):   # yeni bağ: kırgınlık defteri açılmaz, yalnız eksen
         mood.set_axes(hurt=0.6)
         clock[0] += 3600.0   # 60 dk: kırgınlık ekseni 30 dk yarılanır → 0.15
-        _rival()
+        _tercih()
         h = _hurt(mood)
         decayed = 0.6 * 0.5 ** 2
-        expect = decayed + 0.16 * 0.2 * (1.0 - decayed)   # güç = yakınlık (0.2) × yenilik (1) × (1 − sönmüş kırgınlık)
+        expect = decayed + 0.16 * 0.2 * (1.0 - decayed)   # güç = yakınlık (0.2) × şiddet (1) × (1 − sönmüş kırgınlık)
         check(abs(h - expect) < 0.01, f"bayat kırgınlık önce söner, sonra eklenir: {h:.3f} (beklenen {expect:.3f})")
         check(h < 0.6, f"eski hata yok (sönmeden toplama): {h:.3f}")
         check(_rival_g(mood) is None, "yeni bağda kırgınlık defteri açılmaz")
@@ -185,26 +201,29 @@ def doymaz():
     check(abs(d2["grievances"][0]["severity"] - 0.22) < 1e-9, "varsayılan (deepen=True) bugünkü gibi derinleşir")
 
     with ortam("doymaz", affinity=0.7) as (mood, clock):
-        _rival()
+        _tercih()
         g1 = _rival_g(mood)
         h1 = _hurt(mood)
         check(g1 is not None, "yakın bağda kırgınlık açıldı")
-        for _ in range(10):   # aynı rakip yakın zamanda 10 kez görünüp kaybolur (alt-tab)
-            clock[0] += 15.0
-            _rival("", gone=(RIVAL,))
-            clock[0] += 15.0
-            _rival()
+        steps = []
+        for _ in range(10):   # Eray aynı şeyi yakın zamanda 10 kez başkasına yaptırır
+            clock[0] += 30.0
+            before = _hurt(mood)
+            _tercih()
+            steps.append(_hurt(mood) - before)
         g10 = _rival_g(mood)
         h10 = _hurt(mood)
         check(g10 is not None and float(g10["severity"]) <= float(g1["severity"]) + 1e-9,
               f"kırgınlık şiddeti ilk değerin üstüne çıkmaz: {g1['severity']} -> {g10 and g10['severity']}")
-        check(h10 - h1 < 0.05 and h10 < 0.5, f"hurt doygunluğa koşmaz: {h1:.3f} -> {h10:.3f}")
-        check(len(_causes(mood)) <= 2, f"alt-tab neden kaydını doldurmaz: {_causes(mood)}")
-        # Uzun aradan sonra (yenilik ~1) yine de birleşmede derinleşme yok.
+        # Üst sınır: sönme olmasa bile her tekrar kalan payın 0.16 × güç'ünü ekler (güç = yakınlık 0.7 × şiddet 1);
+        # doğrusal toplam (1 + 10 × 0.112) değil, (1 − h) çarpanıyla azalan geometrik yaklaşma.
+        bound = 1.0 - (1.0 - h1) * (1.0 - 0.16 * 0.7) ** 10
+        check(all(b <= a + 1e-9 for a, b in zip(steps, steps[1:])) and h10 <= bound + 1e-6,
+              f"kırgınlıkla azalan etki (her tekrar daha az ekler): {h1:.3f} -> {h10:.3f} ≤ {bound:.3f} {steps}")
+        check(len(_causes(mood)) <= 2, f"tekrarlanan olay neden kaydını doldurmaz: {_causes(mood)}")
+        # Uzun aradan sonra yine de birleşmede derinleşme yok.
         clock[0] += 3600.0
-        _rival("", gone=(RIVAL,))
-        clock[0] += 1.0
-        _rival()
+        _tercih()
         g_late = _rival_g(mood)
         check(g_late is not None and float(g_late["severity"]) <= float(g1["severity"]) + 0.03,
               f"yeniden yeni rakip de kırgınlığı sabit adımla derinleştirmez: {g1['severity']} -> "
@@ -214,7 +233,7 @@ def doymaz():
 # ---------------------------------------------------------------- bağ farkı
 def bag_farki():
     with ortam("bag-yakin", affinity=0.6) as (mood, clock):
-        _rival()
+        _tercih()
         g = _rival_g(mood)
         check(g is not None and 0.0 < float(g["severity"]) < 0.3,
               f"yakın bağda hafif rival_ai kırgınlığı açılır: {g}")
@@ -222,13 +241,14 @@ def bag_farki():
         check(mood.label() != "sulk", "kıskançlık tek başına küstürmez (hafif kırgınlık)")
         from soul.affect import grievances as G
 
-        check("chatgpt" in G._roots(g), f"laf sokma izi rakibin adını tanır (Lucy'nin kendi cevabı): {G._roots(g)}")
+        check("chatgpt" not in G._roots(g) and "kıskan" in G._roots(g),
+              f"laf sokma izi kıskançlığı tanır, pencere adına bağlanmaz: {G._roots(g)}")
     with ortam("bag-ozel", affinity=0.8) as (mood, clock):
-        _rival()
+        _tercih()
         check(_rival_g(mood) is not None, "özel bağda da açılır")
     for aff, name in ((0.2, "yeni"), (0.35, "arkadaş")):
         with ortam(f"bag-{name}", affinity=aff) as (mood, clock):
-            _rival()
+            _tercih()
             check(_rival_g(mood) is None, f"{name} bağda kırgınlık açılmaz")
             check(_causes(mood), f"{name} bağda da neden kaydı var")
 
@@ -238,7 +258,7 @@ def onarilir():
     from core.understanding.schema import Tutum
 
     with ortam("onarim", affinity=0.6) as (mood, clock):
-        _rival()
+        _tercih()
         g0 = _rival_g(mood)
         check(g0 is not None and float(g0.get("repaired") or 0.0) == 0.0, "kırgınlık açık, onarılmamış")
         clock[0] += 60.0
@@ -267,9 +287,12 @@ def tek_abonelik():
 
         with patch.object(initiative, "feed_event", counting):
             _rival()
-        check(calls == [("kiskanclik", "rakip_ai")], f"kıskançlık dürtüsü olay başına bir kez beslenir: {calls}")
+            check(not calls and urges.level("kiskanclik") == 0.0,
+                  f"CT1 B2: rakip penceresi kıskançlık dürtüsü beslemez (yalnız bağlam): {calls}")
+            _tercih(0.5)
+        check(calls == [("kiskanclik", "baskasini_tercih")], f"kıskançlık dürtüsü olay başına bir kez beslenir: {calls}")
         lvl = urges.level("kiskanclik")
-        expect = float(urges.params()["besleme"]["rakip_ai"]) * 0.6
+        expect = float(urges.params()["besleme"]["baskasini_tercih"]) * 0.6 * 0.5
         check(abs(lvl - expect) < 0.02, f"dürtü tek besleme kadar: {lvl:.3f} (beklenen {expect:.3f})")
     # Sesli kipte de abonelik yüklenir: initiative yüklendiğinde (eskiden abonelik oradaydı) duygunun sahibi de yüklü.
     code = ("import sys; import core.mind.initiative; from core import bus; "
@@ -300,7 +323,7 @@ def metin_kipi():
         check(not I._S.callbacks.get("speak"), "metin kipi: konuşmacı (speak) kayıtlı değil")
         with patch.object(mind, "say", lambda *a, **k: said.append(a)), patch.object(I, "sense", ctx), \
                 patch.object(I, "boredom", lambda now=None: 0.0):
-            _rival()
+            _tercih()
             results = []
             for _ in range(120):   # 10 dk, 5 sn'de bir tick
                 clock[0] += 5.0
@@ -309,7 +332,7 @@ def metin_kipi():
         check(_causes(mood), "duygu ve neden kaydı var")
         check(_hurt(mood) > 0.0, "kıskançlık duygusu kaydoldu")
         block = affect.prompt_block()
-        check("ChatGPT" in block, f"sonraki istemde neden görünür: {block[:400]}")
+        check("başkasına" in block, f"sonraki istemde neden görünür: {block[:400]}")
 
 
 # ---------------------------------------------------------------- kilit sırası
@@ -326,16 +349,16 @@ def kilit_sirasi():
         seen["feed_jg"] = _held(jealousy_guard._LOCK)
         return real_feed(channel, kind, scale=scale, reason=reason)
 
-    def rival(strength, name=""):
+    def rival(strength, name="", kaynak=""):
         seen["rival_ini"] = _held(initiative._LOCK)
         seen["rival_will"] = _held(will._LOCK)
         seen["rival_urges"] = _held(urges._LOCK)
         seen["rival_jg"] = _held(jealousy_guard._LOCK)
-        return real_rival(strength, name)
+        return real_rival(strength, name, kaynak=kaynak)
 
     with ortam("kilit", affinity=0.6) as (mood, clock):
         with patch.object(initiative, "feed_event", feed), patch.object(M, "apply_rival", rival):
-            _rival()
+            _tercih()
     check(seen.get("feed_mood") is False and seen.get("feed_jg") is False,
           f"dürtü beslemesi mood / jealousy_guard kilidi altında değil: {seen}")
     check(seen.get("rival_ini") is False and seen.get("rival_will") is False and seen.get("rival_urges") is False
@@ -350,6 +373,7 @@ def bayrak_kapali():
     with ortam("kapali", flag=False, affinity=0.6) as (mood, clock):
         h0 = _hurt(mood)
         _rival()
+        check(_tercih() == 0.0, "bayrak kapalı: başkasını tercih etkisiz")
         check(urges.level("kiskanclik") == 0.0, "bayrak kapalı: olay dürtü beslemez")
         check(_hurt(mood) == h0 and not _causes(mood), "bayrak kapalı: olay duyguya yazmaz (eski tarama yolu)")
         before = mood.apply_rival(0.9, "ChatGPT")

@@ -1,0 +1,160 @@
+"""Lucy uçtan uca test sürücüsü (Claude'un canlı testleri için; Eray izni 2026-11-20).
+
+Lucy'yi gerçek haliyle açar, yerel `/api/command` ucundan söz gönderir, cevabı `logs/system.log`'dan toplar.
+Uzak komut yolu sesli dinleme yolundan biraz farklıdır: ARA/barge-in bununla sınanamaz.
+
+Kullanım:
+  python tools/lucy_drive.py start                  # run_jarvis3d.py'yi arka planda açar
+  python tools/lucy_drive.py say "metin" [bekle_sn]  # söz gönderir, turun satırlarını yazar
+  python tools/lucy_drive.py tail [satır]            # son oturum satırları (stdout/anlama/uyarı)
+  python tools/lucy_drive.py shot dosya.png          # tüm monitörlerin ekran görüntüsü
+  python tools/lucy_drive.py state                   # /api/lucy/state + /api/debug/health
+  python tools/lucy_drive.py stop                    # Lucy'yi kapatır
+"""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+LOG = os.path.join(ROOT, "logs", "system.log")
+STATE = os.path.join(tempfile.gettempdir(), "lucy_drive_state.json")
+BASE = "http://127.0.0.1:8765"
+KEEP = ("[stdout]", "[anlama]", "WARNING", "ERROR", "[observer]", "[llm]")
+
+
+def _load() -> dict:
+    try:
+        with open(STATE, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def _save(d: dict) -> None:
+    with open(STATE, "w", encoding="utf-8") as f:
+        json.dump(d, f)
+
+
+def _size() -> int:
+    try:
+        return os.path.getsize(LOG)
+    except OSError:
+        return 0
+
+
+def _read_from(off: int):
+    with open(LOG, "rb") as f:
+        f.seek(off)
+        data = f.read()
+    return data.decode("utf-8", "replace").splitlines(), off + len(data)
+
+
+def _http(path: str, payload=None, timeout: float = 10) -> str:
+    req = urllib.request.Request(BASE + path, method="POST" if payload is not None else "GET",
+                                 data=json.dumps(payload).encode() if payload is not None else None,
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read().decode("utf-8", "replace")
+
+
+def _show(lines) -> None:
+    for ln in lines:
+        if any(k in ln for k in KEEP):
+            print(ln[12:600] if ln.startswith("[20") else ln[:600])
+
+
+def start() -> None:
+    d = {"off": _size()}
+    p = subprocess.Popen([sys.executable, "run_jarvis3d.py"], cwd=ROOT,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+    d["pid"] = p.pid
+    _save(d)
+    t0 = time.time()
+    while time.time() - t0 < 90:
+        lines, _ = _read_from(d["off"])
+        if any("Sesli mod aktif" in ln for ln in lines):
+            break
+        time.sleep(1)
+    time.sleep(8)  # açılış selamı
+    lines, off = _read_from(d["off"])
+    _show(lines)
+    d["off"] = off
+    _save(d)
+    print(f"--- pid {p.pid}")
+
+
+def say(text: str, wait: float = 60.0) -> None:
+    d = _load()
+    off = _size()
+    print(_http("/api/command", {"text": text}))
+    t0 = time.time()
+    quiet_since = None
+    seen = 0
+    while time.time() - t0 < wait:
+        time.sleep(1.5)
+        lines, _ = _read_from(off)
+        done = any("[SÜRE]" in ln for ln in lines)
+        if len(lines) != seen:
+            seen, quiet_since = len(lines), time.time()
+        if done and quiet_since and time.time() - quiet_since > 6:
+            break
+    lines, off2 = _read_from(off)
+    _show(lines)
+    d["off"] = off2
+    _save(d)
+    print(f"--- {time.time() - t0:.1f} sn")
+
+
+def tail(n: int = 60) -> None:
+    d = _load()
+    lines, _ = _read_from(d.get("off", max(0, _size() - 20000)))
+    sel = [ln for ln in lines if any(k in ln for k in KEEP)]
+    _show(sel[-int(n):])
+
+
+def shot(path: str) -> None:
+    from PIL import ImageGrab
+
+    img = ImageGrab.grab(all_screens=True, include_layered_windows=True)  # Lucy şeffaf katmanlı pencere
+    w, h = img.size
+    if w > 2400:
+        img = img.resize((w // 2, h // 2))
+    img.save(path)
+    print(path, img.size)
+
+
+def state() -> None:
+    for p in ("/api/lucy/state", "/api/debug/health"):
+        try:
+            print(p, _http(p)[:1500])
+        except (OSError, urllib.error.URLError) as e:
+            print(p, "HATA", e)
+
+
+def stop() -> None:
+    pid = _load().get("pid")
+    if pid:
+        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, check=False)
+        print("durdu", pid)
+
+
+if __name__ == "__main__":
+    cmd = sys.argv[1]
+    if cmd == "start":
+        start()
+    elif cmd == "say":
+        say(sys.argv[2], float(sys.argv[3]) if len(sys.argv) > 3 else 60.0)
+    elif cmd == "tail":
+        tail(int(sys.argv[2]) if len(sys.argv) > 2 else 60)
+    elif cmd == "shot":
+        shot(sys.argv[2])
+    elif cmd == "state":
+        state()
+    elif cmd == "stop":
+        stop()

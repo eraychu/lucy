@@ -34,7 +34,7 @@ def test_parser():
     olds = {c["soz"] for c in UC.CASES}
     for s in ("Evet.", "Onaylıyorum.", "Yapma.", "devam etme", "evet ama yapma", "ne?", "bilmiyorum"):
         check(s in olds, f"eski onay cümlesi ölçüm derleminde: {s!r}")
-    q = A.question("run_powershell", {"command": "Remove-Item C:/x.txt"})
+    q = A.describe("run_powershell", {"command": "Remove-Item C:/x.txt"})   # CT1 B6: sorunun bilgisi describe'da
     # Canlı test 3b: soru ham komutu/tam yolu okuyordu ("saçma şeyler"). Araç İNSAN dilinde + etki + hedefin adı.
     check("PowerShell" in q and "KALICI" in q and "x.txt" in q, f"soru araç + etki + hedef: {q}")
     check("Remove-Item" not in q and "run_powershell" not in q and "C:/" not in q, f"ham komut/yol okunmaz: {q}")

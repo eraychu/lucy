@@ -87,10 +87,11 @@ def apply_changes(anlam, text: str, running: str | None = None) -> list[str]:
 
 def doing_now(user_text: str, status: str, running: str) -> dict:
     """Araya giren sözün anlama bağlamı için Lucy'nin ŞU AN yaptığı (`lucy_su_an`). Süren iş defterdedir: anlama onu
-    acik_isler'de kimliğiyle ("şu an çalışıyor") görür."""
+    acik_isler'de kimliğiyle ("şu an çalışıyor") görür. Süren iş yoksa (spekülatif tur: Lucy söze cevap hazırlıyor, iş
+    henüz deftere girmedi) söz yine alıntılanır; yeni sözün ona eklenip eklenmeyeceğini karar katmanı verir (CT1 B5)."""
     soz = " ".join(str(user_text or "").split())[:120]
     if running:
         durum = " ".join(str(status or "").split())[:80]
         return {"lucy_su_an": f"Eray'ın «{soz}» isteği için şu an bir iş yapıyor (durum: {durum}); bu iş acik_isler'de "
                               f"{running} (şu an çalışıyor)"}
-    return {"lucy_su_an": f"Eray'ın «{soz}» sözüne şu an cevap veriyor (süren bir iş yok)"}
+    return {"lucy_su_an": f"Eray'ın «{soz}» sözüne şu an cevap hazırlıyor (süren bir iş yok)"}

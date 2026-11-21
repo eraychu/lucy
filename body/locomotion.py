@@ -196,8 +196,13 @@ class LocomotionMixin:
                     self.move(nx, ny)
             self._report_screen()
 
-    def _initiative_roam(self) -> bool:
-        """İnisiyatif motoru 'gezin' dedi: uygunsa bir yöne yürü (thread-safe kuyruk). Yürüdüyse True."""
+    def _initiative_roam(self, hedef: dict | None = None) -> bool:
+        """İnisiyatif motoru 'gezin' dedi: uygunsa yürü (thread-safe kuyruk). Kuyruğa girdiyse True.
+
+        `hedef` yoksa (eski yol, `canlilik.v1` kapalı) bugünkü rastgele `walk_dir`. Bayrak açık yolda (CT1 B9) backend
+        niyeti söyler (`{"niyet": "kesif"}`): inisiyatif iş parçacığından çağrıldığı için burada Qt'ye DOKUNULMAZ; niyet
+        kuyruğa `roam` komutu olarak girer, yer GUI iş parçacığında (`_handle_cmd` → `_roam_to`) kabuğun geometrisiyle
+        çözülür (K4). Hazır x'li hedef doğrudan `walk_to`. Dönüş "kuyruğa girdi"dir; varış doğrulaması C5'te."""
         try:
             from core import posture
             if posture.current() != "standing":
@@ -210,6 +215,68 @@ class LocomotionMixin:
             return False
         if abs(self._depth_target - self._depth) > 1e-4:
             return False
-        # Yön çeşitliliği: ileri/geri pencereyi büyütüp küçültür.
-        d = random.choices(["left", "right", "forward", "back"], weights=[34, 34, 16, 16], k=1)[0]
-        return bool(self.enqueue({"op": "walk_dir", "dir": d}))
+        if hedef is None:
+            # Yön çeşitliliği: ileri/geri pencereyi büyütüp küçültür.
+            d = random.choices(["left", "right", "forward", "back"], weights=[34, 34, 16, 16], k=1)[0]
+            return bool(self.enqueue({"op": "walk_dir", "dir": d}))
+        if "x" in hedef:
+            _walk_log(f"gezinme hedefi x={hedef['x']} ({hedef.get('monitor', '')})")
+            return bool(self.enqueue({"op": "walk_to", "x": int(hedef["x"]), "source": "auto"}))
+        niyet = str(hedef.get("niyet") or "")
+        return bool(niyet) and bool(self.enqueue({"op": "roam", "niyet": niyet, "source": "auto"}))
+
+    def _roam_to(self, cmd: dict) -> bool:
+        """GUI iş parçacığı (`_handle_cmd`): `roam` niyetinin yerini çöz ve oraya yürü. Kuyrukta beklerken Lucy
+        tutulduysa/düştüyse/oturduysa yürümez. Yer yoksa False (yalnız günlük; dürtü backend'de zaten harcandı).
+        CT1 final: kuyrukta beklerken başka bir yürüme (Eray'ın walk_to'su) başladıysa onu ezmez; ayakta değilken (iniş,
+        yatma) yürümez."""
+        if self._dragging or self._dropping or self._walk_target or getattr(self, "_sitting", None) is not None:
+            return False
+        try:
+            from core import posture
+            if posture.current() != "standing":
+                return False
+        except (ImportError, AttributeError, RuntimeError):
+            return False
+        hedef = self._roam_destination(str((cmd or {}).get("niyet") or ""))
+        if not hedef:
+            _walk_log(f"gezinme: '{(cmd or {}).get('niyet')}' için uygun yer yok")
+            return False
+        _walk_log(f"gezinme hedefi x={hedef['x']} ({hedef.get('monitor', '')})")
+        self._handle_cmd({"op": "walk_to", "x": int(hedef["x"]), "source": str((cmd or {}).get("source") or "auto")})
+        return True
+
+    def _roam_screens(self) -> list[dict]:
+        """Monitörlerin çalışma alanları (Qt mantıksal koordinat; yalnız GUI iş parçacığında)."""
+        from PySide6.QtGui import QGuiApplication
+
+        primary = QGuiApplication.primaryScreen()
+        out = []
+        for i, scr in enumerate(QGuiApplication.screens()):
+            g = scr.availableGeometry()
+            ad = "ana monitör" if scr is primary else f"monitör {i + 1}"
+            out.append({"ad": ad, "geom": (g.x(), g.y(), g.width(), g.height()), "bos": False})
+        return out
+
+    def _roam_windows(self) -> list:
+        """Görünür pencereler (Win32 FİZİKSEL koordinat), Lucy'nin kendi pencereleri hariç."""
+        from tools.window_state import is_own_title
+
+        return [w for w in pet_windows.list_windows(exclude_hwnds=self._own_hwnds()) if not is_own_title(w.title)]
+
+    def _roam_destination(self, niyet: str) -> dict | None:
+        """Niyetin yeri (K4: geometri kabukta; GUI iş parçacığı): monitörlerin çalışma alanları, Lucy'nin penceresi ve
+        görünür pencereler `body/destinations.resolve`'a TEK koordinat uzayında (Qt mantıksal) verilir — Win32 pencere
+        dikdörtgenleri kenar oturmanın dönüşümüyle (`_ledge_logical`) çevrilir (DPI %125/%150). Monitör boşluğu pencere
+        geometrisinden (`destinations.mark_empty`)."""
+        from body import destinations
+
+        try:
+            monitors = self._roam_screens()
+            windows = [self._ledge_logical(w) for w in self._roam_windows()]
+            pet = {"x": self.x(), "w": self.width()}
+        except (RuntimeError, OSError, AttributeError, TypeError, ValueError):
+            _swallowed()
+            return None
+        monitors = destinations.mark_empty(monitors, windows)
+        return destinations.resolve(niyet, pet, monitors, windows, random)

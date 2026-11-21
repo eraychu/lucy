@@ -51,6 +51,7 @@ _SABIT: dict[str, str] = {
     "read_file": "okuma", "get_active_context": "okuma", "list_background_tasks": "okuma",
     "list_scheduled_jobs": "okuma", "watch_context": "okuma", "see_screen": "okuma", "youtube_find": "okuma",
     "inspect_ui_tree": "okuma", "get_context_snapshot": "okuma",
+    "page_state": "okuma",               # CT1 B3: açık sayfanın gerçek durumu (yalnız okur)
     # bilgisayar MCP'si / beyin içi okuma araçları
     "see": "okuma", "screenshot": "okuma", "read_text": "okuma", "find": "okuma", "ui_tree": "okuma",
     "windows": "okuma", "wait": "okuma", "wait_for_screen_change": "okuma", "get_screen_change_status": "okuma",

@@ -73,14 +73,14 @@ def parse_ilgisizlik():
 def surum():
     from core.understanding import schema as S
 
-    check(S.SCHEMA_VERSION == 9, f"şema sürümü 9: {S.SCHEMA_VERSION}")
+    check(S.SCHEMA_VERSION >= 9, f"şema sürümü ≥ 9 (v10: CT1 ek_istek): {S.SCHEMA_VERSION}")
     v8 = {"kime": "lucy", "anlam": "Eray film önerisini kabul ediyor", "guven": 0.9, "bekleyen_sorular": [],
           "durum_degisikligi": [], "hedefler": [], "hizli_eylem": [], "tutum": [{"tur": "saka", "siddet": 0.4}],
           "oneri_cevabi": {"soru_id": "Q1", "tur": "kabul", "alinti": "olur", "guven": 0.9}}
     a = S.parse(json.dumps(v8, ensure_ascii=False))
     check(a is not None and a.ciddi is False and a.oneri_cevabi.tur == "kabul",
           "eski v8 çıktısı (yeni alanlar yok) geçerli")
-    check(a.surum == 9, "anlam güncel sürümle etiketlenir")
+    check(a.surum == S.SCHEMA_VERSION, "anlam güncel sürümle etiketlenir")
 
 
 def signals():

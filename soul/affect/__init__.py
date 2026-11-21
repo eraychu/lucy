@@ -23,7 +23,8 @@ CONTRACT_VERSION = 1
 @dataclass(frozen=True)
 class AffectEvent:
     kind: str                 # touch | utterance | absence | ignored | rival
-    sub: str = ""             # touch: headpat/poke/shake ; utterance: (boş) ; ignored: kaynak (seslenme)
+    sub: str = ""             # touch: headpat/poke/shake ; utterance: (boş) ; ignored: kaynak (seslenme) ;
+    #                           rival: kaynak (baskasini_tercih; boş = eski "ekranda rakip" metni)
     region: str = ""
     intensity: float = 0.5
     text: str = ""
@@ -46,7 +47,8 @@ def appraise(event: AffectEvent) -> dict:
     if event.kind == "touch":
         return mood.apply_touch(event.sub, event.region, event.intensity)
     if event.kind == "utterance":
-        # A3c: canlı yolda tetik Anlama'nın tutumu (meta["tutum"]); yoksa eski kelime yolu.
+        # A3c: canlı yolda tetik Anlama'nın tutumu (meta["tutum"]); yoksa eski kelime yolu. Tutum `baskasini_tercih`
+        # (CT1 B2) burada değil, onarım değerlendirmesinden SONRA `preferred_other` ile işlenir (mind/turn_control).
         return mood.on_user_message(event.text, signals=event.meta["tutum"] if "tutum" in event.meta else None)
     if event.kind == "absence":
         return mood.apply_absence(event.minutes)
@@ -54,9 +56,42 @@ def appraise(event: AffectEvent) -> dict:
         # C3 K6: cevapsız seslenme ("umursanmadım" düzeyi = intensity) → hafif kırgınlık + neden (defter değil).
         return mood.apply_ignored(event.intensity, event.sub or "seslenme")
     if event.kind == "rival":
-        # C3 K4: ekranda başka bir YZ (soul/jealousy_guard; text = rakibin adı, intensity = yakınlık × yenilik).
-        return mood.apply_rival(event.intensity, event.text)
+        # C3 K4 / CT1 B2: kıskançlık ilişkiden (soul/jealousy_guard; sub = kaynak "baskasini_tercih", text boş: pencere
+        # adı kalıcı nedene girmez; intensity = yakınlık × şiddet × güven).
+        return mood.apply_rival(event.intensity, event.text, kaynak=event.sub)
     raise ValueError(f"bilinmeyen duygu olayı: {event.kind}")
+
+
+def preferred_other(tutum, guven) -> None:
+    """CT1 B2: Anlama tutumu `baskasini_tercih` (Eray Lucy'nin yapabileceği bir işi başkasına yaptırıyor) kıskançlığın
+    sahibine (soul/jealousy_guard) gider: etkin şiddet = tutum şiddeti × Anlama güveni (belirsiz okuma küçük besler;
+    canlı ölçümde yedek model bu tutumu güvenilir okumadı). Karar sözcükten değil Anlama'dan (ADR-043). Sözün duygu
+    ve onarım değerlendirmesinden SONRA, mood kilidi dışında çağrılır (aynı sözde özür + başkası: onarım önce).
+    Hata yutulur: duygu işlenemese de sohbet sürer."""
+    sid = 0.0
+    for s in tutum or ():
+        tur = str(getattr(s, "tur", None) or (s.get("tur") if isinstance(s, dict) else "") or "")
+        if tur != "baskasini_tercih":
+            continue
+        raw = getattr(s, "siddet", None) if not isinstance(s, dict) else s.get("siddet")
+        try:
+            sid = max(sid, 0.5 if raw is None else float(raw))
+        except (TypeError, ValueError):
+            continue
+    if sid <= 0.0:
+        return
+    try:
+        g = max(0.0, min(1.0, float(guven)))
+    except (TypeError, ValueError):
+        g = 1.0
+    try:
+        from soul import jealousy_guard
+
+        jealousy_guard.note_preferred_other(sid * g)
+    except (ImportError, KeyError, TypeError, ValueError, OSError, RuntimeError):
+        from core.jarvis_log import swallowed
+
+        swallowed()
 
 
 def publish_pending() -> int:

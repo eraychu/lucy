@@ -22,12 +22,14 @@ değerlendir. Yerel iyileştirme bütünü bozamaz. Önceki bir kod ya da talima
 
 ## Oturum başında (ZORUNLU)
 1. `AI_HANDOFF.md` — güncel durum, sıradaki iş (oturumlar arası tekil hafıza defteri).
-2. `docs/LUCY_VISION.md` — görevle ilgili bölümler.
-3. `docs/ARCHITECTURE.md` — bugün ne çalışıyor (envanter) ve hedef mimari.
-4. `docs/DEVELOPMENT_ROADMAP.md` — sıra ve G-SEC geçidi.
-5. `docs/ARCHITECTURE_DECISIONS.md` — ilgili ADR'ler ve açık kararlar.
-6. "X hangi dosyada?" → `docs/MODULE_MAP.md`. Sözleşme → `docs/LUCY_STATE_CONTRACT.md`.
-7. **Tüm projeyi tarama.** `data/browser_profile`, `.venv`, `model`, `logs`, `node_modules`, `backups`
+2. `docs/ERAY_VIZYON_VE_KARARLAR.md` — Eray'ın vizyonu, ilkeleri, çalışma tercihleri ve bütün kararlarının kanonik
+   özeti (Eray'a yeniden sordurmamak için).
+3. `docs/LUCY_VISION.md` — görevle ilgili bölümler.
+4. `docs/ARCHITECTURE.md` — bugün ne çalışıyor (envanter) ve hedef mimari.
+5. `docs/DEVELOPMENT_ROADMAP.md` — sıra ve G-SEC geçidi.
+6. `docs/ARCHITECTURE_DECISIONS.md` — ilgili ADR'ler ve açık kararlar.
+7. "X hangi dosyada?" → `docs/MODULE_MAP.md`. Sözleşme → `docs/LUCY_STATE_CONTRACT.md`.
+8. **Tüm projeyi tarama.** `data/browser_profile`, `.venv`, `model`, `logs`, `node_modules`, `backups`
    klasörlerini asla listeleme.
 
 ## Büyük işten önce (yeni özellik şablonu)
