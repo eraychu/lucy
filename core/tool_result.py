@@ -4,7 +4,7 @@ Araç başarısı önceden metin önekinden ve TUTARSIZ tahmin ediliyordu: `core
 BAŞLAYANI hata sayıyordu → "DOSYA YAZMA HATASI", "KOMUT HATASI", "Kullanıcı onay vermedi", "KUM HAVUZU ENGELİ"
 başarı (ok=True) görünüyordu; `fast_reflex` "AÇMA HATASI"nı "açıldı" sanıyordu. Bu modül tek yerde sınıflar:
 
-    ok | error | denied | blocked | timeout | empty | unverified
+    ok | error | denied | blocked | timeout | empty | unverified | deferred
 
 Araçlar bugün metin döndürmeye devam eder (Aşama 3'te tipli `ToolResult` doğrudan dönecek); tüketiciler
 (`brain` olayları, gözlemci, planlayıcı, hızlı refleks) yalnız `classify()` kullanır.
@@ -14,11 +14,13 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-STATUSES = ("ok", "error", "denied", "blocked", "timeout", "empty", "unverified")
+STATUSES = ("ok", "error", "denied", "blocked", "timeout", "empty", "unverified", "deferred")
 
 _RULES: list[tuple[str, re.Pattern]] = [
     ("denied", re.compile(r"^\s*Kullanıcı onay vermedi")),
-    ("blocked", re.compile(r"^\s*(?:ACİL KILL-SWITCH|ACİL DURDURMA|KUM HAVUZU ENGELİ|repeat_loop:|"
+    # Adım 4: çizgi işi Eray yokken ertelendi (`onay_bekliyor`; Eray dönünce sorulur) — başarısızlık değil, iş açık.
+    ("deferred", re.compile(r"^\s*YAPILMADI — ertelendi\b")),
+    ("blocked", re.compile(r"^\s*(?:ACİL KILL-SWITCH|ACİL DURDURMA|KUM HAVUZU ENGELİ|repeat_loop:|YAPILMADI\b|"
                            r"Onaysız kod üretip çalıştırma güvenlik nedeniyle kapalı)")),
     ("unverified", re.compile(r"^\s*DOĞRULANAMADI")),
     ("timeout", re.compile(r"^\s*[A-ZÇĞİÖŞÜ ]*ZAMAN AŞIMI")),
@@ -39,12 +41,24 @@ class ToolResult:
         return self.status == "ok"
 
 
+_VERI_ACILIS = re.compile(r"^\s*<dis_veri\b[^>]*>\s*")
+
+
+def unwrap(text) -> str:
+    """Kırmızı çizgi 3 veri sınırıyla (`<dis_veri kaynak=…>…</dis_veri>`, `core/redline/icerik.sar`) sarılmış sonucun
+    iç metni — sınıflandırma ve önizleme aracın kendi metnine bakar. Sarılmamışsa olduğu gibi."""
+    t = str(text or "")
+    if not _VERI_ACILIS.match(t):
+        return t
+    return re.sub(r"\s*</dis_veri>", "", _VERI_ACILIS.sub("", t, count=1), count=1, flags=re.IGNORECASE)
+
+
 def classify(text, tool: str = "") -> ToolResult:
     """Araç çıktısı → yapısal sonuç. Boş çıktı `empty` sayılır."""
     t = str(text or "")
-    if not t.strip():
+    if not unwrap(t).strip():
         return ToolResult("empty", t, tool)
-    head = t.lstrip()[:120]
+    head = unwrap(t).lstrip()[:120]
     for status, rx in _RULES:
         if rx.search(head):
             return ToolResult(status, t, tool)
@@ -75,7 +89,7 @@ def note_finished(task_id: str, tool: str, text, sec: float = 0.0) -> ToolResult
         from core import agent_events
 
         agent_events.emit("tool_finished", task_id=task_id, name=tool, sec=round(float(sec), 2), ok=r.ok,
-                          status=r.status, preview=" ".join(str(text or "").split())[:140], background=True)
+                          status=r.status, preview=" ".join(unwrap(text).split())[:140], background=True)
     except ImportError:
         pass
     return r

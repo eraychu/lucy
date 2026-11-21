@@ -67,8 +67,9 @@ def execute_with_fallback(
 
     out = str(executor_fn(primary_prompt) or "").strip()
     status = tool_result.classify(out).status
-    if status in ("denied", "blocked"):
-        # Eray reddettiyse / güvenlik engellediyse B planıyla ETRAFINDAN DOLAŞILMAZ.
+    if status in ("denied", "blocked", "deferred"):
+        # Eray reddettiyse / güvenlik engellediyse / iş Eray dönene dek ertelendiyse (Adım 4) B planıyla ETRAFINDAN
+        # DOLAŞILMAZ.
         return False, out, False
     failed = status != "ok" or "Traceback" in out
     if not failed:

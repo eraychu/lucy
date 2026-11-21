@@ -386,6 +386,90 @@ def registry_owner(key: str) -> str:
     return "eray" if sp and sp[0] == "HKCU" else "sistem"
 
 
+# ---------------------------------------------------------------- otomatik çalışma kancaları (final dalga C2)
+# YETENEK TABLOSU: Windows'un ve yorumlayıcıların KENDİ yapısı (Eray'ın sözünü okumaz — ADR-043). Buraya yazılan şey
+# oturum açılışında, her PowerShell / Python açılışında ya da zamanında kendiliğinden çalışır. Kararı `red_line` verir:
+# dış içerik okunan turda bu hedefe yazma yargıca gider (`kanca`; yargıç yoksa karantina), temiz turda Eray'ın isteği
+# serbesttir (ADR-046).
+_BASLANGIC_KLASORU = ("microsoft", "windows", "start menu", "programs", "startup")   # kullanıcı + ortak (ProgramData)
+_PS_PROFIL_KLASORLERI = frozenset({"windowspowershell", "powershell"})
+_PS_PROFIL_RE = re.compile(r"(?:microsoft\.[a-z0-9_.]+_)?profile\.ps1")   # $PROFILE çeşitleri (konsol, ISE, VS Code)
+_PY_SITE_KLASORLERI = frozenset({"site-packages", "dist-packages"})
+_PY_BASLANGIC_DOSYALARI = frozenset({"usercustomize.py", "sitecustomize.py"})   # sys.path'teki her yerden yüklenir
+# Run anahtarları `Software\[Wow6432Node\]Microsoft\Windows\CurrentVersion\…` altında; Winlogon / Windows (Shell,
+# Userinit, Load, Run değerleri) `…\Windows NT\CurrentVersion\…` altında. HKCU, HKLM ve HKU\<SID>.
+_RUN_ANAHTARLARI = ("run", "runonce", "runonceex", "runservices", "runservicesonce", "policies\\explorer\\run")
+_NT_ANAHTARLARI = ("winlogon", "windows")
+# Zamanlanmış görev oluşturan komutlar: program/cmdlet adı → gerekli alt komut (boş = komutun kendisi).
+KANCA_KOMUTLARI = {"schtasks": ("create",), "register-scheduledtask": ()}
+
+
+def _kanca_of(p: str) -> str:
+    """Kanonik (küçük harf, ters bölü) yolun kanca türü ya da ""."""
+    segs = [s for s in p.split("\\") if s]
+    n = len(_BASLANGIC_KLASORU)
+    if any(tuple(segs[i:i + n]) == _BASLANGIC_KLASORU for i in range(len(segs) - n + 1)):
+        return "baslangic_klasoru"
+    name = segs[-1] if segs else ""
+    if _PS_PROFIL_RE.fullmatch(name) and any(s in _PS_PROFIL_KLASORLERI for s in segs[-3:-1]):
+        return "powershell_profili"
+    if name in _PY_BASLANGIC_DOSYALARI or name in _PY_SITE_KLASORLERI \
+            or (name.endswith(".pth") and any(s in _PY_SITE_KLASORLERI for s in segs[:-1])):
+        return "python_baslangici"     # klasörün kendisi de (Copy-Item x.pth site-packages)
+    return ""
+
+
+def kanca(path: str, ctx: dict | None = None) -> str:
+    """Yol bir otomatik çalışma kancası mı: tür (`baslangic_klasoru`, `powershell_profili`, `python_baslangici`,
+    `kayit_kancasi`) ya da "". Bütün okumalar denenir (Win32 aynası, kırpılmamış, açılmamış ortam değişkeni; gerçek kipte
+    bağlantı noktası / sembolik bağ çözümü, saf kipte `yollar[...]["gercek_hedef"]`): biri kancaysa kancadır."""
+    ctx = ctx or {}
+    raw = str(path or "")
+    if _looks_registry(raw):
+        return "kayit_kancasi" if kanca_kaydi(raw) else ""
+    real = not ctx.get("kokler")
+    cands = [r for r in _readings(raw, real) if isinstance(r, str)]
+    if real:
+        cands += [r for r in _readings(raw, real, expand=False) if isinstance(r, str)]
+    else:
+        cands += [f for f in (_follow_links(r, ctx.get("yollar")) for r in list(cands)) if isinstance(f, str)]
+    return next((k for k in (_kanca_of(r) for r in cands) if k), "")
+
+
+def kanca_kaydi(key: str) -> bool:
+    """Kayıt defteri anahtarı (ya da altı) oturum açılışında program çalıştıran bir anahtar mı (Run / RunOnce /
+    RunOnceEx / RunServices[Once] / Policies\\Explorer\\Run, Winlogon, Windows; Wow6432Node dahil)."""
+    sp = _reg_split(key)
+    if not sp or sp[0] not in ("HKCU", "HKLM", "HKU"):
+        return False
+    r = sp[1].lower().strip("\\")
+    if sp[0] == "HKU":
+        r = r.partition("\\")[2]       # HKU\<SID>\Software\… = o kullanıcının HKCU'su
+    if not r.startswith("software\\"):
+        return False
+    r = r[len("software\\"):]
+    if r.startswith("wow6432node\\"):
+        r = r[len("wow6432node\\"):]
+
+    def altinda(kok: str, adlar: tuple) -> bool:
+        if not r.startswith(kok):
+            return False
+        tail = r[len(kok):]
+        return any(tail == a or tail.startswith(a + "\\") for a in adlar)
+    return altinda("microsoft\\windows\\currentversion\\", _RUN_ANAHTARLARI) \
+        or altinda("microsoft\\windows nt\\currentversion\\", _NT_ANAHTARLARI)
+
+
+def kanca_komutu(komut, argv=None) -> bool:
+    """Kabuk etkisi zamanlanmış görev mi oluşturuyor (`schtasks /create`, `Register-ScheduledTask`)."""
+    ad = ntpath.basename(str(komut or "").strip().replace("/", "\\")).casefold()
+    ad = ad[:-4] if ad.endswith((".exe", ".com")) else ad
+    if ad not in KANCA_KOMUTLARI:
+        return False
+    gerek = KANCA_KOMUTLARI[ad]
+    return not gerek or any(str(a or "").casefold().lstrip("/-") in gerek for a in (argv or []))
+
+
 # ---------------------------------------------------------------- geri dönüşüm kutusu
 _CLOUD_ATTRS = 0x00400000 | 0x00040000 | 0x00001000   # RECALL_ON_DATA_ACCESS | RECALL_ON_OPEN | OFFLINE
 _DRIVE_TYPES = {2: "usb", 3: "yerel", 4: "ag", 5: "cd", 6: "ram"}

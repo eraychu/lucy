@@ -21,6 +21,8 @@ TMP = Path(tempfile.mkdtemp(prefix="ct1_page_check_"))
 os.environ.setdefault("JARVIS_LOG_DIR", str(TMP))
 
 import config.settings  # noqa: E402,F401 — .env'i override=True ile yükler; anahtarlar SONRA temizlenir
+os.environ["JARVIS_KIRMIZI_CIZGI_V1"] = "0"   # final wave I1: legacy (flag-off) expectations; the new path has its own tests
+
 
 for _k in [k for k in os.environ if k.endswith("_API_KEY") or k.endswith("_API_KEYS")]:
     os.environ.pop(_k, None)

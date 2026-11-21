@@ -14,7 +14,8 @@
     "recovery": [["anthropic", "claude-opus-5-5"], ["deepseek", null], ["openrouter", "deepseek/deepseek-v4.1-flash-1017"], ["gemini", "gemini-3.5-flash-lite"]],
     "mission_planner": [["anthropic", "claude-opus-5-5"], ["deepseek", "deepseek-v4-pro"], ["deepseek", null], ["openrouter", "deepseek/deepseek-v4.1-flash-1017"], ["gemini", "gemini-3.5-flash-lite"]],
     "mission_worker": [["anthropic", "claude-opus-5-5"], ["deepseek", null], ["openrouter", "deepseek/deepseek-v4.1-flash-1017"], ["gemini", "gemini-3.5-flash-lite"]],
-    "vision": [["anthropic", "claude-sonnet-5-5"]]
+    "vision": [["anthropic", "claude-sonnet-5-5"]],
+    "kirmizi_cizgi": [["anthropic", "claude-sonnet-5-5"], ["deepseek", null], ["openrouter", "deepseek/deepseek-v4.1-flash-1017"], ["groq", "openai/gpt-oss-120b"]]
   },
   "anthropic_profiles": {
     "understand": { "model": "claude-sonnet-5-5", "thinking": { "type": "between_tools" }, "effort": "low" },
@@ -29,7 +30,8 @@
     "mission_worker": { "model": "claude-opus-5-5", "thinking": { "type": "adaptive" }, "effort": "high" },
     "critic": { "model": "claude-opus-5-5", "thinking": { "type": "adaptive" }, "effort": "high" },
     "learn": { "model": "claude-opus-5-5", "thinking": { "type": "adaptive" }, "effort": "high" },
-    "recovery": { "model": "claude-opus-5-5", "thinking": { "type": "adaptive" }, "effort": "high" }
+    "recovery": { "model": "claude-opus-5-5", "thinking": { "type": "adaptive" }, "effort": "high" },
+    "kirmizi_cizgi": { "model": "claude-sonnet-5-5", "thinking": { "type": "adaptive" }, "effort": "high" }
   },
   "pricing": {
     "claude-sonnet-5-5": [2.0, 10.0, 0.10],
@@ -51,7 +53,9 @@
     "critic": { "purpose": "critic", "temperature": 0.0, "max_tokens": 420, "timeout": 12 },
     "recovery": { "purpose": "recovery", "temperature": 0.3, "max_tokens": 380, "timeout": 30 },
     "mission_planner": { "purpose": "mission_planner", "temperature": 0.2, "max_tokens": 4000, "timeout": 120 },
-    "mission_worker": { "purpose": "mission_worker", "temperature": 0.3, "max_tokens": 8000, "timeout": 120 }
+    "mission_worker": { "purpose": "mission_worker", "temperature": 0.3, "max_tokens": 8000, "timeout": 120 },
+    "kirmizi_cizgi": { "purpose": "kirmizi_cizgi", "temperature": 0.0, "max_tokens": 1500, "timeout": 30 },
+    "donus": { "purpose": "understand", "temperature": 0.0, "max_tokens": 1200, "timeout": 20 }
   },
   "scope": {
     "standard_max_attempts": 1,

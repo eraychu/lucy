@@ -6,6 +6,11 @@ Her yol `workspace.resolve_in` ile çalışma klasörüne hapsedilir. Her durum 
 
 Bağlam (`ctx`) motordan gelir: `workspace` (Path), `cancel_event`, `on_spawn(pid)`, `untrusted` (bool),
 `run_free` (bool). Onay sorma işi araçta değil motorda (risk → `step_runner`); araçlar saf kalır.
+
+Adım 4 Görev 9 (`kirmizi_cizgi.v1` açık): `run_risk` / `run_reason` ve sabit "R2" risk işlevleri KULLANILMAZ — karar
+tek kırmızı çizgi işlevinden (`core.redline.red_line`; motorun `_tek_kapi`'sı). Çalışma klasöründe kod çalıştırma ve
+projeye paket kurma serbesttir (Lucy'nin alanı, çizgi 2; K15); taramanın yapısal sonucu (`scan.analyze_workspace`)
+karar olgusudur (`ctx["tarama"]`: kişisel yolu silen kod → yıkım). Risk işlevleri eski yol içindir (bayrak kapalı).
 """
 from __future__ import annotations
 
@@ -15,7 +20,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from core.task_engine import proc, scan
+from core.task_engine import proc, scan, tek_karar
 from core.task_engine.workspace import WorkspaceError, resolve_in
 from core.tool_registry import REGISTRY, ToolSpec
 
@@ -72,10 +77,27 @@ def oku(args: dict, ctx: Any) -> str:
     return text[:lim] + (f"\n… ({len(text) - lim} karakter daha)" if len(text) > lim else "")
 
 
+def _atlanan_klasorde(ws: Path, p: Path) -> str:
+    """Hedef taramanın dolaşmadığı bir klasörde mi (`.lucy`, `venv`, `node_modules`, `__pycache__`, `.git` …): oraya
+    yazılan kod taranmadan çalışabilir (`.lucy/pkgs` `PYTHONPATH`'tedir ve pip'indir) → yazılmaz (Görev 9 düzeltme 1).
+    Yalnız `kirmizi_cizgi.v1` açıkken (düzeltme 2, N5): bayrak kapalı eski yol birebir."""
+    if not tek_karar():
+        return ""
+    try:
+        parts = p.resolve().relative_to(ws.resolve()).parts[:-1]
+    except (ValueError, OSError):
+        return ""
+    return next((d for d in parts if d.casefold() in {s.casefold() for s in scan._SKIP_DIRS}), "")
+
+
 @_guard
 def yaz(args: dict, ctx: Any) -> str:
     rel = str(args.get("path") or "")
     p = resolve_in(_ws(ctx), rel)
+    atlanan = _atlanan_klasorde(_ws(ctx), p)
+    if atlanan:
+        return f"KUM HAVUZU ENGELİ: '{atlanan}' klasörüne proje aracıyla yazılmaz (taranmayan klasör; paketler için " \
+               "proje_paket_kur)"
     if p.suffix.lower() in BLOCKED_EXTS:
         return f"KUM HAVUZU ENGELİ: {p.suffix} uzantılı dosya yazılmaz"
     content = str(args.get("content") or "")
@@ -95,6 +117,9 @@ def yaz(args: dict, ctx: Any) -> str:
 def duzenle(args: dict, ctx: Any) -> str:
     rel = str(args.get("path") or "")
     p = resolve_in(_ws(ctx), rel)
+    atlanan = _atlanan_klasorde(_ws(ctx), p)
+    if atlanan:
+        return f"KUM HAVUZU ENGELİ: '{atlanan}' klasöründe proje aracıyla düzenleme yapılmaz (taranmayan klasör)"
     if not p.is_file():
         return f"BULUNAMADI: {rel}"
     old, new = str(args.get("old_text") or ""), str(args.get("new_text") or "")
@@ -115,12 +140,30 @@ def _argv(args: dict) -> list[str]:
     return proc.normalize(cmd)
 
 
+def paket_klasoru(ws: str | Path) -> Path:
+    """Projeye kurulan paketlerin klasörü (`proje_paket_kur` hedefi; çalıştırmada `PYTHONPATH`). Tek kaynak: kırmızı
+    çizgi taraması buradaki başlangıç kancalarına bakar (Görev 9 düzeltme 1)."""
+    return Path(ws) / ".lucy" / "pkgs"
+
+
 def _pkg_env(ws: Path) -> dict:
-    pkgs = ws / ".lucy" / "pkgs"
+    pkgs = paket_klasoru(ws)
     return {"PYTHONPATH": str(pkgs)} if pkgs.exists() else {}
 
 
-SAFE_MODULES = {"py_compile", "compileall", "unittest", "pytest", "doctest"}
+def _ek_ortam(ws: Path, env) -> dict:
+    """`proje_calistir`'ın sürece eklediği ortam: paket klasörü + çağrının `env`'i (tek kaynak)."""
+    return {**_pkg_env(Path(ws)), **{str(k): str(v) for k, v in (env if isinstance(env, dict) else {}).items()}}
+
+
+def calisma_ortami(ws: str | Path, env=None) -> dict:
+    """`proje_calistir` sürecinin GERÇEK ortamı (`os.environ` + `proc`'un sabitleri + paket klasörü + çağrının `env`'i).
+    Görev 9 düzeltme 2 (N1): kırmızı çizgi kodun ortama bağlı değerlerini (`os.environ['X']`, `Path.home()`) Lucy'nin
+    kendi ortamıyla değil bununla çözer."""
+    return proc.ortam(_ek_ortam(Path(ws), env))
+
+
+SAFE_MODULES = scan.KUM_HAVUZU_MODULLERI   # tek kaynak (kırmızı çizginin proje biçimi `scan.PROJE_MODULLERI`)
 
 
 def _argv_problem(ws: Path, argv: list[str]) -> str:
@@ -149,8 +192,9 @@ def _inline_hits(argv: list[str]) -> list[str]:
 
 
 def run_risk(args: dict, ctx: Any) -> str:
-    """Temiz tarama → RUN (G-SEC kapanana kadar görev başına bir onay; sonra `run_free` ile serbest).
-    Taramada isabet (dosya ya da satır içi kod) ya da görevde dış içerik okunmuş → R2 (nedeniyle sorulur)."""
+    """ESKİ YOL (kirmizi_cizgi.v1 kapalı; canlı test 2 sonrası silinecek). Temiz tarama → RUN (G-SEC kapanana kadar
+    görev başına bir onay; sonra `run_free` ile serbest). Taramada isabet (dosya ya da satır içi kod) ya da görevde dış
+    içerik okunmuş → R2 (nedeniyle sorulur)."""
     try:
         hits = scan.scan_workspace(_ws(ctx))
     except WorkspaceError:
@@ -161,6 +205,7 @@ def run_risk(args: dict, ctx: Any) -> str:
 
 
 def run_reason(ctx: Any, args: dict | None = None) -> str:
+    """ESKİ YOL (R2 sorusunun nedeni; bayrak açıkken gerekçe `Karar.neden`'dir)."""
     try:
         hits = scan.scan_workspace(_ws(ctx))
     except WorkspaceError:
@@ -180,7 +225,7 @@ def calistir(args: dict, ctx: Any) -> str:
     problem = _argv_problem(ws, argv)
     if problem:
         return problem
-    env = {**_pkg_env(ws), **{str(k): str(v) for k, v in (args.get("env") or {}).items()}}
+    env = _ek_ortam(ws, args.get("env"))
     if args.get("detached"):
         logs = ws / ".lucy" / f"calisma_{int(time.time())}"
         p = proc.launch(argv, ws, env=env, log_dir=logs)
@@ -203,7 +248,7 @@ def paket_kur(args: dict, ctx: Any) -> str:
     name = str(args.get("package") or "").strip()
     if not name or not all(c.isalnum() or c in "-_.=<>[]," for c in name):
         return "HATA: geçersiz paket adı"
-    target = ws / ".lucy" / "pkgs"
+    target = paket_klasoru(ws)
     target.mkdir(parents=True, exist_ok=True)
     res = proc.run(["python", "-m", "pip", "install", "--target", str(target), "--no-input", name], ws, timeout=300,
                    cancel_event=getattr(ctx, "cancel_event", None))
@@ -243,6 +288,11 @@ def _p(props: dict, required: tuple = ()) -> dict:
 
 
 _PATH = {"type": "string", "description": "çalışma klasörüne GÖRELİ yol (ör. main.py, src/tahta.py)"}
+# Görev 9: bayrak açıkken projeye paket kurma sorulmaz (K15); tarif içe aktarmada bir kez seçilir (bayrak kapalı:
+# birebir eski metin).
+def _paket_tarifi() -> str:
+    """Bayrak ÇAĞRI anında okunur (düzeltme 1); kapalıyken birebir eski metin."""
+    return "Eksik Python paketini YALNIZ bu projeye kurar (indirme" + (")." if tek_karar() else "; onay gerekir).")
 SPECS = [
     ToolSpec("proje_listele", "Çalışma klasöründeki dosyaları listeler.", _p({"path": _PATH}), listele, DOMAIN,
              lambda _a, _c: "R0"),
@@ -259,7 +309,7 @@ SPECS = [
              _p({"command": {"type": "array", "items": {"type": "string"}, "description": "ör. [\"python\", \"main.py\"]"},
                  "file": {"type": "string"}, "timeout": {"type": "number"}, "detached": {"type": "boolean"},
                  "env": {"type": "object"}}), calistir, DOMAIN, run_risk),
-    ToolSpec("proje_paket_kur", "Eksik Python paketini YALNIZ bu projeye kurar (indirme; onay gerekir).",
+    ToolSpec("proje_paket_kur", _paket_tarifi,
              _p({"package": {"type": "string"}}, ("package",)), paket_kur, DOMAIN, lambda _a, _c: "R2"),
     ToolSpec("proje_editorde_ac", "Projeyi VS Code'da açar (Eray görsün) ve pencerenin açıldığını doğrular.",
              _p({"path": _PATH}), editorde_ac, DOMAIN),

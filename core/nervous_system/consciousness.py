@@ -31,7 +31,65 @@ def _ledge_if_sitting(pose: str, raw: dict) -> str:
     return str((raw.get("ledge") or {}).get("title") or "")
 
 
+def _absence_lines(rutin: bool, limit: int | None = None) -> str:
+    """Yokluk günlüğünün bilinç bölümü (`core/presence/absence.prompt_lines`; veri sınırlı, kendi bölüm sınırında;
+    `limit`: bloğun kalan yeri). `rutin=False`: yalnız söylenecek önemliler (kendiliğinden söz istemi). Okunamazsa
+    bölüm yok, blok yine kurulur."""
+    try:
+        from core.presence import absence
+
+        return absence.prompt_lines(rutin=rutin, limit=limit)
+    except (ImportError, OSError, ValueError, TypeError, KeyError):
+        _swallowed()
+        return ""
+
+
 BLOCK_MAX = 3000  # prompt bloğu üst sınırı (karakter) = prompt.section_cap_chars
+# Mühendislik (istem bütçesi): bloğun sonundaki "son iç sesler / son cümleler (TEKRAR ETME)" kuyruğuna yokluk bölümü
+# kurulurken ayrılan pay ve kuyruğun hiçbir durumda inmeyeceği en az uzunluk (etiketleri + birkaç cümle).
+_KUYRUK_PAYI = 500
+_KUYRUK_EN_AZ = 200
+
+
+def _fit_tail(tail: list, room: int) -> str:
+    """Kuyruk `room` içinde: etiketler korunur, yalnız listeler kısalır; "son cümleler (TEKRAR ETME)" satırı öncelikli."""
+    text = "\n".join(tail)
+    if len(text) <= room:
+        return text
+    inner, recent = tail[0], tail[1]
+    inner_room = min(len(inner), max(0, room // 4))
+    if not inner_room:
+        return recent[:max(0, room)]
+    return f"{inner[:inner_room]}\n{recent[:max(0, room - inner_room - 1)]}"
+
+
+def _assemble(lines: list, absence_at: int, tail: list) -> str:
+    """Blok BLOCK_MAX içinde, ORTADAN KESMEDEN kurulur:
+    - yokluk bölümü bloğun kalan yerine (kuyruk payı ayrılarak) sığdırılır; zorunlu kayıtları her zaman en az bir satırla
+      gelir (`absence.prompt_lines`);
+    - yine de taşarsa baştaki iki satır ve yokluk bölümü dışındaki satırlar SONDAN, bütün olarak düşer;
+    - kuyruğun etiketleri ("BUNLARI ASLA TEKRAR ETME") korunur, yalnız listesi kısalır.
+    Veri sınırı (`<dis_veri>`) hiçbir zaman bölünmez."""
+    lines = list(lines)
+    tail_text = "\n".join(tail)
+    room = BLOCK_MAX - len("\n".join(lines)) - 2 - min(len(tail_text), _KUYRUK_PAYI)
+    absence_part = _absence_lines(rutin=True, limit=max(0, room))
+    keep = {0, 1}
+    if absence_part:
+        lines.insert(absence_at, absence_part)
+        keep.add(absence_at)
+    tail_min = min(len(tail_text), _KUYRUK_EN_AZ)
+    while len("\n".join(lines)) + 1 + tail_min > BLOCK_MAX:
+        cand = [i for i in range(len(lines)) if i not in keep]
+        if not cand:
+            break
+        i = cand[-1]
+        lines.pop(i)
+        keep = {k - 1 if k > i else k for k in keep}
+    head = "\n".join(lines)
+    if len(head) + 1 + tail_min > BLOCK_MAX:   # son çare (korunanlar bile sığmıyor): veri bölümü bütün düşer
+        head = "\n".join(ln for j, ln in enumerate(lines) if j in (0, 1))[:BLOCK_MAX - 1 - tail_min]
+    return head + "\n" + _fit_tail(tail, BLOCK_MAX - len(head) - 1)
 
 
 @dataclass(frozen=True)
@@ -129,6 +187,8 @@ class ConsciousnessSnapshot:
         work = commitments.prompt_line()
         if work:
             lines.append(work)
+        # "Sen yokken olanlar" (Adım 4 S4.4) buraya girer; bloğun kalan yerine göre `_assemble` kurar.
+        absence_at = len(lines)
         try:
             from core.mind import actions
 
@@ -148,11 +208,10 @@ class ConsciousnessSnapshot:
             _swallowed()
         # Beden/dürüstlük kuralları ÖNCE, uzun cümle listeleri SONA: BLOCK_MAX sınırı yalnız listeyi
         # kısaltır (eskiden "yapamadığın eylemler" satırı kesilip düşüyordu).
-        head = "\n".join(lines)
         inner = " / ".join(self.inner_lines) if self.inner_lines else "yok"
         tail = [f"- Son iç seslerin: {inner}",
                 f"- Son cümlelerin, yeniden eskiye (BUNLARI ASLA TEKRAR ETME): {self.recent_block()}"]
-        return (head + "\n" + "\n".join(tail))[:BLOCK_MAX]
+        return _assemble(lines, absence_at, tail)
 
     def recent_block(self, n: int = 10, cap: int = 120) -> str:
         """Son `n` cümle, EN YENİ önce (guard.recent eskiden yeniye döner; eskiden ilk 10 = en eski 10'du)."""
@@ -187,12 +246,15 @@ class ConsciousnessSnapshot:
         reg = self_state.REGION_TR.get(str(region or "").lower(), "")
         inten = float(intensity or 0.5)
         strength = "hafif" if inten < 0.4 else ("sert" if inten > 0.75 else "orta")
+        # Kendiliğinden söz (seslenme / iç ses): Eray yokken olanlardan söylenecek önemliler (rutinler değil; S4.4).
+        absence_part = _absence_lines(rutin=False) if str(kind or "").lower() == "spontaneous" else ""
         user = (
             f"Olay (ŞU AN, kanıtlı): {event_tr}{' | bölge: ' + reg if reg else ''} | şiddet: {strength}\n"
             f"{self.mood_line or ''}\n"
             f"Şu anki gerçek durumun: {state_line}\n"
             f"Son 10 cümlen (bunları ASLA tekrar etme): {recent}\n"
-            f"{extra}\n"
+            + (f"{absence_part}\n" if absence_part else "")
+            + f"{extra}\n"
             "Şimdi kendi içinden geçeni yaz. Dışarıdan biriyle uzun sohbet etme; bir anın tepkisi kadar, "
             "uzunluğunu o an ne hissettiğin belirler. Ruh halini etiketleme; tonunla ve kelime seçiminle belli et. "
             "Aynı kalıbı/kelimeyi tekrar etme. Söyleyecek gerçek bir şeyin yoksa SADECE [SESSIZ] yaz."

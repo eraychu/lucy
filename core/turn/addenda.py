@@ -25,15 +25,20 @@ _LOCK = threading.Lock()
 _BOXES: dict[str, list[dict]] = {}
 
 
-def push(turn_task: str, text: str, kaynak: str = "ara") -> None:
-    """Kesilen kullanıcı turunun (`lane.turn_task(worker)`) kutusuna ek söz. Kimliksiz tur ya da boş söz girmez."""
+def push(turn_task: str, text: str, kaynak: str = "ara", aileler=None) -> None:
+    """Kesilen kullanıcı turunun (`lane.turn_task(worker)`) kutusuna ek söz. Kimliksiz tur ya da boş söz girmez.
+    `aileler` (Adım 4 Görev 8, isteğe bağlı): sözün anlaşılan yetenek aileleri — verilirse turun kapsamına eklenir;
+    verilmezse kapsam bilinmez olur (`provenance.extend`)."""
     if kaynak not in KAYNAKLAR:
         raise ValueError(f"bilinmeyen ek kaynağı: {kaynak}")
     key, said = str(turn_task or ""), " ".join(str(text or "").split())
     if not key or not said:
         return
+    e = {"text": said, "kaynak": kaynak, "t": time.time()}
+    if aileler:
+        e["aileler"] = tuple(str(a) for a in aileler)
     with _LOCK:
-        _BOXES.setdefault(key, []).append({"text": said, "kaynak": kaynak, "t": time.time()})
+        _BOXES.setdefault(key, []).append(e)
 
 
 def drain(turn_task: str) -> list[dict]:
@@ -51,11 +56,14 @@ def drain_messages(save: Callable[[str, str], object] | None = None) -> list[dic
     """Beyin: bu iş parçacığının kullanıcı turunun ekleri model mesajı olarak (ajan turu başında; tur yoksa boş).
     `save`: beynin geçmiş kaydı (`save_message`) — beynin OKUDUĞU ek Eray'ın sözü olarak konuşma geçmişine bir kez
     yazılır (sonraki turda "notu aldın mı?" bağlamı kaybolmaz). Okunmayan ek burada yazılmaz: sonraki tur olur ve o
-    tur kendini yazar; birleşik tur tam metni yazar (çift kayıt yok)."""
-    from core.turn import lane
+    tur kendini yazar; birleşik tur tam metni yazar (çift kayıt yok).
+    Adım 4 Görev 8: okunan ek Eray'ın isteğidir — turun yetkisine eklenir (`provenance.extend`; beynin, yani turun iş
+    parçacığında): türeme denetimi ek sözü de Eray'ın sözü sayar, anlaşılan aileler kapsama girer."""
+    from core.turn import lane, provenance
 
     out = []
     for e in drain(lane.turn_task(threading.current_thread())):
+        provenance.extend(e["text"], e.get("aileler"))
         if save is not None:
             try:
                 save("user", e["text"])
@@ -65,6 +73,21 @@ def drain_messages(save: Callable[[str, str], object] | None = None) -> list[dic
                 swallowed()   # geçmiş yazılamadı: ek yine bu turda modele gider
         out.append({"role": "user", "content": f"{_PREFIX[e['kaynak']]} {e['text']}"})
     return out
+
+
+ARKA_PLAN_ONEKI = "arka_plan:"
+
+
+def bg_key(task_id: str) -> str:
+    """Arka plan görevinin ek kutusu (Görev 7, CT1 (d)): görevin iş parçacığının adı da budur (`core/tasks`). Arka plan
+    onayının cevabındaki ek (`ApprovalResult.extra`) buraya konur (`mind/bg_events`); görevin iş parçacığı onay
+    sonucuyla birlikte okur (`core/brain_exec`). Kimliksiz görev → ""."""
+    return f"{ARKA_PLAN_ONEKI}{task_id}" if str(task_id or "").strip() else ""
+
+
+def as_text(e: dict) -> str:
+    """Kutudaki bir ekin modele giden metni (önek + söz)."""
+    return f"{_PREFIX.get(str(e.get('kaynak') or ''), _PREFIX['ara'])} {e.get('text', '')}"
 
 
 def reset_for_tests() -> None:

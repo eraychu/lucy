@@ -28,6 +28,8 @@ data/usage.json
 data/pet_bone_probe.json
 data/tool_effects.json
 data/tool_effects.json.*.bak
+data/moved_paths.json
+data/moved_paths.json.*.bak
 data/lucy_accounts.json
 data/absence.json
 data/*.tmp

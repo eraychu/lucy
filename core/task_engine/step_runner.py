@@ -7,6 +7,10 @@ sohbete özet yazar, denetçi yolu konsol onayına düşer. Burada:
 - araçlar kayıttan gelir (`core/tool_registry`), her çağrı risk → onay kapısından geçer (`ctx.gate`);
 - her turda iptal/duraklatma ve acil durdurma denetlenir; tur/çağrı sınırı vardır;
 - adımın başarısını işçinin cümlesi değil, ardından motorun çalıştırdığı doğrulayıcılar belirler.
+
+Adım 4 Görev 9 (`kirmizi_cizgi.v1`; `ctx.tek_karar`): HER çağrı (proje aracı ve dış araç) motorun tek karar kapısından
+geçer (`ctx.gate`; risk sınıfı kullanılmaz); kapının dürüst sonucu (YAPILMADI…, ret notu) işçiye aynen gider;
+ayrılmış `_gerekce` alanı araca gitmez; sonuç kırpması veri sınırını (`<dis_veri>`) kırmaz.
 """
 from __future__ import annotations
 
@@ -14,6 +18,8 @@ import json
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from core.redline import icerik
+from core.task_engine import tek_karar as _tek_karar_acik
 from core.tool_registry import REGISTRY
 from core.tool_result import classify
 
@@ -27,6 +33,11 @@ WORKER_SYSTEM = """Sen Lucy'nin işçi zihnisin: Eray'ın verdiği görevin YALN
 - Araç sonucu "KUM HAVUZU ENGELİ", "Kullanıcı onay vermedi" ya da hata ise aynı çağrıyı tekrarlama; başka yol dene.
 - Adım bitince araç çağırmadan 1–2 cümlelik Türkçe özet yaz: ne yaptın, hangi dosyalar. Yapmadığını yaptım deme;
   adımın başarısını sen değil, ardından çalışacak doğrulayıcılar belirleyecek."""
+# Görev 9 (bayrak açık): kapının dürüst sonuçları. Onayı yalnız sistem, yalnız üç kırmızı çizgide sorar.
+_TEK_KARAR_KURALI = ("- Araç sonucu \"YAPILMADI\" diyorsa (ertelendi, karantina, taslak, yapma) o iş yapılmadı: aynı "
+                     "çağrıyı tekrarlama ve Eray'dan onay isteme (onayı yalnız sistem, yalnız üç kırmızı çizgide sorar); "
+                     "planlanabilen öteki işi sürdür, özetinde yapılmayanı dürüstçe söyle.")
+REDDEDILDI = "Kullanıcı onay vermedi. İşlem gerçekleştirilmedi. Aynı isteği başka sözcüklerle yeniden sorma."
 
 
 @dataclass
@@ -46,7 +57,14 @@ def _plan_view(m) -> str:
     return "\n".join(rows)
 
 
-def build_messages(m, step, *, prev_summaries: list[str], notes: list[str], last_failure: str) -> list[dict]:
+def worker_system(tek_karar: bool | None = None) -> str:
+    """İşçi sistem istemi; bayrak kapalıyken birebir eski (`WORKER_SYSTEM`)."""
+    on = _tek_karar_acik() if tek_karar is None else tek_karar
+    return f"{WORKER_SYSTEM}\n{_TEK_KARAR_KURALI}" if on else WORKER_SYSTEM
+
+
+def build_messages(m, step, *, prev_summaries: list[str], notes: list[str], last_failure: str,
+                   tek_karar: bool | None = None) -> list[dict]:
     checks = "\n".join(f"- {c.kind} {json.dumps(c.params, ensure_ascii=False)} {c.desc}".rstrip() for c in step.checks)
     parts = [f"GÖREV: {m.goal}",
              f"SEÇİLEN YÖNTEM: {m.method.get('chosen', '')} — {m.method.get('why', '')}",
@@ -60,7 +78,7 @@ def build_messages(m, step, *, prev_summaries: list[str], notes: list[str], last
         parts += ["", "ERAY'IN EK İSTEKLERİ:", *[f"- {n}" for n in notes]]
     if last_failure:
         parts += ["", "ÖNCEKİ DENEME BAŞARISIZ OLDU — nedeni (aynı hatayı tekrarlama):", last_failure[:1500]]
-    return [{"role": "system", "content": WORKER_SYSTEM}, {"role": "user", "content": "\n".join(parts)}]
+    return [{"role": "system", "content": worker_system(tek_karar)}, {"role": "user", "content": "\n".join(parts)}]
 
 
 def default_worker(messages: list[dict], tools: list[dict]) -> dict:
@@ -82,6 +100,8 @@ def default_worker(messages: list[dict], tools: list[dict]) -> dict:
 def execute_tool(name: str, args: dict, ctx: Any, external: Callable[[str, dict], str] | None = None) -> str:
     """Kayıttaki aracı risk kapısından geçirip çalıştır; kayıtta yoksa dış araç (beyin) yürütücüsüne devret."""
     spec = REGISTRY.get(name)
+    if getattr(ctx, "tek_karar", False):
+        return _tek_karar_yurut(name, args, ctx, spec, external)
     if spec is None:
         if external is not None:
             return external(name, args)
@@ -91,17 +111,44 @@ def execute_tool(name: str, args: dict, ctx: Any, external: Callable[[str, dict]
     risk = spec.risk(args, ctx)
     gate = getattr(ctx, "gate", None)
     if risk not in ("R0", "R1") and (gate is None or not gate(risk, name, args)):
-        return "Kullanıcı onay vermedi. İşlem gerçekleştirilmedi. Aynı isteği başka sözcüklerle yeniden sorma."
+        return REDDEDILDI
     return spec.handler(args, ctx)
+
+
+def _tek_karar_yurut(name: str, args: dict, ctx: Any, spec, external) -> str:
+    """Görev 9: her çağrı (proje aracı + dış araç) tek karar kapısından (`ctx.gate`); kapı yoksa çalışmaz."""
+    if spec is None and external is None:
+        return f"HATA: bilinmeyen araç '{name}'"
+    if "_bozuk_json" in args:
+        return "HATA: araç argümanları geçerli JSON değil; tekrar dene"
+    gate = getattr(ctx, "gate", None)
+    ok = gate(None, name, args) if gate is not None else False
+    if not ok:
+        return str(getattr(ok, "note", "") or "") or REDDEDILDI
+    run_args = {k: v for k, v in args.items() if k != "_gerekce"}   # ayrılmış alan yalnız karara gider
+    res = spec.handler(run_args, ctx) if spec is not None else external(name, run_args)
+    tasinan = tuple(getattr(ctx, "tasinan_bekleyen", None) or ())
+    if tasinan:   # final dalga C1: kapının geçirdiği taşıma YALNIZ araç başarıyla çalışınca kalıcı kayda
+        ctx.tasinan_bekleyen = ()
+        if classify(res, name).status == "ok":
+            from core.turn import provenance
+
+            provenance.note_moved(tasinan)
+    return res
 
 
 def run_step(m, step, ctx: Any, worker: Callable[[list, list], dict], *, prev_summaries: list[str] | None = None,
              notes: list[str] | None = None, last_failure: str = "", tool_names=None,
              external_tools: list[dict] | None = None, external: Callable[[str, dict], str] | None = None) -> StepOutcome:
     out = StepOutcome()
+    tek = bool(getattr(ctx, "tek_karar", False))
     messages = build_messages(m, step, prev_summaries=prev_summaries or [], notes=notes or [],
-                              last_failure=last_failure)
+                              last_failure=last_failure, tek_karar=tek)
     tools = REGISTRY.definitions(tool_names) + list(external_tools or [])
+    if tek:   # ayrılmış `_gerekce` alanı (karantinada yargıca giden gerekçe; beyinle aynı tanım, Görev 8)
+        from core.brain_tools import with_gerekce
+
+        tools = with_gerekce(tools, True)
     for _ in range(MAX_ROUNDS):
         if ctx.cancelled():
             out.stopped = "iptal"
@@ -136,7 +183,10 @@ def run_step(m, step, ctx: Any, worker: Callable[[list, list], dict], *, prev_su
             out.calls += 1
             res = execute_tool(c["name"], dict(c.get("arguments") or {}), ctx, external)
             out.statuses.append((c["name"], classify(res, c["name"]).status))
-            messages.append({"role": "tool", "tool_call_id": c["id"], "content": res[:RESULT_MAX]})
+            # Bayrak açıkken kırpma veri sınırını kırmaz (kesim açık `<dis_veri>` bloğuna düşerse blok kapanır); eski
+            # yol birebir `res[:RESULT_MAX]`.
+            messages.append({"role": "tool", "tool_call_id": c["id"],
+                             "content": icerik.kisalt(res, RESULT_MAX) if tek else res[:RESULT_MAX]})
     out.stopped = "sınır"
     out.summary = out.summary or f"tur sınırı ({MAX_ROUNDS}) doldu"
     return out

@@ -1,6 +1,7 @@
 # Lucy — Geliştirme Yol Haritası (tek etkin plan)
 
-> Son güncelleme: 2026-11-20 (ADR-048: 3. adım irade + istek motoru + konuşma zemini kodda ✅, `canlilik.v1` açık,
+> Son güncelleme: 2026-11-21 (Yaşam motoru Y1/Y2 sıraya eklendi; ADR-050: C3 duygu kodda ✅, canlı test bekliyor). Önceki: 2026-11-20
+> (ADR-048: 3. adım irade + istek motoru + konuşma zemini kodda ✅, `canlilik.v1` açık,
 > canlı test bekliyor; sıradaki C3 duygu (küslük yüzünden önce), sonra C4 → C5 → C6 → 4. adım. Önceki: ADR-047: 2. adım
 > Claude beyni kodda ✅, anahtar bekliyor; sıradaki 3. adım. Önceki:
 > Nihai anayasa ADR-046: "Önerilen sıra"nın başına altı adımlık dönüşüm; G-SEC'in yeni
@@ -361,9 +362,38 @@ adımdan sonra gelir. G-SEC o canlı testte, Eray'ın iki doğrulamasıyla açı
 
 **3. adımın durumu (ADR-048, 2026-11-20).** Kodda bitti, canlı test bekliyor; canlı kontrol listesi `AI_HANDOFF.md`
 3. adım kaydında. Sıra: **C3 duygu önce** — bayrak açıkken küslük cevap saymakla bitmiyor; özürsüz hakarette kırgınlık
-sönene kadar (~3.4 sa) sürüyor. C3 küslüğü, kıskançlığı ve veto dürtüsünü duygudan doğurur ve ukdeyi duyguya bağlar.
+sönene kadar (~3.4 sa) sürüyor *(C3 ile kapandı, aşağıda)*. C3 küslüğü, kıskançlığı ve veto dürtüsünü duygudan doğurur ve ukdeyi duyguya bağlar.
 Sonra C4 merak → C5 beden → C6 tanıma → 4. adım. Anlama kapısı yalnız yedek modelle (OpenRouter) ölçüldü; DeepSeek
 bakiyesi yüklenince ya da Claude anahtarı gelince `understand_eval --live` yeniden koşulur (kapı ≥ 0.97, yanlış kabul 0).
+
+**C3 duygunun durumu (ADR-050, 2026-11-21): kodda ✅, canlı test bekliyor.** Küslük kırgınlıktan doğar ve kendiliğinden
+söner (tohumlu benzetim: özürsüz hakarette ~3.4 sa → medyan 30 dk); öfkeyle ret Lucy'nin kararı, korunan işler hiç
+reddedilmez; kıskançlık (kaynak ADR-057), umursanmama ve ilgisizlik neden kaydıyla duyguya bağlı; ukde burukluk olur;
+tavır ve küslük yüzde, hafif jestte ve seste. Bayrak `canlilik.v1`; birim testli, canlıda denenmedi; canlı kontrol
+listesi `AI_HANDOFF.md` 3B "C3" bloğunda. Güncel sıra `AI_HANDOFF.md` Bölüm 3'tedir: C3'ten sonra **C4 merak**
+(4. adım paralel sürer).
+
+**Yaşam motoru (Eray 2026-11-21; vizyon §8C, ERAY_VIZYON_VE_KARARLAR §2.14; planlı ADR-058).** Eray: "olasılıklar
+rastgele gerçekleşirse doğal olmaz; Utility AI gibi bir şey şart." Güncel sıra:
+
+1. 4. adım biter.
+2. `canlilik.v1` eski yolunun temizliği (Eray kararı).
+3. **Y1 Yaşam motoru:**
+   - fayda tabanlı seçim katmanı; dürtüler girdi;
+   - Lucy'nin kendi hayatı: sevdiği etkinlikler, değişen sevgiler, alışkanlık ritmi, küçük amaçlar;
+   - köşe/orta yer seçimi;
+   - sözsüz iletişim seçeneği.
+4. **C4 merak** (+ izlerken gerçek tepki) ∥ **C6 tanıma** (+ ton/üslup uyumu, duygusal ağırlıklı bellek).
+5. **C5 beden** (+ 0 token refleks katmanı).
+6. 5. adım.
+7. **Y2 Kendi alanı:**
+   - Lucy'nin klasörü, günlüğü ve arşivi;
+   - kurcalanınca gerçek tepki;
+   - mahremiyet yalnız içerik içindir, eylemler her zaman açık kalır.
+8. 6. adım.
+9. Bütün test ve canlı test 2.
+
+Y1'in tasarımı C4/C5/C6 spec'lerini fayda katmanına göre günceller. Hepsi örnektir, kural değildir.
 
 **Değerlendirme özeti.** Tek gerçeklik omurgası (Posture · Activity · Affect · Presence · Rules → ConsciousnessSnapshot)
 doğru; yeniden yazım yok. İlk video yaşam döngüsünün parçalarının çoğu kodda VAR: YouTube bul/aç

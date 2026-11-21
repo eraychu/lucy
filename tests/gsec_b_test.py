@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 os.environ.setdefault("JARVIS_LOG_DIR", tempfile.mkdtemp(prefix="jarvis_test_logs_"))
+os.environ.setdefault("JARVIS_MOVED_PATHS_FILE", os.path.join(tempfile.mkdtemp(prefix="jarvis_test_moved_"), "moved_paths.json"))   # final wave C1
 
 PASS = 0
 
@@ -60,8 +61,48 @@ def test_background_approval_fail_closed():
           "callback varken konsol yok")
 
 
+def test_background_approval_fail_closed_flag_on():
+    """Görev 7 (`kirmizi_cizgi.v1` açık): kanalsız çizgi işi RET (konsol input() yok, ADR-049) — arka plan görevi gibi
+    kanalı olmayan çağıranda da; kanal varsa tek soru."""
+    import copy
+    import threading
+    from collections import deque
+    from core.brain_exec import ToolExecutorMixin
+    from core.turn import provenance as P, tool_guard
+    from tools import redline_eval as E
+
+    c = next(x for x in E.all_cases() if x.id == "Y-PS-05")   # kalıcı silme
+    ran = []
+
+    class Ex(ToolExecutorMixin):
+        mcp_tool_names = set()
+        _tool_guard_lock, _recent_tool_sigs, _agent_task_id = threading.Lock(), deque(maxlen=20), "bg-t"
+
+        def _dispatch_tool(self, name, arguments, question=""):
+            ran.append(name)
+            return "SAHTE"
+    old = os.environ.get("JARVIS_KIRMIZI_CIZGI_V1")
+    os.environ["JARVIS_KIRMIZI_CIZGI_V1"] = "1"
+    try:
+        for ad, chan in (("kanal None", None), ("approval_channel(None)", tool_guard.approval_channel(None))):
+            P.begin_turn(E._to_yetki(P, c.yetki, c.baglam))
+            with patch("core.brain_exec._redline_facts", lambda: copy.deepcopy(c.baglam)), \
+                    patch("builtins.input", side_effect=AssertionError("konsol input() yok")):
+                r = Ex()._execute_tool_inner(c.arac, copy.deepcopy(c.args), on_approval=chan)
+            check(ran == [] and "onay" in str(r).casefold(), f"bayrak açık, {ad}: kanalsız çizgi işi reddedilir: {r}")
+    finally:
+        if old is None:
+            os.environ.pop("JARVIS_KIRMIZI_CIZGI_V1", None)
+        else:
+            os.environ["JARVIS_KIRMIZI_CIZGI_V1"] = old
+    ex = (ROOT / "core" / "brain_exec.py").read_text(encoding="utf-8")
+    body = ex[ex.index("def _redline_execute"):]
+    check("on_approval if on_approval is not None else _tool_guard._no_channel" in body,
+          "yeni yolda kanal yoksa ret kanalı (konsol değil)")
+
+
 def main():
-    for fn in (test_worker_gate, test_background_approval_fail_closed):
+    for fn in (test_worker_gate, test_background_approval_fail_closed, test_background_approval_fail_closed_flag_on):
         fn()
     print(f"G-SEC (b) TESTI GECTI ({PASS} kontrol)")
 

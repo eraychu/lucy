@@ -1,6 +1,7 @@
 # Lucy — Mimari Kararlar (ADR Günlüğü)
 
-> Son güncelleme: 2026-11-21 (ADR-057 canlı test 1 düzeltmeleri; ADR-048 kıskançlık beslemesi ve `hareket` kanalı
+> Son güncelleme: 2026-11-21 (ADR-050 C3 duygu; ADR-048 bilinen boşluklarına ve ADR-044'e C3 notları). Önceki:
+> 2026-11-21 (ADR-057 canlı test 1 düzeltmeleri; ADR-048 kıskançlık beslemesi ve `hareket` kanalı
 > notları, ADR-049 ek kutusu notu). Önceki: 2026-11-20 (ADR-048 irade + istek motoru + konuşma zemini, 3. adım;
 > ADR-044 C2 ve ADR-046 notları; Açık karar 24 K1 ile kapandı). Önceki: ADR-049 iş defteri + onay kanalı; ADR-043 notu.
 > Her önemli mimari karar burada **tek yerde** tutulur; diğer belgeler ADR numarasıyla atıf yapar.
@@ -994,6 +995,10 @@
   - **Doğrulama:** `tests/rapport_test.py` (35 kontrol); tam test 79 PASS; canlıda denenmedi.
 - **C2 uygulandı (2026-11-20, 3. adımla birleşik):** dürtü motoru + konuşma zemini + irade; ayrıntı ADR-048.
   `canlilik.v1` varsayılan açık; birim testli, canlıda denenmedi.
+- **C3 uygulandı (2026-11-21):** duygu; ayrıntı ADR-050. Küslük tur saymaz, kırgınlıktan doğar ve kendiliğinden
+  söner; öfkeyle ret Lucy'nin kararı, "1 kerelik hak" sayacı yok; ilgisizlik sayaç ve kelime listesiyle okunmaz;
+  ukde burukluk olur; tavır yüzde ve seste. Yeni sayılar yalnız `ic_dunya` (iç dünyanın akışı). Birim testli, canlıda
+  denenmedi.
 
 ### ADR-046 — Nihai anayasa: irade, evrensel yetenek, onaysız istek + üç kırmızı çizgi, varlığa göre özerklik, Claude beyni (Kabul — Eray, 2026-11-20)
 - **Bağlam:**
@@ -1231,7 +1236,8 @@
     *(ADR-057 ile değişti, 2026-11-21 — Eray bulgu 9: rakip penceresi artık beslemez, yalnız bağlamdır; kıskançlık
     ilişkiden doğar: Anlama tutumu `baskasini_tercih` × güven × şiddet ve rakip öndeyken cevapsız seslenme.)*
   - Küslük (bayrak açık, `soul/mood.py`): cevap saymakla bitmez. Gönül almayla (özür/iltifat/okşama) ya da kırgınlık
-    tabanı `HURT_HIGH` altına inince biter. Konuşma yorgunluğunun tek yolu `LUCY_SPOKE`; yorgunluk kendi zaman
+    tabanı `HURT_HIGH` altına inince biter. *(ADR-050 ile değişti, 2026-11-21: küslük `kus` düzeyidir, kırgınlıktan
+    doğar ve kendiliğinden söner; kırgınlık tabanını beklemez.)* Konuşma yorgunluğunun tek yolu `LUCY_SPOKE`; yorgunluk kendi zaman
     sabitiyle doğal söner (`ic_dunya.duygu.konusma_yorgunlugu_tau_sn`; `note_spoken` önce geçen zamanı uygular, okuma
     yolu sönmüş görünümü verir). Eray hiç konuşmasa da kendiliğinden söz yorgunluğu doğrusal yığmaz (son inceleme I-1).
     Lucy'nin kendi sözü enerjinin "kısa aralıkta toparlan" hedefini beslemez: hedef Eray'ın son etkileşiminden
@@ -1342,15 +1348,18 @@
   için akıl yürütme kapalı; Groq `gpt-oss*` için `reasoning_effort="low"`; anlama zincirine OpenRouter DeepSeek yedeği
   (`config/agents.json`). Sohbet amacına dokunulmadı.
 - **Bilinen boşluklar (dürüst kayıt):**
-  - Ukde bugün duyguya (`soul/affect`) bağlı değil; yalnız bilinç satırında ve özel iç seste görünür.
+  - Ukde bugün duyguya (`soul/affect`) bağlı değil; yalnız bilinç satırında ve özel iç seste görünür. *(ADR-050 ile
+    kapandı, 2026-11-21: ukde → burukluk, `mood.note_ukde` / `ukde_izi`; canlıda denenmedi.)*
   - `desire(kritik=True)` AYRILMIŞTIR, bugün üreten yok; etkin yol Anlama `ciddi`. Risk katmanı 4. adımda.
   - Kıskançlık girdisi yalnız Omni-Watch tick'inden gelir: metin kipinde Omni başlatılmadıysa ya da Omni kapalıysa
     (`screen_watcher`) `screen.rival_ai` yayınlanmaz ve bayrak açıkken kıskançlık sessizdir. Söz yolu
     `inner_monologue` `speak` geri çağrısına bağlıdır. *(ADR-057 ile değişti, 2026-11-21: besleme artık Anlama
     tutumundan ve cevapsız seslenmeden; tutum yolu Omni'den bağımsız, yok sayılma yolu ön planın rakip olduğunu Ekran
-    Durumu'ndan okur.)*
+    Durumu'ndan okur.)* *(ADR-050, 2026-11-21: metin kipi kararı E1 — kendiliğinden söz yok, duygu ve neden kaydolur,
+    sonraki cevapta görünür; K5 ADR-057 kaynağına göre güncellendi.)*
   - Özürsüz hakarette küslük ~3.4 sa sürer (kırgınlık yarılanması); C3 (duygudan doğan küslük) bunu inceltir. Bu
-    yüzden C3 sıradaki ilk iştir.
+    yüzden C3 sıradaki ilk iştir. *(ADR-050 ile kapandı, 2026-11-21: küslük kırgınlıktan doğar, kendiliğinden söner;
+    tohumlu benzetimde medyan 30 dk (21–40), kırgınlık saatlerce; canlıda denenmedi.)*
   - İç ses her anlamlı ekran değişiminde bir LLM çağrısı yapabilir (olasılıklı); aşırı bastırma (Lucy hiç
     düşünmeyebilir) da olasıdır. Katsayılar canlıda ayarlanır. Aynı anda iki düşünce isteği tek çağrıya iner
     (`inner_monologue.think` tek uçuş); düşünce içindeki istekleri bilir, aynı isteği aynı metinle yazar (eşleme
@@ -1358,7 +1367,8 @@
   - Olay tepkileri (uyanma, "dur", uyku) havuz kalktığı için ~1 sn geç gelebilir (gerçeklik > hız, kabul).
   - Öneri sorusu 600 sn bekler; daha geç cevap öneriye bağlanmaz, istek `acik`'e döner. Canlıda izlenir.
   - Umursanmadım duygusu yalnız seslenmeyi kısar ve yalnız sohbet/dokunmayla geçer; kırgınlığa (`soul/affect`)
-    bağlı değil.
+    bağlı değil. *(ADR-050 ile kapandı, 2026-11-21: K6 — cevapsız seslenme hafif kırgınlık + neden kaydı açar,
+    kırgınlık defterine yazılmaz; canlıda denenmedi.)*
 - **Doğrulama:** yeni testler `tests/urges_test.py` (100), `tests/initiative_urges_test.py` (389),
   `tests/consumers_urges_test.py` (118), `tests/artificiality_test.py` (73), `tests/will_test.py` (159),
   `tests/llm_fallback_test.py` (38). Tohumlu istatistik: aralıkların değişim katsayısı 0.91, sabit taban yok, iki güçlü
@@ -1425,6 +1435,159 @@
 - *(ADR-057 ile eklendi, 2026-11-21: araya giren hedefli söz, açık durdur/vazgeç yoksa süren işe eklenir —
   `decide_interruption` → `"ekle"`, ek kutusu `core/turn/addenda.py`; defterde `extend`/`unextend` ve durdurulan işin
   `neden`i. Vazgeç yalnız açık vazgeç kuralı aynen.)*
+
+### ADR-050 — Duygu (C3): küslük kırgınlıktan doğar, öfkeyle ret Lucy'nin kararı, ukde ruh hâline siner, tavır bedende (Kabul — uygulandı, birim testli; canlıda denenmedi, 2026-11-20/21)
+> Numara notu: ADR-050 ADR-044'ün C3 dilimine ayrılmıştı. CT1 (ADR-057) bu dilimin ortasında girdi ve kıskançlığın
+> kaynağını değiştirdi; bu kayıt ADR-057'ye uyar, onunla çelişmez.
+- **Bağlam:**
+  - ADR-044 C3 dilimi. Vizyon §8A, §8B ("ukde iç seste ve ruh hâlinde kalır"); vision-gaps A3, B8, B9, C5, C6, C7.
+  - Kapatılan ADR-048 boşlukları: ukde duyguya bağlı değildi; özürsüz hakarette küslük ~3.4 sa sürüyordu; umursanmadım
+    duygusu kırgınlığa bağlı değildi; metin kipi / Omni kapalı kıskançlık için karar yoktu.
+  - Önceki durum: bayrak kapalı yolda küslük tur sayıyor (`sulk_turns`), istemde "{N} tur daha küs kal" yazıyordu. Veto
+    canlı yolda çağrılmıyordu; "1 kerelik hak" bir sayaçtı, kritik ayrımı kelime kalıbıydı (`_CRITICAL_RE`).
+    Kıskançlık duyguya nedensiz yazılıyordu. Ukde yalnız bilinç satırındaydı. Seçilen tavır yüze ve sese yansımıyordu.
+    İlgisiz kısa cevaplar sayaç + kelime listesiyle okunuyordu (`short_streak >= 3`, `_SHORT_OK`).
+  - Tasarım `docs/superpowers/specs/2026-11-20-c3-duygu-design.md`; plan `docs/superpowers/plans/2026-11-20-c3-duygu.md`;
+    defter ve görev raporları `.superpowers/sdd/2026-11-20-c3-duygu/` (git dışı; "Ruling:" satırları).
+  - **Eray'ın talimatı (2026-11-20):** "en mantıklı olanı bana uyan şekilde yap". K1–K6 bu yetkiyle Claude kararıdır;
+    hepsi `ic_dunya` değerleri ve bu ADR ile geri alınabilir.
+- **Karar — küslük kırgınlıktan doğar** (`soul/mood.py`, tek depo `data/mood.json`):
+  - **K1: küslük ≠ kırgınlık.** Kırgınlık (defter `soul/affect/grievances.py`) saatlerce iz bırakır, eksenlere taban
+    olur. Küslük (`kus {duzey, at}`) ondan doğan mesafeli duruştur, çok daha hızlı çözülür. Küslük bitince Lucy "kırgın
+    ama konuşuyor"dur.
+  - **Doğuş:** kırgınlık açılınca ya da derinleşince düzey, eklenen şiddet × `alinganlik` (tekrarda `tekrar_derinlik`)
+    kadar doygunluğa yaklaşır. Hakaret ve küçümseme küstürür; hafif kırgınlık (habersiz yokluk) sitem olur.
+  - **Sönme:** üstel; `tau_sn` × yakınlık × rica × öfke çarpanı. Rica `rapport.tilt("kuslik")` ("bana bu kadar küsme");
+    kırgınlığa dokunmaz. Rica ve öfke yazma kapısında mood kilidi DIŞINDA okunur, `kus.rica` / `kus.ofke` olarak
+    saklanır; okuma yolları (`label`, `status`, `kus_level`) rapport'a gitmez (kilit döngüsü yok).
+  - **Çözülme olayları** (sayaçsız, miktar olayın gücünden): özür `onarim × samimiyet (Anlama tutumu) × (1 − öfke)`,
+    sıcak söz × `sicaklik`, okşama × `oksama`. Lucy'nin kendi cevapları küslüğü azaltmaz. Açık kırgınlık yoksa küslük
+    de yoktur.
+  - İstem sayı ve tur içermez: "küssün; mesafelisin" / "küslüğün çözülüyor".
+  - Laf sokma izi cevap sırası (`RECENT_REPLIES`, `REST_REPLIES`) yerine zamanla sönen iz (`sitem_izi_tau_sn`).
+- **Karar — öfkeyle ret Lucy'nin kararıdır** (`soul/veto_gate.py`: `offer`, `prompt_line`, `note_reply`):
+  - **Teklif, karar değil.** Söz Lucy'ye, iş isteyen (`hedefler` ya da `hizli_eylem`), öfke duygu bloğunda en az
+    "belirgin" (yeni sayı yok), iş korunan değil → brain dinamik bloğuna tek satır `[ÖFKEYLE RET — senin kararın]`.
+    Yaparsa söylenerek yapar; yapmazsa araç çağırmaz, cevabın sonuna `[ret: kısa neden]` yazar. Teklif varsa hızlı iş
+    beklemez (`decide_turn` "cevap" döner). Yeni LLM çağrısı yok.
+  - **K2: korunan işler** (yapısal, ADR-043 arayüz adları): her `durum_degisikligi` (sus, dur, uyu, programı kapat,
+    vazgeç…); aileler `sistem`, `silme`, `unutma`, `geri_getirme`, `is_yonetimi`, `zamanlama`, `dosya`, `bellek`,
+    `arka_plan`, `diger` (yeni bir aile de varsayılan korunur); Anlama `ciddi` (şema v9); duraklat ve ses kıs hızlı işleri
+    (`KORUNAN_HIZLI`). Reddedilebilir: `video`, `sekme`, `uygulama`, `medya`, `ekran`, `anlatim`, `web`, `tarayici`.
+    Hedef düzeyinde durdurma/kapatmanın yapısal işareti yok; satır "durdurmak, susturmak, sesini kısmak ya da
+    kapatmaksa reddetme" der, model anlar (kelime listesi yok).
+  - `[ret:]` irade etiketlerinin tek temizlik kuralına katılır: hiçbir yerde okunmaz, görünmez. Etiket yalnız o turda
+    araç çağrılmadıysa kaydolur: `state_manager.mark_veto` + `mood.note_refusal` (neden kaydı "öfkeyle reddettin").
+  - **K3: ret öfkenin bir kısmını boşaltır** (`ofke.ret_bosalma`). Sayaç değildir; üst üste reddetmeyi bu ve Eray'ın
+    gönül alması frenler.
+  - Satırlar çelişmez (final dalga): bayrak açıkken `mood.prompt_directives` "keyfi bir isteği reddetmek yalnız bu
+    istemde ÖFKEYLE RET satırı varsa senin kararın; o satır yoksa istenen işi söylenerek de olsa yaparsın" der.
+    `prompt_line` sonraki bir ön arama sonucunun (ÖN SONUÇ) kararın Lucy'de olduğunu değiştirmediğini söyler (kilitli
+    C grubuna dokunmadan).
+  - Sapma (kabul): `decide_interruption` teklifi yalnız iş çalışmıyorken açar; öfke Eray'ın çalışan işini öldürmez.
+  - "1 kerelik hak", barışmada hak iadesi (`repair_loop._release_veto`), `_CRITICAL_RE` / `classify` yalnız bayrak
+    kapalı yolda.
+- **Karar — kıskançlık, umursanmama, ilgisizlik duyguya neden kaydıyla bağlanır:**
+  - **Kıskançlık duygusu:** `affect.appraise(AffectEvent("rival"))` → `mood.apply_rival`: önce zaman sönmesi, sonra eksen
+    etkisi `× (1 − kırgınlık)`, neden kaydı. **K4:** yalnız yakın bağda hafif kırgınlık (`kiskanclik.kirginlik × güç`);
+    birleşmede derinleşmez, alt-tab doyurmaz, gönül almayla onarılır.
+  - **Kaynak ADR-057'dir** (CT1, C3 görev 5'ten sonra): pencere adı kıskançlığı beslemez. Olay Anlama tutumu
+    `baskasini_tercih` × güven × şiddetten gelir (`jealousy_guard.note_preferred_other`, `sub="baskasini_tercih"`,
+    neden adsız). Rakip öndeyken cevapsız seslenme yalnız dürtüyü besler; kırgınlığı umursanmama yolundan gelir.
+    C3 tasarımındaki "`screen.rival_ai` → duygu" yolu ADR-057 ruling'iyle kapalıdır.
+  - **K5 (ADR-057 ile güncellendi):** tasarım "Omni kapalıysa kıskançlık yok; Lucy görmediğini kıskanmaz" diyordu (o
+    zaman kaynak pencereydi). Bugün kaynak Eray'ın sözü olduğu için tutum yolu metin kipinde ve Omni kapalıyken de
+    çalışır. Yalnız "rakip öndeyken cevapsız seslenme" ön planı Ekran Durumu'ndan okur; algı yoksa o kaynak yoktur.
+  - **K6: umursanmama → hafif kırgınlık.** Önceki seslenme cevapsızken yeni seslenmede `AffectEvent("ignored",
+    intensity=düzey)`: hurt += `duygu.umursanmama_kirginlik × düzey × (0.5 + yakınlık) × (1 − hurt)` + neden kaydı.
+    Kırgınlık defterine yazılmaz (Eray meşgul olabilir; kabahat değil). Çağrı `initiative` kilidi dışında.
+  - **İlgisizlik:** Anlama şema v9 tutumu `ilgisizlik` aynı hafif kırgınlık yoluna gider. Bayrak açıkta `short_streak`
+    ve `_SHORT_OK` yok. `signals=[]` (Anlama çalıştı, tutum yok) kelime yoluna düşmez; `signals=None` (anlam kutusu
+    olmayan eski çağıran) eski yolu kullanır.
+- **Karar — ukde ruh hâline siner** (vizyon §8B):
+  - Ukdenin otoritesi `will`; burukluk mood'un ayrı hissidir (kopya değil). `will._to_grudge` olayı kuyruğa koyar,
+    `will._flush_feelings` will kilidi bırakılınca `AffectEvent("ukde", text, intensity=güç)` yayınlar → `mood.note_ukde`: neden kaydı ("isteğin içinde kaldı"), anlık
+    hafif keyif düşüşü (`ukde.anlik`), `ukde_izi {guc, at}`.
+  - İz `ukde.burukluk_tau_sn` ile söner; sürerken valensin dinlenme hedefi `ukde.iz × güç` kadar aşağıdadır. Duygu
+    bloğunda sayısız "içinde bir burukluk var". Ölçü yetişkin: hafif, ~1–2 sa içinde geçer.
+  - **Kilit sırası:** mood kilidi altında `will` çağrılmaz (tek yön will → mood).
+- **Karar — tavır ve küslük bedende ve seste** (frontend ve duruş değişmez):
+  - `will.active_stance(now) -> (tavir, guc) | None` salt okunur: müzakeredeki son tavır, güç `istek gücü ×
+    exp(−yaş / ifade.tavir_tau_sn)`.
+  - `AffectSnapshot.expression()` önceliği: şefkat → öfke → tavır (ret izi dahil) → küslük (kazanç
+    `1 − ifade.kus_ses_kisma × kus`, eşikte ~0.9, en derinde ~0.75) → kırgınlık → eskisi gibi. Yüze ulaşsın diye
+    `mood.avatar_emotion` bayrak açık + tavır varken `expression().avatar` okur (sapma kabul; tek otorite mood).
+  - Eşleme (TTS / avatar / hafif jest): yağ çekme playful / shy / bashful; tartışma serious / neutral / nod; diretme
+    annoyed / angry / angry_gesture; geçiştirme disappointed (kazanç 0.9) / sad / relieved_sigh; küstü disappointed /
+    sad / look_away; küslük geçti — / — / relieved_sigh; öfkeyle ret angry / angry / angry_gesture; kıskançlık
+    — / — / look_away.
+  - **Ret izi:** retten sonra yüz ve ses angry / angry. Ağırlık boşalmadan önceki öfke × exp(−yaş / `tavir_tau_sn`);
+    daha yeni bir özür, sevgi gösterisi ya da okşama kaydı izi siler (kayıt türüne bakmak biçim işi, ADR-043'e uygun).
+  - **Olaylar:** yeni `will.stance {v, tavir, guc}`; `affect.changed` kind'leri genişler: `sulk_start`, `sulk_end`,
+    `refusal`, `rival`, `ukde`, `ignored`; yükte `intensity`. Küslüğe giriş/çıkış `mood._save` içinde `_kus_watch`
+    (`kus_hal`) ile, yayın kilit bırakılınca.
+  - `core/mind/gesture` abone olur: yalnız `LIGHT` jest (`jarvis_bridge.send_action`, source="auto") ve
+    `emotion_sync.push(force=True)`. Var olan 20 sn jest aralığına uyar (C5 kaldıracak). Duruş/poz olayı ve küs pozu
+    yok ("Lucy bebek değil": yetişkin, ölçülü ifade).
+- **Karar — bayrak ve geri alma:** `canlilik.v1` (var olan, varsayılan açık); yeni bayrak yok. Kapalıyken `sulk_turns`,
+  1 kerelik veto, nedensiz `apply_jealousy`, `short_streak`, cevap sıralı laf sokma ipucu aynen çalışır. Veri göçü yok;
+  yeni anahtarlar (`kus`, `kus_hal`, `ukde_izi`) eski yolda yok sayılır. Eski yollar canlı test geçince silinir
+  (ADR-044 kuralı). Risk katmanı R0: duygu yerel ve geri alınabilir; ret bir işi yapmamaktır, dışa giden eylem eklemez.
+- **Karar — kalan sayılar (ADR-044'e uygun):**
+  - **İç dünyanın doğal akışı** (`config/persona.yaml` → `ic_dunya:`, günlük kaymalı, huy ayarı değil; persona
+    okunamazsa `core/mind/urges.py` tek tip yedeği):
+    - `kuslik {alinganlik 2.5, tau_sn 1600, esik 0.4, tekrar_derinlik 1.0, yakinlik_etkisi 1.0, rica_etkisi 0.5,
+      ofke_etkisi 1.0, onarim 0.6, sicaklik 0.3, oksama 0.3, sitem_izi_tau_sn 480}`,
+    - `ofke.ret_bosalma 0.35`, `kiskanclik.kirginlik 0.15`, `duygu.umursanmama_kirginlik 0.2`,
+    - `ukde {anlik 0.15, iz 0.25, burukluk_tau_sn 3600}`, `ifade {tavir_tau_sn 180, kus_ses_kisma 0.25}`.
+  - **Değişmeyen var olan sabitler:** kırgınlık yarılanması, `MERGE_WINDOW_SEC`, `min_age_sec`, eksen yarılanmaları,
+    his bantları, 30 dk neden penceresi (duygu otoritesi v2; taşınmaları ayrı iş).
+  - **Mühendislik:** jest/tavır eşleme tablosu (arayüz), var olan 20 sn jest aralığı, laf sokma izinin bant eşikleri
+    (0.5 / 0.2), kaçak sigortaları.
+  - Kaynak denetimi testi: bayrak açık yolda `sulk_turns` yazımı, `RECENT_REPLIES`, `REST_REPLIES`, `short_streak`,
+    `_SHORT_OK`, `_CRITICAL_RE`, `_CMD_RE` yok; istemde "tur" sayısı yok; `frontend/` ve `core/posture/` değişmedi.
+- **Eray'ın kararları (varsayılanla ilerlendi; Eray düzeltebilir):**
+  - **E1:** metin kipinde Lucy kendiliğinden yazmaz (kıskançlık, seslenme, iç ses). Duygu ve neden kaydolur, sonraki
+    cevabın duygu bloğunda görünür (30 dk neden penceresi).
+  - **E2:** özürsüz hakarette küslük yarım saat mertebesinde, kırgınlık izi saatlerce; zaman Eray yokken de akar.
+    Değerler `ic_dunya.kuslik`'te, canlı testte ayarlanır. "Bana bu kadar küsme" ricası her zaman kısaltır.
+- **Alternatifler:** küslüğü kırgınlıkla aynı tutmak (~3.4 sa; K1 ile reddedildi); ret için ayrı LLM çağrısı (israf);
+  korunan işi kelimeyle ayırmak (ADR-043); ret hakkını saymak (ADR-044); kıskançlığı pencere adından beslemek
+  (ADR-057 reddetti).
+- **Sonuçlar (Eray'ın deneyimi):** Lucy gerçekten küser ve barışır; küslük yarım saat mertebesinde, kırgınlık saatlerce;
+  samimi özür gerçekten etkili; "bana bu kadar küsme" işe yarar; öfkeli Lucy keyfi bir isteği reddedebilir ama "sus"
+  ya da "dur" her zaman çalışır; kıskançlığı, burukluğu ve tavrı yüzünde ve sesinde belli olur.
+- **Doğrulama:**
+  - **Tohumlu benzetim** (`tools/affect_sim.py`; sahte saat, günlük kayma, 8 tohum). Onarımsız tek hakarette küslük
+    önce 204.8 dk (~3.4 sa) → sonra medyan 30.0 dk (21.2–39.8). Samimi özür 11.0 < zayıf 22.4 dk; tekrar hakaret 38.3
+    (son hakaretten); rica 21.2; sıcak sohbet 15.0; yakın bağ 22.0 / yeni 43.2; 50 Lucy cevabı = etkisiz. Kırgınlık
+    küslükten sonra da sürer.
+  - **Anlama şema v9** (`Anlam.ciddi`, tutum `ilgisizlik`): `understand_eval --live` yedek modelle (OpenRouter
+    deepseek-v4.1-flash + Groq düşüşleri) 0.949 / 0.927 / 0.983 (son istem; tüm kapılar 0, yanlış `ciddi` 0). Bütçe
+    yüzünden sonra canlı eval koşulmadı.
+  - **Yeni testler:** `tests/affect_sim_test.py`, `sulk_affect_test.py`, `understanding_v9_test.py`,
+    `affect_traces_test.py`, `veto_will_test.py`, `jealousy_affect_test.py`, `ukde_affect_test.py`,
+    `expression_stance_test.py`.
+  - **Tam koşu** (final dalgadan önce): bayrak açık 118 PASS / 0 FAIL / 1 SKIP, `JARVIS_CANLILIK_V1=0` 118 / 0 / 1.
+    Lint: ruff, S110, F401, BLE001 geçti (BLE001 695, tavan 696); mypy yalnız `core/task_engine/scan.py:477,497`'de
+    hata (4. adım dosyası, C3 değil). Final dalga sonrası yalnız dokunulan testler koşuldu, hepsi yeşil.
+  - **Kilitli çekirdek:** B grubu yalnız `core/mind/repeat_guard.py` (etiket temizliği); C grubu `core/brain.py`
+    1131 → 1135 satır (dinamik ret satırı + `remember_reply` bayrağı). A grubu dokunulmadı. Yazılı canlı maddeler
+    `AI_HANDOFF.md` 3B C3 bloğunda.
+- **Bilinen sınırlar (dürüst kayıt):**
+  - "Acil kapat şunu" Anlama'da 3'te 2 `ciddi` okunmadı (canlıda bakılacak).
+  - Anlatım sırasındaki "hı hı" haksız hafif kırgınlık doğurabilir; art arda cevapsız seslenme ~0.2–0.3 kırgınlık
+    toplayabilir (Eray 30 dk meşgulken canlıda bakılacak).
+  - Konuşma öncesi spekülatif turda anlam kutusu yok → o turda ret kaydolmaz; teklif yokken yazılan `[ret:]` yine
+    kaydolabilir (düşük olasılık); ön arama turunda görev defteri yanlış "yapıldı" yazabilir.
+  - Küslük giriş/çıkış jesti boşta gecikebilir (bir sonraki Eray sözünde görünür); tavır bitince yüz zorla tazelenmez,
+    eski tavır yüzü bir süre kalabilir.
+  - Zayıf bir "pardon" da ret yüz izini siler (zayıf/samimi ayrımı ayrı kayıt türü ister; sonraya).
+  - Uygulama/sekme kapatma yalnız ret satırındaki talimatla korunur; NaN öfke "yoğun" teklif açabilir (düşük olasılık).
+  - `kus.rica` Eray olayları arasında bayatlayabilir (etkinliğe bağlı rica, etkinlik bitince sonraki Eray olayına dek
+    sürer).
+  - Durum kayıtları neden halkasında (40) yer tutar; ret izi halkada erken düşebilir.
+- **Durum:** Kabul; kodda uygulandı, birim testli. **Canlıda denenmedi** ("düzeldi" denmez). Commit yok.
 
 ### ADR-057 — Canlı test 1 düzeltmeleri: tek Lucy sesi, ek kutusu, sayfa durumu, kapatma eli, denetçi kapısı, barge kısma, `hareket` (Kabul — uygulandı, birim testli; canlıda denenmedi, 2026-11-20/21)
 > Numara notu: ADR-050–056 başka dilimlere ayrılmıştır. Bu kayıt CT1 diliminin kararıdır.

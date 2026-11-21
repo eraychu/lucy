@@ -368,7 +368,7 @@ def _think(reason: str, extra: str) -> str:
     ctx_extra = "\n".join(x for x in (
         _context(), extra, f"Az önce: {reason}" if reason else "",
         "Bu düşünce şimdilik içinde kalacak; söyleyip söylememeye sonra kendin karar vereceksin.",
-        _ISTEK_ISTEMI, _desire_context()) if x)
+        _istek_istemi(), _desire_context()) if x)
     tags: list[str] = []   # yapısal çıktı: modelin isteğe bağlı [istek: şiddet | ne istediği] etiketi (biçim)
     try:
         try:
@@ -398,10 +398,26 @@ def _think(reason: str, extra: str) -> str:
 
 _ISTEK_ISTEMI = ("İçinden somut bir istek geçiyorsa (Eray'la birlikte ya da kendin için yapmak istediğin bir şey), "
                  "düşüncenin sonuna [istek: ne kadar istediğin 0-1 | ne istediğin] etiketini ekle; yoksa ekleme.")
+# Adım 4 S4.3 (yalnız `ozerklik.enabled` açıkken; kapalıyken istem birebir eski): isteğin isteğe bağlı iş tarifi
+# (`will.is_tanimi`). Salt bakmak/okumak iş değildir. Etiket kısa kalır (beyin köşeli etiketi 200 karaktere dek yakalar).
+_IS_ISTEMI = ("Bilgisayarda kalıcı iz bırakacak bir iş istiyorsan (dosya yazmak, kod yazıp denemek, bir şey kurmak gibi) "
+              "tarif et: etikete üçüncü alan ekle — [istek: 0-1 | ne istediğin | iş: bilgisayarda ne yapacağın, tek kısa "
+              "cümle]. Salt bakmak ya da okumak iş değildir; o zaman üçüncü alanı yazma.")
+
+
+def _istek_istemi() -> str:
+    try:
+        from core.mind import autonomy
+
+        on = autonomy.enabled()
+    except (ImportError, KeyError, ValueError):
+        on = False
+    return f"{_ISTEK_ISTEMI} {_IS_ISTEMI}" if on else _ISTEK_ISTEMI
 _INTENT_HINT = {
     "inner_monologue": "",
-    "callout": ("Şu an canın sıkıldı ve Eray'a doğrudan seslenmek istiyorsun. Onun o an yaptığı şeye "
-                "uygun, kısa ve doğal bir laf at (soru, takılma ya da öneri); onu bölmeyecek bir tonda."),
+    # Final dalga: ipucu dürtünün nedenini UYDURMAZ (seslenme sıkılmadan da, özlemden de, meraktan da doğar).
+    "callout": ("Şu an içinden Eray'a doğrudan seslenmek geliyor. Onun o an yaptığı şeye uygun, kısa ve doğal bir "
+                "şey söyle (soru, takılma ya da öneri); onu bölmeyecek bir tonda."),
 }
 
 

@@ -27,6 +27,7 @@ import config.settings  # noqa: E402,F401 — .env'i override=True ile yükler; 
 os.environ["JARVIS_LOG_DIR"] = os.environ.get("JARVIS_LOG_DIR") or tempfile.mkdtemp(prefix="jarvis_test_logs_")
 _TMP = tempfile.mkdtemp(prefix="jarvis_test_tool_effects_")
 os.environ["JARVIS_TOOL_EFFECTS_FILE"] = str(Path(_TMP) / "tool_effects.json")
+os.environ["JARVIS_MOVED_PATHS_FILE"] = str(Path(_TMP) / "moved_paths.json")   # final wave C1: never the real data/ file
 
 RESULTS: list[str] = []
 FAILS: list[str] = []
@@ -197,6 +198,13 @@ def test_judge_once_and_cache():
     check("şema değişince de yeniden sınıflanır", r5 == "silme" and len(j_new.calls) == 2, f"{r5} {j_new.calls}")
     check("yargıca ad, tarif, şema verilir", j.calls and j.calls[0] == ("mcp__not__ekle", "Not ekler", schema),
           str(j.calls[:1]))
+    # Final wave I2: a class decided from the NAME only (no description, empty schema) is never cached nor read back.
+    j_ad = FakeJudge("okuma")
+    for _ in range(2):
+        effects.classify_unknown("mcp__x__adsiz", "", {"type": "object", "properties": {}}, None, j_ad)
+    data = json.loads(store.read_text(encoding="utf-8")) if store.exists() else {}
+    check("I2: name-only classification is not cached (judge asked each time, nothing written)",
+          len(j_ad.calls) == 2 and "mcp__x__adsiz" not in json.dumps(data), f"{j_ad.calls} {str(data)[:200]}")
 
 
 def test_no_judge_and_bad_answers():

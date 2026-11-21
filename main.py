@@ -40,6 +40,8 @@ def main():
     narration.clear_leftovers()   # anlatım oturum ömürlü: önceki oturumdan kalan 42 sn'lik iş sürmesin (Dilim 0)
     from core import understanding
     understanding.bind(jarvis)    # Anlama çekirdeği bu oturumun konuşmasını bağlam olarak görsün (ADR-043)
+    from core.presence import absence
+    absence.activate()   # S4.4: yeniden başlatmadan sonra da söylenen önemli işaretlensin (test süreçleri kapalı kalır)
     from core import lifecycle, modules
     modules.load_builtin()  # olay abonelikleri (iç ses, izleme, etkileşim tepkisi)
     # Pencere kapanınca (daemon thread öldürülmeden önce) aynı temizlik çalışsın.

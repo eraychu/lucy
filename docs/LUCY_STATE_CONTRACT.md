@@ -138,11 +138,31 @@ Kırgınlık kalanı eksenlere TABAN olur (`hurt`/`anger` altına inemez). Yazma
 `mood.apply_touch` (yalnız `perception/touch_gate` kabul ettiyse), `mood.apply_absence`, `soul.affect.appraise`.
 Tek okuma: `soul.affect.snapshot()` / `prompt_block()` / `expression()`.
 
+**C3 Duygu (2026-11-21, ADR-050; yalnız `canlilik.v1` açık; birim testli, canlıda denenmedi)** — aynı dosyaya eklenen
+alanlar (göç yok; eski yol yok sayar):
+
+```json
+{
+  "kus": {"duzey": 0.0, "at": 0.0, "ofke": 0.0, "rica": 0.0, "kustu": false},
+  "kus_hal": false,
+  "ukde_izi": {"guc": 0.0, "at": 0.0}
+}
+```
+
+- `kus` küslüktür, kırgınlık değil: kırgınlık açılınca/derinleşince doğar, üstel söner (`ic_dunya.kuslik`); açık
+  kırgınlık yoksa 0. `ofke` ve `rica` son Eray olayında kilit dışında okunup saklanan hız girdileridir (okuma yolları
+  rapport'a gitmez). `label() == "sulk"` ⇔ sönmüş düzey ≥ `kuslik.esik`. Bayrak açık yol `sulk_turns`'a yazmaz, okumaz.
+- `kus_hal` son kaydedilen hâlin küs olup olmadığı (`_kus_watch`): değişince `sulk_start` / `sulk_end` kaydı.
+- `ukde_izi` burukluktur (ukdenin kendisi `data/will.json`'da): `ukde.burukluk_tau_sn` ile söner.
+- Yeni yazma kapıları: `mood.apply_rival`, `mood.apply_ignored`, `mood.note_refusal`, `mood.note_ukde` (hepsi
+  `soul.affect.appraise` ya da `veto_gate.note_reply` üzerinden). Mood kilidi altında `will` çağrılmaz.
+
 ### 6.1a Olaylar (EventBus, sürümlü sözleşme v1)
 
 | Konu | Yük |
 |---|---|
-| `affect.changed` | `{v: 1, kind, cause, effect}` — her değerlendirmede (dokunma, söz, yokluk) |
+| `affect.changed` | `{v: 1, kind, cause, effect, intensity}` — her değerlendirmede (dokunma, söz, yokluk). C3 (ADR-050) kind'leri: `sulk_start`, `sulk_end`, `refusal`, `rival`, `ukde`, `ignored`; mood kilidi dışında yayınlanır; abone `core/mind/gesture` |
+| `will.stance` | `{v: 1, tavir, guc}` — müzakerede seçilen tavır (C3, ADR-050); `core/mind/will` kilit dışında yayınlar; abone `core/mind/gesture` |
 | `presence.changed` | `{old, new, view: {v: 1, state, for_sec, away_minutes_so_far, returned, return_ago_sec, last_away_minutes}}` |
 
 ### 6.2 WebSocket mesajları (yeni)
@@ -176,6 +196,21 @@ korunur).
   `[RUH HALİ]` direktifiyle uygular).
 - `tone_mode()` yan etkisizdir (hızlı yol cevaplarını biçimlendirmek için).
 - Veto hakkı tam barışmada (`repair_loop` aşama `peace`) iade edilir.
+*(Yukarısı `canlilik.v1` KAPALI yoldur.)*
+
+**`canlilik.v1` açık (C3, ADR-050; birim testli, canlıda denenmedi):** ret Lucy'nin kararıdır, hak sayılmaz.
+- `veto_gate.offer(anlam)` yalnız teklif eder: söz Lucy'ye, iş isteyen (`hedefler` / `hizli_eylem`), öfke duygu
+  bloğunda en az "belirgin", iş korunan değil. Teklif varsa brain dinamik bloğuna `veto_gate.prompt_line` girer; hızlı iş
+  beklemez (`decide_turn` "cevap"). Bir iş çalışırken araya giren istekte teklif oluşmaz (`decide_interruption`).
+- **Korunan işler** (yapısal; hiç reddedilmez): her `durum_degisikligi`; aileler `sistem`, `silme`, `unutma`,
+  `geri_getirme`, `is_yonetimi`, `zamanlama`, `dosya`, `bellek`, `arka_plan`, `diger`; Anlama `ciddi`; hızlı iş
+  `medya_oynat_duraklat`, `ses_kis`. Reddedilebilir: `video`, `sekme`, `uygulama`, `medya`, `ekran`, `anlatim`, `web`,
+  `tarayici`.
+- Lucy reddederse araç çağırmaz ve cevabın sonuna `[ret: kısa neden]` yazar (her çıkışta temizlenir). `note_reply`
+  yalnız araçsız turda kaydeder: `state_manager.mark_veto` (`veto.used` yalnız yazılır, hak olarak okunmaz) +
+  `mood.note_refusal` (neden kaydı, öfke × (1 − `ic_dunya.ofke.ret_bosalma`)).
+- Teklif yokken `mood.prompt_directives` istenen işin söylenerek de olsa yapılacağını söyler.
+- `classify`, `_CRITICAL_RE`, `_CMD_RE`, `is_furious` eşiği ve hak iadesi bu yolda kullanılmaz.
 
 ### 6.4 Onarım aşamaları
 
@@ -219,6 +254,13 @@ değil **ilişkiden** doğar.
   boş (pencere tek başına söz isteği doğurmaz).
 - Miktarlar `config/persona.yaml` `ic_dunya.besleme.baskasini_tercih` (0.27), `yok_sayilma_rakip` (0.3); `rakip_ai`
   kaldırıldı. Tek söz ömür boyu ateşleme olasılığı ≈ 0.34 (tohumlu ölçüm). Bayrak kapalı yol aynen.
+
+**C3 duygusu (ADR-050, 2026-11-21; birim testli, canlıda denenmedi):** `AffectEvent("rival")` → `mood.apply_rival`: önce
+zaman sönmesi, sonra eksen etkisi `× (1 − hurt)`, neden kaydı; yalnız yakın / özel bağda hafif kırgınlık
+(`ic_dunya.kiskanclik.kirginlik × güç`, birleşmede derinleşmez, gönül almayla onarılır). `screen.rival_ai`'nin tek abonesi
+`soul/jealousy_guard._on_rival_ai`'dir (`initiative` aboneliği kalktı; bağlam kaydı). Tutum yolu metin kipinde ve Omni
+kapalıyken de çalışır; metin kipinde kendiliğinden söz yoktur (E1), duygu sonraki cevapta görünür. Cevapsız seslenmenin
+kırgınlığı `AffectEvent("ignored")` → `mood.apply_ignored` (`duygu.umursanmama_kirginlik`; kırgınlık defterine yazılmaz).
 
 ### 6.6 Ledge takip sözleşmesi (Faz 1, korunur)
 
@@ -419,4 +461,6 @@ isteme girmez (`soul/persona.identity`).
 - Bilinç bloğu: `will.prompt_line()` ("açık isteğin …, Eray reddetti: '…', duygun …") ve `private_voice.prompt_lines()`
   ("Söylemediğin düşüncelerin…", "Ukdelerin…" — ukdeler `will.grudges()`'dan okunur, kopya yok).
 - Bilinen boşluklar: ukde duyguya bağlı değil; `kritik` üreticisi yok (ayrılmış); 600 sn'den geç gelen cevap öneriye
-  bağlanmaz.
+  bağlanmaz. *(ADR-050 ile, 2026-11-21: ukde artık burukluk bırakır — `_to_grudge` kuyruğa koyar, `_flush_feelings`
+  kilit dışında `AffectEvent("ukde")` → `mood.note_ukde` (`ukde_izi`, §6.1). Tavır `active_stance(now)` ile salt okunur; seçilen tavır
+  `will.stance` olayıyla yayınlanır (§6.1a). Mood kilidi altında `will` çağrılmaz.)*

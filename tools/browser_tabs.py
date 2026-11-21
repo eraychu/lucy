@@ -243,8 +243,11 @@ def ac(url: str, nerede: str = "yeni", baslik: str = "") -> str:
     res, tab = _ac(url, nerede, baslik)
     if tab is None:   # açılmadı: bakılacak sayfa yok
         return res
-    # Bu çağrının açtığı sekme (paralel turda "son sekme" başkası olabilir).
-    return res + "\n" + page_check.line_for(tab.title, tab.url, onceki)
+    # Bu çağrının açtığı sekme (paralel turda "son sekme" başkası olabilir). Açılış mesajı (başlık sayfanındır) veri,
+    # SAYFA DURUMU yönergesi aracın kendi metni (Adım 4 Görev 8 düzeltme 1; düz str gibi davranır).
+    from core.redline.icerik import birlestir
+
+    return birlestir(res, "\n", page_check.line_for(tab.title, tab.url, onceki))
 
 
 def _ac(url: str, nerede: str = "yeni", baslik: str = "") -> tuple[str, Tab | None]:

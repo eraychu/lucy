@@ -9,7 +9,7 @@ katmanıdır:
 
 Yazma kapıları (hepsi mood çekirdeğine iner): `appraise(AffectEvent)`, `mood.on_user_message`,
 `mood.apply_touch`, `mood.apply_absence`, `mood.apply_ignored`, `mood.apply_rival` (C3 kıskançlık), `mood.note_refusal`
-(C3 öfkeyle ret). Her değişim `AFFECT_CHANGED` (v1) olarak yayınlanır; avatar,
+(C3 öfkeyle ret), `mood.note_ukde` (C3 ukde → burukluk). Her değişim `AFFECT_CHANGED` (v1) olarak yayınlanır; avatar,
 ses tonu, inisiyatif ve ileride Body Director ("tepki projesi") ile Agenda bunu dinler.
 Bayrak: `affect.v2` (kapalıyken prompt eski `mood.prompt_line` yolunu kullanır).
 """
@@ -22,7 +22,7 @@ CONTRACT_VERSION = 1
 
 @dataclass(frozen=True)
 class AffectEvent:
-    kind: str                 # touch | utterance | absence | ignored | rival
+    kind: str                 # touch | utterance | absence | ignored | rival | ukde
     sub: str = ""             # touch: headpat/poke/shake ; utterance: (boş) ; ignored: kaynak (seslenme) ;
     #                           rival: kaynak (baskasini_tercih; boş = eski "ekranda rakip" metni)
     region: str = ""
@@ -59,6 +59,10 @@ def appraise(event: AffectEvent) -> dict:
         # C3 K4 / CT1 B2: kıskançlık ilişkiden (soul/jealousy_guard; sub = kaynak "baskasini_tercih", text boş: pencere
         # adı kalıcı nedene girmez; intensity = yakınlık × şiddet × güven).
         return mood.apply_rival(event.intensity, event.text, kaynak=event.sub)
+    if event.kind == "ukde":
+        # C3: bir istek içinde kaldı (core/mind/will._to_grudge; will kendi kilidi DIŞINDA yayınlar) → burukluk.
+        # text = içinde kalan istek, intensity = ukdenin gücü.
+        return mood.note_ukde(event.text, event.intensity)
     raise ValueError(f"bilinmeyen duygu olayı: {event.kind}")
 
 
@@ -108,7 +112,7 @@ def publish_pending() -> int:
     for rec in recs:
         try:
             bus.publish(bus.AFFECT_CHANGED, v=CONTRACT_VERSION, kind=rec.get("kind"), cause=rec.get("cause"),
-                        effect=rec.get("effect"))
+                        effect=rec.get("effect"), intensity=float(rec.get("w") or 0.0))
         except (AttributeError, ValueError):
             return 0
     return len(recs)

@@ -47,12 +47,22 @@ SCREEN_STATE = "screen.state"
 # Ekranda başka bir YZ uygulamasının penceresi belirdi / görünmez oldu (perception/screen_state; kimlik süreçten,
 # başlıktan değil): {titles: yeni belirenler, gone: görünmez olanlar, all: görünen rakiplerin tamamı}
 SCREEN_RIVAL_AI = "screen.rival_ai"
+# Lucy müzakerede tavrını seçti (core/mind/will.choose_stance; will kilidi bırakıldıktan sonra; C3 §5):
+# {v, tavir: yag_cekme|tartisma|diretme|gecistirme, guc}
+WILL_STANCE = "will.stance"
+# Eray döndü, yokluk günlüğü tartıldı (core/presence/absence.on_return; Adım 4 S4.4; sözleşme v1):
+# {v, donus, anlat: [kayıt id], kayit: [kayıt id], kaynak: model|yedek}
+DONUS_RAPORU = "donus.raporu"
+# Lucy'nin kendi işi (core/mind/autonomy; Adım 4 S4.3; sözleşme v1):
+# {v, durum: basladi|bitti|beklemede|suruyor, gorev, is_id, will_id, hedef, sonuc, varlik}
+OZERK_IS = "ozerk.is"
 
 TOPICS = frozenset({USER_ACTIVITY, CHAT_ACTIVE, LUCY_SPOKE, SCREEN_CHANGED,
                     SCENE_OBSERVED, HEARTBEAT_TICK, AUTONOMOUS_IMPULSE, USER_GAZE,
                     AUDIO_SPIKE, BOND_CHANGED, RECONCILIATION, AFFECTION_PULSE,
                     POSTURE_CHANGED, PHYSICAL_CONTACT, ACTIVITY_CHANGED,
-                    PRESENCE_CHANGED, AFFECT_CHANGED, SCREEN_STATE, SCREEN_RIVAL_AI})
+                    PRESENCE_CHANGED, AFFECT_CHANGED, SCREEN_STATE, SCREEN_RIVAL_AI, WILL_STANCE,
+                    DONUS_RAPORU, OZERK_IS})
 
 
 @dataclass

@@ -215,5 +215,9 @@ def search_web_live(query: str, max_results: int = 4) -> str:
     text = "\n\n".join(output_lines)
     stale = bool(results) and _note_sources([str(item.get("href", "")).strip() for item in results])
     if stale and not fx_data:   # canlı kur satırı her seferinde yenidir → önek yok
-        return NO_NEW_INFO + text   # sınıflandırma `ok` kalır (bilgi verilir; yalnız yenilik yok kanıtı)
+        # sınıflandırma `ok` kalır (bilgi verilir; yalnız yenilik yok kanıtı). Adım 4 Görev 8: önek aracın kendi
+        # yönergesi → veri sınırının dışında ve sonucun başında (düz str gibi davranır).
+        from core.redline.icerik import birlestir, rehber
+
+        return birlestir(rehber(NO_NEW_INFO), text)
     return text

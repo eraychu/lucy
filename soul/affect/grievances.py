@@ -196,7 +196,10 @@ def voice_hint(g: dict, reply_count: int = 0, *, now: float | None = None) -> st
     if now is not None:
         if not g.get("last_mention"):
             return "henüz söylemedin; doğal düşerse söyleyebilirsin"
-        iz = mention_trace(g, now)
+        tau = _sitem_tau()
+        if tau is None:   # iz okunamıyor: tekrar eden iğneye değil, güvenli "ton yeter" bandına düş
+            return "yakında söyledin; laf sokma, ton yeter"
+        iz = mention_trace(g, now, tau)
         if iz >= _IZ_TAZE:
             return "bunu az önce söyledin; şimdilik TEKRAR ETME, yalnız tonuna yansısın"
         if iz >= _IZ_YAKIN:

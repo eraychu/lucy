@@ -35,12 +35,6 @@ UNTRUSTED_SOURCE_TOOLS = {
     "see", "see_screen", "read_text", "screenshot", "watch_context",
     "page_state",   # CT1 B3: sayfanın görüntüsünden okunan metin dış içeriktir (see_screen gibi)
 }
-RISKY_AFTER_UNTRUSTED = {"write_file", "edit_file", "schedule_job", "start_background_task"}
-
-# Çalıştırılabilir/otomatik başlayan dosyalara yazmak her zaman onay ister.
-EXECUTABLE_EXTS = (".ps1", ".psm1", ".py", ".pyw", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".hta",
-                   ".lnk", ".reg", ".scr", ".com", ".url")
-AUTOSTART_PATH_PARTS = (r"\startup", "start menu", r"\appdata\roaming\microsoft\windows")
 
 
 # Sohbet (araçsız) modundayken bile, bekleyen iş/hatırlatma varken yönetilebilen güvenli araç alt kümesi.
@@ -79,6 +73,23 @@ ROUTINE_GUI_TOOLS = {
     "focus", "move", "scroll", "click", "tap", "drag", "type", "press", "click_ui_element", "type_into_ui_element", "smooth_drag",
 }
 
+# Ajan döngüsü sınırları
+MAX_AGENT_ROUNDS = 36
+MAX_TOOL_CALLS = 55
+MAX_TOOL_RESULT_CHARS = 14000
+
+
+# ================================================================ eski yol (kirmizi_cizgi.v1 kapalı) — canlı test 2 sonrası silinecek
+# Adım 4 Görev 7: aşağıdakiler YALNIZ bayrak kapalıyken okunur (`brain_exec._needs_approval` eski kapısı, `brain.py`
+# iki dalga, `mind/approval` eski betim/gerekçe). Bayrak açıkken onay kararı `core.redline.red_line`'dandır.
+RISKY_AFTER_UNTRUSTED = {"write_file", "edit_file", "schedule_job", "start_background_task"}
+
+# Çalıştırılabilir/otomatik başlayan dosyalara yazmak her zaman onay ister. Görev 7 (CT1 (b), bilinçli ekleme):
+# .bat/.cmd/.exe/.msi de çalıştırılabilir (yeni yolda bu yapısal olgudur: `core/redline` paths/shell).
+EXECUTABLE_EXTS = (".ps1", ".psm1", ".py", ".pyw", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".hta",
+                   ".lnk", ".reg", ".scr", ".com", ".url", ".bat", ".cmd", ".exe", ".msi")
+AUTOSTART_PATH_PARTS = (r"\startup", "start menu", r"\appdata\roaming\microsoft\windows")
+
 CRITICAL_POWERSHELL_PATTERNS = (
     "remove-item", "rm ", "rm -", "del ", "erase ", "rmdir", "rd ",
     "format-volume", "clear-disk", "stop-computer", "restart-computer",
@@ -104,8 +115,3 @@ CRITICAL_CLICK_WORDS = (
     "ödeme", "odeme", "satın al", "satin al", "siparişi onayla",
     "gönder", "send mail", "hesabı sil",
 )
-
-# Ajan döngüsü sınırları
-MAX_AGENT_ROUNDS = 36
-MAX_TOOL_CALLS = 55
-MAX_TOOL_RESULT_CHARS = 14000

@@ -223,8 +223,9 @@ def understand(text: str, source: str = "voice", pending: list | None = None, co
 VERIFY_SYSTEM = (
     "Sen Lucy'nin onay denetçisisin. Lucy, Eray'a bir işi yapmak için izin sordu; Eray cevap verdi. Tek sorun şu: Eray'ın "
     "bu sözü, tam bu işin ŞİMDİ yapılmasına açık bir izin mi? Durdurma, bekletme, ret, soru, koşul, değişiklik isteği, "
-    "kararsızlık ya da konuyla ilgisiz söz izin DEĞİLDİR. Yalnız şu JSON'u yaz: {\"izin\": true ya da false, "
-    "\"neden\": \"kısa gerekçe\"}."
+    "kararsızlık ya da konuyla ilgisiz söz izin DEĞİLDİR. `lucy_nin_sozu` Lucy'nin kendi sorusunun metnidir: yalnız "
+    "BAĞLAMDIR (Lucy'nin sorusu), onay değildir — izin yalnız `eray_in_sozu`ndan okunur. Yalnız şu JSON'u yaz: "
+    "{\"izin\": true ya da false, \"neden\": \"kısa gerekçe\"}."
 )
 
 

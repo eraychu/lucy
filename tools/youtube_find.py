@@ -112,10 +112,7 @@ def find(sorgu: str, kanal: str = "", siralama: str = "yeni", adet: int = 8, ayr
     for d, extra in zip(items, details):
         if extra:
             d.update({k: v for k, v in extra[0].items() if k in ("upload_date", "live_status", "was_live")})
-    lines = [f"YOUTUBE ADAYLARI (bugün {today}; arama: '{q}', sıralama: {siralama}). Seçimi sen yap: Eray'ın isteğine "
-             "(kanal kendisi mi, tür — oynanış/fragman/tepki —, güncellik) uyanı seç; hiçbiri uymuyorsa bunu söyle ya da "
-             "farklı arama yap. Açmak için browser_tab(eylem='ac', url=..., baslik=<başlık>, nerede='ayni' — Eray "
-             "önceki videonun yerine istiyorsa — ya da 'yeni')."]
+    lines: list[str] = []
     with _LOCK:
         for i, d in enumerate(items, 1):
             title = str(d.get("title") or "").strip()
@@ -124,4 +121,14 @@ def find(sorgu: str, kanal: str = "", siralama: str = "yeni", adet: int = 8, ayr
             lines.append(f"{i}. «{title}» | kanal: {str(d.get('channel') or d.get('uploader') or '?').strip()} | "
                          f"{_dur(d.get('duration'))} | {_views(d.get('view_count'))} | "
                          f"{_date(d.get('upload_date'), today)}{vod} | https://www.youtube.com/watch?v={d['id']}")
-    return "\n".join(lines)
+    # Adım 4 Görev 8: başlığın yönergesi aracın kendi metni (veri sınırının dışında; KURAL: rehber sabit dizedir);
+    # arama metni / tarih / sıralama değerdir → veri; adaylar üçüncü kişinin (başlık/kanal adı) → veri. `Parcali` düz
+    # str gibi davranır; metin aynen eskisi.
+    from core.redline.icerik import birlestir, rehber, veri
+
+    return birlestir(
+        rehber("YOUTUBE ADAYLARI (bugün "), veri(f"{today}; arama: '{q}', sıralama: {siralama}"),
+        rehber("). Seçimi sen yap: Eray'ın isteğine (kanal kendisi mi, tür — oynanış/fragman/tepki —, güncellik) uyanı "
+               "seç; hiçbiri uymuyorsa bunu söyle ya da farklı arama yap. Açmak için browser_tab(eylem='ac', url=..., "
+               "baslik=<başlık>, nerede='ayni' — Eray önceki videonun yerine istiyorsa — ya da 'yeni').\n"),
+        veri("\n".join(lines)))

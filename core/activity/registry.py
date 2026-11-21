@@ -69,6 +69,9 @@ BUILTIN = (
              implemented=True),
     KindSpec("working", "Bir görev üzerinde çalışıyorum.", layer="background", evidence_ttl=10.0,
              description="arka plan görevi gerçekten çalışıyor (core/tasks.py)", implemented=True),
+    # Adım 4 Görev 10 (S4.3): Lucy'nin kendi işi; kanıt = görev motorunun görev kaydı (aşaması etkin, iş parçacığı canlı).
+    KindSpec("own_work", "Kendi isteğimle bilgisayarda bir iş yapıyorum.", layer="background", evidence_ttl=10.0,
+             description="Lucy'nin kendi işi görev motorunda gerçekten sürüyor (core/mind/autonomy)", implemented=True),
     # Planlı türler (besleyici yok; Aşama 3/7 ile bağlanacak):
     KindSpec("reading", "Bir şey okuyorum.", priority=40, description="içerik okuma"),
     KindSpec("researching", "Bir konuyu araştırıyorum.", priority=45, description="tarayıcı/web araştırması"),

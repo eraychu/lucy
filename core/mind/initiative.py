@@ -1002,9 +1002,21 @@ def _triggers(ctx: Context) -> list[str]:
     return out
 
 
+def _autonomy_step() -> None:
+    """Adım 4 S4.3: Lucy'nin kendi bilgisayar işi (`core/mind/autonomy`; söz değildir, zemine tabi değildir). Bayrak
+    `ozerklik.enabled` kapalıyken çağrı hiçbir şey yapmaz (G-SEC)."""
+    try:
+        from core.mind import autonomy
+
+        autonomy.tick(time.time())
+    except (ImportError, KeyError, OSError, ValueError, TypeError, RuntimeError, AttributeError):
+        _swallowed()
+
+
 def tick() -> str:
     """Durumu yokla; yalnız tetik varsa ve uygunsa bir davranış seç. Seçilen davranışı döndürür."""
     ctx = sense()
+    _autonomy_step()
     live = canlilik_acik()
     activity_hint = f"Eray şu an: {ctx.activity}" + (f" ({ctx.title[:50]})" if ctx.title else "")
     trig = _triggers(ctx)

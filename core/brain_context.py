@@ -22,6 +22,28 @@ _TR_MONTHS = ("Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", 
               "Eylül", "Ekim", "Kasım", "Aralık")
 
 
+def _dis_veri_izi(kaynak: str, metin, kapsam: bool = False) -> bool:
+    """Adım 4 Görev 8: beyin istemine giren dış veri turun iz kaydına girer. Pencere/ekran BAŞLIKLARI (her turda var)
+    `kapsam=False`: türemeyi görür ama turu tek başına kirletmez (ct1-integration (a); kapsam denetimini her tura yaymak
+    özgürlük maliyeti). Üçüncü kişinin konuşması/metni (izlenen videonun sesi) gerçek içeriktir: `kapsam=True`
+    (düzeltme turu 1, karar 2). Yalnız `kirmizi_cizgi.v1` açıkken (eski yol aynı). Dönüş: yeni yol açık mı."""
+    try:
+        from core import config
+
+        if not config.get("kirmizi_cizgi.v1"):
+            return False
+        if not metin:
+            return True
+        from core.turn import provenance
+
+        if provenance.box() is not None:   # turun kutusu (kutu yoksa açılmaz)
+            provenance.note_content(kaynak, str(metin), kapsam=kapsam)
+        return True
+    except (ImportError, KeyError, ValueError):
+        _swallowed()
+        return False
+
+
 def _now_context():
     """Modelin saati/tarihi uydurmaması için her turda verilen gerçek yerel zaman."""
     n = _datetime.datetime.now()
@@ -166,8 +188,15 @@ class ContextMixin:
             if _video.is_listening():
                 _heard = _video._recent_transcript(120)
                 if _heard:
+                    # Görev 8 düzeltme 1 (karar 2): duyulan konuşma üçüncü kişinin içeriğidir (başlık değil) → turu
+                    # kirletir (kapsam=True) ve istemde veri sınırıyla durur (dinamik bölüm; statik önek değişmez).
+                    _ses = "\n".join(_heard[-6:])
+                    if _dis_veri_izi("video_sesi", _ses, kapsam=True):
+                        from core.redline import icerik
+
+                        _ses = icerik.sar("video_sesi", _ses)
                     dyn.append(
-                        "[BİRLİKTE İZLENEN VİDEONUN SESİ - az önce duyduklarından]\n" + "\n".join(_heard[-6:]) +
+                        "[BİRLİKTE İZLENEN VİDEONUN SESİ - az önce duyduklarından]\n" + _ses +
                         "\nEray'la birlikte video izliyorsun; bu satırlar videodan duyduğun konuşmadır. "
                         "Sorularını buna dayanarak yanıtla, duymadığın şeyi uydurma."
                     )
@@ -214,6 +243,7 @@ class ContextMixin:
         dyn.append(DIRECTIVE_INSTRUCTION)
         from perception import screen_state   # ADR-043 A4: ekranda şu an ne var — tek otorite, kırpılmaz
         _screen = screen_state.prompt_line()
+        _dis_veri_izi("ekran_durumu", _screen)
         if _screen:
             _screen = f"{_screen} {SCREEN_BACKGROUND_NOTE}"   # CT1 B2: ekran arka plandır
             dyn.append(_screen)

@@ -44,6 +44,7 @@ EXTRACT_DOM_JS = """
         const placeholder = el.getAttribute('placeholder') || '';
         const name = el.getAttribute('name') || '';
         const href = tag === 'a' ? (el.getAttribute('href') || '') : '';
+        const autocomplete = el.getAttribute('autocomplete') || '';
         let label = (el.innerText || el.value || aria || placeholder || name || '').replace(/\\s+/g, ' ').trim();
         if (label.length > 70) label = label.slice(0, 67) + '...';
 
@@ -54,7 +55,8 @@ EXTRACT_DOM_JS = """
             role,
             label,
             placeholder,
-            href: href.slice(0, 90)
+            href: href.slice(0, 90),
+            autocomplete: autocomplete.slice(0, 60)
         });
         idx++;
     }
@@ -64,16 +66,48 @@ EXTRACT_DOM_JS = """
     const viewH = Math.round(window.innerHeight || 900);
     const totalH = Math.max(viewH, Math.round((document.documentElement && document.documentElement.scrollHeight) || viewH));
     const pct = Math.min(100, Math.round(((scrollY + viewH) / totalH) * 100));
+    const frames = Array.from(document.querySelectorAll('iframe')).slice(0, 20).map(f => ({
+        src: (f.getAttribute('src') || '').slice(0, 160),
+        allow: (f.getAttribute('allow') || '').slice(0, 160)
+    }));
 
     return {
         title: document.title || '',
         url: window.location.href || '',
         items,
+        frames,
         text: bodyText.slice(0, 4800),
         scrollInfo: { scrollY, viewH, totalH, pct }
     };
 }
 """
+
+
+# Son DOM özeti (Adım 4 Görev 5: `core/redline/gui.py` tıklanacak öğenin türünü buradan okur — `[numara]` kimlikleri
+# modelin son gördüğü durumla aynıdır). Yalnız yapı: url, başlık, öğeler (etiket dahil), iframe kaynak/izinleri; sayfanın
+# gövde metni TUTULMAZ.
+_LAST_DOM: dict | None = None
+_LAST_DOM_LOCK = threading.Lock()
+
+
+def _remember_dom(data) -> None:
+    global _LAST_DOM
+    if not isinstance(data, dict):
+        return
+    snap = {"url": str(data.get("url") or ""), "title": str(data.get("title") or ""),
+            "items": [dict(i) for i in (data.get("items") or []) if isinstance(i, dict)],
+            "frames": [dict(f) for f in (data.get("frames") or []) if isinstance(f, dict)]}
+    with _LAST_DOM_LOCK:
+        _LAST_DOM = snap
+
+
+def last_dom() -> dict | None:
+    """Son `browser_state`/eylem çıktısının yapısal DOM özeti (kopya) ya da None (tarayıcı henüz okunmadı)."""
+    with _LAST_DOM_LOCK:
+        if _LAST_DOM is None:
+            return None
+        return {"url": _LAST_DOM["url"], "title": _LAST_DOM["title"],
+                "items": [dict(i) for i in _LAST_DOM["items"]], "frames": [dict(f) for f in _LAST_DOM["frames"]]}
 
 
 class _BrowserActor:
@@ -137,6 +171,7 @@ class _BrowserActor:
         except Exception:
             _swallowed()
         data = page.evaluate(EXTRACT_DOM_JS)
+        _remember_dom(data)
         title = data.get("title", "")
         url = data.get("url", "")
         items = data.get("items", [])

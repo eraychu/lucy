@@ -75,7 +75,8 @@ def approval_in_human_words():
                                                    "Namespace(10); $rb.Items() | Select-Object -First 15"})
     check("Geri Dönüşüm Kutusu" in com and "$" not in com and "ComObject" not in com, f"COM komutu okunmaz: {com}")
     check("bir PowerShell komutu" in A.describe("run_powershell", {"command": "Get-Date"}), "bilinmeyen komut: genel etki")
-    wf = A.describe("write_file", {"path": "C:\\Users\\X\\Desktop\\a.py"})
+    from tools.known_folders import known_folder   # Görev 7 (CT1 (j)): masaüstü YOL EŞİTLİĞİYLE (adı yetmez)
+    wf = A.describe("write_file", {"path": str(known_folder("desktop") / "a.py")})
     # CT1 B6: dosya yolu yerine bilinen klasörün adı + tür (dosya adı harf harf okunmaz).
     check("masaüstüne bir kod dosyası" in wf and "C:\\" not in wf and "a.py" not in wf, f"dosya yolu yerine yer + tür: {wf}")
 

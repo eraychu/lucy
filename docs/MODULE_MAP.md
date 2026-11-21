@@ -1,6 +1,9 @@
 # 🗺️ Lucy Modül Keşif Haritası
 
-> Son güncelleme: 2026-11-21 (CT1 canlı test 1 düzeltmeleri, ADR-057: yeni `core/turn/addenda.py`,
+> Son güncelleme: 2026-11-21 (C3 duygu, ADR-050: küslük `kus`, öfkeyle ret `veto_gate.offer`/`prompt_line`/
+> `note_reply`, kıskançlık duygusu `mood.apply_rival`, `apply_ignored`, ukde → burukluk `note_ukde`, `will.active_stance`,
+> `gesture.react`, `tools/affect_sim.py`; `screen.rival_ai` abonesi `soul/jealousy_guard`; canlıda denenmedi). Önceki:
+> 2026-11-21 (CT1 canlı test 1 düzeltmeleri, ADR-057: yeni `core/turn/addenda.py`,
 > `core/turn/activity_label.py`, `tools/page_check.py`, `core/agents/action_scope.py`, `core/mind/body_urge.py`,
 > `body/destinations.py`; güncellenen satırlar: kıskançlık (ilişkiden), onay konuşması, canlı ses, sayfa durumu,
 > kapatma eli, denetçi kapısı, barge kısma, görev defteri `extend`/`neden`, `decide_interruption` `"ekle"`; hepsi
@@ -22,11 +25,16 @@
 | Lucy'nin konuşma tonu / kişiliği / kimliği | `soul/persona.py` → `config/persona.yaml` |
 | Duygu tetikleyicileri (övgü/hakaret/özür algılama) | `soul/mood.py` (tetikleyici regex'leri) |
 | Bağ aşamaları (new→friend→close→partner) | `soul/mood.py` (bond_stages) |
-| Kıskançlık — ilişkiden doğar, pencere adından değil (bayrak açık, ADR-057: rakip YZ penceresi yalnız bağlam, beslemez; besleme Anlama tutumu `baskasini_tercih` × güven × şiddet ve rakip öndeyken cevapsız seslenme; neden adsız; hazır cümle ve tarama döngüsü yok; `speech_hint` önce nedeni verir; miktarlar `ic_dunya.besleme.baskasini_tercih` / `yok_sayilma_rakip`) | `soul/jealousy_guard.py` (`note_preferred_other`, `note_ignored_for_rival`, `front_rival`, `note_rivals` (bağlam), `speech_hint`); giriş `soul/affect.preferred_other` ← `mind/turn_control._apply_feelings`, `core/mind/initiative.note_callout_unanswered`; neden metni `soul/affect/appraisal.rival(kaynak=…)`; olay `screen.rival_ai` ← `perception/screen_state.update` → `core/mind/initiative._on_rival_ai` (bağlam) |
-| Küslüğün bitişi (bayrak açık: cevap saymaz; gönül alma ya da kırgınlık tabanı `HURT_HIGH` altına inince) + konuşma yorgunluğu (`LUCY_SPOKE`) | `soul/mood.py` (`_grievance_floor`, `note_spoken`) |
+| Kıskançlık — ilişkiden doğar, pencere adından değil (bayrak açık, ADR-057: rakip YZ penceresi yalnız bağlam, beslemez; besleme Anlama tutumu `baskasini_tercih` × güven × şiddet ve rakip öndeyken cevapsız seslenme; neden adsız; hazır cümle ve tarama döngüsü yok; `speech_hint` önce nedeni verir; miktarlar `ic_dunya.besleme.baskasini_tercih` / `yok_sayilma_rakip`) | `soul/jealousy_guard.py` (`note_preferred_other`, `note_ignored_for_rival`, `front_rival`, `note_rivals` (bağlam), `speech_hint`); giriş `soul/affect.preferred_other` ← `mind/turn_control._apply_feelings`, `core/mind/initiative.note_callout_unanswered`; neden metni `soul/affect/appraisal.rival(kaynak=…)`; olay `screen.rival_ai` ← `perception/screen_state.update` → `soul/jealousy_guard._on_rival_ai` (bağlam; tek abone, C3 görev 5'te `initiative`'den taşındı) |
+| Kıskançlığın DUYGUSU (C3, ADR-050 K4: önce sönme, `× (1 − kırgınlık)`, neden kaydı, yakın bağda derinleşmeyen hafif kırgınlık) | `soul/mood.py` (`apply_rival`) ← `soul/affect.appraise(AffectEvent("rival"))` ← `soul/jealousy_guard.note_preferred_other` |
+| Küslük (bayrak açık, C3 ADR-050: `kus` düzeyi kırgınlıktan doğar, kendiliğinden söner; özür × samimiyet, sıcak söz, okşama çözer; "bana bu kadar küsme" ricası `rapport.tilt("kuslik")` kısaltır; cevap saymaz) + konuşma yorgunluğu (`LUCY_SPOKE`) | `soul/mood.py` (`kus_level`, `_kus_pace`, `_kus_watch`, `label`, `note_spoken`); sayılar `config/persona.yaml` `ic_dunya.kuslik` |
+| Cevapsız seslenme / ilgisizlik → hafif kırgınlık (C3 K6; defter yok) | `soul/mood.py` (`apply_ignored`) ← `soul/affect.appraise(AffectEvent("ignored"))` ← `core/mind/initiative.note_callout_unanswered`; ilgisizlik Anlama tutumu `ilgisizlik` → `mood.on_user_message(signals=…)` |
+| Ukde → burukluk (C3; ukdenin kendisi `will`'de) | `soul/mood.py` (`note_ukde`, `ukde_izi`) ← `core/mind/will._to_grudge` / `_flush_feelings` (kilit dışında) |
+| Küslük / kırgınlık / ret sürelerini tohumlu benzetimle ölçmek (sahte saat, günlük kayma tohumu) | `tools/affect_sim.py` (`run`, `sweep`); test `tests/affect_sim_test.py` |
 | Barışma aşamaları (cold_break→softening→peace) | `soul/repair_loop.py` |
 | Kullanıcı kuralının UYGULANMASI (anlamı `core/understanding`'den gelir; kelime kalıbı yok — ADR-043) | `soul/self_control.py` (`apply_change`) |
-| Veto / trip atma mekaniği | `soul/veto_gate.py` |
+| Veto / trip atma mekaniği (bayrak kapalı: `check`/`tone_mode`, 1 kerelik hak) | `soul/veto_gate.py` |
+| Öfkeyle ret — Lucy'nin kararı (bayrak açık, C3 ADR-050: teklif, korunan işler `KORUNAN_YETENEKLER`/`KORUNAN_HIZLI`, brain dinamik satırı, `[ret:]` kaydı + öfke boşalması) | `soul/veto_gate.py` (`offer`, `prompt_line`, `note_reply`) → `core/state_manager.mark_veto`, `soul/mood.note_refusal`; sayı `ic_dunya.ofke.ret_bosalma` |
 | Güvenlik kill switch | `soul/safety_shield.py` |
 | **API erişim kapısı: Origin/Host (CSRF, WS ele geçirme, DNS rebinding) + LAN token** | `core/api_auth.py` + `server._guard_reason` |
 | Araç onay kapısı (PowerShell olumlu liste, betik/başlangıç yazımı, dış içerik sonrası yazma; paralel grupta okuma-sonra-yazma iki dalga — dış içerik okuması bitmeden riskli yazmanın onayı sorulmaz, ADR-057) | `core/brain_exec._needs_approval` + `core/brain_policy.py`; paralel grup dalgası `core/brain.py` ajan döngüsü (`can_parallel`) |
@@ -49,7 +57,7 @@
 | Takılma izni + konuşma çeşitliliği (bilinç bloğu satırları) | `soul/conversation.py` |
 | **Duygu NEDENLERİ** (olay → etki + Türkçe neden), `affect.changed` | `soul/affect/appraisal.py` (+ çekirdek `soul/mood.py` `apply_touch` / `apply_absence` / `on_user_message`) |
 | Kırgınlık defteri (neden, şiddet, onarım; özür kısmen onarır) | `soul/affect/grievances.py` |
-| Duygunun prompt bloğu / ses tonu + kazanç / avatar ifadesi (tek okuma) | `soul/affect/snapshot.py` (`prompt_block`, `expression`) |
+| Duygunun prompt bloğu / ses tonu + kazanç / avatar ifadesi (tek okuma; C3: tavır, ret izi ve küslük kazancı `expression` önceliğinde) | `soul/affect/snapshot.py` (`prompt_block`, `expression`); yüz `soul/mood.avatar_emotion` |
 
 ## Zihin (Düşünce & Konuşma)
 
@@ -61,7 +69,7 @@
 | **Beden dürtüsü / kendiliğinden gezinme** (CT1 B9; C5 genişletir): sessiz kanal `hareket` (zemine tabi değil, `urges.SESSIZ_KANALLAR`), alıcılık `initiative.body_receptivity("hareket")`, yuvarlama `initiative.allows_motion("roam")` (bayrak açık), sonuç `initiative.note_moved`; kaynaklar ve görgü/dinleme payı/ağır iş | `core/mind/body_urge.py`, `core/mind/initiative.py` (`_motion_step`) |
 | Dürtü hızları, besleme miktarları, alıcılık çarpanları, özel ses / irade sönme süreleri (TEK yer; günlük kayma; huy ayarı değil) | `config/persona.yaml` → `ic_dunya:` (okuyucu `soul/persona.ic_dunya()` → `urges.params()`) |
 | Canlılık bayrağı `canlilik.v1` (varsayılan açık; ortam `JARVIS_CANLILIK_V1=0` eski yol) | `core/config.py` → `core/mind/initiative.canlilik_acik()` |
-| **Lucy'nin istekleri / irade** (istek → öneri → ret → müzakere → ukde; K1 ret uzakta da bağlar; K2 teklif söz olur) — ADR-048 | `core/mind/will.py` (`desire`, `propose`, `on_answer`, `choose_stance`, `decay`, `open_items`, `grudges`, `next_proposal`, `may_pursue`, `note_reply`, `desire_from_tags`, `handle_understanding`, `prompt_line`) → `data/will.json` |
+| **Lucy'nin istekleri / irade** (istek → öneri → ret → müzakere → ukde; K1 ret uzakta da bağlar; K2 teklif söz olur) — ADR-048 | `core/mind/will.py` (`desire`, `propose`, `on_answer`, `choose_stance`, `decay`, `open_items`, `grudges`, `next_proposal`, `may_pursue`, `note_reply`, `desire_from_tags`, `handle_understanding`, `prompt_line`; C3: `active_stance` salt okunur tavır, `_flush_feelings` ukde → burukluk ve `will.stance` yayını kilit dışında) → `data/will.json` |
 | Lucy'nin kişiliğindeki irade tarifi (dört tavır, etiket kuralı) | `config/persona.yaml` → `irade:` ("### 8. İraden"; yalnız `canlilik.v1` açıkken `identity`'deki `{irade}` yerine girer, `soul/persona.identity`) |
 | Öneriye Eray'ın cevabı (kanıtlı; şema v8 `oneri_cevabi`) | `core/understanding/schema.py` (`OneriCevabi`, `Anlam.proposal_answer`, `ONERI_MIN_CONF`); uygulayan `mind/turn_control._apply_will` |
 | Lucy'nin teklif sözü (`rapport` söz kaydı) | `core/mind/rapport.py` (`promise`) |
@@ -102,6 +110,7 @@
 | Bellek depoları ölçümü | `tools/memory_measure.py` |
 | Onaysız kod üretme bayrağı (G-SEC b) | `core/worker_agent.py` `synthesis_enabled` (`agents.code_synthesis`) |
 | Duyguya bağlı jest seçimi (LLM [anim] süzgeci) | `core/mind/gesture.py` |
+| Tavır ve küslük bedende (C3 ADR-050: `affect.changed` / `will.stance` → yalnız LIGHT hafif jest + yüz tazeleme; var olan 20 sn aralık; duruş yok) | `core/mind/gesture.py` (`react`, `_on_affect`, `_on_stance`); tavır okuması `core/mind/will.active_stance` |
 | Cümle tekrar etme hassasiyeti | `core/mind/repeat_guard.py` |
 | Konuşma izni (ne zaman susar; bayrak açık: zemin talebi → üretim → zemin hâlâ Lucy'de mi → teslim) | `core/mind/voice_gate.py` (`say`, `_say_claimed`, `_outcome`) |
 | "Yaptım" diyebilme (eylem doğrulama) | `core/mind/action_ledger.py` |

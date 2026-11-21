@@ -18,6 +18,9 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 os.environ.setdefault("JARVIS_LOG_DIR", tempfile.mkdtemp(prefix="jarvis_test_logs_"))
+# Görev 11: yokluk günlüğü gerçek data/absence.json'a yazılmasın (bu test varlığı gerçek saatle değiştirir).
+os.environ["JARVIS_ABSENCE_FILE"] = os.path.join(tempfile.mkdtemp(prefix="lucy_eval_dilim0_"), "absence.json")
+os.environ["JARVIS_MOVED_PATHS_FILE"] = os.path.join(tempfile.mkdtemp(prefix="lucy_eval_dilim0_"), "moved_paths.json")   # final wave C1: never the real data/ file
 
 PASS = 0
 
@@ -173,6 +176,20 @@ def _watch_note(text, age=1.0):
 
 
 def notification_gate():
+    # Görev 11 (S4.4): bu bölüm `_HELD_NOTES` eski yolunu sınar → `donus_raporu.v1` KAPALI (açık yol:
+    # tests/absence_report_test.py).
+    old = os.environ.get("JARVIS_DONUS_RAPORU_V1")
+    os.environ["JARVIS_DONUS_RAPORU_V1"] = "0"
+    try:
+        _notification_gate()
+    finally:
+        if old is None:
+            os.environ.pop("JARVIS_DONUS_RAPORU_V1", None)
+        else:
+            os.environ["JARVIS_DONUS_RAPORU_V1"] = old
+
+
+def _notification_gate():
     from core import narration, presence
     from core.mind import initiative
     from mind import bg_events as D   # Task 0: arka plan bildirimleri dialog_loop'tan ayrıştı

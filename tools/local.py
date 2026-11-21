@@ -538,7 +538,9 @@ def open_target(target: str, browser: str = "") -> str:
             res = open_url(raw, browser)
             if res.startswith(("HATA", "TARAYICI AÇMA HATASI")):
                 return res
-            return res + "\n" + page_check.line_for("", raw, onceki)
+            from core.redline.icerik import birlestir   # Adım 4 Görev 8: SAYFA DURUMU yönergesi sınırın dışında
+
+            return birlestir(res, "\n", page_check.line_for("", raw, onceki))
 
         if low in SAFE_APP_ALIASES:
             cmd = SAFE_APP_ALIASES[low]
@@ -566,6 +568,8 @@ def open_target(target: str, browser: str = "") -> str:
 
 
 def is_safe_readonly_powershell(command: str) -> bool:
+    """Eski yol (kirmizi_cizgi.v1 kapalı; `brain_exec._needs_approval`) — canlı test 2 sonrası silinecek. Bayrak açıkken
+    PowerShell kararı `core.redline` (kabuk etkileri) verir; `run_powershell` iki yolda da aynıdır."""
     cmd = (command or "").strip()
     if not cmd:
         return False

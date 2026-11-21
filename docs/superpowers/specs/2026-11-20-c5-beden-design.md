@@ -274,3 +274,83 @@
 - **E4:** "Arayüzdeki boşta hareketlerin (etrafa bakma, ağırlık değiştirme, iç çekme, gülümseme) backend'den gelmesini
   canlı görsel kontrolle sen mi açacaksın?"
   - **Varsayılan: evet, sen açarsın;** o güne kadar `beden.arayuz_bosta` kapalı ve frontend bugünkü gibi.
+
+## Y1 sonrası değişiklik (2026-11-21; Y1 Yaşam motoru / ADR-058 ile uyum)
+
+> Kaynak: `docs/superpowers/specs/2026-11-21-y1-yasam-motoru-design.md`. Bu bölüm yukarıdaki tasarımın üstünde geçerlidir;
+> çelişkide bu bölüm kazanır. Kararlar Eray'ın "tam yetki" talimatıyla Claude'undur; her birinin maliyeti yazılıdır.
+
+1. **Sıra ve eski yol.** C5, Y1 ve C4'ten sonra gelir. `canlilik.v1` yoktur: "Bayrak ve geri alma"daki eski yol (`MIN_GAP_SEC`
+   20, `DRAMATIC_GAP_SEC` 600, `REQUEST_WORDS`/`APOLOGY_RE`, `idle_fidget`, tetik güdümlü `roam`/`fidget`, 140 px
+   `walk_dir` ve yön ağırlıkları) korunmaz, silinir; bayrak-kapalı ikiz test yazılmaz. **Kalan iki bayrak eski yol değil,
+   A grubu görsel işin sigortasıdır:** `beden.arayuz_bosta` (var olan) ve yeni `beden.refleks`; ikisi de varsayılan kapalı,
+   Eray'ın canlı görsel kontrolüyle açılır.
+2. **CT1'in getirdikleri yeniden eklenmez.** `hareket` kanalı (sessiz), `initiative.body_receptivity`, `core/mind/body_urge.py`,
+   `body/destinations.py` (`kesif`), kabukta `roam` → `_roam_to` zaten var. C5 bunları genişletir: kanallara yalnız `jest`
+   eklenir → `SESSIZ_KANALLAR = {"hareket", "merak", "jest"}`.
+3. **Niyet seçimi hakeme taşınır.** §5'teki `motion.choose_intent` ve `ic_dunya.hareket.niyet` ağırlık tablosu
+   **yazılmaz**: her niyet Y1 `register_fiil` ile kaydedilen bir beden fiilidir ve hakemde söz, anılar, "hiçbir şey" ile
+   aynı ölçekte tartılır. `core/mind/motion.py` yalnız beden yorgunluğunu (fiziksel durum, tek yazar) ve yürütücü
+   yardımcılarını tutar; yorgunluk hakemin `Durum.yorgunluk` ve `enerji_uyumu` girdisine girer. Bileşen eğrileri ve önemler
+   tek yerde: `ic_dunya.yasam.egriler` / `onem`.
+
+   | Fiil (niyet) | Tetik | Başlıca bileşenler | Sürer | Not |
+   |---|---|---|---|---|
+   | `gez` (`kesif`) | `hareket` | istek, görgü, boş alan (katkı) | hayır | Y1'de var; C5 varış doğrulaması ekler |
+   | `odak_yani` | `hareket`, `merak` | istek, görgü, merak/yakınlık | hayır | aktif pencereyi örtmez |
+   | `otur` (`kenar_otur`), `yere_otur` | `hareket` | yorgunluk, sevgi (`pencere_kenarinda_oturmak`) | evet | aktif pencere aday değil (E2) |
+   | `kalk` | `hareket` | huzursuzluk (oturma süresince doyma) | hayır | yalnız `self`/`auto`/`physical` girişte (K3) |
+   | `uzaklas`, `geri_cekil` | `hareket`, olay `duygu` | küslük, öfke | hayır | C3 küslüğü bedende |
+   | `yaklas` | `hareket`, `seslenme` | yakınlık, ilgi isteği | hayır | |
+   | `kose` | `hareket`, olay `eray_odaklandi` | `eray_odak`, `yer_uyumsuzlugu`, görgü | evet | Eray odaklıyken köşeye çekilip sessizce izler |
+   | `orta` | `seslenme`, `hareket`, olay `eray_oyalaniyor` | `eray_oyalanma`, ilgi isteği, sevgi | hayır | Eray sıkılınca ortaya gelir |
+   | `kovala` (imleç) | `hareket`, `seslenme` | oyunbazlık, sıkılma, `eray_oyalanma`, sevgi (`imleci_kovalamak`) | evet | Eray çalışırken uygun değil (E7) |
+   | `sark` (+ `takil` bileşik) | `seslenme` | oyunbazlık, `eray_oyalanma` | hayır | önce beden, varınca takılma sözü; klip yoksa uygun değil (E6) |
+   | `bakisla` (kaş kaldırma, dönüp bakma) | `yorum`, `seslenme` | düşük söz alıcılığı, hafif an | hayır | tür `ifade`; sözle yarışır (vizyon §8C.9) |
+   | `ifade:<jest>` (tek başına jest) | `jest` | duygu yoğunluğu, `duygu_uyumu` | hayır | eşlik jestleri (`[anim]`, duygu olayı) hakem dışında, `allows_gesture` zarıyla |
+
+   - `eray_odak` (0 token): etkinlik `oyun`/`odaklı_iş` + kesintisiz girdi; `eray_oyalanma`: sık pencere geçişi
+     (`omni_watch` başlık geçmişi), uzun girdisiz bekleyiş, aynı sayfada dolanma — biçimsel sinyaller, kelime yok.
+     `initiative` bu durumların başlangıcını hakem kuyruğuna olay olarak bildirir (`eray_odaklandi`, `eray_oyalaniyor`).
+   - **Maliyet yanlışsa:** beden seçimleri sözle aynı karara girdiği için Lucy bazen konuşmak yerine yer değiştirir; bu
+     istenen davranıştır (vizyon §8C.7, §8C.9); ölçüm Y1 benzetiminin söz tabanıyla yapılır.
+4. **Yer özeti (kabuktan backend'e; 0 token).** Yeni `body/place_state.py` (backend tarafında tek yazar: kabuk köprüsü):
+   `{monitor, odak_ustu, odak_mesafe, imlec_mesafe, kenarda, koseye_yakin, oturuyor, yuruyor}`. Kabuk her hareket
+   bitişinde ve aktif pencere değişiminde gönderir; hakem `yer_uyumsuzlugu` ve kapıları (yürürken aynı türden seçenek yok)
+   buradan okur. Geometri kabukta kalır (K4): `destinations.resolve` yeni niyetleri (`kose`, `orta`, `odak_yani`, `uzaklas`,
+   `imlec`, `sark:<hwnd>`) çözer.
+5. **Varış ve sonuç.** `walk_target` + `_on_walk_arrived` kancası → `arbiter.bitti(secim_id, …)`; Y1'de `basladi` olan
+   gezinme sonucu varışta `yapildi` olur; reddedilen oturma "oturdum" sayılmaz (tek otorite). Süren beden etkinliği
+   (`otur`, `kose`, `kovala`) hakemin süren seçeneğidir; sürdürme bonusu ve doyma ile doğal biter.
+6. **0 token refleks katmanı (yeni; hakemin ALTINDA, karar değil — vizyon §8C.6).**
+   - Yeni `perception/reflex.py` (tek yazar: refleks durumu ve alışma). Girdiler:
+     - ani fare: imleç hızı/ivmesi (kabuk `_push_cursor` QCursor'u zaten yokluyor; hız köprü mesajı `refleks_girdi`);
+     - parlak patlama: `frame_ring` küçük gri karelerinde ortalama parlaklık sıçraması (Omni ~1 Hz; gecikme ölçülür,
+       yetmezse hafif bir parlaklık örnekleyici ayrı bir küçük dilimdir);
+     - sistem sesinde patlama: `audio_ring` `onset`/`surprise` (`audio.spike` olayının ilk dinleyicisi);
+     - mikrofonda ani yüksek ses: `voice/listener` seviye kancası (yalnız seviye; kayıt ve tanıma yok).
+   - Tepkiler: `irkil` (üst gövde küçük sıçrama), `goz_kis` (yüz), `bas_cevir` (uyarının yönüne: imleç ya da monitör
+     tarafı; mikrofon → Eray'a). Güç = uyarı gücü × (1 − alışma) × uyanıklık; uyurken, tutulurken/düşerken ve görüşmede 0.
+   - **Alışma (sayaç değil):** aynı tür uyarı tekrarlandıkça tepki azalır ve kendiliğinden söner
+     (`ic_dunya.refleks.{alisma_artis, alisma_tau_sn, esik_yumusakligi}`); oyunda sürekli fare sallama hızla alışılır.
+   - **Beyin yalnız söz kararında:** refleks `yorum` dürtüsünü güçle besler (`besleme.refleks`) ve hakeme `refleks` olayı
+     bildirir; Lucy "Ne oldu öyle?" demeyi seçerse söz modelden gelir. Refleks LLM çağırmaz, hakemden geçmez.
+   - **Dürüstlük:** yalnız ölçülmüş uyarıdan; sahte irkilme yok; `system.log` `refleks` satırı ölçülen değerlerle.
+   - Frontend (A grubu: `gazeController.js` baş çevirme, yüz göz kısma, üst gövde irkilme) yeni `refleks` mesajını çizer;
+     **`beden.refleks` varsayılan kapalı**, Eray'ın canlı görsel kontrolü olmadan açılmaz ve birleştirilmez (Task 9 kalıbı).
+   - **Maliyet yanlışsa:** 1 Hz kare ile parlaklık refleksi geç kalır (~1 sn) → yapay görünürse parlaklık girdisi kapalı
+     kalır, ses ve fare refleksleri sürer.
+7. **Kaş kaldırma, dönüp bakma, imleç kovalarken bakış, sarkma.** A grubu (+ gerekirse animasyon klibi). VRM ifade
+   listesinde kaş için uygun ifade yoksa `bakisla`'nın kaş biçimi uygun değildir (yetenek yok = seçenek yok); dönüp bakma
+   var olan bakış denetimiyle. Sarkma klibi yoksa `sark` uygun değildir ve iş animasyon aşamasına kalır (E6).
+8. **Doğrulamaya ek:** Eray odaklıyken `kose` payı artar, Eray oyalanırken `orta`/`kovala` artar; Eray çalışırken `kovala`
+   0; `bakisla` düşük alıcılıkta sözden sık seçilir; tek parlak patlama → tepki, aynı patlama tekrarında tepki azalır,
+   uyurken/görüşmede 0; refleks yolunda LLM çağrısı 0; Y1 söz tabanı korunur (söz/saat C5 öncesinden fazla değil).
+9. **Yalnız Eray'ın verebileceği kararlara ek (varsayılanla ilerlenir):**
+   - **E5:** "Refleksleri (irkilme, göz kısma, baş çevirme) canlı görsel kontrolle sen mi açacaksın?" — **Varsayılan:
+     evet;** o güne kadar `beden.refleks` kapalı (backend algılar ve kaydeder, beden çizmez).
+   - **E6:** "Pencereden sarkmak için yeni animasyon klibi gerekirse animasyon aşamasına mı kalsın?" — **Varsayılan: evet;**
+     klip yoksa seçenek görünmez.
+   - **E7:** "İmleç kovalama yalnız sen boştayken ya da oyalanırken mi olsun?" — **Varsayılan: evet;** çalışırken ve
+     oyunda asla.
+   - **E8:** "Mikrofondaki ani yüksek sese (yalnız ses seviyesi; kayıt yok) refleks verilsin mi?" — **Varsayılan: evet.**

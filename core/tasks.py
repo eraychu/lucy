@@ -50,7 +50,7 @@ class BackgroundTaskManager:
         def _on_status(txt: str):
             rec.progress = (txt or "").strip()[:120]
 
-        def _on_approval(tool_name: str, arguments: dict) -> bool:
+        def _on_approval(tool_name: str, arguments: dict):
             prev_status = rec.status
             rec.status = "waiting_approval"
             rec.progress = f"Onay bekleniyor: {tool_name}"
@@ -59,7 +59,11 @@ class BackgroundTaskManager:
             self._approvals.put((rec.id, rec.title, tool_name, arguments, ev, box))
             answered = ev.wait(timeout=APPROVAL_TIMEOUT_SEC)   # G-SEC (a): zaman aşımı = ret
             rec.status = prev_status
-            return bool(answered and box["approved"])
+            if not answered:
+                return False
+            res = box["approved"]
+            # M2 (final wave): keep Eray's refusal/approval note (`ApprovalResult.note`); the caller chain reads it.
+            return res if hasattr(res, "note") else bool(res)
 
         def _worker():
             try:
@@ -93,7 +97,8 @@ class BackgroundTaskManager:
                     "created_at": rec.created_at,   # durdurmadan önce başlamış yorum sonradan söylenmesin
                 })
 
-        t = threading.Thread(target=_worker, daemon=True)
+        from core.turn import addenda   # iş parçacığının adı = görevin ek kutusu (onay cevabındaki ek; CT1 (d))
+        t = threading.Thread(target=_worker, daemon=True, name=addenda.bg_key(tid))
         t.start()
         return rec
 

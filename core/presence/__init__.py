@@ -16,6 +16,8 @@ yazmaz (ADR-010).
 
 Saf makine (`PresenceMachine`) + modül tekili. `PRESENCE_CHANGED` sürümlü olay (v1) yayınlar.
 Bayrak: `presence.enabled` (kapalıyken kendiliğinden konuşma kısıtı uygulanmaz; eski davranış).
+Dönüş raporu (Adım 4 S4.4): `core/presence/absence` bu olaya abonedir; varlık yalnız olayı yayınlar, yokluk günlüğünün
+kararı oradadır (bu modül onu yalnız aboneliği kurulsun diye yükler).
 """
 from __future__ import annotations
 
@@ -124,7 +126,7 @@ def observe(input_idle_sec: float, media_audio: float = 0.0, now: float | None =
         new = _M.observe(now, input_idle_sec, media_audio)
         view = _M.view(now)
     if new:
-        _publish(old, new, view)
+        _publish(old, new, view, now)
     return new
 
 
@@ -137,10 +139,11 @@ def note_voice(now: float | None = None) -> None:
         new = _M.observe(now, 0.0, 0.0)
         view = _M.view(now)
     if new:
-        _publish(old, new, view)
+        _publish(old, new, view, now)
 
 
-def _publish(old: str, new: str, view: dict) -> None:
+def _publish(old: str, new: str, view: dict, at: float | None = None) -> None:
+    """`at`: geçişin anı (dönüş raporu yokluğun penceresini buradan kurar; ek alan, v1 sözleşmesi geriye uyumlu)."""
     try:
         from core.system_log import system_log
         extra = f" ({view['last_away_minutes']} dk yoktu)" if new == "present" and view.get("returned") else ""
@@ -149,7 +152,7 @@ def _publish(old: str, new: str, view: dict) -> None:
         pass
     try:
         from core import bus
-        bus.publish(bus.PRESENCE_CHANGED, old=old, new=new, view=view)
+        bus.publish(bus.PRESENCE_CHANGED, old=old, new=new, view=view, at=time.time() if at is None else at)
     except (ImportError, AttributeError, ValueError):
         pass
 
@@ -208,4 +211,9 @@ try:
 
     _bus.subscribe(_bus.USER_ACTIVITY, lambda **_p: note_voice(), module="presence")
 except (ImportError, AttributeError, ValueError):
+    pass
+
+try:   # yokluk günlüğü PRESENCE_CHANGED / LUCY_SPOKE'a abone olsun (yalnız olay; karar absence'te)
+    from core.presence import absence as _absence  # noqa: F401,E402
+except ImportError:
     pass

@@ -171,3 +171,82 @@
 - **E3:** "Değerlendirme için Lucy'nin gördüğü sözlerin bir süre saklanması uygun mu?"
   - **Varsayılan:** kısaltılmış sözler yalnız bir sonraki değerlendirmeye dek `data/acquaintance.json`'da (git dışı)
     durur, sonra silinir; izlenimde yalnız kısa kanıt cümlesi kalır. Görüşme ve hassas pencere hiç kaydedilmez.
+
+## Y1 sonrası değişiklik (2026-11-21; Y1 Yaşam motoru / ADR-058 ile uyum)
+
+> Kaynak: `docs/superpowers/specs/2026-11-21-y1-yasam-motoru-design.md`. Bu bölüm yukarıdaki tasarımın üstünde geçerlidir;
+> çelişkide bu bölüm kazanır. Kararlar Eray'ın "tam yetki" talimatıyla Claude'undur; her birinin maliyeti yazılıdır.
+
+1. **Sıra ve eski yol.** C6, Y1'den sonra gelir, C4 ile paralel yürüyebilir. `canlilik.v1` yoktur: "Bayrak ve geri alma"daki
+   "`canlilik.v1` kapalı → abonelik ve kanca etkisiz" maddesi düşer; bayrak-kapalı ikiz test yazılmaz.
+   `tanima.degerlendirme` eski yol değil, model çağrısının sigortasıdır; kalır.
+2. **Tek çağrı (israf yasağı, §19A).** Tanıma değerlendirmesi ile Y1 yansıması (`core/mind/life_review.py`) aynı anlamlı
+   sınırlarda **tek çağrıda** birleşir. Çıktı şeması üç bölümlüdür: `{"tanima": {tepkiler, ogrendiklerim},
+   "yasam": {ilgiler, amaclar}, "hatiralar": [...]}`; her bölüm kendi yapısal doğrulamasından geçer, biri bozuksa
+   diğerleri uygulanır, bozuk JSON'da hiçbiri. Model rolü `learn` zinciri (tek amaç adı; Y1'in `yasam_yansima` amacı
+   genişler). Sınırlar: C6'nın dört sınırı; "Eray'ın etkinliği değişti" yalnız kanıt defterinde Eray'ın tepkisi varken
+   çağrı doğurur (alt-tab fırtınası yok). **Maliyet yanlışsa:** tek istem büyür; bölümlerden biri kalitesini düşürürse
+   ayrı çağrıya bölünür.
+3. **Kanıt defteri hakem kararlarını taşır.** Lucy satırı `LUCY_SPOKE`'un yanında `yasam.karar` olayından da yazılır
+   (seçenek, tür, neden — sözsüz seçenekler dahil: bakış, yaklaşma, köşeye çekilme). Değerlendirmenin `tepkiler`i Y1
+   keyfine döner: her kararın Eray tepkisi `life.note_outcome`'a `eray_arti/eray_eksi` olarak girer; Y1'in Anlama
+   tutumundan yaptığı kaba vekil, daha iyi kanıt gelince yerini bu etikete bırakır (aynı keyif formülü).
+4. **İzlenimler hakemde.** `rapport.tilt` söz ve beden alıcılığında zaten okunuyor; izlenim davranışı `hareket`/`jest` ise
+   beden seçeneklerinin görgüsüne de yansır (`body_receptivity`). Ek kod yok, test var (izlenim "kod yazarken etrafta
+   dolaşınca dikkati dağılıyor" → `kod` bağlamında gezinme payı düşer).
+5. **Ton ve üslup uyumu (vizyon §8C.4).**
+   - Anlama şemasına yeni alan `hal {ozet, etiketler, guven}`: `ozet` Eray'ın o anki hâlinin modelin kendi kısa ifadesi;
+     `etiketler` modelin çıktısıdır (`aceleci`, `uzgun`, `neseli`, `yorgun`, `gergin`, `odakli`, `sikilmis`,
+     `heyecanli`) — tutum gibi, kelime listesi değil. Şema sürümü bir artar; `tools/understand_eval.py` derlemine hâl
+     vakaları (gerçek Eray cümleleri; kapı: yanlış "üzgün" okuması gerçek mutlulukta 0).
+   - Otorite `soul/affect` ton halkası: canlı yolda `appraisal._tone` tetik eşlemesi yerine Anlama `hal`'inden yazılır
+     (tek yazar, mood kilidi). Duygu bloğu "Eray'ın şu anki hâli: <ozet>" satırını taşır (sayı yok).
+   - Persona "### 6. Konuşma biçimin"e tek madde: "Eray'ın hâline uyarsın: aceleciyse kısa ve öz, üzgünse yumuşak, neşeliyse
+     oyunbaz — bu bir kural değil, onu dinleyen birinin doğal uyumu." Kodda üslup tablosu ve uzunluk sayısı yoktur.
+   - Hakeme bileşen: katalog etkinliklerine `eray_hali` eğilimi (`erayla_ugrasmak`: neşeli +, üzgün −; C5 `orta`/`yaklas`:
+     üzgün +). `Durum.eray_tonu` (Y1) bu etiketlerle dolar.
+   - **Maliyet yanlışsa:** Anlama hâli yanlış okursa Lucy yanlış tonda konuşur; güven düşükken satır istemde
+     "(emin değilsin)" diye işaretlenir.
+6. **Duygusal ağırlıklı bellek (vizyon §8C.5).**
+   - Yeni `memory/hatiralar.py` (tek yazar); `memory/jarvis.db` yeni tablo `hatiralar` (`CREATE TABLE IF NOT EXISTS`;
+     ilk yazımdan önce doğrulanmış veritabanı yedeği — ilke 19). Kayıt: `{id, ozet, ayrintilar: [{metin, guc0}], duygu {tur,
+     valens, yogunluk}, agirlik, at, son_anilma, anilma_izi, kaynak, kayit_ref}`.
+   - Güç: `guc(t) = exp(−yaş / τ)`, `τ = taban_tau · (1 + duygu_carpani · agirlik²) · (1 + anilma_izi)`; her gerçek anılmada
+     `son_anilma` tazelenir, `anilma_izi` doygunluğa yaklaşır. Ayrıntılar özden hızlı söner: `guc_ayrinti = guc^ayrinti_us`.
+   - **Silikleşme gerçektir:** gücü `unutma_esigi` altına inen ayrıntı hatıra kaydından silinir; istemde yalnız
+     "(ayrıntısı silikleşti)" işareti kalır. Lucy "neydi o dosyanın adı ya, dilimin ucunda…" derken gerçekten
+     hatırlamıyordur; ayrıntı güçlüyse istemdedir — bildiği şeyi unutmuş gibi yapmaz.
+   - **İş kayıtları tam kalır:** `messages`, oturum özetleri, bilgi grafiği, görev defteri, araç günlükleri, ayarlar ve
+     dosya yolları hatıra sönmesine girmez. Silinen yalnız hatıranın ayrıntısıdır; kaynak kayıt var olan saklama
+     politikasıyla durur ve Lucy gerekince "bir bakayım" deyip bakar (5. adım bilinçli hatırlama eli).
+   - **Doğuş:** birleşik sınır çağrısında model o dönemin duygusal anlarından hatıra yazar (girdi: duygu neden halkası ve
+     ağırlıkları, açık kırgınlıklar, ukdeler, gülme, Eray'ın tepkileri, Y1 deneyimleri); `agirlik` = 0 token duygu
+     yoğunluğu × modelin önem yargısı (`zayif|orta|guclu` → `ic_dunya.hatira.onem`). Kanıtsız hatıra yok (kayıt kimliği şart).
+   - **Geri çağırma:** bilinç bloğunda "Hatırladıkların" bölümü (`core/nervous_system/consciousness.py`; C grubu
+     `brain*.py` değişmez) — Eray'ın son sözüyle ilgili (kök tabanlı benzerlik; gömme varsa o) × güç; bölüm sınırı
+     mühendislik. Duygusal anı uzun yaşar ("geçen hafta bana izletmediğin o videonun acısı hâlâ içimde"). Y1'in `hatirla`
+     fiilinin tohumu oturum özeti yerine hatıralar olur.
+   - **Mahremiyet:** görüşme ve hassas pencere anı hatıra olmaz; "her şeyi unut" (`forget_all_memory`) hatıraları da siler
+     (`memory/retention.FORGET_TABLES`'a eklenir; E6).
+7. **Doğal konuşma — "hımm", "şey", nefes (vizyon §8C.4; 2026-11-18 kararı korunur).**
+   - Yalnız modelin sözünün içinde, gerçek düşünme, hatırlama ya da tereddüt anında. Persona `style.live_system` ve
+     `modes.voice`: "Gerçekten düşünürken, bir şeyi hatırlamaya çalışırken ya da emin değilken sözünün içinde doğal bir
+     duraksama (hımm, şey, …) olabilir; dolgu için eklemezsin."
+   - Gerçek tetikler: silikleşmiş hatıra ayrıntısı (madde 6), düşük güvenli bilgi, Lucy'nin bir öneriye kararsız kalması.
+   - Fish TTS'in nefes/iç çekme etiketi yalnız `voice/speaker._FISH_TAGS_KEEP`'te varsa ve model yazdıysa okunur.
+   - **Önceden üretilmiş nida, gecikme dolgusu, sabit "hımm" klibi yasaktır:** kaynak denetimi (`tests/artificiality_test.py`
+     genişler) `core/live_voice.py`, `mind/dialog_loop.py`, `mind/bg_events.py`, `core/turn/speech.py` yollarında dolgu
+     dizesi üreten kod olmadığını doğrular.
+8. **Doğrulamaya ek:** birleşik çağrı sınır başına en çok bir (tanıma + yaşam + hatıra); hâl okuması `understand_eval`'da;
+   sahte saatle hatıra: yüksek ağırlıklı anı 30 gün sonra özüyle duruyor, sıradan ayrıntı bir hafta içinde siliniyor, kaynak
+   mesaj kaydı duruyor; "her şeyi unut" sonrası hatıra tablosu boş; artificiality kaynak denetimi.
+9. **Kalan sayılara ek** (iç dünyanın akışı): `ic_dunya.hatira {taban_tau_sn, duygu_carpani, ayrinti_us, unutma_esigi,
+   anilma_artis, onem {zayif, orta, guclu}}`.
+10. **Yalnız Eray'ın verebileceği kararlara ek (varsayılanla ilerlenir):**
+    - **E4:** "Lucy senin o anki hâlini (aceleci, üzgün, neşeli…) anlayıp konuşma biçimini ona göre ayarlasın mı?" —
+      **Varsayılan: evet.**
+    - **E5:** "Lucy'nin kendi hatırasında silikleşen ayrıntı gerçekten silinsin mi (sohbet kaydının kendisi saklama süresine
+      göre yine durur)?" — **Varsayılan: evet.**
+    - **E6:** "'Her şeyi unut' Lucy'nin hatıralarını da silsin mi?" — **Varsayılan: evet.**
+    - **E7:** "Lucy 'dilimin ucunda' dediği bir ayrıntıya iş kaydından kendiliğinden bakabilsin mi?" — **Varsayılan:** iş
+      gerektiriyorsa ya da sen sorarsan bakar; sohbette kendiliğinden kurcalamaz.

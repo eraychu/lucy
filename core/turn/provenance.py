@@ -25,6 +25,7 @@ import functools
 import hashlib
 import re
 import threading
+import unicodedata
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Callable, Iterator
@@ -33,6 +34,9 @@ KAYNAKLAR = ("eray_istegi", "lucy_hedefi")
 
 # Parça izi sözcük (harf/rakam dizisi) düzeyindedir; ayırıcılar (/ \ : . boşluk noktalama _) sınırdır. Biçim işi.
 _SOZCUK = re.compile(r"[^\W_]+")
+# Rakam sözcüğü (ISO saat ayırıcısı "23t14" dahil) ve IPv4 biçimi: tarih/saat dizisi türeme sayılmaz (biçim işi).
+_SAYISAL = re.compile(r"\d+(?:t\d+)?")
+_IPV4 = re.compile(r"\d+\.\d+\.\d+\.\d+")
 
 # Mühendislik (ADR-044'e uygun; davranış sayısı değil). Sayılan: dizinin Eray'ın isteğince/hedefçe ÖRTÜLMEMİŞ
 # sözcükleri ve onların harf/rakamı (ayırıcılar sayılmaz).
@@ -99,8 +103,13 @@ def eray_turn(words: str, plan: Any = None) -> Yetki:
 
 
 def _norm(text: Any) -> str:
-    """Biçim işi: casefold + boşluk normalizasyonu (karar değildir)."""
-    return " ".join(str(text or "").casefold().split())
+    """Biçim işi: NFKC + casefold + boşluk normalizasyonu (karar değildir). Casefold'dan SONRA birleşen işaretler (Mn)
+    ve biçim karakterleri (Cf: sıfır genişlikli boşluk vb.) atılır: Türkçe "İ".casefold() = "i" + U+0307 sözcüğü
+    bölüyordu, büyük harfli içeriğin küçük harfli kopyası türemeden kaçabiliyordu (Görev 8 düzeltme 1); tam genişlikli
+    harfler NFKC ile düz harfe iner. Ön birleşik Türkçe harfler (ş, ğ, ç, ö, ü) olduğu gibi kalır."""
+    s = unicodedata.normalize("NFKC", str(text or "")).casefold()
+    s = "".join(ch for ch in s if unicodedata.category(ch) not in ("Mn", "Cf"))
+    return " ".join(s.split())
 
 
 def _sozcukler(norm_text: str) -> list[tuple[int, int, str]]:
@@ -127,7 +136,7 @@ class _Kayit:
 
 class Box:
     """Bir tur/görevin köken kutusu: yetki + iz. Havuz iş parçacıkları aynı kutuyu paylaşır → kilitli."""
-    __slots__ = ("yetki", "_lock", "_seen", "_kaynaklar", "_icerik", "memo")
+    __slots__ = ("yetki", "_lock", "_seen", "_kaynaklar", "_icerik", "memo", "_tasinan")
 
     def __init__(self, yetki: Yetki | None = None, seen: bool = False):
         self.yetki = yetki
@@ -136,6 +145,19 @@ class Box:
         self._kaynaklar: list[str] = []
         self._icerik: list[_Kayit] = []
         self.memo: dict = {}   # tur/görev kapsamlı küçük notlar; köken kararına KATILMAZ (`scope_memo`)
+        # Görev 7: bu tur/görevde Lucy'nin alanı DIŞINDAN taşınan / bağlanan yollar → sahibi (`Karar.tasinan`). Sonraki
+        # `red_line` çağrılarına `ctx["tasinan"]` olarak gider: Eray'ın dosyası başka bir çağrıda serbestçe silinemez.
+        self._tasinan: dict[str, str] = {}
+
+    def _move(self, pairs: Any) -> None:
+        with self._lock:
+            for item in pairs or ():
+                if isinstance(item, (list, tuple)) and len(item) == 2 and item[0] and item[1]:
+                    self._tasinan[str(item[0])] = str(item[1])
+
+    def _moved(self) -> dict:
+        with self._lock:
+            return dict(self._tasinan)
 
     @property
     def seen(self) -> bool:
@@ -146,14 +168,35 @@ class Box:
         with self._lock:
             return list(self._kaynaklar)
 
-    def _note(self, tool: str, text: Any) -> None:
+    def _note(self, tool: str, text: Any, kapsam: bool = True, kendi: Any = "") -> None:
         izler = _izler(text)
+        if izler and kendi:
+            izler = izler - _izler(kendi)   # aracın kendi argümanının yankısı içerik değildir (yalnız bu kayıttan)
         with self._lock:
-            self._seen = True
-            if tool and tool not in self._kaynaklar:
-                self._kaynaklar.append(tool)
+            if kapsam:
+                self._seen = True
+                if tool and tool not in self._kaynaklar:
+                    self._kaynaklar.append(tool)
             if izler:
                 self._icerik.append(_Kayit(tool, izler))
+
+    def _extend(self, text: str, aileler: tuple | None) -> None:
+        """Eray'ın ek sözü (ek kutusu: araya giren söz / onay cevabındaki ek) koşan turun isteğine eklenir; aileler
+        anlaşıldıysa var olanlarla BİRLEŞİR. Anlaşılmadıysa var olan aileler KORUNUR (Görev 8 düzeltme 1, karar 6:
+        anlaşılmayan bir söz turun geri kalanında kapsam denetimini boşaltmasın). Kapsam zaten bilinmiyorsa (`()`)
+        bilinmez kalır."""
+        said = " ".join(str(text or "").split())
+        if not said:
+            return
+        with self._lock:
+            y = self.yetki
+            if y is None or y.kaynak != "eray_istegi":
+                return   # Lucy'nin / kökensiz tura Eray yetkisi EKLENMEZ
+            istek = y.istek
+            if _norm(said) not in _norm(istek):
+                istek = f"{istek} — Eray'ın eki: «{said}»" if istek else said
+            fam = tuple(dict.fromkeys((*y.aileler, *aileler))) if (aileler and y.aileler) else y.aileler
+            self.yetki = Yetki(y.kaynak, istek=istek, ref=y.ref, varlik=y.varlik, aileler=fam)
 
     def _understood(self, query: str, families: tuple) -> None:
         """Eray yetkisine tur içinde netleşen anlam eklenir (kilit altında; havuz aynı kutuyu paylaşır)."""
@@ -172,6 +215,7 @@ class Box:
             return
         with other._lock:
             seen, kaynaklar, icerik = other._seen, list(other._kaynaklar), list(other._icerik)
+            tasinan = dict(other._tasinan)
         with self._lock:
             self._seen = self._seen or seen
             for k in kaynaklar:
@@ -179,6 +223,7 @@ class Box:
                     self._kaynaklar.append(k)
             have = {id(x) for x in self._icerik}
             self._icerik.extend(x for x in icerik if id(x) not in have)
+            self._tasinan.update(tasinan)
 
     def _records(self) -> list[_Kayit]:
         with self._lock:
@@ -219,6 +264,23 @@ def current() -> Yetki | None:
     return box.yetki if box is not None else None
 
 
+def box() -> Box | None:
+    """Bu iş parçacığındaki tur/görevin kutusu (yoksa None; kutu AÇILMAZ). Kırmızı çizgi kararı içerik denetimini
+    bu kutunun izinden yapar (`core.redline` `ctx["kutu"]`)."""
+    return _box()
+
+
+def kutu(yetki: Any, icerik: Any) -> Box:
+    """Kurulmayan (iş parçacığına bağlanmayan) kutu: derlem/ölçüm için `{kaynak_arac: [metin, …]}` izinden. Yetki
+    `Yetki` ya da `as_dict()` biçimi; okunamazsa kökensiz. Metin varsa kutu kirlidir (kapsam açık)."""
+    y = yetki if isinstance(yetki, Yetki) else _yetki_from(yetki)
+    b = Box(y)
+    for arac, metinler in (icerik.items() if isinstance(icerik, dict) else ()):
+        for metin in (metinler if isinstance(metinler, (list, tuple)) else [metinler]):
+            b._note(str(arac or ""), metin)
+    return b
+
+
 def carry() -> Box:
     """Bu iş parçacığındaki tur/görevin kutusu (yoksa kökensiz açılır) — havuza taşınır."""
     box = _box()
@@ -252,15 +314,51 @@ def understood(query: str, families: Any = ()) -> None:
 
 
 # ---------------------------------------------------------------- iz (taint)
-def note_content(tool: str, text: Any) -> None:
+def note_content(tool: str, text: Any, kapsam: bool = True, kendi: Any = "") -> None:
     """Üçüncü kişinin yazabildiği içerik okundu: tur/görev kirli + kaynak + içeriğin parmak izleri. Metin boş olabilir
-    (kaynak okundu işareti; eski karar noktası araç çalışmadan öncedir)."""
-    carry()._note(str(tool or ""), text)
+    (kaynak okundu işareti; eski karar noktası araç çalışmadan öncedir).
+    - `kapsam=False`: iz kaydına girer (`derived` görür) ama turu tek başına KİRLETMEZ (`seen()` / kapsam denetimi
+      açılmaz) — her turda beyin istemine giren pencere/ekran başlıkları gibi (ct1-integration (a));
+    - `kendi`: aracın kendi argümanları (yol, sorgu…); sonuçtaki yankısı bu kaydın izinden düşülür ("[KLASÖR: …]"
+      başlığı Lucy'nin kendi yoludur, içerik değil). Yalnız BU kayıttan düşer: başka kayıttaki aynı parça izde kalır."""
+    carry()._note(str(tool or ""), text, kapsam=kapsam, kendi=kendi)
+
+
+def extend(text: str, aileler: Any = None) -> None:
+    """Ek kutusundaki Eray sözü (araya giren / onay cevabındaki ek) bu turun Eray yetkisine eklenir (turun iş
+    parçacığı çağırır: beyin ek kutusunu boşaltırken). Türeme denetimi bu sözü de Eray'ın sözü sayar. `aileler`:
+    sözün anlaşılan aileleri (yoksa kapsam bilinmez)."""
+    b = _box()
+    if b is not None:
+        b._extend(str(text or ""), tuple(str(f) for f in (aileler or ())))
 
 
 def seen() -> bool:
     box = _box()
     return bool(box is not None and box.seen)
+
+
+def note_moved(pairs: Any) -> None:
+    """`Karar.tasinan` (`((yol, sahip), …)`) bu tur/görevin taşıma örtüsüne (kutu yoksa kökensiz açılır) VE kalıcı
+    taşınan yollar kaydına (`core.redline.moved`; final dalga C1: örtü tur ömürlüydü) eklenir. Çağıran YALNIZ araç
+    gerçekten çalışıp başarılı döndükten sonra çağırır (reddedilen / çalışmayan taşıma yazılmaz)."""
+    if pairs:
+        carry()._move(pairs)
+        from core.redline import moved as _kayit
+
+        _kayit.record(pairs)
+
+
+def moved() -> dict:
+    """Taşınan/bağlanan yollar → sahibi (`red_line` `ctx["tasinan"]`): kalıcı kayıt (turlar/süreçler arası; artık var
+    olmayan yol düşer) + bu tur/görevin örtüsü. Kutu yoksa yalnız kalıcı kayıt."""
+    from core.redline import moved as _kayit
+
+    out = _kayit.kayitlar()
+    box = _box()
+    if box is not None:
+        out.update(box._moved())
+    return out
 
 
 def sources() -> list[str]:
@@ -302,19 +400,25 @@ def _nitelikli(v: str, run: list[int], toks: list[tuple[int, int, str]], ortulu:
     yapi = yapisal or any(not any(c.isspace() for c in v[toks[a][1]:toks[b][0]]) for a, b in zip(run, run[1:])) \
         or any(_anahtar_bicimli(v, toks[i][0]) for i in run)
     if yapi:
+        if acik and all(_SAYISAL.fullmatch(t) for t in acik):
+            # Yalnız rakam dizisi (tarih, saat, sayı: "2026-11-23", "2026-11-23 14:30", "2026-11-23T14:30") türeme
+            # DEĞİLDİR — sıradan değerler (Görev 6 özgürlük notu: 12 rakamlı tarih+saat türüyordu). Ağ adresi
+            # (IPv4 "10.13.37.5:8080") yapısal hedeftir: `PARCA_EN_KISA` ile yine türemedir. Biçim işi.
+            return bool(_IPV4.search(v[toks[run[0]][0]:toks[run[-1]][1]])) and harf >= PARCA_EN_KISA
         return harf >= PARCA_EN_KISA or (len(acik) >= YAPISAL_EN_AZ_SOZCUK and harf >= YAPISAL_EN_AZ)
     return len(acik) >= DUZ_YAZI_EN_AZ_SOZCUK and harf >= PARCA_EN_KISA
 
 
-def derived(value: Any, kendi: str = "", yapisal: bool = False) -> list[dict]:
+def derived(value: Any, kendi: str = "", yapisal: bool = False, kutu: Box | None = None) -> list[dict]:
     """Değerde okunan içerikten gelen parçalar: `[{kaynak_arac, parca}]` (`parca` değerin kendi metnidir; okunan
     içerik döndürülmez). Biçim işi (karar sınıflandırıcınındır): değerin ardışık sözcükleri içerikte de ardışıksa ortak
     dizi. Eray'ın isteği / Lucy'nin hedef metni (yetki) ve `kendi` (Lucy'nin içerik okumadan kendi ürettiği metin —
     çağıran sağlar; içerikten kopyalanmış metin verilmemeli) tarafından örtülen sözcükler diziyi BÖLMEZ, yalnız
     sayılmaz (Eray'ın bir sözcüğü içerikten gelen yolu aklamaz). `yapisal`: değerin alanı komut/yol/URL/alıcı ise
     çağıran True verir (boşlukla ayrılmış komut da yapısal sayılır). Kuşkuda yanlış pozitif tercih edilir (yargıca
-    gider); tesadüfi ortak sözcük ve çıplak şema öneki ("https://www") türeme sayılmaz."""
-    box = _box()
+    gider); tesadüfi ortak sözcük ve çıplak şema öneki ("https://www") türeme sayılmaz. `kutu`: bu iş parçacığının
+    kutusu yerine verilen kutu (derlem ölçümü, `kutu()`)."""
+    box = kutu if kutu is not None else _box()
     if box is None:
         return []
     v = _norm(value)
@@ -346,10 +450,11 @@ def derived(value: Any, kendi: str = "", yapisal: bool = False) -> list[dict]:
 
 
 # ---------------------------------------------------------------- görev / zamanlayıcı devri
-def handoff() -> dict:
+def handoff(kutu: Box | None = None) -> dict:
     """Arka plan görevine / zamanlanmış işe geçecek yetki + iz (JSON'a yazılabilir). Okunan ham içerik YOK: yalnız
-    sözcük çifti parmak izleri, toplam `IZ_SINIRI` ile sınırlı (en yeni okumalar önce)."""
-    box = _box()
+    sözcük çifti parmak izleri, toplam `IZ_SINIRI` ile sınırlı (en yeni okumalar önce). `kutu`: bu iş parçacığının
+    kutusu yerine verilen kutu (görev motoru görevin kutusunu kendi kaydına yazar; Görev 9)."""
+    box = kutu if kutu is not None else _box()
     if box is None:
         return {"v": 2, "yetki": None, "seen": False, "kaynaklar": [], "icerik": []}
     icerik: list[list] = []
@@ -362,7 +467,7 @@ def handoff() -> dict:
         icerik.append([k.arac, izler])
     icerik.reverse()
     return {"v": 2, "yetki": box.yetki.as_dict() if box.yetki is not None else None, "seen": box.seen,
-            "kaynaklar": box.sources, "icerik": icerik}
+            "kaynaklar": box.sources, "icerik": icerik, "tasinan": box._moved()}
 
 
 def _yetki_from(d: Any) -> Yetki | None:
@@ -390,6 +495,9 @@ def restore(d: Any) -> Box:
                   else frozenset())
             if fp:
                 box._icerik.append(_Kayit(str(item[0]), fp))
+    tasinan = d.get("tasinan")
+    if isinstance(tasinan, dict):
+        box._move(tasinan.items())
     return box
 
 

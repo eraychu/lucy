@@ -86,6 +86,7 @@ from core.brain_tools import (  # noqa: E402,F401
     BUILTIN_TOOL_DEFINITIONS,
     SEE_SCREEN_DEF,
     EXTRA_AUTONOMOUS_DEFS,
+    with_gerekce,
 )
 from core.brain_policy import (  # noqa: E402,F401
     MAX_AGENT_ROUNDS,
@@ -376,7 +377,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                     "parameters": schema,
                 },
             })
-        return definitions
+        return with_gerekce(definitions)   # Adım 4 Görev 8: ayrılmış `_gerekce` alanı tek yerden (bayrak açıkken)
 
 
     def _stream_completion(self, messages, on_sentence, cancel_event=None):
@@ -827,19 +828,20 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
             except Exception:
                 _swallowed()
             if pre_text and _tool_result.is_ok(pre_text, _pf["name"]):
+                from core.redline import icerik   # Görev 8: kırpma veri sınırını (`</dis_veri>`) düşürmesin
                 tool_call_count = 1
                 used_tool_names.append(_pf["name"])
                 if _pf["name"] == "youtube_find":
                     # A2 (ADR-043): ön sonuç ADAYLARDIR; seçimi ve açmayı Lucy yapar (araçlar açık kalır).
                     messages.append({"role": "system", "content": (
-                        f"[ÖN SONUÇ — youtube_find]\n{str(pre_text)[:2200]}\n\n"
+                        f"[ÖN SONUÇ — youtube_find]\n{icerik.kisalt(pre_text, 2200)}\n\n"
                         "Eray'ın isteğine (kanal, tür, güncellik) uyan adayı SEÇ ve browser_tab ile aç; uyan yoksa "
                         "youtube_find ile farklı ara ya da dürüstçe söyle.")})
                 else:
                     messages.append({
                         "role": "system",
                         "content": (
-                            f"[ÖN SONUÇ — {_pf['name']}]\n{str(pre_text)[:1400]}\n\n"
+                            f"[ÖN SONUÇ — {_pf['name']}]\n{icerik.kisalt(pre_text, 1400)}\n\n"
                             "Bu sonucu kullanarak Eray'a kısa ve doğal Türkçe cevap ver. "
                             "Sonucu uydurmadan aktar; başka araç çağırma."
                         ),
@@ -993,7 +995,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                             _swallowed()
                         txt = str(res or "")
                         _tr = _tool_result.classify(txt, t_name)
-                        preview = " ".join(txt.split())[:140]
+                        preview = " ".join(_tool_result.unwrap(txt).split())[:140]   # veri sınırının içi (Görev 8)
                         try:
                             from core.jarvis_log import log_event
                             log_event("tool", name=t_name, sec=round(dt, 2), len=len(txt), ok=_tr.ok, preview=preview)

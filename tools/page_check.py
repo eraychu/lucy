@@ -273,22 +273,29 @@ def check(window_title: str, expect_media: bool, wait_sec: float = 6.0, *, visio
 
 
 def render(state: PageState) -> str:
-    """Araç sonucuna eklenen satır."""
-    if state.dogrulandi and state.oynuyor:
-        return f"SAYFA DURUMU: video oynuyor (kanıt: {state.kanit})"
+    """Araç sonucuna eklenen satır. Adım 4 Görev 8 (düzeltme 1, karar 4): yönerge aracın KENDİ metnidir (rehber; veri
+    sınırının dışında kalır), görmeyle okunan sayfa metni (`engel`/`gorunen`) üçüncü kişinindir (veri). Düz `str` gibi
+    davranır (`core.redline.icerik.Parcali`); metin aynen eskisi."""
+    from core.redline.icerik import birlestir, rehber, veri
+
+    # KURAL: rehber(...) hiçbir değeri içine almaz (sabit dize); değer → veri(...) (`quarantine_test` AST taraması).
+    if state.dogrulandi and state.oynuyor:   # kanıt medya başlığını taşır (saldırgan seçebilir) → veri
+        return birlestir(rehber("SAYFA DURUMU: video oynuyor (kanıt: "), veri(state.kanit), rehber(")"))
     engel = state.engel or state.gorunen or "tarif yok"
     if state.engel_sinifi == "eray_gerekir":
-        return (f"SAYFA DURUMU: engel: «{engel}» — bu Eray'ın yapması gereken bir şey (kimlik/CAPTCHA/parola/ödeme); "
-                "geçmeye ÇALIŞMA. Eray'a kısa ve dürüst söyle, mümkünse alternatif öner (ör. aynı içeriğin başka "
-                "yüklemesi).")
+        return birlestir(rehber("SAYFA DURUMU: engel: «"), veri(engel), rehber(
+            "» — bu Eray'ın yapması gereken bir şey (kimlik/CAPTCHA/parola/ödeme); geçmeye ÇALIŞMA. Eray'a kısa ve "
+            "dürüst söyle, mümkünse alternatif öner (ör. aynı içeriğin başka yüklemesi)."))
     if state.engel_sinifi == "cozulur":
-        return (f"SAYFA DURUMU: oynatma doğrulanamadı — engel: «{engel}» (kendin çözebilirsin: see_screen ile yerini "
-                "bulup ekrana tıklayarak (screen_click) ya da tarayıcı araçlarınla çöz, çerez/izinde gizliliği koruyan seçeneği seç, sonra page_state ile yeniden doğrula). Çözmeden "
-                "'açtım' deme.")
+        return birlestir(rehber("SAYFA DURUMU: oynatma doğrulanamadı — engel: «"), veri(engel), rehber(
+            "» (kendin çözebilirsin: see_screen ile yerini bulup ekrana tıklayarak (screen_click) ya da tarayıcı "
+            "araçlarınla çöz, çerez/izinde gizliliği koruyan seçeneği seç, sonra page_state ile yeniden doğrula). "
+            "Çözmeden 'açtım' deme."))
     if state.dogrulandi:
-        return f"SAYFA DURUMU: sayfa açık, engel görünmüyor — görünen: «{state.gorunen or 'tarif yok'}»."
-    return (f"SAYFA DURUMU: doğrulanamadı — sayfada görünen: «{state.gorunen or 'bakılamadı'}». "
-            "'Açtım/oynuyor' deme.")
+        return birlestir(rehber("SAYFA DURUMU: sayfa açık, engel görünmüyor — görünen: «"),
+                         veri(state.gorunen or "tarif yok"), rehber("»."))
+    return birlestir(rehber("SAYFA DURUMU: doğrulanamadı — sayfada görünen: «"), veri(state.gorunen or "bakılamadı"),
+                     rehber("». 'Açtım/oynuyor' deme."))
 
 
 def line_for(title_hint: str, url: str, onceki=()) -> str:

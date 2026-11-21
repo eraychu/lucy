@@ -34,13 +34,21 @@ os.environ.setdefault("JARVIS_LOG_DIR", str(TMP))
 os.environ["JARVIS_COMMITMENTS_FILE"] = str(TMP / "commitments.json")
 os.environ.setdefault("JARVIS_RAPPORT_FILE", str(TMP / "rapport.json"))
 os.environ.setdefault("JARVIS_LUCY_STATE_FILE", str(TMP / "lucy_state.json"))
+os.environ["JARVIS_WILL_FILE"] = str(TMP / "will.json")
 
 import config.settings  # noqa: E402,F401 — .env'i override=True ile yükler; anahtarlar SONRA temizlenir
 
 for _k in [k for k in os.environ if k.endswith("_API_KEY") or k.endswith("_API_KEYS")]:
     os.environ.pop(_k, None)
+os.environ["JARVIS_RAPPORT_FILE"] = str(TMP / "rapport.json")   # .env'den SONRA: gerçek rapport'a dokunulmaz
+os.environ["JARVIS_WILL_FILE"] = str(TMP / "will.json")
 
 from core import agent_events as _E  # noqa: E402
+from soul import mood as _mood  # noqa: E402
+
+_mood.MOOD_PATH = TMP / "mood.json"   # gerçek data/mood.json'a dokunulmaz (diğer testlerdeki gibi)
+_mood._STATE = None
+_mood._STATE_PATH = None
 
 REAL_EMIT = _E.emit   # ses döngüsü sahtesi emit'i susturur; doğrulanmış araç sonucu gerçek olayla yazılır
 PASS = 0

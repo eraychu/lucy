@@ -18,6 +18,9 @@ Parçalar (her biri tek sorumluluk; yeni iş türü = araç kaydı + doğrulayı
     voice.py      neyin ne zaman söyleneceği (kilometre taşları)
 
 Bayrak `task_engine.enabled` (varsayılan KAPALI): S5 kancaları gelene kadar hiçbir canlı yol bu pakete girmez.
+
+Adım 4 Görev 9 (`kirmizi_cizgi.v1`, varsayılan KAPALI): kapı tek kırmızı çizgi kararından (`core.redline.red_line`;
+beyinle aynı otorite) — RUN/R2 soruları yok, yalnız üç çizgi sorulur; kapalıyken eski RUN/R2 yolu birebir.
 """
 from __future__ import annotations
 
@@ -28,4 +31,14 @@ def enabled() -> bool:
 
         return bool(config.get("task_engine.enabled"))
     except ImportError:
+        return False
+
+
+def tek_karar() -> bool:
+    """`kirmizi_cizgi.v1`: görev motoru kapısı tek kırmızı çizgi kararından (Görev 9); kapalıyken eski RUN/R2 yolu."""
+    try:
+        from core import config
+
+        return bool(config.get("kirmizi_cizgi.v1"))
+    except (ImportError, KeyError, ValueError):
         return False

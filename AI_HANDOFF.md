@@ -1,7 +1,8 @@
 # 📓 AI_HANDOFF — Oturumlar Arası Hafıza Defteri
 
 > Proje: Lucy (Nihai Yaşayan AI Companion)
-> Son güncelleme: 2026-11-21 (Claude koordinatör: CT1 dilimi bitti — B1–B9 kodda, iki tam koşu + lint yeşil,
+> Son güncelleme: 2026-11-21 (C3 duygu bitti — ADR-050, kodda, birim testli, canlıda denenmedi; sırada C4 merak).
+> Önceki: 2026-11-21 (Claude koordinatör: CT1 dilimi bitti — B1–B9 kodda, iki tam koşu + lint yeşil,
 > canlıda denenmedi; sırada Claude'un kendi uçtan uca testi `tools/lucy_drive.py` ile).
 > Ne işe yarar: Lucy'yi Eray ile Claude birlikte geliştirir; bu dosya oturumlar arasındaki tek hafızadır: güncel durum,
 > sıradaki iş, Eray'ın açık işleri, bekleyen canlı kontroller, bilinen hatalar, kilitli çekirdek, dersler.
@@ -19,13 +20,49 @@
 
 ---
 
+## 0. ▶▶ RESUME HERE (2026-11-21, written in English per the new language rule)
+
+**Exact state when the previous session stopped (Eray asked to fix the Sonnet model first, then continue):**
+- **Branch** `lucy/anayasa-2026-11-20`, last commit `b46ee5e` (CT1 + first E2E). **Uncommitted (~120 files):** C3 emotion
+  (done, ADR-050), roaming frequency + roaming invitation (`soul/self_control._invite_roam`), Y1/Y2 design docs, translated
+  docs, and step 4 tasks 4–11. Never commit `data/preferences.json` or the stray `jarvis.db`.
+- **Step 4 (approvals & autonomy):** tasks 0–11 COMPLETE (ledger `.superpowers/sdd/2026-11-20-adim4-onaylar-ozerklik/progress.md`).
+  The controller was stopped on purpose before **Task 12 (docs) + final whole-slice review + final fix wave + two full
+  runs + lint**, then `kirmizi_cizgi.v1` default ON (keep `ozerklik.enabled` OFF — G-SEC). Start a NEW controller from the
+  ledger (old agent ids are dead). Deferred items are in the ledger ("deferred → final dalga").
+- **Then, in order:** combined full run (`python tests/run_all.py` + `JARVIS_CANLILIK_V1=0` run + `python tools/lint.py`)
+  → short E2E with `tools/lucy_drive.py` (2–3 of Eray's sentences) → commit to the branch (no push) → translation wave B →
+  `canlilik.v1` legacy cleanup slice → Y1 life engine (`docs/superpowers/plans/2026-11-21-y1-yasam-motoru.md`) → C4 ∥ C6 →
+  C5 → step 5 → Y2 → step 6 → final round → live test 2 → animation.
+- **Translation wave B (still Turkish; translate after step 4 writes its docs):** `AI_HANDOFF.md` (this file),
+  `docs/ARCHITECTURE.md`, `docs/ARCHITECTURE_DECISIONS.md` (also add ADR-058 from the Y1 spec + a language ADR replacing
+  ADR-012's document rule), `docs/MODULE_MAP.md`, `docs/LUCY_STATE_CONTRACT.md`, `docs/DEVELOPMENT_ROADMAP.md`. Turkish
+  originals: `C:\Users\Eraychu\OneDrive\Desktop\Lucy_TR_Backup\Jarvis\…`. Verify each file against its original by
+  comparing heading counts, table rows, list items, code spans (spans may wrap lines), fenced blocks and numbers (the old
+  scratchpad checker may be gone — rewrite it). Keep Eray's quotes and Lucy's Turkish lines in Turkish with an English
+  gloss. Already English: `CLAUDE.md`, memory, `docs/ERAY_VIZYON_VE_KARARLAR.md`, `docs/LUCY_VISION.md`, Y1 spec + plan.
+- **Model / effort (Eray 2026-11-21):** worker agents effort low/medium; reasoning agents (controllers, reviewers, design,
+  security) medium/high; always pass `effort`. Use Sonnet for mechanical work IF it works. In the old session the Agent
+  tool's `sonnet` alias resolved to `~anthropic/claude-sonnet-latest` (HTTP 404) because the desktop app sets
+  `ANTHROPIC_DEFAULT_SONNET_MODEL` that way. First test in a new session: spawn a tiny `model: "sonnet"` agent. (2026-11-21 session 2: Sonnet alias works.)
+- **Parallelism (Eray 2026-11-21):** inside a plan, tasks that don't depend on each other and edit disjoint files run in
+  parallel waves of up to 3–4 subagents (Sonnet implementers, Opus reviewers); shared files or dependencies → sequential.
+- **Efficiency rules:** one implementation slice at a time (unless file sets are disjoint); per task one review + one fix round (second round only for a
+  security/data-loss Critical); subagent completion notices sometimes reach the main session instead of the controller —
+  forward them; commit right after each slice.
+
+---
+
 ## 1. 📌 ŞU ANKİ DURUM (2026-11-20 gece)
 
 - **Dal:** `lucy/anayasa-2026-11-20`. **Son commit:** `4974d0c` (ADR-046 belgeler + ADR-047 Claude beyni + hata
   döngüsü/ADR-049 + 3. adım ADR-048 + C3 görev 0–5 + 4. adım görev 0–3). O commit'te tam test 104 PASS / 0 FAIL /
   1 SKIP (`pet_visual_test`, canlı), lint geçti. Commit'lenmemiş: canlı test 1 bulgu belgesi, CT1 kod işi (bitti;
   tam koşu bayrak açık 115/0/1, `JARVIS_CANLILIK_V1=0` 115/0/1, lint geçti), 4. adım planına eklenen kabul ölçütü,
-  bu belge düzeni, `tools/lucy_drive.py` (Claude'un E2E sürücüsü).
+  bu belge düzeni, `tools/lucy_drive.py` (Claude'un E2E sürücüsü). *(Sonra `b46ee5e` CT1 commit'lendi. 2026-11-21:
+  C3 görev 6–8 + final dalga commit'lenmedi; tam koşu bayrak açık/kapalı 118/0/1, lint'in tek hatası mypy
+  `core/task_engine/scan.py:477,497` — 4. adım dosyası, C3 değil. `data/preferences.json` ve `jarvis.db` C3 değil,
+  commit dışında tutulsun.)*
 - **Etkin plan:** ADR-046 nihai anayasa dönüşümü (altı adım) + ADR-044 C3–C6 (`docs/DEVELOPMENT_ROADMAP.md` "Nihai
   anayasa dönüşümü"). Yetki: Eray "tam yetki" (2026-11-20 gece) — soru sorma, onay bekleme, durma, yarım iş bırakma.
 - **Beyin:** `llm.brain = "deepseek"`. DeepSeek bakiyesi bitti (402) → anlama ve sohbet **OpenRouter yedeğiyle**
@@ -34,7 +71,7 @@
 
   | Bayrak | Durum | Not |
   |:---|:---|:---|
-  | `canlilik.v1` | AÇIK (varsayılan) | dürtü motoru + konuşma zemini + irade (ADR-048); kapalıyken eski kotalı yol |
+  | `canlilik.v1` | AÇIK (varsayılan) | dürtü motoru + konuşma zemini + irade (ADR-048) + C3 duygu (ADR-050); kapalıyken eski kotalı yol (tur küslüğü, 1 kerelik veto) |
   | `kirmizi_cizgi.v1` | KAPALI / henüz tanımsız | 4. adım görev 6'da gelir; final incelemeden sonra canlı test 2 için varsayılan AÇIK olacak (CT1 kapsam kararı). Kapalıyken eski onay yolu çalışır (canlı test 1'deki gereksiz onaylar bundan) |
   | `ozerklik.enabled` | KAPALI | Eray canlı testte doğrulayana dek kapalı (G-SEC, ADR-046) |
   | `task_engine.enabled` | KAPALI | Görev Motoru S1–S4 canlı yola bağlı değil (5. adımda) |
@@ -49,7 +86,7 @@
   | 1 | Belgeler (ADR-046) | ✅ |
   | 2 | Claude beyni (ADR-047) | ✅ kodda, kapalı; **anahtar bekliyor** (~2026-11-27) |
   | 3 | İrade + istek motoru + konuşma zemini (ADR-048) | ✅ kodda, birim testli; canlı test 1'de kısmen görüldü |
-  | C3 | Duygu (küslük/kıskançlık/veto duygudan; ukde → duygu) | görev 0–5 ✅, **6–8 bekliyor** (`.superpowers/sdd/2026-11-20-c3-duygu/progress.md`) |
+  | C3 | Duygu (küslük/kıskançlık/veto duygudan; ukde → duygu) | ✅ kodda (ADR-050), birim testli, **canlıda denenmedi** (defter `.superpowers/sdd/2026-11-20-c3-duygu/progress.md`) |
   | 4 | Onaylar ve özerklik (üç kırmızı çizgi, varlığa göre özerklik, dış veri karantinası) | görev 0–3 ✅, **4–12 bekliyor** (`.superpowers/sdd/2026-11-20-adim4-onaylar-ozerklik/progress.md`) |
   | C4 / C5 / C6 | Merak / beden / tanıma | planlı (spec + plan hazır) |
   | 5 | Evrensel eller + görev motoru | planlı (spec + plan hazır) |
@@ -70,6 +107,14 @@
 
 ## 2. ✅ SON OTURUMLAR (kısa; ayrıntı arşivde)
 
+- **2026-11-20/21 — C3 duygu bitti (ADR-050; görev 0–8 + final dalga).** Küslük kırgınlıktan doğar, cevap saymaz,
+  kendiliğinden söner (`soul/mood.py` `kus`; tohumlu benzetim `tools/affect_sim.py`: özürsüz hakaret ~3.4 sa → medyan
+  30 dk, samimi özür 11 < zayıf 22 dk, "bana bu kadar küsme" 21 dk); öfkeyle ret Lucy'nin kararı (`soul/veto_gate.py`
+  `offer`/`prompt_line`/`note_reply`; korunan işler hiç reddedilmez); kıskançlık (kaynak ADR-057), cevapsız seslenme ve
+  ilgisizlik neden kaydıyla duyguya (Anlama şema v9 `ciddi` + `ilgisizlik`); ukde → burukluk (`mood.note_ukde`); tavır
+  ve küslük yüzde, LIGHT jestte, seste (`will.active_stance`, `snapshot.expression`, `core/mind/gesture.react`; olaylar
+  `will.stance`, `affect.changed`). Kilitli: B `repeat_guard` etiket temizliği, C `brain.py` 1135 satır. Tam koşu iki
+  kip 118/0/1; lint yalnız mypy `core/task_engine/scan.py` (4. adım). Commit yok; canlıda denenmedi (Bölüm 3B "C3").
 - **2026-11-20/21 — CT1 canlı test 1 düzeltmeleri (ADR-057).** B1 tek Lucy sesi (`core/live_voice.py` bağlamlı, live
   zinciri 8B'siz); B2 tikler kalktı, ekran arka plan + pencere yaşı, kıskançlık ilişkiden (`soul/jealousy_guard.py`);
   B3 sayfa durumu + engel sınıfı (`tools/page_check.py`; kimlik/CAPTCHA/parola/ödeme → Eray'a söyler, gerisini Lucy
@@ -89,6 +134,15 @@
   (`tools/browser_tabs.py`; canlıda tek denemede 0,27 sn); (3) ret + ek öneki reddedilen işi yeniden denetmesin
   (`core/turn/addenda.py`). Bilinen sınır: ekran görüntüsünde Lucy'nin bedeni görünmez (GPU katmanlı pencere; BitBlt/
   PrintWindow siyah) — pencere konumu Win32'den okunur.
+- **2026-11-21 — Gezinme sıklığı (Eray: "dolaşmayı görmedim").** Ölçüm: boş monitör varken bile ~12 dk (boşta) /
+  ~20 dk (Lucy'yle) / ~80 dk (izlerken) bir gezinme — "her zaman etrafta" için çok seyrek. `config/persona.yaml`
+  `ic_dunya.kanallar.hareket.k` 0.007→0.012, `besleme.hareket_sikilma` 0.0035→0.006, `hareket_bos_ekran` 0.001→0.004
+  → boşta ~1–2 dk, Lucy'yle ~2–3 dk, izlerken ~7–11 dk, oyunda ~25–35 dk (olasılıklı; sayaç yok). Canlı: 7 dk boşta
+  iki kendiliğinden gezinme, ikisi de boş sol monitöre, pencere oraya vardı. `tests/ct1_motion_test.py` "durmadan
+  değil" sigortası 12→20/saat. "Dolaş istersen" → `gezinebilirsin` artık hareket dürtüsünü bir kez besler
+  (`soul/self_control._invite_roam`, persona `besleme.hareket_davet` 2.5, `urges._YEDEK_BESLEME_DAVET`; test
+  `ct1_motion_test.davet_besler`); canlı: davetten 13 sn sonra boş sol monitöre yürüdü. İzle: açılış selamı bazen
+  uydurma etkinlik söylüyor ("bir tur attım", "Geldim…").
 
 - **2026-11-20 gece — Belge düzeni (bu oturum).** Yeni `docs/ERAY_VIZYON_VE_KARARLAR.md` (Eray'ın vizyonu ve
   kararlarının kanonik özeti); bu defter kısaltıldı, eski 1761 satır `docs/archive/AI_HANDOFF_ARSIV_2026-11.md`'ye
@@ -116,25 +170,43 @@
    kayıttaki gerçek sözleriyle test edilir. ✅ kodda (2026-11-21); Claude'un `tools/lucy_drive.py` E2E testi ← **şu an**
 2. **C3 görev 6–8 ∥ 4. adım görev 4–12** (paralel; dosya sahipliği defterlerde). 4. adım kabul ölçütü: "araştır ve
    masaüstüne kaydet" onaysız, "Opera'yı kapat" onaysız, dış içerikten türemiş istenmemiş eylem karantinada.
-3. **C4 merak ∥ C6 tanıma** → 4. **C5 beden** → 5. **5. adım** evrensel eller + görev motoru → 6. **6. adım**
-   kendini geliştirme alanı.
+   **C3 ✅ kodda (2026-11-21, ADR-050; canlıda denenmedi)**; 4. adım sürüyor. Ardından **`canlilik.v1` eski yol
+   temizliği** (Eray 2026-11-21; Bölüm 3A).
+3. **Y1 Yaşam motoru (ADR-058, Eray 2026-11-21, vizyon §8C)** — Utility AI fayda seçimi (dürtüler girdi), kendi
+   hayatı (sevdiği etkinlikler, değişen sevgiler, alışkanlık ritmi, küçük amaçlar), köşe/orta yer seçimi, sözsüz
+   iletişim seçeneği. **Tasarım + plan hazır (2026-11-21):** `docs/superpowers/specs/2026-11-21-y1-yasam-motoru-design.md`
+   (ADR-058 taslağı sonunda; 4. adım bitince ARCHITECTURE_DECISIONS'a taşınır), plan `…/plans/2026-11-21-y1-yasam-motoru.md`
+   (Task 0–12); C4/C5/C6 spec+planlarına "Y1 sonrası değişiklik" bölümü eklendi; Y2 taslağı
+   `…/specs/2026-11-21-y2-kendi-alani-design.md`. Mimari: refleks (0 token) / hakem (Utility AI, IAUS puanı, bant içi
+   ağırlıklı seçim, momentum, Türkçe neden kaydı; 0 token) / beyin (yalnız söz içeriği, seçilen iş, yansıma). → **C4 merak** (+izlerken gerçek tepki) ∥
+   **C6 tanıma** (+ton/üslup uyumu, duygusal ağırlıklı bellek) → 4. **C5 beden** (+0 token refleks katmanı) →
+   5. **5. adım** evrensel eller + görev motoru → **Y2 Kendi alanı** (Lucy'nin klasörü/günlüğü/arşivi, kurcalanınca
+   tepki; eylemler gizlenmez) → 6. **6. adım** kendini geliştirme alanı.
 7. **Bütün test + yedek + canlı test 2** (Bölüm 3B listesi; G-SEC'in iki doğrulaması: "isteğim onaysız çalışıyor" +
    üç kırmızı çizgi). Ardından eski bayrak yollarını silme dilimi (Bölüm 3A).
 8. **Animasyon** — sıradaki büyük iş (Eray, 2026-11-20 gece). Önce Açık karar 3 (klip kaynağı) Eray'a sorulur.
 
+**Verimlilik kuralları (koordinatör, Eray "planı yenile, verimli devam et" 2026-11-21):** aynı anda en çok BİR
+uygulama dilimi (5 saatlik kullanım sınırı sık doluyor; tasarım/inceleme yanında küçük kalır); görev başına bir
+inceleme + bir düzeltme turu, ikinci tur yalnız güvenlik/veri kaybı Kritik'inde (diğer Önemli'ler final dalgaya);
+dilim biter bitmez birleşik tam koşu + kısa E2E (2–3 senaryo) + commit (iş birikmez); `canlilik.v1` temizliğinden sonra
+tek tam koşu.
 Her dilim kendi spec + planıyla, Superpowers akışında (onay adımları Eray adına), durmadan; görev başına en çok bir
 düzeltme turu + bir yeniden inceleme ("bug arama sarmalına kapılmayalım"): Kritik/Önemli hata hemen düzeltilir,
 küçükler not edilip dilim sonunda topluca kapatılır, hiçbiri sessizce atılmaz. Görsel/fizik denetimi (SpringBone,
 gölge, derinlik örtüşmesi, pencere itme, lip-sync) animasyon aşamasında (Eray, 2026-11-20 gece).
 
 ### 3A. Eray'ın açık işleri / hatırlatmalar (oturum başında kısaca hatırlat)
+- **C3 bitince açılan iş (gezinme kaydından):** "dolaş istersen" yalnız `gezinebilirsin` kuralını kaldırıyor, `hareket`
+  dürtüsünü beslemiyor → `soul/self_control` + `urges` davet beslemesi (C3 artık bitti; sıradaki dilimle birlikte).
 - **Anthropic anahtarı (~2026-11-27):** `.env`'e `ANTHROPIC_API_KEY` → `python -m tools.understand_eval --live --model
   claude-sonnet-5-5` (kapı ≥ 0.97, yanlış izin 0) → iyiyse `llm.brain: "claude"` → Sonnet için istem ayarı → Bölüm 3B
   "Claude beyni" maddeleri. O güne kadar OpenRouter yedeği (ya da DeepSeek bakiyesi yüklenir). LinkModel ile **tek**
   Sonnet ön ölçümü (≤ 1 $), yalnız işlerin sonunda bir kez.
-- **"Kesinlikle unutma" — eski bayrak yollarını sil:** canlı doğrulaması geçen her bayrağın (`canlilik.v1`,
-  `kirmizi_cizgi.v1`, `ozerklik.enabled`, `sigorta.v1`, `eller.v1`, `beceri.v2` …) eski yolu ve bayrak-kapalı testleri
-  temizlik diliminde silinsin. Her canlı testten sonra ve oturum başında hatırlat.
+- **Eski bayrak yolları (Eray 2026-11-21 kararı):** `canlilik.v1` eski yolu + `JARVIS_CANLILIK_V1=0` koşusu ve
+  bayrak-kapalı testleri **4. adım bitince ayrı temizlik diliminde silinir**; `kirmizi_cizgi.v1` eski onay yolu canlı
+  test 2'de doğrulanınca silinir (hatırlat); yeni dilimler (C4–C6, 5–6. adım) eski yol ve bayrak-kapalı ikiz testi
+  yazmaz. `ozerklik.enabled` G-SEC kapısıdır, eski yol değildir.
 - **~40 varsayılan kararın listesi** (K1–K30, E-kararları, I-3; `docs/ERAY_VIZYON_VE_KARARLAR.md` §8): büyük işler
   bitince tek sayfa sunulur; öncelikli değil.
 - **Canlı test 3b kalanları (2026-11-19):** (7) kırgınken aynı lafı üst üste sokmuyor mu; (8) 10 dk bilgisayardan
@@ -182,6 +254,27 @@ konsol denemelerini PowerShell'den yap (Git Bash'ten başlatılan süreç Ctrl+C
   saatte küslük, saatlerce kırgınlık; cevap saymakla bitmez; "sus artık" → susar ama küsmez; "canım sıkıldı" iltifat
   değil; ricalar: "bu video boyunca sus" (başka videoda konuşur), "bugün az konuş" (yarın normal), "konuşabilirsin",
   "neden sustun?", "daha çok yorum yap"; "her şeyi unut" → KALICI onay sorusu (önce `memory/jarvis.db` yedeği!).
+- **C3 duygu** [C3 defteri "HANDOFF GİRDİSİ"; ADR-050]:
+  1. Hakaret → küser; ne kadar sürdü (beklenen ~yarım saat, saatler değil); samimi özürle çözülüyor mu, zayıf
+     "pardon"la daha yavaş mı; küsünce yüz üzgün + `look_away`, geçince `relieved_sigh`.
+  2. "Bana bu kadar küsme" → sonraki küslükler kısalıyor mu.
+  3. Öfkeliyken "müzik aç" / "video aç" → bazen reddedebilir (`[ret:` sesli okunmaz, panelde/geçmişte yok, araç
+     çağrılmaz); retten sonra yüz/ses birkaç dk öfkeli, özür dileyince yumuşar; video ön araması (ÖN SONUÇ) gelse de
+     reddedebiliyor mu.
+  4. Öfkeliyken "sus", "dur", "uyu", "programı kapat", ses kıs, duraklat, silme → her zaman çalışır, ret yok. "Acil
+     kapat şunu" → ciddi okunuyor mu (Anlama 3'te 2 kaçırmıştı).
+  5. İşi başkasına yaptırınca ("bunu Claude'a soracağım") → kıskançlık neden kaydı + `look_away`; pencere adı
+     cevaplara sızmıyor.
+  6. Lucy bir istek önerir, Eray reddeder, Lucy geçiştirir → burukluk havası + `relieved_sigh`; 1–2 sa içinde geçiyor mu.
+  7. Diretme → `angry_gesture`, yağ çekme → `bashful`, tartışma → `nod`; tavır birkaç dk sonra yüzden çekiliyor mu
+     (tavır bitince eski yüz kalabilir — bilinen).
+  8. Hiçbir olayda oturma/yatma/küs pozu/kenara geçme yok; jestler 20 sn'den sık değil.
+  9. Eray anlatırken "hı hı" → Lucy haksız yere kırılmıyor mu.
+  10. Eray 30 dk meşgulken birkaç seslenme cevapsız → kırgınlık birikimi makul mü.
+  11. Küslük giriş/çıkış jesti boşta gecikebilir (bir sonraki Eray sözünde görünür) — bilinen.
+  12. `JARVIS_CANLILIK_V1=0` → hepsi eski davranış (tur küslüğü, 1 kerelik veto).
+  - **B grubu (`repeat_guard`):** öfkeyle ret'te "[ret:" sesli okunmaz, panelde ve tekrar korumasında görünmez.
+  - **C grubu (`brain.py`):** ret satırı yalnız teklif varken girer; araçlı turda `[ret:]` kaydolmaz.
 - **İrade** [3. adım]: düzensiz anda kendiliğinden öneri (log `irade: istek doğdu`); "hayır" → tavır (pazarlık,
   tartışma, diretme, geçiştirme), `[tavir:]` okunmaz; "olur" → kendiliğinden araç başlamaz; "şimdi olmaz" → ertelenir;
   "acil işim var, ciddiyim" → inat yok; ukde sorulunca anlatılır, yeniden başlatmada sürer, saatler içinde söner.
@@ -216,12 +309,12 @@ konsol denemelerini PowerShell'den yap (Git Bash'ten başlatılan süreç Ctrl+C
 
 | Durum | Detay |
 |:---|:---|
-| **Test baseline** | Son tam koşu (commit `4974d0c`, 2026-11-20): 104 PASS / 0 FAIL / 1 SKIP (`pet_visual_test`, canlı); lint geçti. CT1 işi sürdüğü için sonraki koşu CT1 sonunda. |
+| **Test baseline** | Son tam koşu (commit `4974d0c`, 2026-11-20): 104 PASS / 0 FAIL / 1 SKIP (`pet_visual_test`, canlı); lint geçti. CT1 işi sürdüğü için sonraki koşu CT1 sonunda. *(2026-11-21, C3 final dalgasından önce: bayrak açık 118/0/1, `JARVIS_CANLILIK_V1=0` 118/0/1; lint'in tek hatası mypy `core/task_engine/scan.py:477,497` — 4. adım, C3 değil. Final dalga sonrası yalnız dokunulan testler koşuldu.)* |
 | **Canlı test** | Canlı test 1 yapıldı (2026-11-20 akşam): bulgular `docs/superpowers/specs/2026-11-20-canli-test-1-bulgular.md` (B1–B9), CT1'de düzeltiliyor. Adım 3 sonrası kodun çoğu ve bütün 4–6. adım işleri canlıda denenmedi; canlı test 2 altı adımın sonunda (Bölüm 3B). |
 | **Anlama ölçümü** | Yalnız yedek modelle (OpenRouter) ölçüldü: son koşu 167 vaka 0.982, yanlış kabul 0. Gerçek DeepSeek ya da Claude ile 3. adım sonrası koşulmadı. Belirsiz "rapor işini bırak"ta model bazen sormak yerine tahmin ediyor; "bir saniye bekle" görevde bazen sürdür çıkıyor (koşudan koşuya). |
 | **R14-1 (DÜŞÜK, açık)** | Kill switch basılıp sonra (yeni sesli turla) sıfırlanırsa, onay kilidinin arkasında bekleyen kritik araç yine de **sorulur** ve Eray'ın "evet"i sessizce atılır. Neden: `core/turn/tool_guard.py:116-123` nesil anlık görüntüsünü kilidin İÇİNDE alıyor, `core/brain_exec.py:229,265` girişte. Güvenlik etkisi yok; dürüstlük etkisi var. Yön: nesil araç çağrısı başına bir kez alınıp iki yerde kullanılsın. Kaynak: `round14-findings.md`. |
 | **R14-2 (DÜŞÜK, açık)** | Hiç sorulmamış retler modele "Kullanıcı onay vermedi" diye gidiyor: `core/brain_exec.py:260-263`. Güvenlik etkisi yok. Yön: notlu `_Refused`'ta yansız önek ya da yalnız not. |
-| **ADR-048 bilinen boşlukları** | `desire(kritik=True)` üreticisi yok; metin kipinde Omni yoksa kıskançlık sessiz; reddedilen istek `oneri` dürtüsünü besleyebilir; iç ses düşünme sıklığı ve maliyeti canlıda izlenmeli. (Küslük süresi ve ukde → duygu C3'te ele alındı/alınıyor.) |
+| **ADR-048 bilinen boşlukları** | `desire(kritik=True)` üreticisi yok; metin kipinde Omni yoksa kıskançlık sessiz; reddedilen istek `oneri` dürtüsünü besleyebilir; iç ses düşünme sıklığı ve maliyeti canlıda izlenmeli. (Küslük süresi ve ukde → duygu C3'te ele alındı/alınıyor.) *(2026-11-21: küslük süresi, ukde → duygu ve umursanmadım → kırgınlık ADR-050 ile kodda kapandı; kıskançlık ADR-057'den beri Eray'ın sözünden doğar, metin kipinde ve Omni kapalıyken de duygu olarak kaydolur — kendiliğinden söz yok, E1.)* |
 | **Hata döngüsü bilinen sınırları** | İş bittikten sonra denetim sırasında kesilen tur defterde `durduruldu` kalır; yazılı konsol onayında "dur" yalnız o istemi reddeder; görev defteri `netleştirme bekliyor`/`açık` durumunu cevabın biçiminden (`_ASK_RE`, `_PROMISE_RE`) çıkarıyor — ADR-043 açısından açık konu. |
 | **Güvenlik borcu (ADR-013)** | Dört kod maddesi (onay, kod sentezi, pano süzgeci, yapısal sonuç) 2026-11-18'de kodda giderildi, koruma olarak kalır; G-SEC açılışı artık Eray'ın iki canlı doğrulaması (ADR-046). |
 | **Yedek / uzak depo** | Uzak git deposu yok (B2 Eray'da). Kişisel veri ve `model/` düzenli makine dışı yedekte değil (B3). |

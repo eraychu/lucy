@@ -38,6 +38,23 @@ def _y(ad, tanim, serit, araclar, ipucu=""):
     return ad, Yetenek(ad, tanim, serit, None if araclar is None else frozenset(araclar), ipucu)
 
 
+def _kirmizi_cizgi_v1() -> bool:
+    """Adım 4 Görev 7: onay anlatımı bayrağa bağlı (süreç boyunca sabit; istem öneki önbelleği korunur)."""
+    try:
+        from core import config
+
+        return bool(config.get("kirmizi_cizgi.v1"))
+    except (ImportError, KeyError, ValueError):
+        return False
+
+
+def silme_ipucu(v1: bool) -> str:
+    """`silme` ailesinin ipucu; `v1` açıkken kalıcı silmenin çizgi onayını sistemin sorduğu eklenir."""
+    base = ("Silmek için `delete_file` (geri dönüşüm kutusu; geri alınabilir). Dosya bulunamazsa tahminle başka dosya "
+            "silme; `list_dir` ile benzerlerine bakıp Eray'a hangisi olduğunu sor.")
+    return base + (" Çöpe silme onaysızdır; kalıcı silme gerekirse sistem çizgi onayı sorar." if v1 else "")
+
+
 CATALOG: dict[str, Yetenek] = dict([
     _y("video", "YouTube'da video bulmak, açmak, izletmek", "tool",
        {"youtube_find", "browser_tab", "watch_context", "media_control", "page_state", "screen_click"},
@@ -67,9 +84,10 @@ CATALOG: dict[str, Yetenek] = dict([
        {"list_dir", "read_file", "write_file", "edit_file", "search_files", "run_powershell"},
        "Dosya işlerinde `list_dir`/`read_file`/`write_file`/`edit_file`/`search_files` kullan; `browser_*` ve "
        "`see_screen` çağırma."),
-    _y("silme", "dosya ya da klasör silmek", "tool", {"delete_file", "list_dir", "search_files"},
-       "Silmek için `delete_file` (geri dönüşüm kutusu; geri alınabilir). Dosya bulunamazsa tahminle başka dosya silme; "
-       "`list_dir` ile benzerlerine bakıp Eray'a hangisi olduğunu sor."),
+    # run_powershell: kalıcı silme onunla yapılır (araç istemi "Remove-Item"); Adım 4 Görev 8 kapsam denetimi aile
+    # araç kümesine bakar (çekirdek araç kümesine zaten giriyordu — modelin gördüğü araçlar değişmez).
+    _y("silme", "dosya ya da klasör silmek", "tool", {"delete_file", "list_dir", "search_files", "run_powershell"},
+       silme_ipucu(_kirmizi_cizgi_v1())),
     _y("geri_getirme", "silinmiş bir şeyi geri dönüşüm kutusundan geri getirmek", "tool", {"restore_file", "list_dir"},
        "Geri getirmek için `restore_file` (ad yeter; özgün yerine döner, doğrular). Birden fazla eşleşme ya da BULUNAMADI "
        "dönerse tahmin etme, Eray'a sor."),

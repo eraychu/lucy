@@ -13,6 +13,11 @@ Hangi hareketin oynayacağına burada karar verilir:
   * Genel sıklık: ~20 sn'de en fazla bir jest; aynı jest art arda gelmez.
 
 Sesli komutlar ("zıpla", "dans et") bu süzgeçten geçmez (main → jarvis_bridge doğrudan).
+
+C3 §5 (bayrak `canlilik.v1`): tavır ve küslük bedende. `affect.changed` (küstü / küslük geçti / öfkeyle ret /
+kıskançlık) ve `will.stance` (müzakerede seçilen tavır) olaylarına yalnız HAFİF bir jestle karşılık verilir
+(`react`; tablo aşağıda, var olan jest aralığı) ve yüz `emotion_sync.push(force=True)` ile güncellenir. Duruş, poz ya
+da kenar olayı yoktur; olay kararı tablodan gelir (kelime değil).
 """
 from __future__ import annotations
 
@@ -21,6 +26,8 @@ from typing import Any
 import re
 import threading
 import time
+
+from core.jarvis_log import swallowed as _swallowed
 
 LIGHT = {"wave", "nod", "bashful", "look_away", "greet", "celebrate", "relieved_sigh", "angry_gesture"}
 DRAMATIC = {"bow", "flip_forward", "flip_back", "cartwheel", "dance", "turn_around", "jump"}
@@ -58,6 +65,11 @@ REQUEST_WORDS = {
     "come_back": r"gel",
 }
 APOLOGY_RE = re.compile(r"özür|ozur|affet|kusura bakma|bağışla|pardon", re.I)
+
+# C3 §5 — tavır ve duygu olayı → hafif jest. Mühendislik (arayüz eşlemesi; kişilik değil). Hepsi LIGHT içinden.
+STANCE_GESTURES = {"yag_cekme": "bashful", "tartisma": "nod", "diretme": "angry_gesture", "gecistirme": "relieved_sigh"}
+AFFECT_GESTURES = {"sulk_start": "look_away", "sulk_end": "relieved_sigh", "refusal": "angry_gesture",
+                   "rival": "look_away"}
 
 MIN_GAP_SEC = 20.0
 DRAMATIC_GAP_SEC = 600.0
@@ -159,6 +171,60 @@ def idle_fidget(now: float | None = None) -> str | None:
     return g
 
 
+def react(kind: str, now: float | None = None) -> str | None:
+    """Tavır (`STANCE_GESTURES`) ya da duygu olayı (`AFFECT_GESTURES`) için hafif jest — yalnız `LIGHT`. Var olan jest
+    aralığı (`MIN_GAP_SEC`) geçerli; aralık dolmadıysa ya da olayın tabloda karşılığı yoksa None."""
+    g = STANCE_GESTURES.get(str(kind or "")) or AFFECT_GESTURES.get(str(kind or ""))
+    if g not in LIGHT:
+        return None
+    now = float(now if now is not None else time.time())
+    with _LOCK:
+        if now - _state["last_at"] < MIN_GAP_SEC:
+            return None
+        _state["last_at"], _state["last"] = now, g
+    return g
+
+
+def _canlilik() -> bool:
+    try:
+        from core import config
+
+        return bool(config.get("canlilik.v1"))
+    except (ImportError, KeyError):
+        return False
+
+
+def _embody(kind: str) -> None:
+    """Olayı bedene taşı: hafif jest (varsa; source="auto", duruş değiştirmez) + yüz güncellemesi. Hata yutulur:
+    beden ulaşılamasa da duygu ve irade sürer."""
+    g = react(kind)
+    if g:
+        try:
+            import jarvis_bridge
+
+            jarvis_bridge.send_action(g, {}, source="auto")
+        except (ImportError, OSError, RuntimeError, ValueError, TypeError, AttributeError):
+            _swallowed()
+    try:
+        from core import emotion_sync
+
+        emotion_sync.push(force=True)
+    except (ImportError, OSError, RuntimeError, ValueError, TypeError, AttributeError, KeyError):
+        _swallowed()
+
+
+def _on_affect(kind: str = "", **_payload) -> None:
+    """`affect.changed`: yalnız tabloda karşılığı olan olaylar (küstü, küslük geçti, öfkeyle ret, kıskançlık)."""
+    if str(kind or "") in AFFECT_GESTURES and _canlilik():
+        _embody(str(kind))
+
+
+def _on_stance(tavir: str = "", **_payload) -> None:
+    """`will.stance`: müzakerede seçilen tavır."""
+    if str(tavir or "") in STANCE_GESTURES and _canlilik():
+        _embody(str(tavir))
+
+
 def _fold(s: str) -> str:
     return str(s or "").replace("İ", "i").replace("I", "ı").casefold()
 
@@ -166,3 +232,12 @@ def _fold(s: str) -> str:
 def reset_for_tests() -> None:
     with _LOCK:
         _state.update(last_at=0.0, last="", dramatic_at=0.0)
+
+
+try:
+    from core import bus as _bus
+
+    _bus.subscribe(_bus.AFFECT_CHANGED, _on_affect, module="gesture")
+    _bus.subscribe(_bus.WILL_STANCE, _on_stance, module="gesture")
+except (ImportError, AttributeError, ValueError):
+    _swallowed()

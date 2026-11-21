@@ -163,10 +163,74 @@ def result_reaches_model():
     check(not hasattr(A, "parse"), "kelime ayrıştırıcısı kaldırıldı")
 
 
+def legacy_fixes_t7():
+    """Görev 7 — eski yolun (karar yok) CT1 devirleri: (e) gerekçe doğru, (f) zamanlanmış işin türü + tekrarı,
+    (g) .NET `.Delete()` kalıcı silme, (j) bilinen klasör yol eşitliğiyle, (h) onay denetçisi istemi."""
+    from mind import approval as A
+    from tools.known_folders import known_folder
+
+    desk = str(known_folder("desktop"))
+    check(A.why("write_file", {"path": desk + r"\not.md"}).startswith("az önce dış bir kaynak okudum"),
+          "(e) riskli olmayan .md: tek gerçek tetik (güvenilmeyen okuma) söylenir, 'riskli dosya' denmez")
+    check(A.why("write_file", {"path": desk + r"\kur.bat"}) == "bu dosya çalıştırılabilir", "(b)+(e) .bat çalıştırılabilir")
+    j = A.describe("schedule_job", {"title": "eşitle", "kind": "task", "repeat_minutes": 60})
+    check("görev" in j and "her saat" in j and "eşitle" in j, f"(f) görev + tekrar insan dilinde: {j}")
+    r = A.describe("schedule_job", {"title": "Annemi ara", "kind": "reminder"})
+    check("hatırlatma" in r and "bir kez" in r, f"(f) tekrarsız hatırlatma: {r}")
+    g = A.describe("schedule_job", {"title": "su", "repeat_minutes": 2880})
+    check("her 2 günde bir" in g, f"(f) gün tekrarı: {g}")
+    for cmd in ("(Get-Item C:/x/a.txt).Delete()", "Get-ChildItem | Where-Object { $_.Delete() }",
+                "[System.IO.DirectoryInfo]::new('C:/x').Delete($true)"):
+        d = A.describe("run_powershell", {"command": cmd})
+        check("KALICI" in d and "geri alınamaz" in d, f"(g) .Delete() kalıcı silme: {cmd} → {d}")
+    check(A.describe("write_file", {"path": desk + r"\not.md"}).startswith("masaüstüne"), "(j) gerçek masaüstü tanınır")
+    for yol in (r"D:\X\Desktop\not.md", r"C:\Users\Baskasi\Desktop\not.md", r"E:\Masaüstü\not.md"):
+        check(not A.describe("write_file", {"path": yol}).startswith("masaüstüne"),
+              f"(j) yalnız ADI masaüstü olan klasör masaüstü sayılmaz: {yol}")
+    from core.understanding import VERIFY_SYSTEM
+    check("lucy_nin_sozu" in VERIFY_SYSTEM and "BAĞLAMDIR" in VERIFY_SYSTEM and "onay değildir" in VERIFY_SYSTEM,
+          "(h) Lucy'nin sorusu bağlamdır, onay değildir")
+
+
+def karar_question_t7():
+    """Görev 7 (`kirmizi_cizgi.v1` açık yol): kanal `OnayIstegi` alır → soru/betim/gerekçe YALNIZ `Karar.ne`/`neden`;
+    kısa ve kesin (model çağrısı yok); `Karar.kanit` hiçbir yerde."""
+    from unittest.mock import patch
+
+    from core.mind import pending as P
+    from core.redline import Karar
+    from core.turn.tool_guard import OnayIstegi
+    from mind import approval as A
+
+    k = Karar(cizgi="yikim", eylem="onay", ne="Belgeler klasöründeki 'tez.docx' kalıcı olarak silinecek",
+              neden="geri dönüşüm kutusuna gitmeden kalıcı silinir; geri alınamaz",
+              kanit=("yargic_gerekce: SAHTE_KANIT_TIKLA",))
+    args = OnayIstegi({"command": "del C:\\Users\\E\\OneDrive\\Belgeler\\tez.docx"}, k)
+    check(dict(args) == {"command": "del C:\\Users\\E\\OneDrive\\Belgeler\\tez.docx"} and args.karar is k,
+          "OnayIstegi sözlük gibi davranır ve kararı taşır")
+    with patch("core.live_voice.generate_live_reaction", side_effect=AssertionError("çizgi sorusunda model yok")):
+        q = A.question("run_powershell", args, request="tezi sil")
+    check(q == "Belgeler klasöründeki 'tez.docx' kalıcı olarak silinecek. Onaylıyor musun?", f"kısa kesin soru: {q}")
+    check(A.describe("run_powershell", args) == k.ne and A.why("run_powershell", args) == k.neden, "betim/gerekçe Karar'dan")
+    d = A.console_detail("run_powershell", args)
+    check(d.startswith(k.ne), f"konsol satırı da Karar'ın betimiyle başlar: {d}")
+    P.reset_for_tests()
+    table = {"Evet, sil.": ("Evet, sil", "", "", "izin veriyor")}
+    sp, li = _Speaker(), _Listener(["Evet, sil."])
+    res = A.converse(sp, li, "run_powershell", args, request="tezi sil", understand_fn=_understand_by(table),
+                     verify_fn=lambda s, q: True)
+    said = " ".join(sp.said)
+    check(bool(res) and "kalıcı olarak silinecek" in said and "del " not in said and ":\\" not in said
+          and "SAHTE_KANIT" not in said, f"konuşma Karar'ın sorusuyla, ham komut/kanıt yok: {said}")
+    P.reset_for_tests()
+
+
 def main():
     describe_in_human_words()
     converse_flow()
     result_reaches_model()
+    legacy_fixes_t7()
+    karar_question_t7()
     print(f"ONAY KONUSMASI TESTI GECTI ({PASS} kontrol)")
 
 

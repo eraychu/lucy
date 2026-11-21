@@ -106,9 +106,23 @@ def apply_change(change, utterance: str = "", source: str = "user") -> dict | No
         st = state_manager.apply_rule(utterance or tur, source, modes=modes, pose=pose, pose_locked=locked)
         if tur in ("gezinebilirsin", "kalk") and not st["modes"].get("override_lock"):
             st = state_manager.clear_rule()
+        if tur == "gezinebilirsin":
+            _invite_roam(why)
         _sync_pose(pose, "user", why)
         return {"kind": tur, "state": st}
     return None
+
+
+def _invite_roam(why: str) -> None:
+    """Eray gezinmeye davet etti / izin verdi: hareket dürtüsü bir kez beslenir; ne zaman kalkacağına yine iç dünya
+    karar verir (olasılıklı, ADR-044). Eskiden izin yalnız "yerinde dur" kuralını kaldırıyordu; Lucy "bir tur atayım"
+    deyip yürümüyordu (E2E 2026-11-21)."""
+    try:
+        from core.mind import urges
+
+        urges.feed("hareket", float(urges.params()["besleme"]["hareket_davet"]), f"gezinme daveti ({why})")
+    except (ImportError, KeyError, TypeError, ValueError, OSError):
+        _swallowed()
 
 
 def _rica_metni(change, utterance: str, varsayilan: str) -> str:

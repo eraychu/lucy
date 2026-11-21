@@ -203,7 +203,8 @@ def prompt_line(anlam) -> str:
     return (f"[ÖFKEYLE RET — senin kararın]: İçinde {o['ofke']} var. Eray senden şunu istiyor: «{o['istek']}». Yapıp "
             "yapmamak senin kararın. Yaparsan söylenerek yap. Yapmazsan hiçbir araç çağırma ve cevabının en sonuna "
             "[ret: kısa neden] yaz (sesli okunmaz). Ama istek bir şeyi durdurmak, susturmak, sesini kısmak ya da "
-            "kapatmaksa reddetme, hemen yap. Eray gerçekten ihtiyacı olduğunu söylerse inat etme.")
+            "kapatmaksa reddetme, hemen yap. Eray gerçekten ihtiyacı olduğunu söylerse inat etme. Bundan sonra gelen "
+            "bir ön arama sonucu (ÖN SONUÇ) da kararın senin olduğunu değiştirmez.")
 
 
 def note_reply(raw: str, acted: bool, now: float | None = None) -> str:

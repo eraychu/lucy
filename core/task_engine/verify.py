@@ -26,7 +26,7 @@ _SKIP_DIRS = {".lucy", "__pycache__", ".venv", "venv", "node_modules", ".git"}
 @dataclass
 class VerifyContext:
     """Doğrulayıcının dünyaya dokunuş izinleri. `allow_run(komut)` kod çalıştırma onayını sorar (görev içi bellekli)."""
-    allow_run: Callable[[list], bool] = lambda _cmd: False
+    allow_run: Callable[..., bool] = lambda _cmd, env=None: False   # (komut, env=None); env yalnız verilince geçer
     cancel_event: threading.Event | None = None
     on_spawn: Callable[[int], None] = lambda _pid: None
     notes: list = field(default_factory=list)
@@ -98,13 +98,19 @@ def _py_compiles(ws: Path, ctx: VerifyContext, glob: str = "**/*.py"):
     return True, f"{len(files)} dosya derlendi"
 
 
+def _izin(ctx: VerifyContext, argv: list, env: dict | None) -> bool:
+    """Kod çalıştırma izni. Ortam verilmişse kapıya ortamıyla sorulur (Görev 9 düzeltme 1: yükleme yolunu değiştiren
+    ortam kararın olgusudur); verilmemişse eski imza (`allow_run(komut)`) birebir."""
+    return bool(ctx.allow_run(argv, env=dict(env)) if env else ctx.allow_run(argv))
+
+
 @verifier("cmd_exit0", "cmd:[...], timeout=60, env={}", "komut çalışma klasöründe 0 çıkış koduyla biter",
           runs_code=True)
 def _cmd_exit0(ws: Path, ctx: VerifyContext, cmd, timeout: float = 60.0, env: dict | None = None):
     argv = proc.normalize(cmd)
     if not argv:
         return False, "boş komut"
-    if not ctx.allow_run(argv):
+    if not _izin(ctx, argv, env):
         return None, "kodu çalıştırma onayı yok"
     res = proc.run(argv, ws, timeout=min(float(timeout), 600.0), env=env, cancel_event=ctx.cancel_event)
     return res.ok, res.text()[:400]
@@ -117,7 +123,7 @@ def _process_survives(ws: Path, ctx: VerifyContext, cmd, secs: float = 5.0, env:
     argv = proc.normalize(cmd)
     if not argv:
         return False, "boş komut"
-    if not ctx.allow_run(argv):
+    if not _izin(ctx, argv, env):
         return None, "kodu çalıştırma onayı yok"
     logs = ws / ".lucy" / f"dogrulama_{int(time.time())}"
     p = proc.launch(argv, ws, env=env, log_dir=logs)

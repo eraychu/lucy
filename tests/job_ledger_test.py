@@ -34,6 +34,9 @@ os.environ.setdefault("JARVIS_RAPPORT_FILE", str(TMP / "rapport.json"))
 os.environ.setdefault("JARVIS_LUCY_STATE_FILE", str(TMP / "lucy_state.json"))
 
 import config.settings  # noqa: E402,F401 — .env'i override=True ile yükler; anahtarlar SONRA temizlenir
+if __name__ == "__main__":   # job_ledger_test is also imported by the wiring tests (which pin the flag ON)
+    os.environ["JARVIS_KIRMIZI_CIZGI_V1"] = "0"   # final wave I1: legacy (flag-off) expectations; the new path has its own tests
+
 
 for _k in [k for k in os.environ if k.endswith("_API_KEY") or k.endswith("_API_KEYS")]:
     os.environ.pop(_k, None)
@@ -1874,6 +1877,81 @@ def r13_3_kill_switch_refuses_late_yes():
         S.reset_kill_switch()
 
 
+def r12_1_r13_3_flag_on():
+    """Görev 7 (`kirmizi_cizgi.v1` açık): R12-1 ve R13-3 korumaları yeni yolda da — düzeltme turu çağıranın kanalına
+    sorar (kalıcı silme, kanal yok → ret, konsol yok); acil durdurmadan sonra geç "evet" çalıştırmaz. Karar derlem
+    vakasının saf olgularıyla (`brain_exec._redline_facts`); araç sahte."""
+    import copy
+    from core import brain as B
+    from core.turn import provenance as P, tool_guard
+    from soul import safety_shield as S
+    from tools import redline_eval as E
+    from unittest.mock import MagicMock
+
+    c = next(x for x in E.all_cases() if x.id == "Y-PS-05")   # kalıcı silme (tez.docx)
+    cmd = json.dumps(c.args)
+    facts = patch("core.brain_exec._redline_facts", lambda: copy.deepcopy(c.baglam))
+    old = os.environ.get("JARVIS_KIRMIZI_CIZGI_V1")
+    os.environ["JARVIS_KIRMIZI_CIZGI_V1"] = "1"
+    try:
+        for case in ("voice", "no_channel"):
+            M = _lane_mod()
+            _fresh()
+            j, log = _r12_jarvis(M)
+            n = {"c": 0}
+
+            def create(**kw):
+                n["c"] += 1
+                if _is_recovery(kw):
+                    n["r"] = n.get("r", 0) + 1
+                    return _resp(_ToolMsg([_TC(9, "run_powershell", cmd)]) if n["r"] == 1 else M._Msg("Düzelttim."))
+                return _resp(_ToolMsg([_TC(1, "run_powershell", cmd)]) if n["c"] == 1 else M._Msg("Sildim."))
+
+            j.client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+            console, asked = [], []
+
+            def on_approval(name, args):
+                asked.append(name)
+                return False
+            ps = MagicMock(return_value="SAHTE: çalıştı")
+            a = M.A(hedefler=[M.H("silme", "sil", "tez.docx")])
+
+            def run():
+                with _r12_patches(B, _reject_once(), console, (patch("core.brain_exec.run_powershell", ps), facts)):
+                    kw = {} if case == "no_channel" else {"on_approval": on_approval}
+                    with P.staged(P.eray("tezi kalıcı sil")):
+                        return j.ask("tezi kalıcı sil", anlam_box=M.box(a), voice_mode=True, on_sentence=lambda s: None,
+                                     **kw)
+            M._patched(run)
+            check(console == [] and ps.call_count == 0, f"bayrak açık {case}: konsol yok, onaysız iş çalışmaz: {log}")
+            if case == "voice":
+                check(asked == ["run_powershell", "run_powershell"], f"bayrak açık: düzeltme turu da kanala sorar: {asked}")
+            else:
+                check(asked == [] and any("onay" in x[2].casefold() for x in log), f"bayrak açık: kanal yok → ret: {log}")
+        j = _r12_jarvis(_lane_mod())[0]
+        for case in ("wrapped", "raw", "reset_between"):
+            S.reset_kill_switch()
+            ps = MagicMock(return_value="SAHTE: silindi")
+
+            def eray(name, args):
+                S.trigger_kill_switch("test")
+                if case == "reset_between":
+                    S.reset_kill_switch()
+                return True
+            chan = eray if case == "raw" else tool_guard.approval_channel(eray, threading.Event())
+            P.begin_turn(P.eray("tezi kalıcı sil"))
+            with patch("core.brain_exec.run_powershell", ps), patch("core.brain_exec._redline_facts",
+                                                                     lambda: copy.deepcopy(c.baglam)):
+                r = B.Jarvis._execute_tool_inner(j, "run_powershell", json.loads(cmd), on_approval=chan)
+            check(ps.call_count == 0 and "acil" in str(r).casefold(), f"bayrak açık {case}: geç evet çalıştırmaz: {r}")
+    finally:
+        S.reset_kill_switch()
+        if old is None:
+            os.environ.pop("JARVIS_KIRMIZI_CIZGI_V1", None)
+        else:
+            os.environ["JARVIS_KIRMIZI_CIZGI_V1"] = old
+
+
 def main():
     ledger_begin_and_finish_by_id()
     continuation_carries_job_id()
@@ -1905,6 +1983,7 @@ def main():
     r13_1_background_inherits_turn_taint()
     r13_2_parallel_batch_approvals_one_at_a_time()
     r13_3_kill_switch_refuses_late_yes()
+    r12_1_r13_3_flag_on()
     print(f"GOREV DEFTERI KIMLIK TESTI GECTI ({PASS} kontrol)")
 
 

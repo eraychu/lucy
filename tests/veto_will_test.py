@@ -131,6 +131,8 @@ def ofkeli_teklif():
         check("sonraki şarkıya geç" in line and "belirgin öfke" in line, "istek ve his satırda")
         check("durdurmak" in line and "susturmak" in line and "kapatmak" in line and "reddetme" in line,
               f"I-1: durdurma / susturma / kapatma isteği reddedilmez koşulu satırda: {line}")
+        check("ÖN SONUÇ" in line and "değiştirmez" in line,
+              f"I-2: sonradan gelen ön arama sonucu kararın Lucy'de olduğunu değiştirmez: {line}")
         check(len(line) <= int(config.get("prompt.section_cap_chars")), "bölüm sınırını aşmaz")
         check(V.offer(_anlam(), axes={"anger": 0.9})["ofke"] == "yoğun öfke", "verilen eksenler kullanılır")
 
@@ -388,6 +390,45 @@ def bayrak_kapali():
         check(sm.get()["veto"]["used"] is True, "bayrak açık: iade edilecek hak yok (R3)")
 
 
+# ---------------------------------------------------------------- I-1: davranış yönergesi ret teklifiyle çelişmez
+_KOSULSUZ_YAP = ("yerine getir", "eksiksiz yap", "işi yap", "yapmaktan kaçınma")
+
+
+def _tutum_hakaret():
+    from core.understanding.schema import Tutum
+
+    return [Tutum(tur="hakaret", siddet=0.8)]
+
+
+def davranis_ret_celismez():
+    """Ret teklifi öfke "belirgin" bandında doğar; aynı istemdeki davranış yönergesi (huysuz / kızgın / küs) orada
+    koşulsuz "işi yap" demez: keyfi isteği reddetmek yalnız ÖFKEYLE RET satırı varken Lucy'nin kararıdır."""
+    from soul import veto_gate as V
+
+    durumlar = (("huysuz", lambda m: m.set_axes(anger=0.5)), ("kizgin", lambda m: m.set_axes(anger=0.8)),
+                ("kus", lambda m: m.on_user_message("sen aptalsın", signals=_tutum_hakaret())))
+    for ad, kur in durumlar:
+        with ortam(f"i1_{ad}") as (mood, _sm, _c):
+            kur(mood)
+            if ad == "kus":
+                check(mood.label() == "sulk", f"{ad}: küs ({mood.label()})")
+            else:
+                check(V.prompt_line(_anlam()), f"{ad}: aynı öfkede ret teklifi var")
+            for metin in (mood.prompt_directives(), mood.prompt_line()):
+                bad = [s for s in _KOSULSUZ_YAP if s in metin]
+                check(not bad, f"{ad}: bayrak açık yönergede koşulsuz 'işi yap' yok {bad}: {metin}")
+                check("ÖFKEYLE RET" in metin and "keyfi" in metin and "söylenerek" in metin,
+                      f"{ad}: ret yalnız teklif satırı varken; yoksa söylenerek yapar: {metin}")
+                check(not re.search(r"\d", mood.prompt_directives()), f"{ad}: yönergede sayı yok")
+    eski = {"huysuz": "PC işlerini söylenerek de olsa yerine getir", "kizgin": "yapmaktan kaçınma; işi yap",
+            "kus": "Senden bir PC işi istenirse yine de eksiksiz yap"}
+    for ad, kur in durumlar:
+        with ortam(f"i1_{ad}", flag=False) as (mood, _sm, _c):
+            kur(mood)
+            d = mood.prompt_directives()
+            check(eski[ad] in d and "ÖFKEYLE RET" not in d, f"bayrak kapalı {ad}: eski yönerge aynen: {d}")
+
+
 # ---------------------------------------------------------------- iç dünya ve persona
 def ic_dunya_parametreleri():
     import yaml
@@ -442,7 +483,7 @@ def brain_satiri():
 if __name__ == "__main__":
     for fn in (sakin_teklif_yok, ofkeli_teklif, korunanlar_hic, hizli_beyne, etiket_temizligi, arac_cagrildiysa,
                ret_kaydi, sayac_yok, satir_toplam, kelime_yolu_yok, bayrak_kapali, ic_dunya_parametreleri, persona_irade,
-               brain_satiri):
+               brain_satiri, davranis_ret_celismez):
         fn()
         print(f"OK {fn.__name__}")
     print(f"veto_will_test: {PASS} kontrol geçti")

@@ -20,14 +20,18 @@ RISKS = ("R0", "R1", "RUN", "R2", "R3", "R4")
 @dataclass(frozen=True)
 class ToolSpec:
     name: str
-    summary: str                                   # Türkçe tek satır (planlayıcı/katalog)
+    summary: str | Callable[[], str]               # Türkçe tek satır (planlayıcı/katalog); işlev → çağrı anında
     parameters: dict                               # JSON şeması (properties/required)
     handler: Callable[[dict, Any], str]            # (argümanlar, bağlam) -> sonuç metni (tool_result önekli)
     domain: str = "genel"
     risk: Callable[[dict, Any], str] = lambda _a, _c: "R1"
 
+    def ozet(self) -> str:
+        """Tarif metni; işlevse ÇAĞRI anında üretilir (bayrağa bağlı tarif içe aktarmada donmasın; Görev 9)."""
+        return str(self.summary() if callable(self.summary) else self.summary)
+
     def definition(self) -> dict:
-        return {"type": "function", "function": {"name": self.name, "description": self.summary,
+        return {"type": "function", "function": {"name": self.name, "description": self.ozet(),
                                                  "parameters": self.parameters}}
 
 
@@ -51,7 +55,7 @@ class Registry:
         return [s.definition() for n, s in self._specs.items() if names is None or n in names]
 
     def describe(self, names=None) -> str:
-        return "\n".join(f"- {n}: {s.summary}" for n, s in self._specs.items() if names is None or n in names)
+        return "\n".join(f"- {n}: {s.ozet()}" for n, s in self._specs.items() if names is None or n in names)
 
     def risk_of(self, name: str, args: dict, ctx: Any = None) -> str:
         spec = self.get(name)

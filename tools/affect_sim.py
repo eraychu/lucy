@@ -4,7 +4,8 @@ Küslük süresi istatistiksel bir iç durumdur (günlük kayma, ilişki, onarı
 Ağ yok, LLM yok, gerçek dosyaya dokunmaz:
 
 - saat sahtedir (`time.time` yamalanır; taban 2026-11-20 12:00 yerel — pencere gece yarısını geçmez),
-- `mood` / `rapport` geçici dosyalara yönelir, iş bitince eski yollar ve bayrak geri yüklenir,
+- `mood` / `rapport` / `will` (`JARVIS_WILL_FILE` + modül yolu; C3 ukde olayı) geçici dosyalara yönelir, iş bitince
+  eski yollar, env ve bayrak geri yüklenir,
 - günlük kayma tohumu `urges.set_seed_for_tests`,
 - Eray'ın sözü Anlama'nın çıktısı gibi verilir: `on_user_message(text, signals=[Tutum…])` (kelime yolu değil),
 - Lucy'nin cevabı canlıdaki gibi iki olaydır: `on_lucy_reply` + `LUCY_SPOKE` (mood aboneliği `_on_lucy_spoke`).
@@ -177,7 +178,7 @@ def run(scenario: str, seed: int, minutes: float = 240, step_sec: float = 10, fl
         import config.settings  # noqa: F401 — .env'i override=True ile yükler; bayrak ortamı ONDAN SONRA yazılır
     except ImportError:
         pass
-    from core.mind import rapport, urges
+    from core.mind import rapport, urges, will
     from core.understanding.schema import Tutum
     from soul import mood
     from soul.affect import grievances
@@ -187,6 +188,7 @@ def run(scenario: str, seed: int, minutes: float = 240, step_sec: float = 10, fl
     old_flag = os.environ.get(FLAG_ENV)
     old_mood_path = mood.MOOD_PATH
     old_store = rapport.STORE
+    old_will, old_will_env = will.STORE, os.environ.get("JARVIS_WILL_FILE")   # C3 Task 6: ukde olayı will'den iner
     old_seed = urges._S.get("seed")
     clock = [BASE_TS]
     etiketler: list = []
@@ -201,6 +203,8 @@ def run(scenario: str, seed: int, minutes: float = 240, step_sec: float = 10, fl
         with patch.object(time, "time", lambda: clock[0]), \
                 patch.object(rapport, "situation", lambda: dict(_BOS_DURUM)):
             rapport.reset_for_tests(str(tmp / "rapport.json"))
+            os.environ["JARVIS_WILL_FILE"] = str(tmp / "will.json")
+            will.reset_for_tests(str(tmp / "will.json"))
             mood.MOOD_PATH = tmp / "mood.json"
             mood.reset()
             seen: set = set()
@@ -231,6 +235,11 @@ def run(scenario: str, seed: int, minutes: float = 240, step_sec: float = 10, fl
         mood.flush()   # gecikmeli yazıcı geçici dizin silindikten sonra onu yeniden yaratmasın
         mood.MOOD_PATH = old_mood_path
         rapport.reset_for_tests(str(old_store), keep_file=True)
+        will.reset_for_tests(str(old_will), keep_file=True)
+        if old_will_env is None:
+            os.environ.pop("JARVIS_WILL_FILE", None)
+        else:
+            os.environ["JARVIS_WILL_FILE"] = old_will_env
         urges.set_seed_for_tests(old_seed)
         if old_flag is None:
             os.environ.pop(FLAG_ENV, None)

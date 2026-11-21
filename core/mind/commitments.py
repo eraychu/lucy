@@ -17,6 +17,10 @@ Durumlar: çalışıyor · netleştirme bekliyor (Lucy sordu; soru Bekleyen Soru
 durduruldu (tur kesildi; iş açık kalır) · yapıldı (doğrulanmış başarılı araç) · vazgeçildi.
 CT1 B5: Eray süren işe ek söz katarsa iş sürer ve ek işe yazılır (`extend`); durdurulan işin nedeni doğrulanmış olaydan
 yazılır (`stop(neden=)`) — Lucy "neden durdu?" sorusunda sebep uydurmaz.
+Adım 4 Görev 10 (S4.3): Lucy'nin KENDİ işi (özerk görev, `core/mind/autonomy`) de kimlikli kalemdir (`begin_own`,
+`kaynak="lucy"`, görev motoru kimliği `gorev_id`). Kullanıcı turu onu durdurmaz, `running_id()` (kullanıcı turunun işi)
+onu saymaz; sonucu görev motorunun kanıtlı aşamasından yazılır (`finish_own`). Eray "bırak onu" derse Anlama bu kimliği
+seçer: `cancel` kalemi kapatır ve görevi durdurur (`autonomy.on_ledger_closed`; ADR-049 — kimliksiz vazgeç kapatmaz).
 Açık işler bilinç bloğunda görünür (en çok 3). Kod cümle yazmaz (ADR-010): yalnız durum bildirir.
 Kalıcılık: `data/commitments.json` (son 1 saat; git dışı).
 """
@@ -130,20 +134,23 @@ def open_jobs(now: float | None = None) -> list[dict]:
     with _LOCK:
         _load()
         return [{"is_id": str(x["id"]), "is": str(x.get("goal") or "")[:120],
-                 "durum": "şu an çalışıyor" if x["status"] == RUNNING else x["status"],
+                 "durum": ("şu an çalışıyor" + (" (Lucy'nin kendi işi)" if x.get("kaynak") == "lucy" else ""))
+                 if x["status"] == RUNNING else x["status"],
                  "ne_zaman": _ago(t - float(x.get("updated") or 0))} for x in _open_items(t)]
 
 
 def running_id(task_id: str | None = None) -> str:
     """Şu an süren işin kimliği (Lucy bir araç turunda) ya da "". `task_id`: kesilen kullanıcı turunun kimliği
     (`lane.turn_task`) → YALNIZ o turun işi hâlâ çalışıyorsa onun kimliği (tur 8 N1; "" → o turda iş yok). None →
-    en yeni süren iş (araç turu yalnız kullanıcı turunda iş açtığından tek)."""
+    en yeni süren iş (araç turu yalnız kullanıcı turunda iş açtığından tek). Lucy'nin kendi işi (Görev 10) kullanıcı
+    turunun işi değildir: sayılmaz (araya giren "dur" onu kimliksiz durdurmaz)."""
     with _LOCK:
         _load()
         if task_id is not None:
             return next((str(x["id"]) for x in _ITEMS if task_id and x.get("task_id") == task_id
                          and x["status"] == RUNNING), "")
-        return next((str(x["id"]) for x in reversed(_ITEMS) if x["status"] == RUNNING), "")
+        return next((str(x["id"]) for x in reversed(_ITEMS) if x["status"] == RUNNING and x.get("kaynak") != "lucy"),
+                    "")
 
 
 def _running(is_id: str) -> dict | None:
@@ -225,7 +232,8 @@ def begin(goal: str, *, task_id: str, job_id: str = "", now: float | None = None
     with _LOCK:
         _load()
         for x in _ITEMS:
-            if x["status"] == RUNNING and x.get("task_id") != task_id:
+            # Lucy'nin kendi işi (Görev 10) görev motorunda kendi iş parçacığında sürer: Eray'ın yeni turu onu durdurmaz.
+            if x["status"] == RUNNING and x.get("task_id") != task_id and x.get("kaynak") != "lucy":
                 x.update(status=STOPPED, updated=t, neden="yeni bir isteğe geçildi")   # CT1 B5: doğrulanmış neden
         if job_id:
             item = _job(job_id, t)
@@ -242,6 +250,56 @@ def begin(goal: str, *, task_id: str, job_id: str = "", now: float | None = None
         return str(item["id"])
 
 
+def begin_own(goal: str, *, gorev_id: str, ref: str = "", now: float | None = None) -> str:
+    """Lucy'nin KENDİ işi başladı (özerk görev; `core/mind/autonomy`): deftere kimlikli kalem ("çalışıyor",
+    `kaynak="lucy"`, `gorev_id` = görev motoru kimliği, `ref` = istek kimliği). Başka işi durdurmaz. Dönüş: kimlik."""
+    t = _now() if now is None else now
+    with _LOCK:
+        _load()
+        item = {"id": _new_id(), "goal": str(goal or "")[:160], "created": t, "status": RUNNING, "updated": t,
+                "kaynak": "lucy", "gorev_id": str(gorev_id or ""), "ref": str(ref or "")}
+        _ITEMS.append(item)
+        _trim()
+        _save()
+        return str(item["id"])
+
+
+def finish_own(is_id: str, status: str, last: str = "", now: float | None = None) -> dict | None:
+    """Lucy'nin kendi işinin sonucu — görev motorunun KANITLI aşamasından (`autonomy`; işçinin cümlesi değil). Yalnız
+    hâlâ çalışan / durdurulmuş kendi işi değişir: Eray kimlikle vazgeçtiyse (vazgeçildi) öyle kalır."""
+    t = _now() if now is None else now
+    with _LOCK:
+        _load()
+        item = next((x for x in _ITEMS if str(x.get("id")) == str(is_id or "") and x.get("kaynak") == "lucy"), None)
+        if item is None or item["status"] not in (RUNNING, STOPPED):
+            return None
+        item.update(status=str(status), updated=t, last=" ".join(str(last or "").split())[:160])
+        item.pop("neden", None)
+        _save()
+        return dict(item)
+
+
+def own_job(gorev_id: str) -> dict | None:
+    """Görev motoru kimliğiyle Lucy'nin kendi işinin kalemi (en yenisi; kopya) ya da None."""
+    with _LOCK:
+        _load()
+        item = next((x for x in reversed(_ITEMS) if gorev_id and x.get("kaynak") == "lucy"
+                     and str(x.get("gorev_id") or "") == str(gorev_id)), None)
+        return dict(item) if item is not None else None
+
+
+def _kendi_isi_kapandi(item: dict | None) -> None:
+    """Kapanan kalem Lucy'nin kendi işiyse görevi de durur (`autonomy.on_ledger_closed`; kilit DIŞINDA çağrılır)."""
+    if not item or item.get("kaynak") != "lucy":
+        return
+    try:
+        from core.mind import autonomy
+
+        autonomy.on_ledger_closed(dict(item))
+    except (ImportError, AttributeError, KeyError, TypeError, ValueError, OSError, RuntimeError):
+        pass   # defter kapandı; görev durdurulamadıysa autonomy kendi süpürmesinde kalemi kapalı görür
+
+
 def _result(answer: str, statuses: list[str]) -> str | None:
     """Turun sonucu (cevap + araç sonuçları) → iş durumu; belirsizse None."""
     if _ASK_RE.search(answer):
@@ -250,6 +308,8 @@ def _result(answer: str, statuses: list[str]) -> str | None:
     bad = [s for s in statuses if s in ("error", "empty", "unverified", "timeout", "blocked", "denied")]
     if "denied" in statuses:
         return "vazgeçildi"
+    if "deferred" in statuses and not bad:
+        return "açık"   # Adım 4: çizgi işi Eray yokken ertelendi (Eray dönünce sorulur) — başarısız değil, bekliyor
     if ok and not bad:
         return "yapıldı"
     if bad:
@@ -374,7 +434,9 @@ def cancel(is_id: str, now: float | None = None) -> dict | None:
     with _LOCK:
         _load()
         item = _job(str(is_id or ""), t)
-        return _close(item, t) if item is not None else None
+        out = _close(item, t) if item is not None else None
+    _kendi_isi_kapandi(out)   # Görev 10: Lucy'nin kendi işi → görevi de durur
+    return out
 
 
 def _close(item: dict, t: float) -> dict:
@@ -392,7 +454,9 @@ def cancel_latest(now: float | None = None) -> dict | None:
     with _LOCK:
         _load()
         items = [x for x in _open_items(t) if x["status"] != RUNNING]
-        return _close(max(items, key=lambda x: float(x.get("updated") or 0)), t) if items else None
+        out = _close(max(items, key=lambda x: float(x.get("updated") or 0)), t) if items else None
+    _kendi_isi_kapandi(out)
+    return out
 
 
 def _which_questions(_pending) -> list:
@@ -461,7 +525,7 @@ def _goal_text(x: dict) -> str:
 
 def _state_text(x: dict) -> str:
     if x["status"] == RUNNING:
-        return "şu an çalışıyor"
+        return "kendi işin olarak şu an sürüyor" if x.get("kaynak") == "lucy" else "şu an çalışıyor"
     if x["status"] == STOPPED and x.get("neden"):
         return f"durduruldu — neden: {x['neden']}"
     return x["status"]

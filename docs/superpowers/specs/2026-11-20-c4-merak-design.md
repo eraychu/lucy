@@ -173,3 +173,68 @@
 - **E2:** "'Ekranıma bakma' diye bir rica (merak davranışı) olsun mu?"
   - **Varsayılan: bu dilimde yok.** Mahremiyetin otoritesi var olan Omni duraklatması (görüşme / hassas pencere) ve
     `omni.enabled`'dır. İstenirse sonraki şema sürümünde (`DAVRANISLAR += "merak"`, C3'ün v9'undan sonra) eklenir.
+
+## Y1 sonrası değişiklik (2026-11-21; Y1 Yaşam motoru / ADR-058 ile uyum)
+
+> Kaynak: `docs/superpowers/specs/2026-11-21-y1-yasam-motoru-design.md`. Bu bölüm yukarıdaki tasarımın üstünde geçerlidir;
+> çelişkide bu bölüm kazanır. Kararlar Eray'ın "tam yetki" talimatıyla Claude'undur; her birinin maliyeti yazılıdır.
+
+1. **Sıra ve eski yol.** C4, `canlilik.v1` eski yol temizliğinden ve Y1'den sonra gelir (C6 ile paralel). `canlilik.v1`
+   bayrağı artık yoktur: "Bayrak ve geri alma" bölümündeki eski yol (eşik 0,6, 20 sn, saatte 30 kolaj, konuşma kapılı
+   bakış, 12 sn tazeleme, yedek yolda 1 sn / 1200 kare) **korunmaz**; bu anahtarlar (`omni.interest_threshold`,
+   `omni.collage_per_hour`, `screen.vision_refresh_sec`, `watch.frame_interval_sec`, `watch.max_frames_per_hour`) kodla
+   birlikte silinir. `JARVIS_CANLILIK_V1=0` koşusu ve bayrak-kapalı ikiz test yazılmaz (Eray 2026-11-21). C4'ün yeni
+   bayrağı yoktur.
+2. **Sessiz kanal kümesi.** CT1 `SESSIZ_KANALLAR`'ı `{"hareket"}` ile kurdu; C4 `"merak"`ı ekler → `{"hareket",
+   "merak"}`. `_compute`'ta merak değerleri Y1'in `ic_dunya.yasam` bölümünden SONRA hesaplanır (kayma dizisi korunur).
+3. **Bakış hakemin eylemi değildir (Y1 K2).** `allows_look` merakın tek yuvarlayıcısı kalır; algısal bakış eylemle
+   paralel yürür (Lucy yürürken, otururken, konuşurken de bakar). Hakemin işi bakışın **sonucuyla** başlar: ilginç sonuç
+   `yorum`'u besler; olgunlaşırsa söz kapısında hakem `konus:yorum`, (C5'ten sonra) `bakisla` ve `hic` arasında seçer.
+   **Maliyet yanlışsa:** bakışın kendisi başka eylemlerle tartılmaz; gerekirse sonradan bir "dikkat izi" hakeme eklenir.
+4. **`merak.ilgi` → Y1 sevgisi.** Sabit `ic_dunya.merak.ilgi` tablosunun yerine `ilgi(etkinlik) = life.sevgi(o bağlamdaki
+   `fiil: izle` etkinliği)` — persona `yasam.etkinlikler`'de `erayin_oyununu_izlemek` (`oyun`), `erayla_izlemek`
+   (`izliyor`); karşılığı yoksa `ic_dunya.merak.ilgi_varsayilan`. Lucy Eray'ın oyununu izlemeyi sevdikçe oyunda daha çok
+   bakar; sevgisi sönerse azalır. "Hedef değil"deki "konu bazlı kişisel ilgi öğrenimi" böylece etkinlik düzeyinde gelir;
+   konu düzeyi Y1 yansımasının edindiği ilgilerden. **Maliyet yanlışsa:** ilgi tablosu sabit karaktere döner.
+5. **`izle` fiili (Y1 `register_fiil`; sevilen etkinlik).** "Eray'ın ekranındaki bir şeyi dikkatle izlemek" süren bir
+   etkinliktir (`surer=True`).
+   - Tetik: olay `etkinlik_degisti` (Eray o bağlama geçti) ya da `merak` olgun.
+   - Uygunluk: Omni çalışıyor ve duraklatılmamış, Eray `present`, etkinlik `görüşme` değil, `screen.vision_on_change` açık.
+   - Yürütücü: izleme süresince `look_receptivity`'ye `ic_dunya.merak.izleme_dikkati × sevgi` kadar pay eklenir; Lucy
+     gerçekten daha çok bakar.
+   - Kanıt: bu süredeki gerçek bakışlar (`merak_bakis`). Hiç bakış olmadan etkinlik "kanıt kayboldu" ile biter (sahte
+     izleme yok).
+   - Bitiş: Eray'ın etkinliği değişince, doyma ya da başka bir seçenek kazanınca. C5 gelince beden o pencerenin
+     köşesine/kenarına yerleşir.
+6. **İzlerken gerçek duygusal tepki (vizyon §8C.3; Eray: "ahh neden bu kadar kötü oynuyorsun", "vay a.k.").**
+   - Yorum istemi (`watch_react._live_context`) "merak, şaşkınlık, espri, tahmin, soru…" listesinin yerine Lucy'ye sahnenin
+     onu gerçekten ne hissettirdiğini sorar: heyecan, sinir, şaşkınlık, üzüntü, keyif. Tepki o hissin şiddetindedir;
+     ağzından küfür kaçabilir; hazır kalıp yoktur; Eray oyundaysa ona sevgiyle sataşabilir ([TAKILMA İZNİ] kapalıysa
+     hayır). Persona `modes.watch` ve `style.live_system` aynı ilkeyle güncellenir; uzunluk sayısı yazılmaz.
+   - Model sözün sonuna biçim etiketi yazar: `[his: heyecan|sinir|saskinlik|uzuntu|keyif <0-1>]`. Etiket söylenmeden
+     önce `watch_react`'in üretim işlevinde ayrılır (VoiceGate'e etiketsiz metin gider; B grubuna dokunulmaz); ad
+     `will.IRADE_ETIKETLERI`'ne de eklenir ki diğer yollarda sızmasın (tek temizlik kuralı). Ayrı LLM çağrısı yoktur.
+   - `AffectEvent("sahne", sub=his, intensity=şiddet, text=sahne özeti)` → `soul/mood` yeni dal: heyecan → oyunbazlık ve
+     enerji yukarı; sinir → öfke **içeriğe** (Eray'a değil: kırgınlık defterine yazılmaz, Eray'a sitem doğurmaz); şaşkınlık
+     → kısa uyarılma; üzüntü → valens hafif aşağı; keyif → valens yukarı. His eksenlerin kendi sönmesiyle sürer ve
+     sonraki sahne tepkisine yansır (heyecan birikir); sayaç yoktur.
+   - `[his:]` yoksa duygu olayı yoktur (uydurma his yok). `[SESSIZ]` sözleşmesi aynen kalır.
+   - Güçlü ilginç an + güçlü his → Y1 `life.note_encounter` (yeni ilgi adayı; görüşme ve Omni duraklatmasında yok).
+7. **Oyunda tepe anlara tepki (Claude kararı; E3).** Bugün oyun/odaklı işte alıcılık 0,003/0,005 olduğu için Lucy güçlü
+   bir anda da neredeyse hiç tepki vermez; Eray'ın örneği bunun tersini istiyor. Yalnız izleme yorumu kapısında (`watch`,
+   kanal `yorum`) alıcılığa **an gücü** girer: `alicilik_tepki = taban(etkinlik) + (1 − taban) · an_gucu^tepki_us`
+   (`an_gucu` = görme `ilginc/3` ile ses patlamasının büyüğü). Sıradan oyun akışında bugünkü sessizlik korunur; ölüm,
+   zafer gibi tepe anlarda kısa bir ünlem mümkün olur. Seslenme ve diğer kanallar değişmez; "oyunda sus" ricası ve C6
+   izlenimi (`rapport.tilt`) her zaman önce gelir. **Maliyet yanlışsa:** Lucy oyunda Eray'ı rahatsız eder; tek bir rica
+   ya da C6 izlenimi söndürür; varsayılan `tepki_us` yüksek tutulur.
+8. **Doğrulamaya ek** (`tools/curiosity_sim.py`): `izle` süresince bakış sıklığı izlemesiz eşinden yüksek; bakışsız
+   `izle` → kanıt kayboldu; `[his:]` sese, panele, geçmişe sızmaz; "sinir" olayı kırgınlık defterine yazılmaz; oyunda tepe
+   an (ilginç 3 + ses patlaması) tohumların çoğunda söz olasılığı > 0, sıradan oyun akışında ≈ 0. Kaynak denetimi: silinen
+   eski anahtarlar kodda hiç geçmez.
+9. **Kalan sayılara ek** (iç dünyanın akışı): `ic_dunya.merak.{izleme_dikkati, ilgi_varsayilan, tepki_us}`,
+   `ic_dunya.duygu.sahne.{heyecan, sinir, saskinlik, uzuntu, keyif}` (eksen etkileri).
+10. **Yalnız Eray'ın verebileceği kararlara ek (varsayılanla ilerlenir):**
+    - **E3:** "Oyun oynarken gerçekten güçlü anlarda (ölüm, galibiyet) Lucy kısa bir tepki verebilsin mi?" —
+      **Varsayılan: evet**, yalnız tepe anlarda; "oyunda sus" ricası her zaman geçerli.
+    - **E4:** "İzlerken ağzından küfür kaçabilsin mi?" — **Varsayılan: evet** (senin örneğin); "küfür etme" ricası her
+      zaman geçerli.

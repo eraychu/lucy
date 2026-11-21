@@ -132,8 +132,12 @@ def soru_kisa_ve_icsiz():
     other = approval.describe("edit_file", {"path": r"C:\Projeler\lucy\notlar.txt", "content": "gizli"})
     check("'lucy' klasöründeki" in other and "notlar" not in other and "gizli" not in other,
           f"bilinmeyen klasör: yalnız üst klasörün adı: {other}")
-    check("Belgeler" in approval.describe("write_file", {"path": r"C:\Users\Eraychu\Documents\rapor.docx"}),
-          "Belgeler klasörü adıyla")
+    # Görev 7 (CT1 (j)): bilinen klasör YOL EŞİTLİĞİYLE (gerçek yol; OneDrive yönlendirmesi) — adı yetmez.
+    from tools.known_folders import known_folder
+    check("Belgeler" in approval.describe("write_file", {"path": str(known_folder("documents") / "rapor.docx")}),
+          "Belgeler klasörü (gerçek yoluyla) adıyla")
+    check("Belgeler" not in approval.describe("write_file", {"path": r"D:\X\Documents\rapor.docx"}),
+          "başka bir 'Documents' klasörü Belgeler sayılmaz")
     rm = approval.describe("run_powershell", {"command": 'Remove-Item "C:\\Users\\E\\Desktop\\a.txt"'})
     check("KALICI" in rm and "a.txt" in rm, f"kalıcı silmede hedefin adı korunur (eski güvence): {rm}")
 
@@ -209,6 +213,9 @@ def onay_ve_ek_hedef():
     check(bool(seen.get("approved")) and not seen.get("cancel"), f"dosya yazma onaylandı, iş sürer: {seen}")
     check([e["text"] for e in seen.get("ek", [])] == [ONAY_EK] and seen["ek"][0]["kaynak"] == "onay",
           f"ek koşan turun kutusunda (kaynak onay): {seen.get('ek')}")
+    # Adım 4 Görev 8 (düzeltme 2, N-5): ekin anlamı döngüden geçer → aileleri turun kapsamına girer (uygulama)
+    check(res.anlam is not None and seen["ek"][0].get("aileler") == ("uygulama",),
+          f"ekin aileleri ek kutusunda: {seen['ek'][0].get('aileler')}")
     check(ONAY_EK in str(seen["item"].get("goal") or ""), f"defterde işe eklendi: {seen['item']}")
     check(len(seen["calls"]) == 1, f"ek beyin tarafından okundu; ayrı tur açılmadı: {seen['calls']}")
     check("# Kas" not in out, "konsolda içerik yok")

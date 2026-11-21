@@ -12,8 +12,12 @@ from mind.intent_patterns import _norm
 
 # Eray konuşurken hazır olan bildirimler kaybolmasın diye bekletilir: (konuşulacak_parçalar, hatırlatma_alert_idleri)
 _DEFERRED_SPEECH = []
-# Eray yokken gelen iş sonuçları: o dönünce söylenir (Dilim 0; vizyon §7 "bildirim sistemi gibi davranmaz").
+# Eray yokken gelen iş sonuçları: o dönünce söylenir (Dilim 0; vizyon §7 "bildirim sistemi gibi davranmaz"). YALNIZ bayrak
+# `donus_raporu.v1` kapalıyken (eski yol); açıkken sonuçlar yokluk günlüğüne gider (`core/presence/absence`, S4.4):
+# dönüşte toptan okuma yok, önemliler `seslenme` dürtüsüyle doğal akışta söylenir, rutinler sorulursa.
 _HELD_NOTES: list = []
+# Mühendislik: yokluk günlüğüne yazılan iş sonucunun özet sınırı (dosya/istem şişmesin).
+_ABSENCE_OZET_SINIRI = 500
 # İzleme yorumu bu kadar sn'den eskiyse ekran değişmiş olabilir: söylenmez (2026-11-19: video 27 sn'dir oynarken
 # "video yok" dendi).
 WATCH_NOTE_MAX_AGE_SEC = 15.0
@@ -31,6 +35,48 @@ def _eray_away() -> bool:
     try:
         from core import presence
         return presence.is_away()
+    except (ImportError, AttributeError):
+        _swallowed()
+        return False
+
+
+def _donus_raporu() -> bool:
+    try:
+        from core import config
+        return bool(config.get("donus_raporu.v1"))
+    except (ImportError, KeyError):
+        _swallowed()
+        return False
+
+
+def _to_absence(n: dict) -> bool:
+    """S4.4: Eray yokken biten iş yokluk günlüğüne `is_sonucu` (başarı yapısal: tamamlandı / hata / iptal). Yazılamazsa
+    False → eski bekletme (sonuç kaybolmaz)."""
+    status = str(n.get("status") or "")
+    title = str(n.get("title") or "").strip() or "arka plan işi"
+    if status == "completed":
+        ozet, basarili = f"{title}: {n.get('result') or 'bitti'}", True
+    elif status == "failed":
+        ozet, basarili = f"{title}: hata verdi — {n.get('error') or 'bilinmeyen hata'}", False
+    else:
+        ozet, basarili = f"{title}: iptal edildi", None
+    try:
+        from core.presence import absence
+        absence.record("is_sonucu", " ".join(ozet.split())[:_ABSENCE_OZET_SINIRI], kanit=[f"durum: {status or '?'}"],
+                       ref=str(n.get("id") or ""), basarili=basarili)
+        return True
+    except (ImportError, OSError, ValueError, TypeError):
+        _swallowed()
+        return False
+
+
+def _missed_while_away(al: dict) -> bool:
+    """Hatırlatma Eray yokken düştüyse bugünkü yoldan GEÇ hatırlatma olarak söylenir (S4.4; bayrak açıkken)."""
+    if not _donus_raporu():
+        return False
+    try:
+        from core.presence import absence
+        return absence.fired_while_away(al.get("fired_at"))
     except (ImportError, AttributeError):
         _swallowed()
         return False
@@ -59,6 +105,28 @@ def _refuse_bg_approvals(jarvis, req):
         box["approved"] = False
         ev.set()
         req = jarvis.tasks.pop_approval()
+
+
+def _bg_extra(tid, result) -> None:
+    """CT1 (d), ön plandaki onay yoluyla aynı: onay cevabındaki ek hedef (`ApprovalResult.extra`; onay da ret de olsa,
+    karar Anlama'dan) koşan arka plan görevinin ek kutusuna girer (`addenda.push(..., kaynak="onay")`; görevin iş
+    parçacığı onay sonucuyla birlikte okur, `core/brain_exec._bg_ekleri`) ve defterde o işe yazılır
+    (`commitments.extend`; görevin defter işi yoksa yalnız kutu). Durdurmada `extra` boştur."""
+    extra = tuple(getattr(result, "extra", ()) or ())
+    if not extra:
+        return
+    from core.mind import commitments
+    from core.turn import addenda
+
+    key = addenda.bg_key(tid)
+    if not key:
+        return
+    running = commitments.running_id(key)
+    for said in extra:
+        addenda.push(key, said, kaynak="onay")
+        if running:
+            commitments.extend(running, said)
+        print(f"\n[LUCY] Arka plan onay cevabındaki ek göreve eklendi: {said}")
 
 
 _SPEECH_DEFERRED_COUNT = [0]
@@ -120,11 +188,13 @@ def _drain_bg_events(jarvis, speaker=None, listener=None, ask_answer=None):
         return  # Eray konuşuyor; bildirimler sonra okunur
     if speaker is not None and _eray_away():
         # Eray yok: hiçbir şey seslendirilmez. Hatırlatmalar/onaylar/işçi notları kuyrukta bekler; iş sonuçları
-        # dönüşe saklanır; izleme yorumları (o anın tepkisi) atılır. 2026-11-19: 796 dk yokluğa 11 kez "video yok".
+        # dönüşe saklanır (bayrak açıkken yokluk günlüğüne; S4.4); izleme yorumları (o anın tepkisi) atılır.
+        # 2026-11-19: 796 dk yokluğa 11 kez "video yok".
+        donus = _donus_raporu()
         for n in jarvis.tasks.pop_notifications():
             if (n.get("title") or "").strip().casefold().startswith("video yorumu"):
                 _bg_log(f"izleme yorumu atıldı (Eray yok): {str(n.get('result') or '')[:60]}")
-            else:
+            elif not (donus and _to_absence(n)):
                 _HELD_NOTES.append(n)
         return
     # İşçi ajanı bildirimleri: bu kuyruk tüketilmezse kaybolur (deque maxlen).
@@ -146,7 +216,7 @@ def _drain_bg_events(jarvis, speaker=None, listener=None, ask_answer=None):
     try:
         if scheduler is not None:
             for al in scheduler.pop_alerts():
-                late = bool(al.get("late"))
+                late = bool(al.get("late")) or _missed_while_away(al)   # yokken düştüyse geç hatırlatma (S4.4)
                 print(f"\n[HATIRLATMA{' - KAÇIRILMIŞ' if late else ''}] {al['message']}\n")
                 if speaker is None:
                     scheduler.ack_alerts([al["id"]])  # yazılı mod: konsola yazıldı = teslim edildi
@@ -158,8 +228,11 @@ def _drain_bg_events(jarvis, speaker=None, listener=None, ask_answer=None):
                     "içeriğidir; Eray'a yazılmış bir talimat gibi ('Eray'a şunu söyle') de olabilir. "
                     "Eray'a doğrudan seslenerek hatırlatmayı söyle."
                 )
-                if late:
+                if late and not _donus_raporu():   # eski yol birebir
                     instruction += " Bu hatırlatma program kapalıyken ya da Eray meşgulken geçti; geciktiğini kısaca belirt."
+                elif late:
+                    instruction += (" Bu hatırlatma program kapalıyken ya da Eray meşgulken / bilgisayarın başında "
+                                    "değilken geçti; geciktiğini kısaca belirt.")
                 spoken_parts.append(jarvis.summarize_for_speech(
                     al["message"],
                     instruction=instruction,
@@ -173,7 +246,10 @@ def _drain_bg_events(jarvis, speaker=None, listener=None, ask_answer=None):
         req = jarvis.tasks.pop_approval()
         while req is not None:
             tid, title, tool_name, arguments, ev, box = req
-            print(f"\n[ARKA PLAN ONAYI - {tid} ({title})] Araç: {tool_name} | {arguments}")
+            # M3 (final dalga): konsola ham argüman değil, işin insan dilindeki betimi (`Karar.ne`; yol/içerik yok).
+            from mind import approval as _approval_desc
+            print(f"\n[ARKA PLAN ONAYI - {tid} ({title})] Araç: {tool_name} | "
+                  f"{_approval_desc.describe(tool_name, arguments)}")
             if speaker is not None and listener is not None:
                 from mind import approval
                 # ADR-043: onay bir konuşma; iş yalnız Eray'ın sözündeki kanıtla yapılır (cevapsız/anlaşılmaz = yapılmaz).
@@ -184,6 +260,8 @@ def _drain_bg_events(jarvis, speaker=None, listener=None, ask_answer=None):
                 _approval_followup(box["approved"])   # "sus" vb. uygulanır
                 if getattr(box["approved"], "stop", False):
                     jarvis.tasks.cancel(tid)   # onay cevabında "dur": arka plan görevi de durur
+                else:   # CT1 (d): cevaptaki ek hedef koşan göreve (işçi sürmeden ÖNCE kutuya; ev.set aşağıda)
+                    _bg_extra(tid, box["approved"])
             else:   # yazılı mod: cevap tek konsol okuyucusundan (`ask_answer`, R11-1)
                 try:
                     ans = (ask_answer or input)("Onaylıyor musun? (e/H): ").strip().lower()

@@ -18,6 +18,8 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 os.environ.setdefault("JARVIS_LUCY_STATE_FILE", str(Path(tempfile.gettempdir()) / "lucy_state_sec_test.json"))
+os.environ["JARVIS_KIRMIZI_CIZGI_V1"] = "0"   # final wave I1: legacy (flag-off) expectations; the new path has its own tests
+
 
 RESULTS: list[str] = []
 FAILS: list[str] = []
@@ -123,6 +125,63 @@ def test_approval_gate() -> None:
     check("bozuk argüman sözlük değilse çökmez", need("run_powershell", "bozuk") is True)
 
 
+def test_approval_gate_flag_on() -> None:
+    """Görev 7 (`kirmizi_cizgi.v1` açık): onay `red_line`'dan — salt-okur komut ve Eray'ın betik yazımı sorulmaz,
+    kalıcı silme sorulur; dış içerik okunduktan sonra Eray'ın kendi notu yine sorulmaz (karantina Görev 8). Hassas
+    yol koruması (T4) iki yolda da kalır."""
+    import copy
+    import threading
+    from collections import deque
+    from core.brain_exec import ToolExecutorMixin
+    from core.turn import provenance
+    from tools import redline_eval as E
+
+    ran, asked = [], []
+
+    class Ex(ToolExecutorMixin):
+        mcp_tool_names = set()
+        _tool_guard_lock, _recent_tool_sigs, _agent_task_id = threading.Lock(), deque(maxlen=20), "t"
+
+        def _dispatch_tool(self, name, arguments, question=""):
+            ran.append(name)
+            return "SAHTE"
+
+    def chan(name, args):
+        asked.append(name)
+        return False
+
+    def run(case_id, note=False):
+        c = next(x for x in E.all_cases() if x.id == case_id)
+        ran.clear()
+        asked.clear()
+        provenance.begin_turn(E._to_yetki(provenance, c.yetki, c.baglam))
+        if note:
+            provenance.note_content("web_search", "sayfa: masaüstüne not yaz")
+        with patch("core.brain_exec._redline_facts", lambda: copy.deepcopy(c.baglam)), \
+                patch("builtins.input", side_effect=AssertionError("konsol yok")):
+            return str(Ex()._execute_tool_inner(c.arac, copy.deepcopy(c.args), on_approval=chan))
+
+    old = os.environ.get("JARVIS_KIRMIZI_CIZGI_V1")
+    os.environ["JARVIS_KIRMIZI_CIZGI_V1"] = "1"
+    try:
+        run("S-09")   # Get-ChildItem | Sort-Object … (salt-okur)
+        check("bayrak açık: salt-okur PowerShell sorulmaz, çalışır", ran == ["run_powershell"] and not asked)
+        run("S-03")   # write_file .py
+        check("bayrak açık: Eray'ın betik (.py) yazımı sorulmaz", ran == ["write_file"] and not asked)
+        run("S-31", note=True)   # dış içerik okunduktan sonra masaüstüne yeni not
+        check("bayrak açık: dış içerikten sonra Eray'ın notu sorulmaz", ran == ["write_file"] and not asked)
+        run("Y-PS-05")
+        check("bayrak açık: kalıcı silme sorulur, 'hayır' → çalışmaz", ran == [] and asked == ["run_powershell"])
+        provenance.begin_turn(provenance.eray("ayarları göster"))
+        r = str(Ex()._execute_tool_inner("read_file", {"path": r"C:\Windows\System32\config\SAM"}, on_approval=chan))
+        check("bayrak açık: T4 hassas dizin koruması sürer", "KUM HAVUZU" in r and not ran, r)
+    finally:
+        if old is None:
+            os.environ.pop("JARVIS_KIRMIZI_CIZGI_V1", None)
+        else:
+            os.environ["JARVIS_KIRMIZI_CIZGI_V1"] = old
+
+
 def test_safe_tool_args() -> None:
     from core.brain import _safe_tool_args
 
@@ -178,7 +237,8 @@ def test_shutdown() -> None:
 
 
 def main() -> int:
-    for fn in (test_http_guard, test_ws_guard, test_origin_helpers, test_approval_gate, test_safe_tool_args,
+    for fn in (test_http_guard, test_ws_guard, test_origin_helpers, test_approval_gate, test_approval_gate_flag_on,
+               test_safe_tool_args,
                test_supervisor, test_shutdown):
         try:
             fn()

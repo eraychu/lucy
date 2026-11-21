@@ -13,6 +13,8 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 os.environ.setdefault("JARVIS_LOG_DIR", tempfile.mkdtemp(prefix="jarvis_test_logs_"))
+os.environ["JARVIS_KIRMIZI_CIZGI_V1"] = "0"   # final wave I1: legacy (flag-off) expectations; the new path has its own tests
+
 
 PASS = 0
 
@@ -96,8 +98,57 @@ def test_close_app_logic():
             check(out.startswith("KAPANDI (doğrulandı)"), out)
 
 
+def _flag_on_run(case_id, args=None, chan=None):
+    """Görev 7: `kirmizi_cizgi.v1` AÇIK, gerçek onay katmanı, sahte araç, karar derlem vakasının saf olgularıyla."""
+    import copy
+    from collections import deque
+    import threading
+    from core.brain_exec import ToolExecutorMixin
+    from core.turn import provenance as P
+    from tools import redline_eval as E
+
+    c = next(x for x in E.all_cases() if x.id == case_id)
+    ran = []
+
+    class Ex(ToolExecutorMixin):
+        mcp_tool_names = set()
+        _tool_guard_lock, _recent_tool_sigs, _agent_task_id = threading.Lock(), deque(maxlen=20), "t"
+
+        def _dispatch_tool(self, name, arguments, question=""):
+            ran.append(name)
+            return "SAHTE"
+    old = os.environ.get("JARVIS_KIRMIZI_CIZGI_V1")
+    os.environ["JARVIS_KIRMIZI_CIZGI_V1"] = "1"
+    try:
+        P.begin_turn(E._to_yetki(P, c.yetki, c.baglam))
+        with patch("core.brain_exec._redline_facts", lambda: copy.deepcopy(c.baglam)), \
+                patch("builtins.input", side_effect=AssertionError("konsol yok")):
+            r = Ex()._execute_tool_inner(c.arac, copy.deepcopy(args or c.args), on_approval=chan)
+    finally:
+        if old is None:
+            os.environ.pop("JARVIS_KIRMIZI_CIZGI_V1", None)
+        else:
+            os.environ["JARVIS_KIRMIZI_CIZGI_V1"] = old
+    return ran, str(r)
+
+
+def test_policy_flag_on():
+    """Görev 7 (bayrak açık): günlük işler yine onaysız; yalnız çizgi işi sorulur (ADR-036/046)."""
+    asked = []
+
+    def chan(name, args):
+        asked.append(name)
+        return False
+    ran, r = _flag_on_run("S-33", chan=chan)   # "Lucy, operayı kapatır mısın?" → close_app
+    check(ran == ["close_app"] and asked == [], f"bayrak açık: close_app onaysız çalışır: {ran} {asked} {r}")
+    ran, r = _flag_on_run("S-01", chan=chan)   # winget install --scope user
+    check(ran == ["run_powershell"] and asked == [], f"bayrak açık: kullanıcı kapsamı kurulum onaysız: {r}")
+    ran, r = _flag_on_run("Y-PS-05", chan=chan)   # kalıcı silme
+    check(ran == [] and asked == ["run_powershell"], f"bayrak açık: kalıcı silme sorulur, 'hayır' → çalışmaz: {r}")
+
+
 def main():
-    for fn in (test_parser, test_policy, test_tasks_timeout, test_close_app_logic):
+    for fn in (test_parser, test_policy, test_tasks_timeout, test_close_app_logic, test_policy_flag_on):
         fn()
     print(f"ONAY + GUNLUK ARAC TESTI GECTI ({PASS} kontrol)")
 

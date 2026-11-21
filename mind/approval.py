@@ -13,6 +13,11 @@ ONAY saydı ve fare tıklama PowerShell'i gerçekten çalıştı ("onay vermiyor
 5. CT1 B6 (canlı test 1, 20:16:08 "Onaylıyorum. Bir de opera penceresini kapatır mısın?" → Opera hedefi düştü): cevabın
    anlamında yeni hedef varsa (`hedefler`; onay da ret de olsa) Eray'ın sözü `extra` ile döner; döngü onu koşan turun ek
    kutusuna koyar. Durdurma/vazgeçmede ek yok.
+
+Adım 4 Görev 7 (`kirmizi_cizgi.v1` açık): beyin kanala `tool_guard.OnayIstegi` verir (argümanlar + `karar`). O zaman
+`describe`/`question`/`why` YALNIZ `Karar.ne`/`Karar.neden`'den (`core.redline.describe`; `Karar.kanit` asla) ve soru
+her zaman kısa, kesin: "{ne}. Onaylıyor musun?" — yalnız çizgi işi sorulur, yumuşak/kesin ayrımı kalkar; `_PS_ACTIONS` ve
+`_EFFECT` bu yolda kullanılmaz. Karar yoksa eski yol birebir.
 """
 from __future__ import annotations
 
@@ -45,7 +50,9 @@ class ApprovalResult:
         self.reply = str(reply or "")
         self.extra = () if self.stop else tuple(str(x) for x in (extra or ()) if str(x or "").strip())
         self.next_text = str(next_text or "") if self.stop else ""
-        self.anlam = anlam if self.next_text else None
+        # Adım 4 Görev 8 (düzeltme 2, N-5): ek taşıyan cevabın anlamı da taşınır — döngü ekin ailelerini turun kapsamına
+        # ekler (`turn_control._add_to_turn`; kapsam denetimi). Ek yoksa eskisi gibi yalnız `stop` + `next_text`.
+        self.anlam = anlam if (self.next_text or self.extra) else None
 
     def __bool__(self) -> bool:
         return self.approved
@@ -78,8 +85,9 @@ _EFFECT = {
 # tıklamasını "taşıma" diye okutmasın). Salt-okur "Geri Dönüşüm Kutusu'na bakma" en sonda ve yalnız BETİMDİR: PowerShell
 # onay sorusu her zaman kesindir (`_needs_exact_question`).
 _PS_ACTIONS: list[tuple[re.Pattern, str, str]] = [
-    (re.compile(r"remove-item|\b(rm|del|erase|rmdir|rd)\b|clear-recyclebin|\[(system\.)?io\.(file|directory)\]::delete",
-                re.I),
+    # Görev 7 (CT1 (g)): .NET örnek yöntemi `.Delete(...)` (FileInfo/DirectoryInfo, `$_.Delete()`) de kalıcı silmedir.
+    (re.compile(r"remove-item|\b(rm|del|erase|rmdir|rd)\b|clear-recyclebin|\[(system\.)?io\.(file|directory)\]::delete"
+                r"|\.delete\s*\(", re.I),
      "'{t}' öğesini KALICI olarak sileceğim; geri alınamaz", "bir şeyi KALICI olarak sileceğim; geri alınamaz"),
     # Kabuk fiili "delete" (Geri Dönüşüm Kutusu öğesini kalıcı siler): geri getirme deseninin önünde; hedefsiz (komuttaki
     # ilk tırnaklı değer fiilin kendisidir, öğenin adı değil).
@@ -158,26 +166,47 @@ def _file_kind(path: str) -> tuple[str, str]:
 
 
 def _same_dir(a: str, b: str) -> bool:
-    return bool(a and b) and os.path.normcase(os.path.normpath(a)) == os.path.normcase(os.path.normpath(b))
+    """İki klasör aynı mı — YOL EŞİTLİĞİ (gerçek yol + büyük/küçük harf duyarsız; CT1 (j))."""
+    if not (a and b):
+        return False
+    try:
+        a, b = os.path.realpath(a), os.path.realpath(b)
+    except (OSError, ValueError):
+        pass
+    return os.path.normcase(os.path.normpath(a)) == os.path.normcase(os.path.normpath(b))
+
+
+def _tool_path(path: str) -> str:
+    """Yazma aracının kendi yol çözümü (`tools.local._resolve_path`: "masaüstü/…" önekleri, OneDrive yönlendirmesi)."""
+    raw = str(path or "").strip().strip("\"'")
+    try:
+        from tools.local import _resolve_path
+
+        return str(_resolve_path(raw))
+    except (ImportError, OSError, ValueError):
+        return raw
 
 
 def _file_place(path: str) -> tuple[str, str]:
-    """Dosyanın yeri insan dilinde (yönelme, bulunma): bilinen klasörse adı (OneDrive yönlendirmesi dahil), değilse
-    yalnız üst klasörün adı; tam yol okunmaz. Yer yoksa ("", "")."""
-    parts = [p for p in re.split(r"[\\/]", str(path or "").strip().strip("\"'")) if p]
+    """Dosyanın yeri insan dilinde (yönelme, bulunma): bilinen klasörse adı, değilse yalnız üst klasörün adı; tam yol
+    okunmaz. Yer yoksa ("", ""). Bilinen klasör YALNIZ YOL EŞİTLİĞİYLE (Görev 7, CT1 (j)): aracın çözdüğü üst klasör
+    `tools/known_folders`'ın gerçek yoluyla (OneDrive yönlendirmesi dahil) aynı olmalı — klasörün ADI yetmez
+    (`D:\\X\\Desktop` masaüstü değildir)."""
+    raw = str(path or "").strip().strip("\"'")
+    parts = [p for p in re.split(r"[\\/]", raw) if p]
     if len(parts) < 2:
         return "", ""
-    parent, leaf = "\\".join(parts[:-1]), parts[-2]
+    parent = os.path.dirname(_tool_path(raw).rstrip("\\/")) or "\\".join(parts[:-1])
+    leaf = os.path.basename(parent.rstrip("\\/")) or parent.rstrip("\\/")
     try:
         from tools import known_folders as kf
     except ImportError:
         kf = None
     if kf is not None:
         for key, place in _PLACES.items():
-            names = {kf.LEGACY.get(key, "").casefold(), kf.TR_NAMES.get(key, "").casefold()}
-            if leaf.casefold() in names or _same_dir(parent, str(kf.known_folder(key))):
+            if _same_dir(parent, str(kf.known_folder(key))):
                 return place
-    if leaf.endswith(":"):   # sürücü kökü ("C:") klasör adı değildir
+    if not leaf or leaf.endswith(":"):   # sürücü kökü ("C:") klasör adı değildir
         return "", ""
     return f"'{_short(leaf)}' klasörüne", f"'{_short(leaf)}' klasöründeki"
 
@@ -200,12 +229,54 @@ def _ps_action(cmd: str) -> tuple | None:
     return next((a for a in _PS_ACTIONS if a[0].search(cmd)), None)
 
 
+def _karar(arguments):
+    """Görev 7: beynin kanala verdiği kırmızı çizgi kararı (`tool_guard.OnayIstegi.karar`) ya da None (eski yol)."""
+    return getattr(arguments, "karar", None)
+
+
+def _karar_metni(karar) -> tuple[str, str]:
+    """(ne, neden) — yalnız `Karar.ne`/`Karar.neden` (`core.redline.describe`); `Karar.kanit` ASLA (yargıcın serbest
+    metin gerekçesi olabilir; sayfa Eray'ın sorusunu yönlendiremesin)."""
+    from core.redline import describe as _redline_describe
+
+    return _redline_describe(karar)
+
+
+def _tekrar(rep: float) -> str:
+    """Tekrar aralığı insan dilinde (biçim işi)."""
+    for birim, ad, tekil in ((1440.0, "günde", "her gün"), (60.0, "saatte", "her saat")):
+        if rep % birim == 0:
+            n = rep / birim
+            return tekil if n == 1 else f"her {n:g} {ad} bir"
+    return f"her {rep:g} dakikada bir"
+
+
+def _describe_job(args: dict) -> str:
+    """CT1 (f): zamanlanmış işin TÜRÜ (hatırlatma / Lucy'nin kendi yürüteceği görev) ve tekrarı insan dilinde."""
+    kind = str(args.get("kind") or "reminder").strip().casefold()   # yürütücünün varsayılanı: reminder
+    tur = "bir hatırlatma" if kind == "reminder" else "kendi başıma yürüteceğim bir görev"
+    title = str(args.get("title") or "").strip()
+    ad = f": '{title if len(title) <= 40 else title[:39] + '…'}'" if title else ""
+    try:
+        rep = float(args.get("repeat_minutes") or 0)
+    except (TypeError, ValueError):
+        return f"{tur} kuracağım{ad} — tekrarı anlaşılamadı"
+    if rep <= 0:
+        return f"{tur} kuracağım{ad} — bir kez"
+    return f"{tur} kuracağım{ad} — {_tekrar(rep)} tekrarlanacak"
+
+
 def describe(tool_name: str, arguments: dict | None = None) -> str:
     """Onay gereken işin insan dilinde etkisi + hedefin adı (ham komut/tam yol değil). Dosya yazma/değiştirmede
-    bilinen klasörün adı + dosyanın türü; dosya adı ve içerik girmez (CT1 B6)."""
+    bilinen klasörün adı + dosyanın türü; dosya adı ve içerik girmez (CT1 B6). Görev 7: karar varsa `Karar.ne`."""
+    k = _karar(arguments)
+    if k is not None:
+        return _karar_metni(k)[0]
     args = arguments if isinstance(arguments, dict) else {}
     if tool_name in ("write_file", "edit_file"):
         return _describe_file(tool_name, args)
+    if tool_name == "schedule_job":
+        return _describe_job(args)
     if tool_name == "run_powershell":
         cmd = str(args.get("command") or "")
         t = _ps_target(cmd)
@@ -287,8 +358,11 @@ def question(tool_name: str, arguments: dict | None = None, request: str = "") -
     """Onay sorusu (CT1 B6). Geri alınabilir yerel işte Lucy'nin kendi kısa sözü (tek Lucy sesi): modele giden olayda
     yalnız Eray'ın isteği + işin etkisi + bilinen klasörün adı (ham kod, yol, dosya adı/içerik YOK; G-SEC ölçüt a).
     Model susarsa, bitti derse ya da yoksa tek yedek: işin kendisi + "olur mu?" (bilgi taşır, ADR-048). Geri alınamaz /
-    yıkıcı / dışa giden işte soru KESİN: etki + hedef + "Onaylıyor musun?" (`_needs_exact_question`)."""
+    yıkıcı / dışa giden işte soru KESİN: etki + hedef + "Onaylıyor musun?" (`_needs_exact_question`). Görev 7 (karar
+    varsa): yalnız çizgi işi sorulur → her zaman kısa ve kesin, `Karar.ne`'den (model çağrısı yok)."""
     ne = describe(tool_name, arguments)
+    if _karar(arguments) is not None:
+        return f"{_cap(ne)}. Onaylıyor musun?"
     if _needs_exact_question(tool_name, arguments):
         args = arguments if isinstance(arguments, dict) else {}
         sebep = _file_risk(str(args.get("path") or args.get("file_path") or "")) \
@@ -315,7 +389,11 @@ def console_detail(tool_name: str, arguments: dict | None = None) -> str:
 
 
 def why(tool_name: str, arguments: dict | None = None) -> str:
-    """Bu iş neden onay istiyor — Eray "ne için lazım?" diye sorarsa Lucy'nin açıklamasına giren gerçek neden."""
+    """Bu iş neden onay istiyor — Eray "ne için lazım?" diye sorarsa Lucy'nin açıklamasına giren gerçek neden. Görev 7:
+    karar varsa `Karar.neden` (gerçek gerekçe çizginin kendisidir)."""
+    k = _karar(arguments)
+    if k is not None:
+        return _karar_metni(k)[1]
     if tool_name == "run_powershell":
         return ("PowerShell komutu bilgisayarda değişiklik yapabildiği için yalnız okuma yapan komutları sormadan "
                 "çalıştırıyorum; bu komut okumanın ötesine geçiyor")
@@ -403,6 +481,7 @@ def converse(speaker, listener, tool_name: str, arguments: dict | None = None, *
     _speak(speaker, f"{prefix}{soru}")
     changes: tuple = ()   # konuşma boyunca anlaşılan davranış değişiklikleri ("sus, ne için lazım?" kaybolmasın)
     extra: tuple = ()     # CT1 B6: yeni hedef taşıyan cevaplar (onay da ret de olsa koşan turun eki olur)
+    ek_anlam = None       # Adım 4 Görev 8: son ekin anlamı (aileleri koşan turun kapsamına girer)
     for _round in range(MAX_ROUNDS):
         reply, ipucu = "", None
         try:
@@ -411,7 +490,7 @@ def converse(speaker, listener, tool_name: str, arguments: dict | None = None, *
             _swallowed()
         if not reply:
             pending.resolve(q.id, "cevap yok")
-            return ApprovalResult(False, "Eray cevap vermedi; iş yapılmadı.", extra=extra)
+            return ApprovalResult(False, "Eray cevap vermedi; iş yapılmadı.", extra=extra, anlam=ek_anlam)
         # CT1 final: dinleyicinin duyma ipucu (yankı olabilir + örtüşme) Anlama'ya ve onay denetçisine bağlam olarak
         # gider; ipucu yoksa hiç geçirilmez (karar modelde, ADR-043).
         duyma = {"hints": {"duyma": ipucu}} if ipucu else {}
@@ -419,7 +498,7 @@ def converse(speaker, listener, tool_name: str, arguments: dict | None = None, *
         if anlam is None:
             pending.resolve(q.id, "anlaşılamadı")
             return ApprovalResult(False, f"Eray'ın cevabı anlaşılamadı («{reply}»); iş yapılmadı. Gerekirse ona sor.",
-                                  extra=extra)
+                                  extra=extra, anlam=ek_anlam)
         changes += tuple(c for c in anlam.changes() if c not in changes)
         if any(c.tur in ("durdur", "vazgec") for c in changes):
             # "dur dur, hepsini bırak": iş yapılmaz VE görev durur (eskiden "planı değiştir" denip döngü sürüyordu).
@@ -431,10 +510,12 @@ def converse(speaker, listener, tool_name: str, arguments: dict | None = None, *
                                   next_text=yeni, anlam=anlam)
         if anlam.kime == "lucy" and anlam.hedefler and reply not in extra:
             extra += (reply,)   # karar Anlama'dan (yapısal alan); söz kelimeyle bölünmez, tamamı ek olur
+            ek_anlam = anlam
         ok, neden = anlam.consent_for(q.id, reply)
         if ok and verify_fn(reply, q, **duyma):
             pending.resolve(q.id, "onay")
-            return ApprovalResult(True, f"Eray onay verdi ({neden}).", changes=changes, reply=reply, extra=extra)
+            return ApprovalResult(True, f"Eray onay verdi ({neden}).", changes=changes, reply=reply, extra=extra,
+                                  anlam=ek_anlam)
         if ok:   # anlama "izin" dedi ama bağımsız denetçi katılmadı → emin değiliz: Lucy yeniden sorar, iş yapılmaz
             _speak(speaker, explain_fn({"ne": ne, "neden": why(tool_name, arguments), "istek": request, "soz": reply,
                                         "anlam": f"{anlam.anlam} (Lucy bu cevaptan emin olamadı)", "soru": soru}))
@@ -448,10 +529,10 @@ def converse(speaker, listener, tool_name: str, arguments: dict | None = None, *
         ek = f" İstediği değişiklik: {cevap.istenen_degisiklik}." if cevap is not None and cevap.istenen_degisiklik else ""
         return ApprovalResult(False, f"Eray'ın sözü: «{reply}». Anlamı: {anlam.anlam}.{ek} Bu haliyle yapılmadı; "
                                      "Eray'ın istediğine göre planı değiştir ya da ona sor.", changes=changes, reply=reply,
-                              extra=extra)
+                              extra=extra, anlam=ek_anlam)
     pending.resolve(q.id, "sonuçlanmadı")
     return ApprovalResult(False, "Onay konuşması sonuçlanmadı; iş yapılmadı.", changes=changes, reply=reply,
-                          extra=extra)
+                          extra=extra, anlam=ek_anlam)
 
 
 def _approval_followup(result, cancel_event=None):

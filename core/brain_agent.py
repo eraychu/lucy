@@ -21,6 +21,21 @@ from memory.database import save_message
 _log = get_logger("critic")
 
 
+def _gorev_istemi_kirli(task_prompt) -> None:
+    """Adım 4 Görev 8 (çizgi 3): görevin istemi devralınan içerik izinden TÜREMİŞSE (sayfanın/ekranın talimatı göreve
+    taşınmış olabilir) görev kutusu kirli başlar — görev adımlarında kapsam/toplu/çekirdek denetimi de çalışır. Yalnız
+    `kirmizi_cizgi.v1` açıkken (eski yolda `seen()` onay kararıdır; değişmez). Görev kutusunda (`task_scoped`) çağrılır."""
+    try:
+        from core import config
+
+        if not config.get("kirmizi_cizgi.v1"):
+            return
+    except (ImportError, KeyError, ValueError):
+        return
+    if _provenance.derived(str(task_prompt or "")):
+        _provenance.note_content("gorev_istemi", "")
+
+
 def _is_action_tool(name: str) -> bool:
     """Araç yan etki yaratıyor mu? (critic yalnız bunlarda çalışsın) — liste tek kaynakta: `core.agents.action_scope`
     (CT1 B7; uzlaşma da aynı listeyi kullanır)."""
@@ -211,6 +226,7 @@ class AgentLoopMixin:
                 except Exception:
                     _swallowed()
 
+        _gorev_istemi_kirli(task_prompt)   # Görev 8: içerikten türemiş istem → görev kirli başlar (köken devri R13-1)
         # Bu görev kendi thread'inde çalışır; task_id thread-local olduğu için eşzamanlı
         # sohbetin denetim/ölçüm kimliğini ezmez (S3).
         try:

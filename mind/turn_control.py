@@ -158,7 +158,15 @@ def _add_to_turn(said, user_text, box_i, worker, turn_box, kaynak="ara"):
     key = box_i.get("key") or (lane.turn_task(worker) if worker is not None else "")
     if key:
         running = commitments.running_id(key)
-        addenda.push(key, said, kaynak)
+        # Adım 4 Görev 8: sözün anlaşılan aileleri koşan turun kapsamına girer (`provenance.extend`; kapsam denetimi).
+        # Anlam yoksa/okunamazsa aile verilmez: turun var olan aileleri korunur (denetim boşalmaz).
+        try:
+            from core.understanding.capabilities import plan_for
+            _plan = plan_for(box_i.get("anlam"))
+            _aileler = tuple(_plan.families) if _plan is not None and _plan.lane != "chat" else ()
+        except (ImportError, AttributeError, KeyError, TypeError, ValueError):
+            _aileler = ()
+        addenda.push(key, said, kaynak, aileler=_aileler)
         if running:
             commitments.extend(running, said)
         return "ek", key, running

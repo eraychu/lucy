@@ -175,10 +175,14 @@ def classify_unknown(name, description, schema, annotations, judge) -> str | Non
     decided = more_dangerous(of(tool), from_annotations(annotations))
     if decided is not None:
         return decided
+    # Final dalga (I2): yalnız ADDAN (tarif ve şema yok) verilen sınıf önbelleğe yazılmaz, önbellekten de okunmaz —
+    # aynı adlı başka bir aracın / tanımı sonradan gelen aracın kararı olmasın; her çağrıda yeniden yargıca.
+    yalniz_ad = not _tanim_var(description, schema)
     ozet = summary(description, schema)
-    cached = _cache_get(tool, ozet)
-    if cached is not None:
-        return cached
+    if not yalniz_ad:
+        cached = _cache_get(tool, ozet)
+        if cached is not None:
+            return cached
     if judge is None:
         return None
     try:
@@ -188,8 +192,18 @@ def classify_unknown(name, description, schema, annotations, judge) -> str | Non
         return None
     if not isinstance(verdict, str) or verdict not in ETKI:
         return None
-    _cache_put(tool, ozet, verdict)
+    if not yalniz_ad:
+        _cache_put(tool, ozet, verdict)
     return verdict
+
+
+def _tanim_var(description, schema) -> bool:
+    """Aracın adından başka tanımı var mı: dolu tarif ya da içi dolu şema (`{"type": "object", "properties": {}}` boş)."""
+    if str(description or "").strip():
+        return True
+    if isinstance(schema, dict):
+        return any(v for k, v in schema.items() if k != "type")
+    return bool(schema)
 
 
 # ---------------------------------------------------------------- önbellek (data/tool_effects.json)

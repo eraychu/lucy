@@ -10,6 +10,10 @@ Durumlar: `acik` → `onerildi` → (`kabul` | `ertelendi` | `muzakere` → (`ka
 `sondu`. Reddedilen istek SİLİNMEZ: `muzakere`ye geçer, Lucy tavrını (yağ çekme / tartışma / diretme / gönülsüz
 geçiştirme) modelde, bağlamla seçer ve cevabına etiketle yazar (`note_reply` → `choose_stance`). Geçiştirmede ukde
 kalır: kalıcıdır (bu dosya) ve özel iç sesin "Ukdelerin" satırında görünür (`private_voice` buradan okur; kopya yok).
+Ukde ruh hâline de siner (C3): olay will kilidi bırakıldıktan sonra `affect.appraise(AffectEvent("ukde"))` ile duygu
+otoritesine gider; burukluk (anlık keyif düşüşü + sönen iz) soul/mood'un kendi hissidir (`_flush_feelings`).
+Tavır yüzde, hafif jestte ve seste görünür (C3 §5): seçilen tavır aynı yoldan, kilit bırakıldıktan sonra `will.stance`
+olarak yayınlanır; ses tonu ve yüz `active_stance` ile buradan SALT OKUNUR okunur (kopya yok).
 
 - **Sayaç yok** (ADR-044): kaç kez diretileceği, ne zaman bırakılacağı yazılmaz; isteğin şiddeti, duygu ve
   izlenimler belirler. Sönme hızları yalnız `config/persona.yaml` → `ic_dunya.irade` (günlük kaymalı).
@@ -23,6 +27,10 @@ kalır: kalıcıdır (bu dosya) ve özel iç sesin "Ukdelerin" satırında gör�
   açılmaz, oyunbaz inat yoktur: istek bırakılır. `desire(kritik=True)` şimdilik AYRILMIŞ bir girdidir: bugün onu
   üreten bir kaynak yok (iç ses isteği kritik değildir; tehlikeli/geri alınamaz işe dönük istekler Adım 4'te, risk
   katmanından gelecek). Bugün etkin olan yol Anlama'nın `ciddi` okumasıdır.
+- **Bilgisayar işi (Adım 4 S4.3):** iç sesin isteği isteğe bağlı bir iş tarifi taşıyabilir (`is_tanimi`; bilgisayarda
+  kalıcı iz bırakacak iş). Eski kayıtta alan yoktur = konuşma isteği. İşi bu modül başlatmaz: `core/mind/autonomy`
+  başlatır ve buraya yalnız durumu yazar (`note_started` → `yapiliyor` → `note_finished` → `yapildi`; Eray "bırak"
+  derse `note_stopped` = ret, K1 bağlar).
 - **Etiketler:** Lucy'nin cevabındaki `[tavir: …]` / `[teklif: …]` ve iç sesin `[istek: …]` etiketi yalnız buraya
   gelir; ses, sohbet paneli, konsol, geçmiş ve bellek etiketsiz metni görür (`strip_tags`; ses: `_wrap_directives`
   ilk etiketten sonra hiçbir şey okutmaz).
@@ -47,7 +55,7 @@ from core.jarvis_log import swallowed as _swallowed
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 STORE = Path(os.getenv("JARVIS_WILL_FILE") or (BASE_DIR / "data" / "will.json"))
 
-DURUMLAR = ("acik", "onerildi", "kabul", "ertelendi", "muzakere", "vazgecti", "ukde", "sondu")
+DURUMLAR = ("acik", "onerildi", "kabul", "ertelendi", "muzakere", "vazgecti", "ukde", "sondu", "yapiliyor", "yapildi")
 TAVIRLAR = ("yag_cekme", "tartisma", "diretme", "gecistirme")
 CEVAP_TURLERI = ("kabul", "ret", "kosul", "erteleme", "ilgisiz")
 # İstek hâlâ yaşıyor (içinden geçiyor): önerilebilir ya da müzakerede.
@@ -68,6 +76,13 @@ _METIN_KIRP = 160
 _YEDEK = {"istek_tau_sn": 10800.0, "unutma_esigi": 0.08}
 
 _LOCK = threading.RLock()
+# C3 (ukde → burukluk): `_to_grudge` kilit altında ukde olayını buraya koyar; kamu fonksiyonları kilit BIRAKILDIKTAN
+# sonra `_flush_feelings` ile duygu otoritesine (soul/mood) yayınlar. will kendi kilidi altında mood'a yazmaz
+# (`_refusal_keep`'in will→mood okuma sırası korunur; mood kilidi altında will çağrılmaz). Öğe: (istek metni, güç).
+_FEEL_QUEUE: list[tuple[str, float]] = []
+# C3 §5 (tavır → yüz / jest / ton): `choose_stance` kilit altında tavrı buraya koyar; aynı `_flush_feelings` kilit
+# BIRAKILDIKTAN sonra `will.stance {v, tavir, guc}` olarak yayınlar (abone: core/mind/gesture). Öğe: (tavır, güç).
+_STANCE_QUEUE: list[tuple[str, float]] = []
 
 
 @dataclass
@@ -92,6 +107,10 @@ class Istek:
     ukde_at: float = 0.0
     kapanis: str = ""
     son: float = 0.0                # son durum değişikliği
+    # Adım 4 S4.3: bilgisayarda yapılacak işin tarifi (iç ses modeli doldurur; boş/eski kayıt = konuşma isteği) ve işi
+    # yürüten görevin kimliği (`core/mind/autonomy`; görevin kendi kaydı görev motorunda).
+    is_tanimi: str = ""
+    gorev: str = ""
 
 
 _S: dict = {"istekler": [], "loaded": False, "readonly": False, "unread": False}
@@ -233,7 +252,7 @@ def _save() -> None:
     try:
         STORE.parent.mkdir(parents=True, exist_ok=True)
         tmp = STORE.with_suffix(".tmp")
-        alive = {r.id for r in _S["istekler"] if r.durum in CANLI or r.durum == "ukde"}
+        alive = {r.id for r in _S["istekler"] if r.durum in CANLI or r.durum in ("ukde", "yapiliyor")}
         keep = alive | set([r.id for r in _S["istekler"] if r.id not in alive][-_KAPALI_SAKLA:])
         _S["istekler"] = [r for r in _S["istekler"] if r.id in keep]
         tmp.write_text(json.dumps({"istekler": [asdict(r) for r in _S["istekler"]]}, ensure_ascii=False, indent=1),
@@ -306,10 +325,14 @@ def _feed(rec: Istek, siddet: float) -> None:
 
 
 # ---------------------------------------------------------------- arayüz
-def desire(metin: str, siddet: float, kaynak: str = "", kritik: bool = False, now: float | None = None) -> dict:
+def desire(metin: str, siddet: float, kaynak: str = "", kritik: bool = False, now: float | None = None,
+           is_tanimi: str = "") -> dict:
     """Lucy'nin içinde bir istek doğdu (iç ses düşüncesi, dürtü). Aynı istek yaşıyorsa şiddeti tazelenir. İstek `oneri`
-    dürtüsünü şiddetiyle besler. Boş metin ya da sıfır şiddet → {} (istek yok)."""
+    dürtüsünü şiddetiyle besler. Boş metin ya da sıfır şiddet → {} (istek yok). `is_tanimi` (Adım 4 S4.3): bilgisayarda
+    yapılacak işin tarifi; yaşayan istekte yoksa eklenir (var olan tarif değişmez — Eray onu kabul etmiş olabilir). İşi
+    yürütülen istek (`yapiliyor`) yeniden doğunca kopya açılmaz ve hiçbir şey değişmez."""
     text = _clean(metin)
+    tarif = _clean(is_tanimi, 300)
     try:
         s = float(siddet)
     except (TypeError, ValueError):
@@ -322,9 +345,18 @@ def desire(metin: str, siddet: float, kaynak: str = "", kritik: bool = False, no
     with _LOCK:
         _load()
         key = _fold(text)
-        rec = next((r for r in _S["istekler"] if r.durum in CANLI and _fold(r.metin) == key), None)
+        rec = next((r for r in _S["istekler"] if r.durum in (*CANLI, "yapiliyor", "kabul") and _fold(r.metin) == key),
+                   None)
         fed = s
-        if rec is not None and (rec.reddedildi or rec.durum == "muzakere"):
+        if rec is not None and rec.durum == "yapiliyor":
+            fed = 0.0   # işi şu an yürütülüyor: istek zaten karşılanıyor (öneri beslemez, kopya açılmaz)
+        elif rec is not None and rec.durum == "kabul":
+            # Eray kabul etti, iş bekliyor: aynı istek yeniden doğunca kopya açılmaz (iki görev başlamasın); şiddet
+            # tazelenir, öneri beslenmez (sorulacak bir şey yok).
+            rec.istek_siddeti, rec.at = max(strength(rec, t, p), s), t
+            rec.is_tanimi = rec.is_tanimi or tarif
+            fed = 0.0
+        elif rec is not None and (rec.reddedildi or rec.durum == "muzakere"):
             # Eray reddetti / pazarlıkta: aynı isteğin içinden yeniden geçmesi retin etkisini geri almaz — şiddet
             # retten kalan düzeyin üstüne çıkmaz, sönme saati de sıfırlanmaz (yalnız söner). Öneriyi de beslemez.
             rec.kritik = rec.kritik or bool(kritik)
@@ -333,11 +365,25 @@ def desire(metin: str, siddet: float, kaynak: str = "", kritik: bool = False, no
             cur = strength(rec, t, p)
             rec.istek_siddeti, rec.at = max(cur, s), t
             rec.kritik = rec.kritik or bool(kritik)
+            rec.is_tanimi = rec.is_tanimi or tarif
         else:
+            # K1 (Görev 10 düzeltme 1): ret, pazarlık kapandıktan (ukde / vazgeçti / söndü) sonra da BAĞLAR — aynı istek
+            # yeniden doğunca aynı metnin en son kapanmış kaydı reddedilmişse ret ve ret geçmişi yeni kayda geçer (Eray
+            # sonra kabul edene dek; `on_answer`). Eşleme yalnız metinle (`_fold`): başka sözle söylenmiş aynı istek
+            # Anlama düzeyinde bir risk olarak kalır.
+            eski = max((r for r in _S["istekler"] if r.durum not in (*CANLI, "yapiliyor", "kabul")
+                        and _fold(r.metin) == key), key=lambda r: float(r.son or 0.0), default=None)
+            ret = eski is not None and eski.reddedildi
             rec = Istek(id=uuid.uuid4().hex[:10], metin=text, istek_siddeti=s, kaynak=_clean(kaynak, 40),
-                        kritik=bool(kritik), at=t, son=t)
+                        kritik=bool(kritik), at=t, son=t, is_tanimi=tarif, reddedildi=ret,
+                        eray_cevaplari=list(eski.eray_cevaplari) if ret and eski is not None else [])
+            if ret:
+                # Final dalga (I3): reddedilmiş istek öneriyi SIFIRLA değil retin bıraktığı payla besler (`_refusal_keep`;
+                # cevabın güveni kaydedilmez → en kararlı ret varsayılır). Sıfır besleme `oneri`yi kilitliyordu. K1 sürer:
+                # Eray yokken önerilemez ve yürütülemez (`propose` / `may_pursue`).
+                fed = s * _refusal_keep(None, p)
             _S["istekler"].append(rec)
-            _log(f"istek doğdu ({s:.2f}, {rec.kaynak}): {text}")
+            _log(f"istek doğdu ({s:.2f}, {rec.kaynak}{', Eray reddetmişti' if ret else ''}): {text}")
         _save()
         out = asdict(rec)
     if fed > 0.0:
@@ -425,6 +471,7 @@ def on_answer(rid: str, cevap, now: float | None = None, heard_at: float | None 
         held, rec.bekleyen_tavir = dict(rec.bekleyen_tavir or {}), {}
         _save()
         durum = rec.durum
+    _flush_feelings()   # retle hemen ukde kaldıysa burukluk (kilit dışında)
     _log(f"Eray'ın cevabı {tur} → {durum}: {rec.metin}")
     held_at = float(held.get("at") or 0.0)
     same_turn = heard_at is None or held_at >= float(heard_at)
@@ -463,6 +510,40 @@ def _to_grudge(rec: Istek, t: float, p: dict, kapanis: str) -> None:
     rec.ukde = rec.metin + (f" (Eray: «{last['alinti']}»)" if last else "")
     rec.ukde_siddet, rec.ukde_at = strength(rec, t, p), t
     _set(rec, "ukde", t, kapanis)
+    _FEEL_QUEUE.append((rec.metin, float(rec.ukde_siddet)))   # burukluk: kilit bırakılınca yayınlanır
+
+
+def _flush_feelings() -> None:
+    """Kuyruktaki ukde olaylarını duygu otoritesine yayınla: `affect.appraise(AffectEvent("ukde"))` → `mood.note_ukde`
+    (neden kaydı, anlık keyif düşüşü, burukluk izi). Yalnız will kilidi TUTULMUYORKEN boşaltır: bir dış will çağrısı
+    kilidi hâlâ tutuyorsa (RLock iç içe) o çağrı bırakınca boşaltır — will→mood yazma sırası hiç doğmaz. Duygu
+    işlenemese de irade sürer (hata yutulur)."""
+    owned = getattr(_LOCK, "_is_owned", None)
+    if owned is not None and owned():
+        return
+    with _LOCK:
+        items = list(_FEEL_QUEUE)
+        _FEEL_QUEUE.clear()
+        stances = list(_STANCE_QUEUE)
+        _STANCE_QUEUE.clear()
+    if items:
+        try:
+            from soul import affect
+        except ImportError:
+            _swallowed()
+            items = []
+        for metin, guc in items:
+            try:
+                affect.appraise(affect.AffectEvent("ukde", text=metin, intensity=guc))
+            except (ImportError, KeyError, TypeError, ValueError, OSError, RuntimeError):
+                _swallowed()
+    for tavir, guc in stances:   # tavır olayı burukluktan sonra (geçiştirmede önce his, sonra jest)
+        try:
+            from core import bus
+
+            bus.publish(bus.WILL_STANCE, v=1, tavir=tavir, guc=round(float(guc), 4))
+        except (ImportError, AttributeError, ValueError):
+            _swallowed()
 
 
 def _settle_negotiation(rec: Istek, t: float, p: dict) -> bool:
@@ -499,15 +580,21 @@ def choose_stance(rid: str, tavir: str, teklif: str = "", now: float | None = No
             return
         rec.tavir = tavir
         rec.tavirlar = (rec.tavirlar + [{"tavir": tavir, "at": t}])[-_GECMIS_SAKLA:]
+        p = _params()
         if tavir == "gecistirme":
-            _to_grudge(rec, t, _params(), "gönülsüzce geçiştirdi")
+            _to_grudge(rec, t, p, "gönülsüzce geçiştirdi")
+            guc = float(rec.ukde_siddet)
         else:
             rec.son = t
             _resolve(rec.soru_id, "yeniden üsteledi")
             rec.soru_id = _open_question(rec)
+            guc = strength(rec, t, p)
         if offer:
             rec.teklif = offer
         _save()
+        if _canlilik():   # tavır yüzde / jestte (C3 §5); bayrak kapalıyken olay yok (eski yol)
+            _STANCE_QUEUE.append((tavir, max(0.0, min(1.0, guc))))
+    _flush_feelings()   # geçiştirme → ukde → burukluk; tavır → will.stance (kilit dışında)
     if offer:
         try:
             from core.mind import rapport
@@ -545,16 +632,20 @@ def decay(now: float | None = None) -> int:
                 n += 1
         if n:
             _save()
+    _flush_feelings()   # pazarlık hevesi söndü → ukde → burukluk (kilit dışında)
     return n
 
 
 def open_items(now: float | None = None) -> list[dict]:
-    """Yaşayan istekler (önerilebilir ya da müzakerede), şimdiki şiddetiyle (`guc`), güçlüden zayıfa."""
+    """Yaşayan istekler (önerilebilir ya da müzakerede), şimdiki şiddetiyle (`guc`), güçlüden zayıfa. Sönme `decay`
+    ile kilit dışında yürür; doğan ukdenin burukluğu da orada yayınlanır, burada da kilit bırakıldıktan sonra
+    boşaltılır."""
     t = _now(now)
     decay(t)
     p = _params()
     with _LOCK:
         out = [{**asdict(r), "guc": strength(r, t, p)} for r in _S["istekler"] if r.durum in CANLI]
+    _flush_feelings()
     return sorted(out, key=lambda d: d["guc"], reverse=True)
 
 
@@ -579,6 +670,151 @@ def view(now: float | None = None) -> list[dict]:
                 d.update(durum="acik", soru_id="")
             out.append(d)
     return sorted(out, key=lambda d: d["guc"], reverse=True)
+
+
+# ---------------------------------------------------------------- bilgisayar işi (Adım 4 S4.3; core/mind/autonomy)
+def work_view(now: float | None = None) -> list[dict]:
+    """Bilgisayarda yapılacak işi olan (`is_tanimi` dolu) yaşayan istekler — SALT OKUNUR (`view` kuralı): önerilebilir /
+    müzakerede olanlar ve Eray'ın kabul ettikleri (şiddeti unutma eşiğinin üstündeyse; kabul de zamanla söner). Her
+    kayıtta `kabul` = `may_pursue` (K1: ret bağlar). Güçlüden zayıfa. Hangisinin yürütüleceğine `autonomy` karar verir."""
+    t = _now(now)
+    p = _params()
+    out = [d for d in view(t) if d.get("is_tanimi")]
+    with _LOCK:
+        for r in _S["istekler"]:
+            if r.durum == "kabul" and r.is_tanimi and not r.reddedildi:
+                g = strength(r, t, p)
+                if g >= float(p["unutma_esigi"]):
+                    out.append({**asdict(r), "guc": g})
+    for d in out:
+        d["kabul"] = d["durum"] == "kabul" and not d["reddedildi"]
+    return sorted(out, key=lambda d: d["guc"], reverse=True)
+
+
+def running_work() -> list[dict]:
+    """İşi şu an yürütülen istekler (`yapiliyor`; görev kimliğiyle) — salt okunur."""
+    with _LOCK:
+        _load()
+        return [asdict(r) for r in _S["istekler"] if r.durum == "yapiliyor"]
+
+
+def note_started(rid: str, gorev: str, now: float | None = None) -> bool:
+    """`core/mind/autonomy` bu isteğin işini başlattı (görev motoru kaydı `gorev`): istek `yapiliyor` olur — artık
+    önerilmez, açık öneri sorusu kapanır. Bu modül işi başlatmaz; yalnız durumu yazar. K1: reddedilmiş, müzakeredeki
+    ya da iş tarifi olmayan istek başlatılamaz (False)."""
+    t = _now(now)
+    with _LOCK:
+        _load()
+        rec = _find(rid)
+        if rec is None or not rec.is_tanimi or rec.reddedildi or rec.durum not in ("acik", "onerildi", "ertelendi",
+                                                                                   "kabul"):
+            return False
+        _resolve(rec.soru_id, "Lucy işe başladı")
+        rec.soru_id, rec.gorev = "", _clean(gorev, 40)
+        _set(rec, "yapiliyor", t)
+        _save()
+    _log(f"işine başladı ({rec.gorev}): {rec.metin}")
+    return True
+
+
+def note_finished(rid: str, kapanis: str, now: float | None = None, yapildi: bool = True) -> bool:
+    """Görev bitti (görev motorunun kanıtlı aşaması): `yapiliyor` → `yapildi`, sonuç `kapanis`'ta. `yapildi=False`
+    (görev başarısız / süresi doldu / yarıda kaldı / iptal): istek YAPILDI sayılmaz, var olan bırakma durumuyla kapanır
+    (`vazgecti`). İstek yeniden doğarsa yeni bir istektir."""
+    t = _now(now)
+    with _LOCK:
+        _load()
+        rec = _find(rid)
+        if rec is None or rec.durum != "yapiliyor":
+            return False
+        _set(rec, "yapildi" if yapildi else "vazgecti", t, _clean(kapanis, 160) or "iş bitti")
+        _save()
+    return True
+
+
+def note_stopped(rid: str, alinti: str = "", now: float | None = None) -> str:
+    """Eray Lucy'nin süren işini durdurdu ("bırak onu", iş defteri kimliğiyle): bu bir RETTİR (K1) — istek müzakereye
+    düşer ve reddedilmiş sayılır (Eray yokken yeniden yürütülmez; Eray varken Lucy isterse tavrıyla açar), ret isteği
+    söndürür (`_refusal_keep`). Yeni durum ya da ""."""
+    t = _now(now)
+    with _LOCK:
+        _load()
+        rec = _find(rid)
+        if rec is None or rec.durum != "yapiliyor":
+            return ""
+        from types import SimpleNamespace
+
+        p = _params()
+        cevap = SimpleNamespace(guven=1.0)   # durdurmak kararlı bir sözdür (kimlikle, Anlama'dan)
+        rec.eray_cevaplari = (rec.eray_cevaplari + [{"tur": "ret", "alinti": _clean(alinti, 160), "ciddi": False,
+                                                     "at": t}])[-_GECMIS_SAKLA:]
+        rec.reddedildi = True
+        rec.istek_siddeti, rec.at = strength(rec, t, p) * _refusal_keep(cevap, p), t
+        _set(rec, "muzakere", t, "Eray işi durdurdu")
+        _settle_negotiation(rec, t, p)
+        _save()
+        durum = rec.durum
+    _flush_feelings()
+    _log(f"Eray işi durdurdu → {durum}: {rec.metin}")
+    return durum
+
+
+def _canlilik() -> bool:
+    """Bayrak `canlilik.v1` (ADR-044): tavrın yüzde / seste görünmesi yalnız açık yolda (C3 §5)."""
+    try:
+        from core import config
+
+        return bool(config.get("canlilik.v1"))
+    except (ImportError, KeyError):
+        return False
+
+
+def _ifade_tau() -> float | None:
+    """`ic_dunya.ifade.tavir_tau_sn` (günlük kaymalı; `urges.params()`). Okunamazsa None: tavır ifadeye girmez."""
+    try:
+        from core.mind import urges
+
+        return max(1.0, float(urges.params()["ifade"]["tavir_tau_sn"]))   # mühendislik: sıfıra bölme sigortası
+    except (ImportError, KeyError, TypeError, ValueError):
+        _swallowed()
+        return None
+
+
+def active_stance(now: float | None = None) -> tuple[str, float] | None:
+    """Lucy'nin şu an yüzünde / sesinde görünen tavrı (C3 §5): SALT OKUNUR (`view` üstünden; sönme uygulamaz, dosya
+    yazmaz). Müzakeredeki isteğin son tavrı — gönülsüz geçiştirmede istek ukdeye geçtiği için ukdedeki istek —, gücü
+    `istek gücü × exp(−yaş / ic_dunya.ifade.tavir_tau_sn)` (yaş: tavrın seçildiği andan beri; geçiştirmede istek gücü
+    ukdenin gücü). İstek kabul edilir / bırakılırsa tavır da biter. Güç irade unutma eşiğinin altındaysa ya da bayrak
+    `canlilik.v1` kapalıysa None. En son seçilen tavır döner: (tavır, güç)."""
+    if not _canlilik():
+        return None
+    tau = _ifade_tau()
+    if tau is None:
+        return None
+    t = _now(now)
+    p = _params()
+    best: tuple[float, str, float] | None = None
+    with _LOCK:
+        live = {d["id"]: float(d["guc"]) for d in view(t) if d["durum"] == "muzakere"}
+        for r in _S["istekler"]:
+            if r.tavir not in TAVIRLAR or not r.tavirlar:
+                continue
+            if r.durum == "muzakere":
+                base = live.get(r.id)
+            elif r.durum == "ukde" and r.tavir == "gecistirme":
+                base = _ukde_strength(r, t, p)
+            else:
+                continue
+            if base is None:
+                continue
+            try:
+                at = float(r.tavirlar[-1].get("at") or 0.0)
+            except (AttributeError, TypeError, ValueError):
+                continue
+            g = base * math.exp(-max(0.0, t - at) / tau)
+            if g >= float(p["unutma_esigi"]) and (best is None or at > best[0]):
+                best = (at, r.tavir, g)
+    return None if best is None else (best[1], max(0.0, min(1.0, best[2])))
 
 
 def grudges(now: float | None = None) -> list[dict]:
@@ -613,6 +849,10 @@ def feed_strength(now: float | None = None) -> float:
 def proposal_hint(d: dict) -> str:
     """Öneri sözünün durumu (hazır cümle değil): ne istediği, ne kadar, önceki ret."""
     parts = [f"İçinde bir istek var: «{d['metin'][:_METIN_KIRP]}» ({_how_much(float(d['guc']))})."]
+    if d.get("is_tanimi"):
+        # Adım 4 S4.3: Eray varken bilgisayarda kalıcı iz bırakan kendi işi önce önerilir; kabul ederse işi sen yaparsın.
+        parts.append(f"Bu, bilgisayarda yapmak istediğin bir iş: «{str(d['is_tanimi'])[:_METIN_KIRP]}». Eray kabul "
+                     "ederse işe sonra kendin girişirsin; şimdi yalnız sor.")
     rets = [c for c in d.get("eray_cevaplari") or [] if c.get("tur") == "ret"]
     if rets:
         parts.append(f"Eray daha önce reddetmişti: «{rets[-1].get('alinti', '')}»; yeniden açmak istiyorsan bunu "
@@ -695,7 +935,11 @@ def strip_tags(text: str) -> str:
         return s
     return re.sub(r"[ \t]{2,}", " ", TAG_RE.sub(" ", s)).strip()
 _ASCII = str.maketrans("ığçşöü", "igcsou")
-_ISTEK_RE = re.compile(r"\[\s*istek\s*:\s*([0-9]*[.,]?[0-9]+)\s*\|\s*([^\[\]\n]{2,160})\]", re.IGNORECASE)
+# `[istek: şiddet | ne istediği]` ya da (Adım 4 S4.3) `[istek: şiddet | ne istediği | iş: bilgisayardaki işin tarifi]`.
+# İş alanı yalnız `iş:` etiketiyle tanınır (düzeltme 1): etiketsiz üçüncü parça ("| belki akşam") iş tarifi DEĞİLDİR,
+# eski biçimdeki gibi isteğin metnine aittir. Biçim işi (Lucy'nin kendi etiketi).
+_ISTEK_RE = re.compile(r"\[\s*istek\s*:\s*([0-9]*[.,]?[0-9]+)\s*\|\s*((?:(?!\|\s*[iİı][sşŞ]\s*:)[^\[\]\n]){2,160}?)\s*"
+                       r"(?:\|\s*[iİı][sşŞ]\s*:\s*([^\[\]\n|]{2,300}?)\s*)?\]", re.IGNORECASE)
 
 
 def note_reply(answer: str, now: float | None = None) -> str:
@@ -730,7 +974,8 @@ def note_reply(answer: str, now: float | None = None) -> str:
 
 
 def desire_from_tags(tags, kaynak: str = "ic_ses", now: float | None = None) -> dict:
-    """İç ses düşüncesinin yapısal istek etiketi (`[istek: 0.7 | ne istediği]`, modelin kendi çıktısı) → `desire`."""
+    """İç ses düşüncesinin yapısal istek etiketi (`[istek: 0.7 | ne istediği]`, modelin kendi çıktısı) → `desire`.
+    İsteğe bağlı üçüncü alan bilgisayarda yapılacak işin tarifidir (`is_tanimi`; yoksa konuşma isteği). Biçim işi."""
     for tag in tags or ():
         m = _ISTEK_RE.search(str(tag))
         if m:
@@ -738,7 +983,7 @@ def desire_from_tags(tags, kaynak: str = "ic_ses", now: float | None = None) -> 
                 s = float(m.group(1).replace(",", "."))
             except ValueError:
                 continue
-            return desire(m.group(2), s, kaynak=kaynak, now=now)
+            return desire(m.group(2), s, kaynak=kaynak, now=now, is_tanimi=m.group(3) or "")
     return {}
 
 
@@ -783,3 +1028,5 @@ def reset_for_tests(path: str | None = None, keep_file: bool = False) -> None:
             except OSError:
                 pass
         _S.update(istekler=[], loaded=False, readonly=False, unread=False)
+        _FEEL_QUEUE.clear()
+        _STANCE_QUEUE.clear()

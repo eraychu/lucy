@@ -169,8 +169,9 @@ def _checks(items) -> list[Check]:
 
 
 def apply_plan(m: Mission, plan: dict, keep_done: bool = False) -> None:
-    """Planı göreve yaz. Yeniden planda doğrulanmış adımlar korunur, kalan adımlar yenisiyle değişir."""
-    done = [s for s in m.steps if s.status == "doğrulandı"] if keep_done else []
+    """Planı göreve yaz. Yeniden planda doğrulanmış adımlar ve Eray'ın onayını bekleyen adımlar (Görev 9 F12; bekleyen iş
+    yeniden plana düşüp kaybolmasın) korunur, kalan adımlar yenisiyle değişir."""
+    done = [s for s in m.steps if s.status in ("doğrulandı", "onay_bekliyor")] if keep_done else []
     m.understanding = str(plan.get("understanding") or "")[:600]
     m.assumptions = [str(a)[:200] for a in (plan.get("assumptions") or [])][:8]
     m.open_questions = [str(q)[:200] for q in (plan.get("blocking_questions") or [])][:3]

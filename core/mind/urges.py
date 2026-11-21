@@ -94,6 +94,20 @@ _YEDEK_BESLEME_ILISKI = {"baskasini_tercih": 0.25, "yok_sayilma_rakip": 0.25}
 # `_compute`'un SONUNA eklenir (önceki kayma dizisi aynı kalır).
 _YEDEK_BESLEME_HAREKET = {"hareket_sikilma": 0.005, "hareket_bos_ekran": 0.0015}
 _YEDEK_HAREKET = {"varsayilan": 0.5, "dinleme_payi": 0.1, "bos_ekran_tercihi": 2.0}
+# E2E 2026-11-21: Eray'ın gezinme daveti ("dolaş istersen") hareket dürtüsünü bir kez besler (izin yalnız "yerinde dur"
+# kuralını kaldırıyordu; Lucy "bir tur atayım" deyip yürümüyordu). Mühendislik yedeği; gerçek değer persona `besleme`.
+_YEDEK_BESLEME_DAVET = {"hareket_davet": 2.5}
+# C3 Duygu (Task 6): ukdenin ruh hâlinde bıraktığı burukluk (soul/mood.note_ukde, `ukde_izi`). Mühendislik yedeği;
+# kişilik taşımaz, gerçek değerler persona.yaml `ic_dunya.ukde`'de. `_compute`'un SONUNA eklenir (önceki kayma dizisi
+# — CT1 hareket dahil — aynı kalır).
+_YEDEK_UKDE = {"anlik": 0.15, "iz": 0.25, "burukluk_tau_sn": 3600.0}
+# C3 Duygu (Task 7): tavır ve küslüğün yüzde / seste görünüşü (soul/affect/snapshot, core/mind/will.active_stance).
+# Mühendislik yedeği; kişilik taşımaz, gerçek değerler persona.yaml `ic_dunya.ifade`'de. `_compute`'un SONUNA eklenir
+# (önceki kayma dizisi — ukde dahil — aynı kalır).
+_YEDEK_IFADE = {"tavir_tau_sn": 180.0, "kus_ses_kisma": 0.25}
+# Adım 4 Görev 10: Eray yokken kendi işinin ateşlenme katsayısı (core/mind/autonomy; p = 1 - exp(-k · şiddet · dt)).
+# Mühendislik yedeği; kişilik taşımaz, gerçek değer persona.yaml `ic_dunya.ozerklik`'te. Ayrı kayma akışı (`_ozerklik`).
+_YEDEK_OZERKLIK = {"k": 0.001}
 
 _LOCK = threading.RLock()
 _RNG = random.Random()
@@ -228,9 +242,33 @@ def _compute(raw: dict, seed: str) -> dict:
     hareket["gorgu"] = {str(name): min(1.0, jitter(_num(val, hareket["varsayilan"], positive=False)))
                         for name, val in _dict(hsrc.get("gorgu")).items()}
     besleme.update({key: jitter(_num(bsrc.get(key), fb)) for key, fb in _YEDEK_BESLEME_HAREKET.items()})
+    # C3 Task 6 — ukde → burukluk, yine sona (önceki kayma dizisi aynı kalır).
+    usrc = _dict(raw.get("ukde"))
+    ukde = {key: jitter(_num(usrc.get(key), fb)) for key, fb in _YEDEK_UKDE.items()}
+    ukde["anlik"] = min(1.0, ukde["anlik"])   # mühendislik: doygunluk sigortası (kaymayla 1'i aşmasın)
+    ukde["iz"] = min(1.0, ukde["iz"])
+    # C3 Task 7 — tavır / küslük ifadesi, yine sona (önceki kayma dizisi aynı kalır).
+    fsrc_ifade = _dict(raw.get("ifade"))
+    ifade = {key: jitter(_num(fsrc_ifade.get(key), fb)) for key, fb in _YEDEK_IFADE.items()}
+    # Mühendislik: kaymayla kazanç ses çalarının alt sınırının (0.5; voice/speaker) altına inmesin.
+    ifade["kus_ses_kisma"] = min(0.5, ifade["kus_ses_kisma"])
+    # E2E 2026-11-21 — gezinme daveti, yine sona (önceki kayma dizisi aynı kalır).
+    besleme.update({key: jitter(_num(bsrc.get(key), fb)) for key, fb in _YEDEK_BESLEME_DAVET.items()})
     return {"tohum": seed, "gunluk_kayma": drift, "zemin": zemin, "kanallar": kanallar, "alicilik": alicilik,
             "besleme": besleme, "ozel_ses": ozel_ses, "irade": irade, "duygu": duygu, "sikilma": sikilma,
-            "kuslik": kuslik, "ofke": ofke, "kiskanclik": kiskanclik, "hareket": hareket}
+            "kuslik": kuslik, "ofke": ofke, "kiskanclik": kiskanclik, "hareket": hareket, "ukde": ukde,
+            "ifade": ifade}
+
+
+def _ozerklik(raw: dict, seed: str) -> dict:
+    """Adım 4 Görev 10: Eray yokken kendi işinin ateşleme katsayısı — günlük kayması AYRI bir akıştan (tohum
+    `ozerklik:<gün>`). `_compute`'un ortak dizisine ve çıktısına girmez: var olan kanalların günlük kayması ve dizinin
+    özeti değişmez (final dalga; ct1_motion altın dizisi). `params()["ozerklik"]` olarak okunur."""
+    drift = min(0.5, _num(raw.get("gunluk_kayma"), 0.0, positive=False))
+    rng = random.Random(f"ozerklik:{seed}")
+    src = _dict(raw.get("ozerklik"))
+    return {key: _num(src.get(key), fb) * (rng.uniform(1.0 - drift, 1.0 + drift) if drift else 1.0)
+            for key, fb in _YEDEK_OZERKLIK.items()}
 
 
 def _params() -> dict:
@@ -244,7 +282,7 @@ def _params() -> dict:
     if cache is not None and cache[0] == seed and cache[1] == raw:
         _S["params_cache"] = (seed, cache[1], cache[2], mono)
         return cache[2]
-    out = _compute(raw, seed)
+    out = {**_compute(raw, seed), "ozerklik": _ozerklik(raw, seed)}
     _S["params_cache"] = (seed, copy.deepcopy(raw), out, mono)
     return out
 

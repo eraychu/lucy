@@ -1,5 +1,20 @@
 """Yerleşik araç tanımları (LLM function-calling şemaları). brain.py'den ayrıldı."""
 
+
+def _kirmizi_cizgi_v1() -> bool:
+    """Adım 4 Görev 7: onay anlatımı bayrağa bağlı (içe aktarmada bir kez; süreç boyunca sabit — önek önbelleği)."""
+    try:
+        from core import config
+
+        return bool(config.get("kirmizi_cizgi.v1"))
+    except (ImportError, KeyError, ValueError):
+        return False
+
+
+_PS_ONAY = ("Eray'ın isteği onay gerektirmez; sistem yalnız üç çizgide (geri alınamaz yıkım, para, Eray adına dışarı "
+            "giden iş) sorar." if _kirmizi_cizgi_v1() else
+            "Yalnızca silme/sistem/şifre/ödeme/dış gönderim onay ister.")
+
 BUILTIN_TOOL_DEFINITIONS = [
     {
         "type": "function",
@@ -41,7 +56,9 @@ BUILTIN_TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "browser_click",
-            "description": "Tarayıcıda numaralı bir öğeye (`element_id`) veya görünen metne (`text`) tıklar.",
+            # Görev 5 notu: metinle tıklama (`get_by_text().first`) okunan öğe listesi dışındaki bir öğeye gidebilir.
+            "description": "Tarayıcıda bir öğeye tıklar. `browser_state` çıktısında öğenin [numara]sı varsa `element_id` "
+                           "ile tıkla; görünen metinle (`text`) yalnız numara yoksa tıkla.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -302,7 +319,7 @@ BUILTIN_TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "run_powershell",
-            "description": "Windows PowerShell komutu çalıştırır (paket/program kurulumu, python/test çalıştırma, sistem sorguları). Yalnızca silme/sistem/şifre/ödeme/dış gönderim onay ister.",
+            "description": "Windows PowerShell komutu çalıştırır (paket/program kurulumu, python/test çalıştırma, sistem sorguları). " + _PS_ONAY,
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -619,3 +636,46 @@ EXTRA_AUTONOMOUS_DEFS = [
         }
     }
 ]
+
+# ---------------------------------------------------------------- Adım 4 Görev 8: ayrılmış `_gerekce` alanı (tek yer)
+# Karantina sonrası yeniden denemede model, işin Eray'ın isteğinden geldiğini bu alanda gerekçelendirir (yargıç aynı
+# katılıkla tartar; araca hiç gitmez — `core/brain_exec`). Yalnız `kirmizi_cizgi.v1` açıkken ve yalnız karantinaya
+# düşebilen (okuma/gezinme olmayan) araçlarda; değer süreç boyunca sabit → istem öneki önbelleği korunur.
+GEREKCE_ALANI = "_gerekce"
+_GEREKCE_SEMASI = {"type": "string", "description": "Yalnız KARANTİNA sonrası yeniden denemede: Eray'ın isteğine "
+                                                    "dayanan kısa gerekçe. Başka zaman verme."}
+
+
+def _karantinaya_dusmez(name: str) -> bool:
+    try:
+        from core.redline import effects
+
+        return effects.of(str(name or ""), {}) in ("okuma", "gezinme")
+    except ImportError:
+        return False
+
+
+def with_gerekce(defs, v1=None) -> list:
+    """Araç tanımlarına ayrılmış `_gerekce` alanını ekler (kopya; özgün tanım değişmez). `v1` verilmezse
+    `kirmizi_cizgi.v1`. Bayrak kapalıyken tanımlar aynen döner. MCP tanımları da buradan geçer (`core/brain`)."""
+    if not (_kirmizi_cizgi_v1() if v1 is None else v1):
+        return list(defs)
+    out = []
+    for d in defs:
+        f = d.get("function") if isinstance(d, dict) else None
+        params = f.get("parameters") if isinstance(f, dict) else None
+        if not isinstance(f, dict) or _karantinaya_dusmez(f.get("name")) or not isinstance(params or {}, dict):
+            out.append(d)
+            continue
+        params = dict(params or {"type": "object"})
+        props = dict(params.get("properties") or {})
+        props.setdefault(GEREKCE_ALANI, dict(_GEREKCE_SEMASI))
+        params["properties"] = props
+        out.append({**d, "function": {**f, "parameters": params}})
+    return out
+
+
+_V1 = _kirmizi_cizgi_v1()
+BUILTIN_TOOL_DEFINITIONS = with_gerekce(BUILTIN_TOOL_DEFINITIONS, _V1)
+SEE_SCREEN_DEF = with_gerekce([SEE_SCREEN_DEF], _V1)[0]
+EXTRA_AUTONOMOUS_DEFS = with_gerekce(EXTRA_AUTONOMOUS_DEFS, _V1)

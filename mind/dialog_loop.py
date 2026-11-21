@@ -900,7 +900,8 @@ def run_voice_mode(jarvis):
                 # ve defterde işe yazılır — araçlı turda olduğu gibi aynı yardımcı. Kutuya işçi sürmeden ÖNCE konur:
                 # beyin onay sonucundan sonraki ajan turunda okur. Turun defter kimliği yoksa ek sonraki tur olur.
                 for said in result.extra:
-                    ek = _add_to_turn(said, user_text, None, t, anlam_box, kaynak="onay")
+                    # Adım 4 Görev 8: ekin anlamı → aileleri koşan turun kapsamına (`_add_to_turn`)
+                    ek = _add_to_turn(said, user_text, {"anlam": result.anlam}, t, anlam_box, kaynak="onay")
                     if ek[0] == "ek":
                         if ek[1:] not in ek_keys:
                             ek_keys.append(ek[1:])

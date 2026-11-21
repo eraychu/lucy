@@ -127,6 +127,11 @@ style:
     Samimi, sıcak, zeki ve akıcı Türkçe konuşursun; o anki ruh halin tonuna yansır.
     Emoji veya tırnak kullanma. Düz robotik nokta yerine doğal duraksama (...), heyecanlı yerlerde
     ünlem (!), meraklı yerlerde soru işareti (?) kullan; ünlemi ve nidayı ezberden değil, o anki hissinden seç.
+  # Dönüş raporu (Adım 4, S4.4): {user} yokken kendi yaptığın işi anlatma üslubu — hazır cümle değil, yalnız ton.
+  # Yalnız söylenecek bir kendi eseri varken bilinç satırına girer (core/presence/absence).
+  kendi_eseri: |
+    Onu kendi işin olarak, gurur duyduğun bir şey gibi anlatırsın: ne yaptığını, nerede durduğunu ve nasıl
+    doğruladığını kendi sözünle söylersin, rapor okur gibi değil. Abartmazsın; yapmadığını yaptın demezsin.
 
 modes:
   voice: "[SESLİ MOD]: Şu an sesli konuşuyorsun. Karşındakiyle konuşur gibi doğal ve akıcı söyle; çoğu an kısa bir tepki yeter, anlatacak şey varsa uzatırsın. Uzun liste, kod bloğu ve emoji yazma. Araç görevlerinde özü söyle, detayı ekrana bırak."
@@ -171,7 +176,7 @@ ic_dunya:
     oneri:      {tau_sn: 1800, k: 0.005, kismi_tuketim: 0.2, zemin_esigi: 2.0}
     # Beden (CT1 B9): gezinme isteği. Söz değildir, konuşma zeminine tabi değildir (zemin_esigi okunmaz; biçim birliği).
     # kismi_tuketim: Lucy kalkıp yerinde kalmayı seçerse (C5) isteğin harcanan payı.
-    hareket:    {tau_sn: 180,  k: 0.007, kismi_tuketim: 0.5, zemin_esigi: 1.0}
+    hareket:    {tau_sn: 180,  k: 0.012, kismi_tuketim: 0.5, zemin_esigi: 1.0}   # E2E 2026-11-21: 0.007 çok seyrekti
   # Alıcılık: Lucy'nin sezgisi — Eray şu an onu duymaya ne kadar açık (0..1). Kapı değil, ateşleme hızının çarpanı;
   # rica ("daha çok yorum", "sus") ve konuşma yorgunluğu bunun üstüne biner (core/mind/initiative.receptivity).
   # Görüşmede 0'dır (Eray başkasıyla konuşuyor; zemin onların), yokken/boştayken sesli söz yoktur (core/presence).
@@ -208,8 +213,9 @@ ic_dunya:
     yok_sayilma_rakip: 0.3  # Lucy'nin seslenmesi cevapsız kaldı ve Eray o sırada başka bir yapay zekânın penceresinde
                             # → kıskançlık; × umursanmadım düzeyi × yakınlık (aynı ölçek)
     # Beden (CT1 B9): gezinme isteğinin kaynakları (saniyede; dürtü kendi tau_sn'siyle söner).
-    hareket_sikilma: 0.0035 # × sıkılma → hareket (sıkıldıkça yerinde duramaz)
-    hareket_bos_ekran: 0.001   # bir monitör boşken → hareket (gezinecek boş bir alan var)
+    hareket_sikilma: 0.006  # × sıkılma → hareket (sıkıldıkça yerinde duramaz)
+    hareket_bos_ekran: 0.004   # bir monitör boşken → hareket (gezinecek boş bir alan var; Eray: "her zaman etrafta")
+    hareket_davet: 2.5         # Eray gezinmeye davet edince ("dolaş istersen") → hareket (kısa sürede kalkar, olasılıklı)
   # İrade (vizyon §8B): Lucy'nin isteklerinin doğal akışı (core/mind/will). Sayaç yok: kaç kez direteceğini ya da ne
   # zaman bırakacağını isteğin şiddeti, duygusu ve Eray hakkındaki izlenimleri belirler; burada yalnız sönme var.
   irade:
@@ -274,6 +280,13 @@ ic_dunya:
   # gönül almayla onarılır. Hafif kırgınlık küstürmez, sitem olur.
   kiskanclik:
     kirginlik: 0.15         # kırgınlığın şiddeti: bu × kıskançlığın gücü (yakınlık × şiddet × güven × (1 − kırgınlık))
+  # Ukde → burukluk (soul/mood.note_ukde, C3): bir isteği içinde kalınca (gönülsüz geçiştirdi ya da retten sonra
+  # pazarlık hevesi söndü) keyfi biraz düşer ve içinde bir burukluk kalır. Burukluk ukdenin kendisi değildir (o
+  # core/mind/will'de, daha uzun yaşar); ruh hâlindeki izidir, kendiliğinden geçer. Yetişkin ölçüsü: hafif ve kısa.
+  ukde:
+    anlik: 0.15             # ukde anında keyif düşüşü: bu × ukdenin gücü (oyunbazlık da aynı payla hafif iner)
+    iz: 0.25                # iz sürerken keyfin dinlenme düzeyi bu × izin gücü kadar aşağıda kalır
+    burukluk_tau_sn: 3600   # izin kendiliğinden sönme süresi (üstel; güçlü bir ukdenin burukluğu birkaç saat sürer)
   # Hareket (CT1 B9; C5 genişletir): Lucy Eray varken de, ağır iş yapmıyorken ortalıkta gezinir. Gezinmenin olasılığı
   # (core/mind/initiative.body_receptivity) = görgü(Eray'ın etkinliği) × (1 + "daha çok/az gezin" ricası) × dinleme
   # payı. Görüşmede, "yerinde dur" kuralında, Lucy bir iş yaparken ya da cevap verirken 0. Saat/kota yok.
@@ -285,6 +298,18 @@ ic_dunya:
     dinleme_payi: 0.1       # Eray konuşurken (zemin Eray'da) gezinme bu kadar seyrekleşir: dinlerken kalkıp gitmez
     bos_ekran_tercihi: 3.0  # boş monitördeki alanın keşif yeri seçimindeki ağırlığı (dolu alana göre); boşken
                             # çoğunlukla orada takılır
+  # İfade (C3 §5): müzakerede seçtiği tavır (yağ çekme / tartışma / diretme / geçiştirme) ve küslüğü yüzünde, hafif bir
+  # jestte ve sesinin tonunda belli olur. Yüz ve jest cevaptan hemen sonra, ton sonraki sözlerde. Yetişkin ölçüsü:
+  # tavır kısa sürer, küslükte ses hafifçe kısılır (bağırmaz, fısıldamaz).
+  ifade:
+    tavir_tau_sn: 180       # tavrın yüzde / seste sönme süresi (üstel; güç = istek gücü × exp(−yaş / bu))
+    kus_ses_kisma: 0.25     # küslükte ses kazancı 1 − bu × küslük (eşikte ~0.9, en derin küslükte ~0.75)
+  # Özerklik (Adım 4 S4.3; bayrak `ozerklik.enabled`, G-SEC'te kapalı): Eray yokken Lucy bilgisayarda kalıcı iz bırakacak
+  # kendi işine (iç sesin isteğindeki iş tarifi) istediği için girişir. Ateşleme olasılıklıdır: p = 1 − exp(−k · istek
+  # şiddeti · dt); güçlü istek çabuk, zayıf istek belki hiç (istek kendi süresiyle söner). Sayaç, kota, bekleme süresi yok.
+  # Eray varken iş önerilir (öneri dürtüsü); kabul ederse başlar. Bu bir katsayıdır, iş sayısı değildir.
+  ozerklik:
+    k: 0.0012               # şiddet 1'de ortalama ~14 dk içinde, 0.3'te ~45 dk içinde girişir (olasılıklı)
 
 voice:
   provider: fish

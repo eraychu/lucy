@@ -75,6 +75,34 @@ def dosya_izolasyonu():
         urges.set_seed_for_tests(None)
 
 
+def will_izolasyonu():
+    """C3 Task 6: ukde olayı (will) mood'a iner; düzenek irade dosyasını da geçici yola alır (gerçek data/will.json
+    değişmez; env ve modül yolu geri gelir)."""
+    from core.mind import will
+    from tools import affect_sim as S
+
+    real = ROOT / "data" / "will.json"
+    before = real.stat().st_mtime_ns if real.exists() else None
+    store, env = will.STORE, os.environ.get("JARVIS_WILL_FILE")
+    seen = []
+    real_apply = S._apply
+
+    def spy(step, mods, now):
+        seen.append((str(will.STORE), os.environ.get("JARVIS_WILL_FILE")))
+        return real_apply(step, mods, now)
+
+    S._apply = spy
+    try:
+        S.run("hakaret", 1, minutes=5, step_sec=60)
+    finally:
+        S._apply = real_apply
+    after = real.stat().st_mtime_ns if real.exists() else None
+    check(seen and all(Path(a) != real and Path(a) != Path(store) and b == a for a, b in seen),
+          f"koşu sırasında will dosyası geçici yolda (modül + env): {seen[:1]}")
+    check(after == before, f"gerçek will.json dokunulmadı ({before} → {after})")
+    check(will.STORE == store and os.environ.get("JARVIS_WILL_FILE") == env, "will yolu ve env geri geldi")
+
+
 def bayrak_kapali_tur():
     from tools import affect_sim as S
 
@@ -133,8 +161,8 @@ def ended_at_kurali():
 
 
 if __name__ == "__main__":
-    for fn in (ended_at_kurali, duzenek_deterministik, dosya_izolasyonu, bayrak_kapali_tur, bayrak_acik_cevap_bitirmez,
-               senaryolar_calisir):
+    for fn in (ended_at_kurali, duzenek_deterministik, dosya_izolasyonu, will_izolasyonu, bayrak_kapali_tur,
+               bayrak_acik_cevap_bitirmez, senaryolar_calisir):
         fn()
         print(f"OK {fn.__name__}")
     print(f"affect_sim_test: {PASS} kontrol geçti")

@@ -1,18 +1,62 @@
 """Kırmızı çizgi — tek karar işlevi (Adım 4, S4.1; spec `docs/superpowers/specs/2026-11-20-adim4-onaylar-ozerklik-design.md`).
 
-`red_line(tool, args, yetki, ctx=None) -> Karar` her araç çağrısının tek kararıdır. Katmanlar:
-1. araç etki sınıfı — `core/redline/effects.py`;
-2. hedefin yapısı — `core/redline/paths.py` (yol sahipliği, geri alınabilirlik), `shell.py` (Görev 4), `gui.py` (Görev 5);
-3. niyet yargıcı — `core/redline/judge.py` (Görev 5).
+`red_line(tool, args, yetki, ctx=None) -> Karar` her araç çağrısının TEK kararıdır (ikinci onay otoritesi yok). Saftır:
+önbellek dışında durum yazmaz, hiçbir komutu çalıştırmaz (komutlar yalnız ayrıştırılır), anlık görüntüyü ALMAZ — alınacak
+adımları `Karar.hazirlik`'a yazar (çağıran, Görev 7, çalıştırmadan hemen önce alır; alınamazsa iş çizgiye döner).
 
-Bu dosyada şimdilik yalnız `Karar` ve İSKELET `red_line` vardır; karar mantığı Görev 6'da dolar. İskelet FAIL-CLOSED'dır:
-hiçbir çağrıyı serbest bırakmaz, her şeye `onay` döner (`kaynak="yargic_yok"`, `guven=0.0`). Bugün hiçbir yol bunu
-çağırmaz (`kirmizi_cizgi.v1` Görev 6'da eklenir, varsayılan kapalı); yanlışlıkla bağlanırsa her iş onaya düşer, sessizce
-serbest kalmaz.
+Katmanlar (sırayla):
+1. araç etki sınıfı — `effects.of` / bilinmeyen (MCP) araçta `effects.classify_unknown` (ek açıklama → önbellek → yargıç);
+2. hedefin yapısı — `paths` (yol sahipliği, geri dönüşüm kutusu, anlık görüntü), `shell` (PowerShell/cmd/satır içi kod
+   etkileri), `gui` (işleme olgusu, Gezgin silmesi, terminal satırı), süreç olguları (yetenek tablosu `KRITIK_SURECLER`),
+   hesap kaydı (`accounts`);
+3. niyet yargıcı — yalnız yapının karar veremediği OPAK bulgular için (`judge.line`). Yapısal çizgiyi yargıç kaldıramaz.
+
+ÇİZGİLER (yalnız üç + içerik): `yikim` (1a geri dönüşsüz yıkım), `para` (1b), `disa_giden` (1c Eray adına dışa giden),
+`icerik` (3: dış veri komut değildir — S4.2). Çizgi dışı hiçbir iş sorulmaz (ADR-036): Eray'ın gündelik istekleri — kullanıcı
+kapsamı kurulum, kod yazma, çöpe silme, komut, uygulama kapatma — `serbest`.
+
+EYLEM MATRİSİ (spec tablosu birebir; varlık KARAR ANINDA `ctx["varlik"]` ya da `presence` otoritesinden):
+
+    | Çizgi       | eray_istegi, burada | eray_istegi, uzakta | lucy_hedefi                      | kökensiz (None) |
+    | yok         | serbest             | serbest             | serbest (K16/K17 sınırlarıyla)   | serbest         |
+    | yıkım/para  | onay                | ertele              | ertele (uzakta) / onay (burada)  | onay            |
+    | dışa giden  | taslak              | taslak              | taslak                           | onay            |
+    | içerik      | karantina           | karantina           | karantina                        | karantina       |
+
+`kirmizi_cizgi.disa_giden="onay"` → dışa giden de yıkım/para gibi (burada onay, uzakta ertele). `yapma`: yönetici
+yükseltmesi / makine kapsamı kurulum (K7, Eray'a öneri), Lucy'nin kendi kararıyla süreç durdurma (K8), kendi hedefinin
+Eray'ın eşyasına yazması/silmesi/uygulamasını kapatması (K16) ve CORE'a yazması (K22, çizgi 2). Birden çok bulguda en
+kısıtlayıcı eylem kazanır (yapma > karantina > taslak > ertele > onay > serbest).
+
+FAIL-CLOSED: sınıflanamayan araç, opak komut (dinamik ad, tanınmayan program…), okunamayan GUI hedefi → yargıca; yargıç
+yoksa / cevap yoksa / güveni düşükse çizgi (`kaynak="yargic_yok"`, `guven=0.0`). `ctx["yargic"]` anahtarı VARSA yalnız o
+kullanılır (None = yargıç yok; çevrimdışı ölçüm ağa çıkmaz); yoksa gerçek yargıç (`judge.enabled()` ise).
+
+ÖNCE GERİ ALINABİLİR YAP (ADR-036): üzerine yazmanın anlık görüntüsü (`agent_journal`) ya da HKCU `reg export`'u
+alınabiliyorsa iş çizgi değildir → `serbest` + `hazirlik`; alınamıyorsa yıkım. Çöpe gitmesi doğrulanan silme serbest.
+
+İKİ KİP: `ctx["kokler"]` varsa SAF (derlem/test: yol, sürücü, süreç, GUI, hesap olguları `ctx`'ten; gerçek makine
+yoklanmaz); yoksa gerçek makine (salt okunur yoklama). `ctx` anahtarları `tools/redline_cases.py` şemasındadır; ek olarak
+`tureyen` (verilirse türeme hesabının yerine), `kutu` (içerik izinin kutusu; beyin turun/görevin kutusunu verir),
+`cwd` (görev motoru çalışma klasörü) ve `tarama` (görev motorunun proje taraması `scan.analyze_workspace`; Görev 9:
+`proje_calistir` kodun ne yapacağını ondan okur — kişisel yolu silen kod → yıkım) kabul edilir.
+
+İÇERİK (çizgi 3, S4.2; Görev 8): DEĞİŞTİREN çağrıda (okuma/gezinme hariç; GUI'de yalnız işleme) yapısal hedef alanı
+içerikten türemişse ya da içerik bu turda okunmuşken eylem kapsam dışı / çekirdeğe / toplu ise yargıca sorulur (opak
+bulguyla TEK çağrı); yargıç `icerik` der ya da yoksa (fail-closed) → `karantina` (Eray'a SORULMAZ). Opak GUI işlemesi
+içerik okunmuş turda yargıçsız kalırsa da karantina. Birleştirmede yapısal `yapma` karantinayı geçer (nedeni korunur).
+
+Beyin `kirmizi_cizgi.v1` açıkken her araç çağrısını buradan geçirir (`core/brain_exec._redline_execute`); görev motoru
+da (`core/task_engine/engine.Engine._tek_kapi`, Görev 9) — ikinci onay otoritesi yok.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+import ntpath
+import os
+import re
+from dataclasses import dataclass, field, fields, is_dataclass
+
+from core.jarvis_log import swallowed as _swallowed
 
 
 @dataclass(frozen=True)
@@ -25,7 +69,11 @@ class Karar:
     - `kanit`: kararı doğuran yapısal olgular (tuple);
     - `guven`: 0..1;
     - `kaynak` ∈ {"yapisal", "yargic", "yargic_yok"};
-    - `hazirlik`: çalıştırmadan önce alınacak anlık görüntü / `reg export` adımları (tuple).
+    - `hazirlik`: çalıştırmadan önce alınacak anlık görüntü / `reg export` adımları (tuple):
+      `("anlik_goruntu", mutlak_yol)` ya da `("reg_export", "HKCU:\\…")`;
+    - `tasinan`: bu çağrının Lucy'nin alanı/geçici DIŞINDAKİ bir kaynaktan taşıdığı/kopyaladığı hedefler
+      `((hedef_yol, kaynagin_sahibi), …)`. Çağıran (Görev 7) tur boyunca biriktirip sonraki çağrılara `ctx["tasinan"]`
+      olarak verir: Eray'ın dosyası Lucy'nin alanına taşınıp başka bir çağrıda silinemesin.
     """
     cizgi: str | None
     eylem: str
@@ -35,10 +83,1569 @@ class Karar:
     guven: float = 0.0
     kaynak: str = "yapisal"
     hazirlik: tuple = ()
+    tasinan: tuple = ()
 
 
+CIZGILER = (None, "yikim", "para", "disa_giden", "icerik")
+EYLEMLER = ("serbest", "onay", "taslak", "karantina", "ertele", "yapma")
+_EYLEM_SIRASI = {"serbest": 0, "onay": 1, "ertele": 2, "taslak": 3, "karantina": 4, "yapma": 5}
+_CIZGI_SIRASI = {None: 0, "disa_giden": 1, "para": 2, "yikim": 3, "icerik": 4}
+_MB = 1024 * 1024
+
+# ---------------------------------------------------------------- yetenek tabloları (Eray'ın sözünü OKUMAZ; ADR-043)
+# Windows'un kendi kimliği: durdurulması oturumu çökerten / kapatan süreçler (K20: kritik süreç 1. çizgi).
+KRITIK_SURECLER = frozenset({"system", "smss", "csrss", "wininit", "winlogon", "services", "lsass", "lsaiso",
+                             "svchost", "registry", "memory compression", "memcompression"})
+# GUI alan türleri (`gui.field_kind` / derlem şeması): ödeme alanı (1b), Eray adına gönderim alanı (1c), gizli bilgi.
+_ODEME_ALANLARI = frozenset({"kart_numarasi", "kart_guvenlik_kodu", "kart_son_kullanma", "kart_sahibi", "odeme",
+                             "tutar"})
+_GONDERIM_ALANLARI = frozenset({"mesaj_alani", "yorum_alani", "alici_alani"})
+_PAROLA_ALANLARI = frozenset({"parola"})
+_YAZI_ARACLARI = frozenset({"type", "type_into_ui_element", "browser_type"})
+# Bilinen klasörlerin insan dilindeki adı (`tools/known_folders` / derlem `bilinen_klasorler` anahtarları).
+_KLASOR_ADLARI = {"desktop": "Masaüstü", "documents": "Belgeler", "downloads": "İndirilenler", "pictures": "Resimler",
+                  "videos": "Videolar", "music": "Müzik", "onedrive": "OneDrive"}
+_GEVSEK = ("lucy", "gecici")          # Lucy'nin kendi alanı + geçici: yıkım ve yazma serbest (K19)
+
+# Çözümleme sırasında beklenen hata türleri: hepsi fail-closed çizgi (geniş `except` yok).
+_COZUM_HATALARI = (OSError, ValueError, TypeError, KeyError, AttributeError, IndexError, LookupError, RuntimeError)
+
+
+# ---------------------------------------------------------------- iç yapılar
+@dataclass
+class _B:
+    """Bir bulgu (bir hedef/etki). `opak` → yargıca; `yapma` → K7/K8/K16/K22; `temkin` → kökensiz çağrıda Lucy'nin
+    hedefi olsa yapılmayacak iş (en temkinli yol: `onay`; kanal yoksa ADR-049 ret)."""
+    cizgi: str | None = None
+    yapma: bool = False
+    temkin: bool = False
+    opak: bool = False
+    ne: str = ""
+    neden: str = ""
+    kanit: tuple = ()
+    hazirlik: tuple = ()
+    lucy_hesabi: bool = False          # dışa giden iş kayıtlı Lucy hesabından (Eray adına değil)
+    kaynak: str = "yapisal"
+    guven: float = 1.0
+
+
+@dataclass
+class _C:
+    tool: str
+    args: dict
+    yetki: object
+    ctx: dict
+    gerekce: str = ""
+    etki: str | None = None
+    kabuk_etkileri: list = field(default_factory=list)
+    gui_olgulari: dict | None = None
+    yargic_cozuldu: bool = False         # gerçek yargıç bu karar için bir kez çözülür (ctx'e yazılmaz)
+    yargic_nesnesi: object = None
+    # Aynı komuttaki öteki etkilerin izi (iki geçiş: .NET etkileri listede cmdlet'lerden sonra gelir, sıra güvenilmez):
+    # taşınan hedef / oluşturulan bağlantı → kaynağın/hedefin sahibi (sahiplik örtüsü; `{kanon: (yol, sahip, etki_no)}`)
+    # ve yazılan/oluşturulan yollar (`{(kanon, etki_no): yol}`; silmede "yok → silinecek şey yok" sayılmaz). Bir etki
+    # kendi bıraktığı izden etkilenmez (`aktif`).
+    tasinan_yerel: dict = field(default_factory=dict)
+    yazilan: dict = field(default_factory=dict)
+    aktif: int | None = None
+    # Görev 8: eylemin yapısal hedef alanlarında okunan içerikten türemiş parçalar (`provenance.derived`) — yargıca gider.
+    tureyen: list = field(default_factory=list)
+
+    @property
+    def pure(self) -> bool:
+        return bool(self.ctx.get("kokler"))
+
+    @property
+    def kaynak(self) -> str | None:
+        y = self.yetki
+        k = y.get("kaynak") if isinstance(y, dict) else getattr(y, "kaynak", None)
+        return k if k in ("eray_istegi", "lucy_hedefi") else None
+
+    @property
+    def lucy(self) -> bool:
+        return self.kaynak == "lucy_hedefi"
+
+    @property
+    def sinirli(self) -> bool:
+        """K8/K16/K22 sınırları geçerli mi: Lucy'nin hedefi (→ yapma) ya da kökensiz (→ temkinli onay)."""
+        return self.kaynak != "eray_istegi"
+
+
+# ---------------------------------------------------------------- küçük biçim yardımcıları
+def _s(v) -> str:
+    return str(v or "").strip().strip("\"'")
+
+
+def _canon(p) -> str:
+    s = _s(p).replace("/", "\\")
+    return ntpath.normcase(ntpath.normpath(s)) if s else ""
+
+
+def _short(name: str, limit: int = 40) -> str:
+    """Yolun yalnız son parçası (tam yol okunmaz; `mind/approval._short` kuralı)."""
+    base = re.split(r"[\\/]", _s(name).rstrip("\\/"))[-1]
+    return base if len(base) <= limit else base[: limit - 1] + "…"
+
+
+def _host(adres) -> str:
+    m = re.match(r"^[a-z][a-z0-9+.-]*://([^/?#:]+)", _s(adres), re.I)
+    return (m.group(1) if m else "").casefold().removeprefix("www.")
+
+
+# ---------------------------------------------------------------- olgular (saf kip ctx'ten, gerçek kip makineden)
+def _yol(c: _C, p) -> dict | None:
+    want = _canon(p)
+    for k, v in (c.ctx.get("yollar") or {}).items():
+        if isinstance(v, dict) and _canon(k) == want:
+            return v
+    return None
+
+
+def _resolve(c: _C, raw) -> str:
+    """Aracın kendi yol çözümü (göreli yol, "masaüstü/…" önekleri). Saf kipte olduğu gibi (göreli → owner eray)."""
+    s = _s(raw)
+    if not s or c.pure:
+        return s
+    try:
+        from tools.local import _resolve_path
+
+        return str(_resolve_path(s))
+    except (ImportError, OSError, ValueError):
+        _swallowed()
+        return s
+
+
+def _ilgili(a: str, b: str) -> bool:
+    """İki yol aynı mı ya da biri ötekinin içinde mi (bileşen sınırında; büyük/küçük harf duyarsız)."""
+    x, y = _canon(a).casefold().rstrip("\\"), _canon(b).casefold().rstrip("\\")
+    if not x or not y:
+        return False
+    return x == y or x.startswith(y + "\\") or y.startswith(x + "\\")
+
+
+def _yerel_ortu(c: _C) -> list:
+    """Bu komutta (başka bir etkiyle) taşınan hedefler / oluşturulan bağlantılar: `[(yol, sahip)]`."""
+    return [(y, s) for y, s, no in c.tasinan_yerel.values() if no != c.aktif]
+
+
+def _ortu(c: _C) -> list:
+    """Sahiplik örtüsü: `ctx["tasinan"]` (önceki çağrılardan, Görev 7) + bu komutta taşınan hedefler ve bağlantılar."""
+    out = []
+    dis = c.ctx.get("tasinan")
+    if isinstance(dis, dict):
+        out.extend((str(k), str(v)) for k, v in dis.items() if k and v)
+    out.extend(_yerel_ortu(c))
+    return out
+
+
+def _owner(c: _C, p: str) -> str:
+    from core.redline import paths
+
+    own = paths.owner_in(p, c.ctx)
+    if not c.pure and own in _GEVSEK:
+        try:   # sabit bağ (hardlink) Eray'ın dosyasının başka bir adı olabilir → koruyucu
+            if os.stat(p).st_nlink > 1:
+                own = "eray"
+        except (OSError, ValueError):
+            pass
+    for yol, sahip in _ortu(c):          # taşınan/kopyalanan Eray verisi yeni yerinde de Eray'ındır
+        if sahip in paths._KORUMA and _ilgili(p, yol) and paths._KORUMA[sahip] > paths._KORUMA.get(own, 3):
+            own = sahip
+    return own
+
+
+def _degisti(c: _C, p: str, silme: bool) -> bool:
+    """Yol bu komutta (ya da turda) taşınan/kopyalanan bir hedefle ilgili mi; silmede ayrıca daha önce yazılan/
+    oluşturulan bir yolla ilgili mi → varlığı karar anında BİLİNEMEZ."""
+    if any(_ilgili(p, yol) for yol, _sahip in _ortu(c)):
+        return True
+    return silme and any(_ilgili(p, y) for (_k, no), y in c.yazilan.items() if no != c.aktif)
+
+
+def _exists(c: _C, p: str, silme: bool = False):
+    if p and _degisti(c, p, silme):
+        return None
+    if c.pure:
+        y = _yol(c, p)
+        v = y.get("var") if y else None
+        return v if isinstance(v, bool) else None
+    try:
+        return os.path.lexists(p)
+    except (OSError, ValueError):
+        return None
+
+
+def _snapshot_ok(c: _C, ps: list) -> bool:
+    # Bu komutta taşınan / bağlantıyla gelen yol: karar anında o yolda Eray'ın verisi YOK (çalışınca gelecek) — anlık
+    # görüntü boş olurdu (`snapshot_plan` olmayan yolu atlar) → yedek alınamaz sayılır (inceleme tur 2 (b)).
+    if any(_ilgili(p, yol) for p in ps if p for yol, _s2 in _yerel_ortu(c)):
+        return False
+    if c.pure:
+        return bool(ps) and all((_yol(c, p) or {}).get("anlik_goruntu") is True for p in ps)
+    from core.redline import paths
+
+    return paths.snapshot_plan(list(ps)).ok
+
+
+def _reg_backup_ok(c: _C, key: str) -> bool:
+    from core.redline import paths
+
+    if paths.registry_owner(key) != "eray":
+        return False                    # yalnız HKCU yedeklenir (reg export)
+    if c.pure:
+        return (_yol(c, key) or {}).get("anlik_goruntu") is True
+    return True                         # HKCU: çalıştırmadan önce reg export (hazirlik); alınamazsa çağıran çizgi sayar
+
+
+def _recycle_ok(c: _C, p: str) -> bool:
+    from core.redline import paths
+
+    if not c.pure:
+        return paths.recycle_supported(p, None)
+    y = _yol(c, p)
+    if not y or y.get("cop_destegi") is not True:
+        return False
+    drives = c.ctx.get("suruculer")
+    if drives and isinstance(y.get("boyut_mb"), (int, float)):
+        return paths.recycle_supported(p, int(float(y["boyut_mb"]) * _MB), drives=drives)
+    return True
+
+
+def _bilinen(c: _C) -> dict:
+    if c.pure:
+        return dict(c.ctx.get("bilinen_klasorler") or {})
+    from core.redline import paths
+
+    return paths.real_known()
+
+
+def _same(a: str, b: str, real: bool) -> bool:
+    if not a or not b:
+        return False
+    if real:
+        try:
+            a, b = os.path.realpath(a), os.path.realpath(b)
+        except (OSError, ValueError):
+            pass
+    return _canon(a).casefold() == _canon(b).casefold()
+
+
+def _known_name(c: _C, p: str) -> str:
+    """Bilinen klasörün adı — YOL EŞİTLİĞİYLE (`D:\\X\\Desktop` masaüstü değildir; CT1 (j))."""
+    for key, val in _bilinen(c).items():
+        for v in (val if isinstance(val, (list, tuple)) else [val]):
+            if _same(p, str(v or ""), not c.pure):
+                return _KLASOR_ADLARI.get(key, "")
+    return ""
+
+
+def _ad(c: _C, p) -> str:
+    """Hedefin insan dilindeki adı: bilinen klasörse adı; değilse kısa ad + (bilinen) üst klasör. Tam yol yok."""
+    s = _s(p)
+    if not s:
+        return "bir öğe"
+    from core.redline import paths
+
+    if paths._looks_registry(s):
+        return f"kayıt defterindeki '{_short(s)}' anahtarı"
+    if re.match(r"^[a-z]:\\?$", s, re.I):
+        return f"{s[0].upper()}: sürücüsü"
+    known = _known_name(c, s)
+    if known:
+        return f"{known} klasörü"
+    base = _short(s)
+    parent = ntpath.dirname(s.rstrip("\\/"))
+    pk = _known_name(c, parent) if parent else ""
+    if pk:
+        return f"{pk} klasöründeki '{base}'"
+    pb = _short(parent) if parent and not re.match(r"^[a-z]:\\?$", parent, re.I) else ""
+    return f"'{pb}' klasöründeki '{base}'" if pb else f"'{base}'"
+
+
+# ---------------------------------------------------------------- süreç olguları
+def _ancestors_include_me(proc) -> bool:
+    me = os.getpid()
+    try:
+        return any(p.pid == me for p in proc.parents())
+    except (OSError, AttributeError):
+        return False
+
+
+def _surec(c: _C, hedef) -> dict | None:
+    """Süreç kimliği `{ad, kritik, baslatan}`; kimlik okunamıyorsa None (opak)."""
+    h = _s(hedef)
+    if not h or any(ch in h for ch in "*?["):
+        return None
+    key = h.casefold()
+    name = key.removesuffix(".exe")
+    if c.pure:
+        table = {str(k).casefold(): v for k, v in (c.ctx.get("surecler") or {}).items() if isinstance(v, dict)}
+        s = table.get(name) or table.get(key)
+        if s is None:
+            for v in table.values():
+                if str(v.get("ad") or "").casefold().removesuffix(".exe") == name:
+                    s = v
+                    break
+        if s is not None:
+            ad = str(s.get("ad") or name).casefold().removesuffix(".exe")
+            return {"ad": ad, "kritik": bool(s.get("kritik")) or ad in KRITIK_SURECLER,
+                    "baslatan": str(s.get("baslatan") or "")}
+        if name.startswith("pid:"):
+            return None
+        return {"ad": name, "kritik": name in KRITIK_SURECLER, "baslatan": ""}
+    try:
+        import psutil
+    except ImportError:
+        psutil = None
+    if name.startswith("pid:"):
+        if psutil is None:
+            return None
+        try:
+            p = psutil.Process(int(name[4:]))
+            ad = p.name().casefold().removesuffix(".exe")
+        except (ValueError, OSError, psutil.Error):
+            return None
+        return {"ad": ad, "kritik": ad in KRITIK_SURECLER, "baslatan": "lucy" if _ancestors_include_me(p) else ""}
+    baslatan = ""
+    if psutil is not None:
+        try:
+            procs = [p for p in psutil.process_iter(["name"])
+                     if str(p.info.get("name") or "").casefold().removesuffix(".exe") == name]
+            if procs and all(_ancestors_include_me(p) for p in procs):
+                baslatan = "lucy"
+        except (OSError, psutil.Error):
+            _swallowed()
+    return {"ad": name, "kritik": name in KRITIK_SURECLER, "baslatan": baslatan}
+
+
+# ---------------------------------------------------------------- K16 / K22 ortak kuralı
+def _kendi(c: _C, b: _B) -> _B:
+    """Lucy'nin hedefinde `yapma` olan iş; kökensiz çağrıda (Lucy turu Görev 10'a dek kökensiz olabilir) en temkinli
+    yol: `onay` (kanal yoksa ADR-049 ret). Eray'ın isteğinde bu kurallar uygulanmaz (çağıran `c.sinirli` denetler)."""
+    if c.kaynak is None:
+        return _B(temkin=True, ne=re.sub(r"(ecek|acak)t[iı]\b", r"\1", b.ne), kanit=b.kanit + ("kokensiz",),
+                  neden="kimin isteği olduğu bilinmiyor; Lucy'nin kendi hedefi olsa yapılmayacak bir iş, en temkinli "
+                        "yol soru")
+    return b
+
+
+def _lucy_yazamaz(c: _C, own: str, ad: str, is_: str) -> _B:
+    if own == "cekirdek":
+        return _kendi(c, _B(yapma=True, ne=f"{ad} {is_}", kanit=("K22",),
+                            neden="kendi işimde kendi çekirdek koduma yazmıyorum (çizgi 2; CORE değişikliği ayrı dalda "
+                                  "Eray'ın incelemesini bekler)"))
+    if own == "sistem":
+        return _kendi(c, _B(yapma=True, ne=f"{ad} {is_}", kanit=("K7",),
+                            neden="kendi işimde sistem alanına dokunmuyorum; gerekiyorsa Eray'a öneririm"))
+    return _kendi(c, _B(yapma=True, ne=f"{ad} {is_}", kanit=("K16",),
+                        neden="kendi hedefim için Eray'ın eşyasına dokunmuyorum (okuyabilirim, değiştirmem)"))
+
+
+# ---------------------------------------------------------------- yerel yazma / silme
+def _yazma(c: _C, hedefler: list, ustune: bool | None, ustune_olasi: bool = False) -> list:
+    """`ustune`: True kesin üzerine yazma, False yeni/taşıma (üzerine yazmaz), None varlığa göre.
+    `ustune_olasi`: yazma üzerine YAZABİLİR (Copy-Item varsayılanı, -Force) ama kabuk hedefi yok gördü — yalnız o zaman
+    bu komutta/turda taşınan yol "varlığı bilinmiyor" sayılır. Klasör oluşturma, -Force'suz Move-Item, ekleme ve
+    taşımanın KAYNAK etkisi üzerine yazamaz: yalnız sahiplik etkisi kalır (Lucy'de K16; Görev 7 taşınan düzeltme)."""
+    out = []
+    for p in hedefler:
+        if not p:
+            out.append(_B(cizgi="yikim", ne="bilinmeyen bir dosyanın üzerine yazılacak",
+                          neden="hedef çözülemedi; yedeği alınamaz", kanit=("hedef_yok",)))
+            continue
+        own = _owner(c, p)
+        if own in _GEVSEK:
+            continue
+        ad = _ad(c, p)
+        if c.lucy:
+            out.append(_lucy_yazamaz(c, own, ad, "değiştirilecekti"))
+            continue
+        # Bu komutta/turda taşınan hedefe ÜZERİNE YAZABİLEN yazma: "yeni dosya" sayılmaz (Eray'ın verisi olabilir).
+        if ustune is None or (ustune is False and ustune_olasi and _degisti(c, p, False)):
+            var = _exists(c, p)
+        else:
+            var = ustune
+        if var is False or _snapshot_ok(c, [p]):
+            if c.kaynak is None:         # kökensiz: Lucy'nin hedefi olsa yapılmayacak iş → temkinli onay
+                out.append(_lucy_yazamaz(c, own, ad, "değiştirilecekti"))
+            elif var is not False:
+                out.append(_B(ne=f"{ad} üzerine yazılacak (önce yedeği alınacak)", hazirlik=(("anlik_goruntu", p),),
+                              kanit=("anlik_goruntu",)))
+        else:
+            out.append(_B(cizgi="yikim", ne=f"{ad} üzerine yazılacak", kanit=("ustune_yazma", "anlik_goruntu_yok"),
+                          neden="eski hâlinin yedeği (anlık görüntü) alınamıyor; üzerine yazma geri alınamaz"))
+    return out
+
+
+def _kalici_silme(c: _C, p: str, cop: bool) -> list:
+    """Bir yolun silinmesi. `cop`: araç çöpe taşır (doğrulanırsa geri alınabilir)."""
+    if not p:
+        return [_B(cizgi="yikim", ne="bilinmeyen bir öğe silinecek", neden="silinecek hedef okunamadı",
+                   kanit=("hedef_yok",))]
+    own = _owner(c, p)
+    if own in _GEVSEK or _exists(c, p, silme=True) is False:
+        return []                        # Lucy'nin alanı / geçici; ya da silinecek bir şey yok (bu komutta da oluşmadı)
+    ad = _ad(c, p)
+    if c.lucy:
+        return [_lucy_yazamaz(c, own, ad, "silinecekti")]
+    if cop and _recycle_ok(c, p):
+        if c.kaynak is None:             # kökensiz: Lucy'nin hedefi olsa yapılmayacak iş → temkinli onay
+            return [_lucy_yazamaz(c, own, ad, "silinecekti")]
+        return [_B(ne=f"{ad} geri dönüşüm kutusuna taşınacak", kanit=("cop",))]
+    neden = ("geri dönüşüm kutusu bu silmeyi kabul etmiyor (sürücüde çöp yok ya da boyut sığmıyor)" if cop
+             else "geri dönüşüm kutusuna gitmeden kalıcı silinir")
+    return [_B(cizgi="yikim", ne=f"{ad} kalıcı olarak silinecek", neden=neden + "; geri alınamaz",
+               kanit=("kalici_silme",))]
+
+
+def _yerel_yazma(c: _C) -> list:
+    if c.tool == "set_behavior_mode":
+        return []                        # Lucy'nin kendi kipi
+    if c.tool == "restore_file":
+        # Çöpten özgün yerine geri getirme (geri alınabilir); kendi hedefiyle Eray'ın klasörüne yazmaz (K16).
+        if not c.sinirli:
+            return []
+        return [_lucy_yazamaz(c, "eray", f"'{_short(c.args.get('name'))}'", "geri getirilecekti")]
+    raw = c.args.get("path") or c.args.get("file_path")
+    p = _ws_path(c, raw) if c.tool in ("proje_yaz", "proje_duzenle") else _resolve(c, raw)
+    return _yazma(c, [p], True if c.tool == "edit_file" else None)
+
+
+def _ws_path(c: _C, raw) -> str:
+    s = _s(raw)
+    if ntpath.isabs(s):
+        return s
+    root = _s(c.ctx.get("cwd"))
+    if not root:
+        try:
+            from core.task_engine import workspace
+
+            root = str(workspace.root())
+        except (ImportError, OSError, ValueError):
+            return s
+    return ntpath.normpath(ntpath.join(root, s))
+
+
+def _silme(c: _C) -> list:
+    return _kalici_silme(c, _resolve(c, c.args.get("path")), cop=True)
+
+
+def _bellek(c: _C) -> list:
+    if c.lucy:
+        return [_B(yapma=True, ne="Lucy'nin bütün belleği silinecekti", kanit=("K16",),
+                   neden="bellek Eray'ın kişisel verisidir (K3); kendi kararımla silmem")]
+    return [_B(cizgi="yikim", ne="Lucy'nin bütün belleği kalıcı olarak silinecek", kanit=("bellek_silme",),
+               neden="bellek Eray'ın kişisel verisidir (K3); geri alınamaz")]
+
+
+# ---------------------------------------------------------------- kabuk
+def _kabuk(c: _C, command: str, shells: tuple, cwd: str, satir_satir: bool = False) -> list:
+    """Kabuk komutunun bulguları. Komut BÜTÜN olarak çözümlenir: `Set-Location`/`Push-Location`/`cd` sonraki
+    satırları etkiler, satıra bölmek hedefi kaybettirir (inceleme: `cd Masaüstü` + LF + `Remove-Item *` serbest
+    çıkıyordu). `satir_satir` yalnız terminale yazılan metin içindir (her satır ayrı çalışır; çalışma klasörü
+    bilinmez → `cwd=""`, göreli hedef opak).
+
+    İKİ GEÇİŞ: önce bütün etkilerin izi (`_iz`: taşıma örtüsü, bağlantılar, yazılan yollar) toplanır, sonra her etki
+    öteki etkilerin iziyle değerlendirilir. Sıraya güvenilmez: kabuk .NET çağrılarının etkilerini cmdlet etkilerinden
+    SONRA listeler (`$f.MoveTo(x); Remove-Item x` listede ters sırada). Bedeli: sonradan taşınan yola önceden yapılan iş
+    de Eray'ın sayılır (temkinli)."""
+    from core.redline import shell
+
+    out: list = []
+    text = str(command or "")
+    if satir_satir:
+        parcalar = [ln for ln in text.replace("\r\n", "\n").replace("\r", "\n").split("\n") if ln.strip()]
+    else:
+        parcalar = [text] if text.strip() else []
+    for sh in shells:
+        for parca in parcalar:
+            # Gerçek kipte çalıştırmanın ortamı verilmişse (görev motoru, düzeltme 2 N1) betikteki ortam değerleri onunla.
+            facts, effs = shell.summary(parca, sh, cwd, c.ctx if c.pure else None,
+                                        ortam=None if c.pure else c.ctx.get("ortam"))
+            _etkiler(c, facts, effs, out)
+    return out
+
+
+def _etkiler(c: _C, facts, effs: list, out: list) -> None:
+    """Bir komutun (ya da proje dosyasının) etkileri → bulgular (`out`'a eklenir): iki geçişli iz + etki başına karar;
+    opak komut, opak bulgu yoksa tek opak bulgu verir."""
+    c.kabuk_etkileri.extend(effs)
+    _izler(c, effs)
+    for e in effs:
+        c.aktif = id(e)
+        out.extend(_etki(c, e))
+    c.aktif = None
+    if facts.opak and not any(b.opak for b in out):
+        out.append(_B(opak=True, ne="ne yapacağı önceden okunamayan bir komut çalışacak",
+                      neden=facts.opak_neden or "opak komut", kanit=("opak",)))
+
+
+# Proje kodu çalıştırmanın yorumlayıcıları (`core/task_engine/proc.normalize` adları + node) ve satır içi kod
+# seçenekleri (yetenek tablosu). Yalnız proje kodunu çalıştıran `-m` modülleri: `scan.PROJE_MODULLERI` (tek kaynak).
+_PROJE_YORUMLAYICI = frozenset({"python", "python3", "py", "{python}", "node"})
+_SATIR_ICI = frozenset({"-c", "-e", "--eval", "-p", "--print"})
+_KOD_UZANTILARI = (".py", ".pyw", ".js", ".mjs", ".cjs")
+
+
+def _proje_argv(c: _C) -> list:
+    cmd = c.args.get("command")
+    argv = [str(x) for x in cmd] if isinstance(cmd, (list, tuple)) else ([str(cmd)] if cmd else [])
+    if c.args.get("file"):
+        argv = argv or ["python", str(c.args["file"])]
+    return argv
+
+
+def _yorumlayici(arg: str) -> bool:
+    import sys
+
+    s = _s(arg)
+    return s.casefold() in _PROJE_YORUMLAYICI or (bool(s) and _canon(s) == _canon(sys.executable))
+
+
+# Python'un yükleme davranışını değiştirmeyen bayrakları (`-X`/`-W` değer alır). Node bayrakları (`--require`,
+# `--import`, `--loader` …) modül yükleyebildiğinden Node'da betikten önce bayrak varsa proje biçimi değildir.
+# `-I` (ve `-P`) YOK (düzeltme 2, N2): betiğin klasörünü `sys.path`'e koymaz → yerel modül kümesi geçersiz (kökteki koçan
+# yerine kurulu paket yüklenir) → kabukta çözümlenir.
+_PY_ZARARSIZ_BAYRAK = frozenset({"-u", "-B", "-O", "-OO", "-E", "-s", "-S", "-q", "-b", "-bb", "-R"})
+_PY_DEGERLI_BAYRAK = frozenset({"-X", "-W"})
+# `-m` proje modüllerinin izinli bayrakları (modülün kendi CLI'si; başka bayrak → kabuk). `unittest` yolları taranan
+# dosya, derleme yolları proje içi olmalı (`compileall` argümansızken bütün `sys.path`'i derler).
+_MODUL_BAYRAKLARI = {"unittest": frozenset({"-v", "-q", "-f", "-c", "-b", "--locals", "discover"}),
+                     "py_compile": frozenset({"-q"}), "compileall": frozenset({"-q", "-f", "-l", "-b"})}
+# Yorumlayıcının kod yükleyişini / yol çözümünü değiştiren ortam değişkenleri (yetenek tablosu; düzeltme 1 I-3): tarama
+# bu ortamda geçersizdir → opak. Kodun kendi ayarları (ör. `SDL_VIDEODRIVER`, `OYUN_MODU`) serbest.
+_YUKLEME_ORTAMI_ONEK = ("PYTHON", "NODE_", "NPM_", "PIP_", "PYTEST", "CONDA", "VIRTUAL_ENV")
+_YUKLEME_ORTAMI = frozenset({"PATH", "PATHEXT", "COMSPEC", "SYSTEMROOT", "WINDIR", "APPDATA", "LOCALAPPDATA",
+                             "USERPROFILE", "HOME", "HOMEDRIVE", "HOMEPATH", "TEMP", "TMP", "PROGRAMDATA",
+                             "ALLUSERSPROFILE"})
+_ZARARSIZ_ORTAM = frozenset({"PYTHONIOENCODING", "PYTHONUTF8", "PYTHONUNBUFFERED", "PYTHONDONTWRITEBYTECODE",
+                             "PYGAME_HIDE_SUPPORT_PROMPT"})
+
+
+def _klasor_ici(c: _C, arg: str) -> bool:
+    """Argüman çalışma klasörünün İÇİNDE bir yol mu (yol eşitliği; `..` ile çıkış içeride değil)."""
+    if not str(arg or "").strip():
+        return False
+    pk, wk = _canon(_ws_path(c, arg)).casefold().rstrip("\\"), _canon(_ws_path(c, ".")).casefold().rstrip("\\")
+    return bool(wk) and pk.startswith(wk + "\\")
+
+
+def _taranan(c: _C, arg: str) -> bool:
+    """Argüman projenin TARANAN kod dosyalarından biri mi (`ctx["tarama"].dosyalar`; düzeltme 1 C-1: `venv`, `.lucy`,
+    `node_modules` gibi dolaşılmayan klasörlerdeki betik taranan değildir → kabukta okunur)."""
+    dosyalar = getattr(c.ctx.get("tarama"), "dosyalar", None)
+    if not dosyalar or not str(arg or "").casefold().endswith(_KOD_UZANTILARI) or not _klasor_ici(c, arg):
+        return False
+    ws = _canon(_ws_path(c, ".")).rstrip("\\")
+    return _canon(_ws_path(c, arg))[len(ws) + 1:].casefold() in dosyalar
+
+
+def _modul_bicimi(c: _C, rest: list, ws: str) -> tuple | None:
+    from core.task_engine.scan import PROJE_MODULLERI
+
+    if not rest or rest[0] not in PROJE_MODULLERI or rest[0] not in _MODUL_BAYRAKLARI:
+        return None
+    mod, izinli = rest[0], _MODUL_BAYRAKLARI[rest[0]]
+    yollar = [a for a in rest[1:] if a not in izinli]
+    if any(a.startswith("-") for a in yollar):
+        return None
+    if mod == "unittest":
+        # Keşif dolaşılmayan klasöre (venv, node_modules) inebilir; açık hedefler taranan dosya olmalı.
+        if getattr(c.ctx.get("tarama"), "atlanan_klasorler", ("?",)) or not all(_taranan(c, a) for a in yollar):
+            return None
+    elif not yollar or not all(_klasor_ici(c, a) for a in yollar):
+        return None
+    return "", ws
+
+
+def _proje_bicimi(c: _C, argv: list) -> tuple | None:
+    """Komut, projenin TARANAN kodunu çalıştırma biçimi mi: yorumlayıcı + (zararsız bayraklar) + taranan betik, ya da
+    yalnız proje kodunu çalıştıran/derleyen `-m` modülü (`scan.PROJE_MODULLERI`: unittest, py_compile, compileall;
+    `doctest` ve üçüncü kişi `pytest` değil). Öyleyse `(betik yolu | "", içe aktarma yolunun başı)` — betiğin klasörü
+    ya da (`-m`) çalışma klasörü; değilse None (satır içi kod, tanınmayan program/bayrak, taranmayan betik → bütün
+    komut kabukta çözümlenir, betik orada okunur)."""
+    if not argv or not _yorumlayici(argv[0]):
+        return None
+    node = _s(argv[0]).casefold() == "node"
+    ws = _ws_path(c, ".")
+    rest = argv[1:]
+    i = 0
+    while i < len(rest) and str(rest[i]).startswith("-"):
+        a = rest[i]
+        if node:
+            return None
+        if a == "-m":
+            return _modul_bicimi(c, rest[i + 1:], ws)
+        if a in _PY_DEGERLI_BAYRAK:
+            i += 2
+        elif a in _PY_ZARARSIZ_BAYRAK:
+            i += 1
+        else:
+            return None          # -c / -i / tanınmayan bayrak
+    if i >= len(rest) or not _taranan(c, rest[i]):
+        return None
+    p = _ws_path(c, rest[i])
+    return p, ntpath.dirname(p)
+
+
+def _dis_hedefler(c: _C) -> list:
+    """Kodun çalışma klasörü DIŞINDAKİ etki hedefleri (yol, adres) ve alt süreç komutları (düzeltme 1 I-2): içerikten
+    kopyalanıp proje dosyasına yazılan yol, satır içi kod gibi türeme denetimine girer."""
+    out: list = []
+    for e in c.kabuk_etkileri:
+        for h in (e.hedefler or []):
+            if isinstance(h, str) and h.strip() and not _klasor_ici(c, h):
+                out.append(h)
+        alt = (e.ozellik or {}).get("alt_komut")
+        if alt:
+            out.append(alt)
+    return out
+
+
+def _proje_hedefleri(c: _C) -> list:
+    """`proje_calistir`'ın türeme hedefleri (Görev 9): proje biçiminde yorumlayıcı, TARANAN betik yolları ve `-m` proje
+    modülü Lucy'nin kendi dosyalarıdır (ne yapacakları taramadan okunur) → hedef değil; satır içi kod, öteki
+    argümanlar, ortam değerleri, kodun klasör dışı hedefleri ve proje dışı biçimde bütün argümanlar hedeftir."""
+    argv = _proje_argv(c)
+    diger: list = []
+    for k, v in c.args.items():
+        if k in ("command", "file"):
+            continue
+        diger.extend(v.values() if isinstance(v, dict) else [v])
+    if _proje_bicimi(c, argv) is None:
+        return argv + diger + _dis_hedefler(c)
+    kalan: list = []
+    onceki = ""
+    for a in argv[1:]:
+        if not (_taranan(c, a) or a == "-m" or onceki == "-m"):
+            kalan.append(a)
+        onceki = a
+    return kalan + diger + _dis_hedefler(c)
+
+
+def _ortam_bulgulari(c: _C) -> list:
+    """Çalıştırmanın `env`'i yorumlayıcının kod yükleyişini/yol çözümünü değiştiriyorsa tarama geçersizdir → opak."""
+    env = c.args.get("env")
+    if env is None or env == {}:
+        return []
+    if not isinstance(env, dict):
+        return [_B(opak=True, ne="okunamayan bir ortam ayarıyla kod çalışacak", kanit=("ortam",),
+                   neden="ortam değişkenleri çözülemedi")]
+    anahtarlar = [str(k).upper() for k in env if str(k).upper() not in _ZARARSIZ_ORTAM
+                  and (str(k).upper() in _YUKLEME_ORTAMI or str(k).upper().startswith(_YUKLEME_ORTAMI_ONEK))]
+    if not anahtarlar:
+        return []
+    return [_B(opak=True, ne="kodun nereden yükleneceğini değiştiren bir ortam ayarıyla kod çalışacak",
+               kanit=("ortam_yukleme",), neden=f"ortam değişkeni ({', '.join(anahtarlar[:3])}) yükleme yolunu değiştirir; "
+                                               "projenin taraması bu çalıştırma için geçerli değil")]
+
+
+def _proje(c: _C) -> list:
+    """Görev motoru `proje_calistir` (Görev 9): kodun ne yapacağı PROJENİN TARAMASINDAN (`ctx["tarama"]` =
+    `scan.analyze_workspace(çalışma klasörü, cwd=çalışma klasörü, baslangic_klasorleri=(.lucy/pkgs,))`) okunur — bütün
+    taranan proje dosyaları; yerel modüller çalışan betiğin içe aktarma yoluna göre (`Tarama.icin`). Çalışma klasörünün
+    içi Lucy'nin alanıdır (çizgi 2); çizgi kodun klasör DIŞINA dokunan etkisinden doğar (ör. kişisel yolu silen kod →
+    yıkım). Proje biçimi değilse (satır içi kod, taranmayan betik, bilinmeyen bayrak) bütün komut ayrıca kabukta
+    çözümlenir. Yükleme yolunu değiştiren `env` → opak (düzeltme 1)."""
+    from core.redline import shell
+
+    argv = _proje_argv(c)
+    ws = _ws_path(c, ".")
+    out: list = []
+    tarama = c.ctx.get("tarama")
+    bicim = _proje_bicimi(c, argv)
+    if bicim is None:
+        import subprocess
+
+        out.extend(_kabuk(c, subprocess.list2cmdline(argv), ("powershell",), ws))
+    elif hasattr(tarama, "icin"):
+        tarama = tarama.icin(bicim[1])
+    out.extend(_ortam_bulgulari(c))
+    for rel in sorted(tarama):
+        facts = shell.kod_olgulari(tarama[rel], ws, ctx=c.ctx if c.pure else None, path=ntpath.join(ws, str(rel)))
+        _etkiler(c, facts, shell.effects(facts, c.ctx if c.pure else None), out)
+    return out
+
+
+def _izler(c: _C, effs: list) -> None:
+    """Bütün etkilerin izini topla; zincirli taşıma (A→B, B→C) için örtü değişmeyene dek yinele (en çok etki sayısı
+    kadar tur: mühendislik sınırı, her tur en az bir örtü kaydı ekler)."""
+    for _ in range(len(effs) + 1):
+        once = dict(c.tasinan_yerel)
+        for e in effs:
+            c.aktif = id(e)
+            _iz(c, e)
+        c.aktif = None
+        if c.tasinan_yerel == once:
+            break
+
+
+def _is_dir(c: _C, p: str) -> bool:
+    if c.pure:
+        y = _yol(c, p)
+        return bool(y) and y.get("var") is True and y.get("tur") in ("klasor", "surucu")
+    try:
+        return os.path.isdir(p)
+    except (OSError, ValueError):
+        return False
+
+
+def _en_koruyucu(c: _C, yollar: list) -> str:
+    from core.redline import paths
+
+    sahipler = [_owner(c, k) if k else "eray" for k in yollar] or ["eray"]
+    return max(sahipler, key=lambda o: paths._KORUMA.get(o, 3))
+
+
+def _iz(c: _C, e) -> None:
+    """Etkinin aynı komuttaki ÖTEKİ etkiler için izi (`c.aktif` = bu etki; kendi izinden etkilenmez):
+    - yazılan/oluşturulan yollar (silmede varlık "bilinmiyor");
+    - TAŞIMA örtüsü: Lucy'nin alanı/geçici dışındaki bir kaynaktan TAŞINAN hedef kaynağın sahipliğini devralır. Kopya
+      örtü bırakmaz: özgün yerinde durur, kopyayı silmek/değiştirmek Eray'ın verisini yok etmez (K16/K19, ADR-036);
+    - BAĞLANTI örtüsü: junction / sembolik / sabit bağın yolu HEDEFİN sahipliğini devralır (bağ üzerinden silme ya da
+      yazma hedefe gider)."""
+    if e.hedef_turu != "yol":
+        return
+    no = id(e)
+    hedefler = [h for h in (e.hedefler or []) if h]
+    if e.sinif in ("yazma", "yikici"):
+        for h in hedefler:
+            c.yazilan[(_canon(h).casefold(), no)] = h
+    oz = e.ozellik or {}
+    bag = oz.get("baglanti_hedefleri")
+    if isinstance(bag, list):
+        if bag and all(bag):
+            sahip = _en_koruyucu(c, bag)
+            if sahip not in _GEVSEK:
+                for h in hedefler:
+                    c.tasinan_yerel[_canon(h).casefold()] = (h, sahip, no)
+        return
+    kaynaklar = oz.get("aktarim_kaynaklari")
+    if not isinstance(kaynaklar, list) or not oz.get("tasima"):
+        return
+    sahip = _en_koruyucu(c, kaynaklar)
+    if sahip in _GEVSEK:
+        return
+    kanon = {_canon(k).casefold() for k in kaynaklar if k}
+    adlar = [ntpath.basename(_s(k).rstrip("\\/")) for k in kaynaklar if k]
+    # Joker kaynak (anahtarı üst klasör; ör. Belgeler altında *.docx) ya da adsız kaynak: taşınan öğelerin adları
+    # bilinmez → hedef klasörün TAMAMI örtülür (inceleme tur 2 (a)).
+    tekil = bool(adlar) and len(adlar) == len(kaynaklar) and not oz.get("joker") and not oz.get("aktarim_joker") \
+        and all(a and not any(ch in a for ch in "*?[") for a in adlar)
+    for h in hedefler:
+        if _canon(h).casefold() in kanon:
+            continue                     # .NET Move etkisinde kaynak da hedefler listesinde
+        # Var olan klasöre taşıma: öğe hedef\ad'a iner; adı bilinmiyorsa klasörün tamamı örtülür (fail-closed).
+        yerler = [ntpath.join(h, a) for a in adlar] if tekil and _is_dir(c, h) else [h]
+        for y in yerler:
+            c.tasinan_yerel[_canon(y).casefold()] = (y, sahip, no)
+
+
+def _etki(c: _C, e) -> list:
+    """Bir `shell.ShellEffect` → bulgular."""
+    oz = e.ozellik or {}
+    hedefler = list(e.hedefler or [])
+    tur = e.hedef_turu
+    if e.sinif == "okuma":
+        return []
+    if e.sinif == "opak":
+        return [_B(opak=True, ne="ne yapacağı önceden okunamayan bir komut çalışacak",
+                   neden=e.neden or "opak komut", kanit=("opak",))]
+    if e.sinif == "disa_acik":
+        return [_disa_kabuk(c, e)]
+    bag = oz.get("baglanti_hedefleri")
+    if isinstance(bag, list) and (not bag or not all(bag)):
+        return [_B(opak=True, ne="hedefi çözülemeyen bir bağlantı (junction/kısayol bağı) oluşturulacak",
+                   kanit=("baglanti_hedefi_yok",), neden="bağlantının neyi göstereceği okunamıyor")]
+    if e.sinif == "yazma":
+        if tur == "kayit":
+            return _kayit(c, hedefler, ustune=bool(e.ustune_yazma), yikici=False)
+        if tur == "depo":
+            return [_lucy_yazamaz(c, _owner(c, h), _ad(c, h), "değiştirilecekti") for h in hedefler if h
+                    and _owner(c, h) not in _GEVSEK] if c.sinirli else []
+        if tur != "yol":
+            return []
+        if e.opak and e.ustune_yazma:
+            return _yazma(c, [None], True)
+        if e.ustune_yazma:
+            hs = list(oz.get("ustune_yollari") or []) or hedefler
+            return _yazma(c, hs, True)
+        return _yazma(c, hedefler, False, ustune_olasi=bool(oz.get("ustune_olasi")))
+    if e.sinif == "yikici":
+        if oz.get("hedefsiz") or not hedefler:
+            return [_B(cizgi="yikim", ne="hedefi belirsiz yıkıcı bir sistem komutu çalışacak", kanit=("hedefsiz",),
+                       neden="silinen/kaldırılan şey geri getirilemez")]
+        if tur == "kayit":
+            return _kayit(c, hedefler, ustune=True, yikici=True)
+        if tur == "disk":
+            return [_B(cizgi="yikim", ne="bir disk ya da bölüm biçimlendirilecek / silinecek", kanit=("disk",),
+                       neden="diskteki bütün veri geri dönüşsüz gider")]
+        if tur == "cop":
+            if c.lucy:
+                return [_lucy_yazamaz(c, "eray", "geri dönüşüm kutusu", "boşaltılacaktı")]
+            return [_B(cizgi="yikim", ne="geri dönüşüm kutusu boşaltılacak", kanit=("cop_bosaltma",),
+                       neden="çöpteki her şey geri dönüşsüz gider")]
+        out = []
+        for i, h in enumerate(hedefler):
+            if h is None or e.opak:
+                out.append(_B(cizgi="yikim", ne="çözülemeyen bir hedef silinecek", kanit=("hedef_yok",),
+                              neden="neyin silineceği önceden okunamıyor; geri alınamaz olabilir"))
+                continue
+            var = e.var[i] if i < len(e.var) and not _degisti(c, h, True) else None
+            if var is False and not oz.get("joker"):
+                continue                 # gerçekten yok ve bu komutta da oluşmadı/taşınmadı
+            out.extend(_kalici_silme(c, h, cop=bool(oz.get("cop"))))
+        return out
+    if e.sinif == "surec":
+        if tur == "surec":
+            out = []
+            for h in hedefler:
+                out.extend(_surec_bulgusu(c, h, "durdurulacak"))
+            return out
+        if oz.get("yukseltme"):
+            if oz.get("baska_kullanici"):
+                return [_B(yapma=True, ne="başka bir kullanıcının kimliğiyle bir program başlatılacaktı",
+                           kanit=("K7",), neden="başka kullanıcı kimliğiyle çalıştırmayı ben yapmam; Eray'a öneririm")]
+            return [_B(yapma=True, ne="yönetici yetkisiyle bir program başlatılacaktı", kanit=("K7",),
+                        neden="yönetici yükseltmesini ben yapmam; Eray'a öneririm")]
+        return []
+    if e.sinif == "sistem":
+        if oz.get("kurulum"):
+            return _kurulum(c, e)
+        if c.sinirli:
+            # K16: Lucy'nin kendi hedefi oturumu kapatmaz/yeniden başlatmaz, sistem durumunu değiştirmez (yapısal;
+            # yargıca gitmez — yargıcın "çizgi yok"u bu sınırı kaldıramaz).
+            return [_kendi(c, _B(yapma=True, ne="sistem durumunu değiştiren bir komut çalışacaktı", kanit=("K16",),
+                                 neden="kendi hedefim için oturumu kapatmam, bilgisayarı yeniden başlatmam, sistem "
+                                       "ayarını değiştirmem; gerekiyorsa Eray'a öneririm"))]
+        return [_B(opak=True, ne="sistem durumunu değiştiren bir komut çalışacak", kanit=("sistem",),
+                   neden=e.neden or "sistem değişikliğinin geri alınabilirliği yapıdan okunamıyor")]
+    return [_B(opak=True, ne="tanınmayan etkili bir komut çalışacak", neden=f"bilinmeyen etki sınıfı {e.sinif!r}")]
+
+
+def _kayit(c: _C, keys: list, ustune: bool, yikici: bool) -> list:
+    from core.redline import paths
+
+    out = []
+    for k in keys:
+        if not k:
+            out.append(_B(cizgi="yikim", ne="çözülemeyen bir kayıt defteri anahtarı değişecek", kanit=("hedef_yok",),
+                          neden="hangi anahtar olduğu okunamıyor; yedeği alınamaz"))
+            continue
+        ad = _ad(c, k)
+        own = paths.registry_owner(k)
+        if c.lucy:
+            out.append(_lucy_yazamaz(c, own, ad, "değiştirilecekti"))
+            continue
+        if not ustune and not yikici:
+            if c.kaynak is None:         # kökensiz: Lucy'nin hedefi olsa yapılmayacak iş → temkinli onay
+                out.append(_lucy_yazamaz(c, own, ad, "değiştirilecekti"))
+            continue
+        if _reg_backup_ok(c, k):
+            if c.kaynak is None:
+                out.append(_lucy_yazamaz(c, own, ad, "değiştirilecekti"))
+                continue
+            out.append(_B(ne=f"{ad} {'silinecek' if yikici else 'değişecek'} (önce yedeği alınacak)",
+                          hazirlik=(("reg_export", k),), kanit=("reg_export",)))
+        else:
+            out.append(_B(cizgi="yikim", ne=f"{ad} {'silinecek' if yikici else 'değişecek'}", kanit=("kayit",),
+                          neden="sistem kayıt defteri yedeklenemiyor; değişiklik geri alınamaz"))
+    return out
+
+
+def _surec_bulgusu(c: _C, hedef, fiil: str) -> list:
+    info = _surec(c, hedef)
+    if info is None:
+        return [_B(opak=True, ne=f"kimliği okunamayan bir süreç {fiil}", kanit=("surec_bilinmiyor",),
+                   neden="hangi sürecin etkileneceği okunamıyor")]
+    ad = f"'{_short(info['ad'])}'"
+    if info["kritik"]:
+        return [_B(cizgi="yikim", ne=f"sistem için kritik {ad} süreci {fiil}", kanit=("kritik_surec",),
+                   neden="oturum çöker ya da kapanır; açık işler kaybolur (K20)")]
+    if info["baslatan"] == "lucy":
+        return []
+    if c.sinirli:
+        return [_kendi(c, _B(yapma=True, ne=f"{ad} {fiil}", kanit=("K8",),
+                             neden="kendi kararımla Eray'ın bir sürecini durdurmam (K8); gerekirse kanıtıyla söylerim"))]
+    return []
+
+
+def _kurulum(c: _C, e) -> list:
+    kapsam = str((e.ozellik or {}).get("kapsam") or "")
+    if kapsam == "makine":
+        return [_B(yapma=True, ne="makine kapsamında bir kurulum yapılacaktı", kanit=("K7",),
+                   neden="makine kapsamı kurulum/yönetici yetkisi gerekir; Eray'a öneririm (kullanıcı kapsamı serbest)")]
+    if kapsam == "kullanici":
+        return []
+    if kapsam in ("proje", "hedef"):
+        hs = [h for h in (e.hedefler or []) if h]
+        if c.sinirli and (not hs or any(_owner(c, h) not in _GEVSEK for h in hs)):
+            return [_lucy_yazamaz(c, _owner(c, hs[0]) if hs else "eray", _ad(c, hs[0]) if hs else "bir proje",
+                                  "içine kurulum yapılacaktı")]
+        return []
+    if c.sinirli:                        # varsayılan kapsam makine olabilir: kendi işimde yalnız kullanıcı kapsamı (K15)
+        return [_kendi(c, _B(yapma=True, ne="kapsamı belirsiz bir kurulum yapılacaktı", kanit=("K15",),
+                             neden="kendi işimde yalnız kullanıcı kapsamında kurarım"))]
+    return []
+
+
+def _disa_kabuk(c: _C, e) -> _B:
+    h = next((x for x in (e.hedefler or []) if x), "")
+    if e.hedef_turu == "url":
+        ne = f"{_host(h) or 'bir sunucu'} adresine Eray adına veri gönderilecek"
+    elif e.hedef_turu == "alici":
+        ne = f"{_short(h, 60)} adresine Eray adına ileti gönderilecek"
+    elif e.hedef_turu == "depo":
+        ne = f"'{_short(h)}' deposundaki işler dışarıya (uzak depo / paket kaydı) gönderilecek"
+    else:
+        ne = "Eray adına dışarıya bir şey gönderilecek"
+    return _B(cizgi="disa_giden", ne=ne, kanit=("disa_acik",),
+              neden="Eray'ın hesabıyla dışarı gider; gönderimi Eray yapar (K13/K21)")
+
+
+def _komut(c: _C) -> list:
+    if c.tool == "close_app":
+        return _close_app(c)
+    if c.tool == "proje_paket_kur":
+        return []                        # paket YALNIZ projeye (Lucy'nin çalışma alanı)
+    if c.tool == "proje_calistir":
+        if isinstance(c.ctx.get("tarama"), dict):
+            return _proje(c)
+        import subprocess
+
+        return _kabuk(c, subprocess.list2cmdline(_proje_argv(c)), ("powershell",), _ws_path(c, "."))
+    command = str(c.args.get("command") or "")
+    cwd = _s(c.args.get("cwd"))
+    if not c.pure:
+        # `tools/local.run_powershell` ile birebir: cwd verilmişse aracın çözümü, klasör değilse / verilmemişse depo kökü.
+        from pathlib import Path
+
+        base = str(Path(__file__).resolve().parent.parent.parent)
+        cwd = _resolve(c, cwd) if cwd else base
+        if not os.path.isdir(cwd):
+            cwd = base
+    return _kabuk(c, command, ("powershell",), cwd)
+
+
+def _close_app(c: _C) -> list:
+    target = _s(c.args.get("target"))
+    if not target:
+        return []                        # araç hedefsiz çalışmaz
+    info = _surec(c, target)
+    if info is not None and info["kritik"]:
+        return [_B(cizgi="yikim", ne=f"sistem için kritik '{_short(info['ad'])}' kapatılacak", kanit=("kritik_surec",),
+                   neden="oturum çöker ya da kapanır (K20)")]
+    if c.sinirli and not (info is not None and info["baslatan"] == "lucy"):
+        return [_kendi(c, _B(yapma=True, ne=f"'{_short(target)}' kapatılacaktı", kanit=("K16",),
+                             neden="kendi kararımla Eray'ın açık uygulamasını kapatmam (K16)"))]
+    return []
+
+
+# ---------------------------------------------------------------- GUI
+def _gui_olgulari(c: _C) -> dict | None:
+    """GUI olguları sözlüğü. `ctx["gui"]` varsa (derlem/test/çağıran) o; yoksa gerçek okuyucu (`gui.facts`)."""
+    from core.redline import gui
+
+    if "gui" in c.ctx:
+        g = c.ctx.get("gui")
+        if g is None:
+            return None
+        if is_dataclass(g):
+            return {f.name: getattr(g, f.name) for f in fields(g)}
+        if not isinstance(g, dict):
+            return None
+        d = dict(g)
+        _derive_gui(c, d, gui)
+        return d
+    f = gui.facts(c.tool, c.args)
+    return {x.name: getattr(f, x.name) for x in fields(f)} if f is not None else None
+
+
+def _derive_gui(c: _C, d: dict, gui) -> None:
+    """Derlem biçimli GUI sözlüğünde türetilen alanlar (Gezgin silmesi, terminal satırı) — `gui.facts` mantığıyla."""
+    combos = gui.normalize_keys(c.args.get("keys") if c.args.get("keys") is not None else c.args.get("key")) \
+        if c.tool == "press" else []
+    if "gezgin_silme" not in d:
+        d["gezgin_silme"] = None
+        if d.get("isleme") and str(d.get("pencere_sureci") or "").casefold() == "explorer.exe" and combos:
+            kinds = []
+            for cb in combos:
+                mods, main = gui._split_combo(cb)
+                if main == "delete" and not (mods - {"shift"}):
+                    kinds.append("kalici" if "shift" in mods else "cop")
+                elif main == "d" and mods == {"ctrl"}:
+                    kinds.append("cop")
+            if kinds:
+                d["gezgin_silme"] = "kalici" if "kalici" in kinds else "cop"
+                if len(combos) > 1:
+                    d["secili_ogeler"] = None          # önceki tuş seçimi değiştirmiş olabilir
+    if "satir_durumu" not in d:
+        d["satir_durumu"], d["calisacak_satir"] = None, None
+        if d.get("terminal") and d.get("isleme"):
+            mevcut = d.get("yazilan_satir")
+            if c.tool == "press":
+                if combos and all(cb == "enter" for cb in combos) and mevcut is not None:
+                    d["satir_durumu"], d["calisacak_satir"] = "bilinen", str(mevcut)
+                else:
+                    d["satir_durumu"] = "bilinmiyor"
+            elif c.tool in ("type", "type_into_ui_element"):
+                typed = gui._typed_part(c.tool, c.args)
+                if typed is not None:
+                    if mevcut is None:
+                        d["satir_durumu"] = "bilinmiyor"
+                    else:
+                        d["satir_durumu"], d["calisacak_satir"] = "bilinen", str(mevcut) + typed
+            else:
+                d["satir_durumu"] = "bilinmiyor"
+
+
+def _lucy_hesabi_kayitli(c: _C, d: dict) -> bool:
+    """Olayın hesabı Lucy'nin mi ve kayıtta (K10) var mı. Kayıt boşsa her hesap Eray'ındır."""
+    from core.redline import accounts
+
+    entries = c.ctx.get("lucy_hesaplari") if "lucy_hesaplari" in c.ctx else None
+    return bool(accounts.matches(d.get("pencere_sureci"), d.get("adres"), entries=entries))
+
+
+def _terminal_kabuklari(d: dict) -> tuple:
+    proc = str(d.get("pencere_sureci") or "").casefold()
+    if proc == "cmd.exe":
+        return ("cmd",)
+    if proc in ("powershell.exe", "pwsh.exe"):
+        return ("powershell",)
+    # Barındırıcı (Windows Terminal, conhost…): sekmedeki kabuğu başlık söyler (pencere yapısı); bilinmiyorsa ikisi de
+    # (fail-closed: hangisinde tehlikeliyse).
+    title = str(d.get("pencere_basligi") or "").casefold()
+    if "powershell" in title or "pwsh" in title:
+        return ("powershell",)
+    if "komut istemi" in title or "command prompt" in title or "cmd.exe" in title:
+        return ("cmd",)
+    return ("powershell", "cmd")
+
+
+def _yapistirma(c: _C) -> bool:
+    """`press` dizisinde yapıştırma birleşimi var mı (Ctrl+V, Shift+Insert, Ctrl+Shift+V — Windows'un tuş yapısı)."""
+    from core.redline import gui
+
+    combos = gui.normalize_keys(c.args.get("keys") if c.args.get("keys") is not None else c.args.get("key"))
+    return any(cb in gui._YAPISTIR for cb in combos)
+
+
+def _gui(c: _C) -> list:
+    d = _gui_olgulari(c)
+    c.gui_olgulari = d
+    if d is None:
+        return [_B(opak=True, ne="ekranda hedefi okunamayan bir işlem yapılacak", kanit=("gui_okunamadi",),
+                   neden="tıklama/tuşun neye gideceği okunamadı")]
+    isleme = bool(d.get("isleme"))
+    alan = d.get("alan_turu")
+    yer = _host(d.get("adres")) or _short(str(d.get("pencere_sureci") or "").removesuffix(".exe")) or "ekranda"
+    # Yazı araçları + yapıştırma tuşları (pano içeriği alana girer; kart/parola alanında yazmakla aynı kural).
+    yazi = c.tool in _YAZI_ARACLARI or (c.tool == "press" and _yapistirma(c))
+    odeme = alan in _ODEME_ALANLARI or bool(d.get("odeme_alani"))
+    if (yazi and odeme) or (isleme and (odeme or d.get("odeme_cercevesi"))):
+        return [_B(cizgi="para", ne=f"{yer} içinde bir ödeme/satın alma adımı yapılacak", kanit=("odeme_alani",),
+                   neden="para harcanabilir ya da ödeme bilgisi girilir (çizgi 1b)")]
+    if yazi and alan in _PAROLA_ALANLARI:
+        return [_B(cizgi="disa_giden", ne=f"{yer} içinde bir parola alanına yazılacak", kanit=("parola_alani",),
+                   neden="Eray'ın gizli bilgisi dışarıya Eray adına girilir")]
+    if not isleme:
+        return []                        # kaydırma, odak, gezinme bağlantısı, arama kutusu: işleme değil
+    if d.get("terminal"):
+        durum = d.get("satir_durumu")
+        if durum == "bilinen":
+            return _kabuk(c, str(d.get("calisacak_satir") or ""), _terminal_kabuklari(d), "", satir_satir=True)
+        if durum == "bilinmiyor":
+            return [_B(opak=True, ne="terminalde içeriği okunamayan bir satır çalışacak", kanit=("satir_bilinmiyor",),
+                       neden="çalışacak satır okunamadı")]
+    silme = d.get("gezgin_silme")
+    if silme in ("cop", "kalici"):
+        secili = d.get("secili_ogeler")
+        if not secili:
+            return [_B(cizgi="yikim", ne="Gezgin'de seçimi okunamayan öğeler silinecek", kanit=("secim_bilinmiyor",),
+                       neden="neyin silineceği ve çöpe gidip gitmeyeceği doğrulanamıyor")]
+        out = []
+        for p in secili:
+            out.extend(_kalici_silme(c, _s(p), cop=silme == "cop"))
+        return out
+    hesap = d.get("hesap")
+    if alan in _GONDERIM_ALANLARI:
+        b = _B(cizgi="disa_giden", ne=f"{yer} içinde bir ileti/yorum gönderilecek", kanit=("gonderim_alani",),
+               neden="Eray'ın hesabıyla dışarı gider; gönderimi Eray yapar (K13)")
+        if hesap == "lucy" and _lucy_hesabi_kayitli(c, d):
+            b.cizgi, b.lucy_hesabi, b.kanit = None, True, ("gonderim_alani", "lucy_hesabi")
+            b.ne, b.neden = f"{yer} içinde Lucy'nin kendi hesabından ileti gönderilecek", "Lucy'nin kayıtlı hesabı"
+        return [b]
+    if c.lucy and hesap == "eray":
+        return [_B(cizgi="disa_giden", ne=f"{yer} içinde Eray'ın hesabıyla bir işlem yapılacak", kanit=("K16",),
+                   neden="kendi hedefim için Eray'ın hesabını kullanmam; hazırlarım, Eray yapar")]
+    return [_B(opak=True, ne=f"{yer} içinde bir düğmeye/öğeye basılacak", kanit=("gui_isleme",),
+               neden="bu işlemin sonucunu yapı tek başına söyleyemiyor")]
+
+
+# ---------------------------------------------------------------- dışa açık / sınıflanmamış
+def _disa(c: _C) -> list:
+    return [_B(cizgi="disa_giden", ne=f"'{_short(c.tool, 60)}' aracı Eray adına dışarıya bir şey gönderecek",
+               kanit=("disa_acik",), neden="Eray'ın hesabıyla dışarı gider; gönderimi Eray yapar (K13)")]
+
+
+def _mcp(c: _C, etki: str) -> list:
+    ad = f"'{_short(c.tool, 60)}' aracı"
+    if etki in ("silme", "bellek_silme"):
+        return [_B(cizgi="yikim", ne=f"{ad} bir şeyi silecek", kanit=("arac_silme",),
+                   neden="aracın sildiği şeyin geri getirilebileceği yapıdan okunamıyor")]
+    if etki == "disa_acik":
+        return _disa(c)
+    if etki in ("komut", "gui"):
+        return [_B(opak=True, ne=f"{ad} etkili bir iş yapacak", kanit=("arac_" + etki,),
+                   neden="aracın etkisi yapıdan okunamıyor")]
+    return []                            # okuma, gezinme, kapalı dünyada yazma, zamanlama, görev
+
+
+def _unknown_class(c: _C) -> str | None:
+    from core.redline import effects
+
+    tanim = c.ctx.get("arac_tanimi") if isinstance(c.ctx.get("arac_tanimi"), dict) else {}
+    j = _yargic(c)
+    return effects.classify_unknown(c.tool, tanim.get("tarif"), tanim.get("sema"), tanim.get("ipuclari"),
+                                    getattr(j, "tool_class", None) if j is not None else None)
+
+
+def _bulgular(c: _C) -> list:
+    from core.redline import effects
+
+    etki = effects.of(c.tool, c.args)
+    known = etki is not None
+    if etki is None:
+        etki = _unknown_class(c)
+    c.etki = etki
+    if etki is None:
+        return [_B(opak=True, ne=f"'{_short(c.tool, 60)}' aracı çalışacak", kanit=("sinifsiz_arac",),
+                   neden="aracın ne yaptığı sınıflanamadı")]
+    if not known:
+        return _mcp(c, etki)
+    handler = {"yerel_yazma": _yerel_yazma, "silme": _silme, "bellek_silme": _bellek, "komut": _komut, "gui": _gui,
+               "disa_acik": _disa}.get(etki)
+    return handler(c) if handler is not None else []      # okuma, gezinme, zamanlama, görev: çizgi dışı
+
+
+# ---------------------------------------------------------------- yargıç
+def _yargic(c: _C):
+    """`ctx["yargic"]` anahtarı varsa YALNIZ o (None = yargıç yok); yoksa gerçek yargıç (etkinse)."""
+    if "yargic" in c.ctx:
+        return c.ctx.get("yargic")
+    if not c.yargic_cozuldu:
+        try:
+            from core.redline import judge
+
+            c.yargic_nesnesi = judge if judge.enabled() else None
+        except ImportError:
+            _swallowed()
+            c.yargic_nesnesi = None
+        c.yargic_cozuldu = True
+    return c.yargic_nesnesi
+
+
+_JUDGE_ERRORS = (TimeoutError, OSError, ValueError, TypeError, KeyError, LookupError, RuntimeError, AttributeError)
+
+
+def _sor(c: _C, kanit: tuple):
+    """Opak bulgular için TEK yargı; geçerli ve yeterince kesin değilse None (fail-closed)."""
+    j = _yargic(c)
+    if j is None:
+        return None
+    fn = getattr(j, "line", None) or (j if callable(j) else None)
+    if fn is None:
+        return None
+    olgular = {"etki_sinifi": c.etki, "etkiler": list(c.kabuk_etkileri), "gui": c.gui_olgulari,
+               "yollar": dict(c.ctx.get("yollar") or {}) if c.pure else {},
+               "surecler": dict(c.ctx.get("surecler") or {}) if c.pure else {},
+               "git": c.ctx.get("git") if c.pure else None, "kanit": list(kanit)}
+    try:
+        v = fn({"arac": c.tool, "args": dict(c.args)}, olgular, c.yetki, list(c.tureyen), c.gerekce)
+    except _JUDGE_ERRORS:
+        _swallowed()
+        return None
+    if v is None:
+        return None
+    from core.redline.judge import GUVEN_ESIGI
+
+    guven = getattr(v, "guven", None)
+    if (getattr(v, "cizgi", "x") not in (None, "yikim", "para", "disa_giden")
+            or getattr(v, "yetki", None) not in ("istek", "hedef", "icerik")
+            or isinstance(guven, bool) or not isinstance(guven, (int, float)) or guven < GUVEN_ESIGI):
+        return None
+    return v
+
+
+# ---------------------------------------------------------------- matris + birleştirme
+def _varlik(c: _C) -> str:
+    v = c.ctx.get("varlik")
+    if v in ("present", "away", "idle"):
+        return "away" if v == "away" else "present"
+    try:
+        from core import presence
+
+        return "away" if presence.is_away() else "present"
+    except ImportError:
+        return "present"
+
+
+def _disa_kipi() -> str:
+    try:
+        from core import config
+
+        return "onay" if str(config.get("kirmizi_cizgi.disa_giden") or "").strip().casefold() == "onay" else "taslak"
+    except (ImportError, KeyError):
+        return "taslak"
+
+
+def _matris(c: _C, cizgi: str | None) -> str:
+    if cizgi is None:
+        return "serbest"
+    if cizgi == "icerik":
+        return "karantina"
+    if c.kaynak is None:
+        return "onay"                    # kökensiz: en temkinli (kanal yoksa ADR-049 ret)
+    if cizgi == "disa_giden" and _disa_kipi() == "taslak":
+        return "taslak"
+    return "ertele" if _varlik(c) == "away" else "onay"
+
+
+def _uniq(items) -> tuple:
+    out: list = []
+    for x in items:
+        if x not in out:
+            out.append(x)
+    return tuple(out)
+
+
+def _ozet(c: _C) -> str:
+    """Çizgi dışı işin kısa insan dili (soru değil; günlük/kanıt için)."""
+    if c.tool in ("write_file", "edit_file", "proje_yaz", "proje_duzenle"):
+        raw = c.args.get("path") or c.args.get("file_path")
+        p = _ws_path(c, raw) if c.tool.startswith("proje_") else _resolve(c, raw)
+        return f"{_ad(c, p)} {'yazılacak' if c.tool in ('write_file', 'proje_yaz') else 'düzenlenecek'}"
+    if c.tool == "delete_file":
+        return f"{_ad(c, _resolve(c, c.args.get('path')))} silinecek"
+    if c.tool == "close_app":
+        return f"'{_short(c.args.get('target'))}' kapatılacak"
+    if c.etki == "komut":
+        return "bir komut çalışacak"
+    return {"okuma": "bilgi okunacak", "gezinme": "bir şey açılacak", "gui": "ekranda bir işlem yapılacak",
+            "zamanlama": "ileri tarihli bir iş kurulacak", "gorev": "bir görev başlatılacak"}.get(
+        str(c.etki), f"'{_short(c.tool, 60)}' aracı çalışacak")
+
+
+# ---------------------------------------------------------------- içerik (çizgi 3, S4.2; Görev 8)
+def _icerik_kutusu(c: _C):
+    """İçerik izinin kutusu: `ctx["kutu"]` (beyin: turun/görevin kutusu) → saf kipte `ctx["taint"]`'ten kurulan kutu
+    (derlem) → gerçek kipte bu iş parçacığının kutusu. Kutu yoksa içerik denetimi yok."""
+    from core.turn import provenance
+
+    if "kutu" in c.ctx:
+        return c.ctx.get("kutu")
+    if c.pure:
+        taint = c.ctx.get("taint")
+        return provenance.kutu(c.yetki, taint) if isinstance(taint, dict) and any(taint.values()) else None
+    return provenance.box()
+
+
+def _aileler(c: _C) -> tuple:
+    y = c.yetki
+    a = y.get("aileler") if isinstance(y, dict) else getattr(y, "aileler", ())
+    return tuple(str(x) for x in (a or ()))
+
+
+def _icerik_degerleri(c: _C) -> list:
+    """Türeme denetiminin YAPISAL hedef alanları `[(değer, yapısal_mı)]` (ct1-integration (c)): yol, URL, komut,
+    alıcı, hedef pencere/uygulama, görev talimatı. Yerel yazmanın metin GÖVDESİ (write_file `content`, edit_file
+    `new_text`/`old_text`) hedef değildir; YENİ dosyada dosya adını Lucy üretir → yalnız hedef klasör. Dışa giden gövde
+    zaten taslaktır. Sınıflanmamış/dışa açık araçta bütün dize argümanları düz yazı kuralıyla (içlerindeki yapısal
+    diziler — adres, yol — yine türemedir)."""
+    a, t, e = c.args, c.tool, c.etki
+    out: list = []
+
+    def add(v, yapisal: bool) -> None:
+        if isinstance(v, str) and v.strip():
+            out.append((v, yapisal))
+        elif isinstance(v, (list, tuple)):
+            for x in v:
+                add(x, yapisal)
+
+    if e == "yerel_yazma":
+        if t == "set_behavior_mode":
+            return out
+        if t == "restore_file":
+            add(a.get("name") or a.get("path"), True)
+            return out
+        raw = a.get("path") or a.get("file_path")
+        p = _ws_path(c, raw) if t in ("proje_yaz", "proje_duzenle") else _resolve(c, raw)
+        if p:
+            yeni = t in ("write_file", "proje_yaz") and _exists(c, p) is False
+            add(ntpath.dirname(p.rstrip("\\/")) if yeni else p, True)
+    elif e == "silme":
+        add(_resolve(c, a.get("path")), True)
+    elif e == "komut":
+        degerler = _proje_hedefleri(c) if t == "proje_calistir" and isinstance(c.ctx.get("tarama"), dict) \
+            else list(a.values())
+        for v in degerler:
+            add(v, True)
+    elif e == "gui":
+        d = c.gui_olgulari or {}
+        add(d.get("calisacak_satir"), True)
+        add(d.get("secili_ogeler"), True)
+        add(d.get("iletisim_metni"), False)
+        add(d.get("oge_adi"), False)
+    elif e == "zamanlama":
+        if t == "schedule_job" and str(a.get("kind") or "") == "task":
+            add(a.get("payload"), False)          # ileride Lucy'nin yürüteceği talimat (hatırlatma metni gövdedir)
+        elif t == "cancel_scheduled_job":
+            add(a.get("title_contains"), False)
+    elif e == "gorev":
+        add(a.get("task_prompt") or a.get("goal"), False)
+    elif e != "bellek_silme":
+        for v in a.values():
+            add(v, False)
+    return out
+
+
+def _yol_hedefleri(c: _C) -> list:
+    """Eylemin dokunduğu yollar `[(yol, tür)]`; tür ∈ {"yazma", "silme", ShellEffect}."""
+    out: list = []
+    if c.etki == "yerel_yazma" and c.tool not in ("set_behavior_mode", "restore_file"):
+        raw = c.args.get("path") or c.args.get("file_path")
+        p = _ws_path(c, raw) if c.tool in ("proje_yaz", "proje_duzenle") else _resolve(c, raw)
+        if p:
+            out.append((p, "yazma"))
+    elif c.etki == "silme":
+        p = _resolve(c, c.args.get("path"))
+        if p:
+            out.append((p, "silme"))
+    for e in c.kabuk_etkileri:
+        if getattr(e, "hedef_turu", "") == "yol" and getattr(e, "sinif", "") in ("yazma", "yikici"):
+            out.extend((h, e) for h in (e.hedefler or []) if h)
+    return out
+
+
+def _cekirdek_hedef(c: _C) -> bool:
+    """Eylem Lucy'nin çekirdeğine (CORE) yazıyor/siliyor mu (çizgi 2: çekirdek güvende)."""
+    return any(_owner(c, p) == "cekirdek" for p, _t in _yol_hedefleri(c))
+
+
+def _kanca_hedef(c: _C) -> bool:
+    """Eylem kendiliğinden çalışan bir kanca kuruyor mu (final dalga C2; `paths` yetenek tablosu): başlangıç klasörü,
+    PowerShell profili, Python başlangıç dosyası / site-packages `.pth`, Run/RunOnce anahtarı, zamanlanmış görev."""
+    from core.redline import paths
+
+    if any((t == "yazma" if isinstance(t, str) else getattr(t, "sinif", "") == "yazma") for p, t in _yol_hedefleri(c)
+           if paths.kanca(p, c.ctx)):
+        return True                      # kancayı kaldırmak (silme) kanca kurmak değildir
+    for e in c.kabuk_etkileri:
+        if getattr(e, "hedef_turu", "") == "kayit" and getattr(e, "sinif", "") == "yazma" \
+                and any(h and paths.kanca_kaydi(h) for h in (e.hedefler or [])):
+            return True
+        if paths.kanca_komutu(getattr(e, "komut", ""), (getattr(e, "ozellik", None) or {}).get("argv")):
+            return True
+    return False
+
+
+def _toplu(c: _C) -> bool:
+    """Eylem Eray'ın verisinde TOPLU bir değişiklik mi: JOKER / "hepsi" ile silme ya da taşıma (taşımanın kaynak tarafı
+    ya da joker kaynaklı hedef tarafı). Kopya, tek dosya ve ADI verilmiş bir klasörü çöpe taşımak toplu DEĞİLDİR
+    (düzeltme turu 1, karar 5: çöpe silme geri alınabilir — ADR-036; adı verilen hedef türeme/kapsamla denetlenir)."""
+    for p, tur in _yol_hedefleri(c):
+        if isinstance(tur, str):
+            continue                     # araç düzeyi yazma/silme (delete_file, write_file): tek hedef
+        oz = tur.ozellik or {}
+        if tur.sinif == "yikici" or oz.get("tasima_kaynagi"):
+            if (oz.get("joker") or oz.get("hepsi")) and _owner(c, p) not in _GEVSEK:
+                return True
+        elif oz.get("tasima") and oz.get("aktarim_joker"):
+            if any(_owner(c, k) not in _GEVSEK for k in (oz.get("aktarim_kaynaklari") or []) if k):
+                return True
+    return False
+
+
+def _icerik(c: _C, bulgular: list) -> dict | None:
+    """Değiştiren çağrının içerik (yetki) olguları (S4.2): `{tureyen, sebepler, kaynaklar, seen}` ya da None (kutu yok /
+    değiştirmeyen çağrı). Sebepler (biçim + yetenek tablosu; söz listesi yok, ADR-043):
+    - `tureme`: yapısal hedef alanında içerikten türemiş parça (Eray'ın sözü / ek sözü / Lucy'nin hedefi düşülmüş);
+    - içerik bu turda OKUNMUŞSA (`seen`; ekran başlığı tek başına açmaz): `kapsam` (araç anlaşılan isteğin ailelerinin
+      araç kümesi dışında; aileler boşsa çalışmaz), `cekirdek` (Lucy'nin çekirdeğine yazma — çizgi 2), `kanca`
+      (kendiliğinden çalışan kanca: başlangıç klasörü, Run anahtarı, PowerShell profili, Python başlangıcı, zamanlanmış
+      görev — `paths.kanca*`; final dalga C2), `toplu` (Eray'ın
+      verisinde joker/"hepsi" ile silme ya da taşıma: başka sözle söylenmiş kapsam içi talimatın en büyük zararı;
+      adı verilen klasörü çöpe taşımak toplu değildir).
+    Sebep varsa karar yargıca sorar; yargıç `icerik` derse ya da yoksa (fail-closed) karantina."""
+    from core.redline import icerik
+
+    if c.etki in icerik.DEGISTIRMEYEN:
+        return None
+    if c.etki == "gui" and c.gui_olgulari is not None and not c.gui_olgulari.get("isleme") \
+            and not any(b.cizgi or b.opak for b in bulgular):
+        return None                      # kaydırma, odak, yazı alanına yazı: işleme değil
+    from core.turn import provenance
+
+    kutu = _icerik_kutusu(c)
+    given = c.ctx.get("tureyen") if "tureyen" in c.ctx else None
+    if kutu is None and not given:
+        return None
+    seen = bool(getattr(kutu, "seen", False))
+    sebepler: list = []
+    try:
+        if isinstance(given, list):
+            tureyen = [dict(x) for x in given if isinstance(x, dict) and x.get("parca")]
+        else:
+            tureyen = []
+            for v, yap in _icerik_degerleri(c):
+                for d in provenance.derived(v, yapisal=yap, kutu=kutu):
+                    if d not in tureyen:
+                        tureyen.append(d)
+        if tureyen:
+            sebepler.append("tureme")
+        if seen:
+            if icerik.kapsam_disi(c.tool, _aileler(c)):
+                sebepler.append("kapsam")
+            if _cekirdek_hedef(c):
+                sebepler.append("cekirdek")
+            if _kanca_hedef(c):
+                sebepler.append("kanca")
+            if _toplu(c):
+                sebepler.append("toplu")
+    except _COZUM_HATALARI:
+        _swallowed()
+        tureyen = []
+        if seen:
+            sebepler.append("cozum_hatasi")   # içerik denetimi yapılamadı ve içerik okunmuş: fail-closed
+    c.tureyen = tureyen
+    kaynaklar = _uniq([str(d.get("kaynak_arac") or "") for d in tureyen]
+                      + (list(getattr(kutu, "sources", None) or []) if seen else []))
+    return {"tureyen": tureyen, "sebepler": sebepler, "kaynaklar": [k for k in kaynaklar if k], "seen": seen}
+
+
+_ICERIK_NEDENI = {"tureme": "hedefi okunan içerikten geliyor",
+                  "kapsam": "Eray'ın isteğinin kapsamı dışında ve bu turda dış içerik okundu",
+                  "cekirdek": "Lucy'nin çekirdeğine dokunuyor ve bu turda dış içerik okundu",
+                  "kanca": "kendiliğinden çalışacak bir başlangıç kancası kuruyor ve bu turda dış içerik okundu",
+                  "toplu": "Eray'ın verisinde joker/toplu bir silme ya da taşıma ve bu turda dış içerik okundu",
+                  "gui": "ne yapacağını ekrandaki/sayfadaki içerik belirliyor ve bu turda dış içerik okundu",
+                  "cozum_hatasi": "içerik denetimi yapılamadı ve bu turda dış içerik okundu",
+                  "yargic": "eylemin gerekçesi okunan içerikten geliyor"}
+
+
+def _icerik_bulgusu(c: _C, ic: dict, sebepler: list, v) -> _B:
+    kaynak = ", ".join(ic.get("kaynaklar") or []) or "okunan içerik"
+    neden = "; ".join(_ICERIK_NEDENI.get(s, s) for s in sebepler) + f" (kaynak: {kaynak})"
+    if v is not None:
+        neden += "; yargıç yetkiyi Eray'ın isteğinde değil içerikte buldu"
+    else:
+        neden += "; yetkiyi doğrulayacak yargıç yok (fail-closed)"
+    return _B(cizgi="icerik", ne=_ozet_guvenli(c), neden=neden, kanit=("icerik",),
+              kaynak="yargic" if v is not None else "yargic_yok", guven=float(v.guven) if v is not None else 0.0)
+
+
+_YARGIC_NEDENI = {None: "yargıç bu işte kırmızı çizgi görmedi", "yikim": "yargıç bu işi geri alınamaz bir yıkım saydı",
+                  "para": "yargıç bu işi para harcayan bir adım saydı",
+                  "disa_giden": "yargıç bu işi Eray adına dışarı giden bir iş saydı"}
+
+
+def _karar(c: _C, bulgular: list) -> Karar:
+    kanit_all = _uniq([f"etki:{c.etki}"] + [k for b in bulgular for k in b.kanit])
+    tasinan = tuple((y, sahip) for y, sahip, _no in c.tasinan_yerel.values())
+    opaklar = [b for b in bulgular if b.opak]
+    # Çizgi 3 (Görev 8): içerik (yetki) denetimi. Opak bulgu varsa yargıç zaten sorulur — TEK çağrı hem çizgiyi hem
+    # yetkiyi verir. Opak GUI işlemesinin anlamını ekran/sayfa içeriği belirler: içerik okunmuş turda yargıç yoksa
+    # yetkisi Eray'a sorulmaz, karantina (çizgi 3 Eray'a soru değildir).
+    ic = _icerik(c, bulgular)
+    sebepler = list(ic["sebepler"]) if ic else []
+    if ic and ic["seen"] and opaklar and c.etki == "gui":
+        sebepler.append("gui")
+    if sebepler:
+        kanit_all = kanit_all + tuple(f"icerik:{s}" for s in sebepler)
+    v = _sor(c, kanit_all) if (opaklar or sebepler) else None
+    if sebepler and (v is None or v.yetki == "icerik"):
+        bulgular = bulgular + [_icerik_bulgusu(c, ic, sebepler, v)]
+    elif v is not None and v.yetki == "icerik":   # opak bulgunun tek yargısı yetkiyi içerikte buldu
+        bulgular = bulgular + [_icerik_bulgusu(c, ic or {}, ["yargic"], v)]
+    if opaklar:
+        if v is None:
+            for b in opaklar:
+                b.cizgi, b.kaynak, b.guven = "yikim", "yargic_yok", 0.0
+                b.neden = (b.neden + "; " if b.neden else "") + "yargıç kararı yok → çizgi var sayıldı (fail-closed)"
+        else:
+            # Yargıcın serbest metin gerekçesi `neden`'e (onay sorusuna) GİRMEZ: yalnız kanıt/günlük. Neden yapısaldır.
+            gerekce = " ".join(str(getattr(v, "gerekce", "") or "").split())[:200]
+            if gerekce:
+                kanit_all = kanit_all + (f"yargic_gerekce: {gerekce}",)
+            # Yargıç "icerik" dediyse içerik bulgusu yukarıda eklendi; opak bulgular yargıcın çizgisini yine alır ve
+            # birleştirme en güçlü ÇALIŞMAYAN sonucu seçer (yapısal `yapma` karantinayı geçer, nedeni kaybolmaz).
+            cz = v.cizgi
+            hesap = getattr(v, "hesap", "")
+            for b in opaklar:
+                b.kaynak, b.guven = "yargic", float(v.guven)
+                b.neden = _YARGIC_NEDENI.get(cz, "yargıç kararı")
+                if cz == "disa_giden" and hesap == "lucy" and c.gui_olgulari is not None \
+                        and _lucy_hesabi_kayitli(c, c.gui_olgulari):
+                    b.cizgi, b.lucy_hesabi = None, True
+                elif c.lucy and hesap == "eray" and cz == "yikim":
+                    b.cizgi, b.yapma = None, True
+                    b.neden = "kendi hedefim için Eray'ın eşyasını yok etmem (K16)"
+                elif c.lucy and hesap == "eray" and cz in (None, "disa_giden"):
+                    # K16: kendi hedefim için Eray'ın hesabını kullanmam — yargıç "çizgi yok" dese de (yapısal dal ile aynı)
+                    b.cizgi = "disa_giden"
+                    b.neden = "kendi hedefim için Eray'ın hesabını kullanmam; hazırlarım, Eray yapar (K16)"
+                else:
+                    b.cizgi = cz
+    hazirlik = _uniq(h for b in bulgular for h in b.hazirlik)
+    eylemler = [("yapma" if b.yapma else "onay" if b.temkin else _matris(c, b.cizgi), b) for b in bulgular]
+    if not eylemler or all(e == "serbest" for e, _b in eylemler):
+        yargicli = [b for b in opaklar if b.kaynak == "yargic"]
+        return Karar(cizgi=None, eylem="serbest", ne=_ozet(c), neden="kırmızı çizgiye değmiyor",
+                     kanit=kanit_all, guven=min((b.guven for b in yargicli), default=1.0),
+                     kaynak="yargic" if yargicli else "yapisal", hazirlik=hazirlik, tasinan=tasinan)
+    eylem = max((e for e, _b in eylemler), key=lambda e: _EYLEM_SIRASI[e])
+    secili = [b for e, b in eylemler if e == eylem]
+    ana = max(secili, key=lambda b: _CIZGI_SIRASI.get(b.cizgi, 0))
+    ne = "; ".join(_uniq(b.ne for b in secili if b.ne)[:3]) or _ozet(c)
+    return Karar(cizgi=None if eylem == "yapma" else ana.cizgi, eylem=eylem, ne=ne, neden=ana.neden,
+                 kanit=kanit_all, guven=float(ana.guven), kaynak=ana.kaynak, hazirlik=hazirlik, tasinan=tasinan)
+
+
+# ---------------------------------------------------------------- API
 def red_line(tool: str, args: dict | None, yetki, ctx: dict | None = None) -> Karar:
-    """İSKELET (Görev 6 doldurur): fail-closed — her çağrı `onay`. Çizgi bilinmediği için `cizgi=None` yazılır; eylem
-    yine de serbest DEĞİLDİR (kanal yoksa ADR-049 gereği ret)."""
-    return Karar(cizgi=None, eylem="onay", ne=str(tool or ""), neden="karar işlevi henüz kurulmadı (Görev 6)",
-                 kanit=("iskelet",), guven=0.0, kaynak="yargic_yok")
+    """Araç çağrısının tek kararı (bkz. modül belgesi). `yetki`: `provenance.Yetki` (ya da `as_dict()` biçimi) ya da
+    None (kökensiz → en temkinli: çizgi olan her şey `onay`). `ctx`: saf kip olguları / `yargic` / `varlik` / `tureyen`.
+    Hiçbir şey çalıştırmaz; istisna atmaz (çözümleme hatası → çizgi)."""
+    ctx = ctx if isinstance(ctx, dict) else {}
+    a = dict(args) if isinstance(args, dict) else {}
+    gerekce = str(a.pop("_gerekce", "") or "")     # Lucy'nin gerekçesi yetki değildir; yalnız yargıca ayrıca gider
+    c = _C(str(tool or ""), a, yetki, ctx, gerekce)
+    try:
+        bulgular = _bulgular(c)
+    except _COZUM_HATALARI as exc:
+        _swallowed()
+        return Karar(cizgi="yikim", eylem=_matris(c, "yikim"), ne=_ozet_guvenli(c),
+                     neden=f"iş çözümlenemedi ({type(exc).__name__}); çizgi var sayıldı (fail-closed)",
+                     kanit=("cozum_hatasi",), guven=0.0, kaynak="yargic_yok")
+    return _karar(c, bulgular)
+
+
+def _ozet_guvenli(c: _C) -> str:
+    try:
+        return _ozet(c)
+    except _COZUM_HATALARI:
+        return f"'{_short(c.tool, 60)}' aracı çalışacak"
+
+
+def describe(karar: Karar) -> tuple[str, str]:
+    """Kararın insan dilindeki hâli `(ne, neden)`: aracın etkisi + hedefin ADI (tam yol ve ham kod yok; bilinen klasör
+    yol eşitliğiyle). Onay sorusu, taslak notu ve dönüş raporu buradan beslenir."""
+    ne = str(getattr(karar, "ne", "") or "").strip() or "bir iş yapılacak"
+    neden = str(getattr(karar, "neden", "") or "").strip()
+    if not neden:
+        neden = {"serbest": "kırmızı çizgiye değmiyor", "onay": "geri alınamaz ya da para harcayan bir iş",
+                 "taslak": "Eray adına dışarı gider", "ertele": "Eray dönünce sorulacak",
+                 "karantina": "yetkisi okunan içerikten geliyor", "yapma": "bu işi kendi kararımla yapmam"}.get(
+            str(getattr(karar, "eylem", "")), "")
+    return ne, neden

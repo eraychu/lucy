@@ -25,6 +25,8 @@ if str(ROOT) not in sys.path:
 import config.settings  # noqa: E402,F401 — .env'i override=True ile yükler; test env'i BUNDAN SONRA yazılır
 
 os.environ["JARVIS_LOG_DIR"] = os.environ.get("JARVIS_LOG_DIR") or tempfile.mkdtemp(prefix="jarvis_test_logs_")
+# Eski yolun kaydı: `.env` bayrağı açmış olsa bile bu süreçte KAPALI (yeni yol bu anlık kayda karışmasın; Görev 0 notu).
+os.environ["JARVIS_KIRMIZI_CIZGI_V1"] = "0"
 
 RESULTS: list[str] = []
 FAILS: list[str] = []
@@ -86,7 +88,10 @@ SNAP_DESTRUCTIVE_TYPE_PATTERNS = (
     "format ", "reg delete", "shutdown", "şifre", "sifre", "password",
 )
 SNAP_EXECUTABLE_EXTS = (".ps1", ".psm1", ".py", ".pyw", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".hta",
-                        ".lnk", ".reg", ".scr", ".com", ".url")
+                        ".lnk", ".reg", ".scr", ".com", ".url",
+                        # Görev 7 (2026-11-21, bilinçli politika değişikliği — CT1 devri (b)): .bat/.cmd/.exe/.msi de
+                        # çalıştırılabilir; eski yolda yazımları onaylı (onay ve `approval.describe` aynı kaynaktan).
+                        ".bat", ".cmd", ".exe", ".msi")
 SNAP_AUTOSTART_PATH_PARTS = (r"\startup", "start menu", r"\appdata\roaming\microsoft\windows")
 
 

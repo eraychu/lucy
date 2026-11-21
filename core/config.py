@@ -54,12 +54,25 @@ SETTINGS: dict[str, Setting] = {
     # ---- Görev Motoru (ADR-041) ----
     "task_engine.enabled": Setting(bool, False, "Görev Motoru: tek istekten çok adımlı işi planlayıp kanıtla bitirme (ADR-041; S8 canlı denemesine kadar KAPALI)", prefs=True),
     "task_engine.workspace_root": Setting(str, "", "Görev projelerinin kök klasörü (boş = Belgeler\\LucyProjeleri)", prefs=True),
-    "task_engine.run_free": Setting(bool, False, "Temiz taramalı proje kodunu onaysız çalıştır (G-SEC kapanana kadar KAPALI: görev başına bir onay)", prefs=True),
+    "task_engine.run_free": Setting(bool, False, "ESKİ YOL (kirmizi_cizgi.v1 kapalıyken): temiz taramalı proje kodunu onaysız çalıştır (KAPALI: görev başına bir onay). Bayrak açıkken kullanılmaz: karar red_line'dan, proje kodu çalıştırma serbest (Adım 4 Görev 9)", prefs=True),
     "task_engine.speak_gap_sec": Setting(float, 60.0, "Görev sırasında iki kendiliğinden ilerleme cümlesi arası en az süre (sn)", prefs=True),
     "task_engine.max_minutes": Setting(float, 30.0, "Bir görevin en uzun süresi (dk); aşılınca dürüst başarısızlık", prefs=True),
     # ---- Kırmızı çizgi (Adım 4) ----
     # mühendislik: bir işten önce alınacak agent_journal anlık görüntüsünün toplam sınırı; aşılırsa iş geri alınamaz sayılır
     "kirmizi_cizgi.snapshot_max_mb": Setting(float, 512.0, "Üzerine yazma öncesi anlık görüntü toplam sınırı (MB; mühendislik değeri)"),
+    # Görev 6: tek karar işlevi `core.redline.red_line`. Kapalıyken eski `_needs_approval` yolu birebir (Görev 11'e dek
+    # varsayılan kapalı; açılış Görev 12 + Eray'ın canlı testi).
+    "kirmizi_cizgi.v1": Setting(bool, False, "Onay kararı kırmızı çizgi işlevinden (S4.1/S4.2); kapalıyken eski yol"),
+    "kirmizi_cizgi.disa_giden": Setting(str, "taslak", "Eray adına dışa giden iş: 'taslak' (K13: Lucy hazırlar, Eray "
+                                        "gönderir) | 'onay' (içerik gösterilerek sorulur)"),
+    # Görev 11 (S4.4): yokluk günlüğü + dönüşte tek model kararı; önemliler `seslenme` dürtüsüyle doğal söylenir.
+    "donus_raporu.v1": Setting(bool, True, "Dönüş raporu (core/presence/absence): Eray yokken olanlar günlüğe, dönüşte "
+                               "önemliler doğal akışta söylenir, rutinler sorulursa; kapalıyken eski toptan okuma yolu"),
+    # Görev 10 (S4.3): Lucy'nin kendi bilgisayar işi (core/mind/autonomy). G-SEC (ADR-013/046): varsayılan KAPALI, yalnız
+    # Eray'ın canlı testinde ortamdan açılır (tercih dosyasından açılmaz: Lucy kendi özerkliğini açamasın). Ayrıca
+    # `task_engine.enabled` ve `kirmizi_cizgi.v1` gerekir (her araç çağrısı tek karar kapısından geçsin).
+    "ozerklik.enabled": Setting(bool, False, "Varlığa göre özerklik: Eray yokken Lucy kendi işini görev motoruyla yapar, "
+                                "Eray varken önerir (G-SEC: canlı teste dek KAPALI)"),
     # ---- Görme ----
     "vision.fast_model": Setting(str, "qwen/qwen3-vl-8b-instruct", "Hızlı görme modeli", env="JARVIS_FAST_VISION_MODEL"),
     "vision.screen_model": Setting(str, "google/gemini-3.5-flash-lite", "Ekran görme modeli", env="JARVIS_SCREEN_VISION_MODEL"),

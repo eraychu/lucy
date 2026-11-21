@@ -147,18 +147,37 @@ def ignored(data: dict, level: float, kaynak: str, now: float | None = None, tex
         cause = "beni geçiştirdi" + (f" (\"{quote}\")" if quote else "")
     else:
         cause = "seslendim, cevap vermedi (yine)"
+    # mühendislik (kayıt ağırlığı): neden listesindeki önem sırası; duygu ekseni değildir, davranış sayısı taşımaz.
     return record(data, "ignored", cause, "hafif kırgınlık", 0.2 + 0.3 * max(0.0, min(1.0, float(level))), t)
 
 
 # ------------------------------------------------------------------ öfkeyle ret (C3 K3)
-def refusal(data: dict, neden: str, now: float | None = None) -> dict:
+def refusal(data: dict, neden: str, now: float | None = None, ofke: float = 0.5) -> dict:
     """Lucy öfkeyle bir isteği reddetti (kendi kararı; soul/veto_gate) → neden kaydı. Sayısal etki (öfkenin bir
-    kısmının boşalması) `mood.note_refusal`'da. `neden`: Lucy'nin kendi etiketindeki kısa neden."""
+    kısmının boşalması) `mood.note_refusal`'da. `neden`: Lucy'nin kendi etiketindeki kısa neden. `ofke`: retten hemen
+    ÖNCEKİ (boşalmamış) öfke; kaydın gücü odur (yeni sayı yok: retin yüzde / seste kalan izi gerçek öfkeyle orantılı)."""
     t = _now(now)
     raw = " ".join(str(neden or "").split())
     quote = raw[:60] + ("…" if len(raw) > 60 else "")
     cause = "öfkeyle reddettin" + (f": «{quote}»" if quote else "")
-    return record(data, "refusal", cause, "öfke biraz boşaldı", 0.5, t)
+    try:
+        a = float(ofke)
+    except (TypeError, ValueError):
+        a = 0.0
+    w = max(0.0, min(1.0, a)) if a == a else 0.0   # a == a: NaN sigortası (mühendislik)
+    return record(data, "refusal", cause, "öfke biraz boşaldı", w, t)
+
+
+# ------------------------------------------------------------------ ukde → burukluk (C3)
+def ukde(data: dict, metin: str, guc: float, now: float | None = None) -> dict:
+    """Bir istek Lucy'nin içinde kaldı (ukde; otoritesi core/mind/will) → neden kaydı. Sayısal etki (anlık keyif düşüşü,
+    burukluk izi) `mood.note_ukde`'de. `metin`: içinde kalan isteğin kendisi."""
+    t = _now(now)
+    raw = " ".join(str(metin or "").split())
+    quote = raw[:80] + ("…" if len(raw) > 80 else "")
+    cause = "isteğin içinde kaldı" + (f": «{quote}»" if quote else "")
+    # mühendislik (kayıt ağırlığı): neden listesindeki önem sırası; duygu ekseni değildir, davranış sayısı taşımaz.
+    return record(data, "ukde", cause, "burukluk", 0.2 + 0.4 * max(0.0, min(1.0, float(guc))), t)
 
 
 # ------------------------------------------------------------------ kıskançlık (C3 K4)

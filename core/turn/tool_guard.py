@@ -13,8 +13,84 @@
 from __future__ import annotations
 
 import threading
+import time
+from collections import deque
+from typing import Any
 
 from core.turn import provenance
+
+
+class OnayIstegi(dict):
+    """`kirmizi_cizgi.v1` açıkken onay kanalına giden argümanlar: aracın argümanlarının kopyası (sözlük gibi davranır;
+    kuyruklardan — sesli/yazılı döngü, arka plan onayı — aynı nesne geçer) + kararın kendisi (`karar`, `core.redline.
+    Karar`). Soru, gerekçe ve betim YALNIZ `Karar.ne` / `Karar.neden`'den (`mind/approval`); `Karar.kanit` soruya girmez.
+    Kanal imzası değişmez: `on_approval(name, args)`."""
+    __slots__ = ("karar",)
+
+    def __init__(self, args, karar):
+        super().__init__(args if isinstance(args, dict) else {})
+        self.karar = karar
+
+
+# `ertele` (Eray yokken çizgi işi): kalıcı kayıt Görev 11'in yokluk günlüğündedir (`core/presence/absence`,
+# `tur="onay_bekliyor"`; Eray dönünce her zaman söylenir, iş kendiliğinden yeniden başlamaz — K18). Bu RAM listesi sürecin
+# kendi görünümüdür (teşhis/test). Sınır mühendisliktir: kayıt şişmesin.
+_ONAY_BEKLIYOR_SINIRI = 200
+_ONAY_BEKLIYOR: deque = deque(maxlen=_ONAY_BEKLIYOR_SINIRI)
+_OB_LOCK = threading.Lock()
+
+
+def onay_bekliyor_kaydet(tool: str, karar, yetki=None) -> dict:
+    """Eray dönünce sorulacak iş (araç ÇALIŞMADI). Ham argüman/komut kaydedilmez: yalnız aracın adı + kararın insan
+    dilindeki hali (`ne`, `neden`) + yetkinin kaynağı/isteği."""
+    kayit: dict[str, Any] = {
+             "tur": "onay_bekliyor", "arac": str(tool or ""), "ne": str(getattr(karar, "ne", "") or ""),
+             "neden": str(getattr(karar, "neden", "") or ""), "cizgi": getattr(karar, "cizgi", None),
+             "kaynak": str(getattr(yetki, "kaynak", "") or ""), "istek": str(getattr(yetki, "istek", "") or "")[:200],
+             "zaman": time.time()}
+    with _OB_LOCK:
+        _ONAY_BEKLIYOR.append(kayit)
+    try:
+        from core.system_log import system_log
+        system_log("info", "onay", f"onay bekliyor (Eray yok, ertelendi): {kayit['ne'][:120]}", echo_console=False)
+    except (ImportError, OSError):
+        from core.jarvis_log import swallowed
+        swallowed()
+    _yokluk_gunlugune(kayit, yetki)
+    return dict(kayit)
+
+
+def _yokluk_gunlugune(kayit: dict, yetki) -> None:
+    """Görev 11 (S4.4): ertelenen çizgi işi yokluk günlüğüne `onay_bekliyor` olarak yazılır — "Eray dönünce sorulacak"
+    sözü buradan gerçek olur (beyin ve görev motoru aynı tek yoldan; `brain_exec._yapilmadi`). Ham argüman yok: kararın
+    insan dilindeki hali + gerekçe + isteğin kaynağı. Bayrak `donus_raporu.v1` kapalıyken yalnız RAM kaydı (eski yol)."""
+    from core.jarvis_log import swallowed
+
+    try:
+        from core import config
+
+        if not config.get("donus_raporu.v1"):
+            return
+        from core.presence import absence
+
+        kanit = [f"neden: {kayit['neden']}"] if kayit["neden"] else []
+        if kayit["istek"]:
+            kim = {"eray_istegi": "Eray'ın isteği", "lucy_hedefi": "senin hedefin"}.get(kayit["kaynak"], "istek")
+            kanit.append(f"{kim}: {kayit['istek']}")
+        absence.record("onay_bekliyor", kayit["ne"] or f"{kayit['arac']} işi", kanit=kanit,
+                       ref=str(getattr(yetki, "ref", "") or ""))
+    except (ImportError, KeyError, OSError, ValueError, TypeError):
+        swallowed()
+
+
+def onay_bekleyenler() -> list[dict]:
+    with _OB_LOCK:
+        return [dict(k) for k in _ONAY_BEKLIYOR]
+
+
+def _reset_onay_bekliyor_for_tests() -> None:
+    with _OB_LOCK:
+        _ONAY_BEKLIYOR.clear()
 
 
 def begin_turn() -> None:

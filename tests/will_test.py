@@ -27,6 +27,13 @@ os.environ.setdefault("JARVIS_LOG_DIR", tempfile.mkdtemp(prefix="jarvis_test_log
 TMP = Path(tempfile.mkdtemp(prefix="will_test_"))
 os.environ["JARVIS_RAPPORT_FILE"] = str(TMP / "rapport.json")
 os.environ["JARVIS_WILL_FILE"] = str(TMP / "will.json")
+# C3 Task 6: ukde olayı (geçiştirme, retten sonra sönen pazarlık) duygu otoritesine iner (`mood.note_ukde`) — gerçek
+# data/mood.json'a dokunulmasın diye mood geçici dosyaya yönelir.
+from soul import mood as _mood  # noqa: E402
+
+_mood.MOOD_PATH = TMP / "mood.json"
+_mood._STATE = None
+_mood._STATE_PATH = None
 
 PASS = 0
 

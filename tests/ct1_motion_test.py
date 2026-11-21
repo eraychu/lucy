@@ -127,7 +127,8 @@ def eray_varken_gezinir():
     gaps = [g for v in runs.values() for g in _gaps([0.0, *v])]
     cv = statistics.pstdev(gaps) / statistics.mean(gaps)
     check(cv > 0.5, f"gezinme aralıkları düzensiz (sabit saat yok): CV {cv:.2f}")
-    check(max(counts) <= 12, f"birkaç kez, durmadan değil: {counts}")
+    # E2E 2026-11-21 (Eray: "her zaman etrafta"): sıklık artırıldı; sınır "durmadan değil" sigortasıdır (~3 dk'da bir).
+    check(max(counts) <= 20, f"birkaç kez, durmadan değil: {counts}")
     print(f"  gezinme (diğer, sıkılma 0.5, zemin boş, 60 dk, 5 tohum): {counts}; CV {cv:.2f}; "
           f"aralık en kısa {min(gaps):.0f} sn, en uzun {max(gaps):.0f} sn")
     return counts
@@ -236,6 +237,32 @@ def yerinde_dur_kurali():
         posture.reset_machine()
 
 
+def davet_besler():
+    """E2E 2026-11-21: "Biraz etrafta dolaş istersen." → anlam `gezinebilirsin`; eskiden yalnız "yerinde dur" kuralı
+    kalkıyordu, Lucy "bir tur atayım" deyip yürümüyordu. Davet hareket dürtüsünü bir kez besler; kalkış yine olasılıklı."""
+    from types import SimpleNamespace
+
+    from soul import self_control
+
+    with flag(True):
+        I, U = _fresh("davet")
+        I._RNG.seed(7)
+        once = U.level("hareket")
+        with patch("soul.self_control.state_manager.apply_rule", return_value={"modes": {}}),                 patch("soul.self_control.state_manager.clear_rule", return_value={"modes": {}}),                 patch("soul.self_control._sync_pose"):
+            self_control.apply_change(SimpleNamespace(tur="gezinebilirsin"), "Biraz etrafta dolaş istersen.")
+        sonra = U.level("hareket")
+        check(sonra - once > 1.0, f"davet hareket dürtüsünü besler: {once:.2f} → {sonra:.2f}")
+        clock = [200_000.0]
+        moves = []
+        I.register(roam=lambda hedef=None: moves.append(clock[0]) or True)
+        U.feed("hareket", float(U.params()["besleme"]["hareket_davet"]), "davet", now=clock[0])
+        with _world(I, clock, activity="lucy_ile", boredom=0.0, empty=False):
+            for _ in range(36):   # 3 dk
+                clock[0] += 5.0
+                I.tick()
+        check(moves, "davetten sonra birkaç dakika içinde kalkar (boş monitör ve sıkılma olmadan da)")
+
+
 def eski_yol_ayni():
     with flag(False):
         I, U = _fresh("eski")
@@ -300,7 +327,9 @@ def kanal_zemine_tabi_degil():
 
 
 GOLDEN = "69837bb3ea70242354690e4040a6a2d16ba3f759e2cbc3d42e98fb0c2d3d4988"   # bu dilimden ÖNCEKİ _compute
-_NEW = ("kanallar.hareket.", "hareket.", "besleme.hareket_")
+# Bu dilimin ve SONRAKİ dilimlerin `_compute` sonuna eklediği bölümler (önceki dizi aynı kalır): C3 Task 6 `ukde`,
+# C3 Task 7 `ifade`.
+_NEW = ("kanallar.hareket.", "hareket.", "besleme.hareket_", "ukde.", "ifade.")
 
 
 def _flat(d, p=""):
@@ -540,6 +569,7 @@ def main():
     varlik_sifirlamaz()
     rica_egimi()
     yerinde_dur_kurali()
+    davet_besler()
     eski_yol_ayni()
     kanal_zemine_tabi_degil()
     gunluk_kayma_dizisi()

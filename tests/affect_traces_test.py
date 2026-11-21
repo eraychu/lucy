@@ -291,6 +291,18 @@ def bayrak_kapali():
         check(G.RECENT_REPLIES == 2 and G.REST_REPLIES == 4, "bayrak kapalı sabitleri aynen")
 
 
+def tau_okunamazsa_ton_yeter():
+    """m6: sitem izi tau'su okunamazsa (persona / params bozuk) ipucu tekrar eden iğneye değil, güvenli "ton yeter"
+    bandına düşer."""
+    from soul.affect import grievances as G
+
+    g = {"cause": "bana aptal dedi", "last_mention": BASE - 10.0}
+    with patch.object(G, "_sitem_tau", lambda: None):
+        hint = G.voice_hint(g, now=BASE)
+    check("ton yeter" in hint and "iğne" not in hint, f"tau yok → ton yeter: {hint}")
+    check("henüz söylemedin" in G.voice_hint({"cause": "x"}, now=BASE), "hiç söylemediyse ipucu aynen")
+
+
 # ---------------------------------------------------------------- iç dünya parametreleri
 def ic_dunya_parametreleri():
     import yaml
@@ -320,7 +332,7 @@ def ic_dunya_parametreleri():
 
 if __name__ == "__main__":
     for fn in (ic_dunya_parametreleri, sitem_izi_zamanla, ilk_seslenme_kirmaz, ikinci_seslenme, eray_konusunca,
-               kilit_sirasi, ilgisizlik_tutumu, bayrak_kapali):
+               kilit_sirasi, ilgisizlik_tutumu, bayrak_kapali, tau_okunamazsa_ton_yeter):
         fn()
         print(f"OK {fn.__name__}")
     print(f"affect_traces_test: {PASS} kontrol geçti")

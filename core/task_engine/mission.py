@@ -32,7 +32,8 @@ _TRANSITIONS: dict[str, set[str]] = {
     "duraklatıldı": {"yürütülüyor", "planlanıyor", "vazgeçildi", "yarıda_kaldı"},
     "yarıda_kaldı": {"planlanıyor", "vazgeçildi"},
 }
-STEP_STATES = ("bekliyor", "çalışıyor", "doğrulandı", "başarısız", "atlandı")
+# "onay_bekliyor" (Görev 9, F12): adımın çizgi işi Eray dönünce sorulacak (ertelendi); görev öteki adımlarla sürer.
+STEP_STATES = ("bekliyor", "çalışıyor", "doğrulandı", "başarısız", "atlandı", "onay_bekliyor")
 MAX_REPLANS = 2
 MAX_STEP_ATTEMPTS = 2
 
@@ -91,7 +92,14 @@ class Mission:
     inbox: list = field(default_factory=list)              # [{t, text, applied}]
     evidence: list = field(default_factory=list)           # [{t, check, ok, detail}] — YALNIZ doğrulayıcı çıktısı
     history: list = field(default_factory=list)            # [{t, phase, reason}]
-    untrusted: bool = False                                # görevde dış içerik okundu → çalıştırma R2
+    untrusted: bool = False                                # eski yol: görevde dış içerik okundu → çalıştırma R2
+    # Adım 4 Görev 9 (`kirmizi_cizgi.v1`): görevin köken kaydı — `red_line` kararının yetkisi ve izi bunlardan.
+    # `yetki`: `provenance.Yetki.as_dict()` (başlatan turdan, BAŞLATMA anında) ya da None (kökensiz). `koken`: görev
+    # kutusunun devir kaydı (`provenance.handoff`: kirlilik, kaynaklar, parmak izleri, taşıma örtüsü; ham içerik YOK).
+    # `bekleyen_onaylar`: Eray dönünce sorulacak çizgi işleri [{t, adim, arac, ne, neden, cizgi}] (ham argüman YOK).
+    yetki: dict | None = None
+    koken: dict = field(default_factory=dict)
+    bekleyen_onaylar: list = field(default_factory=list)
     task_id: str = ""
     summary: str = ""
     failure_reason: str = ""
@@ -171,6 +179,9 @@ class Mission:
         if self.phase in TERMINAL or self.phase == "yarıda_kaldı":
             tail = self.failure_reason if self.phase != "tamamlandı" else self.summary
             return f"{self.phase}: {tail[:120]}".rstrip(": ")
+        if self.phase == "onay_bekliyor" and self.bekleyen_onaylar:
+            ne = "; ".join(str(b.get("ne") or "") for b in self.bekleyen_onaylar[-2:])
+            return f"onay_bekliyor: Eray'ın onayını bekleyen {len(self.bekleyen_onaylar)} iş ({ne[:120]})"
         if step is None:
             return f"{self.phase}{ev_txt}"
         return f"{self.phase} — adım {step.idx + 1}/{n}: {step.title[:60]}{ev_txt}"
@@ -188,6 +199,13 @@ class Mission:
         data["success_criteria"] = [Check.from_dict(c) for c in (d.get("success_criteria") or [])]
         data["steps"] = [Step.from_dict(s) for s in (d.get("steps") or [])]
         data["schema_version"] = SCHEMA_VERSION
+        if "yetki" not in d:
+            # Görev 9 öncesi kayıt (köken alanı yok): görevi yalnız Eray'ın isteği açabiliyordu → `eray_istegi`
+            # (istek = görevin hedefi); iz eski kirli bayrağından (`untrusted`). Ek alan; var olan veri değişmez.
+            from core.turn import provenance
+
+            data["yetki"] = provenance.eray(str(d.get("goal") or "")).as_dict()
+            data["koken"] = {"seen": bool(d.get("untrusted"))}
         return cls(**data)
 
 
@@ -243,6 +261,8 @@ class MissionStore:
         (tam devam ADR-019'da); Lucy durumu söyleyip devam etmeyi önerir."""
         changed = []
         for m in self.active():
+            if m.phase == "onay_bekliyor" and m.bekleyen_onaylar:
+                continue   # Görev 9 (F12): çalışmayan, Eray'ın onayını bekleyen görev KALICI bekler (yarıda kalmadı)
             m.failure_reason = m.failure_reason or "Lucy yeniden başlatıldı; görev yarıda kaldı"
             m.processes = []
             m.set_phase("yarıda_kaldı", "yeniden başlatma")

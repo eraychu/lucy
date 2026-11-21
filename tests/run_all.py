@@ -67,6 +67,8 @@ def run_one(path: Path, timeout: int) -> dict:
     env.setdefault("JARVIS_RAPPORT_FILE", str(Path(tempfile.mkdtemp(prefix="jarvis_test_")) / "rapport.json"))
     # Lucy'nin istekleri ve ukdeleri (core/mind/will; Adım 3) üretim data/will.json'una yazılmasın.
     env.setdefault("JARVIS_WILL_FILE", str(Path(tempfile.mkdtemp(prefix="jarvis_test_")) / "will.json"))
+    # Taşınan yollar kaydı (final dalga C1) üretim data/moved_paths.json'una yazılmasın.
+    env.setdefault("JARVIS_MOVED_PATHS_FILE", str(Path(tempfile.mkdtemp(prefix="jarvis_test_")) / "moved_paths.json"))
     try:
         proc = subprocess.run(
             [sys.executable, str(path)] + (["--live"] if path.stem in LIVE_TESTS else []),

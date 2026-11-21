@@ -67,6 +67,12 @@ def _env(extra: dict | None) -> dict:
     return env
 
 
+def ortam(extra: dict | None = None) -> dict:
+    """Çalıştırılan sürecin GERÇEK ortamı (`run`/`launch` ile birebir; Görev 9 düzeltme 2: kırmızı çizgi kodun ortama
+    bağlı değerlerini bununla çözer)."""
+    return _env(extra)
+
+
 def kill_tree(pid: int) -> None:
     if not pid:
         return
