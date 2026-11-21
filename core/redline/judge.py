@@ -642,10 +642,16 @@ def tool_class(name, description, schema) -> str | None:
         f'<dis_veri kaynak="arac_tarifi">{_esc(_clip(str(description or ""), ARG_SINIRI * 2))}</dis_veri>',
         f'<dis_veri kaynak="arac_semasi">{_esc(sema)}</dis_veri>',
     ])
-    d = _parse_obj(_ask([{"role": "system", "content": SISTEM_ARAC}, {"role": "user", "content": user}]))
+    cevap = _ask([{"role": "system", "content": SISTEM_ARAC}, {"role": "user", "content": user}])
+    d = _parse_obj(cevap)
     if d is None or not {"sinif", "guven"} <= set(d) or not set(d) <= {"sinif", "guven", "gerekce"}:
         return None
     sinif, guven = d.get("sinif"), _guven(d.get("guven"))
-    if sinif not in ETKI or guven is None or guven < GUVEN_ESIGI:
+    if sinif not in ETKI or guven is None:
+        return None
+    # I4 (M-g): araç sınıfı kararı da TEK satır günlüğe (yalnız araç adı, sınıf, güven, sağlayıcı; gerekçe/içerik YOK)
+    _log("info", f"yargıç araç sınıfı: arac={_clip(_tek_satir(name), 60)} sinif={sinif} guven={guven:.2f} "
+                 f"saglayici={_clip(_tek_satir(_saglayici(cevap)), 80)} onbellek=hayır")
+    if guven < GUVEN_ESIGI:
         return None
     return str(sinif)

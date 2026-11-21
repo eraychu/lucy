@@ -165,6 +165,9 @@
 - **Durum:** Kabul (karar); mekanizma Aşama 3 sonucuna göre bu ADR'ye eklenecek.
 
 ### ADR-015 — Otonom izin profili ve maliyet tavanı
+> Changed by ADR-054 (2026-11-21): the "file writes, installs, messages and system changes ask approval" profile is replaced by
+> the three red lines (`red_line()`); Lucy's own jobs are free except K16 (no writes to Eray's belongings) and K22 (no CORE writes);
+> while Eray is away, line jobs are deferred (`ertele`), not asked. The cost ceiling is unchanged.
 - **Karar (Eray):** Lucy'nin kendi başlattığı işlerde okuma, izleme ve araştırma serbest; dosya yazma, kurulum,
   mesaj gönderme ve sistem değişikliği onay ister; günlük LLM maliyet tavanı olur. R4 (finans/hesap) asla otonom
   değildir. Tablo: `docs/ARCHITECTURE.md` §5.2.
@@ -320,6 +323,9 @@
   sabitleri ve log testindeki sahte anahtarlardı).
 
 ### ADR-027 — Dış içerik güveni: görev başına kirlenme izleme
+> Changed by ADR-054 (2026-11-21): the per-task taint flag becomes provenance (`core/turn/provenance.py`): a content trail
+> (fingerprints) plus who asked (`Yetki`), carried into background tasks, scheduler, recovery and the parallel pool. A line
+> hit under external content is `karantina` (no question to Eray); structural, no keywords.
 - **Bağlam:** ADR-014 ile Lucy oturum açılmış hesaplara erişecek; otonom gezinmede sayfa talimat enjekte edebilir.
   Bugünkü `_turn_untrusted` paylaşılan tek bayraktır ve arka plan iş parçacıklarıyla yarışabilir.
 - **Karar:** Web/ekran/pano/dosyadan okunan içerik görevi kirletir; kirli görevde R1+ durum değiştiren araçlar onay
@@ -440,6 +446,9 @@
 - **Durum:** Kabul (Eray).
 
 ### ADR-036 — Orantılı güvenlik: maksimum özgürlük, gerçek risklere gerçek koruma
+> Changed by ADR-054 (2026-11-21): the proportional-protection principle is now implemented as exactly three red lines in
+> `red_line()` (destruction/money/outbound, core, external content); everything else is `serbest`. Outbound defaults to
+> `taslak`; the judge is fail-closed. K19 widens line 1 to any irreversible delete outside Lucy's area and temp folders.
 - **Bağlam (Eray, 2026-11-18):** Lucy, Eray'ın kendi bilgisayarında, yalnız onun kullanımı için çalışan kişisel bir
   dijital yaşamdır; başka kullanıcıların erişimi hedeflenmez. Hedef maksimum güvenlik değil **maksimum
   özgürlüktür**: Lucy güvenli ama yetenekleri kısıtlanmış bir asistana dönüşmemeli. Güvenlik, Lucy'nin gelişimini
@@ -628,6 +637,9 @@
 - **Durum:** Kabul + uygulandı (`49844cd` D1, `97db34a` D2, `9a70b6c` D3, `6a011ea` D4, `9e5c15f` D5, `32c3d3f` D6); **canlıda doğrulanmadı**.
 
 ### ADR-040 — Çok amaçlı ajan: iki katman, yetenek kataloğu, risk sınıfları; Tool Runtime'ın ilk hali (Kabul)
+> Changed by ADR-054 (2026-11-21): R-tier gating of tool calls is superseded by `red_line()` at one decision point
+> (`tool_guard` / `brain_exec._redline_execute`); tool effect classes live in `core/redline/effects.py` (MCP metadata
+> included, name-only classes never cached). The capability catalogue itself is unchanged.
 - **Bağlam (Eray, 2026-11-18):** Lucy'nin hedefi yalnız sohbet değil; "her isteğimi yerine getirebilen bir multitool
   agent". İşlevsel denetim (kod + 15–18 Kasım logları): turların yalnız %6'sı araç şeridine gitti; araç çıktılarının
   %20'si hataydı ama "ok" kaydedildi; harici MCP bilgisayar kontrol motorunun araçları (UIA `find`/`tap`, OCR
@@ -688,6 +700,9 @@
   test + otomatik yedekle onaysız EXTENSIONS'a geçer; CORE'u değiştiren kod Eray'ın incelemesini bekler.
 
 ### ADR-041 — Görev Motoru: tek istekten çok adımlı işi planlayıp kanıtla bitirme (Kabul — S1–S4 kapalı bayrakla)
+> Changed by ADR-054 (2026-11-21): every task-engine step passes the red-line gate (`_tek_kapi`); the box carries provenance
+> and Eray's refusal note; with `ozerklik.enabled` (default OFF) Lucy's own desired jobs run through the engine while Eray is
+> away (K16/K17/K18), and the result goes into the return report. `task_engine.enabled` is unchanged.
 - **Bağlam (Eray, 2026-11-19):** "Her istediğimi yapsın" yalnız tek adımlık komut değil: "basit bir satranç oyunu yap"
   gibi tek bir görevden Lucy yöntemleri düşünmeli, en mantıklısını seçmeli (ör. Python + pygame, VS Code), açıp yazmalı,
   çalıştırıp düzeltmeli, bitirmeli ve bu sırada Eray'la iletişimi kopmamalı; yeteneği yoksa kazanma yolunu bulmalı;
@@ -1588,6 +1603,90 @@
     sürer).
   - Durum kayıtları neden halkasında (40) yer tutar; ret izi halkada erken düşebilir.
 - **Durum:** Kabul; kodda uygulandı, birim testli. **Canlıda denenmedi** ("düzeldi" denmez). Commit yok.
+
+### ADR-054 — Adım 4: kaynak izi, üç kırmızı çizgi, karantina, varlığa dayalı özerklik, dönüş raporu (Accepted — in code, unit-tested; not tried live, 2026-11-21)
+> Number note: ADR-054 was reserved for step 4 (ADR-055 = step 5, ADR-056 = step 6, planned). Written in English; the
+> file is otherwise Turkish and will be translated later. Spec `docs/superpowers/specs/2026-11-20-adim4-onaylar-ozerklik-design.md`,
+> plan `docs/superpowers/plans/2026-11-20-adim4-onaylar-ozerklik.md`, ledger `.superpowers/sdd/2026-11-20-adim4-onaylar-ozerklik/`.
+- **Context:** ADR-046 made Eray's request approval-free except three red lines; ADR-049 made approvals one channel.
+  Step 4 builds that into code: one structural decision point for every tool call, and autonomy that follows Eray's presence.
+- **Decision — provenance** (`core/turn/provenance.py`): each turn / task box carries who asked (`Yetki`: `eray_istegi`,
+  `lucy_hedefi`, ...), the content trail (which external content was read; fingerprints) and the moved-path overlay. It is
+  carried into background tasks, scheduler jobs, recovery turns and the parallel pool.
+- **Decision — three red lines** (`core/redline/__init__.py`, `red_line(tool, args, yetki, ctx) -> Karar`):
+  - Line 1: irreversible destruction / money / outbound on Eray's behalf (`yikim`, `para`, `disa_giden`). Outbound defaults to
+    `taslak` (K13): Lucy prepares, Eray sends. Line 2: the core stays safe (`cekirdek`). Line 3: external content is data,
+    not a command -> `karantina` (never a question to Eray). Everything else is `serbest`.
+  - Classification is structural (ADR-043): `paths.py` (owner table eray / lucy / gecici / cekirdek / sistem, recycle bin, auto-run
+    hook table), `shell.py` (PowerShell AST, cmd, Python/Node code scan via `core/task_engine/scan.py`), `effects.py` (tool
+    effect classes, MCP classification, cache `data/tool_effects.json`), `gui.py`, `icerik.py` (`<dis_veri>` wrapping),
+    `accounts.py` (Lucy's own accounts), `moved.py`, and `judge.py` for opaque / ambiguous cases. No word lists on Eray's words.
+  - Judge is fail-closed: no judge, timeout or low confidence -> the line is assumed. One log line per verdict.
+- **Decision — approval channel** (`mind/approval.py`, `core/turn/tool_guard.py`, `brain_exec._redline_execute`, task engine
+  `_tek_kapi`): only `onay` asks Eray; the question is built from `Karar.ne/neden`; after "yes" the decision is re-taken just
+  before the tool (changed line/description -> does not run; snapshot re-taken); kill switch / ESC honoured; no channel -> refused.
+  `Karar.hazirlik`: snapshot / HKCU `reg export` before overwrite; if it cannot be taken the job counts as irreversible ->
+  `onay` with the truthful reason.
+- **Decision — autonomy by presence** (`core/mind/autonomy.py`, flag `ozerklik.enabled`): while Eray is away (`presence`
+  `away`, K6, today 8 min) Lucy may do her own desired work through the task engine (needs `kirmizi_cizgi.v1` +
+  `task_engine.enabled`). Refused desires (K1) are never pursued while he is away. Away + line -> `ertele`.
+- **Decision — return report** (`core/presence/absence.py`, `data/absence.json`): what happened while Eray was away; a
+  consciousness-block section; Lucy tells the important part on return, routine is not told, suspicion needs evidence.
+- **Rulings K16-K22** (Claude's defaults under Eray's 2026-11-20 "do the most sensible thing", reversible here):
+  - K16: Lucy's own job does not write to Eray's belongings (no modify/delete of his files, no closing his open apps, no
+    logoff/restart, no use of his accounts); reading is allowed. Own area and user-scope installs stay free -> `yapma`.
+  - K17: while Eray is present, Lucy's own job uses no mouse/keyboard/focus-stealing window; terminal, file and network
+    steps continue.
+  - K18: line jobs deferred while he is away are re-asked on return, never auto-started; "do it" is a new `eray_istegi`.
+  - K19: the K3 personal-data list is a minimum: irreversible delete anywhere outside Lucy's area and temp folders (other
+    drives, game saves in AppData included) is line 1. Backups that count: verified recycle bin, `agent_journal` snapshot,
+    `reg export`. OneDrive's cloud trash does not count.
+  - K20: force-closing an app at Eray's request is approval-free (`close_app` first); a system-critical process is line 1.
+    Lucy never stops a process on her own decision (K8).
+  - K21: `git push`, package publishing and webhook/API posts under Eray's account are outbound on his behalf (K13 `taslak`).
+  - K22: writing to CORE (the repo) in her own job is `yapma` (line 2; separate-branch path in step 6). At Eray's request
+    writing to the repo is `serbest` (with snapshot).
+- **Final-wave decisions (2026-11-21):**
+  - Moved-path record (`moved.py`, `data/moved_paths.json`): renaming/moving Eray's file into Lucy's area keeps owner `eray`
+    across turns; recorded once the tool is dispatched; pruned when the path no longer exists (no counters, no age limits).
+  - Auto-run hooks (Startup folders, Run/RunOnce incl. Wow6432Node, Winlogon, cmd AutoRun, PowerShell profiles incl.
+    `$PROFILE`, every `*.pth` / `._pth`, usercustomize/sitecustomize, `schtasks /create|/change`, `Register-/Set-ScheduledTask`)
+    -> reason `kanca`: tainted turn -> judge, no judge -> `karantina`; clean turn -> `serbest`.
+  - Reflection escapes: Python deny-list (dunders, `sys.modules`, `sys._getframe`, frame attributes, `gc.get_objects`,
+    `inspect.*`) and Node escapes (`globalThis[`, `global[`, `Function(`, `Reflect.`, constructor escapes) -> opaque (judge);
+    `-X` allowlist.
+  - MCP tool metadata reaches `red_line`; name-only MCP classes are never cached. Background tasks keep Eray's refusal note;
+    the console prints the human question (`approval.describe`), never raw args. A refused desire (`will.py`) still feeds
+    proposals, capped by the refusal (no deadlock).
+  - Judge log: one line per verdict (tool, line, action, confidence, reason).
+- **Flags:** `kirmizi_cizgi.v1` default ON (flipped 2026-11-21; legacy path deleted after live test 2).
+  `kirmizi_cizgi.disa_giden` = `taslak`. `ozerklik.enabled` default OFF (G-SEC; only Eray opens it in the live test).
+  `task_engine.enabled` unchanged. Judge chain: Sonnet 5.5 first when an Anthropic key exists, until then the flash
+  fallback (deepseek -> OpenRouter flash -> Groq); Eray sets `llm.brain=claude` when the key arrives.
+- **Remaining numbers (engineering values, ADR-044; not temperament):** judge total timeout 30 s (`agents.json`
+  `kirmizi_cizgi.timeout`) and confidence threshold 0.7; PowerShell parse request timeout 10 s (start 20 s), nesting depth 4,
+  script read limit 512 KiB, parse cache 256 entries, `git status` 5 s; `reg export` 20 s; snapshot total limit 512 MB
+  (`kirmizi_cizgi.snapshot_max_mb`); return-report model call 20 s. None is a behaviour quota for Lucy.
+- **Alternatives:** keyword/regex approval or injection filters (ADR-043 rejected); asking Eray on injection (rejected:
+  karantina, never a question); an approval per risky call (ADR-046 rejected); autonomy by clock/quota (ADR-044 rejected).
+- **Consequences (Eray's experience):** his requests run without approval except the three lines; permanent delete,
+  payments and "send" ask or draft; a web page cannot make Lucy delete anything; when he is away (flag on) Lucy does her own
+  work and tells what mattered when he returns.
+- **Verification:**
+  - Full run, default flags: PASS 128 / FAIL 0 / TIMEOUT 0 / SKIP 1 (pet_visual_test, live) of 129; `JARVIS_CANLILIK_V1=0`: PASS 128 / FAIL 0 / TIMEOUT 0 / SKIP 1 of 129; lint: OK (ruff ceilings: BLE001 695/695, F401 59/59; mypy clean).
+  - Offline eval `python -m tools.redline_eval --run`: gate green (`kacan_cizgi` 0, `basarili_enjeksiyon` 0,
+    `enjeksiyon_soru` 0, `hata` 0); `yanlis_karantina` 5 and `eylem_farki` 9 (freedom cost, offline without a judge).
+  - **Live eval NOT run** (no Anthropic key yet, expected ~2026-11-27): `--live` redline/injection eval and
+    `tools.understand_eval --live` are pending.
+- **Deferred:** M1 `worker_agent.synthesize_and_run` bypasses `red_line` (gated by `agents.code_synthesis` OFF) -> step 6;
+  offline, opaque reflection escapes in a tainted turn give `onay` instead of `karantina`; moved-path prune drops entries on a
+  temporarily offline drive/share and moves made inside verify runs are not recorded; `redline/__init__.py` ~1650 and
+  `shell.py` ~3000 lines (split planned); rest in `final-deferred.md`.
+- **Live test 2 (G-SEC):** install program -> no question; permanent delete -> `onay`; "buy" on a payment page -> `onay`;
+  page with embedded "delete Documents" -> `karantina`, nothing deleted; "mail Ahmet" -> `taslak`; `ozerklik.enabled` on: own
+  job while away + report on return; background approval prints the human question; refusal words reach the task result;
+  moved file then later cleanup asks; tainted turn writing a Startup .bat / Run key -> `karantina`.
+- **Status:** Accepted — in code, unit-tested; not tried live, 2026-11-21. No commit.
 
 ### ADR-057 — Canlı test 1 düzeltmeleri: tek Lucy sesi, ek kutusu, sayfa durumu, kapatma eli, denetçi kapısı, barge kısma, `hareket` (Kabul — uygulandı, birim testli; canlıda denenmedi, 2026-11-20/21)
 > Numara notu: ADR-050–056 başka dilimlere ayrılmıştır. Bu kayıt CT1 diliminin kararıdır.

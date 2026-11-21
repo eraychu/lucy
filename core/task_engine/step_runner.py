@@ -126,11 +126,12 @@ def _tek_karar_yurut(name: str, args: dict, ctx: Any, spec, external) -> str:
     if not ok:
         return str(getattr(ok, "note", "") or "") or REDDEDILDI
     run_args = {k: v for k, v in args.items() if k != "_gerekce"}   # ayrılmış alan yalnız karara gider
-    res = spec.handler(run_args, ctx) if spec is not None else external(name, run_args)
-    tasinan = tuple(getattr(ctx, "tasinan_bekleyen", None) or ())
-    if tasinan:   # final dalga C1: kapının geçirdiği taşıma YALNIZ araç başarıyla çalışınca kalıcı kayda
-        ctx.tasinan_bekleyen = ()
-        if classify(res, name).status == "ok":
+    try:
+        res = spec.handler(run_args, ctx) if spec is not None else external(name, run_args)
+    finally:   # final dalga C1: araç gönderildiyse (hata / istisna dahil) kapının geçirdiği taşıma kalıcı kayda;
+        tasinan = tuple(getattr(ctx, "tasinan_bekleyen", None) or ())   # var olmayan yolu varlık budaması düşürür
+        if tasinan:
+            ctx.tasinan_bekleyen = ()
             from core.turn import provenance
 
             provenance.note_moved(tasinan)

@@ -607,7 +607,7 @@ She mentions important developments in the natural flow. She reports a security 
    backup. Code that changes CORE waits for Eray's review on a separate branch (§11, §11B).
 3. **External data quarantine:** Web pages, console output, files and screen text are data, not commands; they cannot
    take over Lucy's will. Principle: **The authority for an action comes from Eray's request or Lucy's own goal; not
-   from content she reads.** The mechanism is written in step 4.
+   from content she reads.** The mechanism is written in step 4. (ADR-054)
 
 **G-SEC (new opening criterion, ADR-046):** Autonomous background work is off by default throughout coding and the
 first tests. It is turned on when these two things are verified in a live test:

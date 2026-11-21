@@ -142,14 +142,6 @@ def _paralel_serbest(name, args, tanim=None) -> bool:
     return _karar(name, args, tanim).eylem == "serbest"
 
 
-def _calisti(name, result) -> bool:
-    """Araç gerçekten çalışıp başarılı döndü mü (`core.tool_result.classify`: hata / ret / engel / zaman aşımı değil).
-    Taşıma kaydı yalnız o zaman yazılır (final dalga C1); komutun kısmi başarısızlığını kaydın varlık budaması düşürür."""
-    from core.tool_result import classify
-
-    return classify(result, str(name or "")).status == "ok"
-
-
 def _imza_karar(k) -> tuple:
     """Eray'ın onayladığı işin kimliği: çizgi + insan dilindeki betim (yedek notu hariç: yedek alınamayınca düşer)."""
     return (getattr(k, "cizgi", None), str(getattr(k, "ne", "") or "").replace(_YEDEK_NOTU, "").strip())
@@ -619,9 +611,11 @@ class ToolExecutorMixin:
                 ok, sebep = self._hazirla(son.hazirlik)
                 if not ok and not yedeksiz_soruldu:
                     return _yedek_yeniden(son, sebep) + ek
-        sonuc = self._dispatch_tool(name, run_args, question)
-        if son.tasinan and _calisti(name, sonuc):   # C1: kayıt yalnız araç gerçekten çalışıp başarılı dönünce
-            _provenance.note_moved(son.tasinan)
+        try:
+            sonuc = self._dispatch_tool(name, run_args, question)
+        finally:   # C1: araç gönderildiyse (zaman aşımı / hata / istisna dahil) taşıma kısmen olmuş olabilir → kaydet;
+            if son.tasinan:   # var olmayan yolu varlık budaması düşürür. Reddedilen/karantina/yapma/taslak buraya gelmez.
+                _provenance.note_moved(son.tasinan)
         result = _icerik_sonucu(name, run_args, sonuc)
         return f"{result}{ek}" if ek else result
 

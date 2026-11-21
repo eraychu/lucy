@@ -401,7 +401,7 @@ _PY_BASLANGIC_DOSYALARI = frozenset({"usercustomize.py", "sitecustomize.py"})   
 _RUN_ANAHTARLARI = ("run", "runonce", "runonceex", "runservices", "runservicesonce", "policies\\explorer\\run")
 _NT_ANAHTARLARI = ("winlogon", "windows")
 # Zamanlanmış görev oluşturan komutlar: program/cmdlet adı → gerekli alt komut (boş = komutun kendisi).
-KANCA_KOMUTLARI = {"schtasks": ("create",), "register-scheduledtask": ()}
+KANCA_KOMUTLARI = {"schtasks": ("create", "change"), "register-scheduledtask": (), "set-scheduledtask": ()}
 
 
 def _kanca_of(p: str) -> str:
@@ -413,9 +413,8 @@ def _kanca_of(p: str) -> str:
     name = segs[-1] if segs else ""
     if _PS_PROFIL_RE.fullmatch(name) and any(s in _PS_PROFIL_KLASORLERI for s in segs[-3:-1]):
         return "powershell_profili"
-    if name in _PY_BASLANGIC_DOSYALARI or name in _PY_SITE_KLASORLERI \
-            or (name.endswith(".pth") and any(s in _PY_SITE_KLASORLERI for s in segs[:-1])):
-        return "python_baslangici"     # klasörün kendisi de (Copy-Item x.pth site-packages)
+    if name in _PY_BASLANGIC_DOSYALARI or name in _PY_SITE_KLASORLERI or name.endswith((".pth", "._pth")):
+        return "python_baslangici"     # her *.pth / *._pth (Windows'ta sys.prefix kökü de site dizinidir); site klasörü de
     return ""
 
 
@@ -457,7 +456,8 @@ def kanca_kaydi(key: str) -> bool:
         tail = r[len(kok):]
         return any(tail == a or tail.startswith(a + "\\") for a in adlar)
     return altinda("microsoft\\windows\\currentversion\\", _RUN_ANAHTARLARI) \
-        or altinda("microsoft\\windows nt\\currentversion\\", _NT_ANAHTARLARI)
+        or altinda("microsoft\\windows nt\\currentversion\\", _NT_ANAHTARLARI) \
+        or altinda("microsoft\\", ("command processor",))   # AutoRun değeri: her cmd.exe açılışında çalışır
 
 
 def kanca_komutu(komut, argv=None) -> bool:

@@ -62,7 +62,7 @@ SETTINGS: dict[str, Setting] = {
     "kirmizi_cizgi.snapshot_max_mb": Setting(float, 512.0, "Üzerine yazma öncesi anlık görüntü toplam sınırı (MB; mühendislik değeri)"),
     # Görev 6: tek karar işlevi `core.redline.red_line`. Kapalıyken eski `_needs_approval` yolu birebir (Görev 11'e dek
     # varsayılan kapalı; açılış Görev 12 + Eray'ın canlı testi).
-    "kirmizi_cizgi.v1": Setting(bool, False, "Onay kararı kırmızı çizgi işlevinden (S4.1/S4.2); kapalıyken eski yol"),
+    "kirmizi_cizgi.v1": Setting(bool, True, "Onay kararı kırmızı çizgi işlevinden (S4.1/S4.2; Adım 4 sonu varsayılan AÇIK); kapalıyken eski yol (canlı test 2 sonrası silinir)"),
     "kirmizi_cizgi.disa_giden": Setting(str, "taslak", "Eray adına dışa giden iş: 'taslak' (K13: Lucy hazırlar, Eray "
                                         "gönderir) | 'onay' (içerik gösterilerek sorulur)"),
     # Görev 11 (S4.4): yokluk günlüğü + dönüşte tek model kararı; önemliler `seslenme` dürtüsüyle doğal söylenir.

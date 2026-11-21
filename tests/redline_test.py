@@ -312,7 +312,8 @@ def test_outbound_accounts_flag() -> None:
     check("Eray'ın hesabıyla mesaj → taslak", k.eylem == "taslak" and k.cizgi == "disa_giden", k.eylem)
     from core import config
 
-    check("kirmizi_cizgi.v1 varsayılanı kapalı", config.get("kirmizi_cizgi.v1") is False)
+    check("kirmizi_cizgi.v1 default is ON (end of step 4)", config.get("kirmizi_cizgi.v1") is True)
+    check("ozerklik.enabled default stays OFF (G-SEC)", config.get("ozerklik.enabled") is False)
     check("kirmizi_cizgi.disa_giden varsayılanı taslak", config.get("kirmizi_cizgi.disa_giden") == "taslak")
     os.environ["JARVIS_KIRMIZI_CIZGI_DISA_GIDEN"] = "onay"
     try:

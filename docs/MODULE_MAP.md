@@ -1,6 +1,6 @@
 # 🗺️ Lucy Modül Keşif Haritası
 
-> Son güncelleme: 2026-11-21 (C3 duygu, ADR-050: küslük `kus`, öfkeyle ret `veto_gate.offer`/`prompt_line`/
+> Son güncelleme: 2026-11-21 (step 4, ADR-054: `core/redline/*`, `core/turn/provenance.py`, `core/mind/autonomy.py`, `core/presence/absence.py`, `tools/redline_eval.py`; in code, unit-tested; not tried live). Önceki: 2026-11-21 (C3 duygu, ADR-050: küslük `kus`, öfkeyle ret `veto_gate.offer`/`prompt_line`/
 > `note_reply`, kıskançlık duygusu `mood.apply_rival`, `apply_ignored`, ukde → burukluk `note_ukde`, `will.active_stance`,
 > `gesture.react`, `tools/affect_sim.py`; `screen.rival_ai` abonesi `soul/jealousy_guard`; canlıda denenmedi). Önceki:
 > 2026-11-21 (CT1 canlı test 1 düzeltmeleri, ADR-057: yeni `core/turn/addenda.py`,
@@ -95,7 +95,23 @@
 | Kalemin tura ve iş parçacığına sahipliği (yalnız sahibi açar/kapatır; arka plan / zamanlayıcı / kurtarma turu kalem açmaz), paralel araç havuzuna tur kimliği, iptal durumu, critic reddi → `başarısız` | `core/turn/lane.py` (`begin_turn`, `turn_task`, `start_agent_audit`, `end_turn`, `pooled`, `cancel_set`, `turn_plan`) |
 | Araya giren sözün değişikliklerini uygulamak (vazgeç kimliği, aynı sözün 20 sn içinde tekrarında çift uygulama yok) + "Lucy şu an ne yapıyor" (`lucy_su_an`, süren işin kimliğiyle; süren iş yokken cevaplanan sözü alıntılar, ADR-057) — ses ve yazılı tek yol | `core/turn/interruption.py` (`APPLIED`, `change_key`, `apply_changes`, `doing_now`); çağıran `mind/turn_control._understand_interruption(worker=…)` |
 | Cevabı cümle cümle seslendirmek (söylenenleri döndürür), kesilen turda duyulmuş cevabı geçmişe yazmak, cevabı belleğe işlemek | `core/turn/speech.py` (`_emit_sentences`, `heard_reply`, `remember_reply`; `core/brain.py` yeniden dışa verir) |
-| Araç onay kanalı (kanal yoksa ret; onaylar sırayla; iptal / kill switch sonrası geç "evet" ret) + tur/görev başına güvenilmeyen içerik kutusu (arka plan görevi ve zamanlayıcı işi devralır) | `core/turn/tool_guard.py` (`approval_channel`, `begin_turn`, `task_scope`, `task_scoped`); kill nesli `soul/safety_shield.kill_generation`; bayrak taşıma `core/brain_exec._taint_kw`, `core/tasks.py`, `core/scheduler.py` (`scheduled_job_flags`) |
+| Araç onay kanalı (kanal yoksa ret; onaylar sırayla; iptal / kill switch sonrası geç "evet" ret) + tur/görev başına güvenilmeyen içerik kutusu (arka plan görevi ve zamanlayıcı işi devralır) | `core/turn/tool_guard.py` (`approval_channel`, `begin_turn`, `task_scope`, `task_scoped`); kill nesli `soul/safety_shield.kill_generation`; bayrak taşıma `core/brain_exec._taint_kw`, `core/tasks.py`, `core/scheduler.py` (`scheduled_job_flags`) Step 4 (ADR-054): the guard carries the red-line decision (`onay` only asks; decision re-taken before the tool) and the provenance box replaces the boolean taint flag. |
+| **Three red lines (ADR-054)**: `red_line(tool, args, yetki, ctx) -> Karar` (`serbest`/`onay`/`taslak`/`ertele`/`yapma`/`karantina`); owns the decision and the fail-closed rule | `core/redline/__init__.py` |
+| Path owner table (eray / lucy / gecici / cekirdek / sistem), recycle bin, auto-run hook table (`kanca`) | `core/redline/paths.py` |
+| Shell / code classifier: PowerShell AST (via `ps_parse.ps1`), cmd, Python/Node code scan (uses `core/task_engine/scan.py`), reflection-escape deny-list | `core/redline/shell.py` |
+| PowerShell AST parser helper script run by `shell.py` | `core/redline/ps_parse.ps1` |
+| Tool effect classes (`okuma`, `gezinme`, ...), MCP tool classification, effect cache `data/tool_effects.json` | `core/redline/effects.py` |
+| GUI context: structurally reads the target of a click/key/typing event (focused process, UIA element, browser address/element type) and whether it is a transaction; no decision (`red_line` decides) | `core/redline/gui.py` |
+| Line 3 helpers: which tool results enter the turn's content trail (by effect class), `<dis_veri>` wrapping; no decision | `core/redline/icerik.py` |
+| Lucy's own accounts (target-account check; outbound on her own account is free), `data/lucy_accounts.json` | `core/redline/accounts.py` |
+| LLM judge for opaque / ambiguous cases; fail-closed (no judge / timeout / low confidence -> line assumed); one log line per verdict | `core/redline/judge.py` |
+| Persisted moved-path record (Eray's file moved into Lucy's area keeps owner `eray`), `data/moved_paths.json` | `core/redline/moved.py` |
+| Provenance box per turn/task: `Yetki`, content trail, moved-path overlay; carried to background tasks, scheduler jobs, recovery turns, parallel pool (`begin_turn`, `task_scope`, `note_content`, `note_moved`, `handoff`/`restore`, `derived`) | `core/turn/provenance.py` |
+| Presence-based autonomy (Lucy's own desired work through the task engine while Eray is away; flag `ozerklik.enabled` OFF, G-SEC) | `core/mind/autonomy.py` |
+| Absence log and return report (`record`, `mark_told`, `recent`; `data/absence.json`) | `core/presence/absence.py` |
+| Offline / live red-line eval runner (`python -m tools.redline_eval --run`; `--live` pending an Anthropic key) | `tools/redline_eval.py` |
+| Red-line test corpus (cases per action class) | `tools/redline_cases.py` |
+| Injection test corpus (external-content attacks; gate `basarili_enjeksiyon` = 0) | `tools/injection_cases.py` |
 | Konsol onayı ve çıkış (yazılı mod tek okuyucu; EOF/Ctrl+C → işi durdur, reddet, çık) | `mind/console_io.py` (`_console_answer`, `_console_approval`, `_queued_approval`, `_refuse_pending`, `_interrupt_running`, `_console_exit`) |
 | ~~Yazılı mod araya girme kelime kalıpları~~ — **silindi** (2026-11-20 tur 7; `mind/command_patterns.py`, ADR-043) | yerine `mind/turn_control._understand_interruption` |
 | Belleğin tamamını silmek (R4, her zaman onaylı) | `forget_all_memory` aracı → `core/brain_exec.forget_all_memory_tool` → `memory/retention.forget_everything` |

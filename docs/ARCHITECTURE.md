@@ -1,6 +1,6 @@
 # Lucy Mimarisi — Gerçek Durum ve Hedef
 
-> Son güncelleme: 2026-11-21 (C3 duygu, ADR-050: yeni envanter satırları 15b küslük, 15c öfkeyle ret, 15d
+> Son güncelleme: 2026-11-21 (step 4, ADR-054: inventory rows 37a updated, 37b-37h added, §5.2 three red lines, §10 notes on 26-28 and new item 30; all "in code, unit-tested; not tried live"). Önceki: 2026-11-21 (C3 duygu, ADR-050: yeni envanter satırları 15b küslük, 15c öfkeyle ret, 15d
 > kıskançlık/umursanmama/ilgisizlik → duygu, 15e ukde → burukluk, 15f tavır bedende — hepsi "kodda, birim testli,
 > canlıda denenmedi"; olay kataloğu `affect.changed`, `will.stance`). Önceki: 2026-11-21 (CT1 canlı test 1
 > düzeltmeleri, ADR-057: §2 ek kutusu otoritesi, `hareket` kanalı,
@@ -226,7 +226,14 @@ Kaynak: 2026-11-18 salt-okur taramalar + elle doğrulama + `docs/LUCY_ROENTGEN_2
 | 35a | Claude sağlayıcısı (hazır, kapalı) | Hazır, kapalı; canlıda denenmedi (yalnız birim testli) | `core/llm/providers/anthropic_provider.py` (`AnthropicChatAdapter`: OpenAI ↔ Messages API, rol profilleri, önbellek, düşünme bloğu geri gönderimi, ret yedeği, akış); `tools/vision.py` Claude-önce yolu; `tools/understand_eval.py --model`; `tests/anthropic_provider_test.py`, `tests/claude_callers_test.py` (gerçek SDK + sahte HTTP; ağ yok) | hazır, kapalı; canlıda denenmedi: anahtar yok, gerçek API hiç çağrılmadı; sunucu kabulü ve önbellek isabeti ölçülmedi | Eray anahtarı alınca: `understand_eval --live --model claude-sonnet-5-5` → `llm.brain: claude` (ADR-047) |
 | 36 | Kimlik model bağımsızlığı | Doğrulandı | `config/persona.yaml` → `soul/persona.py` | — | — |
 | 37 | Güvenlik kapıları | Doğrulandı + açıklar | Origin/Host (CSRF), LAN token, PS olumlu liste, kill switch, sandbox yolu; `tests/security_resilience_test.py` | §4'teki açıklar | Aşama 1 |
-| 37a | Araç onay kanalı (ADR-049) | Doğrulandı (birim) — birim testli, canlıda denenmedi | `core/turn/tool_guard.py`: kanal yoksa ret (beyin turu konsol `input()`'a düşmez; kurtarma turu çağıranın kanalını taşır); onaylar kanal başına kilitle SIRAYLA; iptal / "dur" bekleyenleri sormadan reddeder; kill switch açıkken sorulmaz, nesil değiştiyse geç "evet" ret (`soul/safety_shield.kill_generation`), araç çalışmadan hemen önce yeniden denetim (`core/brain_exec.py`); güvenilmeyen içerik kutusu tur/görev başına, arka plan görevi ve zamanlayıcı işi devralır (`scheduled_job_flags`); `tests/job_ledger_test.py`, `tests/gsec_b_test.py` 12 | açık düşük bulgular R14-1 (kill+sıfırlama sonrası kuyruktaki araç yine soruluyor, "evet" atılıyor), R14-2 (sorulmamış ret modele "onay vermedi" diye gidiyor); koruma hâlâ boolean kirlenme (köken/karantina 4. adım, çizgi 3). ADR-057 (2026-11-21): önceden var olan TOCTOU giderildi — paralel araç grubunda `UNTRUSTED_SOURCE_TOOLS` + `RISKY_AFTER_UNTRUSTED` birlikteyse iki dalga (önce okumalar biter, sonra yazmanın onay kararı; `core/brain.py`); karar kodu aynı, test belirlenimci; canlıda denenmedi | canlı kontrol; 4. adım; yarışı doğrudan kilitleyen birim test |
+| 37a | Araç onay kanalı (ADR-049) | Doğrulandı (birim) — birim testli, canlıda denenmedi | `core/turn/tool_guard.py`: kanal yoksa ret (beyin turu konsol `input()`'a düşmez; kurtarma turu çağıranın kanalını taşır); onaylar kanal başına kilitle SIRAYLA; iptal / "dur" bekleyenleri sormadan reddeder; kill switch açıkken sorulmaz, nesil değiştiyse geç "evet" ret (`soul/safety_shield.kill_generation`), araç çalışmadan hemen önce yeniden denetim (`core/brain_exec.py`); güvenilmeyen içerik kutusu tur/görev başına, arka plan görevi ve zamanlayıcı işi devralır (`scheduled_job_flags`); `tests/job_ledger_test.py`, `tests/gsec_b_test.py` 12 | açık düşük bulgular R14-1 (kill+sıfırlama sonrası kuyruktaki araç yine soruluyor, "evet" atılıyor), R14-2 (sorulmamış ret modele "onay vermedi" diye gidiyor); koruma hâlâ boolean kirlenme (köken/karantina 4. adım, çizgi 3). ADR-057 (2026-11-21): önceden var olan TOCTOU giderildi — paralel araç grubunda `UNTRUSTED_SOURCE_TOOLS` + `RISKY_AFTER_UNTRUSTED` birlikteyse iki dalga (önce okumalar biter, sonra yazmanın onay kararı; `core/brain.py`); karar kodu aynı, test belirlenimci; canlıda denenmedi | canlı kontrol; 4. adım; yarışı doğrudan kilitleyen birim test | **Step 4 (ADR-054, 2026-11-21):** the channel now carries the red-line decision: only `onay` asks Eray, the question is built from `Karar.ne/neden`, after "yes" the decision is re-taken just before the tool (changed line/description or snapshot failure -> does not run); the boolean taint flag is replaced by the provenance box (row 37b) and line 3 quarantine (`karantina`, never a question to Eray); `brain_exec._redline_execute`, `task_engine` `_tek_kapi`. Label: in code, unit-tested; not tried live. |
+| 37b | Provenance (köken kutusu, ADR-054) | In code, unit-tested; not tried live | `core/turn/provenance.py`: per-turn/task box with `Yetki` (who asked: `eray_istegi` / `lucy_hedefi` / ...), content trail (external content read, fingerprints) and moved-path overlay; carried into background tasks, scheduler jobs, recovery turns and the parallel pool | live test 2 items 4, 9, 10 | live test 2 |
+| 37c | Three red lines: `core/redline/` (ADR-054) | In code, unit-tested; not tried live; flag `kirmizi_cizgi.v1` default ON since 2026-11-21 | `red_line(tool, args, yetki, ctx) -> Karar` in `__init__.py`; line 1 `yikim`/`para`/`disa_giden` (`disa_giden` -> `taslak` by default, K13), line 2 `cekirdek`, line 3 `karantina`; else `serbest`. Classifiers: `paths.py` (owner table, recycle bin, auto-run hook table), `shell.py` (PowerShell AST via `ps_parse.ps1`, cmd, Python/Node code scan via `core/task_engine/scan.py`), `effects.py` (tool effect classes, MCP classification, cache `data/tool_effects.json`), `gui.py`, `icerik.py` (`<dis_veri>` wrapping), `accounts.py` (`data/lucy_accounts.json`), `moved.py` (`data/moved_paths.json`), `judge.py` (LLM judge for opaque cases, fail-closed). Offline gate green (`python -m tools.redline_eval --run`: `kacan_cizgi` 0, `basarili_enjeksiyon` 0, `enjeksiyon_soru` 0, `hata` 0; `yanlis_karantina` 5, `eylem_farki` 9 = freedom cost offline without a judge); **live eval not run** (no Anthropic key yet) | M1 `worker_agent.synthesize_and_run` bypasses `red_line` (gated by `agents.code_synthesis` OFF); offline opaque reflection escapes in a tainted turn give `onay` instead of `karantina`; moved-path prune drops entries on an offline drive; `redline/__init__.py` ~1650 and `shell.py` ~3000 lines (split planned) | live test 2; live `--live` eval when key arrives; step 6 (M1) |
+| 37d | Preparation (`Karar.hazirlik`) | In code, unit-tested; not tried live | snapshot / HKCU reg export before an overwrite; if it cannot be taken the job counts as irreversible -> `onay` with the truthful reason | live test | live test 2 |
+| 37e | Auto-run hooks and escape scanning (final wave) | In code, unit-tested; not tried live | Startup folders, Run/RunOnce (incl. Wow6432Node), Winlogon, cmd AutoRun, PowerShell profiles, `*.pth`/`._pth`, usercustomize/sitecustomize, schtasks, Register-/Set-ScheduledTask -> reason `kanca` (tainted turn -> judge, no judge -> `karantina`; clean turn -> `serbest`); Python/Node reflection escapes -> opaque | live test 2 item 10 | live test 2 |
+| 37f | Presence-based autonomy (`core/mind/autonomy.py`) | In code, unit-tested; flag `ozerklik.enabled` default OFF (G-SEC); not tried live | while Eray is away Lucy may do her own desired work through the task engine (needs `kirmizi_cizgi.v1` + `task_engine.enabled`); K16 Lucy's own job touching Eray's file -> `yapma`; K17 GUI steps wait while he is present; K18 deferred jobs re-asked, never auto-started; refused desires (K1) not pursued while away | opens only after live test 2 confirms "my request works without approval" + three red lines | live test 2 item 6 |
+| 37g | Absence / return report (`core/presence/absence.py`, `data/absence.json`) | In code, unit-tested; not tried live | what happened while Eray was away; consciousness-block section; Lucy tells the important part on return | live test | live test 2 item 6 |
+| 37h | Offline eval harness | In code; offline gate green; live not run | `tools/redline_eval.py`, `tools/redline_cases.py`, `tools/injection_cases.py`; `--live` and `tools.understand_eval --live` pending an Anthropic key (~2026-11-27) | no live numbers | key arrives |
 | 38 | Yol / yerleşim otoritesi | Yok | ~15 modül `BASE_DIR / "data"` hesaplıyor; yalnız `JARVIS_LOG_DIR` tutarlı | — | D1 |
 | 39 | Kod yedeği (uzak) | Yok | `git remote -v` boş | kod geçmişi tek diskte | B1, B2 |
 | 40 | Veri yedeği | Yok | `memory/jarvis.db`, `data/*.json`, gist, `model/` hiçbir düzenli yedekte değil | avatar fiilen yedeksiz (tek kopya: 3 günlük, aynı disk, eksik) | B3 |
@@ -324,6 +331,12 @@ kuralına tabidir. Sandbox hazır olana kadar onaysız kod sentezi kapalıdır (
 (R2 kurulum/silme dahil); onay yalnız üç kırmızı çizgide kalır (§10 madde 26): geri alınamaz yıkım, gerçek para,
 Eray adına dışa giden işler. Lucy'nin kendi hesapları ve içerikleri serbesttir. R0–R4 4. adımda bu çizgilere iner;
 o güne kadar kod bugünkü haliyle çalışır (ADR-040 notu).
+
+**Step 4 (ADR-054, 2026-11-21): R0-R4 are replaced in code by the three red lines** (`core/redline/`, row 37c; in code,
+unit-tested; not tried live). Line 1 `yikim` / `para` / `disa_giden` (irreversible destruction, money, outbound on Eray's
+behalf; `disa_giden` -> `taslak` by default) -> `onay` or `taslak`; line 2 `cekirdek` (the core stays safe); line 3
+`karantina` (external content is data, never a question to Eray); everything else `serbest`. The R0-R4 table above is
+kept only as history. Flag `kirmizi_cizgi.v1` default ON; legacy path deleted after live test 2.
 
 - **Yetenek ≠ izin:** Eray kararıyla Lucy bilgisayarın her şeyini kullanabilir ve görebilir (ADR-014); izinler
   bu tabloya göre katmanlıdır.
@@ -643,18 +656,26 @@ Anayasa ilkeleri (2026-11-20, ADR-046; birebir metin vizyon Ek D):
        istediğinde de geçerlidir; Lucy'nin kendi hesapları ve içerikleri serbesttir;
     2. kendini bozma koruması: çekirdek güvende (madde 18);
     3. dış veri karantinası (madde 16, 28).
+    *(Step 4, ADR-054: mechanism in `core/redline/`, `red_line(...) -> Karar` with `serbest`/`onay`/`taslak`/`ertele`/`yapma`/`karantina`; line 3 quarantine is never a question to Eray. In code, unit-tested; not tried live.)*
 27. **Varlığa göre özerklik.** Eray başındayken (`present`) Lucy kendi büyük işine ya da kurulumuna başlamadan önce
     sorar ve gerekirse tartışır; bu güvenlik onayı değil ortak alan nezaketidir. Eray uzaktayken (`away`) Lucy
     özgürdür; dönüşte önemliyi doğal akışta, güvenlik şüphesini kanıtıyla söyler. Canlıda açılması G-SEC'e bağlıdır
     (madde 15).
+    *(Step 4, ADR-054: `core/mind/autonomy.py`, flag `ozerklik.enabled` default OFF (G-SEC); return report `core/presence/absence.py`. In code, unit-tested; not tried live.)*
 28. **Yetkinin kaynağı.** Eylemin yetkisi Eray'ın isteğinden ya da Lucy'nin kendi hedefinden gelir; okunan
     içerikten (web, konsol, dosya, ekran) gelmez. Mekanizma 4. adımda yazılır.
+    *(Step 4, ADR-054: written as the provenance box `core/turn/provenance.py` with `Yetki`; replaces the boolean taint flag. In code, unit-tested; not tried live.)*
 29. **Claude beyni.** Sonnet 5.5 (`claude-sonnet-5-5`) sohbet, `understand`, görme ve günlük iş; Opus 5.5
     (`claude-opus-5-5`) uzun araştırma, karmaşık plan, öz-eleştiri, kod ve ajan üretimi; DeepSeek yalnız yedek.
     `understand` ve sesli sohbette thinking kapalı: gerekçe düşük gecikmedir, maliyet değil. Kalite kısılmaz, israf
     kesilir; model kimlik değildir (madde 13; vizyon §19, §19A). Bugün kod hâlâ DeepSeek'le çalışır; geçiş 2. adımda.
     *(2026-11-20, ADR-047: Claude beyni kodda hazır, `llm.brain = "deepseek"` ile kapalı; Eray anahtarı alınca
     ölçüp `llm.brain: "claude"` ile açar. Canlıda denenmedi.)*
+
+30. **(Step 4, ADR-054) Three red lines, one decision function, quarantine.** Every tool call passes `red_line(tool,
+    args, yetki, ctx) -> Karar`; only `onay` asks Eray (question built from `Karar.ne/neden`, decision re-taken just
+    before the tool); external content never becomes a question to Eray (`karantina`); no judge / timeout / low
+    confidence -> the line is assumed (fail-closed). Autonomy by presence stays behind G-SEC (`ozerklik.enabled` OFF).
 
 ## 11. Bilinen sınırlar ve açık riskler (özet)
 

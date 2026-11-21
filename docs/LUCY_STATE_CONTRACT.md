@@ -464,3 +464,24 @@ isteme girmez (`soul/persona.identity`).
   bağlanmaz. *(ADR-050 ile, 2026-11-21: ukde artık burukluk bırakır — `_to_grudge` kuyruğa koyar, `_flush_feelings`
   kilit dışında `AffectEvent("ukde")` → `mood.note_ukde` (`ukde_izi`, §6.1). Tavır `active_stance(now)` ile salt okunur; seçilen tavır
   `will.stance` olayıyla yayınlanır (§6.1a). Mood kilidi altında `will` çağrılmaz.)*
+
+## 10. Step 4 authorities — provenance, moved paths, tool effects, Lucy accounts, absence (2026-11-21; ADR-054; in code, unit-tested; not tried live)
+
+All writes go through the owning module's functions; no other module touches the files. Persistence pattern for every
+file below (rapport/will pattern): module lock (`RLock`), atomic write (tmp + `os.replace`), a corrupt file is backed up
+to a `.bak` before anything overwrites it (no backup -> no overwrite), a transient read error never makes the process
+read-only (the next call retries; entries added meanwhile wait in memory). Test paths come from an env variable resolved
+at call time.
+
+| State | Single authority | Writer | Reader | Persistence |
+|---|---|---|---|---|
+| Provenance box (who asked: `Yetki`; content trail with fingerprints; moved-path overlay; `Box.memo` scope) | `core/turn/provenance.py` (`Box`) | turn start (`begin_turn`), `note_content` / `understood` / `extend` / `note_moved` from the tool runner (`core/brain_exec.py`, `core/task_engine/step_runner.py`); inherited via `handoff`/`restore`/`task_scope` by background tasks, scheduler jobs, recovery turns, parallel pool | `core/redline.red_line` (decision), `core/turn/tool_guard.py` | in memory per turn/task; task-engine missions persist the handoff dict with the mission; never shared across turns |
+| Moved-path record (path -> owner, e.g. `eray`) | `core/redline/moved.py` | `provenance.note_moved` only after the tool was dispatched and succeeded; pruned when the path no longer exists (no counters/age limits) | `core/redline/paths.py` via the provenance overlay | `data/moved_paths.json` (env `JARVIS_MOVED_PATHS_FILE`); lock, atomic write, `.bak` on corrupt read |
+| Tool-effect cache (tool name + summary -> effect class) | `core/redline/effects.py` | `classify_unknown` (MCP tools; name-only classes are never cached) | `effects.of`, `red_line` | `data/tool_effects.json` (env `JARVIS_TOOL_EFFECTS_FILE`); same pattern |
+| Lucy's own accounts (platform, account, domains, processes) | `core/redline/accounts.py` | `accounts.add` | `accounts.matches` from `core/redline/__init__.py` (outbound on her own account is free) | `data/lucy_accounts.json` (env `JARVIS_LUCY_ACCOUNTS_FILE`); same pattern |
+| Absence log (what happened while Eray was away; told / not told) | `core/presence/absence.py` | `absence.record` from `core/mind/autonomy.py`, `core/turn/tool_guard.py` (deferred approval), `mind/bg_events.py`; `mark_told` after Lucy reports | consciousness block (return-report section), return report on `presence.changed` returned | `data/absence.json` (env `JARVIS_ABSENCE_FILE`); same pattern, backup `absence.<time>.bak.json`; the one model call uses the `understand` role (`agents.donus`) |
+
+- Decision authority: `red_line` returns a `Karar`; it never writes state itself. `onay` is the only outcome that asks
+  Eray; after "yes" the decision is re-taken just before the tool runs (`core/brain_exec._redline_execute`, task engine
+  `_tek_kapi`). Flags: `kirmizi_cizgi.v1` (default ON), `kirmizi_cizgi.disa_giden` = `taslak`, `ozerklik.enabled`
+  (default OFF, G-SEC).

@@ -31,6 +31,7 @@ TMP = Path(tempfile.mkdtemp(prefix="job_ledger_"))
 os.environ.setdefault("JARVIS_LOG_DIR", str(TMP))
 os.environ["JARVIS_COMMITMENTS_FILE"] = str(TMP / "commitments.json")
 os.environ.setdefault("JARVIS_RAPPORT_FILE", str(TMP / "rapport.json"))
+os.environ.setdefault("JARVIS_MOVED_PATHS_FILE", str(TMP / "moved_paths.json"))   # standalone runs never touch data/
 os.environ.setdefault("JARVIS_LUCY_STATE_FILE", str(TMP / "lucy_state.json"))
 
 import config.settings  # noqa: E402,F401 — .env'i override=True ile yükler; anahtarlar SONRA temizlenir

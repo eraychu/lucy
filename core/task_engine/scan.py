@@ -116,18 +116,21 @@ _PY_PATH_CALLS: dict[str, tuple[str, tuple[int, ...], dict]] = {
     "os.remove": ("yikici", (0,), {}), "os.unlink": ("yikici", (0,), {}), "os.rmdir": ("yikici", (0,), {}),
     "os.removedirs": ("yikici", (0,), {}),
     "os.truncate": ("yazma", (0,), {"ustune_yazma": True}),
-    "shutil.move": ("yazma", (0, 1), {"ustune_yazma": True, "ustune_hedef": 1}),
+    # final fix 1 K1: taşıma / yeniden adlandırma `tasima` (kaynak = 0. argüman): yeni yol kaynağın sahipliğini devralır
+    "shutil.move": ("yazma", (0, 1), {"ustune_yazma": True, "ustune_hedef": 1, "tasima": True}),
     "shutil.copy": ("yazma", (1,), {"ustune_yazma": True}),
     "shutil.copy2": ("yazma", (1,), {"ustune_yazma": True}), "shutil.copyfile": ("yazma", (1,), {"ustune_yazma": True}),
-    "shutil.copytree": ("yazma", (1,), {}), "os.rename": ("yazma", (0, 1), {}), "os.renames": ("yazma", (0, 1), {}),
-    "os.replace": ("yazma", (0, 1), {"ustune_yazma": True, "ustune_hedef": 1}), "os.makedirs": ("yazma", (0,), {}),
+    "shutil.copytree": ("yazma", (1,), {}), "os.rename": ("yazma", (0, 1), {"tasima": True}),
+    "os.renames": ("yazma", (0, 1), {"tasima": True}),
+    "os.replace": ("yazma", (0, 1), {"ustune_yazma": True, "ustune_hedef": 1, "tasima": True}), "os.makedirs": ("yazma", (0,), {}),
     "os.mkdir": ("yazma", (0,), {}), "os.chmod": ("yazma", (0,), {}),
     "send2trash.send2trash": ("yazma", (0,), {"cop": True}),
 }
 _PY_PATH_METHODS: dict[str, tuple[str, dict]] = {   # pathlib.Path yöntemleri (alıcı = yol)
     "unlink": ("yikici", {}), "rmdir": ("yikici", {}),
     "write_text": ("yazma", {"ustune_yazma": True}), "write_bytes": ("yazma", {"ustune_yazma": True}),
-    "touch": ("yazma", {}), "mkdir": ("yazma", {}), "rename": ("yazma", {}), "replace": ("yazma", {"ustune_yazma": True}),
+    "touch": ("yazma", {}), "mkdir": ("yazma", {}), "rename": ("yazma", {"tasima": True}),
+    "replace": ("yazma", {"ustune_yazma": True, "ustune_hedef": 1, "tasima": True}),
     "chmod": ("yazma", {}),
     # Görev 9 düzeltme 1: bağlantı oluşturma (bağın yolu hedefin sahipliğini devralır — kırmızı çizgi `baglanti_hedefleri`)
     "symlink_to": ("yazma", {"baglanti": True}), "hardlink_to": ("yazma", {"baglanti": True}),
@@ -170,7 +173,15 @@ _PY_DYNAMIC_BUILTINS = {"eval", "exec", "compile", "getattr", "setattr", "delatt
 _PY_REFLECT_ESCAPES = frozenset({
     "__dict__", "__getattribute__", "__getattr__", "__setattr__", "__delattr__", "__globals__", "__builtins__",
     "__subclasses__", "__bases__", "__base__", "__mro__", "__code__", "__closure__", "__func__", "__self__",
-    "__loader__", "__spec__", "__import__", "__reduce__", "__reduce_ex__", "__init_subclass__"})
+    "__loader__", "__spec__", "__import__", "__reduce__", "__reduce_ex__", "__init_subclass__",
+    # final fix 1 K2: frame / traceback reflection (a frame's globals reach `os` without naming it)
+    "_getframe", "_current_frames", "f_globals", "f_locals", "f_builtins", "f_back", "gi_frame", "cr_frame",
+    "ag_frame", "tb_frame", "__traceback__"})
+# final fix 1 K2: module-table / object-graph reflection (`sys.modules['os'].system(...)`, gc referrers). Referencing
+# the `sys` / `gc` module object itself other than as an attribute base (`s = sys; s.modules`) is opaque as well.
+_PY_REFLECT_QUAL = frozenset({"sys.modules", "sys._getframe", "sys._current_frames", "gc.get_objects",
+                              "gc.get_referrers", "gc.get_referents"})
+_PY_REFLECT_MODULES = frozenset({"sys", "gc"})
 _PY_CHDIR = {"os.chdir", "os.fchdir", "contextlib.chdir"}
 _PY_NET_MODULES = {"socket", "requests", "urllib", "http", "ftplib", "smtplib", "paramiko", "aiohttp", "httpx",
                    "telnetlib", "poplib", "imaplib", "xmlrpc", "websocket", "websockets"}
@@ -200,15 +211,19 @@ _JS_FS_METHODS: dict[str, tuple[str, dict]] = {
     "writeFileSync": ("yazma", {"ustune_yazma": True}), "writeFile": ("yazma", {"ustune_yazma": True}),
     "appendFileSync": ("yazma", {}), "appendFile": ("yazma", {}), "truncateSync": ("yazma", {"ustune_yazma": True}),
     "truncate": ("yazma", {"ustune_yazma": True}), "mkdirSync": ("yazma", {}), "mkdir": ("yazma", {}),
-    "renameSync": ("yazma", {}), "rename": ("yazma", {}), "copyFileSync": ("yazma", {"ustune_yazma": True, "arg": 1}),
+    "renameSync": ("yazma", {"tasima": True}), "rename": ("yazma", {"tasima": True}),   # final fix 1 K1
+    "copyFileSync": ("yazma", {"ustune_yazma": True, "arg": 1}),
     "copyFile": ("yazma", {"ustune_yazma": True, "arg": 1}), "cpSync": ("yazma", {"ustune_yazma": True, "arg": 1}),
     "cp": ("yazma", {"ustune_yazma": True, "arg": 1}),
 }
 _JS_FS_IMPORT = re.compile(r"""(?:const|let|var)\s+(\{[^}]*\}|\w+)\s*=\s*require\(\s*['"](?:node:)?fs(?:/promises)?['"]\s*\)"""
                            r"""|import\s+(?:\*\s+as\s+(\w+)|(\w+)|(\{[^}]*\}))\s+from\s+['"](?:node:)?fs(?:/promises)?['"]""")
 _JS_STR = r"""(['"`])((?:\\.|(?!\1).)*)\1"""
-_JS_OPAQUE = re.compile(r"\bchild_process\b|\beval\s*\(|\bnew\s+Function\s*\(|\bexecSync\s*\(|\bspawnSync\s*\(|"
-                        r"\bexecFile\w*\s*\(|\bprocess\.binding\s*\(")
+_JS_OPAQUE = re.compile(r"\bchild_process\b|\beval\s*\(|\bexecSync\s*\(|\bspawnSync\s*\(|"
+                        r"\bexecFile\w*\s*\(|\bprocess\.binding\s*\("
+                        # final fix 1 K3: the Function constructor with or without `new` (`Function('return this')()`)
+                        # and Reflect (`Reflect.get(globalThis, 'pro'+'cess')`) reach any global without naming it
+                        r"|\b(?:Async|AsyncGenerator|Generator)?Function\s*\(|\bReflect\s*\.")
 # Node: tanınan çekirdek modüller (dünyaya dokunan yolları yukarıdaki fs tablosunda / ağ ve alt süreç ayrıca). Bunun
 # dışındaki her require/import (fs-extra, rimraf, del …) ne yaptığı bilinmeyen koddur → opak.
 _JS_KNOWN_MODULES = {"fs", "fs/promises", "path", "os", "util", "url", "events", "stream", "buffer", "crypto", "assert",
@@ -222,8 +237,17 @@ _JS_REQUIRE_LITERAL = re.compile(r"""require\s*\(\s*(['"])[^'"`]*\1\s*\)""")
 _JS_LOADER_ACCESS = re.compile(r"\bprocess\s*\.\s*(?:mainModule|binding|dlopen|_linkedBinding)\b|\bmodule\s*\.\s*"
                                r"(?:require|constructor)\b|\bcreateRequire\b"
                                # final wave item 13: computed global access (globalThis['req'+'uire']) and the
-                               # Function-constructor escape (`(()=>{}).constructor("code")()`)
-                               r"|(?<![\w$.])(?:globalThis|global)\s*\[|\.\s*constructor\s*\(")
+                               # Function-constructor escape (`(()=>{}).constructor("code")()`). Final fix 1 M-d:
+                               # only real escapes — `.constructor.constructor`, computed `['constructor']`, a call
+                               # with a string argument, a call with arguments on anything but `this`, and the
+                               # constructor value leaking into a variable/argument. `this.constructor()`,
+                               # `new this.constructor(a)`, `obj.constructor.name`, `x.constructor === F` stay clear.
+                               r"|(?<![\w$.])(?:globalThis|global)\s*\["
+                               r"|\.\s*constructor\s*\.\s*constructor\b"
+                               r"|\[\s*(['\"`])constructor\1\s*\]"
+                               r"|\.\s*constructor\s*\(\s*['\"`]"
+                               r"|(?<!\bthis)\.\s*constructor\s*\(\s*[^)\s]"
+                               r"|\.\s*constructor\s*(?=[;,)\]}]|$)", re.M)
 _JS_CHDIR = re.compile(r"\bprocess\s*\.\s*chdir\s*\(")
 _JS_NET = re.compile(r"\bfetch\s*\(|XMLHttpRequest|WebSocket\s*\(|\brequire\(\s*['\"](?:node:)?(?:https?|net|dgram|tls)['\"]")
 
@@ -738,9 +762,15 @@ def _analyze_python(text: str, env, home, cwd, yerel: YerelModuller | None = Non
     # e = eval) ve yansıma kaçışı dunder'ları (`_PY_REFLECT_ESCAPES` kara listesi: __dict__, __getattribute__,
     # __builtins__, __subclasses__ …) → hangi işlevin çalışacağı yapısal görünmez → opak. Listede olmayan dunder
     # (`__class__.__name__`, `__slots__`, `super().__eq__`, `__file__`) sıradan koddur.
+    attr_bases = {id(n.value) for n in ast.walk(tree) if isinstance(n, ast.Attribute)}
     for node in ast.walk(tree):
         name = None
-        if isinstance(node, ast.Name):
+        if isinstance(node, (ast.Name, ast.Attribute)) and r.qual(node) in _PY_REFLECT_QUAL:
+            name = r.qual(node)
+        elif isinstance(node, ast.Name) and r.qual(node) in _PY_REFLECT_MODULES and r.qual(node) in r.modules \
+                and id(node) not in attr_bases:
+            name = r.qual(node)         # modül nesnesine takma ad (s = sys) → tablosu dolaylı erişilebilir
+        elif isinstance(node, ast.Name):
             if node.id in _PY_DYNAMIC_BUILTINS or node.id in _PY_REFLECT_ESCAPES:
                 name = node.id
         elif isinstance(node, ast.Attribute):
@@ -789,6 +819,8 @@ def _analyze_python(text: str, env, home, cwd, yerel: YerelModuller | None = Non
             dirs_ok = kw.get("dirs_exist_ok")
             if q == "shutil.copytree" and isinstance(dirs_ok, ast.Constant) and dirs_ok.value:
                 oz["ustune_yazma"] = True
+            if oz.get("tasima"):
+                oz["aktarim_kaynaklari"] = [ys[0]]
             res.cagrilar.append(CodeCall(q, sinif, ys, oz, line))
             continue
         if q in ("open", "io.open", "builtins.open", "codecs.open"):
@@ -853,8 +885,9 @@ def _analyze_python(text: str, env, home, cwd, yerel: YerelModuller | None = Non
                     oz = dict(oz)
                     y = r.norm(r.path(recv))
                     ys = [y]
-                    if attr in ("rename", "replace") and node.args:
-                        ys.append(r.norm(r.path(node.args[0])))
+                    if attr in ("rename", "replace"):
+                        ys.append(r.norm(r.path(node.args[0])) if node.args else None)
+                        oz["aktarim_kaynaklari"] = [y]
                     if oz.pop("baglanti", False):
                         oz["baglanti_hedefleri"] = [r.norm(r.path(node.args[0])) if node.args else None]
                     res.cagrilar.append(CodeCall(f"pathlib.Path.{attr}", sinif, ys, oz, line))
@@ -951,6 +984,10 @@ def _analyze_js(text: str, env, home, cwd, yerel: YerelModuller | None = None, d
             second = re.match(r"\s*" + _JS_STR + r"\s*,\s*" + _JS_STR, rest)
             val = second.group(4) if second and "${" not in second.group(4) else None
             ys.append(_norm_path(val, env, home, cwd) if val else None)
+        if oz.get("tasima"):
+            if len(ys) < 2:
+                ys.append(None)          # yeni ad çözülemedi
+            oz["aktarim_kaynaklari"] = [ys[0]]
         res.cagrilar.append(CodeCall(f"fs.{method}", sinif, ys, oz, text.count("\n", 0, end) + 1))
     # Güvenlik ağı: tablodaki bir fs yöntem adı yapısal yakalanmadan geçiyorsa (takma ad, dolaylı çağrı) → opak.
     total = sum(1 for m in re.finditer(r"(?<![\w$])(" + "|".join(_JS_FS_METHODS) + r")\s*\(", text))

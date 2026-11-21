@@ -431,6 +431,19 @@ def _source_keys(raws, scope: _Scope, literal: bool = False) -> list:
     return [_target(r, scope, literal)[1] for r in raws]
 
 
+def _rename_dest(src, new):
+    """Yeniden adlandırmanın yeni yolu: mutlak ad olduğu gibi, yalın ad kaynağın klasöründe (Rename-Item `-NewName`,
+    cmd `ren`, VB `RenameFile`). Çözülemeyen kaynak / ad → None."""
+    if not src or not isinstance(new, str):
+        return None
+    n = new.strip().strip('"').replace("/", "\\")
+    if not n or "$" in n or "%" in n:
+        return None
+    if ntpath.isabs(n) or re.match(r"^[A-Za-z]:", n):
+        return n
+    return ntpath.normpath(ntpath.join(ntpath.dirname(str(src).rstrip("\\")), n))
+
+
 def _source_joker(raws, scope: _Scope, literal: bool = False) -> bool:
     """Kaynaklardan biri joker mi (ör. Belgeler altında `*.docx`): anahtar üst klasördür, taşınan öğelerin adları
     bilinmez → red_line hedef klasörün tamamını örter."""
@@ -1304,10 +1317,22 @@ class _PsAnalyzer:
         self._add(out, effs)
 
     def _h_rename_item(self, out, c, params):
+        """Rename-Item = taşıma (final fix 1 K1): kaynak `tasima_kaynagi`, yeni ad `tasima` + `aktarim_kaynaklari`
+        (Move-Item ile aynı biçim) → red_line yeni ada kaynağın sahipliğini taşır (`Karar.tasinan`). `-NewName`
+        kaynağın klasörüne göre çözülür; üzerine yazmaz (hedef varsa Rename-Item hata verir)."""
         raws, literal = self._targets(out, c, params)
         if raws == []:
             raws = None
-        self._add(out, _path_effects("yazma", out.cozulmus, raws, self.scope, literal))
+        effs = _path_effects("yazma", out.cozulmus, raws, self.scope, literal, ozellik={"tasima_kaynagi": True})
+        srcs = _source_keys(raws, self.scope, literal)
+        joker = _source_joker(raws, self.scope, literal)
+        new, _ = self._param(params, "NewName")
+        if isinstance(new, list):
+            new = new[0] if len(new) == 1 else None
+        dest = _rename_dest(srcs[0], new) if len(srcs) == 1 and not joker else None
+        oz = {"tasima_hedefi": True, "tasima": True, "aktarim_kaynaklari": srcs, "aktarim_joker": joker}
+        effs += _path_effects("yazma", out.cozulmus, [dest] if dest else None, self.scope, True, ozellik=oz)
+        self._add(out, effs)
 
     def _h_set_itemproperty(self, out, c, params):
         raws, literal = self._targets(out, c, params)
@@ -1835,7 +1860,12 @@ def _static_effects(t: str, m: str, a: list, call: dict, scope: _Scope, label: s
             ow = any(str(x).lower() == "true" for x in a[2:])
             return [_eff("yazma", label, [_p(scope, arg(1))], "yol", ozellik={
                 "ustune_olasi": ow, "aktarim_kaynaklari": [_p(scope, arg(0))], "tasima": m.startswith("move")})]
-        if m in ("renamefile", "renamedirectory", "createdirectory", "writealltext", "writeallbytes"):
+        if m in ("renamefile", "renamedirectory"):
+            src = _p(scope, arg(0))          # final fix 1 K1: yeniden adlandırma = taşıma (yeni ad kaynağın klasöründe)
+            yeni = _rename_dest(src, arg(1)) if has_arg(1) else None
+            return [_eff("yazma", label, [src, yeni and _p(scope, yeni)], "yol",
+                         ozellik={"aktarim_kaynaklari": [src], "tasima": True})]
+        if m in ("createdirectory", "writealltext", "writeallbytes"):
             return [_eff("yazma", label, [_p(scope, arg(0))], "yol", ozellik={"ustune_olasi": m.startswith("write")})]
         if m.startswith(("fileexists", "directoryexists", "get", "read", "combinepath")):
             return [_eff("okuma", label)]
@@ -2143,9 +2173,16 @@ class _CmdAnalyzer:
             self._joker = False
             if rol == "hedefler":
                 hs = [self._path(a) for a in plain] if plain else []
-                if low in ("ren", "rename") and len(plain) >= 1:
-                    hs = [self._path(plain[0])]
                 oz_l: dict = {}
+                if low in ("ren", "rename") and len(plain) >= 1:
+                    # final fix 1 K1: ren = taşıma (Move-Item biçimi) → yeni ad kaynağın sahipliğini devralır
+                    hs = [self._path(plain[0])]
+                    oz_l = {"tasima_kaynagi": True}
+                    joker_r = any(ch in plain[0] for ch in "*?")
+                    yeni = _rename_dest(hs[0], plain[1]) if len(plain) >= 2 and hs[0] and not joker_r else None
+                    effs.append(_eff("yazma", f"cmd {low}", [yeni and self._path(yeni)], "yol", ozellik={
+                        "tasima_hedefi": True, "tasima": True, "aktarim_kaynaklari": [hs[0]],
+                        "aktarim_joker": joker_r}))
                 if low in ("mklink",):
                     hs = [self._path(plain[0])] if plain else [None]
                     tur_l = "sabit" if "/h" in flags else "junction" if "/j" in flags else "sembolik"
@@ -2351,6 +2388,8 @@ def _kod_etkileri(facts: ShellFacts, scope: _Scope, lang: str, res, code: str, k
             oz = dict(call.ozellik)
             if oz.pop("ustune_yazma", False):
                 oz["ustune_olasi"] = True
+            if oz.get("tasima"):         # final fix 1 K1: kodda taşıma/yeniden adlandırma (kaynak sahipliği devredilir)
+                oz["aktarim_kaynaklari"] = [_canon_out(k, scope) for k in (oz.get("aktarim_kaynaklari") or [None])]
             hs = list(call.yollar) or [None]
             facts.etkiler.append(_eff(call.sinif, label, [_canon_out(h, scope) for h in hs], "yol",
                                       ozyinelemeli=bool(oz.pop("ozyinelemeli", False)), ozellik=oz))
@@ -2904,8 +2943,8 @@ def _h_powershell(facts, scope, label, argv, cmd):
 
 _PY_SKIP_WITH_ARG = {"--check-hash-based-pycs"}
 # Yorumlayıcı bayrakları (final wave item 14): `-X` değerleri bir ALLOWLIST'tir (yorumlayıcının kendi bilinen
-# seçenekleri; ör. `pycache_prefix=` başka bir klasöre bayt kodu yönlendirir → opak). `-W` değeri bir modül/sınıf
-# adlandırıyorsa (`eylem:ileti:modul.Sinif[:modul]`) o modül İÇE AKTARILIR → opak.
+# seçenekleri; ör. `pycache_prefix=` başka bir klasöre bayt kodu yönlendirir → opak). `-W` kategorisi noktalı bir
+# sınıf adıysa (`eylem:ileti:modul.Sinif[:modul]`) o modül İÇE AKTARILIR → opak.
 _PY_X_ALLOW = re.compile(r"(?:utf8(?:=[01])?|dev|faulthandler|importtime|warn_default_encoding|tracemalloc(?:=\d+)?|"
                          r"no_debug_ranges|frozen_modules=(?:on|off)|int_max_str_digits=\d+)", re.IGNORECASE)
 
@@ -2915,8 +2954,10 @@ def _py_bayrak_opak(bayrak: str, deger: str) -> str:
     if bayrak == "X":
         return "" if _PY_X_ALLOW.fullmatch(deger.strip()) else f"python -X {deger[:30]}: bilinmeyen yorumlayıcı seçeneği"
     parcalar = deger.split(":")
-    if any("." in x for x in parcalar[2:4]):     # kategori / modül bölümü noktalı → içe aktarma
-        return f"python -W {deger[:30]}: uyarı kategorisi/modülü içe aktarır"
+    # Yalnız noktalı KATEGORİ (3. alan) içe aktarılır; modül alanı (4.) `warnings` için bir düzenli ifadedir, içe
+    # aktarılmaz → açık (final fix 1 M-b).
+    if len(parcalar) > 2 and "." in parcalar[2]:
+        return f"python -W {deger[:30]}: uyarı kategorisi içe aktarır"
     return ""
 
 

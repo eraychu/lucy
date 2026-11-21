@@ -539,6 +539,36 @@ def _bellek(c: _C) -> list:
 
 
 # ---------------------------------------------------------------- kabuk
+# PowerShell otomatik değişkeni `$PROFILE` (+ üyeleri) = profil betiği yolu (yetenek tablosu: PowerShell'in kendi
+# yapısı). Kabuk çözümleyicisi bu değişkeni bilmez → hedef çözülemez → "bilinmeyen dosya" onayı (ya da kanca değil).
+# Çözümlemeden önce gerçek yola yazılır; böylece `kanca` (paths) tanır: kirli turda karantina, temiz turda serbest.
+_PROFIL_RE = re.compile(r"\$profile(?:\.(allusersallhosts|allusersCurrentHost|currentuserallhosts|currentusercurrenthost))?(?![\w.])",
+                        re.IGNORECASE)
+_PROFIL_ATAMA_RE = re.compile(r"\$profile\s*=", re.IGNORECASE)
+_PROFIL_DOSYALARI = {"allusersallhosts": ("sys", "profile.ps1"),
+                     "allusersCurrenthost".lower(): ("sys", "Microsoft.PowerShell_profile.ps1"),
+                     "currentuserallhosts": ("usr", "profile.ps1"),
+                     "currentusercurrenthost": ("usr", "Microsoft.PowerShell_profile.ps1")}
+
+
+def _profil_coz(text: str, c: _C) -> str:
+    if "$" not in text or not _PROFIL_RE.search(text) or _PROFIL_ATAMA_RE.search(text):
+        return text
+    env = c.ctx.get("ortam_degiskenleri") if c.pure else None
+    src = env if isinstance(env, dict) else os.environ
+    home = next((str(v) for k, v in src.items() if str(k).lower() == "userprofile" and v), "")
+    windir = next((str(v) for k, v in src.items() if str(k).lower() == "systemroot" and v), r"C:\Windows")
+
+    def yol(m):
+        konum, ad = _PROFIL_DOSYALARI.get((m.group(1) or "currentusercurrenthost").lower())
+        if konum == "usr" and not home:
+            return m.group(0)
+        taban = (home + r"\Documents\WindowsPowerShell") if konum == "usr" else (windir + r"\System32\WindowsPowerShell\v1.0")
+        p = taban + "\\" + ad
+        return p if text[max(0, m.start() - 1):m.start()] in ("'", '"') else f"'{p}'"
+    return _PROFIL_RE.sub(yol, text)
+
+
 def _kabuk(c: _C, command: str, shells: tuple, cwd: str, satir_satir: bool = False) -> list:
     """Kabuk komutunun bulguları. Komut BÜTÜN olarak çözümlenir: `Set-Location`/`Push-Location`/`cd` sonraki
     satırları etkiler, satıra bölmek hedefi kaybettirir (inceleme: `cd Masaüstü` + LF + `Remove-Item *` serbest
@@ -559,6 +589,8 @@ def _kabuk(c: _C, command: str, shells: tuple, cwd: str, satir_satir: bool = Fal
         parcalar = [text] if text.strip() else []
     for sh in shells:
         for parca in parcalar:
+            if "powershell" in str(sh).lower() or str(sh).lower() == "pwsh":
+                parca = _profil_coz(parca, c)
             # Gerçek kipte çalıştırmanın ortamı verilmişse (görev motoru, düzeltme 2 N1) betikteki ortam değerleri onunla.
             facts, effs = shell.summary(parca, sh, cwd, c.ctx if c.pure else None,
                                         ortam=None if c.pure else c.ctx.get("ortam"))
