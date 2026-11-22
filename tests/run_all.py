@@ -48,11 +48,12 @@ DEFAULT_TIMEOUT = 180
 SLOW_TESTS = {"adim3_final_fixes_test": 170.0, "life_sim_test": 120.0, "ct1_motion_test": 100.0,
               "sulk_affect_test": 45.0}
 # Paralel koşuda (-j > 1) yük altında zamanlamaya duyarlı ya da paylaşılan kaynağa dokunan testler: en sonda, tek tek.
-# life_sim_test: asserts real data/*.json mtimes unchanged over its ~2 min run; other tests (attention metrics,
-# self_state, ...) still write data/ and would race with it in parallel.
+# life_sim_test left the serial list 2026-11-22: every data/*.json, preferences and DB writer now resolves through
+# core.data_paths / memory.db to a per-process temp path (the orchestrator watchdog saw no real data/ write in 3 h of
+# continuous suites), so its "real data/ untouched" assertion no longer races. Saves ~110 s per full run.
 # task_engine_tools_test: detached-run check waits only 1 s; under parallel load the crashing child has not even
 # started Python yet, so it reads as running.
-SERIAL_TESTS = {"latency_prompt_test", "pet_visual_test", "life_sim_test", "task_engine_tools_test"}
+SERIAL_TESTS = {"latency_prompt_test", "pet_visual_test", "task_engine_tools_test"}
 # Varsayılan iş sayısı: CPU-2 (en çok 8); JARVIS_TEST_JOBS=1 eski sıralı koşu. Bekçi koşuları -j 6 ile sürekli yeşil.
 DEFAULT_JOBS = int(os.environ.get("JARVIS_TEST_JOBS", "0") or 0) or max(1, min(8, (os.cpu_count() or 2) - 2))
 
