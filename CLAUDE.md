@@ -35,6 +35,11 @@ consistent. A local improvement must not break the whole. If earlier code or an 
 vision, **stop and explain the conflict**; don't resolve it silently.
 
 ## At session start (MANDATORY)
+**Lean start (Eray 2026-11-22, overrides the list below for slice work):** one session = one slice. Read only
+`AI_HANDOFF.md`, this file and that slice's `.superpowers/sdd/` ledger; open a `docs/` file only for the section a task
+needs. At slice end, tell Eray to open a new tab. Priority until the Claude key (~2026-11-27): live-test-2 fixes F1–F8
+first (step 6 paused until they are fixed and verified), then C5 physics/posture; C6 EVAL-live and voice_gate wait.
+Full read list (new core design or a decision that touches the vision):
 1. `AI_HANDOFF.md` — current status, next task (the single memory logbook between sessions).
 2. `docs/ERAY_VIZYON_VE_KARARLAR.md` — canonical summary of Eray's vision, principles, working preferences and all his
    decisions (so Eray isn't asked again).
