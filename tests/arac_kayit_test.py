@@ -474,8 +474,10 @@ def test_channels_targets() -> None:
     from core.arac.kayit import Olgular
 
     gercek = kayit.topla()
-    check("alt-ajan kanalı varsayılan boş (hiçbir araç 'alt' bildirmedi)", not kayit.tanimlar("alt", gerekce=False)
-          and all("alt" not in k.arac.kanallar for k in gercek.kayitlar))
+    alt = {k.arac.ad for k in gercek.kayitlar if "alt" in k.arac.kanallar}
+    check("alt-ajan kanalı yalnız bildiren okuma araçlarını içerir (T7b: web_read/web_research/browser_read)",
+          alt == {"web_read", "web_research", "browser_read"}
+          and all(k.arac.etki == "okuma" for k in gercek.kayitlar if k.arac.ad in alt), str(alt))
     with kayit.deneme([_fake_arac("alt_okur", kanallar=frozenset({"beyin", "alt"})), _fake_arac("yalniz_beyin"),
                        _fake_arac("yazar", etki="yerel_yazma",
                                   olgular=Olgular(hedef_alanlari=("path",), okuma_alanlari=("kaynak",))),
