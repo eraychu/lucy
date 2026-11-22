@@ -1,0 +1,142 @@
+"""Browser tools (Lucy's automated browser, tabs, page state).
+
+arac_kaydi R2 declarations: mirror of the legacy literals (byte-identical schemas, golden-hash tested).
+Generated from the legacy tables; `sira` = legacy list index x10. R2 executors are thin adapters to the
+legacy implementation (single implementation until R3 moves the bodies here).
+"""
+from __future__ import annotations
+
+from core.arac.kayit import Arac
+
+_BEYIN = frozenset({"beyin"})
+_BEYIN_TAM = frozenset({"beyin_tam"})
+
+
+def _eski(ad: str):
+    """R2: the legacy branch of `ToolExecutorMixin._dispatch_legacy` (same body; reached only via the
+    gated `_dispatch_tool`)."""
+    def yurut(args: dict, b) -> str:
+        return b.beyin._dispatch_legacy(ad, args, b.question)
+    return yurut
+
+
+def _tab(a: dict) -> str:
+    return "okuma" if str(a.get("eylem") or "") == "durum" else "gezinme"
+
+
+ARACLAR = (
+    Arac(
+        ad='browser_open',
+        tarif='Gerçek Chromium/Edge tarayıcı penceresinde URL açar ve sayfadaki numaralı [1], [2]... öğeleri döndürür.',
+        sema={'type': 'object',
+              'properties': {'url': {'type': 'string',
+                                     'description': "Açılacak web adresi (ör: 'https://github.com')."}},
+              'required': ['url']},
+        yurut=_eski('browser_open'),
+        etki='gezinme',
+        aileler=('tarayici',),
+        kanallar=_BEYIN, grup='yerlesik', sira=10,
+    ),
+    Arac(
+        ad='browser_state',
+        tarif="Açık tarayıcı sekmesinin güncel başlığını, URL'ini, numaralı öğelerini ve görünür metnini okur.",
+        sema={'type': 'object', 'properties': {}},
+        yurut=_eski('browser_state'),
+        etki='okuma',
+        aileler=('tarayici',),
+        kanallar=_BEYIN, grup='yerlesik', sira=20,
+    ),
+    Arac(
+        ad='browser_click',
+        tarif=('Tarayıcıda bir öğeye tıklar. `browser_state` çıktısında öğenin [numara]sı varsa `element_id` ile '
+               'tıkla; görünen metinle (`text`) yalnız numara yoksa tıkla.'),
+        sema={'type': 'object',
+              'properties': {'element_id': {'type': 'integer', 'description': 'browser_state çıktısındaki [numara].'},
+                             'text': {'type': 'string',
+                                      'description': 'Alternatif olarak tıklanacak buton/link metni.'}}},
+        yurut=_eski('browser_click'),
+        etki='gui',
+        aileler=('tarayici',),
+        kanallar=_BEYIN, grup='yerlesik', sira=30,
+    ),
+    Arac(
+        ad='browser_type',
+        tarif="Tarayıcıdaki bir giriş alanına metin yazar; istenirse Enter'a basar.",
+        sema={'type': 'object',
+              'properties': {'text': {'type': 'string', 'description': 'Yazılacak metin.'},
+                             'element_id': {'type': 'integer', 'description': "Input alanının [numara] ID'si."},
+                             'clear': {'type': 'boolean', 'description': 'Önce alanı temizle (varsayılan true).'},
+                             'press_enter': {'type': 'boolean', 'description': "Yazdıktan sonra Enter'a bas."}},
+              'required': ['text']},
+        yurut=_eski('browser_type'),
+        etki='gui',
+        aileler=('tarayici',),
+        kanallar=_BEYIN, grup='yerlesik', sira=40,
+    ),
+    Arac(
+        ad='browser_scroll',
+        tarif='Tarayıcı sayfasını yukarı veya aşağı kaydırır.',
+        sema={'type': 'object',
+              'properties': {'direction': {'type': 'string', 'enum': ['down', 'up']},
+                             'amount': {'type': 'integer', 'description': 'Piksel miktarı (varsayılan 650).'}}},
+        yurut=_eski('browser_scroll'),
+        etki='gezinme',
+        aileler=('tarayici',),
+        kanallar=_BEYIN, grup='yerlesik', sira=50,
+    ),
+    Arac(
+        ad='browser_back',
+        tarif='Tarayıcıda bir önceki sayfaya döner.',
+        sema={'type': 'object', 'properties': {}},
+        yurut=_eski('browser_back'),
+        etki='gezinme',
+        aileler=('tarayici',),
+        kanallar=_BEYIN, grup='yerlesik', sira=60,
+    ),
+    Arac(
+        ad='browser_close',
+        tarif="JARVIS'in açtığı tarayıcı penceresini kapatır.",
+        sema={'type': 'object', 'properties': {}},
+        yurut=_eski('browser_close'),
+        etki='gezinme',
+        aileler=('tarayici', 'uygulama'),
+        kanallar=_BEYIN, grup='yerlesik', sira=70,
+    ),
+    Arac(
+        ad='browser_tab',
+        tarif=("Lucy'nin açtığı tarayıcı sekmelerini yönetir (onaysız, doğrulamalı). eylem='ac': URL'yi açar — Eray "
+               "önceki videonun/sayfanın YERİNE istiyorsa nerede='ayni' (sekmeler birikmez), ayrı istiyorsa 'yeni'. "
+               "eylem='kapat': Lucy'nin açtığı son sekmeyi kapatır (yalnız o sekme aktifse; başkasının sekmesine "
+               "dokunmaz). eylem='durum': açtığın sekmeler. Bir sekmeyi/videoyu kapatmak için close_app (tüm "
+               'tarayıcıyı kapatır) ya da PowerShell tıklaması KULLANMA; bunu kullan.'),
+        sema={'type': 'object',
+              'properties': {'eylem': {'type': 'string', 'enum': ['ac', 'kapat', 'durum']},
+                             'url': {'type': 'string', 'description': "eylem='ac' için adres."},
+                             'baslik': {'type': 'string',
+                                        'description': 'Açılan sayfanın beklenen başlığı (doğrulama için; YouTube '
+                                                       'adayındaki başlık).'},
+                             'nerede': {'type': 'string',
+                                        'enum': ['ayni', 'yeni'],
+                                        'description': "eylem='ac' için: önceki sekmenin yerine mi, yeni sekme mi."}},
+              'required': ['eylem']},
+        yurut=_eski('browser_tab'),
+        etki=_tab, etki_ust='gezinme',
+        aileler=('sekme', 'tarayici', 'uygulama', 'video'),
+        cekirdek=True,
+        kanallar=_BEYIN_TAM, grup='otonom', sira=10,
+    ),
+    Arac(
+        ad='page_state',
+        tarif=('Tarayıcıda açık sayfanın GERÇEK durumunu okur (yalnız okur, onaysız): video oynuyor mu, sayfayı '
+               "engelleyen bir şey var mı ve engel senin çözebileceğin türden mi (cozulur) yoksa Eray'ın yapması "
+               'gereken bir şey mi (eray_gerekir). Bir engeli çözdükten sonra yeniden doğrulamak için kullan. Başlık '
+               'verilmezse son açtığın sekmeye bakar.'),
+        sema={'type': 'object',
+              'properties': {'baslik': {'type': 'string',
+                                        'description': 'İsteğe bağlı: bakılacak sekmenin/pencerenin başlığı.'}}},
+        yurut=_eski('page_state'),
+        etki='okuma',
+        aileler=('sekme', 'tarayici', 'uygulama', 'video'),
+        kanallar=_BEYIN_TAM, grup='otonom', sira=20,
+    ),
+)

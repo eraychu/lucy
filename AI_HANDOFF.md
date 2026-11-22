@@ -108,6 +108,24 @@
 
 ## 2. ✅ RECENT SESSIONS (short; details in archive)
 
+- **2026-11-22 — Tool self-registration registry R1 + R2 (spec `docs/superpowers/specs/2026-11-22-arac-kaydi-design.md`).**
+  R1: `core/arac/kayit.py` (`Arac`/`Olgular`/`Baglam`, `topla/dondur/kaydet/eklenti_kaydet`, queries, fail-closed
+  validation) + one-time hub hooks: `brain_tools.kur()` (brain init freezes the registry and builds the schema lists;
+  registry tools replace legacy entries by name in place, new tools only APPENDED), `brain_exec._dispatch_tool` registry
+  branch → legacy body moved to `_dispatch_legacy`, `_arac_tanimi` for plugins, `effects.of` = more_dangerous(registry,
+  legacy) + `known_tools()` + `declared_floor`, `redline._bulgular` facts path (only for CORE tools with no legacy row;
+  lucy_kendi only for constant yerel_yazma; silme always via `_kalici_silme`), capabilities merge (families/CORE_TOOLS/
+  per-tool hints), `tool_registry` adapter (get() = workspace-confined only), `step_runner._tek_karar_yurut` executor.
+  Critic-round changes vs spec: NO `arac_kaydi.v1` flag (rollback = git revert of the R1 commit); channel "alt"
+  (sub-agents; opt-in); `Olgular.okuma_alanlari`; `kayit.hedefler/okunanlar` ({"*"} for unknown/undeclared mutating).
+  R2: `core/arac/{web,tarayici,dosya,ekran,medya,sistem,zamanlama,gorev,bellek,proje}.py` declare all 51 existing tools
+  (schemas byte-identical; golden `tests/fixtures/tool_defs_golden.json` = pre-migration bytes, test asserts unchanged
+  prefix + append-only). R2 brain executors are adapters to `_dispatch_legacy` (single implementation); proje executors
+  call `ws_tools`. Tests: `arac_kayit_test`, `arac_esdegerlik_test`. Deferred (Eray 2026-11-22): plugin manifest bound /
+  sandbox (hook = `effects.declared_floor`). **Next: R3** — move executor bodies into `core/arac`, delete legacy literals/
+  branches/`_SABIT` rows, switch legacy red-line branches to `Olgular` (restore_file, close_app, proje_calistir keep own
+  handlers), `KNOWN_TOOLS` → alias of `known_tools()`; re-plan Step 5 preflight §D. ADR not yet written (orchestrator).
+
 - **2026-11-22 — Y1 life engine (ADR-058; uncommitted, not live-tested).** New `core/mind/{utility,arbiter,advertisers,life,life_review}.py`,
   `tools/life_sim.py`; `initiative.tick`/`allows_speech` now go through one arbiter choice; `autonomy.tick` only ripens own work
   (K15 revised, D1); small goals in `will`; rhythm -> mood energy; `data/life.json`; flag `yasam.v1`; event `yasam.karar`.
