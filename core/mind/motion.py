@@ -70,7 +70,23 @@ def note_effort(kind: str, amount: float = 1.0, now: float | None = None) -> Non
     now = time.time() if now is None else float(now)
     with _lock:
         _advance(now)
-        _S["level"] = min(1.0, float(_S["level"]) + _params()[key] * amt)
+        add = _params()[key] * amt
+        _S["level"] = min(1.0, float(_S["level"]) + add)
+        lvl = float(_S["level"])
+    _push_body(lvl, add)
+
+
+def _push_body(level_now: float, effort: float) -> None:
+    """Tell the frontend BodyLayer (breath) about an effort pulse; no-op when the bridge is not loaded."""
+    import sys
+
+    bridge = sys.modules.get("jarvis_bridge")
+    fn = getattr(bridge, "send_beden_durum", None)
+    if callable(fn):
+        try:
+            fn(level_now, effort)
+        except (TypeError, ValueError, RuntimeError):
+            _swallowed()
 
 
 def note_posture(base: str, now: float | None = None) -> None:

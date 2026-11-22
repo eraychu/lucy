@@ -16,6 +16,7 @@ import { loadAnimationPack } from './vrm/packedClips.js';
 import { SpringBoneTuner } from './vrm/springBoneTuner.js';
 import { SpringColliders } from './vrm/springColliders.js';
 import { GazeController } from './vrm/gazeController.js';
+import { BodyLayer } from './vrm/bodyLayer.js';
 import { InteractionController } from './vrm/interactionController.js';
 import { PhysicsStates } from './vrm/physicsStates.js';
 import { clientLog } from './systemLog.js';
@@ -134,6 +135,7 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
   let idleChoreo = null;
   let springTuner = null;
   let springColliders = null;
+  let bodyLayer = null;       // C5 A3: breathing + weight sway (post-mixer)
   let gaze = null;
   let interaction = null;
   let physicsStates = null;
@@ -314,6 +316,7 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
     });
     springTuner = new SpringBoneTuner(vrm);
     physicsStates = new PhysicsStates(vrm, nodes);
+    bodyLayer = new BodyLayer(nodes);
     springColliders = new SpringColliders(vrm);
     springColliders.install();
     springTuner.setColliders(springColliders);
@@ -503,6 +506,8 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
       input.blush = Math.max(0, Math.min(1, Number(d.flustered) || 0));
       emoUntil = Date.now() + 6000;
       clearTimeout(emoTimer);
+    } else if (d.type === 'beden_durum') {
+      if (bodyLayer) bodyLayer.setDurum(d);
     } else if (d.type === 'blush') {
       input.blush = Math.max(0, Math.min(1, Number(d.value) || 0));
     } else if (d.type === 'lip_sync') {
@@ -768,6 +773,7 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
         if (extra.setBones) for (const [name, r] of extra.setBones) { const n = nodes.get(name); if (n) n.rotation.set(r[0], r[1], r[2]); }
         if (extra.addBones) for (const [name, r] of extra.addBones) { const n = nodes.get(name); if (n) { n.rotation.x += r[0]; n.rotation.y += r[1]; n.rotation.z += r[2]; } }
       }
+      if (bodyLayer) bodyLayer.update(dt, { held: !!(physicsStates && physicsStates.isHeld) });
       // Yöne dönüş (yaw) + sahne içi yatay kaymayı sıfırla (yer değiştirmeyi sadece pencere yapar).
       facing = damp(facing, facingTgt, YAW_DAMP, dt);
       if (vrm.scene) vrm.scene.rotation.y = facing;
@@ -942,7 +948,7 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
     get state() { return input.state; },
     get pose() { return posture; },
     get ready() { return !!vrm; },
-    get engine() { return { anim, movement, face, speechGesture, idleChoreo, springTuner, springColliders, physicsStates, gaze, interaction, useClips }; },
+    get engine() { return { anim, movement, face, speechGesture, idleChoreo, springTuner, springColliders, bodyLayer, physicsStates, gaze, interaction, useClips }; },
     // Test/debug paneli için temiz arayüz.
     debug: {
       playClip(url) { return movement ? movement.playOnce(url, { lockPosition: true }) : Promise.resolve(false); },

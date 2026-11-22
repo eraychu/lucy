@@ -1,4 +1,5 @@
 import asyncio
+import math
 import time
 import io
 import wave
@@ -167,6 +168,34 @@ def send_lucy_emotion(payload: dict):
     if not isinstance(payload, dict):
         return
     _send({"type": "lucy_emotion", **payload})
+
+
+_BEDEN = {"t": 0.0, "fatigue": None, "effort": 0.0}
+_BEDEN_MIN_DT = 1.0 / 30.0   # message rate cap (engineering, not behaviour)
+
+
+def send_beden_durum(fatigue: float, effort: float = 0.0, now: float | None = None) -> bool:
+    """C5 A3: body state for the frontend BodyLayer (breath rate/depth). On change only, at most 30 Hz.
+
+    fatigue = core.mind.motion level 0..1; effort = one exertion pulse (fatigue units), accumulated until sent.
+    """
+    try:
+        f, e = float(fatigue), float(effort or 0.0)
+    except (TypeError, ValueError):
+        return False
+    if not (math.isfinite(f) and math.isfinite(e)):
+        return False
+    f, e = round(max(0.0, min(1.0, f)), 3), max(0.0, e)
+    now = time.monotonic() if now is None else float(now)
+    _BEDEN["effort"] += e
+    if now - _BEDEN["t"] < _BEDEN_MIN_DT:
+        return False
+    if f == _BEDEN["fatigue"] and _BEDEN["effort"] <= 0.0:
+        return False
+    pulse, _BEDEN["effort"] = round(_BEDEN["effort"], 4), 0.0
+    _BEDEN["t"], _BEDEN["fatigue"] = now, f
+    _send({"type": "beden_durum", "fatigue": f, "effort": pulse})
+    return True
 
 
 def send_lucy_event(payload: dict):
