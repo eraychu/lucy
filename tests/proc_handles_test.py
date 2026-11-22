@@ -160,6 +160,28 @@ def test_kill_switch() -> None:
         PH.stop_all("cleanup")
 
 
+def test_stop_vs_concurrent_poll() -> None:
+    """The kill switch stops trees on its own thread; a poll that sees the root exit mid-stop must not record a
+    natural finish (FLAKE: "job marked emergency-stopped -- bitti" under suite load). Deterministic: the concurrent
+    poll is injected right after the tree dies, before `stop` records its state."""
+    job = PH.start(ps(_sleeper(60)), cwd=ROOT, label="yaris")
+    real_wait = job._popen.wait
+
+    def wait_then_poll(*a, **k):
+        r = real_wait(*a, **k)
+        job.poll()                      # the "other thread" polls the exited root first
+        return r
+
+    job._popen.wait = wait_then_poll
+    try:
+        check("stop during a concurrent poll returns True", job.stop("acil durdurma (test)", state=PH.KILLED),
+              job.state)
+        check("concurrent poll keeps the stop's state (not 'bitti')", job.state == PH.KILLED, job.state)
+        check("concurrent poll keeps the stop's reason", "acil" in job.reason, job.reason)
+    finally:
+        PH.stop_all("cleanup")
+
+
 def test_task_engine_proc_kill_switch() -> None:
     from core.task_engine import proc
 
@@ -171,9 +193,12 @@ def test_task_engine_proc_kill_switch() -> None:
 
     th = threading.Thread(target=go, daemon=True)
     th.start()
-    time.sleep(1.5)
-    with PH._LOCK:
-        tracked = list(PH._TRACKED)
+    t_end = time.monotonic() + 20.0   # engineering timeout: wait on the registration, not a fixed sleep (suite load)
+    tracked: list = []
+    while time.monotonic() < t_end and not tracked:
+        with PH._LOCK:
+            tracked = list(PH._TRACKED)
+        time.sleep(0.05)
     check("proc.run registers its tree for the kill switch", bool(tracked), str(tracked))
     try:
         safety_shield.trigger_kill_switch("test")
@@ -299,15 +324,18 @@ def test_restart_ids_and_previous_logs() -> None:
 def test_killed_not_started() -> None:
     safety_shield.trigger_kill_switch("test-onceden")
     try:
-        before = {p.pid for p in psutil.process_iter()}
+        me = psutil.Process(os.getpid())
+        before = {c.pid for c in me.children(recursive=True)}
         job = PH.run_handoff(ps(_sleeper(30)), cwd=ROOT, wait_sec=5)
         check("kill switch active -> command not started", job.state == PH.FAILED and job.pid == 0
               and "acil" in job.reason, f"{job.state} {job.reason}")
-        new = {p.pid for p in psutil.process_iter()} - before
+        # only this process's own children: parallel suite tests spawn powershell of their own
         names = []
-        for pid in new:
+        for c in me.children(recursive=True):
+            if c.pid in before:
+                continue
             try:
-                names.append(psutil.Process(pid).name().lower())
+                names.append(c.name().lower())
             except psutil.Error:
                 continue
         check("no powershell spawned while killed", "powershell.exe" not in names, str(names))
@@ -320,7 +348,8 @@ def main() -> int:
         print("SKIP: Windows only")
         return 0
     for fn in (test_handoff_and_stop_all, test_quick_finish, test_detached_app_survives, test_run_powershell_texts,
-               test_kill_switch, test_task_engine_proc_kill_switch, test_pid_reuse_safe, test_retention, test_tools,
+               test_kill_switch, test_stop_vs_concurrent_poll, test_task_engine_proc_kill_switch, test_pid_reuse_safe,
+               test_retention, test_tools,
                test_restart_ids_and_previous_logs, test_killed_not_started):
         try:
             fn()

@@ -211,12 +211,20 @@ class Job:
     _readers: list = field(default_factory=list, repr=False)
     _tails: dict = field(default_factory=dict, repr=False)
     _done: threading.Event = field(default_factory=threading.Event, repr=False)
+    _stopping: tuple | None = field(default=None, repr=False)   # (state, reason) set before a stop terminates
 
     # -- lifecycle
     def poll(self) -> str:
         p = self._popen
         if self.state == RUNNING and p is not None and p.poll() is not None:
-            self._finish(FINISHED, p.returncode)
+            # A tree a stopper is terminating must not read as a natural finish: the kill switch stops trees on its
+            # own thread, so a concurrent poll (status tool, a waiter) can see the exit before `stop` records it.
+            with _LOCK:
+                stopping = self._stopping
+            if stopping is not None:
+                self._finish(stopping[0], p.returncode, stopping[1])
+            else:
+                self._finish(FINISHED, p.returncode)
         return self.state
 
     def _finish(self, state: str, code: int | None, reason: str = "") -> None:
@@ -272,6 +280,9 @@ class Job:
         """Terminate the whole tree. True if it was running."""
         if self.poll() != RUNNING:
             return False
+        with _LOCK:
+            if self._stopping is None:
+                self._stopping = (state, reason)
         pids = self.tree_pids()
         if not (self._win is not None and self._win.terminate()):
             kill_tree(self.pid)

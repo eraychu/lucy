@@ -45,8 +45,10 @@ def check(cond, msg):
 
 
 def fresh(seed="fallback"):
-    urges.set_seed_for_tests(seed)
+    # Reset FIRST, then seed: `urges.reset_for_tests` clears the seed and reseeds the RNG from OS entropy, so the old
+    # order (seed, then reset) made every roll random and the day drift follow the real date (the FLAKE: 4/8 vs 5/8).
     urges.reset_for_tests()
+    urges.set_seed_for_tests(seed)
     initiative.reset_for_tests()
     rapport.reset_for_tests()
     with attention._LOCK:
@@ -90,14 +92,21 @@ def t_yedek_degisimsiz_bakmaz():
 
 
 def t_yedek_patlama_bakar():
-    hits = 0
-    for seed in range(8):
+    # The look is a roll (ADR-044), not a trigger: a 3 s burst feeds ~1.5 x ilgi curiosity, k = 0.11 (persona,
+    # tuned in tools/curiosity_sim), so P(look within 10 s) ~ 1 - exp(-1.5 x ilgi) ~ 2/3 per seed. Seeds are fixed
+    # (deterministic result); 24 trials with a half threshold leave room for persona retuning, while a dead burst path
+    # (0 hits: the quiet prefix never looks) or a weak one still fails.
+    hits = early = 0
+    n = 24
+    for seed in range(n):
         fresh(f"patlama{seed}")
         # quiet still frame, then a sudden audio burst with a big scene change at 60 s, lasting a few seconds
         calls = _stream(75, lambda t: 0.6 if 60 <= t < 63 else 0.0, spike_at=lambda t: 60 <= t < 63)
+        early += any(c < 60 for c in calls)
         if any(60 <= c <= 70 for c in calls):
             hits += 1
-    check(hits >= 5, f"audio burst -> a look within seconds in most seeds: {hits}/8")
+    check(early == 0, f"no look before the burst (still, quiet frame): {early}/{n}")
+    check(hits >= n // 2, f"audio burst -> a look within seconds in most seeds: {hits}/{n}")
 
 
 def t_yedek_alisma_ortak():
