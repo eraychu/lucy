@@ -53,6 +53,11 @@ class FrameRing:
         with self._lock:
             return [f for f in self._frames if f.ts >= t0]
 
+    def between(self, t0: float, t1: float) -> list[Frame]:
+        """Frames with t0 <= ts <= t1, oldest first (a new list; evidence windows)."""
+        with self._lock:
+            return [f for f in self._frames if t0 <= f.ts <= t1]
+
     def latest(self) -> Frame | None:
         with self._lock:
             return self._frames[-1] if self._frames else None

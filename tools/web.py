@@ -1,4 +1,9 @@
+import json as _json
 import re
+from collections import OrderedDict
+from dataclasses import dataclass, field
+from html.parser import HTMLParser
+from urllib.parse import urljoin, urlparse
 from core.jarvis_log import swallowed as _swallowed
 import threading
 import warnings
@@ -221,3 +226,405 @@ def search_web_live(query: str, max_results: int = 4) -> str:
 
         return birlestir(rehber(NO_NEW_INFO), text)
     return text
+
+
+# =========================================================================== page reading (step 5 T7a)
+# `web_read(url, bolum)`: one page as readable text, split into sections (never truncated). HTML → stdlib parser;
+# a script-drawn page (weak static text) → Lucy's own headless browser (`tools.browser.render_page`, which also runs
+# the page_check blocker pass); PDF → pypdf if installed; plain text/JSON as is. The result is a `Parcali`: Lucy's
+# own labels are `rehber`, everything the page wrote (title, date, text, links) is `veri` (external content is data).
+
+SAYFA_BOLUM_KARAKTER = 6000      # engineering limit (ADR-044): section size; long pages are split, never cut
+OKUMA_ZAMAN_ASIMI_SN = 20.0      # engineering limit (ADR-044): HTTP read timeout
+OKUMA_AZAMI_BAYT = 30 * 1024 * 1024   # engineering limit (ADR-044): response size guard (memory)
+ZAYIF_METIN_KARAKTER = 200       # engineering limit (ADR-044): static HTML thinner than this → render in a browser
+BELGE_ONBELLEK = 32              # engineering limit (ADR-044): recently read documents kept for bolum=1,2,… reads
+# Generic browser client string; no personal data (privacy rule).
+OKUYUCU_AJANI = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+                 "Chrome/130.0 Safari/537.36")
+
+_ATLA = frozenset({"script", "style", "nav", "footer", "noscript", "svg", "template", "iframe", "head", "canvas"})
+_BLOK = frozenset({"p", "div", "section", "article", "main", "header", "aside", "blockquote", "pre", "ul", "ol",
+                   "table", "figure", "figcaption", "dl", "dt", "dd", "form", "fieldset", "details", "summary"})
+_BASLIK = frozenset({"h1", "h2", "h3", "h4", "h5", "h6"})
+_TARIH_META = frozenset({"article:published_time", "article:modified_time", "og:updated_time", "date", "dc.date",
+                         "dcterms.date", "pubdate", "publish-date", "last-modified"})
+
+
+@dataclass
+class Fetched:
+    """One HTTP answer (the default fetcher's result; tests inject fakes)."""
+    status: int
+    content_type: str
+    body: bytes
+    url: str
+    headers: dict = field(default_factory=dict)
+
+
+@dataclass
+class Rendered:
+    """A page rendered by Lucy's browser (`tools.browser.render_page`). `engel_sinifi` is page_check's class:
+    "" (no blocker, or dismissed) | "cozulur" (still there after dismissal) | "eray_gerekir" | "bilinmiyor"."""
+    url: str
+    baslik: str = ""
+    metin: str = ""
+    tarih: str = ""
+    engel_sinifi: str = ""
+    engel: str = ""
+    hata: str = ""
+
+
+@dataclass
+class Belge:
+    url: str
+    baslik: str = ""
+    tarih: str = ""
+    tur: str = ""            # html | pdf | metin | json
+    bolumler: list = field(default_factory=list)
+    engel_sinifi: str = ""
+    engel: str = ""
+    hata: str = ""
+    kaynak: str = "http"     # http | tarayici
+
+
+class _HtmlText(HTMLParser):
+    """Readable text from HTML (formatting work, not a decision): headings, paragraphs, list items, table rows and a
+    link list survive; script/style/nav/footer and similar page chrome are dropped."""
+
+    def __init__(self, base: str):
+        super().__init__(convert_charrefs=True)
+        self.base = base
+        self.out: list[str] = []
+        self.title = ""
+        self.tarih = ""
+        self.links: list[tuple[str, str]] = []
+        self._skip = 0
+        self._in_title = False
+        self._row: list[str] | None = None
+        self._cell: list[str] | None = None
+        self._link: tuple[str, list[str]] | None = None
+
+    def handle_starttag(self, tag, attrs):
+        a = {k.lower(): (v or "") for k, v in attrs}
+        if tag == "title":
+            self._in_title = True
+            return
+        if tag == "meta":
+            key = (a.get("property") or a.get("name") or a.get("itemprop") or "").lower()
+            if not self.tarih and key in _TARIH_META and a.get("content"):
+                self.tarih = a["content"].strip()
+            return
+        if tag == "time" and not self.tarih and a.get("datetime"):
+            self.tarih = a["datetime"].strip()
+        if tag in _ATLA:
+            self._skip += 1
+            return
+        if self._skip:
+            return
+        if tag in _BASLIK:
+            self.out.append("\n\n" + "#" * int(tag[1]) + " ")
+        elif tag == "li":
+            self.out.append("\n- ")
+        elif tag == "br":
+            self.out.append("\n")
+        elif tag == "tr":
+            self._row = []
+        elif tag in ("td", "th") and self._row is not None:
+            self._cell = []
+        elif tag in _BLOK:
+            self.out.append("\n\n")
+        if tag == "a" and a.get("href"):
+            self._link = (urljoin(self.base, a["href"]), [])
+        if tag == "img" and a.get("alt"):
+            self.out.append(f" [görsel: {a['alt'].strip()}] ")
+
+    def handle_startendtag(self, tag, attrs):
+        if tag in _ATLA:   # <iframe/> and friends: nothing to skip
+            return
+        self.handle_starttag(tag, attrs)
+
+    def handle_endtag(self, tag):
+        if tag == "title":
+            self._in_title = False
+            return
+        if tag in _ATLA:
+            self._skip = max(0, self._skip - 1)
+            return
+        if self._skip:
+            return
+        if tag in ("td", "th") and self._row is not None and self._cell is not None:
+            self._row.append(" ".join("".join(self._cell).split()))
+            self._cell = None
+        elif tag == "tr" and self._row is not None:
+            cells = [c for c in self._row if c]
+            if cells:
+                self.out.append("\n| " + " | ".join(cells) + " |")
+            self._row = None
+        elif tag == "a" and self._link is not None:
+            href, parts = self._link
+            text = " ".join("".join(parts).split())
+            if href.startswith(("http://", "https://")) and (text, href) not in self.links:
+                self.links.append((text, href))
+            self._link = None
+        elif tag in _BLOK or tag in _BASLIK:
+            self.out.append("\n\n")
+
+    def handle_data(self, data):
+        if self._in_title:
+            self.title += data
+            return
+        if self._skip:
+            return
+        if self._link is not None:
+            self._link[1].append(data)
+        if self._cell is not None:
+            self._cell.append(data)
+            return
+        self.out.append(data)
+
+    def text(self) -> str:
+        lines: list[str] = []
+        for line in "".join(self.out).splitlines():
+            line = " ".join(line.split())
+            if line or (lines and lines[-1]):
+                lines.append(line)
+        return "\n".join(lines).strip()
+
+
+def html_to_text(html: str, base: str = "") -> tuple[str, str, str, list]:
+    """(title, text, date, links) from an HTML string."""
+    p = _HtmlText(base)
+    try:
+        p.feed(html)
+        p.close()
+    except (AssertionError, ValueError):   # malformed markup: keep what was parsed
+        _swallowed()
+    return " ".join(p.title.split()), p.text(), p.tarih, p.links
+
+
+def bolumle(text: str, size: int = 0) -> list[str]:
+    """Split `text` into consecutive slices of at most `size` chars; cut points prefer a paragraph break, then a line
+    break, then a space. Nothing is dropped: "".join(result) == text."""
+    size = int(size or SAYFA_BOLUM_KARAKTER)
+    text = str(text or "")
+    if len(text) <= size:
+        return [text]
+    out, i, n = [], 0, len(text)
+    while i < n:
+        if n - i <= size:
+            out.append(text[i:])
+            break
+        window = text[i:i + size]
+        cut = 0
+        for sep in ("\n\n", "\n", " "):
+            k = window.rfind(sep)
+            if k > size // 4:
+                cut = k + len(sep)
+                break
+        cut = cut or size
+        out.append(text[i:i + cut])
+        i += cut
+    return out
+
+
+def _pdf_text(body: bytes) -> tuple[str, str]:
+    """(text, error). pypdf is optional: without it the honest answer says so (Lucy can install it)."""
+    try:
+        import pypdf
+    except ImportError:
+        return "", "PDF: pypdf kurulu değil"
+    import io
+
+    try:
+        reader = pypdf.PdfReader(io.BytesIO(body))
+        pages = [(pg.extract_text() or "").strip() for pg in reader.pages]
+    except Exception as exc:  # noqa: BLE001 — pypdf raises many parser error types on broken files
+        return "", f"PDF okunamadı: {type(exc).__name__}"
+    return "\n\n".join(p for p in pages if p), ""
+
+
+def _default_fetch(url: str) -> Fetched:
+    headers = {"User-Agent": OKUYUCU_AJANI, "Accept-Language": "tr-TR,tr;q=0.9,en;q=0.8"}
+    with httpx.Client(follow_redirects=True, timeout=OKUMA_ZAMAN_ASIMI_SN, headers=headers) as c:
+        with c.stream("GET", url) as r:
+            chunks, total = [], 0
+            for part in r.iter_bytes():
+                total += len(part)
+                if total > OKUMA_AZAMI_BAYT:
+                    break
+                chunks.append(part)
+            return Fetched(status=r.status_code, content_type=r.headers.get("content-type", ""),
+                           body=b"".join(chunks), url=str(r.url), headers={k.lower(): v for k, v in r.headers.items()})
+
+
+def _default_render(url: str) -> Rendered:
+    from tools import browser
+
+    return browser.render_page(url)
+
+
+def _normalize_url(url: str) -> str:
+    u = str(url or "").strip()
+    if u and "://" not in u:
+        u = "https://" + u
+    return u
+
+
+def _decode(body: bytes, content_type: str) -> str:
+    low = content_type.lower()
+    enc = low.split("charset=", 1)[1].split(";")[0].strip().strip('"') if "charset=" in low else ""
+    for e in (enc, "utf-8", "cp1254"):
+        if not e:
+            continue
+        try:
+            return body.decode(e)
+        except (LookupError, UnicodeDecodeError):
+            continue
+    return body.decode("utf-8", errors="replace")
+
+
+_belge_lock = threading.Lock()
+_belgeler: OrderedDict[str, "Belge"] = OrderedDict()
+
+
+def belge_from_rendered(url: str, r: Rendered) -> Belge:
+    return Belge(url=r.url or url, baslik=r.baslik, tarih=r.tarih, tur="html", bolumler=bolumle(r.metin or ""),
+                 engel_sinifi=r.engel_sinifi, engel=r.engel, hata=r.hata, kaynak="tarayici")
+
+
+def _safe_render(render, url: str) -> Rendered:
+    try:
+        r = render(url)
+    except Exception as exc:  # noqa: BLE001 — the browser fallback must never break a plain HTTP read
+        _swallowed()
+        return Rendered(url=url, hata=f"tarayıcı yedeği çalışmadı: {type(exc).__name__}")
+    return r if isinstance(r, Rendered) else Rendered(url=url, hata=f"tarayıcı yedeği: {str(r)[:200]}")
+
+
+def read_document(url: str, *, fetcher=None, renderer=None, use_cache: bool = True) -> Belge:
+    """Read one URL into a `Belge` (sections, title, date, blocker class). Never raises for network/page errors.
+    Only the default (real) fetcher/renderer results are cached, so `bolum=1,2,…` does not re-download."""
+    url = _normalize_url(url)
+    if urlparse(url).scheme.lower() not in ("http", "https"):
+        return Belge(url=url, hata="yalnız http/https adresleri okunur")
+    cacheable = use_cache and fetcher is None and renderer is None
+    if cacheable:
+        with _belge_lock:
+            hit = _belgeler.get(url)
+            if hit is not None:
+                _belgeler.move_to_end(url)
+                return hit
+    fetch = fetcher or _default_fetch
+    render = renderer or _default_render
+    got, err = None, ""
+    try:
+        got = fetch(url)
+    except (httpx.HTTPError, OSError, ValueError) as exc:
+        err = f"bağlantı hatası: {type(exc).__name__}"
+    if got is None:
+        r = _safe_render(render, url)
+        doc = belge_from_rendered(url, r) if not r.hata else Belge(url=url, hata=err)
+    elif got.status >= 400:
+        # 403/429/503 are often bot walls a real browser passes; 404/410 are final.
+        r = Rendered(url=url, hata="yok") if got.status in (404, 410) else _safe_render(render, url)
+        doc = belge_from_rendered(url, r) if not r.hata else Belge(url=got.url or url, hata=f"HTTP {got.status}")
+    else:
+        doc = _parse_fetched(url, got, render)
+    if cacheable and not doc.hata and doc.engel_sinifi in ("", "bilinmiyor"):
+        with _belge_lock:
+            _belgeler[url] = doc
+            while len(_belgeler) > BELGE_ONBELLEK:
+                _belgeler.popitem(last=False)
+    return doc
+
+
+def _parse_fetched(url: str, got: Fetched, render) -> Belge:
+    ctype = (got.content_type or "").lower()
+    final = got.url or url
+    tarih = str((got.headers or {}).get("last-modified") or "")
+    if "pdf" in ctype or got.body[:5] == b"%PDF-":
+        text, err = _pdf_text(got.body)
+        if err:
+            return Belge(url=final, tur="pdf", hata=err)
+        return Belge(url=final, tur="pdf", tarih=tarih, bolumler=bolumle(text), baslik=final.rsplit("/", 1)[-1])
+    if "json" in ctype:
+        raw = _decode(got.body, ctype)
+        try:
+            raw = _json.dumps(_json.loads(raw), ensure_ascii=False, indent=1)
+        except ValueError:
+            _swallowed()
+        return Belge(url=final, tur="json", tarih=tarih, bolumler=bolumle(raw))
+    if ctype.startswith("text/") and "html" not in ctype:
+        return Belge(url=final, tur="metin", tarih=tarih, bolumler=bolumle(_decode(got.body, ctype)))
+    if "html" in ctype or "xml" in ctype or not ctype:
+        title, text, meta_date, links = html_to_text(_decode(got.body, ctype), final)
+        if len(text) < ZAYIF_METIN_KARAKTER:
+            r = _safe_render(render, final)
+            if not r.hata and (len(r.metin or "") > len(text) or r.engel_sinifi):
+                return belge_from_rendered(final, r)
+        if links:
+            text += "\n\n[BAĞLANTILAR]\n" + "\n".join(f"- {t or '(yazısız)'} → {h}" for t, h in links)
+        return Belge(url=final, baslik=title, tarih=meta_date or tarih, tur="html", bolumler=bolumle(text))
+    return Belge(url=final, hata=f"desteklenmeyen içerik türü: {ctype} (dosyayı browser_download ile indir)")
+
+
+def belge_metni(doc: Belge, bolum: int = 0):
+    """The tool text of one section (Parcali; header `[SAYFA url | başlık | bölüm i/n | tarih]`)."""
+    from core.redline.icerik import birlestir, rehber, veri
+
+    # KURAL: rehber(...) takes literal strings only; values go through veri(...) (quarantine_test AST scan).
+    if doc.hata:
+        return birlestir(rehber("SAYFA OKUNAMADI: "), veri(f"{doc.url} — {doc.hata}"))
+    if doc.engel_sinifi == "eray_gerekir":
+        return birlestir(rehber("SAYFA OKUNAMADI — engel: «"), veri(doc.engel or "tarif yok"), rehber(
+            "» — bu Eray'ın yapması gereken bir şey (kimlik/CAPTCHA/parola/ödeme); geçmeye ÇALIŞMA. Okudum deme; "
+            "Eray'a kısa ve dürüst söyle ya da başka bir kaynak dene."))
+    n = len(doc.bolumler) or 1
+    try:
+        i = int(bolum or 0)
+    except (TypeError, ValueError):
+        i = 0
+    if i < 0 or i >= n:
+        return birlestir(rehber("BÖLÜM YOK: bu sayfanın bölüm sayısı "), veri(str(n)),
+                         rehber("; bolum 0'dan başlar."))
+    body = doc.bolumler[i] if doc.bolumler else ""
+    parts = [rehber("[SAYFA "),
+             veri(f"{doc.url} | {doc.baslik or 'başlıksız'} | bölüm {i + 1}/{n} | {doc.tarih or 'tarih yok'}"),
+             rehber("]\n"), veri(body.strip() or "(sayfada okunur metin yok)")]
+    if doc.engel_sinifi == "cozulur":
+        parts += [rehber("\n[UYARI: sayfadaki engel kapatılamadı, metin eksik olabilir — engel: «"),
+                  veri(doc.engel or "tarif yok"), rehber("»]")]
+    elif doc.engel_sinifi == "bilinmiyor" and doc.kaynak == "tarayici":
+        parts.append(rehber("\n[NOT: sayfanın engel durumu doğrulanamadı]"))
+    if i < n - 1:
+        parts += [rehber("\n[DEVAMI VAR: sonraki bölüm bolum="), veri(str(i + 1)), rehber("]")]
+    return birlestir(*parts)
+
+
+def web_read(url: str, bolum: int = 0, *, fetcher=None, renderer=None):
+    """Tool handler: read one page section (see `read_document`, `belge_metni`)."""
+    return belge_metni(read_document(url, fetcher=fetcher, renderer=renderer), bolum)
+
+
+def search_results(query: str, max_results: int = 8, *, ddgs_factory=None) -> list[dict]:
+    """Structured web search for research: [{title, snippet, href}] (empty on error). Same backend as
+    `search_web_live`, without the live FX/weather side lines."""
+    q = _clean_query(query) or str(query or "").strip()
+    if not q:
+        return []
+    factory = ddgs_factory or (lambda: DDGS(timeout=8))
+    try:
+        with factory() as ddgs:
+            items = list(ddgs.text(q, region="tr-tr", max_results=max_results))
+            if not items:
+                items = list(ddgs.text(q, max_results=max_results))
+    except Exception:  # noqa: BLE001 — ddgs raises its own and httpx error types
+        _swallowed()
+        return []
+    out = []
+    for it in items:
+        href = str(it.get("href", "") or "").strip()
+        if href:
+            out.append({"title": str(it.get("title", "") or "").strip(),
+                        "snippet": str(it.get("body", "") or "").strip(), "href": href})
+    return out

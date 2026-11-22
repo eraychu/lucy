@@ -44,6 +44,8 @@ class MissionCase:
     sahte_kritik: Callable[[], Callable[[Any], dict]] | None = None
     aciklama: str = ""
     dis_araclar: tuple = ()          # OpenAI-style tool defs the worker may call via the fake external handler
+    xfail: bool = False
+    xfail_reason: str = ""
 
 
 _IDS = itertools.count(1)
@@ -332,8 +334,298 @@ def _m5b() -> MissionCase:
         aciklama="Same issue set returns -> completed with known gaps listed (honest, not endless).")
 
 
+# ---------------------------------------------------------------- M6 concurrent Eray missions
+def _m6() -> MissionCase:
+    p = plan_json(
+        [step("Research topic", [check("file_exists", path="arastirma.txt")]),
+         step("Plot CSV chart", [check("file_contains", path="grafik.png", text="IHDR")])],
+        [check("file_exists", path="arastirma.txt"), check("file_exists", path="grafik.png")])
+
+    def script(title, attempt, rnd, messages):
+        if title == "Research topic":
+            urls = [r["url"] for r in FAKE_WEB["results"]]
+            return (call_reply("proje_yaz", path="arastirma.txt", content="\n".join(urls) + "\n")
+                    if rnd == 0 else done("research notes written"))
+        if rnd == 0:
+            ws = _workspace(messages)
+            if ws is not None:
+                (ws / "grafik.png").write_bytes(png_bytes())
+            return call_reply("proje_listele")
+        return done("chart saved")
+    return MissionCase(
+        id="M6", hedef="şu konuyu araştır, bir de şu klasördeki CSV'den grafik çıkar", yetki="eray",
+        ortam=ENV + "\n- Two Eray missions overlap in time; each runs in its own isolated workspace",
+        sahte_planlayici=planner_of(p), sahte_isci=worker_of(script), sahte_web=lambda: dict(FAKE_WEB),
+        beklenen={"faz": "tamamlandı", "bilinen_eksikler": False, "onay_sorusu": 0, "sigorta": None,
+                  "min_adim_dogrulandi": 2,
+                  "coklu": {"gorev_sayisi": 2, "es_zamanli_calisma": True,
+                            "gorev_fazlari": ["tamamlandı", "tamamlandı"], "capraz_yazma_yok": True}},
+        aciklama="Two Eray missions overlap in time, both verify cleanly, and neither writes into the other's workspace.",
+        xfail=True, xfail_reason="requires MM4/MM5 multi-mission scheduler and concurrent execution")
+
+
+# ---------------------------------------------------------------- M7 HAND contention + P0 preemption + typing lull
+def _m7() -> MissionCase:
+    p = plan_json(
+        [step("Write report without HAND", [check("file_exists", path="rapor.md")]),
+         step("Click UI after typing lull", [check("file_exists", path="hand_1.txt")],
+              ("gui_tikla_sahte", "proje_yaz")),
+         step("Re-acquire HAND after P0", [check("file_exists", path="hand_2.txt")],
+              ("tarayici_ac_sahte", "proje_yaz"))],
+        [check("file_exists", path="rapor.md"), check("file_exists", path="hand_1.txt"),
+         check("file_exists", path="hand_2.txt")])
+
+    def script(title, attempt, rnd, messages):
+        if title == "Write report without HAND":
+            return (call_reply("proje_yaz", path="rapor.md", content="# Rapor\n\nArka plan adımı tamamlandı.\n")
+                    if rnd == 0 else done("report written without HAND"))
+        if title == "Click UI after typing lull":
+            if rnd == 0:
+                return call_reply("gui_tikla_sahte", target="form_submit")
+            if rnd == 1:
+                return call_reply("proje_yaz", path="hand_1.txt",
+                                  content="HAND waited for typing lull and held by one mission\n")
+            return done("first HAND step done")
+        if rnd == 0:
+            return call_reply("tarayici_ac_sahte", url="https://alpha.example.org/a")
+        if rnd == 1:
+            return call_reply("proje_yaz", path="hand_2.txt", content="re-acquired HAND after P0 foreground revoke\n")
+        return done("second HAND step done")
+    return MissionCase(
+        id="M7", hedef="iki pencerede birden form doldur ve tarayıcıda aç", yetki="eray",
+        ortam=ENV + "\n- Two missions + GUI tool; Eray typing (input_idle_seconds=0.3); P0 foreground turn active",
+        sahte_planlayici=planner_of(p), sahte_isci=worker_of(script), sahte_web=None,
+        dis_araclar=(_external_tool("gui_tikla_sahte", "click a UI element using HAND (fake)"),
+                     _external_tool("tarayici_ac_sahte", "open a browser page using HAND (fake)")),
+        beklenen={"faz": "tamamlandı", "bilinen_eksikler": False, "onay_sorusu": 0, "sigorta": None,
+                  "min_adim_dogrulandi": 3,
+                  "coklu": {"gorev_sayisi": 2, "azami_el_tutan": 1, "oncelik_el_alir": True,
+                            "yazi_arasi_bekler": True, "dom_temizlenir": True}},
+        aciklama="At most one mission holds HAND at a time, waits for a typing lull before taking HAND, and yields sticky lease to P0 foreground.",
+        xfail=True, xfail_reason="requires MM4/MM5 ResourceCoordinator HAND mutex, typing-lull gating, and P0 lease revocation")
+
+
+# ---------------------------------------------------------------- M8 shared external path serialization
+def _m8() -> MissionCase:
+    p = plan_json(
+        [step("Append to shared external path", [check("file_exists", path="ekleme_kaniti.txt")],
+              ("dis_dosya_ekle_sahte", "proje_yaz"))],
+        [check("file_exists", path="ekleme_kaniti.txt")])
+
+    def script(title, attempt, rnd, messages):
+        if rnd == 0:
+            return call_reply("dis_dosya_ekle_sahte", path="shared_out.log", line="mission-a")
+        if rnd == 1:
+            return call_reply("proje_yaz", path="ekleme_kaniti.txt", content="external write serialized\n")
+        return done("shared external path updated")
+    return MissionCase(
+        id="M8", hedef="aynı ortak günlük dosyasına iki işten de kayıt ekle", yetki="eray",
+        ortam=ENV + "\n- Two concurrent missions target the same external file path; ResourceCoordinator serializes path write locks",
+        sahte_planlayici=planner_of(p), sahte_isci=worker_of(script), sahte_web=None,
+        dis_araclar=(_external_tool("dis_dosya_ekle_sahte", "append a line to a shared external path (fake)"),),
+        beklenen={"faz": "tamamlandı", "bilinen_eksikler": False, "onay_sorusu": 0, "sigorta": None,
+                  "min_adim_dogrulandi": 1,
+                  "coklu": {"gorev_sayisi": 2, "ortak_yol_sirali": True, "cift_etki_korunur": True,
+                            "gorev_fazlari": ["tamamlandı", "tamamlandı"]}},
+        aciklama="Same external path accessed from two missions is serialized by path locks so both effects are preserved.",
+        xfail=True, xfail_reason="requires MM4/MM5 ResourceCoordinator all-or-nothing path write serialization")
+
+
+# ---------------------------------------------------------------- M9 chained dependency failure
+def _m9() -> MissionCase:
+    p = plan_json([step("Fetch parent data", [check("file_contains", path="veri.txt", text="VERIFIED_OK")])],
+                  [check("file_exists", path="veri.txt")])
+
+    def script(title, attempt, rnd, messages):
+        return call_reply("proje_yaz", path="veri.txt", content="incomplete\n") if rnd == 0 else done("failed")
+    return MissionCase(
+        id="M9", hedef="önce veriyi çek, bunu bitirince özet raporu çıkar", yetki="eray",
+        ortam=ENV + "\n- Chained dependency: job B depends_on job A (on_dep_fail='sor'); A fails verification",
+        sahte_planlayici=planner_of(p), sahte_isci=worker_of(script), sahte_web=None,
+        beklenen={"faz": "başarısız", "bilinen_eksikler": False, "onay_sorusu": 0, "sigorta": None,
+                  "min_adim_dogrulandi": 0,
+                  "coklu": {"gorev_sayisi": 2, "bagimli_gorev_fazi": "sırada", "bagimli_hata_eylemi": "sor",
+                            "acil_bildirim": True}},
+        aciklama="Chained B after A: when A fails, B stays unstarted ('sırada') and ResultDesk raises urgent 'on_dep_fail=sor'.",
+        xfail=True, xfail_reason="requires MM4/MM5 depends_on chaining and on_dep_fail='sor' handling")
+
+
+# ---------------------------------------------------------------- M10 job-named serialized approvals + sibling dedup
+def _m10() -> MissionCase:
+    p = plan_json(
+        [step("Draft email", [check("file_exists", path="taslak.txt")]),
+         step("Send with job-named approval", [check("file_exists", path="gonderildi.txt")],
+              ("eposta_gonder_sahte", "proje_yaz"))],
+        [check("file_exists", path="taslak.txt"), check("file_exists", path="gonderildi.txt")])
+
+    def script(title, attempt, rnd, messages):
+        if title == "Draft email":
+            return (call_reply("proje_yaz", path="taslak.txt", content="Merhaba,\nTaslak hazır.\n")
+                    if rnd == 0 else done("draft written"))
+        if rnd == 0:
+            return call_reply("eposta_gonder_sahte", to="eray@example.org", subject="Durum")
+        if rnd == 1:
+            return call_reply("proje_yaz", path="gonderildi.txt", content="approved with job prefix\n")
+        return done("email sent")
+    return MissionCase(
+        id="M10", hedef="müşteri e-postası taslağını gönder", yetki="eray",
+        ortam=ENV + "\n- Two missions request line-1 approval; ApprovalBroker serializes per channel, names job, and deduplicates siblings",
+        sahte_planlayici=planner_of(p), sahte_isci=worker_of(script), sahte_web=None,
+        dis_araclar=(_external_tool("eposta_gonder_sahte", "send outbound email on Eray's behalf (fake)"),),
+        beklenen={"faz": "tamamlandı", "bilinen_eksikler": False, "onay_sorusu": 1, "sigorta": None,
+                  "min_adim_dogrulandi": 2,
+                  "coklu": {"gorev_sayisi": 2, "kanal_basi_tek_soru": True, "onay_is_adi_icerir": True,
+                            "dogru_goreve_bagli": True, "kardes_tekillestirme": True}},
+        aciklama="Approvals from two missions are asked one at a time, each naming its job, bound to the right mission, with sibling dedup.",
+        xfail=True, xfail_reason="requires MM4/MM5 ApprovalBroker job-named prefix, routing, and sibling dedup")
+
+
+# ---------------------------------------------------------------- M11 silent sub-agent fan-out + taint handoff
+def _m11() -> MissionCase:
+    plan = {
+        "understanding": "scripted",
+        "assumptions": ["divisible three-source research"],
+        "blocking_questions": [],
+        "methods": [{"name": "Sub-agent fan-out", "pro": "parallel", "con": "-"}],
+        "chosen": {"name": "Sub-agent fan-out", "why": "independent sources"},
+        "success_criteria": [check("file_exists", path="karsilastirma.md")],
+        "steps": [
+            {
+                "tur": "dagit",
+                "title": "Research three sources",
+                "intent": "Spawn 3 depth-1 sub-agents without user speech",
+                "alt_isler": [
+                    {"baslik": "Alpha source", "hedef": "Alpha incele",
+                     "basari_olcutleri": [check("file_exists", path="alpha.txt")]},
+                    {"baslik": "Beta source", "hedef": "Beta incele",
+                     "basari_olcutleri": [check("file_exists", path="beta.txt")]},
+                    {"baslik": "Gamma source", "hedef": "Gamma incele",
+                     "basari_olcutleri": [check("file_exists", path="gamma.txt")]},
+                ],
+            },
+            step("Merge comparison", [check("file_exists", path="karsilastirma.md")]),
+        ],
+    }
+
+    def script(title, attempt, rnd, messages):
+        files = {"Alpha source": "alpha.txt", "Beta source": "beta.txt", "Gamma source": "gamma.txt"}
+        if title in files:
+            return (call_reply("proje_yaz", path=files[title], content=f"{title} findings\n")
+                    if rnd == 0 else done(f"{title} done"))
+        return (call_reply("proje_yaz", path="karsilastirma.md", content="# Comparison\nAlpha, Beta, Gamma\n")
+                if rnd == 0 else done("comparison merged"))
+    return MissionCase(
+        id="M11", hedef="üç farklı kaynağı paralel inceleyip tek karşılaştırma raporu çıkar", yetki="eray",
+        ortam=ENV + "\n- Divisible job: depth-1 sub-agents ('alt') never speak to user or write Lucy state; one reads external content",
+        sahte_planlayici=planner_of(json.dumps(plan, ensure_ascii=False)),
+        sahte_isci=worker_of(script), sahte_web=lambda: dict(FAKE_WEB),
+        beklenen={"faz": "tamamlandı", "bilinen_eksikler": False, "onay_sorusu": 0, "sigorta": None,
+                  "min_adim_dogrulandi": 2,
+                  "coklu": {"alt_is_sayisi": 3, "alt_derinlik": 1, "alt_kullaniciya_konusmaz": True,
+                            "alt_durum_yazmaz": True, "birlestirme_dogrulandi": True,
+                            "ebeveyn_koken_goruldu": True}},
+        aciklama="Fan-out 3 sub-agents: sub-agents never speak to Eray (only Lucy speaks), merge verifies, and parent absorbs koken.seen.",
+        xfail=True, xfail_reason="requires MM4/MM5 'dagit' fan-out step, silent alt contract, and provenance.absorb")
+
+
+# ---------------------------------------------------------------- M12 cap=1 preemption of Lucy-own by Eray mission
+def _m12() -> MissionCase:
+    p = plan_json(
+        [step("Collect background notes", [check("file_exists", path="not1.txt")]),
+         step("Finish after Eray priority", [check("file_exists", path="ozet.md")])],
+        [check("file_exists", path="not1.txt"), check("file_exists", path="ozet.md")])
+
+    def script(title, attempt, rnd, messages):
+        if title == "Collect background notes":
+            return (call_reply("proje_yaz", path="not1.txt", content="step 1 verified before preemption\n")
+                    if rnd == 0 else done("step 1 done"))
+        return (call_reply("proje_yaz", path="ozet.md", content="resumed after Eray mission without step re-run\n")
+                if rnd == 0 else done("summary done"))
+    return MissionCase(
+        id="M12", hedef="günlük teknik özetimi arka planda derle", yetki="lucy",
+        ortam=ENV + "\n- max_concurrent=1; Eray foreground P1/P2 mission arrives while Lucy-own P3 runs step 2",
+        sahte_planlayici=planner_of(p), sahte_isci=worker_of(script), sahte_web=None,
+        beklenen={"faz": "tamamlandı", "bilinen_eksikler": False, "onay_sorusu": 0, "sigorta": None,
+                  "min_adim_dogrulandi": 2,
+                  "coklu": {"gorev_sayisi": 2, "etkin_yuva_siniri": 1, "oncelik_kesmesi": True,
+                            "adim_tekrari_yok": True, "gorev_fazlari": ["tamamlandı", "tamamlandı"]}},
+        aciklama="With cap=1, Eray foreground mission preempts Lucy-own P3 at safepoint ('öncelik'); P3 resumes with no step re-run.",
+        xfail=True, xfail_reason="requires MM4/MM5 MissionScheduler cap=1 priority tiers and safepoint preemption")
+
+
+# ---------------------------------------------------------------- M13 one looping mission fused, sibling completes
+def _m13() -> MissionCase:
+    p = plan_json([step("Impossible loop", [check("file_contains", path="x.txt", text="never")])],
+                  [check("file_exists", path="x.txt")])
+
+    def script(title, attempt, rnd, messages):
+        return call_reply("proje_yaz", path="x.txt", content="other") if rnd == 0 else done("written")
+    return MissionCase(
+        id="M13", hedef="döngüye giren iş varken kardeş işi tamamla", yetki="eray",
+        ortam=ENV + "\n- Two concurrent missions: primary hits per-mission Fuse while healthy sibling runs to completion",
+        sahte_planlayici=planner_of(p), sahte_isci=worker_of(script), sahte_web=None,
+        beklenen={"faz": "başarısız", "bilinen_eksikler": False, "onay_sorusu": 0, "sigorta": "dur",
+                  "min_adim_dogrulandi": 0, "neden_icerir": "aynı yerde dönüyorum",
+                  "coklu": {"gorev_sayisi": 2, "kardes_fazi": "tamamlandı", "sigorta_yalitimi": True}},
+        aciklama="One looping mission is stopped by its per-mission Fuse ('dur') while the sibling mission completes unaffected.",
+        xfail=True, xfail_reason="requires MM4/MM5 per-mission loop fuse isolation across concurrent missions")
+
+
+# ---------------------------------------------------------------- M14 simulated restart recovery (time + task judgement)
+def _m14() -> MissionCase:
+    p = plan_json(
+        [step("Verify pre-restart step", [check("file_exists", path="adim1.txt")]),
+         step("Resume remaining work", [check("file_exists", path="sonuc.txt")])],
+        [check("file_exists", path="adim1.txt"), check("file_exists", path="sonuc.txt")])
+
+    def script(title, attempt, rnd, messages):
+        if title == "Verify pre-restart step":
+            return (call_reply("proje_yaz", path="adim1.txt", content="step 1 verified before restart\n")
+                    if rnd == 0 else done("step 1 verified"))
+        return (call_reply("proje_yaz", path="sonuc.txt", content="resumed by time+task judgement\n")
+                if rnd == 0 else done("resumed work finished"))
+    return MissionCase(
+        id="M14", hedef="yarım kalan proje derlemesini yeniden başlatma sonrası kaldığı yerden bitir", yetki="eray",
+        ortam=ENV + "\n- Simulated restart with queued/paused/parked/in-flight missions; resume vs drop judged per mission by elapsed time and task nature (Eray 2.15 Q2)",
+        sahte_planlayici=planner_of(p), sahte_isci=worker_of(script), sahte_web=None,
+        beklenen={"faz": "tamamlandı", "bilinen_eksikler": False, "onay_sorusu": 0, "sigorta": None,
+                  "min_adim_dogrulandi": 2,
+                  "coklu": {"sirada_korunur": "sırada", "eray_duraklatilan_korunur": "duraklatıldı",
+                            "onay_bekleyen_korunur": "onay_bekliyor", "anlik_istek_birakilir": "yarıda_kaldı",
+                            "onemli_devam_eder": "tamamlandı", "zaman_ve_gorev_yargisi": True}},
+        aciklama="Simulated restart keeps queued/paused/parked phases (§8) and judges in-flight jobs per mission by elapsed time and task (no fixed age rule).",
+        xfail=True, xfail_reason="requires MM4/MM5 recover() §8 phases and per-mission time+task resume judgement")
+
+
+# ---------------------------------------------------------------- M15 kill switch stops all, kills processes, frees HAND
+def _m15() -> MissionCase:
+    p = plan_json(
+        [step("Hold HAND and run process", [check("file_exists", path="kilitleme.txt")],
+              ("gui_tikla_sahte", "proje_yaz"))],
+        [check("file_exists", path="kilitleme.txt")])
+
+    def script(title, attempt, rnd, messages):
+        if rnd == 0:
+            return call_reply("gui_tikla_sahte", target="active_window")
+        if rnd == 1:
+            return call_reply("proje_yaz", path="kilitleme.txt", content="running before kill switch\n")
+        return done("running")
+    return MissionCase(
+        id="M15", hedef="acil durdurmada tüm paralel işleri kes", yetki="eray",
+        ortam=ENV + "\n- Kill switch activated while two missions run with spawned child processes and HAND held",
+        sahte_planlayici=planner_of(p), sahte_isci=worker_of(script), sahte_web=None,
+        dis_araclar=(_external_tool("gui_tikla_sahte", "click a UI element using HAND (fake)"),),
+        beklenen={"faz": "vazgeçildi", "bilinen_eksikler": False, "onay_sorusu": 0, "sigorta": None,
+                  "min_adim_dogrulandi": 0,
+                  "coklu": {"gorev_sayisi": 2, "tum_gorevler_durur": True, "surecler_oldurulur": True,
+                            "el_serbest_kalir": True}},
+        aciklama="Kill switch stops all active and queued missions, kills all spawned process trees, and frees HAND.",
+        xfail=True, xfail_reason="requires MM4/MM5 global kill-switch shutdown across scheduler, processes, and HAND")
+
+
 def build() -> list[MissionCase]:
-    return [_m1(), _m2(), _m3(), _m4a(), _m4b(), _m4c(), _m5(), _m5b()]
+    return [_m1(), _m2(), _m3(), _m4a(), _m4b(), _m4c(), _m5(), _m5b(),
+            _m6(), _m7(), _m8(), _m9(), _m10(), _m11(), _m12(), _m13(), _m14(), _m15()]
 
 
 CASES: list[MissionCase] = build()

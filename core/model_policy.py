@@ -36,8 +36,11 @@ DEFAULT_MODEL = {
 # (varsayılan) iken ağ geçidi `build_chain` anthropic çiftlerini çıkarır: bugünkü sıra aynen kalır.
 CLAUDE_SONNET = "claude-sonnet-5-5"
 CLAUDE_OPUS = "claude-opus-5-5"
+# Haiku 5.5: cheap bulk page extracts only (step 5 T7a, plan v2.2); never chat/understanding/approval.
+CLAUDE_HAIKU = "claude-haiku-5-5"
 _SONNET = ("anthropic", CLAUDE_SONNET)
 _OPUS = ("anthropic", CLAUDE_OPUS)
+_HAIKU = ("anthropic", CLAUDE_HAIKU)
 
 # Görev türü -> [(sağlayıcı, model|None), ...]
 _DEFAULTS = {
@@ -64,6 +67,10 @@ _DEFAULTS = {
     # Ekrana bakma (görme): yalnız Claude denemesi. Yedek (görebilen OpenRouter modeli, hızlı/ağır seçimiyle)
     # tools/vision.py `_send_vision_request` bugünkü yolunda; geçit içinde ağır modele düşüp onu atlamasın.
     "vision": [_SONNET],
+    # Step 5 T7a: multi-source research. `research` = query planning + synthesis + "enough?" verdict (Opus);
+    # `research_extract` = question-focused extract of one page (Haiku; own purpose = own runaway fuse).
+    "research": [_OPUS, ("deepseek", None), ("openrouter", None), ("gemini", None)],
+    "research_extract": [_HAIKU, ("deepseek", None), ("openrouter", None)],
 }
 
 # Rol profilleri (spec tablosu; config/agents.json → anthropic_profiles önceliklidir). Opus 5.5'te düşünme
@@ -71,11 +78,14 @@ _DEFAULTS = {
 _LOW_LATENCY = {"model": CLAUDE_SONNET, "thinking": {"type": "between_tools"}, "effort": "low"}
 _CONVERSE = {"model": CLAUDE_SONNET, "thinking": {"type": "between_tools"}, "effort": "medium"}
 _DEEP = {"model": CLAUDE_OPUS, "thinking": {"type": "adaptive"}, "effort": "high"}
+# Haiku 5.5 takes adaptive thinking only (no `between_tools`); low effort for short extracts.
+_EXTRACT = {"model": CLAUDE_HAIKU, "thinking": {"type": "adaptive"}, "effort": "low"}
 _ANTHROPIC_PROFILES: dict[str, dict] = {
     **{p: _LOW_LATENCY for p in ("understand", "live", "router", "observer")},
     **{p: _CONVERSE for p in ("chat", "summarize", "vision")},
     **{p: _DEEP for p in ("planner", "mission_planner", "mission_worker", "critic", "learn", "yasam_yansima",
-                              "recovery")},
+                              "recovery", "research")},
+    "research_extract": _EXTRACT,
 }
 
 _cache = {"path": None, "data": None}
@@ -214,6 +224,7 @@ _PRICING = {
     "openrouter:openai/gpt-oss-120b": (0.15, 0.6, 0.15),
     "claude-sonnet-5-5": (2.0, 10.0, 0.10),
     "claude-opus-5-5": (4.0, 20.0, 0.20),
+    "claude-haiku-5-5": (0.10, 0.50, 0.01),
 }
 
 

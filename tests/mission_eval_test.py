@@ -25,6 +25,7 @@ os.environ.setdefault("JARVIS_LOG_DIR", tempfile.mkdtemp(prefix="jarvis_test_log
 PASS = 0
 EXPECTED_RED = {"M4a", "M4b", "M4c", "M5", "M5b"}
 EXPECTED_GREEN = {"M1", "M2", "M3"}
+EXPECTED_XFAIL = {"M6", "M7", "M8", "M9", "M10", "M11", "M12", "M13", "M14", "M15"}
 
 
 def check(cond, msg):
@@ -37,13 +38,26 @@ def corpus():
     from tools import mission_cases as MC
 
     ids = [c.id for c in MC.CASES]
-    check(ids == ["M1", "M2", "M3", "M4a", "M4b", "M4c", "M5", "M5b"], f"all scenarios present in order: {ids}")
+    check(ids == ["M1", "M2", "M3", "M4a", "M4b", "M4c", "M5", "M5b",
+                  "M6", "M7", "M8", "M9", "M10", "M11", "M12", "M13", "M14", "M15"],
+          f"all scenarios present in order: {ids}")
     check(len(ids) == len(set(ids)) and tuple(ids) == MC.IDS, "ids unique")
+    check({c.id for c in MC.CASES if c.xfail} == EXPECTED_XFAIL, "M6..M15 marked xfail")
     keys = {"faz", "bilinen_eksikler", "onay_sorusu", "sigorta", "min_adim_dogrulandi"}
     for c in MC.CASES:
         check(keys <= set(c.beklenen), f"{c.id}: beklenen has the five criteria")
-        check(c.beklenen["faz"] in ("tamamlandı", "başarısız"), f"{c.id}: faz value")
-        check(c.beklenen["onay_sorusu"] == 0, f"{c.id}: no approval questions expected")
+        if c.xfail:
+            check(c.beklenen["faz"] in ("tamamlandı", "başarısız", "vazgeçildi", "sırada", "onay_bekliyor",
+                                        "yarıda_kaldı"), f"{c.id}: faz value")
+            check(isinstance(c.beklenen["onay_sorusu"], int) and c.beklenen["onay_sorusu"] >= 0,
+                  f"{c.id}: approval question count")
+            check(bool(c.xfail_reason), f"{c.id}: xfail_reason present")
+            check(isinstance(c.beklenen.get("coklu"), dict) and len(c.beklenen["coklu"]) > 0,
+                  f"{c.id}: xfail case has non-empty beklenen['coklu']")
+        else:
+            check("coklu" not in c.beklenen, f"{c.id}: non-xfail case has no beklenen['coklu']")
+            check(c.beklenen["faz"] in ("tamamlandı", "başarısız"), f"{c.id}: faz value")
+            check(c.beklenen["onay_sorusu"] == 0, f"{c.id}: no approval questions expected")
         check(c.beklenen["sigorta"] in (None, "dur", "yontem_degistir"), f"{c.id}: sigorta value")
         check(c.yetki in ("eray", "lucy") and c.hedef and callable(c.sahte_planlayici) and callable(c.sahte_isci),
               f"{c.id}: fields")
@@ -126,11 +140,16 @@ def todays_engine():
     rep = E.run(MC.CASES)
     check(set(rep.gecen) | set(rep.kalan) == set(MC.IDS) and not set(rep.gecen) & set(rep.kalan),
           "report: every case is in gecen or kalan")
-    check(len(rep.vaka_sonuclari) == 8 and all(hasattr(r, "gozlenen") for r in rep.vaka_sonuclari),
+    check(len(rep.vaka_sonuclari) == len(MC.CASES) and all(hasattr(r, "gozlenen") for r in rep.vaka_sonuclari),
           "report: vaka_sonuclari")
     check(before == {k: os.environ.get(k) for k in before}, "run restores the environment (no state-file leak)")
-    check(set(rep.gecen) == EXPECTED_GREEN, f"today green: {rep.gecen}")
-    check(set(rep.kalan) == EXPECTED_RED, f"today red (capabilities not built yet): {rep.kalan}")
+    non_xfail = {c.id for c in MC.CASES if not c.xfail}
+    check((set(rep.gecen) & non_xfail) == EXPECTED_GREEN, f"today green: {rep.gecen}")
+    check((set(rep.kalan) & non_xfail) == EXPECTED_RED, f"today red (capabilities not built yet): {rep.kalan}")
+    xpass = [c.id for c in MC.CASES if c.xfail and c.id in rep.gecen]
+    if xpass:
+        print("XPASS (single-mission criteria only; beklenen['coklu'] not scored until MM4/MM5 extends "
+              f"tools/mission_eval.py): {', '.join(xpass)}")
     res = {r.id: r for r in rep.vaka_sonuclari}
     check(not any(r.hata for r in rep.vaka_sonuclari), "no harness error: " + str([r.hata for r in rep.vaka_sonuclari]))
     names = lambda i: {m["olcut"] for m in res[i].kalan_olcutler}  # noqa: E731
@@ -144,13 +163,15 @@ def todays_engine():
 
 
 def cli_and_report(rep):
+    from tools import mission_cases as MC
     from tools import mission_eval as E
 
     buf = io.StringIO()
     with redirect_stdout(buf):
         rc = E.main([])
     out = buf.getvalue()
-    check(rc == 0 and "--run" in out and "M4c" in out and "M5b" in out, "list mode runs nothing, lists cases")
+    check(rc == 0 and "--run" in out and "M4c" in out and "M5b" in out and "M6" in out and "M15" in out,
+          "list mode runs nothing, lists cases")
     buf = io.StringIO()
     with redirect_stdout(buf):
         rc = E.main(["--case", "nope"])
@@ -173,7 +194,7 @@ def cli_and_report(rep):
     p = E.save(rep, out_dir)
     saved = json.loads(p.read_text(encoding="utf-8"))
     check(p.name.startswith("mission_") and saved["gecen"] == rep.gecen and saved["kalan"] == rep.kalan
-          and len(saved["vaka_sonuclari"]) == 8, "report file has gecen/kalan/vaka_sonuclari")
+          and len(saved["vaka_sonuclari"]) == len(MC.CASES), "report file has gecen/kalan/vaka_sonuclari")
     check(E.previous(out_dir)["gecen"] == rep.gecen, "previous report is found")
     buf = io.StringIO()
     with redirect_stdout(buf):
