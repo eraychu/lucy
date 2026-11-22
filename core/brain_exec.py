@@ -331,6 +331,18 @@ def _p0_sonuc(el, result):
     return f"{result}\n[{note}]" if note else result
 
 
+# live-2 A10: a chat turn never waits synchronously on a background job. Once Eray's turn has handed work to the
+# background (a real start, or a status read showing an open job), a pure delay tool does not sleep there: it returns
+# at once and the model answers now; the result comes later through the result desk (`hooks._on_finished`). Turn
+# state (the audit id the tool pool carries), not words (ADR-043); background threads and later turns wait normally.
+_BEKLEME_ARACLARI = frozenset({"wait"})
+_BEKLEME_YOK = ("BEKLENMEDİ — bu turda arka plana verilmiş iş kendi başına sürüyor; sohbet turunda onu beklemek Eray'la "
+                "konuşmayı kilitler. Şimdi Eray'a cevap ver: yalnız başlattığını ya da şu anki durumu söyle, sonuç "
+                "uydurma. İş bitince sonucu sana ben getiririm; o zaman anlatırsın.")
+_BEKLEME_NOTU = ("Sonucu bu turda bekleme (wait çağırma); Eray'a hemen cevap ver, iş bitince sonucu sana ben "
+                 "getiririm.")
+
+
 def _bg_ekleri() -> str:
     """CT1 (d): arka plan görevinin onay cevabındaki ek (`mind/bg_events` görevin ek kutusuna koyar; kutunun adı görevin
     iş parçacığının adıdır, `core/tasks`). Görev onay sonucuyla birlikte okur. Kullanıcı turunda ek, döngünün turun ek
@@ -714,10 +726,37 @@ class ToolExecutorMixin:
         `step_runner._tek_karar_yurut`'ta) çağrılır; kayıtta yoksa eski dallar (`_dispatch_legacy`), sonra MCP."""
         from core.arac import kayit
 
+        tur = self._sohbet_turu()
+        if tur and str(name).casefold() in _BEKLEME_ARACLARI and getattr(self, "_arka_plan_turu", "") == tur:
+            return _BEKLEME_YOK   # A10: the job runs on its own; this turn answers now
         arac = kayit.get(name)
         if arac is not None and arac.kanallar & kayit.BEYIN_KANALLARI:
-            return arac.yurut(dict(arguments or {}), kayit.Baglam(beyin=self, question=question))
-        return self._dispatch_legacy(name, arguments, question)
+            res = arac.yurut(dict(arguments or {}), kayit.Baglam(beyin=self, question=question))
+        else:
+            res = self._dispatch_legacy(name, arguments, question)
+        if tur and self._is_arka_planda(name, res):
+            self._arka_plan_turu = tur
+        return res
+
+    def _sohbet_turu(self) -> str:
+        """A10: the id of Eray's live chat turn (its audit id, carried into the tool pool), or "" outside it."""
+        from core.turn import lane
+
+        return str(getattr(self, "_agent_task_id", "") or "") if lane.in_user_turn() else ""
+
+    def _is_arka_planda(self, name, res) -> bool:
+        """A10: did this call leave the turn with work in the background — a start that really started/queued, or a
+        status read while one of the jobs is still open (read now, not the text the model sees)?"""
+        if name == "start_background_task":
+            # fail-closed: only our own success lines (engine/legacy start, queued) count; any refusal or error waits
+            return str(res or "").lstrip().startswith("Arka plan görevi ")
+        if name != "list_background_tasks":
+            return False
+        from core.task_engine import hooks
+
+        tasks = getattr(self, "tasks", None)
+        legacy = tasks.list_tasks() if tasks is not None else []
+        return hooks.has_active() or any(t.status in ("running", "waiting_approval") for t in legacy)
 
     def _dispatch_legacy(self, name, arguments, question=""):
         """Eski araç dalları (R3'te kayıt yürütücülerine taşınıp silinir). Yalnız `_dispatch_tool`'dan ve R2 kayıt
@@ -875,7 +914,8 @@ class ToolExecutorMixin:
             return (
                 f"Arka plan görevi başlatıldı -> ID: {rec.id} | Başlık: {rec.title}\n"
                 "[NOT: Görev az önce kuyruğa alındı; henüz hiçbir adım yapılmadı. Eray'a yalnızca başlattığını söyle; "
-                "açılan sayfa, ilerleme veya sonuç uydurma. Gerçek durum için [CANLI ARKA PLAN GÖREVLERİ] bölümüne bak.]"
+                "açılan sayfa, ilerleme veya sonuç uydurma. Gerçek durum için [CANLI ARKA PLAN GÖREVLERİ] bölümüne bak. "
+                f"{_BEKLEME_NOTU}]"
             )
         if name == "list_background_tasks":
             items = self.tasks.list_tasks()

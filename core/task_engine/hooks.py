@@ -325,11 +325,26 @@ def start(goal: str, yetki=None, task_id: str = "", *, title: str = "", jarvis=N
     if once:
         return (f"Arka plan görevi sıraya alındı -> ID: {m.id} (iş: {is_id}) | Başlık: {ad[:80]} | önce biten: {once}\n"
                 "[NOT: Bu iş, önceki iş kanıtla bitince başlayacak; henüz başlamadı. Eray'a yalnızca sıraya aldığını "
-                "söyle; önceki iş başarısız olursa ona sorarım.]")
+                "söyle; önceki iş başarısız olursa ona sorarım. Bu turda bekleme (wait çağırma); Eray'a hemen "
+                "cevap ver.]")
     return (f"Arka plan görevi başlatıldı -> ID: {m.id} (iş: {is_id}) | Başlık: {ad[:80]}\n"
             "[NOT: Görev az önce görev motoruna verildi; henüz hiçbir adım doğrulanmadı. Eray'a yalnızca başlattığını "
             "söyle; ilerleme veya sonuç uydurma. Gerçek durum için list_background_tasks; gelişmeleri sana ben "
-            "bildiririm. Eray'la sohbet bu sırada sürer.]")
+            "bildiririm. Eray'la sohbet bu sırada sürer: sonucu bu turda bekleme (wait çağırma), Eray'a hemen cevap "
+            "ver; iş bitince sonucu sana ben getiririm.]")
+
+
+def has_active() -> bool:
+    """live-2 A10: is any background mission still open (running, queued, parked)? Read now from the engine store; a
+    chat turn that reads this does not wait on it (`ToolExecutorMixin._dispatch_tool`)."""
+    eng = _S["engine"]
+    if eng is None:
+        return False
+    try:
+        return any(getattr(m, "kind", "") != "alt" for m in eng.store.active())
+    except (OSError, ValueError, AttributeError):
+        _swallowed()
+        return False
 
 
 def progress(gorev_id: str) -> str:
