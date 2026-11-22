@@ -86,6 +86,15 @@
     **Y2 + live-2 fixes F1-F8** (`wf_1a7ca43f-877`, plan `.superpowers/sdd/2026-11-22-y2/plan-v1.md` + critic; Eray's
     open D1: own space at %LOCALAPPDATA%\Lucy by default); **step 6 planning**. Watchdog script now
     `C:/Users/Eraychu/Jarvis-wt/watchdog.sh` (the scratchpad was wiped with TEMP).
+  - **~20:00 RESUME POINT (before /compact):** running workflows (notifications arrive in the new context):
+    C5 `wf_09798c43-1d3` (script `c5-flow-*.js`), Y2 + live-2 fixes `wf_1a7ca43f-877` (`y2-fix-flow-*.js`), step 6
+    `wf_26f25cc4-f4e` (`step6-flow-*.js`, plan `.superpowers/sdd/2026-11-22-adim6/plan-v2.md` + critic rounds 1-2;
+    this run covers G0,S0,S1,S3,S4,S5,S6,S8,E2E). TODO when Y2 merges: run step6-flow again with
+    args {maxf:2, only:["S2","S7"], premerged:[all merged step-6 ids], final:true} -> REV + ADR-056. Then: docs batch
+    (a/b/c-notes, C6/C5/Y2/step-6 docs-todo.md), Eray's checklists. Eray open decisions: K19 rule confirm, Y2 D1
+    (own space location), E4 idle micro. **Claude-plan quota 60% used (Eray 20:00):** prefer Antigravity (Gemini
+    non-security work, docs, second reviews; agy Claude pool for long reviews); keep orchestrator wake-ups few (no
+    watchdog re-arm loop).
   - Orchestrator commits on main ALSO go through `suite.py --exec <main> -- git commit ...` (an unlocked commit made
     the MM2 ff-merge fail). If the workflow stops: read its journal, `git log` for "Step 5 <id>", and relaunch a
     continuation with the merged set pre-filled.
