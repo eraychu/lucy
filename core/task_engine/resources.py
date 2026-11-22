@@ -37,14 +37,15 @@ from collections import deque
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from typing import Callable, ContextManager, Iterator
+from core import config
 
 # ---------------------------------------------------------------- engineering limits
-P0_EL_BEKLEME_SN = 3.0      # engineering limit (ADR-044): live turn waits this long for an in-flight action, then aborts it
-EL_YAPISKAN_SN = 20.0       # engineering limit (ADR-044): idle sticky HAND lease watchdog
-BEKLEME_ADIMI_SN = 0.25     # engineering limit (ADR-044): wait tick for cancel/abort/watchdog checks
-YAZMA_DURAKSAMA_SN = 1.5    # engineering limit (ADR-044): perception threshold for "Eray paused typing"
-KENDI_GIRDI_PAYI_SN = 0.15  # engineering limit (ADR-044): tick slack around Lucy's own injected input windows
-KENDI_GIRDI_HALKA = 64      # engineering limit (ADR-044): remembered own-input windows (ring size, memory bound)
+P0_EL_BEKLEME_SN = config.get("resources.p0_wait_sec")      # engineering limit (ADR-044): live turn waits this long for an in-flight action, then aborts it
+EL_YAPISKAN_SN = config.get("resources.sticky_sec")       # engineering limit (ADR-044): idle sticky HAND lease watchdog
+BEKLEME_ADIMI_SN = config.get("resources.wait_tick_sec")     # engineering limit (ADR-044): wait tick for cancel/abort/watchdog checks
+YAZMA_DURAKSAMA_SN = config.get("resources.typing_pause_sec")    # engineering limit (ADR-044): perception threshold for "Eray paused typing"
+KENDI_GIRDI_PAYI_SN = config.get("resources.own_input_slack_sec")  # engineering limit (ADR-044): tick slack around Lucy's own injected input windows
+KENDI_GIRDI_HALKA = config.get("resources.own_input_ring")      # engineering limit (ADR-044): remembered own-input windows (ring size, memory bound)
 
 P0, P1, P2, P3 = 0, 1, 2, 3
 TUR = "tur"                 # holder id of the live foreground turn (P0)

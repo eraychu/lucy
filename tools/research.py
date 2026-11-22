@@ -30,15 +30,16 @@ from urllib.parse import urlparse
 
 from core.jarvis_log import swallowed as _swallowed
 from core.loop_fuse import Fuse
+from core import config
 
 FUSE_PURPOSE = "arastirma"
 PLAN_PURPOSE = "research"
 EXTRACT_PURPOSE = "research_extract"
-ARAMA_SONUC = 8                  # engineering limit (ADR-044): results asked from the search backend per query
-PLAN_MAX_TOKENS = 1500           # engineering limit (ADR-044): model output budget, not a behaviour cap
-SENTEZ_MAX_TOKENS = 6000         # engineering limit (ADR-044)
-OZUT_MAX_TOKENS = 1500           # engineering limit (ADR-044)
-LLM_ZAMAN_ASIMI_SN = 120.0       # engineering limit (ADR-044)
+ARAMA_SONUC = config.get("research.search_results")                  # engineering limit (ADR-044): results asked from the search backend per query
+PLAN_MAX_TOKENS = config.get("research.plan_max_tokens")           # engineering limit (ADR-044): model output budget, not a behaviour cap
+SENTEZ_MAX_TOKENS = config.get("research.synth_max_tokens")         # engineering limit (ADR-044)
+OZUT_MAX_TOKENS = config.get("research.summary_max_tokens")           # engineering limit (ADR-044)
+LLM_ZAMAN_ASIMI_SN = config.get("research.llm_timeout_sec")       # engineering limit (ADR-044)
 _FENCE_RE = re.compile(r"^```[a-zA-Z]*\s*|\s*```$")   # formatting only (ADR-043): strip a code fence
 
 

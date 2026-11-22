@@ -16,11 +16,12 @@ from collections import deque
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Literal
+from core import config
 
-MAX_EVENTS = 512                  # engineering limit (ADR-044)
-MAX_FAMILIAR = 256                # engineering limit (ADR-044)
-DEFAULT_POLL_S = 2.0              # engineering limit (ADR-044)
-FAMILIARITY_HALF_LIFE_S = 3600.0  # engineering limit (ADR-044)
+MAX_EVENTS = config.get("process_ring.max_events")  # engineering limit (ADR-044)
+MAX_FAMILIAR = config.get("process_ring.max_familiar")  # engineering limit (ADR-044)
+DEFAULT_POLL_S = config.get("process_ring.poll_sec")  # engineering limit (ADR-044)
+FAMILIARITY_HALF_LIFE_S = config.get("process_ring.familiarity_half_life_sec")  # engineering limit (ADR-044)
 
 _ONE_MINUS_EPS = math.nextafter(1.0, 0.0)
 _LOG = logging.getLogger(__name__)

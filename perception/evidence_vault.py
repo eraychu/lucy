@@ -34,11 +34,12 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from core.data_paths import atomic_write_json, data_file
+from core import config
 from tools.sysinspect import scrub as _shared_scrub
 
-DISK_CAP_BYTES = 256 * 1024 * 1024   # engineering limit (ADR-044); config `kanit.disk_tavani_mb` later
-INDEX_READ_TRIES = 3                 # engineering limit (ADR-044): reads of a transiently locked index
-INDEX_READ_RETRY_SN = 0.2            # engineering limit (ADR-044)
+DISK_CAP_BYTES = config.get("kanit.disk_tavani_mb") * 1024 * 1024   # engineering limit (ADR-044)
+INDEX_READ_TRIES = config.get("kanit.index_read_tries")  # engineering limit (ADR-044): reads of a transiently locked index
+INDEX_READ_RETRY_SN = config.get("kanit.index_read_retry_sec")  # engineering limit (ADR-044)
 _LOG = logging.getLogger(__name__)
 _ID_RE = re.compile(r"[^A-Za-z0-9_-]")  # formatting only (ADR-043): path-safe mission id
 _EXTS = (".jpg", ".txt", ".part")

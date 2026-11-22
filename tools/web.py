@@ -9,6 +9,7 @@ import threading
 import warnings
 from typing import Optional
 import httpx
+from core import config
 
 warnings.filterwarnings("ignore")
 try:
@@ -234,11 +235,11 @@ def search_web_live(query: str, max_results: int = 4) -> str:
 # the page_check blocker pass); PDF → pypdf if installed; plain text/JSON as is. The result is a `Parcali`: Lucy's
 # own labels are `rehber`, everything the page wrote (title, date, text, links) is `veri` (external content is data).
 
-SAYFA_BOLUM_KARAKTER = 6000      # engineering limit (ADR-044): section size; long pages are split, never cut
-OKUMA_ZAMAN_ASIMI_SN = 20.0      # engineering limit (ADR-044): HTTP read timeout
-OKUMA_AZAMI_BAYT = 30 * 1024 * 1024   # engineering limit (ADR-044): response size guard (memory)
-ZAYIF_METIN_KARAKTER = 200       # engineering limit (ADR-044): static HTML thinner than this → render in a browser
-BELGE_ONBELLEK = 32              # engineering limit (ADR-044): recently read documents kept for bolum=1,2,… reads
+SAYFA_BOLUM_KARAKTER = config.get("web.section_chars")      # engineering limit (ADR-044): section size; long pages are split, never cut
+OKUMA_ZAMAN_ASIMI_SN = config.get("web.read_timeout_sec")      # engineering limit (ADR-044): HTTP read timeout
+OKUMA_AZAMI_BAYT = config.get("web.max_bytes")   # engineering limit (ADR-044): response size guard (memory)
+ZAYIF_METIN_KARAKTER = config.get("web.weak_text_chars")       # engineering limit (ADR-044): static HTML thinner than this → render in a browser
+BELGE_ONBELLEK = config.get("web.doc_cache")              # engineering limit (ADR-044): recently read documents kept for bolum=1,2,… reads
 # Generic browser client string; no personal data (privacy rule).
 OKUYUCU_AJANI = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
                  "Chrome/130.0 Safari/537.36")

@@ -15,12 +15,13 @@ import subprocess
 import sys
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
+from core import config
 
 _LOG = logging.getLogger(__name__)
 
-LIST_LIMIT = 200          # engineering limit (ADR-044): output size, not behaviour
-STR_LIMIT = 300           # engineering limit (ADR-044)
-EVENT_QUERY_TIMEOUT_S = 8.0  # engineering limit (ADR-044)
+LIST_LIMIT = config.get("sysinspect.list_limit")          # engineering limit (ADR-044): output size, not behaviour
+STR_LIMIT = config.get("sysinspect.str_limit")           # engineering limit (ADR-044)
+EVENT_QUERY_TIMEOUT_S = config.get("sysinspect.event_query_timeout_sec")  # engineering limit (ADR-044)
 
 _MASK = "[gizli]"
 

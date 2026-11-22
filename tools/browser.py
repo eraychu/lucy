@@ -9,6 +9,7 @@ import queue
 import threading
 from playwright.sync_api import TimeoutError as _PWTimeout
 from playwright.sync_api import sync_playwright
+from core import config
 
 
 PROFILE_DIR = Path(__file__).resolve().parent.parent / "data" / "browser_profile"
@@ -490,14 +491,13 @@ def browser_close() -> str:
 
 
 # =========================================================================== step 5 T7a: render / read / download
-# Engineering limits (ADR-044): timeouts of one browser operation, not behaviour caps. They move to config in the
-# step-5 config task.
-RENDER_GOTO_MS = 25000              # engineering limit (ADR-044)
-RENDER_IDLE_MS = 4000               # engineering limit (ADR-044)
-RENDER_TIMEOUT_SN = 150.0           # engineering limit (ADR-044): render + blocker check (vision calls) on the actor
-INDIRME_BASLAMA_MS = 20000          # engineering limit (ADR-044): wait for the download event to start
-INDIRME_ZAMAN_ASIMI_SN = 1800.0     # engineering limit (ADR-044): one whole download incl. save
-TIKLA_MS = 2500                     # engineering limit (ADR-044): one dismissal click
+# Engineering limits (ADR-044): timeouts of one browser operation, not behaviour caps. Read from core/config.py.
+RENDER_GOTO_MS = config.get("browser.render_goto_ms")              # engineering limit (ADR-044)
+RENDER_IDLE_MS = config.get("browser.render_idle_ms")               # engineering limit (ADR-044)
+RENDER_TIMEOUT_SN = config.get("browser.render_timeout_sec")           # engineering limit (ADR-044): render + blocker check (vision calls) on the actor
+INDIRME_BASLAMA_MS = config.get("browser.download_start_ms")          # engineering limit (ADR-044): wait for the download event to start
+INDIRME_ZAMAN_ASIMI_SN = config.get("browser.download_timeout_sec")     # engineering limit (ADR-044): one whole download incl. save
+TIKLA_MS = config.get("browser.click_ms")                     # engineering limit (ADR-044): one dismissal click
 
 PAGE_TEXT_JS = """
 () => {
