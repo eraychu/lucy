@@ -261,6 +261,14 @@ class ConsciousnessSnapshot:
                 lines.append(alan)
         except (ImportError, OSError, ValueError, TypeError, RuntimeError):
             _swallowed()
+        try:
+            from core.gelistirme import line as _gel_line   # S6/S7: own extensions (CORE labels; empty when G-SEC off)
+
+            gel = _gel_line.prompt_line()
+            if gel:
+                lines.append(gel)
+        except (ImportError, OSError, ValueError, TypeError, RuntimeError):
+            _swallowed()
         # Beden/dürüstlük kuralları ÖNCE, uzun cümle listeleri SONA: BLOCK_MAX sınırı yalnız listeyi
         # kısaltır (eskiden "yapamadığın eylemler" satırı kesilip düşüyordu).
         inner = " / ".join(self.inner_lines) if self.inner_lines else "yok"
