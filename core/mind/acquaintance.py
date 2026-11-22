@@ -84,8 +84,8 @@ def _clean_record(raw) -> dict | None:
     if not isinstance(rec.get("id"), str) or rec.get("kim") not in _KIM:
         return None
     try:
-        rec["an"] = float(rec.get("an"))
-    except (TypeError, ValueError):
+        rec["an"] = float(rec["an"])
+    except (KeyError, TypeError, ValueError):
         return None
     for k in ("metin", "kaynak", "etkinlik", "medya"):
         if k in rec:
