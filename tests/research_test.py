@@ -211,6 +211,15 @@ def test_metin_quarantine():
     assert "[ARAŞTIRMA]" in wrapped and "TEK KAYNAKLI" in wrapped
 
 
+def test_metin_sources_with_urls_and_report_hint():
+    llm = _LLM({"sorgular": ["q1"]}, [_synth(
+        bulgular=[{"iddia": "Fiyat 100 TL", "kaynaklar": ["https://a.com/1"], "guven": "orta"}])])
+    out = R.web_research("fiyat?", llm=llm, search=_search(URLS), reader=_reader(PAGES))
+    wrapped = icerik.sar("web_research", out)
+    assert "KAYNAKLAR:" in wrapped and "https://a.com/1" in wrapped
+    assert "URL'siyle" in "".join(t for v, t in out.parcalar if not v)
+
+
 def test_no_behaviour_caps_in_source():
     src = (Path(R.__file__)).read_text(encoding="utf-8")
     for banned in ("MAX_ROUNDS", "MAX_STEPS", "MAX_SOURCES", "MAX_CALLS", "max_rounds", "range(3)"):

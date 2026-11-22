@@ -416,6 +416,7 @@ def metin(sonuc: dict):
         parts.append(rehber("\nKAYNAKLAR:"))
         for k in sonuc["kaynaklar"]:
             parts += [rehber("\n- "), veri(f"{k['url']} | {k['baslik'] or 'başlıksız'} | {k['tarih'] or 'tarih yok'}")]
+        parts.append(rehber("\n(Raporu dosyaya yazarken her kaynağı URL'siyle, biliniyorsa başlık ve tarihiyle listele.)"))
     if sonuc.get("okunamayan"):
         parts.append(rehber("\nOKUNAMAYAN:"))
         for o in sonuc["okunamayan"]:
