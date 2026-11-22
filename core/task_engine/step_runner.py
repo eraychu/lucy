@@ -158,7 +158,9 @@ def _tek_karar_yurut(name: str, args: dict, ctx: Any, spec, external) -> str:
     with (tut(name, run_args) if callable(tut) else nullcontext(None)) as grant:
         if grant is not None and not grant.ok:   # MM4: resources not granted → the tool did not run (honest note)
             ctx.tasinan_bekleyen = ()
+            ctx.silme_karari = None
             return str(grant.note or "") or "YAPILMADI — kaynak alınamadı; adımı sonra yeniden dene."
+        res = None
         try:
             if arac is not None:
                 res = arac.yurut(run_args, kayit.Baglam(gorev=ctx, cancel_event=getattr(ctx, "cancel_event", None)))
@@ -175,6 +177,13 @@ def _tek_karar_yurut(name: str, args: dict, ctx: Any, spec, external) -> str:
                 from core.turn import provenance
 
                 provenance.note_moved(tasinan)
+            karar = getattr(ctx, "silme_karari", None)
+            if karar is not None:   # RL1: a dispatched deletion is auditable (same record as the brain path)
+                ctx.silme_karari = None
+                if getattr(karar, "silinen", ()):
+                    from core.redline import audit as _silme_denetimi
+
+                    _silme_denetimi.log_executed(name, run_args, karar, res)
         if grant is not None and grant.note:   # e.g. "ekran değişmiş olabilir, yeniden bak" after a revoked lease
             res = f"{grant.note}\n{res}"
     return res

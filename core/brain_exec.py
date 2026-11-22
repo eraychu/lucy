@@ -659,11 +659,15 @@ class ToolExecutorMixin:
         with _p0_el(name, run_args) as el:   # MM5: the live turn's HAND-class call holds HAND at P0
             if el is not None and not el.ok:
                 return f"YAPILMADI — {el.note}. Yapıldı deme." + ek
+            sonuc = None
             try:
                 sonuc = self._dispatch_tool(name, run_args, question)
             finally:   # C1: araç gönderildiyse (zaman aşımı / hata / istisna dahil) taşıma kısmen olmuş olabilir → kaydet;
                 if son.tasinan:   # var olmayan yolu varlık budaması düşürür. Reddedilen/karantina/yapma/taslak gelmez.
                     _provenance.note_moved(son.tasinan)
+                if son.silinen:   # RL1: a dispatched deletion is auditable (exact redacted call, targets, item counts)
+                    from core.redline import audit as _silme_denetimi
+                    _silme_denetimi.log_executed(name, run_args, son, sonuc)
         result = _p0_sonuc(el, _icerik_sonucu(name, run_args, sonuc))
         return f"{result}{ek}" if ek else result
 

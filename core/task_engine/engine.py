@@ -219,6 +219,7 @@ class MissionContext:
         # Final dalga C1: kapının geçirdiği çağrının `Karar.tasinan`'ı — araç başarıyla çalışınca `step_runner` kayda
         # yazar (`provenance.note_moved`); her kapı çağrısı sıfırlar.
         self.tasinan_bekleyen: tuple = ()
+        self.silme_karari = None   # RL1: the passed gate's Karar — `step_runner` audits an executed deletion with it
         self.fuse: loop_fuse.Fuse | None = None   # T4b: mission loop fuse (`run` restores it from `Mission.fuse`)
         self.yanilgi: set = set()                 # T4b: failure places already seen this run (first one: no judge)
         self.son_sonuclar: list = []              # T10: last final-verify results (end critic's evidence hash)
@@ -584,6 +585,7 @@ class Engine:
         args = dict(args) if isinstance(args, dict) else {}
         run_args = {k: v for k, v in args.items() if k != "_gerekce"}
         ctx.tasinan_bekleyen = ()
+        ctx.silme_karari = None
         if is_killed():
             return Engel("ACİL KILL-SWITCH AKTİF: Tüm otonom işlemler durduruldu. Devam etmek için Eray'ın yeni komutu "
                          "gerekir.")
@@ -621,6 +623,7 @@ class Engine:
                 yedeksiz_soruldu = True
         if sorulacak is None:
             ctx.tasinan_bekleyen = tuple(karar.tasinan or ())   # C1: araç başarıyla çalışınca kayda (step_runner)
+            ctx.silme_karari = karar
             return True
         cevap = self._sor(ctx, name, run_args, sorulacak)
         if cevap is not True:
@@ -641,6 +644,7 @@ class Engine:
             if not ok and not yedeksiz_soruldu:
                 return Engel(bx.yedek_yeniden(son, sebep))
         ctx.tasinan_bekleyen = tuple(son.tasinan or ())
+        ctx.silme_karari = son
         return True
 
     @staticmethod

@@ -29,7 +29,8 @@ from pathlib import Path
 from core.jarvis_log import swallowed as _swallowed
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
-SAHIPLER = ("eray", "cekirdek", "sistem")   # korunan sahipler (lucy / gecici örtü bırakmaz)
+SAHIPLER = ("eray", "cekirdek", "sistem", "gecici")   # protected owners; lucy leaves no overlay. RL1: gecici kept
+# (temp data moved into Lucy's area stays temp across restarts, so a later permanent delete still asks).
 
 _LOCK = threading.RLock()
 _S: dict = {"path": None, "tasinan": {}, "loaded": False}

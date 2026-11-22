@@ -110,10 +110,10 @@ def test_moved_unit() -> None:
         check("moved: idempotent record", moved.kayitlar() == {T: "eray"})
     with _store("m_invalid.json") as (p, moved), patch.object(moved, "_var", return_value=True):
         moved.record(((T, "lucy"), ("", "eray"), (T + "2", "root"), "x", (T + "3",)))
-        moved.record({T + "4": "gecici"})
         check("moved: invalid owner / empty path / malformed pair ignored", moved.kayitlar() == {}, str(moved.kayitlar()))
+        moved.record({T + "4": "gecici"})   # RL1: temp moved into Lucy's area keeps temp ownership across restarts
         moved.record({T + "5": "sistem", T + "6": "cekirdek"})
-        check("moved: valid protected owners kept", set(moved.kayitlar().values()) == {"sistem", "cekirdek"})
+        check("moved: valid protected owners kept", set(moved.kayitlar().values()) == {"sistem", "cekirdek", "gecici"})
     with _store("m_corrupt.json") as (p, moved), patch.object(moved, "_var", return_value=True):
         p.write_text("{{ this is not json", encoding="utf-8")
         check("moved: corrupt file reads as empty", moved.kayitlar() == {})

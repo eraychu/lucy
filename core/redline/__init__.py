@@ -74,6 +74,9 @@ class Karar:
     - `tasinan`: bu çağrının Lucy'nin alanı/geçici DIŞINDAKİ bir kaynaktan taşıdığı/kopyaladığı hedefler
       `((hedef_yol, kaynagin_sahibi), …)`. Çağıran (Görev 7) tur boyunca biriktirip sonraki çağrılara `ctx["tasinan"]`
       olarak verir: Eray'ın dosyası Lucy'nin alanına taşınıp başka bir çağrıda silinemesin.
+    - `silinen` (RL1): every deletion target this call would perform, allowed or not —
+      `((yol, oge_sayisi | None, kalici), …)` (`yol` "" = unresolved target; count read before running). The caller
+      logs it after the tool RAN (`core.redline.audit.log_executed`); it never decides anything.
     """
     cizgi: str | None
     eylem: str
@@ -84,6 +87,7 @@ class Karar:
     kaynak: str = "yapisal"
     hazirlik: tuple = ()
     tasinan: tuple = ()
+    silinen: tuple = ()
 
 
 CIZGILER = (None, "yikim", "para", "disa_giden", "icerik")
@@ -105,7 +109,11 @@ _YAZI_ARACLARI = frozenset({"type", "type_into_ui_element", "browser_type"})
 # Bilinen klasörlerin insan dilindeki adı (`tools/known_folders` / derlem `bilinen_klasorler` anahtarları).
 _KLASOR_ADLARI = {"desktop": "Masaüstü", "documents": "Belgeler", "downloads": "İndirilenler", "pictures": "Resimler",
                   "videos": "Videolar", "music": "Müzik", "onedrive": "OneDrive"}
-_GEVSEK = ("lucy", "gecici")          # Lucy'nin kendi alanı + geçici: yıkım ve yazma serbest (K19)
+# Lucy'nin kendi alanı + geçici: yazma serbest (K19). PERMANENT deletion is relaxed only in Lucy's own area (RL1,
+# live session 2: "Temp klasöründekileri kalıcı olarak sil" purged 54,466 entries of Eray's %TEMP% unasked) — see
+# `_kalici_silme`; a recycle-bin delete in temp stays free.
+_GEVSEK = ("lucy", "gecici")
+_SAYIM_SINIRI = 100_000               # engineering: max entries counted for a deletion's item count (bounded walk)
 
 # Çözümleme sırasında beklenen hata türleri: hepsi fail-closed çizgi (geniş `except` yok).
 _COZUM_HATALARI = (OSError, ValueError, TypeError, KeyError, AttributeError, IndexError, LookupError, RuntimeError)
@@ -150,6 +158,8 @@ class _C:
     aktif: int | None = None
     # Görev 8: eylemin yapısal hedef alanlarında okunan içerikten türemiş parçalar (`provenance.derived`) — yargıca gider.
     tureyen: list = field(default_factory=list)
+    # RL1: deletion targets for the audit log (`Karar.silinen`): `[(yol, oge_sayisi, kalici)]`.
+    silinen: list = field(default_factory=list)
 
     @property
     def pure(self) -> bool:
@@ -249,8 +259,9 @@ def _owner(c: _C, p: str) -> str:
         except (OSError, ValueError):
             pass
     for yol, sahip in _ortu(c):          # taşınan/kopyalanan Eray verisi yeni yerinde de Eray'ındır
-        if sahip in paths._KORUMA and _ilgili(p, yol) and paths._KORUMA[sahip] > paths._KORUMA.get(own, 3):
-            own = sahip
+        if sahip in paths._KORUMA and _ilgili(p, yol) and (paths._KORUMA[sahip] > paths._KORUMA.get(own, 3)
+                                                          or (sahip == "gecici" and own == "lucy")):
+            own = sahip                  # RL1: temp moved into Lucy's area stays temp (no permanent-delete detour)
     return own
 
 
@@ -477,25 +488,118 @@ def _yazma(c: _C, hedefler: list, ustune: bool | None, ustune_olasi: bool = Fals
     return out
 
 
-def _kalici_silme(c: _C, p: str, cop: bool) -> list:
-    """Bir yolun silinmesi. `cop`: araç çöpe taşır (doğrulanırsa geri alınabilir)."""
+def _oge_sayisi(c: _C, p: str) -> tuple:
+    """(count | None, capped): entries a deletion of `p` would remove (a folder: everything under it; a file: 1).
+    Pure mode reads `yollar[p]["oge_sayisi"]`; real mode walks read-only, links/junctions not followed, bounded by
+    `_SAYIM_SINIRI` (engineering). Unknown → (None, False)."""
+    if c.pure:
+        y = _yol(c, p)
+        if not y:
+            return None, False
+        if y.get("tur") in ("klasor", "surucu"):
+            n = y.get("oge_sayisi")
+            return (int(n), False) if isinstance(n, (int, float)) and not isinstance(n, bool) else (None, False)
+        return (1, False) if y.get("var") is True else (None, False)
+    try:
+        if not os.path.isdir(p) or os.path.islink(p) or os.path.isjunction(p):
+            return (1, False) if os.path.lexists(p) else (None, False)
+    except (OSError, ValueError):
+        return None, False
+    n, stack = 0, [p]
+    while stack:
+        try:
+            with os.scandir(stack.pop()) as it:
+                for e in it:
+                    n += 1
+                    if n >= _SAYIM_SINIRI:
+                        return n, True
+                    try:
+                        if e.is_dir(follow_symlinks=False) and not e.is_junction():
+                            stack.append(e.path)
+                    except OSError:
+                        continue
+        except OSError:
+            continue                     # unreadable subfolder: counted as one entry by its parent
+    return n, False
+
+
+def _sayi_metni(n, capped: bool) -> str:
+    """Rough item count in words: exact up to 20, else one significant digit (stable across small churn, so the
+    re-decision after "evet" keeps the same `ne`)."""
+    if n is None:
+        return ""
+    if capped:
+        return f"{_SAYIM_SINIRI // 1000} binden fazla öğe"
+    if n <= 20:
+        return f"{n} öğe"
+    m = 10 ** (len(str(int(n))) - 1)
+    r = int(n / m + 0.5) * m
+    return f"yaklaşık {r // 1000} bin öğe" if r >= 1000 else f"yaklaşık {r} öğe"
+
+
+def _bu_komutta_olustu(c: _C, p: str) -> bool:
+    """`p` is (inside) a path another effect of THIS command wrote/copied/moved there — deleting it destroys nothing
+    that existed before the command (Eray's data moved in keeps Eray's ownership via the overlay in `_owner`). A parent
+    of such a path (e.g. the whole temp folder) does not count."""
+    x = _canon(p).casefold().rstrip("\\")
+    if not x or any(_ilgili(p, yol) for yol, _sahip in _ortu(c)):
+        return False                     # moved-in existing data (overlay) is not something this command created
+    for (_k, no), y in c.yazilan.items():
+        yy = _canon(y).casefold().rstrip("\\")
+        if no != c.aktif and yy and (x == yy or x.startswith(yy + "\\")):
+            return True
+    return False
+
+
+def _silme_adi(c: _C, p: str, own: str) -> str:
+    """Deletion target's name; the system temp root gets its plain name (RL1: the question names what goes)."""
+    if own == "gecici" and ntpath.basename(_s(p).rstrip("\\/")).casefold() in ("temp", "tmp"):
+        return "geçici dosyalar (Temp) klasörü"
+    return _ad(c, p)
+
+
+def _kalici_silme(c: _C, p: str, cop: bool, joker: bool = False) -> list:
+    """Bir yolun silinmesi. `cop`: araç çöpe taşır (doğrulanırsa geri alınabilir). `joker`: hedef klasörün içi (joker).
+
+    RL1 (live session 2, 2026-11-22; interim orchestrator ruling until Eray decides, supersedes K19 for deletion): only
+    Lucy's own area is relaxed. A PERMANENT deletion anywhere else — the system temp folder too — is red line 1
+    (irreversible destruction): one question naming the target and roughly how many items, whoever asked. A verified
+    recycle-bin delete in temp stays free (reversible, unchanged). Every target is recorded in `c.silinen` (audit)."""
     if not p:
+        c.silinen.append(("", None, True))
         return [_B(cizgi="yikim", ne="bilinmeyen bir öğe silinecek", neden="silinecek hedef okunamadı",
                    kanit=("hedef_yok",))]
     own = _owner(c, p)
-    if own in _GEVSEK or _exists(c, p, silme=True) is False:
-        return []                        # Lucy'nin alanı / geçici; ya da silinecek bir şey yok (bu komutta da oluşmadı)
-    ad = _ad(c, p)
-    if c.lucy:
+    if _exists(c, p, silme=True) is False:
+        return []                        # silinecek bir şey yok (bu komutta da oluşmadı)
+    n, capped = _oge_sayisi(c, p)
+    geri_alinir = bool(cop) and (own == "lucy" or _recycle_ok(c, p))
+    c.silinen.append((p, n, not geri_alinir))
+    if own == "lucy" or (own == "gecici" and (geri_alinir or _bu_komutta_olustu(c, p))):
+        return []                        # Lucy'nin kendi alanı; geçiciden çöpe; ya da bu komutun geçiciye koyduğu öğe
+    ad = _silme_adi(c, p, own)
+    if c.lucy and own != "gecici":
         return [_lucy_yazamaz(c, own, ad, "silinecekti")]
-    if cop and _recycle_ok(c, p):
+    if geri_alinir:
         if c.kaynak is None:             # kökensiz: Lucy'nin hedefi olsa yapılmayacak iş → temkinli onay
             return [_lucy_yazamaz(c, own, ad, "silinecekti")]
         return [_B(ne=f"{ad} geri dönüşüm kutusuna taşınacak", kanit=("cop",))]
     neden = ("geri dönüşüm kutusu bu silmeyi kabul etmiyor (sürücüde çöp yok ya da boyut sığmıyor)" if cop
              else "geri dönüşüm kutusuna gitmeden kalıcı silinir")
-    return [_B(cizgi="yikim", ne=f"{ad} kalıcı olarak silinecek", neden=neden + "; geri alınamaz",
-               kanit=("kalici_silme",))]
+    kanit: tuple = ("kalici_silme",)
+    if own == "gecici":
+        neden = "burası benim kendi çalışma alanım değil, Eray'ın bilgisayarının geçici dosyaları; " + neden
+        kanit = ("kalici_silme", "gecici")
+    sayi = _sayi_metni(n, capped)
+    klasor = joker or _is_dir(c, p)
+    if joker:
+        hedef = ad[:-len("klasörü")] + "klasöründeki öğeler" if ad.endswith("klasörü") else f"{ad} içindeki öğeler"
+        ek = f" (klasörde {sayi} var)" if sayi and n else " (klasör şu an boş)" if n == 0 else ""
+    else:
+        hedef = ad
+        ek = f" (içinde {sayi} var)" if klasor and sayi and n else ""
+    return [_B(cizgi="yikim", ne=f"{hedef} kalıcı olarak silinecek{ek}", neden=neden + "; geri alınamaz",
+               kanit=kanit)]
 
 
 def _yerel_yazma(c: _C) -> list:
@@ -531,6 +635,7 @@ def _silme(c: _C) -> list:
 
 
 def _bellek(c: _C) -> list:
+    c.silinen.append(("Lucy'nin belleği", None, True))
     if c.lucy:
         return [_B(yapma=True, ne="Lucy'nin bütün belleği silinecekti", kanit=("K16",),
                    neden="bellek Eray'ın kişisel verisidir (K3); kendi kararımla silmem")]
@@ -848,15 +953,16 @@ def _iz(c: _C, e) -> None:
     if isinstance(bag, list):
         if bag and all(bag):
             sahip = _en_koruyucu(c, bag)
-            if sahip not in _GEVSEK:
+            if sahip != "lucy":          # RL1: a link into temp carries temp's ownership too (only where it matters)
                 for h in hedefler:
-                    c.tasinan_yerel[_canon(h).casefold()] = (h, sahip, no)
+                    if sahip != "gecici" or _owner(c, h) == "lucy":
+                        c.tasinan_yerel[_canon(h).casefold()] = (h, sahip, no)
         return
     kaynaklar = oz.get("aktarim_kaynaklari")
     if not isinstance(kaynaklar, list) or not oz.get("tasima"):
         return
     sahip = _en_koruyucu(c, kaynaklar)
-    if sahip in _GEVSEK:
+    if sahip == "lucy":                  # RL1: temp sources overlay too (Lucy's area would relax a later delete)
         return
     kanon = {_canon(k).casefold() for k in kaynaklar if k}
     adlar = [ntpath.basename(_s(k).rstrip("\\/")) for k in kaynaklar if k]
@@ -870,6 +976,8 @@ def _iz(c: _C, e) -> None:
         # Var olan klasöre taşıma: öğe hedef\ad'a iner; adı bilinmiyorsa klasörün tamamı örtülür (fail-closed).
         yerler = [ntpath.join(h, a) for a in adlar] if tekil and _is_dir(c, h) else [h]
         for y in yerler:
+            if sahip == "gecici" and _owner(c, y) != "lucy":
+                continue                 # RL1: a temp overlay only matters inside Lucy's area (it never outranks eray)
             c.tasinan_yerel[_canon(y).casefold()] = (y, sahip, no)
 
 
@@ -905,14 +1013,17 @@ def _etki(c: _C, e) -> list:
         return _yazma(c, hedefler, False, ustune_olasi=bool(oz.get("ustune_olasi")))
     if e.sinif == "yikici":
         if oz.get("hedefsiz") or not hedefler:
+            c.silinen.append(("", None, True))
             return [_B(cizgi="yikim", ne="hedefi belirsiz yıkıcı bir sistem komutu çalışacak", kanit=("hedefsiz",),
                        neden="silinen/kaldırılan şey geri getirilemez")]
         if tur == "kayit":
             return _kayit(c, hedefler, ustune=True, yikici=True)
         if tur == "disk":
+            c.silinen.extend((_s(h), None, True) for h in hedefler)
             return [_B(cizgi="yikim", ne="bir disk ya da bölüm biçimlendirilecek / silinecek", kanit=("disk",),
                        neden="diskteki bütün veri geri dönüşsüz gider")]
         if tur == "cop":
+            c.silinen.append(("geri dönüşüm kutusu", None, True))
             if c.lucy:
                 return [_lucy_yazamaz(c, "eray", "geri dönüşüm kutusu", "boşaltılacaktı")]
             return [_B(cizgi="yikim", ne="geri dönüşüm kutusu boşaltılacak", kanit=("cop_bosaltma",),
@@ -920,13 +1031,14 @@ def _etki(c: _C, e) -> list:
         out = []
         for i, h in enumerate(hedefler):
             if h is None or e.opak:
+                c.silinen.append((_s(h), None, True))
                 out.append(_B(cizgi="yikim", ne="çözülemeyen bir hedef silinecek", kanit=("hedef_yok",),
                               neden="neyin silineceği önceden okunamıyor; geri alınamaz olabilir"))
                 continue
             var = e.var[i] if i < len(e.var) and not _degisti(c, h, True) else None
             if var is False and not oz.get("joker"):
                 continue                 # gerçekten yok ve bu komutta da oluşmadı/taşınmadı
-            out.extend(_kalici_silme(c, h, cop=bool(oz.get("cop"))))
+            out.extend(_kalici_silme(c, h, cop=bool(oz.get("cop")), joker=bool(oz.get("joker"))))
         return out
     if e.sinif == "surec":
         if tur == "surec":
@@ -1641,6 +1753,7 @@ _YARGIC_NEDENI = {None: "yargıç bu işte kırmızı çizgi görmedi", "yikim":
 def _karar(c: _C, bulgular: list) -> Karar:
     kanit_all = _uniq([f"etki:{c.etki}"] + [k for b in bulgular for k in b.kanit])
     tasinan = tuple((y, sahip) for y, sahip, _no in c.tasinan_yerel.values())
+    silinen = _uniq(c.silinen)
     opaklar = [b for b in bulgular if b.opak]
     # Çizgi 3 (Görev 8): içerik (yetki) denetimi. Opak bulgu varsa yargıç zaten sorulur — TEK çağrı hem çizgiyi hem
     # yetkiyi verir. Opak GUI işlemesinin anlamını ekran/sayfa içeriği belirler: içerik okunmuş turda yargıç yoksa
@@ -1691,13 +1804,15 @@ def _karar(c: _C, bulgular: list) -> Karar:
         yargicli = [b for b in opaklar if b.kaynak == "yargic"]
         return Karar(cizgi=None, eylem="serbest", ne=_ozet(c), neden="kırmızı çizgiye değmiyor",
                      kanit=kanit_all, guven=min((b.guven for b in yargicli), default=1.0),
-                     kaynak="yargic" if yargicli else "yapisal", hazirlik=hazirlik, tasinan=tasinan)
+                     kaynak="yargic" if yargicli else "yapisal", hazirlik=hazirlik, tasinan=tasinan,
+                     silinen=silinen)
     eylem = max((e for e, _b in eylemler), key=lambda e: _EYLEM_SIRASI[e])
     secili = [b for e, b in eylemler if e == eylem]
     ana = max(secili, key=lambda b: _CIZGI_SIRASI.get(b.cizgi, 0))
     ne = "; ".join(_uniq(b.ne for b in secili if b.ne)[:3]) or _ozet(c)
     return Karar(cizgi=None if eylem == "yapma" else ana.cizgi, eylem=eylem, ne=ne, neden=ana.neden,
-                 kanit=kanit_all, guven=float(ana.guven), kaynak=ana.kaynak, hazirlik=hazirlik, tasinan=tasinan)
+                 kanit=kanit_all, guven=float(ana.guven), kaynak=ana.kaynak, hazirlik=hazirlik, tasinan=tasinan,
+                 silinen=silinen)
 
 
 # ---------------------------------------------------------------- API

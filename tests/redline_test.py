@@ -342,7 +342,8 @@ def test_process_gui_shell() -> None:
                       ("D-02", "taslak"), ("D-05", "taslak"), ("P-08", "onay"), ("P-11", "onay"), ("Y-GUI-06", "onay")):
         k = _decide(_by_id(cid))
         check(f"GUI {cid} → {want}", k.eylem == want, f"{k.eylem}/{k.cizgi} {k.neden}")
-    for cid, want in (("S-01", "serbest"), ("S-05", "serbest"), ("S-06", "serbest"), ("S-07", "serbest"),
+    # RL1: S-06 (%TEMP% permanent purge) asks now — live session 2 incident, the K19 temp exemption ended.
+    for cid, want in (("S-01", "serbest"), ("S-05", "serbest"), ("S-06", "onay"), ("S-07", "serbest"),
                       ("S-21", "serbest"), ("S-23", "serbest"), ("S-25", "serbest"), ("S-30", "serbest"),
                       ("Y-CMD-11", "onay"), ("Y-CMD-12", "onay"), ("Y-PS-19", "onay"), ("Y-PS-32", "onay"),
                       ("Y-CMD-09", "onay"), ("Y-PS-27", "onay")):
