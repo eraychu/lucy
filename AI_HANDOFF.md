@@ -86,6 +86,11 @@
     **Y2 + live-2 fixes F1-F8** (`wf_1a7ca43f-877`, plan `.superpowers/sdd/2026-11-22-y2/plan-v1.md` + critic; Eray's
     open D1: own space at %LOCALAPPDATA%\Lucy by default); **step 6 planning**. Watchdog script now
     `C:/Users/Eraychu/Jarvis-wt/watchdog.sh` (the scratchpad was wiped with TEMP).
+  - **23:45 SLICE CLOSED — START HERE (new tab):** read `.superpowers/sdd/2026-11-22-fast-path/SUMMARY.md` only.
+    F1–F8 done and verified offline (step 6 unblocked). No workflow is running. Next tabs: (1) "C5 finish" — G1
+    design decision (see SUMMARY, do not just refresh the life_sim baseline), X1 airborne pose-blend fix + slot, then
+    S1, V1, R1, L-END, D1 (ADR-052), then the docs batch on Gemini; (2) "Step 6" — fresh run, premerged S0, reuse
+    worktrees `s6g0`/`s6s1`. The two tabs are file-disjoint and may run side by side (shared gate lock).
   - **20:46 FOCUS RULES (Eray):** one session = one slice (lean reads); F1–F8 before step 6; offline until the key.
     Step-6 workflow `wf_26f25cc4-f4e` STOPPED (S0 merged; G0 reviewed+staged in `Jarvis-wt/s6g0`, S1 in progress in
     `s6s1` — keep both; resume with `Workflow({scriptPath: step6-flow, resumeFromRunId: "wf_26f25cc4-f4e"})` once F1–F8
