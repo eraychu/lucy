@@ -104,7 +104,9 @@ def files_and_runs():
     r = T.calistir({"file": "oyun.py", "detached": True, "check_secs": 1}, ctx)
     check(r.startswith("ÇALIŞIYOR (doğrulandı") and spawned, f"pencereli program açık kalır: {r}")
     proc.kill_tree(spawned[-1])
-    time.sleep(0.5)
+    t_end = time.monotonic() + 10.0  # engineering bound: poll until the killed PID is gone
+    while time.monotonic() < t_end and proc.alive(spawned[-1]):
+        time.sleep(0.05)
     check(not proc.alive(spawned[-1]), "kayıtlı PID öldürülebilir")
     T.yaz({"path": "coker.py", "content": "raise SystemExit('tahta yüklenemedi')\n"}, ctx)
     r = T.calistir({"file": "coker.py", "detached": True, "check_secs": 1}, ctx)

@@ -423,7 +423,9 @@ def cancel_kills_children():
     m = eng.start("uzun iş", background=False)
     holder["mid"] = m.id
     m = eng.run(m.id)
-    time.sleep(0.5)
+    t_end = time.monotonic() + 10.0  # engineering bound: poll until the started processes are gone
+    while time.monotonic() < t_end and m.processes and any(alive(pid) for pid in m.processes):
+        time.sleep(0.05)
     check(m.phase == "vazgeçildi" and notes[-1]["kind"] == "cancelled", f"iptal: {m.phase}")
     check(m.processes and not any(alive(pid) for pid in m.processes), "iptalde başlatılan süreçler öldü")
 

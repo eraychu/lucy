@@ -116,8 +116,13 @@ def processes():
               "time.sleep(60)\n")
     (ws / "ebeveyn.py").write_text(script, encoding="utf-8")
     r = proc.run(["python", "ebeveyn.py"], ws, timeout=3)
-    time.sleep(0.8)
-    child = int(child_file.read_text()) if child_file.exists() else 0
+    t_end = time.monotonic() + 15.0  # engineering bound: poll until the grandchild is gone (or never started)
+    child = 0
+    while time.monotonic() < t_end:
+        child = int(child_file.read_text() or 0) if child_file.exists() else 0
+        if child and not proc.alive(child):
+            break
+        time.sleep(0.05)
     check(r.timed_out and classify(r.text()).status == "timeout", "süre aşımı sınıflanır")
     check(child and not proc.alive(child), "zaman aşımında süreç AĞACI öldü (torun süreç yaşamıyor)")
     ev = threading.Event()
