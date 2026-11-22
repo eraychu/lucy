@@ -55,6 +55,7 @@ _DEFAULT = {
     "position": {"x": 0.0, "y": 0.0, "z": 0.0},
     "pose": "standing",
     "screen": {"x": 0, "y": 0},
+    "place": {"screen": "", "monitors": 0},
     "window": {"w": 300, "h": 450},
     "affection": 0.5,
     "annoyance": 0.0,
@@ -330,6 +331,20 @@ def record_pose(pose: str) -> None:
 def record_screen(x, y) -> None:
     def _m(d):
         d["screen"] = {"x": int(x), "y": int(y)}
+    _update(_m)
+
+
+def record_body(x, y, w, h, place: dict | None = None) -> None:
+    """C5 C1: screen xy, window size and position telemetry in ONE mutation (was three deep copies).
+
+    `place` (monitor description) is passed only when it changed; None keeps the stored one."""
+    def _m(d):
+        d["screen"] = {"x": int(x), "y": int(y)}
+        d["window"] = {"w": int(w), "h": int(h)}
+        d["position"] = {"x": float(x), "y": float(y), "z": 0.0}
+        if place is not None:
+            d["place"] = {"screen": str(place.get("screen") or "")[:60],
+                          "monitors": int(place.get("monitors") or 0)}
     _update(_m)
 
 

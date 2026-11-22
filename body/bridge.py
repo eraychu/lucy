@@ -192,19 +192,49 @@ class BridgeMixin:
         except Exception:
             _swallowed()
 
-    def _report_screen(self):
+    def _screen_place(self):
+        """Monitor description (computed only when the screen set/side changes). GUI thread."""
+        from PySide6.QtCore import QPoint
+        from PySide6.QtGui import QGuiApplication
+
+        screens = list(QGuiApplication.screens())
+        scr = QGuiApplication.screenAt(QPoint(self.x() + self.width() // 2, self.y() + self.height() // 2))
+        primary = QGuiApplication.primaryScreen()
+        key = (tuple((s.geometry().x(), s.geometry().width()) for s in screens),
+               scr.geometry().x() if scr is not None else None)
+        if key == getattr(self, "_place_key", None):
+            return None
+        self._place_key = key
+        if scr is None or len(screens) < 2:
+            name = "tek monitör" if len(screens) < 2 else ""
+        else:
+            order = sorted(screens, key=lambda s: s.geometry().x())
+            i = order.index(scr)
+            side = ("sol" if i == 0 else "sağ" if i == len(order) - 1 else "orta") + " monitör"
+            name = side + (" (ana)" if scr is primary else "")
+        return {"screen": name, "monitors": len(screens)}
+
+    def _report_screen(self, force=False):
+        """Throttled (0.4 s) telemetry; a throttled call schedules one trailing report so the stop/land/sit
+        position is never left stale."""
         now = time.time()
-        if now - self._last_report < 0.4:
+        if not force and now - self._last_report < 0.4:
+            if not getattr(self, "_report_pending", False):
+                self._report_pending = True
+                QTimer.singleShot(450, self._report_trailing)
             return
         self._last_report = now
         try:
             from core import self_state
-            self_state.record_screen(self.x(), self.y())
-            self_state.record_window(self.width(), self.height())
-            # Konum telemetrisi: daha önce hiç yazılmıyordu (JSON'da hep 0 kalıyordu).
-            self_state.record_position(self.x(), self.y(), 0)
+            place = self._screen_place()
+            # Position telemetry was never written before (JSON stayed 0).
+            self_state.record_body(self.x(), self.y(), self.width(), self.height(), place)
         except Exception:
             _swallowed()
+
+    def _report_trailing(self):
+        self._report_pending = False
+        self._report_screen(force=True)
 
     def _on_load_finished(self, ok):
         if not ok and self._load_tries < 20:

@@ -97,6 +97,27 @@ def _assemble(lines: list, absence_at: int, tail: list) -> str:
     return head + "\n" + _fit_tail(tail, BLOCK_MAX - len(head) - 1)
 
 
+def _body_place_suffix(pose: str, raw: dict, on_window: bool) -> str:
+    """C5 C1: extend the 'Beden:' line with the real screen, floor/window and tiredness."""
+    out = ""
+    pl = raw.get("place") or {}
+    if pl.get("screen"):
+        out += f" | ekran={pl['screen']}"
+    if not on_window:
+        out += " | yer=zemin"
+    try:
+        from core.mind import motion
+
+        lv = motion.level()
+        if lv >= 0.5:
+            out += " | beden=yorgun"
+        elif lv >= 0.2:
+            out += " | beden=biraz yorgun"
+    except (ImportError, AttributeError, TypeError, ValueError):
+        _swallowed()
+    return out
+
+
 @dataclass(frozen=True)
 class ConsciousnessSnapshot:
     """RAM'de tekil bilinç otoritesi — her tur bir kez üretilir."""
@@ -128,6 +149,7 @@ class ConsciousnessSnapshot:
         ledge_title = _ledge_if_sitting(self.pose, r)
         if ledge_title:
             lines.append(f"- Şu an oturduğun pencere kenarı: {ledge_title}")
+        lines[1] += _body_place_suffix(self.pose, r, bool(ledge_title))
         if self.lucy_activity:
             from core import activity
 
@@ -411,6 +433,7 @@ def _collect() -> dict:
         "avatar_expression": st.get("emotion"),
         "physical": st.get("physical") or {},
         "ledge": st.get("ledge") or {},
+        "place": st.get("place") or {},
         "last_contacts": st.get("last_contacts") or [],
         "last_actions": st.get("last_actions") or [],
         "completed_tasks": st.get("completed_tasks") or [],
