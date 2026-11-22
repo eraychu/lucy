@@ -69,6 +69,17 @@ def _tail(text: str, n: int = 12) -> str:
     return "\n".join(lines[-n:])
 
 
+def _kill_tree(proc: subprocess.Popen) -> None:
+    """Kill a timed-out test AND its children: an orphaned ProcessPoolExecutor worker once kept logs open for an
+    hour and hung every later test that logged."""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
+    try:
+        proc.kill()
+    except OSError:
+        pass
+
+
 def run_one(path: Path, timeout: int) -> dict:
     t0 = time.monotonic()
     env = dict(os.environ)
@@ -76,7 +87,9 @@ def run_one(path: Path, timeout: int) -> dict:
     env.setdefault("PYTHONIOENCODING", "utf-8")
     env.setdefault("JARVIS_AUDIO_MODE", "headphones")  # etkileşimli soru sormasın
     # Test günlükleri üretim logs/'una karışmasın (system.log, latency_*, metrics, agents, events).
-    env.setdefault("JARVIS_LOG_DIR", str(TEST_LOG_DIR))
+    # One log dir per test (kept for debugging): parallel tests sharing one system.log made RotatingFileHandler
+    # rollover fail on Windows (another process holds the file) and every later logging test hung.
+    env.setdefault("JARVIS_LOG_DIR", str(TEST_LOG_DIR / path.stem))
     # Her test temiz bir davranış durumuyla başlasın (kullanıcının gerçek sessiz modu/kuralı sızmasın).
     env.setdefault("JARVIS_LUCY_STATE_FILE", str(tmp_root / "lucy_state.json"))
     # Etkinlik kaydı da üretim data/activity.json'una yazılmasın (core/activity).
@@ -99,24 +112,24 @@ def run_one(path: Path, timeout: int) -> dict:
     env.setdefault("JARVIS_MOOD_FILE", str(tmp_root / "mood.json"))
     env.setdefault("JARVIS_CHARACTER_STATE_FILE", str(tmp_root / "character_state.json"))
     env.setdefault("JARVIS_USAGE_FILE", str(tmp_root / "usage.json"))
+    proc = subprocess.Popen(
+        [sys.executable, str(path)] + (["--live"] if path.stem in LIVE_TESTS else []),
+        cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
+        errors="replace", env=env, stdin=subprocess.DEVNULL,
+    )
     try:
-        proc = subprocess.run(
-            [sys.executable, str(path)] + (["--live"] if path.stem in LIVE_TESTS else []),
-            cwd=str(ROOT),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout,
-            env=env,
-            stdin=subprocess.DEVNULL,
-        )
+        so, se = proc.communicate(timeout=timeout)
         status = "PASS" if proc.returncode == 0 else "FAIL"
-        out = (proc.stdout or "") + ("\n" + proc.stderr if proc.stderr else "")
+        out = (so or "") + ("\n" + se if se else "")
         code = proc.returncode
-    except subprocess.TimeoutExpired as exc:
+    except subprocess.TimeoutExpired:
         status, code = "TIMEOUT", None
-        out = (exc.stdout or "") if isinstance(exc.stdout, str) else ""
+        _kill_tree(proc)
+        try:
+            so, _se = proc.communicate(timeout=10)
+        except (subprocess.TimeoutExpired, OSError, ValueError):
+            so = ""
+        out = so or ""
     finally:
         shutil.rmtree(tmp_root, ignore_errors=True)
     return {
