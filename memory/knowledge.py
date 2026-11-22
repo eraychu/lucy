@@ -1,9 +1,9 @@
 ﻿import json
-import sqlite3
 from datetime import datetime, timezone
-from pathlib import Path
 
-DB_PATH = Path(__file__).resolve().parent / "jarvis.db"
+from memory import db as _db
+
+DB_PATH = None   # None -> memory.db path rule; tests/eval set a path here
 PROTECTED_DELETE_KEYS = {"eray", "jarvis"}
 
 
@@ -28,12 +28,15 @@ def _parse_metadata(raw):
 
 
 def connect():
-    db = sqlite3.connect(DB_PATH, timeout=15.0)
-    db.row_factory = sqlite3.Row
-    db.execute("PRAGMA foreign_keys = ON")
-    return db
+    return _db.connect(DB_PATH, rows=True)
+
 
 def initialize_knowledge():
+    """Knowledge-graph schema; the DDL runs once per DB file (it used to run on every memory fetch)."""
+    _db.run_once("knowledge", DB_PATH, _create_knowledge_schema)
+
+
+def _create_knowledge_schema():
     with connect() as db:
         db.executescript("""
             CREATE TABLE IF NOT EXISTS entities (

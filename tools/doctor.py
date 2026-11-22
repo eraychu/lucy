@@ -248,4 +248,6 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    # Read-only diagnosis of Lucy's real prefs: point only the prefs store at data/ (no other store goes real).
+    os.environ.setdefault("JARVIS_PREFS_FILE", str(BASE_DIR / "data" / "preferences.json"))
     raise SystemExit(main())

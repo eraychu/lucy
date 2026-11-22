@@ -63,4 +63,26 @@ try:
     assert not [x for x in f.parent.iterdir() if x.suffix == ".tmp"]
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
+
+# --- scratch pid dir is removed at exit (non-real-data only) ---
+import subprocess
+_code = ("import sys; sys.path.insert(0, r'%s'); from core import data_paths as d; import os; "
+         "p = d.data_file('NOPE_ENV_X', 'x.json'); p.write_text('1'); print(p.parent)")
+_root = str(Path(__file__).resolve().parent.parent)
+_env = {k: v for k, v in os.environ.items() if k != "JARVIS_REAL_DATA"}
+_out = subprocess.run([sys.executable, "-c", _code % _root], capture_output=True, text=True, env=_env, cwd=tempfile.gettempdir())
+_d = Path(_out.stdout.strip().splitlines()[-1])
+assert "lucy_test_data" in str(_d) and not _d.exists(), (_d, _out.stderr)
+_env["JARVIS_REAL_DATA"] = "1"   # real-data process: the exit hook must leave the dir alone
+_code2 = ("import sys; sys.path.insert(0, r'%s'); from core import data_paths as d; "
+          "p = d._pid_dir(); p.mkdir(parents=True, exist_ok=True); (p / 'k.txt').write_text('1'); print(p)")
+_out = subprocess.run([sys.executable, "-c", _code2 % _root], capture_output=True, text=True, env=_env, cwd=tempfile.gettempdir())
+_d2 = Path(_out.stdout.strip().splitlines()[-1])
+try:
+    assert (_d2 / "k.txt").exists(), "real-data process dir must be kept"
+finally:
+    shutil.rmtree(_d2, ignore_errors=True)
+# run_all: one scratch root per test, removed afterwards
+_ra = (Path(_root) / "tests" / "run_all.py").read_text(encoding="utf-8")
+assert _ra.count("mkdtemp") == 1 and "rmtree(tmp_root" in _ra
 print("data_paths_test OK")

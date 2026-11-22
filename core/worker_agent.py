@@ -1,13 +1,13 @@
-import sqlite3
 from core.jarvis_log import swallowed as _swallowed
 import hashlib
-from pathlib import Path
 
-_JARVIS_DB = Path(__file__).resolve().parent.parent / "memory" / "jarvis.db"
+from memory import db as _db
+
+_JARVIS_DB = None   # None -> memory.db path rule (the shared memory DB)
 
 def _init_worker_db():
     try:
-        with sqlite3.connect(_JARVIS_DB, timeout=10.0) as db:
+        with _db.connect(_JARVIS_DB) as db:
             db.execute("""
                 CREATE TABLE IF NOT EXISTS worker_cache (
                     task_hash TEXT PRIMARY KEY,

@@ -227,10 +227,15 @@ class ContextMixin:
         except Exception:
             _swallowed()
         try:
-            from core.memory_gist import snippet as _gist
-            _g = _gist()
-            if _g:
-                dyn.append(_g)
+            # The gist's only unique value is the tail from before a restart; once this session has as many lines
+            # as the snippet shows, the gist only repeats the session history the model already gets (get_history).
+            from core.memory_gist import _SNIPPET_LINES, snippet as _gist
+            from memory.database import get_history
+            _min_id = getattr(self, "_session_min_id", None)
+            if _min_id is None or len(get_history(limit=_SNIPPET_LINES, min_id=_min_id)) < _SNIPPET_LINES:
+                _g = _gist()
+                if _g:
+                    dyn.append(_g)
         except Exception:
             _swallowed()
         try:

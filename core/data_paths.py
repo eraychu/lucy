@@ -9,7 +9,10 @@ Böylece hiçbir test ya da deneme Lucy'nin gerçek kayıtlarına (ruh hâli, ha
 """
 from __future__ import annotations
 
+import atexit
+import contextlib
 import os
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -18,11 +21,20 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 _ENTRYPOINTS = {"run_jarvis3d.py", "main.py"}
 
 
+_ARGV0: dict[str, Path | None] = {}   # resolve() is slow on Windows and this runs per data_file() call
+
+
 def _argv0() -> Path | None:
     try:
-        return Path(sys.argv[0]).resolve()
-    except (OSError, ValueError, IndexError):
+        raw = sys.argv[0]
+    except IndexError:
         return None
+    if raw not in _ARGV0:   # keyed by the raw string, so a later sys.argv change is still honoured
+        try:
+            _ARGV0[raw] = Path(raw).resolve()
+        except (OSError, ValueError):
+            return None
+    return _ARGV0[raw]
 
 
 def under_tests() -> bool:
@@ -42,6 +54,24 @@ def real_data() -> bool:
     return False
 
 
+def _pid_dir() -> Path:
+    return Path(tempfile.gettempdir()) / "lucy_test_data" / str(os.getpid())
+
+
+def _cleanup_pid_dir() -> None:
+    """At exit remove THIS process's scratch dir. Never in a real-data process; never another pid's dir."""
+    with contextlib.suppress(Exception):  # an exit hook must never raise
+        if real_data():
+            return
+        shutil.rmtree(_pid_dir(), ignore_errors=True)
+
+
+atexit.register(_cleanup_pid_dir)
+
+
+_MADE_DIRS: set[Path] = set()   # writers still mkdir parents (atomic_write_text), so a removed dir is harmless
+
+
 def data_file(env: str, name: str) -> Path:
     """`env` ayarlıysa onu, Lucy'nin sürecindeyse `data/<name>`'i, değilse süreç başına geçici bir yolu döndürür."""
     val = os.getenv(env)
@@ -49,8 +79,10 @@ def data_file(env: str, name: str) -> Path:
         return Path(val)
     if real_data():
         return BASE_DIR / "data" / name
-    d = Path(tempfile.gettempdir()) / "lucy_test_data" / str(os.getpid())
-    d.mkdir(parents=True, exist_ok=True)
+    d = _pid_dir()
+    if d not in _MADE_DIRS:   # mkdir once per dir: data_file() sits on hot paths (preferences.get per config read)
+        d.mkdir(parents=True, exist_ok=True)
+        _MADE_DIRS.add(d)
     return d / name
 
 

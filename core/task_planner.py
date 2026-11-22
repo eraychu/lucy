@@ -1,18 +1,18 @@
 import json
 from core.jarvis_log import swallowed as _swallowed
-import sqlite3
 import time
-from pathlib import Path
 from typing import Callable, Optional
 from core.llm_gateway import any_keys, make_client
 
-_DB_PATH = Path(__file__).resolve().parent.parent / "memory" / "jarvis.db"
+from memory import db as _db
+
+_DB_PATH = None   # None -> memory.db path rule (the shared memory DB)
 # Planlama da anahtar havuzunu ve sağlayıcı fallback'ini kullanır; model `planner` rol zincirinden (llm.brain).
 _ds = make_client("planner", timeout=20.0) if any_keys() else None
 
 
 def _init_planner_db():
-    with sqlite3.connect(_DB_PATH, timeout=10.0) as db:
+    with _db.connect(_DB_PATH) as db:
         db.execute("""
             CREATE TABLE IF NOT EXISTS task_plans (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -96,7 +96,7 @@ def run_multistep_plan(
     """Hedefi alt adımlara böler, sırayla yürütür, takılırsa B planına geçer ve jarvis.db'ye kaydeder."""
     _init_planner_db()
     steps = decompose_goal(goal)
-    with sqlite3.connect(_DB_PATH, timeout=10.0) as db:
+    with _db.connect(_DB_PATH) as db:
         cur = db.execute(
             "INSERT INTO task_plans (goal, steps_json, status) VALUES (?, ?, 'running')",
             (goal, json.dumps(steps, ensure_ascii=False)),
@@ -121,7 +121,7 @@ def run_multistep_plan(
 
     final_text = "\n".join(history_lines)
     final_status = "completed" if all("BAŞARISIZ" not in l for l in history_lines) else "partial"
-    with sqlite3.connect(_DB_PATH, timeout=10.0) as db:
+    with _db.connect(_DB_PATH) as db:
         db.execute(
             "UPDATE task_plans SET status = ?, final_summary = ? WHERE id = ?",
             (final_status, final_text, plan_id),

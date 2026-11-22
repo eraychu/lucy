@@ -10,6 +10,8 @@ __pycache__/
 
 # Kalıcı hafıza veritabanı ve çalışma zamanı günlükleri
 memory/*.db
+# stray 0-byte root DB from an ad-hoc run (no code creates it; memory/db.py sends non-Lucy runs to a temp DB)
+/jarvis.db
 memory/gist_tail.jsonl
 logs/
 *.log

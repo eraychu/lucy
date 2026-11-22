@@ -27,14 +27,14 @@ Kalıcılık: `data/commitments.json` (son 1 saat; git dışı).
 from __future__ import annotations
 
 import json
-import os
 import re
 import threading
 import time
+import uuid
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
-from core.data_paths import data_file  # noqa: E402
+from core.data_paths import atomic_write_json, atomic_write_text, data_file  # noqa: E402
 STORE = data_file("JARVIS_COMMITMENTS_FILE", "commitments.json")
 RUNNING = "çalışıyor"
 STOPPED = "durduruldu"
@@ -50,7 +50,7 @@ _PROMISE_RE = re.compile(r"(?<![a-zçğıöşü])(bakıyorum|bakayım|bulunca s�
 
 _LOCK = threading.Lock()
 _ITEMS: list[dict] = []
-_LOADED = {"v": False}
+_LOADED = {"v": False, "unread": False, "readonly": False}
 
 
 def _now() -> float:
@@ -63,32 +63,89 @@ def _new_id() -> str:
     return f"is{max(nums, default=0) + 1}"
 
 
+def _log(msg: str) -> None:
+    try:
+        from core.system_log import system_log
+
+        system_log("info", "gorev_defteri", msg, echo_console=False)
+    except (ImportError, OSError):
+        pass
+
+
+def _backup(raw: str, why: str) -> None:
+    """Unparseable store: keep the raw text in a unique timestamped `.bak` before the next save replaces the file.
+    If the backup itself fails the store goes read-only for this process (the original is never overwritten)."""
+    bak = STORE.with_name(f"{STORE.name}.{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}.bak")
+    try:
+        atomic_write_text(bak, raw)
+        _log(f"görev defteri okunamadı ({why}); yedek: {bak.name}")
+    except OSError:
+        _LOADED["readonly"] = True
+        _log(f"görev defteri okunamadı ({why}) ve yedeklenemedi; bu süreçte dosyaya yazılmayacak")
+
+
 def _load() -> None:
+    """Reads the store once. `_LOADED` is set only after a real read (or a missing file): a transient OSError
+    (AV / backup lock) leaves the store unread, `_save` refuses to overwrite it, and the next access retries; jobs
+    opened meanwhile stay in memory and are merged in. Kilit içinde çağrılır."""
     if _LOADED["v"]:
         return
-    _LOADED["v"] = True
     try:
-        data = json.loads(STORE.read_text(encoding="utf-8"))
-        cutoff = _now() - KEEP_FILE_SEC
-        _ITEMS.extend(x for x in (data.get("items") or []) if float(x.get("updated") or 0) >= cutoff)
-    except (OSError, ValueError, AttributeError):
-        pass
+        raw = STORE.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        raw = None
+    except OSError as exc:
+        if not _LOADED["unread"]:
+            _log(f"görev defteri okunamadı, yeniden denenecek ({type(exc).__name__}: {exc})"[:300])
+        _LOADED["unread"] = True
+        return
+    pending = list(_ITEMS)   # non-empty only after an unread spell
+    _LOADED.update(v=True, unread=False)
+    loaded: list[dict] = []
+    if raw is not None:
+        try:
+            data = json.loads(raw)
+            items = data.get("items") if isinstance(data, dict) else None
+            if not isinstance(items, list):
+                raise ValueError("kök sözlük/items listesi değil")
+            cutoff = _now() - KEEP_FILE_SEC
+            loaded = [x for x in items if isinstance(x, dict) and float(x.get("updated") or 0) >= cutoff]
+        except (ValueError, TypeError, AttributeError) as exc:
+            _backup(raw, f"{type(exc).__name__}: {exc}"[:160])
+            loaded = []
+    _ITEMS[:] = loaded
     for x in _ITEMS:   # kimliksiz eski kayıtlar (tur 5 öncesi) kimlik alır
         if not x.get("id"):
             x["id"] = _new_id()
         if x.get("status") == RUNNING:   # önceki süreçte süren iş yarıda kaldı: çalışmıyor, durdurulmuş
             x["status"] = STOPPED
         x.pop("task_id", None)
+    if pending:
+        # Jobs opened while the file was unread keep their ids (the running turn carries them); a file job whose
+        # id collides gets a fresh one (nobody referenced it: the file was never read in this process).
+        taken = {str(x.get("id")) for x in pending}
+        for x in _ITEMS:
+            if str(x.get("id")) in taken:
+                x["id"] = _new_id_excluding(taken)
+                taken.add(x["id"])
+        _ITEMS.extend(pending)
+        _trim()
+        _save()
+
+
+def _new_id_excluding(taken: set) -> str:
+    nums = [int(m.group(1)) for v in (taken | {str(x.get("id") or "") for x in _ITEMS})
+            if (m := re.fullmatch(r"is(\d+)", v))]
+    return f"is{max(nums, default=0) + 1}"
 
 
 def _save() -> None:
+    if _LOADED["unread"] or _LOADED["readonly"]:
+        return   # never overwrite a store this process could not read
     try:
-        STORE.parent.mkdir(parents=True, exist_ok=True)
-        tmp = STORE.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"items": _ITEMS[-20:]}, ensure_ascii=False, indent=1), encoding="utf-8")
-        os.replace(tmp, STORE)
-    except OSError:
-        pass
+        atomic_write_json(STORE, {"items": _ITEMS[-20:]}, indent=1)
+    except (OSError, TypeError, ValueError) as exc:
+        _log(f"görev defteri yazılamadı ({type(exc).__name__}: {exc})"[:300])
 
 
 def _trim() -> None:
@@ -551,6 +608,6 @@ def reset_for_tests(path: str | None = None) -> None:
     global STORE
     with _LOCK:
         _ITEMS.clear()
-        _LOADED["v"] = True
+        _LOADED.update(v=True, unread=False, readonly=False)
         if path:
             STORE = Path(path)

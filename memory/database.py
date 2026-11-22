@@ -1,11 +1,10 @@
-import sqlite3
-from pathlib import Path
+from memory import db as _db
 
-DB_PATH = Path(__file__).resolve().parent / "jarvis.db"
+DB_PATH = None   # None -> memory.db path rule; tests/eval set a path here
 
 
 def connect():
-    return sqlite3.connect(DB_PATH, timeout=10.0)
+    return _db.connect(DB_PATH)
 
 
 def initialize():

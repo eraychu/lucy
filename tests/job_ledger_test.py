@@ -837,7 +837,7 @@ def r9_1_multistep_keeps_turn_id():
                 patch.object(B, "save_skill"), patch("core.agents.observer.summary", return_value={}), \
                 patch("core.agents.observer.second_opinion", return_value=None), \
                 patch("core.task_planner.decompose_goal", return_value=[{"action": "klasörü listele", "fallback": "x"}]), \
-                patch("core.task_planner._init_planner_db"), patch("core.task_planner.sqlite3"), \
+                patch("core.task_planner._init_planner_db"), patch("core.task_planner._db"), \
                 patch("core.agents.recovery.should_retry", return_value=False), \
                 patch("memory.agent_journal.touched", return_value=False):
             return j.ask("raporu hazırla ve rapor.txt'ye kaydet", anlam_box=M.box(a))

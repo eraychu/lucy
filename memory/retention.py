@@ -18,11 +18,13 @@ import sqlite3
 import threading
 from pathlib import Path
 
-_DB_DEFAULT = Path(__file__).resolve().parent / "jarvis.db"
+from memory import db as _db
+
+_DB_DEFAULT: Path | None = None   # None -> memory.db path rule; tests set a path here
 
 
 def _connect(db_path: Path | None = None):
-    return sqlite3.connect(str(db_path or _DB_DEFAULT), timeout=10.0)
+    return _db.connect(db_path or _DB_DEFAULT)
 
 
 def _tables(db) -> set[str]:

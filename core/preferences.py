@@ -5,15 +5,23 @@ Amaç: "operadan aç demediğimde Edge açıyor" gibi davranışları düzeltmek
 - Alışkanlık öğrenme: aynı tarayıcı 5 kez kullanılırsa varsayılan yapılır.
 - `summary_line()` sistem istemine eklenir; model doğru aracı seçebilsin.
 
-Dosya: data/preferences.json (atomik yazım: önce .tmp, sonra os.replace).
+Dosya: data/preferences.json (git dışı; varsayılanlar kodda). Yol `core.data_paths` kuralıyla çözülür
+(`JARVIS_PREFS_FILE`; Lucy'nin süreci dışında geçici dosya). Yazım atomik (`atomic_write_json`).
 """
-import json
-import os
+import copy
 import threading
 from pathlib import Path
 
+from core.data_paths import atomic_write_json, data_file
+
 BASE_DIR = Path(__file__).resolve().parent.parent
-PATH = BASE_DIR / "data" / "preferences.json"
+# None = resolve per call through `data_file` (so a CLI's `__main__` can set `JARVIS_REAL_DATA=1` after import);
+# tests may assign a fixed path.
+PATH: Path | None = None
+
+
+def _path() -> Path:
+    return Path(PATH) if PATH else data_file("JARVIS_PREFS_FILE", "preferences.json")
 
 # 5 kez aynı tarayıcı kullanılırsa "alışkanlık" kabul edilip varsayılan yapılır.
 HABIT_THRESHOLD = 5
@@ -51,79 +59,127 @@ DEFAULTS = {
 
 _LOCK = threading.RLock()
 _cache = {"sig": None, "data": None}
+# True while the file exists but could not be read (AV / backup lock): `_save` refuses, so a set() never
+# overwrites Eray's real prefs (voice-clone id, habits) with defaults + one key. The next access retries.
+_unread = {"v": False}
+_READ_RETRIES = 3   # engineering: short retries for a transient Windows share lock
 
 
 def _path_sig():
+    p = _path()
     try:
-        st = PATH.stat()
-        return (st.st_mtime_ns, st.st_size)
+        st = p.stat()
+        return (str(p), st.st_mtime_ns, st.st_size)
     except OSError:
-        return None
+        return (str(p), None)
 
 
 def _deep_merge(base: dict, extra: dict) -> dict:
-    out = dict(base)
+    """`base` + `extra`, fully deep-copied: the result never shares a sub-dict with DEFAULTS or the file data."""
+    out = copy.deepcopy(base)
     for k, v in (extra or {}).items():
         if isinstance(v, dict) and isinstance(out.get(k), dict):
             out[k] = _deep_merge(out[k], v)
         else:
-            out[k] = v
+            out[k] = copy.deepcopy(v)
     return out
 
 
-def load() -> dict:
-    """Tercihleri döndürür (varsayılanlarla birleşik). Bozuksa varsayılanlar."""
+def _read_file(p: Path, retries: int = _READ_RETRIES):
+    """Raw text, None if missing, or raises OSError after the retries."""
+    import time
+    for attempt in range(retries):
+        try:
+            return p.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return None
+        except OSError:
+            if attempt == retries - 1:
+                raise
+            time.sleep(0.05 * (attempt + 1))
+    return None
+
+
+def _load_locked() -> dict:
+    """Cached merged prefs (the live cache — callers inside the lock only, never handed out)."""
+    import json
     sig = _path_sig()
-    with _LOCK:
-        if _cache["data"] is not None and _cache["sig"] == sig:
-            return _cache["data"]
-        from core import state_schema
-        data = state_schema.read_json(PATH, "preferences")
-        merged = _deep_merge(DEFAULTS, data)
-        _cache.update(sig=sig, data=merged)
-        return merged
-
-
-def _save(data: dict) -> bool:
+    if _cache["data"] is not None and _cache["sig"] == sig:
+        return _cache["data"]
+    from core import state_schema
+    p = _path()
     try:
-        PATH.parent.mkdir(parents=True, exist_ok=True)
-        tmp = PATH.with_suffix(".tmp")
-        from core import state_schema
-        tmp.write_text(json.dumps(state_schema.stamp("preferences", data), ensure_ascii=False, indent=1),
-                       encoding="utf-8")
-        os.replace(tmp, PATH)
-        _cache.update(sig=_path_sig(), data=data)
-        return True
-    except Exception:
+        raw = _read_file(p, 1 if _unread["v"] else _READ_RETRIES)   # a lasting lock never slows every get()
+    except OSError:
+        _unread["v"] = True
+        return _deep_merge(DEFAULTS, {})   # defaults for readers; not cached, never saved over the file
+    data = state_schema.read_json(p, "preferences") if raw is not None else {}
+    if not data and raw:
+        # read_json returned {} for text we just read: corrupt (read_json kept a .corrupt backup -> saving is
+        # safe) or a second, transient read failure (valid non-empty JSON -> stay unread).
+        try:
+            first = json.loads(raw)
+        except ValueError:
+            first = None
+        if isinstance(first, dict) and first:
+            _unread["v"] = True
+            return _deep_merge(DEFAULTS, {})
+    _unread["v"] = False
+    merged = _deep_merge(DEFAULTS, data)
+    _cache.update(sig=sig, data=merged)
+    return merged
+
+
+def load() -> dict:
+    """Tercihleri döndürür (varsayılanlarla birleşik; bir kopya). Bozuksa varsayılanlar."""
+    with _LOCK:
+        return copy.deepcopy(_load_locked())
+
+
+def _save(data: dict, force: bool = False) -> bool:
+    """Writes `data` atomically and caches a private copy. Call with `_LOCK` held. Refuses (False) while the
+    existing file is unread, unless `force` (reset)."""
+    from core import state_schema
+    if _unread["v"] and not force:
         return False
+    data = copy.deepcopy(data)
+    try:
+        atomic_write_json(_path(), state_schema.stamp("preferences", data), indent=1)
+    except (OSError, TypeError, ValueError):
+        return False
+    _cache.update(sig=_path_sig(), data=data)
+    return True
 
 
 def get(dotted: str, default=None):
-    """`get("browser.default")` / `get("watch.frame_interval_sec")`."""
-    node = load()
-    for part in str(dotted or "").split("."):
-        if not isinstance(node, dict) or part not in node:
-            return default
-        node = node[part]
-    return node
+    """`get("browser.default")` / `get("watch.frame_interval_sec")`. Returns a copy for dict/list values."""
+    with _LOCK:
+        node = _load_locked()
+        for part in str(dotted or "").split("."):
+            if not isinstance(node, dict) or part not in node:
+                return default
+            node = node[part]
+        return copy.deepcopy(node)
 
 
 def set(dotted: str, value) -> bool:
     parts = [p for p in str(dotted or "").split(".") if p]
     if not parts:
         return False
-    data = load()
-    node = data
-    for part in parts[:-1]:
-        if not isinstance(node.get(part), dict):
-            node[part] = {}
-        node = node[part]
-    node[parts[-1]] = value
-    return _save(data)
+    with _LOCK:
+        data = load()
+        node = data
+        for part in parts[:-1]:
+            if not isinstance(node.get(part), dict):
+                node[part] = {}
+            node = node[part]
+        node[parts[-1]] = copy.deepcopy(value)
+        return _save(data)
 
 
 def reset() -> bool:
-    return _save(_deep_merge(DEFAULTS, {}))
+    with _LOCK:
+        return _save(_deep_merge(DEFAULTS, {}), force=True)
 
 
 # ------------------------------------------------------------------ tarayıcı

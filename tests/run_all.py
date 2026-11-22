@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import socket
 import subprocess
 import tempfile
@@ -65,32 +66,33 @@ def _tail(text: str, n: int = 12) -> str:
 def run_one(path: Path, timeout: int) -> dict:
     t0 = time.monotonic()
     env = dict(os.environ)
+    tmp_root = Path(tempfile.mkdtemp(prefix="jarvis_test_"))  # the test's single scratch root, removed afterwards
     env.setdefault("PYTHONIOENCODING", "utf-8")
     env.setdefault("JARVIS_AUDIO_MODE", "headphones")  # etkileşimli soru sormasın
     # Test günlükleri üretim logs/'una karışmasın (system.log, latency_*, metrics, agents, events).
     env.setdefault("JARVIS_LOG_DIR", str(TEST_LOG_DIR))
     # Her test temiz bir davranış durumuyla başlasın (kullanıcının gerçek sessiz modu/kuralı sızmasın).
-    env.setdefault("JARVIS_LUCY_STATE_FILE", str(Path(tempfile.mkdtemp(prefix="jarvis_test_")) / "lucy_state.json"))
+    env.setdefault("JARVIS_LUCY_STATE_FILE", str(tmp_root / "lucy_state.json"))
     # Etkinlik kaydı da üretim data/activity.json'una yazılmasın (core/activity).
-    env.setdefault("JARVIS_ACTIVITY_FILE", str(Path(tempfile.mkdtemp(prefix="jarvis_test_")) / "activity.json"))
-    env.setdefault("JARVIS_COMMITMENTS_FILE", str(Path(tempfile.mkdtemp(prefix="jarvis_test_")) / "commitments.json"))
+    env.setdefault("JARVIS_ACTIVITY_FILE", str(tmp_root / "activity.json"))
+    env.setdefault("JARVIS_COMMITMENTS_FILE", str(tmp_root / "commitments.json"))
     # Eray'ın ricaları ve Lucy'nin izlenimleri (core/mind/rapport; ADR-044) üretim data/rapport.json'una yazılmasın.
-    env.setdefault("JARVIS_RAPPORT_FILE", str(Path(tempfile.mkdtemp(prefix="jarvis_test_")) / "rapport.json"))
+    env.setdefault("JARVIS_RAPPORT_FILE", str(tmp_root / "rapport.json"))
     # Lucy'nin istekleri ve ukdeleri (core/mind/will; Adım 3) üretim data/will.json'una yazılmasın.
-    env.setdefault("JARVIS_WILL_FILE", str(Path(tempfile.mkdtemp(prefix="jarvis_test_")) / "will.json"))
+    env.setdefault("JARVIS_WILL_FILE", str(tmp_root / "will.json"))
     # Taşınan yollar kaydı (final dalga C1) üretim data/moved_paths.json'una yazılmasın.
-    env.setdefault("JARVIS_MOVED_PATHS_FILE", str(Path(tempfile.mkdtemp(prefix="jarvis_test_")) / "moved_paths.json"))
+    env.setdefault("JARVIS_MOVED_PATHS_FILE", str(tmp_root / "moved_paths.json"))
     # Lucy'nin kendi hayatı (Y1, core/mind/life.py) üretim data/life.json'una yazılmasın.
-    env.setdefault("JARVIS_LIFE_FILE", str(Path(tempfile.mkdtemp(prefix="jarvis_test_")) / "life.json"))
+    env.setdefault("JARVIS_LIFE_FILE", str(tmp_root / "life.json"))
     # 4. adım kalıcı kayıtları da üretime yazılmasın.
-    env.setdefault("JARVIS_ABSENCE_FILE", str(Path(tempfile.mkdtemp(prefix="jarvis_test_")) / "absence.json"))
-    env.setdefault("JARVIS_TOOL_EFFECTS_FILE", str(Path(tempfile.mkdtemp(prefix="jarvis_test_")) / "tool_effects.json"))
-    env.setdefault("JARVIS_LUCY_ACCOUNTS_FILE", str(Path(tempfile.mkdtemp(prefix="jarvis_test_")) / "lucy_accounts.json"))
+    env.setdefault("JARVIS_ABSENCE_FILE", str(tmp_root / "absence.json"))
+    env.setdefault("JARVIS_TOOL_EFFECTS_FILE", str(tmp_root / "tool_effects.json"))
+    env.setdefault("JARVIS_LUCY_ACCOUNTS_FILE", str(tmp_root / "lucy_accounts.json"))
     # Lucy'nin duygusu, karakter durumu ve kullanım sayaçları da üretime yazılmasın (soul/mood, core/self_state,
     # core/metrics; slice-end review Y1).
-    env.setdefault("JARVIS_MOOD_FILE", str(Path(tempfile.mkdtemp(prefix="jarvis_test_")) / "mood.json"))
-    env.setdefault("JARVIS_CHARACTER_STATE_FILE", str(Path(tempfile.mkdtemp(prefix="jarvis_test_")) / "character_state.json"))
-    env.setdefault("JARVIS_USAGE_FILE", str(Path(tempfile.mkdtemp(prefix="jarvis_test_")) / "usage.json"))
+    env.setdefault("JARVIS_MOOD_FILE", str(tmp_root / "mood.json"))
+    env.setdefault("JARVIS_CHARACTER_STATE_FILE", str(tmp_root / "character_state.json"))
+    env.setdefault("JARVIS_USAGE_FILE", str(tmp_root / "usage.json"))
     try:
         proc = subprocess.run(
             [sys.executable, str(path)] + (["--live"] if path.stem in LIVE_TESTS else []),
@@ -109,6 +111,8 @@ def run_one(path: Path, timeout: int) -> dict:
     except subprocess.TimeoutExpired as exc:
         status, code = "TIMEOUT", None
         out = (exc.stdout or "") if isinstance(exc.stdout, str) else ""
+    finally:
+        shutil.rmtree(tmp_root, ignore_errors=True)
     return {
         "name": path.stem,
         "status": status,

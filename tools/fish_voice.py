@@ -353,6 +353,11 @@ def clone_and_time() -> dict:
 
 
 if __name__ == "__main__":
+    import os as _os
+
+    # This CLI writes Lucy's real prefs (a paid voice-clone id); without the flag data_paths would send it to a
+    # per-process temp file and the id would be lost.
+    _os.environ["JARVIS_REAL_DATA"] = "1"
     # Kullanım:
     #   python -m tools.fish_voice health   → bakiye / klon durumu
     #   python -m tools.fish_voice clone    → kalıcı klon (bakiye yüklendikten sonra)

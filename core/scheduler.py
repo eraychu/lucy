@@ -3,7 +3,15 @@ import threading
 from core.jarvis_log import swallowed as _swallowed
 import time
 from typing import Callable, Optional
-from memory.knowledge import connect
+from memory import db as _db
+from memory import knowledge as _knowledge
+
+
+def connect():
+    """Scheduler tables share the memory DB with the knowledge graph (follows `knowledge.DB_PATH`).
+    Kept as a module-level name: tests patch `core.scheduler.connect`."""
+    return _db.connect(_knowledge.DB_PATH, rows=True)
+
 
 # Program kapalıyken zamanı geçen işler için tolerans: bundan eski "bekleyen" işler kaçırılmış sayılır.
 MISSED_AFTER_SEC = 90.0
