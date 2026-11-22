@@ -170,6 +170,54 @@ def first_audio_stats(logs_dir: Path = LOGS_DIR) -> dict:
             "max": s[-1]}
 
 
+def _waste_kind(reason: str) -> str:
+    """Bucket a VoiceGate reason label (Lucy-side, not Eray text) by its stable prefix; '' = not waste."""
+    r = str(reason or "")
+    if r.startswith("tekrar"):
+        return "repeat"
+    if r.startswith("bayat"):
+        return "stale"
+    if r.startswith("zemin"):
+        return "floor_lost"
+    if "hatası" in r:
+        return "error"
+    return ""
+
+
+def waste_stats(says: list[dict]) -> dict:
+    """Waste of Lucy's own speech from observation-log `say` rows. Reactive (Eray-initiated) rows are excluded.
+    attempt2_share[intent] = share of rows needing a second attempt; waste_ratio = (repeat + stale + floor lost +
+    error) / produced. Read-only; no reaction or intent reading."""
+    per: dict[str, list[int]] = {}
+    kinds: Counter = Counter()
+    produced = 0
+    for r in says or []:
+        if not isinstance(r, dict) or r.get("reactive"):
+            continue
+        produced += 1
+        it = str(r.get("intent") or "")
+        a = r.get("attempts")
+        row = per.setdefault(it, [0, 0])
+        row[0] += 1
+        if isinstance(a, (int, float)) and a >= 2:
+            row[1] += 1
+        k = _waste_kind(r.get("reason"))
+        if k and not r.get("spoken"):
+            kinds[k] += 1
+    wasted = sum(kinds.values())
+    return {"produced": produced, "wasted": wasted, "waste_ratio": _rate(wasted, produced),
+            "by_kind": dict(kinds),
+            "attempt2_share": {it: _rate(v[1], v[0]) for it, v in sorted(per.items())}}
+
+
+def canlilik_report(st: dict) -> None:
+    print(f"{chr(10)}[canlilik] üretilen {st['produced']}, boşa giden {st['wasted']} (oran {st['waste_ratio']})")
+    for k, n in sorted(st["by_kind"].items()):
+        print(f"  {k:<12}{n:>5}")
+    for it, share in st["attempt2_share"].items():
+        print(f"  2. deneme  {it:<28}{share:>6}")
+
+
 def _previous() -> dict | None:
     files = sorted(OUT_DIR.glob("liveliness_*.json"))
     if not files:
@@ -210,7 +258,12 @@ def main(argv=None) -> int:
     ap.add_argument("--since", default=None, help="YYYY-MM-DD (UTC created_at) sonrası")
     ap.add_argument("--db", default=None, help="varsayılan: memory.db yol kuralı")
     ap.add_argument("--no-save", action="store_true")
+    ap.add_argument("--canlilik", action="store_true", help="read-only: waste stats from the observation log")
     args = ap.parse_args(argv)
+    if args.canlilik:
+        from core import observation_log
+        canlilik_report(waste_stats(observation_log.read("say", since=args.since)))
+        return 0
     m = compute(load_messages(Path(args.db) if args.db else None, args.since), last=args.last)
     audio = first_audio_stats()
     prev = _previous()

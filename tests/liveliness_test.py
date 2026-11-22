@@ -118,8 +118,26 @@ def test_log_dir_isolation():
     check('env.setdefault("JARVIS_LOG_DIR"' in src, "run_all alt süreçlere JARVIS_LOG_DIR vermeli")
 
 
+def test_waste_stats():
+    rows = [
+        {"intent": "gozlem", "spoken": True, "reason": "", "attempts": 1, "reactive": False},
+        {"intent": "gozlem", "spoken": True, "reason": "", "attempts": 2, "reactive": False},
+        {"intent": "gozlem", "spoken": False, "reason": "tekrar: aynı açılış", "attempts": 2, "reactive": False},
+        {"intent": "gozlem", "spoken": False, "reason": "bayat: ekran değişti", "attempts": 1, "reactive": False},
+        {"intent": "yorum", "spoken": False, "reason": "zemin: söz sırası başkasına geçti", "attempts": 1},
+        {"intent": "yorum", "spoken": False, "reason": "teslim hatası: OSError", "attempts": 1},
+        {"intent": "interaction:touch", "spoken": False, "reason": "tekrar: x", "attempts": 2, "reactive": True},
+    ]
+    st = LV.waste_stats(rows)
+    check(st["produced"] == 6 and st["wasted"] == 4, st)
+    check(st["by_kind"] == {"repeat": 1, "stale": 1, "floor_lost": 1, "error": 1}, st)
+    check(abs(st["waste_ratio"] - round(4 / 6, 3)) < 0.01 or st["waste_ratio"] == LV._rate(4, 6), st)
+    check(st["attempt2_share"]["gozlem"] == LV._rate(2, 4) and "interaction:touch" not in st["attempt2_share"], st)
+    check(LV.waste_stats([])["waste_ratio"] == LV._rate(0, 0), "empty")
+
+
 def main():
-    for fn in (test_metrics, test_window_and_empty, test_readonly, test_first_audio, test_log_dir_isolation):
+    for fn in (test_waste_stats, test_metrics, test_window_and_empty, test_readonly, test_first_audio, test_log_dir_isolation):
         fn()
     print(f"LIVELINESS TESTI GECTI ({PASS} kontrol)")
 
