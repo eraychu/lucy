@@ -64,6 +64,14 @@
     `.superpowers/sdd/2026-11-22-c6-tanima/plan-v3.md` (critic `plan-v2-critic.md` rounds 1-2). EVAL-live, LIVE,
     VG-m, VG are blocked on a working brain (Claude key or DeepSeek top-up) and run after the slice. Flaky tests
     (video_fallback audio burst, proc_handles under load) being fixed by task FLAKE.
+  - **~16:00 update: C6 COMPLETE in code** (17 "C6 ..." commits up to `514d8a4`: real-DB opt-in T-DB, observation
+    log, acquaintance book + boundary evaluation with FENCE, rapport impressions, tone state, hatiralar store, offline
+    eval harness + real-file privacy scan; REV fixed 6 findings `7471e69`; ADR-053). Not live-tested. Blocked on a
+    working brain: C6 EVAL-live (`python -m tools.tanima_eval --run --live`), C6 LIVE (plan-v3 §3), then VG-m / VG
+    (voice_gate avoid unification after measuring). Doc-batch notes for C6: `.superpowers/sdd/2026-11-22-c6-tanima/docs-todo.md`.
+  - **Next: C5** (monitor crossing physics, animation findings `.superpowers/sdd/animation/`, turn toward the watched
+    video using the watched-window state from C4): plan refresh + critic gate, then the merge queue with serial live
+    visual checks (locked core A has no tests).
   - Orchestrator commits on main ALSO go through `suite.py --exec <main> -- git commit ...` (an unlocked commit made
     the MM2 ff-merge fail). If the workflow stops: read its journal, `git log` for "Step 5 <id>", and relaunch a
     continuation with the merged set pre-filled.
