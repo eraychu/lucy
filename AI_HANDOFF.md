@@ -30,8 +30,14 @@
 - **Y1 live-verified with video** (`tools/lucy_scenarios.py run --review`, reports `logs/scenarios/y1-final*/`): direct
   ask "sol ekrana geçer misin" → moves in ~7 s; serious ask → moves in ~6 s; words match actions (`[yuru:]` tag);
   idle life roams with a reason. Animation findings for C5/animation stage: `.superpowers/sdd/animation/`.
-- **Registry (step 5 W0)** is being built in a git worktree branch (`.claude/worktrees/agent-a00bba146d9db6474`):
-  R1 and R2 must be separate commits; then rebase onto the Y1 commit, regenerate the golden ONCE, full suite, merge.
+- **Registry (step 5 W0) LANDED:** `e3fb9d7` R1 (registry core + hub hooks; revert alone = rollback), `8b626c9` R2
+  (51 tools declared in `core/arac/*.py`, golden byte-identical), `b420fbc` step-5 T1 mission eval harness,
+  `4380bf1` run_all longest-first. Full run 142/0/1, lint OK, redline_eval gate green. R3 (move executor bodies,
+  delete legacy tables) is later step-5 work.
+- **Next stage (in progress 2026-11-22 ~04:40):** batch plan `.superpowers/sdd/2026-11-22-next-stage/plan.md` —
+  three parallel tracks: A = C4, B = step-5 tasks not touching C4's files, C = health slice. The adversarial critic
+  is reviewing it (findings → `critic.md` in the same folder); then ONE rebuttal round, fold the agreed items into
+  the plan, launch the three tracks as Workflows (watcher per wave, Sonnet foreground).
 - **Next, binding plan:** `.superpowers/sdd/2026-11-21-adim5/plan-for-critic.md` v2–v2.2 (adversarial critic + one
   rebuttal round converged). Order: merge registry → **C4** (pre-flight `.superpowers/sdd/2026-11-22-c4-merak/`) in
   parallel only with step-5 tasks that touch none of C4's files (T0, T1 merge from worktree
