@@ -46,14 +46,18 @@ DEFAULT_TIMEOUT = 180
 # (fresh worktrees have no logs/), and as a floor for their timeout. A test's timeout is
 # max(--timeout, 2 x its known duration), so a ~170 s test does not time out on a loaded machine.
 SLOW_TESTS = {"adim3_final_fixes_test": 170.0, "life_sim_test": 120.0, "ct1_motion_test": 100.0,
-              "sulk_affect_test": 45.0}
+              "sulk_affect_test": 45.0, "sandbox_eval_test": 90.0, "gelistirme_e2e_test": 120.0}
 # Paralel koşuda (-j > 1) yük altında zamanlamaya duyarlı ya da paylaşılan kaynağa dokunan testler: en sonda, tek tek.
 # life_sim_test left the serial list 2026-11-22: every data/*.json, preferences and DB writer now resolves through
 # core.data_paths / memory.db to a per-process temp path (the orchestrator watchdog saw no real data/ write in 3 h of
 # continuous suites), so its "real data/ untouched" assertion no longer races. Saves ~110 s per full run.
 # task_engine_tools_test: detached-run check waits only 1 s; under parallel load the crashing child has not even
 # started Python yet, so it reads as running.
-SERIAL_TESTS = {"latency_prompt_test", "pet_visual_test", "task_engine_tools_test"}
+# sandbox_eval_test / gelistirme_e2e_test (step 6 S4/E2E): real AppContainers, icacls and a shared runtime cache under
+# %TEMP%\lucy_sandbox_eval (file lock); the entry for a file that does not exist yet is harmless (`ser` only lists
+# existing files).
+SERIAL_TESTS = {"latency_prompt_test", "pet_visual_test", "task_engine_tools_test", "sandbox_eval_test",
+                "gelistirme_e2e_test"}
 # Varsayılan iş sayısı: CPU-2 (en çok 8); JARVIS_TEST_JOBS=1 eski sıralı koşu. Bekçi koşuları -j 6 ile sürekli yeşil.
 DEFAULT_JOBS = int(os.environ.get("JARVIS_TEST_JOBS", "0") or 0) or max(1, min(8, (os.cpu_count() or 2) - 2))
 
