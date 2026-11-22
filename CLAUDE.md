@@ -118,7 +118,8 @@ does it reduce and what does it cost Lucy's freedom.
 - Model by work type, always pass model + effort: Opus (medium/high) for controllers, reviews, design, security
   (red-line/approval/quarantine) code, locked core and root cause; Sonnet (low/medium) for clear plan tasks, doc
   edits, E2E; Haiku (low) for running tests and mechanical checks.
-- Independent plan tasks that edit disjoint files run in parallel, at most 3–4 subagents at once.
+- Independent plan tasks that edit disjoint files run in parallel, at most 6 subagents at once in total (Eray
+  2026-11-22, raised from 3–4: the bottleneck is model time, merges stay serialized by the gate lock).
 - **Speed (Eray 2026-11-21, one notch toward "make it, then perfect it", not a full switch):** implementers run at most
   the one cheap test of the module they touched, never the full suite mid-slice; one watcher per slice (Sonnet low, in the
   FOREGROUND with `run_all.py -j 6`; Haiku backgrounded the suite and reported "incomplete" 4 times, each triggering a
@@ -128,7 +129,7 @@ does it reduce and what does it cost Lucy's freedom.
   end of big slices. Multi-agent scouting/judge panels only for new core design, not for routine slices.
 - **Merge queue (2026-11-22, replaces per-wave watchers):** each task runs in its own git worktree OUTSIDE the repo
   (`python C:/Users/Eraychu/Jarvis-wt/suite.py --new-wt <slug>`), starts as soon as its dependencies are merged (no wave
-  barriers, max 4 in flight, locked-core and shared-file groups one task at a time) and is merged by the implementer or
+  barriers, max 4 in flight per slice and 6 agents in total, locked-core and shared-file groups one task at a time) and is merged by the implementer or
   its per-task reviewer through `suite.py --gate <wt> -m <msg>`: ONE OS-lock hold (FIFO per worktree) commits the staged
   files, rebases onto main, regenerates the tool golden only with `--regen-golden`, runs the full suite + lint and
   fast-forwards main. Red = the same agent fixes and gates again. The orchestrator's own commits on main also go through
@@ -145,7 +146,8 @@ does it reduce and what does it cost Lucy's freedom.
   Gemini Neon High via agy), fold its sensible "Zorunlu Optimizasyon" items into the plan, then dispatch implementers.
   The orchestrator does not accept the critic blindly: it hunts the critic's own gaps, sends its disagreements back
   (SendMessage to the same critic) and converges on the most sensible path — usually one rebuttal round, at most two
-  unless something critical is still open; no long back-and-forth. When the review is large, keep the orchestrator's
+  unless something critical is still open; no long back-and-forth. A second verification round only when the
+  revision introduces a new data-safety or locked-core mechanism. Plan the next slice while the current one runs. When the review is large, keep the orchestrator's
   context lean: the critic writes its findings to a file in the slice ledger and returns a short summary; a mediator
   subagent (Opus medium; reads the plan, the findings, CLAUDE.md and ERAY_VIZYON) weighs them, debates the critic and
   returns only the converged decision list. Small reviews: the orchestrator answers the critic itself.
