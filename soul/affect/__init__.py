@@ -50,9 +50,12 @@ def appraise(event: AffectEvent) -> dict:
     if event.kind == "utterance":
         # A3c: canlı yolda tetik Anlama'nın tutumu (meta["tutum"]); yoksa eski kelime yolu. Tutum `baskasini_tercih`
         # (CT1 B2) burada değil, onarım değerlendirmesinden SONRA `preferred_other` ile işlenir (mind/turn_control).
+        # C6 T5a: meta["ton"] (Anlama `ton`, T1 contract) -> state labels merged into the same tone entry;
+        # meta["guven"] optional (low -> "unsure").
+        hal, emin = _hal(event.meta)
         if "tutum" not in event.meta:
-            return mood.on_user_message(event.text, signals=None)
-        out = mood.on_user_message(event.text, signals=event.meta["tutum"])
+            return mood.on_user_message(event.text, signals=None, hal=hal, hal_emin=emin)
+        out = mood.on_user_message(event.text, signals=event.meta["tutum"], hal=hal, hal_emin=emin)
         _eray_tepkisi(mood.signals_to_hits(event.meta["tutum"]))
         return out
     if event.kind == "absence":
@@ -77,6 +80,24 @@ def appraise(event: AffectEvent) -> dict:
         # önemi, text = yalnız işin adı). Kırgınlık açmaz: başarısızlık Eray'la yaşanan bir olay değildir.
         return _work(event)
     raise ValueError(f"bilinmeyen duygu olayı: {event.kind}")
+
+
+def _hal(meta: dict) -> tuple[tuple, bool]:
+    """Understanding's `ton` -> validated ERAY_HALLERI labels + whether the reading was confident (format work)."""
+    if not meta.get("ton"):
+        return (), True
+    try:
+        from core.understanding.schema import TON_MIN_CONF, ton_etiketleri
+
+        hal = ton_etiketleri(meta.get("ton"))
+        g = meta.get("guven")
+        emin = g is None or float(g) >= TON_MIN_CONF
+    except (ImportError, TypeError, ValueError):
+        from core.jarvis_log import swallowed
+
+        swallowed()
+        return (), True
+    return hal, emin
 
 
 _IS_HISSI = {"done": "keyif", "failed": "uzuntu"}

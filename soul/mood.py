@@ -834,10 +834,11 @@ def tick_turn() -> dict:
     return out
 
 
-def on_user_message(text: str, signals=None) -> dict:
+def on_user_message(text: str, signals=None, hal: tuple = (), hal_emin: bool = True) -> dict:
     """Kullanıcı mesajını ruh haline işler ve kaydeder (+ neden kaydı, kırgınlık defteri, ton; ADR-031).
 
-    `signals`: Anlama'nın `tutum` listesi (ADR-043 A3c; canlı yol). Verilmezse eski kelime yolu (testler/ölçüm)."""
+    `signals`: Anlama'nın `tutum` listesi (ADR-043 A3c; canlı yol). Verilmezse eski kelime yolu (testler/ölçüm).
+    `hal`/`hal_emin` (C6 T5a): Anlama'nın `ton` etiketleri (ERAY_HALLERI) ve okumadan emin olup olmadığı."""
     from soul.affect import appraisal
 
     from soul.affect import grievances
@@ -862,7 +863,7 @@ def on_user_message(text: str, signals=None) -> dict:
         pushed = len(data.get("history") or []) != prev_len or str(data.get("last_trigger") or "") != prev_trigger
         trigger = "ignored" if ign_trigger else str(data.get("last_trigger") or "") if pushed else ""
         appraisal.utterance(data, text, trigger, apology_q=float(hits["apology_q"]), leaving=hits["leaving"],
-                            tired=hits["tired"])
+                            tired=hits["tired"], hal=tuple(hal or ()), hal_emin=hal_emin)
         _kus_from_grievances(data, before, now)
         _grievance_floor(data)
         _kus_pace(data, now, rica)

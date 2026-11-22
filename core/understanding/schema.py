@@ -67,6 +67,14 @@ TUTUM_TURLERI = ("hakaret", "kucumseme", "sevgi", "ozur", "tesekkur", "saka", "a
 # v8 (Adım 3, irade): Eray'ın Lucy'nin KENDİ önerisine cevabı (core/mind/will). Kelimeyle değil anlamdan; kanıt
 # alıntısıyla doğrulanır (`Anlam.proposal_answer`).
 ONERI_TURLERI = ("kabul", "ret", "kosul", "erteleme", "ilgisiz")
+# C6 T5a (no version bump: `ton` stays free text, the prompt asks for these labels): Eray's current state, a closed
+# set. Consumers: the affect tone ring (soul/affect/appraisal), the snapshot line and `hobi:` tendencies
+# (persona `yasam.etkinlikler.*.eray_hali`, core/mind/advertisers). Value = the Turkish name the prompts show.
+ERAY_HALLERI = {"notr": "belirgin bir hâli yok", "neseli": "neşeli", "sakaci": "şakacı", "sevecen": "sevecen",
+                "sakin": "sakin", "heyecanli": "heyecanlı", "merakli": "meraklı", "aceleci": "aceleci",
+                "odakli": "işine dalmış", "yorgun": "yorgun", "uzgun": "üzgün", "gergin": "gergin",
+                "sinirli": "sinirli", "ilgisiz": "ilgisiz"}
+TON_MIN_CONF = 0.6   # engineering: below this Understanding confidence the state line says "(emin değilsin)"
 KAPANMA_MIN_CONF = 0.85
 CONSENT_MIN_CONF = 0.75
 CHANGE_MIN_CONF = 0.6
@@ -75,6 +83,22 @@ ONERI_MIN_CONF = 0.75   # öneri cevabı (kabul/ret/koşul/erteleme) bunun altı
 
 def _s(v, limit: int = 400) -> str:
     return " ".join(str(v or "").split())[:limit]
+
+
+_ASCII = str.maketrans({"ç": "c", "ğ": "g", "ı": "i", "ö": "o", "ş": "s", "ü": "u", "â": "a", "î": "i", "û": "u"})
+
+
+def ton_etiketleri(ton) -> tuple:
+    """`Anlam.ton` -> validated `ERAY_HALLERI` labels, in order, deduplicated (format work: split on separators, fold
+    case and Turkish letters, keep catalog members; no meaning is read). `notr` only when nothing else is present."""
+    out: list[str] = []
+    for parca in re.split(r"[,;/|+\n]", str(ton or "")):
+        key = _fold(parca).translate(_ASCII).replace(" ", "_")
+        if key in ERAY_HALLERI and key not in out:
+            out.append(key)
+    if len(out) > 1 and "notr" in out:
+        out.remove("notr")
+    return tuple(out)
 
 
 def _fold(text: str) -> str:

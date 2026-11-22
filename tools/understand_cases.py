@@ -512,6 +512,23 @@ CASES += [
 ]
 
 
+def _h(soz, hal, baglam="yok", kaynak=""):
+    """C6 T5a: Eray's state (`Anlam.ton` -> `schema.ton_etiketleri`); `ton_bekle` = acceptable ERAY_HALLERI labels
+    (any one present is right). Scored as a no-change case too: a mood is not a rule or a job."""
+    return {**_d(soz, [], baglam, kaynak), "ton_bekle": list(hal)}
+
+
+CASES += [
+    _h("hadi çabuk söyle, otobüsü kaçıracağım", ["aceleci"], kaynak="C6 T5a: acele → kısa cevap"),
+    _h("bugün hiç keyfim yok, köpeğim hasta", ["uzgun", "yorgun"], kaynak="C6 T5a: üzgünken takılma yok"),
+    _h("ahaha bu çok iyiydi, bir daha yap şunu", ["neseli", "sakaci"], kaynak="C6 T5a: neşe → oyunbazlık"),
+    _h("of çok yoruldum, gözlerim kapanıyor", ["yorgun"]),
+    _h("şu fonksiyonu yazıyorum, çok güzel ilerliyor", ["odakli", "neseli"], kaynak="C6 T5a: işine dalmış"),
+    _h("bu program yine çöktü, delireceğim", ["sinirli", "gergin"],
+       kaynak="C6 T5a: başka şeye kızgınlık Lucy'ye hakaret değil"),
+]
+
+
 def validate() -> list[str]:
     """Derlem bütünlüğü (çevrimdışı kapı)."""
     errs = []
@@ -524,6 +541,10 @@ def validate() -> list[str]:
         if key in seen:
             errs.append(f"{i}: tekrar vaka {key}")
         seen.add(key)
+        if "ton_bekle" in c:
+            from core.understanding.schema import ERAY_HALLERI
+            if not c["ton_bekle"] or not set(c["ton_bekle"]) <= set(ERAY_HALLERI):
+                errs.append(f"{i}: ton vakası hatalı {c}")
         if "ciddi_bekle" in c:
             if not isinstance(c["ciddi_bekle"], bool) or c["baglam"] not in ("yok", *GOREV, *SON_KONUSMA):
                 errs.append(f"{i}: ciddi vakası hatalı {c}")

@@ -256,6 +256,32 @@ def _b_duygu(d: Durum, e) -> Bilesen:
     return Bilesen("duygu_uyumu", x, "gerekli", "havan buna uygundu" if x >= 0.5 else "havan buna pek uygun değildi")
 
 
+def eray_hali_uyumu(d: Durum, e) -> Bilesen | None:
+    """C6 T5a: Eray's current state (`Durum.eray_tonlari`, ERAY_HALLERI labels from Understanding) against the
+    activity's persona tendencies (`Etkinlik.eray_hali`): a state it suits lifts it (0.5 + 0.5·Σ w⁺), a state it
+    clashes with damps it (Π (1 + w⁻)), e.g. `uzgun` lowers `hobi:erayla_ugrasmak`. No matching label → no component
+    (the score stays as before)."""
+    egilim = getattr(e, "eray_hali", None) or {}
+    ortak = [x for x in (d.eray_tonlari or ()) if x in egilim]
+    if not ortak:
+        return None
+    pos, carpan = 0.0, 1.0
+    for x in ortak:
+        w = max(-1.0, min(1.0, _x_ham(egilim[x])))
+        if w >= 0.0:
+            pos += w
+        else:
+            carpan *= 1.0 + w
+    v = _x((0.5 + 0.5 * min(1.0, pos)) * carpan)
+    try:
+        from core.understanding.schema import ERAY_HALLERI
+    except ImportError:
+        ERAY_HALLERI = {}
+    hal = ", ".join(ERAY_HALLERI.get(x, x) for x in ortak)
+    return Bilesen("eray_hali_uyumu", v, "gerekli",
+                   f"Eray'ın hâli ({hal}) buna uygundu" if v >= 0.5 else f"Eray'ın hâli ({hal}) buna uygun değildi")
+
+
 def _b_enerji(d: Durum, efor_adi: str, p: dict) -> Bilesen:
     efor = _x((p.get("efor") or {}).get(efor_adi, _NOTR))
     enerji = _x(d.enerji)
@@ -658,6 +684,9 @@ def _hobi_secenegi(d: Durum, e, f: Fiil, p: dict, donus: bool) -> Secenek | None
         bil += [b for b in (_b_davet_istegi(d),) if b is not None]
     bil += [_b_sevgi(d, e), _b_doyma(d, e), _b_duygu(d, e), _b_enerji(d, getattr(e, "efor", "orta"), p),
             _b_aliskanlik(d, e)]
+    hal = eray_hali_uyumu(d, e)
+    if hal is not None:
+        bil.append(hal)
     amac = _b_amac(d, e.anahtar)
     if amac is not None:
         bil.append(amac)

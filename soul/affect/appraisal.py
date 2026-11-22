@@ -76,20 +76,46 @@ def recent(data: dict, kind: str, within_sec: float, now: float | None = None) -
                if a.get("kind") == kind and t - float(a.get("t") or 0.0) <= within_sec)
 
 
-def _tone(data: dict, label: str, now: float) -> None:
+# C6 T5a: a tone entry counts as Eray's current state this long (engineering; snapshot + arbiter read it).
+TON_TAZE_SN = 600
+
+
+def _tone(data: dict, label: str, now: float, hal: tuple = (), emin: bool = True) -> None:
+    """One ring entry per utterance (C6 T5a): the trigger label merged with Understanding's state labels (`hal`,
+    `core.understanding.schema.ton_etiketleri`). `tone` is the comma-joined label string (arbiter `_tonlar` splits
+    it); `emin` False = Understanding was unsure of the reading."""
+    labels: list[str] = []
+    for x in (label, *hal):
+        if x and x not in labels:
+            labels.append(str(x))
+    if len(labels) > 1 and "notr" in labels:
+        labels.remove("notr")
     ring = _ring(data, "tone", MAX_TONE)
-    ring.append({"t": round(now, 1), "tone": label})
+    ring.append({"t": round(now, 1), "tone": ", ".join(labels or ["notr"]), "emin": bool(emin)})
     del ring[:-MAX_TONE]
+
+
+def labels_of(entry) -> tuple:
+    """Labels of one tone-ring entry (format: split of the joined string)."""
+    raw = entry.get("tone") if isinstance(entry, dict) else ""
+    return tuple(x for x in (" ".join(p.split()) for p in str(raw or "").split(",")) if x)
 
 
 # ------------------------------------------------------------------ kullanıcı sözü
 def utterance(data: dict, text: str, trigger: str, apology_q: float = 0.0, now: float | None = None,
-              leaving: bool | None = None, tired: bool | None = None) -> None:
+              leaving: bool | None = None, tired: bool | None = None, hal: tuple = (), hal_emin: bool = True) -> None:
     """`mood._analyze` sonrası: neden kaydı, kırgınlık defteri, konuşma tonu.
 
     `leaving`/`tired`: Anlama'nın tutumundan (A3c, canlı yol). None → eski kelime kalıbı (anlam kutusu olmayan
-    çağıranlar)."""
+    çağıranlar). `hal`/`hal_emin` (C6 T5a): Anlama `ton` etiketleri; tetiğin etiketiyle TEK ton kaydında birleşir."""
     t = _now(now)
+    label = _utterance(data, text=text, trigger=trigger, apology_q=apology_q, t=t, leaving=leaving, tired=tired)
+    _tone(data, label, t, tuple(hal or ()), hal_emin)
+
+
+def _utterance(data: dict, text: str, trigger: str, apology_q: float, t: float, leaving: bool | None,
+               tired: bool | None) -> str:
+    """Cause records and grievances of one utterance; returns the trigger's tone label (ERAY_HALLERI key)."""
     raw = " ".join(str(text or "").split())
     quote = raw[:40] + ("…" if len(raw) > 40 else "")
     if LEAVING_RE.search(raw) if leaving is None else leaving:
@@ -97,11 +123,11 @@ def utterance(data: dict, text: str, trigger: str, apology_q: float = 0.0, now: 
     if trigger == "insult":
         G.open_(data, "insult", f"bana \"{quote}\" dedi", 0.55, t)
         record(data, "insult", f"Eray bana \"{quote}\" dedi", "öfke ve kırgınlık", 0.8, t)
-        _tone(data, "gergin", t)
+        return "gergin"
     elif trigger == "ai_label":
         G.open_(data, "ai_label", "beni robot / program diye küçümsedi", 0.35, t)
         record(data, "ai_label", f"beni küçümsedi (\"{quote}\")", "kırgınlık", 0.6, t)
-        _tone(data, "gergin", t)
+        return "gergin"
     elif trigger in ("apology", "apology_softened", "apology_weak", "made_up") or (
             apology_q > 0 and trigger in ("affection", "affection_during_sulk")):
         # "özür dilerim canım" hem sevgi hem özürdür: özür olarak onarır (samimiyeti hitap yükseltir).
@@ -109,28 +135,28 @@ def utterance(data: dict, text: str, trigger: str, apology_q: float = 0.0, now: 
         what = (f"{changed[0]['cause']} — {G.repair_state_tr(changed[0])}" if changed
                 else "ortada açık bir kırgınlık yoktu")
         record(data, "apology", f"özür diledi ({what})", "yumuşama", 0.4 + 0.4 * apology_q, t)
-        _tone(data, "sıcak", t)
+        return "sevecen"
     elif trigger in ("affection", "affection_during_sulk"):
         changed = G.repair(data, 0.25, now=t)
         record(data, "affection", "bana tatlı / sevgi dolu bir söz söyledi"
                + (" (naz: kırgınlık biraz yumuşadı)" if changed else ""), "utanma ve keyif", 0.5, t)
-        _tone(data, "sıcak", t)
+        return "sevecen"
     elif trigger == "thanks":
         record(data, "thanks", "teşekkür etti", "keyif", 0.3, t)
-        _tone(data, "sıcak", t)
+        return "sevecen"
     elif trigger == "joke":
         record(data, "joke", "şakalaştı / güldü", "oyunbazlık", 0.3, t)
-        _tone(data, "şakacı", t)
+        return "sakaci"
     elif trigger == "short_reply":
         record(data, "short_reply", "üst üste kısa, ilgisiz cevaplar verdi", "hafif kırgınlık", 0.3, t)
-        _tone(data, "ilgisiz", t)
+        return "ilgisiz"
     elif trigger == "ignored":   # C3: Anlama `ilgisizlik`; neden kaydı `ignored` yolunda yazıldı
-        _tone(data, "ilgisiz", t)
+        return "ilgisiz"
     elif TIRED_RE.search(raw) if tired is None else tired:
         record(data, "user_tired", "yorgun / keyifsiz olduğunu söyledi", "şefkat", 0.4, t)
-        _tone(data, "yorgun", t)
+        return "yorgun"
     else:
-        _tone(data, "nötr", t)
+        return "notr"
 
 
 # ------------------------------------------------------------------ umursanmama / ilgisizlik (C3 K6)
@@ -331,13 +357,12 @@ def absence(data: dict, minutes: float, bond: str, now: float | None = None) -> 
 
 
 def tone_summary(data: dict) -> str:
-    items = [x.get("tone") for x in (data.get("tone") or [])[-MAX_TONE:]]
-    items = [x for x in items if x and x != "nötr"]
-    if not items:
-        return ""
+    """The two most frequent non-neutral labels of the recent ring (C6 T5a: per label, entries may hold several)."""
     counts: dict = {}
-    for x in items:
-        counts[x] = counts.get(x, 0) + 1
+    for entry in (data.get("tone") or [])[-MAX_TONE:]:
+        for x in labels_of(entry):
+            if x not in ("notr", "nötr"):
+                counts[x] = counts.get(x, 0) + 1
     order = sorted(counts.items(), key=lambda kv: -kv[1])
     return ", ".join(k for k, _ in order[:2])
 

@@ -84,6 +84,8 @@ class Etkinlik:
     ihtiyac: tuple = ()
     efor: str = "orta"
     duygu: dict = field(default_factory=dict)
+    # C6 T5a: how Eray's current state (ERAY_HALLERI label) pulls (+) or pushes (-) this activity, -1..1 (persona prior).
+    eray_hali: dict = field(default_factory=dict)
     edinme_at: float = 0.0
     durum: str = "gecerli"
 
@@ -371,7 +373,20 @@ def _from_persona(key: str, row: dict) -> Etkinlik | None:
                     baglam=_kisa(row.get("baglam"), 40), onsel=_unit(_fin(row.get("sevgi"), 0.5)), kaynak="persona",
                     ihtiyac=tuple(str(x) for x in ihtiyac) if isinstance(ihtiyac, (list, tuple)) else (),
                     efor=str(efor),
-                    duygu={str(k): _fin(v, 0.0) for k, v in duygu.items() if math.isfinite(_fin(v, math.nan))})
+                    duygu={str(k): _fin(v, 0.0) for k, v in duygu.items() if math.isfinite(_fin(v, math.nan))},
+                    eray_hali=_eray_hali(row.get("eray_hali")))
+
+
+def _eray_hali(raw: object) -> dict:
+    """Persona `eray_hali` row -> {ERAY_HALLERI label: weight in [-1, 1]}; unknown labels and non-numbers dropped."""
+    if not isinstance(raw, dict):
+        return {}
+    try:
+        from core.understanding.schema import ERAY_HALLERI
+    except ImportError:
+        return {}
+    return {str(k): max(-1.0, min(1.0, _fin(v, 0.0))) for k, v in raw.items()
+            if str(k) in ERAY_HALLERI and math.isfinite(_fin(v, math.nan))}
 
 
 def _acquired_prior(rec: dict, t: float, p: dict) -> float:

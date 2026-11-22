@@ -23,6 +23,12 @@ def _capability_lines() -> str:
     return prompt_lines()
 
 
+def _hal_lines() -> str:
+    from core.understanding.schema import ERAY_HALLERI   # C6 T5a: Eray's state labels, one source
+
+    return ", ".join(f"{k}={v}" for k, v in ERAY_HALLERI.items())
+
+
 SYSTEM = (
     "Sen Lucy'nin anlama katmanısın. Lucy, Eray'ın Windows masaüstünde yaşayan dijital bir yol arkadaşı. Görevin: "
     "Eray'ın son sözünü bağlamıyla (Lucy'nin bekleyen soruları, açık işleri, şu an yaptığı, açık kipler, son konuşma, "
@@ -140,7 +146,8 @@ SYSTEM = (
     "bırakmasını açıkça istemedikçe bu, şu anki işi bırakmak DEĞİLDİR: vazgec ya da durdur yazma, yeni isteği "
     "hedeflere yaz (şu anki iş sürer, yeni istek ona eklenir; ilgili ya da ilgisiz olması fark etmez). vazgec/durdur "
     "yalnız Eray şu anki işi bırakmasını ya da kesmesini gerçekten istediğinde yazılır.\n"
-    "- ton: Eray'ın tonu (ör. şakacı, sinirli, yorgun, sevecen).\n"
+    "- ton: Eray'ın şu anki hâli (sözünden, sesinden ve bağlamdan); yalnız şu etiketlerden bir ya da birkaçı, "
+    "virgülle: " + _hal_lines() + ". Belirgin bir hâl yoksa notr.\n"
     "- ciddi: true/false. Eray bu sözde gerçek bir acil durumdan ya da ciddi bir ihtiyaçtan söz ediyorsa true (bir "
     "toplantıya, bir işe yetişmesi gerçekten şart; bir sağlık ya da güvenlik sorunu; ekrandaki bir şeyin hemen "
     "kapanması gerçekten gerekiyor). Şaka, oyun, naz, abartı ya da sabırsızlık false (ör. gülerek \"acil bana bir fıkra anlat\"). "

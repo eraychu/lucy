@@ -289,15 +289,22 @@ def simdiki() -> Secim | None:
 
 
 # ---------------------------------------------------------------- anlık görüntü
-def _eray_tonu() -> str:
-    """Eray'ın son konuşmasının tonu (soul/affect değerlendirmesinin halkası; mood verisi, salt okuma)."""
+def _eray_tonu(now: float | None = None) -> str:
+    """Eray'ın son konuşmasının tonu (soul/affect değerlendirmesinin halkası; mood verisi, salt okuma).
+    C6 T5a: only while fresh (`appraisal.TON_TAZE_SN`), so a stale state never steers `hobi:` choices."""
     try:
         from soul import mood
+        from soul.affect.appraisal import TON_TAZE_SN
 
         with mood._LOCK:
             items = list(mood._load().get("tone") or [])
         son = items[-1] if items else None
-        return str(son.get("tone") or "") if isinstance(son, dict) else ""
+        if not isinstance(son, dict):
+            return ""
+        t = time.time() if now is None else float(now)
+        if t - float(son.get("t") or 0.0) > TON_TAZE_SN:
+            return ""
+        return str(son.get("tone") or "")
     except (ImportError, AttributeError, KeyError, TypeError, ValueError, OSError):
         _swallowed()
         return ""
@@ -437,7 +444,7 @@ def durum_al(olgun: Iterable[str] = (), olaylar: Iterable[str] = (), kaynak: str
     except (AttributeError, RuntimeError):
         _swallowed()
         ses = False
-    ton = _eray_tonu()
+    ton = _eray_tonu(t)
     with _LOCK:
         cur = _S.simdiki
     return Durum(

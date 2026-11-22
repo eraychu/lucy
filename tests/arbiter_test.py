@@ -760,7 +760,7 @@ def y15_durum_alanlari():
     def rec(intent, ctx=None, **kw):
         got.append(kw)
         return real(intent, ctx, **kw)
-    with patch.object(initiative, "receptivity", rec), patch.object(A, "_eray_tonu", lambda: "şakacı, yorgun / şakacı"):
+    with patch.object(initiative, "receptivity", rec), patch.object(A, "_eray_tonu", lambda *_a: "şakacı, yorgun / şakacı"):
         d = A.durum_al(olgun=("yorum",), kaynak="kapi:watch", now=5000.0, an_gucu=0.8)
         check(d.an_gucu == 0.8 and got and all(k.get("an_gucu") == 0.8 for k in got), f"an_gucu passed: {got}")
         check(d.eray_tonlari == ("şakacı", "yorgun") and d.eray_tonu.startswith("şakacı"), f"tone labels {d.eray_tonlari}")

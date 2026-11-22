@@ -32,6 +32,18 @@ _TAVIR_IFADE = {
 _RET_IFADE = ("angry", 1.0, "angry")
 # Durum kayıtları (küslüğe giriş / çıkış; soul/mood `_kus_watch`) neden değildir: "Nedenleri" satırına girmez.
 _DURUM_KAYITLARI = frozenset({"sulk_start", "sulk_end"})
+# C6 T5a: Eray's state is "current" while his last tone entry is this fresh (engineering: same window as last_tone).
+HAL_TAZE_SN = A.TON_TAZE_SN
+_SEFKAT_HALLERI = frozenset({"yorgun", "uzgun"})   # his state calls for tenderness (soft voice)
+
+
+def _hal_tr(labels) -> str:
+    """Display names of state labels (one source: core.understanding.schema.ERAY_HALLERI)."""
+    try:
+        from core.understanding.schema import ERAY_HALLERI
+    except ImportError:
+        ERAY_HALLERI = {}
+    return ", ".join(ERAY_HALLERI.get(x, x) for x in labels if x not in ("notr", "nötr"))
 
 
 def _level(v: float) -> str:
@@ -75,6 +87,8 @@ class AffectSnapshot:
     trend: str = ""
     tone: str = ""
     last_tone: str = ""
+    hal: tuple = ()               # C6 T5a: Eray's current state labels (fresh last tone entry), ERAY_HALLERI keys
+    hal_emin: bool = True         # False: Understanding was unsure of that reading
     directives: str = ""
     user_text: str = ""
     extra: dict = field(default_factory=dict)
@@ -124,6 +138,9 @@ class AffectSnapshot:
             lines.append(f"- Son yarım saat: {self.trend}.")
         if self.tone:
             lines.append(f"- Eray'ın son konuşmalarının tonu: {self.tone}.")
+        hal = _hal_tr(self.hal)
+        if hal:
+            lines.append(f"- Eray'ın şu anki hâli: {hal}" + (" (emin değilsin)" if not self.hal_emin else "") + ".")
         if self.directives:
             lines.append(f"- Davranış: {self.directives}")
         lines.append("- KURAL: Hislerinin nedeni yalnız burada ve bilinç bloğunda yazanlardır. Burada olmayan bir "
@@ -135,7 +152,7 @@ class AffectSnapshot:
     def expression(self) -> Expression:
         """Öncelik: şefkat → öfke → tavır (C3) → küslük (C3) → kırgınlık → bugünkü sıra (`extra["tavir"]`, `kus`)."""
         ax = self.axes
-        caring = self.last_tone == "yorgun" or self._distress()
+        caring = bool(_SEFKAT_HALLERI & set(A.labels_of({"tone": self.last_tone}))) or self._distress()
         if caring and float(ax.get("anger") or 0.0) < 0.55:
             return Expression("soft tone", 0.8, "relaxed", True)
         if float(ax.get("anger") or 0.0) >= 0.55:
@@ -204,8 +221,11 @@ def build(user_text: str = "", now: float | None = None) -> AffectSnapshot:
         trend = _trend(data, t)
         tone = A.tone_summary(data)
         tone_items = data.get("tone") or []
-        last_tone = (str(tone_items[-1].get("tone")) if tone_items
-                     and t - float(tone_items[-1].get("t") or 0.0) <= 600 else "")
+        son = tone_items[-1] if tone_items and isinstance(tone_items[-1], dict) else {}
+        taze = bool(son) and t - float(son.get("t") or 0.0) <= HAL_TAZE_SN
+        last_tone = str(son.get("tone") or "") if taze else ""
+        hal = A.labels_of(son) if taze else ()
+        hal_emin = bool(son.get("emin", True)) if taze else True
         valence = mood._num(data, "valence", 0.0)
         patience = mood._num(data, "patience", 0.68)
         bond, bond_tr = mood._bond_stage(mood._num(data, "affinity", 0.55))
@@ -226,7 +246,8 @@ def build(user_text: str = "", now: float | None = None) -> AffectSnapshot:
     return AffectSnapshot(
         label=label, label_text=mood._LABEL_TEXT.get(label, "dengeli"), bond=bond, bond_tr=bond_tr,
         axes={k: round(float(v), 3) for k, v in ax.items()}, valence=valence, patience=patience,
-        causes=causes, grievances=griev, trend=trend, tone=tone, last_tone=last_tone,
+        causes=causes, grievances=griev, trend=trend, tone=_hal_tr(tone.split(", ")) if tone else "",
+        last_tone=last_tone, hal=hal, hal_emin=hal_emin,
         directives=mood.prompt_directives(), user_text=str(user_text or ""), kus=kus,
         buruk=buruk_iz > 0.0 and buruk_iz >= _unutma_esigi(), extra={"tavir": stance, "ret_izi": ret_izi})
 
