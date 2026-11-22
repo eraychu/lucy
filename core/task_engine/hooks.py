@@ -213,7 +213,7 @@ def _abandonable(eng, fn, stopped_value):
             raise box["e"]
         return box.get("r")
 
-    call._iptal_edilebilir = True   # type: ignore[attr-defined]
+    call._iptal_edilebilir = True
     return call
 
 
