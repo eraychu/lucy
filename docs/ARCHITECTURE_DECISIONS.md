@@ -1891,6 +1891,90 @@
   moved file then later cleanup asks; tainted turn writing a Startup .bat / Run key -> `karantina`.
 - **Status:** Accepted — in code, unit-tested; not tried live, 2026-11-21. No commit.
 
+### ADR-055 — Step 5: universal hands, task engine, multi-mission (Accepted — in code, unit-tested + offline mission eval; NOT live-tested, 2026-11-22)
+
+> Written in English; the file is otherwise Turkish and will be translated later. Spec
+> `docs/superpowers/specs/2026-11-22-adim5-coklu-gorev-design.md`; binding plan decisions and drift list in the ledger
+> `.superpowers/sdd/2026-11-21-adim5/` (`plan-v4-decisions.md` overrides `plan-v3-remaining.md`).
+- **Context:** ADR-041/046 gave Lucy a task engine and universal capability (vision §5A), but it ran one mission at a
+  time, capped by clocks and round counts (against ADR-044), its tools were filtered per lane (prompt-cache churn), long
+  commands blocked or leaked orphan processes, and her hands could not open an app by name or read outside a few folders.
+  Step 5 makes the hands universal and lets several missions run at once, with Lucy as the only voice (Eray 2.15).
+- **Decision — loop fuse instead of caps** (`core/loop_fuse.py`, frozen shapes in `core/task_engine/contracts.py`): one
+  loop / no-progress detector shared by the brain turn, background tasks, step runner, engine, missions and research
+  (`check`/`charge`/`before`/`after`/`progress`/`checkpoint`/`trip`). It stops on evidence of going in circles (same call,
+  same result, no progress), never on how much work was done. Removed: `max_minutes`, deadline, replan and step-attempt
+  caps, the 36/55 brain call caps; "no progress" is judged by `judge_progress` (role `mission_critic`). The quarantine
+  signature check stays in `brain_exec._execute_tool_inner` (it fires with the fuse off). `loop_fuse.ROOT` is the
+  process-wide last-stop fuse; a loop stops that mission, not its siblings.
+- **Decision — mission schema v2** (`core/task_engine/mission.py`, `SCHEMA_VERSION = 2`): one bump holding every new field
+  (`kind`, `parent_id`, `alt_isler`, `oncelik`, `sira_t`, `depends_on`, `on_dep_fail`, `anlatildi`, `fuse`,
+  `denenen_yontemler`, `elestiri`, `maliyet`, in-flight step marker so Q2 never re-runs a non-idempotent step).
+  `MissionStore` goes through `data_paths`; terminal missions move to `data/missions/done/` (one `os.replace`); a v1 `.bak`
+  is written before migration; a newer schema is refused.
+- **Decision — scheduler, tiers, DAG, Q2** (`core/task_engine/scheduler.py`, `resources.py`): `ResourceCoordinator` (memory
+  only) is the sole authority over HAND (screen, mouse, keyboard, focus, clipboard) and per-path read/write locks; tiers P0
+  live turn > P1 "hemen" > P2 Eray mission > P3 Lucy's own, FIFO inside a tier. `MissionScheduler` is the sole authority
+  over admission, queue order, dependency waits and preemption of P3; it persists nothing of its own (order derives from
+  Mission fields). Q1: screen work waits for a typing pause and never runs during a game / call / fullscreen (wait reason
+  `etkinlik`); the live turn skips the gate. Q2: after a restart missions are judged by time and task in ONE batched call
+  after the greeting (P3); a cut mission resumes through admission, honestly marked `yarıda_kaldı`.
+- **Decision — approval broker and result desk** (`approval_broker.py`, `report.py`): the broker orders mission approval
+  questions, one open per channel; it holds no persisted state (the queue is rebuilt from each mission's
+  `bekleyen_onaylar`) and never speaks; the open question is a `core/mind/pending` `onay` that VoiceGate speaks when Lucy has
+  the floor. `ResultDesk` routes untold Eray-mission outcomes by fact (away -> `absence.record`, present + failure ->
+  the existing notifier) and writes no sentence of its own. `core/task_engine/hooks.py` builds the single Engine (only while
+  `task_engine.enabled`) and wires broker, scheduler and desk into Lucy's hooks.
+- **Decision — job trees** (`core/proc_handles.py`, `core/arac/surec.py`): a long command runs as a `Job` in a Windows Job
+  Object (kill-on-close), output via reader threads into `data/proc_logs/` (disk cap from config); the call returns a handle
+  after an engineering wait; `process_status` / `process_output` (read) and `process_stop` (one of Lucy's own jobs by id,
+  whole tree) exist; the kill switch kills trees. `perception/process_ring.py` (RAM only, pid-diff polling, started at startup
+  independent of Omni) records recent process starts/exits.
+- **Decision — own input** (`resources.py` `own_input()` / `InputGuard`): every site that injects mouse/keyboard wraps it, so
+  Lucy's own input is not read as Eray's; typing is chunked and aborts when the HAND grant is aborted or Eray's input
+  appears. Only the migrated sites are allowlisted by a test ratchet; new sites must use it.
+- **Decision — depth-1 sub-agents, Lucy the only voice** (`engine.py`, `Step.alt_isler`): a fan-out step spawns one child
+  mission (`kind="alt"`) per item under the root's authority and fuse; taint passes from the parent box and each child's trail
+  is absorbed back; the parent yields its slot while waiting (no deadlock); cancel/failure cascades and kills child process
+  trees. Children share one static system-prompt prefix (cache). They never speak and never write Lucy's state; only the root
+  mission reports. Simple actions (opening Notepad) are not delegated.
+- **Decision — one fixed full tool list** (`core/brain_tools.py`, `core/brain_agent.py`): every lane sends the same
+  stable-order tool array; new tools are appended after the legacy slots so the prompt-cache prefix stays byte-identical
+  (test: byte-identical across two different messages). Family output is only a late hint after the cached prefix. The golden
+  fixture `tests/fixtures/tool_defs_golden.json` is regenerated only by `tools/regen_tool_golden.py` / the merge gate.
+  T14-lite: `save_skill` only after a verified successful turn.
+- **Decision — understanding v11** (`core/understanding/schema.py`, SCHEMA 10 -> 11 once): job references (`is_id` on
+  beklet / devam_et / vazgec / oncele, `sonra_is_id`, `oncelik`, ordinals) are read in the model layer (ADR-043);
+  self-control and the veto gate act through `hooks.kontrol(is_id, eylem)`; capability family `oz_kod` (ADR-062) included.
+- **Decision — registry tools and hands:** `tools/apps.py` (open an app by name from what the OS itself knows, verified launch;
+  no app list), read-anywhere file reads, `tools/memory_hands.py` (`remember_fact` writes and reads back an id; `memory_lookup`),
+  `core/arac/arastirma.py` (`web_read`, research via `tools/research.py`, `browser_read`, `browser_download` never overwrites),
+  `tools/sysinspect.py` (read-only machine inspection, all output scrubbed), `perception/evidence_vault.py` (desktop evidence,
+  privacy shield fails closed, size cap), a headless background browser actor. One end critic (`critique.py`, role
+  `mission_critic`) only for missions that changed something in the world, re-run only when the evidence hash changed.
+  Tool-lane final answers pass `core/turn/claim_check.py` (no action claim backed by no tool; principle: a command is not proof).
+- **Cut / deferred (ledger):** T13 recording; T14 skills v2 (-> T14-lite above); R3 legacy-table move; T12b investigation
+  primitives; the will / baseline / KANIT half of T11b; `install_software` / `kurulum` / `lucy_tools.json` / consent hook;
+  D4 whitelist; `ogret`/`rutin_id` + family `beceri`.
+- **G-SEC:** `task_engine.enabled` is env-only (preferences cannot turn it on; test pins it) and OFF in code; `ozerklik.enabled`
+  stays OFF. Eray opens `task_engine.enabled` for the live session only. Exactly one `red_line` gate per tool call, also for
+  sub-agent and background calls. Engineering numbers live in `core/config.py`; none is a behaviour quota (ADR-044).
+- **Rollback:** `task_engine.enabled` off returns Lucy to the single-turn tool lane; schema v2 reads v1 (with `.bak`);
+  `git revert` of the step-5 commits restores the old caps (v2 mission files would then be refused as newer).
+- **Alternatives:** per-mission caps and timers (ADR-044 rejected); a voice per sub-agent (Eray 2.15 rejected); per-lane tool
+  filtering (rejected: cache churn); keyword job references (ADR-043 rejected).
+- **Verification:** unit tests per module (`loop_fuse`, `scheduler`, `resources`, `approval_broker`, `report`,
+  `proc_handles`, `process_ring`, `evidence_vault`, `subagent_contract`, `task_engine_hooks`, `task_engine_quality`,
+  `mm5_wiring`, `s5_final_fix`, `understanding_v11`, `apps`, `memory_hands`, `read_everywhere`, `research`, `web_read`,
+  `browser_download`, `sysinspect`, `tool_hints`, `claims_tool_lane`, `brain_fuse`, `config_step5`) and the offline
+  `tools/mission_eval.py` cases M1-M15 (multi-mission expectations in `beklenen['coklu']`). **Live test NOT run.**
+- **Live checklist:** `plan-v3-remaining.md` section 5 plus the plan-v4 additions: (9) multi-source research, mission record
+  shows verified child start/finish, Lucy alone tells the result, opening Notepad is not delegated; (10) "download that file"
+  lands in Downloads without a question; (11) "finish this first" reorders; barge-in while a job runs; chat latency with a job
+  running. Needs `task_engine.enabled` on. Locked-core hunks (dialog_loop, bg_events, brain*) carry their own live items in the
+  track notes.
+- **Status:** Accepted — in code, unit-tested + offline mission eval; not live-tested, 2026-11-22.
+
 ### ADR-057 — Live test 1 fixes: single Lucy voice, addenda box, page state, close hand, critic gate, barge ducking, `hareket` (Accepted — implemented, unit-tested; not live-tested, 2026-11-20/21)
 > Number note: ADR-050–056 are reserved for other slices. This entry is the decision for slice CT1.
 - **Context:**

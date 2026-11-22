@@ -365,6 +365,7 @@ In RAM; non-persistent (urges start from zero on restart).
 | State | Single authority | Writer | Reader |
 |---|---|---|---|
 | Channel level (`yorum`, `seslenme`, `ic_ses`, `anlatim`, `kiskanclik`, `oneri`) | `urges` | `core/mind/initiative` (tick feed: boredom, living desire; event inputs `feed_event`, `note_interest`, `drop_urge`; consumption `note_spoken` → `discharge`). Event sources: `watch_react`, `narration`, `inner_monologue.think`, `jealousy_guard.note_preferred_other` / `note_ignored_for_rival` (ADR-057; `note_rivals` no longer feeds), `will.desire` — all through `initiative` | `initiative.allows_speech`, `voice_gate`, debug `snapshot()` |
+| Silent channel `merak` (looking at the screen out of curiosity; ADR-051, C4, 2026-11-22; same silent-channel rules as `hareket`, never claims the floor; outcomes `looked` / `failed` (partial) / `skipped`) | `urges` (`SESSIZ_KANALLAR` = `hareket`, `merak`) | only `core/mind/initiative.allows_look` rolls it; `note_looked` spends it; fed by `perception/attention.feed_curiosity` | `initiative.look_receptivity` |
 | Silent channel `hareket` (body roaming; ADR-057, 2026-11-21) | `urges` (`SESSIZ_KANALLAR`) | `core/mind/initiative._motion_step` every tick (sources `core/mind/body_urge`: boredom, empty monitor); consumption `note_moved` (`moved` spends, `stayed` partially spends, `blocked` does not spend) | `initiative.allows_motion("roam")` (receptivity `body_receptivity("hareket")`; does not reset presence) → shell `roam` op |
 | Floor owner (`eray` / `lucy` / `bos`) + liveliness (`canlılık`) | `urges.floor` | `initiative.floor_input` ← `frontend_bridge.set_floor` / `set_chat_hold(floor=…, turn=…)` ← `mind/dialog_loop` (`eray` when audio starts, valid utterance, reply finished, loop start and `finally` → `bos`), `mind/touch_reflex`, `mind/turn_control` | `initiative`, `voice_gate`, `watch_react.is_chat_active` (flag on), `inner_monologue` (thinking silence) |
 | Spontaneous speech claim (token) | `urges.try_claim` / `claim_valid` / `release_claim` | only `core/mind/voice_gate.say` (`initiative.claim_floor` / `floor_still_mine` / `release_floor`) | — |
@@ -508,3 +509,41 @@ and starts even when `yasam.v1` is off.
 
 **Fuse `yasam.v1`** (default ON; env `JARVIS_YASAM_V1`): off = no spontaneous speech, roaming, own-work ripening, rhythm
 energy or reflection; `allows_speech` returns False without spending.
+
+## 12. Step 5 and C4 authorities — missions, resources, jobs, evidence, habituation (2026-11-22; ADR-055, ADR-051; in code, unit-tested; NOT live-tested)
+
+Gate: `task_engine.enabled` is env-only and OFF (G-SEC); every writer below is idle while it is off, except the process ring
+and the fixed tool list. Persistence pattern as section 10 (RLock, atomic tmp + `os.replace`, `.bak` before overwrite of a
+file that was read with loss). Paths come from `core/data_paths` (`data_file` / `data_dir`, env override, temp in tests).
+
+| State | Single authority | Writer | Reader | Persistence |
+|---|---|---|---|---|
+| Mission record (schema v2: kind, parent, `alt_isler`, `oncelik`, `sira_t`, `depends_on`, `fuse`, `bekleyen_onaylar`, in-flight step marker, evidence, critic verdicts) | `core/task_engine/mission.py` `MissionStore` | the owning `Engine` thread only (via `MissionStore.save`); the scheduler writes order fields through it | engine, scheduler, ResultDesk, understanding context (job references), absence report | `data/missions/` (v1 `.bak` before migration); terminal missions moved once to `data/missions/done/` |
+| Admission / queue order / dependency waits / P3 preemption / Q2 recover | `core/task_engine/scheduler.py` | scheduler only | engine, `hooks.kontrol` | none of its own: derived from Mission fields |
+| HAND (screen, mouse, keyboard, focus, clipboard) and per-path read/write locks | `core/task_engine/resources.py` `ResourceCoordinator` | `need` / `hold` / `drop` / `abort_hand`; the live turn holds as "tur" (P0) | engine, `own_input()` / `InputGuard` | RAM only |
+| Which mission approval question is open (one per channel) | `core/task_engine/approval_broker.py` | broker only (opens a `core/mind/pending` `onay`) | VoiceGate (speaks it), dialog loop / Understanding (reads the answer) | none: queue rebuilt from each mission's `bekleyen_onaylar` on start/recover |
+| Untold Eray-mission outcomes | `core/task_engine/report.py` ResultDesk | desk only (`absence.record("is_sonucu", ...)` when away; existing notifier when present and failed) | return report, notifier | mission field `anlatildi` |
+| Loop-fuse state | `core/loop_fuse.py` (`ROOT`, per mission / step / sub-agent `Fuse`) | the owner of each scope calls `before` / `after` / `progress` / `checkpoint` | engine, brain turn, research | `Mission.fuse` (`Fuse.state()` / `restore`) |
+| Lucy's own long commands (job id, tree, output) | `core/proc_handles.py` | `run_powershell` long path, `process_stop` (own jobs only) | `process_status` / `process_output`, kill switch | RAM + `data/proc_logs/` (disk cap from config) |
+| Recent process starts / exits | `perception/process_ring.py` | its poll thread (started at startup, pid-diff, no command lines) | `core/arac/surec.py`, `FrameRing.between` users | RAM only |
+| Desktop evidence (screenshots, notes; sha256 + size verify) | `perception/evidence_vault.py` | `add_frame` / `capture_window` / `add_note` (privacy shield fails closed; callers pass a stricter `sensitive_fn`) | engine verification, end critic | `data/evidence/` (index + `.bak`, cap 256 MB default; git-ignored) |
+| Lucy's own injected input marker | `core/task_engine/resources.py` `own_input()` / `InputGuard` | every injection site (test ratchet lists them) | the user-input detectors | RAM |
+| Habituation (`alisma`, last look, `page_version`) and curiosity feed | `perception/attention.py` | attention only | `initiative.look_receptivity`, `allows_look` | RAM |
+| Watched-window state (`izle` activity; evidence = real looks) | `perception/watch_activity.py`; the Y1 arbiter owns the verb | watch path on a real look | `initiative.look_receptivity` | RAM |
+| Scene feeling `[his: <ad> <0..1>]` (Lucy's own tag on her scene output) | `soul/mood.apply_scene` is the only writer of scene effects on affect axes (`duygu.sahne`); never a grievance | `core/watch_react` | mood | via `data/mood.json` |
+| Screen State `gorsel` | `perception/screen_state.py` (`set_visual` only; window look and collage both; a stale look is not written) | attention | prompt context | RAM |
+| DB access and path rule | `memory/db.py` (ADR-061) | `connect()` / `run_once()`; modules pass a `None` path to use the shared rule | memory, scheduler, task planner, knowledge | `memory/jarvis.db` (real) or per-process temp |
+
+- **Voice:** sub-agents (`kind="alt"`, depth 1) and background missions never speak and never write Lucy's state; only the
+  root mission reports through Lucy's existing voice path (Eray 2.15).
+- **Red line:** exactly one `red_line` decision per tool call, for sub-agent and background calls too; a child runs under
+  its root's authority and its taint is absorbed back by the parent.
+- **Event topics** (`core/nervous_system/event_bus.py`, payloads frozen in `core/task_engine/contracts.py`, every payload
+  carries `v=1`): `sigorta` (fuse verdict), `gorev` (mission phase / schedule / sub-agent change), `surec.olayi` (process
+  ring), `kanit` (evidence capture). Declared in step 5; consumers land with their tasks, not every topic has a publisher yet.
+- **Tags:** `[his: <ad> <0..1>]` is stripped before VoiceGate, panel, history and `repeat_guard`; never a Fish tag; registered in
+  `will.IRADE_ETIKETLERI`.
+- **Q1 / Q2:** screen work by a mission waits for a typing pause and never runs during a game / call / fullscreen
+  (`etkinlik`); after a restart missions are judged by time and task in one batched call after the greeting, a mission cut
+  mid-step is marked `yarıda_kaldı` and its in-flight step re-runs as a new verified attempt.
+

@@ -1,6 +1,6 @@
 # 🗺️ Lucy Module Discovery Map
 
-> Last updated: 2026-11-21 (step 4, ADR-054: `core/redline/*`, `core/turn/provenance.py`, `core/mind/autonomy.py`, `core/presence/absence.py`, `tools/redline_eval.py`; in code, unit-tested; not tried live). Previous: 2026-11-21 (C3 emotion, ADR-050: küslük (sulking) `kus`, angry refusal `veto_gate.offer`/`prompt_line`/
+> Last updated: 2026-11-22 (step 5, ADR-055: `core/loop_fuse.py`, `core/proc_handles.py`, `core/task_engine/{contracts,scheduler,resources,approval_broker,report,hooks,critique}.py`, `core/arac/{surec,arastirma}.py`, `core/turn/claim_check.py`, `tools/{apps,memory_hands,research,sysinspect,regen_tool_golden}.py`, `perception/{process_ring,evidence_vault}.py`; C4 ADR-051: `perception/watch_activity.py`, `tools/curiosity_sim.py`; health slice ADR-061/062: `memory/db.py`; all in code, not live-tested). Previous: 2026-11-21 (step 4, ADR-054: `core/redline/*`, `core/turn/provenance.py`, `core/mind/autonomy.py`, `core/presence/absence.py`, `tools/redline_eval.py`; in code, unit-tested; not tried live). Previous: 2026-11-21 (C3 emotion, ADR-050: küslük (sulking) `kus`, angry refusal `veto_gate.offer`/`prompt_line`/
 > `note_reply`, jealousy emotion `mood.apply_rival`, `apply_ignored`, ukde (lingering resentment) → bitterness `note_ukde`, `will.active_stance`,
 > `gesture.react`, `tools/affect_sim.py`; `screen.rival_ai` subscriber `soul/jealousy_guard`; not live-tested). Previous:
 > 2026-11-21 (CT1 live test 1 fixes, ADR-057: new `core/turn/addenda.py`,
@@ -160,7 +160,10 @@
 | Screen frame ring (last 3 min, RAM) | `perception/frame_ring.py` |
 | System audio ring + audio stats (last 3 min, RAM) | `perception/audio_ring.py` |
 | 0-token interestingness score (weights, decays) | `perception/interest.py` |
-| Collage VLM at interesting moment + on-demand transcript | `perception/attention.py` |
+| Curiosity look (window crop via `screen_vision.look` or 3x2 collage) + page-scoped habituation + curiosity feed; no threshold/timer/quota (ADR-051, C4) | `perception/attention.py` (`feed_curiosity`, `alisma`, `note_look`, `look_kind`), `perception/screen_vision.py` (`due` = page change only), `core/mind/initiative.py` (`look_receptivity`, `allows_look`, `note_looked`) |
+| Watching together: `izle` verb (evidence = real looks), `[his:]` scene feeling, Omni-off frame fallback, curiosity simulation | `perception/watch_activity.py`, `core/watch_react.py` -> `soul/mood.apply_scene`, `tools/video.py` (`_frame_decision`), `tools/curiosity_sim.py` |
+| Recent process starts/exits (RAM, pid-diff polling, started at startup) | `perception/process_ring.py` |
+| Desktop evidence vault (index + sha256 verify, privacy shield, size cap; `data/evidence/`) | `perception/evidence_vault.py` (+ `FrameRing.between` in `perception/frame_ring.py`) |
 | Real laughter detection (YAMNet, shadow mode) + calibration tool | `perception/laughter.py`, `tools/laugh_probe.py` |
 | Excluding Lucy windows from screen capture | `body/pet_windows.py` (`exclude_from_capture`) |
 | Screen change detection (when Omni is off) | `core/screen_watcher.py` |
@@ -225,9 +228,15 @@
 | MCP tool manager | `tools/mcp_manager.py` (**unused**; brain uses `ComputerMCP` directly) |
 | Computer control MCP server (clicking/keyboard/window) | external third-party repo `C:\Users\Eraychu\open-code-computer-use-win` (path: `tools/computer.py`) |
 | Tool schemas / dispatch / allowlists | `core/brain_tools.py`, `core/brain_exec.py`, `core/brain_policy.py`, `core/tool_policy.py` |
-| **Task Engine** — multi-step work from single request: plan → step → verify with evidence → replan (ADR-041; **flag off, not wired to live path**) | `core/task_engine/` (`engine.py` manager, `planner.py`, `step_runner.py`, `verify.py` verifier registry, `ws_tools.py` project tools, `workspace.py`, `proc.py`, `scan.py`, `mission.py`, `voice.py`, `env_probe.py`) |
+| **Task Engine** — multi-step work from single request: plan → step → verify with evidence → replan (ADR-041, ADR-055; **flag `task_engine.enabled` off (env-only); live hooks in code, not live-tested**) | `core/task_engine/` (`engine.py` manager, `planner.py`, `step_runner.py`, `verify.py` verifier registry, `ws_tools.py` project tools, `workspace.py`, `proc.py`, `scan.py`, `mission.py`, `voice.py`, `env_probe.py`) |
+| Step 5 universal hands (ADR-055): long commands as job trees (Job Object, `data/proc_logs/`), `process_status` / `process_output` / `process_stop`; own-input guard for injected mouse/keyboard | `core/proc_handles.py`, `core/arac/surec.py`, `core/task_engine/resources.py` (`own_input`, `InputGuard`) |
+| Open an app by name (OS-known index, verified launch); deliberate memory hands (`remember_fact`, `memory_lookup`); read-only machine inspection | `tools/apps.py`, `tools/memory_hands.py`, `tools/sysinspect.py` |
+| Research and page reading (`web_read`, `browser_read`, `browser_download`, multi-source research; headless background browser actor) | `core/arac/arastirma.py`, `tools/research.py`, `tools/web.py`, `tools/browser.py` |
+| Loop fuse (one loop / no-progress detector for turn, task, step, mission, research); frozen step-5 contracts | `core/loop_fuse.py`, `core/task_engine/contracts.py` |
+| Multi-mission: scheduler (tiers, DAG, preemption, Q2 recover), approval broker, result desk, engine wiring, end critic, depth-1 sub-agents | `core/task_engine/{scheduler,approval_broker,report,hooks,critique}.py`, `core/task_engine/engine.py` (`alt_isler`) |
+| Tool-lane final-answer claim check; fixed full tool list for the prompt cache; golden regeneration | `core/turn/claim_check.py`, `core/brain_tools.py` / `core/brain_agent.py`, `tools/regen_tool_golden.py` |
 | Tool registry (ToolSpec: schema, domain, risk, handler) — new capability = one entry | `core/tool_registry.py` |
-| Multi-purpose agent plan: capability catalog, `yetenek_ac`, `ise_gec`, risk classes, CU-1…CU-7 (**planned**; ADR-040) | catalog `core/tool_policy.py`; new tools **planned**: `tools/apps.py` (`open_app`, CU-1d), `tools/windows_ctl.py` (`window_manage`, CU-1e) |
+| Multi-purpose agent plan: capability catalog, `yetenek_ac`, `ise_gec`, risk classes, CU-1…CU-7 (**planned**; ADR-040) | catalog `core/tool_policy.py`; new tools: `tools/apps.py` (`open_app`, CU-1d; in code since step 5, not live-tested), **planned**: `tools/windows_ctl.py` (`window_manage`, CU-1e) |
 | Tool result auditing (observer / critic / recovery); observer–critic reconciliation (`reconcile`, on every audit) and critic skip gate (`verified_turn`: verified contracted actions + Understanding target count ≤ action count + no anomalies) — ADR-057 | `core/agents/observer.py`, `core/agents/critic.py` (`reconcile`, `verified_turn`, `last_action`, `action_ok`, `VERIFY_CONTRACT_TOOLS`), `core/agents/recovery.py`; gate `core/brain_agent._critic_needless` ← `core/brain.py` |
 | Side-effect tool set (critic scope; single source) — ADR-057 | `core/agents/action_scope.py` (`ACTION_TOOLS`, `ACTION_TOOL_HINTS`, `is_action_tool`); `core/brain_agent._is_action_tool` delegates here |
 | LLM-written and executed scripts (**unverified**; G-SEC open contradiction disabled via flag with `a3fdb79`, ADR-013; target: STAGING/subprocess with 2nd red line, ADR-046) | `core/tool_synthesizer.py` → `tools/generated/` (STAGING candidate) |
@@ -253,6 +262,11 @@
 | Personality / identity definition | `soul/persona.py` |
 | System logging | `core/system_log.py`, `core/jarvis_log.py` |
 | Metrics / performance | `core/metrics.py` |
+| Single SQLite access module: DB path rule (`JARVIS_DB_PATH`; real DB only for Lucy's entrypoints and `tools/*.py`, else per-process temp), `connect()`, `run_once()` DDL guard (ADR-061) | `memory/db.py` |
+| Memory recall latency: embed backoff, parallel embed + SQLite, matrix cache, barge-in prefetch with `take(grace)` | `memory/{embeddings,retrieval}.py`, `core/turn/prefetch.py` |
+| Self-awareness on demand: read-only tool `inspect_own_code_changes` (family `oz_kod`), no prompt block (ADR-062) | `core/self_awareness.py`, `core/arac/sistem.py`, `core/understanding/capabilities.py` |
+| Idle-timer cuts (locomotion pump, ledge zero-motion, cursor push on change, monitor cache); background MCP connect (`_init_tools` / `_connect_mcp` / `_await_mcp`); async background speech render | `body/{locomotion,ledge,touch}.py`, `server.install_monitor_cache`, `core/brain.py`, `mind/bg_events.py` (`async_render`) |
+| Tests added 2026-11-22: step 5 `tests/{loop_fuse,brain_fuse,scheduler,resources,approval_broker,report,proc_handles,process_ring,evidence_vault,subagent_contract,task_engine_hooks,task_engine_quality,mm5_wiring,s5_final_fix,understanding_v11,apps,memory_hands,read_everywhere,research,web_read,browser_download,sysinspect,tool_hints,claims_tool_lane,config_step5,redline_t6,presence_return_shared,understanding_stance_l2}_test.py`; C4 `tests/{curiosity,curiosity_sim,watch_activity,watch_feeling,watch_peak,video_fallback_curiosity}_test.py` + `tests/data/curiosity_sim_taban.json`; health `tests/{memory_db,memory_latency,stores_atomic,self_awareness,idle_timers,bg_render}_test.py`; offline mission eval `tools/mission_eval.py` + `tools/mission_cases.py` (M1-M15) | `tests/` |
 | Launcher (mode selection, Jarvis setup, lifecycle logs) | `main.py` |
 | Desktop window: process launch + `DesktopPetWindow.__init__` | `run_jarvis3d.py` |
 | Window constants + log helpers + virtual screen bounds | `body/pet_config.py` |

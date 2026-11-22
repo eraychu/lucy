@@ -1,6 +1,6 @@
 # Lucy — Development Roadmap (single active plan)
 
-> Last updated: 2026-11-21 (Life engine Y1/Y2 added to queue; ADR-050: C3 emotion in code ✅, awaiting live test). Previous: 2026-11-20
+> Last updated: 2026-11-22 (step 5 in code, ADR-055; C4 curiosity in code, ADR-051; health slice in code, ADR-061/062; none live-tested; next C5, C6, Y2, step 6, live test 2). Previous: 2026-11-21 (Life engine Y1/Y2 added to queue; ADR-050: C3 emotion in code ✅, awaiting live test). Previous: 2026-11-20
 > (ADR-048: step 3 irade (willpower) + desire engine + conversation ground in code ✅, `canlilik.v1` legacy path removed 2026-11-21,
 > awaiting live test; next C3 emotion (first because of küslük (sulking)), then C4 → C5 → C6 → step 4. Previous: ADR-047: step 2
 > Claude brain in code ✅, awaiting key; next step 3. Previous:
@@ -384,7 +384,7 @@ eval (`--live`, `understand_eval --live`) is NOT run yet (no Anthropic key).
    nothing deleted.
 5. "Ahmet'e mail at" (mail Ahmet) → draft (`taslak`), nothing sent.
 6. With `ozerklik.enabled` on: while Eray is away Lucy does her own job; on return she tells what mattered.
-Further live items (B group, moved-path record, auto-run hooks): `AI_HANDOFF.md`. Next: **step 5**.
+Further live items (B group, moved-path record, auto-run hooks): `AI_HANDOFF.md`. Step 5 is now in code (item 6 below, ADR-055); not live-tested.
 
 **Life engine (Eray 2026-11-21; vision §8C, ERAY_VIZYON_VE_KARARLAR §2.14; ADR-058, Y1 in code 2026-11-22).** Eray: "olasılıklar
 rastgele gerçekleşirse doğal olmaz; Utility AI gibi bir şey şart." (if probabilities happen randomly it won't feel natural; something like Utility AI is a must.) Current order:
@@ -396,9 +396,10 @@ rastgele gerçekleşirse doğal olmaz; Utility AI gibi bir şey şart." (if prob
    - Lucy's own life: favorite activities, changing likes, habit rhythm, small goals;
    - corner/center position selection;
    - non-verbal communication option.
-4. **C4 curiosity** (+ genuine reaction while watching) ∥ **C6 recognition** (+ tone/style adaptation, emotionally weighted memory).
-5. **C5 body** (+ 0 token reflex layer).
-6. Step 5.
+4. **C4 curiosity** (+ genuine reaction while watching): **in code, unit-tested + sim criteria; not live-tested** (ADR-051, 2026-11-22); live check 3B (a)-(g). ∥ **C6 recognition** (+ tone/style adaptation, emotionally weighted memory): not started.
+5. **C5 body** (+ 0 token reflex layer; includes the body turn toward the media window when she looks): next.
+6. **Step 5** (universal hands, task engine, multi-mission): **in code, unit-tested + offline mission eval (M1-M15); not live-tested** (ADR-055, 2026-11-22). Flag `task_engine.enabled` stays OFF (G-SEC) until live test 2. Deferred past live test 2: T13 recording, T14 skills v2 (T14-lite is in), R3, T12b, `install_software`. Live checklist: plan-v3 section 5 + plan-v4 additions.
+   **Health slice** (single SQLite module ADR-061, store atomicity, faster recall, self-awareness on demand ADR-062, idle timers, background MCP, async background speech): **in code, unit-tested; not live-tested**; live checks CD1-CD2, CL1-CL4 in `AI_HANDOFF.md`.
 7. **Y2 Own space:**
    - Lucy's folder, diary, and archive;
    - genuine reaction when poked into;
