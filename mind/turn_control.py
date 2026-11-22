@@ -8,6 +8,7 @@ import threading
 import time
 
 from core.jarvis_log import swallowed as _swallowed
+from core.mind import acquaintance as _acquaintance   # C6: imported at start so the book hears Lucy's lines (bus)
 from core.live_voice import speak_live_event
 from core.nervous_system.frontend_bridge import send_chat, set_chat_hold
 from core.turn import interruption as _interruption
@@ -36,7 +37,7 @@ def _apply_feelings(anlam, text):
         from soul import mood, repair_loop
         from soul.affect import AffectEvent, appraise, preferred_other
         before = mood.emotion_axes()
-        appraise(AffectEvent(kind="utterance", text=text, meta={"tutum": anlam.tutum}))
+        appraise(AffectEvent(kind="utterance", text=text, meta={"tutum": anlam.tutum, "ton": anlam.ton}))
         repair_loop.after_user_message(text, before=before, signals=anlam.tutum)
         preferred_other(anlam.tutum, anlam.guven)   # CT1 B2: kıskançlık ilişkiden, onarımdan sonra (güvenle ölçekli)
         _log_feelings(anlam, before, mood.emotion_axes())
@@ -93,6 +94,18 @@ def _answer_missions(anlam):
         return []
 
 
+def _note_acquaintance(anlam, text, applied, heard_at):
+    """C6 T1: the understood utterance goes to the acquaintance book (evidence of Eray's reaction to Lucy's own lines;
+    `core/mind/acquaintance`). Runs after the reply event is set, so the reply never waits; a hook error never touches
+    the understanding result. Memory append only (debounced save)."""
+    if anlam is None:
+        return
+    try:
+        _acquaintance.note_eray_turn(anlam, text, list(applied or []), heard_at=heard_at)
+    except (AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError):
+        _swallowed()
+
+
 def _start_understanding(text, hints=None, running=None):
     """Sözü arka planda anla; davranış değişikliklerini gelir gelmez uygula. Kutu: {"ev": Event, "anlam": Anlam|None}.
     `hints`: anlamaya giden ek sinyaller (ör. {"duyma": "düşük güven"}; A3c; araya giren sözde `lucy_su_an`).
@@ -115,6 +128,7 @@ def _start_understanding(text, hints=None, running=None):
             _swallowed()
         finally:
             box["ev"].set()
+        _note_acquaintance(box["anlam"], text, box["applied"], heard_at)   # C6: after ev, off the reply path
 
     threading.Thread(target=_run, name="anlama", daemon=True).start()
     return box

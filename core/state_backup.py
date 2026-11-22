@@ -18,6 +18,9 @@ from core.jarvis_log import swallowed as _swallowed
 KEEP_LAST = 10          # engineering bound: newest snapshots always kept
 KEEP_DAILY_DAYS = 14    # plus the newest snapshot of each of the last N days
 _SECRET_PARTS = ("token", "secret", "key")
+# Not snapshotted (privacy, C6): the acquaintance book holds raw Eray lines that are deleted once evaluated / on a
+# forget; a 10 + 14 day copy would keep them.
+_SKIP_PREFIXES = ("acquaintance.json",)
 _LOCK = threading.Lock()
 
 
@@ -36,6 +39,11 @@ def _out_root() -> Path:
 def _is_secret(name: str) -> bool:
     low = name.lower()
     return low == ".env" or any(p in low for p in _SECRET_PARTS)
+
+
+def _skipped(name: str) -> bool:
+    """Secret or privacy-excluded file: never copied into a snapshot, never restored from one."""
+    return _is_secret(name) or name.lower().startswith(_SKIP_PREFIXES)
 
 
 def _copy_db(src: Path, dst: Path) -> None:
@@ -87,7 +95,7 @@ def snapshot(reason: str = "manual") -> Path | None:
             data = _data_dir()
             if data.is_dir():
                 for f in data.glob("*.json"):
-                    if f.is_file() and not _is_secret(f.name):
+                    if f.is_file() and not _skipped(f.name):
                         try:
                             shutil.copy2(f, dest / f.name)
                         except OSError:
@@ -119,7 +127,7 @@ def restore(snapshot_dir, dry_run: bool = True) -> list[str]:
     """List what would be restored (relative file names). With dry_run=False, copies files back
     (db via sqlite backup). There is no automatic restore; this is a manual tool."""
     src = Path(snapshot_dir)
-    items = sorted(p.name for p in src.iterdir() if p.is_file() and not _is_secret(p.name)) if src.is_dir() else []
+    items = sorted(p.name for p in src.iterdir() if p.is_file() and not _skipped(p.name)) if src.is_dir() else []
     if dry_run:
         return items
     for name in items:

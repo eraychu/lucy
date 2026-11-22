@@ -24,6 +24,8 @@ data/character_state.json
 data/lucy_state.json
 data/mood.json
 data/rapport.json
+data/acquaintance.json
+data/acquaintance.json.*
 data/will.json
 data/will.json.*.bak
 data/life.json
