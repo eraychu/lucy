@@ -401,8 +401,8 @@ def anlatim_ek():
 
 
 def attention_iptal_yollari():
-    """Fix 2: dikkat ön kontrolü yorum isteğini ateşler; bakılamazsa hazır istek bırakılır, VLM 'sıradan' derse kısmen
-    harcanır."""
+    """C4: bakış söz değildir. Bakılamazsa (kare yok / bayat / sigorta) yorum dürtüsü harcanmaz ve söz isteği
+    yaratılmaz; baktı ve sıradan buldu → yorum dürtüsüne dokunulmaz, merak (kısmen değil) tamamen harcanır."""
     from perception import attention as A, screen_state
     from perception.frame_ring import RING
 
@@ -412,27 +412,22 @@ def attention_iptal_yollari():
     def run(name, before_feed=50.0, **patches):
         I, U = _fresh(f"attention-{name}")
         U.feed("yorum", before_feed, "test: ilginç an")
-        with patch.object(I, "sense", lambda: _ctx("izliyor")), \
-                patch.object(A, "_hour_count", patches.get("hour", lambda now: 0)), \
-                patch.object(RING, "since", patches.get("since", lambda ts: list(frames))), \
-                patch.object(A, "pick_keyframes", lambda fr: list(fr)), patch.object(A, "build_collage", lambda fr: b"x"), \
-                patch("tools.vision.analyze_frame_fast", patches.get("vlm", lambda *a, **k: '{"ne": "x", "ilginc": 0}')), \
-                patch.object(screen_state, "stale", patches.get("stale", lambda since: False)), \
-                patch.object(A, "_transcribe_recent", lambda s: ""):
-            before = U.level("yorum")
+        U.feed("merak", 5.0, "test: merak")
+        with patch.object(I, "sense", lambda: _ctx("izliyor")),                 patch.object(RING, "since", patches.get("since", lambda ts: list(frames))),                 patch.object(A, "pick_keyframes", lambda fr: list(fr)), patch.object(A, "build_collage", lambda fr: b"x"),                 patch("tools.vision.analyze_frame_fast", patches.get("vlm", lambda *a, **k: '{"ne": "x", "ilginc": 0}')),                 patch.object(screen_state, "stale", patches.get("stale", lambda since: False)),                 patch.object(A, "_transcribe_recent", lambda s: ""):
+            before, m_before = U.level("yorum"), U.level("merak")
+            A._state["last_scene"] = ""
             A._consider(time.time(), res, "Video - YouTube")
-            return I, U, before, U.level("yorum")
+            return I, U, before, U.level("yorum"), m_before, U.level("merak")
 
-    k = None
-    for name, kw in (("saat", {"hour": lambda now: 10 ** 6}), ("kare", {"since": lambda ts: []}),
+    for name, kw in (("kare", {"since": lambda ts: []}),
                      ("bayat", {"vlm": lambda *a, **k: '{"ne": "patlama", "ilginc": 3}', "stale": lambda s: True})):
-        I, U, before, after = run(name, **kw)
-        check("yorum" not in I._S.ready, f"{name}: bakılamadı → hazır yorum isteği bırakıldı")
-        check(abs(after - before) < 0.01 * before, f"{name}: dürtü harcanmadı ({before:.2f} -> {after:.2f})")
-    I, U, before, after = run("sirada")
-    k = U.params()["kanallar"]["yorum"]["kismi_tuketim"]
-    check("yorum" not in I._S.ready and abs(after - before * (1 - k)) < 0.01 * before,
-          f"VLM sıradan dedi: baktı ve sustu → kısmen harcandı ({before:.2f} -> {after:.2f})")
+        I, U, before, after, m_before, m_after = run(name, **kw)
+        check("yorum" not in I._S.ready, f"{name}: bakış söz isteği yaratmaz")
+        check(abs(after - before) < 0.01 * before, f"{name}: yorum dürtüsü harcanmadı ({before:.2f} -> {after:.2f})")
+    I, U, before, after, m_before, m_after = run("sirada")
+    check("yorum" not in I._S.ready and abs(after - before) < 0.01 * before,
+          f"sıradan sonuç: yorum dürtüsüne dokunulmaz ({before:.2f} -> {after:.2f})")
+    check(m_after < m_before, f"baktı → merak harcandı ({m_before:.2f} -> {m_after:.2f})")
 
 
 # ---------------------------------------------------------------- iç ses

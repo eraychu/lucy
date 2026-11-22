@@ -149,7 +149,7 @@ def freshness_wiring():
     # Tur 2 N3: damga ana monitör karelerine göre (screen_state.frame_stamp); sahne yalnız kareler sayfayı gösteriyorsa
     # otoriteye yazılır (davranış: tests/bug_c_fixes_test.py n3_*).
     check("screen_state.frame_stamp(" in att and "screen_version=stamp" in att
-          and "if on_page:\n            screen_state.set_visual(desc, stamp)" in att,
+          and "if on_page:\n        screen_state.set_visual(desc, stamp)" in att,
           "dikkat: bakılan anın sürümü olaya girer, sahne otoriteye yazılır")
     # İzleme tepkisi `_say_and_note` üzerinden VoiceGate çağrısını yapar.
     check("mind.say(intent, _produce, deliver, screen_version=screen_version)" in wr
@@ -224,8 +224,7 @@ def vision_on_change():
           f"görülen sahne bu sayfaya ait, ≤160 token: {s.gorsel}")
     check(V.due(805.0, s, V._STATE, None) == "", "aynı sayfada hemen yeniden bakılmaz")
     V._STATE["hash"] = 0
-    check(V.due(814.0, s, V._STATE, (1 << 20) - 1) == "tazeleme", "oynarken sahne değiştiyse 12 sn'de tazelenir")
-    check(V.due(814.0, s, V._STATE, 0) == "", "sahne aynıysa tazelenmez")
+    check(V.due(900.0, s, V._STATE, (1 << 20) - 1) == "", "C4: tazeleme zamanlayıcısı yok (merak ister)")
 
     def analyze_while_page_changes(b64, prompt, max_tokens=32):
         S.update(now=820.0, fg=HOME, monitors=[("ana monitör", HOME)], audio_level=0.0)

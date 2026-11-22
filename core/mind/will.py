@@ -1030,7 +1030,9 @@ _TEKLIF_RE = re.compile(r"\[\s*teklif\s*:\s*([^\[\]\n]{2,80})\]", re.IGNORECASE)
 # cevabın sonundadır). Biçim işi: yalnız Lucy'nin kendi yazdığı etiket.
 # Y1 (Eray 2026-11-22, §2.16 söz = eylem): `yuru` — Lucy'nin cevabında bedenini şimdi bir yere götürme kararı
 # (`[yuru: sol_ekran|sag_ekran|diger_ekran|bos_yer]`; okuyan core/mind/initiative.note_reply). Diğerleri gibi görünmez.
-IRADE_ETIKETLERI = ("tavir", "teklif", "istek", "ret", "yuru")
+# C4 (ADR-051): `his` — while watching, the feeling a scene stirred in Lucy (`[his: ad şiddet]`; read by
+# core/watch_react.split_feeling → soul/mood.apply_scene). Invisible and unspoken like the others.
+IRADE_ETIKETLERI = ("tavir", "teklif", "istek", "ret", "yuru", "his")
 _ETIKET_ADI = "(?:" + "|".join(ad.replace("i", "[iıIİ]").replace("u", "[uüUÜ]") for ad in IRADE_ETIKETLERI) + ")"
 TAG_OPEN_RE = re.compile(r"\[\s*" + _ETIKET_ADI + r"\s*:", re.IGNORECASE)
 TAG_RE = re.compile(r"\[\s*" + _ETIKET_ADI + r"\s*:[^\]]*\]?", re.IGNORECASE)

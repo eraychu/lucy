@@ -1,14 +1,16 @@
-"""Dikkat — Omni-Watch'ın her adımında ilginçliği ölçer; yalnız GERÇEKTEN ilginç anda LLM'e bakar.
+"""Dikkat — Omni-Watch'ın her adımında ilginçliği ölçer ve merakı besler; Lucy MERAKINDAN bakar (C4, ADR-051).
 
 Akış (her yakalama adımında, ~1 Hz):
-  1. 0 token skor (`perception.interest`) — halkalardan: ekran farkı, ses sürprizi, yenilik, başlık.
-  2. Ses sürprizi güçlüyse `AUDIO_SPIKE` olayı (bugüne kadar yayıncısı yoktu).
-  3. Skor ≥ eşik (ve son tetikten ≥20 sn) → inisiyatife "ilginç an" bildirilir ve arka planda:
-       a) inisiyatif şu an yorum yapmaya izin vermiyorsa → LLM ÇAĞRILMAZ (kayıt düşülür)
-       b) saatlik kolaj sınırı dolmadıysa → son ~20 sn'den 6 anahtar kare → 3x2 kolaj →
-          tek VLM çağrısı: kısa betimleme + ilginçlik 0-3
-       c) ilginçlik ≥2 → o anın son ~15 sn sesi halkadan Whisper'a (sürekli transkripsiyon yok)
-       d) `SCENE_OBSERVED` → mevcut watch_react → VoiceGate → konuşma (yine inisiyatif kapısı)
+  1. 0 token skor (`perception.interest`, nötr argümanlarla) — halkalardan: ekran farkı, ses sürprizi, yenilik, başlık.
+  2. Ses sürprizi güçlüyse `AUDIO_SPIKE` olayı.
+  3. Akan ilginç şey merakı besler (`feed_curiosity`); eşik/aralık/saatlik sınır yok. `initiative.allows_look` merakı
+     yuvarlar; ateşlerse arka planda TEK bakış yapılır (`look_kind`): medya penceresi varsa kırpılmış pencere
+     (`screen_vision.look`), yoksa son karelerden 3x2 kolaj + tek VLM çağrısı.
+  4. While Lucy watches with Eray (`perception.watch_activity`, the `izle` verb) look receptivity opens wider; a real
+     look is that activity's only evidence (`watch_activity.note_look`).
+  5. Bakış söz değildir: söz kapısına (`allows_speech`) bağlı değildir, zemini almaz; "sus" gözü kapatmaz. Sonuç her
+     zaman Ekran Durumu'na yazılır (Lucy bilir); yalnız ilginçlik >=2 ise yorum dürtüsü beslenir ve `SCENE_OBSERVED`
+     yayınlanır (konuşma kararı yine inisiyatif/VoiceGate'te).
 """
 from __future__ import annotations
 from core.jarvis_log import swallowed as _swallowed
@@ -18,29 +20,21 @@ from typing import Any
 import base64
 import io
 import json
+import math
 import re
 import threading
 import time
-from collections import deque
 
 from perception import interest as _interest
 
-_LOCK = threading.RLock()  # status() kilit altında _hour_count() çağırır
+_LOCK = threading.RLock()
 _state: dict[str, Any] = {
     "last_score": 0.0, "last_parts": {}, "last_reasons": (), "last_trigger": 0.0,
     "last_spike": 0.0, "busy": False, "last_scene": "", "last_result": "",
-    "collage_times": deque(maxlen=200), "skipped": "", "triggers": 0, "collages": 0,
+    "skipped": "", "triggers": 0, "collages": 0, "last_tick": 0.0,
+    "alisma": 0.0, "alisma_t": 0.0, "alisma_pv": None,   # habituation (C4): single writer is this module
 }
 COLLAGE_TILE = (256, 144)
-
-
-def _cfg(key: str, default):
-    try:
-        from core import config
-
-        return config.get(key, default)
-    except Exception:
-        return default
 
 
 def _log(level: str, msg: str) -> None:
@@ -61,8 +55,18 @@ def _user_chatting() -> bool:
         return False
 
 
+def look_kind(snap=None) -> str:
+    """Bakışın türü: medya sayfası ve medya penceresi adı varsa `pencere` (kırpılmış tek pencere), yoksa `kolaj`."""
+    from perception import screen_state, screen_vision
+
+    snap = snap or screen_state.snapshot()
+    if snap.ts and snap.page in screen_vision.MEDIA_PAGES and snap.media_window:
+        return "pencere"
+    return "kolaj"
+
+
 def on_tick(now: float, diff: float, title: str) -> _interest.Interest:
-    """Omni-Watch tick kancası."""
+    """Omni-Watch tick kancası: skoru ölçer, merakı besler, merak ateşlerse tek bakış başlatır."""
     from perception.audio_ring import RING as AUDIO
     from perception.frame_ring import RING as FRAMES
     from perception import omni_watch
@@ -73,38 +77,119 @@ def on_tick(now: float, diff: float, title: str) -> _interest.Interest:
     with omni_watch._LOCK:
         hist = list(omni_watch.TITLE_HISTORY)
     since_title = now - hist[-1][0] if len(hist) >= 2 else 1e9
-    with _LOCK:
-        since_trig = now - _state["last_trigger"]
+    # Sohbet / son tetik girdileri nötr: merakın sohbet tepkisi `initiative.look_receptivity` ve dürtü dinamiğindedir
+    # (burada zamanlayıcı ya da sayaç yok).
     res = _interest.score(diff=diff, level=a["level_fast"], surprise=a["surprise"], onset=a["onset"],
-                          novelty_hamming=hamming, sec_since_title_change=since_title,
-                          user_chatting=_user_chatting(), sec_since_last_trigger=since_trig)
+                          novelty_hamming=hamming, sec_since_title_change=since_title)
     with _LOCK:
         _state.update(last_score=res.score, last_parts=res.parts, last_reasons=res.reasons)
+        last, _state["last_tick"] = float(_state["last_tick"]), now
+    dt = min(max(0.0, now - last), 5.0) if last else 1.0   # engineering: tick aralığı; uzun boşluk beslemeyi şişirmez
 
-    if res.parts.get("ses", 0.0) >= 0.6 and now - _state["last_spike"] >= 5.0:
+    if res.parts.get("ses", 0.0) >= 0.6 and now - _state["last_spike"] >= 5.0:   # engineering: olay yayın tekrarı
         _state["last_spike"] = now
         try:
             from core import bus
 
             bus.publish(bus.AUDIO_SPIKE, rms=a["level_fast"], threshold=a["baseline"])
-        except Exception:
+        except (ImportError, AttributeError, TypeError, RuntimeError):
             _swallowed()
 
-    thr = float(_cfg("omni.interest_threshold", 0.6))
-    if res.score >= thr and since_trig >= 20.0 and not _state["busy"]:
+    try:
+        from core.mind import initiative
+
+        ctx = initiative.sense()
+        feed_curiosity(res.score, ctx.activity, dt, ", ".join(res.reasons[:3]))
         with _LOCK:
+            if _state["busy"]:
+                return res
+        ok, _why = initiative.allows_look(ctx, now)
+        if not ok:
+            return res
+        kind = look_kind()
+        with _LOCK:
+            if _state["busy"]:
+                return res
+            _state["busy"] = True
             _state["last_trigger"] = now
             _state["triggers"] += 1
-            _state["busy"] = True
-        _log("info", f"ilginç an {res.score:.2f}: {', '.join(res.reasons)} | {title[:50]}")
-        try:
-            from core.mind import initiative
-
-            initiative.note_interest(res.score, res.reasons)
-        except Exception:
-            _swallowed()
-        threading.Thread(target=_consider, args=(now, res, title), name="omni-attention", daemon=True).start()
+    except (ImportError, KeyError, ValueError, TypeError, RuntimeError, AttributeError, OSError):
+        _swallowed()
+        return res
+    _log("info", f"merak bakışı ({kind}) {res.score:.2f}: {', '.join(res.reasons)} | {title[:50]}")
+    threading.Thread(target=_consider, args=(now, res, title, kind, diff), name="omni-attention",
+                     daemon=True).start()
     return res
+
+
+# ---------------------------------------------------------------- merak: alışma + besleme
+_LIFE_KEYS = {"oyun": "erayin_oyununu_izlemek", "izliyor": "erayla_izlemek"}   # etkinlik → Y1 izle etkinliği
+
+
+def _merak_params() -> dict:
+    from core.mind import urges
+
+    return urges.params()["merak"]
+
+
+def alisma(now: float | None = None) -> float:
+    """Aynı sayfaya alışma 0..1; bakılmadıkça söner (`alisma_tau_sn`)."""
+    now = time.time() if now is None else float(now)
+    tau = max(1.0, float(_merak_params()["alisma_tau_sn"]))
+    with _LOCK:
+        h, t, pv = float(_state["alisma"]), float(_state["alisma_t"]), _state["alisma_pv"]
+    if h <= 0.0:
+        return 0.0
+    try:   # a new page is new: habituation belongs to the page it was learned on (no look needed to refresh)
+        from perception import screen_state
+
+        snap = screen_state.snapshot()
+        if snap.ts and snap.page_version != pv:
+            return 0.0
+    except (ImportError, AttributeError, TypeError):
+        _swallowed()
+    return max(0.0, min(1.0, h * math.exp(-max(0.0, now - t) / tau)))
+
+
+def note_look(ilginc: int | None, page_version: int, now: float | None = None) -> None:
+    """Bir bakış yapıldı: yeni sayfada alışma sıfırlanır, sonra doygunluğa `alisma_artis · (1 − ilginc/3)` kadar
+    yaklaşır (ilginç şeye daha az alışılır; `ilginc` None → nötr 1)."""
+    now = time.time() if now is None else float(now)
+    lvl = 1.0 if ilginc is None else max(0.0, min(3.0, float(ilginc)))
+    step = float(_merak_params()["alisma_artis"]) * (1.0 - lvl / 3.0)
+    cur = alisma(now)
+    with _LOCK:
+        if _state["alisma_pv"] != page_version:
+            cur = 0.0
+            _state["alisma_pv"] = page_version
+        _state["alisma"] = cur + step * (1.0 - cur)
+        _state["alisma_t"] = now
+
+
+def ilgi(activity: str) -> float:
+    """Eray'ın bu etkinliğine Lucy'nin ilgisi: Y1 sevgisi (`life.sevgi`, izle etkinlikleri); yoksa `ilgi_varsayilan`;
+    görüşmede 0."""
+    if activity == "görüşme":
+        return 0.0
+    key = _LIFE_KEYS.get(activity)
+    if key:
+        try:
+            from core.mind import life
+
+            return max(0.0, min(1.0, float(life.sevgi(key))))
+        except (ImportError, KeyError, ValueError, TypeError, AttributeError, OSError):
+            _swallowed()
+    return float(_merak_params()["ilgi_varsayilan"])
+
+
+def feed_curiosity(score: float, activity: str, dt: float, reason: str = "") -> float:
+    """Akan ilginç şey merakı besler: `merak_akis · skor² · ilgi · (1 − alışma) · dt` (karesel: güçlü an baskın).
+    Beslenen miktar döner."""
+    from core.mind import initiative
+
+    s = max(0.0, min(1.0, float(score)))
+    scale = s * s * ilgi(activity) * (1.0 - alisma()) * max(0.0, float(dt))
+    return initiative.feed_event("merak", "merak_akis", scale=scale, reason=reason or "merak_akis")
 
 
 # ---------------------------------------------------------------- kolaj + VLM
@@ -165,82 +250,148 @@ def parse_vlm(text: str) -> tuple[str, int]:
     return " ".join(desc.split())[:200], int(n.group(1)) if n else 0
 
 
-def _hour_count(now: float) -> int:
-    with _LOCK:
-        return len([t for t in _state["collage_times"] if now - t <= 3600])
-
-
-def _consider(now: float, res, title: str) -> None:
+def _count(unit: str) -> None:
     try:
+        from core import metrics
+
+        metrics.count(unit, 1)
+    except (ImportError, AttributeError, TypeError, OSError):
+        _swallowed()
+
+
+def _consider(now: float, res, title: str, kind: str = "kolaj", diff: float = 0.0) -> None:
+    """Tek bakış (bakış söz değildir: söz kapısı/zemin yok). Sonuç `initiative.note_looked` ile merakı harcar."""
+    from core.mind import initiative
+
+    outcome = "skipped"
+    try:
+        try:
+            if kind == "pencere":
+                outcome = _look_window(res, title, diff)
+            else:
+                outcome = _look_collage(initiative, now, res, title)
+        except RuntimeError as exc:   # llm_gateway.RunawayLoop (kaçak döngü sigortası) dahil: sızmaz, bakış başarısız
+            _state["skipped"] = f"görme hatası: {type(exc).__name__}"
+            _log("info", f"bakış başarısız — {type(exc).__name__}: {exc}")
+            outcome = "failed"
+        except (ImportError, OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
+            _log("warning", f"dikkat hatası: {type(exc).__name__}: {exc}")
+            outcome = "failed"
+        try:
+            initiative.note_looked(outcome)
+        except (ImportError, ValueError, KeyError, TypeError, OSError):
+            _swallowed()
+        try:
+            from perception import watch_activity
+
+            watch_activity.note_look(outcome)   # only a real look is evidence of watching (C4 `izle`)
+        except (ImportError, ValueError, TypeError, OSError):
+            _swallowed()
+    finally:
+        with _LOCK:
+            _state["busy"] = False
+
+
+def _look_window(res=None, title: str = "", diff: float = 0.0) -> str:
+    """Medya penceresinin kırpılmış tek bakışı (`screen_vision.look`). The moment that drew the look (`res`, the
+    0-token interest) travels with the result: it feeds the comment urge in proportion to its strength
+    (`note_interest`) and is the event's interest, so watching together can turn into comments (K4)."""
+    from perception import screen_state, screen_vision
+
+    snap = screen_state.snapshot()
+    pv = snap.page_version
+    if screen_vision.look("merak"):
+        note_look(None, pv)
+        _count("merak_bakis")
+        s = screen_state.snapshot()
+        desc = s.gorsel.metin if s.gorsel else ""
+        an = max(0.0, min(1.0, float(getattr(res, "score", 0.0) or 0.0)))
+        with _LOCK:
+            prev = _state["last_scene"]
+            if desc:   # same "level: text" shape as the collage path (initiative.prompt_line shows level >= 2)
+                _state["last_result"] = f"{int(round(an * 3))}: {desc[:200]}"
+        if not desc or desc == prev:
+            _count("merak_bakis_bosa")
+            return "looked"
+        with _LOCK:
+            _state["last_scene"] = desc
+        parts = getattr(res, "parts", None) or {}
+        spike = float(parts.get("ses", 0.0) or 0.0) >= 0.6
+        reasons = tuple(getattr(res, "reasons", ()) or ())
         from core.mind import initiative
 
-        ok, why = initiative.allows_speech("watch")
-        if not ok:
-            _state["skipped"] = f"inisiyatif: {why}"
-            _log("info", f"kolaj atlandı (LLM yok) — {why}")
-            return
-        if _hour_count(now) >= int(_cfg("omni.collage_per_hour", 30)):
-            _state["skipped"] = "saatlik kolaj sınırı"
-            _not_looked(initiative)
-            return
-        from perception import screen_state
-        from perception.frame_ring import RING as FRAMES
-
-        # Bakılan anın ekranı (tazelik bekçisi, ADR-043 A4) kareler seçilmeden ÖNCE alınır ve kareler yalnız bu
-        # sayfanın kareleridir (hata avı C6: 20 sn'lik pencerede önceki videonun kareleri yeni sayfanın sahnesi
-        # diye yayınlanıyordu).
-        # Tur 2 N3: kareler ANA monitörden; video 2. monitördeyse kolaj videonun sahnesi değildir → damga ana monitör /
-        # odak kimliği (Eray o ekrandan ayrılınca yorum bayatlar) ve sahne Ekran Durumu'na yazılmaz.
-        stamp, on_page, frames_from = screen_state.frame_stamp(screen_state.snapshot())
-        frames = pick_keyframes(FRAMES.since(max(now - 20.0, float(frames_from or 0.0))))
-        if len(frames) < 2:
-            _state["skipped"] = "yeterli kare yok"
-            _not_looked(initiative)
-            return
-        jpeg = build_collage(frames)
-        with _LOCK:
-            _state["collage_times"].append(now)
-            _state["collages"] += 1
-        try:
-            from core import metrics
-
-            metrics.count("omni_kolaj", 1)
-        except Exception:
-            _swallowed()
-        from tools import vision
-
-        raw = vision.analyze_frame_fast(base64.b64encode(jpeg).decode("ascii"), COLLAGE_PROMPT, max_tokens=90)
-        desc, level = parse_vlm(raw)
-        _state["last_result"] = f"{level}: {desc}"
-        _log("info", f"kolaj → ilginçlik {level}: {desc}")
-        if not desc or level < 2:
-            _state["skipped"] = f"VLM sıradan dedi ({level})"
-            initiative.note_spoken("watch", "silent")   # baktı ve söylenecek bir şey görmedi: kısmen harcanır
-            return
-        if screen_state.stale(stamp):
-            _state["skipped"] = "bayat: bakarken ekran değişti"
-            _not_looked(initiative)
-            return
-        if on_page:
-            screen_state.set_visual(desc, stamp)
-        heard = _transcribe_recent(15.0)
-        prev = _state["last_scene"]
-        _state["last_scene"] = desc
+        if an > 0.0:
+            initiative.note_interest(an, reasons)
+        # engineering: STT costs a call; transcribe only for a moment strong enough to be commented (vision scale
+        # ilginc >= 2 on the collage path ~ 2/3 here) or an audio burst.
+        heard = _transcribe_recent(15.0) if (spike or an >= 2.0 / 3.0) else ""
         from core import bus
 
-        bus.publish(bus.SCENE_OBSERVED, scene=desc, prev=prev, diff=max(f.diff for f in frames),
-                    media=title[:120], heard=heard, spike=res.parts.get("ses", 0.0) >= 0.6,
-                    self_window=False, interest=res.score, screen_version=stamp)
-    except Exception as exc:
-        _log("warning", f"dikkat hatası: {type(exc).__name__}: {exc}")
-    finally:
-        _state["busy"] = False
+        # `media` is the raw media window title: watch_react `_media_konu` keeps only a verified service media
+        # title (Y1 D15); `page_title` has the service suffix stripped already and would always read as "no media".
+        bus.publish(bus.SCENE_OBSERVED, scene=desc, prev=prev, diff=max(0.0, float(diff or 0.0)),
+                    media=(snap.media_window or title or "")[:120], heard=heard, spike=spike, self_window=False,
+                    interest=an if res is not None else None, screen_version=pv)
+        return "looked"
+    if screen_vision.status().get("called"):
+        _state["skipped"] = "pencere bakışı başarısız"
+        _count("merak_bakis_bosa")
+        return "failed"
+    _state["skipped"] = "medya penceresi bulunamadı"
+    return "skipped"
 
 
-def _not_looked(initiative) -> None:
-    """Ön kontrol yorum isteğini ateşledi ama Lucy bakamadı (sigorta, kare yok, bayat): hazır istek bu ana taşınmaz,
-    dürtü harcanmaz."""
-    initiative.clear_ready("watch")
+def _look_collage(initiative, now: float, res, title: str) -> str:
+    """Son karelerden 3x2 kolaj + tek VLM çağrısı."""
+    from perception import screen_state
+    from perception.frame_ring import RING as FRAMES
+
+    # Bakılan anın ekranı (tazelik bekçisi, ADR-043 A4) kareler seçilmeden ÖNCE alınır ve kareler yalnız bu
+    # sayfanın kareleridir; video 2. monitördeyse kolaj videonun sahnesi değildir (damga ana monitör / odak).
+    stamp, on_page, frames_from = screen_state.frame_stamp(screen_state.snapshot())
+    pv = screen_state.snapshot().page_version
+    frames = pick_keyframes(FRAMES.since(max(now - 20.0, float(frames_from or 0.0))))   # engineering: kolaj penceresi
+    if len(frames) < 2:
+        _state["skipped"] = "yeterli kare yok"
+        return "skipped"
+    jpeg = build_collage(frames)
+    with _LOCK:
+        _state["collages"] += 1
+    _count("omni_kolaj")
+    from tools import vision
+
+    raw = vision.analyze_frame_fast(base64.b64encode(jpeg).decode("ascii"), COLLAGE_PROMPT, max_tokens=90)
+    desc, level = parse_vlm(raw)
+    if not desc:
+        _state["skipped"] = "VLM boş döndü"
+        _count("merak_bakis_bosa")
+        return "failed"
+    _state["last_result"] = f"{level}: {desc}"
+    _log("info", f"kolaj → ilginçlik {level}: {desc}")
+    if screen_state.stale(stamp):
+        _state["skipped"] = "bayat: bakarken ekran değişti"
+        _count("merak_bakis_bosa")
+        return "failed"
+    if on_page:
+        screen_state.set_visual(desc, stamp)   # sıradan sonuç da bilinir (Lucy ne olduğunu bilir)
+    note_look(level, pv)
+    _count("merak_bakis")
+    prev = _state["last_scene"]
+    if desc == prev:
+        _count("merak_bakis_bosa")
+        return "looked"
+    _state["last_scene"] = desc
+    if level < 2:
+        _state["skipped"] = f"VLM sıradan dedi ({level})"
+        return "looked"
+    initiative.note_interest(level / 3.0, res.reasons)
+    heard = _transcribe_recent(15.0)   # engineering: son 15 sn ses
+    from core import bus
+
+    bus.publish(bus.SCENE_OBSERVED, scene=desc, prev=prev, diff=max(f.diff for f in frames),
+                media=title[:120], heard=heard, spike=res.parts.get("ses", 0.0) >= 0.6,
+                self_window=False, interest=level / 3.0, screen_version=stamp)
+    return "looked"
 
 
 def _transcribe_recent(seconds: float) -> str:
@@ -266,5 +417,5 @@ def status() -> dict:
     with _LOCK:
         return {"score": _state["last_score"], "parts": dict(_state["last_parts"]),
                 "reasons": list(_state["last_reasons"]), "triggers": _state["triggers"],
-                "collages": _state["collages"], "collages_hour": _hour_count(time.time()),
+                "collages": _state["collages"],
                 "last_result": _state["last_result"], "skipped": _state["skipped"]}

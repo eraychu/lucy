@@ -7,6 +7,9 @@ Ekrandaki sahne değiştiğinde Lucy kısa bir yorum yapabilir:
   ilginç anı ve Ekran Durumu olayı (`screen.state`: sayfa / oynatma / izlenen içerik değişti) `yorum` dürtüsünü besler;
   söz dürtü ateşlenince doğar (VoiceGate → initiative). Ateşlenince model ya söz söyler ya [SESSIZ] der; tavrını kendi
   anlık hali seçer (canlı tepki istemi ruh hali bloğunu taşır).
+- C4 (ADR-051): sahne Lucy'de gerçek bir his uyandırdıysa model cevabın sonuna `[his: ad şiddet]` yazar (sussa bile).
+  Etiket VoiceGate'ten ÖNCE ayıklanır (ses, panel, geçmiş, tekrar koruması görmez; `will.IRADE_ETIKETLERI`) ve
+  `soul/affect` → `mood.apply_scene` yoluyla duyguya işlenir. Etiket yoksa his yoktur (kod his uydurmaz).
 
 Ses çıkışı `set_handler()` ile dışarıdan bağlanır (main.py -> speaker.speak).
 """
@@ -174,9 +177,23 @@ def _react_live(scene: str, prev: str, diff: float, media: str, heard: str, spik
     context = _live_context(scene, prev, media, heard)
     # Sahne yalnız yorumlandıysa "görüldü" sayılır: dürtü ateşlenmediği / zemin dolu olduğu için konuşulmayan an sonra
     # yeniden tartılabilir (yorumlanmamış sahne kara listeye girmez).
-    line = _say_and_note("watch", context, scene, diff, screen_version, note_unspoken=False)
-    if line:
-        # Karşılaşma (Y1, ADR-058 D15): yalnız gerçekten söylenmiş bir yorumdan sonra, tepkinin gücüyle.
+    felt: dict = {}
+    # Tepe an (C4): anın gücü yalnız bu söz denemesinin bağlamında taşınır (ContextVar; `_say_and_note` etrafında kurulur,
+    # finally'de geri alınır), böylece başka izleme sözü ne çalar ne bayat tepe devralır.
+    if interest is not None:
+        an = interest
+    else:
+        d0 = max(0.0, min(1.0, float(diff or 0.0)))
+        an = max(d0 * d0, 1.0 if spike else 0.0)
+    with initiative.watch_moment(an):
+        line = _say_and_note("watch", context, scene, diff, screen_version, note_unspoken=False, felt=felt)
+    if felt.get("his"):
+        # C4: Lucy'nin kendi yazdığı his (sussa da gerçek); konu yalnız medya başlığı (sahne betimi kalıcı nedene girmez).
+        _feel_scene(felt["his"], felt["siddet"], media)
+        # Karşılaşma (Y1 D15): tepkinin gücü Lucy'nin kendi hissidir.
+        _note_encounter(media, felt["siddet"], scene)
+    elif line:
+        # Karşılaşma (Y1, ADR-058 D15): his etiketi yoksa yalnız gerçekten söylenmiş bir yorumdan sonra, anın gücüyle.
         if interest is not None:
             guc = interest
         else:
@@ -184,6 +201,65 @@ def _react_live(scene: str, prev: str, diff: float, media: str, heard: str, spik
             guc = max(d * d, 1.0 if spike else 0.0)
         _note_encounter(media, guc, scene)
     return line
+
+
+def _feel_scene(his: str, siddet: float, media: str) -> None:
+    """Sahne hissini duygu otoritesine işle (`soul/affect.appraise`, kind="sahne"). Hata yutulur: söz sürer."""
+    try:
+        from soul import affect
+
+        affect.appraise(affect.AffectEvent("sahne", sub=his, intensity=float(siddet), text=_media_konu(media)))
+    except (ImportError, AttributeError, TypeError, ValueError, KeyError, RuntimeError, OSError):
+        _swallowed()
+
+
+# ---- C4 sahne hissi etiketi (biçim işi, ADR-043: yalnız Lucy'nin KENDİ yazdığı yapısal etiket okunur) ----
+_HIS_RE = re.compile(r"\[\s*h[iıIİ]s\s*:([^\[\]\n]*)\]?", re.IGNORECASE)
+_HIS_AD_RE = re.compile(r"[a-zçğıöşü]+")
+_HIS_SAYI_RE = re.compile(r"\d+(?:[.,]\d+)?|[.,]\d+")
+_ASCII = str.maketrans("çğıöşü", "cgiosu")
+# mühendislik: etiket adı var ama şiddet yazılmamışsa orta şiddet okunur (biçim eksiği; his yine Lucy'nin).
+_ORTA_SIDDET = 0.5
+
+
+def _his_adlari() -> tuple:
+    """Tanınan his adları — tek kaynak `ic_dunya.duygu.sahne` (`urges.params()`)."""
+    try:
+        from core.mind import urges
+
+        return tuple(urges.params()["duygu"]["sahne"].keys())
+    except (ImportError, KeyError, TypeError, ValueError, AttributeError):
+        _swallowed()
+        return ()
+
+
+def _fold(text: str) -> str:
+    t = str(text or "").replace("İ", "i").replace("I", "ı").lower()
+    return t.translate(_ASCII)
+
+
+def split_feeling(raw: str) -> tuple[str, str | None, float]:
+    """`raw` → (etiketsiz söz, his adı ya da None, şiddet 0..1). Bütün `[his: …]` etiketleri (kapanmamış dahil) sözden
+    atılır; birden çok geçerliyse en güçlüsü. Tanınmayan ad ya da etiketsiz cevap → (söz, None, 0.0): kod his uydurmaz.
+    `[SESSIZ]` gibi diğer biçim etiketlerine dokunulmaz (sessizliği VoiceGate uygular)."""
+    s = str(raw or "")
+    adlar = set(_his_adlari())
+    his, siddet = None, 0.0
+    for m in _HIS_RE.finditer(s):
+        body = _fold(m.group(1))
+        ad = next((w for w in _HIS_AD_RE.findall(body) if w in adlar), None)
+        if ad is None:
+            continue
+        num = _HIS_SAYI_RE.search(body)
+        try:
+            v = float(num.group(0).replace(",", ".")) if num else _ORTA_SIDDET
+        except ValueError:
+            v = _ORTA_SIDDET
+        v = max(0.0, min(1.0, v)) if math.isfinite(v) else 0.0
+        if v > 0.0 and (his is None or v > siddet):
+            his, siddet = ad, v
+    text = " ".join(_HIS_RE.sub(" ", s).split())
+    return text, his, (siddet if his else 0.0)
 
 
 def _omni_paused() -> bool:
@@ -247,9 +323,29 @@ def _note_encounter(media: str, guc, scene: str) -> None:
         _swallowed()
 
 
+# Persona `modes.watch` okunamazsa yedek (aynı sözleşme: sessizlik + his etiketi; kişilik taşımaz).
+_YEDEK_IZLEME = ("Söyleyecek gerçekten ilginç, komik ya da anlamlı bir şeyin yoksa sözün yerine yalnız [SESSIZ] yaz. "
+                 "Sahne içinde gerçekten bir his uyandırdıysa (sussan bile) cevabının en sonuna [his: ad şiddet] yaz; "
+                 "ad şunlardan biri: {hisler}; şiddet 0 ile 1 arası. Etiket sesli okunmaz; hissetmediğini yazma.")
+
+
+def _watch_mode_line() -> str:
+    """İzleme kipi satırı (persona `modes.watch`; `{hisler}` = tanınan his adları, tek kaynak `duygu.sahne`)."""
+    try:
+        from soul import persona
+
+        text = str(persona.modes().get("watch") or "").strip()
+        user = persona.user_name()
+    except (ImportError, AttributeError, TypeError, ValueError, OSError):
+        _swallowed()
+        text, user = "", "Eray"
+    text = text or _YEDEK_IZLEME
+    return text.replace("{hisler}", ", ".join(_his_adlari()) or "heyecan").replace("{user}", user or "Eray")
+
+
 def _live_context(scene: str, prev: str, media: str, heard: str) -> str:
-    """Yorum istemi: sıralı tavır yok — tavrı Lucy'nin o anki hali seçer (canlı tepki sistemi ruh hali
-    bloğunu taşır); uzunluk sayısı yok."""
+    """Yorum istemi: sıralı tavır ya da hazır duygu listesi yok — tavrı ve hissi Lucy'nin o anki hali seçer (canlı
+    tepki sistemi ruh hali bloğunu taşır); uzunluk sayısı yok. His etiketinin ad listesi biçim sözleşmesidir."""
     with _lock:
         recent = " | ".join(list(_state.get("lines") or []))
     heard_txt = " ".join(str(heard or "").split())[:220]
@@ -257,28 +353,33 @@ def _live_context(scene: str, prev: str, media: str, heard: str) -> str:
         f"Eray seninle birlikte ekrana bakıyor. Ekranda şu an: {scene}. "
         f"Önceki sahne: {prev or 'bilinmiyor'}. "
         f"Duyulan son konuşma: {heard_txt or 'yok'}. Medya: {media or 'bilinmiyor'}. "
-        "Bu ana nasıl tepki vereceğini o anki hâlin ve sahnenin kendisi belirlesin (merak, şaşkınlık, espri, tahmin, "
-        "soru… içinden ne geliyorsa); hazır bir kalıba uyma. Kısa, samimi ve doğal konuş; "
-        "görmediğin/duymadığın şeyi uydurma. "
-        "Söyleyecek gerçekten ilginç, komik ya da anlamlı bir şeyin yoksa SADECE [SESSIZ] yaz."
+        "Bu ana nasıl tepki vereceğini o anki hâlin ve sahnenin kendisi belirlesin; hazır bir kalıba uyma. "
+        "Samimi ve doğal konuş; görmediğin/duymadığın şeyi uydurma. "
+        + _watch_mode_line()
         + (f" Şu son yorumlarını TEKRAR ETME: {recent}" if recent else "")
     )
 
 
 def _say_and_note(intent: str, context: str, scene: str, diff: float, screen_version,
-                  note_unspoken: bool = True):
+                  note_unspoken: bool = True, felt: dict | None = None):
     """Ortak üretim + teslim + kayıt (VoiceGate kapısından konuşur). `note_unspoken`: konuşulmayan sahne de
-    "görüldü" sayılsın mı."""
+    "görüldü" sayılsın mı. `felt`: verilirse son üretimin `[his: …]` hissi buraya yazılır ({"his", "siddet"});
+    etiket VoiceGate'e hiç ulaşmaz (ADR-057 tek ses: ses, panel, geçmiş, tekrar koruması etiketsiz söz görür)."""
     from core import mind
 
     def _produce(avoid: str) -> str:
         try:
             from core.live_voice import generate_live_reaction
             ctx = context + (f" {avoid}." if avoid else "")
-            raw = (generate_live_reaction(ctx, fallback="") or "").strip()
+            raw = (generate_live_reaction(ctx, fallback="", keep_silent=True) or "").strip()
         except (ImportError, RuntimeError, OSError, TypeError, ValueError) as exc:   # model hatası yorumu düşürür
             log.warning(f"yorum üretilemedi: {exc}")
             return ""
+        raw, his, siddet = split_feeling(raw)
+        if felt is not None:
+            felt.clear()
+            if his:
+                felt.update(his=his, siddet=siddet)
         line = " ".join(_TAG_RE.sub(" ", raw).split())[:180]
         if not _SILENT_RE.search(raw) and len(_words(line)) < 2:
             return ""

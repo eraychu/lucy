@@ -261,7 +261,6 @@ def c6_collage_only_current_page():
     from perception import screen_state as S, attention as A
     from perception.frame_ring import RING, Frame
     from core import bus
-    from core.mind import initiative
     from tools import vision
 
     def jpg():
@@ -275,6 +274,7 @@ def c6_collage_only_current_page():
     class Res:
         parts = {"ses": 0.0}
         score = 0.9
+        reasons = ()
 
     def run(new_frames):
         S.reset_for_tests()
@@ -286,8 +286,7 @@ def c6_collage_only_current_page():
         for i in range(new_frames):
             RING.add(Frame(ts=now - 3 + i, jpeg=jpg(), thumb=b"", dhash=100 + i, title=NEW, diff=0.2))
         used, pub = [], []
-        with patch.object(initiative, "allows_speech", return_value=(True, "")), \
-                patch.object(vision, "analyze_frame_fast", return_value='{"ne": "kolaj sahnesi", "ilginc": 3}'), \
+        with patch.object(vision, "analyze_frame_fast", return_value='{"ne": "kolaj sahnesi", "ilginc": 3}'), \
                 patch.object(A, "_transcribe_recent", return_value=""), \
                 patch.object(A, "build_collage", side_effect=lambda fr: used.extend(fr) or b"jpeg"), \
                 patch.object(bus, "publish", side_effect=lambda topic, **k: pub.append(topic)):
@@ -354,10 +353,9 @@ def c8_failed_look_retried():
             patch("tools.vision.analyze_frame_fast", side_effect=TimeoutError("VLM zaman aşımı")):
         check(not V.look("sayfa değişti", now=902.0), "C8: bakış başarısız")
     snap = S.snapshot()
-    refresh = float(V._cfg("screen.vision_refresh_sec", 12.0) or 12.0)
     check(V.due(902.5, snap, V._STATE, None) == "", "C8: hata sonrası hemen tekrar tekrar bakılmaz")
-    check(V.due(902.0 + refresh + 1.0, snap, V._STATE, None) != "",
-          "C8: başarısız bakış (oynamayan sayfada da) sonra yeniden denenir")
+    check(V.due(902.0 + 600.0, snap, V._STATE, None) == "",
+          "C4: başarısız bakış zamanlayıcıyla yeniden denenmez (yeniden bakmak merakın işi)")
 
 
 # ---------------------------------------------------------------- C9
@@ -545,7 +543,6 @@ def n3_attention_stamp_foreground_aware():
     from perception import screen_state as S, attention as A
     from perception.frame_ring import RING, Frame
     from core import bus
-    from core.mind import initiative
     from tools import vision
 
     def jpg():
@@ -559,6 +556,7 @@ def n3_attention_stamp_foreground_aware():
     class Res:
         parts = {"ses": 0.0}
         score = 0.9
+        reasons = ()
 
     def run(primary, during_vlm=None):
         S.reset_for_tests()
@@ -574,12 +572,11 @@ def n3_attention_stamp_foreground_aware():
                 during_vlm()
             return '{"ne": "VS Code ekranında kırmızı bir Traceback", "ilginc": 3}'
 
-        with patch.object(initiative, "allows_speech", return_value=(True, "")), \
-                patch.object(vision, "analyze_frame_fast", side_effect=vlm), \
+        with patch.object(vision, "analyze_frame_fast", side_effect=vlm), \
                 patch.object(A, "_transcribe_recent", return_value=""), \
                 patch.object(A, "build_collage", return_value=b"jpeg"), \
                 patch.object(bus, "publish", side_effect=lambda topic, **k: pub.append((topic, k))):
-            A._state["busy"] = False
+            A._state.update(busy=False, last_scene="")
             A._consider(now, Res(), CODE)
         return [k for t, k in pub if t == bus.SCENE_OBSERVED]
 

@@ -1,0 +1,159 @@
+{
+ "yapilandirma": {
+  "tohumlar": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "dakika": 30.0,
+  "adim_sn": 1.0
+ },
+ "senaryolar": {
+  "siradan_is": {
+   "n": 4,
+   "bakis_sa": 0.0,
+   "kolaj_sa": 0.0,
+   "pencere_sa": 0.0,
+   "soz_sa": 0.0,
+   "watch_soz_sa": 0.0,
+   "bosa_sa": 0.0,
+   "istisna": 0,
+   "en_uzun_bakissiz_sn": 1800.0,
+   "hemen_orani": 0.0
+  },
+  "guclu_anlar": {
+   "n": 4,
+   "bakis_sa": 84.5,
+   "kolaj_sa": 15.0,
+   "pencere_sa": 69.5,
+   "soz_sa": 15.5,
+   "watch_soz_sa": 15.0,
+   "bosa_sa": 0.0,
+   "istisna": 0,
+   "en_uzun_bakissiz_sn": 285.5,
+   "hemen_orani": 1.0
+  },
+  "surekli_aksiyon": {
+   "n": 4,
+   "bakis_sa": 355.5,
+   "kolaj_sa": 55.5,
+   "pencere_sa": 300.0,
+   "soz_sa": 55.5,
+   "watch_soz_sa": 55.5,
+   "bosa_sa": 0.0,
+   "istisna": 0,
+   "en_uzun_bakissiz_sn": 12.5,
+   "hemen_orani": 0.0
+  },
+  "yeni_sayfa": {
+   "n": 4,
+   "bakis_sa": 355.0,
+   "kolaj_sa": 55.0,
+   "pencere_sa": 300.0,
+   "soz_sa": 55.0,
+   "watch_soz_sa": 55.0,
+   "bosa_sa": 0.0,
+   "istisna": 0,
+   "en_uzun_bakissiz_sn": 12.0,
+   "hemen_orani": 0.0
+  },
+  "sus_ricasi": {
+   "n": 4,
+   "bakis_sa": 75.5,
+   "kolaj_sa": 6.0,
+   "pencere_sa": 69.5,
+   "soz_sa": 6.0,
+   "watch_soz_sa": 6.0,
+   "bosa_sa": 0.0,
+   "istisna": 0,
+   "en_uzun_bakissiz_sn": 285.5,
+   "hemen_orani": 1.0
+  },
+  "eray_konusuyor": {
+   "n": 4,
+   "bakis_sa": 69.5,
+   "kolaj_sa": 0.0,
+   "pencere_sa": 69.5,
+   "soz_sa": 0.0,
+   "watch_soz_sa": 0.0,
+   "bosa_sa": 0.0,
+   "istisna": 0,
+   "en_uzun_bakissiz_sn": 285.5,
+   "hemen_orani": 1.0
+  },
+  "canli_sohbet": {
+   "n": 4,
+   "bakis_sa": 73.5,
+   "kolaj_sa": 4.0,
+   "pencere_sa": 69.5,
+   "soz_sa": 4.0,
+   "watch_soz_sa": 4.0,
+   "bosa_sa": 0.0,
+   "istisna": 0,
+   "en_uzun_bakissiz_sn": 285.5,
+   "hemen_orani": 1.0
+  },
+  "yokluk": {
+   "n": 4,
+   "bakis_sa": 0.0,
+   "kolaj_sa": 0.0,
+   "pencere_sa": 0.0,
+   "soz_sa": 0.0,
+   "watch_soz_sa": 0.0,
+   "bosa_sa": 0.0,
+   "istisna": 0,
+   "en_uzun_bakissiz_sn": 1800.0,
+   "hemen_orani": 0.0
+  },
+  "mahremiyet": {
+   "n": 4,
+   "bakis_sa": 0.0,
+   "kolaj_sa": 0.0,
+   "pencere_sa": 0.0,
+   "soz_sa": 2.0,
+   "watch_soz_sa": 0.0,
+   "bosa_sa": 0.0,
+   "istisna": 0,
+   "en_uzun_bakissiz_sn": 1800.0,
+   "hemen_orani": 0.0
+  },
+  "gorusme": {
+   "n": 4,
+   "bakis_sa": 0.0,
+   "kolaj_sa": 0.0,
+   "pencere_sa": 0.0,
+   "soz_sa": 0.0,
+   "watch_soz_sa": 0.0,
+   "bosa_sa": 0.0,
+   "istisna": 0,
+   "en_uzun_bakissiz_sn": 1800.0,
+   "hemen_orani": 0.0
+  },
+  "sigorta": {
+   "n": 4,
+   "bakis_sa": 317.5,
+   "kolaj_sa": 0.0,
+   "pencere_sa": 0.0,
+   "soz_sa": 0.5,
+   "watch_soz_sa": 0.0,
+   "bosa_sa": 0.0,
+   "istisna": 35,
+   "en_uzun_bakissiz_sn": 12.0,
+   "hemen_orani": 1.0
+  },
+  "medya_sayfasi": {
+   "n": 4,
+   "bakis_sa": 126.0,
+   "kolaj_sa": 0.0,
+   "pencere_sa": 126.0,
+   "soz_sa": 1.5,
+   "watch_soz_sa": 0.0,
+   "bosa_sa": 0.0,
+   "istisna": 0,
+   "en_uzun_bakissiz_sn": 113.0,
+   "hemen_orani": 0.0
+  }
+ },
+ "not": "C4 Task 0 baseline: post-Y1, pre-C4 code (fixed thresholds, timers, rate caps); per-hour seed means. bakis_sa = looks/hour; siradan_is.soz_sa = speech while Eray does focused work."
+}

@@ -32,12 +32,14 @@ import uuid
 
 from core.jarvis_log import swallowed as _swallowed
 
-CHANNELS = ("yorum", "seslenme", "ic_ses", "anlatim", "kiskanclik", "oneri", "hareket")
+CHANNELS = ("yorum", "seslenme", "ic_ses", "anlatim", "kiskanclik", "oneri", "hareket", "merak")
 # Sessiz (beden) kanalları — CT1 B9 / C5 K1: söz değildir, konuşma zeminine TABİ DEĞİLDİR. İnsan dinlerken de kıpırdar;
 # Eray konuşurken gezinmenin kabalığı zeminle değil alıcılıkla (`initiative.body_receptivity`, dinleme payı) gözetilir.
 # `should_fire` zemin kuralını uygulamaz, `try_claim` hata verir, `floor_blocks` kanalsız ortalaması yalnız söz
-# kanallarındandır. C4/C5 (`merak`, `jest`) bu kümeye ekler; kanalın parametreleri `_compute`'un SONUNDA hesaplanır.
-SESSIZ_KANALLAR = frozenset({"hareket"})
+# kanallarındandır. C4 `merak` (bakma isteği: ekrana bakmak söz değildir) bu kümeye girdi; C5 (`jest`) ekler.
+# `hareket` parametreleri `_compute`'un SONUNDA, `merak` parametreleri ayrı `_merak` akışında hesaplanır
+# (kayma dizisi korunur).
+SESSIZ_KANALLAR = frozenset({"hareket", "merak"})
 SOZ_KANALLARI = tuple(ch for ch in CHANNELS if ch not in SESSIZ_KANALLAR)
 HOLDERS = ("eray", "lucy", "bos")
 OUTCOMES = ("spoke", "silent", "blocked")
@@ -274,9 +276,7 @@ def _compute(raw: dict, seed: str) -> dict:
     # CT1 B2 — yine sona (önceki kayma dizisi aynı kalır).
     besleme.update({key: jitter(_num(bsrc.get(key), fb)) for key, fb in _YEDEK_BESLEME_ILISKI.items()})
     # CT1 B9 — sessiz (beden) kanalları ve hareketin iç dünyası yine sona (önceki kayma dizisi aynı kalır).
-    for ch in CHANNELS:
-        if ch in SESSIZ_KANALLAR:
-            kanallar[ch] = kanal(ch)
+    kanallar["hareket"] = kanal("hareket")   # `merak` ayrı `_merak` akışında (ön-uçuş B1): burada DEĞİL
     hsrc = _dict(raw.get("hareket"))
     hareket: dict = {key: jitter(_num(hsrc.get(key), fb)) for key, fb in _YEDEK_HAREKET.items()}
     hareket["varsayilan"] = min(1.0, hareket["varsayilan"])
@@ -313,17 +313,57 @@ def _ozerklik(raw: dict, seed: str) -> dict:
             for key, fb in _YEDEK_OZERKLIK.items()}
 
 
-# Tablo bölümleri: persona yeni bir anahtar ekleyebilir (yeni seçenek, eğri, Eray etkinliği). Diğer bölümler kapalıdır.
-_YASAM_ACIK = frozenset({"onem", "efor", "egriler", "ritim.hareketlilik", "keyif", "merak"})
+# C4 merak (ADR-051): persona okunamazsa yedekler (kişilik taşımaz; gerçek değerler persona.yaml `ic_dunya`'da).
+_YEDEK_MERAK = {"sohbet_dikkati": 0.5, "sikilma_merak": 0.5, "alisma_artis": 0.3, "alisma_tau_sn": 120.0,
+                "izleme_dikkati": 0.3, "ilgi_varsayilan": 0.4, "tepki_us": 2.0}
+_MERAK_BIRIM = ("sohbet_dikkati", "izleme_dikkati", "ilgi_varsayilan")
+_YEDEK_BESLEME_MERAK = {"merak_akis": 0.02, "bilinmeyen_sayfa": 1.0}
+# Bir sahne hissinin (`[his: ...]`) birim şiddet başına duygu eksenlerine etkisi (soul/mood eksen adları; eksi olabilir).
+# Kırgınlık ekseni yoktur: izlenen içeriğe duyulan sinir Eray'a karşı kırgınlık açmaz.
+_YEDEK_SAHNE = {"heyecan": {"playful": 0.15, "energy": 0.1}, "sinir": {"anger": 0.12},
+                "saskinlik": {"flustered": 0.15}, "uzuntu": {"energy": -0.08, "playful": -0.1},
+                "keyif": {"playful": 0.12, "energy": 0.06}}
 
 
 def _fin(value: object, fallback: float) -> float:
-    """Sonlu sayı (eksi de olabilir; eğri katsayıları için) ya da yedek."""
+    """Sonlu sayı (eksi de olabilir; eğri katsayıları ve eksen etkileri için) ya da yedek."""
     try:
         x = float(value)  # type: ignore[arg-type]
     except (TypeError, ValueError):
         return fallback
     return x if math.isfinite(x) else fallback
+
+
+def _merak(raw: dict, seed: str) -> dict:
+    """C4 (ADR-051): merak kanalı, `merak` bölümü, besleme (`merak_akis`, `bilinmeyen_sayfa`) ve `duygu.sahne` —
+    günlük kayması AYRI bir akıştan (tohum `merak:<gün>`; ön-uçuş B1). `_compute`'un ortak dizisine ve çıktısına
+    girmez: var olan değerlerin kayması birebir aynı kalır. Bozuk/eksik değer yedeğe düşer; motor çökmez.
+    `_params` bunu `kanallar.merak`, `merak`, `besleme.*` ve `duygu.sahne` olarak birleştirir."""
+    drift = min(0.5, _num(raw.get("gunluk_kayma"), 0.0, positive=False))
+    rng = random.Random(f"merak:{seed}")
+
+    def jitter(x: float) -> float:
+        return x * rng.uniform(1.0 - drift, 1.0 + drift) if drift else x
+
+    src = _dict(_dict(raw.get("kanallar")).get("merak"))
+    row = {key: jitter(_num(src.get(key), _YEDEK_KANAL[key], positive=key != "kismi_tuketim")) for key in _KEYS}
+    row["kismi_tuketim"] = max(0.0, min(1.0, row["kismi_tuketim"]))
+    msrc = _dict(raw.get("merak"))
+    merak = {key: jitter(_num(msrc.get(key), fb)) for key, fb in _YEDEK_MERAK.items()}
+    for key in _MERAK_BIRIM:
+        merak[key] = min(1.0, merak[key])   # mühendislik: kaymayla pay 1'i aşmasın
+    bsrc = _dict(raw.get("besleme"))
+    besleme = {key: jitter(_num(bsrc.get(key), fb)) for key, fb in _YEDEK_BESLEME_MERAK.items()}
+    ssrc = _dict(_dict(raw.get("duygu")).get("sahne"))
+    sahne: dict = {}
+    for his, fb_axes in _YEDEK_SAHNE.items():
+        axes_src = _dict(ssrc.get(his))
+        sahne[his] = {ax: jitter(_fin(axes_src.get(ax), fb)) for ax, fb in fb_axes.items()}
+    return {"kanallar": {"merak": row}, "merak": merak, "besleme": besleme, "duygu": {"sahne": sahne}}
+
+
+# Tablo bölümleri: persona yeni bir anahtar ekleyebilir (yeni seçenek, eğri, Eray etkinliği). Diğer bölümler kapalıdır.
+_YASAM_ACIK = frozenset({"onem", "efor", "egriler", "ritim.hareketlilik", "keyif", "merak"})
 
 
 def _yasam(raw: dict, seed: str) -> dict:
@@ -400,14 +440,43 @@ def _params() -> dict:
     yasam = _yasam(raw, seed)   # ayrı akış (D14): `_compute` çıktısı aynı kalır
     out["yasam"] = yasam["yasam"]
     out["irade"] = {**out["irade"], **yasam["irade"]}
+    mk = _merak(raw, seed)   # ayrı akış (ön-uçuş B1): `_compute` çıktısı aynı kalır
+    out["kanallar"]["merak"] = mk["kanallar"]["merak"]
+    out["merak"] = mk["merak"]
+    out["besleme"].update(mk["besleme"])
+    out["duygu"]["sahne"] = mk["duygu"]["sahne"]
     _S["params_cache"] = (seed, copy.deepcopy(raw), out, mono)
     return out
+
+
+def _clone(x: object) -> object:
+    """Fast deep copy for the params tree (dict/list/tuple of str/float only); hot path, ~30 calls per tick.
+    Anything else falls back to `copy.deepcopy`."""
+    t = type(x)
+    if t is dict:
+        return {k: _clone(v) for k, v in x.items()}  # type: ignore[attr-defined]
+    if t is tuple or t is list:
+        return t(_clone(v) for v in x)  # type: ignore[attr-defined]
+    if t in (float, int, str, bool) or x is None:
+        return x
+    return copy.deepcopy(x)
 
 
 def params() -> dict:
     """Bugünün iç dünya akışı: persona.yaml `ic_dunya` + günlük küçük kayma (tohum = tarih)."""
     with _LOCK:
-        return copy.deepcopy(_params())
+        return _clone(_params())  # type: ignore[return-value]
+
+
+def param(*keys: str) -> object:
+    """One section/value of `params()` (e.g. `param("kuslik")`, `param("duygu", "konusma_yorgunlugu_tau_sn")`):
+    copies only that subtree. Hot readers (several per tick) use this; copying the whole tree each time was most of
+    the tick's CPU. Missing key -> KeyError, as with `params()[...]`."""
+    with _LOCK:
+        node: object = _params()
+        for key in keys:
+            node = node[key]  # type: ignore[index]
+        return _clone(node)
 
 
 def set_seed_for_tests(seed: object | None) -> None:

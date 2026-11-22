@@ -127,11 +127,8 @@ SETTINGS: dict[str, Setting] = {
     "omni.tick_sec": Setting(float, 1.0, "Ekran fark kontrol aralığı (sn)", prefs=True),
     "omni.frame_sec": Setting(float, 1.0, "Halkaya kare ekleme aralığı (sn)", prefs=True),
     "omni.change_threshold": Setting(float, 0.035, "SCREEN_CHANGED için en az piksel farkı", prefs=True),
-    "omni.interest_threshold": Setting(float, 0.6, "Bu ilginçlik skorunun üstünde kolaj VLM'e bakılır", prefs=True),
-    "omni.collage_per_hour": Setting(int, 30, "Saatte en fazla kolaj VLM çağrısı", prefs=True),
     # Ekran Durumu (ADR-043 A4): değişimde net görme + izlerken hızlı duyma. Bütçe tavanı yok; kaçak döngü sigortası var.
     "screen.vision_on_change": Setting(bool, True, "Medya sayfası değişince/oynarken medya penceresine bakılsın", prefs=True),
-    "screen.vision_refresh_sec": Setting(float, 12.0, "Oynarken sahne değiştiyse en geç bu kadar sn'de yeniden bakılır", prefs=True),
     "screen.vision_width": Setting(int, 1280, "Bakılan pencere karesinin en fazla genişliği (px)", prefs=True),
     "screen.vision_max_tokens": Setting(int, 160, "Bakış cevabının en fazla token'ı (sahne + okunan yazılar)", prefs=True),
     "screen.listen_while_watching": Setting(bool, True, "Medya oynamaya başlayınca sistem sesi dökümü kendiliğinden başlar", prefs=True),

@@ -35,6 +35,8 @@ zemine tabi değil) her tick beslenir ve `body_receptivity` ile yuvarlanır (`co
 from __future__ import annotations
 from core.jarvis_log import swallowed as _swallowed
 
+import contextlib
+import contextvars
 import math
 import random
 import re
@@ -539,14 +541,65 @@ def _speech_fatigue() -> float:
         return 0.0
 
 
+# C4 tepe anı (ADR-051): izleme yorumunun üretildiği an, anın gücü bu bağlam değişkeninde taşınır (`watch_react`
+# `_say_and_note` etrafında kurar, finally'de geri alır). Başka söz ne çalabilir ne bayat tepe devralır; kalıcı
+# global durum yok. VoiceGate (kilitli çekirdek) aynı iş parçacığında `allows_speech(intent)` çağırdığı için ctx taşır.
+_WATCH_MOMENT: contextvars.ContextVar[float] = contextvars.ContextVar("lucy_watch_moment", default=0.0)
+
+
+@contextlib.contextmanager
+def watch_moment(strength):
+    """`with watch_moment(guc):` — içindeki `watch` söz kararı anın gücünü (0..1) görür; çıkışta kesin sıfırlanır."""
+    try:
+        g = float(strength)
+    except (TypeError, ValueError):
+        g = 0.0
+    g = max(0.0, min(1.0, g)) if math.isfinite(g) else 0.0
+    token = _WATCH_MOMENT.set(g)
+    try:
+        yield g
+    finally:
+        _WATCH_MOMENT.reset(token)
+
+
+def _peak_openness(an_gucu) -> float:
+    """Tepe anın dikkat açıklığı: an_gucu ^ tepki_us (0..1); okunamazsa 0 (an etkisiz)."""
+    try:
+        from core.mind import urges
+
+        us = float(urges.params()["merak"]["tepki_us"])
+        a = max(0.0, min(1.0, float(an_gucu)))
+        return a ** us if us > 0.0 and math.isfinite(us) else 0.0
+    except (ImportError, KeyError, TypeError, ValueError, AttributeError):
+        _swallowed()
+        return 0.0
+
+
+_PEAK_ACTIVITIES = frozenset({"oyun", "izliyor"})   # spec §7/E3: peak reactions belong to watching contexts
+
+
+def _watching_context(activity: str) -> bool:
+    """Peak opening applies only while Eray plays/watches or Lucy is in her `izle` verb; focused work (an error
+    screen while coding) stays near its base receptivity."""
+    if activity in _PEAK_ACTIVITIES:
+        return True
+    try:
+        from perception import watch_activity
+
+        return watch_activity.aktif() is not None
+    except (ImportError, AttributeError, TypeError, ValueError):
+        _swallowed()
+        return False
+
+
 def receptivity(intent: str, ctx: Context | None = None, an_gucu: float = 0.0) -> float:
     """Eray'ın şu an Lucy'yi duymaya açıklığı (0 = hiç; ateşleme hızının çarpanı, kapı değil).
 
     Varlık (yok/boşta → 0, sesli söz yok), etkinlik (Lucy'nin sezgisi, persona `ic_dunya.alicilik`), son etkileşim
     (az önce konuştuysa dikkati Lucy'ye yakın), rica eğimi (`rapport.tilt`: "daha çok yorum" artırır, "sus" kısar) ve
     konuşma yorgunluğu. Görüşmede 0: Eray başkasıyla konuşuyor, zemin onların. `an_gucu` (Y1.5 sözleşmesi): kapıdaki
-    anın gücü; hakem geçirir, etkisini C4 Task 4c (`watch` tepe anı) yazar — bugün etkisizdir."""
-    del an_gucu
+    anın gücü; yalnız `watch` (yorum) niyetinde etkilidir: tepe anda dikkat tabanın üstüne `an_gucu^tepki_us` payıyla
+    açılır (sıradan an ≈ taban). Rica ("oyunda sus"), yorgunluk, görüşme ve yokluk aynen geçerlidir: an onları aşmaz."""
     ctx = ctx or sense()
     from core import presence
     from core.mind import urges
@@ -556,7 +609,10 @@ def receptivity(intent: str, ctx: Context | None = None, an_gucu: float = 0.0) -
     p = urges.params()["alicilik"]
     base = float(p["etkinlik"].get(ctx.activity, p["varsayilan"]))
     near = math.exp(-max(0.0, float(ctx.since_chat)) / p["etkilesim_tau_sn"])
-    attention = base + (1.0 - base) * near
+    open_ = near
+    if intent == "watch" and float(an_gucu or 0.0) > 0.0 and _watching_context(ctx.activity):
+        open_ = max(near, _peak_openness(an_gucu))
+    attention = base + (1.0 - base) * open_
     r = restraint_level(ctx.activity, intent=intent)
     boost = speech_boost(ctx.activity, intent)
     tired = 1.0 - p["yorgunluk"] * _speech_fatigue()
@@ -641,6 +697,9 @@ def _hakem_hazir():
 
     if not arbiter.reklamcilar():
         advertisers.install()
+        from perception import watch_activity
+
+        watch_activity.install()   # C4 `izle` verb (its own module; advertisers stays untouched)
     return arbiter
 
 
@@ -659,12 +718,15 @@ def _hakem(ne: str, fn: Callable[..., object], *args) -> tuple[bool, object]:
         return False, None
 
 
-def _kapida_karar(intent: str, ch: str, ctx: Context) -> tuple[bool, str]:
+def _kapida_karar(intent: str, ch: str, ctx: Context, an_gucu: float = 0.0) -> tuple[bool, str]:
     """Kapıda yeni olgunlaşan söz kanalı: hakem "şimdi bu söz mü, başka bir şey mi?" diye tartar (ön-uçuş D5). Kendi
     söz seçeneği seçilirse söz kapıyı açan yoldan üretilir (yürütücü `basladi`, deneyim yalnız `spoke` kanıtıyla)."""
     def _tart() -> tuple[bool, str]:
         arbiter = _hakem_hazir()
-        sec = arbiter.karar({ch}, (), f"kapi:{intent}", ctx, time.time())
+        if an_gucu > 0.0:
+            sec = arbiter.karar({ch}, (), f"kapi:{intent}", ctx, time.time(), an_gucu=an_gucu)
+        else:
+            sec = arbiter.karar({ch}, (), f"kapi:{intent}", ctx, time.time())
         if sec is None:
             return False, "susar: karar verilemedi"
         son, out = arbiter.yurut_secim(sec)
@@ -714,7 +776,8 @@ def _allows_speech(intent: str, ctx: Context | None) -> tuple[bool, str]:
             _S.rolled[ch] = now   # deneme sayılır (dt'nin başı); her tick'te alıcılık hesabına gerek yok
             return False, f"susar: {ctx.activity} | istek yok"
         onceki = _S.ready.get(ch)
-    rec = receptivity(intent, ctx)
+    an = _WATCH_MOMENT.get() if intent == "watch" else 0.0   # yalnız izleme yorumu; başka niyet etkilenmez
+    rec = receptivity(intent, ctx, an_gucu=an) if an > 0.0 else receptivity(intent, ctx)
     if rec <= 0.0:
         return False, f"susar: {ctx.activity} | alıcılık yok"
     fired, lvl = _roll(ch, rec, now)
@@ -725,10 +788,134 @@ def _allows_speech(intent: str, ctx: Context | None) -> tuple[bool, str]:
         simdi = _S.ready.get(ch)
     if onceki is not None and simdi is not None and simdi[0] == onceki[0]:
         return True, f"konuşur: {why}"   # hazır yol: bu olgunlaşma zaten tartıldı
-    ok, neden = _kapida_karar(intent, ch, ctx)
+    ok, neden = _kapida_karar(intent, ch, ctx, an) if an > 0.0 else _kapida_karar(intent, ch, ctx)
     if not ok:
         clear_ready(intent)   # harcamadan bırak: bir sonraki an yeniden tartılır (hazır yol hakemi atlamasın)
     return ok, f"{neden} | {why}"
+
+
+def _vision_allowed() -> bool:
+    """Kullanıcının `screen.vision_on_change` düğmesi (kapalıyken görme yok). Okunamazsa kapalı sayılır."""
+    try:
+        from core import config
+
+        return bool(config.get("screen.vision_on_change", True))
+    except (ImportError, KeyError, ValueError, TypeError):
+        _swallowed()
+        return False
+
+
+def _omni_paused() -> bool:
+    """Omni-Watch duraklatıldı mı (toplantı / hassas pencere)? Okunamazsa duraklatılmış sayılır (gizlilik)."""
+    try:
+        from perception import omni_watch
+
+        return bool(omni_watch._state.get("paused"))
+    except (ImportError, AttributeError, TypeError):
+        _swallowed()
+        return True
+
+
+def look_receptivity(ctx: Context | None = None) -> float:
+    """Ekrana bakmanın (merak) şu anki açıklığı (C4, ADR-051). Mahremiyet (Omni duraklatması), yokluk, görüşme ve
+    kullanıcı kapatması (`screen.vision_on_change`) kesin 0. Diğer: `(1 − sohbet_dikkati · canlılık) · (1 +
+    sikilma_merak · sıkılma)`. Konuşma ricası (`rapport`) BAKMAYI etkilemez: "sus" sözü keser, gözü kapatmaz."""
+    ctx = ctx or sense()
+    from core import presence
+    from core.mind import urges
+
+    if ctx.activity == "görüşme" or presence.is_away() or _omni_paused() or not _vision_allowed():
+        return 0.0
+    p = urges.params()["merak"]
+    live = float(urges.floor_state().get("liveliness", 0.0))
+    base = (1.0 - p["sohbet_dikkati"] * live) * (1.0 + p["sikilma_merak"] * boredom())
+    return max(0.0, base + _izleme_payi())
+
+
+def _izleme_payi() -> float:
+    """Watching share (C4 T4a): while Lucy is watching with Eray (`izle`), looking opens wider."""
+    try:
+        from perception import watch_activity
+
+        return float(watch_activity.izleme_payi())
+    except (ImportError, AttributeError, TypeError, ValueError):
+        _swallowed()
+        return 0.0
+
+
+def allows_look(ctx: Context | None = None, now: float | None = None) -> tuple[bool, str]:
+    """Lucy şu an merakından ekrana bakabilir mi? (bool, neden). Yalnız bu işlev merak dürtüsünü yuvarlar; görme
+    işçileri `urges.should_fire("merak")`'ı doğrudan çağırmaz. Söz kapısından bağımsızdır (zemin sınırlamaz, söz
+    başlatmaz). Yalnız ateşlemeler `_decide_log`'a düşer. Hiçbir yolda istisna fırlatmaz."""
+    try:
+        return _allows_look(ctx, now)
+    except (ImportError, KeyError, OSError, ValueError, TypeError, RuntimeError, AttributeError):
+        _swallowed()
+        return False, "bakmaz: karar verilemedi"
+
+
+def _allows_look(ctx: Context | None, now: float | None) -> tuple[bool, str]:
+    from core.mind import urges
+
+    ctx = ctx or sense()
+    now = time.time() if now is None else float(now)
+    if not _yasam_acik():
+        return False, "bakmaz: yaşam motoru kapalı"
+    rec = look_receptivity(ctx)
+    if rec <= 0.0:
+        return False, f"bakmaz: {ctx.activity} | alıcılık yok"
+    tau = float(urges.params()["kanallar"]["merak"]["tau_sn"])
+    with _LOCK:
+        last = float(_S.rolled.get("merak") or 0.0)
+        _S.rolled["merak"] = now
+    dt = min(max(0.0, now - last), tau) if last else tau   # engineering: ilk denemede dürtü ömrü kadar aralık
+    lvl = urges.level("merak", now=now)
+    fired = urges.should_fire("merak", rec, dt, now=now)
+    why = f"{ctx.activity} | merak {lvl:.2f} | alıcılık {rec:.2f}"
+    if fired:
+        _decide_log("bakar", why)
+        _merak_karari(ctx, now)
+        return True, f"bakar: {why}"
+    return False, f"bakmaz: {why}"
+
+
+def _merak_karari(ctx: Context, now: float) -> str:
+    """Curiosity fired a look: a decision moment for the arbiter (`merak` event; only `izle` listens), weighed NOW,
+    before the look spends the urge (`note_looked`), so `izle` sees the curiosity that drew her in. The event does
+    not spend any urge (the look is the only spender). Skipped when there is no `izle` choice in this activity, so
+    the decision ring is not filled with empty `hic` rows. Returns the chosen option's name ("" = none)."""
+    try:
+        from perception import watch_activity
+
+        if not watch_activity.davetli(ctx.activity):
+            return ""
+    except ImportError:
+        _swallowed()
+        return ""
+
+    def _tart() -> str:
+        arbiter = _hakem_hazir()
+        sec = arbiter.karar((), ("merak",), "merak", ctx, now)
+        if sec is None:
+            return ""
+        son, out = arbiter.yurut_secim(sec)
+        return son.secenek.ad if out.durum in ("yapildi", "basladi") and son.secenek.tur != "hic" else ""
+
+    ok, out = _hakem("merak kararı", _tart)
+    return out if ok and isinstance(out, str) else ""
+
+
+_LOOK_OUTCOMES = {"looked": "spoke", "failed": "silent", "skipped": "blocked"}
+
+
+def note_looked(outcome: str) -> None:
+    """Bakışın sonucu merakı harcar: `looked` (VLM'e bakıldı) tamamen, `failed` (çağrı başarısız/boş) kısmen,
+    `skipped` (bakılamadı: kare yok, bayat, sigorta) hiç. Bilinmeyen sonuç ValueError."""
+    if outcome not in _LOOK_OUTCOMES:
+        raise ValueError(f"bilinmeyen bakış sonucu: {outcome}")
+    from core.mind import urges
+
+    urges.discharge("merak", _LOOK_OUTCOMES[outcome])
 
 
 def claim_floor(intent: str) -> str:
@@ -1378,6 +1565,16 @@ def _autonomy_step() -> None:
         _swallowed()
 
 
+def _watch_step(ctx: Context) -> None:
+    """C4 `izle`: watching ends when its context is gone or no look came within the urge's lifetime."""
+    try:
+        from perception import watch_activity
+
+        watch_activity.tick(ctx, time.time())
+    except (ImportError, KeyError, OSError, ValueError, TypeError, RuntimeError, AttributeError):
+        _swallowed()
+
+
 def _feed_motion(now: float) -> None:
     """Hareket (beden) dürtüsünün beslemesi (CT1 B9; eski hareket adımının besleme kısmı, aynen): sıkılma ve boş
     monitör besler. Yuvarlama `_ripen`'de, karar hakemde."""
@@ -1488,6 +1685,7 @@ def tick() -> str:
         _S.thought_now = False
     _note_eray_state(ctx)
     _autonomy_step()
+    _watch_step(ctx)
     trig = _triggers(ctx)
     for tur, _metin in trig:
         _hakem("olay", lambda t=tur: _hakem_hazir().olay_bildir(t))

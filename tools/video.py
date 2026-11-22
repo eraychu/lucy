@@ -29,24 +29,53 @@ _vision = {
 }
 
 
-def _vision_worker(stop):
-    """Uyarlanabilir sahne takibi: 0,35 sn'de bir ucuz fark kontrolü, gerekirse VLM.
+def _frame_decision(diff: float, spike: bool, activity: str, now: float, dt: float, ctx=None) -> bool:
+    """Omni-off fallback (C4 T4, ADR-051): does Lucy look at this frame? The changed scene / audio burst feeds her
+    curiosity (`attention.feed_curiosity`, shared habituation) and only `initiative.allows_look` rolls it (privacy:
+    meeting / away / Omni pause / `screen.vision_on_change` off -> never). No threshold, timer or quota."""
+    from core.mind import initiative
+    from perception import attention, interest
 
-    - Sahne eşiğin üstünde değiştiyse HEMEN analiz (tipik ~1,3 sn).
-    - Değişmese bile `frame_interval_sec` kadar sonra tazele (bilgi bayatlamasın).
+    stim = max(interest.scene_part(diff), 1.0 if spike else 0.0)
+    attention.feed_curiosity(stim, activity, dt, "yedek izleme: sahne" if not spike else "yedek izleme: ses")
+    ok, _why = initiative.allows_look(ctx, now)
+    return bool(ok)
+
+
+def _note_fallback_look(outcome: str, page_version) -> None:
+    """After a fallback look: shared habituation (attention is its only writer), curiosity spent, watch evidence."""
+    try:
+        from core.mind import initiative
+        from perception import attention
+
+        if outcome == "looked":
+            attention.note_look(None, page_version)
+        initiative.note_looked(outcome)
+    except (ImportError, ValueError, KeyError, TypeError, OSError):
+        _swallowed()
+    try:
+        from perception import watch_activity
+
+        watch_activity.note_look(outcome)
+    except (ImportError, ValueError, TypeError, OSError):
+        _swallowed()
+
+
+def _vision_worker(stop):
+    """Omni kapalıyken yedek sahne takibi: 0,25 sn'de bir ucuz kare farkı; bakış MERAKTAN (`_frame_decision`).
+
+    - Değişen sahne / ses patlaması merakı besler; bakışı yalnız `initiative.allows_look` yuvarlar (ADR-044: eşik,
+      zamanlayıcı, kota yok). Aynı sayfaya alışma `perception.attention` ile ortaktır.
     - Analiz sürerken yeni kare biriktirilmez (tek işçi, son kare önceliği).
     """
     from core import preferences
 
-    poll = max(0.2, float(preferences.get("watch.poll_sec", 0.25) or 0.25))
-    max_gap = max(0.8, float(preferences.get("watch.frame_interval_sec", 1.0) or 1.0))
+    poll = max(0.2, float(preferences.get("watch.poll_sec", 0.25) or 0.25))   # engineering: cheap frame-diff poll
     width = int(preferences.get("watch.frame_width", 512) or 512)
-    trigger = float(preferences.get("watch.diff_trigger", 0.022) or 0.022)
-    limit = int(preferences.get("watch.max_frames_per_hour", 1200) or 1200)
     spike_on = bool(preferences.get("watch.audio_spike", True))
-    last_at = 0.0
     prev_thumb = None
     prev_level = 0.0
+    last_t = 0.0
     while not stop.is_set():
         if stop.wait(poll):
             break
@@ -71,7 +100,7 @@ def _vision_worker(stop):
                 prev_thumb = None  # ses yok: döndüğünde "tam değişim" sayılsın
                 prev_level = level
                 continue
-            # Ses patlaması (kahkaha/bağırma/müzik girişi): görüntü sabit olsa da tepki ver.
+            # Ses patlaması (kahkaha/bağırma/müzik girişi): görüntü sabit olsa da merakı uyandırır.
             spike = bool(spike_on and level > 0.02 and level > max(0.008, prev_level * 2.2))
             prev_level = level
             img = _grab_screen(width)
@@ -80,44 +109,54 @@ def _vision_worker(stop):
             if prev_thumb is not None:
                 from core.screen_watcher import compute_frame_diff
                 diff = compute_frame_diff(prev_thumb, thumb)
-            now = time.monotonic()
-            if not spike and diff < trigger and (now - last_at) < max_gap:
-                continue  # sahne aynı ve tazeleme zamanı gelmedi
-            hour = int(time.time() // 3600)
-            if _vision.get("hour") != hour:
-                _vision.update(hour=hour, count=0)
-            if int(_vision.get("count", 0)) >= limit:
-                continue  # saatlik kota
-            from tools import vision as _vis
-            from perception import screen_state
-            # Kare ana monitörden: damga ana monitör / odak kimliğine göre (tur 2 N3; screen_state.frame_stamp).
-            page_version = screen_state.frame_stamp()[0]
-            text = _vis.analyze_frame_fast(_encode_jpeg(img))
-            last_at = time.monotonic()
-            if not text:
-                _vision["error"] = "hızlı analiz boş döndü"
-                prev_thumb = thumb
+            prev_thumb = thumb   # diff is frame-to-frame; an unlooked change is not re-counted on the next poll
+            now = time.time()
+            dt = min(max(0.0, now - last_t), 5.0) if last_t else poll   # engineering: a long gap does not inflate feed
+            last_t = now
+            from core.mind import initiative
+            ctx = initiative.sense()
+            if not _frame_decision(diff, spike, ctx.activity, now, dt, ctx):
                 continue
-            old_desc = _vision.get("desc") or ""
-            _vision.update(desc=text[:600], at=time.monotonic(), sent=int(_vision.get("sent", 0)) + 1,
-                           count=int(_vision.get("count", 0)) + 1, prev=thumb, error="")
-            prev_thumb = thumb
-            try:
-                from core import metrics
-                metrics.count("vision_cagri", 1)
-            except Exception:
-                _swallowed()
-            try:
-                from core import bus, modules
-                modules.load_builtin()
-                heard = " ".join(_recent_transcript(40)[-3:])
-                bus.publish(bus.SCENE_OBSERVED, scene=text, prev=old_desc, diff=diff,
-                            media=_media_line(), heard=heard, spike=spike,
-                            self_window=_own_window_active(), screen_version=page_version)
-            except Exception:
-                _swallowed()
+            _fallback_look(img, thumb, diff, spike)
         except Exception as exc:
             _vision["error"] = f"{type(exc).__name__}: {exc}"[:120]
+
+
+def _fallback_look(img, thumb, diff: float, spike: bool) -> str:
+    """One VLM look at the grabbed frame; outcome spends curiosity (`_note_fallback_look`). Returns the outcome."""
+    from tools import vision as _vis
+    from perception import screen_state
+    # Kare ana monitörden: damga ana monitör / odak kimliğine göre (tur 2 N3; screen_state.frame_stamp).
+    page_version = screen_state.frame_stamp()[0]
+    try:
+        text = _vis.analyze_frame_fast(_encode_jpeg(img))
+    except Exception as exc:  # noqa: BLE001 — incl. llm_gateway.RunawayLoop: the look failed, nothing leaks
+        _vision["error"] = f"{type(exc).__name__}: {exc}"[:120]
+        _note_fallback_look("failed", page_version)
+        return "failed"
+    if not text:
+        _vision["error"] = "hızlı analiz boş döndü"
+        _note_fallback_look("failed", page_version)
+        return "failed"
+    old_desc = _vision.get("desc") or ""
+    _vision.update(desc=text[:600], at=time.monotonic(), sent=int(_vision.get("sent", 0)) + 1,
+                   count=int(_vision.get("count", 0)) + 1, prev=thumb, error="")
+    _note_fallback_look("looked", page_version)
+    try:
+        from core import metrics
+        metrics.count("vision_cagri", 1)
+    except Exception:
+        _swallowed()
+    try:
+        from core import bus, modules
+        modules.load_builtin()
+        heard = " ".join(_recent_transcript(40)[-3:])
+        bus.publish(bus.SCENE_OBSERVED, scene=text, prev=old_desc, diff=diff,
+                    media=_media_line(), heard=heard, spike=spike,
+                    self_window=_own_window_active(), screen_version=page_version)
+    except Exception:
+        _swallowed()
+    return "looked"
 
 
 def _scene_line() -> str:

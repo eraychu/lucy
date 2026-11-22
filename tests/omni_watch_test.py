@@ -149,12 +149,15 @@ def test_disabled_default_and_fallback() -> None:
 
 
 def test_gated_llm_flow() -> None:
+    """C4: Lucy merakından bakar; bakış söz kapısına (`allows_speech`) bağlı değildir ve sıradan sonuç da bilinir."""
     from perception import attention as A
     from perception import interest as I
+    from perception import screen_state as S
     from perception.frame_ring import RING as FRAMES
     from perception.frame_ring import Frame
 
     FRAMES.clear()
+    S.reset_for_tests()
     now = time.time()
     for i in range(20):
         FRAMES.add(Frame(ts=now - 19 + i, jpeg=_jpeg((0, i * 10, 0)), thumb=b"", dhash=i, title="YouTube", diff=0.2))
@@ -165,27 +168,22 @@ def test_gated_llm_flow() -> None:
         calls.append(max_tokens)
         return '{"ne": "Videoda kedi masadan düştü", "ilginc": 3}'
 
-    with patch("core.mind.initiative.allows_speech", lambda intent, ctx=None: (False, "susar: izliyor + rica")), \
-         patch("tools.vision.analyze_frame_fast", fake_vlm):
-        A._consider(now, res, "YouTube")
-    check("inisiyatif izin vermezse LLM ÇAĞRILMAZ", calls == [] and "inisiyatif" in A.status()["skipped"])
-
     from core import bus
     off = bus.subscribe(bus.SCENE_OBSERVED, lambda **p: scenes.append(p), module="test_omni")
-    with patch("core.mind.initiative.allows_speech", lambda intent, ctx=None: (True, "")), \
-         patch("tools.vision.analyze_frame_fast", fake_vlm), \
-         patch.object(A, "_transcribe_recent", lambda s: "hahaha"):
+    A._state["last_scene"] = ""
+    with patch("core.mind.initiative.allows_speech", lambda intent, ctx=None: (False, "susar: izliyor + rica")),          patch("tools.vision.analyze_frame_fast", fake_vlm),          patch.object(A, "_transcribe_recent", lambda s: "hahaha"):
         A._consider(now, res, "YouTube")
-    check("ilginç anda TEK kolaj VLM çağrısı", calls == [90], str(calls))
+    check("söz kapısı kapalı olsa da TEK kolaj VLM çağrısı (bakış söz değil)", calls == [90], str(calls))
     check("sonuç SCENE_OBSERVED ile watch_react'e gider", scenes and scenes[-1]["scene"].startswith("Videoda kedi")
-          and scenes[-1]["heard"] == "hahaha" and scenes[-1]["interest"] == 0.9, str(scenes[-1:]))
+          and scenes[-1]["heard"] == "hahaha" and abs(scenes[-1]["interest"] - 1.0) < 1e-9, str(scenes[-1:]))
 
     calls.clear()
-    with patch("core.mind.initiative.allows_speech", lambda intent, ctx=None: (True, "")), \
-         patch("tools.vision.analyze_frame_fast", lambda *a, **k: calls.append(1) or '{"ne": "Kod yazıyor", "ilginc": 0}'):
+    A._state["last_scene"] = ""
+    with patch("tools.vision.analyze_frame_fast", lambda *a, **k: calls.append(1) or '{"ne": "Kod yazıyor", "ilginc": 0}'):
         n = len(scenes)
         A._consider(now, res, "VS Code")
-    check("VLM 'sıradan' derse konuşma yolu açılmaz", len(scenes) == n and "sıradan" in A.status()["skipped"])
+    check("VLM 'sıradan' derse bakıldı ama konuşma yolu açılmaz", calls == [1] and len(scenes) == n
+          and "sıradan" in A.status()["skipped"])
     off()
     FRAMES.clear()
     src = (ROOT / "tools/video.py").read_text(encoding="utf-8")

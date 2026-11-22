@@ -229,6 +229,37 @@ def rival(data: dict, name: str, strength: float, bond: str, now: float | None =
     return record(data, "rival", cause, effect, 0.3 + 0.4 * s, t)
 
 
+# ------------------------------------------------------------------ izlenen sahne (C4, ADR-051)
+# A scene's feeling is about the watched content, never about Eray: no grievance, no reproach wording.
+_SAHNE_ETKI = {"heyecan": "heyecan", "sinir": "sinir (izlediğin içeriğe; Eray'a değil)", "saskinlik": "şaşkınlık",
+               "uzuntu": "üzüntü", "keyif": "keyif"}
+
+
+def scene(data: dict, his: str, siddet: float, ozet: str = "", now: float | None = None) -> dict:
+    """Lucy izlerken bir sahneye gerçek bir his duydu (`[his: …]`; sayısal etki `mood.apply_scene`'de) → neden kaydı.
+    Kırgınlık defterine ASLA yazılmaz. `ozet`: yalnız medya başlığı (ekrandaki yazı/sahne betimi buraya girmez).
+    Aynı his ve konunun en son kaydı hâlâ en yeni kayıtsa o kayıt tazelenir (art arda tepkiler neden listesini
+    doldurmaz; biçim işi, sayaç değil)."""
+    t = _now(now)
+    raw = " ".join(str(ozet or "").split())
+    quote = raw[:60] + ("…" if len(raw) > 60 else "")
+    cause = "izlediğin sahne" + (f" («{quote}»)" if quote else "")
+    effect = _SAHNE_ETKI.get(his, str(his or "his")[:20])
+    s = max(0.0, min(1.0, float(siddet)))
+    # mühendislik (kayıt ağırlığı): neden listesindeki önem sırası; duygu ekseni değildir, davranış sayısı taşımaz.
+    w = 0.2 + 0.4 * s
+    ring = data.get("appraisals") if isinstance(data.get("appraisals"), list) else []
+    last = ring[-1] if ring else None
+    if (isinstance(last, dict) and last.get("kind") == "sahne" and last.get("cause") == cause[:120]
+            and last.get("effect") == effect):
+        last.update(t=round(t, 1), w=round(max(float(last.get("w") or 0.0), w), 2))
+        with _PENDING_LOCK:
+            _PENDING.append(last)
+            del _PENDING[:-20]
+        return last
+    return record(data, "sahne", cause, effect, w, t)
+
+
 # ------------------------------------------------------------------ dokunma (doğrulanmış, ADR-033)
 def touch(data: dict, kind: str, region: str, intensity: float, now: float | None = None) -> dict:
     """Neden kaydı + gerekiyorsa kırgınlık. Döndürür: ek eksen değişimleri (mood uygular)."""

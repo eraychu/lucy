@@ -9,7 +9,7 @@ katmanıdır:
 
 Yazma kapıları (hepsi mood çekirdeğine iner): `appraise(AffectEvent)`, `mood.on_user_message`,
 `mood.apply_touch`, `mood.apply_absence`, `mood.apply_ignored`, `mood.apply_rival` (C3 kıskançlık), `mood.note_refusal`
-(C3 öfkeyle ret), `mood.note_ukde` (C3 ukde → burukluk). Her değişim `AFFECT_CHANGED` (v1) olarak yayınlanır; avatar,
+(C3 öfkeyle ret), `mood.note_ukde` (C3 ukde → burukluk), `mood.apply_scene` (C4 izlenen sahnenin hissi). Her değişim `AFFECT_CHANGED` (v1) olarak yayınlanır; avatar,
 ses tonu, inisiyatif ve ileride Body Director ("tepki projesi") ile Agenda bunu dinler.
 Bayrak: `affect.v2` (kapalıyken prompt eski `mood.prompt_line` yolunu kullanır).
 """
@@ -22,7 +22,7 @@ CONTRACT_VERSION = 1
 
 @dataclass(frozen=True)
 class AffectEvent:
-    kind: str                 # touch | utterance | absence | ignored | rival | ukde
+    kind: str                 # touch | utterance | absence | ignored | rival | ukde | sahne
     sub: str = ""             # touch: headpat/poke/shake ; utterance: (boş) ; ignored: kaynak (seslenme) ;
     #                           rival: kaynak (baskasini_tercih; boş = eski "ekranda rakip" metni)
     region: str = ""
@@ -67,6 +67,10 @@ def appraise(event: AffectEvent) -> dict:
         # C3: bir istek içinde kaldı (core/mind/will._to_grudge; will kendi kilidi DIŞINDA yayınlar) → burukluk.
         # text = içinde kalan istek, intensity = ukdenin gücü.
         return mood.note_ukde(event.text, event.intensity)
+    if event.kind == "sahne":
+        # C4 (ADR-051): izlerken bir sahneye duyulan gerçek his (core/watch_react `[his: …]`). sub = his adı,
+        # intensity = şiddet, text = yalnız medya başlığı (sahne betimi değil). Kırgınlık açmaz.
+        return mood.apply_scene(event.sub, event.intensity, event.text)
     raise ValueError(f"bilinmeyen duygu olayı: {event.kind}")
 
 

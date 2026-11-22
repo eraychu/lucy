@@ -38,7 +38,6 @@ import atexit
 import copy
 import json
 import math
-import os
 import re
 import threading
 import time
@@ -179,9 +178,15 @@ def _load() -> dict:
 
 
 FLUSH_DELAY_SEC = 1.0  # disk yazımı bu kadar sonra, tek seferde (tur başına 2-3 senkron yazım vardı)
-_PENDING: tuple | None = None  # (yol, veri kopyası) — yazılmayı bekleyen son durum
+# (sürüm, yol, veri kopyası) — yazılmayı bekleyen son durum. Sürüm her `_save`'de artar (mühendislik: yazım sırası,
+# davranış sayacı değil); bir flush kilidi bıraktıktan sonra yazarken daha yeni bir flush araya girerse eski veri yenisinin
+# üstüne YAZILMAZ (`_WRITTEN`, yazım kilidi altında denetlenir).
+_PENDING: tuple | None = None
 _FLUSH_TIMER: threading.Timer | None = None
 _WRITE_LOCK = threading.Lock()
+_FILE_LOCK = threading.Lock()   # disk yazımı tek sırada (sıcak yol `_WRITE_LOCK`'u beklemez)
+_SEQ = 0
+_WRITTEN: dict[str, int] = {}   # yol → diske inen son sürüm
 
 
 def _save(data: dict) -> bool:
@@ -189,12 +194,13 @@ def _save(data: dict) -> bool:
 
     Her kayıttan önce küslüğe giriş / çıkış görülür (`_kus_watch`; C3 §5): küslük okunduğu an hesaplandığı için geçiş
     hangi yazma kapısında görülürse orada tek bir durum kaydı olur (mood kilidi altında; yayın kilit dışında)."""
-    global _STATE, _STATE_PATH, _PENDING, _FLUSH_TIMER
+    global _STATE, _STATE_PATH, _PENDING, _FLUSH_TIMER, _SEQ
     _kus_watch(data)
     path = str(MOOD_PATH)
     with _WRITE_LOCK:
         _STATE, _STATE_PATH = data, path
-        _PENDING = (path, copy.deepcopy(data))
+        _SEQ += 1
+        _PENDING = (_SEQ, path, copy.deepcopy(data))
         if _FLUSH_TIMER is None:
             _FLUSH_TIMER = threading.Timer(FLUSH_DELAY_SEC, flush)
             _FLUSH_TIMER.daemon = True
@@ -203,26 +209,43 @@ def _save(data: dict) -> bool:
 
 
 def flush() -> bool:
-    """Bekleyen durumu atomik yaz (zamanlayıcı, kapanış ve testler çağırır)."""
+    """Bekleyen durumu atomik yaz (zamanlayıcı, kapanış ve testler çağırır). Eşzamanlı iki flush'ta (zamanlayıcı +
+    kapanış) yalnız daha yeni sürüm diske iner; yazım başarısızsa ve arada yenisi gelmediyse durum yeniden bekler."""
     global _PENDING, _FLUSH_TIMER
     with _WRITE_LOCK:
         pending, _PENDING = _PENDING, None
         _FLUSH_TIMER = None
+    return _flush_pending(pending)
+
+
+def _flush_pending(pending: tuple | None) -> bool:
+    """`flush`'ın kilit dışı yarısı: alınmış bekleyen durumu yaz (yalnız diske inen son sürümden yeniyse)."""
+    global _PENDING
     if pending is None:
         return True
-    return _write_file(Path(pending[0]), pending[1])
+    seq, path, data = pending
+    with _FILE_LOCK:
+        if seq <= _WRITTEN.get(path, 0):
+            return True   # daha yeni bir sürüm zaten yazıldı: bayat veri onun üstüne inmez
+        ok = _write_file(Path(path), data)
+        if ok:
+            _WRITTEN[path] = seq
+    if not ok:
+        with _WRITE_LOCK:
+            if _PENDING is None:
+                _PENDING = pending   # sonraki kayıt / flush yeniden dener (yenisi geldiyse o yazılır)
+    return ok
 
 
 def _write_file(path: Path, data: dict) -> bool:
+    from core import state_schema
+    from core.data_paths import atomic_write_json
+
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
-        from core import state_schema
-        tmp.write_text(json.dumps(state_schema.stamp("mood", dict(data)), ensure_ascii=False, indent=1),
-                       encoding="utf-8")
-        os.replace(tmp, path)
+        atomic_write_json(path, state_schema.stamp("mood", dict(data)), indent=1)
         return True
-    except Exception:
+    except (OSError, TypeError, ValueError) as exc:
+        log.warning(f"ruh hali yazılamadı ({path.name}): {type(exc).__name__}: {exc}")
         return False
 
 
@@ -327,7 +350,7 @@ def _fatigue_factor(seconds: float) -> float:
     try:
         from core.mind import urges
 
-        tau = float(urges.params()["duygu"]["konusma_yorgunlugu_tau_sn"])
+        tau = float(urges.param("duygu", "konusma_yorgunlugu_tau_sn"))
         return math.exp(-dt / max(1.0, tau))
     except (ImportError, KeyError, TypeError, ValueError):
         _swallowed()
@@ -372,7 +395,7 @@ def _kus_p() -> dict | None:
     try:
         from core.mind import urges
 
-        return urges.params()["kuslik"]
+        return urges.param("kuslik")
     except (ImportError, KeyError, TypeError):
         _swallowed()
         return None
@@ -1620,6 +1643,67 @@ def apply_rival(strength: float, name: str = "", kaynak: str = "") -> dict:
             _kus_from_grievances(data, before, now)
         _grievance_floor(data, now)
         _kus_pace(data, now, rica)
+        _save(data)
+        out = dict(data)
+    _publish_affect()
+    return out
+
+
+# Axes a watched scene may move. Never `hurt`: a feeling about content is not a grievance against Eray (ADR-051).
+_SAHNE_EKSENLERI = ("anger", "flustered", "playful", "energy")
+
+
+def _sahne_etki(his: str) -> dict:
+    """`ic_dunya.duygu.sahne.<his>` (günlük kaymalı; `urges.params()`): birim şiddet başına eksen etkisi. Tanımsız his /
+    okunamayan parametre → {} (etki yok, motor çökmez)."""
+    try:
+        from core.mind import urges
+
+        row = urges.params()["duygu"]["sahne"].get(str(his or ""))
+    except (ImportError, KeyError, TypeError, ValueError, AttributeError):
+        _swallowed()
+        return {}
+    if not isinstance(row, dict):
+        return {}
+    out = {}
+    for key in _SAHNE_EKSENLERI:
+        try:
+            v = float(row.get(key) or 0.0)
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(v) and v:
+            out[key] = v
+    return out
+
+
+def apply_scene(his: str, siddet: float, ozet: str = "") -> dict:
+    """Sahne hissi (C4, ADR-051; `affect.appraise(AffectEvent("sahne"))`, kaynağı `core/watch_react` `[his: …]`): Lucy
+    izlerken bir sahneye gerçekten bir şey hissetti. Önce zaman sönmesi, sonra her eksen kendi etkisi × şiddetle
+    doyarak kayar (artış kalan boşlukla, azalış mevcut düzeyle orantılı: art arda heyecan birikir ama 1'e yapışmaz,
+    sonra eksenin kendi yarılanmasıyla söner), neden kaydı ("izlediğin sahne …"). Kırgınlık açılmaz, `hurt` hiç
+    değişmez, Eray'a sitem nedeni yazılmaz: içeriğe duyulan his Eray'la yaşanan bir olay değildir (`_decay(eray=False)`,
+    rica okunmaz). `ozet`: yalnız medya başlığı. AFFECT_CHANGED (kind="sahne") kilit bırakıldıktan sonra yayınlanır."""
+    try:
+        s = float(siddet)
+    except (TypeError, ValueError):
+        s = 0.0
+    s = _clamp(s) if math.isfinite(s) else 0.0
+    etki = _sahne_etki(his) if s > 0.0 else {}
+    from soul.affect import appraisal
+
+    with _LOCK:
+        data = _load()
+        _decay(data, eray=False)
+        now = time.time()
+        if etki:
+            ax = _axes(data)
+            for key, per in etki.items():
+                cur = _clamp(float(ax[key]))
+                d = per * s
+                ax[key] = _clamp(cur + d * (1.0 - cur) if d > 0 else cur + d * cur)
+            appraisal.scene(data, str(his), s, ozet, now)
+            _push(data, "sahne")
+        _grievance_floor(data, now)
         _save(data)
         out = dict(data)
     _publish_affect()

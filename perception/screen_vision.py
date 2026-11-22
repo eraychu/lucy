@@ -4,8 +4,9 @@ Kanıt (2026-11-19 17:33): video açıldıktan sonra Lucy'nin elinde taze kare y
 kapalı; kolaj yalnız ilginçlik ≥0.6'da), görme de ana monitörden 512 px / 32 token'dı → sahneyi bilmiyordu.
 
 - Medya sayfası değişince (`page_version`) sayfa yerleştikten ~1,2 sn sonra BİR kez bakılır.
-- Oynarken sahne değiştiyse (kare dHash farkı) en geç `screen.vision_refresh_sec` (12 sn) sonra tazelenir; başarısız
-  bakış da o kadar sonra yeniden denenir.
+- Tazeleme zamanlayıcısı yok (C4, ADR-051): oynarken sahneyi yeniden görmek MERAKtır (`attention` →
+  `initiative.allows_look` → `look("merak")`); başarısız sayfa bakışı yeniden denenmez, yalnız merakı besler
+  (`bilinmeyen_sayfa`).
 - Bakılan şey ana monitör değil, medya penceresinin KENDİSİ (hangi monitörde olursa; ≤1280 px), Lucy'nin
   pencereleri maskelenir; pencere bulunamazsa bakılmaz. Hızlı görme ≤160 token: sahne + okunabilen yazılar.
 - Sonuç `perception/screen_state.set_visual` ile yazılır; bakış sırasında sayfa değiştiyse yazılmaz.
@@ -22,14 +23,14 @@ import time
 from core.jarvis_log import swallowed as _swallowed
 
 SETTLE_SEC = 1.2
-CHANGE_BITS = 10
 MEDIA_PAGES = ("youtube", "youtube_ana", "medya")
 LOOK_PROMPT = ("Bu, kullanıcının ekranındaki bir pencere. Şu an ne gösteriyor? 1-2 kısa cümle: sayfa/sahne ne, "
                "kimler ve neler var, ne oluyor. Okunabilen önemli yazıları (başlık, altyazı, skor, menü) aynen aktar. "
                "Emin olmadığın şeyi uydurma.")
 
 _STATE: dict = {"pv": -1, "at": 0.0, "hash": None, "looks": 0, "last": "", "error": "", "thread": None,
-                "stop": None, "failed": False}
+                "stop": None, "failed": False, "called": False}
+_LOOK_LOCK = threading.Lock()   # tek bakış: eşzamanlı ikinci bakış beklemez, yapılmaz
 
 
 def _cfg(key: str, default):
@@ -50,24 +51,14 @@ def _log(level: str, msg: str) -> None:
         _swallowed()
 
 
-def due(now: float, snap, st: dict, latest_hash: int | None) -> str:
-    """Bakmak gerekiyor mu? Neden ya da "" (saf fonksiyon)."""
-    if not snap.ts or snap.page not in MEDIA_PAGES:
+def due(now: float, snap, st: dict, latest_hash: int | None = None) -> str:
+    """Zamanlayıcısız bakış nedeni: yalnız medya sayfası değişince ("sayfa değişti", yerleştikten sonra) ya da ""
+    (saf fonksiyon). Oynarken tazeleme ve hata sonrası yeniden deneme merakın işidir (`attention`)."""
+    if not snap.ts or snap.page not in MEDIA_PAGES or snap.page_version == st.get("pv"):
         return ""
-    if snap.page_version != st.get("pv"):
-        # Yerleşme sayfa değişiminden sayılır (hata avı C1: odak/başlık kıpırtısı yerleşmeyi sonsuza ertelemesin).
-        settled = float(getattr(snap, "page_changed_at", 0.0) or snap.changed_at or 0.0)
-        return "sayfa değişti" if now - settled >= SETTLE_SEC else ""
-    refresh = float(_cfg("screen.vision_refresh_sec", 12.0) or 12.0)
-    if st.get("failed") and now - float(st.get("at") or 0.0) >= refresh:
-        return "yeniden deneme"   # hata avı C8: başarısız bakış (oynamayan sayfada da) sonra yeniden denenir
-    if snap.medya.durum == "oynuyor" and now - float(st.get("at") or 0.0) >= refresh:
-        if latest_hash is None or st.get("hash") is None:
-            return "tazeleme"
-        from perception.frame_ring import hamming
-
-        return "tazeleme" if hamming(int(latest_hash), int(st["hash"])) >= CHANGE_BITS else ""
-    return ""
+    # Yerleşme sayfa değişiminden sayılır (hata avı C1: odak/başlık kıpırtısı yerleşmeyi sonsuza ertelemesin).
+    settled = float(getattr(snap, "page_changed_at", 0.0) or snap.changed_at or 0.0)
+    return "sayfa değişti" if now - settled >= SETTLE_SEC else ""
 
 
 def _norm_title(t: str) -> str:
@@ -108,19 +99,31 @@ def grab_window(title: str, max_width: int = 1280):
 
 
 def look(reason: str, now: float | None = None) -> bool:
-    """Bir bakış: medya penceresinin karesi → hızlı görme → Ekran Durumu. Yazıldıysa True."""
+    """Bir bakış: medya penceresinin karesi → hızlı görme → Ekran Durumu. Yazıldıysa True. Tek bakış kilidi: başka bir
+    bakış sürüyorsa beklemeden False döner (görme çağrılmaz; `status()["called"]` False)."""
+    if not _LOOK_LOCK.acquire(blocking=False):
+        _STATE["called"] = False
+        return False
+    try:
+        return _look(reason, now)
+    finally:
+        _LOOK_LOCK.release()
+
+
+def _look(reason: str, now: float | None) -> bool:
     from perception import screen_state
     from perception.frame_ring import RING as FRAMES
 
+    _STATE["called"] = False
     snap = screen_state.snapshot()
     pv = snap.page_version
     latest = FRAMES.latest()
-    # `failed` başarıyla yazılana dek True: bakış başarısızsa (yakalama/VLM hatası, boş yanıt) bu sayfa için
-    # tazeleme aralığı sonra yeniden denenir (hata avı C8; eskiden yalnız "oynuyor"da).
+    # `failed` başarıyla yazılana dek True (durum bilgisi; yeniden deneme zamanlayıcısı YOK, C4).
     _STATE.update(pv=pv, at=time.time() if now is None else now, hash=getattr(latest, "dhash", None), failed=True)
     img = grab_window(snap.media_window or snap.fg, int(_cfg("screen.vision_width", 1280) or 1280))
     if img is None:
         return False
+    _STATE["called"] = True
     try:
         import io
 
@@ -171,7 +174,13 @@ def tick(now: float | None = None) -> str:
     reason = due(now, screen_state.snapshot(), _STATE, getattr(latest, "dhash", None))
     if not reason or not _allowed():
         return ""
-    look(reason, now=now)
+    if not look(reason, now=now):
+        try:   # başarısız sayfa bakışı: yeniden denenmez; "bu sayfa neydi?" merakı beslenir
+            from core.mind import initiative
+
+            initiative.feed_event("merak", "bilinmeyen_sayfa", reason="sayfa bakışı başarısız")
+        except (ImportError, KeyError, ValueError, TypeError, OSError):
+            _swallowed()
     return reason
 
 
@@ -201,8 +210,8 @@ def stop() -> None:
 
 
 def status() -> dict:
-    return {k: _STATE[k] for k in ("looks", "last", "error")}
+    return {k: _STATE[k] for k in ("looks", "last", "error", "called")}
 
 
 def reset_for_tests() -> None:
-    _STATE.update(pv=-1, at=0.0, hash=None, looks=0, last="", error="", failed=False)
+    _STATE.update(pv=-1, at=0.0, hash=None, looks=0, last="", error="", failed=False, called=False)

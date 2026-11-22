@@ -39,9 +39,12 @@ def _fresh():
 
 def birikme_sonme():
     U = _fresh()
-    check(U.CHANNELS == ("yorum", "seslenme", "ic_ses", "anlatim", "kiskanclik", "oneri", "hareket"), "kanallar")
+    check(U.CHANNELS == ("yorum", "seslenme", "ic_ses", "anlatim", "kiskanclik", "oneri", "hareket", "merak"),
+          "channels: merak appended last (C4)")
+    check(U.CHANNELS[:7] == ("yorum", "seslenme", "ic_ses", "anlatim", "kiskanclik", "oneri", "hareket"),
+          "earlier channels keep their order")
     check(U.SOZ_KANALLARI == ("yorum", "seslenme", "ic_ses", "anlatim", "kiskanclik", "oneri"),
-          "söz kanalları (zemine tabi); hareket sessiz beden kanalı (CT1 B9)")
+          "söz kanalları (zemine tabi); hareket and merak are silent channels (CT1 B9, C4)")
     check(U.level("yorum", now=T0) == 0.0, "başlangıçta dürtü yok")
     U.feed("yorum", 1.0, "güçlü an", now=T0)
     l0 = U.level("yorum", now=T0)
@@ -295,7 +298,69 @@ def kayma_dizisi_korunur():
         check("yasam" in p and "amac_tau_sn" in p["irade"], "new keys present")
         p.pop("yasam")
         p["irade"].pop("amac_tau_sn")
+        # C4: the merak stream (separate drift, pre-flight B1) is merged in params(); _compute stays untouched.
+        mk = U._merak(raw, seed)
+        check(p["kanallar"].pop("merak") == mk["kanallar"]["merak"], f"params() merak channel from _merak ({seed})")
+        check(p.pop("merak") == mk["merak"], f"params()['merak'] from _merak ({seed})")
+        check(p["duygu"].pop("sahne") == mk["duygu"]["sahne"], f"params() duygu.sahne from _merak ({seed})")
+        for key in mk["besleme"]:
+            check(p["besleme"].pop(key) == mk["besleme"][key], f"params() besleme.{key} from _merak ({seed})")
         check(p == U._compute(raw, seed), f"params() old keys == _compute(raw) ({seed})")
+
+
+def merak_kanali():
+    """C4 T1: merak is a silent channel; its parameters come from a separate drift stream."""
+    U = _fresh()
+    check("merak" in U.SESSIZ_KANALLAR and "merak" not in U.SOZ_KANALLARI, "merak is silent")
+    U.set_seed_for_tests("a")
+    pa = U.params()
+    k = pa["kanallar"]["merak"]
+    check(all(key in k for key in ("tau_sn", "k", "kismi_tuketim", "zemin_esigi")), "merak channel row complete")
+    for key in ("sohbet_dikkati", "sikilma_merak", "alisma_artis", "alisma_tau_sn", "izleme_dikkati",
+                "ilgi_varsayilan", "tepki_us"):
+        check(isinstance(pa["merak"].get(key), float) and pa["merak"][key] > 0.0, f"merak.{key} present")
+    check("ilgi" not in pa["merak"], "no fixed ilgi table (liking comes from Y1 life.sevgi)")
+    check(pa["besleme"]["merak_akis"] > 0 and pa["besleme"]["bilinmeyen_sayfa"] > 0, "merak feed amounts present")
+    for key in ("heyecan", "sinir", "saskinlik", "uzuntu", "keyif"):
+        check(isinstance(pa["duygu"]["sahne"].get(key), dict), f"duygu.sahne.{key} axis effects present")
+    check(pa["duygu"]["sahne"]["sinir"].get("kirginlik") is None, "sinir never touches the Eray grievance")
+    for key in ("sohbet_dikkati", "izleme_dikkati", "ilgi_varsayilan"):
+        check(0.0 <= pa["merak"][key] <= 1.0, f"merak.{key} within 0..1")
+    U.set_seed_for_tests("b")
+    check(U.params()["merak"]["alisma_tau_sn"] != pa["merak"]["alisma_tau_sn"], "alisma_tau_sn drifts between seeds")
+    # Silent: fires while the floor is held by Eray or Lucy; yorum does not.
+    U = _fresh()
+    U.feed("merak", 3.0, "test", now=T0)
+    U.feed("yorum", 3.0, "test", now=T0)
+    U.floor_set("eray", now=T0)
+    rng = random.Random(1)
+    n_merak = sum(U.should_fire("merak", 1.0, 5.0, rng=rng, now=T0) for _ in range(2000))
+    n_yorum = sum(U.should_fire("yorum", 1.0, 5.0, rng=rng, now=T0) for _ in range(2000))
+    check(n_merak > 0 and n_yorum == 0, f"merak fires under floor=eray ({n_merak}), yorum never ({n_yorum})")
+    U.floor_set("lucy", now=T0)
+    check(sum(U.should_fire("merak", 1.0, 5.0, rng=rng, now=T0) for _ in range(2000)) > 0, "merak fires under floor=lucy")
+    try:
+        U.try_claim("merak", now=T0)
+        check(False, "try_claim(merak) must raise")
+    except ValueError:
+        check(True, "merak takes no floor claim")
+    check(U.floor_state(now=T0)["holder"] == "lucy", "floor holder unchanged by the merak claim attempt")
+    check(not U.floor_blocks(2.0, channel="merak", now=T0), "floor never blocks merak")
+
+
+def merak_yedek():
+    """Unreadable/broken persona -> fallbacks, no crash."""
+    U = _fresh()
+    out = U._merak({}, "x")
+    check(out["kanallar"]["merak"]["tau_sn"] > 0 and out["merak"]["alisma_tau_sn"] > 0, "fallback merak values")
+    check(out["besleme"]["merak_akis"] > 0, "fallback besleme")
+    check(set(out["duygu"]["sahne"]) >= {"heyecan", "sinir", "saskinlik", "uzuntu", "keyif"}, "fallback sahne axes")
+    bozuk = U._merak({"gunluk_kayma": 0.15, "merak": {"sohbet_dikkati": "x", "izleme_dikkati": 9.0, "tepki_us": -1},
+                      "kanallar": {"merak": 3}, "duygu": {"sahne": {"sinir": 5}}}, "x")
+    check(isinstance(bozuk["merak"]["sohbet_dikkati"], float), "broken value -> fallback")
+    check(bozuk["merak"]["izleme_dikkati"] <= 1.0, "izleme_dikkati capped at 1")
+    check(bozuk["merak"]["tepki_us"] > 0, "negative tepki_us -> fallback")
+    check(isinstance(bozuk["duygu"]["sahne"]["sinir"], dict), "broken sahne axis -> fallback")
 
 
 def yasam_bolumu():
@@ -389,6 +454,8 @@ def main():
     parametreler()
     is_parcacigi()
     kayma_dizisi_korunur()
+    merak_kanali()
+    merak_yedek()
     yasam_bolumu()
     yasam_yedek()
     tatmin()

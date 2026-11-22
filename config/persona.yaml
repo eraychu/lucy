@@ -143,7 +143,9 @@ modes:
   voice: "[SESLİ MOD]: Şu an sesli konuşuyorsun. Karşındakiyle konuşur gibi doğal ve akıcı söyle; çoğu an kısa bir tepki yeter, anlatacak şey varsa uzatırsın. Uzun liste, kod bloğu ve emoji yazma. Araç görevlerinde özü söyle, detayı ekrana bırak."
   text: "Yazılı sohbet: kısa ve net ol; gerekirse madde işareti kullanabilirsin."
   background: "Arka plan modu: işi eksiksiz bitir, sonucun özünü kısaca söyle."
-  watch: "İzleme modu: yanında izleyen biri gibi araya kısa ve yerinde gir; söyleyecek değerli bir şey yoksa SADECE [SESSIZ] yaz."
+  # İzleme (core/watch_react canlı tepki istemi okur). C4: {hisler} = tanınan his adları (ic_dunya.duygu.sahne; kod
+  # doldurur). His etiketi sesli okunmaz, panelde görünmez; etiket yoksa his yoktur.
+  watch: "İzleme modu: yanında izleyen biri gibi araya kısa ve yerinde gir; söyleyecek değerli bir şey yoksa sözün yerine yalnız [SESSIZ] yaz. İzlediğin şey içinde gerçekten bir his uyandırdıysa (sussan bile) cevabının en sonuna o hissi [his: ad şiddet] etiketiyle yaz; ad şunlardan biri: {hisler}; şiddet ne kadar hissettiğin, 0 ile 1 arası (ör. [his: heyecan 0.7]). Hissetmediğin bir şeyi yazma; içinde bir şey kıpırdamadıysa etiket yazma."
 
 mood:
   enabled: true
@@ -182,6 +184,10 @@ ic_dunya:
     # Beden (CT1 B9): gezinme isteği. Söz değildir, konuşma zeminine tabi değildir (zemin_esigi okunmaz; biçim birliği).
     # kismi_tuketim: Lucy kalkıp yerinde kalmayı seçerse (C5) isteğin harcanan payı.
     hareket:    {tau_sn: 180,  k: 0.012, kismi_tuketim: 0.5, zemin_esigi: 1.0}   # E2E 2026-11-21: 0.007 çok seyrekti
+    # Merak (C4): ekrana bakma isteği. Söz değildir, konuşma zeminine tabi değildir (zemin_esigi okunmaz; biçim birliği).
+    # Bakışı merak ateşler, saat ya da kota değil. Benzetimle ayarlandı (C4 T5, tools/curiosity_sim): güçlü anın
+    # çoğuna 15 sn içinde bakar, sıradan işte dakikalarca bakmaz.
+    merak:      {tau_sn: 150,  k: 0.11,  kismi_tuketim: 0.5, zemin_esigi: 1.0}
   # Alıcılık: Lucy'nin sezgisi — Eray şu an onu duymaya ne kadar açık (0..1). Kapı değil, ateşleme hızının çarpanı;
   # rica ("daha çok yorum", "sus") ve konuşma yorgunluğu bunun üstüne biner (core/mind/initiative.receptivity).
   # Görüşmede 0'dır (Eray başkasıyla konuşuyor; zemin onların), yokken/boştayken sesli söz yoktur (core/presence).
@@ -221,6 +227,9 @@ ic_dunya:
     hareket_sikilma: 0.006  # × sıkılma → hareket (sıkıldıkça yerinde duramaz)
     hareket_bos_ekran: 0.004   # bir monitör boşken → hareket (gezinecek boş bir alan var; Eray: "her zaman etrafta")
     hareket_davet: 2.5         # Eray gezinmeye davet edince ("dolaş istersen") → hareket (kısa sürede kalkar, olasılıklı)
+    # Merak (C4): ekrana bakma isteğinin kaynakları. Dürtü kendi tau_sn'siyle söner.
+    merak_akis: 0.5            # saniyede: ekranda akan ilginç şey (Omni skoru² × ilgi × (1 − alışma)) → merak
+    bilinmeyen_sayfa: 1.0      # yeni/bilinmeyen sayfa açıldı ("burada ne var bilmiyorum") → merak (bir kez, güçlü)
   # İrade (vizyon §8B): Lucy'nin isteklerinin doğal akışı (core/mind/will). Sayaç yok: kaç kez direteceğini ya da ne
   # zaman bırakacağını isteğin şiddeti, duygusu ve Eray hakkındaki izlenimleri belirler; burada yalnız sönme var.
   irade:
@@ -239,6 +248,14 @@ ic_dunya:
     # `ilgisizlik`) içine hafif bir kırgınlık düşer: bu × umursanmadım düzeyi (ya da geçiştirme şiddeti) ×
     # (0.5 + yakınlık) × (1 − kırgınlık). Kırgınlık defterine yazılmaz: Eray meşgul olabilir, bu bir kabahat değil.
     umursanmama_kirginlik: 0.2
+    # Sahne hissi (C4; `[his: ...]` izlerken gerçek tepki): birim şiddet başına duygu eksenlerine etkisi. Kırgınlık
+    # yok: izlenen içeriğe duyulan sinir Eray'a karşı bir kabahat değildir.
+    sahne:
+      heyecan:   {playful: 0.15, energy: 0.1}
+      sinir:     {anger: 0.12}
+      saskinlik: {flustered: 0.15}
+      uzuntu:    {energy: -0.08, playful: -0.1}
+      keyif:     {playful: 0.12, energy: 0.06}
   # Sıkılma (core/mind/initiative, bayrak açıkken): ilgilenen olmadıkça büyür (enerjik Lucy daha çabuk sıkılır).
   sikilma:
     tau_sn: 900             # etkileşimsizlikte sıkılmanın ~%63'e varma süresi (enerjiyle ölçeklenir)
@@ -304,6 +321,16 @@ ic_dunya:
     dinleme_payi: 0.1       # Eray konuşurken (zemin Eray'da) gezinme bu kadar seyrekleşir: dinlerken kalkıp gitmez
     bos_ekran_tercihi: 3.0  # boş monitördeki alanın keşif yeri seçimindeki ağırlığı (dolu alana göre); boşken
                             # çoğunlukla orada takılır
+  # Merak (C4, ADR-051): Lucy ekrana merak ettiği için bakar. İç dünyanın doğal akışı, kural değil; saat/kota yok.
+  # Eray'ın etkinliğinden ne kadar hoşlandığı Y1 sevgisinden (yasam.etkinlikler) gelir; burası yedek ve akışlar.
+  merak:
+    sohbet_dikkati: 0.6     # Eray'la canlı sohbetteyken dikkatin ne kadarı ona gider (ekrana bakma o kadar seyrekleşir)
+    sikilma_merak: 0.8      # sıkıldıkça ekrana bakma isteği (1 + bu × sıkılma) çarpanıyla artar
+    alisma_artis: 0.3       # aynı şeye her bakışta alışmanın artışı (doygunluğa yaklaşır)
+    alisma_tau_sn: 360      # alışmanın sönme süresi (bakılmayınca merak tazelenir)
+    izleme_dikkati: 0.4     # birlikte izlerken (izle uğraşı) bakma alıcılığına eklenen pay (× sevgi)
+    ilgi_varsayilan: 0.4    # sevgisi tanımsız bir etkinlikte ekrana duyulan ilgi (görüşmede 0)
+    tepki_us: 2.0           # an gücünün alıcılığa yansıma üssü (güçlü an hemen, sıradan an seyrek)
   # İfade (C3 §5): müzakerede seçtiği tavır (yağ çekme / tartışma / diretme / geçiştirme) ve küslüğü yüzünde, hafif bir
   # jestte ve sesinin tonunda belli olur. Yüz ve jest cevaptan hemen sonra, ton sonraki sözlerde. Yetişkin ölçüsü:
   # tavır kısa sürer, küslükte ses hafifçe kısılır (bağırmaz, fısıldamaz).

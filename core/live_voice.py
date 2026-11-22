@@ -271,6 +271,17 @@ def _avoid_suffix() -> str:
     return f" | Az önce söylediklerin (tekrarlama): {' / '.join(avoid)}" if avoid else ""
 
 
+def _remember_recent(line: str) -> None:
+    """Tekrar-etme ipucuna yalnız söylenecek söz girer: irade etiketleri (C4 `[his: …]` dahil; tek liste
+    `will.IRADE_ETIKETLERI`) ayıklanır — etiket bir sonraki istemde Lucy'ye "söylediğin" diye geri dönmez."""
+    from core.mind.will import strip_tags
+
+    text = strip_tags(line)
+    if text:
+        with _LOCK:
+            _RECENT.append(text)
+
+
 def _call_single(event_context: str) -> str:
     user_p = (f"Saat {datetime.now().strftime('%H:%M')} | Olay: {event_context}. Bu ana sesli, kendi sözünle tepki "
               "ver; ne kadar söyleyeceğin anın kendisine ve o anki haline kalmış.")
@@ -290,22 +301,22 @@ def claims_done(line: str) -> bool:
 
 
 def generate_live_reaction(event_context: str, fallback: str = "", cache_key: str = "",
-                           forbid_done: bool = False) -> str:
+                           forbid_done: bool = False, keep_silent: bool = False) -> str:
     """Olaya o anda modelden doğan tepki. `cache_key` eski çağıranlar için kabul edilir ama kullanılmaz (önceden
     üretilmiş havuz yok: tepki olayın ve ruh halinin o anki halinden doğar).
-    forbid_done=True: iş henüz bitmemişken üretilen "bitti/sorunsuz" cümlesi söylenmez (hazır replik de yok → sus)."""
+    forbid_done=True: iş henüz bitmemişken üretilen "bitti/sorunsuz" cümlesi söylenmez (hazır replik de yok → sus).
+    keep_silent=True (C4 izleme): [SESSIZ] cevabı boşa çevrilmeden aynen döner — susarken yazılan `[his: …]` hissi
+    çağırana ulaşır; sessizliği çağıran (VoiceGate) uygular. Sessiz cevap tekrar-etme ipucuna girmez."""
     del cache_key
     line = _call_single(event_context)
     if forbid_done:
         return "" if (not line or _SILENT_RE.search(line) or claims_done(line)) else line
     if line and _SILENT_RE.search(line):
         # Model konuşmaya değer bulmadı: boş döndür (çağıran taraf sussun).
-        return ""
+        return line if keep_silent else ""
     # Statik "Hallettim." fallback'i YOK: üretilemezse sus (hazır replik istemiyoruz).
     line = line or fallback or ""
-    if line:
-        with _LOCK:
-            _RECENT.append(line)
+    _remember_recent(line)
     return line
 
 
@@ -337,8 +348,7 @@ def status_reply(question: str, status: str) -> str:
     line = _call(user_p + _avoid_suffix())
     if not line or _SILENT_RE.search(line) or claims_done(line):
         return fallback
-    with _LOCK:
-        _RECENT.append(line)
+    _remember_recent(line)
     return line
 
 
