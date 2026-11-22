@@ -243,6 +243,20 @@ def recall(sorgu: str, n: int, now: float | None = None) -> list[dict]:
             for r in rows[:max(0, n)]]
 
 
+def since(t0: float, n: int) -> list[dict]:
+    """Memories created at or after `t0` (oldest first, at most `n`; gists only, no embeddings). Read-only: a look at
+    the day for the diary is not a recall, so traces are not touched. Missing table / unreadable DB -> []."""
+    if n <= 0:
+        return []
+    try:
+        with _db.connect(_db.default_path(), rows=True) as db:
+            raw = db.execute(f"SELECT id, ozet, created FROM {TABLE} WHERE created >= ? ORDER BY created ASC LIMIT ?",
+                             (float(t0), int(n))).fetchall()
+    except (sqlite3.Error, OSError, TypeError, ValueError):  # no table / unreadable DB -> empty
+        return []
+    return [{"id": r["id"], "ozet": r["ozet"], "at": float(r["created"])} for r in raw]
+
+
 def note_recalled(mem_id: str, now: float | None = None) -> None:
     """Real recall: the trace saturates toward 1 and the age baseline restarts. The only trace writer."""
     t = time.time() if now is None else float(now)

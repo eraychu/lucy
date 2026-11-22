@@ -153,7 +153,8 @@ def candidates(now: float | None = None) -> list[dict]:
         if d.get("reddedildi") or d.get("durum") not in _ADAY_DURUMLARI:
             continue
         out.append({"id": str(d["id"]), "metin": str(d["metin"]), "is_tanimi": str(d["is_tanimi"]),
-                    "guc": float(d["guc"]), "durum": str(d["durum"]), "kabul": bool(d.get("kabul"))})
+                    "guc": float(d["guc"]), "durum": str(d["durum"]), "kabul": bool(d.get("kabul")),
+                    "kaynak": str(d.get("kaynak") or "")})
     return out
 
 
@@ -178,22 +179,48 @@ def start(aday: dict, now: float | None = None) -> str | None:
         hedef = d["is_tanimi"]
         istek = hedef if d["metin"] in hedef else f"{hedef} — isteğim: «{d['metin']}»"
         yetki = replace(provenance.lucy(istek, ref=rid), varlik=varlik)
+        # Y2 T4 (critic YÜKSEK 1): an own-space work (`kaynak` alan:*) gets its mission folder inside Lucy's own space,
+        # so the work, its verification and its status live in one place. No folder → the work does not start
+        # (never silently in LucyProjeleri: two homes for her works).
+        ek: dict = {}
+        if _alan_isi(d):
+            from core.mind import own_fiils
+
+            ws = own_fiils.mission_workspace(d["kaynak"], d["metin"], now=t)
+            if not ws:
+                return None
+            ek["workspace"] = ws
         try:
-            m = _engine().start(hedef, task_id="", background=True, yetki=yetki)
+            m = _engine().start(hedef, task_id="", background=True, yetki=yetki, **ek)
         except _MOTOR_HATALARI as exc:
             _log("warning", f"kendi işim başlatılamadı ({type(exc).__name__}): {hedef[:80]}")
+            _klasoru_birak(ek)
             return None
         mid = str(getattr(m, "id", "") or "")
         if not mid:
+            _klasoru_birak(ek)
             return None
         if not will.note_started(rid, mid, now=t):
             _iptal(mid)   # istek tam o an kapandı (yarış): görev geri alınır
+            _klasoru_birak(ek)   # its own-space folder goes too (only while still empty)
             return None
         is_id = commitments.begin_own(hedef, gorev_id=mid, ref=rid, now=t)
         _etkinlik_basla(mid, hedef, d["metin"], is_id, rid)
     _yayinla("basladi", mid, is_id, rid, hedef, varlik=varlik)
     _log("info", f"kendi işime başladım ({mid}, Eray {varlik}): {hedef[:100]}")
     return mid
+
+
+def _alan_isi(d: dict) -> bool:
+    return str(d.get("kaynak") or "").startswith("alan:")
+
+
+def _klasoru_birak(ek: dict) -> None:
+    """The mission never started: the empty own-space folder made for it goes (only if still empty)."""
+    if ek.get("workspace"):
+        from core.mind import own_fiils
+
+        own_fiils.discard_workspace(ek["workspace"])
 
 
 # ---------------------------------------------------------------- 3. tick (kabul + olgunlaşma; Y1 K15 revizyonu, D1)
@@ -318,6 +345,11 @@ def _gorev(mid: str) -> Any:
     except _MOTOR_HATALARI:
         _swallowed()
         return None
+
+
+def mission(mid: str) -> Any:
+    """The engine's record of mission `mid` (read-only view for own-space status; None if unknown)."""
+    return _gorev(str(mid or ""))
 
 
 def _suruyor(mid: str, m: Any) -> bool:

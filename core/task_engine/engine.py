@@ -322,13 +322,14 @@ class Engine:
     # ------------------------------------------------------------------ dış arayüz
     def start(self, goal: str, task_id: str = "", background: bool = True,
               yetki: provenance.Yetki | None = None, *, oncelik: str = "normal", depends_on: list | None = None,
-              on_dep_fail: str = "sor") -> Mission:
+              on_dep_fail: str = "sor", workspace: str = "") -> Mission:
         """`yetki`: görevi açanın yetkisi (Lucy'nin kendi görevi `provenance.lucy(...)`, S4.3); verilmezse BU iş
         parçacığındaki turun yetkisi (Eray'ın turu). İz (okunan içeriğin parmak izleri) her durumda başlatan turdan,
         BAŞLATMA anında devralınır (R13-1: görevin hedefini sayfa yazdırmış olabilir). Tur yoksa kökensiz.
         MM4: `background` missions are queued (`sırada`) in the scheduler and run when admitted; `oncelik`
         ("hemen" = P1), `depends_on` (run after these mids; a cycle → ValueError) and `on_dep_fail` ("sor"/"iptal")
-        are the mission's scheduling fields (MM5 `hooks.start(..., after=, oncelik=)` maps onto them)."""
+        are the mission's scheduling fields (MM5 `hooks.start(..., after=, oncelik=)` maps onto them).
+        `workspace` (Y2 T4): a preset mission folder (Lucy's own-space work); empty → a new one under the root."""
         from core.task_engine.mission import ON_DEP_FAIL, ONCELIK
 
         if oncelik not in ONCELIK or on_dep_fail not in ON_DEP_FAIL:
@@ -337,6 +338,8 @@ class Engine:
                          "on_dep_fail": on_dep_fail}
         if background:
             alanlar["phase"] = "sırada"
+        if workspace:
+            alanlar["workspace"] = str(workspace)
         m = self.store.create(goal, **alanlar)
         m.task_id = task_id
         kayit = provenance.handoff()

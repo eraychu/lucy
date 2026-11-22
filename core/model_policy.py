@@ -61,6 +61,8 @@ _DEFAULTS = {
     # C6 T3 (tanima): boundary evaluation of the acquaintance book; a copy of the learn chain with its own fuse,
     # timeout and usage line (a shared `learn` purpose would trip brain learning and hide C6 cost).
     "tanima": [_OPUS, ("deepseek", None), ("openrouter", None)],
+    # Y2 T4 (own space): Lucy's diary entry, one call in her own voice (Sonnet; own purpose = own runaway fuse).
+    "gunluk": [_SONNET, ("deepseek", None), ("openrouter", None)],
     # Canlı kısa tepkiler: en hızlı model (OpenRouter son yedek, gecikme eklemesin).
     "live": [_SONNET, ("deepseek", "deepseek-chat"), ("groq", None), ("openrouter", OPENROUTER_REVIEW_MODEL)],
     # Anlama (ADR-043): Eray'ın sözü + bağlam → yapısal anlam. Onayın kanıtı buradan çıktığı için zayıf/küçük modele
@@ -92,7 +94,7 @@ _EXTRACT = {"model": CLAUDE_HAIKU, "thinking": {"type": "adaptive"}, "effort": "
 _RECOVER = {"model": CLAUDE_SONNET, "thinking": {"type": "adaptive"}, "effort": "medium"}
 _ANTHROPIC_PROFILES: dict[str, dict] = {
     **{p: _LOW_LATENCY for p in ("understand", "live", "router", "observer")},
-    **{p: _CONVERSE for p in ("chat", "summarize", "vision")},
+    **{p: _CONVERSE for p in ("chat", "summarize", "vision", "gunluk")},
     **{p: _DEEP for p in ("planner", "mission_planner", "mission_worker", "critic", "learn", "yasam_yansima",
                               "tanima", "recovery", "research", "mission_critic")},
     "research_extract": _EXTRACT,

@@ -83,6 +83,11 @@ class Fiil:
     # süredir sessiz" bileşeni gerekli mi; None → tür varsayılanı (yalnız `ic`).
     bilesenler: Callable[[Durum, object], Iterable[Bilesen]] | None = None
     sessizlik: bool | None = None
+    # Y2 T4 (own space): an `el` verb's addition to the work description (`(etkinlik) → metin`, where the work goes and
+    # what it is not) and the desire's `kaynak` (structured marker: `alan:eser` / `alan:arsiv` makes `autonomy.start`
+    # preset the mission folder inside Lucy's own space). Empty → today's behaviour (`yasam`).
+    hedef_eki: Callable[[object], str] | None = None
+    kaynak: str = ""
 
 
 _LOCK = threading.RLock()
@@ -599,14 +604,17 @@ def _hic_yap(secim: Secim) -> Sonuc:
     return Sonuc("yapildi")
 
 
-def _el_istek_yap(e) -> Callable[[Secim], Sonuc]:
+def _el_istek_yap(e, f: Fiil | None = None) -> Callable[[Secim], Sonuc]:
     """Katalogdaki el etkinliği araç ÇAĞIRMAZ: bir istek doğurur (spec K9). Eray buradaysa öneri yolu, uzaktaysa
-    sonraki kararda `el:kendi_isi` olarak tartılır."""
+    sonraki kararda `el:kendi_isi` olarak tartılır. Fiilin `hedef_eki` iş tarifine eklenir, `kaynak`ı isteğe yazılır."""
     def yap(secim: Secim) -> Sonuc:
         from core.mind import will
 
-        tarif = str(e.ad) + (f": {e.konu}" if getattr(e, "konu", "") else "")
-        d = will.desire(str(e.ad)[:_ISTEK_KIRP], _x(secim.skor), kaynak="yasam", is_tanimi=tarif[:_ISTEK_KIRP])
+        tarif = (str(e.ad) + (f": {e.konu}" if getattr(e, "konu", "") else ""))[:_ISTEK_KIRP]
+        if f is not None and f.hedef_eki is not None:
+            tarif += str(f.hedef_eki(e) or "")
+        d = will.desire(str(e.ad)[:_ISTEK_KIRP], _x(secim.skor), kaynak=(f.kaynak if f is not None else "") or "yasam",
+                        is_tanimi=tarif)
         return Sonuc("yapildi", "istek doğdu") if d else Sonuc("bos", "istek doğmadı")
     return yap
 
@@ -751,7 +759,7 @@ def _hobi_secenegi(d: Durum, e, f: Fiil, p: dict, donus: bool) -> Secenek | None
             _swallowed(f"fiil {f.ad} bileşenleri")
             _log("error", f"fiil {f.ad} bileşenleri: {type(exc).__name__}: {exc}")
             return None
-    yap = _el_istek_yap(e) if f.tur == "el" else f.yap
+    yap = _el_istek_yap(e, f) if f.tur == "el" else f.yap
     onem_tablo = p.get("onem") or {}
     return Secenek(ad=f"hobi:{e.anahtar}", tur=f.tur, tetik=frozenset(f.tetik), bilesenler=tuple(bil),
                    onem=f.ad if f.ad in onem_tablo else "hobi", etkinlik=e.anahtar,
