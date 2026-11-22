@@ -161,8 +161,135 @@ def verifiers():
     check(all(k in d for k in ("file_exists", "py_compiles", "process_survives", "window_title")), "planlayıcı listesi")
 
 
+def schema_v2():
+    """T4a: schema v2 in one bump, v1 migration with backup, in-flight step marker, terminal files to done/."""
+    import json
+
+    from core import data_paths
+    from core.task_engine.mission import SCHEMA_VERSION, Check, Mission, MissionStore, PhaseError, Step
+
+    check(SCHEMA_VERSION == 2, "şema 2")
+    saved = os.environ.pop("JARVIS_MISSIONS_DIR", None)
+    try:
+        default_root = MissionStore().root
+        check(default_root != ROOT / "data" / "missions" and default_root.is_dir(),
+              f"kök data_paths üzerinden (testte gerçek data/ değil): {default_root}")
+    finally:
+        if saved is not None:
+            os.environ["JARVIS_MISSIONS_DIR"] = saved
+    check(not data_paths.real_data(), "test süreci gerçek veriye yazmaz")
+
+    root = Path(tempfile.mkdtemp(prefix="missions_v2_"))
+    store = MissionStore(root)
+    m = store.create("rapor hazırla")
+    for f, v in (("kind", "gorev"), ("parent_id", ""), ("alt_isler", []), ("oncelik", "normal"), ("depends_on", []),
+                 ("on_dep_fail", "sor"), ("fuse", {}), ("anlatildi", False), ("denenen_yontemler", []),
+                 ("arastirma", {}), ("elestiri", []), ("maliyet", {}), ("bilinen_eksikler", []), ("beceri_ref", ""),
+                 ("bekleyen_onaylar", [])):
+        check(getattr(m, f) == v, f"v2 alanı varsayılanı: {f}")
+    check(m.sira_t > 0 and m.schema_version == 2, "sıra zamanı ve sürüm")
+
+    # v1 file → migrated in memory, v1 original kept as a backup before the first v2 write
+    v1 = {"id": "M7", "goal": "eski iş", "created": 100.0, "updated": 101.0, "phase": "yürütülüyor",
+          "steps": [{"idx": 0, "title": "a", "status": "çalışıyor"}], "schema_version": 1, "untrusted": True}
+    (root / "M7.json").write_text(json.dumps(v1, ensure_ascii=False), encoding="utf-8")
+    old = store.load("M7")
+    check(old is not None and old.schema_version == 2 and old.sira_t == 100.0 and old.oncelik == "normal"
+          and old.depends_on == [] and old.steps[0].inflight is None, "v1 dosyası v2'ye taşınır (eksik alan varsayılan)")
+    check(old.yetki is not None and old.koken == {"seen": True}, "Görev 9 öncesi köken göçü korunur")
+    store.save(old)
+    bak = root / "M7.v1.bak"
+    check(bak.exists() and json.loads(bak.read_text(encoding="utf-8"))["schema_version"] == 1,
+          "ilk v2 yazımından önce v1 yedeği alınır")
+    check(json.loads((root / "M7.json").read_text(encoding="utf-8"))["schema_version"] == 2, "diskte v2")
+    check(Mission.from_dict({**v1, "oncelik": "uydurma", "kind": "x", "on_dep_fail": "y"}).oncelik == "normal",
+          "bilinmeyen öncelik varsayılana döner")
+
+    # queued phase
+    q = store.create("sonra yapılacak", oncelik="kendi", depends_on=[m.id])
+    check(q.phase == "planlanıyor" and q.oncelik == "kendi" and q.depends_on == [m.id], "create v2 alanlarını alır")
+    q2 = Mission(id="Q", goal="g", phase="sırada")
+    check(q2.active and "sırada" in q2.progress_line(), "sırada etkin ve okunur")
+    q2.set_phase("planlanıyor", "kabul")
+    try:
+        Mission(id="Q3", goal="g", phase="sırada").set_phase("yürütülüyor")
+    except PhaseError:
+        check(True, "sırada → yürütülüyor atlanamaz (önce plan)")
+    else:
+        raise AssertionError("sırada → yürütülüyor izinli olmamalı")
+
+    # in-flight marker: set before a run, cleared only when the attempt is recorded
+    m.steps = [Step(0, "dosya gönder", checks=[Check("file_exists", {"path": "x"})]), Step(1, "özet")]
+    m.set_phase("yürütülüyor")
+    st = m.steps[0]
+    m.begin_step(st)
+    check(st.status == "çalışıyor" and st.inflight and st.inflight["deneme"] == 1, "adım başlarken işaret konur")
+    store.save(m)
+    m.record_attempt(st, {"ok": False, "summary": "olmadı"})
+    check(st.inflight is None and st.attempts[-1]["ok"] is False and "t" in st.attempts[-1], "deneme kaydı işareti siler")
+    m.begin_step(st)
+    check(st.inflight["deneme"] == 2, "ikinci deneme numarası")
+    store.save(m)
+    # simulated crash: reload from disk, restart_scan keeps the marker
+    store.restart_scan()
+    back = store.load(m.id)
+    check(back.phase == "yarıda_kaldı" and back.interrupted_steps() == [back.steps[0]]
+          and back.steps[0].inflight["deneme"] == 2, "yeniden başlatma işareti korur: yarım adım bilinir")
+    s0 = back.steps[0]
+    back.settle_interrupted(s0, verified=True)
+    check(s0.status == "doğrulandı" and s0.inflight is None and back.cursor == 1 and s0.attempts[-1]["kesildi"],
+          "doğrulayıcı geçerse yarım adım yeniden çalıştırılmaz")
+    back2 = store.load(m.id)
+    s1 = back2.steps[0]
+    back2.settle_interrupted(s1, verified=False)
+    check(s1.status == "bekliyor" and s1.inflight is None and s1.attempts[-1]["kesildi"]
+          and s1.attempts[-1]["ok"] is False and back2.cursor == 0, "doğrulanmazsa kesinti kaydedilir, adım bekler")
+    check(back2.interrupted_steps() == [], "işaret temizlendi")
+
+    # terminal missions move to done/; active() scans only live files; load still finds them
+    t = store.create("biten iş")
+    t.set_phase("yürütülüyor")
+    t.set_phase("doğrulanıyor")
+    t.set_phase("tamamlandı", "ok")
+    store.save(t)
+    check(not (root / f"{t.id}.json").exists() and (root / "done" / f"{t.id}.json").exists(),
+          "bitmiş görev done/ klasörüne taşınır")
+    check(store.load(t.id) is not None and store.load(t.id).phase == "tamamlandı", "done/ içinden de okunur")
+    check(t.id not in [x.id for x in store.active()] and t.id in [x.id for x in store.all()], "active canlı, all hepsi")
+    nid = store.new_id()
+    check(int(nid[1:]) > int(t.id[1:]), f"kimlik done/ içindekileri de sayar: {nid}")
+    # stray terminal file left in live dir (crash between write and move) is swept by active()
+    stray = Mission(id="M90", goal="g", phase="vazgeçildi")
+    (root / "M90.json").write_text(json.dumps(stray.to_dict(), ensure_ascii=False), encoding="utf-8")
+    store.active()
+    check(not (root / "M90.json").exists() and (root / "done" / "M90.json").exists(), "artık bitmiş dosya süpürülür")
+    # corrupt JSON is preserved as .bak, not lost, and never parsed again
+    (root / "M95.json").write_text("{yarım", encoding="utf-8")
+    check(store.load("M95") is None and (root / "M95.corrupt.bak").exists() and not (root / "M95.json").exists(),
+          "bozuk dosya yedeklenir")
+    check(int(store.new_id()[1:]) > 95, "kenara alınan dosyanın kimliği yeniden kullanılmaz")
+    (root / "M96.json").write_bytes(b"\xff\xfe\x00bozuk")
+    check(store.load("M96") is None and (root / "M96.corrupt.bak").exists(), "çözülemeyen bayt da bozuk sayılır")
+    (root / "M97.json").write_text("[1, 2]", encoding="utf-8")
+    check(store.load("M97") is None and (root / "M97.corrupt.bak").exists(), "nesne olmayan JSON bozuk sayılır")
+    # a v1 file already in done/ is backed up too before its first v2 write
+    (root / "done" / "M98.json").write_text(json.dumps({**v1, "id": "M98", "phase": "tamamlandı"}, ensure_ascii=False),
+                                            encoding="utf-8")
+    d98 = store.load("M98")
+    d98.anlatildi = True
+    store.save(d98)
+    bak98 = root / "done" / "M98.v1.bak"
+    check(bak98.exists() and json.loads(bak98.read_text(encoding="utf-8"))["schema_version"] == 1
+          and json.loads((root / "done" / "M98.json").read_text(encoding="utf-8"))["anlatildi"] is True,
+          "done/ içindeki v1 dosyası da yedeklenir")
+    # newer schema: not parsed, not touched
+    (root / "M99.json").write_text(json.dumps({**v1, "id": "M99", "schema_version": 9}), encoding="utf-8")
+    check(store.load("M99") is None and (root / "M99.json").exists(), "daha yeni şema dokunulmadan kalır")
+
+
 def main():
     mission_state()
+    schema_v2()
     workspace_rules()
     processes()
     verifiers()

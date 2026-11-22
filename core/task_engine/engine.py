@@ -662,10 +662,13 @@ class Engine:
             step = m.current_step
             if step is None:
                 break
-            step.status = "çalışıyor"
+            m.begin_step(step)   # T4a: in-flight marker reaches disk (via _progress) before any side effect
             self._progress(m)
             failure, attempt = "", 0
             while attempt < MAX_STEP_ATTEMPTS:
+                if step.inflight is None:   # retry: a new run, marked and saved before it starts
+                    m.begin_step(step)
+                    self.save(m)
                 bekleyen0, gorsel0 = ctx.ertelenen, ctx.gorsel_bekleyen
                 out = step_runner.run_step(m, step, ctx, self.worker, prev_summaries=prev, last_failure=failure,
                                            tool_names=ws_tools.TOOL_NAMES, external_tools=self.external_tools,
@@ -681,8 +684,8 @@ class Engine:
                 for c, ok, d in results:
                     m.add_evidence(c, ok, d)
                 passed = bool(results) and all(ok is True for _c, ok, _d in results)
-                step.attempts.append({"t": time.time(), "ok": passed, "summary": out.summary[:300],
-                                      "statuses": out.statuses[-12:], "stopped": out.stopped})
+                m.record_attempt(step, {"ok": passed, "summary": out.summary[:300],
+                                        "statuses": out.statuses[-12:], "stopped": out.stopped})
                 if passed:
                     step.status = "doğrulandı"
                     prev.append(f"{step.title}: {out.summary[:200]}")

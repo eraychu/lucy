@@ -4,24 +4,36 @@ Bir görevin TEK otoritesi kendi `data/missions/<id>.json` dosyasıdır (şema s
 ADR-022 açık). `TaskRecord.progress` ve görev defteri bu nesneden türetilir, kopya durum tutmaz.
 
 Başarı yalnız `evidence` (doğrulayıcı çıktısı) ile kanıtlanır; modelin "bitti" cümlesi hiçbir alana başarı yazmaz.
+
+Schema 2 (step 5 T4a, X10: ONE bump for step 5 + multi-mission): scheduling fields (`kind`, `parent_id`, `alt_isler`,
+`oncelik`, `sira_t`, `depends_on`, `on_dep_fail`, phase `sırada`), loop fuse state (`fuse`), replanning memory
+(`denenen_yontemler`, `arastirma`, `elestiri`, `maliyet`, `bilinen_eksikler`, `beceri_ref`), `anlatildi`, and a
+per-step in-flight marker (`Step.inflight`) so a resume after restart never blindly re-runs a half-done step.
+Files: live missions in `<root>/`, terminal ones in `<root>/done/` (one `os.replace`), root via `core.data_paths`.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+import shutil
 import threading
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-SCHEMA_VERSION = 1
+from core import data_paths
+
+SCHEMA_VERSION = 2
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
-PHASES = ("planlanıyor", "netleştirme_bekliyor", "onay_bekliyor", "yürütülüyor", "doğrulanıyor", "duraklatıldı",
+PHASES = ("sırada", "planlanıyor", "netleştirme_bekliyor", "onay_bekliyor", "yürütülüyor", "doğrulanıyor", "duraklatıldı",
           "tamamlandı", "başarısız", "vazgeçildi", "yarıda_kaldı")
 TERMINAL = frozenset({"tamamlandı", "başarısız", "vazgeçildi"})
 INACTIVE = TERMINAL | {"yarıda_kaldı"}   # yarıda kalan görev Eray isterse yeniden planlanabilir
 _TRANSITIONS: dict[str, set[str]] = {
+    # queued (MM2): no side effect has happened yet; admission → planning, or parent failed / Eray gave up
+    "sırada": {"planlanıyor", "vazgeçildi", "başarısız", "yarıda_kaldı"},
     "planlanıyor": {"netleştirme_bekliyor", "onay_bekliyor", "yürütülüyor", "başarısız", "vazgeçildi", "yarıda_kaldı"},
     "netleştirme_bekliyor": {"planlanıyor", "yürütülüyor", "vazgeçildi", "yarıda_kaldı"},
     "onay_bekliyor": {"planlanıyor", "yürütülüyor", "doğrulanıyor", "başarısız", "vazgeçildi", "yarıda_kaldı"},
@@ -34,6 +46,9 @@ _TRANSITIONS: dict[str, set[str]] = {
 }
 # "onay_bekliyor" (Görev 9, F12): adımın çizgi işi Eray dönünce sorulacak (ertelendi); görev öteki adımlarla sürer.
 STEP_STATES = ("bekliyor", "çalışıyor", "doğrulandı", "başarısız", "atlandı", "onay_bekliyor")
+KINDS = ("gorev", "alt")                       # mission / sub-agent (MM4)
+ONCELIK = ("hemen", "normal", "kendi")         # tiers P1 > P2 Eray > P3 Lucy-own (MM2 §5)
+ON_DEP_FAIL = ("sor", "iptal")
 MAX_REPLANS = 2
 MAX_STEP_ATTEMPTS = 2
 
@@ -60,15 +75,20 @@ class Step:
     intent: str = ""
     tool_hints: list = field(default_factory=list)
     checks: list = field(default_factory=list)       # [Check]
-    attempts: list = field(default_factory=list)     # [{t, ok, summary, statuses}]
+    attempts: list = field(default_factory=list)     # [{t, ok, summary, statuses, kesildi?}]
     status: str = "bekliyor"
+    # In-flight marker: {t, deneme} written to disk BEFORE a run starts, cleared only when its attempt is recorded.
+    # Present after a restart = the run was cut mid-way (side effects may have happened) → `settle_interrupted`.
+    inflight: dict | None = None
 
     @classmethod
     def from_dict(cls, d: dict) -> Step:
+        inflight = d.get("inflight")
         return cls(idx=int(d.get("idx") or 0), title=str(d.get("title") or ""), intent=str(d.get("intent") or ""),
                    tool_hints=[str(x) for x in (d.get("tool_hints") or [])],
                    checks=[Check.from_dict(c) for c in (d.get("checks") or [])],
-                   attempts=list(d.get("attempts") or []), status=str(d.get("status") or "bekliyor"))
+                   attempts=list(d.get("attempts") or []), status=str(d.get("status") or "bekliyor"),
+                   inflight=dict(inflight) if isinstance(inflight, dict) else None)
 
 
 @dataclass
@@ -103,6 +123,23 @@ class Mission:
     task_id: str = ""
     summary: str = ""
     failure_reason: str = ""
+    # --- schema 2: scheduling (MM2/MM4; order is derived from these, the scheduler persists nothing of its own)
+    kind: str = "gorev"                                    # KINDS
+    parent_id: str = ""                                    # root mission of a sub-agent
+    alt_isler: list = field(default_factory=list)          # [mid] sub-agents
+    oncelik: str = "normal"                                # ONCELIK
+    sira_t: float = field(default_factory=time.time)       # queue time (FIFO inside a tier)
+    depends_on: list = field(default_factory=list)         # [mid] DAG parents
+    on_dep_fail: str = "sor"                               # ON_DEP_FAIL
+    anlatildi: bool = False                                # result already told to Eray
+    # --- schema 2: loop fuse + replanning memory (T4b)
+    fuse: dict = field(default_factory=dict)               # `loop_fuse.Fuse.state()`
+    denenen_yontemler: list = field(default_factory=list)  # [{ad, iz, neden, t}] tried methods
+    arastirma: dict = field(default_factory=dict)
+    elestiri: list = field(default_factory=list)           # mission_critic verdicts
+    maliyet: dict = field(default_factory=dict)            # token/cost ledger (visibility, not a cap)
+    bilinen_eksikler: list = field(default_factory=list)
+    beceri_ref: str = ""
     schema_version: int = SCHEMA_VERSION
 
     # ------------------------------------------------------------------ durum
@@ -127,6 +164,39 @@ class Mission:
     @property
     def current_step(self) -> Step | None:
         return self.steps[self.cursor] if 0 <= self.cursor < len(self.steps) else None
+
+    # ------------------------------------------------------------------ in-flight step marker
+    def begin_step(self, step: Step) -> None:
+        """Mark a run of `step` as started. The caller saves BEFORE the run so a crash leaves the marker on disk."""
+        step.status = "çalışıyor"
+        step.inflight = {"t": time.time(), "deneme": len(step.attempts) + 1}
+        self.touch()
+
+    def record_attempt(self, step: Step, attempt: dict) -> None:
+        """Record the finished run's outcome; the only normal way the in-flight marker is cleared."""
+        step.attempts.append({"t": time.time(), **attempt})
+        step.inflight = None
+        self.touch()
+
+    def interrupted_steps(self) -> list[Step]:
+        return [s for s in self.steps if s.inflight is not None]
+
+    def settle_interrupted(self, step: Step, verified: bool) -> None:
+        """Resume after restart (Q2): the caller first runs the step's verifier. Passed → the step counts as done
+        and is NOT re-run. Not passed → the cut run is recorded (`kesildi`) and the step waits; a re-run is a new,
+        deliberate attempt that passes `red_line` again (and the worker sees that a partial run happened)."""
+        mark = step.inflight or {}
+        step.inflight = None
+        step.attempts.append({"t": time.time(), "ok": bool(verified), "kesildi": True, "deneme": mark.get("deneme"),
+                              "summary": "yeniden başlatmada yarım kalan çalışma"
+                                         + (" doğrulandı" if verified else " doğrulanamadı")})
+        if verified:
+            step.status = "doğrulandı"
+            if self.cursor == step.idx:
+                self.cursor += 1
+        else:
+            step.status = "bekliyor"
+        self.touch()
 
     # ------------------------------------------------------------------ kanıt / onay / not
     def add_evidence(self, check: Check | dict | str, ok: bool | None, detail: str = "") -> None:
@@ -174,6 +244,9 @@ class Mission:
         step = self.current_step
         ev = self.last_evidence()
         ev_txt = f" | son kanıt: {ev['check']} {'✓' if ev['ok'] else '✗'} {ev['detail'][:60]}" if ev else ""
+        if self.phase == "sırada":
+            after = f" (önce: {', '.join(self.depends_on)})" if self.depends_on else ""
+            return f"sırada: sıramı bekliyorum{after}"
         if self.phase in ("planlanıyor",):
             return "Planlıyorum: yöntemleri karşılaştırıyorum"
         if self.phase in TERMINAL or self.phase == "yarıda_kaldı":
@@ -199,6 +272,12 @@ class Mission:
         data["success_criteria"] = [Check.from_dict(c) for c in (d.get("success_criteria") or [])]
         data["steps"] = [Step.from_dict(s) for s in (d.get("steps") or [])]
         data["schema_version"] = SCHEMA_VERSION
+        # schema 1 → 2: missing fields take dataclass defaults; queue time = creation; enums fall back to defaults
+        if "sira_t" not in d:
+            data["sira_t"] = float(d.get("created") or time.time())
+        for name, allowed in (("kind", KINDS), ("oncelik", ONCELIK), ("on_dep_fail", ON_DEP_FAIL)):
+            if name in data and data[name] not in allowed:
+                del data[name]
         if "yetki" not in d:
             # Görev 9 öncesi kayıt (köken alanı yok): görevi yalnız Eray'ın isteği açabiliyordu → `eray_istegi`
             # (istek = görevin hedefi); iz eski kirli bayrağından (`untrusted`). Ek alan; var olan veri değişmez.
@@ -210,59 +289,124 @@ class Mission:
 
 
 class MissionStore:
-    """Görev başına bir JSON dosyası (atomik yazım). Kök: `JARVIS_MISSIONS_DIR` ya da `data/missions`."""
+    """One JSON file per mission (atomic, fsync). Root: explicit, else `data_paths.data_dir("JARVIS_MISSIONS_DIR",
+    "missions")` (tests never touch real `data/`). Terminal missions live in `<root>/done/`, so `active()` and the
+    restart scan parse only live files. A v1 file is copied to `<id>.v1.bak` before its first v2 write; a corrupt
+    file is moved aside to `<id>.corrupt.bak` (kept, never re-parsed)."""
 
     def __init__(self, root: str | Path | None = None):
-        self.root = Path(root or os.environ.get("JARVIS_MISSIONS_DIR") or (BASE_DIR / "data" / "missions"))
+        self.root = Path(root) if root else data_paths.data_dir("JARVIS_MISSIONS_DIR", "missions")
+        self.done_dir = self.root / "done"
         self._lock = threading.RLock()
+        self._v1: dict[str, Path] = {}   # id -> v1 source file (live or done/) whose backup is not yet written
 
     def _path(self, mid: str) -> Path:
         return self.root / f"{mid}.json"
 
+    def _done_path(self, mid: str) -> Path:
+        return self.done_dir / f"{mid}.json"
+
     def new_id(self) -> str:
         with self._lock:
             self.root.mkdir(parents=True, exist_ok=True)
-            nums = [int(p.stem[1:]) for p in self.root.glob("M*.json") if p.stem[1:].isdigit()]
+            # .v1.bak / .corrupt.bak keep their id reserved (a new mission never reuses a set-aside file's id)
+            names = [p.name.split(".", 1)[0] for d in (self.root, self.done_dir) if d.exists() for p in d.glob("M*")]
+            nums = [int(n[1:]) for n in names if n[1:].isdigit()]
             return f"M{max(nums, default=0) + 1}"
 
-    def create(self, goal: str) -> Mission:
+    def create(self, goal: str, **fields) -> Mission:
+        """`fields`: schema-2 scheduling fields (`oncelik`, `depends_on`, `kind`, `parent_id`, `on_dep_fail`)."""
         with self._lock:
-            m = Mission(id=self.new_id(), goal=str(goal).strip()[:500])
+            m = Mission(id=self.new_id(), goal=str(goal).strip()[:500], **fields)
             m.history.append({"t": time.time(), "phase": m.phase, "reason": "görev açıldı"})
             self.save(m)
             return m
 
     def save(self, m: Mission) -> None:
         with self._lock:
-            self.root.mkdir(parents=True, exist_ok=True)
-            tmp = self._path(m.id).with_suffix(".tmp")
-            tmp.write_text(json.dumps(m.to_dict(), ensure_ascii=False, indent=1), encoding="utf-8")
-            os.replace(tmp, self._path(m.id))
+            live = self._path(m.id)
+            src = self._v1.pop(m.id, None)
+            if src is not None:
+                bak = src.with_suffix(".v1.bak")
+                if src.exists() and not bak.exists():
+                    shutil.copy2(src, bak)   # verified backup before the migration write (also for a done/ file)
+            data_paths.atomic_write_json(live, m.to_dict(), indent=1)
+            if m.phase in TERMINAL:
+                self._retire(m.id)
+
+    def _retire(self, mid: str) -> None:
+        """Move a terminal mission's file to done/ with one os.replace. On failure (file briefly locked on Windows)
+        it stays live; the next `active()` scan retries."""
+        self.done_dir.mkdir(parents=True, exist_ok=True)
+        with contextlib.suppress(OSError):
+            os.replace(self._path(mid), self._done_path(mid))
+
+    def _read(self, path: Path) -> Mission | None:
+        try:
+            raw = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            raw = ""   # undecodable bytes: treated as corrupt below (moved aside, kept)
+        except OSError:
+            return None
+        try:
+            d = json.loads(raw)
+            if not isinstance(d, dict):
+                raise ValueError("not an object")
+        except ValueError:
+            with contextlib.suppress(OSError):
+                os.replace(path, path.with_name(f"{path.stem}.corrupt.bak"))
+            return None
+        try:
+            m = Mission.from_dict(d)
+        except (ValueError, TypeError, AttributeError):
+            return None   # e.g. newer schema: left untouched for the newer code
+        if int(d.get("schema_version") or 0) < SCHEMA_VERSION:
+            self._v1.setdefault(m.id, path)
+        return m
 
     def load(self, mid: str) -> Mission | None:
-        try:
-            return Mission.from_dict(json.loads(self._path(mid).read_text(encoding="utf-8")))
-        except (OSError, ValueError, TypeError):
-            return None
+        with self._lock:
+            live = self._path(mid)
+            return self._read(live if live.exists() else self._done_path(mid))
 
-    def all(self) -> list[Mission]:
+    def _live_missions(self) -> list[Mission]:
         out = []
         for p in sorted(self.root.glob("M*.json")) if self.root.exists() else []:
-            m = self.load(p.stem)
-            if m is not None:
-                out.append(m)
+            m = self._read(p)
+            if m is None:
+                continue
+            if m.phase in TERMINAL:   # left behind by a crash between write and move
+                self._retire(m.id)
+            out.append(m)
         return out
 
+    def all(self) -> list[Mission]:
+        """Every mission incl. done/ (history; parses all files — not for hot paths)."""
+        with self._lock:
+            out = self._live_missions()
+            seen = {m.id for m in out}
+            for p in sorted(self.done_dir.glob("M*.json")) if self.done_dir.exists() else []:
+                if p.stem not in seen:
+                    m = self._read(p)
+                    if m is not None:
+                        out.append(m)
+            return out
+
     def active(self) -> list[Mission]:
-        return [m for m in self.all() if m.active]
+        with self._lock:
+            return [m for m in self._live_missions() if m.active]
 
     def restart_scan(self) -> list[Mission]:
         """Açılışta: bitmemiş görevler `yarıda_kaldı` olur. Yan etkili adımlar kendiliğinden yeniden çalıştırılmaz
-        (tam devam ADR-019'da); Lucy durumu söyleyip devam etmeyi önerir."""
+        (tam devam ADR-019'da); Lucy durumu söyleyip devam etmeyi önerir. Steps' in-flight markers are kept so the
+        resume (MM2 `recover`) verifies a cut step before anything re-runs it. `sırada` stays queued (no side effect
+        happened yet; MM2 re-admits it)."""
         changed = []
         for m in self.active():
             if m.phase == "onay_bekliyor" and m.bekleyen_onaylar:
                 continue   # Görev 9 (F12): çalışmayan, Eray'ın onayını bekleyen görev KALICI bekler (yarıda kalmadı)
+            if m.phase == "sırada":
+                continue
             m.failure_reason = m.failure_reason or "Lucy yeniden başlatıldı; görev yarıda kaldı"
             m.processes = []
             m.set_phase("yarıda_kaldı", "yeniden başlatma")

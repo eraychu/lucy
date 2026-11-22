@@ -92,6 +92,14 @@ def happy_path():
              [{"kind": "py_compiles", "params": {}},
               {"kind": "cmd_exit0", "params": {"cmd": ["python", "-m", "py_compile", "main.py"]}}])
     main = "import time\nimport kurallar\nprint(kurallar.ok())\ntime.sleep(4)\n"
+    holder, marks = [], []
+
+    def on_disk(title, attempt, rnd):   # T4a: the in-flight marker is on disk before the worker acts
+        if rnd == 0 and holder:
+            mm = holder[0].store.load(holder[1])
+            st = next(x for x in mm.steps if x.title == title)
+            marks.append((title, (st.inflight or {}).get("deneme"), st.status))
+
     w = Worker({
         "İskelet": lambda a, r: {"content": "", "tool_calls": [call("proje_yaz", path="main.py", content=main)]}
         if r == 0 else done("main.py yazıldı"),
@@ -100,11 +108,15 @@ def happy_path():
         if r == 0 else done("kurallar yazıldı"),
         "Dene": lambda a, r: {"content": "", "tool_calls": [call("proje_calistir", file="main.py", detached=True,
                                                                   check_secs=1)]} if r == 0 else done("çalıştı"),
-    })
+    }, hook=on_disk)
     asked = []
     eng, seen, notes = engine([p], w, approver=lambda q, m: asked.append(q) or True)
     m = eng.start("basit bir satranç oyunu yap", background=False)
+    holder[:] = [eng, m.id]
     m = eng.run(m.id)
+    check(("Kurallar", 1, "çalışıyor") in marks and ("Kurallar", 2, "çalışıyor") in marks
+          and all(d is not None for _t, d, _s in marks), f"her çalıştırmadan önce yarım-adım işareti diskte: {marks}")
+    check(all(s.inflight is None for s in m.steps), "bitmiş adımlarda işaret kalmaz")
     check(m.phase == "tamamlandı", f"mutlu yol tamamlandı: {m.phase} {m.failure_reason}")
     check([s.status for s in m.steps] == ["doğrulandı"] * 3, "her adım kanıtla doğrulandı")
     check(len(m.steps[1].attempts) == 2 and not m.steps[1].attempts[0]["ok"], "bozuk kod 2. denemede düzeltildi")
