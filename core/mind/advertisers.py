@@ -537,6 +537,8 @@ def _hatirla_yap(secim: Secim) -> Sonuc:
         except (ImportError, AttributeError, OSError, TypeError, ValueError):
             _swallowed()
         return Sonuc("yapildi", f"hatira:{hat['id']}")
+    if ozet is None:
+        return Sonuc("yapildi")
     try:
         from core.mind import life
 
