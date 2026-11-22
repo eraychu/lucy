@@ -321,6 +321,12 @@ def kayma_dizisi_korunur():
         for key in tn["besleme"]:
             check(p["besleme"].pop(key) == tn["besleme"][key], f"params() besleme.{key} from _tanima ({seed})")
         check(p.pop("hatira") == U._hatira(raw, seed)["hatira"], f"params()['hatira'] from _hatira ({seed})")
+        # Y2 T1: the kurcalama stream (separate drift) is merged in params(); _compute stays untouched.
+        kr = U._kurcalama(raw, seed)
+        for key in kr["duygu"]:
+            check(p["duygu"].pop(key) == kr["duygu"][key], f"params() duygu.{key} from _kurcalama ({seed})")
+        for key in kr["besleme"]:
+            check(p["besleme"].pop(key) == kr["besleme"][key], f"params() besleme.{key} from _kurcalama ({seed})")
         check(p == U._compute(raw, seed), f"params() old keys == _compute(raw) ({seed})")
 
 

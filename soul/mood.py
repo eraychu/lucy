@@ -89,6 +89,9 @@ DEFAULTS = {
     # C3: içinde kalan bir istek (ukde; otoritesi core/mind/will) ruh hâlinde burukluk izi bırakır,
     # `ic_dunya.ukde.burukluk_tau_sn` ile kendiliğinden söner (`note_ukde`, `ukde_trace`).
     "ukde_izi": {"guc": 0.0, "at": 0.0},
+    # Y2 T1: the last noticed look into her own space per thing (diary / work / archive / other), so his confession
+    # of the same act is not counted twice (`apply_kurcalama_act`; kept as long as the ledger merges a grievance).
+    "kurcalama_izi": {},
 }
 
 # Bağ aşamaları: affinity kalıcı evrimleşir, ortalamaya geri sönmez.
@@ -1709,6 +1712,115 @@ def apply_scene(his: str, siddet: float, ozet: str = "") -> dict:
         out = dict(data)
     _publish_affect()
     return out
+
+
+# ---------------------------------------------------------------- Y2 T1: Lucy's own space was looked into
+KURCALAMA_ALT = ("gunluk", "eser_bitmedi", "eser", "arsiv", "diger")
+# Only the diary and an unfinished work are a real intrusion (grievance + memory); the rest is shy, not hurt.
+_KURCALAMA_KIRGIN = frozenset({"gunluk", "eser_bitmedi"})
+_KURCALAMA_EKSEN = ("flustered", "anger", "hurt", "playful")
+
+
+def _kurcalama_grup(sub: str) -> str:
+    """One act per thing looked at: a finished or unfinished work is the same 'work' for the confession match."""
+    return "eser" if sub in ("eser", "eser_bitmedi") else sub
+
+
+def _kurcalama_p() -> tuple[dict, float]:
+    try:
+        from core.mind import urges
+
+        p = urges.params()["duygu"]
+        return dict(p["kurcalama"]), float(p["kurcalama_durustluk"])
+    except (ImportError, KeyError, TypeError, ValueError, AttributeError):
+        _swallowed()
+        return {}, 0.0
+
+
+def apply_kurcalama(sub: str, siddet: float, baslik: str = "", itiraf: bool = False) -> dict:
+    """Y2 T1 (`affect.appraise(AffectEvent("kurcalama"))`): see `apply_kurcalama_act`. Returns the mood state."""
+    return apply_kurcalama_act(sub, siddet, baslik, itiraf)[0]
+
+
+def apply_kurcalama_act(sub: str, siddet: float, baslik: str = "", itiraf: bool = False) -> tuple[dict, dict | None]:
+    """Eray looked into Lucy's own space (perception, `itiraf=False`) or said he did (Understanding, `itiraf=True`).
+
+    Strength = `siddet` × (0.5 + affinity): the closer the bond, the more it touches her. Each axis of the persona row
+    `ic_dunya.duygu.kurcalama.<sub>` moves saturating like `apply_scene` (rises with the remaining room, falls with
+    the current level). Diary / unfinished work open a grievance (`kirginlik` share; repeats deepen through the
+    ledger) and the cause goes to the appraisal ring ("sürpriz bozuldu" for an unfinished work).
+
+    One act is counted once: a confession about something she already noticed (`kurcalama_izi`, keyed by the thing,
+    kept as long as the ledger would merge the same grievance) opens nothing new; his honesty repairs the open
+    `kurcalama` grievance by `kurcalama_durustluk` × `siddet` and softens hurt by the same share. `baslik` is only
+    the item title (never Eray's words or screen text). Returns (state, act); `act` (sub, strength, cause, effect,
+    memory weight, speech share) is None when nothing new happened. AFFECT_CHANGED after the mood lock."""
+    from soul.affect import appraisal, grievances
+
+    sub = sub if sub in KURCALAMA_ALT else "diger"
+    try:
+        raw = float(siddet)
+    except (TypeError, ValueError):
+        raw = 0.0
+    raw = _clamp(raw) if math.isfinite(raw) else 0.0
+    rows, durustluk = _kurcalama_p()
+    row = rows.get(sub) if isinstance(rows.get(sub), dict) else {}
+    title = " ".join(str(baslik or "").split())[:60]
+    grp = _kurcalama_grup(sub)
+    act = None
+    rica = _kus_rica()   # kilit sırası: rapport mood kilidi DIŞINDA (yalnız yazma kapısı)
+    with _LOCK:
+        data = _load()
+        now = time.time()
+        _decay(data, eray=False)
+        izi = data.get("kurcalama_izi") if isinstance(data.get("kurcalama_izi"), dict) else {}
+        izi = {k: v for k, v in izi.items() if isinstance(v, dict)
+               and now - float(v.get("t") or 0.0) <= grievances.MERGE_WINDOW_SEC}
+        prev = izi.get(grp)
+        if raw > 0.0 and itiraf and prev is not None:
+            if prev.get("kaynak") == "algi":
+                q = durustluk * raw
+                grievances.repair(data, q, kinds=("kurcalama",), now=now)
+                ax = _axes(data)
+                ax["hurt"] = _clamp(float(ax["hurt"]) * (1.0 - q))
+                appraisal.kurcalama(data, str(prev.get("sub") or sub), title or str(prev.get("ad") or ""), raw, now,
+                                    itiraf=True, bilinen=True)
+                _push(data, "kurcalama_itiraf")
+                prev["kaynak"] = "itiraf"
+                prev["t"] = now
+        elif raw > 0.0 and row:
+            s = raw * (0.5 + _num(data, "affinity", DEFAULTS["affinity"]))
+            before = grievances.severities(data)
+            ax = _axes(data)
+            for key in _KURCALAMA_EKSEN:
+                try:
+                    per = float(row.get(key) or 0.0)
+                except (TypeError, ValueError):
+                    continue
+                if not math.isfinite(per) or not per:
+                    continue
+                cur = _clamp(float(ax[key]))
+                d = per * s
+                ax[key] = _clamp(cur + d * (1.0 - cur) if d > 0 else cur + d * cur)
+            if sub in _KURCALAMA_KIRGIN:
+                sev = float(row.get("kirginlik") or 0.0) * s
+                if sev >= grievances.MIN_SEVERITY:
+                    grievances.open_(data, "kurcalama", appraisal.kurcalama_kirginlik(sub), min(1.0, sev), now)
+            rec = appraisal.kurcalama(data, sub, title, min(1.0, s), now, itiraf=itiraf)
+            _push(data, "kurcalama")
+            _kus_from_grievances(data, before, now)
+            izi[grp] = {"t": now, "sub": sub, "ad": title, "kaynak": "itiraf" if itiraf else "algi"}
+            act = {"sub": sub, "s": min(1.0, s), "cause": str(rec.get("cause") or ""),
+                   "effect": str(rec.get("effect") or ""), "ad": title, "itiraf": bool(itiraf),
+                   "hatira": float(row.get("hatira") or 0.0) if sub in _KURCALAMA_KIRGIN else 0.0,
+                   "soz": float(row.get("soz") or 0.0)}
+        data["kurcalama_izi"] = izi
+        _grievance_floor(data, now)
+        _kus_pace(data, now, rica)
+        _save(data)
+        out = dict(data)
+    _publish_affect()
+    return out, act
 
 
 def note_axes(trigger: str = "note_axes", **deltas) -> dict:

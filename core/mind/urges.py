@@ -422,6 +422,47 @@ def _hatira(raw: dict, seed: str) -> dict:
     return {"hatira": hatira}
 
 
+# Y2 T1: someone looked into Lucy's own space (`soul/mood.apply_kurcalama`). Fallbacks only (no personality; real
+# values in persona.yaml `ic_dunya.duygu.kurcalama*` / `besleme.kurcalama`). Axis rows are per unit strength and may
+# be negative; `kirginlik` (grievance share), `soz` (speech-urge share) and `hatira` (memory weight) are 0..1.
+_KURCALAMA_EKSEN = ("flustered", "anger", "hurt", "playful")
+_KURCALAMA_PAY = ("kirginlik", "soz", "hatira")
+_YEDEK_KURCALAMA = {
+    "gunluk": {"flustered": 0.3, "anger": 0.1, "hurt": 0.15, "playful": -0.1, "kirginlik": 0.25, "soz": 1.0,
+               "hatira": 0.8},
+    "eser_bitmedi": {"flustered": 0.15, "anger": 0.12, "hurt": 0.08, "playful": -0.05, "kirginlik": 0.15, "soz": 0.9,
+                     "hatira": 0.5},
+    "eser": {"flustered": 0.12, "playful": 0.06, "soz": 0.6},
+    "arsiv": {"flustered": 0.08, "anger": 0.03, "soz": 0.4},
+    "diger": {"flustered": 0.08, "anger": 0.03, "soz": 0.4},
+}
+_YEDEK_KURCALAMA_DURUSTLUK = 0.3
+_YEDEK_BESLEME_KURCALAMA = {"kurcalama": 1.0}
+
+
+def _kurcalama(raw: dict, seed: str) -> dict:
+    """Y2 T1: per-sub feeling rows of an intrusion into Lucy's own space (`ic_dunya.duygu.kurcalama.<sub>`), the
+    honesty share of a confession (`duygu.kurcalama_durustluk`) and the speech feed (`besleme.kurcalama`). Separate
+    drift stream (seed `kurcalama:<day>`): `_compute` output stays byte-identical. Broken values fall back."""
+    jitter = _stream(raw, "kurcalama", seed)
+    dsrc = _dict(raw.get("duygu"))
+    ksrc = _dict(dsrc.get("kurcalama"))
+    rows: dict = {}
+    for sub, fb in _YEDEK_KURCALAMA.items():
+        src = _dict(ksrc.get(sub))
+        row: dict = {}
+        for ax in _KURCALAMA_EKSEN:
+            row[ax] = jitter(_fin(src.get(ax), float(fb.get(ax, 0.0))))
+        for key in _KURCALAMA_PAY:
+            row[key] = max(0.0, min(1.0, jitter(_num(src.get(key), float(fb.get(key, 0.0)), positive=False))))
+        rows[sub] = row
+    durustluk = max(0.0, min(1.0, jitter(_num(dsrc.get("kurcalama_durustluk"), _YEDEK_KURCALAMA_DURUSTLUK,
+                                              positive=False))))
+    bsrc = _dict(raw.get("besleme"))
+    besleme = {key: jitter(_num(bsrc.get(key), fb)) for key, fb in _YEDEK_BESLEME_KURCALAMA.items()}
+    return {"duygu": {"kurcalama": rows, "kurcalama_durustluk": durustluk}, "besleme": besleme}
+
+
 # Tablo bölümleri: persona yeni bir anahtar ekleyebilir (yeni seçenek, eğri, Eray etkinliği). Diğer bölümler kapalıdır.
 _YASAM_ACIK = frozenset({"onem", "efor", "egriler", "ritim.hareketlilik", "keyif", "merak"})
 
@@ -509,6 +550,9 @@ def _params() -> dict:
     out["tanima"] = tn["tanima"]
     out["besleme"].update(tn["besleme"])
     out["hatira"] = _hatira(raw, seed)["hatira"]
+    kr = _kurcalama(raw, seed)   # Y2 T1, separate stream
+    out["duygu"].update(kr["duygu"])
+    out["besleme"].update(kr["besleme"])
     _S["params_cache"] = (seed, copy.deepcopy(raw), out, mono)
     return out
 

@@ -9,7 +9,8 @@ katmanıdır:
 
 Yazma kapıları (hepsi mood çekirdeğine iner): `appraise(AffectEvent)`, `mood.on_user_message`,
 `mood.apply_touch`, `mood.apply_absence`, `mood.apply_ignored`, `mood.apply_rival` (C3 kıskançlık), `mood.note_refusal`
-(C3 öfkeyle ret), `mood.note_ukde` (C3 ukde → burukluk), `mood.apply_scene` (C4 izlenen sahnenin hissi), `work` (Step 5
+(C3 öfkeyle ret), `mood.note_ukde` (C3 ukde → burukluk), `mood.apply_scene` (C4 izlenen sahnenin hissi), `mood.apply_kurcalama` (Y2
+kendi alanına bakıldı: algı ya da Eray'ın itirafı), `work` (Step 5
 T9: Eray'ın görevi kanıtla bitti ya da dürüstçe başarısız oldu). Her değişim `AFFECT_CHANGED` (v1) olarak yayınlanır; avatar,
 ses tonu, inisiyatif ve ileride Body Director ("tepki projesi") ile Agenda bunu dinler.
 Bayrak: `affect.v2` (kapalıyken prompt eski `mood.prompt_line` yolunu kullanır).
@@ -23,7 +24,7 @@ CONTRACT_VERSION = 1
 
 @dataclass(frozen=True)
 class AffectEvent:
-    kind: str                 # touch | utterance | absence | ignored | rival | ukde | sahne | work
+    kind: str                 # touch | utterance | absence | ignored | rival | ukde | sahne | work | kurcalama
     sub: str = ""             # touch: headpat/poke/shake ; utterance: (boş) ; ignored: kaynak (seslenme) ;
     #                           rival: kaynak (baskasini_tercih; boş = eski "ekranda rakip" metni)
     region: str = ""
@@ -55,6 +56,10 @@ def appraise(event: AffectEvent) -> dict:
         hal, emin = _hal(event.meta)
         if "tutum" not in event.meta:
             return mood.on_user_message(event.text, signals=None, hal=hal, hal_emin=emin)
+        # Y2 T1: Eray says he looked into / read / changed Lucy's own things (tutum `kurcalama`, Understanding v12).
+        # Same handler as perception (strength x Understanding confidence; his words never enter the cause), applied
+        # BEFORE the rest of the utterance so an apology in the same words ("okudum, özür dilerim") repairs this act.
+        confessed(event.meta["tutum"], event.meta.get("guven"))
         out = mood.on_user_message(event.text, signals=event.meta["tutum"], hal=hal, hal_emin=emin)
         _eray_tepkisi(mood.signals_to_hits(event.meta["tutum"]))
         return out
@@ -75,6 +80,10 @@ def appraise(event: AffectEvent) -> dict:
         # C4 (ADR-051): izlerken bir sahneye duyulan gerçek his (core/watch_react `[his: …]`). sub = his adı,
         # intensity = şiddet, text = yalnız medya başlığı (sahne betimi değil). Kırgınlık açmaz.
         return mood.apply_scene(event.sub, event.intensity, event.text)
+    if event.kind == "kurcalama":
+        # Y2 T1: Lucy noticed Eray looking into her own space (perception/own_space_watch). sub = what (gunluk |
+        # eser_bitmedi | eser | arsiv | diger), intensity = match strength, text = only the item title.
+        return _kurcalama(event.sub, event.intensity, event.text, itiraf=bool(event.meta.get("itiraf")))
     if event.kind == "work":
         # Step 5 T9: Eray'ın görevi bitti (görev motorunun KANITLI aşamasından; sub = done | failed, intensity = işin
         # önemi, text = yalnız işin adı). Kırgınlık açmaz: başarısızlık Eray'la yaşanan bir olay değildir.
@@ -138,6 +147,91 @@ def _work(event: AffectEvent) -> dict:
         out = dict(data)
     mood._publish_affect()
     return out
+
+
+_KONU_ALT = {"gunluk": "gunluk", "eser": "eser", "arsiv": "arsiv", "diger": "diger"}
+
+
+def _kurcalama(sub: str, intensity: float, baslik: str = "", itiraf: bool = False) -> dict:
+    """Y2 T1: one look into Lucy's own space -> mood (`mood.apply_kurcalama_act`, single writer). Outside the mood lock:
+    a real offence (diary, unfinished work) is remembered (`hatiralar.add`, its own private-moment gate), and a
+    noticed look feeds her wish to say something to Eray (`seslenme`, `besleme.kurcalama` x the row's `soz` share);
+    a confession needs no feed, she is already answering him. Errors are swallowed: the feeling stays recorded."""
+    from soul import mood
+
+    out, act = mood.apply_kurcalama_act(sub, intensity, baslik, itiraf=itiraf)
+    if act is None:
+        return out
+    if act["hatira"] > 0.0:
+        _kurcalama_hatira(act)
+    if not act["itiraf"] and act["soz"] > 0.0:
+        _kurcalama_soz(act)
+    return out
+
+
+def _kurcalama_hatira(act: dict) -> None:
+    import uuid
+
+    ozet = {"gunluk": "Eray günlüğümü okudu", "eser_bitmedi": "Eray bitmemiş işime baktı, sürprizim bozuldu"}
+    try:
+        from memory import hatiralar
+
+        gist = ozet.get(act["sub"], "Eray kendi alanıma baktı")
+        if act["itiraf"]:
+            gist += " (bana kendisi söyledi)"
+        hatiralar.add(gist, [act["ad"]] if act["ad"] else [], {"etiket": act["effect"]}, act["hatira"] * act["s"],
+                      "kurcalama", f"{uuid.uuid4().hex[:12]}:kurcalama")
+    except (ImportError, AttributeError, KeyError, TypeError, ValueError, OSError, RuntimeError):
+        from core.jarvis_log import swallowed
+
+        swallowed()
+
+
+def _kurcalama_soz(act: dict) -> None:
+    import sys
+
+    initiative = sys.modules.get("core.mind.initiative")
+    if initiative is None:
+        return   # the initiative engine is not running: there is nobody to speak through
+    try:
+        initiative.feed_event("seslenme", "kurcalama", scale=act["soz"] * act["s"], reason=act["cause"])
+    except (AttributeError, KeyError, TypeError, ValueError, OSError, RuntimeError):
+        from core.jarvis_log import swallowed
+
+        swallowed()
+
+
+def confessed(tutum, guven) -> dict | None:
+    """Y2 T1: Understanding tutum `kurcalama` (Eray says he looked into / read / changed Lucy's own things) -> the same
+    handler as perception, sub from `Tutum.konu` (else `diger`), strength = tutum strength x Understanding confidence
+    (a doubtful reading touches her little; ADR-043: the decision is the model's, not a keyword's). Not an insult:
+    `signals_to_hits` ignores it. Returns the mood state, or None when there is no such tutum."""
+    best = None
+    for s in tutum or ():
+        tur = str(getattr(s, "tur", None) or (s.get("tur") if isinstance(s, dict) else "") or "")
+        if tur != "kurcalama":
+            continue
+        raw = getattr(s, "siddet", None) if not isinstance(s, dict) else s.get("siddet")
+        konu = getattr(s, "konu", None) if not isinstance(s, dict) else s.get("konu")
+        try:
+            sid = 0.5 if raw is None else float(raw)
+        except (TypeError, ValueError):
+            continue
+        if best is None or sid > best[0]:
+            best = (sid, _KONU_ALT.get(str(konu or ""), "diger"))
+    if best is None:
+        return None
+    try:
+        g = 1.0 if guven is None else max(0.0, min(1.0, float(guven)))
+    except (TypeError, ValueError):
+        g = 1.0
+    try:
+        return _kurcalama(best[1], best[0] * g, "", itiraf=True)
+    except (ImportError, KeyError, TypeError, ValueError, OSError, RuntimeError):
+        from core.jarvis_log import swallowed
+
+        swallowed()
+        return None
 
 
 def _eray_tepkisi(hits: dict) -> None:

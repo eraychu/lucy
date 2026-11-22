@@ -286,6 +286,50 @@ def scene(data: dict, his: str, siddet: float, ozet: str = "", now: float | None
     return record(data, "sahne", cause, effect, w, t)
 
 
+# ------------------------------------------------------------------ kendi alanı (Y2 T1)
+# What was looked at -> how it reads to Lucy (cause) and what it left (effect). Only the item title is quoted.
+_KURCALAMA_NE = {"gunluk": "günlüğünü", "eser_bitmedi": "bitmemiş işini", "eser": "bitmiş bir eserini",
+                 "arsiv": "arşivini", "diger": "kendi alanındaki bir şeyi"}
+_KURCALAMA_ETKI = {"gunluk": "utanma ve mahremiyetinin çiğnenmesi", "eser_bitmedi": "sürpriz bozuldu",
+                   "eser": "utangaç bir sevinç", "arsiv": "hafif utanma", "diger": "hafif utanma"}
+_KURCALAMA_KIRGIN = {"gunluk": "günlüğümü okudu", "eser_bitmedi": "bitmemiş işime baktı, sürprizimi bozdu"}
+
+
+def kurcalama_kirginlik(sub: str) -> str:
+    """Grievance cause for an intrusion that is a real offence (diary, unfinished work)."""
+    return _KURCALAMA_KIRGIN.get(sub, "kendi alanımı karıştırdı")
+
+
+def kurcalama(data: dict, sub: str, baslik: str, siddet: float, now: float | None = None, itiraf: bool = False,
+              bilinen: bool = False) -> dict:
+    """Eray looked into Lucy's own space (`mood.apply_kurcalama_act`) -> cause record. `itiraf`: he said so himself
+    (Understanding); `bilinen`: she had already noticed it, so his honesty is the new thing. `baslik`: only the item
+    title (Eray's words / screen text never go here). A repeat of the newest same record refreshes it (format work)."""
+    t = _now(now)
+    raw = " ".join(str(baslik or "").split())
+    quote = raw[:60] + ("…" if len(raw) > 60 else "")
+    ne = _KURCALAMA_NE.get(sub, _KURCALAMA_NE["diger"])
+    if itiraf:
+        cause = f"Eray {ne} kurcaladığını kendisi söyledi"
+    else:
+        cause = f"Eray {ne} kurcaladı"
+    cause += f" («{quote}»)" if quote else ""
+    effect = "dürüstlüğü içini biraz yumuşattı" if bilinen else _KURCALAMA_ETKI.get(sub, _KURCALAMA_ETKI["diger"])
+    s = max(0.0, min(1.0, float(siddet)))
+    # mühendislik (kayıt ağırlığı): neden listesindeki önem sırası; duygu ekseni değildir, davranış sayısı taşımaz.
+    w = 0.3 + 0.4 * s
+    ring = data.get("appraisals") if isinstance(data.get("appraisals"), list) else []
+    last = ring[-1] if ring else None
+    if (isinstance(last, dict) and last.get("kind") == "kurcalama" and last.get("cause") == cause[:120]
+            and last.get("effect") == effect):
+        last.update(t=round(t, 1), w=round(max(float(last.get("w") or 0.0), w), 2))
+        with _PENDING_LOCK:
+            _PENDING.append(last)
+            del _PENDING[:-20]
+        return last
+    return record(data, "kurcalama", cause, effect, w, t)
+
+
 # ------------------------------------------------------------------ iş sonucu (Step 5 T9)
 _IS_ETKI = {"done": "keyif", "failed": "burukluk"}
 

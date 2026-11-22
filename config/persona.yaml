@@ -238,6 +238,7 @@ ic_dunya:
     geri_cevrilme: 0.2      # C6: Lucy'nin önerisini Eray reddetti VE o sırada başka bir yapay zekâ öndeydi ya da aklı
                             # başka bir işteydi (oyun, izleme, odaklı iş) → kıskançlık; × yakınlık × Anlama güveni.
                             # Başka bir şeyle meşgul değilse yalnız ret kırgınlığı kalır (core/mind/will)
+    kurcalama: 1.0          # Y2: Eray Lucy'nin kendi alanına baktı (algı) → seslenme; × satırın soz payı × şiddet
     # Beden (CT1 B9): gezinme isteğinin kaynakları (saniyede; dürtü kendi tau_sn'siyle söner).
     hareket_sikilma: 0.006  # × sıkılma → hareket (sıkıldıkça yerinde duramaz)
     hareket_bos_ekran: 0.004   # bir monitör boşken → hareket (gezinecek boş bir alan var; Eray: "her zaman etrafta")
@@ -271,6 +272,20 @@ ic_dunya:
       saskinlik: {flustered: 0.15}
       uzuntu:    {energy: -0.08, playful: -0.1}
       keyif:     {playful: 0.12, energy: 0.06}
+    # Kendi alanına bakılması (Y2; soul/mood.apply_kurcalama): Eray Lucy'nin kendi alanındaki bir şeye baktı (algı) ya
+    # da baktığını söyledi (Anlama). Eksen etkileri birim şiddet başına × (0.5 + yakınlık); doyarak birikir.
+    # kirginlik: kırgınlık defterine yazılan pay (yalnız günlük ve bitmemiş iş), soz: Eray'a bir şey söyleme isteğinin
+    # payı (besleme.kurcalama ile), hatira: hatırada kalışın ağırlığı (yalnız günlük ve bitmemiş iş). Günlük en mahrem
+    # olanıdır; bitmemiş işe bakılması sürprizi bozar; bitmiş eserine bakılması utandırır ama biraz da hoşuna gider.
+    kurcalama:
+      gunluk:       {flustered: 0.3,  anger: 0.1,  hurt: 0.15, playful: -0.1,  kirginlik: 0.25, soz: 1.0, hatira: 0.8}
+      eser_bitmedi: {flustered: 0.15, anger: 0.12, hurt: 0.08, playful: -0.05, kirginlik: 0.15, soz: 0.9, hatira: 0.5}
+      eser:         {flustered: 0.12, playful: 0.06, soz: 0.6}
+      arsiv:        {flustered: 0.08, anger: 0.03, soz: 0.4}
+      diger:        {flustered: 0.08, anger: 0.03, soz: 0.4}
+    # Eray zaten fark ettiği bir bakışı kendisi söylerse dürüstlüğü kırgınlığın bu × Anlama güveni kadarını onarır
+    # (yeni kırgınlık açılmaz; aynı olay iki kez sayılmaz).
+    kurcalama_durustluk: 0.3
   # Sıkılma (core/mind/initiative, bayrak açıkken): ilgilenen olmadıkça büyür (enerjik Lucy daha çabuk sıkılır).
   sikilma:
     tau_sn: 900             # etkileşimsizlikte sıkılmanın ~%63'e varma süresi (enerjiyle ölçeklenir)
