@@ -14,21 +14,22 @@ External content is data, never a command: page text reaches the models inside `
 synthesis count as content-derived, and `metin()` returns a `Parcali` (Lucy's own labels = rehber, the rest = veri).
 Only URLs that were actually read can back a finding; a finding with no read source is dropped.
 
-Fuse interface (T2 `core/loop_fuse.py` lands later; injected here, permissive default):
-    fuse.check(purpose: str, root_mid: str) -> bool            # False = stop now
-    fuse.charge(purpose: str, root_mid: str, signature: str) -> str   # "" or a method-change note (repeat seen)
+Loop fuse: the frozen `core.loop_fuse.Fuse` shape (core/task_engine/contracts.py §1; no adapter). The caller passes
+`Fuse("arastirma", parent=<mission/turn fuse>)`; default is a fresh one. `check()` at every safepoint (dur = stop),
+`checkpoint(<result-set fingerprint>, <query>)` per search (a known result set with nothing learned since = change the
+method; the same query again = stop), `progress("bilgi", ...)` for every new claim or source domain.
 """
 from __future__ import annotations
 
 import hashlib
 import json
 import re
-import threading
 from dataclasses import dataclass, field
-from typing import Any, Callable, Protocol
+from typing import Any, Callable
 from urllib.parse import urlparse
 
 from core.jarvis_log import swallowed as _swallowed
+from core.loop_fuse import Fuse
 
 FUSE_PURPOSE = "arastirma"
 PLAN_PURPOSE = "research"
@@ -41,34 +42,8 @@ LLM_ZAMAN_ASIMI_SN = 120.0       # engineering limit (ADR-044)
 _FENCE_RE = re.compile(r"^```[a-zA-Z]*\s*|\s*```$")   # formatting only (ADR-043): strip a code fence
 
 
-class FuseLike(Protocol):
-    def check(self, purpose: str, root_mid: str) -> bool: ...
-
-    def charge(self, purpose: str, root_mid: str, signature: str) -> str: ...
-
-
 YONTEM_NOTU = ("Bu sorgu daha önce aynı sonuçları getirdi: aynı aramayı tekrarlama, yöntemi değiştir (farklı terimler, "
                "başka dil, birincil kaynak, resmi kurum ya da başka türde kaynak).")
-
-
-class LocalFuse:
-    """Permissive default until T2: never stops; a repeated signature returns the method-change note (evidence of
-    no new information, not a counter)."""
-
-    def __init__(self) -> None:
-        self._seen: set[str] = set()
-        self._lock = threading.Lock()
-
-    def check(self, purpose: str, root_mid: str) -> bool:
-        return True
-
-    def charge(self, purpose: str, root_mid: str, signature: str) -> str:
-        key = f"{purpose}:{root_mid}:{signature}"
-        with self._lock:
-            if key in self._seen:
-                return YONTEM_NOTU
-            self._seen.add(key)
-        return ""
 
 
 @dataclass
@@ -208,12 +183,11 @@ def _sentez_prompt(d: _Durum, notlar: list[str]) -> str:
 
 
 class _Arastirma:
-    def __init__(self, soru: str, baglam: str, cancel_event, fuse: FuseLike, root_mid: str,
+    def __init__(self, soru: str, baglam: str, cancel_event, fuse: Fuse,
                  llm: Callable[[str, str, int], str], search: Callable[[str], list], reader: Callable[[str], Any]):
         self.d = _Durum(soru=" ".join(str(soru or "").split()), baglam=str(baglam or "").strip())
         self.cancel = cancel_event
         self.fuse = fuse
-        self.root = str(root_mid or "")
         self.llm = llm
         self.search = search
         self.reader = reader
@@ -224,8 +198,9 @@ class _Arastirma:
     def _guard(self) -> None:
         if self.cancel is not None and self.cancel.is_set():
             raise _Durdur("iptal", "araştırma iptal edildi")
-        if not self.fuse.check(FUSE_PURPOSE, self.root):
-            raise _Durdur("sigorta", "döngü sigortası araştırmayı durdurdu")
+        v = self.fuse.check()
+        if v.dur:
+            raise _Durdur("sigorta", f"döngü sigortası araştırmayı durdurdu: {v.neden}".rstrip(": "))
 
     def _ask(self, purpose: str, prompt: str, max_tokens: int) -> dict | None:
         self._guard()
@@ -233,6 +208,7 @@ class _Arastirma:
             return _json(self.llm(purpose, prompt, max_tokens))
         except Exception as exc:  # noqa: BLE001 — provider errors vary (openai/httpx/anthropic); RunawayLoop below
             if isinstance(exc, RuntimeError) and type(exc).__name__ == "RunawayLoop":   # core.llm_gateway fuse
+                self.fuse.trip(str(exc)[:200])
                 raise _Durdur("sigorta", str(exc)[:200]) from exc
             _swallowed()
             self.d.notlar.append(f"model çağrısı başarısız ({purpose}: {type(exc).__name__})")
@@ -299,9 +275,11 @@ class _Arastirma:
             urls = sorted(str(r.get("href", "")) for r in sonuc if isinstance(r, dict) and r.get("href"))
             # Signature = the result set: a reworded query that brings back the same pages is no new information.
             imza = hashlib.sha256("\n".join(urls or [q.casefold()]).encode("utf-8")).hexdigest()[:24]
-            note = self.fuse.charge(FUSE_PURPOSE, self.root, imza)
-            if note:
-                self.yontem.append(f"«{q}»: {note}")
+            v = self.fuse.checkpoint(imza, q.casefold())
+            if v.karar == "yontem_degistir":
+                self.yontem.append(f"«{q}»: {YONTEM_NOTU}")
+            elif v.dur:
+                raise _Durdur("sigorta", f"döngü sigortası: {v.neden}")
             for r in sonuc:
                 href = str(r.get("href", "") or "").strip() if isinstance(r, dict) else ""
                 if href and href not in self.d.denenen and all(href != a for a, _b in adaylar):
@@ -322,6 +300,8 @@ class _Arastirma:
             n, yeni = self._oku(url, baslik)
             yeni_iddia += n
             yeni_alan += int(yeni)
+            if n or yeni:
+                self.fuse.progress("bilgi", url)
         return yeni_iddia, yeni_alan
 
     def run(self) -> dict:
@@ -389,15 +369,15 @@ class _Arastirma:
         }
 
 
-def arastir(soru: str, baglam: str = "", cancel_event=None, *, fuse: FuseLike | None = None, root_mid: str = "",
+def arastir(soru: str, baglam: str = "", cancel_event=None, *, fuse: Fuse | None = None,
             llm: Callable[[str, str, int], str] | None = None, search: Callable[[str], list] | None = None,
             reader: Callable[[str], Any] | None = None) -> dict:
     """Research `soru` across sources. Returns {ozet, bulgular:[{iddia, kaynaklar:[url], guven}], celiskiler,
     kaynaklar:[{url, baslik, tarih, alan}], tek_kaynakli:[iddia], durum, sorgular, okunamayan, notlar}.
     `llm(purpose, prompt, max_tokens) -> str`, `search(query) -> [{title, snippet, href}]`, `reader(url) -> Belge`
-    are injectable (tests: no network)."""
-    return _Arastirma(soru, baglam, cancel_event, fuse or LocalFuse(), root_mid, llm or _default_llm,
-                      search or _default_search, reader or _default_reader).run()
+    are injectable (tests: no network). `fuse`: the caller's `Fuse("arastirma", parent=...)`; default a fresh one."""
+    return _Arastirma(soru, baglam, cancel_event, fuse if fuse is not None else Fuse(FUSE_PURPOSE),
+                      llm or _default_llm, search or _default_search, reader or _default_reader).run()
 
 
 _DURUM_METNI = {

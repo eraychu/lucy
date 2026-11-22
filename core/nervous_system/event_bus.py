@@ -58,13 +58,26 @@ OZERK_IS = "ozerk.is"
 # Yaşam motoru bir kendiliğinden kararı yürüttü (core/mind/arbiter; Y1 ADR-058; sözleşme v1; kilit dışında):
 # {v, secenek, tur, etkinlik, neden, kaynak, sonuc}
 YASAM_KARAR = "yasam.karar"
+# Step 5 (T2 owns the topic list; payload contracts in core/task_engine/contracts.py EVENTS):
+# Loop fuse verdict (core/loop_fuse): {v, kapsam, karar: yontem_degistir|dur, neden}. Consumers: mission record /
+# debug panel (T4b, MM2).
+SIGORTA = "sigorta"
+# Mission phase/schedule/sub-agent change (core/task_engine scheduler/engine): {v, mid, is_id, durum, kind, oncelik,
+# parent_id}. Consumers: ResultDesk (MM3), understanding context (MM5).
+GOREV = "gorev"
+# Novel process triple seen by the 0-token process ring (perception/process_ring): {v, pid, ad, ust, yol, ts}.
+# Consumer: core/arac/surec.py process read (T5), will (behind autonomy.enabled()).
+SUREC_OLAYI = "surec.olayi"
+# Evidence vault capture/verdict (perception/evidence_vault): {v, mid, kanit_id, tur, sonuc}. Consumer: mission
+# record / ResultDesk (MM3).
+KANIT = "kanit"
 
 TOPICS = frozenset({USER_ACTIVITY, LUCY_SPOKE, SCREEN_CHANGED,
                     SCENE_OBSERVED, HEARTBEAT_TICK, AUTONOMOUS_IMPULSE, USER_GAZE,
                     AUDIO_SPIKE, BOND_CHANGED, RECONCILIATION, AFFECTION_PULSE,
                     POSTURE_CHANGED, PHYSICAL_CONTACT, ACTIVITY_CHANGED,
                     PRESENCE_CHANGED, AFFECT_CHANGED, SCREEN_STATE, SCREEN_RIVAL_AI, WILL_STANCE,
-                    DONUS_RAPORU, OZERK_IS, YASAM_KARAR})
+                    DONUS_RAPORU, OZERK_IS, YASAM_KARAR, SIGORTA, GOREV, SUREC_OLAYI, KANIT})
 
 
 @dataclass

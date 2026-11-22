@@ -86,6 +86,16 @@ def data_file(env: str, name: str) -> Path:
     return d / name
 
 
+def data_dir(env: str, name: str) -> Path:
+    """Directory counterpart of `data_file`: `env` if set, `data/<name>/` in Lucy's process, else a per-process
+    scratch dir. The directory exists on return."""
+    d = data_file(env, name)
+    if d not in _MADE_DIRS:
+        d.mkdir(parents=True, exist_ok=True)
+        _MADE_DIRS.add(d)
+    return d
+
+
 def atomic_write_text(path: Path | str, text: str, encoding: str = "utf-8") -> None:
     """`path`'e yarım dosya bırakmadan yazar: benzersiz geçici dosya + fsync + `os.replace`.
 

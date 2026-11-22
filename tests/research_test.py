@@ -148,25 +148,16 @@ def test_cancel_before_and_during():
     assert out["durum"] == "iptal" and len(reader.calls) == 1, (out["durum"], reader.calls)
 
 
-class _TripFuse:
-    def __init__(self, allow):
-        self.allow = allow
-        self.checks: list[tuple[str, str]] = []
+def test_fuse_stops_when_the_parent_fuse_trips():
+    from core.loop_fuse import Fuse
 
-    def check(self, purpose, root_mid):
-        self.checks.append((purpose, root_mid))
-        return len(self.checks) <= self.allow
-
-    def charge(self, purpose, root_mid, signature):
-        return ""
-
-
-def test_fuse_stops_and_is_keyed_by_purpose_and_root():
-    fuse = _TripFuse(allow=2)
-    out = R.arastir("fiyat?", fuse=fuse, root_mid="m42", llm=_LLM({"sorgular": ["q1"]}, [_synth()]),
-                    search=_search(URLS), reader=_reader(PAGES))
-    assert out["durum"] == "sigorta"
-    assert fuse.checks[0] == (R.FUSE_PURPOSE, "m42")
+    parent = Fuse("gorev:m42")
+    fuse = Fuse(R.FUSE_PURPOSE, parent=parent)
+    reader = _reader(PAGES, hook=lambda url: parent.trip("görev döngüde"))
+    out = R.arastir("fiyat?", fuse=fuse, llm=_LLM({"sorgular": ["q1"]}, [_synth()]),
+                    search=_search(URLS), reader=reader)
+    assert out["durum"] == "sigorta" and len(reader.calls) == 1, (out["durum"], reader.calls)
+    assert any("görev döngüde" in n for n in out["notlar"]), out["notlar"]
 
 
 def test_runaway_loop_from_gateway_is_a_fuse_stop():

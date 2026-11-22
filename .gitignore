@@ -74,6 +74,9 @@ data/preferences.json
 # Mission evidence (screen frames of Eray's desktop) and mission state: private runtime data
 data/evidence/
 data/missions/
+# Long-process output logs (core/proc_handles) and the process ring baseline (perception/process_ring): runtime data
+data/proc_logs/
+data/process_baseline.json
 
 # Agent git worktrees (Claude Code isolation)
 .claude/worktrees/
