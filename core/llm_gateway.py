@@ -283,7 +283,8 @@ def _record_cost(provider: str, model: str, usage):
 # Doküman: {"thinking": {"type": "disabled"}}.
 # `chat` BİLİNÇLİ olarak dışarıda: ana sohbet tam kapasite (thinking açık) çalışır.
 # Thinking yalnız hız/kota kritik yardımcı amaçlarda (critic/observer/live) kapatılır.
-NO_THINKING_PURPOSES = {"critic", "observer", "live", "understand"}
+# `ext` = an extension's brokered utility call (Step 6 S3, ADR-056).
+NO_THINKING_PURPOSES = {"critic", "observer", "live", "understand", "ext"}
 
 
 def _prepare(provider: str, purpose: str, kw: dict) -> dict:

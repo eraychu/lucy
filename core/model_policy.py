@@ -81,6 +81,9 @@ _DEFAULTS = {
     # (MM2; Sonnet-class, plan v3 P3).
     "mission_critic": [_OPUS, ("deepseek", None), ("openrouter", None), ("gemini", None)],
     "mission_recover": [_SONNET, ("deepseek", None), ("openrouter", None), ("gemini", None)],
+    # Step 6 S3: an extension's `llm` request through the CORE broker. ONE purpose for all extensions (one shared
+    # runaway fuse; the id is a metrics unit tag), cheapest tier with the extract profile (Haiku, low effort).
+    "ext": [_HAIKU, ("deepseek", None), ("openrouter", None)],
 }
 
 # Rol profilleri (spec tablosu; config/agents.json → anthropic_profiles önceliklidir). Opus 5.5'te düşünme
@@ -98,6 +101,7 @@ _ANTHROPIC_PROFILES: dict[str, dict] = {
     **{p: _DEEP for p in ("planner", "mission_planner", "mission_worker", "critic", "learn", "yasam_yansima",
                               "tanima", "recovery", "research", "mission_critic")},
     "research_extract": _EXTRACT,
+    "ext": _EXTRACT,
     "mission_recover": _RECOVER,
 }
 
