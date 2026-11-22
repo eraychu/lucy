@@ -5,7 +5,7 @@ Lucy'yi baslatmaz/durdurmaz.
 
 Kullanim:
   python tools/lucy_video.py record OUT.mp4 --seconds N [--fps 30] [--follow] [--monitor K]
-  python tools/lucy_video.py analyze OUT.json
+  python tools/lucy_video.py analyze OUT.json [--json] [--log FILE [--log-from OFFSET]]
   python tools/lucy_video.py sheet OUT.mp4 SHEET.png [--n 12]
 Cikis kodu 2: Lucy penceresi bulunamadi.
 """
@@ -13,6 +13,7 @@ import argparse
 import ctypes
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -246,6 +247,7 @@ def cmd_record(a) -> int:
             sw, sa = _small_gray(win_crop), _small_gray(img)
             frames.append({
                 "t": time.perf_counter(),
+                "wall": time.time(),
                 "rect": list(cur) if cur else None,
                 "found": bool(rect),
                 "mon": mon,
@@ -283,7 +285,97 @@ def _fmt(segs):
     return ", ".join(f"{s:.1f}-{e:.1f}s" for s, e in segs[:6]) + (f" (+{len(segs) - 6})" if len(segs) > 6 else "")
 
 
+LOG_TS_RE = re.compile(r"^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?:\.\d+)?)\]")
+MANEUVER_RE = re.compile(r"\[walk\] maneuver(?P<rest>.*)", re.I)
+MANEUVER_END = ("end", "land", "landed", "done")
+MANEUVER_START = ("start", "begin", "takeoff", "jump")
+
+
+def parse_maneuvers(lines, pad: float = 0.15):
+    """Airborne windows [(wall0, wall1)] from `[walk] maneuver ... start|end` log lines (wall-clock stamped).
+    An unmatched start is closed at the last stamp seen; windows are padded by `pad` seconds."""
+    wins, open_t, last = [], None, None
+    for ln in lines:
+        m = LOG_TS_RE.match(ln)
+        if not m:
+            continue
+        try:
+            ts = time.mktime(time.strptime(m.group(1)[:19], "%Y-%m-%d %H:%M:%S")) + (
+                float("0" + m.group(1)[19:]) if len(m.group(1)) > 19 else 0.0)
+        except ValueError:
+            continue
+        last = ts
+        mm = MANEUVER_RE.search(ln)
+        if not mm:
+            continue
+        words = re.findall(r"[a-z]+", mm.group("rest").lower())
+        if any(w in MANEUVER_END for w in words):
+            if open_t is not None:
+                wins.append((open_t - pad, ts + pad))
+                open_t = None
+        elif any(w in MANEUVER_START for w in words) and open_t is None:
+            open_t = ts
+    if open_t is not None and last is not None:
+        wins.append((open_t - pad, last + pad))
+    return wins
+
+
+def analyze_meta(meta: dict, airborne=None) -> dict:
+    """Pure metrics for one recording. `airborne` = wall-clock windows masked out of the jump/teleport count.
+    `valid` is False when the frame-time p95 exceeds 2x the frame period (the run is unusable for judging)."""
+    fr = meta["frames"]
+    out = {"frames": len(fr), "valid": False, "reason": ""}
+    if len(fr) < 3:
+        out["reason"] = "too few frames"
+        return out
+    t = np.array([f["t"] for f in fr]) - fr[0]["t"]
+    dt = np.diff(t)
+    period = 1.0 / max(meta.get("fps") or 30, 1)
+    p95 = float(np.percentile(dt, 95))
+    out.update(duration=float(t[-1]), frame_p95_ms=p95 * 1000, frame_max_ms=float(dt.max()) * 1000,
+               fps=(len(fr) - 1) / max(float(t[-1]), 1e-9))
+    out["valid"] = p95 <= 2 * period
+    if not out["valid"]:
+        out["reason"] = f"frame-time p95 {p95 * 1000:.1f}ms > 2x period {period * 2000:.1f}ms"
+    rects = [f["rect"] for f in fr]
+    if any(r is None for r in rects):
+        out["window_metrics"] = False
+        return out
+    out["window_metrics"] = True
+    c = np.array([((r[0] + r[2]) / 2, (r[1] + r[3]) / 2) for r in rects])
+    step = np.hypot(*np.diff(c, axis=0).T)
+    walls = [f.get("wall") for f in fr][1:]
+    air = np.zeros(len(step), bool)
+    if airborne and all(w is not None for w in walls):
+        for i, w in enumerate(walls):
+            air[i] = any(a <= w <= b for a, b in airborne)
+    out["airborne_frames"] = int(air.sum())
+    ground = step[~air]
+    moving = ground[ground > 0.5]
+    med = float(np.median(moving)) if moving.size else 0.0
+    tt = t[1:]
+    tele = [int(i) for i in np.where((step > 3 * med) & (step > 40) & ~air)[0]] if med > 0 else []
+    out.update(path_px=float(step.sum()), max_jump_px=float(ground.max()) if ground.size else 0.0,
+               median_step_px=med, teleports=len(tele), teleport_at=[round(float(tt[i]), 2) for i in tele[:6]])
+    mons = [f["mon"] for f in fr]
+    out["monitor_changes"] = sum(1 for i in range(1, len(mons)) if mons[i] != mons[i - 1])
+    return out
+
+
 def cmd_analyze(a) -> int:
+    if getattr(a, "json_out", False):
+        with open(a.json, encoding="utf-8") as fh:
+            meta = json.load(fh)
+        air = None
+        if a.log:
+            try:
+                with open(a.log, "rb") as lf:
+                    lf.seek(a.log_from or 0)
+                    air = parse_maneuvers(lf.read().decode("utf-8", "replace").splitlines())
+            except OSError:
+                air = None
+        print(json.dumps(analyze_meta(meta, air)))
+        return 0
     with open(a.json, encoding="utf-8") as fh:
         meta = json.load(fh)
     fr = meta["frames"]
@@ -381,6 +473,9 @@ def main() -> int:
     r.add_argument("--monitor", type=int, default=None, help="dxcam output index (no Lucy window needed)")
     an = sub.add_parser("analyze")
     an.add_argument("json")
+    an.add_argument("--json", dest="json_out", action="store_true", help="machine-readable metrics")
+    an.add_argument("--log", help="system.log for the airborne mask ([walk] maneuver lines)")
+    an.add_argument("--log-from", type=int, default=0, help="byte offset where the clip started in --log")
     s = sub.add_parser("sheet")
     s.add_argument("video")
     s.add_argument("sheet")

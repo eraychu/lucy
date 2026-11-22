@@ -1,13 +1,17 @@
 """Lucy canlı senaryo paketi (geliştirici aracı): beden + söz-eylem tutarlılığı, video ile.
 
 Kullanım:
-  python tools/lucy_scenarios.py run [--out DIR] [--only NAME] [--review]
+  python tools/lucy_scenarios.py run [--out DIR] [--only NAME] [--review | --no-review]
+  python tools/lucy_scenarios.py review DIR [--l0 DIR0]     # Gemini review OUTSIDE the desktop lock -> verdict.json
 Lucy çalışmıyorsa `lucy_drive start --dev` ile açar (ve bitince kapatır); çalışıyorsa --dev ile açıldığını varsayar
-(`/api/debug/act` 404 verirse hata). Senaryolar: cross_monitor_dev, ask_move_natural, ask_move_serious, idle_life.
+(`/api/debug/act` 404 verirse hata). Senaryolar: cross_monitor_dev, ask_move_natural, ask_move_serious, idle_life, cross_rl, cross_lr, walk_stop,
+sit_window, idle_talk, look_at4, watch_turn (C5 body harness).
 Çıktı: DIR/report.md (+ DIR/<senaryo>.mp4/.json/.txt). Hiçbir adım sonsuza beklemez.
 """
 import argparse
+import ctypes
 import glob
+import json
 import os
 import re
 import shutil
@@ -201,6 +205,230 @@ SCENARIOS = {"cross_monitor_dev": cross_monitor_dev, "ask_move_natural": ask_mov
              "ask_move_serious": ask_move_serious, "idle_life": idle_life}
 
 
+# ---------- C5 body harness: harness-owned targets, rubrics, new scenarios ----------
+HARNESS_WIN_SCRIPT = (
+    "import sys,tkinter as tk\n"
+    "t,w,h,x,y,bg=sys.argv[1],int(sys.argv[2]),int(sys.argv[3]),int(sys.argv[4]),int(sys.argv[5]),sys.argv[6]\n"
+    "r=tk.Tk();r.title(t);r.geometry(f'{w}x{h}+{x}+{y}');r.configure(bg=bg)\n"
+    "tk.Label(r,text=t,bg=bg,fg='white',font=('Segoe UI',20)).pack(expand=True)\n"
+    "r.attributes('-topmost',True);r.mainloop()\n")
+
+
+class HarnessWindow:
+    """A fixed-title/size/position window the harness owns (ledge or video target); always closed in `finally`.
+    No Notepad: it restores Eray's tabs into the clip."""
+
+    def __init__(self, title: str, w: int, h: int, x: int, y: int, bg: str = "#202830"):
+        self.title = title
+        self.rect = (x, y, w, h)
+        self.proc = subprocess.Popen([sys.executable, "-c", HARNESS_WIN_SCRIPT, title, str(w), str(h), str(x), str(y), bg])
+
+    def __enter__(self):
+        time.sleep(1.5)
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+        return False
+
+    def close(self):
+        if self.proc.poll() is None:
+            self.proc.terminate()
+            try:
+                self.proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+
+
+def primary_origin(st: dict) -> dict:
+    """The monitor Lucy stands on (fallback: first / a default) - harness windows go there."""
+    mons = sorted(st.get("monitors") or [], key=lambda m: m["x"])
+    i = monitor_index(st)
+    if i is not None and mons:
+        return mons[i]
+    return mons[0] if mons else {"x": 0, "y": 0, "w": 1920, "h": 1040}
+
+
+def set_cursor(x: int, y: int) -> None:
+    ctypes.windll.user32.SetCursorPos(int(x), int(y))
+
+
+RUBRICS = {
+    "cross": ["Lucy walks across the monitor edge continuously, without teleporting or a visible jump cut.",
+              "Her feet do not slide on the ground while she walks (no skating).",
+              "Her body does not pop or snap between poses (no sudden spine/head/arm jumps).",
+              "Her arms stay out of her skirt while walking.",
+              "The crossing looks physical (a step/hop/climb over the edge), not an instant relocation."],
+    "walk_stop": ["She decelerates and stops with a natural settle, not an abrupt freeze.",
+                  "Her feet do not slide when she starts or stops.",
+                  "No pop or snap between walking and standing."],
+    "sit_window": ["She reaches the window without a teleport.",
+                   "She sits on the window edge/top with her body resting on it (no floating, no clipping through).",
+                   "Her sitting pose looks relaxed, hands not inside the skirt."],
+    "idle_talk": ["She breathes visibly while idle (chest moves slowly).",
+                  "Her hands make small natural gestures while speaking and stay out of the skirt.",
+                  "Her head does not tilt unnaturally far back."],
+    "look_at4": ["Her head and eyes follow the cursor at each of the four points.",
+                 "The gaze change is smooth, not a snap.",
+                 "Her chin does not point up unnaturally."],
+    "watch_turn": ["She turns toward the video window and looks at it.",
+                   "The turn is smooth, her body does not pop.",
+                   "She does not stand in front of the video blocking it."],
+}
+RUBRIC_OF = {"cross_rl": "cross", "cross_lr": "cross", "cross_monitor_dev": "cross", "walk_stop": "walk_stop",
+             "sit_window": "sit_window", "idle_talk": "idle_talk", "look_at4": "look_at4", "watch_turn": "watch_turn"}
+
+
+def rubric_prompt(scenario: str) -> str:
+    items = RUBRICS[RUBRIC_OF.get(scenario, "cross")]
+    qs = "\n".join(f"{i + 1}. {q}" for i, q in enumerate(items))
+    return ("You are an animator reviewing a clip of a 3D desktop character. Answer EVERY numbered question with "
+            "exactly `N. YES` or `N. NO` followed by one short reason.\n" + qs)
+
+
+VERDICT_RE = re.compile(r"^\s*\**\s*(?:Q\s*)?(\d+)\s*[.):\-]*\s*\**\s*(YES|NO)\b", re.I | re.M)
+
+
+def parse_verdict(text: str) -> dict:
+    """{item number: True(YES)/False(NO)}; the first answer per item wins; anything else is ignored."""
+    out: dict = {}
+    for m in VERDICT_RE.finditer(text or ""):
+        out.setdefault(int(m.group(1)), m.group(2).upper() == "YES")
+    return out
+
+
+def calibrate(verdict: dict, l0: dict | None) -> dict:
+    """An item counts as a pass only if it said YES here AND NO on the L0 baseline clip (the rubric can see the
+    flaw). No L0 entry or an L0 YES = `uncalibrated` (neither pass nor fail)."""
+    res = {}
+    for k, yes in verdict.items():
+        if l0 is None or k not in l0 or l0[k]:
+            res[k] = "uncalibrated"
+        else:
+            res[k] = "pass" if yes else "fail"
+    return res
+
+
+def _cross(out: str, a, tag: str, start_idx_fn, runs_natural: int = 3, runs_dev: int = 3) -> dict:
+    st = state()
+    mons = sorted(st.get("monitors") or [], key=lambda m: m["x"])
+    if len(mons) < 2 or monitor_index(st) is None:
+        return {"status": "SKIP", "notes": ["need >=2 monitors and a readable window position"]}
+    src, dst = start_idx_fn(len(mons))
+    notes, analyses, fails, clip0 = [], [], 0, None
+    for kind, n in (("natural", runs_natural), ("dev", runs_dev)):
+        for i in range(n):
+            drive.act("walk_to", {"monitor": src, "x": int(mons[src]["x"] + mons[src]["w"] / 2)})
+            ok0, _, _ = wait_monitor(src, 20)
+            time.sleep(1.0)
+            if kind == "dev":
+                drive.act("body_state", {"fatigue": (0.9, 0.1, 0.5)[i % 3], "arousal": (0.2, 0.9, 0.5)[i % 3],
+                                         "caution": (0.5, 0.2, 0.9)[i % 3], "ttl": 60})
+            off = drive._size()
+            name = f"{tag}_{kind}{i + 1}"
+            clip = Clip(out, name, 24)
+            time.sleep(2)
+            if kind == "natural":
+                side_word = "sol" if dst < src else "sağ"
+                drive._http("/api/command", {"text": f"{side_word} ekrana geçer misin"})
+            else:
+                drive.act("walk_to", {"monitor": dst, "x": int(mons[dst]["x"] + mons[dst]["w"] / 2)})
+            ok, dt, _ = wait_monitor(dst, 18)
+            an = clip.finish()
+            clip0 = clip0 or clip.mp4
+            tp = teleports(an)
+            if (kind == "dev" and not ok) or (tp or 0) > 0:
+                fails += 1
+            notes.append(f"{name}: start_ok={ok0} reached={ok} {dt:.1f}s teleports={tp} log_from={off}")
+            analyses.append(f"[{name}]\n{an}")
+    drive.act("body_state", {"fatigue": 0.5, "arousal": 0.5, "caution": 0.5, "ttl": 1})
+    return {"status": "FAIL" if fails else "PASS", "notes": notes, "analysis": "\n".join(analyses), "clip": clip0}
+
+
+def cross_rl(out: str, a) -> dict:
+    """Right-to-left crossing: 3 natural asks + 3 dev-state runs (fatigue/arousal/caution varied)."""
+    return _cross(out, a, "cross_rl", lambda n: (n - 1, n - 2))
+
+
+def cross_lr(out: str, a) -> dict:
+    return _cross(out, a, "cross_lr", lambda n: (0, 1))
+
+
+def walk_stop(out: str, a) -> dict:
+    mon = primary_origin(state())
+    x0 = int(mon["x"] + mon["w"] * 0.2)
+    drive.act("walk_to", {"x": x0})
+    time.sleep(6)
+    clip = Clip(out, "walk_stop", 14)
+    time.sleep(1.5)
+    drive.act("walk_to", {"x": int(mon["x"] + mon["w"] * 0.8)})
+    time.sleep(2.0)
+    cur = (state().get("screen") or {}).get("x")
+    drive.act("walk_to", {"x": int(cur) if cur is not None else x0})   # stop mid-walk
+    time.sleep(6)
+    an = clip.finish()
+    return {"status": "PASS", "notes": [f"stop issued at screen x={cur}", "clip: " + clip.mp4], "analysis": an,
+            "clip": clip.mp4}
+
+
+def sit_window(out: str, a) -> dict:
+    mon = primary_origin(state())
+    with HarnessWindow("LucyHarnessLedge", 640, 360, int(mon["x"] + mon["w"] * 0.5), int(mon["y"] + 300)):
+        clip = Clip(out, "sit_window", 30)
+        time.sleep(2)
+        r = drive.act("gesture", {"name": "sit_on_window"})
+        time.sleep(22)
+        st2 = state()
+        an = clip.finish()
+    notes = [f"gesture sit_on_window -> {r}", f"posture={st2.get('posture')} pose={st2.get('pose')}",
+             "target: harness window LucyHarnessLedge 640x360", "clip: " + clip.mp4]
+    return {"status": "PASS" if r.get("ok") else "FAIL", "notes": notes, "analysis": an, "clip": clip.mp4}
+
+
+def idle_talk(out: str, a) -> dict:
+    clip = Clip(out, "idle_talk", 26)
+    time.sleep(3)
+    r = drive.act("say", {"text": "Bugün ekranda neler olduğuna bakıyordum, biraz da kendi kendime düşünüyordum."})
+    time.sleep(21)
+    an = clip.finish()
+    return {"status": "PASS" if r.get("ok") else "FAIL", "notes": [f"say -> {r}", "clip: " + clip.mp4],
+            "analysis": an, "clip": clip.mp4}
+
+
+def look_at4(out: str, a) -> dict:
+    """Gaze is frontend cursor-driven (no backend gaze API): move the real cursor to 4 points around her."""
+    mon = primary_origin(state())
+    pts = [(mon["x"] + mon["w"] * fx, mon["y"] + mon["h"] * fy) for fx, fy in
+           ((0.15, 0.2), (0.85, 0.2), (0.85, 0.8), (0.15, 0.8))]
+    clip = Clip(out, "look_at4", 20)
+    time.sleep(2)
+    for x, y in pts:
+        set_cursor(x, y)
+        time.sleep(3.5)
+    an = clip.finish()
+    return {"status": "PASS", "notes": [f"cursor points: {[(int(x), int(y)) for x, y in pts]}", "clip: " + clip.mp4],
+            "analysis": an, "clip": clip.mp4}
+
+
+def watch_turn(out: str, a) -> dict:
+    mon = primary_origin(state())
+    x, y, w, h = int(mon["x"] + mon["w"] * 0.55), int(mon["y"] + 120), 800, 450
+    with HarnessWindow("LucyHarnessVideo", w, h, x, y, bg="#101010"):
+        clip = Clip(out, "watch_turn", 24)
+        time.sleep(2)
+        r = drive.act("watch_start", {"rect": [x, y, x + w, y + h], "fullscreen": False})
+        time.sleep(16)
+        st2 = state()
+        an = clip.finish()
+    media = "media_window" in json.dumps(st2.get("activity"), default=str)
+    notes = [f"watch_start -> {r}", f"player detected as media_window: {media}", "clip: " + clip.mp4]
+    return {"status": "PASS" if r.get("ok") else "FAIL", "notes": notes, "analysis": an, "clip": clip.mp4}
+
+
+SCENARIOS.update({"cross_rl": cross_rl, "cross_lr": cross_lr, "walk_stop": walk_stop, "sit_window": sit_window,
+                  "idle_talk": idle_talk, "look_at4": look_at4, "watch_turn": watch_turn})
+
+
 def _find_agy_media():
     for n in ("agy-media", "agy-media.sh", "agy-media.cmd", "agy-media.exe"):
         p = shutil.which(n)
@@ -214,12 +442,13 @@ def _find_agy_media():
     return [bash, "-lc", "agy-media \"$@\"", "agy-media"] if bash else None
 
 
-def review(clip: str) -> str:
+def review(clip: str, scenario: str | None = None) -> str:
+    focus = rubric_prompt(scenario) if scenario in RUBRIC_OF else REVIEW_FOCUS
     try:
         cmd = _find_agy_media()
         if not cmd:
             return "review skipped: agy-media not found (PATH, plugins dir, bash)"
-        r = subprocess.run(cmd + [clip, REVIEW_FOCUS, "-t", "flash", "--timeout", "0"], capture_output=True,
+        r = subprocess.run(cmd + [clip, focus, "-t", "flash", "--timeout", "0"], capture_output=True,
                            text=True, encoding="utf-8", errors="replace", timeout=600)
         out = (r.stdout or r.stderr or "")[-6000:]
         return out if r.returncode == 0 else f"review failed (rc {r.returncode}): {out[-1500:]}"
@@ -257,11 +486,16 @@ def run(a) -> int:
             res["lines"] = [ln for ln in replies(log_from(off))][:10]
             print(f"   {res['status']}")
             results.append(res)
-            if res["status"] != "SKIP" and "cross" in name and a.review and res.get("clip"):
-                res["review"] = review(res["clip"])
+            if res.get("clip"):
+                res["rubric"] = RUBRIC_OF.get(name)
+            if res["status"] != "SKIP" and a.review and not a.no_review and res.get("clip"):
+                res["review"] = review(res["clip"], name)
     finally:
         if started:
             drive.stop()
+    with open(os.path.join(out, "results.json"), "w", encoding="utf-8") as f:
+        json.dump([{k: v for k, v in r.items() if k in ("name", "status", "clip", "rubric", "notes")} for r in results],
+                  f, ensure_ascii=False, indent=1)
     md = [f"# Lucy scenario report ({time.strftime('%Y-%m-%d %H:%M:%S')})", ""]
     for r in results:
         md += [f"## {r['name']}: {r['status']}", ""] + [f"- {n}" for n in r.get("notes", [])]
@@ -278,6 +512,28 @@ def run(a) -> int:
     return 0 if all(r["status"] in ("PASS", "SKIP") for r in results) else 1
 
 
+def review_dir(a) -> int:
+    """Run the rubric reviews on a finished run directory (no desktop needed) and write verdict.json."""
+    with open(os.path.join(a.dir, "results.json"), encoding="utf-8") as f:
+        results = json.load(f)
+    l0 = {}
+    if a.l0:
+        with open(os.path.join(a.l0, "verdict.json"), encoding="utf-8") as f:
+            l0 = {k: {int(i): v for i, v in d.get("answers", {}).items()} for k, d in json.load(f).items()}
+    verdict = {}
+    for r in results:
+        if not r.get("clip") or r.get("rubric") is None:
+            continue
+        txt = review(r["clip"], r["name"])
+        ans = parse_verdict(txt)
+        verdict[r["name"]] = {"answers": ans, "calibrated": calibrate(ans, l0.get(r["name"]) if a.l0 else None),
+                              "text": txt[-1500:]}
+    with open(os.path.join(a.dir, "verdict.json"), "w", encoding="utf-8") as f:
+        json.dump(verdict, f, ensure_ascii=False, indent=1)
+    print("verdict:", os.path.join(a.dir, "verdict.json"))
+    return 0
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description="Lucy live scenario suite")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -285,4 +541,9 @@ if __name__ == "__main__":
     r.add_argument("--out")
     r.add_argument("--only")
     r.add_argument("--review", action="store_true")
-    sys.exit(run(p.parse_args()))
+    r.add_argument("--no-review", action="store_true", help="skip Gemini here; run `review DIR` outside the lock")
+    rv = sub.add_parser("review")
+    rv.add_argument("dir")
+    rv.add_argument("--l0", help="L0 baseline run dir (its verdict.json calibrates the rubric)")
+    args = p.parse_args()
+    sys.exit(review_dir(args) if args.cmd == "review" else run(args))

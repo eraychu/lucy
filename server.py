@@ -734,7 +734,10 @@ def _dev_act(body: dict) -> dict:
             return {"ok": False, "detail": "speaker not bound yet"}
         started = spk.speak(text, block=False, interrupt=True)
         return {"ok": started is not False, "detail": {"text": text}}
-    return {"ok": False, "detail": f"unknown action {action!r}; actions=walk_to,look_at,gesture,say,state"}
+    if action == "body_state":
+        from core import dev_overrides
+        return dev_overrides.set_body_state({k: body.get(k) for k in dev_overrides.KEYS}, body.get("ttl"))
+    return {"ok": False, "detail": f"unknown action {action!r}; actions=walk_to,look_at,gesture,say,body_state,state"}
 
 
 @app.post("/api/debug/act")
