@@ -203,13 +203,51 @@ def _default_llm(messages: list[dict]) -> str:
 
     r = create("mission_planner", messages=messages, temperature=0.2, max_tokens=4000, timeout=120,
                response_format={"type": "json_object"})
-    return str(r.choices[0].message.content or "")
+    ch = r.choices[0]
+    text = str(ch.message.content or "")
+    if not text.strip():   # live-2 A4: an empty reply (e.g. a reasoning-only fallback model) must be visible
+        _log().warning("mission_planner boş yanıt: model=%s finish=%s reasoning=%s",
+                       getattr(r, "model", "?"), getattr(ch, "finish_reason", "?"),
+                       bool(getattr(ch.message, "reasoning_content", None)))
+    return text
+
+
+# Engineering limit: how much of an unparsable planner reply reaches the log (redacted).
+_HAM_LOG = 600
+_FORMAT_HATIRLATMA = ("Plan geçersiz: yanıtın tek bir JSON nesnesi değildi ({ne}). Açıklama, düşünce ya da kod bloğu "
+                      "yazma; YALNIZ yukarıdaki şemaya uyan tek bir JSON nesnesi döndür.")
+
+
+def _log():
+    from core.jarvis_log import get_logger
+
+    return get_logger("task_engine.planner")
+
+
+def _ham_tarifi(raw: str) -> str:
+    """Short, code-written description of an unparsable reply (visible in the failure reason; no reply text)."""
+    t = str(raw or "").strip()
+    return "boş yanıt" if not t else f"düz yazı, {len(t)} karakter"
+
+
+def _ham_kaydet(raw: str, deneme: int) -> None:
+    """live-2 A4: the raw planner reply of a parse failure goes to the log, redacted and bounded."""
+    try:
+        from core.secret_filter import redact
+
+        t = str(raw or "")
+        _log().warning("mission_planner JSON değil (deneme %d, %s): %r", deneme, _ham_tarifi(t),
+                       redact(t[:_HAM_LOG]) + ("…" if len(t) > _HAM_LOG else ""))
+    except (ImportError, ValueError, TypeError):
+        pass
 
 
 def make_plan(goal: str, *, env_text: str, tools_text: str, skills_text: str = "", notes: tuple = (),
               replan_context: str = "", llm: Callable[[list[dict]], str] | None = None,
-              critique: tuple = (), alt_ust: str = "") -> PlanResult:
-    """Plan üret; geçersizse hataları gösterip bir kez onarım iste. `alt_ust`: a sub-agent's replan (no fan-out)."""
+              critique: tuple = (), alt_ust: str = "", cancelled: Callable[[], bool] | None = None) -> PlanResult:
+    """Plan üret; geçersizse hataları gösterip bir kez onarım iste. `alt_ust`: a sub-agent's replan (no fan-out).
+    A reply that is not JSON at all is logged (redacted, bounded) and retried once with a format reminder (live-2 A4).
+    `cancelled`: checked between the calls; a cancelled mission gets no second call (error "iptal")."""
     llm = llm or _default_llm
     alt = bool(alt_ust)
     messages = build_messages(goal, env_text=env_text, tools_text=tools_text, skills_text=skills_text, notes=notes,
@@ -219,14 +257,24 @@ def make_plan(goal: str, *, env_text: str, tools_text: str, skills_text: str = "
     errs = validate(plan, alt)
     if not errs:
         return PlanResult(plan, raw=raw, calls=1)
-    repair = messages + [{"role": "assistant", "content": raw[:6000]},
-                         {"role": "user", "content": "Plan geçersiz. Şu hataları düzeltip YALNIZ geçerli JSON döndür:\n- "
-                                                     + "\n- ".join(errs[:12])}]
+    if cancelled is not None and cancelled():   # Eray stopped it while planning: no second call
+        return PlanResult(None, error="iptal", raw=raw, calls=1)
+    if plan is None:   # not JSON at all (prose / empty): log it, then one retry with a format reminder
+        _ham_kaydet(raw, 1)
+        repair = messages + ([{"role": "assistant", "content": raw[:6000]}] if str(raw or "").strip() else []) + [
+            {"role": "user", "content": _FORMAT_HATIRLATMA.format(ne=_ham_tarifi(raw))}]
+    else:
+        repair = messages + [{"role": "assistant", "content": raw[:6000]},
+                             {"role": "user", "content": "Plan geçersiz. Şu hataları düzeltip YALNIZ geçerli JSON "
+                                                         "döndür:\n- " + "\n- ".join(errs[:12])}]
     raw2 = llm(repair)
     plan2 = _extract_json(raw2)
     errs2 = validate(plan2, alt)
     if not errs2:
         return PlanResult(plan2, raw=raw2, calls=2)
+    if plan2 is None:
+        _ham_kaydet(raw2, 2)
+        errs2 = [f"JSON nesnesi yok ({_ham_tarifi(raw2)})"]
     return PlanResult(None, error="; ".join(errs2[:6]), raw=raw2, calls=2)
 
 

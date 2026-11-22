@@ -1065,7 +1065,7 @@ def on_kill_switch(reason: str = "") -> int:
         if m is None or not m.active:
             continue
         if _thread_alive(eng, mid):
-            if eng.cancel(mid):
+            if eng.cancel(mid, f"acil durdurma ({reason or '?'})"):   # the record says who stopped it (live-2 A5)
                 n += 1
             continue
         # no thread here (parked onay_bekliyor, paused / queued after a restart): closed on its record, so a cleared

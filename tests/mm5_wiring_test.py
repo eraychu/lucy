@@ -269,6 +269,8 @@ def test_kill_switch() -> None:
         gate.set()
         check(_wait(lambda: all(not eng.get(m).active for m in mids)), "all missions stopped")
         check(all(eng.get(m).phase == "vazgeçildi" for m in mids), f"{[eng.get(m).phase for m in mids]}")
+        check(all(eng.get(m).failure_reason == "acil durdurma (test)" for m in mids),
+              f"kill-switch stop is recorded as such: {[eng.get(m).failure_reason for m in mids]}")
         hooks.reset_for_tests()
     from soul import safety_shield
 

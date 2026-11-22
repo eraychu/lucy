@@ -76,6 +76,29 @@ DIRECTIVE_INSTRUCTION = (
 )
 
 
+MISSION_RECORDS_NOTE = (
+    "Bu satırlar görev motorunun kaydıdır (tek kaynak). Bir işin durumunu, ilerlemesini ya da sonucunu YALNIZ "
+    "buradan söyle: kayıtta başarısız ya da durmuş görünen işi sürüyor/bitti sayma, kayıtta olmayan adımı "
+    "(\"notu yazıyorum\", \"bitti sayılır\") iddia etme. Emin değilsen kayıttaki durumu söyle."
+)
+
+
+def mission_records_context() -> str:
+    """live-2 A4: the chat lane saw no task-engine mission, so a status answer was the model's guess ("bitti
+    sayılır" for a failed mission). The registry lines (`hooks.list_lines`: phase + `Mission.progress_line`, read
+    now) go into the turn context; "" when the engine is off or has no missions of Eray's."""
+    try:
+        from core.task_engine import hooks
+
+        lines = hooks.list_lines()
+    except (ImportError, AttributeError, KeyError, TypeError, ValueError, OSError):
+        _swallowed()
+        return ""
+    if not lines:
+        return ""
+    return "\n".join(["[GÖREV MOTORU İŞLERİ — kayıt]", *lines[-6:], MISSION_RECORDS_NOTE])
+
+
 class ContextMixin:
     """Jarvis'in tur istemi kurulumu (TurnPipeline sonrası `_ask_impl` çağırır)."""
 
@@ -112,6 +135,9 @@ class ContextMixin:
                     res_preview = (t.result or t.error or t.progress or "").replace("\n", " ")[:180]
                     tlines.append(f"- {t.id} [{t.status}] {t.title} :: {res_preview}")
                 tasks_context = "\n".join(tlines)
+        mission_lines = mission_records_context()
+        if mission_lines:
+            tasks_context = f"{tasks_context}\n{mission_lines}" if tasks_context else mission_lines
 
         # Statik prefix (cache'lenebilir) + dinamik bağlam ayrımı:
         # DeepSeek prefix cache yalnız değişmeyen ön eki tekrar kullanır.

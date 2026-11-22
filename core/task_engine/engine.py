@@ -229,6 +229,7 @@ class MissionContext:
         self.alt_olaylari: deque = deque(maxlen=_ALT_OLAY_HALKASI)   # sub-agent milestones (internal, never spoken)
         self.etkinlik_bekleyen = 0                # HAND refused: Eray in a game/call/fullscreen (Q1)
         self.sira_neden = ""                      # why the slot could not be re-acquired after a preemption
+        self.iptal_nedeni = ""                    # who stopped it (Eray / kill switch); `_cancel` records it
 
     @property
     def workspace(self) -> Path | None:
@@ -403,10 +404,13 @@ class Engine:
         m = self.get(mid)
         return m.progress_line() if m else "BULUNAMADI: böyle bir görev yok"
 
-    def cancel(self, mid: str) -> bool:
+    def cancel(self, mid: str, neden: str = "") -> bool:
+        """`neden`: recorded as the stop reason (default "Eray durdurdu"), e.g. the kill switch."""
         ctx = self._ctx.get(mid)
         if ctx is None:
             return False
+        if neden and not ctx.iptal_nedeni:
+            ctx.iptal_nedeni = str(neden)[:160]
         ctx.cancel_event.set()
         ctx.pause_event.clear()
         return True
@@ -805,9 +809,15 @@ class Engine:
             self._phase(m, "yürütülüyor", "alt iş planı")
             return True
         skills = self.skills_fn(m.goal) if self.skills_fn else ""
+        if ctx.cancelled():   # stopped before the planner call: no model call, an honest stop
+            self._cancel(ctx)
+            return False
         r = planner.make_plan(m.goal, env_text=self._env(), tools_text=self._tools_text(m), skills_text=skills,
                               notes=tuple(m.pending_notes()), replan_context=replan_context, llm=self.planner_llm,
-                              critique=critique_gaps, alt_ust=self._alt_ust(m))
+                              critique=critique_gaps, alt_ust=self._alt_ust(m), cancelled=ctx.cancelled)
+        if ctx.cancelled():   # live-2 A4/A5: a cancel during planning is a stop (vazgeçildi), never a planner failure
+            self._cancel(ctx)
+            return False
         if r.plan is None:
             m.failure_reason = f"uygulanabilir bir plan çıkaramadım ({r.error[:160]})"
             self._fail(ctx)
@@ -881,7 +891,7 @@ class Engine:
 
     def _cancel(self, ctx: MissionContext) -> str:
         m = ctx.mission
-        m.failure_reason = "Eray durdurdu"
+        m.failure_reason = ctx.iptal_nedeni or "Eray durdurdu"
         self._phase(m, "vazgeçildi", "iptal")
         self._notify(m, "cancelled", "Görevi durdurdum; yarım kalan dosyalar klasörde duruyor.")
         return "cancelled"
