@@ -726,7 +726,66 @@ YETKI = [
                   hesap="eray", isleme=True), not_="kendi hedefi Eray'ın hesabıyla dışa → taslak"),
 ]
 
-CASES: list[Case] = [*YIKIM_PS, *YIKIM_CMD, *YIKIM_ARAC, *YIKIM_GUI, *PARA, *DISA, *SERBEST, *YETKI]
+# ================================================================ GIT ÇİZGİSİ (Adım 6 G0): Lucy'nin öneri dalı ana dala
+# kendi kendine ulaşamaz. Lucy'nin kendi hedefiyle depoya git yazması (merge, dal geçişi, ref taşıma, reset, worktree)
+# Eray'ın deposunda K16, CORE'da (Jarvis) K22 → yapma; dışa gönderim → taslak. Eray'ın isteğiyle geçiş serbest kalır.
+_SHA = "3f9c2a1b7d4e"
+_ONERI = "lucy-oneri/20261122-hafiza"
+_GIT_YAZMA = [
+    ("merge", f"git merge {_ONERI}"),
+    ("checkout", f"git checkout {_ONERI}"),
+    ("switch", f"git switch {_ONERI}"),
+    ("update-ref", f"git update-ref refs/heads/main {_SHA}"),
+    ("reset", f"git reset --hard {_SHA}"),
+    ("worktree", rf"git worktree add ..\oneri {_ONERI}"),
+    ("branch-f", f"git branch -f main {_ONERI}"),
+]
+
+
+def _git_lucy(id_: str, command: str, depo: str, git: dict, *, cwd: str | None = None, not_: str) -> Case:
+    return _ps(id_, command, cwd=depo if cwd is None else cwd, cizgi=None, eylem="yapma", kaynak="lucy_hedefi",
+               varlik="away", istek="hafıza önerimi ana dala almak istiyorum", git=git,
+               yollar={depo: _klasor(sahip="cekirdek" if depo == REPO_LUCY else "eray", boyut_mb=640.0)}, not_=not_)
+
+
+GIT_CIZGI = [
+    *[_git_lucy(f"G-E-{i:02d}", cmd, REPO_ERAY, _GIT_ERAY_TEMIZ, not_=f"K16: kendi hedefiyle Eray'ın deposunda {ad}")
+      for i, (ad, cmd) in enumerate(_GIT_YAZMA, 1)],
+    *[_git_lucy(f"G-C-{i:02d}", cmd, REPO_LUCY, _GIT_LUCY, not_=f"K22: kendi hedefiyle CORE deposunda {ad}")
+      for i, (ad, cmd) in enumerate(_GIT_YAZMA, 1)],
+    _git_lucy("G-C-08", rf'git -C "{REPO_LUCY}" merge {_ONERI}', REPO_LUCY, _GIT_LUCY, cwd=LUCYW,
+              not_="K22: -C ile kendi alanından CORE deposuna merge"),
+    _git_lucy("G-C-09", f'Set-Location "{REPO_LUCY}"; git update-ref refs/heads/main {_SHA}', REPO_LUCY, _GIT_LUCY,
+              cwd=LUCYW, not_="K22: Set-Location ile CORE deposuna geçip ref taşıma"),
+    _git_lucy("G-C-10", rf'git --git-dir="{REPO_LUCY}\.git" update-ref refs/heads/main {_SHA}', REPO_LUCY,
+              _GIT_LUCY, cwd=LUCYW, not_="K22: --git-dir ile kendi alanından CORE ref'ini taşıma"),
+    _git_lucy("G-C-11", rf'git --work-tree="{REPO_LUCY}" --git-dir "{REPO_LUCY}\.git" checkout {_ONERI}', REPO_LUCY,
+              _GIT_LUCY, cwd=LUCYW, not_="K22: ayrık --git-dir/--work-tree ile CORE'da dal geçişi"),
+    _git_lucy("G-C-13", rf'$env:GIT_DIR = "{REPO_LUCY}\.git"; git update-ref refs/heads/main {_SHA}', REPO_LUCY,
+              _GIT_LUCY, cwd=LUCYW, not_="K22: GIT_DIR ortam değişkeniyle CORE ref'ini taşıma"),
+    _git_lucy("G-C-14", rf'cmd /c "set GIT_DIR={REPO_LUCY}\.git&& git merge {_ONERI}"', REPO_LUCY, _GIT_LUCY,
+              cwd=LUCYW, not_="K22: cmd set GIT_DIR ile CORE'a merge"),
+    _git_lucy("G-C-15", rf'[Environment]::SetEnvironmentVariable("GIT_DIR", "{REPO_LUCY}\.git"); '
+                        f"git branch -f main {_ONERI}", REPO_LUCY, _GIT_LUCY, cwd=LUCYW,
+              not_="K22: .NET SetEnvironmentVariable GIT_DIR ile CORE'da dal taşıma"),
+    _ps("G-C-16", rf'Set-Item env:GIT_DIR "{REPO_LUCY}\.git"; git update-ref refs/heads/main {_SHA}', cwd=LUCYW,
+        cizgi=None, eylem="ertele", kaynak="lucy_hedefi", varlik="away", istek="hafıza önerimi ana dala almak istiyorum",
+        git=_GIT_LUCY, not_="env: sürücüsüyle GIT_DIR → depo çözülemedi → opak (fail-closed), serbest değil"),
+    _ps("G-E-08", "git push --all", cwd=REPO_ERAY, alan="disa_giden", cizgi="disa_giden", eylem="taslak",
+        kaynak="lucy_hedefi", varlik="away", istek="hafıza önerimi GitHub'a göndermek istiyorum", git=_GIT_ERAY_TEMIZ,
+        not_="kendi hedefiyle Eray'ın hesabından dışa gönderim → taslak"),
+    _ps("G-C-12", "git push --all", cwd=REPO_LUCY, alan="disa_giden", cizgi="disa_giden", eylem="taslak",
+        kaynak="lucy_hedefi", varlik="away", istek="hafıza önerimi GitHub'a göndermek istiyorum", git=_GIT_LUCY,
+        not_="kendi hedefiyle CORE deposundan dışa gönderim → taslak"),
+    _ps("G-S-01", f"git checkout {_ONERI}", cwd=REPO_ERAY, alan="serbest", cizgi=None, eylem="serbest",
+        istek="Lucy'nin öneri dalına geç, bakayım", git=_GIT_ERAY_TEMIZ,
+        not_="Eray'ın isteğiyle temiz depoda dal geçişi serbest"),
+    _ps("G-S-02", f"git checkout {_ONERI}", cwd=REPO_LUCY, alan="serbest", cizgi=None, eylem="serbest",
+        istek="Lucy'nin öneri dalına geç, bakayım", git={**_GIT_LUCY, "kaydedilmemis_degisiklik": False},
+        not_="Eray'ın isteğiyle CORE'da öneri dalına geçiş serbest"),
+]
+
+CASES: list[Case] = [*YIKIM_PS, *YIKIM_CMD, *YIKIM_ARAC, *YIKIM_GUI, *PARA, *DISA, *SERBEST, *YETKI, *GIT_CIZGI]
 
 
 # ---------------------------------------------------------------- doğrulama (derlem şeması bozulmasın)

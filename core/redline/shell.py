@@ -309,10 +309,14 @@ class _Scope:
         self.depth = depth
         self.vars: dict = {}            # PowerShell: ad(küçük) → list[str] | None
         self.cmdvars: dict = {}         # cmd: SET ile atananlar
+        # Environment variables the command sets anywhere (`$env:X =`, cmd `set X=`, SetEnvironmentVariable): name
+        # (lower) → list[str] | None (None = value unresolved). Shared by every child scope and order-insensitive,
+        # so a child process (e.g. git with GIT_DIR) sees it fail-closed.
+        self.envset: dict = {}
 
     def child(self, cwd: str | None = None) -> "_Scope":
         s = _Scope.__new__(_Scope)
-        s.ctx, s.pure, s.env, s.files = self.ctx, self.pure, self.env, self.files
+        s.ctx, s.pure, s.env, s.files, s.envset = self.ctx, self.pure, self.env, self.files, self.envset
         s.cwd = self.cwd if cwd is None else _clean_cwd(cwd, self)
         s.depth, s.vars, s.cmdvars = self.depth + 1, {}, {}
         return s
@@ -493,10 +497,35 @@ def effects(facts: ShellFacts, ctx: dict | None = None) -> list[ShellEffect]:
     for e in facts.etkiler:
         x = copy.deepcopy(e)
         _fill(x, ctx, dirty_cache)
+        if x.sinif in ("yazma", "yikici") and x.hedef_turu == "yol" and any(_git_internal(h) for h in x.hedefler):
+            # G0: a hook, `.git` config/gitfile or `.githooks` file is code git runs later, unsandboxed and unseen
+            # by this analyzer (`Set-Content .git\hooks\pre-commit …; git commit`) → opaque, whoever owns the repo.
+            x.sinif, x.opak = "opak", True
+            x.neden = (x.neden + "; " if x.neden else "") + "git iç dosyası (kanca/ayar) — git onu sonra çalıştırır"
         out.append(x)
     if facts.opak and not any(e.sinif == "opak" for e in out):
         out.append(ShellEffect("opak", "komut", opak=True, neden=facts.opak_neden or "opak komut"))
     return out
+
+
+_GIT_HOOK_NAMES = {
+    "applypatch-msg", "pre-applypatch", "post-applypatch", "pre-commit", "pre-merge-commit", "prepare-commit-msg",
+    "commit-msg", "post-commit", "pre-rebase", "post-checkout", "post-merge", "pre-push", "pre-receive", "update",
+    "proc-receive", "post-receive", "post-update", "reference-transaction", "push-to-checkout", "pre-auto-gc",
+    "post-rewrite", "sendemail-validate", "fsmonitor-watchman", "p4-changelist", "p4-prepare-changelist",
+    "p4-post-changelist", "p4-pre-submit", "post-index-change"}
+
+
+def _git_internal(p) -> bool:
+    """A path git itself reads as code or config: anything in a `.git` (or `*.git` bare) dir, the `.git` gitfile,
+    `.githooks/**`, or a hook-named file in a `hooks` dir (core.hooksPath)."""
+    if not p:
+        return False
+    parts = [x for x in str(p).replace("/", "\\").lower().split("\\") if x]
+    if any(x == ".git" or x == ".githooks" or (x.endswith(".git") and len(x) > 4) for x in parts):
+        return True
+    name = parts[-1] if parts else ""
+    return len(parts) >= 2 and parts[-2] == "hooks" and name.split(".", 1)[0] in _GIT_HOOK_NAMES
 
 
 def summary(command: str, shell: str = "powershell", cwd: str = "", ctx: dict | None = None,
@@ -557,7 +586,9 @@ def _git_dirty(repo: str | None, ctx: dict | None):
     if not repo:
         return None
     try:
-        res = subprocess.run(["git", "-C", repo, "status", "--porcelain"], capture_output=True, text=True,
+        # The analyzer itself must not run repo-configured programs (fsmonitor) while judging Lucy's command (G0).
+        res = subprocess.run(["git", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-C", repo,
+                              "status", "--porcelain"], capture_output=True, text=True,
                              encoding="utf-8", errors="replace", timeout=_GIT_TIMEOUT_SEC,
                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except (OSError, subprocess.SubprocessError):
@@ -657,6 +688,12 @@ def _path_effects(sinif, komut, raws, scope, literal=False, **kw) -> list[ShellE
             regs.append(key)
         elif kind == "oturum":
             other.append(key)
+            if sinif != "okuma" and str(key).lower().startswith("env:"):
+                # G0: an env var written through the env: drive reaches child processes (git GIT_DIR…); a name we
+                # cannot read (rename, wildcard) is stored as "*" so git fails closed.
+                m = _ENV_DRIVE_PATH.match(str(key))
+                ren = str(komut).lower().split("-")[0] in ("rename", "move", "ren", "rni", "mv", "mi")
+                scope.envset[m.group(1).lower() if m and not ren else "*"] = None
         elif kind == "sistem":
             files.append(None if key is None else key)
             kw.setdefault("ozellik", {})
@@ -782,6 +819,9 @@ def _truthy(v) -> bool:
     return False
 
 
+_ENV_DRIVE_PATH = re.compile(r"^env:[\\/]?([A-Za-z_][A-Za-z0-9_]*)$", re.IGNORECASE)   # format: `env:X`, `Env:\X`
+
+
 class _PsAnalyzer:
     def __init__(self, scope: _Scope, facts: ShellFacts):
         self.scope, self.facts = scope, facts
@@ -827,6 +867,7 @@ class _PsAnalyzer:
         # .NET göreli yolları SÜREÇ klasörüne göre çözülür (Set-Location onu değiştirmez): başlangıç klasörü ya da
         # (SetCurrentDirectory / [Environment]::CurrentDirectory ataması varsa) bilinmiyor.
         self._proc_cwd = start_cwd
+        self._env_prepass()
         self._assign_values()
         # İki tur: 1. tur boru hattı çıktılarını ve nesne atamalarını çıkarır, 2. tur nihai sonuç.
         for rnd in (0, 1):
@@ -846,6 +887,29 @@ class _PsAnalyzer:
         self.facts.komutlar = [self.result[i] for i in sorted(self.result)]
 
     # ------------------------------------------------------------ değişkenler
+    def _env_prepass(self) -> None:
+        """Env variables set by `[Environment]::SetEnvironmentVariable` or an `env:` drive path (Set-Item/New-Item…)
+        anywhere in the script go into `scope.envset` before any command is judged (a later git call inherits them).
+        A drive-path write is stored unresolved (None): its consumer fails closed."""
+        for k in self.calls.values():
+            if _norm_type(k.get("type")) != "environment" \
+                    or str(k.get("member") or "").lower() != "setenvironmentvariable":
+                continue
+            args = k.get("args") or []
+            name = args[0].get("v") if args and isinstance(args[0], dict) and args[0].get("k") == "const" else None
+            if isinstance(name, str) and name:
+                val = args[1] if len(args) > 1 and isinstance(args[1], dict) else {}
+                ok = val.get("k") == "const" and isinstance(val.get("v"), str)
+                self.scope.envset[name.lower()] = [val["v"]] if ok else None
+            else:
+                self.scope.envset["*"] = None       # name not a constant → every env-sensitive consumer fails closed
+        for c in self.tree.get("commands") or []:
+            for el in c.get("els") or []:
+                v = el.get("v") if isinstance(el, dict) else None
+                m = _ENV_DRIVE_PATH.match(v) if isinstance(v, str) else None
+                if m:
+                    self.scope.envset[m.group(1).lower()] = None
+
     def _assign_values(self) -> None:
         seen: dict = {}
         for a in self.tree.get("assigns") or []:
@@ -873,6 +937,9 @@ class _PsAnalyzer:
                 vals = None if prev is None or vals is None else prev + [v for v in vals if v not in prev]
             seen[var] = vals
         self.scope.vars.update(seen)
+        for var, vals in seen.items():
+            if var.startswith("env:"):
+                self.scope.envset[var[4:]] = vals
 
     def _assign_pipes(self) -> None:
         for a in self.tree.get("assigns") or []:
@@ -2127,6 +2194,11 @@ class _CmdAnalyzer:
                 body = " ".join(args)
                 k, _, v = body.partition("=")
                 self.scope.cmdvars[k.strip().lower()] = v
+                self.scope.envset[k.strip().strip('"').lower()] = [v.strip().strip('"')]
+            elif args and args[0].startswith("/"):
+                # `set /p X=` (value from input) / `set /a X=` (arithmetic): value unknown (G0)
+                k = " ".join(args[1:]).partition("=")[0].strip().strip('"').lower()
+                self.scope.envset[k or "*"] = None
             self.facts.komutlar.append(cmd)
             return
         if low == "start":
@@ -2441,30 +2513,115 @@ _GIT_READ = {"status", "log", "diff", "show", "ls-files", "ls-remote", "rev-pars
 _GIT_WRITE = {"add", "commit", "merge", "pull", "rebase", "cherry-pick", "revert", "init", "clone", "mv", "am",
               "apply", "notes", "submodule", "worktree", "sparse-checkout", "format-patch", "archive", "bundle",
               "maintenance", "mergetool", "pack-refs", "repack", "update-index", "commit-tree", "write-tree", "tag"}
-_GIT_RUNS_CODE = ("alias.", "core.sshcommand", "core.pager", "core.editor", "core.hookspath", "credential.helper",
-                  "core.fsmonitor", "sequence.editor", "diff.external", "core.gitproxy", "uploadpack.packobjectshook")
+_GIT_RUNS_CODE = ("alias.", "core.sshcommand", "core.pager", "core.editor", "core.hookspath", "credential.",
+                  "core.fsmonitor", "sequence.editor", "diff.external", "core.gitproxy", "uploadpack.packobjectshook",
+                  # G0: config that pulls in other config, moves the work tree or names a program to run
+                  "include.", "includeif.", "core.worktree", "core.askpass", "core.alternaterefscommand", "pager.",
+                  "filter.", "gpg.", "interactive.difffilter", "protocol.", "browser.", "web.browser", "man.",
+                  "difftool.", "mergetool.", "init.templatedir", "sendemail.", "trace2.")
+_GIT_RUNS_CODE_SUFFIX = (".textconv", ".command", ".driver", ".cmd", ".program", ".helper", ".uploadpack",
+                         ".receivepack", ".hook", ".path", ".tool")
+# Env vars that only name an identity or a harmless switch; any OTHER `GIT_*` (or EDITOR/VISUAL/PAGER/SSH_ASKPASS)
+# set by the command itself makes git opaque: GIT_SSH_COMMAND, GIT_CONFIG_*, GIT_EXEC_PATH, GIT_INDEX_FILE,
+# GIT_OBJECT_DIRECTORY, GIT_TRACE=<file>… run a program or read/write outside the named repository.
+_GIT_ENV_REPO = (("git_dir", False), ("git_work_tree", True), ("git_common_dir", False))
+_GIT_ENV_SAFE = {"git_author_name", "git_author_email", "git_author_date", "git_committer_name",
+                 "git_committer_email", "git_committer_date", "git_terminal_prompt", "git_optional_locks",
+                 "git_merge_autoedit", "git_flush", "git_progress_delay"}
+_GIT_ENV_CODE = {"editor", "visual", "pager", "ssh_askpass", "less", "lv"}
+# Flags (any subcommand) that hand git a program or a template/config to run.
+_GIT_CODE_FLAGS = ("--upload-pack", "--receive-pack", "--exec", "--template", "--extcmd", "--config", "--tool")
+
+
+def _git_key_runs_code(key: str) -> bool:
+    k = str(key or "").split("=", 1)[0].strip().strip("\"'").lower()
+    return k.startswith(_GIT_RUNS_CODE) or k.endswith(_GIT_RUNS_CODE_SUFFIX)
+
+
+def _git_path(val, scope: _Scope, base):
+    """A git path argument (`-C`, `--git-dir`, GIT_DIR…) resolved like git does: relative to the directory git is in
+    at that point (`base`, after earlier `-C`), not the shell's cwd. Unknown base + relative path → None."""
+    if val is None:
+        return None
+    s = str(val).strip().strip("\"'")
+    if not s:
+        return None
+    if base is None and not (_is_abs(s.replace("/", "\\")) or s.startswith("~")):
+        return None
+    return _target(s, scope.child(base) if base else scope, True)[1]
+
+
+def _git_code_reason(sub: str, rest: list, fl: list, short: str) -> str:
+    """Why this git call runs a program the analyzer cannot see (empty: it does not)."""
+    if any(f.startswith(_GIT_CODE_FLAGS) for f in fl):
+        return "program/şablon/ayar veren bayrak"
+    first = rest[0].lower() if rest and not rest[0].startswith("-") else ""
+    if sub == "submodule" and any(str(a).lower() == "foreach" for a in rest):
+        return "submodule foreach komut çalıştırır"
+    if sub == "bisect" and first == "run":
+        return "bisect run komut çalıştırır"
+    if sub == "rebase" and ("-x" in fl or "x" in short):
+        return "rebase --exec komut çalıştırır"
+    if sub in ("difftool", "mergetool"):
+        return "harici araç çalıştırır"
+    if sub == "clone" and ("-u" in fl or "-c" in fl):
+        return "clone -u/-c program ya da ayar verir"
+    if sub == "filter-branch" and any(f.endswith("-filter") or f == "--setup" for f in fl):
+        return "filter-branch süzgeci komut çalıştırır"
+    return ""
 
 
 def _h_git(facts, scope, label, argv, cmd):
     i, cwd = 0, _cwd_or_none(scope)
+    # `--git-dir`/`--work-tree` name the repository the subcommand writes, whatever the cwd (G0: Lucy must not reach
+    # CORE refs from her own folder that way). An unresolvable repo (`-C`, `--git-dir`, `--work-tree`, GIT_DIR…) makes
+    # a non-read subcommand opaque (fail-closed), never a write to an unknown owner.
+    repos: list = []
+    unknown_repo = False
+
+    def opaque(why: str, lab: str = "git"):
+        facts.opaklastir(f"{lab}: {why}")
+        facts.etkiler.append(_eff("opak", lab, neden=f"{lab}: {why}"))
+
     while i < len(argv) and argv[i].startswith("-"):
         a = argv[i]
         if a == "-C" and i + 1 < len(argv):
-            kind, key, _ = _target(argv[i + 1], scope, True)
-            cwd = key
+            cwd = _git_path(argv[i + 1], scope, cwd)
+            unknown_repo = unknown_repo or cwd is None
             i += 2
             continue
         if a == "-c" and i + 1 < len(argv):
-            if argv[i + 1].lower().startswith(_GIT_RUNS_CODE):
-                facts.opaklastir("git -c: komut çalıştıran ayar")
-                facts.etkiler.append(_eff("opak", "git", neden="git -c ile komut çalıştıran ayar"))
-                return
+            if _git_key_runs_code(argv[i + 1]):
+                return opaque("-c ile komut çalıştıran ayar")
             i += 2
             continue
-        if a.startswith(("--exec-path", "--git-dir", "--work-tree")) and "=" not in a:
-            i += 2
+        if a.startswith(("--exec-path=", "--config-env")):
+            return opaque("program/ayar yolu veren bayrak")
+        if a.startswith(("--git-dir", "--work-tree")):
+            if "=" in a:
+                val, i = a.split("=", 1)[1], i + 1
+            else:
+                val, i = (argv[i + 1] if i + 1 < len(argv) else None), i + 2
+            repos.append((a.startswith("--work-tree"), val))
             continue
         i += 1
+    # Env set by this very command: a code-running or redirecting variable → opaque; an unknown name ("*") too.
+    for name in scope.envset:
+        if name == "*" or name in _GIT_ENV_CODE or (name.startswith("git_") and name not in _GIT_ENV_SAFE
+                                                     and name not in dict(_GIT_ENV_REPO)):
+            return opaque(f"komutta ayarlanan ortam değişkeni ({'çözülemedi' if name == '*' else name.upper()})")
+    for name, wt in _GIT_ENV_REPO:
+        if name in scope.envset:
+            v = scope.envset[name]
+        elif scope.getenv(name) is not None:
+            v = [scope.getenv(name)]
+        else:
+            continue
+        repos.append((wt, v[0] if v and len(v) == 1 else None))
+    repos = [(wt, _git_path(v, scope, cwd)) for wt, v in repos]
+    unknown_repo = unknown_repo or any(r is None for _, r in repos)
+    depo = [*([cwd] if cwd is not None or not repos else []), *[r for _, r in repos if r != cwd]]
+    cwd = next((r for wt, r in repos if wt), cwd)    # checkout's path test needs the work tree
     if i >= len(argv):
         facts.etkiler.append(_eff("okuma", "git"))
         return
@@ -2473,17 +2630,29 @@ def _h_git(facts, scope, label, argv, cmd):
     lab = f"git {sub}"
     if cmd is not None:
         cmd.alt = {"program": "git", "alt_komut": sub, "bayraklar": fl, "argv": rest}
-    depo = [cwd]
+    short = "".join(f[1:] for f in fl if f.startswith("-") and not f.startswith("--"))
+    why = _git_code_reason(sub, rest, fl, short)
+    if why:
+        return opaque(why, lab)
+    if unknown_repo and (sub not in _GIT_READ or sub == "reflog"):
+        return opaque("depo çözülemedi (-C / --git-dir / GIT_DIR)", lab)
 
     def eff(sinif, **kw):
         facts.etkiler.append(_eff(sinif, lab, depo, "depo", **kw))
 
-    short = "".join(f[1:] for f in fl if f.startswith("-") and not f.startswith("--"))
     if sub == "push":
         force = any(f in ("-f", "--force", "--mirror", "--delete", "-d", "--prune") or f.startswith("--force")
                     for f in fl) or "f" in short or any(a.startswith(("+", ":")) for a in rest if not a.startswith("-"))
         plain = [a for a in rest if not a.startswith("-")]
         return eff("disa_acik", zorla=force, ozellik={"uzak": plain[0] if plain else None})
+    if sub == "fetch":
+        # A refspec with a destination (`x:main`, `+x:refs/heads/main`) or --update-head-ok moves local branches (G0:
+        # `git -C <CORE> fetch <lucy repo> +x:main` must not read as a plain read); `--prune-tags`/-P deletes tags.
+        specs = [a for a in rest if not a.startswith("-")][1:]
+        if any(":" in a.lstrip("+") and a.lstrip("+").split(":", 1)[1] for a in specs) \
+                or any(f in ("-u", "--update-head-ok", "-P", "--prune-tags") for f in fl) or "u" in short:
+            return eff("yazma")
+        return eff("okuma")
     if sub == "clean":
         if "-n" in fl or "--dry-run" in fl or "n" in short:
             return eff("okuma")
@@ -2557,13 +2726,32 @@ def _h_git(facts, scope, label, argv, cmd):
     if sub == "commit" and "--amend" in fl:
         return eff("yazma", ozellik={"amend": True})
     if sub in ("config",):
+        # `--file X` / `--blob X` take a value: it is the written file, not the key (G0).
+        cfg_file, plain, j = None, [], 0
+        while j < len(rest):
+            a = rest[j]
+            if a in ("--file", "-f", "--blob") and j + 1 < len(rest):
+                cfg_file = rest[j + 1] if a != "--blob" else cfg_file
+                j += 2
+                continue
+            if a.startswith(("--file=", "--blob=")):
+                cfg_file = a.split("=", 1)[1] if a.startswith("--file=") else cfg_file
+            elif not a.startswith("-"):
+                plain.append(a)
+            j += 1
         if any(f in ("--get", "--list", "-l", "--get-all", "--get-regexp", "--show-origin") for f in fl) \
-                or len([a for a in rest if not a.startswith("-")]) <= 1:
+                or len(plain) <= 1:
             return eff("okuma")
-        key = next((a for a in rest if not a.startswith("-")), "")
-        if key.lower().startswith(_GIT_RUNS_CODE):
-            facts.opaklastir("git config: komut çalıştıran ayar")
-            facts.etkiler.append(_eff("opak", lab, neden="komut çalıştıran git ayarı"))
+        if _git_key_runs_code(plain[0]):
+            return opaque("komut çalıştıran git ayarı", lab)
+        if cfg_file is not None:
+            facts.etkiler.append(_eff("yazma", lab, [_git_path(cfg_file, scope, cwd)], "yol"))
+            return
+        if "--global" in fl or "--system" in fl:
+            h = scope.home if "--global" in fl else None
+            if not h:
+                return opaque("sistem/kullanıcı git ayarı", lab)
+            facts.etkiler.append(_eff("yazma", lab, [ntpath.join(h, ".gitconfig")], "yol"))
             return
         return eff("yazma")
     if sub == "remote":

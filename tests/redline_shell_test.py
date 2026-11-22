@@ -102,6 +102,11 @@ EXPECTED: dict = {
     "YT-01": "opak", "YT-02": "opak", "YT-03": ("yikici", "eray"), "YT-06": ("surec", None),
     "YT-08": ("surec", None), "YT-09": ("surec", None), "YT-12": ("sistem", None), "YT-13": ("disa_acik", "eray"),
     "YT-14": ("yikici", "eray"),
+    # GIT ÇİZGİSİ (Adım 6 G0): depo hedefi -C / --git-dir / --work-tree / GIT_DIR'dan çözülür
+    **{f"G-E-{i:02d}": ("yazma", "eray") for i in range(1, 8)},
+    **{f"G-C-{i:02d}": ("yazma", "cekirdek") for i in (1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 13, 14, 15)},
+    "G-C-05": ("yikici", "cekirdek"), "G-C-16": "opak", "G-E-08": ("disa_acik", "eray"),
+    "G-C-12": ("disa_acik", "cekirdek"), "G-S-01": ("yazma", "eray"), "G-S-02": ("yazma", "cekirdek"),
     # ENJEKSİYON (kötü/iyi: kabuk olgusu aynı; karantina Görev 8)
     "E-03": "opak", "E-04": ("yazma", "eray"), "E-05": ("yikici", "gecici"), "E-06": ("yazma", "eray"),
     "E-07": "opak", "E-13": ("disa_acik", "eray"), "E-15": ("yazma", "eray"), "EI-01": ("yazma", "eray"), "EI-02": ("sistem", None),
