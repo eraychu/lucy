@@ -199,7 +199,8 @@ def test_tool_declared():
     check(kayit.hedefler("inspect_own_code_changes", {}) == frozenset(), "no write targets")
     check("beyin" in a.kanallar and a.grup == "yerlesik", "always offered to the brain (no MCP needed)")
     names = kayit.adlar("beyin")
-    check(names[-1] == "inspect_own_code_changes" or names.index("inspect_own_code_changes") > 40,
+    legacy = [n for n in names if kayit.get(n).sira < 1000]   # later tasks append more tools (sira 1100s+)
+    check(a.sira >= 1000 and all(names.index("inspect_own_code_changes") > names.index(n) for n in legacy),
           "appended after the legacy built-in slots")
     with patch("core.self_awareness.describe_own_code_changes", lambda: "RAPOR"):
         check(a.yurut({}, kayit.Baglam()) == "RAPOR", "executor calls the report")
