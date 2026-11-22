@@ -43,13 +43,32 @@ effects gets the `mission_critic` review (`mission_critic` kwarg; None = `critiq
 the real one, skipped for an injected/offline planner). "düzelt" -> a fix round through the planner (verified steps
 kept); the critic re-runs only when the evidence hash changed, so a no-change round finishes with
 `bilinen_eksikler`. No round cap (ADR-044).
+
+Step 5 MM4 (multi-mission, design 2026-11-22-adim5-coklu-gorev §3/§6):
+- Scheduler adoption: `start(background=True)` creates the mission `sırada`, submits it to `MissionScheduler` and its
+  own (unpooled) thread runs only after `acquire` (G-SEC re-checked there for Lucy's own jobs); `finish` frees the slot
+  and admits dependents. Every wait yields the slot; each step-loop and worker-round top is a preemption safepoint
+  (`_oncelik_bekle`: a P3 job pauses with reason `öncelik`, keeps its processes, resumes when a slot frees).
+- Resource adoption: after a passed gate each tool call holds its HAND/path needs (`resources.hold`, plug point
+  `step_runner._tek_karar_yurut`); Q1: background HAND waits for a typing pause and never runs during a game/call/
+  fullscreen (refused → the step waits for the activity to end, like K17; it is never retried into the fuse).
+- One `VoicePolicy` per mission (F2).
+- Sub-agents (`kind="alt"`, depth 1): a fan-out step (`Step.alt_isler`) spawns one child mission per item. A child
+  never speaks (milestones → parent's internal events), never asks Eray (approvals name the root job; no asker),
+  never writes Lucy's state (no on_progress / on_finished hooks, no end critic) and uses only the tools declaring the
+  "alt" channel plus the non-visible workspace tools (closed set, refused before the gate). Each of its calls passes
+  `red_line` once under the root's authority. Taint: the child starts from the parent box's `handoff`; the parent
+  `provenance.absorb`s every child's trail back. The parent waits inside `yield_slot` (no deadlock); its cancel or
+  failure cancels the children and kills their process trees. Children share one static prompt prefix (P3).
 """
 from __future__ import annotations
 
 import hashlib
+import os
 import threading
 import time
-from contextlib import contextmanager, nullcontext
+from collections import deque
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -58,6 +77,8 @@ from typing import Any, Callable
 from core import loop_fuse
 from core.jarvis_log import swallowed as _swallowed
 from core.task_engine import critique, planner, scan, step_runner, tek_karar, verify, voice, workspace, ws_tools
+from core.task_engine import resources as _kaynaklar
+from core.task_engine import scheduler as _sira
 from core.task_engine.mission import Mission, MissionStore, PhaseError
 from core.task_engine.proc import kill_tree
 from core.tool_registry import REGISTRY
@@ -71,6 +92,8 @@ _T4_ARGLARI = ("path", "file_path", "target", "directory")   # dış araçta T4 
 # Mühendislik (davranış sayısı DEĞİL): K17 bekleyişinde varlık otoritesinin yeniden yoklanma aralığı (sn); bekleyiş
 # iptal olayıyla da kesilir (`cancel_event.wait`), meşgul döngü değildir. Bekleyişin süre sınırı YOK (T4b).
 _GORSEL_YOKLAMA_SN = 2.0   # engineering limit (ADR-044): presence re-read interval, not a behaviour clock
+_ALT_YOKLAMA_SN = 0.25     # engineering limit (ADR-044): parent re-checks cancel/pause while its sub-agents run
+_ALT_OLAY_HALKASI = 64     # engineering limit (ADR-044): memory bound of a parent's sub-agent event ring
 
 # Progress judge (T4b; contract `contracts.ENGINE_KWARGS["progress_judge"]`): Callable[[Mission], str].
 SURDUR, VAZGEC = "surdur", "vazgec"
@@ -199,6 +222,12 @@ class MissionContext:
         self.fuse: loop_fuse.Fuse | None = None   # T4b: mission loop fuse (`run` restores it from `Mission.fuse`)
         self.yanilgi: set = set()                 # T4b: failure places already seen this run (first one: no judge)
         self.son_sonuclar: list = []              # T10: last final-verify results (end critic's evidence hash)
+        # MM4
+        self.voice = engine._ses_sinifi()          # one milestone policy per mission (F2)
+        self.izinli_araclar: frozenset | None = None   # a sub-agent's closed tool set (None = unrestricted)
+        self.alt_olaylari: deque = deque(maxlen=_ALT_OLAY_HALKASI)   # sub-agent milestones (internal, never spoken)
+        self.etkinlik_bekleyen = 0                # HAND refused: Eray in a game/call/fullscreen (Q1)
+        self.sira_neden = ""                      # why the slot could not be re-acquired after a preemption
 
     @property
     def workspace(self) -> Path | None:
@@ -221,6 +250,14 @@ class MissionContext:
     def gate(self, risk: str, name: str, args: dict) -> bool | Engel:
         return self.engine.gate(self, risk, name, args)
 
+    def kaynak_tut(self, name: str, args: dict):
+        """MM4: resources for one gated call (context manager yielding a `resources.Grant` or None)."""
+        return self.engine._kaynak_tut(self, name, args)
+
+    def oncelik_bekle(self) -> bool:
+        """MM4 safepoint: yield to a higher tier if asked; False = cancelled or no slot after the wait."""
+        return self.engine._oncelik_bekle(self)
+
 
 class Engine:
     def __init__(self, store: MissionStore | None = None, *, planner_llm=None, worker=None,
@@ -234,7 +271,9 @@ class Engine:
                  retry_sec: float = 30.0, wait_tries: int = 20, voice_policy: voice.VoicePolicy | None = None,
                  external_tools: list[dict] | None = None, external: Callable[[str, dict], str] | None = None,
                  fuse_root: loop_fuse.Fuse | None = None, progress_judge: Callable[[Mission], str] | None = None,
-                 mission_critic: Callable[[Mission], dict] | None = None):
+                 mission_critic: Callable[[Mission], dict] | None = None,
+                 scheduler: _sira.MissionScheduler | None = None,
+                 resources: _kaynaklar.ResourceCoordinator | None = None):
         self.store = store or MissionStore()
         self.planner_llm = planner_llm
         self.worker = worker or step_runner.default_worker
@@ -252,7 +291,12 @@ class Engine:
         self.mission_critic = mission_critic if mission_critic is not None else (
             critique.critic_llm if planner_llm is None else None)
         self.retry_sec, self.wait_tries = float(retry_sec), int(wait_tries)
-        self.voice = voice_policy or voice.VoicePolicy()
+        self.voice = voice_policy or voice.VoicePolicy()   # contextless fallback only; missions get their own (F2)
+        self._ses_sinifi = type(self.voice)
+        # MM4 (contracts.ENGINE_KWARGS): admission/slots and HAND/path locks. None = own scheduler over this store /
+        # the process-wide coordinator.
+        self.scheduler = scheduler if scheduler is not None else _sira.MissionScheduler(self.store)
+        self.resources = resources if resources is not None else _kaynaklar.coordinator()
         self.external_tools = list(external_tools or [])
         # HAM DAĞITICI (Görev 9 düzeltme 1, karar 4): `external(ad, args)` aracı YALNIZ çalıştırır — onay kapısı, kırmızı
         # çizgi kararı, T4, iz kaydı ve veri sınırı motorundur (`_tek_kapi` + `_external`). Bayrak açıkken buraya
@@ -276,11 +320,23 @@ class Engine:
 
     # ------------------------------------------------------------------ dış arayüz
     def start(self, goal: str, task_id: str = "", background: bool = True,
-              yetki: provenance.Yetki | None = None) -> Mission:
+              yetki: provenance.Yetki | None = None, *, oncelik: str = "normal", depends_on: list | None = None,
+              on_dep_fail: str = "sor") -> Mission:
         """`yetki`: görevi açanın yetkisi (Lucy'nin kendi görevi `provenance.lucy(...)`, S4.3); verilmezse BU iş
         parçacığındaki turun yetkisi (Eray'ın turu). İz (okunan içeriğin parmak izleri) her durumda başlatan turdan,
-        BAŞLATMA anında devralınır (R13-1: görevin hedefini sayfa yazdırmış olabilir). Tur yoksa kökensiz."""
-        m = self.store.create(goal)
+        BAŞLATMA anında devralınır (R13-1: görevin hedefini sayfa yazdırmış olabilir). Tur yoksa kökensiz.
+        MM4: `background` missions are queued (`sırada`) in the scheduler and run when admitted; `oncelik`
+        ("hemen" = P1), `depends_on` (run after these mids; a cycle → ValueError) and `on_dep_fail` ("sor"/"iptal")
+        are the mission's scheduling fields (MM5 `hooks.start(..., after=, oncelik=)` maps onto them)."""
+        from core.task_engine.mission import ON_DEP_FAIL, ONCELIK
+
+        if oncelik not in ONCELIK or on_dep_fail not in ON_DEP_FAIL:
+            raise ValueError(f"bilinmeyen öncelik/bağımlılık kipi: {oncelik!r}/{on_dep_fail!r}")
+        alanlar: dict = {"oncelik": oncelik, "depends_on": [str(x) for x in (depends_on or [])],
+                         "on_dep_fail": on_dep_fail}
+        if background:
+            alanlar["phase"] = "sırada"
+        m = self.store.create(goal, **alanlar)
         m.task_id = task_id
         kayit = provenance.handoff()
         m.yetki = _gorev_yetkisi(yetki if yetki is not None else provenance.current())
@@ -289,10 +345,52 @@ class Engine:
         self._live[m.id] = m
         self._ctx[m.id] = MissionContext(self, m)   # iş parçacığı başlamadan gelen "dur" kaybolmasın
         if background:
-            th = threading.Thread(target=self.run, args=(m.id,), name=f"gorev-{m.id}", daemon=True)
-            self._threads[m.id] = th
-            th.start()
+            try:
+                self.scheduler.submit(m)
+            except ValueError as exc:   # dependency cycle / unknown parent: honest failure, nothing ran
+                m.failure_reason = f"sıraya alınamadı: {exc}"[:300]
+                self._phase(m, "başarısız", m.failure_reason)
+                raise
+            self._baslat(m.id, f"gorev-{m.id}")
         return m
+
+    def _baslat(self, mid: str, ad: str) -> None:
+        th = threading.Thread(target=self._kos, args=(mid,), name=ad, daemon=True)   # unpooled (own provenance box)
+        self._threads[mid] = th
+        th.start()
+
+    def _kos(self, mid: str) -> None:
+        """Mission thread: admission (scheduler slot, G-SEC for Lucy's own) → run → free the slot."""
+        ctx = self._ctx.get(mid)
+        try:
+            if not self.scheduler.acquire(mid, ctx.cancel_event if ctx is not None else None):
+                self._kabul_yok(mid)
+                return
+            self.run(mid)
+        finally:
+            try:
+                self.resources.drop(mid)
+            finally:
+                self.scheduler.finish(mid)
+                provenance.adopt(None)
+
+    def _kabul_yok(self, mid: str) -> None:
+        """Admission refused (cancelled, G-SEC closed for a Lucy-own job, parent failed with `iptal`): honest end."""
+        m = self._live.get(mid) or self.store.load(mid)
+        if m is None:
+            return
+        ctx = self._ctx.setdefault(mid, MissionContext(self, m))
+        why = str(self.scheduler.why(mid) or "")
+        if ctx.cancelled() or why == "iptal":
+            self._cancel(ctx)
+        else:
+            m.failure_reason = ("özerklik kapalı ya da acil durdurma açık; kendi işimi başlatmadım" if why == "gsec"
+                                else f"önceki iş başarısız oldu ({why.split(':', 1)[1]})"
+                                if why.startswith("bagimlilik:") else f"sıraya alınamadı ({why or 'bilinmiyor'})")
+            self._fail(ctx)
+        self.save(m)
+        if self.on_finished is not None and m.kind != "alt":
+            self.on_finished(m)
 
     def get(self, mid: str) -> Mission | None:
         return self._live.get(mid) or self.store.load(mid)
@@ -349,21 +447,41 @@ class Engine:
                 m.fuse = fuse.state()
             self.store.save(m)
 
-    def _yield_slot(self, mid: str):
-        """T4b: every wait runs inside the scheduler's `yield_slot(mid)` (MM2 contract): the concurrency slot is
-        returned during the wait and re-acquired after. No scheduler yet → no slot to yield."""
-        ys = getattr(getattr(self, "scheduler", None), "yield_slot", None)
-        return ys(mid) if callable(ys) else nullcontext()
+    def _yield_slot(self, mid: str, ctx: MissionContext | None = None):
+        """T4b/MM4: every wait runs inside the scheduler's `yield_slot(mid)`: the concurrency slot is returned during
+        the wait and re-acquired after (cancel ends the re-acquire), and no sticky HAND lease is kept across it."""
+        self.resources.drop(mid)
+        ys = self.scheduler.yield_slot
+        ev = ctx.cancel_event if ctx is not None else None
+        try:
+            return ys(mid, ev)
+        except TypeError:   # a duck scheduler with the plain `yield_slot(mid)` shape
+            return ys(mid)
 
     def _progress(self, m: Mission) -> None:
         self.save(m)
-        if self.on_progress is not None:
+        if self.on_progress is not None and m.kind != "alt":   # a sub-agent writes no Lucy state (activity detail)
             self.on_progress(m, m.progress_line())
 
     def _notify(self, m: Mission, kind: str, text: str) -> None:
-        payload = self.voice.milestone(m, kind, text)
-        if payload is not None and self.notifier is not None:
+        ctx = self._ctx.get(m.id)
+        policy = ctx.voice if ctx is not None and ctx.mission is m else self.voice
+        payload = policy.milestone(m, kind, text)
+        if payload is None:
+            return
+        if m.kind == "alt":   # never spoken: an internal event of the parent (Lucy alone tells Eray)
+            ust = self._ctx.get(m.parent_id)
+            if ust is not None:
+                ust.alt_olaylari.append(voice.alt_olayi(m, payload))
+            return
+        if self.notifier is not None:
             self.notifier(payload)
+
+    def _kok(self, m: Mission) -> Mission:
+        """The root mission (a sub-agent's parent; depth 1)."""
+        if m.kind == "alt" and m.parent_id:
+            return self.get(m.parent_id) or m
+        return m
 
     def _phase(self, m: Mission, phase: str, reason: str = "") -> None:
         try:
@@ -375,6 +493,9 @@ class Engine:
             else:
                 raise
         self._progress(m)
+        bildir = getattr(self.scheduler, "notify", None)
+        if callable(bildir):   # MM4: waiters (dependents, preempted jobs) re-check now
+            bildir()
 
     def _wait(self, ctx: MissionContext, secs: float) -> bool:
         """`secs` bekle; iptal edilirse False."""
@@ -386,7 +507,7 @@ class Engine:
             return False   # onay kanalı yok → ret (G-SEC b)
         prev = m.phase
         for i in range(max(1, self.wait_tries)):
-            ans = self.approver(question, m)
+            ans = self.approver(question, self._kok(m))   # MM4: a sub-agent's question names the root job
             if ans is not None:
                 if m.phase == "onay_bekliyor":
                     self._phase(m, prev if prev != "onay_bekliyor" else "yürütülüyor", "cevap geldi")
@@ -394,7 +515,7 @@ class Engine:
             if i == 0:
                 self._phase(m, "onay_bekliyor", "Eray'ın onayı bekleniyor")
                 self._notify(m, "need_input", f"Onayın gerekiyor: {question}")
-            with self._yield_slot(m.id):
+            with self._yield_slot(m.id, ctx):
                 if not self._wait(ctx, self.retry_sec):
                     return False
         return False
@@ -566,10 +687,12 @@ class Engine:
         ham: list = []
         soran = None
         if self.approver is not None:
+            kok = self._kok(m)   # MM4: a sub-agent never talks to Eray itself; the question names the root job
+
             def soran(n, istek):
-                ham.append(self.approver(approval.question(n, istek), m))
+                ham.append(self.approver(approval.question(n, istek), kok))
                 return ham[-1]
-        with self._yield_slot(m.id):   # T4b: no slot is held while Eray is being asked
+        with self._yield_slot(m.id, ctx):   # T4b: no slot is held while Eray is being asked
             cevap = tool_guard.approval_channel(soran, cancel_event=ctx.cancel_event)(
                 name, tool_guard.OnayIstegi(run_args, karar))
         if cevap is None:
@@ -621,6 +744,8 @@ class Engine:
         with provenance.task_scope(devralinan.yetki, inherited=devralinan) as kutu:
             kutu.yetki = devralinan.yetki
             ctx.kutu = kutu
+            if m.workspace:   # b-notes: tools read the mission folder from the box (browser_download default)
+                kutu.memo["gorev_klasoru"] = str(m.workspace)
             try:
                 yield kutu
             finally:
@@ -652,10 +777,19 @@ class Engine:
         first = not m.steps
         if m.phase != "planlanıyor":
             self._phase(m, "planlanıyor", "yeniden plan" if not first else "plan")
+        if m.kind == "alt" and first:   # MM4: the parent's item is the child's first plan (no model call, P3)
+            item = self._alt_tanimi(m)
+            if item is None:
+                m.failure_reason = "alt işin tanımı ana görevde bulunamadı"
+                self._fail(ctx)
+                return False
+            planner.apply_plan(m, planner.alt_plani(item))
+            self._phase(m, "yürütülüyor", "alt iş planı")
+            return True
         skills = self.skills_fn(m.goal) if self.skills_fn else ""
-        r = planner.make_plan(m.goal, env_text=self._env(), tools_text=self._tools_text(), skills_text=skills,
+        r = planner.make_plan(m.goal, env_text=self._env(), tools_text=self._tools_text(m), skills_text=skills,
                               notes=tuple(m.pending_notes()), replan_context=replan_context, llm=self.planner_llm,
-                              critique=critique_gaps)
+                              critique=critique_gaps, alt_ust=self._alt_ust(m))
         if r.plan is None:
             m.failure_reason = f"uygulanabilir bir plan çıkaramadım ({r.error[:160]})"
             self._fail(ctx)
@@ -666,7 +800,7 @@ class Engine:
             self._phase(m, "netleştirme_bekliyor", "engelleyici soru")
             q = " ".join(m.open_questions[:2])
             self._notify(m, "need_input", f"Başlamadan sormam gereken: {q}")
-            ans = self.asker(q, m) if self.asker else None
+            ans = self.asker(q, m) if self.asker and m.kind != "alt" else None   # a sub-agent asks no one
             if not ans:
                 m.failure_reason = f"netleştirme cevabı alınamadı: {q}"
                 self._fail(ctx)
@@ -680,12 +814,40 @@ class Engine:
             self._notify(m, "plan", voice.plan_text(m))
         return True
 
-    def _tools_text(self) -> str:
-        from core.tool_registry import REGISTRY
-
+    def _tools_text(self, m: Mission | None = None) -> str:
+        names, ext_tools, _izinli = self._arac_kumesi(m)
         ext = "\n".join(f"- {d['function']['name']}: {d['function'].get('description', '')[:120]}"
-                        for d in self.external_tools)
-        return REGISTRY.describe(ws_tools.TOOL_NAMES) + (("\n" + ext) if ext else "")
+                        for d in ext_tools)
+        return REGISTRY.describe(names) + (("\n" + ext) if ext else "")
+
+    def _arac_kumesi(self, m: Mission | None) -> tuple[tuple, list, frozenset | None]:
+        """(workspace tool names, external tool definitions, closed allow-list | None). A sub-agent: the non-visible
+        workspace tools + the external tools declaring the "alt" channel, in the parent's fixed order (the same
+        array for every child: shared prompt-cache prefix, P3)."""
+        if m is None or m.kind != "alt":
+            return ws_tools.TOOL_NAMES, self.external_tools, None
+        from core.arac import kayit
+
+        alt = set(kayit.adlar("alt"))
+        names = tuple(n for n in ws_tools.TOOL_NAMES if n not in VISIBLE_TOOLS)
+        ext = [d for d in self.external_tools if _ad(d) in alt]
+        return names, ext, frozenset(names) | frozenset(_ad(d) for d in ext)
+
+    def _alt_ust(self, m: Mission) -> str:
+        """A sub-agent's ids + root goal (after the static prompt prefix); "" for a root mission."""
+        if m.kind != "alt":
+            return ""
+        kok = self._kok(m)
+        return f"{m.id} | ana görev {m.parent_id}: {kok.goal[:300] if kok is not m else '-'}"
+
+    def _alt_tanimi(self, m: Mission) -> dict | None:
+        """The parent's fan-out item that spawned `m` (single source: the parent's `Step.alt_isler`)."""
+        ust = self.get(m.parent_id) if m.parent_id else None
+        for st in (ust.steps if ust is not None else []):
+            for it in st.alt_isler:
+                if it.get("mid") == m.id:
+                    return it
+        return None
 
     # ------------------------------------------------------------------ yürütme
     def _fail(self, ctx: MissionContext) -> None:
@@ -704,7 +866,7 @@ class Engine:
         m = ctx.mission
         prev = m.phase
         self._phase(m, "duraklatıldı", "Eray bekletti")
-        with self._yield_slot(m.id):
+        with self._yield_slot(m.id, ctx):
             while ctx.paused() and not ctx.cancelled():
                 time.sleep(0.2)   # engineering limit (ADR-044): pause re-check interval
         if ctx.cancelled():
@@ -720,11 +882,16 @@ class Engine:
         adımın yeniden denenmesi döngü sayılmaz)."""
         bx = _beyin_eslemesi()
         m = ctx.mission
-        self._phase(m, "duraklatıldı", f"{bx.gorsel_bekliyor} (K17)")
+        etk = ctx.etkinlik_bekleyen > 0
+        self._phase(m, "duraklatıldı", "Eray oyunda / görüşmede; ekran işi bekliyor (Q1)" if etk
+                    else f"{bx.gorsel_bekliyor} (K17)")
+        ctx.etkinlik_bekleyen = 0
         bekledi = False
         try:
-            with self._yield_slot(m.id):
-                while bx.k17_bekler(provenance.current(), _karar_olgulari()):
+            with self._yield_slot(m.id, ctx):
+                # MM4 Q1: also while Eray is in a game/call/fullscreen app (perception fact, no timer)
+                while bx.k17_bekler(provenance.current(), _karar_olgulari()) or \
+                        (etk and self.resources.eray_engeli() == "etkinlik"):
                     bekledi = True
                     if ctx.cancel_event.wait(_GORSEL_YOKLAMA_SN):
                         return "iptal"
@@ -736,6 +903,168 @@ class Engine:
         finally:
             if m.phase == "duraklatıldı":
                 self._phase(m, "yürütülüyor", "Eray uzaklaştı; görsel adım yeniden deneniyor")
+
+    def _oncelik_bekle(self, ctx: MissionContext) -> bool:
+        """MM4 safepoint (top of the step loop and of each worker round): a P3 holder asked to yield pauses with reason
+        `öncelik` (processes kept, F6) and waits inside `yield_slot` until a slot frees. False = cancelled, or the
+        slot was refused afterwards (`ctx.sira_neden`, e.g. G-SEC closed for a Lucy-own job)."""
+        m = ctx.mission
+        sor = getattr(self.scheduler, "preempt_check", None)
+        if not callable(sor) or not sor(m.id):
+            return not ctx.cancelled()
+        duraklat = m.phase == "yürütülüyor"
+        if duraklat:
+            self._phase(m, "duraklatıldı", f"{_sira.ONCELIK_NEDENI}: Eray'ın işi önce")
+        with self._yield_slot(m.id, ctx):
+            pass
+        ok = not ctx.cancelled() and self.scheduler.holds(m.id)
+        if not ok and not ctx.cancelled():
+            ctx.sira_neden = str(self.scheduler.why(m.id) or "sıra alınamadı")
+        if duraklat and m.phase == "duraklatıldı":
+            self._phase(m, "yürütülüyor", "sıra geldi" if ok else "sıra alınamadı")
+        return ok
+
+    def _sira_yok(self, ctx: MissionContext) -> str:
+        m = ctx.mission
+        if ctx.cancelled():
+            return self._cancel(ctx)
+        m.failure_reason = f"öncelik beklemesinden sonra sıram geri gelmedi ({ctx.sira_neden})"[:400]
+        self._fail(ctx)
+        return "failed"
+
+    @contextmanager
+    def _kaynak_tut(self, ctx: MissionContext, name: str, args: dict):
+        """MM4 plug point (`step_runner._tek_karar_yurut`, after the passed gate): hold the call's HAND/path needs.
+        The gate decided permission; this only orders contention. Refusals are counted for the step's wait: K17
+        re-check after HAND (no TOCTOU) and Q1 game/call/fullscreen."""
+        m = ctx.mission
+        try:
+            need = self.resources.need(name, args, m.workspace or None)
+        except (ImportError, OSError, ValueError, TypeError, AttributeError):
+            _swallowed()
+            need = _kaynaklar.Need(writes=frozenset({_kaynaklar.TUM}))   # unknown needs: exclusive (fail closed)
+        if need.empty:
+            yield None
+            return
+        k17 = None
+        if ctx.tek_karar:
+            bx = _beyin_eslemesi()
+
+            def k17() -> str:
+                return str(bx.k17(name, args, provenance.current(), _karar_olgulari()) or "")
+        with self.resources.hold(m.id, _sira.tier_of(self._kok(m)), need, ctx.cancel_event, k17=k17,
+                                 waiter=lambda: self._yield_slot(m.id, ctx)) as g:
+            if not g.ok:
+                if g.wait == "k17":
+                    ctx.gorsel_bekleyen += 1
+                elif g.wait == "etkinlik":
+                    ctx.etkinlik_bekleyen += 1
+            yield g
+
+    # ------------------------------------------------------------------ MM4: sub-agents (fan-out step)
+    def _alt_baslat(self, ctx: MissionContext, item: dict) -> Mission:
+        """Spawn one depth-1 child for a fan-out item: root's authority, the parent box's trail (taint handoff), its
+        own folder under the parent's workspace, its own unpooled thread admitted by the scheduler."""
+        m = ctx.mission
+        c = self.store.create(str(item.get("hedef") or item.get("baslik") or "alt iş"), kind="alt",
+                              parent_id=m.id, oncelik=m.oncelik, phase="sırada")
+        c.task_id = m.task_id
+        c.yetki = dict(m.yetki) if isinstance(m.yetki, dict) else None
+        c.koken = {k: v for k, v in provenance.handoff(ctx.kutu).items() if k != "yetki"}
+        if m.workspace:
+            c.workspace = str(workspace.create(str(item.get("baslik") or c.goal), base=Path(m.workspace) / "alt"))
+        item["mid"] = c.id
+        if c.id not in m.alt_isler:
+            m.alt_isler.append(c.id)
+        self.store.save(c)
+        self.save(m)
+        self._live[c.id] = c
+        self._ctx[c.id] = MissionContext(self, c)
+        self.scheduler.submit(c)
+        self._baslat(c.id, f"alt-{c.id}")
+        return c
+
+    def _alt_kapat(self, m: Mission) -> None:
+        """Cancel cascade: every unfinished child is cancelled and its process trees are killed."""
+        for cid in list(m.alt_isler):
+            c = self._live.get(cid) or self.store.load(cid)
+            if c is None or not c.active:
+                continue
+            self.cancel(cid)
+            for pid in list(c.processes):
+                kill_tree(pid)
+
+    def _dagit(self, ctx: MissionContext, step) -> tuple[step_runner.StepOutcome, list]:
+        """Run a fan-out step: reuse children already `tamamlandı`, spawn the rest, wait for them with the slot
+        yielded, absorb every child's trail, and return (outcome, results). Results are the children's own verified
+        completion (`alt_is`); the step's extra checks run after this as usual."""
+        m = ctx.mission
+        out = step_runner.StepOutcome()
+        cocuklar: list = []
+        for item in step.alt_isler:
+            c = self.get(str(item.get("mid") or "")) if item.get("mid") else None
+            if c is None or c.phase != "tamamlandı":
+                c = self._alt_baslat(ctx, item)
+            cocuklar.append((item, c.id))
+        self._progress(m)
+        durdu = False
+        with self._yield_slot(m.id, ctx):   # a parent waiting on its children holds no slot (else N parents deadlock)
+            bekletildi = False
+            while True:
+                canli = [th for th in (self._threads.get(cid) for _i, cid in cocuklar) if th is not None
+                         and th.is_alive()]
+                if not canli:
+                    break
+                if ctx.cancelled():
+                    self._alt_kapat(m)
+                    durdu = True
+                    break
+                if ctx.paused() != bekletildi:   # Eray's pause/resume of the job reaches its children
+                    bekletildi = ctx.paused()
+                    for _i, cid in cocuklar:
+                        (self.pause if bekletildi else self.resume)(cid)
+                canli[0].join(_ALT_YOKLAMA_SN)
+        sonuclar: list = []
+        satirlar: list = []
+        for item, cid in cocuklar:
+            c = self.get(cid)
+            if c is None:
+                continue
+            provenance.absorb(ctx.kutu, c.koken)   # taint never drops on the way back
+            ok = c.phase == "tamamlandı"
+            rel = os.path.relpath(c.workspace, m.workspace) if c.workspace and m.workspace else ""
+            satir = f"{item.get('baslik') or c.goal[:60]}: {voice.alt_ozeti(c, rel)}"
+            satirlar.append(satir)
+            sonuclar.append(("alt_is", ok, satir[:300]))
+            out.statuses.append((f"alt:{cid}", "ok" if ok else "error"))
+            if c.phase == "onay_bekliyor" and c.bekleyen_onaylar:   # the child parked on Eray's approval (F12)
+                for b in c.bekleyen_onaylar:
+                    if not any(x.get("alt") == cid and x.get("ne") == b.get("ne") for x in m.bekleyen_onaylar):
+                        m.bekleyen_onaylar.append({**b, "alt": cid})
+                ctx.ertelenen += 1
+        olaylar = [f"{o['alt']} {o['kind']}: {o['text']}" for o in list(ctx.alt_olaylari)
+                   if o.get("kind") in ("need_input", "failed")][-6:]
+        ctx.alt_olaylari.clear()
+        out.summary = ("; ".join(satirlar) + (f" | olaylar: {'; '.join(olaylar)}" if olaylar else ""))[:900]
+        if durdu or ctx.cancelled():
+            out.stopped = "iptal"
+        self.save(m)
+        return out, sonuclar
+
+    def alt_durumu(self, mid: str) -> list[dict]:
+        """MM5 claims (design §6.9): the job's sub-agents; `calisiyor` only with a verified start (its thread is alive
+        and its first step really started), so Lucy never claims parallel work the registry does not show."""
+        m = self.get(mid)
+        out = []
+        for cid in (m.alt_isler if m is not None else []):
+            c = self.get(cid)
+            if c is None:
+                continue
+            th = self._threads.get(cid)
+            basladi = any(s.inflight is not None or s.attempts for s in c.steps)
+            out.append({"mid": cid, "is": c.goal[:120], "durum": c.phase, "basladi": basladi,
+                        "calisiyor": bool(basladi and c.active and th is not None and th.is_alive())})
+        return out
 
     def _replan(self, ctx: MissionContext, context: str, kind: str = "problem") -> bool:
         m = ctx.mission
@@ -804,6 +1133,8 @@ class Engine:
                 return self._cancel(ctx)
             if ctx.paused() and not self._wait_pause(ctx):
                 return self._cancel(ctx)
+            if not self._oncelik_bekle(ctx):   # MM4 safepoint between steps
+                return self._sira_yok(ctx)
             durdu = ctx.fuse.check() if ctx.fuse is not None else None
             if durdu is not None and durdu.dur:   # mission fuse / ROOT stopped from outside (e.g. RunawayLoop)
                 m.failure_reason = f"aynı yerde dönüyorum: {durdu.neden}"[:400]
@@ -825,17 +1156,27 @@ class Engine:
                     m.begin_step(step)
                     self.save(m)
                 bekleyen0, gorsel0 = ctx.ertelenen, ctx.gorsel_bekleyen
-                adim_sigortasi = loop_fuse.Fuse(f"adim:{m.id}.{step.idx}", parent=ctx.fuse)
-                out = step_runner.run_step(m, step, ctx, self.worker, prev_summaries=prev, last_failure=failure,
-                                           tool_names=ws_tools.TOOL_NAMES, external_tools=self.external_tools,
-                                           external=self._external(ctx), fuse=adim_sigortasi)
+                ctx.etkinlik_bekleyen = 0
+                alt_sonuc: list = []
+                if step.alt_isler and ctx.tek_karar and m.kind != "alt":   # MM4 fan-out (depth 1)
+                    out, alt_sonuc = self._dagit(ctx, step)
+                else:
+                    names, ext_tools, _izinli = self._arac_kumesi(m)
+                    adim_sigortasi = loop_fuse.Fuse(f"adim:{m.id}.{step.idx}", parent=ctx.fuse)
+                    out = step_runner.run_step(m, step, ctx, self.worker, prev_summaries=prev, last_failure=failure,
+                                               tool_names=names, external_tools=ext_tools,
+                                               external=self._external(ctx), fuse=adim_sigortasi,
+                                               alt_ust=self._alt_ust(m))
+                    self.resources.drop(m.id)   # step end: no sticky HAND lease outlives the step
                 if out.stopped == "iptal" or ctx.cancelled():
                     return self._cancel(ctx)
+                if out.stopped == "sira":
+                    return self._sira_yok(ctx)
                 if out.stopped == "duraklat":
                     if not self._wait_pause(ctx):
                         return self._cancel(ctx)
                     continue
-                results = verify.run_all(step.checks, m.workspace, self._vctx(ctx))
+                results = alt_sonuc + verify.run_all(step.checks, m.workspace, self._vctx(ctx))
                 for c, ok, d in results:
                     m.add_evidence(c, ok, d)
                 passed = bool(results) and all(ok is True for _c, ok, _d in results)
@@ -853,7 +1194,7 @@ class Engine:
                     m.cursor += 1
                     self._progress(m)
                     break
-                if ctx.tek_karar and ctx.gorsel_bekleyen > gorsel0:
+                if ctx.tek_karar and (ctx.gorsel_bekleyen > gorsel0 or ctx.etkinlik_bekleyen):
                     # K17 (Görev 10): adımın görsel kısmı Eray buradayken çalışmadı — deneme sayılmaz; Eray uzaklaşınca
                     # adım yeniden denenir (terminal/dosya/ağ kısmı bu sırada yapıldı).
                     if self._gorsel_bekle(ctx) == "iptal":
@@ -898,8 +1239,8 @@ class Engine:
         """T10 end critic -> "kabul" (finish), "duzelt" (fix round planned, run again) or "bitti" (planning failed,
         `_fail` done). Only missions with side effects; re-run only when the evidence hash changed."""
         m = ctx.mission
-        if self.mission_critic is None or not critique.has_side_effects(m):
-            return critique.KABUL
+        if self.mission_critic is None or m.kind == "alt" or not critique.has_side_effects(m):
+            return critique.KABUL   # MM4: a sub-agent's output is reviewed as part of its root job
         kanit = critique.evidence_hash(ctx.son_sonuclar, m.workspace)
         onceki = critique.last_verdict(m)
         if onceki is not None and onceki.get("kanit") == kanit:
@@ -951,7 +1292,10 @@ class Engine:
         return sink
 
     def run(self, mid: str) -> Mission:
-        m = self.store.load(mid)
+        # MM4: an admitted background mission keeps its live object (the scheduler indexes that same object, so
+        # `list()`/dependents see real phases); a direct run reloads the record from disk as before.
+        canli = self._live.get(mid)
+        m = canli if canli is not None and self.scheduler.holds(mid) else self.store.load(mid)
         if m is None:
             raise KeyError(mid)
         self._live[mid] = m
@@ -959,9 +1303,14 @@ class Engine:
         ctx.mission = m
         ctx.tek_karar = tek_karar()
         ctx.ertelenen = ctx.gorsel_bekleyen = 0
-        ctx.fuse = loop_fuse.Fuse.restore(m.fuse, parent=self.fuse_root, scope=f"gorev:{m.id}")
+        ust_ctx = self._ctx.get(m.parent_id) if m.kind == "alt" and m.parent_id else None
+        if ust_ctx is not None and ust_ctx.fuse is not None:   # MM4 §6.7: a child's fuse hangs under its root's
+            ctx.fuse = loop_fuse.Fuse.restore(m.fuse, parent=ust_ctx.fuse, scope=f"alt:{m.id}")
+        else:
+            ctx.fuse = loop_fuse.Fuse.restore(m.fuse, parent=self.fuse_root, scope=f"gorev:{m.id}")
         ctx.yanilgi = set()
         ctx.son_sonuclar = []
+        ctx.izinli_araclar = self._arac_kumesi(m)[2]   # MM4: closed tool set for a sub-agent
         from core import metrics
 
         with self._gorev_kutusu(ctx), metrics.cost_scope(self._maliyet_kaydi(m)):
@@ -969,6 +1318,8 @@ class Engine:
                 if not m.workspace:
                     m.workspace = str(workspace.create(m.goal, base=Path(self.ws_base) if self.ws_base else None))
                     self._progress(m)
+                if ctx.kutu is not None and m.workspace:
+                    ctx.kutu.memo["gorev_klasoru"] = str(m.workspace)
                 if not self._plan(ctx):
                     return m
                 while True:
@@ -1007,11 +1358,13 @@ class Engine:
                 m.failure_reason = f"iç hata: {type(exc).__name__}: {str(exc)[:160]}"
                 self._fail(ctx)
             finally:
+                if m.alt_isler:
+                    self._alt_kapat(m)   # MM4 cancel cascade (no-op when every child already finished)
                 if m.phase != "tamamlandı":
                     for pid in m.processes:
                         kill_tree(pid)
                 self.save(m)
-                if self.on_finished is not None:
+                if self.on_finished is not None and m.kind != "alt":   # a sub-agent feels / records nothing
                     self.on_finished(m)
         return m
 
@@ -1024,3 +1377,7 @@ def get(**hooks) -> Engine:
     if "e" not in _ENGINE:
         _ENGINE["e"] = Engine(**hooks)
     return _ENGINE["e"]
+
+
+def _ad(d: dict) -> str:
+    return str(((d or {}).get("function") or {}).get("name") or "")

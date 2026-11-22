@@ -501,6 +501,19 @@ def restore(d: Any) -> Box:
     return box
 
 
+def absorb(kutu: Box | None, kayit: Any) -> None:
+    """MM4: a finished sub-agent's (or parent job's) trail flows back into `kutu` (None = this thread's box): seen,
+    sources, fingerprints and moved targets from its `handoff` record. Only taint is added, never authority (`yetki`
+    stays `kutu`'s own); taint never drops on the way back."""
+    box = kutu if kutu is not None else _box()
+    if box is None or not isinstance(kayit, dict):
+        return
+    src = restore(kayit)
+    have = set(box._records())
+    src._icerik = [k for k in src._icerik if k not in have]   # the same record absorbed twice adds nothing
+    box._absorb(src)
+
+
 @contextmanager
 def task_scope(yetki: Yetki | None, inherited: Box | None = None) -> Iterator[Box]:
     """Görev kendi kutusunu açar. Yetki: verilen; yoksa devralınan (`inherited`, başlatan turun `handoff`'u); yoksa bu

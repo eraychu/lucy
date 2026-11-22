@@ -10,6 +10,8 @@ from core.arac.kayit import Arac
 
 _BEYIN = frozenset({"beyin"})
 _BEYIN_TAM = frozenset({"beyin_tam"})
+# MM4: read-only tools a sub-agent may use ("alt"; default excluded, kayit.py)
+_BEYIN_ALT = frozenset({"beyin", "alt"})
 
 
 def _eski(ad: str):
@@ -44,7 +46,7 @@ ARACLAR = (
         yurut=_eski('browser_state'),
         etki='okuma',
         aileler=('tarayici',),
-        kanallar=_BEYIN, grup='yerlesik', sira=20,
+        kanallar=_BEYIN_ALT, grup='yerlesik', sira=20,
     ),
     Arac(
         ad='browser_click',

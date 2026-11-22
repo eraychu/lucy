@@ -11,6 +11,12 @@ başarısız olduğu. Şunları ÜRETİR (JSON, şema denetimli, en fazla bir on
 Step 5 T4b (ADR-044): no step or method ceiling; a long job gets a long plan. Loops are stopped by the loop fuse and
 the progress judge in the engine, never by plan size.
 
+Step 5 MM4 (sub-agents, design §6): the model may emit a fan-out step `{"tur": "dagit", "alt_isler": [{baslik, hedef,
+basari_olcutleri}]}` for genuinely divisible work (prompt rule, no keywords: ADR-043). Depth is 1 by structure: a
+sub-agent's planner (`SYSTEM_ALT`, `alt=True`) has no fan-out and `validate(alt=True)` rejects one. A sub-agent's first
+plan is the parent's item itself (`alt_plani`: no model call); only its replans reach the planner. Both system prompts
+are static, so parallel children share one cached prefix; the child's ids and the root goal come after it (P3).
+
 Kod cümle yazmaz (ADR-010): plan içeriği modelden gelir; burada yalnız yapı ve doğrulanabilirlik denetlenir.
 """
 from __future__ import annotations
@@ -24,11 +30,7 @@ from typing import Callable
 from core.task_engine import verify
 from core.task_engine.mission import Check, Mission, Step
 
-SYSTEM = """Sen Lucy'nin planlama zihnisin. Eray'ın verdiği TEK bir görevi, Lucy'nin bu bilgisayarda gerçekten
-yapabileceği, her adımı kanıtla doğrulanabilen bir plana dönüştür. Yalnız JSON döndür.
-
-Kurallar:
-- Görevi anla. Sonucu belirgin biçimde değiştirecek ve makul bir varsayılanı OLMAYAN bir belirsizlik varsa
+_KURALLAR = """- Görevi anla. Sonucu belirgin biçimde değiştirecek ve makul bir varsayılanı OLMAYAN bir belirsizlik varsa
   "blocking_questions"a yaz; yoksa makul varsayımı "assumptions"a yaz ve devam et (Eray'ı gereksiz yere sorguya çekme).
 - Birkaç yöntem düşün (ör. Python+pygame / HTML+JS / tkinter), ortamdaki GERÇEK araç ve paketlere göre artı-eksi
   yaz, en basit ve en güvenilir olanı seç. Kurulu olmayan pakete dayanan yöntemi, kurulu bir alternatif varsa seçme.
@@ -39,13 +41,40 @@ Kurallar:
   process_survives + env {"SDL_VIDEODRIVER": "dummy"}).
 - Kullanıcının görmesi gereken bir şey varsa (ör. projeyi VS Code'da açmak, oyunu başlatmak) bunu ayrı bir adım yap.
 - Adım sayısı işin gerçek büyüklüğü kadar olsun (uzun iş uzun plan; yapay olarak birleştirme ya da bölme). Her adımın "intent"i, o adımı yapacak işçinin ne yapacağını açıkça söylesin; "tool_hints"
-  yalnız verilen araç adlarından olsun.
-
-JSON şeması:
+  yalnız verilen araç adlarından olsun."""
+_DAGIT_KURALI = """- İş gerçekten birbirinden BAĞIMSIZ, aynı anda yürüyebilecek parçalara bölünüyorsa (ör. birkaç ayrı kaynağı ayrı ayrı
+  incelemek) o adımı yardımcılara dağıtabilirsin: adıma "tur": "dagit" ve "alt_isler" yaz; her alt iş kendi başına
+  doğrulanabilir bir hedef ve kendi başarı ölçütleriyle (doğrulayıcılar) ayrı bir yardımcıya gider, sonuçlarını sonraki
+  adımda birleştirirsin. Küçük, kısa ya da sıralı işi ASLA dağıtma; ekran/pencere/fare gerektiren işi dağıtma. Yardımcı
+  Eray'la konuşmaz; dosyalarını kendi alt klasörüne yazar."""
+_SEMA = """JSON şeması:
 {"understanding": str, "assumptions": [str], "blocking_questions": [str],
  "methods": [{"name": str, "pro": str, "con": str}], "chosen": {"name": str, "why": str},
  "success_criteria": [{"kind": str, "params": {...}, "desc": str}],
  "steps": [{"title": str, "intent": str, "tool_hints": [str], "checks": [{"kind": str, "params": {...}, "desc": str}]}]}"""
+_SEMA_DAGIT = """Dağıtılan adım (checks isteğe bağlı; her alt işin başarı ölçütleri en az bir doğrulayıcı):
+{"tur": "dagit", "title": str, "intent": str, "checks": [...],
+ "alt_isler": [{"baslik": str, "hedef": str, "basari_olcutleri": [{"kind": str, "params": {...}, "desc": str}]}]}"""
+
+SYSTEM = f"""Sen Lucy'nin planlama zihnisin. Eray'ın verdiği TEK bir görevi, Lucy'nin bu bilgisayarda gerçekten
+yapabileceği, her adımı kanıtla doğrulanabilen bir plana dönüştür. Yalnız JSON döndür.
+
+Kurallar:
+{_KURALLAR}
+{_DAGIT_KURALI}
+
+{_SEMA}
+{_SEMA_DAGIT}"""
+# MM4: a sub-agent's planner (replans only). Static: every child shares this prefix; its ids come in the user part.
+SYSTEM_ALT = f"""Sen Lucy'nin planlama zihnisin; bir yardımcının (alt işin) planını yapıyorsun: ana görevin sana verilen
+TEK parçası. Yalnız bu parçayı, her adımı kanıtla doğrulanabilen bir plana dönüştür. Yalnız JSON döndür.
+
+Kurallar:
+{_KURALLAR}
+- Bu bir alt iştir: işi yeniden DAĞITMA (adımlarda "tur"/"alt_isler" yok). Eray'a soru sorma; belirsizliği makul
+  varsayımla çöz. Alt işin başarı ölçütleri planda kalmalı.
+
+{_SEMA}"""
 
 
 @dataclass
@@ -85,8 +114,34 @@ def _check_errors(c, where: str) -> list[str]:
     return []
 
 
-def validate(plan: dict | None) -> list[str]:
-    """Yapı ve doğrulanabilirlik hataları (boş liste = geçerli)."""
+def _alt_errors(s: dict, where: str, alt: bool) -> list[str]:
+    """MM4 fan-out step: depth 1 (a sub-agent cannot fan out), every item a goal with its own verifiers."""
+    items = s.get("alt_isler")
+    if alt:
+        return [f"{where}: alt iş yeniden dağıtamaz (derinlik 1)"]
+    if not isinstance(items, list) or not items:
+        return [f"{where}: dağıtılan adımın 'alt_isler' listesi gerekli"]
+    errs: list[str] = []
+    for j, it in enumerate(items):
+        w = f"{where}.alt_isler[{j}]"
+        if not isinstance(it, dict) or not str(it.get("baslik") or "").strip() or not str(it.get("hedef") or "").strip():
+            errs.append(f"{w}: baslik/hedef eksik")
+            continue
+        olcut = it.get("basari_olcutleri")
+        if not isinstance(olcut, list) or not olcut:
+            errs.append(f"{w}: en az bir başarı ölçütü (doğrulayıcı) gerekli")
+            continue
+        for k, c in enumerate(olcut):
+            errs += _check_errors(c, f"{w}.basari_olcutleri[{k}]")
+    return errs
+
+
+def is_dagit(s: dict) -> bool:
+    return isinstance(s, dict) and (str(s.get("tur") or "") == "dagit" or bool(s.get("alt_isler")))
+
+
+def validate(plan: dict | None, alt: bool = False) -> list[str]:
+    """Yapı ve doğrulanabilirlik hataları (boş liste = geçerli). `alt`: a sub-agent's plan (no fan-out step)."""
     if not isinstance(plan, dict):
         return ["JSON nesnesi yok"]
     errs: list[str] = []
@@ -109,7 +164,9 @@ def validate(plan: dict | None) -> list[str]:
             if not isinstance(s, dict) or not s.get("title") or not s.get("intent"):
                 errs.append(f"steps[{i}]: title/intent eksik")
                 continue
-            if not s.get("checks"):
+            if is_dagit(s):   # its sub-agents' own verifiers are its checks; extra step checks are optional
+                errs += _alt_errors(s, f"steps[{i}]", alt)
+            elif not s.get("checks"):
                 errs.append(f"steps[{i}]: en az bir kontrol gerekli")
             for j, c in enumerate(s.get("checks") or []):
                 errs += _check_errors(c, f"steps[{i}].checks[{j}]")
@@ -120,9 +177,12 @@ def validate(plan: dict | None) -> list[str]:
 
 
 def build_messages(goal: str, *, env_text: str, tools_text: str, skills_text: str = "", notes: tuple = (),
-                   replan_context: str = "", critique: tuple = ()) -> list[dict]:
-    parts = [f"GÖREV: {goal}", "", "ORTAM (gerçek):", env_text, "", "KULLANILABİLİR ARAÇLAR:", tools_text or "-", "",
-             "DOĞRULAYICILAR:", verify.describe()]
+                   replan_context: str = "", critique: tuple = (), alt_ust: str = "") -> list[dict]:
+    """`alt_ust`: set for a sub-agent ("<child id> | <root id>: <root goal>"); its static `SYSTEM_ALT` comes first and
+    the ids/root goal open the user part (shared cached prefix, P3)."""
+    parts = [f"ALT İŞ ({alt_ust})", ""] if alt_ust else []
+    parts += [f"GÖREV: {goal}", "", "ORTAM (gerçek):", env_text, "", "KULLANILABİLİR ARAÇLAR:", tools_text or "-", "",
+              "DOĞRULAYICILAR:", verify.describe()]
     if skills_text:
         parts += ["", "BENZER İŞLERDE DOĞRULANMIŞ TARİFLER (uygunsa izle):", skills_text]
     if notes:
@@ -134,7 +194,8 @@ def build_messages(goal: str, *, env_text: str, tools_text: str, skills_text: st
         parts += ["", "SON ELEŞTİRİ — iş doğrulandı ama eleştirmen şu eksikleri buldu. Doğrulanmış adımlar korunur; "
                   "yalnız bu eksikleri kapatan adımları (her biri doğrulayıcılı) planla, gerekirse başarı ölçütlerini "
                   "eksikleri de kanıtlayacak biçimde genişlet:", *[f"- {g}" for g in critique]]
-    return [{"role": "system", "content": SYSTEM}, {"role": "user", "content": "\n".join(parts)}]
+    return [{"role": "system", "content": SYSTEM_ALT if alt_ust else SYSTEM},
+            {"role": "user", "content": "\n".join(parts)}]
 
 
 def _default_llm(messages: list[dict]) -> str:
@@ -147,14 +208,15 @@ def _default_llm(messages: list[dict]) -> str:
 
 def make_plan(goal: str, *, env_text: str, tools_text: str, skills_text: str = "", notes: tuple = (),
               replan_context: str = "", llm: Callable[[list[dict]], str] | None = None,
-              critique: tuple = ()) -> PlanResult:
-    """Plan üret; geçersizse hataları gösterip bir kez onarım iste."""
+              critique: tuple = (), alt_ust: str = "") -> PlanResult:
+    """Plan üret; geçersizse hataları gösterip bir kez onarım iste. `alt_ust`: a sub-agent's replan (no fan-out)."""
     llm = llm or _default_llm
+    alt = bool(alt_ust)
     messages = build_messages(goal, env_text=env_text, tools_text=tools_text, skills_text=skills_text, notes=notes,
-                              replan_context=replan_context, critique=tuple(critique or ()))
+                              replan_context=replan_context, critique=tuple(critique or ()), alt_ust=alt_ust)
     raw = llm(messages)
     plan = _extract_json(raw)
-    errs = validate(plan)
+    errs = validate(plan, alt)
     if not errs:
         return PlanResult(plan, raw=raw, calls=1)
     repair = messages + [{"role": "assistant", "content": raw[:6000]},
@@ -162,7 +224,7 @@ def make_plan(goal: str, *, env_text: str, tools_text: str, skills_text: str = "
                                                      + "\n- ".join(errs[:12])}]
     raw2 = llm(repair)
     plan2 = _extract_json(raw2)
-    errs2 = validate(plan2)
+    errs2 = validate(plan2, alt)
     if not errs2:
         return PlanResult(plan2, raw=raw2, calls=2)
     return PlanResult(None, error="; ".join(errs2[:6]), raw=raw2, calls=2)
@@ -186,10 +248,30 @@ def apply_plan(m: Mission, plan: dict, keep_done: bool = False) -> None:
                                  for x in (plan.get("methods") or []) if isinstance(x, dict)]}
     m.success_criteria = _checks(plan.get("success_criteria"))
     new_steps = [Step(idx=0, title=str(s["title"])[:120], intent=str(s["intent"])[:1200],
-                      tool_hints=[str(t) for t in (s.get("tool_hints") or [])][:8], checks=_checks(s.get("checks")))
+                      tool_hints=[str(t) for t in (s.get("tool_hints") or [])][:8], checks=_checks(s.get("checks")),
+                      alt_isler=_alt_items(s) if is_dagit(s) else [])
                  for s in plan.get("steps") or []]
     m.steps = done + new_steps
     for i, s in enumerate(m.steps):
         s.idx = i
     m.cursor = len(done)
     m.touch()
+
+
+def _alt_items(s: dict) -> list[dict]:
+    return [{"baslik": str(it.get("baslik") or "")[:120], "hedef": str(it.get("hedef") or "")[:500],
+             "basari_olcutleri": [dict(c) for c in (it.get("basari_olcutleri") or []) if isinstance(c, dict)],
+             "mid": ""}
+            for it in (s.get("alt_isler") or []) if isinstance(it, dict)]
+
+
+def alt_plani(item: dict) -> dict:
+    """MM4: a sub-agent's first plan is its parent's item itself (no model call, P3): one step whose checks are the
+    item's verifiers, the same verifiers as the success criteria. Replans go through the planner (`SYSTEM_ALT`)."""
+    olcut = [dict(c) for c in (item.get("basari_olcutleri") or []) if isinstance(c, dict)]
+    return {"understanding": str(item.get("hedef") or ""), "assumptions": [], "blocking_questions": [],
+            "methods": [{"name": "alt iş", "pro": "ana görevin ayırdığı bağımsız parça", "con": "-"}],
+            "chosen": {"name": "alt iş", "why": "ana görevin planında ayrıldı"},
+            "success_criteria": olcut,
+            "steps": [{"title": str(item.get("baslik") or "alt iş")[:120], "intent": str(item.get("hedef") or ""),
+                       "tool_hints": [], "checks": olcut}]}

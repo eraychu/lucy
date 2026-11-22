@@ -107,6 +107,14 @@ def _remember_dom(data) -> None:
         _LAST_DOM = snap
 
 
+def forget_dom() -> None:
+    """MM4 (F9): the HAND holder changed (another mission or the live turn now drives the screen). The remembered DOM
+    belonged to the previous holder's view; drop it so a GUI check never reads another job's page."""
+    global _LAST_DOM
+    with _LAST_DOM_LOCK:
+        _LAST_DOM = None
+
+
 def last_dom() -> dict | None:
     """Son `browser_state`/eylem çıktısının yapısal DOM özeti (kopya) ya da None (tarayıcı henüz okunmadı)."""
     with _LAST_DOM_LOCK:

@@ -9,6 +9,8 @@ from __future__ import annotations
 from core.arac.kayit import Arac, Olgular
 
 _BEYIN = frozenset({"beyin"})
+# MM4: read-only tools a sub-agent may use ("alt"; default excluded, kayit.py)
+_BEYIN_ALT = frozenset({"beyin", "alt"})
 
 
 def _eski(ad: str):
@@ -63,7 +65,7 @@ ARACLAR = (
         etki='okuma',
         aileler=('dosya', 'geri_getirme', 'silme'),
         cekirdek=True,
-        kanallar=_BEYIN, grup='yerlesik', sira=120,
+        kanallar=_BEYIN_ALT, grup='yerlesik', sira=120,
     ),
     Arac(
         ad='search_files',
@@ -76,7 +78,7 @@ ARACLAR = (
         yurut=_eski('search_files'),
         etki='okuma',
         aileler=('dosya', 'silme'),
-        kanallar=_BEYIN, grup='yerlesik', sira=130,
+        kanallar=_BEYIN_ALT, grup='yerlesik', sira=130,
     ),
     Arac(
         ad='read_file',
@@ -88,7 +90,7 @@ ARACLAR = (
         etki='okuma',
         aileler=('dosya',),
         cekirdek=True,
-        kanallar=_BEYIN, grup='yerlesik', sira=140,
+        kanallar=_BEYIN_ALT, grup='yerlesik', sira=140,
     ),
     Arac(
         ad='write_file',

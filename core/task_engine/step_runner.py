@@ -13,10 +13,18 @@ sohbete özet yazar, denetçi yolu konsol onayına düşer. Burada:
 Adım 4 Görev 9 (`kirmizi_cizgi.v1`; `ctx.tek_karar`): HER çağrı (proje aracı ve dış araç) motorun tek karar kapısından
 geçer (`ctx.gate`; risk sınıfı kullanılmaz); kapının dürüst sonucu (YAPILMADI…, ret notu) işçiye aynen gider;
 ayrılmış `_gerekce` alanı araca gitmez; sonuç kırpması veri sınırını (`<dis_veri>`) kırmaz.
+
+Step 5 MM4: after a passed gate the call takes its resources (`ctx.kaynak_tut`: HAND / path locks from the resource
+coordinator; the gate decides permission, the hold only orders contention) — a refused hold is an honest "not done"
+result, never a second gate. Each round's top is a preemption safepoint (`ctx.oncelik_bekle`: a P3 job yields its slot
+to Eray's waiting job and continues the same run afterwards). A sub-agent (`kind="alt"`) gets one static extra rule
+(`ALT_KURALI`; every child shares the same system prefix, its ids follow in the user part, P3) and may call only the
+tools it was given (`ctx.izinli_araclar`; anything else is refused before the gate and never runs).
 """
 from __future__ import annotations
 
 import json
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -39,6 +47,11 @@ _TEK_KARAR_KURALI = ("- Araç sonucu \"YAPILMADI\" diyorsa (ertelendi, karantina
                      "çağrıyı tekrarlama ve Eray'dan onay isteme (onayı yalnız sistem, yalnız üç kırmızı çizgide sorar); "
                      "planlanabilen öteki işi sürdür, özetinde yapılmayanı dürüstçe söyle.")
 REDDEDILDI = "Kullanıcı onay vermedi. İşlem gerçekleştirilmedi. Aynı isteği başka sözcüklerle yeniden sorma."
+# MM4: the sub-agent rule (static: shared cached prefix for parallel children).
+ALT_KURALI = ("- Sen ana görevin bir parçasını yapan bir yardımcısın (alt iş): Eray'la konuşmazsın, ona soru sormazsın, "
+              "Lucy'nin belleğine ya da durumuna dokunmazsın. Yalnız verilen araçları kullan; dosyalarını kendi çalışma "
+              "klasörüne yaz. Sonucunu kısa bir özetle bildir; ana görev onu birleştirip Eray'a Lucy anlatır.")
+ARAC_YOK = "HATA: '{ad}' bu alt işin araçları arasında yok; yalnız verilen araçları kullan."
 
 
 @dataclass
@@ -47,7 +60,7 @@ class StepOutcome:
     statuses: list = field(default_factory=list)      # [(araç, durum)]
     calls: int = 0
     rounds: int = 0
-    stopped: str = ""                                  # "" | iptal | duraklat | sigorta | model_hatası
+    stopped: str = ""                                  # "" | iptal | duraklat | sigorta | model_hatası | sira
     sigorta: str = ""                                  # last non-devam fuse verdict of this run ("" | yontem_degistir | dur)
 
 
@@ -59,28 +72,32 @@ def _plan_view(m) -> str:
     return "\n".join(rows)
 
 
-def worker_system(tek_karar: bool | None = None) -> str:
-    """İşçi sistem istemi; bayrak kapalıyken birebir eski (`WORKER_SYSTEM`)."""
+def worker_system(tek_karar: bool | None = None, alt: bool = False) -> str:
+    """İşçi sistem istemi; bayrak kapalıyken birebir eski (`WORKER_SYSTEM`). `alt`: sub-agent (+ `ALT_KURALI`)."""
     on = _tek_karar_acik() if tek_karar is None else tek_karar
-    return f"{WORKER_SYSTEM}\n{_TEK_KARAR_KURALI}" if on else WORKER_SYSTEM
+    base = f"{WORKER_SYSTEM}\n{_TEK_KARAR_KURALI}" if on else WORKER_SYSTEM
+    return f"{base}\n{ALT_KURALI}" if alt else base
 
 
 def build_messages(m, step, *, prev_summaries: list[str], notes: list[str], last_failure: str,
-                   tek_karar: bool | None = None) -> list[dict]:
+                   tek_karar: bool | None = None, alt_ust: str = "") -> list[dict]:
+    """`alt_ust`: a sub-agent's ids + root goal; they open the user part, after the static system prefix (P3)."""
     checks = "\n".join(f"- {c.kind} {json.dumps(c.params, ensure_ascii=False)} {c.desc}".rstrip() for c in step.checks)
-    parts = [f"GÖREV: {m.goal}",
-             f"SEÇİLEN YÖNTEM: {m.method.get('chosen', '')} — {m.method.get('why', '')}",
-             f"VARSAYIMLAR: {'; '.join(m.assumptions) or '-'}",
-             f"ÇALIŞMA KLASÖRÜ: {m.workspace}", "", "PLAN:", _plan_view(m), "",
-             f"ŞU ANKİ ADIM ({step.idx + 1}): {step.title}", step.intent, "",
-             "BU ADIMDAN SONRA ÇALIŞACAK KONTROLLER (bunları geçecek şekilde çalış):", checks or "-"]
+    parts = [f"ALT İŞ ({alt_ust})", ""] if alt_ust else []
+    parts += [f"GÖREV: {m.goal}",
+              f"SEÇİLEN YÖNTEM: {m.method.get('chosen', '')} — {m.method.get('why', '')}",
+              f"VARSAYIMLAR: {'; '.join(m.assumptions) or '-'}",
+              f"ÇALIŞMA KLASÖRÜ: {m.workspace}", "", "PLAN:", _plan_view(m), "",
+              f"ŞU ANKİ ADIM ({step.idx + 1}): {step.title}", step.intent, "",
+              "BU ADIMDAN SONRA ÇALIŞACAK KONTROLLER (bunları geçecek şekilde çalış):", checks or "-"]
     if prev_summaries:
         parts += ["", "ÖNCEKİ ADIMLARDA YAPILANLAR:", *[f"- {s}" for s in prev_summaries[-6:]]]
     if notes:
         parts += ["", "ERAY'IN EK İSTEKLERİ:", *[f"- {n}" for n in notes]]
     if last_failure:
         parts += ["", "ÖNCEKİ DENEME BAŞARISIZ OLDU — nedeni (aynı hatayı tekrarlama):", last_failure[:1500]]
-    return [{"role": "system", "content": worker_system(tek_karar)}, {"role": "user", "content": "\n".join(parts)}]
+    return [{"role": "system", "content": worker_system(tek_karar, alt=bool(alt_ust))},
+            {"role": "user", "content": "\n".join(parts)}]
 
 
 def default_worker(messages: list[dict], tools: list[dict]) -> dict:
@@ -101,6 +118,9 @@ def default_worker(messages: list[dict], tools: list[dict]) -> dict:
 
 def execute_tool(name: str, args: dict, ctx: Any, external: Callable[[str, dict], str] | None = None) -> str:
     """Kayıttaki aracı risk kapısından geçirip çalıştır; kayıtta yoksa dış araç (beyin) yürütücüsüne devret."""
+    izinli = getattr(ctx, "izinli_araclar", None)
+    if izinli is not None and name not in izinli:   # MM4: a sub-agent's tool set is closed (no gate, nothing runs)
+        return ARAC_YOK.format(ad=str(name)[:60])
     spec = REGISTRY.get(name)
     if getattr(ctx, "tek_karar", False):
         return _tek_karar_yurut(name, args, ctx, spec, external)
@@ -134,29 +154,36 @@ def _tek_karar_yurut(name: str, args: dict, ctx: Any, spec, external) -> str:
     if not ok:
         return str(getattr(ok, "note", "") or "") or REDDEDILDI
     run_args = {k: v for k, v in args.items() if k != "_gerekce"}   # ayrılmış alan yalnız karara gider
-    try:
-        if arac is not None:
-            res = arac.yurut(run_args, kayit.Baglam(gorev=ctx, cancel_event=getattr(ctx, "cancel_event", None)))
-        elif spec is not None:
-            res = spec.handler(run_args, ctx)
-        elif external is not None:
-            res = external(name, run_args)
-        else:   # pragma: no cover — guarded above
-            res = f"HATA: bilinmeyen araç '{name}'"
-    finally:   # final dalga C1: araç gönderildiyse (hata / istisna dahil) kapının geçirdiği taşıma kalıcı kayda;
-        tasinan = tuple(getattr(ctx, "tasinan_bekleyen", None) or ())   # var olmayan yolu varlık budaması düşürür
-        if tasinan:
+    tut = getattr(ctx, "kaynak_tut", None)
+    with (tut(name, run_args) if callable(tut) else nullcontext(None)) as grant:
+        if grant is not None and not grant.ok:   # MM4: resources not granted → the tool did not run (honest note)
             ctx.tasinan_bekleyen = ()
-            from core.turn import provenance
+            return str(grant.note or "") or "YAPILMADI — kaynak alınamadı; adımı sonra yeniden dene."
+        try:
+            if arac is not None:
+                res = arac.yurut(run_args, kayit.Baglam(gorev=ctx, cancel_event=getattr(ctx, "cancel_event", None)))
+            elif spec is not None:
+                res = spec.handler(run_args, ctx)
+            elif external is not None:
+                res = external(name, run_args)
+            else:   # pragma: no cover — guarded above
+                res = f"HATA: bilinmeyen araç '{name}'"
+        finally:   # final dalga C1: araç gönderildiyse (hata / istisna dahil) kapının geçirdiği taşıma kalıcı kayda;
+            tasinan = tuple(getattr(ctx, "tasinan_bekleyen", None) or ())   # var olmayan yolu varlık budaması düşürür
+            if tasinan:
+                ctx.tasinan_bekleyen = ()
+                from core.turn import provenance
 
-            provenance.note_moved(tasinan)
+                provenance.note_moved(tasinan)
+        if grant is not None and grant.note:   # e.g. "ekran değişmiş olabilir, yeniden bak" after a revoked lease
+            res = f"{grant.note}\n{res}"
     return res
 
 
 def run_step(m, step, ctx: Any, worker: Callable[[list, list], dict], *, prev_summaries: list[str] | None = None,
              notes: list[str] | None = None, last_failure: str = "", tool_names=None,
              external_tools: list[dict] | None = None, external: Callable[[str, dict], str] | None = None,
-             fuse: loop_fuse.Fuse | None = None) -> StepOutcome:
+             fuse: loop_fuse.Fuse | None = None, alt_ust: str = "") -> StepOutcome:
     """Run one attempt of `step`. `fuse`: this run's loop fuse (the engine passes a child of the mission fuse); None →
     a fresh local one. The loop ends when the worker answers without tool calls, on cancel/pause, a model error, or
     when the fuse says the work is going round in circles — never on a round or call count."""
@@ -164,7 +191,7 @@ def run_step(m, step, ctx: Any, worker: Callable[[list, list], dict], *, prev_su
     fz = fuse if fuse is not None else loop_fuse.Fuse(f"adim:{getattr(m, 'id', '')}.{getattr(step, 'idx', 0)}")
     tek = bool(getattr(ctx, "tek_karar", False))
     messages = build_messages(m, step, prev_summaries=prev_summaries or [], notes=notes or [],
-                              last_failure=last_failure, tek_karar=tek)
+                              last_failure=last_failure, tek_karar=tek, alt_ust=alt_ust)
     tools = REGISTRY.definitions(tool_names) + list(external_tools or [])
     if tek:   # ayrılmış `_gerekce` alanı (karantinada yargıca giden gerekçe; beyinle aynı tanım, Görev 8)
         from core.brain_tools import with_gerekce
@@ -186,6 +213,10 @@ def run_step(m, step, ctx: Any, worker: Callable[[list, list], dict], *, prev_su
         tripped = fz.check()
         if tripped.dur:   # this run's fuse or an ancestor (mission / ROOT) was stopped
             return _stop(tripped)
+        bekle = getattr(ctx, "oncelik_bekle", None)
+        if callable(bekle) and not bekle():   # MM4 safepoint: yield to a higher tier; False = cancelled / no slot
+            out.stopped = "iptal" if ctx.cancelled() else "sira"
+            return out
         out.rounds += 1
         try:
             resp = worker(messages, tools)

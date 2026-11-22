@@ -234,13 +234,16 @@ def _default_away() -> bool:
     return bool(presence.is_away())
 
 
-def _default_activity() -> tuple[str, bool]:
-    """(activity, fullscreen) from the perception loop's last reading (read-only; no new sensing)."""
+def eray_activity() -> tuple[str, bool]:
+    """Public accessor (MM4, X15): (Eray's activity, fullscreen) from the perception loop's last reading
+    (`initiative.work_activity` / `last_context`; read-only, no new sensing)."""
     from core.mind import initiative
 
     act = str(initiative.work_activity() or initiative.current_activity() or "")
-    ctx = getattr(getattr(initiative, "_S", None), "last_ctx", None)
-    return act, bool(getattr(ctx, "fullscreen", False))
+    return act, bool(getattr(initiative.last_context(), "fullscreen", False))
+
+
+_default_activity = eray_activity
 
 
 def eray_gate(*, away: Callable[[], bool] | None = None, activity: Callable[[], tuple[str, bool]] | None = None,
@@ -353,6 +356,8 @@ class ResourceCoordinator:
         def keep(paths) -> frozenset:
             out = set()
             for p in paths:
+                if p != TUM and workspace and not os.path.isabs(str(p)):
+                    p = os.path.join(str(workspace), str(p))   # a workspace tool's relative path is inside it
                 c = TUM if p == TUM else self._canon(p)
                 if c != TUM and ws and _under(c, ws):
                     continue
@@ -607,6 +612,14 @@ class ResourceCoordinator:
                 self._hand = None
             self._cv.notify_all()
 
+    def eray_engeli(self) -> str:
+        """The Eray-first fact for background HAND use right now: "etkinlik" (game/call/fullscreen), "lull" (typing)
+        or "" (free / away). Read-only; the engine waits on "etkinlik" instead of retrying a screen step."""
+        try:
+            return str(self._gate()[1] or "")
+        except (ImportError, AttributeError, OSError):
+            return ""
+
     def snapshot(self) -> dict:
         with self._cv:
             self._expire_sticky()
@@ -617,3 +630,16 @@ class ResourceCoordinator:
                 "writes": {p: sorted(m) for p, m in self._wr.items()},
                 "waiting": [(w.mid, w.tier) for w in sorted(self._waiters, key=lambda w: (w.tier, w.seq))],
             }
+
+
+_COORD: list = []
+_COORD_LOCK = threading.Lock()
+
+
+def coordinator() -> ResourceCoordinator:
+    """The process-wide coordinator (engine default when no `resources=` kwarg; the live turn's P0 hold uses the
+    same one, MM5). Memory only."""
+    with _COORD_LOCK:
+        if not _COORD:
+            _COORD.append(ResourceCoordinator())
+        return _COORD[0]

@@ -172,6 +172,20 @@ def _canon(raw: str, real: bool, expand: bool = True):
     return _readings(raw, real, expand)[0]
 
 
+def canon(raw: str) -> str:
+    """Public canonical form of a path (MM4; same reading `owner` starts from): real path, lower case, backslashes,
+    junctions resolved. Used as a lock key by `core/task_engine/resources.py`. A relative / unresolvable path or a
+    device keeps a deterministic normalized form of its text (never raises; formatting only)."""
+    try:
+        c = _canon(str(raw or ""), True)
+    except (OSError, ValueError, TypeError):
+        c = None
+    if isinstance(c, str):
+        return c
+    s = str(raw or "").strip().strip("\"'").strip().replace("/", "\\")
+    return ntpath.normcase(ntpath.normpath(s)) if s else ""
+
+
 def _under(p: str, root: str) -> bool:
     if root.endswith("\\"):
         return p.startswith(root)

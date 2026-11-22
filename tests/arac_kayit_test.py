@@ -476,8 +476,9 @@ def test_channels_targets() -> None:
 
     gercek = kayit.topla()
     alt = {k.arac.ad for k in gercek.kayitlar if "alt" in k.arac.kanallar}
-    check("alt-ajan kanalı yalnız bildiren okuma araçlarını içerir (T7b: web_read/web_research/browser_read)",
-          alt == {"web_read", "web_research", "browser_read"}
+    check("alt-ajan kanalı yalnız bildiren okuma araçlarını içerir (T7b readers + MM4 web/tarayici/dosya readers)",
+          alt == {"web_read", "web_research", "browser_read", "web_search", "youtube_find", "browser_state",
+                  "list_dir", "search_files", "read_file"}
           and all(k.arac.etki == "okuma" for k in gercek.kayitlar if k.arac.ad in alt), str(alt))
     with kayit.deneme([_fake_arac("alt_okur", kanallar=frozenset({"beyin", "alt"})), _fake_arac("yalniz_beyin"),
                        _fake_arac("yazar", etki="yerel_yazma",

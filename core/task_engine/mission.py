@@ -78,6 +78,9 @@ class Step:
     # In-flight marker: {t, deneme} written to disk BEFORE a run starts, cleared only when its attempt is recorded.
     # Present after a restart = the run was cut mid-way (side effects may have happened) → `settle_interrupted`.
     inflight: dict | None = None
+    # MM4 fan-out step (planner `"tur": "dagit"`): [{baslik, hedef, basari_olcutleri: [check dict], mid}] — one
+    # depth-1 sub-agent per item; `mid` = the child mission once spawned. Empty = ordinary step.
+    alt_isler: list = field(default_factory=list)
 
     @classmethod
     def from_dict(cls, d: dict) -> Step:
@@ -86,7 +89,8 @@ class Step:
                    tool_hints=[str(x) for x in (d.get("tool_hints") or [])],
                    checks=[Check.from_dict(c) for c in (d.get("checks") or [])],
                    attempts=list(d.get("attempts") or []), status=str(d.get("status") or "bekliyor"),
-                   inflight=dict(inflight) if isinstance(inflight, dict) else None)
+                   inflight=dict(inflight) if isinstance(inflight, dict) else None,
+                   alt_isler=[dict(x) for x in (d.get("alt_isler") or []) if isinstance(x, dict)])
 
 
 @dataclass

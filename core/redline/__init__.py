@@ -1719,6 +1719,98 @@ def red_line(tool: str, args: dict | None, yetki, ctx: dict | None = None) -> Ka
     return _karar(c, bulgular)
 
 
+_TUM = "*"                        # exclusive lock token of `hedefler` (unknown / unparseable mutating target)
+_HEDEFSIZ_ETKILER = frozenset({"okuma", "gezinme", "gui", "disa_acik", "bellek_silme", "zamanlama", "gorev"})
+
+
+def hedefler(tool: str, args: dict | None, ctx: dict | None = None) -> tuple[frozenset, frozenset]:
+    """MM4: `(reads, writes)` — the paths a call reads and changes, for the resource coordinator's path locks
+    (`core/task_engine/resources.py`). No verdict, no judge, nothing runs, never raises. Same target extraction as the
+    gate (one source of truth): registry facts (`_kayit_olgulari`: `hedef_alanlari`/`okuma_alanlari`, `komut_alani`),
+    the legacy `path`/`file_path` fields (`_ws_path` for workspace tools, `_resolve` otherwise) and the shell analysis
+    for commands (path effects of class yazma/yikici → writes, okuma → reads). A mutating call whose targets cannot be
+    read (unknown tool, opaque or system-wide command, missing target field) → writes `{"*"}` (fail closed).
+    A workspace tool's relative path stays relative when `ctx` has no `cwd` (the caller joins its own workspace)."""
+    from core.redline import effects, shell
+
+    a = {k: v for k, v in (args.items() if isinstance(args, dict) else ()) if k != "_gerekce"}
+    c = _C(str(tool or ""), a, None, ctx if isinstance(ctx, dict) else {})
+    reads: set = set()
+    writes: set = set()
+
+    def yol(raw, calisma: bool) -> str:
+        s = _s(raw)
+        if calisma:
+            return _ws_path(c, s) if (ntpath.isabs(s) or c.ctx.get("cwd")) else s
+        return _resolve(c, s)
+
+    try:
+        etki = effects.of(c.tool, c.args)
+        if etki is None:
+            return frozenset(), frozenset({_TUM})
+        o = _kayit_olgulari(c.tool, c.args)
+        from core.arac import kayit
+
+        k = kayit.get(c.tool)   # workspace-confined tools resolve inside the mission folder (like `_ws_path`)
+        calisma = (c.tool in ("proje_yaz", "proje_duzenle") or (o is not None and o.kok == "calisma_alani")
+                   or (k is not None and "gorev_calisma_alani" in k.kanallar))
+        if o is not None:
+            reads.update(yol(c.args.get(k), calisma) for k in o.okuma_alanlari if c.args.get(k))
+        if etki in _HEDEFSIZ_ETKILER:
+            if o is None and etki == "okuma":
+                reads.update(yol(c.args.get(k), calisma) for k in ("path", "file_path") if c.args.get(k))
+        elif etki in ("yerel_yazma", "silme"):
+            if o is not None and o.hedef == "lucy_kendi":
+                pass                                  # Lucy's own store/mode: no path
+            elif c.tool == "set_behavior_mode":
+                pass
+            elif c.tool == "restore_file":
+                writes.add(_TUM)                      # back to its original place: target not in the args
+            else:
+                alanlar = o.hedef_alanlari if o is not None and o.hedef_alanlari else ("path", "file_path")
+                hs = [yol(c.args.get(k), calisma) for k in alanlar if c.args.get(k)]
+                writes.update(hs or [_TUM])
+        elif etki == "komut":
+            if c.tool in ("proje_calistir", "proje_paket_kur"):
+                # Its own workspace (the coordinator leaves it unlocked). Project code's outside effects are judged by
+                # the gate from the scan; they are not re-derived here (no scan without the gate's ctx).
+                writes.add(_ws_path(c, ".") if c.ctx.get("cwd") else ".")
+            elif c.tool in ("close_app", "open_target"):
+                pass                                  # a process, not a path
+            elif o is not None and not o.komut_alani:
+                writes.add(_TUM)                      # declared command tool without a command field: opaque
+            else:
+                alan, cwd_alani = (o.komut_alani, o.cwd_alani) if o is not None else ("command", "cwd")
+                metin = _profil_coz(str(c.args.get(alan) or ""), c)
+                cwd = _s(c.args.get(cwd_alani)) if cwd_alani else ""
+                facts, effs = shell.summary(metin, "powershell", _komut_cwd(c, cwd), c.ctx if c.pure else None,
+                                            ortam=None if c.pure else c.ctx.get("ortam"))
+                if metin.strip() and facts.opak:
+                    writes.add(_TUM)
+                for e in effs:
+                    sinif = getattr(e, "sinif", "")
+                    if sinif in ("sistem", "opak"):
+                        writes.add(_TUM)
+                        continue
+                    if getattr(e, "hedef_turu", "") != "yol":
+                        continue
+                    hs = list(e.hedefler or [])
+                    if sinif in ("yazma", "yikici"):
+                        writes.update(str(h) for h in hs if h)
+                        if getattr(e, "opak", False) or not hs or any(not h for h in hs):
+                            writes.add(_TUM)
+                    elif sinif == "okuma":
+                        reads.update(str(h) for h in hs if h)
+        else:
+            writes.add(_TUM)                          # an effect class this helper does not know: exclusive
+    except _COZUM_HATALARI:
+        _swallowed()
+        return frozenset(), frozenset({_TUM})
+    reads.discard("")
+    writes.discard("")
+    return frozenset(reads - writes), frozenset(writes)
+
+
 def _ozet_guvenli(c: _C) -> str:
     try:
         return _ozet(c)
