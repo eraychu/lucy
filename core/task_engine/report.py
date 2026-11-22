@@ -97,21 +97,37 @@ class ResultDesk:
             return ""
         return self._route(m, kind, text, final=False)
 
-    def recover(self, missions) -> None:
-        """Rebuild the untold view from mission records (finished Eray missions not yet told). Nothing is re-sent:
-        Lucy sees them in her context (`untold`) and the absence report already holds the away ones."""
+    def recover(self, missions) -> list[str]:
+        """Startup (`hooks._recover`): rebuild the untold view from mission records (finished Eray missions not yet
+        told; the away ones were handed to the absence report and are marked told). Each one feeds the `haber` urge
+        once and waits as `haber` for the arbiter advertiser (Lucy tells it when she wants to); without that channel it
+        goes once through the notifier (non-urgent), like a live routine result. Returns the recovered mids."""
+        yeni: list = []
         with self._lock:
             for m in missions or ():
                 kind = _TERMINAL_KIND.get(str(getattr(m, "phase", "") or ""))
-                if kind and is_eray_mission(m) and not getattr(m, "anlatildi", False):
+                if kind and is_eray_mission(m) and not getattr(m, "anlatildi", False) and m.id not in self._untold:
                     text = voice.done_text(m) if kind == "done" else voice.failed_text(m)
-                    self._untold.setdefault(m.id, self._item(m, kind, text, "baglam",
-                                                                t=float(getattr(m, "updated", 0.0) or 0.0)))
+                    item = self._item(m, kind, text, "baglam", t=float(getattr(m, "updated", 0.0) or 0.0))
+                    item["urgent"] = False   # an old result: news Lucy tells when she wants to, not an interruption
+                    self._untold[m.id] = item
                     self._missions[m.id] = m
+                    yeni.append((m, item))
+        for m, item in yeni:   # outside the lock: the urge engine / notifier are called out
+            if self._feed(_importance(m), f"görev sonucu (yeniden başlatma): {str(m.goal or '')[:60]}"):
+                item["yol"] = "haber"
+            elif self._notifier is not None:   # no haber channel: the same notifier path as a live routine result
+                try:
+                    self._notifier({"mission": m.id, "task_id": getattr(m, "task_id", ""), "kind": item["kind"],
+                                    "text": item["text"], "urgent": False, "final": True})
+                    item["yol"] = "bildirim"
+                except Exception:  # noqa: BLE001 - it stays untold in the desk; the record keeps anlatildi False
+                    _swallowed()
+        return [m.id for m, _ in yeni]
 
     # ------------------------------------------------------------------ dialog side
     def untold(self) -> list[dict]:
-        """Untold results for Lucy's context block (data, not her words), urgent first, oldest first."""
+        """Untold results (data, not her words), urgent first, oldest first; the `haber` advertiser reads them."""
         with self._lock:
             items = list(self._untold.values())
         return sorted(items, key=lambda x: (not x["urgent"], x["t"]))

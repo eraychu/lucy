@@ -688,6 +688,19 @@ class ToolExecutorMixin:
             return False, f"hazırlık hatası ({type(exc).__name__})"
         return True, ""
 
+    def _anlasilan_sira(self) -> tuple[str, str]:
+        """MM5: the start order Understanding found in this turn (`Hedef.sonra_is_id` / `oncelik`, carried on the turn
+        plan's capability), for the turn's background start: (after, oncelik). Meaning, not words (ADR-043). Used by
+        the turn's first start only (a second start in the same turn is another job); several different orders in one
+        turn cannot be told apart here, so none is applied (Lucy can chain it explicitly later)."""
+        cap = getattr(getattr(self, "_turn_plan", None), "capability", None)
+        order = tuple(getattr(cap, "order", ()) or ())
+        if len(order) != 1 or getattr(self, "_sira_kullanildi", None) is cap:
+            return "", ""
+        self._sira_kullanildi = cap
+        after, oncelik = order[0]
+        return str(after or ""), "hemen" if oncelik == "hemen" else ""
+
     def _dispatch_tool(self, name, arguments, question=""):
         """Kapılardan (`_execute_tool_inner`: tekrar koruması, kill switch, sandbox, onay) geçmiş aracı çalıştırır.
         Araç kaydı (`core/arac`) önce: kayıt yürütücüsü YALNIZ burada (ve görev motorunun tek kapısından sonra
@@ -849,7 +862,8 @@ class ToolExecutorMixin:
             from core import task_engine
             if task_engine.enabled():   # T9, G-SEC: only with `task_engine.enabled` (env-only) the engine takes it
                 from core.task_engine import hooks
-                return hooks.start(tp, None, title=tt, jarvis=self)
+                after, oncelik = self._anlasilan_sira()
+                return hooks.start(tp, None, title=tt, jarvis=self, after=after, oncelik=oncelik)
             rec = self.tasks.submit(tp, title=tt, provenance=_provenance.handoff())   # yetki + iz devri (R13-1)
             return (
                 f"Arka plan görevi başlatıldı -> ID: {rec.id} | Başlık: {rec.title}\n"

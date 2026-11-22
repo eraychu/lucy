@@ -96,7 +96,13 @@ def test_mark_told_and_recover():
                      _m("R1", "yürütülüyor")])
     check([x["mid"] for x in r2.desk.untold()] == ["U1"], f"recover rebuilds only untold Eray results: "
                                                           f"{r2.desk.untold()}")
-    check(r2.notes == [] and r2.absence == [], "recover re-sends nothing")
+    check(r2.absence == [] and len(r2.notes) == 1 and not r2.notes[0]["urgent"],
+          f"no haber channel: offered once through the notifier, never as an interruption: {r2.notes}")
+    r3 = Rig(haber=True)
+    check(r3.desk.recover([_m("U2", "tamamlandı")]) == ["U2"] and r3.fed and r3.notes == [],
+          "with haber: the urge is fed, nothing is pushed")
+    check(r3.desk.untold()[0]["yol"] == "haber", "the recovered result waits for the haber advertiser")
+    check(r3.desk.recover([_m("U2", "tamamlandı")]) == [] and len(r3.fed) == 1, "a second recover adds nothing")
 
 
 def test_no_voice():

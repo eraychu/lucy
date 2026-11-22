@@ -169,6 +169,7 @@ class Plan:
     query: str
     continuing: bool = False   # A3c: Lucy'nin netleştirme sorusuna cevap → açık işin devamı
     job_id: str = ""           # tur 7: devam edilen işin defterdeki kimliği (yeni iş açılmaz; sonuç bu işe yazılır)
+    order: tuple = ()          # MM5: understood start order, ((sonra_is_id, oncelik), ...) per job goal that has one
 
     def as_policy(self) -> dict:
         """Beynin araç politikası biçimi (eski `tool_policy.advice` ile aynı alanlar)."""
@@ -197,9 +198,19 @@ def followup_plan(goal: str, extra: str, base: Plan | None, job_id: str = "") ->
     hint = f"Açık işin devamı: «{goal}». Eray'ın ek bilgisi: {extra}. İşi şimdi yap ya da yapamazsan dürüstçe söyle."
     if base is not None and base.lane != "chat":
         return Plan(lane=base.lane, families=base.families, tools=base.tools, hint=(hint + " " + base.hint).strip(),
-                    prefetch=base.prefetch, query=query, continuing=True, job_id=job_id)
+                    prefetch=base.prefetch, query=query, continuing=True, job_id=job_id, order=base.order)
     return Plan(lane="tool", families=("diger",), tools=None, hint=hint, prefetch=None, query=query, continuing=True,
                 job_id=job_id)
+
+
+def _zincir_bagli() -> bool:
+    """Is the chained start real right now? Only the task engine (G-SEC flag) orders background jobs."""
+    try:
+        from core import task_engine
+
+        return bool(task_engine.enabled())
+    except (ImportError, AttributeError):
+        return False
 
 
 def _order_hints(anlam) -> list[str]:
@@ -208,10 +219,13 @@ def _order_hints(anlam) -> list[str]:
     out: list[str] = []
     for h in getattr(anlam, "hedefler", ()) or ():
         ne = " ".join(p for p in (h.eylem, h.nesne) if p)[:80]
-        if h.sonra_is_id:
-            # MM5 drops the second sentence once hooks.start(after=...) chains the job for real.
+        if h.sonra_is_id and _zincir_bagli():
+            # MM5: start_background_task chains it for real (brain_exec passes the understood order to hooks.start).
+            out.append(f"Eray «{ne}» işini {h.sonra_is_id} işi bittikten sonra istiyor; kendin çalıştırma, "
+                       f"start_background_task ile ver: görev motoru onu o iş kanıtla bitince başlatır.")
+        elif h.sonra_is_id:   # engine off: the legacy background runner has no order
             out.append(f"Eray «{ne}» işini {h.sonra_is_id} işi bittikten sonra istiyor; o iş bitmeden başlatma. "
-                       f"Sıralı başlatma henüz bağlı değil: bitince kendiliğinden başlatacağına söz verme.")
+                       f"Sıralı başlatma şu an bağlı değil: bitince kendiliğinden başlatacağına söz verme.")
         elif h.sonra_is_id_gecersiz:
             out.append(f"Eray «{ne}» işini başka bir iş bitince istiyor ama hangi iş olduğu anlaşılmadı; başlatmadan "
                        f"önce ona hangi işi kastettiğini sor.")
@@ -221,12 +235,26 @@ def _order_hints(anlam) -> list[str]:
 
 
 def _control_hints(anlam) -> list[str]:
-    """v11: a job control Eray asked for (beklet/devam_et/oncele with is_id). Until MM5 wires `hooks.kontrol` (stub:
-    always "YAPILMADI") Lucy must not claim it. Tool-lane turns only (a chat-lane plan's hint never reaches the brain);
-    a done control alone is answered by turn_control `_reply_if_only_change`. MM5 replaces this with the real result."""
+    """v11/MM5: a job control Eray asked for (beklet/devam_et/oncele with is_id) in a turn that also carries work.
+    The hint is the REAL outcome `apply_changes` got from `hooks.kontrol` for this Anlam (`interruption.control_result`):
+    done -> say it was done; not done / not applied -> quote the honest text, never claim it. Tool-lane turns only (a
+    chat-lane plan's hint never reaches the brain); a control alone is answered by turn_control
+    `_reply_if_only_change`."""
+    from core.turn.interruption import control_result
+
     out: list[str] = []
     for d in anlam.changes():
-        if d.tur in ("beklet", "devam_et", "oncele") and d.is_id:
+        if d.tur not in ("beklet", "devam_et", "oncele") or not d.is_id:
+            continue
+        r = control_result(anlam, d)
+        sonuc = " ".join(str((r or {}).get("sonuc") or "").split())[:200]
+        if r is not None and r.get("ok") is True:
+            out.append(f"Eray {d.is_id} işi için «{d.tur}» istedi; görev denetimi uyguladı: {sonuc} "
+                       f"Bunu kendi sözünle kısaca söyle; fazlasını ekleme.")
+        elif r is not None:
+            out.append(f"Eray {d.is_id} işi için «{d.tur}» istedi; görev denetimi bunu uygulamadı ({sonuc}): yaptım "
+                       f"deme, yapamadığını kendi sözünle söyle.")
+        else:
             out.append(f"Eray {d.is_id} işi için «{d.tur}» istedi; görev denetimi bunu uygulamadı: yaptım deme, "
                        f"henüz yapamadığını kendi sözünle söyle.")
     return out
@@ -288,5 +316,7 @@ def plan_for(anlam) -> Plan | None:
         # Yalnız ADAY arar (R0); seçip açmayı Lucy yapar.
         prefetch = {"name": "youtube_find", "args": {
             "sorgu": h.nesne, "siralama": "yeni" if (h.guncel or anlam.guncel_bilgi_gerekir) else "alaka"}}
+    order = tuple((str(h.sonra_is_id or ""), "hemen" if h.oncelik == "hemen" else "")
+                  for h in anlam.hedefler if h.sonra_is_id or h.oncelik == "hemen")
     return Plan(lane=lane, families=tuple(work), tools=tools, hint=" ".join(hints), prefetch=prefetch,
-                query=query or anlam.anlam)
+                query=query or anlam.anlam, order=order)

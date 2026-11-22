@@ -235,14 +235,20 @@ def _phase_path(m, *phases):
 
 def recover_and_judge():
     from core.task_engine.mission import Step
-    from core.task_engine.scheduler import ONCELIK_NEDENI
+    from core.task_engine.scheduler import ERAY_BEKLETTI, ONCELIK_NEDENI
 
     store = _store()
     s0 = _sched(store)
     q = _new(s0, "sıradaki", submit=False)
     pz = _new(s0, "eray durdurdu", submit=False)
     _phase_path(pz, "planlanıyor", "yürütülüyor")
-    pz.set_phase("duraklatıldı", "Eray beklet dedi")
+    pz.set_phase("duraklatıldı", ERAY_BEKLETTI)
+    q1 = _new(s0, "eray oyundayken ekran işi", submit=False)   # final review: an engine wait is not Eray's pause
+    _phase_path(q1, "planlanıyor", "yürütülüyor")
+    q1.set_phase("duraklatıldı", "Eray oyunda / görüşmede; ekran işi bekliyor (Q1)")
+    k17 = _new(s0, "lucy görsel adım", lucy=True, submit=False)
+    _phase_path(k17, "planlanıyor", "yürütülüyor")
+    k17.set_phase("duraklatıldı", "Eray burada; görsel adım bekliyor (K17)")
     pre = _new(s0, "lucy yol verdi", submit=False)
     _phase_path(pre, "planlanıyor", "yürütülüyor")
     pre.set_phase("duraklatıldı", ONCELIK_NEDENI)
@@ -260,7 +266,7 @@ def recover_and_judge():
     _phase_path(r3, "planlanıyor")
     lu = _new(s0, "lucy kendi", lucy=True, submit=False)
     _phase_path(lu, "planlanıyor", "yürütülüyor")
-    for m in (q, pz, pre, park, r1, r2, r3, lu):
+    for m in (q, pz, q1, k17, pre, park, r1, r2, r3, lu):
         store.save(m)
     r2.updated = time.time() - 3600   # cut an hour ago
     store.save(r2)
@@ -274,6 +280,8 @@ def recover_and_judge():
           "yargı süresi kesilmeden önceki son etkinlikten ölçülür (yeniden başlatma damgasından değil)")
     check(out[q.id] == "sirada" and out[pz.id] == "duraklatildi" and out[park.id] == "onay", "kalıcı aşamalar korunur")
     check(out[pre.id] == out[r1.id] == out[lu.id] == "kesildi", "kesilen ve öncelikle duran işler yarıda kaldı")
+    check(out[q1.id] == out[k17.id] == "kesildi" and store.load(q1.id).phase == "yarıda_kaldı",
+          "a Q1 / K17 wait was cut by the restart (not 'Eray bekletti'): Q2 / autonomy decide, never stuck")
     check(store.load(r1.id).phase == "yarıda_kaldı" and store.load(r1.id).processes == []
           and store.load(r1.id).steps[1].inflight is not None, "yarım adım işareti korunur, ölü süreçler temizlenir")
     check({x["mid"] for x in s.list()} == {q.id, pz.id, park.id}, "dizinde yalnız yaşayan kuyruk")
@@ -284,7 +292,7 @@ def recover_and_judge():
         return {r1.id: "surdur", r2.id: "vazgec", r3.id: "bilmem"}
     resumed: list = []
     res = s.judge_interrupted(judge, resume=lambda m: resumed.append(m.id) or True)
-    check(len(calls) == 1 and set(calls[0][0]) == {pre.id, r1.id, r2.id, r3.id} and calls[0][1] is False,
+    check(len(calls) == 1 and set(calls[0][0]) == {pre.id, q1.id, r1.id, r2.id, r3.id} and calls[0][1] is False,
           "TEK toplu yargı çağrısı, yalnız Eray'ın işleri, kilit tutulmadan")
     check(res[r1.id] == "surduruldu" and resumed == [r1.id], "önemli iş son doğrulanmış adımdan sürer")
     check(res[r2.id] == "vazgecildi" and store.load(r2.id).phase == "vazgeçildi", "anlık istek bırakılır")

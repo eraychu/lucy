@@ -783,9 +783,10 @@ class Engine:
         first = not m.steps
         if m.phase != "planlanıyor":
             self._phase(m, "planlanıyor", "yeniden plan" if not first else "plan")
-        if m.kind == "alt" and not first and not replan_context:
-            # MM5: a resumed child (cut by a restart) keeps its steps; `_alt_surdur` already settled the cut one.
-            self._phase(m, "yürütülüyor", "alt iş kaldığı yerden sürüyor")
+        if not first and not replan_context and not critique_gaps and (m.kind == "alt" or not m.open_questions):
+            # A resumed mission (Q2 / devam_et / answered parked job / resumed child) keeps its steps: the resume
+            # settled the cut step; `_execute` skips verified ones and applies pending notes at step boundaries.
+            self._phase(m, "yürütülüyor", "alt iş kaldığı yerden sürüyor" if m.kind == "alt" else "kaldığı yerden sürüyor")
             return True
         if m.kind == "alt" and first:   # MM4: the parent's item is the child's first plan (no model call, P3)
             item = self._alt_tanimi(m)
@@ -881,7 +882,7 @@ class Engine:
     def _wait_pause(self, ctx: MissionContext) -> bool:
         m = ctx.mission
         prev = m.phase
-        self._phase(m, "duraklatıldı", "Eray bekletti")
+        self._phase(m, "duraklatıldı", _sira.ERAY_BEKLETTI)
         with self._yield_slot(m.id, ctx):
             while ctx.paused() and not ctx.cancelled():
                 time.sleep(0.2)   # engineering limit (ADR-044): pause re-check interval

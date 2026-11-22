@@ -42,6 +42,7 @@ ARKA_LLM_VARSAYILAN = 2                # engineering limit (ADR-044): concurrent
 BEKLEME_ADIMI_SN = config.get("resources.wait_tick_sec")   # engineering limit (ADR-044): cancel/dependency re-check tick
 
 ONCELIK_NEDENI = "öncelik"             # pause reason of a preempted mission (engine writes it; recover reads it)
+ERAY_BEKLETTI = "Eray bekletti"        # pause reason of Eray's own pause (engine writes it; recover reads it)
 KARARLAR = ("surdur", "vazgec")
 _Liste = list                           # the class defines list(); annotations after it use this
 _KESILEN = ("planlanıyor", "netleştirme_bekliyor", "onay_bekliyor", "yürütülüyor", "doğrulanıyor")
@@ -417,15 +418,16 @@ class MissionScheduler:
         kesilen: list[str] = []
         for m in self.store.active():
             ph = m.phase
-            preempted = ph == "duraklatıldı" and bool(m.history) and \
-                str(m.history[-1].get("reason") or "").startswith(ONCELIK_NEDENI)
+            # Only Eray's own pause stays paused; any engine wait (preemption, Q1 game/call, K17) was cut mid-way.
+            eray_bekletti = ph == "duraklatıldı" and bool(m.history) and \
+                str(m.history[-1].get("reason") or "") == ERAY_BEKLETTI
             if ph == "sırada":
                 outcome = "sirada"
-            elif ph == "duraklatıldı" and not preempted:
+            elif eray_bekletti:
                 outcome = "duraklatildi"
             elif ph == "onay_bekliyor" and m.bekleyen_onaylar:
                 outcome = "onay"
-            elif ph in _KESILEN or preempted:
+            elif ph in _KESILEN or ph == "duraklatıldı":
                 m.failure_reason = m.failure_reason or "Lucy yeniden başlatıldı; görev yarıda kaldı"
                 son_t = float(m.updated)   # last real activity; set_phase below touches `updated`
                 try:

@@ -11,8 +11,12 @@ from __future__ import annotations
 
 import dataclasses
 import time
+from collections import deque
 
-APPLIED: dict = {"text": "", "at": 0.0, "done": [], "keys": []}
+APPLIED: dict = {"text": "", "at": 0.0, "done": [], "keys": [], "controls": {}}
+# Job-control results (hooks.kontrol: beklet/devam_et/oncele) of recently understood utterances, by Anlam identity, so
+# the tool-lane plan tells Lucy what really happened (capabilities._control_hints). Engineering bound (memory).
+_CONTROLS: deque = deque(maxlen=8)
 REPEAT_WINDOW_SEC = 20.0   # aynı söz bu süre içinde yeniden anlaşılırsa (araya giren söz yeni tura döndü) tekrar uygulanmaz
 
 
@@ -42,6 +46,7 @@ def apply_changes(anlam, text: str, running: str | None = None) -> list[str]:
     recent = bool(text) and APPLIED["text"] == text and now - APPLIED["at"] < REPEAT_WINDOW_SEC
     seen = {tuple(k) for k in APPLIED["keys"]} if recent else set()
     done = list(APPLIED["done"]) if recent else []
+    controls: dict = dict(APPLIED.get("controls") or {}) if recent else {}
     fresh: list[str] = []
     keys: list[tuple] = []
     changes = anlam.changes()
@@ -68,6 +73,8 @@ def apply_changes(anlam, text: str, running: str | None = None) -> list[str]:
         if key in seen:
             continue
         r = self_control.apply_change(target, text)
+        if isinstance(r, dict) and "ok" in r and "sonuc" in r:
+            controls[key] = dict(r)   # the real job-control outcome, done or not (Lucy must say which)
         if ch.tur == "vazgec":
             if not (isinstance(r, dict) and r.get("closed")):
                 continue   # hiçbir iş kapanmadı (kapanmış işin kimliği / açık iş yok) — uygulandı denmez
@@ -82,9 +89,21 @@ def apply_changes(anlam, text: str, running: str | None = None) -> list[str]:
     if kip == "sor":
         commitments.ask(text, f"Eray'ın «{text[:80]}» sözü — hangi iş: {anlam.netlestir[:120]}", istek=False,
                         vazgec=True)
-    if fresh:
-        APPLIED.update(text=text, at=now, done=done + fresh, keys=sorted(seen | set(keys)))
+    if fresh or controls:
+        APPLIED.update(text=text, at=now, done=done + fresh, keys=sorted(seen | set(keys)), controls=controls)
+    if controls:
+        _CONTROLS.append((anlam, controls))
     return done + fresh
+
+
+def control_result(anlam, ch) -> dict | None:
+    """The job-control outcome `apply_changes` got for change `ch` of this very Anlam ({kind, is_id, ok, sonuc}), or
+    None when it was not applied for it (identity match, not text)."""
+    key = change_key(ch)
+    for a, controls in reversed(_CONTROLS):
+        if a is anlam:
+            return controls.get(key)
+    return None
 
 
 def doing_now(user_text: str, status: str, running: str) -> dict:
