@@ -27,7 +27,9 @@ MM5 wiring (signatures above unchanged):
 - ResultDesk routine results feed urge `haber`; the arbiter advertiser `gorevler` (registered here) lets Lucy tell
   them when she wants to (`initiative.perform('speak', 'news', ...)`), marking them told only when spoken.
 - Kill switch (`on_kill_switch`, soul/safety_shield): every live mission is cancelled, thread-less ones (parked,
-  paused / queued after a restart) are closed on record with their questions withdrawn, HAND is released.
+  paused / queued after a restart) are closed on record with their questions withdrawn, HAND is released. An
+  in-flight planner/worker model call is abandoned on the cancel (`_abandonable`, live-2 A5): the record ends
+  `vazgeçildi`, the late reply is discarded.
 - Resume (`_resume`, `_resume_parked`, `devam_et`) always goes through scheduler admission (`Engine._baslat`).
 """
 from __future__ import annotations
@@ -49,6 +51,7 @@ EXCLUDED_TOOLS = frozenset({"start_background_task", "start_video_commentary", "
                             "run_multistep_plan"})
 KANIT_KAYNAGI = "core.task_engine"
 _ASK_POLL_SEC = 0.25        # engineering (ADR-044): cancel / expiry re-check of a waiting clarification
+_MODEL_POLL_SEC = 0.1       # engineering (ADR-044): how fast an in-flight mission model call notices a stop (A5)
 _NOTES_MAX = 64             # engineering bound of the undelivered milestone queue (memory)
 
 _LOCK = threading.RLock()
@@ -145,6 +148,12 @@ def build(jarvis, *, store=None, recover: bool = True, sched=None, desk=None, **
             kw["scheduler"] = sched
         kw.update(engine_kw)
         eng = engine_mod.Engine(store, **kw)
+        # live-2 A5: a stop (kill switch / Eray's cancel) must not wait for an in-flight model call. Wrapped after
+        # construction so the engine's "injected planner = offline, no default critic" rule is unchanged.
+        from core.task_engine import planner as planner_mod
+
+        eng.planner_llm = _abandonable(eng, eng.planner_llm or (lambda msgs: planner_mod._default_llm(msgs)), "")
+        eng.worker = _abandonable(eng, eng.worker, {"content": "", "tool_calls": []})
         desk = desk or ResultDesk(notifier=_push_note, save=eng.save)
         _S["jarvis"] = jarvis
         _S["broker_dirty"] = True   # parked missions' questions are rebuilt when Eray is here (`open_approval`)
@@ -152,6 +161,71 @@ def build(jarvis, *, store=None, recover: bool = True, sched=None, desk=None, **
     if recover:
         _recover()
     return eng
+
+
+def _mission_ctx(eng):
+    """The MissionContext whose engine thread is the current thread (None outside a mission thread)."""
+    me = threading.current_thread()
+    for mid, th in list((getattr(eng, "_threads", None) or {}).items()):
+        if th is me:
+            return (getattr(eng, "_ctx", None) or {}).get(mid)
+    return None
+
+
+def _abandonable(eng, fn, stopped_value):
+    """live-2 A5: a mission's model call (planner / worker) runs on a helper thread while the mission thread watches
+    its cancel event. On a stop the call is abandoned: `stopped_value` is returned at once, the engine reaches its own
+    cancel check (vazgeçildi, never a model failure) and the late reply is discarded (the request ends at its own
+    timeout on the helper). Only the mission's cancel event abandons a call: the kill switch sets it through
+    `on_kill_switch`; reacting to the bare flag first would show an empty reply as a planner failure. A reply or a
+    model error passes through unchanged. Outside a mission thread the call is direct."""
+    if fn is None or getattr(fn, "_iptal_edilebilir", False):
+        return fn
+
+    def call(*args, **kwargs):
+        ev = getattr(_mission_ctx(eng), "cancel_event", None)
+        if ev is None:
+            return fn(*args, **kwargs)
+        if ev.is_set():
+            return _copy(stopped_value)
+        from core.turn import provenance
+
+        box: dict = {}
+        bitti = threading.Event()
+        kutu = provenance.box()
+
+        def run() -> None:
+            provenance.adopt(kutu)
+            try:
+                box["r"] = fn(*args, **kwargs)
+            except Exception as exc:
+                box["e"] = exc   # re-raised on the mission thread below (visible there too)
+                logger = _model_log()
+                logger.error("görev model çağrısı hata verdi: %s", type(exc).__name__, exc_info=True)
+            finally:
+                bitti.set()
+
+        threading.Thread(target=run, daemon=True, name=f"{threading.current_thread().name}-model").start()
+        while not bitti.is_set():
+            if ev.wait(_MODEL_POLL_SEC) and not bitti.is_set():
+                return _copy(stopped_value)
+        if "e" in box:
+            raise box["e"]
+        return box.get("r")
+
+    call._iptal_edilebilir = True   # type: ignore[attr-defined]
+    return call
+
+
+def _copy(v):
+    return dict(v) if isinstance(v, dict) else v
+
+
+def _model_log():
+    """A mission model error goes on to the engine unchanged (step "model hatası" / planner failure) and is logged."""
+    from core.jarvis_log import get_logger
+
+    return get_logger("task_engine.hooks")
 
 
 def ensure(jarvis=None):
