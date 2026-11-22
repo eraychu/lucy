@@ -696,7 +696,8 @@ def durum_duman():
     _guard()
     d = A.durum_al(olgun=("seslenme",), olaylar=("x",), kaynak="tick", now=5000.0)
     check(isinstance(d, A.Durum) and d.olgun == frozenset({"seslenme"}) and d.kaynak == "tick", "live snapshot")
-    check(set(d.alicilik) <= {"yorum", "seslenme", "ic_ses", "anlatim", "kiskanclik", "oneri"}, "speech receptivities")
+    check(set(d.alicilik) <= {"yorum", "seslenme", "ic_ses", "anlatim", "kiskanclik", "oneri", "haber"},
+          "speech receptivities (+ haber, step 5 MM5)")
     check(isinstance(d.ozerklik, bool) and d.gorev_motoru == d.ozerklik, "hand gate from autonomy.enabled (D2)")
     _guard()
 

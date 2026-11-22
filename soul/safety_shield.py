@@ -1,5 +1,6 @@
 import ctypes
 from core.jarvis_log import swallowed as _swallowed
+import sys
 import threading
 import time
 from pathlib import Path
@@ -53,18 +54,20 @@ def _stop_process_trees(reason: str) -> None:
     """T5: the kill switch also ends every process tree Lucy started (proc_handles jobs + task_engine trees).
     Runs off the caller's thread: the hotkey poller must stay responsive while trees are terminated."""
     def _run():
-        try:   # MM5: every mission stops and a held HAND is released (task engine; no-op while it is off)
-            from core.task_engine import hooks
-
-            hooks.on_kill_switch(reason)
-        except Exception:  # noqa: BLE001 — kill switch must never raise; the freeze itself already happened
-            _swallowed()
         try:
             from core import proc_handles
 
             proc_handles.stop_all(f"acil durdurma ({reason})")
         except Exception:  # noqa: BLE001 — kill switch must never raise; the freeze itself already happened
             _swallowed()
+        # MM5: every mission stops and a held HAND is released. Trees first (no import delay); the hooks module is
+        # only consulted when it is loaded (not loaded = no task engine in this process = nothing to stop).
+        hooks = sys.modules.get("core.task_engine.hooks")
+        if hooks is not None:
+            try:
+                hooks.on_kill_switch(reason)
+            except Exception:  # noqa: BLE001 — kill switch must never raise; the freeze itself already happened
+                _swallowed()
 
     threading.Thread(target=_run, daemon=True, name="killswitch-proc").start()
 

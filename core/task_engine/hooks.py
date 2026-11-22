@@ -822,7 +822,8 @@ def _ne_anahtari(ne) -> str:
     empty -> default). Format work on a stored string, not a decision."""
     from core.redline import describe
 
-    return " ".join(describe(SimpleNamespace(ne=str(ne or "")[:200], neden="", eylem=""))[0].split())[:180]
+    karar: Any = SimpleNamespace(ne=str(ne or "")[:200], neden="", eylem="")
+    return " ".join(describe(karar)[0].split())[:180]
 
 
 def _adimlari_ac(m, cevaplanan: list, kalan: list) -> None:
