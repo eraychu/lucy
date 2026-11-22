@@ -52,3 +52,44 @@ def data_file(env: str, name: str) -> Path:
     d = Path(tempfile.gettempdir()) / "lucy_test_data" / str(os.getpid())
     d.mkdir(parents=True, exist_ok=True)
     return d / name
+
+
+def atomic_write_text(path: Path | str, text: str, encoding: str = "utf-8") -> None:
+    """`path`'e yarım dosya bırakmadan yazar: benzersiz geçici dosya + fsync + `os.replace`.
+
+    Geçici ad süreç ve çağrı başına benzersizdir (aynı dosyaya eşzamanlı iki yazıcı birbirinin `.tmp`'sini ezmez).
+    Windows'ta hedefi kısa süre tutan bir süreç (antivirüs, dizinleyici) `os.replace`'i düşürebilir; birkaç kez
+    yeniden denenir. Başaramazsa geçici dosya silinir ve `OSError` yükselir — çağıran ne yapacağına karar verir.
+    """
+    import time
+    import uuid
+
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_name(f"{p.name}.{os.getpid()}-{uuid.uuid4().hex[:8]}.tmp")
+    try:
+        with open(tmp, "w", encoding=encoding, newline="") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        for attempt in range(5):
+            try:
+                os.replace(tmp, p)
+                return
+            except PermissionError:
+                if attempt == 4:
+                    raise
+                time.sleep(0.05 * (attempt + 1))
+    finally:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def atomic_write_json(path: Path | str, obj: object, **dumps_kwargs) -> None:
+    """`obj`'yi JSON olarak `atomic_write_text` ile yazar (`ensure_ascii=False` varsayılan)."""
+    import json
+
+    dumps_kwargs.setdefault("ensure_ascii", False)
+    atomic_write_text(path, json.dumps(obj, **dumps_kwargs))
