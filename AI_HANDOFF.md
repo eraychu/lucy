@@ -58,6 +58,12 @@
     profile popups covered the video): re-run with a clean browser. `sit_on_window` gesture teleports (C5).
     **Brain ran on the OpenRouter DeepSeek flash fallback: direct DeepSeek answered 402 "Insufficient Balance" —
     Eray must top up DeepSeek (money: only Eray) or switch `llm.brain` to Claude when the key arrives.**
+  - **~12:45 update:** step 5 COMPLETE in code (all tasks + MM5 `270e59a` + final review fix `9e85363`, wrap
+    `S5-WRAP` mission eval 18 cases green offline, docs batch + ADR-055). Live fixes L1-L3 merged. **C6 running**
+    as workflow `wf_2de55e5d-25f` (script `c6-flow-*.js`), binding plan
+    `.superpowers/sdd/2026-11-22-c6-tanima/plan-v3.md` (critic `plan-v2-critic.md` rounds 1-2). EVAL-live, LIVE,
+    VG-m, VG are blocked on a working brain (Claude key or DeepSeek top-up) and run after the slice. Flaky tests
+    (video_fallback audio burst, proc_handles under load) being fixed by task FLAKE.
   - Orchestrator commits on main ALSO go through `suite.py --exec <main> -- git commit ...` (an unlocked commit made
     the MM2 ff-merge fail). If the workflow stops: read its journal, `git log` for "Step 5 <id>", and relaunch a
     continuation with the merged set pre-filled.
