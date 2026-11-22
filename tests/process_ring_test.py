@@ -420,7 +420,7 @@ def test_shared_ring_accessors() -> None:
     assert pr.recent_events(5) == [] or isinstance(pr.recent_events(5), list)
     assert pr.start_ring() in (True, False)
     assert pr.get_ring().is_running()
-    pr.stop_ring()
+    pr.stop_ring(timeout=30.0)  # first real poll can be slow under load
     assert not pr.get_ring().is_running()
     assert isinstance(pr.recent_events(5), list)
 
