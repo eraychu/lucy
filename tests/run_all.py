@@ -42,6 +42,11 @@ QUICK_TESTS = {
     "turn_pipeline_test", "omni_watch_test",
 }
 DEFAULT_TIMEOUT = 180
+# Known slow tests (engineering): seconds used for longest-first ordering when logs/test/durations.json is missing
+# (fresh worktrees have no logs/), and as a floor for their timeout. A test's timeout is
+# max(--timeout, 2 x its known duration), so a ~170 s test does not time out on a loaded machine.
+SLOW_TESTS = {"adim3_final_fixes_test": 170.0, "life_sim_test": 120.0, "ct1_motion_test": 100.0,
+              "sulk_affect_test": 45.0}
 # Paralel koşuda (-j > 1) yük altında zamanlamaya duyarlı ya da paylaşılan kaynağa dokunan testler: en sonda, tek tek.
 # life_sim_test: asserts real data/*.json mtimes unchanged over its ~2 min run; other tests (attention metrics,
 # self_state, ...) still write data/ and would race with it in parallel.
@@ -182,17 +187,22 @@ def main() -> int:
             _prev = json.loads(_DURATIONS.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             _prev = {}
-        par = sorted((p for p in runnable if p.stem not in SERIAL_TESTS),
-                     key=lambda p: -float(_prev.get(p.stem, 60.0)))
+        def _dur(p: Path) -> float:
+            return float(_prev.get(p.stem, SLOW_TESTS.get(p.stem, 60.0)))
+
+        def _tmo(p: Path) -> int:
+            return max(args.timeout, int(2 * max(_dur(p), SLOW_TESTS.get(p.stem, 0.0))))
+
+        par = sorted((p for p in runnable if p.stem not in SERIAL_TESTS), key=lambda p: -_dur(p))
         ser = [p for p in runnable if p.stem in SERIAL_TESTS]
         with ThreadPoolExecutor(max_workers=jobs) as pool:
-            futs = [pool.submit(run_one, p, args.timeout) for p in par]
+            futs = [pool.submit(run_one, p, _tmo(p)) for p in par]
             for f in as_completed(futs):
                 r = f.result()
                 results.append(r)
                 _report(r)
         for path in ser:
-            r = run_one(path, args.timeout)
+            r = run_one(path, _tmo(path))
             results.append(r)
             _report(r)
         results.sort(key=lambda r: r["name"])

@@ -34,6 +34,15 @@
   (51 tools declared in `core/arac/*.py`, golden byte-identical), `b420fbc` step-5 T1 mission eval harness,
   `4380bf1` run_all longest-first. Full run 142/0/1, lint OK, redline_eval gate green. R3 (move executor bodies,
   delete legacy tables) is later step-5 work.
+- **UPDATE 07:40:** Track B merged (`11f13bf`), Track C merged (`007e1fd` C-data, `cb4ae13` C-latency; suite
+  157/0/1, BLE001 662). Track A (C4) in its review-fix step. **Step 5 remaining work RUNNING** as workflow
+  `wf_cfe3226b-418` (script `step5-flow-*.js` under the session `workflows/scripts/`): dependency-driven merge
+  queue, binding plan `.superpowers/sdd/2026-11-21-adim5/plan-v4-decisions.md` (critic `plan-v3-critic.md` folded
+  in; cuts T13/T14/R3/T12b, T14-lite inside T3+T8). Each task: own worktree `Jarvis-wt/<slug>` on `lucy/s5-<slug>`,
+  merged by `python C:/Users/Eraychu/Jarvis-wt/suite.py --gate <wt> -m <msg>` (one OS-lock hold: commit → rebase main
+  → [golden regen] → full suite + lint → ff-merge). `--new-wt` / `--rm-wt` create/remove task worktrees (rm unlinks
+  the model/ junction FIRST). If the workflow stops: read its journal, check `git log` on main for merged
+  "Step 5 <id>" commits, relaunch the script with `resumeFromRunId` or a hand-written continuation for the rest.
 - **Next stage RUNNING (2026-11-22 05:25; Eray away until 12:00, full authority):** plan v2
   `.superpowers/sdd/2026-11-22-next-stage/plan.md` (critic converged, `critic.md` rounds 1–2). Main got `c03e104`
   (`data_paths.atomic_write_text/json`) and `c8b5406` (untracked `data/preferences.json`). Three Workflows, each in its
