@@ -19,14 +19,14 @@ import json
 import os
 import subprocess
 import sys
-import tempfile
 import time
 import urllib.error
 import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LOG = os.path.join(ROOT, "logs", "system.log")
-STATE = os.path.join(tempfile.gettempdir(), "lucy_drive_state.json")
+# Durable (logs/ is gitignored); NOT %TEMP%, whose wipe once lost the pid (A8). LUCY_DRIVE_STATE overrides (tests).
+STATE = os.environ.get("LUCY_DRIVE_STATE") or os.path.join(ROOT, "logs", "lucy_drive_state.json")
 BASE = "http://127.0.0.1:8765"
 KEEP = ("[stdout]", "[anlama]", "WARNING", "ERROR", "[observer]", "[llm]")
 # C5 live slot (orchestrator's Jarvis-wt/live/c5_slot.py): while its marker exists, the main checkout may be detached
@@ -44,8 +44,10 @@ def _load() -> dict:
 
 
 def _save(d: dict) -> None:
-    with open(STATE, "w", encoding="utf-8") as f:
-        json.dump(d, f)
+    sys.path.insert(0, ROOT)
+    from core.data_paths import atomic_write_json
+
+    atomic_write_json(STATE, d)
 
 
 def _size() -> int:
@@ -186,11 +188,41 @@ def act(action: str, args: dict | None = None, timeout: float = 15) -> dict:
         return {"ok": False, "detail": f"hata: {e}"}
 
 
+def _pid_alive(pid) -> bool:
+    import psutil
+
+    try:
+        return psutil.pid_exists(int(pid))
+    except (TypeError, ValueError):
+        return False
+
+
+def _find_lucy_pids() -> list[int]:
+    """Running Lucy processes found by command line (`run_jarvis3d.py`), excluding this process."""
+    import psutil
+
+    found = []
+    for pr in psutil.process_iter(["pid", "cmdline"]):
+        try:
+            cmd = pr.info.get("cmdline") or []
+            if pr.info["pid"] != os.getpid() and any(os.path.basename(str(a)) == "run_jarvis3d.py" for a in cmd):
+                found.append(pr.info["pid"])
+        except (psutil.Error, OSError):
+            continue
+    return found
+
+
 def stop() -> None:
     pid = _load().get("pid")
-    if pid:
-        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, check=False)
-        print("durdu", pid)
+    if pid and _pid_alive(pid):
+        pids = [pid]
+    else:
+        pids = _find_lucy_pids()   # state lost or stale: locate Lucy by command line
+        if pids:
+            print(f"state pid missing/dead; found Lucy by cmdline: {pids}")
+    for p in pids:
+        subprocess.run(["taskkill", "/PID", str(p), "/T", "/F"], capture_output=True, check=False)
+        print("durdu", p)
 
 
 if __name__ == "__main__":
