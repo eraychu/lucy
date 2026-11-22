@@ -24,6 +24,7 @@ from collections import deque
 from dataclasses import dataclass
 from typing import Callable
 
+from core import observation_log as _observation_log
 from core.mind.repeat_guard import clean, guard
 
 _SILENT_RE = re.compile(r"\[\s*sess[İIiıi]z\s*\]", re.IGNORECASE)
@@ -86,6 +87,8 @@ def _log(intent: str, res: SayResult) -> SayResult:
     with _LOCK:
         _LOG.append({"ts": time.time(), "intent": intent, "spoken": res.spoken,
                      "text": res.text, "reason": res.reason, "attempts": res.attempts})
+    if res.attempts > 0:   # C6 T0: persisted outcome off the lock; pre-production rejects (floor, permission) skipped
+        _observation_log.note_say(intent, res.spoken, res.reason, res.attempts)
     return res
 
 
