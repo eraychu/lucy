@@ -58,6 +58,9 @@ _DEFAULTS = {
     "learn": [_OPUS, ("deepseek", None), ("openrouter", None)],
     # Yansıma (Y1, ADR-058 §8): learn zincirinin kopyası; ayrı amaç = kendi kaçak döngü sigortası.
     "yasam_yansima": [_OPUS, ("deepseek", None), ("openrouter", None)],
+    # C6 T3 (tanima): boundary evaluation of the acquaintance book; a copy of the learn chain with its own fuse,
+    # timeout and usage line (a shared `learn` purpose would trip brain learning and hide C6 cost).
+    "tanima": [_OPUS, ("deepseek", None), ("openrouter", None)],
     # Canlı kısa tepkiler: en hızlı model (OpenRouter son yedek, gecikme eklemesin).
     "live": [_SONNET, ("deepseek", "deepseek-chat"), ("groq", None), ("openrouter", OPENROUTER_REVIEW_MODEL)],
     # Anlama (ADR-043): Eray'ın sözü + bağlam → yapısal anlam. Onayın kanıtı buradan çıktığı için zayıf/küçük modele
@@ -91,7 +94,7 @@ _ANTHROPIC_PROFILES: dict[str, dict] = {
     **{p: _LOW_LATENCY for p in ("understand", "live", "router", "observer")},
     **{p: _CONVERSE for p in ("chat", "summarize", "vision")},
     **{p: _DEEP for p in ("planner", "mission_planner", "mission_worker", "critic", "learn", "yasam_yansima",
-                              "recovery", "research", "mission_critic")},
+                              "tanima", "recovery", "research", "mission_critic")},
     "research_extract": _EXTRACT,
     "mission_recover": _RECOVER,
 }

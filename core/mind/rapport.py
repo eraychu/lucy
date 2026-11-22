@@ -480,7 +480,17 @@ def end(davranis: str, neden: str = "") -> int:
 
 
 def reset(neden: str = "", now: float | None = None) -> None:
-    """"Eski haline dön": bütün ricalar biter, izlenimler bırakılır."""
+    """"Eski haline dön": bütün ricalar biter, izlenimler bırakılır.
+
+    FENCE (C6 T3): the acquaintance book is wiped FIRST (`clear_all` bumps its generation under `_APPLY_LOCK`), so an
+    in-flight evaluation applies nothing and the next boundary cannot re-learn the reverted impressions from old
+    evidence. Called before this module's lock is taken (an evaluation holds `_APPLY_LOCK` while it calls in here)."""
+    try:
+        from core.mind import acquaintance
+
+        acquaintance.clear_all()
+    except ImportError:
+        _swallowed()
     with _LOCK:
         _load()
         _mutate(("reset", None, neden or "eski haline dönüldü"))

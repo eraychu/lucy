@@ -42,7 +42,9 @@ DEFAULT_TIMEOUT = _config.get("llm.timeout")
 # asılı bir DeepSeek çağrısı yedeğe geçişi bir dakika geciktiriyordu.
 PURPOSE_TIMEOUT = {"chat": 40.0, "router": 6.0, "live": 12.0, "observer": 15.0, "critic": 20.0,
                    "summarize": 30.0, "learn": 30.0, "planner": 30.0, "recovery": 40.0,
-                   "understand": 8.0, "vision": 20.0}
+                   "understand": 8.0, "vision": 20.0,
+                   # C6 T3: background boundary evaluation (Opus adaptive/high on a multi-section JSON).
+                   "tanima": 90.0}
 # Akışta ilk parça (ve parçalar arası) en fazla bu kadar beklenir; gelmezse sıradaki sağlayıcı.
 STREAM_READ_TIMEOUT = _config.get("llm.stream_read_timeout")
 # Akış sonunda token kullanımı gönderen sağlayıcılar (stream_options.include_usage).

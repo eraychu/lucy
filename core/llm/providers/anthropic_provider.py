@@ -60,7 +60,7 @@ _DEEP = {"thinking": {"type": "adaptive"}, "effort": "high"}
 _DEFAULT_PROFILES: dict[str, dict] = {
     **{p: _LOW_LATENCY for p in ("understand", "live", "router", "observer")},
     **{p: _CONVERSE for p in ("chat", "summarize", "vision")},
-    **{p: _DEEP for p in ("planner", "mission_planner", "mission_worker", "critic", "learn", "recovery")},
+    **{p: _DEEP for p in ("planner", "mission_planner", "mission_worker", "critic", "learn", "tanima", "recovery")},
 }
 _FALLBACK_PURPOSE = "chat"
 

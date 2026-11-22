@@ -1,8 +1,11 @@
-"""C6 T1 — acquaintance book (`core/mind/acquaintance.py`) + the Understanding hook in `mind/turn_control.py`.
+"""C6 T1 + T3 — acquaintance book (`core/mind/acquaintance.py`), the Understanding hook in `mind/turn_control.py` and
+the boundary evaluation (structural validation rules a-e, FENCE, restart without double apply, D15 isolation, own
+`tanima` model purpose).
 
 The book keeps what Eray did right after Lucy's own lines and decisions (structural flags, no keyword reading), never
 records in a meeting / paused Omni, persists with a debounced atomic save, and the hook never delays the reply.
 """
+import json
 import os
 import sys
 import tempfile
@@ -19,6 +22,7 @@ TMP = Path(tempfile.mkdtemp(prefix="acq_"))
 
 from core import bus  # noqa: E402
 from core.mind import acquaintance as A  # noqa: E402
+from core.mind import rapport as R  # noqa: E402
 from core.understanding.schema import Anlam, DurumDegisikligi, OneriCevabi, Tutum  # noqa: E402
 
 PASS = 0
@@ -426,10 +430,397 @@ def source_audit():
     check("data/acquaintance.json" in gi and "data/acquaintance.json.*" in gi, "book is gitignored")
 
 
+# ---------------------------------------------------------------- T3: boundary evaluation
+OPUS = "claude-opus-5-5"
+ERAY_SOZU = "oyun oynarken bu kadar konuşma artık"
+
+
+def ev_fresh(name: str) -> Path:
+    p = fresh(name)
+    R.reset_for_tests(str(TMP / f"{name}_rapport.json"))
+    return p
+
+
+def seed_negative(etkinlik: str = "oyun", text: str = ERAY_SOZU, t: float = 1.0) -> tuple:
+    """A Lucy line in a game, then Eray's belittling turn to Lucy (polarity `azalt`)."""
+    with sit(etkinlik=etkinlik):
+        lid = A.note_lucy_line("bu bölüm zor görünüyor", "watch", now=t)
+        eid = A.note_eray_turn(lucy_anlam(tutum=(Tutum("kucumseme", 0.7),)), text, [], heard_at=t + 1.0)
+    return lid, eid
+
+
+def model(out, name: str = OPUS, calls: list | None = None):
+    def f(messages):
+        if calls is not None:
+            calls.append(messages)
+        return (out if isinstance(out, str) else json.dumps(out, ensure_ascii=False)), name
+    return f
+
+
+def yeni_op(kanit, **kw) -> dict:
+    d = {"islem": "yeni", "metin": "Oyun oynarken laf atmamdan hoşlanmıyor", "davranis": "yorum", "yon": "azalt",
+         "baglam": "", "guc": "orta", "kanit": kanit, "ozet": "oyunda yorumuma bozuldu"}
+    d.update(kw)
+    return d
+
+
+def cikti(ogr=(), hat=()) -> dict:
+    return {"tanima": {"ogrendiklerim": list(ogr)}, "hatiralar": list(hat)}
+
+
+# Synthetic records for the pure validation rules.
+L1 = {"id": "k1", "kim": "lucy", "etkinlik": "oyun", "metin": "bu bölüm zor", "tepkili": True, "kapandi": True,
+      "sonra_eray_konustu": True}
+E2 = {"id": "k2", "kim": "eray", "etkinlik": "oyun", "metin": ERAY_SOZU, "yuklu": True,
+      "tutum": [{"tur": "kucumseme", "siddet": 0.7}]}
+L3 = {"id": "k3", "kim": "lucy", "etkinlik": "oyun", "metin": "hadi bakalım", "tepkili": True, "kapandi": True,
+      "cevapsiz": True, "eray_vardi": True}
+L4 = {"id": "k4", "kim": "lucy", "etkinlik": "oyun", "metin": "ses yok", "tepkili": False, "kapandi": True,
+      "cevapsiz": True, "eray_vardi": False}
+E5 = {"id": "k5", "kim": "eray", "etkinlik": "izliyor", "metin": "haha bu çok iyiydi gerçekten", "yuklu": True,
+      "tutum": [{"tur": "saka", "siddet": 0.8}]}
+EV = [L1, E2, L3, L4, E5]
+
+
+def imp(iid: str, davranis: str = "yorum", yon: str = "azalt", baglam: str = "oyun", metin: str = "x",
+        siddet: float = 0.55, kanit=()) -> dict:
+    return {"id": iid, "metin": metin, "davranis": davranis, "yon": yon, "baglam": baglam, "siddet": siddet,
+            "kanit": list(kanit), "karsi_kanit": [], "durum": "gecerli", "guncellendi": 0.0}
+
+
+def reasons(out, impressions=()) -> tuple:
+    kabul, red = A.validate(out, EV, list(impressions))
+    return kabul, [r["neden"] for r in red]
+
+
+def prompt_prefix_fixed():
+    a = A.build_prompt([L1, E2], [], [])
+    b = A.build_prompt([E5, L3], [imp("i1")], [{"davranis": "yorum", "yon": "azalt", "gecerlilik": "bugun",
+                                                 "metin": "az yorum"}], ["kırgınlık: hafif"])
+    check(a[0] == b[0] and a[0]["content"] == A._SISTEM, "istem_onek_sabit: system prefix byte-identical")
+    user = a[1]["content"]
+    check('<dis_veri kaynak="tanima_kanit">' in user and "k1 | lucy | oyun" in user
+          and "k2 | eray | oyun | tutum: kucumseme 0.7" in user, f"compact lines as declared data: {user}")
+    check("<dis_veri" in b[1]["content"].split("Kanıt defteri")[0], "impressions / requests also declared data")
+    check("tepkiler" not in A._SISTEM, "no `tepkiler` section (arbiter is the single reaction authority)")
+
+
+def rule_kanit_and_lucy_only():
+    _k, n = reasons(cikti([yeni_op([]), yeni_op(["k99"]), yeni_op(["k4"])]))
+    check(n == ["kanit", "kanit", "yalniz_lucy"], f"kanitsiz_ret / unknown id / yalniz_lucy_ret: {n}")
+
+
+def rule_a_polarity():
+    k, n = reasons(cikti([yeni_op(["k2"], yon="artir")]))
+    check(n == ["yon"] and not k["tanima"], f"(a) yeni yon against the cited stance rejected: {n}")
+    k, n = reasons(cikti([{"islem": "guclendir", "izlenim_id": "i1", "kanit": ["k5"]}]),
+                   [imp("i1", baglam="")])
+    check(n == ["yon"], f"(a) reinforce needs a same-direction signal: {n}")
+    k, n = reasons(cikti([{"islem": "zayiflat", "izlenim_id": "i1", "kanit": ["k5"]}]), [imp("i1", baglam="")])
+    check(n == [] and k["tanima"][0]["islem"] == "zayiflat", f"(a) a laugh weakens 'comment less': {k} {n}")
+
+
+def rule_b_context():
+    k, n = reasons(cikti([yeni_op(["k2"], baglam="izliyor")]))
+    check(n == ["baglam"], f"(b) baglam of no cited record rejected: {n}")
+    k, _n = reasons(cikti([yeni_op(["k1", "k2"])]))
+    check(k["tanima"][0]["baglam"] == "oyun", f"(b) one context only: coerced: {k}")
+    k, _n = reasons(cikti([yeni_op(["k2", "k5"], yon="azalt")]))
+    check(k["tanima"][0]["baglam"] == "", f"(b) '' kept across two activities: {k}")
+    _k, n = reasons(cikti([{"islem": "zayiflat", "izlenim_id": "i1", "kanit": ["k5"]}]), [imp("i1")])
+    check(n == ["baglam"], f"(b) evidence from another activity cannot touch an 'oyun' impression: {n}")
+
+
+def rule_c_silence():
+    _k, n = reasons(cikti([yeni_op(["k3"])]))
+    check(n == ["yeni_eraysiz"], f"(c) silence alone forms no new impression: {n}")
+    k, n = reasons(cikti([{"islem": "guclendir", "izlenim_id": "i1", "kanit": ["k3"]}]), [imp("i1")])
+    check(n == [] and k["tanima"][0]["islem"] == "guclendir", f"(c) silence may reinforce: {n}")
+    _k, n = reasons(cikti([{"islem": "birak", "izlenim_id": "i1", "kanit": ["k3"]}]), [imp("i1", yon="artir")])
+    check(n == ["birak_eraysiz"], f"(c) silence alone cannot release an impression: {n}")
+
+
+def rule_d_catalog_and_half():
+    _k, n = reasons(cikti([yeni_op(["k2"], davranis="ucmak"), yeni_op(["k2"], yon=""),
+                           yeni_op(["k2"], davranis="", yon="azalt"), yeni_op(["k2"], guc="cok"),
+                           {"islem": "guclendir", "izlenim_id": "yok", "kanit": ["k2"]}, {"islem": "sil"}]))
+    check(n == ["davranis", "yarim", "yarim", "guc", "izlenim_id", "islem"], f"(d) catalog / half / id: {n}")
+    k, n = reasons(cikti([yeni_op(["k2"], davranis="kiskanclik")]))
+    check(n == [] and k["tanima"][0]["davranis"] == "kiskanclik", f"impression-only target accepted: {n}")
+
+
+def rule_e_duplicates_and_bound():
+    k, n = reasons(cikti([yeni_op(["k2"])]), [imp("i1")])
+    check(n == [] and k["tanima"][0] == {"islem": "guclendir", "izlenim_id": "i1", "kanit": k["tanima"][0]["kanit"],
+                                         "siddet": R.strength_for("orta")}, f"(e) duplicate yeni -> reinforce: {k}")
+    k, n = reasons(cikti([yeni_op(["k2"], davranis="", yon="", metin="Oyun  oynarken, sessizlik ister")]),
+                   [imp("i2", davranis="", yon="", metin="oyun oynarken sessizlik ister")])
+    check(n == [] and k["tanima"][0]["islem"] == "guclendir", f"(e) duplicate info impression -> reinforce: {k}")
+    _k, n = reasons(cikti([yeni_op(["k2"]), yeni_op(["k1", "k2"])]))
+    check(n == ["cift"], f"(e) the same new impression twice in one batch: {n}")
+    many = [imp(f"i{x}", davranis="", yon="", metin=f"bilgi {x}", siddet=0.5 + x / 1000) for x in range(A.IZLENIM_SAKLA)]
+    k, n = reasons(cikti([yeni_op(["k2"])]), many)
+    drops = [o for o in k["tanima"] if o["islem"] == "birak"]
+    check(n == [] and drops == [{"islem": "birak", "izlenim_id": "i0"}], f"(e) storage bound drops the weakest: {k}")
+
+
+def privacy_paraphrase():
+    _k, n = reasons(cikti([yeni_op(["k2"], metin="Eray dedi ki " + ERAY_SOZU)]))
+    check(n == ["ham_soz"], f"an impression quoting Eray verbatim is rejected: {n}")
+    _k, n = reasons(cikti([yeni_op(["k2"], metin="Bana " + " ".join(ERAY_SOZU.split()[1:6]) + " dedi")]))
+    check(n == ["ham_soz"], f"a partial verbatim quote (5 consecutive words) is rejected too: {n}")
+    k, _n = reasons(cikti([yeni_op(["k2"], ozet=ERAY_SOZU.upper() + "!")]))
+    check(all(" | " not in e for e in k["tanima"][0]["kanit"]), f"a verbatim paraphrase is dropped: {k}")
+    k, _n = reasons(cikti([yeni_op(["k2"])]))
+    check(k["tanima"][0]["kanit"] == ["e0:k2 | oyunda yorumuma bozuldu"], f"kanit = <eval>:<id> | paraphrase: {k}")
+
+
+def memory_items():
+    h = {"ozet": "Birlikte güldüğümüz an", "ayrintilar": ["şaka tuttu", "haha bu çok iyiydi gerçekten"],
+         "duygu": "neşe", "onem": "guclu", "kanit": ["k5", "k1"]}
+    k, n = A.validate({"tanima": [], "hatiralar": [h, dict(h, kanit=["k1"]), dict(h, kanit=["k4"]),
+                                                     dict(h, onem="x", kanit=["k5"])]}, EV, [])
+    check([r["neden"] for r in n] == ["cift", "yalniz_lucy", "onem"], f"memory rejects: {n}")
+    item = k["hatiralar"][0]
+    check(item == {"ozet": "Birlikte güldüğümüz an", "ayrintilar": ["şaka tuttu"], "duygu": {"etiket": "neşe"},
+                   "onem": "guclu", "kaynak": "tanima:?", "kayit_ref": "e0:k1:hatira"},
+          f"memory item for the sink (anchor = earliest evidence, raw detail dropped): {item}")
+
+
+def evaluate_new_impression():
+    ev_fresh("ev_yeni")
+    seed_negative()
+    calls: list = []
+    res = A.evaluate(llm=model(cikti([yeni_op(["k1", "k2"])]), calls=calls))
+    imps = R.impressions()
+    check(res["durum"] == "tamam" and len(calls) == 1 and len(imps) == 1, f"yeni_izlenim applied: {res}")
+    i = imps[0]
+    check(i.davranis == "yorum" and i.yon == "azalt" and i.baglam == "oyun" and i.siddet == R.strength_for("orta"),
+          f"impression fields: {i}")
+    check(i.kaynak == f"tanima:{OPUS}" and res["model"] == OPUS, f"model logged in kaynak: {i.kaynak}")
+    check(i.kanit[0] == f"{res['eval_id']}:k1 | oyunda yorumuma bozuldu" and i.kanit[1] == f"{res['eval_id']}:k2",
+          f"evidence refs: {i.kanit}")
+    check(A.evidence() == [] and not A.has_new_evidence(), "evaluated evidence deleted")
+    check(ERAY_SOZU in calls[0][1]["content"], "the isolated call sees the evidence")
+
+
+def evaluate_grades():
+    ev_fresh("ev_derece")
+    a = R.note_impression("oyunda az konuşmamı istiyor", "yorum", "azalt", 0.4, "oyun", kanit="x:k0")
+    b = R.note_impression("film izlerken susmamı istiyor", "yorum", "azalt", 0.6, "izliyor", kanit="x:k0")
+    c = R.note_impression("sabahları yorgun", kanit="x:k0")
+    seed_negative()
+    with sit(etkinlik="izliyor"):
+        A.note_lucy_line("bu sahne güzel", "watch", now=10.0)
+        A.note_eray_turn(lucy_anlam(tutum=(Tutum("saka", 0.8),)), "haha evet bu çok iyi", [], heard_at=11.0)
+    out = cikti([{"islem": "guclendir", "izlenim_id": a.id, "kanit": ["k2"], "guc": "guclu"},
+                 {"islem": "zayiflat", "izlenim_id": b.id, "kanit": ["k4"]},
+                 {"islem": "birak", "izlenim_id": c.id, "kanit": ["k2"]}])
+    res = A.evaluate(llm=model(out))
+    byid = {i.id: i for i in R._S["izlenimler"]}
+    check(res["durum"] == "tamam" and byid[a.id].siddet == R.strength_for("guclu"), f"guclendir: {byid[a.id]}")
+    check(byid[b.id].siddet < 0.6 and byid[b.id].karsi_kanit, f"zayiflat: {byid[b.id]}")
+    check(byid[c.id].durum == "birakildi", f"birak: {byid[c.id]}")
+
+
+def evaluate_no_double():
+    ev_fresh("ev_cift")
+    seed_negative()
+    A.evaluate(llm=model(cikti([yeni_op(["k2"])])))
+    seed_negative(t=20.0)
+    ids = [r["id"] for r in A.evidence()]
+    A.evaluate(llm=model(cikti([yeni_op([ids[1]])])))
+    imps = R.impressions()
+    check(len(imps) == 1 and len(imps[0].kanit) == 2, f"cift_kayit_yok: a repeated lesson reinforces: {imps}")
+
+
+def evaluate_empty_broken_error():
+    ev_fresh("ev_bos")
+    seed_negative()
+    res = A.evaluate(llm=model(cikti()))
+    check(res["durum"] == "tamam" and A.evidence() == [] and R.impressions() == [], f"bos_sonuc is valid: {res}")
+    for name, llm in (("bozuk_json", model("bu JSON değil {")), ("cagri_hatasi", None)):
+        ev_fresh(f"ev_{name}")
+        seed_negative()
+
+        def boom(_m):
+            raise RuntimeError("503")
+        res = A.evaluate(llm=llm or boom)
+        ev = A.evidence()
+        check(res["durum"] == name and len(ev) == 2 and R.impressions() == [], f"{name}: nothing applied: {res}")
+        check(all(not r.get("degerlendiriliyor") for r in ev) and A.has_new_evidence(),
+              f"{name}: book kept, stamps removed: {ev}")
+    ev_fresh("ev_kanitsiz")
+    with sit():
+        A.note_lucy_line("açık satır", "watch", now=1.0)
+    calls: list = []
+    res = A.evaluate(llm=model(cikti(), calls=calls))
+    check(res["durum"] == "kanit_yok" and not calls, f"no evidence -> no call: {res}")
+
+
+def evaluate_summary_private():
+    ev_fresh("ev_ozet")
+    seed_negative()
+    A.evaluate(llm=model(cikti([yeni_op(["k2"]), yeni_op(["k99"])])))
+    from core import observation_log
+
+    rows = observation_log.read("degerlendirme")
+    row = rows[-1]
+    blob = json.dumps(rows, ensure_ascii=False)
+    check(row["durum"] == "tamam" and row["uygulanan"] == 1 and row["red"] == {"kanit": 1} and row["model"] == OPUS,
+          f"ozet_gizli: counts and labels: {row}")
+    check(ERAY_SOZU not in blob and "bozuldu" not in blob and "metin" not in row, "ozet_gizli: no text in the log")
+
+
+def evaluate_broken_section():
+    h = {"ozet": "Oyunda bana kızdığı an", "onem": "orta", "kanit": ["k2"]}
+    for tan, hat, want_imp, want_mem in (("bozuk", [h], 0, 1), ({"ogrendiklerim": [yeni_op(["k2"])]}, "x", 1, 0)):
+        ev_fresh("ev_bolum")
+        seed_negative()
+        got: list = []
+        res = A.evaluate(llm=model({"tanima": tan, "hatiralar": hat}), sinks={"hatira": got.append})
+        check(res["durum"] == "kismi" and len(R.impressions()) == want_imp and len(got) == want_mem,
+              f"bolum_bozuk: the valid section still applies: {res} {got}")
+        check(len(A.evidence()) == 2, "bolum_bozuk: the book is kept for a re-run")
+
+
+def evaluate_d15_isolated():
+    from core.mind import life, life_review
+
+    ev_fresh("ev_d15")
+    life_path = TMP / "ev_d15_life.json"
+    life.reset_for_tests(str(life_path))
+    secret = "GIZLI cumle onbes oyun konusma"
+    with sit():
+        A.note_lucy_line("bak şuna", "watch", now=1.0)
+        A.note_eray_turn(lucy_anlam(tutum=(Tutum("kucumseme", 0.7),)), secret, [], heard_at=2.0)
+    calls: list = []
+    A.evaluate(llm=model(cikti([yeni_op(["k2"])], [{"ozet": "oyunda bozuldu", "onem": "orta", "kanit": ["k2"]}]),
+                         calls=calls), sinks={"hatira": lambda _h: None})
+    check(secret in calls[0][1]["content"], "only the isolated tanima call sees Eray's words")
+    girdi = life_review._girdi()
+    msgs = life_review.build_messages(girdi, life.view("", now=time.time()), girdi["amaclar"])
+    check(secret not in json.dumps(msgs, ensure_ascii=False), "d15_izole: nothing reaches the life_review prompt")
+    life_text = life_path.read_text(encoding="utf-8") if life_path.exists() else ""
+    check(secret not in life_text, "d15_izole: nothing reaches data/life.json")
+    check(secret not in R.STORE.read_text(encoding="utf-8"), "rapport keeps refs + paraphrase, never Eray's words")
+
+
+def model_role():
+    from core import llm_gateway as gw
+    from core import model_policy as mp
+    from core.llm.providers import anthropic_provider as ap
+
+    deep = {"model": OPUS, "thinking": {"type": "adaptive"}, "effort": "high"}
+    check(mp.chain_for(A.AMAC) == mp.chain_for("learn"), f"tanima = a copy of the learn chain: {mp.chain_for('tanima')}")
+    check(mp.anthropic_profile("tanima") == deep != mp.anthropic_profile("chat"),
+          f"O2: own Opus profile, no silent chat fallback: {mp.anthropic_profile('tanima')}")
+    raw = json.loads(mp.CONFIG_PATH.read_text(encoding="utf-8"))
+    check(raw["anthropic_profiles"].get("tanima") == deep and raw["purposes"].get("tanima") == raw["purposes"]["learn"],
+          "agents.json mirrors the tanima purpose and profile")
+    old = mp.CONFIG_PATH
+    try:
+        mp.CONFIG_PATH = TMP / "yok.json"
+        check(mp.anthropic_profile("tanima") == deep and mp.chain_for("tanima") == mp.chain_for("learn"),
+              "code tables carry tanima without agents.json")
+    finally:
+        mp.CONFIG_PATH = old
+    check(ap._DEFAULT_PROFILES.get("tanima") == ap._DEFAULT_PROFILES["learn"], "provider fallback table knows tanima")
+    check(gw.timeout_for("tanima") == 90.0, "PURPOSE_TIMEOUT tanima = 90 s")
+    seen: dict = {}
+
+    def fake_create(**kw):
+        seen.update(kw)
+        return type("Resp", (), {"model": OPUS, "choices": [type("C", (), {"message": type("M", (), {
+            "content": "{}"})()})()]})()
+
+    with patch.object(gw, "create", fake_create):
+        text, name = A._yanit(A._model_cagir([{"role": "user", "content": "x"}]))
+    check(seen.get("purpose") == "tanima" and text == "{}" and name == OPUS, f"default caller uses tanima: {seen}")
+    ev_fresh("ev_llm")
+    seed_negative()
+    try:
+        A.evaluate()
+        raised = False
+    except RuntimeError:
+        raised = True
+    check(raised and len(A.evidence()) == 2, "evaluate without an injected llm raises under tests (no network)")
+
+
+def reset_in_flight():
+    ev_fresh("ev_sifir")
+    old = R.note_impression("eskiden gelen", "saka", "artir", 0.6, "", kanit="x:k0")
+    seed_negative()
+    got: list = []
+
+    def llm(_m):
+        R.reset("eski haline dön")   # Eray reverts while the call is in flight
+        return json.dumps(cikti([yeni_op(["k2"])], [{"ozet": "oyunda bozuldu", "onem": "orta", "kanit": ["k2"]}]))
+    res = A.evaluate(llm=llm, sinks={"hatira": got.append})
+    check(res["durum"] == "iptal" and R.impressions() == [] and not got, f"sifirlama_ucusta: nothing applied: {res}")
+    check(A.evidence() == [] and not A.has_new_evidence(), "sifirlama_ucusta: the reset wiped the book first")
+    check(all(i.durum == "birakildi" for i in R._S["izlenimler"] if i.id == old.id), "the old impression released")
+    ev_fresh("ev_sifir2")
+    seed_negative()
+    g = A.generation()
+    R.reset("eski haline dön")
+    check(A.generation() == g + 1 and A.evidence() == [], "rapport.reset calls acquaintance.clear_all")
+
+
+def restart_no_double_apply():
+    p = ev_fresh("ev_restart")
+    seed_negative()
+    h = {"ozet": "Oyunda bana kızdığı an", "onem": "orta", "kanit": ["k1", "k2"]}
+    out = cikti([yeni_op(["k1", "k2"])], [h])
+
+    def crash(_item):
+        raise OSError("disk")   # the process "dies" after the rapport apply
+    res1 = A.evaluate(llm=model(out), sinks={"hatira": crash})
+    check(res1["durum"] == "kismi" and len(R.impressions()) == 1, f"first run applied rapport only: {res1}")
+    A.flush()
+    check(all(r.get("degerlendiriliyor") == res1["eval_id"] for r in json.loads(p.read_text("utf-8"))["kayitlar"]),
+          "stamps are on disk")
+    A._S.update(items=[], next=1, loaded=False, last_eray=None, inflight=None)   # restart: book from the file
+    R.reset_for_tests(str(R.STORE), keep_file=True)                               # rapport from its file
+    check(A.has_new_evidence(), "a stale stamp is evidence again after a restart")
+    got: list = []
+    res2 = A.evaluate(llm=model(out), sinks={"hatira": got.append})
+    imps = R.impressions()
+    check(res2["durum"] == "tamam" and len(imps) == 1 and len(imps[0].kanit) == 2,
+          f"restart: no double apply: {res2} {[i.kanit for i in imps]}")
+    check(got and got[0]["kayit_ref"] == f"{res1['eval_id']}:k1:hatira", f"memory ref stable across runs: {got}")
+    check(A.evidence() == [], "book cleared after the complete run")
+
+
+def single_flight():
+    ev_fresh("ev_tek")
+    seed_negative()
+    inner: list = []
+
+    def llm(_m):
+        inner.append(A.evaluate(llm=model(cikti())))
+        return json.dumps(cikti())
+    A.evaluate(llm=llm)
+    check(inner and inner[0]["durum"] == "ucusta", f"a second evaluation while one flies makes no call: {inner}")
+    ev_fresh("ev_acik")
+    seed_negative()
+    with sit():
+        open_id = A.note_lucy_line("hâlâ cevap bekliyor", "watch", now=50.0)
+    A.evaluate(llm=model(cikti()))
+    left = A.evidence()
+    check([r["id"] for r in left] == [open_id] and not left[0].get("degerlendiriliyor"),
+          f"an open Lucy line waits for its answer: {left}")
+
+
 def main() -> int:
     tests = (lucy_line_and_decision, eray_turn, request_record, proposal_answer, reacted_after_line, silenced,
              silence_close, neutral_chat_no_evidence, dedupe, privacy, persistence, size_bound, clear_and_fence,
-             hook_after_event, hook_error_swallowed, tone_in_appraise_meta, backup_skips_book, source_audit)
+             hook_after_event, hook_error_swallowed, tone_in_appraise_meta, backup_skips_book, source_audit,
+             prompt_prefix_fixed, rule_kanit_and_lucy_only, rule_a_polarity, rule_b_context, rule_c_silence,
+             rule_d_catalog_and_half, rule_e_duplicates_and_bound, privacy_paraphrase, memory_items,
+             evaluate_new_impression, evaluate_grades, evaluate_no_double, evaluate_empty_broken_error,
+             evaluate_summary_private, evaluate_broken_section, evaluate_d15_isolated, model_role,
+             reset_in_flight, restart_no_double_apply, single_flight)
     for fn in tests:
         fn()
     A.reset_for_tests(str(TMP / "end.json"))
