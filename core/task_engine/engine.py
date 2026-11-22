@@ -37,6 +37,12 @@ no progress); between them the progress judge (`progress_judge`, default `judge_
 role) decides "sürdür" or "vazgeç" when attempts keep failing without verified progress. Every wait (approval, K17,
 pause) runs inside the scheduler's `yield_slot(mid)` so a waiting mission holds no concurrency slot; the K17 wait has
 no timer (it ends when Eray leaves or the mission is cancelled).
+
+Step 5 T10 (quality discipline, `critique.py`): ONE end critic. After the final criteria pass, a mission with side
+effects gets the `mission_critic` review (`mission_critic` kwarg; None = `critique.critic_llm` when the planner is
+the real one, skipped for an injected/offline planner). "düzelt" -> a fix round through the planner (verified steps
+kept); the critic re-runs only when the evidence hash changed, so a no-change round finishes with
+`bilinen_eksikler`. No round cap (ADR-044).
 """
 from __future__ import annotations
 
@@ -51,7 +57,7 @@ from typing import Any, Callable
 
 from core import loop_fuse
 from core.jarvis_log import swallowed as _swallowed
-from core.task_engine import planner, scan, step_runner, tek_karar, verify, voice, workspace, ws_tools
+from core.task_engine import critique, planner, scan, step_runner, tek_karar, verify, voice, workspace, ws_tools
 from core.task_engine.mission import Mission, MissionStore, PhaseError
 from core.task_engine.proc import kill_tree
 from core.tool_registry import REGISTRY
@@ -226,7 +232,8 @@ class Engine:
                  ws_base: str | Path | None = None, run_free: bool | None = None,
                  retry_sec: float = 30.0, wait_tries: int = 20, voice_policy: voice.VoicePolicy | None = None,
                  external_tools: list[dict] | None = None, external: Callable[[str, dict], str] | None = None,
-                 fuse_root: loop_fuse.Fuse | None = None, progress_judge: Callable[[Mission], str] | None = None):
+                 fuse_root: loop_fuse.Fuse | None = None, progress_judge: Callable[[Mission], str] | None = None,
+                 mission_critic: Callable[[Mission], dict] | None = None):
         self.store = store or MissionStore()
         self.planner_llm = planner_llm
         self.worker = worker or step_runner.default_worker
@@ -239,6 +246,10 @@ class Engine:
         # T4b: parent of every mission fuse (None = process-wide ROOT) and the progress judge (None = `judge_llm`).
         self.fuse_root = fuse_root if fuse_root is not None else loop_fuse.ROOT
         self.progress_judge = progress_judge
+        # T10: end critic (Mission -> {"karar", "eksikler", "neden"} | {"atlandi"}). An injected planner means an
+        # offline engine (tests, mission_eval): no default network critic there.
+        self.mission_critic = mission_critic if mission_critic is not None else (
+            critique.critic_llm if planner_llm is None else None)
         self.retry_sec, self.wait_tries = float(retry_sec), int(wait_tries)
         self.voice = voice_policy or voice.VoicePolicy()
         self.external_tools = list(external_tools or [])
@@ -635,14 +646,15 @@ class Engine:
         return self._env_text
 
     # ------------------------------------------------------------------ planlama
-    def _plan(self, ctx: MissionContext, replan_context: str = "", ask: bool = True) -> bool:
+    def _plan(self, ctx: MissionContext, replan_context: str = "", ask: bool = True, critique_gaps: tuple = ()) -> bool:
         m = ctx.mission
         first = not m.steps
         if m.phase != "planlanıyor":
             self._phase(m, "planlanıyor", "yeniden plan" if not first else "plan")
         skills = self.skills_fn(m.goal) if self.skills_fn else ""
         r = planner.make_plan(m.goal, env_text=self._env(), tools_text=self._tools_text(), skills_text=skills,
-                              notes=tuple(m.pending_notes()), replan_context=replan_context, llm=self.planner_llm)
+                              notes=tuple(m.pending_notes()), replan_context=replan_context, llm=self.planner_llm,
+                              critique=critique_gaps)
         if r.plan is None:
             m.failure_reason = f"uygulanabilir bir plan çıkaramadım ({r.error[:160]})"
             self._fail(ctx)
@@ -875,10 +887,56 @@ class Engine:
         m = ctx.mission
         self._phase(m, "doğrulanıyor", "son ölçütler")
         results = verify.run_all(m.success_criteria, m.workspace, self._vctx(ctx))
+        ctx.son_sonuclar = results   # T10: the end critic's evidence hash is taken over these
         for c, ok, d in results:
             m.add_evidence(c, ok, d)
         failed = [f"{getattr(c, 'kind', c)}: {d}" for c, ok, d in results if ok is not True]
         return (bool(results) and not failed), "; ".join(failed)
+
+    def _son_elestiri(self, ctx: MissionContext) -> str:
+        """T10 end critic -> "kabul" (finish), "duzelt" (fix round planned, run again) or "bitti" (planning failed,
+        `_fail` done). Only missions with side effects; re-run only when the evidence hash changed."""
+        m = ctx.mission
+        if self.mission_critic is None or not critique.has_side_effects(m):
+            return critique.KABUL
+        kanit = critique.evidence_hash(getattr(ctx, "son_sonuclar", []), m.workspace)
+        onceki = critique.last_verdict(m)
+        if onceki is not None and onceki.get("kanit") == kanit:
+            # nothing changed since the last verdict: no second call; open gaps become known gaps
+            if onceki.get("karar") == critique.DUZELT:
+                self._bilinen(m, onceki.get("eksikler") or [])
+            return critique.KABUL
+        self._phase(m, "doğrulanıyor", "son eleştiri")
+        try:
+            ham = self.mission_critic(m)
+        except Exception:  # noqa: BLE001 — an injected critic must not undo verified work; fail open to "kabul"
+            _swallowed()
+            ham = {"atlandi": "eleştirmen hata verdi"}
+        if isinstance(ham, dict) and ham.get("atlandi"):
+            m.elestiri.append({"t": time.time(), "tur": critique.TUR, "atlandi": str(ham["atlandi"])[:200],
+                               "kanit": kanit})
+            return critique.KABUL
+        v = critique.normalize(ham)
+        tekrar = (onceki is not None and onceki.get("karar") == critique.DUZELT and v["karar"] == critique.DUZELT
+                  and critique.gaps_fingerprint(onceki.get("eksikler")) == critique.gaps_fingerprint(v["eksikler"]))
+        m.elestiri.append({"t": time.time(), "tur": critique.TUR, "kanit": kanit, **v,
+                           "round": critique.rounds(m) + 1})
+        if v["karar"] == critique.KABUL or tekrar:
+            # accepted (gaps not worth a round) or the fix round did not close the same gaps: honest known gaps
+            self._bilinen(m, v["eksikler"])
+            return critique.KABUL
+        if ctx.cancelled():
+            return critique.KABUL
+        self._notify(m, "progress", "Son kontrolde eksik buldum, düzeltiyorum: " + "; ".join(v["eksikler"])[:200])
+        if not self._plan(ctx, ask=False, critique_gaps=tuple(v["eksikler"])):
+            return "bitti"
+        return critique.DUZELT
+
+    @staticmethod
+    def _bilinen(m: Mission, eksikler: list) -> None:
+        for e in eksikler:
+            if e and e not in m.bilinen_eksikler:
+                m.bilinen_eksikler.append(str(e)[:300])
 
     def _maliyet_kaydi(self, m: Mission) -> Callable[[str, float], None]:
         """Cost sink for `metrics.cost_scope`: the mission's own `maliyet` ledger (visibility, never a cap)."""
@@ -902,6 +960,7 @@ class Engine:
         ctx.ertelenen = ctx.gorsel_bekleyen = 0
         ctx.fuse = loop_fuse.Fuse.restore(m.fuse, parent=self.fuse_root, scope=f"gorev:{m.id}")
         ctx.yanilgi = set()
+        ctx.son_sonuclar = []
         from core import metrics
 
         with self._gorev_kutusu(ctx), metrics.cost_scope(self._maliyet_kaydi(m)):
@@ -925,7 +984,14 @@ class Engine:
                         self._onay_bekle(ctx, bitti=True)
                         break
                     if ok:
+                        son = self._son_elestiri(ctx)
+                        if son == critique.DUZELT:
+                            continue   # fix round: the new steps run, then the final criteria and the critic again
+                        if son == "bitti":
+                            break
                         m.summary = f"{m.method.get('chosen', '')}: {len(m.steps)} adım doğrulandı"
+                        if m.bilinen_eksikler:
+                            m.summary += f"; bilinen eksikler: {len(m.bilinen_eksikler)}"
                         self._phase(m, "tamamlandı", "tüm ölçütler geçti")
                         self._notify(m, "done", voice.done_text(m))
                         break

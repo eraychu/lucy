@@ -120,7 +120,7 @@ def validate(plan: dict | None) -> list[str]:
 
 
 def build_messages(goal: str, *, env_text: str, tools_text: str, skills_text: str = "", notes: tuple = (),
-                   replan_context: str = "") -> list[dict]:
+                   replan_context: str = "", critique: tuple = ()) -> list[dict]:
     parts = [f"GÖREV: {goal}", "", "ORTAM (gerçek):", env_text, "", "KULLANILABİLİR ARAÇLAR:", tools_text or "-", "",
              "DOĞRULAYICILAR:", verify.describe()]
     if skills_text:
@@ -130,6 +130,10 @@ def build_messages(goal: str, *, env_text: str, tools_text: str, skills_text: st
     if replan_context:
         parts += ["", "YENİDEN PLAN — önceki deneme neden başarısız oldu (aynı yolu tekrarlama, başka yöntem dene):",
                   replan_context]
+    if critique:   # T10: the end critic's gaps; the verified work stays, only the gaps are closed
+        parts += ["", "SON ELEŞTİRİ — iş doğrulandı ama eleştirmen şu eksikleri buldu. Doğrulanmış adımlar korunur; "
+                  "yalnız bu eksikleri kapatan adımları (her biri doğrulayıcılı) planla, gerekirse başarı ölçütlerini "
+                  "eksikleri de kanıtlayacak biçimde genişlet:", *[f"- {g}" for g in critique]]
     return [{"role": "system", "content": SYSTEM}, {"role": "user", "content": "\n".join(parts)}]
 
 
@@ -142,11 +146,12 @@ def _default_llm(messages: list[dict]) -> str:
 
 
 def make_plan(goal: str, *, env_text: str, tools_text: str, skills_text: str = "", notes: tuple = (),
-              replan_context: str = "", llm: Callable[[list[dict]], str] | None = None) -> PlanResult:
+              replan_context: str = "", llm: Callable[[list[dict]], str] | None = None,
+              critique: tuple = ()) -> PlanResult:
     """Plan üret; geçersizse hataları gösterip bir kez onarım iste."""
     llm = llm or _default_llm
     messages = build_messages(goal, env_text=env_text, tools_text=tools_text, skills_text=skills_text, notes=notes,
-                              replan_context=replan_context)
+                              replan_context=replan_context, critique=tuple(critique or ()))
     raw = llm(messages)
     plan = _extract_json(raw)
     errs = validate(plan)

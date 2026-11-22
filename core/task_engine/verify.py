@@ -21,6 +21,7 @@ from core.task_engine import proc
 from core.task_engine.workspace import WorkspaceError, resolve_in
 
 _SKIP_DIRS = {".lucy", "__pycache__", ".venv", "venv", "node_modules", ".git"}
+SKIP_DIRS = frozenset(_SKIP_DIRS)   # public view (T10 end critic hashes the same files)
 
 
 @dataclass

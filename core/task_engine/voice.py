@@ -44,7 +44,11 @@ def plan_text(m) -> str:
 def done_text(m) -> str:
     ok = [e for e in m.evidence if e.get("ok")][-3:]
     proof = "; ".join(f"{e['check']}: {e['detail'][:60]}" for e in ok)
-    return f"Görev bitti ve doğrulandı ({m.method.get('chosen', '')}). Kanıt: {proof}. Klasör: {m.workspace}"
+    text = f"Görev bitti ve doğrulandı ({m.method.get('chosen', '')}). Kanıt: {proof}. Klasör: {m.workspace}"
+    gaps = list(getattr(m, "bilinen_eksikler", None) or [])
+    if gaps:   # T10: the end critic's open gaps are told honestly, never hidden behind "done"
+        text += ". Bilinen eksikler: " + "; ".join(str(g)[:120] for g in gaps[:5])
+    return text
 
 
 def failed_text(m) -> str:
