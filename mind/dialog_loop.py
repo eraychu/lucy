@@ -77,6 +77,30 @@ def _start_process_ring():
         _swallowed()
 
 
+def _start_task_engine(jarvis):
+    """Step 5 T9: the task engine joins Lucy (one engine, restart recovery without a model call). G-SEC: no-op while
+    `task_engine.enabled` is off (env-only)."""
+    try:
+        from core.task_engine import hooks
+        hooks.ensure(jarvis)
+    except Exception:  # noqa: BLE001 - the engine missing must not stop Lucy's start; background work stays legacy
+        _swallowed()
+
+
+def _after_greeting():
+    """Step 5 T9 (Eray 2.15 Q2): after Lucy's opening line, ONE background judgement of the jobs a restart cut."""
+    try:
+        from core.task_engine import hooks
+        hooks.after_greeting()
+    except Exception:  # noqa: BLE001 - no judgement only means the cut jobs stay yarıda_kaldı (Lucy can ask)
+        _swallowed()
+
+
+# Step 5 T9 (D12): while a turn runs, the mic wait wakes this often so a phone/web command is not left until the
+# turn ends. Engineering poll (ADR-044), the same as the idle loop's POLL_SEC.
+_ARA_YOKLAMA_SN = 1.5
+
+
 def _stop_process_ring():
     try:
         from perception import process_ring as _pr
@@ -129,6 +153,7 @@ def run_text_mode(jarvis):
 
     listener = JarvisListener(model_size="small")
     listener.calibrate()
+    _start_task_engine(jarvis)   # T9 (G-SEC: no-op while task_engine.enabled is off)
     mic_active = [True]
     next_msg = [None]   # araya giren yeni istek: bir sonraki tur (sesli moddaki pending_text)
     carried = {}        # araya giren sözün anlaşılmış kutusu yeni tura taşınır
@@ -289,6 +314,7 @@ def run_text_mode(jarvis):
         return result_box["answer"]
 
     print("ERAY > ", end="", flush=True)
+    _after_greeting()   # T9 Q2: text mode has no spoken greeting; the prompt is its opening
 
     try:
         while True:
@@ -497,6 +523,7 @@ def run_voice_mode(jarvis):
     # (Konuşma sürüyorsa intro + yarım cümleye dönüş orada eklenir; çift/kesik konuşma olmaz.)
     bind_worker_speaker(None)
     _start_process_ring()
+    _start_task_engine(jarvis)   # T9 (G-SEC: no-op while task_engine.enabled is off)
     try:
         from core.screen_watcher import start_screen_watcher
         from core import inner_monologue as _inner
@@ -915,23 +942,35 @@ def run_voice_mode(jarvis):
             except queue.Empty:
                 pass  # beklenen durum: onay bekleyen araç yok (swallowed.log'u şişirmesin)
 
-            interruption = listener.listen_once(
-                silence_duration=0.85,
-                is_speaking_fn=speaker.is_speaking,
-                on_speech_start=_stop_speaking_on_user_voice,
-                barge_in_multiplier=barge_mult,
-                **_hint_kw,
-                abort_event=task_done,
-                wake_event=approval_pending,
-                smart_endpoint=False,
-                drain_keep=drain_keep,
-            )
+            # T9 (D12): a phone/web command during the turn is an interruption like a spoken one (same understanding
+            # path), not a message queued behind the turn. The mic wait wakes every _ARA_YOKLAMA_SN to look.
+            remote_i = pop_remote_command()
+            if remote_i:
+                interruption = remote_i
+                listener.last_hearing_hint = None   # typed words carry no hearing hint (no stale one from the mic)
+            else:
+                interruption = listener.listen_once(
+                    timeout=_ARA_YOKLAMA_SN,
+                    silence_duration=0.85,
+                    is_speaking_fn=speaker.is_speaking,
+                    on_speech_start=_stop_speaking_on_user_voice,
+                    barge_in_multiplier=barge_mult,
+                    **_hint_kw,
+                    abort_event=task_done,
+                    wake_event=approval_pending,
+                    smart_endpoint=False,
+                    drain_keep=drain_keep,
+                )
+                if interruption is None and not task_done.is_set() and not approval_pending.is_set():
+                    # The bounded poll ended with nothing heard: the old unbounded wait would still be listening, so
+                    # nothing resumes here (a halted answer after "bekle" must not restart every poll).
+                    continue
 
             if not interruption or not _is_valid_speech(interruption):
                 _resume_from_barge()
                 continue
 
-            print(f"\nERAY (ARA) > {interruption}")
+            print(f"\nERAY ({'TELEFON' if remote_i else 'ARA'}) > {interruption}")   # the phone UI shows it already
             # ADR-043 A3a: araya giren sözün kararı ANLAMDAN (eskiden PAUSE/RESUME/STOP/BARE_STOP/is_ack/is_for_jarvis/
             # is_command kelime kapıları). İş arkada sürer; anlamayı beklemek güvenlidir. Davranış değişiklikleri
             # (sessizlik vb.) _start_understanding içinde uygulanır. Tur 7: süren iş defterdedir; vazgeç kimlikle (süren
@@ -1076,6 +1115,7 @@ def run_voice_mode(jarvis):
         except Exception:
             _swallowed()
     speak_live_event(speaker, "Program yeni açıldı, hazırsın ve Eray ile sohbete başlıyorsun.", "Buradayım, dinliyorum.", cache_key="ready")
+    _after_greeting()   # T9 Q2: cut jobs are judged in the background after the greeting
 
     try:
         while True:

@@ -606,20 +606,6 @@ EXTRA_AUTONOMOUS_DEFS = [
     {
         "type": "function",
         "function": {
-            "name": "run_multistep_plan",
-            "description": "Birden fazla uygulamayı veya adımı içeren karmaşık bir hedefi (örn: dosyayı bul, veriyi çıkar, kaydet) alt adımlara böler, her adımda hata olursa otonom B planını devreye sokarak yürütür.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "goal": {"type": "string", "description": "Tamamlanacak çok adımlı karmaşık hedef."}
-                },
-                "required": ["goal"]
-            }
-        }
-    },
-    {
-        "type": "function",
-        "function": {
             "name": "set_behavior_mode",
             "description": "Kullanıcının davranış sınırlarını uygular: ekran yorumları, otonom hareket, proaktif sohbet, sessiz mod ve poz. Kullanıcı 'yorum yapma', 'yürüme', 'yan yat' gibi bir kural söylediğinde çağır.",
             "parameters": {

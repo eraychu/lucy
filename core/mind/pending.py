@@ -3,7 +3,8 @@
 Onay soruları, netleştirme soruları, Lucy'nin kendi önerileri ve ileride Görev Motoru'nun soruları burada tutulur.
 Türler (`KINDS`): `onay` (mind/approval), `netlestirme` (core/mind/commitments), `oneri` (core/mind/will: Lucy kendi
 isteğini önerdi; Eray'ın cevabı Anlama `oneri_cevabi`yla, kanıtla okunur; öneri bir izin sorusu DEĞİLDİR — kabul hiçbir
-işi başlatmaz). Anlama her sözü bu kayıtla
+işi başlatmaz). Görev motorunun soruları (Step 5 T9/MM3) yeni tür açmaz: netleştirme (`hooks` asker) ve onay
+(`approval_broker`) `details.mission_id`/`is_id` taşır; Anlama işi kimliğiyle görür. Anlama her sözü bu kayıtla
 eşleştirir: "evet" neye evet, "ne için lazım?" hangi soruya soru — böylece belli olur. Kapanmış ya da süresi dolmuş
 bir soru sonradan bir sözle yeniden açılmaz.
 """
@@ -33,8 +34,10 @@ class PendingQuestion:
     outcome: str = ""
 
     def brief(self) -> dict:
+        # T9: `is_id` — a mission's question names its job (understanding sees which job it is about)
         return {"soru_id": self.id, "tur": self.kind, "ne_icin": self.about,
-                **{k: v for k, v in self.details.items() if k in ("neden", "geri_alinabilir", "istek", "lucy_sozu")}}
+                **{k: v for k, v in self.details.items()
+                   if k in ("neden", "geri_alinabilir", "istek", "lucy_sozu", "is_id")}}
 
 
 def _expire(now: float) -> None:

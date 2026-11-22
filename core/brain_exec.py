@@ -722,19 +722,6 @@ class ToolExecutorMixin:
             except Exception:
                 _swallowed()
 
-        if name == "run_multistep_plan":
-            from core.task_planner import run_multistep_plan
-            goal_txt = str(arguments.get("goal") or question).strip()
-            turn_tid = getattr(self, "_agent_task_id", "")
-
-            def _step(step_p):
-                # Adım bu iş parçacığında koşar ve kendi `bg` kimliğini açar; turun kimliği geri gelmezse aynı turun
-                # sonraki araçları, denetim kararı ve geri alma turun işinin dışında kalıyordu (tur 9 R9-1).
-                try:
-                    return self.run_background_task(step_p)
-                finally:
-                    self._agent_task_id = turn_tid
-            return run_multistep_plan(goal_txt, executor_fn=_step)
         if name == "schedule_job":
             rep_min = float(arguments.get("repeat_minutes", 0) or 0)
             run_at_raw = str(arguments.get("run_at") or "").strip()
@@ -805,6 +792,10 @@ class ToolExecutorMixin:
         if name == "start_background_task":
             tp = str(arguments.get("task_prompt") or question).strip()
             tt = str(arguments.get("title") or "").strip()
+            from core import task_engine
+            if task_engine.enabled():   # T9, G-SEC: only with `task_engine.enabled` (env-only) the engine takes it
+                from core.task_engine import hooks
+                return hooks.start(tp, None, title=tt, jarvis=self)
             rec = self.tasks.submit(tp, title=tt, provenance=_provenance.handoff())   # yetki + iz devri (R13-1)
             return (
                 f"Arka plan görevi başlatıldı -> ID: {rec.id} | Başlık: {rec.title}\n"
@@ -813,14 +804,16 @@ class ToolExecutorMixin:
             )
         if name == "list_background_tasks":
             items = self.tasks.list_tasks()
-            if not items:
+            from core.task_engine import hooks
+            lines = [f"- {t.id} [{t.status}] {t.title} :: {t.progress}" for t in items[-10:]] + hooks.list_lines()
+            if not lines:
                 return "Şu an arka planda kayıtlı görev yok."
-            return "\n".join(
-                f"- {t.id} [{t.status}] {t.title} :: {t.progress}"
-                for t in items[-10:]
-            )
+            return "\n".join(lines)
         if name == "cancel_background_task":
             tid = str(arguments.get("task_id", "")).strip()
+            from core.task_engine import hooks
+            if hooks.owns(tid):   # T9: an engine mission (M…) or its ledger job → the single control path
+                return hooks.kontrol(tid, "vazgec")
             ok = self.tasks.cancel(tid)
             return f"Görev {tid} iptal edildi." if ok else f"Görev {tid} bulunamadı veya zaten bitmiş."
 

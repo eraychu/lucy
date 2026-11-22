@@ -793,66 +793,6 @@ def r8_n5_exit_during_task():
 
 # ---------------------------------------------------------------- tur 9 (N5 kalanı, R9-1..R9-4)
 
-def r9_1_multistep_keeps_turn_id():
-    """R9-1: çok adımlı plan adımlarını (`run_background_task`, her adım kendi `bg` kimliği) turun iş parçacığında koşar;
-    adım bitince turun kimliği geri gelir: aynı turun sonraki araçları, denetim kararı ve geri alma turun işine sayılır
-    (yazma hatası + red → iş "yapıldı" değil)."""
-    from core import agent_events as E
-    from core import brain as B
-    from core.agents.critic import Verdict
-    from unittest.mock import MagicMock
-
-    real_emit = E.emit
-    M = _lane_mod()
-    C, _P = _fresh()
-    j = M._fake_jarvis(lambda *a, **k: "", [])
-    turn_n = [0]
-
-    def create(**kw):
-        if "[ARKA PLAN MODU]" in str((kw.get("messages") or [{}])[0].get("content", "")):
-            return SimpleNamespace(choices=[SimpleNamespace(message=M._Msg("Adım tamam: klasör listelendi."))])
-        turn_n[0] += 1
-        msg = {1: _ToolMsg([_TC(1, "run_multistep_plan", '{"goal": "raporu hazırla"}')]),
-               2: _ToolMsg([_TC(2, "write_file", '{"path": "C:/x/rapor.txt", "content": "a"}')])}.get(
-            turn_n[0], M._Msg("Raporu hazırladım ve kaydettim."))
-        return SimpleNamespace(choices=[SimpleNamespace(message=msg)])
-
-    j.client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
-    j._needs_approval = lambda name, args: False
-    j._repeat_guard = lambda name, args: ""
-    ids = []
-
-    def tool(name, args, question="", on_approval=None):
-        ids.append((name, j._agent_task_id))
-        if name == "run_multistep_plan":   # gerçek brain_exec yolu (adım yürütücüsü turun iş parçacığında)
-            return B.Jarvis._execute_tool_inner(j, name, args, question=question)
-        return "HATA: C:/x/rapor.txt yazılamadı (erişim reddedildi)"
-
-    j._execute_tool = tool
-    critic = MagicMock(return_value=Verdict(accepted=False, score=15, reasons=["dosya yazılamadı"]))
-    a = M.A(hedefler=[M.H("dosya", "yaz", "rapor.txt")])
-
-    def run():
-        with patch("core.agent_events.emit", real_emit), patch("core.agents.critic.evaluate", critic), \
-                patch.object(B, "save_skill"), patch("core.agents.observer.summary", return_value={}), \
-                patch("core.agents.observer.second_opinion", return_value=None), \
-                patch("core.task_planner.decompose_goal", return_value=[{"action": "klasörü listele", "fallback": "x"}]), \
-                patch("core.task_planner._init_planner_db"), patch("core.task_planner._db"), \
-                patch("core.agents.recovery.should_retry", return_value=False), \
-                patch("memory.agent_journal.touched", return_value=False):
-            return j.ask("raporu hazırla ve rapor.txt'ye kaydet", anlam_box=M.box(a))
-
-    M._patched(run)
-    tid = ids[0][1] if ids else ""
-    check(len(ids) == 2 and tid and ids[1] == ("write_file", tid), f"plan adımından sonra turun kimliği geri gelir: {ids}")
-    fin = [(e["name"], e["task_id"]) for e in E.recent(30, kind="tool_finished")
-           if e.get("name") in ("run_multistep_plan", "write_file")][-2:]
-    ver = [e["task_id"] for e in E.recent(30, kind="critic_verdict")][-1:]
-    check(fin == [("run_multistep_plan", tid), ("write_file", tid)] and ver == [tid],
-          f"araç olayları ve denetim kararı turun kimliğinde: {fin} {ver}")
-    check([x["status"] for x in C._ITEMS] == ["başarısız"], f"hatalı + reddedilen çok adımlı tur yapıldı değil: {_ledger(C)}")
-
-
 def _text_mode_run(scenario, tool_sec=3.0):
     """Gerçek `run_text_mode` (mikrofon AÇIK: varsayılan). Sahte dinleyici gerçek `listen_once` anlamını korur
     (`timeout=None` → yalnız söz / abort_event / wake_event ile döner); sahte `input()` konsol okuyucusunu besler.
@@ -1970,7 +1910,6 @@ def main():
     r8_n3_parallel_batch_keeps_results()
     r8_n4_idle_drop_targets_just_stopped()
     r8_n5_exit_during_task()
-    r9_1_multistep_keeps_turn_id()
     r9_3_spoken_cik_goes_through_understanding()
     r9_4_stop_during_verification()
     r9_n5_text_exit_during_task_with_mic()

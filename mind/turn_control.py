@@ -57,12 +57,23 @@ def _apply_will(anlam, text, heard_at=None):
         _swallowed()
 
 
+def _answer_missions(anlam):
+    """Step 5 T9: Eray's understood answer to a background mission's open question (pending, `details.mission_id`)
+    goes to that mission (`hooks.take_answers`; meaning only, ADR-043). Returns the answered mission ids."""
+    try:
+        from core.task_engine import hooks
+        return hooks.take_answers(anlam)
+    except (ImportError, AttributeError, KeyError, TypeError, ValueError):
+        _swallowed()
+        return []
+
+
 def _start_understanding(text, hints=None, running=None):
     """Sözü arka planda anla; davranış değişikliklerini gelir gelmez uygula. Kutu: {"ev": Event, "anlam": Anlam|None}.
     `hints`: anlamaya giden ek sinyaller (ör. {"duyma": "düşük güven"}; A3c; araya giren sözde `lucy_su_an`).
     `running`: söz araya girdiyse süren işin defter kimliği ("" → yalnız konuşuyordu; None → boşta;
     `core/turn/interruption.apply_changes`). `applied`: gerçekten uygulananlar."""
-    box = {"ev": threading.Event(), "anlam": None, "applied": []}
+    box = {"ev": threading.Event(), "anlam": None, "applied": [], "gorev_cevabi": []}
     heard_at = time.time()   # söz damgası: bu söze verilen cevabın etiketi bundan sonra yazılır (irade)
 
     def _run():
@@ -72,6 +83,7 @@ def _start_understanding(text, hints=None, running=None):
             box["anlam"] = anlam
             if anlam is not None:
                 box["applied"] = _apply_changes(anlam, text, running=running)
+                box["gorev_cevabi"] = _answer_missions(anlam)
                 _apply_feelings(anlam, text)
                 _apply_will(anlam, text, heard_at)
         except Exception:  # noqa: BLE001 — anlama yoksa karar "cevap ver" (beyin anlar); kelime yedeği yok

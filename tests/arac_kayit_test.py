@@ -293,13 +293,14 @@ def test_exactly_once() -> None:
     check("onay → 'hayır': tek karar, çalışmaz", spy2 == ["fake_sil"] and not ran2, str((spy2, ran2)))
 
     # R2 executors are adapters to the single legacy body: same name/args/question reach `_dispatch_legacy`
+    # (42 since step 5 T9 dropped the legacy run_multistep_plan)
     # (tools added after R2 with their own executor, e.g. inspect_own_code_changes, are not legacy adapters)
     ex = _ex()
     r2 = [a for a in beyin if getattr(a.yurut, "__qualname__", "").startswith("_eski.")]
     for a in r2:
         ex._dispatch_tool(a.ad, {"k": 1}, "soru")
     check("R2 beyin yürütücüleri eski gövdeye birebir gider",
-          len(r2) >= 43 and ex.legacy == [(a.ad, {"k": 1}, "soru") for a in r2], str(len(r2)))
+          len(r2) >= 42 and ex.legacy == [(a.ad, {"k": 1}, "soru") for a in r2], str(len(r2)))
 
     # engine path: `_tek_karar_yurut` → ctx.gate exactly once; registry executor after the gate; external adds none
     from core.task_engine import step_runner

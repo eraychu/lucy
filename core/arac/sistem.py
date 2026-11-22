@@ -131,7 +131,7 @@ ARACLAR = (
         yurut=_eski('set_behavior_mode'),
         etki='yerel_yazma',
         olgular=Olgular(hedef="lucy_kendi"),
-        kanallar=_BEYIN_TAM, grup='otonom', sira=100,
+        kanallar=_BEYIN_TAM, grup='otonom', sira=90,   # T9: slot of the dropped run_multistep_plan
     ),
     # CL2 (2026-11-22): new tool, appended after the legacy BUILTIN slots (sira > 300) so the golden prefix stays
     # byte-identical. Replaces the per-turn keyword-gated self-awareness block (ADR-043).

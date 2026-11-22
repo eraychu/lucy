@@ -260,6 +260,23 @@ def scene(data: dict, his: str, siddet: float, ozet: str = "", now: float | None
     return record(data, "sahne", cause, effect, w, t)
 
 
+# ------------------------------------------------------------------ iş sonucu (Step 5 T9)
+_IS_ETKI = {"done": "keyif", "failed": "burukluk"}
+
+
+def work(data: dict, sonuc: str, baslik: str, siddet: float, now: float | None = None) -> dict:
+    """Eray'ın görevi bitti (`affect.appraise(AffectEvent("work"))`; kaynağı görev motorunun kanıtlı aşaması) → neden
+    kaydı. Sayısal etki `soul.affect._work`'te (persona sahne satırları). `baslik`: yalnız işin adı (sonuç metni ya da
+    araç çıktısı buraya girmez — dış içerik duygu nedenine taşınmaz). Kırgınlık defterine yazılmaz."""
+    t = _now(now)
+    raw = " ".join(str(baslik or "").split())
+    quote = raw[:60] + ("…" if len(raw) > 60 else "")
+    cause = ("bitirdiğin iş" if sonuc == "done" else "yapamadığın iş") + (f": «{quote}»" if quote else "")
+    s = max(0.0, min(1.0, float(siddet)))
+    # mühendislik (kayıt ağırlığı): neden listesindeki önem sırası; duygu ekseni değildir, davranış sayısı taşımaz.
+    return record(data, "work", cause, _IS_ETKI.get(sonuc, "burukluk"), 0.2 + 0.4 * s, t)
+
+
 # ------------------------------------------------------------------ dokunma (doğrulanmış, ADR-033)
 def touch(data: dict, kind: str, region: str, intensity: float, now: float | None = None) -> dict:
     """Neden kaydı + gerekiyorsa kırgınlık. Döndürür: ek eksen değişimleri (mood uygular)."""

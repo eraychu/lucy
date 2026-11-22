@@ -21,6 +21,11 @@ Adım 4 Görev 10 (S4.3): Lucy'nin KENDİ işi (özerk görev, `core/mind/autono
 `kaynak="lucy"`, görev motoru kimliği `gorev_id`). Kullanıcı turu onu durdurmaz, `running_id()` (kullanıcı turunun işi)
 onu saymaz; sonucu görev motorunun kanıtlı aşamasından yazılır (`finish_own`). Eray "bırak onu" derse Anlama bu kimliği
 seçer: `cancel` kalemi kapatır ve görevi durdurur (`autonomy.on_ledger_closed`; ADR-049 — kimliksiz vazgeç kapatmaz).
+Step 5 T9 (F4): Eray'ın görev motoruna verdiği iş (`start_background_task` → `core/task_engine/hooks.start`) de
+kimlikli kalemdir (`begin_mission`, `kind="gorev"`, `gorev_id` = görev kimliği). Arka planda kendi iş parçacığında sürer:
+yeni kullanıcı turu onu durdurmaz, `running_id()` onu saymaz (araya giren "dur" ön plandaki turu durdurur). Durumu görev
+kaydından okunur (`open_jobs` canlı ilerleme satırı); sonucu görevin kanıtlı aşamasından yazılır (`set_mission_status`).
+Eray kimlikle vazgeçerse `cancel` kalemi kapatır ve görevi durdurur (`hooks.on_ledger_closed`).
 Açık işler bilinç bloğunda görünür (en çok 3). Kod cümle yazmaz (ADR-010): yalnız durum bildirir.
 Kalıcılık: `data/commitments.json` (son 1 saat; git dışı).
 """
@@ -191,10 +196,27 @@ def open_jobs(now: float | None = None) -> list[dict]:
     t = _now() if now is None else now
     with _LOCK:
         _load()
-        return [{"is_id": str(x["id"]), "is": str(x.get("goal") or "")[:120],
-                 "durum": ("şu an çalışıyor" + (" (Lucy'nin kendi işi)" if x.get("kaynak") == "lucy" else ""))
-                 if x["status"] == RUNNING else x["status"],
-                 "ne_zaman": _ago(t - float(x.get("updated") or 0))} for x in _open_items(t)]
+        out = [{"is_id": str(x["id"]), "is": str(x.get("goal") or "")[:120],
+                "durum": ("şu an çalışıyor" + (" (Lucy'nin kendi işi)" if x.get("kaynak") == "lucy" else ""))
+                if x["status"] == RUNNING else x["status"],
+                "ne_zaman": _ago(t - float(x.get("updated") or 0)),
+                **({"_gorev": str(x.get("gorev_id") or "")} if x.get("kind") == "gorev" else {})}
+               for x in _open_items(t)]
+    for j in out:   # T9: a mission's status is read from the registry at read time (outside the ledger lock)
+        gid = j.pop("_gorev", None)
+        if gid is not None and j["durum"].startswith("şu an çalışıyor"):
+            j["durum"] = "arka planda sürüyor" + (f": {_mission_line(gid)}" if gid else "")
+    return out
+
+
+def _mission_line(gorev_id: str) -> str:
+    """The engine's one-line progress of an Eray mission (single source: `Mission.progress_line`), or ""."""
+    try:
+        from core.task_engine import hooks
+
+        return str(hooks.progress(gorev_id) or "")[:120]
+    except (ImportError, AttributeError, KeyError, TypeError, ValueError, OSError):
+        return ""
 
 
 def running_id(task_id: str | None = None) -> str:
@@ -207,8 +229,8 @@ def running_id(task_id: str | None = None) -> str:
         if task_id is not None:
             return next((str(x["id"]) for x in _ITEMS if task_id and x.get("task_id") == task_id
                          and x["status"] == RUNNING), "")
-        return next((str(x["id"]) for x in reversed(_ITEMS) if x["status"] == RUNNING and x.get("kaynak") != "lucy"),
-                    "")
+        return next((str(x["id"]) for x in reversed(_ITEMS) if x["status"] == RUNNING and x.get("kaynak") != "lucy"
+                     and x.get("kind") != "gorev"), "")   # T9 F4: a background mission is not the turn's job
 
 
 def _running(is_id: str) -> dict | None:
@@ -290,8 +312,10 @@ def begin(goal: str, *, task_id: str, job_id: str = "", now: float | None = None
     with _LOCK:
         _load()
         for x in _ITEMS:
-            # Lucy'nin kendi işi (Görev 10) görev motorunda kendi iş parçacığında sürer: Eray'ın yeni turu onu durdurmaz.
-            if x["status"] == RUNNING and x.get("task_id") != task_id and x.get("kaynak") != "lucy":
+            # Lucy'nin kendi işi (Görev 10) ve Eray'ın arka plan görevi (T9 F4, `kind="gorev"`) görev motorunda kendi iş
+            # parçacığında sürer: Eray'ın yeni turu onları durdurmaz.
+            if x["status"] == RUNNING and x.get("task_id") != task_id and x.get("kaynak") != "lucy" \
+                    and x.get("kind") != "gorev":
                 x.update(status=STOPPED, updated=t, neden="yeni bir isteğe geçildi")   # CT1 B5: doğrulanmış neden
         if job_id:
             item = _job(job_id, t)
@@ -346,8 +370,88 @@ def own_job(gorev_id: str) -> dict | None:
         return dict(item) if item is not None else None
 
 
+# ---------------------------------------------------------------- T9: Eray's engine missions (`kind="gorev"`)
+def begin_mission(goal: str, *, now: float | None = None) -> str:
+    """Eray's background mission was accepted: a ledger item ("çalışıyor", `kind="gorev"`; `gorev_id` attached by
+    `attach_mission` once the engine created it). It stops no other job (F4). Returns the is_id."""
+    t = _now() if now is None else now
+    with _LOCK:
+        _load()
+        item = {"id": _new_id(), "goal": str(goal or "")[:160], "created": t, "status": RUNNING, "updated": t,
+                "kind": "gorev", "gorev_id": ""}
+        _ITEMS.append(item)
+        _trim()
+        _save()
+        return str(item["id"])
+
+
+def attach_mission(is_id: str, gorev_id: str) -> bool:
+    with _LOCK:
+        _load()
+        item = next((x for x in _ITEMS if str(x.get("id")) == str(is_id or "") and x.get("kind") == "gorev"), None)
+        if item is None:
+            return False
+        item["gorev_id"] = str(gorev_id or "")
+        _save()
+        return True
+
+
+def mission_item(key: str) -> dict | None:
+    """A mission's ledger item (copy) by its is_id or its engine mission id (newest), or None."""
+    key = str(key or "")
+    with _LOCK:
+        _load()
+        item = next((x for x in reversed(_ITEMS) if key and x.get("kind") == "gorev"
+                     and (str(x.get("id")) == key or str(x.get("gorev_id") or "") == key)), None)
+        return dict(item) if item is not None else None
+
+
+def mission_items() -> list[dict]:
+    with _LOCK:
+        _load()
+        return [dict(x) for x in _ITEMS if x.get("kind") == "gorev"]
+
+
+def job_item(is_id: str) -> dict | None:
+    """Any ledger item (copy) by its is_id, or None (T9 `hooks.kontrol` resolves the job's kind and engine id)."""
+    with _LOCK:
+        _load()
+        item = next((x for x in _ITEMS if is_id and str(x.get("id")) == str(is_id)), None)
+        return dict(item) if item is not None else None
+
+
+def set_mission_status(is_id: str, status: str, last: str = "", neden: str = "",
+                       now: float | None = None) -> dict | None:
+    """A mission's ledger status from the engine's verified phase (`hooks`; never the worker's sentence). RUNNING
+    again after a resume; "durduruldu" with `neden` when a restart cut it."""
+    t = _now() if now is None else now
+    with _LOCK:
+        _load()
+        item = next((x for x in _ITEMS if str(x.get("id")) == str(is_id or "") and x.get("kind") == "gorev"), None)
+        if item is None:
+            return None
+        item.update(status=str(status), updated=t)
+        if last:
+            item["last"] = " ".join(str(last).split())[:160]
+        if neden:
+            item["neden"] = str(neden)[:160]
+        else:
+            item.pop("neden", None)
+        _save()
+        return dict(item)
+
+
 def _kendi_isi_kapandi(item: dict | None) -> None:
-    """Kapanan kalem Lucy'nin kendi işiyse görevi de durur (`autonomy.on_ledger_closed`; kilit DIŞINDA çağrılır)."""
+    """Kapanan kalem Lucy'nin kendi işiyse görevi de durur (`autonomy.on_ledger_closed`; kilit DIŞINDA çağrılır).
+    T9: Eray'ın görev motoru işi (`kind="gorev"`) ise görev de durur (`hooks.on_ledger_closed`)."""
+    if item and item.get("kind") == "gorev":
+        try:
+            from core.task_engine import hooks
+
+            hooks.on_ledger_closed(dict(item))
+        except (ImportError, AttributeError, KeyError, TypeError, ValueError, OSError, RuntimeError):
+            pass   # ledger closed; the mission keeps its own record (the engine stays the authority)
+        return
     if not item or item.get("kaynak") != "lucy":
         return
     try:
@@ -583,6 +687,8 @@ def _goal_text(x: dict) -> str:
 
 def _state_text(x: dict) -> str:
     if x["status"] == RUNNING:
+        if x.get("kind") == "gorev":
+            return "arka planda görev olarak sürüyor"
         return "kendi işin olarak şu an sürüyor" if x.get("kaynak") == "lucy" else "şu an çalışıyor"
     if x["status"] == STOPPED and x.get("neden"):
         return f"durduruldu — neden: {x['neden']}"

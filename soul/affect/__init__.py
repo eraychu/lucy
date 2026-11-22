@@ -9,7 +9,8 @@ katmanıdır:
 
 Yazma kapıları (hepsi mood çekirdeğine iner): `appraise(AffectEvent)`, `mood.on_user_message`,
 `mood.apply_touch`, `mood.apply_absence`, `mood.apply_ignored`, `mood.apply_rival` (C3 kıskançlık), `mood.note_refusal`
-(C3 öfkeyle ret), `mood.note_ukde` (C3 ukde → burukluk), `mood.apply_scene` (C4 izlenen sahnenin hissi). Her değişim `AFFECT_CHANGED` (v1) olarak yayınlanır; avatar,
+(C3 öfkeyle ret), `mood.note_ukde` (C3 ukde → burukluk), `mood.apply_scene` (C4 izlenen sahnenin hissi), `work` (Step 5
+T9: Eray'ın görevi kanıtla bitti ya da dürüstçe başarısız oldu). Her değişim `AFFECT_CHANGED` (v1) olarak yayınlanır; avatar,
 ses tonu, inisiyatif ve ileride Body Director ("tepki projesi") ile Agenda bunu dinler.
 Bayrak: `affect.v2` (kapalıyken prompt eski `mood.prompt_line` yolunu kullanır).
 """
@@ -22,7 +23,7 @@ CONTRACT_VERSION = 1
 
 @dataclass(frozen=True)
 class AffectEvent:
-    kind: str                 # touch | utterance | absence | ignored | rival | ukde | sahne
+    kind: str                 # touch | utterance | absence | ignored | rival | ukde | sahne | work
     sub: str = ""             # touch: headpat/poke/shake ; utterance: (boş) ; ignored: kaynak (seslenme) ;
     #                           rival: kaynak (baskasini_tercih; boş = eski "ekranda rakip" metni)
     region: str = ""
@@ -71,7 +72,51 @@ def appraise(event: AffectEvent) -> dict:
         # C4 (ADR-051): izlerken bir sahneye duyulan gerçek his (core/watch_react `[his: …]`). sub = his adı,
         # intensity = şiddet, text = yalnız medya başlığı (sahne betimi değil). Kırgınlık açmaz.
         return mood.apply_scene(event.sub, event.intensity, event.text)
+    if event.kind == "work":
+        # Step 5 T9: Eray'ın görevi bitti (görev motorunun KANITLI aşamasından; sub = done | failed, intensity = işin
+        # önemi, text = yalnız işin adı). Kırgınlık açmaz: başarısızlık Eray'la yaşanan bir olay değildir.
+        return _work(event)
     raise ValueError(f"bilinmeyen duygu olayı: {event.kind}")
+
+
+_IS_HISSI = {"done": "keyif", "failed": "uzuntu"}
+
+
+def _work(event: AffectEvent) -> dict:
+    """A finished Eray mission → a small real feeling. No new numbers: the per-axis effect is the persona's own scene
+    row for `keyif` (done) / `uzuntu` (failed) (`ic_dunya.duygu.sahne`, daily drift via `urges.params()`), scaled by the
+    job's importance and saturating like `mood.apply_scene`; the cause ("bitirdiğin iş" / "yapamadığın iş") goes to
+    the appraisal ring. Lucy's own inner event (`_decay(eray=False)`); AFFECT_CHANGED after the mood lock."""
+    import math
+    import time
+
+    from soul import mood
+    from soul.affect import appraisal
+
+    sonuc = event.sub if event.sub in _IS_HISSI else "failed"
+    try:
+        s = float(event.intensity)
+    except (TypeError, ValueError):
+        s = 0.0
+    s = max(0.0, min(1.0, s)) if math.isfinite(s) else 0.0
+    etki = mood._sahne_etki(_IS_HISSI[sonuc]) if s > 0.0 else {}
+    with mood._LOCK:
+        data = mood._load()
+        mood._decay(data, eray=False)
+        now = time.time()
+        if etki:
+            ax = mood._axes(data)
+            for key, per in etki.items():
+                cur = max(0.0, min(1.0, float(ax[key])))
+                d = per * s
+                ax[key] = max(0.0, min(1.0, cur + d * (1.0 - cur) if d > 0 else cur + d * cur))
+            appraisal.work(data, sonuc, event.text, s, now)
+            mood._push(data, "work")
+        mood._grievance_floor(data, now)
+        mood._save(data)
+        out = dict(data)
+    mood._publish_affect()
+    return out
 
 
 def _eray_tepkisi(hits: dict) -> None:

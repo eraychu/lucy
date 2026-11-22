@@ -1,4 +1,4 @@
-"""Background task / multi-step plan tools.
+"""Background task tools (T9: the legacy `run_multistep_plan` is gone; multi-step work is the task engine).
 
 arac_kaydi R2 declarations: mirror of the legacy literals (byte-identical schemas, golden-hash tested).
 Generated from the legacy tables; `sira` = legacy list index x10. R2 executors are thin adapters to the
@@ -9,7 +9,6 @@ from __future__ import annotations
 from core.arac.kayit import Arac
 
 _BEYIN = frozenset({"beyin"})
-_BEYIN_TAM = frozenset({"beyin_tam"})
 
 
 def _eski(ad: str):
@@ -55,16 +54,5 @@ ARACLAR = (
         etki='gorev',
         aileler=('is_yonetimi',),
         kanallar=_BEYIN, grup='yerlesik', sira=240,
-    ),
-    Arac(
-        ad='run_multistep_plan',
-        tarif=('Birden fazla uygulamayı veya adımı içeren karmaşık bir hedefi (örn: dosyayı bul, veriyi çıkar, '
-               'kaydet) alt adımlara böler, her adımda hata olursa otonom B planını devreye sokarak yürütür.'),
-        sema={'type': 'object',
-              'properties': {'goal': {'type': 'string', 'description': 'Tamamlanacak çok adımlı karmaşık hedef.'}},
-              'required': ['goal']},
-        yurut=_eski('run_multistep_plan'),
-        etki='gorev',
-        kanallar=_BEYIN_TAM, grup='otonom', sira=90,
     ),
 )

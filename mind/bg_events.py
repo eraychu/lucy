@@ -274,6 +274,56 @@ def _floor_taken() -> bool:
         return False
 
 
+# Step 5 T9: the task engine's milestones for Eray's missions (`core/task_engine/hooks.pop_notes`): the instruction
+# says what happened; Lucy says it in her own words (the engine text is a status line, not her sentence; ADR-010).
+_GOREV_TALIMATI = {
+    "done": "Arka planda yürüttüğün «{is}» görevi bitti ve kanıtla doğrulandı. Sonucu Eray'a kendi sözünle, doğal ve "
+            "kısaca söyle; kanıtta olmayan bir şey ekleme.",
+    "failed": "Arka planda yürüttüğün «{is}» görevi tamamlanamadı. Nedenini Eray'a kendi sözünle, kısaca ve dürüstçe "
+              "söyle.",
+    "need_input": "Arka planda yürüttüğün «{is}» görevi için Eray'dan bir şey öğrenmen gerekiyor. Soruyu kendi sözünle, "
+                  "kısaca sor.",
+    "dep_failed": "«{is}» görevi bağlı olduğu iş başarısız olduğu için bekliyor. Eray'a kısaca söyle; yine de "
+                  "yapılsın mı diye sorabilirsin.",
+    "birakildi": "Yeniden başlatmadan önce yarıda kalan «{is}» işini bıraktın (anlık bir istekti, vakti geçti). "
+                 "Eray'a kendi sözünle kısaca söyle.",
+    "surduruldu": "Yeniden başlatmada yarıda kalan «{is}» işine son doğrulanmış adımından devam ediyorsun. Eray'a "
+                  "kendi sözünle çok kısaca söyle.",
+    "kaldi": "Yeniden başlatmada «{is}» işi yarıda kaldı ve devam edip etmeyeceğine karar veremedin. Eray'a kendi "
+             "sözünle kısaca söyle; devam etmek isteyip istemediğini sorabilirsin.",
+}
+_GOREV_GELISME = ("Arka planda yürüttüğün «{is}» görevinden bir gelişme var. Eray'a kendi sözünle çok kısaca söyle; "
+                  "sohbeti bölüyorsan tek cümle yeter.")
+
+
+def _mission_jobs(notes) -> list:
+    """Mission notes -> render jobs (same path as background-task results; the floor/Eray-speaking checks apply)."""
+    jobs = []
+    for n in notes or ():
+        talimat = _GOREV_TALIMATI.get(n.get("kind"), _GOREV_GELISME).format(**{"is": n.get("is") or "arka plan"})
+        jobs.append({"content": n.get("text") or "", "instruction": talimat, "fallback": n.get("text") or ""})
+    return jobs
+
+
+def _pop_mission_notes(speaker) -> list:
+    """Mission notes now (empty while the engine is off). Final results are handed to speech here: the desk drops
+    them from its untold list (deferral keeps the text; it is not lost if Eray starts talking)."""
+    try:
+        from core.task_engine import hooks
+        notes = hooks.pop_notes()
+    except (ImportError, AttributeError):
+        _swallowed()
+        return []
+    for n in notes:
+        print(f"\n[GÖREV {n.get('mid')}] {n.get('kind')}: {str(n.get('text') or '')[:200]}\n")
+        if n.get("final") or n.get("kind") in ("done", "failed"):
+            try:
+                hooks.mark_told(n.get("mid") or "")
+            except (AttributeError, OSError, ValueError, TypeError):
+                _swallowed()
+    return notes if speaker is not None else []
+
+
 def _drain_bg_events(jarvis, speaker=None, listener=None, ask_answer=None, async_render=False):
     if not hasattr(jarvis, "tasks"):
         return
@@ -451,6 +501,7 @@ def _drain_bg_events(jarvis, speaker=None, listener=None, ask_answer=None, async
                 content = "iptal edildi"
                 fallback = f"{n['title']} işi iptal edildi."
             note_jobs.append({"content": content, "instruction": instruction, "fallback": fallback})
+        note_jobs.extend(_mission_jobs(_pop_mission_notes(speaker)))   # Step 5 T9: Eray's engine missions
         _render(note_jobs, [])
 
         # Hepsini TEK konuşmada söyle: ardışık speak() çağrıları birbirini yarıda keserdi.

@@ -17,7 +17,9 @@ Parçalar (her biri tek sorumluluk; yeni iş türü = araç kaydı + doğrulayı
     engine.py     yönetici: planla → yürüt → doğrula → yeniden planla → bildir
     voice.py      neyin ne zaman söyleneceği (kilometre taşları)
 
-Bayrak `task_engine.enabled` (varsayılan KAPALI): S5 kancaları gelene kadar hiçbir canlı yol bu pakete girmez.
+Bayrak `task_engine.enabled` (varsayılan KAPALI; G-SEC: yalnız ortamdan açılır): canlı yol YALNIZ `hooks.py`'den girer
+(Step 5 T9 — `hooks.ensure` bayrak kapalıyken motor kurmaz; `start_background_task` eski arka plan yoluna gider).
+    hooks.py      canlı bağlantı: tek motor, Eray'ın görevi + iş defteri, `kontrol`, netleştirme → pending, Q2
 
 Adım 4 Görev 9 (`kirmizi_cizgi.v1`, varsayılan KAPALI): kapı tek kırmızı çizgi kararından (`core.redline.red_line`;
 beyinle aynı otorite) — RUN/R2 soruları yok, yalnız üç çizgi sorulur; kapalıyken eski RUN/R2 yolu birebir.
