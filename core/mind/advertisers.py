@@ -514,11 +514,16 @@ def _az_anilan(ozetler: list[dict]) -> dict | None:
 
 
 def _hatirla_yap(secim: Secim) -> Sonuc:
-    hat = (_hatiralar() or [None])[0]
+    hatlar = _hatiralar()
+    hat = hatlar[0] if hatlar else None
     ozet = None if hat else _az_anilan(_ozetler())
-    if hat is None and ozet is None:
+    if hat is not None:
+        ham = hat.get("ozet")
+    elif ozet is not None:
+        ham = ozet.get("summary")
+    else:
         return Sonuc("bos", "hatırlanacak anı yok")
-    metin = " ".join(str((hat or ozet).get("ozet" if hat else "summary") or "").split())[:_OZET_KIRP]
+    metin = " ".join(str(ham or "").split())[:_OZET_KIRP]
     neden = "eski bir sohbetinizi düşünmek"
     ek = f"Aklına Eray'la geçmiş bir sohbetiniz geldi; ondan aklında kalan:\n{metin}"
     out = _initiative().perform("recall", neden, ek)
