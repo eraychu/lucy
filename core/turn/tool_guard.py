@@ -15,6 +15,7 @@ from __future__ import annotations
 import threading
 import time
 from collections import deque
+from contextlib import nullcontext
 from typing import Any
 
 from core.turn import provenance
@@ -121,10 +122,48 @@ def _killed_since(gen0: int) -> bool:
     return safety_shield.is_killed() or safety_shield.kill_generation() != gen0
 
 
+# Step 5 MM5 (design F3): mission approval questions are ordered by the task engine's ApprovalBroker (one open question
+# per channel, job named); a question of the LIVE user turn (P0) takes the channel while it is asked: the broker's open
+# mission question is withdrawn and asked again afterwards. The owner (`ApprovalBroker.supersede` over every channel)
+# is registered by `core/task_engine/hooks`; none registered (engine off) = nothing to take.
+_KANAL_SAHIBI: list = [None]
+
+
+def set_channel_owner(fn):
+    """`fn()` -> context manager that holds every approval channel for the foreground turn (None clears). Returns
+    the previous owner."""
+    prev, _KANAL_SAHIBI[0] = _KANAL_SAHIBI[0], fn
+    return prev
+
+
+def channel_lock():
+    """Context manager: the live turn's question holds the approval channel (P0) against mission questions."""
+    fn = _KANAL_SAHIBI[0]
+    if fn is None:
+        return nullcontext()
+    try:
+        return fn()
+    except Exception:  # noqa: BLE001 — a broken owner must not block the foreground question
+        from core.jarvis_log import swallowed
+        swallowed()
+        return nullcontext()
+
+
+def _foreground() -> bool:
+    """This thread runs Eray's live user turn (lane state, not words). Mission / background threads do not take the
+    channel from the broker: their questions are queued by it."""
+    try:
+        from core.turn import lane
+        return lane.in_user_turn()
+    except ImportError:
+        return False
+
+
 def approval_channel(on_approval, cancel_event=None):
     """Turun onay kanalı: kanal yoksa RET. Onaylar tek tek sorulur (aynı kanalın sarmalayıcıları kilidi paylaşır;
     düzeltme turu yeniden sarar → `RLock`). Sormadan önce iş durduysa / acil durdurma açıksa sorulmaz; cevaptan sonra
-    iş durdurulduysa ya da acil durdurma basıldıysa "evet" RET."""
+    iş durdurulduysa ya da acil durdurma basıldıysa "evet" RET. MM5: canlı turun sorusu soruluyken kanal turundur
+    (`channel_lock`; görev sorusu geri çekilir, sonra yeniden sorulur)."""
     if on_approval is None:
         return _no_channel
     from soul import safety_shield
@@ -137,7 +176,8 @@ def approval_channel(on_approval, cancel_event=None):
             if safety_shield.is_killed():
                 return _Refused("(Acil durdurma açık; bu onay hiç sorulmadı, işlem yapılmadı.)")
             gen0 = safety_shield.kill_generation()
-            res = on_approval(name, args)
+            with (channel_lock() if _foreground() else nullcontext()):
+                res = on_approval(name, args)
         if res and _killed_since(gen0):
             return _Refused("(Acil durdurma; onay geç geldi, işlem yapılmadı.)")
         if res and cancel_event is not None and cancel_event.is_set():

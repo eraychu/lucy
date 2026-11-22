@@ -39,12 +39,12 @@ def _fresh():
 
 def birikme_sonme():
     U = _fresh()
-    check(U.CHANNELS == ("yorum", "seslenme", "ic_ses", "anlatim", "kiskanclik", "oneri", "hareket", "merak"),
-          "channels: merak appended last (C4)")
-    check(U.CHANNELS[:7] == ("yorum", "seslenme", "ic_ses", "anlatim", "kiskanclik", "oneri", "hareket"),
+    check(U.CHANNELS == ("yorum", "seslenme", "ic_ses", "anlatim", "kiskanclik", "oneri", "hareket", "merak", "haber"),
+          "channels: merak (C4), then haber (step 5 MM5) appended last")
+    check(U.CHANNELS[:8] == ("yorum", "seslenme", "ic_ses", "anlatim", "kiskanclik", "oneri", "hareket", "merak"),
           "earlier channels keep their order")
-    check(U.SOZ_KANALLARI == ("yorum", "seslenme", "ic_ses", "anlatim", "kiskanclik", "oneri"),
-          "söz kanalları (zemine tabi); hareket and merak are silent channels (CT1 B9, C4)")
+    check(U.SOZ_KANALLARI == ("yorum", "seslenme", "ic_ses", "anlatim", "kiskanclik", "oneri", "haber"),
+          "söz kanalları (zemine tabi); hareket and merak are silent channels (CT1 B9, C4); haber speaks (MM5)")
     check(U.level("yorum", now=T0) == 0.0, "başlangıçta dürtü yok")
     U.feed("yorum", 1.0, "güçlü an", now=T0)
     l0 = U.level("yorum", now=T0)
@@ -286,8 +286,13 @@ def kayma_dizisi_korunur():
     ekli = {**_HAM, "yasam": {"momentum": 0.9, "onem": {"konus": 2.0}}, "irade": {"amac_tau_sn": 99.0}}
     for seed, (digest, davet, ozk) in _GOLDEN.items():
         out = U._compute(_HAM, seed)
+        # Step 5 MM5: `haber` is computed LAST in _compute; every earlier value keeps its drift (digest without it).
+        check(set(out["kanallar"].pop("haber")) == {"tau_sn", "k", "kismi_tuketim", "zemin_esigi"},
+              f"haber channel appended at the end of _compute ({seed})")
         check(_digest(out) == digest, f"_compute drift sequence unchanged ({seed})")
-        check(_digest(U._compute(ekli, seed)) == digest, f"yasam/amac_tau_sn in raw do not touch _compute ({seed})")
+        ek = U._compute(ekli, seed)
+        ek["kanallar"].pop("haber")
+        check(_digest(ek) == digest, f"yasam/amac_tau_sn in raw do not touch _compute ({seed})")
         check(out["besleme"]["hareket_davet"] == davet, f"besleme.hareket_davet byte-equal ({seed})")
         check(U._ozerklik(_HAM, seed)["k"] == ozk, f"ozerklik stream byte-equal ({seed})")
         # Live persona: params() minus the new keys is exactly _compute + the ozerklik stream.

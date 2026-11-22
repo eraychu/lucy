@@ -324,6 +324,42 @@ def _pop_mission_notes(speaker) -> list:
     return notes if speaker is not None else []
 
 
+def _ask_mission_approval(speaker, listener) -> bool:
+    """Step 5 MM5: the task engine's open approval question (ApprovalBroker: one per channel, the job named) is asked
+    in Lucy's own voice through the same consent conversation as background approvals (ADR-043: meaning + evidence).
+    No reply / not understood -> no answer (the job keeps that work waiting, F12); a "dur" stops the job. True when a
+    question was asked."""
+    try:
+        from core.task_engine import hooks
+        q = hooks.open_approval("ses")
+    except (ImportError, AttributeError):
+        _swallowed()
+        return False
+    if not q or speaker is None or listener is None:
+        return False
+    from types import SimpleNamespace
+
+    from core.mind import pending
+    from core.turn.tool_guard import OnayIstegi
+    from mind import approval
+
+    pq = pending.get(str(q.get("soru_id") or ""))
+    neden = str(((pq.details if pq is not None else None) or {}).get("neden") or "")
+    karar = SimpleNamespace(ne=str(q.get("ne") or ""), neden=neden, eylem="onay", cizgi=None)
+    is_adi = str(q.get("is_adi") or "")
+    print(f"\n[GÖREV ONAYI - {q.get('mission_id')} ({is_adi})] {q.get('ne')}")
+    res = approval.converse(speaker, listener, str(q.get("arac") or ""), OnayIstegi({}, karar),
+                            prefix=f"«{is_adi}» işi için. " if is_adi else "", request=is_adi)
+    print(f"ERAY (GÖREV ONAYI) > {'izin' if res else 'yapılmadı'} | {getattr(res, 'note', '')}")
+    _approval_followup(res)   # "sus" etc. are applied; the job itself is stopped by answer_approval
+    cevapsiz = not res and not getattr(res, "reply", "") and not getattr(res, "stop", False)
+    try:
+        hooks.answer_approval(str(q.get("soru_id") or ""), None if cevapsiz else res)
+    except (AttributeError, OSError, ValueError, TypeError):
+        _swallowed()
+    return True
+
+
 def _drain_bg_events(jarvis, speaker=None, listener=None, ask_answer=None, async_render=False):
     if not hasattr(jarvis, "tasks"):
         return
@@ -442,6 +478,7 @@ def _drain_bg_events(jarvis, speaker=None, listener=None, ask_answer=None, async
                 box["approved"] = ans in ("e", "evet", "y", "yes")
             ev.set()
             req = jarvis.tasks.pop_approval()
+        _ask_mission_approval(speaker, listener)   # Step 5 MM5: one open engine-mission question (broker)
 
         notes = jarvis.tasks.pop_notifications()
         note_jobs = []

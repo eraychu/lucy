@@ -53,6 +53,12 @@ def _stop_process_trees(reason: str) -> None:
     """T5: the kill switch also ends every process tree Lucy started (proc_handles jobs + task_engine trees).
     Runs off the caller's thread: the hotkey poller must stay responsive while trees are terminated."""
     def _run():
+        try:   # MM5: every mission stops and a held HAND is released (task engine; no-op while it is off)
+            from core.task_engine import hooks
+
+            hooks.on_kill_switch(reason)
+        except Exception:  # noqa: BLE001 — kill switch must never raise; the freeze itself already happened
+            _swallowed()
         try:
             from core import proc_handles
 

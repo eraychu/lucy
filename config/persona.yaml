@@ -188,6 +188,10 @@ ic_dunya:
     # Bakışı merak ateşler, saat ya da kota değil. Benzetimle ayarlandı (C4 T5, tools/curiosity_sim): güçlü anın
     # çoğuna 15 sn içinde bakar, sıradan işte dakikalarca bakmaz.
     merak:      {tau_sn: 150,  k: 0.11,  kismi_tuketim: 0.5, zemin_esigi: 1.0}
+    # Haber (adım 5 MM5): Eray'ın arka plan işi bitti, anlatacak bir şey var. Görev masası (ResultDesk) besler, işin
+    # önemi kadar; Lucy ne zaman anlatacağına kendisi karar verir (hakem `gorevler` seçeneği). Acil olanlar (hata, soru)
+    # bu kanala girmez, hemen söylenir.
+    haber:      {tau_sn: 1800, k: 0.04,  kismi_tuketim: 0.3, zemin_esigi: 1.5}
   # Alıcılık: Lucy'nin sezgisi — Eray şu an onu duymaya ne kadar açık (0..1). Kapı değil, ateşleme hızının çarpanı;
   # rica ("daha çok yorum", "sus") ve konuşma yorgunluğu bunun üstüne biner (core/mind/initiative.receptivity).
   # Görüşmede 0'dır (Eray başkasıyla konuşuyor; zemin onların), yokken/boştayken sesli söz yoktur (core/presence).

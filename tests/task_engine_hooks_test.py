@@ -200,7 +200,12 @@ def mission_lifecycle():
     check(m.phase == "tamamlandı", f"mission finished with evidence: {m.phase} {m.failure_reason}")
     check(commitments.mission_item(is_id)["status"] == "yapıldı", "ledger: verified done")
     notes = hooks.pop_notes()
-    check(any(n["kind"] == "done" and n["mid"] == mid for n in notes), f"the desk handed the result to speech: {notes}")
+    untold = hooks._S["desk"].untold()
+    # MM5: a routine finish (Eray here, yasam.v1 on) feeds the `haber` urge; Lucy tells it when she wants to (arbiter
+    # advertiser `gorevler`). Without the life engine it goes the notifier path.
+    check(any(n["kind"] == "done" and n["mid"] == mid for n in notes)
+          or any(x["mid"] == mid and x["yol"] == "haber" for x in untold),
+          f"the desk routed the result (notifier or haber): {notes} {untold}")
     check(any(ev.kind == "work" and ev.sub == "done" for ev in felt), f"affect work event on a verified finish: {felt}")
 
 

@@ -79,18 +79,19 @@ BOREDOM_BANDS = (0.4, 0.6, 0.8)
 
 # Kendiliğinden söz türü → ricadaki davranış (core/mind/rapport; ADR-044).
 _RICA_DAVRANIS = {"watch": "yorum", "inner_monologue": "ic_ses", "callout": "seslenme", "jealousy": "konusma",
-                  "narration": "anlatim", "proposal": "konusma"}
+                  "narration": "anlatim", "proposal": "konusma", "news": "konusma"}
 # Kendiliğinden söz türü → dürtü kanalı (core/mind/urges; Adım 3).
 _KANAL = {"watch": "yorum", "inner_monologue": "ic_ses", "callout": "seslenme", "jealousy": "kiskanclik",
-          "narration": "anlatim", "proposal": "oneri"}
+          "narration": "anlatim", "proposal": "oneri", "news": "haber"}
 # Kaynağı dürtü motoruna bağlanmış kanallar: bunlarda söz `urges.should_fire` ile doğar. Kaynakları: sıkılma →
 # seslenme (tick), sahne / ilginç an / Ekran Durumu olayı → yorum (watch_react, Omni), düşünce → iç ses
 # (inner_monologue → private_voice), anlatım kipi + ekran değişimi → anlatım (narration), ilişki → kıskançlık (CT1 B2:
 # Eray Lucy'nin işini başkasına yaptırıyor ya da rakip YZ öndeyken seslenmesini yanıtsız bırakıyor →
 # soul/jealousy_guard; rakip penceresi yalnız bağlam), Lucy'nin istekleri → öneri
 # (core/mind/will: doğan istek bir kez, yaşayan en güçlü istek tick'te sürekli). Hepsi motorda; beslenmeyen bir kanal
-# buraya eklenirse Lucy o türde tamamen susar.
-_DURTU_KANALLARI = frozenset({"seslenme", "yorum", "ic_ses", "anlatim", "kiskanclik", "oneri"})
+# buraya eklenirse Lucy o türde tamamen susar. Step 5 MM5: Eray'ın biten arka plan işi → haber (görev masası besler;
+# `core/task_engine/hooks` hakeme `gorevler` seçeneğini kaydeder).
+_DURTU_KANALLARI = frozenset({"seslenme", "yorum", "ic_ses", "anlatim", "kiskanclik", "oneri", "haber"})
 
 _LOCK = threading.RLock()
 # Hazır dürtünün alıcılık düşüşüyle yeniden tartılması için zar (testte tohumlanır).
@@ -1599,7 +1600,7 @@ def _note_eray_state(ctx: Context) -> None:
 
 # Tick'te olgunlaşan söz kanalları (niyet sırasıyla). `yorum` sahneden (dikkat → VoiceGate kapısı), `anlatim` anlatım
 # kipinden (narration → kapı) olgunlaşır: ikisi kapıda tartılır.
-_TICK_SOZ = ("callout", "jealousy", "inner_monologue", "proposal")
+_TICK_SOZ = ("callout", "jealousy", "inner_monologue", "proposal", "news")
 
 
 def _ripen(ctx: Context, now: float) -> set[str]:

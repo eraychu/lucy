@@ -626,7 +626,7 @@ def _reklam_soz(d: Durum) -> list[Secenek]:
     donus = _seslenme_donus(d)
     takil_katalogda = "takil" in fiiller() and _katalogda(d, "takil")
     for kanal in sorted(set(d.olgun) & set(urges.SOZ_KANALLARI)):
-        if kanal == "oneri":
+        if kanal in ("oneri", "haber"):   # haber: told by the task engine's `gorevler` advertiser (MM5)
             continue
         if kanal == "seslenme" and takil_katalogda and not donus and not _kapi(d):
             continue

@@ -669,7 +669,8 @@ class Engine:
                                        "ne": str(karar.ne or "")[:200], "neden": str(karar.neden or "")[:200],
                                        "cizgi": karar.cizgi})
             self.save(m)
-        return Engel(bx.yapilmadi(name, karar, provenance.current()))
+        # MM5: a sub-agent's ertele writes no pending record; its root mission records it once (`_dagit`).
+        return Engel(bx.yapilmadi(name, karar, provenance.current(), kaydet=m.kind != "alt"))
 
     def _sor(self, ctx: MissionContext, name: str, run_args: dict, karar) -> bool | Engel:
         """Çizgi işinin TEK sorusu (`mind/approval.question`: `Karar.ne`'den, kısa ve kesin). Kanal kuralları ADR-049
@@ -689,8 +690,13 @@ class Engine:
         if self.approver is not None:
             kok = self._kok(m)   # MM4: a sub-agent never talks to Eray itself; the question names the root job
 
+            istekli = getattr(self.approver, "istek", None)   # MM5: ApprovalBroker-backed approver (hooks.build)
+
             def soran(n, istek):
-                ham.append(self.approver(approval.question(n, istek), kok))
+                if callable(istekli):   # the broker names the job, dedups siblings, asks one at a time per channel
+                    ham.append(istekli(n, istek, m, kok, ctx.cancel_event))
+                else:
+                    ham.append(self.approver(approval.question(n, istek), kok))
                 return ham[-1]
         with self._yield_slot(m.id, ctx):   # T4b: no slot is held while Eray is being asked
             cevap = tool_guard.approval_channel(soran, cancel_event=ctx.cancel_event)(
@@ -777,6 +783,10 @@ class Engine:
         first = not m.steps
         if m.phase != "planlanıyor":
             self._phase(m, "planlanıyor", "yeniden plan" if not first else "plan")
+        if m.kind == "alt" and not first and not replan_context:
+            # MM5: a resumed child (cut by a restart) keeps its steps; `_alt_surdur` already settled the cut one.
+            self._phase(m, "yürütülüyor", "alt iş kaldığı yerden sürüyor")
+            return True
         if m.kind == "alt" and first:   # MM4: the parent's item is the child's first plan (no model call, P3)
             item = self._alt_tanimi(m)
             if item is None:
@@ -794,7 +804,13 @@ class Engine:
             m.failure_reason = f"uygulanabilir bir plan çıkaramadım ({r.error[:160]})"
             self._fail(ctx)
             return False
+        eski_alt = {} if first else {(st.title, it.get("baslik")): it.get("mid") for st in m.steps
+                                     for it in st.alt_isler if it.get("mid")}
         planner.apply_plan(m, r.plan, keep_done=not first)
+        for st in m.steps:   # MM5: a replanned fan-out keeps its children (same step + item title = same child):
+            for it in st.alt_isler:   # finished ones are reused, cut ones resumed (`_dagit`), never re-run blindly
+                if not it.get("mid") and eski_alt.get((st.title, it.get("baslik"))):
+                    it["mid"] = eski_alt[(st.title, it.get("baslik"))]
         m.mark_notes_applied()
         if m.open_questions and ask:
             self._phase(m, "netleştirme_bekliyor", "engelleyici soru")
@@ -984,6 +1000,33 @@ class Engine:
         self._baslat(c.id, f"alt-{c.id}")
         return c
 
+    def _alt_surdur(self, c: Mission) -> None:
+        """MM5: continue a child that has no thread in this process (cut by a restart: `yarıda_kaldı`; or queued /
+        parked / paused when it stopped): each cut step is verified first (a code-running check counts as not
+        verified, so that step re-runs as a new attempt through `red_line`), then the child is admitted again with its
+        own record (same id, verified steps kept; `_plan` keeps them)."""
+        for st in c.interrupted_steps():
+            res = verify.run_all(st.checks, c.workspace, verify.VerifyContext())
+            c.settle_interrupted(st, bool(res) and all(ok is True for _c, ok, _d in res))
+        c.failure_reason = ""
+        self.store.save(c)
+        self._live[c.id] = c
+        self._ctx[c.id] = MissionContext(self, c)   # fresh context before the thread (a "dur" now is not lost)
+        self.scheduler.submit(c)
+        self._baslat(c.id, f"alt-{c.id}")
+
+    @staticmethod
+    def _alt_ertele_kaydi(b: dict) -> None:
+        """A child's deferred line work, recorded once by its root in the root's thread (root authority): the
+        absence log's `onay_bekliyor` (tool_guard), so Eray hears it from Lucy when he is back."""
+        from core.turn import tool_guard
+
+        karar = SimpleNamespace(ne=str(b.get("ne") or ""), neden=str(b.get("neden") or ""), cizgi=b.get("cizgi"))
+        try:
+            tool_guard.onay_bekliyor_kaydet(str(b.get("arac") or ""), karar, provenance.current())
+        except (ImportError, OSError, ValueError, TypeError):
+            _swallowed()
+
     def _alt_kapat(self, m: Mission) -> None:
         """Cancel cascade: every unfinished child is cancelled and its process trees are killed."""
         for cid in list(m.alt_isler):
@@ -1003,7 +1046,12 @@ class Engine:
         cocuklar: list = []
         for item in step.alt_isler:
             c = self.get(str(item.get("mid") or "")) if item.get("mid") else None
-            if c is None or c.phase != "tamamlandı":
+            th = self._threads.get(c.id) if c is not None else None
+            if c is not None and (c.phase == "tamamlandı" or (c.active and th is not None and th.is_alive())):
+                pass   # MM5: finished children are reused, a still-running one is not spawned twice
+            elif c is not None and c.phase not in ("başarısız", "vazgeçildi"):
+                self._alt_surdur(c)   # cut/queued/parked with no thread: verify the cut step, continue (never blind)
+            else:   # missing, failed or given up: a new child (a new, deliberate attempt)
                 c = self._alt_baslat(ctx, item)
             cocuklar.append((item, c.id))
         self._progress(m)
@@ -1041,6 +1089,7 @@ class Engine:
                 for b in c.bekleyen_onaylar:
                     if not any(x.get("alt") == cid and x.get("ne") == b.get("ne") for x in m.bekleyen_onaylar):
                         m.bekleyen_onaylar.append({**b, "alt": cid})
+                        self._alt_ertele_kaydi(b)   # MM5: the root (Lucy's channel) records it, the child never does
                 ctx.ertelenen += 1
         olaylar = [f"{o['alt']} {o['kind']}: {o['text']}" for o in list(ctx.alt_olaylari)
                    if o.get("kind") in ("need_input", "failed")][-6:]
@@ -1148,6 +1197,9 @@ class Engine:
             step = m.current_step
             if step is None:
                 break
+            if step.status == "doğrulandı":   # MM5: the cursor went back to a reopened step; verified ones never re-run
+                m.cursor += 1
+                continue
             m.begin_step(step)   # T4a: in-flight marker reaches disk (via _progress) before any side effect
             self._progress(m)
             failure = ""

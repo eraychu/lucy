@@ -32,7 +32,11 @@ import uuid
 
 from core.jarvis_log import swallowed as _swallowed
 
-CHANNELS = ("yorum", "seslenme", "ic_ses", "anlatim", "kiskanclik", "oneri", "hareket", "merak")
+CHANNELS = ("yorum", "seslenme", "ic_ses", "anlatim", "kiskanclik", "oneri", "hareket", "merak", "haber")
+# Step 5 MM5: `haber` (something to tell Eray: a finished background job of his; the task engine's ResultDesk feeds
+# it, the arbiter advertiser `gorevler` tells it in Lucy's own voice). A speech channel, appended LAST in CHANNELS and
+# computed at the END of `_compute`, so the daily drift sequence of every earlier value stays the same.
+_SONA_KANALLAR = ("haber",)
 # Sessiz (beden) kanalları — CT1 B9 / C5 K1: söz değildir, konuşma zeminine TABİ DEĞİLDİR. İnsan dinlerken de kıpırdar;
 # Eray konuşurken gezinmenin kabalığı zeminle değil alıcılıkla (`initiative.body_receptivity`, dinleme payı) gözetilir.
 # `should_fire` zemin kuralını uygulamaz, `try_claim` hata verir, `floor_blocks` kanalsız ortalaması yalnız söz
@@ -216,7 +220,8 @@ def _compute(raw: dict, seed: str) -> dict:
         return row
 
     for ch in SOZ_KANALLARI:   # sessiz kanallar en sonda (kayma dizisi korunur)
-        kanallar[ch] = kanal(ch)
+        if ch not in _SONA_KANALLAR:
+            kanallar[ch] = kanal(ch)
     zsrc = _dict(raw.get("zemin"))
     zemin = {
         "canlilik_artis": max(0.0, min(1.0, jitter(_num(zsrc.get("canlilik_artis"), _YEDEK_ZEMIN["canlilik_artis"])))),
@@ -296,6 +301,9 @@ def _compute(raw: dict, seed: str) -> dict:
     ifade["kus_ses_kisma"] = min(0.5, ifade["kus_ses_kisma"])
     # E2E 2026-11-21 — gezinme daveti, yine sona (önceki kayma dizisi aynı kalır).
     besleme.update({key: jitter(_num(bsrc.get(key), fb)) for key, fb in _YEDEK_BESLEME_DAVET.items()})
+    # Step 5 MM5 — `haber` speech channel, last of all (the earlier drift sequence stays the same).
+    for ch in _SONA_KANALLAR:
+        kanallar[ch] = kanal(ch)
     return {"tohum": seed, "gunluk_kayma": drift, "zemin": zemin, "kanallar": kanallar, "alicilik": alicilik,
             "besleme": besleme, "ozel_ses": ozel_ses, "irade": irade, "duygu": duygu, "sikilma": sikilma,
             "kuslik": kuslik, "ofke": ofke, "kiskanclik": kiskanclik, "hareket": hareket, "ukde": ukde,

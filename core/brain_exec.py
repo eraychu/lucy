@@ -10,6 +10,7 @@ Görev 10 (K17): Lucy'nin kendi hedefinde (`lucy_hedefi`) Eray buradayken ekrand
 import json
 import threading
 import time
+from contextlib import contextmanager
 from dataclasses import replace as _replace
 
 from core.jarvis_log import swallowed as _swallowed
@@ -206,8 +207,10 @@ def _karantina_sonrasi(karar) -> str:
             "yeteceğini söyleme.")
 
 
-def _yapilmadi(name, karar, yetki) -> str:
-    """Çalışmayan kararın dürüst araç sonucu (ADR-036: Eray'a sorulmaz). Metin `Karar.ne`/`neden`'den (`kanit` yok)."""
+def _yapilmadi(name, karar, yetki, kaydet: bool = True) -> str:
+    """Çalışmayan kararın dürüst araç sonucu (ADR-036: Eray'a sorulmaz). Metin `Karar.ne`/`neden`'den (`kanit` yok).
+    `kaydet=False` (MM5): a sub-agent's `ertele` writes no pending record — its root mission records it once (only
+    Lucy's own channel asks Eray)."""
     from core.redline import describe
 
     ne, neden = describe(karar)
@@ -215,7 +218,8 @@ def _yapilmadi(name, karar, yetki) -> str:
         return (f"YAPILMADI — taslak: {ne} ({neden}). Eray adına göndermek Eray'ın işi: taslağı hazır bırak ve söyle; "
                 "gönderildi deme.")
     if karar.eylem == "ertele":
-        _tool_guard.onay_bekliyor_kaydet(name, karar, yetki)
+        if kaydet:
+            _tool_guard.onay_bekliyor_kaydet(name, karar, yetki)
         return (f"YAPILMADI — ertelendi: {ne} ({neden}). Eray şu an yok; Eray dönünce sorulacak. Şimdilik yapılmadı, "
                 "yapıldı deme.")
     if karar.eylem == "karantina":
@@ -278,6 +282,50 @@ def _k17_bekle(name, args, yetki, facts=None) -> str:
             "yoldan ekrana getirmeye çalışma (pencereli program başlatmak da beklemeye düşer); yalnız ekransız işi "
             "(dosya, pencere açmayan komut, ağ) sürdür. Bu adım Eray uzaklaşınca yeniden denenecek. Yapıldı deme, "
             "Eray'dan onay da isteme.")
+
+
+# ---------------------------------------------------------------- Step 5 MM5: P0 HAND for the live turn
+def _p0_el_ihtiyaci(name, args):
+    """(coordinator, need) when the live user turn's call needs HAND (screen/mouse/keyboard/focus/clipboard, same
+    facts as K17) and the task engine exists (no engine = no mission can hold HAND: nothing to order); else None."""
+    from core.turn import lane
+
+    if not lane.in_user_turn():
+        return None
+    try:
+        from core.task_engine import hooks, resources
+
+        eng = hooks.engine()
+        if eng is None:
+            return None
+        coord = getattr(eng, "resources", None) or resources.coordinator()
+        need = coord.need(str(name or ""), args if isinstance(args, dict) else {})
+    except (ImportError, AttributeError, OSError, ValueError, TypeError):
+        _swallowed()
+        return None
+    return (coord, resources.Need(hand=True)) if need.hand else None
+
+
+@contextmanager
+def _p0_el(name, args):
+    """The live turn (P0) holds HAND for one HAND-class tool call: a background mission's idle sticky lease is revoked,
+    an in-flight one is waited for (then aborted at its next chunk boundary; engineering wait `resources.p0_wait_sec`).
+    Yields the `resources.Grant` (check `.ok`) or None when nothing is to be ordered. Paths are not locked here."""
+    ihtiyac = _p0_el_ihtiyaci(name, args)
+    if ihtiyac is None:
+        yield None
+        return
+    from core.task_engine import resources
+
+    coord, need = ihtiyac
+    with coord.hold(resources.TUR, resources.P0, need) as g:
+        yield g
+
+
+def _p0_sonuc(el, result):
+    """Append the coordinator's note (the screen may have changed while a mission held HAND) to the tool result."""
+    note = str(getattr(el, "note", "") or "") if el is not None else ""
+    return f"{result}\n[{note}]" if note else result
 
 
 def _bg_ekleri() -> str:
@@ -533,7 +581,10 @@ class ToolExecutorMixin:
         if _needs and _is_esc_pressed():
             return "ACİL DURDURMA (ESC): İşlem kullanıcı tarafından iptal edildi."
 
-        result = self._dispatch_tool(name, arguments, question)
+        with _p0_el(name, arguments) as el:   # MM5: the live turn's HAND-class call holds HAND at P0
+            if el is not None and not el.ok:
+                return f"YAPILMADI — {el.note}. Yapıldı deme." + _ek
+            result = _p0_sonuc(el, self._dispatch_tool(name, arguments, question))
         if name in UNTRUSTED_SOURCE_TOOLS:   # Adım 4 S4.2: GERÇEKTEN çalışan kaynak aracın sonucu iz kaydına (türeme)
             _provenance.note_content(name, result)
         return f"{result}{_ek}" if _ek else result
@@ -605,12 +656,15 @@ class ToolExecutorMixin:
                 ok, sebep = self._hazirla(son.hazirlik)
                 if not ok and not yedeksiz_soruldu:
                     return _yedek_yeniden(son, sebep) + ek
-        try:
-            sonuc = self._dispatch_tool(name, run_args, question)
-        finally:   # C1: araç gönderildiyse (zaman aşımı / hata / istisna dahil) taşıma kısmen olmuş olabilir → kaydet;
-            if son.tasinan:   # var olmayan yolu varlık budaması düşürür. Reddedilen/karantina/yapma/taslak buraya gelmez.
-                _provenance.note_moved(son.tasinan)
-        result = _icerik_sonucu(name, run_args, sonuc)
+        with _p0_el(name, run_args) as el:   # MM5: the live turn's HAND-class call holds HAND at P0
+            if el is not None and not el.ok:
+                return f"YAPILMADI — {el.note}. Yapıldı deme." + ek
+            try:
+                sonuc = self._dispatch_tool(name, run_args, question)
+            finally:   # C1: araç gönderildiyse (zaman aşımı / hata / istisna dahil) taşıma kısmen olmuş olabilir → kaydet;
+                if son.tasinan:   # var olmayan yolu varlık budaması düşürür. Reddedilen/karantina/yapma/taslak gelmez.
+                    _provenance.note_moved(son.tasinan)
+        result = _p0_sonuc(el, _icerik_sonucu(name, run_args, sonuc))
         return f"{result}{ek}" if ek else result
 
     def _hazirla(self, adimlar) -> tuple:
