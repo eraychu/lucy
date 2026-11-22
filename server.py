@@ -664,6 +664,21 @@ def _dev_monitors() -> list[dict]:
     return [dict(m) for m in snap] if snap else []
 
 
+def _dev_pick_monitor(sel) -> tuple[dict | None, str]:
+    """monitor=left|right|index -> (monitor dict, "") or (None, reason)."""
+    mons = _dev_monitors()
+    if not mons:
+        return None, "monitor listesi yok (Qt ekran önbelleği kurulmadı)"
+    if sel in ("left", "right"):
+        return (mons[0] if sel == "left" else mons[-1]), ""
+    if isinstance(sel, int) or (isinstance(sel, str) and sel.isdigit()):
+        by_idx = [m for m in mons if m["index"] == int(sel)]
+        if not by_idx:
+            return None, f"monitor index yok: {sel}; monitors={mons}"
+        return by_idx[0], ""
+    return None, "monitor=left|right|index expected"
+
+
 def _dev_gestures() -> list[str]:
     from core.mind import gesture
     return sorted(gesture.LIGHT | gesture.DRAMATIC | {"sit_on_window"})
@@ -700,24 +715,33 @@ def _dev_act(body: dict) -> dict:
         if "x" in body:
             x = int(body["x"])
         else:
-            mons = _dev_monitors()
-            if not mons:
-                return {"ok": False, "detail": "monitor listesi yok (Qt ekran önbelleği kurulmadı)"}
-            sel = body.get("monitor")
-            if sel in ("left", "right"):
-                m = mons[0] if sel == "left" else mons[-1]
-            elif isinstance(sel, int) or (isinstance(sel, str) and sel.isdigit()):
-                by_idx = [m for m in mons if m["index"] == int(sel)]
-                if not by_idx:
-                    return {"ok": False, "detail": f"monitor index yok: {sel}; monitors={mons}"}
-                m = by_idx[0]
-            else:
-                return {"ok": False, "detail": "walk_to needs x or monitor=left|right|index"}
+            m, err = _dev_pick_monitor(body.get("monitor"))
+            if m is None:
+                return {"ok": False, "detail": err or "walk_to needs x or monitor=left|right|index"}
             x = m["x"] + m["w"] // 2
         res = jarvis_bridge.window_command({"op": "walk_to", "x": x, "source": "user"})
         return {"ok": bool(res), "detail": {"x": x, "queued": bool(res)}}
     if action == "look_at":
-        return {"ok": False, "detail": "unsupported: gaze is frontend cursor-driven; no backend gaze API"}
+        # Gaze target (body/gaze.py, why="dev"): x,y logical px | rect=[l,t,r,b] physical px |
+        # monitor=left|right|index + fx,fy (0..1 of that monitor); clear=true or nothing = clear. ttl <= 120 s.
+        ttl = max(1.0, min(120.0, float(body.get("ttl") or 60.0)))
+        if body.get("clear"):
+            jarvis_bridge.set_gaze_target("dev")
+            return {"ok": True, "detail": {"cleared": True}}
+        if body.get("rect") is not None:
+            ok = jarvis_bridge.set_gaze_target("dev", rect_phys=body.get("rect"), ttl=ttl)
+            return {"ok": ok, "detail": {"rect_phys": body.get("rect"), "ttl": ttl}}
+        if "x" in body and "y" in body:
+            pt = (float(body["x"]), float(body["y"]))
+        elif body.get("monitor") is not None:
+            m, err = _dev_pick_monitor(body.get("monitor"))
+            if m is None:
+                return {"ok": False, "detail": err}
+            pt = (m["x"] + m["w"] * float(body.get("fx", 0.5)), m["y"] + m["h"] * float(body.get("fy", 0.5)))
+        else:
+            return {"ok": False, "detail": "look_at needs x,y | rect | monitor(+fx,fy) | clear"}
+        ok = jarvis_bridge.set_gaze_target("dev", point_logical=pt, ttl=ttl)
+        return {"ok": ok, "detail": {"point_logical": [round(pt[0]), round(pt[1])], "ttl": ttl}}
     if action == "gesture":
         name = str(body.get("name") or "")
         known = _dev_gestures()

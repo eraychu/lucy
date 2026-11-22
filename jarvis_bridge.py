@@ -62,6 +62,15 @@ def window_command(cmd: dict):
         return None
 
 
+def set_gaze_target(why: str, rect_phys=None, point_logical=None, ttl: float | None = None) -> bool:
+    """Where Lucy looks (C5 T1): body/gaze.py owns it; the shell pushes it to the frontend on its cursor tick.
+
+    rect_phys = Win32 physical (l, t, r, b); point_logical = Qt logical (x, y); neither = clear this `why` only.
+    """
+    from body import gaze
+    return gaze.set_gaze_target(why, rect_phys=rect_phys, point_logical=point_logical, ttl=ttl)
+
+
 def set_pose(pose: str, source: str = "auto", reason: str = "bridge"):
     """Geriye uyumluluk: pozu duruş otoritesine iletir (karar orada verilir)."""
     from core import posture

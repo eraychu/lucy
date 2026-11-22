@@ -16,6 +16,49 @@ def _gate():
     return touch_gate
 
 
+GAZE_TARGET_STEP = 0.004   # normalised units; below this a target move is not re-sent
+
+
+def _gaze_norm(pet, gx, gy):
+    """Logical screen px -> the cursor's normalised window space (same mapping as `_push_cursor`)."""
+    nx = ((gx - pet.x()) / max(1, pet.width())) * 2 - 1
+    ny = -(((gy - pet.y()) / max(1, pet.height())) * 2 - 1)
+    return max(-8.0, min(8.0, nx)), max(-8.0, min(8.0, ny))
+
+
+def _push_gaze_target(pet):
+    """Qt thread, cursor tick (<= 30 Hz): push the body/gaze.py target in the cursor's normalised space.
+
+    Physical rects become logical here (`_ledge_logical`, the ledge-sitting helper). Re-sent only when the
+    value moves (Lucy walks, the window moves) or after a page reload; a clear is sent once.
+    """
+    try:
+        from body import gaze as _gaze_owner
+        if getattr(pet, "_cursor_sent", None) is None:
+            pet._gaze_sent = None if getattr(pet, "_gaze_sent", None) is None else "reload"
+        tgt = _gaze_owner.active()
+        if tgt is None:
+            if getattr(pet, "_gaze_sent", None) is not None:
+                pet._js("window.__setGazeTarget && window.__setGazeTarget(null);")
+                pet._gaze_sent = None
+            return
+        if tgt.get("rect_phys"):
+            from body import pet_windows
+            l, t, r, b = tgt["rect_phys"]
+            lr = pet._ledge_logical(pet_windows.WindowRect(0, "", l, t, r, b))
+            gx, gy = (lr.left + lr.right) / 2.0, (lr.top + lr.bottom) / 2.0
+        else:
+            gx, gy = tgt["point_logical"]
+        nx, ny = _gaze_norm(pet, gx, gy)
+        sent = getattr(pet, "_gaze_sent", None)
+        if isinstance(sent, tuple) and abs(sent[0] - nx) < GAZE_TARGET_STEP and abs(sent[1] - ny) < GAZE_TARGET_STEP:
+            return
+        pet._js(f"window.__setGazeTarget && window.__setGazeTarget({nx:.4f},{ny:.4f});")
+        pet._gaze_sent = (nx, ny)
+    except (AttributeError, TypeError, ValueError, RuntimeError, ImportError):
+        _swallowed()
+
+
 class TouchMixin:
     """DesktopPetWindow karışımı: dokunma/tutma: tıklama-sürükleme olayları, tutma bölgesi, dürtme, imleç."""
 
@@ -164,6 +207,7 @@ class TouchMixin:
         return super().eventFilter(obj, event)
 
     def _push_cursor(self):
+        _push_gaze_target(self)
         try:
             # QCursor.pos() Qt'nin mantıksal koordinatıdır (DPI ölçekli ekranda da pencereyle aynı birim).
             pt = QCursor.pos()

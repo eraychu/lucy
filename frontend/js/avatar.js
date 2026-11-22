@@ -311,6 +311,11 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
     springColliders.install();
     springTuner.setColliders(springColliders);
     gaze = new GazeController(vrm, nodes, anim, camera);
+    gaze.setBodyContext(() => ({
+      walking: !!(movement && movement.baseUrl === CLIPS.walk),
+      posture,
+      held: !!(physicsStates && physicsStates.isHeld),
+    }));
     interaction = new InteractionController({
       vrm,
       nodes,
@@ -554,6 +559,8 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
     pointerPressed = !!pressed;
     applyCursor(x, y, inside !== false, pressed);
   };
+  // Shell gaze target (body/gaze.py), cursor-normalised; null = follow the cursor again (C5 T1).
+  win.__setGazeTarget = (x, y) => { if (gaze) gaze.setTarget(x, y); };
 
   // --- Tıklama/poke: modele raycast, bölgeye göre tepki ---
   const raycaster = new THREE.Raycaster();

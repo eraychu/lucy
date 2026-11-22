@@ -74,8 +74,9 @@ def test_dispatch() -> None:
         check("unknown gesture lists known names", r["ok"] is False and "wave" in r["detail"])
         r = c.post("/api/debug/act", json={"action": "say", "text": "merhaba"}).json()
         check("say -> speaker.speak (no brain)", r["ok"] and spk.speak.call_args[0][0] == "merhaba", str(r))
-        r = c.post("/api/debug/act", json={"action": "look_at", "x": 1, "y": 2}).json()
-        check("look_at reported unsupported", r["ok"] is False and "unsupported" in r["detail"])
+        with patch.object(jarvis_bridge, "set_gaze_target", MagicMock(return_value=True)) as sg:
+            r = c.post("/api/debug/act", json={"action": "look_at", "x": 1, "y": 2}).json()
+            check("look_at -> gaze target owner (why=dev)", r["ok"] and sg.call_args[0][0] == "dev", str(r))
         r = c.post("/api/debug/act", json={"action": "state"}).json()
         check("state returns dict with monitors", r["ok"] and isinstance(r["detail"], dict) and "monitors" in r["detail"], str(r)[:200])
         r = c.post("/api/debug/act", json={"action": "rm_rf"}).json()
