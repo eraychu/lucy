@@ -1,0 +1,182 @@
+"""ResultDesk (step 5 MM3): which Eray-mission outcomes are still untold, and the existing path that tells them.
+
+It writes no sentence for Lucy and adds no voice: a result is routed by fact, not by a timer —
+- Eray away -> one `absence.record("is_sonucu", ...)` (the desk is the only writer of these for Eray missions; the
+  return report tells it);
+- Eray present + failed / needs input / dependency failed -> urgent: the existing notifier (`mind/bg_events` ->
+  VoiceGate, floor respected);
+- Eray present + routine done -> the urge channel `haber` when it exists and `yasam.v1` is on (Lucy tells it when she
+  wants to, via the arbiter advertiser MM5 registers), otherwise the same notifier path.
+Lucy's own missions (`lucy_hedefi`) and sub-agents (`kind="alt"`, reported through the root) are skipped: autonomy
+owns the former (preflight D2). `Mission.anlatildi` is the durable "told" mark; the untold list is rebuilt from the
+mission records on recover, so nothing is persisted here.
+"""
+from __future__ import annotations
+
+import threading
+import time
+from typing import Any, Callable
+
+from core.task_engine import voice
+
+URGENT_KINDS = frozenset({"failed", "need_input", "dep_failed"})
+_TERMINAL_KIND = {"tamamlandı": "done", "başarısız": "failed"}
+
+
+def _swallowed() -> None:
+    from core.jarvis_log import swallowed
+    swallowed()
+
+
+def _default_away() -> bool:
+    try:
+        from core import presence
+        return bool(presence.is_away())
+    except (ImportError, AttributeError):
+        _swallowed()
+        return False
+
+
+def _default_absence(tur: str, ozet: str, kanit: list, ref: str, basarili) -> str:
+    from core.presence import absence
+    return str(absence.record(tur, ozet, kanit=kanit, ref=ref, basarili=basarili).get("id") or "")
+
+
+def _default_feed(strength: float, reason: str) -> bool:
+    """Routine news through the urge channel `haber` (Y1 owns urges.py); False when the channel or yasam is absent."""
+    try:
+        from core import config
+        from core.mind import urges
+        if "haber" not in urges.CHANNELS or not config.get("yasam.v1"):
+            return False
+        urges.feed("haber", strength, reason)
+        return True
+    except (ImportError, AttributeError, KeyError, ValueError, TypeError):
+        _swallowed()
+        return False
+
+
+def is_eray_mission(m) -> bool:
+    if str(getattr(m, "kind", "gorev") or "gorev") == "alt":
+        return False
+    return str((getattr(m, "yetki", None) or {}).get("kaynak") or "") != "lucy_hedefi"
+
+
+def _importance(m) -> float:
+    """Urge strength from the mission's importance (Eray's `hemen` weighs more). Shape, not a quota."""
+    return 1.0 if str(getattr(m, "oncelik", "") or "") == "hemen" else 0.6
+
+
+class ResultDesk:
+    def __init__(self, *, notifier: Callable[[dict], None] | None = None, away: Callable[[], bool] | None = None,
+                 absence_record: Callable[..., str] | None = None, feed: Callable[[float, str], bool] | None = None,
+                 save: Callable[[Any], None] | None = None):
+        """`notifier(payload)`: the engine's existing notifier (bg_events -> VoiceGate); `save(m)`: persists
+        `Mission.anlatildi` (MissionStore.save)."""
+        self._notifier = notifier
+        self._away = away or _default_away
+        self._absence = absence_record or _default_absence
+        self._feed = feed or _default_feed
+        self._save = save
+        self._lock = threading.Lock()
+        self._untold: dict[str, dict] = {}   # mid -> item (in-memory view; durable mark is Mission.anlatildi)
+        self._missions: dict[str, Any] = {}
+
+    # ------------------------------------------------------------------ engine hooks
+    def on_finished(self, m) -> str:
+        """Engine.on_finished: route a terminal Eray mission's result. Returns the route taken ('' = skipped)."""
+        kind = _TERMINAL_KIND.get(str(getattr(m, "phase", "") or ""))
+        if kind is None or not is_eray_mission(m) or getattr(m, "anlatildi", False):
+            return ""   # vazgeçildi: Eray stopped it himself; yarıda_kaldı is reported by the recover flow (Q2)
+        text = voice.done_text(m) if kind == "done" else voice.failed_text(m)
+        return self._route(m, kind, text)
+
+    def on_milestone(self, m, kind: str, text: str) -> str:
+        """A blocking milestone (need_input / dep_failed) is urgent; others go through the engine's VoicePolicy."""
+        if kind not in URGENT_KINDS or not is_eray_mission(m):
+            return ""
+        return self._route(m, kind, text, final=False)
+
+    def recover(self, missions) -> None:
+        """Rebuild the untold view from mission records (finished Eray missions not yet told). Nothing is re-sent:
+        Lucy sees them in her context (`untold`) and the absence report already holds the away ones."""
+        with self._lock:
+            for m in missions or ():
+                kind = _TERMINAL_KIND.get(str(getattr(m, "phase", "") or ""))
+                if kind and is_eray_mission(m) and not getattr(m, "anlatildi", False):
+                    text = voice.done_text(m) if kind == "done" else voice.failed_text(m)
+                    self._untold.setdefault(m.id, self._item(m, kind, text, "baglam",
+                                                                t=float(getattr(m, "updated", 0.0) or 0.0)))
+                    self._missions[m.id] = m
+
+    # ------------------------------------------------------------------ dialog side
+    def untold(self) -> list[dict]:
+        """Untold results for Lucy's context block (data, not her words), urgent first, oldest first."""
+        with self._lock:
+            items = list(self._untold.values())
+        return sorted(items, key=lambda x: (not x["urgent"], x["t"]))
+
+    def mark_told(self, mid: str) -> bool:
+        """Lucy told it (VoiceGate outcome / absence.note_spoken): drop from untold and persist `anlatildi`."""
+        with self._lock:
+            item = self._untold.pop(str(mid), None)
+            m = self._missions.pop(str(mid), None)
+        if item is None:
+            return False
+        if m is not None and item.get("final"):
+            self._persist_told(m)
+        return True
+
+    def _persist_told(self, m) -> None:
+        m.anlatildi = True
+        if self._save is not None:
+            try:
+                self._save(m)
+            except (OSError, ValueError, TypeError):
+                _swallowed()
+
+    # ------------------------------------------------------------------ internals
+    @staticmethod
+    def _item(m, kind: str, text: str, yol: str, final: bool = True, t: float | None = None) -> dict:
+        return {"mid": m.id, "is_id": str(getattr(m, "task_id", "") or ""), "is_adi": str(m.goal or "")[:120],
+                "kind": kind, "text": str(text)[:400], "urgent": kind in URGENT_KINDS, "final": final, "yol": yol,
+                "t": time.time() if t is None else t}
+
+    def _route(self, m, kind: str, text: str, final: bool = True) -> str:
+        urgent = kind in URGENT_KINDS
+        away = self._away()
+        if away and kind == "need_input":
+            # the waiting approvals are already in the absence log as `onay_bekliyor` (tool_guard); no second record
+            with self._lock:
+                self._untold[m.id] = self._item(m, kind, text, "baglam", final)
+                self._missions[m.id] = m
+            return "baglam"
+        if away:
+            try:
+                rid = self._absence("is_sonucu", f"{str(m.goal or '')[:120]}: {text}", [text[:200]], m.id,
+                                    kind == "done" if final else None)
+            except (ImportError, OSError, ValueError, TypeError, KeyError):
+                _swallowed()
+                rid = ""
+            if rid:
+                with self._lock:   # the return report tells it now; not in the live untold view
+                    self._untold.pop(m.id, None)
+                    self._missions.pop(m.id, None)
+                if final:   # handed over: the absence record is now the one that gets told (no second telling)
+                    self._persist_told(m)
+                return "yokluk"
+        item = self._item(m, kind, text, "acil" if urgent else "haber", final)
+        with self._lock:
+            self._untold[m.id] = item
+            self._missions[m.id] = m
+        if not urgent and self._feed(_importance(m), f"görev sonucu: {str(m.goal or '')[:60]}"):
+            return "haber"
+        if self._notifier is not None:
+            try:
+                self._notifier({"mission": m.id, "task_id": getattr(m, "task_id", ""), "kind": kind,
+                                "text": str(text)[:400], "urgent": urgent, "final": final})
+            except Exception:  # noqa: BLE001 — the result stays untold in context if the notifier fails
+                _swallowed()
+            item["yol"] = "acil" if urgent else "bildirim"
+            return item["yol"]
+        return "baglam"
