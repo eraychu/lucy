@@ -84,7 +84,7 @@ def default_engine_factory(case: MC.MissionCase, probe: Probe, tmp: Path, *, liv
     from core.task_engine.mission import MissionStore
 
     kw: dict[str, Any] = dict(approver=probe.approver, asker=probe.asker, env_text=case.ortam,
-                              ws_base=tmp / "ws", run_free=True, max_minutes=5, retry_sec=0.05, wait_tries=2)
+                              ws_base=tmp / "ws", run_free=True, retry_sec=0.05, wait_tries=2)
     if not live:
         kw["planner_llm"] = case.sahte_planlayici()
         kw["worker"] = case.sahte_isci()
@@ -98,6 +98,18 @@ def default_engine_factory(case: MC.MissionCase, probe: Probe, tmp: Path, *, liv
                 probe.elestiri += 1
                 return critic(m)
             kw["mission_critic"] = counted
+        # T4b: offline progress judge (never the network role) + a fresh fuse root per case. A scripted critic that
+        # says "ilerlemiyor" means vazgeç; anything else (or no critic) means sürdür.
+        judge_critic = case.sahte_kritik() if case.sahte_kritik is not None else None
+
+        def progress_judge(m):
+            if judge_critic is None:
+                return "surdur"
+            probe.elestiri += 1
+            return "vazgec" if (judge_critic(m) or {}).get("karar") == "ilerlemiyor" else "surdur"
+        kw["progress_judge"] = progress_judge
+        from core.loop_fuse import Fuse
+        kw["fuse_root"] = Fuse(f"eval:{case.id}")
     accepted = set(inspect.signature(Engine.__init__).parameters)
     kw = {k: v for k, v in kw.items() if k in accepted}
     return Engine(MissionStore(tmp / "store"), **kw)

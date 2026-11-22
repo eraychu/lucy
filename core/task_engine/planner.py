@@ -5,8 +5,11 @@ Burada planlayıcı (`mission_planner` rolü, güçlü model) şunları GÖRÜR:
 araçlar, doğrulayıcı listesi, benzer işlerde doğrulanmış tarifler, Eray'ın notları, (yeniden planda) neyin neden
 başarısız olduğu. Şunları ÜRETİR (JSON, şema denetimli, en fazla bir onarım denemesi):
 
-    anlayış, varsayımlar, engelleyici sorular, ≤3 yöntem seçeneği (artı/eksi), seçilen yöntem + neden,
-    son başarı ölçütleri (doğrulayıcı çağrıları), 1–10 adım (her biri ≥1 doğrulayıcı)
+    anlayış, varsayımlar, engelleyici sorular, yöntem seçenekleri (artı/eksi), seçilen yöntem + neden,
+    son başarı ölçütleri (doğrulayıcı çağrıları), işin gerektirdiği kadar adım (her biri ≥1 doğrulayıcı)
+
+Step 5 T4b (ADR-044): no step or method ceiling; a long job gets a long plan. Loops are stopped by the loop fuse and
+the progress judge in the engine, never by plan size.
 
 Kod cümle yazmaz (ADR-010): plan içeriği modelden gelir; burada yalnız yapı ve doğrulanabilirlik denetlenir.
 """
@@ -21,16 +24,13 @@ from typing import Callable
 from core.task_engine import verify
 from core.task_engine.mission import Check, Mission, Step
 
-MAX_STEPS = 10
-MAX_METHODS = 3
-
 SYSTEM = """Sen Lucy'nin planlama zihnisin. Eray'ın verdiği TEK bir görevi, Lucy'nin bu bilgisayarda gerçekten
 yapabileceği, her adımı kanıtla doğrulanabilen bir plana dönüştür. Yalnız JSON döndür.
 
 Kurallar:
 - Görevi anla. Sonucu belirgin biçimde değiştirecek ve makul bir varsayılanı OLMAYAN bir belirsizlik varsa
   "blocking_questions"a yaz; yoksa makul varsayımı "assumptions"a yaz ve devam et (Eray'ı gereksiz yere sorguya çekme).
-- En fazla 3 yöntem düşün (ör. Python+pygame / HTML+JS / tkinter), ortamdaki GERÇEK araç ve paketlere göre artı-eksi
+- Birkaç yöntem düşün (ör. Python+pygame / HTML+JS / tkinter), ortamdaki GERÇEK araç ve paketlere göre artı-eksi
   yaz, en basit ve en güvenilir olanı seç. Kurulu olmayan pakete dayanan yöntemi, kurulu bir alternatif varsa seçme.
 - Tüm dosyalar görevin çalışma klasöründe; yollar o klasöre GÖRELİ ("main.py", "src/tahta.py").
 - Kod dosyaları kısa olsun (dosya başına en fazla ~200 satır; gerekirse modüllere böl).
@@ -38,7 +38,7 @@ Kurallar:
   Yazılım işinde en az bir derleme kontrolü ve en az bir çalıştırma kontrolü olsun (pygame için
   process_survives + env {"SDL_VIDEODRIVER": "dummy"}).
 - Kullanıcının görmesi gereken bir şey varsa (ör. projeyi VS Code'da açmak, oyunu başlatmak) bunu ayrı bir adım yap.
-- Adım sayısı 1–10. Her adımın "intent"i, o adımı yapacak işçinin ne yapacağını açıkça söylesin; "tool_hints"
+- Adım sayısı işin gerçek büyüklüğü kadar olsun (uzun iş uzun plan; yapay olarak birleştirme ya da bölme). Her adımın "intent"i, o adımı yapacak işçinin ne yapacağını açıkça söylesin; "tool_hints"
   yalnız verilen araç adlarından olsun.
 
 JSON şeması:
@@ -94,16 +94,16 @@ def validate(plan: dict | None) -> list[str]:
         if not plan.get(key):
             errs.append(f"'{key}' eksik")
     methods = plan.get("methods") or []
-    if not isinstance(methods, list) or len(methods) > MAX_METHODS:
-        errs.append(f"'methods' en fazla {MAX_METHODS} seçenekli liste olmalı")
+    if not isinstance(methods, list):
+        errs.append("'methods' liste olmalı")
     chosen = plan.get("chosen") or {}
     if not isinstance(chosen, dict) or not chosen.get("name"):
         errs.append("'chosen.name' eksik")
     for i, c in enumerate(plan.get("success_criteria") or []):
         errs += _check_errors(c, f"success_criteria[{i}]")
     steps = plan.get("steps") or []
-    if not isinstance(steps, list) or not 1 <= len(steps) <= MAX_STEPS:
-        errs.append(f"'steps' 1–{MAX_STEPS} adım olmalı")
+    if not isinstance(steps, list) or not steps:
+        errs.append("'steps' en az bir adımlı liste olmalı")
     else:
         for i, s in enumerate(steps):
             if not isinstance(s, dict) or not s.get("title") or not s.get("intent"):
@@ -178,7 +178,7 @@ def apply_plan(m: Mission, plan: dict, keep_done: bool = False) -> None:
     chosen = plan.get("chosen") or {}
     m.method = {"chosen": str(chosen.get("name") or "")[:120], "why": str(chosen.get("why") or "")[:300],
                 "alternatives": [{k: str(x.get(k) or "")[:200] for k in ("name", "pro", "con")}
-                                 for x in (plan.get("methods") or []) if isinstance(x, dict)][:MAX_METHODS]}
+                                 for x in (plan.get("methods") or []) if isinstance(x, dict)]}
     m.success_criteria = _checks(plan.get("success_criteria"))
     new_steps = [Step(idx=0, title=str(s["title"])[:120], intent=str(s["intent"])[:1200],
                       tool_hints=[str(t) for t in (s.get("tool_hints") or [])][:8], checks=_checks(s.get("checks")))

@@ -167,9 +167,37 @@ def record_cost(model, usd):
             by_model = cost.setdefault("model", {})
             by_model[model or "?"] = round(float(by_model.get(model or "?", 0.0)) + usd, 6)
             _dirty = True
+    except Exception:
+        _swallowed()
+        return
+    try:
         _save()
     except Exception:
         _swallowed()
+    for sink in tuple(getattr(_COST_SINKS, "stack", None) or ()):
+        try:
+            sink(model or "?", usd)
+        except Exception:  # noqa: BLE001 — a scoped ledger must never break the LLM call path
+            _swallowed()
+
+
+# Step 5 T4b: scoped cost ledger (a mission's `maliyet`). Per thread: the LLM call and `record_cost` run on the
+# caller's thread, so a mission thread sees only its own calls. Visibility only, never a cap (ADR-044).
+_COST_SINKS = threading.local()
+
+
+@contextmanager
+def cost_scope(sink):
+    """While active on this thread, every `record_cost(model, usd)` also calls `sink(model, usd)`."""
+    stack = getattr(_COST_SINKS, "stack", None)
+    if stack is None:
+        stack = _COST_SINKS.stack = []
+    stack.append(sink)
+    try:
+        yield sink
+    finally:
+        if sink in stack:
+            stack.remove(sink)
 
 
 def count(unit, n=1):

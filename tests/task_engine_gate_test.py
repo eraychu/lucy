@@ -147,6 +147,13 @@ class Onay:
         return self.answers.pop(0) if self.answers else self.varsayilan
 
 
+def _judge_kw():
+    """T4b: tests never reach the default (network) progress judge; a fresh fuse root per engine."""
+    from core.loop_fuse import Fuse
+
+    return {"progress_judge": lambda m: "surdur", "fuse_root": Fuse("test")}
+
+
 def engine(planner_answers, worker, **kw):
     from core.task_engine.engine import Engine
     from core.task_engine.mission import MissionStore
@@ -160,8 +167,8 @@ def engine(planner_answers, worker, **kw):
     notes: list = []
     eng = Engine(MissionStore(tempfile.mkdtemp(prefix="lucy_eval_store_", dir=TMP)), planner_llm=planner_llm,
                  worker=worker, notifier=notes.append, env_text="- Python 3.12",
-                 ws_base=tempfile.mkdtemp(prefix="lucy_eval_ws_", dir=TMP), run_free=False, max_minutes=5,
-                 retry_sec=0.05, wait_tries=40, voice_policy=VoicePolicy(), **kw)
+                 ws_base=tempfile.mkdtemp(prefix="lucy_eval_ws_", dir=TMP), run_free=False,
+                 retry_sec=0.05, wait_tries=40, voice_policy=VoicePolicy(), **{**_judge_kw(), **kw})
     return eng, notes
 
 

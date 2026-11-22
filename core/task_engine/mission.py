@@ -49,8 +49,6 @@ STEP_STATES = ("bekliyor", "çalışıyor", "doğrulandı", "başarısız", "atl
 KINDS = ("gorev", "alt")                       # mission / sub-agent (MM4)
 ONCELIK = ("hemen", "normal", "kendi")         # tiers P1 > P2 Eray > P3 Lucy-own (MM2 §5)
 ON_DEP_FAIL = ("sor", "iptal")
-MAX_REPLANS = 2
-MAX_STEP_ATTEMPTS = 2
 
 
 class PhaseError(ValueError):
@@ -160,6 +158,12 @@ class Mission:
     @property
     def active(self) -> bool:
         return self.phase not in INACTIVE
+
+    @property
+    def sigorta(self) -> str | None:
+        """"dur" when the mission's loop fuse was tripped (persisted `fuse` state), else None (derived, no copy)."""
+        t = (self.fuse or {}).get("tripped") if isinstance(self.fuse, dict) else None
+        return "dur" if isinstance(t, dict) and t.get("karar") == "dur" else None
 
     @property
     def current_step(self) -> Step | None:

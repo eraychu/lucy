@@ -18,7 +18,9 @@
     "vision": [["anthropic", "claude-sonnet-5-5"]],
     "kirmizi_cizgi": [["anthropic", "claude-sonnet-5-5"], ["deepseek", null], ["openrouter", "deepseek/deepseek-v4.1-flash-1017"], ["groq", "openai/gpt-oss-120b"]],
     "research": [["anthropic", "claude-opus-5-5"], ["deepseek", null], ["openrouter", "deepseek/deepseek-v4.1-flash-1017"], ["gemini", "gemini-3.5-flash-lite"]],
-    "research_extract": [["anthropic", "claude-haiku-5-5"], ["deepseek", null], ["openrouter", "deepseek/deepseek-v4.1-flash-1017"]]
+    "research_extract": [["anthropic", "claude-haiku-5-5"], ["deepseek", null], ["openrouter", "deepseek/deepseek-v4.1-flash-1017"]],
+    "mission_critic": [["anthropic", "claude-opus-5-5"], ["deepseek", null], ["openrouter", "deepseek/deepseek-v4.1-flash-1017"], ["gemini", "gemini-3.5-flash-lite"]],
+    "mission_recover": [["anthropic", "claude-sonnet-5-5"], ["deepseek", null], ["openrouter", "deepseek/deepseek-v4.1-flash-1017"], ["gemini", "gemini-3.5-flash-lite"]]
   },
   "anthropic_profiles": {
     "understand": { "model": "claude-sonnet-5-5", "thinking": { "type": "between_tools" }, "effort": "low" },
@@ -37,7 +39,9 @@
     "recovery": { "model": "claude-opus-5-5", "thinking": { "type": "adaptive" }, "effort": "high" },
     "kirmizi_cizgi": { "model": "claude-sonnet-5-5", "thinking": { "type": "adaptive" }, "effort": "high" },
     "research": { "model": "claude-opus-5-5", "thinking": { "type": "adaptive" }, "effort": "high" },
-    "research_extract": { "model": "claude-haiku-5-5", "thinking": { "type": "adaptive" }, "effort": "low" }
+    "research_extract": { "model": "claude-haiku-5-5", "thinking": { "type": "adaptive" }, "effort": "low" },
+    "mission_critic": { "model": "claude-opus-5-5", "thinking": { "type": "adaptive" }, "effort": "high" },
+    "mission_recover": { "model": "claude-sonnet-5-5", "thinking": { "type": "adaptive" }, "effort": "medium" }
   },
   "pricing": {
     "claude-sonnet-5-5": [2.0, 10.0, 0.10],
@@ -64,7 +68,9 @@
     "kirmizi_cizgi": { "purpose": "kirmizi_cizgi", "temperature": 0.0, "max_tokens": 1500, "timeout": 30 },
     "donus": { "purpose": "understand", "temperature": 0.0, "max_tokens": 1200, "timeout": 20 },
     "research": { "purpose": "research", "temperature": 0.2, "max_tokens": 6000, "timeout": 120 },
-    "research_extract": { "purpose": "research_extract", "temperature": 0.0, "max_tokens": 1500, "timeout": 60 }
+    "research_extract": { "purpose": "research_extract", "temperature": 0.0, "max_tokens": 1500, "timeout": 60 },
+    "mission_critic": { "purpose": "mission_critic", "temperature": 0.0, "max_tokens": 600, "timeout": 60 },
+    "mission_recover": { "purpose": "mission_recover", "temperature": 0.0, "max_tokens": 1500, "timeout": 60 }
   },
   "scope": {
     "standard_max_attempts": 1,

@@ -71,6 +71,11 @@ _DEFAULTS = {
     # `research_extract` = question-focused extract of one page (Haiku; own purpose = own runaway fuse).
     "research": [_OPUS, ("deepseek", None), ("openrouter", None), ("gemini", None)],
     "research_extract": [_HAIKU, ("deepseek", None), ("openrouter", None)],
+    # Step 5 T4b: `mission_critic` = self-critique of a mission (progress judge "sürdür/vazgeç", T10 quality critic;
+    # Opus per ADR-046); `mission_recover` = ONE batched Q2 judgement over all unfinished missions after a restart
+    # (MM2; Sonnet-class, plan v3 P3).
+    "mission_critic": [_OPUS, ("deepseek", None), ("openrouter", None), ("gemini", None)],
+    "mission_recover": [_SONNET, ("deepseek", None), ("openrouter", None), ("gemini", None)],
 }
 
 # Rol profilleri (spec tablosu; config/agents.json → anthropic_profiles önceliklidir). Opus 5.5'te düşünme
@@ -80,12 +85,15 @@ _CONVERSE = {"model": CLAUDE_SONNET, "thinking": {"type": "between_tools"}, "eff
 _DEEP = {"model": CLAUDE_OPUS, "thinking": {"type": "adaptive"}, "effort": "high"}
 # Haiku 5.5 takes adaptive thinking only (no `between_tools`); low effort for short extracts.
 _EXTRACT = {"model": CLAUDE_HAIKU, "thinking": {"type": "adaptive"}, "effort": "low"}
+# Q2 recovery judgement (one batched JSON verdict, no tools): Sonnet with adaptive thinking, medium effort.
+_RECOVER = {"model": CLAUDE_SONNET, "thinking": {"type": "adaptive"}, "effort": "medium"}
 _ANTHROPIC_PROFILES: dict[str, dict] = {
     **{p: _LOW_LATENCY for p in ("understand", "live", "router", "observer")},
     **{p: _CONVERSE for p in ("chat", "summarize", "vision")},
     **{p: _DEEP for p in ("planner", "mission_planner", "mission_worker", "critic", "learn", "yasam_yansima",
-                              "recovery", "research")},
+                              "recovery", "research", "mission_critic")},
     "research_extract": _EXTRACT,
+    "mission_recover": _RECOVER,
 }
 
 _cache = {"path": None, "data": None}

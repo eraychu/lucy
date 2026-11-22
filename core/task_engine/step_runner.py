@@ -5,7 +5,9 @@ sohbete özet yazar, denetçi yolu konsol onayına düşer. Burada:
 - işçi yalnız bu adımı görür: görev, seçilen yöntem, plan (biten adımlar ✓), adımın kontrolleri, önceki adımların
   ÖZETİ (ham çıktı değil), Eray'ın notları, önceki denemenin neden başarısız olduğu;
 - araçlar kayıttan gelir (`core/tool_registry`), her çağrı risk → onay kapısından geçer (`ctx.gate`);
-- her turda iptal/duraklatma ve acil durdurma denetlenir; tur/çağrı sınırı vardır;
+- her turda iptal/duraklatma ve acil durdurma denetlenir; tur/çağrı sayısı sınırı YOK (step 5 T4b, ADR-044): döngüyü
+  döngü sigortası (`core/loop_fuse.Fuse`, görev sigortasının çocuğu) yakalar — aynı çağrı aynı sonucu ilerlemesiz
+  verirse "yöntem değiştir" notu, yine aynıysa adım "sigorta" ile durur (çağrı çalışmaz);
 - adımın başarısını işçinin cümlesi değil, ardından motorun çalıştırdığı doğrulayıcılar belirler.
 
 Adım 4 Görev 9 (`kirmizi_cizgi.v1`; `ctx.tek_karar`): HER çağrı (proje aracı ve dış araç) motorun tek karar kapısından
@@ -18,14 +20,13 @@ import json
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from core import loop_fuse
 from core.redline import icerik
 from core.task_engine import tek_karar as _tek_karar_acik
 from core.tool_registry import REGISTRY
 from core.tool_result import classify
 
-MAX_ROUNDS = 12
-MAX_CALLS = 20
-RESULT_MAX = 6000
+RESULT_MAX = 6000   # engineering limit (ADR-044): tool-result chars sent back to the worker (context size)
 
 WORKER_SYSTEM = """Sen Lucy'nin işçi zihnisin: Eray'ın verdiği görevin YALNIZ şu anki adımını araçlarla yapıyorsun.
 - Dosyaları yalnız proje araçlarıyla, çalışma klasörüne GÖRELİ yollarla yaz/düzenle. Dosya başına en fazla ~200 satır.
@@ -46,7 +47,8 @@ class StepOutcome:
     statuses: list = field(default_factory=list)      # [(araç, durum)]
     calls: int = 0
     rounds: int = 0
-    stopped: str = ""                                  # "" | iptal | duraklat | sınır | model_hatası
+    stopped: str = ""                                  # "" | iptal | duraklat | sigorta | model_hatası
+    sigorta: str = ""                                  # last non-devam fuse verdict of this run ("" | yontem_degistir | dur)
 
 
 def _plan_view(m) -> str:
@@ -153,8 +155,13 @@ def _tek_karar_yurut(name: str, args: dict, ctx: Any, spec, external) -> str:
 
 def run_step(m, step, ctx: Any, worker: Callable[[list, list], dict], *, prev_summaries: list[str] | None = None,
              notes: list[str] | None = None, last_failure: str = "", tool_names=None,
-             external_tools: list[dict] | None = None, external: Callable[[str, dict], str] | None = None) -> StepOutcome:
+             external_tools: list[dict] | None = None, external: Callable[[str, dict], str] | None = None,
+             fuse: loop_fuse.Fuse | None = None) -> StepOutcome:
+    """Run one attempt of `step`. `fuse`: this run's loop fuse (the engine passes a child of the mission fuse); None →
+    a fresh local one. The loop ends when the worker answers without tool calls, on cancel/pause, a model error, or
+    when the fuse says the work is going round in circles — never on a round or call count."""
     out = StepOutcome()
+    fz = fuse if fuse is not None else loop_fuse.Fuse(f"adim:{getattr(m, 'id', '')}.{getattr(step, 'idx', 0)}")
     tek = bool(getattr(ctx, "tek_karar", False))
     messages = build_messages(m, step, prev_summaries=prev_summaries or [], notes=notes or [],
                               last_failure=last_failure, tek_karar=tek)
@@ -163,13 +170,22 @@ def run_step(m, step, ctx: Any, worker: Callable[[list, list], dict], *, prev_su
         from core.brain_tools import with_gerekce
 
         tools = with_gerekce(tools, True)
-    for _ in range(MAX_ROUNDS):
+
+    def _stop(v: loop_fuse.Verdict) -> StepOutcome:
+        out.stopped, out.sigorta = "sigorta", loop_fuse.DUR
+        out.summary = loop_fuse.message(v)
+        return out
+
+    while True:
         if ctx.cancelled():
             out.stopped = "iptal"
             return out
         if ctx.paused():
             out.stopped = "duraklat"
             return out
+        tripped = fz.check()
+        if tripped.dur:   # this run's fuse or an ancestor (mission / ROOT) was stopped
+            return _stop(tripped)
         out.rounds += 1
         try:
             resp = worker(messages, tools)
@@ -186,21 +202,28 @@ def run_step(m, step, ctx: Any, worker: Callable[[list, list], dict], *, prev_su
             {"id": c["id"], "type": "function",
              "function": {"name": c["name"], "arguments": json.dumps(c.get("arguments") or {}, ensure_ascii=False)}}
             for c in calls]})
-        for c in calls:
+        for i, c in enumerate(calls):
             if ctx.cancelled():
                 out.stopped = "iptal"
                 return out
-            if out.calls >= MAX_CALLS:
-                out.stopped = "sınır"
-                out.summary = f"araç çağrısı sınırı ({MAX_CALLS}) doldu"
-                return out
+            args = dict(c.get("arguments") or {})
+            v = fz.before(c["name"], args)
+            if v.dur:   # the same call already gave the same result with no progress: it is not run again
+                for rest in calls[i:]:   # every announced call gets an answer (provider message contract)
+                    messages.append({"role": "tool", "tool_call_id": rest["id"], "content": loop_fuse.message(v)})
+                return _stop(v)
             out.calls += 1
-            res = execute_tool(c["name"], dict(c.get("arguments") or {}), ctx, external)
+            res = execute_tool(c["name"], args, ctx, external)
             out.statuses.append((c["name"], classify(res, c["name"]).status))
+            v = fz.after(c["name"], args, res)
+            note = loop_fuse.message(v)
+            if note:
+                out.sigorta = v.karar
             # Bayrak açıkken kırpma veri sınırını kırmaz (kesim açık `<dis_veri>` bloğuna düşerse blok kapanır); eski
             # yol birebir `res[:RESULT_MAX]`.
-            messages.append({"role": "tool", "tool_call_id": c["id"],
-                             "content": icerik.kisalt(res, RESULT_MAX) if tek else res[:RESULT_MAX]})
-    out.stopped = "sınır"
-    out.summary = out.summary or f"tur sınırı ({MAX_ROUNDS}) doldu"
-    return out
+            body = icerik.kisalt(res, RESULT_MAX) if tek else res[:RESULT_MAX]
+            messages.append({"role": "tool", "tool_call_id": c["id"], "content": f"{body}\n{note}" if note else body})
+            if v.dur:
+                for rest in calls[i + 1:]:
+                    messages.append({"role": "tool", "tool_call_id": rest["id"], "content": note})
+                return _stop(v)

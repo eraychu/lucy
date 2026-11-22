@@ -29,20 +29,30 @@ yetkisi, ctx)`'ten geçer (`_tek_kapi`); RUN/R2 soruları, `RUN_QUESTION` ve `mi
 Adım 4 Görev 10 (K17): Lucy'nin kendi görevinde (`lucy_hedefi`) Eray buradayken ekranda iz bırakan adım (gui / gezinme;
 `core/brain_exec._k17_bekle`, beyinle tek kaynak) çalışmaz; işçi terminal/dosya/ağ işini sürdürür. Adım bu yüzden
 doğrulanamadıysa deneme sayılmaz: görev `duraklatıldı` ("Eray burada; görsel adım bekliyor") olur, Eray uzaklaşınca
-adım yeniden denenir (iptal ve görevin süresi bekleyişi keser).
+adım yeniden denenir (iptal bekleyişi keser).
+
+Step 5 T4b (ADR-044): no clock and no attempt/replan counts end a mission. The loop fuse (`core/loop_fuse`; mission
+fuse `gorev:<id>` under `fuse_root`, one child per step run) stops real loops (same call, same result, same state with
+no progress); between them the progress judge (`progress_judge`, default `judge_progress` on the `mission_critic`
+role) decides "sürdür" or "vazgeç" when attempts keep failing without verified progress. Every wait (approval, K17,
+pause) runs inside the scheduler's `yield_slot(mid)` so a waiting mission holds no concurrency slot; the K17 wait has
+no timer (it ends when Eray leaves or the mission is cancelled).
 """
 from __future__ import annotations
 
+import hashlib
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Callable
 
+from core import loop_fuse
+from core.jarvis_log import swallowed as _swallowed
 from core.task_engine import planner, scan, step_runner, tek_karar, verify, voice, workspace, ws_tools
-from core.task_engine.mission import MAX_REPLANS, MAX_STEP_ATTEMPTS, Mission, MissionStore, PhaseError
+from core.task_engine.mission import Mission, MissionStore, PhaseError
 from core.task_engine.proc import kill_tree
 from core.tool_registry import REGISTRY
 from core.turn import provenance
@@ -53,8 +63,64 @@ RUN_QUESTION = ("Yazdığım kodu bu görev boyunca çalıştırıp denememe izi
                 "(Görev başına bir kez soruyorum; kod yalnız proje klasöründe çalışır.)")   # eski yol (bayrak kapalı)
 _T4_ARGLARI = ("path", "file_path", "target", "directory")   # dış araçta T4 kum havuzu (beyinle aynı alanlar)
 # Mühendislik (davranış sayısı DEĞİL): K17 bekleyişinde varlık otoritesinin yeniden yoklanma aralığı (sn); bekleyiş
-# iptal olayıyla da kesilir (`cancel_event.wait`), meşgul döngü değildir.
-_GORSEL_YOKLAMA_SN = 2.0
+# iptal olayıyla da kesilir (`cancel_event.wait`), meşgul döngü değildir. Bekleyişin süre sınırı YOK (T4b).
+_GORSEL_YOKLAMA_SN = 2.0   # engineering limit (ADR-044): presence re-read interval, not a behaviour clock
+
+# Progress judge (T4b; contract `contracts.ENGINE_KWARGS["progress_judge"]`): Callable[[Mission], str].
+SURDUR, VAZGEC = "surdur", "vazgec"
+JUDGE_SYSTEM = """Sen Lucy'nin öz-eleştiri zihnisin. Lucy'nin bir görevinde denemeler doğrulanmadan başarısız oluyor.
+Kayda bak ve karar ver: iş gerçekten ilerliyor mu, yoksa farklı ama sonuçsuz denemelerle dönüp duruyor mu?
+- "surdur": son denemeler yeni bir şey öğretti, hata daralıyor, denenmemiş makul bir yol var ya da iş doğası gereği
+  uzun ve adımlar doğrulanarak ilerliyor.
+- "vazgec": denemeler birbirinin benzeri, doğrulanmış ilerleme yok, aynı engele takılıyor ya da hedef bu ortamda
+  ulaşılamaz görünüyor. Vazgeçmek dürüstlüktür; boşa deneme yapma.
+Süreye ya da deneme sayısına göre karar verme; kanıta göre karar ver. Yalnız JSON döndür:
+{"karar": "surdur" | "vazgec", "neden": "kısa Türkçe gerekçe"}"""
+
+
+def _iz(*parts: Any) -> str:
+    """Fingerprint for fuse checkpoints: volatile parts (clock, temp paths, pids) masked (formatting only)."""
+    raw = "\n".join(loop_fuse.mask(str(p or "")) for p in parts)
+    return hashlib.sha256(raw.encode("utf-8", "replace")).hexdigest()[:24]
+
+
+def judge_messages(m: Mission, yer: str = "", durum: str = "") -> list[dict]:
+    """The progress judge's view of the mission record (summaries and verifier output only, no raw tool data)."""
+    rows = []
+    for st in m.steps:
+        last = st.attempts[-1] if st.attempts else {}
+        rows.append(f"{st.idx + 1}. {st.title} [{st.status}] deneme: {len(st.attempts)}"
+                    + (f" — son: {str(last.get('summary') or '')[:160]}" if last else ""))
+    tried = [f"- {d.get('ad', '')}: {str(d.get('neden') or '')[:200]}" for d in m.denenen_yontemler[-8:]]
+    ev = [f"- {e.get('check')} {'✓' if e.get('ok') else '✗'} {str(e.get('detail') or '')[:160]}"
+          for e in m.evidence[-12:]]
+    parts = [f"GÖREV: {m.goal}", f"SEÇİLEN YÖNTEM: {m.method.get('chosen', '')}", "",
+             "DENENEN YÖNTEMLER:", *(tried or ["-"]), "", "ADIMLAR:", *(rows or ["-"]), "",
+             "SON KANITLAR (doğrulayıcı çıktısı):", *(ev or ["-"])]
+    if yer or durum:
+        parts += ["", f"ŞU AN BAŞARISIZ OLAN: {yer}", str(durum or "")[:1500]]
+    return [{"role": "system", "content": JUDGE_SYSTEM}, {"role": "user", "content": "\n".join(parts)}]
+
+
+def judge_llm(m: Mission, yer: str = "", durum: str = "") -> tuple[str, str]:
+    """Default progress judge on the `mission_critic` role -> (karar, neden). The model decides (ADR-043); code only
+    reads the JSON field. Any failure -> SURDUR (a blip must not end a long job; the fuse still stops real loops)."""
+    from core.llm_gateway import create
+
+    try:
+        r = create("mission_critic", messages=judge_messages(m, yer, durum), temperature=0.0, max_tokens=600,
+                   timeout=60, response_format={"type": "json_object"})
+        d = planner._extract_json(str(r.choices[0].message.content or "")) or {}
+    except Exception:  # noqa: BLE001 — provider errors vary; the judge fails open to "sürdür"
+        _swallowed()
+        return SURDUR, ""
+    karar = str(d.get("karar") or "").strip().lower()
+    return (VAZGEC if karar == VAZGEC else SURDUR), str(d.get("neden") or "")[:300]
+
+
+def judge_progress(m: Mission) -> str:
+    """Contract form of the default judge: Mission -> 'surdur' | 'vazgec'."""
+    return judge_llm(m)[0]
 
 
 def _karar_olgulari() -> dict:
@@ -124,6 +190,8 @@ class MissionContext:
         # Final dalga C1: kapının geçirdiği çağrının `Karar.tasinan`'ı — araç başarıyla çalışınca `step_runner` kayda
         # yazar (`provenance.note_moved`); her kapı çağrısı sıfırlar.
         self.tasinan_bekleyen: tuple = ()
+        self.fuse: loop_fuse.Fuse | None = None   # T4b: mission loop fuse (`run` restores it from `Mission.fuse`)
+        self.yanilgi: set = set()                 # T4b: failure places already seen this run (first one: no judge)
 
     @property
     def workspace(self) -> Path | None:
@@ -155,9 +223,10 @@ class Engine:
                  on_progress: Callable[[Mission, str], None] | None = None,
                  on_finished: Callable[[Mission], None] | None = None,
                  env_text: str | None = None, skills_fn: Callable[[str], str] | None = None,
-                 ws_base: str | Path | None = None, run_free: bool | None = None, max_minutes: float | None = None,
+                 ws_base: str | Path | None = None, run_free: bool | None = None,
                  retry_sec: float = 30.0, wait_tries: int = 20, voice_policy: voice.VoicePolicy | None = None,
-                 external_tools: list[dict] | None = None, external: Callable[[str, dict], str] | None = None):
+                 external_tools: list[dict] | None = None, external: Callable[[str, dict], str] | None = None,
+                 fuse_root: loop_fuse.Fuse | None = None, progress_judge: Callable[[Mission], str] | None = None):
         self.store = store or MissionStore()
         self.planner_llm = planner_llm
         self.worker = worker or step_runner.default_worker
@@ -167,7 +236,9 @@ class Engine:
         self.skills_fn = skills_fn
         self.ws_base = ws_base
         self.run_free = bool(self._cfg("task_engine.run_free", False) if run_free is None else run_free)
-        self.max_minutes = float(max_minutes if max_minutes is not None else self._cfg("task_engine.max_minutes", 30.0))
+        # T4b: parent of every mission fuse (None = process-wide ROOT) and the progress judge (None = `judge_llm`).
+        self.fuse_root = fuse_root if fuse_root is not None else loop_fuse.ROOT
+        self.progress_judge = progress_judge
         self.retry_sec, self.wait_tries = float(retry_sec), int(wait_tries)
         self.voice = voice_policy or voice.VoicePolicy()
         self.external_tools = list(external_tools or [])
@@ -258,10 +329,19 @@ class Engine:
     def save(self, m: Mission) -> None:
         ctx = self._ctx.get(m.id)
         kutu = ctx.kutu if ctx is not None and ctx.mission is m else None
+        fuse = ctx.fuse if ctx is not None and ctx.mission is m else None
         with self._lock:
             if kutu is not None:   # görev kutusunun izi kayda (yeniden açılan görev izini yitirmesin; ham içerik yok)
                 m.koken = {k: v for k, v in provenance.handoff(kutu).items() if k != "yetki"}
+            if fuse is not None:   # T4b: the fuse state lives in the mission record (single authority)
+                m.fuse = fuse.state()
             self.store.save(m)
+
+    def _yield_slot(self, mid: str):
+        """T4b: every wait runs inside the scheduler's `yield_slot(mid)` (MM2 contract): the concurrency slot is
+        returned during the wait and re-acquired after. No scheduler yet → no slot to yield."""
+        ys = getattr(getattr(self, "scheduler", None), "yield_slot", None)
+        return ys(mid) if callable(ys) else nullcontext()
 
     def _progress(self, m: Mission) -> None:
         self.save(m)
@@ -302,8 +382,9 @@ class Engine:
             if i == 0:
                 self._phase(m, "onay_bekliyor", "Eray'ın onayı bekleniyor")
                 self._notify(m, "need_input", f"Onayın gerekiyor: {question}")
-            if not self._wait(ctx, self.retry_sec):
-                return False
+            with self._yield_slot(m.id):
+                if not self._wait(ctx, self.retry_sec):
+                    return False
         return False
 
     def gate(self, ctx: MissionContext, risk: str, name: str, args: dict) -> bool | Engel:
@@ -476,8 +557,9 @@ class Engine:
             def soran(n, istek):
                 ham.append(self.approver(approval.question(n, istek), m))
                 return ham[-1]
-        cevap = tool_guard.approval_channel(soran, cancel_event=ctx.cancel_event)(
-            name, tool_guard.OnayIstegi(run_args, karar))
+        with self._yield_slot(m.id):   # T4b: no slot is held while Eray is being asked
+            cevap = tool_guard.approval_channel(soran, cancel_event=ctx.cancel_event)(
+                name, tool_guard.OnayIstegi(run_args, karar))
         if cevap is None:
             return self._calismaz(ctx, name, replace(karar, eylem="ertele"), None, None)
         if not cevap:
@@ -609,26 +691,34 @@ class Engine:
         m = ctx.mission
         prev = m.phase
         self._phase(m, "duraklatıldı", "Eray bekletti")
-        while ctx.paused() and not ctx.cancelled():
-            time.sleep(0.2)
+        with self._yield_slot(m.id):
+            while ctx.paused() and not ctx.cancelled():
+                time.sleep(0.2)   # engineering limit (ADR-044): pause re-check interval
         if ctx.cancelled():
             return False
         self._phase(m, prev if prev in ("yürütülüyor",) else "yürütülüyor", "devam")
         return True
 
-    def _gorsel_bekle(self, ctx: MissionContext, deadline: float) -> str:
+    def _gorsel_bekle(self, ctx: MissionContext) -> str:
         """K17 (Görev 10): Lucy'nin kendi görevinde Eray buradayken görsel adım çalışmadı. Görev `duraklatıldı`
         ("Eray burada; görsel adım bekliyor") olur; varlık otoritesi her yoklamada TAZE okunur (kopya durum yok). Eray
-        uzaklaşınca "devam" (adım yeniden denenir); iptal → "iptal"; görevin süresi dolarsa "sure"."""
+        uzaklaşınca "devam" (adım yeniden denenir); iptal → "iptal". T4b: süre sınırı yok; bekleyiş zamanlayıcı
+        yuvasını bırakır (`yield_slot`). Eray'ın uzaklaşması yeni bilgidir: sigortaya ilerleme olarak yazılır (görsel
+        adımın yeniden denenmesi döngü sayılmaz)."""
         bx = _beyin_eslemesi()
         m = ctx.mission
         self._phase(m, "duraklatıldı", f"{bx.gorsel_bekliyor} (K17)")
+        bekledi = False
         try:
-            while bx.k17_bekler(provenance.current(), _karar_olgulari()):
-                if time.monotonic() > deadline:
-                    return "sure"
-                if ctx.cancel_event.wait(_GORSEL_YOKLAMA_SN):
-                    return "iptal"
+            with self._yield_slot(m.id):
+                while bx.k17_bekler(provenance.current(), _karar_olgulari()):
+                    bekledi = True
+                    if ctx.cancel_event.wait(_GORSEL_YOKLAMA_SN):
+                        return "iptal"
+            # Only a real wait is new information; if the facts disagree (gate held, no wait) the retried calls repeat
+            # with the same results and the fuse ends that loop instead of a clock.
+            if bekledi and ctx.fuse is not None:
+                ctx.fuse.progress("bilgi", f"k17_bitti:{time.time_ns()}")
             return "devam"
         finally:
             if m.phase == "duraklatıldı":
@@ -636,12 +726,63 @@ class Engine:
 
     def _replan(self, ctx: MissionContext, context: str, kind: str = "problem") -> bool:
         m = ctx.mission
-        m.replans += 1
+        m.replans += 1   # visibility only (T4b): no replan ceiling; the fuse and the progress judge end loops
+        m.denenen_yontemler.append({"ad": str(m.method.get("chosen") or "")[:120], "iz": _iz(context),
+                                    "neden": str(context or "")[:200], "t": time.time()})
         self._notify(m, kind, f"Takıldım, yöntemi değiştiriyorum: {context[:200]}")
-        tried = f"Denenen yöntem: {m.method.get('chosen', '')}. " + context
+        names = "; ".join(dict.fromkeys(str(d.get("ad") or "") for d in m.denenen_yontemler if d.get("ad")))
+        tried = f"Denenen yöntemler: {names or '-'}. " + context
         return self._plan(ctx, replan_context=tried, ask=False)
 
-    def _execute(self, ctx: MissionContext, deadline: float) -> str:
+    def _judge(self, ctx: MissionContext, yer: str, durum: str) -> tuple[str, str]:
+        """Ask the progress judge; the verdict is kept in `Mission.elestiri` (tur "ilerleme"). Errors → SURDUR."""
+        m = ctx.mission
+        neden = ""
+        try:
+            if self.progress_judge is not None:
+                karar = str(self.progress_judge(m) or "").strip().lower()
+            else:
+                karar, neden = judge_llm(m, yer, durum)
+        except Exception:  # noqa: BLE001 — an injected judge must not crash the mission; fail open to "sürdür"
+            _swallowed()
+            karar = SURDUR
+        karar = VAZGEC if karar == VAZGEC else SURDUR
+        m.elestiri.append({"t": time.time(), "tur": "ilerleme", "yer": str(yer)[:120], "karar": karar,
+                           "neden": neden})
+        return karar, neden
+
+    def _basarisiz(self, ctx: MissionContext, yer: str, baslik: str, durum: str) -> str:
+        """A verified failure at `yer` ("adim:<idx>" or "son"; `durum` = verifier output only). Returns "tekrar"
+        (retry the step), "plan" (replan) or "bitti" (mission failed honestly, `_fail` done).
+        - fuse checkpoint: the same failure state under the same method with no progress since → first "yöntem
+          değiştir" (replan), then "dur" (loop: honest failure);
+        - otherwise the first failure at a place is ordinary work (retry / replan without asking anyone); any further
+          failure there goes to the progress judge, which may say "vazgeç" (different but fruitless attempts)."""
+        m = ctx.mission
+        yontem = str(m.method.get("chosen") or "")
+        v = ctx.fuse.checkpoint(_iz(yer, durum), _iz(yontem)) if ctx.fuse is not None else loop_fuse.Verdict("devam")
+        if v.dur:
+            m.failure_reason = (f"aynı yerde dönüyorum: {baslik} — aynı sonuç ilerleme olmadan tekrarlandı "
+                                f"({durum[:160]})")[:400]
+            self._fail(ctx)
+            return "bitti"
+        anahtar = ("son",) if yer == "son" else (yer, yontem)
+        ilk = anahtar not in ctx.yanilgi
+        ctx.yanilgi.add(anahtar)
+        sonraki = "plan" if (yer == "son" or v.karar == loop_fuse.YONTEM_DEGISTIR) else "tekrar"
+        if ilk and v.devam:
+            return sonraki
+        karar, neden = self._judge(ctx, baslik, durum)
+        if karar == VAZGEC:
+            m.failure_reason = (f"ilerlemiyorum: {baslik} — denemeler doğrulanmış bir sonuç vermedi"
+                                + (f" ({neden})" if neden else f" ({durum[:160]})"))[:400]
+            if ctx.fuse is not None:
+                ctx.fuse.trip(m.failure_reason)
+            self._fail(ctx)
+            return "bitti"
+        return sonraki
+
+    def _execute(self, ctx: MissionContext) -> str:
         m = ctx.mission
         prev = [f"{s.title}: {s.attempts[-1].get('summary', '')}" for s in m.steps
                 if s.status == "doğrulandı" and s.attempts]
@@ -650,8 +791,9 @@ class Engine:
                 return self._cancel(ctx)
             if ctx.paused() and not self._wait_pause(ctx):
                 return self._cancel(ctx)
-            if time.monotonic() > deadline:
-                m.failure_reason = f"süre doldu ({self.max_minutes:g} dk)"
+            durdu = ctx.fuse.check() if ctx.fuse is not None else None
+            if durdu is not None and durdu.dur:   # mission fuse / ROOT stopped from outside (e.g. RunawayLoop)
+                m.failure_reason = f"aynı yerde dönüyorum: {durdu.neden}"[:400]
                 self._fail(ctx)
                 return "failed"
             if m.pending_notes():   # Eray'ın ek isteği: adım sınırında plana katılır
@@ -664,30 +806,34 @@ class Engine:
                 break
             m.begin_step(step)   # T4a: in-flight marker reaches disk (via _progress) before any side effect
             self._progress(m)
-            failure, attempt = "", 0
-            while attempt < MAX_STEP_ATTEMPTS:
+            failure = ""
+            while True:   # T4b: no attempt ceiling — `_basarisiz` (fuse + progress judge) decides
                 if step.inflight is None:   # retry: a new run, marked and saved before it starts
                     m.begin_step(step)
                     self.save(m)
                 bekleyen0, gorsel0 = ctx.ertelenen, ctx.gorsel_bekleyen
+                adim_sigortasi = loop_fuse.Fuse(f"adim:{m.id}.{step.idx}", parent=ctx.fuse)
                 out = step_runner.run_step(m, step, ctx, self.worker, prev_summaries=prev, last_failure=failure,
                                            tool_names=ws_tools.TOOL_NAMES, external_tools=self.external_tools,
-                                           external=self._external(ctx))
+                                           external=self._external(ctx), fuse=adim_sigortasi)
                 if out.stopped == "iptal" or ctx.cancelled():
                     return self._cancel(ctx)
                 if out.stopped == "duraklat":
                     if not self._wait_pause(ctx):
                         return self._cancel(ctx)
                     continue
-                attempt += 1
                 results = verify.run_all(step.checks, m.workspace, self._vctx(ctx))
                 for c, ok, d in results:
                     m.add_evidence(c, ok, d)
                 passed = bool(results) and all(ok is True for _c, ok, _d in results)
                 m.record_attempt(step, {"ok": passed, "summary": out.summary[:300],
-                                        "statuses": out.statuses[-12:], "stopped": out.stopped})
+                                        "statuses": out.statuses[-12:], "stopped": out.stopped,
+                                        "yontem": str(m.method.get("chosen") or "")[:120],
+                                        "sigorta": out.sigorta})
                 if passed:
                     step.status = "doğrulandı"
+                    if ctx.fuse is not None:   # a verified step is progress
+                        ctx.fuse.progress("adim", f"{step.idx}:{_iz(step.title, step.intent)}")
                     prev.append(f"{step.title}: {out.summary[:200]}")
                     if any(n in VISIBLE_TOOLS and st == "ok" for n, st in out.statuses):
                         self._notify(m, "visible", f"{step.title} — görünür sonuç hazır")
@@ -697,15 +843,8 @@ class Engine:
                 if ctx.tek_karar and ctx.gorsel_bekleyen > gorsel0:
                     # K17 (Görev 10): adımın görsel kısmı Eray buradayken çalışmadı — deneme sayılmaz; Eray uzaklaşınca
                     # adım yeniden denenir (terminal/dosya/ağ kısmı bu sırada yapıldı).
-                    sonuc = self._gorsel_bekle(ctx, deadline)
-                    if sonuc == "iptal":
+                    if self._gorsel_bekle(ctx) == "iptal":
                         return self._cancel(ctx)
-                    if sonuc == "sure":
-                        m.failure_reason = (f"süre doldu ({self.max_minutes:g} dk; Eray buradayken görsel adım "
-                                            "bekledi)")
-                        self._fail(ctx)
-                        return "failed"
-                    attempt -= 1
                     failure = ""
                     continue
                 if ctx.tek_karar and ctx.ertelenen > bekleyen0:
@@ -716,19 +855,20 @@ class Engine:
                     m.cursor += 1
                     self._progress(m)
                     break
-                failure = "; ".join(f"{getattr(c, 'kind', c)}: {d}" for c, ok, d in results if ok is not True)
-                if out.summary:
-                    failure += f" | işçinin özeti: {out.summary[:200]}"
+                durum = "; ".join(f"{getattr(c, 'kind', c)}: {d}" for c, ok, d in results if ok is not True)
+                if not results:
+                    durum = "adımın doğrulayıcı sonucu yok"
+                failure = durum + (f" | işçinin özeti: {out.summary[:200]}" if out.summary else "")
                 self._progress(m)
-            else:
-                step.status = "başarısız"
-                if m.replans < MAX_REPLANS:
-                    if not self._replan(ctx, f"'{step.title}' adımı {MAX_STEP_ATTEMPTS} denemede doğrulanamadı: {failure}"):
-                        return "failed"
+                sonraki = self._basarisiz(ctx, f"adim:{step.idx}", f"'{step.title}'", durum)
+                if sonraki == "tekrar":
                     continue
-                m.failure_reason = f"'{step.title}' adımı doğrulanamadı ({failure[:200]})"
-                self._fail(ctx)
-                return "failed"
+                if sonraki == "bitti":
+                    return "failed"
+                step.status = "başarısız"
+                if not self._replan(ctx, f"'{step.title}' adımı doğrulanamadı: {failure}"):
+                    return "failed"
+                break   # the outer loop runs the new plan (verified steps kept, cursor from `apply_plan`)
         return "ok"
 
     def _final_verify(self, ctx: MissionContext) -> tuple[bool, str]:
@@ -740,6 +880,17 @@ class Engine:
         failed = [f"{getattr(c, 'kind', c)}: {d}" for c, ok, d in results if ok is not True]
         return (bool(results) and not failed), "; ".join(failed)
 
+    def _maliyet_kaydi(self, m: Mission) -> Callable[[str, float], None]:
+        """Cost sink for `metrics.cost_scope`: the mission's own `maliyet` ledger (visibility, never a cap)."""
+        def sink(model: str, usd: float) -> None:
+            with self._lock:
+                d = m.maliyet if isinstance(m.maliyet, dict) else {}
+                d["toplam_usd"] = round(float(d.get("toplam_usd") or 0.0) + float(usd), 6)
+                by = d.setdefault("model", {})
+                by[model] = round(float(by.get(model) or 0.0) + float(usd), 6)
+                m.maliyet = d
+        return sink
+
     def run(self, mid: str) -> Mission:
         m = self.store.load(mid)
         if m is None:
@@ -749,8 +900,11 @@ class Engine:
         ctx.mission = m
         ctx.tek_karar = tek_karar()
         ctx.ertelenen = ctx.gorsel_bekleyen = 0
-        deadline = time.monotonic() + self.max_minutes * 60.0
-        with self._gorev_kutusu(ctx):
+        ctx.fuse = loop_fuse.Fuse.restore(m.fuse, parent=self.fuse_root, scope=f"gorev:{m.id}")
+        ctx.yanilgi = set()
+        from core import metrics
+
+        with self._gorev_kutusu(ctx), metrics.cost_scope(self._maliyet_kaydi(m)):
             try:
                 if not m.workspace:
                     m.workspace = str(workspace.create(m.goal, base=Path(self.ws_base) if self.ws_base else None))
@@ -758,7 +912,7 @@ class Engine:
                 if not self._plan(ctx):
                     return m
                 while True:
-                    if self._execute(ctx, deadline) != "ok":
+                    if self._execute(ctx) != "ok":
                         break
                     if ctx.tek_karar and any(s.status == "onay_bekliyor" for s in m.steps):
                         self._onay_bekle(ctx)   # F12: bekleyen adım varken görev tamamlanamaz; kalıcı bekler
@@ -778,10 +932,8 @@ class Engine:
                     if ctx.tek_karar and ctx.ertelenen > bekleyen0:
                         self._onay_bekle(ctx)   # son kontrolün kod çalıştırması ertelendi: yeniden plan değil, bekle
                         break
-                    if m.replans >= MAX_REPLANS:
-                        m.failure_reason = f"son kontroller geçmedi ({why[:200]})"
-                        self._fail(ctx)
-                        break
+                    if self._basarisiz(ctx, "son", "son ölçütler", why) != "plan":
+                        break   # "bitti": failed honestly (loop or the judge said vazgeç)
                     if not self._replan(ctx, f"Adımlar bitti ama son ölçütler geçmedi: {why}"):
                         break
             except Exception as exc:  # noqa: BLE001 — motor çökmesi görevi yarım bırakmamalı: dürüst başarısızlık

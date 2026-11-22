@@ -55,7 +55,6 @@ SETTINGS: dict[str, Setting] = {
     "task_engine.enabled": Setting(bool, False, "Görev Motoru: tek istekten çok adımlı işi planlayıp kanıtla bitirme (ADR-041; S8 canlı denemesine kadar KAPALI; G-SEC: tercih dosyasından açılmaz, yalnız ortam)"),
     "task_engine.workspace_root": Setting(str, "", "Görev projelerinin kök klasörü (boş = Belgeler\\LucyProjeleri)", prefs=True),
     "task_engine.run_free": Setting(bool, False, "ESKİ YOL (kirmizi_cizgi.v1 kapalıyken): temiz taramalı proje kodunu onaysız çalıştır (KAPALI: görev başına bir onay). Bayrak açıkken kullanılmaz: karar red_line'dan, proje kodu çalıştırma serbest (Adım 4 Görev 9)", prefs=True),
-    "task_engine.max_minutes": Setting(float, 30.0, "Bir görevin en uzun süresi (dk); aşılınca dürüst başarısızlık", prefs=True),
     # ---- Kırmızı çizgi (Adım 4) ----
     # mühendislik: bir işten önce alınacak agent_journal anlık görüntüsünün toplam sınırı; aşılırsa iş geri alınamaz sayılır
     "kirmizi_cizgi.snapshot_max_mb": Setting(float, 512.0, "Üzerine yazma öncesi anlık görüntü toplam sınırı (MB; mühendislik değeri)"),

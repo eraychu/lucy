@@ -1,8 +1,9 @@
 """ADR-041 S4 — Görev Motoru uçtan uca (senaryolu sahte planlayıcı/işçi; dosyalar ve süreçler GERÇEK, geçici klasörde).
 
-Senaryolar: düzeltmeli mutlu yol (çalıştırma onayı görev başına BİR kez) · imkânsız adım → 2 yeniden plan → dürüst
-başarısızlık · iptal → alt süreç ölür · görev ortasında "şunu da ekle" · Eray yokken onay bekleme · onay kanalı yok →
-ret · engelleyici soru → cevapla yeniden plan · konuşma seyrekleştirme.
+Senaryolar: düzeltmeli mutlu yol (çalıştırma onayı görev başına BİR kez) · imkânsız adım → sigorta: bir yöntem
+değişikliği, sonra dürüst başarısızlık (T4b) · sonuçsuz denemeler → ilerleme yargıcı vazgeçer · 30 adımlı
+plan · adımda tur sınırı yok · K17/duraklatma bekleyişi yield_slot içinde, süresiz · görev maliyet defteri ·
+iptal → alt süreç ölür · görev ortasında "şunu da ekle" · Eray yokken onay bekleme · onay kanalı yok → ret · engelleyici soru → cevapla yeniden plan · konuşma seyrekleştirme.
 """
 import json
 import os
@@ -65,6 +66,13 @@ def done(text="tamam"):
     return {"content": text, "tool_calls": []}
 
 
+def _judge_kw():
+    """T4b: tests never reach the default (network) progress judge; a fresh fuse root per engine."""
+    from core.loop_fuse import Fuse
+
+    return {"progress_judge": lambda m: "surdur", "fuse_root": Fuse("test")}
+
+
 def engine(planner_answers, worker, **kw):
     from core.task_engine.engine import Engine
     from core.task_engine.mission import MissionStore
@@ -80,8 +88,8 @@ def engine(planner_answers, worker, **kw):
     notes = []
     eng = Engine(MissionStore(tempfile.mkdtemp(prefix="te_store_")), planner_llm=planner_llm, worker=worker,
                  notifier=notes.append, env_text="- Python 3.12; pygame var", ws_base=tempfile.mkdtemp(prefix="te_ws_"),
-                 run_free=False, max_minutes=5, retry_sec=0.05, wait_tries=40,
-                 voice_policy=VoicePolicy(), **kw)
+                 run_free=False, retry_sec=0.05, wait_tries=40,
+                 voice_policy=VoicePolicy(), **{**_judge_kw(), **kw})
     return eng, seen, notes
 
 
@@ -133,18 +141,262 @@ def happy_path():
 
 
 def impossible():
+    """T4b: same call, same result, same failure — the loop fuse changes method once (replan), then stops honestly.
+    No attempt/replan ceiling decides it."""
     p = plan([step("İmkânsız", [{"kind": "file_contains", "params": {"path": "x.txt", "text": "olmaz"}}])],
              [{"kind": "file_exists", "params": {"path": "x.txt"}}])
     w = Worker({"İmkânsız": lambda a, r: {"content": "", "tool_calls": [call("proje_yaz", path="x.txt", content="başka")]}
                 if r == 0 else done("yazdım, oldu")})
-    eng, seen, notes = engine([p], w, approver=lambda q, m: True)
+    judged = []
+    eng, seen, notes = engine([p], w, approver=lambda q, m: True,
+                              progress_judge=lambda m: judged.append(m.id) or "surdur")
     m = eng.run(eng.start("imkânsız iş", background=False).id)
     check(m.phase == "başarısız" and "İmkânsız" in m.failure_reason, f"dürüst başarısızlık: {m.failure_reason}")
-    check(len(seen) == 3 and m.replans == 2, f"2 yeniden plan (planlayıcı 3 kez): {len(seen)}")
+    check("aynı yerde dönüyorum" in m.failure_reason and m.sigorta == "dur", f"sigorta döngüyü durdurdu: {m.failure_reason}")
+    check(len(seen) == 2 and m.replans == 1, f"sigorta bir kez yöntem değiştirtti (planlayıcı 2 kez): {len(seen)}")
+    check(len(judged) == 1 and m.elestiri and m.elestiri[-1]["tur"] == "ilerleme", f"ilerleme yargıcı: {judged}")
+    check(len(m.denenen_yontemler) == 1 and m.denenen_yontemler[0]["ad"] == "Python", str(m.denenen_yontemler))
     check("Denenen yöntem" in seen[1][-1]["content"] and "YENİDEN PLAN" in seen[1][-1]["content"],
           "yeniden plan neyin başarısız olduğunu bilir")
     check(notes[-1]["kind"] == "failed" and "tamamlanamadı" in notes[-1]["text"], "başarısızlık söylenir")
     check(not any(e["ok"] for e in m.evidence if e["check"] == "file_contains"), "işçinin 'oldu' demesi kanıt değil")
+    disk = eng.store.load(m.id)
+    check(disk.sigorta == "dur" and disk.fuse.get("tripped", {}).get("karar") == "dur", "sigorta durumu görev kaydında")
+
+
+def fuse_survives_restart():
+    """T4b (Q2): the mission fuse is restored from `Mission.fuse`; a loop stopped before a restart stays stopped and
+    the worker is never called again. A fresh record starts with a fresh fuse (a restart never invents a loop)."""
+    from core import loop_fuse
+
+    p = plan([step("Tek", [{"kind": "file_exists", "params": {"path": "a.txt"}}])],
+             [{"kind": "file_exists", "params": {"path": "a.txt"}}])
+    ran = []
+    w = Worker({"Tek": lambda a, r: ran.append(r) or done("yok")})
+    eng, _seen, _notes = engine([p], w)
+    m0 = eng.start("yeniden açılan iş", background=False)
+    old = loop_fuse.Fuse(f"gorev:{m0.id}")
+    old.trip("önceki oturumda aynı yerde döndü")
+    m0.fuse = old.state()
+    eng.store.save(m0)
+    eng2, _s2, _n2 = engine([p], w)
+    eng2.store = eng.store
+    m = eng2.run(m0.id)
+    check(m.phase == "başarısız" and "aynı yerde dönüyorum" in m.failure_reason and not ran,
+          f"durmuş sigorta yeniden başlatmada geri yüklenir: {m.phase} {m.failure_reason} {ran}")
+    fresh = loop_fuse.Fuse.restore({}, parent=loop_fuse.Fuse("t"), scope="gorev:x")
+    check(not fresh.check().dur and fresh.state()["mark"] == 0, "boş kayıt = taze sigorta")
+
+
+def fruitless_judge():
+    """T4b: different attempts, never verified — the fuse sees new information each time; the progress judge says
+    vazgeç. A first failure never reaches the judge."""
+    import itertools
+
+    n = itertools.count(1)
+    p = plan([step("Sonuçsuz", [{"kind": "file_contains", "params": {"path": "hedef.txt", "text": "asla"}}])],
+             [{"kind": "file_exists", "params": {"path": "hedef.txt"}}])
+    w = Worker({"Sonuçsuz": lambda a, r: {"content": "", "tool_calls": [
+        call("proje_yaz", path=f"deneme_{next(n)}.txt", content="x")]} if r == 0 else done("yeni bir şey denedim")})
+    verdicts = iter(["surdur", "vazgec"])
+    judged = []
+    eng, seen, notes = engine([p], w, progress_judge=lambda m: judged.append(len(m.steps[0].attempts)) or next(verdicts))
+    m = eng.run(eng.start("sonuçsuz iş", background=False).id)
+    check(m.phase == "başarısız" and "ilerlemiyorum" in m.failure_reason, f"yargıç vazgeçti: {m.failure_reason}")
+    check(judged == [2, 3], f"ilk başarısızlık yargıca gitmez; sonrakiler gider: {judged}")
+    check(m.sigorta == "dur" and len(seen) == 1, f"vazgeç görev sigortasını durdurur; yeniden plan yok: {len(seen)}")
+    check([e["karar"] for e in m.elestiri] == ["surdur", "vazgec"], str(m.elestiri))
+
+
+def long_plan():
+    """T4b: no MAX_STEPS — a 30-step plan is accepted and completed."""
+    k = 30
+    p = plan([step(f"Parça {i:02d}", [{"kind": "file_exists", "params": {"path": f"p{i:02d}.txt"}}])
+              for i in range(1, k + 1)],
+             [{"kind": "file_exists", "params": {"path": f"p{k:02d}.txt"}}])
+
+    def writer(i):
+        return lambda a, r: ({"content": "", "tool_calls": [call("proje_yaz", path=f"p{i:02d}.txt", content=f"{i}\n")]}
+                             if r == 0 else done("yazdım"))
+    w = Worker({f"Parça {i:02d}": writer(i) for i in range(1, k + 1)})
+    eng, seen, _notes = engine([p], w)
+    m = eng.run(eng.start("uzun iş", background=False).id)
+    check(m.phase == "tamamlandı" and len(m.steps) == k and all(s.status == "doğrulandı" for s in m.steps),
+          f"30 adım: {m.phase} {m.failure_reason}")
+
+
+def many_rounds_step():
+    """T4b: no round/call ceiling inside a step — 40 distinct calls in one step run; the step ends when the worker is
+    done. A repeated identical call with the same result gets a method-change note, then is not run again."""
+    from core.loop_fuse import Fuse
+    from core.task_engine import step_runner as SR
+    from core.task_engine.mission import Mission, Step
+
+    class Ctx:
+        tek_karar = False
+
+        @staticmethod
+        def cancelled():
+            return False
+
+        @staticmethod
+        def paused():
+            return False
+
+    ran = []
+
+    def ext(name, args):
+        ran.append(args["i"])
+        return f"sonuç {args['i']}"
+    k = 40
+
+    def worker(messages, tools):
+        r = sum(1 for x in messages if x["role"] == "assistant")
+        return {"content": "", "tool_calls": [call("dis_arac", i=r)]} if r < k else done("bitti")
+    m, st = Mission(id="M1", goal="g"), Step(idx=0, title="t", intent="i")
+    out = SR.run_step(m, st, Ctx(), worker, external=ext, fuse=Fuse("adim:test"))
+    check(out.stopped == "" and out.calls == k and ran == list(range(k)), f"tur sınırı yok: {out.stopped} {out.calls}")
+
+    seen_msgs = []
+
+    def looper(messages, tools):
+        seen_msgs.append(messages[-1]["content"] if messages[-1]["role"] == "tool" else "")
+        return {"content": "", "tool_calls": [call("dis_arac", i=7)]}
+    ran.clear()
+    out = SR.run_step(m, st, Ctx(), looper, external=ext, fuse=Fuse("adim:test2"))
+    check(out.stopped == "sigorta" and out.sigorta == "dur" and ran == [7, 7], f"döngü: {out.stopped} {ran}")
+    check(any("[SİGORTA]" in x and "yöntemi değiştir" in x for x in seen_msgs), "ikinci aynı sonuçta yöntem notu")
+
+
+def yield_slot_and_k17():
+    """T4b: the K17 wait has no timer and runs inside the scheduler's yield_slot(mid); it ends when Eray leaves."""
+    import inspect
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from core.loop_fuse import Fuse
+    from core.task_engine import engine as TE
+
+    class Sched:
+        def __init__(self):
+            self.log = []
+
+        @contextmanager
+        def yield_slot(self, mid):
+            self.log.append(("ver", mid))
+            try:
+                yield
+            finally:
+                self.log.append(("al", mid))
+
+    eng, _seen, _notes = engine([plan([step("a", [])], [])], lambda *_: done())
+    eng.scheduler = Sched()
+    m = eng.store.create("k17")
+    ctx = TE.MissionContext(eng, m)
+    ctx.fuse = Fuse("gorev:k17")
+    m.phase = "yürütülüyor"
+    polls = {"n": 0}
+
+    def bekler(_y, _f):
+        polls["n"] += 1
+        return polls["n"] < 4   # Eray leaves after a few presence reads; no deadline ends it
+    fake = SimpleNamespace(gorsel_bekliyor="Eray burada; görsel adım bekliyor", k17_bekler=bekler)
+    with patch.object(TE, "_beyin_eslemesi", lambda: fake), patch.object(TE, "_GORSEL_YOKLAMA_SN", 0.01):
+        sonuc = eng._gorsel_bekle(ctx)
+    check(sonuc == "devam" and eng.scheduler.log == [("ver", m.id), ("al", m.id)], f"{sonuc} {eng.scheduler.log}")
+    check(m.phase == "yürütülüyor" and ctx.fuse.state()["mark"] >= 1, "bekleyiş bitti, Eray'ın gidişi ilerleme")
+    check(list(inspect.signature(TE.Engine._gorsel_bekle).parameters) == ["self", "ctx"], "K17 bekleyişinde süre yok")
+    ctx.cancel_event.set()
+    polls["n"] = -1000
+    with patch.object(TE, "_beyin_eslemesi", lambda: fake), patch.object(TE, "_GORSEL_YOKLAMA_SN", 0.01):
+        check(eng._gorsel_bekle(ctx) == "iptal", "iptal bekleyişi keser")
+    check(eng.scheduler.log[-2:] == [("ver", m.id), ("al", m.id)], "iptalde de yuva geri alınır")
+    # pause waits yield the slot too
+    ctx2 = TE.MissionContext(eng, eng.store.create("bekle"))
+    ctx2.mission.phase = "yürütülüyor"
+    ctx2.pause_event.set()
+    import threading
+
+    threading.Timer(0.3, ctx2.pause_event.clear).start()
+    check(eng._wait_pause(ctx2) and eng.scheduler.log[-2:] == [("ver", ctx2.mission.id), ("al", ctx2.mission.id)],
+          f"duraklatma yuvayı bırakır: {eng.scheduler.log}")
+
+
+def caps_gone_and_contract():
+    """T4b: X8 engine caps are gone from the source; Engine takes the frozen T4b kwargs."""
+    import inspect
+
+    from core import config, loop_fuse
+    from core.task_engine import contracts
+    from core.task_engine import engine as TE
+
+    src = "".join(Path(ROOT, "core", "task_engine", f).read_text(encoding="utf-8")
+                  for f in ("engine.py", "planner.py", "step_runner.py", "mission.py"))
+    for banned in ("MAX_REPLANS", "MAX_STEP_ATTEMPTS", "MAX_STEPS", "MAX_METHODS", "MAX_ROUNDS", "MAX_CALLS",
+                   "max_minutes", "deadline", "monotonic() >"):
+        check(banned not in src, f"kaldırıldı: {banned}")
+    params = inspect.signature(TE.Engine.__init__).parameters
+    check("max_minutes" not in params and {"fuse_root", "progress_judge"} <= set(params), str(list(params)))
+    check(contracts.ENGINE_KWARGS["fuse_root"][0] == "T4b" and contracts.ENGINE_KWARGS["progress_judge"][0] == "T4b",
+          "sözleşme sahibi")
+    check("task_engine.max_minutes" not in config.SETTINGS, "config: task_engine.max_minutes yok")
+    e = TE.Engine(env_text="-")
+    check(e.fuse_root is loop_fuse.ROOT and e.progress_judge is None, "varsayılan: ROOT + mission_critic yargıcı")
+
+
+def default_judge_parses():
+    """T4b: the default judge runs on the `mission_critic` role and only reads the JSON field (ADR-043); errors →
+    sürdür (fail open; the fuse still stops real loops)."""
+    from types import SimpleNamespace as NS
+    from unittest.mock import patch
+
+    from core import llm_gateway
+    from core import model_policy as mp
+    from core.task_engine import engine as TE
+    from core.task_engine.mission import Mission
+
+    calls = []
+
+    def fake_create(purpose, **kw):
+        calls.append(purpose)
+        return NS(choices=[NS(message=NS(content='{"karar": "vazgec", "neden": "aynı engel"}'))])
+    m = Mission(id="M9", goal="iş")
+    with patch.object(llm_gateway, "create", fake_create):
+        check(TE.judge_llm(m, "adım", "x yok") == ("vazgec", "aynı engel") and calls == ["mission_critic"], str(calls))
+        check(TE.judge_progress(m) == "vazgec", "sözleşme biçimi")
+
+    def broken(purpose, **kw):
+        raise RuntimeError("ağ yok")
+    with patch.object(llm_gateway, "create", broken):
+        check(TE.judge_llm(m) == ("surdur", ""), "hata → sürdür")
+    msgs = TE.judge_messages(m, "adım 1", "x.txt yok")
+    check(msgs[0]["role"] == "system" and "x.txt yok" in msgs[1]["content"], "yargıç görünümü")
+    check(mp.anthropic_profile("mission_critic")["model"] == mp.CLAUDE_OPUS
+          and mp.anthropic_profile("mission_recover")["model"] == mp.CLAUDE_SONNET, "rol profilleri")
+    raw = json.loads(mp.CONFIG_PATH.read_text(encoding="utf-8"))
+    check({"mission_critic", "mission_recover"} <= set(raw["purposes"])
+          and {"mission_critic", "mission_recover"} <= set(raw["anthropic_profiles"]), "agents.json girdileri")
+
+
+def mission_cost_scope():
+    """T4b: a mission's LLM cost lands in its own `maliyet` ledger (thread-scoped, visibility only)."""
+    import threading
+
+    from core import metrics
+    from core.task_engine.mission import Mission
+
+    eng, _s, _n = engine([plan([step("a", [])], [])], lambda *_: done())
+    m = Mission(id="M7", goal="g")
+    other = []
+    with metrics.cost_scope(eng._maliyet_kaydi(m)):
+        metrics.record_cost("claude-opus-5-5", 0.5)
+        t = threading.Thread(target=lambda: metrics.record_cost("x", 9.0) or other.append(1))
+        t.start()
+        t.join()
+        metrics.record_cost("claude-opus-5-5", 0.25)
+    metrics.record_cost("claude-opus-5-5", 1.0)
+    check(m.maliyet == {"toplam_usd": 0.75, "model": {"claude-opus-5-5": 0.75}} and other, str(m.maliyet))
 
 
 def cancel_kills_children():
@@ -278,6 +530,14 @@ def voice_policy():
 def main():
     happy_path()
     impossible()
+    fuse_survives_restart()
+    fruitless_judge()
+    long_plan()
+    many_rounds_step()
+    yield_slot_and_k17()
+    caps_gone_and_contract()
+    default_judge_parses()
+    mission_cost_scope()
     cancel_kills_children()
     note_midway()
     away_then_approve()

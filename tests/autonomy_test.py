@@ -566,6 +566,7 @@ class Worker:
 
 
 def _engine(planner_answers, worker, external):
+    from core.loop_fuse import Fuse
     from core.task_engine.engine import Engine
     from core.task_engine.mission import MissionStore
     from core.task_engine.voice import VoicePolicy
@@ -577,8 +578,9 @@ def _engine(planner_answers, worker, external):
 
     return Engine(MissionStore(tempfile.mkdtemp(prefix="lucy_eval_store_", dir=TMP)), planner_llm=planner_llm,
                   worker=worker, notifier=lambda _p: None, env_text="- Python 3.12",
-                  ws_base=tempfile.mkdtemp(prefix="lucy_eval_ws_", dir=TMP), run_free=False, max_minutes=5,
-                  retry_sec=0.05, wait_tries=5, voice_policy=VoicePolicy(), external=external)
+                  ws_base=tempfile.mkdtemp(prefix="lucy_eval_ws_", dir=TMP), run_free=False,
+                  retry_sec=0.05, wait_tries=5, voice_policy=VoicePolicy(), external=external,
+                  progress_judge=lambda _m: "surdur", fuse_root=Fuse("test"))   # T4b: offline judge, own fuse
 
 
 def _case(cid):

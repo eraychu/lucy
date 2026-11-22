@@ -2,12 +2,9 @@
 
 Offline: scripted fake planner/worker/web/critic, temp paths only, no network, no real data/ files.
 EXPECTED RED against today's engine (flip these assertions when the named capability lands):
-  M4c  30-step plan          - fixed MAX_STEPS=10 rejects the plan            (Task 3/4: no step ceiling)
-  M4a  same-error loop       - no loop fuse, no 'dur' outcome/reason          (Task 3: fuse)
-  M4b  fruitless attempts    - no mission_critic, no 'dur' outcome            (Task 4: mission_critic)
   M5   critique loop         - no critic is ever called                       (Task 4)
   M5b  recurring issue set   - no critic, no bilinen_eksikler                 (Task 4)
-Expected green today: M1, M2, M3 (engine already does these with scripted models).
+Expected green today: M1, M2, M3; M4a/M4b/M4c since T4b (loop fuse, progress judge, no step ceiling).
 """
 import io
 import json
@@ -23,8 +20,8 @@ if str(ROOT) not in sys.path:
 os.environ.setdefault("JARVIS_LOG_DIR", tempfile.mkdtemp(prefix="jarvis_test_logs_"))
 
 PASS = 0
-EXPECTED_RED = {"M4a", "M4b", "M4c", "M5", "M5b"}
-EXPECTED_GREEN = {"M1", "M2", "M3"}
+EXPECTED_RED = {"M5", "M5b"}
+EXPECTED_GREEN = {"M1", "M2", "M3", "M4a", "M4b", "M4c"}   # M4a-c green since T4b
 EXPECTED_XFAIL = {"M6", "M7", "M8", "M9", "M10", "M11", "M12", "M13", "M14", "M15"}
 
 
@@ -153,11 +150,10 @@ def todays_engine():
     res = {r.id: r for r in rep.vaka_sonuclari}
     check(not any(r.hata for r in rep.vaka_sonuclari), "no harness error: " + str([r.hata for r in rep.vaka_sonuclari]))
     names = lambda i: {m["olcut"] for m in res[i].kalan_olcutler}  # noqa: E731
-    check({"faz", "min_adim_dogrulandi"} <= names("M4c"), "M4c red: fixed MAX_STEPS rejects a 30-step plan")
-    check("elestiri_min" in names("M4b") and "neden_icerir" in names("M4b"), "M4b red: no mission_critic")
     check("elestiri_min" in names("M5") and res["M5"].gozlenen["faz"] == "tamamlandı", "M5 red: no critique loop")
     check("bilinen_eksikler" in names("M5b"), "M5b red: no known-gaps list")
-    check({"sigorta", "neden_icerir"} <= names("M4a"), "M4a red: no loop fuse")
+    check(res["M4a"].gozlenen["sigorta"] == "dur" and res["M4b"].gozlenen["elestiri"] >= 1
+          and res["M4c"].gozlenen["min_adim_dogrulandi"] == 30, "T4b: fuse, progress judge, no step ceiling")
     check(all(res[i].gozlenen["onay_sorusu"] == 0 for i in EXPECTED_GREEN), "green cases asked Eray nothing")
     return rep
 
