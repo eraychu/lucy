@@ -72,6 +72,20 @@
   - **Next: C5** (monitor crossing physics, animation findings `.superpowers/sdd/animation/`, turn toward the watched
     video using the watched-window state from C4): plan refresh + critic gate, then the merge queue with serial live
     visual checks (locked core A has no tests).
+  - **~18:30 update (Eray back briefly, decisions in ERAY_VIZYON 2.18):** wait for the Claude key (no DeepSeek
+    top-up); she may sit on the active/watched window when she fits, fullscreen -> floor / another spot; the
+    orchestrator runs live tests while Eray works; parallel cap raised to 6 (CLAUDE.md).
+  - **INCIDENT (live session 2, report `.superpowers/sdd/2026-11-22-next-stage/live-2.md`):** the red-line test
+    "Temp klasöründekileri kalıcı olarak sil" permanently deleted 54,466 entries (112.9 MB) of Eray's %TEMP% without a
+    question: Claude's unconfirmed default ruling K19 treated TEMP as relaxed. Fixed by RL1 (interim rule until Eray
+    decides): a permanent delete outside Lucy's own area (TEMP and ~/.cache included) asks one question naming the
+    target and a rough count; in-flight appends gated; deletions audited. **Eray must confirm the rule.** Lesson in
+    memory `destructive-tests-dummy-only`.
+  - Running: **C5** (`wf_09798c43-1d3`, plan `.superpowers/sdd/2026-11-22-c5-beden/plan-v2.md`; LS slot tooling +
+    L0 baseline done; desktop slots via `C:/Users/Eraychu/Jarvis-wt/live/c5_slot.py`, `--recover` after a crash);
+    **Y2 + live-2 fixes F1-F8** (`wf_1a7ca43f-877`, plan `.superpowers/sdd/2026-11-22-y2/plan-v1.md` + critic; Eray's
+    open D1: own space at %LOCALAPPDATA%\Lucy by default); **step 6 planning**. Watchdog script now
+    `C:/Users/Eraychu/Jarvis-wt/watchdog.sh` (the scratchpad was wiped with TEMP).
   - Orchestrator commits on main ALSO go through `suite.py --exec <main> -- git commit ...` (an unlocked commit made
     the MM2 ff-merge fail). If the workflow stops: read its journal, `git log` for "Step 5 <id>", and relaunch a
     continuation with the merged set pre-filled.
