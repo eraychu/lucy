@@ -23,6 +23,8 @@ MAX_FAMILIAR = config.get("process_ring.max_familiar")  # engineering limit (ADR
 DEFAULT_POLL_S = config.get("process_ring.poll_sec")  # engineering limit (ADR-044)
 FAMILIARITY_HALF_LIFE_S = config.get("process_ring.familiarity_half_life_sec")  # engineering limit (ADR-044)
 
+LOG_MIN_GAP_S = 60.0              # engineering limit: log-spam guard, not behaviour (ADR-044)
+
 _ONE_MINUS_EPS = math.nextafter(1.0, 0.0)
 _LOG = logging.getLogger(__name__)
 
@@ -80,6 +82,50 @@ def _default_snapshot() -> dict[ProcessKey, ProcessInfo]:
     return snap
 
 
+class _PidDiffSnapshot:
+    """Default snapshot: ``psutil.pids()`` each poll, details only for new PIDs (P2)."""
+
+    def __init__(self) -> None:
+        self._known: dict[int, ProcessInfo] = {}
+
+    @staticmethod
+    def _describe(pid: int) -> ProcessInfo | None:
+        import psutil
+
+        try:
+            proc = psutil.Process(pid)
+            with proc.oneshot():
+                create_time = float(proc.create_time())
+                try:
+                    name = proc.name()
+                except (psutil.AccessDenied, psutil.ZombieProcess):
+                    name = ""
+                try:
+                    exe = proc.exe()
+                except (psutil.AccessDenied, psutil.ZombieProcess):
+                    exe = ""
+                try:
+                    ppid: int | None = proc.ppid()
+                except (psutil.AccessDenied, psutil.ZombieProcess):
+                    ppid = None
+            return ProcessInfo(pid=pid, name=name or "", exe=exe or "", ppid=ppid, create_time=create_time)
+        except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+            return None
+
+    def __call__(self) -> dict[ProcessKey, ProcessInfo]:
+        import psutil
+
+        pids = set(psutil.pids())
+        for pid in [p for p in self._known if p not in pids]:
+            del self._known[pid]
+        for pid in pids:
+            if pid not in self._known:
+                info = self._describe(pid)
+                if info is not None:
+                    self._known[pid] = info
+        return {(i.pid, i.create_time): i for i in self._known.values()}
+
+
 class ProcessRing:
     """Thread-safe bounded ring of process start/exit events and decaying exe familiarity."""
 
@@ -98,8 +144,9 @@ class ProcessRing:
         self._events: deque[ProcessEvent] = deque(maxlen=max(0, int(maxlen)))
         self._poll_interval = max(0.0, float(poll_interval))
         self._snapshot_fn: Callable[[], Mapping[ProcessKey, ProcessInfo]] = (
-            snapshot_fn if snapshot_fn is not None else _default_snapshot
+            snapshot_fn if snapshot_fn is not None else _PidDiffSnapshot()
         )
+        self._last_log_ts = float("-inf")
         self._clock = clock
         self._half_life_s = half_life
         self._familiarity_max = max(0, int(familiarity_max))
@@ -187,7 +234,10 @@ class ProcessRing:
             try:
                 self.poll_once()
             except Exception:  # noqa: BLE001
-                _LOG.exception("ProcessRing poll failed")
+                now = time.monotonic()
+                if now - self._last_log_ts >= LOG_MIN_GAP_S:
+                    self._last_log_ts = now
+                    _LOG.exception("ProcessRing poll failed")
             if self._stop_event.wait(self._poll_interval):
                 break
 
@@ -261,3 +311,37 @@ class ProcessRing:
     def __len__(self) -> int:
         with self._lock:
             return len(self._events)
+
+
+# --- process-wide instance (started at app startup, read via accessors; T5 exposes recent_events) ---
+_RING: ProcessRing | None = None
+_RING_LOCK = threading.Lock()
+
+
+def get_ring() -> ProcessRing:
+    """Return the shared ring, creating it (not started) on first use."""
+    global _RING
+    with _RING_LOCK:
+        if _RING is None:
+            _RING = ProcessRing()
+        return _RING
+
+
+def start_ring() -> bool:
+    """Start the shared ring's polling thread (idempotent); independent of omni.enabled."""
+    return get_ring().start()
+
+
+def stop_ring(timeout: float = 2.0) -> None:
+    """Stop the shared ring if it exists."""
+    with _RING_LOCK:
+        ring = _RING
+    if ring is not None:
+        ring.stop(timeout=timeout)
+
+
+def recent_events(n: int = 20) -> list[ProcessEvent]:
+    """Public read accessor: up to ``n`` most recent start/exit events (empty if never started)."""
+    with _RING_LOCK:
+        ring = _RING
+    return ring.recent(n) if ring is not None else []

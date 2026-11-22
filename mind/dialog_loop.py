@@ -68,7 +68,25 @@ def _awaiting_answer(min_id=0, now=None):
         return False
 
 
+def _start_process_ring():
+    """Process ring runs from startup, independent of omni.enabled (read-only sensing)."""
+    try:
+        from perception import process_ring as _pr
+        _pr.start_ring()
+    except Exception:
+        _swallowed()
+
+
+def _stop_process_ring():
+    try:
+        from perception import process_ring as _pr
+        _pr.stop_ring()
+    except Exception:
+        _swallowed()
+
+
 def _ensure_background_watchers(on_kill=None):
+    _start_process_ring()
     try:
         from core.screen_watcher import start_screen_watcher
         from core import inner_monologue as _inner
@@ -353,6 +371,7 @@ def run_text_mode(jarvis):
                 print(f"\nHATA > {error}\n\nERAY > ", end="", flush=True)
     finally:
         listener.stop()
+        _stop_process_ring()
 
 
 def _log_tts_mode():
@@ -477,6 +496,7 @@ def run_voice_mode(jarvis):
     # İşçi kendi seslendirmesini YAPMAZ: tek konuşma sahibi main._drain_bg_events.
     # (Konuşma sürüyorsa intro + yarım cümleye dönüş orada eklenir; çift/kesik konuşma olmaz.)
     bind_worker_speaker(None)
+    _start_process_ring()
     try:
         from core.screen_watcher import start_screen_watcher
         from core import inner_monologue as _inner
@@ -1264,3 +1284,4 @@ def run_voice_mode(jarvis):
         set_floor("bos")
         listener.stop()
         speaker.close()
+        _stop_process_ring()

@@ -349,6 +349,82 @@ def test_thread_safety_concurrent_readers_writer() -> None:
     assert all(not rt.is_alive() for rt in readers)
 
 
+def test_pid_diff_details_only_for_new_pids() -> None:
+    import types
+
+    import perception.process_ring as pr
+
+    pid_list = [1, 2]
+    described: list[int] = []
+
+    fake = types.SimpleNamespace(pids=lambda: list(pid_list))
+    snap = pr._PidDiffSnapshot()
+    orig_desc = pr._PidDiffSnapshot._describe
+
+    def fake_describe(pid: int) -> ProcessInfo | None:
+        described.append(pid)
+        return _proc(pid, f"p{pid}.exe", create_time=float(pid))
+
+    pr._PidDiffSnapshot._describe = staticmethod(fake_describe)  # type: ignore[method-assign]
+    sys.modules["psutil"], saved = fake, sys.modules.get("psutil")  # type: ignore[assignment]
+    try:
+        assert set(snap()) == {(1, 1.0), (2, 2.0)}
+        assert described == [1, 2]
+        pid_list.append(3)
+        assert len(snap()) == 3
+        assert described == [1, 2, 3]  # only the new PID was described
+        pid_list.remove(1)
+        assert set(snap()) == {(2, 2.0), (3, 3.0)}
+        assert described == [1, 2, 3]
+    finally:
+        pr._PidDiffSnapshot._describe = staticmethod(orig_desc)  # type: ignore[method-assign]
+        if saved is None:
+            sys.modules.pop("psutil", None)
+        else:
+            sys.modules["psutil"] = saved
+
+
+def test_loop_error_log_rate_limited() -> None:
+    import perception.process_ring as pr
+
+    calls = [0]
+
+    def boom() -> dict[ProcessKey, ProcessInfo]:
+        calls[0] += 1
+        raise RuntimeError("x")
+
+    records: list[logging.LogRecord] = []
+
+    class _H(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            records.append(record)
+
+    h = _H()
+    pr._LOG.addHandler(h)
+    ring = ProcessRing(snapshot_fn=boom, poll_interval=0.01)
+    try:
+        ring.start()
+        deadline = time.time() + 2.0
+        while calls[0] < 5 and time.time() < deadline:
+            time.sleep(0.01)
+    finally:
+        ring.stop()
+        pr._LOG.removeHandler(h)
+    assert calls[0] >= 5
+    assert len(records) == 1
+
+
+def test_shared_ring_accessors() -> None:
+    import perception.process_ring as pr
+
+    assert pr.recent_events(5) == [] or isinstance(pr.recent_events(5), list)
+    assert pr.start_ring() in (True, False)
+    assert pr.get_ring().is_running()
+    pr.stop_ring()
+    assert not pr.get_ring().is_running()
+    assert isinstance(pr.recent_events(5), list)
+
+
 def main() -> int:
     test_start_exit_and_pid_reuse()
     test_ring_bound()
@@ -356,6 +432,9 @@ def main() -> int:
     test_familiarity_decay_and_bound()
     test_background_thread_start_stop_and_errors()
     test_thread_safety_concurrent_readers_writer()
+    test_pid_diff_details_only_for_new_pids()
+    test_loop_error_log_rate_limited()
+    test_shared_ring_accessors()
     print("process_ring_test OK")
     return 0
 
