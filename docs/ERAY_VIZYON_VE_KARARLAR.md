@@ -326,6 +326,19 @@ half-done.
   --permission), per-process network blocking, exotic injection/taint refinements, judge-quality tuning, reflection-
   escape and plugin-floor hardening beyond the cheap fail-closed rule, and similar long items.
 
+### 2.18 Where Lucy sits while watching, brain wait, live tests (Eray 2026-11-22 ~16:40)
+- **Sitting while watching (supersedes default E2 for this case):** Eray: "aktif pencereye oturabilir ama tam ekranda
+  izlediğim zamanlar sığamaz mantıksız olur, yere oturabilir bağdaş kurup, kendi pencere açıp izleyecek güzel bir
+  yer ayarlayabilir" (she may sit on the active window; when I watch fullscreen she cannot fit there, that would be
+  illogical — she can sit on the floor cross-legged, or open her own window and watch, or find herself a nice spot).
+  The choice comes from the physical situation and her state, not a fixed rule (ADR-044).
+- **Brain:** "claude beklensin" — no DeepSeek top-up; wait for the Claude key (expected ~2026-11-27). Work that needs
+  a working brain live (C6 EVAL-live / LIVE, brain-quality checks) waits; mechanics can be live-tested on the fallback.
+- **Live tests:** "sen yap, ben işteyim" — the orchestrator runs the live sessions itself while Eray is at work
+  (Lucy started from the main tree, screen recorded, clips reviewed by Gemini), including enabling the task engine
+  for a test session only.
+- **Cleanup:** leftover test temp folders in %TEMP% may be deleted ("sil").
+
 ---
 
 ## 3. Digital life: activities, interests, body, relationship
@@ -563,6 +576,7 @@ work is done it will be presented to Eray on one page (not a priority).
 | 2026-11-21 | Sub-agents: Lucy may delegate genuinely big, divisible work and decides it by understanding; sub-agents never speak, feel or write her state — only Lucy speaks | §2.15, step 5 |
 | 2026-11-22 | Roaming is optional but words must match actions; direct "move there" asks are followed far more often (refusal only with a reason, e.g. sulking); sit and watch videos together and turn to look at the video (C4/C5) | §2.16 |
 | 2026-11-22 | Security other than destruction is not urgent while Lucy is private: skip long hardening items; keep red line 1, money, outbound-as-draft, secrets, G-SEC and cheap fail-closed defaults | §2.17 |
+| 2026-11-22 | Watching together: she may sit on the active window when it fits; fullscreen -> floor cross-legged / her own window / a nice spot (supersedes E2 here). Wait for the Claude key (no DeepSeek top-up). Orchestrator runs live tests while Eray works | §2.18 |
 
 ---
 
