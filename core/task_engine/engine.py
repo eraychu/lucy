@@ -198,6 +198,7 @@ class MissionContext:
         self.tasinan_bekleyen: tuple = ()
         self.fuse: loop_fuse.Fuse | None = None   # T4b: mission loop fuse (`run` restores it from `Mission.fuse`)
         self.yanilgi: set = set()                 # T4b: failure places already seen this run (first one: no judge)
+        self.son_sonuclar: list = []              # T10: last final-verify results (end critic's evidence hash)
 
     @property
     def workspace(self) -> Path | None:
@@ -899,7 +900,7 @@ class Engine:
         m = ctx.mission
         if self.mission_critic is None or not critique.has_side_effects(m):
             return critique.KABUL
-        kanit = critique.evidence_hash(getattr(ctx, "son_sonuclar", []), m.workspace)
+        kanit = critique.evidence_hash(ctx.son_sonuclar, m.workspace)
         onceki = critique.last_verdict(m)
         if onceki is not None and onceki.get("kanit") == kanit:
             # nothing changed since the last verdict: no second call; open gaps become known gaps
@@ -918,7 +919,7 @@ class Engine:
             return critique.KABUL
         v = critique.normalize(ham)
         tekrar = (onceki is not None and onceki.get("karar") == critique.DUZELT and v["karar"] == critique.DUZELT
-                  and critique.gaps_fingerprint(onceki.get("eksikler")) == critique.gaps_fingerprint(v["eksikler"]))
+                  and critique.gaps_fingerprint(onceki.get("eksikler") or []) == critique.gaps_fingerprint(v["eksikler"]))
         m.elestiri.append({"t": time.time(), "tur": critique.TUR, "kanit": kanit, **v,
                            "round": critique.rounds(m) + 1})
         if v["karar"] == critique.KABUL or tekrar:
