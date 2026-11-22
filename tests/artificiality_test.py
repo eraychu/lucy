@@ -315,7 +315,24 @@ def veto_ve_hizli_yol():
     check("core.fast_reflex" not in sys.modules, "hızlı yol için ölü modül içe aktarılmaz")
 
 
+# C6 T5c: no code-generated filler ("hımm", "şey", ...) as a spoken string; pauses come only from the model.
+_FILLER_LIT_RE = re.compile(r"""["'][\s.…!,]*(hımm+|hmm+|şey|ııı+|eee+)[\s.…!,]*["']""", re.I)
+_FILLER_FILES = ("core/live_voice.py", "mind/dialog_loop.py", "mind/bg_events.py", "core/turn/speech.py")
+
+
+def dogal_duraksama():
+    for rel in _FILLER_FILES:
+        code = "\n".join(ln.split("  #")[0] for ln in _src(rel).splitlines() if not ln.lstrip().startswith("#"))
+        m = _FILLER_LIT_RE.search(code)
+        check(not m, f"{rel}: kodla üretilmiş dolgu dizesi yok ({m.group(0) if m else ''})")
+    pers = _src("config/persona.yaml")
+    check(pers.count("dolgu için eklemezsin") == 2, "persona live_system ve modes.voice duraksama kuralını taşır")
+    modes = pers.split("\nmodes:", 1)[1].split("\nmood:", 1)[0]
+    check("dolgu için eklemezsin" in modes, "modes.voice duraksama kuralı")
+
+
 def main():
+    dogal_duraksama()
     kaynak_denetimi()
     veto_ve_hizli_yol()
     canli_tepki_modelden()
