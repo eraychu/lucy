@@ -674,7 +674,42 @@ def with_gerekce(defs, v1=None) -> list:
     return out
 
 
+def _kayitla(builtin: list, see_screen: dict, extra: list, kayitli: list) -> tuple:
+    """Araç kaydı (`core/arac`; spec 2026-11-22 §5): kayıt aracı eski listede ADIYLA YERİNDE değişir (aynı yuva); yeni
+    araçlar YALNIZ SONA eklenir (var olan önek baytları değişmez, önek önbelleği): `yerlesik` → BUILTIN'in sonu; öteki
+    kovalar (`ekran` < `otonom` < `yeni` < `eklenti`, kayıt sırası) → EXTRA'nın sonu (MCP en sonda, `core/brain`)."""
+    if not kayitli:
+        return builtin, see_screen, extra
+    yeni_ad = {d["function"]["name"]: d for _g, d in kayitli}
+    eski = {d["function"]["name"] for d in [*builtin, see_screen, *extra]}
+
+    def yerinde(d: dict) -> dict:
+        return yeni_ad.get(d["function"]["name"], d)
+
+    def yeniler(gruplar: tuple) -> list:
+        return [d for g, d in kayitli if g in gruplar and d["function"]["name"] not in eski]
+
+    return ([yerinde(d) for d in builtin] + yeniler(("yerlesik",)), yerinde(see_screen),
+            [yerinde(d) for d in extra] + yeniler(("ekran", "otonom", "yeni", "eklenti")))
+
+
+_ESKI = (BUILTIN_TOOL_DEFINITIONS, SEE_SCREEN_DEF, EXTRA_AUTONOMOUS_DEFS)   # ham eski literaller (`_gerekce` yok)
 _V1 = _kirmizi_cizgi_v1()
 BUILTIN_TOOL_DEFINITIONS = with_gerekce(BUILTIN_TOOL_DEFINITIONS, _V1)
 SEE_SCREEN_DEF = with_gerekce([SEE_SCREEN_DEF], _V1)[0]
 EXTRA_AUTONOMOUS_DEFS = with_gerekce(EXTRA_AUTONOMOUS_DEFS, _V1)
+
+
+def kur() -> tuple:
+    """Beyin başlangıcı (`core/brain` init): araç kaydını DONDURUR ve şema listelerini donmuş kayıttan kurar (eski
+    literaller + kayıt, `_gerekce`). Modülün dışa verdiği adlar da güncellenir (`live_voice`, testler aynı listeyi
+    görür). Oturum boyunca sabit; tekrar çağrı aynı sonucu verir."""
+    global BUILTIN_TOOL_DEFINITIONS, SEE_SCREEN_DEF, EXTRA_AUTONOMOUS_DEFS
+    from core.arac import kayit
+
+    kayit.dondur()
+    b, s, e = _kayitla(*_ESKI, kayit.gruplu())
+    BUILTIN_TOOL_DEFINITIONS = with_gerekce(b, _V1)
+    SEE_SCREEN_DEF = with_gerekce([s], _V1)[0]
+    EXTRA_AUTONOMOUS_DEFS = with_gerekce(e, _V1)
+    return BUILTIN_TOOL_DEFINITIONS, SEE_SCREEN_DEF, EXTRA_AUTONOMOUS_DEFS

@@ -9,7 +9,18 @@ Yeni yetenek = buraya bir aile (ve `schema.YETENEKLER`'e adı) ya da var olan ai
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+
+
+def _kayit():
+    """Araç kaydı (`core/arac`; spec 2026-11-22 §5): aileye/çekirdeğe kendini bildiren çekirdek araçlar. Aileler
+    kendiliğinden kaydolmaz (anlama şeması kavramı: `schema.YETENEKLER`)."""
+    try:
+        from core.arac import kayit
+
+        return kayit
+    except ImportError:
+        return None
 
 # Her araç turunda görünür kalan çekirdek (eskiden `tool_policy.ALWAYS`; tek kaynak artık burası).
 # windows/ui_tree/read_text bilinçli YOK: "ekranda ne var" gibi sorularda gereksiz zincir kuruyordu.
@@ -19,7 +30,7 @@ CORE_TOOLS = frozenset({
     "see_screen", "watch_context", "media_control",
     "web_search", "list_dir", "read_file", "write_file", "edit_file",
     "youtube_find", "browser_tab",
-})
+}) | (_kayit().cekirdek_araclar() if _kayit() is not None else frozenset())
 
 _MANAGE = frozenset({"schedule_job", "list_scheduled_jobs", "cancel_scheduled_job", "list_background_tasks",
                      "cancel_background_task", "stop_video_commentary"})   # core.brain_policy.MANAGE_TOOL_NAMES
@@ -114,6 +125,21 @@ CATALOG: dict[str, Yetenek] = dict([
     _y("diger", "yukarıdakilerin hiçbiri ya da emin değilsin", "tool", None),
 ])
 
+
+def _kayit_aileleri(cat: dict) -> dict:
+    """Kayıt araçları bildirdikleri ailelerin araç kümesine katılır (birleşim; aynı adlar → birebir eski katalog)."""
+    k = _kayit()
+    if k is None:
+        return cat
+    out = {}
+    for ad, y in cat.items():
+        ek = k.aile_araclari(ad) if y.araclar is not None else frozenset()
+        out[ad] = replace(y, araclar=y.araclar | ek) if ek - (y.araclar or frozenset()) else y
+    return out
+
+
+CATALOG = _kayit_aileleri(CATALOG)
+
 # Hızlı işler tam turda yapılırsa (telefon/klavye yolu ya da güvenli liste dışı uygulama) hangi aileyle yapılır.
 HIZLI_AILE = {"medya_sonraki": "medya", "medya_onceki": "medya", "medya_oynat_duraklat": "medya", "ses_ac": "medya",
                "ses_kis": "medya", "uygulama_ac": "uygulama"}
@@ -205,6 +231,12 @@ def plan_for(anlam) -> Plan | None:
     for f in work:
         if CATALOG[f].ipucu and CATALOG[f].ipucu not in hints:
             hints.append(CATALOG[f].ipucu)
+    k = _kayit()
+    if k is not None:   # araç başına ipucu (kayıt sırasıyla), aile ipuçlarının ardından
+        aile_araclari: set = set()
+        for f in work:
+            aile_araclari |= k.aile_araclari(f)
+        hints += [h for h in k.ipuclari(aile_araclari) if h not in hints]
     from core.understanding.turn import held_drop
 
     if held_drop(anlam):   # tur 7 R7-3: açık hedef yapılır; belirsiz vazgec bekler — Lucy hangi işi diye sorar

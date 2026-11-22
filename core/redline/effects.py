@@ -104,18 +104,52 @@ def _yt_latest(args: dict) -> str:
 
 # Argümana bağlı araçlar: argüman yoksa/tanınmazsa iki sınıftan TEHLİKELİSİ döner.
 ARGS_DEPENDENT = {"media_control": _media, "browser_tab": _tab, "open_youtube_latest": _yt_latest}
-KNOWN_TOOLS = frozenset(_SABIT) | frozenset(ARGS_DEPENDENT)
+KNOWN_TOOLS = frozenset(_SABIT) | frozenset(ARGS_DEPENDENT)   # legacy table only (R3: alias of known_tools())
 
 
-def of(tool: str, args: dict | None = None) -> str | None:
-    """Bilinen aracın etki sınıfı; bilinmeyen (MCP dahil) → None (sınıflanmamış: yargıca/çizgiye)."""
-    name = str(tool or "")
+def _legacy_of(name: str, args) -> str | None:
     if name in _SABIT:
         return _SABIT[name]
     fn = ARGS_DEPENDENT.get(name)
     if fn is None:
         return None
     return fn(args if isinstance(args, dict) else {})
+
+
+def _kayit_of(name: str, args) -> str | None:
+    """Registry class of a CORE tool (`core/arac`). Plugin (`eklenti`) tools are NOT known here: `red_line` classifies
+    them as unknown (judge), the declared class only raises that (`declared_floor`)."""
+    from core.arac import kayit
+
+    if kayit.kaynak(name) != "cekirdek":
+        return None
+    return kayit.etki_of(name, args)
+
+
+def of(tool: str, args: dict | None = None) -> str | None:
+    """Bilinen aracın etki sınıfı; bilinmeyen (MCP dahil) → None (sınıflanmamış: yargıca/çizgiye). Araç kaydı ile eski
+    tablo ikisi de biliyorsa (R2 göç penceresi) TEHLİKELİSİ (bildirilen sınıf tabandır, zayıflatamaz)."""
+    name = str(tool or "")
+    return more_dangerous(_kayit_of(name, args), _legacy_of(name, args))
+
+
+def known_tools() -> frozenset:
+    """Legacy table ∪ registry CORE tools (plugins excluded: they stay unknown to `red_line`)."""
+    from core.arac import kayit
+
+    return KNOWN_TOOLS | kayit.cekirdek_adlari()
+
+
+def declared_floor(tool: str, args, classified: str | None) -> str | None:
+    """Plugin tools: the judged/annotated class raised by the plugin's own declared class. Unclassified stays None (the
+    declaration alone never makes a call `serbest`). Step 6 adds the manifest bound here (deferred, Eray 2026-11-22)."""
+    if classified is None:
+        return None
+    from core.arac import kayit
+
+    if kayit.kaynak(str(tool or "")) != "eklenti":
+        return classified
+    return more_dangerous(kayit.etki_of(str(tool or ""), args), classified)
 
 
 # ---------------------------------------------------------------- sınıflanmamış araç (MCP)

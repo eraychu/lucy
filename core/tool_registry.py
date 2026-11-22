@@ -7,6 +7,12 @@ Risk değerleri:
     R0 gözlem · R1 geri alınabilir yerel (serbest) · RUN kod çalıştırma (G-SEC kapanana kadar görev başına bir onay)
     R2 geri döndürülemez/sistem (her seferinde onay, ret hatırlanır) · R3 dışa giden · R4 para/kimlik
 Bugün yalnız Görev Motoru'nun proje araçları kayıtlı; mevcut `core/brain_tools.py` araçları CU-1 kataloğuyla taşınır.
+
+Araç kaydı (`core/arac`, spec 2026-11-22 §5): `REGISTRY` kayıttaki `gorev` kanalının görünümüdür (eski `register` API'si
+korunur). `get()` YALNIZ çalışma alanına hapsedilmiş araçları döndürür (`gorev_calisma_alani`; `engine._tek_kapi`'nın T4
+denetimi: `get() is None` ⇒ dış/beyin aracı). Tanımlar eski sırada (eski kayıt, tarifi çağrı anında), kayıt-yalnız araçlar
+sonda. Kayıt aracının yürütücüsü burada çağrılmaz (`step_runner._tek_karar_yurut`); eski (bayrak kapalı) yolda kayıt-yalnız
+araç çalışmaz (fail-closed).
 """
 from __future__ import annotations
 
@@ -35,6 +41,27 @@ class ToolSpec:
                                                  "parameters": self.parameters}}
 
 
+def _yalniz_tek_kapi(_args: dict, _ctx: Any) -> str:
+    return "HATA: bu araç yalnız tek karar kapısıyla (kirmizi_cizgi.v1) çalışır; işlem yapılmadı."
+
+
+def _kayit_gorev() -> list:
+    """Kayıttaki `gorev` kanalı araçlarının `(Arac, ToolSpec görünümü)` listesi (sırayla)."""
+    try:
+        from core.arac import kayit
+    except ImportError:
+        return []
+    out = []
+    for ad in kayit.adlar("gorev"):
+        a = kayit.get(ad)
+        if a is None:
+            continue
+        risk = a.eski_risk if a.eski_risk is not None else (lambda _a, _c: "R2")
+        out.append((a, ToolSpec(ad, kayit.tarif(ad) or "", a.sema, _yalniz_tek_kapi,
+                                "proje" if "gorev_calisma_alani" in a.kanallar else "genel", risk)))
+    return out
+
+
 class Registry:
     def __init__(self) -> None:
         self._specs: dict[str, ToolSpec] = {}
@@ -45,17 +72,34 @@ class Registry:
             self._specs[spec.name] = spec
         return spec
 
-    def get(self, name: str) -> ToolSpec | None:
+    def eski_spec(self, name: str) -> ToolSpec | None:
+        """`register()` ile kaydedilmiş eski spec (R2 proje yürütücüleri tek uygulama olarak bunu çağırır; R3'e dek)."""
         return self._specs.get(str(name or ""))
 
+    def _hepsi(self) -> dict[str, ToolSpec]:
+        """Eski kayıtlar (sırası korunur; tarif çağrı anında — Görev 9) + kayıt-yalnız `gorev` araçları sonda."""
+        out = dict(self._specs)
+        for _a, spec in _kayit_gorev():
+            out.setdefault(spec.name, spec)
+        return out
+
+    def get(self, name: str) -> ToolSpec | None:
+        n = str(name or "")
+        for a, spec in _kayit_gorev():
+            if a.ad == n:
+                if "gorev_calisma_alani" not in a.kanallar:
+                    return None          # kayıtlı ama çalışma alanına hapsedilmemiş: dış araç (T4 denetimi)
+                return self._specs.get(n) or spec
+        return self._specs.get(n)
+
     def names(self, domain: str | None = None) -> list[str]:
-        return [n for n, s in self._specs.items() if domain is None or s.domain == domain]
+        return [n for n, s in self._hepsi().items() if domain is None or s.domain == domain]
 
     def definitions(self, names=None) -> list[dict]:
-        return [s.definition() for n, s in self._specs.items() if names is None or n in names]
+        return [s.definition() for n, s in self._hepsi().items() if names is None or n in names]
 
     def describe(self, names=None) -> str:
-        return "\n".join(f"- {n}: {s.ozet()}" for n, s in self._specs.items() if names is None or n in names)
+        return "\n".join(f"- {n}: {s.ozet()}" for n, s in self._hepsi().items() if names is None or n in names)
 
     def risk_of(self, name: str, args: dict, ctx: Any = None) -> str:
         spec = self.get(name)

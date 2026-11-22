@@ -86,6 +86,7 @@ from core.brain_tools import (  # noqa: E402,F401
     BUILTIN_TOOL_DEFINITIONS,
     SEE_SCREEN_DEF,
     EXTRA_AUTONOMOUS_DEFS,
+    kur as kur_arac_tanimlari,
     with_gerekce,
 )
 from core.brain_policy import (  # noqa: E402,F401
@@ -303,13 +304,15 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         self.computer = _build_mcp_manager()
         self.available_tools = []
         self.mcp_tool_names = set()
-        self.tool_definitions = list(BUILTIN_TOOL_DEFINITIONS)
+        # Araç kaydı donar; şemalar donmuş kayıttan (oturum boyunca sabit, önek önbelleği; spec 2026-11-22 §3).
+        builtin_defs, see_screen_def, extra_defs = kur_arac_tanimlari()
+        self.tool_definitions = list(builtin_defs)
 
         try:
             self.available_tools = self.computer.connect()
             self.mcp_tool_names = {t.get("name") for t in self.available_tools if t.get("name")}
             mcp_defs = self._prepare_tools(self.available_tools)
-            self.tool_definitions = list(BUILTIN_TOOL_DEFINITIONS) + [SEE_SCREEN_DEF] + EXTRA_AUTONOMOUS_DEFS + mcp_defs
+            self.tool_definitions = list(builtin_defs) + [see_screen_def] + list(extra_defs) + mcp_defs
             print(f"Lucy'nin araçları hazır: {len(self.tool_definitions)} araç (MCP + Tarayıcı + Yerel + Web).")
         except Exception as error:
             print(f"MCP bağlantısı kurulamadı: {error}")

@@ -1046,8 +1046,10 @@ def _komut(c: _C) -> list:
         import subprocess
 
         return _kabuk(c, subprocess.list2cmdline(_proje_argv(c)), ("powershell",), _ws_path(c, "."))
-    command = str(c.args.get("command") or "")
-    cwd = _s(c.args.get("cwd"))
+    return _kabuk(c, str(c.args.get("command") or ""), ("powershell",), _komut_cwd(c, _s(c.args.get("cwd"))))
+
+
+def _komut_cwd(c: _C, cwd: str) -> str:
     if not c.pure:
         # `tools/local.run_powershell` ile birebir: cwd verilmişse aracın çözümü, klasör değilse / verilmemişse depo kökü.
         from pathlib import Path
@@ -1056,7 +1058,7 @@ def _komut(c: _C) -> list:
         cwd = _resolve(c, cwd) if cwd else base
         if not os.path.isdir(cwd):
             cwd = base
-    return _kabuk(c, command, ("powershell",), cwd)
+    return cwd
 
 
 def _close_app(c: _C) -> list:
@@ -1243,19 +1245,54 @@ def _unknown_class(c: _C) -> str | None:
                                     getattr(j, "tool_class", None) if j is not None else None)
 
 
+def _kayit_olgulari(tool: str, args):
+    """Araç kaydı (core/arac): eski tabloda dalı OLMAYAN çekirdek kayıt aracının olguları; yoksa None (eski dal).
+    Eski dal sorusu eski TABLONUN kendisine sorulur (`_legacy_of`), `KNOWN_TOOLS`'a değil (R3'te o, kaydı da kapsar)."""
+    from core.arac import kayit
+    from core.redline import effects
+
+    if effects._legacy_of(tool, args) is not None or kayit.kaynak(tool) != "cekirdek":
+        return None
+    return kayit.olgular(tool)
+
+
+def _olgu_bulgulari(c: _C, etki: str, o) -> list | None:
+    """Kayıt aracının hedefleri bildirilen olgulardan (ad listesi yok). None → sınıfın genel işleyicisi."""
+    if etki in ("yerel_yazma", "silme"):
+        if o.hedef == "lucy_kendi" and etki == "yerel_yazma":
+            return []                    # Lucy'nin kendi deposu/kipi: yol sahipliği yok (iz/kapsam `_icerik`'te kalır)
+        coz = _ws_path if o.kok == "calisma_alani" else _resolve
+        hamlar = [c.args.get(k) for k in o.hedef_alanlari if c.args.get(k)] or [None]
+        yollar = [coz(c, h) if h else "" for h in hamlar]   # hedef yok → `hedef_yok` bulgusu (çizgi)
+        if etki == "silme":
+            return [b for p in yollar for b in _kalici_silme(c, p, cop=False)]
+        return _yazma(c, yollar, o.ustune)
+    if etki == "komut":
+        if not o.komut_alani:
+            return _mcp(c, etki)         # komut olgusu yok → etkisi yapıdan okunamaz (opak)
+        cwd = _s(c.args.get(o.cwd_alani)) if o.cwd_alani else ""
+        return _kabuk(c, str(c.args.get(o.komut_alani) or ""), ("powershell",), _komut_cwd(c, cwd))
+    return None
+
+
 def _bulgular(c: _C) -> list:
     from core.redline import effects
 
     etki = effects.of(c.tool, c.args)
     known = etki is not None
     if etki is None:
-        etki = _unknown_class(c)
+        etki = effects.declared_floor(c.tool, c.args, _unknown_class(c))   # eklenti: bildirilen sınıf yalnız yükseltir
     c.etki = etki
     if etki is None:
         return [_B(opak=True, ne=f"'{_short(c.tool, 60)}' aracı çalışacak", kanit=("sinifsiz_arac",),
                    neden="aracın ne yaptığı sınıflanamadı")]
     if not known:
         return _mcp(c, etki)
+    o = _kayit_olgulari(c.tool, c.args)
+    if o is not None:
+        ob = _olgu_bulgulari(c, etki, o)
+        if ob is not None:
+            return ob
     handler = {"yerel_yazma": _yerel_yazma, "silme": _silme, "bellek_silme": _bellek, "komut": _komut, "gui": _gui,
                "disa_acik": _disa}.get(etki)
     return handler(c) if handler is not None else []      # okuma, gezinme, zamanlama, görev: çizgi dışı

@@ -116,8 +116,14 @@ def execute_tool(name: str, args: dict, ctx: Any, external: Callable[[str, dict]
 
 
 def _tek_karar_yurut(name: str, args: dict, ctx: Any, spec, external) -> str:
-    """Görev 9: her çağrı (proje aracı + dış araç) tek karar kapısından (`ctx.gate`); kapı yoksa çalışmaz."""
-    if spec is None and external is None:
+    """Görev 9: her çağrı (proje aracı + dış araç) tek karar kapısından (`ctx.gate`); kapı yoksa çalışmaz. Araç kaydının
+    `gorev` kanalı aracı (`core/arac`) kapıdan sonra YALNIZ burada yürütülür (kayıt, eski kayda ve dış araca göre önce)."""
+    from core.arac import kayit
+
+    arac = kayit.get(name)
+    if arac is not None and "gorev" not in arac.kanallar:
+        arac = None
+    if spec is None and external is None and arac is None:
         return f"HATA: bilinmeyen araç '{name}'"
     if "_bozuk_json" in args:
         return "HATA: araç argümanları geçerli JSON değil; tekrar dene"
@@ -127,7 +133,14 @@ def _tek_karar_yurut(name: str, args: dict, ctx: Any, spec, external) -> str:
         return str(getattr(ok, "note", "") or "") or REDDEDILDI
     run_args = {k: v for k, v in args.items() if k != "_gerekce"}   # ayrılmış alan yalnız karara gider
     try:
-        res = spec.handler(run_args, ctx) if spec is not None else external(name, run_args)
+        if arac is not None:
+            res = arac.yurut(run_args, kayit.Baglam(gorev=ctx, cancel_event=getattr(ctx, "cancel_event", None)))
+        elif spec is not None:
+            res = spec.handler(run_args, ctx)
+        elif external is not None:
+            res = external(name, run_args)
+        else:   # pragma: no cover — guarded above
+            res = f"HATA: bilinmeyen araç '{name}'"
     finally:   # final dalga C1: araç gönderildiyse (hata / istisna dahil) kapının geçirdiği taşıma kalıcı kayda;
         tasinan = tuple(getattr(ctx, "tasinan_bekleyen", None) or ())   # var olmayan yolu varlık budaması düşürür
         if tasinan:

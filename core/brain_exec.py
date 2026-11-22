@@ -299,7 +299,14 @@ def _bg_ekleri() -> str:
 class ToolExecutorMixin:
     def _arac_tanimi(self, name):
         """Final dalga I2: MCP aracının tanımı `{ad, tarif, sema, ipuclari}` (`available_tools`'tan; MCP `description`,
-        `inputSchema`, `annotations`) — `red_line` `ctx["arac_tanimi"]`. MCP aracı değilse / tanımı yoksa None."""
+        `inputSchema`, `annotations`) — `red_line` `ctx["arac_tanimi"]`. MCP aracı değilse / tanımı yoksa None.
+        Eklenti aracı (araç kaydı, `x_*`): yargıç modelin gördüğü tanımın aynısını görür (`ipuclari` yok)."""
+        from core.arac import kayit
+
+        if kayit.kaynak(name) == "eklenti":
+            arac = kayit.get(name)
+            return {"ad": str(name), "tarif": kayit.tarif(name) or "", "sema": arac.sema if arac else None,
+                    "ipuclari": None}
         if name not in (getattr(self, "mcp_tool_names", None) or ()):
             return None
         t = next((x for x in (getattr(self, "available_tools", None) or ())
@@ -641,7 +648,19 @@ class ToolExecutorMixin:
         return True, ""
 
     def _dispatch_tool(self, name, arguments, question=""):
-        """Kapılardan (`_execute_tool_inner`: tekrar koruması, kill switch, sandbox, onay) geçmiş aracı çalıştırır."""
+        """Kapılardan (`_execute_tool_inner`: tekrar koruması, kill switch, sandbox, onay) geçmiş aracı çalıştırır.
+        Araç kaydı (`core/arac`) önce: kayıt yürütücüsü YALNIZ burada (ve görev motorunun tek kapısından sonra
+        `step_runner._tek_karar_yurut`'ta) çağrılır; kayıtta yoksa eski dallar (`_dispatch_legacy`), sonra MCP."""
+        from core.arac import kayit
+
+        arac = kayit.get(name)
+        if arac is not None and arac.kanallar & kayit.BEYIN_KANALLARI:
+            return arac.yurut(dict(arguments or {}), kayit.Baglam(beyin=self, question=question))
+        return self._dispatch_legacy(name, arguments, question)
+
+    def _dispatch_legacy(self, name, arguments, question=""):
+        """Eski araç dalları (R3'te kayıt yürütücülerine taşınıp silinir). Yalnız `_dispatch_tool`'dan ve R2 kayıt
+        yürütücülerinden (`core/arac/*`; aynı gövde, tek uygulama) çağrılır."""
         if name == "set_behavior_mode":
             try:
                 from soul import self_control

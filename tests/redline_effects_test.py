@@ -85,7 +85,7 @@ def test_every_tool_classified():
           set(effects.ETKI) == {"okuma", "gezinme", "yerel_yazma", "silme", "komut", "gui", "disa_acik", "zamanlama",
                                 "bellek_silme", "gorev"}, str(effects.ETKI))
     check("tablo brain_tools adlarının tamamı (fazlası değil eksik değil)",
-          set(effects.KNOWN_TOOLS) >= names, str(sorted(names - set(effects.KNOWN_TOOLS))))
+          set(effects.known_tools()) >= names, str(sorted(names - set(effects.known_tools()))))
 
 
 def test_key_classes():
