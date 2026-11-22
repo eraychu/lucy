@@ -126,6 +126,14 @@ does it reduce and what does it cost Lucy's freedom.
   review (Opus, optional Gemini second review) instead of per-task reviews — per-task review and a second fix round
   only for security/red-line/data-loss code and locked core; full suite + lint before every commit; E2E only at the
   end of big slices. Multi-agent scouting/judge panels only for new core design, not for routine slices.
+- **Merge queue (2026-11-22, replaces per-wave watchers):** each task runs in its own git worktree OUTSIDE the repo
+  (`python C:/Users/Eraychu/Jarvis-wt/suite.py --new-wt <slug>`), starts as soon as its dependencies are merged (no wave
+  barriers, max 4 in flight, locked-core and shared-file groups one task at a time) and is merged by the implementer or
+  its per-task reviewer through `suite.py --gate <wt> -m <msg>`: ONE OS-lock hold (FIFO per worktree) commits the staged
+  files, rebases onto main, regenerates the tool golden only with `--regen-golden`, runs the full suite + lint and
+  fast-forwards main. Red = the same agent fixes and gates again. The orchestrator's own commits on main also go through
+  the lock (`suite.py --exec <main> -- git commit ...`); `--rm-wt` removes a worktree (unlinks the `model/` junction
+  first). Live sessions hold the lock so nothing merges under a running Lucy; never run Lucy from a worktree.
 - **Pipeline (Eray 2026-11-21):** a slice's pre-flight runs on Antigravity (Gemini Neon) in the background while the
   previous slice is implemented; Opus only checks the synthesis. Long multi-step work runs as a Workflow (resumable
   after an app restart). Per slice, docs = ADR + AI_HANDOFF only; other docs (ARCHITECTURE, MODULE_MAP,
