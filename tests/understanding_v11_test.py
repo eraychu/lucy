@@ -46,12 +46,12 @@ def surum():
     from core.task_engine.contracts import KONTROL_EYLEMLERI
     from core.understanding import schema as S
 
-    check(S.SCHEMA_VERSION == 11, f"schema version 11: {S.SCHEMA_VERSION}")
+    check(S.SCHEMA_VERSION >= 11, f"schema version >= 11: {S.SCHEMA_VERSION}")
     check("oz_kod" in S.YETENEKLER, "v11 keeps family oz_kod (Track C)")
     check("beceri" not in S.YETENEKLER and "ogret" not in S.DURUM_TURLERI, "no beceri family / ogret (deferred)")
     check("oncele" in S.DURUM_TURLERI, "new change type oncele")
     check(set(S.IS_KIMLIKLI) == set(KONTROL_EYLEMLERI), "id-bearing types == hooks.kontrol actions")
-    check(P().surum == 11, "Anlam tagged with v11")
+    check(P().surum == S.SCHEMA_VERSION, "Anlam tagged with current version")
 
 
 def parse_is_id():

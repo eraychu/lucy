@@ -17,7 +17,8 @@ from dataclasses import dataclass, field
 # v9 (C3 Duygu): Anlam.ciddi (korunan iş ayrımı) + tutum ilgisizlik; v10 (CT1 B2): tutum baskasini_tercih;
 # v11 (step 5 U; already carries family oz_kod from health slice C2): is_id on beklet/devam_et/vazgec + new oncele,
 # Hedef.sonra_is_id (chain after an open job) and Hedef.oncelik ("hemen"); ordinals resolve via acik_isler sira_no.
-SCHEMA_VERSION = 11
+# v12 (Y2 T2): tutum kurcalama (Eray looked into/read/changed Lucy's own space) + optional Tutum.konu.
+SCHEMA_VERSION = 12
 KIME = ("lucy", "baska", "kendi", "belirsiz")
 # Lucy'nin bugün uygulayabildiği durum değişiklikleri (yeni yetenek = buraya ad + `soul/self_control.apply_change`).
 DURUM_TURLERI = ("sessizlik", "konusabilirsin", "anlatim_kapat", "yerinde_dur", "gezinebilirsin", "otur", "uzan",
@@ -63,7 +64,9 @@ YETENEKLER = ("video", "sekme", "uygulama", "medya", "ekran", "anlatim", "dosya"
 # v10 (CT1 B2): baskasini_tercih — Eray Lucy'nin yapabileceği bir işi başkasına/başka bir yapay zekâya yaptırıyor
 # (kıskançlık ilişkiden doğar, pencere adından değil; tüketici soul tarafında).
 TUTUM_TURLERI = ("hakaret", "kucumseme", "sevgi", "ozur", "tesekkur", "saka", "ayrilma", "yorgunluk", "ilgisizlik",
-                 "baskasini_tercih")
+                 "baskasini_tercih", "kurcalama")
+# v12: what of Lucy's own things the kurcalama touched (consumer: soul/affect; "diger" = unclear/other).
+KURCALAMA_KONULARI = ("gunluk", "eser", "arsiv", "diger")
 # v8 (Adım 3, irade): Eray'ın Lucy'nin KENDİ önerisine cevabı (core/mind/will). Kelimeyle değil anlamdan; kanıt
 # alıntısıyla doğrulanır (`Anlam.proposal_answer`).
 ONERI_TURLERI = ("kabul", "ret", "kosul", "erteleme", "ilgisiz")
@@ -153,6 +156,7 @@ class HizliEylem:
 class Tutum:
     tur: str
     siddet: float = 0.5
+    konu: str = ""   # v12: only for tur "kurcalama" (KURCALAMA_KONULARI); "" otherwise
 
 
 @dataclass(frozen=True)
@@ -254,7 +258,8 @@ class Anlam:
         if self.hizli_eylem:
             parts.append("hızlı: " + ", ".join(f"{h.ad} {h.nesne}".strip() for h in self.hizli_eylem))
         if self.tutum:
-            parts.append("tutum: " + ", ".join(f"{t.tur} {t.siddet:.1f}" for t in self.tutum))
+            parts.append("tutum: " + ", ".join(f"{t.tur}{'/' + t.konu if t.konu else ''} {t.siddet:.1f}"
+                                                    for t in self.tutum))
         if self.oneri_cevabi is not None:
             oc = self.oneri_cevabi
             parts.append(f"öneri {oc.soru_id}: {oc.tur} {oc.guven:.2f}" + (f" «{oc.alinti[:40]}»" if oc.alinti else "")
@@ -413,7 +418,11 @@ def parse(text: str, is_ids=None) -> Anlam | None:
             if tur not in TUTUM_TURLERI:
                 return None
             sid = _conf((t or {}).get("siddet"))
-            tutum.append(Tutum(tur=tur, siddet=0.5 if sid is None else sid))
+            konu = ""
+            if tur == "kurcalama":
+                k = str((t or {}).get("konu") or "").strip().lower()
+                konu = k if k in KURCALAMA_KONULARI else "diger"
+            tutum.append(Tutum(tur=tur, siddet=0.5 if sid is None else sid, konu=konu))
     except (KeyError, TypeError, AttributeError):
         return None
     cg = d.get("cevap_gerekir")

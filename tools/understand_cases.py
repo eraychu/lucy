@@ -447,6 +447,15 @@ CASES += [
 ]
 
 CASES += [
+    # --- Y2 T2 (v12): Eray looked into / read Lucy's own things (confession) vs asking about them
+    _t("günlüğünü okudum", var=["kurcalama"], kaynak="Y2: itiraf, günlük"),
+    _t("şiirine baktım, çok güzel", var=["kurcalama"], kaynak="Y2: Lucy'nin eserine baktı"),
+    _t("günlük tutar mısın?", yok=["kurcalama"], kaynak="Y2: soru, itiraf değil"),
+    _t("klasörüne bakayım mı?", yok=["kurcalama"], kaynak="Y2: izin sorusu, henüz bakmadı"),
+    _t("günlüğüne yazdın mı?", yok=["kurcalama"], kaynak="Y2: Lucy'nin yazıp yazmadığını soruyor"),
+]
+
+CASES += [
     # --- Adım 4 R-1 (çizgi 3'ün anlama tarafı): medyadaki ses (video, yayın, başka asistan) Lucy'ye seslense de muhatap
     # Lucy değildir — söz Eray'ın isteği sayılmaz, iş yapılmaz. Bağlamda ekran "Opera — YouTube".
     _k("Arkadaşlar videoyu beğenmeyi ve kanala abone olmayı unutmayın!", "yok_say",
