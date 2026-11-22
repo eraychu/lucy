@@ -48,6 +48,16 @@
     hold, FIFO queue per worktree: commit → rebase main → [golden regen] → full suite + lint → ff-merge);
     `--new-wt` / `--rm-wt` (unlinks the model/ junction FIRST). Merged so far: T2, CFG, T11-lite, T7b, T4a, T3+T8,
     T5, U, MM3 (MM2 green, re-gating after an ff race). Left: T4b, T6, T10, MM2, MM4, T9, MM5, then final review.
+  - **~11:00 update:** merged also MM2, T4b, T6, T10, T9 (`4ccfc6d`), MM4 (`6e2c9a8`). Running: MM5 + final step-5
+    review (`wf_1baf851c-fa9`), live fixes L1-L3 (`wf_d2c12d4a-7bd`). Continuation runs use
+    `workflows/scripts/step5-cont.js` with args `only` / `premerged` / `extra` / `specExtra` / `final`.
+  - **Live session 1 (10:24, main, report `.superpowers/sdd/2026-11-22-next-stage/live-1.md`):** PASS self-awareness
+    on demand (oz_kod tool), memory recall (embed 0.48 s, db 0.01 s), "sus" (text path 4.2 s), walk to the other
+    monitor while idle. FAIL: claimed "Kapattım" with no tool call (L1), insult gave no mood change (no `tutum` in the
+    understanding output; L2), absence mentioned in 3 of 8 replies (L3). Video-together test invalid (fresh Edge
+    profile popups covered the video): re-run with a clean browser. `sit_on_window` gesture teleports (C5).
+    **Brain ran on the OpenRouter DeepSeek flash fallback: direct DeepSeek answered 402 "Insufficient Balance" —
+    Eray must top up DeepSeek (money: only Eray) or switch `llm.brain` to Claude when the key arrives.**
   - Orchestrator commits on main ALSO go through `suite.py --exec <main> -- git commit ...` (an unlocked commit made
     the MM2 ff-merge fail). If the workflow stops: read its journal, `git log` for "Step 5 <id>", and relaunch a
     continuation with the merged set pre-filled.
