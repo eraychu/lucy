@@ -86,12 +86,21 @@ def run_all_sets_temp():
 
     seen = {}
 
-    def fake_run(*a, **kw):
-        seen.update(kw.get("env") or {})
-        return subprocess.CompletedProcess(a[0] if a else [], 0, "", "")
+    class FakePopen:   # run_one uses Popen + communicate (process-tree kill on timeout)
+        returncode = 0
+        pid = 0
+
+        def __init__(self, *a, **kw):
+            seen.update(kw.get("env") or {})
+
+        def communicate(self, timeout=None):
+            return "", ""
+
+        def kill(self):
+            pass
 
     clean = {k: v for k, v in os.environ.items() if k not in VARS}
-    with patch.dict(os.environ, clean, clear=True), patch.object(run_all.subprocess, "run", fake_run):
+    with patch.dict(os.environ, clean, clear=True), patch.object(run_all.subprocess, "Popen", FakePopen):
         run_all.run_one(ROOT / "tests" / "data_env_isolation_test.py", 5)
     data = (ROOT / "data").resolve()
     for var in VARS:
