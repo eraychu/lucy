@@ -478,8 +478,9 @@ def test_no_behaviour_caps() -> None:
           str(lines))
 
 
-# Legacy input-injection sites still to migrate to `own_input()` (T5/T6). A new site must use the helper.
-LEGACY_INJECTION = {"core/physical_tasks.py", "tools/browser_tabs.py", "tools/local.py", "tools/ui_tree.py"}
+# Legacy input-injection sites still to migrate to `own_input()`. T5 migrated all four (physical_tasks, browser_tabs,
+# local, ui_tree); the allowlist is empty and every site must use the helper.
+LEGACY_INJECTION: set = set()
 _INJECT_RX = re.compile(r"pyautogui\.(click|doubleClick|rightClick|moveTo|dragTo|write|press|hotkey|typewrite|"
                         r"scroll|keyDown|keyUp|mouseDown|mouseUp)\(|\bSendInput\(|keybd_event\(|mouse_event\(|"
                         r"\bpynput\b|^\s*import keyboard\b", re.M)

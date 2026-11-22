@@ -601,28 +601,34 @@ def run_powershell(command: str, timeout: int = 45, cwd: str = "") -> str:
         work_dir = BASE_DIR
 
     wrapped = f"[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; {cmd}"
+    # T5: a tracked job (Job Object tree + log readers). The old subprocess.run(timeout) killed only powershell.exe;
+    # a grandchild kept the pipe, wedged the turn and reported a false failure. Still running after `timeout`
+    # (engineering wait) -> handed back as a job id, not killed; the kill switch stops every job tree.
     try:
-        res = subprocess.run(
-            ["powershell", "-NoProfile", "-Command", wrapped],
-            cwd=str(work_dir),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout,
-        )
-        out = (res.stdout or "").strip()
-        err = (res.stderr or "").strip()
-        parts = [f"[ÇIKIŞ KODU: {res.returncode} | DİZİN: {work_dir}]"]
-        if out:
-            parts.append(out[:10000])
-        if err:
-            parts.append(f"[STDERR]\n{err[:2500]}")
-        return "\n".join(parts)
-    except subprocess.TimeoutExpired:
-        return f"HATA: Komut {timeout} saniye içinde tamamlanamadı."
-    except Exception as exc:
+        from core import proc_handles
+
+        job = proc_handles.run_handoff(["powershell", "-NoProfile", "-Command", wrapped], cwd=work_dir,
+                                       wait_sec=float(timeout), label=cmd[:200])
+    except Exception as exc:  # noqa: BLE001 — tool boundary: report, never raise into the turn
         return f"KOMUT HATASI: {exc}"
+    if job.state == proc_handles.FAILED:
+        return f"KOMUT HATASI: {job.reason}"
+    if job.state == proc_handles.RUNNING:
+        so_far = job.tail("out", 1500).strip()
+        return (f"[SÜRÜYOR: iş {job.id} | PID {job.pid} | DİZİN: {work_dir}]\n"
+                f"Komut {timeout} sn içinde bitmedi; öldürülmedi, arka planda çalışmaya devam ediyor. Bittiğini "
+                f"söylemeden önce process_status / process_output ile ('{job.id}') doğrula; gerekirse process_stop."
+                + (f"\n[şu ana kadarki çıktı]\n{so_far}" if so_far else ""))
+    if job.state in (proc_handles.STOPPED, proc_handles.KILLED):
+        return f"HATA: Komut durduruldu ({job.reason or job.state}); süreç ağacı sonlandırıldı."
+    out = job.head("out", 10000).strip()
+    err = job.head("err", 2500).strip()
+    parts = [f"[ÇIKIŞ KODU: {job.code} | DİZİN: {work_dir}]"]
+    if out:
+        parts.append(out[:10000])
+    if err:
+        parts.append(f"[STDERR]\n{err[:2500]}")
+    return "\n".join(parts)
 
 _MEDIA_VK = {
     "play_pause": 0xB3,
@@ -694,10 +700,13 @@ def media_control(action: str = "play_pause") -> str:
     if not vk:
         return f"HATA: Geçersiz medya komutu '{action}'. Seçenekler: now_playing, {', '.join(_MEDIA_VK.keys())}"
     try:
+        from core.task_engine.resources import own_input
+
         u32 = ctypes.windll.user32
-        u32.keybd_event(vk, 0, 0, 0)
-        time.sleep(0.03)
-        u32.keybd_event(vk, 0, 2, 0)
+        with own_input():   # Lucy's injected input: not counted as Eray's activity
+            u32.keybd_event(vk, 0, 0, 0)
+            time.sleep(0.03)
+            u32.keybd_event(vk, 0, 2, 0)
         return f"Medya komutu gönderildi: {key}"
     except Exception as exc:
         return f"MEDYA HATASI: {exc}"
@@ -711,20 +720,22 @@ def screen_click(x: int, y: int, button: str = "left", double: bool = False) -> 
             ctypes.windll.shcore.SetProcessDpiAwareness(2)
         except Exception:
             _swallowed()
+        from core.task_engine.resources import own_input
+
         u32 = ctypes.windll.user32
         ix, iy = int(x), int(y)
-        u32.SetCursorPos(ix, iy)
-        time.sleep(0.04)
-
         btn = (button or "left").strip().lower()
         down_flag, up_flag = (0x0008, 0x0010) if btn == "right" else (0x0002, 0x0004)
         clicks = 2 if double else 1
-        for _ in range(clicks):
-            u32.mouse_event(down_flag, 0, 0, 0, 0)
-            time.sleep(0.02)
-            u32.mouse_event(up_flag, 0, 0, 0, 0)
-            if double:
-                time.sleep(0.06)
+        with own_input():   # Lucy's injected input: not counted as Eray's activity
+            u32.SetCursorPos(ix, iy)
+            time.sleep(0.04)
+            for _ in range(clicks):
+                u32.mouse_event(down_flag, 0, 0, 0, 0)
+                time.sleep(0.02)
+                u32.mouse_event(up_flag, 0, 0, 0, 0)
+                if double:
+                    time.sleep(0.06)
         return f"Tıklandı: ({ix}, {iy}) [{btn}{', çift' if double else ''}]"
     except Exception as exc:
         return f"TIKLAMA HATASI: {exc}"

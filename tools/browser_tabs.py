@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from core.jarvis_log import swallowed as _swallowed
+from core.task_engine.resources import own_input
 
 BROWSER_PROCS = {"opera.exe", "opera_gx.exe", "chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "vivaldi.exe"}
 VERIFY_OPEN_SEC = 10.0
@@ -61,8 +62,9 @@ class RealOS:
             # Windows'un öne getirme kısıtını aşmak için bir girdi olayı (son girdi bu süreçten olsun). Alt DEĞİL: Opera'da
             # tek Alt ana menüyü açar, ardından gelen Ctrl+W/Ctrl+L menüye gidip boşa düşüyordu (E2E 2026-11-21: ilk
             # kapatma "doğrulanamadı", ikinci deneme). F24 hiçbir uygulamada işlev taşımaz.
-            u.keybd_event(0x87, 0, 0, 0)       # VK_F24
-            u.keybd_event(0x87, 0, 2, 0)
+            with own_input():                  # Lucy's injected input: not counted as Eray's activity
+                u.keybd_event(0x87, 0, 0, 0)   # VK_F24
+                u.keybd_event(0x87, 0, 2, 0)
             u.SetForegroundWindow(hwnd)
         except Exception:  # noqa: BLE001 — öne getirilemezse aşağıdaki kontrol yakalar
             _swallowed()
@@ -72,7 +74,8 @@ class RealOS:
     def hotkey(self, *keys: str) -> None:
         import pyautogui
 
-        pyautogui.hotkey(*keys)
+        with own_input():
+            pyautogui.hotkey(*keys)
 
     def write(self, text: str) -> bool:
         """Metni klavye düzeninden bağımsız yaz (hata avı C5 + tur 2 N4): `pyautogui.write` ASCII dışını (ç, ş, ğ…)
@@ -88,7 +91,8 @@ class RealOS:
     def press(self, key: str) -> None:
         import pyautogui
 
-        pyautogui.press(key)
+        with own_input():
+            pyautogui.press(key)
 
     def open_url(self, url: str) -> str:
         from tools.local import open_url
@@ -141,7 +145,8 @@ def _send_unicode(text: str) -> tuple[int, int]:
             ev.type = 1   # INPUT_KEYBOARD
             ev.u.ki.wVk, ev.u.ki.wScan, ev.u.ki.dwFlags = 0, unit, flags
     try:
-        sent = int(ctypes.windll.user32.SendInput(len(arr), arr, ctypes.sizeof(_INPUT)) or 0)
+        with own_input():   # one SendInput call: Eray input cannot interleave, so no chunking is needed
+            sent = int(ctypes.windll.user32.SendInput(len(arr), arr, ctypes.sizeof(_INPUT)) or 0)
     except Exception:  # noqa: BLE001 — SendInput yoksa yazılamadı sayılır (çağıran yeni sekmede açar)
         _swallowed()
         sent = 0

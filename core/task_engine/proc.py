@@ -74,16 +74,19 @@ def ortam(extra: dict | None = None) -> dict:
 
 
 def kill_tree(pid: int) -> None:
-    if not pid:
-        return
-    if sys.platform == "win32":
-        subprocess.run(["taskkill", "/PID", str(int(pid)), "/T", "/F"], capture_output=True,  # noqa: S603,S607
-                       creationflags=_NO_WINDOW)
-        return
+    """Tree kill (single implementation in `core.proc_handles`)."""
+    from core import proc_handles
+
+    proc_handles.kill_tree(pid)
+
+
+def _killed() -> bool:
     try:
-        os.kill(int(pid), 9)
-    except OSError:
-        return
+        from soul import safety_shield
+
+        return safety_shield.is_killed()
+    except ImportError:
+        return False
 
 
 def alive(pid: int) -> bool:
@@ -103,6 +106,9 @@ def run(cmd, cwd: str | Path, timeout: float = 60.0, env: dict | None = None,
     t0 = time.monotonic()
     proc = subprocess.Popen(argv, cwd=str(cwd), env=_env(env), stdout=subprocess.PIPE,  # noqa: S603 — liste, kabuk yok
                             stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, creationflags=_NO_WINDOW | _NEW_GROUP)
+    from core import proc_handles
+
+    proc_handles.track(proc.pid, "gorev: " + " ".join(argv)[:120])   # T5: the kill switch reaches this tree
     box: dict = {}
 
     def pump():
@@ -114,7 +120,7 @@ def run(cmd, cwd: str | Path, timeout: float = 60.0, env: dict | None = None,
     timed_out = cancelled = False
     while th.is_alive():
         th.join(0.2)
-        if cancel_event is not None and cancel_event.is_set():
+        if (cancel_event is not None and cancel_event.is_set()) or _killed():
             cancelled = True
             break
         if time.monotonic() - t0 > timeout:
@@ -123,6 +129,7 @@ def run(cmd, cwd: str | Path, timeout: float = 60.0, env: dict | None = None,
     if th.is_alive():
         kill_tree(proc.pid)
         th.join(5)
+    proc_handles.untrack(proc.pid)
     dec = (lambda b: (b or b"").decode("utf-8", "replace"))
     return ProcResult(code=proc.returncode, out=dec(box.get("out")), err=dec(box.get("err")), timed_out=timed_out,
                       cancelled=cancelled, secs=round(time.monotonic() - t0, 2))
@@ -135,5 +142,9 @@ def launch(cmd, cwd: str | Path, env: dict | None = None, log_dir: str | Path | 
     logs.mkdir(parents=True, exist_ok=True)
     out = open(logs / "calisma_cikti.txt", "wb")   # noqa: SIM115 — süreç yaşadıkça açık kalmalı
     err = open(logs / "calisma_hata.txt", "wb")    # noqa: SIM115
-    return subprocess.Popen(argv, cwd=str(cwd), env=_env(env), stdout=out, stderr=err,  # noqa: S603 — liste, kabuk yok
-                            stdin=subprocess.DEVNULL, creationflags=_NEW_GROUP)
+    p = subprocess.Popen(argv, cwd=str(cwd), env=_env(env), stdout=out, stderr=err,  # noqa: S603 — liste, kabuk yok
+                         stdin=subprocess.DEVNULL, creationflags=_NEW_GROUP)
+    from core import proc_handles
+
+    proc_handles.track(p.pid, "gorev penceresi: " + " ".join(argv)[:120])   # T5: the kill switch reaches this tree
+    return p

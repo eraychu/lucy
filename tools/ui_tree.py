@@ -16,6 +16,15 @@ except Exception:
     pyautogui = None
 
 
+from core.task_engine.resources import InputGuard, own_input
+
+_TYPE_CHUNK = 16   # engineering limit (ADR-044): chars per injected chunk (Eray input inside a chunk is masked)
+
+
+class _InputStopped(Exception):
+    """Eray touched the keyboard/mouse or focus moved between injected chunks."""
+
+
 _CLICKABLE_TYPES = {
     "ButtonControl", "MenuItemControl", "TabItemControl", "HyperlinkControl",
     "CheckBoxControl", "RadioButtonControl", "ListItemControl", "TreeItemControl",
@@ -135,13 +144,14 @@ def click_ui_element(target_name: str, double_click: bool = False, right_click: 
         cx = int((rect.left + rect.right) / 2)
         cy = int((rect.top + rect.bottom) / 2)
         if pyautogui is not None:
-            pyautogui.moveTo(cx, cy, duration=0.18, tween=pyautogui.easeOutQuad)
-            if right_click:
-                pyautogui.rightClick(cx, cy)
-            elif double_click:
-                pyautogui.doubleClick(cx, cy)
-            else:
-                pyautogui.click(cx, cy)
+            with own_input():   # Lucy's injected input: not counted as Eray's activity
+                pyautogui.moveTo(cx, cy, duration=0.18, tween=pyautogui.easeOutQuad)
+                if right_click:
+                    pyautogui.rightClick(cx, cy)
+                elif double_click:
+                    pyautogui.doubleClick(cx, cy)
+                else:
+                    pyautogui.click(cx, cy)
         else:
             ctrl.Click(simulateMove=True)
         return f"TIKLANDI: '{ctrl.Name}' ({ctrl.ControlTypeName}) @ ({cx}, {cy})"
@@ -161,30 +171,49 @@ def type_into_ui_element(target_name: str, text: str, press_enter: bool = False,
         cx = int((rect.left + rect.right) / 2)
         cy = int((rect.top + rect.bottom) / 2)
         if pyautogui is not None:
-            pyautogui.moveTo(cx, cy, duration=0.16, tween=pyautogui.easeOutQuad)
-            pyautogui.click(cx, cy)
+            with own_input():
+                pyautogui.moveTo(cx, cy, duration=0.16, tween=pyautogui.easeOutQuad)
+                pyautogui.click(cx, cy)
             time.sleep(0.08)
+            # Chunked injection (T5): between steps the guard sees Eray's own input / a focus change and stops.
+            guard = InputGuard()
+
+            def step(fn) -> None:
+                why = guard.check()
+                if why:
+                    raise _InputStopped(why)
+                with guard.inject():
+                    fn()
+
             if clear_first:
-                pyautogui.hotkey("ctrl", "a")
+                step(lambda: pyautogui.hotkey("ctrl", "a"))
                 time.sleep(0.04)
-                pyautogui.press("backspace")
+                step(lambda: pyautogui.press("backspace"))
             # Türkçe karakter destekli pano yapıştırma veya doğrudan yazma
             try:
                 import pyperclip
                 old_clip = pyperclip.paste()
                 pyperclip.copy(text)
-                pyautogui.hotkey("ctrl", "v")
-                time.sleep(0.05)
-                pyperclip.copy(old_clip)
+                try:
+                    step(lambda: pyautogui.hotkey("ctrl", "v"))
+                    time.sleep(0.05)
+                finally:
+                    pyperclip.copy(old_clip)
+            except _InputStopped:
+                raise
             except Exception:
-                pyautogui.write(text, interval=0.015)
+                for i in range(0, len(text), _TYPE_CHUNK):
+                    part = text[i:i + _TYPE_CHUNK]
+                    step(lambda part=part: pyautogui.write(part, interval=0.015))
             if press_enter:
                 time.sleep(0.05)
-                pyautogui.press("enter")
+                step(lambda: pyautogui.press("enter"))
         else:
             ctrl.Click()
             ctrl.SendKeys(text + ("{Enter}" if press_enter else ""))
         return f"YAZILDI: '{ctrl.Name}' kutusuna '{text}' girildi."
+    except _InputStopped as stop:
+        return f"DURDU: {stop}; yazma tamamlanmadı."
     except Exception as e:
         return f"HATA (UI Yazma): {e}"
 
@@ -194,8 +223,9 @@ def smooth_drag(x1: int, y1: int, x2: int, y2: int, duration: float = 0.35) -> s
     if pyautogui is None:
         return "HATA: pyautogui yüklü değil."
     try:
-        pyautogui.moveTo(x1, y1, duration=0.15, tween=pyautogui.easeOutQuad)
-        pyautogui.dragTo(x2, y2, duration=duration, button="left", tween=pyautogui.easeInOutQuad)
+        with own_input():
+            pyautogui.moveTo(x1, y1, duration=0.15, tween=pyautogui.easeOutQuad)
+            pyautogui.dragTo(x2, y2, duration=duration, button="left", tween=pyautogui.easeInOutQuad)
         return f"SÜRÜKLENDİ: ({x1}, {y1}) -> ({x2}, {y2})"
     except Exception as e:
         return f"HATA (Sürükleme): {e}"

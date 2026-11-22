@@ -48,9 +48,12 @@ def walk_and_click(target: str, dry_run: bool = False):
     if not dry_run:
         try:
             import pyautogui
+
+            from core.task_engine.resources import own_input
             pyautogui.FAILSAFE = True
-            pyautogui.moveTo(x, y, duration=0.15)
-            pyautogui.click(x, y)
+            with own_input():   # Lucy's injected input: not counted as Eray's activity
+                pyautogui.moveTo(x, y, duration=0.15)
+                pyautogui.click(x, y)
             clicked = True
             _log("info", f"pyautogui.click ({x},{y}) OK")
         except ImportError as exc:

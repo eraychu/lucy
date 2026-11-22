@@ -34,6 +34,21 @@ def trigger_kill_switch(reason: str = "Ctrl+Alt+Space"):
         _KILL_GEN[0] += 1
         KILL_EVENT.set()
         print(f"\n[ACİL KILL-SWITCH AKTİF - {reason}] Tüm otonom eylemler ve konuşma donduruldu!")
+        _stop_process_trees(reason)
+
+
+def _stop_process_trees(reason: str) -> None:
+    """T5: the kill switch also ends every process tree Lucy started (proc_handles jobs + task_engine trees).
+    Runs off the caller's thread: the hotkey poller must stay responsive while trees are terminated."""
+    def _run():
+        try:
+            from core import proc_handles
+
+            proc_handles.stop_all(f"acil durdurma ({reason})")
+        except Exception:  # noqa: BLE001 — kill switch must never raise; the freeze itself already happened
+            _swallowed()
+
+    threading.Thread(target=_run, daemon=True, name="killswitch-proc").start()
 
 
 def check_sandbox_path(target_path: str, write_mode: bool = False) -> tuple[bool, str]:
