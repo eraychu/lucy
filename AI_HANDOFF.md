@@ -20,7 +20,7 @@
 
 ---
 
-## 0. ▶▶ RESUME HERE (2026-11-22 ~04:15)
+## 0. ▶▶ RESUME HERE (2026-11-22 ~10:00)
 
 **State:**
 - **Branch** `lucy/anayasa-2026-11-20` (no push). Commits: `f3a418c` step 4, `79404f4` docs wave B, `d0ebc65`
@@ -34,31 +34,28 @@
   (51 tools declared in `core/arac/*.py`, golden byte-identical), `b420fbc` step-5 T1 mission eval harness,
   `4380bf1` run_all longest-first. Full run 142/0/1, lint OK, redline_eval gate green. R3 (move executor bodies,
   delete legacy tables) is later step-5 work.
-- **UPDATE 07:40:** Track B merged (`11f13bf`), Track C merged (`007e1fd` C-data, `cb4ae13` C-latency; suite
-  157/0/1, BLE001 662). Track A (C4) in its review-fix step. **Step 5 remaining work RUNNING** as workflow
-  `wf_cfe3226b-418` (script `step5-flow-*.js` under the session `workflows/scripts/`): dependency-driven merge
-  queue, binding plan `.superpowers/sdd/2026-11-21-adim5/plan-v4-decisions.md` (critic `plan-v3-critic.md` folded
-  in; cuts T13/T14/R3/T12b, T14-lite inside T3+T8). Each task: own worktree `Jarvis-wt/<slug>` on `lucy/s5-<slug>`,
-  merged by `python C:/Users/Eraychu/Jarvis-wt/suite.py --gate <wt> -m <msg>` (one OS-lock hold: commit → rebase main
-  → [golden regen] → full suite + lint → ff-merge). `--new-wt` / `--rm-wt` create/remove task worktrees (rm unlinks
-  the model/ junction FIRST). If the workflow stops: read its journal, check `git log` on main for merged
-  "Step 5 <id>" commits, relaunch the script with `resumeFromRunId` or a hand-written continuation for the rest.
-- **Next stage RUNNING (2026-11-22 05:25; Eray away until 12:00, full authority):** plan v2
-  `.superpowers/sdd/2026-11-22-next-stage/plan.md` (critic converged, `critic.md` rounds 1–2). Main got `c03e104`
-  (`data_paths.atomic_write_text/json`) and `c8b5406` (untracked `data/preferences.json`). Three Workflows, each in its
-  own worktree OUTSIDE the repo: A = C4 `C:\Users\Eraychu\Jarvis-wt\a` (`lucy/ns-a-c4`, run `wf_fbafb97c-722`),
-  B = step-5 modules `...\b` (`lucy/ns-b-step5`, `wf_fd7c9b76-6a5`), C = health `...\c` (`lucy/ns-c-health`,
-  `wf_1d3b280b-398`). One full suite at a time: `python C:/Users/Eraychu/Jarvis-wt/suite.py <wt>` (OS lock; exit 75 =
-  busy). Parity run on the base: 144/0/1 + lint OK. Workflows end "ready-to-commit": the orchestrator reviews, commits
-  path-scoped on each branch, merges into main in readiness order, full suite on main, then ONE combined live session
-  on main (checklist at the end of plan.md). Track notes → `a-notes.md` / `b-notes.md` / `c-notes.md` (ADR drafts,
-  doc notes) in that folder. On restart: resume each run with its script under the session `workflows/scripts/` dir
-  and `resumeFromRunId`; if the journal is lost, read the worktree diffs + notes and hand-write a continuation.
-- **Next, binding plan:** `.superpowers/sdd/2026-11-21-adim5/plan-for-critic.md` v2–v2.2 (adversarial critic + one
-  rebuttal round converged). Order: merge registry → **C4** (pre-flight `.superpowers/sdd/2026-11-22-c4-merak/`) in
-  parallel only with step-5 tasks that touch none of C4's files (T0, T1 merge from worktree
-  `.claude/worktrees/agent-a14ba1069fa12eb2c`, T10a/T11a/T13a/T7a pure modules, MM6, MM1) → rest of step 5 incl. MM1–MM6
-  → C6 (pre-flight ready) → C5 → Y2 → step 6 → final round.
+- **2026-11-22 ~10:00 — next stage MERGED, step 5 RUNNING (Eray away until 12:00, full authority):**
+  - Tracks (plan `.superpowers/sdd/2026-11-22-next-stage/plan.md`, critic `critic.md`; notes a/b/c-notes.md there):
+    B step-5 modules `11f13bf`; C health `007e1fd` (memory/db.py, store hardening; ADR-061) + `cb4ae13` (memory
+    latency, self-awareness on demand ADR-062, idle timers, background MCP); A C4 curiosity `d41e5ba` (ADR-051).
+    All three: unit-tested + sim, NOT live-tested. Live-check items: a-notes.md §2, c-notes.md "Live-check items".
+  - Test infra fixed on main: known-slow timeouts (`df24d98`), life_sim parallel (`08a6765`), per-test log dirs +
+    process-tree kill on timeout (`d782771`, after orphaned pool workers hung every logging test), `41544e7`.
+  - **Step 5 remaining = workflow `wf_cfe3226b-418`** (script `step5-flow-*.js` in the session `workflows/scripts/`),
+    binding plan `.superpowers/sdd/2026-11-21-adim5/plan-v4-decisions.md` (critic `plan-v3-critic.md`; cuts
+    T13/T14/R3/T12b; T14-lite inside T3+T8). Dependency-driven merge queue: each task in `Jarvis-wt/<slug>` on
+    `lucy/s5-<slug>`, merged by `python C:/Users/Eraychu/Jarvis-wt/suite.py --gate <wt> -m <msg>` (one OS-lock
+    hold, FIFO queue per worktree: commit → rebase main → [golden regen] → full suite + lint → ff-merge);
+    `--new-wt` / `--rm-wt` (unlinks the model/ junction FIRST). Merged so far: T2, CFG, T11-lite, T7b, T4a, T3+T8,
+    T5, U, MM3 (MM2 green, re-gating after an ff race). Left: T4b, T6, T10, MM2, MM4, T9, MM5, then final review.
+  - Orchestrator commits on main ALSO go through `suite.py --exec <main> -- git commit ...` (an unlocked commit made
+    the MM2 ff-merge fail). If the workflow stops: read its journal, `git log` for "Step 5 <id>", and relaunch a
+    continuation with the merged set pre-filled.
+  - Next after step 5: one combined live session on main (A + C + step-5 checklists; plan.md end, plan-v3 §5,
+    plan-v4 additions), docs batch (ARCHITECTURE / MODULE_MAP / STATE_CONTRACT from the a/b/c notes), then C6 → C5
+    → Y2 → step 6.
+- **Order after step 5:** live session → C6 (pre-flight `.superpowers/sdd/2026-11-22-c6-tanima/`) → C5 (monitor
+  crossing physics + animation findings + turn toward the watched video) → Y2 → step 6 → final round → live test 2.
 - **Health slice** = Track C above. The critic corrected the Gemini audit (`critic.md` Part 1): no WAL, no "handle
   leak", no stray-db hunt, `ev.set()` order stays, memory is made faster rather than bounded. C6 voice_gate
   unification and the rest of C8 (seeded drift, serial tests) wait until Track A is merged.

@@ -1760,6 +1760,51 @@
 - **Status:** Accepted; implemented in code, unit-tested. **Not live-tested** (cannot be called "düzeldi" (fixed)). No
   commit.
 
+### ADR-051 — Curiosity (C4): Lucy looks at the screen because she is curious, not on a clock (Accepted — in code, unit-tested + sim criteria; not live-tested, 2026-11-22)
+- **Context:** Before C4 the eye ran on fixed thresholds, a 20 s gap, an hourly collage cap and a screen-vision refresh
+  timer (against ADR-044); the collage look was gated by the speech gate, so "sus" (be quiet) also blinded her.
+  Spec `docs/superpowers/specs/2026-11-20-c4-merak-design.md`, plan `docs/superpowers/plans/2026-11-20-c4-merak.md`,
+  pre-flight `.superpowers/sdd/2026-11-22-c4-merak/`. Eray 2026-11-22 (ERAY_VIZYON 2.16): watch videos together.
+- **Decision:**
+  1. K1 silent channel: `merak` joins `urges.SESSIZ_KANALLAR` with `hareket`; never claims the floor. Only
+     `initiative.allows_look` rolls it; receptivity `look_receptivity` = 0 on privacy/away/meeting/`vision_on_change`
+     off; live chat lowers it; boredom raises it; the `izle` verb adds a watching share. `note_looked` spends it
+     (`looked` = 0, `failed` = partial, `skipped` = none).
+  2. K2 requests do not touch the eye: `rapport` requests change speech receptivity only; a look never asks the
+     speech gate nor starts speech.
+  3. K3 timers removed: `screen_vision.due` = page change only. Deleted: `omni.interest_threshold`,
+     `omni.collage_per_hour`, `screen.vision_refresh_sec` (core/config.py), `watch.frame_interval_sec`,
+     `watch.max_frames_per_hour`, fallback `watch.diff_trigger` threshold. A failed page look feeds
+     `bilinmeyen_sayfa`; no timed retry.
+  4. K4 comment urge fed from the look result: collage `ilginc >= 2` -> `yorum` via `note_interest`; window look (main
+     YouTube path) carries the moment (interest = score, real diff, audio spike, recent transcript for strong moments,
+     raw media window title so D15 `_media_konu` works); duplicate scene text publishes nothing.
+  5. Habituation (`perception/attention.py`, single writer): +`alisma_artis*(1-ilginc/3)` per look, decays with
+     `alisma_tau_sn`, page-scoped (a new `page_version` reads 0). Curiosity feed =
+     `merak_akis * score^2 * liking * (1 - alisma) * dt`; liking from Y1 `life.sevgi`.
+  6. Omni-off fallback (`tools/video._vision_worker`): sole path `_frame_decision` (feed curiosity from
+     `scene_part(diff)`/spike -> `allows_look`), then `note_look` + `note_looked`; privacy via `allows_look`.
+  7. Y1 integration: `izle` verb (`perception/watch_activity.py`, evidence = real looks); `[his: ad siddet]` scene
+     feeling -> `mood.apply_scene` / `affect.appraise("sahne")` (never a grievance, never TTS, stripped before
+     VoiceGate/history/repeat_guard, registered in `will.IRADE_ETIKETLERI`); `life.note_encounter` with verified
+     media titles only (D15); peak receptivity `an_gucu^tepki_us` for `watch` speech only in watching contexts
+     (`oyun`, `izliyor`, or `izle` active).
+- **Flags / config:** no new flag. Config in `config/persona.yaml` `ic_dunya`: `kanallar.merak` (tau 150, k 0.11,
+  kismi_tuketim 0.5), `besleme.merak_akis` 0.5, `besleme.bilinmeyen_sayfa` 1.0, `merak.*` (sohbet_dikkati 0.6,
+  sikilma_merak 0.8, alisma_artis 0.3, alisma_tau_sn 360, izleme_dikkati 0.4, ilgi_varsayilan 0.4, tepki_us 2.0),
+  `duygu.sahne.*` (5 feelings). `modes.watch` prompt carries `{hisler}`. `screen.vision_on_change` stays the master
+  privacy switch (False -> 0 looks).
+- **Tuning:** `tools/curiosity_sim.py` (8 seeds): strong moments looked at within 15 s ~0.74, dull work 0 looks, "sus"
+  changes looks < 20 %, habituation thins continuous action, a new page refreshes. Engineering numbers: 1 Hz tick,
+  0.25 s fallback poll, 15 s audio window, 20 s collage window, AUDIO_SPIKE publish gap 5 s.
+- **Rollback:** `git revert` of the C4 commit restores old thresholds/timers (deleted keys return with it). No data
+  migration. Soft off: `screen.vision_on_change` False (no looks, no vision calls) or `ic_dunya.kanallar.merak.k` 0.
+- **Guards kept:** ADR-043 (no regex/keyword in look/feeling decisions; `ilginc` 0-3 is a VLM scale, `[his:]` is
+  format-only on Lucy's own output); ADR-044 (no clocks/quotas); G-SEC R0 only, `ozerklik` stays OFF; Y1 D15 privacy
+  (Omni paused/meeting/görüşme/away -> 0 looks, 0 vision calls; no raw window titles in the life store).
+- **Status:** Accepted; in code, unit-tested + sim criteria (`tests/curiosity_sim_test.py`). Not live-tested; do not
+  say "düzeldi" (fixed).
+
 ### ADR-054 — Step 4: provenance, three red lines, quarantine, presence-based autonomy, return report (Accepted — in code, unit-tested; not tried live, 2026-11-21)
 
 > Note (2026-11-22, ADR-058 K15 revision): `autonomy.tick` no longer starts own work with its die; while Eray is away the die only marks a candidate ripe and the Y1 arbiter chooses `el:kendi_isi`. `kabul` (Eray-accepted) work still starts immediately. Hand gate and red lines unchanged.
@@ -2349,3 +2394,28 @@ from here.
 | 22 | Should Python packages (`python-docx`, `openpyxl`, `pypdf`) be installed for CU-4 document capabilities? (download = Eray's approval) | ADR-040 | Yes, at the start of CU-4; if Office is installed, Word/Excel via COM as a second path |
 | 23 | CU-6 communication: should Lucy send messages/emails herself, or prepare a draft for Eray to send? | ADR-040, 036 (T3) | Content shown verbatim and Lucy sends after voice approval (R3); if recipient is seen for the first time, name is verified as well |
 | 24 | Can Lucy do something while Eray is `away` that Eray refused while `present`? (§8B refused goal is not erased × §17 away is free) | ADR-046, 048 | **Decided (Claude, under Eray's "do the most sensible thing" authority; ADR-048 K1; Eray may revise):** no — refusal binds while Eray is away too; Lucy may ask again later |
+
+### ADR-061 — Single SQLite access module `memory/db.py` (Accepted — in code, unit-tested; not live-tested, 2026-11-22)
+- **Context:** six modules opened `memory/jarvis.db` themselves with different timeouts and pragmas; tests and ad-hoc
+  scripts could reach Eray's real memory; `initialize_knowledge()` re-ran its DDL on every call. The Gemini health
+  audit's WAL and "handle leak" claims were checked by the adversarial critic: no "database is locked" in the logs,
+  no leak (CPython closes on rebind), so WAL was not adopted (it would break read-only backups and restore).
+- **Decision:** `memory/db.py` is the only place that resolves the DB path and opens connections: env
+  `JARVIS_DB_PATH`, else the real DB for Lucy's entrypoints (`core.data_paths.real_data()`) and `tools/*.py` CLIs,
+  else a per-process temp DB that a test process exports to its children. 15 s timeout (busy handler),
+  `foreign_keys=ON` everywhere, `with connect()` commits/rolls back and closes, a once-guard for the knowledge DDL keyed
+  on file identity + SQLite schema cookie (a backup-API restore re-runs it). Default journal mode. Module-level
+  `connect` names stay so test patches bind.
+- **Consequences:** tests cannot pollute Eray's memory; the same real-data rule as `data/*.json`. Follow-up: set
+  `JARVIS_DB_PATH` in `tools/eval.py` and `computer_eval.py`. Rollback: revert the C-data commit (007e1fd).
+
+### ADR-062 — Self-awareness on demand: Lucy asks about her own code changes (Accepted — in code, unit-tested; not live-tested, 2026-11-22)
+- **Context:** a keyword list on Eray's words ("ses", "durum", "kod", "dosya", "test") injected an uncapped list of
+  changed files plus a canned imperative into ordinary turns (ADR-043 and no-artificiality violations), after an
+  unpruned `rglob` over the whole tree (73% noise from agent worktrees and ledgers).
+- **Decision:** no prompt block and no keyword gate. Lucy calls the read-only tool `inspect_own_code_changes`
+  (`core/arac/sistem.py`, capability family `oz_kod`, protected in veto_gate) when she decides she needs it; the
+  report (version, changes since her last look, recent changelog, capability inventory) carries no instructions to
+  the model. Scan = `git ls-files` with an mtime+size gate; capped list; changelog rotated.
+- **Consequences:** zero scan cost on ordinary turns; understanding prompt prefix changed once (new family).
+  Rollback: revert the C-latency commit (cb4ae13).
