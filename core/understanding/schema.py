@@ -238,7 +238,8 @@ class Anlam:
         neutral requests) and is dropped. Provenance check like `consent_for`, not a meaning decision (ADR-043); a
         stance without a quote is kept (older/fallback outputs)."""
         said = f" {_fold(utterance)} "
-        own, dropped = [], []
+        own: list[Tutum] = []
+        dropped: list[Tutum] = []
         for t in self.tutum:
             q = _fold(t.kanit)
             (dropped if q and f" {q} " not in said else own).append(t)
