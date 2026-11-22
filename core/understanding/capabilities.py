@@ -130,7 +130,10 @@ CATALOG: dict[str, Yetenek] = dict([
     _y("oz_kod", "Lucy'nin kendi kodunda/sürümünde/yeteneklerinde neyin değiştiğine, kendinde yeni ne olduğuna bakmak",
        "tool", set(),
        "Kendi kodundaki değişiklikleri `inspect_own_code_changes` ile oku; rapordakini anlat, tahmin etme."),
-    _y("sistem", "PowerShell/komut, program kurmak/güncellemek, kod çalıştırmak, sistem ayarı", "tool", None),
+    _y("sistem", "PowerShell/komut, program kurmak/güncellemek, kod çalıştırmak, sistem ayarı; bilgisayarda az önce "
+       "ne açıldı/başladı/kapandı (süreç geçmişi) sorusu", "tool", None,
+       "Bilgisayarda az önce ne açılıp kapandığı sorulursa `recent_processes` ile süreç halkasına bak; konuşma "
+       "belleğinden tahmin etme."),
     _y("diger", "yukarıdakilerin hiçbiri ya da emin değilsin", "tool", None),
 ])
 
