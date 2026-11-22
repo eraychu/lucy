@@ -920,6 +920,8 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         # the loop fuse sees the same call return the same result with no progress (then one closing answer, tools
         # listed but closed). A runaway of distinct calls is the gateway's runaway fuse (llm.runaway_per_min).
         fuse = _loop_fuse.Fuse("tur")
+        from core.turn.claim_check import ToolLaneClaims
+        claim_guard = ToolLaneClaims()   # L1: the final answer must not claim an action no tool did this turn
         send_tools = bool(needs_tools and tool_defs)
         tool_statuses = []   # T14-lite: per-call result status (a skill is saved only from a verified turn)
         try:
@@ -985,6 +987,12 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                             **_closed_tools(tool_defs if send_tools else None),
                         )
                         answer = _clean_dsml_leak(retry_resp.choices[0].message.content or "") or "Buradayım, seni dinliyorum."
+                    _rv = claim_guard.review(answer, acted=tool_call_count > _pre_calls, can_use_tools=can_use_tools)
+                    if _rv.message is not None:   # unbacked claim: not voiced; do it now or say so (claim_check)
+                        messages.append(_rv.message)
+                        tools_closed = tools_closed or _rv.close_tools
+                        continue
+                    answer = _rv.answer
                     if on_sentence is not None:
                         spoken = _emit_sentences(answer, on_sentence, cancel_event)
                     break
