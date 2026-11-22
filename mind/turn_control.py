@@ -36,12 +36,13 @@ def _apply_feelings(anlam, text):
     try:
         from soul import mood, repair_loop
         from soul.affect import AffectEvent, appraise, preferred_other
+        tutum = _own_stance(anlam, text)   # F6: only this turn's own stance (a carried-over one is dropped, logged)
         before = mood.emotion_axes()
-        appraise(AffectEvent(kind="utterance", text=text, meta={"tutum": anlam.tutum, "ton": anlam.ton,
+        appraise(AffectEvent(kind="utterance", text=text, meta={"tutum": tutum, "ton": anlam.ton,
                                                                        "guven": anlam.guven}))
-        repair_loop.after_user_message(text, before=before, signals=anlam.tutum)
-        preferred_other(anlam.tutum, anlam.guven)   # CT1 B2: kıskançlık ilişkiden, onarımdan sonra (güvenle ölçekli)
-        _log_feelings(anlam, before, mood.emotion_axes())
+        repair_loop.after_user_message(text, before=before, signals=tutum)
+        preferred_other(tutum, anlam.guven)   # CT1 B2: kıskançlık ilişkiden, onarımdan sonra (güvenle ölçekli)
+        _log_feelings(anlam, before, mood.emotion_axes(), tutum)
         from core import emotion_sync
         emotion_sync.push()
     except Exception:  # noqa: BLE001 — duygu işlenemezse sohbet yine sürer
@@ -51,13 +52,34 @@ def _apply_feelings(anlam, text):
 _AXIS_TR = {"anger": "öfke", "hurt": "kırgınlık", "playful": "neşe", "flustered": "utanma", "energy": "enerji"}
 
 
-def _log_feelings(anlam, before: dict, after: dict) -> None:
+def _own_stance(anlam, text) -> tuple:
+    """F6 (live-2): the stance is this turn's own. A stance whose quote (`Tutum.kanit`) is not in this utterance was
+    carried over from an earlier turn by the model (an insult re-applied to neutral requests pushed anger to 1.00);
+    it is dropped and logged as a warning so a model failure stays visible."""
+    try:
+        own, dropped = anlam.stance_for(text)
+    except AttributeError:   # an Anlam-like object without v13 (tests, old callers): its stance as given
+        return tuple(getattr(anlam, "tutum", ()) or ())
+    if dropped:
+        try:
+            from core.system_log import system_log
+
+            system_log("warning", "duygu", "tutum bu sözde geçmiyor, uygulanmadı: " + ", ".join(
+                f"{t.tur} {t.siddet:.1f} «{t.kanit[:40]}»" for t in dropped) + f" | söz: {str(text)[:60]}",
+                echo_console=False)
+        except (ImportError, OSError, TypeError, ValueError):
+            _swallowed()
+    return own
+
+
+def _log_feelings(anlam, before: dict, after: dict, tutum=None) -> None:
     """L2: one line per Lucy-addressed utterance showing the stance applied and the axes it moved. A missing `tutum`
-    field (the model skipped it) is a warning, not silence; an empty stance is debug only."""
+    field (the model skipped it) is a warning, not silence; an empty stance is debug only. `tutum`: the stance actually
+    applied (F6; default the Anlam's own)."""
     try:
         from core.system_log import system_log
 
-        stance = ", ".join(f"{t.tur} {t.siddet:.1f}" for t in anlam.tutum)
+        stance = ", ".join(f"{t.tur} {t.siddet:.1f}" for t in (anlam.tutum if tutum is None else tutum))
         if not stance:
             if "tutum" not in (anlam.ham or {}):
                 system_log("warning", "duygu", f"anlama tutum alanını yazmadı | ton: {anlam.ton or '-'}",

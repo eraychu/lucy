@@ -103,25 +103,36 @@ def labels_of(entry) -> tuple:
 
 # ------------------------------------------------------------------ kullanıcı sözü
 def utterance(data: dict, text: str, trigger: str, apology_q: float = 0.0, now: float | None = None,
-              leaving: bool | None = None, tired: bool | None = None, hal: tuple = (), hal_emin: bool = True) -> None:
+              leaving: bool | None = None, tired: bool | None = None, hal: tuple = (), hal_emin: bool = True,
+              insult_sid: float | None = None) -> None:
     """`mood._analyze` sonrası: neden kaydı, kırgınlık defteri, konuşma tonu.
 
     `leaving`/`tired`: Anlama'nın tutumundan (A3c, canlı yol). None → eski kelime kalıbı (anlam kutusu olmayan
-    çağıranlar). `hal`/`hal_emin` (C6 T5a): Anlama `ton` etiketleri; tetiğin etiketiyle TEK ton kaydında birleşir."""
+    çağıranlar). `hal`/`hal_emin` (C6 T5a): Anlama `ton` etiketleri; tetiğin etiketiyle TEK ton kaydında birleşir.
+    `insult_sid` (F6): Understanding's hakaret harshness (0-1); None = word path (fixed weight)."""
     t = _now(now)
-    label = _utterance(data, text=text, trigger=trigger, apology_q=apology_q, t=t, leaving=leaving, tired=tired)
+    label = _utterance(data, text=text, trigger=trigger, apology_q=apology_q, t=t, leaving=leaving, tired=tired,
+                       insult_sid=insult_sid)
     _tone(data, label, t, tuple(hal or ()), hal_emin)
 
 
+def insult_severity(sid: float | None) -> float:
+    """F6: weight of the insult grievance. A mild complaint is a light grievance, a harsh word a deep one; the midpoint
+    (siddet 0.5) keeps the old fixed weight 0.55. None (word path, no perceived harshness) = 0.55."""
+    if sid is None:
+        return 0.55
+    return round(0.15 + 0.8 * max(0.0, min(1.0, float(sid))), 3)
+
+
 def _utterance(data: dict, text: str, trigger: str, apology_q: float, t: float, leaving: bool | None,
-               tired: bool | None) -> str:
+               tired: bool | None, insult_sid: float | None = None) -> str:
     """Cause records and grievances of one utterance; returns the trigger's tone label (ERAY_HALLERI key)."""
     raw = " ".join(str(text or "").split())
     quote = raw[:40] + ("…" if len(raw) > 40 else "")
     if LEAVING_RE.search(raw) if leaving is None else leaving:
         data["leave_notice_at"] = t
     if trigger == "insult":
-        G.open_(data, "insult", f"bana \"{quote}\" dedi", 0.55, t)
+        G.open_(data, "insult", f"bana \"{quote}\" dedi", insult_severity(insult_sid), t)
         record(data, "insult", f"Eray bana \"{quote}\" dedi", "öfke ve kırgınlık", 0.8, t)
         return "gergin"
     elif trigger == "ai_label":

@@ -658,7 +658,7 @@ def _detect(text: str) -> dict:
 def signals_to_hits(signals) -> dict:
     """Anlama'nın `tutum` listesi → motorun tetikleri (sayısal etkiler aynen; yalnız tetiği kim söylüyor değişir)."""
     out = {"insult": 0, "ai_label": 0, "affection": 0, "apology": 0, "thanks": 0, "joke": 0, "apology_q": 0.0,
-           "leaving": False, "tired": False, "warmth": 0.0, "ignored": 0.0}
+           "leaving": False, "tired": False, "warmth": 0.0, "ignored": 0.0, "insult_sid": None}
     for s in signals or ():
         tur = str(getattr(s, "tur", None) or (s.get("tur") if isinstance(s, dict) else "") or "")
         raw = getattr(s, "siddet", None) if not isinstance(s, dict) else s.get("siddet")
@@ -667,6 +667,7 @@ def signals_to_hits(signals) -> dict:
             out["warmth"] = max(float(out["warmth"]), sid)   # C3: sıcak sözün gücü küslüğü çözer
         if tur == "hakaret":
             out["insult"] = max(out["insult"], 1 + round(2 * sid))
+            out["insult_sid"] = max(float(out["insult_sid"] or 0.0), sid)   # F6: grievance weight follows harshness
         elif tur == "kucumseme":
             out["ai_label"] = 1
         elif tur == "sevgi":
@@ -866,7 +867,8 @@ def on_user_message(text: str, signals=None, hal: tuple = (), hal_emin: bool = T
         pushed = len(data.get("history") or []) != prev_len or str(data.get("last_trigger") or "") != prev_trigger
         trigger = "ignored" if ign_trigger else str(data.get("last_trigger") or "") if pushed else ""
         appraisal.utterance(data, text, trigger, apology_q=float(hits["apology_q"]), leaving=hits["leaving"],
-                            tired=hits["tired"], hal=tuple(hal or ()), hal_emin=hal_emin)
+                            tired=hits["tired"], hal=tuple(hal or ()), hal_emin=hal_emin,
+                            insult_sid=hits.get("insult_sid"))
         _kus_from_grievances(data, before, now)
         _grievance_floor(data)
         _kus_pace(data, now, rica)

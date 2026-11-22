@@ -245,7 +245,7 @@ def feelings():
     i = brain.index("_mood.tick_turn()")
     check("if anlam_box is None" in brain[i:i + 400], "anlam varken beyin sözden kelimeyle duygu çıkarmaz")
     loop = src("mind/turn_control.py")   # Task 0: duygu kapısı (_apply_feelings) anlama kapısı modülünde
-    check('meta={"tutum": anlam.tutum' in loop, "duygu anlam gelince tek kapıdan (affect.appraise) işlenir")
+    check('meta={"tutum": tutum' in loop and "_own_stance(anlam, text)" in loop, "duygu anlam gelince tek kapıdan (affect.appraise) işlenir")
 
 
 def forget():

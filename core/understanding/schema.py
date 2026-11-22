@@ -18,7 +18,9 @@ from dataclasses import dataclass, field
 # v11 (step 5 U; already carries family oz_kod from health slice C2): is_id on beklet/devam_et/vazgec + new oncele,
 # Hedef.sonra_is_id (chain after an open job) and Hedef.oncelik ("hemen"); ordinals resolve via acik_isler sira_no.
 # v12 (Y2 T2): tutum kurcalama (Eray looked into/read/changed Lucy's own space) + optional Tutum.konu.
-SCHEMA_VERSION = 12
+# v13 (F6, live-2 L2 leak): optional Tutum.kanit — verbatim quote from THIS utterance; Anlam.stance_for drops a stance
+# whose quote is not in the utterance (an earlier turn's stance carried over by the model).
+SCHEMA_VERSION = 13
 KIME = ("lucy", "baska", "kendi", "belirsiz")
 # Lucy'nin bugün uygulayabildiği durum değişiklikleri (yeni yetenek = buraya ad + `soul/self_control.apply_change`).
 DURUM_TURLERI = ("sessizlik", "konusabilirsin", "anlatim_kapat", "yerinde_dur", "gezinebilirsin", "otur", "uzan",
@@ -86,6 +88,15 @@ ONERI_MIN_CONF = 0.75   # öneri cevabı (kabul/ret/koşul/erteleme) bunun altı
 
 def _s(v, limit: int = 400) -> str:
     return " ".join(str(v or "").split())[:limit]
+
+
+def _quote(v, limit: int) -> str:
+    """A verbatim quote cut to `limit` at a word boundary (a mid-word cut would fail the word-boundary check)."""
+    s = _s(v)
+    if len(s) <= limit:
+        return s
+    cut = s[:limit + 1].rsplit(" ", 1)[0]
+    return cut if cut != s[:limit + 1] else s[:limit]
 
 
 _ASCII = str.maketrans({"ç": "c", "ğ": "g", "ı": "i", "ö": "o", "ş": "s", "ü": "u", "â": "a", "î": "i", "û": "u"})
@@ -157,6 +168,7 @@ class Tutum:
     tur: str
     siddet: float = 0.5
     konu: str = ""   # v12: only for tur "kurcalama" (KURCALAMA_KONULARI); "" otherwise
+    kanit: str = ""  # v13: verbatim quote from this utterance showing the stance; "" = not given (still applied)
 
 
 @dataclass(frozen=True)
@@ -219,6 +231,18 @@ class Anlam:
         if self.guven < CONSENT_MIN_CONF:
             return False, f"güven düşük ({self.guven:.2f})"
         return True, f"kanıt: {b.izin_alintisi!r}"
+
+    def stance_for(self, utterance: str) -> tuple[tuple, tuple]:
+        """v13 (F6): (stances grounded in THIS utterance, dropped stances). A stance whose `kanit` is not in the
+        utterance at word boundaries was carried over from another turn (live-2: an insult re-applied to the next
+        neutral requests) and is dropped. Provenance check like `consent_for`, not a meaning decision (ADR-043); a
+        stance without a quote is kept (older/fallback outputs)."""
+        said = f" {_fold(utterance)} "
+        own, dropped = [], []
+        for t in self.tutum:
+            q = _fold(t.kanit)
+            (dropped if q and f" {q} " not in said else own).append(t)
+        return tuple(own), tuple(dropped)
 
     def proposal_answer(self, soru_id: str, utterance: str) -> OneriCevabi | None:
         """v8: Bu söz Lucy'nin `soru_id` önerisine KANITLI bir cevap mı? Söz Lucy'ye olmalı, alıntı sözde kelime
@@ -422,7 +446,8 @@ def parse(text: str, is_ids=None) -> Anlam | None:
             if tur == "kurcalama":
                 k = str((t or {}).get("konu") or "").strip().lower()
                 konu = k if k in KURCALAMA_KONULARI else "diger"
-            tutum.append(Tutum(tur=tur, siddet=0.5 if sid is None else sid, konu=konu))
+            tutum.append(Tutum(tur=tur, siddet=0.5 if sid is None else sid, konu=konu,
+                               kanit=_quote((t or {}).get("kanit"), 200)))
     except (KeyError, TypeError, AttributeError):
         return None
     cg = d.get("cevap_gerekir")

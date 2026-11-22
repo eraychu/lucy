@@ -31,10 +31,10 @@ def P(tutum):
 def main():
     from core.understanding import schema as S
 
-    check(S.SCHEMA_VERSION == 12, f"schema version 12: {S.SCHEMA_VERSION}")
+    check(S.SCHEMA_VERSION >= 12, f"schema version >= 12: {S.SCHEMA_VERSION}")
     check("kurcalama" in S.TUTUM_TURLERI, "tutum type kurcalama")
     a = P([{"tur": "kurcalama", "siddet": 0.8, "konu": "gunluk"}])
-    check(a and a.surum == 12 and a.tutum[0].konu == "gunluk" and a.tutum[0].tur == "kurcalama", "parsed with konu")
+    check(a and a.surum >= 12 and a.tutum[0].konu == "gunluk" and a.tutum[0].tur == "kurcalama", "parsed with konu")
     check("kurcalama/gunluk" in a.summary(), "summary shows konu")
     check(P([{"tur": "kurcalama", "konu": "eser"}]).tutum[0].konu == "eser", "konu eser")
     check(P([{"tur": "kurcalama"}]).tutum[0].konu == "diger", "missing konu -> diger")

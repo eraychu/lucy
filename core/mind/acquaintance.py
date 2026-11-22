@@ -365,7 +365,8 @@ def note_eray_turn(anlam, text: str, applied: list | None = None, heard_at: floa
     oneri = _proposal(anlam, t)
     if anlam.kime != "lucy" and not degisiklikler and oneri is None:
         return None
-    tutum = ([{"tur": str(x.tur), "siddet": round(float(x.siddet), 2)} for x in anlam.tutum]
+    own = anlam.stance_for(t)[0] if hasattr(anlam, "stance_for") else anlam.tutum   # F6: this turn's own stance
+    tutum = ([{"tur": str(x.tur), "siddet": round(float(x.siddet), 2)} for x in own]
              if anlam.kime == "lucy" else [])
     ctx = _situation()
     if ctx["gizli"]:
