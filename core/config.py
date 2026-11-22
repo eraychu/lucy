@@ -81,6 +81,12 @@ SETTINGS: dict[str, Setting] = {
     "tanima.tekrar_pencere_sn": Setting(float, 20.0, "Ayni sozun yeniden anlasilmasi tekrar penceresi (sn; muhendislik)"),
     "yasam.v1": Setting(bool, True, "Yaşam motoru (Y1, ADR-058): kendiliğinden davranış fayda hakeminden; kapalıyken "
                         "Lucy kendiliğinden hiçbir şey başlatmaz (sigorta; eski yol yok)"),
+    # Y2 (ADR-059): Lucy's own space. Fuse only (no legacy path); the root is env-only (no prefs: Lucy cannot move
+    # her own root). Empty = red-line root `lucy_alani` (%LOCALAPPDATA%\Lucy); real mode fails closed off a lucy root.
+    "alan.v1": Setting(bool, True, "Kendi alanı (Y2, ADR-059): günlük/eserler/arşiv/notlar; kapalıyken bilinç satırı, "
+                       "günlük yazımı, fiiller ve algı yok, dosyalar kalır (sigorta)"),
+    "alan.kok": Setting(str, "", "Kendi alanı kökü (boş = %LOCALAPPDATA%\\Lucy, kırmızı çizgi kökü lucy_alani); "
+                        "Lucy'ye ait olmayan kök reddedilir"),
     # ---- Adım 5 mühendislik sınırları (ADR-044; davranış değil, zaman aşımı/bellek/disk) ----
     "process_ring.max_events": Setting(int, 512, "Süreç halkası olay sayısı (bellek sınırı); mühendislik sınırı (ADR-044)"),
     "process_ring.max_familiar": Setting(int, 256, "Süreç halkası tanıdık-ad sayısı (bellek sınırı); mühendislik sınırı (ADR-044)"),

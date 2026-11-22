@@ -75,8 +75,11 @@ def forget_all_memory_tool() -> str:
         return f"HATA: bellek silinemedi ({type(exc).__name__}); hiçbir şeyin silindiğinden emin değilim."
     counts = {k: v for k, v in res.items() if isinstance(v, int)}
     detail = ", ".join(f"{k}: {v}" for k, v in counts.items())
+    gunluk = {"binned": " Günlüğün Geri Dönüşüm Kutusu'nda (geri alınabilir); eserlerin duruyor.",
+              "unverified": " Günlüğün çöp kutusuna taşındığı DOĞRULANAMADI — 'günlüğü de sildim' deme, "
+                            "dürüstçe söyle."}.get(str(res.get("gunluk") or ""), "")   # Y2 D4: diary result
     return (f"TAMAM: bellek kalıcı olarak silindi — toplam {sum(counts.values())} kayıt silindi ({detail}). "
-            "Hatırlatmalar, rutinler ve ayarlar duruyor.")
+            "Hatırlatmalar, rutinler ve ayarlar duruyor." + gunluk)
 
 
 # ---------------------------------------------------------------- Adım 4 Görev 7: kırmızı çizgi yolu

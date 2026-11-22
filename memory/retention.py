@@ -122,5 +122,13 @@ def forget_everything(db_path: Path | None = None, clear_gist: bool = True) -> d
         hatiralar.invalidate_cache()   # drop the cached "Hatırladıkların" line with the table
     except (ImportError, AttributeError):
         _swallowed()
+    if db_path is None:   # Y2 D4: only on the real path (tests pass a db_path; scratch processes skip the real bin)
+        try:
+            from core import own_space
+
+            out["gunluk"] = own_space.forget_diary()   # binned | unverified | none | skipped; works stay
+        except (ImportError, AttributeError, OSError, ValueError):
+            _swallowed()
+            out["gunluk"] = "unverified"
     _log(f"KULLANICI İSTEĞİYLE HER ŞEY UNUTULDU: {out}")
     return out
