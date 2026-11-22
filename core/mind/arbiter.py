@@ -328,7 +328,7 @@ def _beden_yorgunlugu(t: float) -> float:
     try:
         if importlib.util.find_spec("core.mind.motion") is None:
             return 0.0
-        from core.mind import motion  # type: ignore[attr-defined]
+        from core.mind import motion
 
         return _birim(motion.level(t))
     except (ImportError, AttributeError, KeyError, TypeError, ValueError, OSError):

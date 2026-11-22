@@ -1,0 +1,91 @@
+"""C5 M1: body fatigue (physical effort), distinct from speech fatigue. Single writer of the level the arbiter reads.
+
+Effort (walk/jump/fall) adds fatigue that decays exponentially; decay is faster while seated. Parameters live in
+`config/persona.yaml` -> `ic_dunya.hareket_yorgunluk` (natural flow of the inner world, not temperament tuning).
+No clocks or quotas: the level is a continuous state, never a gate.
+"""
+from __future__ import annotations
+
+import math
+import threading
+import time
+
+from core.jarvis_log import swallowed as _swallowed
+
+# Engineering fallbacks (persona unreadable); carry no personality.
+_DEFAULTS = {"tau_sn": 240.0, "oturma_tau_sn": 60.0, "yurume": 0.03, "ziplama": 0.08, "dusme": 0.15}
+_KIND_KEY = {"walk": "yurume", "jump": "ziplama", "fall": "dusme"}
+_SEATED = frozenset({"sitting", "ledge_sitting", "lying_side", "sleeping", "sulking"})
+
+_lock = threading.Lock()
+_S: dict = {"level": 0.0, "t": None, "seated": False}
+
+
+def _params() -> dict:
+    out = dict(_DEFAULTS)
+    try:
+        from soul import persona
+
+        raw = (persona.ic_dunya() or {}).get("hareket_yorgunluk") or {}
+        for k in _DEFAULTS:
+            try:
+                v = float(raw.get(k, out[k]))
+            except (TypeError, ValueError):
+                continue
+            if math.isfinite(v) and v > 0:
+                out[k] = v
+    except ImportError:
+        _swallowed()
+    return out
+
+
+def _advance(now: float) -> None:
+    """Decay the stored level to `now` (caller holds the lock)."""
+    t0 = _S["t"]
+    if t0 is not None and now > t0:
+        p = _params()
+        tau = p["oturma_tau_sn"] if _S["seated"] else p["tau_sn"]
+        _S["level"] = float(_S["level"]) * math.exp(-(now - t0) / tau)
+    if t0 is None or now > t0:
+        _S["t"] = now
+
+
+def level(now: float | None = None) -> float:
+    """Current body fatigue 0..1."""
+    now = time.time() if now is None else float(now)
+    with _lock:
+        _advance(now)
+        return max(0.0, min(1.0, float(_S["level"])))
+
+
+def note_effort(kind: str, amount: float = 1.0, now: float | None = None) -> None:
+    """Add effort: kind walk (amount = seconds), jump / fall (amount = count)."""
+    key = _KIND_KEY.get(kind)
+    try:
+        amt = float(amount)
+    except (TypeError, ValueError):
+        return
+    if key is None or not math.isfinite(amt) or amt <= 0:
+        return
+    now = time.time() if now is None else float(now)
+    with _lock:
+        _advance(now)
+        _S["level"] = min(1.0, float(_S["level"]) + _params()[key] * amt)
+
+
+def note_posture(base: str, now: float | None = None) -> None:
+    """POSTURE_CHANGED base: decay up to the change at the old rate, then switch rate."""
+    now = time.time() if now is None else float(now)
+    with _lock:
+        _advance(now)
+        _S["seated"] = str(base) in _SEATED
+
+
+def on_posture_event(old=None, new=None, source=None, **_kw) -> None:
+    """Event-bus handler for POSTURE_CHANGED."""
+    note_posture(str(new or ""))
+
+
+def reset() -> None:
+    with _lock:
+        _S.update(level=0.0, t=None, seated=False)
