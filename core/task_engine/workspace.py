@@ -45,17 +45,22 @@ def slugify(goal: str, limit: int = 40) -> str:
 
 
 def create(goal: str, base: Path | None = None, now: float | None = None) -> Path:
-    """Görev için yeni, boş çalışma klasörü (aynı ad varsa -2, -3 …)."""
+    """Görev için yeni, boş çalışma klasörü (aynı ad varsa -2, -3 …).
+
+    MM2: several missions may start at once. `mkdir(exist_ok=False)` is the atomic claim (no exists()-then-mkdir
+    race); a name taken meanwhile moves on to the next suffix."""
     base = Path(base) if base is not None else root()
+    base.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y%m%d", time.localtime(now if now is not None else time.time()))
     name = f"{slugify(goal)}-{stamp}"
-    path = base / name
-    n = 2
-    while path.exists():
-        path = base / f"{name}-{n}"
-        n += 1
-    path.mkdir(parents=True)
-    return path
+    n = 1
+    while True:
+        path = base / (name if n == 1 else f"{name}-{n}")
+        try:
+            path.mkdir(exist_ok=False)
+            return path
+        except FileExistsError:
+            n += 1
 
 
 def resolve_in(ws: str | Path, rel: str) -> Path:
