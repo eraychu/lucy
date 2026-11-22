@@ -46,9 +46,8 @@ from core.mind.rapport import IZLENIM_DAVRANISLAR
 SURUM = 1
 TEXT_CAP = 200            # privacy (PRIV): raw line cap
 MEDIA_CAP = 80            # engineering: media title cap in a record
-BOOK_CHAR_BUDGET = 6000   # engineering: total line text kept for the prompt; oldest dropped first (neutral first)
-BOOK_MAX_ITEMS = 120      # engineering: record cap
-DEDUPE_WINDOW_SEC = 20.0  # engineering: same utterance re-understood (= core.turn.interruption.REPEAT_WINDOW_SEC)
+# Book bounds (total line text kept for the prompt, record cap, same-utterance dedupe window) live in
+# `core/config.py` as `tanima.kitap_*` / `tanima.tekrar_pencere_sn` (engineering values), read through `_bound`.
 FLUSH_DELAY_SEC = 1.0     # engineering: debounced save
 
 # LUCY_SPOKE sources that are not spontaneous lines (a chat reply is an answer to Eray, not something he reacts to).
@@ -67,9 +66,16 @@ _KIM = ("lucy", "eray")
 _LOCK = threading.RLock()        # the book (memory state)
 _APPLY_LOCK = threading.Lock()   # FENCE: wipe vs evaluation apply (always taken BEFORE _LOCK)
 _WRITE_LOCK = threading.Lock()   # orders file writes (an older snapshot never lands after a newer one)
+_W: dict = {"thread": None}   # boundary worker (single flight); guarded by `_LOCK`
 _S: dict = {"items": [], "next": 1, "gen": 0, "loaded": False, "unread": False, "drop": set(), "wiped": False,
             "pending": None, "timer": None, "path": None, "last_eray": None, "warned": False,
             "inflight": None}   # inflight: eval stamps of the evaluation running in THIS process (T3)
+
+
+def _bound(key: str):
+    from core import config
+
+    return config.get(key)
 
 
 def _path() -> Path:
@@ -270,7 +276,8 @@ def _trim() -> None:
     for the evaluation in flight stay (a stale stamp from a crashed run does not pin a record). Ids are never reused
     (`next` only grows)."""
     items = _S["items"]
-    while len(items) > BOOK_MAX_ITEMS or sum(len(r.get("metin") or "") for r in items) > BOOK_CHAR_BUDGET:
+    cap, budget = _bound("tanima.kitap_kayit"), _bound("tanima.kitap_karakter")
+    while len(items) > cap or sum(len(r.get("metin") or "") for r in items) > budget:
         free = [r for r in items if not _in_flight(r)]
         if not free:
             return
@@ -368,7 +375,7 @@ def note_eray_turn(anlam, text: str, applied: list | None = None, heard_at: floa
         _load()
         last = _S["last_eray"]
         prev = None
-        if last and last[0] == t and abs(an - last[1]) < DEDUPE_WINDOW_SEC:
+        if last and last[0] == t and abs(an - last[1]) < _bound("tanima.tekrar_pencere_sn"):
             prev = next((r for r in _S["items"] if r["id"] == last[2]), None)
         if prev is not None:
             _merge(prev, tutum, degisiklikler, oneri)
@@ -1031,6 +1038,74 @@ def evaluate(now: float | None = None, llm=None, sinks: dict | None = None,
     return sonuc
 
 
+# ---------------------------------------------------------------- boundary trigger (T4)
+BOUNDARY_KINDS = frozenset({"etkinlik_bitti", "eray_etkinligi", "sohbet_bitti", "eray_ayrildi"})
+
+
+def _hatira_sink(h: dict) -> None:
+    """Validated memory item -> `memory.hatiralar.add` (T3 calls the sink under `_APPLY_LOCK`; no model call here).
+    `add` returns "" for a private moment / failed backup gate: nothing stored, not an error."""
+    from memory import hatiralar
+
+    hatiralar.add(h["ozet"], h["ayrintilar"], h["duygu"], hatiralar.onem(h["onem"]), h["kaynak"], h["kayit_ref"])
+
+
+def _fuse_on() -> bool:
+    try:
+        return bool(_bound("tanima.degerlendirme"))
+    except (ImportError, KeyError, ValueError, TypeError):
+        _swallowed()
+        return False
+
+
+def _run_boundary(llm, affect_context) -> None:
+    try:
+        evaluate(llm=llm, sinks={"hatira": _hatira_sink}, affect_context=affect_context)
+        try:
+            from memory import hatiralar
+
+            hatiralar.prune()
+        except (ImportError, AttributeError):
+            _swallowed()
+    except Exception as exc:  # noqa: BLE001 - a background worker must never raise; the book is kept
+        _log("warning", f"tanima boundary worker failed ({type(exc).__name__})")
+        _swallowed()
+    finally:
+        with _LOCK:
+            _W["thread"] = None
+
+
+def on_boundary(kind: str, detail: str = "", now: float | None = None, llm=None, affect_context=None) -> bool:
+    """A meaningful boundary (activity ended, chat ended, Eray left, Eray changed activity). One background
+    evaluation at most, only with new evidence and while none is running. `eray_etkinligi` needs an Eray reaction in
+    the book (no alt-tab storms). `detail` is ignored on purpose (D15: no payload text crosses here). Returns True when
+    a worker started; the caller must hold no lock."""
+    del detail, now   # interface: the boundary carries no text and no clock
+    if kind not in BOUNDARY_KINDS or not _fuse_on():
+        return False
+    with _LOCK:
+        _load()
+        if _W["thread"] is not None or _S["inflight"] is not None:
+            return False
+        fresh = [r for r in _S["items"] if not _neutral(r) and not _in_flight(r)]
+        if not fresh or (kind == "eray_etkinligi" and not any(r["kim"] == "eray" for r in fresh)):
+            return False
+        th = threading.Thread(target=_run_boundary, args=(llm, affect_context), name="lucy-tanima", daemon=True)
+        _W["thread"] = th
+    th.start()
+    return True
+
+
+def wait_idle_for_tests(timeout: float = 5.0) -> bool:
+    """Tests: wait for the boundary worker; True when idle."""
+    with _LOCK:
+        th = _W["thread"]
+    if th is not None:
+        th.join(timeout)
+    with _LOCK:
+        return _W["thread"] is None
+
+
 # ---------------------------------------------------------------- bus
 def _on_spoke(text: str = "", source: str = "", **_p) -> None:
     note_lucy_line(text, source)
@@ -1056,10 +1131,12 @@ _bind()
 
 def reset_for_tests(path: str | None = None) -> None:
     """Tests: fresh book on `path` (file removed), timer cancelled, bus subscriptions restored."""
+    wait_idle_for_tests(5.0)
     with _LOCK:
         t = _S["timer"]
         if t is not None:
             t.cancel()
+        _W["thread"] = None
         _S.update(items=[], next=1, gen=0, loaded=False, unread=False, drop=set(), wiped=False, pending=None,
                   timer=None, path=Path(path) if path else None, last_eray=None, warned=False, inflight=None)
         try:

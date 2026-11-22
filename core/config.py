@@ -73,6 +73,12 @@ SETTINGS: dict[str, Setting] = {
                                 "Eray varken önerir (G-SEC: canlı teste dek KAPALI)"),
     # Y1 (ADR-058): yalnız sigorta (eski yol yok). Kapalıyken hakem kendiliğinden hiçbir seçenek seçmez; yanıtlar,
     # Eray'ın istekleri (kabul edilmiş iş dahil), dokunma tepkileri etkilenmez.
+    # C6 (acquaintance book): LLM-call fuse (not a legacy flag) + the book's engineering bounds.
+    "tanima.degerlendirme": Setting(bool, True, "Tanima: anlamli sinirda (etkinlik/sohbet bitti, Eray ayrildi) kanit "
+                                    "varsa tek arka plan degerlendirmesi; kapaliyken defter yazilir, model cagrisi yok"),
+    "tanima.kitap_kayit": Setting(int, 120, "Tanisiklik defteri kayit siniri (muhendislik degeri)"),
+    "tanima.kitap_karakter": Setting(int, 6000, "Defterde degerlendirme istemi icin tutulan toplam satir metni (muhendislik)"),
+    "tanima.tekrar_pencere_sn": Setting(float, 20.0, "Ayni sozun yeniden anlasilmasi tekrar penceresi (sn; muhendislik)"),
     "yasam.v1": Setting(bool, True, "Yaşam motoru (Y1, ADR-058): kendiliğinden davranış fayda hakeminden; kapalıyken "
                         "Lucy kendiliğinden hiçbir şey başlatmaz (sigorta; eski yol yok)"),
     # ---- Adım 5 mühendislik sınırları (ADR-044; davranış değil, zaman aşımı/bellek/disk) ----

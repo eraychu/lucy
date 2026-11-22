@@ -20,7 +20,7 @@ if str(ROOT) not in sys.path:
 os.environ.setdefault("JARVIS_LOG_DIR", tempfile.mkdtemp(prefix="jarvis_test_logs_"))
 TMP = Path(tempfile.mkdtemp(prefix="acq_"))
 
-from core import bus  # noqa: E402
+from core import bus, config  # noqa: E402
 from core.mind import acquaintance as A  # noqa: E402
 from core.mind import rapport as R  # noqa: E402
 from core.understanding.schema import Anlam, DurumDegisikligi, OneriCevabi, Tutum  # noqa: E402
@@ -264,7 +264,7 @@ def size_bound():
             A.note_lucy_line("b" * 199, "watch", now=float(i))
     ev = A.evidence()
     total = sum(len(r["metin"]) for r in ev)
-    check(total <= A.BOOK_CHAR_BUDGET and len(ev) <= A.BOOK_MAX_ITEMS, f"bounded: {total} {len(ev)}")
+    check(total <= config.get("tanima.kitap_karakter") and len(ev) <= config.get("tanima.kitap_kayit"), f"bounded: {total} {len(ev)}")
     check(first not in {r["id"] for r in ev}, "oldest dropped first")
     with sit():
         A.note_eray_turn(lucy_anlam(tutum=(Tutum("saka", 0.8),)), "c" * 199, [], heard_at=1000.0)
@@ -812,6 +812,180 @@ def single_flight():
           f"an open Lucy line waits for its answer: {left}")
 
 
+def forget_book_failure():
+    """A failed book wipe still drops the impression evidence texts and the tables."""
+    from memory import retention
+
+    fresh("b_unut_hata")
+    seen: list = []
+
+    def boom():
+        raise OSError("disk")
+    with patch.object(A, "clear_all", boom), patch.object(R, "forget_evidence", lambda: seen.append(1) or 0):
+        out = retention.forget_everything(db_path=TMP / "unut_hata.db", clear_gist=False)
+    check(seen == [1] and isinstance(out, dict), f"forget_evidence runs even when clear_all fails: {seen}")
+
+
+# ---------------------------------------------------------------- T4: boundary wiring
+def _counting():
+    calls: list = []
+    return calls, model(cikti(), calls=calls)
+
+
+def no_call_without_boundary():
+    fresh("b_sinirsiz")
+    calls, llm = _counting()
+    with patch.object(A, "_model_cagir", llm), sit():
+        for i in range(50):
+            A.note_lucy_line(f"satır {i}", "watch", now=float(i))
+            A.note_eray_turn(lucy_anlam(tutum=(Tutum("kucumseme", 0.7),)), f"söz {i}", [], heard_at=100.0 + i)
+    check(A.wait_idle_for_tests(2.0) and not calls, f"sinirsiz_cagri_yok: {len(calls)}")
+
+
+def boundary_without_evidence():
+    fresh("b_kanitsiz")
+    calls, llm = _counting()
+    for kind in ("etkinlik_bitti", "eray_etkinligi", "sohbet_bitti", "eray_ayrildi"):
+        check(A.on_boundary(kind, llm=llm) is False, f"kanitsiz_sinir {kind}")
+    check(A.on_boundary("bilinmeyen", llm=llm) is False, "unknown kind: no call")
+    A.wait_idle_for_tests(2.0)
+    check(not calls, f"kanitsiz_sinir: {len(calls)} calls")
+
+
+def alt_tab_storm():
+    fresh("b_alttab")
+    calls, llm = _counting()
+    with sit():
+        for i in range(50):
+            A.note_lucy_line(f"satır {i}", "watch", now=float(i))   # only Lucy lines, nothing reacted yet
+    for _ in range(50):
+        A.on_boundary("eray_etkinligi", llm=llm)
+    A.wait_idle_for_tests(2.0)
+    check(not calls, f"alt_tab_firtinasi: {len(calls)}")
+    fresh("b_alttab2")
+    seed_negative()
+    check(A.on_boundary("eray_etkinligi", llm=llm) is True, "an Eray reaction in the book lets the activity change fire")
+    A.wait_idle_for_tests(2.0)
+    check(len(calls) == 1, "one call")
+
+
+def one_call_per_boundary():
+    ev_fresh("b_tek")
+    seed_negative()
+    calls, llm = _counting()
+    check(A.on_boundary("etkinlik_bitti", "metin yok sayilir", llm=llm) is True, "evidence + boundary starts a worker")
+    check(A.wait_idle_for_tests(5.0), "worker finishes")
+    check(A.on_boundary("eray_ayrildi", llm=llm) is False and len(calls) == 1,
+          f"sinir_tek_cagri: no new evidence -> still one call: {len(calls)}")
+
+
+def single_flight_worker():
+    ev_fresh("b_ucus")
+    seed_negative()
+    gate, started, calls = threading.Event(), threading.Event(), []
+
+    def llm(m):
+        calls.append(m)
+        started.set()
+        gate.wait(5.0)
+        return json.dumps(cikti())
+    check(A.on_boundary("sohbet_bitti", llm=llm) is True and started.wait(5.0), "first boundary starts")
+    seed_negative(t=30.0)
+    check(A.on_boundary("etkinlik_bitti", llm=llm) is False, "tek_ucus: a boundary during a flight starts no second call")
+    gate.set()
+    A.wait_idle_for_tests(5.0)
+    check(len(calls) == 1, f"one call: {len(calls)}")
+
+
+def arbiter_boundaries():
+    from core.mind import arbiter as AR
+    from core.mind import life_review
+
+    seen: list = []
+    with patch.object(life_review, "maybe_review", lambda s, now=None: False), \
+            patch.object(A, "on_boundary", lambda *a, **k: seen.append((a, k)) or False):
+        for sinir in ("etkinlik_bitti", "sohbet_bitti", "varlik_yok", "baska"):
+            AR._yansima(sinir)
+    check(seen == [(("etkinlik_bitti",), {}), (("sohbet_bitti",), {}), (("eray_ayrildi",), {})],
+          f"arbiter _yansima also calls on_boundary, kind only (no payload): {seen}")
+    with patch.object(life_review, "maybe_review", lambda s, now=None: False), \
+            patch.object(A, "on_boundary", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("x"))):
+        AR._yansima("sohbet_bitti")   # must not raise
+    check(True, "a failing on_boundary is swallowed")
+
+
+def fuse_off():
+    ev_fresh("b_kapali")
+    calls, llm = _counting()
+    with patch.dict(os.environ, {"JARVIS_TANIMA_DEGERLENDIRME": "0"}):
+        seed_negative()
+        check(A.has_new_evidence(), "the book still records")
+        check(A.on_boundary("etkinlik_bitti", llm=llm) is False, "kapali_anahtar")
+    A.wait_idle_for_tests(2.0)
+    check(not calls, "0 calls")
+
+
+def neutral_chat_no_call():
+    fresh("b_notr")
+    calls, llm = _counting()
+    with sit():
+        for i in range(20):
+            A.note_lucy_line("cevabım", "chat", now=float(i))
+            A.note_eray_turn(lucy_anlam(), f"sıradan söz {i}", [], heard_at=100.0 + i)
+    check(not A.has_new_evidence(), "neutral turns are no evidence")
+    check(A.on_boundary("sohbet_bitti", llm=llm) is False, "notr_sohbet_cagri_yok")
+    A.wait_idle_for_tests(2.0)
+    check(not calls, "0 calls")
+
+
+def sink_and_prune():
+    ev_fresh("b_sink")
+    seed_negative()
+    ids = [r["id"] for r in A.evidence()]
+    h = {"ozet": "Oyunda laf atınca bozuldu", "ayrintilar": ["kısa kesti"], "duygu": "hayal kırıklığı", "onem": "guclu",
+         "kanit": [ids[0], ids[1]]}
+    added: list = []
+    pruned: list = []
+    from memory import hatiralar
+
+    with patch.object(hatiralar, "add", lambda *a, **k: added.append((a, k)) or "m1"), \
+            patch.object(hatiralar, "prune", lambda *a, **k: pruned.append(1) or 0):
+        A.on_boundary("etkinlik_bitti", llm=model(cikti(hat=[h])))
+        A.wait_idle_for_tests(5.0)
+    check(len(added) == 1 and added[0][0][0] == h["ozet"] and added[0][0][3] == hatiralar.onem("guclu"),
+          f"memory item reaches hatiralar.add: {added}")
+    check(len(pruned) == 1 and A.evidence() == [], "prune after the evaluation; the book is cleared")
+
+
+def forget_in_flight():
+    from memory import retention
+
+    ev_fresh("b_unut")
+    seed_negative()
+    ids = [r["id"] for r in A.evidence()]
+    gate, started, added = threading.Event(), threading.Event(), []
+
+    def llm(_m):
+        started.set()
+        gate.wait(5.0)
+        return json.dumps(cikti([yeni_op([ids[1]])], [{"ozet": "bir an", "ayrintilar": [], "duygu": "", "onem": "orta",
+                                                        "kanit": [ids[1]]}]), ensure_ascii=False)
+    from memory import hatiralar
+
+    order: list = []
+    with patch.object(hatiralar, "add", lambda *a, **k: added.append(a) or "m"):
+        check(A.on_boundary("sohbet_bitti", llm=llm) is True and started.wait(5.0), "evaluation in flight")
+        real_clear, real_forget = A.clear_all, R.forget_evidence
+        with patch.object(A, "clear_all", lambda: (order.append("book"), real_clear())[1]), \
+                patch.object(R, "forget_evidence", lambda: (order.append("evidence"), real_forget())[1]):
+            retention.forget_everything(db_path=TMP / "unut.db", clear_gist=False)
+        gate.set()
+        A.wait_idle_for_tests(5.0)
+    check(order == ["book", "evidence"], f"forget order: book -> evidence -> tables: {order}")
+    check(not added and R.impressions() == [] and A.evidence() == [],
+          f"unut_ucusta: nothing applied after the wipe, book and evidence empty: {added}")
+
+
 def main() -> int:
     tests = (lucy_line_and_decision, eray_turn, request_record, proposal_answer, reacted_after_line, silenced,
              silence_close, neutral_chat_no_evidence, dedupe, privacy, persistence, size_bound, clear_and_fence,
@@ -820,7 +994,10 @@ def main() -> int:
              rule_d_catalog_and_half, rule_e_duplicates_and_bound, privacy_paraphrase, memory_items,
              evaluate_new_impression, evaluate_grades, evaluate_no_double, evaluate_empty_broken_error,
              evaluate_summary_private, evaluate_broken_section, evaluate_d15_isolated, model_role,
-             reset_in_flight, restart_no_double_apply, single_flight)
+             reset_in_flight, restart_no_double_apply, single_flight,
+             no_call_without_boundary, boundary_without_evidence, alt_tab_storm, one_call_per_boundary,
+             single_flight_worker, arbiter_boundaries, fuse_off, neutral_chat_no_call, sink_and_prune,
+             forget_in_flight, forget_book_failure)
     for fn in tests:
         fn()
     A.reset_for_tests(str(TMP / "end.json"))

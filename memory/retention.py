@@ -81,6 +81,21 @@ FORGET_TABLES = ("messages", "session_summaries", "clipboard_history",
 def forget_everything(db_path: Path | None = None, clear_gist: bool = True) -> dict:
     """Sohbet + özet + pano + bilgi grafiği. Zamanlanmış işler, rutinler, ayarlar kalır."""
     out: dict = {}
+    # FENCE (C6): wipe the acquaintance book first (generation bump: an in-flight evaluation applies nothing), then the
+    # impression evidence texts, then the tables - so nothing is re-learned from old evidence.
+    # Separate guards: a failed book wipe must not keep the evidence texts.
+    try:
+        from core.mind import acquaintance
+
+        acquaintance.clear_all()
+    except (ImportError, AttributeError, OSError, ValueError):
+        _swallowed()
+    try:
+        from core.mind import rapport
+
+        rapport.forget_evidence()
+    except (ImportError, AttributeError, OSError, ValueError):
+        _swallowed()
     with _connect(db_path) as db:
         tabs = _tables(db)
         for t in FORGET_TABLES:

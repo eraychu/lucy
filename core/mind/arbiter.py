@@ -805,6 +805,9 @@ def _kapat(acik: list[_Acik], kanit: str, *, kesildi: bool = False, dogal_bitti:
             _log("error", f"deneyim kapanamadı: {a.deneyim_id}")
 
 
+_TANIMA_SINIR = {"etkinlik_bitti": "etkinlik_bitti", "sohbet_bitti": "sohbet_bitti", "varlik_yok": "eray_ayrildi"}
+
+
 def _yansima(sinir: str) -> None:
     """Anlamlı bir sınır: yansıma gerekirse arka planda başlar (girdi yoksa çağrı yok; `life_review`)."""
     try:
@@ -814,6 +817,15 @@ def _yansima(sinir: str) -> None:
     except (ImportError, AttributeError, KeyError, TypeError, ValueError, OSError, RuntimeError):
         _swallowed()
         _log("error", f"yansıma başlatılamadı: {sinir}")
+    kind = _TANIMA_SINIR.get(sinir)
+    if kind:   # C6: acquaintance evaluation on the same boundary; no payload (D15), outside every lock
+        try:
+            from core.mind import acquaintance
+
+            acquaintance.on_boundary(kind)
+        except (ImportError, AttributeError, KeyError, TypeError, ValueError, OSError, RuntimeError):
+            _swallowed()
+            _log("error", f"tanıma sınırı başlatılamadı: {sinir}")
 
 
 def _sinir(neden: str) -> None:
