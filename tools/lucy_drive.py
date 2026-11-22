@@ -12,6 +12,8 @@ Kullanım:
   python tools/lucy_drive.py stop                    # Lucy'yi kapatır
   python tools/lucy_drive.py start --dev             # + JARVIS_DEV_API=1, JARVIS_ALLOW_SELF_CAPTURE=1 (yalnız çocuk süreç)
   python tools/lucy_drive.py act ACTION ['{json}']   # /api/debug/act: walk_to|look_at|gesture|say|state (beyni atlar)
+`start` refuses (exit 3) while a C5 live-slot marker exists that this process's LUCY_SLOT_TOKEN does not match, or
+when the main checkout is detached.
 """
 import json
 import os
@@ -27,6 +29,10 @@ LOG = os.path.join(ROOT, "logs", "system.log")
 STATE = os.path.join(tempfile.gettempdir(), "lucy_drive_state.json")
 BASE = "http://127.0.0.1:8765"
 KEEP = ("[stdout]", "[anlama]", "WARNING", "ERROR", "[observer]", "[llm]")
+# C5 live slot (orchestrator's Jarvis-wt/live/c5_slot.py): while its marker exists, the main checkout may be detached
+# on unreviewed branch code against Eray's real data/; only the slot's own process (env token) may start Lucy.
+SLOT_MARKER = os.environ.get("LUCY_SLOT_MARKER") or "C:/Users/Eraychu/Jarvis-wt/live/.slot_active"
+MAIN_CHECKOUT = os.environ.get("LUCY_MAIN_CHECKOUT") or "C:/Users/Eraychu/Jarvis"
 
 
 def _load() -> dict:
@@ -70,7 +76,32 @@ def _show(lines) -> None:
             print(ln[12:600] if ln.startswith("[20") else ln[:600])
 
 
+def _slot_guard():
+    """Reason to refuse `start`, or None. A slot marker not carrying this process's LUCY_SLOT_TOKEN refuses (an
+    unreadable marker too); without a marker, a detached main checkout refuses (a killed slot left branch code)."""
+    token = os.environ.get("LUCY_SLOT_TOKEN", "")
+    if os.path.exists(SLOT_MARKER):
+        try:
+            with open(SLOT_MARKER, encoding="utf-8") as f:
+                marker = json.load(f)
+        except (OSError, ValueError):
+            marker = {}
+        if token and token == marker.get("token"):
+            return None
+        return (f"live slot {marker.get('slot', '?')} active (branch {marker.get('branch', '?')}, pid "
+                f"{marker.get('pid', '?')}); run c5_slot.py --status / --recover")
+    if os.path.normcase(os.path.abspath(ROOT)) == os.path.normcase(os.path.abspath(MAIN_CHECKOUT)):
+        r = subprocess.run(["git", "-C", ROOT, "symbolic-ref", "-q", "HEAD"], capture_output=True, check=False)
+        if r.returncode != 0:
+            return "main checkout HEAD is detached (an interrupted live slot?); run c5_slot.py --recover"
+    return None
+
+
 def start(dev: bool = False) -> None:
+    why = _slot_guard()
+    if why:
+        print(f"refuse: {why}")
+        sys.exit(3)
     d = {"off": _size()}
     env = dict(os.environ)
     if dev:
