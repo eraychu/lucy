@@ -86,7 +86,7 @@ def apply_change(change, utterance: str = "", source: str = "user") -> dict | No
             if davranis in ("", "genel"):
                 rapport.reset(neden=why)
             else:
-                rapport.end(davranis, neden=why)
+                rapport.revert(davranis, neden=why)   # requests + impressions, book wiped first (FENCE)
             return {"kind": tur, "eski_haline": davranis or "genel"}
         r = rapport.accept(davranis, yon, _rica_metni(change, utterance, ""),
                            siddet=float(getattr(change, "siddet", 0.0) or 0.0) or 0.7,

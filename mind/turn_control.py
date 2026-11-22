@@ -37,7 +37,8 @@ def _apply_feelings(anlam, text):
         from soul import mood, repair_loop
         from soul.affect import AffectEvent, appraise, preferred_other
         before = mood.emotion_axes()
-        appraise(AffectEvent(kind="utterance", text=text, meta={"tutum": anlam.tutum, "ton": anlam.ton}))
+        appraise(AffectEvent(kind="utterance", text=text, meta={"tutum": anlam.tutum, "ton": anlam.ton,
+                                                                       "guven": anlam.guven}))
         repair_loop.after_user_message(text, before=before, signals=anlam.tutum)
         preferred_other(anlam.tutum, anlam.guven)   # CT1 B2: kıskançlık ilişkiden, onarımdan sonra (güvenle ölçekli)
         _log_feelings(anlam, before, mood.emotion_axes())

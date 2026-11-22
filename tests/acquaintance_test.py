@@ -395,6 +395,7 @@ def tone_in_appraise_meta():
         T._FELT.update(text="", at=0.0)
         T._apply_feelings(lucy_anlam(ton="aceleci", tutum=(Tutum("saka", 0.5),)), "hızlı ol")
     check(got and got[0].get("ton") == "aceleci" and "tutum" in got[0], f"ton in appraise meta: {got}")
+    check(got[0].get("guven") == 0.9, f"REV: Understanding confidence reaches the appraisal (emin değilsin): {got}")
 
 
 def backup_skips_book():
@@ -986,6 +987,34 @@ def forget_in_flight():
           f"unut_ucusta: nothing applied after the wipe, book and evidence empty: {added}")
 
 
+def boundary_closes_open_lines():
+    """REV: the boundary closes Lucy's open lines (present -> cevapsiz/tepkili, away -> neutral); an Eray turn after
+    the boundary does not mark lines from before it as answered."""
+    fresh("b_kapat")
+    calls, llm = _counting()
+    with sit():
+        here = A.note_lucy_line("bu oyun güzelmiş", "watch", now=1.0)
+    with sit(eray_vardi=False):
+        away = A.note_lucy_line("orada mısın", "watch", now=2.0)
+    check(A.on_boundary("eray_etkinligi", llm=llm) is False, "no Eray reaction -> no call, but the lines are closed")
+    A.wait_idle_for_tests(2.0)
+    by = {r["id"]: r for r in A.evidence()}
+    check(by[here]["kapandi"] and by[here]["cevapsiz"] and by[here]["tepkili"], f"present -> silence-close: {by[here]}")
+    check(by[away]["kapandi"] and not by[away]["tepkili"], f"away -> neutral close: {by[away]}")
+    with sit(etkinlik="sohbet"):
+        A.note_eray_turn(lucy_anlam(tutum=(Tutum("kucumseme", 0.7),)), "neyse", [], heard_at=time.time() + 1.0)
+    by = {r["id"]: r for r in A.evidence()}
+    check(not by[here].get("sonra_eray_konustu") and not by[away].get("sonra_eray_konustu"),
+          f"a later Eray turn does not answer lines from before the boundary: {by}")
+    check(not calls, f"no call: {len(calls)}")
+    fresh("b_kapat2")
+    with sit():
+        A.note_lucy_line("şuna bak", "watch", now=1.0)
+    check(A.on_boundary("sohbet_bitti", llm=llm) is True, "a silence-close while present is evidence for the boundary")
+    A.wait_idle_for_tests(5.0)
+    check(len(calls) == 1, f"one call: {len(calls)}")
+
+
 def main() -> int:
     tests = (lucy_line_and_decision, eray_turn, request_record, proposal_answer, reacted_after_line, silenced,
              silence_close, neutral_chat_no_evidence, dedupe, privacy, persistence, size_bound, clear_and_fence,
@@ -997,7 +1026,7 @@ def main() -> int:
              reset_in_flight, restart_no_double_apply, single_flight,
              no_call_without_boundary, boundary_without_evidence, alt_tab_storm, one_call_per_boundary,
              single_flight_worker, arbiter_boundaries, fuse_off, neutral_chat_no_call, sink_and_prune,
-             forget_in_flight, forget_book_failure)
+             forget_in_flight, forget_book_failure, boundary_closes_open_lines)
     for fn in tests:
         fn()
     A.reset_for_tests(str(TMP / "end.json"))

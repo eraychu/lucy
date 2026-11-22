@@ -182,9 +182,14 @@ def _load() -> None:
             _save()
 
 
+def _kapsamda(kendi: str, davranis: str | None) -> bool:
+    """Is `kendi` within `davranis`? ("konusma" umbrella covers its sub-behaviours; None = all)."""
+    return not davranis or kendi == davranis or (davranis == "konusma" and kendi in KONUSMA_ALTI)
+
+
 def _in_scope(r: Rica, davranis: str | None) -> bool:
     """Rica bu davranışa mı ait? ("konusma" şemsiyesi alt davranışları da kapsar; None = hepsi)."""
-    return not davranis or r.davranis == davranis or (davranis == "konusma" and r.davranis in KONUSMA_ALTI)
+    return _kapsamda(r.davranis, davranis)
 
 
 def _apply_op(op: tuple, ricalar: list, izlenimler: list) -> int:
@@ -192,14 +197,14 @@ def _apply_op(op: tuple, ricalar: list, izlenimler: list) -> int:
     yeniden oynatma (tur 3 #3) aynı kuralı kullanır."""
     kind = op[0]
     n = 0
-    if kind in ("release", "end", "reset", "supersede"):
+    if kind in ("release", "end", "reset", "supersede", "revert"):
         _k, davranis, neden = op
         for r in ricalar:
             if r.durum != "gecerli":
                 continue
             if kind == "release" and not (r.yon == "azalt" and _in_scope(r, davranis)):
                 continue
-            if kind == "end" and not _in_scope(r, davranis):
+            if kind in ("end", "revert") and not _in_scope(r, davranis):
                 continue
             if kind == "supersede" and r.davranis != davranis:
                 continue
@@ -208,6 +213,11 @@ def _apply_op(op: tuple, ricalar: list, izlenimler: list) -> int:
         if kind == "reset":
             for i in izlenimler:
                 i.durum = "birakildi"
+        if kind == "revert":
+            for i in izlenimler:
+                if i.durum == "gecerli" and i.davranis and _kapsamda(i.davranis, davranis):
+                    i.durum = "birakildi"
+                    n += 1
         return n
     if kind == "forget_evidence":
         for i in izlenimler:
@@ -476,6 +486,25 @@ def end(davranis: str, neden: str = "") -> int:
         n = _mutate(("end", davranis, neden or "Eray eski haline dönmemi istedi"))
         if n:
             _save()
+    return n
+
+
+def revert(davranis: str, neden: str = "") -> int:
+    """"Eski haline dön" for one behaviour: its requests end AND its learned impressions are dropped (`end` alone
+    leaves the impression, so `tilt` would fall back to it). FENCE as in `reset`: the acquaintance book is wiped
+    first, so the next boundary cannot re-learn it from old evidence. Returns the number of records changed."""
+    try:
+        from core.mind import acquaintance
+
+        acquaintance.clear_all()
+    except ImportError:
+        _swallowed()
+    with _LOCK:
+        _load()
+        n = _mutate(("revert", davranis, neden or "Eray eski haline dönmemi istedi"))
+        if n:
+            _save()
+    _log(f"{davranis}: ricalar ve izlenimler bırakıldı: {neden}")
     return n
 
 

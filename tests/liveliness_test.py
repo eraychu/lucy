@@ -136,8 +136,40 @@ def test_waste_stats():
     check(LV.waste_stats([])["waste_ratio"] == LV._rate(0, 0), "empty")
 
 
+def test_canlilik_cli_real_logs():
+    """REV: the hand-run `--canlilik` reads JARVIS_LOG_DIR (or the real logs/), not the per-pid temp folder."""
+    tmp = Path(tempfile.mkdtemp(prefix="lucy_canlilik_cli_")) / "src"
+    tmp.mkdir()
+    rows = [{"t": 1.0, "kind": "say", "intent": "gozlem", "spoken": True, "reason": "", "attempts": 1},
+            {"t": 2.0, "kind": "say", "intent": "gozlem", "spoken": False, "reason": "tekrar: x", "attempts": 2}]
+    (tmp / "canlilik_2026-11-20.jsonl").write_text("".join(json.dumps(r) + chr(10) for r in rows), encoding="utf-8")
+    import contextlib
+    import io
+    from unittest.mock import patch
+
+    buf = io.StringIO()
+    env0 = {k: v for k, v in os.environ.items() if k != "JARVIS_LOG_DIR"}
+    with patch.dict(os.environ, env0, clear=True), patch.object(LV, "BASE_DIR", tmp.parent),             contextlib.redirect_stdout(buf):
+        (tmp.parent / "logs").mkdir(exist_ok=True)
+        for f in tmp.glob("canlilik_*.jsonl"):
+            (tmp.parent / "logs" / f.name).write_text(f.read_text(encoding="utf-8"), encoding="utf-8")
+        LV.main(["--canlilik"])
+    check("üretilen 2" in buf.getvalue() and "boşa giden 1" in buf.getvalue(),
+          f"no JARVIS_LOG_DIR -> BASE_DIR/logs, not the per-pid temp folder: {buf.getvalue()!r}")
+    env = dict(os.environ, JARVIS_LOG_DIR=str(tmp), PYTHONIOENCODING="utf-8")
+    out = subprocess.run([sys.executable, str(ROOT / "tools" / "liveliness.py"), "--canlilik"], cwd=str(ROOT),
+                         env=env, capture_output=True, text=True, encoding="utf-8", timeout=60)
+    check(out.returncode == 0 and "üretilen 2" in out.stdout, f"hand-run CLI reads JARVIS_LOG_DIR: {out.stdout!r}")
+    other = Path(tempfile.mkdtemp(prefix="lucy_canlilik_other_"))
+    out = subprocess.run([sys.executable, str(ROOT / "tools" / "liveliness.py"), "--canlilik", "--logs", str(tmp)],
+                         cwd=str(ROOT), env=dict(env, JARVIS_LOG_DIR=str(other)), capture_output=True, text=True,
+                         encoding="utf-8", timeout=60)
+    check("üretilen 2" in out.stdout, f"--logs overrides the folder: {out.stdout!r}")
+
+
 def main():
-    for fn in (test_waste_stats, test_metrics, test_window_and_empty, test_readonly, test_first_audio, test_log_dir_isolation):
+    for fn in (test_waste_stats, test_metrics, test_window_and_empty, test_readonly, test_first_audio, test_log_dir_isolation,
+               test_canlilik_cli_real_logs):
         fn()
     print(f"LIVELINESS TESTI GECTI ({PASS} kontrol)")
 

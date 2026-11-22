@@ -9,7 +9,8 @@ Three entry points, three different data rules:
   `--model`, e.g. Sonnet compared with Opus). Skipped honestly (exit 2) without a provider key.
 - `--privacy-scan`: reads Eray's REAL files explicitly and read-only (`data/life.json`, `data/rapport.json` evidence
   entries, `logs/canlilik_*.jsonl`, the `hatiralar` table of `memory/jarvis.db` through `mode=ro`) and fails when a line
-  Eray said (from `--lines FILE` and the real `data/acquaintance.json` book) shows up in them verbatim or as a run of
+  Eray said (the real `messages` user lines of `memory/jarvis.db`, the real `data/acquaintance.json` book and
+  `--lines FILE`) shows up in them verbatim or as a run of
   five consecutive words. It imports nothing from `core` and never applies the temp env, so it cannot pass vacuously
   on empty temp files (critic O1). It prints file names and counts only, never Eray's words. Exit 0 clean, 1 leak or
   unreadable file, 2 nothing to scan.
@@ -21,7 +22,7 @@ Report: `logs/eval/tanima_<time>.json` (`--out`, `JARVIS_EVAL_DIR`), ids / label
 Usage:
     python -m tools.tanima_eval --run
     python -m tools.tanima_eval --run --live --model claude-sonnet-5-5 --model claude-opus-5-5
-    python -m tools.tanima_eval --privacy-scan [--lines session_lines.txt]
+    python -m tools.tanima_eval --privacy-scan [--lines session_lines.txt] [--since YYYY-MM-DD]
 """
 from __future__ import annotations
 
@@ -284,10 +285,14 @@ def _needles(lines) -> list[tuple[str, list[str]]]:
 
 
 def _leaks_in(strings: list[str], needles: list[tuple[str, list[str]]]) -> int:
+    """Strings holding any run as whole words. A run is a word sequence, so a whole-word match equals one of the
+    haystack's own word windows of that length (set lookup: the DB source can bring thousands of lines)."""
+    runs = {run for _m, rs in needles for run in rs}
+    sizes = sorted({len(r.split()) for r in runs})
     n = 0
     for s in strings:
-        h = f" {_fold(s)} "
-        if h.strip() and any(f" {run} " in h for _m, runs in needles for run in runs):
+        w = _fold(s).split()
+        if any(" ".join(w[i:i + k]) in runs for k in sizes for i in range(len(w) - k + 1)):
             n += 1
     return n
 
@@ -347,6 +352,27 @@ def book_lines(path: Path) -> list[str]:
         return []
     recs = data.get("kayitlar") or [] if isinstance(data, dict) else []
     return [str(r.get("metin")) for r in recs if isinstance(r, dict) and r.get("kim") == "eray" and r.get("metin")]
+
+
+def db_lines(path: Path, since: str | None = None) -> list[str] | None:
+    """Eray's session lines (`messages`, role user) from the real DB through a read-only URI connection. The book
+    loses evaluated evidence (cleared after `tamam`) and never holds meeting / paused-Omni lines, so these are the
+    lines that could have reached the model. None = missing or unreadable (the scan then verifies nothing)."""
+    if not path.exists():
+        return None
+    try:
+        con = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
+    except sqlite3.Error:
+        return None
+    try:
+        q, args = "SELECT content FROM messages WHERE role = 'user'", ()
+        if since:
+            q, args = q + " AND created_at >= ?", (since,)
+        return [str(c) for (c,) in con.execute(q + " ORDER BY id", args) if c]
+    except sqlite3.Error:
+        return None
+    finally:
+        con.close()
 
 
 def privacy_scan(lines, paths: ScanPaths | None = None) -> dict:
@@ -414,6 +440,7 @@ def main(argv=None) -> int:
     ap.add_argument("--privacy-scan", action="store_true", help="scan Eray's REAL files read-only for his lines")
     ap.add_argument("--lines", default=None, help="privacy scan: file with Eray's session lines, one per line")
     ap.add_argument("--root", default=None, help="privacy scan: project root (default: this repository)")
+    ap.add_argument("--since", default=None, help="privacy scan: DB session lines created at/after YYYY-MM-DD")
     ap.add_argument("--out", default=None)
     ap.add_argument("--no-save", action="store_true")
     args = ap.parse_args(argv)
@@ -421,16 +448,23 @@ def main(argv=None) -> int:
         sys.stdout.reconfigure(errors="replace")
     if args.privacy_scan:
         paths = real_paths(args.root)
-        lines = book_lines(paths.acquaintance)
+        kitap = book_lines(paths.acquaintance)
+        oturum = db_lines(paths.db, args.since)
+        if oturum is None:
+            print("privacy-scan: memory/jarvis.db `messages` unreadable (Eray's session lines): nothing verified")
+            return 2
+        ek: list[str] = []
         if args.lines:
             try:
-                lines += Path(args.lines).read_text(encoding="utf-8").splitlines()
+                ek = Path(args.lines).read_text(encoding="utf-8").splitlines()
             except OSError as exc:
                 print(f"--lines unreadable ({type(exc).__name__}); nothing verified")
                 return 1
-        rep = privacy_scan(lines, paths)
+        print(f"privacy-scan: search lines from book {len(_needles(kitap))}, DB messages {len(_needles(oturum))}, "
+              f"--lines {len(_needles(ek))}")
+        rep = privacy_scan(kitap + oturum + ek, paths)
         if rep["yok_satir"]:
-            print("privacy-scan: no Eray line to look for (empty book, no --lines): nothing verified")
+            print("privacy-scan: no Eray line to look for (book, DB and --lines empty): nothing verified")
             return 2
         for name, v in rep["dosyalar"].items():
             print(f"  {name}: {v}")

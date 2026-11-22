@@ -1083,6 +1083,9 @@ def on_boundary(kind: str, detail: str = "", now: float | None = None, llm=None,
     del detail, now   # interface: the boundary carries no text and no clock
     if kind not in BOUNDARY_KINDS or not _fuse_on():
         return False
+    # The boundary closes Lucy's open lines (silence while Eray was present = a reaction; away = neutral), so a
+    # later Eray turn never marks lines from before this boundary as answered (another context, maybe hours later).
+    close_unanswered()
     with _LOCK:
         _load()
         if _W["thread"] is not None or _S["inflight"] is not None:

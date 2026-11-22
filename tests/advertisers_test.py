@@ -261,6 +261,28 @@ def hatirla():
     check(True, "no event → summaries not read")
 
 
+def hatirla_not_locked():
+    """REV: a recall resets the memory's strength to the top; the next hatirla must not deterministically pick it
+    again, and session summaries stay reachable while memories exist."""
+    _fresh()
+    mems = [{"id": "a", "ozet": "birlikte güldük", "guc": 0.95}, {"id": "b", "ozet": "maç gecesi", "guc": 0.4}]
+    ozet = [{"id": 9, "summary": "eski bir oturum", "created_at": ""}]
+    sec = type("S", (), {"secenek": None, "neden_tr": "", "skor": 0.5})()
+    seen: list = []
+    with patch.object(AD, "_hatiralar", lambda: [dict(m) for m in mems]), patch.object(AD, "_ozetler", lambda: ozet), \
+            patch.object(I, "perform", lambda *a: "aklımdan geçti"), patch("memory.hatiralar.note_recalled"):
+        random.seed(7)
+        for _ in range(60):
+            seen.append(AD._hatirla_yap(sec).kanit)
+    check(all(x != y for x, y in zip(seen, seen[1:])), f"the moment just recalled is not picked again next: {seen}")
+    check({"hatira:a", "hatira:b", "oturum:9"} <= set(seen), f"memories and the summary all come to mind: {set(seen)}")
+    _fresh()
+    with patch.object(AD, "_hatiralar", lambda: [dict(mems[0])]), patch.object(AD, "_ozetler", lambda: []), \
+            patch.object(I, "perform", lambda *a: "aklımdan geçti"), patch("memory.hatiralar.note_recalled"):
+        twice = [AD._hatirla_yap(sec).kanit for _ in range(2)]
+    check(twice == ["hatira:a", "hatira:a"], f"a single memory may come back: {twice}")
+
+
 def hic_oyunda_guclu():
     _fresh()
     d = _durum(olgun={"seslenme"}, duzey={"seslenme": 0.8}, alicilik={"seslenme": 0.003}, eray_etkinlik="oyun",
@@ -548,7 +570,7 @@ def y1_davet_bilesenleri():
 
 def main():
     for fn in (soz_yalniz_olgun, katalog_yerlesik_cakismaz, yeteneksiz_fiil_yok, el_kapilari, el_hobi_istek_dogurur,
-               hatirla, hic_oyunda_guclu, girdiler_sinirli, yurutuculer, yurutucu_istisnasi, neden_sozleri,
+               hatirla, hatirla_not_locked, hic_oyunda_guclu, girdiler_sinirli, yurutuculer, yurutucu_istisnasi, neden_sozleri,
                donus_raporu, oner_yazmaz, kaynak_denetimi, install_tekrar, y1_kizgin_takilmaz,
                y1_hic_yokken_gorgu_yok, y15_fiil_bilesenler, y1_davet_bilesenleri):
         fn()

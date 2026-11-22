@@ -115,6 +115,24 @@ def eski_haline():
     check(A.evidence() == [], "reset wipes the book (FENCE)")
 
 
+def eski_haline_tek_davranis():
+    """REV: "eski haline dön" for one behaviour drops the learned impression too and wipes the book (FENCE)."""
+    from core.understanding.schema import DurumDegisikligi
+    from soul import self_control as sc
+
+    fresh("eski_yorum")
+    learn_game_dislike()
+    check(R.tilt("yorum", current=OYUN, commit=False) < 0, "learned: comment less in games")
+    seed("oyun", "kucumseme", "bir daha söylüyorum kes şunu", 50.0)
+    other = R.note_impression("sohbette ciddiyim", davranis="saka", yon="azalt", siddet=0.5, baglam="")
+    with patch.object(R, "situation", return_value=OYUN):
+        sc.apply_change(DurumDegisikligi(tur="rica", davranis="yorum", yon="eski_haline"), "yorumda eski haline dön")
+    check(R.tilt("yorum", current=OYUN, commit=False) == 0.0, "the per-behaviour revert drops the impression")
+    check(A.evidence() == [], "the per-behaviour revert wipes the book (FENCE: not re-learned)")
+    check([i.davranis for i in R.impressions()] == ["saka"] and other,
+          f"impressions of other behaviours stay: {R.impressions()}")
+
+
 def neden_sustun():
     fresh("sustun")
     learn_game_dislike()
@@ -190,7 +208,7 @@ def real_files_untouched():
 LEAK = "bu oyunda her seferinde ayni yerde takiliyorum gercekten"
 
 
-def _tree(name: str, leak_in: str = "") -> Path:
+def _tree(name: str, leak_in: str = "", messages: tuple = ()) -> Path:
     root = TMP / name
     (root / "data").mkdir(parents=True)
     (root / "logs").mkdir()
@@ -217,6 +235,12 @@ def _tree(name: str, leak_in: str = "") -> Path:
     con = sqlite3.connect(root / "memory" / "jarvis.db")
     con.execute("CREATE TABLE hatiralar (id TEXT, ozet TEXT, ayrintilar TEXT)")
     con.execute("INSERT INTO hatiralar VALUES ('m1', ?, '[]')", (db_text,))
+    con.execute("CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, role TEXT NOT NULL, "
+                "content TEXT NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
+    con.execute("INSERT INTO messages (role, content, created_at) VALUES ('assistant', ?, '2026-11-20')",
+                ("lucy uzun bir cevap cumlesi soyluyor burada",))
+    for text, when in messages:
+        con.execute("INSERT INTO messages (role, content, created_at) VALUES ('user', ?, ?)", (text, when))
     con.commit()
     con.close()
     return root
@@ -268,7 +292,8 @@ def scan_uses_real_paths_not_temp_env():
         seen["paths"] = paths
         return {"yok_satir": False, "dosyalar": {}, "sizinti": 0, "kapi": True}
 
-    with patch.object(T, "privacy_scan", spy), patch.object(T, "book_lines", lambda _p: ["x" * 30]):
+    with patch.object(T, "privacy_scan", spy), patch.object(T, "book_lines", lambda _p: ["x" * 30]), \
+            patch.object(T, "db_lines", lambda _p, _s=None: []):
         with patch.dict(os.environ, env):
             code = T.main(["--privacy-scan"])
     check(code == 0 and seen["paths"] == T.real_paths(), "CLI scans the repository's real paths by default")
@@ -280,10 +305,38 @@ def scan_uses_real_paths_not_temp_env():
     check("mode=ro" in src, "the DB is opened read-only")
 
 
+DB_ONLY = "dun aksam yine o arkadasla uzun uzun tartistik maalesef"
+
+
+def scan_db_session_lines():
+    """REV: Eray's session lines come from the real DB `messages` too (the book loses evaluated evidence)."""
+    root = _tree("db_only", messages=((DB_ONLY, "2026-11-21"),))
+    (root / "data" / "acquaintance.json").unlink()   # evaluated and cleared: only the DB still knows the line
+    p = T.real_paths(root)
+    check(T.db_lines(p.db) == [DB_ONLY], "user lines only (Lucy lines are not needles)")
+    check(T.db_lines(p.db, "2026-11-22") == [], "--since filters by created_at")
+    check(T.main(["--privacy-scan", "--root", str(root)]) == 0, "clean tree with DB-only lines passes")
+    rap = json.loads((root / "data" / "rapport.json").read_text(encoding="utf-8"))
+    rap["izlenimler"][0]["kanit"].append(f"e1:k3 | {DB_ONLY}")
+    (root / "data" / "rapport.json").write_text(json.dumps(rap, ensure_ascii=True), encoding="utf-8")
+    check(T.main(["--privacy-scan", "--root", str(root)]) == 1, "a leak of a DB-only line FAILS the scan")
+    check(T.main(["--privacy-scan", "--root", str(root), "--since", "2026-11-22"]) == 2,
+          "--since past every line -> nothing to look for, no pass")
+    bad = _tree("db_unreadable")
+    con = sqlite3.connect(bad / "memory" / "jarvis.db")
+    con.execute("DROP TABLE messages")
+    con.commit()
+    con.close()
+    check(T.db_lines(T.real_paths(bad).db) is None, "no messages table -> unreadable")
+    check(T.main(["--privacy-scan", "--root", str(bad)]) == 2, "unreadable DB source is not a quiet pass (exit 2)")
+    (bad / "memory" / "jarvis.db").unlink()
+    check(T.main(["--privacy-scan", "--root", str(bad)]) == 2, "missing DB -> nothing verified (exit 2)")
+
+
 def main() -> int:
-    tests = (oyunda_ogrenir, rica_gecer, celiskiyle_soner, eski_haline, neden_sustun, harness_offline,
+    tests = (oyunda_ogrenir, rica_gecer, celiskiyle_soner, eski_haline, eski_haline_tek_davranis, neden_sustun, harness_offline,
              harness_bad_models, real_files_untouched, scan_clean_and_planted, scan_not_vacuous,
-             scan_uses_real_paths_not_temp_env)
+             scan_uses_real_paths_not_temp_env, scan_db_session_lines)
     for fn in tests:
         fn()
     A.reset_for_tests(str(TMP / "end.json"))

@@ -17,6 +17,7 @@ listesi yok (ADR-043). `core.redline` / `core.task_engine` içe aktarılmaz: el 
 from __future__ import annotations
 
 import math
+import random
 import threading
 from dataclasses import dataclass
 from typing import Callable, Iterable
@@ -513,10 +514,27 @@ def _az_anilan(ozetler: list[dict]) -> dict | None:
     return min(sirali, key=iz)
 
 
+_SON_ANI = {"anahtar": ""}   # the moment Lucy recalled last (this process); not a counter
+
+
+def _hatirla_adayi(hatlar: list[dict], ozet: dict | None) -> tuple[dict | None, dict | None]:
+    """Which moment comes to mind (ADR-044: drawn, not a fixed index). Memories weigh by their strength; the
+    least-recalled session summary competes as an average memory. The moment just recalled is set aside (a recall
+    resets its strength to the top, so a pure strength pick would lock onto it); alone, it may come back."""
+    aday: list[tuple[str, dict | None, dict | None, float]] = [
+        (f"hatira:{h['id']}", h, None, float(h.get("guc") or 0.0)) for h in hatlar]
+    if ozet is not None:
+        ort = sum(a[3] for a in aday) / len(aday) if aday else 1.0
+        aday.append((_ozet_anahtari(ozet), None, ozet, ort))
+    if not aday:
+        return None, None
+    taze = [a for a in aday if a[0] != _SON_ANI["anahtar"]] or aday
+    secilen = random.choices(taze, weights=[max(a[3], 1e-9) for a in taze])[0]   # engineering: no zero weight
+    return secilen[1], secilen[2]
+
+
 def _hatirla_yap(secim: Secim) -> Sonuc:
-    hatlar = _hatiralar()
-    hat = hatlar[0] if hatlar else None
-    ozet = None if hat else _az_anilan(_ozetler())
+    hat, ozet = _hatirla_adayi(_hatiralar(), _az_anilan(_ozetler()))
     if hat is not None:
         ham = hat.get("ozet")
     elif ozet is not None:
@@ -536,6 +554,7 @@ def _hatirla_yap(secim: Secim) -> Sonuc:
             hatiralar.note_recalled(str(hat["id"]))
         except (ImportError, AttributeError, OSError, TypeError, ValueError):
             _swallowed()
+        _SON_ANI["anahtar"] = f"hatira:{hat['id']}"
         return Sonuc("yapildi", f"hatira:{hat['id']}")
     if ozet is None:
         return Sonuc("yapildi")
@@ -545,6 +564,7 @@ def _hatirla_yap(secim: Secim) -> Sonuc:
         life.note_recalled(_ozet_anahtari(ozet))
     except (ImportError, AttributeError, OSError, TypeError, ValueError):
         _swallowed()
+    _SON_ANI["anahtar"] = _ozet_anahtari(ozet)
     return Sonuc("yapildi", _ozet_anahtari(ozet))
 
 
@@ -870,6 +890,7 @@ def install() -> None:
 
 
 def reset_for_tests() -> None:
+    _SON_ANI["anahtar"] = ""
     with _LOCK:
         _FIILLER.clear()
     for ad in _REKLAMCILAR:

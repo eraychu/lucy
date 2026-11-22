@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sqlite3
 import statistics
@@ -259,10 +260,13 @@ def main(argv=None) -> int:
     ap.add_argument("--db", default=None, help="varsayılan: memory.db yol kuralı")
     ap.add_argument("--no-save", action="store_true")
     ap.add_argument("--canlilik", action="store_true", help="read-only: waste stats from the observation log")
+    ap.add_argument("--logs", default=None, help="--canlilik log folder (default: JARVIS_LOG_DIR or the real logs/)")
     args = ap.parse_args(argv)
     if args.canlilik:
         from core import observation_log
-        canlilik_report(waste_stats(observation_log.read("say", since=args.since)))
+        # A hand-run tool is not real_data(): without an explicit base, log_dir() is an empty per-pid temp folder.
+        base = Path(args.logs or os.getenv("JARVIS_LOG_DIR") or BASE_DIR / "logs")
+        canlilik_report(waste_stats(observation_log.read("say", since=args.since, base=base)))
         return 0
     m = compute(load_messages(Path(args.db) if args.db else None, args.since), last=args.last)
     audio = first_audio_stats()
