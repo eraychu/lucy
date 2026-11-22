@@ -478,6 +478,20 @@ def _ozetler() -> list[dict]:
     return [r for r in rows or [] if isinstance(r, dict) and r.get("id") is not None and str(r.get("summary") or "")]
 
 
+def _hatiralar() -> list[dict]:
+    """Emotionally weighted memories (`memory/hatiralar`), strongest first. Unreadable -> []."""
+    try:
+        import sqlite3
+
+        from memory import hatiralar
+
+        rows = hatiralar.recall("", _OZET_PENCERE)  # engineering: candidate window
+    except (ImportError, OSError, sqlite3.Error, TypeError, ValueError):
+        _swallowed()
+        return []
+    return [r for r in rows or [] if isinstance(r, dict) and r.get("id") and str(r.get("ozet") or "").strip()]
+
+
 def _ozet_anahtari(r: dict) -> str:
     return f"oturum:{r.get('id')}"
 
@@ -500,15 +514,24 @@ def _az_anilan(ozetler: list[dict]) -> dict | None:
 
 
 def _hatirla_yap(secim: Secim) -> Sonuc:
-    ozet = _az_anilan(_ozetler())
-    if ozet is None:
+    hat = (_hatiralar() or [None])[0]
+    ozet = None if hat else _az_anilan(_ozetler())
+    if hat is None and ozet is None:
         return Sonuc("bos", "hatırlanacak anı yok")
-    metin = " ".join(str(ozet.get("summary") or "").split())[:_OZET_KIRP]
+    metin = " ".join(str((hat or ozet).get("ozet" if hat else "summary") or "").split())[:_OZET_KIRP]
     neden = "eski bir sohbetinizi düşünmek"
     ek = f"Aklına Eray'la geçmiş bir sohbetiniz geldi; ondan aklında kalan:\n{metin}"
     out = _initiative().perform("recall", neden, ek)
     if not (isinstance(out, str) and out.strip()) and out is not True:
         return Sonuc("bos", "düşünce çıkmadı")
+    if hat is not None:
+        try:
+            from memory import hatiralar
+
+            hatiralar.note_recalled(str(hat["id"]))
+        except (ImportError, AttributeError, OSError, TypeError, ValueError):
+            _swallowed()
+        return Sonuc("yapildi", f"hatira:{hat['id']}")
     try:
         from core.mind import life
 
@@ -603,7 +626,7 @@ def _dusunce_bu_an() -> bool:
 
 
 def _hatirla_uygun(d: Durum) -> bool:
-    return bool(HATIRLA_OLAYLARI & set(d.olaylar)) and not _dusunce_bu_an() and bool(_ozetler())
+    return bool(HATIRLA_OLAYLARI & set(d.olaylar)) and not _dusunce_bu_an() and bool(_hatiralar() or _ozetler())
 
 
 def _takil_uygun(d: Durum) -> bool:

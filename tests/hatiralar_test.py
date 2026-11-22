@@ -198,6 +198,30 @@ def main() -> int:
     check("dolu blokta hafiza bolumu once duser", mem not in out)
     check("blok siniri", len(out) <= C.BLOCK_MAX, str(len(out)))
 
+    # advertiser: hatirla draws from hatiralar, falls back to session summaries
+    from core.mind import advertisers as AD
+    _wipe()
+    calls: list = []
+
+    class _Ini:
+        def perform(self, kind, neden, ek):
+            calls.append((kind, ek))
+            return "ok"
+
+    sec = type("S", (), {"secenek": None, "neden_tr": "", "skor": 0.5})()
+    with patch.object(AD, "_initiative", lambda: _Ini()), patch.object(
+            AD, "_ozetler", lambda: [{"id": 7, "summary": "oturum ozeti"}]):
+        r0 = AD._hatirla_yap(sec)
+        check("hatira yokken oturum ozetine duser", r0.durum == "yapildi" and "oturum ozeti" in calls[-1][1])
+        mid = _add("Birlikte güldük", 0.9, "ev9:an")
+        r = AD._hatirla_yap(sec)
+        check("hatira varken ondan secer", r.durum == "yapildi" and "Birlikte güldük" in calls[-1][1]
+              and mid in r.kanit, str(r))
+        with db.connect(rows=True) as c:
+            iz = c.execute("SELECT iz FROM hatiralar WHERE id=?", (mid,)).fetchone()["iz"]
+        check("yapilan hatirlama note_recalled yazar", iz > 0, str(iz))
+        check("hatira varken uygun", bool(AD._hatiralar()))
+
     print(f"\n{len(FAILS)} FAIL")
     return 1 if FAILS else 0
 
