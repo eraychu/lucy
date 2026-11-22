@@ -63,9 +63,14 @@ export class SpeechGesture {
     const emo = this.getEmotion() || 'neutral';
     const pool = POOLS[emo] || POOLS.neutral;
     const url = pool[Math.floor(Math.random() * pool.length)];
+    // Co-speech beat rhythm (gap between beats while talking), accepted in ADR-052:
+    // it paces hand beats to the speech envelope, it does not decide whether
+    // Lucy gestures (that is G1's `allows_gesture` / jest urge in Python).
     this.cooldown = 2.6 + Math.random() * 2.4;
     this.speakingTime = 0;
     // Üst vücut mixer'ı: alt vücut taban klibi (oturma/yürüme) korunur.
-    Promise.resolve(this.movement.playUpperBodyOnce(url, { fade: 0.3 })).catch(() => {});
+    // 0.4 s eased fade in/out over the live base pose (C5 A2); the same clip is
+    // never restarted while it is still on screen.
+    Promise.resolve(this.movement.playUpperBodyOnce(url, { fade: 0.4 })).catch(() => {});
   }
 }
