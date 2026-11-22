@@ -2,11 +2,13 @@
 
 Path rule (`default_path`), in order:
 1. `JARVIS_DB_PATH` env if set (tests, eval harnesses, subprocesses that must share a DB);
-2. the real `memory/jarvis.db` for Lucy's own process (`core.data_paths.real_data()`: entrypoints and the
-   children they spawn) and for CLI scripts Eray runs by hand (`tools/*.py`, root `galaxy.py`);
-3. everything else (tests, `python -c`, ad-hoc scripts) -> a per-process temp DB, so nothing but Lucy and her
-   tools can ever write Eray's real memory. A test process also exports its temp path in `JARVIS_DB_PATH`, so a
-   tool subprocess it starts cannot fall through to the real DB.
+2. the real `memory/jarvis.db` for Lucy's own process only (`core.data_paths.real_data()`: entrypoints and the
+   children they spawn);
+3. everything else (tests, `python -c`, ad-hoc and `tools/` scripts) -> a per-process temp DB, so nothing but Lucy
+   can write Eray's real memory by default. A test process also exports its temp path in `JARVIS_DB_PATH`, so a tool
+   subprocess it starts cannot fall through to the real DB. A `tools/` script that falls back says so on stderr once.
+A hand-run CLI that must read Eray's real memory (`galaxy.py`, `tools/memory_measure.py`, `tools/liveliness.py`)
+opts in with `opt_in_real_db()` in its `__main__` (DB only: `data/*` files stay on the temp rule).
 
 Connection rules (`connect`): one busy timeout (Python's sqlite3 `timeout` IS the busy handler), `foreign_keys=ON`
 on every connection, default journal mode (no WAL: no lock contention was ever observed and WAL breaks the
@@ -29,7 +31,6 @@ BASE_DIR = data_paths.BASE_DIR
 REAL_DB = BASE_DIR / "memory" / "jarvis.db"
 ENV = "JARVIS_DB_PATH"
 BUSY_TIMEOUT_SEC = 15.0          # engineering: how long a writer waits for another writer's lock
-_CLI_ROOT_SCRIPTS = {"galaxy.py"}
 
 
 def _argv0() -> Path | None:
@@ -39,12 +40,30 @@ def _argv0() -> Path | None:
         return None
 
 
-def _is_cli_tool() -> bool:
-    """A hand-run CLI script that reads/measures Eray's real memory (tools/*.py, root galaxy.py)."""
+def opt_in_real_db() -> None:
+    """Point this process (and its children) at the real DB; call at the top of a hand-run CLI's `__main__`, before
+    the first connect. DB only (no `JARVIS_REAL_DATA`, so `data/*` writers stay on temp); an explicit
+    `JARVIS_DB_PATH` (a test or harness) still wins."""
+    os.environ.setdefault(ENV, str(REAL_DB))
+
+
+_noted_lock = threading.Lock()
+_noted = False
+
+
+def _note_tool_temp(p: Path) -> None:
+    """A hand-run `tools/` script on the temp DB says so once, so an empty result is not mistaken for real memory."""
+    global _noted
+    if _noted:
+        return   # decided once per process (argv0 resolve is slow on Windows and this runs per default_path call)
+    with _noted_lock:
+        if _noted:
+            return
+        _noted = True
     a = _argv0()
-    if a is None or a.suffix != ".py":
-        return False
-    return a.parent == BASE_DIR / "tools" or (a.parent == BASE_DIR and a.name in _CLI_ROOT_SCRIPTS)
+    if a is None or a.parent != BASE_DIR / "tools":
+        return
+    print(f"[memory.db] geçici DB kullanılıyor (gerçek bellek değil): {p}", file=sys.stderr)
 
 
 _fresh_lock = threading.Lock()
@@ -73,11 +92,13 @@ def default_path() -> Path:
     val = os.getenv(ENV)
     if val:
         return Path(val)
-    if data_paths.real_data() or _is_cli_tool():
+    if data_paths.real_data():
         return REAL_DB
     p = _temp_path()
     if data_paths.under_tests():
         os.environ[ENV] = str(p)   # children of a test inherit the temp DB, never the real one
+    else:
+        _note_tool_temp(p)
     return p
 
 

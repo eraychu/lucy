@@ -31,12 +31,14 @@ import json
 import re
 import sqlite3
 import statistics
+import sys
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-DB_PATH = BASE_DIR / "memory" / "jarvis.db"
+if str(BASE_DIR) not in sys.path:
+    sys.path.insert(0, str(BASE_DIR))
 LOGS_DIR = BASE_DIR / "logs"
 OUT_DIR = LOGS_DIR / "eval"
 
@@ -78,8 +80,11 @@ def _rate(k: int, n: int) -> float:
     return round(k / n, 3) if n else 0.0
 
 
-def load_messages(db_path: Path = DB_PATH, since: str | None = None) -> list[tuple[str, str, str]]:
-    """(role, content, created_at) — kronolojik. Veritabanı salt-okunur açılır."""
+def load_messages(db_path: Path | None = None, since: str | None = None) -> list[tuple[str, str, str]]:
+    """(role, content, created_at) — kronolojik. Veritabanı salt-okunur açılır; `None` -> memory.db yol kuralı."""
+    if db_path is None:
+        from memory import db as _db
+        db_path = _db.default_path()
     uri = f"file:{db_path.as_posix()}?mode=ro"
     with sqlite3.connect(uri, uri=True, timeout=5.0) as db:
         q = "SELECT role, content, created_at FROM messages"
@@ -203,10 +208,10 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--last", type=int, default=200, help="son N Lucy satırı (0 = hepsi)")
     ap.add_argument("--since", default=None, help="YYYY-MM-DD (UTC created_at) sonrası")
-    ap.add_argument("--db", default=str(DB_PATH))
+    ap.add_argument("--db", default=None, help="varsayılan: memory.db yol kuralı")
     ap.add_argument("--no-save", action="store_true")
     args = ap.parse_args(argv)
-    m = compute(load_messages(Path(args.db), args.since), last=args.last)
+    m = compute(load_messages(Path(args.db) if args.db else None, args.since), last=args.last)
     audio = first_audio_stats()
     prev = _previous()
     report(m, audio, prev)
@@ -222,4 +227,6 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    from memory import db as _memdb
+    _memdb.opt_in_real_db()   # hand-run CLI: reads Eray's real DB (mode=ro), DB only
     raise SystemExit(main())

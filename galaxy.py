@@ -247,4 +247,6 @@ def main():
 
 
 if __name__ == "__main__":
+    from memory import db as _memdb
+    _memdb.opt_in_real_db()   # Eray's second-brain viewer edits the real DB; DB only, before the first connect
     main()

@@ -23,7 +23,6 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-DB_PATH = ROOT / "memory" / "jarvis.db"
 OUT_DIR = ROOT / "logs" / "eval"
 TIME_COLS = ("created_at", "updated_at", "last_used", "run_at", "fired_at")
 # Hassas veri taranacak metin sütunları (yalnız sayılır).
@@ -42,7 +41,11 @@ def _q(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
 
 
-def measure_db(db_path: Path = DB_PATH) -> dict:
+def measure_db(db_path: Path | None = None) -> dict:
+    """Read-only (`mode=ro`); `None` -> `memory.db.default_path()`."""
+    if db_path is None:
+        from memory import db as _db
+        db_path = _db.default_path()
     if not db_path.exists():
         return {"error": "veritabanı yok"}
     try:
@@ -173,10 +176,10 @@ def report(m: dict) -> None:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--db", default=str(DB_PATH))
+    ap.add_argument("--db", default=None, help="varsayılan: memory.db yol kuralı")
     ap.add_argument("--no-save", action="store_true")
     args = ap.parse_args(argv)
-    m = {"ts": datetime.now().isoformat(timespec="seconds"), "db": measure_db(Path(args.db)),
+    m = {"ts": datetime.now().isoformat(timespec="seconds"), "db": measure_db(Path(args.db) if args.db else None),
          "files": measure_files(), "recall_latency": recall_latency()}
     report(m)
     if not args.no_save:
@@ -188,4 +191,6 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    from memory import db as _memdb
+    _memdb.opt_in_real_db()   # hand-run CLI: reads Eray's real DB (read-only), DB only
     raise SystemExit(main())

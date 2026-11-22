@@ -29,6 +29,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import zipfile
@@ -1294,4 +1295,6 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    # a harness never touches Eray's real memory: its own scratch DB before any memory import/connect
+    os.environ["JARVIS_DB_PATH"] = str(Path(tempfile.mkdtemp(prefix="lucy_eval_db_")) / "jarvis.db")
     raise SystemExit(main())

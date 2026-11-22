@@ -1,4 +1,4 @@
-"""memory/db.py: one path rule (env / real for Lucy + tools CLI / temp otherwise), foreign_keys on every
+"""memory/db.py: one path rule (env / real for Lucy or a DB-only opt-in / temp otherwise), foreign_keys on every
 connection, `with` commits + closes, initialize_knowledge DDL once per DB file, all openers go through it."""
 import os
 import sqlite3
@@ -52,10 +52,77 @@ c = _resolve_in_child({"JARVIS_REAL_DATA": "1"})
 check(Path(c) == db.REAL_DB, f"Lucy's process (JARVIS_REAL_DATA=1) -> real DB: {c}")
 c = _resolve_in_child({}, argv0=str(ROOT / "run_jarvis3d.py"))
 check(Path(c) == db.REAL_DB, f"Lucy entrypoint -> real DB: {c}")
-c = _resolve_in_child({}, argv0=str(ROOT / "tools" / "memory_measure.py"))
-check(Path(c) == db.REAL_DB, f"tools/ CLI script -> real DB: {c}")
-c = _resolve_in_child({}, argv0=str(ROOT / "galaxy.py"))
-check(Path(c) == db.REAL_DB, f"root galaxy.py CLI -> real DB: {c}")
+
+# tools/ and galaxy.py get the temp DB by default; the real DB only by positive opt-in (DB only, never data/*)
+def _child(env_extra: dict, argv0: str, body: str) -> tuple[str, str]:
+    env = {k: v for k, v in os.environ.items() if k not in ("JARVIS_REAL_DATA", "JARVIS_DB_PATH")}
+    env.update(env_extra, PYTHONIOENCODING="utf-8")
+    code = "import sys; sys.path.insert(0, %r); sys.argv[0] = %r; from memory import db; " % (str(ROOT), argv0) + body
+    out = subprocess.run([sys.executable, "-c", code], cwd=str(ROOT), env=env, capture_output=True,
+                         encoding="utf-8", errors="replace", timeout=60)
+    return out.stdout.strip(), out.stderr.strip()
+
+
+tool0 = str(ROOT / "tools" / "memory_measure.py")
+o, e = _child({}, tool0, "print(db.default_path()); print(db.default_path())")
+lines = o.splitlines()
+check(len(lines) == 2 and all(Path(x) != db.REAL_DB and "lucy_test_data" in x for x in lines),
+      f"tools/ script without opt-in -> temp DB: {o!r}")
+notes = [x for x in e.splitlines() if "geçici DB" in x]
+check(len(notes) == 1 and len(e.splitlines()) == 1, f"tools/ temp fallback prints exactly one stderr line: {e.encode('ascii', 'replace')!r}")
+o, e = _child({}, str(ROOT / "galaxy.py"), "print(db.default_path())")
+check(Path(o) != db.REAL_DB and not e, f"root galaxy.py without opt-in -> temp DB, no tools note: {o} {e!r}")
+body = ("db.opt_in_real_db(); from core import data_paths; "
+        "print(db.default_path()); print(data_paths.real_data()); print(db._temp_path() != db.REAL_DB)")
+for argv0 in (tool0, str(ROOT / "tools" / "liveliness.py"), str(ROOT / "galaxy.py")):
+    o, e = _child({}, argv0, body)
+    got = o.splitlines()
+    check(len(got) == 3 and Path(got[0]) == db.REAL_DB and got[1] == "False" and not e,
+          f"opt-in ({Path(argv0).name}) -> real DB, data/* stays off real (no JARVIS_REAL_DATA): {o!r} {e!r}")
+o, _ = _child({"JARVIS_DB_PATH": "C:/x/explicit.db"}, tool0, "db.opt_in_real_db(); print(db.default_path())")
+check(Path(o) == Path("C:/x/explicit.db"), f"explicit JARVIS_DB_PATH (test/harness) beats the opt-in: {o}")
+
+# every script's __main__ wires its rule before main() (opt-in CLIs / scratch-DB harnesses)
+def _main_block(rel: str) -> str:
+    src = (ROOT / rel).read_text(encoding="utf-8")
+    i = src.rfind('if __name__ == "__main__":')
+    return src[i:] if i >= 0 else ""
+
+
+for rel in ("galaxy.py", "tools/memory_measure.py", "tools/liveliness.py"):
+    blk = _main_block(rel)
+    check("opt_in_real_db()" in blk and blk.index("opt_in_real_db()") < blk.index("main()")
+          and "JARVIS_REAL_DATA" not in (ROOT / rel).read_text(encoding="utf-8"),
+          f"{rel}: __main__ opts in to the real DB (DB only) before main()")
+for rel in ("tools/eval.py", "tools/computer_eval.py"):
+    blk = _main_block(rel)
+    check('os.environ["JARVIS_DB_PATH"]' in blk and "mkdtemp" in blk
+          and blk.index("JARVIS_DB_PATH") < blk.index("main()"), f"{rel}: __main__ sets a mkdtemp DB before main()")
+for rel in ("tools/memory_measure.py", "tools/liveliness.py"):
+    check('"memory" / "jarvis.db"' not in (ROOT / rel).read_text(encoding="utf-8"),
+          f"{rel}: no hard-coded DB path (memory.db's rule; --db stays)")
+
+# running the opted-in read-only tools leaves the real DB untouched (mtime / existence)
+def _stamp():
+    try:
+        return db.REAL_DB.stat().st_mtime_ns
+    except OSError:
+        return None
+
+
+before = _stamp()
+env = {k: v for k, v in os.environ.items() if k not in ("JARVIS_REAL_DATA", "JARVIS_DB_PATH")}
+env["PYTHONIOENCODING"] = "utf-8"
+runs = [[sys.executable, str(ROOT / "tools" / "memory_measure.py"), "--no-save"]]
+if before is not None:   # liveliness needs an existing DB (a missing one raises on the read-only open)
+    runs.append([sys.executable, str(ROOT / "tools" / "liveliness.py"), "--no-save", "--last", "5"])
+for cmd in runs:
+    r = subprocess.run(cmd, cwd=str(ROOT), env=env, capture_output=True, encoding="utf-8", errors="replace",
+                       timeout=120)
+    check(r.returncode == 0 and "geçici DB" not in r.stderr,
+          f"{Path(cmd[1]).name} runs on the real DB path: rc={r.returncode} {r.stderr[-300:]!r}")
+check(_stamp() == before and not db.REAL_DB.with_name("jarvis.db-journal").exists(),
+      f"real DB mtime unchanged by the read-only tools: {before} -> {_stamp()}")
 c = _resolve_in_child({}, argv0=str(ROOT / "scratch.py"))
 check(c != real, f"other root script -> temp DB: {c}")
 c = _resolve_in_child({}, argv0=str(ROOT / "tests" / "x_test.py"))
