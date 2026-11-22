@@ -606,15 +606,62 @@ debug_speaker = None  # mind/dialog_loop konuşmacıyı buraya bağlar (dev `say
 _dev_log = get_logger("devapi")
 
 
-def _dev_monitors() -> list[dict]:
-    """Monitörler soldan sağa (Qt mantıksal koordinat; yürüme x'i ile aynı uzay)."""
-    from PySide6.QtGui import QGuiApplication
+# Monitor geometry snapshot, written only on the Qt thread (install_monitor_cache) and read by the
+# FastAPI thread. Qt logical coordinates, the same space walking uses (Win32 EnumDisplayMonitors gives
+# physical px, wrong on DPI-scaled monitors). None = never installed (no Qt app in this process).
+_MONITORS: tuple[dict, ...] | None = None
 
+
+def _monitor_snapshot(screens, exclude=None) -> tuple[dict, ...]:
     out = []
-    for i, scr in enumerate(QGuiApplication.screens()):
+    for i, scr in enumerate(screens):
+        if exclude is not None and scr is exclude:
+            continue
         g = scr.availableGeometry()
         out.append({"index": i, "x": g.x(), "y": g.y(), "w": g.width(), "h": g.height()})
-    return sorted(out, key=lambda m: m["x"])
+    return tuple(sorted(out, key=lambda m: m["x"]))
+
+
+def install_monitor_cache(app=None) -> None:
+    """Qt thread only: snapshot screens() now and refresh on screenAdded / screenRemoved /
+    availableGeometryChanged, so `_dev_monitors` never touches Qt from the server thread."""
+    from PySide6.QtCore import QTimer
+    from PySide6.QtGui import QGuiApplication
+
+    app = app or QGuiApplication.instance()
+    if app is None:
+        return
+
+    def refresh(*_a, exclude=None) -> None:
+        global _MONITORS
+        try:
+            _MONITORS = _monitor_snapshot(QGuiApplication.screens(), exclude=exclude)
+        except (RuntimeError, AttributeError, TypeError) as exc:   # screen object deleted mid-change
+            system_log("warning", "dev", f"monitor cache refresh failed: {exc!r}")
+
+    def watch(scr) -> None:
+        scr.availableGeometryChanged.connect(refresh)
+
+    def on_added(scr) -> None:
+        watch(scr)
+        refresh()
+
+    def on_removed(scr) -> None:
+        refresh(exclude=scr)                 # the removed screen may still be listed during the signal
+        QTimer.singleShot(0, refresh)        # settle once Qt has dropped it
+
+    for scr in QGuiApplication.screens():
+        watch(scr)
+    app.screenAdded.connect(on_added)
+    app.screenRemoved.connect(on_removed)
+    refresh()
+
+
+def _dev_monitors() -> list[dict]:
+    """Monitörler soldan sağa (Qt mantıksal koordinat; yürüme x'i ile aynı uzay). Qt iş parçacığında
+    tutulan önbellekten okunur; Qt yoksa boş liste."""
+    snap = _MONITORS
+    return [dict(m) for m in snap] if snap else []
 
 
 def _dev_gestures() -> list[str]:
@@ -654,6 +701,8 @@ def _dev_act(body: dict) -> dict:
             x = int(body["x"])
         else:
             mons = _dev_monitors()
+            if not mons:
+                return {"ok": False, "detail": "monitor listesi yok (Qt ekran önbelleği kurulmadı)"}
             sel = body.get("monitor")
             if sel in ("left", "right"):
                 m = mons[0] if sel == "left" else mons[-1]

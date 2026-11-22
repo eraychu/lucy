@@ -35,6 +35,14 @@ def _ps_tarifi() -> str:
             "sorguları). " + onay)
 
 
+def _kod_degisiklikleri(args: dict, b) -> str:
+    """Executor of `inspect_own_code_changes` (read-only report; bookkeeping goes to Lucy's own state files)."""
+    del args, b
+    from core.self_awareness import describe_own_code_changes
+
+    return describe_own_code_changes()
+
+
 ARACLAR = (
     Arac(
         ad='close_app',
@@ -106,5 +114,18 @@ ARACLAR = (
         etki='yerel_yazma',
         olgular=Olgular(hedef="lucy_kendi"),
         kanallar=_BEYIN_TAM, grup='otonom', sira=100,
+    ),
+    # CL2 (2026-11-22): new tool, appended after the legacy BUILTIN slots (sira > 300) so the golden prefix stays
+    # byte-identical. Replaces the per-turn keyword-gated self-awareness block (ADR-043).
+    Arac(
+        ad='inspect_own_code_changes',
+        tarif=('Kendi kodunu (Lucy\'nin proje dosyaları) okur: son bakıştan bu yana eklenen/değişen/kaldırılan '
+               'dosyalar ve fonksiyonlar, daha önce kaydedilen değişiklikler, sürüm ve yetenek envanteri. Yalnız '
+               'okur, onaysız. Kendinde neyin değiştiğini, yeni neler yapabildiğini bilmen gerektiğinde kullan.'),
+        sema={'type': 'object', 'properties': {}},
+        yurut=_kod_degisiklikleri,
+        etki='okuma',
+        aileler=('oz_kod',),   # reachable: the understanding layer routes "what changed in you" here
+        kanallar=_BEYIN, grup='yerlesik', sira=1000,
     ),
 )

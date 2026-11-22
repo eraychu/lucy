@@ -4,10 +4,16 @@ import re
 import sqlite3
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
+
 import numpy as np
 
+from memory import embeddings as _emb
 from memory.embeddings import EMBED_DIM, EMBED_MODEL, embed_query, sync_missing_embeddings
 from memory.knowledge import connect, initialize_knowledge
+
+# The query embedding (network) runs next to the SQLite read instead of after it.
+_EMBED_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="memory_embed")
 
 
 STOPWORDS = {
@@ -163,9 +169,68 @@ def sync_status() -> dict:
         return {**_SYNC, "next_in_sec": round(max(0.0, _SYNC["next_ok"] - time.monotonic()), 1)}
 
 
-def retrieve_memory(query, max_entities=6, max_neighbors=8, context=""):
+# ---- In-process caches (results identical to a fresh read; they only skip repeated work) ----
+# Embedding matrix: rebuilt when the vector set changes. Key = DB path + COUNT/MAX(updated_at)/MAX+SUM(entity_id) over
+# the valid vectors of live entities + this process's vector-write generation (same-second rewrites by the embedding
+# sync land in this process). Reading the key builds no Python blobs and no matrix.
+_MAT_LOCK = threading.Lock()
+_MAT = {"key": None, "ids": (), "mat": None}
+# Per-entity normalized text, memoized by content (name, description, metadata_json), so it can never go stale; the
+# map is rebuilt from the current rows on every call, so deleted entities drop out.
+_TEXT_LOCK = threading.Lock()
+_TEXT: dict = {}
+
+
+def _db_key() -> str:
+    from memory import db as _db, knowledge as _k
+
+    return str(_k.DB_PATH or _db.default_path())
+
+
+def _embedding_matrix(db):
+    """(entity ids, matrix) of the valid vectors of existing entities; cached until they change."""
+    sig = db.execute("""
+        SELECT COUNT(*), MAX(ee.updated_at), MAX(ee.entity_id), TOTAL(ee.entity_id)
+        FROM entity_embeddings ee JOIN entities e ON e.id = ee.entity_id
+        WHERE ee.dim = ? AND ee.model = ?
+    """, (EMBED_DIM, EMBED_MODEL)).fetchone()
+    key = (_db_key(), tuple(sig), _emb.vector_generation())
+    with _MAT_LOCK:
+        if _MAT["key"] == key:
+            return _MAT["ids"], _MAT["mat"]
+    rows = db.execute("""
+        SELECT ee.entity_id, ee.vector
+        FROM entity_embeddings ee JOIN entities e ON e.id = ee.entity_id
+        WHERE ee.dim = ? AND ee.model = ?
+    """, (EMBED_DIM, EMBED_MODEL)).fetchall()
+    ids, vecs = [], []
+    for eid, blob in rows:
+        if blob:
+            arr = np.frombuffer(blob, dtype=np.float32)
+            if arr.shape[0] == EMBED_DIM:
+                ids.append(eid)
+                vecs.append(arr)
+    mat = np.vstack(vecs) if vecs else None
+    with _MAT_LOCK:
+        _MAT.update(key=key, ids=tuple(ids), mat=mat)
+    return tuple(ids), mat
+
+
+def _entity_text(name, description, metadata_json, memo):
+    key = (name, description, metadata_json)
+    hit = memo.get(key)
+    if hit is None:
+        name_norm = normalize_tr(name)
+        desc_norm = normalize_tr(description)
+        hit = (name_norm, desc_norm, fold_ascii(name_norm), fold_ascii(desc_norm),
+               frozenset(tokenize(name_norm)), frozenset(tokenize(desc_norm)), _parse_metadata(metadata_json))
+    return key, hit
+
+
+def retrieve_memory(query, max_entities=6, max_neighbors=8, context="", timing=None):
     """`context`: önceki kullanıcı mesajı — yalnız anlamsal sorguya eklenir (\"peki o ne zamandı?\"
-    gibi kısa devam sorularında konu kaybolmasın); leksikal eşleşme güncel mesaja bakar."""
+    gibi kısa devam sorularında konu kaybolmasın); leksikal eşleşme güncel mesaja bakar.
+    `timing`: optional dict; receives `memory_db` / `memory_embed` seconds (turn_plan sub-stages)."""
     """
     Hibrit Geri Çağırma:
     1) Gemini Embedding (anlamsal kosinüs benzerliği)
@@ -196,17 +261,36 @@ def retrieve_memory(query, max_entities=6, max_neighbors=8, context=""):
             if variant in TYPE_HINTS:
                 hint_types.add(TYPE_HINTS[variant])
 
+    sem_query = query
+    ctx = (context or "").strip()
+    if ctx and len(raw_tokens) <= 6 and normalize_tr(ctx) != cleaned_q:
+        sem_query = f"{ctx[-200:]} / {query}"
+
+    def _timed_embed():
+        t = time.perf_counter()
+        try:
+            return embed_query(sem_query)
+        finally:
+            if timing is not None:
+                timing["memory_embed"] = time.perf_counter() - t
+
+    fut_vec = _EMBED_POOL.submit(_timed_embed)   # the network call overlaps the SQLite read below
+
+    t_db = time.perf_counter()
     try:
         initialize_knowledge()
         with connect() as db:
             rows = db.execute("""
                 SELECT e.id, e.name, e.entity_type, e.description, e.metadata_json, e.updated_at,
-                       ee.vector AS emb_vector, ee.dim AS emb_dim, ee.model AS emb_model
+                       EXISTS(SELECT 1 FROM entity_embeddings ee WHERE ee.entity_id = e.id) AS has_emb
                 FROM entities e
-                LEFT JOIN entity_embeddings ee ON ee.entity_id = e.id
             """).fetchall()
+            vec_ids, mat = _embedding_matrix(db) if rows else ((), None)
     except sqlite3.Error:
         return {"entities": [], "relations": []}
+    finally:
+        if timing is not None:
+            timing["memory_db"] = time.perf_counter() - t_db
 
     if not rows:
         return {"entities": [], "relations": []}
@@ -214,70 +298,57 @@ def retrieve_memory(query, max_entities=6, max_neighbors=8, context=""):
     all_entities = [dict(r) for r in rows]
 
     # Eksik embedding: bu tur leksikal skorla idare et, tamamlama arka planda.
-    if any(e.get("emb_vector") is None for e in all_entities):
+    if any(not e.pop("has_emb") for e in all_entities):
         schedule_embedding_sync()
 
-    sem_query = query
-    ctx = (context or "").strip()
-    if ctx and len(raw_tokens) <= 6 and normalize_tr(ctx) != cleaned_q:
-        sem_query = f"{ctx[-200:]} / {query}"
-    q_vec = embed_query(sem_query)
+    try:
+        q_vec = fut_vec.result()   # bounded by the embed HTTP timeout; no extra cap (memory is never dropped)
+    except Exception:  # noqa: BLE001 - a failed embed only means lexical-only scoring this turn
+        q_vec = None
     sim_by_id = {}
-    if q_vec is not None:
-        vec_ids = []
-        vec_list = []
-        for e in all_entities:
-            blob = e.get("emb_vector")
-            if blob and e.get("emb_dim") == EMBED_DIM and e.get("emb_model") == EMBED_MODEL:
-                arr = np.frombuffer(blob, dtype=np.float32)
-                if arr.shape[0] == EMBED_DIM:
-                    vec_ids.append(e["id"])
-                    vec_list.append(arr)
-        if vec_list:
-            mat = np.vstack(vec_list)
-            sims = mat @ q_vec
-            for eid, sim in zip(vec_ids, sims):
-                sim_by_id[eid] = float(sim)
+    if q_vec is not None and mat is not None:
+        sims = mat @ q_vec
+        for eid, sim in zip(vec_ids, sims):
+            sim_by_id[eid] = float(sim)
 
+    # Loop-invariant folds, computed once per query instead of once per entity.
+    bigram_forms = [(bg, fold_ascii(bg)) for bg in bigrams]
+    keyword_forms = [(kw, [(v, fold_ascii(v)) for v in variants]) for kw, variants in keyword_variants]
+
+    with _TEXT_LOCK:
+        memo = dict(_TEXT)
+    fresh = {}
     scored = []
     for entity in all_entities:
-        meta = _parse_metadata(entity.get("metadata_json"))
+        tkey, norm = _entity_text(entity["name"], entity["description"], entity.get("metadata_json"), memo)
+        fresh[tkey] = norm
+        name_norm, desc_norm, name_fold, desc_fold, name_words, desc_words, meta = norm
+        meta = dict(meta)
         status = meta.get("status", "active")
         entity["_meta"] = meta
         entity["status"] = status
 
-        name_norm = normalize_tr(entity["name"])
-        desc_norm = normalize_tr(entity["description"])
-        name_fold = fold_ascii(name_norm)
-        desc_fold = fold_ascii(desc_norm)
-
-        name_words = set(tokenize(name_norm))
-        desc_words = set(tokenize(desc_norm))
-
         lex_score = 0.0
-        for bg in bigrams:
-            bg_fold = fold_ascii(bg)
+        for bg, bg_fold in bigram_forms:
             if bg in name_norm or bg_fold in name_fold:
                 lex_score += 4.5
             elif bg in desc_norm or bg_fold in desc_fold:
                 lex_score += 2.5
 
-        for kw, variants in keyword_variants:
+        for kw, forms in keyword_forms:
             name_hit = 0.0
             desc_hit = 0.0
             if kw in name_words:
                 name_hit = 4.0
             else:
-                for variant in variants:
-                    v_fold = fold_ascii(variant)
+                for variant, v_fold in forms:
                     if variant in name_norm or v_fold in name_fold:
                         name_hit = 2.5
                         break
             if kw in desc_words:
                 desc_hit = 2.5
             else:
-                for variant in variants:
-                    v_fold = fold_ascii(variant)
+                for variant, v_fold in forms:
                     if variant in desc_norm or v_fold in desc_fold:
                         desc_hit = 1.5
                         break
@@ -307,6 +378,10 @@ def retrieve_memory(query, max_entities=6, max_neighbors=8, context=""):
             entity["score"] = round(total_score, 3)
             entity["sem_sim"] = round(sem_sim, 3)
             scored.append(entity)
+
+    with _TEXT_LOCK:
+        _TEXT.clear()
+        _TEXT.update(fresh)
 
     if not scored:
         return {"entities": [], "relations": []}
@@ -374,8 +449,9 @@ def retrieve_memory(query, max_entities=6, max_neighbors=8, context=""):
     return {"entities": top_entities + neighbors, "relations": relations}
 
 
-def format_memory_context(query, max_entities=6, max_neighbors=8, context=""):
-    data = retrieve_memory(query, max_entities=max_entities, max_neighbors=max_neighbors, context=context)
+def format_memory_context(query, max_entities=6, max_neighbors=8, context="", timing=None):
+    data = retrieve_memory(query, max_entities=max_entities, max_neighbors=max_neighbors, context=context,
+                           timing=timing)
     entities = data["entities"]
     relations = data["relations"]
 

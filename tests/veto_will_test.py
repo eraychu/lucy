@@ -139,7 +139,7 @@ def korunanlar_hic():
     check(set(V.REDDEDILEBILIR) | set(V.KORUNAN_YETENEKLER) == set(YETENEKLER), "her aile ya korunan ya reddedilebilir")
     check(not set(V.REDDEDILEBILIR) & set(V.KORUNAN_YETENEKLER), "kesişim yok")
     check(set(V.KORUNAN_YETENEKLER) == {"sistem", "silme", "unutma", "geri_getirme", "is_yonetimi", "zamanlama",
-                                        "dosya", "bellek", "arka_plan", "diger"}, "korunan liste (K2)")
+                                        "dosya", "bellek", "arka_plan", "oz_kod", "diger"}, "korunan liste (K2)")
     with ortam("korunan") as (mood, _sm, _c):
         mood.set_axes(anger=0.98)
         check(mood.is_furious(), "yoğun öfke")

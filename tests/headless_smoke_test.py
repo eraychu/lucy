@@ -45,11 +45,10 @@ def main():
         assert "diff_ratio" in r_px, f"Piksel izleyici hatası: {r_px}"
         results.append("6. [PASS] get_screen_change_status")
 
-        # 7. Self-awareness canlı prompt enjeksiyon testi
-        from core.self_awareness import format_self_awareness_context
-        sa_ctx = format_self_awareness_context("Kendinde neler değişti?", j.available_tools)
-        assert "SÜRÜM VE YETENEK ENVANTERİ" in sa_ctx, "Self-awareness bağlamı oluşmadı"
-        results.append("7. [PASS] format_self_awareness_context")
+        # 7. Self-awareness: on-demand read-only tool (CL2; no per-turn prompt block any more)
+        r_sa = j._execute_tool("inspect_own_code_changes", {})
+        assert "[KENDİ KODUM]" in r_sa, f"Öz-farkındalık aracı hatası: {r_sa}"
+        results.append("7. [PASS] inspect_own_code_changes")
 
     finally:
         j.close()

@@ -1064,7 +1064,8 @@ def run_voice_mode(jarvis):
             set_floor("bos")
             # Barge'da kesilen cevap varsa bildirimlerden önce kaldığı yerden sürdür.
             _resume_if_halted()
-            _drain_bg_events(jarvis, speaker=speaker, listener=listener)
+            # C7: LLM speech rendering runs on the bg worker; this loop only speaks ready text (floor re-checked).
+            _drain_bg_events(jarvis, speaker=speaker, listener=listener, async_render=True)
             if speaker.is_speaking():
                 last_activity = time.monotonic()
             if not active_chat:
@@ -1154,9 +1155,16 @@ def run_voice_mode(jarvis):
                     # Lucy'nin yarım kalmış cevabı var: söz yalnız geri bildirimse ya da başkasınaysa cevap kaldığı
                     # yerden sürsün diye yeni tur başlamadan anlamın kararı beklenir.
                     from core.understanding.turn import decide_turn as _decide_turn
+                    from core.turn import prefetch as _prefetch
+                    # Memory recall overlaps this wait; `ask` takes it for the same text (never slower than inline).
+                    try:
+                        jarvis.prefetch_memory(text)
+                    except Exception:  # noqa: BLE001 - no prefetch only means the turn recalls memory inline
+                        _swallowed()
                     anlam_box["ev"].wait(4.0)
                     _pre = _decide_turn(anlam_box["anlam"]) if anlam_box["ev"].is_set() else "cevap"
                     if _pre in ("yok_say", "geri_bildirim"):
+                        _prefetch.discard("memory")
                         _resume_if_halted()
                         continue
 

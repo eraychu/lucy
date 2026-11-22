@@ -121,6 +121,11 @@ CATALOG: dict[str, Yetenek] = dict([
        {"forget_all_memory"},
        "`forget_all_memory` geri alınamaz ve her zaman Eray'ın onayıyla çalışır; onay sorusunu sistem sorar. Sonuçtaki "
        "silinen kayıt sayısını dürüstçe söyle."),
+    # Health slice C2 (2026-11-22): Lucy's own code / version / what changed in her. The tool joins via its
+    # `aileler` declaration (core/arac/sistem.py), so the catalog set itself stays empty.
+    _y("oz_kod", "Lucy'nin kendi kodunda/sürümünde/yeteneklerinde neyin değiştiğine, kendinde yeni ne olduğuna bakmak",
+       "tool", set(),
+       "Kendi kodundaki değişiklikleri `inspect_own_code_changes` ile oku; rapordakini anlat, tahmin etme."),
     _y("sistem", "PowerShell/komut, program kurmak/güncellemek, kod çalıştırmak, sistem ayarı", "tool", None),
     _y("diger", "yukarıdakilerin hiçbiri ya da emin değilsin", "tool", None),
 ])

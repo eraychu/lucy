@@ -72,6 +72,8 @@ def catalog():
     check(set(C.CATALOG) == set(YETENEKLER), "katalog ile şema aynı aileleri tanır")
     import re
     known = set(re.findall(r'"name":\s*"([a-z_]+)"', (ROOT / "core" / "brain_tools.py").read_text(encoding="utf-8")))
+    from core.arac import kayit
+    known |= set(kayit.adlar())   # tools declared in the registry (core/arac) are real too
     for ad, y in C.CATALOG.items():
         check(y.tanim and y.serit in ("tool", "chat", "manage"), f"{ad}: tanım ve şerit")
         if y.araclar:

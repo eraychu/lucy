@@ -72,6 +72,13 @@ class LocomotionMixin:
         tick_sit = getattr(self, "_tick_sitting", None)
         if callable(tick_sit) and tick_sit(now):
             return
+        # Idle tick: nothing below would run (each block is gated on one of these), so return before
+        # any geometry/JS work. The timer itself never stops: it is the only drain of the cross-thread
+        # _cmd_q above, and a QTimer cannot be restarted from a non-Qt thread.
+        if (not self._walk_target and not self._dropping and not self._dragging
+                and self._walk_dir not in ("left", "right", "forward", "back")
+                and abs(self._depth_target - self._depth) <= 1e-4):
+            return
 
         # --- Derinlik geçişi: yaklaşma/uzaklaşma (pencere büyür/küçülür) ---
         if abs(self._depth_target - self._depth) > 1e-4 and not self._dragging:

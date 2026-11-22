@@ -1,5 +1,8 @@
 from collections import OrderedDict
 import hashlib
+import threading
+import time
+
 import httpx
 import numpy as np
 
@@ -11,6 +14,50 @@ EMBED_DIM = 768
 _HTTP = httpx.Client(timeout=3.5)
 _QUERY_CACHE: "OrderedDict[str, np.ndarray]" = OrderedDict()
 _MAX_CACHE = 64
+_CACHE_LOCK = threading.Lock()   # the cache is shared by the turn thread, prefetch and the embed pool
+
+# Failure backoff (engineering): after a timeout/network error/429/5xx/auth error the next query embeds are skipped
+# for a short, doubling window, so a dead or slow endpoint does not cost every voice turn the full HTTP timeout.
+# Any success resets it; retrieval stays lexical while it is active. A 4xx for one query does not back off.
+BACKOFF_BASE_SEC = 15.0
+BACKOFF_MAX_SEC = 300.0
+_BACKOFF = {"fails": 0, "until": 0.0, "last": ""}
+_BACKOFF_LOCK = threading.Lock()
+
+# Bumped after this process writes entity vectors; memory.retrieval keys its matrix cache on it.
+_VECTOR_GEN = [0]
+
+
+def vector_generation() -> int:
+    return _VECTOR_GEN[0]
+
+
+def embed_status() -> dict:
+    with _BACKOFF_LOCK:
+        return {"fails": _BACKOFF["fails"], "last": _BACKOFF["last"],
+                "backoff_sec": round(max(0.0, _BACKOFF["until"] - time.monotonic()), 1)}
+
+
+def reset_backoff() -> None:
+    with _BACKOFF_LOCK:
+        _BACKOFF.update(fails=0, until=0.0, last="")
+
+
+def _note_failure(reason: str) -> None:
+    with _BACKOFF_LOCK:
+        _BACKOFF["fails"] += 1
+        _BACKOFF["last"] = reason
+        _BACKOFF["until"] = time.monotonic() + min(BACKOFF_MAX_SEC, BACKOFF_BASE_SEC * 2 ** (_BACKOFF["fails"] - 1))
+
+
+def _note_success() -> None:
+    with _BACKOFF_LOCK:
+        _BACKOFF.update(fails=0, until=0.0, last="")
+
+
+def _backing_off() -> bool:
+    with _BACKOFF_LOCK:
+        return time.monotonic() < _BACKOFF["until"]
 
 
 def entity_text(name: str, entity_type: str, description: str) -> str:
@@ -35,9 +82,12 @@ def embed_query(query: str) -> np.ndarray | None:
     q = (query or "").strip()
     if not q or not GEMINI_API_KEY:
         return None
-    if q in _QUERY_CACHE:
-        _QUERY_CACHE.move_to_end(q)
-        return _QUERY_CACHE[q]
+    with _CACHE_LOCK:
+        if q in _QUERY_CACHE:
+            _QUERY_CACHE.move_to_end(q)
+            return _QUERY_CACHE[q]
+    if _backing_off():
+        return None
 
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{EMBED_MODEL}:embedContent"
     payload = {
@@ -48,16 +98,25 @@ def embed_query(query: str) -> np.ndarray | None:
     }
     try:
         resp = _HTTP.post(url, headers={"x-goog-api-key": GEMINI_API_KEY}, json=payload)
-        if resp.status_code != 200:
-            return None
+    except (httpx.HTTPError, OSError) as exc:   # timeout / connection refused / DNS
+        _note_failure(type(exc).__name__)
+        return None
+    code = resp.status_code
+    if code != 200:
+        if code in (401, 403, 429) or code >= 500:   # every following call would fail too
+            _note_failure(f"HTTP {code}")
+        return None
+    _note_success()
+    try:
         vec = _normalize_vec((resp.json().get("embedding") or {}).get("values"))
-        if vec is not None:
+    except (ValueError, TypeError, AttributeError):   # malformed body
+        return None
+    if vec is not None:
+        with _CACHE_LOCK:
             _QUERY_CACHE[q] = vec
             if len(_QUERY_CACHE) > _MAX_CACHE:
                 _QUERY_CACHE.popitem(last=False)
-        return vec
-    except Exception:
-        return None
+    return vec
 
 
 def embed_documents_batch(texts: list[str]) -> list[np.ndarray | None]:
@@ -138,4 +197,6 @@ def sync_missing_embeddings(limit: int = 200) -> int:
                     updated_at = CURRENT_TIMESTAMP
             """, (eid, EMBED_MODEL, int(vec.shape[0]), th, vec.tobytes()))
             saved += 1
+    if saved:
+        _VECTOR_GEN[0] += 1
     return saved

@@ -138,6 +138,9 @@ class DesktopPetWindow(GeometryMixin, BridgeMixin, TouchMixin, LocomotionMixin, 
         self.setCentralWidget(self.view)
         self._load_tries = 0
         self.view.loadFinished.connect(self._on_load_finished)
+        # A (re)loaded page starts with an empty cursor state; _push_cursor sends only on change,
+        # so forget the last sent sample and the next tick re-sends it.
+        self.view.loadFinished.connect(lambda _ok: setattr(self, "_cursor_sent", None))
         self.view.load(QUrl(f"http://127.0.0.1:{PORT}/"))
         self._panel_w = 900
         self._panel_h = 650
@@ -255,6 +258,11 @@ if __name__ == "__main__":
     threading.Thread(target=start_jarvis, daemon=True).start()
 
     qt_app = QApplication(sys.argv)
+    try:   # dev monitor list: geometry cached on this (Qt) thread, read by the server thread
+        from server import install_monitor_cache
+        install_monitor_cache(qt_app)
+    except (ImportError, RuntimeError, AttributeError) as exc:
+        get_logger("run_jarvis3d").warning(f"monitor cache not installed: {exc!r}")
     from core import lifecycle as _lifecycle
     from PySide6.QtCore import QMetaObject
     # Tek kapanış yolu: pencere kapanınca / vedalaşınca / Ctrl+C → kayıtlı durdurucular (≤3 sn).

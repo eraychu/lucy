@@ -1,38 +1,68 @@
+"""Lucy's knowledge of her own code and runtime (self-awareness).
+
+CL2 (2026-11-22, critic C2): Lucy reads her own recent code changes ON DEMAND through the read-only tool
+`inspect_own_code_changes` (`core/arac/sistem.py`), called when she decides she needs it. There is no keyword gate on
+Eray's words (ADR-043) and no canned instruction text (no-artificiality); `format_self_awareness_context` stays only
+for the `brain_context` call site and returns "".
+
+Scan: only the project's code files (`git ls-files`, tracked + untracked-not-ignored; fallback `os.walk` with pruning),
+an mtime+size gate before hashing, a capped report. The changelog is rotated (engineering size bounds).
+"""
 import ast
-from core.jarvis_log import swallowed as _swallowed
 import hashlib
 import json
+import os
 import sqlite3
+import subprocess
+import threading
+from datetime import datetime
 from pathlib import Path
 
 from config.settings import DEEPSEEK_MODEL, OPENROUTER_VISION_MODEL
+from core.jarvis_log import swallowed as _swallowed
 from memory.knowledge import connect
 
-
 BASE_DIR = Path(__file__).resolve().parent.parent
-MANIFEST_PATH = BASE_DIR / "config" / "manifest.json"
-CODE_STATE_PATH = BASE_DIR / "config" / ".code_state.json"
 
 TRACKED_EXTENSIONS = {".py", ".html", ".js"}
-IGNORED_DIRS = {".venv", ".git", "__pycache__", "backups", "logs", "generated"}
+# Never Lucy's own code: environments, caches, models, runtime data, agent worktrees/ledgers (any dot-dir).
+IGNORED_DIRS = {".venv", "venv", ".git", "__pycache__", "backups", "logs", "generated", "node_modules", "model",
+                "data", "cache", "dist", "build"}
 IGNORED_FILES = {".env", "jarvis.db", ".code_state.json"}
 
-SELF_QUERY_HINTS = (
-    "değiş", "degis", "hisset", "hissed", "güncelle", "guncelle",
-    "sürüm", "surum", "versiyon", "yetenek", "özellik", "ozellik",
-    "yapabiliyor", "yapabilir", "neler var", "eklendi", "eklen",
-    "test", "envanter", "changelog", "araç", "arac", "kendin",
-    "3d", "galaksi", "ses", "görüntü", "goruntu", "hafıza", "hafiza",
-    "durum", "kod", "dosya",
-)
+# Engineering bounds (sizes, not behaviour).
+MAX_REPORTED_FILES = 40          # files listed in one report / one changelog entry
+MAX_SYMBOLS_SHOWN = 6
+CHANGELOG_MAX_BYTES = 256 * 1024  # rotate above this size ...
+CHANGELOG_KEEP_LINES = 100       # ... keeping the newest lines
+GIT_TIMEOUT_SEC = 10
 
-_SESSION_CHANGES = None
+# Paths: None = resolved per call (env override; Lucy's process -> config/; anything else -> per-process temp dir),
+# so tests and scripts never write Lucy's real state. Tests may set them directly.
+CODE_STATE_PATH: Path | None = None
+CHANGELOG_HISTORY_PATH: Path | None = None
+MANIFEST_PATH = BASE_DIR / "config" / "manifest.json"
+
+_LOCK = threading.RLock()
 
 
-def _norm(text):
-    if not text:
-        return ""
-    return text.replace("İ", "i").replace("I", "ı").casefold()
+def _store_path(env: str, name: str) -> Path:
+    from core import data_paths
+
+    val = os.getenv(env)
+    if val:
+        return Path(val)
+    if data_paths.real_data():
+        return BASE_DIR / "config" / name
+    return data_paths.data_file(env, name)
+
+
+def _state_path() -> Path:
+    return CODE_STATE_PATH or _store_path("JARVIS_CODE_STATE_FILE", ".code_state.json")
+
+
+def _changelog_path() -> Path:
+    return CHANGELOG_HISTORY_PATH or _store_path("JARVIS_CHANGELOG_FILE", "changelog_history.jsonl")
 
 
 def load_manifest():
@@ -40,7 +70,7 @@ def load_manifest():
         return {}
     try:
         return json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
-    except Exception:
+    except (OSError, ValueError):
         return {}
 
 
@@ -54,113 +84,160 @@ def get_memory_stats():
         return 0, 0
 
 
-def _extract_symbols(file_path: Path):
+# ---------------------------------------------------------------- code scan
+def _ignored(rel: str) -> bool:
+    parts = rel.split("/")
+    if parts[-1] in IGNORED_FILES:
+        return True
+    return any(p.startswith(".") or p in IGNORED_DIRS for p in parts[:-1])
+
+
+def _wanted(rel: str) -> bool:
+    return Path(rel).suffix.lower() in TRACKED_EXTENSIONS and not _ignored(rel)
+
+
+def _git_files(base: Path) -> list[str] | None:
+    """Code files git knows (tracked + untracked-not-ignored). None = git unavailable / not a repo."""
+    try:
+        r = subprocess.run(
+            ["git", "-C", str(base), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+            capture_output=True, timeout=GIT_TIMEOUT_SEC,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if r.returncode != 0:
+        return None
+    names = r.stdout.decode("utf-8", errors="replace").split("\0")
+    return sorted({n for n in names if n and _wanted(n) and (base / n).is_file()})
+
+
+def _walk_files(base: Path) -> list[str]:
+    """Fallback: os.walk pruned at directory level (never descends into ignored trees)."""
+    out = []
+    for root, dirs, files in os.walk(base):
+        dirs[:] = [d for d in dirs if not d.startswith(".") and d not in IGNORED_DIRS]
+        for f in files:
+            rel = (Path(root) / f).relative_to(base).as_posix()
+            if _wanted(rel):
+                out.append(rel)
+    return sorted(out)
+
+
+def _code_files(base: Path) -> list[str]:
+    files = _git_files(base)
+    return files if files is not None else _walk_files(base)
+
+
+def _extract_symbols(file_path: Path, content: bytes | None = None):
     if file_path.suffix.lower() != ".py":
         return []
     try:
-        content = file_path.read_text(encoding="utf-8", errors="ignore")
-        tree = ast.parse(content)
-        symbols = []
-        for node in ast.walk(tree):
-            if isinstance(node, ast.FunctionDef) and not node.name.startswith("_"):
-                symbols.append(node.name)
-            elif isinstance(node, ast.ClassDef):
-                symbols.append(node.name)
-        return sorted(set(symbols))
-    except Exception:
+        text = (content if content is not None else file_path.read_bytes()).decode("utf-8", errors="ignore")
+        tree = ast.parse(text)
+    except (OSError, SyntaxError, ValueError):
         return []
+    symbols = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef) and not node.name.startswith("_"):
+            symbols.add(node.name)
+        elif isinstance(node, ast.ClassDef):
+            symbols.add(node.name)
+    return sorted(symbols)
 
 
 def _summarize_diff(file_path: Path, old_symbols, new_symbols):
     added_syms = sorted(set(new_symbols) - set(old_symbols))
     removed_syms = sorted(set(old_symbols) - set(new_symbols))
-
     parts = []
     if added_syms:
-        parts.append(f"yeni eklenenler: {', '.join(added_syms[:6])}")
+        parts.append(f"yeni eklenenler: {', '.join(added_syms[:MAX_SYMBOLS_SHOWN])}")
     if removed_syms:
         parts.append(f"kaldırılanlar: {', '.join(removed_syms[:4])}")
-
     if parts:
         return " | ".join(parts)
-
     if file_path.suffix.lower() == ".html":
         return "arayüz/görsel kod güncellendi"
     return "mevcut fonksiyonlar/prompt mantığı güncellendi"
 
 
-def inspect_codebase():
-    """
-    Proje dosyalarını tarar; önceki hash ve sembol durumuyla kıyaslayıp
-    yeni eklenen/değişen dosyaları ve tam olarak hangi fonksiyonların eklendiğini bulur.
-    """
-    global _SESSION_CHANGES
-    if _SESSION_CHANGES is not None:
-        return _SESSION_CHANGES
-
-    current_hashes = {}
-    current_symbols = {}
-
-    for path in BASE_DIR.rglob("*"):
-        if path.is_file() and path.suffix.lower() in TRACKED_EXTENSIONS:
-            parts = set(path.parts)
-            if parts & IGNORED_DIRS or path.name in IGNORED_FILES:
-                continue
-            rel = path.relative_to(BASE_DIR).as_posix()
-            try:
-                current_hashes[rel] = hashlib.sha256(path.read_bytes()).hexdigest()
-                current_symbols[rel] = _extract_symbols(path)
-            except Exception:
-                _swallowed()
-
-    old_hashes = {}
-    old_symbols = {}
-    if CODE_STATE_PATH.is_file():
-        try:
-            saved = json.loads(CODE_STATE_PATH.read_text(encoding="utf-8"))
-            if "hashes" in saved:
-                old_hashes = saved.get("hashes", {})
-                old_symbols = saved.get("symbols", {})
-            else:
-                # Eski format uyumluluğu
-                old_hashes = saved
-        except Exception:
-            _swallowed()
-
-    added = []
-    modified = []
-
-    for rel, h in sorted(current_hashes.items()):
-        fpath = BASE_DIR / rel
-        if rel not in old_hashes:
-            syms = current_symbols.get(rel, [])
-            detail = f"yeni dosya ({', '.join(syms[:5])})" if syms else "yeni dosya"
-            added.append((rel, detail))
-        elif old_hashes[rel] != h:
-            detail = _summarize_diff(
-                fpath,
-                old_symbols.get(rel, []),
-                current_symbols.get(rel, []),
-            )
-            modified.append((rel, detail))
-
+def _load_state() -> dict:
+    p = _state_path()
+    if not p.is_file():
+        return {}
     try:
-        CODE_STATE_PATH.write_text(
-            json.dumps(
-                {"hashes": current_hashes, "symbols": current_symbols},
-                indent=2,
-                ensure_ascii=False,
-            ),
-            encoding="utf-8",
-        )
-    except Exception:
-        _swallowed()
-
-    _record_changelog_history(added, modified)
-    _SESSION_CHANGES = (added, modified)
-    return _SESSION_CHANGES
+        saved = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(saved, dict):
+        return {}
+    if "hashes" not in saved:   # oldest format: {rel: hash}
+        return {"hashes": saved}
+    return saved
 
 
+def _scan(base: Path, old: dict) -> tuple[dict, dict, dict]:
+    """(hashes, symbols, stat) for the current code files. Unchanged mtime+size reuses the stored hash/symbols."""
+    old_hashes = old.get("hashes") or {}
+    old_symbols = old.get("symbols") or {}
+    old_stat = old.get("stat") or {}
+    hashes, symbols, stat = {}, {}, {}
+    for rel in _code_files(base):
+        path = base / rel
+        try:
+            st = path.stat()
+        except OSError:
+            continue
+        sig = [st.st_mtime_ns, st.st_size]
+        if old_stat.get(rel) == sig and rel in old_hashes:
+            hashes[rel], symbols[rel], stat[rel] = old_hashes[rel], old_symbols.get(rel, []), sig
+            continue
+        try:
+            content = path.read_bytes()
+        except OSError:
+            continue
+        hashes[rel] = hashlib.sha256(content).hexdigest()
+        symbols[rel] = _extract_symbols(path, content)
+        stat[rel] = sig
+    return hashes, symbols, stat
+
+
+def inspect_codebase(base: Path | None = None) -> dict:
+    """Compare the code files with the previous inspection and save the new baseline.
+
+    Returns {"added": [(rel, detail)], "modified": [(rel, detail)], "removed": [rel], "first": bool,
+    "since": previous inspection time or "", "total": file count}. Lists are complete; callers cap what they show.
+    """
+    base = base or BASE_DIR
+    with _LOCK:
+        old = _load_state()
+        hashes, symbols, stat = _scan(base, old)
+        old_hashes = old.get("hashes") or {}
+        old_symbols = old.get("symbols") or {}
+        first = not old_hashes
+        added, modified = [], []
+        if not first:
+            for rel, h in sorted(hashes.items()):
+                if rel not in old_hashes:
+                    syms = symbols.get(rel, [])
+                    added.append((rel, f"yeni dosya ({', '.join(syms[:5])})" if syms else "yeni dosya"))
+                elif old_hashes[rel] != h:
+                    modified.append((rel, _summarize_diff(base / rel, old_symbols.get(rel, []),
+                                                          symbols.get(rel, []))))
+        # Entries that vanished only because the scope narrowed (old rglob saw .claude/, .venv ...) are not removals.
+        removed = sorted(r for r in old_hashes if r not in hashes and _wanted(r)) if not first else []
+        now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        try:
+            from core.data_paths import atomic_write_json
+
+            atomic_write_json(_state_path(), {"ts": now, "hashes": hashes, "symbols": symbols, "stat": stat})
+        except OSError:
+            _swallowed()
+        _record_changelog_history(added, modified, removed)
+        return {"added": added, "modified": modified, "removed": removed, "first": first,
+                "since": str(old.get("ts") or ""), "total": len(hashes)}
+
+
+# ---------------------------------------------------------------- runtime summary
 def _first_model(purpose: str, fallback: str) -> str:
     """Etkin beynin (llm.brain) `purpose` için gerçekte ilk deneyeceği model (ağ geçidi `build_chain`: tek otorite).
 
@@ -203,101 +280,126 @@ def get_runtime_summary(available_tools=None):
 
 
 def format_self_awareness_context(query, available_tools=None):
-    norm_q = _norm(query)
-    if not any(hint in norm_q for hint in SELF_QUERY_HINTS):
-        return ""
+    """Kept for the `brain_context` call site (locked group C, untouched). No per-turn block any more: Lucy reads her
+    own code changes on demand (`inspect_own_code_changes`). Returns ""."""
+    del query, available_tools
+    return ""
 
+
+# ---------------------------------------------------------------- on-demand tool
+def _capped(items: list, fmt) -> list[str]:
+    out = [fmt(x) for x in items[:MAX_REPORTED_FILES]]
+    if len(items) > MAX_REPORTED_FILES:
+        out.append(f"- (+{len(items) - MAX_REPORTED_FILES} dosya daha)")
+    return out
+
+
+def describe_own_code_changes(base: Path | None = None, history: int = 5) -> str:
+    """Executor of `inspect_own_code_changes`: factual report, no instructions to the model."""
+    r = inspect_codebase(base)
     manifest = load_manifest()
-    entities, relations = get_memory_stats()
-    tool_names = [
-        t.get("name") for t in (available_tools or [])
-        if t.get("name") and t.get("name") != "indicator"
-    ]
-
-    added_files, modified_files = inspect_codebase()
-    lines = []
-
-    if added_files or modified_files:
-        lines.extend([
-            "[CANLI KOD DEĞİŞİKLİĞİ TESPİT EDİLDİ — ÖNCELİKLİ]",
-            "DİKKAT: manifest.json henüz güncellenmemiş olsa bile AZ ÖNCE kendi dosyalarında GERÇEK kod değişiklikleri tespit ettin!",
-            "KESİNLİKLE 'bir fark göremiyorum / değişiklik yok' DEME.",
-            "Eray'a aşağıdaki dosyalarda ve fonksiyonlarda değişiklik gördüğünü doğal ve meraklı bir dille anlat, 'henüz test etmedik, deneyelim mi?' diye sor:",
-        ])
-        for f, detail in added_files:
-            lines.append(f"- YENİ DOSYA {f}: {detail}")
-        for f, detail in modified_files:
-            lines.append(f"- DEĞİŞEN DOSYA {f}: {detail}")
-        lines.append("")
+    lines = ["[KENDİ KODUM]",
+             f"Kayıtlı sürüm (manifest.json): v{manifest.get('version', '?')} (tarih: {manifest.get('updated_at', '?')})",
+             f"Kod dosyası: {r['total']}"]
+    if r["first"]:
+        lines.append("Önceki bir bakış kaydı yok; şu anki kod temel olarak kaydedildi (karşılaştıracak bir şey yok).")
+    elif r["added"] or r["modified"] or r["removed"]:
+        lines.append(f"Son bakıştan ({r['since'] or '?'}) bu yana değişenler:")
+        lines += _capped(r["added"], lambda x: f"- yeni {x[0]}: {x[1]}")
+        lines += _capped(r["modified"], lambda x: f"- değişti {x[0]}: {x[1]}")
+        lines += _capped(r["removed"], lambda x: f"- kaldırıldı {x}")
     else:
-        lines.extend([
-            "[CANLI KOD GÖZLEMİ]",
-            "Bu açılışta dosya hash'lerinde yeni bir değişiklik görülmedi.",
-            "",
-        ])
-
-    lines.extend([
-        "[SÜRÜM VE YETENEK ENVANTERİ]",
-        f"Kayıtlı Sürüm (manifest.json): v{manifest.get('version', '?')} (Tarih: {manifest.get('updated_at', '?')})",
-        f"Aktif Model: {_chat_model_label()}",
-        f"Canlı Hafıza: {entities} varlık, {relations} bağlantı",
-        f"Canlı Bağlı MCP Araçları ({len(tool_names)}): {', '.join(tool_names) if tool_names else 'Yok (yalnızca sohbet modu)'}",
-    ])
-
-    caps = manifest.get("capabilities", {})
-    if caps.get("tested"):
-        lines.append("")
-        lines.append("Doğrulanmış ve Test Edilmiş Yetenekler:")
-        for item in caps["tested"]:
-            lines.append(f"- {item}")
-
-    if caps.get("partial_or_untested"):
-        lines.append("")
-        lines.append("Kısmi / Kapsamlı Test Edilmemiş:")
-        for item in caps["partial_or_untested"]:
-            lines.append(f"- {item}")
-
-    if caps.get("not_implemented"):
-        lines.append("")
-        lines.append("Henüz Eklenmemiş (Yapılamayan) Özellikler:")
-        for item in caps["not_implemented"]:
-            lines.append(f"- {item}")
-
+        lines.append(f"Son bakıştan ({r['since'] or '?'}) bu yana kodda değişiklik yok.")
+    recent = get_recent_changelog(limit=history)
+    if recent:
+        lines.append("Daha önce kaydedilen değişiklikler (en yenisi sonda):")
+        lines += [f"- {x}" for x in recent]
+    caps = manifest.get("capabilities") or {}
+    for key, title in (("tested", "Doğrulanmış yetenekler"), ("partial_or_untested", "Kısmi / az test edilmiş"),
+                       ("not_implemented", "Henüz olmayanlar")):
+        if caps.get(key):
+            lines.append(f"{title}: " + "; ".join(str(x) for x in caps[key]))
     return "\n".join(lines)
 
-CHANGELOG_HISTORY_PATH = BASE_DIR / "config" / "changelog_history.jsonl"
 
-
-def _record_changelog_history(added, modified):
-    if not added and not modified:
-        return
+# ---------------------------------------------------------------- changelog
+def _rotate_changelog(path: Path) -> None:
+    """Keep the changelog bounded: above CHANGELOG_MAX_BYTES only the newest CHANGELOG_KEEP_LINES lines stay."""
     try:
-        from datetime import datetime
-        entry = {
-            "ts": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            "added": [f"{f}: {d}" for f, d in added],
-            "modified": [f"{f}: {d}" for f, d in modified],
-        }
-        with CHANGELOG_HISTORY_PATH.open("a", encoding="utf-8") as fp:
-            fp.write(json.dumps(entry, ensure_ascii=False) + "\n")
-    except Exception:
+        if not path.is_file() or path.stat().st_size <= CHANGELOG_MAX_BYTES:
+            return
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return
+    keep = [ln for ln in lines if ln.strip()][-CHANGELOG_KEEP_LINES:]
+    # A single huge line (old uncapped entries) would keep the file above the bound: shrink kept entries.
+    out = []
+    for ln in keep:
+        try:
+            obj = json.loads(ln)
+        except ValueError:
+            continue
+        out.append(json.dumps(_cap_entry(obj), ensure_ascii=False))
+    try:
+        from core.data_paths import atomic_write_text
+
+        atomic_write_text(path, "".join(x + "\n" for x in out))
+    except OSError:
         _swallowed()
 
 
+def _cap_entry(obj: dict) -> dict:
+    out = dict(obj)
+    for k in ("added", "modified", "removed"):
+        items = list(obj.get(k) or [])
+        if len(items) > MAX_REPORTED_FILES:
+            out[k] = items[:MAX_REPORTED_FILES]
+            out[f"{k}_more"] = int(obj.get(f"{k}_more") or 0) + len(items) - MAX_REPORTED_FILES
+    return out
+
+
+def _record_changelog_history(added, modified, removed=()):
+    if not added and not modified and not removed:
+        return
+    path = _changelog_path()
+    entry = _cap_entry({
+        "ts": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "added": [f"{f}: {d}" for f, d in added],
+        "modified": [f"{f}: {d}" for f, d in modified],
+        "removed": list(removed),
+    })
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as fp:
+            fp.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    except OSError:
+        _swallowed()
+    _rotate_changelog(path)
+
+
 def get_recent_changelog(limit: int = 5) -> list[str]:
-    if not CHANGELOG_HISTORY_PATH.is_file():
+    path = _changelog_path()
+    _rotate_changelog(path)
+    if not path.is_file():
         return []
     try:
-        lines = CHANGELOG_HISTORY_PATH.read_text(encoding="utf-8").splitlines()[-limit:]
-        out = []
-        for ln in lines:
-            obj = json.loads(ln)
-            items = obj.get("added", []) + obj.get("modified", [])
-            if items:
-                out.append(f"[{obj.get('ts', '?')}] " + " | ".join(items[:4]))
-        return out
-    except Exception:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()[-limit:]
+    except OSError:
         return []
+    out = []
+    for ln in lines:
+        try:
+            obj = json.loads(ln)
+        except ValueError:
+            continue
+        items = list(obj.get("added") or []) + list(obj.get("modified") or [])
+        items += [f"{x}: kaldırıldı" for x in obj.get("removed") or []]
+        more = sum(int(obj.get(f"{k}_more") or 0) for k in ("added", "modified", "removed"))
+        if items:
+            rest = max(0, len(items) - 4) + more
+            tail = f" (+{rest} daha)" if rest else ""
+            out.append(f"[{obj.get('ts', '?')}] " + " | ".join(items[:4]) + tail)
+    return out
 
 
 def run_self_diagnosis() -> str:
@@ -314,7 +416,7 @@ def run_self_diagnosis() -> str:
         try:
             __import__(mod_name)
             checks.append(f"[OK] {label} ({mod_name})")
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 — diagnosis reports any import failure
             checks.append(f"[HATA] {label} ({mod_name}): {e}")
 
     entities, relations = get_memory_stats()
@@ -323,7 +425,7 @@ def run_self_diagnosis() -> str:
     try:
         from soul.safety_shield import is_killed
         checks.append(f"[OK] Kill-Switch Durumu: {'TETİKLENDİ' if is_killed() else 'Hazır (Ctrl+Alt+Space)'}")
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 — diagnosis reports any failure
         checks.append(f"[HATA] Kill-Switch: {e}")
 
     recent_logs = get_recent_changelog(limit=3)

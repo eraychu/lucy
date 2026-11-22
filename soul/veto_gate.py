@@ -67,7 +67,7 @@ def classify(text: str) -> str:
 # Eray'ın gönül alması doğal olarak frenler. Öfke bandı modelin duygu bloğunda gördüğü his bandıdır (yeni sayı yok).
 REDDEDILEBILIR = frozenset({"video", "sekme", "uygulama", "medya", "ekran", "anlatim", "web", "tarayici"})
 KORUNAN_YETENEKLER = frozenset({"sistem", "silme", "unutma", "geri_getirme", "is_yonetimi", "zamanlama", "dosya",
-                                "bellek", "arka_plan", "diger"})
+                                "bellek", "arka_plan", "oz_kod", "diger"})
 # Reddedilebilir ailedeki DURDURMA / KISMA hızlı işleri (şema `HIZLI_EYLEMLER` adları; yapısal): çalanı duraklatmak ya
 # da sesi kısmak bir "dur / sus"tur, öfkede de hiç reddedilmez. Hedef düzeyindeki durdurma/kapatmanın yapısal işareti
 # yoktur; onu teklif satırındaki koşulla model anlar (Eray'ın sözünde kelime listesi yok).

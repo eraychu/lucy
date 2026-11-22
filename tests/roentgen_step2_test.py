@@ -33,13 +33,16 @@ def test_prefetch():
     prefetch.start("memory", "kedimin adı", lambda: "[HAFIZA] Pamuk")
     check(prefetch.take("memory", "başka mesaj", 1.0) is prefetch.MISSING, "farklı mesaj → MISSING")
     prefetch.start("memory", "kedimin adı", lambda: "[HAFIZA] Pamuk")
+    time.sleep(0.05)   # a job not picked up yet is cancelled by take (inline is then as fast) — see the queued case
     check(prefetch.take("memory", "kedimin adı", 1.0) == "[HAFIZA] Pamuk", "aynı mesaj → hazır sonuç")
     check(prefetch.take("memory", "kedimin adı", 0.1) is prefetch.MISSING, "sonuç bir kez alınır")
     prefetch.start("memory", "yavaş", lambda: time.sleep(2) or "geç")
+    time.sleep(0.05)
     t = time.monotonic()
     check(prefetch.take("memory", "yavaş", 0.2, default="") == "", "zaman aşımı → default")
     check(time.monotonic() - t < 1.0, "zaman aşımı beklemeyi sınırlar")
     prefetch.start("memory", "hatalı", lambda: 1 / 0)
+    time.sleep(0.05)
     check(prefetch.take("memory", "hatalı", 1.0, default="") == "", "hata → default")
 
 

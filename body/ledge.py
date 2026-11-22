@@ -9,6 +9,14 @@ from body import pet_windows
 from core.jarvis_log import swallowed as _swallowed
 
 
+def _zero_motion_once(pet) -> None:
+    """Send setMotion(0,0) once per still spell (`_motion_zeroed`); any motion send re-arms it."""
+    if getattr(pet, "_motion_zeroed", False):
+        return
+    pet._js("window.__lucy && window.__lucy.setMotion && window.__lucy.setMotion(0,0)")
+    pet._motion_zeroed = True
+
+
 class LedgeMixin:
     """DesktopPetWindow karışımı: pencere kenarına/üstüne oturma, takip, kalkma, düşme."""
 
@@ -139,6 +147,7 @@ class LedgeMixin:
             from perception import touch_gate
             touch_gate.note_settle()
             self._js("window.__lucy && window.__lucy.setMotion && window.__lucy.setMotion(0,0)")
+            self._motion_zeroed = True   # sit ticks resend nothing until a follow step moves her
             try:
                 from core import self_state
                 self_state.record_ledge(ledge.title, ledge.top, ledge.hwnd)
@@ -179,6 +188,7 @@ class LedgeMixin:
         self._ledge_lost_count = 0
         self._ledge_teleport_count = 0
         self._ledge_settle_until = 0.0
+        self._motion_zeroed = False
         try:
             from core import self_state
             self_state.clear_ledge()
@@ -191,6 +201,10 @@ class LedgeMixin:
             # Düşme/sürükleme: konum korunur, ama eski drop hatırlanmaz —
             # sonraki "stand" komutu pencereyi yanlışlıkla yukarı çekmesin.
             self._ledge_drop = 0
+
+    def _zero_motion_once(self) -> None:
+        """Still while sitting: send setMotion(0,0) once, not on every poll (idle JS bridge traffic)."""
+        _zero_motion_once(self)
 
     def _tick_sitting(self, now: float) -> bool:
         """Otururken pencereyi yumuşakça takip et; gerçekten kaybolursa düş."""
@@ -216,7 +230,7 @@ class LedgeMixin:
         # (daralma/taşma) kontrolü atlamayız.
         if jump <= LEDGE_HYSTERESIS_PX and size_jump <= LEDGE_HYSTERESIS_PX:
             old["last_poll"] = now
-            self._js("window.__lucy && window.__lucy.setMotion && window.__lucy.setMotion(0,0)")
+            _zero_motion_once(self)
             return True
         settling = now < float(getattr(self, "_ledge_settle_until", 0.0) or 0.0)
         if not settling and (jump > LEDGE_MAX_JUMP or top_jump > LEDGE_TOP_JUMP):
@@ -263,13 +277,14 @@ class LedgeMixin:
             vy = -(ny - cy) / dt
             self._js("window.__lucy && window.__lucy.setMotion && "
                      f"window.__lucy.setMotion({vx:.0f},{vy:.0f})")
+            self._motion_zeroed = False
             self._report_screen()
             if now - self._ledge_log_t > 1.0:
                 self._ledge_log_t = now
                 _ledge_log(f"follow hwnd={r.hwnd} top={r.top} pet=({nx},{ny}) "
                            f"v=({vx:.0f},{vy:.0f})")
         else:
-            self._js("window.__lucy && window.__lucy.setMotion && window.__lucy.setMotion(0,0)")
+            _zero_motion_once(self)
 
         self._sitting.update({
             "top": int(r.top), "left": int(r.left),

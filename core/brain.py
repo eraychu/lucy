@@ -141,8 +141,12 @@ HISTORY_MSG_CAP = 2000  # eski geçmiş mesajı başına karakter (son mesaj kes
 CANCEL_LINE = "Tamam, işlemi durdurdum."
 
 
-# Ön-getirilmiş bellek bağlamı için en fazla bekleme (sn); aşılırsa bağlamsız devam.
+# Fuses for a running memory prefetch (s; engineering only). A running job is never restarted at WAIT: a slow but
+# succeeding embed (httpx timeout is per phase, so ~6-7 s without a recorded backoff) or a busy SQLite lock would
+# make a restart redo the same wait behind it. Past WAIT the turn keeps waiting on the SAME job for GRACE more
+# (its own HTTP and SQLite timeouts bound it); only a hung job past WAIT + GRACE falls back inline (memory kept).
 MEMORY_PREFETCH_WAIT = 4.0
+MEMORY_PREFETCH_GRACE = 20.0
 
 
 def _prev_user_text(recent_history, message):
@@ -218,6 +222,10 @@ def _emit_task_done(jarvis, answer, tools=0):
 # dakikalarca okumasın. Normal cevaplar bunun çok altındadır; cevabın uzunluğunu Lucy seçer (Adım 3 Task 4).
 _SES_KACAK_SINIRI = 4000
 _SES_KACAK_TOKEN = 400   # aynı sigorta, sesli özet / durum cevabı üretiminde (mühendislik)
+# Engineering timeout (C7): how long a tool turn waits for the background MCP connect. Measured at boot: node connect
+# finishes within ~1 s (logs/jarvis.log); its own handshake timeouts are 15 s per request, so a hung node never
+# holds a turn longer than this.
+_MCP_WAIT_SEC = 8.0
 _MD_FENCE_RE = re.compile(r"```.*?```", re.S)
 _MD_MARK_RE = re.compile(r"\*\*|__|`|^[ \t]*[-*•][ \t]+|^[ \t]*#{1,6}[ \t]+", re.M)
 
@@ -302,23 +310,56 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         self._voice_lock = threading.Lock()
         self._voice_recent = deque(maxlen=16)
         self.computer = _build_mcp_manager()
+        self._init_tools()
+
+        atexit.register(self.close)
+
+    def _init_tools(self):
+        """C7: Lucy's own tools exist at once, with or without MCP (an MCP failure used to drop see_screen + extra);
+        MCP connects in the background so boot never waits on node. The registry is frozen (prefix cache, spec
+        2026-11-22 §3): the list changes exactly once after boot, when the MCP tools are appended (`_connect_mcp`)."""
         self.available_tools = []
         self.mcp_tool_names = set()
-        # Araç kaydı donar; şemalar donmuş kayıttan (oturum boyunca sabit, önek önbelleği; spec 2026-11-22 §3).
+        self._closed = False
+        self._tools_lock = threading.Lock()
+        self.mcp_ready = threading.Event()
         builtin_defs, see_screen_def, extra_defs = kur_arac_tanimlari()
-        self.tool_definitions = list(builtin_defs)
+        self.tool_definitions = list(builtin_defs) + [see_screen_def] + list(extra_defs)
+        self._mcp_thread = threading.Thread(target=self._connect_mcp, name="mcp-connect", daemon=True)
+        self._mcp_thread.start()
 
+    def _connect_mcp(self):
+        """Background MCP connect. The MCP tools are appended ONCE as a new list (append-only: the builtin prefix
+        is kept, a reader holding the old list keeps a consistent snapshot); `mcp_ready` is set either way."""
         try:
-            self.available_tools = self.computer.connect()
-            self.mcp_tool_names = {t.get("name") for t in self.available_tools if t.get("name")}
-            mcp_defs = self._prepare_tools(self.available_tools)
-            self.tool_definitions = list(builtin_defs) + [see_screen_def] + list(extra_defs) + mcp_defs
+            with self._mcp_lock:
+                tools = list(self.computer.connect() or [])
+            if self._closed:   # Lucy closed while node was starting: do not leave the MCP process behind
+                self.computer.close()
+                return
+            mcp_defs = self._prepare_tools(tools)
+            with self._tools_lock:
+                # Executor lookups first, schemas last: the model can only call a tool once its schema is offered.
+                self.available_tools = tools
+                self.mcp_tool_names = {t.get("name") for t in tools if t.get("name")}
+                self.tool_definitions = list(self.tool_definitions) + mcp_defs
             print(f"Lucy'nin araçları hazır: {len(self.tool_definitions)} araç (MCP + Tarayıcı + Yerel + Web).")
         except Exception as error:
             print(f"MCP bağlantısı kurulamadı: {error}")
             print(f"Lucy tarayıcı + yerel + web araçlarıyla çalışacak ({len(self.tool_definitions)} araç).")
+        finally:
+            self.mcp_ready.set()
 
-        atexit.register(self.close)
+    def _await_mcp(self, timeout=None):
+        """A tool turn right after boot waits (bounded) for the background MCP connect, then goes on with what it has.
+        True when MCP is settled (connected or failed); a bare test object without the event counts as settled."""
+        ev = getattr(self, "mcp_ready", None)
+        if ev is None or ev.is_set():
+            return True
+        if ev.wait(_MCP_WAIT_SEC if timeout is None else timeout):
+            return True
+        print("[MCP] bağlantı hâlâ kuruluyor; bu tur bilgisayar araçları olmadan sürüyor.")
+        return False
 
     def _learning_loop(self):
         while True:
@@ -600,7 +641,8 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
 
         def job():
             recent = _sanitize_history(get_history(limit=4, min_id=self._session_min_id))
-            return format_memory_context(message, context=_prev_user_text(recent, message))
+            timing = {}
+            return format_memory_context(message, context=_prev_user_text(recent, message), timing=timing), timing
 
         prefetch.start("memory", message, job)
 
@@ -661,13 +703,17 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
 
         _prev_user = _prev_user_text(recent_history, message)
 
+        _mem_timing = {}   # memory_db / memory_embed sub-stages of turn_plan (metrics, below)
+
         def _memory_ctx(msg):
             from core.turn import prefetch
-            got = prefetch.take("memory", msg, timeout=MEMORY_PREFETCH_WAIT, default="")
-            if got is not prefetch.MISSING:
-                return got  # sesli modda router'la paralel hazırlandı
+            got = prefetch.take("memory", msg, timeout=MEMORY_PREFETCH_WAIT, grace=MEMORY_PREFETCH_GRACE)
+            if got is not prefetch.MISSING:   # barge-in prefetch; queued/hung job → inline, memory kept
+                text, timing = got if isinstance(got, tuple) else (got, {})
+                _mem_timing.update(timing, memory_prefetched=1.0)
+                return text
             try:
-                return format_memory_context(msg, context=_prev_user)
+                return format_memory_context(msg, context=_prev_user, timing=_mem_timing)
             except Exception as error:
                 print(f"LUCY GERİ ÇAĞIRMA UYARISI > {error}")
                 return ""
@@ -699,6 +745,11 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         try:
             from core import metrics
             metrics.add_stage("turn_plan", plan.secs)
+            for _k in ("memory_db", "memory_embed"):
+                if _k in _mem_timing:   # cost of the memory work (off the critical path when prefetched)
+                    metrics.add_stage(_k, _mem_timing[_k])
+            if "memory_prefetched" in _mem_timing:
+                metrics.add_stage("memory_prefetched", 0.0)   # marker: memory came from the barge-in prefetch
         except Exception:
             _swallowed()
 
@@ -794,6 +845,8 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         if manage_only:
             tool_defs = [d for d in self.tool_definitions if (d.get("function") or {}).get("name") in MANAGE_TOOL_NAMES]
         else:
+            if needs_tools:
+                self._await_mcp()   # C7: first tool turn after boot gets the computer tools (bounded wait)
             tool_defs = self.tool_definitions
 
         # --- Araç politikası: basit işlerde yalnız ilgili araçları gönder (gereksiz uzamayı kes) ---
@@ -1110,6 +1163,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         return CANCEL_LINE if heard else answer
 
     def close(self):
+        self._closed = True   # a background MCP connect still in flight closes its own process (_connect_mcp)
         if getattr(self, 'scheduler', None) is not None:
             self.scheduler.close()
         if getattr(self, "_learn_queue", None) is not None:

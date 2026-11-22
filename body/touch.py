@@ -174,7 +174,13 @@ class TouchMixin:
             nx = max(-8.0, min(8.0, gx * 2 - 1))
             ny = max(-8.0, min(8.0, -(gy * 2 - 1)))
             pressed = bool(ctypes.windll.user32.GetAsyncKeyState(0x01) & 0x8000)
+            # Push only on change: JS keeps the last value (gaze smoothing runs in its own frame loop),
+            # so resending an identical sample is idle bridge traffic. The key is the sent text's precision.
+            key = (f"{nx:.4f}", f"{ny:.4f}", pressed, inside)
+            if key == getattr(self, "_cursor_sent", None):
+                return
             self._js("window.__setCursor && window.__setCursor("
-                     f"{nx:.4f},{ny:.4f},{'true' if pressed else 'false'},{'true' if inside else 'false'});")
+                     f"{key[0]},{key[1]},{'true' if pressed else 'false'},{'true' if inside else 'false'});")
+            self._cursor_sent = key
         except Exception:
             _swallowed()

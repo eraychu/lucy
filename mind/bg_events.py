@@ -3,7 +3,10 @@ yorumları (`_drain_bg_events`) ve sohbet cevabının tek konuşma kapısı (`_s
 
 `mind/dialog_loop.py`'den BİREBİR taşındı (Task 0, 2026-11-20; B grubu, ast.dump eşitliği doğrulandı).
 """
+import queue
+import threading
 import time
+from collections import deque
 
 from core.jarvis_log import swallowed as _swallowed
 from mind.approval import _approval_followup
@@ -171,13 +174,107 @@ def _speak_worker_notes(speaker, listener, notes):
         _DEFERRED_SPEECH.append(([payload], []))
 
 
+# --- C7: speech rendering off the voice loop -------------------------------------------------------------------
+# A background result / reminder becomes speech through an LLM call (`summarize_for_speech` with an instruction).
+# With `async_render` (the voice loop) that call runs on this worker; the voice loop keeps listening and a later
+# drain only speaks the ready text. One worker keeps the order. Items: (text, watch_note_or_None); a watch comment is
+# re-checked for freshness when it is about to be spoken.
+_RENDER_Q: queue.Queue = queue.Queue()
+_READY: deque = deque()            # (items, ack_ids) rendered, waiting for a free floor
+_RENDER_LOCK = threading.Lock()
+_RENDER_THREAD: list = [None]
+_RENDER_IDLE = threading.Event()   # set when nothing is queued or rendering (tests, diagnostics)
+_RENDER_IDLE.set()
+_RENDER_INFLIGHT = [0]
 
 
+def _render_job(jarvis, job) -> str:
+    try:
+        return str(jarvis.summarize_for_speech(job["content"], instruction=job["instruction"],
+                                               fallback=job["fallback"]) or "")
+    except Exception:  # noqa: BLE001 — any render failure falls back to the plain line; the result is never lost
+        _swallowed()
+        return str(job["fallback"] or "")
 
 
+def _render_batch(jarvis, jobs) -> list:
+    return [(_render_job(jarvis, job), job.get("watch")) for job in jobs]
 
 
-def _drain_bg_events(jarvis, speaker=None, listener=None, ask_answer=None):
+def _render_loop() -> None:
+    while True:
+        jarvis, jobs, ack_ids = _RENDER_Q.get()
+        try:
+            _READY.append((_render_batch(jarvis, jobs), list(ack_ids)))
+        except Exception:  # noqa: BLE001 — the worker must outlive one bad batch; its reminders are released
+            _swallowed()
+            scheduler = getattr(jarvis, "scheduler", None)
+            if scheduler is not None and ack_ids:
+                scheduler.release_alerts(ack_ids)
+        finally:
+            with _RENDER_LOCK:
+                _RENDER_INFLIGHT[0] = max(0, _RENDER_INFLIGHT[0] - 1)
+                if not _RENDER_INFLIGHT[0]:
+                    _RENDER_IDLE.set()
+
+
+def _submit_render(jarvis, jobs, ack_ids) -> None:
+    with _RENDER_LOCK:
+        t = _RENDER_THREAD[0]
+        if t is None or not t.is_alive():
+            t = threading.Thread(target=_render_loop, name="bg-speech-render", daemon=True)
+            t.start()   # RuntimeError here -> the caller renders inline
+            _RENDER_THREAD[0] = t
+        _RENDER_INFLIGHT[0] += 1
+        _RENDER_IDLE.clear()
+    _RENDER_Q.put((jarvis, jobs, list(ack_ids)))
+
+
+def wait_rendered(timeout: float = 5.0) -> bool:
+    """Tests/diagnostics: wait until every submitted batch is rendered (engineering timeout)."""
+    return _RENDER_IDLE.wait(timeout)
+
+
+def _accept_rendered(items) -> list:
+    """Rendered items -> speakable texts. A watch comment is checked again now (stopped, stale, Eray spoke since);
+    one that passes is recorded as made."""
+    out = []
+    for text, watch in items:
+        text = str(text or "").strip()
+        if not text:
+            continue
+        if watch is not None:
+            try:
+                from core import narration
+                if narration.stopped_after(watch.get("created_at")):
+                    continue   # Eray stopped the commentary after this one was made (live test 3b)
+            except (ImportError, AttributeError):
+                _swallowed()
+            stale = _watch_note_stale(watch)
+            if stale:
+                _bg_log(f"izleme yorumu atıldı ({stale}): {str(watch.get('result') or '')[:60]}")
+                continue
+            try:
+                from tools.video import record_comment
+                record_comment(watch.get("result") or "")
+            except Exception:
+                _swallowed()
+        out.append(text)
+    return out
+
+
+def _floor_taken() -> bool:
+    """Speak-time floor check: Eray holds the floor or a spontaneous line has claimed it -> the ready text waits."""
+    try:
+        from core.mind import urges
+        st = urges.floor_state()
+        return st.get("holder") == "eray" or bool(st.get("talep"))
+    except (ImportError, AttributeError, KeyError):
+        _swallowed()
+        return False
+
+
+def _drain_bg_events(jarvis, speaker=None, listener=None, ask_answer=None, async_render=False):
     if not hasattr(jarvis, "tasks"):
         return
     # Konuşma sürerken bildirimleri TÜKETME: aksi halde worker notu cevabı keser
@@ -212,8 +309,30 @@ def _drain_bg_events(jarvis, speaker=None, listener=None, ask_answer=None):
         spoken_parts.extend(parts)
         ack_ids.extend(ids)
     _DEFERRED_SPEECH.clear()
+    while _READY:   # C7: text rendered off the voice loop since the last drain (watch comments re-checked now)
+        items, ids = _READY.popleft()
+        spoken_parts.extend(_accept_rendered(items))
+        ack_ids.extend(ids)
     delivered = False
+
+    def _render(jobs, job_acks):
+        # Voice loop: the LLM render goes to the worker and a later drain speaks it; the reminder ids travel with the
+        # batch (acked when spoken). Otherwise, or if the worker cannot start, render here as before.
+        nonlocal ack_ids
+        if not jobs:
+            return
+        if async_render:
+            try:
+                _submit_render(jarvis, jobs, job_acks)
+                moved = set(job_acks)
+                ack_ids = [i for i in ack_ids if i not in moved]
+                return
+            except RuntimeError:   # thread could not start: render inline, nothing is lost
+                _swallowed()
+        spoken_parts.extend(_accept_rendered(_render_batch(jarvis, jobs)))
+
     try:
+        alert_jobs, alert_acks = [], []
         if scheduler is not None:
             for al in scheduler.pop_alerts():
                 late = bool(al.get("late")) or _missed_while_away(al)   # yokken düştüyse geç hatırlatma (S4.4)
@@ -233,15 +352,17 @@ def _drain_bg_events(jarvis, speaker=None, listener=None, ask_answer=None):
                 elif late:
                     instruction += (" Bu hatırlatma program kapalıyken ya da Eray meşgulken / bilgisayarın başında "
                                     "değilken geçti; geciktiğini kısaca belirt.")
-                spoken_parts.append(jarvis.summarize_for_speech(
-                    al["message"],
-                    instruction=instruction,
-                    fallback=(
+                alert_jobs.append({
+                    "content": al["message"],
+                    "instruction": instruction,
+                    "fallback": (
                         f"Eray, kaçırdığın bir hatırlatma var: {al['message']}" if late
                         else f"Eray, hatırlatma zamanı: {al['message']}"
                     ),
-                ))
-                ack_ids.append(al["id"])
+                })
+                ack_ids.append(al["id"])   # released by `finally` if anything fails before the batch is handed off
+                alert_acks.append(al["id"])
+        _render(alert_jobs, alert_acks)   # before the approvals: the render runs while an approval is talked over
 
         req = jarvis.tasks.pop_approval()
         while req is not None:
@@ -273,6 +394,7 @@ def _drain_bg_events(jarvis, speaker=None, listener=None, ask_answer=None):
             req = jarvis.tasks.pop_approval()
 
         notes = jarvis.tasks.pop_notifications()
+        note_jobs = []
         if _HELD_NOTES and speaker is not None:
             notes = _HELD_NOTES + list(notes)   # Eray yokken biten işler: döndü, şimdi söylenir
             _HELD_NOTES.clear()
@@ -300,11 +422,7 @@ def _drain_bg_events(jarvis, speaker=None, listener=None, ask_answer=None):
                     continue  # ekran o arada değişmiş olabilir: eski gözlem "şimdi" diye söylenmez (Dilim 0)
                 if _norm(n["result"]).strip(" .!") in ("sessiz", "sessiz.", "yorum yok"):
                     continue  # video durmuş/değişmemiş: söyleyecek bir şey yok
-                try:
-                    from tools.video import record_comment
-                    record_comment(n["result"])
-                except Exception:
-                    _swallowed()
+                # record_comment + the freshness re-check run when the comment is about to be spoken (_accept_rendered)
                 instruction = (
                     "Sen Eray'la birlikte video izliyorsun. Aşağıdaki, videoyla ilgili az önce yaptığın yorumun "
                     "metnidir. Bunu görev bitti haberi gibi değil, yanında izleyen bir arkadaş gibi doğrudan, "
@@ -312,6 +430,8 @@ def _drain_bg_events(jarvis, speaker=None, listener=None, ask_answer=None):
                 )
                 content = n["result"]
                 fallback = None
+                note_jobs.append({"content": content, "instruction": instruction, "fallback": fallback, "watch": n})
+                continue
             # Talimat ve içerik ayrı verilir; talimat cümlesi sese karışmaz.
             elif n["status"] == "completed":
                 instruction = (
@@ -330,12 +450,14 @@ def _drain_bg_events(jarvis, speaker=None, listener=None, ask_answer=None):
                 instruction = f"Arka planda yürüttüğün '{n['title']}' işi iptal edildi. Eray'a kısaca haber ver."
                 content = "iptal edildi"
                 fallback = f"{n['title']} işi iptal edildi."
-            spoken_parts.append(jarvis.summarize_for_speech(content, instruction=instruction, fallback=fallback))
+            note_jobs.append({"content": content, "instruction": instruction, "fallback": fallback})
+        _render(note_jobs, [])
 
         # Hepsini TEK konuşmada söyle: ardışık speak() çağrıları birbirini yarıda keserdi.
         spoken_parts = [p for p in spoken_parts if p and p.strip()]
         if speaker is not None and spoken_parts:
-            if listener is not None and listener.is_user_speaking():
+            # Speak-time re-check: Eray started talking, or (voice loop) a spontaneous line claimed the floor.
+            if (listener is not None and listener.is_user_speaking()) or (async_render and _floor_taken()):
                 # Eray konuşmaya başladı; metinler ve teslim edilmemiş hatırlatmalar sonraki turda söylenir.
                 _DEFERRED_SPEECH.append((spoken_parts, ack_ids))
                 ack_ids = []

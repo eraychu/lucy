@@ -236,6 +236,9 @@ class AgentLoopMixin:
                               goal=str(task_prompt)[:200], background=True)
         except Exception:
             _swallowed()
+        _await = getattr(self, "_await_mcp", None)
+        if _await is not None:
+            _await()   # C7: a job fired right after boot also gets the computer tools (bounded wait)
         # Arka plan ajanı kendi kendini zincirleyen iş (yeni arka plan görevi / video yorumu başlatma) kuramaz.
         bg_tools = [
             t for t in self.tool_definitions

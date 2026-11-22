@@ -44,8 +44,10 @@ BEDEN_EYLEMLERI = ("flip_back", "cartwheel", "flip_forward", "jump", "dance", "s
                    "celebrate", "turn_around", "come_back", "run_away", "run", "walk")
 # v3 (A3b): Lucy'nin yetenek aileleri — hedefin hangi yetenekle yapılacağı (arayüz; ayrıntısı, araçları ve şeridi
 # `core/understanding/capabilities.py` kataloğunda). Eskiden router + fast_lane + tool_policy kelime kurallarıydı.
+# oz_kod (health slice C2, no version bump: an added family name): Lucy's own code / version / what changed.
 YETENEKLER = ("video", "sekme", "uygulama", "medya", "ekran", "anlatim", "dosya", "silme", "geri_getirme",
-              "web", "tarayici", "zamanlama", "is_yonetimi", "arka_plan", "bellek", "unutma", "sistem", "diger")
+              "web", "tarayici", "zamanlama", "is_yonetimi", "arka_plan", "bellek", "unutma", "oz_kod", "sistem",
+              "diger")
 # v4 (A3c): Eray'ın Lucy'ye tutumu — duygu motorunun girdi arayüzü (eskiden soul/mood kelime sözlükleri). Sayısal
 # etkiler soul/mood'da; burada yalnız "ne oldu" (özürde siddet = samimiyet).
 # v9 (C3): ilgisizlik — Eray Lucy'yi bağlamında geçiştiriyor (eskiden short_streak/_SHORT_OK kelime sayacı).
