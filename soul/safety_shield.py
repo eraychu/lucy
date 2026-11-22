@@ -8,13 +8,25 @@ KILL_EVENT = threading.Event()
 _KILL_GEN = [0]   # her acil durdurmada artar: soru açıkken basılıp sonra sıfırlansa da geç "evet" yakalanır (R13-3)
 _MONITOR_STARTED = False
 
-BLOCKED_PATH_FRAGMENTS = (
-    "\\windows\\", "/windows/",
-    "\\program files", "/program files",
+# T4 shield (T6/D9 split): secrets are blocked for reads AND writes; system folders only for writes (write_mode).
+# Lucy reads anywhere (spec S5.4 K3: investigating a suspicious process needs System32 reads); on the red-line path
+# the write verdict is `red_line`'s (system path = line 1), the legacy path passes write_mode for write tools.
+SECRET_PATH_FRAGMENTS = (
     "\\.ssh\\", "/.ssh/",
     "\\appdata\\local\\google\\chrome\\user data",
     "\\appdata\\roaming\\mozilla\\firefox\\profiles",
+    # credential stores (threat: a tainted read exfiltrating hashes/cookies/keys; read-anywhere keeps these closed)
+    "\\windows\\system32\\config\\",                 # SAM / SECURITY / SYSTEM hives
+    "\\appdata\\roaming\\microsoft\\credentials", "\\appdata\\local\\microsoft\\credentials",
+    "\\appdata\\roaming\\microsoft\\protect",        # DPAPI master keys
+    "\\appdata\\local\\microsoft\\edge\\user data",
+    "\\appdata\\roaming\\opera software",
 )
+SYSTEM_PATH_FRAGMENTS = (
+    "\\windows\\", "/windows/",
+    "\\program files", "/program files",
+)
+BLOCKED_PATH_FRAGMENTS = SYSTEM_PATH_FRAGMENTS + SECRET_PATH_FRAGMENTS   # everything a write may not touch
 
 
 def is_killed() -> bool:
@@ -54,10 +66,14 @@ def _stop_process_trees(reason: str) -> None:
 def check_sandbox_path(target_path: str, write_mode: bool = False) -> tuple[bool, str]:
     if not target_path:
         return True, ""
-    low = str(Path(target_path)).casefold().replace("/", "\\")
-    for frag in BLOCKED_PATH_FRAGMENTS:
+    low = str(Path(target_path)).casefold().replace("/", "\\") + "\\"   # the folder itself too ("…\.ssh")
+    for frag in SECRET_PATH_FRAGMENTS:
         if frag.replace("/", "\\") in low:
-            return False, f"KUM HAVUZU ENGELİ: Sistem/hassas dizine ({target_path}) erişim kısıtlandı."
+            return False, f"KUM HAVUZU ENGELİ: Hassas dizine ({target_path}) erişim kısıtlandı."
+    if write_mode:
+        for frag in SYSTEM_PATH_FRAGMENTS:
+            if frag.replace("/", "\\") in low:
+                return False, f"KUM HAVUZU ENGELİ: Sistem dizinine ({target_path}) yazma kısıtlandı."
     return True, ""
 
 

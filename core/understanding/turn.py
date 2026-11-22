@@ -141,24 +141,22 @@ def decide_interruption(anlam: Anlam | None, paused: bool, running: str = "") ->
     return "durum"
 
 
-# Hızlı yolun güvenli uygulama listesi: Anlama'nın adı → (open_target takma adı, okunur ad). Eskiden ölü
-# `core/fast_reflex` modülündeydi (modül yüklenince arka planda hazır cümle havuzu dolduruyordu; Adım 3 Task 4'te silindi).
-_SAFE_APPS = {
-    "spotify": ("spotify", "Spotify"), "chrome": ("chrome", "Chrome"), "google chrome": ("chrome", "Chrome"),
-    "opera": ("opera-gx", "Opera GX"), "opera gx": ("opera-gx", "Opera GX"), "operagx": ("opera-gx", "Opera GX"),
-    "edge": ("edge", "Edge"), "discord": ("discord", "Discord"), "not defteri": ("not defteri", "Not Defteri"),
-    "notepad": ("notepad", "Not Defteri"), "hesap makinesi": ("hesap makinesi", "Hesap Makinesi"),
-    "calc": ("calc", "Hesap Makinesi"), "paint": ("paint", "Paint"), "dosya gezgini": ("dosya gezgini", "Dosya Gezgini"),
-    "explorer": ("explorer", "Dosya Gezgini"), "vscode": ("vscode", "VS Code"), "vs code": ("vscode", "VS Code"),
-    "terminal": ("terminal", "Terminal"), "gorev yoneticisi": ("görev yöneticisi", "Görev Yöneticisi"),
-    "ayarlar": ("ayarlar", "Ayarlar"),
-}
+# Quick-path app opening (T6): no app list. Opened only when the OS index has ONE clear installed candidate for the
+# name (tools/apps.py); paths, URLs, protocol URIs and executables never take the quick path (brain turn + red line).
+# `mind/dialog_loop` falls back to a full turn on this phrase (string contract; a structured flag belongs to its owner).
+TAM_TUR_NOTU = "hızlı yolun güvenli listesinde değil"
 
 
-def _safe_app(name: str) -> str:
-    """Güvenli uygulama listesindeki karşılığı (yoksa ""): hızlı yol yalnız bunları açar; diğerleri beyin + izin yolu."""
-    entry = _SAFE_APPS.get(" ".join(str(name or "").casefold().split()))
-    return str(entry[0]) if entry else ""
+def _quick_app(name: str) -> bool:
+    """True when the quick path may open `name` itself: a plain app name with one clear installed candidate."""
+    from tools import apps, local
+
+    nesne = " ".join(str(name or "").split())
+    if not nesne or local._path_like(nesne) or apps.uri_scheme(nesne) or apps.executable_target(nesne):
+        return False
+    if local._browser_key(nesne):
+        return True
+    return apps.clear_choice(apps.resolve(nesne)) is not None
 
 
 def run_quick(anlam: Anlam) -> list[dict]:
@@ -177,13 +175,12 @@ def run_quick(anlam: Anlam) -> list[dict]:
                 res = str(local.media_control(_MEDIA[h.ad]))
                 ok = tool_result.is_ok(res, "media_control")
             elif h.ad == "uygulama_ac":
-                alias = _safe_app(h.nesne)
-                if not alias:
-                    res = f"'{h.nesne}' hızlı yolun güvenli listesinde değil (beyin turu ve izin yolu gerekir)"
+                if not _quick_app(h.nesne):
+                    res = f"'{h.nesne}' {TAM_TUR_NOTU}: tek açık kurulu uygulama adayı yok (tam tur adayları görür)"
                 else:
                     from tools import local
 
-                    res = str(local.open_target(alias))
+                    res = str(local.open_target(" ".join(str(h.nesne).split())))
                     ok = tool_result.is_ok(res, "open_target")
             elif h.ad == "git":
                 # §2.16: doğrudan istek gezinmeyle aynı yoldan yürür; geri çevirme yalnız iç sebeple (initiative).

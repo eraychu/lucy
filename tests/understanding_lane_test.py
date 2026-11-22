@@ -114,8 +114,9 @@ def plan_for():
     check(plan_for(A(hedefler=[H("is_yonetimi", "iptal et", "hatırlatma")])).lane == "manage", "iş yönetimi şeridi")
     mixed = plan_for(A(hedefler=[H("is_yonetimi", "iptal et"), H("zamanlama", "kur", "alarm")]))
     check(mixed.lane == "tool" and {"cancel_scheduled_job", "schedule_job"} <= set(mixed.tools), "karma → araç şeridi")
-    check(plan_for(A(hedefler=[H("bellek", "aklında tut", "annemin doğum günü")])).lane == "chat",
-          "bellek isteği sohbet şeridinde (öğrenici kaydeder)")
+    bel = plan_for(A(hedefler=[H("bellek", "aklında tut", "annemin doğum günü")]))
+    check(bel.lane == "tool" and {"remember_fact", "memory_lookup"} <= set(bel.tools),
+          "bellek isteği araç şeridinde (T6: doğrulanmış remember_fact kaydı)")
     web = plan_for(A(guncel_bilgi_gerekir="bugünkü dolar kuru"))
     check(web.lane == "tool" and "web_search" in web.tools, "güncel bilgi gerekiyorsa web")
 

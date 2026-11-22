@@ -1038,6 +1038,8 @@ def _disa_kabuk(c: _C, e) -> _B:
 def _komut(c: _C) -> list:
     if c.tool == "close_app":
         return _close_app(c)
+    if c.tool == "open_target":
+        return _open_target(c)
     if c.tool == "proje_paket_kur":
         return []                        # paket YALNIZ projeye (Lucy'nin çalışma alanı)
     if c.tool == "proje_calistir":
@@ -1047,6 +1049,23 @@ def _komut(c: _C) -> list:
 
         return _kabuk(c, subprocess.list2cmdline(_proje_argv(c)), ("powershell",), _ws_path(c, "."))
     return _kabuk(c, str(c.args.get("command") or ""), ("powershell",), _komut_cwd(c, _s(c.args.get("cwd"))))
+
+
+def _open_target(c: _C) -> list:
+    """T6: `open_target` is `komut` only for an executable target (core/arac/sistem.py `_open_etki`). Opening it RUNS
+    that file, so it gets the same shell analysis as `Start-Process <file>` (a script is read; an unknown program is
+    opaque → judge). Without this, a written .ps1/.cmd/.vbs launched by open_target skipped the line analysis."""
+    t = _s(c.args.get("target")).strip().strip('"').strip()
+    if not t:
+        return []                        # the tool does nothing without a target
+    if t[:5].casefold() == "file:":      # formatting: file: URI → path (the OS handler runs the same file)
+        from urllib.parse import unquote
+
+        s = t[5:]
+        t = unquote(s[3:] if s.startswith("///") else "\\\\" + s[2:] if s.startswith("//") else s)
+    hedef = _resolve(c, t)
+    return _kabuk(c, "Start-Process -FilePath '" + hedef.replace("'", "''") + "'", ("powershell",),
+                  _komut_cwd(c, ""))
 
 
 def _komut_cwd(c: _C, cwd: str) -> str:

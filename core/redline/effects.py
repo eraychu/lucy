@@ -60,8 +60,9 @@ _SABIT: dict[str, str] = {
     # --- gezinme
     "browser_open": "gezinme", "browser_scroll": "gezinme", "browser_back": "gezinme",
     "browser_close": "gezinme",          # Lucy'nin açtığı tarayıcı penceresi
-    # open_target argümandan bağımsız gezinmedir: araç kendisi yalnız URL, güvenli uygulama adı (SAFE_APP_ALIASES),
-    # klasör ve güvenli belge uzantısı (SAFE_DOC_EXTS) açar; gerisini reddeder (tools/local.open_target).
+    # open_target: legacy floor `gezinme` (app by name, URL, folder, document). T6: the registry row is args-dependent
+    # (core/arac/sistem.py `_open_etki`): an executable target is `komut` and more_dangerous() lets it win; red_line
+    # then analyses it like `Start-Process <file>`.
     "open_target": "gezinme",
     "proje_editorde_ac": "gezinme", "proje_tarayicida_ac": "gezinme",
     # --- yerel yazma

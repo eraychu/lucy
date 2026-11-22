@@ -116,7 +116,11 @@ CATALOG: dict[str, Yetenek] = dict([
     _y("arka_plan", "uzun sürecek bir işi arka planda yürütmek", "tool", {"start_background_task"},
        "İş uzun sürecek: `start_background_task` ile arka plana at, ön yüzde sohbeti kesme."),
     _y("bellek", "Lucy'nin bir şeyi yalnız kendi aklında tutması ya da tek bir şeyi unutması (bilgisayarda iş yok). "
-       "'Not al', 'not et', 'bir yere yaz' → bellek DEĞİL, dosya (Eray yazılı not ister)", "chat", set()),
+       "'Not al', 'not et', 'bir yere yaz' → bellek DEĞİL, dosya (Eray yazılı not ister)", "tool", set(),
+       # T6: tool lane so the remember/lookup hands (core/arac/bellek.py, joined via `aileler`) are reachable; "kept
+       # in mind" is said only on a verified write (it used to be a chat turn that relied on the learner).
+       "Aklında tutman istenen şeyi `remember_fact` ile kaydet; kayıt numarası dönmeden 'aklımda tuttum' deme. "
+       "Aklından çıkan bir ayrıntıyı tahmin etme, `memory_lookup` ile ara."),
     _y("unutma", "Lucy'nin BÜTÜN belleğini (konuşmalar, öğrendikleri) kalıcı olarak silmek", "tool",
        {"forget_all_memory"},
        "`forget_all_memory` geri alınamaz ve her zaman Eray'ın onayıyla çalışır; onay sorusunu sistem sorar. Sonuçtaki "

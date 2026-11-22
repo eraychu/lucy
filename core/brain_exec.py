@@ -491,9 +491,10 @@ class ToolExecutorMixin:
         _v1 = _redline_on()
         for _k in ("path", "file_path", "target", "directory"):
             if isinstance(arguments, dict) and arguments.get(_k):
-                # T4 koruması (sistem/hassas dizin) iki yolda da; yazma kipi yalnız eski yolda (yeni yolda karar red_line'ın).
+                # T4 shield on both paths. T6/D9: reads open everywhere (secrets stay closed); write tools keep the
+                # system-folder block on both paths (before T6 the undifferentiated check blocked them there too).
                 _ok_sb, _msg_sb = check_sandbox_path(str(arguments.get(_k)), write_mode=(
-                    not _v1 and name in ("write_file", "edit_file", "delete_file")))
+                    name in ("write_file", "edit_file", "delete_file")))
                 if not _ok_sb:
                     return _msg_sb
         if _is_esc_pressed():

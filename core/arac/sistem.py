@@ -35,6 +35,24 @@ def _ps_tarifi() -> str:
             "sorguları). " + onay)
 
 
+# T6 (spec S5.4): one description for the legacy literal (core/brain_tools.py) and this declaration (golden regen).
+_OPEN_TARIF = ("Kurulu herhangi bir uygulamayı adıyla açar (Başlat menüsü, App Paths, PATH ve protokol işleyicilerinden "
+               "bulur; liste yok), web URL'ini, protokol adresini (ms-settings:, spotify:) ya da dosya/klasörü "
+               "varsayılan programıyla açar ve açılışı yeni pencere/süreçle doğrular. Ad tek bir uygulamaya açıkça "
+               "uymuyorsa kurulu adayları döndürür: anlamdan doğrusunu seç ve o TAM adla yeniden çağır, emin değilsen "
+               "Eray'a sor. Çalıştırılabilir dosya (.exe, .msi, .bat vb.) bir program çalıştırır. Sonuç "
+               "'DOĞRULANAMADI' ise 'açtım' deme. Site/video AÇMAK için bunu kullan (browser_open yalnızca sayfa "
+               "içinde tıklama/yazma gerekiyorsa).")
+_OPEN_HEDEF = "Uygulama adı, URL, protokol adresi ya da dosya/klasör yolu."
+
+
+def _open_etki(args: dict) -> str:
+    """Effect class of `open_target` from its target (structural: OS executable types; no app list)."""
+    from tools.apps import executable_target
+
+    return "komut" if executable_target(str(args.get("target") or "")) else "gezinme"
+
+
 def _kod_degisiklikleri(args: dict, b) -> str:
     """Executor of `inspect_own_code_changes` (read-only report; bookkeeping goes to Lucy's own state files)."""
     del args, b
@@ -68,18 +86,18 @@ ARACLAR = (
     ),
     Arac(
         ad='open_target',
-        tarif=("Uygulama (notepad, calc, opera, opera gx, chrome, edge, code, explorer, spotify vb.), web URL'i veya "
-               'belgeyi doğrudan başlatır. Site/video AÇMAK için bunu kullan (browser_open yalnızca sayfa içinde '
-               'tıklama/yazma gerekiyorsa).'),
+        tarif=_OPEN_TARIF,
         sema={'type': 'object',
-              'properties': {'target': {'type': 'string', 'description': 'Uygulama adı, URL veya belge yolu.'},
+              'properties': {'target': {'type': 'string', 'description': _OPEN_HEDEF},
                              'browser': {'type': 'string',
                                          'description': "Kullanıcı belirli tarayıcı istediyse: 'opera gx', 'opera', "
                                                         "'edge', 'chrome', 'firefox'. Aksi halde boş bırak; "
                                                         'varsayılan/alışkanlık tarayıcı kullanılır.'}},
               'required': ['target']},
         yurut=_eski('open_target'),
-        etki='gezinme',
+        # T6: args-dependent. Running a program (OS PATHEXT / installer types) is `komut`; an app by name, URL, folder
+        # or document stays `gezinme` (reversible visible state). More dangerous than the legacy row wins (effects.of).
+        etki=_open_etki, etki_ust='komut',
         aileler=('sekme', 'uygulama'),
         cekirdek=True,
         kanallar=_BEYIN, grup='yerlesik', sira=170,

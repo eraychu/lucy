@@ -1,4 +1,5 @@
 """Yerleşik araç tanımları (LLM function-calling şemaları). brain.py'den ayrıldı."""
+from core.arac.sistem import _OPEN_HEDEF, _OPEN_TARIF   # T6: open_target text, single source with its declaration
 
 
 def _kirmizi_cizgi_v1() -> bool:
@@ -261,11 +262,11 @@ BUILTIN_TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "open_target",
-            "description": "Uygulama (notepad, calc, opera, opera gx, chrome, edge, code, explorer, spotify vb.), web URL'i veya belgeyi doğrudan başlatır. Site/video AÇMAK için bunu kullan (browser_open yalnızca sayfa içinde tıklama/yazma gerekiyorsa).",
+            "description": _OPEN_TARIF,
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "target": {"type": "string", "description": "Uygulama adı, URL veya belge yolu."},
+                    "target": {"type": "string", "description": _OPEN_HEDEF},
                     "browser": {"type": "string", "description": "Kullanıcı belirli tarayıcı istediyse: 'opera gx', 'opera', 'edge', 'chrome', 'firefox'. Aksi halde boş bırak; varsayılan/alışkanlık tarayıcı kullanılır."}
                 },
                 "required": ["target"],

@@ -116,18 +116,21 @@ def quick_actions_run_verified():
 
     calls = []
     with patch("tools.local.media_control", side_effect=lambda a: calls.append(("medya", a)) or "Sonraki parça."), \
+         patch.object(T, "_quick_app", lambda n: True), \
          patch("tools.local.open_target", side_effect=lambda t: calls.append(("ac", t)) or "Uygulama başlatıldı: spotify"), \
          patch("jarvis_bridge.send_action", side_effect=lambda i, p=None, source="": calls.append(("beden", i))):
         done = T.run_quick(A(hizli_eylem=[{"ad": "medya_sonraki"}, {"ad": "uygulama_ac", "nesne": "Spotify"},
                                          {"ad": "beden", "nesne": "dance"}]))
-    check(("medya", "next") in calls and ("ac", "spotify") in calls and ("beden", "dance") in calls, f"işler yapılır: {calls}")
+    check(("medya", "next") in calls and ("ac", "Spotify") in calls and ("beden", "dance") in calls, f"işler yapılır: {calls}")
     check(len(done) == 3 and all(d["ok"] for d in done), f"sonuçlar doğrulanmış kaydedilir: {done}")
-    with patch("tools.local.open_target", side_effect=lambda t: "AÇMA HATASI: bulunamadı"):
+    with patch.object(T, "_quick_app", lambda n: True), \
+            patch("tools.local.open_target", side_effect=lambda t: "AÇMA HATASI: bulunamadı"):
         done = T.run_quick(A(hizli_eylem=[{"ad": "uygulama_ac", "nesne": "spotify"}]))
     check(done and not done[0]["ok"], "başarısız iş 'yaptım' sayılmaz")
     with patch("tools.local.open_target", side_effect=AssertionError("çağrılmamalı")):
         done = T.run_quick(A(hizli_eylem=[{"ad": "uygulama_ac", "nesne": "C:/Windows/System32/cmd.exe"}]))
-    check(done and not done[0]["ok"], "güvenli uygulama listesi dışı hızlı yoldan açılmaz (beyin + izin yolu)")
+    check(done and not done[0]["ok"] and T.TAM_TUR_NOTU in done[0]["sonuc"],
+          "yol hızlı yoldan açılmaz; ses döngüsü tam tura düşer (beyin + kırmızı çizgi)")
 
 
 def voice_loop_has_no_keyword_gates():

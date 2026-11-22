@@ -308,10 +308,11 @@ def veto_ve_hizli_yol():
           "veto kapısı cümle üretmez (ton modelin [RUH HALİ]'nden)")
     check(veto_gate.classify("spotify aç") == "command", "veto sınıflandırması korunur")
     check("core.fast_reflex" not in sys.modules, "hızlı yol ölü modülü yüklemez")
-    check(T._safe_app("Spotify") == "spotify" and T._safe_app("not defteri") == "not defteri",
-          "güvenli uygulama listesi gerçek kaynağında (core/understanding/turn)")
-    check(T._safe_app("regedit") == "", "listede olmayan uygulama hızlı yoldan açılmaz")
-    check("core.fast_reflex" not in sys.modules, "güvenli liste için ölü modül içe aktarılmaz")
+    # T6: the quick path has no app list; it opens only a single clear installed candidate (tools/apps.py).
+    check(not hasattr(T, "_SAFE_APPS") and not hasattr(T, "_safe_app"), "hızlı yolda uygulama listesi yok (T6)")
+    check(not T._quick_app("C:/Windows/System32/cmd.exe") and not T._quick_app("kurulum.exe"),
+          "yol / çalıştırılabilir hızlı yoldan açılmaz (beyin + kırmızı çizgi)")
+    check("core.fast_reflex" not in sys.modules, "hızlı yol için ölü modül içe aktarılmaz")
 
 
 def main():

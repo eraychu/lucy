@@ -1,0 +1,176 @@
+"""Deliberate memory hands (Step 5 T6, spec S5.4; AI_HANDOFF §3A, vision §8C.5).
+
+- `remember_fact(metin, etiket="")` ("aklında tut"): writes one entry into Lucy's knowledge store (entities, type
+  `note`, with a `remember_fact` source row), reads it back and returns the record id as evidence. No "tuttum" without
+  this write (ADR: a command is not proof of success).
+- `memory_lookup(sorgu, kaynak="hepsi")`: read-only search over the work records — conversation messages, session
+  summaries and memory facts — so Lucy can honestly look up a detail that faded from her emotional memory ("dilimin
+  ucunda"). Ranking is token overlap after Turkish folding (formatting/search work, not a decision — ADR-043).
+
+Both run only as brain tools (`core/arac/bellek.py`, channel "beyin"): sub-agents never write Lucy's state (Eray 2.15).
+Storage is the existing memory DB (`memory/db.py` path rule: tests get a temp DB).
+"""
+from __future__ import annotations
+
+import hashlib
+
+from core.jarvis_log import swallowed as _swallowed
+
+KAYNAKLAR = ("hepsi", "konusmalar", "ozetler", "bilgiler")
+MAX_METIN = 2000          # engineering: one remembered entry (a fact, not a document; files are for documents)
+MAX_AD = 80               # engineering: entity name length when no label is given
+SCAN_ROWS = 20000         # engineering: most recent rows scanned per source (search cost bound)
+MAX_SONUC = 12            # engineering: results returned to the model (output size)
+SNIPPET = 220             # engineering: characters shown around the first hit
+NOTE_TYPE = "note"
+
+
+def _fold(text: str) -> str:
+    from memory.retrieval import fold_ascii
+
+    return fold_ascii(str(text or ""))
+
+
+def _tokens(text: str) -> list[str]:
+    """Folded query tokens plus their Turkish stems (formatting only)."""
+    from memory.retrieval import stem_tr, tokenize
+
+    out: list[str] = []
+    for t in tokenize(text):
+        f = _fold(t)
+        if len(f) < 2:
+            continue
+        stem = _fold(stem_tr(t))
+        key = stem if len(stem) >= 3 else f
+        if key not in out:
+            out.append(key)
+    return out
+
+
+def _embed_sync() -> None:
+    """Embedding refresh so semantic recall finds the new entry (background; failure is harmless)."""
+    try:
+        from memory.retrieval import schedule_embedding_sync
+
+        schedule_embedding_sync()
+    except Exception:  # noqa: BLE001 — the write is already verified; embeddings are an optimisation
+        _swallowed()
+
+
+def remember_fact(metin: str, etiket: str = "") -> str:
+    text = " ".join(str(metin or "").split())
+    label = " ".join(str(etiket or "").split())
+    if not text:
+        return "HATA: Aklımda tutulacak bir şey verilmedi (metin boş)."
+    if len(text) > MAX_METIN:
+        return (f"HATA: Metin çok uzun ({len(text)} karakter); bellek kısa bilgiler içindir. Uzun içerik için dosyaya "
+                f"yaz (write_file).")
+    name = label or (text if len(text) <= MAX_AD else text[:MAX_AD].rsplit(" ", 1)[0] + "…")
+    from memory import knowledge
+
+    try:
+        knowledge.initialize_knowledge()
+        eid = knowledge.upsert_entity(name, NOTE_TYPE, text)
+        sid = knowledge.add_source("remember_fact", text[:120], hashlib.sha256(text.encode("utf-8")).hexdigest())
+        knowledge.link_entity_source(eid, sid, excerpt=text[:500])
+        with knowledge.connect() as db:
+            row = db.execute("SELECT id, name, description FROM entities WHERE id = ?", (eid,)).fetchone()
+    except Exception as exc:  # noqa: BLE001 — DB failure must be reported honestly, never as "kept"
+        _swallowed()
+        return f"BELLEK YAZMA HATASI: {type(exc).__name__}: {str(exc)[:160]}"
+    if row is None or str(row["description"] or "") != text:
+        return "DOĞRULANAMADI: kayıt geri okunamadı ya da içerik eşleşmedi. 'Aklımda tuttum' deme."
+    _embed_sync()
+    return f"BELLEĞE KAYDEDİLDİ (doğrulandı): kayıt #{row['id']} «{row['name']}» — {text[:160]}"
+
+
+# ---------------------------------------------------------------- lookup
+def _score(tokens: list[str], text: str) -> int:
+    f = _fold(text)
+    return sum(1 for t in tokens if t in f)
+
+
+def _snippet(tokens: list[str], text: str) -> str:
+    t = " ".join(str(text or "").split())
+    f = _fold(t)   # fold keeps length for Turkish letters (1:1 map), so indexes line up
+    pos = min((f.find(k) for k in tokens if f.find(k) >= 0), default=0)
+    start = max(0, pos - SNIPPET // 3)
+    cut = t[start:start + SNIPPET]
+    return ("…" if start else "") + cut + ("…" if start + SNIPPET < len(t) else "")
+
+
+def _konusmalar(tokens):
+    from memory import database
+
+    with database.connect() as db:
+        db.execute("CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, role TEXT NOT NULL, "
+                   "content TEXT NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
+        rows = db.execute("SELECT id, role, content, created_at FROM messages ORDER BY id DESC LIMIT ?",
+                          (SCAN_ROWS,)).fetchall()
+    kim = {"user": "Eray", "assistant": "Lucy"}
+    for rid, role, content, ts in rows:
+        s = _score(tokens, content)
+        if s:
+            yield s, str(ts or ""), f"konuşma #{rid}, {str(ts or '')[:16]}, {kim.get(role, role)}", content
+
+
+def _ozetler(tokens):
+    from memory import sessions
+    from memory.knowledge import connect
+
+    sessions.initialize_sessions()
+    with connect() as db:
+        rows = db.execute("SELECT id, summary, created_at FROM session_summaries ORDER BY id DESC LIMIT ?",
+                          (SCAN_ROWS,)).fetchall()
+    for r in rows:
+        s = _score(tokens, r["summary"])
+        if s:
+            yield s, str(r["created_at"] or ""), f"oturum özeti #{r['id']}, {str(r['created_at'] or '')[:16]}", \
+                r["summary"]
+
+
+def _bilgiler(tokens):
+    from memory import knowledge
+
+    knowledge.initialize_knowledge()
+    with knowledge.connect() as db:
+        rows = db.execute("SELECT id, name, entity_type, description, metadata_json, updated_at FROM entities "
+                          "ORDER BY updated_at DESC LIMIT ?", (SCAN_ROWS,)).fetchall()
+    for r in rows:
+        text = f"{r['name']}: {r['description'] or ''}"
+        s = _score(tokens, text)
+        if s:
+            arsiv = " (arşivde)" if '"archived"' in str(r["metadata_json"] or "") else ""
+            yield s, str(r["updated_at"] or ""), f"bilgi #{r['id']} [{r['entity_type']}]{arsiv}", text
+
+
+_KAYNAK_FN = {"konusmalar": _konusmalar, "ozetler": _ozetler, "bilgiler": _bilgiler}
+
+
+def memory_lookup(sorgu: str, kaynak: str = "hepsi") -> str:
+    q = " ".join(str(sorgu or "").split())
+    k = str(kaynak or "hepsi").strip().casefold() or "hepsi"
+    if not q:
+        return "HATA: Ne aranacağı verilmedi (sorgu boş)."
+    if k not in KAYNAKLAR:
+        return f"HATA: Bilinmeyen kaynak '{kaynak}'. Geçerli: {', '.join(KAYNAKLAR)}."
+    tokens = _tokens(q)
+    if not tokens:
+        return f"SONUÇ YOK: «{q}» aranabilir bir sözcük içermiyor."
+    hits: list = []
+    errors: list[str] = []
+    for ad, fn in _KAYNAK_FN.items():
+        if k not in ("hepsi", ad):
+            continue
+        try:
+            hits.extend(fn(tokens))
+        except Exception as exc:  # noqa: BLE001 — one unreadable source must not hide the others; reported below
+            _swallowed()
+            errors.append(f"{ad} okunamadı ({type(exc).__name__})")
+    hits = sorted(hits, key=lambda h: (h[0], h[1]), reverse=True)[:MAX_SONUC]
+    tail = f" Not: {'; '.join(errors)}." if errors else ""
+    if not hits:
+        return f"SONUÇ YOK: kayıtlarda «{q}» ile ilgili bir şey bulunamadı ({k}).{tail}"
+    lines = [f"[BELLEK ARAMASI] «{q}» — {len(hits)} kayıt ({k}; en ilgili ve en yeni önce):"]
+    lines += [f"- [{etiket}] {_snippet(tokens, text)}" for _s, _ts, etiket, text in hits]
+    return "\n".join(lines) + (f"\n{tail.strip()}" if tail else "")

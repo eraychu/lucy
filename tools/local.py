@@ -10,36 +10,8 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-BLOCKED_NAME_PARTS = (".env", "jarvis.db", "id_rsa", "id_ed25519")
+BLOCKED_NAME_PARTS = (".env", "jarvis.db", "id_rsa", "id_ed25519", "api_token")
 BLOCKED_DIR_PARTS = {".git", ".venv", "__pycache__", "backups"}
-
-SAFE_APP_ALIASES = {
-    "notepad": "notepad.exe",
-    "not defteri": "notepad.exe",
-    "calc": "calc.exe",
-    "hesap makinesi": "calc.exe",
-    "mspaint": "mspaint.exe",
-    "paint": "mspaint.exe",
-    "explorer": "explorer.exe",
-    "dosya gezgini": "explorer.exe",
-    "opera": "opera-gx",
-    "opera gx": "opera-gx",
-    "operagx": "opera-gx",
-    "chrome": "chrome.exe",
-    "google chrome": "chrome.exe",
-    "edge": "msedge.exe",
-    "msedge": "msedge.exe",
-    "code": "code",
-    "vscode": "code",
-    "wt": "wt.exe",
-    "terminal": "wt.exe",
-    "taskmgr": "taskmgr.exe",
-    "görev yöneticisi": "taskmgr.exe",
-    "ayarlar": "ms-settings:",
-    "settings": "ms-settings:",
-    "spotify": "spotify:",
-    "discord": "discord:",
-}
 
 # Tarayıcı adı -> kurulum yolları (ilk bulunan kullanılır). Opera'nın sistem varsayılanı
 # olmasına rağmen Jarvis'in Edge açması Playwright kanalından kaynaklanıyordu; burada
@@ -84,11 +56,6 @@ def browser_exe(name: str) -> str:
         if path.exists():
             return str(path)
     return ""
-
-SAFE_DOC_EXTS = {
-    ".txt", ".md", ".log", ".json", ".csv", ".pdf",
-    ".docx", ".xlsx", ".pptx", ".html", ".png", ".jpg", ".jpeg", ".webp",
-}
 
 READONLY_PS_PREFIXES = (
     "get-date", "get-location", "pwd", "get-childitem", "dir", "ls",
@@ -146,13 +113,16 @@ def _resolve_path(raw_path: str) -> Path:
     return remap_legacy(p.resolve())
 
 
-def _is_protected_path(path: Path) -> bool:
+def _is_protected_path(path: Path, write_mode: bool = False) -> bool:
+    """Secrets (`.env`, memory DB, keys, API token) and repo internals: protected for reads AND writes. System
+    folders (`C:\\Windows`, Program Files) only for writes: Lucy reads anywhere (spec S5.4 K3; T6/D9). This is the
+    tool's own second guard (also on the task-engine path); the T4 shield and `red_line` decide first."""
     low = _norm_mixed(str(path))
     if any(part in low for part in BLOCKED_NAME_PARTS):
         return True
     if any(d in {p.lower() for p in path.parts} for d in (".git", ".venv", "__pycache__")):
         return True
-    if "c:\\windows" in low or "c:/windows" in low:
+    if write_mode and any(s in low for s in ("c:\\windows", "c:/windows", "\\program files", "/program files")):
         return True
     return False
 
@@ -322,7 +292,7 @@ def delete_file(path: str) -> str:
     """
     try:
         target = _resolve_path(path)
-        if _is_protected_path(target):
+        if _is_protected_path(target, write_mode=True):
             return "HATA: Bu yol güvenlik nedeniyle silinemez."
         if not target.exists():
             similar = _similar_names(target)
@@ -362,7 +332,7 @@ def read_file(path: str, max_chars: int = 14000) -> str:
     try:
         target = _resolve_path(path)
         if _is_protected_path(target):
-            return "HATA: Güvenlik nedeniyle .env, veritabanı veya sistem dosyaları okunamaz."
+            return "HATA: Güvenlik nedeniyle .env, veritabanı, anahtar ve depo iç dosyaları okunamaz."
         if not target.is_file():
             return f"HATA: Dosya bulunamadı: {target}"
         if target.stat().st_size > 2 * 1024 * 1024:
@@ -379,7 +349,7 @@ def read_file(path: str, max_chars: int = 14000) -> str:
 def write_file(path: str, content: str, mode: str = "overwrite") -> str:
     try:
         target = _resolve_path(path)
-        if _is_protected_path(target):
+        if _is_protected_path(target, write_mode=True):
             return "HATA: Güvenlik nedeniyle korumalı dosyalara yazılamaz."
         if target.suffix.lower() in (".exe", ".dll", ".sys", ".bat", ".cmd"):
             return "HATA: Bu uzantıya doğrudan yazma güvenlik nedeniyle kapalı."
@@ -417,7 +387,7 @@ def _written(target: Path, content: str, tail: bool = False) -> bool:
 def edit_file(path: str, old_text: str, new_text: str) -> str:
     try:
         target = _resolve_path(path)
-        if _is_protected_path(target):
+        if _is_protected_path(target, write_mode=True):
             return "HATA: Güvenlik nedeniyle korumalı dosyalar düzenlenemez."
         if not target.is_file():
             return f"HATA: Dosya bulunamadı: {target}"
@@ -522,6 +492,27 @@ def open_url(url: str, browser: str = "") -> str:
     return f"Varsayılan tarayıcıda açıldı: {raw}"
 
 
+def _path_like(raw: str) -> bool:
+    """Formatting only (ADR-043): the target is written as a path (separator, drive, ~ or %VAR%)."""
+    t = str(raw or "").strip()
+    return ("/" in t or "\\" in t or t.startswith(("~", "%")) or bool(re.match(r"^[a-zA-Z]:", t)))
+
+
+def _browser_key(raw: str) -> str:
+    """`BROWSERS` key when the target is exactly a browser's own name ("opera gx", "chrome"); formatting only."""
+    from tools.apps import norm
+
+    try:
+        from core.preferences import DISPLAY
+    except ImportError:
+        DISPLAY = {}
+    key = norm(raw).replace(" ", "")
+    for k in BROWSERS:
+        if key and key in (k.replace("-", ""), norm(DISPLAY.get(k, "")).replace(" ", "")):
+            return k
+    return ""
+
+
 def open_target(target: str, browser: str = "") -> str:
     raw = (target or "").strip()
     if not raw:
@@ -529,7 +520,10 @@ def open_target(target: str, browser: str = "") -> str:
 
     low = raw.lower()
     try:
-        if low.startswith(("http://", "https://")) or _looks_like_url(low):
+        from tools import apps
+
+        # "setup.exe" / "notepad.exe" look like host names: an executable name is never treated as a web address.
+        if low.startswith(("http://", "https://")) or (_looks_like_url(low) and not apps.executable_target(raw)):
             # CT1 B3: komut başarı kanıtı değildir — açılan sayfanın gerçek durumu (oynuyor mu, engel kimin işi).
             # Açmadan ÖNCEKİ tarayıcı başlıkları: pencere hâlâ eski sayfayı gösteriyorsa ona bakılmaz.
             from tools import page_check
@@ -542,27 +536,34 @@ def open_target(target: str, browser: str = "") -> str:
 
             return birlestir(res, "\n", page_check.line_for("", raw, onceki))
 
-        if low in SAFE_APP_ALIASES:
-            cmd = SAFE_APP_ALIASES[low]
-            if cmd in BROWSERS:
-                res = _launch_browser(cmd, explicit=True)
-                if res:
-                    return res
-                return f"HATA: {raw} için kurulu tarayıcı bulunamadı."
-            os.startfile(cmd)
-            return f"Uygulama başlatıldı: {raw}"
+        if apps.uri_scheme(raw):
+            # Protocol URI (ms-settings:, spotify:, steam://…): the OS handler opens it (no list; T6).
+            os.startfile(raw)
+            return f"Açıldı: {raw}"
+
+        tarayici = _browser_key(raw)
+        if tarayici:
+            res = _launch_browser(tarayici, explicit=True)
+            if res:
+                return res          # not installed → falls through to name resolution (Start menu may know it)
 
         p = _resolve_path(raw)
-        if _is_protected_path(p):
-            return "HATA: Korumalı dosya/klasör açılamaz."
-        if p.is_dir():
-            os.startfile(str(p))
-            return f"Klasör açıldı: {p}"
-        if p.is_file() and p.suffix.lower() in SAFE_DOC_EXTS:
-            os.startfile(str(p))
-            return f"Dosya açıldı: {p}"
+        if _path_like(raw) or p.exists() and (p != (BASE_DIR / raw).resolve() or p.suffix):
+            if _is_protected_path(p):
+                return "HATA: Korumalı dosya/klasör açılamaz."
+            if p.is_dir():
+                os.startfile(str(p))
+                return f"Klasör açıldı: {p}"
+            if p.is_file():
+                if apps.executable_target(str(p)):
+                    # Runs a program: `red_line` already judged it as `komut` (core/arac/sistem.py `_open_etki`).
+                    return apps.launch_verified(apps.Aday(p.stem, "path", str(p)))
+                os.startfile(str(p))   # any document type: the OS default handler (no extension list; T6)
+                return f"Dosya açıldı: {p}"
+            if _path_like(raw):
+                return f"BULUNAMADI: {p} yok. Tahminle başka bir şey açma; yolu Eray'a sor."
 
-        return "BİLGİ: Doğrudan açılacak güvenli liste veya belge eşleşmedi; gerekiyorsa `run_powershell` kullan."
+        return apps.open_app(raw)
     except Exception as exc:
         return f"AÇMA HATASI: {exc}"
 
