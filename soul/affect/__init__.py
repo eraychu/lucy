@@ -49,7 +49,11 @@ def appraise(event: AffectEvent) -> dict:
     if event.kind == "utterance":
         # A3c: canlı yolda tetik Anlama'nın tutumu (meta["tutum"]); yoksa eski kelime yolu. Tutum `baskasini_tercih`
         # (CT1 B2) burada değil, onarım değerlendirmesinden SONRA `preferred_other` ile işlenir (mind/turn_control).
-        return mood.on_user_message(event.text, signals=event.meta["tutum"] if "tutum" in event.meta else None)
+        if "tutum" not in event.meta:
+            return mood.on_user_message(event.text, signals=None)
+        out = mood.on_user_message(event.text, signals=event.meta["tutum"])
+        _eray_tepkisi(mood.signals_to_hits(event.meta["tutum"]))
+        return out
     if event.kind == "absence":
         return mood.apply_absence(event.minutes)
     if event.kind == "ignored":
@@ -64,6 +68,23 @@ def appraise(event: AffectEvent) -> dict:
         # text = içinde kalan istek, intensity = ukdenin gücü.
         return mood.note_ukde(event.text, event.intensity)
     raise ValueError(f"bilinmeyen duygu olayı: {event.kind}")
+
+
+def _eray_tepkisi(hits: dict) -> None:
+    """Y1 (ADR-058 Task 6, ön-uçuş D13): Eray'ın Anlama'dan gelen tepkisi Lucy'nin açık söz deneyiminin keyfine gider
+    (`core.mind.arbiter.note_eray_reaction`). Yalnız Anlama yolu: eski kelime yolu (`tutum` yok) buraya gelmez. Hakem
+    yüklenmemişse açık deneyim de yoktur. Hata yutulur: duygu işlendi, keyif ikincildir."""
+    import sys
+
+    arbiter = sys.modules.get("core.mind.arbiter")
+    if arbiter is None:
+        return
+    try:
+        arbiter.note_eray_reaction(hits)
+    except (AttributeError, KeyError, TypeError, ValueError, OSError):
+        from core.jarvis_log import swallowed
+
+        swallowed()
 
 
 def preferred_other(tutum, guven) -> None:

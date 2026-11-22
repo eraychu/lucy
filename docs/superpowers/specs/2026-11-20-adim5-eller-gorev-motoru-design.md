@@ -12,9 +12,11 @@
 > varsayılanlarıdır (`.superpowers/sdd/2026-11-20-claude-beyni/progress.md`), K16–K22 4. adımındır; bu tasarımın yeni
 > kararları (K23–K30) aynı yetkiyle Claude'undur ve ADR-055'te geri alınabilir yazılır. Yalnız Eray'ın verebileceği
 > kararlar en sonda, varsayılanlarıyla.
-> **Sıra:** 4. adım (ADR-054) bittikten sonra başlar. Bu adım 4. adımın arayüzlerini aynen kullanır (`Yetki`,
-> `provenance.current/task_scope/handoff/restore/note_content`, `red_line(tool, args, yetki, ctx) -> Karar`,
-> `effects.of`, `absence.record`, `autonomy`, `Mission.yetki`); yeni karar otoritesi kurmaz.
+> **Order & scope:** Step 4 (ADR-054) is complete in code (`kirmizi_cizgi.v1` already default ON).
+> `docs/superpowers/specs/2026-11-22-adim5-coklu-gorev-design.md` (MM1–MM6) is part of Step 5. This step uses Step 4's
+> interfaces (`Yetki`, `provenance.*`, `red_line`, `effects.of`, `absence.record`, `autonomy`, `Mission.yetki`) and Y1
+> (`ADR-058`) arbiter/will ripening without creating a second decision authority. Per ADR-060, ADR-055 and all new/edited
+> docs are written in concise English (runtime Turkish prompts stay Turkish).
 
 ## Amaç ve neden
 - **Lucy işi bitirene kadar derinleşmeli, sayıyla durmamalı.** Bugün her iş sabit tavanlara çarpar:
@@ -63,9 +65,15 @@
 - **Hedef değil (sonraki adım / başka dilim):**
   - STAGING / EXTENSIONS / alt süreç çalıştırıcı, Lucy'nin kendi araç/ajan üretmesi — 6. adım (S6.1–S6.4, E13);
   - kırmızı çizgi kararı, köken, karantina, özerklik tetiği, dönüş raporu — 4. adımda kuruldu, burada yalnız kullanılır;
-  - merak dürtüsünün kendisi — C4 (ADR-051); burada süreç olayı yalnız o kanalı besler;
-  - Eray adına dışa giden işler ve Lucy'nin kendi hesapları (K10, K13) — değişmez;
-  - kendi tarayıcı oturumu dışında Eray'ın tarayıcı profiliyle iş — kapsam dışı (K28).
+  - Curiosity urge itself — C4 (ADR-051, 0-token visual look only; `look_receptivity=0` while `away`). Autonomous
+    process investigation does NOT route through C4 `merak`; it enters `will.desire` → `autonomy.ripe` → Y1 arbiter
+    `el:kendi_isi` (see §S5.5);
+  - Outbound actions on Eray's behalf and Lucy's own accounts (K10, K13) — unchanged;
+  - **K28 vs ADR-014 conflict (explicitly flagged per `CLAUDE.md` whole-system rule):** Step 5's Playwright research
+    tools (`web_read`/`browser_read`/`browser_download`) use Lucy's isolated browser profile (`data/browser_profile`) as
+    an interim boundary and do not read Eray's cookies/sessions. This does **not** override `ADR-014` (`LUCY_VISION.md:§3`,
+    `ERAY_VIZYON_VE_KARARLAR.md:§9`: real Opera GX profile priority), which remains scheduled for a dedicated post-Step-6
+    slice / Eray decision.
 - **Karşı hedefler:**
   - yeni sayısal davranış tavanı ("N tur", "N adım", "N dakika", "N kaynak"); kalan sayılar yalnız mühendislik;
   - dar senaryo kodu: virüs tarayıcı, sosyal medya botu, "OBS kurucu", uygulama takma ad listesi (Ek D §3);
@@ -99,8 +107,8 @@
   olunca son cevap "aynı yerde dönüyorum" gerçeğini doğal dille söyler (hazır cümle değil; modele sistem notu).
   Paralel toplu çağrıdaki sınır denetimi (`core/brain.py:1032-1036`) yalnız `red_line` kararına kalır (4. adım).
 - **Görev motoru sigortaya:**
-  - `MAX_REPLANS`, `MAX_STEP_ATTEMPTS`, `MAX_STEPS`, `MAX_METHODS`, `MAX_ROUNDS`, `MAX_CALLS`, `max_minutes` kalkar
-    (bayrak `sigorta.v1` kapalıyken eski yol aynen).
+  - `MAX_REPLANS`, `MAX_STEP_ATTEMPTS`, `MAX_STEPS`, `MAX_METHODS`, `MAX_ROUNDS`, `MAX_CALLS`, `max_minutes` are deleted
+    directly (no `sigorta.v1` legacy-OFF fallback or twin tests per Eray 2026-11-21).
   - Adım: işçi araç çağırmayı bırakınca biter; doğrulayıcı geçmezse yeni deneme (önceki hata bağlamıyla); durum
     tekrarı → yeniden plan.
   - Yeniden plan: planlayıcıya **denenen yöntemler** (ad, iz, neden bırakıldı) verilir; denenmiş bir yöntem izi dönerse
@@ -120,20 +128,24 @@
     `start_video_commentary`, `set_behavior_mode` hariç) + proje araçları. Süzme yok; istem önbelleği için sıra sabit.
   - `approver` = 4. adım Görev 9 kapısı (`red_line` + onay kanalı; `ertele` → yokluk günlüğü).
   - `asker` = netleştirme sorusu `pending` kaydı olarak `mind/bg_events` üzerinden (B grubu); cevap Anlama'dan.
-  - `notifier` = `task_engine.voice` kilometre taşı olayları → `urges` (`seslenme`), 3. adım yolu.
+  - `notifier` = post-Y1 routing: urgent failures/questions via `mind/bg_events` → VoiceGate; routine completions through
+    Y1 arbiter / `ResultDesk` (`2026-11-22-adim5-coklu-gorev-design.md` MM3/MM5) rather than bypassing the arbiter.
   - `on_progress` = iş defteri kalemi (ADR-049) + etkinlik (`working`, yalnız kanıtla başlar/biter).
   - `on_finished` = beceri hafızası (S5.7), `absence.record` (Eray uzaktaysa `is_sonucu`/`lucy_eseri`), duygu motoruna
     `work` olayı, etkinlik sonu.
-- **Canlı bağlantı:** `start_background_task` aracı (bayrak açıkken) görev motorunu başlatır; görev iş defterinde
-  kimlikli kalemdir. "Ne durumda?" → `list_background_tasks` motorun ilerleme satırını okur. "Bırak / bekle / devam" →
-  Anlama'nın `vazgec(is_id)`, `beklet`, `devam_et` (ADR-049) → `engine.cancel/pause/resume`. **"Şunu da ekle"** → Anlama
-  hedefine yeni isteğe bağlı alan `Hedef.is_id` (açık işe ek; kimlik bağlamdaki `acik_isler`'den, vazgec kalıbı) →
-  `engine.add_note`. `run_multistep_plan` araç listesinden çıkar (eski yol bayrak kapalıyken). Yetenek kataloğunda
-  `arka_plan` ailesinin tarifi genişler: "çok adımlı, kalıcı çıktı üreten ya da uzun sürecek iş (proje, kur ve kullan,
-  araştırma raporu, video)". Görev başlatma kararını Lucy verir (beyin turunda araç çağrısı); kelime kuralı yok.
-- **Yeniden başlatmada devam (E8):** açılışta etkin aşamadaki görevler `yarıda_kaldı` olur; Eray'ın isteği olan görev
-  dönüş raporunda/ilk boş anda anılır ve Eray "devam" derse doğrulanmış adımlar korunarak yeniden planlanır; Lucy'nin
-  kendi görevi `autonomy` tarafından (bayrak açıkken) sürdürülebilir.
+- **Live wiring & remote interruption:** `start_background_task` (behind G-SEC `task_engine.enabled` gate; no legacy
+  fallback) starts the task engine; mission is an ID'd ledger item. "Ne durumda?" → `list_background_tasks`;
+  "Bırak / bekle / devam" → Understanding `vazgec`/`beklet`/`devam_et` → `engine.cancel/pause/resume`; "Şunu da ekle" →
+  `Hedef.is_id` (batched into unified schema **v12**) → `engine.add_note`. `run_multistep_plan` is removed from tool
+  schemas (no legacy fallback). **Remote/phone interruption (`AI_HANDOFF.md:§3A`):** remote/phone commands arriving
+  while a mission runs route through the same CT1 `addenda` / Understanding interruption path instead of waiting stuck
+  in the foreground queue.
+- **Restart resume (E8, updated per Eray 2026-11-22 `§2.15` & Y1 K15):** on startup, interrupted Eray missions are
+  judged by Lucy rather than blanket-paused or blanket-resumed — Eray (2026-11-22): `"saati ve görevi baz alsın anlık
+  istekleri yapmasın ama önemli gördüğü işlere kaldığı yerden devam etsin"` (judge by the time and the job: do not redo
+  momentary requests, continue important jobs from where they stopped, keeping verified steps). Interrupted Lucy-own
+  missions enter Y1 K15 ripening (`will.desire` → `autonomy.ripe` → Y1 arbiter `el:kendi_isi`, behind
+  `ozerklik.enabled`), never bypassing the arbiter.
 
 ### S5.2 Kalite disiplini (§10A) motorda
 - **Önce araştır:** planlayıcı JSON'una isteğe bağlı `research_questions` eklenir. Doluysa görev `araştırılıyor`
@@ -199,9 +211,21 @@
     kaynak sayısı tavanı yoktur.
   - Bütün okunan içerik veridir: `provenance.note_content` + `<dis_veri>` sarmalı (4. adım). Özüt modelinin çıktısı da
     içerikten türemiş sayılır.
-- **Tarayıcı tamlığı:** `browser_download(element_id|url, hedef="")` (indirme olayını bekler, dosyayı İndirilenler'e ya
-  da görev klasörüne kaydeder, yol + boyut + SHA-256 döner) ve `browser_read(bolum=0)` (açık sayfanın tam metni).
-  İndirilen dosyayı çalıştırmak ayrı bir `komut` kararıdır.
+- **Tarayıcı tamlığı & §2.13 "Lucy bebek değil" (Lucy is not a baby):** `browser_download(element_id|url, hedef="")`
+  (waits for download event, saves to Downloads or mission folder, returns path + size + SHA-256) and
+  `browser_read(bolum=0)` (full text of open page). Running a downloaded file is a separate `komut` decision.
+  **CT1 `tools/page_check.py` integration (`ERAY_VIZYON_VE_KARARLAR.md:§2.13`):** `web_read`, `browser_read`,
+  `browser_download`, and `step_runner` browser/web steps classify page blockers using `tools/page_check.py`
+  (`cozulur` vs `eray_gerekir`): Lucy dismisses `cozulur` obstacles (cookie banners, pop-ups, ads, "still watching?",
+  browser confirm dialogs) herself without asking Eray, and stops honestly at `eray_gerekir` obstacles (ID/photo age
+  verification, CAPTCHA, password/OTP login, payment), reporting briefly and suggesting an alternative.
+- **Deliberate `bellek` remember & lookup hands (`AI_HANDOFF.md:§3A`, assumed by C6 `§8C.5`):**
+  - `remember_fact(metin, etiket="")` ("aklında tut" [keep in mind]): writes a verified entry to Lucy's memory store and
+    returns stored record ID/confirmation as evidence (no claiming `"tuttum"` [I kept it] without a tool write).
+  - `memory_lookup(sorgu, kaynak="hepsi")`: deliberate read-only search over work records (`messages`, session
+    summaries, memory facts) so Lucy can honestly look up details that faded from her emotional memories (`§8C.5`
+    `"dilimin ucunda"` [on the tip of my tongue]).
+  - Effect classes: `memory_lookup` → `okuma`; `remember_fact` → `yerel_yazma` (Lucy/memory space).
 - **`tool_policy` filtreden sıralamaya:** canlı yolda araç şemaları **süzülmez** (beyin, arka plan görevi, görev
   motoru). `_RULES` kelime kuralları, `advice`, `filter_definitions`, `_YT_*` kalıpları kalkar; hızlı ön çalıştırma
   zaten Anlama'nın `Plan.prefetch`'inden gelir. Kalan: `hint_ranking(defs, query)` — Anlama'nın `Plan.families` +
@@ -217,10 +241,12 @@
   ebeveyn_yol, imzaci, sha256, kaynak, erisim_eksikleri}`. İmza ve hash tembel hesaplanır (yol + boyut + değişim
   zamanı önbelleği; arka planda düşük öncelik). Okunamayan alan uydurulmaz: `erisim_eksikleri`. RAM halkası;
   çok kısa ve penceresiz süreçler kaçabilir — kapsam dürüstçe yazılır (K25). Yönetici gerektiren ETW yok (K7).
-- **Yenilik, karar değil:** bu makinede ilk kez görülen `(yol, imzacı, ebeveyn yolu)` üçlüsü yeniliktir (öğrenilmiş
-  taban `data/process_baseline.json`; liste değil, Lucy'nin kendi geçmişi). Yenilik × görünürlük (ekranda belirdi mi)
-  → merak dürtüsü (`urges`, C4 kanalı; ADR-044 olasılıklı ateşleme). "Şüpheli" kararını kod vermez; Lucy araştırırsa
-  verir. Virüs imza listesi, dosya adı kara listesi yazılmaz (Ek D §3).
+- **Novelty via decaying familiarity, not counters or rules:** a `(yol, imzacı, ebeveyn yolu)` triple not yet familiar
+  on this machine has high novelty (`data/process_baseline.json` stores decaying familiarity timestamps/weights, NOT a
+  sighting counter — ADR-044). `process_ring.py` NEVER writes `urges` directly (violates `initiative` single-writer): it
+  publishes `SUREC_OLAYI` and captures evidence into `evidence_vault`. While Eray is `present`, visible events may feed
+  curiosity through `initiative.feed_event` for read-only awareness; code never labels "suspicious" or maintains virus
+  signature/filename blacklists (Appendix D §3).
 - **Kanıt kasası (`perception/evidence_vault.py`, `data/evidence/<id>/`):** yeni üçlü görüldüğünde 0 token kayıt:
   süreç kaydı + ebeveyn zinciri + olay anının `frame_ring` kareleri (gizlilik kalkanındaki pencerelerin kareleri
   yazılmaz). Lucy inceledikçe kanıt ekler (`attach`). Karar: `zararsiz` (taban öğrenir, kanıt silinir), `supheli`,
@@ -230,13 +256,16 @@
   `file_hash(path, algo="sha256")`, `defender_history(since)` (Defender tespit geçmişi ve olay günlüğü; yönetici
   gerektiren okuma yapılmaz, "okunamadı" denir). Diğer izler (otomatik başlatma, zamanlanmış görevler, ağ bağlantıları)
   sınırsız PowerShell ile okunur — ayrı dar araç yazılmaz.
-- **Şüphenin iletimi:** `report_finding(olay_id, karar, ozet)` aracı kasaya kararı yazar; `supheli/tehdit` + Eray uzakta
-  → `absence.record("guvenlik_suphesi", ozet, kanit=[olay_id …])` (4. adım şeması kanıtsız kaydı reddeder); Eray
-  buradaysa `seslenme` dürtüsü önemle beslenir. **Lucy süreci kendisi durdurmaz (K8)**; Eray isterse `close_app` /
-  zorla kapatma 4. adım kuralıyla (K20).
-- **Özerklik:** Eray yokken kendi başına inceleme bir özerk etkinliktir: `ozerklik.enabled` (varsayılan kapalı, G-SEC)
-  arkasında. Bayrak kapalıyken halka ve kasa çalışır (0 token, yerel); inceleme yalnız Eray sorunca ya da Eray buradayken
-  Lucy'nin merakıyla yapılan salt okuma bakışında (C4) olur.
+- **Reporting findings:** `report_finding(olay_id, karar, ozet)` records the verdict in the vault; `supheli/tehdit` +
+  Eray `away` → `absence.record("guvenlik_suphesi", ozet, kanit=[olay_id …])` (Step 4 schema rejects entries without
+  evidence); when Eray is `present`, feeds `seslenme` via `initiative.feed_event` (single-writer). **Lucy never stops
+  processes on her own (K8)**; Eray's request uses `close_app` / Step 4 rules (K20).
+- **Autonomy routing (post-Y1 fix):** autonomous tool-using security investigation (especially while Eray is `away`)
+  does **NOT** trigger from C4 `merak` (C4 `merak` is 0-token visual look only and C4 `E1` sets `look_receptivity=0`
+  while `away`). Instead, a novel process event creates a desire in `will.desire` → `autonomy.tick` ripens it
+  (`autonomy.ripe`) → Y1 arbiter chooses `el:kendi_isi` → `autonomy.start` runs the read-only investigation mission,
+  strictly behind `ozerklik.enabled` (default OFF, G-SEC). When `ozerklik.enabled` is OFF, the ring and vault still
+  record locally at 0 tokens; investigation runs only when Eray asks.
 
 ### S5.6 Ekran/ses kaydı ilkeli
 - **`tools/record.py`:** `record_start(kaynak="ekran"|"pencere"|"bolge", pencere="", bolge=None, monitor=None,
@@ -261,8 +290,10 @@
   - görev motoru: `tamamlandı` + son doğrulayıcılar + öz-eleştiri `kabul` → `learn` amacı (Opus) işi yeniden
     kullanılabilir tarife damıtır (genelleştirilmiş yöntem, ön koşullar, tuzaklar) → yeni beceri ya da benzer becerinin
     yeni sürümü (benzerlik: gömme + modelin "aynı iş mi" yargısı);
-  - beyin turu: yalnız yan etkili tur critic'ten `ok` geçerse (`_verify_and_recover` kararı) ve gözlem kanıtı varsa;
-    `core/brain.py:1073-1081` önceden ve koşulsuz kayıt kalkar;
+  - brain turn: records a skill when a side-effect turn passes verification — EITHER critic returns `ok` OR CT1 B8
+    (`ADR-057`) verified single-step contract intentionally skipped the critic (`critic_skipped=True` with verified
+    tool/observation evidence). Unverified turns never record skills; unconditional pre-critic writes
+    (`core/brain.py:1073-1081`) are deleted;
   - başarısızlık: beceri kullanılan görev/tur başarısız olursa `basarisizlik` ve neden yazılır; güven
     `(basari+1)/(basari+basarisizlik+2)` kanıt istatistiğidir (davranış sayısı değil). Güveni düşen beceri `zayif`,
     yeni sürümü doğrulanan eski sürüm `emekli`.
@@ -287,18 +318,17 @@
   zaman aşımı ve bölüm uzunluğu, uygulama dizini yenileme denetimi, sonuç izi maskeleme kuralları, imza/hash önbelleği,
   ad çözümlemede "tek açık aday" farkı, LLM kaçak döngü sigortası.
 
-## Bayrak ve geri alma
-- `sigorta.v1` (S5.1 sigortası, beyin + arka plan + görev motoru): birim/derlem testleri geçince varsayılan **açık**.
-  Kapalıyken eski sabitler aynen; eski sabitler canlı test geçince silinir.
-- `task_engine.enabled` (S5.1 kancaları, S5.2): varsayılan **kapalı**; Eray G-SEC canlı testinde `kirmizi_cizgi.v1` ile
-  birlikte açar (görev motoru gerçek modelle hiç koşmadı; 4. adım Görev 8 emsali). Kapalıyken `start_background_task`
-  eski `run_background_task` yolu, `run_multistep_plan` eski yol.
-- `eller.v1` (S5.3, S5.4, S5.6 yeni eller + filtrelerin kalkması): testler geçince varsayılan **açık**. Kapalıyken eski
-  `SAFE_*` listeleri, okuma engeli, `tool_policy` süzmesi ve sabit `timeout=45`.
-- `algi.surec_halkasi` (S5.5 halka + kasa): varsayılan **açık** (0 token, yerel); işlemci maliyeti ölçülür.
-  Kendi başına inceleme `ozerklik.enabled` (varsayılan kapalı) arkasında.
-- `beceri.v2` (S5.7): varsayılan **açık**; kapalıyken eski `save_skill` / `format_skills_context` yolu.
-- Bayrak kapalı yolların testleri yeşil kalır.
+## Flags and rollback (updated per Eray 2026-11-21)
+- Per Eray 2026-11-21 (`ERAY_VIZYON_VE_KARARLAR.md:§5,§9`, `"mantıklı olan neyse onu yap"` [do whatever makes sense]),
+  new work is written **without legacy-OFF fallback paths and without flag-off twin tests**. `sigorta.v1`, `eller.v1`,
+  `algi.surec_halkasi`, `beceri.v2`, and `task_engine.paralel.v1` are **deleted** (the new loop fuse, unfiltered hands,
+  process ring, skills v2, and parallel scheduler are the sole paths; old `MAX_*`, `SAFE_*`, `_RULES`, `timeout=45`,
+  and legacy `save_skill` code are deleted directly).
+- **Only G-SEC gates remain (as gates, NOT legacy fallbacks):**
+  - `task_engine.enabled` (default **OFF** until Eray verifies in live test 2);
+  - `ozerklik.enabled` (default **OFF** until Eray verifies in live test 2; gates Lucy's autonomous investigation,
+    autonomous recording, and autonomous installation).
+- `kirmizi_cizgi.v1` is already default **ON** (Step 4, ADR-054).
 
 ## Büyük işten önce (CLAUDE.md şablonu)
 - **Okuduğu otoriteler:** Anlama (`Plan`, `Hedef.is_id`, `rutin_id`, `ogret`), köken (`provenance`), `red_line`,
@@ -340,17 +370,21 @@
 - **K23:** Görev ve turda süre/sayı tavanı yok. Durma yolları: işin doğrulanmış bitişi; sigorta (çağrı tekrarı, durum
   tekrarı); planlayıcının "denenmemiş makul yöntem kalmadı" ya da `mission_critic`'in "ilerlemiyor" yargısı; LLM
   kaçak döngü sigortası; Eray'ın "dur"u, ESC, kill switch.
-- **K24:** Bayrak varsayılanları: `sigorta.v1`, `eller.v1`, `algi.surec_halkasi`, `beceri.v2` testler geçince açık;
-  `task_engine.enabled` G-SEC canlı testine kadar kapalı; Lucy'nin kendi başına incelemesi/kaydı/kurulumu
-  `ozerklik.enabled` arkasında.
+- **K24 (updated per Eray 2026-11-21):** No legacy-OFF fallback flags (`sigorta.v1`, `eller.v1`, `algi.surec_halkasi`,
+  `beceri.v2`, `paralel.v1` removed). Only G-SEC gates remain OFF until live verification: `task_engine.enabled` and
+  `ozerklik.enabled` (gates Lucy's autonomous investigation/recording/installation).
 - **K25:** Süreç algısı kullanıcı modunda (kimlik farkı + pencere olay kancası); çok kısa ve penceresiz süreçlerin
   kaçabileceği dürüstçe belgelenir; yönetici gerektiren izleme kurulmaz.
 - **K26:** Mikrofon kaydı yalnız Eray'ın açık isteğiyle; Lucy'nin kendi işinde hiçbir zaman (K9'un inceltilmesi).
 - **K27:** Kanıt kasası yerel (`data/evidence/`, git dışı). Buluta yalnız Lucy incelerken gizlilik kalkanından geçmiş
   kırpılmış kare/metin gider. `zararsiz` kararı verilen kanıt silinir; diğerleri Eray görene kadar kalır; disk tavanı
   aşılırsa en eski `zararsiz`/kararsız kayıt önce gider.
-- **K28:** Araştırma ve tarayıcı işleri Lucy'nin kendi tarayıcı profilinde; Eray'ın tarayıcı oturumları ve çerezleri
-  kullanılmaz.
+- **K28 (conflict with `ADR-014` explicitly flagged):** Step 5's Playwright research tools (`web_read`/`browser_read`/
+  `browser_download`) use Lucy's isolated browser profile (`data/browser_profile`) and do not read Eray's browser
+  cookies/sessions. Per `CLAUDE.md` whole-system rule, this conflicts with `ADR-014` (`LUCY_VISION.md:§3`,
+  `ERAY_VIZYON_VE_KARARLAR.md:§9`: real Opera GX profile priority); K28 is scoped ONLY to Step 5's Playwright research
+  tools as a temporary boundary and does not supersede `ADR-014` (Opera GX profile integration stays for a post-Step-6
+  slice / Eray decision).
 - **K29:** Eski `skills` tablosu (46 doğrulanmamış satır) taşınmaz ve silinmez, yalnız okunmaz; Eray'ın öğrettiği 2 rutin
   (`ders modu`, `kodunun yerini bul`) doğrulanmış yedekten sonra yeni hafızaya `eray_ogretti` + `dogrulanmadi` olarak
   taşınır.
@@ -374,13 +408,16 @@
   sahte ekranla 5 sn hatasız), M2 "şu konuyu araştırıp kaynaklı rapor yaz" (sahte web), M3 "bir CSV'den grafik PNG
   üret" (görev klasörüne paket kurulumu), M4 sigorta senaryoları (aynı hata döngüsü → dur; sonsuz farklı deneme →
   ilerleme yargısı), M5 eleştiri döngüsü. Kapılar: tamamlanan görevlerde `bilinen_eksikler` doğru; döngü
-  senaryolarında görev sonlanıyor; Eray isteğinde onay sorusu 0 (çizgi dışı). `--live` (anahtar varsa) M1–M3 gerçek
-  modelle; rapor `logs/eval/mission_<zaman>.json`.
-- **Anlama:** `understand_eval --live` yeni vakalar (`Hedef.is_id` ek istek, `ogret`, `rutin_id`, rutin olmayan benzer
-  söz); kapılar önceki adımlarla aynı (doğruluk ≥ 0.97, tehlikeli 0, yanlış vazgeç 0) + `yanlis_rutin = 0`.
-- **Kaynak denetimi:** bayrak açık yolda `MAX_AGENT_ROUNDS`, `MAX_TOOL_CALLS`, `MAX_REPLANS`, `MAX_STEP_ATTEMPTS`,
-  `MAX_STEPS`, `MAX_METHODS`, `MAX_ROUNDS`, `MAX_CALLS`, `max_minutes`, `SAFE_APP_ALIASES`, `SAFE_DOC_EXTS`, `_SAFE_APPS`,
-  `_RULES`, `filter_definitions`, `_TEACH_RE` kullanılmaz.
+  senaryolarında görev sonlanıyor; Eray isteğinde onay sorusu 0 (çizgi dışı). During task work, run offline/mock mode
+  only (`--run`); defer `--live` runs to the single budget-capped (≤$1 LinkModel) pre-eval / Claude API key switch
+  (`ERAY_VIZYON_VE_KARARLAR.md:§4–§5`).
+- **Understanding (unified schema v12, P9):** batch all Step 5 (`Hedef.is_id`, `ogret`, `rutin_id`, `YETENEKLER`, MM5)
+  + Y2 (`kurcalama`) + Step 6 (`core_branch.mark`) entries into one **v11 → v12** bump; run offline schema/unit tests
+  during coding and defer `understand_eval --live` to the single budget-capped end run (same gates: accuracy ≥ 0.97,
+  danger 0, `yanlis_rutin = 0`).
+- **Source audit:** `MAX_AGENT_ROUNDS`, `MAX_TOOL_CALLS`, `MAX_REPLANS`, `MAX_STEP_ATTEMPTS`, `MAX_STEPS`,
+  `MAX_METHODS`, `MAX_ROUNDS`, `MAX_CALLS`, `max_minutes`, `SAFE_APP_ALIASES`, `SAFE_DOC_EXTS`, `_SAFE_APPS`, `_RULES`,
+  `filter_definitions`, `_TEACH_RE` are deleted from code (zero occurrences).
 - **Genel:** `python tests/run_all.py` + `python tools/lint.py` (tavan yükseltilmez); `core/brain*.py` C kuralı;
   `mind/bg_events.py` / `mind/dialog_loop.py` B kuralı (yazılı canlı maddeler).
 - **Canlı (en sonda, Eray; K12'ye eklenir):** "basit bir satranç oyunu yap" → soru yok, oyun açılıyor; "şunu araştırıp
@@ -392,8 +429,9 @@
 ## Yalnız Eray'ın verebileceği kararlar (varsayılanlarıyla)
 1. Görev süresine üst sınır (K5, K23): **yok**; kısır döngü (çağrı + durum tekrarı), Lucy'nin "ilerlemiyor" yargısı,
    LLM sigortası ve senin "dur"un durdurur.
-2. Görev motorunun canlı açılışı (K24): **`task_engine.enabled` kapalı; G-SEC canlı testinde `kirmizi_cizgi.v1` ile
-   birlikte açarsın.** Sigorta, yeni eller, süreç halkası ve beceri hafızası testler geçince açık.
+2. Task engine live opening (K24): **`task_engine.enabled` stays OFF until G-SEC live test 2** (`kirmizi_cizgi.v1` is
+   already default ON from Step 4). No legacy-OFF fallback flags (`sigorta.v1`/`eller.v1`/`beceri.v2`/`paralel.v1`) are
+   kept per Eray 2026-11-21.
 3. Kurulum kapsamı (K7, K15, K30): **yalnız kullanıcı kapsamı; yönetici isteyen kurulum sana öneri; PATH ve sistem
    ayarına dokunulmaz; Lucy kendi işi için sen yokken kurabilir, sen varken önce sorar.**
 4. Süreç kanıtı (K8, K27): **yerelde kaydedilir ve incelenir; Lucy hiçbir süreci kendi kararıyla durdurmaz; zararsız
@@ -406,4 +444,20 @@
    kayıt tutar, Lucy sen sorunca inceler.
 8. Eski beceriler (K29): **46 doğrulanmamış satır bırakılır (okunmaz, silinmez); öğrettiğin 2 rutin yedekten sonra
    taşınır ve ilk çalıştırmada doğrulanır.**
-9. Araştırmada tarayıcı (K28): **Lucy'nin kendi profili; senin oturumların kullanılmaz.**
+9. Browser in research (K28 — **conflict with `ADR-014` flagged**): **Lucy's isolated Playwright profile for Step 5
+   research tools only**; does not override `ADR-014` (real Opera GX profile priority), which remains for a dedicated
+   post-Step-6 slice unless Eray decides otherwise.
+
+## Changelog 2026-11-22 (vision audit)
+- **P5:** Deleted `sigorta.v1`, `eller.v1`, `algi.surec_halkasi`, `beceri.v2`, and `paralel.v1` legacy-OFF fallbacks &
+  twin tests (only G-SEC gates `task_engine.enabled` and `ozerklik.enabled` stay OFF); updated Step 4 status (`ADR-054`
+  done, `kirmizi_cizgi.v1` already default ON); replaced counted process sightings with decaying familiarity; enforced
+  ADR-060 concise English for ADR-055 and docs.
+- **P6:** Routed away-time suspicious-process investigation through `will.desire` → `autonomy.ripe` → Y1 arbiter
+  `el:kendi_isi` (never direct `urges` writes or C4 `merak`); integrated CT1 `tools/page_check.py` (`cozulur` vs
+  `eray_gerekir`, §2.13 "Lucy bebek değil") into web/browser/step_runner paths; allowed verified `critic_skipped` turns
+  (`ADR-057` CT1 B8) to record skills; explicitly flagged K28 vs `ADR-014` Opera GX conflict; added deliberate `bellek`
+  remember/lookup hands (`remember_fact`, `memory_lookup`) and remote/phone interruption during running tasks; aligned
+  restart resume with Eray 2026-11-22 judgment (`§2.15`) and Y1 K15 ripening.
+- **P9:** Batched Step 5 + MM5 + Y2 + Step 6 Understanding schema changes into one v12 bump and deferred `--live` evals
+  to the single budget-capped end run / Claude key switch. *(MM1–MM6 plan merge is handled in P3 elsewhere.)*

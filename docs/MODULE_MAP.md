@@ -65,6 +65,16 @@
 |:---|:---|
 | Self-talk (inner voice): when flag is on, "think" (`think`, `consider`, `_wants_to_think`) and "say" (`_speak_live`) are separate; inner voice's `[istek:]` tag | `core/inner_monologue.py` |
 | Initiative / autonomous behavior decisions (tick's single authority; receptivity `receptivity`, event inputs `feed_event`/`drop_urge`/`note_spoken`/`floor_input`, floor claim `claim_floor`/`floor_still_mine`/`release_floor`, proposal `_propose`) | `core/mind/initiative.py` |
+| **Life engine arbiter** (Y1, ADR-058; flag `yasam.v1`): options from advertisers, absolute gates, IAUS utility choice in the top band, number-free Turkish reason, `yasam.karar` event, experience closing / enjoyment from evidence (`note_eray_reaction`, `note_speech_outcome`, `bitti`) | `core/mind/arbiter.py` (`karar`, `yurut_secim`, `olay_bildir`) |
+| Utility math (response curves, `ve`/`veya`, importance, continuation, weighted band choice) | `core/mind/utility.py` |
+| Verbs and activities as options (`konus`, `takil`, `oner`, `gez`, `hatirla`, `bos_alan`, `el:kendi_isi`; a new hobby = a persona catalog row, not code); pure reads, one narrow try each | `core/mind/advertisers.py` |
+| Lucy's own life store: catalog, likings, satiation, habit, Eray's rhythm (`note_eray_state`, `expected_liveliness`), encounters, acquired interests, enjoyment math `keyif` | `core/mind/life.py` → `data/life.json` (`JARVIS_LIFE_FILE`) |
+| Reflection at a meaningful boundary (`yasam_yansima` purpose; structural validation, no word lists) | `core/mind/life_review.py`, `config/agents.json`, `core/model_policy.py` |
+| Media-title encounter producer (media title only, never window title; D15) | `core/watch_react.py` (`_media_konu`) |
+| Life sim harness + baseline (offline utility/rate checks) | `tools/life_sim.py`, `tests/life_sim_test.py`, `tests/data/life_sim_taban.json` |
+| Rhythm → mood energy resting target (`yasam.v1`; no data = exact baseline) | `soul/mood.py` |
+| Small goals (`tur="amac"` in will; excluded from wish readers) | `core/mind/will.py` |
+| Own-work ripening (`autonomy.tick` marks ripe; `ripe()`; `durdur(mid, neden)` non-refusal stop) | `core/mind/autonomy.py` |
 | **Dürtü (urge) engine + speech floor** (channel level, decay, probabilistic firing, floor `eray`/`lucy`/`bos` + liveness, atomic claim) — ADR-048 | `core/mind/urges.py` (`feed`, `level`, `should_fire`, `discharge`, `floor_set`, `floor_note_turn`, `floor_state`, `floor_blocks`, `try_claim`, `claim_valid`, `release_claim`, `params`, `snapshot`) |
 | **Body urge / spontaneous roaming** (CT1 B9; C5 expands): silent channel `hareket` (not subject to floor, `urges.SESSIZ_KANALLAR`), receptivity `initiative.body_receptivity("hareket")`, roll `initiative.allows_motion("roam")` (flag on), outcome `initiative.note_moved`; sources and etiquette/listening margin/heavy work | `core/mind/body_urge.py`, `core/mind/initiative.py` (`_motion_step`) |
 | Urge speeds, feed amounts, receptivity multipliers, private voice / irade decay durations (SINGLE place; daily drift; not a temperament setting) | `config/persona.yaml` → `ic_dunya:` (reader `soul/persona.ic_dunya()` → `urges.params()`) |

@@ -72,6 +72,10 @@ SETTINGS: dict[str, Setting] = {
     # `task_engine.enabled` ve `kirmizi_cizgi.v1` gerekir (her araç çağrısı tek karar kapısından geçsin).
     "ozerklik.enabled": Setting(bool, False, "Varlığa göre özerklik: Eray yokken Lucy kendi işini görev motoruyla yapar, "
                                 "Eray varken önerir (G-SEC: canlı teste dek KAPALI)"),
+    # Y1 (ADR-058): yalnız sigorta (eski yol yok). Kapalıyken hakem kendiliğinden hiçbir seçenek seçmez; yanıtlar,
+    # Eray'ın istekleri (kabul edilmiş iş dahil), dokunma tepkileri etkilenmez.
+    "yasam.v1": Setting(bool, True, "Yaşam motoru (Y1, ADR-058): kendiliğinden davranış fayda hakeminden; kapalıyken "
+                        "Lucy kendiliğinden hiçbir şey başlatmaz (sigorta; eski yol yok)"),
     # ---- Görme ----
     "vision.fast_model": Setting(str, "qwen/qwen3-vl-8b-instruct", "Hızlı görme modeli", env="JARVIS_FAST_VISION_MODEL"),
     "vision.screen_model": Setting(str, "google/gemini-3.5-flash-lite", "Ekran görme modeli", env="JARVIS_SCREEN_VISION_MODEL"),

@@ -9,6 +9,7 @@ Kullanım:
     python tests/run_all.py --only pet_           # ada göre filtre
     python tests/run_all.py --skip agents_test    # birini atla
     python tests/run_all.py --save docs/BASELINE.md
+    python tests/run_all.py -j 6                  # 6 test süreci aynı anda (SERIAL_TESTS hep tek başına, sonda)
 
 Çıkış kodu: tüm çalıştırılan testler geçtiyse 0, aksi halde 1.
 """
@@ -38,6 +39,14 @@ QUICK_TESTS = {
     "turn_pipeline_test", "omni_watch_test",
 }
 DEFAULT_TIMEOUT = 180
+# Paralel koşuda (-j > 1) yük altında zamanlamaya duyarlı ya da paylaşılan kaynağa dokunan testler: en sonda, tek tek.
+# life_sim_test: asserts real data/*.json mtimes unchanged over its ~2 min run; other tests (attention metrics,
+# self_state, ...) still write data/ and would race with it in parallel.
+# task_engine_tools_test: detached-run check waits only 1 s; under parallel load the crashing child has not even
+# started Python yet, so it reads as running.
+SERIAL_TESTS = {"latency_prompt_test", "pet_visual_test", "life_sim_test", "task_engine_tools_test"}
+# Varsayılan iş sayısı: CPU-2 (en çok 8); JARVIS_TEST_JOBS=1 eski sıralı koşu. Bekçi koşuları -j 6 ile sürekli yeşil.
+DEFAULT_JOBS = int(os.environ.get("JARVIS_TEST_JOBS", "0") or 0) or max(1, min(8, (os.cpu_count() or 2) - 2))
 
 
 def _server_up(port: int = LIVE_PORT) -> bool:
@@ -69,6 +78,17 @@ def run_one(path: Path, timeout: int) -> dict:
     env.setdefault("JARVIS_WILL_FILE", str(Path(tempfile.mkdtemp(prefix="jarvis_test_")) / "will.json"))
     # Taşınan yollar kaydı (final dalga C1) üretim data/moved_paths.json'una yazılmasın.
     env.setdefault("JARVIS_MOVED_PATHS_FILE", str(Path(tempfile.mkdtemp(prefix="jarvis_test_")) / "moved_paths.json"))
+    # Lucy'nin kendi hayatı (Y1, core/mind/life.py) üretim data/life.json'una yazılmasın.
+    env.setdefault("JARVIS_LIFE_FILE", str(Path(tempfile.mkdtemp(prefix="jarvis_test_")) / "life.json"))
+    # 4. adım kalıcı kayıtları da üretime yazılmasın.
+    env.setdefault("JARVIS_ABSENCE_FILE", str(Path(tempfile.mkdtemp(prefix="jarvis_test_")) / "absence.json"))
+    env.setdefault("JARVIS_TOOL_EFFECTS_FILE", str(Path(tempfile.mkdtemp(prefix="jarvis_test_")) / "tool_effects.json"))
+    env.setdefault("JARVIS_LUCY_ACCOUNTS_FILE", str(Path(tempfile.mkdtemp(prefix="jarvis_test_")) / "lucy_accounts.json"))
+    # Lucy'nin duygusu, karakter durumu ve kullanım sayaçları da üretime yazılmasın (soul/mood, core/self_state,
+    # core/metrics; slice-end review Y1).
+    env.setdefault("JARVIS_MOOD_FILE", str(Path(tempfile.mkdtemp(prefix="jarvis_test_")) / "mood.json"))
+    env.setdefault("JARVIS_CHARACTER_STATE_FILE", str(Path(tempfile.mkdtemp(prefix="jarvis_test_")) / "character_state.json"))
+    env.setdefault("JARVIS_USAGE_FILE", str(Path(tempfile.mkdtemp(prefix="jarvis_test_")) / "usage.json"))
     try:
         proc = subprocess.run(
             [sys.executable, str(path)] + (["--live"] if path.stem in LIVE_TESTS else []),
@@ -108,6 +128,7 @@ def main() -> int:
     ap.add_argument("--quick", action="store_true", help="yalnız hızlı çekirdek testler (QUICK_TESTS)")
     ap.add_argument("--skip", action="append", default=[], help="atlanacak test adı")
     ap.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT)
+    ap.add_argument("-j", "--jobs", type=int, default=DEFAULT_JOBS, help="aynı anda koşan test süreci sayısı")
     ap.add_argument("--live", action="store_true",
                     help="canlı Lucy'ye bağlanan testleri de koş (sahte tutma/sallama olayları gerçek duyguya yazılır)")
     ap.add_argument("--save", default="", help="sonucu markdown olarak kaydet")
@@ -125,19 +146,44 @@ def main() -> int:
     # otururken kızdı. Artık yalnız açık --live ile.
     live = bool(args.live) and _server_up()
     results = []
+
+    def _report(r: dict) -> None:
+        print(f"[{r['status']:<7}] {r['name']}  ({r['secs']} sn)", flush=True)
+        if r["status"] != "PASS" or args.verbose:
+            for ln in r["tail"].splitlines():
+                print(f"          {ln}")
+
+    runnable = []
     for path in files:
         if path.stem in LIVE_TESTS and not live:
             results.append({"name": path.stem, "status": "SKIP", "code": None, "secs": 0.0,
                             "tail": "canlı test: run_jarvis3d.py açıkken --live ile çalıştır"})
             print(f"[SKIP]    {path.stem}  (canlı; --live gerekir)")
             continue
-        print(f"[....]    {path.stem}", end="\r", flush=True)
-        r = run_one(path, args.timeout)
-        results.append(r)
-        print(f"[{r['status']:<7}] {r['name']}  ({r['secs']} sn)")
-        if r["status"] != "PASS" or args.verbose:
-            for ln in r["tail"].splitlines():
-                print(f"          {ln}")
+        runnable.append(path)
+
+    jobs = max(1, args.jobs)
+    if jobs == 1:
+        for path in runnable:
+            print(f"[....]    {path.stem}", end="\r", flush=True)
+            r = run_one(path, args.timeout)
+            results.append(r)
+            _report(r)
+    else:
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+        par = [p for p in runnable if p.stem not in SERIAL_TESTS]
+        ser = [p for p in runnable if p.stem in SERIAL_TESTS]
+        with ThreadPoolExecutor(max_workers=jobs) as pool:
+            futs = [pool.submit(run_one, p, args.timeout) for p in par]
+            for f in as_completed(futs):
+                r = f.result()
+                results.append(r)
+                _report(r)
+        for path in ser:
+            r = run_one(path, args.timeout)
+            results.append(r)
+            _report(r)
+        results.sort(key=lambda r: r["name"])
 
     counts = {k: sum(1 for r in results if r["status"] == k) for k in ("PASS", "FAIL", "TIMEOUT", "SKIP")}
     summary = (f"PASS {counts['PASS']} | FAIL {counts['FAIL']} | TIMEOUT {counts['TIMEOUT']} "

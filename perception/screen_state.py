@@ -119,6 +119,27 @@ def page_of(title: str) -> tuple[str, str]:
     return "diger", t
 
 
+# Yayın servisinin kendi sekme biçimi: "<başlık> - YouTube", "<başlık> | Netflix", "<başlık> - Twitch" (biçim okuması).
+# Yerel oynatıcılar (VLC/MPC) yok: onların başlığı Eray'ın dosya adıdır, kalıcı depoya konu olarak girmez.
+_SERVICE_SUFFIX_RE = re.compile(
+    r"\s+[-—–|]\s+(?:youtube|netflix|prime video|disney\+|twitch|blutv|exxen|mubi|crunchyroll|tabii|gain)\s*$",
+    re.IGNORECASE)
+
+
+def media_title_of(title: str) -> str:
+    """Kesin tanınmış bir yayın sayfasının içerik başlığı; değilse "" (biçim okuması, kalıcı kayıt için katı yol).
+    `page_of`'un "medya" dalı geniş etkinlik kalıbına dayanır (posta/sohbet/belge başlığındaki "film" kelimesi);
+    kalıcı depoya giden konu yalnız servisin kendi sekme sonekinden gelir."""
+    t = " ".join(str(title or "").split())
+    for _ in range(2):
+        t = _BROWSER_SUFFIX_RE.sub("", t)
+    t = _COUNT_PREFIX_RE.sub("", t).strip()
+    m = _SERVICE_SUFFIX_RE.search(t)
+    if not m:
+        return ""
+    return t[:m.start()].strip()
+
+
 _TITLE_NOISE_RE = re.compile(r"[^\w\s]|[\d_]")
 
 

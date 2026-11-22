@@ -46,6 +46,7 @@ from typing import Any, Callable
 from core.jarvis_log import swallowed as _swallowed
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
+from core.data_paths import data_file  # noqa: E402
 CONTRACT_VERSION = 1
 TURLER = ("is_sonucu", "lucy_eseri", "onay_bekliyor", "hatirlatma", "guvenlik_suphesi", "olay")
 KARARLAR = ("anlat", "kayit")
@@ -163,7 +164,7 @@ def _kc_v1() -> bool:
 
 # ---------------------------------------------------------------- kalıcılık (rapport / will kalıbı)
 def _store() -> Path:
-    return Path(os.getenv("JARVIS_ABSENCE_FILE") or (BASE_DIR / "data" / "absence.json"))
+    return data_file("JARVIS_ABSENCE_FILE", "absence.json")
 
 
 def _norm_record(d: Any, lossy: list) -> dict | None:

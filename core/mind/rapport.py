@@ -27,7 +27,8 @@ from core.jarvis_log import swallowed as _swallowed
 from core.understanding.schema import DAVRANISLAR, GECERLILIK
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
-STORE = Path(os.getenv("JARVIS_RAPPORT_FILE") or (BASE_DIR / "data" / "rapport.json"))
+from core.data_paths import data_file  # noqa: E402
+STORE = data_file("JARVIS_RAPPORT_FILE", "rapport.json")
 # "konuşma" şemsiyedir: sus ricası yorumu, seslenmeyi, iç sesi ve anlatımı da kapsar.
 KONUSMA_ALTI = ("yorum", "seslenme", "ic_ses", "anlatim")
 # Lucy'yle konuşmak ya da bilgisayardan uzaklaşmak "yeni bir etkinlik" değildir: rica sürer.

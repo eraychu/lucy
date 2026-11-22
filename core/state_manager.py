@@ -18,8 +18,9 @@ import time
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+from core.data_paths import data_file  # noqa: E402
 # JARVIS_LUCY_STATE_FILE: testler gerçek kullanıcı modlarından (sessiz mod vb.) yalıtılsın.
-STATE_PATH = Path(os.getenv("JARVIS_LUCY_STATE_FILE") or (BASE_DIR / "data" / "lucy_state.json"))
+STATE_PATH = data_file("JARVIS_LUCY_STATE_FILE", "lucy_state.json")
 
 VALID_POSES = {
     "standing", "walking", "sitting", "ledge_sitting", "lying_side", "sleeping", "sulking",

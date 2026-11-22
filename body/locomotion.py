@@ -61,6 +61,8 @@ class LocomotionMixin:
                 self._handle_cmd(self._cmd_q.get_nowait())
             except Exception:
                 _swallowed()
+        if getattr(self, "_roam_req", None) and not self._walk_target:
+            self._report_roam_end()   # istekli yürüyüş bitti (vardı / yolda durdu): sonuç gövdenin yerinden
 
         now = time.time()
         dt = min(0.1, max(1e-4, now - self._last_tick))
@@ -223,28 +225,85 @@ class LocomotionMixin:
             _walk_log(f"gezinme hedefi x={hedef['x']} ({hedef.get('monitor', '')})")
             return bool(self.enqueue({"op": "walk_to", "x": int(hedef["x"]), "source": "auto"}))
         niyet = str(hedef.get("niyet") or "")
-        return bool(niyet) and bool(self.enqueue({"op": "roam", "niyet": niyet, "source": "auto"}))
+        cmd = {"op": "roam", "niyet": niyet, "source": "auto"}
+        for k in ("ekran", "istek"):   # Eray'ın istediği yön ve isteğin kimliği (sonuç `initiative.note_walk`'a)
+            if hedef.get(k):
+                cmd[k] = str(hedef[k])
+        return bool(niyet) and bool(self.enqueue(cmd))
 
     def _roam_to(self, cmd: dict) -> bool:
         """GUI iş parçacığı (`_handle_cmd`): `roam` niyetinin yerini çöz ve oraya yürü. Kuyrukta beklerken Lucy
         tutulduysa/düştüyse/oturduysa yürümez. Yer yoksa False (yalnız günlük; dürtü backend'de zaten harcandı).
         CT1 final: kuyrukta beklerken başka bir yürüme (Eray'ın walk_to'su) başladıysa onu ezmez; ayakta değilken (iniş,
         yatma) yürümez."""
+        cmd = cmd or {}
+        istek, ekran = str(cmd.get("istek") or ""), str(cmd.get("ekran") or "")
         if self._dragging or self._dropping or self._walk_target or getattr(self, "_sitting", None) is not None:
+            self._report_walk(istek, "engellendi", neden="o an tutuluyordun, düşüyordun ya da zaten yürüyordun")
             return False
         try:
             from core import posture
             if posture.current() != "standing":
+                self._report_walk(istek, "engellendi", neden="ayakta değildin")
                 return False
         except (ImportError, AttributeError, RuntimeError):
+            self._report_walk(istek, "engellendi", neden="duruşun okunamadı")
             return False
-        hedef = self._roam_destination(str((cmd or {}).get("niyet") or ""))
+        hedef = self._roam_destination(str(cmd.get("niyet") or ""), ekran)
         if not hedef:
-            _walk_log(f"gezinme: '{(cmd or {}).get('niyet')}' için uygun yer yok")
+            _walk_log(f"gezinme: '{cmd.get('niyet')}' ({ekran or 'yön yok'}) için uygun yer yok")
+            self._report_walk(istek, "yer_yok", neden=self._roam_no_place(ekran))
             return False
         _walk_log(f"gezinme hedefi x={hedef['x']} ({hedef.get('monitor', '')})")
-        self._handle_cmd({"op": "walk_to", "x": int(hedef["x"]), "source": str((cmd or {}).get("source") or "auto")})
+        self._handle_cmd({"op": "walk_to", "x": int(hedef["x"]), "source": str(cmd.get("source") or "auto")})
+        if istek:
+            self._roam_req = {"istek": istek, "x": int(hedef["x"]), "geom": hedef.get("geom")}
+            self._report_walk(istek, "yola_cikti")
         return True
+
+    def _report_walk(self, istek: str, durum: str, neden: str = "") -> None:
+        """İstekli yürüyüşün kabuktaki gerçek sonucu backend'e (`initiative.note_walk`; istek kimliği yoksa hiçbir
+        şey). Bildirim düşerse yürüyüş yine sürer; istek tarafı "haber gelmedi" der (sahte başarı yok)."""
+        if not istek:
+            return
+        try:
+            from core.mind import initiative
+            initiative.note_walk(istek, durum, neden=neden)
+        except (ImportError, AttributeError, TypeError, ValueError, RuntimeError):
+            _swallowed()
+
+    def _roam_no_place(self, ekran: str) -> str:
+        """Yer bulunamadıysa nedeni (geometriden): o yönde monitör yok mu, yoksa o ekranda boş yer mi yok."""
+        if not ekran:
+            return "gidecek boş bir yer yoktu"
+        from body import destinations
+        try:
+            yan = destinations.yandaki(self._roam_screens(), {"x": self.x(), "w": self.width()}, ekran)
+        except (RuntimeError, OSError, AttributeError, TypeError, ValueError):
+            _swallowed()
+            return "ekranlar okunamadı"
+        if not yan:
+            return {"sol": "solunda başka bir ekran yoktu", "sag": "sağında başka bir ekran yoktu"}.get(
+                ekran, "başka bir ekran yoktu")
+        return "o ekranda gidecek boş bir yer yoktu"
+
+    def _report_roam_end(self) -> None:
+        """İstekli yürüyüş durdu (`_walk_target` boşaldı: vardı, tutuldu, engele takıldı, durduruldu). Varış
+        varsayılmaz: gövdenin ortası hedef monitörde ve hedefe bir adım mesafesindeyse `vardi`, değilse `yarida`."""
+        req, self._roam_req = self._roam_req, None
+        try:
+            cx = self.x() + self.width() / 2.0
+            geom = req.get("geom")
+            ekranda = True
+            if geom:
+                gx, _gy, gw, _gh = geom
+                ekranda = gx <= cx < gx + gw
+            vardi = ekranda and abs(cx - float(req["x"])) <= 2 * WALK_STEP_PX
+        except (RuntimeError, AttributeError, TypeError, ValueError, KeyError):
+            _swallowed()
+            vardi = False
+        self._report_walk(str(req.get("istek") or ""), "vardi" if vardi else "yarida",
+                          neden="" if vardi else "yolda durdun, hedefe varmadın")
 
     def _roam_screens(self) -> list[dict]:
         """Monitörlerin çalışma alanları (Qt mantıksal koordinat; yalnız GUI iş parçacığında)."""
@@ -264,7 +323,7 @@ class LocomotionMixin:
 
         return [w for w in pet_windows.list_windows(exclude_hwnds=self._own_hwnds()) if not is_own_title(w.title)]
 
-    def _roam_destination(self, niyet: str) -> dict | None:
+    def _roam_destination(self, niyet: str, ekran: str = "") -> dict | None:
         """Niyetin yeri (K4: geometri kabukta; GUI iş parçacığı): monitörlerin çalışma alanları, Lucy'nin penceresi ve
         görünür pencereler `body/destinations.resolve`'a TEK koordinat uzayında (Qt mantıksal) verilir — Win32 pencere
         dikdörtgenleri kenar oturmanın dönüşümüyle (`_ledge_logical`) çevrilir (DPI %125/%150). Monitör boşluğu pencere
@@ -279,4 +338,8 @@ class LocomotionMixin:
             _swallowed()
             return None
         monitors = destinations.mark_empty(monitors, windows)
-        return destinations.resolve(niyet, pet, monitors, windows, random)
+        hedef = destinations.resolve(niyet, pet, monitors, windows, random, ekran=ekran)
+        if hedef:   # varış denetimi için hedef monitörün geometrisi (`_report_roam_end`)
+            geom = next((m["geom"] for m in monitors if str(m.get("ad") or "") == hedef.get("monitor")), None)
+            hedef = dict(hedef, geom=geom)
+        return hedef

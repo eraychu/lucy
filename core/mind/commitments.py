@@ -34,7 +34,8 @@ import time
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
-STORE = Path(os.getenv("JARVIS_COMMITMENTS_FILE") or (BASE_DIR / "data" / "commitments.json"))
+from core.data_paths import data_file  # noqa: E402
+STORE = data_file("JARVIS_COMMITMENTS_FILE", "commitments.json")
 RUNNING = "çalışıyor"
 STOPPED = "durduruldu"
 OPEN_STATES = ("netleştirme bekliyor", "açık", "başarısız", STOPPED, RUNNING)

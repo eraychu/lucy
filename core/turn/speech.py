@@ -42,7 +42,7 @@ def heard_reply(spoken, cancel_event) -> tuple[str, bool]:
 
 
 def split_will_tags(answer) -> tuple[str, str]:
-    """(temiz, ham): irade etiketleri (`[tavir: …]`, `[teklif: …]`, `[istek: …]`, `[ret: …]`) temiz metinden çıkar —
+    """(temiz, ham): irade etiketleri (`[tavir: …]`, `[teklif: …]`, `[istek: …]`, `[ret: …]`, `[yuru: …]`) temiz metinden çıkar —
     sohbet paneli, konsol, geçmiş, bellek ve dönüş değeri temiz metni görür; ham metin YALNIZ `remember_reply(raw=…)` →
     `will.note_reply` / `veto_gate.note_reply`'a gider (Adım 3, fix 1; C3)."""
     raw = str(answer or "")
@@ -75,6 +75,12 @@ def remember_reply(answer, raw=None, acted: bool = False) -> None:
         from soul import veto_gate
         veto_gate.note_reply(text, acted=bool(acted))
     except (ImportError, OSError, ValueError, TypeError, KeyError):
+        _swallowed()
+    try:
+        # Y1 (söz = eylem, §2.16): cevabın `[yuru: hedef]` etiketi → yürüyüş (core/mind/initiative.note_reply; arka plan).
+        from core.mind import initiative
+        initiative.note_reply(text)
+    except (ImportError, OSError, ValueError, TypeError, KeyError, RuntimeError):
         _swallowed()
 
 

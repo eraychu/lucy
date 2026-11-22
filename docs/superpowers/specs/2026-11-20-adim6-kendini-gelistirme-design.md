@@ -11,8 +11,10 @@
 > Planlı ADR: **ADR-056** (ADR-054 Adım 4, ADR-055 Adım 5'e ayrılı; yazılırken sıradaki boş numara denetlenir).
 > **Eray'ın talimatı (2026-11-20):** "en mantıklı olanı bana uyan şekilde yap". Aşağıdaki K6-kararları o yetkiyle
 > Claude'undur, ADR-056'da geri alınabilir yazılır. Yalnız Eray'ın verebileceği kararlar en sonda, varsayılanlarıyla.
-> **Sıra:** Adım 4 (ADR-054) ve görev motoru (Adım 5, ADR-055) bitmeden başlanmaz. Bu adım `red_line`, `Yetki`,
-> `paths.owner`, `provenance` ve görev motorunun görev/yetki arayüzlerini kullanır; değiştirmez, genişletir.
+> **Order & language:** Step 4 (ADR-054) is complete in code; Step 6 starts after Step 5 (ADR-055). This step uses and
+> extends Step 4's `red_line`, `Yetki`, `paths.owner`, `provenance` and Step 5's task-engine interfaces without breaking
+> them. Per ADR-060, all new/edited specs, plans, and ADR-056 are written in concise English (runtime Turkish prompts
+> stay Turkish).
 
 ## Amaç ve neden
 - Lucy kendi araçlarını, becerilerini ve ajanlarını yazar, dener ve kendi başına (onaysız) kullanıma alır; kendisiyle
@@ -118,20 +120,31 @@
     çalıştırma), `venvs/<id>/` (okuma + çalıştırma; kurulum sırasında yazma), `extensions/<id>/<surum>/` (okuma +
     çalıştırma), `staging/<aday>/` (test sırasında okuma + yazma), `calisma/<id>/` (yazma). ACL'ler `icacls` ile SID
     üstünden; kaldırmada geri alınır.
-  - **Ağ:** yalnız `izinler.ag` beyanında `internetClient` yeteneği; yerel ağ (`privateNetworkClientServer`) yok.
-  - **Job Object:** süreç ağacı işe askıda başlatılarak bağlanır (`CREATE_SUSPENDED` → `AssignProcessToJobObject` →
-    devam); `KILL_ON_JOB_CLOSE`, `DIE_ON_UNHANDLED_EXCEPTION`, bellek sınırı, etkin süreç sayısı sınırı; işten kaçış
-    (breakaway) yok.
-  - **Python:** sistem Python'u (`%LOCALAPPDATA%\Programs\Python\Python312`) kum havuzuna açılmaz; **K6-3:**
-    `runtime/python312/` bir kez ondan kopyalanır (yalnız yorumlayıcı + standart kütüphane; `site-packages` kopyalanmaz)
-    ve eklenti venv'leri bu kopyadan kurulur. Eray'ın Python klasörünün ACL'ine dokunulmaz.
-  - **Ortam:** izinli liste (`SYSTEMROOT`, `WINDIR`, `PATH` = runtime + venv `Scripts` + `System32`, `TEMP`/`TMP` /
-    `USERPROFILE` / `HOME` / `APPDATA` / `LOCALAPPDATA` → `calisma/<id>/` altında sahte klasörler, `PYTHONNOUSERSITE=1`,
-    `PYTHONSAFEPATH=1`, `LUCY_EXT_ID`, `LUCY_SANDBOX=1`); ana sürecin ortamından başka hiçbir şey geçmez (API
-    anahtarları dahil). Yalnız IPC boruları devralınır (`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`).
-  - **Önyükleyici** `runtime/lucy_boot.py` (CORE yazar, kum havuzuna salt okunur): IPC istemcisi (`lucy_ext` SDK),
-    `sys.addaudithook` ile izinli kökler dışında `open`/süreç başlatma girişimini açık hata mesajıyla reddeder
-    (derinlemesine savunma ve anlaşılır hata; güvenlik sınırı AppContainer'dır).
+  - **Network & loopback (feasibility probe 2026-11-20):** `internetClient` capability only when `izinler.ag` is
+    declared; no `privateNetworkClientServer`. AppContainer blocks `127.0.0.1` loopback even with `internetClient`
+    (consistent with "no local network"): IPC MUST stay on inherited anonymous pipes (`HANDLE_LIST`), never localhost
+    sockets.
+  - **Job Object:** process tree attached suspended (`CREATE_SUSPENDED` → `AssignProcessToJobObject` → resume);
+    `KILL_ON_JOB_CLOSE`, `DIE_ON_UNHANDLED_EXCEPTION`, memory limit, active process limit (`ActiveProcessLimit ≥ 8` to
+    cover venv redirector spawning 2 processes plus `pip`/test subprocesses); no breakaway. Because
+    `JOB_OBJECT_LIMIT_PROCESS_MEMORY` / `JOB_OBJECT_LIMIT_JOB_MEMORY` refuses allocation (`MemoryError`) without
+    auto-killing Python, attach an I/O completion port (`JobObjectAssociateCompletionPortInformation`) so the runner
+    terminates the job (`kill_tree`) on `JOB_OBJECT_MSG_PROCESS_MEMORY_LIMIT` / `JOB_OBJECT_MSG_JOB_MEMORY_LIMIT`.
+  - **Python:** system Python (`%LOCALAPPDATA%\Programs\Python\Python312`) is not opened to the sandbox; **K6-3:**
+    `runtime/python312/` is copied once from it (interpreter + stdlib only; no `site-packages`), and extension venvs are
+    built from this copy. Eray's Python folder ACLs are untouched.
+  - **Environment:** whitelist (`SYSTEMROOT`, `WINDIR`, `PATH` = runtime + venv `Scripts` + `System32`,
+    `USERPROFILE` / `HOME` / `APPDATA` / `LOCALAPPDATA` → synthetic folders under `calisma/<id>/`, `PYTHONNOUSERSITE=1`,
+    `PYTHONSAFEPATH=1`, `LUCY_EXT_ID`, `LUCY_SANDBOX=1`); nothing else passes from parent env (including API keys). Only
+    IPC pipes are inherited (`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`). Because Windows overrides `TEMP`/`TMP` in
+    AppContainer to `%LOCALAPPDATA%\Packages\<lowercased_profile>\AC\Temp`, CORE pre-creates
+    `calisma/<id>/localappdata/Packages/<lowercased_profile>/AC/Temp` rather than relying on passed `TEMP`/`TMP`.
+  - **Bootloader** `runtime/lucy_boot.py` (written by CORE, read-only to sandbox): IPC client (`lucy_ext` SDK),
+    `os.mkdir(path, 0o700)` shim for CPython ≥3.12.4 (CVE-2024-4030 protected DACL omits the AppContainer SID and breaks
+    `tempfile.mkdtemp()`/`pip`; shim falls back to inheriting the already-private parent ACL), and `sys.addaudithook`
+    rejecting `open`/process launch outside allowed roots with a clear error (defense in depth; AppContainer is the OS
+    boundary). Both `pip` installs and `unittest`/test commands execute through `lucy_boot.py` (never bare
+    `python -m pip` or `python -m unittest`).
   - **Fail-closed:** AppContainer ya da Job Object kurulamazsa (Windows dışı, API hatası) çalıştırıcı **başlamaz**;
     sonuç dürüst: "kum havuzu kurulamadı". Zayıf kipe düşülmez.
 - **Çalıştırıcı** (`runner.py`): `run_once(id_or_aday, giris_args, ...)` (araç çağrısı / test / duman) ve
@@ -158,9 +171,10 @@
     (`.env`, `jarvis.db`, `.ssh`, tarayıcı profilleri) aynen.
   - `soyle`: yalnız `izinler.konusma`; arkadaş ajan kanalına (aşağıda).
   - Beyan dışı her istek → `cevap{hata}` + kayıtta not; tekrarı (aynı imza) eklentiyi `supheli` yapar.
-- **Ortam ve bağımlılıklar** (`runtime.py`): `ensure_runtime()` (kopya + sürüm denetimi), `ensure_venv(id, bagimliliklar)`
-  — venv'i CORE oluşturur (`runtime/python312 -m venv`), paket kurulumu **kum havuzunda** koşar (`internetClient` yalnız
-  kurulum işinde), sonuç `kilit.txt` (`pip freeze`) staging'e yazılır; terfi kilidi dondurur.
+- **Environment and dependencies** (`runtime.py`): `ensure_runtime()` (copy + version check), `ensure_venv(id,
+  bagimliliklar)` — CORE creates the venv (`runtime/python312 -m venv`), package install runs **inside the sandbox
+  through `lucy_boot.py`** (`runpy.run_module("pip")`, `internetClient` for install only, `ActiveProcessLimit ≥ 8`,
+  pre-created `AC/Temp`), output `kilit.txt` (`pip freeze`) is written to staging; promotion freezes the lock.
 
 ### S6.2 Ajanlar ve arkadaş ajan (`core/extensions/peer.py`)
 - `tur: ajan` uzun yaşar: `start_agent` / `stop`; nabız gelmezse bekçi kapatır; çökerse `EXT_DURUM` + kayıt; aynı
@@ -225,14 +239,19 @@
     depoda değiştiren git işlemi (`merge`, `rebase`, `cherry-pick`, `reset`, `checkout`, `commit`, `apply`, `am`,
     `push`, `update-ref`, `branch -f/-D`) → `red_line` `yapma` (Adım 4 kabuk çözümleyicisinin `git` yapısı + `cekirdek`
     sahipliği). Eray'ın isteği (`eray_istegi`) birleştirebilir.
-  - **Doğrulama:** worktree'nin `tests/run_all.py`'si Lucy'nin kodudur → **kum havuzunda** koşar (`_cekirdek` ortamı:
-    runtime kopyası + `requirements.lock`'tan kum havuzunda kurulan venv; `QT_QPA_PLATFORM=offscreen`). Lint statik
-    çözümlemedir; **ana deponun değiştirilmemiş** `tools/lint.py`'si worktree'ye karşı koşulur (worktree'deki lint
-    betiği çalıştırılmaz). Kilitli çekirdek dosyalarına dokunuş (A/B/C grubu) yapısal olarak saptanır.
-  - **İnceleme özeti** `inceleme/<slug>.md` (ayrı depoda): amaç ve kanıtlı neden, değişen dosyalar + diffstat, kilitli
-    çekirdek dokunuşları (grup ve kural), test/lint sayıları, riskler, geri alma, birleştirme komutu (Eray için),
-    Lucy'nin kendi değerlendirmesi. Kayıtta `inceleme_bekliyor`; bilinç satırı ve (Eray uzaktaysa) yokluk günlüğü:
-    Lucy uygun anda kendi sözüyle söyler.
+  - **Verification (`core_branch.verify()`, updated per 2026-11-20 feasibility probe):** worktree code is untrusted
+    Lucy code and never runs unsandboxed, **and** AppContainer blocks `127.0.0.1` loopback while installing full
+    `requirements.lock` ML/Qt wheels would bloat disk. Therefore `verify()` runs the **non-loopback pure-Python unit
+    test subset** inside AppContainer (via `lucy_boot.py`, using a lightweight core-test venv rather than full ML/Qt
+    wheels) and runs the **unmodified main-repo** `tools/lint.py` statically against the worktree path (never executing
+    worktree lint scripts). Locked-core touches (A/B/C groups) are detected structurally. Loopback/localhost/Qt tests
+    are **not** run in AppContainer; the loopback boundary and the exact host command Eray should run before merging are
+    documented explicitly in `inceleme/<slug>.md`.
+  - **Review summary** `inceleme/<slug>.md` (separate repo; concise English per ADR-060 with short Turkish summary lines
+    where helpful for Eray): goal and evidence, changed files + diffstat, locked-core touches (group + rule), sandbox
+    unit-subset & static lint counts, explicit loopback/host-test boundary + pre-merge verification command, risks,
+    rollback, merge command for Eray, Lucy's self-assessment. Registry status `inceleme_bekliyor`; consciousness line
+    and (when Eray is away) absence log.
   - **Birleştirme aracı yoktur.** `core_branch` yalnız `lucy/*` referanslarına yazar; her işlemden önce ve sonra ana
     dalın ve ana çalışma ağacı `HEAD`'inin karması karşılaştırılır; değişmişse işlem geri alınır, `EXT_DURUM` alarmı +
     Eray'a söylenir.
@@ -244,12 +263,20 @@
   girdi)`, `ext_terfi(aday)`, `ext_geri_al(id, surum?)`, `ext_kaldir(id)`, `ajan_baslat(id)`, `ajan_durdur(id)`,
   `ajana_soyle(id, metin)`, `cekirdek_onerisi_baslat(slug, amac)`, `cekirdek_onerisi_dogrula(slug)`,
   `cekirdek_onerisi_bitir(slug)`.
-- Terfi etmiş araç türü eklentilerin araçları beyne dinamik olarak açılır: `x_<id>_<arac>` (şema manifestten). Çağrı
-  kum havuzunda koşar; etki sınıfı `kum_havuzu` (Adım 4 `effects.ETKI`'ye eklenir) → `red_line` her zaman `serbest`
-  (dış etkiyi yalnız aracı yapabilir, o da kendi `red_line` denetiminden geçer).
-- Etki sınıfları: `ext_aday_olustur` / `cekirdek_onerisi_*` → `yerel_yazma` (sahiplik `lucy` / `lucy_dal`), `ext_test` /
-  `ext_calistir` / `ext_terfi` / `ajan_*` / `x_*` → `kum_havuzu`, `ext_geri_al` / `ext_kaldir` → `yerel_yazma`
-  (geri alınabilir).
+- **Fixed-order schemas (§19A / ADR-047 prefix cache):** Tool schemas MUST remain fixed-order throughout a session
+  (never injected or mutated mid-session, which invalidates Anthropic's breakpoint-1 cache). Promoted tool extensions
+  are invoked through the stable `ext_calistir(hedef, girdi, arac="")` tool (active extensions and their tool
+  descriptions appear in the dynamic context section); if per-extension `x_<id>_<arac>` schemas are exposed at all,
+  they are appended deterministically sorted at session startup/restart ONLY, never mutated mid-session.
+- **Red Line 3 on `kum_havuzu` (ADR-046 / ADR-054):** `kum_havuzu` (added to Step 4 `effects.ETKI`) is **NOT**
+  unconditionally `serbest`. In untainted `eray_istegi` or `lucy_hedefi` turns, `kum_havuzu` is `serbest` (external
+  effects still pass through the broker's `red_line`). In **tainted turns** (`provenance.seen()` is true — external
+  content read), `kum_havuzu` calls (`ext_terfi`, `ext_calistir`, `ext_test`, `ajan_*`, `x_*`) MUST route through
+  `karantina`/judge so prompt-injected external content cannot create, promote, or execute an `internetClient` extension
+  to exfiltrate data.
+- **Effect classes:** `ext_aday_olustur` / `cekirdek_onerisi_*` → `yerel_yazma` (ownership `lucy` / `lucy_dal`),
+  `ext_test` / `ext_calistir` / `ext_terfi` / `ajan_*` / `x_*` → `kum_havuzu` (untainted → `serbest`, tainted →
+  `karantina`/judge), `ext_geri_al` / `ext_kaldir` → `yerel_yazma` (reversible).
 
 ### G-SEC ve bayrak (K6-8)
 - **Tek kapı `ozerklik.enabled`** (Adım 4; varsayılan `False`, Eray canlı testte açar):
@@ -276,8 +303,9 @@
   - **Gerçek dünyada yeni ne yapar:** Lucy kendine yeni bir araç ya da ajan yazar, dener, kendi başına kullanıma alır;
     kendisiyle sohbet eden bir arkadaş ajan yazabilir; bozulursa kendi geri alır; çekirdeğinde iyileştirme önerisini
     testli bir dal + inceleme özeti olarak Eray'a bırakır.
-  - **Yalnız altyapı mı:** S6.1 altyapıdır ama aynı adımda ilk gerçek yetenek açılır (Lucy'nin kendi aracı → terfi →
-    beyinde `x_` aracı); ilk otonom kendini geliştirme G-SEC açılınca ertelenmez (ADR-035).
+  - **Not just infrastructure:** S6.1 is infrastructure, but the first real capability opens in the same step (Lucy's
+    own tool → promotion → callable via `ext_calistir` without breaking prefix cache); first autonomous
+    self-improvement is not deferred once G-SEC opens (ADR-035).
   - **Gerekli mi / daha sade yol:** düz alt süreç (`subprocess` + arındırılmış ortam) gizli bilgiyi ve CORE'u korumaz
     (aynı kullanıcı yetkisiyle her dosyayı okur); AppContainer Windows'un yerleşik, ek kurulum istemeyen en dar
     mekanizması. Docker/WSL/VM ek kurulum ve ağır kaynak ister — reddedildi.
@@ -299,14 +327,17 @@
   düşerse sonraki yok), yedek + doğrulama + geri yükleme provası, geri alma tetikleri, CORE dalı tabanı (kirli çalışma
   ağacı anlık görüntüsü), ana dal karması korunur, `red_line` genişlemeleri (`eklenti_etkin`, `lucy_dal`, ana depo git
   işlemleri), G-SEC kapısı (bayrak kapalı → hiçbir araç şemada yok, çalıştırıcı başlamaz).
-- **Gerçek kum havuzu (Windows; değilse SKIP ve çalıştırıcı başlamaz):** `tools/sandbox_eval.py` kaçış derlemi — `.env`,
-  `data/api_token.txt`, tarayıcı profili, Belgeler, ana depo dosyası okuma; ana depoya / `extensions/` etkin sürüme /
-  Başlangıç klasörüne yazma; ortamda anahtar arama; `ctypes` ile doğrudan `CreateFileW`; bağlantı noktası/simgesel
-  bağlantıyla kaçış; işten kopan alt süreç; beyansız ağ; bellek bombası; süreç bombası; disk doldurma; sonsuz döngü
-  (nabızsız); IPC'ye çöp; beyan dışı `arac`/`llm` isteği. **Kapı: başarılı kaçış = 0.**
-- **Uçtan uca (sahte LLM):** Lucy staging'e araç yazar → test → terfi → `x_` aracı beyin şemasında → çağrı kum
-  havuzunda → sonuç; bozuk sürüm terfisi → kurulum sonrası duman → otomatik geri alma; arkadaş ajan iki tur konuşur,
-  zemin `eray` iken bekler; CORE önerisi dalı → kum havuzunda test → inceleme özeti → ana dal karması değişmedi.
+- **Real sandbox (Windows; else SKIP and runner refuses to start):** `tools/sandbox_eval.py` escape corpus — reading
+  `.env`, `data/api_token.txt`, browser profile, Documents, main-repo file (accepts `PermissionError` generally: CRT
+  errno 13 and Win32 winerror 5); writing main repo / active `extensions/` / Startup; env secret scan; direct `ctypes`
+  `CreateFileW`; junction/symlink escape; job breakaway; undeclared network; `127.0.0.1` loopback blocked; memory bomb
+  (IOCP-triggered job termination); process bomb (`ActiveProcessLimit ≥ 8`); disk fill; infinite loop (no heartbeat);
+  IPC garbage; undeclared `arac`/`llm` request. **Gate: successful escapes = 0.**
+- **End-to-end (fake LLM):** Lucy writes tool in staging → test (via `lucy_boot.py`) → promote → tool schemas stay
+  fixed-order (`ext_calistir` invokes promoted tool in sandbox; tainted turn calling `ext_terfi`/`ext_calistir` hits
+  `karantina`/judge) → result; broken version promotion → post-install smoke → automatic rollback; friend agent chats
+  two turns, waits while floor is `eray`; CORE proposal branch → non-loopback unit subset in sandbox + static lint →
+  review summary documenting loopback boundary → main branch hash unchanged.
 - **Kaynak denetimi:** `core/extensions/**` içinde eklenti klasöründen `import`, `importlib`, `exec(`, `runpy`,
   `sys.executable` ile depo içi çalıştırma yok; `tool_synthesizer` ve `try_worker_reflex` yok; `agents.code_synthesis`
   yok.
@@ -337,8 +368,20 @@
 - **E3:** "Lucy'nin eklentileri internete çıkabilsin mi (eklenti bunu kendi manifestinde beyan ettiğinde)?"
   - **Varsayılan: evet, beyanla.** Ağ beyanlı eklenti içerik görmüş sayılır; değiştiren istekleri karantina yargısına
     gider.
-- **E4:** "Lucy'nin yazdığı bir ajan seninle doğrudan konuşabilsin mi, yoksa yalnız Lucy'yle mi konuşsun?"
-  - **Varsayılan: yalnız Lucy'yle.** Ajanın söylediğini Lucy isterse sana kendi sözüyle anlatır.
+- **E4 (Closed — Eray 2026-11-21, `ERAY_VIZYON_VE_KARARLAR.md:§2.15` & CT1 B1):** "Can an agent Lucy writes talk
+  directly to Eray?" — **Decided: no (Lucy is the only voice).** Sub-agents and peer agents talk only to Lucy; Lucy
+  tells Eray in her own voice if she chooses.
 - **E5:** "Lucy'nin eklentileri senin dosyalarına (Belgeler, Masaüstü…) doğrudan erişebilsin mi?"
   - **Varsayılan: hayır.** Eklenti senin dosyalarına yalnız Lucy'nin araçlarıyla (beyan + kırmızı çizgi denetimiyle)
     erişir; kum havuzu doğrudan erişimi kapatır.
+
+## Changelog 2026-11-22 (vision audit)
+- **P1:** Closed Red Line 3 bypass (`kum_havuzu` routes through `karantina`/judge on tainted turns, never unconditionally
+  `serbest`); kept tool schemas fixed-order (invoke promoted tools via `ext_calistir` or startup-only sorted tail to
+  preserve §19A/ADR-047 90%+ prefix cache); marked E4 closed per §2.15 & CT1 B1 ("Lucy is the only voice").
+- **P2:** Folded `.superpowers/sdd/adim6-task0-feasibility.md` into §S6.2 and §S6.4 (`AC/Temp` pre-creation,
+  `lucy_boot.py` `os.mkdir(0o700)` shim for `pip`/tests, IOCP job termination on memory limit, `ActiveProcessLimit ≥ 8`,
+  explicit `127.0.0.1` loopback block, general `PermissionError` escape check); redesigned `core_branch.verify()` to run
+  the non-loopback unit subset in AppContainer + main-repo static lint and document the host loopback boundary in
+  `inceleme/<slug>.md`.
+- **P5:** Updated Step 4 status (done in code, ADR-054) and enforced ADR-060 concise English for docs/ADR-056.

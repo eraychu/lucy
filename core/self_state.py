@@ -24,7 +24,9 @@ import time
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-STATE_PATH = BASE_DIR / "data" / "character_state.json"
+# JARVIS_CHARACTER_STATE_FILE: testler gerçek data/character_state.json'a yazmasın.
+from core.data_paths import data_file as _data_file  # noqa: E402
+STATE_PATH = _data_file("JARVIS_CHARACTER_STATE_FILE", "character_state.json")
 
 _LOCK = threading.RLock()
 _WRITE_LOCK = threading.Lock()

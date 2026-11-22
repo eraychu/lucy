@@ -10,17 +10,20 @@ KARAR (S4.3; K6: "uzakta" = `presence` `away`):
   kendi işi başlamaz (G-SEC; her araç çağrısı tek karar kapısından geçmeden Lucy kendi işine girişmez);
 - Eray burada ve iş kabul edilmemiş → iş BAŞLAMAZ: istek öneri dürtüsünü zaten besliyor (`will` → `oneri`, ADR-048),
   Lucy önerir (ortak alan nezaketi, güvenlik değil). Eray kabul ettiyse iş başlar;
-- Eray uzakta ve istek reddedilmemiş → istek şiddeti × olasılıklı ateşleme: `p = 1 − exp(−k · şiddet · dt)` (`urges`
-  kalıbı; k persona `ic_dunya.ozerklik.k`, günlük kaymalı; dt son denemeden bu yana, en çok isteğin kendi sönme süresi).
-  Sayaç, kota, bekleme süresi yok (ADR-044): güçlü istek çabuk, zayıf istek belki hiç;
+- Eray uzakta ve istek reddedilmemiş → istek şiddeti × olasılıklı OLGUNLAŞMA ("aklına gelir"): `p = 1 − exp(−k ·
+  şiddet · dt)` (`urges` kalıbı; k persona `ic_dunya.ozerklik.k`, günlük kaymalı; dt son denemeden bu yana, en çok
+  isteğin kendi sönme süresi). Olgun iş BAŞLAMAZ: Y1 hakemi (`core/mind/arbiter`, `el:kendi_isi:<id>`) "şimdi mi,
+  başka bir şey mi" diye tartar ve seçerse `start` çağrılır (Y1 K15 revizyonu, ön-uçuş D1). Sayaç, kota, bekleme süresi
+  yok (ADR-044): güçlü istek çabuk, zayıf istek belki hiç;
 - reddedilmiş istek (K1) asla — Eray uzaktayken de; müzakere (koşul / pazarlık) sürerken de başlamaz.
 
-ÜÇ AYRI PARÇA (Y1 "Yaşam motoru" K15: hakem bu modülün kendi zarını kaldırıp `kendi_isi` seçeneğine çevirecek, aday ve
-başlatmayı çağıracak — birleştirilmez):
+AYRI PARÇALAR (Y1 "Yaşam motoru" K15 revizyonu: zar başlatmaz, olgunlaştırır; başlatma kararı hakemin — birleştirilmez):
 - `candidates(now)` — saf, yan etkisiz aday listesi;
 - `start(aday, now)` — görevi başlatır; `lucy(hedef, ref=istek)` yetkisi, iş defteri kalemi, etkinlik, isteğin durumu ve
   `OZERK_IS` olayı onundur. Acil durdurma (kill switch) açıkken hiçbir şey başlamaz;
-- `tick(now, rng)` — ince sarmalayıcı: kararı ve olasılıklı ateşlemeyi yapar, `start`'ı çağırır;
+- `tick(now, rng)` — tek periyodik giriş: `sweep`, kabul edilmiş işi başlatır (Eray'ın isteği; hakem dışı), Eray
+  uzaktayken adayları olgunlaştırır; `ripe(now)` olgunları verir (salt okuma), `pass_over` olgunluğu bitirir;
+- `durdur(mid, neden)` — hakem kendi işini bırakıp başka şeye geçti: görev iptali, ret DEĞİL (K1'e düşmez);
 - `sweep(now)` — bitiş yolu (Y1 de çağırır): biten görevleri KANITLA (görev motorunun kendi aşaması; işçinin cümlesi
   değil) kapatır — iş defteri, istek (başarısız iş `vazgecti`, yapıldı sayılmaz), etkinlik, yokluk günlüğü.
 
@@ -53,7 +56,10 @@ _MOTOR_HATALARI = (OSError, ValueError, RuntimeError, TypeError, KeyError, Attri
 
 _LOCK = threading.RLock()
 _RNG = random.Random()
-_S: dict = {"zar_at": 0.0, "engine": None, "bekleyen": set()}   # bekleyen: K17'de beklediği görülen görevler (olay)
+# bekleyen: K17'de beklediği görülen görevler (olay). olgun: Eray yokken "aklına gelen" kendi işleri (istek kimliği;
+# Y1 K15 revizyonu, ön-uçuş D1) — başlatmaz, hakemin `el:kendi_isi:<id>` seçeneğine girdidir.
+_S: dict = {"zar_at": 0.0, "engine": None, "bekleyen": set(), "olgun": set()}
+OLGUN_OLAYI = "kendi_isi"   # hakemin olay kuyruğuna yazılan tür (aklında olgun bir kendi işi var)
 
 
 def _now(now: float | None) -> float:
@@ -190,33 +196,119 @@ def start(aday: dict, now: float | None = None) -> str | None:
     return mid
 
 
-# ---------------------------------------------------------------- 3. tick (karar + olasılıklı ateşleme)
+# ---------------------------------------------------------------- 3. tick (kabul + olgunlaşma; Y1 K15 revizyonu, D1)
+def _yasam_acik() -> bool:
+    """Y1 sigortası `yasam.v1`: kapalıyken kendi işi olgunlaşmaz (kendiliğinden hiçbir şey). Okunamazsa kapalı."""
+    try:
+        from core import config
+
+        return bool(config.get("yasam.v1"))
+    except (ImportError, KeyError, ValueError, TypeError):
+        _swallowed()
+        return False
+
+
 def tick(now: float | None = None, rng: random.Random | None = None) -> str | None:
-    """`initiative` tick'i çağırır. Biten işleri kapatır; sonra karar: kabul edilmiş iş başlar; Eray buradaysa kabulsüz
-    iş önerilir (başlamaz); Eray uzaktaysa her aday kendi şiddetiyle olasılıklı ateşlenir. Başlatılan görev ya da None."""
+    """`initiative` tick'i çağırır (tek periyodik özerklik girişi). (a) biten işleri kapatır (`sweep`); (b) Eray'ın
+    kabul ettiği iş hemen başlar — hakemin dışında: Eray'ın isteğidir, kendiliğinden değil (`yasam.v1` kapalıyken de);
+    (c) Eray uzaktayken her aday kendi şiddetiyle olasılıklı OLGUNLAŞIR (`1 − exp(−k · şiddet · dt)`, "aklına gelir")
+    ama BAŞLAMAZ: olgun aday hakemin `el:kendi_isi:<id>` seçeneğidir ("şimdi mi, başka bir şey mi" hakemin kararı).
+    Olgunluk aday listeden çıkınca, Eray dönünce, seçenek seçilince ya da tartılıp geçilince biter (yeniden
+    olgunlaşabilir; sayaç yok). Olgun aday varken hakemin kuyruğuna `kendi_isi` olayı yazılır. Başlatılan görev ya da
+    None (yalnız kabul yolu başlatır)."""
     if not enabled():
         return None
     t = _now(now)
+    duyur = False
     with _LOCK:
         sweep(t)
         son, _S["zar_at"] = _S["zar_at"], t
         adaylar = candidates(t)
+        _S["olgun"] &= {a["id"] for a in adaylar}   # listeden çıkan aday olgun kalmaz
         if not adaylar:
             return None
         kabul = [a for a in adaylar if a["kabul"]]
         if kabul:
             return start(kabul[0], t)   # Eray kabul etti: iş başlar
         if _varlik() != "away":
-            return None                 # Eray burada: öneri yolu (will → `oneri` dürtüsü), iş başlamaz
+            _S["olgun"].clear()         # Eray burada: öneri yolu (will → `oneri` dürtüsü), iş başlamaz, olgun söner
+            return None
+        if not _yasam_acik():
+            _S["olgun"].clear()
+            return None
         k, tavan = _katsayi()
         dt = min(max(0.0, t - son), tavan) if son else 0.0
-        if k <= 0.0 or dt <= 0.0:
-            return None
-        r = rng or _RNG
-        for a in adaylar:   # güçlüden zayıfa; her istek kendi şiddetiyle
-            if r.random() < 1.0 - math.exp(-k * a["guc"] * dt):
-                return start(a, t)
+        if k > 0.0 and dt > 0.0:
+            r = rng or _RNG
+            for a in adaylar:   # güçlüden zayıfa; her istek kendi şiddetiyle (olgun olan yeniden atılmaz)
+                if a["id"] not in _S["olgun"] and r.random() < 1.0 - math.exp(-k * a["guc"] * dt):
+                    _S["olgun"].add(a["id"])
+        duyur = bool(_S["olgun"])
+    if duyur:
+        _olay_bildir()
     return None
+
+
+def ripe(now: float | None = None) -> list[dict]:
+    """Olgun kendi işleri (salt okunur; `candidates` biçiminde, güçlüden zayıfa). Hakemin `el` reklamcısı okur."""
+    with _LOCK:
+        olgun = set(_S["olgun"])
+    if not olgun:
+        return []
+    return [a for a in candidates(now) if a["id"] in olgun and not a["kabul"]]
+
+
+def pass_over(rid: str = "") -> None:
+    """Olgun kendi işi tartıldı, başka bir şey seçildi: olgunluk biter (yeniden olgunlaşabilir). Boş → hepsi."""
+    with _LOCK:
+        if rid:
+            _S["olgun"].discard(str(rid))
+        else:
+            _S["olgun"].clear()
+
+
+def _olay_bildir() -> None:
+    try:
+        from core.mind import arbiter
+
+        arbiter.olay_bildir(OLGUN_OLAYI)
+    except (ImportError, AttributeError):
+        _swallowed()
+
+
+def _on_karar(**payload) -> None:
+    """`YASAM_KARAR`: olgun kendi işini tartan bir karar başka bir şey seçtiyse (ya da iş başlayamadıysa) olgunluk biter.
+    Kararın tetikleri hakemin karar halkasından okunur (salt okuma)."""
+    with _LOCK:
+        if not _S["olgun"]:
+            return
+    secilen = str(payload.get("secenek") or "")
+    if secilen.startswith("el:kendi_isi:"):
+        pass_over()   # kendi işi seçildi (başladı ya da başlayamadı): olgun olanların hepsi bu kararda tartıldı
+        return
+    try:
+        from core.mind import arbiter
+
+        kayit = next((r for r in reversed(arbiter.son_kararlar(16)) if r.get("secilen") == secilen), None)
+    except (ImportError, AttributeError):
+        _swallowed()
+        return
+    if kayit is not None and OLGUN_OLAYI in (kayit.get("tetikler") or ()):
+        pass_over()
+
+
+def durdur(mid: str, neden: str = "") -> bool:
+    """Hakem kendi işini bırakıp başka bir şeye geçti (Y1 D3): görev iptal edilir — bu bir ret DEĞİLDİR (istek
+    müzakereye düşmez, `will.note_stopped` çağrılmaz). Kapanış kanıtla, bitiş yolundan (`sweep`: iş defteri, istek
+    `vazgecti`, etkinlik, `OZERK_IS bitti`). Görev durdu mu."""
+    mid = str(mid or "")
+    if not mid:
+        return False
+    with _LOCK:
+        durdu = _iptal(mid)
+        sweep()
+    _log("info", f"kendi işimi bıraktım ({mid}): {str(neden or '')[:120]}")
+    return durdu
 
 
 # ---------------------------------------------------------------- bitiş (kanıtla), varlık, "bırak"
@@ -459,7 +551,7 @@ def describe(now: float | None = None) -> dict:
 
 def reset_for_tests() -> None:
     with _LOCK:
-        _S.update(zar_at=0.0, engine=None, bekleyen=set())
+        _S.update(zar_at=0.0, engine=None, bekleyen=set(), olgun=set())
         _RNG.seed("autonomy-test")
 
 
@@ -467,5 +559,6 @@ try:
     from core import bus as _bus
 
     _bus.subscribe(_bus.PRESENCE_CHANGED, _on_presence, module="autonomy")
+    _bus.subscribe(_bus.YASAM_KARAR, _on_karar, module="autonomy")
 except (ImportError, AttributeError, ValueError):
     pass

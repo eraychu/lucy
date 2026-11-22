@@ -303,6 +303,35 @@ def omni_feeds_state():
     check(s.page == "youtube" and s.medya.durum == "oynuyor", f"Omni tick'i tek yazar: {s}")
 
 
+def encounter_only_media_titles():
+    """Gemini #1: kalıcı karşılaşma konusu (`life.json`) yalnız kesin tanınan bir yayın sekmesinden gelir; posta/sohbet/
+    editör başlığındaki again/against/bargain/youtube/film/dizi kelimeleri konu ya da kayıt üretmez."""
+    from core import watch_react as W
+    from core.mind import initiative, life
+    from perception.screen_state import media_title_of
+
+    check(media_title_of(VIDEO) == "Elraenn GTA VI BÖLÜM 2", f"YouTube video başlığı: {media_title_of(VIDEO)}")
+    check(media_title_of("Kızıl Goncalar 12. Bölüm | Netflix - Google Chrome") == "Kızıl Goncalar 12. Bölüm",
+          "Netflix sekmesi")
+    check(media_title_of("Netflix - Google Chrome") == "", "yalnız servis adı konu değil")
+    private = ["Re: try again tomorrow - Gmail - Google Chrome", "against the odds - Outlook",
+               "bargain flat offer - WhatsApp", "youtube linki attım - WhatsApp",
+               "Fwd: film gecesi planı - Gmail - Opera", "dizi önerileri.txt - Notepad",
+               "main.py - youtube_bot - Visual Studio Code", "tatil_2026.mp4 - VLC media player",
+               "(2) film izleyelim mi? - Discord"]
+    for t in private:
+        check(media_title_of(t) == "", f"medya başlığı değil: {t}")
+    yazilan: list = []
+    with patch.object(life, "note_encounter", lambda *a, **k: yazilan.append(a)), \
+            patch.object(initiative, "current_activity", lambda: "izliyor"), \
+            patch.object(W, "_omni_paused", lambda: False):
+        for t in private:
+            W._note_encounter(t, 0.95, "sahne")
+        check(yazilan == [], f"özel başlıklar karşılaşma olarak yazılmaz: {yazilan}")
+        W._note_encounter(VIDEO, 0.95, "sahne")
+        check(len(yazilan) == 1 and yazilan[0][0] == "Elraenn GTA VI BÖLÜM 2", f"gerçek video yazılır: {yazilan}")
+
+
 def main():
     page_parse()
     timeline_replay()
@@ -314,6 +343,7 @@ def main():
     hearing()
     consumers()
     omni_feeds_state()
+    encounter_only_media_titles()
     print(f"EKRAN DURUMU TESTI GECTI ({PASS} kontrol)")
 
 

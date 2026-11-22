@@ -73,7 +73,7 @@ def test_inner_monologue_silent_when_away():
     spoken = []
     with patch.object(I, "_call", lambda name, *a: spoken.append(name) or True), \
             patch.object(I, "sense", lambda: I.Context("boşta", "", 900.0, 0.0, False, 1e9)), \
-            patch.object(I, "_triggers", lambda ctx: ["sıkılma eşiği 0.4"]), \
+            patch.object(I, "_triggers", lambda ctx: [("sikilma", "sıkılma eşiği 0.4")]), \
             patch.object(I, "boredom", lambda now=None: 0.7):
         I.tick()
     check("speak" not in spoken, f"yokken inisiyatif konuşmadı: {spoken}")

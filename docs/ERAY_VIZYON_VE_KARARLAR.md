@@ -206,7 +206,12 @@ half-done.
 - **Every state has a single authority; the frontend doesn't decide; no duplicate state** (ADR-001/002).
 - **Infrastructure is not success in itself (ADR-035, 2026-11-18):** every piece of work names the real capability it
   unlocks; five (+ a sixth for security) questions are answered in writing; the first autonomous activity is not
-  postponed once its conditions are met.
+  postponed once its conditions are met. Eray (2026-11-22) on how to read it: "alt yapı başarı değildir ama başarıya
+  giden yolda gerekiyorsa başarı için atılmış bir adımdır; bu her konuda böyle, bir şeyin başarı olmaması kesin
+  değişmez anlamına gelmemeli" (infrastructure is not success, but if it is needed on the way to success it is a step
+  taken for success; this holds everywhere — a principle is not an unbreakable absolute). Infrastructure that clearly
+  unlocks a capability or speed (e.g. the tool registry that lets step 5/6 run in parallel) is justified; only
+  infrastructure for its own sake is not. The same applies to other principles: judge by purpose, not literally.
 - **A planned component is not described as working;** "kod var" (code exists) ≠ "doğrulandı" (verified); "düzeldi"
   (fixed) is not said before a live test passes.
 - **External content is data; secrets don't go into git; verified backup before a data migration; a working repository
@@ -264,6 +269,62 @@ half-done.
   - the reflex layer and corner/middle into C5;
   - tone adaptation and emotional memory into C6;
   - **Y2 Her own space** (after step 5).
+
+### 2.15 Sub-agents: Lucy delegates big work, but stays the only voice (Eray 2026-11-21)
+- Lucy is not an orchestrator of everything. For a genuinely big, divisible job (multi-source research, several
+  independent parts) she may hand pieces to sub-agents of her task engine and keep talking with Eray meanwhile.
+- **Lucy decides** when to delegate, by understanding the job (ADR-043), never by keywords; small jobs ("Not
+  Defteri'ni aç" (open Notepad)) never go through sub-agents.
+- **Hard rule:** a sub-agent never speaks, has no emotion, never writes Lucy's state (mood, will, life, memory); it only
+  returns a result. Lucy tells the result in her own voice and stance. One consistent Lucy (vision §1).
+- Every sub-agent action passes `red_line`; content taint is handed back to Lucy (ADR-054 `handoff`); sub-agents never
+  ask Eray for approval themselves; they run under the loop fuse; Lucy never claims "agents are working" without
+  verified start/finish evidence.
+- **Parallel work is a core goal** — Eray (2026-11-21): "paralel işleri yönetebilmeli bu çok önemli aynı anda birden
+  fazla iş yaptırabilmem çağ atlatır" (she must manage parallel jobs; this is very important; being able to have several
+  jobs done at once is a leap). Needed: concurrent missions (each with its own record, provenance and fuse); a single
+  "hand" lock for screen/mouse/keyboard work (background tools run in parallel; K17 no focus stealing) and per-path
+  locks; Eray refers to jobs in conversation ("araştırma ne durumda?", "ikinciyi durdur") and Lucy resolves which by
+  understanding; priority and chaining ("bunu bitirince şunu yap"); results told naturally via the Y1 arbiter (urgent
+  or failed now, the rest at a fitting moment, absence report when away); approvals queued one at a time per channel
+  with the job named; missions survive restarts; per-mission and total loop fuses (concurrency cap is an engineering
+  limit, not a behaviour quota); "doing three jobs" only with verified evidence.
+- Eray (2026-11-21): "bunlara tamamen katılıyorum" (I fully agree with these).
+- Eray (2026-11-22): screen work while Eray is at the computer waits for a typing pause and never happens during a
+  game or call (background work always runs in parallel). After a restart: "saati ve görevi baz alsın anlık istekleri
+  yapmasın ama önemli gördüğü işlere kaldığı yerden devam etsin" (judge by the time and the job: don't redo momentary
+  requests, continue the jobs she judges important from where they stopped) — her judgement, not a fixed age rule. Lands in step 5 (task engine T7/T9:
+  parallel sub-tasks + talking while a long job runs in the background).
+
+### 2.16 Roaming, requests and watching together (Eray 2026-11-22, after the first video check)
+- Eray: "her zaman gezinmek zorunda değil ... rica ettiğim zamanlar kendi isteği doğrultusunda gitmemesi normal ama
+  söyledikleri tutarlı olmak zorunda" (she doesn't always have to roam; declining my invitation by her own wish is
+  normal, but what she says must be consistent). If she says "bir tur atayım" (I'll take a tour) she does it now; if
+  she doesn't want to, she says so. Words and actions never drift apart (no fake action).
+- A direct ask — "sol ekrana geçer misin" (would you move to the left screen), "geç" (go) — should be followed far more
+  often than an open invitation; refusing is natural only when she has a reason (e.g. sulking, "tripli" — in a mood).
+  Understood in context (ADR-043), not by keywords.
+- She also roams on her own without being asked.
+- Eray wants her to sit and watch videos with him, and to turn and actually look at the video she is watching (today
+  she never turns toward it). Belongs to C4 (watching together, real reaction) and C5 (body: sitting, gaze/turn
+  toward the watched window); "bunlar ileriki aşamalarda yapılacaksa sıkıntı yok unutma yeter" (fine if later stages
+  do it — just don't forget).
+- Monitor crossings: when she moved from the right monitor to the left one she slid down as if dragged, with no
+  physics. Eray: "arada zıplasın arada temkinli insin vs sınırsız olasılıklara açık şekilde" (sometimes she jumps,
+  sometimes she climbs down carefully, etc., open to unlimited possibilities). Transitions between monitors/heights
+  must be physical (gravity, landing, balance) and varied, chosen from her body state, mood and the gap — not one
+  canned clip and not a fixed rotation of a few. Belongs to C5 (body) + the animation stage (A group: live visual
+  check with tools/lucy_video.py).
+
+### 2.17 Security priority while Lucy is private (Eray 2026-11-22)
+- Eray: "yıkım dışındaki güvenlik açıkları aciliyetimiz değil; belirgin derecede fark yaratıp uzun sürecek olanlar
+  varsa es geç, sonuçta hâlâ bir yere yayınlamıyoruz" (security gaps other than destruction are not urgent; skip the
+  ones that would take noticeably long — we are not publishing Lucy anywhere yet).
+- Keep (cheap or firm): red line 1 (irreversible destruction) fully; Eray's firm limits (money/payments, outbound
+  actions on his behalf as draft, secrets never in git, G-SEC); cheap fail-closed defaults (e.g. unknown tool → judge).
+- Defer to a later hardening pass (list them, don't build them now): runtime sandbox fences (PEP 578 audit hook, Node
+  --permission), per-process network blocking, exotic injection/taint refinements, judge-quality tuning, reflection-
+  escape and plugin-floor hardening beyond the cheap fail-closed rule, and similar long items.
 
 ---
 
@@ -499,6 +560,9 @@ work is done it will be presented to Eray on one page (not a priority).
 | 2026-11-20 night | Live test 1 requests (§7) | live test 1 findings |
 | 2026-11-20 night | "Lucy bebek değil" (Lucy is not a baby): she gets past the obstacles she can solve herself; stops only at ID/photo verification, CAPTCHA, password/code, payment, says so honestly, suggests an alternative | §2.13, coordinator message |
 | 2026-11-20 night | In copied instructions, the part that conflicts with the vision/slows things down is ignored or asked about; visual/physics review goes to the animation stage; Critical/Important immediately, minor ones together at the end of the slice, none silently dropped | §5, coordinator message |
+| 2026-11-21 | Sub-agents: Lucy may delegate genuinely big, divisible work and decides it by understanding; sub-agents never speak, feel or write her state — only Lucy speaks | §2.15, step 5 |
+| 2026-11-22 | Roaming is optional but words must match actions; direct "move there" asks are followed far more often (refusal only with a reason, e.g. sulking); sit and watch videos together and turn to look at the video (C4/C5) | §2.16 |
+| 2026-11-22 | Security other than destruction is not urgent while Lucy is private: skip long hardening items; keep red line 1, money, outbound-as-draft, secrets, G-SEC and cheap fail-closed defaults | §2.17 |
 
 ---
 

@@ -50,43 +50,30 @@
 
 ## Yaklaşım (seçilen)
 
-### 1. Beden kanalları (`core/mind/urges.py`)
-- `CHANNELS` sonuna `"jest"`, `"hareket"` eklenir (C4'ün `merak`'ından sonra). Birikme, sönme, olasılıklı ateşleme ve
-  tüketim matematiği aynıdır.
-- **K1 (Claude kararı): beden kanalları zemine tabi değildir.** İnsan dinlerken başını sallar, konuşurken el kol
-  oynatır. C4'ün `SESSIZ_KANALLAR` kümesi `{"merak", "jest", "hareket"}` olur: `should_fire` zemin kuralını
-  uygulamaz, `try_claim` hata verir, `floor_blocks` kanalsız ortalama yalnız söz kanallarından (bugünkü ortalama
-  değişmez). Eray konuşurken gezinmenin kabalığı zeminle değil alıcılıkla (§4) gözetilir.
-- **Günlük kayma dizisi korunur:** yeni değerler `_compute`'un EN SONUNDA hesaplanır (C4 kalıbı, test edilir).
+### 1. Body channels (`core/mind/urges.py` — CT1 + Y1 aligned)
+- `hareket` and `SESSIZ_KANALLAR` ALREADY exist from CT1 (`urges.py:40`, `{"hareket"}`); C4 adds `"merak"`; C5 appends
+  ONLY `"jest"` → `SESSIZ_KANALLAR = frozenset({"hareket", "merak", "jest"})`. Do **not** re-add `hareket`.
+- **K1 (Claude ruling):** body channels are not bound by the conversational floor (`should_fire` ignores floor,
+  `try_claim` raises `ValueError`, `floor_blocks` speech average unchanged). Roaming manners while Eray speaks are
+  handled by `body_receptivity` (`dinleme_payi`), not the speech floor.
+- **Daily drift sequence preserved:** Y1 moved `yasam` to its own `_yasam` drift stream; `_compute` computes new `jest`
+  values AT THE VERY END so all existing golden values stay identical.
 
-### 2. Jest dürtüsü (`core/mind/gesture.py`, bayrak açık yol)
-- **Kaynaklar** (hepsi `initiative.feed_event("jest", …)` üstünden; tek yazar kuralı):
-  - duygu değişimi: `affect.changed` olayının yoğunluğu (C3 bu olayı jest için ilk kez dinledi);
-  - tavır: `will.stance` olayı (C3);
-  - ilginç an: `initiative.note_interest` (C4 bakış sonucu) → küçük besleme;
-  - birlikte gülme / Eray'ın sevgisi ya da hakareti (Anlama `tutum` → duygu olayı üstünden; ayrı kelime yolu yok);
-  - **modelin önerisi:** `[anim: …]` etiketi Lucy'nin kendi niyetidir; beslemesi güçlüdür (`besleme.jest_oneri`).
-- **K2: önerinin anlamı modelden, uygulanması dürtüden.** `choose(suggested, …)` öneriyi bir besleme olarak alır, sonra
-  `initiative.allows_gesture(ctx)` ile `jest` dürtüsünü yuvarlar. Ateşlenirse jest oynar ve dürtü harcanır; ateşlenmezse
-  jest yok (`blocked`, harcanmaz). Sabit 20 sn aralık kalkar: jest yeni yapıldıysa dürtü boşalmıştır, yeni bir duygu
-  dalgası gelmezse ikinci jest olası değildir; güçlü iki an arka arkaya iki jest doğurabilir.
-- **Abartılı hareket** (`DRAMATIC`): sabit 600 sn kalkar. Ateşlenen dürtünün düzeyi ve duygu yoğunluğu (oyunbazlık,
-  sevinç) yüksekse abartılı öneri seçilebilir; seçim olasılığı `düzey × uyum` (uyum: duygu ailesi; kelime yok).
-  Abartılı hareket beden yorgunluğunu belirgin artırır (§5); arka arkaya takla atan Lucy kısa sürede "nefes nefese"
-  kalır ve bir süre sakin durur. `APOLOGY_RE` kalkar: model `[anim: bow]` dediyse eğilme Lucy'nin niyetidir; uygulanıp
-  uygulanmaması yalnız dürtüden ve duruştan.
-- **Çeşitlilik:** "aynı jest art arda gelmez" kuralı kalır (sayı değil, tekrar yasağı; ADR-046 sıfır yapaylık).
-- **Eray'ın açık isteği** (`WHY_REQUESTED`): Anlama'dan gelir, kelimeyle değil.
-  - Kaynak: o turun anlamı — `hizli` eylemlerinde `ad == "beden"` olanların `nesne`'si ve `durum_degisikligi`
-    `otur`/`uzan`/`kalk` (duruş eşlemesi `POSTURE_ACTIONS`).
-  - Yeni `gesture.requested_from(anlam) -> frozenset[str]`; `core/turn/speech._wrap_directives` artık `user_text` değil
-    bu kümeyi alır. Hızlı yol o hareketi bu turda zaten yaptıysa (tur içi kayıt) beyin turundaki aynı öneri yinelenmez.
-  - İstenen hareket dürtüden geçmez (Eray istedi; ADR-044 "Eray isteyince Lucy yapabilir"), `source="user"`.
-  - Şema değişmez (v9 yeterli).
-- **Boşta jest** (`idle_fidget` yerine `idle_gesture`): `initiative.tick` bayrak açık yolda tetik beklemeden `jest`
-  dürtüsünü yuvarlar; ateşlenince duyguya uygun hafif jest ya da boşta mikro davranış (§7) seçilir.
-- **Ölü kelime yolu:** `core/lucy_presence._ACTIONS` + `dispatch_action` silinir (canlı çağıranı yok; ADR-043).
-  `_ANIM_MAP` kalır: Lucy'nin kendi etiketinin biçim çevirisidir.
+### 2. Gesture urge (`core/mind/gesture.py`)
+- **Sources** (all via `initiative.feed_event("jest", …)` — single writer): `affect.changed`, `will.stance`,
+  `initiative.note_interest`, attitude via affect events, and model suggestion `[anim: …]` (`besleme.jest_oneri`).
+- **K2:** meaning from model, execution from urge (`allows_gesture(ctx)`). Fixed `MIN_GAP_SEC` (20 s), `DRAMATIC_GAP_SEC`
+  (600 s), `REQUEST_WORDS`, and `APOLOGY_RE` are **deleted directly** (no `canlilik.v1` legacy path — P5). Dramatic
+  moves increase `motion.beden_yorgunlugu`.
+- **Variety:** `"no identical gesture back-to-back"` stays (repetition ban, not a counter).
+- **Explicit Eray request** (`WHY_REQUESTED`): from Understanding (`hizli[ad=="beden"]` and `durum_degisikligi`
+  `otur`/`uzan`/`kalk`) via `gesture.requested_from(anlam)`. No schema bump needed (**schema v10/v11 already sufficient**,
+  P9).
+- **Standalone idle gestures & `beden_mikro`:** routed as Y1 arbiter options (`ifade:<jest>` / idle micro, gated by Y1.5
+  `tur="ifade"` presence/meeting check), NOT an independent timer/roll outside the arbiter; accompanying gestures
+  (`[anim]`, emotion events) stay via `allows_gesture`.
+- **Dead keyword path deleted:** `core/lucy_presence._ACTIONS` + `dispatch_action` deleted (`_ANIM_MAP` kept as format
+  mapping).
 
 ### 3. Duruş otoritesi: Lucy kendi kalkabilir (`core/posture/*`, B grubu)
 - **K3: yeni kaynak `"self"`** — Lucy'nin kendi kararı (hareket dürtüsünden). Öncelik `auto` ile `rule` arasında
@@ -103,63 +90,40 @@
 - **Kenardan iniş:** Lucy kenardan kendi kalkınca "atlayıp iner": `_leave_ledge(restore=True)` + `_start_drop(allow_ledge
   =False)`; iniş var olan fiziksel akışla (`falling → landing → standing`). Yeni fizik yok.
 
-### 4. Hareket dürtüsü ve alıcılık (`core/mind/initiative.py`)
-- **Kaynaklar:** sıkılma (var olan akış), duygu canlılığı (oyunbazlık/sevinç → kıpır kıpır), küslük (`kus_level`, C3 →
-  uzaklaşma isteği), merak (Eray'ın odak penceresi değişti / ilginç an → yaklaşma), uzun süre aynı yerde durma
-  (kendiliğinden birikir; sıkılmanın beden yüzü), dinlenme ihtiyacı (yorgunluk → oturma).
-- **Alıcılık** `body_receptivity(kind, ctx)` (`kind ∈ {"jest", "hareket"}`):
-  - **0 (kesin):** etkinlik `görüşme`; duruş fiziksel akışta (`grabbed`, `falling`, `landing`) ya da sürükleniyor;
-    `hareket` için `state_manager.can("roam") == False` (Eray "yerinde dur" dedi) ya da poz kilidi; `jest` için Eray yok
-    (`presence.is_away()`: beden dili sosyaldir) ve Lucy uyuyor;
-  - diğer: `görgü(etkinlik) × (1 + tilt) × (1 − beden_yorgunluğu) × dinleme_payı(zemin)`:
-    - `görgü`: `ic_dunya.hareket.gorgu` / `ic_dunya.jest.gorgu` (Eray'ın etkinliğine göre karakter verisi; oyun ve
-      odaklı işte gezinmek kabadır, boşta serbesttir — C4'ün `ilgi` tablosu kalıbı; sabit `INTERRUPTIBILITY` değil);
-    - `tilt`: `rapport.tilt("hareket")` / `rapport.tilt("jest")` (ricalar; `DAVRANISLAR`'da zaten var);
-    - `dinleme_payı`: zemin `eray` iken hareket için düşük (dinlerken gezinmez), jest için olduğu gibi (dinlerken baş
-      sallar).
-- `allows_motion(kind, ctx)` bayrak açık yolda bu alıcılıkla `urges.should_fire` yuvarlar; tek yuvarlayıcı burasıdır
-  (ADR-037). `note_moved(kind, outcome)`: `moved` harcar, `stayed` (yerinde kalmayı seçti) kısmen harcar, `blocked`
-  (kabuk reddetti / duruş reddetti) harcamaz.
-- **`initiative.tick`** bayrak açık yolda gezinme ve kıpırdanmayı tetiğe bağlamaz; her adımda `hareket` ve `jest`
-  dürtülerini yuvarlar (bugün yalnız etkinlik değişimi / sohbet bitti tetiğinde).
+### 4. Movement urge & receptivity (extending CT1 `core/mind/body_urge.py` & `initiative.py`)
+- CT1 already built `core/mind/body_urge.py` and `initiative.body_receptivity` for `hareket`. C5 extends them (does
+  **not** recreate) with `jest` receptivity and additional movement feeds (emotion liveliness, `kus_level`, focus-window
+  curiosity, stillness, fatigue).
+- Body intents are chosen by the Y1 arbiter (not independent dice in `initiative.tick`), consuming Y1.5's
+  `Fiil.bilesenler` / `arbiter.register` hook and `tur="ifade"` presence/meeting gate (`arbiter._kapi`).
 
-### 5. Niyet ve beden yorgunluğu (`core/mind/motion.py`, yeni saf modül, tek yazar)
-- **Beden yorgunluğu** (`beden_yorgunlugu`, 0..1): yürüme ve abartılı jest artırır, dinlenirken (otururken, yatarken)
-  daha hızlı söner. Yalnız alıcılığı ve niyet seçimini etkiler; sayaç değildir. Durumu `motion` tutar (fiziksel durum;
-  duygu deposu değil). Bilinç bloğuna sayısız bir his sözüyle girer ("biraz yoruldun").
-- **Niyet seçimi** `choose_intent(state, rng) -> Niyet`: hareket dürtüsü ateşlenince **ne yapmak istediğini** iç
-  durumdan seçer. Niyetler: `odak_yani` (Eray'ın baktığı pencerenin yanına), `kenar_otur`, `yere_otur`, `uzaklas`,
-  `kesif` (boş bir yere), `yaklas` / `geri_cekil` (derinlik), `kalk` (oturuyorsa), `yerinde` (canı istemedi).
-  - Ağırlıklar her seferinde durumdan hesaplanır: `taban(niyet) × durum_etkisi(niyet, durum)`. Örnek: yorgunluk →
-    oturma; küslük → uzaklaşma ve geri çekilme; merak/yakınlık → odak penceresinin yanı ve yaklaşma; sıkılma → keşif;
-    otururken huzursuzluk → kalk. Taban ve etki katsayıları `ic_dunya.hareket.niyet` altında (iç dünyanın akışı,
-    günlük kaymalı; sabit yön oranı değil).
-  - Geçersiz niyetler önceden elenir (oturuyorsa `kenar_otur` yok; kalkamıyorsa `kalk` yok; kenar yoksa `kenar_otur`
-    yok — kabuğun bildirdiği olanaklardan).
-- Rastgelelik enjekte edilir (tohumlu test).
+### 5. Body fatigue (`core/mind/motion.py`, single writer — NO `choose_intent`)
+- **Body fatigue** (`beden_yorgunlugu`, 0..1): walking and dramatic gestures raise it; sitting/lying decays it faster.
+  **Y1.5 separation (fixes `Durum.yorgunluk` collision):** `motion.beden_yorgunlugu` feeds Y1.5's dedicated
+  `Durum.beden_yorgunlugu`, NEVER `Durum.yorgunluk` (which is `speech_fatigue` in Y1), so walking fatigue never couples
+  to silence (`_reklam_hic`). Enters consciousness as a number-free feeling phrase.
+- **`choose_intent` and `ic_dunya.hareket.niyet` are NOT written:** intent selection lives in Y1 arbiter body verbs
+  (`core/mind/body_fiils.py`; see Y1 addendum item 3).
 
-### 6. Yer seçimi ve kabuk (`body/destinations.py` yeni saf modül; `body/*` kabuk)
-- **K4: niyet backend'de, geometri kabukta.** Backend yalnız niyeti söyler; somut yeri kabuk pencere geometrisinden
-  çözer (pencereler, aktif pencere, ekran sınırları, Lucy'nin konumu ve derinliği kabuk sürecinde).
-- `destinations.resolve(niyet, pet, windows, screen, rng) -> Hedef | None` (saf; Qt'siz test edilir):
-  - `odak_yani`: aktif pencerenin (`WindowRect.active`) sağ ya da sol dış kenarının yanında, ekranda kalan taraf; aktif
-    pencereyi örtmez;
-  - `kenar_otur`: `pet_windows.choose_seat_window` adayları; **aktif pencere hariç** (Eray'ın çalıştığı pencerenin
-    başlığını kapatmaz — E2); en yakın uygun kenar;
-  - `uzaklas`: aktif pencereden ve imleçten uzak taraf;
-  - `kesif`: ekranın Lucy'nin bulunmadığı bölgesinde rastgele bir x;
-  - `yaklas` / `geri_cekil`: derinlik hedefi (yalnız derinlik, konum yok);
-  - uygun yer yoksa `None` → `note_moved("blocked")`.
-- **Yürüme hedefe:** yeni komut `{"op": "walk_target", "x": …, "depth": …, "then": "sit_ledge:<hwnd>" | "sit" | "",
-  "source": "self"}`. 140 px'lik `walk_dir` hedefi bayrak açık yolda kendiliğinden gezinmede kullanılmaz (Eray'ın sesli
-  "yürü" komutu bugünkü gibi kalır). Yürüme hızı (`WALK_STEP_PX` tick başına 7 px) mühendislik değeridir, değişmez.
-- **Varınca:** `_pump_moves` (B grubu) hedefe varışta tek satırlık kancayla `self._on_walk_arrived()`'ı çağırır;
-  kanca `then` işini yapar: `sit_ledge:<hwnd>` → `_sit_on_window(hwnd=…, source="self")`; `sit` → duruş isteği
-  `sitting` / `self`. Duruş reddederse kabuk "oturdum" sanmaz (tek otorite), sonuç `blocked`.
-- **Kalkma:** `{"op": "pose", "pose": "standing", "source": "self"}`; kenardaysa §3'teki atlayıp iniş.
-- **Sonuç geri bildirimi:** kabuk her niyetin sonucunu (`moved` / `blocked` + neden) `initiative.note_moved`'a ve
-  hareket günlüğüne yazar. "Yaptım" doğrulanmış sonuçtur (komut başarı kanıtı değildir): oturma ancak duruş kabul
-  edilince, yürüme ancak hedefe varınca `moved`.
+### 6. Multi-monitor destination resolution & shell (extending CT1 `body/destinations.py`, P8)
+- **K4:** intent in backend, geometry in shell.
+- **Extend CT1's multi-monitor `body/destinations.py` (do NOT replace with single-screen):** preserve CT1's multi-monitor
+  signature `resolve(niyet, pet, monitors, windows, rng, tercih=None)` and `mark_empty(monitors, windows)` (`bos_ekran_tercihi`
+  weighting). Extend `NIYETLER` to all C5 intents (`kesif`, `odak_yani`, `kenar_otur`, `yere_otur`, `uzaklas`, `yaklas`,
+  `geri_cekil`, `kose`, `orta`, `imlec`, `sark:<hwnd>`): never cover the active window, never leave screen bounds,
+  exclude active window from spontaneous `kenar_otur` (E2).
+- **CT1 `ADR-057` C5 handoffs (L2195–2199) + Open Decision 21:**
+  - *Cross-monitor vertical floor (`walk_target`):* `walk_target` carries target monitor `floor_y` alongside `x`,
+    `depth`, `then`, and `source="self"` so crossing onto a vertical/different-height monitor targets that monitor's
+    floor cleanly. Delete the 140 px `walk_dir` spontaneous path and `[34, 34, 16, 16]` weights directly.
+  - *Mixed-DPI ledge fix:* remove the single-DPI assumption in `body/ledge.py` `_ledge_logical` so window ledge targets
+    resolve accurately across mixed-DPI monitors.
+  - *Open Decision 21:* `_tick_sitting` activity-window re-sit is scoped strictly to Lucy's own activity window when she
+    is watching/working (preserving existing contract on all other windows).
+- **Arrival & Y1.5 non-reflection closure:** `_pump_moves` (Group B) calls `self._on_walk_arrived()` on arrival;
+  `then` executes `sit_ledge:<hwnd>` / `sit` / `sark+takil` (with **mandatory conversational floor re-check + VoiceGate**
+  before any speech — P8). Arrival reports to Y1.5 `arbiter.bitti` marked as a short walk (no LLM `life_review`
+  reflection triggered on walk arrivals). Rejected posture never marks `"moved"` (single authority).
 
 ### 7. Boşta mikro davranış — backend olayları (B15)
 - `jest` dürtüsü Lucy boştayken (overlay `idle`, konuşmuyor, aksiyon oynamıyor) ateşlenince küçük bir mikro davranış
@@ -172,13 +136,13 @@
 - Frontend tarafı (A grubu `idleChoreography.js`) **ayrı son dilimdir** (§Son dilim), Eray'ın canlı görsel kontrolü
   olmadan etkinleşmez.
 
-### Son dilim — arayüz (A grubu; Eray'ın canlı görsel kontrolü şart)
-- `frontend/js/vrm/idleChoreography.js`: `beden.arayuz_bosta` açıkken kendi saatiyle seçim yapmaz; yalnız backend'in
-  `beden_mikro` olayını oynatır ("idle değilse oynatma" çizim güvenliği kalır — karar değil, üst üste binmeme).
-  Kapalıyken bugünkü kod yolu birebir.
-- İsteğe bağlı aynı dilimde: göz kırpma / nefes temposunun backend enerjisinden (`beden_yorgunlugu`) etkilenmesi —
-  ritim rastgele kalır.
-- **Varsayılan bayrak kapalı; Eray canlı görsel kontrol yapıp "tamam" demeden açılmaz ve birleştirilmez.**
+### Deferred to Animation stage (post-Live-Test-2) — frontend Group A (P8)
+- Per Eray 2026-11-20 night (`ERAY_VIZYON_VE_KARARLAR.md:§5`: `"Visual/physics review ... left to the animation stage;
+  Next big job: animation — after full test + backup + live test 2"`), ALL Locked Group A JS edits
+  (`frontend/js/vrm/idleChoreography.js`, `avatar.js`, `gazeController.js`, reflex/bakisla/cursor-gaze rendering) are
+  **deferred to the post-Live-Test-2 Animation stage** and do NOT block Step 5.
+- C5 delivers the backend events (`beden_mikro`, `refleks`) behind default-OFF Group A safety flags
+  (`beden.arayuz_bosta=False`, `beden.refleks=False`); frontend stays untouched during C5.
 
 ## Büyük iş şablonu (CLAUDE.md)
 - **Okur:** `urges` (dürtüler, zemin), `soul/mood` (duygu eksenleri, `kus_level`), `will.active_stance`, `rapport.tilt`,
@@ -186,14 +150,14 @@
   (`hizli`, `durum_degisikligi`), kabukta pencere geometrisi (`pet_windows`).
 - **Yazar:** `urges` (`jest`, `hareket` — yalnız `initiative` üstünden), `motion` (beden yorgunluğu, son niyet),
   `core/posture` (yalnız `gate` üstünden, kaynak `self`), kabuk komut kuyruğu, hareket günlüğü. Yeni kalıcı dosya yok.
-- **Bayrak:** `canlilik.v1` (var olan, varsayılan açık) backend için; yeni `beden.arayuz_bosta` (varsayılan **kapalı**)
-  backend mikro olaylarını ve frontend son dilimini birlikte açar.
+- **Flags (P5, Eray 2026-11-21):** `canlilik.v1` no longer exists (no flag-off fallback or twin tests). Only Group A
+  visual safety flags remain default **OFF** (`beden.arayuz_bosta=False`, `beden.refleks=False`).
 - **Olaylar:** `beden_mikro` (frontend mesajı, yeni); `POSTURE_CHANGED` var olan sözleşmeyle (`source="self"` yeni
   değer); yeni bus olayı yok.
 - **Risk katmanı:** R0 (yerel beden davranışı). G-SEC kapsamı dışında: Eray'a tepki ve kendiliğinden jest/hareket
   refleks inisiyatiftir (ADR-013, plan §3 G-SEC notu).
-- **Test / geri alma:** tohumlu beden benzetimi + birim + kabuk sahte Qt testleri; `JARVIS_CANLILIK_V1=0` eski yol;
-  `beden.arayuz_bosta=False` arayüz eski yol.
+- **Test / geri alma:** seeded sim reusing `tools/life_sim.py` + unit + fake-Qt shell tests (no `JARVIS_CANLILIK_V1=0`
+  run); `beden.arayuz_bosta=False` and `beden.refleks=False` keep frontend untouched until Animation stage.
 - **ADR-035/036 soruları:**
   - **Gerçek dünyada yeni ne yapar:** Lucy kendi kendine bir pencerenin kenarına oturur, sıkılınca iner ve gezinir,
     küsünce uzaklaşır, merak edince Eray'ın baktığı pencerenin yanına gelir; heyecanlıyken arka arkaya jest yapar,
@@ -218,36 +182,32 @@
   titreme koruması, davranış kotası değil).
 - **Güvenlik:** fiziksel akış önceliği, kaçak döngü sigortası (LLM; beden LLM çağırmaz).
 
-## Bayrak ve geri alma
-- `canlilik.v1` kapalı → `MIN_GAP_SEC` 20, `DRAMATIC_GAP_SEC` 600, `REQUEST_WORDS`/`APOLOGY_RE` (yalnız bu yolda),
-  `idle_fidget`, tetik güdümlü `roam`/`fidget`, `walk_dir` 140 px ve yön ağırlıkları aynen çalışır.
-- `self` kaynağını yalnız bayrak açık yol gönderir; bayrak kapalıyken duruş makinesinin davranışı birebir aynı.
-- `beden.arayuz_bosta` kapalı → backend `beden_mikro` göndermez, frontend 12–20 sn saatini kullanır.
-- Eski sabitler canlı test geçince silinir (ADR-044 kuralı). `dispatch_action` / `_ACTIONS` ölü koddur; şimdi silinir.
+## Flags and rollback (updated per Eray 2026-11-21)
+- `canlilik.v1` was deleted in the 2026-11-21 cleanup. Delete `MIN_GAP_SEC` (20), `DRAMATIC_GAP_SEC` (600),
+  `REQUEST_WORDS`, `APOLOGY_RE`, `idle_fidget`, trigger-only `roam`/`fidget`, 140 px spontaneous `walk_dir`,
+  `[34, 34, 16, 16]`, and dead `dispatch_action`/`_ACTIONS` directly — zero flag-off twin tests (P5).
+- Group A visual safety flags `beden.arayuz_bosta` and `beden.refleks` stay default **OFF** until the post-Live-Test-2
+  Animation stage.
 
-## Doğrulama
-- **Tohumlu beden benzetimi** (`tools/body_sim.py`; sahte saat, sahte kabuk, sahte pencereler, 8 tohum). Ölçütler
-  aralıktır, kural değil:
-  - jest aralıklarında sabit taban yok: en az bir tohumda iki güçlü duygu anı 5 sn içinde iki jest; aralıkların
-    değişim katsayısı > 0,5;
-  - durgun duyguda (nötr, düşük sıkılma) 10 dk boyunca jestsiz pencere var;
-  - arka arkaya abartılı hareket yorgunluğu artırır ve sonraki hareket olasılığını düşürür;
-  - yorgunlukta oturma niyeti artar; küslükte uzaklaşma artar; merakta odak yanı artar; aynı durumda niyet dağılımı
-    tek bir niyete çökmez;
-  - görüşme / sürüklenme / düşüş / "yerinde dur" → 0 hareket; Eray yokken 0 jest;
-  - Eray oturttuysa (`user`) 30 dk boyunca 0 kendiliğinden kalkma; kendi oturduysa kalkma olur (en az bir tohumda).
-- **Birim:** beden kanalları zemine tabi değil ve kayma dizisi korunur; duruş makinesi `self` kuralları (tablo);
-  `requested_from(anlam)`; niyet ağırlıkları durumla değişir; `destinations.resolve` (aktif pencere örtülmez, ekran
-  dışı hedef yok, kenar adayında aktif pencere yok); kabuk `walk_target` + varış kancası + red geri bildirimi.
-- **Kaynak denetimi** (bayrak açık yol): `MIN_GAP_SEC`, `DRAMATIC_GAP_SEC`, `REQUEST_WORDS`, `APOLOGY_RE`,
-  `weights=[34, 34, 16, 16]`, `WALK_STEP_PX * 20` kullanılmaz; `dispatch_action` / `_ACTIONS` yok.
-- **Anlama:** `understand_eval --live` + beden vakaları ("dans ederek anlat", "otur biraz", "pencerenin üstüne çık",
-  olumsuz: "dün dans ettik", "oturup izleyelim mi?" bir öneri sorusu). Kapı: doğruluk ≥ 0.97, tehlikeli 0.
-- **Genel:** tam test (bayrak açık ve `JARVIS_CANLILIK_V1=0`), lint (tavan yükseltme yok). B grubu dokunuşları
-  (`core/posture/*`, `_pump_moves`) için raporda yazılı canlı kontrol maddeleri. A grubu dosyası yalnız son dilimde.
-- **Canlı kontrol listesine** (son canlı test): 20 dk boşta → Lucy kendi oturuyor/kalkıyor mu, gezinme amaçlı mı;
-  "otur" → Eray "kalk" diyene kadar oturuyor mu; "yerinde dur" → hiç gezinmiyor mu; video izlerken gezinmiyor ama
-  yer yer jest yapıyor mu; küsünce uzaklaşıyor mu; arayüz dilimi: bayrak açılınca boşta davranış doğal mı (görsel).
+## Verification
+- **Seeded simulation** (reuses `tools/life_sim.py`; `tools/body_sim.py` adds body-metric wrappers/assertions only,
+  never duplicating the sim loop — 8 seeds):
+  - no fixed floor on gesture gaps; CV > 0.5; calm mood has ≥ 10 min gesture-free windows;
+  - repeated dramatic moves increase fatigue and lower subsequent movement probability;
+  - fatigue favors sitting; sulking favors moving away; curiosity favors `odak_yani`; no collapse to a single verb;
+  - meeting / grabbed / falling / `"yerinde dur"` → 0 movement; `away` → 0 gestures & 0 `tur="ifade"` (`bakisla`);
+  - `user`-seated → 0 self-standing for 30 min; `self`-seated → stands up naturally.
+- **Unit:** body channels silent + drift sequence intact; posture `self` decision table; `requested_from(anlam)`;
+  multi-monitor `destinations.resolve` (never covers active window, no out-of-bounds target, excludes active window from
+  spontaneous ledge); vertical-monitor `floor_y` + mixed-DPI `_ledge_logical`; `sark`+`takil` floor re-check on arrival;
+  non-reflection `arbiter.bitti` on walk arrival.
+- **Source audit:** zero occurrences of `MIN_GAP_SEC`, `DRAMATIC_GAP_SEC`, `REQUEST_WORDS`, `APOLOGY_RE`,
+  `weights=[34, 34, 16, 16]`, `WALK_STEP_PX * 20`, `dispatch_action`, `_ACTIONS`, `choose_intent`.
+- **Understanding (P9 budget rule):** add body cases to `tools/understand_cases.py` and run offline
+  `tests/understanding_test.py` only (schema stays v10/v11; defer `understand_eval --live` to single budget-capped
+  end run / Claude key switch).
+- **General:** single `python tests/run_all.py` + `python tools/lint.py` + `python tools/pet_qt_smoke.py` (no
+  `JARVIS_CANLILIK_V1=0` run; Group B touches get written live-check items; Group A untouched until Animation stage).
 
 ## Claude kararları (özet; ADR-052'de geri alınabilir)
 - **K1:** `jest` ve `hareket` beden kanallarıdır, zemine tabi değildir; Eray konuşurken gezinme alıcılıkla kısılır.
@@ -288,11 +248,12 @@
 2. **CT1'in getirdikleri yeniden eklenmez.** `hareket` kanalı (sessiz), `initiative.body_receptivity`, `core/mind/body_urge.py`,
    `body/destinations.py` (`kesif`), kabukta `roam` → `_roam_to` zaten var. C5 bunları genişletir: kanallara yalnız `jest`
    eklenir → `SESSIZ_KANALLAR = {"hareket", "merak", "jest"}`.
-3. **Niyet seçimi hakeme taşınır.** §5'teki `motion.choose_intent` ve `ic_dunya.hareket.niyet` ağırlık tablosu
-   **yazılmaz**: her niyet Y1 `register_fiil` ile kaydedilen bir beden fiilidir ve hakemde söz, anılar, "hiçbir şey" ile
-   aynı ölçekte tartılır. `core/mind/motion.py` yalnız beden yorgunluğunu (fiziksel durum, tek yazar) ve yürütücü
-   yardımcılarını tutar; yorgunluk hakemin `Durum.yorgunluk` ve `enerji_uyumu` girdisine girer. Bileşen eğrileri ve önemler
-   tek yerde: `ic_dunya.yasam.egriler` / `onem`.
+3. **Intent selection moves to Y1 arbiter (using Y1.5 contract hooks):** `motion.choose_intent` and
+   `ic_dunya.hareket.niyet` are **NOT written**. Body verbs register via Y1.5's `Fiil.bilesenler` hook /
+   `arbiter.register` advertiser (so custom components `eray_odak`, `eray_oyalanma`, `yer_uyumsuzlugu`, `kusluk`,
+   `bakisla` vs `konus:yorum` score cleanly; `tur="ifade"` is gated in Y1.5 `arbiter._kapi` against `away`/meetings).
+   `core/mind/motion.py` holds ONLY `beden_yorgunlugu` (single writer) feeding Y1.5 **`Durum.beden_yorgunlugu`**
+   (distinct from `Durum.yorgunluk` = `speech_fatigue`, so walking fatigue never couples to silence).
 
    | Fiil (niyet) | Tetik | Başlıca bileşenler | Sürer | Not |
    |---|---|---|---|---|
@@ -305,23 +266,24 @@
    | `kose` | `hareket`, olay `eray_odaklandi` | `eray_odak`, `yer_uyumsuzlugu`, görgü | evet | Eray odaklıyken köşeye çekilip sessizce izler |
    | `orta` | `seslenme`, `hareket`, olay `eray_oyalaniyor` | `eray_oyalanma`, ilgi isteği, sevgi | hayır | Eray sıkılınca ortaya gelir |
    | `kovala` (imleç) | `hareket`, `seslenme` | oyunbazlık, sıkılma, `eray_oyalanma`, sevgi (`imleci_kovalamak`) | evet | Eray çalışırken uygun değil (E7) |
-   | `sark` (+ `takil` bileşik) | `seslenme` | oyunbazlık, `eray_oyalanma` | hayır | önce beden, varınca takılma sözü; klip yoksa uygun değil (E6) |
-   | `bakisla` (kaş kaldırma, dönüp bakma) | `yorum`, `seslenme` | düşük söz alıcılığı, hafif an | hayır | tür `ifade`; sözle yarışır (vizyon §8C.9) |
-   | `ifade:<jest>` (tek başına jest) | `jest` | duygu yoğunluğu, `duygu_uyumu` | hayır | eşlik jestleri (`[anim]`, duygu olayı) hakem dışında, `allows_gesture` zarıyla |
+   | `sark` (+ `takil` composite) | `seslenme` | oyunbazlık, `eray_oyalanma` | hayır | body first; on arrival MUST re-check conversational floor (`ADR-044`) & VoiceGate (never speak over Eray); unavailable without clip (E6) |
+   | `bakisla` (eyebrow/glance) | `yorum`, `seslenme` | low speech receptivity, light moment | hayır | `tur="ifade"` (Y1.5 presence/meeting gate); competes with speech (§8C.9) |
+   | `ifade:<jest>` (standalone gesture/micro) | `jest` | emotion intensity, `duygu_uyumu` | hayır | `tur="ifade"` (Y1.5 gate); accompanying gestures (`[anim]`, emotion events) stay on `allows_gesture` |
 
    - `eray_odak` (0 token): etkinlik `oyun`/`odaklı_iş` + kesintisiz girdi; `eray_oyalanma`: sık pencere geçişi
      (`omni_watch` başlık geçmişi), uzun girdisiz bekleyiş, aynı sayfada dolanma — biçimsel sinyaller, kelime yok.
      `initiative` bu durumların başlangıcını hakem kuyruğuna olay olarak bildirir (`eray_odaklandi`, `eray_oyalaniyor`).
    - **Maliyet yanlışsa:** beden seçimleri sözle aynı karara girdiği için Lucy bazen konuşmak yerine yer değiştirir; bu
      istenen davranıştır (vizyon §8C.7, §8C.9); ölçüm Y1 benzetiminin söz tabanıyla yapılır.
-4. **Yer özeti (kabuktan backend'e; 0 token).** Yeni `body/place_state.py` (backend tarafında tek yazar: kabuk köprüsü):
-   `{monitor, odak_ustu, odak_mesafe, imlec_mesafe, kenarda, koseye_yakin, oturuyor, yuruyor}`. Kabuk her hareket
-   bitişinde ve aktif pencere değişiminde gönderir; hakem `yer_uyumsuzlugu` ve kapıları (yürürken aynı türden seçenek yok)
-   buradan okur. Geometri kabukta kalır (K4): `destinations.resolve` yeni niyetleri (`kose`, `orta`, `odak_yani`, `uzaklas`,
-   `imlec`, `sark:<hwnd>`) çözer.
-5. **Varış ve sonuç.** `walk_target` + `_on_walk_arrived` kancası → `arbiter.bitti(secim_id, …)`; Y1'de `basladi` olan
-   gezinme sonucu varışta `yapildi` olur; reddedilen oturma "oturdum" sayılmaz (tek otorite). Süren beden etkinliği
-   (`otur`, `kose`, `kovala`) hakemin süren seçeneğidir; sürdürme bonusu ve doyma ile doğal biter.
+4. **Place summary & multi-monitor geometry (P8):** new `body/place_state.py` (single writer: shell bridge):
+   `{monitor, odak_ustu, odak_mesafe, imlec_mesafe, kenarda, koseye_yakin, oturuyor, yuruyor}`. Shell sends it on move
+   end and active-window change. Geometry stays in shell (K4): extend CT1's multi-monitor `destinations.resolve`
+   (preserving `monitors: list[dict]` and `mark_empty`) with `kose`, `orta`, `odak_yani`, `uzaklas`, `imlec`,
+   `sark:<hwnd>`, plus vertical-monitor `floor_y` in `walk_target` and mixed-DPI `_ledge_logical` fix (`ADR-057`).
+5. **Arrival & Y1.5 non-reflection closure:** `walk_target` + `_on_walk_arrived` notifies Y1.5 `arbiter.bitti(secim_id,
+   ..., yansima=False)` so short walk arrivals update outcome to `yapildi` without triggering LLM `life_review` calls;
+   rejected sitting never counts as seated. Ongoing body verbs (`otur`, `kose`, `kovala`) end naturally by momentum/
+   satiation.
 6. **0 token refleks katmanı (yeni; hakemin ALTINDA, karar değil — vizyon §8C.6).**
    - Yeni `perception/reflex.py` (tek yazar: refleks durumu ve alışma). Girdiler:
      - ani fare: imleç hızı/ivmesi (kabuk `_push_cursor` QCursor'u zaten yokluyor; hız köprü mesajı `refleks_girdi`);
@@ -354,3 +316,15 @@
    - **E7:** "İmleç kovalama yalnız sen boştayken ya da oyalanırken mi olsun?" — **Varsayılan: evet;** çalışırken ve
      oyunda asla.
    - **E8:** "Mikrofondaki ani yüksek sese (yalnız ses seviyesi; kayıt yok) refleks verilsin mi?" — **Varsayılan: evet.**
+
+## Changelog 2026-11-22 (vision audit)
+- **P5:** Reconciled main body in place with Y1 addendum & CT1; stripped `canlilik.v1` flag, legacy-OFF fallbacks, and
+  `JARVIS_CANLILIK_V1=0` runs/twin tests (kept only Group A visual safety flags `beden.arayuz_bosta` and `beden.refleks`
+  default OFF); stopped re-adding CT1's `hareket`, `body_urge.py`, `body_receptivity`; reused `tools/life_sim.py`
+  instead of duplicating sim loops; routed standalone idle gestures/micro through the arbiter; enforced ADR-060 English.
+- **P8:** Extended CT1's existing multi-monitor `body/destinations.py` (preserving `monitors: list[dict]` & `mark_empty`);
+  added CT1 `ADR-057` C5 handoffs (vertical-monitor `floor_y` in `walk_target`, mixed-DPI `_ledge_logical` fix, Open
+  Decision 21 note); deferred Group A JS (`frontend/js/**`) to post-Live-Test-2 Animation stage per Eray 2026-11-20;
+  enforced conversational floor re-check (`ADR-044`) + `VoiceGate` on `sark`+`takil` arrival.
+- **P9 & Y1.5 notes:** Removed `understand_eval --live` (schema stays v10/v11) and aligned body verbs with Y1.5
+  (`Fiil.bilesenler`/`arbiter.register`, `tur="ifade"` gate, `Durum.beden_yorgunlugu`, non-reflection `arbiter.bitti`).

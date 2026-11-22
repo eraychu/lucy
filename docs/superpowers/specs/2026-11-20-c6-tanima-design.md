@@ -67,9 +67,13 @@
 - Değerlendirme yalnız defterde **yeni kanıt** varsa ve şu an başka değerlendirme sürmüyorsa (tek uçuş, mühendislik)
   arka planda başlar. Kanıt yoksa çağrı yok. Tur başına çağrı yok. Kapanışta çağrı yok; defter kalıcıdır, sonraki
   sınırda değerlendirilir.
-- **K1 (Claude kararı): model rolü `tanima`** — `learn` zinciri (Claude beyni açıkken Opus 5.5, bugün DeepSeek) ve
-  derin profil; kendi kaçak döngü sigortası amacı. Kalite kısılmaz (§19A); maliyet sınırdan gelir: anlamlı sınır başına
-  en çok bir çağrı.
+- **K1 (Claude ruling): model chain `learn` (no standalone `tanima` role) & D15 privacy isolation (P7):** uses the
+  existing `learn` chain (Opus 5.5 when Claude brain is on; DeepSeek fallback) with its own runaway-loop fuse purpose.
+  **D15 privacy invariant (`ADR-058`, `core/mind/life_review.py:11`):** Y1's `life_review` strictly forbids Eray's
+  utterances, timestamps, and window titles from entering its prompt or `data/life.json`. Therefore C6's `acquaintance`
+  boundary call is **cleanly isolated** from Y1's D15-clean `life_review` (never injecting Eray utterances into
+  `life_review` or `data/life.json`), sharing the same meaningful-boundary coordinator and `learn` chain so boundaries
+  never spam (at most one `acquaintance` call per boundary when new evidence exists; zero per-turn calls).
 - **İstem** (önek sabit, ADR-047 önbelleği): sabit sistem kısmı (Lucy'nin bakışı, kurallar, çıktı şeması), sonra
   değişken kısım: mevcut izlenimler (kimlikle, güç ve çelişkiyle), geçerli ricalar (bağlam için), kanıt defteri.
   Kurallar model içindir, kod kuralı değildir: yalnız Eray'ın tepkisine dayan; tek bir andan genel kural çıkarma (zayıf
@@ -118,13 +122,14 @@
 - **Okur:** `LUCY_SPOKE`, Anlama sonucu (`kime`, `tutum`, değişiklikler, `oneri_cevabi`), `presence`, `initiative`
   etkinliği ve tetikleri, `ACTIVITY_CHANGED`, `PRESENCE_CHANGED`, `rapport` (izlenimler, ricalar), Omni duraklatması.
 - **Yazar:** `acquaintance` defteri (tek yazar), `rapport` izlenimleri (yalnız `rapport` API'siyle), gözlem kaydı.
-- **Bayrak:** `canlilik.v1` (var olan); kapalıyken defter ve değerlendirme yok (bugünkü gibi izlenim yazılmaz).
-  Ek geri alma anahtarı `tanima.degerlendirme` (varsayılan açık; kapalıyken defter tutulur, çağrı yapılmaz).
+- **Flags (updated per Eray 2026-11-21):** `canlilik.v1` no longer exists (removed in 2026-11-21 cleanup; zero
+  flag-off fallback or twin tests). `tanima.degerlendirme` (default ON) remains as an LLM call fuse (when OFF,
+  acquaintance book still records, boundary LLM calls are paused).
 - **Olaylar:** yeni olay yok; `LUCY_SPOKE`, `ACTIVITY_CHANGED`, `PRESENCE_CHANGED` dinlenir.
 - **Risk katmanı:** R0 (yerel bellek yazımı, geri alınabilir: "eski haline dön" / dosya). Dışa giden tek şey model
   çağrısıdır (kanıt metni; görüşme ve hassas pencere hariç).
-- **Test / geri alma:** sahte LLM ile birim + tohumlu uçtan uca benzetim + `tools/tanima_eval.py --live`;
-  `JARVIS_CANLILIK_V1=0` ya da `tanima.degerlendirme=false`.
+- **Test / rollback:** unit + seeded e2e with fake LLM (offline `tools/tanima_eval.py` during coding; `--live` deferred
+  to single budget-capped end run / Claude key switch per P9); rollback via `tanima.degerlendirme=false`.
 - **ADR-035/036 soruları:**
   - **Gerçek dünyada yeni ne yapar:** Lucy Eray'ı zamanla gerçekten tanır; oyunda laf atmayı kendiliğinden azaltır,
     filmde espriyi artırır ve "neden sustun?" sorusuna kendi gözlemiyle cevap verir.
@@ -141,25 +146,25 @@
 - **Mühendislik:** defter boyut sınırı (istem karakteri), satır kısaltma uzunluğu, `max_tokens`, tek uçuş, kaçak döngü
   sigortası, gözlem penceresi (yalnız ölçüm aracında).
 
-## Bayrak ve geri alma
-- `canlilik.v1` kapalı → abonelik ve kanca etkisiz; `rapport` izlenimleri yalnız var olanlar (bugün boş).
-- `tanima.degerlendirme=false` → model çağrısı yok; izlenim yazılmaz.
-- Yanlış izlenim: "eski haline dön" (var olan `rapport.reset`) ya da `data/rapport.json` izlenimi elle bırakmak.
+## Flags and rollback (updated per Eray 2026-11-21)
+- `canlilik.v1` was deleted in the 2026-11-21 cleanup (no flag-off fallback or twin tests).
+- `tanima.degerlendirme=false` → pauses boundary LLM evaluation calls (call fuse, not a legacy path).
+- Wrong impression: `"eski haline dön"` (go back to how you were; existing `rapport.reset`) or editing `data/rapport.json`.
 
 ## Doğrulama
 - **Birim:** defter kayıtları ve mahremiyet; sınır olayları → tek çağrı, kanıtsız → 0 çağrı, 50 tur sınırsız → 0
   çağrı; doğrulama (kanıtsız / Lucy-yalnız kanıt / olmayan kimlik / yarım davranış-yön reddedilir); `reinforce`,
   `weaken` + bırakma, işlem defteri oynatma; eğim (izlenim oyunda kısar, filmde etkisiz, rica geçersiz kılar);
-  bilinç satırı sayısız.
+  bilinç satırı sayısız; Y1 D15 privacy tests remain 100% green (`life_review` receives zero Eray utterances/timestamps).
 - **Tohumlu uçtan uca** (sahte saat, senaryolu sahte model): oyun boyunca kendiliğinden laflar + Eray'ın sitemi →
   oyun bağlamlı "yorum azalt" izlenimi → sonraki oyunda yorum söz sayısı azalır, film izlerken azalmaz; çelişen
   kanıtla zayıflar ve bırakılır.
-- **Canlı model ölçümü** (`tools/tanima_eval.py --live`, Eray anahtarıyla): vakalar — oyunda sitem, filmde gülme,
-  tek seferlik olay, Eray yokken söylenenler, başkasına konuşma, çelişen kanıt. Kapı: uydurma izlenim 0, yön
-  doğruluğu ≥ 0.9, yanlış bağlam 0.
+- **Model eval (`tools/tanima_eval.py`):** run offline/mock mode during coding (same gates: `uydurma == 0`,
+  `yon_dogrulugu ≥ 0.9`, `yanlis_baglam == 0`); defer `--live` runs to the single budget-capped (≤$1 LinkModel) pre-eval
+  / Claude API key switch (`ERAY_VIZYON_VE_KARARLAR.md:§4–§5`, P9).
 - **Gözlem:** `tests/liveliness_test.py` sentetik kayıtlarla yeni ölçümler.
-- **Genel:** tam test bayrak açık ve `JARVIS_CANLILIK_V1=0` ile; lint; B grubu dokunuşları (`voice_gate._log` tek
-  çağrı, `turn_control` tek kanca) için tam test + yazılı canlı madde.
+- **General:** single `python tests/run_all.py` + `python tools/lint.py` (no `JARVIS_CANLILIK_V1=0` run — P5); Group B
+  touches (`voice_gate._log`, `turn_control`) require full suite + written live-check items.
 
 ## Yalnız Eray'ın verebileceği kararlar (varsayılanla ilerlenir)
 - **E1:** "Lucy senin hakkında bir izlenim edindiğinde bunu sana söylesin mi?"
@@ -180,54 +185,61 @@
 1. **Sıra ve eski yol.** C6, Y1'den sonra gelir, C4 ile paralel yürüyebilir. `canlilik.v1` yoktur: "Bayrak ve geri alma"daki
    "`canlilik.v1` kapalı → abonelik ve kanca etkisiz" maddesi düşer; bayrak-kapalı ikiz test yazılmaz.
    `tanima.degerlendirme` eski yol değil, model çağrısının sigortasıdır; kalır.
-2. **Tek çağrı (israf yasağı, §19A).** Tanıma değerlendirmesi ile Y1 yansıması (`core/mind/life_review.py`) aynı anlamlı
-   sınırlarda **tek çağrıda** birleşir. Çıktı şeması üç bölümlüdür: `{"tanima": {tepkiler, ogrendiklerim},
-   "yasam": {ilgiler, amaclar}, "hatiralar": [...]}`; her bölüm kendi yapısal doğrulamasından geçer, biri bozuksa
-   diğerleri uygulanır, bozuk JSON'da hiçbiri. Model rolü `learn` zinciri (tek amaç adı; Y1'in `yasam_yansima` amacı
-   genişler). Sınırlar: C6'nın dört sınırı; "Eray'ın etkinliği değişti" yalnız kanıt defterinde Eray'ın tepkisi varken
-   çağrı doğurur (alt-tab fırtınası yok). **Maliyet yanlışsa:** tek istem büyür; bölümlerden biri kalitesini düşürürse
-   ayrı çağrıya bölünür.
-3. **Kanıt defteri hakem kararlarını taşır.** Lucy satırı `LUCY_SPOKE`'un yanında `yasam.karar` olayından da yazılır
-   (seçenek, tür, neden — sözsüz seçenekler dahil: bakış, yaklaşma, köşeye çekilme). Değerlendirmenin `tepkiler`i Y1
-   keyfine döner: her kararın Eray tepkisi `life.note_outcome`'a `eray_arti/eray_eksi` olarak girer; Y1'in Anlama
-   tutumundan yaptığı kaba vekil, daha iyi kanıt gelince yerini bu etikete bırakır (aynı keyif formülü).
-4. **İzlenimler hakemde.** `rapport.tilt` söz ve beden alıcılığında zaten okunuyor; izlenim davranışı `hareket`/`jest` ise
-   beden seçeneklerinin görgüsüne de yansır (`body_receptivity`). Ek kod yok, test var (izlenim "kod yazarken etrafta
-   dolaşınca dikkati dağılıyor" → `kod` bağlamında gezinme payı düşer).
-5. **Ton ve üslup uyumu (vizyon §8C.4).**
-   - Anlama şemasına yeni alan `hal {ozet, etiketler, guven}`: `ozet` Eray'ın o anki hâlinin modelin kendi kısa ifadesi;
-     `etiketler` modelin çıktısıdır (`aceleci`, `uzgun`, `neseli`, `yorgun`, `gergin`, `odakli`, `sikilmis`,
-     `heyecanli`) — tutum gibi, kelime listesi değil. Şema sürümü bir artar; `tools/understand_eval.py` derlemine hâl
-     vakaları (gerçek Eray cümleleri; kapı: yanlış "üzgün" okuması gerçek mutlulukta 0).
-   - Otorite `soul/affect` ton halkası: canlı yolda `appraisal._tone` tetik eşlemesi yerine Anlama `hal`'inden yazılır
-     (tek yazar, mood kilidi). Duygu bloğu "Eray'ın şu anki hâli: <ozet>" satırını taşır (sayı yok).
-   - Persona "### 6. Konuşma biçimin"e tek madde: "Eray'ın hâline uyarsın: aceleciyse kısa ve öz, üzgünse yumuşak, neşeliyse
-     oyunbaz — bu bir kural değil, onu dinleyen birinin doğal uyumu." Kodda üslup tablosu ve uzunluk sayısı yoktur.
-   - Hakeme bileşen: katalog etkinliklerine `eray_hali` eğilimi (`erayla_ugrasmak`: neşeli +, üzgün −; C5 `orta`/`yaklas`:
-     üzgün +). `Durum.eray_tonu` (Y1) bu etiketlerle dolar.
-   - **Maliyet yanlışsa:** Anlama hâli yanlış okursa Lucy yanlış tonda konuşur; güven düşükken satır istemde
-     "(emin değilsin)" diye işaretlenir.
-6. **Duygusal ağırlıklı bellek (vizyon §8C.5).**
-   - Yeni `memory/hatiralar.py` (tek yazar); `memory/jarvis.db` yeni tablo `hatiralar` (`CREATE TABLE IF NOT EXISTS`;
-     ilk yazımdan önce doğrulanmış veritabanı yedeği — ilke 19). Kayıt: `{id, ozet, ayrintilar: [{metin, guc0}], duygu {tur,
-     valens, yogunluk}, agirlik, at, son_anilma, anilma_izi, kaynak, kayit_ref}`.
-   - Güç: `guc(t) = exp(−yaş / τ)`, `τ = taban_tau · (1 + duygu_carpani · agirlik²) · (1 + anilma_izi)`; her gerçek anılmada
-     `son_anilma` tazelenir, `anilma_izi` doygunluğa yaklaşır. Ayrıntılar özden hızlı söner: `guc_ayrinti = guc^ayrinti_us`.
-   - **Silikleşme gerçektir:** gücü `unutma_esigi` altına inen ayrıntı hatıra kaydından silinir; istemde yalnız
-     "(ayrıntısı silikleşti)" işareti kalır. Lucy "neydi o dosyanın adı ya, dilimin ucunda…" derken gerçekten
-     hatırlamıyordur; ayrıntı güçlüyse istemdedir — bildiği şeyi unutmuş gibi yapmaz.
-   - **İş kayıtları tam kalır:** `messages`, oturum özetleri, bilgi grafiği, görev defteri, araç günlükleri, ayarlar ve
-     dosya yolları hatıra sönmesine girmez. Silinen yalnız hatıranın ayrıntısıdır; kaynak kayıt var olan saklama
-     politikasıyla durur ve Lucy gerekince "bir bakayım" deyip bakar (5. adım bilinçli hatırlama eli).
-   - **Doğuş:** birleşik sınır çağrısında model o dönemin duygusal anlarından hatıra yazar (girdi: duygu neden halkası ve
-     ağırlıkları, açık kırgınlıklar, ukdeler, gülme, Eray'ın tepkileri, Y1 deneyimleri); `agirlik` = 0 token duygu
-     yoğunluğu × modelin önem yargısı (`zayif|orta|guclu` → `ic_dunya.hatira.onem`). Kanıtsız hatıra yok (kayıt kimliği şart).
-   - **Geri çağırma:** bilinç bloğunda "Hatırladıkların" bölümü (`core/nervous_system/consciousness.py`; C grubu
-     `brain*.py` değişmez) — Eray'ın son sözüyle ilgili (kök tabanlı benzerlik; gömme varsa o) × güç; bölüm sınırı
-     mühendislik. Duygusal anı uzun yaşar ("geçen hafta bana izletmediğin o videonun acısı hâlâ içimde"). Y1'in `hatirla`
-     fiilinin tohumu oturum özeti yerine hatıralar olur.
-   - **Mahremiyet:** görüşme ve hassas pencere anı hatıra olmaz; "her şeyi unut" (`forget_all_memory`) hatıraları da siler
-     (`memory/retention.FORGET_TABLES`'a eklenir; E6).
+2. **D15 privacy isolation (P7 — preserves Y1 `ADR-058` D15 without weakening privacy):** Y1's `life_review.py` strictly
+   forbids Eray's utterances, timestamps, and window titles from entering its prompt or `data/life.json`. Do **NOT**
+   inject `acquaintance` (≤200-char Eray utterances) into Y1's D15-clean `life_review`. Instead:
+   - Y1's `life_review` stays 100% D15-clean (`{"ilgiler": [...], "amaclar": [...]}` from media-title-only encounters and
+     closed goal experiences; all Y1 D15 tests remain untouched and green).
+   - C6's `acquaintance` runs a cleanly isolated ephemeral boundary review on the same meaningful boundaries (`learn`
+     chain, single-flight, gated by `tanima.degerlendirme`, zero per-turn calls, `eray_etkinligi` fires ONLY when Eray
+     reacted so alt-tab storms trigger 0 calls), returning `{"tanima": {tepkiler, ogrendiklerim}, "hatiralar": [...]}`
+     with per-section structural validation (one invalid section never drops the other; broken JSON applies nothing and
+     preserves the book; successful call deletes ephemeral utterance lines immediately). Eray utterances NEVER enter
+     `life_review`, `data/life.json`, or `observation_log`.
+3. **Arbiter decisions in acquaintance book & `revise_outcome` (Y1.5 contract):** Lucy lines also subscribe to
+   `yasam.karar` (carrying `deneyim_id` added by the Y1.5 contract patch, including non-verbal choices). Structured
+   reaction labels from `tepkiler` (`eray_arti`/`eray_eksi` — never raw Eray text) update enjoyment via Y1.5's
+   `life.revise_outcome(deneyim_id, ...)` so already-closed speech experiences are revised cleanly rather than silently
+   no-oping on `life.note_outcome` (no double-learning).
+4. **Impressions in arbiter & CT1 `ADR-057` jealousy handoffs (P7):**
+   - `rapport.tilt` already feeds speech and body receptivity (`body_receptivity`); impressions targeting `hareket`/`jest`
+     apply automatically (verified by test).
+   - **Deferred CT1 `ADR-057` (L2200–2201) jealousy items:**
+     (a) *Jealousy sensitivity from impressions:* Lucy learns what genuinely hurts her as she gets to know Eray —
+     relationship/`kiskanclik` impressions tilt `soul/jealousy_guard` sensitivity via `rapport.tilt("kiskanclik")`
+     (probabilistic, no counters);
+     (b) *"Turned down when wanting to share" jealousy source:* when Lucy offers/wants to share something (e.g. a
+     watched video, discovery, or wish) and Eray turns it down (`oneri_cevabi` refusal / dismissed share), feed
+     `soul/jealousy_guard` probabilistically as a relationship-based source (`ERAY_VIZYON_VE_KARARLAR.md:§3`), logged
+     with reason and zero counters.
+5. **Tone and style adaptation (vision §8C.4; Y1.5 + P9 schema v11):**
+   - Understanding schema bumps **v10 → v11** (single C6 schema bump, P9) adding `hal {ozet, etiketler, guven}`
+     (`etiketler` from `aceleci`, `uzgun`, `neseli`, `yorgun`, `gergin`, `odakli`, `sikilmis`, `heyecanli` — no keyword
+     list). Add cases to `tools/understand_cases.py` and run offline tests during coding (`understand_eval --live`
+     deferred per P9 budget rule; gate: 0 false `"uzgun"` on happy turns).
+   - Authority `soul/affect` tone ring updates from `hal` (single writer, mood lock); affect block shows
+     `"Eray'ın şu anki hâli: <ozet>"` (no numbers; `"(emin değilsin)"` when confidence is low).
+   - Persona `### 6. Konuşma biçimin` adds one natural-adaptation line (no code style table or word count).
+   - Arbiter component: catalog activities declare `eray_hali` tendency using Y1.5 `Etkinlik.eray_hali` and multi-label
+     `Durum.eray_tonu`.
+6. **Emotionally weighted memory (vision §8C.5; `ADR-022` Open Decision 8, P7):**
+   - New `memory/hatiralar.py` (single writer) backed by `memory/jarvis.db` table `hatiralar` (`CREATE TABLE IF NOT
+     EXISTS`; verified DB backup before first write — principle 19). **ADR-022 Open Decision 8 note:** `hatiralar` is an
+     interim local store while the overall memory-storage decision remains open; `memory/hatiralar.py` exposes a narrow
+     facade API (`add`, `recall`, `decay`, `prompt_section`) with zero raw SQL leaked to callers so it folds cleanly
+     into the future unified memory facade (`ADR-022`).
+   - Decay formula: `guc(t) = exp(−yaş / τ)`, `τ = taban_tau · (1 + duygu_carpani · agirlik²) · (1 + anilma_izi)`;
+     details fade faster (`guc_ayrinti = guc^ayrinti_us`) and genuinely delete below `unutma_esigi` leaving
+     `"(ayrıntısı silikleşti)"` (details faded).
+   - **Work records stay complete:** `messages`, session summaries, knowledge graph, commitments, tool logs, settings,
+     and paths never fade; deliberate `"dilimin ucunda"` (on the tip of my tongue) lookup relies on Step 5's
+     `memory_lookup` hand (P6).
+   - **Creation:** extracted in C6's isolated `acquaintance` boundary call (never in D15-clean `life_review`) from
+     emotional moments (affect reason ring, grievances, ukde, laughter, Eray's reactions, Y1 experiences); requires
+     evidence record ID (`kayit_ref`).
+   - **Recall & privacy:** `"Hatırladıkların"` section in `core/nervous_system/consciousness.py` (Group C `brain*.py`
+     untouched); feeds Y1 `hatirla` seed; meetings/sensitive windows excluded; `"her şeyi unut"` (`forget_all_memory`)
+     clears `hatiralar` (`memory/retention.FORGET_TABLES`, E6).
 7. **Doğal konuşma — "hımm", "şey", nefes (vizyon §8C.4; 2026-11-18 kararı korunur).**
    - Yalnız modelin sözünün içinde, gerçek düşünme, hatırlama ya da tereddüt anında. Persona `style.live_system` ve
      `modes.voice`: "Gerçekten düşünürken, bir şeyi hatırlamaya çalışırken ya da emin değilken sözünün içinde doğal bir
@@ -250,3 +262,16 @@
     - **E6:** "'Her şeyi unut' Lucy'nin hatıralarını da silsin mi?" — **Varsayılan: evet.**
     - **E7:** "Lucy 'dilimin ucunda' dediği bir ayrıntıya iş kaydından kendiliğinden bakabilsin mi?" — **Varsayılan:** iş
       gerektiriyorsa ya da sen sorarsan bakar; sohbette kendiliğinden kurcalamaz.
+
+## Changelog 2026-11-22 (vision audit)
+- **P5:** Stripped `canlilik.v1` flag guards and `JARVIS_CANLILIK_V1=0` runs directly in main body (`tanima.degerlendirme`
+  stays as LLM call fuse); dropped standalone `tanima` model role in favor of `learn` chain; enforced ADR-060 concise
+  English for ADR-053 and docs.
+- **P7:** Isolated C6 `acquaintance` Eray-utterance review (producing `tanima` + `hatiralar`) from Y1's D15-clean
+  `life_review` (zero Eray utterances/timestamps ever enter `life_review` or `data/life.json`); added CT1 `ADR-057`
+  deferred jealousy handoffs (impression-driven jealousy sensitivity via `rapport.tilt("kiskanclik")` and `"turned down
+  when wanting to share"` relationship jealousy source); documented `hatiralar` table as an interim narrow-facade store
+  under `ADR-022` Open Decision 8 (linking `"dilimin ucunda"` lookup to Step 5 `memory_lookup`).
+- **P9 & Y1.5 notes:** Aligned Understanding schema bump to **v10 → v11** (`Hal` only), deferred `--live` eval runs to
+  single budget-capped end run / Claude key switch, and noted Y1.5 dependencies (`deneyim_id` on `yasam.karar`,
+  `life.revise_outcome`, multi-label `Durum.eray_tonu`, `Etkinlik.eray_hali`).

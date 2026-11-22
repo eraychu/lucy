@@ -47,8 +47,11 @@ _TIMER: threading.Timer | None = None
 _BOUND = False
 
 
+from core.data_paths import data_file as _data_file
+
+
 def _path() -> Path:
-    return Path(os.getenv("JARVIS_ACTIVITY_FILE") or (BASE_DIR / "data" / "activity.json"))
+    return _data_file("JARVIS_ACTIVITY_FILE", "activity.json")
 
 
 def _log(level: str, msg: str) -> None:

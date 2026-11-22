@@ -34,7 +34,11 @@ YONLER = ("artir", "azalt", "eski_haline")
 GECERLILIK = ("bu_etkinlik", "bugun", "kalici", "belirsiz")
 # v2 (A3a): Lucy'nin beyin turu olmadan hemen yapabildiği işler (eskiden `fast_reflex` / `lucy_presence` kalıpları).
 HIZLI_EYLEMLER = ("medya_sonraki", "medya_onceki", "medya_oynat_duraklat", "ses_ac", "ses_kis", "uygulama_ac", "beden",
-                  "tekrarla")   # v4 (A3c): son söyleneni aynen tekrar (eskiden beyindeki _REPEAT_RE)
+                  "tekrarla",   # v4 (A3c): son söyleneni aynen tekrar (eskiden beyindeki _REPEAT_RE)
+                  # Y1 follow-up (Eray 2026-11-22, §2.16): Eray Lucy'den şimdi başka bir yere/ekrana geçmesini istiyor;
+                  # nesne GIT_HEDEFLERI'nden (sürüm artışı yok: ek ad; C6 v11 toplu artışı taşır).
+                  "git")
+GIT_HEDEFLERI = ("sol_ekran", "sag_ekran", "diger_ekran", "bos_yer")
 # Beden hareketleri: frontend behavior.js katalogu (core/lucy_presence._ACTIONS kimlikleri).
 BEDEN_EYLEMLERI = ("flip_back", "cartwheel", "flip_forward", "jump", "dance", "sit_on_window", "sit", "wave", "bow",
                    "celebrate", "turn_around", "come_back", "run_away", "run", "walk")
@@ -338,7 +342,7 @@ def parse(text: str, is_ids=None) -> Anlam | None:
         for h in d.get("hizli_eylem") or []:
             ad = str((h or {}).get("ad") or "").strip().lower()
             nesne = _s((h or {}).get("nesne"), 80)
-            if ad not in HIZLI_EYLEMLER or (ad == "beden" and nesne not in BEDEN_EYLEMLERI):
+            if ad not in HIZLI_EYLEMLER or (ad == "beden" and nesne not in BEDEN_EYLEMLERI)                     or (ad == "git" and nesne not in GIT_HEDEFLERI):
                 return None
             hizli.append(HizliEylem(ad=ad, nesne=nesne))
         hedef_list = []

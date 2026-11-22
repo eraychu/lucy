@@ -99,13 +99,16 @@ def _understand_interruption(text, user_text, status, paused, worker=None, heari
     from core.understanding.turn import decide_interruption
     from core.turn import lane as _lane
     running = _turn_running(worker)
+    # Tur kimliği anlama iş parçacığı başlamadan alınır: yük altında beyin anlama sürerken turu kapatırsa kimlik
+    # silinir; geç alınan "" kimlik eki "birleşik" yapıp biten işin cevabını atıyordu (Y1 bekçi, yarış testi).
+    key = _lane.turn_task(worker) if worker is not None else ""
     if hearing:   # CT1 B4 N2: tetiksiz kısık söz "yankı olabilir" bilgisiyle gider; karar Anlama'nın
         box = _start_understanding(text, hints=dict(_interruption.doing_now(user_text, status, running), duyma=hearing),
                                    running=running)
     else:
         box = _start_understanding(text, hints=_interruption.doing_now(user_text, status, running), running=running)
     box["running"] = running
-    box["key"] = _lane.turn_task(worker) if worker is not None else ""
+    box["key"] = key
     box["ev"].wait(8.0)
     # CT1 final N1: söz iş açılmadan geldiyse iş anlama sürerken başlamış olabilir — karar ve durdurma TAZE süren işle
     # (eskiden "onu boşver" kimliksiz durduruyordu: iş "durduruldu" ama nedeni yazılmıyordu).
@@ -242,11 +245,19 @@ def _reply_if_only_change(anlam, text, speaker=None, applied=None):
                    and not any(b.sorusu for b in anlam.bekleyen_sorular))
     if not only_change:
         return False
+    # Y1 §2.16 (söz = eylem): gezinme davetinin gerçek sonucu bu yolda da görünsün — gitmediyse gideceğini söylemesin.
+    try:
+        from core.mind import initiative
+        beden = " ".join(x for x in (initiative.davet_satiri(), initiative.yuruyus_satiri()) if x)
+    except (ImportError, AttributeError, KeyError, TypeError, ValueError):   # okunamazsa satır yok, karşılık var
+        _swallowed()
+        beden = ""
     try:
         from core.live_voice import generate_live_reaction
         line = generate_live_reaction(
             f"Eray şunu dedi: «{text}». Anlamı: {anlam.anlam}. Uyguladığın değişiklik (sistem doğruladı): "
-            f"{', '.join(done)}. Kendi sözünle kısa ve doğal karşılık ver; susman istendiyse çok kısa ol ya da "
+            f"{', '.join(done)}." + (f" Bedeninin durumu (sistem doğruladı): {beden}" if beden else "")
+            + " Kendi sözünle kısa ve doğal karşılık ver; susman istendiyse çok kısa ol ya da "
             "yalnız [SESSIZ] yaz.", fallback="")
     except Exception:  # noqa: BLE001 — cümle üretilemezse susar (hazır cümle yok)
         line = ""

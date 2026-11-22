@@ -386,12 +386,12 @@ eval (`--live`, `understand_eval --live`) is NOT run yet (no Anthropic key).
 6. With `ozerklik.enabled` on: while Eray is away Lucy does her own job; on return she tells what mattered.
 Further live items (B group, moved-path record, auto-run hooks): `AI_HANDOFF.md`. Next: **step 5**.
 
-**Life engine (Eray 2026-11-21; vision §8C, ERAY_VIZYON_VE_KARARLAR §2.14; planned ADR-058).** Eray: "olasılıklar
+**Life engine (Eray 2026-11-21; vision §8C, ERAY_VIZYON_VE_KARARLAR §2.14; ADR-058, Y1 in code 2026-11-22).** Eray: "olasılıklar
 rastgele gerçekleşirse doğal olmaz; Utility AI gibi bir şey şart." (if probabilities happen randomly it won't feel natural; something like Utility AI is a must.) Current order:
 
 1. Step 4 finishes (in code ✅, ADR-054; awaiting live test).
 2. Cleanup of `canlilik.v1` legacy path (Eray decision). ✅ in code 2026-11-21 (uncommitted, not live-tested; ledger `.superpowers/sdd/2026-11-21-canlilik-cleanup/`)
-3. **Y1 Life engine:**
+3. **Y1 Life engine (ADR-058; not the capability-acquisition Y1):** in code, unit-tested 2026-11-22 (uncommitted); not tried live — B-group items in `AI_HANDOFF.md` 3B. Scope:
    - utility-based selection layer; drives as inputs;
    - Lucy's own life: favorite activities, changing likes, habit rhythm, small goals;
    - corner/center position selection;

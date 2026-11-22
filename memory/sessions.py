@@ -101,7 +101,7 @@ def get_recent_summaries(n=2):
     initialize_sessions()
     with connect() as db:
         rows = db.execute(
-            "SELECT summary, created_at FROM session_summaries ORDER BY id DESC LIMIT ?", (int(n),)
+            "SELECT id, summary, created_at FROM session_summaries ORDER BY id DESC LIMIT ?", (int(n),)
         ).fetchall()
     return [dict(r) for r in reversed(rows)]
 

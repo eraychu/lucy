@@ -45,6 +45,7 @@ import config.settings  # noqa: E402,F401 — .env'i override=True ile yükler; 
 for _k in [k for k in os.environ if k.endswith("_API_KEY") or k.endswith("_API_KEYS")]:
     os.environ.pop(_k, None)
 os.environ["JARVIS_WILL_FILE"] = str(TMP / "will.json")
+os.environ["JARVIS_LIFE_FILE"] = str(TMP / "life.json")   # Y1: the arbiter never touches the real data/life.json
 os.environ["JARVIS_RAPPORT_FILE"] = str(TMP / "rapport.json")
 os.environ["JARVIS_COMMITMENTS_FILE"] = str(TMP / "commitments.json")
 os.environ["JARVIS_ABSENCE_FILE"] = str(TMP / "absence.json")
@@ -349,8 +350,9 @@ def test_k1_rejected_never():
         check("iş tarifi olmayan (konuşma) istek aday değil", all(c["id"] != k["id"] for c in A.candidates(now=t0)))
 
 
-# ---------------------------------------------------------------- 4. Eray uzakta: şiddet × olasılıklı ateşleme
-def _first_start(seed: str, siddet: float, steps: int, dt: float = 5.0):
+# ---------------------------------------------------------------- 4. Eray uzakta: şiddet × olasılıklı OLGUNLAŞMA (Y1 D1)
+def _first_ripe(seed: str, siddet: float, steps: int, dt: float = 5.0):
+    """Y1 K15 revizyonu: zar başlatmaz, olgunlaştırır ("aklına gelir"); başlatma kararı hakemin `el` seçeneği."""
     A, W, C, eng = _fresh(f"uzak_{seed}_{siddet}")
     t0 = 2_000_000.0
     W.desire(f"kendi işim {seed}", siddet, now=t0, is_tanimi=f"LucyProjeleri'nde deneme {seed}")
@@ -358,27 +360,163 @@ def _first_start(seed: str, siddet: float, steps: int, dt: float = 5.0):
     with varlik("away"):
         for i in range(steps):
             if A.tick(now=t0 + dt * i, rng=rng):
+                return -1, eng   # olgunlaşma başlatmamalı
+            if A._S["olgun"]:
                 return i, eng
     return None, eng
 
 
-def test_away_probabilistic():
-    strong = [_first_start(str(s), 0.95, 4000)[0] for s in range(5)]
-    check("uzakta + güçlü istek → her tohumda başlar (olasılıklı)", all(x is not None for x in strong), str(strong))
-    check("ateşleme anı sabit değil (tohuma göre değişir)", len({x for x in strong if x is not None}) > 1, str(strong))
-    weak_short = [_first_start(f"z{s}", 0.12, 120)[0] for s in range(5)]
-    check("uzakta + zayıf istek → kısa sürede başlamayabilir", any(x is None for x in weak_short), str(weak_short))
-    weak_long = [_first_start(f"u{s}", 0.12, 600)[0] for s in range(20)]
-    check("sabit eşik yok: zayıf istek de bazen başlar", any(x is not None for x in weak_long), str(weak_long))
-    i, eng = _first_start("yetki", 0.95, 4000)
-    y = eng.started[0]["yetki"] if eng.started else None
-    check("uzakta başlayan görevin yetkisi lucy_hedefi (başlangıç varlığı away)",
-          getattr(y, "kaynak", "") == "lucy_hedefi" and getattr(y, "varlik", "") == "away", repr(y))
+def _durum_el(A):
+    from core.mind import arbiter as AR, life
+
+    bos = life.Gorunum(etkinlikler=(), sevgi={}, doyma={}, aliskanlik={})
+    return AR.Durum(now=time.time(), kaynak="tick", olgun=frozenset(), olaylar=("kendi_isi",), ctx=None, duzey={},
+                    alicilik={}, beden_alicilik=0.0, zemin={"holder": "bos"}, varlik="away", duygu={}, sikilma=0.0,
+                    enerji=0.7, yorgunluk=0.0, eray_etkinlik="yok", eray_tonu="", simdiki=None, yasam=bos,
+                    amaclar=(), ozerklik=A.enabled(), gorev_motoru=A.enabled(), bos_monitor=False, ses_caliyor=False)
+
+
+def _el_karar(A):
+    """Hakemin yalnız `el` reklamcısıyla tek karar + yürütme (Eray uzakta)."""
+    from core.mind import advertisers as AD, arbiter as AR
+
+    AR.reset_for_tests()
+    with AR._LOCK:
+        AR._S.reklamcilar.clear()
+    AD.reset_for_tests()
+    AD.install()
+    for ad in list(AD._REKLAMCILAR):
+        if ad != "el":
+            AR.unregister(ad)
+    sec = AR.karar(_durum=_durum_el(A), rng=random.Random(0))
+    return sec, (AR.yurut(sec) if sec is not None else None)
+
+
+def test_away_ripens():
+    strong = [_first_ripe(str(s), 0.95, 4000)[0] for s in range(5)]
+    check("uzakta + güçlü istek → her tohumda olgunlaşır, tick başlatmaz",
+          all(x is not None and x >= 0 for x in strong), str(strong))
+    check("olgunlaşma anı sabit değil (tohuma göre değişir)", len({x for x in strong if x is not None}) > 1, str(strong))
+    weak_short = [_first_ripe(f"z{s}", 0.12, 120)[0] for s in range(5)]
+    check("uzakta + zayıf istek → kısa sürede olgunlaşmayabilir", any(x is None for x in weak_short), str(weak_short))
+    weak_long = [_first_ripe(f"u{s}", 0.12, 600)[0] for s in range(20)]
+    check("sabit eşik yok: zayıf istek de bazen olgunlaşır", any(x is not None for x in weak_long), str(weak_long))
     A, W, _C, eng = _fresh("ilk_tick")
     W.desire("ilk an", 1.0, now=10.0, is_tanimi="deneme")
     with varlik("away"):
         first = A.tick(now=10.0, rng=random.Random(0))
-    check("ilk tick yalnız başlangıç: anında ateşleme yok", first is None and eng.started == [], str(eng.started))
+    check("ilk tick yalnız başlangıç: anında olgunlaşma yok", first is None and not A._S["olgun"] and eng.started == [],
+          str(eng.started))
+
+
+def test_ripe_started_via_el():
+    """Olgun aday hakemin `el:kendi_isi:<id>` seçeneğiyle başlar (sahte motor); yetki lucy_hedefi, ref = istek."""
+    A, W, C, eng = _fresh("el_basla")
+    d = W.desire("kendime bir yılan oyunu yazmak", 0.95, is_tanimi=IS)
+    rid = d["id"]
+    with varlik("away"):
+        t0 = time.time()
+        for i in range(4000):
+            A.tick(now=t0 + 5.0 * i, rng=random.Random(f"el:{i}"))
+            if A._S["olgun"]:
+                break
+        ripe = A.ripe()
+        check("ripe(): olgun aday okunur (salt okuma), tick başlatmadı",
+              [a["id"] for a in ripe] == [rid] and eng.started == [], f"{ripe} {eng.started}")
+        sec, out = _el_karar(A)
+    check("hakem kendi işini seçti ve başlattı", sec is not None and sec.secenek.ad == f"el:kendi_isi:{rid}"
+          and out is not None and out.durum == "basladi" and len(eng.started) == 1, f"{sec} {out} {eng.started}")
+    y = eng.started[0]["yetki"] if eng.started else None
+    check("el ile başlayan görevin yetkisi lucy_hedefi, ref = istek kimliği, varlık away",
+          getattr(y, "kaynak", "") == "lucy_hedefi" and getattr(y, "ref", "") == rid
+          and getattr(y, "varlik", "") == "away", repr(y))
+    check("seçilip başlayınca olgunluk biter", not A._S["olgun"], str(A._S["olgun"]))
+    from core.mind import arbiter as AR
+
+    cur = AR.simdiki()
+    check("kendi işi süren etkinlik (bitir kayıtlı)", cur is not None and cur.secenek.surer
+          and cur.secenek.bitir is not None, repr(cur))
+    if cur is None or not eng.started:
+        return
+    mid = next(iter(eng.missions))
+    with varlik("away"):
+        cur.secenek.bitir(cur)   # D3: hakem başka bir şeye geçti
+    rec = next(r for r in W._S["istekler"] if r.id == rid)
+    check("durdur: görev iptal edildi, istek reddedilmedi (ret değil), kanıtla kapandı (vazgecti)",
+          eng.cancelled == [mid] and not rec.reddedildi and rec.durum == "vazgecti",
+          f"{eng.cancelled} {rec.durum} {rec.reddedildi}")
+    item = next((x for x in C._ITEMS if x.get("gorev_id") == mid), {})
+    check("durdur: iş defteri kanıtla kapandı (durduruldu)", item.get("status") == "durduruldu", str(item))
+
+
+def test_ripe_lifecycle():
+    A, W, C, eng = _fresh("olgun_yasam")
+    t0 = time.time()
+    d = W.desire("kendi işim", 0.95, now=t0, is_tanimi="LucyProjeleri'nde not yaz")
+    A._S["olgun"].add(d["id"])
+    with varlik("present"):
+        A.tick(now=t0)
+    check("Eray döndü → olgunluk biter, iş başlamaz", not A._S["olgun"] and eng.started == [], str(A._S["olgun"]))
+    with env(JARVIS_YASAM_V1="0"), varlik("away"):
+        A._S["olgun"].add(d["id"])
+        for i in range(2000):
+            A.tick(now=t0 + 5.0 * i, rng=random.Random(i))
+    check("yasam.v1 kapalı → olgunlaşma yok, iş başlamaz", not A._S["olgun"] and eng.started == [], str(eng.started))
+    W.propose(d["id"], now=t0)
+    W.on_answer(d["id"], _cevap("kabul", "olur"), now=t0)
+    with env(JARVIS_YASAM_V1="0"), varlik("away"):
+        mid = A.tick(now=t0 + 20)
+    check("yasam.v1 kapalıyken de kabul edilmiş iş başlar (Eray'ın isteği, kendiliğinden değil)",
+          bool(mid) and len(eng.started) == 1, f"{mid} {eng.started}")
+    # tartılıp geçilen olgun iş: başka seçenek seçilince olgunluk biter (yeniden olgunlaşabilir)
+    A, W, C, eng = _fresh("olgun_gec")
+    from core import bus
+    from core.mind import arbiter as AR
+
+    d = W.desire("başka iş", 0.95, now=t0, is_tanimi="LucyProjeleri'nde bir dosya yaz")
+    AR.reset_for_tests()
+    A._S["olgun"].add(d["id"])
+    with AR._LOCK:
+        AR._S.halka.append({"id": "k1", "secilen": "hic", "tetikler": ["kendi_isi"], "sonuc": "yapildi"})
+    bus.publish(bus.YASAM_KARAR, v=1, secenek="hic", tur="hic", etkinlik="", neden="", kaynak="tick", sonuc="yapildi")
+    check("kendi işini tartan karar hic seçti → olgunluk biter", not A._S["olgun"], str(A._S["olgun"]))
+    A._S["olgun"].add(d["id"])
+    with AR._LOCK:
+        AR._S.halka.append({"id": "k2", "secilen": "konus:seslenme", "tetikler": ["seslenme"], "sonuc": "basladi"})
+    bus.publish(bus.YASAM_KARAR, v=1, secenek="konus:seslenme", tur="soz", etkinlik="", neden="", kaynak="tick",
+                sonuc="basladi")
+    check("kendi işini tartmayan karar olgunluğu bitirmez", A._S["olgun"] == {d["id"]}, str(A._S["olgun"]))
+    AR.bekleyen_olaylar()
+    with varlik("away"):
+        A.tick(now=time.time())
+    olaylar = AR.bekleyen_olaylar()
+    check("olgun iş varken tick hakemin kuyruğuna `kendi_isi` yazar", "kendi_isi" in olaylar, str(olaylar))
+    check("tick olgun işi kendisi başlatmaz", eng.started == [], str(eng.started))
+
+
+def test_el_gates():
+    from soul import safety_shield
+
+    A, W, C, eng = _fresh("el_kapi")
+    d = W.desire("kendi işim", 0.95, is_tanimi="LucyProjeleri'nde not yaz")
+    A._S["olgun"].add(d["id"])
+    from core.mind import advertisers as AD
+
+    with varlik("away"):
+        du = _durum_el(A)
+        with env(JARVIS_KIRMIZI_CIZGI_V1="0"):
+            AD.reset_for_tests()
+            AD.install()
+            check("kirmizi_cizgi.v1 kapalı → 0 el seçeneği (aday yok)", AD._reklam_el(du) == [])
+    safety_shield.trigger_kill_switch("test")
+    try:
+        with varlik("away"):
+            sec, out = _el_karar(A)
+    finally:
+        safety_shield.reset_kill_switch()
+    check("acil durdurma → el seçeneği engellendi, 0 görev", out is not None and out.durum == "engellendi"
+          and eng.started == [], f"{sec} {out} {eng.started}")
+    check("başlayamayan kendi işinin olgunluğu biter (yeniden olgunlaşabilir)", not A._S["olgun"], str(A._S["olgun"]))
 
 
 # ---------------------------------------------------------------- 5. kırmızı çizgi: gerçek görev motoru, lucy_hedefi
@@ -923,8 +1061,13 @@ def test_source_check():
 
 
 def main() -> int:
+    from core.mind import life
+
+    if TMP.resolve() not in Path(life.STORE).resolve().parents:   # Y1: fail closed (never the real data/life.json)
+        raise SystemExit(f"ABORT: life store not under temp dir: {life.STORE}")
     for fn in (test_defaults, test_flag_off, test_present_proposal_then_accept, test_initiative_calls_autonomy,
-               test_k1_rejected_never, test_away_probabilistic, test_redline_through_engine, test_k17_unit_and_brain,
+               test_k1_rejected_never, test_away_ripens, test_ripe_started_via_el, test_ripe_lifecycle,
+               test_el_gates, test_redline_through_engine, test_k17_unit_and_brain,
                test_k17_engine, test_presence_change_events, test_birak_by_ledger_id, test_inner_monologue_is_tanimi,
                test_will_backcompat, test_kill_switch_blocks_start, test_k1_after_settle, test_source_check):
         try:

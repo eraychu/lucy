@@ -33,7 +33,8 @@ SYSTEM = (
     "Alanlar:\n"
     "- kime: \"lucy\" (söz Lucy'ye), \"baska\" (telefondaki/odadaki birine, videoya), \"kendi\" (kendi kendine "
     "söylenme), \"belirsiz\".\n"
-    "- anlam: Eray'ın ne demek istediği; ironi, şaka, olumsuzlama, alıntı, ima dahil, tam bir cümleyle.\n"
+    "- anlam: Eray'ın ne demek istediği; ironi, şaka, olumsuzlama, alıntı, ima dahil, TEK KISA cümleyle (bağlamı "
+    "tekrar anlatma; ayrıntı diğer alanlara yazılır).\n"
     "- beklenti: Eray'ın Lucy'den şimdi ne beklediği (yoksa boş).\n"
     "- bekleyen_sorular: bağlamdaki HER açık soru için bir nesne: soru_id; ilgili (ZORUNLU, true/false: Eray'ın bu "
     "sözü bu soruyla ilgili mi — soruyu cevaplıyor, izin veriyor ya da vermiyor, soru soruyor, koşul koyuyor ya da "
@@ -102,12 +103,16 @@ SYSTEM = (
     "da kendinden bir şey paylaşmak sohbettir, karşılık bekler (true). Yalnız \"hı hı\", \"tamam\", \"peki\" gibi "
     "dinlediğini gösteren geri bildirim, kendi kendine söylenme ya da başkasına konuşma false.\n"
     "- hizli_eylem: Eray Lucy'nin hemen yapabileceği şu işlerden birini istiyorsa liste, yoksa boş liste. Her öğe: ad "
-    "(medya_sonraki, medya_onceki, medya_oynat_duraklat, ses_ac, ses_kis, uygulama_ac, beden, tekrarla; tekrarla = Eray "
+    "(medya_sonraki, medya_onceki, medya_oynat_duraklat, ses_ac, ses_kis, uygulama_ac, beden, tekrarla, git; tekrarla = Eray "
     "Lucy'nin son söylediğini duyamadı ya da kaçırdı ve aynen tekrarını istiyor, nesnesi boş), nesne (uygulama_ac için "
     "uygulama adı; beden için şu hareketlerden biri: flip_back=ters takla, cartwheel=yan takla, flip_forward=takla, "
     "jump=zıpla, dance=dans, sit_on_window=pencereye otur, sit=otur, wave=el salla, bow=eğil, celebrate=kutla, "
     "turn_around=arkanı dön, come_back=geri gel, run_away=uzaklaş, run=koş, walk=yürü; bu listede olmayan hareket "
-    "beden değildir: ayağa kalkmak, olduğu yerde oturmak ya da uzanmak durum_degisikligi kalk/otur/uzan'dır). Öğede "
+    "beden değildir: ayağa kalkmak, olduğu yerde oturmak ya da uzanmak durum_degisikligi kalk/otur/uzan'dır; git için "
+    "Eray'ın Lucy'nin ŞİMDİ geçmesini istediği yer: sol_ekran, sag_ekran, diger_ekran (başka ekran, yönü belli değil) "
+    "ya da bos_yer (boş bir yer). git, Eray'ın Lucy'den bir yere geçmesini doğrudan istemesidir (\"sol ekrana geçer "
+    "misin\"; Lucy \"sol ekrana geçeyim mi?\" diye sorduktan sonra \"geç\" ya da \"olur\"); serbestçe dolaşmasına "
+    "izin vermek ya da onu gezinmeye davet etmek git değil durum_degisikligi gezinebilirsin'dir). Öğede "
     "yalnız ad ve nesne olur. hizli_eylem'e koyduğun işi "
     "hedeflere tekrar yazma. Bir şeyi sevdiğini ya da anlattığını söylemek (\"dans etmeyi severim\") istek değildir.\n"
     "- hedefler: Eray'ın BU SÖZDE yeni istediği işler listesi; her öğe: eylem, nesne, kisitlar (ör. \"bugünkü\", "
@@ -149,9 +154,15 @@ SYSTEM = (
     "- netlestir: emin değilsen Lucy'nin Eray'a sorması gereken şey (yoksa boş).\n"
     "Söz konuşma tanıma metnidir; yanlış duyulmuş kelimeler olabilir. Bağlamda \"duyma\" varsa söz düşük güvenle "
     "duyulmuştur: iş isteyen bir sözde emin değilsen güveni düşür ve netlestir alanına Eray'a sorulacak şeyi yaz. "
-    "Uydurma; emin değilsen güveni düşür."
+    "Uydurma; emin değilsen güveni düşür. Metin alanlarını kısa yaz; JSON'u her zaman eksiksiz kapat."
 )
-MAX_TOKENS = 700
+# Çıktı bütçesi (mühendislik sınırı): tüm alanlı Türkçe JSON 700'e sığmayıp yarıda kesiliyordu (y1-final
+# ask_move_serious: "anlam" uzadı, JSON kapanmadı → hizli_eylem git yok). Bütçe yalnız kullanıldığı kadar harcanır.
+MAX_TOKENS = 1400
+# Geçersiz / yarım çıktıda tek yeniden deneme (mühendislik sınırı; sonsuz döngü yok). Eray'ın sözü okunmaz.
+RETRIES = 1
+RETRY_NOTE = ("Önceki çıktın geçersiz ya da yarım kaldı. Aynı JSON nesnesini metin alanlarını kısa tutarak, "
+              "eksiksiz ve kapalı olarak yeniden yaz.")
 
 
 def bind(jarvis) -> None:
@@ -196,28 +207,37 @@ def understand(text: str, source: str = "voice", pending: list | None = None, co
         {"role": "system", "content": SYSTEM},
         {"role": "user", "content": json.dumps({"baglam": ctx, "kaynak": source, "soz": söz}, ensure_ascii=False)},
     ]
-    t0 = time.monotonic()
-    try:
-        from core import llm_gateway
-
-        # temperature 0: aynı söz aynı anlamı versin (ölçümde "dur" bir koşuda doğru, diğerinde İZİN çıktı).
-        # Varsayılan dışı sıcaklığı kabul etmeyen sağlayıcıda (ör. Claude Sonnet 5.5) bağdaştırıcı bunu düşürür (A1b).
-        extra = {"model": model} if model else {}
-        resp = llm_gateway.create("understand", messages=messages, max_tokens=MAX_TOKENS, temperature=0,
-                                  response_format={"type": "json_object"}, **extra)
-        raw = resp.choices[0].message.content or ""
-    except Exception as exc:  # noqa: BLE001 — model yoksa anlama yok; iş kararı da yok (güvenlik tabanı)
-        _log("warning", f"anlaşılamadı ({type(exc).__name__}: {str(exc)[:80]}) | söz: {söz[:80]}")
-        return None
-    secs = time.monotonic() - t0
     # Tur 5: `vazgec.is_id` yalnız bağlamda listelenen açık işlerden biri olabilir (uydurma kimlik → None).
     is_ids = {str(j.get("is_id")) for j in (ctx.get("acik_isler") or []) if isinstance(j, dict) and j.get("is_id")}
-    anlam = parse(raw, is_ids=is_ids)
-    if anlam is None:
-        _log("warning", f"geçersiz anlam çıktısı ({secs:.2f} sn) | söz: {söz[:80]} | çıktı: {raw[:160]!r}")
-        return None
-    _log("info", f"{secs:.2f} sn | söz: {söz[:80]} | {anlam.summary()}")
-    return anlam
+    for attempt in range(RETRIES + 1):
+        msgs = messages if attempt == 0 else [
+            messages[0], {"role": "user", "content": messages[1]["content"] + "\n\n" + RETRY_NOTE}]
+        t0 = time.monotonic()
+        try:
+            from core import llm_gateway
+
+            # temperature 0: aynı söz aynı anlamı versin (ölçümde "dur" bir koşuda doğru, diğerinde İZİN çıktı).
+            # Varsayılan dışı sıcaklığı kabul etmeyen sağlayıcıda (ör. Claude Sonnet 5.5) bağdaştırıcı düşürür (A1b).
+            extra = {"model": model} if model else {}
+            resp = llm_gateway.create("understand", messages=msgs, max_tokens=MAX_TOKENS, temperature=0,
+                                      response_format={"type": "json_object"}, **extra)
+            choice = resp.choices[0]
+            raw = choice.message.content or ""
+            finish = str(getattr(choice, "finish_reason", "") or "")
+        except Exception as exc:  # noqa: BLE001 — model yoksa anlama yok; iş kararı da yok (güvenlik tabanı)
+            _log("warning", f"anlaşılamadı ({type(exc).__name__}: {str(exc)[:80]}) | söz: {söz[:80]}")
+            return None
+        secs = time.monotonic() - t0
+        anlam = parse(raw, is_ids=is_ids)
+        if anlam is not None:
+            again = f" | yeniden deneme {attempt}" if attempt else ""
+            _log("info", f"{secs:.2f} sn | söz: {söz[:80]} | {anlam.summary()}{again}")
+            return anlam
+        cut = " (yarıda kesildi)" if finish == "length" else ""
+        sonra = "yeniden deneniyor" if attempt < RETRIES else "vazgeçildi"
+        _log("warning", f"geçersiz anlam çıktısı{cut} ({secs:.2f} sn, deneme {attempt + 1}, {len(raw)} karakter, "
+                        f"{sonra}) | söz: {söz[:80]} | çıktı: {raw[:160]!r} … {raw[-80:]!r}")
+    return None
 
 
 VERIFY_SYSTEM = (

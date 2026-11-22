@@ -24,6 +24,8 @@ data/mood.json
 data/rapport.json
 data/will.json
 data/will.json.*.bak
+data/life.json
+data/life.json.*.bak
 data/usage.json
 data/pet_bone_probe.json
 data/tool_effects.json
@@ -65,3 +67,6 @@ data/synthesized_tools.json
 data/laugh_samples/
 data/activity.json
 data/commitments.json
+
+# Agent git worktrees (Claude Code isolation)
+.claude/worktrees/

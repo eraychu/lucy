@@ -68,11 +68,42 @@ def mark_empty(monitors: list[dict], windows: list) -> list[dict]:
     return out
 
 
-def resolve(niyet: str, pet: dict, monitors: list[dict], windows: list, rng, tercih: float | None = None
-            ) -> dict | None:
-    """Niyetin somut yeri: `{"x": gövde ortası, "monitor": ad}` ya da uygun yer yoksa None."""
+# Eray'ın doğrudan "şu ekrana geç" isteğinin yönü (initiative `_GIT_EKRAN`; Anlama `hizli_eylem git`). Boş = yön yok.
+EKRANLAR = ("sol", "sag", "diger")
+
+
+def _merkez(m: dict) -> float:
+    mx, _my, mw, _mh = m["geom"]
+    return mx + mw / 2.0
+
+
+def yandaki(monitors: list[dict], pet: dict, ekran: str) -> list[dict]:
+    """Lucy'nin bulunduğu monitöre göre istenen yöndeki monitörler: `sol` merkezi solda, `sag` sağda, `diger` geri
+    kalan hepsi. Lucy'nin monitörü gövdesinin ortasını içeren (yoksa merkezi en yakın) monitördür. Yön bilinmiyorsa
+    ya da o yönde monitör yoksa boş liste (dürüst başarısızlık; rastgele bir yere gidilmez)."""
+    if ekran not in EKRANLAR or not monitors:
+        return []
+    pet_cx = float(pet.get("x") or 0) + max(1, int(pet.get("w") or 0)) / 2.0
+    icinde = [m for m in monitors if m["geom"][0] <= pet_cx < m["geom"][0] + m["geom"][2]]
+    cur = icinde[0] if icinde else min(monitors, key=lambda m: abs(_merkez(m) - pet_cx))
+    digerleri = [m for m in monitors if m is not cur]
+    if ekran == "sol":
+        return [m for m in digerleri if _merkez(m) < _merkez(cur)]
+    if ekran == "sag":
+        return [m for m in digerleri if _merkez(m) > _merkez(cur)]
+    return digerleri
+
+
+def resolve(niyet: str, pet: dict, monitors: list[dict], windows: list, rng, tercih: float | None = None,
+            ekran: str = "") -> dict | None:
+    """Niyetin somut yeri: `{"x": gövde ortası, "monitor": ad}` ya da uygun yer yoksa None. `ekran` (sol / sag /
+    diger): yalnız o yöndeki monitörler aday olur (`yandaki`); o yönde monitör ya da boş yer yoksa None."""
     if niyet not in NIYETLER or not monitors:
         return None
+    if ekran:
+        monitors = yandaki(monitors, pet, ekran)
+        if not monitors:
+            return None
     pw = max(1, int(pet.get("w") or 0))
     half = pw / 2.0
     pet_cx = float(pet.get("x") or 0) + half

@@ -260,6 +260,8 @@ if __name__ == "__main__":
     # Tek kapanış yolu: pencere kapanınca / vedalaşınca / Ctrl+C → kayıtlı durdurucular (≤3 sn).
     _lifecycle.set_quit_callback(lambda: QMetaObject.invokeMethod(qt_app, "quit", Qt.QueuedConnection))
     qt_app.aboutToQuit.connect(lambda: _lifecycle.shutdown(timeout=3.0))
+    from core import state_backup as _sb   # local state snapshot at start (background) and clean stop
+    _sb.snapshot_async("start"); _lifecycle.register("state_backup", lambda: _sb.snapshot("stop"))
     import signal as _signal
     _signal.signal(_signal.SIGINT, lambda *_a: _lifecycle.on_interrupt())   # tek basış kopyalamadır, kapatmaz
     win = DesktopPetWindow()

@@ -10,6 +10,8 @@ Kullanım:
   python tools/lucy_drive.py shot dosya.png          # tüm monitörlerin ekran görüntüsü
   python tools/lucy_drive.py state                   # /api/lucy/state + /api/debug/health
   python tools/lucy_drive.py stop                    # Lucy'yi kapatır
+  python tools/lucy_drive.py start --dev             # + JARVIS_DEV_API=1, JARVIS_ALLOW_SELF_CAPTURE=1 (yalnız çocuk süreç)
+  python tools/lucy_drive.py act ACTION ['{json}']   # /api/debug/act: walk_to|look_at|gesture|say|state (beyni atlar)
 """
 import json
 import os
@@ -68,9 +70,13 @@ def _show(lines) -> None:
             print(ln[12:600] if ln.startswith("[20") else ln[:600])
 
 
-def start() -> None:
+def start(dev: bool = False) -> None:
     d = {"off": _size()}
-    p = subprocess.Popen([sys.executable, "run_jarvis3d.py"], cwd=ROOT,
+    env = dict(os.environ)
+    if dev:
+        env["JARVIS_DEV_API"] = "1"
+        env["JARVIS_ALLOW_SELF_CAPTURE"] = "1"
+    p = subprocess.Popen([sys.executable, "run_jarvis3d.py"], cwd=ROOT, env=env,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
     d["pid"] = p.pid
@@ -137,6 +143,18 @@ def state() -> None:
             print(p, "HATA", e)
 
 
+def act(action: str, args: dict | None = None, timeout: float = 15) -> dict:
+    """POST /api/debug/act (Lucy `--dev` ile açıldıysa). Dönüş: {"ok", "detail"}; 404 -> ok False."""
+    body = dict(args or {})
+    body["action"] = action
+    try:
+        return json.loads(_http("/api/debug/act", body, timeout=timeout))
+    except urllib.error.HTTPError as e:
+        return {"ok": False, "detail": f"HTTP {e.code} (Lucy --dev ile açık mı?)"}
+    except (OSError, urllib.error.URLError, ValueError) as e:
+        return {"ok": False, "detail": f"hata: {e}"}
+
+
 def stop() -> None:
     pid = _load().get("pid")
     if pid:
@@ -147,7 +165,10 @@ def stop() -> None:
 if __name__ == "__main__":
     cmd = sys.argv[1]
     if cmd == "start":
-        start()
+        start("--dev" in sys.argv[2:])
+    elif cmd == "act":
+        print(json.dumps(act(sys.argv[2], json.loads(sys.argv[3]) if len(sys.argv) > 3 else {}),
+                         ensure_ascii=False))
     elif cmd == "say":
         say(sys.argv[2], float(sys.argv[3]) if len(sys.argv) > 3 else 60.0)
     elif cmd == "tail":

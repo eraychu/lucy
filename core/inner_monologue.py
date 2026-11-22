@@ -300,7 +300,38 @@ def _desire_context() -> str:
         parts.append("Eray şunları reddetti: " + "; ".join(f"«{m}»" for m in refused)
                      + ". Israr etmek istiyorsan kendi tavrınla söylersin; ama aynı isteği yeniden [istek:] olarak "
                        "doğurma.")
+    parts.extend(_life_context())
     return " ".join(parts)
+
+
+def _life_context() -> list[str]:
+    """Y1 (ADR-058): sevdiği şeyler (en çok sevilen üç etkinliğin adı) — sayısız, salt okunur. Model isteğini
+    bunlardan doğurabilir; amaçlar `_goal_context` ile ayrı satırdadır (D12)."""
+    out: list[str] = []
+    try:
+        from core.mind import life
+
+        v = life.view("")
+        ranked = sorted(v.etkinlikler, key=lambda e: v.sevgi.get(e.anahtar, 0.0), reverse=True)[:3]
+        names = [str(e.ad) for e in ranked if e.ad and not any(c.isdigit() for c in str(e.ad))]
+        if names:
+            out.append("Sevdiğin şeyler: " + ", ".join(names) + ".")
+    except Exception:  # noqa: BLE001 — yaşam okunamazsa istek bağlamı yine kurulur
+        _swallowed()
+    return out
+
+
+def _goal_context() -> str:
+    """Y1 (ADR-058): amaçlar ayrı satır — istek bağlamına karışmaz (D12: amaç istek değildir), sayısız, salt okunur."""
+    try:
+        from core.mind import will
+
+        goals = [str(g["metin"])[:80] for g in will.goals()[:3]]
+        goals = ["".join(c for c in g if not c.isdigit()) for g in goals]
+        return ("Amaçların: " + "; ".join(f"«{g}»" for g in goals) + ".") if goals else ""
+    except Exception:  # noqa: BLE001
+        _swallowed()
+        return ""
 
 
 def _think(reason: str, extra: str) -> str:
@@ -312,7 +343,7 @@ def _think(reason: str, extra: str) -> str:
     ctx_extra = "\n".join(x for x in (
         _context(), extra, f"Az önce: {reason}" if reason else "",
         "Bu düşünce şimdilik içinde kalacak; söyleyip söylememeye sonra kendin karar vereceksin.",
-        _istek_istemi(), _desire_context()) if x)
+        _istek_istemi(), _desire_context(), _goal_context()) if x)
     tags: list[str] = []   # yapısal çıktı: modelin isteğe bağlı [istek: şiddet | ne istediği] etiketi (biçim)
     try:
         try:
@@ -475,7 +506,7 @@ def start(speaker=None, listener=None, brain=None) -> None:
         _state["started"] = True
         try:
             from core.mind import initiative
-            initiative.register(speak=speak, think=consider)
+            initiative.register(speak=speak, think=consider, recall=think)   # recall: Y1 hatirla (doğrudan düşün)
         except Exception:
             _swallowed()
         _state["stop"] = threading.Event()

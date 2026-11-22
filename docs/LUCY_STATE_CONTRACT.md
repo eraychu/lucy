@@ -378,6 +378,11 @@ In RAM; non-persistent (urges start from zero on restart).
 - An unreleased claim drops after 180 s (engineering safeguard; system_log warning).
 - Single home for numbers is `config/persona.yaml` `ic_dunya:`; code only holds engineering fallbacks (ADR-044).
 
+> Y1 (ADR-058): ripening is not a decision. `initiative.tick` ripens channels (`_roll`) and the arbiter makes one
+> `karar` among the ripe options; the chosen option's channel is spent by VoiceGate (`release_floor`/`note_spoken`) for
+> speech and by `satisfy`/`note_moved` for body channels; other ripe channels are passed over (`note_spoken(kanal,
+> 'silent')` semantics). A speech experience opens only on outcome `spoke`.
+
 ### 8.2 Consumption outcome
 
 | Outcome | When | Effect |
@@ -393,6 +398,11 @@ The sole authority for Lucy's desires is `core/mind/will.py`; only this module w
 is backed up to `data/will.json.*.bak`). Status: **unit-tested** (`tests/will_test.py`, `tests/adim3_final_fixes_test.py`),
 **not live-tested**. When the flag is off, the will engine does not run; persona's `irade:` section and `[tavir:]` contract are not
 included in the prompt (`soul/persona.identity`).
+
+> Y1 (ADR-058, 2026-11-22): a small goal is a record with `tur="amac"` (fields `tur`, `ilgili`, `ilerleme`; an old
+> record without `tur` is a wish; no migration). A finished goal is `yapildi`, a dropped one `vazgecti` (no new state).
+> Every wish reader (view, open_items, work_view, decay, active_stance, grudges, next_proposal, answer handling) filters
+> `tur == "istek"`; goals use `amac_tau_sn` for strength. Unit-tested, not live-tested.
 
 ### 9.1 Record
 
@@ -467,3 +477,34 @@ at call time.
   Eray; after "yes" the decision is re-taken just before the tool runs (`core/brain_exec._redline_execute`, task engine
   `_tek_kapi`). Flags: `kirmizi_cizgi.v1` (default ON), `kirmizi_cizgi.disa_giden` = `taslak`, `ozerklik.enabled`
   (default OFF, G-SEC).
+
+## 11. Life engine — `data/life.json` and `yasam.karar` (2026-11-22; ADR-058; in code, unit-tested; not tried live)
+
+**Authority.** `core/mind/life.py` is the single writer of `data/life.json` (outside git; env `JARVIS_LIFE_FILE`; under
+an RLock; unique tmp file + `os.replace`; a file read with loss is backed up to `data/life.json.*.bak` and the backup is
+never overwritten by the next write). Tests and `tools/life_sim.py` set the env to a temp dir and abort if the store
+resolves under real `data/` (fail closed). `life` imports no `soul.mood`; mood reads life one way (rhythm -> energy
+resting target; `yasam.v1` off or no data = exactly the baseline).
+
+**Content.** Acquired interests (`edinilen`; added/dropped by reflection), experiences (`deneyimler`: id, activity key,
+Eray's state as a closed vocabulary, short evidence, `keyif` in [-1, 1] when closed), per-activity satiation and habit
+(time of day only as learned context, never a trigger), Eray's rhythm (age-pruned buckets of closed state names
+`ACTIVITY_PATTERNS` + presence states; a title string is rejected), encounters (`karsilasmalar`: media title only,
+D15), reviewed marks. Evidence is not stored during a meeting or while Omni is paused. The activity catalog itself is
+persona data (`config/persona.yaml` `ic_dunya.yasam.etkinlikler`), not stored here. The prompt line is number-free.
+
+**Arbiter state** is RAM only (decision ring, open experiences, ripe set); it is lost on restart.
+
+**Enjoyment.** From evidence only, 0 tokens: boredom drop, emotion change, Eray's reaction from the Understanding path
+(`tutum`) only, interruption, natural end, unanswered. Each experience closes exactly once.
+
+**Event `yasam.karar`** (`core/nervous_system/event_bus.py`; publisher `arbiter._yayinla` outside the arbiter lock):
+`{v, secenek, tur, etkinlik, neden, kaynak, sonuc}`; `neden` is a number-free Turkish reason; `sonuc` is the executor
+outcome (`yapildi`, `basladi`, `engellendi`, `hic`). No consumer yet (C4/C5 plan to subscribe).
+
+**Hand gate.** Tool work happens only through `autonomy.start(aday)` (`autonomy.enabled()`: `ozerklik.enabled` AND
+task engine AND `kirmizi_cizgi.v1`); `ozerklik.enabled` stays OFF (G-SEC). Eray-accepted (`kabul`) work is his request
+and starts even when `yasam.v1` is off.
+
+**Fuse `yasam.v1`** (default ON; env `JARVIS_YASAM_V1`): off = no spontaneous speech, roaming, own-work ripening, rhythm
+energy or reflection; `allows_speech` returns False without spending.

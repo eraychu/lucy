@@ -498,6 +498,7 @@ def run_voice_mode(jarvis):
     try:
         import server as _srv_int
         _srv_int.on_interaction = _bind_interaction_reactor(speaker, listener, jarvis)
+        _srv_int.debug_speaker = speaker   # dev konsolu `say` (yalnız JARVIS_DEV_API=1 iken ucu açık)
     except Exception:
         _swallowed()
     listener.calibrate()

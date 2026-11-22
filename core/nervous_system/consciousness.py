@@ -165,6 +165,19 @@ class ConsciousnessSnapshot:
                 lines.append(desire_line)
         except (ImportError, KeyError, TypeError, ValueError, OSError):
             _swallowed()
+        # Y1 (ADR-058): kendi hayatı (sevdiği şeyler, sayısız) + az önce kendiliğinden yaptığı. İkisi de salt okunur
+        # durum bildirimi; hata bloğu bozmaz. Sıra kırpma önceliğidir: önce kendiliğinden yaptığı, sonra zevkleri.
+        try:
+            from core.mind import arbiter, life
+
+            did = arbiter.prompt_line()
+            if did:
+                lines.append("- " + did)
+            liked = life.prompt_line()
+            if liked:
+                lines.append("- " + liked.replace("Sevdiğin uğraşlar:", "Sevdiğin şeyler:", 1))
+        except Exception:  # noqa: BLE001 — yaşam satırları okunamazsa blok yine kurulur
+            _swallowed()
         # Takılma izni + konuşma çeşitliliği: gerçek durum bildirimi, hazır cümle değil (hata içeride yutulur).
         from soul import conversation
 

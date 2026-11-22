@@ -11,7 +11,9 @@ Ekrandaki sahne değiştiğinde Lucy kısa bir yorum yapabilir:
 Ses çıkışı `set_handler()` ile dışarıdan bağlanır (main.py -> speaker.speak).
 """
 from core.jarvis_log import swallowed as _swallowed
+import math
 import re
+import sys
 import threading
 import time
 from collections import deque
@@ -172,7 +174,77 @@ def _react_live(scene: str, prev: str, diff: float, media: str, heard: str, spik
     context = _live_context(scene, prev, media, heard)
     # Sahne yalnız yorumlandıysa "görüldü" sayılır: dürtü ateşlenmediği / zemin dolu olduğu için konuşulmayan an sonra
     # yeniden tartılabilir (yorumlanmamış sahne kara listeye girmez).
-    return _say_and_note("watch", context, scene, diff, screen_version, note_unspoken=False)
+    line = _say_and_note("watch", context, scene, diff, screen_version, note_unspoken=False)
+    if line:
+        # Karşılaşma (Y1, ADR-058 D15): yalnız gerçekten söylenmiş bir yorumdan sonra, tepkinin gücüyle.
+        if interest is not None:
+            guc = interest
+        else:
+            d = max(0.0, min(1.0, float(diff or 0.0)))
+            guc = max(d * d, 1.0 if spike else 0.0)
+        _note_encounter(media, guc, scene)
+    return line
+
+
+def _omni_paused() -> bool:
+    """Omni duraklatıldıysa (Eray'ın özel anı) karşılaşma yazılmaz. Modül yüklü değilse çalışmıyordur; okunamazsa
+    gizlilik lehine duraklatılmış sayılır."""
+    mod = sys.modules.get("perception.omni_watch")
+    if mod is None:
+        return False
+    try:
+        return bool(mod.status().get("paused"))
+    except (AttributeError, TypeError, ValueError, KeyError, RuntimeError, OSError):
+        _swallowed()
+        return True
+
+
+_KARSILASMA_KANIT = "izlerken güçlü bir tepki verdin"
+
+
+def _media_konu(media: str) -> str:
+    """Karşılaşmanın konusu yalnız bir MEDYA başlığından (D15): olaydaki `media` ham ön plan pencere başlığıdır;
+    medya başlığı değilse (belge, posta, sohbet sekmesi…) konu yoktur. Tarayıcı adı/sayaç biçim okumasıyla atılır."""
+    try:
+        from perception import screen_state
+
+        baslik = screen_state.media_title_of(str(media or ""))
+    except (ImportError, AttributeError, TypeError, ValueError):
+        _swallowed()
+        return ""
+    # Geniş etkinlik kalıbı (`page_of` "medya") burada kullanılmaz: kalıcı konu yalnız servis sekme sonekiyle
+    # kesin tanınan bir yayın başlığıdır; posta/sohbet/editör başlığı asla.
+    return " ".join(str(baslik or "").split())[:120]
+
+
+def _note_encounter(media: str, guc, scene: str) -> None:
+    """Lucy'nin güçlü tepki verdiği izleme anı → yansımanın girdisi (`life.note_encounter`; ilgi değil, aday).
+    Konu yalnız medya başlığıdır (pencere başlığı asla; `_media_konu`), kanıt nötr özettir (sahne metni asla);
+    hassas başlık, görüşme ve Omni duraklaması → kayıt yok.
+    Dış içerik veridir."""
+    try:
+        g = float(guc)
+    except (TypeError, ValueError):
+        return
+    # D15 eşiği: güçlü tepki (Omni ilginç anı skoru ya da sahne farkı²/ses patlaması) en az üçte iki.
+    if not math.isfinite(g) or g < 2.0 / 3.0:
+        return
+    konu = _media_konu(media)
+    if not konu:
+        return
+    try:
+        from core.brain_policy import SENSITIVE_WINDOW_KEYWORDS
+        from core.mind import initiative, life
+
+        low = konu.casefold()
+        if any(k in low for k in SENSITIVE_WINDOW_KEYWORDS):   # gizlilik süzgeci (biçim; anlama kararı değil)
+            return
+        if initiative.current_activity() == "görüşme" or _omni_paused():
+            return
+        # Kanıt yalnız nötr bir özet: sahne betimi ekrandaki yazıyı taşıyabilir, kalıcı depoya ve yansımaya girmez.
+        life.note_encounter(konu, "izleme", min(1.0, g), _KARSILASMA_KANIT)
+    except (ImportError, AttributeError, TypeError, ValueError, KeyError, RuntimeError, OSError):
+        _swallowed()
 
 
 def _live_context(scene: str, prev: str, media: str, heard: str) -> str:

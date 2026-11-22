@@ -24,6 +24,33 @@ if str(ROOT) not in sys.path:
 os.environ.setdefault("JARVIS_LOG_DIR", tempfile.mkdtemp(prefix="jarvis_test_logs_"))
 TMP = Path(tempfile.mkdtemp(prefix="consumers_urges_"))
 os.environ["JARVIS_RAPPORT_FILE"] = str(TMP / "rapport.json")
+import config.settings  # noqa: E402,F401  (.env loads with override=True: the env below is written AFTER it)
+
+# Y1 (ADR-058): the arbiter reads/writes Lucy's life and will stores; fail-closed isolation (abort if not under TMP).
+os.environ["JARVIS_RAPPORT_FILE"] = str(TMP / "rapport.json")
+os.environ["JARVIS_LIFE_FILE"] = str(TMP / "life.json")
+os.environ["JARVIS_WILL_FILE"] = str(TMP / "will.json")
+os.environ["JARVIS_COMMITMENTS_FILE"] = str(TMP / "commitments.json")
+
+
+def _yalitim():
+    from core.mind import commitments, life, rapport, will
+    from soul import mood
+
+    with mood._WRITE_LOCK:
+        mood._PENDING = None
+    mood.MOOD_PATH = TMP / "mood.json"
+    commitments.reset_for_tests(str(TMP / "commitments.json"))
+    from core.mind import advertisers
+
+    advertisers._ozetler = lambda: []   # the hatirla verb never reads the real session-summary DB here
+    for ad, yol in (("life", life.STORE), ("will", will.STORE), ("rapport", rapport.STORE),
+                    ("mood", mood.MOOD_PATH), ("commitments", commitments.STORE)):
+        if TMP.resolve() not in Path(yol).resolve().parents:
+            raise SystemExit(f"ABORT: {ad} store not under temp dir: {yol}")
+
+
+_yalitim()
 
 PASS = 0
 

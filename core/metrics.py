@@ -22,7 +22,8 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent.parent
 LOG_DIR = Path(os.environ.get("JARVIS_LOG_DIR") or (BASE_DIR / "logs"))
 TURN_LOG = LOG_DIR / "metrics.jsonl"
-USAGE_PATH = BASE_DIR / "data" / "usage.json"
+from core.data_paths import data_file as _data_file  # noqa: E402
+USAGE_PATH = _data_file("JARVIS_USAGE_FILE", "usage.json")   # testler: temp
 
 from core import config as _config  # noqa: E402
 DAILY_TOKEN_BUDGET = _config.get("metrics.daily_token_budget")

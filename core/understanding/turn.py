@@ -177,6 +177,11 @@ def run_quick(anlam: Anlam) -> list[dict]:
 
                     res = str(local.open_target(alias))
                     ok = tool_result.is_ok(res, "open_target")
+            elif h.ad == "git":
+                # §2.16: doğrudan istek gezinmeyle aynı yoldan yürür; geri çevirme yalnız iç sebeple (initiative).
+                from core.mind import initiative
+
+                ok, res = initiative.move_on_request(h.nesne, ciddi=bool(getattr(anlam, "ciddi", False)))
             elif h.ad == "beden":
                 import jarvis_bridge
 

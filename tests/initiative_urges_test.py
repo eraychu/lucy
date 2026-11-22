@@ -20,6 +20,33 @@ if str(ROOT) not in sys.path:
 os.environ.setdefault("JARVIS_LOG_DIR", tempfile.mkdtemp(prefix="jarvis_test_logs_"))
 TMP = Path(tempfile.mkdtemp(prefix="initiative_urges_"))
 os.environ["JARVIS_RAPPORT_FILE"] = str(TMP / "rapport.json")
+import config.settings  # noqa: E402,F401  (.env loads with override=True: the env below is written AFTER it)
+
+# Y1 (ADR-058): the arbiter reads/writes Lucy's life and will stores; fail-closed isolation (abort if not under TMP).
+os.environ["JARVIS_RAPPORT_FILE"] = str(TMP / "rapport.json")
+os.environ["JARVIS_LIFE_FILE"] = str(TMP / "life.json")
+os.environ["JARVIS_WILL_FILE"] = str(TMP / "will.json")
+os.environ["JARVIS_COMMITMENTS_FILE"] = str(TMP / "commitments.json")
+
+
+def _yalitim():
+    from core.mind import commitments, life, rapport, will
+    from soul import mood
+
+    with mood._WRITE_LOCK:
+        mood._PENDING = None
+    mood.MOOD_PATH = TMP / "mood.json"
+    commitments.reset_for_tests(str(TMP / "commitments.json"))
+    from core.mind import advertisers
+
+    advertisers._ozetler = lambda: []   # the hatirla verb never reads the real session-summary DB here
+    for ad, yol in (("life", life.STORE), ("will", will.STORE), ("rapport", rapport.STORE),
+                    ("mood", mood.MOOD_PATH), ("commitments", commitments.STORE)):
+        if TMP.resolve() not in Path(yol).resolve().parents:
+            raise SystemExit(f"ABORT: {ad} store not under temp dir: {yol}")
+
+
+_yalitim()
 
 PASS = 0
 INTENTS = ("watch", "inner_monologue", "callout", "jealousy")
@@ -529,6 +556,72 @@ def jest_kipirdanma():
         I.release("test")
 
 
+def y1_satisfy_pass_over_perform():
+    """Y1 Task 3 (ADR-058): small initiative APIs the arbiter spends urges through (single urge writer)."""
+    I, U = _fresh("y1-api")
+    U.feed("hareket", 0.8, "test")
+    before = U.level("hareket")
+    I.satisfy("hareket", 0.5)
+    after = U.level("hareket")
+    check(0.0 < after < before, f"satisfy spends a share ({before:.3f} -> {after:.3f})")
+    with I._LOCK:
+        I._S.ready["hareket"] = (1.0, 1.0)
+    I.satisfy("hareket", 0.3)
+    check("hareket" in I._S.ready, "partial satisfy keeps the ready state")
+    I.satisfy("hareket", 1.0)
+    check("hareket" not in I._S.ready and U.level("hareket") <= 1e-9, "full satisfy ends ready, urge gone")
+    I.satisfy("hareket", float("nan"))
+    I.satisfy("yok_boyle", 1.0)   # unknown channel: logged, no raise
+    check(True, "satisfy tolerates bad input")
+
+    I, U = _fresh("y1-pass")
+    U.feed("seslenme", 0.8, "test")
+    lvl = U.level("seslenme")
+    with I._LOCK:
+        I._S.ready["seslenme"] = (1.0, 1.0)
+    I.pass_over("seslenme")
+    check("seslenme" not in I._S.ready, "pass_over ends the ready state")
+    check(U.level("seslenme") < lvl, "pass_over partly spends (silent semantics)")
+    I.pass_over("yok_boyle")
+    check(True, "pass_over tolerates an unknown channel")
+
+    I, U = _fresh("y1-perform")
+    obj = object()
+
+    def boom(*a):
+        raise RuntimeError("kabuk yok")
+    I.register(ham=lambda *a: obj, patlar=boom, args=lambda *a: a)
+    check(I.perform("ham") is obj, "perform returns the raw callback value")
+    check(I.perform("args", 1, "x") == (1, "x"), "perform passes arguments")
+    check(I.perform("patlar") is None, "perform swallows an error (None)")
+    check(I.perform("kayitsiz") is None, "perform without a registration → None")
+    check(I._call("ham") is True and I._call("patlar") is False, "_call keeps its bool contract")
+    check(isinstance(I.lucy_audible(), bool), "public lucy_audible wrapper")
+
+
+def y1_donus_nedeni_sikilmayla_ezilmez():
+    """Gemini #5: `_feed_boredom` bekleyen dönüş raporunun nedenini ("donus") ezmez; rapor söylenince sıkılma yeniden
+    nedendir. Ayrıca medya kalıbı "again/against/bargain/tabii" gibi kelimeleri izleme saymaz (Gemini #1)."""
+    I, U = _fresh("donus-nedeni")
+    t0 = 80_000.0
+    with patch.object(I, "boredom", lambda now=None: 0.9):
+        I._feed_boredom(t0)
+        U.feed("seslenme", 1.0, reason="donus", now=t0)
+        I._feed_boredom(t0 + 2.0)
+        check(U.snapshot(t0 + 2.0)["kanallar"]["seslenme"]["neden"] == "donus",
+              "bekleyen dönüş raporu sıkılma beslemesiyle ezilmez")
+        U.discharge("seslenme", "spoke", now=t0 + 3.0)
+        I._feed_boredom(t0 + 5.0)
+        check(U.snapshot(t0 + 5.0)["kanallar"]["seslenme"]["neden"].startswith("sıkılma"),
+              "rapor söylenince neden yeniden sıkılma")
+    pat = dict(I.ACTIVITY_PATTERNS)["izliyor"]
+    for t in ("Re: try again tomorrow - Gmail", "against the plan.docx - Word", "bargain list - Notepad",
+              "tabii yarın konuşuruz - WhatsApp"):
+        check(not pat.search(t), f"medya kalıbı izleme saymaz: {t}")
+    check(bool(pat.search("Kızıl Goncalar - GAİN")) or bool(pat.search("Kizil Goncalar - Gain")),
+          "gerçek Gain sekmesi hâlâ izleme")
+
+
 def main():
     zemin_kesin_kural()
     yokken_sessiz()
@@ -547,6 +640,8 @@ def main():
     ses_durumu_takilmaz()
     hazir_oran_tek_zar()
     jest_kipirdanma()
+    y1_satisfy_pass_over_perform()
+    y1_donus_nedeni_sikilmayla_ezilmez()
     print(f"INISIYATIF + DURTU TESTI GECTI ({PASS} kontrol)")
 
 

@@ -49,7 +49,9 @@ from core.jarvis_log import get_logger
 log = get_logger("mood")
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-MOOD_PATH = BASE_DIR / "data" / "mood.json"
+# JARVIS_MOOD_FILE: testler gerçek data/mood.json'a yazmasın (state_manager deseni).
+from core.data_paths import data_file as _data_file  # noqa: E402
+MOOD_PATH = _data_file("JARVIS_MOOD_FILE", "mood.json")
 
 _LOCK = threading.RLock()
 _STATE = None
@@ -239,6 +241,32 @@ def _axes(data: dict) -> dict:
     return ax
 
 
+def _ritim_hedef(taban: float, now: float) -> float:
+    """Enerji hedefini Eray'ın öğrenilmiş ritmine hafifçe çeker (Y1, ADR-058). Tek yön: `mood` → `life` okur, `life`
+    mood'u bilmez. Ritim verisi yok / `yasam.v1` kapalı / okuma hatası → `taban` birebir. Tetik değil, yalnız hedef."""
+    try:
+        from core import config
+
+        try:
+            if not config.get("yasam.v1"):
+                return taban
+        except KeyError:
+            pass  # ayar henüz tanımlı değil: açık say
+        from core.mind import life, urges
+
+        beklenen = life.expected_liveliness(now)
+        if beklenen is None:
+            return taban
+        guven = life.rhythm_confidence(now)
+        r = urges.params()["yasam"]["ritim"]
+        pay, alt, ust = float(r["pay"]), float(r["alt"]), float(r["ust"])
+        hedef = taban + pay * guven * (alt + (ust - alt) * beklenen - taban)
+        return _clamp(hedef)
+    except (ImportError, KeyError, TypeError, ValueError, OSError, AttributeError, RuntimeError):
+        _swallowed("mood._ritim_hedef")
+        return taban
+
+
 def _decay(data: dict, eray: bool = True) -> None:
     """Geçen zamana göre sönüm.
 
@@ -286,7 +314,7 @@ def _decay(data: dict, eray: bool = True) -> None:
     ax["speech_fatigue"] = _clamp(float(ax.get("speech_fatigue") or 0.0) * _fatigue_factor(minutes * 60.0))
     # Enerji: kısa aralıkta toparlan, uzun sessizlikte düş (ilgi açlığı/yorgunluk).
     quiet = minutes if eray else (now - eray_last) / 60.0 if eray_last > 0 else minutes
-    target = 0.72 if quiet < 10.0 else 0.45
+    target = _ritim_hedef(0.72 if quiet < 10.0 else 0.45, now)
     move = (1.0 - 0.5 ** (minutes / 45.0)) * 0.6
     ax["energy"] = _clamp(_num(ax, "energy", 0.72) + (target - _num(ax, "energy", 0.72)) * move)
     _grievance_floor(data, now)

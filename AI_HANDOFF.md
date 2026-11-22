@@ -20,29 +20,34 @@
 
 ---
 
-## 0. ▶▶ RESUME HERE (2026-11-21 evening)
+## 0. ▶▶ RESUME HERE (2026-11-22 ~04:15)
 
 **State:**
-- **Branch** `lucy/anayasa-2026-11-20` (no push). Commits today: `b18ad0d` (checkpoint: step 4 tasks, C3, roaming,
-  Y1/Y2 designs), `f3a418c` (step 4 done, ADR-054, `kirmizi_cizgi.v1` default ON), then the translation-wave-B docs
-  commit. Never commit `data/preferences.json` or the stray `jarvis.db`.
-- **Step 4:** done in code (ADR-054), full run 128/0/1, lint OK, offline redline eval green; E2E (`tools/lucy_drive.py`):
-  desktop note and Notepad open/close without a question, permanent delete asked once and did nothing without an
-  answer. `ozerklik.enabled` stays OFF (G-SEC). Live test 2 checklist: Section 3B.
-- **Translation wave B:** done via Antigravity (Gemini), each file verified against its Turkish original (structure
-  checker: headings, tables, lists, code spans, numbers). Turkish originals: git `f3a418c` and `Lucy_TR_Backup`.
-  ADR-058 (Y1 life engine) and ADR-060 (English records, replaces ADR-012's rule) added. ADR-059 stays reserved for Y2.
-- **In progress:** `canlilik.v1` legacy cleanup slice (controller ledger `.superpowers/sdd/2026-11-21-canlilik-cleanup/`;
-  doc changes collected in its `docs-todo.md`, apply them to the English docs after the slice). A duplicate ledger
-  `.superpowers/sdd/2026-11-21-canlilik-temizlik/` came from a duplicated session; only its inventory is useful.
-- **Then, in order:** commit the cleanup slice → Y1 life engine (`docs/superpowers/plans/2026-11-21-y1-yasam-motoru.md`)
-  → C4 ∥ C6 → C5 → step 5 → Y2 → step 6 → final round → live test 2 → animation.
-- **Working rules:** see `CLAUDE.md` "Subagents and tools" (model by work type, parallel waves of 3–4, Antigravity for
-  bulk verifiable work). Per task one review + one fix round (second only for a security/data-loss Critical); commit
-  right after each slice. After an app restart, check for a duplicated session (two copies of the conversation) before
-  starting work, and resume stopped controllers via SendMessage.
-- **E2E side observations (fallback model, not fixed):** one invalid Understanding output; odd opening line "saat beşte
-  uyumayıp" (not sleeping at five) at 17:37; Lucy said Notepad "had one line" without evidence.
+- **Branch** `lucy/anayasa-2026-11-20` (no push). Commits: `f3a418c` step 4, `79404f4` docs wave B, `d0ebc65`
+  canlilik.v1 removal, then the **Y1 commit** (life engine ADR-058 + Gemini/Opus review fixes + live gaps + data_paths +
+  state backups + dev console + video/scenario tools). Never commit `data/preferences.json`, `jarvis.db`,
+  `.claude/settings.local.json`.
+- **Y1 live-verified with video** (`tools/lucy_scenarios.py run --review`, reports `logs/scenarios/y1-final*/`): direct
+  ask "sol ekrana geçer misin" → moves in ~7 s; serious ask → moves in ~6 s; words match actions (`[yuru:]` tag);
+  idle life roams with a reason. Animation findings for C5/animation stage: `.superpowers/sdd/animation/`.
+- **Registry (step 5 W0)** is being built in a git worktree branch (`.claude/worktrees/agent-a00bba146d9db6474`):
+  R1 and R2 must be separate commits; then rebase onto the Y1 commit, regenerate the golden ONCE, full suite, merge.
+- **Next, binding plan:** `.superpowers/sdd/2026-11-21-adim5/plan-for-critic.md` v2–v2.2 (adversarial critic + one
+  rebuttal round converged). Order: merge registry → **C4** (pre-flight `.superpowers/sdd/2026-11-22-c4-merak/`) in
+  parallel only with step-5 tasks that touch none of C4's files (T0, T1 merge from worktree
+  `.claude/worktrees/agent-a14ba1069fa12eb2c`, T10a/T11a/T13a/T7a pure modules, MM6, MM1) → rest of step 5 incl. MM1–MM6
+  → C6 (pre-flight ready) → C5 → Y2 → step 6 → final round.
+- **Health slice** (from `.superpowers/sdd/arch-health-2026-11-22.md`, Gemini audit; verify claims first; goes through
+  the critic gate): prefetch_memory wiring (0.3–3.5 s per voice turn), self_awareness unpruned rglob (1–10 s stalls),
+  single SQLite module (WAL, busy_timeout, closing), idle Qt timers, atomic-write races, voice_gate/speculative waste,
+  background MCP connect, date-dependent tests, dev-console off-thread Qt read (`server.py` `_dev_monitors`). Can run in
+  parallel with C4; must finish before step-5 brain tasks.
+- **Working rules (all in CLAUDE.md):** principles are guidance (hard limits firm); model by work type; parallel waves
+  ≤4; watcher = Sonnet foreground; adversarial-critic gate for batch plans + one rebuttal round (mediator agent for
+  big reviews); Antigravity routing (Gemini quota: weekly ~60% left on 2026-11-22 — use Argon/Hydrogen, Neon High
+  sparingly); security other than destruction deferred while Lucy is private (ERAY_VIZYON §2.17).
+- **After an app restart:** check duplicate sessions, `agy-job list`, workflow journals live under the session dir —
+  if lost, hand-write a continuation from the ledger.
 
 ---
 
@@ -67,6 +72,7 @@
   | ~~`canlilik.v1`~~ | REMOVED (2026-11-21) | legacy quota path + flag deleted; urge engine, speech floor, will (ADR-048) and C3 emotion (ADR-050) are now the only path |
   | `kirmizi_cizgi.v1` | ON (default, 2026-11-21) | default ON since 2026-11-21 (end of step 4, ADR-054); legacy approval path deleted after live test 2. In code, unit-tested; not tried live |
   | `kirmizi_cizgi.disa_giden` | `taslak` | outbound actions on Eray's behalf become a draft by default (K13) |
+  | `yasam.v1` | ON (default, 2026-11-22) | Y1 life engine fuse (ADR-058): off = no spontaneous speech, roaming, own-work ripening, rhythm energy or reflection; Eray-accepted work still starts. In code, unit-tested; not tried live |
   | `ozerklik.enabled` | OFF | Off until Eray verifies in live test (G-SEC, ADR-046) |
   | `task_engine.enabled` | OFF | Task Engine S1–S4 not wired to live path (in step 5) |
   | `agents.code_synthesis` | OFF | G-SEC (b) protection; converted to subprocess/STAGING path in step 6 |
@@ -82,6 +88,7 @@
   | 3 | Irade (will) + request engine + speech ground (ADR-048) | ✅ in code, unit-tested; partially seen in live test 1 |
   | C3 | Emotion (küslük [sulking]/jealousy/veto from emotion; ukde [lingering regret] → emotion) | ✅ in code (ADR-050), unit-tested, **not live-tested** (ledger `.superpowers/sdd/2026-11-20-c3-duygu/progress.md`) |
   | 4 | Approvals and autonomy (three red lines, autonomy by presence, external data quarantine) | in code ✅ (ADR-054, 2026-11-21), unit-tested; **live test 2 pending** (`.superpowers/sdd/2026-11-20-adim4-onaylar-ozerklik/progress.md`) |
+  | Y1 | Life engine (utility arbiter, her own life, small goals; ADR-058) | in code, unit-tested (full suite 137/0/1 + lint green at Task 11; uncommitted), **not live-tested**; ledger `.superpowers/sdd/2026-11-21-y1/progress.md` |
   | C4 / C5 / C6 | Curiosity / body / recognition | planned (spec + plan ready) |
   | 5 | Universal hands + task engine | planned (spec + plan ready) |
   | 6 | Self-improvement area | planned (spec + plan ready; feasibility `.superpowers/sdd/adim6-task0-feasibility.md`) |
@@ -101,6 +108,12 @@
 
 ## 2. ✅ RECENT SESSIONS (short; details in archive)
 
+- **2026-11-22 — Y1 life engine (ADR-058; uncommitted, not live-tested).** New `core/mind/{utility,arbiter,advertisers,life,life_review}.py`,
+  `tools/life_sim.py`; `initiative.tick`/`allows_speech` now go through one arbiter choice; `autonomy.tick` only ripens own work
+  (K15 revised, D1); small goals in `will`; rhythm -> mood energy; `data/life.json`; flag `yasam.v1`; event `yasam.karar`.
+  Full suite PASS 137 / FAIL 0 (Task 11), lint green; slice-end review fixes applied (D15 privacy, one thought per moment,
+  test data isolation). Deferred minors in the ledger. Docs: ADR-058, ARCHITECTURE (rows 16/18/20/37i), MODULE_MAP,
+  STATE_CONTRACT §11, roadmap. `ozerklik.enabled` still OFF.
 - **2026-11-21 — `canlilik.v1` legacy cleanup (uncommitted).** OFF branches, the flag (`core/config.py`), helpers
   (`initiative.canlilik_acik`, `mood._canlilik`, local wrappers, `narration.live`) and legacy-only code deleted: turn-count
   sulking (`sulk_turns`), one-time veto (`veto_gate.check/tone_mode/is_critical`, refund, `state_manager.reset_veto`),
@@ -244,6 +257,17 @@ shadow, depth overlap, window pushing, lip-sync) in the animation phase (Eray, 2
 ### 3B. Consolidated live checklist (live test 2; still valid items)
 Full steps are in the "CANLI KONTROL" (LIVE CHECK) section of the relevant entry in the archive (entry name in square brackets). Restart Lucy;
 run console trials from PowerShell (a process started from Git Bash ignores Ctrl+C).
+- **Y1 life engine** [ADR-058; ledger `.superpowers/sdd/2026-11-21-y1/progress.md`]:
+  - (B-group, VoiceGate path changed) ~20 min with Eray present, mixed (idle, video, chat end): Lucy still calls out /
+    comments / proposes; nothing spontaneous while Eray or Lucy speaks; "sus" still silences; after "Biraz etrafta dolaş"
+    she wanders within minutes; logs show `yasam` decisions (hic included) and no "karar verilemedi"; with
+    `JARVIS_YASAM_V1=0` she is fully quiet and still.
+  - Callout with Eray present -> answer with a joke -> `data/life.json` gets a closed experience with positive keyif;
+    "sus" right after a spontaneous line closes it negative and she stays quiet; two ignored callouts each close once with a small minus.
+  - Watch a non-media page (document/mail) with a strong reaction -> `data/life.json` `karsilasmalar` gets nothing; a
+    YouTube video -> `konu` is the video title without " - YouTube - <browser>".
+  - After "sohbet bitti" only one inner thought appears in the private voice log.
+  - With `ozerklik.enabled` on (live test 2): away -> own work ripens and starts as `el:kendi_isi`; Eray's return stops nothing silently.
 - **Speech ground / manners / silencing** [Step 3; A3a; CT1 B4]: no spontaneous speech interrupts while Eray speaks; when
   interrupted Lucy stops speaking instantly (CT1: audio ducks without delay), continues from where she left off on "hı hı" (uh-huh); while a call is maturing
   "sus" (be quiet) → does not speak; ~1 min after chat, commenting possible again; avatar doesn't get stuck in "speaking"; no interruption

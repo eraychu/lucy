@@ -59,6 +59,8 @@ def apply_change(change, utterance: str = "", source: str = "user") -> dict | No
         from core import narration
         from core.mind import rapport
 
+        if tur in ("sessizlik", "anlatim_kapat"):
+            _deneyimi_kes()
         if tur in ("sessizlik", "anlatim_kapat") and narration.active():
             narration.stop(why)   # karar 7: "sus" konuşmayı VE paylaşmayı (anlatımı) susturur
         if tur == "sessizlik":
@@ -106,23 +108,47 @@ def apply_change(change, utterance: str = "", source: str = "user") -> dict | No
         st = state_manager.apply_rule(utterance or tur, source, modes=modes, pose=pose, pose_locked=locked)
         if tur in ("gezinebilirsin", "kalk") and not st["modes"].get("override_lock"):
             st = state_manager.clear_rule()
-        if tur == "gezinebilirsin":
-            _invite_roam(why)
+        davet = _invite_roam(why) if tur == "gezinebilirsin" else None
         _sync_pose(pose, "user", why)
-        return {"kind": tur, "state": st}
+        out = {"kind": tur, "state": st}
+        if davet:
+            out["davet"] = davet   # {bekliyor, sonuc ("gitti" | "kalmadi"), neden}: söz bu sonuçla uyuşmalı (§2.16)
+        return out
     return None
 
 
-def _invite_roam(why: str) -> None:
-    """Eray gezinmeye davet etti / izin verdi: hareket dürtüsü bir kez beslenir; ne zaman kalkacağına yine iç dünya
-    karar verir (olasılıklı, ADR-044). Eskiden izin yalnız "yerinde dur" kuralını kaldırıyordu; Lucy "bir tur atayım"
-    deyip yürümüyordu (E2E 2026-11-21)."""
+def _deneyimi_kes() -> None:
+    """Y1 (ADR-058 Task 6): Eray susturdu / anlatımı kapattı → Lucy'nin açık söz deneyimi "kesildi" olarak kapanır
+    (keyif eksi). Sözün metni gitmez: susturma kararı Anlama'da verildi. Hakem yüklenmemişse açık deneyim de yoktur."""
+    import sys
+
+    arbiter = sys.modules.get("core.mind.arbiter")
+    if arbiter is None:
+        return
+    try:
+        arbiter.note_silenced()
+    except (AttributeError, KeyError, TypeError, ValueError, OSError):
+        _swallowed()
+
+
+def _invite_roam(why: str) -> dict | None:
+    """Eray gezinmeye davet etti / izin verdi: hareket dürtüsü beslenir ve davet HEMEN tartılır
+    (`initiative.invite_move`): gidecekse şimdi yürür, gitmeyecekse sonucu bilinç bloğuna yazılır — "bir tur atayım"
+    deyip 47 sn sonra yürümek ya da hiç yürümemek yok (Eray 2026-11-22, §2.16). Gitmek yine isteğe bağlıdır (iç
+    dünyanın tartısı). Dönüş: davetin sonucu (okunamazsa None)."""
     try:
         from core.mind import urges
 
         urges.feed("hareket", float(urges.params()["besleme"]["hareket_davet"]), f"gezinme daveti ({why})")
     except (ImportError, KeyError, TypeError, ValueError, OSError):
         _swallowed()
+    try:
+        from core.mind import initiative
+
+        return initiative.invite_move(why)
+    except (ImportError, AttributeError, KeyError, TypeError, ValueError, OSError, RuntimeError):
+        _swallowed()
+        return None
 
 
 def _rica_metni(change, utterance: str, varsayilan: str) -> str:

@@ -31,6 +31,7 @@ DEFAULTS = {
     "avatar": {},
     "ic_dunya": {},
     "irade": "",
+    "yasam": {},
 }
 
 
@@ -134,6 +135,16 @@ def ic_dunya() -> dict:
     """İç dünyanın doğal akışı (dürtü birikme/sönme hızları; `core/mind/urges.py` okur). Huy ayarı değildir."""
     value = _load_raw().get("ic_dunya")
     return value if isinstance(value, dict) else {}
+
+
+def yasam() -> dict:
+    """Lucy'nin kendi hayatının karakter verisi (Y1, ADR-058): `{"etkinlikler": {anahtar: {...}}}`. Kural değil,
+    önseldir; deneyim değiştirir (`core/mind/life.py` okur). Okunamazsa boş katalog."""
+    value = _load_raw().get("yasam")
+    rows = value.get("etkinlikler") if isinstance(value, dict) else None
+    if not isinstance(rows, dict):
+        return {"etkinlikler": {}}
+    return {"etkinlikler": {str(k): dict(v) for k, v in rows.items() if isinstance(v, dict)}}
 
 
 def live_system() -> str:

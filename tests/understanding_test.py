@@ -141,6 +141,26 @@ def engine():
           "bekleyen soru ve söz modele bağlamla gider")
     with patch("core.llm_gateway.create", side_effect=_fake_create("bence evet")):
         check(U.understand("evet", source="voice", pending=[q]) is None, "geçersiz model çıktısı → None (uydurma yok)")
+    # y1-final ask_move_serious: yarıda kesilen JSON → tek yeniden deneme (mühendislik sınırı), ikincisi geçerliyse anlam.
+    cut = json.dumps(payload, ensure_ascii=False)[:90]
+    seq, rc = [cut, json.dumps(payload, ensure_ascii=False)], []
+
+    def _seq(purpose, **kw):
+        rc.append(kw)
+        r = _Resp(seq[min(len(rc), len(seq)) - 1])
+        r.choices[0].finish_reason = "length" if len(rc) == 1 else "stop"
+        return r
+
+    with patch("core.llm_gateway.create", side_effect=_seq):
+        a2 = U.understand("Ne için lazım onay?", source="voice", pending=[q])
+    check(a2 is not None and len(rc) == 2, f"yarım çıktı → bir kez yeniden denenir, ikinci geçerli: {len(rc)}")
+    check(U.RETRY_NOTE in rc[1]["messages"][-1]["content"] and rc[0]["messages"][0] == rc[1]["messages"][0],
+          "yeniden denemede sistem istemi aynı (önek önbelleği), not kullanıcı mesajında")
+    check(U.MAX_TOKENS >= 1200 and "TEK KISA cümle" in U.SYSTEM, "çıktı bütçesi yeterli, anlam kısa cümleye bağlı")
+    rc.clear()
+    with patch("core.llm_gateway.create", side_effect=lambda purpose, **kw: (rc.append(kw), _Resp(cut))[1]):
+        check(U.understand("evet", source="voice", pending=[q]) is None and len(rc) == 1 + U.RETRIES,
+              f"iki kez geçersiz → None, yeniden deneme sınırlı: {len(rc)}")
     with patch("core.llm_gateway.create", side_effect=RuntimeError("ağ yok")):
         check(U.understand("evet", source="voice", pending=[q]) is None, "model yok → None → iş kararı yok")
     with patch.object(U, "enabled", return_value=False):

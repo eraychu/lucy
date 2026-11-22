@@ -108,6 +108,48 @@ _YEDEK_IFADE = {"tavir_tau_sn": 180.0, "kus_ses_kisma": 0.25}
 # Adım 4 Görev 10: Eray yokken kendi işinin ateşlenme katsayısı (core/mind/autonomy; p = 1 - exp(-k · şiddet · dt)).
 # Mühendislik yedeği; kişilik taşımaz, gerçek değer persona.yaml `ic_dunya.ozerklik`'te. Ayrı kayma akışı (`_ozerklik`).
 _YEDEK_OZERKLIK = {"k": 0.001}
+# Y1 yaşam motoru (ADR-058): seçimin iç dünya akışı (core/mind/arbiter, utility, life). Mühendislik yedeği; kişilik
+# taşımaz, gerçek değerler persona.yaml `ic_dunya.yasam`'da. Ayrı kayma akışı (`_yasam`, ön-uçuş D14): `_compute`
+# çıktısı ve var olan kayma dizisi birebir aynı kalır. Task 11 ayarlarsa buradaki yedek de aynalanır.
+_YEDEK_YASAM: dict = {
+    "onem": {"konus": 1.0, "takil": 1.0, "oner": 1.0, "gez": 1.0, "hatirla": 0.7, "kendi_isi": 1.0, "hic": 0.55,
+             "hobi": 1.0},
+    "momentum": 0.5,
+    "taban_bant": 0.15,
+    "kararsizlik": 1.0,
+    "keskinlik": 2.0,
+    "efor": {"hafif": 0.3, "orta": 0.6, "yorucu": 0.9},
+    "egriler": {
+        "istek": {"tur": "kuvvet", "a": 0.5},
+        "alicilik": {"tur": "kuvvet", "a": 0.5},
+        "gorgu": {"tur": "kuvvet", "a": 0.5},
+        "sevgi": {"tur": "dogrusal", "a": 0.8, "b": 0.2},
+        "doyma": {"tur": "ters_lojistik", "a": 8.0, "b": 0.6},
+        "duygu_uyumu": {"tur": "dogrusal", "a": 1.0, "b": 0.0},
+        "enerji_uyumu": {"tur": "dogrusal", "a": 0.6, "b": 0.4},
+        "sessizlik": {"tur": "dogrusal", "a": 0.7, "b": 0.3},
+        "aliskanlik": {"tur": "dogrusal", "a": 0.6, "b": 0.0},
+        "amac": {"tur": "dogrusal", "a": 0.5, "b": 0.0},
+        "bos_alan": {"tur": "dogrusal", "a": 0.5, "b": 0.0},
+        "huzur": {"tur": "lojistik", "a": 8.0, "b": 0.6},
+        "gorgu_baskisi": {"tur": "lojistik", "a": 8.0, "b": 0.7},
+        "yorgunluk": {"tur": "lojistik", "a": 8.0, "b": 0.7},
+    },
+    "sevgi": {"n0": 3.0, "unutma_tau_sn": 1209600.0, "edinilen_tau_sn": 604800.0, "unutma_esigi": 0.1},
+    "doyma": {"artis": 0.35, "tau_sn": 1800.0},
+    "aliskanlik": {"tau_sn": 1209600.0, "ritim_genislik_sa": 1.5, "etkinlik_benzerlik": 0.3},
+    "ritim": {"pay": 0.5, "alt": 0.45, "ust": 0.8, "guven_tau_gun": 4.0,
+              "hareketlilik": {"oyun": 1.0, "lucy_ile": 1.0, "izliyor": 0.7, "geziniyor": 0.6, "diğer": 0.5,
+                               "odaklı_iş": 0.5, "boşta": 0.2, "yok": 0.0}},
+    "keyif": {"sikilma": 0.5, "duygu": 0.5, "eray": 1.0, "kesilme": 0.8, "dogal_bitis": 0.1, "cevapsiz": 0.3},
+    "merak": {"zayif": 0.25, "orta": 0.45, "guclu": 0.65},
+}
+_YEDEK_IRADE_AMAC = {"amac_tau_sn": 604800.0}
+# Mühendislik: 0..1 ölçekli değerler kaymayla 1'i aşmasın; bant sigortası (≤ 0.5) seçimi zara çevirmesin.
+_YASAM_BIRIM = frozenset({"momentum", "sevgi.unutma_esigi", "doyma.artis", "aliskanlik.etkinlik_benzerlik",
+                          "ritim.pay", "ritim.alt", "ritim.ust"})
+_YASAM_BIRIM_TABLO = frozenset({"efor", "ritim.hareketlilik", "merak"})
+_BANT_SIGORTA = 0.5
 
 _LOCK = threading.RLock()
 _RNG = random.Random()
@@ -271,6 +313,78 @@ def _ozerklik(raw: dict, seed: str) -> dict:
             for key, fb in _YEDEK_OZERKLIK.items()}
 
 
+# Tablo bölümleri: persona yeni bir anahtar ekleyebilir (yeni seçenek, eğri, Eray etkinliği). Diğer bölümler kapalıdır.
+_YASAM_ACIK = frozenset({"onem", "efor", "egriler", "ritim.hareketlilik", "keyif", "merak"})
+
+
+def _fin(value: object, fallback: float) -> float:
+    """Sonlu sayı (eksi de olabilir; eğri katsayıları için) ya da yedek."""
+    try:
+        x = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return fallback
+    return x if math.isfinite(x) else fallback
+
+
+def _yasam(raw: dict, seed: str) -> dict:
+    """Y1 (ADR-058): `ic_dunya.yasam` + `irade.amac_tau_sn` — günlük kayması AYRI bir akıştan (tohum `yasam:<gün>`;
+    ön-uçuş D14). `_compute`'un ortak dizisine ve çıktısına girmez: var olan değerlerin kayması birebir aynı kalır.
+    Bozuk/eksik değer yedeğe düşer; motor çökmez."""
+    drift = min(0.5, _num(raw.get("gunluk_kayma"), 0.0, positive=False))
+    rng = random.Random(f"yasam:{seed}")
+
+    def jitter(x: float) -> float:
+        return x * rng.uniform(1.0 - drift, 1.0 + drift) if drift else x
+
+    def positive(key: str) -> bool:
+        return key in ("n0", "keskinlik", "kararsizlik") or key.endswith(("tau_sn", "tau_gun", "_sa"))
+
+    def curve(fb: dict | None, src: object) -> dict | None:
+        s = _dict(src)
+        tur = s.get("tur") if isinstance(s.get("tur"), str) and s.get("tur") else (fb or {}).get("tur")
+        if not tur:
+            return None
+        out: dict = {"tur": str(tur)}
+        for k in ("a", "b"):
+            f = (fb or {}).get(k)
+            if k in s or f is not None:
+                out[k] = jitter(_fin(s.get(k), 0.0 if f is None else float(f)))
+        return out
+
+    def walk(fb: dict, src: dict, path: str) -> dict:
+        out: dict = {}
+        acik = path.rstrip(".") in _YASAM_ACIK
+        keys = list(fb) + (sorted(k for k in src if isinstance(k, str) and k not in fb) if acik else [])
+        for key in keys:
+            p = f"{path}{key}"
+            f, v = fb.get(key), src.get(key)
+            if path == "egriler.":
+                c = curve(f, v)
+                if c is not None:
+                    out[key] = c
+            elif isinstance(f, dict):
+                out[key] = walk(f, _dict(v), p + ".")
+            elif f is None:
+                x = _num(v, -1.0, positive=positive(key))
+                if x < 0:
+                    continue
+                out[key] = jitter(x)
+            else:
+                out[key] = jitter(_num(v, float(f), positive=positive(key)))
+            if key in out and isinstance(out[key], float):
+                if p in _YASAM_BIRIM or path.rstrip(".") in _YASAM_BIRIM_TABLO:
+                    out[key] = min(1.0, out[key])
+        return out
+
+    yasam = walk(_YEDEK_YASAM, _dict(raw.get("yasam")), "")
+    yasam["taban_bant"] = min(_BANT_SIGORTA, yasam["taban_bant"])
+    ritim = yasam["ritim"]
+    ritim["alt"] = min(ritim["alt"], ritim["ust"])   # mühendislik: aralık ters dönmesin
+    isrc = _dict(raw.get("irade"))
+    irade = {key: jitter(_num(isrc.get(key), fb)) for key, fb in _YEDEK_IRADE_AMAC.items()}
+    return {"yasam": yasam, "irade": irade}
+
+
 def _params() -> dict:
     """Önbellekli iç sürüm (kopyasız; yalnız kilit altında okunur). Tohum değişince (gün dönünce) yeniden hesaplanır;
     persona.yaml düzenlemesi en geç `_YENIDEN_OKU_SN` içinde görülür."""
@@ -283,6 +397,9 @@ def _params() -> dict:
         _S["params_cache"] = (seed, cache[1], cache[2], mono)
         return cache[2]
     out = {**_compute(raw, seed), "ozerklik": _ozerklik(raw, seed)}
+    yasam = _yasam(raw, seed)   # ayrı akış (D14): `_compute` çıktısı aynı kalır
+    out["yasam"] = yasam["yasam"]
+    out["irade"] = {**out["irade"], **yasam["irade"]}
     _S["params_cache"] = (seed, copy.deepcopy(raw), out, mono)
     return out
 
@@ -394,6 +511,23 @@ def discharge(channel: str, outcome: str, now: float | None = None) -> None:
             st["duzey"] = 0.0
         else:
             st["duzey"] *= 1.0 - _params()["kanallar"][channel]["kismi_tuketim"]
+
+
+def tatmin(channel: str, pay: float, now: float | None = None) -> None:
+    """Y1 (ADR-058): dürtünün bir payı giderildi — düzey × (1 − pay), pay 0..1'e sıkıştırılır. VoiceGate'in harcamadığı
+    kanallar için (beden; ön-uçuş D4). Sonlu olmayan pay yok sayılır; bilinmeyen kanal hata."""
+    _check_channel(channel)
+    try:
+        share = float(pay)
+    except (TypeError, ValueError):
+        return
+    if not math.isfinite(share):
+        return
+    share = max(0.0, min(1.0, share))
+    t = _now(now)
+    with _LOCK:
+        st = _settle(channel, t)
+        st["duzey"] *= 1.0 - share
 
 
 # ---------------------------------------------------------------- konuşma zemini

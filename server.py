@@ -19,6 +19,7 @@ from core.system_log import system_log, recent as recent_system_logs, ring_size 
 from core import state_manager
 
 app = FastAPI(title="Jarvis 3D Bridge")
+_BODY_TELEMETRY = os.environ.get("JARVIS_BODY_TELEMETRY") == "1"   # beden telemetrisi günlüğe (fizik ayıklaması)
 
 # ---- Erişim kontrolü (varsayılan KORUMALI) ----
 # 1) Host başlığı bizim adresimiz olmalı (DNS rebinding).
@@ -139,6 +140,13 @@ async def api_client_log(request: Request):
     count = 0
     for e in entries[:60]:
         if not isinstance(e, dict):
+            continue
+        # Beden telemetrisi (yarım saniyede bir bacak açıları, yön/bakış ayrıntısı) system.log'un yarısından fazlasını
+        # dolduruyor ve dönen günlüğü ~2 saate indiriyordu. Fizik ayıklaması için JARVIS_BODY_TELEMETRY=1 ile açılır;
+        # durum geçişleri (varış, yürüme başlangıcı) her zaman yazılır.
+        _mod = str(e.get("module") or "")
+        _lvl = str(e.get("level") or "info").lower()
+        if not _BODY_TELEMETRY and (_mod == "legs" or (_mod in ("locomotion", "gaze") and _lvl == "debug")):
             continue
         try:
             system_log(
@@ -590,6 +598,114 @@ async def get_vrm():
 async def remote_command(payload: CommandPayload):
     ok = _accept_command(payload.text, "http")
     return {"status": "ok" if ok else "empty", "received": payload.text}
+
+
+# ---- Geliştirici konsolu (yalnız beden; JARVIS_DEV_API=1 ile açılış; aksi halde 404) ----
+DEV_API = os.environ.get("JARVIS_DEV_API") == "1"
+debug_speaker = None  # mind/dialog_loop konuşmacıyı buraya bağlar (dev `say` beyni atlayıp bununla konuşur)
+_dev_log = get_logger("devapi")
+
+
+def _dev_monitors() -> list[dict]:
+    """Monitörler soldan sağa (Qt mantıksal koordinat; yürüme x'i ile aynı uzay)."""
+    from PySide6.QtGui import QGuiApplication
+
+    out = []
+    for i, scr in enumerate(QGuiApplication.screens()):
+        g = scr.availableGeometry()
+        out.append({"index": i, "x": g.x(), "y": g.y(), "w": g.width(), "h": g.height()})
+    return sorted(out, key=lambda m: m["x"])
+
+
+def _dev_gestures() -> list[str]:
+    from core.mind import gesture
+    return sorted(gesture.LIGHT | gesture.DRAMATIC | {"sit_on_window"})
+
+
+def _dev_state() -> dict:
+    out: dict = {}
+    try:
+        from core import self_state, posture
+        d = self_state.get()
+        out.update(position=d.get("position"), screen=d.get("screen"), window=d.get("window"),
+                   pose=d.get("pose"), posture=posture.current())
+    except (ImportError, AttributeError, KeyError, TypeError, ValueError, OSError, RuntimeError) as exc:
+        out["state_error"] = repr(exc)
+    try:
+        from core import activity
+        out["activity"] = activity.snapshot()
+    except (ImportError, AttributeError, KeyError, TypeError, ValueError, OSError, RuntimeError) as exc:
+        out["activity_error"] = repr(exc)
+    try:
+        out["monitors"] = _dev_monitors()
+    except (ImportError, AttributeError, KeyError, TypeError, ValueError, OSError, RuntimeError) as exc:
+        out["monitors_error"] = repr(exc)
+    return out
+
+
+def _dev_act(body: dict) -> dict:
+    """Beden eylemini doğrudan çağırır (beyin/irade/veto/arbiter atlanır). Dönüş {"ok", "detail"}."""
+    import jarvis_bridge
+    action = str(body.get("action") or "")
+    if action == "state":
+        return {"ok": True, "detail": _dev_state()}
+    if action == "walk_to":
+        if "x" in body:
+            x = int(body["x"])
+        else:
+            mons = _dev_monitors()
+            sel = body.get("monitor")
+            if sel in ("left", "right"):
+                m = mons[0] if sel == "left" else mons[-1]
+            elif isinstance(sel, int) or (isinstance(sel, str) and sel.isdigit()):
+                by_idx = [m for m in mons if m["index"] == int(sel)]
+                if not by_idx:
+                    return {"ok": False, "detail": f"monitor index yok: {sel}; monitors={mons}"}
+                m = by_idx[0]
+            else:
+                return {"ok": False, "detail": "walk_to needs x or monitor=left|right|index"}
+            x = m["x"] + m["w"] // 2
+        res = jarvis_bridge.window_command({"op": "walk_to", "x": x, "source": "user"})
+        return {"ok": bool(res), "detail": {"x": x, "queued": bool(res)}}
+    if action == "look_at":
+        return {"ok": False, "detail": "unsupported: gaze is frontend cursor-driven; no backend gaze API"}
+    if action == "gesture":
+        name = str(body.get("name") or "")
+        known = _dev_gestures()
+        if name not in known:
+            return {"ok": False, "detail": f"unknown gesture {name!r}; known={known}"}
+        jarvis_bridge.send_action(name, {}, source="user")
+        return {"ok": True, "detail": {"gesture": name}}
+    if action == "say":
+        text = str(body.get("text") or "").strip()
+        if not text:
+            return {"ok": False, "detail": "empty text"}
+        spk = debug_speaker
+        if spk is None:
+            return {"ok": False, "detail": "speaker not bound yet"}
+        started = spk.speak(text, block=False, interrupt=True)
+        return {"ok": started is not False, "detail": {"text": text}}
+    return {"ok": False, "detail": f"unknown action {action!r}; actions=walk_to,look_at,gesture,say,state"}
+
+
+@app.post("/api/debug/act")
+async def debug_act(request: Request):
+    host = request.client.host if request.client else ""
+    if not DEV_API or host not in api_auth.LOCAL_HOSTS:
+        return JSONResponse({"status": "error", "error": "yok"}, status_code=404)
+    try:
+        body = await request.json()
+    except ValueError:
+        return JSONResponse({"ok": False, "detail": "invalid json"}, status_code=400)
+    if not isinstance(body, dict):
+        return JSONResponse({"ok": False, "detail": "body must be an object"}, status_code=400)
+    try:
+        res = await asyncio.to_thread(_dev_act, body)
+    except Exception as exc:  # noqa: BLE001 — dev paneli: eylem yürütücüsü yabancı kod, hata JSON olarak döner
+        res = {"ok": False, "detail": f"error: {exc!r}"}
+    _dev_log.info(f"[devapi] {body.get('action')} {str({k: v for k, v in body.items() if k != 'action'})[:120]}"
+                  f" -> ok={res.get('ok')}")
+    return res
 
 
 @app.post("/api/voice")

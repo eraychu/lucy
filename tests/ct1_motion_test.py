@@ -27,6 +27,33 @@ if str(ROOT) not in sys.path:
 os.environ.setdefault("JARVIS_LOG_DIR", tempfile.mkdtemp(prefix="jarvis_test_logs_"))
 TMP = Path(tempfile.mkdtemp(prefix="ct1_motion_"))
 os.environ["JARVIS_RAPPORT_FILE"] = str(TMP / "rapport.json")
+import config.settings  # noqa: E402,F401  (.env loads with override=True: the env below is written AFTER it)
+
+# Y1 (ADR-058): the arbiter reads/writes Lucy's life and will stores; fail-closed isolation (abort if not under TMP).
+os.environ["JARVIS_RAPPORT_FILE"] = str(TMP / "rapport.json")
+os.environ["JARVIS_LIFE_FILE"] = str(TMP / "life.json")
+os.environ["JARVIS_WILL_FILE"] = str(TMP / "will.json")
+os.environ["JARVIS_COMMITMENTS_FILE"] = str(TMP / "commitments.json")
+
+
+def _yalitim():
+    from core.mind import commitments, life, rapport, will
+    from soul import mood
+
+    with mood._WRITE_LOCK:
+        mood._PENDING = None
+    mood.MOOD_PATH = TMP / "mood.json"
+    commitments.reset_for_tests(str(TMP / "commitments.json"))
+    from core.mind import advertisers
+
+    advertisers._ozetler = lambda: []   # the hatirla verb never reads the real session-summary DB here
+    for ad, yol in (("life", life.STORE), ("will", will.STORE), ("rapport", rapport.STORE),
+                    ("mood", mood.MOOD_PATH), ("commitments", commitments.STORE)):
+        if TMP.resolve() not in Path(yol).resolve().parents:
+            raise SystemExit(f"ABORT: {ad} store not under temp dir: {yol}")
+
+
+_yalitim()
 
 PASS = 0
 
@@ -410,6 +437,9 @@ class _Pet:
         from body.locomotion import LocomotionMixin
 
         self._roam_destination = types.MethodType(LocomotionMixin._roam_destination, self)   # gerçek yer çözümü
+        for ad in ("_report_walk", "_roam_no_place", "_report_roam_end"):   # Y1: istekli yürüyüşün gerçek sonucu
+            setattr(self, ad, types.MethodType(getattr(LocomotionMixin, ad), self))
+        self._roam_req = None
 
     def enqueue(self, cmd):
         self.cmds.append(cmd)
@@ -493,6 +523,77 @@ def kabuk_hedefe_yurur():
     posture.reset_machine()
 
 
+def ekran_yonu():
+    """Y1 §2.16 direct ask: 'sol' = a monitor left of Lucy's, 'sag' = right, 'diger' = any other; none → None (honest
+    failure, never a random spot)."""
+    from body import destinations as D
+
+    MON_UST = {"ad": "monitör 3", "geom": (1920, -1080, 1920, 1080), "bos": True}   # right-hand, above
+    for i in range(60):
+        p = D.resolve("kesif", PET, [MON_SAG, MON_SOL], [], random.Random(i), ekran="sol")
+        check(p is not None and p["monitor"] == "diğer monitör", f"sol → the left monitor: {p}")
+        p = D.resolve("kesif", PET, [MON_SAG, MON_SOL], [], random.Random(i), ekran="diger")
+        check(p is not None and p["monitor"] == "diğer monitör", f"diger → any other monitor: {p}")
+    check(D.resolve("kesif", PET, [MON_SAG, MON_SOL], [], random.Random(1), ekran="sag") is None,
+          "no monitor on the right → None (no fake target)")
+    check(D.resolve("kesif", PET, [MON_SAG], [], random.Random(1), ekran="diger") is None, "single monitor: diger → None")
+    check(D.resolve("kesif", PET, [MON_SAG, MON_SOL], [], random.Random(1), ekran="yukari") is None, "unknown side → None")
+    sag = {D.resolve("kesif", PET, [MON_SAG, MON_SOL, MON_UST], [], random.Random(i), ekran="sag")["monitor"]
+           for i in range(30)}
+    check(sag == {"monitör 3"}, f"sag → only the monitor to the right: {sag}")
+    sol_pet = {"x": -1000, "w": 300}   # Lucy on the left monitor
+    check([m["ad"] for m in D.yandaki([MON_SAG, MON_SOL], sol_pet, "sag")] == ["ana monitör"], "side is relative to Lucy")
+    check(D.yandaki([MON_SAG, MON_SOL], sol_pet, "sol") == [], "nothing further left")
+    tam = {"left": -1920, "top": 0, "right": 0, "bottom": 1040, "active": True}   # left monitor fully covered
+    check(D.resolve("kesif", PET, [MON_SAG, MON_SOL], [tam], random.Random(1), ekran="sol") is None,
+          "left monitor has no free place → None")
+
+
+def kabuk_istek_sonucu():
+    """Shell side of a requested walk: the side reaches `_roam_to`; the real outcome goes back to the backend
+    (`initiative.note_walk`): yola_cikti, then vardi only when the body is really at the target (geometry), yarida
+    when it stopped early; yer_yok with the geometric reason. No report without a request id."""
+    from body.locomotion import LocomotionMixin
+    from core import posture
+    from core.mind import initiative
+
+    posture.reset_machine()
+    seen = []
+    with patch.object(initiative, "note_walk", lambda istek, durum, neden="": seen.append((istek, durum, neden))):
+        pet = _Pet(windows=[])
+        roam = types.MethodType(LocomotionMixin._initiative_roam, pet)
+        check(roam({"niyet": "kesif", "ekran": "sol", "istek": "r1"})
+              and pet.cmds[-1] == {"op": "roam", "niyet": "kesif", "source": "auto", "ekran": "sol", "istek": "r1"},
+              f"side and request id forwarded: {pet.cmds[-1]}")
+        random.seed(11)
+        check(LocomotionMixin._roam_to(pet, pet.cmds[-1]) and pet.handled[-1]["op"] == "walk_to", "walk set up")
+        x = pet.handled[-1]["x"]
+        check(-1920 <= x < 0, f"target is on the left monitor: {x}")
+        check(seen[-1][:2] == ("r1", "yola_cikti"), f"shell reports the walk started: {seen}")
+        check(pet._roam_req and pet._roam_req["istek"] == "r1", "arrival is tracked")
+        pet.pos = (x - pet.pos[1] // 2, pet.pos[1])   # body centre at the target
+        pet._report_roam_end()
+        check(seen[-1][:2] == ("r1", "vardi") and pet._roam_req is None, f"verified arrival: {seen[-1]}")
+        # stopped half-way (e.g. grabbed): not an arrival
+        pet.pos = (1500, 300)
+        LocomotionMixin._roam_to(pet, {"op": "roam", "niyet": "kesif", "ekran": "sol", "istek": "r2"})
+        pet.pos = (200, 300)
+        pet._report_roam_end()
+        check(seen[-1][:2] == ("r2", "yarida"), f"stopped early → yarida: {seen[-1]}")
+        pet.pos = (1500, 300)
+        check(not LocomotionMixin._roam_to(pet, {"op": "roam", "niyet": "kesif", "ekran": "sag", "istek": "r3"}),
+              "no monitor on the right → no walk")
+        check(seen[-1][:2] == ("r3", "yer_yok") and "sağında" in seen[-1][2], f"honest geometric reason: {seen[-1]}")
+        pet._dragging = True
+        LocomotionMixin._roam_to(pet, {"op": "roam", "niyet": "kesif", "istek": "r4"})
+        check(seen[-1][:2] == ("r4", "engellendi"), f"held → engellendi: {seen[-1]}")
+        pet._dragging = False
+        n = len(seen)
+        LocomotionMixin._roam_to(pet, {"op": "roam", "niyet": "kesif"})
+        check(len(seen) == n and pet._roam_req is None, "arbiter roam (no request id): no report, no tracking")
+    posture.reset_machine()
+
+
 def dpi_olcek():
     """%150 ölçek: Win32 fiziksel pencere (0..900 px) mantıksal 0..600'dür; Qt ekranı 1280 mantıksal px. Dönüşümsüz
     karışık uzayda etkin pencere 0..900 sanılır ve uygun yer kalmaz; doğru uzayda yer [700, 900] aralığıdır."""
@@ -526,6 +627,8 @@ def main():
     ekran_durumu_bos_monitor()
     isaretle_bosluk()
     kabuk_hedefe_yurur()
+    ekran_yonu()
+    kabuk_istek_sonucu()
     dpi_olcek()
     print(f"CT1 HAREKET TESTI GECTI ({PASS} kontrol)")
 

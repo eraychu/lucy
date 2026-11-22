@@ -53,6 +53,8 @@ _DEFAULTS = {
     "planner": [_OPUS, ("deepseek", None), ("openrouter", None), ("gemini", None)],
     "summarize": [_SONNET, ("deepseek", None), ("openrouter", None)],
     "learn": [_OPUS, ("deepseek", None), ("openrouter", None)],
+    # Yansıma (Y1, ADR-058 §8): learn zincirinin kopyası; ayrı amaç = kendi kaçak döngü sigortası.
+    "yasam_yansima": [_OPUS, ("deepseek", None), ("openrouter", None)],
     # Canlı kısa tepkiler: en hızlı model (OpenRouter son yedek, gecikme eklemesin).
     "live": [_SONNET, ("deepseek", "deepseek-chat"), ("groq", None), ("openrouter", OPENROUTER_REVIEW_MODEL)],
     # Anlama (ADR-043): Eray'ın sözü + bağlam → yapısal anlam. Onayın kanıtı buradan çıktığı için zayıf/küçük modele
@@ -72,7 +74,8 @@ _DEEP = {"model": CLAUDE_OPUS, "thinking": {"type": "adaptive"}, "effort": "high
 _ANTHROPIC_PROFILES: dict[str, dict] = {
     **{p: _LOW_LATENCY for p in ("understand", "live", "router", "observer")},
     **{p: _CONVERSE for p in ("chat", "summarize", "vision")},
-    **{p: _DEEP for p in ("planner", "mission_planner", "mission_worker", "critic", "learn", "recovery")},
+    **{p: _DEEP for p in ("planner", "mission_planner", "mission_worker", "critic", "learn", "yasam_yansima",
+                              "recovery")},
 }
 
 _cache = {"path": None, "data": None}
@@ -82,14 +85,14 @@ def _load_config() -> dict:
     try:
         st = CONFIG_PATH.stat()
         sig = (st.st_mtime, st.st_size)
-    except Exception:
+    except OSError:
         return {}
     if _cache["path"] == str(CONFIG_PATH) and _cache["data"] is not None:
         if _cache.get("sig") == sig:
             return _cache["data"]
     try:
         data = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
-    except Exception:
+    except (OSError, ValueError):
         return {}
     if not isinstance(data, dict):
         return {}

@@ -1,6 +1,8 @@
 # Y2 — Kendi alanı: Lucy'nin klasörü, günlüğü, arşivi ve bitmemiş eserleri (kısa taslak)
 
-> Tarih: 2026-11-21. **Durum: taslak** — 5. adımdan sonra uygulanır; uygulamadan önce tam spec + plan yazılır.
+> Tarih: 2026-11-21. **Status: draft** — runs after Step 5 (runnable code projects in `uret` also require Step 6
+> STAGING); before implementation, write the full spec + plan in **concise English** per ADR-060 (keep Eray's Turkish
+> quotes with English glosses; runtime Turkish strings stay Turkish).
 > Çatı: vizyon §8C madde 8 ("Lucy'nin kendi alanı"), §17 (güvenlik), §3 (sahte meşguliyet yok); `ERAY_VIZYON_VE_KARARLAR`
 > §2.14; ADR-058 (Y1 Yaşam motoru: fiil kaydı, katalog), 4. adım (`red_line`, yol sahipliği `lucy`, `Yetki(lucy_hedefi)`),
 > 5. adım (evrensel eller, görev motoru), C6 (hatıralar), G-SEC (ADR-046).
@@ -24,7 +26,10 @@
 - **Karşı hedef (güvenlik sınırı, kesin):** **mahremiyet içerik içindir, eylem için değildir.** Araç çağrıları, denetim
   kayıtları, iş defteri (`commitments`), hakem karar halkası ve yokluk günlüğü her zaman Eray'a açıktır; "kendi alanı"
   hiçbir eylemi gizlemez, hiçbir kaydı silmez. Eray isterse her şeye bakabilir; yalnız Lucy bunu hisseder.
-  Lucy'nin alanına yazdığı kod çalıştırılmaz (çalıştırılacak kod 6. adımın STAGING/EXTENSIONS yolundadır).
+  Code written inside `data/lucy_alan/` is NEVER executed directly (L27 no-exec rule): non-code creative works
+  (diary, notes, poetry, drawings, archives) run right after Step 5, while any runnable small program/script built by
+  `uret` that requires execution or §10A self-critique testing MUST run in Step 6's STAGING/AppContainer sandbox
+  (explicit Step 5 / Step 6 boundary).
 
 ## Yaklaşım (taslak)
 
@@ -44,12 +49,19 @@
   model çağrısı, persona üslubu; hazır şablon cümle yok. Kanıt: dosya yazıldı (yol + boyut + özet).
 - `duzenle` (arşiv): sevdiklerine (Y1 sevgi) göre bağlantı/not listelerini düzenler, yeni keşifleri ekler; indirme 5. adım
   ellerinin kuralıyla, **telif/korsan içerik yok**, önce bağlantı + not.
-- `uret` (eser): görev motoruyla çok adımlı üretim (şiir, çizim, küçük program, video kurgusu…); yarım kalan eser
-  `bitmedi` durumunda kalır; bitince öz-eleştiriden geçer (§10A).
-- **G-SEC:** üç fiil de Lucy'nin kendi etkinliğidir → `ozerklik.enabled` açık olmadan seçenek doğmaz. **Claude kararı
-  (E3):** Eray varken de kendi alanına yazmak "ortak alanda kalıcı iz" sayılmaz (kendi odası); 4. adımın `present` öneri
-  kuralı yalnız alan dışı işlere uygulanır. Maliyet yanlışsa: Eray varken Lucy alanına sessizce yazar; istenirse öneri
-  kuralı alana da genişletilir.
+- `uret` (works): multi-step creation via Step 5's Task Engine at §2.15 priority tier **P3** (`oncelik="kendi"` —
+  poems, drawings, media edits, or small programs); unfinished works stay `bitmedi`; finished works pass §10A
+  self-critique. **Code-execution boundary (L27):** code inside `data/lucy_alan/` is never executed directly; runnable
+  code projects in `uret` execute/test only inside Step 6's STAGING sandbox (so runnable code `uret` depends on Step 6).
+- **G-SEC & shared-space courtesy (E3 constrained per `LUCY_VISION.md:§17`, ADR-046, ADR-054 K17):** all three verbs
+  are Lucy's own activities → zero options while `ozerklik.enabled` is OFF. While Eray is `present`, silent writing is
+  constrained strictly to lightweight personal `yaz` (diary/notes inside `data/lucy_alan/`). Multi-step `uret` missions
+  and `duzenle` downloads MUST ask Eray first while `present` (shared-space courtesy / `ertele` → offer) and run freely
+  only while `away`.
+- **Y1 `tur="el"` routing note:** Y1 (`advertisers.py`) currently converts all `tur="el"` catalog verbs into
+  `will.desire` and restricts `el:kendi_isi` to `varlik == "away"`. The full Y2 spec/plan must explicitly separate
+  lightweight own-room `yaz` (allowed while `present` under `ozerklik.enabled`) from Task-Engine `uret`/`duzenle`
+  (`away` or offered while `present`).
 
 ### 3. Mahremiyet (içerik) ve şeffaflık (eylem)
 - Lucy bitmemiş bir eseri ya da günlüğünü **göstermek istemeyebilir** (`goster: false`): Eray sorarsa model bunu kendi
@@ -61,14 +73,20 @@
   paylaşmak istemeyebilir — ama Eray dosyayı açabilir ve açtığında hiçbir şey engellenmez.
 
 ### 4. Kurcalanma algısı → gerçek tepki (0 token algı, duygu olayı)
-- **Kaynaklar:** (a) Ekran Durumu: ön plandaki pencerenin süreci/başlığı Lucy'nin alanındaki bir dosyayı ya da klasörü
-  gösteriyor (Gezgin, Not Defteri, görüntüleyici — süreç yolu + başlık, 0 token); (b) dosya sistemi değişim izleyicisi
-  (`ReadDirectoryChangesW`): Lucy dışında bir sürecin alanda değişiklik yapması; (c) Eray'ın sözü (Anlama: "günlüğünü
-  okudum").
-- Olay `AffectEvent("kurcalama", sub=icerik_turu, intensity=yakinlik)` — `sub ∈ {gunluk, eser_bitmedi, arsiv, diger}`;
-  şiddet içeriğin yakınlığından (günlük > bitmemiş eser > arşiv) ve Lucy'nin bağından. `soul/mood` yeni değerlendirme
-  dalı: utanma (`flustered`), hafif öfke ya da sitem; bitmemiş eserde "sürpriz bozuldu" nedeni; kırgınlık defterine
-  yalnız tekrar ve yakın içerikte. Söz modelden, dürtü (`seslenme`) yolundan; hazır replik yok.
+- **Sources:**
+  - (a) Screen State: foreground window process/title shows a file or folder inside `data/lucy_alan/` (Explorer,
+    Notepad, viewer — process path + title, 0 tokens). **Privacy gate (E4):** check `omni_watch` privacy pause /
+    meeting state FIRST; never inspect open-window paths while paused or in a meeting; unmatched paths are never stored.
+  - (b) File-system watcher (`ReadDirectoryChangesW`): external process modifying files in `data/lucy_alan/`. **Honest
+    limit:** `ReadDirectoryChangesW` detects writes/modifications only, NOT *reads* of her diary (reads are noticed only
+    via open-window check `(a)` or Eray's own words `(c)`).
+  - (c) Eray's words: Understanding schema entry for poking-around admission (e.g., `"günlüğünü okudum"` [I read your
+    diary] → `kurcalama` signal), batched into the unified Understanding schema **v12** (Step 5, P9).
+- Event `AffectEvent("kurcalama", sub=icerik_turu, intensity=yakinlik)` — `sub ∈ {gunluk, eser_bitmedi, arsiv, diger}`;
+  intensity from intimacy (`gunluk` > `eser_bitmedi` > `arsiv`) and bond. `soul/mood` new branch: `flustered`, mild
+  anger or reproach; unfinished work records `"sürpriz bozuldu"` (the surprise is ruined); grievance only on repeated
+  or intimate intrusion; also feeds C6 emotional memory (`hatiralar`) as a high-weight emotional moment. Speech comes
+  from the model via `seslenme` urge; no canned lines.
 - Lucy'nin kendi açtığı pencere ve kendi yazımı kurcalama sayılmaz (Lucy'nin kendi pencere kuralı `tools/window_state`).
 - **Maliyet yanlışsa:** başlık okuma yanlış pozitif verebilir (aynı adlı başka dosya) → yol eşleşmesi süreç yolu + tam
   yolla yapılır; emin değilse olay yok.
@@ -89,7 +107,18 @@
   görünür bir yer (ör. kullanıcı klasöründe "Lucy").
 - **E2:** "Lucy bitmemiş eserini ya da günlüğünü sana göstermek istemeyebilsin mi?" — **Varsayılan: evet** (sosyal; dosya
   yine açıktır, eylem kayıtları her zaman açıktır).
-- **E3:** "Sen bilgisayardayken de Lucy kendi alanına sormadan yazabilsin mi (G-SEC açıldıktan sonra)?" —
-  **Varsayılan: evet** (kendi odası); alan dışındaki işler önce önerilir.
-- **E4:** "Kurcalamayı fark etmesi için Lucy açık pencerelerin dosya yolunu (yalnız kendi alanıyla eşleşme) okuyabilsin
-  mi?" — **Varsayılan: evet**, yerel, 0 token; eşleşmeyen yollar kaydedilmez.
+- **E3:** "May Lucy write to her own space without asking while you are at the computer (after G-SEC opens)?" —
+  **Default: small personal `yaz` (diary/notes) only.** Multi-step `uret` missions and `duzenle` downloads ask Eray
+  first while `present` (`LUCY_VISION.md:§17`, ADR-046, ADR-054 K17 shared-space courtesy) and run freely while `away`.
+- **E4:** "May Lucy inspect open-window file paths (matched only against her own space) to notice poking around?" —
+  **Default: yes**, local, 0 tokens, strictly skipped while `omni_watch` privacy pause or a meeting is active; unmatched
+  paths are never recorded.
+
+## Changelog 2026-11-22 (vision audit)
+- **P9:** Constrained E3 silent `present` writes to lightweight `yaz` (diary/notes) only; big `uret` missions (priority
+  P3) and `duzenle` downloads ask Eray while `present` per §17 / ADR-046 / K17; batched `(c)` poking-around admission
+  (`"günlüğünü okudum"` [I read your diary]) into Understanding schema v12.
+- **P5 & §1.5 alignment:** Enforced ADR-060 concise English for the full Y2 spec/plan; clarified Y1 `tur="el"` routing
+  boundary and L27 no-exec boundary (runnable `uret` code projects depend on Step 6 STAGING); added `omni_watch`
+  privacy-pause gate before E4 path inspection, documented `ReadDirectoryChangesW` read-blindness, and linked
+  `kurcalama` events to C6 emotional memory (`hatiralar`).

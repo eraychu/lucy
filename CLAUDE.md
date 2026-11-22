@@ -16,6 +16,14 @@ identity, personality, a 3D VRM body, memory, her own activities and access to t
 desktop pet or a browser automation tool. There is no claim of consciousness; autonomy, continuity, behavior and
 personality are built through engineering. Main vision: **`docs/LUCY_VISION.md`** (authoritative source).
 
+## How to read these rules (Eray 2026-11-22)
+The principles and ADRs record **the goal**, so we can interpret it well; they are guidance, not rigid rules to obey
+literally. Read each one for its purpose and apply it with judgement (e.g. "infrastructure is not success" does not
+forbid infrastructure that clearly serves the goal). Eray: "amacımız kurallara dikkat etmek değil, onları biz
+yazıyoruz; hedefimizi kayıt altında tutup daha iyi yorumlamak için" (our aim is not to watch the rules — we write them
+to record our goal and interpret it better). Hard limits Eray set stay firm: the three red lines, secrets never in git,
+G-SEC, no money/payments.
+
 ## Whole-system rule (permanent)
 Every task is handled at two levels:
 - **Local:** what exactly needs to be done?
@@ -111,10 +119,43 @@ does it reduce and what does it cost Lucy's freedom.
   (red-line/approval/quarantine) code, locked core and root cause; Sonnet (low/medium) for clear plan tasks, doc
   edits, E2E; Haiku (low) for running tests and mechanical checks.
 - Independent plan tasks that edit disjoint files run in parallel, at most 3–4 subagents at once.
+- **Speed (Eray 2026-11-21, one notch toward "make it, then perfect it", not a full switch):** implementers run at most
+  the one cheap test of the module they touched, never the full suite mid-slice; one watcher per slice (Sonnet low, in the
+  FOREGROUND with `run_all.py -j 6`; Haiku backgrounded the suite and reported "incomplete" 4 times, each triggering a
+  wasted Opus fixer) runs full suite + lint after each parallel wave and reports only regressions; one comprehensive slice-end
+  review (Opus, optional Gemini second review) instead of per-task reviews — per-task review and a second fix round
+  only for security/red-line/data-loss code and locked core; full suite + lint before every commit; E2E only at the
+  end of big slices. Multi-agent scouting/judge panels only for new core design, not for routine slices.
+- **Pipeline (Eray 2026-11-21):** a slice's pre-flight runs on Antigravity (Gemini Neon) in the background while the
+  previous slice is implemented; Opus only checks the synthesis. Long multi-step work runs as a Workflow (resumable
+  after an app restart). Per slice, docs = ADR + AI_HANDOFF only; other docs (ARCHITECTURE, MODULE_MAP,
+  STATE_CONTRACT, ROADMAP) collect notes in the slice ledger and are applied in a batch every few slices (Gemini +
+  verification). Parallel test runs: `python tests/run_all.py -j 6` (SERIAL_TESTS run alone at the end).
+- **Adversarial critic gate (Eray 2026-11-22):** only for the orchestrator's batch plans (a slice/workflow plan, a
+  major re-plan) — not per task or per step: send the plan to the `adversarial-critic` agent
+  (`.claude/agents/adversarial-critic.md`; Opus for locked core/security/new core design, otherwise the same profile on
+  Gemini Neon High via agy), fold its sensible "Zorunlu Optimizasyon" items into the plan, then dispatch implementers.
+  The orchestrator does not accept the critic blindly: it hunts the critic's own gaps, sends its disagreements back
+  (SendMessage to the same critic) and converges on the most sensible path — usually one rebuttal round, at most two
+  unless something critical is still open; no long back-and-forth. When the review is large, keep the orchestrator's
+  context lean: the critic writes its findings to a file in the slice ledger and returns a short summary; a mediator
+  subagent (Opus medium; reads the plan, the findings, CLAUDE.md and ERAY_VIZYON) weighs them, debates the critic and
+  returns only the converged decision list. Small reviews: the orchestrator answers the critic itself.
+- The orchestrator checks efficiency unasked, pushes back on inefficient requests and weighs its own proposals. It
+  PROPOSES optimizations without being asked (with pros/cons) and applies those without a downside directly.
+- **Token hygiene:** give each implementer only its own task section + the global rules (not the whole plan or
+  pre-flight); Opus only for locked core, security code and tasks that need a new design decision — "the plan gives
+  the code, implement it" goes to Sonnet even if the task is big; when a slice ends, replace its ledger with a 20–30
+  line English `SUMMARY.md` (details stay in the folder) so later controllers read only the summary. In files over
+  ~600 lines, agents locate the functions they need (grep -n / symbol search) and read only those ranges
+  (Read offset/limit), never the whole file.
 - **Antigravity (agy/Gemini) is free for Eray:** delegate bulk, verifiable work (translation, test generation, long
   digests, second-model review) to cut Claude tokens without lowering quality; never security code, locked core or
   secrets; always verify its output. Jobs: `agy-job start --tier <flash|pro> --timeout 0 [--mode accept-edits |
   --read-only --digest] --dir . "<task>"` (default timeout is 5 min; `--read-only` forbids shell, so ask for file tools).
+  Routing: the Gemini shared pool is the workhorse (Neon High/XHigh for analysis and pre-flights, Hydrogen High =
+  `--tier flash` for translation/tests/digests); Argon (`--tier pro`) has a small weekly quota — only slice-end second
+  reviews; the Claude pool inside agy is tiny (one Opus High job exhausted it) — do not use it for long jobs.
 
 ## Memory logbook
 Eray and Claude develop Lucy together. `AI_HANDOFF.md` is the only memory between sessions: every session reads it

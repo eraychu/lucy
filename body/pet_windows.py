@@ -12,6 +12,7 @@ from __future__ import annotations
 from core.jarvis_log import swallowed as _swallowed
 
 import math
+import os
 import sys
 import threading
 from dataclasses import dataclass
@@ -65,6 +66,10 @@ def exclude_from_capture(hwnd: int) -> bool:
     """Pencere ekran görüntülerinde hiç görünmesin (Lucy kendini 'görmesin'). Başarılıysa True.
     Desteklenmeyen sistemde False döner; o zaman eski siyah maske (tools/video) devrede kalır."""
     if not _IS_WIN or not hwnd:
+        return False
+    # Yalnız geliştirme/uçtan uca test: Claude'un video kaydı Lucy'nin bedenini görebilsin. Lucy'nin kendi görüşü bu
+    # durumda eski siyah maskeyle (tools/video) korunur; normal kullanımda değişken yoktur.
+    if os.getenv("JARVIS_ALLOW_SELF_CAPTURE") == "1":
         return False
     try:
         ok = bool(ctypes.windll.user32.SetWindowDisplayAffinity(int(hwnd), WDA_EXCLUDEFROMCAPTURE))

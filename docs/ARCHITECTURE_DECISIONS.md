@@ -532,6 +532,8 @@
   Claude decision).
 
 ### ADR-037 — Life Cycle v1: first autonomous activity, own interests and lightweight Agenda (Accepted — not implemented)
+
+> Note (2026-11-22): the Agenda choice (L6) and interest model (L1) are realized by ADR-058 (Y1 life engine); in code, unit-tested, not tried live.
 - **Context:** Self-initiated activities (§6), the heart of the vision, are at zero. Most pieces of the video life cycle
   exist in code (see roadmap "Recommended order"); what is missing is the selection + interest + experience layer. Lucy
   has no interests of her own (persona only says "bazı şeyleri seversin" (you like certain things)). Target scene:
@@ -995,6 +997,8 @@
   deleted.
 
 ### ADR-044 — Liveliness principle: behavior is not governed by clocks, quotas, or counters; Eray's request is a promise Lucy accepts (Accepted — Eray, 2026-11-20)
+
+> Note (2026-11-22): ADR-058 keeps this principle: the arbiter has no clocks/quotas; time of day is only learned context (habit), never a trigger.
 - **Context:**
   - Eray: "lucynin özelliklerini sabit bir değere sayıya veya süreye bağlamayacağız kendisi konuşmak istediğinde
     kendisi istediği zaman gerçekleşsin … ben lucyden isteyince kendisi yapabilmeli" (we won't tie Lucy's traits to a
@@ -1276,6 +1280,8 @@
 - **Status:** Accepted; ready in code, off via `llm.brain = "deepseek"`. Not live-tested. No commit.
 
 ### ADR-048 — İrade (Will) + urge engine + conversational floor: Lucy speaks because she wants to, her desires are not erased when refused (Accepted — implemented in code, `canlilik.v1` on by default; unit-tested, not live-tested, 2026-11-20)
+
+> Note (2026-11-22): urge ripening is now "it comes to mind" only; `allows_speech` and the tick go through the ADR-058 arbiter, which chooses among ripe channels (the fixed-order legacy path is deleted).
 - **Context:**
   - Step 3 of the ADR-046 transformation. Combined with ADR-044 C2 (urge engine + conversational floor) and the core of
     Understanding Lucy A5. Vision §8A, §8B, Appendix C, Appendix D §2.
@@ -1755,6 +1761,8 @@
   commit.
 
 ### ADR-054 — Step 4: provenance, three red lines, quarantine, presence-based autonomy, return report (Accepted — in code, unit-tested; not tried live, 2026-11-21)
+
+> Note (2026-11-22, ADR-058 K15 revision): `autonomy.tick` no longer starts own work with its die; while Eray is away the die only marks a candidate ripe and the Y1 arbiter chooses `el:kendi_isi`. `kabul` (Eray-accepted) work still starts immediately. Hand gate and red lines unchanged.
 > Number note: ADR-054 was reserved for step 4 (ADR-055 = step 5, ADR-056 = step 6, planned). Written in English; the
 > file is otherwise Turkish and will be translated later. Spec `docs/superpowers/specs/2026-11-20-adim4-onaylar-ozerklik-design.md`,
 > plan `docs/superpowers/plans/2026-11-20-adim4-onaylar-ozerklik.md`, ledger `.superpowers/sdd/2026-11-20-adim4-onaylar-ozerklik/`.
@@ -2227,7 +2235,7 @@
   called "düzeldi" (fixed)). `kirmizi_cizgi.v1` and `ozerklik.enabled` remained off. No commit (done by lead
   supervisor).
 
-### ADR-058 — Life engine (Y1): utility-based choice, her own life, habit rhythm, small goals (Accepted — design; no code, 2026-11-21)
+### ADR-058 — Life engine (Y1): utility-based choice, her own life, habit rhythm, small goals (Accepted; implemented in code, unit-tested; not tried live, 2026-11-22)
 - **Context:**
   - Eray (2026-11-21): "olasılıklar rastgele gerçekleşirse doğal olmaz; oyunlardaki Utility AI gibi bir şey şart, daha
     iyisi varsa onu kullan." (if the possibilities happen at random, it won't be natural; something like the Utility AI
@@ -2258,7 +2266,7 @@
   6. **Enjoyment** is 0 tokens and from evidence; a **goal** is a type inside `will`; **reflection**
      (`core/mind/life_review.py`) is a single `learn` call at a meaningful boundary, with structural validation.
   7. **An `el` activity** creates a wish; tool work goes through the `will`/`autonomy`/`red_line` path; `autonomy`'s
-     die becomes an arbiter option (K15).
+     die no longer starts work; it only ripens a candidate, and the arbiter chooses (K15 revised, see below).
   8. **Flag `yasam.v1`** is a default-on fuse; there is no old independent dice path.
 - **Alternatives:** pure urge (remained as input), behavior tree (hand-ordered rules, §5A), GOAP and HTN (a second
   planner clashing with the task engine), LLM at every moment (waste, latency), pure Utility AI (cannot invent new
@@ -2269,10 +2277,25 @@
   - C4 (the `izle` verb, `merak.ilgi` ← liking, emotion while watching), C5 (body intents as arbiter options,
     `bakisla`, corner/middle, reflex layer), C6 (recognition + reflection in a single call, tone component, memories),
     Y2 (`yaz`/`duzenle`/`uret`) plug into this core.
-  - Step 4's `autonomy.tick` die is removed (K15).
+  - K15 revised (D1, pre-flight 2026-11-21): the step-4 die in `autonomy.tick` is kept but no longer starts anything.
+    `tick` = `sweep` + start `kabul` candidates immediately (Eray's request, outside the arbiter) + while Eray is away
+    mark a candidate **ripe** ("it comes to mind"). The arbiter chooses it as `el:kendi_isi:<id>`; the only path to
+    tool work stays `autonomy.start(aday)` (hand gate = `autonomy.enabled()`). `autonomy.durdur(mid, neden)` is a
+    non-refusal stop for arbiter use. The plan's "away-only oneri-ripe trigger" was dropped (it could never fire).
+  - Speech spending/evidence (D4): for speech options VoiceGate's `release_floor`/`note_spoken` spends the channel; the
+    arbiter only passes over the other ripe channels, and an experience opens only on outcome `spoke`
+    (`arbiter.note_speech_outcome`). Enjoyment source (D13): Eray's reaction comes only from the Understanding path
+    (`tutum`), never from bus AFFECT_CHANGED. `allows_speech` goes through the arbiter (D5; never raises; deleted
+    `SPEECH_NEED`, `INTERRUPTIBILITY`, `_speech_desire`, `_motion_step`).
+  - Implementation record (2026-11-22): sim criteria in `tests/life_sim_test.py` (video comment 0.99x baseline, narration
+    0.98x, wandering not thinned, hand off = 0 starts); no tuning was needed. Slice-end review found and fixed: window
+    titles must not reach `data/life.json` or the reflection call (D15: media title only), one thought per moment, test
+    data isolation (mood/character-state/usage env overrides). Deferred minors: reason-phrase grammar, `yasam.v1` off
+    still records rhythm, ledger stop counts as a natural end, roam + narration may share a tick.
 - **Remaining numbers:** only `ic_dunya.yasam` (the flow of the inner world, with daily drift), `yasam.etkinlikler`
   (character data), engineering ring/fuse values. No clock, quota, counter or waiting time.
-- **Status:** Accepted — design; no code. Implementation after the cleanup of the old `canlilik.v1` path (cleanup done 2026-11-21).
+- **Status:** Accepted; implemented in code (Tasks 0–11), unit-tested (full suite + lint green at Task 11). **Not tried
+  live** — B-group live checks pending (`AI_HANDOFF.md` §3B). `ozerklik.enabled` stays OFF (G-SEC).
 
 ### ADR-060 — Language of records: English documents, Turkish runtime (Accepted, 2026-11-21)
 - **Context:** ADR-012 kept permanent documents in Turkish. Eray (2026-11-21) set a new protocol: chat with Eray in

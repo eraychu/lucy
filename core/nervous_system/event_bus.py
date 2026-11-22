@@ -55,13 +55,16 @@ DONUS_RAPORU = "donus.raporu"
 # Lucy'nin kendi işi (core/mind/autonomy; Adım 4 S4.3; sözleşme v1):
 # {v, durum: basladi|bitti|beklemede|suruyor, gorev, is_id, will_id, hedef, sonuc, varlik}
 OZERK_IS = "ozerk.is"
+# Yaşam motoru bir kendiliğinden kararı yürüttü (core/mind/arbiter; Y1 ADR-058; sözleşme v1; kilit dışında):
+# {v, secenek, tur, etkinlik, neden, kaynak, sonuc}
+YASAM_KARAR = "yasam.karar"
 
 TOPICS = frozenset({USER_ACTIVITY, LUCY_SPOKE, SCREEN_CHANGED,
                     SCENE_OBSERVED, HEARTBEAT_TICK, AUTONOMOUS_IMPULSE, USER_GAZE,
                     AUDIO_SPIKE, BOND_CHANGED, RECONCILIATION, AFFECTION_PULSE,
                     POSTURE_CHANGED, PHYSICAL_CONTACT, ACTIVITY_CHANGED,
                     PRESENCE_CHANGED, AFFECT_CHANGED, SCREEN_STATE, SCREEN_RIVAL_AI, WILL_STANCE,
-                    DONUS_RAPORU, OZERK_IS})
+                    DONUS_RAPORU, OZERK_IS, YASAM_KARAR})
 
 
 @dataclass
