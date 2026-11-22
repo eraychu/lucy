@@ -13,6 +13,9 @@ Durumlar: `present` (etkin) · `idle` (≥3 dk girdi yok) · `away` (≥8 dk gir
 Dönüş: `away` → `present` geçişi `last_return = {at, away_minutes}` yazar; snapshot dönüşten sonra
 `RETURN_WINDOW_SEC` boyunca "yeni döndü" der. Lucy bunu kendi cümlesiyle (isterse) fark eder; kod cümle
 yazmaz (ADR-010).
+Paylaşıldı (L3, live-1: 311 dk yokluk 8 cevabın 3'ünde yeniden duyuruldu): dönüşten sonra Lucy'nin ilk teslim edilen sözü
+(`LUCY_SPOKE`) dönüşü `shared` yapar; satır bilgiyi korur (Eray sorarsa) ama artık haber olarak sunmaz. Bu bir durumdur
+(sayaç/saat değil, ADR-044); yeni bir yokluk-dönüş yeniden haberdir.
 
 Saf makine (`PresenceMachine`) + modül tekili. `PRESENCE_CHANGED` sürümlü olay (v1) yayınlar.
 Bayrak: `presence.enabled` (kapalıyken kendiliğinden konuşma kısıtı uygulanmaz; eski davranış).
@@ -65,10 +68,18 @@ class PresenceMachine:
             self.away_started = now - idle
         if old == "away" and new == "present":
             mins = max(0.0, (now - self.away_started) / 60.0) if self.away_started else 0.0
-            self.last_return = {"at": now, "away_minutes": round(mins, 1)}
+            self.last_return = {"at": now, "away_minutes": round(mins, 1), "shared": False}
             self.away_started = 0.0
         self.state, self.since = new, now
         return new
+
+    def note_spoken(self, now: float) -> bool:
+        """Lucy'nin sözü Eray'a teslim edildi: dönüşten sonraki ilk söz dönüşü paylaşılmış bilgi yapar. Değiştiyse True."""
+        ret = self.last_return
+        if not ret or ret.get("shared") or self.state != "present" or now < float(ret.get("at") or 0.0):
+            return False
+        ret["shared"] = True
+        return True
 
     def view(self, now: float) -> dict:
         ret = dict(self.last_return)
@@ -81,6 +92,7 @@ class PresenceMachine:
             "returned": fresh_return,
             "return_ago_sec": round(now - float(ret.get("at") or now)) if fresh_return else None,
             "last_away_minutes": ret.get("away_minutes") if fresh_return else None,
+            "return_shared": bool(fresh_return and ret.get("shared")),   # ek alan (v1 geriye uyumlu)
         }
 
 
@@ -142,6 +154,13 @@ def note_voice(now: float | None = None) -> None:
         _publish(old, new, view, now)
 
 
+def note_spoken(now: float | None = None) -> bool:
+    """`LUCY_SPOKE` (teslim edilmiş söz): dönüş artık haber değil, bilinen bağlam (L3)."""
+    now = time.time() if now is None else now
+    with _LOCK:
+        return _M.note_spoken(now)
+
+
 def _publish(old: str, new: str, view: dict, at: float | None = None) -> None:
     """`at`: geçişin anı (dönüş raporu yokluğun penceresini buradan kurar; ek alan, v1 sözleşmesi geriye uyumlu)."""
     try:
@@ -195,6 +214,9 @@ def prompt_line(now: float | None = None) -> str:
     if v["returned"]:
         ago = int(v["return_ago_sec"] or 0)
         when = "az önce" if ago < 90 else f"{ago // 60} dk önce"
+        if v.get("return_shared"):   # dönüşten sonra konuştunuz: bilinen bağlam, haber değil (L3)
+            return (f"- Eray'ın yaklaşık {v['last_away_minutes']:.0f} dk yokluğu ({when} döndü) artık ikinizin de "
+                    "bildiği geçmiş bir konu; yeniden haber gibi açma, Eray sorarsa ya da konu oraya gelirse konuş.")
         return (f"- Eray yaklaşık {v['last_away_minutes']:.0f} dk bilgisayarın başında yoktu; {when} döndü. "
                 "(Fark ettiysen kendi sözünle, istersen değin; zorunlu değil.)")
     return ""
@@ -210,6 +232,7 @@ try:
     from core import bus as _bus
 
     _bus.subscribe(_bus.USER_ACTIVITY, lambda **_p: note_voice(), module="presence")
+    _bus.subscribe(_bus.LUCY_SPOKE, lambda **_p: note_spoken(), module="presence")
 except (ImportError, AttributeError, ValueError):
     pass
 
