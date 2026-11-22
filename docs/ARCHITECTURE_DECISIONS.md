@@ -1805,6 +1805,55 @@
 - **Status:** Accepted; in code, unit-tested + sim criteria (`tests/curiosity_sim_test.py`). Not live-tested; do not
   say "düzeldi" (fixed).
 
+### ADR-053 — C6 recognition: Lucy learns Eray from his reactions, with her own `tanima` model purpose (Accepted — in code, unit-tested + offline eval; NOT live-tested, 2026-11-22)
+
+> Written in English. Binding plan and critic folds: ledger `.superpowers/sdd/2026-11-22-c6-tanima/` (`plan-v3.md`).
+> Spec/plan: `docs/superpowers/` (2026-11-20-c6-tanima). Number note: 053 was left free between ADR-051 and ADR-054.
+- **Context:** Lucy had no structured way to notice how Eray reacts to her own lines, which jokes land, and what state he
+  is in; rapport only changed by explicit requests. Vision: she should know him by watching, not by being told.
+- **Decision:**
+  - **Acquaintance book** (`core/mind/acquaintance.py`): structural evidence (reacted/loaded flags) of Eray's turns after
+    Lucy's own lines (LUCY_SPOKE, visible `yasam.karar` decisions, understood turns). In-memory, debounced atomic save,
+    never snapshotted by `state_backup`. Silence at a boundary is evidence (`close_unanswered`).
+  - **Boundary evaluation** (`acquaintance.evaluate` / `on_boundary`, called from `arbiter._yansima`): one single-flight
+    background call at a meaningful boundary, only when fresh evidence exists. The model reads reactions (ADR-043: no
+    keyword/regex), returns JSON; code only validates structure (rules a-e, ids, catalog, polarity).
+  - **Own model purpose `tanima` with its own timeout (90 s)**: starts as a copy of the `learn` chain, Opus deep profile in
+    every profile table. It REPLACES the earlier decision "recognition uses the learn chain only"; the chain can be
+    re-picked after `tanima_eval --live` without touching `learn`.
+  - **Rapport impressions** (`rapport`): reinforce, graded weaken, `strength_for`, `apply_batch` (validate all, then one
+    save and one log; each op carries an `<eval_id>:<evidence_id>` ref for dedupe on crash replay). Per-behaviour
+    "eski haline" `rapport.revert(davranis)` ends requests AND drops learned impressions.
+  - **Emotionally weighted memory** (`memory/hatiralar.py`): lazy strength (age x weight x trace from `ic_dunya.hatira`),
+    prune of faded details, read-only recall, `note_recalled` the only trace writer. `hatirla` draws by strength.
+  - **Eray state labels** (closed `ERAY_HALLERI` set): the Understanding prompt asks `ton`; one tone-ring entry per
+    utterance; the snapshot shows "Eray'in su anki hali" (hedged on low `guven`); sad/tired softens voice and teasing.
+  - **Observation log** (`core/observation_log.py`): day JSONL `canlilik_<day>.jsonl` with say/karar/degerlendirme rows
+    (ids, labels, numbers only), 14-day retention, nothing during meeting/Omni pause; `tools/liveliness.py` reads it.
+  - **Offline eval** (`tools/tanima_eval.py`): 8 seeded cases through build_prompt/parse/validate (pure, scripted model);
+    gates `uydurma`, `yon_dogrulugu`, `yanlis_baglam`; `--live` (needs a key) compares models on `tanima`.
+- **FENCE:** a wipe (revert, forget_everything, `rapport.reset`) first calls `acquaintance.clear_all()` (takes
+  `_APPLY_LOCK`, bumps the generation, clears the book), then deletes its own store; every apply and the hatiralar prompt
+  cache check the generation under the same lock, so a late evaluation cannot resurrect forgotten data.
+- **PRIV rules (Y1 D15):** no Eray text, timestamps or window titles in `life_review`, `data/life.json` or
+  `logs/canlilik_*`; meeting/`görüşme`/Omni paused -> no record; raw lines <= 200 chars; evaluated evidence is deleted;
+  rapport `kanit` = `<eval_id>:<evidence_id>` + model paraphrase <= 120 chars, never raw Eray text. `tanima_eval
+  --privacy-scan` checks Eray's real files read-only (explicit paths, fail closed, exit 2 when nothing to look for).
+- **T-DB real-DB opt-in rule:** the real memory DB is opened only by positive opt-in: `db.default_path` uses
+  `JARVIS_DB_PATH`, then the real DB only for Lucy's process (`real_data()`), else a per-process temp DB;
+  `opt_in_real_db()` (DB only) is called by galaxy, memory_measure and liveliness `__main__`; eval tools run on a
+  mkdtemp DB. Tools falling back to temp print one stderr line. First real-DB DDL (hatiralar) needs integrity_check +
+  a verified backup snapshot.
+- **Guards kept:** G43/ADR-043 (no keyword reading of reactions; only JSON extraction, catalog membership, structure);
+  G44/ADR-044 (no counters/clocks/quotas, only `ic_dunya.{tanima,hatira}` flow values and `# engineering` bounds);
+  single writers for `rapport`, `acquaintance`, `hatiralar` and the appraisal tone ring; no rapport/LLM call while
+  holding the book lock; G-SEC: `ozerklik` stays OFF, C6 runs no tools and spawns no wishes.
+- **Rollback:** `git revert` of the C6 commits; `tanima.degerlendirme` fuse in config stops evaluation; the book and
+  hatiralar are wiped by forget_everything. No migration of existing data (hatiralar is a new table).
+- **Status:** Accepted; in code, unit-tested (`acquaintance`, `rapport`, `hatiralar`, `observation_log`, `tanima_e2e`) +
+  offline eval (`tools/tanima_eval.py`). NOT live-tested: model choice for `tanima`, real-reaction quality and the
+  privacy scan on live days are LIVE-checklist items. Do not say "düzeldi" (fixed).
+
 ### ADR-054 — Step 4: provenance, three red lines, quarantine, presence-based autonomy, return report (Accepted — in code, unit-tested; not tried live, 2026-11-21)
 
 > Note (2026-11-22, ADR-058 K15 revision): `autonomy.tick` no longer starts own work with its die; while Eray is away the die only marks a candidate ripe and the Y1 arbiter chooses `el:kendi_isi`. `kabul` (Eray-accepted) work still starts immediately. Hand gate and red lines unchanged.
