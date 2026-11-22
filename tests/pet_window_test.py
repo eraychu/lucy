@@ -199,11 +199,13 @@ def main() -> int:
         check("bilinmeyen yön: durum değişmedi",
               (pet._walk_dir, pet._walk_target, pet._depth_target) == before, f"{before}")
 
-        # 6) Sağ/sol: konum hedefi + yön
+        # 6) Sağ/sol: walk_dir no longer steps 140 px (C5 W1); side walks go through walk_to
         handle({"op": "walk_dir", "dir": "right"})
-        check("sağ: konum hedefi var", pet._walk_target is not None, f"{pet._walk_target}")
-        check("sağ: locomotion=right", pet._walk_dir == "right")
-        handle({"op": "stop"})
+        check("sağ walk_dir: sabit adım yok", pet._walk_target is None, f"{pet._walk_target}")
+        handle({"op": "walk_to", "x": pet.x() + 600})
+        check("walk_to: konum hedefi var", pet._walk_target is not None, f"{pet._walk_target}")
+        check("walk_to: locomotion=right", pet._walk_dir == "right")
+        handle({"op": "stop"})   # from rest: nothing to brake -> immediate stop
         check("stop: hedef temizlendi", pet._walk_target is None and pet._walk_dir == "stop")
 
         # 7) Sürükleme sırasında derinlik DONAR

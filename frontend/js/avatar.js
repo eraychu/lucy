@@ -51,6 +51,12 @@ const CLIPS = {
   sit_to_stand: 'animations/vrma_gen/mixamo/female_locomotion_pack/Sit To Stand.vrma',
 };
 
+// C5 W1 walk gait, shared with body/locomotion.py (same names; tests/walk_gait_test.py checks they match).
+const YAW_DAMP = 8;                  // facing damp (1/s); the shell's walk ramp lasts as long as this turn
+const WALK_NATURAL_H_PER_S = 0.81;   // walk clip at timeScale 1: zero-slip speed in window heights/s
+const WALK_CADENCE_MIN = 0.8;        // clip timeScale bounds (no shuffle, no scurry)
+const WALK_CADENCE_MAX = 1.25;
+
 // lucy_presence action id -> CLIPS anahtarı
 const ACTION_CLIPS = {
   wave: 'wave', jump: 'jump', flip_forward: 'flip_forward', flip_back: 'flip_back',
@@ -134,6 +140,7 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
   let pointerPressed = false;
   let shakeT = 0;
   let facing = 0, facingTgt = 0, yawLogT = 0;
+  let walkDir = null, walkK = 1, walkLoading = false;   // W1: active walk direction + clip cadence
   let landPoseTimer = null;   // iniş çömelmesi sonrası standing'e dönüş
   let lastMotion = { vx: 0, vy: 0 };
   let apiHitTest = null;      // raycast isabet testi (api.debug.hitTest)
@@ -762,7 +769,7 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
         if (extra.addBones) for (const [name, r] of extra.addBones) { const n = nodes.get(name); if (n) { n.rotation.x += r[0]; n.rotation.y += r[1]; n.rotation.z += r[2]; } }
       }
       // Yöne dönüş (yaw) + sahne içi yatay kaymayı sıfırla (yer değiştirmeyi sadece pencere yapar).
-      facing = damp(facing, facingTgt, 8, dt);
+      facing = damp(facing, facingTgt, YAW_DAMP, dt);
       if (vrm.scene) vrm.scene.rotation.y = facing;
       rootGroup.position.x = 0;
       rootGroup.position.z = 0;
@@ -924,7 +931,7 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
     motion,
     behavior,
     // run_jarvis3d / panel için üst-seviye köprüler (debug'a delege eder).
-    setLocomotion(dir) { try { api.debug.setLocomotion(dir); } catch { /* yoksay */ } },
+    setLocomotion(dir, pxPerSec) { try { api.debug.setLocomotion(dir, pxPerSec); } catch { /* yoksay */ } },
     setPose(p, source) { try { api.debug.setPose(p, source || 'api'); } catch { /* yoksay */ } },
     setMotion(vx, vy) { try { api.debug.setMotion(vx, vy); } catch { /* yoksay */ } },
     setGrabRegion(region) { try { return api.debug.setGrabRegion(region); } catch { return null; } },
@@ -969,13 +976,33 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
       interactionState() { return interaction ? interaction.getState() : null; },
       gazeState() { return gaze ? gaze.getState() : null; },
       colliders() { return springColliders ? springColliders.getState() : null; },
-      setLocomotion(dir) {
+      /**
+       * Walk direction + optional commanded window speed (px/s, W1). The clip cadence follows the speed
+       * (timeScale = speed / natural stride speed at this window height, within WALK_CADENCE_MIN..MAX); a
+       * repeated call with the same direction only updates the cadence (no new fade).
+       */
+      setLocomotion(dir, pxPerSec) {
         try {
           // Yön haritası: 'forward' = izleyiciye dönük (pencere büyür),
           // 'back' = sırtı dönük (pencere küçülür).
           const YAW = { left: -Math.PI / 2, right: Math.PI / 2, forward: 0, back: Math.PI };
           const d = String(dir || '').toLowerCase();
+          const v = Number(pxPerSec);
+          const k = (Number.isFinite(v) && v > 0)
+            ? Math.min(WALK_CADENCE_MAX, Math.max(WALK_CADENCE_MIN, v / (WALK_NATURAL_H_PER_S * stageSize().h)))
+            : null;
+          if (d && d === walkDir && d in YAW) {
+            if (k !== null && movement) {
+              walkK = k;
+              if (!walkLoading && movement.baseUrl === CLIPS.walk) movement.setBaseSpeed(k);
+            }
+            if (walkLoading || (movement && movement.baseUrl === CLIPS.walk) || !useClips) return;
+          }
           if (!d || d === 'stop') {
+            walkDir = null;
+            walkLoading = false;
+            // The fading walk steps at its slowest cadence (the body is settling, not striding on).
+            if (movement && movement.baseUrl === CLIPS.walk) movement.setBaseSpeed(WALK_CADENCE_MIN);
             // KESİN bitir: yürüme klibini idle'a crossfade et, durumu idle yap.
             if (movement && useClips) {
               if (movement.stopWalk) movement.stopWalk(CLIPS.idle, { fade: 0.28 });
@@ -990,7 +1017,15 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
             clientLog('warning', 'locomotion', 'bilinmeyen yön: ' + d + ' (yoksayıldı)');
             return;
           }
-          if (movement && useClips) movement.setBase(CLIPS.walk, { fade: 0.2, lockPosition: true });
+          walkDir = d;
+          walkK = k === null ? 1 : k;
+          if (movement && useClips) {
+            walkLoading = true;
+            movement.setBase(CLIPS.walk, { fade: 0.2, lockPosition: true, speed: walkK }).then(() => {
+              // Cadence updates that arrived while the clip loaded.
+              if (walkDir === d && movement.baseUrl === CLIPS.walk) movement.setBaseSpeed(walkK);
+            }).catch(() => {}).finally(() => { if (walkDir === d) walkLoading = false; });
+          }
           facingTgt = YAW[d];
           clientLog('debug', 'locomotion', 'dir=' + d + ' tgt=' + facingTgt.toFixed(2));
         } catch { /* yoksay */ }

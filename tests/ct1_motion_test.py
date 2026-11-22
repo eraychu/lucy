@@ -478,7 +478,8 @@ def kabuk_hedefe_yurur():
     posture.reset_machine()
     pet = _Pet(windows=[VSCODE])
     roam = types.MethodType(LocomotionMixin._initiative_roam, pet)
-    check(roam() and pet.cmds[-1]["op"] == "walk_dir", f"hedef yoksa bugünkü walk_dir: {pet.cmds}")
+    check(roam() and pet.cmds[-1] == {"op": "roam", "niyet": "kesif", "source": "auto"},
+          f"hedef yoksa kesif niyeti (C5 W1: sabit walk_dir yok): {pet.cmds}")
     check(roam({"x": 420, "monitor": "ana monitör"}) and pet.cmds[-1]["op"] == "walk_to"
           and pet.cmds[-1]["x"] == 420, f"hedef varsa walk_to: {pet.cmds[-1]}")
     # İnisiyatif iş parçacığı: yalnız kuyruğa niyet; Qt'ye hiç dokunmaz.

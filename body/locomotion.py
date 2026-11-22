@@ -10,6 +10,227 @@ from body import pet_physics as pp
 from body import pet_windows
 from core.jarvis_log import swallowed as _swallowed
 
+# --- C5 W1 gait: clip-led cruise, turn-length ramp, ease-out, sub-pixel position -------------------------------
+# Shared with frontend/js/avatar.js (same names; tests/walk_gait_test.py checks they match).
+YAW_DAMP = 8.0                 # facing damp rate (1/s) of the body turn toward the walk direction
+WALK_NATURAL_H_PER_S = 0.81    # walk clip at timeScale 1: zero-slip speed in window heights/s (probe stride
+                               # 364.5 px/s at h=450, probe-main 2026-11-22)
+WALK_CADENCE_MIN = 0.8         # clip timeScale bounds: no slow-motion shuffle, no scurry
+WALK_CADENCE_MAX = 1.25
+# Python only.
+TURN_DONE = 0.02               # the turn counts as finished with 2 % of its angle left
+WALK_RAMP_S = math.log(1.0 / TURN_DONE) / YAW_DAMP   # ~0.49 s: cruise only once the turn is done
+WALK_BRAKE_S = WALK_RAMP_S     # the stop turns back to the viewer with the same damp
+WALK_FLOOR_PX_S = 8.0          # minimum speed while a gait runs: an integer pixel within 125 ms (300 ms seatbelt)
+SPEED_PUSH_MIN_S = 1.0 / 30.0  # speed reaches JS at <= 30 Hz ...
+SPEED_PUSH_REL = 0.05          # ... and only on a >= 5 % change
+
+
+def _smoothstep(u: float) -> float:
+    u = min(1.0, max(0.0, u))
+    return u * u * (3.0 - 2.0 * u)
+
+
+def body_state() -> dict:
+    """The single walk/crossing state assembly (C5): body fatigue (core/mind/motion), arousal (mood energy). Dev
+    overrides (`core/dev_overrides`, JARVIS_DEV_API=1 only) are read here and nowhere else."""
+    st = {"fatigue": 0.0, "arousal": 0.5}
+    try:
+        from core.mind import motion
+        st["fatigue"] = float(motion.level())
+    except (ImportError, AttributeError, TypeError, ValueError, RuntimeError):
+        _swallowed()
+    try:
+        from soul import mood
+        st["arousal"] = float((mood.emotion_axes() or {}).get("energy", 0.5))
+    except (ImportError, AttributeError, KeyError, TypeError, ValueError, OSError, RuntimeError):
+        _swallowed()
+    try:
+        from core import dev_overrides
+        ov = dev_overrides.get_body_state()
+        if ov:
+            st.update(ov)
+    except (ImportError, AttributeError, TypeError, ValueError):
+        _swallowed()
+    return st
+
+
+def cadence_factor(state: dict, urgent: bool = False) -> float:
+    """State -> walk cadence (1 = the clip's natural pace): tired slower, aroused / asked by Eray faster. Physics of
+    the body, not temperament; bounded by the clip's cadence range."""
+    def unit(k, d):
+        try:
+            v = float(state.get(k, d))
+        except (TypeError, ValueError):
+            return d
+        return min(1.0, max(0.0, v)) if math.isfinite(v) else d
+    k = 1.0 - 0.25 * unit("fatigue", 0.0) + 0.3 * (unit("arousal", 0.5) - 0.5) + (0.12 if urgent else 0.0)
+    return min(WALK_CADENCE_MAX, max(WALK_CADENCE_MIN, k))
+
+
+def cruise_speed(height: float, factor: float) -> float:
+    """Cruise px/s = natural stride speed at this window height x cadence (the character's pixel size scales with
+    the window height, avatar.js placeCamera)."""
+    return WALK_NATURAL_H_PER_S * max(1.0, float(height)) * min(WALK_CADENCE_MAX, max(WALK_CADENCE_MIN, factor))
+
+
+def stop_distance(v: float, cruise: float) -> float:
+    """Distance to brake from `v` with the constant deceleration that stops cruise in WALK_BRAKE_S."""
+    a = max(1e-6, cruise / WALK_BRAKE_S)
+    return v * v / (2.0 * a)
+
+
+def _ramp_time_for(v: float, cruise: float) -> float:
+    """Ramp time at which the eased start reaches speed `v` (inverse of the smoothstep ramp, by bisection)."""
+    u = max(0.0, min(1.0, v / max(cruise, 1e-6)))
+    lo, hi = 0.0, 1.0
+    for _ in range(30):
+        mid = 0.5 * (lo + hi)
+        if _smoothstep(mid) < u:
+            lo = mid
+        else:
+            hi = mid
+    return hi * WALK_RAMP_S
+
+
+def gait_speed(elapsed: float, remaining: float, cruise: float) -> float:
+    """Speed now: eased start over the turn (WALK_RAMP_S), constant-deceleration ease-out toward the target."""
+    v_acc = cruise * _smoothstep(elapsed / WALK_RAMP_S)
+    v_brk = math.sqrt(max(0.0, 2.0 * (cruise / WALK_BRAKE_S) * max(0.0, remaining)))
+    return max(WALK_FLOOR_PX_S, min(cruise, v_acc, v_brk))
+
+
+def begin_walk(pet, tx: int, ty: int, urgent: bool = False, now: float | None = None) -> str:
+    """Start or retarget a walk to window x `tx` (GUI thread; bridge `walk_to`). Returns the locomotion direction
+    to show now ("left"/"right"). A retarget keeps the gait going: same direction with room to brake -> only the
+    target moves; otherwise she brakes first (a stop point she can reach) and walks on to `tx` afterwards."""
+    now = time.time() if now is None else now
+    g = getattr(pet, "_gait", None)
+    if g is not None and pet._walk_target is not None and g["v"] > WALK_FLOOR_PX_S:
+        s = 1 if tx > g["fx"] else -1
+        brake = stop_distance(g["v"], g["cruise"])
+        if s == g["dir"] and abs(tx - g["fx"]) >= brake:
+            # Speed stays continuous: while braking/settling she re-accelerates along the ramp from her current
+            # speed (no jump back to cruise in one tick).
+            g.update(tx=float(tx), then=None, settled=False, sent_v=None,
+                     t0=now - _ramp_time_for(g["v"], g["cruise"]))
+        else:
+            bx, _by = pet._clamp_pos(int(round(g["fx"] + g["dir"] * brake)), ty)
+            g.update(tx=float(bx), then=int(tx))
+            if g.get("settled"):
+                # Already fading to idle: keep the clip stopped; the walk on starts from rest at the stop point.
+                g["urgent"] = bool(g.get("urgent") or urgent)
+                pet._walk_target = (int(round(g["tx"])), ty)
+                return "stop"
+        g["urgent"] = bool(g.get("urgent") or urgent)
+        pet._walk_target = (int(round(g["tx"])), ty)
+        return "right" if g["dir"] > 0 else "left"
+    if g is not None:
+        _end_gait(pet, now)
+    d = 1 if tx > pet.x() else -1
+    factor = cadence_factor(body_state(), urgent)
+    pet._gait = {"fx": float(pet.x()), "tx": float(tx), "dir": d, "v": 0.0, "t0": now, "start": now,
+                 "factor": factor, "cruise": cruise_speed(pet.height(), factor), "then": None, "urgent": urgent,
+                 "sent_v": None, "sent_t": -1e9}
+    pet._walk_target = (int(tx), ty)
+    return "right" if d > 0 else "left"
+
+
+def brake_walk(pet) -> bool:
+    """`stop` while walking: brake to the reachable stop point instead of freezing. False = nothing to brake."""
+    g = getattr(pet, "_gait", None)
+    if g is None or pet._walk_target is None or g["v"] <= WALK_FLOOR_PX_S:
+        return False
+    ty = pet._walk_target[1]
+    bx, _by = pet._clamp_pos(int(round(g["fx"] + g["dir"] * stop_distance(g["v"], g["cruise"]))), ty)
+    g.update(tx=float(bx), then=None)
+    pet._walk_target = (bx, ty)
+    return True
+
+
+def _end_gait(pet, now: float) -> None:
+    """Gait over (arrived, stopped, grabbed): the walked seconds become body effort (core/mind/motion)."""
+    g, pet._gait = getattr(pet, "_gait", None), None
+    if not g:
+        return
+    try:
+        from core.mind import motion
+        motion.note_effort("walk", max(0.0, now - g["start"]), now=now)
+    except (ImportError, AttributeError, TypeError, ValueError):
+        _swallowed()
+
+
+def _push_speed(pet, g: dict, now: float) -> None:
+    """Walk speed to JS (clip cadence): <= 30 Hz and only on a >= 5 % change."""
+    sent = g["sent_v"]
+    if g.get("settled") or now - g["sent_t"] < SPEED_PUSH_MIN_S:   # settled: JS already fades to idle
+        return
+    if sent is not None and abs(g["v"] - sent) < SPEED_PUSH_REL * max(sent, 1.0):
+        return
+    g["sent_v"], g["sent_t"] = g["v"], now
+    d = "right" if g["dir"] > 0 else "left"
+    pet._js(f"window.__lucy && window.__lucy.setLocomotion && window.__lucy.setLocomotion('{d}',{g['v']:.1f})")
+
+
+def _gait_tick(pet, now: float, dt: float) -> None:
+    """One walk tick: speed from the profile, float x accumulator, integer window move."""
+    tx_i, _ty = pet._walk_target
+    ty = pet._bottom_y()           # derinlik değişirse hedef y bayatlamasın
+    g = getattr(pet, "_gait", None)
+    if g is None or int(round(g["tx"])) != int(tx_i):
+        # Target set without begin_walk (legacy callers, tests): a fresh gait from rest toward it.
+        _end_gait(pet, now)
+        begin_walk(pet, int(tx_i), ty, now=now)
+        g = pet._gait
+    pet._walk_target = (int(round(g["tx"])), ty)
+    cx, cy = pet.x(), pet.y()
+    if abs(cx - round(g["fx"])) > 1:   # moved by someone else (clamp, screen change): resync
+        g["fx"] = float(cx)
+    remaining = (g["tx"] - g["fx"]) * g["dir"]
+    v = gait_speed(now - g["t0"], remaining, g["cruise"])
+    slowing = v < g["v"]
+    g["v"] = v
+    if slowing and not g.get("settled") and v < WALK_CADENCE_MIN * WALK_NATURAL_H_PER_S * pet.height():
+        # Braked to the clip's slowest cadence: the last stretch is the settle. The clip fades to idle now (JS stop
+        # fade) while the window glides to the stop point, so the feet do not skate at the cadence floor.
+        g["settled"] = True
+        pet._set_locomotion("stop")
+    step = v * dt
+    if remaining <= step:
+        pet.move(int(round(g["tx"])), ty)
+        nxt = g.get("then")
+        settled = bool(g.get("settled"))
+        if nxt is not None and abs(nxt - pet.x()) > 1:
+            # Braked for a retarget the other way (or too close to brake): walk on from rest, the turn first.
+            urgent = bool(g.get("urgent"))
+            _end_gait(pet, now)
+            pet._set_locomotion(begin_walk(pet, int(nxt), ty, urgent=urgent, now=now))
+        else:
+            _end_gait(pet, now)
+            pet._walk_target = None
+            if not settled:
+                pet._set_locomotion("stop")
+        pet._report_screen()
+        return
+    g["fx"] += g["dir"] * step
+    want_x = int(round(g["fx"]))
+    dy = ty - cy
+    lim = max(1.0, step)
+    ny = cy + (dy if abs(dy) <= lim else int(math.copysign(lim, dy)))
+    nx, ny = pet._clamp_pos(want_x, ny)
+    if nx != want_x and nx == cx and ny == cy:
+        # Blocked at the screen edge: stop where she stands.
+        _end_gait(pet, now)
+        pet._walk_target = None
+        pet._set_locomotion("stop")
+    else:
+        if nx != want_x:
+            g["fx"] = float(nx)
+        if (nx, ny) != (cx, cy):
+            pet.move(nx, ny)
+        _push_speed(pet, g, now)
+    pet._report_screen()
+
 
 class LocomotionMixin:
     """DesktopPetWindow karışımı: yürüme/bırakma fiziği ve inisiyatif gezinmesi."""
@@ -75,6 +296,8 @@ class LocomotionMixin:
         # Idle tick: nothing below would run (each block is gated on one of these), so return before
         # any geometry/JS work. The timer itself never stops: it is the only drain of the cross-thread
         # _cmd_q above, and a QTimer cannot be restarted from a non-Qt thread.
+        if getattr(self, "_gait", None) is not None and not self._walk_target:
+            _end_gait(self, now)   # walk cleared elsewhere (grab, ledge, pose, drop)
         if (not self._walk_target and not self._dropping and not self._dragging
                 and self._walk_dir not in ("left", "right", "forward", "back")
                 and abs(self._depth_target - self._depth) <= 1e-4):
@@ -185,30 +408,12 @@ class LocomotionMixin:
                 _hold_log(f"landed impact={impact:.0f} at=({self.x()},{self.y()})")
             return
         if self._walk_target:
-            tx, _ty = self._walk_target
-            ty = self._bottom_y()        # derinlik değişirse hedef y bayatlamasın
-            self._walk_target = (tx, ty)
-            cx, cy = self.x(), self.y()
-            dx, dy = tx - cx, ty - cy
-            dist = math.hypot(dx, dy)
-            if dist <= WALK_STEP_PX:
-                self.move(tx, ty)
-                self._walk_target = None
-                self._set_locomotion("stop")
-            else:
-                step = min(WALK_STEP_PX, dist)
-                nx, ny = self._clamp_pos(cx + int(step * dx / dist), cy + int(step * dy / dist))
-                if nx == cx and ny == cy:
-                    self._walk_target = None
-                    self._set_locomotion("stop")
-                else:
-                    self.move(nx, ny)
-            self._report_screen()
+            _gait_tick(self, now, dt)
 
     def _initiative_roam(self, hedef: dict | None = None) -> bool:
         """İnisiyatif motoru 'gezin' dedi: uygunsa yürü (thread-safe kuyruk). Kuyruğa girdiyse True.
 
-        `hedef` yoksa (doğrudan çağrı) rastgele `walk_dir`. İnisiyatif yolunda (CT1 B9) backend niyeti söyler
+        `hedef` yoksa (doğrudan çağrı) `kesif` niyeti. İnisiyatif yolunda (CT1 B9) backend niyeti söyler
         (`{"niyet": "kesif"}`): inisiyatif iş parçacığından çağrıldığı için burada Qt'ye DOKUNULMAZ; niyet
         kuyruğa `roam` komutu olarak girer, yer GUI iş parçacığında (`_handle_cmd` → `_roam_to`) kabuğun geometrisiyle
         çözülür (K4). Hazır x'li hedef doğrudan `walk_to`. Dönüş "kuyruğa girdi"dir; varış doğrulaması C5'te."""
@@ -225,9 +430,7 @@ class LocomotionMixin:
         if abs(self._depth_target - self._depth) > 1e-4:
             return False
         if hedef is None:
-            # Yön çeşitliliği: ileri/geri pencereyi büyütüp küçültür.
-            d = random.choices(["left", "right", "forward", "back"], weights=[34, 34, 16, 16], k=1)[0]
-            return bool(self.enqueue({"op": "walk_dir", "dir": d}))
+            hedef = {"niyet": "kesif"}   # no fixed 140 px step: the place comes from destinations (W1)
         if "x" in hedef:
             _walk_log(f"gezinme hedefi x={hedef['x']} ({hedef.get('monitor', '')})")
             return bool(self.enqueue({"op": "walk_to", "x": int(hedef["x"]), "source": "auto"}))
@@ -262,7 +465,10 @@ class LocomotionMixin:
             self._report_walk(istek, "yer_yok", neden=self._roam_no_place(ekran))
             return False
         _walk_log(f"gezinme hedefi x={hedef['x']} ({hedef.get('monitor', '')})")
-        self._handle_cmd({"op": "walk_to", "x": int(hedef["x"]), "source": str(cmd.get("source") or "auto")})
+        walk = {"op": "walk_to", "x": int(hedef["x"]), "source": str(cmd.get("source") or "auto")}
+        if istek:
+            walk["istek"] = istek   # Eray asked: she walks a little faster (W1 cadence)
+        self._handle_cmd(walk)
         if istek:
             self._roam_req = {"istek": istek, "x": int(hedef["x"]), "geom": hedef.get("geom")}
             self._report_walk(istek, "yola_cikti")

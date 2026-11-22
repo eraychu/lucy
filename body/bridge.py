@@ -84,18 +84,19 @@ class BridgeMixin:
             x = int(cmd.get("x", self.x()))
             tx = x - self.width() // 2
             tx, ty = self._clamp_pos(tx, self._bottom_y())
-            self._walk_target = (tx, ty)
-            self._set_locomotion("left" if tx < self.x() else "right")
+            from body import locomotion
+            # Eray's request (user source / an `istek` walk) -> a slightly quicker cadence (W1).
+            urgent = str(cmd.get("source") or "user") == "user" or bool(cmd.get("istek"))
+            was = self._walk_dir if self._walk_target else None
+            d = locomotion.begin_walk(self, tx, ty, urgent=urgent)
+            if d != was:
+                self._set_locomotion(d)
             _walk_log(f"walk_to x={x} target=({tx},{ty}) depth={self._depth:.2f}")
         elif op == "walk_dir":
-            d = str(cmd.get("dir", "right")).lower()
-            if d in ("left", "right"):
-                tx = self.x() + (-WALK_STEP_PX * 20 if d == "left" else WALK_STEP_PX * 20)
-                tx, ty = self._clamp_pos(tx, self._bottom_y())
-                self._walk_target = (tx, ty)
-                self._set_locomotion(d)
-                _walk_log(f"walk_dir dir={d} target=({tx},{ty}) depth={self._depth:.2f}")
-            elif d in ("forward", "back"):
+            # Only forward/back (depth). The fixed 140 px left/right step was removed (C5 W1): side walks go to a
+            # place (`walk_to` / `roam`).
+            d = str(cmd.get("dir", "")).lower()
+            if d in ("forward", "back"):
                 # İLERİ/GERİ: konum hedefi yok; DERİNLİK değişir → pencere büyür/küçülür.
                 self._walk_target = None
                 self._depth_target = DEPTH_MAX if d == "forward" else DEPTH_MIN
@@ -112,10 +113,14 @@ class BridgeMixin:
             # CT1 B9: kendiliğinden gezinme niyeti — yer GUI iş parçacığında çözülür (body/locomotion._roam_to).
             self._roam_to(cmd)
         elif op == "stop":
-            self._walk_target = None
             self._depth_target = self._depth
-            self._set_locomotion("stop")
-            _walk_log(f"stop depth={self._depth:.2f}")
+            from body import locomotion
+            if locomotion.brake_walk(self):   # mid-walk: she slows to a stop point, no freeze (W1)
+                _walk_log(f"stop: braking to x={self._walk_target[0]} depth={self._depth:.2f}")
+            else:
+                self._walk_target = None
+                self._set_locomotion("stop")
+                _walk_log(f"stop depth={self._depth:.2f}")
         elif op in ("pose", "stand"):
             if op == "stand":
                 pose, source = "standing", "user"
