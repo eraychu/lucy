@@ -86,11 +86,41 @@
     **Y2 + live-2 fixes F1-F8** (`wf_1a7ca43f-877`, plan `.superpowers/sdd/2026-11-22-y2/plan-v1.md` + critic; Eray's
     open D1: own space at %LOCALAPPDATA%\Lucy by default); **step 6 planning**. Watchdog script now
     `C:/Users/Eraychu/Jarvis-wt/watchdog.sh` (the scratchpad was wiped with TEMP).
-  - **23:45 SLICE CLOSED — START HERE (new tab):** read `.superpowers/sdd/2026-11-22-fast-path/SUMMARY.md` only.
-    F1–F8 done and verified offline (step 6 unblocked). No workflow is running. Next tabs: (1) "C5 finish" — G1
-    design decision (see SUMMARY, do not just refresh the life_sim baseline), X1 airborne pose-blend fix + slot, then
-    S1, V1, R1, L-END, D1 (ADR-052), then the docs batch on Gemini; (2) "Step 6" — fresh run, premerged S0, reuse
-    worktrees `s6g0`/`s6s1`. The two tabs are file-disjoint and may run side by side (shared gate lock).
+  - **23:45 SLICE CLOSED — START HERE (new tab; any assistant, see `AGENTS.md`):** details in the local ledger
+    `.superpowers/sdd/2026-11-22-fast-path/SUMMARY.md`; the essentials are copied here so the handoff stands alone.
+    No workflow is running. Done: live-2 fixes F1 b27082e, F2 4a5efa0+601ac8c, F3 c7b03c4, F4 f95df1e, F6 fab9ef7,
+    F8 2e5069e, A8 664b434 — offline replay (`f-verify.md`): A4/A5/A7/A1/A8 verified (offline), A10/C-L2 "offline,
+    live pending"; deferred to the key: A9 (model), B watch-together, A8 live restart, live A10/C-L2. Y2 T0–T4 +
+    ADR-059 merged. C5 merged LS, M1, H1, H2, P1, C1, A2, T1, W1, A3, A1 (e7f53d5). Step 6 unblocked.
+    Next tab (1) **"C5 finish"** (plan `.superpowers/sdd/2026-11-22-c5-beden/plan-v2.md`):
+    - G1 (worktree `Jarvis-wt/c5g1`; lockedB dialog_loop + lockedC brain) BLOCKED: removing the old fidget removed a
+      hidden loop (fidget → engaged(0.15) → boredom band re-crossed → thought), so alone-thoughts/hour fall (yok 3.25
+      vs 18.5, kod 0.5 vs 4.0, kus ~1.5 vs 6.0) and `life_sim_test` fails. Do NOT just refresh the baseline (she would
+      go nearly silent alone); Opus design pass: her own thought/gesture gives partial boredom relief so the band is
+      re-crossed naturally (ADR-044, no timers); refresh the baseline only if that rule lands in tolerance by design.
+    - X1 (worktree `c5x1`, commit db9daab) failed slot L-X1 twice: seated crossed legs → straight standing legs in
+      ONE frame mid-air on edge_sit crossings (rl_dev1 #226→#227, #246→#248); 2 rect-sample stalls. Fix the airborne
+      blend from seated, run the slot again (`c5_slot.py --slot L-X1 --branch lucy/s5-c5x1`, background).
+    - Then S1 (needs X1, P1), V1 (needs G1, T1, S1), R1 slice review, L-END, D1 (ADR-052). W1 open: 560 px/s probe
+      case slips 19.7% under the 1.25 cadence cap (raise to ~1.31 or drop 560); stop-while-clip-loading JS race; a
+      one-frame whole-body turn at walk reversal/stop seen in the A1 slot (not from A1).
+    - Then the docs batch (a/b/c-notes + C6/C5/Y2/step-6 `docs-todo.md` → ARCHITECTURE, MODULE_MAP, STATE_CONTRACT,
+      ROADMAP), one Gemini Hydrogen pass + diff check.
+    Next tab (2) **"Step 6"** (plan `.superpowers/sdd/2026-11-22-adim6/plan-v2.md` + critic): fresh run, S0 counts as
+    merged; reuse worktrees `s6g0` (G0 reviewed + staged) and `s6s1` (S1 in progress); S2/S7 get one Claude review if
+    they write data/Gelistirme, other non-security reviews on Gemini; then REV + ADR-056. File-disjoint from C5, may
+    run beside it (shared gate lock). Infra script copies: `ops/devtools/` (live copies in `Jarvis-wt/`).
+  - **Operating lessons (binding for every assistant; were only in Claude's private memory):**
+    - Destructive live tests (delete/move/overwrite) only on a throw-away folder made for the test (e.g. under
+      `Jarvis-wt/live/`), never on Eray's real folders, TEMP included — 2026-11-22 Lucy wiped 54,466 TEMP entries.
+      Treat Claude's own default rulings (K1–K30) as unconfirmed until Eray decides.
+    - Never let a tool write into the main tree while tasks run in worktrees; agy (Antigravity) ignores an absolute
+      `--dir` outside its cwd — run it from inside the target worktree.
+    - Test-infra changes (run_all, harness) need their dependent tests run before merging.
+    - Bash heredocs collapse `\\` to `\`; write files with backslashes through a file-write tool.
+    - Antigravity quotas: Gemini shared pool = workhorse; Argon = scarce (slice-end second reviews only); the Claude
+      pool inside agy is tiny. Never send `.env`, `data/`, keys or `jarvis.db` to an external model.
+    - Every merge and every commit on main goes through `suite.py` (lock); live Lucy runs only from main under it.
   - **20:46 FOCUS RULES (Eray):** one session = one slice (lean reads); F1–F8 before step 6; offline until the key.
     Step-6 workflow `wf_26f25cc4-f4e` STOPPED (S0 merged; G0 reviewed+staged in `Jarvis-wt/s6g0`, S1 in progress in
     `s6s1` — keep both; resume with `Workflow({scriptPath: step6-flow, resumeFromRunId: "wf_26f25cc4-f4e"})` once F1–F8
