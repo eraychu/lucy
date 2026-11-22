@@ -1,8 +1,7 @@
 """G-SEC ölçüt (b) — onaysız kod çalıştırma kapalı (ADR-013).
 
-- "arka planda betik yaz" gibi tetik cümleleri işçi ajanı (LLM'in yazdığı Python'u onaysız çalıştıran
-  `tool_synthesizer`) BAŞLATMAZ; istek beyne gider.
-- `synthesize_and_run` doğrudan çağrılsa da bayrak kapalıyken çalıştırmaz (kapalı-güvenli).
+- Step 6 S2: the unapproved code-synthesis worker (`tool_synthesizer`, regex reflex, completion queue) is DELETED;
+  nothing can run LLM-written code on this path, and the stubs return [].
 - Arka plan görevinde onay kanalı yoksa riskli araç REDDEDİLİR (eskiden görünmez konsol input()'u).
 - Arka plan ajanı `run_multistep_plan` zincirleyemez.
 """
@@ -29,22 +28,16 @@ def check(cond, msg):
 
 def test_worker_gate():
     from core import config
-    from core import tool_synthesizer as TS
     from core import worker_agent as WA
 
-    check(config.SETTINGS["agents.code_synthesis"].default is False, "varsayılan KAPALI")
-    spawned = []
-    with patch.object(WA, "spawn_background_task", lambda raw, speaker=None: spawned.append(raw) or {"handled": True}):
-        for text in ("arka planda betik yaz", "kod yaz ve calistir", "otomasyon yap şunu"):
-            check(WA.try_worker_reflex(text) is None, f"tetik beyne gider: {text}")
-        check(spawned == [], f"işçi başlamadı: {spawned}")
-        with patch.object(WA, "synthesis_enabled", lambda: True):
-            WA.try_worker_reflex("arka planda betik yaz")
-        check(spawned == ["arka planda betik yaz"], "bayrak açıkken eski davranış (geri alınabilir)")
-    ran = []
-    with patch.object(TS, "_ds", object()), patch("subprocess.run", lambda *a, **k: ran.append(a)):
-        out = TS.synthesize_and_run("diski temizle")
-    check(out["ok"] is False and "G-SEC" in out["summary"] and ran == [], f"doğrudan çağrı da kapalı: {out}")
+    check("agents.code_synthesis setting removed", "agents.code_synthesis" not in config.SETTINGS)
+    check("tool_synthesizer file deleted", not (ROOT / "core" / "tool_synthesizer.py").exists())
+    check("stub returns []", WA.pop_completed_notifications() == [])
+    WA.bind_worker_speaker(object())
+    check("stub still empty after bind", WA.pop_completed_notifications() == [])
+    src = (ROOT / "core" / "worker_agent.py").read_text(encoding="utf-8")
+    check("no deque / enqueue / thread in worker_agent", all(t not in src for t in
+          ("deque", "append(", "threading", "subprocess", "synthesize")))
 
 
 def test_background_approval_fail_closed():

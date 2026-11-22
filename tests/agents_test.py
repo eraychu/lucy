@@ -680,51 +680,14 @@ def test_recovery_gate():
     check("onaylı cevap recovery açmaz", not R.should_retry(Verdict(accepted=True), 0))
 
 
-def test_worker_notifications():
-    """İşçi ajanı bildirim kuyruğu tüketilebilmeli (main._drain_bg_events bağlar)."""
+def test_worker_retired():
+    """Step 6 S2: the worker queue is gone; the stubs are inert (dialog_loop / bg_events still call them)."""
     from core import worker_agent as WA
 
-    WA.pop_completed_notifications()  # artıkları temizle
-    WA._COMPLETED_QUEUE.append({"id": "t1", "task": "deneme", "spoken": "Görev bitti.", "raw": {}})
-    items = WA.pop_completed_notifications()
-    check("işçi bildirimi tüketildi", bool(items) and items[0]["spoken"] == "Görev bitti.")
-    check("işçi kuyruğu boşaldı", WA.pop_completed_notifications() == [])
-
-
-def test_worker_spawn_completes_without_unbound_error():
-    """Arka plan işçisi generate_live_reaction'ı gölgelemeden tamamlanmalı.
-
-    Regresyon: _worker içindeki yerel import, modül düzeyindeki adı local yapıp
-    satır 108'de UnboundLocalError üretiyordu; bildirim kuyruğa hiç düşmüyordu.
-    """
-    from core import worker_agent as WA
-
-    old_synth = WA.synthesize_and_run
-    old_gen = WA.generate_live_reaction
-    old_speaker = WA._SPEAKER_REF
-    WA.pop_completed_notifications()
-    WA._TASKS.clear()
-    try:
-        WA.synthesize_and_run = lambda _task: {"ok": True, "summary": "test sonucu"}
-        WA.generate_live_reaction = lambda *a, **k: "test bildirimi"
-        WA.bind_worker_speaker(None)
-        res = WA.spawn_background_task("arka plan testi")
-        check("işçi görevi başlatıldı", bool(res.get("handled")))
-        deadline = time.time() + 1.5
-        notes = []
-        while time.time() < deadline:
-            notes = WA.pop_completed_notifications()
-            if notes:
-                break
-            time.sleep(0.01)
-        check("işçi çökmeden bildirim üretti",
-              bool(notes) and notes[0].get("spoken") == "test bildirimi")
-    finally:
-        WA.synthesize_and_run = old_synth
-        WA.generate_live_reaction = old_gen
-        WA.bind_worker_speaker(old_speaker)
-        WA._TASKS.clear()
-        WA.pop_completed_notifications()
+    check("worker stubs return nothing", WA.pop_completed_notifications() == [])
+    check("worker bind is a no-op", WA.bind_worker_speaker(object()) is None)
+    check("no enqueue path left", not any(hasattr(WA, n) for n in
+          ("_COMPLETED_QUEUE", "_TASKS", "spawn_background_task", "try_worker_reflex", "synthesize_and_run")))
 
 
 def test_agent_task_isolation():
@@ -819,11 +782,8 @@ def test_tool_rag():
 
 
 def test_status_and_repeat():
-    from core.worker_agent import try_worker_reflex
     from tools.vision import _screen_vision_model
 
-    check("durum sorusu reflex'e takılmaz",
-          try_worker_reflex("Arka planda calisan gorev var mi?") is None)
     # "ne dedin" artık anlamadan (hızlı iş `tekrarla`, ADR-043 A3c): tests/understanding_a3c_test.py
     from core.understanding.schema import HIZLI_EYLEMLER
     check("tekrar isteği anlamanın hızlı işi", "tekrarla" in HIZLI_EYLEMLER)
@@ -855,8 +815,7 @@ def main():
                test_fish_provider, test_fish_msgpack, test_fish_free_fallback,
                test_metrics_record, test_events_and_observer,
                test_critic_and_recovery, test_recovery_loop_cap, test_journal_rollback,
-               test_critic_scope_and_voice_short, test_recovery_gate, test_worker_notifications,
-               test_worker_spawn_completes_without_unbound_error,
+               test_critic_scope_and_voice_short, test_recovery_gate, test_worker_retired,
                test_agent_task_isolation, test_purpose_models, test_learner_filter,
                test_router_groq_first, test_semantic_router, test_tool_rag,
                test_status_and_repeat, test_router_semantic_first):

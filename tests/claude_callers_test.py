@@ -39,7 +39,7 @@ PASS = 0
 SONNET = "claude-sonnet-5-5"
 
 CALLERS = ["core/brain.py", "core/live_voice.py", "core/skill_learner.py", "core/task_planner.py",
-           "core/tool_synthesizer.py", "memory/learner.py"]   # learner: hata avı A1 (2026-11-20)
+           "memory/learner.py"]   # learner: hata avı A1 (2026-11-20)
 
 _ENV_KEYS = (["DEEPSEEK_API_KEY"] + [f"DEEPSEEK_API_KEY_{i}" for i in range(2, 11)]
              + ["GROQ_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENROUTER_API_KEY",

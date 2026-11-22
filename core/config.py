@@ -49,7 +49,6 @@ SETTINGS: dict[str, Setting] = {
     "prompt.dynamic_budget_chars": Setting(int, 9000, "Dinamik bağlam (bellek, bilinç, görevler…) üst sınırı (karakter)"),
     "prompt.section_cap_chars": Setting(int, 3000, "Tek dinamik bölüm üst sınırı (karakter)"),
     "memory.retention_days": Setting(int, 180, "Özetlenmiş ham sohbet mesajları kaç gün saklanır (0 = sınırsız)", prefs=True),
-    "agents.code_synthesis": Setting(bool, False, "LLM'in yazdığı Python'u onaysız üretip çalıştırma (işçi ajan). G-SEC (ADR-013) kapanana kadar KAPALI", prefs=True),
     "memory.clipboard_retention_days": Setting(int, 7, "Pano geçmişi kaç gün saklanır (0 = sınırsız)", prefs=True),
     # ---- Görev Motoru (ADR-041) ----
     "task_engine.enabled": Setting(bool, False, "Görev Motoru: tek istekten çok adımlı işi planlayıp kanıtla bitirme (ADR-041; S8 canlı denemesine kadar KAPALI; G-SEC: tercih dosyasından açılmaz, yalnız ortam)"),
