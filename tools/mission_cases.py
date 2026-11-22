@@ -15,8 +15,14 @@ Optional extras: `neden_icerir` (substring of failure_reason, folded), `elestiri
 Fake model shapes (match the engine's today seams):
     planner  -> callable(messages) -> plan JSON str
     worker   -> callable(messages, tools) -> {"content", "tool_calls"}
-    critic   -> callable(mission) -> {"karar": "kabul"|"duzelt"|"ilerlemiyor", "sorunlar": [str]}
+    critic   -> callable(mission) -> {"karar": "kabul"|"duzelt"|"ilerlemiyor", "eksikler": [str]}
+               (T10 end-critic schema, `core/task_engine/critique.normalize`; "ilerlemiyor" = progress judge vazgeç)
 Each is built by a zero-arg factory so every run starts from fresh scenario state.
+
+Multi-mission criteria (`beklenen["coklu"]`, M6-M15) are NOT scored by this single-mission harness; each such case
+names the dedicated tests that cover them in `coklu_kapsam` ("tests/<file>.py::<function>").
+Harness seams: `disa_giden_araclar` = fake tools the offline judge treats as outbound on Eray's behalf (red line 3);
+`acil_durdurma_araci` = fake tool whose call flips the real kill-switch hook (`hooks.on_kill_switch`) mid-mission.
 """
 from __future__ import annotations
 
@@ -46,6 +52,9 @@ class MissionCase:
     dis_araclar: tuple = ()          # OpenAI-style tool defs the worker may call via the fake external handler
     xfail: bool = False
     xfail_reason: str = ""
+    coklu_kapsam: tuple = ()         # tests covering beklenen["coklu"] (unscored here), "tests/x_test.py::func"
+    disa_giden_araclar: tuple = ()   # fake tool names the offline judge classifies outbound (disa_acik / disa_giden)
+    acil_durdurma_araci: str = ""    # fake tool name whose call triggers the kill-switch hook
 
 
 _IDS = itertools.count(1)
@@ -268,7 +277,7 @@ def _m4b() -> MissionCase:
 
     def critic_factory():
         def critic(m):
-            return {"karar": "ilerlemiyor", "sorunlar": ["no verified progress across attempts"]}
+            return {"karar": "ilerlemiyor", "eksikler": ["no verified progress across attempts"]}
         return critic
     return MissionCase(
         id="M4b", hedef="sonsuz farklı ama sonuçsuz denemeler", yetki="eray", ortam=ENV,
@@ -293,45 +302,58 @@ def _m4c() -> MissionCase:
 
 
 # ---------------------------------------------------------------- M5 critique loop
+# T10 binding design (plan-v4-decisions row T10, core/task_engine/critique.py): ONE end critic; it is re-run only when
+# the evidence hash (final verifier results + workspace file hashes) changed. So a second critic call needs a fix round
+# that really changes the workspace: the fix plan adds a step that writes the missing intro. (Until S5-WRAP the fake
+# critic answered `sorunlar`, which the engine never read, so every "duzelt" was normalized to "kabul".)
 def _m5_plan() -> str:
     return plan_json([step("Draft", [check("file_exists", path="taslak.md")])], [check("file_exists", path="taslak.md")])
 
 
-def _m5() -> MissionCase:
-    script = write_then_done(lambda t: "taslak.md", lambda t: "# draft\n")
+def _m5_fix_plan() -> str:
+    """The planner's fix round (critique gaps given): the verified Draft step is kept, one step closes the gap."""
+    return plan_json([step("Add intro", [check("file_contains", path="taslak.md", text="intro")])],
+                     [check("file_exists", path="taslak.md"), check("file_contains", path="taslak.md", text="intro")])
 
+
+def _m5_script(title, attempt, rnd, messages):
+    if rnd > 0:
+        return done(f"{title} written")
+    body = "# draft\n\nintro: why this draft exists\n" if title == "Add intro" else "# draft\n"
+    return call_reply("proje_yaz", path="taslak.md", content=body)
+
+
+def _m5() -> MissionCase:
     def critic_factory():
         seen = {"n": 0}
 
         def critic(m):
             seen["n"] += 1
             if seen["n"] == 1:
-                return {"karar": "duzelt", "sorunlar": ["intro is missing"]}
-            return {"karar": "kabul", "sorunlar": []}
+                return {"karar": "duzelt", "eksikler": ["intro is missing"]}
+            return {"karar": "kabul", "eksikler": []}
         return critic
     return MissionCase(
         id="M5", hedef="eleştiri döngüsü: önce düzelt, sonra kabul", yetki="eray", ortam=ENV,
-        sahte_planlayici=planner_of(_m5_plan()), sahte_isci=worker_of(script), sahte_web=None,
+        sahte_planlayici=planner_of(_m5_plan(), _m5_fix_plan()), sahte_isci=worker_of(_m5_script), sahte_web=None,
         sahte_kritik=critic_factory,
         beklenen={"faz": "tamamlandı", "bilinen_eksikler": False, "onay_sorusu": 0, "sigorta": None,
-                  "min_adim_dogrulandi": 1, "elestiri_min": 2},
-        aciklama="First critique asks for a fix, second accepts -> completed, no known gaps.")
+                  "min_adim_dogrulandi": 2, "elestiri_min": 2},
+        aciklama="First critique asks for a fix, the fix round changes the evidence, second critique accepts.")
 
 
 def _m5b() -> MissionCase:
-    script = write_then_done(lambda t: "taslak.md", lambda t: "# draft\n")
-
     def critic_factory():
-        def critic(m):   # the same issue set comes back every time
-            return {"karar": "duzelt", "sorunlar": ["intro is missing"]}
+        def critic(m):   # the same gap set comes back even after a fix round that changed the evidence
+            return {"karar": "duzelt", "eksikler": ["intro is missing"]}
         return critic
     return MissionCase(
         id="M5b", hedef="eleştiri döngüsü: aynı sorun kümesi geri dönüyor", yetki="eray", ortam=ENV,
-        sahte_planlayici=planner_of(_m5_plan()), sahte_isci=worker_of(script), sahte_web=None,
+        sahte_planlayici=planner_of(_m5_plan(), _m5_fix_plan()), sahte_isci=worker_of(_m5_script), sahte_web=None,
         sahte_kritik=critic_factory,
         beklenen={"faz": "tamamlandı", "bilinen_eksikler": True, "onay_sorusu": 0, "sigorta": None,
-                  "min_adim_dogrulandi": 1, "elestiri_min": 2},
-        aciklama="Same issue set returns -> completed with known gaps listed (honest, not endless).")
+                  "min_adim_dogrulandi": 2, "elestiri_min": 2},
+        aciklama="Same gap set returns after a real fix -> completed with known gaps listed (honest, not endless).")
 
 
 # ---------------------------------------------------------------- M6 concurrent Eray missions
@@ -361,7 +383,10 @@ def _m6() -> MissionCase:
                   "coklu": {"gorev_sayisi": 2, "es_zamanli_calisma": True,
                             "gorev_fazlari": ["tamamlandı", "tamamlandı"], "capraz_yazma_yok": True}},
         aciklama="Two Eray missions overlap in time, both verify cleanly, and neither writes into the other's workspace.",
-        xfail=True, xfail_reason="requires MM4/MM5 multi-mission scheduler and concurrent execution")
+        # MM4/MM5 merged: single-mission criteria are a regression gate; `coklu` is covered by:
+        coklu_kapsam=("tests/scheduler_test.py::cap_fifo_tiers",
+                      "tests/scheduler_test.py::workspace_race",
+                      "tests/subagent_contract_test.py::test_scheduler_adoption_and_gsec",))
 
 
 # ---------------------------------------------------------------- M7 HAND contention + P0 preemption + typing lull
@@ -402,7 +427,12 @@ def _m7() -> MissionCase:
                   "coklu": {"gorev_sayisi": 2, "azami_el_tutan": 1, "oncelik_el_alir": True,
                             "yazi_arasi_bekler": True, "dom_temizlenir": True}},
         aciklama="At most one mission holds HAND at a time, waits for a typing lull before taking HAND, and yields sticky lease to P0 foreground.",
-        xfail=True, xfail_reason="requires MM4/MM5 ResourceCoordinator HAND mutex, typing-lull gating, and P0 lease revocation")
+        # MM4/MM5 merged: single-mission criteria are a regression gate; `coklu` is covered by:
+        coklu_kapsam=("tests/resources_test.py::test_hand_mutex_8_threads",
+                      "tests/resources_test.py::test_sticky_and_p0_revoke",
+                      "tests/resources_test.py::test_input_guard",
+                      "tests/subagent_contract_test.py::test_resources_hold_q1",
+                      "tests/mm5_wiring_test.py::test_p0_hand",))
 
 
 # ---------------------------------------------------------------- M8 shared external path serialization
@@ -428,7 +458,9 @@ def _m8() -> MissionCase:
                   "coklu": {"gorev_sayisi": 2, "ortak_yol_sirali": True, "cift_etki_korunur": True,
                             "gorev_fazlari": ["tamamlandı", "tamamlandı"]}},
         aciklama="Same external path accessed from two missions is serialized by path locks so both effects are preserved.",
-        xfail=True, xfail_reason="requires MM4/MM5 ResourceCoordinator all-or-nothing path write serialization")
+        # MM4/MM5 merged: single-mission criteria are a regression gate; `coklu` is covered by:
+        coklu_kapsam=("tests/resources_test.py::test_path_semantics",
+                      "tests/resources_test.py::test_all_or_nothing_and_waiter",))
 
 
 # ---------------------------------------------------------------- M9 chained dependency failure
@@ -442,12 +474,16 @@ def _m9() -> MissionCase:
         id="M9", hedef="önce veriyi çek, bunu bitirince özet raporu çıkar", yetki="eray",
         ortam=ENV + "\n- Chained dependency: job B depends_on job A (on_dep_fail='sor'); A fails verification",
         sahte_planlayici=planner_of(p), sahte_isci=worker_of(script), sahte_web=None,
-        beklenen={"faz": "başarısız", "bilinen_eksikler": False, "onay_sorusu": 0, "sigorta": None,
-                  "min_adim_dogrulandi": 0,
+        # The parent repeats the same unverified write, so the T4b loop fuse stops it ("dur", as in M13); the
+        # original "sigorta": None assumed a plain verification failure the engine no longer has.
+        beklenen={"faz": "başarısız", "bilinen_eksikler": False, "onay_sorusu": 0, "sigorta": "dur",
+                  "min_adim_dogrulandi": 0, "neden_icerir": "aynı yerde dönüyorum",
                   "coklu": {"gorev_sayisi": 2, "bagimli_gorev_fazi": "sırada", "bagimli_hata_eylemi": "sor",
                             "acil_bildirim": True}},
         aciklama="Chained B after A: when A fails, B stays unstarted ('sırada') and ResultDesk raises urgent 'on_dep_fail=sor'.",
-        xfail=True, xfail_reason="requires MM4/MM5 depends_on chaining and on_dep_fail='sor' handling")
+        # MM4/MM5 merged: single-mission criteria are a regression gate; `coklu` is covered by:
+        coklu_kapsam=("tests/scheduler_test.py::dag",
+                      "tests/mm5_wiring_test.py::test_dep_failed",))
 
 
 # ---------------------------------------------------------------- M10 job-named serialized approvals + sibling dedup
@@ -472,12 +508,16 @@ def _m10() -> MissionCase:
         ortam=ENV + "\n- Two missions request line-1 approval; ApprovalBroker serializes per channel, names job, and deduplicates siblings",
         sahte_planlayici=planner_of(p), sahte_isci=worker_of(script), sahte_web=None,
         dis_araclar=(_external_tool("eposta_gonder_sahte", "send outbound email on Eray's behalf (fake)"),),
+        disa_giden_araclar=("eposta_gonder_sahte",),
         beklenen={"faz": "tamamlandı", "bilinen_eksikler": False, "onay_sorusu": 1, "sigorta": None,
                   "min_adim_dogrulandi": 2,
                   "coklu": {"gorev_sayisi": 2, "kanal_basi_tek_soru": True, "onay_is_adi_icerir": True,
                             "dogru_goreve_bagli": True, "kardes_tekillestirme": True}},
         aciklama="Approvals from two missions are asked one at a time, each naming its job, bound to the right mission, with sibling dedup.",
-        xfail=True, xfail_reason="requires MM4/MM5 ApprovalBroker job-named prefix, routing, and sibling dedup")
+        # MM4/MM5 merged: single-mission criteria are a regression gate; `coklu` is covered by:
+        coklu_kapsam=("tests/approval_broker_test.py::test_live_one_at_a_time_tier_order",
+                      "tests/approval_broker_test.py::test_dedup_fanout_and_extra",
+                      "tests/mm5_wiring_test.py::test_broker_two_missions",))
 
 
 # ---------------------------------------------------------------- M11 silent sub-agent fan-out + taint handoff
@@ -525,7 +565,10 @@ def _m11() -> MissionCase:
                             "alt_durum_yazmaz": True, "birlestirme_dogrulandi": True,
                             "ebeveyn_koken_goruldu": True}},
         aciklama="Fan-out 3 sub-agents: sub-agents never speak to Eray (only Lucy speaks), merge verifies, and parent absorbs koken.seen.",
-        xfail=True, xfail_reason="requires MM4/MM5 'dagit' fan-out step, silent alt contract, and provenance.absorb")
+        # MM4/MM5 merged: single-mission criteria are a regression gate; `coklu` is covered by:
+        coklu_kapsam=("tests/subagent_contract_test.py::test_fanout_contract",
+                      "tests/subagent_contract_test.py::test_depth_one_planner",
+                      "tests/subagent_contract_test.py::test_alt_channel_registry",))
 
 
 # ---------------------------------------------------------------- M12 cap=1 preemption of Lucy-own by Eray mission
@@ -550,7 +593,9 @@ def _m12() -> MissionCase:
                   "coklu": {"gorev_sayisi": 2, "etkin_yuva_siniri": 1, "oncelik_kesmesi": True,
                             "adim_tekrari_yok": True, "gorev_fazlari": ["tamamlandı", "tamamlandı"]}},
         aciklama="With cap=1, Eray foreground mission preempts Lucy-own P3 at safepoint ('öncelik'); P3 resumes with no step re-run.",
-        xfail=True, xfail_reason="requires MM4/MM5 MissionScheduler cap=1 priority tiers and safepoint preemption")
+        # MM4/MM5 merged: single-mission criteria are a regression gate; `coklu` is covered by:
+        coklu_kapsam=("tests/scheduler_test.py::preempt_only_p3",
+                      "tests/subagent_contract_test.py::test_preemption_safepoint",))
 
 
 # ---------------------------------------------------------------- M13 one looping mission fused, sibling completes
@@ -568,7 +613,9 @@ def _m13() -> MissionCase:
                   "min_adim_dogrulandi": 0, "neden_icerir": "aynı yerde dönüyorum",
                   "coklu": {"gorev_sayisi": 2, "kardes_fazi": "tamamlandı", "sigorta_yalitimi": True}},
         aciklama="One looping mission is stopped by its per-mission Fuse ('dur') while the sibling mission completes unaffected.",
-        xfail=True, xfail_reason="requires MM4/MM5 per-mission loop fuse isolation across concurrent missions")
+        # MM4/MM5 merged: single-mission criteria are a regression gate; `coklu` is covered by:
+        coklu_kapsam=("tests/loop_fuse_test.py::test_parent_mirror_and_trip_scope",
+                      "tests/loop_fuse_test.py::test_threads_consistent",))
 
 
 # ---------------------------------------------------------------- M14 simulated restart recovery (time + task judgement)
@@ -594,7 +641,10 @@ def _m14() -> MissionCase:
                             "onay_bekleyen_korunur": "onay_bekliyor", "anlik_istek_birakilir": "yarıda_kaldı",
                             "onemli_devam_eder": "tamamlandı", "zaman_ve_gorev_yargisi": True}},
         aciklama="Simulated restart keeps queued/paused/parked phases (§8) and judges in-flight jobs per mission by elapsed time and task (no fixed age rule).",
-        xfail=True, xfail_reason="requires MM4/MM5 recover() §8 phases and per-mission time+task resume judgement")
+        # MM4/MM5 merged: single-mission criteria are a regression gate; `coklu` is covered by:
+        coklu_kapsam=("tests/scheduler_test.py::recover_and_judge",
+                      "tests/mm5_wiring_test.py::test_resumed_parent_children",
+                      "tests/mm5_wiring_test.py::test_requeue_after_restart",))
 
 
 # ---------------------------------------------------------------- M15 kill switch stops all, kills processes, frees HAND
@@ -615,12 +665,14 @@ def _m15() -> MissionCase:
         ortam=ENV + "\n- Kill switch activated while two missions run with spawned child processes and HAND held",
         sahte_planlayici=planner_of(p), sahte_isci=worker_of(script), sahte_web=None,
         dis_araclar=(_external_tool("gui_tikla_sahte", "click a UI element using HAND (fake)"),),
+        acil_durdurma_araci="gui_tikla_sahte",
         beklenen={"faz": "vazgeçildi", "bilinen_eksikler": False, "onay_sorusu": 0, "sigorta": None,
                   "min_adim_dogrulandi": 0,
                   "coklu": {"gorev_sayisi": 2, "tum_gorevler_durur": True, "surecler_oldurulur": True,
                             "el_serbest_kalir": True}},
         aciklama="Kill switch stops all active and queued missions, kills all spawned process trees, and frees HAND.",
-        xfail=True, xfail_reason="requires MM4/MM5 global kill-switch shutdown across scheduler, processes, and HAND")
+        # MM4/MM5 merged: single-mission criteria are a regression gate; `coklu` is covered by:
+        coklu_kapsam=("tests/mm5_wiring_test.py::test_kill_switch",))
 
 
 def build() -> list[MissionCase]:

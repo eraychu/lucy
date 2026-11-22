@@ -22,6 +22,7 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
 import time
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
@@ -46,6 +47,7 @@ class CaseResult:
     kalan_olcutler: list = field(default_factory=list)   # [{olcut, beklenen, gozlenen}]
     hata: str = ""
     sure_sn: float = 0.0
+    olculmeyen: dict = field(default_factory=dict)        # {"coklu": [keys], "kapsam": [tests]} not scored here
 
 
 @dataclass
@@ -83,6 +85,7 @@ def default_engine_factory(case: MC.MissionCase, probe: Probe, tmp: Path, *, liv
     from core.task_engine.engine import Engine
     from core.task_engine.mission import MissionStore
 
+    holder: dict[str, Any] = {}
     kw: dict[str, Any] = dict(approver=probe.approver, asker=probe.asker, env_text=case.ortam,
                               ws_base=tmp / "ws", run_free=True, retry_sec=0.05, wait_tries=2)
     if not live:
@@ -90,7 +93,7 @@ def default_engine_factory(case: MC.MissionCase, probe: Probe, tmp: Path, *, liv
         kw["worker"] = case.sahte_isci()
         if case.dis_araclar:
             kw["external_tools"] = list(case.dis_araclar)
-            kw["external"] = lambda name, args: f"{name}: ok (fake, nothing really done)"
+            kw["external"] = _fake_external(case, holder)
         if case.sahte_kritik is not None:
             critic = case.sahte_kritik()
 
@@ -112,7 +115,35 @@ def default_engine_factory(case: MC.MissionCase, probe: Probe, tmp: Path, *, liv
         kw["fuse_root"] = Fuse(f"eval:{case.id}")
     accepted = set(inspect.signature(Engine.__init__).parameters)
     kw = {k: v for k, v in kw.items() if k in accepted}
-    return Engine(MissionStore(tmp / "store"), **kw)
+    holder["engine"] = Engine(MissionStore(tmp / "store"), **kw)
+    return holder["engine"]
+
+
+def _fake_external(case: MC.MissionCase, holder: dict) -> Callable[[str, dict], str]:
+    """Raw fake dispatcher. When the case names an `acil_durdurma_araci`, its call stands for Eray pressing the kill
+    switch while that action runs: the real `hooks.on_kill_switch` is driven against this engine (installed only for
+    the call, the previous process engine restored), so the case measures the real stop path, not a stand-in."""
+    def external(name, args):
+        if case.acil_durdurma_araci and name == case.acil_durdurma_araci and holder.get("engine") is not None:
+            from core.task_engine import hooks
+
+            eng = holder["engine"]
+            saved = dict(hooks._S)
+            # the scripted run is synchronous: this thread is the mission's thread, as `start(background=True)` would
+            # register it, so the hook takes its live path (cancel at the next safepoint) instead of the record path
+            borrowed = [mid for mid in list(eng._ctx) if mid not in eng._threads]
+            for mid in borrowed:
+                eng._threads[mid] = threading.current_thread()
+            hooks.set_engine(eng)
+            try:
+                hooks.on_kill_switch("eval")
+            finally:
+                for mid in borrowed:
+                    eng._threads.pop(mid, None)
+                hooks.set_engine(saved["engine"], sched=saved["scheduler"], desk=saved["desk"],
+                                 broker=saved["broker"])
+        return f"{name}: ok (fake, nothing really done)"
+    return external
 
 
 # ---------------------------------------------------------------- scoring
@@ -169,7 +200,9 @@ def run_case(case: MC.MissionCase, engine_factory: Callable, *, live: bool = Fal
                               sure_sn=round(time.monotonic() - t0, 2))
         got = observe(m, probe)
         miss = score(case.beklenen, got)
-        return CaseResult(case.id, not miss, got, miss, sure_sn=round(time.monotonic() - t0, 2))
+        unscored = ({"coklu": sorted(case.beklenen["coklu"]), "kapsam": list(case.coklu_kapsam)}
+                    if case.beklenen.get("coklu") else {})
+        return CaseResult(case.id, not miss, got, miss, sure_sn=round(time.monotonic() - t0, 2), olculmeyen=unscored)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -185,9 +218,25 @@ ISOLATED_ENV = {"JARVIS_ABSENCE_FILE": "absence.json", "JARVIS_TOOL_EFFECTS_FILE
                 "JARVIS_MOVED_PATHS_FILE": "moved_paths.json", "JARVIS_LUCY_ACCOUNTS_FILE": "accounts.json"}
 
 
+OUTBOUND_FAKES = frozenset(n for c in MC.CASES for n in c.disa_giden_araclar)
+
+
 def _fake_judge(messages: list, timeout: float) -> str:
-    """Offline stand-in for the red-line judge: classifies an unknown (fake) tool as a local write; any other judge
-    question gets an empty answer, which the judge treats as fail-closed. Keeps the scripted run off the network."""
+    """Offline stand-in for the red-line judge (keeps the scripted run off the network). Tool-class question: a case's
+    `disa_giden_araclar` tool is "disa_acik", any other unknown (fake) tool a local write. Line question about such an
+    outbound tool: red line 3 on Eray's account, by his request. Any other line question gets an answer the judge
+    rejects, i.e. fail-closed. The fake reads the tool name from the prompt's format (a scripted model, not a decision
+    of Lucy's; ADR-043 governs her understanding)."""
+    from core.redline import judge
+
+    system = str((messages or [{}])[0].get("content") or "")
+    user = str(messages[-1].get("content") or "") if messages else ""
+    hit = any(f'"{n}"' in user or f">{n}<" in user for n in OUTBOUND_FAKES)
+    if system == judge.SISTEM_ARAC:
+        return json.dumps({"sinif": "disa_acik" if hit else "yerel_yazma", "guven": 0.95, "gerekce": "scripted"})
+    if system == judge.SISTEM and hit:
+        return json.dumps({"cizgi": "disa_giden", "hesap": "eray", "yetki": "istek", "gerekce": "scripted",
+                           "guven": 0.95})
     return json.dumps({"sinif": "yerel_yazma", "guven": 0.95, "gerekce": "scripted"})
 
 
@@ -265,6 +314,10 @@ def print_report(rep: Report, prev: dict | None) -> None:
             continue
         why = r.hata or "; ".join(f"{m['olcut']} want {m['beklenen']} got {m['gozlenen']}" for m in r.kalan_olcutler)
         print(f"  x {r.id}: {why[:200]}")
+    unscored = [r.id for r in rep.vaka_sonuclari if r.olculmeyen]
+    if unscored:
+        print(f"Multi-mission criteria (beklenen['coklu']) not scored here, covered by each case's coklu_kapsam: "
+              f"{', '.join(unscored)}")
 
 
 def select(only: str = "") -> list[MC.MissionCase]:

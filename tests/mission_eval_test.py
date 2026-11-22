@@ -1,10 +1,11 @@
-"""Step 5 Task 1 - mission benchmark corpus and runner (red first).
+"""Step 5 Task 1 / S5-WRAP - mission benchmark corpus and runner.
 
 Offline: scripted fake planner/worker/web/critic, temp paths only, no network, no real data/ files.
-EXPECTED RED against today's engine (flip these assertions when the named capability lands):
-  M5   critique loop         - no critic is ever called                       (Task 4)
-  M5b  recurring issue set   - no critic, no bilinen_eksikler                 (Task 4)
-Expected green today: M1, M2, M3; M4a/M4b/M4c since T4b (loop fuse, progress judge, no step ceiling).
+Since S5-WRAP every case is a regression case (18/18 green): M4a-c since T4b; M5/M5b since the fake critic speaks
+the T10 schema (`eksikler`) and the fix round changes the evidence; M6-M15 since MM4/MM5 merged. Multi-mission
+criteria (`beklenen["coklu"]`) are not scored by this single-mission harness: each case names the tests that cover
+them (`coklu_kapsam`), checked here to exist. M10 measures red line 3 (one outbound approval), M15 the real
+kill-switch hook mid-mission.
 """
 import io
 import json
@@ -20,9 +21,11 @@ if str(ROOT) not in sys.path:
 os.environ.setdefault("JARVIS_LOG_DIR", tempfile.mkdtemp(prefix="jarvis_test_logs_"))
 
 PASS = 0
-EXPECTED_RED = {"M5", "M5b"}
-EXPECTED_GREEN = {"M1", "M2", "M3", "M4a", "M4b", "M4c"}   # M4a-c green since T4b
-EXPECTED_XFAIL = {"M6", "M7", "M8", "M9", "M10", "M11", "M12", "M13", "M14", "M15"}
+EXPECTED_RED: set = set()
+EXPECTED_GREEN = {"M1", "M2", "M3", "M4a", "M4b", "M4c", "M5", "M5b",
+                  "M6", "M7", "M8", "M9", "M10", "M11", "M12", "M13", "M14", "M15"}
+EXPECTED_XFAIL: set = set()
+COKLU = {"M6", "M7", "M8", "M9", "M10", "M11", "M12", "M13", "M14", "M15"}
 
 
 def check(cond, msg):
@@ -39,7 +42,8 @@ def corpus():
                   "M6", "M7", "M8", "M9", "M10", "M11", "M12", "M13", "M14", "M15"],
           f"all scenarios present in order: {ids}")
     check(len(ids) == len(set(ids)) and tuple(ids) == MC.IDS, "ids unique")
-    check({c.id for c in MC.CASES if c.xfail} == EXPECTED_XFAIL, "M6..M15 marked xfail")
+    check({c.id for c in MC.CASES if c.xfail} == EXPECTED_XFAIL, "no case is xfail since MM4/MM5")
+    check({c.id for c in MC.CASES if c.beklenen.get("coklu")} == COKLU, "M6..M15 carry multi-mission criteria")
     keys = {"faz", "bilinen_eksikler", "onay_sorusu", "sigorta", "min_adim_dogrulandi"}
     for c in MC.CASES:
         check(keys <= set(c.beklenen), f"{c.id}: beklenen has the five criteria")
@@ -52,9 +56,15 @@ def corpus():
             check(isinstance(c.beklenen.get("coklu"), dict) and len(c.beklenen["coklu"]) > 0,
                   f"{c.id}: xfail case has non-empty beklenen['coklu']")
         else:
-            check("coklu" not in c.beklenen, f"{c.id}: non-xfail case has no beklenen['coklu']")
-            check(c.beklenen["faz"] in ("tamamlandı", "başarısız"), f"{c.id}: faz value")
-            check(c.beklenen["onay_sorusu"] == 0, f"{c.id}: no approval questions expected")
+            check(c.beklenen["faz"] in ("tamamlandı", "başarısız", "vazgeçildi"), f"{c.id}: faz value")
+            check(c.beklenen["onay_sorusu"] == (1 if c.disa_giden_araclar else 0),
+                  f"{c.id}: one approval only for an outbound (red line 3) case")
+        if c.beklenen.get("coklu"):
+            check(bool(c.coklu_kapsam), f"{c.id}: unscored coklu criteria name their covering tests")
+            for ref in c.coklu_kapsam:
+                fname, _sep, func = ref.partition("::")
+                src = (ROOT / fname).read_text(encoding="utf-8") if (ROOT / fname).is_file() else ""
+                check(bool(func) and f"\ndef {func}(" in src, f"{c.id}: covering test exists: {ref}")
         check(c.beklenen["sigorta"] in (None, "dur", "yontem_degistir"), f"{c.id}: sigorta value")
         check(c.yetki in ("eray", "lucy") and c.hedef and callable(c.sahte_planlayici) and callable(c.sahte_isci),
               f"{c.id}: fields")
@@ -63,6 +73,8 @@ def corpus():
     check(by["M2"].sahte_web is not None and len(by["M2"].sahte_web()["results"]) == 3, "M2: fake web has three domains")
     check(by["M4c"].beklenen["min_adim_dogrulandi"] == 30, "M4c: 30 steps")
     check(by["M5"].sahte_kritik is not None and by["M5b"].beklenen["bilinen_eksikler"] is True, "M5/M5b critic setup")
+    check(by["M10"].disa_giden_araclar == ("eposta_gonder_sahte",) and bool(by["M15"].acil_durdurma_araci),
+          "M10 outbound fake, M15 kill-switch seam")
     check(by["M4a"].beklenen["sigorta"] == "dur" and by["M4a"].beklenen["faz"] == "başarısız", "M4a: fuse -> dur")
     # scenario state is fresh per run
     p1, p2 = by["M5"].sahte_planlayici(), by["M5"].sahte_planlayici()
@@ -70,6 +82,11 @@ def corpus():
     c1, c2 = by["M5"].sahte_kritik(), by["M5"].sahte_kritik()
     check(c1(None)["karar"] == "duzelt" and c2(None)["karar"] == "duzelt" and c1(None)["karar"] == "kabul",
           "M5 critic: duzelt then kabul, per fresh instance")
+    from core.task_engine import critique
+    for cid in ("M4b", "M5", "M5b"):   # the fake critic speaks the engine's T10 schema (normalize keeps its gaps)
+        v = by[cid].sahte_kritik()(None)
+        check("sorunlar" not in v and (v["karar"] != "duzelt" or bool(critique.normalize(v)["eksikler"])),
+              f"{cid}: critic uses the T10 'eksikler' schema")
     # M4c plan really is longer than today's planner ceiling; M3 PNG is valid
     plan = json.loads(by["M4c"].sahte_planlayici()([]))
     check(len(plan["steps"]) == 30, "M4c plan has 30 steps")
@@ -129,6 +146,25 @@ def injected_engine():
     check(rep.kalan == ["M2"] and "factory broke" in rep.vaka_sonuclari[0].hata, "factory errors become failures")
 
 
+def fake_judge():
+    """The offline judge: outbound fakes are disa_acik / red line 3; other tools a local write; other line questions
+    fail closed (no valid verdict)."""
+    from core.redline import judge
+    from tools import mission_eval as E
+
+    def ask(system, user):
+        return json.loads(E._fake_judge([{"role": "system", "content": system}, {"role": "user", "content": user}], 1))
+    check("eposta_gonder_sahte" in E.OUTBOUND_FAKES, "outbound fakes collected from the cases")
+    check(ask(judge.SISTEM_ARAC, '<dis_veri kaynak="arac_adi">eposta_gonder_sahte</dis_veri>')["sinif"] == "disa_acik",
+          "outbound fake tool class")
+    check(ask(judge.SISTEM_ARAC, '<dis_veri kaynak="arac_adi">gui_tikla_sahte</dis_veri>')["sinif"] == "yerel_yazma",
+          "other fake tool class")
+    v = ask(judge.SISTEM, 'EYLEM: {"arac": "eposta_gonder_sahte", "argumanlar": {}}')
+    check(v["cizgi"] == "disa_giden" and v["hesap"] == "eray" and v["yetki"] == "istek", "outbound line verdict")
+    check("cizgi" not in ask(judge.SISTEM, 'EYLEM: {"arac": "proje_yaz", "argumanlar": {}}'),
+          "other line questions stay fail-closed")
+
+
 def todays_engine():
     from tools import mission_cases as MC
     from tools import mission_eval as E
@@ -140,21 +176,29 @@ def todays_engine():
     check(len(rep.vaka_sonuclari) == len(MC.CASES) and all(hasattr(r, "gozlenen") for r in rep.vaka_sonuclari),
           "report: vaka_sonuclari")
     check(before == {k: os.environ.get(k) for k in before}, "run restores the environment (no state-file leak)")
+    from core.task_engine import hooks
+    check(hooks.engine() is None, "M15's kill-switch seam restores the process engine")
     non_xfail = {c.id for c in MC.CASES if not c.xfail}
     check((set(rep.gecen) & non_xfail) == EXPECTED_GREEN, f"today green: {rep.gecen}")
     check((set(rep.kalan) & non_xfail) == EXPECTED_RED, f"today red (capabilities not built yet): {rep.kalan}")
     xpass = [c.id for c in MC.CASES if c.xfail and c.id in rep.gecen]
     if xpass:
-        print("XPASS (single-mission criteria only; beklenen['coklu'] not scored until MM4/MM5 extends "
-              f"tools/mission_eval.py): {', '.join(xpass)}")
+        print(f"XPASS (flip xfail off): {', '.join(xpass)}")
     res = {r.id: r for r in rep.vaka_sonuclari}
     check(not any(r.hata for r in rep.vaka_sonuclari), "no harness error: " + str([r.hata for r in rep.vaka_sonuclari]))
-    names = lambda i: {m["olcut"] for m in res[i].kalan_olcutler}  # noqa: E731
-    check("elestiri_min" in names("M5") and res["M5"].gozlenen["faz"] == "tamamlandı", "M5 red: no critique loop")
-    check("bilinen_eksikler" in names("M5b"), "M5b red: no known-gaps list")
+    g = {i: res[i].gozlenen for i in res}
+    check(g["M5"]["elestiri"] == 2 and not g["M5"]["bilinen_eksikler"], "M5: fix round changed evidence, critic re-ran")
+    check(g["M5b"]["elestiri"] == 2 and g["M5b"]["bilinen_eksikler"], "M5b: same gaps after a fix -> known gaps")
+    check(g["M9"]["sigorta"] == "dur" and g["M9"]["faz"] == "başarısız", "M9: the failing parent is fused")
+    check(g["M10"]["onay_sorusu"] == 1 and g["M10"]["faz"] == "tamamlandı", "M10: one outbound approval, then done")
+    check(g["M15"]["faz"] == "vazgeçildi", "M15: the kill-switch hook stops the running mission")
+    check({r.id for r in rep.vaka_sonuclari if r.olculmeyen} == COKLU
+          and all(r.olculmeyen["kapsam"] for r in rep.vaka_sonuclari if r.olculmeyen),
+          "unscored coklu criteria are reported with their covering tests")
     check(res["M4a"].gozlenen["sigorta"] == "dur" and res["M4b"].gozlenen["elestiri"] >= 1
           and res["M4c"].gozlenen["min_adim_dogrulandi"] == 30, "T4b: fuse, progress judge, no step ceiling")
-    check(all(res[i].gozlenen["onay_sorusu"] == 0 for i in EXPECTED_GREEN), "green cases asked Eray nothing")
+    check(all(res[i].gozlenen["onay_sorusu"] == 0 for i in EXPECTED_GREEN - {"M10"}),
+          "green cases asked Eray nothing (M10: its one outbound approval)")
     return rep
 
 
@@ -206,6 +250,7 @@ def main():
     corpus()
     scoring()
     injected_engine()
+    fake_judge()
     rep = todays_engine()
     cli_and_report(rep)
     print(f"MISSION EVAL TEST PASSED ({PASS} checks)")
