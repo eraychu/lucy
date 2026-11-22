@@ -1,4 +1,4 @@
-"""`Anlam` şeması (sürüm 10) —Eray'ın bir sözünün bağlamıyla anlaşılmış hali (ADR-043).
+"""`Anlam` şeması (sürüm 11) —Eray'ın bir sözünün bağlamıyla anlaşılmış hali (ADR-043).
 
 Kalıp değil zengin anlam (Eray, 2026-11-19 madde 11): alanların çoğu serbest metindir. Sabit adlı tek yer
 `durum_degisikligi.tur`: Lucy'nin bedeninin/otoritelerinin YAPABİLDİĞİ işlerin adları (bir arayüz; anlamı sınırlamaz).
@@ -14,8 +14,10 @@ import re
 from dataclasses import dataclass, field
 
 # v6 (Y2): bekleyen_sorular[].ilgili zorunlu bool; v7 (tur 5): vazgec.is_id; v8 (Adım 3): oneri_cevabi;
-# v9 (C3 Duygu): Anlam.ciddi (korunan iş ayrımı) + tutum ilgisizlik; v10 (CT1 B2): tutum baskasini_tercih
-SCHEMA_VERSION = 10
+# v9 (C3 Duygu): Anlam.ciddi (korunan iş ayrımı) + tutum ilgisizlik; v10 (CT1 B2): tutum baskasini_tercih;
+# v11 (step 5 U; already carries family oz_kod from health slice C2): is_id on beklet/devam_et/vazgec + new oncele,
+# Hedef.sonra_is_id (chain after an open job) and Hedef.oncelik ("hemen"); ordinals resolve via acik_isler sira_no.
+SCHEMA_VERSION = 11
 KIME = ("lucy", "baska", "kendi", "belirsiz")
 # Lucy'nin bugün uygulayabildiği durum değişiklikleri (yeni yetenek = buraya ad + `soul/self_control.apply_change`).
 DURUM_TURLERI = ("sessizlik", "konusabilirsin", "anlatim_kapat", "yerinde_dur", "gezinebilirsin", "otur", "uzan",
@@ -26,7 +28,14 @@ DURUM_TURLERI = ("sessizlik", "konusabilirsin", "anlatim_kapat", "yerinde_dur", 
                  "vazgec",
                  # v5 (ADR-044 C1): Eray Lucy'nin bir davranışını daha çok/az istiyor ya da eski haline dönmesini
                  # istiyor — Lucy'nin kabul ettiği bir RİCA (huy ayarı değil; core/mind/rapport).
-                 "rica")
+                 "rica",
+                 # v11 (step 5 U): Eray wants an open job (acik_isler) done before the others.
+                 "oncele")
+# v11: change types that may name an open job (`is_id`); the job-control ones run through task_engine.hooks.kontrol
+# (contracts.KONTROL_EYLEMLERI). Without is_id, beklet/devam_et keep their meaning for Lucy's current speech/turn.
+IS_KIMLIKLI = ("beklet", "devam_et", "vazgec", "oncele")
+# v11: Hedef.oncelik — only "hemen" (Eray wants it ahead of the queue); anything else reads as "" (normal order).
+HEDEF_ONCELIKLERI = ("hemen",)
 # v5 (ADR-044): ricanın etkilediği davranış (arayüz kataloğu; "konusma" şemsiye, "genel" hepsi), yönü ve ne zamana kadar
 # geçerli olduğu (anlama modeli sözden çıkarır; core/mind/rapport duruma bakarak bitirir — süre sayısı yok).
 DAVRANISLAR = ("genel", "konusma", "yorum", "seslenme", "ic_ses", "anlatim", "hareket", "jest", "kuslik", "saka")
@@ -104,7 +113,7 @@ class DurumDegisikligi:
     davranis: str = ""        # v5: rica için (DAVRANISLAR)
     yon: str = ""             # v5: rica için (YONLER)
     gecerlilik: str = "belirsiz"   # v5: rica ve sessizlik için (GECERLILIK)
-    is_id: str | None = None       # v7: vazgec için — bağlamdaki açık işlerden modelin seçtiği kimlik
+    is_id: str | None = None       # v7: vazgec; v11: also beklet/devam_et/oncele — an id listed in acik_isler
     # Tur 6 N2: model bir kimlik yazdı ama doğrulanamadı (biçim, büyük harf, serbest metin, listede yok). "Kimlik yok"
     # (belirsiz vazgec → en son açık iş) ile karıştırılmaz: böyle bir vazgec hiçbir işi kapatmaz.
     is_id_gecersiz: bool = False
@@ -129,6 +138,11 @@ class Hedef:
     kisitlar: tuple = ()
     yetenek: str = "diger"   # v3: YETENEKLER'den
     guncel: bool = False     # v3: Eray en yeni/güncel olanı istiyor
+    # v11: start this only after the open job `sonra_is_id` finishes ("bunu bitirince şunu yap"); validated like
+    # is_id. Written but unverifiable → None + sonra_is_id_gecersiz (never chains to a guessed job, never starts now).
+    sonra_is_id: str | None = None
+    sonra_is_id_gecersiz: bool = False
+    oncelik: str = ""        # v11: HEDEF_ONCELIKLERI or "" (normal order)
 
 
 @dataclass(frozen=True)
@@ -209,7 +223,10 @@ class Anlam:
                                                              if d.is_id_gecersiz else "")
                                                     for d in self.durum_degisikligi))
         if self.hedefler:
-            parts.append("hedef: " + ", ".join(f"{h.yetenek}:{h.eylem} {h.nesne}".strip()[:60] for h in self.hedefler))
+            parts.append("hedef: " + ", ".join(
+                f"{h.yetenek}:{h.eylem} {h.nesne}".strip()[:60]
+                + (f" (sonra {h.sonra_is_id})" if h.sonra_is_id else " (sonra geçersiz)" if h.sonra_is_id_gecersiz
+                   else "") + (f" ({h.oncelik})" if h.oncelik else "") for h in self.hedefler))
         if self.hizli_eylem:
             parts.append("hızlı: " + ", ".join(f"{h.ad} {h.nesne}".strip() for h in self.hizli_eylem))
         if self.tutum:
@@ -260,13 +277,14 @@ def _kisitlar(v) -> tuple:
     return tuple(_s(k, 120) for k in v if k)
 
 
-_IS_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,16}")
+_IS_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,16}")   # format check only (ADR-043)
 
 
 def _is_id(tur: str, v, is_ids) -> str | None:
-    """v7: `vazgec`in iş kimliği. Yalnız kısa bir kimlik dizesi; `is_ids` verilmişse (bağlamda listelenen açık işler)
-    yalnız onlardan biri. Geçersiz/bilinmeyen kimlik → None (uydurma kimlik bir işi kapatmaz)."""
-    if tur != "vazgec" or not isinstance(v, str):
+    """v7/v11: iş kimliği (`IS_KIMLIKLI` türleri ve Hedef.sonra_is_id için tur "sonra"). Yalnız kısa bir kimlik dizesi;
+    `is_ids` verilmişse (bağlamda listelenen açık işler) yalnız onlardan biri. Geçersiz/bilinmeyen kimlik → None
+    (uydurma kimlik bir işi kapatmaz, bekletmez, öne almaz)."""
+    if tur not in (*IS_KIMLIKLI, "sonra") or not isinstance(v, str):
         return None
     v = v.strip()
     if not _IS_ID_RE.fullmatch(v) or (is_ids is not None and v not in is_ids):
@@ -274,8 +292,8 @@ def _is_id(tur: str, v, is_ids) -> str | None:
     return v
 
 
-def _vazgec_ids(v, is_ids) -> list[tuple[str | None, bool]]:
-    """Tur 6 N2: `vazgec.is_id` alanı → [(kimlik, geçersiz mi)]. Alan yok / null / boş dize → [(None, False)] (kimlik
+def _vazgec_ids(v, is_ids, tur: str = "vazgec") -> list[tuple[str | None, bool]]:
+    """Tur 6 N2 (v11: every `IS_KIMLIKLI` type): `is_id` alanı → [(kimlik, geçersiz mi)]. Alan yok / null / boş dize → [(None, False)] (kimlik
     verilmedi). Liste → her öğe ayrı vazgec (model birden çok işi tek alana yazdı). Yazılmış ama doğrulanamayan kimlik
     → (None, True): hiçbir iş kapanmaz (en son işe düşmez)."""
     vals = v if isinstance(v, list) else [v]
@@ -283,7 +301,7 @@ def _vazgec_ids(v, is_ids) -> list[tuple[str | None, bool]]:
     for x in vals:
         if x is None or (isinstance(x, str) and not x.strip()):
             continue
-        ok = _is_id("vazgec", x, is_ids)
+        ok = _is_id(tur, x, is_ids)
         out.append((ok, ok is None))
     return out or [(None, False)]
 
@@ -304,7 +322,8 @@ def _oneri(v) -> OneriCevabi | None:
 
 def parse(text: str, is_ids=None) -> Anlam | None:
     """Model çıktısını katı biçimde okur. Bilinmeyen değer, eksik zorunlu alan → None. `is_ids`: bağlamda listelenen
-    açık işlerin kimlikleri (verilirse `vazgec.is_id` yalnız bunlardan biri olabilir)."""
+    açık işlerin kimlikleri (verilirse `IS_KIMLIKLI` türlerinin `is_id`si ve `Hedef.sonra_is_id` yalnız
+    bunlardan biri olabilir; v11)."""
     d = _extract_json(text)
     if d is None:
         return None
@@ -335,7 +354,7 @@ def parse(text: str, is_ids=None) -> Anlam | None:
                     return None   # ricanın davranışı/yönü uydurulmaz
             else:
                 davranis, yon = "", ""
-            ids = _vazgec_ids(c.get("is_id"), is_ids) if tur == "vazgec" else [(None, False)]
+            ids = _vazgec_ids(c.get("is_id"), is_ids, tur) if tur in IS_KIMLIKLI else [(None, False)]
             for is_id, gecersiz in ids:
                 degisiklik.append(DurumDegisikligi(tur=tur, ayrinti=_s(c.get("ayrinti")), kapsam=_s(c.get("kapsam"), 60),
                                                    siddet=_conf(c.get("siddet")) or 0.0, davranis=davranis, yon=yon,
@@ -354,9 +373,15 @@ def parse(text: str, is_ids=None) -> Anlam | None:
             yetenek = str(h.get("yetenek") or "diger").strip().lower()
             if yetenek not in YETENEKLER:
                 return None
+            sonra_ham = h.get("sonra_is_id")
+            sonra = _is_id("sonra", sonra_ham, is_ids)
+            sonra_yazildi = not (sonra_ham is None or (isinstance(sonra_ham, str) and not sonra_ham.strip()))
+            oncelik = str(h.get("oncelik") or "").strip().lower()
             hedef_list.append(Hedef(eylem=_s(h.get("eylem"), 80), nesne=_s(h.get("nesne"), 200),
                                     kisitlar=_kisitlar(h.get("kisitlar")),
-                                    yetenek=yetenek, guncel=h.get("guncel") is True))
+                                    yetenek=yetenek, guncel=h.get("guncel") is True, sonra_is_id=sonra,
+                                    sonra_is_id_gecersiz=sonra_yazildi and sonra is None,
+                                    oncelik=oncelik if oncelik in HEDEF_ONCELIKLERI else ""))
         hedefler = tuple(hedef_list)
         tutum = []
         for t in d.get("tutum") or []:

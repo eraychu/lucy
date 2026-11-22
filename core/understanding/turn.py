@@ -18,8 +18,16 @@ _MEDIA = {"medya_sonraki": "next", "medya_onceki": "prev", "medya_oynat_duraklat
           "ses_ac": "volume_up", "ses_kis": "volume_down"}
 
 
-def _turs(anlam: Anlam) -> set:
-    return {d.tur for d in anlam.changes()}
+def _job_targeted(d, running: str = "") -> bool:
+    """v11: a beklet/devam_et/oncele aimed at a listed job other than the running one (or an unverifiable id) is job
+    control (soul/self_control → hooks.kontrol), not a pause/resume of Lucy's current speech or turn."""
+    if d.tur not in ("beklet", "devam_et", "oncele"):
+        return False
+    return d.tur == "oncele" or d.is_id_gecersiz or (bool(d.is_id) and d.is_id != running)
+
+
+def _turs(anlam: Anlam, running: str = "") -> set:
+    return {d.tur for d in anlam.changes() if not _job_targeted(d, running)}
 
 
 def _only_quick(anlam: Anlam) -> bool:
@@ -103,7 +111,7 @@ def decide_interruption(anlam: Anlam | None, paused: bool, running: str = "") ->
         return "durum"
     if _for_someone_else(anlam):
         return "surdur"
-    turs = _turs(anlam)
+    turs = _turs(anlam, running)
     if "programi_kapat" in turs and anlam.guven >= KAPANMA_MIN_CONF:
         return "kapan"
     from core.mind.commitments import vazgec_targets

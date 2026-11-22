@@ -198,6 +198,36 @@ def followup_plan(goal: str, extra: str, base: Plan | None, job_id: str = "") ->
                 job_id=job_id)
 
 
+def _order_hints(anlam) -> list[str]:
+    """v11: the order Eray gave for a new job (`Hedef.sonra_is_id` / `oncelik`), told to Lucy's brain as facts. The
+    chained start itself belongs to the task engine (hooks.start after=/oncelik=, MM5); nothing here starts a job."""
+    out: list[str] = []
+    for h in getattr(anlam, "hedefler", ()) or ():
+        ne = " ".join(p for p in (h.eylem, h.nesne) if p)[:80]
+        if h.sonra_is_id:
+            # MM5 drops the second sentence once hooks.start(after=...) chains the job for real.
+            out.append(f"Eray «{ne}» işini {h.sonra_is_id} işi bittikten sonra istiyor; o iş bitmeden başlatma. "
+                       f"Sıralı başlatma henüz bağlı değil: bitince kendiliğinden başlatacağına söz verme.")
+        elif h.sonra_is_id_gecersiz:
+            out.append(f"Eray «{ne}» işini başka bir iş bitince istiyor ama hangi iş olduğu anlaşılmadı; başlatmadan "
+                       f"önce ona hangi işi kastettiğini sor.")
+        if h.oncelik == "hemen":
+            out.append(f"Eray «{ne}» işini sıradaki işlerden önce, hemen istiyor.")
+    return out
+
+
+def _control_hints(anlam) -> list[str]:
+    """v11: a job control Eray asked for (beklet/devam_et/oncele with is_id). Until MM5 wires `hooks.kontrol` (stub:
+    always "YAPILMADI") Lucy must not claim it. Tool-lane turns only (a chat-lane plan's hint never reaches the brain);
+    a done control alone is answered by turn_control `_reply_if_only_change`. MM5 replaces this with the real result."""
+    out: list[str] = []
+    for d in anlam.changes():
+        if d.tur in ("beklet", "devam_et", "oncele") and d.is_id:
+            out.append(f"Eray {d.is_id} işi için «{d.tur}» istedi; görev denetimi bunu uygulamadı: yaptım deme, "
+                       f"henüz yapamadığını kendi sözünle söyle.")
+    return out
+
+
 def _chat(query: str = "") -> Plan:
     return Plan(lane="chat", families=(), tools=frozenset(), hint="", prefetch=None, query=query)
 
@@ -247,6 +277,7 @@ def plan_for(anlam) -> Plan | None:
     if held_drop(anlam):   # tur 7 R7-3: açık hedef yapılır; belirsiz vazgec bekler — Lucy hangi işi diye sorar
         hints.append(f"Eray bir işinden vazgeçtiğini de söyledi ama hangisi belli değil; hiçbir işi kapatmadın. "
                      f"Ona sor: {anlam.netlestir}")
+    hints += _order_hints(anlam) + _control_hints(anlam)
     prefetch = None
     if len(anlam.hedefler) == 1 and anlam.hedefler[0].yetenek == "video" and anlam.hedefler[0].nesne:
         h = anlam.hedefler[0]

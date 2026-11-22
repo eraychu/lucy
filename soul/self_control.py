@@ -55,6 +55,10 @@ def apply_change(change, utterance: str = "", source: str = "user") -> dict | No
         is_id = str(getattr(change, "is_id", "") or "")
         item = commitments.cancel(is_id) if is_id else commitments.cancel_latest()
         return {"kind": "vazgec", "closed": (item or {}).get("goal", ""), "is_id": (item or {}).get("id", "")}
+    if tur in _JOB_CONTROL and (tur == "oncele" or getattr(change, "is_id", None)
+                                or getattr(change, "is_id_gecersiz", False)):
+        return _control_job(change, tur)
+    # beklet/devam_et without a job id: Lucy's current speech/turn — the voice loop applies it (decide_interruption).
     if tur in ("sessizlik", "konusabilirsin", "anlatim_kapat"):
         from core import narration
         from core.mind import rapport
@@ -115,6 +119,39 @@ def apply_change(change, utterance: str = "", source: str = "user") -> dict | No
             out["davet"] = davet   # {bekliyor, sonuc ("gitti" | "kalmadi"), neden}: söz bu sonuçla uyuşmalı (§2.16)
         return out
     return None
+
+
+# v11 (step 5 U): understood control of a named open job. Execution is the frozen task-engine contract
+# `hooks.kontrol(is_id, eylem)` (core/task_engine/contracts.py §2); vazgec stays on the ledger (commitments.cancel).
+_JOB_CONTROL = ("beklet", "devam_et", "oncele")
+
+
+def _control_job(change, tur: str) -> dict:
+    """beklet/devam_et/oncele on the job `change.is_id` via `hooks.kontrol`. Result {"kind", "is_id", "ok", "sonuc"}:
+    `ok` only when the hook says it was done (tool-result reading: "YAPILMADI"/"BULUNAMADI" = not done) — an
+    unverifiable id controls nothing and the hook is not called."""
+    if getattr(change, "is_id_gecersiz", False):
+        return {"kind": tur, "is_id": "", "ok": False, "sonuc": "BULUNAMADI: iş kimliği doğrulanamadı"}
+    is_id = str(getattr(change, "is_id", "") or "")
+    try:
+        from core.task_engine import hooks
+
+        sonuc = str(hooks.kontrol(is_id, tur))
+    except (ImportError, AttributeError, OSError, RuntimeError, ValueError, TypeError) as exc:
+        _swallowed()
+        sonuc = f"YAPILMADI — görev denetimi çalışmadı ({type(exc).__name__})"
+    return {"kind": tur, "is_id": is_id, "ok": _done(sonuc), "sonuc": sonuc[:240]}
+
+
+def _done(sonuc: str) -> bool:
+    """Did the hook do it? The contract's reading is core.tool_result (format of Lucy's own tool text, not Eray's)."""
+    try:
+        from core import tool_result
+
+        return bool(tool_result.is_ok(sonuc, "gorev_kontrol"))
+    except (ImportError, AttributeError, TypeError, ValueError):
+        _swallowed()
+        return False
 
 
 def _deneyimi_kes() -> None:

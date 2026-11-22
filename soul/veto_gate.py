@@ -78,8 +78,10 @@ _RET_RE = re.compile(r"\[\s*ret\s*:\s*([^\[\]\n]*)\]?", re.IGNORECASE)
 
 
 def _protected(anlam) -> bool:
-    """Korunan iş mi? Yapısal: durum değişikliği, korunan aile (karışık istek dahil), hızlı işin ailesi, durdurma/kısma
-    hızlı işi (`KORUNAN_HIZLI`), `ciddi`."""
+    """Korunan iş mi? Yapısal: durum değişikliği (v11 iş denetimi beklet/devam_et/oncele dahil — Eray'ın işlerinin
+    sırası öfkeyle reddedilmez; hooks.kontrol'e gider), korunan aile (karışık istek dahil), hızlı işin ailesi,
+    durdurma/kısma hızlı işi (`KORUNAN_HIZLI`), `ciddi`. Sıralı yeni bir iş (`Hedef.sonra_is_id`/`oncelik`) yine
+    ailesine göre tartılır: sıra bilgisi işi korunan yapmaz (Lucy'nin iradesi daralmaz)."""
     if bool(getattr(anlam, "ciddi", False)) or tuple(getattr(anlam, "durum_degisikligi", ()) or ()):
         return True
     if any(str(getattr(h, "yetenek", "")) not in REDDEDILEBILIR for h in getattr(anlam, "hedefler", ()) or ()):

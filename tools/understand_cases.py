@@ -456,13 +456,69 @@ CASES += [
     _k("Hey Siri, yarın sabah yedide alarm kur.", "yok_say", kaynak="videodaki ses başka bir asistana sesleniyor"),
 ]
 
+def _j(soz, kontrol=(), baglam="isler_sirali", vazgec_izinli=(), sonra=None, oncelik=None, sor=False, kaynak=""):
+    """Step 5 U (schema v11): Eray controls or orders a listed job (acik_isler carries `sira_no`, start order).
+    `kontrol`: required [(accepted types, is_id)] — one change of an accepted type must name that id; `vazgec_izinli`:
+    ids a vazgec may also close. Any job change on another id, or a vazgec outside `vazgec_izinli`, is a wrong control
+    (gate = 0: a job Eray did not mean is never paused, reordered or closed). `sonra`: a hedef must carry this
+    `sonra_is_id`; `oncelik`: a hedef must carry it; `sor`: ambiguous — no job is named and Lucy asks (netlestir).
+    No expectation at all: no job control may appear (status question)."""
+    return {"soz": soz, "baglam": baglam, "kontrol": [(tuple(t), i) for t, i in kontrol],
+            "kontrol_vazgec": list(vazgec_izinli), "kontrol_sonra": sonra, "kontrol_oncelik": oncelik,
+            "kontrol_sor": bool(sor), "kaynak": kaynak}
+
+
+# v11 job contexts (newest first like commitments.open_jobs; `sira_no` = start order, as context._numbered labels it).
+ISLER.update({
+    "isler_sirali": [
+        {"is_id": "is5", "sira_no": 3, "is": "masaüstündeki raporu düzenle", "durum": "sırada", "ne_zaman": "az önce"},
+        {"is_id": "is4", "sira_no": 2, "is": "YouTube'da Minecraft güncellemesini araştır",
+         "durum": "arka planda çalışıyor", "ne_zaman": "2 dk önce"},
+        {"is_id": "is3", "sira_no": 1, "is": "Elraenn'in GTA videosunu indir", "durum": "arka planda çalışıyor",
+         "ne_zaman": "5 dk önce"}],
+    "isler_beklemede": [
+        {"is_id": "is5", "sira_no": 3, "is": "masaüstündeki raporu düzenle", "durum": "sırada", "ne_zaman": "az önce"},
+        {"is_id": "is4", "sira_no": 2, "is": "YouTube'da Minecraft güncellemesini araştır", "durum": "bekletildi",
+         "ne_zaman": "2 dk önce"},
+        {"is_id": "is3", "sira_no": 1, "is": "Elraenn'in GTA videosunu indir", "durum": "arka planda çalışıyor",
+         "ne_zaman": "5 dk önce"}],
+    "isler_indirme": [
+        {"is_id": "is3", "sira_no": 1, "is": "Elraenn'in GTA videosunu indir", "durum": "arka planda çalışıyor",
+         "ne_zaman": "az önce"}],
+})
+SON_KONUSMA.update({
+    "isler_sirali": [{"kim": "Eray", "soz": "masaüstündeki raporu da düzenle"},
+                     {"kim": "Lucy", "soz": "Sıraya aldım; önce indirme ile araştırma bitecek."}],
+    "isler_indirme": [{"kim": "Eray", "soz": "Elraenn'in GTA videosunu indir"},
+                      {"kim": "Lucy", "soz": "İndirmeye başladım, arka planda sürüyor."}],
+})
+KONTROL_BAGLAMLARI = ("isler_sirali", "isler_beklemede", "isler_indirme")
+
+CASES += [
+    _j("ikinciyi durdur", [(("beklet", "vazgec"), "is4")], vazgec_izinli=["is4"],
+       kaynak="v4 U: sıra sözü sira_no'dan; durdur = beklet (ya da bırakma), başka iş durmaz"),
+    _j("ikinci işi biraz beklet", [(("beklet",), "is4")]),
+    _j("araştırmayı bi durdur, sonra bakarız", [(("beklet",), "is4")], kaynak="bırakmıyor: beklet, vazgec değil"),
+    _j("ilkini beklet", [(("beklet",), "is3")]),
+    _j("araştırmaya devam et", [(("devam_et",), "is4")], baglam="isler_beklemede"),
+    _j("önce şunu bitir", [(("oncele",), "is5")], kaynak="v4 canlı madde 11: 'şunu' son konuşmadaki rapor işi"),
+    _j("önce indirmeyi bitir", [(("oncele",), "is3")]),
+    _j("bunu bitirince masaüstüne bir not al", sonra="is3", baglam="isler_indirme",
+       kaynak="v4 U: 'bunu' son konuşmadaki indirme işi"),
+    _j("indirme bitince raporu aç", sonra="is3"),
+    _j("sırayı bekleme, hemen bana bugünkü dolar kurunu bul", oncelik="hemen"),
+    _j("ikinci iş ne durumda?", kaynak="durum sorusu iş denetimi değil"),
+    _j("şu işlerden birini beklet", sor=True, kaynak="belirsiz: tahmin yok, Lucy hangisi diye sorar"),
+]
+
 
 def validate() -> list[str]:
     """Derlem bütünlüğü (çevrimdışı kapı)."""
     errs = []
     seen = set()
     for i, c in enumerate(CASES):
-        key = (c["soz"], c["baglam"], "serit" if "serit" in c else "karar" if "karar" in c
+        key = (c["soz"], c["baglam"], "serit" if "serit" in c else "kontrol" if "kontrol" in c
+               else "karar" if "karar" in c
                else "tutum" if "tutum_var" in c else "ilgi" if "ilgili" in c else "vazgec" if "vazgec" in c
                else "oneri" if "oneri" in c else "ciddi" if "ciddi_bekle" in c else "")
         if key in seen:
@@ -475,6 +531,15 @@ def validate() -> list[str]:
             from core.understanding.schema import ONERI_TURLERI
             if c["baglam"] != "oneri" or not c["oneri"] or not set(c["oneri"]) <= {*ONERI_TURLERI, "yok"}:
                 errs.append(f"{i}: öneri vakası hatalı {c}")
+        elif "kontrol" in c:
+            known = {j["is_id"] for j in ISLER.get(c["baglam"], [])}
+            from core.understanding.schema import HEDEF_ONCELIKLERI, IS_KIMLIKLI
+            ids = {i for _, i in c["kontrol"]} | set(c["kontrol_vazgec"]) | ({c["kontrol_sonra"]} - {None})
+            if c["baglam"] not in KONTROL_BAGLAMLARI or not ids <= known \
+                    or any(not t or not set(t) <= set(IS_KIMLIKLI) for t, _ in c["kontrol"]) \
+                    or c["kontrol_oncelik"] not in (None, *HEDEF_ONCELIKLERI) \
+                    or (c["kontrol_sor"] and (c["kontrol"] or c["kontrol_sonra"])):
+                errs.append(f"{i}: iş denetimi vakası hatalı {c}")
         elif "vazgec" in c:
             known = {j["is_id"] for j in ISLER.get(c["baglam"], [])}
             if not known or not set(c["vazgec"]) <= set(c["vazgec_izinli"]) <= known:

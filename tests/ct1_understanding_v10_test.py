@@ -158,9 +158,9 @@ def istem():
 def surum():
     from core.understanding import schema as S
 
-    check(S.SCHEMA_VERSION == 10, f"şema sürümü 10: {S.SCHEMA_VERSION}")
+    check(S.SCHEMA_VERSION >= 10, f"şema sürümü ≥ 10 (v11: step 5 U): {S.SCHEMA_VERSION}")
     a = P(ciddi=True, ek_istek=True)
-    check(a.surum == 10 and a.ciddi is True, "eski/ek alanlı çıktı geçerli, güncel sürümle etiketlenir")
+    check(a.surum == S.SCHEMA_VERSION and a.ciddi is True, "eski/ek alanlı çıktı geçerli, güncel sürümle etiketlenir")
     check(not hasattr(a, "ek_istek"), "Anlam'da ek_istek alanı yok (YAGNI)")
 
 

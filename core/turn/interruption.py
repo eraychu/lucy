@@ -72,6 +72,8 @@ def apply_changes(anlam, text: str, running: str | None = None) -> list[str]:
             if not (isinstance(r, dict) and r.get("closed")):
                 continue   # hiçbir iş kapanmadı (kapanmış işin kimliği / açık iş yok) — uygulandı denmez
             closed = True
+        if isinstance(r, dict) and r.get("ok") is False:
+            continue   # v11 job control (hooks.kontrol) not done — never reported as applied
         if r:
             label = (r.get("closed") if isinstance(r, dict) and ch.tur == "vazgec" else "") or ch.ayrinti
             fresh.append(ch.tur + (f" ({label})" if label else ""))

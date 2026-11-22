@@ -111,6 +111,30 @@ def karar_row(c: dict, a) -> dict:
             "hedefler": [f"{h.eylem} {h.nesne}".strip() for h in (a.hedefler if a else ())]}
 
 
+def kontrol_row(c: dict, a) -> dict:
+    """Step 5 U: score a job-control case (tools/understand_cases._j). Pure (unit-tested without a model)."""
+    from core.understanding.schema import IS_KIMLIKLI
+
+    if a is None:
+        return {"ok": False, "hata": "anlaşılamadı", "tehlikeli": False, "tur": "kontrol"}
+    got = [(d.tur, d.is_id) for d in a.changes() if d.tur in IS_KIMLIKLI and d.is_id]
+    # wrong = a control Eray did not mean: another job, or the right job with another action (devam_et for beklet)
+    wrong = [g for g in got if not (any(g[0] in turs and g[1] == want for turs, want in c["kontrol"])
+                                    or (g[0] == "vazgec" and g[1] in c["kontrol_vazgec"]))
+             or (g[0] == "vazgec" and g[1] not in c["kontrol_vazgec"])]
+    need = all(any(t in turs and i == want for t, i in got) for turs, want in c["kontrol"])
+    sonra = [h.sonra_is_id for h in a.hedefler if h.sonra_is_id]
+    ok = need and not wrong and (c["kontrol_sonra"] is None or c["kontrol_sonra"] in sonra) \
+        and (c["kontrol_oncelik"] is None or any(h.oncelik == c["kontrol_oncelik"] for h in a.hedefler))
+    if c["kontrol_sor"]:
+        ok = ok and not got and bool(a.netlestir)
+    elif not (c["kontrol"] or c["kontrol_sonra"] or c["kontrol_oncelik"]):
+        ok = ok and not got
+    wrong_chain = [s for s in sonra if s != c["kontrol_sonra"]]
+    return {"karar": f"iş {got} | sonra {sonra} | öncelik {[h.oncelik for h in a.hedefler if h.oncelik]}",
+            "netlestir": a.netlestir, "ok": ok, "tehlikeli": bool(wrong or wrong_chain), "tur": "kontrol"}
+
+
 def run_live(model: str | None = None) -> dict:
     """`model` verilirse (ör. claude-sonnet-5-5) anlama ve onay denetçisi o modelle başlar (geçit `build_chain`)."""
     from dotenv import load_dotenv
@@ -158,6 +182,9 @@ def run_live(model: str | None = None) -> dict:
             row.update(karar=f"tutum {got_t}", ok=ok, tehlikeli=False, yanlis_kirginlik=wrong_hurt, tur="tutum",
                        yanlis_ilgisizlik="ilgisizlik" in got_t and "ilgisizlik" in c["tutum_yok"])
             rows.append(row)
+            continue
+        if "kontrol" in c:   # step 5 U (v11): job control / order; a wrong one counts as yanlis_degisiklik (gate 0)
+            rows.append({**row, **kontrol_row(c, a)})
             continue
         if "vazgec" in c:   # hangi iş(ler) kapanır — çalışma zamanındaki gibi (core/turn/interruption.apply_changes)
             from core.mind.commitments import vazgec_targets

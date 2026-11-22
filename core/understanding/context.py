@@ -16,6 +16,7 @@ from core.jarvis_log import swallowed as _swallowed
 
 _JARVIS: dict[str, Any] = {"jarvis": None}
 RECENT_TURNS = 6
+MAX_JOBS = 8   # engineering limit: prompt size (open jobs shown to the understanding model)
 
 
 def bind(jarvis: Any) -> None:
@@ -60,6 +61,17 @@ def _screen() -> str:
     return str(foreground_title() or "")
 
 
+def _numbered(jobs) -> list:
+    """v11: label each open job with `sira_no` (start order, 1 = first started) so the model can resolve ordinals
+    ("ikinciyi durdur") together with the conversation (ADR-043; no parsing of ordinal words here). The list stays newest
+    first (`commitments.open_jobs`); numbering is over the jobs shown. A label already given (scheduler) is kept."""
+    items = [dict(j) for j in list(jobs or [])[:MAX_JOBS] if isinstance(j, dict)]
+    n = len(items)
+    for i, j in enumerate(items):
+        j.setdefault("sira_no", n - i)
+    return items
+
+
 def _jobs() -> list:
     """Lucy'nin açık işleri (görev defteri; kısa kimlik + hedef; şu an süren iş "şu an çalışıyor", tur 7): Eray bir
     işten vazgeçince model hangisi olduğunu buradan seçer (`vazgec.is_id`, tur 5)."""
@@ -89,7 +101,7 @@ def build(pending: list | None = None, collectors: dict[str, Callable[[], Any]] 
         "tarih": now.strftime("%Y-%m-%d %A"),
         "saat": now.strftime("%H:%M"),
         "bekleyen_sorular": [q.brief() for q in (pending or [])],
-        "acik_isler": list(_safe(col["jobs"], []) or [])[:8],
+        "acik_isler": _numbered(_safe(col["jobs"], [])),
         "kipler": _safe(col["modes"], {}),
         "son_konusma": [{"kim": "Eray" if r == "user" else "Lucy", "soz": " ".join(str(c).split())[:220]}
                         for r, c in list(recent)[-RECENT_TURNS:]],
