@@ -51,6 +51,9 @@ _KUYRUK_PAYI = 500
 _KUYRUK_EN_AZ = 200
 
 
+_FAIL_PREFIX = "- YAPAMADIĞIN son eylemler"
+
+
 def _fit_tail(tail: list, room: int) -> str:
     """Kuyruk `room` içinde: etiketler korunur, yalnız listeler kısalır; "son cümleler (TEKRAR ETME)" satırı öncelikli."""
     text = "\n".join(tail)
@@ -78,6 +81,8 @@ def _assemble(lines: list, absence_at: int, tail: list) -> str:
     if absence_part:
         lines.insert(absence_at, absence_part)
         keep.add(absence_at)
+    # The honesty line about failed actions is never trimmed for the (lower priority) memory section.
+    keep.update(i for i, ln in enumerate(lines) if ln.startswith(_FAIL_PREFIX))
     tail_min = min(len(tail_text), _KUYRUK_EN_AZ)
     while len("\n".join(lines)) + 1 + tail_min > BLOCK_MAX:
         cand = [i for i in range(len(lines)) if i not in keep]
@@ -199,6 +204,14 @@ class ConsciousnessSnapshot:
         work = commitments.prompt_line()
         if work:
             lines.append(work)
+        try:
+            from memory import hatiralar   # C6: emotionally weighted memories (own char cap; trimmed first)
+
+            mem = hatiralar.prompt_section()
+            if mem:
+                lines.append(mem)
+        except (ImportError, OSError, ValueError, TypeError, RuntimeError):  # memory section unreadable: block still built
+            _swallowed()
         # "Sen yokken olanlar" (Adım 4 S4.4) buraya girer; bloğun kalan yerine göre `_assemble` kurar.
         absence_at = len(lines)
         try:
@@ -206,7 +219,7 @@ class ConsciousnessSnapshot:
 
             fails = actions.recent_failures(300)
             if fails:
-                lines.append("- YAPAMADIĞIN son eylemler (yaptım DEME, nedenini dürüstçe söyle): "
+                lines.append(_FAIL_PREFIX + " (yaptım DEME, nedenini dürüstçe söyle): "
                              + "; ".join(f"{f['id']} → {f['reason']}" for f in fails[-3:]))
         except Exception:
             _swallowed()

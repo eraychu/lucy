@@ -75,7 +75,7 @@ def apply_in_background() -> None:
 
 
 FORGET_TABLES = ("messages", "session_summaries", "clipboard_history",
-                 "entity_embeddings", "entity_sources", "relations", "sources", "entities")
+                 "entity_embeddings", "entity_sources", "relations", "sources", "entities", "hatiralar")
 
 
 def forget_everything(db_path: Path | None = None, clear_gist: bool = True) -> dict:
@@ -101,6 +101,11 @@ def forget_everything(db_path: Path | None = None, clear_gist: bool = True) -> d
         from memory import embeddings
         embeddings._QUERY_CACHE.clear()
     except Exception:
+        _swallowed()
+    try:
+        from memory import hatiralar
+        hatiralar.invalidate_cache()   # drop the cached "Hatırladıkların" line with the table
+    except (ImportError, AttributeError):
         _swallowed()
     _log(f"KULLANICI İSTEĞİYLE HER ŞEY UNUTULDU: {out}")
     return out
