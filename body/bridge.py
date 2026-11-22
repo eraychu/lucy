@@ -41,11 +41,16 @@ class BridgeMixin:
         self._walk_dir = direction
         self._js(f"window.__lucy && window.__lucy.setLocomotion && window.__lucy.setLocomotion('{direction}')")
 
-    def _set_pose(self, pose, reason=""):
-        """Poz uygula: önce PostureMachine'e sor (tek otorite), kabul edilirse çiz."""
+    def _set_pose(self, pose, reason="", source=None):
+        """Poz uygula: önce PostureMachine'e sor (tek otorite), kabul edilirse çiz.
+
+        `source`: the command's own source (e.g. Eray's 'pencereye otur' = user) wins over the tag, so the
+        machine records who put her into the seat; without it the tag decides (shell physics = physical).
+        """
         tag = reason or sys._getframe(1).f_code.co_name
         from core import posture
-        d = posture.gate(pose, posture.source_from_tag(tag), tag)
+        src = posture.source_from_tag(f"cmd:{source}" if source else tag)
+        d = posture.gate(pose, src, tag)
         if not d.accepted:
             return False
         self._apply_pose_js(d.new, tag)
@@ -137,7 +142,7 @@ class BridgeMixin:
             self._set_pose("grabbed", reason="cmd:grab")
             self._record_pose_safe("grabbed")
         elif op == "sit_on_window":
-            ok, why = self._sit_on_window()
+            ok, why = self._sit_on_window(source=cmd.get("source"))
             try:
                 from core.mind import actions
                 if ok:

@@ -71,12 +71,22 @@ class LedgeMixin:
         except Exception:
             _swallowed()
 
-    def _sit_on_window(self) -> tuple[bool, str]:
-        """Sesli/LLM 'pencereye otur': uygun pencereyi seç, üstüne taşı, kenarına otur."""
+    def _sit_on_window(self, source=None) -> tuple[bool, str]:
+        """Sesli/LLM 'pencereye otur': uygun pencereyi seç, üstüne taşı, kenarına otur.
+
+        `source`: the command's source; the seat is recorded under it (E1: a seat Eray ordered stays his).
+        """
+        from core import posture
+        src = posture.source_from_tag(f"cmd:{source}" if source else "_sit_on_ledge")
         if getattr(self, "_sitting", None) is not None:
+            if source:
+                posture.gate("ledge_sitting", src, "pencereye otur (zaten kenarda)")  # E1: the seat becomes his
             return True, "zaten pencere kenarında"
         if self._dragging:
             return False, "şu an tutuluyor"
+        pre = posture.get_machine().decide("ledge_sitting", src)
+        if not pre.accepted:
+            return False, f"duruş izin vermedi: {pre.reason}"   # refuse before moving her up there
         try:
             rects = pet_windows.list_windows(self._own_hwnds())
         except Exception as exc:
@@ -99,12 +109,15 @@ class LedgeMixin:
         self._walk_target = None
         self._set_locomotion("stop")
         self.move(*self._clamp_pos(nx, ny))
-        if self._sit_on_ledge(original):
+        if self._sit_on_ledge(original, source=source):
             return True, f"'{pick.title[:40]}' penceresine oturdu"
         return False, f"'{pick.title[:40]}' kenarına oturamadı (dar/ekran dışı)"
 
-    def _sit_on_ledge(self, ledge) -> bool:
-        """Pencere üst kenarına otur; görünür title bar + yumuşak takip başlat."""
+    def _sit_on_ledge(self, ledge, source=None) -> bool:
+        """Pencere üst kenarına otur; görünür title bar + yumuşak takip başlat.
+
+        `source=None` = shell physics (drag-drop/fall onto a ledge) -> posture source `physical`.
+        """
         try:
             ledge = self._ledge_logical(ledge)
             drop = int(self._ledge_seat_drop_px())
@@ -138,7 +151,11 @@ class LedgeMixin:
             self._ledge_lost_count = 0
             self._ledge_teleport_count = 0
             self._ledge_settle_until = now + LEDGE_SETTLE_SEC
-            if self._set_pose("ledge_sitting") is False:
+            if source:
+                seat = self._set_pose("ledge_sitting", source=source)
+            else:
+                seat = self._set_pose("ledge_sitting")   # test stubs take no `source`
+            if seat is False:
                 # Makine reddettiyse kabuk "oturuyorum" sanmasın, dosyaya da yazılmasın (tek otorite).
                 self._sitting = None
                 _ledge_log(f"reject reason=posture_gate title={ledge.title!r}", level="warning")

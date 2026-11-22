@@ -201,7 +201,8 @@ def test_posture():
     posture.reset_machine()
 
     led = (ROOT / "body" / "ledge.py").read_text(encoding="utf-8")
-    check('if self._set_pose("ledge_sitting") is False:' in led, "kenara oturma makine kararına uymalı")
+    check('seat = self._set_pose("ledge_sitting")' in led and "if seat is False:" in led,
+          "kenara oturma makine kararına uymalı")
     loc = (ROOT / "body" / "locomotion.py").read_text(encoding="utf-8")
     check("int(LANDING_SEC * 1000)" in loc and "singleShot(750" not in loc, "tek iniş saati (kabuk)")
     js = (ROOT / "frontend" / "js" / "avatar.js").read_text(encoding="utf-8")

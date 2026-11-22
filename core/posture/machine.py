@@ -3,7 +3,11 @@
 Saf Python; Qt/ağ/disk bağımlılığı yok. Her poz isteği bir `source` ile gelir ve
 öncelik + kurallara göre kabul/ret kararı verilir:
 
-    user (4) > physical (3) > rule (2) > auto (1) > speech (0)
+    user (5) > physical (4) > rule (3) > self (2) > auto (1) > speech (0)
+
+`self` = Lucy's own decision (movement urge). `entered_source` remembers which source put her into the
+current posture: `self` may stand up only from a seat entered by self/auto/physical, never from a seat
+Eray (user) or a rule ordered (E1), never under the pose lock, never from sleeping/sulking (C5 K3).
 
 Temel kurallar:
   * Konuşma/jest (speech) BasePosture'u ASLA değiştirmez; yalnız UpperOverlay'i.
@@ -26,7 +30,8 @@ BASE_POSTURES = (
 )
 OVERLAYS = ("idle", "listening", "thinking", "speaking", "acting", "gesturing", "headpat")
 
-PRIORITY = {"speech": 0, "auto": 1, "rule": 2, "physical": 3, "user": 4}
+# Only membership and order are used (no stored numbers); renumbering is safe.
+PRIORITY = {"speech": 0, "auto": 1, "self": 2, "rule": 3, "physical": 4, "user": 5}
 
 SEATED = frozenset({"sitting", "ledge_sitting", "lying_side", "sleeping", "sulking"})
 
@@ -36,6 +41,9 @@ POSTURE_ACTIONS = {
     "lie_down": "lying_side", "sulk": "sulking", "stand": "standing",
 }
 PHYSICAL_FLOW = frozenset({"grabbed", "falling", "landing"})
+# Seats Lucy may leave by herself, and the sources whose seats she may leave (E1: never Eray's).
+SELF_LEAVABLE = frozenset({"sitting", "lying_side", "ledge_sitting"})
+SELF_LEAVE_FROM = frozenset({"self", "auto", "physical"})
 LANDING_SEC = 0.9
 
 
@@ -58,6 +66,7 @@ class PostureMachine:
     base: str = "standing"
     overlay: str = "idle"
     locked: bool = False
+    entered_source: str = "auto"   # source that put her into `base` (boot: auto)
     entered_at: float = field(default_factory=time.monotonic)
     history: list = field(default_factory=list)
     clock: object = field(default=time.monotonic, repr=False)
@@ -86,6 +95,8 @@ class PostureMachine:
             return out(True, "fiziksel olay")
         if cur in PHYSICAL_FLOW and src != "user":
             return out(False, f"{cur} sürerken {src} isteği uygulanmaz")
+        if src == "self":
+            return self._decide_self(cur, req, out)
         if cur == "ledge_sitting":
             if req == "sitting":
                 return out(False, "kenarda zaten oturuyor")
@@ -98,6 +109,32 @@ class PostureMachine:
             return out(False, f"otururken otomatik {req} reddedildi")
         return out(True, f"{src} isteği kabul")
 
+    def _decide_self(self, cur: str, req: str, out) -> Decision:
+        """Lucy's own posture choice (C5 K3). Only reached for a real change outside the physical flow."""
+        if self.locked:
+            return out(False, "poz kilitli (Eray'ın kuralı)")
+        if cur in ("sleeping", "sulking"):
+            return out(False, f"{cur} kendi otoritesinde")
+        if req not in ("standing", "walking", "sitting", "ledge_sitting"):
+            return out(False, f"kendiliğinden {req} yok")
+        if cur in ("standing", "walking"):
+            return out(True, "kendi kararı")   # ledge_sitting: the shell checks the geometry
+        if cur in SELF_LEAVABLE and req in ("standing", "walking"):
+            if self.entered_source in SELF_LEAVE_FROM:
+                return out(True, f"kendi kalkıyor ({self.entered_source} oturuşu)")
+            return out(False, "Eray oturttu" if self.entered_source == "user" else
+                       f"{self.entered_source} oturttu")
+        return out(False, f"{cur} iken kendiliğinden {req} yok")
+
+    def _claims_seat(self, d: Decision) -> bool:
+        """A stronger source re-asserting the posture she is already in takes ownership of it
+        (Eray says 'otur' while she sits by herself, also on a ledge: the seat becomes his)."""
+        if d.source == "speech" or PRIORITY.get(d.source, 0) <= PRIORITY.get(self.entered_source, 0):
+            return False
+        if d.accepted:
+            return d.new == d.old
+        return d.old == "ledge_sitting" and d.requested == "sitting"
+
     # ---- uygulama ----
     def request(self, pose: str, source: str, reason: str = "") -> Decision:
         with self._lock:
@@ -106,7 +143,10 @@ class PostureMachine:
                              source if source in PRIORITY else "auto")
             if d.changed:
                 self.base = d.new
+                self.entered_source = d.source
                 self.entered_at = self.clock()
+            elif self._claims_seat(d):
+                self.entered_source = d.source
             self._remember(d, reason)
             return d
 
@@ -129,7 +169,7 @@ class PostureMachine:
         with self._lock:
             self._settle()
             return {"base": self.base, "overlay": self.overlay, "locked": self.locked,
-                    "seated": self.base in SEATED}
+                    "seated": self.base in SEATED, "entered_source": self.entered_source}
 
     def recent(self, n: int = 15) -> list:
         with self._lock:
@@ -138,6 +178,7 @@ class PostureMachine:
     def _settle(self) -> None:
         if self.base == "landing" and self.clock() - self.entered_at >= LANDING_SEC:
             self.base = "standing"
+            self.entered_source = "physical"
             self.entered_at = self.clock()
 
     def _remember(self, d: Decision, reason: str) -> None:

@@ -6,7 +6,7 @@ Kullanım (kabuk dışındaki herkes):
     posture.request("sitting", "user", "kullanıcı 'otur' dedi")
     posture.current()            # -> "ledge_sitting" ...
 
-Kaynaklar: user > physical > rule > auto > speech (bkz. machine.py).
+Kaynaklar: user > physical > rule > self > auto > speech (bkz. machine.py; `self` = Lucy's own choice).
 
 Akış:
   * Masaüstü kabuğu (run_jarvis3d) `register_applier` ile kayıtlıysa istek onun
