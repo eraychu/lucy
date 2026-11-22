@@ -34,20 +34,25 @@
   (51 tools declared in `core/arac/*.py`, golden byte-identical), `b420fbc` step-5 T1 mission eval harness,
   `4380bf1` run_all longest-first. Full run 142/0/1, lint OK, redline_eval gate green. R3 (move executor bodies,
   delete legacy tables) is later step-5 work.
-- **Next stage (in progress 2026-11-22 ~04:40):** batch plan `.superpowers/sdd/2026-11-22-next-stage/plan.md` —
-  three parallel tracks: A = C4, B = step-5 tasks not touching C4's files, C = health slice. The adversarial critic
-  is reviewing it (findings → `critic.md` in the same folder); then ONE rebuttal round, fold the agreed items into
-  the plan, launch the three tracks as Workflows (watcher per wave, Sonnet foreground).
+- **Next stage RUNNING (2026-11-22 05:25; Eray away until 12:00, full authority):** plan v2
+  `.superpowers/sdd/2026-11-22-next-stage/plan.md` (critic converged, `critic.md` rounds 1–2). Main got `c03e104`
+  (`data_paths.atomic_write_text/json`) and `c8b5406` (untracked `data/preferences.json`). Three Workflows, each in its
+  own worktree OUTSIDE the repo: A = C4 `C:\Users\Eraychu\Jarvis-wt\a` (`lucy/ns-a-c4`, run `wf_fbafb97c-722`),
+  B = step-5 modules `...\b` (`lucy/ns-b-step5`, `wf_fd7c9b76-6a5`), C = health `...\c` (`lucy/ns-c-health`,
+  `wf_1d3b280b-398`). One full suite at a time: `python C:/Users/Eraychu/Jarvis-wt/suite.py <wt>` (OS lock; exit 75 =
+  busy). Parity run on the base: 144/0/1 + lint OK. Workflows end "ready-to-commit": the orchestrator reviews, commits
+  path-scoped on each branch, merges into main in readiness order, full suite on main, then ONE combined live session
+  on main (checklist at the end of plan.md). Track notes → `a-notes.md` / `b-notes.md` / `c-notes.md` (ADR drafts,
+  doc notes) in that folder. On restart: resume each run with its script under the session `workflows/scripts/` dir
+  and `resumeFromRunId`; if the journal is lost, read the worktree diffs + notes and hand-write a continuation.
 - **Next, binding plan:** `.superpowers/sdd/2026-11-21-adim5/plan-for-critic.md` v2–v2.2 (adversarial critic + one
   rebuttal round converged). Order: merge registry → **C4** (pre-flight `.superpowers/sdd/2026-11-22-c4-merak/`) in
   parallel only with step-5 tasks that touch none of C4's files (T0, T1 merge from worktree
   `.claude/worktrees/agent-a14ba1069fa12eb2c`, T10a/T11a/T13a/T7a pure modules, MM6, MM1) → rest of step 5 incl. MM1–MM6
   → C6 (pre-flight ready) → C5 → Y2 → step 6 → final round.
-- **Health slice** (from `.superpowers/sdd/arch-health-2026-11-22.md`, Gemini audit; verify claims first; goes through
-  the critic gate): prefetch_memory wiring (0.3–3.5 s per voice turn), self_awareness unpruned rglob (1–10 s stalls),
-  single SQLite module (WAL, busy_timeout, closing), idle Qt timers, atomic-write races, voice_gate/speculative waste,
-  background MCP connect, date-dependent tests, dev-console off-thread Qt read (`server.py` `_dev_monitors`). Can run in
-  parallel with C4; must finish before step-5 brain tasks.
+- **Health slice** = Track C above. The critic corrected the Gemini audit (`critic.md` Part 1): no WAL, no "handle
+  leak", no stray-db hunt, `ev.set()` order stays, memory is made faster rather than bounded. C6 voice_gate
+  unification and the rest of C8 (seeded drift, serial tests) wait until Track A is merged.
 - **Working rules (all in CLAUDE.md):** principles are guidance (hard limits firm); model by work type; parallel waves
   ≤4; watcher = Sonnet foreground; adversarial-critic gate for batch plans + one rebuttal round (mediator agent for
   big reviews); Antigravity routing (Gemini quota: weekly ~60% left on 2026-11-22 — use Argon/Hydrogen, Neon High
