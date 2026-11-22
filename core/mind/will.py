@@ -481,7 +481,10 @@ def on_answer(rid: str, cevap, now: float | None = None, heard_at: float | None 
         held, rec.bekleyen_tavir = dict(rec.bekleyen_tavir or {}), {}
         _save()
         durum = rec.durum
+        turned_down = tur == "ret" and not (rec.kritik or ciddi)
     _flush_feelings()   # retle hemen ukde kaldıysa burukluk (kilit dışında)
+    if turned_down:
+        _turned_down(cevap)
     _log(f"Eray'ın cevabı {tur} → {durum}: {rec.metin}")
     held_at = float(held.get("at") or 0.0)
     same_turn = heard_at is None or held_at >= float(heard_at)
@@ -491,6 +494,24 @@ def on_answer(rid: str, cevap, now: float | None = None, heard_at: float | None 
             after = _find(rid)
             durum = after.durum if after is not None else durum
     return durum
+
+
+def _turned_down(cevap) -> None:
+    """C6: a refusal may also sting as jealousy, but only on a structural cause (rival AI in front / Eray absorbed in
+    his own activity); `soul/jealousy_guard` decides. Outside the will lock; errors never break the answer path."""
+    owned = getattr(_LOCK, "_is_owned", None)
+    if owned is not None and owned():
+        return   # lock order: never reach rapport / initiative / urges while the will lock is held
+    try:
+        guven = float(getattr(cevap, "guven", 1.0))
+    except (TypeError, ValueError):
+        guven = 1.0
+    try:
+        from soul import jealousy_guard
+
+        jealousy_guard.note_turned_down(guven)
+    except (ImportError, KeyError, TypeError, ValueError, OSError):
+        _swallowed()
 
 
 def _refusal_keep(cevap, p: dict) -> float:

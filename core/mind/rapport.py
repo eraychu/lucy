@@ -66,10 +66,25 @@ class Izlenim:
     karsi_kanit: list = field(default_factory=list)
     at: float = 0.0
     durum: str = "gecerli"    # gecerli | birakildi
+    guncellendi: float = 0.0  # C6: last reinforce / weaken
+    kaynak: str = ""          # C6: who formed it ("tanima:<model>"; "" = older records)
 
+
+# C6: impressions may also target a feeling (jealousy sensitivity, `soul/jealousy_guard`); requests cannot.
+IZLENIM_DAVRANISLAR = (*DAVRANISLAR, "kiskanclik")
+# Exact-match targets: a "genel" request/impression does not tilt a feeling.
+_SADECE_KENDISI = ("kiskanclik",)
+# Engineering bounds (storage, not behaviour): evidence entries kept per impression, released impressions kept on disk,
+# evidence reference / paraphrase length. Evidence = "<eval_id>:<evidence_id> | <model paraphrase>" (PRIV: never raw
+# Eray text; the paraphrase is the model's).
+_KANIT_SAKLA = 12
+_BIRAKILDI_SAKLA = 30
+_REF_KIRP = 60
+_OZET_KIRP = 120
+_KANIT_AYRAC = " | "
 
 # `ops`: dosya okunamazken (unread) yapılan değiştirici işlemler (bırak, bitir, sıfırla, yeni ricanın eskiyi bitirmesi,
-# izlenim zayıflatma/bırakma). Dosya okununca dosyadaki kayıtlara da uygulanır (tur 3 #3).
+# izlenim güçlendirme/zayıflatma/bırakma, kanıt silme). Dosya okununca dosyadaki kayıtlara da uygulanır (tur 3 #3).
 _S: dict = {"ricalar": [], "izlenimler": [], "loaded": False, "readonly": False, "unread": False, "ops": []}
 
 
@@ -194,17 +209,75 @@ def _apply_op(op: tuple, ricalar: list, izlenimler: list) -> int:
             for i in izlenimler:
                 i.durum = "birakildi"
         return n
-    _k, izlenim_id, kanit = op
+    if kind == "forget_evidence":
+        for i in izlenimler:
+            if i.kanit or i.karsi_kanit:
+                i.kanit, i.karsi_kanit = [], []
+                n += 1
+        return n
+    izlenim_id = op[1]
     for i in izlenimler:
         if i.id != izlenim_id:
             continue
-        if kind == "weaken":
-            i.karsi_kanit.append(str(kanit)[:200])
-            return 1
-        if kind == "drop" and i.durum == "gecerli":
+        if kind == "drop":
+            if i.durum != "gecerli":
+                return 0
             i.durum = "birakildi"
             return 1
+        if kind in ("reinforce", "weaken"):
+            return _grade(i, op)
     return 0
+
+
+def _ref(entry: str) -> str:
+    """Evidence reference of a stored entry (`<eval_id>:<evidence_id>`; a legacy free-text entry is its own ref)."""
+    return str(entry).split(_KANIT_AYRAC, 1)[0].strip()
+
+
+def evidence(eval_id: str, evidence_id: str, ozet: str = "") -> str:
+    """C6 evidence entry: `<eval_id>:<evidence_id> | <model paraphrase ≤ 120>` (PRIV: never raw Eray text)."""
+    ref = f"{str(eval_id or '').strip()}:{str(evidence_id or '').strip()}"
+    return _entry(ref + (_KANIT_AYRAC + str(ozet) if str(ozet or "").strip() else ""))
+
+
+def _entry(kanit: object) -> str:
+    """Bound one evidence entry (engineering): ref ≤ 60, paraphrase ≤ 120, whitespace folded."""
+    text = " ".join(str(kanit or "").split())
+    if _KANIT_AYRAC in text:
+        ref, ozet = text.split(_KANIT_AYRAC, 1)
+        return f"{ref.strip()[:_REF_KIRP]}{_KANIT_AYRAC}{ozet.strip()[:_OZET_KIRP]}"
+    return text[:_OZET_KIRP]
+
+
+def _entries(kanit) -> tuple:
+    items = kanit if isinstance(kanit, (list, tuple)) else [kanit]
+    return tuple(e for e in (_entry(k) for k in items) if e)
+
+
+def _grade(i: Izlenim, op: tuple) -> int:
+    """Reinforce / graded weaken on one impression (live and replay share it). No-op when every evidence ref is
+    already recorded (a re-evaluated batch after a crash does not count twice)."""
+    kind, _id, entries, target, rate = op[0], op[1], op[2], op[3], op[4]
+    now = op[-1]
+    if i.durum != "gecerli":
+        return 0
+    store = i.kanit if kind == "reinforce" else i.karsi_kanit
+    known = {_ref(e) for e in store}
+    fresh = [e for e in entries if _ref(e) not in known]
+    if entries and not fresh:
+        return 0
+    store.extend(fresh)
+    del store[:-_KANIT_SAKLA]
+    s = float(i.siddet)
+    if kind == "reinforce":
+        s = max(s, target) if target is not None else s + (1.0 - s) * rate
+    else:
+        s = min(s, target) if target is not None else s * (1.0 - rate)
+        if s < op[5]:
+            i.durum = "birakildi"
+    i.siddet = max(0.0, min(1.0, s))
+    i.guncellendi = float(now)
+    return 1
 
 
 def _mutate(op: tuple) -> int:
@@ -224,8 +297,11 @@ def _save() -> None:
         tmp = STORE.with_suffix(".tmp")
         keep = [r for r in _S["ricalar"] if r.durum == "gecerli"] + \
                [r for r in _S["ricalar"] if r.durum != "gecerli"][-30:]
+        # engineering storage bound: every live impression + the latest released ones (oldest released go first)
+        gone = {id(i) for i in [i for i in _S["izlenimler"] if i.durum != "gecerli"][-_BIRAKILDI_SAKLA:]}
+        keep_i = [i for i in _S["izlenimler"] if i.durum == "gecerli" or id(i) in gone]
         tmp.write_text(json.dumps({"ricalar": [asdict(r) for r in keep],
-                                   "izlenimler": [asdict(i) for i in _S["izlenimler"]]},
+                                   "izlenimler": [asdict(i) for i in keep_i]},
                                   ensure_ascii=False, indent=1), encoding="utf-8")
         os.replace(tmp, STORE)
     except OSError:
@@ -430,14 +506,73 @@ def all_requests() -> list[Rica]:
         return list(_S["ricalar"])
 
 
+def _tanima_params() -> dict:
+    """`ic_dunya.tanima` (daily drift; core/mind/urges). Fallback values if urges cannot be read."""
+    try:
+        from core.mind import urges
+
+        p = urges.params()["tanima"]
+        return p if isinstance(p, dict) else {}
+    except (ImportError, KeyError, TypeError):
+        _swallowed()
+        return {}
+
+
+def strength_for(guc: str) -> float:
+    """Impression strength for the model's confidence word (`zayif | orta | guclu`; `ic_dunya.tanima.guc`)."""
+    table = _tanima_params().get("guc") or {}
+    if guc not in ("zayif", "orta", "guclu"):
+        raise ValueError(f"bilinmeyen güç: {guc}")
+    try:
+        return max(0.0, min(1.0, float(table[guc])))
+    except (KeyError, TypeError, ValueError):
+        return {"zayif": 0.35, "orta": 0.55, "guclu": 0.8}[guc]
+
+
+def _rate(key: str, fallback: float) -> float:
+    try:
+        return max(0.0, min(1.0, float(_tanima_params().get(key, fallback))))
+    except (TypeError, ValueError):
+        return fallback
+
+
+def _target(siddet) -> float | None:
+    return None if siddet is None else max(0.0, min(1.0, float(siddet)))
+
+
+def _build(metin: str, davranis: str = "", yon: str = "", siddet: float = 0.5, baglam: str = "", kanit=(),
+           kaynak: str = "", now: float | None = None) -> Izlenim:
+    """Validated new impression (no half impressions: an unknown target or a target without a direction is
+    rejected, not blanked; an info impression carries neither)."""
+    davranis, yon = str(davranis or ""), str(yon or "")
+    if davranis and davranis not in IZLENIM_DAVRANISLAR:
+        raise ValueError(f"bilinmeyen izlenim davranışı: {davranis}")
+    if davranis and yon not in ("artir", "azalt"):
+        raise ValueError(f"izlenimin yönü yok: {davranis}/{yon}")
+    if not davranis:
+        yon = ""
+    text = " ".join(str(metin or "").split())[:200]
+    if not text:
+        raise ValueError("boş izlenim")
+    now = time.time() if now is None else float(now)
+    return Izlenim(id=uuid.uuid4().hex[:10], metin=text, davranis=davranis, yon=yon,
+                   siddet=max(0.0, min(1.0, float(siddet))), baglam=str(baglam or "")[:40],
+                   kanit=list(_entries(kanit))[-_KANIT_SAKLA:] if kanit else [], at=now, guncellendi=now,
+                   kaynak=str(kaynak or "")[:60])
+
+
+def _grade_op(kind: str, izlenim_id: str, kanit, siddet, now: float) -> tuple:
+    if kind == "reinforce":
+        return ("reinforce", str(izlenim_id), _entries(kanit), _target(siddet), _rate("pekisme", 0.3), now)
+    return ("weaken", str(izlenim_id), _entries(kanit), _target(siddet), _rate("zayiflama", 0.35),
+            _rate("unutma_esigi", 0.2), now)
+
+
 def note_impression(metin: str, davranis: str = "", yon: str = "", siddet: float = 0.5, baglam: str = "",
-                    kanit: str = "", now: float | None = None) -> Izlenim:
-    """Lucy'nin Eray hakkında edindiği izlenim (kanıtıyla). Değerlendirmeyi model yapar (C6)."""
-    now = time.time() if now is None else now
-    i = Izlenim(id=uuid.uuid4().hex[:10], metin=" ".join(str(metin or "").split())[:200],
-                davranis=davranis if davranis in DAVRANISLAR else "", yon=yon if yon in ("artir", "azalt") else "",
-                siddet=max(0.0, min(1.0, float(siddet))), baglam=str(baglam or "")[:40],
-                kanit=[str(kanit)[:200]] if kanit else [], at=now)
+                    kanit: str = "", now: float | None = None, kaynak: str = "") -> Izlenim:
+    """Lucy'nin Eray hakkında edindiği izlenim (kanıtıyla). Değerlendirmeyi model yapar (C6). Katalog dışı davranış ya
+    da yönsüz davranış `ValueError` (yarım izlenim yazılmaz)."""
+    i = _build(metin, davranis, yon, siddet, baglam, kanit, kaynak, now)
     with _LOCK:
         _load()
         _S["izlenimler"].append(i)
@@ -446,11 +581,27 @@ def note_impression(metin: str, davranis: str = "", yon: str = "", siddet: float
     return i
 
 
-def weaken(izlenim_id: str, kanit: str, now: float | None = None) -> bool:
-    """Çelişen kanıt (sayaç değil; değerlendirme modelde)."""
+def reinforce(izlenim_id: str, kanit, siddet: float | None = None, now: float | None = None) -> bool:
+    """Destekleyen kanıt: kanıt eklenir; şiddet `siddet` verilmezse `ic_dunya.tanima.pekisme` payıyla doygunluğa (1)
+    yaklaşır, verilirse en az o değere çıkar (hiç düşmez). Kanıt kimliği zaten kayıtlıysa hiçbir şey olmaz."""
+    t = time.time() if now is None else float(now)
+    op = _grade_op("reinforce", izlenim_id, kanit, siddet, t)   # reads urges params: outside the rapport lock
     with _LOCK:
         _load()
-        if _mutate(("weaken", izlenim_id, kanit)):
+        if _mutate(op):
+            _save()
+            return True
+    return False   # yok / bırakılmış / aynı kanıt / okunamayan dosyada (defterde, okununca uygulanır)
+
+
+def weaken(izlenim_id: str, kanit, siddet: float | None = None, now: float | None = None) -> bool:
+    """Çelişen kanıt (sayaç değil; değerlendirme modelde): karşı kanıt eklenir; şiddet `zayiflama` payıyla (ya da
+    verilen değere) düşer; `unutma_esigi` altına inen izlenim bırakılır."""
+    t = time.time() if now is None else float(now)
+    op = _grade_op("weaken", izlenim_id, kanit, siddet, t)   # reads urges params: outside the rapport lock
+    with _LOCK:
+        _load()
+        if _mutate(op):
             _save()
             return True
     return False   # okunamayan dosyadaki izlenimse işlem defterde: okununca uygulanır (burada doğrulanmadı)
@@ -465,6 +616,77 @@ def drop(izlenim_id: str) -> bool:
     return False
 
 
+BATCH_ISLEMLER = ("yeni", "guclendir", "zayiflat", "birak")
+
+
+def _batch_evidence(islem: str, kanit) -> None:
+    """C6 batch ops carry evidence references (format check only): every entry starts with `<eval_id>:<evidence_id>`
+    (no spaces), so a raw sentence cannot land in `kanit` (PRIV) and the crash-replay dedupe always has a key."""
+    entries = _entries(kanit or ())
+    if not entries:
+        raise ValueError(f"kanıtsız izlenim işlemi: {islem}")
+    for e in entries:
+        ref = _ref(e)
+        a, sep, b = ref.partition(":")
+        if not (sep and a and b) or any(c.isspace() for c in ref):
+            raise ValueError(f"kanıt kimliği biçimi yanlış: {islem}")
+
+
+def apply_batch(ops, now: float | None = None) -> bool:
+    """C6 boundary evaluation result in one go: every op is validated first (an invalid op raises `ValueError` and
+    nothing is applied), then all are applied under one lock with a single save and a single log line.
+
+    Op shapes (dicts): `{"islem": "yeni", "metin", "davranis"?, "yon"?, "siddet", "baglam"?, "kanit": [..],
+    "kaynak"?}`; `{"islem": "guclendir" | "zayiflat", "izlenim_id", "kanit": [..], "siddet"?}`;
+    `{"islem": "birak", "izlenim_id"}`. Returns whether anything changed."""
+    t = time.time() if now is None else float(now)
+    plan: list = []
+    for op in ops or ():
+        if not isinstance(op, dict) or op.get("islem") not in BATCH_ISLEMLER:
+            raise ValueError(f"bilinmeyen izlenim işlemi: {op!r}"[:200])
+        islem = op["islem"]
+        if islem != "birak":
+            _batch_evidence(islem, op.get("kanit"))
+        if islem == "yeni":
+            plan.append(("yeni", _build(op.get("metin", ""), op.get("davranis", ""), op.get("yon", ""),
+                                        op.get("siddet", 0.5), op.get("baglam", ""), op.get("kanit") or (),
+                                        op.get("kaynak", ""), t)))
+            continue
+        iid = str(op.get("izlenim_id") or "")
+        if not iid:
+            raise ValueError(f"izlenim kimliği yok: {islem}")
+        if islem == "birak":
+            plan.append(("op", ("drop", iid, "")))
+        else:
+            kind = "reinforce" if islem == "guclendir" else "weaken"
+            plan.append(("op", _grade_op(kind, iid, op.get("kanit") or (), op.get("siddet"), t)))
+    if not plan:
+        return False
+    changed = 0
+    with _LOCK:
+        _load()
+        for kind, item in plan:
+            if kind == "yeni":
+                _S["izlenimler"].append(item)
+                changed += 1
+            else:
+                changed += 1 if _mutate(item) else 0
+        if changed:
+            _save()
+    _log(f"izlenimler güncellendi: {changed}/{len(plan)} işlem")
+    return bool(changed)
+
+
+def forget_evidence() -> int:
+    """"Her şeyi unut" (PRIV): izlenimler kalır, kanıt / karşı kanıt metinleri silinir. Etkilenen izlenim sayısı."""
+    with _LOCK:
+        _load()
+        n = _mutate(("forget_evidence",))
+        _save()
+    _log("izlenimlerin kanıtları silindi")
+    return n
+
+
 def impressions() -> list[Izlenim]:
     with _LOCK:
         _load()
@@ -472,6 +694,8 @@ def impressions() -> list[Izlenim]:
 
 
 def _applies(davranis: str, target: str) -> bool:
+    if davranis in _SADECE_KENDISI:
+        return target == davranis
     return target == davranis or target == "genel" or (target == "konusma" and davranis in KONUSMA_ALTI)
 
 
@@ -508,8 +732,10 @@ def prompt_line(current: dict | None = None, now: float | None = None) -> str:
                      + ". Bu sözleri tut; takılabilirsin ama bozma.")
     imps = impressions()
     if imps:
+        zayif = strength_for("orta")   # below "orta" = not yet sure (C6; no numbers in the line)
         parts.append("- Eray hakkında izlenimlerin: " + "; ".join(
-            f"«{i.metin}»" + (" (ama çelişen bir şey de gördün)" if i.karsi_kanit else "") for i in imps[-6:])
+            f"«{i.metin}»" + (" (henüz emin değilsin)" if i.siddet < zayif else "")
+            + (" (ama çelişen bir şey de gördün)" if i.karsi_kanit else "") for i in imps[-6:])
             + ". Davranışına yansıt; sorulursa nedenini anlat.")
     return "\n".join(parts)
 

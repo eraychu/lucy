@@ -229,7 +229,12 @@ def parametreler():
     p2 = U.params()
     check(p2 != p1, "başka gün başka küçük kayma")
     U.set_seed_for_tests(None)
-    check(U.params()["tohum"] == __import__("time").strftime("%Y-%m-%d"), "tohum = bugünün tarihi")
+    import time as _time
+
+    once = _time.strftime("%Y-%m-%d")
+    tohum = U.params()["tohum"]
+    sonra = _time.strftime("%Y-%m-%d")
+    check(tohum in (once, sonra), "tohum = bugünün tarihi (gece yarısı geçişine dayanıklı)")
 
 
 def is_parcacigi():
@@ -310,6 +315,12 @@ def kayma_dizisi_korunur():
         check(p["duygu"].pop("sahne") == mk["duygu"]["sahne"], f"params() duygu.sahne from _merak ({seed})")
         for key in mk["besleme"]:
             check(p["besleme"].pop(key) == mk["besleme"][key], f"params() besleme.{key} from _merak ({seed})")
+        # C6: tanima / hatira streams (separate drift) are merged in params(); _compute stays untouched.
+        tn = U._tanima(raw, seed)
+        check(p.pop("tanima") == tn["tanima"], f"params()['tanima'] from _tanima ({seed})")
+        for key in tn["besleme"]:
+            check(p["besleme"].pop(key) == tn["besleme"][key], f"params() besleme.{key} from _tanima ({seed})")
+        check(p.pop("hatira") == U._hatira(raw, seed)["hatira"], f"params()['hatira'] from _hatira ({seed})")
         check(p == U._compute(raw, seed), f"params() old keys == _compute(raw) ({seed})")
 
 
@@ -366,6 +377,43 @@ def merak_yedek():
     check(bozuk["merak"]["izleme_dikkati"] <= 1.0, "izleme_dikkati capped at 1")
     check(bozuk["merak"]["tepki_us"] > 0, "negative tepki_us -> fallback")
     check(isinstance(bozuk["duygu"]["sahne"]["sinir"], dict), "broken sahne axis -> fallback")
+
+
+def tanima_kaymasi():
+    """C6: impression / memory flow values drift daily from their own streams; persona is the single place."""
+    import yaml
+
+    U = _fresh()
+    raw = yaml.safe_load((ROOT / "config" / "persona.yaml").read_text(encoding="utf-8"))["ic_dunya"]
+    for key in ("pekisme", "zayiflama", "unutma_esigi"):
+        check(isinstance(raw["tanima"][key], (int, float)), f"persona ic_dunya.tanima.{key}")
+    for key in ("zayif", "orta", "guclu"):
+        check(isinstance(raw["tanima"]["guc"][key], (int, float)), f"persona ic_dunya.tanima.guc.{key}")
+        check(isinstance(raw["hatira"]["onem"][key], (int, float)), f"persona ic_dunya.hatira.onem.{key}")
+    for key in ("taban_tau_sn", "duygu_carpani", "ayrinti_us", "unutma_esigi", "anilma_artis"):
+        check(isinstance(raw["hatira"][key], (int, float)), f"persona ic_dunya.hatira.{key}")
+    check(isinstance(raw["besleme"]["geri_cevrilme"], (int, float)), "persona besleme.geri_cevrilme")
+    drift = float(raw["gunluk_kayma"])
+    pa = U.params()
+    t, h = pa["tanima"], pa["hatira"]
+    for key in ("pekisme", "zayiflama", "unutma_esigi"):
+        base = float(raw["tanima"][key])
+        check(base * (1 - drift) - 1e-9 <= t[key] <= min(1.0, base * (1 + drift)) + 1e-9, f"tanima.{key} drifts a bit")
+    g = t["guc"]
+    check(0.0 < g["zayif"] < g["orta"] < g["guclu"] <= 1.0, f"tanima.guc ordered within 0..1: {g}")
+    check(h["taban_tau_sn"] > 0 and h["duygu_carpani"] > 0 and 0 < h["unutma_esigi"] <= 1.0, "hatira values")
+    check(pa["besleme"]["geri_cevrilme"] > 0, "share-refusal feed amount present")
+    U.set_seed_for_tests("baska-gun")
+    pb = U.params()
+    check(pb["tanima"] != pa["tanima"] and pb["hatira"] != pa["hatira"], "another day, another small drift")
+    U.set_seed_for_tests("urges-test")
+    check(U.params()["tanima"] == pa["tanima"], "same day, same drift")
+    out = U._tanima({}, "x")
+    check(out["tanima"]["guc"]["orta"] > 0 and out["besleme"]["geri_cevrilme"] > 0, "fallback tanima values")
+    bozuk = U._tanima({"gunluk_kayma": 0.15, "tanima": {"pekisme": "x", "unutma_esigi": 7.0, "guc": 3}}, "x")
+    check(isinstance(bozuk["tanima"]["pekisme"], float) and bozuk["tanima"]["unutma_esigi"] <= 1.0,
+          "broken tanima value -> fallback / capped")
+    check(U._hatira({"hatira": {"onem": {"guclu": 5}}}, "x")["hatira"]["onem"]["guclu"] <= 1.0, "hatira.onem capped")
 
 
 def yasam_bolumu():
@@ -461,6 +509,7 @@ def main():
     kayma_dizisi_korunur()
     merak_kanali()
     merak_yedek()
+    tanima_kaymasi()
     yasam_bolumu()
     yasam_yedek()
     tatmin()

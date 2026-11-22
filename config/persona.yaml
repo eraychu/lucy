@@ -227,6 +227,9 @@ ic_dunya:
                             # sönene dek ~%40 olasılıkla söze döner; üst üste ya da güçlü tutumda daha olası
     yok_sayilma_rakip: 0.3  # Lucy'nin seslenmesi cevapsız kaldı ve Eray o sırada başka bir yapay zekânın penceresinde
                             # → kıskançlık; × umursanmadım düzeyi × yakınlık (aynı ölçek)
+    geri_cevrilme: 0.2      # C6: Lucy'nin önerisini Eray reddetti VE o sırada başka bir yapay zekâ öndeydi ya da aklı
+                            # başka bir işteydi (oyun, izleme, odaklı iş) → kıskançlık; × yakınlık × Anlama güveni.
+                            # Başka bir şeyle meşgul değilse yalnız ret kırgınlığı kalır (core/mind/will)
     # Beden (CT1 B9): gezinme isteğinin kaynakları (saniyede; dürtü kendi tau_sn'siyle söner).
     hareket_sikilma: 0.006  # × sıkılma → hareket (sıkıldıkça yerinde duramaz)
     hareket_bos_ekran: 0.004   # bir monitör boşken → hareket (gezinecek boş bir alan var; Eray: "her zaman etrafta")
@@ -335,6 +338,23 @@ ic_dunya:
     izleme_dikkati: 0.4     # birlikte izlerken (izle uğraşı) bakma alıcılığına eklenen pay (× sevgi)
     ilgi_varsayilan: 0.4    # sevgisi tanımsız bir etkinlikte ekrana duyulan ilgi (görüşmede 0)
     tepki_us: 2.0           # an gücünün alıcılığa yansıma üssü (güçlü an hemen, sıradan an seyrek)
+  # Tanıma (C6): Lucy'nin Eray hakkındaki izlenimleri (core/mind/rapport) kanıtla pekişir, çelişen kanıtla zayıflar.
+  # Sayaç yok: kaç kez gördüğü değil, değerlendirmesi (model) karar verir; burası yalnız akışın hızı.
+  tanima:
+    guc: {zayif: 0.35, orta: 0.55, guclu: 0.8}   # modelin "ne kadar eminim" sözünün izlenim şiddeti karşılığı
+    pekisme: 0.3            # her destekleyen kanıtta şiddet doygunluğa (1) bu payla yaklaşır
+    zayiflama: 0.35         # her çelişen kanıtta şiddetin bu payı söner
+    unutma_esigi: 0.2       # şiddeti bunun altına inen izlenim bırakılır
+  # Hatıralar (C6, memory/hatiralar): duygusal ağırlığı olan an uzun yaşar, sıradan anın ayrıntısı birkaç günde
+  # silikleşir; andıkça pekişir. Güç = exp(−yaş / τ), τ = taban_tau × (1 + duygu_carpani × ağırlık²) × (1 + anılma izi);
+  # ayrıntı güç^ayrinti_us ile daha hızlı söner. İş kayıtları (sohbet geçmişi, görevler) bu akışa girmez.
+  hatira:
+    taban_tau_sn: 172800    # sıradan (ağırlıksız) bir anın sönme süresi (~2 gün)
+    duygu_carpani: 25.0     # ağır anın ömrünü uzatır (ağırlık 0.9 → ~1.5 ay; 0.1 → ~2.5 gün)
+    ayrinti_us: 2.0         # ayrıntı özden bu üsle daha hızlı söner
+    unutma_esigi: 0.15      # ayrıntının gücü bunun altına inince gerçekten silinir (öz kalır, "ayrıntısı silikleşti")
+    anilma_artis: 0.5       # her gerçek anılışta anılma izinin artışı (doygunluğa yaklaşır)
+    onem: {zayif: 0.2, orta: 0.5, guclu: 0.9}    # modelin "bu an ne kadar önemliydi" sözünün ağırlık karşılığı
   # İfade (C3 §5): müzakerede seçtiği tavır (yağ çekme / tartışma / diretme / geçiştirme) ve küslüğü yüzünde, hafif bir
   # jestte ve sesinin tonunda belli olur. Yüz ve jest cevaptan hemen sonra, ton sonraki sözlerde. Yetişkin ölçüsü:
   # tavır kısa sürer, küslükte ses hafifçe kısılır (bağırmaz, fısıldamaz).

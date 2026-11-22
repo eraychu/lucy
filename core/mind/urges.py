@@ -370,6 +370,58 @@ def _merak(raw: dict, seed: str) -> dict:
     return {"kanallar": {"merak": row}, "merak": merak, "besleme": besleme, "duygu": {"sahne": sahne}}
 
 
+# C6 recognition (rapport impressions) and emotionally weighted memory: fallbacks only (no personality; real values in
+# persona.yaml `ic_dunya.tanima` / `ic_dunya.hatira` / `besleme.geri_cevrilme`).
+_YEDEK_TANIMA = {"pekisme": 0.3, "zayiflama": 0.35, "unutma_esigi": 0.2}
+_YEDEK_TANIMA_GUC = {"zayif": 0.35, "orta": 0.55, "guclu": 0.8}
+_YEDEK_BESLEME_TANIMA = {"geri_cevrilme": 0.2}
+_YEDEK_HATIRA = {"taban_tau_sn": 172800.0, "duygu_carpani": 25.0, "ayrinti_us": 2.0, "unutma_esigi": 0.15,
+                 "anilma_artis": 0.5}
+_YEDEK_HATIRA_ONEM = {"zayif": 0.2, "orta": 0.5, "guclu": 0.9}
+# engineering: shares / thresholds on a 0..1 scale must not drift above 1
+_TANIMA_BIRIM = ("pekisme", "zayiflama", "unutma_esigi")
+_HATIRA_BIRIM = ("unutma_esigi",)
+
+
+def _stream(raw: dict, prefix: str, seed: str):
+    """Separate drift stream (seed `<prefix>:<day>`), like `_merak`: `_compute` and its drift sequence stay intact."""
+    drift = min(0.5, _num(raw.get("gunluk_kayma"), 0.0, positive=False))
+    rng = random.Random(f"{prefix}:{seed}")
+
+    def jitter(x: float) -> float:
+        return x * rng.uniform(1.0 - drift, 1.0 + drift) if drift else x
+
+    return jitter
+
+
+def _tanima(raw: dict, seed: str) -> dict:
+    """C6: impression strengthening/weakening flow (`ic_dunya.tanima`) and the share-refusal jealousy feed
+    (`besleme.geri_cevrilme`). Broken/missing values fall back; `_params` merges `tanima` and `besleme.*`."""
+    jitter = _stream(raw, "tanima", seed)
+    src = _dict(raw.get("tanima"))
+    tanima: dict = {key: jitter(_num(src.get(key), fb)) for key, fb in _YEDEK_TANIMA.items()}
+    for key in _TANIMA_BIRIM:
+        tanima[key] = min(1.0, tanima[key])
+    gsrc = _dict(src.get("guc"))
+    tanima["guc"] = {key: min(1.0, jitter(_num(gsrc.get(key), fb))) for key, fb in _YEDEK_TANIMA_GUC.items()}
+    bsrc = _dict(raw.get("besleme"))
+    besleme = {key: jitter(_num(bsrc.get(key), fb)) for key, fb in _YEDEK_BESLEME_TANIMA.items()}
+    return {"tanima": tanima, "besleme": besleme}
+
+
+def _hatira(raw: dict, seed: str) -> dict:
+    """C6 / T5b: memory fading flow (`ic_dunya.hatira`; strength = exp(-age / tau), tau = taban_tau *
+    (1 + duygu_carpani * weight^2) * (1 + recall trace); details fade as strength^ayrinti_us)."""
+    jitter = _stream(raw, "hatira", seed)
+    src = _dict(raw.get("hatira"))
+    hatira: dict = {key: jitter(_num(src.get(key), fb)) for key, fb in _YEDEK_HATIRA.items()}
+    for key in _HATIRA_BIRIM:
+        hatira[key] = min(1.0, hatira[key])
+    osrc = _dict(src.get("onem"))
+    hatira["onem"] = {key: min(1.0, jitter(_num(osrc.get(key), fb))) for key, fb in _YEDEK_HATIRA_ONEM.items()}
+    return {"hatira": hatira}
+
+
 # Tablo bölümleri: persona yeni bir anahtar ekleyebilir (yeni seçenek, eğri, Eray etkinliği). Diğer bölümler kapalıdır.
 _YASAM_ACIK = frozenset({"onem", "efor", "egriler", "ritim.hareketlilik", "keyif", "merak"})
 
@@ -453,6 +505,10 @@ def _params() -> dict:
     out["merak"] = mk["merak"]
     out["besleme"].update(mk["besleme"])
     out["duygu"]["sahne"] = mk["duygu"]["sahne"]
+    tn = _tanima(raw, seed)   # separate streams (C6): `_compute` output stays the same
+    out["tanima"] = tn["tanima"]
+    out["besleme"].update(tn["besleme"])
+    out["hatira"] = _hatira(raw, seed)["hatira"]
     _S["params_cache"] = (seed, copy.deepcopy(raw), out, mono)
     return out
 

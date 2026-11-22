@@ -16,7 +16,12 @@ onunla geliştiriyor olabilir, pencere tek başına dürtü ya da kırgınlık b
 Söz dürtü ateşlenince (olasılıklı) initiative tick'inden VoiceGate ile modelden doğar (`speech_hint` modele yalnız
 durumu ve nedeni anlatır; hazır replik yok). Metin kipinde kendiliğinden söz yoktur (E1): duygu ve neden kaydolur,
 Lucy'nin sonraki cevabı bilir.
-C6'ya devredilen: izlenimden kıskançlık eşiği öğrenme, "paylaşmak isterken geri çevrilme" kaynağı.
+- C6: Lucy'nin önerisini Eray reddetti (`will.on_answer` ret) VE o anda yapısal bir neden var: ön planda başka bir YZ
+  (`front_rival`) ya da Eray'ın aklı başka bir işte (`initiative.work_activity` ∈ oyun / izliyor / odaklı iş):
+  `note_turned_down` — `ic_dunya.besleme.geri_cevrilme` × yakınlık × Anlama güveni. Neden yoksa beslemez (ret
+  kırgınlığı zaten will'in ukde yolunda; aynı olay iki kez sayılmaz). Söz metni okunmaz (ADR-043).
+Duyarlılık (C6): Lucy'nin `kiskanclik` hedefli izlenimi (`rapport.tilt("kiskanclik")`, −1..1) her beslemeyi
+(1 + eğim) ile çarpar — "Eray kıskanmamdan hoşlanmıyor" izlenimi azaltır.
 """
 from __future__ import annotations
 from core.jarvis_log import swallowed as _swallowed
@@ -103,6 +108,74 @@ def front_rival() -> str:
     return fg if fg and fg in tuple(snap.ai_windows or ()) else ""
 
 
+def _sensitivity() -> float:
+    """C6: jealousy sensitivity from Lucy's `kiskanclik` impression (rapport is the single authority): 1 + tilt."""
+    try:
+        from core.mind import rapport
+
+        return max(0.0, 1.0 + float(rapport.tilt("kiskanclik")))
+    except (ImportError, TypeError, ValueError, OSError):
+        _swallowed()
+        return 1.0
+
+
+# Eray's own activity that structurally takes his attention away from Lucy (initiative catalog; meetings excluded).
+_DIKKAT_BASKA = ("oyun", "izliyor", "odaklı_iş")
+
+
+def _attention_elsewhere() -> str:
+    """Eray's current real work (screen classification, chat ignored) if it is an absorbing one, else ""."""
+    try:
+        from core.mind import initiative
+
+        work = str(initiative.work_activity() or "")
+    except (ImportError, AttributeError):
+        return ""
+    return work if work in _DIKKAT_BASKA else ""
+
+
+def note_turned_down(guven: float = 1.0, now: float | None = None) -> float:
+    """C6 (CT1 handoff): Eray turned down Lucy's proposal (`will.on_answer` ret, not urgent). Jealousy is fed only on a
+    structural cause: another AI app is in front, or Eray is absorbed in his own activity. Otherwise 0 (the refusal's
+    hurt stays on will's path). `besleme.geri_cevrilme × closeness × guven × sensitivity`, saturating like
+    `note_preferred_other`; firing stays probabilistic. Returns the amount fed."""
+    try:
+        g = max(0.0, min(1.0, float(guven)))
+    except (TypeError, ValueError):
+        return 0.0
+    rival = front_rival()
+    elsewhere = "" if rival else _attention_elsewhere()
+    if g <= 0.0 or not (rival or elsewhere):
+        return 0.0
+    from core.mind import initiative, urges
+
+    try:
+        tavan = float(urges.params()["besleme"]["geri_cevrilme"])
+    except (KeyError, TypeError, ValueError):
+        return 0.0
+    if tavan <= 0.0:
+        return 0.0
+    doyum = max(0.0, 1.0 - urges.level("kiskanclik", now=now) / tavan)
+    with _LOCK:
+        _STATE["iliskili_rakip"] = rival[:60] if rival else ""
+    reason = ("Eray önerini geri çevirdi, başka bir yapay zekâyla meşguldü" if rival
+              else "Eray önerini geri çevirdi, aklı kendi işindeydi")
+    fed = initiative.feed_event("kiskanclik", "geri_cevrilme", scale=_closeness() * g * _sensitivity() * doyum,
+                                reason=reason)
+    if fed > 0.0:
+        _log_reason(f"kıskançlık beslendi (geri çevrilme, {'rakip' if rival else elsewhere})")
+    return fed
+
+
+def _log_reason(msg: str) -> None:
+    try:
+        from core.system_log import system_log
+
+        system_log("info", "kiskanclik", msg, echo_console=False)
+    except (ImportError, OSError):
+        _swallowed()
+
+
 def note_preferred_other(siddet: float, who: str = "", now: float | None = None) -> float:
     """Anlama tutumu `baskasini_tercih` (CT1 B2): Eray Lucy'nin yapabileceği bir işi başkasına (başka bir yapay zekâya)
     yaptırıyor. Kıskançlık dürtüsünü `ic_dunya.besleme.baskasini_tercih × yakınlık × siddet` kadar besler; dürtü zaten
@@ -127,7 +200,7 @@ def note_preferred_other(siddet: float, who: str = "", now: float | None = None)
     if tavan <= 0.0:
         return 0.0
     del who   # bilinçli: ad kalıcı metne girmez (yukarıda)
-    strength = _closeness() * s
+    strength = min(1.0, _closeness() * s * _sensitivity())
     doyum = max(0.0, 1.0 - urges.level("kiskanclik", now=now) / tavan)
     with _LOCK:
         _STATE["iliskili_rakip"] = ""   # yeni neden bir pencereye bağlı değil
@@ -169,7 +242,7 @@ def note_ignored_for_rival(level: float) -> float:
 
     with _LOCK:
         _STATE["iliskili_rakip"] = name[:60]
-    return initiative.feed_event("kiskanclik", "yok_sayilma_rakip", scale=_closeness() * lv,
+    return initiative.feed_event("kiskanclik", "yok_sayilma_rakip", scale=_closeness() * lv * _sensitivity(),
                                  reason="Eray seslenmeni yanıtsız bıraktı, başka bir yapay zekâyla meşguldü")
 
 
