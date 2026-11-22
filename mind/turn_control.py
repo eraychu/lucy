@@ -39,9 +39,34 @@ def _apply_feelings(anlam, text):
         appraise(AffectEvent(kind="utterance", text=text, meta={"tutum": anlam.tutum}))
         repair_loop.after_user_message(text, before=before, signals=anlam.tutum)
         preferred_other(anlam.tutum, anlam.guven)   # CT1 B2: kıskançlık ilişkiden, onarımdan sonra (güvenle ölçekli)
+        _log_feelings(anlam, before, mood.emotion_axes())
         from core import emotion_sync
         emotion_sync.push()
     except Exception:  # noqa: BLE001 — duygu işlenemezse sohbet yine sürer
+        _swallowed()
+
+
+_AXIS_TR = {"anger": "öfke", "hurt": "kırgınlık", "playful": "neşe", "flustered": "utanma", "energy": "enerji"}
+
+
+def _log_feelings(anlam, before: dict, after: dict) -> None:
+    """L2: one line per Lucy-addressed utterance showing the stance applied and the axes it moved. A missing `tutum`
+    field (the model skipped it) is a warning, not silence; an empty stance is debug only."""
+    try:
+        from core.system_log import system_log
+
+        stance = ", ".join(f"{t.tur} {t.siddet:.1f}" for t in anlam.tutum)
+        if not stance:
+            if "tutum" not in (anlam.ham or {}):
+                system_log("warning", "duygu", f"anlama tutum alanını yazmadı | ton: {anlam.ton or '-'}",
+                           echo_console=False)
+            else:
+                system_log("debug", "duygu", f"tutum yok | ton: {anlam.ton or '-'}", echo_console=False)
+            return
+        moved = [f"{tr} {float(before.get(k) or 0):.2f}→{float(after.get(k) or 0):.2f}" for k, tr in _AXIS_TR.items()
+                 if abs(float(after.get(k) or 0) - float(before.get(k) or 0)) >= 0.005]
+        system_log("info", "duygu", f"tutum: {stance} | {', '.join(moved) or 'eksen değişmedi'}", echo_console=False)
+    except (ImportError, OSError, TypeError, ValueError, AttributeError):
         _swallowed()
 
 
