@@ -41,7 +41,7 @@ def main() -> int:
     check("arka plan ajanı + denetim mixin'de", {"run_background_task", "_verify_and_recover"} <= set(agent_sizes)
           and hasattr(b.Jarvis, "run_background_task") and hasattr(b.Jarvis, "_verify_and_recover"))
     check("araç çalıştırıcı mixin'de", "_execute_tool_inner" not in sizes and hasattr(b.Jarvis, "_execute_tool_inner"))
-    for name in ("BASE_SYSTEM_PROMPT", "BUILTIN_TOOL_DEFINITIONS", "AUTONOMOUS_TOOLS", "MAX_TOOL_CALLS",
+    for name in ("BASE_SYSTEM_PROMPT", "BUILTIN_TOOL_DEFINITIONS", "AUTONOMOUS_TOOLS", "MAX_TOOL_RESULT_CHARS",
                  "_SENTENCE_SPLIT_RE", "_is_action_tool", "_voice_short", "_parse_local_dt"):
         check(f"geriye uyum: core.brain.{name}", hasattr(b, name))
 

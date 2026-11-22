@@ -265,8 +265,9 @@ def brain_integration():
                                         anlam_box=box(anlam), on_lane=lambda lane: lanes.append(lane) or True))
     req = [c for c in calls if "messages" in c]
     names = {t["function"]["name"] for t in (req[0].get("tools") or [])} if req else set()
-    check(lanes == ["tool"] and {"youtube_find", "browser_tab"} <= names and len(names) < 30,
-          f"araç şeridi anlamdan, odaklı araçlar: {sorted(names)}")
+    # Step 5 T8: the full fixed list on every lane (prompt-prefix cache); the focus is a late hint, not a filter.
+    check(lanes == ["tool"] and {"youtube_find", "browser_tab"} <= names and len(names) == len(j.tool_definitions),
+          f"araç şeridi anlamdan, tam liste: {sorted(names)}")
     check(any(c.get("prefetch") == "youtube_find" and c["args"]["siralama"] == "yeni" for c in calls),
           "tek video hedefi: adaylar önceden")
     blob = json.dumps(req[0]["messages"], ensure_ascii=False)

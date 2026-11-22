@@ -58,14 +58,27 @@ def _is_esc_pressed():
         return False
 
 
-_REPEAT_GUARD_TOOLS = {
-    "screen_click", "click", "tap", "press", "type", "smooth_drag", "drag",
-    "media_control", "open_target", "open_youtube_latest", "close_app",
-    "browser_click", "browser_type",
-}
+# Red line 3 backstop (step 4 task 8): a call signature quarantined this many times in one turn/job is not retried
+# (the judge is not asked again). Engineering limit (ADR-044), not a behaviour cap. Click/media repeats are the loop
+# fuse's job now (step 5 T3; `fused_call`).
+KARANTINA_TEKRAR_SINIRI = 2
+_REPEAT_GUARD_LIMIT = KARANTINA_TEKRAR_SINIRI   # old name: core/task_engine/engine.py reads it until T4b
 
 
-_REPEAT_GUARD_LIMIT = 2
+def fused_call(fuse, name, args, run):
+    """One tool call under the loop fuse (step 5 T3; `core/loop_fuse.py`). `before` says dur -> the call does not run
+    (honest blocked result, `tool_result` reads "YAPILMADI"); a repeat with no progress gets the fuse's note appended
+    to the real result. `fuse` None -> plain call."""
+    if fuse is None:
+        return run()
+    from core import loop_fuse
+
+    v = fuse.before(name, args)
+    if v.dur:
+        return f"YAPILMADI — {loop_fuse.message(v)}"
+    res = run()
+    note = loop_fuse.message(fuse.after(name, args, res))
+    return f"{res}\n\n{note}" if note else res
 
 
 # Modelin metnine sızan DSML / <tool_call> artığı (core/brain.py'den taşındı; Task 0, 2026-11-20).

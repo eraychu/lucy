@@ -73,10 +73,9 @@ ROUTINE_GUI_TOOLS = {
     "focus", "move", "scroll", "click", "tap", "drag", "type", "press", "click_ui_element", "type_into_ui_element", "smooth_drag",
 }
 
-# Ajan döngüsü sınırları
-MAX_AGENT_ROUNDS = 36
-MAX_TOOL_CALLS = 55
-MAX_TOOL_RESULT_CHARS = 14000
+# Step 5 T3: no round / tool-call cap (ADR-044); a turn or background task stops on the loop fuse
+# (`core/loop_fuse.py`), on cancel/ESC, or on the gateway's runaway fuse.
+MAX_TOOL_RESULT_CHARS = 14000   # engineering limit (ADR-044): one tool result's share of the context window
 
 
 # ================================================================ eski yol (kirmizi_cizgi.v1 kapalı) — canlı test 2 sonrası silinecek

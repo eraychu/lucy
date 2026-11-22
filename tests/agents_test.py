@@ -304,10 +304,9 @@ def test_tool_policy():
 
     yt = T.advice("Bilim kanalının son videosunu aç")
     check("YouTube kuralı eşleşti", yt["rule"] == "youtube_latest")
-    check("YouTube için ön çalıştırma hazır", bool(yt["prefetch"])
-          and yt["prefetch"]["name"] == "youtube_find"      # A2: ön çalıştırma yalnız aday arar, Lucy seçer
-          and yt["prefetch"]["args"]["sorgu"] == "Bilim")
-    check("kısa görevde araç listesi daraltıldı", yt["tools"] and len(yt["tools"]) <= 14)
+    # Step 5 T8: the word path only hints (no prefetch, no filter); `tools` = suggested tools in the hint.
+    check("kelime yolu araç çalıştırmaz", "prefetch" not in yt)
+    check("kısa görevde önerilen araçlar odaklı", yt["tools"] and len(yt["tools"]) <= 14)
 
     vis = T.advice("ekranda ne var")
     check("ekran sorusunda see_screen var", "see_screen" in vis["tools"])
@@ -315,13 +314,9 @@ def test_tool_policy():
           "ui_tree" not in vis["tools"] and "windows" not in vis["tools"])
 
     multi = T.advice("masaüstündeki dosyayı oku ve sonra özetle")
-    check("karmaşık görevde filtre yok", multi["tools"] is None and multi["prefetch"] is None)
-
-    defs = [{"type": "function", "function": {"name": n}} for n in ("see_screen", "browser_open", "windows")]
-    kept = T.filter_definitions(defs, {"tools": {"see_screen"}})
-    check("araç şemaları süzüldü", [d["function"]["name"] for d in kept] == ["see_screen"])
-    check("boş sonuç olursa hepsi kalır", T.filter_definitions(defs, {"tools": {"yok"}}) == defs)
-    check("ipucu metni üretiliyor", "ARAÇ POLİTİKASI" in T.hint_block(yt))
+    check("karmaşık görevde öneri yok", multi["tools"] is None)
+    check("süzgeç kalmadı (T8: her şerit tam liste)", not hasattr(T, "filter_definitions"))
+    check("ipucu metni üretiliyor", "ARAÇ İPUCU" in T.hint_block(yt))
 
 
 def test_watch_frame():
@@ -817,23 +812,10 @@ def test_semantic_router():
 
 
 def test_tool_rag():
-    from core.tool_policy import rank_definitions
-    names = {
-        "read_file": "Dosya içeriğini okur",
-        "list_dir": "Klasördeki dosyaları listeler",
-        "open_youtube_latest": "YouTube kanalının son videosunu açar",
-        "browser_open": "Tarayıcıda site açar",
-    }
-    defs = [
-        {"type": "function", "function": {"name": n, "description": d}}
-        for n, d in names.items()
-    ]
-    ranked = rank_definitions(defs, "masaüstündeki dosyayı oku ve sonra özetle", k=4)
-    got = [d["function"]["name"] for d in (ranked or [])]
-    check("tool rag read_file seçildi", "read_file" in got)
-    check("tool rag sınırlı liste", len(got) <= 15)
-    yt = [d["function"]["name"] for d in (rank_definitions(defs, "youtube videosunu aç", k=4) or [])]
-    check("tool rag youtube seçildi", "open_youtube_latest" in yt)
+    # Step 5 T8: tool RAG (top-k tool schemas per message) removed; every lane sends the full fixed list
+    # (tests/tool_hints_test.py).
+    from core import tool_policy
+    check("tool rag kaldırıldı", not hasattr(tool_policy, "rank_definitions"))
 
 
 def test_status_and_repeat():

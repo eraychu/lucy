@@ -69,6 +69,7 @@ from core.brain_exec import ToolExecutorMixin  # noqa: E402
 from core.brain_context import ContextMixin  # noqa: E402 — tur istemi (Task 0 ayrıştırması)
 from core.brain_agent import AgentLoopMixin, _critic_needless, _is_action_tool  # noqa: E402 — arka plan ajanı + denetim
 from core import tool_result as _tool_result  # noqa: E402 — G-SEC (d): araç sonucu tek sınıflandırıcı
+from core import loop_fuse as _loop_fuse  # noqa: E402 — step 5 T3: loop fuse instead of round/call caps
 from core.brain_util import (  # noqa: E402,F401
     _DSML_LEAK_RE,
     _clean_dsml_leak,
@@ -78,8 +79,7 @@ from core.brain_util import (  # noqa: E402,F401
     _fmt_when,
     _norm_tr,
     _is_esc_pressed,
-    _REPEAT_GUARD_TOOLS,
-    _REPEAT_GUARD_LIMIT,
+    fused_call,
 )
 from core.brain_prompts import BASE_SYSTEM_PROMPT, TOOL_SYSTEM_ADDON  # noqa: E402,F401
 from core.brain_tools import (  # noqa: E402,F401
@@ -90,8 +90,6 @@ from core.brain_tools import (  # noqa: E402,F401
     with_gerekce,
 )
 from core.brain_policy import (  # noqa: E402,F401
-    MAX_AGENT_ROUNDS,
-    MAX_TOOL_CALLS,
     MAX_TOOL_RESULT_CHARS,
     SENSITIVE_WINDOW_KEYWORDS,
     AUTONOMOUS_TOOLS,
@@ -253,6 +251,17 @@ def _fast_model():
     return DEEPSEEK_FAST_MODEL if _llm_gateway.brain() == "deepseek" else None
 
 
+def _closed_tools(tool_defs) -> dict:
+    """Request kwargs for a round that must not call tools: the SAME list stays (prompt-prefix cache, T8) with
+    tool_choice none. No list (chat lane) -> nothing."""
+    return {"tools": tool_defs, "tool_choice": "none"} if tool_defs else {}
+
+
+def _all_ok(statuses) -> bool:
+    """Every tool result of the turn classified ok (`core.tool_result`); no call -> False."""
+    return bool(statuses) and all(st == "ok" for st in statuses)
+
+
 def _put_dynamic(messages: list, idx, content: str):
     """Dinamik sistem bloğunu (saat, bilinç, bellek, araç ipucu) yerleştirir ya da yerinde günceller → konum.
 
@@ -304,7 +313,6 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
 
         self._browser_lock = threading.Lock()
         self._mcp_lock = threading.Lock()
-        self._recent_tool_sigs = deque(maxlen=12)
         self._tool_guard_lock = threading.Lock()
         # İç ses: tek uçuş + son cümleler (tekrar filtresi).
         self._voice_lock = threading.Lock()
@@ -842,32 +850,22 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                 parts.insert(1, TOOL_SYSTEM_ADDON.strip())
                 messages[0] = {"role": "system", "content": "\n\n".join(parts)}
 
-        if manage_only:
-            tool_defs = [d for d in self.tool_definitions if (d.get("function") or {}).get("name") in MANAGE_TOOL_NAMES]
-        else:
-            if needs_tools:
-                self._await_mcp()   # C7: first tool turn after boot gets the computer tools (bounded wait)
-            tool_defs = self.tool_definitions
-
-        # --- Araç politikası: basit işlerde yalnız ilgili araçları gönder (gereksiz uzamayı kes) ---
-        policy_plan = None
+        # Step 5 T8 (vizyon §19A, ADR-043): every lane sends the same fixed-order FULL tool list. Tools are the first
+        # block of the request, so a list that changes per turn breaks the prompt-prefix cache for the whole system
+        # prompt; hiding tools by words also produced "I have no tool for this". The lane / family / word-rule output
+        # is only a late hint in the dynamic block (after the cached prefix); the manage lane is steered by its addon.
+        if needs_tools:
+            self._await_mcp()   # C7: first tool turn after boot gets the computer tools (bounded wait)
+        tool_defs = self.tool_definitions
+        policy_plan, _from_words = None, False
         if needs_tools and not manage_only and tool_defs:
             try:
                 from core import tool_policy as _tpol
-                policy_plan, _may_rank = _lane.tool_policy(message, cap_plan, anlam_box)   # A3b: anlamdan
-                if policy_plan:
-                    filtered = _tpol.filter_definitions(tool_defs, policy_plan)
-                    if _may_rank and (not policy_plan.get("rule") or not policy_plan.get("tools")):
-                        # Karmaşık/kural dışı görev: 50 şema yerine sorguya en yakın 4 + çekirdek.
-                        ranked = _tpol.rank_definitions(tool_defs, message, k=4)
-                        if ranked:
-                            filtered = ranked
-                    if filtered:
-                        tool_defs = filtered
-                    _tpol_hint = _tpol.hint_block(policy_plan)
-                    if _tpol_hint:
-                        dyn.append(_tpol_hint)
-                        _dyn_idx = _put_dynamic(messages, _dyn_idx, "\n\n".join(dyn))
+                policy_plan, _from_words = _lane.tool_policy(message, cap_plan, anlam_box)   # A3b: anlamdan
+                _tpol_hint = _tpol.hint_block(policy_plan)
+                if _tpol_hint:
+                    dyn.append(_tpol_hint)
+                    _dyn_idx = _put_dynamic(messages, _dyn_idx, "\n\n".join(dyn))
             except Exception:
                 _swallowed()
 
@@ -876,7 +874,8 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
 
         # Deterministik ön çalıştırma: "X kanalının son videosunu aç" gibi işlerde aracı
         # modelden ÖNCE çalıştır; model yalnız sonucu cümleye döker (15 araç/43 sn -> 1 araç).
-        if policy_plan and policy_plan.get("prefetch"):
+        tools_closed = False   # a finished prefetch answers the turn: the list stays (cache), tool_choice none
+        if policy_plan and policy_plan.get("prefetch") and not _from_words:   # word rules never run a tool (T8)
             _pf = policy_plan["prefetch"]
             pre_text = ""
             try:
@@ -902,7 +901,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                             "Sonucu uydurmadan aktar; başka araç çağırma."
                         ),
                     })
-                    tool_defs = []
+                    tools_closed = True
 
         _pre_calls = tool_call_count   # C3: ön arama (R0 aday) Lucy'nin işi yapması değildir (öfkeyle ret kaydı)
         answer = spoken = None   # spoken: denetimden önce söylenen son cevap (R10-1)
@@ -917,8 +916,14 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                 time.sleep(0.05)
 
         watcher = None
+        # Step 5 T3 (ADR-044): no 36-round / 55-call cap. The turn ends when the model answers, on cancel/ESC, or when
+        # the loop fuse sees the same call return the same result with no progress (then one closing answer, tools
+        # listed but closed). A runaway of distinct calls is the gateway's runaway fuse (llm.runaway_per_min).
+        fuse = _loop_fuse.Fuse("tur")
+        send_tools = bool(needs_tools and tool_defs)
+        tool_statuses = []   # T14-lite: per-call result status (a skill is saved only from a verified turn)
         try:
-            for round_number in range(MAX_AGENT_ROUNDS):
+            while True:
                 if _is_cancelled():
                     answer = CANCEL_LINE
                     break
@@ -936,31 +941,27 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                 if _is_cancelled():
                     answer = CANCEL_LINE
                     break
-                can_use_tools = bool(
-                    needs_tools
-                    and tool_defs
-                    and round_number < MAX_AGENT_ROUNDS - 1
-                    and tool_call_count < MAX_TOOL_CALLS
-                )
+                _fz = fuse.check()
+                can_use_tools = send_tools and not tools_closed and not _fz.dur
                 # CT1 B5: ek söz bu ajan turunda okunur — yalnız araç kullanılabiliyorsa (final 11); değilse kutuda
                 # kalır, tur sonunda `leftover` → sonraki tur olur (yapılamayacak ek yutulmaz).
                 if can_use_tools:
-                    messages.extend(_addenda.drain_messages(save_message))
+                    _ekler = _addenda.drain_messages(save_message)
+                    if _ekler:   # Eray's addendum is new information for the fuse (not a loop)
+                        fuse.progress("bilgi", _loop_fuse.signature("ek", {"m": [m.get("content") for m in _ekler]}))
+                        messages.extend(_ekler)
 
                 req_messages = messages
-                if not can_use_tools and tool_call_count > 0:
-                    req_messages = messages + [{
-                        "role": "system",
-                        "content": "Araç sınırı doldu. Mevcut sonuçlarla durumu doğal Türkçe açıkla.",
-                    }]
+                if _fz.dur:
+                    req_messages = messages + [{"role": "system", "content": _loop_fuse.message(_fz)}]
 
                 request = {
                     "messages": req_messages,
                     "temperature": 0.75,
                 }
-                if can_use_tools:
+                if send_tools:   # T8: the same list on every request; closed rounds keep it (prefix cache)
                     request["tools"] = tool_defs
-                    request["tool_choice"] = "auto"
+                    request["tool_choice"] = "auto" if can_use_tools else "none"
 
                 response = self.client.chat.completions.create(**request)
                 _lat_mark("llm_first_done")
@@ -970,16 +971,18 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                     answer = CANCEL_LINE
                     break
 
-                if not assistant_message.tool_calls:
+                # Closed round (fuse stopped / prefetch answered): a stray tool call is not run; its words stand.
+                if not assistant_message.tool_calls or not can_use_tools:
                     raw_text = assistant_message.content or ""
                     answer = _clean_dsml_leak(raw_text)
                     if not answer:
                         retry_resp = self.client.chat.completions.create(
-                            messages=messages + [{
+                            messages=req_messages + [{
                                 "role": "system",
                                 "content": "Eray'ın son mesajına doğrudan doğal Türkçe yanıt ver; araç çağırma.",
                             }],
                             temperature=0.75,
+                            **_closed_tools(tool_defs if send_tools else None),
                         )
                         answer = _clean_dsml_leak(retry_resp.choices[0].message.content or "") or "Buradayım, seni dinliyorum."
                     if on_sentence is not None:
@@ -1033,12 +1036,12 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                             except Exception:
                                 _swallowed()
                         used_tool_names.append(t_name)
-                        res = self._execute_tool(
+                        res = fused_call(fuse, t_name, args, lambda: self._execute_tool(
                             t_name,
                             args,
                             question=message,
                             on_approval=on_approval,
-                        )
+                        ))
                     except Exception as error:
                         res = f"Araç çağrısı işlenemedi: {error}"
                     finally:
@@ -1051,6 +1054,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                             _swallowed()
                         txt = str(res or "")
                         _tr = _tool_result.classify(txt, t_name)
+                        tool_statuses.append(_tr.status)
                         preview = " ".join(_tool_result.unwrap(txt).split())[:140]   # veri sınırının içi (Görev 8)
                         try:
                             from core.jarvis_log import log_event
@@ -1068,7 +1072,6 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                 batch = list(assistant_message.tool_calls)
                 can_parallel = (
                     len(batch) > 1
-                    and (tool_call_count + len(batch)) <= MAX_TOOL_CALLS
                     and all(not self._needs_approval(tc.function.name, _safe_tool_args(tc.function.arguments)) for tc in batch)
                 )
                 if can_parallel:
@@ -1088,10 +1091,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                     for tc_id, result_text in tc_results:
                         messages.append({"role": "tool", "tool_call_id": tc_id, "content": result_text})
                 else:
-                    for tc in batch:
-                        if tool_call_count >= MAX_TOOL_CALLS:
-                            messages.append({"role": "tool", "tool_call_id": tc.id, "content": "Güvenlik sınırı: Araç limiti doldu."})
-                            continue
+                    for tc in batch:   # a call after the fuse stopped does not run (`fused_call` → YAPILMADI)
                         tool_call_count += 1
                         tc_id, result_text = _run_one_tc(tc)
                         messages.append({"role": "tool", "tool_call_id": tc_id, "content": result_text})
@@ -1105,27 +1105,6 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         finally:
             esc_stop_event.set()
 
-        if answer is None:
-            response = self.client.chat.completions.create(
-                temperature=0.75,
-                messages=messages + [{
-                    "role": "system",
-                    "content": "Tur bitti. Mevcut sonuçlara dayanarak durumu doğal Türkçe bildir.",
-                }],
-            )
-            answer = _clean_dsml_leak(response.choices[0].message.content or "") or "Tamamladım."
-            if on_sentence is not None:
-                spoken = _emit_sentences(answer, on_sentence, cancel_event)
-
-        if len(used_tool_names) >= 2 and not _is_cancelled() and not esc_triggered.is_set():
-            try:
-                save_skill(
-                    name=message.strip()[:80],
-                    trigger_hint=message.strip()[:200],
-                    steps=used_tool_names,
-                )
-            except Exception:
-                _swallowed()
         # FAZ 3: Yalnız YAN ETKİLİ araç kullanan turlarda Critic + sınırlı Recovery.
         # Okuma/görme turları (see_screen, watch_context, read_file, web_search) critic'siz
         # geçer: 2-3 sn gecikme ve "araç çağrılmadı" yanlış redleri buradan geliyordu.
@@ -1137,13 +1116,30 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
             _intent = ""
         _action = any(_is_action_tool(n) for n in used_tool_names) and not _is_cancelled()   # iptal: denetim yok
         # CT1 B8: her yan etkili araç kendi sonucunu doğruladı + gözlemci anomali görmedi → denetçi israftır, atlanır.
-        if tool_call_count > 0 and not skip_critic and not fast_lane and needs_tools and _action \
-                and not _critic_needless(getattr(self, "_agent_task_id", ""), anlam_box, used_tool_names):
-            # Critic'e ROUTER'ın özeti değil, kullanıcının GERÇEK mesajı verilir. Aksi halde
-            # özet/bağlamdaki araç adları "zorunlu araç" sanılıp yanlış red üretiliyordu.
-            _critic_goal = message or str((route_info or {}).get("query") or "").strip()
-            answer = self._verify_and_recover(_critic_goal, answer, scope="standard", cancel_event=cancel_event,
-                                              voice_mode=voice_mode, on_approval=on_approval)
+        _verified = None   # T14-lite: did this turn verifiably succeed? (critic accepted / CT1 B8 / all results ok)
+        if tool_call_count > 0 and not skip_critic and not fast_lane and needs_tools and _action:
+            if _critic_needless(getattr(self, "_agent_task_id", ""), anlam_box, used_tool_names):
+                _verified = True
+            else:
+                # Critic'e ROUTER'ın özeti değil, kullanıcının GERÇEK mesajı verilir. Aksi halde
+                # özet/bağlamdaki araç adları "zorunlu araç" sanılıp yanlış red üretiliyordu.
+                _critic_goal = message or str((route_info or {}).get("query") or "").strip()
+                _crit = {}
+                answer = self._verify_and_recover(_critic_goal, answer, scope="standard", cancel_event=cancel_event,
+                                                  voice_mode=voice_mode, on_approval=on_approval, outcome=_crit)
+                _verified = _crit.get("accepted")
+        # T14-lite (step 5): a skill is learned only from a turn verified as successful, never from the inner
+        # recovery turn (the outer turn's verdict decides) nor from a stopped one.
+        if not skip_critic and len(used_tool_names) >= 2 and not _is_cancelled() and not esc_triggered.is_set() \
+                and (_verified if _verified is not None else _all_ok(tool_statuses)):
+            try:
+                save_skill(
+                    name=message.strip()[:80],
+                    trigger_hint=message.strip()[:200],
+                    steps=used_tool_names,
+                )
+            except Exception:
+                _swallowed()
 
         # D-3: yalnız etiket ("[ifade: sakin]") = boş söz. Tur 9 R9-4: denetim/düzeltmede "dur" da iptaldir (kaydedilmez);
         # R10-1: ama Eray'ın DUYDUĞU (denetimden önce söylenen) cevap, notsuz, yine kaydedilir; tur iptal döner.

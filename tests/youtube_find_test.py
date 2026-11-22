@@ -79,7 +79,8 @@ def prefetch_does_not_choose():
     from core import tool_policy
 
     a = tool_policy.advice("Elraenn kanalının son videosunu aç")
-    check(a["prefetch"] and a["prefetch"]["name"] == "youtube_find", f"ön çalıştırma yalnız aday arar: {a['prefetch']}")
+    # Step 5 T8: the word rule only hints; the candidate prefetch comes from understanding (capabilities.plan_for).
+    check(a["rule"] == "youtube_latest" and "prefetch" not in a, f"kelime kuralı araç çalıştırmaz: {a}")
     src = (ROOT / "core" / "brain.py").read_text(encoding="utf-8")
     i = src.index('if _pf["name"] == "youtube_find":')
     branch = src[i:src.index("else:", i)]

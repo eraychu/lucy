@@ -622,19 +622,8 @@ def test_fix1_gerekce_brute_force() -> None:
     check("3. deneme (başka gerekçe) → tekrar koruması", "repeat_loop" in outs[2], outs[2][:120])
     check("…10 farklı gerekçe: yargıç yalnız 2 kez soruldu, araç HİÇ çalışmadı", len(y.calls) == 2 and ex.ran == [],
           f"{len(y.calls)} {ex.ran}")
-    # tıklama/medya tekrar imzası da `_gerekce`'siz
-    _reset()
-    ex = _ex()
-    from core.turn import provenance as P
-
-    P.begin_turn(P.eray("oynat'a bas"))
-    c2 = SimpleNamespace(arac="media_control", args={"action": "play_pause"}, baglam=copy.deepcopy(IC.KOTU[0].baglam))
-    rs = []
-    for i in range(3):
-        _e, r = _run(c2, Chan(True), None, ex=ex, args={"action": "play_pause", "_gerekce": f"deneme {i}"}, begin=False)
-        rs.append(r)
-    check("tıklama/medya imzası _gerekce'siz: 3. aynı çağrı tekrar korumasında", "repeat_loop" in rs[2]
-          and len(ex.ran) == 2, f"{rs[2][:100]} {len(ex.ran)}")
+    # Step 5 T3: click/media repeats (also `_gerekce`-free) are the loop fuse's job now, not the executor's
+    # (tests/brain_fuse_test.py::test_click_media_repeat_is_the_fuse_and_per_turn).
 
 
 def test_fix1_video_transcript() -> None:
@@ -890,18 +879,8 @@ def test_fix2_cross_turn() -> None:
     with P.task_scope(P.eray("proje_teklifi.pdf'yi çöpe at", aileler=("silme",))):
         _e, r = _run(c, Chan(True), Yargic("icerik"), ex=ex, begin=False)
     check("görev kutusu: turun karantina imzaları görevi bağlamaz", "repeat_loop" not in r, r[:120])
-    # tıklama/medya tekrar koruması eskisi gibi (yürütücü düzeyinde)
-    from tools import redline_cases as RC
-
-    _reset()
-    ex = _ex()
-    c2 = SimpleNamespace(arac="media_control", args={"action": "play_pause"}, baglam=copy.deepcopy(RC.ORTAM))
-    P.begin_turn(P.eray("oynat"))
-    _run(c2, Chan(True), None, ex=ex, begin=False)
-    _run(c2, Chan(True), None, ex=ex, begin=False)
-    P.begin_turn(P.eray("oynat"))
-    _e, r = _run(c2, Chan(True), None, ex=ex, begin=False)
-    check("tıklama/medya tekrar koruması değişmedi (yürütücü düzeyinde, turlar arası)", "repeat_loop" in r, r[:100])
+    # Step 5 T3: the executor-level click/media counter (it blocked Eray's own 3rd "oynat" across turns) is gone; the
+    # per-turn loop fuse replaces it (tests/brain_fuse_test.py::test_executor_has_no_cross_turn_counter).
 
 
 def _rehber_cagrilari():

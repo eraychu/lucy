@@ -243,9 +243,8 @@ def policy_wiring():
     check({"browser_tab", "youtube_find"} <= names, "araçlar modele sunulur")
     check({"browser_tab", "youtube_find"} <= brain_policy.AUTONOMOUS_TOOLS, "sekme ve video bulma onaysız (R0/R1)")
     check({"browser_tab", "youtube_find"} <= tool_policy.ALWAYS, "kelime kuralından bağımsız, her zaman sunulur")
-    plan = tool_policy.advice("İlk açılımı kapat, ilk açılan videoyu kapat işte sonra oynanış videosu aç.")
-    allowed = tool_policy.filter_definitions(defs, plan)
-    check(any(d["function"]["name"] == "browser_tab" for d in allowed),
+    # Step 5 T8: no word filter left; every lane sends the full list, so the tab tool is always offered.
+    check(not hasattr(tool_policy, "filter_definitions") and any(d["function"]["name"] == "browser_tab" for d in defs),
           "2026-11-19 cümlesinde sekme aracı sunulur (eskiden yalnız close_app/PowerShell vardı)")
 
 

@@ -441,8 +441,8 @@ def beyin_eki_okur():
     check(keys and keys[0], f"beynin turu defterde kimlikli (ek kutusunun anahtarı): {keys}")
     check(len(seen) >= 2 and want not in seen[0] and want in seen[1], f"ek ikinci ajan turunda modele gider: {seen[-1:]}")
 
-    # CT1 final 11: araç kullanılamayan son ajan turunda (araç sınırı doldu) ek kutudan ALINMAZ — beyin onu yapamaz;
-    # ek kutuda kalır → tur sonunda `leftover` → sonraki tur olur.
+    # CT1 final 11: araç kullanılamayan son ajan turunda (step 5 T3: döngü sigortası durdurdu; eskiden araç sınırı)
+    # ek kutudan ALINMAZ — beyin onu yapamaz; ek kutuda kalır → tur sonunda `leftover` → sonraki tur olur.
     _fresh()
     j2 = M._fake_jarvis(lambda *a, **k: "", [])
     seen.clear()
@@ -453,7 +453,8 @@ def beyin_eki_okur():
     left = []
 
     def run2():
-        with patch("core.agent_events.emit", E.emit), patch.object(B, "save_skill"), patch.object(B, "MAX_TOOL_CALLS", 1):
+        with patch("core.agent_events.emit", E.emit), patch.object(B, "save_skill"), \
+                patch("core.loop_fuse.Fuse.after", lambda self, tool, args, result: self.trip("test: sigorta")):
             ans = j2.ask(ARASTIR, anlam_box=M.box(_research()))
             left.extend(AD.leftover(keys[0]) if keys else [])
             return ans

@@ -126,7 +126,7 @@ def tool_lane_waits_source():
     i_wait, i_defs = src.find("self._await_mcp()"), src.find("tool_defs = self.tool_definitions")
     check(0 < i_wait < i_defs, "the tool lane waits on mcp_ready before it reads tool_definitions")
     agent = (ROOT / "core" / "brain_agent.py").read_text(encoding="utf-8")
-    check(agent.find("_await()") < agent.find("t for t in self.tool_definitions"),
+    check(0 < agent.find("_await()") < agent.find("bg_tools = self.tool_definitions"),
           "a background job waits on mcp_ready before it reads tool_definitions")
     loop = (ROOT / "mind" / "dialog_loop.py").read_text(encoding="utf-8")
     check("_drain_bg_events(jarvis, speaker=speaker, listener=listener, async_render=True)" in loop,

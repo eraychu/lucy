@@ -11,14 +11,20 @@ from core import tool_result as _tool_result
 from core.agents import action_scope as _action_scope
 from core.jarvis_log import get_logger, swallowed as _swallowed
 from core.brain_context import _now_context
-from core.brain_policy import MAX_AGENT_ROUNDS, MAX_TOOL_CALLS
+from core import loop_fuse as _loop_fuse
 from core.brain_prompts import BASE_SYSTEM_PROMPT, TOOL_SYSTEM_ADDON
-from core.brain_util import _clean_dsml_leak
+from core.brain_util import _clean_dsml_leak, fused_call
 from core.turn import provenance as _provenance, tool_guard as _tool_guard
 from core.turn import activity_label
 from memory.database import save_message
 
 _log = get_logger("critic")
+
+# A background job cannot chain new work of its own (new background task / video commentary / multi-step plan). Step 5
+# T8: the tools stay in the (full, fixed-order) list for the prompt-prefix cache; the call is refused when it runs.
+_BG_ZINCIR_ARACLARI = frozenset({"start_background_task", "start_video_commentary", "run_multistep_plan"})
+_BG_ZINCIR_RET = ("YAPILMADI — arka plan görevi kendi içinden yeni arka plan görevi, video yorumu ya da çok adımlı "
+                  "plan başlatamaz; bu adımı görevin içinde kendin yap.")
 
 
 def _gorev_istemi_kirli(task_prompt) -> None:
@@ -78,9 +84,12 @@ def _critic_needless(tid: str, anlam_box=None, used=()) -> bool:
 class AgentLoopMixin:
     """Jarvis'in arka plan görev döngüsü ve cevap denetimi."""
 
-    def _verify_and_recover(self, goal, answer, scope="standard", cancel_event=None, voice_mode=False, on_approval=None):
+    def _verify_and_recover(self, goal, answer, scope="standard", cancel_event=None, voice_mode=False, on_approval=None,
+                            outcome=None):
         """Cevabı Critic'e denetletir; reddedilirse Recovery ile en fazla N kez yeniden dener. Düzeltme turu çağıranın
-        onay kanalını kullanır (tur 12 R12-1; kanal yoksa `_ask_impl` reddeder, konsola düşmez)."""
+        onay kanalını kullanır (tur 12 R12-1; kanal yoksa `_ask_impl` reddeder, konsola düşmez).
+        `outcome` (dict, T14-lite): "accepted" = the critic's last verdict really accepted the work (not a skipped
+        verdict, no observer abort, not stopped); left unset when the critic did not run (disabled / unavailable)."""
         try:
             from core import agent_events
             from core.agents import critic, recovery, observer
@@ -175,6 +184,8 @@ class AgentLoopMixin:
                 tid = getattr(self, "_agent_task_id", tid)
                 agent_events.emit("recovery_finished", task_id=tid, attempt=attempts, answer_len=len(str(answer)))
 
+        if outcome is not None and verdict is not None:
+            outcome["accepted"] = bool(verdict.accepted and not verdict.skipped and not observer_abort and not _stop())
         if _stop():   # durdurulan işte geri alma BAŞLAMAZ (yedekler kalır); not kaydedilmez (_ask_impl → CANCEL_LINE)
             return answer
         restored = 0
@@ -239,57 +250,52 @@ class AgentLoopMixin:
         _await = getattr(self, "_await_mcp", None)
         if _await is not None:
             _await()   # C7: a job fired right after boot also gets the computer tools (bounded wait)
-        # Arka plan ajanı kendi kendini zincirleyen iş (yeni arka plan görevi / video yorumu başlatma) kuramaz.
-        bg_tools = [
-            t for t in self.tool_definitions
-            if (t.get("function") or {}).get("name") not in ("start_background_task", "start_video_commentary",
-                                                             "run_multistep_plan")
-        ]
+        # Step 5 T8: the same fixed-order full tool list as every lane (prompt-prefix cache, vision 19A); the job's
+        # own chaining tools are refused when called (`_BG_ZINCIR_ARACLARI`), never hidden by words.
+        bg_tools = self.tool_definitions
         # G-SEC (b): onay kanalı yoksa RET (eskiden Qt penceresinin arkasındaki konsol input()'una düşüyordu).
         on_approval = _tool_guard.approval_channel(on_approval, cancel_event)
         try:
             from core import tool_policy
-            _plan = tool_policy.advice(task_prompt)
-            bg_tools = tool_policy.filter_definitions(bg_tools, _plan)
-            if _plan and (not _plan.get("rule") or not _plan.get("tools")):
-                _ranked = tool_policy.rank_definitions(bg_tools, task_prompt, k=4)
-                if _ranked:
-                    bg_tools = _ranked
-            _hint = tool_policy.hint_block(_plan)
+            _hint = tool_policy.hint_block(tool_policy.advice(task_prompt))   # a late hint only, never a filter
         except Exception:
-            _plan, _hint = None, ""
-        sys_prompt = (
+            _hint = ""
+        sys_prompt = (   # static prefix (cached); time and hint go after the task (dynamic block)
             BASE_SYSTEM_PROMPT.strip()
             + "\n\n"
             + TOOL_SYSTEM_ADDON.strip()
             + "\n\n[ARKA PLAN MODU]: Şu an arka planda otonom görev yürütüyorsun. "
-            "Planla-Uygula-Doğrula döngüsüyle işi eksiksiz tamamla, sonucu test edip doğrula ve özünü kısa, net biçimde özetle."
-            "\n\n" + _now_context()
+            "Planla-Uygula-Doğrula döngüsüyle işi eksiksiz tamamla, sonucu test edip doğrula ve özünü kısa, net biçimde özetle. "
+            "Arka planda yeni arka plan görevi, video yorumu ya da çok adımlı plan başlatamazsın; işi kendin yürüt."
         )
-        if _hint:
-            sys_prompt += "\n\n" + _hint
         messages = [
             {"role": "system", "content": sys_prompt},
             {"role": "user", "content": task_prompt},
+            {"role": "system", "content": "\n\n".join(filter(None, [_now_context(), _hint]))},
         ]
         tool_call_count = 0
         used_tool_names = []
-        for round_idx in range(MAX_AGENT_ROUNDS):
+        # Step 5 T3 (ADR-044): no round / tool-call cap; the job ends when the model answers, on cancel, or when the
+        # loop fuse sees the same call return the same result with no progress (one closing answer, tools closed).
+        fuse = _loop_fuse.Fuse("arka_plan")
+        while True:
             if cancel_event and cancel_event.is_set():
                 return "Görev iptal edildi."
-            can_tools = round_idx < MAX_AGENT_ROUNDS - 1 and tool_call_count < MAX_TOOL_CALLS
+            _fz = fuse.check()
             req = {
-                "messages": messages,
+                "messages": messages + ([{"role": "system", "content": _loop_fuse.message(_fz)}] if _fz.dur else []),
                 "temperature": 0.4,
             }
-            if can_tools:
+            if bg_tools:
                 req["tools"] = bg_tools
-                req["tool_choice"] = "auto"
+                req["tool_choice"] = "none" if _fz.dur else "auto"
 
             resp = self.client.chat.completions.create(**req)
             msg = resp.choices[0].message
-            if not msg.tool_calls:
-                ans = _clean_dsml_leak(msg.content or "") or "Arka plan görevi tamamlandı."
+            if not msg.tool_calls or _fz.dur:   # fuse stopped: a stray call is not run
+                ans = _clean_dsml_leak(msg.content or "") or (
+                    "Arka plan görevi ilerlemeden aynı yolu tekrarladığı için durdu." if _fz.dur
+                    else "Arka plan görevi tamamlandı.")
                 # Critic yalnız YAN ETKİLİ araçlarda (yazma/silme/powershell...).
                 # Video yorumu/okuma görevlerinde critic gereksiz 2-3 sn + yanlış red üretiyordu.
                 if tool_call_count > 0 and any(_is_action_tool(n) for n in used_tool_names):
@@ -308,14 +314,17 @@ class AgentLoopMixin:
                     if not isinstance(args, dict):
                         args = {}
                     _set_status(activity_label.label(tname))   # insan dili; araç adı sızmaz (CT1 B1)
-                    tool_call_count += 1
-                    used_tool_names.append(tname)
-                    res_text = self._execute_tool(
-                        tname,
-                        args,
-                        question=task_prompt,
-                        on_approval=on_approval,
-                    )
+                    if tname in _BG_ZINCIR_ARACLARI:   # refused, not run: not counted as the job's work
+                        res_text = _BG_ZINCIR_RET
+                    else:
+                        tool_call_count += 1
+                        used_tool_names.append(tname)
+                        res_text = fused_call(fuse, tname, args, lambda n=tname, a=args: self._execute_tool(
+                            n,
+                            a,
+                            question=task_prompt,
+                            on_approval=on_approval,
+                        ))
                 except Exception as exc:
                     res_text = f"Araç hatası: {exc}"
                 _tool_result.note_finished(getattr(self, "_agent_task_id", ""), tname, res_text)
@@ -324,4 +333,3 @@ class AgentLoopMixin:
                     "tool_call_id": tc.id,
                     "content": res_text,
                 })
-        return "Arka plan görevi adım sınırına ulaştı."

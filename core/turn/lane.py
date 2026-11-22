@@ -156,8 +156,11 @@ def tags_only(answer) -> bool:
 
 
 def tool_policy(message: str, capability, anlam_box) -> tuple[dict | None, bool]:
-    """Araç politikası ve kelime sıralamasına izin. Anlamdan (A3b); anlam alınamadıysa tüm araçlar (beyin kendisi
-    anlar, kelime kuralı yok); anlam kutusu olmayan eski çağıranlar (Lucy'nin kendi metinleri) eski kurallarla.
+    """Turun araç İPUCU planı ve kaynağı: (plan, kelimeden_mi). Step 5 T8: plan asla araç listesini süzmez (her
+    şerit aynı tam listeyi gönderir, §19A); yalnız geç ipucu mesajına (`tool_policy.hint_block`) ve anlamdan gelen ön
+    çalıştırmaya (`prefetch`) kaynak olur. Anlamdan (A3b) → (plan, False); anlam alınamadıysa (None, False) (beyin
+    kendisi anlar, kelime kuralı yok); anlam kutusu olmayan eski çağıranlar (Lucy'nin kendi metinleri) → kelime ipucu,
+    (advice, True): kelime yolu hiçbir aracı çalıştırmaz (ön çalıştırma yok).
 
     Adım 4 köken: araç döngüsü bu noktadan, ilk araçtan önce başlar ve plan artık kesindir (sesli turda anlam beyinle
     paralel netleşir, tur başında yoktu). Kullanıcı turunun SAHİBİ iş parçacığında turun Eray yetkisine anlaşılan istek

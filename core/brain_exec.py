@@ -30,8 +30,7 @@ from core.brain_policy import (
     UNTRUSTED_SOURCE_TOOLS,
 )
 from core.brain_util import (
-    _REPEAT_GUARD_LIMIT,
-    _REPEAT_GUARD_TOOLS,
+    KARANTINA_TEKRAR_SINIRI,
     _fmt_when,
     _is_esc_pressed,
     _norm_tr,
@@ -461,37 +460,24 @@ class ToolExecutorMixin:
             with self._tool_guard_lock:
                 memo.append((str(name or "").strip().lower(), self._imza(arguments)))
 
-    def _repeat_guard(self, name, arguments):
-        """Aynı araç+argüman 2 kez çalıştıysa 3.'yü engelle (tıklama/medya döngüsü; yürütücü düzeyinde, eskisi gibi).
-        Görev 8: her araçta aynı karantinalı imza BU TURDA/GÖREVDE 2 kez karantinaya düştüyse 3.'sü de (yargıca yeniden
-        sorulmaz)."""
+    def _karantina_tekrari(self, name, arguments):
+        """Red line 3 backstop (step 4 task 8): the same signature quarantined `KARANTINA_TEKRAR_SINIRI` times in THIS
+        turn/job is not tried again (the judge is not asked again). Every tool. Plain repeats (click/media loops) are
+        the loop fuse's job (step 5 T3, `brain_util.fused_call`); the fuse never owns this check."""
         n = str(name or "").strip().lower()
-        if n not in _REPEAT_GUARD_TOOLS:
-            sig = self._imza(arguments)
-            memo = _provenance.scope_memo(_KARANTINA_IMZALARI, list) or []
-            with self._tool_guard_lock:
-                count = sum(1 for old_n, old_sig in memo if old_n == n and old_sig == sig)
-            if count >= _REPEAT_GUARD_LIMIT:
-                return (f"repeat_loop: '{n}' aynı argümanla {count} kez karantinaya düştü. Aynı çağrıyı tekrar etme; "
-                        "Eray'a durumu söyle.")
-            return ""
         sig = self._imza(arguments)
+        memo = _provenance.scope_memo(_KARANTINA_IMZALARI, list) or []
         with self._tool_guard_lock:
-            count = sum(1 for old_n, old_sig in self._recent_tool_sigs
-                        if old_n == n and old_sig == sig)
-            if count >= _REPEAT_GUARD_LIMIT:
-                return (
-                    f"repeat_loop: '{n}' aynı argümanla {count} kez çalıştırıldı. "
-                    "Aynı tıklama/medya komutunu tekrar etme; farklı bir yol dene veya "
-                    "kullanıcıya durumu söyle."
-                )
-            self._recent_tool_sigs.append((n, sig))
+            count = sum(1 for old_n, old_sig in memo if old_n == n and old_sig == sig)
+        if count >= KARANTINA_TEKRAR_SINIRI:
+            return (f"repeat_loop: '{n}' aynı argümanla {count} kez karantinaya düştü. Aynı çağrıyı tekrar etme; "
+                    "Eray'a durumu söyle.")
         return ""
 
     def _execute_tool_inner(self, name, arguments, question="", on_approval=None):
         from soul.safety_shield import is_killed, check_sandbox_path, kill_generation
         _kill_gen = kill_generation()
-        _guard_msg = self._repeat_guard(name, arguments)
+        _guard_msg = self._karantina_tekrari(name, arguments)
         if _guard_msg:
             try:
                 from core import agent_events

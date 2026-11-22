@@ -54,7 +54,11 @@ def test_background_approval_fail_closed():
     from core.turn import tool_guard   # tur 12 R12-1: kanal yoksa ret (davranış); düzeltme turu da aynı kanalı alır
     check(not tool_guard.approval_channel(None)("run_powershell", {}), "kanalsız onay reddedilir")
     check("on_approval=on_approval)" in body, "arka plan düzeltme turu görevin kanalını alır")
-    check('"run_multistep_plan")' in body or "\"run_multistep_plan\"" in body, "arka plan çok adımlı plan zincirleyemez")
+    # Step 5 T8: the tool stays in the full list (prompt-prefix cache) and is refused when the job calls it.
+    from core import brain_agent
+
+    check("run_multistep_plan" in brain_agent._BG_ZINCIR_ARACLARI and "in _BG_ZINCIR_ARACLARI" in body,
+          "arka plan çok adımlı plan zincirleyemez")
     # brain_exec: on_approval verilince _request_approval (konsol input) hiç çağrılmaz.
     ex = (ROOT / "core" / "brain_exec.py").read_text(encoding="utf-8")
     check("if on_approval is not None" in ex and "else self._request_approval(name, arguments)" in ex,
