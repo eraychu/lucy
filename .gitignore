@@ -67,6 +67,8 @@ data/synthesized_tools.json
 data/laugh_samples/
 data/activity.json
 data/commitments.json
+# Eray's runtime preferences (defaults live in core/preferences.py DEFAULTS; untracked 2026-11-22)
+data/preferences.json
 
 # Agent git worktrees (Claude Code isolation)
 .claude/worktrees/
