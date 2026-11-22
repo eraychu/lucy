@@ -513,6 +513,16 @@ def _browser_key(raw: str) -> str:
     return ""
 
 
+def _note_own_open(p: Path) -> None:
+    """Lucy opens this path herself: own_space remembers it if it lies in her own space (no-op elsewhere)."""
+    try:
+        from core import own_space
+
+        own_space.note_self_open(str(p))
+    except (ImportError, OSError, ValueError, TypeError):
+        _swallowed()
+
+
 def open_target(target: str, browser: str = "") -> str:
     raw = (target or "").strip()
     if not raw:
@@ -551,6 +561,7 @@ def open_target(target: str, browser: str = "") -> str:
         if _path_like(raw) or p.exists() and (p != (BASE_DIR / raw).resolve() or p.suffix):
             if _is_protected_path(p):
                 return "HATA: Korumalı dosya/klasör açılamaz."
+            _note_own_open(p)   # Y2 T3: her own-space window is not Eray looking (perception/own_space_watch)
             if p.is_dir():
                 os.startfile(str(p))
                 return f"Klasör açıldı: {p}"
