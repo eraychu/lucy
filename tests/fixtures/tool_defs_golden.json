@@ -3,7 +3,7 @@
  "sha256": {
   "BUILTIN_TOOL_DEFINITIONS": "836432303312fc20f55b21e0df9f7d760468cda70cb48b25d20e8a3874e8bdb3",
   "SEE_SCREEN_DEF": "ffd83af90219dead5b686f8ea589425c954ff19714a28b85cdd5d5a3d44bf39b",
-  "EXTRA_AUTONOMOUS_DEFS": "b876264d36d5b8c5feded2ec7e08e1cb67061437dfd786b026bf36dd4f9cc749",
+  "EXTRA_AUTONOMOUS_DEFS": "32deadb24a683d18cb1994256103bff000ac1e7a9cc66037de2d6ac142fd22b1",
   "gorev": "bae3463a47c0bc28e61a2635f18b8e27e69c261bda993a65c898d6e025a68ae9"
  },
  "defs": {
@@ -1107,29 +1107,6 @@
      "parameters": {
       "type": "object",
       "properties": {}
-     }
-    }
-   },
-   {
-    "type": "function",
-    "function": {
-     "name": "run_multistep_plan",
-     "description": "Birden fazla uygulamayı veya adımı içeren karmaşık bir hedefi (örn: dosyayı bul, veriyi çıkar, kaydet) alt adımlara böler, her adımda hata olursa otonom B planını devreye sokarak yürütür.",
-     "parameters": {
-      "type": "object",
-      "properties": {
-       "goal": {
-        "type": "string",
-        "description": "Tamamlanacak çok adımlı karmaşık hedef."
-       },
-       "_gerekce": {
-        "type": "string",
-        "description": "Yalnız KARANTİNA sonrası yeniden denemede: Eray'ın isteğine dayanan kısa gerekçe. Başka zaman verme."
-       }
-      },
-      "required": [
-       "goal"
-      ]
      }
     }
    },
