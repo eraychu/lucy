@@ -16,6 +16,7 @@ Kullanım:
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import socket
 import subprocess
@@ -28,6 +29,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 TESTS = ROOT / "tests"
 TEST_LOG_DIR = ROOT / "logs" / "test"  # test koşularının günlükleri (üretimden ayrı)
+_DURATIONS = TEST_LOG_DIR / "durations.json"  # önceki koşunun test süreleri (uzun testler önce)
 
 # Canlı sunucu (http://127.0.0.1:8765) gerektiren testler.
 LIVE_TESTS = {"pet_visual_test"}
@@ -171,7 +173,13 @@ def main() -> int:
             _report(r)
     else:
         from concurrent.futures import ThreadPoolExecutor, as_completed
-        par = [p for p in runnable if p.stem not in SERIAL_TESTS]
+        # En uzun testler önce başlasın (önceki koşunun süreleri): duvar saati ≈ en uzun tek test, kuyruğa sıkışmaz.
+        try:
+            _prev = json.loads(_DURATIONS.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            _prev = {}
+        par = sorted((p for p in runnable if p.stem not in SERIAL_TESTS),
+                     key=lambda p: -float(_prev.get(p.stem, 60.0)))
         ser = [p for p in runnable if p.stem in SERIAL_TESTS]
         with ThreadPoolExecutor(max_workers=jobs) as pool:
             futs = [pool.submit(run_one, p, args.timeout) for p in par]
@@ -184,6 +192,12 @@ def main() -> int:
             results.append(r)
             _report(r)
         results.sort(key=lambda r: r["name"])
+        try:
+            _prev.update({r["name"]: r["secs"] for r in results if r["status"] in ("PASS", "FAIL")})
+            _DURATIONS.parent.mkdir(parents=True, exist_ok=True)
+            _DURATIONS.write_text(json.dumps(_prev, ensure_ascii=False, indent=0), encoding="utf-8")
+        except OSError:
+            pass
 
     counts = {k: sum(1 for r in results if r["status"] == k) for k in ("PASS", "FAIL", "TIMEOUT", "SKIP")}
     summary = (f"PASS {counts['PASS']} | FAIL {counts['FAIL']} | TIMEOUT {counts['TIMEOUT']} "
