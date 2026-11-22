@@ -2475,6 +2475,48 @@
 - **Status:** Accepted; implemented in code (Tasks 0–11), unit-tested (full suite + lint green at Task 11). **Not tried
   live** — B-group live checks pending (`AI_HANDOFF.md` §3B). `ozerklik.enabled` stays OFF (G-SEC).
 
+### ADR-059 — Y2 own space ("kendi alanı"): Lucy's diary, works and archive on Eray's disk (Accepted — in code, unit-tested; NOT live-tested, 2026-11-22)
+
+- **Context:** vision §2.14/2.15/2.17 want Lucy to have a place of her own that she fills while Eray is away and that
+  he can look into, with her reacting as a person would. Design: `docs/superpowers/specs/2026-11-21-y2-kendi-alani-design.md`
+  (partly stale, see D1); plan + critic: `.superpowers/sdd/2026-11-22-y2/plan-v1*.md`.
+- **D1 (root; Eray's question open).** The design's `data/lucy_alan/` cannot be Lucy's: `data/` is red-line root
+  `lucy_bellegi` owned by `eray` inside the `cekirdek` hard root, and a relaxed owner exception there is the kind of
+  loose destructive rule that let Lucy empty Eray's `%TEMP%` (live-2). So the root is the **existing** red-line root
+  `lucy_alani` = `%LOCALAPPDATA%\Lucy`, read from `paths.real_roots()` (one source; override only by the env-only
+  config value `alan.kok`). Real mode fails closed unless `paths.owner(root\x) == "lucy"`. **Question to Eray:** keep
+  it, or a visible `Belgeler\Lucy` (a one-line `real_roots` change plus a redline_eval re-run)? Until answered, the
+  default stands. `core/redline/` is **unchanged** (REV asserts an empty diff).
+- **D2:** the index lives in Lucy's data dir (`lucy_alan_index.json`), not in the root and not in per-work status
+  files; single writer `core/own_space.py`, atomic writes. The root's files are model-writable, so the index must not be.
+- **D3:** no show/hide flag and no own-space tool. Whether to show unfinished work is Lucy's social choice in
+  conversation, by understanding (ADR-043); the prompt line carries titles + status ("bitmedi/bitti"), never content.
+- **D4:** the diary is derived from memories; "her şeyi unut" moves the diary folder to the Recycle Bin, works stay.
+- **D5:** `yaz` is an `ic` verb (one model call, purpose `gunluk`, input without window titles/screen text);
+  `duzenle`/`uret` are `el` verbs through the existing desire/task-engine path (present → offer, away → `el:kendi_isi`).
+- **D6:** distinctive apostrophe-free folder names: `Lucy Günlüğü` (`Lucy Günlüğü YYYY-MM-DD.md`), `Lucy Eserleri`
+  (`Lucy - <ad> <tarih>`), `Lucy Arşivi`, `Lucy Notları`, so perception matches without Explorer COM.
+- **Perception (T3):** edge-triggered on `screen.state` snapshot titles (never a fresh foreground read); matches only
+  full paths under the root, Explorer titles equal to D6 folder names, or the distinctive diary file name; skips while
+  omni is paused/unreadable; Lucy's own windows and files she opened herself are not intrusions; dedupe per (item, live
+  window), no cooldown. Emotion: `AffectEvent("kurcalama", sub gunluk|eser_bitmedi|eser|arsiv|diger)` → mood,
+  appraisal, grievance (gunluk/eser_bitmedi only) and a memory; Eray's confession "günlüğünü okudum" comes from
+  Understanding (tutum `kurcalama`, schema v12).
+- **Cuts:** runnable `uret` code (needs step 6 STAGING), `duzenle` downloads, `ReadDirectoryChangesW` watcher (cannot
+  tell who wrote), per-work status files, show/hide flag, Explorer COM path reading.
+- **G-SEC:** `yaz`/`uret`/`duzenle` yield zero options unless `autonomy.enabled()` (ozerklik AND task_engine AND
+  kirmizi_cizgi.v1) and fuse `alan.v1`; `ozerklik.enabled` and `task_engine.enabled` stay off in code. Eray's own
+  requests ("şiir yaz, kendi klasörüne koy") work now. Perception/emotion are not autonomous activity; they sit
+  behind `alan.v1` (default on).
+- **Privacy/data safety:** diary text passes `secret_filter` before writing; own_space never deletes or overwrites;
+  every path is realpath-checked under the root; tests use a per-process temp root, never `%LOCALAPPDATA%\Lucy`.
+  **Known gap:** the root is K19 free-destroy and `core/state_backup.py` snapshots only `data/*.json` + DB, so the
+  root is backed up only by the live-slot backup and the manual tarball. The TEMP question stays Eray's (live-2 §1).
+- **No clocks/keywords (ADR-043/044):** diary frequency comes from Y1 satiation/liking; repeated intrusions
+  accumulate through the grievance ledger.
+- **Status:** Accepted; implemented (T0-T4), unit-tested; **NOT live-tested** (checklist `plan-v1.md` §6,
+  `AI_HANDOFF.md` §3B). Diary quality and the live understanding eval wait for the Claude key.
+
 ### ADR-060 — Language of records: English documents, Turkish runtime (Accepted, 2026-11-21)
 - **Context:** ADR-012 kept permanent documents in Turkish. Eray (2026-11-21) set a new protocol: chat with Eray in
   Turkish, but write all project memory, notes, summaries and documentation in concise English. Claude and its
