@@ -1805,6 +1805,78 @@
 - **Status:** Accepted; in code, unit-tested + sim criteria (`tests/curiosity_sim_test.py`). Not live-tested; do not
   say "düzeldi" (fixed).
 
+### ADR-052 — Body (C5): physical crossings and seats, walk without skating, breath layer, gaze, watching together (Accepted — in code, unit/probe/slot-verified; NOT verified by Eray, 2026-11-23)
+
+> Written in English. Binding plan and slot verdicts: ledger `.superpowers/sdd/2026-11-22-c5-beden/` (`plan-v2.md`,
+> `PARKED.md`, `g1-ruling.md`, `live/*/verdict.json`). Spec: `docs/superpowers/specs/2026-11-20-c5-beden-design.md`.
+- **Context:** Eray's first video check showed Lucy dragged between monitors without physics, never turning toward the
+  video she watches, skating while walking, hands inside the skirt and no breath (vision 2.16). C5 gives her a body
+  that moves physically and varies from her own state.
+- **Decisions K1-K7 (spec, Claude rulings held):**
+  - K1 body channels (`jest`, `hareket`) are not bound by the conversational floor; roaming manners while Eray speaks
+    come from `body_receptivity`.
+  - K2 gesture meaning from the model, execution from the urge (`allows_gesture`); `APOLOGY_RE` and fixed gaps removed.
+  - K3 posture authority gets source `self` + the seat's entry source: Lucy rises from what she sat on herself (or fell
+    onto), never from a seat Eray gave her (E1).
+  - K4 intent in the backend (`motion`), geometry in the shell (`destinations`); leaving an edge is a physical fall.
+  - K5 body fatigue is `motion`'s physical state (no copy in the emotion store); consciousness gets only a felt word.
+  - K6 dead word path `lucy_presence.dispatch_action` / `_ACTIONS` deleted; `_ANIM_MAP` (format translation) stays.
+  - K7 the interface slice sits behind `beden.arayuz_bosta`, default OFF; not enabled without Eray's live visual check.
+- **Defaults E1-E8 (unanswered; defaults in force):** E1 Lucy stays seated until Eray says "kalk" (stand) or lifts her;
+  E2 she does not sit on the active window on her own (superseded for watching by K8); E3 fullscreen video/game gives
+  very low roaming courtesy; E4 Eray enables the idle interface motions -> **cut** (I1/E4 stays cut until Eray
+  decides; `arayuz_bosta` remains off); E5 reflexes are enabled by Eray after a live visual check (`beden.refleks` off);
+  E6 clips for hanging off a window are left to the animation stage; E7 cursor chase only while Eray is idle; E8 a
+  sudden loud sound gives a reflex (level only, no recording).
+- **K8 (Eray 2026-11-22 ~16:40, supersedes E2 for watching):** "aktif pencereye oturabilir ama tam ekranda izlediğim
+  zamanlar sığamaz mantıksız olur, yere oturabilir bağdaş kurup, kendi pencere açıp izleyecek güzel bir yer ayarlayabilir"
+  (she may sit on the active window; in fullscreen she cannot fit, so the floor cross-legged, or her own window, or a
+  nice spot she picks). Implemented as V1: spots are scored by the physical situation (cover of the picture, travel
+  effort, her state), not a fixed rule (ADR-044).
+- **Landed (branch `lucy/anayasa-2026-11-20`):**
+  - LS `be0c4ad` lucy_drive refuses to start during a live slot. M1 `955646c` body fatigue (`core/mind/motion`).
+  - H1 `f22f941` live harness (scenarios, wall-time metrics, dev `body_state`). H2 `953d5e7` `tools/anim_probe.py`.
+  - P1 `8e33757` posture `self` source + `entered_source`. C1 `39bd5d0` place line in the Beden block.
+  - A2 `34b626d` eased weight-continuous blends. T1 `e98fb1f` gaze target (`body/gaze.py`, `look_at`).
+  - W1 `7fd595a` walk gait (clip-led cadence, turn ramp, ease-out, sub-pixel). A3 `354006d` breath layer.
+  - A1 `e7f53d5` arm clearance from the flared skirt (`bodyLayer`). R1-fix `cefd67e` fatigue wiring, gait billing,
+    E1 seat owner, gaze/place.
+  - X1 `2650b9a` crossing physics (route, airborne maneuver, `crossing.plan`) + `205350f` stall diagnostics as body
+    telemetry (freezes stay warnings). G1 `09159d6` gestures from understanding, thoughts from a drift urge.
+  - S1 `b8d373e`, `11c9fa2`, `09335e2` `sit_on_window` as a physical route, up-jump onto the window top. W2 `86c713d`
+    a stop during the walk-clip load wins. V1 `06f7075`, `205c510`, `7bf5344` watch-together body verbs, K8 seats.
+  - (No separate R1b commit exists; R1 review fixes are `cefd67e` and the V1 review commits.)
+- **Verification model (Eray 2026-11-23: "teknik kısmı bitir ... görsel sonraya", finish the technical part, visuals
+  later):** primary = numbers from `tools/anim_probe.py` (headless Chromium against the worktree's own `frontend/`:
+  `slip`, `snaps`, `wgap`, `pitch`, `pen`, `breath`, `stride`; thresholds against the pre-C5 baseline). Secondary =
+  desktop slots (L-X1, L-S1, L-V1) on an isolated `JARVIS_DATA_ROOT` (data diff +0 -0), judged on technical criteria
+  only (every transition airborne or seated with a landing; no position jump outside air; route done; log lines).
+  L-S1 2/2 PASS, L-V1 PASS (round 2). L-X1 merged on technical criteria at round 4 (97 crossings, every one with a
+  takeoff + landing; its verdict.json still lists the seat-unfold item as open, see deferred). Visual quality is judged
+  in the animation stage by Eray; none of this is "live-verified by Eray" and must not be called "düzeldi" (fixed).
+- **G1 drift-urge rule (Claude default ruling, awaiting Eray; `g1-ruling.md`):** alone-thoughts come from a new silent
+  urge `dalma` (mind-wandering; own drift stream; persona `kanallar.dalma`, `besleme.dalma_sikilma`): each tick is a
+  probabilistic hazard -> `inner_monologue.consider` (the single thought gate); a born thought spends half the urge;
+  receptivity 0 while someone is talking. No clocks/quotas/gaps (ADR-044). Jest vigour no longer counts hurt (hurt
+  stills the body: receptivity x (1 - hurt)). life_sim passes, no baseline refresh.
+- **S1 reach limit (tell Eray):** a window top more than 1.0 x her height (~450 px) above her floor is out of up-jump
+  reach; the seat fails honestly ("çok yüksek", too high). Climbing is future work.
+- **Accepted co-speech rhythm:** `speechGesture`'s beat timer (`cooldown`) stays as co-speech beat rhythm (a frontend
+  animation detail, not a behavior clock of Lucy's will); recorded here per plan A2.
+- **Deferred (not built):** reflex layer (E5/E8), `kose`/`orta`/`kovala`/`sark`/`bakisla`/`yaklas`/`geri_cekil`,
+  mixed-DPI monitors, lip-sync, IK feet; hanging off a window (E6, needs a clip). Visual items parked for the animation
+  stage: X1 edge-sit unfold waits on web `unseat` timing (0.07-0.26 s late; under a GUI stall the pose snaps standing in
+  one frame) and the non-predicted landing crouch arrives 0.35-0.45 s late (arm the predicted touchdown or ease it in);
+  S1 standing -> ledge_sitting pose arrives ~0.4 s after the shell seat (blend it); W1 560 px/s slip ~19% (cadence cap
+  1.25), a one-frame whole-body turn at walk reversal/stop, `playOnce` reuse of a still-fading action resets its time.
+- **Open investigation:** GUI tick gaps 100-230 ms and render gaps 150-250 ms while moving in the L-X1 slot; unknown
+  whether the slot capture load causes them. A run with telemetry and no capture decides. Not hidden: stability item.
+- **Guards kept:** ADR-043 (no keywords in body decisions), ADR-044 (no clocks/quotas; no counters), ADR-035 (each task
+  names the capability it unlocks), locked core group A/B rules, G-SEC (R0 only; nothing here enables autonomy).
+- **Rollback:** per-task `git revert`; `beden.arayuz_bosta` and `beden.refleks` stay OFF; no data migration.
+- **Status:** Accepted; in code, unit/probe/slot-tested; NOT verified by Eray. Eray's visual check is the opening
+  condition for K7/E4/E5.
+
 ### ADR-053 — C6 recognition: Lucy learns Eray from his reactions, with her own `tanima` model purpose (Accepted — in code, unit-tested + offline eval; NOT live-tested, 2026-11-22)
 
 > Written in English. Binding plan and critic folds: ledger `.superpowers/sdd/2026-11-22-c6-tanima/` (`plan-v3.md`).
