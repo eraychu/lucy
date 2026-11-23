@@ -81,6 +81,24 @@ def test_dispatch() -> None:
             check("look_at -> gaze target owner (why=dev)", r["ok"] and sg.call_args[0][0] == "dev", str(r))
         r = c.post("/api/debug/act", json={"action": "state"}).json()
         check("state returns dict with monitors", r["ok"] and isinstance(r["detail"], dict) and "monitors" in r["detail"], str(r)[:200])
+        # C5 V1: watch_start takes the dev API's logical rect (the state().monitors space) and stores it physical.
+        from core.mind import body_fiils
+        mons15 = [dict(MONS[0], dpr=1.0), dict(MONS[1], dpr=1.5)]
+        with patch.object(server, "_dev_monitors", lambda: sorted(mons15, key=lambda m: m["x"])), \
+                patch.object(body_fiils, "dev_hedef", MagicMock(side_effect=lambda r, **kw: (
+                    None if r is None else {"rect": tuple(r), "fullscreen": kw.get("fullscreen"), "exp": 1.0}))) as dh, \
+                patch.object(body_fiils, "yap", MagicMock(return_value=(True, "ok"))) as yp:
+            r = c.post("/api/debug/act", json={"action": "watch_start", "rect": [2000, 100, 3000, 700],
+                                                "fullscreen": False}).json()
+            check("watch_start logical rect -> physical (dpr 1.5 monitor)",
+                  r["ok"] and dh.call_args[0][0] == [3000, 150, 4500, 1050] and yp.call_args[0][0] == "yanina_git",
+                  str(r))
+            c.post("/api/debug/act", json={"action": "watch_start", "rect": [100, 100, 900, 600]})
+            check("watch_start on a dpr 1.0 monitor keeps the rect", dh.call_args[0][0] == [100, 100, 900, 600])
+            c.post("/api/debug/act", json={"action": "watch_start", "rect": [10, 20, 30, 40], "space": "physical"})
+            check("watch_start space=physical passes through", dh.call_args[0][0] == [10, 20, 30, 40])
+            r = c.post("/api/debug/act", json={"action": "watch_stop"}).json()
+            check("watch_stop clears the dev target", r["ok"] and dh.call_args[0][0] is None, str(r))
         r = c.post("/api/debug/act", json={"action": "rm_rf"}).json()
         check("unknown action -> not ok", r["ok"] is False)
 

@@ -1333,6 +1333,31 @@ def invite_receptivity(ctx: Context | None = None) -> float:
     return 1.0
 
 
+def rise_receptivity(ctx: Context | None = None) -> float:
+    """C5 V1: openness to getting up by herself from a seat (`kalk`; a sulky `uzaklas` while seated). Hard zeros
+    only: Eray in a call, heavy work, not seated, or a seat she may not leave by herself (E1: Eray's seat stays his;
+    the posture machine enforces it too). Whether she gets up is the arbiter's weighing (satiation, mood). Eray's
+    "stay put" rule does not close it (standing up is not roaming; the walking verbs check that rule themselves)."""
+    ctx = ctx or last_context()
+    if getattr(ctx, "activity", "") == "görüşme":
+        return 0.0
+    from core.mind import body_urge, urges
+
+    try:
+        from core import posture
+        from core.posture import machine
+
+        snap = posture.get_machine().snapshot()
+        if snap.get("base") not in machine.SELF_LEAVABLE or snap.get("entered_source") not in machine.SELF_LEAVE_FROM:
+            return 0.0
+    except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError):
+        _swallowed()
+        return 0.0
+    if body_urge.heavy_work(urges.floor_state()):
+        return 0.0
+    return 1.0
+
+
 def _davet_karari(ctx: Context, now: float) -> tuple[str, str] | None:
     """Bekleyen gezinme davetini hakeme tartır ve yürütür (kaynak `davet:hareket`). Karar verilemediyse (uçuş meşgul,
     sigorta kapalı) None: davet bekler, sonraki tick yine dener. Döner (seçenek adı, tür) — `_decide` biçimi."""

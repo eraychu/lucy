@@ -196,7 +196,8 @@ def test_eray_seated_no_self_stand() -> None:
         B.dev_hedef(RECT, ttl=120)
         posture.gate("sitting", "self", "test")
         n = _names()
-        check("beden:kalk" in n and n["beden:kalk"].tur == "ifade", "self seat -> kalk is offered (ifade)")
+        check("beden:kalk" in n and n["beden:kalk"].tur == "beden" and n["beden:kalk"].kalkis,
+              "self seat -> kalk is offered (a body act through the rise gate)")
         ok, _ = B.yap(B.KALK)
         check(ok and w.cmds[-1] == {"op": "pose", "pose": "standing", "source": "self", "reason": "izle: kalk"},
               "kalk -> a self-sourced stand command")
@@ -232,6 +233,48 @@ def test_kus_raises_uzaklas() -> None:
         n = _names()
         y = n.get("beden:yanina_git")
         check(y is None or y.bilesenler[0].x < 0.25, "sulking dampens the pull to go next to it")
+
+
+def test_rise_gate_and_gaze() -> None:
+    """Getting up is a body act gated by `rise_receptivity` (not by Eray watching); the gaze slot is not re-bumped
+    over a newer writer; a failed S1 ledge route reports `yarida`."""
+    import dataclasses
+
+    fresh("rise")
+    with World(kus=(0.8, "Eray'a küstün")):
+        B.dev_hedef(RECT, ttl=120)
+        check(I.rise_receptivity(_ctx()) == 0.0, "standing -> nothing to rise from")
+        posture.gate("sitting", "self", "test")
+        check(I.rise_receptivity(_ctx()) == 1.0 and I.rise_receptivity(_ctx("görüşme")) == 0.0,
+              "own seat -> open to rising; Eray in a call -> closed")
+        d = A.durum_al((), (B.OLAY,), "tick", _ctx())
+        n = {s.ad: s for s in B._secenekler(d)}
+        kalk, uz = n.get("beden:kalk"), n.get("beden:uzaklas")
+        check(kalk is not None and uz is not None and uz.kalkis and uz.tur == "beden",
+              "seated + sulking -> uzaklas begins by rising (beden, kalkis)")
+        away = dataclasses.replace(d, varlik="away")
+        check(A._kapi(kalk, away) and A._kapi(uz, away), "she may get up while Eray is away (no audience gate)")
+        check(not A._kapi(kalk, dataclasses.replace(d, kalkis_alicilik=0.0)), "rise gate closed -> no kalk")
+        check(d.beden_alicilik == 0.0, "the standing body's gate stays closed while seated")
+    fresh("rise_e1")
+    with World():
+        posture.gate("sitting", "user", "test")
+        check(I.rise_receptivity(_ctx()) == 0.0, "Eray's seat -> closed (E1)")
+    fresh("gaze")
+    B.dev_hedef(RECT, ttl=120)
+    gaze.set_gaze_target("dev", point_logical=(10, 20), ttl=30)
+    B.sync()
+    check((gaze.active() or {}).get("why") == "dev", "an unchanged watch does not steal the gaze from a newer writer")
+    B.dev_hedef(RECT, ttl=120)
+    check((gaze.active() or {}).get("why") == "izle", "a new dev target sets the gaze again")
+    fresh("kenar")
+    with B._LOCK:
+        B._S["yer"] = {"istek": "k1", "kip": "otur", "rect": RECT, "durum": "yola_cikti", "kaydi": False,
+                       "koltuk": {"tur": "kenar", "hwnd": 42, "otur": True}}
+    B.note_kenar(7, False, "başka pencere")
+    check(B.snapshot()["yer"]["durum"] == "yola_cikti", "another window's seat outcome is ignored")
+    B.note_kenar(42, False, "yolda kesildi")
+    check(B.snapshot()["yer"]["durum"] == "yarida", "a failed S1 ledge route -> yarida (no assumed arrival)")
 
 
 # ---------------------------------------------------------------- shell glue (fake pet)
@@ -318,6 +361,9 @@ def _shell_seats(sw, WatchPet) -> None:
                   "the floor seat does not cover the picture")
         kinds.add(kol.get("tur"))
     check(kinds == {"kenar", "zemin"}, f"seats are drawn by score, not by rule ({kinds})")
+    logs = " | ".join(sw.rt.LOGS)
+    check("[izle] kip=otur" in logs and "adaylar=" in logs and "[izle] seçilen" in logs,
+          "the L-V1 log lines: candidates and the chosen seat")
     # fullscreen: never the picture's top edge
     for seed in range(8):
         B.reset_for_tests()
@@ -336,7 +382,7 @@ def _shell_seats(sw, WatchPet) -> None:
 
 def main() -> int:
     for t in (test_options_follow_target, test_yap_sends_seat_request, test_eray_seated_no_self_stand,
-              test_kus_raises_uzaklas, test_shell_seats):
+              test_kus_raises_uzaklas, test_rise_gate_and_gaze, test_shell_seats):
         t()
         print(f"OK {t.__name__}")
     print(f"body_fiils_test: {PASS} checks passed")

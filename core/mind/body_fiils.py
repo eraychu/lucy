@@ -7,10 +7,10 @@
   watch target exists `set_gaze_target("izle", rect)` (body/gaze.py), cleared when it goes.
 - **Verbs** (one advertiser `izle_beden`; the arbiter weighs them against everything else, ADR-044):
   `yanina_git` (beden: walk next to the picture, or onto a ledge seat via S1's route, never covering it), `otur`
-  (beden: settle in, a ledge or the floor, source `self`), `kalk` (ifade: satiation or the watch is over; only from
-  `self`/`auto`/`physical` seats, never Eray's — E1, the posture machine enforces it too), `uzaklas` (ifade: sulk or
-  anger walks her away from the picture). `kalk`/`uzaklas` are `ifade`: the arbiter's `beden` gate is closed while
-  seated, and both are meant to be seen.
+  (beden: settle in, a ledge or the floor, source `self`), `kalk` (beden: satiation or the watch is over; only from
+  `self`/`auto`/`physical` seats, never Eray's — E1, the posture machine enforces it too), `uzaklas` (beden: sulk or
+  anger walks her away from the picture). Getting up is a body act: `kalk` (and `uzaklas` while seated) carry
+  `kalkis=True`, so the arbiter gates them by `initiative.rise_receptivity`, not by the standing body's gate.
 - **Evidence:** a verb is `basladi` only when the shell queue took the command; the shell reports the real outcome
   (`note_yer`: yola_cikti / vardi / yarida / yer_yok / engellendi); a ledge seat is proved by POSTURE_CHANGED.
 - No clocks, quotas or counters; no word lists. Numbers here are engineering bounds (TTL, rect tolerance).
@@ -105,12 +105,13 @@ def dev_hedef(rect, fullscreen: bool | None = None, ttl: float = DEV_TTL_MAX, no
                          "fullscreen": None if fullscreen is None else bool(fullscreen), "kaynak": "dev",
                          "exp": t + ttl}
         out = dict(_S["dev"]) if _S["dev"] else None
-    sync(t)
+    sync(t, force=True)
     return out
 
 
-def sync(now: float | None = None) -> dict | None:
-    """Gaze follows the watch target; the target appearing / going is a body decision moment (arbiter event)."""
+def sync(now: float | None = None, force: bool = False) -> dict | None:
+    """Gaze follows the watch target; the target appearing / going is a body decision moment (arbiter event).
+    `force`: re-set the gaze slot even if the place is unchanged (a new dev target brings a new TTL)."""
     h = hedef(now)
     rect = h.get("rect") if h else None
     with _LOCK:
@@ -119,12 +120,15 @@ def sync(now: float | None = None) -> dict | None:
     try:
         from body import gaze
 
-        if rect is not None:
+        # Re-set only when the place changed or the slot is gone (expired / cleared): re-setting on every decision
+        # would bump this slot's recency over a newer gaze writer (body/gaze follows the most recently set slot).
+        if h is not None and rect is not None and (
+                force or degisti or GAZE_WHY not in gaze.snapshot().get("slots", ())):
             ttl = _GAZE_TTL
             if h.get("exp"):
                 ttl = max(0.5, float(h["exp"]) - (time.time() if now is None else float(now)))
             gaze.set_gaze_target(GAZE_WHY, rect_phys=rect, ttl=ttl)
-        else:
+        elif rect is None:
             gaze.clear_gaze_target(GAZE_WHY)
     except (ImportError, AttributeError, TypeError, ValueError):
         _swallowed()
@@ -154,6 +158,20 @@ def note_yer(istek: str, durum: str, koltuk: dict | None = None, neden: str = ""
         kip = y.get("kip")
     _log(f"{kip}: {durum}" + (f" ({neden})" if neden else "") +
          (f" koltuk={koltuk.get('tur')} skor={float(koltuk.get('skor') or 0):.2f}" if koltuk else ""))
+
+
+def note_kenar(hwnd, ok: bool, neden: str = "") -> None:
+    """The shell's S1 seat route ended (`body/ledge._route_then` / `_route_then_fail`): a ledge seat this module asked
+    for that did not happen is `yarida` (a seat that happened is proved by POSTURE_CHANGED)."""
+    with _LOCK:
+        y = _S["yer"]
+        kol = (y or {}).get("koltuk") or {}
+        if (ok or not y or y.get("durum") != "yola_cikti" or kol.get("tur") != "kenar"
+                or int(kol.get("hwnd") or 0) != int(hwnd or 0)):
+            return
+        y.update(durum="yarida", neden=str(neden or "")[:120], at=time.time())
+        kip = y.get("kip")
+    _log(f"{kip}: yarida (kenar: {neden})")
 
 
 def on_posture(old=None, new=None, source=None, **_kw) -> None:
@@ -349,9 +367,9 @@ def _secenekler(d) -> list:
     out: list = []
     serbest = _yer_serbest()
 
-    def sec(fiil: str, tur: str, tetik: set, bil: list, ipucu: str):
+    def sec(fiil: str, tur: str, tetik: set, bil: list, ipucu: str, kalkis: bool = False):
         out.append(Secenek(ad=f"beden:{fiil}", tur=tur, tetik=frozenset(tetik), bilesenler=tuple(bil), onem=fiil,
-                           yap=_secim_yap(fiil), ipucu=ipucu))
+                           yap=_secim_yap(fiil), ipucu=ipucu, kalkis=kalkis))
 
     if h is not None and serbest and base == "standing":
         dinc = Bilesen("dinclik", 1.0 - yor, "gerekli", "yorgundun" if yor >= 0.5 else "dinçtin")
@@ -370,11 +388,11 @@ def _secenekler(d) -> list:
             x, neden = 1.0 - yor, "izleme bitmişti"
         else:
             x, neden = doyma, "izlemeye doymuştun" if doyma >= 0.5 else "izlemekten henüz sıkılmamıştın"
-        sec(KALK, "ifade", {OLAY, "etkinlik_bitti", "duygu", "varlik", "hareket"},
-            [Bilesen("istek", x, "gerekli", neden)], "oturduğun yerden kalkmak")
+        sec(KALK, "beden", {OLAY, "etkinlik_bitti", "duygu", "varlik", "hareket"},
+            [Bilesen("istek", x, "gerekli", neden)], "oturduğun yerden kalkmak", kalkis=True)
     if h is not None and serbest and kus > 0.0 and not uzakta(h) and (base == "standing" or kendi_kalkabilir(snap)):
-        sec(UZAKLAS, "ifade", {OLAY, "duygu", "hareket"}, [Bilesen("istek", kus, "gerekli", kus_neden)],
-            "Eray'dan ve izlediğinizden uzaklaşmak")
+        sec(UZAKLAS, "beden", {OLAY, "duygu", "hareket"}, [Bilesen("istek", kus, "gerekli", kus_neden)],
+            "Eray'dan ve izlediğinizden uzaklaşmak", kalkis=base != "standing")
     return out
 
 

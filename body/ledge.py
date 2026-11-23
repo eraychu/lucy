@@ -19,6 +19,15 @@ def _zero_motion_once(pet) -> None:
     pet._motion_zeroed = True
 
 
+def _seat_outcome(then, ok: bool, why: str) -> None:
+    """C5 V1: a ledge seat the watching-together verbs asked for reports its real outcome (no assumed arrival)."""
+    try:
+        from core.mind import body_fiils
+        body_fiils.note_kenar(int(str(then).split(":", 1)[1] or 0), ok, why)
+    except (ImportError, AttributeError, TypeError, ValueError, IndexError):
+        _swallowed()
+
+
 class LedgeMixin:
     """DesktopPetWindow karışımı: pencere kenarına/üstüne oturma, takip, kalkma, düşme."""
 
@@ -166,6 +175,7 @@ class LedgeMixin:
         except (ImportError, AttributeError, RuntimeError, ValueError):
             _swallowed()
         _ledge_log(f"sit_on_window (route) {'ok' if ok else 'başarısız'}: {why}")
+        _seat_outcome(then, ok, why)
         if not ok:
             self._fall_off_top()
 
@@ -183,6 +193,7 @@ class LedgeMixin:
             actions.fail("sit_on_window", f"yolda kesildi: {reason}")
         except (ImportError, AttributeError, RuntimeError, ValueError):
             _swallowed()
+        _seat_outcome(then, False, f"yolda kesildi: {reason}")
 
     def _fall_off_top(self) -> None:
         """Standing on a window top without a seat (the seat failed after the landing): nothing holds her there, so

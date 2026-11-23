@@ -622,7 +622,11 @@ def _monitor_snapshot(screens, exclude=None) -> tuple[dict, ...]:
         if exclude is not None and scr is exclude:
             continue
         g = scr.availableGeometry()
-        out.append({"index": i, "x": g.x(), "y": g.y(), "w": g.width(), "h": g.height()})
+        try:
+            dpr = float(scr.devicePixelRatio() or 1.0)
+        except (RuntimeError, AttributeError, TypeError, ValueError):
+            dpr = 1.0
+        out.append({"index": i, "x": g.x(), "y": g.y(), "w": g.width(), "h": g.height(), "dpr": dpr})
     return tuple(sorted(out, key=lambda m: m["x"]))
 
 
@@ -681,6 +685,22 @@ def _dev_pick_monitor(sel) -> tuple[dict | None, str]:
             return None, f"monitor index yok: {sel}; monitors={mons}"
         return by_idx[0], ""
     return None, "monitor=left|right|index expected"
+
+
+def _dev_logical_to_phys(rect) -> list[int] | None:
+    """Dev API rect (Qt logical l, t, r, b: the `state().monitors` / walk_to space) -> Win32 physical px, with the
+    scale of the monitor under its centre (the uniform-DPI assumption `_ledge_logical` makes the other way)."""
+    try:
+        l, t, r, b = (float(v) for v in rect)
+    except (TypeError, ValueError):
+        return None
+    cx, cy = (l + r) / 2.0, (t + b) / 2.0
+    dpr = 1.0
+    for m in _dev_monitors():
+        if m["x"] <= cx < m["x"] + m["w"] and m["y"] <= cy < m["y"] + m["h"]:
+            dpr = float(m.get("dpr") or 1.0)
+            break
+    return [int(round(v * dpr)) for v in (l, t, r, b)]
 
 
 def _dev_gestures() -> list[str]:
@@ -769,18 +789,24 @@ def _dev_act(body: dict) -> dict:
     if action == "body_state":
         from core import dev_overrides
         return dev_overrides.set_body_state({k: body.get(k) for k in dev_overrides.KEYS}, body.get("ttl"))
-    if action == "watch_start":
-        # C5 V1 without C4 (Eray away): a watch target (rect = physical [l,t,r,b], fullscreen = true|false|omitted
+    if action in ("watch_start", "watch_stop"):
+        # C5 V1 without C4 (Eray away): a watch target (rect = [l,t,r,b] in the dev API's Qt logical space, the
+        # `state().monitors` space; space="physical" for a raw Win32 window rect; fullscreen = true|false|omitted
         # -> judged from geometry, ttl <= 120 s) and one verb now (fiil = yanina_git (default) | otur | kalk |
-        # uzaklas); the arbiter may weigh the verbs on its own while the target lives. stop=true clears it.
+        # uzaklas); the arbiter may weigh the verbs on its own while the target lives. watch_stop (or stop=true)
+        # clears it.
         from core.mind import body_fiils
-        if body.get("stop"):
+        if action == "watch_stop" or body.get("stop"):
             body_fiils.dev_hedef(None)
             return {"ok": True, "detail": {"cleared": True}}
         if body.get("rect") is None:
-            return {"ok": False, "detail": "watch_start needs rect=[l,t,r,b] (physical px) | stop=true"}
+            return {"ok": False, "detail": "watch_start needs rect=[l,t,r,b] (logical px) | watch_stop"}
+        space = str(body.get("space") or "logical")
+        if space not in ("logical", "physical"):
+            return {"ok": False, "detail": f"space={space!r}; logical|physical"}
+        rect = body.get("rect") if space == "physical" else _dev_logical_to_phys(body.get("rect"))
         fs = body.get("fullscreen")
-        h = body_fiils.dev_hedef(body.get("rect"), fullscreen=None if fs is None else bool(fs),
+        h = body_fiils.dev_hedef(rect, fullscreen=None if fs is None else bool(fs),
                                  ttl=float(body.get("ttl") or body_fiils.DEV_TTL_MAX))
         if h is None:
             return {"ok": False, "detail": f"bad rect {body.get('rect')!r}"}
@@ -791,7 +817,7 @@ def _dev_act(body: dict) -> dict:
         return {"ok": ok, "detail": {"fiil": fiil, "neden": why, "rect_phys": list(h["rect"]),
                                      "fullscreen": h.get("fullscreen"), "ttl_until": h.get("exp")}}
     return {"ok": False, "detail": f"unknown action {action!r}; "
-                                   "actions=walk_to,stop,look_at,gesture,say,body_state,watch_start,state"}
+                                   "actions=walk_to,stop,look_at,gesture,say,body_state,watch_start,watch_stop,state"}
 
 
 @app.post("/api/debug/act")

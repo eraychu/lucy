@@ -477,7 +477,8 @@ def _izle_beden_kur(st, tohum: int) -> dict:
             return False
         istek = str(cmd.get("istek") or "")
         seats = destinations.watch_seats(rect, mons, pencereler, pet, kip=str(cmd.get("kip")),
-                                         fullscreen=cmd.get("fullscreen"), sevgi=float(cmd.get("sevgi") or 0.5),
+                                         fullscreen=cmd.get("fullscreen"),
+                                         sevgi=float(0.5 if cmd.get("sevgi") is None else cmd.get("sevgi")),
                                          yorgunluk=float(cmd.get("yorgunluk") or 0.0))
         pick = destinations.pick_seat(seats, rng)
         if pick is None:

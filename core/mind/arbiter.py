@@ -76,6 +76,10 @@ class Secenek:
     # Y1.5: süren işin sonu bir yansıma sınırı mı? None → tür varsayılanı (beden/ifade değil: kısa yürüyüş ya da jest
     # bir dönem değildir; C5 uzun bir beden etkinliğini True ile işaretleyebilir).
     yansitir: bool | None = None
+    # C5 V1: a body act that begins by getting up from a seat she took herself (`kalk`, a sulky `uzaklas` while
+    # seated). The standing body's gate (`beden_alicilik`) is 0 whenever she is not standing, so such an act is gated
+    # by `kalkis_alicilik` instead (E1 inside: never from Eray's seat).
+    kalkis: bool = False
 
 
 @dataclass(frozen=True)
@@ -109,6 +113,7 @@ class Durum:
     beden_yorgunlugu: float = 0.0
     an_gucu: float = 0.0
     eray_tonlari: tuple = ()
+    kalkis_alicilik: float = 0.0   # C5 V1: openness to getting up by herself (`initiative.rise_receptivity`)
 
 
 @dataclass
@@ -384,6 +389,11 @@ def durum_al(olgun: Iterable[str] = (), olaylar: Iterable[str] = (), kaynak: str
         _swallowed()
         beden = 0.0
     try:
+        kalkis = float(initiative.rise_receptivity(ctx))
+    except (ImportError, KeyError, TypeError, ValueError, AttributeError):
+        _swallowed()
+        kalkis = 0.0
+    try:
         zemin: Mapping = dict(urges.floor_state(now=t))
     except (KeyError, TypeError, ValueError):
         _swallowed()
@@ -455,7 +465,8 @@ def durum_al(olgun: Iterable[str] = (), olaylar: Iterable[str] = (), kaynak: str
         eray_etkinlik=etkinlik, eray_tonu=ton, simdiki=cur, yasam=yasam, amaclar=amaclar,
         # Görev motoru `autonomy.enabled()` içinde okunur; arbiter task_engine'i içe aktarmaz (ön-uçuş kuralı 7).
         ozerklik=ozerklik, gorev_motoru=ozerklik, bos_monitor=bos_monitor, ses_caliyor=ses,
-        beden_yorgunlugu=_beden_yorgunlugu(t), an_gucu=an, eray_tonlari=_tonlar(ton))
+        beden_yorgunlugu=_beden_yorgunlugu(t), an_gucu=an, eray_tonlari=_tonlar(ton),
+        kalkis_alicilik=kalkis)
 
 
 # ---------------------------------------------------------------- kapılar ve puan
@@ -474,7 +485,7 @@ def _kapi(s: Secenek, d: Durum) -> bool:
         if d.varlik != "present" or d.ses_caliyor:
             return False
     elif s.tur == "beden":
-        if not d.beden_alicilik > 0.0:
+        if not (d.kalkis_alicilik if s.kalkis else d.beden_alicilik) > 0.0:
             return False
     elif s.tur == "ifade":
         # Y1.5: ifade (bakış, jest) birinin görmesi içindir: Eray yokken ya da görüşmedeyken yok.

@@ -89,7 +89,8 @@ def handle(pet, cmd: dict) -> bool:
     seats = destinations.watch_seats(
         watched, monitors, windows, {"x": pet.x(), "w": w, "h": h}, kip=kip,
         fullscreen=None if fs is None else bool(fs), seat_drop=float(pet._ledge_seat_drop_px()),
-        sevgi=float(cmd.get("sevgi") or 0.5), yorgunluk=float(cmd.get("yorgunluk") or 0.0))
+        sevgi=float(0.5 if cmd.get("sevgi") is None else cmd.get("sevgi")),
+        yorgunluk=float(cmd.get("yorgunluk") or 0.0))
     pick = destinations.pick_seat(seats, random)
     full = destinations.tam_ekran(watched, monitors) if fs is None else bool(fs)
     _walk_log(f"[izle] kip={kip} tam_ekran={full} adaylar=" + ", ".join(
