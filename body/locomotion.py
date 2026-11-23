@@ -1,5 +1,6 @@
 """Yürüme/bırakma fiziği ve inisiyatif gezinmesi (run_jarvis3d.DesktopPetWindow'dan birebir taşındı; Phase C)."""
 import math
+import os
 import random
 import time
 from PySide6.QtCore import QTimer
@@ -29,7 +30,9 @@ SPEED_PUSH_REL = 0.05          # ... and only on a >= 5 % change
 # frozen in the capture, so not a sampler artefact); the next tick then moved the whole missed distance at once
 # (a 44-48 px jump). The body resumes from where it stood instead: one tick moves at most this much time's worth.
 GAIT_DT_MAX = 0.05
-TICK_GAP_LOG_S = 0.1           # a longer GUI tick gap while she moves is logged (evidence for the stall's source)
+TICK_GAP_LOG_S = 0.1           # GUI tick gap while she moves, logged as body telemetry (JARVIS_BODY_TELEMETRY=1)
+TICK_FREEZE_LOG_S = 0.3        # a visible freeze while she moves is always a warning
+_BODY_TELEMETRY = os.environ.get("JARVIS_BODY_TELEMETRY") == "1"
 
 
 def _smoothstep(u: float) -> float:
@@ -761,10 +764,12 @@ class LocomotionMixin:
         gap = now - self._last_tick
         dt = min(0.1, max(1e-4, gap))
         self._last_tick = now
-        if gap > TICK_GAP_LOG_S and (self._walk_target or getattr(self, "_maneuver", None) is not None):
+        freeze = gap > TICK_FREEZE_LOG_S
+        if ((freeze or (_BODY_TELEMETRY and gap > TICK_GAP_LOG_S))
+                and (self._walk_target or getattr(self, "_maneuver", None) is not None)):
             m = getattr(self, "_maneuver", None)
             _walk_log(f"[walk] gui tick gap {gap * 1000:.0f}ms phase={(m or {}).get('phase') or 'walk'}",
-                      level="warning")
+                      level="warning" if freeze else "debug")
 
         # Walk cleared elsewhere (grab, ledge, pose, drop): end the gait before the ledge early return, or a ledge
         # seat keeps it alive until she leaves.

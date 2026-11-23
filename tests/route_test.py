@@ -500,7 +500,21 @@ def test_gui_stall_no_teleport() -> None:
     pet._pump_moves()
     step = abs(pet.x() - x0)
     check("GUI stall: no catch-up jump", 0 < step <= v * loco.GAIT_DT_MAX + 1.5, f"step={step} v={v:.0f}")
-    check("GUI stall logged", any("gui tick gap" in s for s in LOGS))
+    check("short stall not logged outside body telemetry", not any("gui tick gap" in s for s in LOGS))
+    saved = loco._BODY_TELEMETRY
+    loco._BODY_TELEMETRY = True
+    try:
+        pet._last_tick = CLOCK.t
+        CLOCK.t += 0.13
+        pet._pump_moves()
+        check("short stall logged as body telemetry", any("gui tick gap" in s for s in LOGS))
+    finally:
+        loco._BODY_TELEMETRY = saved
+    LOGS.clear()
+    pet._last_tick = CLOCK.t
+    CLOCK.t += 0.35
+    pet._pump_moves()
+    check("visible freeze always logged", any("gui tick gap" in s for s in LOGS))
 
 
 def test_plain_walk_is_a_route() -> None:

@@ -146,7 +146,7 @@ async def api_client_log(request: Request):
         # durum geçişleri (varış, yürüme başlangıcı) her zaman yazılır.
         _mod = str(e.get("module") or "")
         _lvl = str(e.get("level") or "info").lower()
-        if not _BODY_TELEMETRY and (_mod == "legs" or (_mod in ("locomotion", "gaze") and _lvl == "debug")):
+        if not _BODY_TELEMETRY and (_mod == "legs" or (_mod in ("locomotion", "gaze", "render") and _lvl == "debug")):
             continue
         try:
             system_log(

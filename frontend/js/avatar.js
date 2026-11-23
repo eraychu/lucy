@@ -745,7 +745,9 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
     // what the body was doing, so a slot can tell a renderer stall from a shell (window) stall.
     if (rawDt > 0.15 && clock.elapsedTime - gapLogT > 1) {
       gapLogT = clock.elapsedTime;
-      clientLog('warning', 'render', `frame gap ${(rawDt * 1000).toFixed(0)}ms pose=${posture}`
+      // > 0.3 s is a visible freeze (warning); shorter gaps are body telemetry (server drops them unless
+      // JARVIS_BODY_TELEMETRY=1), so normal use under load does not fill system.log.
+      clientLog(rawDt > 0.3 ? 'warning' : 'debug', 'render', `frame gap ${(rawDt * 1000).toFixed(0)}ms pose=${posture}`
         + ` flight=${flightSt ? (flightSt.on ? 'air' : 'out') : 'none'} crouch=${crossC.toFixed(2)}`);
     }
     input.amp = damp(input.amp, targetAmp, 30, dt);
