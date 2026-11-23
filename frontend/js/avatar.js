@@ -57,6 +57,24 @@ const YAW_DAMP = 8;                  // facing damp (1/s); the shell's walk ramp
 const WALK_NATURAL_H_PER_S = 0.81;   // walk clip at timeScale 1: zero-slip speed in window heights/s
 const WALK_CADENCE_MIN = 0.8;        // clip timeScale bounds (no shuffle, no scurry)
 const WALK_CADENCE_MAX = 1.25;
+// C5 X1 crossing flight: additive leg tuck over the mixer while she is in the air (shell `__lucy.flight`).
+const FLIGHT_OUT_S = 0.3;            // tuck ease-out under the landing crouch
+const FLIGHT_FADE_MIN = 0.1, FLIGHT_FADE_MAX = 0.6;   // base crossfade bounds at takeoff (s)
+const SEAT_FADE_MAX = 1.0;           // sliding off a seat: the seat unfolds over the whole fall (shell: ~t_air)
+// X1 r4: the seat unfold starts with the scoot over the edge (shell `__lucy.unseat`, before the takeoff), so a late
+// `flight` message or a stalled frame cannot squeeze it; it spans scoot + fall.
+const UNSEAT_FADE_MIN = 0.3, UNSEAT_FADE_MAX = 1.4;
+// Crossing crouch (launch dip / landing squash), applied ADDITIVELY on the clip legs, feet kept on the floor by
+// lowering the root. physicsStates' landing spring writes absolute leg targets at full weight, which cut the clip's
+// bent knee to its targets in one frame (probe: 43-75 rad/s on the legs at every crossing landing).
+// X1 r3: the legs are a critically damped spring driven by a LOAD (no velocity kick, so no one-frame dip): the
+// landing load is the impact, saturating (the legs absorb a hard landing over a longer time, not deeper without
+// limit) and released as the legs take it; the brace load is held until the takeoff releases it.
+const CROUCH_OMEGA = 16.0;           // leg spring (1/s), zeta = 1
+const CROUCH_LOAD_MAX = 0.95, CROUCH_LOAD_SAT = 0.55;   // load = MAX * tanh(impact / SAT)
+const CROUCH_ABSORB_S = 0.12, CROUCH_ABSORB_K = 0.06;   // load release time = S + K * impact
+const BRACE_LOAD = 0.6;              // launch dip load per unit plan crouch
+const LAND_PREDICT_MAX_MS = 5000;    // a predicted touchdown further than this from now is not trusted (clocks)
 
 // lucy_presence action id -> CLIPS anahtarı
 const ACTION_CLIPS = {
@@ -146,6 +164,14 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
   let walkDir = null, walkK = 1, walkLoading = false;   // W1: active walk direction + clip cadence
   let landPoseTimer = null;   // iniş çömelmesi sonrası standing'e dönüş
   let lastMotion = { vx: 0, vy: 0 };
+  let flightSt = null;        // C5 X1: {on, t, dur, w0, w, tuck, k, lead, landAt, imp} while airborne / easing out
+  // C5 X1: crouch spring (x > 0 = crouched) driven by load P * exp(-t / tau) (tau Infinity = held).
+  const crossCrouch = { x: 0, v: 0, P: 0, tau: Infinity, t: 0 };
+  let seatUnfoldEnd = 0;      // performance.now() at which a shell-started seat unfold (edge_sit scoot) completes
+  const unfolding = () => performance.now() < seatUnfoldEnd;
+  let crossLandHold = 0;      // performance.now() of a predicted touchdown: the late `landing` pose must not squash
+  const LAND_HOLD_MS = 1500;  // ... within this long (an aborted flight's later normal drop squashes as usual)
+  let crossC = 0, crossDrop = 0;        // current crouch amount, root drop that keeps the feet on the floor
   let apiHitTest = null;      // raycast isabet testi (api.debug.hitTest)
   /** @type {{cx:number,minY:number,maxY:number,H:number,W:number,pad:number,bust:null|{ty:number,dist:number}}} */
   let frame = { cx: 0, minY: 0, maxY: 1.75, H: 1.75, W: 0.5, pad: 0.008, bust: null };
@@ -710,9 +736,18 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
 
   // --- Render döngüsü ---
   const clock = new THREE.Clock();
+  let gapLogT = 0;
   function tick() {
     requestAnimationFrame(tick);
-    const dt = Math.min(clock.getDelta(), 0.05);
+    const rawDt = clock.getDelta();
+    const dt = Math.min(rawDt, 0.05);
+    // Render-stall evidence (X1 live: content froze ~0.3-0.4 s around crossings): a long frame gap is logged with
+    // what the body was doing, so a slot can tell a renderer stall from a shell (window) stall.
+    if (rawDt > 0.15 && clock.elapsedTime - gapLogT > 1) {
+      gapLogT = clock.elapsedTime;
+      clientLog('warning', 'render', `frame gap ${(rawDt * 1000).toFixed(0)}ms pose=${posture}`
+        + ` flight=${flightSt ? (flightSt.on ? 'air' : 'out') : 'none'} crouch=${crossC.toFixed(2)}`);
+    }
     input.amp = damp(input.amp, targetAmp, 30, dt);
     if (vrm) {
       if (useClips) {
@@ -725,7 +760,8 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
         face.update(vrm, { emotion: input.emotion, state: input.state, amp: input.amp, blush: input.blush, t: anim.stateTimer }, dt);
         // Tutulurken/otururken jest/klip katmanları kapanır → poz çakışması olmaz.
         if (speechGesture && !heldNow) speechGesture.update(dt);
-        if (idleChoreo && !heldNow && !setupNow) idleChoreo.update(dt);
+        // No idle fidget starts mid-air (X1 crossing flight; a held fall gated it the same way).
+        if (idleChoreo && !heldNow && !setupNow && !(flightSt && flightSt.on)) idleChoreo.update(dt);
         if (interaction) interaction.tick(dt, { state: input.state, held: heldNow, sitting: setupNow, posture: setupNow });
         const extra = behavior.update(input, dt);
         // Clip modunda `behavior` alt vücut yazmaz; üst vücut mikro-FX'leri
@@ -810,6 +846,7 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
       if (physicsStates) {
         // Mixer/animManager'dan SONRA: tutma pozu + sallanma burada uygulanır.
         physicsStates.apply(dt);
+        applyCrossing(dt);
         const ms = physicsStates.getMotionState();
         const ra = physicsStates.held.accelRaw;
         const axPx = ra.x * 6000;
@@ -826,13 +863,14 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
           springTuner.setProfile(physicsStates.isHeld ? 'held' : 'normal');
           // Etek: çömelme/oturma sırasında öne açılmasın (arka gravity bias).
           const landCrouch = Number(physicsStates.last && physicsStates.last.landing) || 0;
-          springTuner.setCrouch(Math.max(landCrouch, physicsStates.isPosture ? 1 : 0));
+          springTuner.setCrouch(Math.max(landCrouch, crossC, physicsStates.isPosture ? 1 : 0));
         }
       }
       if (springTuner) springTuner.update(dt, clock.elapsedTime);
       if (anim && typeof anim.applyGazeHead === 'function') anim.applyGazeHead(nodes.get('head'));
       vrm.update(dt);
       applyGroundSnap(dt);
+      if (crossDrop > 0) rootGroup.position.y -= crossDrop;   // X1 crouch: feet stay on the floor
       updateHitProxies();   // tıklama/poke proxy'leri son poza göre hizala
       const done = behavior.consumeDone();
       if (done) {
@@ -904,11 +942,154 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
     rootGroup.position.y = groundOffset;
   }
 
+  /** Drop physicsStates' own absolute landing squash; returns its impact (0..1.2). The crossing crouch takes it. */
+  function takeLandingSpring() {
+    const land = physicsStates && physicsStates._land;
+    if (!land) return 0;
+    const imp = Math.max(-land.x, 0);
+    land.x = 0;
+    land.v = 0;
+    physicsStates._landTime = 0;
+    return imp;
+  }
+
+  /** Landing load on the crouch spring: impact-scaled but saturating; a harder landing is absorbed for longer. */
+  function landCrouch(imp) {
+    const i = Math.max(0, Number(imp) || 0);
+    if (i <= 0) return;
+    const P = CROUCH_LOAD_MAX * Math.tanh(i / CROUCH_LOAD_SAT);
+    const st = crossCrouch;
+    const cur = Number.isFinite(st.tau) ? st.P * Math.exp(-st.t / st.tau) : st.P;
+    if (P <= cur) return;   // a deeper load is already on the legs
+    st.P = P;
+    st.tau = CROUCH_ABSORB_S + CROUCH_ABSORB_K * i;
+    st.t = 0;
+  }
+
+  /**
+   * Touchdown of a crossing flight: the tuck eases out and the landing load goes on the legs NOW. Called by the
+   * predicted touchdown (shell's ballistic landing time, so a late `landing` message cannot delay the crouch) or by
+   * the landing message itself, whichever comes first; the other one is then a no-op.
+   */
+  function touchdown(imp, why) {
+    const f = flightSt;
+    if (!f || !f.on) return;
+    f.on = false;
+    f.t = 0;
+    f.w0 = f.w;
+    f.dur = FLIGHT_OUT_S;
+    crossLandHold = performance.now();
+    takeLandingSpring();
+    landCrouch(imp);
+    clientLog('info', 'locomotion', `touchdown (${why}) impact=${(+imp || 0).toFixed(2)}`);
+  }
+
+  /** The crossing flight ends: landed (the squash moves to the crouch spring) or aborted mid-air (a normal fall). */
+  function endFlight() {
+    if (!flightSt || !flightSt.on) return;
+    if (physicsStates && physicsStates.pose === 'landing') {
+      const imp = takeLandingSpring();
+      touchdown(imp, 'landing');
+      return;
+    }
+    flightSt.on = false;
+    flightSt.t = 0;
+    flightSt.w0 = flightSt.w;
+    flightSt.dur = FLIGHT_OUT_S;
+    if (physicsStates && physicsStates.pose === 'flight') {
+      physicsStates.setPose(posture === 'falling' ? 'falling' : 'standing');
+    }
+    clientLog('info', 'locomotion', 'flight end');
+  }
+
+  /** Crouch spring step (zeta 1) toward its load; sub-stepped so a long frame stays stable. */
+  function stepCrouch(st, dt) {
+    const w = CROUCH_OMEGA;
+    let left = Math.max(0, dt);
+    while (left > 1e-6) {
+      const h = Math.min(left, 1 / 240);
+      left -= h;
+      st.t += h;
+      const L = Number.isFinite(st.tau) ? st.P * Math.exp(-st.t / st.tau) : st.P;
+      st.v += (w * w * (L - st.x) - 2 * w * st.v) * h;
+      st.x += st.v * h;
+    }
+    const L = Number.isFinite(st.tau) ? st.P * Math.exp(-st.t / st.tau) : st.P;
+    if (L < 0.002 && Math.abs(st.x) < 0.002 && Math.abs(st.v) < 0.02) {
+      st.x = 0; st.v = 0; st.P = 0; st.tau = Infinity; st.t = 0;
+    }
+  }
+
+  /**
+   * C5 X1 crossing layer (after the mixer and physicsStates), additive on the clip pose:
+   * - flight tuck: weight eases in at takeoff and out under the landing (smoothstep, weight-continuous); the
+   *   window's vertical speed shapes it (rising draws the knees up, a fast descent lets the legs reach down);
+   * - predicted touchdown: the shell's ballistic landing time (wall clock) starts the landing on time;
+   * - crouch: the launch dip / landing squash spring, the root lowered so the lowest bone stays where it was. The
+   *   squat is balanced (thigh forward = shin back, foot flat) with the torso leaning in, so the head stays over the
+   *   feet instead of tipping back.
+   * Rig signs (measured with the probe): upperLeg -x = thigh forward, lowerLeg +x = knee flex, foot -x = toes up,
+   * leftUpperArm +z / rightUpperArm -z = arm up.
+   */
+  function applyCrossing(dt) {
+    const add = (name, ax, az) => {
+      const n = nodes.get(name);
+      if (n) { n.rotation.x += ax; if (az) n.rotation.z += az; }
+    };
+    if (flightSt && flightSt.on && flightSt.landAt > 0 && Date.now() >= flightSt.landAt) {
+      touchdown(flightSt.imp, 'predicted');
+    }
+    const f = flightSt;
+    if (f) {
+      f.t += dt;
+      const u = Math.min(1, f.t / f.dur);
+      f.w = f.w0 + ((f.on ? 1 : 0) - f.w0) * (u * u * (3 - 2 * u));
+      const h = Math.max(1, stageSize().h);
+      const kT = Math.min(1, Math.max(0.35, 0.65 + (Number(lastMotion.vy) || 0) / (3 * h)));
+      f.k = damp(f.k, kT, 6, dt);
+      const a = f.w * f.tuck * f.k;
+      if (a > 0.0005) {
+        const lead = f.lead === 'left' ? 'left' : 'right', trail = lead === 'left' ? 'right' : 'left';
+        add(lead + 'UpperLeg', -0.70 * a);
+        add(lead + 'LowerLeg', 0.95 * a);
+        add(trail + 'UpperLeg', -0.40 * a);
+        add(trail + 'LowerLeg', 0.65 * a);
+        add('spine', 0.08 * a);
+      }
+      if (f.w > 0.0005) {
+        add('leftUpperArm', 0, 0.28 * f.w);
+        add('rightUpperArm', 0, -0.28 * f.w);
+      }
+      if (!f.on && u >= 1) flightSt = null;
+    }
+    crossC = 0;
+    crossDrop = 0;
+    const cc = crossCrouch;
+    if (cc.x !== 0 || cc.v !== 0 || cc.P > 0) {
+      stepCrouch(cc, dt);
+      crossC = Math.max(0, cc.x);
+    }
+    if (crossC > 0.0005 && !(physicsStates && physicsStates.isPosture)) {
+      const low0 = lowestBoneY();
+      const c = crossC;
+      for (const side of ['left', 'right']) {
+        add(side + 'UpperLeg', -0.70 * c);
+        add(side + 'LowerLeg', 1.40 * c);
+        add(side + 'Foot', -0.70 * c);
+      }
+      add('spine', 0.22 * c);
+      add('chest', 0.10 * c);
+      const low1 = lowestBoneY();
+      if (Number.isFinite(low0) && Number.isFinite(low1)) crossDrop = Math.max(0, low1 - low0);
+    }
+  }
+
   /** Poz taban klibini yükle; yeni pozlar için tek yol. */
   async function setPoseBase(pose) {
     const p = String(pose || 'standing');
     posture = p;
     groundSnapOn = POSE_GROUND_SNAP.has(p);
+    seatUnfoldEnd = 0;
     if (!useClips || !movement) {
       try { behavior.trigger((p === 'sitting' || p === 'ledge_sitting') ? 'sit' : 'stop'); } catch { /* yoksay */ }
       return;
@@ -928,6 +1109,9 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
       try { behavior.trigger('stop'); } catch { /* yoksay */ }
       return;
     }
+    // X1 r4: already on idle (after a crossing flight): a new 0.3 s crossfade would squeeze a seat unfold or a
+    // stride fade still running on its own schedule, so the base is left as it is.
+    if (movement.baseUrl === CLIPS.idle) return;
     try {
       Promise.resolve(movement.setBase(CLIPS.idle, { fade: 0.30, lockPosition: true })).catch(() => {});
       clientLog('info', 'ledge', 'pose base -> idle');
@@ -949,6 +1133,11 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
     setMotion(vx, vy) { try { api.debug.setMotion(vx, vy); } catch { /* yoksay */ } },
     setGrabRegion(region) { try { return api.debug.setGrabRegion(region); } catch { return null; } },
     setLanding(impact) { try { return api.debug.setLanding(impact); } catch { return null; } },
+    brace(dir, crouch) { try { api.debug.brace(dir, crouch); } catch { /* yoksay */ } },
+    flight(dir, tuck, fade, landAt, impact) {
+      try { api.debug.flight(dir, tuck, fade, landAt, impact); } catch { /* yoksay */ }
+    },
+    unseat(dir, fade) { try { api.debug.unseat(dir, fade); } catch { /* yoksay */ } },
     setPointer(pressed) { try { api.debug.setPointer(pressed); } catch { /* yoksay */ } },
     bump() { try { api.debug.bump(); } catch { /* yoksay */ } },
     reportState(payload) { try { api.debug.reportState(payload); } catch { /* yoksay */ } },
@@ -978,6 +1167,8 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
       setLanding(impact) {
         try {
           const v = physicsStates ? physicsStates.setLandingImpact(Number(impact) || 0) : 0;
+          // Crossing (X1): the real touchdown came before the predicted one -> land now (crouch spring, no squash).
+          if (flightSt && flightSt.on) touchdown(v, 'landing');
           clientLog('info', 'hold', `landing impact=${(+impact || 0).toFixed(0)} normalized=${v.toFixed(2)}`);
           return v;
         } catch { return 0; }
@@ -1043,14 +1234,128 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
           clientLog('debug', 'locomotion', 'dir=' + d + ' tgt=' + facingTgt.toFixed(2));
         } catch { /* yoksay */ }
       },
+      /**
+       * C5 X1 crossing: stop the walk clip but keep facing `dir` (left/right) for a jump / edge seat, and dip
+       * `crouch` (0..1) as launch anticipation. The dip is a load on the crouch spring, held until the takeoff
+       * releases it (the legs extend into the push-off). The shell decides when to take off.
+       */
+      brace(dir, crouch) {
+        try {
+          const YAW = { left: -Math.PI / 2, right: Math.PI / 2 };
+          const d = String(dir || '').toLowerCase();
+          if (walkDir) {
+            walkDir = null;
+            walkLoading = false;
+            if (movement && movement.baseUrl === CLIPS.walk) movement.setBaseSpeed(WALK_CADENCE_MIN);
+            // As setLocomotion('stop'): also when the walk clip is still loading (a short leg to the edge).
+            if (movement && useClips) {
+              if (movement.stopWalk) movement.stopWalk(CLIPS.idle, { fade: 0.28 });
+              else movement.setBase(CLIPS.idle, { fade: 0.28, lockPosition: true });
+            }
+            applyState('idle');
+          }
+          if (d in YAW) facingTgt = YAW[d];
+          const c = Math.min(1, Math.max(0, Number(crouch) || 0));
+          if (c > 0 && !(physicsStates && physicsStates.isPosture)) {
+            // The crossing crouch spring (additive): the brace load holds the dip until the takeoff.
+            crossCrouch.P = Math.max(crossCrouch.P, BRACE_LOAD * c);
+            crossCrouch.tau = Infinity;
+            crossCrouch.t = 0;
+          }
+          clientLog('info', 'locomotion', `brace dir=${d} crouch=${c.toFixed(2)}`);
+        } catch { /* yoksay */ }
+      },
+      /**
+       * C5 X1 crossing flight. `dir` left/right = takeoff: the walk or seat base crossfades to idle over `fade` s
+       * (the stride / the seat unfolds in the air instead of a cut), the tuck eases in (`tuck` 0..1 from the shell's
+       * launch), and the posture 'falling' that follows is drawn as a flight: no held dangle, no hold camera, the
+       * brace load is released (the legs extend). `landAt` (epoch ms) + `impact` (0..1.2): the shell's ballistic
+       * touchdown; the landing crouch starts then even when the `landing` message is late. `dir` null = landed /
+       * aborted: the tuck eases out under the landing crouch (load-driven spring, no one-frame squash).
+       */
+      flight(dir, tuck, fade, landAt, impact) {
+        try {
+          const YAW = { left: -Math.PI / 2, right: Math.PI / 2 };
+          const d = String(dir || '').toLowerCase();
+          if (d in YAW) {
+            const seat = !(walkDir || walkLoading) && POSE_GROUND_SNAP.has(posture);
+            const fd = Math.min(seat ? SEAT_FADE_MAX : FLIGHT_FADE_MAX, Math.max(FLIGHT_FADE_MIN, Number(fade) || 0.3));
+            // Takeoff releases the brace load (critically damped: the legs extend, no rebound pop).
+            if (crossCrouch.P > 0) { crossCrouch.P = 0; crossCrouch.tau = Infinity; crossCrouch.t = 0; }
+            crossLandHold = 0;
+            if (walkDir || walkLoading) {
+              walkDir = null;
+              walkLoading = false;
+              if (movement && movement.baseUrl === CLIPS.walk) movement.setBaseSpeed(WALK_CADENCE_MIN);
+              if (movement && useClips) {
+                if (movement.stopWalk) movement.stopWalk(CLIPS.idle, { fade: fd });
+                else movement.setBase(CLIPS.idle, { fade: fd, lockPosition: true });
+              }
+              applyState('idle');
+            } else if (seat && movement && useClips) {
+              // Sliding off a seat (edge_sit): the seat unfolds to standing over the whole fall (the mixer base is
+              // the seat; physicsStates holds no seat pose), so a short render stall cannot show it as a cut.
+              // Already unfolding since the scoot (`unseat`, X1 r4): that schedule stays, no second crossfade.
+              groundSnapOn = false;
+              groundTarget = 0;
+              if (!unfolding()) {
+                Promise.resolve(movement.setBase(CLIPS.idle, { fade: fd, lockPosition: true })).catch(() => {});
+              }
+            }
+            facingTgt = YAW[d];
+            const w = flightSt ? flightSt.w : 0;
+            const la = Number(landAt) || 0;
+            const trust = la > 0 && Math.abs(la - Date.now()) < LAND_PREDICT_MAX_MS;
+            flightSt = { on: true, t: 0, dur: Math.max(0.12, Math.min(0.8 * fd, 0.5)), w0: w, w,
+                         tuck: Math.min(1, Math.max(0, Number(tuck) || 0)), k: flightSt ? flightSt.k : 0.65, lead: d,
+                         landAt: trust ? la : 0, imp: Math.max(0, Number(impact) || 0) };
+            clientLog('info', 'locomotion', `flight dir=${d} tuck=${flightSt.tuck.toFixed(2)} fade=${fd.toFixed(2)}`
+              + (trust ? ` land_in=${((la - Date.now()) / 1000).toFixed(2)}s impact=${flightSt.imp.toFixed(2)}` : ''));
+            return;
+          }
+          endFlight();
+        } catch { /* yoksay */ }
+      },
+      /**
+       * C5 X1 r4 edge_sit: she scoots over the edge to slide off; the seat starts unfolding now, on the shell's
+       * timeline (`fade` s = scoot + fall), before the takeoff. The posture stays the shell's (still 'sitting' until
+       * the takeoff's 'falling'); this only starts the rendered transition so a late `flight` cannot squeeze it.
+       */
+      unseat(dir, fade) {
+        try {
+          if (walkDir || walkLoading || !POSE_GROUND_SNAP.has(posture) || !movement || !useClips) return;
+          const YAW = { left: -Math.PI / 2, right: Math.PI / 2 };
+          const d = String(dir || '').toLowerCase();
+          if (d in YAW) facingTgt = YAW[d];
+          const fd = Math.min(UNSEAT_FADE_MAX, Math.max(UNSEAT_FADE_MIN, Number(fade) || 0.6));
+          groundSnapOn = false;
+          groundTarget = 0;
+          seatUnfoldEnd = performance.now() + fd * 1000;
+          Promise.resolve(movement.setBase(CLIPS.idle, { fade: fd, lockPosition: true })).catch(() => {});
+          clientLog('info', 'locomotion', `unseat dir=${d} fade=${fd.toFixed(2)}`);
+        } catch { /* yoksay */ }
+      },
       setPose(p, source) {
         try {
           const pose = String(p || 'standing').toLowerCase();
           if (!VALID_POSES.has(pose)) return posture;
           const prevPose = posture;
           poseTrace(source || 'debug', prevPose, pose);
-          const walking = !!(movement && movement.baseUrl === CLIPS.walk);
-          if (physicsStates) physicsStates.setPose(pose);
+          // A walk already commanded (clip still loading) counts too: no idle base under a route that walks on.
+          const walking = !!(movement && movement.baseUrl === CLIPS.walk) || !!walkDir || walkLoading;
+          // A crossing flight's 'falling' is drawn as a flight (X1); a repeated falling/landing (shell + authority
+          // echo) does not restart the fall / the landing spring.
+          const phys = (pose === 'falling' && flightSt && flightSt.on) ? 'flight' : pose;
+          if (physicsStates && !(pose === prevPose && (pose === 'falling' || pose === 'landing'))) {
+            physicsStates.setPose(phys);
+            if (pose === 'landing') {
+              // Same call: no frame of physicsStates' absolute squash. Already touched down on the predicted
+              // time: the crouch is on the legs, this late `landing` only drops the squash it re-armed.
+              if (flightSt && flightSt.on) endFlight();
+              else if (crossLandHold && performance.now() - crossLandHold < LAND_HOLD_MS) takeLandingSpring();
+              crossLandHold = 0;
+            }
+          }
           clientLog('info', 'pose', pose);
           // REGRESYON KORUMASI: `lucy_state {pose:'standing'}` mesajı periyodik
           // gelir. Her gelişte restoreIdleBase() çağırmak AKTİF YÜRÜMEYİ iptal
@@ -1060,7 +1365,8 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
           if (pose === 'standing') {
             if (!walking && prevPose !== 'standing') restoreIdleBase();
           } else if (POSE_BASE[pose] && pose !== 'walking') {
-            setPoseBase(pose).catch(() => {});
+            // A late echo of the same seat while it is already unfolding (edge_sit scoot) does not re-seat her.
+            if (!(pose === prevPose && unfolding())) setPoseBase(pose).catch(() => {});
           } else {
             groundSnapOn = false;
             groundTarget = 0;

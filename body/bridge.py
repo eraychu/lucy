@@ -85,18 +85,17 @@ class BridgeMixin:
             tx = x - self.width() // 2
             tx, ty = self._clamp_pos(tx, self._bottom_y())
             from body import locomotion
-            # Eray's request (user source / an `istek` walk) -> a slightly quicker cadence (W1).
-            urgent = str(cmd.get("source") or "user") == "user" or bool(cmd.get("istek"))
-            was = self._walk_dir if self._walk_target else None
-            d = locomotion.begin_walk(self, tx, ty, urgent=urgent)
-            if d != was:
-                self._set_locomotion(d)
+            # A route (C5 X1): legs on each monitor floor, a crossing maneuver at each floor change. Eray's request
+            # (user source / an `istek` walk) walks a slightly quicker cadence (W1).
+            locomotion.start_route(self, tx, cmd)
             _walk_log(f"walk_to x={x} target=({tx},{ty}) depth={self._depth:.2f}")
         elif op == "walk_dir":
             # Only forward/back (depth). The fixed 140 px left/right step was removed (C5 W1): side walks go to a
             # place (`walk_to` / `roam`).
             d = str(cmd.get("dir", "")).lower()
             if d in ("forward", "back"):
+                from body import locomotion
+                locomotion.abort_route(self, "yaklaşman ya da uzaklaşman istendi", drop=locomotion.airborne(self))
                 # İLERİ/GERİ: konum hedefi yok; DERİNLİK değişir → pencere büyür/küçülür.
                 self._walk_target = None
                 self._depth_target = DEPTH_MAX if d == "forward" else DEPTH_MIN
@@ -115,10 +114,14 @@ class BridgeMixin:
         elif op == "stop":
             self._depth_target = self._depth
             from body import locomotion
-            if locomotion.brake_walk(self):   # mid-walk: she slows to a stop point, no freeze (W1)
+            locomotion.stop_route(self)       # no further legs; in the air she lands first (X1)
+            if locomotion.airborne(self):
+                _walk_log("stop: in the air, the route ends on landing")
+            elif locomotion.brake_walk(self):   # mid-walk: she slows to a stop point, no freeze (W1)
                 _walk_log(f"stop: braking to x={self._walk_target[0]} depth={self._depth:.2f}")
             else:
                 self._walk_target = None
+                locomotion.end_route(self)
                 self._set_locomotion("stop")
                 _walk_log(f"stop depth={self._depth:.2f}")
         elif op in ("pose", "stand"):
@@ -133,6 +136,9 @@ class BridgeMixin:
             if not d.accepted:
                 _ledge_log(f"pose={pose} reddedildi ({source}): {d.reason}")
                 return True
+            from body import locomotion
+            if locomotion.abort_route(self, "duruşun değişti", drop=locomotion.airborne(self)) and self._dropping:
+                return True    # it was asked in the air: she falls and lands first (physics wins)
             if self._sitting is not None and d.new != "ledge_sitting":
                 self._leave_ledge(f"{op} command", restore=True)
             self._walk_target = None
@@ -142,6 +148,8 @@ class BridgeMixin:
             self._record_pose_safe(d.new)
             _ledge_log(f"pose={d.new} ({source})")
         elif op == "grab":
+            from body import locomotion
+            locomotion.abort_route(self, "yolda tutuldun")
             if getattr(self, "_sitting", None) is not None:
                 self._leave_ledge("grab command")
             self._set_pose("grabbed", reason="cmd:grab")
@@ -158,6 +166,8 @@ class BridgeMixin:
                 _swallowed()
             _ledge_log(f"sit_on_window {'ok' if ok else 'başarısız'}: {why}")
         elif op == "drop":
+            from body import locomotion
+            locomotion.abort_route(self, "bırakıldın")
             if getattr(self, "_sitting", None) is not None:
                 # Otururken bırakma: önce kalk, sonra normal düşme (tekrar oturma yok).
                 self._leave_ledge("drop command", restore=True)
@@ -249,6 +259,8 @@ class BridgeMixin:
             self._load_tries += 1
             QTimer.singleShot(500, lambda: self.view.load(QUrl(f"http://127.0.0.1:{PORT}/")))
             return
+        from body import locomotion
+        locomotion.abort_route(self, "sayfa yenilendi", drop=True)   # the JS body restarted mid-route (X1)
         self._report_screen()
         # Duruşun sahibi PostureMachine; sayfa yenilense de RAM'deki duruş geri çizilir.
         pose = "standing"

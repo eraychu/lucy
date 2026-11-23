@@ -485,8 +485,22 @@ def snapshot() -> ConsciousnessSnapshot:
 
 
 def prompt_block() -> str:
-    """Kısayol: anlık görüntünün prompt bloğunu döndür."""
-    return snapshot().prompt_block()
+    """Kısayol: anlık görüntünün prompt bloğunu döndür. The chat turn's 'Beden:' line is logged (debug evidence for
+    the live check: which monitor the prompt named, not what she said)."""
+    block = snapshot().prompt_block()
+    _log_body_line(block)
+    return block
+
+
+def _log_body_line(block: str) -> None:
+    line = next((ln for ln in block.splitlines() if ln.startswith("- Beden:")), "")
+    if not line:
+        return
+    try:
+        from core.system_log import system_log
+        system_log("info", "consciousness", "prompt " + line[2:], echo_console=False)
+    except (ImportError, AttributeError, TypeError, ValueError, OSError):
+        _swallowed()
 
 
 def inner_voice_context(kind: str, region: str = "", intensity: float = 0.5,

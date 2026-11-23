@@ -97,7 +97,8 @@ def yandaki(monitors: list[dict], pet: dict, ekran: str) -> list[dict]:
 def resolve(niyet: str, pet: dict, monitors: list[dict], windows: list, rng, tercih: float | None = None,
             ekran: str = "") -> dict | None:
     """Niyetin somut yeri: `{"x": gövde ortası, "monitor": ad}` ya da uygun yer yoksa None. `ekran` (sol / sag /
-    diger): yalnız o yöndeki monitörler aday olur (`yandaki`); o yönde monitör ya da boş yer yoksa None."""
+    diger): yalnız o yöndeki monitörler aday olur (`yandaki`); o yönde monitör yoksa None, boş yer yoksa pencereleri
+    en az örttüğü yer (doğrudan istek pencere yüzünden başarısız olmaz)."""
     if niyet not in NIYETLER or not monitors:
         return None
     if ekran:
@@ -121,7 +122,10 @@ def resolve(niyet: str, pet: dict, monitors: list[dict], windows: list, rng, ter
         adaylar.extend((lo, hi, str(m.get("ad") or ""), k) for lo, hi in spans if hi > lo)
     toplam = sum((hi - lo) * k for lo, hi, _ad, k in adaylar)
     if toplam <= 0.0:
-        return None
+        # Eray asked for that screen: windows covering it do not make the request fail. She is an overlay, so she
+        # stands where she covers the least (X1 live: a window filling the left monitor gave `yer_yok`). Idle
+        # roaming (no `ekran`) keeps avoiding the active window.
+        return _least_covering(monitors, active, pw, rng) if ekran else None
     u = rng.random() * toplam
     for lo, hi, ad, k in adaylar:
         pay = (hi - lo) * k
@@ -130,6 +134,31 @@ def resolve(niyet: str, pet: dict, monitors: list[dict], windows: list, rng, ter
         u -= pay
     lo, hi, ad, _k = adaylar[-1]
     return {"x": _inside(hi, lo, hi), "monitor": ad}
+
+
+def _least_covering(monitors: list[dict], active: list[tuple[float, float]], pw: int, rng) -> dict | None:
+    """The floor spot on `monitors` where the body covers the least of the active windows (overlap px); ties are
+    drawn uniformly. None only when no monitor is wide enough for the body."""
+    half = pw / 2.0
+    best: list[tuple[float, str]] = []
+    best_cov = math.inf
+    for m in monitors:
+        mx, _my, mw, _mh = m["geom"]
+        lo, hi = mx + half, mx + mw - half
+        if hi < lo:
+            continue
+        n = max(1, int((hi - lo) // max(1.0, half / 2.0)))
+        for i in range(n + 1):
+            x = lo + (hi - lo) * i / n
+            cov = sum(max(0.0, min(x + half, r) - max(x - half, left)) for left, r in active)
+            if cov < best_cov - 1e-6:
+                best_cov, best = cov, [(x, str(m.get("ad") or ""))]
+            elif abs(cov - best_cov) <= 1e-6:
+                best.append((x, str(m.get("ad") or "")))
+    if not best:
+        return None
+    x, ad = best[min(len(best) - 1, int(rng.random() * len(best)))]
+    return {"x": int(round(x)), "monitor": ad}
 
 
 def _inside(x: float, lo: float, hi: float) -> int:

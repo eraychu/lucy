@@ -1274,6 +1274,8 @@ def note_walk(istek: str, durum: str, neden: str = "") -> None:
         if not y or y.get("id") != str(istek or ""):
             return
         y.update(durum=durum, neden=str(neden or "")[:120], durum_at=time.time())
+        if durum == "vardi":
+            y["varis_ekran"] = _body_screen()   # where the shell verified the arrival (C1 place line)
         ev = _S.yuruyus_ev
         hedef, kaynak = y.get("hedef"), y.get("kaynak")
     _decide_log("yürüyüş", f"{hedef} ({kaynak}): {durum}{' — ' + neden if neden else ''}")
@@ -1340,6 +1342,16 @@ def move_on_request(hedef: str, ciddi: bool = False, rng: random.Random | None =
     return ok, sonuc
 
 
+def _body_screen() -> str:
+    """The monitor the body is on now (self_state `place`, written by the shell), or ""."""
+    try:
+        from core import self_state
+        return str(((self_state.get() or {}).get("place") or {}).get("screen") or "")
+    except (ImportError, AttributeError, TypeError, ValueError, OSError):
+        _swallowed()
+        return ""
+
+
 def yuruyus_satiri(now: float | None = None) -> str:
     """Son istekli yürüyüşün kabuktan gelen gerçek durumu, Lucy'nin bilmesi için (sayısız; yalnız az önceki). Varış
     yalnız kabuk doğruladıysa "vardın"; gidemediyse "gideceğini söyleme". Yoksa/eskidiyse ""."""
@@ -1356,6 +1368,11 @@ def yuruyus_satiri(now: float | None = None) -> str:
     if durum == "yola_cikti":
         return f"{kim} {yer} doğru yürüyorsun; henüz varmadın."
     if durum == "vardi":
+        # The body has since been moved to another monitor (carried, walked back): the arrival is history and
+        # would contradict the Beden line ("zaten oradayım" while on the other screen; L-X1 2026-11-22).
+        ekran = str(y.get("varis_ekran") or "")
+        if ekran and _body_screen() not in ("", ekran):
+            return ""
         return f"{kim} {yer} yürüdün ve vardın."
     if durum == "yarida":
         return f"{kim} {yer} yürümeye başlamıştın ama varmadan durdun{neden}."

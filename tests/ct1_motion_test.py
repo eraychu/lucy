@@ -549,8 +549,18 @@ def ekran_yonu():
     check([m["ad"] for m in D.yandaki([MON_SAG, MON_SOL], sol_pet, "sag")] == ["ana monitör"], "side is relative to Lucy")
     check(D.yandaki([MON_SAG, MON_SOL], sol_pet, "sol") == [], "nothing further left")
     tam = {"left": -1920, "top": 0, "right": 0, "bottom": 1040, "active": True}   # left monitor fully covered
-    check(D.resolve("kesif", PET, [MON_SAG, MON_SOL], [tam], random.Random(1), ekran="sol") is None,
-          "left monitor has no free place → None")
+    # X1 r3: a direct ask does not fail because windows cover that screen: least-covering spot there.
+    for i in range(20):
+        p = D.resolve("kesif", PET, [MON_SAG, MON_SOL], [tam], random.Random(i), ekran="sol")
+        check(p is not None and p["monitor"] == "diğer monitör" and -1920 + 150 <= p["x"] <= -150,
+              f"left monitor fully covered → still a spot on it: {p}")
+    kismi = {"left": -1920, "top": 0, "right": -200, "bottom": 1040, "active": True}
+    p = D.resolve("kesif", PET, [MON_SAG, MON_SOL], [kismi], random.Random(3), ekran="sol")
+    check(p is not None and p["x"] >= -160, f"least-covering spot (body mostly off the window): {p}")
+    check(D.resolve("kesif", PET, [MON_SAG, MON_SOL], [tam], random.Random(1), ekran="sag") is None,
+          "no monitor that side → still None")
+    check(D.resolve("kesif", {"x": -1000, "w": 300}, [MON_SOL], [tam], random.Random(1)) is None,
+          "idle roaming keeps cover avoidance → None")
 
 
 def kabuk_istek_sonucu():
