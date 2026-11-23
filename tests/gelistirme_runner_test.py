@@ -645,7 +645,7 @@ def _offenders(rel: str, src: str) -> list[str]:
             seg = ast.get_source_segment(src, arg) if arg is not None else ""
             if seg and _ROOT_HINT.search(seg):
                 out.append(f"{rel}:{n.lineno} {seg[:80]}")
-            if rel.startswith("core/gelistirme/"):
+            if rel.startswith("core/gelistirme/") and rel != "core/gelistirme/core_branch.py":
                 out.append(f"{rel}:{n.lineno} process start outside sandbox_win")
     return out
 
@@ -687,6 +687,12 @@ def test_source_audit() -> None:
     sw_src = (ROOT / "core" / "gelistirme" / "sandbox_win.py").read_text(encoding="utf-8")
     check("audit: sandbox_win's own subprocess is icacls only",
           sw_src.count("subprocess.run(") == 1 and "_run([_icacls()" in sw_src)
+    cb_path = ROOT / "core" / "gelistirme" / "core_branch.py"
+    if cb_path.is_file():
+        cb_src = cb_path.read_text(encoding="utf-8")
+        check("audit: core_branch's own subprocess is git/ruff only (no shell=True)",
+              cb_src.count("subprocess.run(") == 1 and "shell=True" not in cb_src
+              and "_izinli_komut(argv)" in cb_src)
 
 
 def main() -> int:

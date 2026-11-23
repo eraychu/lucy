@@ -46,7 +46,8 @@ DEFAULT_TIMEOUT = 180
 # (fresh worktrees have no logs/), and as a floor for their timeout. A test's timeout is
 # max(--timeout, 2 x its known duration), so a ~170 s test does not time out on a loaded machine.
 SLOW_TESTS = {"adim3_final_fixes_test": 170.0, "life_sim_test": 120.0, "ct1_motion_test": 100.0,
-              "sulk_affect_test": 45.0, "sandbox_eval_test": 90.0, "gelistirme_e2e_test": 120.0}
+              "sulk_affect_test": 45.0, "sandbox_eval_test": 90.0, "gelistirme_e2e_test": 120.0,
+              "gelistirme_core_branch_test": 200.0}
 # Paralel koşuda (-j > 1) yük altında zamanlamaya duyarlı ya da paylaşılan kaynağa dokunan testler: en sonda, tek tek.
 # life_sim_test left the serial list 2026-11-22: every data/*.json, preferences and DB writer now resolves through
 # core.data_paths / memory.db to a per-process temp path (the orchestrator watchdog saw no real data/ write in 3 h of
