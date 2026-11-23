@@ -375,10 +375,11 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         return False
 
     def _learning_loop(self):
+        q = self._learn_queue   # one reference for the worker's life: close() never swaps it (shutdown race)
         while True:
-            item = self._learn_queue.get()
+            item = q.get()
             if item is None:
-                self._learn_queue.task_done()
+                q.task_done()
                 break
             message, recent_history = item
             try:
@@ -391,9 +392,6 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
             except Exception:
                 _swallowed()
             finally:
-                q = self._learn_queue
-                if q is None:   # kapanışta kuyruk kaldırıldı (eskiden Traceback basıyordu)
-                    return
                 q.task_done()
 
     def _summarize_previous_sessions(self):
@@ -717,7 +715,8 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                     _claudetest.note("learning")
                 else:
                     save_message("user", message)
-                    self._learn_queue.put((message, recent_history))
+                    if not getattr(self, "_closed", False):   # after close() the worker is gone: nothing learns
+                        self._learn_queue.put((message, recent_history))
 
         # TurnPipeline: şerit turda BİR KEZ belirlenir ve tur boyunca değişmez.
         _set_status("Düşünüyorum")
@@ -1189,13 +1188,14 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         if getattr(self, 'scheduler', None) is not None:
             self.scheduler.close()
         if getattr(self, "_learn_queue", None) is not None:
+            # The queue object stays (never None): a turn finishing during shutdown or the worker's next get() must not
+            # hit None (old `_learn_queue = None` race). The sentinel stops the worker; later puts are just dropped.
             try:
                 self._learn_queue.put(None)
                 if getattr(self, "_learn_worker", None) is not None:
                     self._learn_worker.join(timeout=4)
             except Exception:
                 _swallowed()
-            self._learn_queue = None
 
         if getattr(self, "computer", None) is not None:
             try:
