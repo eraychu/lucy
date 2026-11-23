@@ -394,6 +394,7 @@ ic_dunya:
     yer_rahatligi: 0.5      # yorgunken oturmanın çekiciliği
     ortme_cezasi: 4.0       # resmi örten yerin cezası (örtülen payın üssü); örtmeyen yer varken örten seçilmez
     keskinlik: 3.0          # puan farkının seçime yansıma keskinliği (en iyisi çoğunlukla, bazen başka güzel bir yer)
+    yol_emegi: 0.3          # oraya yürümenin emeği (kendi boyu başına; yorgunken iki katı): eşitlikte bulunduğu yer kazanır
   # Merak (C4, ADR-051): Lucy ekrana merak ettiği için bakar. İç dünyanın doğal akışı, kural değil; saat/kota yok.
   # Eray'ın etkinliğinden ne kadar hoşlandığı Y1 sevgisinden (yasam.etkinlikler) gelir; burası yedek ve akışlar.
   merak:

@@ -127,8 +127,29 @@ def test_scores() -> None:
     check(ratio(hi) < ratio(lo), "liking sharpens the wish for a close view")
 
 
+def test_travel_effort() -> None:
+    """L-V1: two equally good floor spots either side of the picture -> the one she stands at wins (travel effort,
+    heavier when tired); a sulky walk-away is not held back by distance."""
+    rect = (576, 258, 1344, 619)          # the L-V1 windowed rect (logical)
+    mons = MONS[:1]
+    pet = {"x": 1494 - 150, "w": 300, "h": 450}
+    seats = [s for s in D.watch_seats(rect, mons, [], pet, kip="otur") if s["tur"] == "zemin"]
+    here = min(seats, key=lambda s: abs(s["x"] - 1494))
+    far = max(seats, key=lambda s: abs(s["x"] - 1494))
+    check(here["yol"] == 0.0 and far["yol"] > 2.0 and here["skor"] > far["skor"],
+          f"the spot she is at beats the far tie ({here['skor']:.2f} vs {far['skor']:.2f})")
+    stay = sum(D.pick_seat(seats, random.Random(i))["x"] == here["x"] for i in range(200))
+    check(stay >= 160, f"she mostly stays where she is on a tie ({stay}/200)")
+    tired = [s for s in D.watch_seats(rect, mons, [], pet, kip="otur", yorgunluk=1.0) if s["tur"] == "zemin"]
+    t_far = max(tired, key=lambda s: abs(s["x"] - 1494))
+    t_here = min(tired, key=lambda s: abs(s["x"] - 1494))
+    check(t_far["skor"] / t_here["skor"] < far["skor"] / here["skor"], "a tired body weighs the walk more")
+    uz = D.watch_seats(rect, mons, [], pet, kip="uzak")
+    check(max(uz, key=lambda s: s["skor"])["gorus"] < 1.0, "uzak still walks away")
+
+
 def main() -> int:
-    for t in (test_fullscreen, test_windowed_top_edge, test_never_covers, test_scores):
+    for t in (test_fullscreen, test_windowed_top_edge, test_never_covers, test_scores, test_travel_effort):
         t()
         print(f"OK {t.__name__}")
     print(f"destinations_test: {PASS} checks passed")

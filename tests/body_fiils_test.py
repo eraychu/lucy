@@ -256,10 +256,22 @@ def test_rise_gate_and_gaze() -> None:
         check(A._kapi(kalk, away) and A._kapi(uz, away), "she may get up while Eray is away (no audience gate)")
         check(not A._kapi(kalk, dataclasses.replace(d, kalkis_alicilik=0.0)), "rise gate closed -> no kalk")
         check(d.beden_alicilik == 0.0, "the standing body's gate stays closed while seated")
+    fresh("seated_watch")
+    with World() as w:
+        posture.gate("sitting", "self", "test")
+        B.dev_hedef((0, 0, 1920, 1032), fullscreen=True, ttl=120)
+        otur = {s.ad: s for s in B._secenekler(A.durum_al((), (B.OLAY,), "tick", _ctx()))}.get("beden:otur")
+        check(otur is not None and otur.kalkis, "seated in her own seat when the picture appears -> otur (rise gate)")
+        ok, why = B.yap(B.YANINA)
+        check(ok and w.cmds[-1]["op"] == "izle_yer" and w.cmds[-1]["fullscreen"] is True,
+              f"watch_start while in her own seat -> the shell judges stay / move (L-V1 bug 2) ({why})")
     fresh("rise_e1")
     with World():
         posture.gate("sitting", "user", "test")
         check(I.rise_receptivity(_ctx()) == 0.0, "Eray's seat -> closed (E1)")
+        B.dev_hedef(RECT, ttl=120)
+        ok, why = B.yap(B.OTUR)
+        check(not ok and "Eray" in why, f"Eray's seat -> refused with the reason ({why})")
     fresh("gaze")
     B.dev_hedef(RECT, ttl=120)
     gaze.set_gaze_target("dev", point_logical=(10, 20), ttl=30)
@@ -372,6 +384,39 @@ def _shell_seats(sw, WatchPet) -> None:
         kol = B.snapshot()["yer"].get("koltuk") or {}
         check(not kol.get("kendi") and (pet._route is None or not pet._route.get("ledge")),
               f"fullscreen -> no seat on the picture's top edge ({kol})")
+    # L-V1 bug 2: already in her own floor seat. Still a good spot -> she stays; a fullscreen picture over it -> she
+    # gets up (self stand, the kalk path) and walks to a clear spot; Eray's seat -> refused with the reason.
+    stays = 0
+    for seed in range(10):
+        B.reset_for_tests()
+        pet = _pet(sw, WatchPet, cx=750, seed=seed)
+        check(posture.gate("sitting", "self", "test").accepted, "she sat down herself")
+        _send(pet, "otur", win)
+        y = B.snapshot()["yer"]
+        check(y["durum"] in ("vardi", "yola_cikti") and "ayakta" not in str(y.get("neden")),
+              f"seed {seed}: seated in her own seat is no refusal ({y})")
+        if y["durum"] == "vardi":
+            stays += 1
+            check(posture.current() == "sitting" and getattr(pet, "_route", None) is None, "stays seated, no walk")
+        else:
+            check(posture.current() != "sitting", "a better spot -> she got up first")
+    check(stays >= 5, f"her own good seat mostly wins (stayed {stays}/10)")
+    B.reset_for_tests()
+    pet = _pet(sw, WatchPet, cx=300, seed=1)
+    posture.gate("sitting", "self", "test")
+    _send(pet, "otur", (0, 0, 1920, 1032), fullscreen=True)
+    y = B.snapshot()["yer"]
+    kol = y.get("koltuk") or {}
+    check(y["durum"] == "yola_cikti" and kol.get("ortme") == 0.0 and kol.get("monitor") == "monitör 1"
+          and posture.current() == "standing" and getattr(pet, "_route", None) is not None,
+          f"fullscreen over her floor seat -> gets up, walks to the other monitor's clear floor ({y})")
+    B.reset_for_tests()
+    pet = _pet(sw, WatchPet, cx=300, seed=2)
+    posture.gate("sitting", "user", "test")
+    _send(pet, "otur", (0, 0, 1920, 1032), fullscreen=True)
+    y = B.snapshot()["yer"]
+    check(y["durum"] == "engellendi" and "Eray" in y.get("neden", "") and posture.current() == "sitting",
+          f"Eray's seat -> refused with the reason, still seated (E1) ({y})")
     # standing on a window top (stood up from a ledge): she drops first, no walk from up there
     B.reset_for_tests()
     pet = _pet(sw, WatchPet, cx=1200)

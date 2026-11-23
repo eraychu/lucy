@@ -334,6 +334,10 @@ def yap(fiil: str) -> tuple[bool, str]:
             return False, "Eray oturttu"
         if not _kalk_komutu("uzaklaş"):
             return False, "beden komutu almadı"   # the shell queue runs stand, then the walk
+    elif fiil in (YANINA, OTUR) and snap.get("base") in ("sitting", "ledge_sitting", "lying_side"):
+        # Already seated: the shell judges whether her seat is still a good spot (stay) or she gets up and goes.
+        if not kendi_kalkabilir(snap):
+            return False, "Eray oturttu"
     elif snap.get("base") != "standing":
         return False, "ayakta değildi"
     return _yer_iste(_KIP[fiil], h, sevgi, yor)
@@ -383,6 +387,12 @@ def _secenekler(d) -> list:
                 [Bilesen("istek", max(sevgi, yor) * (1.0 - kus), "gerekli",
                          "yorgundun, oturup izlemek istedin" if yor >= sevgi else "rahatça yerleşip izlemek istedin")],
                 "izlemek için güzel bir yere oturmak")
+    if h is not None and serbest and base != "standing" and kendi_kalkabilir(snap) and not yaninda(h) \
+            and not uzakta(h):
+        # Seated in her own seat when the picture appears / moves: settle for it (stay, or get up and move).
+        sec(OTUR, "beden", {OLAY, "hareket"},
+            [Bilesen("istek", max(sevgi, yor) * (1.0 - kus), "gerekli", "izlemek için yerine yerleşmek istedin")],
+            "izlemek için güzel bir yere oturmak", kalkis=True)
     if kendi_kalkabilir(snap) and (h is not None or _kendi_koltugu()):
         if h is None:
             x, neden = 1.0 - yor, "izleme bitmişti"

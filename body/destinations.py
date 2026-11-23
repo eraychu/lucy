@@ -179,7 +179,8 @@ _ROOM_RATIO = 0.6          # geometry: room above a top edge she needs (choose_s
 _SAME_RECT_TOL = 0.9       # geometry: IoU at which a listed window is the watched window
 _EDGE_TOL = 2              # px: a rect within this of a monitor's work area covers it (fullscreen)
 # Engineering fallbacks (persona unreadable); the real values are persona `ic_dunya.izle_beden`.
-_IZLE_YEDEK = {"gorus_olcek": 1.0, "tirmanma": 0.7, "yer_rahatligi": 0.5, "ortme_cezasi": 4.0, "keskinlik": 3.0}
+_IZLE_YEDEK = {"gorus_olcek": 1.0, "tirmanma": 0.7, "yer_rahatligi": 0.5, "ortme_cezasi": 4.0, "keskinlik": 3.0,
+               "yol_emegi": 0.3}
 
 
 def izle_params() -> dict:
@@ -304,6 +305,9 @@ def watch_seats(watched, monitors: list[dict], windows: list, pet: dict, *, kip:
         ortme = _inter(box, w) / max(1.0, _area(box))
         gorus = 1.0 / (1.0 + _gap(box, w) / ref)
         oturur = bool(kw.pop("otur", False))
+        # Travel effort (physics): the walk there, in her own heights, weighs more on a tired body; the spot she is
+        # already at costs nothing, so it wins a tie. A sulky walk-away wants the distance, so `uzak` skips it.
+        yol = abs(float(x) - cx0) / ph
         if kip == "uzak":
             skor = 1.0 - gorus
         else:
@@ -312,9 +316,10 @@ def watch_seats(watched, monitors: list[dict], windows: list, pet: dict, *, kip:
                 skor *= max(0.0, 1.0 - p["tirmanma"] * yor)     # climbing up costs a tired body
             if oturur:
                 skor *= 1.0 + p["yer_rahatligi"] * yor          # a tired body wants to sit
+            skor /= 1.0 + p["yol_emegi"] * (1.0 + yor) * yol
         skor *= (1.0 - min(1.0, ortme)) ** p["ortme_cezasi"]
         seats.append(dict(kw, tur=tur, x=int(round(x)), monitor=ad, ortme=round(ortme, 4), gorus=round(gorus, 4),
-                          skor=max(0.0, skor), otur=oturur))
+                          skor=max(0.0, skor), otur=oturur, yol=round(yol, 3)))
 
     if kip != "uzak":
         for win in windows or []:

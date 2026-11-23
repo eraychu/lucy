@@ -42,6 +42,25 @@ def _sit_here(pet, kip: str) -> bool:
     return posture.current() == "sitting"
 
 
+def _own_seat() -> bool:
+    try:
+        from core.mind import body_fiils
+        return body_fiils.kendi_kalkabilir()
+    except (ImportError, AttributeError, TypeError, ValueError):
+        _swallowed()
+        return False
+
+
+def _here(pet, pick: dict) -> bool:
+    """The picked seat is the one she is sitting in now (the same window top, or the same floor spot)."""
+    sitting = getattr(pet, "_sitting", None)
+    if sitting is not None:
+        return pick["tur"] == "kenar" and int(pick.get("hwnd") or 0) == int(sitting.get("hwnd") or 0)
+    if pick["tur"] != "zemin" or pet.y() < pet._bottom_y() - 2:
+        return False
+    return abs(pet.x() + pet.width() / 2.0 - pick["x"]) <= 2 * WALK_STEP_PX
+
+
 def handle(pet, cmd: dict) -> bool:
     """`izle_yer` (bridge `_handle_cmd`). -> True when a walk / route / seat started or happened."""
     from body import destinations, locomotion, pet_windows
@@ -52,14 +71,19 @@ def handle(pet, cmd: dict) -> bool:
     if kip not in destinations.KIPLER:
         _report(istek, "engellendi", neden=f"bilinmeyen kip {kip!r}")
         return False
-    if (pet._dragging or pet._dropping or locomotion.walking(pet) or getattr(pet, "_sitting", None) is not None
-            or locomotion.airborne(pet)):
+    if pet._dragging or pet._dropping or locomotion.walking(pet) or locomotion.airborne(pet):
         _report(istek, "engellendi", neden="o an tutuluyordun, düşüyordun ya da yürüyordun")
         return False
-    if posture.current() != "standing":
+    from core.posture import machine
+    seated = posture.current() in machine.SELF_LEAVABLE
+    if seated and not _own_seat():
+        # E1: a seat Eray put her in stays his; she does not get up from it by herself.
+        _report(istek, "engellendi", neden="Eray oturttu, kendiliğinden kalkmazsın")
+        return False
+    if not seated and posture.current() != "standing":
         _report(istek, "engellendi", neden="ayakta değildin")
         return False
-    if pet.y() < pet._bottom_y() - 2:
+    if not seated and pet.y() < pet._bottom_y() - 2:
         # Standing on a window top (she stood up from a ledge seat): nothing holds her there, she drops first.
         fall = getattr(pet, "_fall_off_top", None)
         if callable(fall):
@@ -101,6 +125,24 @@ def handle(pet, cmd: dict) -> bool:
         return False
     _walk_log(f"[izle] seçilen {pick['tur']}{' (izlenen pencerenin üstü)' if pick.get('kendi') else ''} x={pick['x']} "
               f"monitor={pick['monitor']} skor={pick['skor']:.2f} ortme={pick['ortme']:.2f}")
+    if seated:
+        if kip != "uzak" and _here(pet, pick):
+            # Her own seat is still a good spot for this picture: she stays (no needless get-up).
+            _walk_log(f"[izle] yerinde kaldı ({posture.current()})")
+            _report(istek, "vardi", pick)
+            return True
+        # Another spot is better (e.g. a fullscreen picture now covers her floor seat): she gets up the way `kalk`
+        # does (a self stand; the posture authority decides), then goes there.
+        pet._handle_cmd({"op": "pose", "pose": "standing", "source": "self", "reason": "izle: yer değiştir"})
+        if posture.current() != "standing":
+            _report(istek, "engellendi", pick, neden="kalkamadın")
+            return False
+        if pet.y() < pet._bottom_y() - 2:
+            fall = getattr(pet, "_fall_off_top", None)
+            if callable(fall):
+                fall()
+            _report(istek, "yarida", pick, neden="pencerenin üstünden kalktın, önce indin")
+            return False
     if pick["tur"] == "kenar":
         ok, why = pet._sit_on_window(source="self", hwnd=int(pick["hwnd"]))   # S1 route, reused
         if ok is None:
