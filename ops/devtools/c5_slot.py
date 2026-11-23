@@ -14,6 +14,7 @@ The launched Lucy also gets JARVIS_BODY_TELEMETRY=1 (sub-0.3 s GUI/render stalls
   python c5_slot.py --recover [--no-lock]               # idempotent cleanup after a killed slot (takes the lock)
   python c5_slot.py --restore-slot L0 [--apply]         # put back only files that slot changed (dry run by default)
   python c5_slot.py --analyze L0                        # outside the lock: analyze + contact sheet per clip
+  python c5_slot.py --slot PERF --branch <b>            # capture-free perf run (idle 60 s, cross, walk-stop, sit)
 
 Exit codes: 0 ok | 2 refused (dirty main, foreign Lucy, schema-touching branch, merge conflict, unknown branch) |
 5 cleanup incomplete (marker kept: Lucy not dead or main not back on its branch) | 75 lock busy.
@@ -410,6 +411,64 @@ def s_sit_window(c: Ctx, name: str) -> dict:
     return {"status": "SKIP", "notes": ["sit_window needs the H1 harness ledge window (not on this checkout)"]}
 
 
+# ---- PERF (S5 perf slice, Track B): capture-free scenarios (no Clip = no ffmpeg load polluting frame numbers).
+# Each note carries the wall-clock window [HH:MM:SS-HH:MM:SS] so the `perf` lines in lucy.log can be cut per scenario.
+def _win(t0: float) -> str:
+    return f"window {time.strftime('%H:%M:%S', time.localtime(t0))}-{time.strftime('%H:%M:%S')}"
+
+
+def p_idle(c: Ctx, name: str, secs: float = 60) -> dict:
+    t0 = time.time()
+    time.sleep(secs)
+    return {"status": "PASS", "notes": [_win(t0), f"{secs:.0f}s untouched idle (no capture)"]}
+
+
+def p_cross(c: Ctx, name: str) -> dict:
+    st, mons, _ = c.mon()
+    tgt = c.sc.other_monitor(st)
+    if tgt is None:
+        return {"status": "SKIP", "notes": ["need >=2 monitors and a readable window position"]}
+    t0 = time.time()
+    m = mons[tgt]
+    r = c.drive.act("walk_to", {"x": int(m["x"] + m["w"] / 2)})
+    ok, dt, _ = c.sc.wait_monitor(tgt, 18) if r.get("ok") else (False, 0.0, {})
+    time.sleep(3)
+    return {"status": "PASS" if ok else "FAIL", "notes": [_win(t0), f"walk_to -> {r}", f"reached {tgt}={ok} {dt:.1f}s"]}
+
+
+def p_walk_stop(c: Ctx, name: str) -> dict:
+    st, mons, cur = c.mon()
+    if cur is None:
+        return {"status": "SKIP", "notes": ["window position unreadable"]}
+    m = mons[cur]
+    c.drive.act("walk_to", {"x": int(m["x"] + m["w"] * 0.2)})
+    time.sleep(6)
+    t0 = time.time()
+    c.drive.act("walk_to", {"x": int(m["x"] + m["w"] * 0.8)})
+    time.sleep(2.0)
+    r = c.drive.act("stop")
+    time.sleep(5)
+    return {"status": "PASS" if r.get("ok") else "FAIL", "notes": [_win(t0), f"walk 0.2->0.8, stop after 2 s -> {r}"]}
+
+
+def p_sit_window(c: Ctx, name: str) -> dict:
+    hw = getattr(c.sc, "HarnessWindow", None)
+    if hw is None:
+        return {"status": "SKIP", "notes": ["no HarnessWindow in this checkout"]}
+    st = c.sc.state()
+    here = c.sc.primary_origin(st)
+    mons = sorted(st.get("monitors") or [], key=lambda m: m["x"])
+    mon = next((m for m in mons if m["x"] != here["x"]), here)
+    with hw("LucyHarnessLedge", 560, 300, int(mon["x"] + mon["w"] * 0.5), int(mon["y"] + mon["h"] - 330)):
+        t0 = time.time()
+        r = c.drive.act("gesture", {"name": "sit_on_window"})
+        time.sleep(37)
+        st2 = c.sc.state()
+        win = _win(t0)
+    return {"status": "PASS" if r.get("ok") else "FAIL",
+            "notes": [win, f"gesture sit_on_window -> {r}", f"posture={st2.get('posture')} pose={st2.get('pose')}"]}
+
+
 # (label, H1 scenario name preferred when the checkout has it, builtin fallback, kwargs)
 X = [("cross_rl", "cross_rl", s_cross, {}), ("cross_lr", "cross_lr", s_cross, {})]
 SLOTS = {
@@ -422,6 +481,8 @@ SLOTS = {
                 ("walk_stop", "walk_stop", s_walk_stop, {}), ("idle", None, s_idle, {"secs": 30})],
     "L-V1": [("look_at4", "look_at4", s_look_at4, {}), ("watch_windowed", None, s_watch, {"fullscreen": False}),
              ("watch_fullscreen", None, s_watch, {"fullscreen": True})],
+    "PERF": [("idle_60", None, p_idle, {"secs": 60}), ("cross", None, p_cross, {}),
+             ("walk_stop", None, p_walk_stop, {}), ("sit_window", None, p_sit_window, {})],
     "L-END": X + [("walk_stop", "walk_stop", s_walk_stop, {}), ("idle", None, s_idle, {"secs": 30}),
                   ("idle_talk", "idle_talk", s_idle_talk, {}), ("sit_window", "sit_window", s_sit_window, {}),
                   ("look_at4", "look_at4", s_look_at4, {}), ("watch_windowed", None, s_watch, {"fullscreen": False})],

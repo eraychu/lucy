@@ -15,6 +15,8 @@ const queue = [];
 let flushTimer = null;
 let sending = false;
 let installed = false;
+// Opt-in perf probe counters (frontend/js/perfProbe.js reads and resets them once per second).
+export const logStats = { entries: 0, posts: 0, byMod: {} };
 
 function fmt(v) {
   try {
@@ -28,6 +30,9 @@ function fmt(v) {
 
 function enqueue(level, module, message) {
   try {
+    logStats.entries++;
+    const m = String(module || 'web');
+    logStats.byMod[m] = (logStats.byMod[m] || 0) + 1;
     queue.push({
       level: String(level || 'info'),
       module: String(module || 'web'),
@@ -56,6 +61,7 @@ function flush(useBeacon) {
   }
 
   sending = true;
+  logStats.posts++;
   const done = () => { sending = false; if (queue.length) scheduleFlush(); };
   try {
     fetch(API, {

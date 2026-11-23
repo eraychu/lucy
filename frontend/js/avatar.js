@@ -20,6 +20,7 @@ import { BodyLayer } from './vrm/bodyLayer.js';
 import { InteractionController } from './vrm/interactionController.js';
 import { PhysicsStates } from './vrm/physicsStates.js';
 import { clientLog } from './systemLog.js';
+import { perfOn, perfFrame } from './perfProbe.js';
 import { withToken } from './auth.js';
 
 // Paket klip URL'leri (animations.pak içindeki anahtarlar).
@@ -741,6 +742,7 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
     requestAnimationFrame(tick);
     const rawDt = clock.getDelta();
     const dt = Math.min(rawDt, 0.05);
+    const perfT0 = perfOn() ? performance.now() : 0;   // opt-in frame probe (JARVIS_BODY_TELEMETRY=1)
     // Render-stall evidence (X1 live: content froze ~0.3-0.4 s around crossings): a long frame gap is logged with
     // what the body was doing, so a slot can tell a renderer stall from a shell (window) stall.
     if (rawDt > 0.15 && clock.elapsedTime - gapLogT > 1) {
@@ -786,8 +788,9 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
         // Kanıt logu: sol/sağ upperLeg + lowerLeg + foot rotasyonları 0.5 sn'de bir.
         // Ters fazlı (180°) adım → leftUpperLeg.x ve rightUpperLeg.x zıt işaretli
         // ve zamanla TERS yönde değişmeli. Donuksa değer sabit kalır.
+        // Body telemetry only (the server dropped it otherwise after a POST every 0.5 s; perf slice 2026-11-23).
         legLogT += dt;
-        if (legLogT > 0.5) {
+        if (legLogT > 0.5 && perfT0) {
           legLogT = 0;
           const g = (name, axis) => {
             const nd = nodes.get(name);
@@ -827,7 +830,7 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
       yawLogT += dt;
       if (yawLogT > 0.5) {
         yawLogT = 0;
-        if (Math.abs(facingTgt) > 0.01 || Math.abs(facing) > 0.01) {
+        if (perfT0 && (Math.abs(facingTgt) > 0.01 || Math.abs(facing) > 0.01)) {   // debug: telemetry only
           clientLog('debug', 'locomotion', `yaw=${facing.toFixed(2)} tgt=${facingTgt.toFixed(2)}`);
         }
       }
@@ -895,7 +898,13 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
       rootGroup.rotation.y = 0;
     }
 
-    renderer.render(scene, camera);
+    if (perfT0) {
+      const perfT1 = performance.now();
+      renderer.render(scene, camera);
+      perfFrame(rawDt * 1000, perfT1 - perfT0, performance.now() - perfT1, renderer);
+    } else {
+      renderer.render(scene, camera);
+    }
   }
 
   resize();

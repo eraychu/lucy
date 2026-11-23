@@ -206,6 +206,11 @@ class DesktopPetWindow(GeometryMixin, BridgeMixin, TouchMixin, LocomotionMixin, 
         except Exception:
             _swallowed()
 
+        try:
+            from body import perf_telemetry
+            perf_telemetry.install(self)   # opt-in (JARVIS_BODY_TELEMETRY=1); before the timers bind the methods
+        except Exception:
+            _swallowed()
         self._move_timer = QTimer(self)
         self._move_timer.timeout.connect(self._pump_moves)
         self._move_timer.start(WALK_TICK_MS)
