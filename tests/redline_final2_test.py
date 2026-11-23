@@ -158,6 +158,13 @@ def test_moved_unit() -> None:
               got == {str(here): "eray"}, str(got))
         moved._reset_cache()
         check("moved: prune persisted", json.loads(p.read_text("utf-8"))["tasinan"] == {str(here): "eray"})
+    with _store("m_offline.json") as (p, moved):   # perf-bugs 2026-11-23: offline drive kept its entries
+        free = next((d for d in "ZYXWVUTSRQPONMLKJIHGFED" if not os.path.exists(d + ":\\")), None)
+        if free:
+            off_path = free + r":\Eray\tez.docx"
+            moved.record(((off_path, "eray"),))
+            check("moved: entry on an unreachable drive is kept (absence proves nothing)",
+                  moved.kayitlar() == {off_path: "eray"}, str(moved.kayitlar()))
     with _store("m_merge.json") as (p, moved), patch.object(moved, "_var", return_value=True):
         from core.turn import provenance as P
 

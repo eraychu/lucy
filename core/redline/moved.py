@@ -8,7 +8,8 @@ Bu kayıt süreçler ve turlar arasında kalır; `provenance.moved()` kutunun ö
 
 - Kayıt YALNIZ araç gerçekten çalışıp başarılı dönünce yazılır (`provenance.note_moved`; reddedilen / çalışmayan /
   hata veren taşıma yazılmaz).
-- Yol artık yoksa kayıt düşer (yapısal: dosya yok = korunacak şey yok; sayaç ya da yaş sınırı YOK — ADR-044). Bir
+- Yol artık yoksa kayıt düşer (yapısal: dosya yok = korunacak şey yok; sayaç ya da yaş sınırı YOK — ADR-044); yolun
+  sürücüsü / ağ paylaşımı şu an erişilemiyorsa (çıkarılmış USB) kayıt kalır (yokluk kanıt değil). Bir
   komutun kendi kısmi başarısızlığı (taşıma olmadı ama komut "çalıştı") da bu yoldan düşer.
 - Kayıt bir YETENEK/SAHİPLİK olgusudur (hangi yol kimin); Eray'ın sözünü okumaz (ADR-043).
 
@@ -60,6 +61,16 @@ def _var(path: str) -> bool:
     """Yol şu an var mı (salt okunur; bağlantının kendisi de sayılır). Okunamazsa VAR sayılır (kayıt korunur)."""
     try:
         return os.path.lexists(os.path.expandvars(path))
+    except (OSError, ValueError, TypeError):
+        return True
+
+
+def _surucu_yok(path: str) -> bool:
+    """The path's drive / network share is not reachable now (unplugged USB, offline share): the path's absence then
+    proves nothing, so its entry stays (it was dropped before and the protection was gone when the drive came back)."""
+    try:
+        drive = os.path.splitdrive(os.path.expandvars(path))[0]
+        return bool(drive) and not os.path.exists(drive + os.sep)
     except (OSError, ValueError, TypeError):
         return True
 
@@ -144,7 +155,7 @@ def kayitlar() -> dict:
     """Kayıtlı taşınan yollar → sahibi (kopya). Artık var olmayan yol kayıttan düşer (budama yazılır)."""
     with _LOCK:
         _load()
-        gone = [k for k in _S["tasinan"] if not _var(k)]
+        gone = [k for k in _S["tasinan"] if not _var(k) and not _surucu_yok(k)]
         if gone:
             for k in gone:
                 _S["tasinan"].pop(k, None)
