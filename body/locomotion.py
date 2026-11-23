@@ -442,6 +442,18 @@ def _finish_route(pet, now: float, stop_js: bool = False) -> None:
             hook(r["then"], r)
         except (RuntimeError, AttributeError, TypeError, ValueError, KeyError):
             _swallowed()
+    elif r.get("then"):
+        _then_failed(pet, r, "durduruldun")
+
+
+def _then_failed(pet, r: dict | None, reason: str) -> None:
+    """A route with a `then` ended without arriving: the follow-up action fails (no assumed success)."""
+    hook = getattr(pet, "_route_then_fail", None)
+    if r and r.get("then") and callable(hook):
+        try:
+            hook(r["then"], reason)
+        except (RuntimeError, AttributeError, TypeError, ValueError, KeyError):
+            _swallowed()
 
 
 def _cancel_maneuver(pet) -> None:
@@ -479,6 +491,7 @@ def abort_route(pet, reason: str, drop: bool = False) -> bool:
     if r is None and m is None:
         return False
     pet._route, pet._maneuver = None, None
+    _then_failed(pet, r, reason)
     was_air = m is not None and m.get("phase") == "flight"
     if was_air:
         _flight(pet, 0, None)                 # the air pose ends; a drop (if any) draws a normal fall
@@ -660,6 +673,7 @@ def _land_tick(pet, m: dict, now: float) -> None:
         r["i"] += 1
     if r.get("retarget") and not r["stop"]:
         tx, cmd = r["retarget"]
+        _then_failed(pet, r, "yeni hedef")
         pet._route = None
         start_route(pet, tx, cmd, now=now)
         return

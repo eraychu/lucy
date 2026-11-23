@@ -32,6 +32,19 @@ def pending(action_id: str, params: dict | None = None) -> None:
         _pending.setdefault(aid, deque()).append({"id": aid, "params": params or {}, "ts": time.time()})
 
 
+def extend(action_id: str, ttl_sec: float) -> bool:
+    """A long action (a route) keeps its oldest pending item alive: per-item TTL, no global timer."""
+    aid = str(action_id or "").strip()
+    with _LOCK:
+        _expire()
+        q = _pending.get(aid)
+        if not q:
+            return False
+        q[-1]["ttl"] = float(ttl_sec)
+        q[-1]["ts"] = time.time()
+        return True
+
+
 def confirm(action_id: str) -> bool:
     """Frontend aksiyonu bitirdi. Bekleyen varsa kaydet ve True döndür."""
     aid = str(action_id or "").strip()
@@ -76,7 +89,7 @@ def _expire() -> None:
     now = time.time()
     for aid in list(_pending):
         q = _pending[aid]
-        while q and now - q[0]["ts"] > PENDING_TTL_SEC:
+        while q and now - q[0]["ts"] > q[0].get("ttl", PENDING_TTL_SEC):
             _expired.append(q.popleft())
         if not q:
             _pending.pop(aid, None)

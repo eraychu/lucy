@@ -158,13 +158,15 @@ class BridgeMixin:
             ok, why = self._sit_on_window(source=cmd.get("source"))
             try:
                 from core.mind import actions
-                if ok:
+                if ok is None:
+                    pass            # a route is under way: `_route_then` confirms/fails on arrival (C5 S1)
+                elif ok:
                     actions.confirm("sit_on_window")
                 else:
                     actions.fail("sit_on_window", why)
             except Exception:
                 _swallowed()
-            _ledge_log(f"sit_on_window {'ok' if ok else 'başarısız'}: {why}")
+            _ledge_log(f"sit_on_window {'yolda' if ok is None else 'ok' if ok else 'başarısız'}: {why}")
         elif op == "drop":
             from body import locomotion
             locomotion.abort_route(self, "bırakıldın")

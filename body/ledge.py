@@ -8,6 +8,9 @@ from body.pet_config import (  # noqa: F401
 from body import pet_windows
 from core.jarvis_log import swallowed as _swallowed
 
+SEAT_ROUTE_MIN_DX = 8          # px: closer than this to the window's span the seat needs no walk
+SEAT_ROUTE_TTL_SEC = 90.0      # engineering: a long route keeps its pending action this long (per id)
+
 
 def _zero_motion_once(pet) -> None:
     """Send setMotion(0,0) once per still spell (`_motion_zeroed`); any motion send re-arms it."""
@@ -103,7 +106,27 @@ class LedgeMixin:
         if pick is None:
             return False, "üstünde yer olan uygun pencere yok"
         original = next(r for r, lr in logical if lr is pick)
-        # Pencerenin üstüne, yatayda pencere içinde kalacak şekilde taşı; oturmayı _sit_on_ledge yapar.
+        nx = max(pick.left, min(pick.right - self.width(), self.x()))
+        if abs(nx - self.x()) > SEAT_ROUTE_MIN_DX:
+            # C5 S1: she walks to the window's foot first (X1 route, crossings included); the seat is judged on
+            # arrival by `_route_then`. The pending action stays open (per-id TTL) until then.
+            tx, _ty = self._clamp_pos(nx, self._bottom_y())
+            self._seat_req = {"hwnd": int(original.hwnd), "source": source}
+            try:
+                from core.mind import actions
+                actions.extend("sit_on_window", SEAT_ROUTE_TTL_SEC)
+            except Exception:
+                _swallowed()
+            from body import locomotion
+            locomotion.start_route(self, tx, {"source": source or "self", "then": f"sit_ledge:{int(original.hwnd)}"})
+            if getattr(self, "_route", None) is None:
+                self._seat_req = None
+                return False, "pencerenin dibine yol kurulamadı"
+            return None, f"'{pick.title[:40]}' penceresine yürüyor"
+        return self._seat_on(original, pick, source)
+
+    def _seat_on(self, original, pick, source=None) -> tuple[bool, str]:
+        """Up onto the window (placement; the jump's look is for the animation stage) and sit on its edge."""
         nx = max(pick.left, min(pick.right - self.width(), self.x()))
         ny = int(pick.top) - self.height()
         self._walk_target = None
@@ -112,6 +135,53 @@ class LedgeMixin:
         if self._sit_on_ledge(original, source=source):
             return True, f"'{pick.title[:40]}' penceresine oturdu"
         return False, f"'{pick.title[:40]}' kenarına oturamadı (dar/ekran dışı)"
+
+    def _route_then(self, then, r=None) -> None:
+        """X1 route hook: she arrived at the window's foot -> judge the seat now (no assumed success)."""
+        if not str(then).startswith("sit_ledge:"):
+            return
+        req, self._seat_req = getattr(self, "_seat_req", None), None
+        ok, why = self._seat_arrive(req)
+        try:
+            from core.mind import actions
+            if ok:
+                actions.confirm("sit_on_window")
+            else:
+                actions.fail("sit_on_window", why)
+        except Exception:
+            _swallowed()
+        _ledge_log(f"sit_on_window (route) {'ok' if ok else 'başarısız'}: {why}")
+
+    def _route_then_fail(self, then, reason: str) -> None:
+        """X1 route hook: the route ended half-way (grab, blocked, stop, screens changed)."""
+        if not str(then).startswith("sit_ledge:"):
+            return
+        self._seat_req = None
+        try:
+            from core.mind import actions
+            actions.fail("sit_on_window", f"yolda kesildi: {reason}")
+        except Exception:
+            _swallowed()
+
+    def _seat_arrive(self, req) -> tuple[bool, str]:
+        from core import posture
+        if not req:
+            return False, "oturma isteği kayboldu"
+        source = req.get("source")
+        if self._dragging:
+            return False, "şu an tutuluyor"
+        src = posture.source_from_tag(f"cmd:{source}" if source else "_sit_on_ledge")
+        if not posture.get_machine().decide("ledge_sitting", src).accepted:
+            return False, "duruş izin vermedi"
+        try:
+            rects = pet_windows.list_windows(self._own_hwnds())
+        except Exception as exc:
+            return False, f"pencereler okunamadı: {type(exc).__name__}"
+        original = next((r for r in rects if int(r.hwnd) == int(req["hwnd"])), None)
+        if original is None:
+            return False, "pencere kayboldu"
+        pick = self._ledge_logical(original)
+        return self._seat_on(original, pick, source)
 
     def _sit_on_ledge(self, ledge, source=None) -> bool:
         """Pencere üst kenarına otur; görünür title bar + yumuşak takip başlat.
