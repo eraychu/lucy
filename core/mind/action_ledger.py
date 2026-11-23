@@ -33,7 +33,8 @@ def pending(action_id: str, params: dict | None = None) -> None:
 
 
 def extend(action_id: str, ttl_sec: float) -> bool:
-    """A long action (a route) keeps its oldest pending item alive: per-item TTL, no global timer."""
+    """A long action (a route) keeps its newest pending item (the one just started) alive longer: a per-item
+    TTL (engineering expiry), no global timer."""
     aid = str(action_id or "").strip()
     with _LOCK:
         _expire()

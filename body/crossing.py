@@ -19,6 +19,7 @@ STYLES = ("step_off", "hop", "run_jump", "up_jump", "edge_sit")
 CARRY = frozenset({"step_off", "run_jump"})   # launched in stride (no brake at the edge)
 FRONT_RATIO = 0.08    # the leading foot/hand reaches this far ahead of the window centre (x window height)
 SCOOT_RATE = 0.25     # edge_sit: she scoots over the edge at this many window heights per second
+UP_REACH_RATIO = 1.0  # physics: an up-jump reaches a floor up to about her own (window) height above her feet
 
 
 def _unit(state: dict, key: str, default: float) -> float:
@@ -91,11 +92,44 @@ def crossings(cx0: float, cx1: float, floor0: float, geoms, h: float) -> list[di
     return out
 
 
+def ledge_crossing(lo: float, hi: float, top: float, cx0: float, geoms, h: float) -> tuple[dict | None, str]:
+    """C5 S1: a window's top edge [lo, hi] at y `top` as a route's last crossing. The side facing the centre `cx0`
+    (inside the span: the nearer side) is approached on the floor in front of it; the flight lands on `top` only
+    while descending through it and between the window's sides (a one-way floor: `ledge`). A top more than an
+    up-jump's reach above that floor is no crossing. -> (crossing, "") or (None, reason)."""
+    mons = monitors_from_geoms(geoms)
+    if not mons:
+        return None, "ekran düzeni okunamadı"
+    if cx0 < lo:
+        sides = [(lo, 1), (hi, -1)]
+    elif cx0 > hi:
+        sides = [(hi, -1), (lo, 1)]
+    else:
+        sides = sorted(((lo, 1), (hi, -1)), key=lambda s: abs(cx0 - s[0]))
+    why = "pencerenin yanında duracak yer yok"
+    for edge, d in sides:
+        col = edge - d * 1.0
+        below = [m for m in mons if m["lo"] <= col < m["hi"] and m["floor"] > top]
+        if not below:
+            continue
+        m = min(below, key=lambda k: k["floor"])          # the floor right under the window's top
+        rise = m["floor"] - float(top)
+        if rise > UP_REACH_RATIO * max(1.0, float(h)):
+            why = f"çok yüksek ({rise:.0f} px, sıçrayışın {UP_REACH_RATIO * h:.0f} px)"
+            continue
+        return {"edge": float(edge), "dir": d, "from_floor": m["floor"], "to_floor": float(top), "gap": 0,
+                "from_lo": m["lo"], "from_hi": m["hi"], "to_lo": float(lo), "to_hi": float(hi), "ledge": True}, ""
+    return None, why
+
+
 def floor_under(c: dict, u: float) -> float | None:
-    """The planned floor under the centre at `u` (None over the void between work areas)."""
+    """The planned floor under the centre at `u` (None over the void between work areas, and past a window's far
+    side: a window top ends there)."""
     if u <= 0:
         return c["from_floor"]
     if u < c.get("gap", 0):
+        return None
+    if c.get("ledge") and u > c["to_hi"] - c["to_lo"]:
         return None
     return c["to_floor"]
 

@@ -360,12 +360,19 @@ def start_route(pet, tx: int, cmd: dict | None = None, now: float | None = None)
         return
     if m is not None:
         _cancel_maneuver(pet)
+    if r is not None:
+        _then_failed(pet, r, "yeni hedef")    # a replaced route's follow-up (S1 seat) fails, never lingers
     w, h = pet.width(), pet.height()
-    xs = cx.crossings(pet.x() + w / 2.0, tx + w / 2.0, pet.y() + h, _route_geoms(pet), h)
+    ledge = cmd.get("ledge")
+    # S1: a window top (body/crossing.ledge_crossing) is the last crossing; the floor crossings lead to its side.
+    end_cx = (ledge["edge"] - ledge["dir"]) if ledge else tx + w / 2.0
+    xs = cx.crossings(pet.x() + w / 2.0, end_cx, pet.y() + h, _route_geoms(pet), h)
+    if ledge:
+        xs = xs + [dict(ledge)]
     pet._route = {"x": int(tx), "istek": str(cmd.get("istek") or ""), "then": cmd.get("then"),
                   "urgent": str(cmd.get("source") or "user") == "user" or bool(cmd.get("istek")),
                   "cross": xs, "i": 0, "leg": None, "plan": None, "state": {}, "stop": False, "retarget": None,
-                  "exclude": ()}
+                  "exclude": (), "ledge": dict(ledge) if ledge else None}
     if xs:
         _watch_screens(pet)
         _walk_log("route x=%d crossings=%s" % (tx, [(c["edge"], c["from_floor"], c["to_floor"]) for c in xs]))
@@ -382,6 +389,16 @@ def _next_leg(pet, now: float) -> None:
     w, h = pet.width(), pet.height()
     if r["i"] < len(r["cross"]):
         c = r["cross"][r["i"]]
+        if c.get("ledge"):
+            # S1: the window is read again before the leg to its side (it may have moved or closed meanwhile).
+            refresh = getattr(pet, "_ledge_refresh", None)
+            if callable(refresh):
+                fresh, why = refresh(c)
+                if fresh is None:
+                    abort_route(pet, why)
+                    return
+                r["cross"][r["i"]] = c = fresh
+                r["ledge"] = dict(fresh)
         d, edge = c["dir"], c["edge"]
         st = body_state()
         gap = {"dy": c["to_floor"] - c["from_floor"], "dx": c["gap"], "h": h,
@@ -424,7 +441,7 @@ def _leg_done(pet, now: float, v_end: float) -> bool:
         _finish_route(pet, now)
         return False
     _begin_maneuver(pet, now, v_end)
-    return True
+    return getattr(pet, "_route", None) is not None     # False: the launch was called off (S1 window closed)
 
 
 def _finish_route(pet, now: float, stop_js: bool = False) -> None:
@@ -437,13 +454,11 @@ def _finish_route(pet, now: float, stop_js: bool = False) -> None:
         pet._set_locomotion("stop")
     _walk_log(f"route done x={pet.x()} target={r['x']}{' (stopped)' if r['stop'] else ''}")
     hook = getattr(pet, "_route_then", None)
-    if r.get("then") and not r["stop"] and callable(hook):
+    if r.get("then") and callable(hook):
         try:
-            hook(r["then"], r)
+            hook(r["then"], r)        # arrived, or stopped (`r["stop"]`): the hook judges, nothing is assumed
         except (RuntimeError, AttributeError, TypeError, ValueError, KeyError):
             _swallowed()
-    elif r.get("then"):
-        _then_failed(pet, r, "durduruldun")
 
 
 def _then_failed(pet, r: dict | None, reason: str) -> None:
@@ -491,7 +506,6 @@ def abort_route(pet, reason: str, drop: bool = False) -> bool:
     if r is None and m is None:
         return False
     pet._route, pet._maneuver = None, None
-    _then_failed(pet, r, reason)
     was_air = m is not None and m.get("phase") == "flight"
     if was_air:
         _flight(pet, 0, None)                 # the air pose ends; a drop (if any) draws a normal fall
@@ -506,6 +520,7 @@ def abort_route(pet, reason: str, drop: bool = False) -> bool:
         pet._report_walk(str(req.get("istek") or ""), "yarida", neden=reason)
     if was_air and drop and not getattr(pet, "_dragging", False):
         pet._start_drop(allow_ledge=False, quiet=True)   # she was jumping by herself: not "Eray dropped me"
+    _then_failed(pet, r, reason)
     return True
 
 
@@ -530,9 +545,28 @@ def _route_interrupted(pet) -> str:
     return ""
 
 
+def _ledge_moved(pet, c: dict, now: float) -> bool:
+    """S1, at the window's side before the launch: read the window again. Closed -> the route aborts; moved (a side
+    or the top by more than 2 px) -> plan again from here (`_next_leg`). True = the launch does not happen now."""
+    refresh = getattr(pet, "_ledge_refresh", None)
+    if not callable(refresh):
+        return False
+    fresh, why = refresh(c)
+    if fresh is None:
+        abort_route(pet, why)
+        return True
+    if fresh["dir"] == c["dir"] and all(abs(fresh[k] - c[k]) <= 2 for k in ("edge", "to_floor", "to_lo", "to_hi")):
+        return False
+    _walk_log(f"[walk] window moved before the jump: top {c['to_floor']:.0f}->{fresh['to_floor']:.0f}, plan again")
+    _next_leg(pet, now)
+    return True
+
+
 def _begin_maneuver(pet, now: float, v_in: float) -> None:
     r = pet._route
     c, p = r["cross"][r["i"]], r["plan"]
+    if c.get("ledge") and _ledge_moved(pet, c, now):
+        return
     m = {"phase": None, "c": c, "p": p, "v_in": float(v_in), "depth_target": pet._depth_target, "t0": now}
     pet._depth_target = pet._depth            # depth / height frozen until the landing settles
     pet._maneuver = m
@@ -671,6 +705,11 @@ def _land_tick(pet, m: dict, now: float) -> None:
         return
     if not m.get("back"):
         r["i"] += 1
+        if m["c"].get("ledge"):
+            # S1: on the window's top edge — the route ends here (no walk on a window top); `then` judges the seat
+            # (a stop or a new target given in the air fails it, and the shell lets her fall off).
+            _finish_route(pet, now)
+            return
     if r.get("retarget") and not r["stop"]:
         tx, cmd = r["retarget"]
         _then_failed(pet, r, "yeni hedef")

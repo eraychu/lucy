@@ -240,6 +240,13 @@ def _bind(pet, *names):
     return pet
 
 
+def _on_top(pet):
+    """She already stands on the fake window's top edge (y 300): the seat needs no route (C5 S1; the route itself
+    is tests/sit_window_test.py)."""
+    pet._y = 300 - pet._h
+    return pet
+
+
 def test_shell_sit_on_window_source() -> None:
     import body.ledge as ledge_mod
     from core import self_state
@@ -255,7 +262,7 @@ def test_shell_sit_on_window_source() -> None:
         for src, may_stand in (("user", False), ("rule", False), (None, True)):
             posture.reset_machine()
             action_ledger.reset()
-            pet = _bind(FakePet(), "_handle_cmd", "_set_pose", "_sit_on_window", "_sit_on_ledge", "_seat_on")
+            pet = _on_top(_bind(FakePet(), "_handle_cmd", "_set_pose", "_sit_on_window", "_sit_on_ledge"))
             cmd = {"op": "sit_on_window"} if src is None else {"op": "sit_on_window", "source": src}
             pet._handle_cmd(cmd)
             seated = pet._sitting is not None and posture.current() == "ledge_sitting"
@@ -268,14 +275,14 @@ def test_shell_sit_on_window_source() -> None:
                   d.accepted == may_stand, d.reason)
         # A refused source never moves her up onto the window (no hanging in the air).
         posture.reset_machine()
-        pet = _bind(FakePet(), "_handle_cmd", "_set_pose", "_sit_on_window", "_sit_on_ledge", "_seat_on")
+        pet = _on_top(_bind(FakePet(), "_handle_cmd", "_set_pose", "_sit_on_window", "_sit_on_ledge"))
         before = (pet.x(), pet.y())
         pet._handle_cmd({"op": "sit_on_window", "source": "speech"})
         check("sit_on_window speech: refused before moving", pet._sitting is None
               and (pet.x(), pet.y()) == before and posture.current() == "standing")
         # 'pencereye otur' while she already sits on a ledge by herself: the seat becomes Eray's.
         posture.reset_machine()
-        pet = _bind(FakePet(), "_handle_cmd", "_set_pose", "_sit_on_window", "_sit_on_ledge", "_seat_on")
+        pet = _on_top(_bind(FakePet(), "_handle_cmd", "_set_pose", "_sit_on_window", "_sit_on_ledge"))
         pet._handle_cmd({"op": "sit_on_window", "source": "self"})
         pet._handle_cmd({"op": "sit_on_window", "source": "user"})
         check("sit_on_window again by user: claims her own ledge seat",
