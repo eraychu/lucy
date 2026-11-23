@@ -1,6 +1,6 @@
 # Lucy — Development Roadmap (single active plan)
 
-> Last updated: 2026-11-22 (step 5 in code, ADR-055; C4 curiosity in code, ADR-051; health slice in code, ADR-061/062; none live-tested; C5 in code, ADR-052; next C6, Y2, step 6, live test 2). Previous: 2026-11-21 (Life engine Y1/Y2 added to queue; ADR-050: C3 emotion in code ✅, awaiting live test). Previous: 2026-11-20
+> Last updated: 2026-11-23 (Step 6 in code, ADR-056, unit-tested + sandbox eval; C6 in code, ADR-053, unit-tested + offline eval; Y2 + live-2 fixes in code, ADR-059, unit-tested; C5 in code, ADR-052, unit/probe/slot-tested; none live-tested/verified by Eray; live checklists L-S6, L-Y2, EVAL-live, live test 2 pending). Previous: 2026-11-22 (step 5 in code, ADR-055; C4 curiosity in code, ADR-051; health slice in code, ADR-061/062; none live-tested; C5 in code, ADR-052; next C6, Y2, step 6, live test 2). Previous: 2026-11-21 (Life engine Y1/Y2 added to queue; ADR-050: C3 emotion in code ✅, awaiting live test). Previous: 2026-11-20
 > (ADR-048: step 3 irade (willpower) + desire engine + conversation ground in code ✅, `canlilik.v1` legacy path removed 2026-11-21,
 > awaiting live test; next C3 emotion (first because of küslük (sulking)), then C4 → C5 → C6 → step 4. Previous: ADR-047: step 2
 > Claude brain in code ✅, awaiting key; next step 3. Previous:
@@ -287,7 +287,7 @@ Whole stage:
 - Exit: candidate → verified skill cycle tested; failed attempt does not count as skill. Effort M–L.
 
 ### Stage 9 — Controlled self-improvement — 🔒 G-SEC
-- Content: ★ L0–L4 (ADR-023); L4 = worktree + test + lint + eval + Eray approval + tag/rollback.
+- Content: ★ L0–L4 (ADR-023); L4 = worktree + test + lint + eval + Eray approval + tag/rollback. *(Step 6, ADR-056: sandboxed self-extension pipeline `core/gelistirme/` + `eklenti` and L4 CORE proposal branch pipeline `core_branch.py` + `cekirdek_onerisi` / `lucy-oneri/*` implemented in code behind G-SEC; unit-tested + sandbox eval, NOT live-tested.)*
 - Dependency: **G-SEC**, 4, 8, Y2.
 - Exit: L4 pipeline tested; rollback rehearsed. Effort L.
 
@@ -320,13 +320,13 @@ Whole stage:
 | Step | Work | Dependency | Exit |
 |---|---|---|---|
 | Y1 | Taxonomy + `provides`, read-only local capability map, conflict check | 3, D3 | map report; conflict test |
-| Y2 | STAGING sandbox (venv + subprocess + Job Object + sanitized environment), test runner, version pin + rollback, extensions git repo — **can be developed behind closed flag** | B3, D3-minimal (working folder) — Task Runner not needed (2026-11-18) | sandbox escape tests; rollback rehearsal |
-| Y3 | External source adapters: MCP, CLI-Hub/CLI-Anything, PyPI, PowerShell, UIA/COM, HTTP API (+ secret store) | Y2; **live install: G-SEC + Eray approval** | one end-to-end candidate → active example per adapter type |
-| Y4 | Lucy generating her own tools (`tool_synthesizer` → STAGING pipeline, L4) | Y2, 8; **live: G-SEC** | generated tool active only via tested + approved promotion |
+| Y2 | STAGING sandbox (venv + subprocess + Job Object + sanitized environment), test runner, version pin + rollback, extensions git repo — **in code behind G-SEC (Step 6, ADR-056; unit-tested + sandbox eval, NOT live-tested)** | B3, D3-minimal (working folder) — Task Runner not needed (2026-11-18) | sandbox escape tests; rollback rehearsal |
+| Y3 | External source adapters: MCP, CLI-Hub/CLI-Anything, PyPI, PowerShell, UIA/COM, HTTP API (+ secret store) — *deferred* | Y2; **live install: G-SEC + Eray approval** | one end-to-end candidate → active example per adapter type |
+| Y4 | Lucy generating her own tools (`tool_synthesizer` retired in Step 6 S2; replaced by `core/gelistirme/` + `eklenti` / L4 CORE proposals `cekirdek_onerisi` — **in code behind G-SEC, ADR-056; NOT live-tested**) | Y2, 8; **live: G-SEC** | generated tool active only via tested + approved promotion |
 
 *(Changed by ADR-046, 2026-11-20: "Eray approval" and "approved promotion" in Y3/Y4 are removed for Lucy's own extensions:
 STAGING or subprocess → test → automatic backup → EXTENSIONS, without approval. Code modifying CORE awaits Eray's
-review on a separate branch. Live steps remain tied to G-SEC; details in Step 6's ADR.)*
+review on a separate branch. Live steps remain tied to G-SEC; Step 6 details in ADR-056.)*
 
 ### Independent small items
 - `core/router.py` moves to gateway; DeepSeek requirement moves to setting; Anthropic provider added if desired.
@@ -346,9 +346,9 @@ ADR (ADR-047+). The legacy table below follows these six steps.
 | 1 | **Docs:** vision, `CLAUDE.md`, ADR, architecture, roadmap, handoff updated per constitution; no code changed | ADR-046 | ✅ written (2026-11-20) |
 | 2 | **Claude brain:** `anthropic` package + `ANTHROPIC_API_KEY` setup, Anthropic adapter, role-based gateway (Sonnet 5.5 chat/understand/vision, Opus 5.5 research/plan/code; DeepSeek fallback only) | ADR-047 | **in code ✅, awaiting key** (2026-11-20; unit-tested, gated off via `llm.brain = "deepseek"`, real API not called; Eray measures and enables once key arrives) |
 | 3 | **Willpower/negotiation:** unified with ADR-044 C2 desire engine (= Understanding Lucy A5) | ADR-048 | **in code ✅, awaiting live test** (2026-11-20; dürtü (drive) engine + conversation ground, consumers in engine, artificiality cleanup, irade (willpower) + private inner voice; `canlilik.v1` and its legacy path removed 2026-11-21; unit-tested, understanding 0.982 with fallback model; nothing live-tested) |
-| 4 | **Approvals and autonomy:** approval gate drops to three red lines; autonomy by presence; external data quarantine mechanism | ADR-050+ | pending (after C3–C6) |
-| 5 | **Universal hands + mission engine:** fixed limits (ADR-041) drop to infinite-loop fuse only; skill memory | ADR-050+ | pending |
-| 6 | **Self-improvement area:** STAGING / subprocess / EXTENSIONS, automatic backup, separate branch for CORE | ADR-050+ | pending |
+| 4 | **Approvals and autonomy:** approval gate drops to three red lines; autonomy by presence; external data quarantine mechanism | ADR-054 | **in code ✅, unit-tested; not tried live** (2026-11-21; `ozerklik.enabled` OFF) |
+| 5 | **Universal hands + mission engine:** fixed limits (ADR-041) drop to infinite-loop fuse only; skill memory | ADR-055 | **in code ✅, unit-tested + offline mission eval; not live-tested** (2026-11-22; `task_engine.enabled` OFF) |
+| 6 | **Self-improvement area:** STAGING / subprocess / EXTENSIONS, automatic backup, separate branch for CORE | ADR-056 | **in code ✅, unit-tested + sandbox eval; NOT live-tested** (2026-11-23; G-SEC gated, live checklist L-S6 pending) |
 
 **Closing Step 2 is on Eray (ADR-047).** Once the key arrives: `ANTHROPIC_API_KEY` into `.env` (not committed to git) →
 `python -m tools.understand_eval --live --model claude-sonnet-5-5` → if results are good, `JARVIS_LLM_BRAIN=claude` or
@@ -396,15 +396,15 @@ rastgele gerçekleşirse doğal olmaz; Utility AI gibi bir şey şart." (if prob
    - Lucy's own life: favorite activities, changing likes, habit rhythm, small goals;
    - corner/center position selection;
    - non-verbal communication option.
-4. **C4 curiosity** (+ genuine reaction while watching): **in code, unit-tested + sim criteria; not live-tested** (ADR-051, 2026-11-22); live check 3B (a)-(g). ∥ **C6 recognition** (+ tone/style adaptation, emotionally weighted memory): not started.
+4. **C4 curiosity** (+ genuine reaction while watching): **in code, unit-tested + sim criteria; not live-tested** (ADR-051, 2026-11-22); live check 3B (a)-(g). ∥ **C6 recognition** (+ tone/style adaptation, emotionally weighted memory): **in code, unit-tested + offline eval; NOT live-tested** (ADR-053, 2026-11-22; own `tanima` purpose replaces "learn chain only"; LIVE items EVAL-live, T-DB model pick, VG-m attempt-2 share pending Claude key ~2026-11-27).
 5. **C5 body** (physical crossings, seats incl. window top, walk gait, breath layer, gaze, watching together with K8 seats): **in code, unit/probe/slot-tested on an isolated data root (technical criteria); NOT verified by Eray** (ADR-052, 2026-11-23). Visual quality moves to the animation stage; deferred: reflex layer, kose/orta/kovala/sark/bakisla/yaklas/geri_cekil, mixed DPI, lip-sync, IK feet; open stall investigation.
 6. **Step 5** (universal hands, task engine, multi-mission): **in code, unit-tested + offline mission eval (M1-M15); not live-tested** (ADR-055, 2026-11-22). Flag `task_engine.enabled` stays OFF (G-SEC) until live test 2. Deferred past live test 2: T13 recording, T14 skills v2 (T14-lite is in), R3, T12b, `install_software`. Live checklist: plan-v3 section 5 + plan-v4 additions.
    **Health slice** (single SQLite module ADR-061, store atomicity, faster recall, self-awareness on demand ADR-062, idle timers, background MCP, async background speech): **in code, unit-tested; not live-tested**; live checks CD1-CD2, CL1-CL4 in `AI_HANDOFF.md`.
-7. **Y2 Own space:**
+7. **Y2 Own space** (**in code T0–T4, REV/DOC follow, unit-tested; NOT live-tested**, ADR-059, 2026-11-22; live-2 fixes F1–F4, F6, F8 also in code, not live-verified; L-Y2 live slot + items in `plan-v1.md` §6 pending, items 5–6 need G-SEC open; open: Eray's D1 question root `%LOCALAPPDATA%\Lucy` vs `Belgeler\Lucy` and Claude-key-dependent checks ~2026-11-27):
    - Lucy's folder, diary, and archive;
    - genuine reaction when poked into;
    - privacy is for content only, actions always remain open.
-8. Step 6.
+8. **Step 6** (self-improvement area — AppContainer sandbox, registry, backups, `eklenti`/`cekirdek_onerisi`, S7 line): **in code, unit-tested + 70-probe sandbox eval; NOT live-tested** (ADR-056, 2026-11-23; G-SEC gated: `ozerklik.enabled` and `task_engine.enabled` env-only OFF; S2 `tool_synthesizer` retired; deferred: peer/long-lived agents, broker `arac`, `x_*` schemas, audit hook, IOCP kill, sandboxed core tests, Y3 discovery, secret store, off-machine backup; Y2 D1 addendum; live checklist L-S6 pending).
 9. Full test and live test 2.
 
 Y1's design updates C4/C5/C6 specs according to the utility layer. All are examples, not rules.

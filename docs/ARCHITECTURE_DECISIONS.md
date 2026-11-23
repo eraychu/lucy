@@ -1845,7 +1845,7 @@
     telemetry (freezes stay warnings). G1 `09159d6` gestures from understanding, thoughts from a drift urge.
   - S1 `b8d373e`, `11c9fa2`, `09335e2` `sit_on_window` as a physical route, up-jump onto the window top. W2 `86c713d`
     a stop during the walk-clip load wins. V1 `06f7075`, `205c510`, `7bf5344` watch-together body verbs, K8 seats.
-  - (No separate R1b commit exists; R1 review fixes are `cefd67e` and the V1 review commits.)
+  - R1b `66c506b` R1-close fixes: route stop before the then-hook, watch seat left on walk, `yola_cikti` report order, stand before walking to a window.
 - **Verification model (Eray 2026-11-23: "teknik kısmı bitir ... görsel sonraya", finish the technical part, visuals
   later):** primary = numbers from `tools/anim_probe.py` (headless Chromium against the worktree's own `frontend/`:
   `slip`, `snaps`, `wgap`, `pitch`, `pen`, `breath`, `stride`; thresholds against the pre-C5 baseline). Secondary =

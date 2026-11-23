@@ -1,6 +1,6 @@
 # 🗺️ Lucy Module Discovery Map
 
-> Last updated: 2026-11-22 (step 5, ADR-055: `core/loop_fuse.py`, `core/proc_handles.py`, `core/task_engine/{contracts,scheduler,resources,approval_broker,report,hooks,critique}.py`, `core/arac/{surec,arastirma}.py`, `core/turn/claim_check.py`, `tools/{apps,memory_hands,research,sysinspect,regen_tool_golden}.py`, `perception/{process_ring,evidence_vault}.py`; C4 ADR-051: `perception/watch_activity.py`, `tools/curiosity_sim.py`; health slice ADR-061/062: `memory/db.py`; all in code, not live-tested). Previous: 2026-11-21 (step 4, ADR-054: `core/redline/*`, `core/turn/provenance.py`, `core/mind/autonomy.py`, `core/presence/absence.py`, `tools/redline_eval.py`; in code, unit-tested; not tried live). Previous: 2026-11-21 (C3 emotion, ADR-050: küslük (sulking) `kus`, angry refusal `veto_gate.offer`/`prompt_line`/
+> Last updated: 2026-11-23 (Step 6 ADR-056: `core/gelistirme/*`, `core/arac/{gelistirme,kayit}.py`, `tools/sandbox_eval.py`, `core/tool_synthesizer.py` deleted, `worker_agent` stubs only, G0 git red-line hardening — in code, unit-tested + sandbox eval, NOT live-tested; C6 ADR-053: `core/mind/acquaintance.py`, `memory/hatiralar.py`, `core/observation_log.py`, `tools/tanima_eval.py`, `rapport` ops, `ERAY_HALLERI` — in code, unit-tested + offline eval, NOT live-tested; C5 ADR-052: `body/{crossing,gaze,watch_seat}.py`, `core/mind/{motion,body_fiils}.py`, `frontend/js/vrm/bodyLayer.js`, `tools/anim_probe.py`, `core/dev_overrides.py` — in code, unit/probe/slot-tested, not live-verified by Eray; Y2 + live-2 fixes ADR-059: `core/own_space.py`, `perception/own_space_watch.py`, `core/mind/own_fiils.py`, `tools/lucy_drive.py` — in code, unit-tested, NOT live-tested). Previous: 2026-11-22 (step 5, ADR-055: `core/loop_fuse.py`, `core/proc_handles.py`, `core/task_engine/{contracts,scheduler,resources,approval_broker,report,hooks,critique}.py`, `core/arac/{surec,arastirma}.py`, `core/turn/claim_check.py`, `tools/{apps,memory_hands,research,sysinspect,regen_tool_golden}.py`, `perception/{process_ring,evidence_vault}.py`; C4 ADR-051: `perception/watch_activity.py`, `tools/curiosity_sim.py`; health slice ADR-061/062: `memory/db.py`; all in code, not live-tested). Previous: 2026-11-21 (step 4, ADR-054: `core/redline/*`, `core/turn/provenance.py`, `core/mind/autonomy.py`, `core/presence/absence.py`, `tools/redline_eval.py`; in code, unit-tested; not tried live). Previous: 2026-11-21 (C3 emotion, ADR-050: küslük (sulking) `kus`, angry refusal `veto_gate.offer`/`prompt_line`/
 > `note_reply`, jealousy emotion `mood.apply_rival`, `apply_ignored`, ukde (lingering resentment) → bitterness `note_ukde`, `will.active_stance`,
 > `gesture.react`, `tools/affect_sim.py`; `screen.rival_ai` subscriber `soul/jealousy_guard`; not live-tested). Previous:
 > 2026-11-21 (CT1 live test 1 fixes, ADR-057: new `core/turn/addenda.py`,
@@ -55,7 +55,7 @@
 | pre-commit hook (lint + fast tests) | `.githooks/pre-commit` (`git config core.hooksPath .githooks`) |
 | Addressee detection (calling "Jarvis/Lucy") | `soul/addressee.py` |
 | Hanging-out permission + speech diversity (consciousness block lines) | `soul/conversation.py` |
-| **Emotion REASONS** (event → effect + Turkish reason), `affect.changed` | `soul/affect/appraisal.py` (+ core `soul/mood.py` `apply_touch` / `apply_absence` / `on_user_message`) |
+| **Emotion REASONS** (event → effect + Turkish reason), `affect.changed`; C6 tone ring (`_tone`, 1 entry/utterance, `MAX_TONE = 6`); Y2 `kurcalama`; F6 insult grievance severity `0.15 + 0.8*siddet` (`0.55` word path) | `soul/affect/appraisal.py` (+ core `soul/mood.py` `apply_touch` / `apply_absence` / `on_user_message` / `apply_kurcalama`) |
 | Grievance ledger (reason, severity, repair; apology partially repairs) | `soul/affect/grievances.py` |
 | Emotion prompt block / voice tone + gain / avatar expression (single read; C3: stance, refusal trace, and küslük gain take priority in `expression`) | `soul/affect/snapshot.py` (`prompt_block`, `expression`); face `soul/mood.avatar_emotion` |
 
@@ -65,7 +65,7 @@
 |:---|:---|
 | Self-talk (inner voice): when flag is on, "think" (`think`, `consider`, `_wants_to_think`) and "say" (`_speak_live`) are separate; inner voice's `[istek:]` tag | `core/inner_monologue.py` |
 | Initiative / autonomous behavior decisions (tick's single authority; receptivity `receptivity`, event inputs `feed_event`/`drop_urge`/`note_spoken`/`floor_input`, floor claim `claim_floor`/`floor_still_mine`/`release_floor`, proposal `_propose`) | `core/mind/initiative.py` |
-| **Life engine arbiter** (Y1, ADR-058; flag `yasam.v1`): options from advertisers, absolute gates, IAUS utility choice in the top band, number-free Turkish reason, `yasam.karar` event, experience closing / enjoyment from evidence (`note_eray_reaction`, `note_speech_outcome`, `bitti`) | `core/mind/arbiter.py` (`karar`, `yurut_secim`, `olay_bildir`) |
+| **Life engine arbiter** (Y1, ADR-058; flag `yasam.v1`): options from advertisers, absolute gates, IAUS utility choice in the top band, number-free Turkish reason, `yasam.karar` event, experience closing / enjoyment from evidence (`note_eray_reaction`, `note_speech_outcome`, `bitti`), C6 boundary call (`_yansima` → `acquaintance.on_boundary`) | `core/mind/arbiter.py` (`karar`, `yurut_secim`, `olay_bildir`, `_yansima`) |
 | Utility math (response curves, `ve`/`veya`, importance, continuation, weighted band choice) | `core/mind/utility.py` |
 | Verbs and activities as options (`konus`, `takil`, `oner`, `gez`, `hatirla`, `bos_alan`, `el:kendi_isi`; a new hobby = a persona catalog row, not code); pure reads, one narrow try each | `core/mind/advertisers.py` |
 | Lucy's own life store: catalog, likings, satiation, habit, Eray's rhythm (`note_eray_state`, `expected_liveliness`), encounters, acquired interests, enjoyment math `keyif` | `core/mind/life.py` → `data/life.json` (`JARVIS_LIFE_FILE`) |
@@ -88,12 +88,12 @@
 | Adding a new activity kind (reading, researching, coding…) | `core/activity/registry.py` (`register_kind`) + evidence feeder `activity.start(...)` |
 | Video watching evidence (audio + media window → `watching`) | `core/activity/feeders/media.py` (fed by Omni loop) |
 | **Is Eray here / how long away / did he return**, `presence.changed` | `core/presence/__init__.py` |
-| **Understanding core** (Eray's utterance + context → versioned `Anlam`; evidenced consent `consent_for` + independent verifier `verify_consent`; gateway purpose `understand`) — ADR-043 | `core/understanding/` (`schema.py`, `context.py`, `__init__.py`) |
+| **Understanding core** (Eray's utterance + context → versioned `Anlam`; evidenced consent `consent_for` + independent verifier `verify_consent`; gateway purpose `understand`; C6 `ERAY_HALLERI` / `ton_etiketleri`; Y2 schema v12 `kurcalama` + `konu`; F6 schema v13 `Tutum.kanit`) — ADR-043 | `core/understanding/` (`schema.py`, `context.py`, `__init__.py`) |
 | Spoken utterance decision (reply / ignore / feedback / sleep / shut down / quick job; while task running: continue / stop / pause / resume / new request / **add** — if target exists and no explicit stop/cancel, add to running job, ADR-057) and running the quick job — ADR-043 A3a; stance `baskasini_tercih` schema v10 | `core/understanding/turn.py` (`decide_turn`, `decide_interruption`, `run_quick`) |
 | **Capability catalog** (family → lane + tools + hint; single source of core tool set; `plan_for(anlam)`) — ADR-043 A3b | `core/understanding/capabilities.py` |
 | Turn lane (chat / tool / job management) — single authority `TurnPlan`; speculative chat when understanding is not yet ready and switching to tool lane without speaking | `core/turn/pipeline.py` (`plan_turn`), `core/turn/lane.py` (`LaneGate`) |
 | Lucy's open questions (approval, clarification) — single authority | `core/mind/pending.py` |
-| Eray's behavior requests + Lucy's impressions of Eray (ADR-044; no temperament setting) | `core/mind/rapport.py` (`accept`, `release`, `reset`, `tilt`, `prompt_line`, `note_impression`) |
+| Eray's behavior requests + Lucy's impressions of Eray (ADR-044, C6 ADR-053: `apply_batch`, `revert`, `strength_for`; no temperament setting) | `core/mind/rapport.py` (`accept`, `release`, `reset`, `revert`, `tilt`, `prompt_line`, `note_impression`, `apply_batch`, `strength_for`) |
 | **What is currently on screen** (foreground, dual monitors, page type, media state + evidence, seen scene; version; `screen.state` event) — ADR-043 A4; how long foreground window has been visible `fg_since`/`fg_at_start` ("not new"), empty monitor count (ADR-057) | `perception/screen_state.py` (writer: `perception/omni_watch._update_screen`; `prompt_line`, `empty_monitor_count`); principle `core/brain_context.SCREEN_BACKGROUND_NOTE` |
 | Sharp vision on change (look at media window → seen scene) | `perception/screen_vision.py` |
 | Dropping stale spontaneous speech (freshness guard) | `core/mind/voice_gate.say(screen_version=…)` |
@@ -105,9 +105,9 @@
 | Applying interruption changes (cancel ID, no double-apply if same utterance repeats within 20s) + "what is Lucy doing right now" (`lucy_su_an`, with running job ID; when no job is running, quotes the answered utterance, ADR-057) — single path for voice and text | `core/turn/interruption.py` (`APPLIED`, `change_key`, `apply_changes`, `doing_now`); caller `mind/turn_control._understand_interruption(worker=…)` |
 | Speaking reply sentence by sentence (returns spoken parts), writing heard reply to history on interrupted turn, writing reply to memory | `core/turn/speech.py` (`_emit_sentences`, `heard_reply`, `remember_reply`; re-exported by `core/brain.py`) |
 | Tool approval channel (reject if no channel; approvals in order; late "evet" (yes) rejected after cancel / kill switch) + untrusted content box per turn/task (background task and scheduler inherit job) | `core/turn/tool_guard.py` (`approval_channel`, `begin_turn`, `task_scope`, `task_scoped`); kill generation `soul/safety_shield.kill_generation`; flag propagation `core/brain_exec._taint_kw`, `core/tasks.py`, `core/scheduler.py` (`scheduled_job_flags`) Step 4 (ADR-054): the guard carries the red-line decision (`onay` only asks; decision re-taken before the tool) and the provenance box replaces the boolean taint flag. |
-| **Three red lines (ADR-054)**: `red_line(tool, args, yetki, ctx) -> Karar` (`serbest`/`onay`/`taslak`/`ertele`/`yapma`/`karantina`); owns the decision and the fail-closed rule | `core/redline/__init__.py` |
+| **Three red lines (ADR-054, Step 6 G0)**: `red_line(tool, args, yetki, ctx) -> Karar` (`serbest`/`onay`/`taslak`/`ertele`/`yapma`/`karantina`); owns decision, fail-closed rule, and `_olgu_bulgulari` module-keyed branch for `core/arac/gelistirme.py` | `core/redline/__init__.py` |
 | Path owner table (eray / lucy / gecici / cekirdek / sistem), recycle bin, auto-run hook table (`kanca`) | `core/redline/paths.py` |
-| Shell / code classifier: PowerShell AST (via `ps_parse.ps1`), cmd, Python/Node code scan (uses `core/task_engine/scan.py`), reflection-escape deny-list | `core/redline/shell.py` |
+| Shell / code classifier: PowerShell AST (via `ps_parse.ps1`), cmd, Python/Node code scan (`core/task_engine/scan.py`), reflection-escape deny-list, Step 6 G0 git red-line hardening (`GIT_CIZGI` 26 cases in `tools/redline_cases.py`, Win32 `.git`/`.githooks` normalization in `_yazma`, git `config set`/`fetch`/`bisect`/`--output`, PowerShell `Environment::`) | `core/redline/shell.py` |
 | PowerShell AST parser helper script run by `shell.py` | `core/redline/ps_parse.ps1` |
 | Tool effect classes (`okuma`, `gezinme`, ...), MCP tool classification, effect cache `data/tool_effects.json` | `core/redline/effects.py` |
 | GUI context: structurally reads the target of a click/key/typing event (focused process, UIA element, browser address/element type) and whether it is a transaction; no decision (`red_line` decides) | `core/redline/gui.py` |
@@ -133,7 +133,7 @@
 | Secret scanning in commit / history | `tools/secret_scan.py` (`.githooks/pre-commit`) |
 | Animation catalog (clip role, pose, layer) | `frontend/animations/catalog.json` ← `tools/anim_catalog_build.py`; reader `core/anim_catalog.py` |
 | Memory store measurement | `tools/memory_measure.py` |
-| Unapproved code generation flag (G-SEC b) | `core/worker_agent.py` `synthesis_enabled` (`agents.code_synthesis`) |
+| Retired code-synthesis worker (Step 6 S2, ADR-056: `agents.code_synthesis` removed; inert stubs `bind_worker_speaker`, `pop_completed_notifications -> []` only for locked `dialog_loop`/`bg_events`) | `core/worker_agent.py` |
 | Emotion-driven gesture selection (LLM [anim] filter) | `core/mind/gesture.py` |
 | Stance and küslük in body (C3 ADR-050: `affect.changed` / `will.stance` → only LIGHT subtle gesture + face refresh; existing 20s interval; no posture) | `core/mind/gesture.py` (`react`, `_on_affect`, `_on_stance`); stance read `core/mind/will.active_stance` |
 | Sentence repetition sensitivity | `core/mind/repeat_guard.py` |
@@ -151,6 +151,13 @@
 | Knowledge base / search | `memory/retrieval.py`, `memory/embeddings.py` |
 | Skill learning | `memory/learner.py`, `core/skill_learner.py` |
 | Scheduled task / reminder | `core/scheduler.py` |
+| **Acquaintance book & boundary evaluation** (C6, ADR-053: `tanima` purpose, FENCE `clear_all`, `LUCY_SPOKE`/`yasam.karar`; in code, unit-tested + offline eval, NOT live-tested) | `core/mind/acquaintance.py` |
+| **Emotionally weighted memories** (C6, ADR-053: lazy strength, `note_recalled` trace writer, `prune`; in code, unit-tested, NOT live-tested) | `memory/hatiralar.py` |
+| **Recognition evaluation harness** (C6, ADR-053: `--run` 8 seeded cases, `--live`, `--privacy-scan`) | `tools/tanima_eval.py` |
+| **Lucy's own space** (Y2, ADR-059: root `%LOCALAPPDATA%\Lucy` via `paths.real_roots`, atomic `lucy_alan_index.json`, append-only diary, `forget_diary`, `prompt_line`; in code, unit-tested, NOT live-tested) | `core/own_space.py` |
+| **Own-space verbs** (`yaz` `ic`, `uret`/`duzenle` `el`, `gunluk` purpose; fuse `alan.v1`; Y2, ADR-059) | `core/mind/own_fiils.py` |
+| **Body fatigue** (C5 M1, ADR-052: physical effort, distinct from speech fatigue; in code, unit/probe/slot-tested, not live-verified by Eray) | `core/mind/motion.py` |
+| **Watch-together body verbs** (C5 V1, ADR-052: `yanina_git`, `otur`, `kalk`, `uzaklas`, `sit_on_window` route, rise rules, Eray-seat refusal; in code, unit/probe/slot-tested, not live-verified by Eray) | `core/mind/body_fiils.py` |
 
 ## Perception (Senses)
 
@@ -184,6 +191,7 @@
 | Active window tracking | `tools/window_state.py` |
 | UI accessibility tree | `tools/ui_tree.py` |
 | Touch evidence gate (rejecting fake shake/phantom poke) | `perception/touch_gate.py` |
+| Own-space intrusion watch (`screen.state` title matching → `AffectEvent("kurcalama")`; Y2, ADR-059; in code, unit-tested, NOT live-tested) | `perception/own_space_watch.py` |
 
 ## Body (Physics & Appearance)
 
@@ -209,6 +217,12 @@
 | Animation pack loading | `frontend/js/vrm/animationPack.js`, `frontend/js/vrm/packedClips.js` |
 | VRM model loading | `frontend/js/vrm/vrmLoader.js` |
 | Qt window management | `run_jarvis3d.py` (`DesktopPetWindow.__init__`) + `body/*` mixins |
+| Crossing planner / maneuvers (`up_jump`, `edge_sit`, `hop`, `step_off`, `run_jump`; `crossing.plan`; C5 X1, ADR-052: in code, unit/probe/slot-tested, not live-verified by Eray) | `body/crossing.py` |
+| Gaze target owner (slots incl. `izle`, `look_at`, dev TTL 120 s; C5 T1, ADR-052: in code, unit/probe/slot-tested, not live-verified by Eray) | `body/gaze.py` |
+| K8 watch-together seat scoring & shell glue (`sit_on_window`, floor/window/other-monitor spots; C5 V1, ADR-052: in code, unit/probe/slot-tested, not live-verified by Eray) | `body/watch_seat.py` |
+| Post-mixer body layer (breath, weight sway, skirt arm clearance; C5 A1/A3, ADR-052: in code, unit/probe/slot-tested, not live-verified by Eray) | `frontend/js/vrm/bodyLayer.js` |
+| Headless numeric animation probe (`slip`, `snaps`, `wgap`, `pitch`, `pen`, `breath`, `stride`; C5 H2, ADR-052: in code, unit/probe/slot-tested, not live-verified by Eray) | `tools/anim_probe.py` |
+| Dev-only body-state overrides (harness, `--dev` `body_state`; C5, ADR-052: in code, unit/probe/slot-tested, not live-verified by Eray) | `core/dev_overrides.py` |
 
 ## Action (Digital World)
 
@@ -231,7 +245,7 @@
 | **Task Engine** — multi-step work from single request: plan → step → verify with evidence → replan (ADR-041, ADR-055; **flag `task_engine.enabled` off (env-only); live hooks in code, not live-tested**) | `core/task_engine/` (`engine.py` manager, `planner.py`, `step_runner.py`, `verify.py` verifier registry, `ws_tools.py` project tools, `workspace.py`, `proc.py`, `scan.py`, `mission.py`, `voice.py`, `env_probe.py`) |
 | Step 5 universal hands (ADR-055): long commands as job trees (Job Object, `data/proc_logs/`), `process_status` / `process_output` / `process_stop`; own-input guard for injected mouse/keyboard | `core/proc_handles.py`, `core/arac/surec.py`, `core/task_engine/resources.py` (`own_input`, `InputGuard`) |
 | Open an app by name (OS-known index, verified launch); deliberate memory hands (`remember_fact`, `memory_lookup`); read-only machine inspection | `tools/apps.py`, `tools/memory_hands.py`, `tools/sysinspect.py` |
-| Research and page reading (`web_read`, `browser_read`, `browser_download`, multi-source research; headless background browser actor) | `core/arac/arastirma.py`, `tools/research.py`, `tools/web.py`, `tools/browser.py` |
+| Research and page reading (`web_read`, `browser_read`, `browser_download`, `settle_blockers`, multi-source research; headless background browser actor `_BG_ACTOR`) | `core/arac/arastirma.py`, `tools/research.py`, `tools/web.py`, `tools/browser.py` |
 | Loop fuse (one loop / no-progress detector for turn, task, step, mission, research); frozen step-5 contracts | `core/loop_fuse.py`, `core/task_engine/contracts.py` |
 | Multi-mission: scheduler (tiers, DAG, preemption, Q2 recover), approval broker, result desk, engine wiring, end critic, depth-1 sub-agents | `core/task_engine/{scheduler,approval_broker,report,hooks,critique}.py`, `core/task_engine/engine.py` (`alt_isler`) |
 | Tool-lane final-answer claim check; fixed full tool list for the prompt cache; golden regeneration | `core/turn/claim_check.py`, `core/brain_tools.py` / `core/brain_agent.py`, `tools/regen_tool_golden.py` |
@@ -239,19 +253,22 @@
 | Multi-purpose agent plan: capability catalog, `yetenek_ac`, `ise_gec`, risk classes, CU-1…CU-7 (**planned**; ADR-040) | catalog `core/tool_policy.py`; new tools: `tools/apps.py` (`open_app`, CU-1d; in code since step 5, not live-tested), **planned**: `tools/windows_ctl.py` (`window_manage`, CU-1e) |
 | Tool result auditing (observer / critic / recovery); observer–critic reconciliation (`reconcile`, on every audit) and critic skip gate (`verified_turn`: verified contracted actions + Understanding target count ≤ action count + no anomalies) — ADR-057 | `core/agents/observer.py`, `core/agents/critic.py` (`reconcile`, `verified_turn`, `last_action`, `action_ok`, `VERIFY_CONTRACT_TOOLS`), `core/agents/recovery.py`; gate `core/brain_agent._critic_needless` ← `core/brain.py` |
 | Side-effect tool set (critic scope; single source) — ADR-057 | `core/agents/action_scope.py` (`ACTION_TOOLS`, `ACTION_TOOL_HINTS`, `is_action_tool`); `core/brain_agent._is_action_tool` delegates here |
-| LLM-written and executed scripts (**unverified**; G-SEC open contradiction disabled via flag with `a3fdb79`, ADR-013; target: STAGING/subprocess with 2nd red line, ADR-046) | `core/tool_synthesizer.py` → `tools/generated/` (STAGING candidate) |
+| ~~LLM-written and executed scripts~~ — **deleted** (Step 6 S2, ADR-056; `core/tool_synthesizer.py` retired) | replaced by `core/gelistirme/` + `core/arac/gelistirme.py` |
+| **Step 6 self-improvement & sandboxed extensions** (ADR-056; behind G-SEC `autonomy.enabled()` OFF; in code, unit-tested + sandbox eval, NOT live-tested): layout (`paths.py`), manifest (`manifest.py`), 5-table SQLite registry (`registry.py`), Windows AppContainer + Job Object (`sandbox_win.py`), bootloader/SDK (`boot_src.py`), runtime/venvs (`runtime.py`), IPC (`ipc.py`), runner (`runner.py`), LLM broker (`broker.py`), snapshots (`snapshot.py`), promote/rollback (`promote.py`), verified zip backups (`backup.py`), S7 consciousness line (`line.py`), `lucy-oneri/*` CORE proposal builder (`core_branch.py`) | `core/gelistirme/` (`paths.py`, `manifest.py`, `registry.py`, `sandbox_win.py`, `boot_src.py`, `runtime.py`, `ipc.py`, `runner.py`, `broker.py`, `snapshot.py`, `promote.py`, `backup.py`, `line.py`, `core_branch.py`) |
+| Step 6 merged tools (`eklenti` & `cekirdek_onerisi`, `KOSUL` G-SEC gate) & tool self-registration (`KOSUL`, `modul()`) | `core/arac/gelistirme.py`, `core/arac/kayit.py` |
+| Real-AppContainer escape corpus (70 probes, `--real-root` for L-S6; Step 6, ADR-056) | `tools/sandbox_eval.py` |
 
 ## Infrastructure
 
 | To Change / Add | File |
 |:---|:---|
 | All event communication | `core/nervous_system/event_bus.py` |
-| Single consciousness state (RAM) | `core/nervous_system/consciousness.py` |
+| Single consciousness state (RAM; incl. C5 `_body_place_suffix`, Y2 `own_space.prompt_line()`, Step 6 S7 `core/gelistirme/line.py` try-block) | `core/nervous_system/consciousness.py` |
 | LLM gateway (role chain per purpose, `brain()`, `any_keys()`, `build_chain`) | `core/llm_gateway.py` |
 | Provider fallback: 402/balance error long cooldown + single warning, moving cooling-down provider to end, OpenRouter reasoning off (fast purposes), Groq `gpt-oss` `reasoning_effort=low` (ADR-048 addendum) | `core/llm_gateway.py` (`_is_billing`, `_penalize`, `_healthy_first`, `_prepare`); provider from model name `core/model_policy.infer_provider` |
 | Claude provider: OpenAI format ↔ Messages API, role profiles, cache, thinking blocks, refusal fallback, streaming (**ready, off; not live-tested**, ADR-047) | `core/llm/providers/anthropic_provider.py` |
 | Brain selection `llm.brain` (`deepseek` default / `claude`; env `JARVIS_LLM_BRAIN`; ADR-047) | `core/config.py` (setting) → `core/llm_gateway.brain()` |
-| Role → model chain, Claude profiles (model/thinking/effort), prices | `core/model_policy.py` (`anthropic_profile`) + `config/agents.json` (`purposes`, `anthropic_profiles`, `pricing`) |
+| Role → model chain, Claude profiles (model/thinking/effort), prices (`tanima` C6, `gunluk` Y2, `ext` Step 6) | `core/model_policy.py` (`anthropic_profile`) + `config/agents.json` (`purposes`, `anthropic_profiles`, `pricing`) |
 | Settings layer | `core/config.py` |
 | State schema / migration | `core/state_schema.py` |
 | Permission / mode management | `core/state_manager.py` |
@@ -266,7 +283,9 @@
 | Memory recall latency: embed backoff, parallel embed + SQLite, matrix cache, barge-in prefetch with `take(grace)` | `memory/{embeddings,retrieval}.py`, `core/turn/prefetch.py` |
 | Self-awareness on demand: read-only tool `inspect_own_code_changes` (family `oz_kod`), no prompt block (ADR-062) | `core/self_awareness.py`, `core/arac/sistem.py`, `core/understanding/capabilities.py` |
 | Idle-timer cuts (locomotion pump, ledge zero-motion, cursor push on change, monitor cache); background MCP connect (`_init_tools` / `_connect_mcp` / `_await_mcp`); async background speech render | `body/{locomotion,ledge,touch}.py`, `server.install_monitor_cache`, `core/brain.py`, `mind/bg_events.py` (`async_render`) |
-| Tests added 2026-11-22: step 5 `tests/{loop_fuse,brain_fuse,scheduler,resources,approval_broker,report,proc_handles,process_ring,evidence_vault,subagent_contract,task_engine_hooks,task_engine_quality,mm5_wiring,s5_final_fix,understanding_v11,apps,memory_hands,read_everywhere,research,web_read,browser_download,sysinspect,tool_hints,claims_tool_lane,config_step5,redline_t6,presence_return_shared,understanding_stance_l2}_test.py`; C4 `tests/{curiosity,curiosity_sim,watch_activity,watch_feeling,watch_peak,video_fallback_curiosity}_test.py` + `tests/data/curiosity_sim_taban.json`; health `tests/{memory_db,memory_latency,stores_atomic,self_awareness,idle_timers,bg_render}_test.py`; offline mission eval `tools/mission_eval.py` + `tools/mission_cases.py` (M1-M15) | `tests/` |
+| Liveliness observation log (`canlilik_<day>.jsonl`, 14-day retention, IDs/labels only; C6, ADR-053) & retention (`FORGET_TABLES` incl. `hatiralar`, `gelistirme_is`) | `core/observation_log.py`, `memory/retention.py` |
+| E2E live test driver (state in `logs/lucy_drive_state.json`, `LUCY_DRIVE_STATE` override, `stop()` finds Lucy by cmdline; A8) | `tools/lucy_drive.py` |
+| Tests added 2026-11-22/23: step 5 `tests/{loop_fuse,brain_fuse,scheduler,resources,approval_broker,report,proc_handles,process_ring,evidence_vault,subagent_contract,task_engine_hooks,task_engine_quality,mm5_wiring,s5_final_fix,understanding_v11,apps,memory_hands,read_everywhere,research,web_read,browser_download,sysinspect,tool_hints,claims_tool_lane,config_step5,redline_t6,presence_return_shared,understanding_stance_l2}_test.py`; C4 `tests/{curiosity,curiosity_sim,watch_activity,watch_feeling,watch_peak,video_fallback_curiosity}_test.py` + `tests/data/curiosity_sim_taban.json`; health `tests/{memory_db,memory_latency,stores_atomic,self_awareness,idle_timers,bg_render}_test.py`; C6 `tests/tanima_e2e_test.py`; C5 `tests/{body_fiils,motion,life_sim}_test.py`; Y2/live-2 `tests/{own_space,own_space_watch,own_fiils,kurcalama_affect,killswitch_inflight}_test.py`; Step 6 `tests/gelistirme_{kayit,runner,promote,arac,line,core_branch,e2e}_test.py`, `tests/{sandbox_win,sandbox_eval,redline_git}_test.py`; offline mission eval `tools/mission_eval.py` + `tools/mission_cases.py` (M1-M15) | `tests/` |
 | Launcher (mode selection, Jarvis setup, lifecycle logs) | `main.py` |
 | Desktop window: process launch + `DesktopPetWindow.__init__` | `run_jarvis3d.py` |
 | Window constants + log helpers + virtual screen bounds | `body/pet_config.py` |
