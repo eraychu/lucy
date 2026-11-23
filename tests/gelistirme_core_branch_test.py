@@ -806,6 +806,67 @@ class CoreBranchTest(unittest.TestCase):
             self.assertIsInstance(r3, str)
             self.assertIn("<dis_veri", r3)
 
+    # ------------------------------------------------------------ Step 6 review fixes: base_head persistence + exact note check
+    def test_base_head_persisted_and_full_note_verification(self) -> None:
+        repo = self._isolated_repo()
+        head1 = self.shared_head
+
+        # Start proposal at head1
+        b = cb.baslat("taban-test", "taban testi", ["core/alpha.py"], repo=repo)
+        self.assertEqual(b["base_head"], head1)
+        row = registry.oneri("taban-test")
+        self.assertEqual(row["base_head"], head1)
+
+        # Advance main to head2 (modifying core/beta.py on main)
+        _fast_import_commit(
+            repo,
+            {"core/beta.py": ("100644", b"DEGER = 999  # main ilerledi\n")},
+            "advance main",
+            parent="refs/heads/main^0",
+            timestamp=1700000010,
+        )
+        head2 = _git(repo, "rev-parse", "HEAD").stdout.decode().strip()
+        self.assertNotEqual(head1, head2)
+
+        # Even if durum.json is tampered with head2, DB base_head stays authoritative
+        dal = paths.dal_dir("taban-test")
+        durum_p = dal / cb._DURUM_DOSYA
+        durum_p.write_text(durum_p.read_text(encoding="utf-8").replace(head1, head2), encoding="utf-8")
+
+        # ekle must export from head1 (NOT head2) and must NOT overwrite base_head in DB
+        cb.ekle("taban-test", ["core/beta.py"], repo=repo)
+        agac = Path(b["agac"])
+        self.assertEqual((agac / "core" / "beta.py").read_bytes(), b"DEGER = 1\n")
+        self.assertEqual(registry.oneri("taban-test")["base_head"], head1)
+
+        # Edit core/alpha.py only; bitir builds commit against head1 (does NOT revert head2's core/beta.py)
+        (agac / "core" / "alpha.py").write_bytes(b"def topla(a: int, b: int) -> int:\n    return a + b + 2\n")
+        res = cb.bitir("taban-test", repo=repo, tarih="20261123")
+        self.assertEqual(res["base_head"], head1)
+        self.assertTrue(res["gercek_head_degismedi"])
+        parent_sha = _git(repo, "log", "-1", "--format=%P", res["commit"]).stdout.decode().strip()
+        self.assertEqual(parent_sha, head1)
+        diff_names = _git(repo, "diff", "--name-status", "--no-renames",
+                          f"{head1}..{res['ref']}").stdout.decode().splitlines()
+        self.assertEqual(diff_names, ["M\tcore/alpha.py"])
+
+        # inceleme_dogrula requires exact full-note equality (Commit:, commands, extra text tampering rejected)
+        note_p = Path(res["not_yolu"])
+        orig_note = note_p.read_bytes()
+        self.assertTrue(cb.inceleme_dogrula("taban-test", repo=repo))
+
+        note_p.write_bytes(orig_note.replace(res["commit"].encode(), b"f" * 40, 1))
+        self.assertFalse(cb.inceleme_dogrula("taban-test", repo=repo))
+
+        note_p.write_bytes(orig_note.replace(b"-c core.hooksPath=NUL ", b""))
+        self.assertFalse(cb.inceleme_dogrula("taban-test", repo=repo))
+
+        note_p.write_bytes(orig_note + b"\n# ekstra komut\n")
+        self.assertFalse(cb.inceleme_dogrula("taban-test", repo=repo))
+
+        note_p.write_bytes(orig_note)
+        self.assertTrue(cb.inceleme_dogrula("taban-test", repo=repo))
+
 
 def main() -> int:
     try:

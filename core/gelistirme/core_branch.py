@@ -76,20 +76,6 @@ _TARIH_RE = re.compile(r"\d{8}")
 _SHORT_83_RE = re.compile(r"~[0-9]+(?:\.|$)")
 _YASAK_UNICODE = frozenset({"\u034f", "\u115f", "\u1160", "\u3164", "\uffa0"})
 
-_GIZLI_TAM_YOL = frozenset({"data/api_token.txt", "data/preferences.json", "memory/jarvis.db"})
-_GIZLI_BASENAME_EK = frozenset({"preferences.json"})
-_GIZLI_UZANTI_EK = (
-    ".sqlite", ".sqlite3", ".db",
-    ".sqlite-wal", ".sqlite-shm", ".sqlite-journal",
-    ".sqlite3-wal", ".sqlite3-shm", ".sqlite3-journal",
-    ".db-wal", ".db-shm", ".db-journal",
-)
-_PAROLA_YOKSAY = frozenset({"none", "null", "true", "false", "empty", "str", "int", "bool", "dict", "list", "any",
-                            "optional", "pass", "placeholder", "example", "changeme"})
-_SAHTE_YER_RE = re.compile(r"^[.*xX?<>_-]+$")
-_STR_LIT_RE = re.compile(r'^(?:[bBrRfFuU]{1,2})?("""|\'\'\'|"|\')')
-_PY_ATTR_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$")
-
 # Locked core (AI_HANDOFF §5, ADR-038): touch rules, flagged in commit facts + review note.
 _KILITLI_A = frozenset({
     "frontend/js/vrm/springbonetuner.js",
@@ -320,67 +306,10 @@ def kilitli_cekirdek(paths_list: list[str]) -> dict[str, list[str]]:
     return {k: v for k, v in gruplar.items() if v}
 
 
-# ---------------------------------------------------------------- secret scan
-def _gizli_dosya_adi(rel: str) -> bool:
-    low = rel.replace("\\", "/").lower()
-    if low in _GIZLI_TAM_YOL or gsnap._gizli_ad(low):
-        return True
-    segs = low.split("/")
-    base = segs[-1]
-    if base in _GIZLI_BASENAME_EK or base.endswith(_GIZLI_UZANTI_EK):
-        return True
-    return any(s == ".env" or s.startswith(".env.") for s in segs)
-
-
-def _parola_degeri_gizli(line: str, pos: int) -> bool:
-    """True when a `parola alanı` finding assigns a hardcoded non-placeholder literal (not `getpass()`, `None`, etc.)."""
-    tail = line[pos:]
-    m = re.search(r"([:=])\s*(.+)$", tail)
-    if not m:
-        return False
-    sep, rhs = m.group(1), m.group(2).strip()
-    if not rhs:
-        return False
-    mq = _STR_LIT_RE.match(rhs)
-    if mq:
-        prefix = rhs[:mq.start(1)].lower()
-        q = mq.group(1)
-        start = mq.end()
-        end = rhs.find(q, start)
-        val = (rhs[start:end] if end >= start else rhs[start:]).strip()
-        if "f" in prefix and re.fullmatch(r"\{[^{}]+\}", val):
-            return False
-        return len(val) >= 6 and val.lower() not in _PAROLA_YOKSAY and not _SAHTE_YER_RE.fullmatch(val)
-    val = rhs.split("#", 1)[0].strip().rstrip(",;)}]")
-    if not val or "(" in val or "[" in val or val.startswith(("$", "{", "<")):
-        return False
-    if sep == "=" and _PY_ATTR_RE.fullmatch(val):
-        return False
-    min_len = 5 if "." in val else 6
-    if len(val) < min_len:
-        return False
-    return val.lower() not in _PAROLA_YOKSAY and not _SAHTE_YER_RE.fullmatch(val)
-
-
-def _decode_for_scan(raw: bytes) -> list[str]:
-    """Decode `raw` as UTF-8 plus UTF-16LE/BE when a BOM or NUL-interleaved ASCII pattern is present."""
-    texts = [raw.decode("utf-8", "replace")]
-    if raw.startswith(b"\xff\xfe"):
-        body = raw[2:]
-        texts.append(body[:len(body) - (len(body) % 2)].decode("utf-16-le", "replace"))
-    elif raw.startswith(b"\xfe\xff"):
-        body = raw[2:]
-        texts.append(body[:len(body) - (len(body) % 2)].decode("utf-16-be", "replace"))
-    elif b"\x00" in raw and len(raw) >= 8:
-        even_len = len(raw) - (len(raw) % 2)
-        even_nul = raw[0:even_len:2].count(0)
-        odd_nul = raw[1:even_len:2].count(0)
-        half = even_len // 2
-        if odd_nul >= 4 and odd_nul * 3 >= half:
-            texts.append(raw[:even_len].decode("utf-16-le", "replace"))
-        if even_nul >= 4 and even_nul * 3 >= half:
-            texts.append(raw[:even_len].decode("utf-16-be", "replace"))
-    return texts
+# ---------------------------------------------------------------- secret scan (shared with snapshot)
+_gizli_dosya_adi = gsnap._gizli_ad
+_parola_degeri_gizli = gsnap._parola_degeri_gizli
+_decode_for_scan = gsnap._decode_for_scan
 
 
 def _gizli_ustveri_tara(text: str, where: str) -> list[dict]:
@@ -395,26 +324,10 @@ def _gizli_ustveri_tara(text: str, where: str) -> list[dict]:
 
 
 def gizli_tara_degisen(files: dict[str, bytes]) -> list[dict]:
-    """Secret scan over changed/added `{rel: raw_bytes}`: returns `[{where, line, kind}]` (never the secret text).
-    Reuses `core.secret_filter` + `tools.secret_scan.KINDS` without ignore/fake exemptions, plus secret filenames,
-    UTF-16 decoding, and hardcoded password literals."""
-    from core import secret_filter
-    from tools import secret_scan
-
+    """Secret scan over changed/added `{rel: raw_bytes}` using the shared hardened scanner in `snapshot`."""
     out: list[dict] = []
     for rel, raw in sorted(files.items()):
-        if _gizli_dosya_adi(rel):
-            out.append({"where": rel, "line": 0, "kind": "gizli dosya adı"})
-            continue
-        seen_hits: set[tuple[int, str]] = set()
-        for text in _decode_for_scan(raw):
-            for lineno, line in enumerate(text.splitlines(), 1):
-                for kind, pos in secret_filter.findings(line):
-                    if kind in secret_scan.KINDS or (kind == "parola alanı" and _parola_degeri_gizli(line, pos)):
-                        key = (lineno, kind)
-                        if key not in seen_hits:
-                            seen_hits.add(key)
-                            out.append({"where": rel, "line": lineno, "kind": kind})
+        out.extend(gsnap.gizli_tara_dosya(rel, raw))
     return out
 
 
@@ -874,14 +787,33 @@ def _not_metni(olgular: str, commit_sha: str, slug: str, ref: str, base_head: st
     )
 
 
+def _valid_sha(s) -> bool:
+    return isinstance(s, str) and len(s) == 40 and all(c in "0123456789abcdef" for c in s.lower())
+
+
+def _base_head_coz(slug: str, row: dict, durum: dict) -> str:
+    """Resolve the proposal's recorded `base_head` from the DB row (authoritative), backfilling legacy rows from
+    `durum.json` once without ever overwriting with live HEAD."""
+    from core.gelistirme import registry
+
+    bh = row.get("base_head")
+    if _valid_sha(bh):
+        return bh
+    fb = durum.get("base_head")
+    if _valid_sha(fb):
+        registry.oneri_taban(slug, fb)
+        return fb
+    raise OneriHatasi("önerinin taban HEAD özeti eksik veya geçersiz")
+
+
 def inceleme_dogrula(slug: str, *, repo: Path | str | None = None) -> bool:
-    """Verify the review note still carries an exact copy of the immutable commit message facts."""
+    """Verify the review note equals the exact full note recomputed from the immutable commit object."""
     from core.gelistirme import registry
 
     gelistirme.gsec_kontrol(real=gpaths._real_mode())
     gpaths.check_slug(slug)
     row = registry.oneri(slug)
-    if row is None or not row.get("commit"):
+    if row is None or not row.get("commit") or not row.get("ref"):
         return False
     r = gpaths.root()
     if r is None:
@@ -891,8 +823,23 @@ def inceleme_dogrula(slug: str, *, repo: Path | str | None = None) -> bool:
             or not gpaths.inside(note, r / "inceleme")):
         return False
     repo_p = _repo_coz(repo)
-    msg = _git(repo_p, ["log", "-1", "--format=%B", row["commit"]]).stdout.decode("utf-8", "replace")
-    return msg.strip() in note.read_text(encoding="utf-8", errors="replace")
+    commit_sha = str(row["commit"])
+    res = _git(repo_p, ["cat-file", "commit", commit_sha], check=False)
+    if res.returncode != 0:
+        return False
+    raw_commit = res.stdout.decode("utf-8", "replace")
+    hdr, sep, body = raw_commit.partition("\n\n")
+    if not sep:
+        return False
+    parents = [ln[7:].strip() for ln in hdr.splitlines() if ln.startswith("parent ")]
+    if len(parents) != 1 or not _valid_sha(parents[0]):
+        return False
+    base_head = parents[0]
+    if row.get("base_head") and row["base_head"] != base_head:
+        return False
+    expected = _not_metni(body, commit_sha, slug, str(row["ref"]), base_head)
+    actual = note.read_bytes().decode("utf-8", "replace")
+    return actual == expected
 
 
 # ---------------------------------------------------------------- public API
@@ -933,7 +880,7 @@ def baslat(slug: str, amac: str, dosyalar: list[str] | None = None, *, repo: Pat
                 raise BaglantiVar("öneri ağacı geliştirme alanının dışında")
             eklenen, _mevcut = _agac_ekle(agac, repo_p, head_tree, head_lower, wanted)
             _durum_yaz(dal, {"slug": slug, "amac": amac_s, "base_head": base_head, "exported": eklenen})
-            registry.oneri_ekle(slug, amac=amac_s)
+            registry.oneri_ekle(slug, amac=amac_s, base_head=base_head)
         except BaseException:
             try:
                 gsnap.sil(dal, dallar_dir)
@@ -969,7 +916,7 @@ def ekle(slug: str, dosyalar: list[str], *, repo: Path | str | None = None) -> d
                 or not agac.is_dir()):
             raise BaglantiVar("öneri ağacı geçersiz ya da bağlantı")
         durum = _durum_oku(dal)
-        base_head = _head_sha(repo_p)
+        base_head = _base_head_coz(slug, row, durum)
         head_tree = _ls_tree(repo_p, base_head)
         head_lower = {p.lower(): p for p in head_tree}
         eklenen, mevcut = _agac_ekle(agac, repo_p, head_tree, head_lower, wanted)
@@ -1071,7 +1018,8 @@ def bitir(slug: str, *, silinecek: list[str] | None = None, repo: Path | str | N
             raise OneriHatasi("indeks yolu okunamadı")
         idx_before = _file_fingerprint(idx_path)
 
-        head_tree = _ls_tree(repo_p, head_before)
+        base_head = _base_head_coz(slug, row, durum)
+        head_tree = _ls_tree(repo_p, base_head)
         head_lower = {p.lower(): p for p in head_tree}
         head_dir_lower = _head_dir_map(head_tree)
         exported = [p for p in (durum.get("exported") or []) if isinstance(p, str) and p in head_tree]
@@ -1187,7 +1135,7 @@ def bitir(slug: str, *, silinecek: list[str] | None = None, repo: Path | str | N
         py_files = {p: (added[p][0] if p in added else modified[p][0])
                     for p in (*eklenen_ad, *degisen_ad) if p.lower().endswith(".py")}
         ruff_sonuc = _ruff_tara(py_files, repo_p)
-        olgular = _olgular_metni(slug, amac_val, ref, head_before, eklenen_ad, degisen_ad, silinen_ad,
+        olgular = _olgular_metni(slug, amac_val, ref, base_head, eklenen_ad, degisen_ad, silinen_ad,
                                  kilitli, ruff_sonuc)
         olgu_bulgu = _gizli_ustveri_tara(olgular, "commit_mesaji")
         if olgu_bulgu:
@@ -1199,7 +1147,7 @@ def bitir(slug: str, *, silinecek: list[str] | None = None, repo: Path | str | N
         tmp_index = tmp_dir / "index"
         idx_env = {"GIT_INDEX_FILE": str(tmp_index)}
         try:
-            _git(repo_p, ["read-tree", head_before], extra_env=idx_env)
+            _git(repo_p, ["read-tree", base_head], extra_env=idx_env)
             write_items = [(rel, added[rel][0] if rel in added else modified[rel][0])
                            for rel in (*eklenen_ad, *degisen_ad)]
             written_oids = _hash_objects_write(repo_p, write_items, tmp_dir)
@@ -1213,7 +1161,7 @@ def bitir(slug: str, *, silinecek: list[str] | None = None, repo: Path | str | N
                 _git(repo_p, ["update-index", "-z", "--index-info"], extra_env=idx_env,
                      input_bytes=b"".join(index_lines))
             tree_sha = _git(repo_p, ["write-tree"], extra_env=idx_env).stdout.decode("ascii", "replace").strip()
-            sorun = _diff_tree_check(repo_p, head_before, tree_sha, expected_paths=set(tum_degisen))
+            sorun = _diff_tree_check(repo_p, base_head, tree_sha, expected_paths=set(tum_degisen))
             if sorun:
                 _supheli(slug, sorun)
                 raise OneriReddedildi(sorun)
@@ -1223,7 +1171,7 @@ def bitir(slug: str, *, silinecek: list[str] | None = None, repo: Path | str | N
                 "GIT_COMMITTER_NAME": "Lucy",
                 "GIT_COMMITTER_EMAIL": "lucy@local.invalid",
             }
-            commit_sha = _git(repo_p, ["commit-tree", tree_sha, "-p", head_before], extra_env=commit_env,
+            commit_sha = _git(repo_p, ["commit-tree", tree_sha, "-p", base_head], extra_env=commit_env,
                               input_bytes=olgular.encode("utf-8")).stdout.decode("ascii", "replace").strip()
             # Create-only ref update: fails if ref already exists (zero old OID)
             upd = _git(repo_p, ["update-ref", ref, commit_sha, _ZERO_OID], check=False)
@@ -1251,7 +1199,7 @@ def bitir(slug: str, *, silinecek: list[str] | None = None, repo: Path | str | N
             raise BaglantiVar("inceleme klasörü bağlantı veya alan dışı")
         inceleme_dir.mkdir(exist_ok=True)
         _note_path_dogrula(note_path, r)
-        note_text = _not_metni(olgular, commit_sha, slug, ref, head_before)
+        note_text = _not_metni(olgular, commit_sha, slug, ref, base_head)
         with open(note_path, "x", encoding="utf-8", newline="\n") as f:
             f.write(note_text)
         registry.oneri_durum(slug, "inceleme_bekliyor", ref=ref, commit=commit_sha, neden="")
@@ -1261,7 +1209,7 @@ def bitir(slug: str, *, silinecek: list[str] | None = None, repo: Path | str | N
         "slug": slug,
         "ref": ref,
         "commit": commit_sha,
-        "base_head": head_before,
+        "base_head": base_head,
         "degisen": {"eklenen": eklenen_ad, "degisen": degisen_ad, "silinen": silinen_ad},
         "kilitli_cekirdek": kilitli,
         "ruff": ruff_sonuc,

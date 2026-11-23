@@ -383,7 +383,9 @@ def _abs_path(s: str, scope: _Scope):
 
 
 _PROVIDER_FS = re.compile(r"^(?:microsoft\.powershell\.core\\)?filesystem::", re.I)
-_SESSION_DRIVES = ("env:", "variable:", "function:", "alias:")
+_ENV_PREFIX_RE = re.compile(r"^(?:env:|(?:microsoft\.powershell\.core[\\/])?environment::)", re.I)
+_SESSION_DRIVES = ("env:", "environment::", "microsoft.powershell.core\\environment::",
+                   "variable:", "function:", "alias:")
 _SYSTEM_DRIVES = ("cert:", "wsman:")
 
 
@@ -414,7 +416,7 @@ def _target(raw, scope: _Scope, literal: bool = False):
         if sp:
             return "kayit", f"{sp[0]}:\\{sp[1]}" if sp[1] else f"{sp[0]}:\\", False
     low = s.lower()
-    if low.startswith(_SESSION_DRIVES):
+    if low.replace("/", "\\").startswith(_SESSION_DRIVES):
         return "oturum", s, False
     if low.startswith(_SYSTEM_DRIVES):
         return "sistem", s, False
@@ -516,16 +518,32 @@ _GIT_HOOK_NAMES = {
     "p4-post-changelist", "p4-pre-submit", "post-index-change"}
 
 
+_GIT_83_RE = re.compile(r"^\.?(?:git|gith|githo|githoo|githook|githooks)~[0-9]+$")
+_HOOKS_83_RE = re.compile(r"^hooks~[0-9]+$")
+_SHORT_83_RE = re.compile(r"~[0-9]+(?:\.|$)")
+
+
 def _git_internal(p) -> bool:
     """A path git itself reads as code or config: anything in a `.git` (or `*.git` bare) dir, the `.git` gitfile,
-    `.githooks/**`, or a hook-named file in a `hooks` dir (core.hooksPath)."""
+    `.githooks/**`, or a hook-named file in a `hooks` dir (core.hooksPath). Normalises ADS `:stream`, trailing
+    Win32 dots/spaces and 8.3 short names."""
     if not p:
         return False
-    parts = [x for x in str(p).replace("/", "\\").lower().split("\\") if x]
-    if any(x == ".git" or x == ".githooks" or (x.endswith(".git") and len(x) > 4) for x in parts):
+    _, rest = ntpath.splitdrive(str(p).replace("/", "\\"))
+    parts: list[str] = []
+    for seg in rest.split("\\"):
+        if not seg:
+            continue
+        s = seg.split(":", 1)[0].rstrip(" .").lower()
+        if s:
+            parts.append(s)
+    if any(x == ".git" or x == ".githooks" or (x.endswith(".git") and len(x) > 4)
+           or _GIT_83_RE.fullmatch(x) for x in parts):
         return True
-    name = parts[-1] if parts else ""
-    return len(parts) >= 2 and parts[-2] == "hooks" and name.split(".", 1)[0] in _GIT_HOOK_NAMES
+    if len(parts) >= 2 and (parts[-2] == "hooks" or _HOOKS_83_RE.fullmatch(parts[-2])):
+        name = parts[-1]
+        return name.split(".", 1)[0] in _GIT_HOOK_NAMES or bool(_SHORT_83_RE.search(name))
+    return False
 
 
 def summary(command: str, shell: str = "powershell", cwd: str = "", ctx: dict | None = None,
@@ -688,9 +706,9 @@ def _path_effects(sinif, komut, raws, scope, literal=False, **kw) -> list[ShellE
             regs.append(key)
         elif kind == "oturum":
             other.append(key)
-            if sinif != "okuma" and str(key).lower().startswith("env:"):
-                # G0: an env var written through the env: drive reaches child processes (git GIT_DIR…); a name we
-                # cannot read (rename, wildcard) is stored as "*" so git fails closed.
+            if sinif != "okuma" and _ENV_PREFIX_RE.match(str(key)):
+                # G0: an env var written through the env: / Environment:: drive reaches child processes (git GIT_DIR…);
+                # a name we cannot read (rename, wildcard) is stored as "*" so git fails closed.
                 m = _ENV_DRIVE_PATH.match(str(key))
                 ren = str(komut).lower().split("-")[0] in ("rename", "move", "ren", "rni", "mv", "mi")
                 scope.envset[m.group(1).lower() if m and not ren else "*"] = None
@@ -819,7 +837,10 @@ def _truthy(v) -> bool:
     return False
 
 
-_ENV_DRIVE_PATH = re.compile(r"^env:[\\/]?([A-Za-z_][A-Za-z0-9_]*)$", re.IGNORECASE)   # format: `env:X`, `Env:\X`
+_ENV_DRIVE_PATH = re.compile(
+    r"^(?:env:|(?:microsoft\.powershell\.core[\\/])?environment::)[\\/]?([A-Za-z_][A-Za-z0-9_]*)$",
+    re.IGNORECASE,
+)   # format: `env:X`, `Env:\X`, `Environment::X`, `Microsoft.PowerShell.Core\Environment::X`
 
 
 class _PsAnalyzer:
@@ -2509,10 +2530,11 @@ def _cwd_or_none(scope: _Scope):
 _GIT_READ = {"status", "log", "diff", "show", "ls-files", "ls-remote", "rev-parse", "describe", "blame", "shortlog",
              "grep", "fetch", "help", "version", "--version", "reflog", "cat-file", "ls-tree", "rev-list",
              "whatchanged", "show-ref", "for-each-ref", "name-rev", "count-objects", "fsck", "check-ignore",
-             "var", "bisect", "difftool"}
+             "var", "difftool"}
 _GIT_WRITE = {"add", "commit", "merge", "pull", "rebase", "cherry-pick", "revert", "init", "clone", "mv", "am",
               "apply", "notes", "submodule", "worktree", "sparse-checkout", "format-patch", "archive", "bundle",
-              "maintenance", "mergetool", "pack-refs", "repack", "update-index", "commit-tree", "write-tree", "tag"}
+              "maintenance", "mergetool", "pack-refs", "repack", "update-index", "commit-tree", "write-tree", "tag",
+              "bisect"}
 _GIT_RUNS_CODE = ("alias.", "core.sshcommand", "core.pager", "core.editor", "core.hookspath", "credential.",
                   "core.fsmonitor", "sequence.editor", "diff.external", "core.gitproxy", "uploadpack.packobjectshook",
                   # G0: config that pulls in other config, moves the work tree or names a program to run
@@ -2555,7 +2577,7 @@ def _git_code_reason(sub: str, rest: list, fl: list, short: str) -> str:
     """Why this git call runs a program the analyzer cannot see (empty: it does not)."""
     if any(f.startswith(_GIT_CODE_FLAGS) for f in fl):
         return "program/şablon/ayar veren bayrak"
-    first = rest[0].lower() if rest and not rest[0].startswith("-") else ""
+    first = next((str(a).lower() for a in rest if not str(a).startswith("-")), "")
     if sub == "submodule" and any(str(a).lower() == "foreach" for a in rest):
         return "submodule foreach komut çalıştırır"
     if sub == "bisect" and first == "run":
@@ -2638,6 +2660,8 @@ def _h_git(facts, scope, label, argv, cmd):
         return opaque("depo çözülemedi (-C / --git-dir / GIT_DIR)", lab)
 
     def eff(sinif, **kw):
+        if unknown_repo and sinif != "okuma":
+            return opaque("depo çözülemedi (-C / --git-dir / GIT_DIR)", lab)
         facts.etkiler.append(_eff(sinif, lab, depo, "depo", **kw))
 
     if sub == "push":
@@ -2646,12 +2670,32 @@ def _h_git(facts, scope, label, argv, cmd):
         plain = [a for a in rest if not a.startswith("-")]
         return eff("disa_acik", zorla=force, ozellik={"uzak": plain[0] if plain else None})
     if sub == "fetch":
-        # A refspec with a destination (`x:main`, `+x:refs/heads/main`) or --update-head-ok moves local branches (G0:
-        # `git -C <CORE> fetch <lucy repo> +x:main` must not read as a plain read); `--prune-tags`/-P deletes tags.
-        specs = [a for a in rest if not a.startswith("-")][1:]
-        if any(":" in a.lstrip("+") and a.lstrip("+").split(":", 1)[1] for a in specs) \
-                or any(f in ("-u", "--update-head-ok", "-P", "--prune-tags") for f in fl) or "u" in short:
+        # Any refspec (`:`), --refmap, --tags/-t, --force/-f, --prune/-p, --prune-tags/-P or --update-head-ok/-u
+        # writes or deletes local refs (G0: must not read as a plain read in CORE/Eray repos).
+        if any(":" in a for a in rest) \
+                or any(f in ("-u", "--update-head-ok", "-P", "--prune-tags", "-p", "--prune",
+                             "-f", "--force", "-t", "--tags", "--refmap")
+                       or f.startswith("--refmap=") for f in fl) \
+                or any(ch in short for ch in "uPpft"):
             return eff("yazma")
+        return eff("okuma")
+    if sub in ("diff", "log", "show"):
+        outs: list = []
+        j = 0
+        while j < len(rest):
+            a = rest[j]
+            if a == "--":
+                break
+            if a == "--output":
+                outs.append(_git_path(rest[j + 1] if j + 1 < len(rest) else None, scope, cwd))
+                j += 2
+                continue
+            if a.startswith("--output="):
+                outs.append(_git_path(a.split("=", 1)[1], scope, cwd))
+            j += 1
+        if outs:
+            facts.etkiler.append(_eff("yazma", lab, outs, "yol", ustune_yazma=True))
+            return
         return eff("okuma")
     if sub == "clean":
         if "-n" in fl or "--dry-run" in fl or "n" in short:
@@ -2725,24 +2769,47 @@ def _h_git(facts, scope, label, argv, cmd):
         return eff("yikici", ozellik={"gecmis": True})
     if sub == "commit" and "--amend" in fl:
         return eff("yazma", ozellik={"amend": True})
-    if sub in ("config",):
-        # `--file X` / `--blob X` take a value: it is the written file, not the key (G0).
-        cfg_file, plain, j = None, [], 0
+    if sub == "config":
+        # Parse both legacy flags and Git 2.46+ subcommands (`list`, `get`, `set`, `unset`, `rename-section`,
+        # `remove-section`, `edit`); `-e`/`--edit`/`edit` and code-running keys are opaque; mutating ops are yazma.
+        cfg_file, plain, sub_cmd, j = None, [], "", 0
+        cfg_subs = {"list", "get", "set", "unset", "rename-section", "remove-section", "edit"}
+        cfg_val_flags = ("--file", "-f", "--blob", "--type", "--default", "--value", "--comment")
+        cfg_mut_flags = {"--unset", "--unset-all", "--remove-section", "--rename-section", "--add", "--replace-all"}
+        cfg_read_flags = {"--get", "--list", "-l", "--get-all", "--get-regexp", "--get-urlmatch",
+                          "--get-color", "--get-colorbool"}
         while j < len(rest):
             a = rest[j]
-            if a in ("--file", "-f", "--blob") and j + 1 < len(rest):
-                cfg_file = rest[j + 1] if a != "--blob" else cfg_file
+            if a == "--":
+                plain.extend(rest[j + 1:])
+                break
+            if a in cfg_val_flags and j + 1 < len(rest):
+                if a in ("--file", "-f"):
+                    cfg_file = rest[j + 1]
                 j += 2
                 continue
-            if a.startswith(("--file=", "--blob=")):
-                cfg_file = a.split("=", 1)[1] if a.startswith("--file=") else cfg_file
+            if a.startswith(("--file=", "--blob=", "--type=", "--default=", "--value=", "--comment=")):
+                if a.startswith("--file="):
+                    cfg_file = a.split("=", 1)[1]
+            elif a.startswith("-f") and len(a) > 2:
+                cfg_file = a[2:]
             elif not a.startswith("-"):
-                plain.append(a)
+                if not sub_cmd and not plain and a.lower() in cfg_subs:
+                    sub_cmd = a.lower()
+                else:
+                    plain.append(a)
             j += 1
-        if any(f in ("--get", "--list", "-l", "--get-all", "--get-regexp", "--show-origin") for f in fl) \
-                or len(plain) <= 1:
+        edit_flag = (sub_cmd == "edit"
+                     or any(f in ("-e", "--edit")
+                            or (f.startswith("-") and not f.startswith("--") and not f.startswith("-f")
+                                and "e" in f[1:]) for f in fl))
+        if edit_flag:
+            return opaque("git config düzenleyici çalıştırır", lab)
+        mutating = sub_cmd in ("set", "unset", "rename-section", "remove-section") or any(f in cfg_mut_flags for f in fl)
+        reading = sub_cmd in ("list", "get") or any(f in cfg_read_flags for f in fl)
+        if not mutating and (reading or len(plain) <= 1):
             return eff("okuma")
-        if _git_key_runs_code(plain[0]):
+        if plain and _git_key_runs_code(plain[0]):
             return opaque("komut çalıştıran git ayarı", lab)
         if cfg_file is not None:
             facts.etkiler.append(_eff("yazma", lab, [_git_path(cfg_file, scope, cwd)], "yol"))

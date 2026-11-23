@@ -620,6 +620,16 @@ def test_spawn() -> None:
             check("spawn: junction planted in calisma -> KumHavuzuYok",
                   _raises(lambda: sw.spawn([str(exe)], profil=prof, eid="say", calisma=cal), sw.KumHavuzuYok))
             os.rmdir(cal / "kacis")
+        # Junction at calisma/localappdata must be caught BEFORE mkdirs (nothing created inside outside)
+        cal2 = r / "calisma" / "say_j"
+        cal2.mkdir(parents=True, exist_ok=True)
+        outside2 = _TMP / "eray_belgeler3"
+        outside2.mkdir(exist_ok=True)
+        if _junction(cal2 / "localappdata", outside2):
+            check("spawn: junction at calisma/localappdata -> KumHavuzuYok before mkdirs",
+                  _raises(lambda: sw.spawn([str(exe)], profil=prof, eid="say", calisma=cal2), sw.KumHavuzuYok))
+            check("spawn: nothing created through the junction before refusal", list(outside2.iterdir()) == [])
+            os.rmdir(cal2 / "localappdata")
         check("spawn: nothing created by the refusals", "CreateProcessW" not in api.names())
 
 

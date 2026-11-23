@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import os
 import re
-import shutil
 import sqlite3
 import threading
 import time
@@ -170,7 +169,7 @@ CREATE TABLE IF NOT EXISTS {IS_TABLOSU}(
 CREATE INDEX IF NOT EXISTS {IS_TABLOSU}_durum ON {IS_TABLOSU}(durum);
 CREATE TABLE IF NOT EXISTS {ONERI_TABLOSU}(
   slug TEXT PRIMARY KEY, durum TEXT NOT NULL, amac TEXT NOT NULL DEFAULT '', ref TEXT, commit_sha TEXT,
-  neden TEXT NOT NULL DEFAULT '', olusturma REAL NOT NULL, guncelleme REAL NOT NULL);
+  base_head TEXT, neden TEXT NOT NULL DEFAULT '', olusturma REAL NOT NULL, guncelleme REAL NOT NULL);
 """
 
 
@@ -182,8 +181,11 @@ def _hazirla() -> None:
     def ddl() -> None:
         with db.connect(p) as c:
             c.executescript(_DDL)
+            cols = {r[1] for r in c.execute(f"PRAGMA table_info({ONERI_TABLOSU})").fetchall()}  # noqa: S608
+            if "base_head" not in cols:
+                c.execute(f"ALTER TABLE {ONERI_TABLOSU} ADD COLUMN base_head TEXT")  # noqa: S608
 
-    db.run_once("gelistirme.kayit.v1", p, ddl)
+    db.run_once("gelistirme.kayit.v2", p, ddl)
     key = os.path.normcase(str(p))
     with _LOCK:
         if key in _RECONCILED:
@@ -493,15 +495,27 @@ def bekleyen_isler() -> list[dict]:
 
 
 # ---------------------------------------------------------------- CORE proposals
-def oneri_ekle(slug: str, *, amac: str) -> None:
+def oneri_ekle(slug: str, *, amac: str, base_head: str | None = None) -> None:
     gpaths.check_slug(slug)
     t = _now()
     with _LOCK, _db() as c:
-        cur = c.execute(f"INSERT OR IGNORE INTO {ONERI_TABLOSU}(slug, durum, amac, olusturma, guncelleme) "  # noqa: S608
-                        "VALUES (?, 'hazirlaniyor', ?, ?, ?)", (slug, _short(amac, _NEDEN_MAX), t, t))
+        cur = c.execute(f"INSERT OR IGNORE INTO {ONERI_TABLOSU}(slug, durum, amac, base_head, olusturma, guncelleme) "  # noqa: S608
+                        "VALUES (?, 'hazirlaniyor', ?, ?, ?, ?)",
+                        (slug, _short(amac, _NEDEN_MAX), base_head, t, t))
         if cur.rowcount == 0:
             raise GecisHatasi(f"bu öneri adı kullanılmış: {slug}")
     _bump()
+
+
+def oneri_taban(slug: str, base_head: str) -> None:
+    """Persist `base_head` on an existing proposal row only if not yet recorded (never overwrites)."""
+    gpaths.check_slug(slug)
+    with _LOCK, _db() as c:
+        cur = c.execute(f"UPDATE {ONERI_TABLOSU} SET base_head=?, guncelleme=? "  # noqa: S608
+                        "WHERE slug=? AND base_head IS NULL", (base_head, _now(), slug))
+        changed = cur.rowcount > 0
+    if changed:
+        _bump()
 
 
 def oneri_durum(slug: str, yeni: str, *, ref: str | None = None, commit: str | None = None,
@@ -539,7 +553,9 @@ def _default_restore(eid: str, surum: str, yedek_yolu: str, yedek_hash: str) -> 
 
 def _remove_parts(r) -> int:
     """Remove leftover `<name>.part` dirs at `extensions/<id>/` and `staging/<id>/` (CORE's own temp copies). A
-    link is removed as a link (its target is never entered)."""
+    link (including a dangling junction) is removed as a link via `snapshot.sil` (never entered)."""
+    from core.gelistirme import snapshot as gsnap
+
     n = 0
     for top in ("extensions", "staging"):
         base = r / top
@@ -552,14 +568,9 @@ def _remove_parts(r) -> int:
                 if not p.name.endswith(gpaths.PART) or not gpaths.inside(d, r):
                     continue
                 try:
-                    if gpaths.is_link(p):
-                        os.rmdir(p) if p.is_dir() else os.unlink(p)
-                    elif p.is_dir():
-                        shutil.rmtree(p)
-                    else:
-                        p.unlink()
+                    gsnap.sil(p, d)
                     n += 1
-                except OSError as e:
+                except (OSError, GelistirmeHatasi) as e:
                     _log("warning", f".part kaldırılamadı: {p.name}: {e}")
     return n
 

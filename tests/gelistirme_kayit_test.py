@@ -207,6 +207,20 @@ def test_layout_and_containment() -> None:
     else:
         print("[SKIP] junction cases (cannot create a junction here)")
     check("is_link: plain dir is not a link", not paths.is_link(r / "staging"))
+    # links_in fails closed on OSError (unreadable folder or entry)
+    unreadable = r / "calisma" / "kilitli_sub"
+    unreadable.mkdir(parents=True, exist_ok=True)
+    real_scandir = os.scandir
+
+    def deny_scandir(p):
+        if os.path.normcase(str(p)) == os.path.normcase(str(unreadable)):
+            raise PermissionError(5, "Access is denied", str(p))
+        return real_scandir(p)
+
+    with patch.object(paths.os, "scandir", deny_scandir):
+        got_links = paths.links_in(r / "calisma")
+    check("links_in: unreadable subfolder fails closed (reported)", "kilitli_sub" in got_links, str(got_links))
+    shutil.rmtree(unreadable)
 
 
 def test_subpaths() -> None:
@@ -474,10 +488,18 @@ def test_reconcile() -> None:
     (part / "yarim.py").write_text("x", encoding="utf-8")
     spart = r / "staging" / "kelime_say" / ("4" * 16 + ".part")
     spart.mkdir(parents=True)
+    dangling_part = paths.part_dir("kelime_say", "9.9.9")
+    dangling_target = _TMP / "sarkik_part_hedef"
+    dangling_target.mkdir(exist_ok=True)
+    has_dangling = _junction(dangling_part, dangling_target)
+    if has_dangling:
+        shutil.rmtree(dangling_target)
     out = registry.reconcile(restore_fn=lambda *a: False)
     check("reconcile: stale test_ediliyor -> aday", registry.snapshot(sid)["durum"] == "aday", str(out))
     check("reconcile: stale running job -> hata", registry.is_al(jid)["durum"] == "hata")
     check("reconcile: .part removed (extensions + staging)", not part.exists() and not spart.exists())
+    if has_dangling:
+        check("reconcile: dangling junction .part removed via snapshot.sil", not os.path.lexists(dangling_part))
     check("reconcile: matching active folder untouched",
           {v["surum"]: v["durum"] for v in registry.surumler("kelime_say")} == {"1.0.0": "etkin"})
     # live own-process rows are left alone

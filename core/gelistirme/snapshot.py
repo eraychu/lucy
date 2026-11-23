@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import stat as _stat
 import threading
 import uuid
@@ -30,9 +31,21 @@ DOSYA_MAX = 5000                 # engineering: files in one snapshot
 TASLAK = "taslak"
 _ATLA_DIZIN = frozenset({"__pycache__"})
 _CHUNK = 1 << 20
-_GIZLI_UZANTI = (".pem", ".key", ".pfx", ".p12", ".kdbx")
+_GIZLI_UZANTI = (
+    ".pem", ".key", ".pfx", ".p12", ".kdbx",
+    ".sqlite", ".sqlite3", ".db",
+    ".sqlite-wal", ".sqlite-shm", ".sqlite-journal",
+    ".sqlite3-wal", ".sqlite3-shm", ".sqlite3-journal",
+    ".db-wal", ".db-shm", ".db-journal",
+)
 _GIZLI_AD = frozenset({".env", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "api_token.txt", "jarvis.db",
-                       "credentials.json", ".netrc", ".pypirc", ".git-credentials"})
+                       "preferences.json", "credentials.json", ".netrc", ".pypirc", ".git-credentials"})
+_GIZLI_TAM_YOL = frozenset({"data/api_token.txt", "data/preferences.json", "memory/jarvis.db"})
+_PAROLA_YOKSAY = frozenset({"none", "null", "true", "false", "empty", "str", "int", "bool", "dict", "list", "any",
+                            "optional", "pass", "placeholder", "example", "changeme"})
+_SAHTE_YER_RE = re.compile(r"^[.*xX?<>_-]+$")
+_STR_LIT_RE = re.compile(r'^(?:[bBrRfFuU]{1,2})?("""|\'\'\'|"|\')')
+_PY_ATTR_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$")
 
 _LOCK = threading.RLock()
 _lstat = os.lstat     # indirection: tests simulate cloud / name-surrogate reparse tags
@@ -144,20 +157,98 @@ def dosyalar(top: Path | str, *, atla: bool = False) -> list[tuple[str, str, int
     return out
 
 
-# ---------------------------------------------------------------- secret scan
+# ---------------------------------------------------------------- secret scan (shared with core_branch)
 def _gizli_ad(rel: str) -> bool:
-    low = rel.rsplit("/", 1)[-1].lower()
-    return low in _GIZLI_AD or low.startswith(".env.") or low.endswith(_GIZLI_UZANTI)
+    low = str(rel or "").replace("\\", "/").lower()
+    if low in _GIZLI_TAM_YOL:
+        return True
+    segs = [s for s in low.split("/") if s]
+    if not segs:
+        return False
+    base = segs[-1]
+    if base in _GIZLI_AD or base.endswith(_GIZLI_UZANTI):
+        return True
+    return any(s == ".env" or s.startswith(".env.") for s in segs)
+
+
+def _parola_degeri_gizli(line: str, pos: int) -> bool:
+    """True when a `parola alanı` finding assigns a hardcoded non-placeholder literal (not `getpass()`, `None`, etc.)."""
+    tail = line[pos:]
+    m = re.search(r"([:=])\s*(.+)$", tail)
+    if not m:
+        return False
+    sep, rhs = m.group(1), m.group(2).strip()
+    if not rhs:
+        return False
+    mq = _STR_LIT_RE.match(rhs)
+    if mq:
+        prefix = rhs[:mq.start(1)].lower()
+        q = mq.group(1)
+        start = mq.end()
+        end = rhs.find(q, start)
+        val = (rhs[start:end] if end >= start else rhs[start:]).strip()
+        if "f" in prefix and re.fullmatch(r"\{[^{}]+\}", val):
+            return False
+        return len(val) >= 6 and val.lower() not in _PAROLA_YOKSAY and not _SAHTE_YER_RE.fullmatch(val)
+    val = rhs.split("#", 1)[0].strip().rstrip(",;)}]")
+    if not val or "(" in val or "[" in val or val.startswith(("$", "{", "<")):
+        return False
+    if sep == "=" and _PY_ATTR_RE.fullmatch(val):
+        return False
+    min_len = 5 if "." in val else 6
+    if len(val) < min_len:
+        return False
+    return val.lower() not in _PAROLA_YOKSAY and not _SAHTE_YER_RE.fullmatch(val)
+
+
+def _decode_for_scan(raw: bytes) -> list[str]:
+    """Decode `raw` as UTF-8 plus UTF-16LE/BE when a BOM or NUL-interleaved ASCII pattern is present."""
+    texts = [raw.decode("utf-8", "replace")]
+    if raw.startswith(b"\xff\xfe"):
+        body = raw[2:]
+        texts.append(body[:len(body) - (len(body) % 2)].decode("utf-16-le", "replace"))
+    elif raw.startswith(b"\xfe\xff"):
+        body = raw[2:]
+        texts.append(body[:len(body) - (len(body) % 2)].decode("utf-16-be", "replace"))
+    elif b"\x00" in raw and len(raw) >= 8:
+        even_len = len(raw) - (len(raw) % 2)
+        even_nul = raw[0:even_len:2].count(0)
+        odd_nul = raw[1:even_len:2].count(0)
+        half = even_len // 2
+        if odd_nul >= 4 and odd_nul * 3 >= half:
+            texts.append(raw[:even_len].decode("utf-16-le", "replace"))
+        if even_nul >= 4 and even_nul * 3 >= half:
+            texts.append(raw[:even_len].decode("utf-16-be", "replace"))
+    return texts
+
+
+def gizli_tara_dosya(rel: str, raw: bytes) -> list[dict]:
+    """Hardened secret scan over one `(rel, raw_bytes)` pair (shared with `core_branch`): secret filenames,
+    UTF-8/UTF-16 decoding, `core.secret_filter` + `tools.secret_scan.KINDS` without ignore/fake exemptions,
+    and hardcoded password literals."""
+    from core import secret_filter
+    from tools import secret_scan
+
+    if _gizli_ad(rel):
+        return [{"where": rel, "line": 0, "kind": "gizli dosya adı"}]
+    out: list[dict] = []
+    seen_hits: set[tuple[int, str]] = set()
+    for text in _decode_for_scan(raw):
+        for lineno, line in enumerate(text.splitlines(), 1):
+            for kind, pos in secret_filter.findings(line):
+                if kind in secret_scan.KINDS or (kind == "parola alanı" and _parola_degeri_gizli(line, pos)):
+                    key = (lineno, kind)
+                    if key not in seen_hits:
+                        seen_hits.add(key)
+                        out.append({"where": rel, "line": lineno, "kind": kind})
+    return out
 
 
 def gizli_tara(top: Path | str) -> list[dict]:
     """Secret findings in a tree: `[{where, line, kind}]` (location + kind only). Secret-shaped file names count
-    (format check, not intent). Every byte of every file is scanned with the shared patterns
-    (`core.secret_filter`, high-signal kinds of `tools.secret_scan`); unlike the repo scan, Lucy's code gets no
-    `secret-scan: ignore` mark and no "looks fake" exemption (both would let a key through)."""
-    from core import secret_filter
-    from tools import secret_scan
-
+    (format check, not intent). Every byte of every file is scanned with the shared hardened scanner
+    (`gizli_tara_dosya`: UTF-8/UTF-16, password literals, `core.secret_filter` + `tools.secret_scan.KINDS`;
+    no `secret-scan: ignore` or "looks fake" exemption)."""
     out: list[dict] = []
     for rel, ap, _size in dosyalar(top):
         if _gizli_ad(rel):
@@ -165,10 +256,7 @@ def gizli_tara(top: Path | str) -> list[dict]:
             continue
         with guvenli_ac(ap) as f:
             raw = f.read()
-        for lineno, line in enumerate(raw.decode("utf-8", "replace").splitlines(), 1):
-            for kind, _pos in secret_filter.findings(line):
-                if kind in secret_scan.KINDS:
-                    out.append({"where": rel, "line": lineno, "kind": kind})
+        out.extend(gizli_tara_dosya(rel, raw))
     return out
 
 

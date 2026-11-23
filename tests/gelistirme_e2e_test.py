@@ -250,17 +250,24 @@ def test_real_sandbox() -> None:
         print(f"[SKIP] real AppContainer flow (sandbox unavailable: {why[:120]})")
         return
     _fresh()
+    test_prof = sw.test_profil_adi()
+    runner._sistem_ayarla_for_tests(None)
     try:
-        _e(islem="olustur", id=EID, amac="Metindeki kelimeleri saymak")
-        _yaz()
-        _surum("0.1.0")
-        r = str(_e(islem="test", id=EID))
-        check("real: test passes in the sandbox", "Testler geçti" in r, r)
-        r = str(_e(islem="terfi", id=EID))
-        check("real: terfi (health in the sandbox before and after)", "kuruldu" in r, r)
-        r = _e(islem="calistir", id=EID, girdi={"metin": "bir iki üç"})
-        check("real: calistir returns the extension result as data", '"sayi": 3' in str(r), str(r)[:200])
+        with patch.object(sw, "profil_adi", return_value=test_prof):
+            _e(islem="olustur", id=EID, amac="Metindeki kelimeleri saymak")
+            _yaz()
+            _surum("0.1.0")
+            r = str(_e(islem="test", id=EID))
+            check("real: test passes in the sandbox", "Testler geçti" in r, r)
+            check("real: uses test profile Lucy.ExtTest.*",
+                  runner.profil(EID).ad == test_prof and test_prof.startswith(sw.TEST_ON), test_prof)
+            r = str(_e(islem="terfi", id=EID))
+            check("real: terfi (health in the sandbox before and after)", "kuruldu" in r, r)
+            r = _e(islem="calistir", id=EID, girdi={"metin": "bir iki üç"})
+            check("real: calistir returns the extension result as data", '"sayi": 3' in str(r), str(r)[:200])
     finally:
+        runner._sistem_ayarla_for_tests(None)
+        sw.profil_sil(test_prof)
         sw.test_profillerini_supur()
 
 

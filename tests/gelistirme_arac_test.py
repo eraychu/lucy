@@ -341,9 +341,48 @@ def test_gsec() -> None:
     check("G-SEC off: nothing created", not (_TMP / "gel").exists())
 
 
+def test_core_replies_no_self_taint() -> None:
+    from core import brain_exec
+    from tools import redline_cases as RC
+
+    check("cekirdek_onerisi callable etki: baslat/ekle yerel_yazma, bitir/other komut",
+          [kayit.etki_of("cekirdek_onerisi", {"islem": i, "slug": "x"}) for i in ("baslat", "ekle", "bitir", "yok")]
+          == ["yerel_yazma", "yerel_yazma", "komut", "komut"])
+    ye = provenance.eray("kendine araç yaz ve çekirdek önerisi hazırla", ("dosya",))
+    provenance.begin_turn(ye)
+    try:
+        agac_path = RC.LUCY + r"\Gelistirme\dallar\bellek\agac\core\alpha.py"
+        r1 = brain_exec._icerik_sonucu(
+            "cekirdek_onerisi", {"islem": "baslat", "slug": "bellek"},
+            f"'bellek' çekirdek önerisi hazır: {RC.LUCY}\\Gelistirme\\dallar\\bellek\\agac",
+        )
+        r2 = brain_exec._icerik_sonucu("cekirdek_onerisi", {"islem": "ekle", "slug": "bellek"}, "1 dosya eklendi.")
+        r3 = brain_exec._icerik_sonucu("eklenti", {"islem": "listele"}, "kelime_say: aday")
+        r4 = brain_exec._icerik_sonucu("eklenti", {"islem": "test", "id": EID}, "Testler geçti (#1).")
+        check("CORE-only replies are not wrapped in <dis_veri>",
+              all("<dis_veri" not in str(x) for x in (r1, r2, r3, r4)))
+        check("CORE-only replies do not set box.seen (no self-taint)", not provenance.seen())
+        ctx = {**RC.ORTAM, "kutu": provenance.box(), "yargic": None}
+        k_w = red_line("write_file", {"path": agac_path, "content": "x = 1\n"}, ye, ctx)
+        check("write_file to agac after baslat -> serbest (no tureme)", k_w.eylem == "serbest", f"{k_w.eylem} {k_w.neden}")
+        for tool, args in (("eklenti", {"islem": "terfi", "id": EID}),
+                           ("eklenti", {"islem": "calistir", "id": EID}),
+                           ("cekirdek_onerisi", {"islem": "bitir", "slug": "bellek"})):
+            k = red_line(tool, args, ye, ctx)
+            check(f"{tool}({args['islem']}) after listele/test -> serbest (no kapsam_disi)",
+                  k.eylem == "serbest", f"{k.eylem} {k.neden}")
+        # Parcali reply (extension output) DOES taint the turn and wrap in <dis_veri>
+        ext_out = icerik.birlestir(icerik.rehber(G._BITTI), icerik.veri('{"sayi": 3}'))
+        wrapped = brain_exec._icerik_sonucu("eklenti", {"islem": "calistir", "id": EID}, ext_out)
+        check("Parcali extension output taints the turn and wraps in <dis_veri>",
+              provenance.seen() and "<dis_veri" in wrapped, wrapped)
+    finally:
+        provenance.adopt(None)
+
+
 def main() -> int:
     for t in (test_kosul, test_red_line, test_olustur, test_test_terfi, test_calistir_sonuc, test_geri_al_kaldir,
-              test_gsec):
+              test_gsec, test_core_replies_no_self_taint):
         t()
     check("real Gelistirme root untouched", os.path.exists(REAL_GEL) == REAL_GEL_EXISTED)
     check("real LucyYedek untouched", os.path.exists(REAL_YEDEK) == REAL_YEDEK_EXISTED)

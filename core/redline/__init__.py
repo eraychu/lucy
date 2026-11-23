@@ -459,6 +459,8 @@ def _yazma(c: _C, hedefler: list, ustune: bool | None, ustune_olasi: bool = Fals
     `ustune_olasi`: yazma üzerine YAZABİLİR (Copy-Item varsayılanı, -Force) ama kabuk hedefi yok gördü — yalnız o zaman
     bu komutta/turda taşınan yol "varlığı bilinmiyor" sayılır. Klasör oluşturma, -Force'suz Move-Item, ekleme ve
     taşımanın KAYNAK etkisi üzerine yazamaz: yalnız sahiplik etkisi kalır (Lucy'de K16; Görev 7 taşınan düzeltme)."""
+    from core.redline import shell
+
     out = []
     for p in hedefler:
         if not p:
@@ -466,6 +468,13 @@ def _yazma(c: _C, hedefler: list, ustune: bool | None, ustune_olasi: bool = Fals
                           neden="hedef çözülemedi; yedeği alınamaz", kanit=("hedef_yok",)))
             continue
         own = _owner(c, p)
+        if shell._git_internal(p):
+            if c.lucy and own not in _GEVSEK:
+                out.append(_lucy_yazamaz(c, own, _ad(c, p), "değiştirilecekti"))
+            else:
+                out.append(_B(opak=True, ne=f"{_ad(c, p)} değiştirilecek",
+                              neden="git iç dosyası (kanca/ayar) — git onu sonra çalıştırır", kanit=("git_ic",)))
+            continue
         if own in _GEVSEK:
             continue
         ad = _ad(c, p)

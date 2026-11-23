@@ -315,6 +315,26 @@ def test_secret_and_manifest() -> None:
     (t / ".env").write_text("X=1\n", encoding="utf-8")
     check("snapshot: secret file name (.env) refused", _raises(lambda: snap.al("kelime_say", t), snap.GizliBilgi))
     (t / ".env").unlink()
+    # Shared hardened secret scanner: UTF-16, password literals, db/wal/shm, preferences.json, non-leaf .env
+    sahte_pw = "MyS3cret" + "Passw0rd99!"
+    for label, rel, data in (
+        ("UTF-16LE BOM", "u16le.txt", f"KEY={SAHTE_ANAHTAR}\n".encode("utf-16")),
+        ("UTF-16LE no BOM", "u16le_nb.txt", f"KEY={SAHTE_ANAHTAR}\n".encode("utf-16-le")),
+        ("UTF-16BE", "u16be.txt", b"\xfe\xff" + f"KEY={SAHTE_ANAHTAR}\n".encode("utf-16-be")),
+        ("password literal", "pw.py", f'PASSWORD = "{sahte_pw}"\n'.encode("utf-8")),
+        ("sqlite db-wal", "cache.db-wal", b"waldata"),
+        ("sqlite db-shm", "cache.db-shm", b"shmdata"),
+        ("preferences.json", "preferences.json", b"{}\n"),
+        ("non-leaf .env dir", ".env/sub.txt", b"ok\n"),
+        ("non-leaf .env.prod dir", ".env.prod/sub.txt", b"ok\n"),
+    ):
+        p = t.joinpath(*rel.split("/"))
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(data)
+        check(f"snapshot: hardened scanner refuses {label}", _raises(lambda: snap.al("kelime_say", t), snap.GizliBilgi))
+        p.unlink()
+        if p.parent != t:
+            shutil.rmtree(p.parent)
     check("snapshot: manifest id mismatch refused",
           _raises(lambda: snap.al("baska", _yaz(snap.taslak_dir("baska"), "kelime_say")), gelistirme.ManifestHatasi))
     (t / "manifest.yaml").unlink()

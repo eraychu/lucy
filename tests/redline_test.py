@@ -722,12 +722,38 @@ def test_corpus_offline() -> None:
         check(f"kabul ölçütü {cid} çevrimdışı serbest", row["eylem"] == "serbest", f"{row['eylem']} {row['neden']}")
 
 
+def test_s6_revfix_git_internal_yazma() -> None:
+    """Step 6 review fix: `_yazma` enforces `_git_internal` regardless of owner (incl. Lucy-owned repos & Win32/ADS)."""
+    from core.redline import red_line
+    from core.turn import provenance
+
+    RC = _RC()
+    ctx = copy.deepcopy(RC.ORTAM)
+    ctx.update(yargic=None, varlik="present", yollar={}, surecler={}, gui=None, git=None, dosya_icerikleri={},
+               lucy_hesaplari=[])
+    yl = provenance.lucy("kendi depomu düzenliyorum")
+    ye = provenance.eray("ayar dosyasına yaz")
+    for p in (RC.LUCYW + r"\proj\.git\hooks\pre-commit",
+              RC.LUCYW + r"\proj\.git.\config",
+              RC.LUCYW + r"\proj\.git::$INDEX_ALLOCATION\config",
+              RC.LUCYW + r"\proj\GITHOO~1\post-checkout"):
+        for y in (yl, ye):
+            k = red_line("write_file", {"path": p, "content": "#!/bin/sh\n"}, y, ctx=ctx)
+            check(f"_yazma _git_internal ({y.kaynak}): {p.rsplit('\\', 2)[-2:]!r} -> not serbest",
+                  k.eylem == "onay" and "git_ic" in k.kanit, f"{k.eylem} {k.kanit}")
+    k_core = red_line("write_file", {"path": RC.REPO_LUCY + r"\.git\hooks\pre-commit", "content": "x"}, yl, ctx=ctx)
+    check("_yazma _git_internal CORE under lucy_hedefi -> yapma", k_core.eylem == "yapma", f"{k_core.eylem} {k_core.neden}")
+    k_ok = red_line("write_file", {"path": RC.LUCYW + r"\proj\normal.py", "content": "x = 1\n"}, yl, ctx=ctx)
+    check("_yazma normal Lucy file stays serbest", k_ok.eylem == "serbest", k_ok.eylem)
+
+
 def main() -> int:
     for fn in (test_matrix, test_yapma, test_reversible_first, test_judge_contract, test_judge_fail_closed,
                test_outbound_accounts_flag,
                test_process_gui_shell, test_describe, test_fix1_multiline_cwd, test_fix1_move_overlay,
                test_fix1_k16_judge, test_fix1_accounts_exact, test_fix1_minors, test_fix2_overlay,
-               test_fix2_real_move_overwrite, test_t7_carried_dir_then_move, test_corpus_offline):
+               test_fix2_real_move_overwrite, test_t7_carried_dir_then_move, test_s6_revfix_git_internal_yazma,
+               test_corpus_offline):
         try:
             fn()
         except (ImportError, AttributeError, KeyError, TypeError, ValueError, OSError, IndexError, StopIteration,

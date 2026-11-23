@@ -112,10 +112,16 @@ def _redline_ctx(tanim=None) -> dict:
 def _icerik_sonucu(name, run_args, result) -> str:
     """Görev 8 (S4.2): çalışan aracın sonucu dış içerikse (etki sınıfına göre; Lucy'nin kendi yerel işinin onay metni
     değil) turun/görevin iz kaydına girer (aracın kendi argümanının yankısı düşülür) ve modele veri sınırıyla gider."""
-    from core.redline import effects, icerik
+    from core.redline import _gelistirme_araci, effects, icerik
 
-    if not icerik.not_edilir(effects.of(str(name or ""), run_args)):
+    tool = str(name or "")
+    if not icerik.not_edilir(effects.of(tool, run_args)):
         return result
+    # Step 6: CORE-only replies of `eklenti` / `cekirdek_onerisi` (listele, test, terfi, geri_al, kaldir,
+    # background handoff, YAPILMADI) carry only CORE-made text and never taint the turn; extension/proposal
+    # content comes back as `Parcali` (with `veri(...)`) and is noted + wrapped as external data.
+    if _gelistirme_araci(tool) and not isinstance(result, icerik.Parcali):
+        return result if isinstance(result, str) else str(result)
     text = result if isinstance(result, str) else str(result)
     veri = icerik.veri_metni(text)   # parçalı çıktıda aracın kendi rehberi iz değildir (düzeltme 1, karar 4)
     if veri.strip() or not isinstance(text, icerik.Parcali):

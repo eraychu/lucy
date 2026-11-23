@@ -416,8 +416,12 @@ def _kos_ic(argv: list, *, eid: str, prof, kip: str, ag: bool = False, protokol:
     finally:
         kum.kill()          # the whole Job tree first: a leftover child holding a pipe end cannot block close()
         kum.close()
+        if yazici.ident is not None:
+            yazici.kuyruk.put(None)
         for t in okuyucular:
             t.join(2.0)
+        if yazici.ident is not None:
+            yazici.join(2.0)
     out.log_tail = list(loglar)
     out.cikti = list(cikti)
     out.sure_sn = round(time.monotonic() - t0, 3)

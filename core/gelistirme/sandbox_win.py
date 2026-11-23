@@ -443,16 +443,18 @@ def _run(argv: list[str]) -> tuple[int, str]:
 
 
 def _baglantisiz(top: str) -> None:
-    """Strict link walk for a grant target: like `paths.links_in`, but a folder or entry that cannot be read is a
-    refusal too (a walk that skips an unlistable folder could miss a junction that ACL propagation reaches)."""
+    """Strict link walk for a grant/spawn target: any link, hard-linked file, or folder/entry that cannot be read is
+    a refusal (fail-closed)."""
+    if paths.is_link(top):
+        raise KumHavuzuYok("kum havuzu kurulamadı: izin hedefi bir bağlantı")
     stack = [top]
     while stack:
         d = stack.pop()
         try:
             with os.scandir(d) as it:
                 for e in it:
-                    st = e.stat(follow_symlinks=False)
-                    if paths._st_is_link(st) or (_stat.S_ISREG(st.st_mode) and paths._hardlinked(e.path)):
+                    st = os.lstat(e.path)
+                    if paths._st_is_link(st) or (_stat.S_ISREG(st.st_mode) and st.st_nlink > 1):
                         raise KumHavuzuYok(f"kum havuzu kurulamadı: izin hedefinde bağlantı var ({e.name})")
                     if _stat.S_ISDIR(st.st_mode):
                         stack.append(e.path)
@@ -629,9 +631,40 @@ def _env_block(env: dict[str, str]) -> str:
     return "".join(f"{k}={v}\0" for k, v in sorted(env.items(), key=lambda kv: kv[0].upper())) + "\0"
 
 
+def _mkdir_guvenli(hedef: Path, taban: Path) -> None:
+    """Create `hedef` under `taban` segment by segment, checking each segment for links and containment."""
+    if paths.is_link(taban):
+        raise KumHavuzuYok("kum havuzu kurulamadı: taban klasör bir bağlantı")
+    hedef_n = os.path.normpath(str(hedef))
+    base, parts = taban, []
+    for cand in (taban, Path(os.path.realpath(str(taban)))):
+        try:
+            r_cand = os.path.relpath(hedef_n, os.path.normpath(str(cand)))
+        except ValueError:
+            continue
+        p_cand = [p for p in r_cand.replace("\\", "/").split("/") if p and p != "."]
+        if p_cand and ".." not in p_cand:
+            base, parts = cand, p_cand
+            break
+    if not parts or ".." in parts:
+        raise KumHavuzuYok("kum havuzu kurulamadı: klasör geliştirme alanının dışında")
+    cur = base
+    for seg in parts:
+        cur = cur / seg
+        if paths.is_link(cur):
+            raise KumHavuzuYok(f"kum havuzu kurulamadı: yolda bağlantı var ({seg})")
+        if os.path.lexists(cur):
+            if not os.path.isdir(cur):
+                raise KumHavuzuYok(f"kum havuzu kurulamadı: yol klasör değil ({seg})")
+        else:
+            cur.mkdir(parents=False, exist_ok=True)
+        if paths.is_link(cur) or not os.path.isdir(cur) or not paths.inside(cur, taban):
+            raise KumHavuzuYok(f"kum havuzu kurulamadı: klasör bağlantı veya alan dışı ({seg})")
+
+
 def _calisma_hazirla(profil_ad: str, calisma: Path) -> None:
     for d in (calisma / "home", calisma / "appdata", _ac_temp(profil_ad, calisma)):
-        d.mkdir(parents=True, exist_ok=True)
+        _mkdir_guvenli(d, calisma)
 
 
 # ---------------------------------------------------------------- job + process
@@ -752,11 +785,13 @@ def spawn(argv: list, *, profil: Profil, eid: str, calisma: Path | str, cwd: Pat
     for d in [cw, *(str(p) for p in path_dirs)]:
         if not _icinde(d, r):
             raise KumHavuzuYok("kum havuzu kurulamadı: klasör geliştirme alanının dışında")
-    cal.mkdir(parents=True, exist_ok=True)
+    if os.path.lexists(cal):
+        if paths.is_link(cal) or not os.path.isdir(cal):
+            raise KumHavuzuYok("kum havuzu kurulamadı: çalışma klasörü geçersiz veya bağlantı")
+        _baglantisiz(str(cal))
+    _mkdir_guvenli(cal, r)
     _calisma_hazirla(profil.ad, cal)
-    linkler = paths.links_in(cal)
-    if linkler:
-        raise KumHavuzuYok(f"kum havuzu kurulamadı: çalışma klasöründe bağlantı var ({linkler[0]})")
+    _baglantisiz(str(cal))
     env = ortam(profil.ad, cal, eid, path_dirs, ek_ortam)
     desktop = masaustu()
     caps = [yetenek_sid()] + ([SID_INTERNET_CLIENT] if ag else [])

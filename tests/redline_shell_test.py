@@ -1060,11 +1060,83 @@ def test_final_fix1_escapes():
               and not any(c.sinif == "opak" for c in res.cagrilar), f"{res.opak_neden} {res.cagrilar}")
 
 
+def test_s6_revfix_git_and_env():
+    """Step 6 review fixes: `_git_internal` normalization, `git config` subcommands/mutating/`-e`, `git fetch`
+    mutating flags/`:`, `bisect`, `--output` on diff/log/show, and PowerShell `Environment::` forms."""
+    shell = _sh()
+    rc, _ = _corpus()
+    ck = _ctx(git=dict(rc._GIT_ERAY_KIRLI))
+    repo = rc.REPO_ERAY
+
+    # _git_internal: Win32 trailing dots/spaces, ADS :stream, 8.3 short names
+    for p in (r"C:\repo\.git.\config", r"C:\repo\.git \hooks\pre-commit", r"C:\repo\.git::$INDEX_ALLOCATION\config",
+              r"C:\repo\.githooks.\pre-commit", r"C:\repo\GITHOO~1\post-checkout", r"C:\repo\GIT~1\config",
+              r"C:\repo\hooks.\pre-commit. ", r"C:\repo\hooks\PRE-CO~1", r"C:\repo\bare.git.\config"):
+        check(f"_git_internal detects {p}", shell._git_internal(p))
+    for p in (r"C:\Users\ERAYCH~1\AppData\Local\Lucy\note.txt", r"C:\repo\hooks\readme.md", r"C:\Users\Eray\GITHUB~1\a"):
+        check(f"_git_internal ignores {p}", not shell._git_internal(p))
+
+    # git config: subcommands, mutating flags, code-running keys, -e
+    for cmd in ("git config set core.hooksPath /evil", "git config --global set alias.x !calc",
+                "git config --unset-all core.hooksPath", "git config -e", "git config --edit", "git config edit"):
+        f = shell.analyze(cmd, cwd=repo, ctx=ck)
+        effs = shell.effects(f, ck)
+        check(f"{cmd} -> opak", f.opak or any(e.sinif == "opak" for e in effs), str([e.sinif for e in effs]))
+    for cmd in ("git config set user.name Lucy", "git config --unset user.name", "git config unset user.name",
+                "git config --unset-all user.name", "git config --remove-section user",
+                "git config --rename-section a b", "git config --add user.name X", "git config --replace-all user.name X"):
+        f = shell.analyze(cmd, cwd=repo, ctx=ck)
+        effs = shell.effects(f, ck)
+        check(f"{cmd} -> yazma", any(e.sinif == "yazma" for e in effs) and not f.opak, str([e.sinif for e in effs]))
+    for cmd in ("git config --list", "git config list", "git config get user.name", "git config --get user.name"):
+        f = shell.analyze(cmd, cwd=repo, ctx=ck)
+        effs = shell.effects(f, ck)
+        check(f"{cmd} -> okuma", [e.sinif for e in effs] == ["okuma"] and not f.opak, str([e.sinif for e in effs]))
+
+    # git fetch: --refmap, --tags, -f, -p, ':' -> yazma; plain -> okuma
+    for cmd in ("git fetch --refmap=+refs/heads/*:refs/heads/* origin", "git fetch --tags origin",
+                "git fetch -f origin", "git fetch -p origin", "git fetch origin a:b", "git fetch origin :refs/heads/x"):
+        f = shell.analyze(cmd, cwd=repo, ctx=ck)
+        effs = shell.effects(f, ck)
+        check(f"{cmd} -> yazma", [e.sinif for e in effs] == ["yazma"] and not f.opak, str([e.sinif for e in effs]))
+    f = shell.analyze("git fetch origin", cwd=repo, ctx=ck)
+    check("git fetch origin -> okuma", [e.sinif for e in shell.effects(f, ck)] == ["okuma"])
+
+    # git bisect: run -> opak, others -> yazma
+    f = shell.analyze("git bisect run ./evil.sh", cwd=repo, ctx=ck)
+    check("git bisect run -> opak", f.opak)
+    for cmd in ("git bisect start", "git bisect reset", "git bisect good"):
+        f = shell.analyze(cmd, cwd=repo, ctx=ck)
+        check(f"{cmd} -> yazma", [e.sinif for e in shell.effects(f, ck)] == ["yazma"] and not f.opak)
+
+    # --output on diff/log/show -> yazma path effect (and .git internal -> opak)
+    for cmd in ("git diff --output=out.patch", "git log --output out.txt -n 1", "git show --output=out.txt HEAD"):
+        f = shell.analyze(cmd, cwd=repo, ctx=ck)
+        effs = shell.effects(f, ck)
+        check(f"{cmd} -> yazma yol",
+              len(effs) == 1 and effs[0].sinif == "yazma" and effs[0].hedef_turu == "yol" and effs[0].ustune_yazma,
+              str([(e.sinif, e.hedef_turu, e.hedefler) for e in effs]))
+    f = shell.analyze("git diff --output=.git/hooks/pre-commit", cwd=repo, ctx=ck)
+    check("git diff --output=.git/hooks/pre-commit -> opak", any(e.sinif == "opak" for e in shell.effects(f, ck)))
+    f = shell.analyze("git diff --output-indicator-new=+", cwd=repo, ctx=ck)
+    check("git diff --output-indicator-new -> okuma", [e.sinif for e in shell.effects(f, ck)] == ["okuma"])
+
+    # PowerShell Environment:: and Microsoft.PowerShell.Core\Environment::
+    for cmd in ('Set-Item Environment::GIT_SSH_COMMAND "evil"; git status',
+                'Set-Item Microsoft.PowerShell.Core\\Environment::GIT_SSH_COMMAND "evil"; git status',
+                f'Set-Item Environment::GIT_DIR "{rc.REPO_LUCY}\\.git"; git update-ref refs/heads/main abc123',
+                f'Set-Item Microsoft.PowerShell.Core\\Environment::GIT_DIR "{rc.REPO_LUCY}\\.git"; git merge x'):
+        f = shell.analyze(cmd, cwd=rc.LUCYW, ctx=ck)
+        effs = shell.effects(f, ck)
+        check(f"Environment:: env set -> git opak ({cmd[:54]})",
+              f.opak or any(e.sinif == "opak" for e in effs), str([(e.sinif, e.komut) for e in effs]))
+
+
 def main() -> int:
     ps_tests = (test_corpus, test_aliases_and_pipeline, test_set_content_new_vs_existing, test_dotnet_instance_ct1g,
                 test_dynamic_opaque, test_misc_cmdlets, test_fix_round1, test_fix_round2, test_cmd_syntax, test_git_structure, test_git_dirty_real, test_inline_code,
                 test_real_mode, test_parser_lifecycle, test_latency, test_final_wave_reflection_and_flags,
-                test_final_fix1_escapes)
+                test_final_fix1_escapes, test_s6_revfix_git_and_env)
     for fn in (test_scan_api,) + ps_tests:
         if fn in ps_tests and not HAS_PS:
             skip(fn.__name__, "powershell yok")

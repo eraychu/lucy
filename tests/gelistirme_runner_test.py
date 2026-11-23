@@ -391,6 +391,54 @@ def test_venv() -> None:
         check("venv: M removed after a failure too", (os.path.normcase(str(d2)), AC_SID) in FAKE.kaldirilan)
     finally:
         os.environ.pop("SIM_PIP_FAIL", None)
+    # izin_kaldir returning False -> raises KumHavuzuYok, deletes venv, nothing recorded
+    m3 = manifest.parse(_manifest("bagli3", deps=("kaldirfail==1.0",)))
+    d3 = paths.venv_dir(m3.deps_hash())
+    orig_kaldir = FAKE.izin_kaldir
+    FAKE.izin_kaldir = lambda dizin, sid: False
+    try:
+        check("venv: izin_kaldir False -> raises KumHavuzuYok",
+              _raises(lambda: runtime.ensure_venv(m3, "bagli3"), KumHavuzuYok))
+        check("venv: izin_kaldir False -> venv and .part deleted, not recorded",
+              not d3.exists() and not (d3.parent / (d3.name + paths.PART)).exists()
+              and runtime.kayit("venv", m3.deps_hash()) is None)
+    finally:
+        FAKE.izin_kaldir = orig_kaldir
+    # izin_kaldir runs BEFORE pip freeze (no M held during freeze)
+    m4 = manifest.parse(_manifest("bagli4", deps=("sira==1.0",)))
+    events: list[str] = []
+    orig_spawn = FAKE.spawn
+    orig_kaldir2 = FAKE.izin_kaldir
+
+    def spy_spawn(argv, **kw):
+        events.append("spawn:" + " ".join(str(a) for a in argv[5:8]))
+        return orig_spawn(argv, **kw)
+
+    def spy_kaldir(dizin, sid):
+        events.append("izin_kaldir")
+        return orig_kaldir2(dizin, sid)
+
+    FAKE.spawn, FAKE.izin_kaldir = spy_spawn, spy_kaldir
+    try:
+        runtime.ensure_venv(m4, "bagli4")
+    finally:
+        FAKE.spawn, FAKE.izin_kaldir = orig_spawn, orig_kaldir2
+    kaldir_idx = events.index("izin_kaldir") if "izin_kaldir" in events else -1
+    freeze_idx = next((i for i, e in enumerate(events) if "freeze" in e), -1)
+    check("venv: izin_kaldir runs before pip freeze", 0 <= kaldir_idx < freeze_idx, str(events))
+    # runtime._sil handles dangling junctions cleanly via snapshot.sil
+    try:
+        import _winapi
+
+        hedef = _TMP / "sarkik_hedef"
+        hedef.mkdir(exist_ok=True)
+        j = paths.require_root() / "venvs" / "sarkik_j"
+        _winapi.CreateJunction(str(hedef), str(j))
+        shutil.rmtree(hedef)
+        runtime._sil(j)
+        check("runtime._sil: dangling junction removed cleanly", not os.path.lexists(j))
+    except (ImportError, OSError, AttributeError):
+        print("    (dangling junction test skipped)")
 
 
 def test_run_cagri() -> None:
@@ -432,6 +480,10 @@ def test_run_cagri() -> None:
         s = runner.run_once(h, {"mod": "disk"})
     check("watchdog: calisma over the disk ceiling -> killed", s.olduruldu and s.imza == "olduruldu:disk", s.neden)
     check("watchdog: every child ended", all(k.poll() is not None for k in FAKE.kumlar))
+    import threading
+
+    leaked = [t.name for t in threading.enumerate() if t.name == "gelistirme-yazici" and t.is_alive()]
+    check("writer: no _Yazici threads leaked after error/crash/kill", not leaked, str(leaked))
     (h.kod / "paket" / "ana.py").write_text(_EXT_CODE + "\n# edited\n", encoding="utf-8")
     n1 = len(FAKE.spawns)
     s = runner.run_once(h, {"mod": "selam"})

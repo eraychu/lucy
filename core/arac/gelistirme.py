@@ -53,6 +53,13 @@ def _etki(args: dict) -> str:
     return "komut"
 
 
+def _oneri_etki(args: dict) -> str:
+    islem = str((args or {}).get("islem") or "")
+    if islem in ("baslat", "ekle"):
+        return "yerel_yazma"
+    return "komut"
+
+
 # ---------------------------------------------------------------- helpers
 def _gsec() -> None:
     from core import gelistirme
@@ -497,7 +504,7 @@ ARACLAR = (
                                            "description": "bitir: öneride silinecek göreli depo yolları"}},
               "required": ["islem", "slug"]},
         yurut=_oneri_yurut,
-        etki="komut",
+        etki=_oneri_etki,
         etki_ust="komut",
         kanallar=frozenset({"beyin", "gorev"}),
         grup="yeni",

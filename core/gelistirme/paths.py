@@ -233,10 +233,14 @@ def _hardlinked(path: str) -> bool:
 
 
 def links_in(top: Path | str) -> list[str]:
-    """Relative (posix) paths of every link in the tree under `top` (`.` when `top` is one): junctions, symlinks
-    and hard-linked files. Links are not followed. S1 grants and S5 snapshots refuse a tree with any."""
+    """Relative (posix) paths of every link (or unreadable entry: fail-closed) in the tree under `top` (`.` when
+    `top` itself is one): junctions, symlinks and hard-linked files. Links are not followed."""
     top = str(top)
-    if is_link(top):
+    try:
+        top_st = os.lstat(top)
+    except (OSError, ValueError):
+        return ["."]
+    if _st_is_link(top_st):
         return ["."]
     out: list[str] = []
     stack = [""]
@@ -245,15 +249,17 @@ def links_in(top: Path | str) -> list[str]:
         try:
             it = os.scandir(os.path.join(top, rel) if rel else top)
         except OSError:
+            out.append(rel or ".")
             continue
         with it:
             for e in it:
                 r = f"{rel}/{e.name}" if rel else e.name
                 try:
-                    st = e.stat(follow_symlinks=False)
-                except OSError:
+                    st = os.lstat(e.path)
+                except (OSError, ValueError):
+                    out.append(r)
                     continue
-                if _st_is_link(st) or (_stat.S_ISREG(st.st_mode) and _hardlinked(e.path)):
+                if _st_is_link(st) or (_stat.S_ISREG(st.st_mode) and st.st_nlink > 1):
                     out.append(r)
                 elif _stat.S_ISDIR(st.st_mode):
                     stack.append(r)

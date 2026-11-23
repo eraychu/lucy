@@ -26,6 +26,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import stat as _stat
 import sys
 import threading
 import time
@@ -149,16 +150,15 @@ def venv_yorumlayici(d: Path) -> Path:
 
 
 def _sil(p: Path) -> None:
-    """Delete a CORE-made tree strictly under the root. A link is removed as a link (never entered)."""
+    """Delete a CORE-made tree strictly under the root. A link (including a dangling junction) is removed as a link
+    via `snapshot.sil` (never entered)."""
+    from core.gelistirme import snapshot as gsnap
+
     r = gpaths.require_root()
-    if not os.path.lexists(p):
-        return
-    if gpaths.is_link(p):
-        os.rmdir(p) if os.path.isdir(p) else os.unlink(p)
-        return
-    if not gpaths.inside(p, r):
-        raise KumHavuzuYok("kum havuzu kurulamadı: silinecek klasör geliştirme alanının dışında")
-    shutil.rmtree(p)
+    try:
+        gsnap.sil(p, r)
+    except GelistirmeHatasi as e:
+        raise KumHavuzuYok(f"kum havuzu kurulamadı: {e}") from e
 
 
 def _guvenli_dizin(d: Path) -> None:
@@ -311,6 +311,46 @@ def _yaz_yeni(p: Path, metin: str) -> None:
         f.write(metin)
 
 
+def _temiz_yenile(d: Path) -> None:
+    """Copy `d` as CORE into a fresh `.part` dir (inheriting clean `venvs/` RX ACLs, dropping any explicit DACLs the
+    sandboxed builder could have set) and atomically replace `d`."""
+    from core.gelistirme import snapshot as gsnap
+
+    part = d.parent / (d.name + gpaths.PART)
+    _sil(part)
+    part.mkdir(parents=False, exist_ok=False)
+    try:
+        stack = [""]
+        while stack:
+            rel = stack.pop()
+            cur = d / rel if rel else d
+            with os.scandir(cur) as it:
+                for e in it:
+                    r = f"{rel}/{e.name}" if rel else e.name
+                    st = os.lstat(e.path)
+                    if gpaths._st_is_link(st):
+                        raise KumHavuzuYok(f"kum havuzu kurulamadı: sanal ortamda bağlantı var ({r})")
+                    hedef = part.joinpath(*r.split("/"))
+                    if _stat.S_ISDIR(st.st_mode):
+                        hedef.mkdir(parents=False, exist_ok=False)
+                        stack.append(r)
+                    elif _stat.S_ISREG(st.st_mode):
+                        if st.st_nlink > 1:
+                            raise KumHavuzuYok(f"kum havuzu kurulamadı: sanal ortamda sabit bağlantı var ({r})")
+                        with gsnap.guvenli_ac(e.path) as fi, open(hedef, "xb") as fo:
+                            shutil.copyfileobj(fi, fo, length=1 << 20)
+                    else:
+                        raise KumHavuzuYok(f"kum havuzu kurulamadı: sanal ortamda düzenli olmayan dosya var ({r})")
+        _sil(d)
+        os.replace(part, d)
+    except BaseException:
+        try:
+            _sil(part)
+        except (OSError, GelistirmeHatasi) as ex:
+            _log("warning", f"sanal ortam kopya artığı silinemedi: {type(ex).__name__}")
+        raise
+
+
 def _kur_venv(d: Path, m, eid: str) -> str:
     from core.gelistirme import runner
 
@@ -320,6 +360,7 @@ def _kur_venv(d: Path, m, eid: str) -> str:
     _guvenli_dizin(d)
     s.izin(d, prof.sid, "M")
     disk = ((d, VENV_MB),)
+    kaldirdi = False
     try:
         k = runner.modul_calistir(eid, yorumlayici(), ["venv", "--without-pip", str(d)], disk=disk)
         if not k.ok:
@@ -336,15 +377,21 @@ def _kur_venv(d: Path, m, eid: str) -> str:
         if not k.ok:
             raise KurulumHatasi(f"kum havuzu kurulamadı: bağımlılıklar kurulamadı ({k.neden}; yalnız hazır "
                                 "paketler (wheel) kurulabilir)", k.log_tail)
+        _guvenli_dizin(d)
+        kaldirdi = True
+        if not s.izin_kaldir(d, prof.sid):
+            raise KumHavuzuYok("kum havuzu kurulamadı: sanal ortam yazma izni kaldırılamadı")
+        _temiz_yenile(d)
         k = runner.modul_calistir(eid, vpy, ["pip", "--isolated", "freeze", "--disable-pip-version-check"],
-                                  disk=disk, cikti_topla=True)
+                                  cikti_topla=True)
         if not k.ok:
             raise KurulumHatasi(f"kum havuzu kurulamadı: bağımlılık kilidi alınamadı ({k.neden})", k.log_tail)
         _guvenli_dizin(d)
         kilit = _kilit(k.cikti)
         _yaz_yeni(d / KILIT, kilit)
     finally:
-        s.izin_kaldir(d, prof.sid)
+        if not kaldirdi and not s.izin_kaldir(d, prof.sid):
+            _log("warning", f"sanal ortam yazma izni kaldırılamadı ({d.name[:12]})")
     return kilit
 
 
