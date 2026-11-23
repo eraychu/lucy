@@ -441,6 +441,9 @@ class _Pet:
             setattr(self, ad, types.MethodType(getattr(LocomotionMixin, ad), self))
         self._roam_req = None
 
+    def _report_screen(self, force=False):   # the arrival report refreshes the place telemetry first
+        self.reports = getattr(self, "reports", []) + [force]
+
     def enqueue(self, cmd):
         self.cmds.append(cmd)
         return True
@@ -575,6 +578,7 @@ def kabuk_istek_sonucu():
         pet.pos = (x - pet.pos[1] // 2, pet.pos[1])   # body centre at the target
         pet._report_roam_end()
         check(seen[-1][:2] == ("r1", "vardi") and pet._roam_req is None, f"verified arrival: {seen[-1]}")
+        check(getattr(pet, "reports", [])[-1:] == [True], "arrival forces a fresh place report first (R1)")
         # stopped half-way (e.g. grabbed): not an arrival
         pet.pos = (1500, 300)
         LocomotionMixin._roam_to(pet, {"op": "roam", "niyet": "kesif", "ekran": "sol", "istek": "r2"})

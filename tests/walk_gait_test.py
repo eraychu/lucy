@@ -75,7 +75,7 @@ class Pet:
         self.loco.append(d)
         self.loco_t.append((CLOCK.t, d, self._x))
     def _js(self, code): self.js.append(code)
-    def _report_screen(self): pass
+    def _report_screen(self, force=False): pass
     def _log_depth(self, now): pass
     def _apply_depth(self, force=False): pass
     def _apply_pose_js(self, pose, tag): pass
@@ -316,6 +316,38 @@ def test_walk_dir_side_removed() -> None:
     check("no fixed direction weights left", "34, 34, 16, 16" not in src)
 
 
+def test_ledge_seat_mid_walk_effort() -> None:
+    """R1: a ledge seat mid-walk ends the gait at once; effort = walked seconds, never the seat."""
+    billed: list[float] = []
+    real = motion.note_effort
+    motion.note_effort = lambda kind, amount=1.0, now=None: billed.append(float(amount)) if kind == "walk" else None
+    try:
+        pet = Pet(x=0)
+        walk(pet, 1500)
+        t0 = CLOCK.t
+        run(pet, 2.0)
+        walked = CLOCK.t - t0
+        check("walking before the seat", pet._gait is not None and pet._walk_target is not None)
+        pet._walk_target = None            # _sit_on_window / _sit_on_ledge clear the walk
+        pet._tick_sitting = lambda now: True
+        run(pet, 0.05)
+        check("ledge seat ends the stale gait", pet._gait is None)
+        run(pet, 600.0)                     # ten minutes on the ledge
+        del pet._tick_sitting               # she leaves the ledge
+        run(pet, 0.5)
+        total = sum(billed)
+        check("effort = walked seconds, not the seat", len(billed) == 1 and abs(total - walked) < 0.1,
+              f"billed={billed} walked={walked:.2f}")
+        pet2 = Pet(x=0)
+        walk(pet2, 1500)
+        run(pet2, 1.0)
+        billed.clear()
+        loco._end_gait(pet2, CLOCK.t + 300.0)   # a late cleanup bills up to the last gait tick only
+        check("late cleanup: no idle gap billed", len(billed) == 1 and billed[0] < 1.1, str(billed))
+    finally:
+        motion.note_effort = real
+
+
 def main() -> int:
     real = loco.time
     for mod in (loco, body.bridge):
@@ -332,6 +364,7 @@ def main() -> int:
         test_state_cadence()
         test_shared_js_constants()
         test_walk_dir_side_removed()
+        test_ledge_seat_mid_walk_effort()
     finally:
         loco.time = real
         body.bridge.time = real

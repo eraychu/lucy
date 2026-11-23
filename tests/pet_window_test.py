@@ -128,7 +128,7 @@ class _StubPet:
     def _send_motion(self, force=False):
         self.motions.append((self._hold_vx, self._hold_vy))
 
-    def _report_screen(self):
+    def _report_screen(self, force=False):
         pass
 
     def _log_depth(self, now):

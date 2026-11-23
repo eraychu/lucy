@@ -110,7 +110,7 @@ class StubPet:
     def _record_pose_safe(self, p):
         self.pose = p
         self._pose = p
-    def _report_screen(self): pass
+    def _report_screen(self, force=False): pass
     def _js(self, code): self.js.append(code)
     def _ledge_logical(self, r): return r
     def _screen_bounds_logical(self): return rj._virtual_bounds()

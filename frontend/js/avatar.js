@@ -137,6 +137,7 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
   let springColliders = null;
   let bodyLayer = null;       // C5 A3: breathing + weight sway (post-mixer)
   let gaze = null;
+  let pendingGazeTarget = null;   // last shell gaze target pushed before the VRM loaded (null = cursor follow)
   let interaction = null;
   let physicsStates = null;
   let pointerPressed = false;
@@ -326,6 +327,8 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
       posture,
       held: !!(physicsStates && physicsStates.isHeld),
     }));
+    if (pendingGazeTarget) gaze.setTarget(pendingGazeTarget[0], pendingGazeTarget[1]);
+    pendingGazeTarget = null;
     interaction = new InteractionController({
       vrm,
       nodes,
@@ -572,7 +575,11 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
     applyCursor(x, y, inside !== false, pressed);
   };
   // Shell gaze target (body/gaze.py), cursor-normalised; null = follow the cursor again (C5 T1).
-  win.__setGazeTarget = (x, y) => { if (gaze) gaze.setTarget(x, y); };
+  // A target pushed before the VRM loads is buffered: the shell resends only on a move, so it would be lost.
+  win.__setGazeTarget = (x, y) => {
+    if (gaze) gaze.setTarget(x, y);
+    else pendingGazeTarget = (x === null || x === undefined) ? null : [x, y];
+  };
 
   // --- Tıklama/poke: modele raycast, bölgeye göre tepki ---
   const raycaster = new THREE.Raycaster();

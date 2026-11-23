@@ -721,6 +721,10 @@ def _dev_act(body: dict) -> dict:
             x = m["x"] + m["w"] // 2
         res = jarvis_bridge.window_command({"op": "walk_to", "x": x, "source": "user"})
         return {"ok": bool(res), "detail": {"x": x, "queued": bool(res)}}
+    if action == "stop":
+        # Mid-walk: she brakes to a reachable stop point (body/bridge op stop -> locomotion.brake_walk).
+        res = jarvis_bridge.window_command({"op": "stop"})
+        return {"ok": bool(res), "detail": {"queued": bool(res)}}
     if action == "look_at":
         # Gaze target (body/gaze.py, why="dev"): x,y logical px | rect=[l,t,r,b] physical px |
         # monitor=left|right|index + fx,fy (0..1 of that monitor); clear=true or nothing = clear. ttl <= 120 s.
@@ -761,7 +765,7 @@ def _dev_act(body: dict) -> dict:
     if action == "body_state":
         from core import dev_overrides
         return dev_overrides.set_body_state({k: body.get(k) for k in dev_overrides.KEYS}, body.get("ttl"))
-    return {"ok": False, "detail": f"unknown action {action!r}; actions=walk_to,look_at,gesture,say,body_state,state"}
+    return {"ok": False, "detail": f"unknown action {action!r}; actions=walk_to,stop,look_at,gesture,say,body_state,state"}
 
 
 @app.post("/api/debug/act")

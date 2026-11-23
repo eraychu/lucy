@@ -77,7 +77,7 @@ class Pet:
     def _handle_cmd(self, cmd): self.handled.append(cmd)
     def _bottom_y(self): return 1032 - self._h
     def _clamp_pos(self, x, y): return int(x), int(y)
-    def _report_screen(self): pass
+    def _report_screen(self, force=False): pass
     def _set_locomotion(self, d): pass
     def _log_depth(self, now): self.js.append("LOG_DEPTH")   # must not run on an idle tick
     def _ledge_logical(self, r): return r

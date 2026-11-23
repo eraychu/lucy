@@ -7,7 +7,8 @@ Saf Python; Qt/ağ/disk bağımlılığı yok. Her poz isteği bir `source` ile 
 
 `self` = Lucy's own decision (movement urge). `entered_source` remembers which source put her into the
 current posture: `self` may stand up only from a seat entered by self/auto/physical, never from a seat
-Eray (user) or a rule ordered (E1), never under the pose lock, never from sleeping/sulking (C5 K3).
+Eray (user) or a rule ordered (E1), never under the pose lock, never from sleeping/sulking (C5 K3). A seat-to-seat
+change keeps the stronger owner, and a physical re-assert never claims a seat, so E1 cannot be laundered.
 
 Temel kurallar:
   * Konuşma/jest (speech) BasePosture'u ASLA değiştirmez; yalnız UpperOverlay'i.
@@ -129,7 +130,8 @@ class PostureMachine:
     def _claims_seat(self, d: Decision) -> bool:
         """A stronger source re-asserting the posture she is already in takes ownership of it
         (Eray says 'otur' while she sits by herself, also on a ledge: the seat becomes his)."""
-        if d.source == "speech" or PRIORITY.get(d.source, 0) <= PRIORITY.get(self.entered_source, 0):
+        # Physical events never take ownership: a re-assert of the same seat must not unlock a self stand (E1).
+        if d.source in ("speech", "physical") or PRIORITY.get(d.source, 0) <= PRIORITY.get(self.entered_source, 0):
             return False
         if d.accepted:
             return d.new == d.old
@@ -142,8 +144,11 @@ class PostureMachine:
             d = self._decide(str(pose or "").strip().lower(),
                              source if source in PRIORITY else "auto")
             if d.changed:
+                owner = d.source
+                if d.old in SEATED and d.new in SEATED and                         PRIORITY.get(self.entered_source, 0) > PRIORITY.get(owner, 0):
+                    owner = self.entered_source   # E1: a seat-to-seat change keeps the stronger owner (no laundering)
                 self.base = d.new
-                self.entered_source = d.source
+                self.entered_source = owner
                 self.entered_at = self.clock()
             elif self._claims_seat(d):
                 self.entered_source = d.source

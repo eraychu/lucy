@@ -181,6 +181,10 @@ ic_dunya:
   zemin:
     canlilik_artis: 0.5     # her söz sohbetin canlılığını bu oranda doygunluğa yaklaştırır
     canlilik_tau_sn: 45     # sohbet susunca canlılığın sönme süresi
+  # Beden yorgunluğu (C5 M1, core/mind/motion): efor birikir, zamanla söner; otururken daha hızlı söner. Konuşma
+  # yorgunluğundan ayrıdır; kanal değildir. Ağırlık: efor birimi başına kalan gücün harcanan payı (doygun: seviye
+  # 1'e yaklaşır, takılmaz; yurume 0.03 birkaç yürüyüşte 0.9+'a kilitliyordu).
+  hareket_yorgunluk: {tau_sn: 240, oturma_tau_sn: 60, yurume: 0.004, ziplama: 0.05, dusme: 0.12}
   kanallar:
     yorum:      {tau_sn: 60,   k: 0.05,  kismi_tuketim: 0.4, zemin_esigi: 1.2}
     seslenme:   {tau_sn: 600,  k: 0.01,  kismi_tuketim: 0.3, zemin_esigi: 1.5}
@@ -191,9 +195,6 @@ ic_dunya:
     # Beden (CT1 B9): gezinme isteği. Söz değildir, konuşma zeminine tabi değildir (zemin_esigi okunmaz; biçim birliği).
     # kismi_tuketim: Lucy kalkıp yerinde kalmayı seçerse (C5) isteğin harcanan payı.
     hareket:    {tau_sn: 180,  k: 0.012, kismi_tuketim: 0.5, zemin_esigi: 1.0}   # E2E 2026-11-21: 0.007 çok seyrekti
-    # Beden yorgunluğu (C5 M1, core/mind/motion): efor birikir, zamanla söner; otururken daha hızlı söner. Konuşma
-    # yorgunluğundan ayrıdır. Ağırlıklar efor birimi başına yorgunluk payı (1 = tam yorgun); kanal okumaz.
-    hareket_yorgunluk: {tau_sn: 240, oturma_tau_sn: 60, yurume: 0.03, ziplama: 0.08, dusme: 0.15}
     # Merak (C4): ekrana bakma isteği. Söz değildir, konuşma zeminine tabi değildir (zemin_esigi okunmaz; biçim birliği).
     # Bakışı merak ateşler, saat ya da kota değil. Benzetimle ayarlandı (C4 T5, tools/curiosity_sim): güçlü anın
     # çoğuna 15 sn içinde bakar, sıradan işte dakikalarca bakmaz.

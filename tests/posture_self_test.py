@@ -108,6 +108,26 @@ def test_eray_seated_her() -> None:
     m.request("sitting", "user")
     m.request("sitting", "auto")
     check("auto no-op keeps user ownership", m.entered_source == "user")
+    # E1 laundering: a lower source's seat-to-seat change keeps Eray's ownership (R1).
+    m = fresh("standing")
+    m.request("sitting", "user")
+    d = m.request("lying_side", "auto")
+    check("user sit -> auto lie_down: seat stays his", d.accepted and m.base == "lying_side"
+          and m.entered_source == "user", m.entered_source)
+    check("user sit -> auto lie_down -> self stand refused", not m.request("standing", "self").accepted)
+    m = fresh("standing")
+    m.request("sitting", "user")
+    m.request("ledge_sitting", "auto")
+    check("user sit -> auto ledge -> self stand refused", not m.request("standing", "self").accepted)
+    m = fresh("standing")
+    m.request("sitting", "rule")
+    m.request("sitting", "physical")
+    check("rule seat -> physical same pose: no ownership", m.entered_source == "rule"
+          and not m.request("standing", "self").accepted, m.entered_source)
+    m = fresh("standing")
+    m.request("sitting", "self")
+    m.request("lying_side", "user")
+    check("self sit -> user lie_down: the stronger owner wins", m.entered_source == "user")
 
 
 def test_she_sat_herself() -> None:
@@ -197,7 +217,7 @@ class FakePet:
     def _js(self, code): self.js.append(code)
     def _apply_pose_js(self, pose, tag=""): self.drawn.append(pose)
     def _record_pose_safe(self, pose): self._pose = str(pose)
-    def _report_screen(self): pass
+    def _report_screen(self, force=False): pass
     def _leave_ledge(self, reason, restore=False): self._sitting = None
     def _restore_ledge_drop(self): pass
 

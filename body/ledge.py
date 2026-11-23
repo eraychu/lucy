@@ -179,7 +179,7 @@ class LedgeMixin:
                 emit_interaction_threadsafe("sit", "ledge", 0.5, "pet")  # kendi içinde hata yutar
             except ImportError:  # sunucusuz testler
                 _swallowed()
-            self._report_screen()
+            self._report_screen(force=True)
             return True
         except Exception as exc:
             _ledge_log(f"sit failed: {type(exc).__name__}: {exc}", level="error")

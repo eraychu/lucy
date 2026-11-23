@@ -9,7 +9,6 @@ sit_window, idle_talk, look_at4, watch_turn (C5 body harness).
 Çıktı: DIR/report.md (+ DIR/<senaryo>.mp4/.json/.txt). Hiçbir adım sonsuza beklemez.
 """
 import argparse
-import ctypes
 import glob
 import json
 import os
@@ -249,10 +248,6 @@ def primary_origin(st: dict) -> dict:
     return mons[0] if mons else {"x": 0, "y": 0, "w": 1920, "h": 1040}
 
 
-def set_cursor(x: int, y: int) -> None:
-    ctypes.windll.user32.SetCursorPos(int(x), int(y))
-
-
 RUBRICS = {
     "cross": ["Lucy walks across the monitor edge continuously, without teleporting or a visible jump cut.",
               "Her feet do not slide on the ground while she walks (no skating).",
@@ -364,10 +359,11 @@ def walk_stop(out: str, a) -> dict:
     drive.act("walk_to", {"x": int(mon["x"] + mon["w"] * 0.8)})
     time.sleep(2.0)
     cur = (state().get("screen") or {}).get("x")
-    drive.act("walk_to", {"x": int(cur) if cur is not None else x0})   # stop mid-walk
+    r = drive.act("stop")   # a real mid-walk stop (brake), not a walk_to reversal (walk_to x is the centre)
     time.sleep(6)
     an = clip.finish()
-    return {"status": "PASS", "notes": [f"stop issued at screen x={cur}", "clip: " + clip.mp4], "analysis": an,
+    return {"status": "PASS" if r.get("ok") else "FAIL",
+            "notes": [f"stop issued at screen x={cur} -> {r}", "clip: " + clip.mp4], "analysis": an,
             "clip": clip.mp4}
 
 
@@ -396,18 +392,23 @@ def idle_talk(out: str, a) -> dict:
 
 
 def look_at4(out: str, a) -> dict:
-    """Gaze is frontend cursor-driven (no backend gaze API): move the real cursor to 4 points around her."""
-    mon = primary_origin(state())
-    pts = [(mon["x"] + mon["w"] * fx, mon["y"] + mon["h"] * fy) for fx, fy in
+    """Backend gaze target (body/gaze.py via dev look_at, T1): 4 points around her on her monitor, then clear."""
+    mon = primary_origin(state())   # Qt logical monitor geometry, the same space as look_at x,y
+    pts = [(int(mon["x"] + mon["w"] * fx), int(mon["y"] + mon["h"] * fy)) for fx, fy in
            ((0.15, 0.2), (0.85, 0.2), (0.85, 0.8), (0.15, 0.8))]
-    clip = Clip(out, "look_at4", 20)
+    clip = Clip(out, "look_at4", 22)
     time.sleep(2)
+    res = []
     for x, y in pts:
-        set_cursor(x, y)
+        res.append(drive.act("look_at", {"x": x, "y": y, "ttl": 30}))
         time.sleep(3.5)
+    clr = drive.act("look_at", {"clear": True})
+    time.sleep(3)
     an = clip.finish()
-    return {"status": "PASS", "notes": [f"cursor points: {[(int(x), int(y)) for x, y in pts]}", "clip: " + clip.mp4],
-            "analysis": an, "clip": clip.mp4}
+    ok = all(r.get("ok") for r in res) and clr.get("ok")
+    return {"status": "PASS" if ok else "FAIL",
+            "notes": [f"look_at targets (logical px): {pts} -> {[r.get('ok') for r in res]}",
+                      f"clear -> {clr}", "clip: " + clip.mp4], "analysis": an, "clip": clip.mp4}
 
 
 def watch_turn(out: str, a) -> dict:

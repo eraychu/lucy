@@ -66,6 +66,8 @@ def test_dispatch() -> None:
         check("walk_to left", wc.call_args[0][0]["x"] == 960)
         c.post("/api/debug/act", json={"action": "walk_to", "x": 123})
         check("walk_to x", wc.call_args[0][0]["x"] == 123)
+        r = c.post("/api/debug/act", json={"action": "stop"}).json()
+        check("stop -> window op stop", r["ok"] and wc.call_args[0][0] == {"op": "stop"}, str(r))
         r = c.post("/api/debug/act", json={"action": "walk_to", "monitor": 7}).json()
         check("walk_to bad index -> not ok", r["ok"] is False)
         r = c.post("/api/debug/act", json={"action": "gesture", "name": "wave"}).json()

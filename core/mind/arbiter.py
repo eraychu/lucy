@@ -1142,3 +1142,7 @@ try:
     _bus.subscribe(_bus.OZERK_IS, _on_ozerk_is, module="arbiter")
 except (ImportError, AttributeError, ValueError):
     _swallowed()
+try:
+    from core.mind import motion as _motion  # noqa: F401  (import subscribes body fatigue to POSTURE_CHANGED at boot)
+except ImportError:
+    _swallowed()

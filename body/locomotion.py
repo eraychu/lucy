@@ -149,13 +149,15 @@ def brake_walk(pet) -> bool:
 
 
 def _end_gait(pet, now: float) -> None:
-    """Gait over (arrived, stopped, grabbed): the walked seconds become body effort (core/mind/motion)."""
+    """Gait over (arrived, stopped, grabbed): the walked seconds become body effort (core/mind/motion). Billed from
+    the last gait tick, never `now`, so an idle gap (seat, stall) before the cleanup is not counted as walking."""
     g, pet._gait = getattr(pet, "_gait", None), None
     if not g:
         return
     try:
         from core.mind import motion
-        motion.note_effort("walk", max(0.0, now - g["start"]), now=now)
+        walked = max(0.0, float(g.get("last", g["start"])) - g["start"])
+        motion.note_effort("walk", walked, now=now)
     except (ImportError, AttributeError, TypeError, ValueError):
         _swallowed()
 
@@ -182,6 +184,7 @@ def _gait_tick(pet, now: float, dt: float) -> None:
         _end_gait(pet, now)
         begin_walk(pet, int(tx_i), ty, now=now)
         g = pet._gait
+    g["last"] = now
     pet._walk_target = (int(round(g["tx"])), ty)
     cx, cy = pet.x(), pet.y()
     if abs(cx - round(g["fx"])) > 1:   # moved by someone else (clamp, screen change): resync
@@ -210,7 +213,7 @@ def _gait_tick(pet, now: float, dt: float) -> None:
             pet._walk_target = None
             if not settled:
                 pet._set_locomotion("stop")
-        pet._report_screen()
+        pet._report_screen(force=True)   # arrival: the place line must not lag behind her
         return
     g["fx"] += g["dir"] * step
     want_x = int(round(g["fx"]))
@@ -223,12 +226,13 @@ def _gait_tick(pet, now: float, dt: float) -> None:
         _end_gait(pet, now)
         pet._walk_target = None
         pet._set_locomotion("stop")
-    else:
-        if nx != want_x:
-            g["fx"] = float(nx)
-        if (nx, ny) != (cx, cy):
-            pet.move(nx, ny)
-        _push_speed(pet, g, now)
+        pet._report_screen(force=True)
+        return
+    if nx != want_x:
+        g["fx"] = float(nx)
+    if (nx, ny) != (cx, cy):
+        pet.move(nx, ny)
+    _push_speed(pet, g, now)
     pet._report_screen()
 
 
@@ -289,6 +293,10 @@ class LocomotionMixin:
         dt = min(0.1, max(1e-4, now - self._last_tick))
         self._last_tick = now
 
+        # Walk cleared elsewhere (grab, ledge, pose, drop): end the gait before the ledge early return, or a ledge
+        # seat keeps it alive until she leaves.
+        if getattr(self, "_gait", None) is not None and not self._walk_target:
+            _end_gait(self, now)
         # Pencere kenarında oturuyorsa: pencereyi takip et / kaybolursa düş.
         tick_sit = getattr(self, "_tick_sitting", None)
         if callable(tick_sit) and tick_sit(now):
@@ -296,8 +304,6 @@ class LocomotionMixin:
         # Idle tick: nothing below would run (each block is gated on one of these), so return before
         # any geometry/JS work. The timer itself never stops: it is the only drain of the cross-thread
         # _cmd_q above, and a QTimer cannot be restarted from a non-Qt thread.
-        if getattr(self, "_gait", None) is not None and not self._walk_target:
-            _end_gait(self, now)   # walk cleared elsewhere (grab, ledge, pose, drop)
         if (not self._walk_target and not self._dropping and not self._dragging
                 and self._walk_dir not in ("left", "right", "forward", "back")
                 and abs(self._depth_target - self._depth) <= 1e-4):
@@ -392,6 +398,7 @@ class LocomotionMixin:
                 self._js("window.__lucy && window.__lucy.setLanding && "
                          f"window.__lucy.setLanding({impact:.0f})")
                 self._set_pose("landing")
+                self._report_screen(force=True)   # landed: the place line names the floor she is on
                 from perception import touch_gate
                 touch_gate.note_settle()
                 self._bump()
@@ -504,6 +511,7 @@ class LocomotionMixin:
         """İstekli yürüyüş durdu (`_walk_target` boşaldı: vardı, tutuldu, engele takıldı, durduruldu). Varış
         varsayılmaz: gövdenin ortası hedef monitörde ve hedefe bir adım mesafesindeyse `vardi`, değilse `yarida`."""
         req, self._roam_req = self._roam_req, None
+        self._report_screen(force=True)   # the prompt block built for her 'vardım' must name the current monitor
         try:
             cx = self.x() + self.width() / 2.0
             geom = req.get("geom")

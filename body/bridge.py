@@ -221,7 +221,8 @@ class BridgeMixin:
 
     def _report_screen(self, force=False):
         """Throttled (0.4 s) telemetry; a throttled call schedules one trailing report so the stop/land/sit
-        position is never left stale."""
+        position is never left stale. Arrival, a blocked stop, landing and a ledge seat pass force=True: the place
+        line built right after them (initiative.note_walk, 'vardım') must name where she is now."""
         now = time.time()
         if not force and now - self._last_report < 0.4:
             if not getattr(self, "_report_pending", False):
@@ -229,6 +230,7 @@ class BridgeMixin:
                 QTimer.singleShot(450, self._report_trailing)
             return
         self._last_report = now
+        self._report_pending = False   # this write is fresh: a scheduled trailing report has nothing to add
         try:
             from core import self_state
             place = self._screen_place()
@@ -238,7 +240,8 @@ class BridgeMixin:
             _swallowed()
 
     def _report_trailing(self):
-        self._report_pending = False
+        if not getattr(self, "_report_pending", False):
+            return   # a write already happened after it was scheduled
         self._report_screen(force=True)
 
     def _on_load_finished(self, ok):
