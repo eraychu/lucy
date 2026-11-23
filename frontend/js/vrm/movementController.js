@@ -111,7 +111,12 @@ export class MovementController {
 
   /** Base animasyonu (idle/walk/run) ayarla ve yumuşak geçiş yap. */
   async setBase(url, { fade = this.crossFadeDuration, speed = 1, lockPosition = false } = {}) {
+    // Latest request wins: a clip that finishes loading after a newer setBase (a stop while the first walk clip
+    // loads) must not become the base, or she walks in place while stopped (C5 R1).
+    this._baseGen = (this._baseGen || 0) + 1;
+    const gen = this._baseGen;
     const action = await this._loadBaseAction(url, speed, lockPosition);
+    if (gen !== this._baseGen) return this.baseAction;
     this.baseUrl = url;
     this.baseAction = action;
     if (!this._external) this._fadeTo(action, fade, true);

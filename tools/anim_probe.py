@@ -36,6 +36,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 import statistics
 import subprocess
 import sys
@@ -703,6 +704,20 @@ def run_cases(probe: Probe, speeds, only=None):
         c.update(stop_stats(fr, marks["stop"]))
         cases["walk_startstop"] = c
         probe.raw["walk_startstop"] = fr
+
+    if want("stop_during_load"):
+        # C5 R1: a stop that arrives while the walk clip is still loading must win (no walking in place).
+        probe.reset()
+        probe.wait(0.5)
+        info = probe.js("""() => { const L = window.__lucy, mv = L.engine.movement;
+            const keys = [...mv._clipCache.keys()].filter(k => /walk/i.test(k));
+            keys.forEach(k => { mv._clipCache.delete(k); if (mv._baseClipCache) mv._baseClipCache.delete(k); });
+            L.debug.setLocomotion('right', 300); L.debug.setLocomotion('stop');
+            return { cleared: keys.length }; }""")
+        probe.wait(1.5)
+        base = probe.js("() => String(window.__lucy.engine.movement.baseUrl || '')")
+        cases["stop_during_load"] = {"cleared": info.get("cleared"), "base": base,
+                                     "walk_in_place": bool(re.search("walk", base, re.I))}
 
     if want("gaze"):
         probe.reset()
