@@ -270,6 +270,23 @@ def test_crossing_unit() -> None:
           and cx.floor_under(c, 701) is None and cx.floor_under(c, -5) == 1031)
 
 
+def test_seated_gets_up_first() -> None:
+    """R1b: seated on the floor by Eray, then "pencereye otur": she stands up (posture authority, the command's
+    source) before the walk, never walks there seated; the route ends in the ledge seat."""
+    rt.setup()
+    random.seed(0)
+    ledger.reset()
+    ledge_mod.pet_windows = FakeWindows(TOP)
+    pet = SitPet(cx=300)
+    posture.gate("sitting", "user", "test")
+    ledger.pending("sit_on_window")
+    pet._handle_cmd({"op": "sit_on_window", "source": "user"})
+    check("seated -> standing before the route starts", posture.current() == "standing" and pet._route is not None
+          and pet.poses[-1:] == ["standing"], f"{posture.current()} {pet.poses}")
+    jump_run(pet)
+    check("... and the route ends in the ledge seat", posture.current() == "ledge_sitting" and status()[0])
+
+
 def main() -> int:
     real = loco.time
     saved = (loco.body_state, loco._walk_log, body.bridge._walk_log, self_state.record_ledge, self_state.record_contact,
@@ -291,6 +308,7 @@ def main() -> int:
         test_posture_refusal()
         test_blocked_and_stop()
         test_long_route_pending()
+        test_seated_gets_up_first()
     finally:
         loco.time = body.bridge.time = real
         (loco.body_state, loco._walk_log, body.bridge._walk_log, self_state.record_ledge, self_state.record_contact,

@@ -417,6 +417,27 @@ def _shell_seats(sw, WatchPet) -> None:
     y = B.snapshot()["yer"]
     check(y["durum"] == "engellendi" and "Eray" in y.get("neden", "") and posture.current() == "sitting",
           f"Eray's seat -> refused with the reason, still seated (E1) ({y})")
+    # R1b: after an arrival any walk leaves the spot (the shell never sets a `walking` posture): yaninda goes false
+    for seed in range(6):
+        B.reset_for_tests()
+        pet = _pet(sw, WatchPet, cx=300, seed=seed)
+        _send(pet, "yanina", win)
+        if B.snapshot()["yer"].get("koltuk", {}).get("tur") != "zemin":
+            continue
+        sw.rt.run(pet, 30, until=lambda p: sw.rt.done(p))
+        h = {"rect": win}
+        check(B.snapshot()["yer"]["durum"] == "vardi" and B.yaninda(h), "floor yanina arrived")
+        pet._handle_cmd({"op": "walk_to", "x": 1700, "source": "auto"})
+        check(not B.yaninda(h) and B.snapshot()["yer"]["kaydi"], "a walk away after the arrival -> no longer next to it")
+        break
+    else:
+        check(False, "no floor yanina seat drawn in 6 seeds")
+    B.reset_for_tests()
+    with B._LOCK:
+        B._S["yer"] = {"istek": "k2", "kip": "otur", "rect": win, "durum": "yola_cikti", "kaydi": False,
+                       "koltuk": {"tur": "zemin"}}
+    B.note_moved()
+    check(not B.snapshot()["yer"]["kaydi"], "a request still on its way is not marked by its own walk")
     # standing on a window top (stood up from a ledge): she drops first, no walk from up there
     B.reset_for_tests()
     pet = _pet(sw, WatchPet, cx=1200)

@@ -174,6 +174,19 @@ def note_kenar(hwnd, ok: bool, neden: str = "") -> None:
     _log(f"{kip}: yarida (kenar: {neden})")
 
 
+def note_moved() -> None:
+    """The shell started a walk (`body/watch_seat.left_spot`, GUI thread): after an arrival she is no longer at that
+    spot (`kaydi`). A request still on its way is untouched (its own route reports its outcome)."""
+    with _LOCK:
+        y = _S["yer"]
+        if y and y.get("durum") == "vardi" and not y.get("kaydi"):
+            y["kaydi"] = True
+            kip = y.get("kip")
+        else:
+            return
+    _log(f"{kip}: yerinden ayrıldı (yürüdü)")
+
+
 def on_posture(old=None, new=None, source=None, **_kw) -> None:
     """POSTURE_CHANGED: a ledge seat on her own way there is the arrival's proof; any other move after an arrival
     means she is no longer at that spot."""

@@ -234,8 +234,10 @@ def _gait_tick(pet, now: float, dt: float) -> None:
             v_end, braced = g["v"], bool(g.get("braced"))
             _end_gait(pet, now)
             pet._walk_target = None
-            cont = _leg_done(pet, now, v_end) if getattr(pet, "_route", None) is not None else False
-            if not cont and (not settled or braced):
+            need_stop = not settled or braced
+            if getattr(pet, "_route", None) is not None:
+                _leg_done(pet, now, v_end, stop_js=need_stop)   # the stop goes out before the route's `then` hook
+            elif need_stop:
                 pet._set_locomotion("stop")
         pet._report_screen(force=True)   # arrival: the place line must not lag behind her
         return
@@ -348,11 +350,22 @@ def on_screens_changed(pet) -> None:
     abort_route(pet, "ekranlar değişti", drop=True)
 
 
+def _left_spot() -> None:
+    """Every walk starts here: a watch seat she had arrived at is no longer where she is (C5 V1 evidence; the shell
+    never sets a `walking` posture, so POSTURE_CHANGED cannot tell it)."""
+    try:
+        from body import watch_seat
+        watch_seat.left_spot()
+    except (ImportError, AttributeError, TypeError, ValueError, RuntimeError):
+        _swallowed()
+
+
 def start_route(pet, tx: int, cmd: dict | None = None, now: float | None = None) -> None:
     """`walk_to` (GUI thread): a route to window x `tx`. Edges with a floor change become crossing maneuvers;
     a plain walk is a one-leg route. In the air the new target waits for the landing."""
     now = time.time() if now is None else now
     cmd = dict(cmd or {})
+    _left_spot()
     r, m = getattr(pet, "_route", None), getattr(pet, "_maneuver", None)
     if m is not None and m.get("phase") in ("flight", "land") and r is not None:
         r["retarget"] = (int(tx), cmd)
@@ -422,8 +435,8 @@ def _start_leg(pet, tx: int, kind: str, now: float, carry: bool = False, hold: b
     if abs(tx - pet.x()) <= 1 and getattr(pet, "_gait", None) is None:
         if tx != pet.x():
             pet.move(tx, pet.y())
-        if not _leg_done(pet, now, 0.0):
-            pet._set_locomotion("stop")    # already there (e.g. landed on the target): face the viewer again
+        # Already there (e.g. landed on the target): face the viewer again, unless a crossing maneuver begins.
+        _leg_done(pet, now, 0.0, stop_js=True)
         return
     was = pet._walk_dir if pet._walk_target else None
     d = begin_walk(pet, tx, ty, urgent=r["urgent"], now=now, carry=carry, hold=hold)
@@ -431,17 +444,25 @@ def _start_leg(pet, tx: int, kind: str, now: float, carry: bool = False, hold: b
         pet._set_locomotion(d)
 
 
-def _leg_done(pet, now: float, v_end: float) -> bool:
-    """A route leg arrived. True = a crossing maneuver begins now (the caller keeps the clip for it)."""
+def _leg_done(pet, now: float, v_end: float, stop_js: bool = False) -> bool:
+    """A route leg arrived. True = a crossing maneuver begins now (the caller keeps the clip for it). `stop_js`: the
+    walk clip still has to stop when no maneuver begins; it is sent BEFORE the route's `then` hook (R1b: a seat the
+    hook makes, e.g. C5 V1 `otur`, would otherwise be overridden by a later `stop` -> idle base)."""
     r = getattr(pet, "_route", None)
     if r is None:
+        if stop_js:
+            pet._set_locomotion("stop")
         return False
     kind, r["leg"] = r["leg"], None
     if r["stop"] or kind != "edge" or r["i"] >= len(r["cross"]):
-        _finish_route(pet, now)
+        _finish_route(pet, now, stop_js=stop_js)
         return False
     _begin_maneuver(pet, now, v_end)
-    return getattr(pet, "_route", None) is not None     # False: the launch was called off (S1 window closed)
+    if getattr(pet, "_route", None) is None:     # the launch was called off (S1 window closed)
+        if stop_js:
+            pet._set_locomotion("stop")
+        return False
+    return True
 
 
 def _finish_route(pet, now: float, stop_js: bool = False) -> None:

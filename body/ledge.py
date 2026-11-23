@@ -138,6 +138,15 @@ class LedgeMixin:
             if self._sit_on_ledge(original, source=source):
                 return True, f"'{pick.title[:40]}' penceresine oturdu"
             return False, f"'{pick.title[:40]}' kenarına oturamadı (dar/ekran dışı)"
+        from core.posture import machine as _pm
+        if posture.current() in _pm.SEATED:
+            # R1b: seated on the floor (e.g. Eray's "otur", then "pencereye otur"): she gets up first, with the
+            # command's own source (the posture authority decides; E1 holds), and does not walk there seated.
+            d = posture.gate("standing", src, "sit_on_window: kalk")
+            if not d.accepted:
+                return False, f"kalkamadı: {d.reason}"
+            self._apply_pose_js(d.new, "sit_on_window")
+            self._record_pose_safe(d.new)
         lc = dict(reach[id(pick)][0])
         lc.update(hwnd=int(original.hwnd), source=source)
         try:

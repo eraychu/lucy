@@ -527,6 +527,24 @@ def test_plain_walk_is_a_route() -> None:
     check("... arrives, route cleared", done(pet) and pet.x() + W // 2 == 1200 and pet.loco[-1] == "stop")
 
 
+def test_stop_before_then_hook() -> None:
+    """R1b: the walk clip's `stop` goes out BEFORE the route's `then` hook (a seat the hook makes, C5 V1 `otur`, must
+    not be overridden by a later stop -> idle base). Already-there leg, and a short walk that ends unsettled."""
+    for name, start in (("already there", lambda p: loco.start_route(p, p.x(), {"then": "izle:otur:x"})),
+                        ("short walk", lambda p: (loco.start_route(p, p.x() + 3, {"then": "izle:otur:x"}),
+                                                  run(p, 3, until=done)))):
+        setup()
+        pet = Pet(cx=300)
+        ev = []
+        pet._set_locomotion = lambda d, p=pet, ev=ev: (p.loco.append(d), ev.append(("loco", d)))
+        pet._route_then = lambda then, r, ev=ev: ev.append(("hook", then))
+        start(pet)
+        hook = [i for i, e in enumerate(ev) if e[0] == "hook"]
+        stops = [i for i, e in enumerate(ev) if e == ("loco", "stop")]
+        check(f"{name}: stop before the then hook, none after", len(hook) == 1 and bool(stops)
+              and max(stops) < hook[0], str(ev))
+
+
 def main() -> int:
     real = loco.time
     real_state = loco.body_state
@@ -549,6 +567,7 @@ def main() -> int:
         test_predicted_touchdown()
         test_gui_stall_no_teleport()
         test_plain_walk_is_a_route()
+        test_stop_before_then_hook()
     finally:
         loco.time = real
         body.bridge.time = real

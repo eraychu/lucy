@@ -28,6 +28,16 @@ def _report(istek: str, durum: str, koltuk: dict | None = None, neden: str = "")
         _swallowed()
 
 
+def left_spot() -> None:
+    """A walk started (`locomotion.start_route`): a seat she had arrived at is left (`body_fiils.note_moved`)."""
+    try:
+        from core.mind import body_fiils
+
+        body_fiils.note_moved()
+    except (ImportError, AttributeError, TypeError, ValueError, RuntimeError):
+        _swallowed()
+
+
 def _windows(pet) -> list:
     fn = getattr(pet, "_roam_windows", None)
     return list(fn()) if callable(fn) else []
@@ -158,13 +168,15 @@ def handle(pet, cmd: dict) -> bool:
         sat = _sit_here(pet, kip)
         _report(istek, "vardi" if sat else "engellendi", pick, neden="" if sat else "oturamadın")
         return sat
+    # The seat and `yola_cikti` go first: a route that ends inside the walk_to call (already there after the clamp,
+    # aborted at once) reports its own outcome through `route_then` / `route_failed`, which must stay the last word.
+    pet._izle_koltuk = dict(pick)
+    _report(istek, "yola_cikti", pick)
     pet._handle_cmd({"op": "walk_to", "x": int(pick["x"]), "source": "self", "then": f"{THEN}{kip}:{istek}"})
-    if getattr(pet, "_route", None) is None and not locomotion.walking(pet):
+    if pet._izle_koltuk is not None and getattr(pet, "_route", None) is None and not locomotion.walking(pet):
+        pet._izle_koltuk = None
         _report(istek, "engellendi", pick, neden="yol kurulamadı")
         return False
-    with_seat = dict(pick)
-    pet._izle_koltuk = with_seat
-    _report(istek, "yola_cikti", pick)
     return True
 
 
