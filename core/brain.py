@@ -116,6 +116,7 @@ _PARTIAL_DSML_TAIL_RE = re.compile(r"<\s*(?:[｜|/]*(?:D(?:S(?:ML?)?)?)?|t(?:o(?
 from core.turn.speech import _wrap_directives, _emit_sentences, heard_reply, remember_reply, split_will_tags  # noqa: E402,F401
 from core.turn import lane as _lane, tool_guard as _tool_guard  # noqa: E402 — A3b şerit; tur 12 onay/dış içerik
 from core.turn import addenda as _addenda  # noqa: E402 — CT1 B5: iş sürerken Eray'ın eklediği söz
+from core import claudetest as _claudetest  # noqa: E402 — Claude test mode (dev channel flag; personality skipped)
 from core.turn import activity_label  # noqa: E402 — durum metni insan dili (CT1 B1)
 
 
@@ -153,8 +154,11 @@ def _prev_user_text(recent_history, message):
                  if m.get("role") == "user" and str(m.get("content") or "").strip() != str(message).strip()), "")
 
 
-def _after_lucy_reply(answer):
+def _after_lucy_reply(answer, test=False):
     """Lucy cevabı sonrası ruh hali: küslük sayacı bir tur azalır, yorgunluk birikir; avatar senkronu."""
+    if test:   # Claude test turn: no affect update
+        _claudetest.note("after-reply mood")
+        return
     try:
         _mood.on_lucy_reply(answer)
         from core import emotion_sync
@@ -692,6 +696,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
             on_sentence = _wrap_directives(on_sentence, user_text=str(message or ""))
 
         recent_history = _sanitize_history(get_history(limit=4, min_id=self._session_min_id))
+        _ct_turn = not skip_critic and _claudetest.active(message)   # Claude test turn (dev channel flag only)
         try:
             from core import bus
             bus.publish(bus.USER_ACTIVITY, text=str(message)[:200])
@@ -702,8 +707,12 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         def _commit_user():   # söz geçmişe/öğrenmeye YALNIZ kapı geçince, bir kez; düzeltme turunun iç istemi hiç (R11-3)
             if not _saved and not skip_critic:
                 _saved.append(1)
-                save_message("user", message)
-                self._learn_queue.put((message, recent_history))
+                if _ct_turn:   # history keeps it, tagged; no learning / relationship memory
+                    save_message("user", f"{_claudetest.TAG} {message}")
+                    _claudetest.note("learning")
+                else:
+                    save_message("user", message)
+                    self._learn_queue.put((message, recent_history))
 
         # TurnPipeline: şerit turda BİR KEZ belirlenir ve tur boyunca değişmez.
         _set_status("Düşünüyorum")
@@ -763,7 +772,9 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
 
         # Ruh hali + gönül alma her şeritte çalışır (LLM'siz, ucuz). Recovery'nin iç
         # çağrıları (skip_critic=True) tur sayacını/ruh halini şişirmesin diye atlanır.
-        if not skip_critic:
+        if _ct_turn:
+            _claudetest.note("turn mood/repair/jealousy")
+        elif not skip_critic:
             try:
                 _mood_before = _mood.emotion_axes()
                 _mood.tick_turn()
@@ -797,7 +808,9 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
             memory_context=memory_context, voice_mode=voice_mode,
             interrupted_context=interrupted_context, routed_query=routed_query,
         )
-        if anlam_box is not None and anlam_box["ev"].is_set():   # C3: öfkeyle ret teklifi; karar Lucy'nin (soul/veto_gate)
+        if _ct_turn:   # Claude test turn: no anger-refusal offer; do it directly (red lines still apply in tools)
+            dyn.append(_claudetest.PROMPT_LINE)
+        elif anlam_box is not None and anlam_box["ev"].is_set():   # C3: öfkeyle ret teklifi; karar Lucy'nin (soul/veto_gate)
             from soul import veto_gate
             dyn.extend(filter(None, [veto_gate.prompt_line(anlam_box.get("anlam"))]))
         system_content = "\n\n".join(parts)
@@ -823,17 +836,17 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
             answer, raw_answer = split_will_tags(answer)   # Adım 3: irade etiketleri yalnız note_reply'a (ham)
             if not gate.tripped and (_lane.tags_only(raw_answer) or (raw_answer.strip() and not answer.strip())):
                 if not skip_critic:   # D-3: yalnız etiket = Lucy sustu; tavır etiketi yine irade'ye ulaşır
-                    remember_reply("", raw=raw_answer)
+                    remember_reply("", raw=raw_answer, test=_ct_turn)
                 return _commit_user() or ""
             answer = "" if gate.tripped else answer
             if answer:
                 # Sohbet şeridi de küslük sayacını/konuşma yorgunluğunu işler (eskiden yalnız
                 # araç şeridi çağırıyordu → sesli sohbette küslük hiç bitmiyordu).
                 if not skip_critic:   # R11-3: düzeltme turu kaydetmez; tek kayıt dış turda
-                    _after_lucy_reply(answer)
+                    _after_lucy_reply(answer, test=_ct_turn)
                     _commit_user()
-                    save_message("assistant", answer)
-                    remember_reply(answer, raw=raw_answer)
+                    save_message("assistant", f"{_claudetest.TAG} {answer}" if _ct_turn else answer)
+                    remember_reply(answer, raw=raw_answer, test=_ct_turn)
                 _emit_task_done(self, answer, tools=0)
                 return answer
             # Eğer model araç/XML çağırmak istediği için boş kaldıysa araçları açıp normal ajan döngüsüne geç
@@ -1156,13 +1169,13 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         if answer == CANCEL_LINE or (stopped and not heard) or _lane.tags_only(raw_answer) \
                 or (raw_answer.strip() and not answer.strip()):
             if not skip_critic and not stopped and raw_answer.strip() and raw_answer != CANCEL_LINE:
-                remember_reply("", raw=raw_answer, acted=tool_call_count > _pre_calls)   # yalnız etiket: tavır/ret ulaşır
+                remember_reply("", raw=raw_answer, acted=tool_call_count > _pre_calls, test=_ct_turn)   # yalnız etiket: tavır/ret ulaşır
             _emit_task_done(self, answer, tools=tool_call_count)
             return CANCEL_LINE if answer == CANCEL_LINE or stopped else ""
         if not skip_critic:   # R11-3: düzeltme (iç) turu geçmişe/belleğe yazmaz; düzeltilen cevabı dış tur BİR KEZ yazar
-            _after_lucy_reply(answer)
-            save_message("assistant", answer)
-            remember_reply(answer, raw=raw_answer, acted=tool_call_count > _pre_calls)
+            _after_lucy_reply(answer, test=_ct_turn)
+            save_message("assistant", f"{_claudetest.TAG} {answer}" if _ct_turn else answer)
+            remember_reply(answer, raw=raw_answer, acted=tool_call_count > _pre_calls, test=_ct_turn)
         _emit_task_done(self, answer, tools=tool_call_count)
         return CANCEL_LINE if heard else answer
 

@@ -58,6 +58,8 @@ def summarize_pending(client, model, up_to_id, complete=None):
             ORDER BY id DESC LIMIT ?
         """, (last, int(up_to_id), MAX_MESSAGES)).fetchall()
     rows = list(reversed(rows))
+    # Claude test turns (`core/claudetest`, history tag) are not a relationship event: kept out of session summaries.
+    rows = [r for r in rows if not str(r["content"] or "").startswith("[claudetest]")]
     if len(rows) < MIN_MESSAGES:
         return None
 

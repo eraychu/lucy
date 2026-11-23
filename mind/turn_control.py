@@ -23,11 +23,22 @@ _apply_changes = _interruption.apply_changes
 _FELT = {"text": "", "at": 0.0}
 
 
+def _claudetest_turn(text, what: str) -> bool:
+    """Claude test turn (`core/claudetest`, dev channel flag for exactly this text): the personality step is skipped."""
+    from core import claudetest
+    if not claudetest.active(text):
+        return False
+    claudetest.note(what)
+    return True
+
+
 def _apply_feelings(anlam, text):
     """A3c: Eray'ın Lucy'ye tutumu (Anlama) duygu motoruna TEK kapıdan işlenir (eskiden mood kelime sözlükleri).
     Başkasına söylenen söz Lucy'yi kırmaz/sevindirmez. Aynı söz kısa sürede ikinci kez anlaşılırsa (araya giren söz
     yeni tura döndüğünde) duygu iki kez sayılmaz."""
     if anlam is None or anlam.kime != "lucy":
+        return
+    if _claudetest_turn(text, "feelings (affect/repair/jealousy)"):
         return
     now = time.monotonic()
     if _FELT["text"] == text and now - _FELT["at"] < 20.0:
@@ -99,6 +110,8 @@ def _apply_will(anlam, text, heard_at=None):
     sınırında ve güven eşiğinde) `core/mind/will` durumu ilerler (kabul / ertelendi / müzakere). Kanıtsız söz hiçbir
     şeyi değiştirmez; kabul hiçbir işi başlatmaz (öneri yalnız sözdür). Ses ve yazılı yol aynı kapıdan. `heard_at`:
     sözün duyulduğu an — Lucy'nin bu söze verdiği cevabın tavır etiketi ile önceki bir cevabın bayat etiketi ayrılır."""
+    if _claudetest_turn(text, "will (proposal answer)"):
+        return
     try:
         from core.mind import will
         will.handle_understanding(anlam, text, heard_at=heard_at)
@@ -121,7 +134,7 @@ def _note_acquaintance(anlam, text, applied, heard_at):
     """C6 T1: the understood utterance goes to the acquaintance book (evidence of Eray's reaction to Lucy's own lines;
     `core/mind/acquaintance`). Runs after the reply event is set, so the reply never waits; a hook error never touches
     the understanding result. Memory append only (debounced save)."""
-    if anlam is None:
+    if anlam is None or _claudetest_turn(text, "acquaintance book"):
         return
     try:
         _acquaintance.note_eray_turn(anlam, text, list(applied or []), heard_at=heard_at)
@@ -135,6 +148,9 @@ def _start_understanding(text, hints=None, running=None):
     `running`: söz araya girdiyse süren işin defter kimliği ("" → yalnız konuşuyordu; None → boşta;
     `core/turn/interruption.apply_changes`). `applied`: gerçekten uygulananlar."""
     box = {"ev": threading.Event(), "anlam": None, "applied": [], "gorev_cevabi": []}
+    from core import claudetest
+    if claudetest.active(text):   # Claude test turn: understanding knows it is a developer test command
+        hints = {**(hints or {}), "claudetest": claudetest.PROMPT_LINE}
     heard_at = time.time()   # söz damgası: bu söze verilen cevabın etiketi bundan sonra yazılır (irade)
 
     def _run():

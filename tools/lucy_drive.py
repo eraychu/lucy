@@ -12,6 +12,8 @@ Kullanım:
   python tools/lucy_drive.py stop                    # Lucy'yi kapatır
   python tools/lucy_drive.py start --dev             # + JARVIS_DEV_API=1, JARVIS_ALLOW_SELF_CAPTURE=1 (yalnız çocuk süreç)
   python tools/lucy_drive.py act ACTION ['{json}']   # /api/debug/act: walk_to|look_at|gesture|say|state (beyni atlar)
+  python tools/lucy_drive.py claudetest "metin" [bekle_sn]   # = say --test: Claude test mode (needs start --dev);
+                                                     # will/affect skipped, red lines/G-SEC/quarantine NOT skipped
 `start` refuses (exit 3) while a C5 live-slot marker exists that this process's LUCY_SLOT_TOKEN does not match, or
 when the main checkout is detached.
 """
@@ -128,10 +130,11 @@ def start(dev: bool = False) -> None:
     print(f"--- pid {p.pid}")
 
 
-def say(text: str, wait: float = 60.0) -> None:
+def say(text: str, wait: float = 60.0, test: bool = False) -> None:
+    """`test`: Claude test mode channel flag (`core/claudetest`); the server honours it only with --dev + localhost."""
     d = _load()
     off = _size()
-    print(_http("/api/command", {"text": text}))
+    print(_http("/api/command", {"text": text, "test": True} if test else {"text": text}))
     t0 = time.time()
     quiet_since = None
     seen = 0
@@ -232,8 +235,9 @@ if __name__ == "__main__":
     elif cmd == "act":
         print(json.dumps(act(sys.argv[2], json.loads(sys.argv[3]) if len(sys.argv) > 3 else {}),
                          ensure_ascii=False))
-    elif cmd == "say":
-        say(sys.argv[2], float(sys.argv[3]) if len(sys.argv) > 3 else 60.0)
+    elif cmd in ("say", "claudetest"):
+        rest = [a for a in sys.argv[2:] if a != "--test"]
+        say(rest[0], float(rest[1]) if len(rest) > 1 else 60.0, test=cmd == "claudetest" or "--test" in sys.argv[2:])
     elif cmd == "tail":
         tail(int(sys.argv[2]) if len(sys.argv) > 2 else 60)
     elif cmd == "shot":

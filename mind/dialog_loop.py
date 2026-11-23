@@ -1168,6 +1168,8 @@ def run_voice_mode(jarvis):
                             _srv_src.set_source("desktop")  # PC mikrofonundan konuşuldu: ses PC'de çalsın
                         except Exception:
                             _swallowed()
+                        from core import claudetest as _ct
+                        _ct.disarm()   # a spoken utterance is never a Claude test turn (channel flag only)
 
                 if text is None:
                     # Yalnızca yoklama turu bitti: bildirimleri teslim edip dinlemeye devam et.

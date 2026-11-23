@@ -23,5 +23,8 @@ Working without Claude Code's tools:
   `suite.py --exec C:/Users/Eraychu/Jarvis -- git commit ...`. Script copies: `ops/devtools/`.
 - Tests: the dedicated test of the module you touched; the full `python tests/run_all.py -j 6` + `python tools/lint.py`
   run inside the gate. Never run Lucy (`run_jarvis3d.py`) from a worktree; live runs only from main under the lock.
+- Technical live tests without personality pushback: `python tools/lucy_drive.py claudetest "<command>" [wait_s]`
+  (Lucy started with `lucy_drive.py start --dev`; localhost channel flag, not text). Will/affect/relationship memory
+  are skipped for that turn; red lines, G-SEC, quarantine and secrets are not. Personality tests use plain `say`.
 - Claude Code "Workflow" scripts (under `~/.claude/projects/...`) are just dependency-ordered task lists; follow the
   ledger plan by hand instead.

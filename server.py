@@ -12,7 +12,7 @@ from typing import Set
 from fastapi import FastAPI, File, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, StrictBool
 
 from core.jarvis_log import get_logger, swallowed as _swallowed
 from core.system_log import system_log, recent as recent_system_logs, ring_size as system_ring_size
@@ -289,6 +289,7 @@ async def desktop_panel():
 
 class CommandPayload(BaseModel):
     text: str
+    test: StrictBool = False   # Claude test mode (core/claudetest): honoured only with JARVIS_DEV_API=1 and from localhost
 
 
 def remember_chat(role: str, text: str):
@@ -478,11 +479,11 @@ def emit_interaction_threadsafe(kind: str, region: str = "?", intensity: float =
         return None
 
 
-def _accept_command(text: str, source: str = "remote"):
+def _accept_command(text: str, source: str = "remote", test: bool = False):
     text = (text or "").strip()
     if not text:
         return False
-    remote_queue.put({"text": text, "source": source})
+    remote_queue.put({"text": text, "source": source, "test": bool(test)})
     remember_chat("user", text)
     _phone_log.info(f"[TELEFON] komut ({source}): {text[:100]}")
     if callable(on_remote_command):
@@ -595,8 +596,11 @@ async def get_vrm():
 
 
 @app.post("/api/command")
-async def remote_command(payload: CommandPayload):
-    ok = _accept_command(payload.text, "http")
+async def remote_command(payload: CommandPayload, request: Request):
+    host = request.client.host if request.client else ""
+    # Claude test mode is a channel flag (never text): dev switch on + localhost, otherwise silently ignored.
+    test = bool(payload.test) and DEV_API and host in api_auth.LOCAL_HOSTS
+    ok = _accept_command(payload.text, "http", test=test)
     return {"status": "ok" if ok else "empty", "received": payload.text}
 
 

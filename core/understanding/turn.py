@@ -45,8 +45,11 @@ def _refusable(anlam: Anlam) -> bool:
     """C3: öfkeli Lucy bu işi reddedebilir mi (`soul/veto_gate.offer`; yapısal, bayrak açık)? Teklif varsa hızlı iş
     beklemez: karar tam beyne gider (yapıp yapmamak Lucy'nin kararı). Duygu okunamazsa teklif yok (hızlı yol aynen)."""
     try:
+        from core import claudetest
         from soul import veto_gate
 
+        if claudetest.active():   # Claude test turn: no anger-refusal offer
+            return False
         return veto_gate.offer(anlam) is not None
     except (ImportError, OSError, ValueError, TypeError, KeyError):
         _swallowed()

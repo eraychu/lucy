@@ -50,19 +50,36 @@ def split_will_tags(answer) -> tuple[str, str]:
     return will.strip_tags(raw), raw
 
 
-def remember_reply(answer, raw=None, acted: bool = False) -> None:
+def remember_reply(answer, raw=None, acted: bool = False, test: bool = False) -> None:
     """Lucy'nin geçmişe yazılan cevabı belleğe (`core.mind.remember`); bellek düşerse tur bozulmaz. `raw`: etiketli
     ham cevap (irade etiketleri; verilmezse `answer`). Boş `answer` (yalnız etiket) belleğe yazılmaz. `acted`: bu turda
     Lucy bir araç çağırdı mı (C3: öfkeyle ret `[ret: …]` yalnız araç çağrılmayan turda kayda geçer).
 
-    Tur 11 R11-3: yalnız kullanıcı turu çağırır; denetim düzeltme turu (`skip_critic`) kaydetmez, hatırlamaz."""
+    Tur 11 R11-3: yalnız kullanıcı turu çağırır; denetim düzeltme turu (`skip_critic`) kaydetmez, hatırlamaz.
+    `test`: Claude test turn (`core/claudetest`) — no memory, will stance or anger-refusal record; the body tag
+    (`[yuru: …]`, an action) still goes through."""
+    text = str(answer if raw is None else raw or "")
+    if test:
+        from core import claudetest
+        claudetest.note("reply memory / will stance / veto record")
+    else:
+        _remember_personal(answer, text, acted)
+    try:
+        # Y1 (söz = eylem, §2.16): cevabın `[yuru: hedef]` etiketi → yürüyüş (core/mind/initiative.note_reply; arka plan).
+        from core.mind import initiative
+        initiative.note_reply(text)
+    except (ImportError, OSError, ValueError, TypeError, KeyError, RuntimeError):
+        _swallowed()
+
+
+def _remember_personal(answer, text, acted) -> None:
+    """Memory, will stance and anger-refusal record of Lucy's reply (skipped on a Claude test turn)."""
     if answer:
         try:
             from core import mind
             mind.remember(answer, "chat")
         except Exception:
             _swallowed()
-    text = str(answer if raw is None else raw or "")
     try:
         # Adım 3 (irade): müzakeredeki isteğe Lucy'nin seçtiği tavır (cevabındaki [tavir: …] / [teklif: …] etiketi).
         from core.mind import will
@@ -75,12 +92,6 @@ def remember_reply(answer, raw=None, acted: bool = False) -> None:
         from soul import veto_gate
         veto_gate.note_reply(text, acted=bool(acted))
     except (ImportError, OSError, ValueError, TypeError, KeyError):
-        _swallowed()
-    try:
-        # Y1 (söz = eylem, §2.16): cevabın `[yuru: hedef]` etiketi → yürüyüş (core/mind/initiative.note_reply; arka plan).
-        from core.mind import initiative
-        initiative.note_reply(text)
-    except (ImportError, OSError, ValueError, TypeError, KeyError, RuntimeError):
         _swallowed()
 
 
