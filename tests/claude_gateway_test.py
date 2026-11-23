@@ -187,7 +187,7 @@ class _FakeCompletions:
 def slot(provider, client):
     s = gw._Slot.__new__(gw._Slot)
     s.provider, s.key_id, s.client = provider, "1", client
-    s.cooldown, s.errors, s.calls = 0.0, 0, 0
+    s.cooldown, s.errors, s.calls, s.disabled = 0.0, 0, 0, False
     return s
 
 

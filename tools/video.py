@@ -248,7 +248,6 @@ def _thumb(img):
     return img.convert("L").resize((160, 90), Image.Resampling.BILINEAR)
 
 
-VIDEO_ACTIVITY_KEY = "video"
 AUDIO_EVIDENCE_SEC = 20.0   # sistem sesi bu kadar sn susarsa "izliyor" kanıtı düşer
 
 
@@ -326,15 +325,10 @@ def _note_audio(rec) -> None:
     _state["audio_at"] = time.monotonic()
     if not _lucy_speaking():   # CT1 B3: Lucy'nin kendi sesi sayfa kanıtı sayılmaz (`audio_since`)
         _state["foreign_audio_at"] = _state["audio_at"]
-    from core import activity
+    from core.activity.feeders import media   # `watching` kaydının tek sahibi (stab1): ikinci kayıt açılmaz
 
-    if activity.touch(VIDEO_ACTIVITY_KEY):
-        return
-    activity.start("watching", key=VIDEO_ACTIVITY_KEY, origin="user" if user_asked else "self",
-                   evidence_source="tools.video", evidence_detail=f"sistem sesi çalıyor (seviye {level:.3f})",
-                   goal="ekranda oynayan videoyu izlemek",
-                   why="Eray birlikte izlemeyi istedi" if user_asked else "sistem sesi algılanınca birlikte izleme",
-                   label=_watch_label(), probe=is_playing)
+    media.note_listening(level, user_asked=user_asked, label=_watch_label(),
+                         why="Eray birlikte izlemeyi istedi" if user_asked else "sistem sesi algılanınca birlikte izleme")
 
 
 def _chunk_sec() -> float:
@@ -395,9 +389,9 @@ def _worker(stop, rec):
     if not _state.get("shared"):
         rec.stop()
     _state["shared"] = False
-    from core import activity
+    from core.activity.feeders import media
 
-    activity.end(VIDEO_ACTIVITY_KEY, outcome="video dinleme durdu")
+    media.listening_stopped("video dinleme durdu")
     log.info("video dinleme durdu")
 
 

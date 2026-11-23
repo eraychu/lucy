@@ -317,6 +317,23 @@ def t_allows_look_karar_once():
         check(W.aktif() is not None, "watching started from the look moment")
 
 
+def t_lucy_ile_konusmak_izlemeyi_bitirmez():
+    """stab1 (E1 01:17–01:21): Eray videoyu izlerken Lucy'ye konuşunca bağlam "lucy_ile" olur; ekrandaki iş hâlâ
+    video (`initiative.work_activity`) → izleme sürer. Ekrandaki iş gerçekten değişince biter."""
+    fresh()
+    with _World():
+        t0 = time.time()
+        _start("izliyor", now=t0)
+        W.note_look("looked", now=t0 + 5)
+        with patch.object(I, "work_activity", lambda: "izliyor"):
+            check(W.tick(_ctx("lucy_ile"), t0 + 6) == "" and W.aktif() is not None,
+                  "talking to Lucy about the video keeps watching")
+        with patch.object(I, "work_activity", lambda: "odaklı_iş"):
+            neden = W.tick(_ctx("lucy_ile"), t0 + 7)
+        check(neden.startswith("Eray'ın etkinliği değişti") and W.aktif() is None,
+              "screen work changed during the chat -> ends")
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("t_") and callable(v)]
     for t in tests:

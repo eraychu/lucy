@@ -3,8 +3,8 @@
 Ağ yok: slotlar sahte istemcidir. Denetlenen:
 - `infer_provider`: "sağlayıcı/model" biçimi (OpenRouter kimliği) her zaman openrouter'dır;
   "deepseek/deepseek-v4.1-flash-1017" DeepSeek API'sine gitmez.
-- 402 / bakiye-ödeme hatası hesap düzeyindedir: anahtar uzun soğumaya (`llm.key_cooldown_max`) alınır, tek açık
-  uyarı yazılır; soğuma bitince kendiliğinden yeniden denenir.
+- 402 / bakiye-ödeme hatası hesap düzeyindedir: anahtar süreç boyunca kapanır, tek açık uyarı yazılır; 600 sn'de bir
+  yeniden denenmez (stab1 2026-11-23, triage #1). Bakiye yüklenince yeniden başlatma geri getirir.
 - Soğumadaki sağlayıcı, sağlıklı bir yedek varken her çağrıda yeniden denenmez (gecikme eklemez); hepsi soğumadaysa
   son çare olarak yine denenir.
 - `_prepare`: düşünmesi kapalı amaçlarda (understand/live/critic/observer) OpenRouter'da reasoning kapalı; Groq'un
@@ -66,7 +66,7 @@ def slot(provider, fail=None, key_id="1"):
     s = gw._Slot.__new__(gw._Slot)
     s.provider, s.key_id = provider, key_id
     s.client = SimpleNamespace(chat=SimpleNamespace(completions=_Completions(fail)))
-    s.cooldown, s.errors, s.calls = 0.0, 0, 0
+    s.cooldown, s.errors, s.calls, s.disabled = 0.0, 0, 0, False
     return s
 
 
@@ -135,48 +135,43 @@ def test_build_chain_acik_openrouter_modeli():
 
 # ---------------------------------------------------------------- 2. 402 = hesap düzeyi
 
-def test_402_uzun_soguma_tek_uyari():
+def test_402_surec_boyunca_kapali_tek_uyari():
     s = slot("deepseek")
     old_log = gw.log
     gw.log = rec = _Log()
     try:
-        t0 = time.time()
         gw._penalize(s, _ApiError(402, "Insufficient Balance"))
-        check(s.cooldown >= t0 + gw.MAX_COOLDOWN - 1, f"402 → azami soğuma: {s.cooldown - t0:.0f} sn")
+        check(s.disabled, "402 → anahtar süreç boyunca kapalı")
         warns = [m for lvl, m in rec.lines if lvl == "warning"]
-        check(len(warns) == 1 and "bakiye" in warns[0].lower(), f"tek açık bakiye uyarısı: {rec.lines}")
-        # Soğuma bitip yine 402 gelirse yeni uyarı yazılmaz (aynı dönem), soğuma yine uzun.
-        s.cooldown = 0.0
+        check(len(warns) == 1 and "bakiye" in warns[0].lower() and "süreç boyunca" in warns[0],
+              f"tek açık bakiye uyarısı: {rec.lines}")
         rec.lines.clear()
         gw._penalize(s, _ApiError(402, "Insufficient Balance"))
-        check(s.cooldown >= time.time() + gw.MAX_COOLDOWN - 1, "tekrar 402 → yine azami soğuma")
-        check(not [m for lvl, m in rec.lines if lvl == "warning"], f"aynı dönemde ikinci uyarı yok: {rec.lines}")
+        check(not rec.lines, f"ikinci 402 yeni satır yazmaz: {rec.lines}")
         # Metinden tanınan ödeme hataları (OpenRouter "insufficient credits", status'suz sarılmış hata).
         s2 = slot("openrouter")
         gw._penalize(s2, RuntimeError("402 Payment Required: Insufficient credits"))
-        check(s2.cooldown >= time.time() + gw.MAX_COOLDOWN - 1, "metinden tanınan ödeme hatası da uzun soğuma")
-        # Sıradan 500 hatası kısa soğuma kalır.
+        check(s2.disabled, "metinden tanınan ödeme hatası da kapatır")
+        # Sıradan 500 hatası kısa soğuma kalır, anahtar kapanmaz.
         s3 = slot("deepseek")
         gw._penalize(s3, _ApiError(500, "server error"))
-        check(s3.cooldown <= time.time() + gw.COOLDOWN_ERROR + 1, f"500 kısa soğuma: {s3.cooldown - time.time():.0f}")
+        check(not s3.disabled and s3.cooldown <= time.time() + gw.COOLDOWN_ERROR + 1,
+              f"500 kısa soğuma: {s3.cooldown - time.time():.0f}")
     finally:
         gw.log = old_log
 
 
-def test_402_sonra_basari_uyari_durumu_sifirlanir():
-    s = slot("deepseek")
-    old_log = gw.log
-    gw.log = rec = _Log()
-    saved = _quiet_metrics()
+def test_kapali_anahtar_secilmez():
+    ds_a, ds_b = slot("deepseek", key_id="1"), slot("deepseek", key_id="2")
+    install({"deepseek": [ds_a, ds_b]})
     try:
-        gw._penalize(s, _ApiError(402, "Insufficient Balance"))
-        gw._record(s, "chat", "deepseek-chat", time.monotonic(), None, ok=True)
-        rec.lines.clear()
-        gw._penalize(s, _ApiError(402, "Insufficient Balance"))
-        check(len([m for lvl, m in rec.lines if lvl == "warning"]) == 1, "başarıdan sonra yeni 402 yine uyarır")
+        ds_a.disabled = True
+        check(all(gw._pick("deepseek") is ds_b for _ in range(3)), "kapalı anahtar sırada atlanır")
+        check(gw.has_keys("deepseek"), "kullanılabilir anahtar varken sağlayıcı sayılır")
+        ds_b.disabled = True
+        check(gw._pick("deepseek") is None and not gw.has_keys("deepseek"), "hepsi kapalıysa sağlayıcı yok")
     finally:
-        gw.log = old_log
-        _restore_metrics(saved)
+        gw.reset_for_tests()
 
 
 # ---------------------------------------------------------------- 3. soğumadaki sağlayıcı atlanır
@@ -197,11 +192,10 @@ def test_sogumadaki_saglayici_her_cagrida_denenmez():
             check(r.choices[0].message.content == "{}", "yedek cevapladı")
         check(len(calls(ds)) == 1, f"402'den sonra DeepSeek yeniden denenmez: {len(calls(ds))} çağrı")
         check(len(calls(orr)) == 3, f"OpenRouter her turda cevaplar: {len(calls(orr))}")
-        # Soğuma bitince kendiliğinden yeniden denenir (bakiye yüklendiyse geri döner).
+        # 600 sn sonra da yeniden denenmez (triage #1: her soğuma sonunda bir başarısız çağrı + gecikme).
         ds.cooldown = time.time() - 1
-        ds.client.chat.completions.fail = None
         gw.create("understand", messages=[{"role": "user", "content": "x"}], max_tokens=10)
-        check(len(calls(ds)) == 2 and len(calls(orr)) == 3, "soğuma bitince DeepSeek yeniden birincil")
+        check(len(calls(ds)) == 1 and len(calls(orr)) == 4, "bakiyesi biten DeepSeek süreç boyunca denenmez")
     finally:
         gw.build_chain = old_chain
         gw.log = old_log

@@ -55,6 +55,28 @@ def main() -> int:
         # POST sırasında dosya henüz yazılmamış olabilir; debounce sonrası yazılır.
         self_state.flush_now()
         check("flush sonrası dosya", self_state.STATE_PATH.is_file())
+
+        # stab1 (swallowed.log 11-22 21:57/23:34): Windows'ta hedefi kısa tutan süreç (antivirüs/dizinleyici)
+        # `os.replace`'i PermissionError ile düşürüyordu; yazım ortak atomik yazıcıyla yeniden dener.
+        import os
+        from unittest.mock import patch
+        real_replace, tries = os.replace, []
+
+        def flaky(src, dst):
+            tries.append(1)
+            if len(tries) == 1:
+                raise PermissionError(5, "Erişim engellendi")
+            return real_replace(src, dst)
+
+        data = self_state.get()
+        data["wind"] = 0.77
+        with patch("os.replace", flaky):
+            self_state._save(data)
+        import json as _json
+        on_disk = _json.loads(self_state.STATE_PATH.read_text(encoding="utf-8"))
+        check("geçici dosya kilidinde yeniden denenir, yazım kaybolmaz", len(tries) == 2 and on_disk.get("wind") == 0.77,
+              f"tries={len(tries)} wind={on_disk.get('wind')}")
+        check("geçici dosya artığı kalmaz", not list(tmp.glob("*.tmp")), str(list(tmp.glob("*"))))
     finally:
         self_state.STATE_PATH = old_path
         self_state._CACHE = old_cache

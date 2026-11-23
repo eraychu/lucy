@@ -273,7 +273,7 @@ async def api_character_state_get():
     """debugPanel'in canlı durum kutusu için character_state.json içeriği."""
     try:
         from core import self_state
-        return self_state.get()
+        return self_state.get_for_client()
     except Exception:
         return {}
 

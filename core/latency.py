@@ -10,9 +10,15 @@ sesli olmayan turlarda (telefon/yazı) `brain.ask` başlatır. İşaretler tur b
     first_audio_at_ms     ilk ses çalmaya başladı   ← kullanıcının hissettiği gecikme
     answer_done_at_ms     ask() döndü
 
-Tur kaydı ask bitince ve ilk ses geldiğinde yazılır (hangisi sonra olursa); ses hiç gelmezse
-bir sonraki tur başında yazılır. Her tur `logs/latency_<gün>.jsonl`'a bir satır + RAM'de son 100
-tur (`summary()` → debugPanel p50/p95).
+Tur kaydı ask bitince ve ilk ses geldiğinde yazılır (hangisi sonra olursa). Cevap sesi bekleyen
+turlar sırayla (FIFO) bekler: hoparlör her akışın İLK sesini bir kez bildirir (`audio_started`) ve
+ses en eski bekleyen tura yazılır — ses yeni tur başladıktan sonra çalsa da kendi turunun kaydına
+gider (stab1 2026-11-23: eskiden yeni tur başı bekleyeni "ses gelmedi" diye kapatıyor, geç gelen
+sesi de yeni tura yazıyordu). Sessiz kalınan tur (Lucy'ye söylenmedi, sessizlik ricası, geri
+bildirim) "sessiz tur" notuyla hemen yazılır; ses çalmadan kesilen akış (`audio_cut`, barge-in)
+"ses kesildi", hiç ses üretemeden biten akış (`audio_failed`) "ses üretilemedi" notu alır. Not
+"ses gelmedi" artık yalnız bekleme sınırını aşan (gerçekten kaybolan) cevaptır. Her tur
+`logs/latency_<gün>.jsonl`'a bir satır + RAM'de son 100 tur (`summary()` → debugPanel p50/p95).
 
     from core import latency
     latency.turn_start(at=son_ses_monotonic, src="voice")
@@ -40,12 +46,16 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 LOGS_DIR = Path(os.environ.get("JARVIS_LOG_DIR") or (BASE_DIR / "logs"))
 
 STALE_SEC = 20.0  # sesli tur saati bu kadar eskiyse (ör. uyandırma sözcüğü yoktu) yeni tur say
+# Mühendislik sınırları (davranış değil): bekleyen cevap sesi en fazla bu kadar bekler / bu kadar tur birikir;
+# aşan "ses gelmedi" notuyla yazılır (gerçekten kaybolmuş cevap). En uzun araç cevabı ~40 sn sürdü (E2/E3).
+AWAIT_MAX_SEC = 120.0
+AWAIT_MAX_TURNS = 4
 
 _LOCK = threading.RLock()
 _t0: float | None = None
 _marks: dict = {}
 _meta: dict = {}
-_pending: dict | None = None   # ask bitti, ilk ses bekleniyor
+_awaiting: deque = deque()   # ask bitti, cevabın ilk sesi bekleniyor (en eski önde): {t0, turn, meta, marks, at}
 _turn = 0
 _RECENT: deque = deque(maxlen=100)
 
@@ -55,11 +65,13 @@ def _now() -> float:
 
 
 def turn_start(at: float | None = None, src: str = "ask") -> None:
-    """Yeni tur. `at` = time.monotonic() cinsinden gerçek başlangıç (konuşmanın bittiği an)."""
+    """Yeni tur. `at` = time.monotonic() cinsinden gerçek başlangıç (konuşmanın bittiği an).
+
+    Önceki cevabın sesi henüz çalmadıysa kayıt KAPATILMAZ: o ses yeni tur sürerken de çalabilir (araç turunun
+    cevabı, Eray'ın araya girdiği söz sırada beklerken) ve kendi turuna yazılır."""
     global _t0, _turn
     with _LOCK:
-        if _pending is not None:  # önceki cevabın sesi hiç gelmedi: yine de kaydet
-            _flush_locked(reason="ses gelmedi")
+        _expire_awaiting_locked()
         # ask'a hiç ulaşmayan sesli tur (uyandırma sözcüğü yok, boş STT) kaydedilmez.
         _t0 = float(at) if at is not None else _now()
         _marks.clear()
@@ -71,7 +83,7 @@ def turn_start(at: float | None = None, src: str = "ask") -> None:
 def ensure_turn() -> None:
     """ask başında: taze bir (sesli) tur saati varsa koru, yoksa şimdi başlat."""
     with _LOCK:
-        fresh = (_t0 is not None and _pending is None and not _marks.get("answer_done_at_ms")
+        fresh = (_t0 is not None and not _marks.get("answer_done_at_ms")
                  and _now() - _t0 < STALE_SEC)
     if not fresh:
         turn_start(src="ask")
@@ -82,7 +94,10 @@ def active() -> bool:
 
 
 def mark_once(name: str) -> None:
-    """`<name>_at_ms` = tur başından bu yana ms. Tekrar çağrılar yok sayılır."""
+    """`<name>_at_ms` = tur başından bu yana ms. Tekrar çağrılar yok sayılır. "first_audio" → `audio_started`."""
+    if name == "first_audio":
+        audio_started()
+        return
     with _LOCK:
         if _t0 is None:
             return
@@ -90,8 +105,42 @@ def mark_once(name: str) -> None:
         if key in _marks:
             return
         _marks[key] = round((_now() - _t0) * 1000)
-        if name == "first_audio" and _pending is not None:
-            _flush_locked()
+
+
+def audio_started() -> None:
+    """Hoparlör bir akışın İLK sesini çalmaya başladı (akış başına bir kez). Ses en eski bekleyen cevaba aittir
+    (cevaplar sırayla seslenir); bekleyen yoksa süren turun ilk sesidir."""
+    with _LOCK:
+        _expire_awaiting_locked()
+        if _awaiting:
+            item = _awaiting.popleft()
+            item["marks"]["first_audio_at_ms"] = round((_now() - item["t0"]) * 1000)
+            _write_locked(item)
+            return
+        if _t0 is None or "first_audio_at_ms" in _marks:
+            return
+        _marks["first_audio_at_ms"] = round((_now() - _t0) * 1000)
+
+
+def _no_audio(reason: str) -> None:
+    with _LOCK:
+        _expire_awaiting_locked()
+        if _awaiting:
+            _write_locked(_awaiting.popleft(), reason)
+            return
+        # Süren turun sesi (ilk cümle TTS'e gitmişti) çalmadan kesildi: tur bitince beklemeden yazılır.
+        if _t0 is not None and "first_audio_at_ms" not in _marks and "first_sentence_at_ms" in _marks:
+            _meta.setdefault("note", reason)
+
+
+def audio_cut() -> None:
+    """Hoparlör henüz hiç ses çalmamış bir akışı kesti (barge-in / yeni söz): bekleyen cevabın sesi gelmeyecek."""
+    _no_audio("ses kesildi")
+
+
+def audio_failed() -> None:
+    """Akış kesilmeden bitti ama hiç ses üretemedi (TTS sağlayıcıları başarısız): gerçek ses kaybı."""
+    _no_audio("ses üretilemedi")
 
 
 def annotate(**kw) -> None:
@@ -116,42 +165,61 @@ def span(name: str):
         record(name, (time.perf_counter() - t) * 1000)
 
 
-def finish(expect_audio: bool = True, **extra) -> None:
-    """ask bitti. İlk ses zaten çaldıysa ya da ses beklenmiyorsa hemen yaz; yoksa ilk sesi bekle."""
-    global _pending
+def finish(expect_audio: bool = True, note: str | None = None, **extra) -> None:
+    """ask bitti. İlk ses zaten çaldıysa, ses beklenmiyorsa ya da ses kesildiyse hemen yaz; yoksa cevabın ilk
+    sesini bekleyenler sırasına koy. `note`: tur notu (ör. "sessiz tur": Lucy bilerek sustu)."""
     with _LOCK:
         if _t0 is None:
             return
         mark_once("answer_done")
         _meta.update({k: v for k, v in extra.items() if v is not None})
-        if not expect_audio or "first_audio_at_ms" in _marks:
+        if note:
+            _meta.setdefault("note", note)
+        if not expect_audio or "first_audio_at_ms" in _marks or _meta.get("note"):
             _flush_locked()
-        else:
-            _pending = dict(_meta)
+            return
+        _awaiting.append({"t0": _t0, "turn": _turn, "meta": dict(_meta), "marks": dict(_marks), "at": _now()})
+        _clear_active_locked()
+        while len(_awaiting) > AWAIT_MAX_TURNS:
+            _write_locked(_awaiting.popleft(), "ses gelmedi")
 
 
 def log_path(day: str | None = None) -> Path:
     return LOGS_DIR / f"latency_{day or datetime.now().strftime('%Y-%m-%d')}.jsonl"
 
 
+def _expire_awaiting_locked() -> None:
+    now = _now()
+    while _awaiting and now - _awaiting[0]["at"] > AWAIT_MAX_SEC:
+        _write_locked(_awaiting.popleft(), "ses gelmedi")
+
+
+def _clear_active_locked() -> None:
+    global _t0
+    _marks.clear()
+    _meta.clear()
+    _t0 = None
+
+
 def _flush_locked(reason: str = "") -> None:
-    global _t0, _pending
     if _t0 is None:
         return
-    rec = {"ts": datetime.now().isoformat(timespec="seconds"), "turn": _turn, **_meta, **_marks}
+    item = {"t0": _t0, "turn": _turn, "meta": dict(_meta), "marks": dict(_marks)}
+    _clear_active_locked()
+    _write_locked(item, reason)
+
+
+def _write_locked(item: dict, reason: str = "") -> None:
+    rec = {"ts": datetime.now().isoformat(timespec="seconds"), "turn": item["turn"], **item["meta"], **item["marks"]}
     from core.data_paths import automated_tag
     if automated_tag():
         rec["auto"] = automated_tag()   # automated run: never counted as Eray's latency
     if reason:
-        rec["note"] = reason
+        rec.setdefault("note", reason)
     if "llm_first_done_at_ms" in rec:
         rec["lane"] = "tool"
     elif "llm_first_token_at_ms" in rec:
         rec["lane"] = "chat"
-    _marks.clear()
-    _meta.clear()
-    _pending = None
-    _t0 = None
     if not any(k.endswith("_ms") for k in rec):
         return
     _RECENT.append(rec)
@@ -164,7 +232,8 @@ def _flush_locked(reason: str = "") -> None:
     try:
         from core.system_log import system_log
         system_log("info", "latency", f"[{rec.get('src', '?')}] "
-                   + " ".join(f"{k}={v}" for k, v in rec.items() if k.endswith("_ms")))
+                   + " ".join(f"{k}={v}" for k, v in rec.items() if k.endswith("_ms"))
+                   + (f" note={rec['note']}" if rec.get("note") else ""))
     except Exception:
         _swallowed()
 
@@ -218,10 +287,10 @@ def report(day: str | None = None) -> None:
 
 
 def _reset_for_tests() -> None:
-    global _t0, _pending, _turn
+    global _t0, _turn
     with _LOCK:
         _t0 = None
-        _pending = None
+        _awaiting.clear()
         _turn = 0
         _marks.clear()
         _meta.clear()

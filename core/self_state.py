@@ -105,9 +105,10 @@ def _save(data: dict) -> None:
         data["updated_at"] = _now()
         from core import state_schema
         state_schema.stamp("character_state", data)
-        tmp = STATE_PATH.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-        tmp.replace(STATE_PATH)
+        # Tek ortak atomik yazım (benzersiz geçici ad + Windows dosya kilidinde yeniden deneme): sabit ".tmp" +
+        # tek `os.replace` antivirüs/dizinleyici kilidinde PermissionError ile düşüyordu (swallowed.log 11-22, stab1).
+        from core.data_paths import atomic_write_json
+        atomic_write_json(STATE_PATH, data, indent=2)
     except Exception:
         _swallowed()
 
@@ -454,6 +455,14 @@ def record_batch(payload: dict, flush_after: bool = False) -> dict:
 def get() -> dict:
     with _LOCK:
         return _load()
+
+
+def get_for_client() -> dict:
+    """İstemci hidrasyonu (`GET /api/character-state`): ruh hali aynası okuma anında duygu otoritesinden tazelenir.
+    Kayıtlı ayna önceki oturumun son yazımıdır; açılışta bayat öfke ("hydrate annoyance=0.93") gösterilmesin (stab1)."""
+    d = get()
+    _mood_mirror(d)
+    return d
 
 
 def _posture_now(d: dict) -> str:

@@ -70,7 +70,7 @@ _rr: dict[str, int] = {}
 class _Slot:
     """Tek bir (sağlayıcı, anahtar) çifti ve sağlık durumu."""
 
-    __slots__ = ("provider", "key_id", "client", "cooldown", "errors", "calls", "billing")
+    __slots__ = ("provider", "key_id", "client", "cooldown", "errors", "calls", "disabled")
 
     def __init__(self, provider, key_id, api_key, base_url):
         self.provider = provider
@@ -86,7 +86,9 @@ class _Slot:
         self.cooldown = 0.0
         self.errors = 0
         self.calls = 0
-        self.billing = False   # son hata bakiye/ödeme (402) mi — uyarı dönem başına bir kez
+        # Hesap bakiyesi/ödeme hatası (402) aldı: süreç boyunca kullanılmaz (stab1). Bakiye bir süreç içinde kendiliğinden
+        # dolmaz; her 600 sn'de bir yeniden denemek yalnız başarısız bir çağrı ve gecikme ekliyordu (triage #1).
+        self.disabled = False
 
 
 def _deepseek_keys() -> list[tuple[str, str]]:
@@ -158,7 +160,8 @@ def slots_for(provider: str) -> list[_Slot]:
 
 
 def has_keys(provider: str) -> bool:
-    return bool(slots_for(provider))
+    """Sağlayıcının KULLANILABİLİR anahtarı var mı (bakiyesi biten, süreç boyunca kapalı anahtar sayılmaz)."""
+    return any(not s.disabled for s in slots_for(provider))
 
 
 def any_keys() -> bool:
@@ -170,8 +173,8 @@ def any_keys() -> bool:
 
 
 def _pick(provider: str):
-    """Sıradaki sağlıklı anahtarı döndürür; hepsi soğumadaysa en erken açılanı."""
-    slots = slots_for(provider)
+    """Sıradaki sağlıklı anahtarı döndürür; hepsi soğumadaysa en erken açılanı. Kapalı (402) anahtar hiç dönmez."""
+    slots = [s for s in slots_for(provider) if not s.disabled]
     if not slots:
         return None
     now = time.time()
@@ -219,16 +222,13 @@ def _penalize(slot: _Slot, exc: Exception):
     status = getattr(exc, "status_code", None)
     text = str(exc).lower()
     if _is_billing(status, text):
-        # Bakiye bitti: tekrar denemek her turda gecikme ekler (canlı: her anlama çağrısı önce 402 yiyordu).
-        # Azami soğuma; bitince kendiliğinden bir kez yeniden denenir (bakiye yüklendiyse geri döner).
+        # Bakiye bitti: hesap düzeyinde, süreç içinde kendiliğinden düzelmez. Anahtar bu süreç boyunca kapanır (tek
+        # uyarı); yedek sağlayıcılar devralır. Bakiye yüklenince Lucy yeniden başlatılınca geri gelir.
         slot.errors += 1
-        slot.cooldown = time.time() + MAX_COOLDOWN
-        if not getattr(slot, "billing", False):
-            slot.billing = True
-            log.warning(f"{slot.provider}#{slot.key_id} hesap bakiyesi/ödeme hatası (HTTP {status}); "
-                        f"{MAX_COOLDOWN:.0f} sn devre dışı, yedek sağlayıcılar devralıyor ({str(exc)[:70]})")
-        else:
-            log.debug(f"{slot.provider}#{slot.key_id} bakiye hâlâ yok; {MAX_COOLDOWN:.0f} sn daha devre dışı")
+        if not slot.disabled:
+            slot.disabled = True
+            log.warning(f"{slot.provider}#{slot.key_id} hesap bakiyesi/ödeme hatası (HTTP {status}); bu süreç boyunca "
+                        f"devre dışı, yedek sağlayıcılar devralıyor ({str(exc)[:70]})")
         return
     rate_limited = status == 429 or "rate limit" in text or "quota" in text
     auth_failed = status in (401, 403)
@@ -318,13 +318,14 @@ def _healthy_first(chain: list[tuple[str, str]]) -> list[tuple[str, str]]:
 
     `_pick` hepsi soğumadaysa yine bir slot döndürür (son çare); bu yüzden 402/401 alan tek anahtarlı sağlayıcı her
     çağrıda yeniden deneniyordu. Sağlıklı yedek varken önce o denenir; soğumadakiler en erken açılandan başlayarak
-    son çare kalır (402'li 600 sn'lik sağlayıcı, 10 sn'lik zaman aşımı soğumasındakinin önüne geçmez).
+    son çare kalır (401'li 600 sn'lik sağlayıcı, 10 sn'lik zaman aşımı soğumasındakinin önüne geçmez). Bakiyesi biten
+    (402) anahtarlar süreç boyunca kapalıdır; yalnız onlardan oluşan sağlayıcı en sona düşer ve `_pick` onu atlar.
     """
     now = time.time()
 
     def opens_at(provider: str) -> float:
-        slots = slots_for(provider)
-        return min(s.cooldown for s in slots) if slots else 0.0
+        slots = [s for s in slots_for(provider) if not s.disabled]
+        return min(s.cooldown for s in slots) if slots else float("inf")
 
     healthy = [p for p in chain if opens_at(p[0]) <= now]
     cooling = sorted((p for p in chain if opens_at(p[0]) > now), key=lambda p: opens_at(p[0]))
@@ -336,8 +337,6 @@ def _record(slot: _Slot, purpose: str, model: str, t0: float, resp, ok=True, exc
     slot.calls += 1
     if not ok and exc is not None:
         _penalize(slot, exc)
-    elif ok:
-        slot.billing = False
     try:
         metrics.record_call(slot.provider, purpose, secs, ok=ok, key_id=slot.key_id, model=model)
     except Exception:

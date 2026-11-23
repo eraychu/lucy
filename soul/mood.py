@@ -177,6 +177,13 @@ def _load() -> dict:
         data["axes"] = axes
         data["history"] = list(data.get("history") or [])[-20:]
         _STATE, _STATE_PATH = data, str(MOOD_PATH)
+        # Kapalı geçen süre de zamandır (stab1 2026-11-23): diskten ilk okumada canlı döngünün AYNI sönüm yasası
+        # (`_decay`) son olaydan bu yana geçen gerçek duvar saatine uygulanır. Eskiden sönüm yalnız bir olayda
+        # çalışıyordu; açılıştaki okumalar (avatar hidrasyonu, bilinç satırı) ~25 sa önceki öfkeyi (0.93, "angry")
+        # aynen gösteriyordu. Açık kırgınlıklar tabandır (`_grievance_floor`) ve küslük okunduğu an hesaplanır —
+        # bilerek süren duygular sürer, ham öfke/utanma/oyunculuk gevşer. Lucy'nin kendi olayı sayılır (eray=False:
+        # Eray'la etkileşim zamanı değişmez).
+        _decay(data, eray=False)
         return data
 
 

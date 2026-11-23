@@ -62,6 +62,7 @@ def _fake_slot(provider, key_id, fail=False, base_url="http://x"):
     slot.cooldown = 0.0
     slot.errors = 0
     slot.calls = 0
+    slot.disabled = False
     slot.client = SimpleNamespace(chat=SimpleNamespace(completions=_FakeCompletions(fail)))
     return slot
 

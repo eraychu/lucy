@@ -215,6 +215,22 @@ def note_look(outcome: str, now: float | None = None) -> None:
     _yer_guncelle(t)
 
 
+def _screen_activity(activity: str) -> str:
+    """Eray's activity on screen for the watch context. Talking to Lucy is not a new activity (the rule the request
+    anchor uses, `initiative.WORK_TRANSPARENT`): while he talks to her about the video the context is still what is on
+    screen (`initiative.work_activity`, refreshed during chat too). Stepping away is not borrowed here — `_away` and
+    the look evidence own that end. stab1 2026-11-23: watching used to end on every sentence to Lucy
+    ("izliyor→lucy_ile") and restart seconds later — E1 01:17–01:21."""
+    try:
+        from core.mind import initiative
+
+        if activity == "lucy_ile":
+            return initiative.work_activity() or activity
+    except (ImportError, AttributeError):
+        _swallowed()
+    return activity
+
+
 def tick(ctx, now: float | None = None) -> str:
     """Initiative tick: end watching when its context is gone or no look came within the urge's lifetime. Returns the
     end reason ("" = still watching / nothing to do)."""
@@ -223,7 +239,7 @@ def tick(ctx, now: float | None = None) -> str:
         a = dict(_S["aktif"]) if _S["aktif"] is not None else None
     if a is None:
         return ""
-    activity = str(getattr(ctx, "activity", "") or "")
+    activity = _screen_activity(str(getattr(ctx, "activity", "") or ""))
     if activity == "görüşme" or not _omni_ok() or not _vision_on():
         neden, ogren = "görüşme ya da mahremiyet", False
     elif _away():

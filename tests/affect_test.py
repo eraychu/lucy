@@ -179,11 +179,43 @@ def test_wiring():
     check(st.get("annoyance") != 0.99, "frontend duygu yazamaz")
 
 
+def test_downtime_decay_at_hydrate():
+    """stab1 (triage #4/C): `annoyance=0.93, mood=angry` ~25 sa kapalı kaldıktan sonra açılışta aynen geri geliyordu —
+    sönüm yalnız bir olayda çalışıyordu. Diskten ilk okumada aynı sönüm yasası geçen gerçek süreye uygulanır; açık
+    kırgınlık tabanı korunur (bilerek süren duygu sürer)."""
+    from soul import mood
+    from soul.affect import grievances as G
+
+    mood.flush()
+    now = time.time()
+    p = Path(tempfile.mkdtemp(prefix="downtime_")) / "mood.json"
+    p.write_text(json.dumps({"schema": 2, "valence": -0.6, "last_ts": now - 25 * 3600, "eray_ts": now - 25 * 3600,
+                             "axes": {"anger": 0.93, "playful": 0.6, "hurt": 0.2}, "grievances": [],
+                             "appraisals": []}), encoding="utf-8")
+    mood.MOOD_PATH, mood._STATE = p, None
+    ax = mood.emotion_axes()
+    check(ax["anger"] < 0.05 and ax["playful"] < 0.05, f"ham öfke kapalı geçen sürede gevşer: {ax}")
+    check(ax["label"] != "angry", f"açılış etiketi bayat öfke değil: {ax['label']}")
+    check(mood._load()["eray_ts"] == now - 25 * 3600, "Eray'la etkileşim zamanı değişmez (Lucy'nin kendi olayı)")
+    check(abs(mood.emotion_axes()["anger"] - ax["anger"]) < 1e-6, "ikinci okuma yeniden söndürmez (tek sefer)")
+
+    data = {"grievances": []}
+    G.open_(data, "insult", "test kırgınlığı", 0.9, now=now - 60)
+    _hurt_floor, anger_floor = G.floor(data, now)
+    p2 = p.parent / "mood2.json"
+    p2.write_text(json.dumps({"schema": 2, "last_ts": now - 25 * 3600, "axes": {"anger": 0.93},
+                              "grievances": data["grievances"], "appraisals": []}), encoding="utf-8")
+    mood.MOOD_PATH, mood._STATE = p2, None
+    a2 = mood.emotion_axes()["anger"]
+    check(anger_floor > 0.0 and a2 >= anger_floor - 1e-3, f"açık kırgınlık öfke tabanı korunur: {a2} ≥ {anger_floor}")
+    _fresh()
+
+
 def main():
     for fn in (test_shake_grievance_and_partial_apology, test_insult_needs_time_not_one_word,
                test_touch_causes_turkish_and_no_numbers, test_absence_and_notice,
                test_presence_bus_triggers_absence, test_patience_zero_is_zero, test_expression_caring,
-               test_migration_backup, test_wiring):
+               test_migration_backup, test_wiring, test_downtime_decay_at_hydrate):
         fn()
     print(f"DUYGU OTORITESI TESTI GECTI ({PASS} kontrol)")
 

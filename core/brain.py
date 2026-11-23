@@ -633,7 +633,11 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         finally:   # tur başında açılan iş kapanır; iptal DURUMDUR (cancel_event), cevap metni değil (tur 8 N2)
             _lane.end_turn(out, ok, cancelled=out == CANCEL_LINE or _lane.cancel_set(args, kwargs), owner=own)
             try:
-                latency.finish(expect_audio=bool(kwargs.get("voice_mode")), ok=ok)
+                # Boş cevap = Lucy sustu (söz başkasına, sessizlik ricası, geri bildirim): ses beklenmez, tur
+                # "sessiz tur" notuyla yazılır (stab1: eskiden sonraki turda "ses gelmedi" sanılıyordu).
+                voice, spoken = bool(kwargs.get("voice_mode")), bool(str(out or "").strip())
+                latency.finish(expect_audio=voice and spoken, ok=ok,
+                               note="sessiz tur" if voice and ok and not spoken else None)
             except Exception:
                 _swallowed()
 

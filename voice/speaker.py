@@ -165,6 +165,15 @@ def strip_emotion_tags(text):
     return re.sub(r"\s+", " ", re.sub(r"\[[^\]\n]{1,80}\]", " ", text or "")).strip()
 
 
+def _report_no_audio(kind: str) -> None:
+    """Gecikme ölçümüne: bir akış hiç ses çalmadan kesildi ("cut") ya da bitti ("failed")."""
+    try:
+        from core import latency
+        (latency.audio_cut if kind == "cut" else latency.audio_failed)()
+    except Exception:
+        _swallowed()
+
+
 def clean_text_for_speech(text, fish_tags=False):
     """TTS öncesi metni temizler.
 
@@ -258,6 +267,9 @@ class JarvisSpeaker:
 
         self._play_lock = threading.Lock()
         self._current_stop_event = None
+        # stab1: ilk sesi çalan son akışın stop_event'i — gecikme ölçümüne akış başına BİR "ilk ses" bildirilir,
+        # hiç ses çalmadan kesilen/biten akış ayrıca bildirilir (core/latency: hangi cevabın sesi geldi/gelmedi).
+        self._audio_started_for = None
         self._text_queue = None
         self._audio_queue = None
         self._synth_thread = None
@@ -550,11 +562,13 @@ class JarvisSpeaker:
                 _swallowed()
             jarvis_bridge.set_emotion(_emo, hold_ms=_hold)
         jarvis_bridge.set_state("speaking")
-        try:
-            from core import latency
-            latency.mark_once("first_audio")
-        except Exception:
-            _swallowed()
+        if self._audio_started_for is not stop_event:
+            self._audio_started_for = stop_event
+            try:
+                from core import latency
+                latency.audio_started()
+            except Exception:
+                _swallowed()
 
         # Komut telefondan geldiyse ve telefon sesi açıksa ses yalnızca telefonda çalar (PC susar).
         # Telefon bağlı değilse ya da sesi açmadıysa otomatik olarak PC hoparlörüne düşer.
@@ -673,6 +687,9 @@ class JarvisSpeaker:
                 _release_speaking_state()
                 # stop() ile kesilmediyse akış doğal olarak tamamlanmıştır.
                 self._stream_completed = not stop_event.is_set()
+            if (not stop_event.is_set() and getattr(stop_event, "has_speech", False)
+                    and self._audio_started_for is not stop_event):
+                _report_no_audio("failed")   # akış bitti, tek ses çalınamadı (TTS sağlayıcıları başarısız)
 
     def _run_cached(self, cache_path, text, stop_event):
         try:
@@ -738,6 +755,8 @@ class JarvisSpeaker:
             clean = clean_text_for_speech(text, fish_tags=getattr(self, "_fish_tags", False))
             if clean:
                 self._pending_texts.append(clean)
+                if self._current_stop_event is not None:
+                    self._current_stop_event.has_speech = True   # bu akışa söylenecek söz verildi (ölçüm)
             self._text_queue.put(text)
 
     def end_stream(self):
@@ -814,6 +833,11 @@ class JarvisSpeaker:
 
     def stop(self):
         self._epoch += 1
+        if (self._speaking and self._current_stop_event is not None
+                and getattr(self._current_stop_event, "has_speech", False)
+                and self._audio_started_for is not self._current_stop_event
+                and not self._current_stop_event.is_set()):
+            _report_no_audio("cut")   # süren akış hiç ses çalmadan kesiliyor (barge-in / yeni söz)
         if self._current_stop_event is not None:
             self._current_stop_event.set()
         if self._text_queue is not None:

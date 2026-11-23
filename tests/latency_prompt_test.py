@@ -60,7 +60,14 @@ def test_edge_cases() -> None:
     check("ask'a ulaşmayan sesli tur kaydedilmez", len(L._RECENT) == 0)
     L.finish(expect_audio=True)
     L.turn_start(src="voice")
-    check("ses hiç gelmediyse sonraki turda notla yazılır",
+    check("yeni tur başı bekleyen cevabı kapatmaz (sesi hâlâ çalabilir)", len(L._RECENT) == 0, str(list(L._RECENT)))
+    old_max = L.AWAIT_MAX_SEC
+    try:
+        L.AWAIT_MAX_SEC = -1.0   # her bekleyen sınırı aşmış sayılır (saat çözünürlüğünden bağımsız)
+        L.turn_start(src="voice")
+    finally:
+        L.AWAIT_MAX_SEC = old_max
+    check("bekleme sınırını aşan cevap 'ses gelmedi' notuyla yazılır",
           len(L._RECENT) == 1 and L._RECENT[-1].get("note") == "ses gelmedi", str(list(L._RECENT)))
     L._reset_for_tests()
     for v in (100, 200, 300, 400, 1000):
@@ -70,6 +77,99 @@ def test_edge_cases() -> None:
     s = L.summary("voice")
     check("p50/p95 özeti", s["turns"] == 5 and s["first_audio"]["p50"] >= 300 and s["first_audio"]["p95"] >= 1000,
           str(s))
+
+
+def test_audio_attribution() -> None:
+    """stab1 (#3 "ses gelmedi"): Eray'ın oturumlarındaki 7 kaydın hiçbiri TTS kaybı değildi; ölçüm cevabı yanlış
+    tura bağlıyordu. Gerçek dizilerin yeniden üretimi."""
+    # E2 11-21 04:19: 37 sn'lik araç turunun cevabı, Eray'ın araya girdiği söz yeni tur olarak başladıktan SONRA
+    # çaldı → eski kod: eski tur "ses gelmedi", yeni tur first_audio=657 ms (eski cevabın sesi).
+    L._reset_for_tests()
+    L.turn_start(at=time.monotonic() - 0.5, src="voice")
+    L.ensure_turn()
+    L.mark_once("first_sentence")
+    L.finish(expect_audio=True)
+    L.turn_start(src="voice")            # "Not al sonra bunu" sırada bekliyordu, hemen yeni tur
+    L.ensure_turn()
+    L.audio_started()                    # eski cevabın sesi şimdi çalıyor
+    check("geç çalan ses kendi (eski) turuna yazılır", len(L._RECENT) == 1 and "note" not in L._RECENT[-1]
+          and L._RECENT[-1].get("first_audio_at_ms", 0) >= 500, str(list(L._RECENT)))
+    L.mark_once("first_sentence")
+    L.finish(expect_audio=True)
+    check("yeni tur eski sesi kendi ilk sesi saymaz", len(L._RECENT) == 1, str(list(L._RECENT)))
+    L.audio_started()
+    check("yeni turun kendi sesi ona yazılır", len(L._RECENT) == 2 and L._RECENT[-1]["turn"] == 2, str(list(L._RECENT)))
+
+    # E1 11-23 01:07:17: söz başkasınaydı ("Lucy'ye söylenmedi") → ask "" döndü; eski kod sonraki tur başında
+    # "ses gelmedi" yazıyordu. Sessiz tur hemen ve doğru notla yazılır, sonraki turun sesini çalmaz.
+    L._reset_for_tests()
+    L.turn_start(at=time.monotonic() - 0.2, src="voice")
+    L.ensure_turn()
+    L.finish(expect_audio=False, note="sessiz tur")
+    check("sessiz tur hemen 'sessiz tur' notuyla yazılır",
+          len(L._RECENT) == 1 and L._RECENT[-1].get("note") == "sessiz tur", str(list(L._RECENT)))
+    L.turn_start(src="voice")
+    L.ensure_turn()
+    L.mark_once("first_sentence")
+    L.audio_started()
+    L.finish(expect_audio=True)
+    check("sonraki tur kendi sesiyle notsuz yazılır", len(L._RECENT) == 2 and "note" not in L._RECENT[-1]
+          and "first_audio_at_ms" in L._RECENT[-1], str(list(L._RECENT)))
+
+    # E3 11-20 20:19:15: cevap ekrana yazıldı, Eray konuşmaya başladı, akış ilk sesten önce kesildi (barge-in).
+    L._reset_for_tests()
+    L.turn_start(src="voice")
+    L.ensure_turn()
+    L.mark_once("first_sentence")
+    L.finish(expect_audio=True)
+    L.audio_cut()
+    check("çalmadan kesilen bekleyen cevap 'ses kesildi'",
+          len(L._RECENT) == 1 and L._RECENT[-1].get("note") == "ses kesildi", str(list(L._RECENT)))
+    L.turn_start(src="voice")            # sohbet şeridi: kesme tur sürerken
+    L.ensure_turn()
+    L.mark_once("first_sentence")
+    L.audio_cut()
+    L.finish(expect_audio=True)
+    check("tur sürerken kesilen ses tur bitince beklemeden yazılır",
+          len(L._RECENT) == 2 and L._RECENT[-1].get("note") == "ses kesildi", str(list(L._RECENT)))
+    L.turn_start(src="voice")
+    L.ensure_turn()
+    L.mark_once("first_sentence")
+    L.finish(expect_audio=True)
+    L.audio_failed()
+    check("hiç ses üretemeyen akış 'ses üretilemedi' (gerçek kayıp)",
+          len(L._RECENT) == 3 and L._RECENT[-1].get("note") == "ses üretilemedi", str(list(L._RECENT)))
+
+
+def test_speaker_reports_once_per_stream() -> None:
+    """Hoparlör akış başına bir ilk ses bildirir; ses çalmadan kesilen akışı bildirir (gerçek Speaker, sahte TTS)."""
+    from voice import speaker as S
+
+    calls: list[str] = []
+    sp = object.__new__(S.JarvisSpeaker)
+    sp._audio_started_for = None
+    sp._speaking = True
+    sp._pending_texts = []
+    sp._text_queue = None
+    sp._epoch = 0
+    sp._play_lock = threading.Lock()
+    sp._mixer_ready = False
+    sp._channel = None
+    sp._last_interrupt = None
+    sp._stream_completed = False
+    ev = threading.Event()
+    ev.has_speech = True
+    sp._current_stop_event = ev
+    sp._audio_queue = None
+    with patch.object(L, "audio_cut", lambda: calls.append("cut")),          patch.object(L, "audio_started", lambda: calls.append("start")),          patch.object(S.jarvis_bridge, "send_audio_stop", lambda: None):
+        S.JarvisSpeaker.stop(sp)
+        check("ilk sesten önce kesilen akış bildirilir", calls == ["cut"], str(calls))
+        calls.clear()
+        ev2 = threading.Event()
+        ev2.has_speech = True
+        sp._current_stop_event, sp._speaking, sp._audio_started_for = ev2, True, ev2
+        S.JarvisSpeaker.stop(sp)
+        check("sesi çalmış akışın kesilmesi 'kesildi' sayılmaz", calls == [], str(calls))
 
 
 def _fake_jarvis(B, captured):
@@ -128,6 +228,13 @@ def test_prompt_order_and_ask_latency() -> None:
           len(msgs) > 4 and "202" in msgs[4]["content"] and "202" not in msgs[0]["content"])
     check("eski uzun geçmiş mesajı kısaltılır", len(msgs[2]["content"]) < 2100 if len(msgs) > 2 else False)
     rec = L._RECENT[-1] if L._RECENT else {}
+    L._reset_for_tests()
+    j2 = _fake_jarvis(B, [])
+    j2._ask_impl = lambda *a, **k: ""   # E1 01:07:17: söz başkasınaydı, Lucy sustu
+    with patch("core.agent_events.emit"):
+        j2.ask("Doruk diyor ki beni içeri almadı.", voice_mode=True)
+    rec2 = L._RECENT[-1] if L._RECENT else {}
+    check("sesli turda boş cevap: ses beklenmez, 'sessiz tur'", rec2.get("note") == "sessiz tur", str(rec2))
     check("yazılı turda ask kaydı (ses beklenmez)", rec.get("src") == "ask" and "first_sentence_at_ms" in rec
           and "answer_done_at_ms" in rec, str(rec))
 
@@ -173,7 +280,7 @@ def test_gateway() -> None:
 
 
 def main() -> int:
-    for fn in (test_voice_turn, test_edge_cases, test_prompt_order_and_ask_latency, test_budget, test_gateway):
+    for fn in (test_voice_turn, test_edge_cases, test_audio_attribution, test_speaker_reports_once_per_stream, test_prompt_order_and_ask_latency, test_budget, test_gateway):
         try:
             fn()
         except Exception as exc:

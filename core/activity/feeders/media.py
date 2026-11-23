@@ -5,8 +5,12 @@
 
 Kanıt = sistem sesi GERÇEKTEN çalıyor (Omni'nin paylaşılan ses kaydedicisi) VE ön plandaki ya da az önce
 görülen pencere bir medya penceresi (YouTube, Netflix, VLC…). İkisi birden yoksa başlamaz (ilke 12).
-Kayıt kanıtı kaynağına yeniden sorar (`is_playing`); ses 20 sn susarsa etkinlik kendiliğinden biter.
-`tools/video` kendi dinleme oturumunu yürütüyorsa (anahtar "video") ikinci kayıt açılmaz.
+Kayıt kanıtı kaynağına yeniden sorar (`evidence`); ses 20 sn susarsa etkinlik kendiliğinden biter.
+
+Tek kayıt, tek sahip (stab1 2026-11-23): `watching` yalnız bu modülün `KEY` kaydıdır. `tools/video`'nun dinleme
+oturumu ayrı bir kayıt AÇMAZ; duyduğu sesi `note_listening` ile aynı kayda kanıt olarak verir. Eskiden iki kayıt
+("media" + "video") yan yana açılıyor, biri kanıtını kaybedince "izleme bitti/başladı" diye çırpınıyordu (E1
+01:16–01:21: 4 dk'da 5 kez). Kaydın sorgusu iki kaynaktan birinin hâlâ doğrulamasıdır.
 
 Windows medya oturumu (SMTC, `winsdk`) "oynuyor" diyorsa o da ses kanıtı sayılır; medya penceresi iki monitörde de
 aranır (Ekran Durumu, ADR-043 A4).
@@ -59,15 +63,49 @@ def observe(level: float, title: str, now: float | None = None, smtc_playing: bo
         return ""
     from core import activity
 
-    if activity.is_active("video"):          # tools/video kendi oturumunu yürütüyor
-        return ""
     if activity.touch(KEY):
         return "touched"
     d = activity.start("watching", key=KEY, origin="self", evidence_source="omni.media",
                        evidence_detail=f"sistem sesi çalıyor + medya penceresi ({title_seen[:50]})",
                        goal="ekranda oynayan videoyu Eray'la izlemek",
-                       why="medya penceresinde ses çalıyor", label=_label(title_seen), probe=is_playing)
+                       why="medya penceresinde ses çalıyor", label=_label(title_seen), probe=evidence)
     return "started" if getattr(d, "accepted", False) else ""
+
+
+def _listening_playing() -> bool:
+    try:
+        from tools import video
+
+        return bool(video.is_playing())
+    except ImportError:
+        return False
+
+
+def evidence() -> bool:
+    """Kaydın sorgusu: Omni medya kanıtı ya da video dinleme oturumunun gerçek sesi (biri yeter)."""
+    return is_playing() or _listening_playing()
+
+
+def note_listening(level: float, *, user_asked: bool, label: str, why: str, detail: str = "") -> str:
+    """`tools/video` dinleme oturumu sistem sesini gerçekten duydu: aynı `watching` kaydını başlat/tazele.
+    Döndürür: "started" | "touched" | ""."""
+    from core import activity
+
+    if activity.touch(KEY):
+        return "touched"
+    d = activity.start("watching", key=KEY, origin="user" if user_asked else "self", evidence_source="tools.video",
+                       evidence_detail=detail or f"sistem sesi çalıyor (seviye {float(level or 0.0):.3f})",
+                       goal="ekranda oynayan videoyu izlemek", why=why, label=label, probe=evidence)
+    return "started" if getattr(d, "accepted", False) else ""
+
+
+def listening_stopped(outcome: str = "video dinleme durdu") -> None:
+    """Dinleme oturumu kapandı: Omni hâlâ oynayan bir medya görmüyorsa izleme biter (görüyorsa sürer)."""
+    if is_playing():
+        return
+    from core import activity
+
+    activity.end(KEY, outcome=outcome)
 
 
 def reset_for_tests() -> None:
