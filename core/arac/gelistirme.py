@@ -225,6 +225,8 @@ def _test(args: dict, b) -> str:
         return f"Bu hâl zaten terfi edildi (anlık kopya #{s['snapshot_id']}); yeni sürüm için kodu değiştir."
     r = promote.test_et(s["snapshot_id"])
     testler = ", ".join(f"{t['test']} {'geçti' if t['gecti'] else 'geçmedi'}" for t in r["testler"]) or "-"
+    if r.get("test_daha"):
+        testler += f", … {r['test_daha']} test daha"
     if r["gecti"]:
         return (f"Testler geçti (anlık kopya #{s['snapshot_id']}, özet {s['tree_hash'][:12]}): {testler}. "
                 "Bu hâli değiştirmeden eklenti(islem=terfi) ile kurabilirim.")

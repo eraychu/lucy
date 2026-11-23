@@ -471,10 +471,13 @@ def _yazma(c: _C, hedefler: list, ustune: bool | None, ustune_olasi: bool = Fals
         if shell._git_internal(p):
             if c.lucy and own not in _GEVSEK:
                 out.append(_lucy_yazamaz(c, own, _ad(c, p), "değiştirilecekti"))
-            else:
-                out.append(_B(opak=True, ne=f"{_ad(c, p)} değiştirilecek",
-                              neden="git iç dosyası (kanca/ayar) — git onu sonra çalıştırır", kanit=("git_ic",)))
-            continue
+                continue
+            out.append(_B(opak=True, ne=f"{_ad(c, p)} değiştirilecek",
+                          neden="git iç dosyası (kanca/ayar) — git onu sonra çalıştırır", kanit=("git_ic",)))
+            if own in _GEVSEK:
+                continue
+            # Eray's / CORE's `.git` file: also an ordinary overwrite of data — fall through to the snapshot,
+            # yikim and kökensiz checks below (`_karar` merges the findings by the strongest action).
         if own in _GEVSEK:
             continue
         ad = _ad(c, p)

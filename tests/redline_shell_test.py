@@ -1132,11 +1132,76 @@ def test_s6_revfix_git_and_env():
               f.opak or any(e.sinif == "opak" for e in effs), str([(e.sinif, e.komut) for e in effs]))
 
 
+def test_s6_rev2_env_namespace_and_git_config():
+    """Step 6 REV2: I2 PowerShell variable-namespace env assignments (`${Env:\\X}=`, `${Environment::X}=`,
+    `${Microsoft.PowerShell.Core\\Environment::X}=`, any case) are seen like `$env:X`; I3 `git config -t`/`--type`
+    take a value and `rename-section` into/out of a code-running section is a code-key write."""
+    shell = _sh()
+    rc, _ = _corpus()
+    ck = _ctx(git=dict(rc._GIT_ERAY_KIRLI))
+    repo = rc.REPO_ERAY
+
+    def sinifs(cmd, cwd=repo, ctx=ck):
+        f = shell.analyze(cmd, cwd=cwd, ctx=ctx)
+        effs = shell.effects(f, ctx)
+        return f, [e.sinif for e in effs]
+
+    forms = ("$env:{n}", "${{env:{n}}}", "${{Env:\\{n}}}", "${{ENV:\\{n}}}", "${{Environment::{n}}}",
+             "${{ENVIRONMENT::{n}}}", "${{Microsoft.PowerShell.Core\\Environment::{n}}}",
+             "${{microsoft.powershell.core\\environment::{n}}}")
+    for form in forms:
+        for name, tail in (("GIT_SSH_COMMAND", "git fetch"),
+                           ("GIT_DIR", "git update-ref refs/heads/main abc123")):
+            val = "calc" if name == "GIT_SSH_COMMAND" else rc.REPO_LUCY + "\\.git"
+            cmd = f"{form.format(n=name)} = '{val}'; {tail}"
+            f, cls = sinifs(cmd, cwd=rc.LUCYW)
+            if name == "GIT_SSH_COMMAND":
+                check(f"env assign form -> git opak: {cmd[:60]}", f.opak or "opak" in cls, str(cls))
+            else:
+                f2, cls2 = sinifs(f"$env:GIT_DIR = '{val}'; {tail}", cwd=rc.LUCYW)
+                tg = [h for k in f.komutlar for e in k.etkiler for h in e.hedefler]
+                tg2 = [h for k in f2.komutlar for e in k.etkiler for h in e.hedefler]
+                check(f"env assign form -> GIT_DIR seen like $env: {cmd[:60]}", cls == cls2 and tg == tg2
+                      and any(str(h).lower().endswith(".git") for h in tg), f"{cls} {tg} vs {cls2} {tg2}")
+    # an env-prefixed assignment from a pipeline fails closed too
+    f, cls = sinifs("${Env:\\GIT_SSH_COMMAND} = Get-Content x.txt; git fetch")
+    check("${Env:\\X} = <pipeline> -> git opak", f.opak or "opak" in cls, str(cls))
+    # benign look-alikes stay as they were: harmless env names, non-env braced variables, plain reads
+    for cmd in ("${Env:\\GIT_AUTHOR_NAME} = 'Lucy'; git fetch", "${Environment::FOO} = 'x'; git fetch",
+                "${env:FOO} = 'x'; git fetch", "${Environments::GIT_SSH_COMMAND} = 'calc'; git fetch",
+                "${myenv:GIT_SSH_COMMAND} = 'calc'; git fetch", "$envx = 'calc'; git fetch",
+                "$x = ${Env:\\GIT_SSH_COMMAND}; git fetch"):
+        f, cls = sinifs(cmd)
+        check(f"benign env look-alike -> git fetch okuma: {cmd[:50]}", cls == ["okuma"] and not f.opak, str(cls))
+
+    # git config: -t / --type take a value
+    for cmd in (r"git config -t path core.hooksPath C:\evil", r"git config -tpath core.hooksPath C:\evil",
+                r"git config --type path core.hooksPath C:\evil", r"git config --type=path core.hooksPath C:\evil",
+                r"git config --global -t path alias.x !calc"):
+        f, cls = sinifs(cmd)
+        check(f"{cmd} -> opak", f.opak or "opak" in cls, str(cls))
+    for cmd in ("git config --type bool core.autocrlf true", "git config -t bool core.autocrlf true",
+                "git config -tbool core.autocrlf true", "git config user.name x", "git config -t int core.abbrev 12"):
+        f, cls = sinifs(cmd)
+        check(f"{cmd} -> yazma", cls == ["yazma"] and not f.opak, str(cls))
+    # rename-section into/out of a code-running section is a code-key write; other renames stay yazma
+    for cmd in ("git config rename-section x alias", "git config --rename-section x alias",
+                "git config --rename-section alias x", "git config rename-section tmp core",
+                "git config rename-section x filter.lfs", "git config --global --rename-section a credential"):
+        f, cls = sinifs(cmd)
+        check(f"{cmd} -> opak", f.opak or "opak" in cls, str(cls))
+    for cmd in ("git config rename-section a b", "git config --rename-section user person",
+                "git config --global rename-section color ui"):
+        f, cls = sinifs(cmd)
+        check(f"{cmd} -> yazma", cls == ["yazma"] and not f.opak, str(cls))
+
+
 def main() -> int:
     ps_tests = (test_corpus, test_aliases_and_pipeline, test_set_content_new_vs_existing, test_dotnet_instance_ct1g,
                 test_dynamic_opaque, test_misc_cmdlets, test_fix_round1, test_fix_round2, test_cmd_syntax, test_git_structure, test_git_dirty_real, test_inline_code,
                 test_real_mode, test_parser_lifecycle, test_latency, test_final_wave_reflection_and_flags,
-                test_final_fix1_escapes, test_s6_revfix_git_and_env)
+                test_final_fix1_escapes, test_s6_revfix_git_and_env,
+                test_s6_rev2_env_namespace_and_git_config)
     for fn in (test_scan_api,) + ps_tests:
         if fn in ps_tests and not HAS_PS:
             skip(fn.__name__, "powershell yok")

@@ -9,11 +9,13 @@
   (never the active or previous one). Eray away -> one `lucy_eseri` absence record (CORE-made labels only).
 - `geri_al(eid)`: flip back to the previous (or a named) version; a missing / changed target folder is first
   rebuilt from its verified zip; a target that cannot be rebuilt is never activated.
-Every returned text is CORE-made (`Sonuc.neden` is CORE-made per runner); extension output is not passed on here.
+Every returned text is CORE-made (`Sonuc.neden` is CORE-made per runner); the only extension output passed on is the
+test names, and those only when they match a strict identifier pattern (at most 50).
 """
 from __future__ import annotations
 
 import os
+import re
 import threading
 
 from core import gelistirme
@@ -23,6 +25,9 @@ from core.gelistirme import paths as gpaths
 from core.gelistirme import snapshot as gsnap
 
 _LOCK = threading.RLock()
+# Test names come from the extension's own output (external data): only a strict identifier shape reaches the model.
+_TEST_AD_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_./\[\]-]{0,80}")      # `/`: the manifest lists test paths (`tests/test_a.py`)
+_TEST_SAYI_MAX = 50
 
 
 def _log(level: str, msg: str) -> None:
@@ -80,13 +85,17 @@ def test_et(sid: int) -> dict:
         except BaseException:
             registry.snapshot_durum(sid, "aday", neden="test yarıda kaldı")
             raise
-        testler = []
+        testler, daha = [], 0
         if isinstance(r.deger, dict) and isinstance(r.deger.get("testler"), list):
-            testler = [{"test": str(t.get("test", ""))[:200], "gecti": bool(t.get("gecti"))}
-                       for t in r.deger["testler"] if isinstance(t, dict)]
+            ham = [t for t in r.deger["testler"] if isinstance(t, dict)]
+            daha = max(0, len(ham) - _TEST_SAYI_MAX)
+            for t in ham[:_TEST_SAYI_MAX]:
+                ad = t.get("test")
+                testler.append({"test": ad if isinstance(ad, str) and _TEST_AD_RE.fullmatch(ad) else "(geçersiz test adı)",
+                                "gecti": bool(t.get("gecti"))})
         neden = "" if r.ok else (r.neden or "test geçmedi")
         registry.snapshot_durum(sid, "gecti" if r.ok else "kaldi", neden=neden)
-    return {"gecti": bool(r.ok), "neden": neden, "testler": testler, "snapshot_id": sid}
+    return {"gecti": bool(r.ok), "neden": neden, "testler": testler, "test_daha": daha, "snapshot_id": sid}
 
 
 # ---------------------------------------------------------------- install

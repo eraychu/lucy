@@ -747,12 +747,47 @@ def test_s6_revfix_git_internal_yazma() -> None:
     check("_yazma normal Lucy file stays serbest", k_ok.eylem == "serbest", k_ok.eylem)
 
 
+def test_s6_rev2_git_internal_eray_snapshot() -> None:
+    """Step 6 REV2 I1: a `.git` file of Eray's behaves like a normal overwrite (snapshot / yikim / kökensiz), on top of
+    the opaque `git_ic` finding; Lucy-owned `.git` files stay opaque only."""
+    from core.redline import red_line
+    from core.turn import provenance
+
+    RC = _RC()
+    p = RC.DOC + r"\proj\.git\config"
+    pn = RC.DOC + r"\proj\notes.txt"
+    ye = provenance.eray("ayar dosyasına yaz")
+    for anlik in (False, True):
+        ctx = copy.deepcopy(RC.ORTAM)
+        ctx.update(yargic=None, varlik="present", yollar={p: RC._yol(boyut_mb=0.01, anlik_goruntu=anlik),
+                                                          pn: RC._yol(boyut_mb=0.01, anlik_goruntu=anlik)},
+                   surecler={}, gui=None, git=None, dosya_icerikleri={}, lucy_hesaplari=[])
+        k = red_line("write_file", {"path": p, "content": "x"}, ye, ctx=ctx)
+        kn = red_line("write_file", {"path": pn, "content": "x"}, ye, ctx=ctx)
+        if not anlik:
+            check("Eray .git\\config + yedek yok -> onay yikim (normal dosya gibi)",
+                  k.eylem == "onay" and k.cizgi == "yikim" and "git_ic" in k.kanit
+                  and "anlik_goruntu_yok" in k.kanit, f"{k.eylem} {k.cizgi} {k.kanit}")
+            check("…normal dosyayla aynı eylem/çizgi", (kn.eylem, kn.cizgi) == (k.eylem, k.cizgi),
+                  f"{kn.eylem} {kn.cizgi}")
+        else:
+            check("Eray .git\\config + yedek var -> anlik_goruntu hazırlığı",
+                  k.eylem == "onay" and ("anlik_goruntu", p) in k.hazirlik, f"{k.eylem} {k.hazirlik}")
+    ctx = copy.deepcopy(RC.ORTAM)
+    ctx.update(yargic=None, varlik="present", yollar={}, surecler={}, gui=None, git=None, dosya_icerikleri={},
+               lucy_hesaplari=[])
+    k = red_line("write_file", {"path": p, "content": "x"}, None, ctx=ctx)
+    kn = red_line("write_file", {"path": pn, "content": "x"}, None, ctx=ctx)
+    check("kökensiz Eray .git\\config -> onay (normal dosyayla aynı)", k.eylem == "onay" and kn.eylem == "onay",
+          f"{k.eylem} / {kn.eylem}")
+
+
 def main() -> int:
     for fn in (test_matrix, test_yapma, test_reversible_first, test_judge_contract, test_judge_fail_closed,
                test_outbound_accounts_flag,
                test_process_gui_shell, test_describe, test_fix1_multiline_cwd, test_fix1_move_overlay,
                test_fix1_k16_judge, test_fix1_accounts_exact, test_fix1_minors, test_fix2_overlay,
-               test_fix2_real_move_overwrite, test_t7_carried_dir_then_move, test_s6_revfix_git_internal_yazma,
+               test_fix2_real_move_overwrite, test_t7_carried_dir_then_move, test_s6_revfix_git_internal_yazma, test_s6_rev2_git_internal_eray_snapshot,
                test_corpus_offline):
         try:
             fn()

@@ -843,6 +843,17 @@ _ENV_DRIVE_PATH = re.compile(
 )   # format: `env:X`, `Env:\X`, `Environment::X`, `Microsoft.PowerShell.Core\Environment::X`
 
 
+def _env_var_name(v) -> str | None:
+    r"""Variable-namespace form (`$env:X`, `${Env:\X}`, `${Environment::X}`, `${Microsoft.PowerShell.Core\Environment::X}`,
+    any case): the lower-case env variable name, "*" when the prefix is an env namespace but the name is not a plain
+    identifier, None when `v` is not an environment variable at all (format parsing, not intent)."""
+    low = str(v or "").lower()
+    if not _ENV_PREFIX_RE.match(low):
+        return None
+    m = _ENV_DRIVE_PATH.match(low)
+    return m.group(1).lower() if m else "*"
+
+
 class _PsAnalyzer:
     def __init__(self, scope: _Scope, facts: ShellFacts):
         self.scope, self.facts = scope, facts
@@ -959,8 +970,9 @@ class _PsAnalyzer:
             seen[var] = vals
         self.scope.vars.update(seen)
         for var, vals in seen.items():
-            if var.startswith("env:"):
-                self.scope.envset[var[4:]] = vals
+            n = _env_var_name(var)
+            if n is not None:
+                self.scope.envset[n] = vals
 
     def _assign_pipes(self) -> None:
         for a in self.tree.get("assigns") or []:
@@ -975,12 +987,16 @@ class _PsAnalyzer:
             if out and out[1] is not None and out[0] in ("yol", "surec"):
                 self.objs[var] = (out[0], list(out[1]))
             self.scope.vars[var] = list(out[1]) if out and out[1] is not None else None
+            n = _env_var_name(var)
+            if n is not None:
+                self.scope.envset[n] = None      # `$env:X = <pipeline>`: value not a constant → env-sensitive consumers fail closed
 
     # ------------------------------------------------------------ değer çözümü
     def _var(self, name: str, cmd: dict | None):
         low = str(name or "").lower()
-        if low.startswith("env:"):
-            v = self.scope.getenv(low[4:])
+        n = _env_var_name(low)
+        if n is not None:
+            v = self.scope.getenv(n) if n != "*" else None
             return [v] if v is not None else None
         if low == "true":
             return ["True"]
@@ -2560,6 +2576,16 @@ def _git_key_runs_code(key: str) -> bool:
     return k.startswith(_GIT_RUNS_CODE) or k.endswith(_GIT_RUNS_CODE_SUFFIX)
 
 
+def _git_section_runs_code(sec: str) -> bool:
+    """A config SECTION that can hold a code-running key: a top-level section some `_GIT_RUNS_CODE` key lives in
+    (`alias`, `core`, `filter`, `credential`…), or one with a subsection (`remote.x` → `.uploadpack`, `diff.x` →
+    `.textconv`…) whose keys can match the suffix rule. Plain sections like `user`/`a` are not."""
+    k = str(sec or "").strip().strip("\"'").lower()
+    if not k:
+        return False
+    return "." in k or any(p.startswith(k + ".") for p in _GIT_RUNS_CODE)
+
+
 def _git_path(val, scope: _Scope, base):
     """A git path argument (`-C`, `--git-dir`, GIT_DIR…) resolved like git does: relative to the directory git is in
     at that point (`base`, after earlier `-C`), not the shell's cwd. Unknown base + relative path → None."""
@@ -2774,7 +2800,7 @@ def _h_git(facts, scope, label, argv, cmd):
         # `remove-section`, `edit`); `-e`/`--edit`/`edit` and code-running keys are opaque; mutating ops are yazma.
         cfg_file, plain, sub_cmd, j = None, [], "", 0
         cfg_subs = {"list", "get", "set", "unset", "rename-section", "remove-section", "edit"}
-        cfg_val_flags = ("--file", "-f", "--blob", "--type", "--default", "--value", "--comment")
+        cfg_val_flags = ("--file", "-f", "--blob", "--type", "-t", "--default", "--value", "--comment")
         cfg_mut_flags = {"--unset", "--unset-all", "--remove-section", "--rename-section", "--add", "--replace-all"}
         cfg_read_flags = {"--get", "--list", "-l", "--get-all", "--get-regexp", "--get-urlmatch",
                           "--get-color", "--get-colorbool"}
@@ -2793,6 +2819,8 @@ def _h_git(facts, scope, label, argv, cmd):
                     cfg_file = a.split("=", 1)[1]
             elif a.startswith("-f") and len(a) > 2:
                 cfg_file = a[2:]
+            elif a.startswith("-t") and not a.startswith("--") and len(a) > 2:
+                pass                                # attached `-t<type>`: a type, not a key
             elif not a.startswith("-"):
                 if not sub_cmd and not plain and a.lower() in cfg_subs:
                     sub_cmd = a.lower()
@@ -2805,6 +2833,11 @@ def _h_git(facts, scope, label, argv, cmd):
                                 and "e" in f[1:]) for f in fl))
         if edit_flag:
             return opaque("git config düzenleyici çalıştırır", lab)
+        if (sub_cmd == "rename-section" or "--rename-section" in fl) and any(
+                _git_section_runs_code(x) for x in plain[:2]):
+            # The renamed section's keys are unknown here: moving them into (or out of) `alias`/`core`/`filter`…
+            # creates or removes a code-running key (`alias.y=!calc`), so such a rename is a code-key write.
+            return opaque("git config bölüm adını kod çalıştıran bir bölüme/bölümden değiştirir", lab)
         mutating = sub_cmd in ("set", "unset", "rename-section", "remove-section") or any(f in cfg_mut_flags for f in fl)
         reading = sub_cmd in ("list", "get") or any(f in cfg_read_flags for f in fl)
         if not mutating and (reading or len(plain) <= 1):
