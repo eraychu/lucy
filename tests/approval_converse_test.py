@@ -155,7 +155,11 @@ def result_reaches_model():
     r = A.ApprovalResult(False, "Eray'ın sözü: «önce yandakini kapat»")
     check(not r and bool(A.ApprovalResult(True, "x")), "sonuç bool gibi davranır (eski kodla uyumlu)")
     src = (ROOT / "core" / "brain_exec.py").read_text(encoding="utf-8")
-    check('getattr(approved, "note"' in src, "ret metni Eray'ın sözünü/anlamını modele taşır")
+    from core.turn import tool_guard   # R14-2: brain_exec's refusal text goes through tool_guard.refusal_text
+    check("_tool_guard.refusal_text(approved)" in src
+          and tool_guard.refusal_text(r).startswith("Kullanıcı onay vermedi")
+          and "«önce yandakini kapat»" in tool_guard.refusal_text(r),
+          "ret metni Eray'ın sözünü/anlamını modele taşır")
     dl = "".join((ROOT / "mind" / f).read_text(encoding="utf-8")   # Task 0: döngü + ayrıştırılan yardımcıları
                  for f in ("dialog_loop.py", "turn_control.py", "bg_events.py", "console_io.py"))
     check(dl.count("approval.converse(") >= 2 and "approval.parse(" not in dl,
