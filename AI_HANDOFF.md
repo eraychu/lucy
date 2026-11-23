@@ -86,6 +86,19 @@
     **Y2 + live-2 fixes F1-F8** (`wf_1a7ca43f-877`, plan `.superpowers/sdd/2026-11-22-y2/plan-v1.md` + critic; Eray's
     open D1: own space at %LOCALAPPDATA%\Lucy by default); **step 6 planning**. Watchdog script now
     `C:/Users/Eraychu/Jarvis-wt/watchdog.sh` (the scratchpad was wiped with TEMP).
+  - **2026-11-23 STABILITY + STEP 6 CLOSED (read with the C5 block below):** step 6 closed (ADR-056, 6ff3a0d,
+    `.superpowers/sdd/2026-11-22-adim6/SUMMARY.md`; live slot L-S6 pending). Stability slice
+    (`.superpowers/sdd/2026-11-23-stability/triage.md` + `plan.md`): claudetest dev-channel test mode 35a8be1+1ad4f59
+    (`lucy_drive.py claudetest "..."` with `start --dev`; skips will/affect only; red lines intact); automated runs on an
+    isolated data root 37978e5 (`JARVIS_DATA_ROOT`; dev-API start without it refuses); Eray's real state cleaned of
+    test pollution (backups `Jarvis-wt/live/backup-2026-11-23-prestability*`, manifests inside); fixes 9e2feae
+    ("ses gelmedi" was mis-attribution, watching single owner, mood decay over downtime, 402 provider disabled per
+    process, self_state atomic write). No workflow or side session running. NEXT: when the Claude key arrives
+    (~11-27): `ANTHROPIC_API_KEY` in `.env`, then live test 2 (technical items via claudetest by Claude, personality /
+    watch-together with Eray), then G-SEC opening, then `kirmizi_cizgi.v1` removal, voice latency redesign (measure on
+    Sonnet first), animation stage (`PARKED.md`). Open Eray decisions: RL1 delete rule, own-space location (Y2 D1),
+    E4 idle micro-moves, wake-word sleep from inner state instead of fixed 150 s (`IDLE_SLEEP_SEC`), stray
+    `Jarvis-wt/strays/gemini_ask.py` (unknown author). Quota: check with `get_usage` before agent batches.
   - **2026-11-23 C5 CLOSED — START HERE (newest; any assistant, see `AGENTS.md`):** C5 body slice done in code;
     summary `.superpowers/sdd/2026-11-22-c5-beden/SUMMARY.md`, open items `PARKED.md`, ADR-052. Merged since the
     23:45 block: R1-fix cefd67e, X1 2650b9a (crossing physics), G1 09159d6 (gestures from understanding; alone
