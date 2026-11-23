@@ -110,6 +110,7 @@
     merged; reuse worktrees `s6g0` (G0 reviewed + staged) and `s6s1` (S1 in progress); S2/S7 get one Claude review if
     they write data/Gelistirme, other non-security reviews on Gemini; then REV + ADR-056. File-disjoint from C5, may
     run beside it (shared gate lock). Infra script copies: `ops/devtools/` (live copies in `Jarvis-wt/`).
+  - **2026-11-23 STEP 6 CLOSED:** all tasks merged (S0..S8, G0, E2E, REV-fix 724d342, ADR-056 fbc6f2f, REV2-fix 45baefa; Opus round 3 "done"); in code + sandbox eval + E2E, NOT live-tested, G-SEC off (no schemas). Next: live slot L-S6 (plan-v2 §6). Details `.superpowers/sdd/2026-11-22-adim6/SUMMARY.md`.
   - **Operating lessons (binding for every assistant; were only in Claude's private memory):**
     - Destructive live tests (delete/move/overwrite) only on a throw-away folder made for the test (e.g. under
       `Jarvis-wt/live/`), never on Eray's real folders, TEMP included — 2026-11-22 Lucy wiped 54,466 TEMP entries.
