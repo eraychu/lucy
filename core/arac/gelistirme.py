@@ -429,9 +429,8 @@ def _oneri_bitir(args: dict, b):
     not_metni = str(r.get("not_metni") or "")
     provenance.note_content("cekirdek_onerisi", not_metni, kendi=icerik.kendi_metni(args))
     kilit = ", ".join(sorted(r["kilitli_cekirdek"])) if r["kilitli_cekirdek"] else "yok"
-    ozet = (f"{_ONERI_BITTI}"
-            f"Dal: {r['ref']} ({r['commit'][:12]}); kilitli çekirdek: {kilit}; not: {r['not_yolu']}\n")
-    out = icerik.birlestir(icerik.rehber(ozet), icerik.veri(not_metni))
+    ozet = f"Dal: {r['ref']} ({r['commit'][:12]}); kilitli çekirdek: {kilit}; not: {r['not_yolu']}\n"
+    out = icerik.birlestir(icerik.rehber(_ONERI_BITTI), icerik.veri(ozet + not_metni))
     return icerik.sar("cekirdek_onerisi", out) if getattr(b, "gorev", None) is not None else out
 
 
