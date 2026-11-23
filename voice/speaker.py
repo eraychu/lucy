@@ -540,6 +540,7 @@ class JarvisSpeaker:
     def _play_wav_bytes(self, wav_bytes, stop_event, text=""):
         if not wav_bytes or stop_event.is_set():
             return
+        _t_enter = time.perf_counter()   # perf slice: play_prep = decode + envelope + emotion + state, up to first audio
         try:
             sound = pygame.mixer.Sound(io.BytesIO(wav_bytes))
             total_dur = max(0.2, float(sound.get_length() or 1.0))
@@ -566,7 +567,10 @@ class JarvisSpeaker:
             self._audio_started_for = stop_event
             try:
                 from core import latency
-                latency.audio_started()
+                # tts_synth = first sentence's synth time (set by the synth worker); play_prep = this function's own
+                # work before the avatar starts speaking. async_io: the record's disk write must not delay playback.
+                latency.audio_started(async_io=True, tts_synth=getattr(stop_event, "synth_ms", None),
+                                      play_prep=(time.perf_counter() - _t_enter) * 1000)
             except Exception:
                 _swallowed()
 
@@ -656,7 +660,10 @@ class JarvisSpeaker:
                 if not clean:
                     continue
 
+                _t_syn = time.perf_counter()
                 wav_bytes = self._synthesize_bytes(clean, stop_event)
+                if not hasattr(stop_event, "synth_ms") and wav_bytes:
+                    stop_event.synth_ms = (time.perf_counter() - _t_syn) * 1000   # first chunk only (latency span)
                 if wav_bytes and not stop_event.is_set():
                     audio_q.put((clean, wav_bytes))
         finally:

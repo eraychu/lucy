@@ -6,6 +6,8 @@ bu adları içe aktarıp yeniden dışa verir (eski içe aktarmalar çalışır)
 from __future__ import annotations
 
 import json
+import time
+from contextlib import contextmanager
 
 from core.jarvis_log import swallowed as _swallowed
 
@@ -56,6 +58,20 @@ def _note_prompt_version(system_content: str) -> str:
     except Exception:
         _swallowed()
     return v
+
+
+@contextmanager
+def _lat_span(name: str):
+    """Open duration `<name>_ms` in the turn's latency record (measurement only; never raises)."""
+    t = time.perf_counter()
+    try:
+        yield
+    finally:
+        try:
+            from core import latency
+            latency.record(name, (time.perf_counter() - t) * 1000)
+        except Exception:
+            _swallowed()
 
 
 def _lat_mark(name: str) -> None:

@@ -26,7 +26,7 @@ from memory.database import initialize, save_message, get_history, get_latest_me
 from memory.learner import learn_from_message
 from memory.retrieval import format_memory_context
 from core.brain_prompt import (  # noqa: F401 — yeniden dışa verilir
-    _fit_budget, _lat_mark, _note_prompt_version, _safe_tool_args, prompt_version,
+    _fit_budget, _lat_mark, _lat_span, _note_prompt_version, _safe_tool_args, prompt_version,
 )
 from memory.sessions import summarize_pending
 from tools.browser import (
@@ -436,6 +436,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
 
 
     def _stream_completion(self, messages, on_sentence, cancel_event=None):
+        _lat_mark("llm_call")   # brain request leaves here: llm_call -> llm_first_token is the provider's time
         stream = self.client.chat.completions.create(
             messages=messages,
             temperature=0.65,
@@ -698,7 +699,8 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         if on_sentence is not None:
             on_sentence = _wrap_directives(on_sentence, requested=_requested_body(anlam_box, not skip_critic))
 
-        recent_history = _sanitize_history(get_history(limit=4, min_id=self._session_min_id))
+        with _lat_span("history_pre"):
+            recent_history = _sanitize_history(get_history(limit=4, min_id=self._session_min_id))
         _ct_turn = not skip_critic and _claudetest.active(message)   # Claude test turn (dev channel flag only)
         try:
             from core import bus
@@ -751,6 +753,15 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
             anlam_box=anlam_box, anlam_wait=0.0 if on_sentence is not None else _lane.TEXT_WAIT_SEC,
         )
         self._turn_plan = plan
+        try:
+            from core import latency as _lat
+            _lat.record("turn_plan", plan.secs * 1000)   # includes the understanding wait + memory (see anlam_wait)
+            if "memory_embed" in _mem_timing:
+                _lat.record("memory_embed", _mem_timing["memory_embed"] * 1000)
+            if "memory_db" in _mem_timing:
+                _lat.record("memory_db", _mem_timing["memory_db"] * 1000)
+        except Exception:
+            _swallowed()
         route_info = plan.route_info
         memory_context = plan.memory_context
         fast_lane = plan.is_chat
@@ -807,11 +818,12 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         else:
             print(f"\n[ROUTER] Niyet: {intent.value.upper()} | Araçlar: {mode_label}")
 
-        parts, dyn = self._build_context(
-            message, needs_tools=needs_tools, manage_only=manage_only,
-            memory_context=memory_context, voice_mode=voice_mode,
-            interrupted_context=interrupted_context, routed_query=routed_query,
-        )
+        with _lat_span("context_build"):
+            parts, dyn = self._build_context(
+                message, needs_tools=needs_tools, manage_only=manage_only,
+                memory_context=memory_context, voice_mode=voice_mode,
+                interrupted_context=interrupted_context, routed_query=routed_query,
+            )
         if _ct_turn:   # Claude test turn: no anger-refusal offer; do it directly (red lines still apply in tools)
             dyn.append(_claudetest.PROMPT_LINE)
         elif anlam_box is not None and anlam_box["ev"].is_set():   # C3: öfkeyle ret teklifi; karar Lucy'nin (soul/veto_gate)
@@ -820,7 +832,8 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         system_content = "\n\n".join(parts)
         dynamic_content = "\n\n".join(dyn)
         _note_prompt_version(system_content)
-        history = _sanitize_history(get_history(limit=20, min_id=self._session_min_id))
+        with _lat_span("history_full"):
+            history = _sanitize_history(get_history(limit=20, min_id=self._session_min_id))
         if not _saved:   # spekülatif tur: söz henüz yazılmadı (kapı bekleniyor) ama model onu görür
             history.append({"role": "user", "content": str(message)})
         # Önbellek dostu sıra: [statik sistem] + [geçmiş] + [son kullanıcı mesajı] + [dinamik bağlam].
@@ -982,6 +995,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                     request["tools"] = tool_defs
                     request["tool_choice"] = "auto" if can_use_tools else "none"
 
+                _lat_mark("llm_call")
                 response = self.client.chat.completions.create(**request)
                 _lat_mark("llm_first_done")
                 assistant_message = response.choices[0].message

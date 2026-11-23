@@ -58,6 +58,10 @@ _meta: dict = {}
 _awaiting: deque = deque()   # ask bitti, cevabın ilk sesi bekleniyor (en eski önde): {t0, turn, meta, marks, at}
 _turn = 0
 _RECENT: deque = deque(maxlen=100)
+# perf slice (Track C): records are built under _LOCK but written to disk / system_log AFTER it is released, so the
+# audio thread (audio_started) and the brain thread (mark_once) never wait on file I/O. _IO_LOCK keeps file order.
+_PENDING: list = []
+_IO_LOCK = threading.Lock()
 
 
 def _now() -> float:
@@ -78,6 +82,7 @@ def turn_start(at: float | None = None, src: str = "ask") -> None:
         _meta.clear()
         _meta["src"] = src
         _turn += 1
+    _drain()
 
 
 def ensure_turn() -> None:
@@ -107,19 +112,22 @@ def mark_once(name: str) -> None:
         _marks[key] = round((_now() - _t0) * 1000)
 
 
-def audio_started() -> None:
+def audio_started(async_io: bool = False, **spans_ms) -> None:
     """Hoparlör bir akışın İLK sesini çalmaya başladı (akış başına bir kez). Ses en eski bekleyen cevaba aittir
-    (cevaplar sırayla seslenir); bekleyen yoksa süren turun ilk sesidir."""
+    (cevaplar sırayla seslenir); bekleyen yoksa süren turun ilk sesidir. `spans_ms` (ör. tts_synth=, play_prep=):
+    ilk ses zincirinin açık süreleri, `<ad>_ms` olarak o turun kaydına yazılır. `async_io`: dosya yazımı ses
+    kanalını bekletmesin diye arka plan iş parçacığında yapılır (hoparlör iş parçacığı)."""
     with _LOCK:
         _expire_awaiting_locked()
         if _awaiting:
             item = _awaiting.popleft()
             item["marks"]["first_audio_at_ms"] = round((_now() - item["t0"]) * 1000)
+            item["marks"].update({f"{k}_ms": round(v) for k, v in spans_ms.items() if v is not None})
             _write_locked(item)
-            return
-        if _t0 is None or "first_audio_at_ms" in _marks:
-            return
-        _marks["first_audio_at_ms"] = round((_now() - _t0) * 1000)
+        elif _t0 is not None and "first_audio_at_ms" not in _marks:
+            _marks["first_audio_at_ms"] = round((_now() - _t0) * 1000)
+            _marks.update({f"{k}_ms": round(v) for k, v in spans_ms.items() if v is not None})
+    _drain(background=async_io)
 
 
 def _no_audio(reason: str) -> None:
@@ -127,10 +135,10 @@ def _no_audio(reason: str) -> None:
         _expire_awaiting_locked()
         if _awaiting:
             _write_locked(_awaiting.popleft(), reason)
-            return
         # Süren turun sesi (ilk cümle TTS'e gitmişti) çalmadan kesildi: tur bitince beklemeden yazılır.
-        if _t0 is not None and "first_audio_at_ms" not in _marks and "first_sentence_at_ms" in _marks:
+        elif _t0 is not None and "first_audio_at_ms" not in _marks and "first_sentence_at_ms" in _marks:
             _meta.setdefault("note", reason)
+    _drain()
 
 
 def audio_cut() -> None:
@@ -168,6 +176,13 @@ def span(name: str):
 def finish(expect_audio: bool = True, note: str | None = None, **extra) -> None:
     """ask bitti. İlk ses zaten çaldıysa, ses beklenmiyorsa ya da ses kesildiyse hemen yaz; yoksa cevabın ilk
     sesini bekleyenler sırasına koy. `note`: tur notu (ör. "sessiz tur": Lucy bilerek sustu)."""
+    try:
+        _finish_locked(expect_audio, note, extra)
+    finally:
+        _drain()
+
+
+def _finish_locked(expect_audio: bool, note: str | None, extra: dict) -> None:
     with _LOCK:
         if _t0 is None:
             return
@@ -223,9 +238,13 @@ def _write_locked(item: dict, reason: str = "") -> None:
     if not any(k.endswith("_ms") for k in rec):
         return
     _RECENT.append(rec)
+    _PENDING.append((rec, log_path()))   # disk + system_log happen in _drain(), outside _LOCK
+
+
+def _write_out(rec: dict, path: Path) -> None:
     try:
-        LOGS_DIR.mkdir(parents=True, exist_ok=True)
-        with open(log_path(), "a", encoding="utf-8") as f:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "a", encoding="utf-8") as f:
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
     except Exception:
         _swallowed()
@@ -238,11 +257,32 @@ def _write_locked(item: dict, reason: str = "") -> None:
         _swallowed()
 
 
+def _drain(background: bool = False) -> None:
+    """Write the queued records (file + system_log) WITHOUT holding `_LOCK`. Lock order: _IO_LOCK -> _LOCK, never the
+    reverse, so file order equals record order and a slow disk blocks only the writer."""
+    if not _PENDING:
+        return
+
+    def work():
+        with _IO_LOCK:
+            with _LOCK:
+                recs = list(_PENDING)
+                _PENDING.clear()
+            for rec, path in recs:
+                _write_out(rec, path)
+
+    if background:
+        threading.Thread(target=work, name="latency-io", daemon=True).start()
+    else:
+        work()
+
+
 def flush(**extra) -> None:
     """Geriye uyumluluk: turu hemen yaz."""
     with _LOCK:
         _meta.update({k: v for k, v in extra.items() if v is not None})
         _flush_locked()
+    _drain()
 
 
 KEY_MARKS = ("stt_done_at_ms", "llm_first_token_at_ms", "llm_first_done_at_ms",
@@ -295,6 +335,7 @@ def _reset_for_tests() -> None:
         _marks.clear()
         _meta.clear()
         _RECENT.clear()
+        _PENDING.clear()
 
 
 if __name__ == "__main__":
