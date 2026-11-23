@@ -394,6 +394,11 @@ def _cache_key(r: Path) -> tuple:
             keys.append(os.stat(p).st_mtime_ns)
         except OSError:
             keys.append(None)
+    for p in out[1:]:   # coarse dir mtime can miss a quick add: the entry count catches it
+        try:
+            keys.append(len(os.listdir(p)))
+        except OSError:
+            keys.append(None)
     return tuple(keys)
 
 
