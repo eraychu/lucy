@@ -73,10 +73,11 @@ class LedgeMixin:
         except Exception:
             _swallowed()
 
-    def _sit_on_window(self, source=None) -> tuple[bool, str]:
+    def _sit_on_window(self, source=None, hwnd=None) -> tuple[bool, str]:
         """Sesli/LLM 'pencereye otur': uygun pencereyi seç, üstüne taşı, kenarına otur.
 
         `source`: the command's source; the seat is recorded under it (E1: a seat Eray ordered stays his).
+        `hwnd` (C5 V1): only that window (a seat already chosen by score, `body/watch_seat`).
         """
         from core import posture
         src = posture.source_from_tag(f"cmd:{source}" if source else "_sit_on_ledge")
@@ -95,6 +96,8 @@ class LedgeMixin:
             rects = pet_windows.list_windows(self._own_hwnds())
         except Exception as exc:
             return False, f"pencereler okunamadı: {type(exc).__name__}"
+        if hwnd is not None:
+            rects = [r for r in rects if int(r.hwnd) == int(hwnd)]
         if not rects:
             return False, "ekranda oturulacak pencere yok"
         # Pencere dikdörtgenleri fiziksel piksel; Lucy'nin konumu mantıksal → karşılaştırmayı mantıksal yap.
@@ -143,6 +146,10 @@ class LedgeMixin:
     def _route_then(self, then, r=None) -> None:
         """X1 route hook at the route's end: she landed on the window's top edge -> judge the seat now (no assumed
         success). A route stopped on the way (`r["stop"]`, or a new target given in the air) fails the seat."""
+        if str(then).startswith("izle:"):
+            from body import watch_seat
+            watch_seat.route_then(self, then, r)   # C5 V1 floor seat
+            return
         if not str(then).startswith("sit_ledge:"):
             return
         r = r or {}
@@ -165,6 +172,10 @@ class LedgeMixin:
     def _route_then_fail(self, then, reason: str) -> None:
         """X1 route hook: the route was aborted or replaced (grab, blocked, screens changed, a new route). The
         abort's own physics decides where she goes (a drop in the air or not); only the action fails here."""
+        if str(then).startswith("izle:"):
+            from body import watch_seat
+            watch_seat.route_failed(self, then, reason)
+            return
         if not str(then).startswith("sit_ledge:"):
             return
         try:

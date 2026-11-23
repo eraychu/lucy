@@ -56,6 +56,9 @@ os.environ.setdefault("JARVIS_LOG_DIR", str(TMP / "logs"))
 
 SENARYOLAR = ("bosta", "lucy_ile", "kod", "oyun", "video", "anlatim", "kus", "yok", "eray_konusuyor", "gorusme",
               "ritim")
+# C5 V1 (watching-together body): the `video` world plus a fake two-monitor geometry and a fake shell that puts her on
+# the seat `body/destinations` scores. Not in SENARYOLAR (the Y1 baseline file has no row for it).
+IZLE_SENARYOLARI = ("video_together",)
 # Söz niyeti → özet anahtarı (VoiceGate niyetleri; kanal adlarıyla).
 _NIYET_ANAHTAR = {"watch": "yorum", "narration": "anlatim", "inner_monologue": "ic_ses", "callout": "seslenme",
                   "proposal": "oneri", "jealousy": "kiskanclik"}
@@ -244,6 +247,9 @@ def _taze_durum(tohum: int) -> None:
     private_voice.reset_for_tests()
     autonomy.reset_for_tests()
     posture.reset_machine()
+    from core.mind import body_fiils
+
+    body_fiils.reset_for_tests()
     repeat_guard._GUARD = repeat_guard.RepeatGuard()
     inner_monologue._RNG.seed(f"life_sim:inner:{tohum}")
     narration._STATE.update(kip="", note="", origin="", anchor="", stopped_at=0.0)
@@ -284,8 +290,9 @@ def run(senaryo: str, tohum: int, dakika: float = 60.0, adim_sn: float = 5.0, gu
     Döner: `{"soz": [(t, niyet)], "gezinme": [t], "dusunce": [t], "kipirti": [t], "hatirlama": [t],
     "kararlar": [dict], "el": [t], "hic": int, "istek_yasam": int, "ag": [ad], "saat": float, "senaryo", "tohum"}`
     (t = başlangıçtan saniye; `kararlar`/`hic` hakem yokken boş/0)."""
-    if senaryo not in SENARYOLAR:
+    if senaryo not in SENARYOLAR and senaryo not in IZLE_SENARYOLARI:
         raise ValueError(f"bilinmeyen senaryo: {senaryo}")
+    dunya = "video" if senaryo in IZLE_SENARYOLARI else senaryo
     yalitim_denetle()
     from core import bus, narration, presence, state_manager
     from core import inner_monologue as im
@@ -295,7 +302,7 @@ def run(senaryo: str, tohum: int, dakika: float = 60.0, adim_sn: float = 5.0, gu
 
     dunya_rng = random.Random(f"life_sim:dunya:{senaryo}:{tohum}")
     soz_rng = random.Random(f"life_sim:soz:{tohum}")
-    w = Dunya(senaryo, dunya_rng)
+    w = Dunya(dunya, dunya_rng)
     t0 = _yerel_baslangic(0 if senaryo == "ritim" else 14)
     clock = [t0]
     out: dict = {"senaryo": senaryo, "tohum": tohum, "soz": [], "gezinme": [], "dusunce": [], "kipirti": [],
@@ -390,10 +397,13 @@ def run(senaryo: str, tohum: int, dakika: float = 60.0, adim_sn: float = 5.0, gu
         yalitim_denetle()
         I.register(speak=f_speak, think=f_think, roam=f_roam, jest=f_fidget, audible=lambda: False,
                    recall=f_recall)
+        beden = _izle_beden_kur(st, tohum) if senaryo in IZLE_SENARYOLARI else None
         if karar_konu:
             bus.subscribe(karar_konu, f_karar, module="life_sim")
         try:
-            _kos(senaryo, w, clock, t0, dakika, adim_sn, gun, out, mood, I, presence, narration, urges)
+            _kos(dunya, w, clock, t0, dakika, adim_sn, gun, out, mood, I, presence, narration, urges)
+            if beden is not None:
+                out["izle"] = _izle_sonu(beden)
         finally:
             if karar_konu:
                 bus.unsubscribe(karar_konu, f_karar)
@@ -435,6 +445,71 @@ def _kos(senaryo, w, clock, t0, dakika, adim_sn, gun, out, mood, I, presence, na
                 kurulu = yeni
         _dunya_adimi(w, dt, I, presence, narration, urges)
         I.tick()
+
+
+def _izle_beden_kur(st, tohum: int) -> dict:
+    """C5 V1: the watched picture (odd seeds fullscreen on the left monitor, even seeds a player window), the body
+    verbs' shell (seat scored by `body/destinations`, posture through the real machine) and the watch target."""
+    from body import destinations
+    from core import posture
+    from core.mind import body_fiils
+
+    rng = random.Random(f"life_sim:beden:{tohum}")
+    mons = [{"ad": "ana monitör", "geom": (0, 0, 1920, 1032)}, {"ad": "monitör 2", "geom": (1920, 0, 1920, 1032)}]
+    tam = tohum % 2 == 1
+    if tam:
+        rect = (0, 0, 1920, 1080)
+    else:
+        gw, gh = rng.randint(800, 1300), rng.randint(450, 650)
+        sol, ust = rng.randint(0, 1920 - gw), rng.randint(250, 1032 - gh - 20)
+        rect = (sol, ust, sol + gw, ust + gh)
+    pencereler = [{"hwnd": 7, "left": rect[0], "top": rect[1], "right": rect[2], "bottom": rect[3], "active": True}]
+    pet = {"x": rng.choice((200, 2600)), "w": 300, "h": 450}
+    yer: dict = {"rect": rect, "tam": tam, "koltuk": None, "komut": [], "mons": mons, "pet": pet}
+
+    def komut(cmd: dict) -> bool:
+        op = str(cmd.get("op") or "")
+        yer["komut"].append(op if op != "izle_yer" else f"izle_yer:{cmd.get('kip')}")
+        if op == "pose":
+            posture.gate(str(cmd.get("pose") or "standing"), "self", "life_sim")
+            return True
+        if op != "izle_yer":
+            return False
+        istek = str(cmd.get("istek") or "")
+        seats = destinations.watch_seats(rect, mons, pencereler, pet, kip=str(cmd.get("kip")),
+                                         fullscreen=cmd.get("fullscreen"), sevgi=float(cmd.get("sevgi") or 0.5),
+                                         yorgunluk=float(cmd.get("yorgunluk") or 0.0))
+        pick = destinations.pick_seat(seats, rng)
+        if pick is None:
+            body_fiils.note_yer(istek, "yer_yok")
+            return True
+        pet["x"] = int(pick["x"]) - pet["w"] // 2
+        yer["koltuk"] = pick
+        body_fiils.note_yer(istek, "yola_cikti", pick)
+        if pick["tur"] == "kenar":
+            posture.gate("ledge_sitting", "self", "life_sim")     # the seat's posture event proves the arrival
+        else:
+            if pick["otur"]:
+                posture.gate("sitting", "self", "life_sim")
+            body_fiils.note_yer(istek, "vardi", pick)
+        return True
+
+    st.enter_context(patch.object(body_fiils, "_komut", komut))
+    st.enter_context(patch.object(body_fiils, "_izlenen", lambda: {
+        "rect": rect, "monitor": "ana monitör", "etkinlik": body_fiils.VARSAYILAN_ETKINLIK, "fullscreen": None,
+        "kaynak": "izle"}))
+    body_fiils.sync()   # the watch begins: a body decision moment
+    return yer
+
+
+def _izle_sonu(yer: dict) -> dict:
+    """Where the body ended: near / on the picture (gap ≤ her height) and covering it or not."""
+    from core import posture
+
+    k = yer["koltuk"] or {}
+    return {"tam": yer["tam"], "tur": k.get("tur"), "kendi": bool(k.get("kendi")), "ortme": float(k.get("ortme") or 0),
+            "gorus": float(k.get("gorus") or 0), "yakin": bool(k) and float(k.get("gorus") or 0) >= 0.5,
+            "durus": posture.current(), "komut": list(yer["komut"])}
 
 
 def _dunya_adimi(w: Dunya, dt: float, I, presence, narration, urges) -> None:

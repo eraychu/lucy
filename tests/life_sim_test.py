@@ -454,6 +454,25 @@ def aliskanlik_ve_ritim():
     life.reset_for_tests(str(L.TMP / "life.json"))
 
 
+IZLE_TOHUMLARI = (1, 2, 3, 4)   # odd: fullscreen picture, even: a player window (life_sim `_izle_beden_kur`)
+
+
+def birlikte_izleme_bedeni():
+    """C5 V1: watching together ends near / on the watched window without covering the picture in ≥ 75% of seeds;
+    fullscreen never on the picture's top edge; speech stays within the `video` baseline (body verbs never speak)."""
+    rs = [_kos("video_together", t) for t in IZLE_TOHUMLARI]
+    iyi = [r["izle"]["yakin"] and r["izle"]["ortme"] == 0.0 for r in rs]
+    check(sum(iyi) >= 0.75 * len(rs), f"video_together: yakın ve örtmeden {sum(iyi)}/{len(rs)} "
+                                      f"({[(r['izle']['tur'], r['izle']['durus']) for r in rs]})")
+    check(not any(r["izle"]["tam"] and r["izle"]["kendi"] for r in rs), "tam ekranda resmin üst kenarına oturmaz")
+    tb = _taban()
+    b = float(tb["s"]["video"]["soz_sa"])
+    yeni, saat = _sayim(rs, "soz")
+    lam = max(yeni, b, 1.0 / min(saat, tb["saat"]))
+    pay = Z * math.sqrt(lam / saat + lam / tb["saat"])
+    check(yeni <= b + pay, f"video_together: söz {yeni:.2f}/h ≤ video tabanı {b:.2f}/h (+{pay:.2f})")
+
+
 def _ozet_yazdir():
     tb = _taban()["s"]
     satir = []
@@ -473,7 +492,8 @@ def main():
     once = L.veri_damgasi()
     for t in (yalitim, duzenek_deterministik, ag_yok, gorusme_sessiz, senaryolar, taban_dosyasi,
               soz_tavan_ve_taban, gezinme_seyreklesmez, izleme_anlatim_kus, oyun_kod_sessiz, dusunce_ayni,
-              gorusme_ve_el, hic_var, neden_var, zemin_dolu, cokme_yok, sevgi_degisir, aliskanlik_ve_ritim):
+              gorusme_ve_el, hic_var, neden_var, zemin_dolu, cokme_yok, sevgi_degisir, aliskanlik_ve_ritim,
+              birlikte_izleme_bedeni):
         print(f"- {t.__name__}")
         t()
     _ozet_yazdir()

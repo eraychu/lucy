@@ -703,6 +703,9 @@ def _hakem_hazir():
         from perception import watch_activity
 
         watch_activity.install()   # C4 `izle` verb (its own module; advertisers stays untouched)
+        from core.mind import body_fiils
+
+        body_fiils.install()   # C5 V1: watching-together body verbs (its own advertiser)
         from core import own_space
 
         own_space.install()   # Y2: own-space verbs (each reset) + watcher (once per process)

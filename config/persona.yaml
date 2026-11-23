@@ -385,6 +385,15 @@ ic_dunya:
     dinleme_payi: 0.6       # Eray konuşurken (zemin Eray'da) jest bu kadar seyrekleşir: dinlerken baş sallamak olur
     dramatik_uyum: 0.6      # abartılı bir hareketin (takla, dans, zıplama) yerinde olması için gereken canlılık
                             # (oyunbazlık × dinçlik); altında olasılık karesiyle düşer, yorgunken hafif jest seçilir
+  # Birlikte izlerken beden (C5 V1, K8; body/destinations.watch_seats): oturacağı / duracağı yer puanlanmış adaylardır,
+  # kural değil: izlenen pencerenin üst kenarı (yalnız sığıyorsa ve sıçrayışı yetiyorsa; tam ekranda yok), başka bir
+  # pencerenin kenarı ya da yer. Puan = görüş × sevgi × yorgunluk × örtme cezası; seçim puanla olasılıklı.
+  izle_beden:
+    gorus_olcek: 1.0        # resimden kendi boyu kadar uzakta görüş yarıya iner (boy katı)
+    tirmanma: 0.7           # yorgunluğun bir pencerenin üstüne çıkmaya karşı ağırlığı
+    yer_rahatligi: 0.5      # yorgunken oturmanın çekiciliği
+    ortme_cezasi: 4.0       # resmi örten yerin cezası (örtülen payın üssü); örtmeyen yer varken örten seçilmez
+    keskinlik: 3.0          # puan farkının seçime yansıma keskinliği (en iyisi çoğunlukla, bazen başka güzel bir yer)
   # Merak (C4, ADR-051): Lucy ekrana merak ettiği için bakar. İç dünyanın doğal akışı, kural değil; saat/kota yok.
   # Eray'ın etkinliğinden ne kadar hoşlandığı Y1 sevgisinden (yasam.etkinlikler) gelir; burası yedek ve akışlar.
   merak:
@@ -429,7 +438,8 @@ ic_dunya:
   # değil; günlük küçük kayma alır (ayrı akış). Saat bir tetik değildir: alışkanlık ve ritim yalnız öğrenilmiş bağlamdır,
   # geçmiş yokken etkisi tam sıfırdır (core/mind/life).
   yasam:
-    onem: {konus: 1.0, takil: 1.0, oner: 1.0, gez: 1.0, hatirla: 0.7, kendi_isi: 1.0, hic: 0.55, hobi: 1.0}
+    onem: {konus: 1.0, takil: 1.0, oner: 1.0, gez: 1.0, hatirla: 0.7, kendi_isi: 1.0, hic: 0.55, hobi: 1.0,
+           yanina_git: 1.0, otur: 1.0, kalk: 1.0, uzaklas: 1.0}
     momentum: 0.5           # süren bir uğraşın sürme eğilimi (yarıda bırakmamak)
     taban_bant: 0.15        # en iyiye bu kadar yakın seçenekler de seçilebilir (mühendislik sigortası ≤ 0.5)
     kararsizlik: 1.0        # bant içindeki seçimin yumuşaklığı

@@ -111,6 +111,10 @@ class BridgeMixin:
         elif op == "roam":
             # CT1 B9: kendiliğinden gezinme niyeti — yer GUI iş parçacığında çözülür (body/locomotion._roam_to).
             self._roam_to(cmd)
+        elif op == "izle_yer":
+            # C5 V1: a K8 seat next to the watched picture (body/watch_seat; the backend gives intent + inner state).
+            from body import watch_seat
+            watch_seat.handle(self, cmd)
         elif op == "stop":
             self._depth_target = self._depth
             from body import locomotion

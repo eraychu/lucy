@@ -769,7 +769,29 @@ def _dev_act(body: dict) -> dict:
     if action == "body_state":
         from core import dev_overrides
         return dev_overrides.set_body_state({k: body.get(k) for k in dev_overrides.KEYS}, body.get("ttl"))
-    return {"ok": False, "detail": f"unknown action {action!r}; actions=walk_to,stop,look_at,gesture,say,body_state,state"}
+    if action == "watch_start":
+        # C5 V1 without C4 (Eray away): a watch target (rect = physical [l,t,r,b], fullscreen = true|false|omitted
+        # -> judged from geometry, ttl <= 120 s) and one verb now (fiil = yanina_git (default) | otur | kalk |
+        # uzaklas); the arbiter may weigh the verbs on its own while the target lives. stop=true clears it.
+        from core.mind import body_fiils
+        if body.get("stop"):
+            body_fiils.dev_hedef(None)
+            return {"ok": True, "detail": {"cleared": True}}
+        if body.get("rect") is None:
+            return {"ok": False, "detail": "watch_start needs rect=[l,t,r,b] (physical px) | stop=true"}
+        fs = body.get("fullscreen")
+        h = body_fiils.dev_hedef(body.get("rect"), fullscreen=None if fs is None else bool(fs),
+                                 ttl=float(body.get("ttl") or body_fiils.DEV_TTL_MAX))
+        if h is None:
+            return {"ok": False, "detail": f"bad rect {body.get('rect')!r}"}
+        fiil = str(body.get("fiil") or body_fiils.YANINA)
+        if fiil not in body_fiils.FIILLER:
+            return {"ok": False, "detail": f"unknown fiil {fiil!r}; known={list(body_fiils.FIILLER)}"}
+        ok, why = body_fiils.yap(fiil)
+        return {"ok": ok, "detail": {"fiil": fiil, "neden": why, "rect_phys": list(h["rect"]),
+                                     "fullscreen": h.get("fullscreen"), "ttl_until": h.get("exp")}}
+    return {"ok": False, "detail": f"unknown action {action!r}; "
+                                   "actions=walk_to,stop,look_at,gesture,say,body_state,watch_start,state"}
 
 
 @app.post("/api/debug/act")
