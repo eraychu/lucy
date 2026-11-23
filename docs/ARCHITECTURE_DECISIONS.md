@@ -2024,8 +2024,74 @@
   track notes.
 - **Status:** Accepted — in code, unit-tested + offline mission eval; not live-tested, 2026-11-22.
 
+### ADR-056 — Step 6: self-improvement (Accepted — in code, unit-tested + sandbox eval; NOT live-tested, 2026-11-23)
+
+> Written in English. Binding plan: `.superpowers/sdd/2026-11-22-adim6/plan-v2.md` (plan-v2, critic Rounds 1–2 folded); review `.superpowers/sdd/2026-11-22-adim6/rev-findings.md` (14/14
+> Important fixed in `724d342`, 5 Nits parked). Implements ADR-046 Step 6 (red line 2: safe self-improvement).
+- **Context:** ADR-023/024/046 require Lucy to build and run her own extensions without crashing CORE and to propose CORE
+  changes on a separate branch for Eray's review, while retiring unsafe `tool_synthesizer` (ADR-013/054 M1).
+- **Layout & Y2 D1 addendum** (`core/gelistirme/paths.py`, K6-1'): pinned to `%LOCALAPPDATA%\Lucy\Gelistirme` (`lucy` owner,
+  lazy `ensure_layout()`): `staging/<id>/<treehash>/`, `extensions/<id>/<ver>/`, `venvs/<depshash>/`, `runtime/`, `calisma/<id>/`,
+  `dallar/<slug>/`, `inceleme/<slug>.md`. Fails closed on OneDrive, known folders, junctions, UNC, drive roots or wrong owner;
+  tests use temp dirs. **Y2 D1 addendum:** pinned regardless of Y2 D1; if Eray moves `lucy_alani` (e.g. `Belgeler`),
+  `core/redline/paths.py` `real_roots` must add a second `lucy` root for `Gelistirme` (added to Eray's D1 question).
+- **Sandbox, private desktop, Job & execution rule** (`sandbox_win.py`, `boot_src.py`, `runtime.py`, `ipc.py`, `runner.py`,
+  `broker.py`, K6-2/3): AppContainer profiles `Lucy.Ext.<id>` (tests `Lucy.ExtTest.<hex>`), shared capability SID `lucyExtRuntime`
+  (RX on runtime once, never per-spawn `icacls`), fresh-dir `(OI)(CI)` grants (never `/T`) after fail-closed link walk, suspended
+  `CreateProcessW` + `SECURITY_CAPABILITIES` + `HANDLE_LIST`, one private desktop per process (`CreateDesktopW` + AppContainer/SID
+  DACL, reused & closed at exit), Job Object (`KILL_ON_CLOSE`, `DIE_ON_UNHANDLED`, memory, `ActiveProcessLimit >= 8`, no breakaway,
+  all 8 `BASIC_UI_RESTRICTIONS`), whitelist env, no network/loopback without `internetClient`; failure -> `KumHavuzuYok`.
+  `boot_src`: `lucy_boot.py`, JSON-lines `lucy_ext` SDK, `0o700` mkdir shim. **Execution rule:** nothing under `Gelistirme` runs
+  outside `sandbox_win.spawn` (no CORE-side `-m venv`, version check or `pip freeze`; runtime hash verified at spawn; version from
+  metadata; venvs built fresh in-sandbox `--without-pip` + bundled ensurepip wheel under exclusive per-extension gate; AST audit).
+  `runner` (`cagri`/`test`/`saglik`): watchdog (progress window, per-`kip` ceiling, `calisma` disk tick, writer-thread cleanup).
+  `broker`: one LLM purpose `ext` (cheaper tier, no thinking, shared fuse, id metrics tag; undeclared -> error, repeat -> `supheli`).
+- **Registry, snapshots, promotion, rollback & backups** (`registry.py`, `manifest.py`, `snapshot.py`, `promote.py`, `backup.py`,
+  K6-1'/K6-6'): single authority in `memory/db.py` (`jarvis.db` in Lucy's process, temp DB in tests), 5 tables
+  (`gelistirme_{eklenti,surum,snapshot,is,cekirdek_onerisi}`), validated transitions (`geri_yuklendi`, `supheli`), one-transaction
+  pointer flip, `reconcile()` on first use (dead-process rows, `.part` cleanup, auto-restore of missing/mismatched active folder
+  from verified zip), stat-cached `tree_hash`, generation `nesil()`. `snapshot`: only `staging/<id>/` drafts or Lucy-owned mission
+  workspaces (name-surrogate/hard links refused, OneDrive cloud files read; shared secret scan at snapshot and `terfi`). `terfi`
+  promotes without asking Eray, only a passed snapshot whose hash matches: verified zip first -> `<ver>.part` -> hash ->
+  `os.replace` -> pointer flip -> post-install smoke (fail -> rollback or disable). Backups in `%LOCALAPPDATA%\LucyYedek\eklentiler`
+  (`eray`-owned, red line 1): verified `<id>-<ver>-<ts>.zip`, folder-only `restore()`, prune keeps active + previous; away -> `absence` `lucy_eseri`.
+- **Merged tools, fetch-not-push results & S7 line** (`core/arac/gelistirme.py`, `kayit.py`, `line.py`):
+  `eklenti(islem=listele|olustur|test|calistir|sonuc|terfi|geri_al|kaldir)` (`beyin` + `gorev`) and `cekirdek_onerisi(islem=baslat|ekle|bitir)`
+  with callable per-`islem` `etki` (`listele`/`sonuc` `okuma`; `olustur`/`baslat`/`ekle` `yerel_yazma`; rest `komut`, `etki_ust="komut"`).
+  Red line (`core/redline/__init__.py` `_olgu_bulgulari`, keyed on module): untainted -> `serbest`, tainted -> content finding ->
+  judge -> `karantina` fail-closed; CORE-only replies do not self-taint. **Fetch-not-push:** `calistir` waits `DEVIR_SN` then runs
+  in background storing a size-capped result in `gelistirme_is` (dropped on fetch, in `FORGET_TABLES`); `line.py` (one try-block in
+  `consciousness.py`, generation-cached) shows CORE-made labels only (never extension text); Lucy calls `eklenti(islem=sonuc)` and
+  every `calistir`/`sonuc` output enters `provenance.note_content` (`<dis_veri>`) in the fetching turn (no carry/adopt, no canned speech; E4).
+- **CORE proposals & G0 git red line** (`core_branch.py`, `core/redline/{shell,__init__}.py`, K6-7'): `baslat`/`ekle` lazily export
+  named files from `HEAD` objects (`cat-file --batch`, LF; `base_head` persisted) to `dallar/<slug>/agac/`; `bitir` diffs vs
+  `base_head`, scans secrets, flags locked-core touches, runs static `ruff --no-cache`, builds commit via temp `GIT_INDEX_FILE`
+  (`read-tree`/`hash-object -w --path`/`update-index`/`write-tree`/`commit-tree -p <base_head>`, author Lucy, facts in commit
+  message) and create-only `update-ref refs/heads/lucy-oneri/<yyyymmdd>-<slug> <new> 0000...` (`GIT_CONFIG_NOSYSTEM=1`
+  `GIT_CONFIG_GLOBAL=NUL -c core.autocrlf=true -c core.hooksPath=NUL`); real `HEAD`/index/branch untouched, no merge tool, review
+  note exact-matched + CORE-constant commands (`git -c core.hooksPath=NUL worktree add ...`). **Refused paths** (-> `supheli`):
+  `.githooks/**`, `.gitattributes`, `.gitmodules`, `.git/**`, `.claude/**`, `.vscode/**`, `CLAUDE.md` anywhere, `.mcp.json`,
+  `.github/workflows/**`, symlink/submodule modes (`120000`/`160000`), reparse points, 8.3 names, ADS. **G0 git red line:** 26
+  `GIT_CIZGI` cases + shell/`_yazma` hardening block Lucy's own-goal git writes (`merge`, `checkout`/`switch`, `update-ref`,
+  `reset --hard`, `worktree add`, `branch -f` -> `yapma`; `push --all` -> `taslak`; Eray's checkout `serbest`), code-running git
+  `-c`/env/`config set`/`fetch`/`bisect`/`--output`, PowerShell `Environment::`, and Win32-normalized `.git`/`.githooks` writes.
+- **S2 synth retired & G-SEC** (K6-8): `core/tool_synthesizer.py` and `agents.code_synthesis` deleted; `core/worker_agent.py` keeps
+  inert stubs (`bind_worker_speaker`, `pop_completed_notifications -> []`) for locked `dialog_loop`/`bg_events`. **G-SEC:** gated by
+  `autonomy.enabled()` (`ozerklik.enabled` and `task_engine.enabled` stay env-only and OFF in code; E1 stays "no"); module `KOSUL`
+  hides both tools while off (golden byte-identical), no layout/runtime creation, `GsecKapali` in Lucy's process, S7 line silent.
+- **Cuts, deferred & parked:** **Cuts** (§1.9): `eklenti_etkin`/`lucy_dal` owner classes, `kayit.json`, `Belgeler`/bundle backups,
+  peer/long-lived agents, broker `arac`, `x_*` schemas, synth codegen, `EXT_DURUM`, audit hook, IOCP kill, sandboxed core tests,
+  `eski_aday` import, worker-queue result push. **Deferred** (§7): the capability cuts above plus Y3 discovery, secret store,
+  off-machine backup; brain-quality checks wait for Claude key (~2026-11-27). **Parked** (`.superpowers/sdd/2026-11-22-adim6/rev-findings.md` Nits 15–19): `agents.md` in
+  `_YASAK_DOSYA`; `bitir` `update-ref` rollback on note/DB write fail; `calistir` kill on `is_killed()`, reject `supheli` in
+  `Hedef.surum`, kill on `beyansiz`; `test_profillerini_supur` `packages_dir` under `JARVIS_DATA_ROOT`; widen AST audit + `from subprocess import run`.
+- **Verification:** unit tests (`gelistirme_{kayit,runner,promote,arac,line,core_branch,e2e}_test.py`, `sandbox_win_test.py`,
+  `redline_git_test.py`, `gsec_b_test.py`, `agents_test.py`, `claude_callers_test.py`) + real-AppContainer escape corpus
+  `tools/sandbox_eval.py` (70 probes, `escapes == 0` gate, `--real-root` for L-S6, SERIAL).
+- **Status:** Accepted — in code, unit-tested + sandbox eval, NOT live-tested; live checklist L-S6 (`.superpowers/sdd/2026-11-22-adim6/plan-v2.md` §6) pending, 2026-11-23.
+
 ### ADR-057 — Live test 1 fixes: single Lucy voice, addenda box, page state, close hand, critic gate, barge ducking, `hareket` (Accepted — implemented, unit-tested; not live-tested, 2026-11-20/21)
-> Number note: ADR-050–056 are reserved for other slices. This entry is the decision for slice CT1.
+> Number note: ADR-050–056 were reserved for other slices (052 remains open). This entry is the decision for slice CT1.
 - **Context:**
   - First live test after ADR-046 (2026-11-20 20:00–20:23, `logs/system.log`). Because of DeepSeek 402, the brain ran
     on OpenRouter / Groq fallbacks; `kirmizi_cizgi.v1` and `ozerklik.enabled` were off (legacy approval path),
