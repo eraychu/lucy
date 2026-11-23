@@ -432,7 +432,7 @@ def run_lucy(slot: str, out: Path, token: str) -> list:
     os.environ["LUCY_SLOT_TOKEN"] = token
     os.environ["JARVIS_ALLOW_SELF_CAPTURE"] = "1"
     c = Ctx(out, token)
-    off = c.drive._size()
+    since = time.strftime("%Y-%m-%d %H:%M:%S")   # the slot's lucy.log is read by time: system.log may rotate mid-slot
     results = []
     try:
         try:
@@ -467,7 +467,7 @@ def run_lucy(slot: str, out: Path, token: str) -> list:
             results.append(res)
     finally:
         try:
-            lines, _ = c.drive._read_from(off)
+            lines = c.drive._read_since(since)
             (out / "lucy.log").write_text("\n".join(lines), encoding="utf-8")
         except OSError:
             pass

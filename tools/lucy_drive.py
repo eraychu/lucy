@@ -54,18 +54,76 @@ def _save(d: dict) -> None:
     atomic_write_json(STATE, d)
 
 
+_SEEN_INO: list = [None]   # identity of the system.log an offset was taken from (rotation renames it to .1)
+
+
+def _ino(path: str):
+    try:
+        return os.stat(path).st_ino or None
+    except OSError:
+        return None
+
+
 def _size() -> int:
+    _SEEN_INO[0] = _ino(LOG)
     try:
         return os.path.getsize(LOG)
     except OSError:
         return 0
 
 
+def _size_only() -> int:
+    try:
+        return os.path.getsize(LOG)
+    except OSError:
+        return 0
+
+
+def _read_bytes(path: str, off: int = 0) -> bytes:
+    try:
+        with open(path, "rb") as f:
+            f.seek(off)
+            return f.read()
+    except OSError:
+        return b""
+
+
 def _read_from(off: int):
-    with open(LOG, "rb") as f:
-        f.seek(off)
-        data = f.read()
+    """Lines appended to system.log since byte offset `off`, and the new offset. When the log rotated since `off`
+    (the file this process took `off` from is now `system.log.1`, or the current file is shorter than `off`), the rest
+    of `system.log.1` from `off` comes first (one rotation per poll; a long window spanning several rotations reads by
+    time with `_read_since`)."""
+    seen, cur = _SEEN_INO[0], _ino(LOG)
+    rotated = (seen is not None and cur is not None and seen != cur) or (_size_only() < off)
+    _SEEN_INO[0] = cur
+    if rotated:
+        head = _read_bytes(LOG + ".1", off)
+        data = _read_bytes(LOG)
+        return (head + data).decode("utf-8", "replace").splitlines(), len(data)
+    data = _read_bytes(LOG, off)
     return data.decode("utf-8", "replace").splitlines(), off + len(data)
+
+
+def _read_since(stamp: str) -> list:
+    """Every system.log line written at or after `stamp` ("YYYY-MM-DD HH:MM:SS"), across the rotated backups
+    (`system.log.N` … `.1`, then `system.log`). Continuation lines (no `[20..` prefix) follow their line."""
+    out, keep = [], False
+    for n in range(9, 0, -1):
+        out_n = _read_bytes(f"{LOG}.{n}")
+        if not out_n:
+            continue
+        keep = _since_lines(out_n, stamp, out, keep)
+    _since_lines(_read_bytes(LOG), stamp, out, keep)
+    return out
+
+
+def _since_lines(data: bytes, stamp: str, out: list, keep: bool) -> bool:
+    for ln in data.decode("utf-8", "replace").splitlines():
+        if ln.startswith("[20") and len(ln) > 20:
+            keep = ln[1:20] >= stamp
+        if keep:
+            out.append(ln)
+    return keep
 
 
 def _http(path: str, payload=None, timeout: float = 10) -> str:

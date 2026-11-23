@@ -54,6 +54,24 @@ os.remove(TMP / "state.json")
 drive.stop()
 check("missing state -> cmdline fallback", killed == ["999"])
 
+# Slot tool bug (2026-11-23): system.log rotating mid-window emptied the reader's copy.
+drive.LOG = str(TMP / "system.log")
+Path(drive.LOG).write_text("[2026-11-23 10:00:00.000] [INFO] [x] old\n", encoding="utf-8")
+off = drive._size()
+with open(drive.LOG, "a", encoding="utf-8") as f:
+    f.write("[2026-11-23 10:00:01.000] [INFO] [x] before-rotate\n  cont\n")
+os.replace(drive.LOG, drive.LOG + ".1")
+Path(drive.LOG).write_text("[2026-11-23 10:00:02.000] [INFO] [x] after-rotate\n", encoding="utf-8")
+lines, new_off = drive._read_from(off)
+check("rotation: tail of .1 then current file", lines == ["[2026-11-23 10:00:01.000] [INFO] [x] before-rotate", "  cont",
+                   "[2026-11-23 10:00:02.000] [INFO] [x] after-rotate"])
+check("rotation: offset is the current file's size", new_off == drive._size())
+os.replace(drive.LOG + ".1", drive.LOG + ".2")
+Path(drive.LOG + ".1").write_text("[2026-11-23 10:00:01.500] [INFO] [x] mid\n", encoding="utf-8")
+since = drive._read_since("2026-11-23 10:00:01")
+check("read_since spans several rotations, by time", [ln.split("] ")[-1] for ln in since]
+      == ["before-rotate", "  cont", "mid", "after-rotate"])
+
 if FAILS:
     sys.exit(1)
 print("OK")
