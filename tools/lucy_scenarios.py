@@ -368,12 +368,18 @@ def walk_stop(out: str, a) -> dict:
 
 
 def sit_window(out: str, a) -> dict:
-    mon = primary_origin(state())
-    with HarnessWindow("LucyHarnessLedge", 640, 360, int(mon["x"] + mon["w"] * 0.5), int(mon["y"] + 300)):
-        clip = Clip(out, "sit_window", 30)
+    """S1: a harness window on the OTHER monitor (her own if there is one), its top ~330 px above that floor (inside
+    her up-jump reach): she walks, crosses, jumps up and sits. Each run starts from where the last one left her."""
+    st = state()
+    here = primary_origin(st)
+    mons = sorted(st.get("monitors") or [], key=lambda m: m["x"])
+    mon = next((m for m in mons if m["x"] != here["x"]), here)
+    top = int(mon["y"] + mon["h"] - 330)
+    with HarnessWindow("LucyHarnessLedge", 560, 300, int(mon["x"] + mon["w"] * 0.5), top):
+        clip = Clip(out, "sit_window", 45)
         time.sleep(2)
         r = drive.act("gesture", {"name": "sit_on_window"})
-        time.sleep(22)
+        time.sleep(37)
         st2 = state()
         an = clip.finish()
     notes = [f"gesture sit_on_window -> {r}", f"posture={st2.get('posture')} pose={st2.get('pose')}",
