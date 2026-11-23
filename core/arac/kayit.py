@@ -18,6 +18,10 @@ Rules (fail closed):
   (`brain_exec.ToolExecutorMixin._dispatch_tool` after `red_line`, `step_runner._tek_karar_yurut` after `ctx.gate`).
 
 No feature flag (coordinator 2026-11-22: no new legacy-OFF flags); rollback = git revert.
+Module condition (`KOSUL`, Step 6 / G-SEC): a declaration module may define `KOSUL() -> bool`, evaluated once at
+collection. While it is false (or fails) the module's tools are offered on NO channel (`tanimlar`, `gruplu`,
+`adlar(kanal)`: no schema, golden byte-identical), but the registry still knows them (`get`, `etki_of`, `olgular`,
+`modul`): a stray call is classified by `red_line` and refused honestly by the executor.
 Channels: "beyin" (always given to the brain), "beyin_tam" (only when MCP connects; legacy EXTRA), "gorev" (task-engine
 worker), "gorev_calisma_alani" (workspace-confined; `tool_registry.REGISTRY.get`), "alt" (sub-agent channel: only tools
 that declare it; default excluded).
@@ -28,6 +32,7 @@ import copy
 import importlib
 import pkgutil
 import re
+import sys
 import threading
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -92,6 +97,7 @@ class _Kayit:
     modul: str
     tanim: dict                  # {"type": "function", "function": {name, description, parameters}} (no `_gerekce`)
     ek: tuple = ()               # duplicate declarations: only their effect counts (more_dangerous)
+    sunulur: bool = True         # False: the module's `KOSUL` is off -> offered on no channel (still classified)
 
 
 @dataclass(frozen=True)
@@ -206,8 +212,23 @@ def _modul_beyanlari() -> tuple[list, list]:
     return beyanlar, hatalar
 
 
+def _kosul(modul: str) -> bool:
+    """The declaration module's `KOSUL()` (absent = on). Only real `core.arac.<modul>` modules have one; a failing
+    condition is off (fail closed: no schema)."""
+    mod = sys.modules.get(f"core.arac.{modul}")
+    fn = getattr(mod, "KOSUL", None) if mod is not None else None
+    if fn is None:
+        return True
+    try:
+        return fn() is True
+    except (ImportError, AttributeError, LookupError, ValueError, TypeError, RuntimeError, OSError) as exc:
+        _log(f"{modul}: KOSUL değerlendirilemedi ({type(exc).__name__}); araçları sunulmuyor")
+        return False
+
+
 def _derle(beyanlar: list, hatalar: list | None = None) -> _Durum:
-    """Pure: validate + dedupe + sort `[(Arac, kaynak, modul)]`. Output order does not depend on input order."""
+    """Validate + dedupe + sort `[(Arac, kaynak, modul)]`. Output order does not depend on input order. Module
+    conditions (`_kosul`) are read here once per collection."""
     etkiler, aileler_ = _etki_kumesi(), _aile_kumesi()
     hatalar = list(hatalar or ())
     if aileler_ is None:
@@ -215,6 +236,7 @@ def _derle(beyanlar: list, hatalar: list | None = None) -> _Durum:
     aileler = aileler_ or ()
     sirali = sorted(enumerate(beyanlar), key=lambda ib: (ib[1][1] != "cekirdek", str(ib[1][2]), ib[0]))
     tut: dict = {}
+    kosullar: dict = {}
     for _i, (a, kaynak, modul) in sirali:
         sorun, tarif = _dogrula(a, kaynak, etkiler, aileler)
         if sorun:
@@ -223,11 +245,14 @@ def _derle(beyanlar: list, hatalar: list | None = None) -> _Durum:
         onceki = tut.get(a.ad)
         if onceki is not None:
             hatalar.append(f"{modul}:{a.ad}: yinelenen ad (ilk beyan {onceki.modul}; etki en tehlikelisi)")
-            tut[a.ad] = _Kayit(onceki.arac, onceki.kaynak, onceki.modul, onceki.tanim, onceki.ek + (a,))
+            tut[a.ad] = _Kayit(onceki.arac, onceki.kaynak, onceki.modul, onceki.tanim, onceki.ek + (a,),
+                               onceki.sunulur)
             continue
         tanim = {"type": "function", "function": {"name": a.ad, "description": tarif,
                                                   "parameters": copy.deepcopy(a.sema)}}
-        tut[a.ad] = _Kayit(a, kaynak, str(modul), tanim)
+        if kaynak == "cekirdek" and str(modul) not in kosullar:
+            kosullar[str(modul)] = _kosul(str(modul))
+        tut[a.ad] = _Kayit(a, kaynak, str(modul), tanim, sunulur=kosullar.get(str(modul), True))
     kayitlar = tuple(sorted(tut.values(), key=lambda k: (GRUP_SIRASI[k.arac.grup], k.arac.sira, k.arac.ad)))
     for h in hatalar:
         _log(h)
@@ -321,6 +346,12 @@ def olgular(ad) -> Olgular | None:
     return k.arac.olgular if k is not None else None
 
 
+def modul(ad) -> str | None:
+    """Declaration module of a registered tool (`core.arac.<modul>`; tests: `<deneme>` / `<kaydet>`)."""
+    k = _kayit(ad)
+    return k.modul if k is not None else None
+
+
 def tarif(ad) -> str | None:
     k = _kayit(ad)
     return str(k.tanim["function"]["description"]) if k is not None else None
@@ -352,7 +383,7 @@ def etki_of(ad, args=None) -> str | None:
 
 def tanimlar(kanal: str, gerekce: bool = True) -> list[dict]:
     """Definitions of the channel's tools in registry order (`with_gerekce` applied unless `gerekce=False`)."""
-    out = [copy.deepcopy(k.tanim) for k in _gorunum().kayitlar if kanal in k.arac.kanallar]
+    out = [copy.deepcopy(k.tanim) for k in _gorunum().kayitlar if k.sunulur and kanal in k.arac.kanallar]
     if gerekce and out:
         from core.brain_tools import with_gerekce
 
@@ -363,11 +394,13 @@ def tanimlar(kanal: str, gerekce: bool = True) -> list[dict]:
 def gruplu(kanallar=BEYIN_KANALLARI) -> list[tuple[str, dict]]:
     """`[(grup, raw definition)]` of tools in any of `kanallar`, registry order (brain_tools in-place assembly)."""
     ks = frozenset(kanallar)
-    return [(k.arac.grup, copy.deepcopy(k.tanim)) for k in _gorunum().kayitlar if k.arac.kanallar & ks]
+    return [(k.arac.grup, copy.deepcopy(k.tanim)) for k in _gorunum().kayitlar if k.sunulur and k.arac.kanallar & ks]
 
 
 def adlar(kanal: str | None = None) -> tuple:
-    return tuple(k.arac.ad for k in _gorunum().kayitlar if kanal is None or kanal in k.arac.kanallar)
+    """Tool names; with `kanal` only the tools offered there (a module whose `KOSUL` is off offers none)."""
+    return tuple(k.arac.ad for k in _gorunum().kayitlar
+                 if kanal is None or (k.sunulur and kanal in k.arac.kanallar))
 
 
 def cekirdek_adlari() -> frozenset:
@@ -376,16 +409,17 @@ def cekirdek_adlari() -> frozenset:
 
 
 def aile_araclari(aile: str) -> frozenset:
-    return frozenset(k.arac.ad for k in _gorunum().kayitlar if k.kaynak == "cekirdek" and aile in k.arac.aileler)
+    return frozenset(k.arac.ad for k in _gorunum().kayitlar
+                     if k.kaynak == "cekirdek" and k.sunulur and aile in k.arac.aileler)
 
 
 def cekirdek_araclar() -> frozenset:
-    return frozenset(k.arac.ad for k in _gorunum().kayitlar if k.kaynak == "cekirdek" and k.arac.cekirdek)
+    return frozenset(k.arac.ad for k in _gorunum().kayitlar if k.kaynak == "cekirdek" and k.sunulur and k.arac.cekirdek)
 
 
 def ipuclari(adlar_) -> list[str]:
     istenen = set(adlar_ or ())
-    return [k.arac.ipucu for k in _gorunum().kayitlar if k.arac.ad in istenen and k.arac.ipucu]
+    return [k.arac.ipucu for k in _gorunum().kayitlar if k.sunulur and k.arac.ad in istenen and k.arac.ipucu]
 
 
 def _alan_degerleri(args, alanlar: tuple) -> frozenset:

@@ -51,6 +51,7 @@ da (`core/task_engine/engine.Engine._tek_kapi`, Görev 9) — ikinci onay otorit
 """
 from __future__ import annotations
 
+import json
 import ntpath
 import os
 import re
@@ -1387,8 +1388,25 @@ def _kayit_olgulari(tool: str, args):
     return kayit.olgular(tool)
 
 
+_GELISTIRME_MODULU = "gelistirme"     # core/arac/gelistirme.py (Step 6: Lucy's own sandboxed extensions)
+
+
+def _gelistirme_araci(tool: str) -> bool:
+    """Step 6 (critic N1): the tool is declared by the CORE registry module `core/arac/gelistirme.py` (keyed on the
+    registry module, never on the tool name text; a plugin or test declaration cannot claim it)."""
+    from core.arac import kayit
+
+    return kayit.kaynak(tool) == "cekirdek" and kayit.modul(tool) == _GELISTIRME_MODULU
+
+
 def _olgu_bulgulari(c: _C, etki: str, o) -> list | None:
     """Kayıt aracının hedefleri bildirilen olgulardan (ad listesi yok). None → sınıfın genel işleyicisi."""
+    if _gelistirme_araci(c.tool):
+        # Step 6: Lucy's own extensions run only inside the AppContainer sandbox (no file outside her area, no
+        # network unless declared, no secrets, no repo); the layer refuses Eray's folders as `kaynak` (N3). So no
+        # structural finding: untainted -> serbest. A tainted call (arguments derived from content read this turn,
+        # or out of the request's scope) gets the content finding in `_icerik` -> judge -> karantina fail-closed.
+        return []
     if etki in ("yerel_yazma", "silme"):
         if o.hedef == "lucy_kendi" and etki == "yerel_yazma":
             return []                    # Lucy'nin kendi deposu/kipi: yol sahipliği yok (iz/kapsam `_icerik`'te kalır)
@@ -1573,6 +1591,12 @@ def _icerik_degerleri(c: _C) -> list:
             for x in v:
                 add(x, yapisal)
 
+    if _gelistirme_araci(t):
+        # Step 6: every argument of Lucy's own extension tool (id, amac, kaynak, the `girdi` object reaching the
+        # extension) counts, whatever the islem's class (olustur is yerel_yazma, the rest komut).
+        for v in _ic_degerler(list(a.values())):
+            add(v, True)
+        return out
     if e == "yerel_yazma":
         if t == "set_behavior_mode":
             return out
@@ -1607,6 +1631,21 @@ def _icerik_degerleri(c: _C) -> list:
     elif e != "bellek_silme":
         for v in a.values():
             add(v, False)
+    return out
+
+
+def _ic_degerler(degerler, derinlik: int = 0) -> list:
+    """Leaf values of nested dict/list arguments (keys too; bounded depth: deeper parts count as their JSON text)."""
+    out: list = []
+    for v in degerler:
+        if isinstance(v, (dict, list, tuple)) and derinlik >= 8:
+            out.append(json.dumps(v, ensure_ascii=False, default=str))
+        elif isinstance(v, dict):
+            out.extend(_ic_degerler([*v.keys(), *v.values()], derinlik + 1))
+        elif isinstance(v, (list, tuple)):
+            out.extend(_ic_degerler(list(v), derinlik + 1))
+        else:
+            out.append(v)
     return out
 
 
