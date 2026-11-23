@@ -24,6 +24,10 @@ class WorkspaceError(ValueError):
 
 
 def root() -> Path:
+    from core import data_paths
+
+    if data_paths.isolated_root() is not None:   # automated run: never Eray's Documents/LucyProjeleri
+        return data_paths.state_path("LucyProjeleri")
     try:
         from core import config
 

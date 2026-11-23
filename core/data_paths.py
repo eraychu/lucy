@@ -6,6 +6,13 @@ Gerçek `data/` yalnız Lucy'nin kendi süreci (ve onun açtığı alt süreçle
    giriş noktası algılanınca işaret ortama yazılır, alt süreçler miras alır;
 3. başka her şey (testler, `python -c`, araç betikleri, test alt süreçleri) → süreç başına geçici klasör.
 Böylece hiçbir test ya da deneme Lucy'nin gerçek kayıtlarına (ruh hâli, hayat, istatistik) yazamaz.
+
+Isolated root (2026-11-23 stability #4): `JARVIS_DATA_ROOT` redirects EVERY persistent store of an automated run
+(c5_slot, lucy_drive) to a seeded private copy (`core/data_isolation.seed`). It wins over rule 2 and 3 (an explicit
+per-store env still wins) and mirrors the repo layout: `<root>/data/*`, `<root>/memory/jarvis.db`,
+`<root>/config/.code_state.json`, `<root>/backups/...`, `<root>/LocalAppData/Lucy` (own space), `<root>/LucyProjeleri`.
+Lucy's process keeps `real_data()` semantics (she behaves as herself); only the location moves. Secrets (`.env`,
+`data/api_token.txt`) are never redirected or copied: they stay where they are, read-only.
 """
 from __future__ import annotations
 
@@ -19,6 +26,42 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 _ENTRYPOINTS = {"run_jarvis3d.py", "main.py"}
+ROOT_ENV = "JARVIS_DATA_ROOT"
+
+
+def isolated_root() -> Path | None:
+    """The automated run's private data root (`JARVIS_DATA_ROOT`), or None (Eray's normal start)."""
+    v = (os.getenv(ROOT_ENV) or "").strip()
+    return Path(v) if v else None
+
+
+def state_path(*parts: str) -> Path:
+    """`<root>/<parts>` under an isolated root, else `<repo>/<parts>` (e.g. `state_path("memory", "jarvis.db")`)."""
+    r = isolated_root()
+    return (r if r is not None else BASE_DIR).joinpath(*parts)
+
+
+def data_base() -> Path:
+    """Directory of Lucy's `data/*` stores: `<root>/data` under an isolated root, else the repo's `data/`."""
+    return state_path("data")
+
+
+def local_appdata() -> Path:
+    """`%LOCALAPPDATA%` for Lucy's own trees (own space `Lucy`, `LucyYedek`): `<root>/LocalAppData` under an isolated
+    root. Temp folders are NOT moved (they are the machine's, red line 1)."""
+    r = isolated_root()
+    if r is not None:
+        return r / "LocalAppData"
+    return Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local"))
+
+
+def automated_tag() -> str:
+    """`auto:<run>` while an isolated root is set (log lines of automated runs are tagged), else ""."""
+    r = isolated_root()
+    if r is None:
+        return ""
+    name = r.parent.name if r.name.lower() == "data" and r.parent.name else r.name
+    return f"auto:{name or 'run'}"
 
 
 _ARGV0: dict[str, Path | None] = {}   # resolve() is slow on Windows and this runs per data_file() call
@@ -73,10 +116,13 @@ _MADE_DIRS: set[Path] = set()   # writers still mkdir parents (atomic_write_text
 
 
 def data_file(env: str, name: str) -> Path:
-    """`env` ayarlıysa onu, Lucy'nin sürecindeyse `data/<name>`'i, değilse süreç başına geçici bir yolu döndürür."""
+    """`env` ayarlıysa onu, izole kökte `<root>/data/<name>`'i, Lucy'nin sürecindeyse `data/<name>`'i, değilse süreç
+    başına geçici bir yolu döndürür."""
     val = os.getenv(env)
     if val:
         return Path(val)
+    if isolated_root() is not None:
+        return data_base() / name
     if real_data():
         return BASE_DIR / "data" / name
     d = _pid_dir()

@@ -26,6 +26,7 @@ import time
 import uuid
 from pathlib import Path
 
+from core import data_paths
 from core.jarvis_log import swallowed as _swallowed
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
@@ -37,7 +38,7 @@ _S: dict = {"path": None, "tasinan": {}, "loaded": False}
 
 
 def _store() -> Path:
-    return Path(os.getenv("JARVIS_MOVED_PATHS_FILE") or (BASE_DIR / "data" / "moved_paths.json"))
+    return Path(os.getenv("JARVIS_MOVED_PATHS_FILE") or (data_paths.data_base() / "moved_paths.json"))
 
 
 def _reset_cache() -> None:

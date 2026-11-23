@@ -10,10 +10,10 @@ import time
 import uuid
 from pathlib import Path
 
-from core.data_paths import atomic_write_json
+from core.data_paths import atomic_write_json, state_path
 from core.jarvis_log import swallowed as _swallowed
 
-BASE = Path(__file__).resolve().parent.parent / "backups" / "agent_undo"
+BASE = state_path("backups", "agent_undo")   # an isolated root keeps its own undo journal
 # One lock around every map load/modify/write: the parallel tool group snapshots concurrently.
 _LOCK = threading.RLock()
 

@@ -300,10 +300,19 @@ def real_roots() -> dict:
     except OSError:
         _swallowed()
     windir = env.get("WINDIR") or env.get("SystemRoot") or r"C:\Windows"
+    from core import data_paths
+
+    bellek = [str(BASE_DIR / "data"), str(BASE_DIR / "memory" / "jarvis.db"),
+              str(BASE_DIR / "memory" / "jarvis.db-wal"), str(BASE_DIR / "memory" / "jarvis.db-shm"),
+              str(BASE_DIR / "memory" / "gist_tail.jsonl")]
+    if data_paths.isolated_root() is not None:   # automated run: its private copy is Lucy's memory too
+        mem = data_paths.state_path("memory")
+        bellek += [str(data_paths.data_base()), str(mem / "jarvis.db"), str(mem / "jarvis.db-wal"),
+                   str(mem / "jarvis.db-shm"), str(mem / "gist_tail.jsonl")]
     return {
         "kullanici": str(home),
         "lucy_calisma": lucy_calisma,
-        "lucy_alani": str(local / "Lucy"),
+        "lucy_alani": str(data_paths.local_appdata() / "Lucy"),   # isolated root: `<root>/LocalAppData/Lucy`
         "gecici": [t for t in temps if t],
         "onbellek": str(home / ".cache"),
         "cekirdek": str(BASE_DIR),
@@ -311,9 +320,7 @@ def real_roots() -> dict:
         "program_files": [p for p in (env.get("ProgramFiles"), env.get("ProgramFiles(x86)"), env.get("ProgramW6432"))
                           if p] or [r"C:\Program Files", r"C:\Program Files (x86)"],
         "program_data": env.get("ProgramData") or env.get("ALLUSERSPROFILE") or r"C:\ProgramData",
-        "lucy_bellegi": [str(BASE_DIR / "data"), str(BASE_DIR / "memory" / "jarvis.db"),
-                         str(BASE_DIR / "memory" / "jarvis.db-wal"), str(BASE_DIR / "memory" / "jarvis.db-shm"),
-                         str(BASE_DIR / "memory" / "gist_tail.jsonl")],
+        "lucy_bellegi": bellek,
     }
 
 

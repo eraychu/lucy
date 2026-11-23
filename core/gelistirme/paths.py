@@ -137,7 +137,7 @@ def check_root(cand: str, beklenen: str, *, owner_fn=None, known: dict | None = 
 
 
 def _local() -> str:
-    return os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+    return str(data_paths.local_appdata())   # `<root>/LocalAppData` under an isolated root (automated run)
 
 
 def _pinned(kind: str) -> str:

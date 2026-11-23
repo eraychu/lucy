@@ -22,6 +22,8 @@ def main():
     if "--doctor" in sys.argv:
         from tools.doctor import main as _doctor_main
         raise SystemExit(_doctor_main())
+    from core import data_isolation
+    data_isolation.refuse_unisolated_start()   # dev API without an isolated data root -> refuse (stability #4)
     from core.jarvis_log import setup_logging
     setup_logging("main")
     print("\n================================")

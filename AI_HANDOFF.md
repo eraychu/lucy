@@ -121,6 +121,12 @@
     - Antigravity quotas: Gemini shared pool = workhorse; Argon = scarce (slice-end second reviews only); the Claude
       pool inside agy is tiny. Never send `.env`, `data/`, keys or `jarvis.db` to an external model.
     - Every merge and every commit on main goes through `suite.py` (lock); live Lucy runs only from main under it.
+    - Automated live runs never touch Eray's real state (stability #4, 2026-11-23): c5_slot and every
+      `tools/lucy_drive.py start` launch Lucy with `JARVIS_DATA_ROOT` = a fresh seeded copy
+      (`core/data_isolation.seed`, under `Jarvis-wt/live/slots/<run>/data`); `core/data_paths` sends every store
+      there (data/*, memory DB, gist, own space, Gelistirme, redline stores, code state, backups, workspace, browser
+      profile). Dev API (`JARVIS_DEV_API=1`) without a seeded root -> Lucy refuses to start (exit 4). Logs stay in
+      `logs/`, tagged `auto:<run>`. Never start Lucy for a test any other way. Test: `tests/data_isolation_test.py`.
   - **20:46 FOCUS RULES (Eray):** one session = one slice (lean reads); F1–F8 before step 6; offline until the key.
     Step-6 workflow `wf_26f25cc4-f4e` STOPPED (S0 merged; G0 reviewed+staged in `Jarvis-wt/s6g0`, S1 in progress in
     `s6s1` — keep both; resume with `Workflow({scriptPath: step6-flow, resumeFromRunId: "wf_26f25cc4-f4e"})` once F1–F8

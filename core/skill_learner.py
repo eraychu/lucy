@@ -1,10 +1,11 @@
 from datetime import datetime
 import json, os, re, webbrowser
+from core.data_paths import data_file as _data_file
 from core.llm_gateway import any_keys, make_client
 from core.live_voice import generate_live_reaction
 from tools.local import media_control, open_target
 
-_SKILLS_PATH = os.path.join("data", "custom_skills.json")
+_SKILLS_PATH = str(_data_file("JARVIS_SKILLS_FILE", "custom_skills.json"))
 _FOLD = str.maketrans("çğıöşü", "cgiosu")
 # Geçit: model `learn` rol zincirinden (llm.brain) + yedek zincir + metrik; herhangi bir LLM anahtarı yeter.
 _ds = make_client("learn", timeout=10.0) if any_keys() else None

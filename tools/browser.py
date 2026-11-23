@@ -9,10 +9,10 @@ import queue
 import threading
 from playwright.sync_api import TimeoutError as _PWTimeout
 from playwright.sync_api import sync_playwright
-from core import config
+from core import config, data_paths
 
 
-PROFILE_DIR = Path(__file__).resolve().parent.parent / "data" / "browser_profile"
+PROFILE_DIR = data_paths.data_base() / "browser_profile"   # isolated root: a fresh profile, never Eray's cookies
 
 CAPTCHA_HINTS = (
     "verify you are human",

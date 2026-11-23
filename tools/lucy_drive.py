@@ -14,7 +14,9 @@ Kullanım:
   python tools/lucy_drive.py act ACTION ['{json}']   # /api/debug/act: walk_to|look_at|gesture|say|state (beyni atlar)
   python tools/lucy_drive.py claudetest "metin" [bekle_sn]   # = say --test: Claude test mode (needs start --dev);
                                                      # will/affect skipped, red lines/G-SEC/quarantine NOT skipped
-`start` refuses (exit 3) while a C5 live-slot marker exists that this process's LUCY_SLOT_TOKEN does not match, or
+`start` always runs Lucy on a fresh private data root (`JARVIS_DATA_ROOT`, seeded under the live slots dir; a C5 slot
+passes its own), never on Eray's real data/. `start` refuses (exit 3) while a C5 live-slot marker exists that this
+process's LUCY_SLOT_TOKEN does not match, or
 when the main checkout is detached.
 """
 import json
@@ -101,6 +103,18 @@ def _slot_guard():
     return None
 
 
+def _isolated_root() -> str:
+    """Seed a fresh private data root `<slots>/drive-<stamp>/data` (a c5_slot run passes its own root instead)."""
+    sys.path.insert(0, ROOT)
+    from core import data_isolation
+
+    slots = os.environ.get("LUCY_SLOTS_DIR") or os.path.join(os.path.dirname(SLOT_MARKER), "slots")
+    root = os.path.join(slots, f"drive-{time.strftime('%Y%m%d-%H%M%S')}", "data")
+    rep = data_isolation.seed(root)
+    print(f"data root: {root} ({rep['files']} files copied)")
+    return root
+
+
 def start(dev: bool = False) -> None:
     why = _slot_guard()
     if why:
@@ -111,6 +125,9 @@ def start(dev: bool = False) -> None:
     if dev:
         env["JARVIS_DEV_API"] = "1"
         env["JARVIS_ALLOW_SELF_CAPTURE"] = "1"
+    if not env.get("JARVIS_DATA_ROOT"):   # every driven run on a private copy, never Eray's data (stability #4)
+        env["JARVIS_DATA_ROOT"] = _isolated_root()
+        d["data_root"] = env["JARVIS_DATA_ROOT"]
     p = subprocess.Popen([sys.executable, "run_jarvis3d.py"], cwd=ROOT, env=env,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))

@@ -31,6 +31,7 @@ import time
 import uuid
 from pathlib import Path
 
+from core import data_paths
 from core.jarvis_log import swallowed as _swallowed
 
 ETKI = ("okuma", "gezinme", "yerel_yazma", "silme", "komut", "gui", "disa_acik", "zamanlama", "bellek_silme", "gorev")
@@ -249,7 +250,7 @@ _S: dict = {"path": None, "araclar": {}, "loaded": False}
 
 
 def _store() -> Path:
-    return Path(os.getenv("JARVIS_TOOL_EFFECTS_FILE") or (BASE_DIR / "data" / "tool_effects.json"))
+    return Path(os.getenv("JARVIS_TOOL_EFFECTS_FILE") or (data_paths.data_base() / "tool_effects.json"))
 
 
 def _reset_cache() -> None:

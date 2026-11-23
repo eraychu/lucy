@@ -21,8 +21,12 @@ from collections import deque
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
+from core.data_paths import automated_tag as _automated_tag
+
 LOG_DIR = Path(os.environ.get("JARVIS_LOG_DIR") or (Path(__file__).resolve().parent.parent / "logs"))
 SYSLOG_FILE = LOG_DIR / "system.log"
+# Automated runs (isolated data root) tag every line, so Eray's sessions are never confused with a harness run.
+_AUTO = f"[{_automated_tag()}] " if _automated_tag() else ""
 RING_MAX = 500
 MAX_BYTES = 5_000_000
 BACKUPS = 3
@@ -98,7 +102,7 @@ def system_log(level, module, message, *, echo_console: bool = True) -> None:
         levelno = _level_no(level)
         msg = _redact(str(message)).replace("\r", "")
         module = (str(module or "?").strip() or "?")[:40]
-        line = f"[{_ts()}] [{_level_name(levelno)}] [{module}] {msg}"
+        line = f"[{_ts()}] [{_level_name(levelno)}] {_AUTO}[{module}] {msg}"
         with _lock:
             _ring.append(line)
         try:

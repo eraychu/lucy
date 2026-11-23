@@ -25,6 +25,7 @@ import uuid
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from core import data_paths
 from core.jarvis_log import swallowed as _swallowed
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
@@ -36,7 +37,7 @@ _S: dict = {"path": None, "hesaplar": [], "loaded": False}
 
 
 def _store() -> Path:
-    return Path(os.getenv("JARVIS_LUCY_ACCOUNTS_FILE") or (BASE_DIR / "data" / "lucy_accounts.json"))
+    return Path(os.getenv("JARVIS_LUCY_ACCOUNTS_FILE") or (data_paths.data_base() / "lucy_accounts.json"))
 
 
 def _reset_cache() -> None:

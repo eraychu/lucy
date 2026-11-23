@@ -1,7 +1,11 @@
 """C5 live desktop slot (orchestrator tool, task LS; lives outside the repo and is never committed).
 
-One slot = one serial run of Lucy on Eray's real desktop + real data/, on main (+ one task branch merged into a
-throw-away detached commit), under the suite lock (plan-v2 s1; critic Round 2 R2-1/R2-2 folded).
+One slot = one serial run of Lucy on Eray's real desktop, on main (+ one task branch merged into a throw-away
+detached commit), under the suite lock (plan-v2 s1; critic Round 2 R2-1/R2-2 folded).
+Data (stability #4, 2026-11-23): Lucy runs on a PRIVATE copy of Eray's state, seeded at slot start into
+<run>/data (`core.data_isolation.seed`, `JARVIS_DATA_ROOT`); Eray's real data/, memory/jarvis.db and own space are
+never written. The PRE/POST manifest of the real files stays as a tripwire: any change = ISOLATION BREACH in the log.
+The launched Lucy also gets JARVIS_BODY_TELEMETRY=1 (sub-0.3 s GUI/render stalls logged as slot evidence).
 
   python c5_slot.py --slot L0 --branch none            # run a slot (RUN IT IN THE BACKGROUND, never foreground)
   python c5_slot.py --slot L-X1 --branch lucy/s5-x1    # main + that branch (merge --no-ff into detached main)
@@ -206,13 +210,18 @@ def diff_manifests(pre: dict, post: dict) -> dict:
             "changed": sorted(r for r in set(pre) & set(post) if pre[r]["sha"] != post[r]["sha"])}
 
 
-def state_snapshot(slot: str) -> str:
-    """core.state_backup snapshot (Lucy's own backup format) of the real data/."""
-    env = dict(os.environ, JARVIS_REAL_DATA="1", PYTHONIOENCODING="utf-8")
-    r = subprocess.run([PY, "-c", f"from core import state_backup as s; print(s.snapshot('c5-{slot}'))"],
+def seed_data_root(run: Path) -> tuple[Path, str]:
+    """Seed <run>/data from Eray's current state with the checked-out (merged) code's seeder. Raises on failure."""
+    root = run / "data"
+    env = {k: v for k, v in os.environ.items() if k not in ("JARVIS_DATA_ROOT", "JARVIS_REAL_DATA", "JARVIS_DB_PATH")}
+    env["PYTHONIOENCODING"] = "utf-8"
+    r = subprocess.run([PY, "-c", "import json, sys; from core import data_isolation as d; "
+                        "print(json.dumps(d.seed(sys.argv[1])))", str(root)],
                        cwd=str(MAIN), env=env, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                       timeout=120)
-    return (r.stdout or r.stderr).strip()[-300:]
+                       timeout=300)
+    if r.returncode != 0:
+        raise RuntimeError(f"data root seed failed: {(r.stderr or r.stdout).strip()[-600:]}")
+    return root, r.stdout.strip()[-300:]
 
 
 def finish_post(run: Path) -> dict | None:
@@ -521,12 +530,18 @@ def inner(a) -> int:
         pre = manifest()
         (run / "pre.json").write_text(json.dumps(pre, indent=1), encoding="utf-8")
         report["pre_backup"] = backup_pre(run, pre)
-        report["state_snapshot"] = state_snapshot(slot)
-        log("PRE:", len(pre), "files;", report["pre_backup"], "| snapshot", report["state_snapshot"])
+        log("PRE:", len(pre), "files;", report["pre_backup"])
         if report["pre_backup"]["hash_mismatch"]:
             log("REFUSE: PRE backup did not verify:", report["pre_backup"]["hash_mismatch"][:5])
             refused = True
             return 2
+        if not a.no_lucy:
+            root, seeded = seed_data_root(run)
+            report["data_root"] = str(root)
+            report["data_root_seed"] = seeded
+            os.environ["JARVIS_DATA_ROOT"] = str(root)    # lucy_drive.start passes os.environ to Lucy
+            os.environ["JARVIS_BODY_TELEMETRY"] = "1"     # sub-0.3 s GUI/render stalls logged (slot evidence)
+            log("data root:", root, seeded)
         if a.probe_data:
             for n in PROBE_FILES:
                 (MAIN / "data" / n).write_text('{"c5ls": "probe"}', encoding="utf-8")
@@ -544,6 +559,10 @@ def inner(a) -> int:
         rc_clean = recover()   # stops Lucy (verified), aborts merge, switches back, POST + diff, drops marker
         report["cleanup_rc"] = rc_clean
         report["data_diff"] = finish_post(run)
+        dd = report["data_diff"] or {}
+        if not a.no_lucy and not a.probe_data and (dd.get("added") or dd.get("removed") or dd.get("changed")):
+            log("ISOLATION BREACH: Eray's real data changed during the slot:",
+                (dd.get("added", []) + dd.get("removed", []) + dd.get("changed", []))[:10])
         report["main_after"] = f"{on_branch() or 'DETACHED'} {git('rev-parse', '--short', 'HEAD').stdout.strip()}"
         report["refused"] = refused
         for s in report["steps"]:

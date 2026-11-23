@@ -14,7 +14,7 @@ import threading
 import time
 from pathlib import Path
 
-from core.data_paths import atomic_write_text, data_file, real_data
+from core.data_paths import atomic_write_text, data_file, isolated_root, real_data, state_path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -24,6 +24,8 @@ def _default_path() -> Path:
     (tests and scripts never write Lucy's real conversation tail)."""
     if os.getenv("JARVIS_GIST_FILE"):
         return Path(os.environ["JARVIS_GIST_FILE"])
+    if isolated_root() is not None:
+        return state_path("memory", "gist_tail.jsonl")
     if real_data():
         return BASE_DIR / "memory" / "gist_tail.jsonl"
     return data_file("JARVIS_GIST_FILE", "gist_tail.jsonl")

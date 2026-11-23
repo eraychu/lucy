@@ -2,6 +2,7 @@
 
 Path rule (`default_path`), in order:
 1. `JARVIS_DB_PATH` env if set (tests, eval harnesses, subprocesses that must share a DB);
+1b. `<JARVIS_DATA_ROOT>/memory/jarvis.db` for an automated run on an isolated root (`core.data_paths`);
 2. the real `memory/jarvis.db` for Lucy's own process only (`core.data_paths.real_data()`: entrypoints and the
    children they spawn);
 3. everything else (tests, `python -c`, ad-hoc and `tools/` scripts) -> a per-process temp DB, so nothing but Lucy
@@ -92,6 +93,8 @@ def default_path() -> Path:
     val = os.getenv(ENV)
     if val:
         return Path(val)
+    if data_paths.isolated_root() is not None:   # automated run: its seeded private copy, never Eray's DB
+        return data_paths.state_path("memory", "jarvis.db")
     if data_paths.real_data():
         return REAL_DB
     p = _temp_path()

@@ -10,11 +10,14 @@ import time
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
+from core.data_paths import automated_tag as _automated_tag
+
 LOG_DIR = Path(os.environ.get("JARVIS_LOG_DIR") or (Path(__file__).resolve().parent.parent / "logs"))
 LOG_FILE = LOG_DIR / "jarvis.log"
 SWALLOWED_FILE = LOG_DIR / "swallowed.log"
 EVENT_FILE = LOG_DIR / "events.jsonl"
 CRASH_FILE = LOG_DIR / "crash.log"
+_AUTO = _automated_tag()   # "auto:<run>" for an automated run on an isolated data root (lines + events tagged)
 
 _SECRET_RE = re.compile(
     r"(sk-[A-Za-z0-9_\-]{12,}|gsk_[A-Za-z0-9]{12,}|AIza[A-Za-z0-9_\-]{20,}|Bearer\s+[A-Za-z0-9._\-]{16,})"
@@ -106,7 +109,8 @@ def setup_logging(app="jarvis"):
         root = logging.getLogger("jarvis")
         root.setLevel(logging.DEBUG)
         root.propagate = False
-        fmt = logging.Formatter("%(asctime)s | %(levelname)-8s | %(threadName)s | %(message)s", "%Y-%m-%d %H:%M:%S")
+        fmt = logging.Formatter("%(asctime)s | %(levelname)-8s | " + (f"{_AUTO} | " if _AUTO else "")
+                                + "%(threadName)s | %(message)s", "%Y-%m-%d %H:%M:%S")
         fh = RotatingFileHandler(LOG_FILE, maxBytes=2_000_000, backupCount=5, encoding="utf-8")
         fh.setLevel(logging.INFO)
         fh.setFormatter(fmt)
@@ -212,6 +216,8 @@ def log_event(kind, **fields):
         LOG_DIR.mkdir(parents=True, exist_ok=True)
         rec = {"ts": time.strftime("%Y-%m-%d %H:%M:%S"), "kind": kind}
         rec.update(fields)
+        if _AUTO:
+            rec["auto"] = _AUTO
         line = _SECRET_RE.sub("[GİZLİ]", json.dumps(rec, ensure_ascii=False, default=str))
         with _event_lock:
             if EVENT_FILE.exists() and EVENT_FILE.stat().st_size > 5_000_000:

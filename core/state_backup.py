@@ -25,15 +25,15 @@ _LOCK = threading.Lock()
 
 
 def _data_dir() -> Path:
-    return data_paths.BASE_DIR / "data"
+    return data_paths.data_base()   # an isolated root (automated run) snapshots its own copy, never Eray's data/
 
 
 def _db_path() -> Path:
-    return data_paths.BASE_DIR / "memory" / "jarvis.db"
+    return data_paths.state_path("memory", "jarvis.db")
 
 
 def _out_root() -> Path:
-    return data_paths.BASE_DIR / "backups" / "state"
+    return data_paths.state_path("backups", "state")
 
 
 def _is_secret(name: str) -> bool:

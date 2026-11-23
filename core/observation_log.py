@@ -114,6 +114,8 @@ def _write(kind: str, fields: dict, now: float | None) -> None:
         t = time.time() if now is None else float(now)
         cleaned = _clean(fields)
         row: dict = {"t": round(t, 3), "kind": kind}
+        if data_paths.automated_tag():
+            row["auto"] = data_paths.automated_tag()   # automated run on an isolated root
         if isinstance(cleaned, dict):
             row.update({k: v for k, v in cleaned.items() if k not in row})   # caller fields never override the frame
         line = json.dumps(row, ensure_ascii=False)

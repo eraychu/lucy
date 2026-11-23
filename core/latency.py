@@ -139,6 +139,9 @@ def _flush_locked(reason: str = "") -> None:
     if _t0 is None:
         return
     rec = {"ts": datetime.now().isoformat(timespec="seconds"), "turn": _turn, **_meta, **_marks}
+    from core.data_paths import automated_tag
+    if automated_tag():
+        rec["auto"] = automated_tag()   # automated run: never counted as Eray's latency
     if reason:
         rec["note"] = reason
     if "llm_first_done_at_ms" in rec:

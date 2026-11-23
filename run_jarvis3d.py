@@ -1,4 +1,10 @@
-from core.jarvis_log import setup_logging, get_logger, swallowed as _swallowed
+from core import data_isolation as _data_isolation
+
+# Before anything writes: an automated run (dev API) must be on its isolated data root (stability #4).
+if __name__ == "__main__":
+    _data_isolation.refuse_unisolated_start()
+
+from core.jarvis_log import setup_logging, get_logger, swallowed as _swallowed  # noqa: E402
 
 setup_logging("run_jarvis3d")
 

@@ -52,6 +52,8 @@ def _store_path(env: str, name: str) -> Path:
     val = os.getenv(env)
     if val:
         return Path(val)
+    if data_paths.isolated_root() is not None:
+        return data_paths.state_path("config", name)
     if data_paths.real_data():
         return BASE_DIR / "config" / name
     return data_paths.data_file(env, name)
