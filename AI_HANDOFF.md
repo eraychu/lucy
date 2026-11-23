@@ -86,7 +86,22 @@
     **Y2 + live-2 fixes F1-F8** (`wf_1a7ca43f-877`, plan `.superpowers/sdd/2026-11-22-y2/plan-v1.md` + critic; Eray's
     open D1: own space at %LOCALAPPDATA%\Lucy by default); **step 6 planning**. Watchdog script now
     `C:/Users/Eraychu/Jarvis-wt/watchdog.sh` (the scratchpad was wiped with TEMP).
-  - **23:45 SLICE CLOSED — START HERE (new tab; any assistant, see `AGENTS.md`):** details in the local ledger
+  - **2026-11-23 C5 CLOSED — START HERE (newest; any assistant, see `AGENTS.md`):** C5 body slice done in code;
+    summary `.superpowers/sdd/2026-11-22-c5-beden/SUMMARY.md`, open items `PARKED.md`, ADR-052. Merged since the
+    23:45 block: R1-fix cefd67e, X1 2650b9a (crossing physics), G1 09159d6 (gestures from understanding; alone
+    thoughts from the `dalma` drift urge), S1 09335e2 (route + real up-jump onto a window), W2 86c713d, V1 7bf5344
+    (watch-together body, K8 scored seats), R1b 66c506b, D1 4b44c7d (ADR-052), docs batch 59d5a89 (a/b/c-notes,
+    C6/C5/Y2/step-6 notes applied to ARCHITECTURE / MODULE_MAP / STATE_CONTRACT / ROADMAP).
+    Verified by tests + anim_probe + desktop slots on an isolated data root with TECHNICAL criteria (Eray 2026-11-23
+    "teknik kısmı bitir ... görsel sonraya" (finish the technical part, visuals later)): L-X1 r4, L-S1, L-V1 r2,
+    L-END all PASS technical; NOT verified by Eray. Deferred to the animation stage: X1 edge_sit unfold / late
+    landing crouch, S1 seat pose latency, W1 560 px/s slip, one-frame turn at reversal (PARKED.md). Parked: GUI/render
+    stalls (32-53 px catch-ups in slot clips; source unclear, run with telemetry and no capture). Slot tool bug:
+    system.log rotation mid-slot empties the slot's lucy.log copy.
+    Eray to decide: G1 drift-urge ruling (`g1-ruling.md`), S1 reach limit (window top > 1.0 x her height fails
+    honestly), E4/I1. Live checklist: C5 plan-v2 §4 (spoken items need the Claude key). Next: L-S6 (step 6), the
+    combined live session when the key arrives, then the animation stage.
+  - **23:45 SLICE CLOSED (superseded by the 2026-11-23 C5 block above; any assistant, see `AGENTS.md`):** details in the local ledger
     `.superpowers/sdd/2026-11-22-fast-path/SUMMARY.md`; the essentials are copied here so the handoff stands alone.
     No workflow is running. Done: live-2 fixes F1 b27082e, F2 4a5efa0+601ac8c, F3 c7b03c4, F4 f95df1e, F6 fab9ef7,
     F8 2e5069e, A8 664b434 — offline replay (`f-verify.md`): A4/A5/A7/A1/A8 verified (offline), A10/C-L2 "offline,
