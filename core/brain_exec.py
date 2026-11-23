@@ -544,8 +544,16 @@ class ToolExecutorMixin:
         return ""
 
     def _execute_tool_inner(self, name, arguments, question="", on_approval=None):
-        from soul.safety_shield import is_killed, check_sandbox_path, kill_generation
+        """A1 (R14-1): ONE kill-switch generation snapshot per tool call, taken here at entry and published to the
+        approval channel for the whole call (`tool_guard.call_generation`, per thread: a parallel group's calls each
+        carry their own); the channel and the pre-run re-check compare with the same snapshot."""
+        from soul.safety_shield import kill_generation
         _kill_gen = kill_generation()
+        with _tool_guard.call_generation(_kill_gen):
+            return self._execute_tool_gated(name, arguments, question, on_approval, _kill_gen)
+
+    def _execute_tool_gated(self, name, arguments, question, on_approval, _kill_gen):
+        from soul.safety_shield import is_killed, check_sandbox_path, kill_generation
         _guard_msg = self._karantina_tekrari(name, arguments)
         if _guard_msg:
             try:
@@ -582,6 +590,8 @@ class ToolExecutorMixin:
             # birebir); okunan metin yalnız araç gerçekten çalışınca aşağıda iz kaydına girer.
             _provenance.note_content(name, "")
         if _needs:
+            if is_killed() or kill_generation() != _kill_gen:   # A1: pressed since entry → never ask (cannot run)
+                return _tool_guard.KILL_SORULMADI
             # Beyin turları kanalı her zaman verir (`tool_guard.approval_channel`: kanal yoksa RET, tur 12 R12-1);
             # konsol sorusu yalnız kanalsız doğrudan çağıranlar için (açık CLI yolu).
             approved = (
@@ -592,13 +602,13 @@ class ToolExecutorMixin:
             _ek = _bg_ekleri()   # CT1 (d): arka plan onay cevabındaki ek (iki yolda da)
             if not approved:
                 # ADR-043: onay konuşması Eray'ın sözünü ve anlamını taşır ("önce yandakini kapat") → model planı değiştirir.
-                note = str(getattr(approved, "note", "") or "")
-                return "Kullanıcı onay vermedi. İşlem gerçekleştirilmedi." + (f" {note}" if note else "") + _ek
+                # A2 (R14-2): sorulmadı / geç geldi → gerçek neden; "Kullanıcı onay vermedi" yalnız Eray'ın hayırı.
+                return _tool_guard.refusal_text(approved) + _ek
         else:
             _ek = ""
         # Araç çalışmadan hemen önce: onay beklenirken acil durdurma basıldıysa (sonra sıfırlansa da) geç "evet" geçmez.
         if is_killed() or kill_generation() != _kill_gen:
-            return "ACİL KILL-SWITCH: Acil durdurma basıldı; onay geç geldi, işlem yapılmadı."
+            return _tool_guard.KILL_GEC
         if _needs and _is_esc_pressed():
             return "ACİL DURDURMA (ESC): İşlem kullanıcı tarafından iptal edildi."
 
@@ -649,15 +659,16 @@ class ToolExecutorMixin:
                 yedeksiz_soruldu = True
         ek = ""
         if sorulacak is not None:
+            if is_killed() or kill_generation() != kill_gen:   # A1: pressed since entry → never ask (cannot run)
+                return _tool_guard.KILL_SORULMADI
             chan = on_approval if on_approval is not None else _tool_guard._no_channel
             approved = chan(name, _tool_guard.OnayIstegi(run_args, sorulacak))
             ek = _bg_ekleri()
-            if not approved:
-                note = str(getattr(approved, "note", "") or "")
-                return "Kullanıcı onay vermedi. İşlem gerçekleştirilmedi." + (f" {note}" if note else "") + ek
+            if not approved:   # A2 (R14-2): the true reason; "Kullanıcı onay vermedi" only for Eray's own no
+                return _tool_guard.refusal_text(approved) + ek
         # Araç çalışmadan hemen önce: onay beklenirken acil durdurma basıldıysa (sonra sıfırlansa da) geç "evet" geçmez.
         if is_killed() or kill_generation() != kill_gen:
-            return "ACİL KILL-SWITCH: Acil durdurma basıldı; onay geç geldi, işlem yapılmadı."
+            return _tool_guard.KILL_GEC
         son = karar
         if sorulacak is not None:
             if _is_esc_pressed():

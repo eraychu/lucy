@@ -365,6 +365,181 @@ def test_kill_switch_late_yes() -> None:
         S.reset_kill_switch()
 
 
+# ---------------------------------------------------------------- 5b. one kill generation per call; true refusal reason
+def _bump() -> None:
+    """Kill switch pressed and then reset by a new turn (the generation moved, `is_killed` is clear again)."""
+    from soul import safety_shield as S
+
+    S.trigger_kill_switch("test")
+    S.reset_kill_switch()
+
+
+def test_r14_one_generation() -> None:
+    """R14-1 (A1): kill + reset between the call's entry and the question -> Eray is never asked (it could never run),
+    honest note; kill during the answer wait -> refused; normal path unchanged; parallel calls keep their own snapshot.
+    R14-2 (A2): the refusal leads with the true reason; "Kullanıcı onay vermedi" only for Eray's own no."""
+    from core import brain_exec as BE
+    from core.tool_result import classify
+    from core.turn import provenance as P, tool_guard as TG
+    from mind.approval import ApprovalResult
+    from soul import safety_shield as S
+
+    c = _by_id("Y-PS-05")
+    real_karar = BE._karar
+    try:
+        # brain path (flag on): pressed+reset after entry, before the question
+        for case in ("raw", "wrapped"):
+            _reset()
+            chan = Chan(True)
+            ch = chan if case == "raw" else TG.approval_channel(chan, threading.Event())
+
+            def karar(*a, **k):
+                out = real_karar(*a, **k)
+                _bump()
+                return out
+            with patch("core.brain_exec._karar", side_effect=karar):
+                ex, r = _run(c, ch)
+            check(f"R14-1 [{case}] kill+reset before the question -> never asked, not run",
+                  not chan.calls and ex.ran == [], f"{chan.calls} {ex.ran}")
+            check(f"R14-2 [{case}] ...honest note, not 'Kullanıcı onay vermedi'",
+                  r.startswith("ACİL KILL-SWITCH: Onay sorulmadı") and "onay vermedi" not in r
+                  and classify(r).status == "blocked", r)
+        # legacy path (flag off): same
+        _reset()
+        ex = _ex()
+        chan = Chan(True)
+        real_needs = ex._needs_approval
+
+        def needs(name, args=None):
+            out = real_needs(name, args)
+            _bump()
+            return out
+        ex._needs_approval = needs
+        with flag(False), patch("builtins.input", side_effect=AssertionError("konsol yok")):
+            P.begin_turn(None)
+            r = ex._execute_tool_inner("run_powershell", {"command": "Remove-Item C:/x.txt"},
+                                       on_approval=TG.approval_channel(chan))
+        check("R14-1 legacy path: kill+reset before the question -> never asked",
+              not chan.calls and ex.ran == [] and r.startswith("ACİL KILL-SWITCH: Onay sorulmadı"), r)
+
+        # channel level: the published snapshot is used, not one taken after the lock
+        _reset()
+        chan = Chan(True)
+        ask = TG.approval_channel(chan)
+        with TG.call_generation(S.kill_generation()):
+            _bump()
+            res = ask("run_powershell", {})
+        check("R14-1 channel: generation moved since the call began -> not asked, kind=sorulmadi",
+              not res and not chan.calls and getattr(res, "kind", "") == TG.SORULMADI
+              and TG.refusal_text(res) == TG.KILL_SORULMADI, TG.refusal_text(res))
+        # kill+reset while waiting on the lock (another question of the group is open)
+        for published in (True, False):
+            _reset()
+            release, entered, got = threading.Event(), threading.Event(), {}
+            asked = []
+
+            def first(name, args, entered=entered, release=release, asked=asked):
+                if name == "first":
+                    entered.set()
+                    release.wait(5)
+                    return False
+                asked.append(name)
+                return True
+            ask = TG.approval_channel(first)
+            t1 = threading.Thread(target=lambda ask=ask: ask("first", {}))
+            t1.start()
+            entered.wait(5)
+
+            def second(ask=ask, got=got, published=published):
+                if published:
+                    with TG.call_generation(S.kill_generation()):
+                        got["r"] = ask("second", {})
+                else:
+                    got["r"] = ask("second", {})
+            t2 = threading.Thread(target=second)
+            t2.start()
+            time.sleep(0.1)
+            _bump()
+            release.set()
+            t1.join(5)
+            t2.join(5)
+            check(f"R14-1 channel: kill+reset during the lock wait -> second never asked (published={published})",
+                  asked == [] and not got.get("r") and getattr(got.get("r"), "kind", "") == TG.SORULMADI, str(asked))
+        # kill during the answer wait -> late, refused
+        _reset()
+
+        def eray(name, args):
+            _bump()
+            return True
+        with TG.call_generation(S.kill_generation()):
+            res = TG.approval_channel(eray)("run_powershell", {})
+        check("R14-1 channel: kill during the answer -> refused as late (kind=gec)",
+              not res and getattr(res, "kind", "") == TG.GEC and TG.refusal_text(res) == TG.KILL_GEC
+              and classify(TG.refusal_text(res)).status == "blocked", TG.refusal_text(res))
+        # parallel calls: each thread its own snapshot (ContextVar per thread)
+        _reset()
+        g0, out = S.kill_generation(), {}
+
+        def call(tag, gen, ready):
+            with TG.call_generation(gen):
+                ready.wait(5)
+                out[tag] = TG.approval_channel(lambda n, a: True)(tag, {})
+        old_ready, new_ready = threading.Event(), threading.Event()
+        ta = threading.Thread(target=call, args=("old", g0, old_ready))
+        ta.start()
+        _bump()
+        tb = threading.Thread(target=call, args=("new", S.kill_generation(), new_ready))
+        tb.start()
+        old_ready.set()
+        new_ready.set()
+        ta.join(5)
+        tb.join(5)
+        check("R14-1 parallel: a call begun before the kill is not asked, one begun after it is asked",
+              not out.get("old") and out.get("new") is True, str(out))
+        check("R14-1 no snapshot leaks outside the call", TG._CALL_GEN.get() is None)
+        # normal path unchanged
+        _reset()
+        chan = Chan(True)
+        ex, r = _run(c, TG.approval_channel(chan, threading.Event()))
+        check("R14 normal path: asked once, 'evet' runs", len(chan.calls) == 1 and len(ex.ran) == 1, r)
+        # A2: true reasons
+        _reset()
+        ev = threading.Event()
+        ev.set()
+        chan = Chan(True)
+        ex, r = _run(c, TG.approval_channel(chan, ev))
+        check("R14-2 cancelled -> 'Onay sorulmadı: iş durduruldu', not 'onay vermedi'",
+              not chan.calls and r.startswith("YAPILMADI — Onay sorulmadı: iş durduruldu") and "onay vermedi" not in r
+              and classify(r).status == "blocked", r)
+        _reset()
+        ex, r = _run(c, None)
+        check("R14-2 no channel -> 'Onay sorulmadı ... kanal yoktu'", ex.ran == [] and r.startswith(
+            "YAPILMADI — Onay sorulmadı") and "kanal yoktu" in r and "onay vermedi" not in r, r)
+        _reset()
+        ev = threading.Event()
+
+        def eray_then_stop(name, args):
+            ev.set()
+            return True
+        ex, r = _run(c, TG.approval_channel(eray_then_stop, ev))
+        check("R14-2 stopped after 'evet' -> 'onay geç geldi'", ex.ran == [] and r.startswith(
+            "YAPILMADI — İş durduruldu; onay geç geldi") and "onay vermedi" not in r, r)
+        _reset()
+        S.trigger_kill_switch("test")
+        res = TG.approval_channel(Chan(True))("run_powershell", {})
+        check("R14-2 kill switch on -> 'Onay sorulmadı — acil durdurma açık'",
+              TG.refusal_text(res).startswith("ACİL KILL-SWITCH: Onay sorulmadı — acil durdurma açık"),
+              TG.refusal_text(res))
+        _reset()
+        no = ApprovalResult(False, "Eray'ın sözü: «yok». Anlamı: istemiyor.")
+        ex, r = _run(c, TG.approval_channel(Chan(no), threading.Event()))
+        check("R14-2 Eray's own no keeps 'Kullanıcı onay vermedi' + his words (ADR-043)",
+              r.startswith("Kullanıcı onay vermedi. İşlem gerçekleştirilmedi. Eray'ın sözü") and ex.ran == []
+              and classify(r).status == "denied", r)
+    finally:
+        S.reset_kill_switch()
+
+
 # ---------------------------------------------------------------- 6. hazırlık araçtan önce; alınamazsa onay
 def test_hazirlik() -> None:
     from core.redline import paths
@@ -693,7 +868,7 @@ def test_flag_off_legacy() -> None:
 
 def main() -> int:
     for fn in (test_freedom, test_permanent_delete, test_other_actions, test_parallel_group_sequential,
-               test_kill_switch_late_yes, test_hazirlik, test_gerekce_kanit_tasinan, test_toctou, test_acceptance,
+               test_kill_switch_late_yes, test_r14_one_generation, test_hazirlik, test_gerekce_kanit_tasinan, test_toctou, test_acceptance,
                test_background_extra, test_prompts, test_flag_off_legacy):
         try:
             fn()

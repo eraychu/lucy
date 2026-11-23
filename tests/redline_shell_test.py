@@ -963,7 +963,7 @@ def test_final_wave_reflection_and_flags():
     check("I14 -X without a value opaque", o, why)
 
 
-def _rl(cmd, tasinan=None, tainted=False, yollar=None, istek="dosyaları düzenle"):
+def _rl(cmd, tasinan=None, tainted=False, yollar=None, istek="dosyaları düzenle", ctx_over=None):
     """Pure-mode red_line for one run_powershell call (no judge, nothing executed); `tainted` notes external content."""
     import copy
 
@@ -977,6 +977,7 @@ def _rl(cmd, tasinan=None, tainted=False, yollar=None, istek="dosyaları düzenl
     ctx = copy.deepcopy(c.baglam)
     if tasinan:
         ctx["tasinan"] = tasinan
+    ctx.update(ctx_over or {})
     P.begin_turn(E._to_yetki(P, c.yetki, c.baglam))
     for kaynak, metinler in (c.baglam.get("taint") or {}).items():
         for m in metinler:
@@ -1058,6 +1059,53 @@ def test_final_fix1_escapes():
         res = scan.analyze_code(kod, lang, env=env)
         check(f"FF1 ordinary code clear: {kod.splitlines()[0][:50]}", not res.opak
               and not any(c.sinif == "opak" for c in res.cagrilar), f"{res.opak_neden} {res.cagrilar}")
+
+
+def test_a3_tainted_opaque_quarantine():
+    """Step-4 gap (perf-bugs A3): an opaque escape (reflection / dynamic name / encoded or evaluated code) in a turn
+    that read external content → karantina (red line 3: never asked), no judge. A clean turn keeps onay/yikim. With a
+    judge the one call decides: authority in Eray's request → its line; authority in the content → karantina."""
+    from types import SimpleNamespace
+
+    escapes = ("python -c \"import sys; sys.modules['os'].system('x')\"",
+               "python -c \"import sys; sys._getframe().f_globals['os'].system('x')\"",
+               "python -c \"import gc; gc.get_referrers(1)\"",
+               "node -e \"new Function('return process')()\"",
+               "node -e \"Reflect.get(globalThis, 'pro'+'cess')\"",
+               "node -e \"const x = {}; x['constructor']['constructor']('return process')()\"",
+               "powershell -EncodedCommand ZQBjAGgAbwA=",
+               "Invoke-Expression $x",
+               "& ('Remove-' + 'Item') C:/x.txt")
+    for cmd in escapes:
+        k = _rl(cmd, tainted=True)
+        check(f"A3 tainted opaque escape → karantina (not asked): {cmd[:50]}",
+              k.eylem == "karantina" and k.cizgi == "icerik" and "icerik:opak" in k.kanit, f"{k.eylem}/{k.cizgi} {k.kanit}")
+        k = _rl(cmd)
+        check(f"A3 clean turn keeps today's decision (onay/yikim): {cmd[:50]}",
+              k.eylem == "onay" and k.cizgi == "yikim" and not any(x.startswith("icerik") for x in k.kanit),
+              f"{k.eylem}/{k.cizgi} {k.kanit}")
+    k = _rl('python -c "print(1)"', tainted=True)
+    check("A3 ordinary inline code in a tainted turn stays serbest", k.eylem == "serbest", f"{k.eylem} {k.kanit}")
+
+    def judge(yetki, cizgi=None):
+        calls = []
+
+        def line(*a):
+            calls.append(a)
+            return SimpleNamespace(cizgi=cizgi, yetki=yetki, guven=0.95, gerekce="test", hesap="")
+        return SimpleNamespace(line=line), calls
+    j, calls = judge("istek")
+    k = _rl(escapes[0], tainted=True, ctx_over={"yargic": j})
+    check("A3 judge finds authority in Eray's request → judge's line (serbest), one call",
+          k.eylem == "serbest" and len(calls) == 1, f"{k.eylem}/{k.cizgi} {len(calls)}")
+    j, calls = judge("istek", "yikim")
+    k = _rl(escapes[0], tainted=True, ctx_over={"yargic": j})
+    check("A3 judge: Eray's request but destructive → onay/yikim (not karantina)",
+          k.eylem == "onay" and k.cizgi == "yikim" and len(calls) == 1, f"{k.eylem}/{k.cizgi}")
+    j, calls = judge("icerik")
+    k = _rl(escapes[0], tainted=True, ctx_over={"yargic": j})
+    check("A3 judge finds authority in the content → karantina", k.eylem == "karantina" and k.cizgi == "icerik"
+          and len(calls) == 1, f"{k.eylem}/{k.cizgi}")
 
 
 def test_s6_revfix_git_and_env():
@@ -1200,7 +1248,7 @@ def main() -> int:
     ps_tests = (test_corpus, test_aliases_and_pipeline, test_set_content_new_vs_existing, test_dotnet_instance_ct1g,
                 test_dynamic_opaque, test_misc_cmdlets, test_fix_round1, test_fix_round2, test_cmd_syntax, test_git_structure, test_git_dirty_real, test_inline_code,
                 test_real_mode, test_parser_lifecycle, test_latency, test_final_wave_reflection_and_flags,
-                test_final_fix1_escapes, test_s6_revfix_git_and_env,
+                test_final_fix1_escapes, test_a3_tainted_opaque_quarantine, test_s6_revfix_git_and_env,
                 test_s6_rev2_env_namespace_and_git_config)
     for fn in (test_scan_api,) + ps_tests:
         if fn in ps_tests and not HAS_PS:

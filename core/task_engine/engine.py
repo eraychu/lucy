@@ -718,8 +718,7 @@ class Engine:
             if ham and ham[-1] is not None and not ham[-1]:   # Eray'ın kendi "hayır"ı (kanal/acil durdurma notu değil)
                 m.remember_grant(name, anahtar, False)
                 self.save(m)
-            note = str(getattr(cevap, "note", "") or "")
-            return Engel("Kullanıcı onay vermedi. İşlem gerçekleştirilmedi." + (f" {note}" if note else ""))
+            return Engel(tool_guard.refusal_text(cevap))   # A2 (R14-2): never asked / late → the true reason
         return True
 
     def _vctx(self, ctx: MissionContext) -> verify.VerifyContext:

@@ -12,10 +12,11 @@
 """
 from __future__ import annotations
 
+import contextvars
 import threading
 import time
 from collections import deque
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from typing import Any
 
 from core.turn import provenance
@@ -101,19 +102,64 @@ def begin_turn() -> None:
     provenance.begin_turn(provenance.take_staged())
 
 
-class _Refused:
-    """Ret sonucu: bool gibi False + `note` (araç sonucuna; `brain_exec` okur)."""
-    __slots__ = ("note",)
+# A1 (R14-1): ONE kill-switch generation snapshot per tool call. `brain_exec._execute_tool_inner` takes it at entry
+# and publishes it here for the duration of the call (`call_generation`); the channel compares with THAT snapshot,
+# not one taken after waiting on the lock. Kill pressed after entry and reset by a new turn before the question ->
+# the question is never asked (it could never run: brain_exec drops a late "evet" against the same snapshot).
+# A ContextVar is per thread here (no `copy_context` hand-off): each call of a parallel tool group sets its own in
+# its pool thread, which is also the thread that calls the channel. Without a published snapshot (task engine,
+# direct callers) the channel takes its own at ask entry, before the lock wait.
+_CALL_GEN: contextvars.ContextVar = contextvars.ContextVar("lucy_tool_call_kill_gen", default=None)
 
-    def __init__(self, note: str):
+
+@contextmanager
+def call_generation(gen: int):
+    """Publish the tool call's entry kill generation to the approval channel for the duration of the call."""
+    tok = _CALL_GEN.set(int(gen))
+    try:
+        yield
+    finally:
+        _CALL_GEN.reset(tok)
+
+
+# A2 (R14-2): refusal kinds. `SORULMADI` = Eray was never asked (cancel, kill switch on/pressed, no channel); `GEC` =
+# he said yes but the kill switch / a stop came in between. A falsy answer without a kind is Eray's own no.
+SORULMADI, GEC = "sorulmadi", "gec"
+REDDEDILDI = "Kullanıcı onay vermedi. İşlem gerçekleştirilmedi."
+_KILL_ACIK = "ACİL KILL-SWITCH: Onay sorulmadı — acil durdurma açık; Eray'a hiç sorulmadı, işlem yapılmadı."
+KILL_SORULMADI = ("ACİL KILL-SWITCH: Onay sorulmadı — bu işlem başladıktan sonra acil durdurma basıldı; Eray'a hiç "
+                  "sorulmadı, işlem yapılmadı.")
+KILL_GEC = "ACİL KILL-SWITCH: Acil durdurma basıldı; onay geç geldi, işlem yapılmadı."
+_IPTAL_SORULMADI = "YAPILMADI — Onay sorulmadı: iş durduruldu; Eray'a hiç sorulmadı, işlem yapılmadı."
+_IPTAL_GEC = "YAPILMADI — İş durduruldu; onay geç geldi, işlem yapılmadı."
+_KANAL_YOK = ("YAPILMADI — Onay sorulmadı: onay soracak kanal yoktu; Eray'a sorulamadı, güvenli tarafta kalındı.")
+
+
+class _Refused:
+    """Ret sonucu: bool gibi False + `note` (araç sonucuna; `brain_exec` okur) + `kind` (A2: `SORULMADI` / `GEC`;
+    boş = gerekçesi `note`'ta olan ret)."""
+    __slots__ = ("note", "kind")
+
+    def __init__(self, note: str, kind: str = ""):
         self.note = note
+        self.kind = kind
 
     def __bool__(self) -> bool:
         return False
 
 
+def refusal_text(approved) -> str:
+    """A2: the model-facing result of a refused approval leads with the TRUE reason. Never asked / late yes -> the
+    channel's own sentence (`_Refused.kind`); "Kullanıcı onay vermedi" only for Eray's real no (his words and their
+    meaning stay in the note — ADR-043)."""
+    note = str(getattr(approved, "note", "") or "")
+    if getattr(approved, "kind", "") in (SORULMADI, GEC) and note:
+        return note
+    return REDDEDILDI + (f" {note}" if note else "")
+
+
 def _no_channel(_name, _args):
-    return _Refused("(Onay soracak kanal yoktu; Eray'a sorulamadı, güvenli tarafta kalındı.)")
+    return _Refused(_KANAL_YOK, SORULMADI)
 
 
 def _killed_since(gen0: int) -> bool:
@@ -170,18 +216,22 @@ def approval_channel(on_approval, cancel_event=None):
     lock = getattr(on_approval, "_one_at_a_time", None) or threading.RLock()
 
     def ask(name, args):
+        gen0 = _CALL_GEN.get()   # A1: the tool call's entry snapshot; none published -> this ask's entry
+        if gen0 is None:
+            gen0 = safety_shield.kill_generation()
         with lock:   # paralel araç grubunda ikinci soru birincinin cevabını bekler (R13-2)
             if cancel_event is not None and cancel_event.is_set():
-                return _Refused("(İş durduruldu; bu onay hiç sorulmadı, işlem yapılmadı.)")
+                return _Refused(_IPTAL_SORULMADI, SORULMADI)
             if safety_shield.is_killed():
-                return _Refused("(Acil durdurma açık; bu onay hiç sorulmadı, işlem yapılmadı.)")
-            gen0 = safety_shield.kill_generation()
+                return _Refused(_KILL_ACIK, SORULMADI)
+            if safety_shield.kill_generation() != gen0:   # pressed (and reset) since the call began: can never run
+                return _Refused(KILL_SORULMADI, SORULMADI)
             with (channel_lock() if _foreground() else nullcontext()):
                 res = on_approval(name, args)
         if res and _killed_since(gen0):
-            return _Refused("(Acil durdurma; onay geç geldi, işlem yapılmadı.)")
+            return _Refused(KILL_GEC, GEC)
         if res and cancel_event is not None and cancel_event.is_set():
-            return _Refused("(İş durduruldu; onay geç geldi, işlem yapılmadı.)")
+            return _Refused(_IPTAL_GEC, GEC)
         return res
     ask._one_at_a_time = lock
     return ask

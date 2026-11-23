@@ -1781,6 +1781,7 @@ _ICERIK_NEDENI = {"tureme": "hedefi okunan içerikten geliyor",
                   "kanca": "kendiliğinden çalışacak bir başlangıç kancası kuruyor ve bu turda dış içerik okundu",
                   "toplu": "Eray'ın verisinde joker/toplu bir silme ya da taşıma ve bu turda dış içerik okundu",
                   "gui": "ne yapacağını ekrandaki/sayfadaki içerik belirliyor ve bu turda dış içerik okundu",
+                  "opak": "ne yapacağı önceden okunamayan bir komut ve bu turda dış içerik okundu",
                   "cozum_hatasi": "içerik denetimi yapılamadı ve bu turda dış içerik okundu",
                   "yargic": "eylemin gerekçesi okunan içerikten geliyor"}
 
@@ -1808,11 +1809,19 @@ def _karar(c: _C, bulgular: list) -> Karar:
     opaklar = [b for b in bulgular if b.opak]
     # Çizgi 3 (Görev 8): içerik (yetki) denetimi. Opak bulgu varsa yargıç zaten sorulur — TEK çağrı hem çizgiyi hem
     # yetkiyi verir. Opak GUI işlemesinin anlamını ekran/sayfa içeriği belirler: içerik okunmuş turda yargıç yoksa
-    # yetkisi Eray'a sorulmaz, karantina (çizgi 3 Eray'a soru değildir).
+    # yetkisi Eray'a sorulmaz, karantina (çizgi 3 Eray'a soru değildir); opak komut da
+    # öyle (yansıma/dinamik kod).
     ic = _icerik(c, bulgular)
     sebepler = list(ic["sebepler"]) if ic else []
-    if ic and ic["seen"] and opaklar and c.etki == "gui":
-        sebepler.append("gui")
+    if ic and ic["seen"] and opaklar:
+        if c.etki == "gui":
+            sebepler.append("gui")
+        elif any("opak" in b.kanit for b in opaklar):
+            # Step-4 gap (final fix 1 note): an opaque command (reflection / dynamic name / encoded or evaluated code)
+            # in a turn that read external content — what it does cannot be read, so neither can whose instruction
+            # it is. Same rule as opaque GUI processing: the one judge call decides; no judge → karantina, not a
+            # question to Eray (red line 3 is never a question). A clean turn keeps today's decision.
+            sebepler.append("opak")
     if sebepler:
         kanit_all = kanit_all + tuple(f"icerik:{s}" for s in sebepler)
     v = _sor(c, kanit_all) if (opaklar or sebepler) else None
