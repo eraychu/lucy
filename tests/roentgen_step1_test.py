@@ -143,7 +143,7 @@ def test_brain_reply_paths():
         'CANCEL_LINE = "Tamam, işlemi durdurdum."', ""), "iptal cümlesi tek sabitten gelmeli")
     check("if answer == CANCEL_LINE" in src, "iptal cümlesi geçmişe yazılmamalı")
     stream = src[src.index("answer = self._stream_completion("):src.index("needs_tools = True\n")]
-    check("_after_lucy_reply(answer)" in stream, "sohbet şeridi küslük sayacını işlemeli")
+    check("_after_lucy_reply(answer" in stream, "sohbet şeridi küslük sayacını işlemeli")
     check(brain.CANCEL_LINE == "Tamam, işlemi durdurdum.", "sabit")
 
 

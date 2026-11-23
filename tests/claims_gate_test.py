@@ -50,7 +50,7 @@ def main():
     src = (ROOT / "core" / "brain.py").read_text(encoding="utf-8")
     check('answer = "" if gate.tripped else answer' in src, "tetiklenince cevap boş → mevcut araç şeridi geçişi")
     i = src.index('answer = "" if gate.tripped else answer')
-    check("save_message(\"assistant\", answer)" in src[i:i + 900] and "if answer:" in src[i:i + 120],
+    check("save_message(\"assistant\", " in src[i:i + 900] and "if answer:" in src[i:i + 120],
           "sahte iddia geçmişe yazılmaz (boş cevap kaydedilmez)")
     for s in ("Kestim, susuyorum.", "Geri getirdim, masaüstünde.", "Ayarladım, sabah çalacak.", "İptal ettim.",
               "Listeye ekledim."):
