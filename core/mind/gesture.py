@@ -1,31 +1,26 @@
-"""Jest seçimi — Lucy'nin hareketi o an ne HİSSETTİĞİNDEN gelir.
+"""Jest seçimi — Lucy'nin hareketi o an ne HİSSETTİĞİNDEN gelir (C5 G1: understanding + the `jest` urge).
 
-LLM'in `[anim: …]` etiketi yalnız bir ÖNERİDİR ("şu an hareket etmek uygun").
-Hangi hareketin oynayacağına burada karar verilir:
+LLM'in `[anim: …]` etiketi yalnız bir ÖNERİDİR ("şu an hareket etmek uygun"); öneri `jest` dürtüsünü besler.
+Hangi hareketin oynayacağına burada, ne sıklıkla oynayacağına `initiative.allows_gesture` karar verir:
 
-  * Hafif jestler (utanma, baş sallama, el sallama, bakışını kaçırma, iç çekme…)
-    o anki duyguyla eşleşirse oynar; eşleşmezse duyguya uygun hafif jest seçilir.
-  * Abartılı hareketler (yere kapanma, takla, dans, tam dönüş, zıplama) ve duruş/yer
-    değiştirenler (otur, yat, yürü, koş) LLM'den yalnız YERİNDE gelir:
-      - kullanıcı bunu az önce istediyse (mesajında ilgili fiil geçiyorsa), ya da
-      - bağlam güçlü ve uygunsa (içten özür → eğilme; çok neşeli → dans/zıplama)
-    ve 10 dakikada en fazla bir kez.
-  * Genel sıklık: ~20 sn'de en fazla bir jest; aynı jest art arda gelmez.
+  * Eray'ın açıkça istediği hareket (Anlama: `hizli_eylem` beden, `durum_degisikligi` otur/uzan →
+    `requested_from(anlam)`) süzgeçsiz oynar; hızlı yol zaten yaptıysa cevaptaki aynı etiket yinelenmez
+    (`note_fast_body`). Kelime eşleşmesi yoktur (ADR-043).
+  * Kendi jesti: dürtü ateşlenirse (heyecanlıyken art arda, sakinken seyrek; aralık/kota yok, ADR-044) duyguya uygun
+    hafif jest; abartılı hareket (takla, dans, zıplama) canlılık (oyunbazlık × dinçlik) yettiği ölçüde olasıdır,
+    yorgunken hafif jest seçilir. Duruş/yer değiştiren öneriler (otur, yat, yürü) istenmedikçe hafif jeste döner:
+    duruş kararı `core/posture`'ındır.
+  * Aynı jest art arda gelmez; aile içinden çeşitlenir.
 
-Sesli komutlar ("zıpla", "dans et") bu süzgeçten geçmez (main → jarvis_bridge doğrudan).
-
-C3 §5: tavır ve küslük bedende. `affect.changed` (küstü / küslük geçti / öfkeyle ret /
-kıskançlık) ve `will.stance` (müzakerede seçilen tavır) olaylarına yalnız HAFİF bir jestle karşılık verilir
-(`react`; tablo aşağıda, var olan jest aralığı) ve yüz `emotion_sync.push(force=True)` ile güncellenir. Duruş, poz ya
-da kenar olayı yoktur; olay kararı tablodan gelir (kelime değil).
+C3 §5: tavır ve küslük bedende. `affect.changed` (küstü / küslük geçti / öfkeyle ret / kıskançlık) ve `will.stance`
+(müzakerede seçilen tavır) olaylarına yalnız HAFİF bir jestle karşılık verilir (`react`; tablo aşağıda) ve yüz
+`emotion_sync.push(force=True)` ile güncellenir. Duruş, poz ya da kenar olayı yoktur; olay kararı tablodan gelir.
 """
 from __future__ import annotations
 
-from typing import Any
-
-import re
+import random
 import threading
-import time
+from typing import Any
 
 from core.jarvis_log import swallowed as _swallowed
 
@@ -47,35 +42,21 @@ EMOTION_GESTURES = {
     "sad": ("relieved_sigh",),
     "neutral": ("nod",),
 }
-# Kullanıcının mesajında geçince ilgili abartılı/duruş hareketine izin veren fiiller.
-REQUEST_WORDS = {
-    "bow": r"eğil|egil|reverans|selam ver",
-    "dance": r"dans|oyna",
-    "jump": r"zıpla|zipla|hopla",
-    "flip_forward": r"takla",
-    "flip_back": r"takla",
-    "cartwheel": r"takla|perende",
-    "turn_around": r"dön|don|arkanı",
-    "sit": r"otur",
-    "sit_on_window": r"pencere|kenar|üstüne|ustune",
-    "lie_down": r"yat|uzan",
-    "walk": r"yürü|yuru|gez",
-    "run": r"koş|kos",
-    "run_away": r"git|kaç",
-    "come_back": r"gel",
-}
-APOLOGY_RE = re.compile(r"özür|ozur|affet|kusura bakma|bağışla|pardon", re.I)
+# Understanding change types that name a body action Eray asked for (interface mapping, not meaning).
+_DURUM_BEDEN = {"otur": "sit", "uzan": "lie_down"}
+# Dramatic gestures that cost physical effort (core/mind/motion `jump` unit); a bow or a turn does not.
+_EFORLU = frozenset({"flip_forward", "flip_back", "cartwheel", "dance", "jump"})
+# Dramatic gestures that need playfulness to fit (a bow is humble, a turn is plain).
+_OYUNBAZ = frozenset({"flip_forward", "flip_back", "cartwheel", "dance", "jump"})
 
 # C3 §5 — tavır ve duygu olayı → hafif jest. Mühendislik (arayüz eşlemesi; kişilik değil). Hepsi LIGHT içinden.
 STANCE_GESTURES = {"yag_cekme": "bashful", "tartisma": "nod", "diretme": "angry_gesture", "gecistirme": "relieved_sigh"}
 AFFECT_GESTURES = {"sulk_start": "look_away", "sulk_end": "relieved_sigh", "refusal": "angry_gesture",
                    "rival": "look_away"}
 
-MIN_GAP_SEC = 20.0
-DRAMATIC_GAP_SEC = 600.0
-
 _LOCK = threading.Lock()
-_state: dict[str, Any] = {"last_at": 0.0, "last": "", "dramatic_at": 0.0}
+_state: dict[str, Any] = {"last": "", "fast": set()}
+_RNG = random.Random()
 
 
 def _mood_emotion() -> str:
@@ -83,7 +64,8 @@ def _mood_emotion() -> str:
         from soul import mood
 
         return str(mood.avatar_emotion() or "neutral")
-    except Exception:
+    except (ImportError, OSError, ValueError, TypeError, KeyError):
+        _swallowed()
         return "neutral"
 
 
@@ -92,96 +74,184 @@ def _playful() -> float:
         from soul import mood
 
         return float((mood.emotion_axes() or {}).get("playful", 0.0))
-    except Exception:
+    except (ImportError, OSError, ValueError, TypeError, KeyError):
+        _swallowed()
         return 0.0
 
 
-def _pick_light(emotion: str, exclude: str = "") -> str | None:
-    for g in EMOTION_GESTURES.get(emotion, EMOTION_GESTURES["neutral"]):
-        if g != exclude:
-            return g
-    return None
+def _fatigue() -> float:
+    try:
+        from core.mind import motion
+
+        return float(motion.level())
+    except (ImportError, OSError, ValueError, TypeError):
+        _swallowed()
+        return 0.0
 
 
-def choose(suggested: str | None, emotion: str | None = None, text: str = "", user_text: str = "",
-           now: float | None = None) -> tuple[str | None, str]:
-    """LLM önerisinden oynatılacak jesti seç. (jest|None, neden)."""
+def _uyum() -> float:
+    try:
+        from core.mind import urges
+
+        return max(1e-3, float(urges.params()["jest"]["dramatik_uyum"]))
+    except (ImportError, KeyError, TypeError, ValueError):
+        _swallowed()
+        return 0.6
+
+
+def _effort(g: str) -> None:
+    """A dramatic gesture the body really performs costs effort (single fatigue writer: core/mind/motion)."""
+    if g not in _EFORLU:
+        return
+    try:
+        from core.mind import motion
+
+        motion.note_effort("jump", 1.0)
+    except (ImportError, OSError, ValueError, TypeError):
+        _swallowed()
+
+
+def _pick_light(emotion: str, exclude: str = "", rng: random.Random | None = None) -> str | None:
+    """A light gesture of this emotion's family, never `exclude`; varied within the family."""
+    fam = [g for g in EMOTION_GESTURES.get(emotion, EMOTION_GESTURES["neutral"]) if g != exclude]
+    if not fam:
+        fam = [g for g in EMOTION_GESTURES["neutral"] + ("look_away", "relieved_sigh") if g != exclude]
+    return (rng or _RNG).choice(fam) if fam else None
+
+
+def _dramatic_fits(g: str, rng: random.Random) -> tuple[bool, str]:
+    """Does a dramatic gesture fit her body and mood now? Probabilistic: (vigour / dramatik_uyum)^2, vigour =
+    playfulness × (1 − fatigue) for the playful ones, (1 − fatigue) for a bow / turn. No time gap."""
+    rest = 1.0 - max(0.0, min(1.0, _fatigue()))
+    vigour = (max(0.0, _playful()) * rest) if g in _OYUNBAZ else rest
+    p = min(1.0, vigour / _uyum()) ** 2
+    return rng.random() < p, f"canlılık {vigour:.2f}"
+
+
+def requested_from(anlam: object) -> frozenset[str]:
+    """Body actions Eray asked Lucy for in this utterance, from Understanding only (ADR-043): `hizli_eylem` beden
+    objects and `durum_degisikligi` otur/uzan. Not addressed to Lucy / no understanding -> empty."""
+    if anlam is None or getattr(anlam, "kime", "") != "lucy":
+        return frozenset()
+    out: set[str] = set()
+    for h in getattr(anlam, "hizli_eylem", ()) or ():
+        if getattr(h, "ad", "") == "beden" and getattr(h, "nesne", ""):
+            out.add(str(h.nesne))
+    for d in getattr(anlam, "durum_degisikligi", ()) or ():
+        g = _DURUM_BEDEN.get(str(getattr(d, "tur", "")))
+        if g:
+            out.add(g)
+    return frozenset(out)
+
+
+def note_fast_body(action_id: str) -> None:
+    """The fast path (Understanding `hizli_eylem` beden) already sent this action: the same `[anim]` in a reply to
+    the same exchange does not repeat it."""
+    if not action_id:
+        return
+    with _LOCK:
+        _state["fast"].add(str(action_id))
+        _state["last"] = str(action_id)
+    _effort(str(action_id))
+
+
+def fast_done(action_id: str | None = None) -> None:
+    """Forget a fast-path action (None: all of them; a new user turn starts a new exchange)."""
+    with _LOCK:
+        if action_id is None:
+            _state["fast"].clear()
+        else:
+            _state["fast"].discard(str(action_id))
+
+
+def note_played(g: str) -> None:
+    """A gesture was played (the last one is not repeated back to back)."""
+    with _LOCK:
+        _state["last"] = str(g or "")
+
+
+def choose(suggested: str | None, emotion: str | None = None, text: str = "",
+           requested: frozenset[str] = frozenset(), now: float | None = None,
+           rng: random.Random | None = None) -> tuple[str | None, str]:
+    """LLM önerisinden oynatılacak jesti seç. (jest|None, neden). `requested`: `requested_from(anlam)`; `text` is the
+    clean sentence (kept for the caller's log context; no word matching)."""
+    del text
     if not suggested:
         return None, "öneri yok"
-    now = float(now if now is not None else time.time())
-    feel = (emotion or _mood_emotion() or "neutral").lower()
+    s = str(suggested)
+    r = rng or _RNG
     with _LOCK:
-        last_at, last, dram_at = _state["last_at"], _state["last"], _state["dramatic_at"]
-    if now - last_at < MIN_GAP_SEC:
-        return None, f"çok sık ({now - last_at:.0f} sn)"
+        if s in _state["fast"]:
+            _state["fast"].discard(s)
+            return None, "hızlı yol zaten yaptı"
+        last = str(_state["last"])
+    if s in requested:
+        note_played(s)
+        _effort(s)
+        return s, WHY_REQUESTED
+    from core.mind import initiative
 
-    requested = bool(re.search(REQUEST_WORDS.get(suggested, r"(?!x)x"), _fold(user_text)))
-    chosen, why = None, ""
-    if suggested in DRAMATIC or suggested in BODY:
-        dramatic_ok = now - dram_at >= DRAMATIC_GAP_SEC
-        fits = (
-            (suggested == "bow" and bool(APOLOGY_RE.search(text)))
-            or (suggested in ("dance", "jump", "celebrate") and feel == "happy" and _playful() >= 0.5)
-            or (suggested in ("flip_forward", "flip_back", "cartwheel", "turn_around")
-                and feel == "happy" and _playful() >= 0.7)
-        )
-        if requested:
-            chosen, why = suggested, WHY_REQUESTED
-        elif fits and dramatic_ok and suggested in DRAMATIC:
-            chosen, why = suggested, f"yerinde ({feel})"
+    initiative.feed_event("jest", "jest_oneri", 1.0, f"öneri {s}", now=now)
+    ok, gate = initiative.allows_gesture(now=now)
+    if not ok:
+        return None, gate
+    feel = (emotion or _mood_emotion() or "neutral").lower()
+    chosen: str | None
+    if s in BODY:
+        chosen, why = _pick_light(feel, exclude=last, rng=r), f"duruş önerisi '{s}' yerine duyguya uygun ({feel})"
+    elif s in DRAMATIC:
+        fits, how = _dramatic_fits(s, r)
+        if fits:
+            chosen, why = s, f"yerinde ({feel}, {how})"
         else:
-            chosen = _pick_light(feel, exclude=last)
-            why = f"abartılı/duruş '{suggested}' yerine duyguya uygun ({feel})"
-    elif suggested in LIGHT:
-        fam = EMOTION_GESTURES.get(feel, ())
-        if suggested in fam or feel == "neutral" or suggested == "wave":
-            chosen, why = suggested, f"duyguya uygun ({feel})"
+            chosen, why = _pick_light(feel, exclude=last, rng=r), f"abartılı '{s}' yerine hafif ({feel}, {how})"
+    elif s in LIGHT:
+        if s in EMOTION_GESTURES.get(feel, ()) or feel == "neutral" or s == "wave":
+            chosen, why = s, f"duyguya uygun ({feel})"
         else:
-            chosen = _pick_light(feel, exclude=last)
-            why = f"'{suggested}' yerine duyguya uygun ({feel})"
+            chosen, why = _pick_light(feel, exclude=last, rng=r), f"'{s}' yerine duyguya uygun ({feel})"
     else:
-        chosen = _pick_light(feel, exclude=last)
-        why = f"bilinmeyen öneri '{suggested}'"
-
-    if chosen and chosen == last and not requested:
-        alt = _pick_light(feel, exclude=last)
-        if not alt or alt == last:
-            return None, "aynı jest art arda"
-        chosen = alt
-    if chosen:
-        with _LOCK:
-            _state["last_at"], _state["last"] = now, chosen
-            if chosen in DRAMATIC:
-                _state["dramatic_at"] = now
+        chosen, why = _pick_light(feel, exclude=last, rng=r), f"bilinmeyen öneri '{s}'"
+    if chosen and chosen == last:
+        chosen = _pick_light(feel, exclude=last, rng=r)
+    if not chosen:
+        initiative.note_gestured("skipped", now=now)
+        return None, "aynı jest art arda"
+    note_played(chosen)
+    _effort(chosen)
+    initiative.note_gestured("gestured", now=now)
     return chosen, why
 
 
-def idle_fidget(now: float | None = None) -> str | None:
-    """Sıkılınca yerinde kıpırdanma (inisiyatif motoru çağırır): duyguya uygun hafif jest."""
-    now = float(now if now is not None else time.time())
+def spontaneous(now: float | None = None, rng: random.Random | None = None) -> str | None:
+    """A gesture of her own when the `jest` urge fired outside a reply (initiative tick): a light gesture of her
+    current emotion, never the last one. The caller plays it and reports the outcome."""
+    del now
     with _LOCK:
-        if now - _state["last_at"] < MIN_GAP_SEC:
-            return None
-        last = _state["last"]
-    feel = _mood_emotion()
-    pool = {"shy": "bashful", "sad": "relieved_sigh", "angry": "angry_gesture"}.get(feel)
-    g = pool if pool and pool != last else ("look_away" if last != "look_away" else "relieved_sigh")
-    with _LOCK:
-        _state["last_at"], _state["last"] = now, g
-    return g
+        last = str(_state["last"])
+    return _pick_light(_mood_emotion().lower(), exclude=last, rng=rng)
+
+
+def _seen() -> bool:
+    """Would a gesture be seen now? Not while Eray is away or in a call (last perception; no re-sensing)."""
+    try:
+        from core import presence
+        from core.mind import initiative
+
+        return not presence.is_away() and initiative.last_context().activity != "görüşme"
+    except (ImportError, OSError, ValueError, TypeError, AttributeError):
+        _swallowed()
+        return True
 
 
 def react(kind: str, now: float | None = None) -> str | None:
-    """Tavır (`STANCE_GESTURES`) ya da duygu olayı (`AFFECT_GESTURES`) için hafif jest — yalnız `LIGHT`. Var olan jest
-    aralığı (`MIN_GAP_SEC`) geçerli; aralık dolmadıysa ya da olayın tabloda karşılığı yoksa None."""
+    """Tavır (`STANCE_GESTURES`) ya da duygu olayı (`AFFECT_GESTURES`) için hafif jest — yalnız `LIGHT`. The event
+    itself is the reason (no time gap, C5 G1); none while nobody would see it or the event has no table entry."""
+    del now
     g = STANCE_GESTURES.get(str(kind or "")) or AFFECT_GESTURES.get(str(kind or ""))
-    if g not in LIGHT:
+    if g not in LIGHT or not _seen():
         return None
-    now = float(now if now is not None else time.time())
-    with _LOCK:
-        if now - _state["last_at"] < MIN_GAP_SEC:
-            return None
-        _state["last_at"], _state["last"] = now, g
+    note_played(g)
     return g
 
 
@@ -216,13 +286,11 @@ def _on_stance(tavir: str = "", **_payload) -> None:
         _embody(str(tavir))
 
 
-def _fold(s: str) -> str:
-    return str(s or "").replace("İ", "i").replace("I", "ı").casefold()
-
-
-def reset_for_tests() -> None:
+def reset_for_tests(seed: object = "gesture-test") -> None:
     with _LOCK:
-        _state.update(last_at=0.0, last="", dramatic_at=0.0)
+        _state["last"] = ""
+        _state["fast"] = set()
+    _RNG.seed(str(seed))
 
 
 try:

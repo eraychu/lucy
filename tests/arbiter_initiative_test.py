@@ -68,6 +68,7 @@ _guard()
 
 from core.mind import advertisers as AD  # noqa: E402
 from core.mind import arbiter as A  # noqa: E402
+from core.mind import body_urge  # noqa: E402
 from core.mind import initiative as I  # noqa: E402
 from core.mind import urges as U  # noqa: E402
 
@@ -373,34 +374,37 @@ def anlatim_denenir():
 
 
 def sohbet_bitti_kipirdanir():
+    """C5 G1: a trigger is no gesture reflex any more; with a calm mood (no jest urge) 'sohbet bitti' is only a thought."""
     _fresh("kipir")
     clock = [170_000.0]
-    calls = _kayit(think="", fidget=True)
-    with _dunya(clock, activity="diğer", boredom=0.5, can_roam=False) as w:
+    calls = _kayit(think="", jest=True)
+    with _dunya(clock, activity="diğer", boredom=0.5, can_roam=False) as w,             patch.object(body_urge, "vigour", lambda: 0.0):
         w.since_chat = 5.0
         clock[0] += 5.0
         I.tick()
-        n = len(calls["fidget"])
+        n = len(calls["jest"])
         w.since_chat = 1e9
         clock[0] += 5.0
         out = I.tick()
-    check(len(calls["fidget"]) == n + 1 and calls["think"][-1] == ("sohbet bitti",),
-          f"sohbet_bitti_kipirdanir: 'sohbet bitti' → fidget reflex: {calls} {out!r}")
+    check(len(calls["jest"]) == n and calls["think"][-1] == ("sohbet bitti",),
+          f"sohbet_bitti_kipirdanir: 'sohbet bitti' → thought, no boredom fidget: {calls} {out!r}")
 
 
 def ilginc_an_yalniz_beden():
     _fresh("ilginc")
     clock = [175_000.0]
-    calls = _kayit(think="", fidget=True)
-    with _dunya(clock, activity="izliyor", boredom=0.5, can_roam=False):
+    calls = _kayit(think="", jest=True)
+    with _dunya(clock, activity="izliyor", boredom=0.5, can_roam=False),             patch.object(body_urge, "vigour", lambda: 0.0):
         clock[0] += 5.0
         I.tick()
-        nt, nf = len(calls["think"]), len(calls["fidget"])
+        nt = len(calls["think"])
+        before = U.level("jest", now=clock[0])
         I.note_interest(0.9, ("ses",))
+        fed = U.level("jest", now=clock[0])
         clock[0] += 1.0
         I.tick()
-    check(len(calls["think"]) == nt and len(calls["fidget"]) == nf + 1,
-          f"interest-only tick: fidget only, no thought (unchanged): {calls}")
+    check(len(calls["think"]) == nt and fed > before,
+          f"interest-only tick: no thought; the moment feeds the jest urge ({before:.2f} → {fed:.2f}): {calls}")
 
 
 def kendi_isi_ve_bitis():

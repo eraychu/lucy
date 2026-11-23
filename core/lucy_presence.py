@@ -1,48 +1,13 @@
 """Lucy davranış koordinatörü.
 
-- Sesli komutları aksiyona çevirir (git/dön/takla/zıpla/dans/otur/selam...).
+- Eray's spoken body requests come from Understanding (`hizli_eylem` beden; C5 G1 removed the old regex table).
 - Duygu boru hattı: cümle duygusu + kalıcı ruh hali → tek duygu (avatar + ses).
 - Proaktif konuşma kapısı artık core.mind (VoiceGate + RepeatGuard).
 
-Aksiyonlar frontend'deki behavior.js tarafından oynatılır; bu modül yalnızca
-komutu tanır, kısa bir "farkındalık" cümlesi üretir ve aksiyon kimliğini döndürür.
+Aksiyonlar frontend'deki behavior.js tarafından oynatılır; bu modül Lucy'nin kendi `[anim: …]` etiketini aksiyon
+kimliğine çevirir (biçim işi).
 """
 import re
-
-
-def _norm(text):
-    return (text or "").replace("İ", "i").replace("I", "ı").casefold().strip()
-
-
-# (regex, action_id) — kabul cümlesi YOK; sesli ack LLM iç sesinden gelir.
-_ACTIONS = [
-    (r"\b(ters takla|geri takla|backflip)\b", "flip_back"),
-    (r"\b(yan takla|cartwheel)\b", "cartwheel"),
-    (r"\b(takla at|takla)\b", "flip_forward"),
-    (r"\b(zıpla|hopla|zipla)\b", "jump"),
-    (r"\b(dans et|oyna|dans)\b", "dance"),
-    (r"\b(pencereye|pencerenin üstüne|pencere kenarına|üstüne|kenarına)\s+(otur|çık)", "sit_on_window"),
-    (r"\b(otur)\b", "sit"),
-    (r"\b(el salla|selam ver)\b", "wave"),
-    (r"\b(eğil|egil|baş eğ|reverans)\b", "bow"),
-    (r"\b(kutla|sevindir|mutlu ol)\b", "celebrate"),
-    (r"\b(arkana dön|arkanı dön|arkani don|arkasını dön|arkasini don)\b", "turn_around"),
-    (r"\b(geri gel|dön geri|don geri)\b", "come_back"),
-    (r"\b(git|uzaklaş|uzaklas|kaybol)\b", "run_away"),
-    (r"\b(koş|kos)\b", "run"),
-    (r"\b(yürü|yuru)\b", "walk"),
-]
-
-
-def dispatch_action(text):
-    """Metin bir aksiyon komutuysa {id, params, ack} döndürür; değilse None."""
-    t = _norm(text)
-    if not t or len(t.split()) > 6:
-        return None
-    for pat, aid in _ACTIONS:
-        if re.search(pat, t):
-            return {"id": aid, "params": {}, "ack": ""}
-    return None
 
 
 # Proaktif konuşma kapısı ve tekrar yasağı: core.mind (VoiceGate + RepeatGuard).

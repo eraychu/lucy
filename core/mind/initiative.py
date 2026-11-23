@@ -120,7 +120,7 @@ class _State:
     boredom_band: int = 0
     last_ctx: Context = field(default_factory=Context)
     decisions: list = field(default_factory=list)
-    callbacks: dict = field(default_factory=dict)  # speak / roam / fidget
+    callbacks: dict = field(default_factory=dict)  # speak / think / recall / roam / jest / audible
     interest: tuple = ()   # (zaman, skor, nedenler) — Omni-Watch'tan son ilginç an
     loaded: bool = False
     rolled: dict = field(default_factory=dict)   # kanal → son ateşleme denemesi (dt'nin başı)
@@ -128,6 +128,8 @@ class _State:
     fed_at: float = 0.0                          # sıkılma beslemesinin son anı
     desire_fed_at: float = 0.0                   # istek (öneri) beslemesinin son anı
     motion_fed_at: float = 0.0                   # hareket (beden) beslemesinin son anı (CT1 B9)
+    jest_fed_at: float = 0.0                     # C5 G1: last emotion feed of the gesture urge
+    dalma_fed_at: float = 0.0                    # C5 G1: last boredom feed of the mind-wandering urge
     unheeded: tuple = (0.0, 0.0)                 # (düzey, an): cevapsız seslenmeden kalan "umursanmadım" duygusu
     thought_now: bool = False                    # bu adımın tetiği zaten bir düşünce doğurdu (bir anda tek düşünce)
     # Eray'ın gezinme daveti (§2.16 söz = eylem): {bekliyor, at, sonuc ("gitti" | "kalmadi" | ""), neden}
@@ -986,7 +988,7 @@ def floor_input(holder: str | None = None, turn: str | None = None) -> None:
         urges.floor_set(holder)
 
 
-def feed_event(channel: str, kind: str, scale: float = 1.0, reason: str = "") -> float:
+def feed_event(channel: str, kind: str, scale: float = 1.0, reason: str = "", now: float | None = None) -> float:
     """Olay girişi (tüketiciler buradan besler; dürtülerin yazarı initiative): `kind` olayının iç dünya miktarı
     (persona `ic_dunya.besleme`) × `scale` kadar kanalı besler. Katılan miktar döner."""
     from core.mind import urges
@@ -995,7 +997,7 @@ def feed_event(channel: str, kind: str, scale: float = 1.0, reason: str = "") ->
         amount = float(urges.params()["besleme"][kind]) * max(0.0, float(scale))
     except (KeyError, TypeError, ValueError):
         return 0.0
-    urges.feed(channel, amount, reason or kind)
+    urges.feed(channel, amount, reason or kind, now=now)
     return amount
 
 
@@ -1128,9 +1130,14 @@ def body_receptivity(kind: str, ctx: Context | None = None) -> float:
 
     `hareket` için kesin 0: Eray görüşmede; "yerinde dur" kuralı (`state_manager.can("roam")`); Lucy ayakta değil
     (fiziksel akış, oturuş — kalkma C5'in `self` kaynağı); Lucy ağır iş yapıyor (`body_urge.heavy_work`). Diğer:
-    görgü(etkinlik) × (1 + rica eğimi) × dinleme payı(zemin). Eray'ın varlığı alıcılığı SIFIRLAMAZ (B9'un özü)."""
-    if kind not in ("hareket",):
+    görgü(etkinlik) × (1 + rica eğimi) × dinleme payı(zemin). Eray'ın varlığı alıcılığı SIFIRLAMAZ (B9'un özü).
+    `jest`: `_jest_receptivity` (default context = the last perception; no re-sensing per spoken sentence)."""
+    from core.mind import body_urge
+
+    if kind not in body_urge.KINDS:
         raise ValueError(f"bilinmeyen beden kanalı: {kind}")
+    if kind == body_urge.JEST:
+        return _jest_receptivity(ctx or last_context())
     ctx = ctx or sense()
     if ctx.activity == "görüşme":
         return 0.0
@@ -1148,6 +1155,158 @@ def body_receptivity(kind: str, ctx: Context | None = None) -> float:
         return 0.0
     tilt = speech_boost(ctx.activity, "hareket") - restraint_level(ctx.activity, intent="hareket")
     return max(0.0, body_urge.gorgu(ctx.activity) * (1.0 + tilt) * body_urge.listening_share(floor["holder"]))
+
+
+def _jest_receptivity(ctx: Context) -> float:
+    """C5 G1: openness to a gesture now. 0 while Eray is in a call or away (a gesture is meant to be seen) or while
+    she sleeps. Otherwise manners(activity) × (1 + "more/fewer gestures" request tilt) × listening share × (1 − body
+    fatigue) × (1 − withdrawal: a hurt, sulking Lucy keeps her body still). A reply turn or a running job does not
+    block it: people gesture while they talk and work."""
+    if ctx.activity == "görüşme":
+        return 0.0
+    from core.mind import body_urge, urges
+
+    try:
+        from core import presence
+
+        if presence.is_away():
+            return 0.0
+    except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError):
+        _swallowed()
+    try:
+        from core import posture
+
+        if posture.current() == "sleeping":
+            return 0.0
+    except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError):
+        _swallowed()
+    fatigue = 0.0
+    try:
+        from core.mind import motion
+
+        fatigue = motion.level()
+    except (ImportError, OSError, ValueError, TypeError):
+        _swallowed()
+    tilt = speech_boost(ctx.activity, "jest") - restraint_level(ctx.activity, intent="jest")
+    share = body_urge.jest_listening_share(urges.floor_state()["holder"])
+    still = 1.0 - body_urge.withdrawal()
+    return max(0.0, body_urge.jest_gorgu(ctx.activity) * (1.0 + tilt) * share * (1.0 - fatigue) * still)
+
+
+def allows_gesture(ctx: Context | None = None, now: float | None = None) -> tuple[bool, str]:
+    """C5 G1: does the gesture urge turn into a gesture now? `jest` is rolled with its receptivity (the single roller;
+    dt = since the last roll, at most the urge's lifetime). No gap, quota or counter: an excited Lucy (urge kept high
+    by her emotion) gestures several times in a row, a calm one stays still for long stretches. Firing does not spend
+    the urge; the caller reports the outcome (`note_gestured`). Eray's explicit request does not come here."""
+    from core.mind import urges
+
+    now = time.time() if now is None else float(now)
+    ctx = ctx or last_context()
+    rec = body_receptivity("jest", ctx)
+    with _LOCK:
+        last = float(_S.rolled.get("jest") or 0.0)
+        _S.rolled["jest"] = now
+    lvl = urges.level("jest", now=now)
+    why = f"{ctx.activity} | jest dürtüsü {lvl:.2f} | alıcılık {rec:.2f}"
+    if rec <= 0.0 or lvl <= 0.0:
+        return False, f"jest yok: {why}"
+    tau = float(urges.params()["kanallar"]["jest"]["tau_sn"])
+    dt = min(max(0.0, now - last), tau) if last else tau
+    fired = urges.should_fire("jest", rec, dt, rng=_RNG, now=now)
+    return fired, f"{'jest' if fired else 'jest yok'}: {why}"
+
+
+def note_gestured(outcome: str, now: float | None = None) -> None:
+    """Outcome of a gesture the urge allowed: `gestured` spends the urge, `skipped` (nothing fitting) spends part of
+    it, `blocked` (body unavailable) does not."""
+    from core.mind import urges
+
+    out = {"gestured": "spoke", "skipped": "silent", "blocked": "blocked"}.get(outcome)
+    if out is None:
+        raise ValueError(f"bilinmeyen jest sonucu: {outcome}")
+    urges.discharge("jest", out, now=now)
+
+
+def _feed_jest(now: float) -> None:
+    """Continuous emotion feed of the gesture urge (`body_urge.feed_jest`)."""
+    from core.mind import body_urge
+
+    with _LOCK:
+        last, _S.jest_fed_at = _S.jest_fed_at, now
+    body_urge.feed_jest(last, now, body_urge.vigour())
+
+
+def _feed_dalma(now: float) -> None:
+    """C5 G1: boredom continuously feeds the mind-wandering urge (`dalma`; source `sıkılma · dalma_sikilma`, exact
+    solution of the step as `_feed_boredom`). The urge fades with its own `tau_sn`."""
+    from core.mind import urges
+
+    with _LOCK:
+        last, _S.dalma_fed_at = _S.dalma_fed_at, now
+    if not last or now <= last:
+        return
+    p = urges.params()
+    tau = float(p["kanallar"]["dalma"]["tau_sn"])
+    b = boredom(now)
+    amount = b * p["besleme"]["dalma_sikilma"] * tau * (1.0 - math.exp(-(now - last) / tau))
+    urges.feed("dalma", amount, f"sıkılma {b:.2f}", now=now)
+
+
+def _dalma_receptivity(ctx: Context) -> float:
+    """C5 G1: how free her mind is to drift. 0 while Eray is in a call (someone is talking; the room is theirs, as for
+    every spontaneous channel), otherwise open; Eray's own talk and typing are weighed by the thought gate itself
+    (`inner_monologue` quiet), not twice here."""
+    return 0.0 if ctx.activity == "görüşme" else 1.0
+
+
+def _dalma_step(ctx: Context, now: float) -> bool:
+    """C5 G1: her mind drifts into a thought of its own. Probabilistic urge (`urges.should_fire`; dt = since the last
+    roll, at most the urge's lifetime) instead of a boredom band crossing: no clock, quota or gap. Whether a thought
+    really forms is the single thought gate's call (`think` = `inner_monologue.consider`: Eray's quiet × inner drive);
+    a born thought spends part of the urge, a moment with no thought spends nothing. Skipped when this moment's
+    trigger already birthed a thought (one thought per moment, engineering)."""
+    from core.mind import urges
+
+    with _LOCK:
+        last = float(_S.rolled.get("dalma") or 0.0)
+        _S.rolled["dalma"] = now
+        if _S.thought_now:
+            return False
+    lvl = urges.level("dalma", now=now)
+    if lvl <= 0.0:
+        return False
+    tau = float(urges.params()["kanallar"]["dalma"]["tau_sn"])
+    dt = min(max(0.0, now - last), tau) if last else tau
+    if not urges.should_fire("dalma", _dalma_receptivity(ctx), dt, rng=_RNG, now=now):
+        return False
+    why = f"aklı daldı (sıkılma {boredom(now):.2f})"
+    if not _call("think", why):
+        return False
+    urges.discharge("dalma", "silent", now=now)
+    _decide_log("düşündü", why)
+    with _LOCK:
+        _S.thought_now = True
+    return True
+
+
+def _gesture_step(ctx: Context, now: float) -> str:
+    """A gesture of her own (not inside a reply): when the urge fires, `core/mind/gesture.spontaneous` picks one that
+    fits her emotion and the registered `jest` performer plays it. No performer -> blocked (urge not spent)."""
+    if not allows_gesture(ctx, now)[0]:
+        return ""
+    from core.mind import gesture
+
+    g = gesture.spontaneous(now=now, rng=_RNG)
+    if not g:
+        note_gestured("skipped", now=now)
+        return ""
+    if not _call("jest", g):
+        note_gestured("blocked", now=now)
+        return ""
+    gesture.note_played(g)
+    note_gestured("gestured", now=now)
+    _decide_log("jest", g)
+    return g
 
 
 def invite_receptivity(ctx: Context | None = None) -> float:
@@ -1492,22 +1651,15 @@ def note_moved(kind: str, outcome: str) -> None:
 
 
 def allows_motion(kind: str, ctx: Context | None = None) -> tuple[bool, str]:
-    """kind: 'fidget' (yerinde kıpırdanma/jest) | 'roam' (ekranda gezinme). 'roam' `hareket`
-    dürtüsünden doğar (`_allows_roam_live`)."""
-    ctx = ctx or sense()
-    if kind == "roam":
-        return _allows_roam_live(ctx)
-    # "Sus" konuşma ricasıdır, hareketi kapsamaz; hareket ricası ayrıdır ("yerinde dur" kuralı, "daha az gezin").
-    r = restraint_level(ctx.activity, intent="jest")
-    b = boredom()
-    if ctx.activity == "görüşme":
-        return False, "kullanıcı görüşmede"
-    ok = b >= 0.25 and r < 0.95
-    return ok, f"kıpırdanma {'evet' if ok else 'hayır'}: sıkılma {b:.2f} rica {r:.2f}"
+    """kind: 'roam' (ekranda gezinme), `hareket` dürtüsünden doğar (`_allows_roam_live`). Gestures are the `jest`
+    urge (`allows_gesture`); C5 G1 removed the boredom-gated fidget."""
+    if kind != "roam":
+        raise ValueError(f"bilinmeyen hareket türü: {kind}")
+    return _allows_roam_live(ctx or sense())
 
 
 def register(**callbacks: Callable[..., object]) -> None:
-    """speak(intent, extra) / think(neden) / recall(neden, ek) / roam() / fidget() / audible() — davranışı uygulayan
+    """speak(intent, extra) / think(neden) / recall(neden, ek) / roam() / jest(id) / audible() — davranışı uygulayan
     modüller kaydolur (`audible`: Lucy'nin sesi şu an çalıyor mu — konuşmacının canlı oynatma bayrağı; `think`:
     tetikte içinden bir düşünce geçir mi diye tart, söyleme; `recall`: Y1 `hatirla` yürütücüsü — verilen anıyı
     doğrudan düşün, düşünceyi döndür)."""
@@ -1699,7 +1851,7 @@ def thought_this_moment() -> bool:
 def tick() -> str:
     """Bir adım (ön-uçuş D7): algı → kendi işi adımı → tetikler (hakemin olay kuyruğuna; tetik bir DÜŞÜNCE de doğurur,
     paralel) → beslemeler → olgunlaşma → hakemin TEK kararı ve yürütmesi → anlatım kipi (kendi kapısından) → tetiğin
-    beden refleksi (kıpırdanma; hakemin dışında). Sabit sıra yoktur: söz mü, gezinme mi, hiçbir şey mi — hakem tartar.
+    jest dürtüsü (C5 G1; hakemin dışında, sessiz kanal). Sabit sıra yoktur: söz mü, gezinme mi, hiçbir şey mi — hakem tartar.
     Yapılan davranışın adını döndürür ("" = bir şey olmadı)."""
     ctx = sense()
     with _LOCK:
@@ -1712,9 +1864,13 @@ def tick() -> str:
         _hakem("olay", lambda t=tur: _hakem_hazir().olay_bildir(t))
     why = ", ".join(metin for _tur, metin in trig)
     sadece_ilginc = bool(trig) and all(tur == "ilginc_an" for tur, _m in trig)
-    if trig and not sadece_ilginc:
+    # C5 G1: a boredom band crossing stays an arbiter event (`sikilma`: e.g. drifting into memories) but no longer
+    # births a thought; boredom's thoughts come from the `dalma` urge (`_dalma_step`), probabilistic, not at bands.
+    dusunce_tetigi = [metin for tur, metin in trig if tur not in ("ilginc_an", "sikilma")]
+    if dusunce_tetigi:
         # Tetik (etkinlik değişti, sohbet bitti, boşa düştü…) bir DÜŞÜNCE doğurur, söz değil: düşünce özel iç sese
         # yazılır ve iç ses dürtüsünü besler (K2: karardan bağımsız, paralel).
+        why = ", ".join(dusunce_tetigi)
         if _call("think", why):
             _decide_log("düşündü", why)
             with _LOCK:
@@ -1730,6 +1886,15 @@ def tick() -> str:
     except (ImportError, KeyError, OSError, ValueError, TypeError):
         _swallowed()
     try:
+        _feed_jest(now)
+    except (ImportError, KeyError, OSError, ValueError, TypeError):
+        _swallowed()
+    try:
+        _feed_dalma(now)
+        _dalma_step(ctx, now)
+    except (ImportError, KeyError, OSError, ValueError, TypeError, RuntimeError, AttributeError):
+        _swallowed()
+    try:
         if _yasam_acik():
             ad, tur = _decide(ctx, now)
         else:
@@ -1740,21 +1905,17 @@ def tick() -> str:
             _S.thought_now = False
     if tur != "soz" and _narrate():
         ad = ad or "narration"
-    if not trig or tur == "beden":
-        return ad
-    if sadece_ilginc:
-        # Ekrandaki ilginç anın SÖZÜ dikkat modülünde (kolaj → watch_react); burada yalnız beden tepkisi.
-        ok, r3 = allows_motion("fidget", ctx)
-        if ok and _call("fidget"):
-            _decide_log("ekrana tepki", f"{why} | {r3}")
-            return ad or "fidget"
-        return ad
-    ok, r3 = allows_motion("fidget", ctx)
-    if ok and _call("fidget"):
-        _decide_log("kıpırdandı", f"{why} | {r3}")
-        engaged(0.15)
-        return ad or "fidget"
-    if not ad:
+    if tur != "beden":
+        # C5 G1: her own gesture comes from the `jest` urge (emotion, interesting moment), not from a trigger or a
+        # boredom gate. An interesting moment's SPEECH stays in the attention module (collage -> watch_react).
+        try:
+            g = _gesture_step(ctx, now)
+        except (ImportError, KeyError, OSError, ValueError, TypeError, RuntimeError, AttributeError):
+            _swallowed()
+            g = ""
+        if g:
+            return ad or "jest"
+    if trig and not ad and not sadece_ilginc:
         _decide_log("sakin kaldı", why)
     return ad
 
@@ -1814,6 +1975,7 @@ def note_interest(score: float, reasons=()) -> None:
 
     amount = max(0.0, float(score)) * urges.params()["besleme"]["ilginc_an"]
     urges.feed("yorum", amount, "ilginç an: " + ", ".join(str(r) for r in tuple(reasons)[:3]))
+    feed_event("jest", "jest_ilginc", max(0.0, float(score)), "ilginç an")   # C5 G1: a body reaction may follow
 
 
 def _on_contact() -> None:

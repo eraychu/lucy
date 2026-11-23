@@ -553,17 +553,15 @@ def run_voice_mode(jarvis):
     speaker.user_speaking_fn = listener.is_user_speaking
     _bind_watch_reactor(speaker, listener)
     try:
-        from core.mind import gesture as _gesture, initiative as _initiative
-        import jarvis_bridge as _jb_fidget
+        from core.mind import initiative as _initiative
+        import jarvis_bridge as _jb_jest
 
-        def _fidget():
-            g = _gesture.idle_fidget()
-            if not g:
-                return False
-            _jb_fidget.send_action(g, {}, source="auto")
+        def _jest(g):
+            # C5 G1: the `jest` urge chose a gesture of her own (initiative decides; the shell only plays it).
+            _jb_jest.send_action(str(g), {}, source="auto")
             return True
         # audible: Lucy'nin sesi çalıyor mu — canlı oynatma bayrağı (kendiliğinden söz bunu bekler).
-        _initiative.register(fidget=_fidget, audible=speaker.is_speaking)
+        _initiative.register(jest=_jest, audible=speaker.is_speaking)
     except Exception:
         _swallowed()
     try:

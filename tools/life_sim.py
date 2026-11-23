@@ -388,7 +388,7 @@ def run(senaryo: str, tohum: int, dakika: float = 60.0, adim_sn: float = 5.0, gu
         I._S.last_engagement = clock[0]
         presence._M.since = clock[0]
         yalitim_denetle()
-        I.register(speak=f_speak, think=f_think, roam=f_roam, fidget=f_fidget, audible=lambda: False,
+        I.register(speak=f_speak, think=f_think, roam=f_roam, jest=f_fidget, audible=lambda: False,
                    recall=f_recall)
         if karar_konu:
             bus.subscribe(karar_konu, f_karar, module="life_sim")

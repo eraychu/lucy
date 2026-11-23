@@ -390,10 +390,9 @@ def aralik():
         e.mood.note_refusal("hayır")
         e.clock[0] += 5
         e.mood.apply_rival(0.8, "", kaynak="baskasini_tercih")
-        check([g for g, _p, _s in e.sent] == ["angry_gesture"], f"20 sn içinde ikinci jest yok: {e.sent}")
-        check(gesture.react("rival", now=e.clock[0]) is None, "react: aralık kuralı")
-        e.clock[0] += gesture.MIN_GAP_SEC + 1
-        check(gesture.react("rival", now=e.clock[0]) == "look_away", "aralık dolunca jest")
+        # C5 G1 (react_aralik_kalkti): the event is the reason; no fixed 20 s gap between two events' gestures.
+        check([g for g, _p, _s in e.sent] == ["angry_gesture", "look_away"], f"5 sn sonraki olay da bedende: {e.sent}")
+        check(gesture.react("rival", now=e.clock[0]) == "look_away", "react: aralık kuralı yok")
         check(gesture.react("bilinmeyen", now=e.clock[0] + 100) is None, "tabloda olmayan olay jest üretmez")
         check(gesture.react("ukde", now=e.clock[0] + 200) is None, "ukde / ignored jest üretmez (tabloda yok)")
 

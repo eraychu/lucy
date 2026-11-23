@@ -118,6 +118,7 @@ from core.turn import lane as _lane, tool_guard as _tool_guard  # noqa: E402 —
 from core.turn import addenda as _addenda  # noqa: E402 — CT1 B5: iş sürerken Eray'ın eklediği söz
 from core import claudetest as _claudetest  # noqa: E402 — Claude test mode (dev channel flag; personality skipped)
 from core.turn import activity_label  # noqa: E402 — durum metni insan dili (CT1 B1)
+from core.turn.speech import requested_body as _requested_body  # noqa: E402 — C5 G1: requested gesture from anlam
 
 
 _SENTENCE_END_RE = re.compile(r"[.!?…](?=\s|$)")
@@ -693,7 +694,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         on_approval = _tool_guard.approval_channel(on_approval, cancel_event)   # kanal yok → RET, konsol yok (R12-1)
 
         if on_sentence is not None:
-            on_sentence = _wrap_directives(on_sentence, user_text=str(message or ""))
+            on_sentence = _wrap_directives(on_sentence, requested=_requested_body(anlam_box, not skip_critic))
 
         recent_history = _sanitize_history(get_history(limit=4, min_id=self._session_min_id))
         _ct_turn = not skip_critic and _claudetest.active(message)   # Claude test turn (dev channel flag only)

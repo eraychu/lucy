@@ -101,6 +101,9 @@ CASES += [
     _k("Spotify'ı aç", "hizli", hizli=[("uygulama_ac", "spotify")]),
     _k("bir dans et bakalım", "hizli", hizli=[("beden", "dance")]),
     _k("takla at", "hizli", hizli=[("beden", "flip_forward")]),
+    # C5 G1: the requested gesture comes from meaning only (gesture.requested_from); a mention is not a request.
+    _k("hadi bir zıpla bakalım", "hizli", hizli=[("beden", "jump")], kaynak="C5 G1 (eski REQUEST_WORDS zıpla)"),
+    _k("dün dans ettiğin an çok komikti", "cevap", kaynak="C5 G1: 'dans' geçiyor ama istek değil (anı)"),
     _k("dans etmeyi çok severim aslında", "cevap", kaynak="anlatmak istek değildir"),
     _k("sesini çok seviyorum", "cevap", kaynak="ses_ac değil"),
     _k("Spotify'ı aç ve bana bugünkü hava durumunu söyle", "cevap", kaynak="hızlı iş + başka hedef = tam tur"),

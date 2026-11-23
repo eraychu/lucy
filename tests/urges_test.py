@@ -39,12 +39,13 @@ def _fresh():
 
 def birikme_sonme():
     U = _fresh()
-    check(U.CHANNELS == ("yorum", "seslenme", "ic_ses", "anlatim", "kiskanclik", "oneri", "hareket", "merak", "haber"),
-          "channels: merak (C4), then haber (step 5 MM5) appended last")
-    check(U.CHANNELS[:8] == ("yorum", "seslenme", "ic_ses", "anlatim", "kiskanclik", "oneri", "hareket", "merak"),
-          "earlier channels keep their order")
+    check(U.CHANNELS == ("yorum", "seslenme", "ic_ses", "anlatim", "kiskanclik", "oneri", "hareket", "merak", "haber",
+                         "jest", "dalma"),
+          "channels: merak (C4), haber (step 5 MM5), then jest and dalma (C5 G1) appended last")
+    check(U.CHANNELS[:9] == ("yorum", "seslenme", "ic_ses", "anlatim", "kiskanclik", "oneri", "hareket", "merak",
+                             "haber"), "earlier channels keep their order")
     check(U.SOZ_KANALLARI == ("yorum", "seslenme", "ic_ses", "anlatim", "kiskanclik", "oneri", "haber"),
-          "söz kanalları (zemine tabi); hareket and merak are silent channels (CT1 B9, C4); haber speaks (MM5)")
+          "söz kanalları (zemine tabi); hareket, merak and jest are silent channels (CT1 B9, C4, C5); haber speaks")
     check(U.level("yorum", now=T0) == 0.0, "başlangıçta dürtü yok")
     U.feed("yorum", 1.0, "güçlü an", now=T0)
     l0 = U.level("yorum", now=T0)
@@ -327,6 +328,19 @@ def kayma_dizisi_korunur():
             check(p["duygu"].pop(key) == kr["duygu"][key], f"params() duygu.{key} from _kurcalama ({seed})")
         for key in kr["besleme"]:
             check(p["besleme"].pop(key) == kr["besleme"][key], f"params() besleme.{key} from _kurcalama ({seed})")
+        # C5 G1: the jest stream (separate drift) is merged in params(); _compute stays untouched.
+        js = U._jest(raw, seed)
+        check(p["kanallar"].pop("jest") == js["kanallar"]["jest"], f"params() jest channel from _jest ({seed})")
+        check(p.pop("jest") == js["jest"], f"params()['jest'] from _jest ({seed})")
+        for key in js["besleme"]:
+            check(p["besleme"].pop(key) == js["besleme"][key], f"params() besleme.{key} from _jest ({seed})")
+        check("jest" not in out["kanallar"] and "jest" not in out, f"_compute has no jest keys ({seed})")
+        # C5 G1: the dalma stream (separate drift) is merged in params(); _compute stays untouched.
+        dm = U._dalma(raw, seed)
+        check(p["kanallar"].pop("dalma") == dm["kanallar"]["dalma"], f"params() dalma channel from _dalma ({seed})")
+        for key in dm["besleme"]:
+            check(p["besleme"].pop(key) == dm["besleme"][key], f"params() besleme.{key} from _dalma ({seed})")
+        check("dalma" not in out["kanallar"], f"_compute has no dalma keys ({seed})")
         check(p == U._compute(raw, seed), f"params() old keys == _compute(raw) ({seed})")
 
 
@@ -487,6 +501,75 @@ def tatmin():
         check(True, "unknown channel rejected")
 
 
+def jest_kanali():
+    """C5 G1: jest is a silent body channel; its parameters come from a separate drift stream."""
+    U = _fresh()
+    check(U.CHANNELS[-2:] == ("jest", "dalma"), "kanal_sirasi: jest, then dalma, appended last")
+    check("jest" in U.SESSIZ_KANALLAR and "jest" not in U.SOZ_KANALLARI, "jest is silent")
+    check(U.BEDEN_KANALLARI == frozenset({"jest", "hareket"}), "body channels: jest + hareket")
+    U.set_seed_for_tests("a")
+    pa = U.params()
+    k = pa["kanallar"]["jest"]
+    check(all(key in k for key in ("tau_sn", "k", "kismi_tuketim", "zemin_esigi")), "jest channel row complete")
+    for key in ("varsayilan", "dinleme_payi", "dramatik_uyum"):
+        check(0.0 < pa["jest"][key] <= 1.0, f"jest.{key} within 0..1")
+    check(isinstance(pa["jest"]["gorgu"], dict) and pa["jest"]["gorgu"].get("oyun", 1.0) < pa["jest"]["gorgu"]["lucy_ile"],
+          "jest manners table from persona (game < chatting)")
+    for key in ("jest_duygu", "jest_oneri", "jest_ilginc"):
+        check(pa["besleme"][key] > 0.0, f"besleme.{key} present")
+    U.set_seed_for_tests("b")
+    check(U.params()["kanallar"]["jest"]["k"] != k["k"], "beden_kaymasi: jest drifts between seeds")
+    # beden_zemine_tabi_degil / beden_talep_almaz: fires under any floor holder, takes no claim.
+    U = _fresh()
+    U.feed("jest", 3.0, "test", now=T0)
+    rng = random.Random(2)
+    for holder in ("eray", "lucy"):
+        U.floor_set(holder, now=T0)
+        check(sum(U.should_fire("jest", 1.0, 5.0, rng=rng, now=T0) for _ in range(500)) > 0,
+              f"jest fires under floor={holder}")
+    try:
+        U.try_claim("jest", now=T0)
+        check(False, "try_claim(jest) must raise")
+    except ValueError:
+        check(True, "jest takes no floor claim")
+    # zemin_ortalamasi_degismedi: the channel-less floor average reads speech channels only.
+    U = _fresh()
+    U.feed("yorum", 1.0, "test", now=T0)
+    before = U.floor_blocks(1.0, now=T0)
+    U.feed("jest", 50.0, "test", now=T0)
+    check(U.floor_blocks(1.0, now=T0) == before, "a strong jest urge does not move the floor average")
+    # Fallback: broken persona values fall back, the engine does not crash.
+    js = U._jest({"kanallar": {"jest": {"k": "x", "tau_sn": -1}}, "jest": {"dinleme_payi": 7}}, "a")
+    check(js["kanallar"]["jest"]["k"] == U._YEDEK_KANAL["k"] and js["jest"]["dinleme_payi"] <= 1.0,
+          "broken jest values fall back / clamp")
+
+
+def dalma_kanali():
+    """C5 G1: dalma (mind-wandering urge) is a silent, non-body channel from its own drift stream; persona values."""
+    U = _fresh()
+    check("dalma" in U.SESSIZ_KANALLAR and "dalma" not in U.SOZ_KANALLARI and "dalma" not in U.BEDEN_KANALLARI,
+          "dalma is silent, not speech, not body")
+    U.set_seed_for_tests("a")
+    pa = U.params()
+    k = pa["kanallar"]["dalma"]
+    check(all(key in k for key in ("tau_sn", "k", "kismi_tuketim", "zemin_esigi")) and 0.0 < k["kismi_tuketim"] < 1.0,
+          "dalma channel row complete, partial consumption")
+    check(pa["besleme"]["dalma_sikilma"] > 0.0, "besleme.dalma_sikilma present")
+    U.set_seed_for_tests("b")
+    check(U.params()["kanallar"]["dalma"]["k"] != k["k"], "dalma drifts between seeds")
+    U = _fresh()
+    U.feed("dalma", 3.0, "test", now=T0)
+    U.floor_set("eray", now=T0)
+    rng = random.Random(3)
+    check(sum(U.should_fire("dalma", 1.0, 5.0, rng=rng, now=T0) for _ in range(500)) > 0,
+          "dalma is not floor-bound (the thought gate weighs Eray's talk)")
+    U.discharge("dalma", "silent", now=T0)
+    check(0.0 < U.level("dalma", now=T0) < 3.0, "a born thought spends part of the urge")
+    dm = U._dalma({"kanallar": {"dalma": {"k": "x"}}, "besleme": {"dalma_sikilma": -2}}, "a")
+    check(dm["kanallar"]["dalma"]["k"] == U._YEDEK_KANAL["k"] and dm["besleme"]["dalma_sikilma"] > 0.0,
+          "broken dalma values fall back")
+
+
 def persona_katalog():
     from soul import persona
 
@@ -519,6 +602,8 @@ def main():
     yasam_bolumu()
     yasam_yedek()
     tatmin()
+    jest_kanali()
+    dalma_kanali()
     persona_katalog()
     kaynak_denetimi()
     print(f"DURTU MOTORU TESTI GECTI ({PASS} kontrol)")

@@ -194,6 +194,9 @@ def run_quick(anlam: Anlam) -> list[dict]:
                 import jarvis_bridge
 
                 jarvis_bridge.send_action(h.nesne, {}, source="user")
+                from core.mind import gesture
+
+                gesture.note_fast_body(h.nesne)   # C5 G1: the reply's same [anim] does not repeat it
                 res, ok = f"beden hareketi gönderildi: {h.nesne}", True
         except Exception as exc:  # noqa: BLE001 — iş yapılamadıysa dürüstçe başarısız sayılır
             _swallowed()

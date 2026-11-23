@@ -105,14 +105,40 @@ def _will_tag_at(sentence) -> int:
     return m.start() if m else -1
 
 
-def _wrap_directives(on_sentence, user_text=""):
+def requested_body(anlam_box, new_turn: bool = True):
+    """C5 G1: the `requested` source for `_wrap_directives` — a callable that reads Understanding's body requests
+    (`gesture.requested_from`) once the turn's `anlam_box` is filled. A new user turn starts a new exchange, so the
+    fast path's "already done" marks of earlier exchanges are forgotten (`gesture.fast_done()`)."""
+    from core.mind import gesture
+
+    if new_turn:
+        gesture.fast_done()
+
+    def _read() -> frozenset:
+        if not anlam_box or not anlam_box.get("ev") or not anlam_box["ev"].is_set():
+            return frozenset()
+        return gesture.requested_from(anlam_box.get("anlam"))
+    return _read
+
+
+def _wrap_directives(on_sentence, requested=frozenset()):
     """on_sentence'i sarar: [anim:..]/[ifade:..] etiketlerini ayıkla, duygu + jest gönder.
 
-    `[anim]` yalnız öneridir; oynatılacak jesti core.mind.gesture o anki duyguya göre seçer.
+    `[anim]` yalnız öneridir; oynatılacak jesti core.mind.gesture o anki duyguya göre seçer. `requested`: the body
+    actions Eray asked for, from Understanding (`gesture.requested_from(anlam)`; ADR-043) — a frozenset or a
+    zero-argument callable read per sentence (Understanding may land after the reply starts streaming).
     İrade etiketi (`[tavir:`, `[teklif:`, `[istek:`, `[ret:`; tek liste `will.IRADE_ETIKETLERI`) görülünce o noktadan sonra bu turda HİÇBİR şey seslendirilmez:
     etiketler sözleşme gereği cevabın sonundadır; akış bölücüsü etiketin içinden cümle bölse de ("… söz. Gerçekten!]")
     parçası okunmaz (Adım 3, fix 1)."""
     muted = {"on": False}
+
+    def _requested() -> frozenset:
+        try:
+            got = requested() if callable(requested) else requested
+            return frozenset(got or ())
+        except (TypeError, ValueError, KeyError, AttributeError):
+            _swallowed()
+            return frozenset()
 
     def _speaker(sentence):
         if muted["on"]:
@@ -135,7 +161,7 @@ def _wrap_directives(on_sentence, user_text=""):
                 jarvis_bridge.set_emotion(str(emotion), hold_ms=6000)
             if action:
                 from core.mind import gesture
-                chosen, why = gesture.choose(str(action), emotion, clean, user_text)
+                chosen, why = gesture.choose(str(action), emotion, clean, requested=_requested())
                 try:
                     from core.system_log import system_log
                     system_log("info", "gesture", f"öneri={action} duygu={emotion} -> {chosen} ({why})",

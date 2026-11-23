@@ -10,6 +10,9 @@ yuvarlar (ADR-044: saat, kota, sayaç yok; olasılıklı, iç durumdan).
 - **Alıcılığın parçaları** (`initiative.body_receptivity` birleştirir): görgü (`ic_dunya.hareket.gorgu`, Eray'ın
   etkinliğine göre karakter verisi; oyunda/odaklı işte gezinmek kabadır), dinleme payı (Eray konuşurken düşük) ve
   ağır iş (Lucy bir iş yapıyorsa ya da beyin turu sürüyorsa 0).
+- **Jest (C5 G1):** the urge to gesture (`jest`, silent channel). Fed continuously by how alive her emotion is
+  (`besleme.jest_duygu × vigour`), and by events (her own `[anim]` suggestion, an interesting screen moment).
+  Receptivity: manners by Eray's activity (`ic_dunya.jest.gorgu`), listening share, body fatigue (`core/mind/motion`).
 Durum tutmaz: dürtünün tek yazarı `urges` (yalnız `initiative` üstünden), son besleme anı `initiative`'de.
 """
 from __future__ import annotations
@@ -19,7 +22,8 @@ import math
 from core.jarvis_log import swallowed as _swallowed
 
 KANAL = "hareket"
-KINDS = ("hareket",)   # C5: "jest"
+KINDS = ("hareket", "jest")
+JEST = "jest"
 
 
 def gorgu(activity: str) -> float:
@@ -101,4 +105,69 @@ def feed(last: float, now: float, boredom: float, empty: bool) -> float:
     tau = float(urges.params()["kanallar"][KANAL]["tau_sn"])
     amount = rate * tau * (1.0 - math.exp(-(now - last) / tau))
     urges.feed(KANAL, amount, why, now=now)
+    return amount
+
+
+# ---------------------------------------------------------------- jest (C5 G1)
+def jest_gorgu(activity: str) -> float:
+    """How fitting a gesture is while Eray does this (0..1; persona `ic_dunya.jest.gorgu`)."""
+    from core.mind import urges
+
+    p = urges.params()["jest"]
+    return float(p["gorgu"].get(str(activity or ""), p["varsayilan"]))
+
+
+def jest_listening_share(holder: str) -> float:
+    """While Eray speaks a listener still nods: gestures thin out (persona `ic_dunya.jest.dinleme_payi`), not stop."""
+    if holder != "eray":
+        return 1.0
+    from core.mind import urges
+
+    return float(urges.params()["jest"]["dinleme_payi"])
+
+
+def _axes() -> dict:
+    try:
+        from soul import mood
+
+        return mood.emotion_axes() or {}
+    except (ImportError, OSError, ValueError, TypeError, KeyError):
+        _swallowed()
+        return {}
+
+
+def _axis(ax: dict, key: str) -> float:
+    try:
+        return max(0.0, min(1.0, float(ax.get(key, 0.0) or 0.0)))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def vigour() -> float:
+    """How alive (aroused) her emotion is right now (0..1): the strongest of playfulness, fluster and anger (soul/mood
+    axes). Hurt is not here: it is a withdrawn feeling that stills the body (`withdrawal`), shown by the sulk stance
+    and the voice, not by restless gestures. Unknown mood -> 0 (calm)."""
+    ax = _axes()
+    return max((_axis(ax, key) for key in ("playful", "flustered", "anger")), default=0.0)
+
+
+def withdrawal() -> float:
+    """How far a hurt Lucy has drawn into herself (0..1, the hurt axis): her own gestures thin out by this share while
+    she sulks (küslük is a distant stance). Unknown mood -> 0."""
+    return _axis(_axes(), "hurt")
+
+
+def feed_jest(last: float, now: float, intensity: float) -> float:
+    """Continuous emotion feed of the gesture urge over [last, now] (exact solution `s·τ·(1-e^(-Δ/τ))`, as `feed`).
+    Returns the amount added."""
+    from core.mind import urges
+
+    if not last or now <= last:
+        return 0.0
+    rate = float(urges.params()["besleme"]["jest_duygu"]) * max(0.0, min(1.0, float(intensity)))
+    if rate <= 0.0:
+        return 0.0
+    tau = float(urges.params()["kanallar"][JEST]["tau_sn"])
+    amount = rate * tau * (1.0 - math.exp(-(now - last) / tau))
+    urges.feed(JEST, amount, f"duygu canlılığı {float(intensity):.2f}", now=now)
     return amount

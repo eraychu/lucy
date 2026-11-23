@@ -6,6 +6,7 @@
 - `LUCY_SPOKE` konuşma yorgunluğunu artırır; Lucy'nin cevabı küslük sayacını düşürmez (eski tur bağı kalktı).
 Ağ yok; tohumlu; birkaç saniye.
 """
+import contextlib
 import math
 import os
 import sys
@@ -541,18 +542,22 @@ def hazir_oran_tek_zar():
 
 
 def jest_kipirdanma():
-    """Yerinde kıpırdanma kapısı (allows_motion('fidget')) rica ve görüşmeyi gözetir."""
+    """C5 G1: gesture receptivity (`body_receptivity("jest")`) keeps "sus" (a speech request) out of the body and is
+    0 in a call; the boredom-gated fidget kind is gone."""
     from core.mind import initiative as I
 
     I.reset_for_tests()
     with patch.object(I, "boredom", lambda now=None: 0.9), patch.object(I, "_persist_restraint", lambda: None):
         I.restrain(0.9, "test")
-        ok, why = I.allows_motion("fidget", _ctx("izliyor"))
-        check("izlerken + rica: yerinde kıpırdanma olabilir", ok)
+        check("izlerken + sus ricası: jest olabilir", I.body_receptivity("jest", _ctx("izliyor")) > 0.0)
         ok, why = I.allows_motion("roam", _ctx("izliyor"))
         check("izlerken: ekranda gezinme yok", not ok)
-        ok, why = I.allows_motion("fidget", _ctx("görüşme"))
-        check("görüşmede: kıpırdanma yok", not ok)
+        check("görüşmede: jest yok", I.body_receptivity("jest", _ctx("görüşme")) == 0.0)
+        try:
+            I.allows_motion("fidget", _ctx("izliyor"))
+            check("fidget türü kalmadı", False)
+        except ValueError:
+            check("fidget türü kalmadı", True)
         I.release("test")
 
 
@@ -622,6 +627,53 @@ def y1_donus_nedeni_sikilmayla_ezilmez():
           "gerçek Gain sekmesi hâlâ izleme")
 
 
+def dalma_dusunce():
+    """C5 G1: boredom's thoughts come from the `dalma` urge (probabilistic, no band crossing): a bored, quiet Lucy's
+    mind drifts into thoughts, a barely bored one rarely; a boredom band crossing is still an arbiter event but births
+    no thought; a call (görüşme) keeps her mind from drifting; a born thought spends part of the urge."""
+    def run(seed, b, activity="boşta", secs=3600, trig=None):
+        I, U = _fresh(seed)
+        thoughts = []
+        I.register(think=lambda why: thoughts.append(why) or "düşündüm")
+        t = [10_000.0]
+        with contextlib.ExitStack() as st:
+            st.enter_context(patch.object(I, "boredom", lambda now=None: b))
+            st.enter_context(patch.object(I, "sense", lambda: _ctx(activity)))
+            st.enter_context(patch.object(I.time, "time", lambda: t[0]))
+            st.enter_context(patch.object(I, "_yasam_acik", lambda: False))
+            if trig is not None:
+                st.enter_context(patch.object(I, "_triggers", lambda ctx: list(trig)))
+            while t[0] < 10_000.0 + secs:
+                t[0] += 5.0
+                I.tick()
+        lvl = U.level("dalma", now=t[0])
+        I.reset_for_tests()
+        return thoughts, lvl
+
+    bored, _ = run("dalma-sikkin", 0.6)
+    calm, _ = run("dalma-sakin", 0.05)
+    check(len(bored) >= 3 and all("aklı daldı" in w for w in bored), f"bored + quiet: her mind drifts ({len(bored)}/h)")
+    check(len(bored) > 3 * max(1, len(calm)), f"barely bored: rare drifting ({len(calm)} vs {len(bored)})")
+    print(f"  dalma: sıkılma 0.6 → {len(bored)} düşünce/sa, 0.05 → {len(calm)}")
+    call, lvl = run("dalma-gorusme", 0.9, activity="görüşme")
+    check(call == [] and lvl > 0.0, f"in a call her mind does not drift (urge kept): {call}")
+    band, _ = run("dalma-bant", 0.0, secs=60, trig=[("sikilma", "sıkılma eşiği 0.4")])
+    check(band == [], f"a boredom band crossing births no thought by itself: {band}")
+    I, U = _fresh("dalma-harca")
+    I.register(think=lambda why: "düşündüm")
+    U.feed("dalma", 5.0, "test", now=20_000.0)
+    with patch.object(I.time, "time", lambda: 20_000.0), patch.object(U, "should_fire", lambda *a, **k: True):
+        check(I._dalma_step(_ctx("boşta"), 20_000.0), "fired + thought formed")
+    check(0.0 < U.level("dalma", now=20_000.0) < 5.0, "a born thought spends part of the urge")
+    I.register(think=lambda why: "")
+    before = U.level("dalma", now=20_000.0)
+    with patch.object(U, "should_fire", lambda *a, **k: True):
+        I._S.thought_now = False
+        check(not I._dalma_step(_ctx("boşta"), 20_000.0), "fired, no thought formed")
+    check(U.level("dalma", now=20_000.0) == before, "no thought -> the urge is not spent")
+    I.reset_for_tests()
+
+
 def main():
     zemin_kesin_kural()
     yokken_sessiz()
@@ -642,6 +694,7 @@ def main():
     jest_kipirdanma()
     y1_satisfy_pass_over_perform()
     y1_donus_nedeni_sikilmayla_ezilmez()
+    dalma_dusunce()
     print(f"INISIYATIF + DURTU TESTI GECTI ({PASS} kontrol)")
 
 

@@ -32,7 +32,13 @@ import uuid
 
 from core.jarvis_log import swallowed as _swallowed
 
-CHANNELS = ("yorum", "seslenme", "ic_ses", "anlatim", "kiskanclik", "oneri", "hareket", "merak", "haber")
+CHANNELS = ("yorum", "seslenme", "ic_ses", "anlatim", "kiskanclik", "oneri", "hareket", "merak", "haber",
+            "jest", "dalma")
+# C5 G1: `dalma` (her mind drifting into a thought of her own; a silent channel, not speech) is appended LAST, after
+# `jest`; boredom feeds it, a thought born through `inner_monologue.consider` spends part of it. Its parameters come
+# from a separate drift stream (`_dalma`), so every earlier value keeps its drift.
+# C5 G1: `jest` (the urge to gesture; a silent body channel) is appended LAST; its parameters come from a separate
+# drift stream (`_jest`), so `_compute` and every earlier value keep their drift.
 # Step 5 MM5: `haber` (something to tell Eray: a finished background job of his; the task engine's ResultDesk feeds
 # it, the arbiter advertiser `gorevler` tells it in Lucy's own voice). A speech channel, appended LAST in CHANNELS and
 # computed at the END of `_compute`, so the daily drift sequence of every earlier value stays the same.
@@ -43,7 +49,9 @@ _SONA_KANALLAR = ("haber",)
 # kanallarındandır. C4 `merak` (bakma isteği: ekrana bakmak söz değildir) bu kümeye girdi; C5 (`jest`) ekler.
 # `hareket` parametreleri `_compute`'un SONUNDA, `merak` parametreleri ayrı `_merak` akışında hesaplanır
 # (kayma dizisi korunur).
-SESSIZ_KANALLAR = frozenset({"hareket", "merak"})
+SESSIZ_KANALLAR = frozenset({"hareket", "merak", "jest", "dalma"})
+# Body channels (C5): the two silent channels the body acts on (`initiative.body_receptivity`).
+BEDEN_KANALLARI = frozenset({"jest", "hareket"})
 SOZ_KANALLARI = tuple(ch for ch in CHANNELS if ch not in SESSIZ_KANALLAR)
 HOLDERS = ("eray", "lucy", "bos")
 OUTCOMES = ("spoke", "silent", "blocked")
@@ -370,6 +378,15 @@ def _merak(raw: dict, seed: str) -> dict:
     return {"kanallar": {"merak": row}, "merak": merak, "besleme": besleme, "duygu": {"sahne": sahne}}
 
 
+# C5 G1 jest (gesture urge): fallbacks only (no personality; real values in persona.yaml `ic_dunya.jest`,
+# `kanallar.jest` and `besleme.jest_*`).
+_YEDEK_JEST = {"varsayilan": 0.6, "dinleme_payi": 0.6, "dramatik_uyum": 0.6}
+_YEDEK_BESLEME_JEST = {"jest_duygu": 0.05, "jest_oneri": 1.0, "jest_ilginc": 0.8}
+_JEST_BIRIM = ("varsayilan", "dinleme_payi", "dramatik_uyum")
+# C5 G1 dalma (mind-wandering urge): fallback only (real value in persona.yaml `besleme.dalma_sikilma`).
+_YEDEK_BESLEME_DALMA = {"dalma_sikilma": 0.001}
+
+
 # C6 recognition (rapport impressions) and emotionally weighted memory: fallbacks only (no personality; real values in
 # persona.yaml `ic_dunya.tanima` / `ic_dunya.hatira` / `besleme.geri_cevrilme`).
 _YEDEK_TANIMA = {"pekisme": 0.3, "zayiflama": 0.35, "unutma_esigi": 0.2}
@@ -463,6 +480,37 @@ def _kurcalama(raw: dict, seed: str) -> dict:
     return {"duygu": {"kurcalama": rows, "kurcalama_durustluk": durustluk}, "besleme": besleme}
 
 
+def _jest(raw: dict, seed: str) -> dict:
+    """C5 G1: the `jest` channel row, the `jest` section (receptivity by Eray's activity, listening share, how much
+    vigour a dramatic gesture needs) and the `besleme.jest_*` feeds, from a separate drift stream (seed `jest:<day>`).
+    `_params` merges them as `kanallar.jest`, `jest` and `besleme.*`."""
+    jitter = _stream(raw, "jest", seed)
+    src = _dict(_dict(raw.get("kanallar")).get("jest"))
+    row = {key: jitter(_num(src.get(key), _YEDEK_KANAL[key], positive=key != "kismi_tuketim")) for key in _KEYS}
+    row["kismi_tuketim"] = max(0.0, min(1.0, row["kismi_tuketim"]))
+    jsrc = _dict(raw.get("jest"))
+    jest: dict = {key: jitter(_num(jsrc.get(key), fb)) for key, fb in _YEDEK_JEST.items()}
+    for key in _JEST_BIRIM:
+        jest[key] = min(1.0, jest[key])   # engineering: shares on a 0..1 scale must not drift above 1
+    jest["gorgu"] = {str(name): min(1.0, jitter(_num(val, jest["varsayilan"], positive=False)))
+                     for name, val in _dict(jsrc.get("gorgu")).items()}
+    bsrc = _dict(raw.get("besleme"))
+    besleme = {key: jitter(_num(bsrc.get(key), fb)) for key, fb in _YEDEK_BESLEME_JEST.items()}
+    return {"kanallar": {"jest": row}, "jest": jest, "besleme": besleme}
+
+
+def _dalma(raw: dict, seed: str) -> dict:
+    """C5 G1: the `dalma` channel row and the `besleme.dalma_sikilma` feed, from a separate drift stream (seed
+    `dalma:<day>`). `_params` merges them as `kanallar.dalma` and `besleme.dalma_sikilma`."""
+    jitter = _stream(raw, "dalma", seed)
+    src = _dict(_dict(raw.get("kanallar")).get("dalma"))
+    row = {key: jitter(_num(src.get(key), _YEDEK_KANAL[key], positive=key != "kismi_tuketim")) for key in _KEYS}
+    row["kismi_tuketim"] = max(0.0, min(1.0, row["kismi_tuketim"]))
+    bsrc = _dict(raw.get("besleme"))
+    besleme = {key: jitter(_num(bsrc.get(key), fb)) for key, fb in _YEDEK_BESLEME_DALMA.items()}
+    return {"kanallar": {"dalma": row}, "besleme": besleme}
+
+
 # Tablo bölümleri: persona yeni bir anahtar ekleyebilir (yeni seçenek, eğri, Eray etkinliği). Diğer bölümler kapalıdır.
 _YASAM_ACIK = frozenset({"onem", "efor", "egriler", "ritim.hareketlilik", "keyif", "merak"})
 
@@ -553,6 +601,13 @@ def _params() -> dict:
     kr = _kurcalama(raw, seed)   # Y2 T1, separate stream
     out["duygu"].update(kr["duygu"])
     out["besleme"].update(kr["besleme"])
+    js = _jest(raw, seed)   # separate stream (C5 G1): `_compute` output stays the same
+    out["kanallar"]["jest"] = js["kanallar"]["jest"]
+    out["jest"] = js["jest"]
+    out["besleme"].update(js["besleme"])
+    dm = _dalma(raw, seed)   # separate stream (C5 G1): earlier values keep their drift
+    out["kanallar"]["dalma"] = dm["kanallar"]["dalma"]
+    out["besleme"].update(dm["besleme"])
     _S["params_cache"] = (seed, copy.deepcopy(raw), out, mono)
     return out
 

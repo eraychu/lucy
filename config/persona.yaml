@@ -203,6 +203,15 @@ ic_dunya:
     # önemi kadar; Lucy ne zaman anlatacağına kendisi karar verir (hakem `gorevler` seçeneği). Acil olanlar (hata, soru)
     # bu kanala girmez, hemen söylenir.
     haber:      {tau_sn: 1800, k: 0.04,  kismi_tuketim: 0.3, zemin_esigi: 1.5}
+    # Jest (C5 G1): bedenle bir şey anlatma isteği. Söz değildir, konuşma zeminine tabi değildir (zemin_esigi okunmaz;
+    # biçim birliği). Duygunun canlılığı, kendi [anim] önerisi ve ekrandaki ilginç an besler; jest yapınca harcanır.
+    # Heyecanlıyken art arda birkaç jest, sakinken uzun durgunluk: aralık/kota yok, dürtü ve alıcılık belirler.
+    jest:       {tau_sn: 60,   k: 0.05,  kismi_tuketim: 0.5, zemin_esigi: 1.0}
+    # Dalma (C5 G1): aklının kendi kendine bir düşünceye dalması. Söz değildir, konuşma zeminine tabi değildir
+    # (zemin_esigi okunmaz; biçim birliği). Sıkılma besler; düşüncenin doğup doğmadığını Eray'ın sessizliği ve iç
+    # dürtü tartar (ozel_ses.dusunme). Doğan düşünce isteğin bir payını harcar (sıkılma sürdükçe yeniden birikir).
+    # Eşik geçişi, saat ya da kota yok: dalgınlık sıkılmanın sürekli bir olasılığıdır.
+    dalma:      {tau_sn: 300,  k: 0.02,  kismi_tuketim: 0.5, zemin_esigi: 1.0}
   # Alıcılık: Lucy'nin sezgisi — Eray şu an onu duymaya ne kadar açık (0..1). Kapı değil, ateşleme hızının çarpanı;
   # rica ("daha çok yorum", "sus") ve konuşma yorgunluğu bunun üstüne biner (core/mind/initiative.receptivity).
   # Görüşmede 0'dır (Eray başkasıyla konuşuyor; zemin onların), yokken/boştayken sesli söz yoktur (core/presence).
@@ -247,6 +256,15 @@ ic_dunya:
     hareket_bos_ekran: 0.004   # bir monitör boşken → hareket (gezinecek boş bir alan var; Eray: "her zaman etrafta")
     hareket_davet: 2.5         # Eray gezinmeye davet edince ("dolaş istersen") → hareket (kısa sürede kalkar, olasılıklı)
     # Merak (C4): ekrana bakma isteğinin kaynakları. Dürtü kendi tau_sn'siyle söner.
+    # Jest (C5 G1): jest isteğinin kaynakları. Dürtü kendi tau_sn'siyle söner.
+    jest_duygu: 0.05           # saniyede: duygunun canlılığı (oyunbazlık, telaş, öfke; en güçlüsü) → jest. Kırgınlık
+                               # beslemez, bedeni durgunlaştırır (küs Lucy jestini kısar: alıcılık × (1 − kırgınlık))
+    jest_oneri: 1.0            # Lucy'nin kendi cevabındaki [anim] önerisi ("şu an hareket etmek uygun") → jest
+    jest_ilginc: 0.8           # ekranda ilginç an (Omni-Watch skoru ile çarpılır) → jest (izlerken yerinde tepki)
+    # Dalma (C5 G1): saniyede, × sıkılma → dalma. Ölçek (anlamdan): orta eşikte sıkılmış (0.6), yalnız ve sessiz
+    # Lucy'nin aklı birkaç dakikada bir (~3-4 dk) dalar; düşünce kapısının olasılığı ve doğan düşüncenin harcadığı pay
+    # hesaba katılınca istek ortalama ~0.35'te durur. Az sıkılmışken seyrek, sıkılma büyüdükçe sık.
+    dalma_sikilma: 0.003
     merak_akis: 0.5            # saniyede: ekranda akan ilginç şey (Omni skoru² × ilgi × (1 − alışma)) → merak
     bilinmeyen_sayfa: 1.0      # yeni/bilinmeyen sayfa açıldı ("burada ne var bilmiyorum") → merak (bir kez, güçlü)
   # İrade (vizyon §8B): Lucy'nin isteklerinin doğal akışı (core/mind/will). Sayaç yok: kaç kez direteceğini ya da ne
@@ -292,7 +310,9 @@ ic_dunya:
   # Sıkılma (core/mind/initiative, bayrak açıkken): ilgilenen olmadıkça büyür (enerjik Lucy daha çabuk sıkılır).
   sikilma:
     tau_sn: 900             # etkileşimsizlikte sıkılmanın ~%63'e varma süresi (enerjiyle ölçeklenir)
-    esikler: [0.4, 0.6, 0.8]  # sıkılmanın içinde fark edildiği düzeyler (geçince içinden bir düşünce geçer)
+    # Sıkılmanın içinde fark edildiği düzeyler: geçince hakeme "sıkıldım" olayı gider (anılara dalmak gibi). Düşünce
+    # buradan doğmaz; sıkılmanın düşüncesi `kanallar.dalma` isteğinden gelir (C5 G1).
+    esikler: [0.4, 0.6, 0.8]
     # Söylediği kendiliğinden söz sıkılmanın ne kadarını giderir (söz bir uğraştır; seslenme en çok).
     soz_giderir: {seslenme: 0.6, kiskanclik: 0.4, ic_ses: 0.4, oneri: 0.4}
   # Özel iç ses: söylemediği düşünceler ve ukdeler kendiliğinden söner (sayaç yok; core/mind/private_voice).
@@ -354,6 +374,17 @@ ic_dunya:
     dinleme_payi: 0.1       # Eray konuşurken (zemin Eray'da) gezinme bu kadar seyrekleşir: dinlerken kalkıp gitmez
     bos_ekran_tercihi: 3.0  # boş monitördeki alanın keşif yeri seçimindeki ağırlığı (dolu alana göre); boşken
                             # çoğunlukla orada takılır
+  # Jest (C5 G1): Lucy'nin jestlerinin iç dünyası (core/mind/initiative.body_receptivity("jest")). Olasılık =
+  # görgü(Eray'ın etkinliği) × (1 + "daha çok/az jest" ricası) × dinleme payı × (1 − beden yorgunluğu) × (1 − kırgınlık:
+  # küs Lucy kendine çekilir, bedeni durgunlaşır). Eray yokken
+  # ya da görüşmedeyken 0 (jest görülmek içindir). Eray'ın açıkça istediği hareket bu süzgeçten geçmez (Anlama).
+  jest:
+    varsayilan: 0.6         # tabloda olmayan etkinlik
+    # Eray bu etkinlikteyken el kol hareketinin uygunluğu (karakter verisi): oyunda/odaklı işte dikkat dağıtmaz.
+    gorgu: {boşta: 0.8, lucy_ile: 1.0, geziniyor: 0.7, diğer: 0.6, izliyor: 0.5, odaklı_iş: 0.2, oyun: 0.1}
+    dinleme_payi: 0.6       # Eray konuşurken (zemin Eray'da) jest bu kadar seyrekleşir: dinlerken baş sallamak olur
+    dramatik_uyum: 0.6      # abartılı bir hareketin (takla, dans, zıplama) yerinde olması için gereken canlılık
+                            # (oyunbazlık × dinçlik); altında olasılık karesiyle düşer, yorgunken hafif jest seçilir
   # Merak (C4, ADR-051): Lucy ekrana merak ettiği için bakar. İç dünyanın doğal akışı, kural değil; saat/kota yok.
   # Eray'ın etkinliğinden ne kadar hoşlandığı Y1 sevgisinden (yasam.etkinlikler) gelir; burası yedek ve akışlar.
   merak:

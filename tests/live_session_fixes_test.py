@@ -46,14 +46,16 @@ def test_initiative_trigger_driven() -> None:
     I.reset_for_tests()
     calls: list[str] = []
     I.register(speak=lambda intent, extra: calls.append(intent) or True,
-               roam=lambda: calls.append("roam") or True, fidget=lambda: calls.append("fidget") or True)
+               roam=lambda: calls.append("roam") or True, think=lambda why: calls.append(f"think:{why}") or "")
     ctxs = iter([_ctx("geziniyor"), _ctx("geziniyor"), _ctx("boşta")])
     with patch.object(I, "sense", lambda: next(ctxs)), patch.object(I, "boredom", lambda now=None: 0.3):
         I.tick()
+        n = len(calls)
         second = I.tick()   # tetik yok → hiçbir şey
-        third = I.tick()    # etkinlik değişti → karar
-    check("tetik yokken davranış yok (zamanlayıcı yok)", second == "", str(calls))
-    check("etkinlik değişince bir davranış seçildi", third != "", f"{third} {calls}")
+        n2 = len(calls)
+        I.tick()            # etkinlik değişti → tetik bir düşünce doğurur (C5 G1: boredom fidget removed)
+    check("tetik yokken davranış yok (zamanlayıcı yok)", second == "" and n2 == n, str(calls))
+    check("etkinlik değişince tetik tartıldı (düşünce)", any("etkinlik" in c for c in calls[n2:]), str(calls))
     srcs = {p: (ROOT / p).read_text(encoding="utf-8") for p in
             ("core/inner_monologue.py", "run_jarvis3d.py", "soul/jealousy_guard.py")}
     srcs["run_jarvis3d.py"] += "".join(q.read_text(encoding="utf-8") for q in sorted((ROOT / "body").glob("*.py")))
@@ -83,22 +85,16 @@ def test_touch_is_reactive() -> None:
 
 
 def test_gesture_rules() -> None:
+    """C5 G1: the requested gesture comes from Understanding, never from words in Eray's text (rate and choice:
+    tests/gesture_urge_test.py)."""
     from core.mind import gesture as G
 
     G.reset_for_tests()
-    with patch.object(G, "_playful", lambda: 0.3):
-        g, _ = G.choose("bow", "shy", "Ne demek o şimdi", "Çok komiksin", now=1000)
-        check("utangaçken secde değil Bashful", g == "bashful", str(g))
-        g, why = G.choose("bow", "shy", "x", "y", now=1005)
-        check("20 sn'den sık jest yok", g is None, why)
-        g, _ = G.choose("turn_around", "surprised", "Ne?", "Niye seyirci değilim", now=1030)
-        check("şaşkınken tam dönüş değil bakış kaçırma", g == "look_away", str(g))
-        g, _ = G.choose("bow", "sad", "Özür dilerim, kusura bakma", "kırıldım", now=1060)
-        check("içten özürde eğilme yerinde", g == "bow", str(g))
-        g, _ = G.choose("bow", "sad", "Özür dilerim yine", "x", now=1090)
-        check("abartılı hareket 10 dk kotası", g != "bow", str(g))
-        g, _ = G.choose("jump", "neutral", "Tamam", "zıpla bakalım", now=1120)
-        check("kullanıcı istediyse abartılı hareket olur", g == "jump", str(g))
+    g, why = G.choose("jump", "neutral", "Tamam", requested=frozenset({"jump"}), now=1120)
+    check("kullanıcı istediyse (Anlama) abartılı hareket olur", g == "jump" and why == G.WHY_REQUESTED, f"{g} {why}")
+    import inspect
+
+    check("choose kelime yolu yok (user_text parametresi yok)", "user_text" not in inspect.signature(G.choose).parameters)
 
 
 def test_window_seat() -> None:
@@ -128,7 +124,9 @@ def test_window_seat() -> None:
     check("başarısız eylem 'yapıldı' sayılmaz", "sit_on_window" not in snap["done"])
     from core import lucy_presence
     from soul import self_control
-    check("ses: 'pencereye otur' eylemi", (lucy_presence.dispatch_action("pencereye otur") or {}).get("id") == "sit_on_window")
+    # C5 G1 (ADR-043): no regex action table; Eray's body request comes from Understanding (`hizli_eylem` beden).
+    check("ses: kelime eylem tablosu yok", not hasattr(lucy_presence, "dispatch_action")
+          and not hasattr(lucy_presence, "_ACTIONS"))
     # ADR-043: kural kalıbı yok; "pencereye otur"un duruş kuralı DEĞİL hedef olduğunu Anlama anlar → ölçüm derleminde.
     from tools import understand_cases as UC
     check("kural kalıbı yok; 'pencereye otur' anlama ölçümünde 'değişiklik değil' olarak sınanır",

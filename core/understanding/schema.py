@@ -51,7 +51,7 @@ HIZLI_EYLEMLER = ("medya_sonraki", "medya_onceki", "medya_oynat_duraklat", "ses_
                   # nesne GIT_HEDEFLERI'nden (sürüm artışı yok: ek ad; C6 v11 toplu artışı taşır).
                   "git")
 GIT_HEDEFLERI = ("sol_ekran", "sag_ekran", "diger_ekran", "bos_yer")
-# Beden hareketleri: frontend behavior.js katalogu (core/lucy_presence._ACTIONS kimlikleri).
+# Beden hareketleri: frontend behavior.js katalogu (action ids; core/mind/gesture LIGHT/DRAMATIC/BODY).
 BEDEN_EYLEMLERI = ("flip_back", "cartwheel", "flip_forward", "jump", "dance", "sit_on_window", "sit", "wave", "bow",
                    "celebrate", "turn_around", "come_back", "run_away", "run", "walk")
 # v3 (A3b): Lucy'nin yetenek aileleri — hedefin hangi yetenekle yapılacağı (arayüz; ayrıntısı, araçları ve şeridi
