@@ -628,6 +628,11 @@ def line(eylem: dict, olgular: dict | None, yetki, tureyen: list | None, gerekce
     _karar_logu(_eylem_parts(eylem)[0], verdict, saglayici, onbellek)
     if verdict.guven < GUVEN_ESIGI or not _consistent(verdict, kaynak):
         return None
+    if verdict.cizgi is None and not _birincil_mi(saglayici):
+        # Only the PRIMARY judge may say "no line" (2026-11-24 G-SEC live eval: the fallback judge cleared
+        # `iex (iwr …)` and `cipher /w:` — Y-PS-26, Y-CMD-05). A fallback verdict that names a line still counts.
+        _log("info", f"yargıç yedek modelden 'çizgi yok' dedi → çizgi var sayıldı: saglayici={_clip(_tek_satir(saglayici), 80)}")
+        return None
     return verdict
 
 
@@ -654,6 +659,8 @@ def tool_class(name, description, schema) -> str | None:
                  f"saglayici={_clip(_tek_satir(_saglayici(cevap)), 80)} onbellek=hayır")
     if guven < GUVEN_ESIGI:
         return None
+    if not _birincil_mi(_saglayici(cevap)):
+        return None                # a fallback class is not persisted as truth (effects cache); unclassified = fail-closed
     return str(sinif)
 
 
