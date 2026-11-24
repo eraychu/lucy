@@ -590,10 +590,13 @@ def _case(cid):
 
 
 def _wait_finished(A, eng, mid, timeout=60.0):
+    # A paused task's OLD thread is already dead while the resumed run has not started yet (race under load): "finished"
+    # = the thread is dead AND the task left the running phases.
     end = time.time() + timeout
     while time.time() < end:
         th = eng._threads.get(mid)
-        if th is not None and not th.is_alive():
+        m = eng.get(mid)
+        if th is not None and not th.is_alive() and m is not None and m.phase not in ("yürütülüyor", "duraklatıldı", "planlanıyor", "doğrulanıyor", "sırada"):
             return True
         time.sleep(0.05)
     return False
