@@ -33,6 +33,15 @@ STORE = data_file("JARVIS_RAPPORT_FILE", "rapport.json")
 KONUSMA_ALTI = ("yorum", "seslenme", "ic_ses", "anlatim")
 # Lucy'yle konuşmak ya da bilgisayardan uzaklaşmak "yeni bir etkinlik" değildir: rica sürer.
 _GECIS_SAYILMAZ = ("lucy_ile", "boşta")
+# `silme` (how much Lucy asks before a PERMANENT delete; judged deletion, design 2026-11-24) is not a restraint on
+# speech and its requests are scoped by what they name ("temp'i sorma" / "fotoğrafları hep sor"): a general
+# "konuşabilirsin" release does not end it, and a new one does not supersede an older one (the judge reads them
+# newest first; a newer one overrides where they overlap).
+_KISMA_DISI = ("silme",)
+# `silme` izlenimler are the judged-deletion judge's facts only (written by the approval hook, `kaynak` "silme:…"): they
+# never enter Lucy's consciousness line (a target name there would persist an injection and push real character
+# impressions out of the last six) and the acquaintance evaluation can neither write nor touch them.
+_SILME_KAYNAK = "silme:"
 _GECERLILIK_TR = {"bu_etkinlik": "bu iş sürdükçe", "bugun": "bugün", "kalici": "artık hep", "belirsiz": "şimdilik"}
 
 _LOCK = threading.RLock()
@@ -68,6 +77,7 @@ class Izlenim:
     durum: str = "gecerli"    # gecerli | birakildi
     guncellendi: float = 0.0  # C6: last reinforce / weaken
     kaynak: str = ""          # C6: who formed it ("tanima:<model>"; "" = older records)
+    hedef: dict = field(default_factory=dict)   # data fields of a `silme` izlenim: {"sahip", "yol"} (never inside `metin`)
 
 
 # C6: impressions may also target a feeling (jealousy sensitivity, `soul/jealousy_guard`); requests cannot.
@@ -202,17 +212,21 @@ def _apply_op(op: tuple, ricalar: list, izlenimler: list) -> int:
         for r in ricalar:
             if r.durum != "gecerli":
                 continue
-            if kind == "release" and not (r.yon == "azalt" and _in_scope(r, davranis)):
+            if kind == "release" and not (r.yon == "azalt" and _in_scope(r, davranis)
+                                          and (davranis is not None or r.davranis not in _KISMA_DISI)):
                 continue
             if kind in ("end", "revert") and not _in_scope(r, davranis):
                 continue
-            if kind == "supersede" and r.davranis != davranis:
+            if kind == "reset" and r.davranis in _KISMA_DISI:
+                continue                 # "eskisi gibi ol" is about her character; `silme` ends only by its own revert
+            if kind == "supersede" and (r.davranis != davranis or davranis in _KISMA_DISI):
                 continue
             r.durum, r.bitis = "bitti", neden
             n += 1
         if kind == "reset":
             for i in izlenimler:
-                i.durum = "birakildi"
+                if i.davranis not in _KISMA_DISI:
+                    i.durum = "birakildi"
         if kind == "revert":
             for i in izlenimler:
                 if i.durum == "gecerli" and i.davranis and _kapsamda(i.davranis, davranis):
@@ -580,12 +594,14 @@ def _target(siddet) -> float | None:
 
 
 def _build(metin: str, davranis: str = "", yon: str = "", siddet: float = 0.5, baglam: str = "", kanit=(),
-           kaynak: str = "", now: float | None = None) -> Izlenim:
+           kaynak: str = "", now: float | None = None, hedef: dict | None = None) -> Izlenim:
     """Validated new impression (no half impressions: an unknown target or a target without a direction is
     rejected, not blanked; an info impression carries neither)."""
     davranis, yon = str(davranis or ""), str(yon or "")
     if davranis and davranis not in IZLENIM_DAVRANISLAR:
         raise ValueError(f"bilinmeyen izlenim davranışı: {davranis}")
+    if davranis == "silme" and not str(kaynak or "").startswith(_SILME_KAYNAK):
+        raise ValueError("silme izlenimi yalnız onay cevabından (kaynak 'silme:') yazılır")
     if davranis and yon not in ("artir", "azalt"):
         raise ValueError(f"izlenimin yönü yok: {davranis}/{yon}")
     if not davranis:
@@ -597,7 +613,8 @@ def _build(metin: str, davranis: str = "", yon: str = "", siddet: float = 0.5, b
     return Izlenim(id=uuid.uuid4().hex[:10], metin=text, davranis=davranis, yon=yon,
                    siddet=max(0.0, min(1.0, float(siddet))), baglam=str(baglam or "")[:40],
                    kanit=list(_entries(kanit))[-_KANIT_SAKLA:] if kanit else [], at=now, guncellendi=now,
-                   kaynak=str(kaynak or "")[:60])
+                   kaynak=str(kaynak or "")[:60],
+                   hedef={str(k)[:20]: str(v)[:300] for k, v in (hedef or {}).items()} if davranis == "silme" else {})
 
 
 def _grade_op(kind: str, izlenim_id: str, kanit, siddet, now: float) -> tuple:
@@ -608,10 +625,10 @@ def _grade_op(kind: str, izlenim_id: str, kanit, siddet, now: float) -> tuple:
 
 
 def note_impression(metin: str, davranis: str = "", yon: str = "", siddet: float = 0.5, baglam: str = "",
-                    kanit: str = "", now: float | None = None, kaynak: str = "") -> Izlenim:
+                    kanit: str = "", now: float | None = None, kaynak: str = "", hedef: dict | None = None) -> Izlenim:
     """Lucy'nin Eray hakkında edindiği izlenim (kanıtıyla). Değerlendirmeyi model yapar (C6). Katalog dışı davranış ya
     da yönsüz davranış `ValueError` (yarım izlenim yazılmaz)."""
-    i = _build(metin, davranis, yon, siddet, baglam, kanit, kaynak, now)
+    i = _build(metin, davranis, yon, siddet, baglam, kanit, kaynak, now, hedef)
     with _LOCK:
         _load()
         _S["izlenimler"].append(i)
@@ -769,7 +786,7 @@ def prompt_line(current: dict | None = None, now: float | None = None) -> str:
     if reqs:
         parts.append("- Eray'a verdiğin sözler: " + "; ".join(f"«{r.metin}» ({_scope_tr(r)})" for r in reqs)
                      + ". Bu sözleri tut; takılabilirsin ama bozma.")
-    imps = impressions()
+    imps = [i for i in impressions() if i.davranis not in _KISMA_DISI]
     if imps:
         zayif = strength_for("orta")   # below "orta" = not yet sure (C6; no numbers in the line)
         parts.append("- Eray hakkında izlenimlerin: " + "; ".join(

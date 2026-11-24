@@ -700,7 +700,15 @@ class ToolExecutorMixin:
                 if son.silinen:   # RL1: a dispatched deletion is auditable (exact redacted call, targets, item counts)
                     from core.redline import audit as _silme_denetimi
                     _silme_denetimi.log_executed(name, run_args, son, sonuc)
+                if son.sessiz_silinen:   # judged deletion freed it: the next judgment sees what was already deleted unasked
+                    from core.redline import silme as _sessiz
+
+                    _sessiz.sessiz_kaydet(son.sessiz_silinen)
         result = _p0_sonuc(el, _icerik_sonucu(name, run_args, sonuc))
+        if son.bildir:   # judged deletion said "soyle": the note reaches Lucy's reply through the tool result
+            from core.redline import silme as _silme_notu
+
+            result = f"{result}\n{_silme_notu.bildirim_notu(son.bildir)}"
         return f"{result}{ek}" if ek else result
 
     def _hazirla(self, adimlar) -> tuple:

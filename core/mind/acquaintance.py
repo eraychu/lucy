@@ -41,7 +41,11 @@ from core import data_paths as _data_paths
 from core.data_paths import atomic_write_json, data_file
 from core.jarvis_log import swallowed as _swallowed
 from core.mind import rapport
-from core.mind.rapport import IZLENIM_DAVRANISLAR
+from core.mind.rapport import IZLENIM_DAVRANISLAR as _TUM_DAVRANISLAR
+
+# `silme` is not the acquaintance evaluation's to write or touch (judged deletion: only the approval hook forms those
+# impressions, from Eray's answers to delete questions; inner voice / media titles must never steer it).
+IZLENIM_DAVRANISLAR = tuple(d for d in _TUM_DAVRANISLAR if d != "silme")
 
 SURUM = 1
 TEXT_CAP = 200            # privacy (PRIV): raw line cap
@@ -933,8 +937,8 @@ def _unstamp(eval_id: str, gen0: int) -> None:
 
 def _ucus(snap: list, gen0: int, eval_id: str, t: float, llm, sinks: dict, affect_context, sonuc: dict) -> None:
     try:
-        imps = rapport.impressions()
-        reqs = [r for r in rapport.all_requests() if r.durum == "gecerli"]   # context only: no situation read
+        imps = [i for i in rapport.impressions() if i.davranis != "silme"]
+        reqs = [r for r in rapport.all_requests() if r.durum == "gecerli" and r.davranis != "silme"]   # context only: no situation read
         messages = build_prompt(snap, imps, reqs, affect_context)
         resp = (llm or _model_cagir)(messages)
     except Exception as exc:  # noqa: BLE001 — provider / injected model errors have unknown types; the book is kept

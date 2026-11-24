@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 os.environ.setdefault("JARVIS_LOG_DIR", tempfile.mkdtemp(prefix="jarvis_test_logs_"))
+os.environ["JARVIS_RAPPORT_FILE"] = str(Path(tempfile.mkdtemp(prefix="jarvis_test_rapport_")) / "rapport.json")
 
 import config.settings  # noqa: E402,F401 — .env'i yükler; anahtarlar SONRA temizlenir (CT1 B6: soru modelden, ağ yok)
 
@@ -229,12 +230,56 @@ def karar_question_t7():
     P.reset_for_tests()
 
 
+def silme_ogrenme():
+    """Judged deletion: Eray's answer to a permanent-delete question becomes an izlenim (reinforced / weakened by later
+    answers); the meaning is the understanding layer's structured answer."""
+    from core.mind import pending as P, rapport as R
+    from core.redline import Karar
+    from core.turn.tool_guard import OnayIstegi
+    from mind import approval as A
+
+    P.reset_for_tests()
+    R.reset_for_tests(str(Path(os.environ["JARVIS_RAPPORT_FILE"]).with_name("rapport_silme.json")))
+    k = Karar(cizgi="yikim", eylem="onay", ne="Temp klasöründeki öğeler kalıcı olarak silinecek", neden="geri alınamaz",
+              kanit=("kalici_silme", "gecici", "silme_sahip:gecici"), silinen=((r"C:\Users\E\AppData\Local\Temp", 54466, True),))
+    args = OnayIstegi({"command": "Remove-Item x"}, k)
+    table = {"Evet, sil.": ("Evet, sil", "", "", "silmeye izin veriyor"),
+             "Hayır, onlar lazım.": ("", "", "", "silinmesini istemiyor"),
+             "Önce şunu söyle.": ("", "", "ne siliniyor?", "ne silineceğini soruyor")}
+    for reply in ("Evet, sil.", "Evet, sil."):
+        res = A.converse(_Speaker(), _Listener([reply]), "run_powershell", args, request="temp'i sil",
+                         understand_fn=_understand_by(table), verify_fn=lambda s, q: True)
+        check(bool(res), "onaylandı")
+    imps = R.impressions()
+    check(len(imps) == 1 and imps[0].davranis == "silme" and imps[0].yon == "azalt" and len(imps[0].kanit) == 2,
+          f"iki onay → tek izlenim, iki kanıt (güçlenir): {imps}")
+    check(all(e.startswith("silme:") and "silmeye izin veriyor" in e for e in imps[0].kanit),
+          f"kanıt = soru kimliği + modelin özeti: {imps[0].kanit}")
+    res = A.converse(_Speaker(), _Listener(["Hayır, onlar lazım."]), "run_powershell", args, request="temp'i sil",
+                     understand_fn=_understand_by(table), verify_fn=lambda s, q: True)
+    imps = R.impressions()
+    check(not res and len(imps) == 1 and len(imps[0].karsi_kanit) == 1, f"ret → çelişen kanıt (zayıflar): {imps}")
+    res = A.converse(_Speaker(), _Listener(["Önce şunu söyle."] * 4), "run_powershell", args, request="temp'i sil",
+                     understand_fn=_understand_by(table), explain_fn=lambda ctx: "?", verify_fn=lambda s, q: True)
+    check(not res and len(R.impressions()) == 1 and len(R.impressions()[0].karsi_kanit) == 1,
+          "soru soran Eray'dan öğrenilmez")
+    n = len(R.impressions())
+    plain = OnayIstegi({"command": "x"}, Karar(cizgi="yikim", eylem="onay", ne="x", neden="y"))
+    A.converse(_Speaker(), _Listener(["Evet, sil."]), "run_powershell", plain, understand_fn=_understand_by(table),
+               verify_fn=lambda s, q: True)
+    A.converse(_Speaker(), _Listener(["Evet, sil."]), "run_powershell", {"command": "x"},
+               understand_fn=_understand_by(table), verify_fn=lambda s, q: True)
+    check(len(R.impressions()) == n, "silme sorusu olmayan onaydan izlenim çıkmaz")
+    P.reset_for_tests()
+
+
 def main():
     describe_in_human_words()
     converse_flow()
     result_reaches_model()
     legacy_fixes_t7()
     karar_question_t7()
+    silme_ogrenme()
     print(f"ONAY KONUSMASI TESTI GECTI ({PASS} kontrol)")
 
 

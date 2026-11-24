@@ -41,9 +41,14 @@ def kayit(tool: str, args: dict | None, karar, sonuc=None) -> dict | None:
         metin = str(a)
     hedefler = [{"yol": _redact(str(y or "")) or "(çözülemedi)", "oge": n, "kalici": bool(k)}
                 for y, n, k in silinen]
-    return {"arac": str(tool or ""), "cagri": _cut(_redact(metin), _ARGS_SINIRI), "hedefler": hedefler,
-            "eylem": str(getattr(karar, "eylem", "") or ""), "cizgi": getattr(karar, "cizgi", None),
-            "sonuc": _cut(_redact(" ".join(str(sonuc if sonuc is not None else "").split())), _SONUC_SINIRI)}
+    rec = {"arac": str(tool or ""), "cagri": _cut(_redact(metin), _ARGS_SINIRI), "hedefler": hedefler,
+           "eylem": str(getattr(karar, "eylem", "") or ""), "cizgi": getattr(karar, "cizgi", None),
+           "sonuc": _cut(_redact(" ".join(str(sonuc if sonuc is not None else "").split())), _SONUC_SINIRI)}
+    yargi = tuple(getattr(karar, "silme_yargisi", ()) or ())
+    if len(yargi) == 4:   # judged deletion lifted the question: who judged, how sure, why (kept here, never in the reply)
+        rec["yargic"] = {"karar": str(yargi[0]), "guven": round(float(yargi[1]), 2), "saglayici": _cut(str(yargi[2]), 80),
+                         "gerekce": _cut(_redact(" ".join(str(yargi[3]).split())), 240)}
+    return rec
 
 
 def log_executed(tool: str, args: dict | None, karar, sonuc=None) -> dict | None:
@@ -54,7 +59,10 @@ def log_executed(tool: str, args: dict | None, karar, sonuc=None) -> dict | None
             return None
         parcalar = [f"{h['yol']} (öğe={h['oge'] if h['oge'] is not None else '?'}, "
                     f"{'kalıcı' if h['kalici'] else 'çöpe'})" for h in rec["hedefler"]]
-        satir = (f"DELETION executed: tool={rec['arac']} decision={rec['eylem']}/{rec['cizgi']} "
+        yargic = rec.get("yargic")
+        yargi_metni = (f" judged={yargic['karar']} confidence={yargic['guven']} provider={yargic['saglayici']} "
+                       f"reason={yargic['gerekce']}" if yargic else "")
+        satir = (f"DELETION executed: tool={rec['arac']} decision={rec['eylem']}/{rec['cizgi']}{yargi_metni} "
                  f"targets=[{'; '.join(parcalar)}] call={rec['cagri']} result={rec['sonuc']}")
         from core.system_log import system_log
 

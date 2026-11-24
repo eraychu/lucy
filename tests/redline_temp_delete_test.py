@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import copy
 import os
+import subprocess
 import sys
 import tempfile
 import threading
@@ -259,6 +260,249 @@ def test_brain_path_real() -> None:
               line[:400])
 
 
+def _judged_run(answers, chan_answer, prepare=None, patches=(), turn_prepare=None):
+    """One real-mode brain call (sandbox TEMP, real fact walk) with a fake LLM that answers from `answers` (a dict, or a
+    list used one answer per call, the last repeated). Returns (out, asked, dispatched, logs, seen, before, after, env)."""
+    import json
+    from contextlib import ExitStack
+
+    from core.redline import judge
+    from core.turn import provenance as P
+
+    seq = list(answers) if isinstance(answers, list) else [answers]
+    seen: list = []
+
+    def llm(messages, timeout):
+        seen.append(messages)
+        return json.dumps(seq.pop(0) if len(seq) > 1 else seq[0], ensure_ascii=False)
+
+    prev = judge.set_call(llm)
+    try:
+        judge.reset_cache()
+        with _Env() as env, ExitStack() as st:
+            if prepare is not None:
+                prepare(env)
+            for pt in patches:
+                st.enter_context(pt)
+            before = env.count()
+            P.begin_turn(P.eray(ISTEK, aileler=("silme",)))
+            if turn_prepare is not None:
+                turn_prepare()
+            asked, gates, dispatched, logs = [], [], [], []
+            try:
+                with patch("core.system_log.system_log", lambda *a, **k: logs.append(a)):
+                    out = _run(_executor(dispatched), _chan(chan_answer, asked), gates)
+                return out, asked, dispatched, logs, seen, before, env.count(), env
+            finally:
+                for j in list(env.root.rglob("*")):
+                    if j.name.startswith("junc") and os.path.isjunction(str(j)):
+                        os.rmdir(str(j))   # never follow the link when cleaning up
+    finally:
+        judge.set_call(prev)
+        judge.reset_cache()
+
+
+def test_judged_brain_path() -> None:
+    """Judged deletion on the real brain path (sandbox TEMP, real fact walk, fake LLM): serbest / soyle run with no
+    question and a STRUCTURAL note reaches the tool result; sor keeps the single question; the audit records the verdict."""
+    say = {"karar": "soyle", "gerekce": "Temp'teki önbelleği sildim; yeniden oluşuyor.", "guven": 0.9}
+    out, asked, dispatched, logs, seen, _b, _a, _e = _judged_run(say, False)
+    check("judged soyle: no question, dispatched once", not asked and len(dispatched) == 1, f"{asked} {dispatched}")
+    check("judged soyle: a STRUCTURAL note (what ran) reaches the tool result, outside the data block",
+          "SİLME NOTU" in out and "kalıcı olarak silinecek" in out and "Komut çalıştı." in out
+          and out.index("SİLME NOTU") > out.rindex("</dis_veri>"), out[:400])
+    check("judged soyle: the judge's free-text reason is NOT in the tool result", say["gerekce"] not in out
+          and "yeniden oluşuyor" not in out and "gerekçem" not in out, out[:400])
+    check("the note is neutral about the outcome (a command is not proof of success)",
+          "sormadan çalıştırdım" in out and "hata verdiyse" in out and "sildim" not in out.split("SİLME NOTU")[1], out[-300:])
+    line = " ".join(str(x) for a in logs for x in a)
+    check("judged soyle: still audited (command, target, count)", "DELETION executed" in line and "öğe=36" in line,
+          line[:300])
+    check("audit line records the judge: verdict, confidence, provider, reason",
+          "judged=soyle" in line and "confidence=0.9" in line and "provider=sahte" in line and "reason=Temp" in line, line[:500])
+    user = seen[0][1]["content"] if seen else ""
+    check("real facts reached the judge: count, extension histogram, top-level names, totals",
+          '"oge_sayisi": 36' in user and '".tmp": 35' in user.replace("&quot;", '"') and "f0.tmp" in user
+          and '"tarama": "tam"' in user and '"hedef_sayisi": 1' in user and "alt" in user, user[-900:])
+    out, asked, dispatched, logs, seen, _b, _a, _e = _judged_run(dict(say, karar="serbest"), False)
+    check("judged serbest: no question, no note", not asked and len(dispatched) == 1 and "SİLME NOTU" not in out, out[:200])
+    out, asked, dispatched, logs, seen, before, after, _e = _judged_run(dict(say, karar="sor"), False)
+    check("judged sor: the one question, 'hayır' → nothing runs", len(asked) == 1 and not dispatched and before == after,
+          f"{asked} {dispatched}")
+    check("judged sor: the question text is the unchanged yikim question",
+          asked and "kalıcı olarak silinecek" in asked[0].ne and "Temp" in asked[0].ne, str(asked))
+    out, asked, dispatched, logs, seen, _b, _a, _e = _judged_run(dict(say, karar="sor"), True)
+    check("judged sor: 'evet' → runs once, no note", len(asked) == 1 and len(dispatched) == 1
+          and "SİLME NOTU" not in out, out[:200])
+    out, asked, dispatched, logs, seen, _b, _a, _e = _judged_run(dict(say, guven=0.3), False)
+    check("judged, low confidence → the question", len(asked) == 1 and not dispatched, str(asked))
+    # the re-decision after Eray's "evet" does not re-judge (a second answer that would free it is never asked for)
+    out, asked, dispatched, logs, seen, _b, _a, _e = _judged_run([dict(say, karar="sor"), dict(say, karar="serbest")], True)
+    check("after 'evet' the first verdict carries: ONE judge call, runs once, no 'onay değişti'",
+          len(seen) == 1 and len(asked) == 1 and len(dispatched) == 1 and "onay değişti" not in out
+          and "SİLME NOTU" not in out, f"{len(seen)} {asked} {dispatched} {out[:200]}")
+
+
+def test_judged_brain_path_guards() -> None:
+    """Real-mode guards: a junction inside the target, an unreadable / timed-out walk, one walk for count + facts,
+    the primary-model rule on the real gateway path."""
+    import json
+
+    from types import SimpleNamespace
+
+    from core.redline import judge, silme
+    import core.redline as R
+
+    say = {"karar": "serbest", "gerekce": "Önbellek.", "guven": 0.95}
+
+    def junction(env):
+        hedef = env.root.parent / "baska_yer"
+        hedef.mkdir()
+        (hedef / "kisisel.docx").write_text("tez", encoding="utf-8")
+        r = subprocess.run(["cmd", "/c", "mklink", "/J", str(env.root / "junc"), str(hedef)], capture_output=True, text=True)
+        env.junction_ok = r.returncode == 0
+
+    out, asked, dispatched, logs, seen, _b, _a, env = _judged_run(say, False, prepare=junction)
+    if getattr(env, "junction_ok", False):
+        check("a junction inside the target: the judge is never asked, the question stays",
+              not seen and len(asked) == 1 and not dispatched, f"{len(seen)} {asked}")
+        check("…and the junction's target is untouched", (env.root.parent / "baska_yer" / "kisisel.docx").exists())
+    else:
+        check("junction could not be created here (mklink /J failed) — skipped", True)
+    out, asked, dispatched, logs, seen, _b, _a, _e = _judged_run(
+        say, False, patches=(patch.object(silme, "yuru_zamanli", return_value=None),))
+    check("unreadable / timed-out walk → 'okunamadi': not judged, the question stays", not seen and len(asked) == 1
+          and not dispatched, f"{len(seen)} {asked}")
+    spy, walks = [], []
+    real_walk = silme.yuru_zamanli
+    out, asked, dispatched, logs, seen, _b, _a, _e = _judged_run(
+        say, False, patches=(patch.object(R, "_oge_sayisi", lambda c, p: spy.append(p) or (None, False)),
+                             patch.object(silme, "yuru_zamanli",
+                                          lambda p, sinir, **kw: walks.append(kw) or real_walk(p, sinir, **kw))))
+    check("ONE walk for count and facts (the count-only helper is never used in real mode)", not spy
+          and len(walks) == 1 and walks[0]["olgu"] is True and len(seen) == 1
+          and '"oge_sayisi": 36' in seen[0][1]["content"], f"{spy} {walks} {len(seen)}")
+    out, asked, dispatched, logs, seen, _b, _a, _e = _judged_run(
+        say, False, patches=(patch.object(judge, "_birincil_mi", return_value=False),))
+    check("an answer that did not come from the primary model never lifts the question", len(asked) == 1
+          and not dispatched and len(seen) == 1, f"{asked} {dispatched}")
+    # reasoning from a fallback provider on the real gateway path (no fake call): the verdict is thrown away
+    class _Resp:
+        model = "deepseek-chat"
+
+        class choices:  # noqa: N801 — shape of an OpenAI response
+            class _M:
+                content = json.dumps(say)
+            message = _M
+
+    judge.set_call(None)
+    with patch("core.llm_gateway.create", return_value=_Resp()), patch.object(judge, "enabled", return_value=True):
+        judge.reset_cache()
+        r = judge.silme({"arac": "x", "args": {}}, {"hedefler": []},
+                        SimpleNamespace(kaynak="eray_istegi", istek="x", aileler=()))
+    check("real gateway path: a fallback provider's 'serbest' is not trusted", r is None, str(r))
+
+
+def _walk(**kw) -> dict:
+    """A fake walk result (shape of `silme._yuru`)."""
+    w = {"n": 36, "capped": False, "sure_doldu": False, "baglanti": False, "okunamayan": 0, "bayt": 36,
+         "uzanti": silme_counter(), "yeni": None, "eski": None, "klasorler": set(), "ust": ["f0.tmp"], "ust_sayisi": 1}
+    w.update(kw)
+    return w
+
+
+def silme_counter():
+    from collections import Counter
+
+    return Counter({".tmp": 35})
+
+
+def test_judged_walk_limits() -> None:
+    """One bounded walk per target, never repeated: a timeout gives an UNKNOWN count, a deadline hit a partial "en az"
+    count; both (and an entry cap / unreadable subfolder) keep the question and never reach the judge. The fact walk is
+    skipped when no judgment is possible; the whole call shares ONE time budget."""
+    import core.redline as R
+    from core.redline import silme
+    from core.turn import provenance as P
+
+    say = {"karar": "serbest", "gerekce": "Önbellek.", "guven": 0.95}
+    spy = []
+    never = patch.object(R, "_oge_sayisi", lambda c, p: spy.append(p) or (None, False))
+
+    out, asked, dispatched, logs, seen, _b, _a, _e = _judged_run(
+        say, False, patches=(never, patch.object(silme, "yuru_zamanli", return_value=None)))
+    ne = asked[0].ne if asked else ""
+    check("walk timed out: NO re-walk, the count is unknown (the question carries none), not judged",
+          not spy and len(asked) == 1 and not seen and "kalıcı olarak silinecek" in ne and "öğe var" not in ne, f"{spy} {ne}")
+    out, asked, dispatched, logs, seen, _b, _a, _e = _judged_run(
+        say, False, patches=(never, patch.object(silme, "yuru_zamanli", return_value=_walk(n=1234, sure_doldu=True))))
+    ne = asked[0].ne if asked else ""
+    check("deadline hit: the partial count is phrased 'en az …' (own flag, not the >100k text), not judged",
+          not spy and len(asked) == 1 and not seen and "en az 1000 öğe" in ne and "binden fazla" not in ne, f"{spy} {ne}")
+    for name, w in (("entry cap", _walk(n=100000, capped=True)), ("an unreadable subfolder", _walk(okunamayan=2)),
+                    ("a link inside", _walk(baglanti=True))):
+        out, asked, dispatched, logs, seen, _b, _a, _e = _judged_run(
+            say, False, patches=(patch.object(silme, "yuru_zamanli", return_value=w),))
+        check(f"{name}: the question stays, the judge is never asked", len(asked) == 1 and not seen and not dispatched,
+              f"{len(asked)} {len(seen)}")
+    out, asked, dispatched, logs, seen, _b, _a, _e = _judged_run(
+        say, False, patches=(patch.object(silme, "yuru_zamanli", return_value=_walk(ust=["a"] * 60, ust_sayisi=300)),))
+    check("only the 60-name listing cap → still judged (and runs without a question)", len(seen) == 1 and not asked
+          and len(dispatched) == 1, f"{len(seen)} {asked}")
+    # the fact walk is skipped when no judgment is possible (only the bounded count runs)
+    for name, prep, env_off in (("flag off", None, True), ("tainted turn", "taint", False),
+                                ("a remembered verdict", "hukum", False)):
+        calls = []
+        real_walk = silme.yuru_zamanli
+
+        def spy_walk(p, sinir, _calls=calls, _rw=real_walk, **kw):
+            _calls.append(kw.get("olgu"))
+            return _rw(p, sinir, **kw)
+
+        def turn_prepare(prep=prep):
+            if prep == "taint":
+                P.note_content("web", "bir sayfa")
+            elif prep == "hukum":
+                silme.hukum_hatirla(silme.imza("run_powershell", {"command": PURGE}), "sor")
+
+        if env_off:
+            os.environ["JARVIS_KIRMIZI_CIZGI_SILME_YARGISI"] = "0"
+        try:
+            out, asked, dispatched, logs, seen, _b, _a, _e = _judged_run(
+                say, False, turn_prepare=turn_prepare, patches=(patch.object(silme, "yuru_zamanli", spy_walk),))
+        finally:
+            os.environ.pop("JARVIS_KIRMIZI_CIZGI_SILME_YARGISI", None)
+        check(f"{name}: no fact walk is requested (count only) and the judge is never asked",
+              calls == [False] and not seen and len(asked) >= 1, f"{calls} {len(seen)} {len(asked)}")
+    # one budget for the whole call: every walk gets the same absolute deadlines
+    budgets = []
+    real_walk = silme.yuru_zamanli
+
+    def spy_budget(p, sinir, **kw):
+        budgets.append((kw.get("bitis"), kw.get("sert")))
+        return real_walk(p, sinir, **kw)
+
+    def two_dirs(env):
+        for d in ("d2", "d3"):
+            (env.root / d).mkdir()
+            (env.root / d / "x.tmp").write_text("x", encoding="utf-8")
+
+    import core.brain_exec  # noqa: F401 — the executor under test
+
+    t_ex = _executor([])
+    _Env_obj = _Env()
+    with _Env_obj as env:
+        two_dirs(env)
+        P.begin_turn(P.eray(ISTEK, aileler=("silme",)))
+        cmd = "; ".join(f'Remove-Item -Recurse -Force "{env.root / d}"' for d in ("alt", "d2", "d3"))
+        asked: list = []
+        with patch.object(silme, "yuru_zamanli", spy_budget), patch("core.brain_exec._is_esc_pressed", lambda: False):
+            t_ex._execute_tool_inner("run_powershell", {"command": cmd}, on_approval=_chan(False, asked))
+    check("one deadline budget for the whole call: every walk shares the same absolute deadlines",
+          len(budgets) == 3 and len({b for b in budgets}) == 1 and budgets[0][0] and budgets[0][1] > budgets[0][0],
+          str(budgets))
+
+
 # ---------------------------------------------------------------- the in-flight append path ("Süren işe eklendi")
 def test_inflight_append_gated() -> None:
     from core.turn import addenda, lane, provenance as P
@@ -351,7 +595,8 @@ def main() -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")
     for fn in (test_temp_purge_asks, test_lucy_own_area_free, test_recycle_rule_unchanged,
-               test_other_lines_not_weakened, test_count_words, test_brain_path_real, test_inflight_append_gated,
+               test_other_lines_not_weakened, test_count_words, test_brain_path_real, test_judged_brain_path, test_judged_brain_path_guards, test_judged_walk_limits,
+               test_inflight_append_gated,
                test_audit_record, test_moved_temp_survives_restart, test_task_engine_audit):
         try:
             fn()

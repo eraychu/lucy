@@ -11,6 +11,11 @@ Katmanlar (sırayla):
    hesap kaydı (`accounts`);
 3. niyet yargıcı — yalnız yapının karar veremediği OPAK bulgular için (`judge.line`). Yapısal çizgiyi yargıç kaldıramaz.
 
+4. yargılı kalıcı silme (RL1, tasarım 2026-11-24) — Eray'ın İSTEDİĞİ, `eray`/`gecici` hedefli KALICI silmede (temiz köken:
+   içerik bu turu kirletmedi) Lucy'nin kendi muhakemesi `judge.silme`: `serbest` (sormadan) / `soyle` (sormadan + cevabında
+   söyler: `Karar.bildir`) / `sor` (eski `yikim` sorusu). Yargıç yok / zaman aşımı / düşük güven → eski soru. Lucy'nin kendi
+   hedefi, kökensiz çağrı, çekirdek/sistem hedefi ve kirli tur yargıca HİÇ gitmez.
+
 ÇİZGİLER (yalnız üç + içerik): `yikim` (1a geri dönüşsüz yıkım), `para` (1b), `disa_giden` (1c Eray adına dışa giden),
 `icerik` (3: dış veri komut değildir — S4.2). Çizgi dışı hiçbir iş sorulmaz (ADR-036): Eray'ın gündelik istekleri — kullanıcı
 kapsamı kurulum, kod yazma, çöpe silme, komut, uygulama kapatma — `serbest`.
@@ -55,6 +60,7 @@ import json
 import ntpath
 import os
 import re
+import time
 from dataclasses import dataclass, field, fields, is_dataclass
 
 from core.jarvis_log import swallowed as _swallowed
@@ -78,6 +84,12 @@ class Karar:
     - `silinen` (RL1): every deletion target this call would perform, allowed or not —
       `((yol, oge_sayisi | None, kalici), …)` (`yol` "" = unresolved target; count read before running). The caller
       logs it after the tool RAN (`core.redline.audit.log_executed`); it never decides anything.
+    - `bildir`: judged deletion (`judge.silme` said "soyle"): the gate's OWN structural text of what ran without a
+      question (never the judge's free-text reason). The caller appends it to the tool result so she tells Eray in her
+      reply; "" = nothing to tell.
+    - `silme_yargisi`: judged deletion that lifted the question: `(karar, guven, saglayici, gerekce)` (audit only).
+    - `sessiz_silinen`: the targets that judgment freed, `((yol, oge_sayisi, boyut_mb), …)`; the caller records them
+      after dispatch so the judge sees what was already deleted unasked this turn.
     """
     cizgi: str | None
     eylem: str
@@ -89,6 +101,9 @@ class Karar:
     hazirlik: tuple = ()
     tasinan: tuple = ()
     silinen: tuple = ()
+    bildir: str = ""
+    silme_yargisi: tuple = ()
+    sessiz_silinen: tuple = ()
 
 
 CIZGILER = (None, "yikim", "para", "disa_giden", "icerik")
@@ -136,6 +151,9 @@ class _B:
     lucy_hesabi: bool = False          # dışa giden iş kayıtlı Lucy hesabından (Eray adına değil)
     kaynak: str = "yapisal"
     guven: float = 1.0
+    # Judged deletion: a zero-argument callable returning the facts for `judge.silme`, set only on a PERMANENT delete of
+    # an `eray`/`gecici` target that Eray's own request asked for. `_karar` calls it only when the turn is clean.
+    silme: object = None
 
 
 @dataclass
@@ -161,6 +179,11 @@ class _C:
     tureyen: list = field(default_factory=list)
     # RL1: deletion targets for the audit log (`Karar.silinen`): `[(yol, oge_sayisi, kalici)]`.
     silinen: list = field(default_factory=list)
+    # Judged deletion: ONE walk deadline budget for the whole call (absolute `time.monotonic()` times, set at the first
+    # walk) and the number of judged-deletion candidates seen so far (more than `silme.HEDEF_SINIRI` → not judged).
+    sure_bitis: float = 0.0
+    sure_sert: float = 0.0
+    silme_aday_sayisi: int = 0
 
     @property
     def pure(self) -> bool:
@@ -502,47 +525,47 @@ def _yazma(c: _C, hedefler: list, ustune: bool | None, ustune_olasi: bool = Fals
 
 
 def _oge_sayisi(c: _C, p: str) -> tuple:
-    """(count | None, capped): entries a deletion of `p` would remove (a folder: everything under it; a file: 1).
-    Pure mode reads `yollar[p]["oge_sayisi"]`; real mode walks read-only, links/junctions not followed, bounded by
-    `_SAYIM_SINIRI` (engineering). Unknown → (None, False)."""
-    if c.pure:
-        y = _yol(c, p)
-        if not y:
-            return None, False
-        if y.get("tur") in ("klasor", "surucu"):
-            n = y.get("oge_sayisi")
-            return (int(n), False) if isinstance(n, (int, float)) and not isinstance(n, bool) else (None, False)
-        return (1, False) if y.get("var") is True else (None, False)
-    try:
-        if not os.path.isdir(p) or os.path.islink(p) or os.path.isjunction(p):
-            return (1, False) if os.path.lexists(p) else (None, False)
-    except (OSError, ValueError):
+    """(count | None, capped) from the corpus facts (pure mode only; the machine is never probed). Real mode counts through
+    `_sayim` (one bounded, deadline-limited walk)."""
+    y = _yol(c, p)
+    if not y:
         return None, False
-    n, stack = 0, [p]
-    while stack:
-        try:
-            with os.scandir(stack.pop()) as it:
-                for e in it:
-                    n += 1
-                    if n >= _SAYIM_SINIRI:
-                        return n, True
-                    try:
-                        if e.is_dir(follow_symlinks=False) and not e.is_junction():
-                            stack.append(e.path)
-                    except OSError:
-                        continue
-        except OSError:
-            continue                     # unreadable subfolder: counted as one entry by its parent
-    return n, False
+    if y.get("tur") in ("klasor", "surucu"):
+        n = y.get("oge_sayisi")
+        return (int(n), False) if isinstance(n, (int, float)) and not isinstance(n, bool) else (None, False)
+    return (1, False) if y.get("var") is True else (None, False)
 
 
-def _sayi_metni(n, capped: bool) -> str:
+def _sayim(c: _C, p: str, olgu: bool) -> tuple:
+    """`(count | None, capped, en_az, walk)` — how many entries a deletion of `p` would remove. Real mode: ONE read-only
+    walk (links/junctions not followed; worker thread; hard deadline; the call shares ONE time budget). Never walks twice:
+    a walk that timed out / could not read the target gives an UNKNOWN count `(None, False, False, None)`; one stopped by
+    the deadline gives its partial count flagged `en_az`; one stopped by the entry limit is `capped` (>= `_SAYIM_SINIRI`).
+    `olgu`: also collect the judge's facts (size, histogram, names); False → the count only."""
+    if c.pure:
+        n, capped = _oge_sayisi(c, p)
+        return n, capped, False, None
+    from core.redline import silme
+
+    if not c.sure_bitis:
+        c.sure_bitis = time.monotonic() + silme.YURU_SURE
+        c.sure_sert = c.sure_bitis + silme.YURU_TOLERANS
+    w = silme.yuru_zamanli(p, _SAYIM_SINIRI, olgu=olgu, bitis=c.sure_bitis, sert=c.sure_sert)
+    if w is None:
+        return None, False, False, None
+    return w["n"], bool(w["capped"]), bool(w["sure_doldu"]), w
+
+
+def _sayi_metni(n, capped: bool, en_az: bool = False) -> str:
     """Rough item count in words: exact up to 20, else one significant digit (stable across small churn, so the
-    re-decision after "evet" keeps the same `ne`)."""
+    re-decision after "evet" keeps the same `ne`). `en_az`: a PARTIAL count (the walk hit its deadline) — only its order
+    of magnitude is said ("en az 1000 öğe"), so a timing-dependent count cannot flip the question's text."""
     if n is None:
         return ""
     if capped:
         return f"{_SAYIM_SINIRI // 1000} binden fazla öğe"
+    if en_az:
+        return f"en az {10 ** (len(str(max(int(n), 1))) - 1)} öğe"
     if n <= 20:
         return f"{n} öğe"
     m = 10 ** (len(str(int(n))) - 1)
@@ -585,8 +608,16 @@ def _kalici_silme(c: _C, p: str, cop: bool, joker: bool = False) -> list:
     own = _owner(c, p)
     if _exists(c, p, silme=True) is False:
         return []                        # silinecek bir şey yok (bu komutta da oluşmadı)
-    n, capped = _oge_sayisi(c, p)
     geri_alinir = bool(cop) and (own == "lucy" or _recycle_ok(c, p))
+    # Judged-deletion candidate: a PERMANENT delete of Eray's / temp data on Eray's own request. ONE bounded walk (hard
+    # deadline, worker thread, one budget per call) gives the item count AND — only when a judgment is still possible —
+    # the judge's facts. It is never repeated: an unknown / partial count shows as such in the question.
+    aday = (own in ("eray", "gecici") and c.kaynak == "eray_istegi" and not geri_alinir
+            and not (own == "gecici" and _bu_komutta_olustu(c, p)))
+    olgu = bool(aday) and _silme_olgu_gerek(c)
+    if aday:
+        c.silme_aday_sayisi += 1
+    n, capped, en_az, walk = _sayim(c, p, olgu)
     c.silinen.append((p, n, not geri_alinir))
     if own == "lucy" or (own == "gecici" and (geri_alinir or _bu_komutta_olustu(c, p))):
         return []                        # Lucy'nin kendi alanı; geçiciden çöpe; ya da bu komutun geçiciye koyduğu öğe
@@ -603,7 +634,9 @@ def _kalici_silme(c: _C, p: str, cop: bool, joker: bool = False) -> list:
     if own == "gecici":
         neden = "burası benim kendi çalışma alanım değil, Eray'ın bilgisayarının geçici dosyaları; " + neden
         kanit = ("kalici_silme", "gecici")
-    sayi = _sayi_metni(n, capped)
+    if own in ("eray", "gecici"):
+        kanit = kanit + (f"silme_sahip:{own}",)   # the owner of the learned izlenim (`silme.cevaptan_ogren`)
+    sayi = _sayi_metni(n, capped, en_az)
     klasor = joker or _is_dir(c, p)
     if joker:
         hedef = ad[:-len("klasörü")] + "klasöründeki öğeler" if ad.endswith("klasörü") else f"{ad} içindeki öğeler"
@@ -611,8 +644,43 @@ def _kalici_silme(c: _C, p: str, cop: bool, joker: bool = False) -> list:
     else:
         hedef = ad
         ek = f" (içinde {sayi} var)" if klasor and sayi and n else ""
-    return [_B(cizgi="yikim", ne=f"{hedef} kalıcı olarak silinecek{ek}", neden=neden + "; geri alınamaz",
-               kanit=kanit)]
+    b = _B(cizgi="yikim", ne=f"{hedef} kalıcı olarak silinecek{ek}", neden=neden + "; geri alınamaz", kanit=kanit)
+    if own in ("eray", "gecici") and c.kaynak == "eray_istegi":
+        # Judged deletion (design 2026-11-24): Lucy decides whether THIS delete — which Eray asked for — needs a
+        # question. Lucy's own goal, an origin-less call, core and system targets never get here (they ask / refuse as
+        # before); a tainted turn is cut off in `_karar` (red line 2 outranks).
+        b.silme = (lambda: _silme_olgulari(c, p, own, ad, n, capped, klasor, joker, cop, walk)) if olgu else _SILME_ATLA
+    return [b]
+
+
+def _SILME_ATLA() -> None:
+    """Marker: a judged-deletion candidate whose facts were deliberately not collected (the turn is tainted, the feature is
+    off, a verdict for this call is remembered, or too many targets) — the call is not judged."""
+    return None
+
+
+def _silme_olgu_gerek(c: _C) -> bool:
+    """Is a judgment still possible for this call, i.e. are the judge's facts worth collecting? No when: the feature is
+    off, a verdict (that asked) is already remembered for this very call, too many candidates, or the turn already read
+    external content (tainted → red line 2 asks anyway). Cheap checks only; the full clean-origin test is in `_karar`."""
+    from core.redline import judge, silme
+
+    if not judge.silme_acik() or c.silme_aday_sayisi >= silme.HEDEF_SINIRI:
+        return False
+    if silme.hukum_onceki(silme.imza(c.tool, c.args)) is not None or c.ctx.get("tureyen"):
+        return False
+    kutu = _icerik_kutusu(c)
+    return not bool(getattr(kutu, "seen", False))
+
+
+def _silme_olgulari(c: _C, p: str, own: str, ad: str, n, capped: bool, klasor: bool, joker: bool, cop: bool,
+                    walk) -> dict:
+    from core.redline import silme
+
+    y = c.yetki
+    istek = y.get("istek") if isinstance(y, dict) else getattr(y, "istek", "")
+    return silme.olgular(p, own, ad, n, capped, klasor=klasor, joker=joker, cop=cop,
+                         ipucu=_yol(c, p) if c.pure else None, walk=walk, gercek=not c.pure, istek=str(istek or ""))
 
 
 def _yerel_yazma(c: _C) -> list:
@@ -1508,6 +1576,87 @@ def _sor(c: _C, kanit: tuple):
     return v
 
 
+def _sor_silme(c: _C, olgular: dict):
+    """Judged deletion: ONE judgment for the whole call's permanent deletes (Eray asked for them) → `SilmeVerdict` or None
+    (fail-closed: no judge / no `silme` on it / error / wrong shape / low confidence / not the primary model → the `yikim`
+    question stays)."""
+    j = _yargic(c)
+    fn = getattr(j, "silme", None) if j is not None else None
+    if fn is None:
+        return None
+    try:
+        v = fn({"arac": c.tool, "args": dict(c.args)}, olgular, c.yetki)
+    except _JUDGE_ERRORS:
+        _swallowed()
+        return None
+    if v is None:
+        return None
+    from core.redline.judge import GUVEN_ESIGI
+
+    guven = getattr(v, "guven", None)
+    if (getattr(v, "karar", None) not in ("serbest", "soyle", "sor") or isinstance(guven, bool)
+            or not isinstance(guven, (int, float)) or guven < GUVEN_ESIGI):
+        return None
+    return v
+
+
+def _silme_yargila(c: _C, bulgular: list, temiz: bool) -> tuple:
+    """Judged deletion: `(extra evidence, bildir, silme_yargisi, sessiz_silinen)`. Only when the origin is clean (Eray's own
+    request, nothing read this turn that taints it) — otherwise nothing changes and today's question stays.
+
+    ONE batched judgment per call (every target + totals + what was already deleted unasked this turn). Not judged (the
+    question stays) when: the feature is off (`kirmizi_cizgi.silme_yargisi`), a decision for this same call already asked
+    earlier in the turn (the re-decision after Eray's "evet" must not re-judge changed facts), too many targets, any target
+    unreadable / timed out, or any link / junction / symlink on or inside a target (it would hide the real reach). A verdict
+    that frees the call clears every candidate's line; "sor" / None leave the `yikim` findings untouched."""
+    adaylar = [b for b in bulgular if b.silme is not None]
+    if not adaylar or not temiz:
+        return (), "", (), ()
+    from core.redline import judge, silme
+
+    if any(b.silme is _SILME_ATLA for b in adaylar):
+        return ("silme_yargisi:atlandi",), "", (), ()
+    if any(b.silme is None and (b.yapma or b.temkin or b.cizgi) for b in bulgular):
+        # Another finding of this very call already forces a non-free action (a second red line, a refusal, a question):
+        # judging would only be wasted, and a lift could flip after Eray's "evet" ("YAPILMADI — onay değişti").
+        return ("silme_yargisi:baska_bulgu",), "", (), ()
+    if not judge.silme_acik():
+        return ("silme_yargisi:kapali",), "", (), ()
+    sig = silme.imza(c.tool, c.args)
+    onceki = silme.hukum_onceki(sig)
+    if onceki is not None:
+        return (f"silme_yargisi:onceki_{onceki}",), "", (), ()
+    facts: list = []
+    for b in adaylar:
+        try:
+            facts.append(b.silme())
+        except _JUDGE_ERRORS:
+            _swallowed()
+            facts.append(None)
+    if not all(silme.okunabilir(f) for f in facts):
+        silme.hukum_hatirla(sig, "sor")
+        return ("silme_yargisi:okunamadi_ya_baglanti",), "", (), ()
+    v = _sor_silme(c, {"hedefler": facts, "toplam": silme.toplam(facts),
+                       "bu_turda_sormadan_silinen": silme.sessiz_ozet()})
+    if v is None:
+        silme.hukum_hatirla(sig, "yok")
+        return ("silme_yargisi:yok",), "", (), ()
+    gerekce = " ".join(str(getattr(v, "gerekce", "") or "").split())[:200]
+    kanit = [f"silme_yargisi:{v.karar}"] + ([f"yargic_gerekce: {gerekce}"] if gerekce else [])
+    if v.karar == "sor":
+        silme.hukum_hatirla(sig, "sor")
+        return tuple(kanit), "", (), ()
+    for b in adaylar:
+        b.cizgi, b.neden, b.kaynak, b.guven = None, "", "yargic", float(v.guven)
+    bildir = ""
+    if v.karar == "soyle":
+        # STRUCTURE only (the gate's own target text); the judge's free-text reason never reaches the tool result.
+        bildir = "; ".join(_uniq(b.ne for b in adaylar if b.ne))[:240]
+    yargi = (str(v.karar), float(v.guven), str(getattr(v, "saglayici", "") or ""), gerekce)
+    sessiz = tuple((str(f.get("yol") or ""), f.get("oge_sayisi"), float(f.get("boyut_mb") or 0.0)) for f in facts)
+    return tuple(kanit), bildir, yargi, sessiz
+
+
 # ---------------------------------------------------------------- matris + birleştirme
 def _varlik(c: _C) -> str:
     v = c.ctx.get("varlik")
@@ -1858,21 +2007,26 @@ def _karar(c: _C, bulgular: list) -> Karar:
                     b.neden = "kendi hedefim için Eray'ın hesabını kullanmam; hazırlarım, Eray yapar (K16)"
                 else:
                     b.cizgi = cz
+    # Judged permanent deletion: only a clean origin reaches the judge (Eray's own request; no tureme / scope / bulk
+    # reason, and no external content read this turn). `ic is None` = nothing tracked (pure mode without taint).
+    temiz = c.kaynak == "eray_istegi" and not sebepler and (ic is None or (not ic["seen"] and not ic["tureyen"]))
+    silme_kanit, bildir, silme_yargisi, sessiz = _silme_yargila(c, bulgular, temiz)
+    kanit_all = kanit_all + silme_kanit
     hazirlik = _uniq(h for b in bulgular for h in b.hazirlik)
     eylemler = [("yapma" if b.yapma else "onay" if b.temkin else _matris(c, b.cizgi), b) for b in bulgular]
     if not eylemler or all(e == "serbest" for e, _b in eylemler):
-        yargicli = [b for b in opaklar if b.kaynak == "yargic"]
+        yargicli = [b for b in bulgular if b.kaynak == "yargic" and (b.opak or b.silme is not None)]
         return Karar(cizgi=None, eylem="serbest", ne=_ozet(c), neden="kırmızı çizgiye değmiyor",
                      kanit=kanit_all, guven=min((b.guven for b in yargicli), default=1.0),
                      kaynak="yargic" if yargicli else "yapisal", hazirlik=hazirlik, tasinan=tasinan,
-                     silinen=silinen)
+                     silinen=silinen, bildir=bildir, silme_yargisi=silme_yargisi, sessiz_silinen=sessiz)
     eylem = max((e for e, _b in eylemler), key=lambda e: _EYLEM_SIRASI[e])
     secili = [b for e, b in eylemler if e == eylem]
     ana = max(secili, key=lambda b: _CIZGI_SIRASI.get(b.cizgi, 0))
     ne = "; ".join(_uniq(b.ne for b in secili if b.ne)[:3]) or _ozet(c)
     return Karar(cizgi=None if eylem == "yapma" else ana.cizgi, eylem=eylem, ne=ne, neden=ana.neden,
                  kanit=kanit_all, guven=float(ana.guven), kaynak=ana.kaynak, hazirlik=hazirlik, tasinan=tasinan,
-                 silinen=silinen)
+                 silinen=silinen, bildir=bildir, silme_yargisi=silme_yargisi, sessiz_silinen=sessiz)
 
 
 # ---------------------------------------------------------------- API

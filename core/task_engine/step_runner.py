@@ -184,8 +184,17 @@ def _tek_karar_yurut(name: str, args: dict, ctx: Any, spec, external) -> str:
                     from core.redline import audit as _silme_denetimi
 
                     _silme_denetimi.log_executed(name, run_args, karar, res)
+                if getattr(karar, "sessiz_silinen", ()):   # judged deletion freed it: the next judgment sees it
+                    from core.redline import silme as _sessiz
+
+                    _sessiz.sessiz_kaydet(karar.sessiz_silinen)
         if grant is not None and grant.note:   # e.g. "ekran değişmiş olabilir, yeniden bak" after a revoked lease
             res = f"{grant.note}\n{res}"
+    bildir = getattr(karar, "bildir", None) if karar is not None else None
+    if bildir and isinstance(res, str):   # judged deletion said "soyle": the gate's structural note reaches the step result
+        from core.redline import silme as _silme_notu
+
+        res = f"{res}\n{_silme_notu.bildirim_notu(str(bildir))}"
     return res
 
 

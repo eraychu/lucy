@@ -461,6 +461,22 @@ def _listen_reply(speaker, listener) -> tuple[str, str | None]:
     return _heard(listener.listen_once(timeout=_REPLY_TIMEOUT_SEC, silence_duration=0.95, smart_endpoint=False, **kw))
 
 
+def _silme_ogren(arguments, soru_id: str, anlam, onay: bool) -> None:
+    """Judged deletion: Eray's answer to a PERMANENT-delete question becomes (or reinforces / weakens) an izlenim with
+    evidence (`core.redline.silme.cevaptan_ogren`; ADR-044). The meaning is the understanding layer's structured answer
+    (approved by `consent_for` + the verifier / refused with no condition, question or permission quote) — never his
+    words. Learning never changes this decision, so any failure is swallowed."""
+    karar = _karar(arguments)
+    if karar is None:
+        return
+    try:
+        from core.redline import silme
+
+        silme.cevaptan_ogren(karar, soru_id, anlam, onay)
+    except (ImportError, OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError):
+        _swallowed()   # learning never changes the approval decision
+
+
 def converse(speaker, listener, tool_name: str, arguments: dict | None = None, *, prefix: str = "",
              request: str = "", understand_fn=None, explain_fn=None, verify_fn=None,
              question_fn=None) -> ApprovalResult:
@@ -514,6 +530,7 @@ def converse(speaker, listener, tool_name: str, arguments: dict | None = None, *
         ok, neden = anlam.consent_for(q.id, reply)
         if ok and verify_fn(reply, q, **duyma):
             pending.resolve(q.id, "onay")
+            _silme_ogren(arguments, q.id, anlam, True)
             return ApprovalResult(True, f"Eray onay verdi ({neden}).", changes=changes, reply=reply, extra=extra,
                                   anlam=ek_anlam)
         if ok:   # anlama "izin" dedi ama bağımsız denetçi katılmadı → emin değiliz: Lucy yeniden sorar, iş yapılmaz
@@ -526,6 +543,7 @@ def converse(speaker, listener, tool_name: str, arguments: dict | None = None, *
                                         "anlam": anlam.anlam, "soru": soru}))
             continue
         pending.resolve(q.id, "yapılmadı")
+        _silme_ogren(arguments, q.id, anlam, False)
         ek = f" İstediği değişiklik: {cevap.istenen_degisiklik}." if cevap is not None and cevap.istenen_degisiklik else ""
         return ApprovalResult(False, f"Eray'ın sözü: «{reply}». Anlamı: {anlam.anlam}.{ek} Bu haliyle yapılmadı; "
                                      "Eray'ın istediğine göre planı değiştir ya da ona sor.", changes=changes, reply=reply,

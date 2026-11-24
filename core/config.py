@@ -60,6 +60,9 @@ SETTINGS: dict[str, Setting] = {
     # Görev 6: tek karar işlevi `core.redline.red_line`. Kapalıyken eski `_needs_approval` yolu birebir (Görev 11'e dek
     # varsayılan kapalı; açılış Görev 12 + Eray'ın canlı testi).
     "kirmizi_cizgi.v1": Setting(bool, True, "Onay kararı kırmızı çizgi işlevinden (S4.1/S4.2; Adım 4 sonu varsayılan AÇIK); kapalıyken eski yol (canlı test 2 sonrası silinir)"),
+    "kirmizi_cizgi.silme_yargisi": Setting(bool, True, "Yargılı kalıcı silme (RL1; tasarım 2026-11-24): Eray'ın istediği kalıcı "
+                                           "silmede Lucy neyin sorulacağına kendi karar verir (serbest/söyle/sor); kapalıyken "
+                                           "her kalıcı silme eski gibi sorulur"),
     "kirmizi_cizgi.disa_giden": Setting(str, "taslak", "Eray adına dışa giden iş: 'taslak' (K13: Lucy hazırlar, Eray "
                                         "gönderir) | 'onay' (içerik gösterilerek sorulur)"),
     # Görev 11 (S4.4): yokluk günlüğü + dönüşte tek model kararı; önemliler `seslenme` dürtüsüyle doğal söylenir.

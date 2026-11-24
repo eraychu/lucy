@@ -41,7 +41,10 @@ IS_KIMLIKLI = ("beklet", "devam_et", "vazgec", "oncele")
 HEDEF_ONCELIKLERI = ("hemen",)
 # v5 (ADR-044): ricanın etkilediği davranış (arayüz kataloğu; "konusma" şemsiye, "genel" hepsi), yönü ve ne zamana kadar
 # geçerli olduğu (anlama modeli sözden çıkarır; core/mind/rapport duruma bakarak bitirir — süre sayısı yok).
-DAVRANISLAR = ("genel", "konusma", "yorum", "seslenme", "ic_ses", "anlatim", "hareket", "jest", "kuslik", "saka")
+# `silme` (judged deletion, 2026-11-24; an added name, no version bump): how much Lucy asks before a PERMANENT delete
+# of Eray's things (azalt = ask less / just do it, artir = ask more); the scope goes in `ayrinti`.
+DAVRANISLAR = ("genel", "konusma", "yorum", "seslenme", "ic_ses", "anlatim", "hareket", "jest", "kuslik", "saka",
+               "silme")
 YONLER = ("artir", "azalt", "eski_haline")
 GECERLILIK = ("bu_etkinlik", "bugun", "kalici", "belirsiz")
 # v2 (A3a): Lucy'nin beyin turu olmadan hemen yapabildiği işler (eskiden `fast_reflex` / `lucy_presence` kalıpları).
