@@ -765,7 +765,8 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
         // Tutulurken/otururken jest/klip katmanları kapanır → poz çakışması olmaz.
         if (speechGesture && !heldNow) speechGesture.update(dt);
         // No idle fidget starts mid-air (X1 crossing flight; a held fall gated it the same way).
-        if (idleChoreo && !heldNow && !setupNow && !(flightSt && flightSt.on)) idleChoreo.update(dt);
+        // Nor while walking: its full-body one-shot sits over the walk base -> frozen legs sliding (Eray 2026-11-24).
+        if (idleChoreo && !heldNow && !setupNow && !(flightSt && flightSt.on) && !walkDir && !walkLoading) idleChoreo.update(dt);
         if (interaction) interaction.tick(dt, { state: input.state, held: heldNow, sitting: setupNow, posture: setupNow });
         const extra = behavior.update(input, dt);
         // Clip modunda `behavior` alt vücut yazmaz; üst vücut mikro-FX'leri
@@ -1234,6 +1235,8 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
           }
           walkDir = d;
           walkK = k === null ? 1 : k;
+          // A running idle one-shot would stay over the walk base (legs frozen while the window slides).
+          if (idleChoreo) idleChoreo.interrupt();
           if (movement && useClips) {
             walkLoading = true;
             movement.setBase(CLIPS.walk, { fade: 0.2, lockPosition: true, speed: walkK }).then(() => {
