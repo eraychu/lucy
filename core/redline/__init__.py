@@ -546,14 +546,29 @@ def _sayim(c: _C, p: str, olgu: bool) -> tuple:
         n, capped = _oge_sayisi(c, p)
         return n, capped, False, None
     from core.redline import silme
+    from core.turn import provenance
 
+    # Consistency (2026-11-24 suite flake → real bug): a deadline-limited count depends on machine load, so the question
+    # and the re-decision after "evet" could name different counts ("onay değişti"). The FIRST count of a path in this
+    # turn/task is kept and reused; only the judge's facts may be re-collected.
+    memo = provenance.scope_memo("redline_sayim", dict)
+    key = _canon(p).casefold().rstrip("\\")
+    prev = memo.get(key) if memo is not None else None
+    if prev is not None and (not olgu or prev[3] is not None):
+        return prev
     if not c.sure_bitis:
         c.sure_bitis = time.monotonic() + silme.YURU_SURE
         c.sure_sert = c.sure_bitis + silme.YURU_TOLERANS
     w = silme.yuru_zamanli(p, _SAYIM_SINIRI, olgu=olgu, bitis=c.sure_bitis, sert=c.sure_sert)
-    if w is None:
-        return None, False, False, None
-    return w["n"], bool(w["capped"]), bool(w["sure_doldu"]), w
+    if prev is not None:
+        out = (prev[0], prev[1], prev[2], w)          # facts refreshed, the count the question named stays
+    elif w is None:
+        out = (None, False, False, None)
+    else:
+        out = (w["n"], bool(w["capped"]), bool(w["sure_doldu"]), w)
+    if memo is not None:
+        memo[key] = out
+    return out
 
 
 def _sayi_metni(n, capped: bool, en_az: bool = False) -> str:
@@ -562,10 +577,10 @@ def _sayi_metni(n, capped: bool, en_az: bool = False) -> str:
     of magnitude is said ("en az 1000 öğe"), so a timing-dependent count cannot flip the question's text."""
     if n is None:
         return ""
-    if capped:
-        return f"{_SAYIM_SINIRI // 1000} binden fazla öğe"
-    if en_az:
-        return f"en az {10 ** (len(str(max(int(n), 1))) - 1)} öğe"
+    if capped or en_az:
+        # One phrase for any cut-short count (entry cap or deadline): where a walk stopped depends on load/timing, the
+        # question's text must not (a changed `ne` voids the approval).
+        return "çok sayıda öğe (hepsini sayamadım)"
     if n <= 20:
         return f"{n} öğe"
     m = 10 ** (len(str(int(n))) - 1)

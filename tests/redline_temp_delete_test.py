@@ -164,7 +164,8 @@ def test_count_words() -> None:
     for n, want in ((0, "0 öğe"), (14, "14 öğe"), (20, "20 öğe"), (36, "yaklaşık 40 öğe"), (120, "yaklaşık 100 öğe"),
                     (54466, "yaklaşık 50 bin öğe"), (55000, "yaklaşık 60 bin öğe")):
         check(f"count words {n} → {want}", _sayi_metni(n, False) == want, _sayi_metni(n, False))
-    check("capped count", _sayi_metni(100000, True) == "100 binden fazla öğe", _sayi_metni(100000, True))
+    check("capped count", _sayi_metni(100000, True) == "çok sayıda öğe (hepsini sayamadım)", _sayi_metni(100000, True))
+    check("partial (deadline) count: same stable phrase", _sayi_metni(1234, False, True) == _sayi_metni(100000, True))
     check("unknown count → no words", _sayi_metni(None, False) == "")
 
 
@@ -438,7 +439,17 @@ def test_judged_walk_limits() -> None:
         say, False, patches=(never, patch.object(silme, "yuru_zamanli", return_value=_walk(n=1234, sure_doldu=True))))
     ne = asked[0].ne if asked else ""
     check("deadline hit: the partial count is phrased 'en az …' (own flag, not the >100k text), not judged",
-          not spy and len(asked) == 1 and not seen and "en az 1000 öğe" in ne and "binden fazla" not in ne, f"{spy} {ne}")
+          not spy and len(asked) == 1 and not seen and "hepsini sayamadım" in ne, f"{spy} {ne}")
+    # consistency: in one turn/task the FIRST count of a path is reused (a load-dependent second walk cannot change the
+    # question's text between the question and the re-decision after "evet")
+    from types import SimpleNamespace as _NS
+
+    walks = iter([_walk(n=1234, sure_doldu=True), _walk(n=100000, capped=True), _walk(n=7)])
+    with patch.object(silme, "yuru_zamanli", side_effect=lambda *a, **k: next(walks)), P.task_scope(None):
+        c1 = _NS(pure=False, sure_bitis=0.0, sure_sert=0.0)
+        a = R._sayim(c1, r"C:\Users\E\Big", False)
+        b = R._sayim(_NS(pure=False, sure_bitis=0.0, sure_sert=0.0), r"c:\users\e\big\\", False)
+    check("same path in one scope → the first count is reused", a[:3] == b[:3] == (1234, False, True), f"{a[:3]} {b[:3]}")
     for name, w in (("entry cap", _walk(n=100000, capped=True)), ("an unreadable subfolder", _walk(okunamayan=2)),
                     ("a link inside", _walk(baglanti=True))):
         out, asked, dispatched, logs, seen, _b, _a, _e = _judged_run(
