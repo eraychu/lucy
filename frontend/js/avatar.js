@@ -341,6 +341,8 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
     idleChoreo = new IdleChoreography(movement, {
       getState: () => input.state,
       setEmotion: (e, ms) => { input.emotion = e; emoUntil = Date.now() + (ms || 2000); clearTimeout(emoTimer); },
+      onFire: (b) => clientLog('info', 'idle', 'choreo ' + (b.url ? b.url.split('/').pop() : b.kind)
+        + ' walk=' + (walkDir || (walkLoading ? 'loading' : '-'))),
     });
     springTuner = new SpringBoneTuner(vrm);
     physicsStates = new PhysicsStates(vrm, nodes);

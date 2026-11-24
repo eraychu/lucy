@@ -28,7 +28,8 @@ const BEHAVIORS = [
 
 export class IdleChoreography {
   constructor(movement, options = {}) {
-    const { getState, setEmotion } = options;
+    const { getState, setEmotion, onFire } = options;
+    this.onFire = onFire || (() => {});
     this.movement = movement;
     this.getState = getState || (() => 'idle');
     this.setEmotion = setEmotion || (() => {});
@@ -48,6 +49,7 @@ export class IdleChoreography {
     this.timer = 0;
     this.minIdle = 12 + Math.random() * 8;
     const b = BEHAVIORS[Math.floor(Math.random() * BEHAVIORS.length)];
+    try { this.onFire(b); } catch { /* yoksay */ }
     if (b.kind === 'smile') {
       try { this.setEmotion('happy', b.ms); } catch (e) { /* yoksay */ }
       return;
