@@ -16,5 +16,9 @@ if errorlevel 1 (
     pause
     exit /b 1
 )
+rem G-SEC acildi (Eray 2026-11-24: "ozerkligi acalim"). Ozerklik ve gorev motoru YALNIZ bu baslaticidan acilir;
+rem kod varsayilanlari kapali kalir, Lucy tercih dosyasindan kendi ozerkligini acip kapatamaz. Kapatmak icin 0 yap.
+set "JARVIS_OZERKLIK_ENABLED=1"
+set "JARVIS_TASK_ENGINE_ENABLED=1"
 %PY% run_jarvis3d.py
 pause
