@@ -11,9 +11,21 @@
 
 ---
 
-## 0. ▶▶ RESUME HERE (2026-11-23)
+## 0. ▶▶ RESUME HERE (2026-11-24)
 
-**Current truth:**
+**2026-11-24 — handoff to Gemini Neon 4 (Antigravity).** Eray continues development with Neon 4 instead of Claude Code.
+Entry point: `AGENTS.md` (reading order, hard limits, tool equivalents); Claude's private memory was copied to
+`docs/AI_OPERATOR_NOTES.md`. Working tree at handoff: branch `lucy/anayasa-2026-11-20`, last commit `5c97209`; this
+file, `AGENTS.md`, `GEMINI.md` and `docs/AI_OPERATOR_NOTES.md` are uncommitted doc changes (commit them through
+`suite.py --exec` when Eray asks). No worktree, workflow or side session is running.
+**Next task while the key is pending (offline, pick in this order):** the perf-bugs plan items in
+`.superpowers/sdd/2026-11-23-perf-bugs/SUMMARY.md` — (1) C: run anlam wait and `_memory()` in parallel in `plan_turn`
+(~100 ms on text turns; not locked core); (2) B P1 screen-side sampler to confirm the walking-stutter cause, then P3
+(coalesce `runJavaScript` pushes) and P4 (defer heavy startup threads); (3) P2 `_gait_tick` precise timer and the
+STT-done memory prefetch touch locked core B — full suite + live-check item. When the Anthropic key arrives, switch to
+the "Next (when the Claude key arrives)" list below.
+
+**Current truth (2026-11-23):**
 - **All offline work is done.** No workflow or side session is running. Live-2 fixes F1–F4, F6, F8 + A8 are merged (F5/F7 were never allocated as tasks). Step 5 (ADR-055), C6 (ADR-053), Y2 (ADR-059), C5 (ADR-052), Step 6 (ADR-056), and the stability slice are all closed in code and unit/offline/slot-tested, **not live-tested by Eray**. `ozerklik.enabled` / G-SEC is **OFF** (no schemas).
 - **Branch & forbidden commits:** `lucy/anayasa-2026-11-20` (no push). **Never commit** `data/preferences.json`, `jarvis.db`, `.claude/settings.local.json`.
 - **Brain / API:** Direct DeepSeek answered **402 "Insufficient Balance"**, so the brain falls back to OpenRouter. Eray decided (2026-11-22, `ERAY_VIZYON` §2.18) to **wait for the Claude key (~2026-11-27)** — no DeepSeek top-up.
@@ -31,7 +43,9 @@
   - **G1 drift-urge ruling:** `.superpowers/sdd/2026-11-22-c5-beden/g1-ruling.md` (alone thoughts from `dalma` drift urge).
   - **S1 reach limit:** window top > 1.0× her height fails honestly.
   - **Stray file:** `Jarvis-wt/strays/gemini_ask.py` (unknown author).
+- **Perf-bugs slice (2026-11-23, offline, budget-capped):** A1-A4/A6 + offline-drive moved-path fix merged; FPS and latency MEASURED (opt-in telemetry, capture-free `PERF` slot, `tools/latency_bench.py`), their fixes are plan items. Renderer holds 60 fps; walking stutter suspect = window moves only 34-40/s in uneven px steps; startup GUI-thread stalls. Latency: memory embed ~94 ms inline is the only big own cost. Next perf work and plan: `.superpowers/sdd/2026-11-23-perf-bugs/SUMMARY.md`.
 - **Slice summaries & ledgers:**
+  - Perf-bugs: `.superpowers/sdd/2026-11-23-perf-bugs/SUMMARY.md`
   - Stability: `.superpowers/sdd/2026-11-23-stability/` (`triage.md`, `plan.md`; state backups `Jarvis-wt/live/backup-2026-11-23-prestability*`)
   - Step 6 (ADR-056): `.superpowers/sdd/2026-11-22-adim6/SUMMARY.md` (`plan-v2.md`)
   - C5 body (ADR-052): `.superpowers/sdd/2026-11-22-c5-beden/SUMMARY.md` (`plan-v2.md`, `PARKED.md`, `g1-ruling.md`); animation findings `.superpowers/sdd/animation/`
@@ -67,6 +81,7 @@
 
 ## 2. ✅ RECENT SESSIONS (last 6; earlier in archives)
 
+- **2026-11-23 — Perf-bugs slice:** A6 slot log rotation `34c2868`, A4 learn-queue close race `a1aed75` (locked core C, full suite green), moved-path offline drive `85b3345`, latency harness + spans + I/O out of lock `6dd4f88`, opt-in FPS telemetry + PERF slot + legs/yaw logs only with telemetry `7f054f0` (avatar.js outside locked core A; log-only, live check: walk unchanged), A1-A3 security `30fad8f`/`5c97209`. A5 parked. → `.superpowers/sdd/2026-11-23-perf-bugs/SUMMARY.md`
 - **2026-11-23 — Handoff compaction:** this file 588 → ~160 lines (draft by Gemini Neon via AI Studio, facts spot-checked against the original, 2 dropped checklist items restored); original verbatim in `docs/archive/AI_HANDOFF_ARSIV_2026-11-2.md`. Docs only, no code.
 - **2026-11-23 — Stability slice:** `claudetest` dev-channel mode (`35a8be1`, `1ad4f59`), `JARVIS_DATA_ROOT` isolation (`37978e5`), real state cleaned/backed up, fixes `9e2feae` (single watching owner, downtime mood decay, per-process 402 disable, atomic `self_state`). → `.superpowers/sdd/2026-11-23-stability/`
 - **2026-11-23 — C5 body (ADR-052):** R1-fix `cefd67e`, X1 `2650b9a`, G1 `09159d6`, S1 `09335e2`, W2 `86c713d`, V1 `7bf5344`, R1b `66c506b`, D1 `4b44c7d`, docs batch `59d5a89`; technical desktop slots PASS, visual items deferred to `PARKED.md`. → `.superpowers/sdd/2026-11-22-c5-beden/SUMMARY.md`
@@ -115,13 +130,12 @@ Full step texts are in the archives and slice plans. Restart Lucy; run console t
 | Issue | Detail |
 |:---|:---|
 | **Understanding eval** | Measured only on OpenRouter fallback (0.982 / 0.957); ambiguous "rapor işini bırak" and mid-task "bir saniye bekle" vary run-to-run. Re-measure on Claude key. |
-| **R14-1 (LOW)** | Kill-switch + reset race: waiting critical tool still asks and silently drops "evet" (`core/turn/tool_guard.py:116-123` takes generation inside lock vs `core/brain_exec.py:229,265` at entry). Fix: one generation snapshot per tool call. |
-| **R14-2 (LOW)** | Never-asked refusals reach the model as "Kullanıcı onay vermedi" (`core/brain_exec.py:260-263`). |
 | **ADR-048 gaps** | No `desire(kritik=True)` producer; refused desire may feed `oneri` drive; inner voice frequency/cost needs live monitoring. |
-| **Error-loop limits** | Interrupt during post-work inspection stays `durduruldu`; text-console approval "dur" only refuses that prompt; task ledger infers `netleştirme bekliyor`/`açık` via `_ASK_RE`/`_PROMISE_RE` (ADR-043). |
-| **Step 4 deferred** | Offline opaque reflection escapes in tainted turn give `onay` instead of `karantina`; moved-path prune drops entries on offline drive; verify-run moves unrecorded; `redline/__init__.py` & `shell.py` split planned. |
-| **C5 / slot / animation** | GUI/render stalls (32–53 px catch-ups in slot clips; run with telemetry and no capture); slot tool bug (`system.log` rotation mid-slot empties slot's `lucy.log` copy); animation stage items in `PARKED.md` (X1 `edge_sit` unfold / late crouch, S1 seat pose latency, W1 560 px/s slip, stop-while-clip-loading JS race, one-frame turn at reversal). |
-| **Minor / infra** | `_learn_queue` None race on `core/brain.py` shutdown; STT "JARVIS 3D" during barge-in; opening greeting occasionally fabricates activity ("bir tur attım"); old log items to re-check live (`vision.py:304 ReadTimeout`, `<｜DSML｜ invoke>`, "[Arka plan özeti]", `docs/LUCY_ROENTGEN_2026-11-18.md`); `pet_visual_test.py` & `pet_ledge_logic_test.py` require open server; no remote git repo (B2) or off-machine backup (B3). |
+| **Error-loop limits** | Interrupt during post-work inspection stays `durduruldu`; text-console approval "dur" only refuses that prompt; task ledger infers `netleştirme bekliyor`/`açık` via `_ASK_RE`/`_PROMISE_RE` (ADR-043) — PARKED: needs a structured asked/promised signal from the brain (Sonnet prompt work). |
+| **Step 4 deferred** | verify-run moves unrecorded (no repro found); `redline/__init__.py` & `shell.py` split planned. |
+| **C5 / slot / animation** | Walking stutter: renderer 60 fps, but the window moves 34–40/s in uneven px steps (suspect; fix plan P1–P4 in perf-bugs `SUMMARY.md`); startup GUI-thread stalls 160–650 ms; animation stage items in `PARKED.md` (X1 `edge_sit` unfold / late crouch, S1 seat pose latency, W1 560 px/s slip, stop-while-clip-loading JS race, one-frame turn at reversal). |
+| **Latency** | Memory retrieval (embed) runs inline before the brain call (~94 ms+); start it at STT-done / parallel with anlam (perf-bugs plan). |
+| **Minor / infra** | STT "JARVIS 3D" during barge-in; opening greeting occasionally fabricates activity ("bir tur attım"); old log items to re-check live (`vision.py:304 ReadTimeout`, `<｜DSML｜ invoke>`, "[Arka plan özeti]", `docs/LUCY_ROENTGEN_2026-11-18.md`); `pet_visual_test.py` & `pet_ledge_logic_test.py` require open server; no remote git repo (B2) or off-machine backup (B3). |
 
 ---
 
