@@ -233,9 +233,14 @@ def karar_question_t7():
 def silme_ogrenme():
     """Judged deletion: Eray's answer to a permanent-delete question becomes an izlenim (reinforced / weakened by later
     answers); the meaning is the understanding layer's structured answer."""
-    from core.mind import pending as P, rapport as R
+    from core.mind import pending as P, rapport as R, urges as U
     from core.redline import Karar
     from core.turn.tool_guard import OnayIstegi
+
+    U.reset_for_tests()
+    U.set_seed_for_tests("silme_ogrenme")   # rapport's weaken/drop rates come from the daily drift: pin it
+    from unittest.mock import patch as _patch
+    _patch.object(R, "_tanima_params", return_value={}).start()   # fixed fallback rates (no daily drift at the drop edge)
     from mind import approval as A
 
     P.reset_for_tests()

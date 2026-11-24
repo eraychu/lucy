@@ -1262,6 +1262,12 @@ def test_judged_deletion_learning() -> None:
     from core.redline import Karar, silme
     from core.understanding import schema as S
 
+    from core.mind import urges as U
+
+    U.reset_for_tests()
+    U.set_seed_for_tests("silme_learn")   # rapport's weaken/drop rates come from the daily drift: pin it
+    from unittest.mock import patch
+    patch.object(R, "_tanima_params", return_value={}).start()   # fixed fallback rates (no daily drift at the drop edge)
     R.reset_for_tests(str(TMP / "rapport_learn.json"))
     t = r"C:\Users\E\AppData\Local\Temp"
 
