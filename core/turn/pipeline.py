@@ -134,16 +134,27 @@ def plan_turn(
         memory = _memory()
     elif anlam_box is not None:
         ev = anlam_box["ev"]
-        if not ev.is_set() and anlam_wait > 0:
-            _w0 = time.monotonic()
-            ev.wait(anlam_wait)
-            try:
-                from core import latency
+        # Bellek anlam beklemesiyle PARALEL (bağımsızlar); bütçe bellek gönderildiği andan ölçülür.
+        pool = ThreadPoolExecutor(max_workers=1)
+        try:
+            _m0 = time.monotonic()
+            fut_mem = pool.submit(_memory)
+            if not ev.is_set() and anlam_wait > 0:
+                _w0 = time.monotonic()
+                ev.wait(anlam_wait)
+                try:
+                    from core import latency
 
-                latency.record("anlam_wait", (time.monotonic() - _w0) * 1000)   # measurement only
-            except Exception:
-                _swallowed()
-        memory = _memory()
+                    latency.record("anlam_wait", (time.monotonic() - _w0) * 1000)   # measurement only
+                except Exception:
+                    _swallowed()
+            try:
+                memory = fut_mem.result(timeout=max(0.0, MEMORY_WAIT_SEC - (time.monotonic() - _m0)))
+            except FutureTimeout:
+                memory = ""
+                notes.append(f"bellek {MEMORY_WAIT_SEC:.0f} sn aştı → bağlamsız")
+        finally:
+            pool.shutdown(wait=False)
         if ev.is_set():
             from core.turn.lane import turn_plan
 

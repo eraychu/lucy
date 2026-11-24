@@ -56,6 +56,41 @@ def test_pipeline() -> None:
     check("verilen rota: sınıflandırma yok", calls["classify"] == n and p.classified == "given")
 
 
+def test_anlam_memory_parallel() -> None:
+    import threading
+
+    from core.turn import pipeline, plan_turn
+    import core.turn.lane  # noqa: F401  (ısınma: ilk import süreyi şişirmesin)
+    import core.router  # noqa: F401
+    import core.fast_lane  # noqa: F401
+    import core.latency  # noqa: F401
+
+    def mem_slow(_m):
+        time.sleep(0.5)
+        return "MEM"
+
+    ev = threading.Event()
+    timer = threading.Timer(0.5, ev.set)
+    timer.start()
+    p = plan_turn("selam", memory_fn=mem_slow, anlam_box={"ev": ev, "anlam": None}, anlam_wait=1.0)
+    timer.join()
+    check("anlam+bellek paralel: toplam değil max", p.secs < 0.85, f"{p.secs:.3f}s")
+    check("anlam+bellek paralel: bellek metni var", p.memory_context == "MEM")
+
+    def mem_hang(_m):
+        time.sleep(0.6)
+        return "GEC"
+
+    ev2 = threading.Event()
+    ev2.set()
+    with patch.object(pipeline, "MEMORY_WAIT_SEC", 0.1):
+        t0 = time.monotonic()
+        p = plan_turn("selam", memory_fn=mem_hang, anlam_box={"ev": ev2, "anlam": None}, anlam_wait=1.0)
+        dt = time.monotonic() - t0
+    check("bellek bütçeyi aşınca boş + not, takılma yok",
+          p.memory_context == "" and any("bellek" in n for n in p.notes) and dt < 0.5, f"{dt:.3f}s")
+
+
 def test_router_budget() -> None:
     from core import router
 
@@ -140,7 +175,7 @@ def test_no_literal_templates() -> None:
 
 
 def main() -> int:
-    for fn in (test_pipeline, test_router_budget, test_api_auth, test_awaiting_answer, test_no_literal_templates):
+    for fn in (test_pipeline, test_anlam_memory_parallel, test_router_budget, test_api_auth, test_awaiting_answer, test_no_literal_templates):
         try:
             fn()
         except Exception as exc:  # bir bölüm çökerse diğerleri çalışsın
