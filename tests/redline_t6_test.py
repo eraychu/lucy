@@ -26,7 +26,6 @@ _TMP = Path(tempfile.mkdtemp(prefix="jarvis_test_redline_t6_"))
 os.environ["JARVIS_LOG_DIR"] = os.environ.get("JARVIS_LOG_DIR") or str(_TMP / "logs")
 os.environ["JARVIS_TOOL_EFFECTS_FILE"] = str(_TMP / "tool_effects.json")
 os.environ["JARVIS_MOVED_PATHS_FILE"] = str(_TMP / "moved_paths.json")
-os.environ["JARVIS_LUCY_ACCOUNTS_FILE"] = str(_TMP / "lucy_accounts.json")
 os.environ["JARVIS_DB_PATH"] = str(_TMP / "jarvis.db")
 for _k in [k for k in os.environ if k.endswith("_API_KEY") or k.endswith("_API_KEYS")]:
     os.environ.pop(_k, None)

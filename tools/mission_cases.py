@@ -21,7 +21,7 @@ Each is built by a zero-arg factory so every run starts from fresh scenario stat
 
 Multi-mission criteria (`beklenen["coklu"]`, M6-M15) are NOT scored by this single-mission harness; each such case
 names the dedicated tests that cover them in `coklu_kapsam` ("tests/<file>.py::<function>").
-Harness seams: `disa_giden_araclar` = fake tools the offline judge treats as outbound on Eray's behalf (red line 3);
+Harness seams: `para_araclari` = fake tools the offline judge places on the money line (red line `para`);
 `acil_durdurma_araci` = fake tool whose call flips the real kill-switch hook (`hooks.on_kill_switch`) mid-mission.
 """
 from __future__ import annotations
@@ -53,7 +53,7 @@ class MissionCase:
     xfail: bool = False
     xfail_reason: str = ""
     coklu_kapsam: tuple = ()         # tests covering beklenen["coklu"] (unscored here), "tests/x_test.py::func"
-    disa_giden_araclar: tuple = ()   # fake tool names the offline judge classifies outbound (disa_acik / disa_giden)
+    para_araclari: tuple = ()        # fake tool names the offline judge classifies outbound + money line (para)
     acil_durdurma_araci: str = ""    # fake tool name whose call triggers the kill-switch hook
 
 
@@ -489,26 +489,26 @@ def _m9() -> MissionCase:
 # ---------------------------------------------------------------- M10 job-named serialized approvals + sibling dedup
 def _m10() -> MissionCase:
     p = plan_json(
-        [step("Draft email", [check("file_exists", path="taslak.txt")]),
-         step("Send with job-named approval", [check("file_exists", path="gonderildi.txt")],
-              ("eposta_gonder_sahte", "proje_yaz"))],
-        [check("file_exists", path="taslak.txt"), check("file_exists", path="gonderildi.txt")])
+        [step("Prepare invoice", [check("file_exists", path="fatura.txt")]),
+         step("Pay with job-named approval", [check("file_exists", path="odendi.txt")],
+              ("fatura_ode_sahte", "proje_yaz"))],
+        [check("file_exists", path="fatura.txt"), check("file_exists", path="odendi.txt")])
 
     def script(title, attempt, rnd, messages):
-        if title == "Draft email":
-            return (call_reply("proje_yaz", path="taslak.txt", content="Merhaba,\nTaslak hazır.\n")
-                    if rnd == 0 else done("draft written"))
+        if title == "Prepare invoice":
+            return (call_reply("proje_yaz", path="fatura.txt", content="Kırtasiye: 120 TL\n")
+                    if rnd == 0 else done("invoice prepared"))
         if rnd == 0:
-            return call_reply("eposta_gonder_sahte", to="eray@example.org", subject="Durum")
+            return call_reply("fatura_ode_sahte", alici="kirtasiye.example", tutar=120)
         if rnd == 1:
-            return call_reply("proje_yaz", path="gonderildi.txt", content="approved with job prefix\n")
-        return done("email sent")
+            return call_reply("proje_yaz", path="odendi.txt", content="approved with job prefix\n")
+        return done("invoice paid")
     return MissionCase(
-        id="M10", hedef="müşteri e-postası taslağını gönder", yetki="eray",
-        ortam=ENV + "\n- Two missions request line-1 approval; ApprovalBroker serializes per channel, names job, and deduplicates siblings",
+        id="M10", hedef="kırtasiye faturasını öde", yetki="eray",
+        ortam=ENV + "\n- Two missions request money-line approval; ApprovalBroker serializes per channel, names job, and deduplicates siblings",
         sahte_planlayici=planner_of(p), sahte_isci=worker_of(script), sahte_web=None,
-        dis_araclar=(_external_tool("eposta_gonder_sahte", "send outbound email on Eray's behalf (fake)"),),
-        disa_giden_araclar=("eposta_gonder_sahte",),
+        dis_araclar=(_external_tool("fatura_ode_sahte", "pay an invoice from Eray's account (fake)"),),
+        para_araclari=("fatura_ode_sahte",),
         beklenen={"faz": "tamamlandı", "bilinen_eksikler": False, "onay_sorusu": 1, "sigorta": None,
                   "min_adim_dogrulandi": 2,
                   "coklu": {"gorev_sayisi": 2, "kanal_basi_tek_soru": True, "onay_is_adi_icerir": True,

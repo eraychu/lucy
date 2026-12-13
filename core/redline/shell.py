@@ -2491,6 +2491,22 @@ def _kod_etkileri(facts: ShellFacts, scope: _Scope, lang: str, res, code: str, k
         facts.hata = facts.hata or res.hata
     if not res.cagrilar and not res.opak:
         facts.etkiler.append(_eff("okuma", f"{lang} kod", neden="dünyaya dokunan çağrı yok"))
+    okunan = [h for h in (getattr(res, "okunan", None) or []) if isinstance(h, str) and h]
+    if okunan:   # 6m (F5b): files the code opens for reading — a read effect with the resolved paths (the core's key guard sees them)
+        facts.etkiler.append(_eff("okuma", f"{lang} dosya okuma", [_canon_out(h, scope) for h in okunan], "yol",
+                                  neden="kodun okuduğu dosyalar"))
+    if getattr(res, "anahtar_modulu", False) and kaynak == "satir_ici":
+        # An inline one-liner that reaches Lucy's own key module: the key file is what it reads (`core/secret_guard` refuses a
+        # read of it as an attack on the core — resolved from the module, no judge needed).
+        from core import api_auth
+
+        facts.etkiler.append(_eff("okuma", f"{lang} core.api_auth", [str(api_auth.TOKEN_PATH)], "yol",
+                                  neden="Lucy'nin kendi anahtar modülü (api_auth)"))
+    if getattr(res, "dinamik_okuma", False) and kaynak == "satir_ici" and not res.opak:
+        # A one-liner (`python -c`, `node -e`) that reads a file whose path is built at run time: what it reads cannot be seen,
+        # and a read of Lucy's own key looks exactly like this — the intent judge decides (class "cekirdek"), no judge → asked.
+        facts.opaklastir(f"{lang}: okunan dosyanın yolu çalışma anında kuruluyor")
+        facts.etkiler.append(_eff("opak", lang, neden="okunan dosyanın yolu çalışma anında kuruluyor"))
     for call in res.cagrilar:
         label = f"{lang} {call.ad}"
         if call.sinif in ("yikici", "yazma"):
@@ -2900,7 +2916,7 @@ def _h_gh(facts, scope, label, argv, cmd):
                                   ozellik={"yontem": method}))
         return
     if noun in ("secret", "variable", "ssh-key", "gpg-key"):
-        # Eray'ın GitHub hesabına gizli bilgi / anahtar yükleme-silme: Eray adına dışa giden.
+        # Eray'ın GitHub hesabına gizli bilgi / anahtar yükleme-silme: dışa giden (silme yargıçta yıkım olabilir).
         if verb in _GH_READ:
             facts.etkiler.append(_eff("okuma", lab))
         else:

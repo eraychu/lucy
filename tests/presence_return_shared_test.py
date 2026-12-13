@@ -32,7 +32,10 @@ def _away_then_back(m: P.PresenceMachine, t0: float = 0.0, minutes: float = 311.
     m.observe(t0 + 10.0, 5.0)
     m.observe(t0 + 700.0, 690.0)                 # away (counted from the last input at t0+10)
     back = t0 + 10.0 + minutes * 60.0
-    m.observe(back, 0.0)                          # present again
+    # B (2026-11-30): a return needs input that continues, not one reading
+    m.observe(back - 16.0, 0.5)
+    m.observe(back - 8.0, 0.5)
+    m.observe(back, 0.5)                          # present again
     return back
 
 
@@ -44,12 +47,14 @@ def test_machine_marks_shared_once_spoken():
     check(not m.note_spoken(back - 1.0), "speech before the return does not share it")
     check(m.note_spoken(back + 20.0), "first delivered reply after the return shares it")
     check(m.view(back + 30.0)["return_shared"], "shared is state")
+    check(m.view(back + 30.0)["return_shared_ago_sec"] == 10, "the view says when her first line after the return went out")
     check(not m.note_spoken(back + 60.0), "already shared: nothing changes")
     check(m.view(back + 60.0)["returned"] and m.view(back + 60.0)["last_away_minutes"] is not None,
           "the facts stay available (if Eray asks)")
     # A new absence/return is new news again.
     back2 = _away_then_back(m, t0=back + 100.0, minutes=30.0)
-    check(not m.view(back2 + 5.0)["return_shared"], "a new return is news again")
+    check(not m.view(back2 + 5.0)["return_shared"] and m.view(back2 + 5.0)["return_shared_ago_sec"] is None,
+          "a new return is news again")
 
 
 def test_machine_no_return_no_mark():
@@ -68,12 +73,12 @@ def test_prompt_line_news_then_context():
     t = 9_400.0 + 311 * 60.0                     # away counted from the last input (10_000 - 600)
     P.note_voice(now=t)
     news = P.prompt_line(now=t + 10.0)
-    check("döndü" in news and "311" in news and "istersen değin" in news, f"news line: {news}")
+    check("döndü" in news and "311" in news, f"news line (a fact, no nudge to remark on it): {news}")
     bus.publish(bus.LUCY_SPOKE, text="Hoş geldin!", source="chat")
     after = P.prompt_line(now=t + 40.0)
     check("311" in after, f"fact still available: {after}")
-    check("istersen değin" not in after and "yeniden" in after, f"no longer news: {after}")
-    check(after != news, "line changed by state")
+    check(after != news and "ilk sözünü az önce söyledin" in after, f"carries the fact that she spoke (when): {after}")
+    check("yeniden" not in after and "konuş" not in after, f"a fact, no instruction about the facts: {after}")
     P.reset_for_tests()
 
 

@@ -1,0 +1,39 @@
+{
+ "schema": "lucymove/1",
+ "id": "own_script_think",
+ "title": "Betik düşüncesi",
+ "meaning": {
+  "does": "Sağ elini çenesine götürür, başını hafifçe yana eğip düşünür, sonra başını kaldırır.",
+  "short": "düşünür",
+  "you_did": "elimi çeneme koyup düşündüm",
+  "feelings": [
+   "düşünceli",
+   "meraklı"
+  ],
+  "fit": {
+   "relaxed": 0.6,
+   "neutral": 0.4
+  },
+  "kind": "jest"
+ },
+ "layer": "upper",
+ "tempo": 100,
+ "steps": [
+  {
+   "beats": 1.2,
+   "hand_r": {
+    "at": "chin",
+    "elbow": "down"
+   },
+   "head": {
+    "tilt": 0.4,
+    "nod": 0.15
+   }
+  },
+  {
+   "beats": 2,
+   "hold": 1,
+   "head": "up"
+  }
+ ]
+}

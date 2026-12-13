@@ -861,8 +861,12 @@ class LocomotionMixin:
                 and self._walk_dir not in ("left", "right", "forward", "back")
                 and abs(self._depth_target - self._depth) <= 1e-4
                 and maneuver is None and getattr(self, "_route", None) is None):
+            note_rest = getattr(self, "_note_rest", None)   # (a bare test stub has none)
+            if callable(note_rest):
+                note_rest()   # she stands still: remember the place for the next start (body/geometry.py)
             return
 
+        self._rest_armed = True   # she moved (or is moving): the next rest is worth remembering (`_note_rest`)
         # --- Derinlik geçişi: yaklaşma/uzaklaşma (pencere büyür/küçülür) ---
         if abs(self._depth_target - self._depth) > 1e-4 and not self._dragging and maneuver is None:
             self._depth, done = pp.depth_step(self._depth, self._depth_target, dt, DEPTH_RATE)

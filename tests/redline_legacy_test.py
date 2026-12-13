@@ -1,6 +1,6 @@
 """Adım 4 Task 0 — bugünkü onay kapısının (`ToolExecutorMixin._needs_approval`) ANLIK KAYDI (karakterizasyon).
 
-Neden: Adım 4 onay mantığını köken (provenance) + üç kırmızı çizgi modeline taşıyacak; `kirmizi_cizgi.v1` bayrağı
+Neden: Adım 4 onay mantığını köken (provenance) + kırmızı çizgi modeline taşıyacak; `kirmizi_cizgi.v1` bayrağı
 KAPALIYKEN eski yolun birebir korunduğu bu testle kanıtlanır. Buradaki değerler "doğru" diye değil, "bugün böyle"
 diye yazıldı (2026-11-20, C3 sürerken); tuhaf görünen kararlar da (ör. tek başına "del" tuşu onaysız, "fosil"
 tıklaması onaylı) bilerek kayda geçti — eski yol değişirse bu test bağırmalı. Bilinçli bir politika değişikliği bu

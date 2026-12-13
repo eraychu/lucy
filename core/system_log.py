@@ -12,24 +12,24 @@ forwarding handler takılır; böylece mevcut tüm `get_logger()` ve `print()` (
 from __future__ import annotations
 
 import logging
-import os
 import re
 import sys
 import threading
 import time
 from collections import deque
 from logging.handlers import RotatingFileHandler
-from pathlib import Path
 
 from core.data_paths import automated_tag as _automated_tag
 
-LOG_DIR = Path(os.environ.get("JARVIS_LOG_DIR") or (Path(__file__).resolve().parent.parent / "logs"))
+from core.data_paths import log_dir as _log_dir
+
+LOG_DIR = _log_dir()
 SYSLOG_FILE = LOG_DIR / "system.log"
 # Automated runs (isolated data root) tag every line, so Eray's sessions are never confused with a harness run.
 _AUTO = f"[{_automated_tag()}] " if _automated_tag() else ""
 RING_MAX = 500
 MAX_BYTES = 5_000_000
-BACKUPS = 3
+BACKUPS = 8   # 40 MB of system.log: a week-long unattended run keeps its days for the daily record
 
 _SECRET_RE = re.compile(
     r"(sk-[A-Za-z0-9_\-]{12,}|gsk_[A-Za-z0-9]{12,}|AIza[A-Za-z0-9_\-]{20,}|Bearer\s+[A-Za-z0-9._\-]{16,})"
@@ -50,6 +50,12 @@ _forward_attached = False
 
 def _redact(text: str) -> str:
     try:
+        try:
+            from core.secret_filter import redact_token   # 6l: Lucy's own API token never reaches system.log / the ring
+
+            text = redact_token(text)
+        except Exception:  # noqa: BLE001, S110 — the log path never logs about itself
+            pass
         return _SECRET_RE.sub("[GİZLİ]", text)
     except Exception:
         return text
@@ -116,15 +122,11 @@ def system_log(level, module, message, *, echo_console: bool = True) -> None:
         if echo_console:
             out = getattr(sys, "__stdout__", None)
             if out is not None:
-                try:
+                try:   # first-minute S3 / R2a: the console has its own writer thread; a stuck console never blocks the caller
+                    from core import console_out
+
                     color = _COLORS.get(levelno, "")
-                    text = f"{color}{line}{_RESET}\n"
-                    try:
-                        out.write(text)
-                    except UnicodeEncodeError:
-                        enc = getattr(out, "encoding", None) or "utf-8"
-                        out.write(text.encode(enc, "replace").decode(enc, "replace"))
-                    out.flush()
+                    console_out.write(out, f"{color}{line}{_RESET}\n", flush=True)
                 except Exception:
                     pass
     except Exception:

@@ -1,9 +1,13 @@
 import * as THREE from 'three';
 
 /**
- * Bir AnimationClip'ten kök hareketi (hips X/Z konumu) soyar.
- * Dikey hareketi (zıplama, çömelme) korumak için Y bırakılır.
- * Kaynak: Riko projesi client/animation/clipUtils.js
+ * Strips the clip's ROOT MOTION (net horizontal travel of the hips) and keeps its in-place sway.
+ *
+ * The hips X/Z become `value - start - net * u` (u = 0..1 over the clip): the clip starts at the origin, ends at the
+ * origin (a loop stays seamless), and every sway the animator put in the pelvis over planted feet stays. The old
+ * version zeroed X/Z outright, which pinned the pelvis and let the feet skate by the whole sway (pack scan
+ * 2026-11-29: Bashful 34 cm, Happy 23 cm, Angry 21 cm, Look Around 20 cm, weight shift 15 cm, Sad Idle 12 cm).
+ * Y is kept (a jump or a crouch must read as one).
  */
 export function stripRootMotionFromClip(clip, vrm) {
   const hipsNodeName = vrm.humanoid?.getNormalizedBoneNode('hips')?.name;
@@ -15,11 +19,19 @@ export function stripRootMotionFromClip(clip, vrm) {
     if (track.name.includes(hipsNodeName) && track.name.includes('.position')) {
       const newValues = new Float32Array(track.values.length);
       const stride = track.getValueSize();
+      const v = track.values;
+      const times = track.times;
+      const last = v.length - stride;
+      const t0 = times[0];
+      const span = times[times.length - 1] - t0;
+      const netX = v[last] - v[0];
+      const netZ = v[last + 2] - v[2];
 
-      for (let i = 0; i < track.values.length; i += stride) {
-        newValues[i] = 0;                      // X - sıfırla
-        newValues[i + 1] = track.values[i + 1]; // Y - koru
-        newValues[i + 2] = 0;                   // Z - sıfırla
+      for (let i = 0, k = 0; i < v.length; i += stride, k += 1) {
+        const u = span > 0 ? (times[k] - t0) / span : 0;
+        newValues[i] = v[i] - v[0] - netX * u;               // X: sway kept, travel removed
+        newValues[i + 1] = v[i + 1];                         // Y: kept
+        newValues[i + 2] = v[i + 2] - v[2] - netZ * u;       // Z: sway kept, travel removed
       }
 
       newTracks.push(new track.constructor(track.name, track.times, newValues));
@@ -58,7 +70,8 @@ export function stripLowerBodyFromClip(clip, vrm) {
     return true;
   });
   if (!tracks.length) return null;
-  return new THREE.AnimationClip(`${clip.name || 'clip'}_upper`, clip.duration, tracks);
+  // blendMode is carried over: an additive own move stays additive (a pak clip is NormalAnimationBlendMode: unchanged).
+  return new THREE.AnimationClip(`${clip.name || 'clip'}_upper`, clip.duration, tracks, clip.blendMode);
 }
 
 /** Hips izinin ilk ve son keyframe'i arasındaki konum farkını döndürür. */

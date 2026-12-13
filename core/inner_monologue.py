@@ -1,20 +1,14 @@
-"""Otonom iç monolog: Lucy uzun süre sessiz kalınca veya ekran değişince
-kendi içinden kısa, özgün bir cümle söyler.
+"""Lucy's voice loop driver and the delivery of her own decided lines (one mind, ADR-065).
 
-Statik replik yoktur; metin `Jarvis.inner_voice` üzerinden LLM'den gelir.
-Konuşma sırasında, kullanıcı konuşurken, sohbet kilidi varken ve proaktif
-mod kapalıyken susar.
-
-ADR-044 (Adım 3): "düşünmek" ile "söylemek" ayrıdır. Ekran değişimi ya da inisiyatif tetiği bir
-DÜŞÜNCE doğurur (`think`): düşünce özel iç sese (`core/mind/private_voice`) yazılır ve gücü oranında `ic_ses`
-dürtüsünü besler. Söz yalnız o dürtü ateşlenince doğar (`speak` → VoiceGate; söylenen düşünce işaretlenir). En az ara,
-saatlik tavan ve izleme yorumundan sonraki blok yoktur.
+- The 5 s loop drives the initiative tick (senses, inner-state drift, wake events for her life loop) and the activity
+  evidence check (engineering poll).
+- `say_own`: her life loop's decided line -> VoiceGate -> speaker -> `jarvis_bridge` (memory_gist + phone mirror).
+Her private thoughts are no longer generated here by a second model call: what she thinks is her life loop's own
+reasoning (`self_loop` notes the `neden` of a quiet look in the private voice, `core/mind/private_voice`).
 """
 from __future__ import annotations
 from core.jarvis_log import swallowed as _swallowed
 
-import math
-import random
 import threading
 import time
 from collections import deque
@@ -28,16 +22,12 @@ _state = {
     "listener": None,
     "brain": None,
     "last_spoke": 0.0,
-    # Ekran Durumu'ndan son ANLAMLI değişim (sayfa / izlenen içerik) — (an, yenilik, tür, kimlik).
-    "meaningful": None,
-    "seen_pages": deque(maxlen=32),   # mühendislik (RAM sınırı): yenilik için son görülen sayfa kimlikleri
     "lines": deque(maxlen=12),
     "skipped": "",
     "spoken": 0,
 }
 
 LOOP_SEC = 5.0
-SCREEN_SETTLE_SEC = 8.0
 
 
 def _busy() -> bool:
@@ -73,56 +63,6 @@ def _busy() -> bool:
     return False
 
 
-def _own_window_active() -> bool:
-    try:
-        from body import pet_windows
-        own = pet_windows.get_own_hwnds()
-        if not own:
-            return False
-        import ctypes
-        return int(ctypes.windll.user32.GetForegroundWindow() or 0) in own
-    except Exception:
-        return False
-
-
-def _context() -> str:
-    parts = []
-    # Tekil bilinç snapshot'ı: ruh hali + duruş aynı kaynaktan.
-    try:
-        from core import consciousness
-
-        snap = consciousness.snapshot()
-        parts.append(f"Ruh hali: {snap.get('label')}")
-        parts.append(f"Duruş: {snap.get('pose')}")
-    except Exception:
-        _swallowed()
-    try:
-        from core.screen_watcher import get_screen_change_status
-        ev = get_screen_change_status() or {}
-        if ev.get("changed") and (time.time() - float(ev.get("ts") or 0.0)) < 120:
-            parts.append(f"Ekranda son değişim: {ev.get('active_window') or 'bilinmiyor'}")
-    except Exception:
-        _swallowed()
-    try:
-        from tools.window_state import foreground_title
-        fg = foreground_title()
-        if fg and not _own_window_active():
-            parts.append(f"Ön plan penceresi: {fg}")
-    except Exception:
-        _swallowed()
-    try:
-        from tools import video
-        if video.is_listening():
-            desc = video.last_frame_desc()
-            if desc:
-                parts.append(f"İzlenen sahne: {desc}")
-    except Exception:
-        _swallowed()
-    if _own_window_active():
-        parts.append("Ön planda kendi penceren var; bunu sahne sanma.")
-    return "\n".join(parts)
-
-
 def note_lucy_spoke(text: str = "") -> None:
     with _lock:
         _state["last_spoke"] = time.monotonic()
@@ -143,262 +83,8 @@ def recent_lines(limit: int = 8) -> list[str]:
         return list(_state["lines"])[-max(1, int(limit)):]
 
 
-# Ekran Durumu olaylarından izlenen / bakılan şeyin KENDİSİNİN değiştiği anlar (biçim: olay türü). Başlık kıpırtısı
-# (terminal spinner, sekme sayacı, odak değişimi) düşünce doğurmaz.
-_ANLAMLI_EKRAN = ("page_changed", "media_changed", "playback_started")
-# Düşünme kararının zarı (testte tohumlanır).
-_RNG = random.Random()
-
-
-def _ozel_ses() -> dict:
-    from core.mind import urges
-
-    return urges.params()["ozel_ses"]
-
-
-def _drive() -> float:
-    """İç dürtü (0..1): sıkılma ya da oyunbazlık (merak dürtüsü C4'te gelir; o zamana dek oyunbazlık onun yerine)."""
-    try:
-        from soul import mood
-        from core.mind import initiative
-
-        playful = float((mood.emotion_axes() or {}).get("playful", 0.0))
-        return max(0.0, min(1.0, max(playful, initiative.boredom())))
-    except (ImportError, TypeError, ValueError):
-        return 0.0
-
-
-def _input_idle() -> float:
-    """Eray'ın klavye/fare girdisinden bu yana geçen süre (initiative algısının son değeri; tek kaynak)."""
-    try:
-        from core.mind import initiative
-
-        return float(initiative.last_context().idle_sec)
-    except (ImportError, AttributeError, TypeError, ValueError):
-        return 0.0
-
-
-def _quiet() -> float:
-    """Eray'ın şu an sessizliği (0..1): konuşuyorsa / sohbet canlıysa (zemin canlılığı) ve yazıyorsa (girdi canlılığı,
-    `ozel_ses.girdi_tau_sn` ile söner) düşünce bastırılır — sabit "N sn sessiz kal" kapısı yok."""
-    try:
-        from core.mind import urges
-
-        z = urges.floor_state()
-        if z["holder"] == "eray":
-            return 0.0
-        live = float(z["liveliness"])
-    except (ImportError, KeyError, TypeError, ValueError):
-        live = 0.0
-    typing = math.exp(-max(0.0, _input_idle()) / float(_ozel_ses()["girdi_tau_sn"]))
-    return max(0.0, (1.0 - live) * (1.0 - typing))
-
-
-def _wants_to_think(novelty: float) -> bool:
-    """İçinden bir düşünce geçer mi? Olasılıklı: `p = 1 - exp(-dusunme · yenilik · iç dürtü · sessizlik)`. Kota yok."""
-    p = 1.0 - math.exp(-float(_ozel_ses()["dusunme"]) * max(0.0, float(novelty)) * _drive() * _quiet())
-    return _RNG.random() < p
-
-
-def _should_think(now: float) -> bool:
-    """ANLAMLI bir ekran değişimi (sayfa / izlenen içerik) yerleştiyse (mühendislik: `SCREEN_SETTLE_SEC`,
-    kare oturmadan bakılmaz) düşünme kararı verilebilir. Söz değil; en az ara ya da saatlik tavan yok."""
-    with _lock:
-        m = _state.get("meaningful")
-        return bool(m) and (now - float(m[0])) >= SCREEN_SETTLE_SEC
-
-
-def note_screen_state(kind: str = "", page_title: str = "", page: str = "", now: float | None = None) -> None:
-    """Ekran Durumu olayı: anlamlı değişimi yeniliğiyle kaydet (görülmüş sayfa daha az yeni)."""
-    if kind not in _ANLAMLI_EKRAN:
-        return
-    key = " ".join(str(page_title or page or "").casefold().split())[:120]
-    if "jarvis" in key:
-        return   # kendi penceremiz sahne sayılmaz
-    with _lock:
-        seen = key in _state["seen_pages"]
-        _state["seen_pages"].append(key)
-    novelty = float(_ozel_ses()["tekrar_yenilik"]) if seen else 1.0
-    with _lock:
-        _state["meaningful"] = (time.monotonic() if now is None else float(now), novelty, kind, key)
-
-
-def _thought_strength() -> float:
-    """Düşüncenin ne kadar "söylenmek istediği" (0..1): bir taban + iç durum (oyunbazlık ya da sıkılma arttıkça içinden
-    geçen şey dışa taşmak ister). Katsayılar `ozel_ses.guc_taban` / `guc_ic_durum`."""
-    p = _ozel_ses()
-    return max(0.0, min(1.0, float(p["guc_taban"]) + float(p["guc_ic_durum"]) * _drive()))
-
-
-def consider(reason: str = "", novelty: float = 1.0) -> str:
-    """Bir an (anlamlı ekran değişimi, inisiyatif tetiği) içinden bir düşünce geçirir mi? Karar iç durumdan (yenilik
-    × iç dürtü × Eray'ın sessizliği), olasılıklı; geçerse `think`."""
-    if not _wants_to_think(novelty):
-        with _lock:
-            _state["skipped"] = "dusunmedi"
-        return ""
-    return think(reason)
-
-
-def _screen_stamp():
-    try:
-        from perception import screen_state
-
-        snap = screen_state.snapshot()
-        return snap.page_version if snap.ts else None
-    except ImportError:
-        return None
-
-
-def _fresh_thought(item: dict) -> bool:
-    """Düşünce hâlâ geçerli mi? Dayandığı sayfa değiştiyse bayattır (ADR-043 A4; söylenmez, kendiliğinden söner)."""
-    stamp = item.get("ekran")
-    if stamp is None:
-        return True
-    try:
-        from perception import screen_state
-
-        return not screen_state.stale(stamp)
-    except ImportError:
-        return True
-
-
-# Tek düşünce, tek çağrı (mühendislik): aynı anda iki kaynak (inisiyatif tetiği + sayfa değişimi) düşünce isterse
-# ikinci istek, süren düşünceye katılır — aynı an için iki LLM çağrısı ve iki paralel istek doğmaz.
-_THINKING = threading.Lock()
-
-
-def think(reason: str = "", extra: str = "") -> str:
-    """İçinden bir düşünce geçir — SÖYLEMEZ. Düşünce özel iç sese yazılır, `ic_ses` dürtüsünü besler."""
-    if _busy():
-        return ""
-    if not _THINKING.acquire(blocking=False):
-        _state["skipped"] = "zaten_dusunuyor"
-        return ""
-    try:
-        return _think(reason, extra)
-    finally:
-        _THINKING.release()
-
-
-def _desire_context() -> str:
-    """İçinde yaşayan istekler (salt okunur görünüm): model aynı isteği yeniden duyuyorsa aynı metni yazar — aynı
-    isteğin farklı ifadesi paralel istek açmaz (eşleme modelde, anlayarak; kelime kuralı yok)."""
-    try:
-        from core.mind import will
-
-        items = will.view()[:3]
-    except (ImportError, OSError, KeyError, TypeError, ValueError):
-        return ""
-    free = [str(d["metin"])[:120] for d in items if not (d.get("reddedildi") or d.get("durum") == "muzakere")]
-    refused = [str(d["metin"])[:120] for d in items if d.get("reddedildi") or d.get("durum") == "muzakere"]
-    parts = []
-    if free:
-        parts.append("İçinde zaten şu istekler var: " + "; ".join(f"«{m}»" for m in free)
-                     + ". Bunlardan biri yeniden içinden geçiyorsa etikete onun metnini aynen yaz.")
-    if refused:
-        parts.append("Eray şunları reddetti: " + "; ".join(f"«{m}»" for m in refused)
-                     + ". Israr etmek istiyorsan kendi tavrınla söylersin; ama aynı isteği yeniden [istek:] olarak "
-                       "doğurma.")
-    parts.extend(_life_context())
-    return " ".join(parts)
-
-
-def _life_context() -> list[str]:
-    """Y1 (ADR-058): sevdiği şeyler (en çok sevilen üç etkinliğin adı) — sayısız, salt okunur. Model isteğini
-    bunlardan doğurabilir; amaçlar `_goal_context` ile ayrı satırdadır (D12)."""
-    out: list[str] = []
-    try:
-        from core.mind import life
-
-        v = life.view("")
-        ranked = sorted(v.etkinlikler, key=lambda e: v.sevgi.get(e.anahtar, 0.0), reverse=True)[:3]
-        names = [str(e.ad) for e in ranked if e.ad and not any(c.isdigit() for c in str(e.ad))]
-        if names:
-            out.append("Sevdiğin şeyler: " + ", ".join(names) + ".")
-    except Exception:  # noqa: BLE001 — yaşam okunamazsa istek bağlamı yine kurulur
-        _swallowed()
-    return out
-
-
-def _goal_context() -> str:
-    """Y1 (ADR-058): amaçlar ayrı satır — istek bağlamına karışmaz (D12: amaç istek değildir), sayısız, salt okunur."""
-    try:
-        from core.mind import will
-
-        goals = [str(g["metin"])[:80] for g in will.goals()[:3]]
-        goals = ["".join(c for c in g if not c.isdigit()) for g in goals]
-        return ("Amaçların: " + "; ".join(f"«{g}»" for g in goals) + ".") if goals else ""
-    except Exception:  # noqa: BLE001
-        _swallowed()
-        return ""
-
-
-def _think(reason: str, extra: str) -> str:
-    brain = _state.get("brain")
-    if brain is None:
-        _state["skipped"] = "no_brain"
-        return ""
-    stamp = _screen_stamp()
-    ctx_extra = "\n".join(x for x in (
-        _context(), extra, f"Az önce: {reason}" if reason else "",
-        "Bu düşünce şimdilik içinde kalacak; söyleyip söylememeye sonra kendin karar vereceksin.",
-        _istek_istemi(), _desire_context(), _goal_context()) if x)
-    tags: list[str] = []   # yapısal çıktı: modelin isteğe bağlı [istek: şiddet | ne istediği] etiketi (biçim)
-    try:
-        try:
-            raw = brain.inner_voice("spontaneous", extra=ctx_extra, tags=tags)
-        except TypeError:   # `tags` bilmeyen beyin (eski arayüz): istek alanı yok
-            raw = brain.inner_voice("spontaneous", extra=ctx_extra)
-        text = " ".join(str(raw or "").split())
-    except (AttributeError, RuntimeError, TypeError, ValueError):
-        text = ""
-    if not text:
-        _state["skipped"] = "no_thought"
-        return ""
-    from core.mind import initiative, private_voice, will
-
-    strength = _thought_strength()
-    private_voice.note_thought(text, "dusunce", strength, screen_version=stamp)
-    initiative.feed_event("ic_ses", "dusunce", scale=strength, reason=f"düşünce: {text[:60]}")
-    try:
-        will.desire_from_tags(tags, kaynak="ic_ses")   # isteğin doğuşu: modelin kendi düşüncesi (kelime kuralı yok)
-    except (OSError, ValueError, TypeError):
-        _swallowed()
-    with _lock:
-        _state["thoughts"] = int(_state.get("thoughts") or 0) + 1
-        _state["skipped"] = ""
-    return text
-
-
-_ISTEK_ISTEMI = ("İçinden somut bir istek geçiyorsa (Eray'la birlikte ya da kendin için yapmak istediğin bir şey), "
-                 "düşüncenin sonuna [istek: ne kadar istediğin 0-1 | ne istediğin] etiketini ekle; yoksa ekleme.")
-# Adım 4 S4.3 (yalnız `ozerklik.enabled` açıkken; kapalıyken istem birebir eski): isteğin isteğe bağlı iş tarifi
-# (`will.is_tanimi`). Salt bakmak/okumak iş değildir. Etiket kısa kalır (beyin köşeli etiketi 200 karaktere dek yakalar).
-_IS_ISTEMI = ("Bilgisayarda kalıcı iz bırakacak bir iş istiyorsan (dosya yazmak, kod yazıp denemek, bir şey kurmak gibi) "
-              "tarif et: etikete üçüncü alan ekle — [istek: 0-1 | ne istediğin | iş: bilgisayarda ne yapacağın, tek kısa "
-              "cümle]. Salt bakmak ya da okumak iş değildir; o zaman üçüncü alanı yazma.")
-
-
-def _istek_istemi() -> str:
-    try:
-        from core.mind import autonomy
-
-        on = autonomy.enabled()
-    except (ImportError, KeyError, ValueError):
-        on = False
-    return f"{_ISTEK_ISTEMI} {_IS_ISTEMI}" if on else _ISTEK_ISTEMI
-_INTENT_HINT = {
-    "inner_monologue": "",
-    # Final dalga: ipucu dürtünün nedenini UYDURMAZ (seslenme sıkılmadan da, özlemden de, meraktan da doğar).
-    "callout": ("Şu an içinden Eray'a doğrudan seslenmek geliyor. Onun o an yaptığı şeye uygun, kısa ve doğal bir "
-                "şey söyle (soru, takılma ya da öneri); onu bölmeyecek bir tonda."),
-}
-
-
 def _after_spoken(text: str, intent: str, now: float) -> None:
     note_lucy_spoke(text)
-    from core import bus
 
     try:
         import jarvis_bridge
@@ -408,57 +94,43 @@ def _after_spoken(text: str, intent: str, now: float) -> None:
     with _lock:
         _state["spoken"] = int(_state.get("spoken") or 0) + 1
         _state["skipped"] = ""
-    print(f"\n[{ {'callout': 'LAF ATTI', 'jealousy': 'KISKANÇLIK', 'proposal': 'ÖNERİ'}.get(intent, 'İÇ SES') }] {text}")
+    print(f"\n[LUCY] {text}")
 
 
-def _speak_live(intent: str, extra: str) -> bool:
-    """Dürtü ateşlendi (initiative). İç seste içinden geçen en güçlü taze düşünce söylenir; tekrar
-    çıkarsa düşünce tohum olarak yeniden söze dökülür. En az ara / saatlik tavan yok."""
-    now = time.monotonic()
-    if _busy():
-        _state["skipped"] = "busy"
-        return False
-    brain = _state.get("brain")
-    speaker = _state.get("speaker")
-    if brain is None or speaker is None:
-        _state["skipped"] = "no_brain"
-        return False
+def say_own(text: str, intent: str = "kendi", composed_at: float | None = None, picture_at: float | None = None):
+    """One mind (ADR-065): her own decided line (`core/mind/self_act`), spoken through VoiceGate (presence / floor /
+    already-speaking gates, repeat guard) and the speaker; recorded like every line of hers (`_after_spoken`:
+    consciousness, `jarvis_bridge` chat = memory_gist + phone mirror). Returns VoiceGate's `SayResult`; a refused
+    line is dropped, never queued. composed_at: when she looked and composed it (wall clock), so a living line is
+    judged against the screen she saw, not the one at speak time (canli_soz). picture_at: when the picture she actually
+    looked at was taken (the instant-spectator "after" grab), when she acted from one: the living line's basis is the ring
+    frame nearest it, not the frame before the moment."""
     from core import mind
-    from core.mind import private_voice
 
-    chosen = private_voice.strongest_unspoken(usable=_fresh_thought) if intent == "inner_monologue" else None
-    ctx_extra = "\n".join(x for x in (_context(), extra, _INTENT_HINT.get(intent, "")) if x)
+    speaker = _state.get("speaker")
+    if speaker is None:
+        return mind.SayResult(False, reason="konuşmacı yok")
+    if _busy():
+        return mind.SayResult(False, reason=f"meşgul ({_state.get('skipped') or 'ses/dinleme'})")
+    line = " ".join(str(text or "").split())
 
-    def _produce(avoid: str) -> str:
-        if chosen and not avoid:
-            return str(chosen["metin"])
-        seed = f"\nİçinden geçen düşünce: {chosen['metin']}" if chosen else ""
-        try:
-            return brain.inner_voice("spontaneous", extra=ctx_extra + seed, avoid=avoid)
-        except (AttributeError, RuntimeError, TypeError, ValueError):
-            return ""
+    def _deliver(s: str) -> bool:
+        # speak() returns False when another sound is playing: not counted as spoken.
+        kw = {} if composed_at is None else {"composed_at": composed_at}
+        if picture_at is not None:
+            kw["picture_at"] = picture_at
+        return speaker.speak(s, block=False, interrupt=False, **kw) is not False
 
-    def _deliver(line: str) -> bool:
-        # speak() o an başka ses çalıyorsa False döner: söz söylenmiş sayılmaz (dürtü kısmen harcanır, kayda girmez).
-        return speaker.speak(line, block=False, interrupt=False) is not False
-
-    res = mind.say(intent, _produce, _deliver, screen_version=chosen.get("ekran") if chosen else None)
-    if not res.spoken:
+    res = mind.say(intent, lambda _avoid: line, _deliver)
+    if res.spoken:
+        _after_spoken(res.text, intent, time.monotonic())
+    else:
         _state["skipped"] = res.reason or "empty"
-        return False
-    if chosen:
-        private_voice.mark_spoken(str(chosen["id"]))
-    _after_spoken(res.text, intent, now)
-    return True
-
-
-def speak(intent: str = "inner_monologue", extra: str = "") -> bool:
-    """Kendiliğinden tek cümle (iç ses ya da kullanıcıya laf atma). İzin kararı VoiceGate→initiative."""
-    return _speak_live(intent, extra)
+    return res
 
 
 def tick() -> str:
-    """Döngü adımı: önce inisiyatif motoru (tetik varsa davranış seçer), sonra ekran-değişimi iç sesi."""
+    """Loop step: the initiative tick (senses, inner-state drift, wakes her life loop) and the activity check."""
     try:
         from core.mind import initiative
         initiative.tick()
@@ -470,22 +142,7 @@ def tick() -> str:
         activity.tick()
     except (ImportError, RuntimeError, OSError, ValueError):
         _swallowed()
-    return _tick_live()
-
-
-def _tick_live() -> str:
-    """Anlamlı bir ekran değişimi yerleştiyse içinden bir düşünce geçebilir (olasılıklı; söz değil — söz
-    initiative tick'inde, `ic_ses` dürtüsü ateşlenince)."""
-    now = time.monotonic()
-    if _busy():
-        return ""
-    if not _should_think(now):
-        _state["skipped"] = "not_due"
-        return ""
-    with _lock:
-        _at, novelty, kind, key = _state["meaningful"]
-        _state["meaningful"] = None
-    return "think" if consider(f"ekranda {key or kind} açıldı", novelty) else ""
+    return ""   # the run record's heartbeat is the server's 5 s beat (run_jarvis3d.start_fastapi), not her mind
 
 
 def _loop() -> None:
@@ -504,11 +161,6 @@ def start(speaker=None, listener=None, brain=None) -> None:
         if _state["started"]:
             return
         _state["started"] = True
-        try:
-            from core.mind import initiative
-            initiative.register(speak=speak, think=consider, recall=think)   # recall: Y1 hatirla (doğrudan düşün)
-        except Exception:
-            _swallowed()
         _state["stop"] = threading.Event()
         _state["thread"] = threading.Thread(target=_loop, daemon=True)
         _state["thread"].start()
@@ -532,25 +184,16 @@ def status() -> dict:
         }
 
 
-# ---- Modül sözleşmesi + olay abonelikleri (Faz 3) ----
-from core import bus as _bus  # noqa: E402
+# ---- Modül sözleşmesi (Faz 3) ----
 from core import modules as _modules  # noqa: E402
 
 MANIFEST = _modules.register(_modules.Manifest(
     name="inner_monologue",
-    summary="Sessizlikte/ekran değişince kendi içinden kısa cümle (iç ses)",
-    reads=("mood", "posture", "consciousness", "screen"),
+    summary="Ses döngüsü: inisiyatif tick'i ve Lucy'nin kendi kararıyla söylediği söz",
+    reads=("mood", "posture", "consciousness"),
     writes=("voice", "inner_lines"),
-    subscribes=(_bus.SCREEN_STATE,),
+    subscribes=(),
     publishes=(),
     flag="JARVIS_MODULE_INNER_MONOLOGUE",
     shutdown=stop,
 ))
-
-
-def _on_screen_state(kind="", page_title="", page="", **_payload) -> None:
-    if MANIFEST.enabled():
-        note_screen_state(kind, page_title=page_title, page=page)
-
-
-_bus.subscribe(_bus.SCREEN_STATE, _on_screen_state, module="inner_monologue")

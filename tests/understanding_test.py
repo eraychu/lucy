@@ -163,6 +163,81 @@ def engine():
               f"iki kez geçersiz → None, yeniden deneme sınırlı: {len(rc)}")
     with patch("core.llm_gateway.create", side_effect=RuntimeError("ağ yok")):
         check(U.understand("evet", source="voice", pending=[q]) is None, "model yok → None → iş kararı yok")
+    # 2026-12-05: a failed CALL (the whole chain failed) is tried once more, with the same message (no RETRY_NOTE).
+    fails = []
+
+    def _flaky(purpose, **kw):
+        fails.append(kw)
+        if len(fails) == 1:
+            raise ConnectionError("bağlantı koptu")
+        return _Resp(json.dumps(payload, ensure_ascii=False))
+
+    with patch("core.llm_gateway.create", side_effect=_flaky):
+        a3 = U.understand("Ne için lazım onay?", source="voice", pending=[q])
+    check(a3 is not None and len(fails) == 2, f"geçici çağrı hatası → bir kez yeniden denenir: {len(fails)}")
+    check(U.RETRY_NOTE not in fails[1]["messages"][-1]["content"] and fails[0]["messages"] == fails[1]["messages"],
+          "çağrı hatasında yeniden deneme AYNI mesajla (not yalnız geçersiz çıktı için)")
+    fails.clear()
+    with patch("core.llm_gateway.create", side_effect=lambda purpose, **kw: (fails.append(kw), (_ for _ in ()).throw(
+            ConnectionError("bağlantı koptu")))[1]):
+        check(U.understand("evet", source="voice", pending=[q]) is None and len(fails) == 1 + U.RETRIES,
+              f"sürekli bağlantı hatası → yeniden deneme sınırlı, sonra None: {len(fails)}")
+    # 2026-12-05 (security review 1): the retry matrix. Retried once: connection errors (also a connect timeout), overload
+    # and 5xx. Never: a read timeout (doubles the worst-case latency), 4xx / rate limit, an unknown error.
+    import anthropic
+    import httpx
+    import openai
+
+    req = httpx.Request("POST", "https://api.example.invalid/v1")
+
+    def _status(cls, code):
+        return cls("x", response=httpx.Response(code, request=req), body=None)
+
+    def _wrapped(outer, inner):
+        try:
+            try:
+                raise inner
+            except Exception as e:  # noqa: BLE001 — build a real __cause__ chain
+                raise outer from e
+        except Exception as x:  # noqa: BLE001
+            return x
+
+    matrix = [
+        ("ConnectionError", ConnectionError("koptu"), True),
+        ("openai connection error", openai.APIConnectionError(request=req), True),
+        ("anthropic connection error", anthropic.APIConnectionError(request=req), True),
+        ("httpx ConnectError", httpx.ConnectError("refused"), True),
+        ("httpx RemoteProtocolError", httpx.RemoteProtocolError("closed"), True),
+        ("connect timeout wrapped by the SDK", _wrapped(openai.APITimeoutError(request=req), httpx.ConnectTimeout("c")), True),
+        ("openai 500", _status(openai.InternalServerError, 500), True),
+        ("openai 503", _status(openai.InternalServerError, 503), True),
+        ("anthropic overloaded 529", _status(anthropic.APIStatusError, 529), True),
+        ("read timeout wrapped by the SDK", _wrapped(openai.APITimeoutError(request=req), httpx.ReadTimeout("r")), False),
+        ("openai timeout alone", openai.APITimeoutError(request=req), False),
+        ("anthropic timeout", anthropic.APITimeoutError(request=req), False),
+        ("httpx ReadTimeout", httpx.ReadTimeout("r"), False),
+        ("builtin TimeoutError", TimeoutError("zaman"), False),
+        ("429 rate limit", _status(openai.RateLimitError, 429), False),
+        ("401 auth", _status(openai.AuthenticationError, 401), False),
+        ("400 bad request", _status(openai.BadRequestError, 400), False),
+        ("unknown ZeroDivisionError", ZeroDivisionError(), False),
+        ("no provider RuntimeError", RuntimeError("Kullanılabilir LLM sağlayıcısı/anahtarı yok"), False),
+    ]
+    for name, exc, want in matrix:
+        check(U._worth_retrying(exc) is want, f"retry matrix: {name} -> {want}, got {not want}")
+    for name, exc, want in matrix:
+        fails.clear()
+        with patch("core.llm_gateway.create", side_effect=lambda purpose, e=exc, **kw: (fails.append(kw), (_ for _ in ()).throw(e))[1]):
+            check(U.understand("evet", source="voice", pending=[q]) is None and len(fails) == (1 + U.RETRIES if want else 1),
+                  f"understand calls for {name}: {len(fails)}")
+    from core import llm_gateway as _gw
+    from core.budget_pause import BudgetPaused
+
+    for exc in (_gw.RunawayLoop("sigorta"), _gw.Offline("internet yok"), BudgetPaused("understand", 1.0, 1.0)):
+        fails.clear()
+        with patch("core.llm_gateway.create", side_effect=lambda purpose, e=exc, **kw: (fails.append(kw), (_ for _ in ()).throw(e))[1]):
+            check(U.understand("evet", source="voice", pending=[q]) is None and len(fails) == 1,
+                  f"{type(exc).__name__}: bilerek tutulan çağrı yeniden denenmez: {len(fails)}")
     with patch.object(U, "enabled", return_value=False):
         check(U.understand("evet", source="voice", pending=[q]) is None, "bayrak kapalıyken anlama yok")
     check(U.understand("", source="voice") is None, "boş söz anlaşılmaz")
@@ -198,12 +273,12 @@ def context_pack():
 
 def gateway_purpose():
     from core import llm_gateway as G
-    from core.model_policy import chain_for
+    from core.model_policy import _load_config, chain_for
 
     check("understand" in G.NO_THINKING_PURPOSES and G.PURPOSE_TIMEOUT.get("understand"),
           "anlama: düşünme kapalı, kendi zaman aşımı")
     chain = chain_for("understand")
-    check(chain and chain != chain_for("__yok__") and all("8b" not in m for _p, m in chain),
+    check(chain and (_load_config().get("purposes") or {}).get("understand") and all("8b" not in m for _p, m in chain),
           f"anlama zinciri tanımlı, zayıf 8b modele düşmez: {chain}")
 
 

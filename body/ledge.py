@@ -85,14 +85,14 @@ class LedgeMixin:
     def _sit_on_window(self, source=None, hwnd=None) -> tuple[bool, str]:
         """Sesli/LLM 'pencereye otur': uygun pencereyi seç, üstüne taşı, kenarına otur.
 
-        `source`: the command's source; the seat is recorded under it (E1: a seat Eray ordered stays his).
+        `source`: the command's source; the seat is recorded under it (E1: the seat's owner is recorded as a fact; she may still leave it by her own decision).
         `hwnd` (C5 V1): only that window (a seat already chosen by score, `body/watch_seat`).
         """
         from core import posture
         src = posture.source_from_tag(f"cmd:{source}" if source else "_sit_on_ledge")
         if getattr(self, "_sitting", None) is not None:
             if source:
-                posture.gate("ledge_sitting", src, "pencereye otur (zaten kenarda)")  # E1: the seat becomes his
+                posture.gate("ledge_sitting", src, "pencereye otur (zaten kenarda)")  # E1: the seat is recorded as his
             return True, "zaten pencere kenarında"
         if self._dragging:
             return False, "şu an tutuluyor"

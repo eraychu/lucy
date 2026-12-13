@@ -22,7 +22,11 @@ _RULES: list[tuple[str, re.Pattern]] = [
     ("deferred", re.compile(r"^\s*YAPILMADI — ertelendi\b")),
     ("blocked", re.compile(r"^\s*(?:ACİL KILL-SWITCH|ACİL DURDURMA|KUM HAVUZU ENGELİ|repeat_loop:|YAPILMADI\b|"
                            r"Onaysız kod üretip çalıştırma güvenlik nedeniyle kapalı)")),
-    ("unverified", re.compile(r"^\s*DOĞRULANAMADI")),
+    # "Sent, not read back" (ADR-073 hands return evidence): the project's own result formats, listed here and nowhere
+    # else. `DOĞRULANAMADI ...` = the hand looked and the effect did not show; `<WORD> (... okunamaz): ...` = the hand
+    # could only send (key, request, command) and could not look (`GÖNDERİLDİ (okunamaz)`, `PLANLANDI (kabul edildi,
+    # sonucu okunamaz)`). A hand that reads the effect back reports the state it read instead (status stays `ok`).
+    ("unverified", re.compile(r"^\s*DOĞRULANAMADI|^\s*[A-ZÇĞİÖŞÜ]+\s\([^)\n]*okunamaz\)")),
     ("timeout", re.compile(r"^\s*[A-ZÇĞİÖŞÜ ]*ZAMAN AŞIMI")),
     ("empty", re.compile(r"^\s*(?:SONUÇ YOK|BULUNAMADI|\[Pano boş\]|BİLGİ: Doğrudan açılacak)")),
     ("error", re.compile(r"^\s*(?:[A-ZÇĞİÖŞÜ][A-ZÇĞİÖŞÜ ]*\s)?HATA(?:SI)?\b|^\s*Araç (?:çağrısı işlenemedi|hatası)"

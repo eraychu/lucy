@@ -17,6 +17,8 @@
  *   - hafif gülümseme (kısa süreli mutlu ifade)
  * Her durum değişiminde kesilebilir; asla konuşmanın üstüne binmez.
  */
+import { onPool } from './bodyOff.js';
+
 const A = 'animations/vrma_gen/mixamo/';
 const G = 'animations/vrma_gen/mixamo/Gestures Pack Basic/';
 const BEHAVIORS = [
@@ -48,7 +50,8 @@ export class IdleChoreography {
   _doRandom() {
     this.timer = 0;
     this.minIdle = 12 + Math.random() * 8;
-    const b = BEHAVIORS[Math.floor(Math.random() * BEHAVIORS.length)];
+    const pool = onPool(BEHAVIORS, (x) => x.url);   // config/body_off.json
+    const b = pool[Math.floor(Math.random() * pool.length)];
     try { this.onFire(b); } catch { /* yoksay */ }
     if (b.kind === 'smile') {
       try { this.setEmotion('happy', b.ms); } catch (e) { /* yoksay */ }

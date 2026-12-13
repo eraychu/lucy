@@ -219,6 +219,37 @@ def _mission_line(gorev_id: str) -> str:
         return ""
 
 
+RESUMABLE = ("açık", "başarısız", STOPPED)
+
+
+def _resumable_item(item: dict) -> bool:
+    return (item["status"] in RESUMABLE and item.get("kind") != "gorev" and not item.get("gorev_id")
+            and item.get("kaynak") != "lucy")
+
+
+def resumable(is_id: str, now: float | None = None) -> dict | None:
+    """Eray's open job `is_id` that an ordinary tool turn can pick up again, or None. An inline job (a turn Lucy ran
+    herself: it ended failed / open / cut short) has no mission behind it, so `hooks.kontrol` can never resume it; the
+    ledger item itself (goal + her last report) is all there is to continue. Not resumable here: a mission-backed
+    item (the task engine owns it), Lucy's own job (autonomy owns it), one that is running or waiting for Eray's
+    answer to a question (followup_for owns that), a closed or expired one."""
+    if not is_id:
+        return None
+    t = _now() if now is None else now
+    with _LOCK:
+        _load()
+        item = _job(is_id, t)
+        return dict(item) if item is not None and _resumable_item(item) else None
+
+
+def resumable_jobs(now: float | None = None) -> list[dict]:
+    """All of Eray's open jobs a tool turn can pick up (`resumable`), newest first."""
+    t = _now() if now is None else now
+    with _LOCK:
+        _load()
+        return [dict(x) for x in _open_items(t) if _resumable_item(x)]
+
+
 def running_id(task_id: str | None = None) -> str:
     """Şu an süren işin kimliği (Lucy bir araç turunda) ya da "". `task_id`: kesilen kullanıcı turunun kimliği
     (`lane.turn_task`) → YALNIZ o turun işi hâlâ çalışıyorsa onun kimliği (tur 8 N1; "" → o turda iş yok). None →
@@ -480,13 +511,17 @@ def _result(answer: str, statuses: list[str]) -> str | None:
 
 
 def on_turn_done(goal: str, answer: str, statuses: list[str], *, lane: str = "", task_id: str = "",
-                 cancelled: bool = False, now: float | None = None) -> dict | None:
+                 cancelled: bool = False, now: float | None = None, unrun: bool = False) -> dict | None:
     """Araç şeridi turu bitti: sonucu işe yaz. `task_id`: turun kimliği (`begin`) — sonuç YALNIZ o turun işine
     yazılır (devam turunda asıl iş). Tur sürerken iş kapandıysa (Eray vazgeçti) iş yeniden açılmaz. `cancelled`: tur
     kesildi → iş "durduruldu" (açık kalır). Sonuçsuz yeni iş (araç yok, soru yok, söz yok) defterde kalmaz.
-    `task_id` yoksa (tur başında açılmamış kayıt) `lane == "tool"` ise yeni bir iş yazılır — "devam" sezgisi yok."""
+    `task_id` yoksa (tur başında açılmamış kayıt) `lane == "tool"` ise yeni bir iş yazılır — "devam" sezgisi yok.
+    `unrun`: denetimin son itirazı yalnız "çalıştırılıp görülmedi" (iş var, denenmedi): "yapıldı" kalır, `denenmedi`
+    işaretlenir (okuma tarafı "doğrulandı" demez)."""
     t = _now() if now is None else now
-    ans = " ".join(str(answer or "").split())
+    from core.turn.lane import CANCEL_MARK   # the cancelled-turn mark is a marker, not words: it is never a job's "last"
+
+    ans = " ".join(str(answer or "").replace(CANCEL_MARK, "").split())
     status = STOPPED if cancelled else _result(ans, list(statuses))
     with _LOCK:
         _load()
@@ -513,6 +548,10 @@ def on_turn_done(goal: str, answer: str, statuses: list[str], *, lane: str = "",
         if target.get("soru_id"):   # önceki soru kapanır (iş bitti ya da Lucy yeniden soruyor)
             _close_question(target, status)
         target.update(status=status, updated=t, last=ans[:160], tools=list(statuses)[-6:])
+        if unrun and status == "yapıldı":
+            target["denenmedi"] = True
+        else:
+            target.pop("denenmedi", None)
         if status != STOPPED:
             target.pop("neden", None)   # durdurma nedeni yalnız durmuş işte anlamlı (geç dönen iptal onu korur)
         if status == "netleştirme bekliyor":
@@ -625,11 +664,14 @@ def _which_questions(_pending) -> list:
     return [q for q in _pending.get_open() if q.kind == "netlestirme" and "vazgec_sozu" in q.details]
 
 
-def ask(text: str, about: str, *, istek: bool, vazgec: bool, now: float | None = None):
+def ask(text: str, about: str, *, istek: bool, vazgec: bool, now: float | None = None, kanal: str = ""):
     """Lucy netleştirme soruyor (iş yapılmadı). Her zaman TEK soru: aynı söz için açık "hangi iş?" sorusu varsa o
     kullanılır; başka bir sözün "hangi iş?" sorusu yerini yenisine bırakır. `istek`: söz bir iş isteği → iş deftere
     "netleştirme bekliyor" olarak açılır (cevap o işin devamıdır, `followup_for`). `vazgec`: hangi işten vazgeçildiği
-    belli değil (cevap işi kimliğiyle kapatır, `settle_answers` soruyu kapatır). Dönüş: soru."""
+    belli değil (cevap işi kimliğiyle kapatır, `settle_answers` soruyu kapatır). `kanal`: the door the asked-about words came
+    in by ("ses" | "qt" | "http"); it stays on the ledger item, so the follow-up turn (the answer to the question) runs
+    under the STRICTER of its own door and this one: an HTTP request cannot continue under the voice's door (review S1).
+    Dönüş: soru."""
     from core.mind import pending as _pending
 
     t = _now() if now is None else now
@@ -651,8 +693,11 @@ def ask(text: str, about: str, *, istek: bool, vazgec: bool, now: float | None =
         with _LOCK:
             _load()
             if not any(x.get("soru_id") == q.id for x in _ITEMS):
-                _ITEMS.append({"id": _new_id(), "goal": text[:160], "created": t, "status": "netleştirme bekliyor",
-                               "updated": t, "soru_id": q.id})
+                item = {"id": _new_id(), "goal": text[:160], "created": t, "status": "netleştirme bekliyor",
+                        "updated": t, "soru_id": q.id}
+                if kanal:
+                    item["kanal"] = str(kanal)
+                _ITEMS.append(item)
                 _trim()
                 _save()
     return q
@@ -692,6 +737,9 @@ def _state_text(x: dict) -> str:
         return "kendi işin olarak şu an sürüyor" if x.get("kaynak") == "lucy" else "şu an çalışıyor"
     if x["status"] == STOPPED and x.get("neden"):
         return f"durduruldu — neden: {x['neden']}"
+    if x["status"] == "başarısız" and x.get("last"):
+        # a status word alone once made her retract real work: the line carries what her last report said happened
+        return f"başarısız (son raporun: «{str(x['last'])[:110]}»)"
     return x["status"]
 
 
@@ -705,7 +753,9 @@ def prompt_line(now: float | None = None) -> str:
     if not items and not done:
         return ""
     parts = [f"{_goal_text(x)} → {_state_text(x)} ({_ago(t - float(x['updated']))})" for x in items]
-    parts += [f"\"{x['goal'][:50]}\" → yapıldı, doğrulandı ({_ago(t - float(x['updated']))})" for x in done]
+    parts += [f"\"{x['goal'][:50]}\" → " + ("yapıldı ama çalıştığı denenmedi/görülmedi" if x.get("denenmedi")
+                                             else "yapıldı, doğrulandı") + f" ({_ago(t - float(x['updated']))})"
+              for x in done]
     return ("- İşlerin (görev defteri): " + "; ".join(parts) + ". Açık işi unutma: Eray'ın şimdiki sözü onun devamı "
             "olabilir; bitirince ya da yapamazsan sonucu kendin söyle. Yapılmamış işi yapıldı gibi anlatma.")
 

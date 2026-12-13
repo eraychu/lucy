@@ -9,6 +9,7 @@ from __future__ import annotations
 from core.arac.kayit import Arac, Olgular
 
 _BEYIN = frozenset({"beyin"})
+_YASAM = frozenset({"yasam"})   # her life loop hands (`el`): read-only
 _BEYIN_TAM = frozenset({"beyin_tam"})
 
 
@@ -28,8 +29,8 @@ def _ps_tarifi() -> str:
         v1 = bool(config.get("kirmizi_cizgi.v1"))
     except (ImportError, KeyError, ValueError):
         v1 = False
-    onay = ("Eray'ın isteği onay gerektirmez; sistem yalnız üç çizgide (geri alınamaz yıkım, para, Eray "
-            "adına dışarı giden iş) sorar." if v1 else
+    onay = ("Eray'ın isteği onay gerektirmez; sistem yalnız iki çizgide (geri alınamaz yıkım, "
+            "para) sorar." if v1 else
             "Yalnızca silme/sistem/şifre/ödeme/dış gönderim onay ister.")
     return ("Windows PowerShell komutu çalıştırır (paket/program kurulumu, python/test çalıştırma, sistem "
             "sorguları). " + onay)
@@ -126,7 +127,7 @@ ARACLAR = (
                              'proactive_chat': {'type': 'boolean'},
                              'quiet_mode': {'type': 'boolean'},
                              'pose': {'type': 'string',
-                                      'enum': ['standing', 'sitting', 'lying_side', 'sleeping', 'sulking']}},
+                                      'enum': ['standing', 'sitting', 'lying_side']}},
               'required': []},
         yurut=_eski('set_behavior_mode'),
         etki='yerel_yazma',
@@ -144,6 +145,6 @@ ARACLAR = (
         yurut=_kod_degisiklikleri,
         etki='okuma',
         aileler=('oz_kod',),   # reachable: the understanding layer routes "what changed in you" here
-        kanallar=_BEYIN, grup='yerlesik', sira=1000,
+        kanallar=_BEYIN | _YASAM, grup='yerlesik', sira=1000, kendi_cikti=True,
     ),
 )

@@ -120,6 +120,13 @@ def _is_protected_path(path: Path, write_mode: bool = False) -> bool:
     low = _norm_mixed(str(path))
     if any(part in low for part in BLOCKED_NAME_PARTS):
         return True
+    try:   # 6l: the RESOLVED file (a link, a short name, another spelling of the token file / `.env`), not only its name
+        from core import secret_guard
+
+        if secret_guard.is_secret_path(str(path)):
+            return True
+    except ImportError:
+        pass
     if any(d in {p.lower() for p in path.parts} for d in (".git", ".venv", "__pycache__")):
         return True
     if write_mode and any(s in low for s in ("c:\\windows", "c:/windows", "\\program files", "/program files")):
@@ -205,17 +212,154 @@ Write-Output ("TAMAM::" + $path + "::" + (Test-Path -LiteralPath $path))
 """
 
 
-def restore_file(name: str) -> str:
+def _bin_roots() -> list[Path]:
+    """`X:\\$Recycle.Bin` of every fixed drive (the Shell's bin namespace is the union of these)."""
+    roots: list[Path] = []
+    try:
+        mask = ctypes.windll.kernel32.GetLogicalDrives()
+        for i in range(26):
+            if mask & (1 << i):
+                drive = f"{chr(65 + i)}:\\"
+                if ctypes.windll.kernel32.GetDriveTypeW(drive) == 3:   # DRIVE_FIXED
+                    roots.append(Path(drive) / "$Recycle.Bin")
+    except (OSError, AttributeError):
+        pass
+    return roots
+
+
+def _bin_entries(roots) -> list | None:
+    """All `$I` metadata entries (DirEntry) of the readable bin folders; None when no folder is readable.
+    Listing is cheap (names + mtimes come with the directory scan); reading each record is what costs."""
+    out, readable = [], False
+    for root in roots:
+        try:
+            sids = [e.path for e in os.scandir(root) if e.is_dir()]
+        except OSError:
+            continue
+        for sid in sids:
+            try:
+                entries = list(os.scandir(sid))
+            except OSError:
+                continue            # other users' folders are not accessible
+            readable = True
+            out.extend(e for e in entries if e.name.upper().startswith("$I"))
+    return out if readable else None
+
+
+def _bin_read(entries, deadline: float, cache: dict) -> bool:
+    """Read the `$I` records of `entries` in parallel (small-file reads are latency bound: antivirus) into `cache`
+    {path: (original path, $R path, mtime)}. Returns False when the deadline cut the work short."""
+    from concurrent.futures import ThreadPoolExecutor
+    todo = [e for e in entries if e.path not in cache]
+    complete = True
+
+    def one(e):
+        nonlocal complete
+        if time.time() > deadline:
+            complete = False
+            return
+        try:
+            orig = _recycle_record_path(Path(e.path).read_bytes())
+            rpath = os.path.join(os.path.dirname(e.path), "$R" + e.name[2:])
+            cache[e.path] = (orig, rpath, e.stat().st_mtime) if orig and os.path.lexists(rpath) else None
+        except OSError:
+            cache[e.path] = None
+
+    if todo:
+        with ThreadPoolExecutor(max_workers=24) as pool:
+            list(pool.map(one, todo))
+    return complete
+
+
+def _bin_find(want: str, roots=None, budget: float = 30.0):
+    """Find bin items whose original name contains `want` (case-insensitive) WITHOUT walking the whole bin through
+    the Shell COM namespace (that took ~200 s on a 40k-item bin). A `$R<id><.ext>` item keeps the original extension,
+    so a wanted name that ends in an extension first reads only the `$I` records with a matching extension; the
+    rest of the bin is read only when that finds nothing. Returns (hits, all_names_sample, complete) with hits
+    = [(name, original dir, $R path, $I path, mtime)], or None when the bin cannot be read at all."""
+    entries = _bin_entries(roots if roots is not None else _bin_roots())
+    if entries is None:
+        return None
+    deadline, cache = time.time() + budget, {}
+    low = want.casefold()
+    m = re.search(r"\.([A-Za-z0-9_~-]{1,12})$", want)
+    complete, passes = True, []
+    if m:
+        tail = m.group(1).casefold()
+        passes.append([e for e in entries if "." in e.name and e.name.rpartition(".")[2].casefold().startswith(tail)])
+    passes.append(entries)
+    hits = []
+    for batch in passes:
+        complete = _bin_read(batch, deadline, cache) and complete
+        hits = []
+        for e in batch:
+            rec = cache.get(e.path)
+            if not rec:
+                continue
+            orig, rpath, mt = rec
+            name = os.path.basename(orig)
+            if low in name.casefold():
+                hits.append((name, os.path.dirname(orig), rpath, e.path, mt))
+        if hits:
+            break
+    sample = sorted((r for r in cache.values() if r), key=lambda r: -r[2])[:12]
+    return hits, [os.path.basename(r[0]) for r in sample], complete
+
+
+def restore_file(name: str, _roots=None) -> str:
     """Geri Dönüşüm Kutusu'ndaki öğeyi ÖZGÜN yerine geri getirir (geri alınabilir → R1, onaysız) ve doğrular.
 
     Canlı test 3b (2026-11-19): "geri getirir misin" için araç yoktu; Lucy PowerShell COM komutu yazdı, onay sorusu
     komutu okudu, iki kez onay istedi. Ad (yol değil) ile çalışır; birden fazla eşleşmede tahmin etmez, sorar.
+    2026-12-05: gerçek kutuda (40 bin öğe) Shell COM taraması ~200 sn sürüp zaman aşımına düşüyordu; artık `$I`
+    kayıtlarından aranır (`_bin_find`), kutu okunamıyorsa eski COM yolu yedek kalır.
     """
     if sys.platform != "win32":
         return "HATA: Geri Dönüşüm Kutusu yalnız Windows'ta."
-    want = re.split(r"[\\/]", str(name or "").strip().strip('"'))[-1]
+    given = str(name or "").strip().strip('"')
+    parts = re.split(r"[\\/]", given)
+    want = parts[-1]
     if not want:
         return "HATA: geri getirilecek öğenin adını ver (ör. 'api.txt')."
+    found = _bin_find(want, _roots)
+    if found is None:
+        return _restore_via_shell(want)
+    hits, sample, complete = found
+    if len(parts) > 1:   # a directory was given: prefer the deleted copies that lived there
+        there = [h for h in hits if os.path.normcase(h[1]) == os.path.normcase(os.path.dirname(given))]
+        hits = there or hits
+    exact = [h for h in hits if h[0].casefold() == want.casefold()]
+    if len(exact) == 1:
+        hits = exact
+    if not hits:
+        if not complete:
+            return "ZAMAN AŞIMI: Geri Dönüşüm Kutusu 30 sn içinde taranamadı; yeniden dene."
+        return (f"BULUNAMADI: Geri Dönüşüm Kutusu'nda '{want}' yok. İçindekilerden bazıları: "
+                f"{' | '.join(sample) or '(boş)'}. Tahminle başka öğe getirme; Eray'a sor.")
+    if len(hits) > 1:
+        shown = " | ".join(f"{h[0]} ({h[1]})" for h in sorted(hits, key=lambda h: -h[4])[:8])
+        return f"DOĞRULANAMADI: '{want}' ile birden fazla öğe eşleşti: {shown}. Hangisi olduğunu Eray'a sor."
+    hname, hdir, rpath, ipath, _ = hits[0]
+    if not os.path.isdir(hdir):
+        return f"HATA: öğenin özgün klasörü artık yok ({hdir}); nereye konacağını Eray'a sor."
+    dest = os.path.join(hdir, hname)
+    if os.path.lexists(dest):
+        return f"DOĞRULANAMADI: {dest} yerinde zaten başka bir öğe var; üzerine yazmadım. Eray'a sor."
+    try:
+        os.rename(rpath, dest)          # same drive: the bin lives on the item's own volume
+    except OSError as exc:
+        return f"GERİ GETİRME HATASI: {exc}"
+    try:
+        os.remove(ipath)                # the bin forgets the item (what the Shell does after a restore)
+    except OSError:
+        _swallowed("restore_file: $I kaydı silinemedi")
+    if os.path.lexists(dest) and not os.path.lexists(rpath):
+        return f"GERİ GETİRİLDİ (doğrulandı): {dest}"
+    return f"DOĞRULANAMADI: {dest} yerinde görünmüyor. 'Geri getirdim' deme."
+
+
+def _restore_via_shell(want: str) -> str:
+    """Old path (Shell COM enumeration): only when no `$Recycle.Bin` folder can be read directly."""
     env = dict(os.environ, LUCY_RESTORE_NAME=want)   # ad komut metnine gömülmez (enjeksiyon yok)
     try:
         res = subprocess.run(["powershell", "-NoProfile", "-Command", _RESTORE_PS], capture_output=True, text=True,
@@ -452,6 +596,10 @@ def _looks_like_url(text: str) -> bool:
     return bool(_URL_LIKE_RE.match(low))
 
 
+STARTFILE_WAIT_SEC = 8.0   # engineering bound on a ShellExecute that may sit behind a Windows dialog
+QUIET_SETTLE_SEC = 1.5     # engineering: a launched window needs about this long to appear (and to take the foreground)
+
+
 def _launch_browser(name: str, url: str = "", explicit: bool = False) -> str:
     """Tarayıcıyı exe ile açar; tercihi/alışkanlığı günceller. Başarısızsa ""."""
     try:
@@ -461,14 +609,51 @@ def _launch_browser(name: str, url: str = "", explicit: bool = False) -> str:
     exe = browser_exe(name)
     if not exe:
         return ""
+    quiet, before = _quiet_begin()   # a protected game runs: launched without activation, the foreground is read back
     try:
-        subprocess.Popen([exe] + ([url] if url else []), close_fds=True)
+        subprocess.Popen([exe] + ([url] if url else []), close_fds=True, **_popen_kwargs(quiet))
     except Exception as exc:
         return f"TARAYICI AÇMA HATASI: {exc}"
     note = preferences.note_explicit_browser(name) if explicit else preferences.remember_browser(name)
     label = preferences.DISPLAY.get(name, name)
     head = f"{label} açıldı: {url}" if url else f"{label} başlatıldı."
+    if quiet:
+        head = (f"{label} için açma komutu verildi: {url}" if url else f"{label} için başlatma komutu verildi.")
+        head += " Pencerenin göründüğü doğrulanmadı." + _quiet_end(before)
     return head + (f" {note}" if note else "")
+
+
+def _quiet_begin() -> tuple:
+    """(quiet, foreground title before): quiet = a kernel-anti-cheat-protected game is running (HARD LIMIT: a launch may
+    start, but must not take the foreground from the game)."""
+    try:
+        from tools import desk_home
+
+        quiet = desk_home.quiet_launch()
+        return quiet, desk_home.foreground_before(quiet)
+    except Exception:  # noqa: BLE001 — a launch is never worth failing on the sensor
+        _swallowed()
+        return False, None
+
+
+def _popen_kwargs(quiet: bool) -> dict:
+    try:
+        from tools import desk_home
+
+        return desk_home.popen_kwargs(quiet)
+    except Exception:  # noqa: BLE001
+        _swallowed()
+        return {}
+
+
+def _quiet_end(before) -> str:
+    try:
+        from tools import desk_home
+
+        return desk_home.focus_note(before, settle=QUIET_SETTLE_SEC)
+    except Exception:  # noqa: BLE001
+        _swallowed()
+        return ""
 
 
 def open_url(url: str, browser: str = "") -> str:
@@ -488,8 +673,7 @@ def open_url(url: str, browser: str = "") -> str:
         res = _launch_browser(name, raw, explicit=explicit)
         if res and not res.startswith("TARAYICI AÇMA HATASI"):
             return res
-    os.startfile(raw)
-    return f"Varsayılan tarayıcıda açıldı: {raw}"
+    return _startfile(raw, f"Varsayılan tarayıcıda açıldı: {raw}")
 
 
 def _path_like(raw: str) -> bool:
@@ -523,6 +707,57 @@ def _note_own_open(p: Path) -> None:
         _swallowed()
 
 
+def _startfile(target: str, done: str) -> str:
+    """`os.startfile` with a bound. ShellExecute can block for good while Windows shows its own dialog ("Bir uygulama
+    seçin" for a type with no default app, seen live 2026-11-29: the tool call never returned and the turn hung).
+    A call that has not returned is reported as unverified — the window change note says what is on screen."""
+    import threading
+
+    box: dict = {}
+    quiet, before = _quiet_begin()   # a protected game runs: SW_SHOWNOACTIVATE, foreground read back (never fronted)
+    kw: dict = {"show_cmd": 4} if quiet else {}   # tools/desk_home.SW_SHOWNOACTIVATE
+
+    def _run() -> None:
+        try:
+            os.startfile(target, **kw)
+        except OSError as exc:
+            box["err"] = exc
+
+    th = threading.Thread(target=_run, daemon=True, name="startfile")
+    th.start()
+    th.join(STARTFILE_WAIT_SEC)
+    if th.is_alive():
+        return (f"DOĞRULANAMADI: Windows açma komutu {STARTFILE_WAIT_SEC:.0f} sn içinde dönmedi: {target}. Ekranda Windows'un "
+                "kendi penceresi (ör. uygulama seçimi) bekliyor olabilir. 'Açtım' deme; ekrana bak."
+                + (_quiet_end(before) if quiet else ""))
+    if "err" in box:
+        return f"AÇMA HATASI: {box['err']}"
+    if quiet:
+        return (f"Açma komutu verildi: {target}. Pencerenin göründüğü doğrulanmadı (bu yolda pencere kanıtı yok)."
+                + _quiet_end(before))
+    return done
+
+
+def _open_file_in_browser(p: Path, browser: str) -> str:
+    """A local file opened in a NAMED browser (file URI): no default-app question, and Eray's browser preference for
+    web pages is not touched (this is not him choosing a browser). "" when that browser is not installed."""
+    try:
+        from core import preferences
+
+        name = preferences.normalize_browser(browser)
+        exe = browser_exe(name) if name else ""
+        if not exe:
+            return ""
+        quiet, before = _quiet_begin()
+        subprocess.Popen([exe, p.as_uri()], close_fds=True, **_popen_kwargs(quiet))
+        if quiet:
+            return (f"Dosya {preferences.DISPLAY.get(name, name)} ile açma komutu verildi: {p}. Pencerenin göründüğü "
+                    "doğrulanmadı." + _quiet_end(before))
+        return f"Dosya {preferences.DISPLAY.get(name, name)} ile açıldı: {p}"
+    except Exception as exc:  # noqa: BLE001 - a failed launch is an honest tool result, never a raise
+        return f"TARAYICI AÇMA HATASI: {exc}"
+
+
 def open_target(target: str, browser: str = "") -> str:
     raw = (target or "").strip()
     if not raw:
@@ -548,8 +783,7 @@ def open_target(target: str, browser: str = "") -> str:
 
         if apps.uri_scheme(raw):
             # Protocol URI (ms-settings:, spotify:, steam://…): the OS handler opens it (no list; T6).
-            os.startfile(raw)
-            return f"Açıldı: {raw}"
+            return _startfile(raw, f"Açıldı: {raw}")
 
         tarayici = _browser_key(raw)
         if tarayici:
@@ -563,14 +797,17 @@ def open_target(target: str, browser: str = "") -> str:
                 return "HATA: Korumalı dosya/klasör açılamaz."
             _note_own_open(p)   # Y2 T3: her own-space window is not Eray looking (perception/own_space_watch)
             if p.is_dir():
-                os.startfile(str(p))
-                return f"Klasör açıldı: {p}"
+                return _startfile(str(p), f"Klasör açıldı: {p}")
             if p.is_file():
                 if apps.executable_target(str(p)):
                     # Runs a program: `red_line` already judged it as `komut` (core/arac/sistem.py `_open_etki`).
                     return apps.launch_verified(apps.Aday(p.stem, "path", str(p)))
-                os.startfile(str(p))   # any document type: the OS default handler (no extension list; T6)
-                return f"Dosya açıldı: {p}"
+                if browser:   # she (or Eray) named a browser for this file: that browser opens it
+                    res = _open_file_in_browser(p, browser)
+                    if res:
+                        return res
+                # any document type: the OS default handler (no extension list; T6)
+                return _startfile(str(p), f"Dosya açıldı: {p}")
             if _path_like(raw):
                 return f"BULUNAMADI: {p} yok. Tahminle başka bir şey açma; yolu Eray'a sor."
 
@@ -607,10 +844,26 @@ def run_powershell(command: str, timeout: int = 45, cwd: str = "") -> str:
     low = _norm_mixed(cmd)
     if any(part in low for part in BLOCKED_NAME_PARTS):
         return "HATA: Korumalı dosyalara (.env / jarvis.db) PowerShell üzerinden erişilemez."
+    try:   # HARD LIMIT (PLAY_LOOP_DESIGN AM-1): a script that sends input / moves the cursor / grabs the foreground
+        from perception import anticheat   # does not run while a protected game is up; other scripts run as before
+
+        block = anticheat.script_refusal(cmd, fresh=True)
+    except Exception:  # noqa: BLE001 — unreadable sensor = not blocking (the sensor itself never raises)
+        _swallowed()
+        block = ""
+    if block:
+        return block
 
     work_dir = _resolve_path(cwd) if cwd else BASE_DIR
     if not work_dir.is_dir():
         work_dir = BASE_DIR
+    try:   # 6l: last backstop on EVERY path (red-line gate, legacy gate, task engine): the resolved targets of the command
+        from core import secret_guard
+
+        if secret_guard.command_reason(cmd, str(work_dir)):
+            return "HATA: Bu komut Lucy'nin çekirdeğinin anahtarına ya da kapısına uzanıyor; çekirdek güvende kalır."
+    except ImportError:
+        pass
 
     wrapped = f"[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; {cmd}"
     # T5: a tracked job (Job Object tree + log readers). The old subprocess.run(timeout) killed only powershell.exe;
@@ -626,11 +879,30 @@ def run_powershell(command: str, timeout: int = 45, cwd: str = "") -> str:
     if job.state == proc_handles.FAILED:
         return f"KOMUT HATASI: {job.reason}"
     if job.state == proc_handles.RUNNING:
+        try:   # security fix 5: this box started the job -> `process_stop <id>` in the same turn/task needs no judge
+            from core.turn import provenance
+
+            provenance.note_own_job(job.id)
+        except ImportError:
+            pass
         so_far = job.tail("out", 1500).strip()
-        return (f"[SÜRÜYOR: iş {job.id} | PID {job.pid} | DİZİN: {work_dir}]\n"
-                f"Komut {timeout} sn içinde bitmedi; öldürülmedi, arka planda çalışmaya devam ediyor. Bittiğini "
-                f"söylemeden önce process_status / process_output ile ('{job.id}') doğrula; gerekirse process_stop."
-                + (f"\n[şu ana kadarki çıktı]\n{so_far}" if so_far else ""))
+        # The header and the guidance are the CORE's own text (the id is minted by `proc_handles` as "P<n>", the pid is
+        # an int): outside the data boundary and not a content trace. The working folder and the command's output are
+        # data. (`Parcali` built directly like `tools/desk_control._guided`: the ids are not third-party values.)
+        from core.redline.icerik import Parcali
+
+        # secfix6 LOW 4: every interpolated value must be core-minted — the id must look like "P<n>" (else it goes in as
+        # data), the pid and the wait are ints.
+        jid_parca = (not re.fullmatch(r"P\d+", str(job.id)), str(job.id))
+        return Parcali((
+            (False, "[SÜRÜYOR: iş "), jid_parca, (False, f" | PID {int(job.pid)} | "),
+            (True, f"DİZİN: {work_dir}"),
+            (False, f"]\nKomut {int(float(timeout))} sn içinde bitmedi; öldürülmedi, arka planda çalışmaya devam ediyor. "
+                    "Bittiğini söylemeden önce process_status / process_output ile ('"),
+            jid_parca,
+            (False, "') doğrula; gerekirse process_stop."),
+            *(((False, "\n[şu ana kadarki çıktı]\n"), (True, so_far)) if so_far else ()),
+        ))
     if job.state in (proc_handles.STOPPED, proc_handles.KILLED):
         return f"HATA: Komut durduruldu ({job.reason or job.state}); süreç ağacı sonlandırıldı."
     out = job.head("out", 10000).strip()
@@ -702,6 +974,146 @@ Write-Output "NO_MEDIA"
         return f"MEDYA BİLGİ HATASI: {exc}"
 
 
+# Transport commands served WITHOUT a key event (anti-cheat hard limit): the method of the current media session
+# (Windows.Media.Control, the same API `_get_now_playing` reads). Fixed names, never taken from the model's text.
+_MEDIA_SESSION_METHOD = {
+    "play_pause": "TryTogglePlayPauseAsync", "play": "TryPlayAsync", "pause": "TryPauseAsync",
+    "stop": "TryStopAsync", "next": "TrySkipNextAsync", "prev": "TrySkipPreviousAsync", "previous": "TrySkipPreviousAsync",
+}
+_VOLUME_STEP_PCT = 2.0   # engineering: what one Windows volume key press moves
+
+
+_VOLUME_KEYS = ("volume_up", "volume_down", "mute")
+_READBACK_WAIT_S = 0.35    # engineering: the audio endpoint / media session settle after a key or a session call
+_READBACK_RETRY_S = 0.8    # engineering: one more look for transport commands (the session reports late)
+
+
+def _parse_now_playing(text: str) -> dict:
+    """Format matching on `_get_now_playing`'s own output: "PLAYING: artist - title [Status | app]" or "SPOTIFY: window
+    title"; anything else = no media session. -> {"title", "status", "app"} ("status" "" when the source gives none)."""
+    t = str(text or "").strip()
+    m = re.match(r"^PLAYING:\s*(.*?)\s*\[([^|\]]*)\|\s*([^\]]*)\]\s*$", t, re.S)
+    if m:
+        return {"title": m.group(1).strip(), "status": m.group(2).strip(), "app": m.group(3).strip()}
+    if t.startswith("SPOTIFY:"):
+        return {"title": t[len("SPOTIFY:"):].strip(), "status": "", "app": "Spotify"}
+    return {"title": "", "status": "", "app": "", "none": True}
+
+
+def _media_snapshot(key: str) -> tuple:
+    """What `key` is meant to change, read NOW -> (state, why). Volume keys: Core Audio {level, muted}; transport keys: the
+    media session. `state` is None (and `why` says why) when it cannot be read."""
+    try:
+        if key in _VOLUME_KEYS:
+            from tools.desk_system import AUDIO
+
+            s = AUDIO.get()
+            return {"level": float(s.get("level") or 0.0), "muted": bool(s.get("muted"))}, ""
+        raw = _get_now_playing()
+        if raw.startswith("MEDYA BİLGİ HATASI"):
+            return None, raw[:120]
+        return _parse_now_playing(raw), ""
+    except Exception as exc:  # noqa: BLE001 — an unreadable state is a fact the result states, never a crash
+        _swallowed()
+        return None, f"{type(exc).__name__}: {str(exc)[:80]}"
+
+
+def _media_changed(key: str, before: dict, after: dict) -> bool:
+    if key in _VOLUME_KEYS:
+        return abs(after["level"] - before["level"]) >= 0.5 or after["muted"] != before["muted"]
+    return (before.get("title"), before.get("status"), bool(before.get("none"))) != \
+           (after.get("title"), after.get("status"), bool(after.get("none")))
+
+
+def _media_pair(key: str, before: dict, after: dict) -> str:
+    """The state before -> after as a fact line (Turkish, her runtime text)."""
+    if key in _VOLUME_KEYS:
+        yn = lambda v: "evet" if v else "hayır"   # noqa: E731
+        return (f"ses %{before['level']:.0f} → %{after['level']:.0f}; sessiz {yn(before['muted'])} → {yn(after['muted'])}")
+
+    def one(s: dict) -> str:
+        return "aktif medya oturumu yok" if s.get("none") else f"{s.get('status') or 'durum yok'}: {s.get('title') or '?'}"
+
+    if not before.get("none") and not after.get("none") and before.get("title") == after.get("title"):
+        return f"{before.get('status') or 'durum yok'} → {after.get('status') or 'durum yok'} («{after.get('title') or '?'}»)"
+    return f"{one(before)} → {one(after)}"
+
+
+def _media_with_readback(key: str, lead: str, before, before_why: str, head: str = "GÖNDERİLDİ") -> str:
+    """After the key / session call: read the state back and return it as a fact (ADR-073: a hand returns evidence; "sent"
+    is not "done"). Changed -> `lead` + the state before -> after (status `ok`); readable but unchanged -> `DOĞRULANAMADI`;
+    not readable -> `<head> (okunamaz)`. Both unverified forms classify as `unverified` (`core/tool_result.py`)."""
+    time.sleep(_READBACK_WAIT_S)
+    after, why = _media_snapshot(key)
+    if before is not None and after is not None and key not in _VOLUME_KEYS and not _media_changed(key, before, after):
+        time.sleep(_READBACK_RETRY_S)
+        after, why = _media_snapshot(key)
+    if before is None or after is None:
+        return f"{head} (okunamaz): {lead}; etkisini okuyamadım ({before_why or why or 'durum okunamadı'})."
+    pair = _media_pair(key, before, after)
+    if _media_changed(key, before, after):
+        return f"{lead}. Okunan durum: {pair}."
+    return f"DOĞRULANAMADI: {lead}; okunan durum değişmedi: {pair}."
+
+
+def _media_without_input(key: str, block: str) -> str:
+    """A protected game is running: no key event is sent. The same request is served through the audio device (volume,
+    mute: Core Audio, `tools/desk_system.AUDIO`) or the media session (play / pause / next ...) when that works; else the
+    refusal `block` is the result, with what the key-free route said. A served request returns the state read back."""
+    why = ""
+    try:
+        if key in _VOLUME_KEYS:
+            from tools.desk_system import AUDIO
+
+            now = AUDIO.get()   # unreadable audio device -> nothing is changed, the refusal stands (except below)
+            before = {"level": float(now.get("level") or 0.0), "muted": bool(now.get("muted"))}
+            lead = f"Medya komutu uygulandı: {key} (tuş gönderilmedi, ses aygıtı üzerinden)"
+            if key == "mute":
+                AUDIO.set_mute(not before["muted"])
+            else:
+                level = before["level"] + (_VOLUME_STEP_PCT if key == "volume_up" else -_VOLUME_STEP_PCT)
+                AUDIO.set_level(max(0.0, min(100.0, level)))
+            return _media_with_readback(key, lead, before, "", head="UYGULANDI")
+        method = _MEDIA_SESSION_METHOD.get(key)
+        if method:
+            before, before_why = _media_snapshot(key)
+            out = _media_session_call(method)
+            if out == "OK:True":
+                return _media_with_readback(key, f"Medya komutu uygulandı: {key} (tuş gönderilmedi, medya oturumu üzerinden)",
+                                            before, before_why, head="UYGULANDI")
+            why = {"OK:False": "oturum komutu kabul etmedi", "NO_SESSION": "aktif medya oturumu yok"}.get(out, out[:120])
+    except Exception as exc:  # noqa: BLE001 — the key-free route failed: the refusal stands
+        _swallowed()
+        why = f"{type(exc).__name__}: {exc}"
+    return block + (f" Tuşsuz yol da sonuç vermedi: {why}" if why else "")
+
+
+def _media_session_call(method: str) -> str:
+    """Call one transport method of the current media session; -> "OK:True" | "OK:False" | "NO_SESSION" | "ERR:...".
+    `method` comes from `_MEDIA_SESSION_METHOD` only."""
+    ps_script = r"""
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+try {
+    Add-Type -AssemblyName System.Runtime.WindowsRuntime
+    $asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+        $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'
+    })[0]
+    $mgrType = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType=WindowsRuntime]
+    $op = $mgrType::RequestAsync()
+    $task = $asTaskGeneric.MakeGenericMethod([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]).Invoke($null, @($op))
+    $session = $task.GetAwaiter().GetResult().GetCurrentSession()
+    if (-not $session) { Write-Output "NO_SESSION"; exit 0 }
+    $act = $session.__METHOD__()
+    $res = $asTaskGeneric.MakeGenericMethod([bool]).Invoke($null, @($act)).GetAwaiter().GetResult()
+    Write-Output ("OK:" + $res)
+} catch { Write-Output ("ERR:" + $_.Exception.Message) }
+""".replace("__METHOD__", method)
+    res = subprocess.run(["powershell", "-NoProfile", "-Command", ps_script], capture_output=True, text=True,
+                         encoding="utf-8", errors="replace", timeout=6)
+    return (res.stdout or "").strip() or "ERR:çıktı yok"
+
+
 def media_control(action: str = "play_pause") -> str:
     if sys.platform != "win32":
         return "HATA: Yalnızca Windows desteklenir."
@@ -712,43 +1124,36 @@ def media_control(action: str = "play_pause") -> str:
     if not vk:
         return f"HATA: Geçersiz medya komutu '{action}'. Seçenekler: now_playing, {', '.join(_MEDIA_VK.keys())}"
     try:
+        from tools import hands
+
+        block = hands._anticheat_refusal()
+    except Exception:  # noqa: BLE001 — unreadable sensor = not blocking (the sensor itself never raises)
+        _swallowed()
+        block = ""
+    if block:   # HARD LIMIT (PLAY_LOOP_DESIGN AM-1): no key event; served without input where an API exists
+        return _media_without_input(key, block)
+    try:
         from core.task_engine.resources import own_input
 
+        before, before_why = _media_snapshot(key)   # a key is only a send: what it did is read back below
         u32 = ctypes.windll.user32
         with own_input():   # Lucy's injected input: not counted as Eray's activity
             u32.keybd_event(vk, 0, 0, 0)
             time.sleep(0.03)
             u32.keybd_event(vk, 0, 2, 0)
-        return f"Medya komutu gönderildi: {key}"
     except Exception as exc:
         return f"MEDYA HATASI: {exc}"
+    return _media_with_readback(key, f"Medya komutu gönderildi: {key}", before, before_why)
 
 
 def screen_click(x: int, y: int, button: str = "left", double: bool = False) -> str:
     if sys.platform != "win32":
         return "HATA: Yalnızca Windows desteklenir."
     try:
-        try:
-            ctypes.windll.shcore.SetProcessDpiAwareness(2)
-        except Exception:
-            _swallowed()
-        from core.task_engine.resources import own_input
+        # Same hands as the `mouse` tool: one atomic move + press, own-input discount, the window / hand / screen facts.
+        from tools import input_hands
 
-        u32 = ctypes.windll.user32
-        ix, iy = int(x), int(y)
-        btn = (button or "left").strip().lower()
-        down_flag, up_flag = (0x0008, 0x0010) if btn == "right" else (0x0002, 0x0004)
-        clicks = 2 if double else 1
-        with own_input():   # Lucy's injected input: not counted as Eray's activity
-            u32.SetCursorPos(ix, iy)
-            time.sleep(0.04)
-            for _ in range(clicks):
-                u32.mouse_event(down_flag, 0, 0, 0, 0)
-                time.sleep(0.02)
-                u32.mouse_event(up_flag, 0, 0, 0, 0)
-                if double:
-                    time.sleep(0.06)
-        return f"Tıklandı: ({ix}, {iy}) [{btn}{', çift' if double else ''}]"
+        return input_hands.mouse("double" if double else "click", x=x, y=y, button=(button or "left").strip().lower())
     except Exception as exc:
         return f"TIKLAMA HATASI: {exc}"
 

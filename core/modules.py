@@ -81,7 +81,8 @@ def all_modules() -> list[dict]:
     return [m.describe() for m in sorted(items, key=lambda m: m.name)]
 
 
-BUILTIN = ("core.inner_monologue", "core.watch_react", "core.interaction_react")
+BUILTIN = ("core.inner_monologue", "core.watch_react", "core.interaction_react", "perception.reflex",
+           "body.activity_gaze")
 
 
 def load_builtin() -> list[str]:

@@ -24,7 +24,7 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QApplication, QMainWindow
 from PySide6.QtWebEngineWidgets import QWebEngineView
 
-from server import app
+from server import app, uvicorn_peer_settings
 from jarvis_bridge import bind_event_loop
 
 # Sabitler + ortak yardımcılar body/pet_config.py'de; pencere davranışları body/ mixin'lerinde (Phase C).
@@ -41,12 +41,23 @@ from body.bridge import BridgeMixin  # noqa: E402
 from body.touch import TouchMixin  # noqa: E402
 from body.locomotion import LocomotionMixin  # noqa: E402
 from body.ledge import LedgeMixin  # noqa: E402
+from tools import launch_guard as _launch_guard  # noqa: E402 — exit codes shared with the launcher loop (jarvisModel.bat)
 
 
 def _port_busy(port=PORT):
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.settimeout(0.5)
         return s.connect_ex(("127.0.0.1", port)) == 0
+
+
+def _wait_port_free(seconds: float = 20.0) -> bool:
+    """A previous run (crashed / just restarted by the launcher) may hold the port for a moment: wait before giving up."""
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if not _port_busy():
+            return True
+        time.sleep(1.0)
+    return not _port_busy()
 
 
 def _lan_ip():
@@ -75,10 +86,13 @@ def log_phone_urls():
         log.info("Telefon/LAN erişimi kapalı (server.lan=false)")
         return
     lan, ts = _lan_ip(), _tailscale_ip()
+    # 6l: the link carries the API token — the one key between Eray's phone and Lucy's own tools. It is NEVER logged (a
+    # log is readable by her tools): the log names the address only; the real link is shown in a window for Eray
+    # (`tools/phone_link.py`, `Telefon Linki.bat`).
     if lan:
-        log.info(f"Telefon (aynı Wi-Fi/LAN): {api_auth.phone_url(lan, PORT)}")
+        log.info(f"Telefon (aynı Wi-Fi/LAN): {api_auth.phone_url_masked(lan, PORT)}  (gerçek bağlantı: Telefon Linki.bat)")
     if ts:
-        log.info(f"Telefon (Tailscale): {api_auth.phone_url(ts, PORT)}")
+        log.info(f"Telefon (Tailscale): {api_auth.phone_url_masked(ts, PORT)}  (gerçek bağlantı: Telefon Linki.bat)")
 
 
 def start_fastapi():
@@ -88,9 +102,30 @@ def start_fastapi():
     from core import config as _cfg
     # Telefon kapalıysa ağa hiç açılma; açıksa her /api ucu token ister (server._lan_guard).
     host = "0.0.0.0" if _cfg.get("server.lan") else "127.0.0.1"
-    config = uvicorn.Config(app, host=host, port=PORT, log_level="warning")
+    # 6m (F4): never trust `X-Forwarded-For` / `X-Forwarded-Proto` (uvicorn's default trusts them from 127.0.0.1): a local
+    # process could otherwise fake a remote peer address and pass for Eray's phone. There is no proxy in front of Lucy.
+    config = uvicorn.Config(app, host=host, port=PORT, log_level="warning", **uvicorn_peer_settings())
     server = uvicorn.Server(config)
+
+    def _run_beat():   # the run record's "still alive" stamp (engineering; throttled inside; off the loop's thread)
+        try:
+            from core import self_knowledge
+            self_knowledge.heartbeat()
+        except Exception:  # noqa: BLE001 - a stamp never matters to the loop
+            _swallowed()
+
+    async def _beat():   # slice 6h: proof the event loop that serves both pages still turns (a blocked loop stops this)
+        from core import liveness
+        while True:
+            liveness.beat("server")
+            loop.run_in_executor(None, _run_beat)   # not awaited: a slow disk must not stop the proof above
+            await asyncio.sleep(5.0)
+
+    loop.create_task(_beat())
     loop.run_until_complete(server.serve())
+
+
+_EXIT_CODE = [0]   # set before a quit that the launcher must treat as a crash (brain gave up)
 
 
 def start_jarvis():
@@ -106,13 +141,110 @@ def start_jarvis():
     if outcome in ("returned", "exit"):
         lifecycle.request_quit(f"beyin: {outcome}")
     elif outcome == "gave_up":
-        print("[run_jarvis3d] Beyin art arda çöktü; yeniden başlatma durdu. Ayrıntı: logs/system.log")
+        # The brain thread crashed over and over. A window without a brain is silent for days, so end the whole process
+        # with a crash code: the launcher (`tools/launch_guard.py`) leaves a trace, backs off and starts her again.
+        print("[run_jarvis3d] Beyin art arda çöktü; süreç yeniden başlatılmak üzere kapanıyor. Ayrıntı: logs/system.log")
+        _EXIT_CODE[0] = _launch_guard.EXIT_BRAIN_GAVE_UP
+        lifecycle.request_quit("beyin: gave_up (başlatıcı yeniden açacak)")
+
+
+HOUSEKEEPING_SEC = 1800   # engineering: how often the log rotation and the day record run
+HUNG_EXIT_GRACE_SEC = 20.0   # engineering: the polite quit gets this long before the process is ended outright
+_HUNG_HANDLED = [False]
+
+
+def _housekeeping_once():
+    """The slow, record-only jobs (never a model call): bound the logs nothing else bounds (`core/log_rotate`) and keep
+    today's record file `logs/gun_ozeti/<date>.md` (and any unfinished earlier day) current."""
+    try:
+        from core import log_rotate
+        res = log_rotate.housekeeping()
+        if res["rotated"] or res["pruned"]:
+            get_logger("run_jarvis3d").info(f"log bakımı: {res}")
+    except Exception:  # noqa: BLE001 - housekeeping must never die
+        _swallowed()
+    try:
+        from tools import day_digest
+        day_digest.write_pending()
+    except Exception:  # noqa: BLE001 - housekeeping must never die
+        _swallowed()
+
+
+def _end_hung(rep: dict) -> None:
+    """A loop is frozen but the process is alive (`core/liveness`): leave the trace FIRST, then end the process with the
+    crash code so the launcher (`tools/launch_guard.py`) starts her again. The polite quit goes through Qt; a frozen window
+    thread never runs it, so after a short grace the process is ended outright (the state hooks run first, bounded)."""
+    from core import lifecycle, liveness
+    why = liveness.reason(rep)
+    log = get_logger("run_jarvis3d")
+    trace = liveness.write_trace(rep)   # first-minute S3 / R2c: the trace file and the quit marker go to disk BEFORE any logging
+    try:
+        from core.data_paths import real_data
+        if real_data():
+            _launch_guard.write_quit_marker(why)
+    except Exception:  # noqa: BLE001 - a marker never blocks the quit
+        _swallowed()
+    log.critical(f"[liveness] {why}")
+    try:
+        from core.system_log import system_log
+        system_log("error", "liveness", why)
+    except Exception:  # noqa: BLE001
+        _swallowed()
+    if trace is not None:
+        log.critical(f"[liveness] iz: {trace}")
+    _HUNG_HANDLED[0] = True
+    _EXIT_CODE[0] = _launch_guard.EXIT_HUNG
+
+    def _hard():
+        try:
+            lifecycle.shutdown(timeout=3.0)
+        except Exception:  # noqa: BLE001
+            _swallowed()
+        try:
+            from core import console_out as _co
+            _co.drain(0.5)   # the last console lines (liveness critical) reach the window
+        except Exception:  # noqa: BLE001
+            _swallowed()
+        import os as _os
+        _os._exit(_launch_guard.EXIT_HUNG)
+
+    t = threading.Timer(HUNG_EXIT_GRACE_SEC, _hard)
+    t.daemon = True
+    t.start()
+    lifecycle.request_quit(why)
+
+
+def _housekeeping_loop():
+    """Week-long unattended run. Every `liveness.CHECK_SEC`: is a loop that must keep turning frozen (`core/liveness`)?
+    Every `HOUSEKEEPING_SEC`: the record-only jobs, on their own thread so a slow disk never blinds the watchdog."""
+    from core import lifecycle, liveness
+    time.sleep(90)   # let the start finish first
+    last_slow, slow_th, seen_resumes = 0.0, None, 0
+    while True:
+        try:
+            rep = liveness.step()
+            res = liveness.status()["resumes"]
+            if res != seen_resumes:
+                seen_resumes = res
+                get_logger("run_jarvis3d").warning("[liveness] sistem uykudan/kilitten döndü (süreç bir süre donmuştu): "
+                                                   "bekçi sayaçlarını sıfırladı, ses çıkışı yeniden açılıyor")
+                liveness.run_resume_hooks()   # audio output (voice/speaker) is opened afresh; the mic has its own deaf check
+            if rep is not None and not _HUNG_HANDLED[0] and not lifecycle.stopping():
+                _end_hung(rep)
+        except Exception:  # noqa: BLE001 - the watchdog must never die
+            _swallowed()
+        now = time.monotonic()
+        if now - last_slow >= HOUSEKEEPING_SEC and (slow_th is None or not slow_th.is_alive()):
+            last_slow = now
+            slow_th = threading.Thread(target=_housekeeping_once, name="housekeeping-jobs", daemon=True)
+            slow_th.start()
+        time.sleep(liveness.CHECK_SEC)
 
 
 def _single_instance() -> bool:
     """Adlandırılmış Windows mutex'i: iki Lucy aynı anda açılamaz (port yoklaması yarışa açık)."""
     try:
-        kernel32 = ctypes.windll.kernel32
+        kernel32 = ctypes.WinDLL("kernel32")   # private: restype stays off the shared windll (GetLastError read below)
         kernel32.CreateMutexW.restype = ctypes.c_void_p
         handle = kernel32.CreateMutexW(None, False, r"Local\LucyJarvisDesktop")
         globals()["_INSTANCE_MUTEX"] = handle  # süreç boyunca açık kalsın
@@ -135,7 +267,8 @@ class DesktopPetWindow(GeometryMixin, BridgeMixin, TouchMixin, LocomotionMixin, 
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.resize(GENISLIK, YUKSEKLIK)
-        self._place_bottom_right()
+        if not self._restore_rest():   # where Eray last left her, if that spot is still on a monitor
+            self._place_bottom_right(self._leftmost_avail())
 
         self.view = QWebEngineView(self)
         self.view.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
@@ -147,6 +280,7 @@ class DesktopPetWindow(GeometryMixin, BridgeMixin, TouchMixin, LocomotionMixin, 
         # A (re)loaded page starts with an empty cursor state; _push_cursor sends only on change,
         # so forget the last sent sample and the next tick re-sends it.
         self.view.loadFinished.connect(lambda _ok: setattr(self, "_cursor_sent", None))
+        self._install_session()   # 6m: the page gets the per-process secret + API key from this process, in memory only
         self.view.load(QUrl(f"http://127.0.0.1:{PORT}/"))
         self._panel_w = 900
         self._panel_h = 650
@@ -226,6 +360,17 @@ class DesktopPetWindow(GeometryMixin, BridgeMixin, TouchMixin, LocomotionMixin, 
 
         QApplication.instance().installEventFilter(self)
 
+        try:   # click-through: input passes through wherever she is not drawn (body/hit_mask; kill switch ui.click_through)
+            from body import hit_mask
+            hit_mask.install(self)
+        except (ImportError, RuntimeError, AttributeError, TypeError, ValueError, OSError):
+            _swallowed()
+        try:   # the drawing process dies / hangs / loses WebGL: notice, reload, re-push, tell her (body/renderer_guard)
+            from body import renderer_guard
+            renderer_guard.install(self)
+        except (ImportError, RuntimeError, AttributeError, TypeError, ValueError, OSError):
+            _swallowed()
+
         try:
             import jarvis_bridge
             jarvis_bridge.set_window_controller(self.enqueue)
@@ -235,6 +380,11 @@ class DesktopPetWindow(GeometryMixin, BridgeMixin, TouchMixin, LocomotionMixin, 
             from core import posture
             posture.register_applier(self.enqueue)
         except Exception:
+            _swallowed()
+        try:   # the surface beside her + subtitles: two small windows placed next to hers (core/stage; body/stage_window)
+            from body.stage_window import StageController
+            self._stage = StageController(self)
+        except Exception:  # noqa: BLE001 - the stage is optional; her body must start without it
             _swallowed()
 
         # Hareket emniyet kemeri için son konum/zaman
@@ -254,21 +404,54 @@ class DesktopPetWindow(GeometryMixin, BridgeMixin, TouchMixin, LocomotionMixin, 
             system_log("info", "screen", f"virtual=({vx},{vy},{vw},{vh})")
         except Exception:
             _swallowed()
+        try:   # the launcher's console also opens on the left monitor (Eray 2026-11-29)
+            from body.console_place import move_console_left
+            move_console_left()
+            for ms in (2000, 6000):   # the console's title/placement may settle after our window is up
+                QTimer.singleShot(ms, move_console_left)
+        except Exception:  # noqa: BLE001 - the watchdog loop must never die
+            _swallowed()
 
 
 if __name__ == "__main__":
     if not _single_instance():
         print("[HATA] Lucy zaten açık.")
-        sys.exit(1)
-    if _port_busy():
+        sys.exit(_launch_guard.EXIT_ALREADY_RUNNING)
+    try:   # first-minute S2: closing her console ends her through her own path (hooks run, reason recorded); no-op without a console
+        from core import console_guard as _console_guard
+        _console_guard.install()
+    except Exception:  # noqa: BLE001 - a guard that cannot install leaves her as she was
+        _swallowed()
+    if _port_busy() and not _wait_port_free():
         get_logger("run_jarvis3d").critical(f"Port {PORT} dolu: Jarvis zaten açık.")
         print(f"\n[HATA] Port {PORT} dolu. Eski pencereyi kapatıp tekrar aç.")
         sys.exit(1)
+    _launch_guard.note_start()   # started right after a crash? (quiet start: no paid model call just for starting)
+    _launch_guard.write_run_marker()   # the launcher computes this run's uptime (and tells a crash loop apart) from it
+    try:   # first-minute S1: her run record opens now, so a run that dies before her voice exists is still a known run
+        from core import self_knowledge as _self_knowledge
+        _self_knowledge.open_run()
+    except Exception:  # noqa: BLE001 - a record never stops a start
+        _swallowed()
     threading.Thread(target=start_fastapi, daemon=True).start()
     threading.Thread(target=log_phone_urls, daemon=True).start()
     threading.Thread(target=start_jarvis, daemon=True).start()
+    threading.Thread(target=_housekeeping_loop, name="housekeeping", daemon=True).start()
+    from core import net_state as _net_state
+    _net_state.start()   # reachability as a fact (no model call): she knows when she is offline
+    try:
+        from core.kanal import telegram as _telegram
+        _telegram.start()   # Telegram channel: dormant (no thread, no network) unless TELEGRAM_BOT_TOKEN exists
+    except Exception:  # noqa: BLE001 - an optional channel never stops her from starting
+        _swallowed()
 
     qt_app = QApplication(sys.argv)
+    from core import liveness as _liveness
+    _liveness.beat("qt")
+    _liveness.watch_thread("life", "tek-zihin")   # her inner loop is event-driven: judged by its thread's stack, not by stamps
+    _QT_BEAT = QTimer()   # slice 6h: a frozen window thread stops this (module-level name keeps the timer alive)
+    _QT_BEAT.timeout.connect(lambda: _liveness.beat("qt"))
+    _QT_BEAT.start(3000)
     try:   # dev monitor list: geometry cached on this (Qt) thread, read by the server thread
         from server import install_monitor_cache
         install_monitor_cache(qt_app)
@@ -281,9 +464,19 @@ if __name__ == "__main__":
     qt_app.aboutToQuit.connect(lambda: _lifecycle.shutdown(timeout=3.0))
     from core import state_backup as _sb   # local state snapshot at start (background) and clean stop
     _sb.snapshot_async("start"); _lifecycle.register("state_backup", lambda: _sb.snapshot("stop"))
+    try:   # the run's clean end is recorded from the first second on (before: only once her voice had opened)
+        from core import self_knowledge as _sk
+        _lifecycle.register("self_knowledge", _sk.end)
+    except Exception:  # noqa: BLE001
+        _swallowed()
     import signal as _signal
     _signal.signal(_signal.SIGINT, lambda *_a: _lifecycle.on_interrupt())   # tek basış kopyalamadır, kapatmaz
     win = DesktopPetWindow()
     win.show()
+    try:   # start-up stage "pencere": the window exists (measurement; `[açılış] pencere +X.Xs` in the log)
+        _sk.phase("pencere")
+    except Exception:  # noqa: BLE001
+        _swallowed()
     print(f"[run_jarvis3d] Hazır — Lucy masaüstünde ({GENISLIK}x{YUKSEKLIK}). Çıkmak için iki kez Ctrl+C.")
-    sys.exit(qt_app.exec())
+    _rc = qt_app.exec()
+    sys.exit(_EXIT_CODE[0] or _rc)

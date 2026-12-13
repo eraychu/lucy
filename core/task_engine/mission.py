@@ -142,6 +142,13 @@ class Mission:
     maliyet: dict = field(default_factory=dict)            # token/cost ledger (visibility, not a cap)
     bilinen_eksikler: list = field(default_factory=list)
     beceri_ref: str = ""
+    # Lucy's backlog review of this mission (hooks.review_backlog): durable record of what she decided, what she told
+    # Eray and asked him, and his answer — [{t, tur: karar|soylendi|soru|cevap, imza, ...}]. `imza` = the state the
+    # entry was about, so a restart never re-raises the same thing. Additive field (missing = []).
+    geri_bakis: list = field(default_factory=list)
+    # 6i: the planner's own statement of the task's difficulty ("routine" | "hard" | "" = not stated). It picks the
+    # model of the end critic (and whether the plan was redone on the deep model); no role -> Opus table.
+    zorluk: str = ""
     schema_version: int = SCHEMA_VERSION
 
     # ------------------------------------------------------------------ durum

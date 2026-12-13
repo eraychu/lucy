@@ -14,8 +14,9 @@ Rules (fail closed):
 - order is explicit and byte-stable for the prompt prefix cache (ADR-047 §19A): modules sorted by name, tools sorted by
   `(GRUP_SIRASI[grup], sira, ad)`, descriptions evaluated once at collection; after `dondur()` (brain init) nothing can
   be added for the session.
-- the registry never runs a tool: executors (`Arac.yurut`) are called only by the two gated call sites
-  (`brain_exec.ToolExecutorMixin._dispatch_tool` after `red_line`, `step_runner._tek_karar_yurut` after `ctx.gate`).
+- the registry never runs a tool: executors (`Arac.yurut`) are called only by the three gated call sites
+  (`brain_exec.ToolExecutorMixin._dispatch_tool` after `red_line`, `step_runner._tek_karar_yurut` after `ctx.gate`, her life
+  loop's `self_act._el` after `red_line` said `serbest`).
 
 No feature flag (coordinator 2026-11-22: no new legacy-OFF flags); rollback = git revert.
 Module condition (`KOSUL`, Step 6 / G-SEC): a declaration module may define `KOSUL() -> bool`, evaluated once at
@@ -24,7 +25,8 @@ collection. While it is false (or fails) the module's tools are offered on NO ch
 `modul`): a stray call is classified by `red_line` and refused honestly by the executor.
 Channels: "beyin" (always given to the brain), "beyin_tam" (only when MCP connects; legacy EXTRA), "gorev" (task-engine
 worker), "gorev_calisma_alani" (workspace-confined; `tool_registry.REGISTRY.get`), "alt" (sub-agent channel: only tools
-that declare it; default excluded).
+that declare it; default excluded), "yasam" (her hands in the life loop, `core/mind/self_loop` decision kind `el`: core
+tools only, no schema is sent to any model; the executor is `core/mind/self_act._el`, behind `red_line`).
 """
 from __future__ import annotations
 
@@ -39,11 +41,12 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Iterator
 
 GRUP_SIRASI = {"yerlesik": 0, "ekran": 1, "otonom": 2, "yeni": 3, "eklenti": 4}
-KANALLAR = frozenset({"beyin", "beyin_tam", "gorev", "gorev_calisma_alani", "alt"})
+KANALLAR = frozenset({"beyin", "beyin_tam", "gorev", "gorev_calisma_alani", "alt", "yasam"})
 TUM_HEDEFLER = frozenset({"*"})   # unknown targets of a mutating tool: conflicts with everything
 BEYIN_KANALLARI = frozenset({"beyin", "beyin_tam"})
 KOKLER = ("genel", "calisma_alani")
-HEDEFLER = ("yol", "lucy_kendi", "surec")
+HEDEFLER = ("yol", "lucy_kendi", "surec", "oturum", "kendi_is")
+ALICILAR = ("", "eray")
 _AD_RE = re.compile(r"^[a-z][a-z0-9_]{1,63}$")
 _ATLANAN_MODULLER = frozenset({"kayit"})
 
@@ -57,7 +60,23 @@ class Olgular:
     ustune: bool | None = None      # overwrite semantics (edit_file = True; None = by existence)
     komut_alani: str = ""           # arg holding a shell command (komut)
     cwd_alani: str = ""
-    hedef: str = "yol"              # "yol" | "lucy_kendi" (Lucy's own store/mode; CORE yerel_yazma only) | "surec"
+    hedef: str = "yol"              # "yol" | "lucy_kendi" (Lucy's own store/mode; CORE yerel_yazma only) | "surec" |
+    #                                 "oturum" (the whole user session / machine: power actions) | "kendi_is" (the call
+    #                                 acts only on an entry of Lucy's own job registry `core.proc_handles`, named by the
+    #                                 one arg in `hedef_alanlari`; CORE komut only: process_stop)
+    # Declared facts a `komut` / `disa_acik` / `gezinme` call carries so `red_line` needs no tool-name lists. A fact
+    # that is a function takes the call's args (multi-action tools): it must say True ONLY for the actions it truly
+    # describes; an exception or any other answer is False = the strict path (unknown / missing action stays strict).
+    nazik: bool | Callable[[dict], bool] = False
+    #   komut, hedef "surec" | "oturum", CORE only: the call ends a window / the session GRACEFULLY — the app may refuse
+    #   (unsaved-work prompt), nothing is forced or killed. Eray's request is free; on Lucy's own initiative a window
+    #   she did not start / the session is K16 (`yapma`); a critical process is `yikim`.
+    alici: str = ""
+    #   disa_acik, CORE only: the recipient is fixed by configuration, never an argument ("eray" = Eray himself, e.g.
+    #   his Telegram chat). Sending to Eray is no structural finding (ADR-064); the content taint check still applies.
+    yalniz_eray: bool | Callable[[dict], bool] = False
+    #   The call changes something only Eray decides (e.g. radios off: it cuts the connection Lucy and Eray reach each
+    #   other by). Free on Eray's request; on Lucy's own initiative K16 (`yapma`).
 
 
 @dataclass(frozen=True)
@@ -76,6 +95,8 @@ class Arac:
     grup: str = "yerlesik"                          # yerlesik < ekran < otonom < yeni < eklenti (MCP appended after)
     sira: int = 0                                   # position inside the bucket (legacy tools: list index x10)
     eski_risk: Callable | None = None               # R0-R4 only for the flag-off legacy engine path; default "R2"
+    kendi_cikti: bool = False                       # the result is only her own state / library (no third-party text):
+    #                                                 the life loop shows it as hers, not as outside content. Default = outside
 
 
 @dataclass
@@ -164,6 +185,21 @@ def _dogrula(a: Any, kaynak: str, etkiler: tuple, aileler: tuple) -> tuple[str, 
     if o.hedef == "lucy_kendi" and (kaynak != "cekirdek" or a.etki != "yerel_yazma"):
         # skips path ownership in red_line: never for deletion / commands / args-dependent classes, never for plugins
         return "lucy_kendi yalnız çekirdek ve sabit yerel_yazma araçlarda", ""
+    if o.hedef == "kendi_is" and (kaynak != "cekirdek" or a.etki != "komut" or len(o.hedef_alanlari) != 1):
+        # the gate frees a call whose id resolves in her own registry: never for plugins / other classes, one id field
+        return "kendi_is yalnız çekirdek, sabit komut etkili ve tek id alanlı araçlarda", ""
+    # Declared facts that LOWER what the gate asks (graceful end, fixed recipient) are for CORE tools only: a plugin's
+    # own claim must never buy it a free verdict. They are checked against the declared effect class.
+    for ad_, v in (("nazik", o.nazik), ("yalniz_eray", o.yalniz_eray)):
+        if not (isinstance(v, bool) or callable(v)):
+            return f"{ad_} bool ya da çağrılabilir olmalı", ""
+    if o.nazik and (kaynak != "cekirdek" or o.hedef not in ("surec", "oturum")
+                    or not (a.etki == "komut" or (callable(a.etki) and a.etki_ust == "komut"))):
+        return "nazik yalnız çekirdekte, komut etkili ve hedef surec/oturum olan araçlarda", ""
+    if o.yalniz_eray and kaynak != "cekirdek":
+        return "yalniz_eray yalnız çekirdek araçlarda", ""
+    if o.alici not in ALICILAR or (o.alici and (kaynak != "cekirdek" or a.etki != "disa_acik")):
+        return "alici yalnız çekirdekte ve sabit disa_acik araçlarda (eray)", ""
     if not isinstance(a.aileler, tuple) or any(x not in aileler for x in a.aileler):
         return "bilinmeyen yetenek ailesi", ""
     if kaynak == "eklenti" and (a.aileler or a.cekirdek):
@@ -178,6 +214,10 @@ def _dogrula(a: Any, kaynak: str, etkiler: tuple, aileler: tuple) -> tuple[str, 
         return "geçersiz ipucu/cekirdek", ""
     if a.eski_risk is not None and not callable(a.eski_risk):
         return "eski_risk çağrılabilir değil", ""
+    if not isinstance(a.kendi_cikti, bool) or (a.kendi_cikti and kaynak != "cekirdek"):
+        return "kendi_cikti bool olmalı ve yalnız çekirdek araçlarda olur", ""
+    if "yasam" in a.kanallar and kaynak != "cekirdek":
+        return "yasam kanalı yalnız çekirdek araçlarda (eklenti aracı yaşam döngüsüne giremez)", ""
     return "", tarif
 
 

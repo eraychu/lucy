@@ -4,7 +4,8 @@
 - The tag never reaches VoiceGate, the speaker (Fish TTS), the panel/history, repeat_guard or live_voice._RECENT.
 - A scene feeling moves mood axes (never `hurt`), never opens a grievance, never writes an Eray reproach.
 - No tag -> no feeling (code never invents one). A silent answer may still carry a feeling.
-- Encounters: verified media title only; non-media window, meeting or Omni pause -> none.
+- One mind (ADR-065): the feeling is named in her life loop's decision (`his`); only a verified media title enters
+  its reason (D15).
 - mood flush: a stale (older) pending state can never overwrite a newer one; unique tmp via atomic_write_json.
 No network, temp stores only, seconds.
 """
@@ -12,7 +13,7 @@ import os
 import sys
 import tempfile
 import threading
-import types
+import time
 from pathlib import Path
 from unittest.mock import patch
 
@@ -37,7 +38,7 @@ mood._STATE_PATH = None
 
 from core import watch_react as WR  # noqa: E402
 from core import live_voice as LV  # noqa: E402
-from core.mind import initiative, life, repeat_guard, voice_gate  # noqa: E402
+from core.mind import life  # noqa: E402
 from soul.affect import grievances as G  # noqa: E402
 
 for _name, _p in (("life", life.STORE), ("mood", mood.MOOD_PATH)):
@@ -62,52 +63,32 @@ def _fresh_mood():
 _N = [0]
 
 
-def _watch(gen_line, media="(3) Valorant Masters - YouTube - Google Chrome", activity="izliyor", paused=False,
-           interest=0.9, spoken_sink=None, real_scene=True):
-    """Runs the real `_react_live` → `_say_and_note` → VoiceGate path with the model and floor faked.
-    Returns (delivered texts, note_encounter calls, apply_scene calls, generated contexts)."""
-    delivered = spoken_sink if spoken_sink is not None else []
-    notes, scenes, contexts = [], [], []
-    _N[0] += 1
-    fake_omni = types.ModuleType("perception.omni_watch")
-    fake_omni.status = lambda: {"paused": paused}
-    saved = sys.modules.get("perception.omni_watch")
-    sys.modules["perception.omni_watch"] = fake_omni
-    real_apply = mood.apply_scene
+def _feel(answer, media="(3) Valorant Masters - YouTube - Google Chrome", real_scene=True):
+    """One fresh look of her life loop (fake model answer) right after she saw a scene with `media` on screen.
+    Returns the apply_scene calls (what reached her mood)."""
+    from core.mind import self_loop as SL
 
-    def gen(ctx, fallback="", **k):
-        contexts.append((ctx, k))
-        return gen_line
+    scenes = []
+    real_apply = mood.apply_scene
 
     def apply_spy(his, siddet, ozet=""):
         scenes.append((his, siddet, ozet))
         return real_apply(his, siddet, ozet) if real_scene else {}
 
-    try:
-        with patch("core.live_voice.generate_live_reaction", gen), \
-                patch.object(voice_gate, "_proactive_allowed", lambda intent: (True, "")), \
-                patch.object(voice_gate, "_claim", lambda intent: "tok"), \
-                patch.object(voice_gate, "_floor_still_mine", lambda tok: True), \
-                patch.object(voice_gate, "_release", lambda *a, **k: None), \
-                patch.object(voice_gate, "_stale", lambda v: False), \
-                patch.object(WR, "is_chat_active", lambda: False), patch.object(WR, "_busy", lambda: False), \
-                patch.object(WR, "_cfg", lambda k, d: d), \
-                patch.object(initiative, "current_activity", lambda: activity), \
-                patch.object(initiative, "feed_event", lambda *a, **k: None), \
-                patch.object(mood, "apply_scene", apply_spy), \
-                patch.object(life, "note_encounter", lambda *a, **k: notes.append((a, k)) or "k1"):
-            WR.set_handler(lambda text: delivered.append(text) or True)
-            WR._state["seen_descs"].clear()
-            WR._state["lines"].clear()
-            WR._react_live(f"yeni bir sahne {_N[0]}: final raundu son saniye", "", 0.9, media, "", False, None,
-                           interest)
-    finally:
-        WR.set_handler(None)
-        if saved is None:
-            sys.modules.pop("perception.omni_watch", None)
-        else:
-            sys.modules["perception.omni_watch"] = saved
-    return delivered, notes, scenes, contexts
+    _N[0] += 1
+    WR.note_scene(f"yeni bir sahne {_N[0]}: final raundu son saniye", diff=0.9, media=media)
+    SL.reset_for_tests()
+    SL.install_for_tests(llm=lambda msgs: (answer, None, "test"), log_path=TMP / f"j{_N[0]}.jsonl",
+                         kaynaklar={}, yurutucu=lambda k, an: {"durum": "yapildi", "neden": ""})
+    an = SL.An(id=f"w{_N[0]}", t=time.time(), olaylar=("ilginc_an",), durtuler=frozenset(), ayrinti=(),
+               varlik="present", uzaktan=False, eray_etkinlik="izliyor", eray_tonu="", since_chat=1e9, sikilma=0.1,
+               enerji=0.7)
+    fixed = {"ekran": lambda: ("youtube",), "is": lambda: (), "haber": lambda: (), "duygu": lambda: "x",
+             "defter": lambda: "d", "beden": lambda: "standing|"}
+    with patch.object(mood, "apply_scene", apply_spy):
+        SL.isle(an, okuyucular=fixed)
+    SL.reset_for_tests()
+    return scenes
 
 
 # ---------------------------------------------------------------- split_feeling (format work on Lucy's own tag)
@@ -125,18 +106,6 @@ def test_split_feeling():
 
 # ---------------------------------------------------------------- single voice (ADR-057)
 def test_etiket_sizmaz():
-    _fresh_mood()
-    line = "Ahh ne yaptın, son saniyede kaçırdın bunu! [his: sinir 0.8]"
-    delivered, _n, scenes, _c = _watch(line)
-    check(delivered == ["Ahh ne yaptın, son saniyede kaçırdın bunu!"], f"VoiceGate delivers tag-free: {delivered}")
-    st = WR.status()
-    check("[his" not in st["last_line"] and all("[his" not in x for x in WR._state["lines"]),
-          "watch_react panel/state lines tag-free")
-    log = voice_gate.recent_log(1)[-1]
-    check(log["spoken"] and "[his" not in log["text"], f"VoiceGate log tag-free: {log}")
-    mem = repeat_guard.guard().recent()
-    check(mem and mem[-1] == delivered[0] and all("[his" not in x for x in mem), f"repeat_guard memory tag-free: {mem}")
-    check(len(scenes) == 1 and scenes[0][0] == "sinir", f"feeling reaches apply_scene once: {scenes}")
     from voice.speaker import clean_text_for_speech
 
     check("his" not in clean_text_for_speech("Ahh [his: sinir 0.8] [laugh]", fish_tags=True).replace("Ahh", ""),
@@ -144,13 +113,22 @@ def test_etiket_sizmaz():
     from core.lucy_presence import parse_directives
 
     check("[his" not in parse_directives("Vay [his: heyecan 0.7]")[0], "gesture parser strips the tag")
+    _fresh_mood()
+    scenes = _feel('{"karar":"soyle","soz":"Ahh, son saniyede kaçırdın!","neden":"sinirlendim",'
+                   '"his":{"ad":"sinir","siddet":0.8}}')
+    check(len(scenes) == 1 and scenes[0][0] == "sinir" and abs(scenes[0][1] - 0.8) < 1e-9,
+          f"a feeling she names in her decision reaches apply_scene once: {scenes}")
 
 
 def test_live_voice_recent():
     LV._RECENT.clear()
     with patch.object(LV, "_call_single", lambda ctx: "Harika bir hamle! [his: heyecan 0.9]"):
         out = LV.generate_live_reaction("olay")
-    check("[his: heyecan 0.9]" in out, "caller (watch_react) still receives the tag to read it")
+        raw = LV.generate_live_reaction("olay", keep_silent=True)
+    # 2026-12-08: a live line goes to the chat panel/phone/memory as it is returned, so control tags leave it by
+    # default (they were printed raw: "[sitem: k719207]"); only a caller that reads the tag itself asks for the raw line.
+    check(out == "Harika bir hamle!", f"default: the returned line is tag-free: {out!r}")
+    check("[his: heyecan 0.9]" in raw, "keep_silent caller still receives the tag to read it")
     check(list(LV._RECENT)[-1] == "Harika bir hamle!", f"_RECENT tag-free: {list(LV._RECENT)}")
     LV._RECENT.clear()
     with patch.object(LV, "_call_single", lambda ctx: "[SESSIZ] [his: keyif 0.4]"):
@@ -206,55 +184,38 @@ def test_affect_sahne_kapisi():
 # ---------------------------------------------------------------- no tag -> no feeling; silent feeling
 def test_etiketsiz_his_yok():
     _fresh_mood()
-    delivered, _n, scenes, _c = _watch("Vay be, bu bölüm gerçekten harikaydı sonuna kadar!")
-    check(delivered and scenes == [], f"no tag -> apply_scene not called: {scenes}")
-    _d, _n, scenes, _c = _watch("Oha bu hamle çok iyiydi gerçekten! [his: bilinmez 0.9]")
-    check(scenes == [], "unknown feeling name -> not called")
+    check(_feel('{"karar":"hic","neden":"sıradan bir an"}') == [], "no feeling named -> apply_scene not called")
+    check(_feel('{"karar":"hic","neden":"x","his":{"ad":"bilinmez","siddet":0.9}}') == [],
+          "unknown feeling name -> not called")
 
 
 def test_sessiz_his():
     _fresh_mood()
-    delivered, _n, scenes, ctx = _watch("[SESSIZ] [his: keyif 0.6]")
-    check(delivered == [], "silent answer is not spoken")
+    scenes = _feel('{"karar":"hic","neden":"izliyorum","his":{"ad":"keyif","siddet":0.6}}')
     check(scenes == [("keyif", 0.6, "Valorant Masters")], f"silent feeling still felt, ozet = media title: {scenes}")
-    check(ctx and ctx[0][1].get("keep_silent") is True, "watch asks live_voice to keep the silent answer")
 
 
 # ---------------------------------------------------------------- prompt
 def test_istem_kalipsiz():
     import re
 
-    p = WR._live_context("bir sahne", "", "Valorant", "")
+    from core.mind import self_loop as SL
+
+    p = SL.sabit_istem()
     check("(merak, şaşkınlık" not in p and "espri, tahmin" not in p, "no canned attitude/mood list")
     check(not re.search(r"(en fazla|en çok|maks)\s*\d+|\d+\s*(kelime|cümle)", p), "no numeric length cap")
-    check("[his:" in p and "[SESSIZ]" in p and "{hisler}" not in p, "feeling + silence contract present")
-    check(all(ad in p for ad in WR._his_adlari()), "tag names come from duygu.sahne (single source)")
-    import yaml
-
-    raw = yaml.safe_load((ROOT / "config" / "persona.yaml").read_text(encoding="utf-8"))
-    check("{hisler}" in raw["modes"]["watch"], "persona modes.watch carries the his contract")
+    check('"his"' in p and "{hisler}" not in p, "the feeling contract is in her instructions")
+    check(all(ad in p for ad in WR.his_adlari()), "feeling names come from duygu.sahne (single source)")
 
 
 # ---------------------------------------------------------------- D15 privacy
 def test_karsilasma_d15():
+    """D15: only a surely recognised media title enters the feeling's reason; a work / mail window title never."""
     _fresh_mood()
-    _d, notes, _s, _c = _watch("İnanılmaz, son saniyede kazandı! [his: heyecan 0.8]", interest=0.9)
-    check(len(notes) == 1, f"media + strong feeling -> one encounter: {notes}")
-    a, k = notes[0]
-    check(a[0] == "Valorant Masters" and a[1] == "izleme" and abs(a[2] - 0.8) < 1e-9,
-          f"media title only (browser chrome stripped), strength = feeling: {a}")
-    check("final raundu" not in a[3], "evidence carries no scene text")
     for pencere in ("Q3 bütçe raporu.docx - Word", "Gelen Kutusu (12) - eray@posta.com - Outlook",
                     "main.py - Jarvis - Visual Studio Code"):
-        _d, notes, scenes, _c = _watch("Bu çok heyecanlıydı gerçekten be! [his: heyecan 0.8]", media=pencere)
-        check(notes == [], f"non-media window -> 0 encounters: {pencere}")
+        scenes = _feel('{"karar":"hic","neden":"x","his":{"ad":"heyecan","siddet":0.8}}', media=pencere)
         check(scenes and scenes[0][2] == "", f"non-media window title never enters the mood reason: {scenes}")
-    _d, notes, _s, _c = _watch("Bu çok heyecanlıydı gerçekten be! [his: heyecan 0.8]", activity="görüşme")
-    check(notes == [], "meeting -> 0 encounters")
-    _d, notes, _s, _c = _watch("Bu çok heyecanlıydı gerçekten be! [his: heyecan 0.8]", paused=True)
-    check(notes == [], "Omni paused -> 0 encounters")
-    _d, notes, _s, _c = _watch("Hmm, idare eder bir sahneydi bence. [his: keyif 0.3]", interest=0.9)
-    check(notes == [], "a mild feeling is not a strong encounter")
 
 
 # ---------------------------------------------------------------- mood flush race

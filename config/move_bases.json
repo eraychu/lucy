@@ -1,0 +1,91 @@
+{
+  "schema": "lucy_move_bases/1",
+  "generated_from": {
+    "pak_file": "frontend/animations/animations.pak",
+    "pak_hash": "63f051d29168fc0a",
+    "rest_clip": "animations/vrma_gen/mixamo/Idle.vrma",
+    "sample_hz": 10,
+    "date": "2026-12-12"
+  },
+  "note": "Hold pose of a seated / lying move: the medoid frame (upper-body bone angles) of the stock posture base clip. A move with base sit / lie is solved from `<pak>@<t>`. sway_deg = how far the clip's own frames wander from the hold frame; from_rest_deg = hold frame vs the standing rest pose.",
+  "bases": {
+    "sit": {
+      "pak": "animations/vrma_gen/mixamo/Sitting_idle.vrma",
+      "t": 0.5,
+      "hips_y": 0.51968,
+      "postures": [
+        "sitting",
+        "ledge_sitting"
+      ],
+      "sway_deg": {
+        "spine": 2.0,
+        "chest": 3.3,
+        "upperChest": 3.3,
+        "neck": 0.9,
+        "head": 2.5,
+        "leftShoulder": 10.8,
+        "rightShoulder": 11.2,
+        "leftUpperArm": 12.7,
+        "rightUpperArm": 15.7,
+        "leftLowerArm": 4.1,
+        "rightLowerArm": 4.7,
+        "leftHand": 5.8,
+        "rightHand": 4.4
+      },
+      "from_rest_deg": {
+        "spine": 15.1,
+        "chest": 5.7,
+        "upperChest": 5.7,
+        "neck": 7.5,
+        "head": 7.4,
+        "leftShoulder": 14.2,
+        "rightShoulder": 16.3,
+        "leftUpperArm": 9.8,
+        "rightUpperArm": 59.2,
+        "leftLowerArm": 71.3,
+        "rightLowerArm": 44.2,
+        "leftHand": 107.3,
+        "rightHand": 76.5
+      }
+    },
+    "lie": {
+      "pak": "animations/vrma_gen/mixamo/Laying Sleeping.vrma",
+      "t": 0.4,
+      "hips_y": 0.9992,
+      "postures": [
+        "lying_side",
+        "sleeping"
+      ],
+      "sway_deg": {
+        "spine": 1.8,
+        "chest": 0.5,
+        "upperChest": 0.5,
+        "neck": 2.4,
+        "head": 2.3,
+        "leftShoulder": 1.6,
+        "rightShoulder": 1.5,
+        "leftUpperArm": 2.3,
+        "rightUpperArm": 1.4,
+        "leftLowerArm": 0.6,
+        "rightLowerArm": 0.3,
+        "leftHand": 1.2,
+        "rightHand": 0.4
+      },
+      "from_rest_deg": {
+        "spine": 5.9,
+        "chest": 6.9,
+        "upperChest": 6.7,
+        "neck": 16.1,
+        "head": 45.0,
+        "leftShoulder": 15.4,
+        "rightShoulder": 6.1,
+        "leftUpperArm": 44.8,
+        "rightUpperArm": 52.4,
+        "leftLowerArm": 65.6,
+        "rightLowerArm": 84.9,
+        "leftHand": 26.6,
+        "rightHand": 34.5
+      }
+    }
+  }
+}

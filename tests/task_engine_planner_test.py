@@ -78,8 +78,19 @@ def planning():
     r = P.make_plan("x", env_text="-", tools_text="-", llm=llm_seq("bu bir plan değil", json.dumps(GOOD)))
     check(r.plan is not None and r.calls == 2, "bozuk cevap bir kez onarılır")
     check("geçersiz" in calls[-1][-1]["content"], "onarım isteği hataları söyler")
-    r = P.make_plan("x", env_text="-", tools_text="-", llm=llm_seq(json.dumps(bad), json.dumps(bad)))
-    check(r.plan is None and "success_criteria" in r.error, f"ölçütsüz plan reddedilir: {r.error}")
+    r = P.make_plan("x", env_text="-", tools_text="-", llm=llm_seq(json.dumps(bad), json.dumps(bad), json.dumps(bad)))
+    check(r.plan is None and "success_criteria" in r.error and r.calls == 3, f"ölçütsüz plan reddedilir: {r.error}")
+    # Re-ask loop: schema errors are fed back, the model fixes its own output (fake model, no network).
+    r = P.make_plan("x", env_text="-", tools_text="-", llm=llm_seq(json.dumps(bad), json.dumps(GOOD)))
+    check(r.plan is not None and r.calls == 2, "geçersiz şema bir kez düzeltilir")
+    check("success_criteria" in calls[-1][-1]["content"], "düzeltme isteği şema hatasını söyler")
+    r = P.make_plan("x", env_text="-", tools_text="-", llm=llm_seq("düz yazı", json.dumps(bad), json.dumps(GOOD)))
+    check(r.plan is not None and r.calls == 3, "önce düz yazı, sonra şema hatası, sonra geçerli plan")
+    r = P.make_plan("x", env_text="-", tools_text="-", llm=llm_seq("{\"understanding\": \"yarım", json.dumps(GOOD)))
+    check(r.plan is not None and "yarım kalmış" in calls[-1][-1]["content"], "kesik JSON adlandırılır ve yeniden istenir")
+    r = P.make_plan("x", env_text="-", tools_text="-", llm=llm_seq("a", "b", "c"))
+    check(r.plan is None and r.calls == 3 and "JSON nesnesi yok" in r.error and "3 denemede" in r.error,
+          f"kalıcı çöp: açıklayıcı hata: {r.error}")
     errs = P.validate(dict(GOOD, steps=[{"title": "a", "intent": "b", "checks": [{"kind": "uydur"}]}]))
     check(any("bilinmeyen doğrulayıcı" in e for e in errs), "bilinmeyen doğrulayıcı yakalanır")
     errs = P.validate(dict(GOOD, steps=[{"title": "a", "intent": "b",
@@ -114,8 +125,10 @@ def roles():
 
     # Claude beyni (Adım 2): zincir başında Opus; DeepSeek beyninde (varsayılan) ağ geçidi anthropic'i çıkarır.
     chain = model_policy.chain_for("mission_planner")
-    check(chain[0] == ("anthropic", "claude-opus-5-5"), "planlayıcı Claude'da güçlü model (Opus)")
-    check([p for p in chain if p[0] != "anthropic"][0] == ("deepseek", "deepseek-v4-pro"), "planlayıcı güçlü model")
+    check(chain[0] == ("anthropic", "claude-sonnet-5-5"), "planlayıcı ilk geçişte Sonnet (6i; Opus yalnız difficulty=hard)")
+    check(model_policy.chain_for("mission_planner_deep")[0] == ("anthropic", "claude-opus-5-5"), "derin planlayıcı Opus")
+    check([p for p in chain if p[0] != "anthropic"][:2] == [("gemini", "gemini-3-flash-preview"), ("deepseek", "deepseek-v4-pro")],
+          "planlayıcı güçlü model (Claude yoksa Gemini 3 Flash, sonra DeepSeek v4 Pro)")
     check(len(model_policy.chain_for("mission_worker")) >= 2, "işçi rolü yedekli")
 
 

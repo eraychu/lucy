@@ -35,6 +35,8 @@ _state: dict[str, Any] = {
     "alisma": 0.0, "alisma_t": 0.0, "alisma_pv": None,   # habituation (C4): single writer is this module
 }
 COLLAGE_TILE = (256, 144)
+COLLAGE_SAME_HAMMING = 4     # engineering: dHash bits that still count as the same scene
+COLLAGE_SAME_DIFF = 0.035    # engineering: = omni.change_threshold (below it the screen did not change)
 
 
 def _log(level: str, msg: str) -> None:
@@ -123,7 +125,6 @@ def on_tick(now: float, diff: float, title: str) -> _interest.Interest:
 
 
 # ---------------------------------------------------------------- merak: alışma + besleme
-_LIFE_KEYS = {"oyun": "erayin_oyununu_izlemek", "izliyor": "erayla_izlemek"}   # etkinlik → Y1 izle etkinliği
 
 
 def _merak_params() -> dict:
@@ -167,18 +168,10 @@ def note_look(ilginc: int | None, page_version: int, now: float | None = None) -
 
 
 def ilgi(activity: str) -> float:
-    """Eray'ın bu etkinliğine Lucy'nin ilgisi: Y1 sevgisi (`life.sevgi`, izle etkinlikleri); yoksa `ilgi_varsayilan`;
-    görüşmede 0."""
+    """Lucy's interest in what is on screen: `ilgi_varsayilan`; 0 in a call. (The old per-activity liking from the
+    hobby catalogue is gone with the catalogue; what she cares about is her mind's, ADR-065.)"""
     if activity == "görüşme":
         return 0.0
-    key = _LIFE_KEYS.get(activity)
-    if key:
-        try:
-            from core.mind import life
-
-            return max(0.0, min(1.0, float(life.sevgi(key))))
-        except (ImportError, KeyError, ValueError, TypeError, AttributeError, OSError):
-            _swallowed()
     return float(_merak_params()["ilgi_varsayilan"])
 
 
@@ -230,7 +223,8 @@ def build_collage(frames: list) -> bytes:
 
 COLLAGE_PROMPT = (
     "Bu 6 kare kullanıcının ekranının son ~20 saniyesi, zaman sırasıyla (soldan sağa, üstten alta). "
-    'YALNIZ tek satır JSON yaz: {"ne": "<Türkçe, en fazla 20 kelime: ne oluyor>", "ilginc": <0-3>}. '
+    'YALNIZ tek satır JSON yaz: {"ne": "<Türkçe, en fazla 20 kelime: ne oluyor ve havası ne; açık saçık, komik ya da '
+    'gergin bir şeyse bunu yumuşatmadan söyle>", "ilginc": <0-3>}. '
     "0 = sıradan (kaydırma, yazı yazma, menü), 1 = hafif, 2 = dikkat çekici (komik, şaşırtıcı, "
     "önemli bir an, hata ekranı, maç anı), 3 = çok çarpıcı."
 )
@@ -354,6 +348,17 @@ def _look_collage(initiative, now: float, res, title: str) -> str:
     if len(frames) < 2:
         _state["skipped"] = "yeterli kare yok"
         return "skipped"
+    from perception.frame_ring import hamming
+
+    with _LOCK:
+        same = (_state.get("col_stamp") == stamp and _state.get("col_dhash") is not None
+                and hamming(frames[-1].dhash, _state["col_dhash"]) <= COLLAGE_SAME_HAMMING
+                and max(f.diff for f in frames) < COLLAGE_SAME_DIFF and bool(_state["last_scene"]))
+    if same:   # nothing changed since the last collage look: its description still stands (no model call)
+        _count("merak_bakis_bosa")
+        return "looked"
+    with _LOCK:
+        _state.update(col_stamp=stamp, col_dhash=frames[-1].dhash)
     jpeg = build_collage(frames)
     with _LOCK:
         _state["collages"] += 1
@@ -363,6 +368,7 @@ def _look_collage(initiative, now: float, res, title: str) -> str:
     raw = vision.analyze_frame_fast(base64.b64encode(jpeg).decode("ascii"), COLLAGE_PROMPT, max_tokens=90)
     desc, level = parse_vlm(raw)
     if not desc:
+        _state["col_dhash"] = None   # a failed look must not be reused as "same scene"
         _state["skipped"] = "VLM boş döndü"
         _count("merak_bakis_bosa")
         return "failed"

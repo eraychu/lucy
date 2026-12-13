@@ -35,19 +35,34 @@ SETTINGS: dict[str, Setting] = {
     "semantic_router": Setting(bool, True, "Yüksek güvenli yerel (semantic) rota; LLM router'ı atlar"),
     "stt.confirm_logprob": Setting(float, -0.85, "Whisper netliği bunun altındaysa eylem komutu teyit edilir"),
     "audio.mode": Setting(str, "", "Ses çıkışı: 'headphones' | 'speakers' | '' (sor)"),
+    "ses.uyku_anlama": Setting(bool, True, "Boşluktan (uzun sessizlik) uykuya geçmişken adsız bir söz kelime kapısında düşmez: aynı anlama çağrısına gider (bağlamda uykuda olduğu ve ne kadar süredir sessiz kaldığı bilgisi); söz Lucy'ye ise uyanır ve tur normal akar, başkasınaysa söz duyduklarına yazılır ve uykuda kalır. Eray'ın istediği uyku (uyu isteği, sayfa düğmesi) hep ad ister. Bedeli: boşluk uykusundayken duyulan her adsız söz için bir anlama modeli çağrısı (~2-3 sn) ve o söze cevap gecikmesi. Kapalı = eski davranış (ad yoksa söz atılır)", env="JARVIS_SES_UYKU_ANLAMA"),
+    "ses.sessizlik_sn": Setting(float, 1.0, "MÜHENDİSLİK: konuşma bitti sayılmadan önce beklenen sessizlik (sn; ana sesli dinleme ve uyku dinlemesi). Kısa = Lucy daha çabuk cevap verir, ama Eray'ın düşünürken verdiği duraklarda cümle ikiye bölünebilir (bağlaçla biten söz için akıllı bitiş + devralınan metin bunu kısmen toparlar); uzun = bölünme azalır ama her tur o kadar geç başlar", env="JARVIS_SES_SESSIZLIK_SN"),
+    "ses.ilk_cumle_onsentez": Setting(bool, True, "MÜHENDİSLİK (gecikme): sesli sohbet akışının ilk cümlesi anlamanın kararını beklerken sesi şimdiden sentezlenir; HİÇBİR şey çalınmaz, karar sohbet derse hazır klip çalınır (~0,3-0,8 sn kazanç). Karar araç / başkasına / iptal derse klip duyulmadan atılır (bedeli: o cümlenin TTS karakteri). Karar yine yalnız anlamadan (ADR-043). Kapalı = eski davranış", env="JARVIS_SES_ILK_CUMLE_ONSENTEZ"),
     # ---- LLM ağ geçidi ----
     "llm.brain": Setting(str, "deepseek", "Lucy'nin beyni: 'deepseek' (varsayılan; Claude zincirlerden çıkar) | "
                          "'claude' (rol zincirinin başında Claude; ANTHROPIC_API_KEY gerekir). Geçişi Eray yapar",
                          env="JARVIS_LLM_BRAIN"),
+    "llm.daily_budget_usd": Setting(float, 0.0, "Günlük yumuşak çizgi ($) için İSTEĞE BAĞLI sabit değer. 0 (varsayılan) = YÜZEN çizgi: (aylık tavan − bu ayın bugüne kadarki harcaması) ÷ ayın kalan günü (bugün dahil); ağır bir gün sonraki günleri biraz sıkar, hafif gün gevşetir. > 0 = sabit çizgi (üzerine yazar); < 0 = kapalı. Aşılınca EKONOMİ MODU (zayıf modele düşmeden): Lucy kendiliğinden daha seyrek bakar, isteğe bağlı değerlendirmeler (tanıma) bekler; Eray'in sohbeti ve kırmızı çizgi hakemi aynen sürer", env="JARVIS_LLM_DAILY_BUDGET_USD"),
+    "llm.economy_haiku": Setting(bool, True, "Ekonomi modunda (bugünün harcaması yüzen günlük çizgiyi aştı) YALNIZ düz konuşma turları (chat, live, yaşamın sözü; araç/görev/anlama/yargıç hariç) claude-haiku-5-5 ile konuşulur ve çizgi sıfırlanınca kendiliğinden Sonnet'e döner (Eray 2026-11-29). Kapalıyken bu otomatik geçiş yok; Sonnet her zaman", env="JARVIS_LLM_ECONOMY_HAIKU"),
+    "llm.own_work_monthly_usd": Setting(float, 30.0, "Lucy'nin KENDİ işlerinin (kendi görevleri, projeleri, araştırma, öğrenme) AYLIK havuzu ($): istediği gibi dağıtır (bir gün çok, bir gün hiç); bitince kendi işi ay dönene kadar duraklar (görev sürdürülebilir kalır). Aklı (yaşam döngüsü), Eray'in istekleri ve kırmızı çizgi hakemi bu havuzdan harcamaz. 0 = kapalı", env="JARVIS_LLM_OWN_WORK_MONTHLY_USD"),
+    "llm.monthly_ceiling_usd": Setting(float, 130.0, "Aylık tavan ($): yüzen günlük çizginin kaynağı; aşılınca Lucy'nin KENDİ işleri (kendi etkinlikleri, okuma, araştırma) ay dönene kadar durur, günlük çizgi 0 olur (hep ekonomi modu). Aklı (yaşam döngüsü), Eray'la konuşma ve Eray'ın istekleri DURMAZ; tek sert durak kaçak döngü sigortasıdır. 0 = kapalı", env="JARVIS_LLM_MONTHLY_CEILING_USD"),
+    "llm.period_budget_usd": Setting(float, 35.0, "DÖNEM bütçesi ($): `llm.period_start` gününden `llm.period_days` gün boyunca TOPLAM harcama sınırı (Eray'ın gerçek bakiyesi/haftalık bütçesi). Dönem sürerken yüzen günlük çizgi bundan türer: (dönem bütçesi − dönemin bugüne kadarki harcaması) ÷ dönemin kalan günü; ay sonu/başı bunu sıfırlamaz. Dönem harcaması aşılınca yalnız Lucy'nin KENDİ işleri durur (aklı ve Eray'la konuşma sürer). 0 = dönem kapalı (aylık mantık)", env="JARVIS_LLM_PERIOD_BUDGET_USD"),
+    "llm.period_start": Setting(str, "2026-11-30", "Dönemin ilk günü (YYYY-MM-DD). Bu günden önce günlük çizgi bütçe ÷ gün sayısıdır", env="JARVIS_LLM_PERIOD_START"),
+    "llm.period_days": Setting(int, 7, "Dönemin gün sayısı", env="JARVIS_LLM_PERIOD_DAYS"),
+    "llm.period_own_work_usd": Setting(float, 8.0, "Dönem içinde Lucy'nin KENDİ işlerinin ($) payı (dönem bütçesinin içinde); bitince kendi işi dönem sonuna kadar duraklar. 0 = ayrı pay yok (aylık havuz geçerli)", env="JARVIS_LLM_PERIOD_OWN_WORK_USD"),
+    "llm.runaway_usd_multiple": Setting(float, 8.0, "DOLAR kaçak sigortası: son 1 saatteki arka plan (Eray'ın istemediği) harcama, günlük çizginin saatlik payının (çizgi ÷ 24) bu katını aşarsa arka plan işleri duraklar (Eray'la sohbet ve istekleri asla). 0 = kapalı", env="JARVIS_LLM_RUNAWAY_USD_MULTIPLE"),
+    "llm.runaway_usd_floor": Setting(float, 1.0, "DOLAR kaçak sigortasının en düşük saatlik eşiği ($): çizgi küçüldüğünde sigorta hassaslaşıp sürekli atmasın", env="JARVIS_LLM_RUNAWAY_USD_FLOOR"),
     "llm.timeout": Setting(float, 60.0, "LLM çağrısı varsayılan zaman aşımı (sn)", env="JARVIS_LLM_TIMEOUT"),
     "llm.runaway_per_min": Setting(int, 90, "Kaçak döngü sigortası: bir amaç 60 sn'de bundan fazla model çağırırsa devre kesilir (bütçe tavanı DEĞİL)"),
+    "llm.chat_first_stream_no_think": Setting(bool, True, "Sesli/yazılı sohbetin İLK (spekülatif) akışı düşünmesiz çalışır (Claude Sonnet 5.5 `between_tools`): sıradan konuşma gizli düşünmeyi (1.5-3 sn) beklemez; anlama 'derin' derse akış yeniden, düşünmeli yapılır (ADR-043). Araç turları ve görev/ajan yolları etkilenmez. Kapatmak için false", env="JARVIS_LLM_CHAT_FIRST_NO_THINK"),
     "llm.stream_read_timeout": Setting(float, 12.0, "Akışta ilk parça/parçalar arası azami bekleme (sn); aşılırsa yedek sağlayıcı"),
     "llm.key_cooldown_429": Setting(float, 30.0, "429 sonrası anahtar soğuma (sn)", env="JARVIS_KEY_COOLDOWN_429"),
     "llm.key_cooldown_err": Setting(float, 10.0, "Hata sonrası anahtar soğuma (sn)", env="JARVIS_KEY_COOLDOWN_ERR"),
     "llm.key_cooldown_max": Setting(float, 600.0, "Azami anahtar soğuma (sn)", env="JARVIS_KEY_COOLDOWN_MAX"),
     "metrics.daily_token_budget": Setting(int, 0, "Günlük token bütçesi (0 = sınırsız)", env="JARVIS_DAILY_TOKEN_BUDGET"),
-    "prompt.dynamic_budget_chars": Setting(int, 9000, "Dinamik bağlam (bellek, bilinç, görevler…) üst sınırı (karakter)"),
+    "prompt.dynamic_budget_chars": Setting(int, 18000, "Dinamik bağlam (bellek, bilinç, görevler…) üst sınırı (karakter)"),
     "prompt.section_cap_chars": Setting(int, 3000, "Tek dinamik bölüm üst sınırı (karakter)"),
+    "desk.home_monitor": Setting(int, 0, "Eray'in isteği: Lucy'nin kendi açtığı pencereler çoğunlukla bu monitörde (1 = ana; numaralar window_control/see_screen ile aynı; 0 = istek yok). Yalnız yeni açılan pencereyi yerleştirir; var olanı taşımaz", prefs=True),
     "memory.retention_days": Setting(int, 180, "Özetlenmiş ham sohbet mesajları kaç gün saklanır (0 = sınırsız)", prefs=True),
     "memory.clipboard_retention_days": Setting(int, 7, "Pano geçmişi kaç gün saklanır (0 = sınırsız)", prefs=True),
     # ---- Görev Motoru (ADR-041) ----
@@ -63,8 +78,14 @@ SETTINGS: dict[str, Setting] = {
     "kirmizi_cizgi.silme_yargisi": Setting(bool, True, "Yargılı kalıcı silme (RL1; tasarım 2026-11-24): Eray'ın istediği kalıcı "
                                            "silmede Lucy neyin sorulacağına kendi karar verir (serbest/söyle/sor); kapalıyken "
                                            "her kalıcı silme eski gibi sorulur"),
-    "kirmizi_cizgi.disa_giden": Setting(str, "taslak", "Eray adına dışa giden iş: 'taslak' (K13: Lucy hazırlar, Eray "
-                                        "gönderir) | 'onay' (içerik gösterilerek sorulur)"),
+    "kirmizi_cizgi.ikinci_oy": Setting(bool, True, "Dış içerik okunan turda değiştiren bir işi yargıç temize çıkarırsa "
+                                       "ikinci, bağımsız bir köken sorusu (bu işi Eray mı istedi?); ikisi de temize "
+                                       "çıkarmazsa karantina. Temiz turda ek çağrı yok"),
+    # 6l: the ONE switch of slice 6j (a red-line question on Eray's phone while he is away). Off = the pre-6j behaviour
+    # exactly (the job is deferred, "asked when he is back"); never in prefs (Lucy must not open her own question door).
+    "redline.phone_ask": Setting(bool, False, "Kırmızı çizgi sorusu Eray uzaktayken telefondan sorulur (6j; yalnız gerçek "
+                                 "para dışındaki yıkım işleri); kapalıyken iş eskisi gibi ertelenir (Eray dönünce sorulur). "
+                                 "Yalnız ortamdan/başlatıcıdan açılır"),
     # Görev 11 (S4.4): yokluk günlüğü + dönüşte tek model kararı; önemliler `seslenme` dürtüsüyle doğal söylenir.
     "donus_raporu.v1": Setting(bool, True, "Dönüş raporu (core/presence/absence): Eray yokken olanlar günlüğe, dönüşte "
                                "önemliler doğal akışta söylenir, rutinler sorulursa; kapalıyken eski toptan okuma yolu"),
@@ -81,8 +102,10 @@ SETTINGS: dict[str, Setting] = {
     "tanima.kitap_kayit": Setting(int, 120, "Tanisiklik defteri kayit siniri (muhendislik degeri)"),
     "tanima.kitap_karakter": Setting(int, 6000, "Defterde degerlendirme istemi icin tutulan toplam satir metni (muhendislik)"),
     "tanima.tekrar_pencere_sn": Setting(float, 20.0, "Ayni sozun yeniden anlasilmasi tekrar penceresi (sn; muhendislik)"),
-    "yasam.v1": Setting(bool, True, "Yaşam motoru (Y1, ADR-058): kendiliğinden davranış fayda hakeminden; kapalıyken "
-                        "Lucy kendiliğinden hiçbir şey başlatmaz (sigorta; eski yol yok)"),
+    "yasam.v1": Setting(bool, True, "Kendi hayatı (tek zihin, ADR-065): kendiliğinden ne yapacağına yaşam döngüsü "
+                        "(core/mind/self_loop) karar verir; kapalıyken Lucy kendiliğinden hiçbir şey başlatmaz (sigorta)"),
+    "yasam.kapi_haiku": Setting(bool, False, "YEDEK anahtar (varsayılan KAPALI): açıkken yaşam döngüsünün Sonnet uyanışından önce küçük bir istemle `claude-haiku-5-5` yalnızca \"burada dikkat edilecek bir şey var mı\" diye evet/hayır der; hayırsa Sonnet çağrılmaz. Eray'a söylenen/yazılan her şey Sonnet'ten gelir; Eray'ın doğrudan istekleri, ona borçlu olduğu cevaplar ve görev motoru bu kapıdan geçmez. Her karar günlüğe `ucuz_kapi` olarak yazılır", env="JARVIS_YASAM_KAPI_HAIKU"),
+    "yasam.kapi_golge": Setting(float, 0.1, "Ucuz kapı hayır dediğinde, kapının neyi gizlediğini görmek için bu olasılıkla (0-1) yine de Sonnet uyanışı çalışır ve günlüğe `golge` diye işaretlenir (sayaç/saat değil, olasılık)", env="JARVIS_YASAM_KAPI_GOLGE"),
     # Y2 (ADR-059): Lucy's own space. Fuse only (no legacy path); the root is env-only (no prefs: Lucy cannot move
     # her own root). Empty = red-line root `lucy_alani` (%LOCALAPPDATA%\Lucy); real mode fails closed off a lucy root.
     "alan.v1": Setting(bool, True, "Kendi alanı (Y2, ADR-059): günlük/eserler/arşiv/notlar; kapalıyken bilinç satırı, "
@@ -113,13 +136,57 @@ SETTINGS: dict[str, Setting] = {
     "research.plan_max_tokens": Setting(int, 1500, "Plan çıktı bütçesi (token); mühendislik sınırı (ADR-044)"),
     "research.synth_max_tokens": Setting(int, 6000, "Sentez çıktı bütçesi (token); mühendislik sınırı (ADR-044)"),
     "research.summary_max_tokens": Setting(int, 1500, "Özet çıktı bütçesi (token); mühendislik sınırı (ADR-044)"),
+    "research.read_workers": Setting(int, 4, "Araştırmada aynı anda okunup özetlenen sayfa sayısı; mühendislik sınırı (ADR-044): sağlayıcı hız sınırı + llm_gateway kaçak döngü sigortası (research_extract dk başına 90)"),
+    "research.batch_pages": Setting(int, 6, "Araştırmada bir okuma dalgasındaki sayfa sayısı; her dalgadan sonra 'yeterli mi' hükmü sorulur; mühendislik sınırı (ADR-044), sayfa tavanı DEĞİL"),
     "research.llm_timeout_sec": Setting(float, 120.0, "Araştırma model çağrısı zaman aşımı (sn); mühendislik sınırı (ADR-044)"),
+    # Tur içi bakış (core/turn/look_ahead.py, core/brain_exec.py): anlama "ekran" dediğinde ilk araç çağrısı bakışı taşır.
+    "turn.look_ahead": Setting(bool, True, "Anlama isteğin ekranla ilgili olduğunu söylediğinde (yetenek ailesi 'ekran') araç şeridinin İLK model çağrısı taze bir ekran bakışını (see_screen'in aynı görüntüsü ve başlığı) zaten taşır; model bakmak için ayrı bir çağrı harcamaz. Kapalıyken her şey eskisi gibi (see_screen'i model çağırır; geri alma bayrağı)"),
+    "turn.look_ahead_wait_sec": Setting(float, 1.5, "Önden alınan bakışı turun beklediği en çok süre (sn); aşılırsa tur bakışsız eskisi gibi sürer; mühendislik sınırı (ADR-044)"),
+    "turn.look_tree_fact": Setting(bool, True, "see_screen sonucunun 'Öndeki pencere' satırına pencerenin UI Automation ağacı hakkında bir olgu ekle (boş ağaç / N öğe); kapalıyken satır da sorgu da yok (geri alma bayrağı)"),
+    "turn.look_tree_sec": Setting(float, 0.4, "Kontrol ağacı yoklamasının en çok süresi (sn; ekran yakalamayla yan yana çalışır, dolarsa olgu hiç yazılmaz); mühendislik sınırı (ADR-044)"),
     "resources.p0_wait_sec": Setting(float, 3.0, "Canlı tur süren eylemi bu kadar bekler (sn); mühendislik sınırı (ADR-044)"),
     "resources.sticky_sec": Setting(float, 20.0, "Boşta yapışkan EL kirası bekçisi (sn); mühendislik sınırı (ADR-044)"),
     "resources.wait_tick_sec": Setting(float, 0.25, "İptal/bekçi kontrol adımı (sn); mühendislik sınırı (ADR-044)"),
     "resources.typing_pause_sec": Setting(float, 1.5, "Eray yazmaya ara verdi eşiği (sn); mühendislik sınırı (ADR-044)"),
     "resources.own_input_slack_sec": Setting(float, 0.15, "Lucy'nin kendi girdi pencerelerinde pay (sn); mühendislik sınırı (ADR-044)"),
     "resources.own_input_ring": Setting(int, 64, "Kendi girdi pencere halkası boyu; mühendislik sınırı (ADR-044)"),
+    "hands.drift_counts": Setting(int, 40, "Eray'ın elini hissetme: bir 0,25 sn'lik dilimde bu kadar ham fare sayımının altındaki oynama 'dokunuş' sayılmaz (sensör gürültü eşiği, yaklaşık 1 mm); mühendislik sınırı (ADR-044)"),
+    # Oyun oturumu (core/play; tasarım: .superpowers/sdd/2026-12-11-limit-run/PLAY_LOOP_DESIGN.md). Hepsi mühendislik
+    # sayısı (ADR-044): ne zaman/ne kadar oynanacağını belirlemez, Lucy'nin gördüğü kareyi ve istem boyunu sınırlar.
+    "play.frame_long_edge": Setting(int, 1024, "Oyun karesinin uzun kenarı (px); kare bu boyuta küçültülür (Claude ~1568 üstünü zaten küçültür; 1024x576 ≈ 786 token); mühendislik sınırı (ADR-044)"),
+    "play.jpeg_quality": Setting(int, 80, "Oyun karesinin JPEG kalitesi (1-95); mühendislik sınırı (ADR-044)"),
+    "play.history_tokens": Setting(int, 1200, "Oyun çağrısındaki kayan geçmiş için yaklaşık token bütçesi; dolunca en eski girdiler düşer; mühendislik sınırı (ADR-044)"),
+    "play.notes_max_chars": Setting(int, 8000, "Oyun çağrısına konan kendi oyun notunun en çok karakteri (≈2k token); uzunsa olgu olarak söylenir, kısaltmak Lucy'nin kararı; mühendislik sınırı (ADR-044)"),
+    # Çekirdek hile koruması (perception/anticheat.py; PLAY_LOOP_DESIGN AM-1): Eray'ın hesabını riske atmamak için SERT SINIR.
+    # İki ayar JSON metnidir (SETTINGS yalnız skaler tutar). Yerleşik tablonun ÜSTÜNE eklenir, hiçbir değer sınırı kapatamaz.
+    "play.kernel_ac_on_demand": Setting(str, '["EasyAntiCheat", "EasyAntiCheat_EOS", "BEService", "FACEIT"]', "Yalnız oyunu çalışırken çalışan çekirdek hile koruma hizmetleri (JSON listesi): biri çalışıyorsa korumalı bir oyun açıktır ve hiçbir pencereye fare/klavye girdisi gönderilmez. Yerleşik tablonun üstüne eklenir (azaltılamaz); sensör verisi, mühendislik (ADR-044)"),
+    "play.kernel_ac_guarded": Setting(str, '{"vgc": ["VALORANT", "League of Legends", "LeagueClient"]}', "Açılıştan beri hep çalışan koruma hizmeti -> koruduğu süreç adı önekleri (JSON sözlüğü; büyük/küçük harf farkı yok): hizmet çalışıyor VE önek taşıyan bir süreç çalışıyorsa korumalı bir oyun açıktır. Yerleşik tablonun üstüne eklenir (azaltılamaz); sensör verisi, mühendislik (ADR-044)"),
+    # Oyun oturumu: açma anahtarı ve mühendislik sayıları (PLAY_LOOP_DESIGN s.5, s.7; ADR-044: davranış saati değil).
+    "play.enabled": Setting(bool, False, "Oyun oturumu aracı (`play_session`) Lucy'nin elinde: Eray 'sen oyna, ben geliyorum' dediğinde Lucy oyun penceresini kare kare görüp girdi eliyle oynar. Kapalıyken araç hiçbir kanalda görünmez; araç listesi açılışta kurulur, değişince yeniden başlat; rehearsal geçene kadar varsayılan KAPALI", prefs=True),
+    "play.max_wait_sec": Setting(float, 60.0, "`bekle` elinin üst sınırı (sn); mühendislik sınırı (ADR-044), Lucy'nin ne kadar bekleyeceğini belirlemez"),
+    "play.collision_quiet_sec": Setting(float, 0.6, "Eray'ın bilinçli fiziksel girdisinden sonra oturumun girdi göndermeden bekleyeceği sessizlik (sn): bir klavyenin aynı anda tek sahibi olur; mühendislik sınırı (ADR-044)"),
+    "play.session_usd_fuse": Setting(float, 5.0, "Bir oyun oturumunun tahmini toplam harcaması (USD) bunu aşarsa oturum biter: kaçak döngü koruması, kota değil; Eray belirler (PLAY_LOOP_DESIGN s.5)"),
+    "play.effort": Setting(str, "medium", "Oyun karar çağrısının varsayılan düşünme düzeyi (low/medium/high): Lucy `derinlik` alanıyla kendi düzeyini seçene kadar bu geçerlidir, seçince onunki geçer; kalite kısılmaz (düşük düzey gerçek zamanlı gecikme içindi, Lucy yine seçebilir); mühendislik varsayılanı"),
+    "play.save_frames": Setting(bool, False, "Oyun karelerini `data/play_frames/` altına kaydet (yalnız rehearsal ölçümü için; en yeni 200 kare tutulur); varsayılan KAPALI"),
+    "hands.sense_enabled": Setting(bool, True,"Eray'ın ellerini fiziksel girdiden (Raw Input) hisset; kapalıyken ya da sensör yokken eski GetLastInputInfo tiki kullanılır (geri alma bayrağı)"),
+    # "Ekran girdiden sonra ne yaptı" olgusu (perception/screen_delta.py): hepsi algılama / mühendislik sayısı (ADR-044),
+    # davranış saati değil; Lucy ne anlama geldiğine kendisi karar verir (ADR-073).
+    "hands.screen_fact": Setting(bool, True, "Her girdi eli sonucuna 'ekran girdiden sonra ne yaptı' olgusunu ekle (girdi öncesi/sonrası küçük gri kareler); kapalıyken satır da gecikme de yok (geri alma bayrağı)"),
+    "hands.eray_active_sec": Setting(float, 20.0, "Eray'ın eli bu kadar saniye içinde klavyede/faredeyse bilgisayarı kullanıyor sayılır (ön pencere ona geri verilir); duyu eşiği, mühendislik (ADR-044)"),
+    "hands.screen_pre_gap_sec": Setting(float, 0.1, "Girdiden önce iki kare arası bekleme (ekran zaten hareketli mi?); algılama süresi, mühendislik sayısı (ADR-044)"),
+    "hands.screen_settle_sec": Setting(float, 0.35, "Girdiden sonra son kareden önce ekranın oturmasını bekleme; algılama süresi, mühendislik sayısı (ADR-044)"),
+    "hands.screen_thumb_w": Setting(int, 160, "Ekran karesi küçük resminin genişliği (piksel; yükseklik oranla); algılama çözünürlüğü, mühendislik sayısı (ADR-044)"),
+    "hands.screen_box_px": Setting(int, 160, "Tıklanan noktanın etrafındaki karenin kenarı (ekran pikseli); algılama sayısı, mühendislik (ADR-044)"),
+    "hands.screen_box_thumb": Setting(int, 24, "Tıklanan bölge küçük resminin kenarı (piksel); algılama çözünürlüğü, mühendislik (ADR-044)"),
+    "hands.screen_pixel_diff": Setting(int, 12, "İki karede bir piksel 'değişti' sayılması için gri seviye farkı (0-255); sıkıştırma/gürültü eşiği, mühendislik (ADR-044)"),
+    "hands.screen_still_frac": Setting(float, 0.005, "Tüm ekranda değişen piksel oranı bunun altındaysa 'durgun / değişmedi' denir; algılama eşiği, mühendislik (ADR-044)"),
+    "hands.screen_box_still_frac": Setting(float, 0.02, "Tıklanan bölgede aynı eşik (küçük alan, daha geniş pay); algılama eşiği, mühendislik (ADR-044)"),
+    "hands.screen_black_max": Setting(int, 8, "Karenin en parlak pikseli bunun altındaysa kare 'siyah / yakalanamadı' sayılır (tam ekran oyunlar siyah yakalanır); algılama eşiği, mühendislik (ADR-044)"),
+    # Odaksız eller (tools/uia_hands.py, FOCUS_FREE_HANDS_DESIGN): adlandırılmış öğe önce UIA deseniyle (Invoke / Toggle /
+    # Select / SetValue ...) işlenir; imleç, odak ve pano alınmaz. Canlı provadan geçene kadar KAPALI.
+    "hands.focus_free": Setting(bool, False, "click_ui_element / type_into_ui_element önce UIA deseniyle (imleç, odak ve pano almadan) çalışır, olmazsa imleç-geri-koyan tık / giriş eli; kapalıyken eski pyautogui yolu (geri alma bayrağı; canlı prova geçene kadar KAPALI)", prefs=True),
+    "hands.uia_call_wait_sec": Setting(float, 2.0, "UIA desen çağrısının sonucunu bekleme süresi (sn); Invoke modal diyalog açan bir düğmede çağrıyı tutar, süre dolunca sonuç 'çağrı sürüyor' olgusunu söyler; mühendislik sınırı (ADR-044)"),
+    "hands.setvalue_max_chars": Setting(int, 20000, "UIA SetValue ile tek seferde yazılacak en büyük değer (karakter); üstü klavye yoluna düşer; mühendislik sınırı (ADR-044)"),
     "sysinspect.list_limit": Setting(int, 200, "Sistem denetimi liste çıktı sınırı; mühendislik sınırı (ADR-044)"),
     "sysinspect.str_limit": Setting(int, 300, "Sistem denetimi metin sınırı; mühendislik sınırı (ADR-044)"),
     "sysinspect.event_query_timeout_sec": Setting(float, 8.0, "Olay günlüğü sorgu zaman aşımı (sn); mühendislik sınırı (ADR-044)"),
@@ -130,9 +197,13 @@ SETTINGS: dict[str, Setting] = {
     "addressee.other_names": Setting(str, "", "Cümle başında geçince başkasına söylenmiş sayılacak isimler (virgülle)", prefs=True),
     # ---- Omni-Watch (algı) ----
     "omni.enabled": Setting(bool, False, "7/24 ekran+ses algısı (RAM halkası, 0 token ön eleme)", prefs=True),
+    "beden.refleks": Setting(bool, True, "Reflex layer (0 tokens, vision 8C.6): a sudden sound / mouse rush / screen jolt moves her eyes or startles her through her inner state, no model call; off = she never reflexes", prefs=True),
+    "beden.etkinlik_bakisi": Setting(bool, True, "Activity gaze (vision gap #5, body/activity_gaze): while a screen tool really runs her eyes are on the window / monitor it works on, released when it ends; off = no activity target (idle cursor follow, reflex and her own look stay)", prefs=True),
+    "beden.anlama_oynatir": Setting(bool, False, "ROLLBACK switch (one release): on = the understanding moves her body in code when Eray asks her to sit / lie down / stand up (the pre-2026-12-12 behaviour, her posture tags play only when he asked). Off (default) = sitting, lying and standing are her own hand: a posture tag in her reply goes to the posture authority as her own decision, the understanding only records his request as a hold. Environment only (JARVIS_BEDEN_ANLAMA_OYNATIR)"),
     "perception.touch_gate": Setting(bool, True, "Dokunma kanıt kapısı: sallama yalnız gerçekten tutulurken, hayalet dürtme yok (ADR-033)", prefs=True),
     "understanding.enabled": Setting(bool, True, "Anlama çekirdeği (ADR-043): Eray'ın sözü bağlamıyla anlaşılır; kapalıyken onay istenen işler yapılmaz, kurallar yalnız beynin aracıyla uygulanır", prefs=True),
     "presence.enabled": Setting(bool, True, "Varlık otoritesi: Eray yokken/boştayken Lucy kendiliğinden sesli konuşmaz; dönüşü fark eder (ADR-032)", prefs=True),
+    "presence.away_model_calls": Setting(bool, False, "Eray bilgisayarın başında DEĞİLKEN (varlık `away`) Lucy'nin kendiliğinden model çağrısı (yaşam döngüsü `yasam`, tanışıklık değerlendirmesi `tanima`) yapıp yapmayacağı. Varsayılan KAPALI: Eray yokken kredi harcanmaz, yerel şeyler (jest, boşta animasyon) sürer; Eray'ın sebep olduğu çağrılar (tur, dürtme/davet, gerçek dönüş anı, vakti gelen hatırlatma) etkilenmez. Eray ('kurcalamayı ileride açarız') kendi hayatını yokken de açmak isteyince bu anahtar açılır", prefs=True, env="JARVIS_AWAY_MODEL_CALLS"),
     "affect.v2": Setting(bool, True, "Duygu otoritesi v2: nedenli duygu bloğu, kırgınlık defteri, şefkatte yumuşak/kısık ses (ADR-031)", prefs=True),
     "laughter.enabled": Setting(bool, False, "Gerçek gülme algısı (YAMNet, gölge mod: yalnız ölçer/loglar)", prefs=True),
     "laughter.threshold": Setting(float, 0.35, "Gülme sayılacak YAMNet olasılığı (laugh_probe ile ayarlanır)", prefs=True),
@@ -152,6 +223,28 @@ SETTINGS: dict[str, Setting] = {
     "upload.dir": Setting(str, "", "Yükleme klasörü (boş = Masaüstü/Jarvis Yüklemeleri)"),
     # ---- Kendiliğinden konuşma (preferences.json ile de ayarlanabilir) ----
     "watch.react": Setting(bool, True, "Video izlerken kendiliğinden yorum", prefs=True),
+    # ---- Canlı söz (docs: .superpowers/sdd/2026-12-11-limit-run/LIVING_SPEECH_DESIGN.md) ----
+    "canli_soz.enabled": Setting(bool, True, "Canlı söz ana anahtarı: AÇIKKEN konuşma akışı en çok bir cümle ilerisini sentezler, cümleler ayrı klipler olur ve söz sürerken ekran değişirse Lucy sözünü yeniden düşünebilir; KAPALIYKEN eski davranış aynen (tüm cevap peşinen sentezlenir, 220 karakterden kısa söz tek klip, izleyici ve bekleme yok)", prefs=True),
+    "canli_soz.ahead_sec": Setting(float, 2.0, "Mühendislik sayısı (ADR-044): sırada bekleyen + çalmakta olan sesin bu süreden azaldığında sıradaki cümle sentezlenir (TTS p90 ~2 sn'yi kapsar; davranışı yönetmez)"),
+    "canli_soz.poll_sec": Setting(float, 0.5, "Mühendislik sayısı (ADR-044): söz sürerken ekran değişimini yoklama aralığı (algı örnekleme hızı)"),
+    "canli_soz.hold_max_sec": Setting(float, 1.0, "Mühendislik sayısı (ADR-044): cümle sınırında, süren bir karar için en çok bu kadar beklenir (donma güvenliği)"),
+    "canli_soz.timeout_sec": Setting(float, 4.0, "Mühendislik sayısı (ADR-044): söz sürerken yeniden düşünme model çağrısının zaman aşımı (donma güvenliği)"),
+    "canli_soz.hamming_min": Setting(int, 12, "Mühendislik sayısı (ADR-044): iki ekran karesi arasında (64 bitlik dHash) bu kadar bit farkı görsel değişim sayılır (algı eşiği)"),
+    "canli_soz.hamming_margin": Setting(int, 6, "Mühendislik sayısı (ADR-044): ekranın kendi hareketliliğinin (aynı zaman aralığındaki %90'lık fark) üstünde gereken pay (algı eşiği)"),
+    "canli_soz.persist_frames": Setting(int, 2, "Mühendislik sayısı (ADR-044): görsel değişimin art arda kaç karede sürmesi gerekir (bir parlama değişim sayılmaz; algı eşiği)"),
+    "canli_soz.pace_window_sec": Setting(float, 30.0, "Mühendislik sayısı (ADR-044): ekranın hızını (kaç kez belirgin değişti) ölçerken geriye bakılan pencere"),
+    # ---- Anlık seyirci (docs: .superpowers/sdd/2026-12-11-limit-run/SPECTATOR_DESIGN.md) ----
+    "seyirci.enabled": Setting(bool, False, "Anlık seyirci ana anahtarı: AÇIKKEN Eray bir şey izlerken / oyun oynarken hızlı his (saniyede ~8 küçük kare + ses seviyesi; yalnız olgu üretir, 0 token) ani ekran / ses anlarını yakalar, refleks gözü o ana çevirir ve Lucy'nin yaşam döngüsü o anın iki karesiyle bir bakış atabilir (söz yine onun kararı); KAPALIYKEN bugünkü davranış aynen", prefs=True),
+    "seyirci.sample_hz": Setting(float, 8.0, "Mühendislik sayısı (ADR-044): hızlı his örnekleme hızı (Hz); algı çözünürlüğü, davranışı yönetmez"),
+    "seyirci.settle_max_sec": Setting(float, 0.4, "Mühendislik sayısı (ADR-044): ani değişimden sonra 'sonra' karesi için ekranın durulmasını en çok bu kadar bekle (sn)"),
+    "seyirci.frame_long_edge": Setting(int, 1024, "Mühendislik sayısı (ADR-044): bakış karelerinin uzun kenarı (px; ~1k görüntü tokeni)"),
+    "seyirci.grab_method": Setting(str, "dxgi", "Mühendislik sayısı (ADR-044): hızlı his kare yakalama yöntemi: dxgi (dxcam ile DXGI masaüstü kopyalama; ekranda değişiklik yoksa 'yeni kare yok' der, ölçüm ~2 ms ve ~%0.2 CPU) / gdi (StretchBlt ile küçültme, ~20 ms) / mss (tüm monitör + seyreltme, ~20 ms); tools/fast_sense_probe.py üçünü ölçer; dxgi kurulamazsa kendiliğinden gdi'ye, gdi hata verirse mss'e düşer"),
+    "seyirci.grab_ms_max": Setting(float, 6.0, "Mühendislik sayısı (ADR-044): dxgi ile gelen karelerin p90 yakalama süresi bunu aşarsa örnekleyici hızını yarıya indirir (oyunun FPS'ine zarar vermemek için); 'yeni kare yok' yanıtları sayılmaz"),
+    "seyirci.grab_ms_max_slow": Setting(float, 25.0, "Mühendislik sayısı (ADR-044): gdi / mss yedek yöntemleri için aynı sınır (ölçüm: p90 ~20 ms; dxgi'nin sıkı sınırı onlara uygulanırsa hep en düşük hızda kalırlardı)"),
+    # ---- Arayüz ----
+    "voice.level": Setting(float, 100.0, "Lucy'nin KENDİ konuşma sesi düzeyi (% — 100 normal, 10-150): her klibin eşitlenmiş düzeyinin üstüne çarpılır; Windows sesinden ayrı. Eray ricasıyla Lucy `system_settings action=voice` ile değiştirir; sonraki klipten itibaren, yeniden başlatmada da geçerli", prefs=True),
+    "ui.click_through": Setting(bool, True, "Pencerenin çizilmediği boş yerlerinden fare tıklaması arkadaki pencereye geçer (body/hit_mask; kapatınca eski davranış: tüm pencere tıklamayı tutar; canlı okunur)", prefs=True),
+    "ui.subtitles": Setting(bool, False, "Konuşurken söylenen cümle yanında altyazı olarak görünür (core/stage; varsayılan KAPALI, Eray isterse Lucy açar)", prefs=True),
 }
 
 _TRUE = {"1", "true", "on", "yes", "evet"}

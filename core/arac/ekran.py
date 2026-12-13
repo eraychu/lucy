@@ -10,6 +10,31 @@ from core.arac.kayit import Arac
 
 _BEYIN = frozenset({"beyin"})
 _BEYIN_TAM = frozenset({"beyin_tam"})
+# `window` of the UI-tree tools (resolved by `tools.hands.resolve_window`; the same text is in `core/brain_tools.py`).
+_PENCERE_OKU = ('Opsiyonel: okunacak pencerenin başlığından bir parça ya da 0x tutamacı (aynı başlıklı birden çok '
+                'pencerede tutamaç `windows` aracından gelir); verilmezse öndeki pencere.')
+_PENCERE_EYLEM = ('Opsiyonel: hedef pencerenin başlığından bir parça ya da 0x tutamacı (aynı başlıklı birden çok '
+                  'pencerede tutamaç `windows` aracından gelir); önce öne alınıp doğrulanır. Verilmezse öndeki pencere.')
+
+
+_ODAKSIZ_TIK = (' Uygulama izin verirse UI Automation deseniyle (Invoke / Toggle / Select ...) Eray\'ın imlecini ve odağını '
+                'almadan çalışır, olmazsa imleçle tıklayıp imleci geri koyar; sonuç hangi yolun kullanıldığını ve geri '
+                'okunan durumu söyler.')
+_ODAKSIZ_YAZ = (' Uygulama izin verirse değeri UI Automation deseniyle odak, imleç ve pano almadan ayarlayıp geri okur, '
+                'olmazsa pencereyi öne alıp klavyeyle yazar; sonuç hangi yolun kullanıldığını söyler.')
+
+
+def _odaksiz(taban: str, ek: str):
+    """`hands.focus_free` açıkken (tools/uia_hands.py) tarif odaksız eli de söyler; kapalıyken baytlar eskisiyle aynıdır
+    (golden). Tarif kayıtta bir kez değerlendirilir: bayrak değişince yeniden başlatma ister."""
+    def tarif() -> str:
+        try:
+            from core import config
+
+            return taban + ek if config.get('hands.focus_free') else taban
+        except Exception:  # noqa: BLE001 — okunamayan ayar = kapalı
+            return taban
+    return tarif
 
 
 def _eski(ad: str):
@@ -23,8 +48,8 @@ def _eski(ad: str):
 ARACLAR = (
     Arac(
         ad='screen_click',
-        tarif=('1. veya 2. monitördeki gerçek masaüstü (X, Y) koordinatına tıklar (see_screen çıktısındaki '
-               'koordinatlarla birebir uyumludur).'),
+        tarif=('Gerçek masaüstü (X, Y) koordinatına tıklar; hangi monitörde olursa olsun see_screen çıktısındaki '
+               'koordinatlarla birebir uyumludur.'),
         sema={'type': 'object',
               'properties': {'x': {'type': 'integer',
                                    'description': 'Masaüstü X koordinatı (sol monitör için negatif olabilir).'},
@@ -49,15 +74,19 @@ ARACLAR = (
     ),
     Arac(
         ad='see_screen',
-        tarif=('Belirtilen monitörün (veya tüm monitörlerin) koordinat ızgaralı güncel görüntüsünü analiz eder; '
-               'pencereleri, metinleri ve tıklanacak öğelerin gerçek (X, Y) koordinatlarını bildirir.'),
+        tarif=('Bir monitörün (monitor verilmezse öndeki pencerenin monitörü) koordinat ızgaralı güncel görüntüsüne bakar; '
+               'pencereleri, yazıları, sayıları ve tıklanacak öğelerin gerçek (X, Y) koordinatlarını bildirir. '
+               "Ekranda ne olduğu bir sorunun ya da işin cevabıysa (ayar menüsü, oyun, sayı, hata penceresi) Eray'a "
+               'sormadan bak: bakmak hızlıdır, ne zaman istersen yapabilirsin.'),
         sema={'type': 'object',
               'properties': {'question': {'type': 'string',
                                           'description': 'Ekranda özellikle neye ve hangi öğenin koordinatına '
                                                          'bakılacağı.'},
                              'monitor': {'type': 'integer',
-                                         'description': '1 = Sağ Ana Monitör, 2 = Sol Dikey Monitör, 0 = Tüm '
-                                                        'monitörler (varsayılan).'}}},
+                                         'description': 'Hangi monitöre bakılacağı. Var olan monitörler, numaraları ve '
+                                                        'konumlarıyla her bakışın başında yazar (1 = ana monitör); '
+                                                        'başka bir monitörü görmek için aynı aracı onun numarasıyla '
+                                                        'çağır. 0 ya da verilmezse öndeki pencerenin monitörü.'}}},
         yurut=_eski('see_screen'),
         etki='okuma',
         aileler=('anlatim', 'ekran'),
@@ -70,20 +99,22 @@ ARACLAR = (
                'sekme ve metin kutularını gerçek isim ve merkez koordinatlarıyla listeler.'),
         sema={'type': 'object',
               'properties': {'max_items': {'type': 'integer',
-                                           'description': 'Listelenecek maksimum öğe sayısı (varsayılan 45).'}}},
+                                           'description': 'Listelenecek maksimum öğe sayısı (varsayılan 45).'},
+                             'window': {'type': 'string', 'description': _PENCERE_OKU}}},
         yurut=_eski('inspect_ui_tree'),
         etki='okuma',
         kanallar=_BEYIN_TAM, grup='otonom', sira=40,
     ),
     Arac(
         ad='click_ui_element',
-        tarif=('Ekrandaki bir butonu, sekmeyi, menüyü veya bağlantıyı görsel tahmine gerek kalmadan doğrudan UI '
-               'Automation ismiyle bulup merkezine tıklar.'),
+        tarif=_odaksiz('Ekrandaki bir butonu, sekmeyi, menüyü veya bağlantıyı görsel tahmine gerek kalmadan doğrudan UI '
+                       'Automation ismiyle bulup merkezine tıklar.', _ODAKSIZ_TIK),
         sema={'type': 'object',
               'properties': {'target_name': {'type': 'string',
                                              'description': 'Tıklanacak buton veya öğenin ekrandaki adı.'},
                              'double_click': {'type': 'boolean', 'description': 'Çift tıklama gerekiyorsa true.'},
-                             'right_click': {'type': 'boolean', 'description': 'Sağ tıklama gerekiyorsa true.'}},
+                             'right_click': {'type': 'boolean', 'description': 'Sağ tıklama gerekiyorsa true.'},
+                             'window': {'type': 'string', 'description': _PENCERE_EYLEM}},
               'required': ['target_name']},
         yurut=_eski('click_ui_element'),
         etki='gui',
@@ -91,13 +122,14 @@ ARACLAR = (
     ),
     Arac(
         ad='type_into_ui_element',
-        tarif=('Ekrandaki bir metin kutusunu veya arama alanını UI Automation ismiyle bulur, odaklar ve Türkçe '
-               'karakter destekli olarak metni içine yazar.'),
+        tarif=_odaksiz('Ekrandaki bir metin kutusunu veya arama alanını UI Automation ismiyle bulur, odaklar ve Türkçe '
+                       'karakter destekli olarak metni içine yazar.', _ODAKSIZ_YAZ),
         sema={'type': 'object',
               'properties': {'target_name': {'type': 'string', 'description': 'Metin kutusunun adı.'},
                              'text': {'type': 'string', 'description': 'Yazılacak metin.'},
                              'press_enter': {'type': 'boolean',
-                                             'description': 'Yazdıktan sonra Enter tuşuna basılsın mı?'}},
+                                             'description': 'Yazdıktan sonra Enter tuşuna basılsın mı?'},
+                             'window': {'type': 'string', 'description': _PENCERE_EYLEM}},
               'required': ['target_name', 'text']},
         yurut=_eski('type_into_ui_element'),
         etki='gui',

@@ -42,8 +42,8 @@ CALLERS = ["core/brain.py", "core/live_voice.py", "core/skill_learner.py", "core
            "memory/learner.py"]   # learner: hata avı A1 (2026-11-20)
 
 _ENV_KEYS = (["DEEPSEEK_API_KEY"] + [f"DEEPSEEK_API_KEY_{i}" for i in range(2, 11)]
-             + ["GROQ_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENROUTER_API_KEY",
-                "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "JARVIS_LLM_BRAIN"])
+             + ["GROQ_API_KEY", "GEMINI_API_KEY", "GEMINI_API_KEY2", "GOOGLE_API_KEY", "OPENROUTER_API_KEY",
+                "ANTHROPIC_API_KEY", "CLAUDE_API_KEY", "ANTHROPIC_WORKSPACE_ID", "ANTHROPIC_BASE_URL", "JARVIS_LLM_BRAIN"])
 _SAVED_ENV = {k: os.environ.get(k) for k in _ENV_KEYS}
 
 
@@ -322,7 +322,7 @@ def test_eval_model_secenegi():
 
     seen = {}
 
-    def fake_run_live(model=None):
+    def fake_run_live(model=None, sample=None, grup=None):
         seen["model"] = model
         return {"satirlar": [], "dogruluk": 1.0, "yanlis_izin": 0, "yanlis_degisiklik": 0,
                 "yanlis_karar_tehlikeli": 0, "yanlis_serit": 0, "yanlis_devam": 0, "yanlis_vazgec": 0, "yanlis_kirginlik": 0, "anlasilamadi": 0,
@@ -352,13 +352,15 @@ def test_eval_model_secenegi():
 
     def fake_create(purpose, **kw):
         sent.append((purpose, kw))
-        raise RuntimeError("ağ yok")
+        raise ConnectionError("ağ yok")   # a connection error: the retry matrix tries it once more
 
     with patch.object(U, "enabled", lambda: True), patch.object(gw, "create", fake_create):
         U.understand("selam", pending=[], context={}, model=SONNET)
         U.understand("selam", pending=[], context={})
+    # a failed call is tried once more (2026-12-05): two requests per `understand`, the same request both times
+    check(len(sent) == 2 * (1 + U.RETRIES), f"each failed understand is tried once more: {len(sent)}")
     check(sent[0][0] == "understand" and sent[0][1].get("model") == SONNET, f"create model: {sent[:1]}")
-    check("model" not in sent[1][1], f"model verilmezse istek bugünküyle aynı: {sent[1:]}")
+    check("model" not in sent[-1][1], f"model verilmezse istek bugünküyle aynı: {sent[-1:]}")
 
 
 # ---------------------------------------------------------------- öz-farkındalık

@@ -100,7 +100,13 @@ def main() -> int:
         check("snippet: ayaktayken eski ledge yazılmaz", "Visual Studio Code" not in self_state.snippet())
         from unittest.mock import patch as _patch
         with _patch.object(self_state, "_posture_now", lambda _d: "ledge_sitting"):
-            check("snippet: otururken ledge", "Visual Studio Code" in self_state.snippet())
+            # The window edge is carried once, by the consciousness block's own line (same authority); the body record
+            # does not repeat it (it was one of the lines that crowded the block past BLOCK_MAX).
+            from core.nervous_system import consciousness as _cons
+
+            check("snippet: ledge'i tekrar etmez", "Visual Studio Code" not in self_state.snippet())
+            check("bilinç bloğu otururken ledge'i taşır",
+                  _cons._ledge_if_sitting("ledge_sitting", {"ledge": d.get("ledge")}) == "Visual Studio Code")
         client.post("/api/character-state", json={"ledge": {"title": ""}})
         d = client.get("/api/character-state").json()
         check("ledge temizlendi", (d.get("ledge") or {}).get("title") == "", f"{d.get('ledge')}")

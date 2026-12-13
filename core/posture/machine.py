@@ -5,10 +5,14 @@ Saf Python; Qt/ağ/disk bağımlılığı yok. Her poz isteği bir `source` ile 
 
     user (5) > physical (4) > rule (3) > self (2) > auto (1) > speech (0)
 
-`self` = Lucy's own decision (movement urge). `entered_source` remembers which source put her into the
-current posture: `self` may stand up only from a seat entered by self/auto/physical, never from a seat
-Eray (user) or a rule ordered (E1), never under the pose lock, never from sleeping/sulking (C5 K3). A seat-to-seat
-change keeps the stronger owner, and a physical re-assert never claims a seat, so E1 cannot be laundered.
+`self` = Lucy's own decision (an explicit choice of hers: her reply tag, her life-loop `git`, a request she accepted;
+never automatic code, which asks as `auto` and cannot leave a seat). `entered_source` remembers which source put her into
+the current posture, as a fact (the decision's reason names it); it no longer bars her: a state she is in is hers to
+leave whoever put her there (ADR-072; E1 relaxed 2026-12-12 - Eray's words reach her as a hold she decides on, not as a
+seat she is locked in), and she changes between sitting and lying as Eray can (sleeping / sulking are left by standing); only the pose lock (C5 K3) and the
+physical flow still refuse. Sulking/sleeping are held poses like any other (a pose
+with no exit is a latched state, 2026-11-29). A seat-to-seat change keeps the stronger owner, and a physical re-assert
+never claims a seat (the owner stays a recorded fact).
 
 Temel kurallar:
   * Konuşma/jest (speech) BasePosture'u ASLA değiştirmez; yalnız UpperOverlay'i.
@@ -42,9 +46,9 @@ POSTURE_ACTIONS = {
     "lie_down": "lying_side", "sulk": "sulking", "stand": "standing",
 }
 PHYSICAL_FLOW = frozenset({"grabbed", "falling", "landing"})
-# Seats Lucy may leave by herself, and the sources whose seats she may leave (E1: never Eray's).
-SELF_LEAVABLE = frozenset({"sitting", "lying_side", "ledge_sitting"})
-SELF_LEAVE_FROM = frozenset({"self", "auto", "physical"})
+# Seats Lucy may leave by her own explicit decision, whichever source put her there (E1 relaxed, ADR-072). A held pose
+# with no exit is a latched state (sulking ran 73 min, 2026-11-29): every held pose is hers to leave.
+SELF_LEAVABLE = frozenset({"sitting", "lying_side", "ledge_sitting", "sulking", "sleeping"})
 LANDING_SEC = 0.9
 
 
@@ -114,17 +118,20 @@ class PostureMachine:
         """Lucy's own posture choice (C5 K3). Only reached for a real change outside the physical flow."""
         if self.locked:
             return out(False, "poz kilitli (Eray'ın kuralı)")
-        if cur in ("sleeping", "sulking"):
-            return out(False, f"{cur} kendi otoritesinde")
-        if req not in ("standing", "walking", "sitting", "ledge_sitting"):
+        if req not in ("standing", "walking", "sitting", "ledge_sitting", "lying_side"):
             return out(False, f"kendiliğinden {req} yok")
         if cur in ("standing", "walking"):
             return out(True, "kendi kararı")   # ledge_sitting: the shell checks the geometry
         if cur in SELF_LEAVABLE and req in ("standing", "walking"):
-            if self.entered_source in SELF_LEAVE_FROM:
-                return out(True, f"kendi kalkıyor ({self.entered_source} oturuşu)")
-            return out(False, "Eray oturttu" if self.entered_source == "user" else
-                       f"{self.entered_source} oturttu")
+            # Her own explicit decision leaves a seat of any source; the reason records whose seat it was.
+            return out(True, f"kendi kalkıyor ({self.entered_source} oturuşu)")
+        if cur in ("sitting", "lying_side", "ledge_sitting") and req in ("sitting", "lying_side"):
+            # A seat-to-seat change is hers as it is Eray's (the shell draws the same direct pose switch for both; a
+            # ledge seat is left first by the shell). Nothing in the body bars it: no refusal stricter than physics.
+            # The mood's held poses (sleeping / sulking) are left by standing only, as before.
+            if cur == "ledge_sitting" and req == "sitting":
+                return out(False, "kenarda zaten oturuyor")   # the same fact the user path gives
+            return out(True, f"kendi kararı ({cur} -> {req}, {self.entered_source} oturuşu)")
         return out(False, f"{cur} iken kendiliğinden {req} yok")
 
     def _claims_seat(self, d: Decision) -> bool:

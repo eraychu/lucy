@@ -156,7 +156,8 @@ def transitions():
     e = W.desire("birlikte oyun oynamak", 0.7, now=t0)
     W.propose(e["id"], now=t0 + 1)
     check(W.on_answer(e["id"], _cevap("erteleme", "sonra bakarız"), now=t0 + 2) == "ertelendi", "erteleme")
-    check(W.next_proposal(now=t0 + 3)["id"] == e["id"], "ertelenen istek sonra yeniden önerilebilir")
+    check(any(x["id"] == e["id"] and x["durum"] == "ertelendi" for x in W.view(now=t0 + 3)),
+          "ertelenen istek içinde yaşar (sonra yeniden önerilebilir)")
     k = W.desire("şarkı söylemek", 0.9, now=t0)
     W.propose(k["id"], now=t0 + 1)
     check(W.on_answer(k["id"], _cevap("kosul", "kısa olursa"), now=t0 + 2) == "muzakere", "koşul → müzakere")
@@ -242,9 +243,8 @@ def k1_refusal_binds_when_away():
         res = W.propose(d["id"])
         check(not res["ok"] and "ret bağlar" in res["neden"], "K1: Eray yokken reddedilen istek önerilemez")
         check(not W.may_pursue(d["id"]), "K1: Eray yokken reddedilen istek yürütülemez")
-        check(W.next_proposal() is None, "K1: Eray yokken reddedilen istek öneri adayı değil")
         fresh = W.desire("yeni bir şarkı keşfetmek", 0.5)
-        check(W.next_proposal()["id"] == fresh["id"], "reddedilmemiş istek etkilenmez")
+        check(W.propose(fresh["id"])["ok"], "reddedilmemiş istek etkilenmez")
     with patch.object(presence, "is_away", lambda: False):
         check(W.propose(d["id"])["ok"], "Eray dönünce Lucy yeniden sorabilir")
         check(not W.may_pursue(d["id"]), "yeniden sormak ret'i kaldırmaz (ret bağlar)")
@@ -272,7 +272,7 @@ def k2_offer_is_promise():
     W.on_answer(d["id"], _cevap("ret", "hayır"))
     W.choose_stance(d["id"], "yag_cekme", teklif="yarın bütün gün sana laf atmam")
     line = rapport.prompt_line()
-    check("Eray'a verdiğin sözler" in line and "laf atmam" in line, f"K2: teklif söz olarak yazıldı: {line}")
+    check("Tuttukların" in line and "laf atmam" in line and "senin kararın" in line, f"K2: teklif söz olarak yazıldı: {line}")
     check(rapport.tilt("seslenme") == 0.0 and rapport.tilt("genel") == 0.0, "söz davranış eğimi değildir")
     check(W.open_items()[0]["teklif"] == "yarın bütün gün sana laf atmam", "istek teklifi hatırlar")
 
@@ -289,8 +289,6 @@ def reply_tags():
           == "yag_cekme", "Türkçe harfli tavır etiketi okunur")
     check(W.open_items()[0]["teklif"] == "sana sanal kahve yaparım", "teklif etiketi")
     check(W.note_reply("İyi, sen bilirsin. [tavir:gecistirme]") == "gecistirme" and W.grudges(), "geçiştirme → ukde")
-    check(W.desire_from_tags(["[istek: 0,7 | Eray'la yürüyüşe çıkmak]"])["istek_siddeti"] == 0.7, "istek etiketi")
-    check(W.desire_from_tags(["[anim: wave]", "[istek: çok | x]"]) == {}, "bozuk istek etiketi istek doğurmaz")
 
 
 def proposal_never_calls_tools():
@@ -343,60 +341,32 @@ def _understanding_gate():
 
 
 def initiative_wiring():
-    from core.mind import initiative as I, urges as U
+    """One mind (ADR-065): a wish no longer feeds a proposal urge; she proposes when her life loop decides
+    (`soyle` + `oneri` id -> `self_act` -> `will.propose`). The spoken proposal opens the `oneri` question; a refused
+    gate opens nothing."""
+    from types import SimpleNamespace
 
-    check("oneri" in I._DURTU_KANALLARI and I.channel_for("proposal") == "oneri", "öneri kanalı motorda")
+    from core import inner_monologue
+    from core.mind import self_act, self_loop as SL, urges as U
+
     W, P = _fresh("baglanti")
-    W.desire("Eray'la bir oyun oynamak", 0.9)
-    check(U.level("oneri") > 0.5, f"istek öneri dürtüsünü besler: {U.level('oneri'):.3f}")
-    W, P = _fresh("tick")
-    from core import presence
-
-    W.desire("Eray'la bir oyun oynamak", 1.0)
-    said = []
-    I.register(speak=lambda intent, extra="": said.append((intent, extra)) or intent == "proposal")
-    ctx = I.Context(activity="diğer", title="x", idle_sec=5, audio=0, fullscreen=False, since_chat=1e9)
-    with patch.object(I, "sense", lambda: ctx), patch.object(presence, "audible_ok", lambda: (True, "")), \
-            patch.object(I, "_lucy_audible", lambda: False):
-        U.floor_set("eray")
-        for _ in range(40):
-            I.tick()
-        check(not [s for s in said if s[0] == "proposal"], "zemin Eray'da iken öneri yok")
-        U.floor_set("bos")
-        for _ in range(400):
-            if I.tick() == "proposal":
-                break
-    props = [s for s in said if s[0] == "proposal"]
-    check(props and "oyun oynamak" in props[0][1] and "araca" in props[0][1], f"öneri sözü durumu taşır: {props[:1]}")
+    d = W.desire("Eray'la bir oyun oynamak", 0.9)
+    check(U.level("oneri") == 0.0, f"a wish feeds no proposal urge: {U.level('oneri'):.3f}")
+    an = SL.An(id="w1", t=1795900000.0, olaylar=(), durtuler=frozenset(), ayrinti=(), varlik="present",
+               uzaktan=False, eray_etkinlik="diğer", eray_tonu="", since_chat=1e9, sikilma=0.2, enerji=0.7)
+    k = SL.Karar("soyle", neden="canım istiyor", soz="Bir oyun oynayalım mı?", oneri=d["id"])
+    with patch.object(SL, "acilis_tamam", lambda: True), patch.object(
+            inner_monologue, "say_own", lambda text, intent="kendi", **_k: SimpleNamespace(spoken=False, text="",
+                                                                                     reason="zemin dolu")):
+        out = self_act.yurut(k, an)
+    check(out["durum"] == "olmadi" and not [q for q in P.get_open() if q.kind == "oneri"],
+          f"a refused line opens no question: {out}")
+    with patch.object(SL, "acilis_tamam", lambda: True), patch.object(
+            inner_monologue, "say_own", lambda text, intent="kendi", **_k: SimpleNamespace(spoken=True, text=text, reason="")):
+        out = self_act.yurut(k, an)
     opened = [q for q in P.get_open() if q.kind == "oneri"]
-    check(len(opened) == 1 and W.open_items()[0]["durum"] == "onerildi", "söylenen öneri pending `oneri` açtı")
-    n = len(props)
-    for _ in range(200):
-        I.tick()
-    check(len([s for s in said if s[0] == "proposal"]) == n, "cevap beklenirken aynı istek yeniden önerilmez")
-
-
-def inner_thought_desire():
-    W, _P = _fresh("icses")
-    from core import inner_monologue as IM
-
-    def iv(kind, extra="", avoid="", tags=None):
-        if tags is not None:
-            tags.append("[istek: 0.8 | Eray'la birlikte bir oyun oynamak]")
-        return "Eray epeydir aynı sayfada, sıkıldım."
-
-    with patch.dict(IM._state, {"brain": SimpleNamespace(inner_voice=iv)}), \
-            patch.object(IM, "_busy", lambda: False):
-        out = IM.think("test")
-    check(out and "[istek" not in out, "düşünce etiketsiz")
-    items = W.open_items()
-    check(items and items[0]["metin"] == "Eray'la birlikte bir oyun oynamak" and items[0]["kaynak"] == "ic_ses",
-          "iç ses düşüncesinin istek alanı will.desire'a gider")
-    W2, _ = _fresh("icses2")
-    with patch.dict(IM._state, {"brain": SimpleNamespace(inner_voice=lambda *a, **k: "Sakin bir gün.")}), \
-            patch.object(IM, "_busy", lambda: False):
-        IM.think("test")
-    check(not W2.open_items(), "istek etiketi yoksa istek yok (kelimeyle istek çıkarılmaz)")
+    check(out["durum"] == "yapildi" and len(opened) == 1 and W.open_items()[0]["durum"] == "onerildi",
+          "her spoken proposal opened the `oneri` question")
 
 
 def consciousness_line():
@@ -610,7 +580,7 @@ def main():
     for fn in (fix1_tags_never_spoken, fix1_tags_not_stored, fix1_race_both_orders, fix1_tags_only_reply,
                schema_v8, transitions, ukde_and_persistence, decay_natural, k1_refusal_binds_when_away,
                no_negotiation_in_emergency, k2_offer_is_promise, reply_tags, proposal_never_calls_tools,
-               understanding_gate, initiative_wiring, inner_thought_desire, consciousness_line, persona_rules):
+               understanding_gate, initiative_wiring, consciousness_line, persona_rules):
         fn()
     print(f"IRADE TESTI GECTI ({PASS} kontrol)")
 

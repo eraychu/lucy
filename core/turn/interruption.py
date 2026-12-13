@@ -106,6 +106,39 @@ def control_result(anlam, ch) -> dict | None:
     return None
 
 
+JOB_CONTROLS = ("beklet", "devam_et", "oncele")
+
+
+def unmet_controls(anlam) -> list:
+    """Job controls Eray asked for (beklet/devam_et/oncele aimed at a listed job, or at an id that could not be
+    verified) that the task engine did NOT do (not applied, or `ok` is not True): [(change, result | None)]. Nothing
+    here decides anything; it reads what `apply_changes` really got."""
+    out: list = []
+    if anlam is None:
+        return out
+    for d in anlam.changes():
+        if d.tur not in JOB_CONTROLS or not (d.is_id or getattr(d, "is_id_gecersiz", False) or d.tur == "oncele"):
+            continue
+        r = control_result(anlam, d)
+        if not (r is not None and r.get("ok") is True):
+            out.append((d, r))
+    return out
+
+
+def resume_item(anlam) -> dict | None:
+    """The open job Eray told Lucy to carry on with (devam_et / oncele) when no mission took it up: the ledger item an
+    ordinary tool turn must pick up again (`commitments.resumable`), else None. An engine that really resumed it (ok)
+    never gets here."""
+    from core.mind import commitments
+
+    for d, _r in unmet_controls(anlam):
+        if d.tur in ("devam_et", "oncele") and d.is_id:
+            item = commitments.resumable(d.is_id)
+            if item is not None:
+                return item
+    return None
+
+
 def doing_now(user_text: str, status: str, running: str) -> dict:
     """Araya giren sözün anlama bağlamı için Lucy'nin ŞU AN yaptığı (`lucy_su_an`). Süren iş defterdedir: anlama onu
     acik_isler'de kimliğiyle ("şu an çalışıyor") görür. Süren iş yoksa (spekülatif tur: Lucy söze cevap hazırlıyor, iş

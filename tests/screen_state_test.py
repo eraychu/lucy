@@ -151,10 +151,10 @@ def freshness_wiring():
     check("screen_state.frame_stamp(" in att and "screen_version=stamp" in att
           and "if on_page:\n        screen_state.set_visual(desc, stamp)" in att,
           "dikkat: bakılan anın sürümü olaya girer, sahne otoriteye yazılır")
-    # İzleme tepkisi `_say_and_note` üzerinden VoiceGate çağrısını yapar.
-    check("mind.say(intent, _produce, deliver, screen_version=screen_version)" in wr
-          and wr.count('_say_and_note("watch", context, scene, diff, screen_version') == 1,
-          "izleme tepkisi tazelik bekçisinden geçer")
+    # One mind: watch_react writes no lines (no VoiceGate call of its own); narration keeps the freshness guard.
+    nar = (ROOT / "core" / "narration.py").read_text(encoding="utf-8")
+    check("mind.say(" not in wr and "screen_version=screen_version" in nar,
+          "watch_react speaks no line; narration passes the freshness guard")
 
 
 def consumers():
@@ -170,7 +170,7 @@ def consumers():
     check("_media_cache" not in src and "_cached_media" not in src, "45 sn medya önbelleği (kopya durum) kalktı")
 
     brain = (ROOT / "core" / "brain_context.py").read_text(encoding="utf-8")   # Task 0: istem kurulumu mixin'de
-    check("screen_state.prompt_line()" in brain and "protect=(DIRECTIVE_INSTRUCTION, _screen)" in brain,
+    check("screen_state.prompt_line()" in brain and "protect=(_screen,"  in brain,
           "ekran satırı bağlama girer ve KIRPILMAZ")
     from core.brain_prompt import _fit_budget
     big = "x" * 5000
@@ -230,7 +230,7 @@ def vision_on_change():
         S.update(now=820.0, fg=HOME, monitors=[("ana monitör", HOME)], audio_level=0.0)
         return "eski sayfanın sahnesi"
 
-    with patch.object(V, "grab_window", return_value=Image.new("RGB", (64, 64))), \
+    with patch.object(V, "grab_window", return_value=Image.new("RGB", (64, 64), (255, 255, 255))), \
             patch("tools.vision.analyze_frame_fast", side_effect=analyze_while_page_changes):
         check(not V.look("tazeleme", now=819.0), "bakarken sayfa değiştiyse sahne yazılmaz")
     check(S.snapshot().gorsel is None, "eski sahne yeni sayfaya taşınmaz")
@@ -303,10 +303,9 @@ def omni_feeds_state():
 
 
 def encounter_only_media_titles():
-    """Gemini #1: kalıcı karşılaşma konusu (`life.json`) yalnız kesin tanınan bir yayın sekmesinden gelir; posta/sohbet/
-    editör başlığındaki again/against/bargain/youtube/film/dizi kelimeleri konu ya da kayıt üretmez."""
+    """Gemini #1: the media topic of what she saw comes only from a surely recognised streaming tab; again/against/
+    bargain/youtube/film/dizi in a mail/chat/editor title yields no topic (the scene she keeps carries none)."""
     from core import watch_react as W
-    from core.mind import initiative, life
     from perception.screen_state import media_title_of
 
     check(media_title_of(VIDEO) == "Elraenn GTA VI BÖLÜM 2", f"YouTube video başlığı: {media_title_of(VIDEO)}")
@@ -320,15 +319,11 @@ def encounter_only_media_titles():
                "(2) film izleyelim mi? - Discord"]
     for t in private:
         check(media_title_of(t) == "", f"medya başlığı değil: {t}")
-    yazilan: list = []
-    with patch.object(life, "note_encounter", lambda *a, **k: yazilan.append(a)), \
-            patch.object(initiative, "current_activity", lambda: "izliyor"), \
-            patch.object(W, "_omni_paused", lambda: False):
-        for t in private:
-            W._note_encounter(t, 0.95, "sahne")
-        check(yazilan == [], f"özel başlıklar karşılaşma olarak yazılmaz: {yazilan}")
-        W._note_encounter(VIDEO, 0.95, "sahne")
-        check(len(yazilan) == 1 and yazilan[0][0] == "Elraenn GTA VI BÖLÜM 2", f"gerçek video yazılır: {yazilan}")
+    for i, t in enumerate(private):
+        W.note_scene(f"özel pencerede bir sahne {i} görünüyor", diff=0.9, media=t, now=1000.0 + i)
+        check((W.last_scene(now=1000.0 + i) or {}).get("medya") == "", f"private title carries no topic: {t}")
+    W.note_scene("bir oyun videosu oynuyor, karakter koşuyor", diff=0.9, media=VIDEO, now=2000.0)
+    check((W.last_scene(now=2000.0) or {}).get("medya") == "Elraenn GTA VI BÖLÜM 2", "a real video carries its title")
 
 
 def main():

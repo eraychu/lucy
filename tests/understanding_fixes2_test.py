@@ -887,7 +887,7 @@ def r6_8_interruption_ambiguous_stops_and_asks():
     events, prompts = [], []
     with patch.object(D, "speak_live_event", side_effect=lambda *x, **k: events.append(x)), \
             patch("core.live_voice.generate_live_reaction",
-                  side_effect=lambda p, fallback="": prompts.append(p) or "Durdum. Hangi rapor işini bırakayım?"), \
+                  side_effect=lambda p, fallback="", **k: prompts.append(p) or "Durdum. Hangi rapor işini bırakayım?"), \
             patch.object(D, "send_chat"):
         got = D._after_stop(a, "rapor işini bırak", None)
     qs = P.get_open()

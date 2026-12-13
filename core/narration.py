@@ -52,6 +52,17 @@ def _log(msg: str) -> None:
         _swallowed()
 
 
+def _away_blocked() -> bool:
+    """The one away switch (`presence.away_calls_blocked`): no model call for a commentary while Eray is away."""
+    try:
+        from core import presence
+
+        return bool(presence.away_calls_blocked())
+    except (ImportError, AttributeError):
+        _swallowed()
+        return False
+
+
 def _legacy_active() -> bool:
     j = _j()
     if j is None:
@@ -260,14 +271,36 @@ def tick() -> bool:
     return _attempt(None)
 
 
+def _scene_seen_at() -> float | None:
+    """Wall-clock (time.time) moment of the frame the watch context quotes (same pick as `tools.video._scene_line`:
+    a fresh screen-state look of this page, else the last auto frame). None when unknown (canli_soz then uses now)."""
+    try:
+        from perception import screen_state
+        from tools import video
+
+        s = screen_state.snapshot()
+        if s.gorsel and s.gorsel.page_version == s.page_version:
+            return float(s.gorsel.ts)
+        v = getattr(video, "_vision", {}) or {}
+        if v.get("desc") and float(v.get("at") or 0.0) > 0.0:
+            return time.time() - max(0.0, time.monotonic() - float(v["at"]))
+    except (ImportError, AttributeError, TypeError, ValueError, RuntimeError, OSError):
+        _swallowed()
+    return None
+
+
 def _attempt(screen_version) -> bool:
     """Tek anlatım denemesi: VoiceGate (dürtü + zemin + tekrar + tazelik) → teslimden hemen önce durdurulmadı mı."""
     from core import mind, watch_react
 
     if not watch_react.has_handler():
         return False
+    if _away_blocked():
+        return False   # he is away and her background calls are off: the mode stays open and resumes when he is back
     with _LOCK:
         note, gen = str(_STATE.get("note") or ""), int(_STATE.get("gen") or 0)
+
+    seen_at: list = [None]   # when the frame she narrates from was taken (living speech re-checks against the screen since)
 
     def _produce(avoid: str) -> str:
         try:
@@ -275,6 +308,7 @@ def _attempt(screen_version) -> bool:
             from core.live_voice import generate_live_reaction
 
             seen = get_watch_context()
+            seen_at[0] = _scene_seen_at()
         except (ImportError, RuntimeError, OSError) as exc:
             _log(f"anlatım bağlamı alınamadı: {type(exc).__name__}")
             return ""
@@ -290,7 +324,7 @@ def _attempt(screen_version) -> bool:
             same = int(_STATE.get("gen") or 0) == gen
         if not same or not narrating():
             return False
-        if not watch_react.deliver(line):
+        if not watch_react.deliver(line, composed_at=seen_at[0]):
             return False
         try:
             from tools.video import record_comment

@@ -11,8 +11,82 @@ from body import pet_windows
 from core.jarvis_log import swallowed as _swallowed
 
 
+REST_PREF = "body.rest"   # where she last stood still (core/preferences.py: Eray's place for her, kept across restarts)
+
+
+def rest_record(screen_name, avail, cx, bottom):
+    """The resting place as a monitor-relative record: which monitor (by name) and where on its work area `avail`
+    (left, top, width, height) the window's horizontal centre and bottom edge are. Relative, so a rearranged desktop
+    (monitor moved, primary changed) keeps her on the same monitor, in the same spot."""
+    left, top, w, h = avail
+    return {"monitor": str(screen_name), "dx": int(cx) - int(left), "dy": int(bottom) - int(top), "sw": int(w), "sh": int(h)}
+
+
+def rest_target(rec, screens, width, height):
+    """Window top-left (x, y) for a saved resting place, or None when it cannot be used: no record, the monitor is gone
+    or its work area changed size, or the saved spot is not on it. `screens`: [(name, (left, top, width, height))]."""
+    if not isinstance(rec, dict):
+        return None
+    try:
+        name, dx, dy, sw, sh = str(rec["monitor"]), int(rec["dx"]), int(rec["dy"]), int(rec["sw"]), int(rec["sh"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    for sname, (left, top, w, h) in screens:
+        if sname != name:
+            continue
+        if (w, h) != (sw, sh) or not (0 <= dx <= w and 0 < dy <= h) or width > w or height > h:
+            return None
+        x = max(left, min(left + dx - width // 2, left + w - width))
+        return x, top + dy - height
+    return None
+
+
 class GeometryMixin:
     """DesktopPetWindow karışımı: pencere geometrisi, ekran sınırları, derinlik (pencere yüksekliği)."""
+
+    # ---------- dinlenme yeri (yeniden başlatmada aynı yerde belirmek) ----------
+    def _screens_avail(self):
+        """[(name, (left, top, width, height))] work areas of the monitors that exist now."""
+        out = []
+        for scr in QGuiApplication.screens():
+            g = scr.availableGeometry()
+            out.append((scr.name(), (g.left(), g.top(), g.width(), g.height())))
+        return out
+
+    def _restore_rest(self):
+        """Move to the saved resting place when it is still valid. True when she was placed there."""
+        try:
+            from core import preferences
+            tgt = rest_target(preferences.get(REST_PREF), self._screens_avail(), self.width(), self.height())
+        except (RuntimeError, AttributeError, TypeError, ValueError, OSError):
+            return False
+        if tgt is None:
+            return False
+        self.move(*tgt)
+        self._rest_key = (self.x(), self.y(), self.width(), self.height())
+        return True
+
+    def _note_rest(self):
+        """Called on an idle tick (not held, falling, walking, sitting on a window edge or in the panel): she stands
+        still here. Saves the place when it changed since the last save (a few bytes, never per walking frame)."""
+        if not getattr(self, "_rest_armed", False):   # not moved since start: keep the saved place (it may be on a monitor
+            return                                   # that is away today; the default spot must not overwrite it)
+        key = (self.x(), self.y(), self.width(), self.height())
+        if key == getattr(self, "_rest_key", None) or not self._depth_enabled():
+            return
+        self._rest_key = key
+        try:
+            scr = QGuiApplication.screenAt(QPoint(self.x() + self.width() // 2, self.y() + max(1, self.height() - 2)))
+            if scr is None:
+                return
+            g = scr.availableGeometry()
+            rec = rest_record(scr.name(), (g.left(), g.top(), g.width(), g.height()),
+                              self.x() + self.width() // 2, self.y() + self.height())
+            from core import preferences
+            if preferences.get(REST_PREF) != rec:
+                preferences.set(REST_PREF, rec)
+        except (RuntimeError, AttributeError, TypeError, ValueError, OSError):
+            _swallowed()
 
     # ---------- konum ----------
     def _geom(self):
@@ -73,10 +147,18 @@ class GeometryMixin:
         g = self._screen_avail()
         return (g.bottom() - self.height()) if g else self.y()
 
-    def _place_bottom_right(self):
-        """Sağ alt köşe; ALT KENAR görev çubuğuna tam değer (ayak boşluğu yok)."""
+    def _leftmost_avail(self):
+        """Work area of the leftmost monitor (Eray 2026-11-29: Lucy and the panel open on the left monitor)."""
         try:
-            g = self._screen_avail() or self._geom()
+            scrs = list(QGuiApplication.screens())
+            return min(scrs, key=lambda s: s.geometry().x()).availableGeometry() if scrs else None
+        except (RuntimeError, AttributeError, ValueError):
+            return None
+
+    def _place_bottom_right(self, g=None):
+        """Sağ alt köşe; ALT KENAR görev çubuğuna tam değer (ayak boşluğu yok). `g`: hedef çalışma alanı."""
+        try:
+            g = g or self._screen_avail() or self._geom()
             h = max(1, self.height())
             self.move(max(g.left(), g.right() - self.width()),
                       max(g.top(), g.bottom() - h))

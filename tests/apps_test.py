@@ -23,6 +23,13 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+# the real anti-cheat sensor must not leak into this test (a game running on the machine would change the paths under test)
+from perception import anticheat as _ac  # noqa: E402
+
+_ac._scm_reader = lambda names: {n: _ac.ABSENT for n in names}
+_ac._proc_reader = lambda: []
+_ac.reset()
+
 import config.settings  # noqa: E402,F401 — loads .env with override=True; the test env is written AFTER this
 
 _TMP = Path(tempfile.mkdtemp(prefix="jarvis_test_apps_"))

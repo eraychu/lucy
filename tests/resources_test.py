@@ -446,7 +446,7 @@ def test_input_guard() -> None:
     focus = ["edit1"]
     led = R.InputLedger(input_age=lambda: now[0] - last_input[0], clock=lambda: now[0])
     abort = threading.Event()
-    g = R.InputGuard(led, abort=abort, foreground=lambda: fg[0], focused=lambda: focus[0])
+    g = R.InputGuard(led, abort=abort, foreground=lambda: fg[0], focused=lambda: focus[0], sense=None)
     for _ in range(3):
         check("chunk check clean", g.check() == "", g.check())
         with g.inject():
@@ -455,16 +455,70 @@ def test_input_guard() -> None:
         now[0] += 0.3
     last_input[0] = now[0] - 0.01
     check("Eray input between chunks -> stop", "Eray" in g.check(), g.check())
-    g = R.InputGuard(led, abort=abort, foreground=lambda: fg[0], focused=lambda: focus[0])
+    g = R.InputGuard(led, abort=abort, foreground=lambda: fg[0], focused=lambda: focus[0], sense=None)
     fg[0] = 2
     check("foreground changed -> stop", "pencere" in g.check(), g.check())
     fg[0] = 1
-    g = R.InputGuard(led, abort=abort, foreground=lambda: fg[0], focused=lambda: focus[0])
+    g = R.InputGuard(led, abort=abort, foreground=lambda: fg[0], focused=lambda: focus[0], sense=None)
     focus[0] = "edit2"
     check("focus changed -> stop", "odak" in g.check(), g.check())
-    g = R.InputGuard(led, abort=abort, foreground=lambda: fg[0])
+    g = R.InputGuard(led, abort=abort, foreground=lambda: fg[0], sense=None)
     abort.set()
     check("lease abort -> stop", g.check() == R.IPTAL, g.check())
+
+
+def test_input_guard_hand_sense() -> None:
+    """7a: with the hand sense up, only DELIBERATE physical input stops the guard; drift never does. The OS tick (the
+    ledger) still says "Eray touched" in every case here: that is exactly the hair trigger the sense removes."""
+    from perception import hand_sense as hs
+
+    now = [100.0]
+    last_input = [50.0]
+    led = R.InputLedger(input_age=lambda: now[0] - last_input[0], clock=lambda: now[0])
+    sense = hs.HandSense(clock=lambda: now[0])
+    sense._attach_for_tests()
+    g = R.InputGuard(led, foreground=lambda: 1, sense=sense)
+    now[0] += 1.0
+    last_input[0] = now[0]                       # the one-timestamp tick moved (any device, even a wobble)
+    sense._feed("move", 6, now[0])               # ...but his hand only drifted
+    check("hand sense: drift does not stop the guard", g.check() == "", g.check())
+    for i in range(1, 40):                       # a long wobble, bucket after bucket
+        now[0] += hs.BUCKET_SEC
+        last_input[0] = now[0]
+        sense._feed("move", 20, now[0])
+    check("hand sense: a long wobble below the floor per bucket does not stop it", g.check() == "", g.check())
+    now[0] += 0.5
+    sense._feed("key", 0, now[0])
+    check("hand sense: a key press stops the guard with the Eray reason", g.check() == R.ERAY_DOKUNDU, g.check())
+    g2 = R.InputGuard(led, foreground=lambda: 1, sense=sense)
+    now[0] += 0.5
+    sense._feed("move", 400, now[0])
+    check("hand sense: a fast move stops a fresh guard", "Eray" in g2.check(), g2.check())
+    now[0] += 0.5
+    g3 = R.InputGuard(led, foreground=lambda: 1, sense=sense)
+    now[0] += 0.5
+    sense._feed("move", 400, now[0], injected=True)
+    last_input[0] = now[0] - 0.01
+    check("hand sense: injected input (hers) is not Eray's", g3.check() == "", g3.check())
+    # sense not running -> the old ledger tick, unchanged
+    dead = hs.HandSense(clock=lambda: now[0])
+    g4 = R.InputGuard(led, foreground=lambda: 1, sense=dead)
+    now[0] += 1.0
+    last_input[0] = now[0] - 0.01
+    check("sense unavailable: the old ledger tick stops the guard", "Eray" in g4.check(), g4.check())
+    g5 = R.InputGuard(led, foreground=lambda: 1, sense=None)
+    now[0] += 1.0
+    last_input[0] = now[0] - 0.01
+    check("sense=None: ledger tick stops", "Eray" in g5.check(), g5.check())
+    # flag off: "auto" resolves to no sense
+    from core import config
+
+    orig = config.get
+    config.get = lambda k, d=None: False if k == "hands.sense_enabled" else orig(k, d)
+    try:
+        check("flag off: auto guard has no sense", R.InputGuard(led, foreground=lambda: 1)._sense is None)
+    finally:
+        config.get = orig
 
 
 # ---------------------------------------------------------------- source audits
@@ -481,6 +535,9 @@ def test_no_behaviour_caps() -> None:
 # Legacy input-injection sites still to migrate to `own_input()`. T5 migrated all four (physical_tasks, browser_tabs,
 # local, ui_tree); the allowlist is empty and every site must use the helper.
 LEGACY_INJECTION: set = set()
+# Not hands: `tools/sandbox_eval.py` (12-13) PROBES that input injection fails from inside the sandbox; its host-side
+# positive control sends a harmless VK_F24 on purpose, run by hand, never by Lucy. Not a site to migrate.
+PROBE_INJECTION: set = {"tools/sandbox_eval.py"}
 _INJECT_RX = re.compile(r"pyautogui\.(click|doubleClick|rightClick|moveTo|dragTo|write|press|hotkey|typewrite|"
                         r"scroll|keyDown|keyUp|mouseDown|mouseUp)\(|\bSendInput\(|keybd_event\(|mouse_event\(|"
                         r"\bpynput\b|^\s*import keyboard\b", re.M)
@@ -502,7 +559,7 @@ def test_injection_sites_ratchet() -> None:
                 continue
             if _INJECT_RX.search(text) and "own_input" not in text:
                 found.add(rel)
-    new = sorted(found - LEGACY_INJECTION)
+    new = sorted(found - LEGACY_INJECTION - PROBE_INJECTION)
     check("no new input-injection site bypasses own_input()", not new, str(new))
 
 
@@ -510,7 +567,7 @@ def main() -> int:
     for fn in (test_need, test_hand_mutex_8_threads, test_sticky_and_p0_revoke, test_lower_tier_waits_for_sticky,
                test_same_tier_no_renewal, test_p0_cap_aborts_inflight, test_p0_gives_up_honestly, test_watchdog,
                test_abort_hand, test_path_semantics, test_all_or_nothing_and_waiter, test_nested_never_waits,
-               test_cancel, test_k17_recheck, test_post_take_raise_releases, test_gate, test_eray_gate_fn, test_input_ledger, test_input_guard,
+               test_cancel, test_k17_recheck, test_post_take_raise_releases, test_gate, test_eray_gate_fn, test_input_ledger, test_input_guard, test_input_guard_hand_sense,
                test_no_behaviour_caps, test_injection_sites_ratchet):
         try:
             fn()

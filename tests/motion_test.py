@@ -96,9 +96,13 @@ def main():
         _time.sleep(0.02)
     check(motion._S["seated"] is True, "subscribed to POSTURE_CHANGED (seated decay is live)")
     motion.reset()
-    import core.mind.arbiter as arb
+    from core.mind import initiative
     motion.note_effort("fall", 1, now=1000.0)
-    check(arb._beden_yorgunlugu(1000.0) > 0.1, "arbiter reads motion.level")
+    check(motion.level(1000.0) > 0.1, "effort raises the body fatigue level the body reads")
+    initiative.reset_for_tests()
+    initiative._S.kurulu = False
+    initiative._kur()
+    check("core.mind.motion" in sys.modules, "the first tick wires body fatigue (posture subscription)")
     motion.reset()
     print(f"MOTION TESTI GECTI ({PASS} kontrol)")
 

@@ -48,7 +48,7 @@ def _is_action_tool(name: str) -> bool:
     return _action_scope.is_action_tool(name)
 
 
-def _critic_needless(tid: str, anlam_box=None, used=()) -> bool:
+def _critic_needless(tid: str, anlam_box=None, used=(), calls=None) -> bool:
     """CT1 B8 (vizyon §19A: kalite kısılmaz, israf kesilir): turun her yan etkili aracı kendi sonucunu doğruladıysa
     ("(doğrulandı)"), beynin çağırdığı her yan etkili araç bu kanıtta varsa, Anlama'nın hedefleri doğrulanmış eylem
     sayısını aşmıyorsa ve gözlemci bu görev için anomali görmediyse denetçi turu israftır → True (atla; ölçüye
@@ -61,9 +61,13 @@ def _critic_needless(tid: str, anlam_box=None, used=()) -> bool:
 
         anlam = anlam_box.get("anlam") if anlam_box is not None and anlam_box["ev"].is_set() else None
         goals = len(getattr(anlam, "hedefler", None) or ()) if anlam is not None else 0
-        tools = agent_events.recent(200, task_id=tid, kind="tool_finished")   # tur boyu kanıt (mühendislik tavanı)
-        if not critic.verified_turn(tools, observer.summary(tid), goals=goals, used=used):
-            return False
+        obs = observer.summary(tid)
+        # `calls` (chat loop, full result texts): hands state lines and tools' own stamps count as proof
+        # (critic.evidence_turn); else the event-preview rule of CT1 B8.
+        if not (calls is not None and critic.evidence_turn(calls, obs, goals=goals)):
+            tools = agent_events.recent(200, task_id=tid, kind="tool_finished")   # tur boyu kanıt (mühendislik tavanı)
+            if not critic.verified_turn(tools, obs, goals=goals, used=used):
+                return False
     except (ImportError, AttributeError, TypeError, ValueError, KeyError, RuntimeError):
         _swallowed()
         return False
@@ -81,13 +85,83 @@ def _critic_needless(tid: str, anlam_box=None, used=()) -> bool:
     return True
 
 
+def _one_line(text, n: int) -> str:
+    t = " ".join(str(text or "").split())
+    return t if len(t) <= n else t[:n - 1].rstrip() + "…"
+
+
+def _rejection_findings(verdict, llm_view) -> str:
+    """The reviewers' OWN finding text (critic reasons / missing evidence / observer reason), as they wrote it."""
+    parts = []
+    if verdict is not None:
+        parts += [_one_line(r, 160) for r in (getattr(verdict, "reasons", None) or []) if str(r or "").strip()][:3]
+        miss = _one_line(getattr(verdict, "missing", "") or "", 200)
+        if miss:
+            parts.append(f"eksik kanıt: {miss}")
+    if llm_view:
+        why = _one_line(llm_view.get("reason") or "", 160)
+        if why:
+            parts.append(f"gözlemci: {why}")
+    return "; ".join(parts)
+
+
+def _rejection_fact(goal, draft, findings: str, restored: int, unrun: bool, hands: str) -> str:
+    """The rejection as FACTS for her own words (ADR-073: code states what happened, she decides what to say)."""
+    lines = ["Denetim sonucu (gerçek): az önceki cevap taslağın denetimden geçmedi.",
+             f"Eray'ın isteği: «{_one_line(goal, 300)}»",
+             f"Taslağın iddiası: «{_one_line(draft, 400)}»"]
+    if findings:
+        lines.append(f"Denetçilerin bulgusu: {findings}")
+    if hands:
+        lines.append(f"Elimdeki araçların bu turda gerçekte döndürdükleri: {hands}")
+    if unrun:
+        lines.append("Denetçinin tek itirazı işin çalıştırılıp görülmemesi; işin yanlış olduğunu gösteren bir şey yok, dosyalar yerinde.")
+    if restored:
+        lines.append(f"Bu turda yaptığın {restored} dosya değişikliği geri alındı.")
+    return " ".join(lines)
+
+
+def _recompose_after_rejection(goal, draft, verdict, llm_view, restored, unrun, calls=None, tools=None) -> str:
+    """CLAIM_AUDIT cause 3: on a critic rejection / observer abort the draft is NOT voiced as it stands and no canned note is
+    glued to it. She is given the rejection as a fact and words her reply herself: ONE call on her speech path (`live_voice`,
+    the same identity and context as chat; the `_say_fact` path), no tools, no new loop. Fallback when that call gives no words
+    (budget fuse, provider down, she chose silence): the draft's claim is dropped and the reviewers' own finding text stands
+    as a plain fact ("Doğrulanamadı: ..."); with no finding at all, nothing (silence is allowed, a made-up line is not)."""
+    findings = _rejection_findings(verdict, llm_view)
+    hands = ""
+    try:
+        from core.turn import trail
+
+        hands = trail.build(list(calls or ()) + trail.peek_inner()) if calls else ""
+    except Exception:  # noqa: BLE001 — no calls / trail unavailable: the events below
+        _swallowed()
+    if not hands and tools:
+        hands = "; ".join(f"{e.get('name')}: {e.get('status') or ('ok' if e.get('ok', True) else 'error')}"
+                          for e in list(tools)[-8:] if isinstance(e, dict) and e.get("name"))
+    fact = _rejection_fact(goal, draft, findings, int(restored or 0), bool(unrun), hands)
+    line = ""
+    try:
+        from core import live_voice
+
+        line = str(live_voice.generate_live_reaction(fact) or "").strip()
+    except Exception:  # noqa: BLE001 — the speech path is foreign code (model, network): the fallback below
+        _swallowed()
+    if line:
+        return line
+    _log.warning("[DENETİM] reddedilen cevap için söz üretilemedi; taslak söylenmez, yalnız bulgu: %s", findings[:120] or "(yok)")
+    if not findings:
+        return ""
+    return f"Doğrulanamadı: {findings}" + (f" ({int(restored)} dosya değişikliği geri alındı.)" if restored else "")
+
+
 class AgentLoopMixin:
     """Jarvis'in arka plan görev döngüsü ve cevap denetimi."""
 
     def _verify_and_recover(self, goal, answer, scope="standard", cancel_event=None, voice_mode=False, on_approval=None,
-                            outcome=None):
+                            outcome=None, calls=None):
         """Cevabı Critic'e denetletir; reddedilirse Recovery ile en fazla N kez yeniden dener. Düzeltme turu çağıranın
         onay kanalını kullanır (tur 12 R12-1; kanal yoksa `_ask_impl` reddeder, konsola düşmez).
+        `calls` ([(name, args, result)] of the turn): the facts of what her hands did, for the rejection fact.
         `outcome` (dict, T14-lite): "accepted" = the critic's last verdict really accepted the work (not a skipped
         verdict, no observer abort, not stopped); left unset when the critic did not run (disabled / unavailable)."""
         try:
@@ -117,7 +191,7 @@ class AgentLoopMixin:
         while not _stop():
             obs = observer.summary(tid) if tid else {}
             if tid and llm_view is None:
-                # Observer AI: YALNIZ anomali varsa devreye girer, görev başına tek çağrı.
+                # Observer AI: YALNIZ anomali varsa, görev başına tek çağrı; denetçi atlanan turlarda bu yola hiç girilmez.
                 # Anomali yoksa None döner (0 ms / 0 $). Hata olursa fail-open: None.
                 try:
                     llm_view = observer.second_opinion(tid, goal, answer, scope)
@@ -141,6 +215,19 @@ class AgentLoopMixin:
             except Exception:
                 _swallowed()
             agent_events.emit("critic_verdict", task_id=tid, attempt=attempts + 1, **verdict.as_dict())
+            if recovery.is_wording(verdict) and not observer_abort and not _stop():
+                # The work is fine, only the answer's form is wrong: one cheap rewrite, no tool round, no new critic.
+                _t_rw = time.monotonic()
+                fixed = recovery.rephrase(goal, answer, verdict)
+                try:
+                    from core import metrics as _metrics
+                    _metrics.add_stage("rephrase", time.monotonic() - _t_rw)
+                except (ImportError, AttributeError, TypeError, ValueError, OSError):
+                    _swallowed()
+                agent_events.emit("rephrase_done", task_id=tid, ok=bool(fixed))
+                if fixed:
+                    answer = fixed
+                break   # rewritten (or the rewrite failed and the original stands): never a tool round for style
             if verdict.accepted or observer_abort or _stop() or not recovery.should_retry(verdict, attempts, scope):
                 if observer_abort and not verdict.accepted:
                     agent_events.emit("recovery_skipped", task_id=tid, reason="observer_abort")
@@ -185,15 +272,21 @@ class AgentLoopMixin:
                 agent_events.emit("recovery_finished", task_id=tid, attempt=attempts, answer_len=len(str(answer)))
 
         if outcome is not None and verdict is not None:
-            outcome["accepted"] = bool(verdict.accepted and not verdict.skipped and not observer_abort and not _stop())
+            outcome["accepted"] = bool((verdict.accepted or recovery.is_wording(verdict)) and not verdict.skipped
+                                       and not observer_abort and not _stop())
         if _stop():   # durdurulan işte geri alma BAŞLAMAZ (yedekler kalır); not kaydedilmez (_ask_impl → CANCEL_LINE)
             return answer
         restored = 0
-        rejected = verdict is not None and not verdict.accepted and not verdict.skipped
+        rejected = verdict is not None and not verdict.accepted and not verdict.skipped \
+            and not recovery.is_wording(verdict)   # a wording objection never rolls the work back or adds a doubt note
         if rejected or observer_abort:
             # Denetim reddetti (veya Observer AI "dur" dedi): değiştirilen dosyaları geri al. CT1 B7: yalnız uzlaşmadan
             # doğan redde son eylem `ok` ise geri alma yok (iş yapılmış; yalnız kurtarma denendi).
             keep = reconciled and not observer_abort and critic.action_ok(critic.last_action(tools))
+            # The critic's only objection is "not run / not seen" (structured `unverified`; nothing says the work is wrong):
+            # the files stay; she made it, she just could not prove it works.
+            unrun = bool(rejected and not observer_abort and getattr(verdict, "unverified", False))
+            keep = keep or unrun
             try:
                 from memory import agent_journal
                 if not keep and agent_journal.touched(tid):
@@ -201,17 +294,11 @@ class AgentLoopMixin:
                     agent_events.emit("recovery_rollback", task_id=tid, files=restored)
             except Exception:
                 _swallowed()
-            reason = (verdict.reasons or [""])[0][:90] if rejected else ""
-            if not reason and llm_view:
-                reason = str(llm_view.get("reason") or "")[:90]
-            head = "gözlemci kanıtla çelişki gördü" if (observer_abort and not rejected) else "bu cevabı tam doğrulayamadım"
-            if restored:
-                note = f"(Not: {head}, yaptığım {restored} dosya değişikliğini geri aldım."
-                note += f" {reason})" if reason else ")"
-            else:
-                note = f"(Not: {head}"
-                note += f", {reason})" if reason else ", istersen tekrar bakayım.)"
-            answer = f"{str(answer).rstrip()}\n\n{note}"
+            # A rejected answer is never voiced as it stands, and never with a canned note (CLAIM_AUDIT cause 3): she gets the
+            # rejection as a FACT and words her own reply (`_recompose_after_rejection`: one call, no tools, no new loop).
+            answer = _recompose_after_rejection(
+                goal=goal, draft=answer, verdict=verdict if rejected else None, llm_view=llm_view if observer_abort else None,
+                restored=restored, unrun=unrun, calls=calls, tools=tools)
         else:
             # Başarılı görev: yedekleri temizle (disk şişmesin).
             try:
@@ -280,7 +367,7 @@ class AgentLoopMixin:
         fuse = _loop_fuse.Fuse("arka_plan")
         while True:
             if cancel_event and cancel_event.is_set():
-                return "Görev iptal edildi."
+                return ""   # cancelled: `BackgroundTaskManager` drops this value (status "cancelled"); no sentence of hers
             _fz = fuse.check()
             req = {
                 "messages": messages + ([{"role": "system", "content": _loop_fuse.message(_fz)}] if _fz.dur else []),
@@ -295,7 +382,7 @@ class AgentLoopMixin:
             if not msg.tool_calls or _fz.dur:   # fuse stopped: a stray call is not run
                 ans = _clean_dsml_leak(msg.content or "") or (
                     "Arka plan görevi ilerlemeden aynı yolu tekrarladığı için durdu." if _fz.dur
-                    else "Arka plan görevi tamamlandı.")
+                    else "Görev sonuç metni vermeden sona erdi.")   # a FACT for the report path, not a claim of success
                 # Critic yalnız YAN ETKİLİ araçlarda (yazma/silme/powershell...).
                 # Video yorumu/okuma görevlerinde critic gereksiz 2-3 sn + yanlış red üretiyordu.
                 if tool_call_count > 0 and any(_is_action_tool(n) for n in used_tool_names):
@@ -307,7 +394,7 @@ class AgentLoopMixin:
             messages.append(msg.model_dump(exclude_none=True))
             for tc in msg.tool_calls:
                 if cancel_event and cancel_event.is_set():
-                    return "Görev iptal edildi."
+                    return ""   # cancelled: `BackgroundTaskManager` drops this value (status "cancelled"); no sentence of hers
                 tname = tc.function.name
                 try:
                     args = json.loads(tc.function.arguments or "{}")

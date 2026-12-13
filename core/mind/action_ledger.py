@@ -80,10 +80,43 @@ def fail(action_id: str, reason: str = "") -> None:
         _failed.append({"id": aid, "reason": str(reason or "")[:120], "ts": time.time()})
 
 
+def refused(action_id: str, reason: str = "") -> None:
+    """The body refused (or could not take) an action before it was ever sent: recorded as NOT done with the reason.
+    Unlike `fail` it touches no pending item (nothing of this send is pending; an older same-id one stays)."""
+    aid = str(action_id or "").strip()
+    with _LOCK:
+        _failed.append({"id": aid, "reason": str(reason or "")[:120], "ts": time.time()})
+
+
 def recent_failures(within_sec: float = 300.0) -> list[dict]:
     now = time.time()
     with _LOCK:
         return [f for f in _failed if now - f["ts"] <= within_sec]
+
+
+def outcome(action_id: str, since: float) -> tuple[str, str]:
+    """What the ledger knows about the newest send of `action_id` made at/after `since` (a caller that waits for the
+    body's evidence, e.g. `try_move`): ("done", "") | ("failed", reason) | ("expired", "") | ("pending", "") | ("none", "").
+    "expired" = no report within the pending TTL (the body neither confirmed nor failed it). Reads only; the caller's
+    `since` is the time just before it sent, so an older record of the same id is never taken for this one."""
+    aid = str(action_id or "").strip()
+    with _LOCK:
+        _expire()
+        best: tuple[float, str, str] | None = None
+        for f in _failed:
+            if f["id"] == aid and f["ts"] >= since and (best is None or f["ts"] >= best[0]):
+                best = (f["ts"], "failed", f["reason"])
+        for d in _done:
+            t = d.get("done_at", d["ts"])
+            if d["id"] == aid and t >= since and (best is None or t >= best[0]):
+                best = (t, "done", "")
+        if best is not None:
+            return best[1], best[2]
+        if any(i["ts"] >= since for i in _expired if i["id"] == aid):
+            return "expired", ""
+        if any(i["ts"] >= since for i in _pending.get(aid, ())):
+            return "pending", ""
+    return "none", ""
 
 
 def _expire() -> None:

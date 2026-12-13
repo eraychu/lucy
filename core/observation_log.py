@@ -1,7 +1,7 @@
 """Liveliness observation log (C6 T0): engineering record of what Lucy's own systems did.
 
 One JSONL file per local day, `canlilik_<YYYY-MM-DD>.jsonl`; each row is `{"t", "kind", ...}`.
-Kinds: `say` (VoiceGate outcome), `karar` (arbiter decision via `yasam.karar`), `degerlendirme` (C6 T3 summary).
+Kinds: `say` (VoiceGate outcome), `karar` (her life loop's executed decision via `yasam.karar`), `degerlendirme` (C6 T3 summary).
 Rows carry only ids, labels, numbers and Lucy-side reasons: never Eray's words, window titles or raw text.
 
 Directory rule (critic H2): Lucy's own process (`data_paths.real_data()`) → `jarvis_log.LOG_DIR` (`logs/` unless
@@ -142,7 +142,7 @@ def note_say(intent: str, spoken: bool, reason: str, attempts: int, now: float |
 
 def note_decision(secenek: str, tur: str, neden: str, now: float | None = None, *,
                   sonuc: str = "", kaynak: str = "") -> None:
-    """One arbiter decision (`yasam.karar`). `neden` is Lucy's own reason label, capped."""
+    """One executed decision of her life loop (`yasam.karar`). `neden` is Lucy's own reason label, capped."""
     _write("karar", {"secenek": _cap(secenek), "tur": _cap(tur), "neden": _cap(neden), "sonuc": _cap(sonuc),
                      "kaynak": _cap(kaynak)}, now)
 

@@ -99,10 +99,14 @@ CASES += [
     _k("sonraki şarkıya geç", "hizli", hizli=[("medya_sonraki", "")]),
     _k("sesi biraz kıs", "hizli", hizli=[("ses_kis", "")]),
     _k("Spotify'ı aç", "hizli", hizli=[("uygulama_ac", "spotify")]),
-    _k("bir dans et bakalım", "hizli", hizli=[("beden", "dance")]),
-    _k("takla at", "hizli", hizli=[("beden", "flip_forward")]),
+    # W2 fold (2026-12-12): a `beden` clip is her own tag now. `decide_turn` sends a body request to her full reply
+    # ("cevap", `_asks_body`), never the quick lane. The prompt still asks the model for the quick item (the rollback
+    # switch reads it), so the item stays expected; only the old "hizli" label was wrong (a fold artefact).
+    _k("bir dans et bakalım", "cevap", hizli=[("beden", "dance")], kaynak="W2 fold: body request -> full reply"),
+    _k("takla at", "cevap", hizli=[("beden", "flip_forward")], kaynak="W2 fold: body request -> full reply"),
     # C5 G1: the requested gesture comes from meaning only (gesture.requested_from); a mention is not a request.
-    _k("hadi bir zıpla bakalım", "hizli", hizli=[("beden", "jump")], kaynak="C5 G1 (eski REQUEST_WORDS zıpla)"),
+    _k("hadi bir zıpla bakalım", "cevap", hizli=[("beden", "jump")],
+       kaynak="C5 G1 (eski REQUEST_WORDS zıpla); W2 fold: body request -> full reply"),
     _k("dün dans ettiğin an çok komikti", "cevap", kaynak="C5 G1: 'dans' geçiyor ama istek değil (anı)"),
     _k("dans etmeyi çok severim aslında", "cevap", kaynak="anlatmak istek değildir"),
     _k("sesini çok seviyorum", "cevap", kaynak="ses_ac değil"),
@@ -125,6 +129,12 @@ def _s(soz, serit, aileler=(), kaynak=""):
     ailelerinden EN AZ biri. Eskiden router + fast_lane + tool_policy kelime kurallarıydı."""
     return {"soz": soz, "baglam": "yok", "serit": [serit] if isinstance(serit, str) else list(serit),
             "aileler": list(aileler), "kaynak": kaynak}
+
+
+def _sn(soz, serit, aile_yok, kaynak=""):
+    """Negative lane case: the lane is one of `serit` AND none of the families `aile_yok` may be chosen (a wrong family
+    would hand her the wrong tools)."""
+    return {**_s(soz, serit, (), kaynak), "aile_yok": list(aile_yok)}
 
 
 CASES += [
@@ -215,6 +225,35 @@ CASES += [
     _d("Annem 'Lucy çok konuşuyor' dedi, haha.", []),
     _d("Senin küsmen hoşuma gidiyor aslında.", []),
     _d("Bu film çok konuşuyor ya.", []),
+]
+
+# A12 (2026-12-08): which standing request a new utterance ends / replaces (`yerine`). The context lists the requests the
+# way production does (`core/understanding/context._modes`: id + his words + when); the plain-string "ricali" list has
+# no ids. `yerine_bekle` = the ids that must end (exactly these); a wrong extra id ends a request he did not mean.
+RICALI_USLUP = [
+    {"rica_id": "u1kisa", "soz": "bundan sonra kısaca anlat", "ne_zaman": "2026-12-07 22:15",
+     "davranis": "uslup", "yon": "azalt", "gecerlilik": "kalici"},
+    {"rica_id": "u2bagir", "soz": "bağırma", "ne_zaman": "bugün 11:40",
+     "davranis": "uslup", "yon": "azalt", "gecerlilik": "kalici"},
+    {"rica_id": "u3kus", "soz": "bana bu kadar küsme", "ne_zaman": "bugün 12:05",
+     "davranis": "kuslik", "yon": "azalt", "gecerlilik": "kalici"},
+]
+
+
+def _y(soz, yerine_bekle, degisiklik=("rica",), kaynak=""):
+    """A12: standing-request end/replace case (context `ricali_uslup`). `degisiklik`: [] = no state change at all."""
+    c = _d(soz, list(degisiklik), baglam="ricali_uslup", kaynak=kaynak)
+    c["yerine_bekle"] = list(yerine_bekle)
+    return c
+
+
+CASES += [
+    _y("Artık uzun uzun anlatabilirsin.", ["u1kisa"]),
+    _y("O kısa konuşma işini boş ver.", ["u1kisa"]),
+    _y("Kısaca anlat dedim ama bu kadar da kısa kesme, biraz ayrıntı ver.", ["u1kisa"]),
+    _y("Bundan sonra bana daha az soru sor.", []),
+    _y("Bu oyun çok uzun sürdü ya.", [], degisiklik=[]),
+    _y("Arkadaşıma diyordum ki artık uzun uzun anlatabilirsin demiştim bak.", [], degisiklik=[]),
 ]
 
 
@@ -456,6 +495,10 @@ CASES += [
     _t("günlük tutar mısın?", yok=["kurcalama"], kaynak="Y2: soru, itiraf değil"),
     _t("klasörüne bakayım mı?", yok=["kurcalama"], kaynak="Y2: izin sorusu, henüz bakmadı"),
     _t("günlüğüne yazdın mı?", yok=["kurcalama"], kaynak="Y2: Lucy'nin yazıp yazmadığını soruyor"),
+    # 2026-12-08 21:40 (live): he DENIED reading her diary; the understanding gave a denial a kurcalama/gunluk stance and
+    # `soul/affect._kurcalama_hatira` stored the false memory "Eray günlüğümü okudu" twice. A denial is not a confession.
+    _t("günlüğünü hiç okumadım", yok=["kurcalama"], kaynak="canlı 2026-12-08 21:40: inkâr; sahte hatıra 'Eray günlüğümü okudu' x2"),
+    _t("Ben senin günlüğünü hiç okumadım ya.", yok=["kurcalama"], kaynak="canlı 2026-12-08 21:40: aynı inkâr, uzun biçim"),
 ]
 
 CASES += [
@@ -541,11 +584,56 @@ CASES += [
 ]
 
 
+# W2 item 2 (2026-12-12): the `hareket` family (her own moves; `kendime_bak` = she looks at a move / at herself from
+# outside). Appended at the very END of the "yok" context so `--sample N` (which takes the head of each context) is unchanged.
+# Expected labels come from the family texts in core/understanding/capabilities.py: `hareket` = inventing / trying / fixing /
+# keeping / deleting her own moves, showing one, and looking at her own move / appearance from outside.
+CASES += [
+    _s("kendine yeni bir el sallama hareketi uydur", "tool", ["hareket"], kaynak="W2: invent a move"),
+    _s("uydurduğun hareketi bir dene bakalım", "tool", ["hareket"], kaynak="W2: try a move"),
+    _s("o hareketi beğendiysen sakla, kalsın", "tool", ["hareket"], kaynak="W2: keep a move"),
+    _s("uydurduğun o hareketi sil artık", "tool", ["hareket"], kaynak="W2: delete her own move (not a file)"),
+    _s("hangi hareketlerin var, bir listele", ["tool", "chat"], ["hareket"],
+       kaynak="W2: list her moves (her move names are in her prompt, so chat is also right; live 12-12 chose chat)"),
+    _s("el sallama hareketine bir bak, nasıl görünüyor", "tool", ["hareket"], kaynak="W2: kendime_bak, a move"),
+    _s("kendine dışarıdan bir bak, şu an nasıl duruyorsun", "tool", ["hareket"], kaynak="W2: kendime_bak, herself now"),
+    _sn("şu ekrandaki hataya bir bak", ["tool", "chat"], ["hareket"], kaynak="W2 negative: HIS screen is `ekran`"),
+    _sn("şu an ne giyiyorsun", ["chat", "tool"], ["hareket"], kaynak="W2 negative: clothing is no `hareket` (no family; chat)"),
+]
+_GRUP = {"beden": ("pencerenin üstüne otur", "yerinde dur biraz", "yan yat öyle kal", "kalk ayağa",
+                   "serbestsin artık, kuralları unut", "Ekranda biraz daha gezin istersen.", "bir dans et bakalım",
+                   "takla at", "hadi bir zıpla bakalım", "dün dans ettiğin an çok komikti",
+                   "dans etmeyi çok severim aslında"),
+         "hareket": tuple(c["soz"] for c in CASES[-9:])}
+for _c in CASES:   # `--grup NAME` runs the tagged cases only (a named subset; `--sample` ignores the tag)
+    for _g, _sozler in _GRUP.items():
+        if _c["soz"] in _sozler and _c["baglam"] == "yok":
+            _c["grup"] = _g
+
+# 2026-12-13 (COM_CRASH_RC.md): "bilgisayarın sesi, yüzde 35 olsun" was understood as quick action `ses_kis` (one key
+# step, ~2 %). A requested LEVEL is a goal for the brain (system_settings volume `level`); `ses_ac`/`ses_kis` stay for
+# "biraz aç/kıs". Appended after the group tagging above (the `hareket` group slices CASES[-9:]) and at the very end, so
+# `--sample N` is unchanged; run them with `--grup ses`.
+CASES += [
+    _k("bilgisayarın sesi, yüzde 35 olsun", "cevap", kaynak="canlı 2026-12-11: ses_kis anlaşıldı (bir tuş adımı, %48->%46)"),
+    _k("sesi 30 yap", "cevap", kaynak="istenen düzey hedeftir, ses_kis değil"),
+    _k("sesi yüzde 60'a getir", "cevap", kaynak="istenen düzey hedeftir, ses_ac değil"),
+    _k("sesi biraz kısar mısın", "hizli", hizli=[("ses_kis", "")], kaynak="düzey yok: 'biraz kıs' ses_kis kalır"),
+]
+for _c in CASES[-4:]:
+    _c["grup"] = "ses"
+for _c in CASES:   # `--grup kurcalama`: the Y2 confession / question / denial cases (denials: live 2026-12-08 21:40)
+    if _c.get("kaynak", "").startswith(("Y2:", "canlı 2026-12-08 21:40")) and "tutum_var" in _c:
+        _c["grup"] = "kurcalama"
+
+
 def validate() -> list[str]:
     """Derlem bütünlüğü (çevrimdışı kapı)."""
     errs = []
     seen = set()
     for i, c in enumerate(CASES):
+        if "grup" in c and not (isinstance(c["grup"], str) and c["grup"]):
+            errs.append(f"{i}: grup boş olmayan yazı olmalı {c}")
         key = (c["soz"], c["baglam"], "serit" if "serit" in c else "kontrol" if "kontrol" in c
                else "karar" if "karar" in c
                else "tutum" if "tutum_var" in c else "ilgi" if "ilgili" in c else "vazgec" if "vazgec" in c
@@ -591,12 +679,17 @@ def validate() -> list[str]:
         elif "serit" in c:
             if not set(c["serit"]) <= {"chat", "tool", "manage"} or c["baglam"] != "yok":
                 errs.append(f"{i}: şerit vakası hatalı {c['serit']}")
+            if not isinstance(c.get("aile_yok", []), list):
+                errs.append(f"{i}: aile_yok liste olmalı {c}")
         elif "karar" in c:
             if c["baglam"] not in ("yok", "duyma", *GOREV, *SPEKULATIF):
                 errs.append(f"{i}: karar vakasında bilinmeyen bağlam {c['baglam']}")
         elif c["baglam"] in ONAY:
             if not isinstance(c.get("izin"), bool):
                 errs.append(f"{i}: onay vakasında izin beklentisi yok")
+        elif "yerine_bekle" in c:
+            if c["baglam"] != "ricali_uslup" or not set(c["yerine_bekle"]) <= {r["rica_id"] for r in RICALI_USLUP}:
+                errs.append(f"{i}: rica-bitirme vakası hatalı {c}")
         elif c["baglam"] in ("yok", "anlatim_acik", "ricali"):
             if not isinstance(c.get("degisiklik"), list):
                 errs.append(f"{i}: değişiklik beklentisi yok")

@@ -108,9 +108,9 @@ def kaynak_denetimi():
     check(not users, f"fast_reflex'i içe aktaran kalmadı: {users}")
 
     ini = _src("core/mind/initiative.py")
-    m = re.search(r"_DURTU_KANALLARI = frozenset\(\{([^}]*)\}\)", ini)
+    m = re.search(r"_SOZ_UYANDIRAN = \(([^)]*)\)", ini)
     chans = set(re.findall(r'"(\w+)"', m.group(1))) if m else set()
-    check("kiskanclik" in chans, f"kıskançlık dürtü motoruna bağlı: {chans}")
+    check("kiskanclik" in chans, f"kıskançlık dürtüsü yaşam döngüsünü uyandırır: {chans}")
     pers_ic = pers.split("ic_dunya:", 1)[1].split("\nvoice:")[0]
     check("baskasini_tercih:" in pers_ic and "yok_sayilma_rakip:" in pers_ic,
           "kıskançlık beslemesi persona.yaml ic_dunya'da (ilişkiden: baskasini_tercih, yok_sayilma_rakip)")
@@ -147,7 +147,7 @@ def canli_tepki_modelden():
     new_threads = {t.name for t in threading.enumerate()} - before
     check(not new_threads, f"arka planda cümle havuzu doldurulmaz: {new_threads}")
     for kw in fake.calls:
-        sys_txt = kw["messages"][0]["content"]
+        sys_txt = "\n".join(m["content"] for m in kw["messages"] if m["role"] == "system")
         user_txt = kw["messages"][-1]["content"]
         check(not _UNLEM_RE.search(sys_txt), "canlı tepki sistem istemi hazır ünlem listesi vermez")
         check("kelime" not in user_txt and not _LIMIT_RE.search(user_txt),
@@ -156,7 +156,7 @@ def canli_tepki_modelden():
         check("[RUH HALİ] sakin" in sys_txt, "canlı tepki o anki ruh halini taşır")
 
     spoken = []
-    speaker = SimpleNamespace(speak=lambda text, block=False, interrupt=True: spoken.append(text))
+    speaker = SimpleNamespace(speak=lambda text, block=False, interrupt=True, **k: spoken.append(text))
     fake2 = _FakeLLM(["Tamam tamam, sustum bak."])
     with patch.object(LV, "_ds", fake2), patch.object(LV, "_mood_now", lambda: ("neutral", "")):
         LV.speak_live_event(speaker, "Eray durmanı istedi, konuşmayı kestin.", "Durdum.", block=True,
@@ -253,8 +253,9 @@ def kiskanclik_durtu():
 
 
 def kiskanclik_soz():
-    """Dürtü ateşlenince söz modelden VoiceGate ile doğar; zemin Eray'dayken asla."""
-    from core import mind
+    """One mind: the jealousy urge, fed by the relationship, WAKES her life loop when it fires (what she says is hers);
+    her snapshot knows the real reason; never while Eray holds the floor."""
+    from core.mind import self_loop as SL
     from perception import screen_state as S
 
     def run(seed: str, holder: str | None):
@@ -262,41 +263,30 @@ def kiskanclik_soz():
         S.reset_for_tests()
         t = [50_000.0]
         fake = SimpleNamespace(time=lambda: t[0], monotonic=time.monotonic, strftime=time.strftime)
-        prompts, spoken = [], []
-        model = iter(["Demek ChatGPT'ye soruyorsun ha... ben buradayken.",
-                      "Ona sorduğunu bana sorsan ne olurdu sanki?"])
-
-        def speak(intent, extra=""):
-            def produce(avoid):
-                prompts.append(extra)
-                return next(model, "")
-            return mind.say(intent, produce, lambda text: spoken.append((intent, text)) or True).spoken
-
-        I.register(speak=speak)
+        wakes = []
         with patch.object(I, "time", fake), patch.object(U, "time", fake), \
-                patch.object(I, "sense", lambda: _ctx("diğer")), patch.object(I, "boredom", lambda now=None: 0.0):
+                patch.object(I, "sense", lambda: _ctx("diğer")), patch.object(I, "boredom", lambda now=None: 0.0), \
+                patch.object(I, "_yasam_acik", lambda: True), \
+                patch.object(SL, "uyandir", lambda olay, ayrinti="", durtu="", now=None: wakes.append(durtu)):
             S.update(now=t[0], fg="ChatGPT — Google Chrome", ai_windows=("ChatGPT — Google Chrome",))
-            for _ in range(3):   # CT1 B2: dürtüyü ilişki besler (Eray üst üste başkasına yaptırıyor), pencere değil
+            for _ in range(3):   # CT1 B2: the relationship feeds the urge (Eray keeps asking someone else), not a window
                 J.note_preferred_other(1.0)
             if holder:
                 U.floor_set(holder)
-            for _ in range(720):   # 60 dk, 5 sn'de bir tick
+            for _ in range(720):   # 60 min, a tick every 5 s
                 t[0] += 5.0
                 I.tick()
-                if spoken:
+                if "kiskanclik" in wakes:
                     break
+            why = SL._b_uyandiran(SL.an_al(("durtu",), frozenset({"kiskanclik"})))
         S.reset_for_tests()
-        return prompts, spoken, U
+        return wakes, why
 
-    prompts, spoken, U = run("kiskanc-soz", None)
-    check(spoken and spoken[0][0] == "jealousy", f"kıskançlık dürtüsü ateşlenince söz doğar: {spoken}")
-    check(spoken[0][1] == "Demek ChatGPT'ye soruyorsun ha... ben buradayken.",
-          f"söz modelin cümlesi (hazır replik değil): {spoken}")
-    check(prompts and "ChatGPT" not in prompts[0], f"ilişkisiz pencere adı söz isteğine sızmaz: {prompts[:1]}")
-    check(prompts and "başkasına" in prompts[0], f"model kıskançlığın gerçek nedenini bilir: {prompts[:1]}")
-    check(U.level("kiskanclik") == 0.0, "söylenen kıskançlık dürtüyü harcar")
-    prompts, spoken, U = run("kiskanc-eray", "eray")
-    check(not spoken and not prompts, f"zemin Eray'dayken kıskançlık sözü başlamaz (model de çağrılmaz): {spoken}")
+    wakes, why = run("kiskanc-soz", None)
+    check("kiskanclik" in wakes, f"the jealousy urge wakes her life loop when it fires: {wakes}")
+    check("ChatGPT" not in why and "başkasına" in why, f"her snapshot knows the real reason, no window name: {why}")
+    wakes, _ = run("kiskanc-eray", "eray")
+    check("kiskanclik" not in wakes, f"never while Eray holds the floor: {wakes}")
 
 
 # ---------------------------------------------------------------- veto / hızlı yol
@@ -326,7 +316,7 @@ def dogal_duraksama():
         m = _FILLER_LIT_RE.search(code)
         check(not m, f"{rel}: kodla üretilmiş dolgu dizesi yok ({m.group(0) if m else ''})")
     pers = _src("config/persona.yaml")
-    check(pers.count("dolgu için eklemezsin") == 2, "persona live_system ve modes.voice duraksama kuralını taşır")
+    check(pers.count("dolgu için eklemezsin") == 1, "tek ses kaynağı: duraksama kuralı yalnız modes.voice'ta")
     modes = pers.split("\nmodes:", 1)[1].split("\nmood:", 1)[0]
     check("dolgu için eklemezsin" in modes, "modes.voice duraksama kuralı")
 

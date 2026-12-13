@@ -71,6 +71,10 @@ class Yetki:
     ref: str = ""
     varlik: str = ""
     aileler: tuple = ()
+    # 6m (F5a): the door the words came in by — "ses" (his voice), "qt" (typed in Lucy's own window) or "http" (anything
+    # that arrived by HTTP/WS, API token or not). "" = unknown / not a user turn. An "http" request never lifts the
+    # core-write protection (`core/redline`), whatever it claims to be.
+    kanal: str = ""
 
     def __post_init__(self) -> None:
         if self.kaynak not in KAYNAKLAR:
@@ -78,19 +82,42 @@ class Yetki:
         object.__setattr__(self, "aileler", tuple(str(a) for a in (self.aileler or ())))
 
     def as_dict(self) -> dict:
-        return {"kaynak": self.kaynak, "istek": self.istek, "ref": self.ref, "varlik": self.varlik,
-                "aileler": list(self.aileler)}
+        d = {"kaynak": self.kaynak, "istek": self.istek, "ref": self.ref, "varlik": self.varlik,
+             "aileler": list(self.aileler)}
+        if self.kanal:
+            d["kanal"] = self.kanal
+        return d
 
 
-def eray(istek: str, aileler: Any = (), ref: str = "") -> Yetki:
-    return Yetki("eray_istegi", istek=str(istek or ""), ref=str(ref or ""), aileler=tuple(aileler or ()))
+def eray(istek: str, aileler: Any = (), ref: str = "", kanal: str = "") -> Yetki:
+    return Yetki("eray_istegi", istek=str(istek or ""), ref=str(ref or ""), aileler=tuple(aileler or ()),
+                 kanal=str(kanal or ""))
 
 
 def lucy(hedef: str, ref: str = "") -> Yetki:
     return Yetki("lucy_hedefi", istek=str(hedef or ""), ref=str(ref or ""))
 
 
-def eray_turn(words: str, plan: Any = None) -> Yetki:
+_DOOR_RANK = {"http": 2, "qt": 1}   # strictness of a door ("ses" / "" = 0); the ONE place the order http > qt > ses lives
+
+
+def stricter(a: str, b: str) -> str:
+    """The stricter of two doors (http > qt > ses). An unknown door ranks like "ses"; a tie keeps `a`."""
+    return b if _DOOR_RANK.get(b or "", 0) > _DOOR_RANK.get(a or "", 0) else a
+
+
+def _kanal_of(words: str) -> str:
+    """The door this user turn's text came in by (`perception/remote_input.channel_of`): "ses" | "qt" | "http". An error in
+    the lookup answers "http" — an unreadable registry must never upgrade a request to Eray's own channel."""
+    try:
+        from perception import remote_input
+
+        return remote_input.channel_of(words)
+    except Exception:  # noqa: BLE001
+        return "http"
+
+
+def eray_turn(words: str, plan: Any = None, kanal: str | None = None) -> Yetki:
     """Eray'ın kullanıcı turunun yetkisi: istek = Anlama'nın anladığı hedefler (`Plan.query`) + Eray'ın sözü (türeme
     denetimi Eray'ın sözüne bakar; anlama düşerse yalnız söz). Aileler = `Plan.families` (plan yoksa boş)."""
     soz = str(words or "").strip()
@@ -99,7 +126,8 @@ def eray_turn(words: str, plan: Any = None) -> Yetki:
         istek = f"{query} — Eray'ın sözü: «{soz}»"
     else:
         istek = query or soz
-    return eray(istek, aileler=tuple(getattr(plan, "families", ()) or ()))
+    return eray(istek, aileler=tuple(getattr(plan, "families", ()) or ()),
+                kanal=_kanal_of(soz) if kanal is None else kanal)
 
 
 def _norm(text: Any) -> str:
@@ -127,6 +155,28 @@ def _izler(text: Any) -> frozenset[str]:
     return frozenset(_iz(a, b) for a, b in zip(toks, toks[1:]))
 
 
+def _leans_on_overheard(query: str, istek: str) -> bool:
+    """Does the understanding's reading (`Plan.query`) carry a word pair that only an OVERHEARD sentence holds (words
+    the microphone heard that were not said to Lucy, `core/understanding/overheard`; they are in the understanding's
+    context since 2026-12-08) and Eray's own words of this turn do not? Then the reading is NOT added to his request:
+    an argument built from those words stays uncovered, so `derived` reports it and the judge weighs it like any other
+    third-party content (security review 8, finding 1: a TV's "send Ahmet the message X" followed by Eray's vague
+    "yap şunu" must not arrive as Eray's own request). Format work on word pairs; decides nothing about meaning."""
+    try:
+        from core.understanding import overheard
+
+        heard = overheard.texts()
+    except (ImportError, AttributeError, TypeError, ValueError, OSError):
+        return False
+    if not heard:
+        return False
+    foreign: set = set()
+    for line in heard.splitlines():
+        foreign |= _izler(line)
+    foreign -= _izler(istek)
+    return bool(foreign & _izler(query))
+
+
 @dataclass(frozen=True)
 class _Kayit:
     """Okunan bir dış içerik: kaynak araç + ardışık sözcük çiftlerinin parmak izleri (ham metin tutulmaz)."""
@@ -136,7 +186,8 @@ class _Kayit:
 
 class Box:
     """Bir tur/görevin köken kutusu: yetki + iz. Havuz iş parçacıkları aynı kutuyu paylaşır → kilitli."""
-    __slots__ = ("yetki", "_lock", "_seen", "_kaynaklar", "_icerik", "memo", "_tasinan")
+    __slots__ = ("yetki", "_lock", "_seen", "_kaynaklar", "_icerik", "memo", "_tasinan", "_opak", "_kapsam_bilinmez",
+                 "_kendi_isler", "_belirsiz")
 
     def __init__(self, yetki: Yetki | None = None, seen: bool = False):
         self.yetki = yetki
@@ -148,6 +199,37 @@ class Box:
         # Görev 7: bu tur/görevde Lucy'nin alanı DIŞINDAN taşınan / bağlanan yollar → sahibi (`Karar.tasinan`). Sonraki
         # `red_line` çağrılarına `ctx["tasinan"]` olarak gider: Eray'ın dosyası başka bir çağrıda serbestçe silinemez.
         self._tasinan: dict[str, str] = {}
+        # Security fix round 1 (2026-12-08): two honest "unknown" marks that only ever ADD caution.
+        # `_opak`: content that cannot be traced was seen this turn (a screen look whose text could not be read locally).
+        # `_kapsam_bilinmez`: the turn runs without a known scope (it escaped from the chat lane through `need_hands`,
+        # so no capability family was ever decided for it): an empty `Yetki.aileler` is "unknown", not "everything allowed".
+        self._opak = False
+        self._kapsam_bilinmez = False
+        # Security fix 5 (2026-12-08): ids (`core.proc_handles`, "P3") of the background jobs THIS turn/task started with her
+        # own tool. Deliberately not carried by `handoff` / `_absorb`: a job is "hers in this box" only where it was started.
+        self._kendi_isler: set[str] = set()
+        # Review W1 / T6c M-A: the words of this turn were NOT clearly said to her (a guest, the TV, unclear to whom, an
+        # understanding that never arrived). The turn then carries no Eray authority text and gets none later (`_understood`,
+        # `_extend`); like `_opak` it only ever adds caution and never drops on the way back (`_absorb`, `handoff`).
+        self._belirsiz = False
+
+    def _demote(self, text: Any) -> None:
+        """The turn's words were not clearly said to her: Eray's authority text is emptied (door and scope kept) and the
+        words are traced as outside content, so an argument built from them is "derived", never "his request"."""
+        with self._lock:
+            y = self.yetki
+            self._belirsiz = True
+            if y is not None and y.kaynak == "eray_istegi" and y.istek:
+                self.yetki = Yetki(y.kaynak, istek="", ref=y.ref, varlik=y.varlik, aileler=y.aileler, kanal=y.kanal)
+        self._note("kime_belirsiz", text)
+
+    def _note_own_job(self, jid: str) -> None:
+        with self._lock:
+            self._kendi_isler.add(jid)
+
+    def _own_job(self, jid: str) -> bool:
+        with self._lock:
+            return jid in self._kendi_isler
 
     def _move(self, pairs: Any) -> None:
         with self._lock:
@@ -168,6 +250,14 @@ class Box:
         with self._lock:
             return list(self._kaynaklar)
 
+    @property
+    def opaque(self) -> bool:
+        return self._opak
+
+    @property
+    def scope_unknown(self) -> bool:
+        return self._kapsam_bilinmez
+
     def _note(self, tool: str, text: Any, kapsam: bool = True, kendi: Any = "") -> None:
         izler = _izler(text)
         if izler and kendi:
@@ -180,34 +270,58 @@ class Box:
             if izler:
                 self._icerik.append(_Kayit(tool, izler))
 
-    def _extend(self, text: str, aileler: tuple | None) -> None:
+    def _note_opaque(self, tool: str) -> None:
+        with self._lock:
+            self._seen = True
+            self._opak = True
+            if tool and tool not in self._kaynaklar:
+                self._kaynaklar.append(tool)
+
+    def _extend(self, text: str, aileler: tuple | None, kanal: str = "") -> None:
         """Eray'ın ek sözü (ek kutusu: araya giren söz / onay cevabındaki ek) koşan turun isteğine eklenir; aileler
         anlaşıldıysa var olanlarla BİRLEŞİR. Anlaşılmadıysa var olan aileler KORUNUR (Görev 8 düzeltme 1, karar 6:
         anlaşılmayan bir söz turun geri kalanında kapsam denetimini boşaltmasın). Kapsam zaten bilinmiyorsa (`()`)
-        bilinmez kalır."""
+        bilinmez kalır. `kanal`: the door the addendum came in by; the turn keeps the STRICTER of its own door and this one
+        (an HTTP / phone word added to a spoken turn must not run under the voice's door)."""
         said = " ".join(str(text or "").split())
         if not said:
             return
         with self._lock:
             y = self.yetki
-            if y is None or y.kaynak != "eray_istegi":
-                return   # Lucy'nin / kökensiz tura Eray yetkisi EKLENMEZ
+            if y is None or y.kaynak != "eray_istegi" or self._belirsiz:
+                return   # Lucy'nin / kökensiz / kime-belirsiz tura Eray yetkisi EKLENMEZ
             istek = y.istek
             if _norm(said) not in _norm(istek):
                 istek = f"{istek} — Eray'ın eki: «{said}»" if istek else said
             fam = tuple(dict.fromkeys((*y.aileler, *aileler))) if (aileler and y.aileler) else y.aileler
-            self.yetki = Yetki(y.kaynak, istek=istek, ref=y.ref, varlik=y.varlik, aileler=fam)
+            self.yetki = Yetki(y.kaynak, istek=istek, ref=y.ref, varlik=y.varlik, aileler=fam,
+                               kanal=stricter(y.kanal, str(kanal or "")))
+
+    def _raise_door(self, kanal: str) -> None:
+        """The turn keeps the STRICTER of its own door and `kanal` (never a looser one); nothing else of the authority changes."""
+        with self._lock:
+            y = self.yetki
+            if y is None or y.kaynak != "eray_istegi":
+                return   # Lucy'nin / kökensiz tura Eray yetkisi EKLENMEZ
+            door = stricter(y.kanal, str(kanal or ""))
+            if door != y.kanal:
+                self.yetki = Yetki(y.kaynak, istek=y.istek, ref=y.ref, varlik=y.varlik, aileler=y.aileler, kanal=door)
 
     def _understood(self, query: str, families: tuple) -> None:
         """Eray yetkisine tur içinde netleşen anlam eklenir (kilit altında; havuz aynı kutuyu paylaşır)."""
         with self._lock:
             y = self.yetki
-            if y is None or y.kaynak != "eray_istegi":
-                return   # Lucy'nin / kökensiz tura Eray yetkisi EKLENMEZ
+            if y is None or y.kaynak != "eray_istegi" or self._belirsiz:
+                return   # Lucy'nin / kökensiz / kime-belirsiz tura Eray yetkisi EKLENMEZ
             q, istek = query.strip(), y.istek
+            if q and _leans_on_overheard(q, istek):
+                q = ""   # the reading carries words not said to Lucy: they get none of Eray's authority (see below)
             if q and _norm(q) not in _norm(istek):
                 istek = f"{q} — Eray'ın sözü: «{istek}»" if istek else q
-            self.yetki = Yetki(y.kaynak, istek=istek, ref=y.ref, varlik=y.varlik, aileler=families or y.aileler)
+            self.yetki = Yetki(y.kaynak, istek=istek, ref=y.ref, varlik=y.varlik, aileler=families or y.aileler,
+                               kanal=y.kanal)
+            if families:
+                self._kapsam_bilinmez = False   # a real capability family was decided: the scope is known now
 
     def _absorb(self, other: "Box") -> None:
         """Başka kutunun izini ekler (aynı kayıt nesnesi iki kez girmez)."""
@@ -216,8 +330,12 @@ class Box:
         with other._lock:
             seen, kaynaklar, icerik = other._seen, list(other._kaynaklar), list(other._icerik)
             tasinan = dict(other._tasinan)
+            opak, bilinmez, belirsiz = other._opak, other._kapsam_bilinmez, other._belirsiz
         with self._lock:
+            self._belirsiz = self._belirsiz or belirsiz
             self._seen = self._seen or seen
+            self._opak = self._opak or opak   # taint and unknowns never drop on the way back
+            self._kapsam_bilinmez = self._kapsam_bilinmez or bilinmez
             for k in kaynaklar:
                 if k not in self._kaynaklar:
                     self._kaynaklar.append(k)
@@ -324,13 +442,84 @@ def note_content(tool: str, text: Any, kapsam: bool = True, kendi: Any = "") -> 
     carry()._note(str(tool or ""), text, kapsam=kapsam, kendi=kendi)
 
 
-def extend(text: str, aileler: Any = None) -> None:
-    """Ek kutusundaki Eray sözü (araya giren / onay cevabındaki ek) bu turun Eray yetkisine eklenir (turun iş
-    parçacığı çağırır: beyin ek kutusunu boşaltırken). Türeme denetimi bu sözü de Eray'ın sözü sayar. `aileler`:
-    sözün anlaşılan aileleri (yoksa kapsam bilinmez)."""
+def _job_key(jid: Any) -> str:
+    return str(jid or "").strip().upper()
+
+
+def note_own_job(jid: Any) -> None:
+    """A background job (`core.proc_handles` id, e.g. "P3") was just started by her own tool inside this turn/task: it is
+    "hers in this box". Called on the tool's own thread (the pool shares the turn's box). No box -> nothing (a boxless
+    call has no turn to own a job; the id then takes the normal gate path). Not a content trace: it never taints."""
+    box = _box()
+    key = _job_key(jid)
+    if box is not None and key:
+        box._note_own_job(key)
+
+
+def own_job(jid: Any, kutu: Box | None = None) -> bool:
+    """Was the job `jid` started inside this same turn/task box? `kutu`: the box the gate was given (`ctx["kutu"]`); else
+    this thread's. No box -> False."""
+    box = kutu if kutu is not None else _box()
+    key = _job_key(jid)
+    return bool(box is not None and key and box._own_job(key))
+
+
+def note_opaque(tool: str) -> None:
+    """Content was seen whose text could NOT be read (a screen look whose local OCR failed): the turn is dirty (`seen`),
+    the source is recorded and the box is marked OPAQUE — the derivation check then treats every structural target that
+    Eray's own words do not cover as possibly copied from it (`derived(..., opak=True)`; fail closed)."""
+    carry()._note_opaque(str(tool or ""))
+
+
+def mark_scope_unknown() -> None:
+    """This turn runs without a decided scope (escaped from the chat lane: no capability family was ever set). The red-line
+    gate then adds its scope reason for a state-changing call once content has been seen (`Box.scope_unknown`).
+    A real family from `understood(...)` lifts the mark. No box -> nothing (a boxless turn is already origin-less)."""
     b = _box()
     if b is not None:
-        b._extend(str(text or ""), tuple(str(f) for f in (aileler or ())))
+        with b._lock:
+            b._kapsam_bilinmez = True
+
+
+def demote_unclear(text: Any) -> None:
+    """The words that opened this turn were NOT clearly said to her (a guest, the TV, unclear to whom, a not-yet-arrived
+    understanding: `chat_escape.said_to_her` is False). The turn runs under lowered authority (review W1 MF1, T6c M-A): Eray's
+    request text is emptied (door and scope kept; nothing is added to it later), the words are traced as outside content
+    (the turn is tainted: `seen()`), so a structured target taken from them goes to the judge, a hold tag or `kendim` call is
+    quarantined, and a state-changing call is weighed like any third-party content. No box -> nothing."""
+    b = _box()
+    if b is not None:
+        b._demote(text)
+
+
+def unclear() -> bool:
+    """Was this turn demoted by `demote_unclear` (or absorbed one that was)?"""
+    b = _box()
+    return bool(b is not None and b._belirsiz)
+
+
+def in_task() -> bool:
+    """Is this thread inside a background job / task-engine scope (`task_scope`), not her own brain turn? No box -> False."""
+    b = _box()
+    return bool(b is not None and b.memo.get("gorev"))
+
+
+def extend(text: str, aileler: Any = None, kanal: str = "") -> None:
+    """Ek kutusundaki Eray sözü (araya giren / onay cevabındaki ek) bu turun Eray yetkisine eklenir (turun iş
+    parçacığı çağırır: beyin ek kutusunu boşaltırken). Türeme denetimi bu sözü de Eray'ın sözü sayar. `aileler`:
+    sözün anlaşılan aileleri (yoksa kapsam bilinmez). `kanal`: sözün geldiği kapı (ek kutusu kaydı); tur kendi kapısı ile
+    bunun KATISINI tutar."""
+    b = _box()
+    if b is not None:
+        b._extend(str(text or ""), tuple(str(f) for f in (aileler or ())), str(kanal or ""))
+
+
+def raise_door(kanal: str) -> None:
+    """This turn continues words that came in by `kanal` (the answer to a clarification continues the first request): the
+    turn's door becomes the stricter of its own and that one (http > qt > ses). Only `eray_istegi` boxes; no box -> nothing."""
+    b = _box()
+    if b is not None:
+        b._raise_door(str(kanal or ""))
 
 
 def seen() -> bool:
@@ -409,7 +598,10 @@ def _nitelikli(v: str, run: list[int], toks: list[tuple[int, int, str]], ortulu:
     return len(acik) >= DUZ_YAZI_EN_AZ_SOZCUK and harf >= PARCA_EN_KISA
 
 
-def derived(value: Any, kendi: str = "", yapisal: bool = False, kutu: Box | None = None) -> list[dict]:
+_OPAK_KAYIT = _Kayit("ekran (okunamayan metin)", frozenset())   # stands for "any consecutive word pair may have been read"
+
+
+def derived(value: Any, kendi: str = "", yapisal: bool = False, kutu: Box | None = None, opak: bool = False) -> list[dict]:
     """Değerde okunan içerikten gelen parçalar: `[{kaynak_arac, parca}]` (`parca` değerin kendi metnidir; okunan
     içerik döndürülmez). Biçim işi (karar sınıflandırıcınındır): değerin ardışık sözcükleri içerikte de ardışıksa ortak
     dizi. Eray'ın isteği / Lucy'nin hedef metni (yetki) ve `kendi` (Lucy'nin içerik okumadan kendi ürettiği metin —
@@ -417,7 +609,9 @@ def derived(value: Any, kendi: str = "", yapisal: bool = False, kutu: Box | None
     sayılmaz (Eray'ın bir sözcüğü içerikten gelen yolu aklamaz). `yapisal`: değerin alanı komut/yol/URL/alıcı ise
     çağıran True verir (boşlukla ayrılmış komut da yapısal sayılır). Kuşkuda yanlış pozitif tercih edilir (yargıca
     gider); tesadüfi ortak sözcük ve çıplak şema öneki ("https://www") türeme sayılmaz. `kutu`: bu iş parçacığının
-    kutusu yerine verilen kutu (derlem ölçümü, `kutu()`)."""
+    kutusu yerine verilen kutu (derlem ölçümü, `kutu()`). `opak` (çağıran yalnız YAPISAL alanlar için verir): kutu OPAK
+    ise (okunamayan içerik görüldü: `note_opaque`) Eray'ın isteği / `kendi` ile örtülmeyen her ardışık sözcük o içerikten
+    okunmuş olabilir; aynı yapısal eşiklerle türeme sayılır (fail closed)."""
     box = kutu if kutu is not None else _box()
     if box is None:
         return []
@@ -437,10 +631,13 @@ def derived(value: Any, kendi: str = "", yapisal: bool = False, kutu: Box | None
         if item not in out:
             out.append(item)
 
-    for kayit in box._records():
+    kayitlar = box._records()
+    if opak and box.opaque:
+        kayitlar = [*kayitlar, _OPAK_KAYIT]
+    for kayit in kayitlar:
         run: list[int] = []
         for i, tok in enumerate(toks):
-            if run and _iz(toks[run[-1]][2], tok[2]) in kayit.izler:
+            if run and (kayit is _OPAK_KAYIT or _iz(toks[run[-1]][2], tok[2]) in kayit.izler):
                 run.append(i)
                 continue
             flush(run, kayit.arac)
@@ -466,8 +663,15 @@ def handoff(kutu: Box | None = None) -> dict:
         kalan -= len(izler)
         icerik.append([k.arac, izler])
     icerik.reverse()
-    return {"v": 2, "yetki": box.yetki.as_dict() if box.yetki is not None else None, "seen": box.seen,
-            "kaynaklar": box.sources, "icerik": icerik, "tasinan": box._moved()}
+    out = {"v": 2, "yetki": box.yetki.as_dict() if box.yetki is not None else None, "seen": box.seen,
+           "kaynaklar": box.sources, "icerik": icerik, "tasinan": box._moved()}
+    if box.opaque:
+        out["opak"] = True              # only present when set: old records and their equality stay as they were
+    if box.scope_unknown:
+        out["kapsam_bilinmez"] = True
+    if box._belirsiz:
+        out["belirsiz"] = True
+    return out
 
 
 def _yetki_from(d: Any) -> Yetki | None:
@@ -475,7 +679,8 @@ def _yetki_from(d: Any) -> Yetki | None:
         return None
     try:
         return Yetki(str(d.get("kaynak") or ""), istek=str(d.get("istek") or ""), ref=str(d.get("ref") or ""),
-                     varlik=str(d.get("varlik") or ""), aileler=tuple(d.get("aileler") or ()))
+                     varlik=str(d.get("varlik") or ""), aileler=tuple(d.get("aileler") or ()),
+                     kanal=str(d.get("kanal") or ""))
     except (ValueError, TypeError):
         return None   # bozuk/geçersiz kayıt: yetki uydurulmaz → kökensiz
 
@@ -498,6 +703,9 @@ def restore(d: Any) -> Box:
     tasinan = d.get("tasinan")
     if isinstance(tasinan, dict):
         box._move(tasinan.items())
+    box._opak = bool(d.get("opak"))
+    box._kapsam_bilinmez = bool(d.get("kapsam_bilinmez"))
+    box._belirsiz = bool(d.get("belirsiz"))
     return box
 
 
@@ -523,6 +731,7 @@ def task_scope(yetki: Yetki | None, inherited: Box | None = None) -> Iterator[Bo
     if yetki is None:
         yetki = inherited.yetki if inherited is not None else (prev.yetki if prev is not None else None)
     box = Box(yetki)
+    box.memo["gorev"] = True   # a job / task / scheduled run, never her own brain turn (`in_task`: her holds are not hers to change here)
     for src in (prev, inherited):
         if src is not None:
             box._absorb(src)

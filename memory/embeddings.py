@@ -11,7 +11,11 @@ from memory.knowledge import connect, initialize_knowledge
 
 EMBED_MODEL = "gemini-embedding-001"
 EMBED_DIM = 768
-_HTTP = httpx.Client(timeout=3.5)
+# Voice turns are usually >5 s apart: httpx's default 5 s keep-alive closed the connection between turns, so every
+# query embed paid a fresh TCP+TLS handshake (measured 0.41 s vs 0.29 s on a reused connection, 2026-11-29). A
+# connection the server closed meanwhile is retried once on a fresh one (`_post_embed`), never counted as a failure.
+_HTTP = httpx.Client(timeout=3.5, limits=httpx.Limits(keepalive_expiry=120.0))
+_STALE_CONN = (httpx.RemoteProtocolError, httpx.ReadError, httpx.WriteError, httpx.ConnectError)
 _QUERY_CACHE: "OrderedDict[str, np.ndarray]" = OrderedDict()
 _MAX_CACHE = 64
 _CACHE_LOCK = threading.Lock()   # the cache is shared by the turn thread, prefetch and the embed pool
@@ -78,6 +82,14 @@ def _normalize_vec(values) -> np.ndarray | None:
     return arr / norm
 
 
+def cached_query_vector(query: str) -> np.ndarray | None:
+    """The vector `embed_query` already computed for this exact text this process (the turn's memory recall pays for
+    it), or None. Never makes a network call."""
+    q = (query or "").strip()
+    with _CACHE_LOCK:
+        return _QUERY_CACHE.get(q)
+
+
 def embed_query(query: str) -> np.ndarray | None:
     q = (query or "").strip()
     if not q or not GEMINI_API_KEY:
@@ -97,7 +109,10 @@ def embed_query(query: str) -> np.ndarray | None:
         "outputDimensionality": EMBED_DIM,
     }
     try:
-        resp = _HTTP.post(url, headers={"x-goog-api-key": GEMINI_API_KEY}, json=payload)
+        try:
+            resp = _HTTP.post(url, headers={"x-goog-api-key": GEMINI_API_KEY}, json=payload)
+        except _STALE_CONN:   # a kept-alive connection the server dropped: one retry on a fresh connection
+            resp = _HTTP.post(url, headers={"x-goog-api-key": GEMINI_API_KEY}, json=payload)
     except (httpx.HTTPError, OSError) as exc:   # timeout / connection refused / DNS
         _note_failure(type(exc).__name__)
         return None

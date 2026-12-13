@@ -65,6 +65,7 @@ class Verdict:
     ok: bool
     reason: str = ""
     matched: str = ""
+    matched_at: float = 0.0   # epoch of the matched line (0 = unknown); lets the caller say how long ago she said it
 
 
 class RepeatGuard:
@@ -85,10 +86,37 @@ class RepeatGuard:
                 return
             self._lines.append((time.time(), t, str(source or "")))
 
+    def seed(self, lines: list[tuple[float, str, str]]) -> int:
+        """Lines she said in an EARLIER process (the persistent chat tail, oldest first as `(epoch, text, source)`):
+        the memory of this process starts empty, a restart must not make her forget what she said a few minutes ago.
+        They go BEFORE anything this process remembered, keep their own times, and a line already known is not
+        added twice. Returns how many were added."""
+        known = {_norm(t) for _ts, t, _src in self._lines}
+        fresh: list[tuple[float, str, str]] = []
+        for ts, text, src in sorted(lines, key=lambda x: float(x[0] or 0.0)):
+            t = clean(text)
+            if t and _norm(t) not in known:
+                known.add(_norm(t))
+                fresh.append((float(ts or 0.0), t, str(src or "")))
+        with self._lock:
+            cap = max(self.window, 40)
+            merged = fresh + list(self._lines)
+            self._lines = deque(merged[-cap:], maxlen=cap)
+        return len(fresh)
+
     def recent(self, n: int | None = None) -> list[str]:
         with self._lock:
             items = [line for _ts, line, _src in self._lines]
         return items[-(n or self.window):]
+
+    def when(self, text: str) -> float:
+        """Epoch the remembered line `text` was said (0.0 when unknown)."""
+        key = _norm(text)
+        with self._lock:
+            for ts, line, _src in reversed(self._lines):
+                if _norm(line) == key:
+                    return float(ts)
+        return 0.0
 
     def openings(self, n: int | None = None) -> list[str]:
         seen, out = set(), []
@@ -115,17 +143,17 @@ class RepeatGuard:
         recent = self.recent()
         for old in reversed(recent):
             if _norm(old) == nt:
-                return Verdict(False, "aynı cümle", old)
+                return Verdict(False, "aynı cümle", old, self.when(old))
             ow = _content_words(old)
             if words and ow and len(words & ow) / max(1, min(len(words), len(ow))) >= self.overlap:
-                return Verdict(False, "kelime örtüşmesi", old)
+                return Verdict(False, "kelime örtüşmesi", old, self.when(old))
             ot = _trigrams(old)
             if tri and ot and len(tri & ot) / max(1, min(len(tri), len(ot))) >= 0.5:
-                return Verdict(False, "üçlü tekrar", old)
+                return Verdict(False, "üçlü tekrar", old, self.when(old))
         if op and len(_tokens(t)) >= 3:
             for old in recent[-self.opening_window:]:
                 if opening(old) == op:
-                    return Verdict(False, f"aynı açılış '{op}'", old)
+                    return Verdict(False, f"aynı açılış '{op}'", old, self.when(old))
         return Verdict(True)
 
     def avoid_hint(self, extra: list[str] | None = None) -> str:

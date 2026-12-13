@@ -476,7 +476,7 @@ at call time.
 
 - Decision authority: `red_line` returns a `Karar`; it never writes state itself. `onay` is the only outcome that asks
   Eray; after "yes" the decision is re-taken just before the tool runs (`core/brain_exec._redline_execute`, task engine
-  `_tek_kapi`). Flags: `kirmizi_cizgi.v1` (default ON), `kirmizi_cizgi.disa_giden` = `taslak`, `ozerklik.enabled`
+  `_tek_kapi`). Flags: `kirmizi_cizgi.v1` (default ON), `ozerklik.enabled`
   (default OFF, G-SEC).
 
 ## 11. Life engine — `data/life.json` and `yasam.karar` (2026-11-22; ADR-058; in code, unit-tested; not tried live)
@@ -568,7 +568,7 @@ file that was read with loss). Paths come from `core/data_paths` (`data_file` / 
   - **FENCE generation rule:** wipes (`rapport.reset`, `rapport.revert`, `forget_everything`) call `acquaintance.clear_all()` first (bumps generation under `_APPLY_LOCK`) before deleting stores; `evaluate` apply and `hatiralar` prompt cache check generation under the same lock.
   - **Events / wiring / config:** reads `lucy.spoke` and `yasam.karar` (`acquaintance`, `observation_log`); `arbiter._yansima` boundary call (`on_boundary`, purpose `tanima`). Config: `tanima.degerlendirme` fuse, `ic_dunya.{tanima,hatira}`.
 - **C5 body (ADR-052; in code, unit/probe/slot-tested; not live-verified by Eray):**
-  - **State:** `pet._route`, `pet._maneuver` (shell crossing/airborne phases in `body/locomotion.py`, `body/crossing.py`); posture source `self` + `entered_source` (`core/posture/machine.py`: never rises from Eray's `user`/`rule` seat); gaze slots (`body/gaze.py` single Python owner, slots incl. `izle`, `look_at`, dev TTL 120 s); rise receptivity (`initiative.rise_receptivity` -> `Durum.kalkis_alicilik` in `arbiter.py`; `body_receptivity("jest")` includes `1 - withdrawal()`); `dalma` urge (silent channel in `SESSIZ_KANALLAR`, own drift stream); place line in Beden block (`core/nervous_system/consciousness._body_place_suffix`).
+  - **State:** `pet._route`, `pet._maneuver` (shell crossing/airborne phases in `body/locomotion.py`, `body/crossing.py`); posture source `self` + `entered_source` (`core/posture/machine.py`: `entered_source` is a recorded fact; since 2026-12-12 her own `self` decision may leave a seat of any source and change between floor seats, automation `auto` still cannot - ADR-073 addendum; the understanding no longer moves her body for `otur` / `uzan` / `kalk`, it writes a hold and her reply tag is the hand; rollback `beden.anlama_oynatir`); gaze slots (`body/gaze.py` single Python owner, slots incl. `izle`, `look_at`, dev TTL 120 s); rise receptivity (`initiative.rise_receptivity` -> `Durum.kalkis_alicilik` in `arbiter.py`; `body_receptivity("jest")` includes `1 - withdrawal()`); `dalma` urge (silent channel in `SESSIZ_KANALLAR`, own drift stream); place line in Beden block (`core/nervous_system/consciousness._body_place_suffix`).
   - **Events / log lines:** `[walk] maneuver takeoff|landed`, stall diagnostics as body telemetry (`JARVIS_BODY_TELEMETRY=1`), `sit_on_window (route)` (`body/ledge.py`, `body/watch_seat.py`).
   - **Config / persona keys:** `izle_beden.{gorus_olcek,tirmanma,yer_rahatligi,ortme_cezasi,keskinlik,yol_emegi}`, `ic_dunya.kanallar.dalma`, `besleme.dalma_sikilma`, `ic_dunya.hareket_yorgunluk`; flags `beden.arayuz_bosta` (OFF), `beden.refleks` (OFF).
 - **Y2 own space & live-2 contract additions (ADR-059; in code, unit-tested; NOT live-tested):**
@@ -576,3 +576,9 @@ file that was read with loss). Paths come from `core/data_paths` (`data_file` / 
   - **Understanding & grievance (F6, schema v12/v13):** `Tutum` gains `kanit` (verbatim quote of this utterance; stance dropped when absent) and `konu` (`KURCALAMA_KONULARI`); insult grievance severity follows `siddet` (`0.15 + 0.8 * siddet`; word path `0.55`).
   - **Chat mission context (F1):** `core/brain_context.mission_records_context` injects task-engine mission records into chat context; status answers read the record (`MISSION_RECORDS_NOTE`).
 
+
+## 15. Her holds and the `yasam` hand channel (ADR-073, 2026-12-12; in code + unit tests + typed rehearsal; NOT live-verified)
+- **Holds:** the single authority is `core/mind/rapport.py` (`Tutma`, `Rica`; file `data/rapport.json`, `JARVIS_RAPPORT_FILE`). Writers: her `[tut:]` / `[birak:]` tags and the `kendim` / `tutma` hands, his clean words through the understanding, his own withdrawal from `/pc` (`POST /api/holds/{id}/withdraw`, his holds only), and code only for a hold whose end he named himself (`bugun` / `bu_etkinlik`; sets `Rica.kodla = True`). Readers: her prompt (hold block), the life-loop snapshot ("Tuttukların" section), `GET /api/holds`.
+- **One-shot facts:** `gorulen` on `Tutma` / `Rica` = `{consumer: key of the turn / look that was shown the line}`; the "it ended" / "he withdrew it" line is shown once per consumer (`live_voice._bond_part` passes `shown_to="canli"`). No other state records that a line was shown.
+- **Hand registry channel `yasam`:** `core/arac/kayit.py` `KANALLAR` gained `yasam`; only core tools with `Arac.kendi_cikti` (result is her own state / library, no third-party text) may declare it; the life loop (`self_loop` decision kind `el`) reads the hand list from the registry, never from a copy. Runs only on red-line verdict `serbest`.
+- **Audit:** `core/redline/audit.py` records `kim` / `kanal` (`kim_kanal()`); a record, not a decision input.

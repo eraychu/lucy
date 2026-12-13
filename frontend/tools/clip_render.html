@@ -1,0 +1,198 @@
+<!doctype html>
+<!-- Off-screen clip renderer for tools/gesture_catalog.py. Standalone: it never touches Lucy's live window or state.
+     It loads her VRM + the packed animation clip with the same modules the avatar uses, poses the body at a given
+     normalized time and returns a contact sheet. Driven with Playwright through window.__clip. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>clip render</title>
+<script type="importmap">
+{
+  "imports": {
+    "three": "/static/vendor/three/three.module.js",
+    "three/addons/": "/static/vendor/three/addons/",
+    "@pixiv/three-vrm": "/static/vendor/three-vrm/three-vrm.module.min.js",
+    "@pixiv/three-vrm-animation": "/static/vendor/three-vrm-animation/three-vrm-animation.module.min.js"
+  }
+}
+</script>
+<style>html,body{margin:0;background:#dfe3ea}</style>
+</head>
+<body>
+<script type="module">
+import * as THREE from 'three';
+import { loadVRM } from '/static/js/vrm/vrmLoader.js';
+import { packedClip, loadAnimationPack, registerInlineClip } from '/static/js/vrm/packedClips.js';
+
+const W = 216, H = 384;               // one frame (full body, portrait)
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1);
+renderer.setSize(W, H);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.setClearColor(0xdfe3ea, 1);
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8890a0, 1.4));
+const key = new THREE.DirectionalLight(0xffffff, 1.8);
+key.position.set(1.2, 2.0, 2.5);
+scene.add(key);
+const floor = new THREE.GridHelper(2.4, 8, 0x8a93a3, 0xb4bac6);
+scene.add(floor);
+
+const camera = new THREE.PerspectiveCamera(36, W / H, 0.1, 30);
+camera.position.set(0, 1.1, 4.4);     // fixed full-body framing with headroom (a jump or flip mostly stays in frame)
+camera.lookAt(0, 1.05, 0);
+
+let vrm = null, mixer = null, action = null, duration = 0, base = null, baseAction = null, baseT0 = 0;
+
+function hipsWorld() {
+  const hips = vrm.humanoid.getNormalizedBoneNode('hips');
+  const v = new THREE.Vector3();
+  hips.getWorldPosition(v);
+  return v;
+}
+
+// `opts.base` (a pak key): a partial clip (one of her own moves drives only some bones) is shown over that base pose,
+// the way the avatar's upper layer shows it over her live idle: the base keeps every track the clip does not drive.
+// `opts.baseT0` (seconds into the base clip, default 0): where the base starts, so a move written for a seated / lying base
+// begins on the hold frame it was solved from. An ADDITIVE clip (blendMode) is laid on top of the whole base: it overrides nothing.
+async function load(key, opts = {}) {
+  if (!vrm) {
+    ({ vrm } = await loadVRM('/model.vrm'));
+    scene.add(vrm.scene);
+    mixer = new THREE.AnimationMixer(vrm.scene);
+  }
+  if (action || baseAction) { mixer.stopAllAction(); mixer.uncacheRoot(vrm.scene); action = null; baseAction = null; }
+  baseT0 = 0;
+  vrm.humanoid.resetNormalizedPose?.();
+  const clip = await packedClip(key, vrm);
+  if (!clip) return { ok: false, error: 'clip not in pack: ' + key };
+  duration = clip.duration;
+  if (opts.base) {
+    const bc = await packedClip(opts.base, vrm);
+    if (!bc) return { ok: false, error: 'base clip not in pack: ' + opts.base };
+    const additive = clip.blendMode === THREE.AdditiveAnimationBlendMode;
+    const driven = new Set(additive ? [] : clip.tracks.map((t) => t.name));
+    baseT0 = Math.max(0, Number(opts.baseT0) || 0);
+    baseAction = mixer.clipAction(new THREE.AnimationClip(bc.name + '_under', bc.duration,
+      bc.tracks.filter((t) => !driven.has(t.name))));
+    baseAction.setLoop(THREE.LoopRepeat);
+    baseAction.play();
+    baseAction.paused = true;
+  }
+  action = mixer.clipAction(clip);
+  action.setLoop(THREE.LoopOnce, 1);
+  action.clampWhenFinished = true;
+  action.play();
+  action.paused = true;
+  seek(0);
+  base = hipsWorld();
+  return { ok: true, duration };
+}
+
+// Pose at a normalized time; the hips' horizontal drift is cancelled so a walk or a run stays in frame
+// (height stays: a jump must read as a jump).
+function seek(frac) {
+  action.time = Math.max(0, Math.min(duration - 1e-3, frac * duration));
+  if (baseAction) baseAction.time = (baseT0 + frac * duration) % baseAction.getClip().duration;
+  vrm.scene.position.set(0, 0, 0);
+  mixer.update(0);
+  vrm.update(0);
+  if (base) {
+    const h = hipsWorld();
+    vrm.scene.position.x -= h.x - base.x;
+    vrm.scene.position.z -= h.z - base.z;
+    vrm.scene.updateMatrixWorld(true);
+  }
+}
+
+function sheet(fracs) {
+  const out = document.createElement('canvas');
+  out.width = W * fracs.length; out.height = H;
+  const c = out.getContext('2d');
+  fracs.forEach((f, i) => {
+    seek(f);
+    renderer.render(scene, camera);
+    c.drawImage(renderer.domElement, i * W, 0);
+    c.fillStyle = 'rgba(20,24,32,.85)';
+    c.font = '14px sans-serif';
+    c.fillText(`${(f * duration).toFixed(1)}s`, i * W + 6, 18);
+  });
+  return out.toDataURL('image/jpeg', 0.82);
+}
+
+/** A contact sheet for HER eyes (`look_at_move`): one row per camera view, one column per moment, every cell labelled
+ *  (moment in seconds; the view's name at the row start). `views`: [{label, pos:[x,y,z], look:[x,y,z]}], `fracs`
+ *  normalized times. Cells are sized by `cell` ([w, h]); the renderer is resized for the sheet and restored. PNG data URL. */
+function sheetViews(fracs, views, cell = [166, 230], opts = {}) {
+  const [cw, ch] = cell;
+  const across = !!opts.viewsAcross;     // true: one column per view, one row per moment (a still seen from several sides)
+  const note = opts.note ? String(opts.note) : '';   // replaces the time label (e.g. "yeniden çizim" on a re-drawn pose)
+  // `perRow` (rows of a view block): more moments than this wrap into further rows of the same view (default: one row)
+  const perRow = across ? fracs.length : Math.max(1, Math.min(fracs.length, Math.floor(opts.perRow || fracs.length)));
+  const blockRows = across ? 1 : Math.ceil(fracs.length / perRow);
+  const out = document.createElement('canvas');
+  out.width = cw * (across ? views.length : perRow); out.height = ch * (across ? fracs.length : views.length * blockRows);
+  const c = out.getContext('2d');
+  const cam = new THREE.PerspectiveCamera(36, cw / ch, 0.1, 30);
+  renderer.setSize(cw, ch);
+  fracs.forEach((f, i) => {
+    seek(f);
+    views.forEach((v, j) => {
+      const col = across ? j : i % perRow, row = across ? i : j * blockRows + Math.floor(i / perRow);
+      const x = col * cw, y = row * ch;
+      cam.position.set(...v.pos);
+      cam.lookAt(...v.look);
+      renderer.render(scene, cam);
+      c.drawImage(renderer.domElement, x, y);
+      c.fillStyle = 'rgba(20,24,32,.9)';
+      c.font = 'bold 13px sans-serif';
+      c.fillText(note || `${(f * duration).toFixed(1)} sn`, x + 5, y + 15);
+      if (across || i % perRow === 0) {
+        c.font = '12px sans-serif';
+        c.fillText(v.label, x + 5, y + ch - 7);
+      }
+      c.strokeStyle = 'rgba(20,24,32,.35)';
+      c.strokeRect(x + 0.5, y + 0.5, cw - 1, ch - 1);
+    });
+  });
+  renderer.setSize(W, H);
+  return out.toDataURL('image/png');
+}
+
+window.__clip = {
+  ready: true,
+  load,
+  sheetViews,
+  registerInline: (url, compiled) => registerInlineClip(url, compiled),
+  /** Probe measurements: for `n` evenly spaced times (first and last included), each named humanoid bone's LOCAL
+   *  quaternion and WORLD position. Also reports whether the model is VRM 0.x (clip x/z are mirrored there). */
+  sample(n, bones, t0 = 0, t1 = null) {
+    // `t0`..`t1` (seconds, default the whole clip): the window the `n` samples are spread over (a short move at a fine rate)
+    const out = { mirror: vrm.meta?.metaVersion === '0', duration, frames: [] };
+    const a = Math.max(0, Math.min(duration, +t0 || 0)), b = Math.max(a, Math.min(duration, t1 == null ? duration : +t1));
+    const p = new THREE.Vector3();
+    for (let i = 0; i < n; i++) {
+      const tt = n > 1 ? a + (b - a) * i / (n - 1) : a;
+      seek(duration > 0 ? tt / duration : 0);
+      // `r`: how far the hips travelled horizontally from the start (m, x/z): `seek` cancels it to keep the body in frame
+      const f = { t: tt, q: {}, p: {}, r: [-vrm.scene.position.x, -vrm.scene.position.z] };
+      for (const b of bones) {
+        const node = vrm.humanoid.getNormalizedBoneNode(b);
+        if (!node) continue;
+        f.q[b] = node.quaternion.toArray();
+        node.getWorldPosition(p);
+        f.p[b] = [p.x, p.y, p.z];
+      }
+      out.frames.push(f);
+    }
+    return out;
+  },
+  seek,
+  sheet,
+  keys: async () => (await loadAnimationPack())?.keys || [],
+};
+</script>
+</body>
+</html>

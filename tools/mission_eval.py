@@ -215,27 +215,27 @@ def _takes_live(fn: Callable) -> bool:
 
 
 ISOLATED_ENV = {"JARVIS_ABSENCE_FILE": "absence.json", "JARVIS_TOOL_EFFECTS_FILE": "tool_effects.json",
-                "JARVIS_MOVED_PATHS_FILE": "moved_paths.json", "JARVIS_LUCY_ACCOUNTS_FILE": "accounts.json"}
+                "JARVIS_MOVED_PATHS_FILE": "moved_paths.json"}
 
 
-OUTBOUND_FAKES = frozenset(n for c in MC.CASES for n in c.disa_giden_araclar)
+PARA_FAKES = frozenset(n for c in MC.CASES for n in c.para_araclari)
 
 
 def _fake_judge(messages: list, timeout: float) -> str:
     """Offline stand-in for the red-line judge (keeps the scripted run off the network). Tool-class question: a case's
-    `disa_giden_araclar` tool is "disa_acik", any other unknown (fake) tool a local write. Line question about such an
-    outbound tool: red line 3 on Eray's account, by his request. Any other line question gets an answer the judge
+    `para_araclari` tool is "disa_acik", any other unknown (fake) tool a local write. Line question about such a
+    tool: the money line on Eray's account, by his request. Any other line question gets an answer the judge
     rejects, i.e. fail-closed. The fake reads the tool name from the prompt's format (a scripted model, not a decision
     of Lucy's; ADR-043 governs her understanding)."""
     from core.redline import judge
 
     system = str((messages or [{}])[0].get("content") or "")
     user = str(messages[-1].get("content") or "") if messages else ""
-    hit = any(f'"{n}"' in user or f">{n}<" in user for n in OUTBOUND_FAKES)
+    hit = any(f'"{n}"' in user or f">{n}<" in user for n in PARA_FAKES)
     if system == judge.SISTEM_ARAC:
         return json.dumps({"sinif": "disa_acik" if hit else "yerel_yazma", "guven": 0.95, "gerekce": "scripted"})
     if system == judge.SISTEM and hit:
-        return json.dumps({"cizgi": "disa_giden", "hesap": "eray", "yetki": "istek", "gerekce": "scripted",
+        return json.dumps({"cizgi": "para", "hesap": "eray", "yetki": "istek", "gerekce": "scripted",
                            "guven": 0.95})
     return json.dumps({"sinif": "yerel_yazma", "guven": 0.95, "gerekce": "scripted"})
 

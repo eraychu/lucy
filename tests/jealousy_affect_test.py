@@ -191,7 +191,8 @@ def doymaz():
     d2 = {}
     G.open_(d2, "y", "a", 0.1, 1000.0)
     G.open_(d2, "y", "a", 0.1, 1010.0)
-    check(abs(d2["grievances"][0]["severity"] - 0.22) < 1e-9, "varsayılan (deepen=True) bugünkü gibi derinleşir")
+    # 2026-12-08 (mood slug): the default deepening scales with the weight of the hurt (it was a flat +0.12): 0.1 -> 0.115.
+    check(abs(d2["grievances"][0]["severity"] - 0.115) < 1e-9, "varsayılan (deepen=True) ağırlığıyla orantılı derinleşir")
 
     with ortam("doymaz", affinity=0.7) as (mood, clock):
         _tercih()
@@ -234,8 +235,9 @@ def bag_farki():
         check(mood.label() != "sulk", "kıskançlık tek başına küstürmez (hafif kırgınlık)")
         from soul.affect import grievances as G
 
-        check("chatgpt" not in G._roots(g) and "kıskan" in G._roots(g),
-              f"laf sokma izi kıskançlığı tanır, pencere adına bağlanmaz: {G._roots(g)}")
+        check(not G.note_reply({"grievances": [dict(g)]}, "ChatGPT açık, kıskandım galiba")
+              and G.note_reply({"grievances": [dict(g)]}, "kıskandım [sitem: %s]" % G.gid(g)),
+              "laf sokma izi kelimeyle değil, yalnız Lucy'nin [sitem: kimlik] işaretiyle yazılır")
     with ortam("bag-ozel", affinity=0.8) as (mood, clock):
         _tercih()
         check(_rival_g(mood) is not None, "özel bağda da açılır")

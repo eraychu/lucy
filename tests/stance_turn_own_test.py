@@ -127,7 +127,8 @@ def _insult_severity(sid, name):
 def grievance_follows_intensity():
     mild, mid, harsh = _insult_severity(0.1, "mild"), _insult_severity(0.5, "mid"), _insult_severity(0.95, "harsh")
     check(mild < mid < harsh, f"severity follows siddet: {mild} < {mid} < {harsh}")
-    check(abs(mid - 0.55) < 0.02, f"a middling insult keeps the old weight: {mid}")
+    check(abs(mid - 0.5) < 0.02, f"a middling insult weighs what Understanding reported (was 0.15 + 0.8*sid): {mid}")
+    check(harsh > 0.9 and mild < 0.15, f"a harsh insult stays deep, a mild one is light: {mild} / {harsh}")
     check(mild < 0.35, f"a mild complaint is a light grievance: {mild}")
 
 

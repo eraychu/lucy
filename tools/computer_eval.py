@@ -1216,6 +1216,15 @@ def run(cases: list[dict], save: bool = True, force: bool = False) -> int:
     if sys.platform != "win32":
         print("Yalnız Windows'ta çalışır.")
         return 2
+    try:   # HARD LIMIT (PLAY_LOOP_DESIGN AM-1): the cases open apps, move the pointer and type; none of it while a protected game runs
+        from perception import anticheat
+
+        block = anticheat.refusal(fresh=True)
+    except Exception:  # noqa: BLE001 — an unreadable sensor never blocks (the sensor itself never raises)
+        block = ""
+    if block:
+        print(block + " Ölçüm çalıştırılmadı; oyun kapandıktan sonra dene.")
+        return 2
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     run_dir = OUT_DIR / f"computer_{stamp}"
     _isolate_env(run_dir)

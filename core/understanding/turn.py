@@ -56,6 +56,12 @@ def _refusable(anlam: Anlam) -> bool:
         return False
 
 
+def _quick_for_her(anlam: Anlam) -> bool:
+    """The quick path (no brain turn) needs the model's own reading that the words were said to Lucy (`kime` == "lucy")
+    and that the quick action stands alone (`_only_quick`). Field of the understanding only: no word list, no new number."""
+    return anlam.kime == "lucy" and _only_quick(anlam)
+
+
 def _for_someone_else(anlam: Anlam) -> bool:
     return anlam.kime in ("baska", "kendi") and anlam.guven >= OTHER_MIN_CONF
 
@@ -82,6 +88,12 @@ def decide_turn(anlam: Anlam | None) -> str:
     if "programi_kapat" in turs:
         return "kapan" if anlam.guven >= KAPANMA_MIN_CONF else "cevap"
     if "uyu" in turs:
+        try:
+            from core import listening
+
+            listening.note_reason("Eray istedi")   # her mind knows who asked
+        except ImportError:
+            pass
         return "uyu"
     if "devam_et" in turs and not anlam.hedefler and not anlam.hizli_eylem:
         return "devam"   # kesilen cevabı kaldığı yerden sürdür (yoksa döngü tam tura çevirir)
@@ -91,11 +103,60 @@ def decide_turn(anlam: Anlam | None) -> str:
         # Hangi işten vazgeçildiği belli değil — vazgec bekler (core/turn/interruption.apply_changes); soru Eray'a
         # hedefli netleştirmeyle aynı kapıdan gider. Kimlikli vazgec ilgisiz bir netleştirmeyle soruya dönmez.
         return "netlestir"
+    if _asks_body(anlam):
+        # He asked for a body act (sit / lie / stand, a `beden` clip, a `git` walk): her own hand for it is a tag in her FULL
+        # reply (`[anim:]`, `[yuru:]`), so the turn is never a quick action, a status line or "feedback" (those cannot carry
+        # the tag: the request would be dropped silently). The other changes of the same turn (`sus`) are applied by the
+        # understanding as before; the reflex quick items of the same words (volume, media...) run silently after her reply
+        # (`dialog_loop._late_verdict`). Rollback (`beden.anlama_oynatir`): the old routing. Remove with that setting.
+        return "cevap"
     if anlam.hizli_eylem:
-        return "hizli" if _only_quick(anlam) and not _refusable(anlam) else "cevap"   # C3: ret teklifi → beyin
+        # The quick path is for words the understanding says were for HER (2026-12-08: a call-side "Efendim?" read as
+        # kime=belirsiz + tekrarla replayed her whole last line). An unclear addressee goes to a full turn, where her own
+        # mind sees the whole context (overheard sentences included) and repeats, answers or stays quiet.
+        # C3: a refusal offer also sends the quick action to the brain.
+        return "hizli" if _quick_for_her(anlam) and not _refusable(anlam) else "cevap"
+    if not anlam.hedefler and _unmet_job_control(anlam):
+        return "cevap"   # a job control that did not happen is never a silent "feedback": Lucy picks it up or says so
     if not anlam.cevap_gerekir and not anlam.hedefler:
         return "geri_bildirim"
     return "cevap"
+
+
+def _asks_body(anlam) -> bool:
+    """A body request for her own tags (`gesture.asks_body`: sit / lie / stand, a `beden` clip, a `git` walk; off with the
+    rollback switch)."""
+    try:
+        from core.mind import gesture
+
+        return gesture.asks_body(anlam)
+    except (ImportError, AttributeError, TypeError, ValueError):
+        _swallowed()
+        return False
+
+
+def posture_with_quick(anlam: Anlam | None) -> bool:
+    """A body request that came with REFLEX quick items (volume, media, an app...): `decide_turn` sends the turn to her full
+    reply, so those items are run silently after it (`dialog_loop._late_verdict`), not lost with the quick lane. The `beden` /
+    `git` items are her tags' (`gesture.folded_item`), nothing to run."""
+    try:
+        from core.mind import gesture
+
+        reflex = [h for h in (anlam.hizli_eylem if anlam is not None else ()) if h.ad != "tekrarla" and not gesture.folded_item(h)]
+    except (ImportError, AttributeError, TypeError, ValueError):
+        _swallowed()
+        return False
+    return anlam is not None and anlam.kime == "lucy" and _asks_body(anlam) and bool(reflex)
+
+
+def _unmet_job_control(anlam) -> bool:
+    try:
+        from core.turn.interruption import unmet_controls
+
+        return bool(unmet_controls(anlam))
+    except (ImportError, AttributeError, KeyError, TypeError, ValueError):
+        _swallowed()
+        return False
 
 
 def decide_interruption(anlam: Anlam | None, paused: bool, running: str = "") -> str:
@@ -104,7 +165,9 @@ def decide_interruption(anlam: Anlam | None, paused: bool, running: str = "") ->
     programı kapatıyor (yeni sözdeki eşikle) — döngü işi durdurur, sonra çıkar (tur 8 N5; eskiden durum yanıtıyla
     kayboluyordu). "ekle" (CT1 B5): söz yeni bir iş istiyor ama şu anki işi bırakmıyor — iş sürer, istek ona eklenir;
     yeni hedef eski işi iptal etmez (ADR-049: vazgeç yalnız açık vazgeçtir). "yeni_istek" yalnız "onu bırak, şunu yap"
-    (durdur/vazgeç + hedef) ve öfkeli Lucy'nin konuşurken ret teklifi olan hızlı işidir.
+    (durdur/vazgeç + hedef) ve öfkeli Lucy'nin konuşurken ret teklifi olan hızlı işidir; ayrıca süren iş yokken bir beden
+    isteği (`gesture.asks_body`: kendi etiketiyle yapılır; süren iş varsa "ekle"). Hızlı iş sonucu boşsa "yapıldı" sayılmaz
+    (`quick_done`).
 
     Anlam yoksa (anlama zaman aşımı / geçersiz çıktı) "durum": anlaşılamayan söz süren işi kesmez, yeni tur da
     açmaz; Lucy durumu söyler. Açık bir "dur" ancak anlamadan gelir. Vazgeçme yalnız kimlikle (tur 7): süren işin
@@ -129,13 +192,29 @@ def decide_interruption(anlam: Anlam | None, paused: bool, running: str = "") ->
         return "duraklat"
     if "devam_et" in turs:
         return "devam" if paused else "surdur"
-    if _only_quick(anlam):
+    if _asks_body(anlam):
+        # A body request said while she talks or works is NOT a quick item: her own tag is the only hand for it (`gesture.asks_body`),
+        # and `run_quick` skips the folded `beden` / `git` items, so "hizli" would drop the words (no act, no reply, counted as done).
+        # Her mind gets the words: added to the running job, or (nothing running) a turn of its own that cuts the line she was saying.
+        # The reflex items of the same words still run (`posture_with_quick`, `dialog_loop._late_verdict`). Rollback: the old routing.
+        return "ekle" if running else "yeni_istek"
+    if _quick_for_her(anlam):
         # C3: ret teklifi varsa karar beyne gider — yalnız Lucy konuşurken (süren bir iş yoksa); Eray'ın süren işi
         # Lucy'nin öfkesi yüzünden kesilmez, hızlı iş o zaman eskisi gibi yapılır.
         # CT1: ekten ÖNCE — yalnız hızlı iş (hedef onu tekrarlıyor) anında yapılır ve süren iş sürer; beyin turuna
         # eklemek onu gereksiz yere geciktirirdi. Hızlı iş + başka bir hedef → aşağıda "ekle".
         return "yeni_istek" if not running and _refusable(anlam) else "hizli"
-    if anlam.hedefler:
+    if repeat_only(anlam):
+        # "Efendim?" / "ne dedin?" with an unclear addressee (a quick path that did not apply, see above): there is nothing to
+        # join or to re-run (the repeat is of her LAST line, which a replayed turn would only duplicate), and her speech is not
+        # cut for it. A status line (her own call, may be silent) and the loop's unanswered-note rule keep the words from
+        # vanishing (review T6 S5).
+        return "durum"
+    if anlam.hedefler or anlam.hizli_eylem:
+        # A quick action that did not take the quick path (`kime` not "lucy": unclear addressee) is added to the running
+        # turn like a goal: her mind reads the words in context and decides; the request is not lost, nothing runs blind.
+        # It reaches the running job as words of UNCLEAR addressee, not as "Eray added this" (`turn_control._add_to_turn`,
+        # `addenda` kaynak "belirsiz").
         # CT1 B5 (ADR-049): yeni hedef eski işi iptal ETMEZ — ilgili ya da ilgisiz, süren işe/cevaplanan söze eklenir
         # ("not al sonra bunu", "bir de Opera'yı kapat"). İşi bırakmak yalnız açık durdur/vazgeçle (yukarıda).
         return "ekle"
@@ -162,14 +241,29 @@ def _quick_app(name: str) -> bool:
     return apps.clear_choice(apps.resolve(nesne)) is not None
 
 
+def quick_done(done: list[dict]) -> bool:
+    """Did the quick actions of an interjection really happen? Every result ok AND at least one: an empty result (everything was
+    skipped: `tekrarla`, a folded `beden` / `git` item) is nothing done, never "done" (`all([])` is True; the words must not vanish)."""
+    return bool(done) and all(d.get("ok") for d in done)
+
+
+def repeat_only(anlam: Anlam | None) -> bool:
+    """Words that only ask her to say it again (`tekrarla` items and no goal): a reflex of the loop, which `run_quick` skips on
+    purpose. An interjection with only this is neither "done" by `quick_done` (nothing ran) nor a goal to add to the running job."""
+    return bool(anlam is not None and anlam.hizli_eylem and not anlam.hedefler and all(h.ad == "tekrarla" for h in anlam.hizli_eylem))
+
+
 def run_quick(anlam: Anlam) -> list[dict]:
     """Hızlı işleri uygular; her biri doğrulanmış sonuçla döner: {ad, nesne, ok, sonuc}."""
     from core import tool_result
+    from core.mind import gesture
 
     out: list[dict] = []
     for h in anlam.hizli_eylem:
         if h.ad == "tekrarla":
             continue   # son cevabı ses döngüsü aynen söyler (geçmişe o erişir)
+        if gesture.folded_item(h):
+            continue   # her own tags do `beden` / `git` (a fact of the request: `gesture.note_body_request`); remove with beden.anlama_oynatir
         res, ok = "", False
         try:
             if h.ad in _MEDIA:
@@ -193,13 +287,46 @@ def run_quick(anlam: Anlam) -> list[dict]:
             elif h.ad == "beden":
                 import jarvis_bridge
 
-                jarvis_bridge.send_action(h.nesne, {}, source="user")
-                from core.mind import gesture
+                sent = jarvis_bridge.send_action(h.nesne, {}, source="user")
+                if sent:
+                    from core.mind import gesture
 
-                gesture.note_fast_body(h.nesne)   # C5 G1: the reply's same [anim] does not repeat it
-                res, ok = f"beden hareketi gönderildi: {h.nesne}", True
+                    gesture.note_fast_body(h.nesne)   # C5 G1: the reply's same [anim] does not repeat it
+                    res, ok = f"beden hareketi gönderildi: {h.nesne}", True
+                else:   # the body refused: the verified result says so (the ledger has the reason)
+                    res, ok = f"beden hareketi yapılamadı: {h.nesne} ({getattr(sent, 'reason', '') or 'beden kabul etmedi'})", False
         except Exception as exc:  # noqa: BLE001 — iş yapılamadıysa dürüstçe başarısız sayılır
             _swallowed()
             res, ok = f"{type(exc).__name__}: {exc}", False
         out.append({"ad": h.ad, "nesne": h.nesne, "ok": ok, "sonuc": res[:160]})
     return out
+
+
+def run_quick_late(anlam: Anlam, since: float) -> list[dict]:
+    """The quick actions of a turn whose understanding arrived only AFTER her chat line began (nothing applied them: the 3 s
+    speak wait was missed, or the turn was typed). She already spoke, so this is silent: same actions, same verified results
+    as `run_quick`, minus what would speak or repeat: `tekrarla` (replays her last line), a body gesture her reply's own
+    `[anim]` already played this exchange (`gesture.played_this_turn`), a walk that started since `since` (her own
+    `[yuru:]` word is bound in the same reply). Every failure is also a fact for her next turn (action ledger, "yaptım
+    DEME" + the reason): she may have promised it in the line she already said."""
+    import dataclasses
+
+    from core.mind import action_ledger, gesture, initiative
+
+    # (Rollback path for `beden` / `git`: `run_quick` skips them while her tags are her hand. Remove with beden.anlama_oynatir.)
+    keep = []
+    for h in anlam.hizli_eylem:
+        if h.ad == "tekrarla":
+            continue
+        if h.ad == "beden" and gesture.played_this_turn(h.nesne):
+            continue
+        if h.ad == "git" and float(initiative.son_yuruyus().get("at") or 0.0) >= since:
+            continue
+        keep.append(h)
+    if not keep:
+        return []
+    done = run_quick(dataclasses.replace(anlam, hizli_eylem=tuple(keep)))
+    for d in done:
+        if not d["ok"]:
+            action_ledger.refused(f"{d['ad']} {d['nesne']}".strip(), d["sonuc"])
+    return done

@@ -160,11 +160,12 @@ def withdrawal() -> float:
 def feed_jest(last: float, now: float, intensity: float) -> float:
     """Continuous emotion feed of the gesture urge over [last, now] (exact solution `s·τ·(1-e^(-Δ/τ))`, as `feed`).
     Returns the amount added."""
-    from core.mind import urges
+    from core.mind import gesture, urges
 
     if not last or now <= last:
         return 0.0
-    rate = float(urges.params()["besleme"]["jest_duygu"]) * max(0.0, min(1.0, float(intensity)))
+    # A body that has just been gesturing a lot wants to gesture less (motor memory in `gesture`): fidgeting settles.
+    rate = float(urges.params()["besleme"]["jest_duygu"]) * max(0.0, min(1.0, float(intensity))) * gesture.appetite(now)
     if rate <= 0.0:
         return 0.0
     tau = float(urges.params()["kanallar"][JEST]["tau_sn"])

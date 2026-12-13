@@ -142,8 +142,8 @@ from core import memory_gist; out["gist"] = memory_gist.GIST_PATH
 from memory import db; out["jarvis_db"] = db.default_path()
 from core import own_space; out["own_space_index"] = own_space.index_path(); out["own_space_root"] = own_space.root()
 from core.gelistirme import paths as gp; out["gelistirme"] = gp._pinned("kok"); out["lucy_yedek"] = gp._pinned("yedek")
-from core.redline import accounts, effects, moved, paths as rp
-out.update(accounts=accounts._store(), effects=effects._store(), moved=moved._store())
+from core.redline import effects, moved, paths as rp
+out.update(effects=effects._store(), moved=moved._store())
 out["lucy_alani"] = rp.real_roots()["lucy_alani"]
 from core import self_awareness as sa; out["code_state"] = sa._state_path(); out["changelog"] = sa._changelog_path()
 from core import state_backup as sb; out["backup_data"] = sb._data_dir(); out["backup_db"] = sb._db_path()

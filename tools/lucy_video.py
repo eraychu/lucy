@@ -27,7 +27,7 @@ MARGIN = 60
 WS_EX_LAYERED = 0x80000
 GWL_EXSTYLE = -20
 
-user32 = ctypes.windll.user32
+user32 = ctypes.WinDLL("user32", use_last_error=True)   # private: no argtypes/restype on the process-wide windll
 try:
     ctypes.windll.shcore.SetProcessDpiAwareness(2)
 except (OSError, AttributeError):

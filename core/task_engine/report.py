@@ -3,10 +3,10 @@
 It writes no sentence for Lucy and adds no voice: a result is routed by fact, not by a timer —
 - Eray away -> one `absence.record("is_sonucu", ...)` (the desk is the only writer of these for Eray missions; the
   return report tells it);
-- Eray present + failed / needs input / dependency failed -> urgent: the existing notifier (`mind/bg_events` ->
+- Eray present + failed / needs input -> urgent: the existing notifier (`mind/bg_events` ->
   VoiceGate, floor respected);
 - Eray present + routine done -> the urge channel `haber` when it exists and `yasam.v1` is on (Lucy tells it when she
-  wants to, via the arbiter advertiser MM5 registers), otherwise the same notifier path.
+  wants to, from her life loop's snapshot), otherwise the same notifier path.
 Lucy's own missions (`lucy_hedefi`) and sub-agents (`kind="alt"`, reported through the root) are skipped: autonomy
 owns the former (preflight D2). `Mission.anlatildi` is the durable "told" mark; the untold list is rebuilt from the
 mission records on recover, so nothing is persisted here.
@@ -19,7 +19,7 @@ from typing import Any, Callable
 
 from core.task_engine import voice
 
-URGENT_KINDS = frozenset({"failed", "need_input", "dep_failed"})
+URGENT_KINDS = frozenset({"failed", "need_input"})   # a parent failing is Lucy's backlog review (hooks), not a desk line
 _TERMINAL_KIND = {"tamamlandı": "done", "başarısız": "failed"}
 
 
@@ -43,13 +43,17 @@ def _default_absence(tur: str, ozet: str, kanit: list, ref: str, basarili) -> st
 
 
 def _default_feed(strength: float, reason: str) -> bool:
-    """Routine news through the urge channel `haber` (Y1 owns urges.py); False when the channel or yasam is absent."""
+    """Routine news: the urge channel `haber` and a wake of her life loop (she tells it when she wants to); False when
+    the channel or yasam is absent."""
     try:
         from core import config
         from core.mind import urges
         if "haber" not in urges.CHANNELS or not config.get("yasam.v1"):
             return False
         urges.feed("haber", strength, reason)
+        from core.mind import self_loop
+
+        self_loop.uyandir("is_haber", f"Eray'ın bir işi bitti: {str(reason or '')[:120]}")
         return True
     except (ImportError, AttributeError, KeyError, ValueError, TypeError):
         _swallowed()
@@ -92,7 +96,7 @@ class ResultDesk:
         return self._route(m, kind, text)
 
     def on_milestone(self, m, kind: str, text: str) -> str:
-        """A blocking milestone (need_input / dep_failed) is urgent; others go through the engine's VoicePolicy."""
+        """A blocking milestone (need_input) is urgent; others go through the engine's VoicePolicy."""
         if kind not in URGENT_KINDS or not is_eray_mission(m):
             return ""
         return self._route(m, kind, text, final=False)
@@ -100,7 +104,7 @@ class ResultDesk:
     def recover(self, missions) -> list[str]:
         """Startup (`hooks._recover`): rebuild the untold view from mission records (finished Eray missions not yet
         told; the away ones were handed to the absence report and are marked told). Each one feeds the `haber` urge
-        once and waits as `haber` for the arbiter advertiser (Lucy tells it when she wants to); without that channel it
+        once and waits as `haber` in her snapshot (Lucy tells it when she wants to); without that channel it
         goes once through the notifier (non-urgent), like a live routine result. Returns the recovered mids."""
         yeni: list = []
         with self._lock:
@@ -127,7 +131,7 @@ class ResultDesk:
 
     # ------------------------------------------------------------------ dialog side
     def untold(self) -> list[dict]:
-        """Untold results (data, not her words), urgent first, oldest first; the `haber` advertiser reads them."""
+        """Untold results (data, not her words), urgent first, oldest first; her life loop's snapshot reads them."""
         with self._lock:
             items = list(self._untold.values())
         return sorted(items, key=lambda x: (not x["urgent"], x["t"]))

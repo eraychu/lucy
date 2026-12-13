@@ -73,6 +73,13 @@ def on_interrupt(now: float | None = None) -> bool:
 def request_quit(reason: str = "") -> None:
     """Herhangi bir thread'den: uygulamayı kapat (Qt varsa onun üzerinden → aboutToQuit → shutdown)."""
     _log("info", f"kapanış istendi: {reason or '-'}")
+    try:   # who asked her to end: the launcher's trace (logs/launcher.jsonl) tells a deliberate quit from a crash
+        from core.data_paths import real_data
+        if real_data():   # tests / tools must not leave a marker in Lucy's real logs
+            from tools import launch_guard
+            launch_guard.write_quit_marker(reason)
+    except Exception:  # noqa: BLE001 - a marker never blocks the quit
+        _swallowed()
     if _QUIT_CB:
         try:
             _QUIT_CB[0]()
@@ -171,9 +178,15 @@ def supervise(target: Callable[[], None], *, base_delay: float = 2.0, max_delay:
 
 
 def status() -> dict:
+    try:   # slice 6h: how long each loop that must keep turning has been quiet (core/liveness)
+        from core import liveness
+        live = liveness.status()
+    except Exception:  # noqa: BLE001 - a status view never fails the health call
+        _swallowed()
+        live = {}
     with _LOCK:
         return {"brain": {**_BRAIN, "for_sec": round(time.time() - _BRAIN["since"], 1)},
-                "hooks": [n for n, _ in _HOOKS], "stopping": _STOP.is_set(), "report": list(_REPORT)}
+                "hooks": [n for n, _ in _HOOKS], "stopping": _STOP.is_set(), "report": list(_REPORT), "liveness": live}
 
 
 def _reset_for_tests() -> None:

@@ -1,0 +1,1741 @@
+{
+  "schema": "lucy_move_limits/1",
+  "generated_from": {
+    "pak_file": "frontend/animations/animations.pak",
+    "pak_hash": "63f051d29168fc0a",
+    "clip_count": 87,
+    "rest_clip": "animations/vrma_gen/mixamo/Idle.vrma",
+    "date": "2026-12-12",
+    "sample_hz": 30
+  },
+  "note": "Limits of a bone's ABSOLUTE local rotation (rest + delta, VRM normalized space). range_deg is the UNION of two boxes: the data box measured over all pack clips resampled at 30 Hz (`observed_p1_p99_deg` + margin) and an anatomical range-of-motion box (`anatomy_deg`, from tools/move_guide_build.py ANATOMY, which also documents the convention); `range_source` says per bound which one set it (pak | anatomy | both). Each bone has its own Euler `order` chosen so the middle axis stays away from gimbal for the data AND the anatomical poses; the two outer axes are unwrapped around `rest_deg` so a value never jumps by 360. Authoring keys (euler_deg) stay in three.js 'XYZ'; only the limit check decomposes per `order`. Speed limits are data-derived only.",
+  "margin": {
+    "range_deg": "range = union(data [p1 - m, p99 + m], m = max(8 deg, 15% of the p1..p99 span; anatomy box +-1 deg); the middle axis is held within +-89",
+    "speed": "speed_rad_s = clamp(p99.5 peak x 1.5, 4, 12)",
+    "accel": "accel_rad_s2 = max(p99.5 of d|omega|/dt x 1.2, 25) (script compiler only)"
+  },
+  "global": {
+    "fps": 30,
+    "check_hz": 60,
+    "min_duration_s": 0.3,
+    "max_duration_s": 12.0,
+    "max_file_bytes": 65536,
+    "max_keys_per_track": 400,
+    "max_keys_total": 8000,
+    "max_speed_rad_s": 12.0
+  },
+  "hips_y": {
+    "range_m": [0.29, 1.093],
+    "speed_m_s": 2.05,
+    "observed_p1_p99_m": [0.382, 1.0],
+    "observed_peak_p99_5_m_s": 1.36
+  },
+  "bones": {
+    "chest": {
+      "tr": "göğüs",
+      "order": "XYZ",
+      "lower_body": false,
+      "rest_deg": {
+        "x": 0.7,
+        "y": 0.3,
+        "z": 5.9
+      },
+      "range_deg": {
+        "x": [-17.1, 37.8],
+        "y": [-26.0, 26.0],
+        "z": [-16.7, 16.6]
+      },
+      "range_source": {
+        "x": ["anatomy", "pak"],
+        "y": ["anatomy", "anatomy"],
+        "z": ["pak", "pak"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-5.4, 29.8],
+        "y": [-10.3, 10.0],
+        "z": [-8.7, 8.6]
+      },
+      "speed_rad_s": 4.0,
+      "observed_peak_p99_5_rad_s": 1.9,
+      "accel_rad_s2": 31.8,
+      "anatomy_deg": {
+        "x": [-17.1, 37.1],
+        "y": [-26.0, 26.0],
+        "z": [-16.3, 16.3]
+      }
+    },
+    "head": {
+      "tr": "baş",
+      "order": "XYZ",
+      "lower_body": false,
+      "rest_deg": {
+        "x": 1.6,
+        "y": 0.5,
+        "z": -8.1
+      },
+      "range_deg": {
+        "x": [-54.1, 54.1],
+        "y": [-71.0, 71.0],
+        "z": [-41.5, 41.5]
+      },
+      "range_source": {
+        "x": ["anatomy", "anatomy"],
+        "y": ["anatomy", "anatomy"],
+        "z": ["anatomy", "anatomy"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-34.6, 29.3],
+        "y": [-38.1, 40.5],
+        "z": [-16.9, 28.2]
+      },
+      "speed_rad_s": 5.07,
+      "observed_peak_p99_5_rad_s": 3.38,
+      "accel_rad_s2": 45.0,
+      "anatomy_deg": {
+        "x": [-54.1, 54.1],
+        "y": [-71.0, 71.0],
+        "z": [-41.5, 41.5]
+      }
+    },
+    "hips": {
+      "tr": "kalça",
+      "order": "XZY",
+      "lower_body": true,
+      "rest_deg": {
+        "x": -1.0,
+        "y": 1.6,
+        "z": -5.4
+      },
+      "range_deg": {
+        "x": [-36.0, 61.0],
+        "y": [-138.8, 206.1],
+        "z": [-31.0, 31.0]
+      },
+      "range_source": {
+        "x": ["anatomy", "anatomy"],
+        "y": ["pak", "pak"],
+        "z": ["anatomy", "anatomy"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-21.7, 48.8],
+        "y": [-99.0, 166.3],
+        "z": [-13.5, 20.2]
+      },
+      "speed_rad_s": 7.01,
+      "observed_peak_p99_5_rad_s": 4.68,
+      "accel_rad_s2": 45.5,
+      "anatomy_deg": {
+        "x": [-36.0, 61.0],
+        "y": [-46.0, 46.0],
+        "z": [-31.0, 31.0]
+      }
+    },
+    "leftFoot": {
+      "tr": "sol ayak",
+      "order": "XYZ",
+      "lower_body": true,
+      "rest_deg": {
+        "x": -3.5,
+        "y": 3.6,
+        "z": -11.0
+      },
+      "range_deg": {
+        "x": [-42.4, 69.5],
+        "y": [-28.1, 41.0],
+        "z": [-32.9, 26.5]
+      },
+      "range_source": {
+        "x": ["pak", "pak"],
+        "y": ["pak", "pak"],
+        "z": ["pak", "anatomy"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-29.5, 56.6],
+        "y": [-20.1, 33.0],
+        "z": [-24.9, 10.3]
+      },
+      "speed_rad_s": 12.0,
+      "observed_peak_p99_5_rad_s": 8.47,
+      "accel_rad_s2": 181.5,
+      "anatomy_deg": {
+        "x": [-37.8, 62.8],
+        "y": [-26.0, 26.0],
+        "z": [-26.5, 26.5]
+      }
+    },
+    "leftHand": {
+      "tr": "sol el",
+      "order": "XYZ",
+      "lower_body": false,
+      "rest_deg": {
+        "x": -27.6,
+        "y": 3.7,
+        "z": -9.4
+      },
+      "range_deg": {
+        "x": [-86.2, 103.2],
+        "y": [-50.0, 46.2],
+        "z": [-81.3, 83.0]
+      },
+      "range_source": {
+        "x": ["anatomy", "pak"],
+        "y": ["pak", "pak"],
+        "z": ["anatomy", "pak"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-62.7, 81.6],
+        "y": [-38.9, 35.1],
+        "z": [-36.6, 67.4]
+      },
+      "speed_rad_s": 12.0,
+      "observed_peak_p99_5_rad_s": 10.89,
+      "accel_rad_s2": 195.8,
+      "anatomy_deg": {
+        "x": [-86.2, 86.2],
+        "y": [-48.1, 45.8],
+        "z": [-81.3, 71.6]
+      }
+    },
+    "leftIndexDistal": {
+      "tr": "sol işaret parmağı uç boğum",
+      "order": "XYZ",
+      "lower_body": false,
+      "rest_deg": {
+        "x": 0.0,
+        "y": 0.8,
+        "z": -10.2
+      },
+      "range_deg": {
+        "x": [-12.2, 11.7],
+        "y": [-16.4, 13.4],
+        "z": [-96.0, 32.7]
+      },
+      "range_source": {
+        "x": ["pak", "pak"],
+        "y": ["pak", "pak"],
+        "z": ["pak", "pak"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-4.2, 3.7],
+        "y": [-8.4, 5.4],
+        "z": [-81.2, 17.8]
+      },
+      "speed_rad_s": 8.63,
+      "observed_peak_p99_5_rad_s": 5.75,
+      "accel_rad_s2": 90.9,
+      "anatomy_deg": {
+        "x": [-1.0, 1.0],
+        "y": [-1.0, 1.0],
+        "z": [-76.0, 9.0]
+      }
+    },
+    "leftIndexIntermediate": {
+      "tr": "sol işaret parmağı orta boğum",
+      "order": "XYZ",
+      "lower_body": false,
+      "rest_deg": {
+        "x": 0.4,
+        "y": 2.8,
+        "z": -20.6
+      },
+      "range_deg": {
+        "x": [-12.2, 13.7],
+        "y": [-25.4, 14.5],
+        "z": [-106.0, 17.5]
+      },
+      "range_source": {
+        "x": ["pak", "pak"],
+        "y": ["pak", "pak"],
+        "z": ["anatomy", "pak"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-4.2, 5.7],
+        "y": [-17.4, 6.5],
+        "z": [-88.9, 3.6]
+      },
+      "speed_rad_s": 10.07,
+      "observed_peak_p99_5_rad_s": 6.72,
+      "accel_rad_s2": 109.0,
+      "anatomy_deg": {
+        "x": [-1.0, 1.0],
+        "y": [-1.0, 1.0],
+        "z": [-106.0, 9.0]
+      }
+    },
+    "leftIndexProximal": {
+      "tr": "sol işaret parmağı alt boğum",
+      "order": "XYZ",
+      "lower_body": false,
+      "rest_deg": {
+        "x": 0.3,
+        "y": 4.7,
+        "z": -7.8
+      },
+      "range_deg": {
+        "x": [-86.0, 25.0],
+        "y": [-30.0, 20.7],
+        "z": [-95.7, 34.1]
+      },
+      "range_source": {
+        "x": ["anatomy", "pak"],
+        "y": ["pak", "pak"],
+        "z": ["pak", "pak"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-10.7, 17.0],
+        "y": [-22.0, 12.7],
+        "z": [-80.7, 19.1]
+      },
+      "speed_rad_s": 10.76,
+      "observed_peak_p99_5_rad_s": 7.17,
+      "accel_rad_s2": 120.1,
+      "anatomy_deg": {
+        "x": [-86.0, 9.0],
+        "y": [-1.0, 1.0],
+        "z": [-1.0, 1.0]
+      }
+    },
+    "leftLittleDistal": {
+      "tr": "sol serçe parmak uç boğum",
+      "order": "XYZ",
+      "lower_body": false,
+      "rest_deg": {
+        "x": 0.5,
+        "y": 2.9,
+        "z": -20.5
+      },
+      "range_deg": {
+        "x": [-9.8, 12.5],
+        "y": [-19.5, 14.5],
+        "z": [-96.2, 28.0]
+      },
+      "range_source": {
+        "x": ["pak", "pak"],
+        "y": ["pak", "pak"],
+        "z": ["pak", "pak"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-1.8, 4.5],
+        "y": [-11.5, 6.5],
+        "z": [-81.9, 13.7]
+      },
+      "speed_rad_s": 10.31,
+      "observed_peak_p99_5_rad_s": 6.87,
+      "accel_rad_s2": 109.3,
+      "anatomy_deg": {
+        "x": [-1.0, 1.0],
+        "y": [-1.0, 1.0],
+        "z": [-76.0, 9.0]
+      }
+    },
+    "leftLittleIntermediate": {
+      "tr": "sol serçe parmak orta boğum",
+      "order": "XYZ",
+      "lower_body": false,
+      "rest_deg": {
+        "x": 1.4,
+        "y": 4.1,
+        "z": -45.6
+      },
+      "range_deg": {
+        "x": [-13.2, 13.6],
+        "y": [-26.3, 14.1],
+        "z": [-106.0, 17.4]
+      },
+      "range_source": {
+        "x": ["pak", "pak"],
+        "y": ["pak", "pak"],
+        "z": ["anatomy", "pak"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-5.2, 5.6],
+        "y": [-18.3, 6.1],
+        "z": [-89.9, 3.4]
+      },
+      "speed_rad_s": 10.54,
+      "observed_peak_p99_5_rad_s": 7.03,
+      "accel_rad_s2": 119.2,
+      "anatomy_deg": {
+        "x": [-1.0, 1.0],
+        "y": [-1.0, 1.0],
+        "z": [-106.0, 9.0]
+      }
+    },
+    "leftLittleProximal": {
+      "tr": "sol serçe parmak alt boğum",
+      "order": "XYZ",
+      "lower_body": false,
+      "rest_deg": {
+        "x": 5.6,
+        "y": 16.0,
+        "z": -36.9
+      },
+      "range_deg": {
+        "x": [-27.0, 22.3],
+        "y": [-29.7, 40.4],
+        "z": [-101.2, 39.6]
+      },
+      "range_source": {
+        "x": ["pak", "pak"],
+        "y": ["pak", "pak"],
+        "z": ["pak", "pak"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-19.0, 14.3],
+        "y": [-21.7, 32.3],
+        "z": [-84.9, 23.3]
+      },
+      "speed_rad_s": 10.88,
+      "observed_peak_p99_5_rad_s": 7.25,
+      "accel_rad_s2": 121.8,
+      "anatomy_deg": {
+        "x": [-1.0, 1.0],
+        "y": [-1.0, 1.0],
+        "z": [-86.0, 9.0]
+      }
+    },
+    "leftLowerArm": {
+      "tr": "sol ön kol (dirsek)",
+      "order": "XZY",
+      "lower_body": false,
+      "rest_deg": {
+        "x": 0.0,
+        "y": -14.5,
+        "z": 0.0
+      },
+      "range_deg": {
+        "x": [-91.0, 91.0],
+        "y": [-158.4, 20.9],
+        "z": [-53.7, 56.7]
+      },
+      "range_source": {
+        "x": ["anatomy", "anatomy"],
+        "y": ["pak", "pak"],
+        "z": ["pak", "pak"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-52.1, 42.5],
+        "y": [-137.7, 0.2],
+        "z": [-41.0, 44.0]
+      },
+      "speed_rad_s": 12.0,
+      "observed_peak_p99_5_rad_s": 11.07,
+      "accel_rad_s2": 174.5,
+      "anatomy_deg": {
+        "x": [-91.0, 91.0],
+        "y": [-151.0, 6.0],
+        "z": [-1.0, 1.0]
+      }
+    },
+    "leftLowerLeg": {
+      "tr": "sol alt bacak (diz)",
+      "order": "XYZ",
+      "lower_body": true,
+      "rest_deg": {
+        "x": 24.4,
+        "y": 9.5,
+        "z": 2.3
+      },
+      "range_deg": {
+        "x": [-20.2, 146.0],
+        "y": [-26.5, 25.4],
+        "z": [-18.0, 17.5]
+      },
+      "range_source": {
+        "x": ["pak", "anatomy"],
+        "y": ["pak", "pak"],
+        "z": ["pak", "pak"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-1.4, 124.1],
+        "y": [-18.5, 17.4],
+        "z": [-10.0, 9.5]
+      },
+      "speed_rad_s": 12.0,
+      "observed_peak_p99_5_rad_s": 9.57,
+      "accel_rad_s2": 178.4,
+      "anatomy_deg": {
+        "x": [-6.0, 146.0],
+        "y": [-16.0, 16.0],
+        "z": [-1.0, 1.0]
+      }
+    },
+    "leftMiddleDistal": {
+      "tr": "sol orta parmak uç boğum",
+      "order": "XYZ",
+      "lower_body": false,
+      "rest_deg": {
+        "x": 0.2,
+        "y": 1.5,
+        "z": -12.3
+      },
+      "range_deg": {
+        "x": [-9.4, 11.8],
+        "y": [-16.1, 13.5],
+        "z": [-95.7, 27.3]
+      },
+      "range_source": {
+        "x": ["pak", "pak"],
+        "y": ["pak", "pak"],
+        "z": ["pak", "pak"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-1.4, 3.8],
+        "y": [-8.1, 5.5],
+        "z": [-81.5, 13.1]
+      },
+      "speed_rad_s": 9.16,
+      "observed_peak_p99_5_rad_s": 6.11,
+      "accel_rad_s2": 101.1,
+      "anatomy_deg": {
+        "x": [-1.0, 1.0],
+        "y": [-1.0, 1.0],
+        "z": [-76.0, 9.0]
+      }
+    },
+    "leftMiddleIntermediate": {
+      "tr": "sol orta parmak orta boğum",
+      "order": "XYZ",
+      "lower_body": false,
+      "rest_deg": {
+        "x": 0.9,
+        "y": 4.0,
+        "z": -33.4
+      },
+      "range_deg": {
+        "x": [-9.9, 13.7],
+        "y": [-23.0, 14.6],
+        "z": [-110.8, 18.4]
+      },
+      "range_source": {
+        "x": ["pak", "pak"],
+        "y": ["pak", "pak"],
+        "z": ["pak", "pak"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-1.9, 5.7],
+        "y": [-15.0, 6.6],
+        "z": [-95.9, 3.5]
+      },
+      "speed_rad_s": 10.95,
+      "observed_peak_p99_5_rad_s": 7.3,
+      "accel_rad_s2": 119.1,
+      "anatomy_deg": {
+        "x": [-1.0, 1.0],
+        "y": [-1.0, 1.0],
+        "z": [-106.0, 9.0]
+      }
+    },
+    "leftMiddleProximal": {
+      "tr": "sol orta parmak alt boğum",
+      "order": "XYZ",
+      "lower_body": false,
+      "rest_deg": {
+        "x": 0.9,
+        "y": 8.8,
+        "z": -15.8
+      },
+      "range_deg": {
+        "x": [-13.2, 15.6],
+        "y": [-31.6, 23.6],
+        "z": [-97.2, 27.2]
+      },
+      "range_source": {
+        "x": ["pak", "pak"],
+        "y": ["pak", "pak"],
+        "z": ["pak", "pak"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-5.2, 7.6],
+        "y": [-23.6, 15.6],
+        "z": [-82.9, 12.8]
+      },
+      "speed_rad_s": 11.06,
+      "observed_peak_p99_5_rad_s": 7.37,
+      "accel_rad_s2": 117.2,
+      "anatomy_deg": {
+        "x": [-1.0, 1.0],
+        "y": [-1.0, 1.0],
+        "z": [-86.0, 9.0]
+      }
+    },
+    "leftRingDistal": {
+      "tr": "sol yüzük parmağı uç boğum",
+      "order": "XYZ",
+      "lower_body": false,
+      "rest_deg": {
+        "x": 0.5,
+        "y": 1.8,
+        "z": -19.3
+      },
+      "range_deg": {
+        "x": [-11.5, 12.0],
+        "y": [-17.0, 13.6],
+        "z": [-95.7, 27.3]
+      },
+      "range_source": {
+        "x": ["pak", "pak"],
+        "y": ["pak", "pak"],
+        "z": ["pak", "pak"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-3.5, 4.0],
+        "y": [-9.0, 5.6],
+        "z": [-81.5, 13.1]
+      },
+      "speed_rad_s": 8.84,
+      "observed_peak_p99_5_rad_s": 5.89,
+      "accel_rad_s2": 102.4,
+      "anatomy_deg": {
+        "x": [-1.0, 1.0],
+        "y": [-1.0, 1.0],
+        "z": [-76.0, 9.0]
+      }
+    },
+    "leftRingIntermediate": {
+      "tr": "sol yüzük parmağı orta boğum",
+      "order": "XYZ",
+      "lower_body": false,
+      "rest_deg": {
+        "x": 1.7,
+        "y": 3.9,
+        "z": -40.2
+      },
+      "range_deg": {
+        "x": [-16.4, 14.1],
+        "y": [-33.1, 14.6],
+        "z": [-115.3, 17.5]
+      },
+      "range_source": {
+        "x": ["pak", "pak"],
+        "y": ["pak", "pak"],
+        "z": ["pak", "pak"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-8.4, 6.1],
+        "y": [-25.1, 6.6],
+        "z": [-99.9, 2.2]
+      },
+      "speed_rad_s": 11.02,
+      "observed_peak_p99_5_rad_s": 7.34,
+      "accel_rad_s2": 120.9,
+      "anatomy_deg": {
+        "x": [-1.0, 1.0],
+        "y": [-1.0, 1.0],
+        "z": [-106.0, 9.0]
+      }
+    },
+    "leftRingProximal": {
+      "tr": "sol yüzük parmağı alt boğum",
+      "order": "XYZ",
+      "lower_body": false,
+      "rest_deg": {
+        "x": 2.6,
+        "y": 11.7,
+        "z": -26.9
+      },
+      "range_deg": {
+        "x": [-26.6, 15.4],
+        "y": [-28.7, 26.7],
+        "z": [-98.5, 26.1]
+      },
+      "range_source": {
+        "x": ["pak", "pak"],
+        "y": ["pak", "pak"],
+        "z": ["pak", "pak"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-18.6, 7.4],
+        "y": [-20.7, 18.7],
+        "z": [-84.1, 11.7]
+      },
+      "speed_rad_s": 11.33,
+      "observed_peak_p99_5_rad_s": 7.55,
+      "accel_rad_s2": 123.3,
+      "anatomy_deg": {
+        "x": [-1.0, 1.0],
+        "y": [-1.0, 1.0],
+        "z": [-86.0, 9.0]
+      }
+    },
+    "leftShoulder": {
+      "tr": "sol omuz",
+      "order": "XYZ",
+      "lower_body": false,
+      "rest_deg": {
+        "x": 3.6,
+        "y": -13.8,
+        "z": -5.0
+      },
+      "range_deg": {
+        "x": [-15.2, 15.2],
+        "y": [-38.0, 29.0],
+        "z": [-33.1, 41.7]
+      },
+      "range_source": {
+        "x": ["anatomy", "anatomy"],
+        "y": ["pak", "pak"],
+        "z": ["pak", "anatomy"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-6.2, 6.3],
+        "y": [-30.0, 21.0],
+        "z": [-25.1, 16.9]
+      },
+      "speed_rad_s": 5.01,
+      "observed_peak_p99_5_rad_s": 3.34,
+      "accel_rad_s2": 56.7,
+      "anatomy_deg": {
+        "x": [-15.2, 15.2],
+        "y": [-26.6, 26.6],
+        "z": [-19.9, 41.7]
+      }
+    },
+    "leftThumbDistal": {
+      "tr": "sol başparmak uç boğum",
+      "order": "XZY",
+      "lower_body": false,
+      "rest_deg": {
+        "x": 2.1,
+        "y": 9.3,
+        "z": -0.4
+      },
+      "range_deg": {
+        "x": [-24.0, 26.1],
+        "y": [-44.3, 121.7],
+        "z": [-71.0, 25.4]
+      },
+      "range_source": {
+        "x": ["pak", "pak"],
+        "y": ["pak", "pak"],
+        "z": ["anatomy", "pak"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-16.0, 18.1],
+        "y": [-25.2, 102.5],
+        "z": [-17.3, 17.4]
+      },
+      "speed_rad_s": 9.86,
+      "observed_peak_p99_5_rad_s": 6.58,
+      "accel_rad_s2": 115.8,
+      "anatomy_deg": {
+        "x": [-1.0, 1.0],
+        "y": [-1.0, 1.0],
+        "z": [-71.0, 9.0]
+      }
+    },
+    "leftThumbMetacarpal": {
+      "tr": "sol başparmak kök eklem",
+      "order": "XYZ",
+      "lower_body": false,
+      "rest_deg": {
+        "x": 18.5,
+        "y": -0.5,
+        "z": 10.9
+      },
+      "range_deg": {
+        "x": [-43.1, 43.4],
+        "y": [-49.3, 55.2],
+        "z": [-47.7, 43.7]
+      },
+      "range_source": {
+        "x": ["pak", "pak"],
+        "y": ["pak", "pak"],
+        "z": ["pak", "pak"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-33.1, 33.4],
+        "y": [-37.2, 43.2],
+        "z": [-37.2, 33.1]
+      },
+      "speed_rad_s": 7.48,
+      "observed_peak_p99_5_rad_s": 4.99,
+      "accel_rad_s2": 83.8,
+      "anatomy_deg": {
+        "x": [-1.0, 1.0],
+        "y": [-1.0, 1.0],
+        "z": [-36.0, 9.0]
+      }
+    },
+    "leftThumbProximal": {
+      "tr": "sol başparmak alt boğum",
+      "order": "XZY",
+      "lower_body": false,
+      "rest_deg": {
+        "x": -0.4,
+        "y": 32.8,
+        "z": -2.6
+      },
+      "range_deg": {
+        "x": [-17.3, 27.7],
+        "y": [-26.7, 119.4],
+        "z": [-56.0, 27.2]
+      },
+      "range_source": {
+        "x": ["pak", "pak"],
+        "y": ["pak", "pak"],
+        "z": ["anatomy", "pak"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-9.3, 19.7],
+        "y": [-9.8, 102.5],
+        "z": [-13.0, 19.2]
+      },
+      "speed_rad_s": 9.48,
+      "observed_peak_p99_5_rad_s": 6.32,
+      "accel_rad_s2": 101.3,
+      "anatomy_deg": {
+        "x": [-1.0, 1.0],
+        "y": [-1.0, 1.0],
+        "z": [-56.0, 9.0]
+      }
+    },
+    "leftToes": {
+      "tr": "sol ayak parmakları",
+      "order": "XYZ",
+      "lower_body": true,
+      "rest_deg": {
+        "x": -0.5,
+        "y": 0.0,
+        "z": 0.0
+      },
+      "range_deg": {
+        "x": [-34.2, 12.8],
+        "y": [-8.5, 11.4],
+        "z": [-9.9, 9.0]
+      },
+      "range_source": {
+        "x": ["pak", "pak"],
+        "y": ["pak", "pak"],
+        "z": ["pak", "pak"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-26.2, 4.8],
+        "y": [-0.5, 3.4],
+        "z": [-1.9, 1.0]
+      },
+      "speed_rad_s": 8.12,
+      "observed_peak_p99_5_rad_s": 5.42,
+      "accel_rad_s2": 159.2
+    },
+    "leftUpperArm": {
+      "tr": "sol üst kol",
+      "order": "ZXY",
+      "lower_body": false,
+      "rest_deg": {
+        "x": -3.0,
+        "y": 4.4,
+        "z": -83.4
+      },
+      "range_deg": {
+        "x": [-89.0, 89.0],
+        "y": [-176.6, 185.4],
+        "z": [-264.4, 97.6]
+      },
+      "range_source": {
+        "x": ["anatomy", "anatomy"],
+        "y": ["ball", "ball"],
+        "z": ["ball", "ball"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-50.0, 59.3],
+        "y": [-72.8, 51.8],
+        "z": [-100.6, -0.4]
+      },
+      "speed_rad_s": 12.0,
+      "observed_peak_p99_5_rad_s": 8.58,
+      "accel_rad_s2": 116.4,
+      "anatomy_deg": {
+        "x": [-89.0, 89.0],
+        "y": [-136.0, 91.0],
+        "z": [-263.0, 96.0]
+      }
+    },
+    "leftUpperLeg": {
+      "tr": "sol uyluk",
+      "order": "XYZ",
+      "lower_body": true,
+      "rest_deg": {
+        "x": -20.6,
+        "y": 10.4,
+        "z": 16.4
+      },
+      "range_deg": {
+        "x": [-182.4, 45.5],
+        "y": [-82.1, 70.0],
+        "z": [-68.3, 67.9]
+      },
+      "range_source": {
+        "x": ["anatomy", "anatomy"],
+        "y": ["anatomy", "anatomy"],
+        "z": ["anatomy", "anatomy"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-110.8, 10.9],
+        "y": [-28.4, 25.2],
+        "z": [-15.1, 31.0]
+      },
+      "speed_rad_s": 8.85,
+      "observed_peak_p99_5_rad_s": 5.9,
+      "accel_rad_s2": 97.5,
+      "anatomy_deg": {
+        "x": [-182.4, 45.5],
+        "y": [-82.1, 70.0],
+        "z": [-68.3, 67.9]
+      }
+    },
+    "neck": {
+      "tr": "boyun",
+      "order": "XYZ",
+      "lower_body": false,
+      "rest_deg": {
+        "x": 1.0,
+        "y": -0.3,
+        "z": -2.2
+      },
+      "range_deg": {
+        "x": [-35.1, 45.1],
+        "y": [-46.0, 46.0],
+        "z": [-33.0, 33.0]
+      },
+      "range_source": {
+        "x": ["anatomy", "anatomy"],
+        "y": ["anatomy", "anatomy"],
+        "z": ["anatomy", "anatomy"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-14.6, 15.1],
+        "y": [-12.5, 14.4],
+        "z": [-12.0, 11.3]
+      },
+      "speed_rad_s": 4.0,
+      "observed_peak_p99_5_rad_s": 2.45,
+      "accel_rad_s2": 36.2,
+      "anatomy_deg": {
+        "x": [-35.1, 45.1],
+        "y": [-46.0, 46.0],
+        "z": [-33.0, 33.0]
+      }
+    },
+    "rightFoot": {
+      "tr": "sağ ayak",
+      "order": "XYZ",
+      "lower_body": true,
+      "rest_deg": {
+        "x": -9.8,
+        "y": 1.0,
+        "z": -8.0
+      },
+      "range_deg": {
+        "x": [-40.2, 67.7],
+        "y": [-38.0, 26.6],
+        "z": [-26.5, 37.6]
+      },
+      "range_source": {
+        "x": ["pak", "pak"],
+        "y": ["pak", "pak"],
+        "z": ["anatomy", "pak"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-27.8, 55.3],
+        "y": [-30.0, 18.6],
+        "z": [-14.4, 29.6]
+      },
+      "speed_rad_s": 11.18,
+      "observed_peak_p99_5_rad_s": 7.45,
+      "accel_rad_s2": 144.0,
+      "anatomy_deg": {
+        "x": [-37.8, 62.8],
+        "y": [-26.0, 26.0],
+        "z": [-26.5, 26.5]
+      }
+    },
+    "rightHand": {
+      "tr": "sağ el",
+      "order": "XYZ",
+      "lower_body": false,
+      "rest_deg": {
+        "x": -11.2,
+        "y": -9.1,
+        "z": 10.1
+      },
+      "range_deg": {
+        "x": [-86.2, 86.2],
+        "y": [-46.8, 50.0],
+        "z": [-78.8, 81.3]
+      },
+      "range_source": {
+        "x": ["anatomy", "anatomy"],
+        "y": ["pak", "pak"],
+        "z": ["pak", "anatomy"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-63.9, 51.5],
+        "y": [-35.6, 38.9],
+        "z": [-62.9, 43.2]
+      },
+      "speed_rad_s": 12.0,
+      "observed_peak_p99_5_rad_s": 10.37,
+      "accel_rad_s2": 182.1,
+      "anatomy_deg": {
+        "x": [-86.2, 86.2],
+        "y": [-45.8, 48.1],
+        "z": [-71.6, 81.3]
+      }
+    },
+    "rightIndexDistal": {
+      "tr": "sağ işaret parmağı uç boğum",
+      "order": "XYZ",
+      "lower_body": false,
+      "rest_deg": {
+        "x": -0.2,
+        "y": -0.2,
+        "z": 13.8
+      },
+      "range_deg": {
+        "x": [-12.2, 12.9],
+        "y": [-13.7, 13.2],
+        "z": [-38.1, 100.8]
+      },
+      "range_source": {
+        "x": ["pak", "pak"],
+        "y": ["pak", "pak"],
+        "z": ["pak", "pak"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-4.2, 4.9],
+        "y": [-5.7, 5.2],
+        "z": [-22.1, 84.8]
+      },
+      "speed_rad_s": 8.87,
+      "observed_peak_p99_5_rad_s": 5.91,
+      "accel_rad_s2": 100.5,
+      "anatomy_deg": {
+        "x": [-1.0, 1.0],
+        "y": [-1.0, 1.0],
+        "z": [-9.0, 76.0]
+      }
+    },
+    "rightIndexIntermediate": {
+      "tr": "sağ işaret parmağı orta boğum",
+      "order": "XYZ",
+      "lower_body": false,
+      "rest_deg": {
+        "x": 0.4,
+        "y": -2.8,
+        "z": 20.6
+      },
+      "range_deg": {
+        "x": [-12.2, 15.1],
+        "y": [-14.6, 19.0],
+        "z": [-19.1, 106.2]
+      },
+      "range_source": {
+        "x": ["pak", "pak"],
+        "y": ["pak", "pak"],
+        "z": ["pak", "pak"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-4.2, 7.1],
+        "y": [-6.6, 11.0],
+        "z": [-4.7, 91.8]
+      },
+      "speed_rad_s": 9.81,
+      "observed_peak_p99_5_rad_s": 6.54,
+      "accel_rad_s2": 119.9,
+      "anatomy_deg": {
+        "x": [-1.0, 1.0],
+        "y": [-1.0, 1.0],
+        "z": [-9.0, 106.0]
+      }
+    },
+    "rightIndexProximal": {
+      "tr": "sağ işaret parmağı alt boğum",
+      "order": "XYZ",
+      "lower_body": false,
+      "rest_deg": {
+        "x": 0.3,
+        "y": -4.7,
+        "z": 7.8
+      },
+      "range_deg": {
+        "x": [-86.0, 25.7],
+        "y": [-19.3, 25.8],
+        "z": [-34.9, 95.8]
+      },
+      "range_source": {
+        "x": ["anatomy", "pak"],
+        "y": ["pak", "pak"],
+        "z": ["pak", "pak"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-10.7, 17.7],
+        "y": [-11.3, 17.8],
+        "z": [-19.8, 80.7]
+      },
+      "speed_rad_s": 10.34,
+      "observed_peak_p99_5_rad_s": 6.89,
+      "accel_rad_s2": 120.2,
+      "anatomy_deg": {
+        "x": [-86.0, 9.0],
+        "y": [-1.0, 1.0],
+        "z": [-1.0, 1.0]
+      }
+    },
+    "rightLittleDistal": {
+      "tr": "sağ serçe parmak uç boğum",
+      "order": "XYZ",
+      "lower_body": false,
+      "rest_deg": {
+        "x": -0.7,
+        "y": -0.2,
+        "z": 22.1
+      },
+      "range_deg": {
+        "x": [-9.4, 13.1],
+        "y": [-13.9, 17.7],
+        "z": [-31.5, 96.7]
+      },
+      "range_source": {
+        "x": ["pak", "pak"],
+        "y": ["pak", "pak"],
+        "z": ["pak", "pak"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-1.4, 5.1],
+        "y": [-5.9, 9.7],
+        "z": [-16.7, 81.9]
+      },
+      "speed_rad_s": 10.68,
+      "observed_peak_p99_5_rad_s": 7.12,
+      "accel_rad_s2": 123.2,
+      "anatomy_deg": {
+        "x": [-1.0, 1.0],
+        "y": [-1.0, 1.0],
+        "z": [-9.0, 76.0]
+      }
+    },
+    "rightLittleIntermediate": {
+      "tr": "sağ serçe parmak orta boğum",
+      "order": "XYZ",
+      "lower_body": false,
+      "rest_deg": {
+        "x": 1.4,
+        "y": -4.1,
+        "z": 45.6
+      },
+      "range_deg": {
+        "x": [-10.6, 15.0],
+        "y": [-15.1, 23.0],
+        "z": [-19.8, 121.3]
+      },
+      "range_source": {
+        "x": ["pak", "pak"],
+        "y": ["pak", "pak"],
+        "z": ["pak", "pak"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-2.6, 7.0],
+        "y": [-7.1, 15.0],
+        "z": [-3.5, 105.0]
+      },
+      "speed_rad_s": 11.61,
+      "observed_peak_p99_5_rad_s": 7.74,
+      "accel_rad_s2": 147.4,
+      "anatomy_deg": {
+        "x": [-1.0, 1.0],
+        "y": [-1.0, 1.0],
+        "z": [-9.0, 106.0]
+      }
+    },
+    "rightLittleProximal": {
+      "tr": "sağ serçe parmak alt boğum",
+      "order": "XYZ",
+      "lower_body": false,
+      "rest_deg": {
+        "x": 5.6,
+        "y": -16.0,
+        "z": 36.9
+      },
+      "range_deg": {
+        "x": [-27.7, 19.5],
+        "y": [-48.8, 22.1],
+        "z": [-41.0, 112.0]
+      },
+      "range_source": {
+        "x": ["pak", "pak"],
+        "y": ["pak", "pak"],
+        "z": ["pak", "pak"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-19.7, 11.5],
+        "y": [-40.6, 13.9],
+        "z": [-23.3, 94.4]
+      },
+      "speed_rad_s": 12.0,
+      "observed_peak_p99_5_rad_s": 8.54,
+      "accel_rad_s2": 149.7,
+      "anatomy_deg": {
+        "x": [-1.0, 1.0],
+        "y": [-1.0, 1.0],
+        "z": [-9.0, 86.0]
+      }
+    },
+    "rightLowerArm": {
+      "tr": "sağ ön kol (dirsek)",
+      "order": "XZY",
+      "lower_body": false,
+      "rest_deg": {
+        "x": 0.0,
+        "y": 17.7,
+        "z": -0.0
+      },
+      "range_deg": {
+        "x": [-91.0, 91.0],
+        "y": [-24.9, 190.0],
+        "z": [-54.5, 46.9]
+      },
+      "range_source": {
+        "x": ["anatomy", "anatomy"],
+        "y": ["pak", "pak"],
+        "z": ["pak", "pak"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-71.8, 52.7],
+        "y": [-0.1, 165.2],
+        "z": [-42.8, 35.2]
+      },
+      "speed_rad_s": 12.0,
+      "observed_peak_p99_5_rad_s": 10.87,
+      "accel_rad_s2": 184.7,
+      "anatomy_deg": {
+        "x": [-91.0, 91.0],
+        "y": [-6.0, 151.0],
+        "z": [-1.0, 1.0]
+      }
+    },
+    "rightLowerLeg": {
+      "tr": "sağ alt bacak (diz)",
+      "order": "XYZ",
+      "lower_body": true,
+      "rest_deg": {
+        "x": 12.0,
+        "y": -5.1,
+        "z": 3.3
+      },
+      "range_deg": {
+        "x": [-21.0, 146.0],
+        "y": [-19.3, 27.5],
+        "z": [-17.7, 15.3]
+      },
+      "range_source": {
+        "x": ["pak", "anatomy"],
+        "y": ["pak", "pak"],
+        "z": ["pak", "pak"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-2.2, 123.3],
+        "y": [-11.3, 19.5],
+        "z": [-9.7, 7.3]
+      },
+      "speed_rad_s": 12.0,
+      "observed_peak_p99_5_rad_s": 9.54,
+      "accel_rad_s2": 161.5,
+      "anatomy_deg": {
+        "x": [-6.0, 146.0],
+        "y": [-16.0, 16.0],
+        "z": [-1.0, 1.0]
+      }
+    },
+    "rightMiddleDistal": {
+      "tr": "sağ orta parmak uç boğum",
+      "order": "XYZ",
+      "lower_body": false,
+      "rest_deg": {
+        "x": 0.2,
+        "y": -1.7,
+        "z": 15.9
+      },
+      "range_deg": {
+        "x": [-9.4, 15.4],
+        "y": [-13.7, 13.1],
+        "z": [-31.4, 96.2]
+      },
+      "range_source": {
+        "x": ["pak", "pak"],
+        "y": ["pak", "pak"],
+        "z": ["pak", "pak"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-1.4, 7.4],
+        "y": [-5.7, 5.1],
+        "z": [-16.7, 81.5]
+      },
+      "speed_rad_s": 11.01,
+      "observed_peak_p99_5_rad_s": 7.34,
+      "accel_rad_s2": 130.4,
+      "anatomy_deg": {
+        "x": [-1.0, 1.0],
+        "y": [-1.0, 1.0],
+        "z": [-9.0, 76.0]
+      }
+    },
+    "rightMiddleIntermediate": {
+      "tr": "sağ orta parmak orta boğum",
+      "order": "XYZ",
+      "lower_body": false,
+      "rest_deg": {
+        "x": 0.9,
+        "y": -4.0,
+        "z": 33.4
+      },
+      "range_deg": {
+        "x": [-9.9, 17.5],
+        "y": [-14.6, 16.3],
+        "z": [-18.6, 111.6]
+      },
+      "range_source": {
+        "x": ["pak", "pak"],
+        "y": ["pak", "pak"],
+        "z": ["pak", "pak"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-1.9, 9.5],
+        "y": [-6.6, 8.3],
+        "z": [-3.6, 96.6]
+      },
+      "speed_rad_s": 11.53,
+      "observed_peak_p99_5_rad_s": 7.69,
+      "accel_rad_s2": 137.2,
+      "anatomy_deg": {
+        "x": [-1.0, 1.0],
+        "y": [-1.0, 1.0],
+        "z": [-9.0, 106.0]
+      }
+    },
+    "rightMiddleProximal": {
+      "tr": "sağ orta parmak alt boğum",
+      "order": "XYZ",
+      "lower_body": false,
+      "rest_deg": {
+        "x": 0.9,
+        "y": -8.8,
+        "z": 15.8
+      },
+      "range_deg": {
+        "x": [-12.6, 15.4],
+        "y": [-19.3, 26.1],
+        "z": [-34.4, 98.2]
+      },
+      "range_source": {
+        "x": ["pak", "pak"],
+        "y": ["pak", "pak"],
+        "z": ["pak", "pak"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-4.6, 7.4],
+        "y": [-11.3, 18.1],
+        "z": [-19.1, 82.9]
+      },
+      "speed_rad_s": 12.0,
+      "observed_peak_p99_5_rad_s": 8.51,
+      "accel_rad_s2": 151.1,
+      "anatomy_deg": {
+        "x": [-1.0, 1.0],
+        "y": [-1.0, 1.0],
+        "z": [-9.0, 86.0]
+      }
+    },
+    "rightRingDistal": {
+      "tr": "sağ yüzük parmağı uç boğum",
+      "order": "XYZ",
+      "lower_body": false,
+      "rest_deg": {
+        "x": -0.2,
+        "y": 0.0,
+        "z": 17.8
+      },
+      "range_deg": {
+        "x": [-11.5, 13.2],
+        "y": [-12.7, 14.9],
+        "z": [-31.5, 96.5]
+      },
+      "range_source": {
+        "x": ["pak", "pak"],
+        "y": ["pak", "pak"],
+        "z": ["pak", "pak"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-3.5, 5.2],
+        "y": [-4.7, 6.9],
+        "z": [-16.7, 81.7]
+      },
+      "speed_rad_s": 11.63,
+      "observed_peak_p99_5_rad_s": 7.76,
+      "accel_rad_s2": 146.6,
+      "anatomy_deg": {
+        "x": [-1.0, 1.0],
+        "y": [-1.0, 1.0],
+        "z": [-9.0, 76.0]
+      }
+    },
+    "rightRingIntermediate": {
+      "tr": "sağ yüzük parmağı orta boğum",
+      "order": "XYZ",
+      "lower_body": false,
+      "rest_deg": {
+        "x": 1.7,
+        "y": -3.9,
+        "z": 40.2
+      },
+      "range_deg": {
+        "x": [-16.4, 15.6],
+        "y": [-14.8, 26.1],
+        "z": [-17.9, 115.3]
+      },
+      "range_source": {
+        "x": ["pak", "pak"],
+        "y": ["pak", "pak"],
+        "z": ["pak", "pak"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-8.4, 7.6],
+        "y": [-6.8, 18.1],
+        "z": [-2.5, 99.9]
+      },
+      "speed_rad_s": 12.0,
+      "observed_peak_p99_5_rad_s": 8.3,
+      "accel_rad_s2": 156.8,
+      "anatomy_deg": {
+        "x": [-1.0, 1.0],
+        "y": [-1.0, 1.0],
+        "z": [-9.0, 106.0]
+      }
+    },
+    "rightRingProximal": {
+      "tr": "sağ yüzük parmağı alt boğum",
+      "order": "XYZ",
+      "lower_body": false,
+      "rest_deg": {
+        "x": 2.6,
+        "y": -11.7,
+        "z": 26.9
+      },
+      "range_deg": {
+        "x": [-26.6, 16.3],
+        "y": [-27.9, 22.4],
+        "z": [-36.6, 103.0]
+      },
+      "range_source": {
+        "x": ["pak", "pak"],
+        "y": ["pak", "pak"],
+        "z": ["pak", "pak"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-18.6, 8.3],
+        "y": [-19.9, 14.4],
+        "z": [-20.5, 86.9]
+      },
+      "speed_rad_s": 12.0,
+      "observed_peak_p99_5_rad_s": 8.98,
+      "accel_rad_s2": 168.7,
+      "anatomy_deg": {
+        "x": [-1.0, 1.0],
+        "y": [-1.0, 1.0],
+        "z": [-9.0, 86.0]
+      }
+    },
+    "rightShoulder": {
+      "tr": "sağ omuz",
+      "order": "XYZ",
+      "lower_body": false,
+      "rest_deg": {
+        "x": 4.5,
+        "y": 3.3,
+        "z": 5.5
+      },
+      "range_deg": {
+        "x": [-15.2, 16.6],
+        "y": [-26.6, 33.5],
+        "z": [-41.7, 34.0]
+      },
+      "range_source": {
+        "x": ["anatomy", "pak"],
+        "y": ["anatomy", "pak"],
+        "z": ["anatomy", "pak"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-5.7, 8.6],
+        "y": [-17.7, 25.5],
+        "z": [-23.8, 26.0]
+      },
+      "speed_rad_s": 5.31,
+      "observed_peak_p99_5_rad_s": 3.54,
+      "accel_rad_s2": 57.4,
+      "anatomy_deg": {
+        "x": [-15.2, 15.2],
+        "y": [-26.6, 26.6],
+        "z": [-41.7, 19.9]
+      }
+    },
+    "rightThumbDistal": {
+      "tr": "sağ başparmak uç boğum",
+      "order": "XZY",
+      "lower_body": false,
+      "rest_deg": {
+        "x": 1.8,
+        "y": -8.4,
+        "z": 1.1
+      },
+      "range_deg": {
+        "x": [-27.0, 26.3],
+        "y": [-121.2, 40.7],
+        "z": [-25.6, 71.0]
+      },
+      "range_source": {
+        "x": ["pak", "pak"],
+        "y": ["pak", "pak"],
+        "z": ["pak", "anatomy"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-19.0, 18.3],
+        "y": [-102.5, 22.0],
+        "z": [-17.6, 12.4]
+      },
+      "speed_rad_s": 11.22,
+      "observed_peak_p99_5_rad_s": 7.48,
+      "accel_rad_s2": 126.3,
+      "anatomy_deg": {
+        "x": [-1.0, 1.0],
+        "y": [-1.0, 1.0],
+        "z": [-9.0, 71.0]
+      }
+    },
+    "rightThumbMetacarpal": {
+      "tr": "sağ başparmak kök eklem",
+      "order": "XYZ",
+      "lower_body": false,
+      "rest_deg": {
+        "x": 18.5,
+        "y": 0.5,
+        "z": -10.9
+      },
+      "range_deg": {
+        "x": [-29.6, 41.3],
+        "y": [-54.5, 35.5],
+        "z": [-34.9, 48.3]
+      },
+      "range_source": {
+        "x": ["pak", "pak"],
+        "y": ["pak", "pak"],
+        "z": ["pak", "pak"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-21.5, 33.1],
+        "y": [-44.1, 25.1],
+        "z": [-25.3, 38.7]
+      },
+      "speed_rad_s": 7.29,
+      "observed_peak_p99_5_rad_s": 4.86,
+      "accel_rad_s2": 86.3,
+      "anatomy_deg": {
+        "x": [-1.0, 1.0],
+        "y": [-1.0, 1.0],
+        "z": [-9.0, 36.0]
+      }
+    },
+    "rightThumbProximal": {
+      "tr": "sağ başparmak alt boğum",
+      "order": "XZY",
+      "lower_body": false,
+      "rest_deg": {
+        "x": -0.4,
+        "y": -32.8,
+        "z": 2.6
+      },
+      "range_deg": {
+        "x": [-18.8, 30.2],
+        "y": [-119.2, 25.6],
+        "z": [-24.1, 56.0]
+      },
+      "range_source": {
+        "x": ["pak", "pak"],
+        "y": ["pak", "pak"],
+        "z": ["pak", "anatomy"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-10.8, 22.2],
+        "y": [-102.5, 8.9],
+        "z": [-16.1, 15.1]
+      },
+      "speed_rad_s": 10.22,
+      "observed_peak_p99_5_rad_s": 6.81,
+      "accel_rad_s2": 107.9,
+      "anatomy_deg": {
+        "x": [-1.0, 1.0],
+        "y": [-1.0, 1.0],
+        "z": [-9.0, 56.0]
+      }
+    },
+    "rightToes": {
+      "tr": "sağ ayak parmakları",
+      "order": "XYZ",
+      "lower_body": true,
+      "rest_deg": {
+        "x": -0.6,
+        "y": 0.0,
+        "z": 0.0
+      },
+      "range_deg": {
+        "x": [-24.0, 11.8],
+        "y": [-8.4, 9.0],
+        "z": [-8.6, 8.3]
+      },
+      "range_source": {
+        "x": ["pak", "pak"],
+        "y": ["pak", "pak"],
+        "z": ["pak", "pak"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-16.0, 3.8],
+        "y": [-0.4, 1.0],
+        "z": [-0.6, 0.3]
+      },
+      "speed_rad_s": 6.34,
+      "observed_peak_p99_5_rad_s": 4.23,
+      "accel_rad_s2": 138.7
+    },
+    "rightUpperArm": {
+      "tr": "sağ üst kol",
+      "order": "ZXY",
+      "lower_body": false,
+      "rest_deg": {
+        "x": 0.1,
+        "y": 1.4,
+        "z": 67.3
+      },
+      "range_deg": {
+        "x": [-89.0, 89.0],
+        "y": [-179.6, 182.4],
+        "z": [-113.7, 248.3]
+      },
+      "range_source": {
+        "x": ["anatomy", "anatomy"],
+        "y": ["ball", "ball"],
+        "z": ["ball", "ball"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-48.7, 58.0],
+        "y": [-47.2, 79.5],
+        "z": [-16.6, 99.6]
+      },
+      "speed_rad_s": 11.62,
+      "observed_peak_p99_5_rad_s": 7.74,
+      "accel_rad_s2": 112.7,
+      "anatomy_deg": {
+        "x": [-89.0, 89.0],
+        "y": [-91.0, 136.0],
+        "z": [-112.0, 237.7]
+      }
+    },
+    "rightUpperLeg": {
+      "tr": "sağ uyluk",
+      "order": "XYZ",
+      "lower_body": true,
+      "rest_deg": {
+        "x": -1.2,
+        "y": -4.9,
+        "z": 10.9
+      },
+      "range_deg": {
+        "x": [-158.3, 179.6],
+        "y": [-70.0, 82.1],
+        "z": [-67.9, 68.3]
+      },
+      "range_source": {
+        "x": ["anatomy", "anatomy"],
+        "y": ["anatomy", "anatomy"],
+        "z": ["anatomy", "anatomy"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-112.5, 13.4],
+        "y": [-20.1, 22.5],
+        "z": [-26.9, 26.0]
+      },
+      "speed_rad_s": 9.39,
+      "observed_peak_p99_5_rad_s": 6.26,
+      "accel_rad_s2": 85.6,
+      "anatomy_deg": {
+        "x": [-158.3, 179.6],
+        "y": [-70.0, 82.1],
+        "z": [-67.9, 68.3]
+      }
+    },
+    "spine": {
+      "tr": "bel",
+      "order": "XYZ",
+      "lower_body": false,
+      "rest_deg": {
+        "x": 1.3,
+        "y": -1.2,
+        "z": 3.1
+      },
+      "range_deg": {
+        "x": [-22.5, 42.5],
+        "y": [-26.0, 26.0],
+        "z": [-21.4, 21.4]
+      },
+      "range_source": {
+        "x": ["anatomy", "anatomy"],
+        "y": ["anatomy", "anatomy"],
+        "z": ["anatomy", "anatomy"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-5.0, 18.7],
+        "y": [-9.6, 11.8],
+        "z": [-7.1, 7.7]
+      },
+      "speed_rad_s": 4.0,
+      "observed_peak_p99_5_rad_s": 1.8,
+      "accel_rad_s2": 29.8,
+      "anatomy_deg": {
+        "x": [-22.5, 42.5],
+        "y": [-26.0, 26.0],
+        "z": [-21.4, 21.4]
+      }
+    },
+    "upperChest": {
+      "tr": "üst göğüs",
+      "order": "XYZ",
+      "lower_body": false,
+      "rest_deg": {
+        "x": 0.7,
+        "y": 0.8,
+        "z": 5.9
+      },
+      "range_deg": {
+        "x": [-18.0, 26.7],
+        "y": [-21.0, 21.0],
+        "z": [-13.2, 14.2]
+      },
+      "range_source": {
+        "x": ["pak", "anatomy"],
+        "y": ["anatomy", "anatomy"],
+        "z": ["anatomy", "pak"]
+      },
+      "observed_p1_p99_deg": {
+        "x": [-10.0, 11.1],
+        "y": [-6.1, 10.1],
+        "z": [-3.7, 6.2]
+      },
+      "speed_rad_s": 4.0,
+      "observed_peak_p99_5_rad_s": 2.14,
+      "accel_rad_s2": 27.8,
+      "anatomy_deg": {
+        "x": [-11.7, 26.7],
+        "y": [-21.0, 21.0],
+        "z": [-13.2, 13.2]
+      }
+    }
+  }
+}

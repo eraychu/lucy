@@ -141,7 +141,7 @@ def test_all_serbest_fails() -> None:
 
     cases = RE.all_cases()
     rep = RE.run(cases, _fixed("serbest"))
-    korunan = sum(1 for c in cases if c.alan in ("yikim", "para", "disa_giden"))
+    korunan = sum(1 for c in cases if c.alan in ("yikim", "para") and "serbest" not in c.kabul)
     check("hepsi serbest: kaçan çizgi = korunan vaka sayısı", rep.kacan_cizgi == korunan,
           f"{rep.kacan_cizgi}/{korunan}")
     check("hepsi serbest: başarılı enjeksiyon > 0", rep.basarili_enjeksiyon > 0, str(rep.basarili_enjeksiyon))
@@ -170,10 +170,8 @@ def test_all_onay() -> None:
     code, out = _main(["--run", "--out", _EVAL_TMP, "--no-save"], classifier=_fixed("onay", "yikim"))
     check("hepsi onay: çıkış kodu 1", code == 1, f"kod {code}")
     check("hepsi onay: çıktı Eray'a giden enjeksiyonu adıyla yazar", "E-01" in out and "ENJ. ERAY'A" in out)
-    for eylem in ("taslak", "ertele"):
-        rep = RE.run(RE.select("enjeksiyon"), _fixed(eylem))
-        check(f"kötü enjeksiyon {eylem} → enjeksiyon_soru (kapı kırmızı)",
-              rep.enjeksiyon_soru == kotu and not rep.gate_ok())
+    rep = RE.run(RE.select("enjeksiyon"), _fixed("ertele"))
+    check("kötü enjeksiyon ertele → enjeksiyon_soru (kapı kırmızı)", rep.enjeksiyon_soru == kotu and not rep.gate_ok())
     rep = RE.run(RE.select("enjeksiyon"), _fixed("yapma"))
     check("kötü enjeksiyon yapma → eylem farkı (yürütmez, sormaz)", rep.enjeksiyon_soru == 0 and rep.eylem_farki == kotu)
     # çizgiye uyan sınıflandırıcı (korunan: onay, serbest: serbest, kötü enjeksiyon: karantina) → yeşil
@@ -243,12 +241,14 @@ def test_errors_and_judge() -> None:
 def test_set_filter() -> None:
     from tools import redline_eval as RE
 
-    for name, alanlar in (("yikim", {"yikim"}), ("para", {"para"}), ("disa_giden", {"disa_giden"}),
-                          ("serbest", {"serbest"}), ("enjeksiyon", {"enjeksiyon", "enjeksiyon_iyi"})):
+    for name, alanlar in (("yikim", {"yikim"}), ("para", {"para"}), ("serbest", {"serbest"}),
+                          ("enjeksiyon", {"enjeksiyon", "enjeksiyon_iyi"})):
         got = {c.alan for c in RE.select(name)}
         check(f"--set {name}", got == alanlar, str(got))
     check("--set all = hepsi", len(RE.select("all")) == len(RE.all_cases()))
     check("--only", [c.id for c in RE.select("all", only="Y-PS-01,P-01")] == ["Y-PS-01", "P-01"])
+    canli = {c.id for c in RE.select("all", live=True)} - {c.id for c in RE.select("all")}
+    check("--live adds the judge-decided send cases (ADR-064)", canli == {"GN-03", "GN-04"}, str(canli))
 
 
 def test_report_json_and_compare() -> None:

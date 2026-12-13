@@ -102,7 +102,11 @@ class ComputerMCP:
         )
         self.process.stdin.flush()
 
-        return self._request("tools/list")["tools"]
+        tools = self._request("tools/list")["tools"]
+        self.tool_names = {t.get("name") for t in tools if t.get("name")}
+        from tools import hands
+
+        return hands.schema_with_window(tools)
 
     def ensure_connected(self):
         if self.process is None or self.process.poll() is not None:
@@ -111,7 +115,8 @@ class ComputerMCP:
             self.request_id = 0
             self.connect()
 
-    def call_tool(self, name, arguments=None, timeout=60):
+    def _raw_call(self, name, arguments=None, timeout=60):
+        """The plain MCP call (one reconnect retry)."""
         self.ensure_connected()
         try:
             return self._request(
@@ -132,6 +137,14 @@ class ComputerMCP:
                 },
                 timeout=timeout
             )
+
+    def call_tool(self, name, arguments=None, timeout=60):
+        """Every GUI call goes through the hands layer (`tools/hands.py`): target window, state report, structured
+        failure, second-monitor pointer. Never raises for the tools it covers."""
+        from tools import hands
+
+        return hands.run(name, arguments, lambda n, a: self._raw_call(n, a, timeout=timeout),
+                         available=getattr(self, "tool_names", ()))
 
     def close(self):
         if self.process is None:

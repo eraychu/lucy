@@ -39,13 +39,42 @@ def _tarayici_oku(args: dict, b) -> str:
     return browser_read(_bolum(args))
 
 
+def _ilerleme(task_id: str):
+    """Research progress sink: one plain fact per real state change -> system.log and the agent event bus (audit trail /
+    UI subscribers). Nothing is spoken: a tool has no channel to Eray's ears (the chat loop's `on_progress` is fed by
+    the model's own text between tool calls)."""
+    def say(olgu: str) -> None:
+        try:
+            from core.system_log import system_log
+
+            system_log("info", "research", olgu, echo_console=False)
+        except Exception:  # noqa: BLE001 — a log sink never breaks the research
+            from core.jarvis_log import swallowed
+
+            swallowed()
+        try:
+            from core import agent_events
+
+            agent_events.emit("research_progress", task_id=task_id, text=str(olgu)[:200])
+        except Exception:  # noqa: BLE001
+            from core.jarvis_log import swallowed
+
+            swallowed()
+    return say
+
+
 def _arastir(args: dict, b):
     from tools.research import arastir, metin
 
     soru = str(args.get("soru") or "").strip()
     if not soru:
         return "[ARAŞTIRMA] soru boş"
-    return metin(arastir(soru, str(args.get("baglam") or ""), getattr(b, "cancel_event", None)))
+    # `b.question` = Eray's own words of this turn: the planner and the verdict read the scale he asked for ("small",
+    # "short", "the top three"), not only the model-written `soru` / `baglam`.
+    istek = str(getattr(b, "question", "") or "").strip()
+    tid = str(getattr(getattr(b, "beyin", None), "_agent_task_id", "") or "")
+    return metin(arastir(soru, str(args.get("baglam") or ""), getattr(b, "cancel_event", None),
+                         istek=istek, on_progress=_ilerleme(tid)))
 
 
 def _indir(args: dict, b) -> str:
@@ -89,7 +118,7 @@ ARACLAR = (
         yurut=_web_oku,
         etki='okuma',
         aileler=('web',),
-        kanallar=_BEYIN_ALT, grup='yeni', sira=1100,
+        kanallar=_BEYIN_ALT | frozenset({"yasam"}), grup='yeni', sira=1100,
     ),
     Arac(
         ad='web_research',

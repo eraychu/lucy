@@ -118,8 +118,12 @@ def prompt_places_irritation_at_lucy():
     i = SYSTEM.index("- tutum:")
     block = SYSTEM[i:SYSTEM.index("- guncel_bilgi_gerekir:")]
     check("her söz için yazılır" in block, "tutum is written for every utterance")
-    check("sinirlendiğini" in block and "sertliği" in block,
-          "irritation/complaint aimed at Lucy is a stance whose siddet is its harshness")
+    # 2026-12-08: a complaint / correction of how Lucy works is `elestiri` (feedback), no longer an insult; the
+    # insult is contempt aimed at her as a person, with its evidence quote the contemptuous part.
+    check("elestiri=" in block and "hakaret DEĞİLDİR" in block,
+          "feedback / complaint about how Lucy works is its own stance, not an insult")
+    check("KİŞİ olarak" in block and "hakaret kanıtı olamaz" in block,
+          "an insult is contempt aimed at her as a person, shown by the contemptuous quote")
     check("başka bir şeyden yakınmak" in block.lower(), "a complaint about something else stays out")
 
 

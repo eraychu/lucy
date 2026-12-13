@@ -1,0 +1,4 @@
+{"id":"own_a3_seated_stretch","title":"Otururken gerinir","meaning":{"does":"Otururken iki kolunu yukarı uzatır, hafifçe geriye yaslanır, başını kaldırır; sonra toparlanır.","short":"oturarak gerinir","you_did":"oturduğum yerden gerindim","feelings":["rahat","yorgun"],"fit":{"relaxed":0.8},"kind":"jest","quiet_desk":true},
+"base":"sit","layer":"upper","tempo":70,"steps":[
+{"beats":1.5,"hand_r":"up","hand_l":"up","fingers_r":"open","fingers_l":"open","lean":-0.4,"head":{"nod":-0.5}},
+{"beats":1,"hold":1,"lean":-0.5,"expr":{"relaxed":0.6}}]}

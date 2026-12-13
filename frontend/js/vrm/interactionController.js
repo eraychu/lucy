@@ -1,3 +1,4 @@
+import { isOff, onPool } from './bodyOff.js';
 import { clamp, damp } from '../anim_util.js';
 import { clientLog } from '../systemLog.js';
 
@@ -319,7 +320,8 @@ export class InteractionController {
     const now = performance.now();
     if (now - this._lastPetClip < PET_CLIP_COOLDOWN_MS) return;
     this._lastPetClip = now;
-    const pool = this.annoyance > 0.55 ? PET_POOL_ANGRY : PET_POOL_LOVE;
+    const pool = onPool(this.annoyance > 0.55 ? PET_POOL_ANGRY : PET_POOL_LOVE);   // config/body_off.json
+    if (!pool.length) return;
     const url = pool[Math.floor(Math.random() * pool.length)];
     const seated = ['sitting', 'ledge_sitting', 'lying_side', 'sleeping', 'sulking']
       .includes(String(this.getPosture?.() || ''));
@@ -376,19 +378,23 @@ export class InteractionController {
   }
 
   _moodGesture(now, state, held, sitting = false) {
-    if (!this.playClip || held || sitting || state !== 'idle' || this.pat.active) return;
+    // A passive view (not the lead, core/body_views) mirrors the lead's mood gestures instead of picking its own.
+    if (this.passive || !this.playClip || held || sitting || state !== 'idle' || this.pat.active) return;
     if (this.isBusy()) return;
     if (now - this._lastMoodGesture < 12000) return;
     if (this.annoyance > 0.62) {
       const base = 'animations/vrma_gen/mixamo/Gestures Pack Basic/';
       this._lastMoodGesture = now;
       const url = base + (Math.random() < 0.5 ? 'being cocky.vrma' : 'annoyed head shake.vrma');
+      if (isOff(url)) return;   // config/body_off.json
       clientLog('info', 'mood', `annoyed posture gesture → ${url.split('/').pop()} (annoyance=${this.annoyance.toFixed(2)})`);
       try { Promise.resolve(this.playClip(url)).catch(() => {}); } catch (e) { /* yoksay */ }
     } else if (this.affection > 0.72) {
       // `happy hand gesture` el sallamadır; okşanma/memnuniyet için Happy/Bashful.
       this._lastMoodGesture = now;
-      const url = MOOD_HAPPY_POOL[Math.floor(Math.random() * MOOD_HAPPY_POOL.length)];
+      const pool = onPool(MOOD_HAPPY_POOL);   // config/body_off.json
+      if (!pool.length) return;
+      const url = pool[Math.floor(Math.random() * pool.length)];
       clientLog('info', 'mood', `affection gesture → ${url.split('/').pop()} (affection=${this.affection.toFixed(2)})`);
       try { Promise.resolve(this.playClip(url)).catch(() => {}); } catch (e) { /* yoksay */ }
     }

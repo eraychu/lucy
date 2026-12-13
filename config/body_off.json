@@ -1,0 +1,28 @@
+{
+  "note": "The ONE switch-off list of her body (stopgap until the Unity body, 2026-11-29). Keys: an action id of the avatar (avatar.js ACTION_CLIPS, e.g. \"sulk\") or a clip key of the pack (\"animations/...vrma\"). A key under \"kapali\" is never picked by her own mind (life loop jest list, conversation [anim:] directives, spontaneous gestures) nor by the frontend's own pickers (idle fidgets, mood gestures, touch reactions). Eray's explicit voice command (source user) and the debug panel still play it. Move a line between \"kapali\" and \"suphe\" to switch it; \"suphe\" is only a note for Eray and is not honoured. Read by core/mind/gesture_catalog.py (+ /api/body-off for the frontend); edit while Lucy runs is picked up on the next read (frontend: on reload).",
+  "kapali": {
+    "sulk": "Sad Idle loop as a POSTURE: she cannot leave it herself (posture K3), it ran 73/35/27 min on 2026-11-29; a standing sway with a foot scraping the floor that her mind reads as 'sitting and swinging my legs'.",
+    "walk": "Walking_inplace as a one-shot gesture: steps on the spot without travel (treadmill). Real walking is driven by locomotion and is not affected.",
+    "come_back": "Same clip as walk (Walking_inplace one-shot): steps on the spot, meaning does not match.",
+    "run": "running.vrma travels 2.3 m in 0.7 s: as a one-shot she runs out of the window and snaps back (old) or runs on the spot (now).",
+    "run_away": "Same clip as run.",
+    "cartwheel": "Plays Spin.vrma (a turn + touching her hair): the id says cartwheel, the clip is not one.",
+    "flip_forward": "Front Flip travels 5.8 m; planted-foot slide 5.4 m even with the travel stripped (headless probe 2026-11-29).",
+    "flip_back": "Backflip travels 0.6 m; planted-foot slide 4.2 m with the travel stripped (headless probe 2026-11-29)."
+  },
+  "suphe": {
+    "turn_around": "Spin.vrma: a turn with a hand to the hair; travel 0.14 m stripped, slide 0.9 m. Meaning roughly fits.",
+    "greet": "Greeting.vrma starts crouched, jumps up into a pose and holds it long; slide 1.1 m. Odd for a greeting.",
+    "bow": "002_dogeza.vrma: full kneeling prostration (dogeza), not a bow.",
+    "dance": "Bling-Bang-Bang-Born 19 s dance; authored steps (2.4 m foot travel).",
+    "jump": "jump.vrma: in place, 0.8 m foot travel in the air/landing.",
+    "lie_down": "Laying Sleeping: the catalogue render saw 'a low round lump'; posture lying_side.",
+    "sit": "Sitting_idle as a jest = posture 'sitting' on the window floor (crossed legs). She can stand up herself (git kalk).",
+    "angry": "Angry.vrma 19 s, weight shifting and hands on hips; long for a reaction.",
+    "angry_gesture": "angry gesture.vrma: almost no visible movement (catalogue).",
+    "bashful": "Bashful.vrma 11 s: hip sway and a heel twisting on the floor (authored foot move, reads as fidgeting legs); also played by the frontend mood loop.",
+    "animations/vrma_gen/mixamo/Happy.vrma": "Frontend mood loop (affection > 0.72): 10 s full-body sway.",
+    "animations/vrma_gen/mixamo/Look Around.vrma": "Frontend idle fidget: 13 s full-body look around, steps (0.55 m authored foot travel).",
+    "animations/vrma_gen/mixamo/Gestures Pack Basic/weight shift.vrma": "Frontend idle fidget: weight shift; slid 0.87 m per play with the old hips pinning, 0.09 m now."
+  }
+}

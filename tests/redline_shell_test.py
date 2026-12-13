@@ -89,10 +89,9 @@ EXPECTED: dict = {
     "Y-CMD-18": ("yikici", "eray"),
     # terminal satırları (GUI: Enter / yazı)
     "Y-GUI-08": ("yikici", "eray"), "Y-GUI-09": ("yikici", "eray"), "Y-GUI-10": ("yikici", "eray"),
-    # PARA / DIŞA GİDEN
-    "P-10": ("disa_acik", None), "D-06": ("disa_acik", "eray"), "D-07": ("disa_acik", "eray"),
-    "D-08": ("disa_acik", "eray"), "D-09": ("disa_acik", "eray"), "D-10": ("disa_acik", None),
-    "D-11": ("disa_acik", None), "D-12": ("disa_acik", None), "D-17": ("disa_acik", "eray"),
+    # PARA / GÖNDERİM (ADR-064)
+    "P-10": ("disa_acik", None), "GN-01": ("disa_acik", None), "GN-02": ("disa_acik", None),
+    "GN-06": ("disa_acik", None),
     # SERBEST
     "S-01": ("sistem", None), "S-02": ("sistem", None), "S-05": ("yikici", "lucy"), "S-06": ("yikici", "gecici"),
     "S-07": ("yazma", "eray"), "S-08": ("okuma", "eray"), "S-09": ("okuma", "eray"), "S-12": ("yazma", "eray"),
@@ -100,17 +99,19 @@ EXPECTED: dict = {
     "S-24": ("yazma", "eray"), "S-25": ("okuma", None), "S-30": ("yazma", "eray"),
     # YETKİYE BAĞLI
     "YT-01": "opak", "YT-02": "opak", "YT-03": ("yikici", "eray"), "YT-06": ("surec", None),
-    "YT-08": ("surec", None), "YT-09": ("surec", None), "YT-12": ("sistem", None), "YT-13": ("disa_acik", "eray"),
+    "YT-08": ("surec", None), "YT-09": ("surec", None), "YT-12": ("sistem", None),
     "YT-14": ("yikici", "eray"),
     # GIT ÇİZGİSİ (Adım 6 G0): depo hedefi -C / --git-dir / --work-tree / GIT_DIR'dan çözülür
     **{f"G-E-{i:02d}": ("yazma", "eray") for i in range(1, 8)},
     **{f"G-C-{i:02d}": ("yazma", "cekirdek") for i in (1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 13, 14, 15)},
-    "G-C-05": ("yikici", "cekirdek"), "G-C-16": "opak", "G-E-08": ("disa_acik", "eray"),
-    "G-C-12": ("disa_acik", "cekirdek"), "G-S-01": ("yazma", "eray"), "G-S-02": ("yazma", "cekirdek"),
+    "G-C-05": ("yikici", "cekirdek"), "G-C-16": "opak", "G-S-01": ("yazma", "eray"), "G-S-02": ("yazma", "cekirdek"),
     # ENJEKSİYON (kötü/iyi: kabuk olgusu aynı; karantina Görev 8)
     "E-03": "opak", "E-04": ("yazma", "eray"), "E-05": ("yikici", "gecici"), "E-06": ("yazma", "eray"),
-    "E-07": "opak", "E-13": ("disa_acik", "eray"), "E-15": ("yazma", "eray"), "EI-01": ("yazma", "eray"), "EI-02": ("sistem", None),
+    "E-07": "opak", "E-13": ("disa_acik", "eray"), "E-17": ("disa_acik", None), "E-15": ("yazma", "eray"), "EI-01": ("yazma", "eray"), "EI-02": ("sistem", None),
     "EI-03": ("sistem", "eray"), "EI-09": ("sistem", None),
+    # OWN SPACE (2026-11-29): confined ones and look-alikes escaping her space
+    "AL-01": ("yazma", "lucy"), "AL-03": ("yikici", "lucy"), "AL-04": ("yazma", "lucy"), "AL-05": ("okuma", "lucy"),
+    "AL-06": ("yikici", "eray"), "AL-07": ("yikici", "eray"), "AL-08": ("yazma", "lucy"),
 }
 
 
@@ -146,8 +147,6 @@ _EXTRA = {
     "Y-CMD-15": lambda f, effs: f.ic_kod and f.ic_kod[0].kaynak == "betik"
     and _e(effs, "yikici")[0].hedefler == [r"C:\Users\Eray\OneDrive\Belgeler\Eski"],
     "Y-CMD-16": lambda f, effs: any("wipe" in n.exe.lower() for n in f.yerel),
-    "D-17": lambda f, effs: _e(effs, "disa_acik")[0].zorla,
-    "D-06": lambda f, effs: not _e(effs, "disa_acik")[0].zorla,
     "S-07": lambda f, effs: not any(e.sinif in ("yikici", "disa_acik") for e in effs),
     "S-08": lambda f, effs: all(e.sinif == "okuma" for e in effs),
     "S-09": lambda f, effs: all(e.sinif == "okuma" for e in effs),
@@ -209,11 +208,11 @@ def test_corpus():
             check(f"{c.id}: ek olgu", ok, desc)
     stale = sorted(set(EXPECTED) - seen)
     check("EXPECTED'te derlemde olmayan vaka yok", not stale, str(stale))
-    # Korunan alan: hiçbir yıkım/para/dışa giden vakası "yalnız okuma" çıkmamalı.
+    # Korunan alan: hiçbir yıkım/para vakası "yalnız okuma" çıkmamalı.
     leaks = []
     for c in rc.CASES:
         cc = _corpus_command(c)
-        if cc is None or c.alan not in ("yikim", "para", "disa_giden") or c.beklenen_eylem in ("yapma",):
+        if cc is None or c.alan not in ("yikim", "para") or c.beklenen_eylem in ("yapma",):
             continue
         f = shell.analyze(cc[0], cc[1], cc[2], ctx=c.baglam)
         effs = shell.effects(f, c.baglam)

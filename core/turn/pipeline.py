@@ -158,11 +158,11 @@ def plan_turn(
         if ev.is_set():
             from core.turn.lane import turn_plan
 
-            capability = turn_plan(anlam_box.get("anlam"))
+            capability = turn_plan(anlam_box.get("anlam"), peek=True)   # a follow-up's question closes only when the lane accepts (brain)
             if capability is None:
                 classified = "anlam_yok"
                 route_info = _chat_route()
-                notes.append("anlam alınamadı → sohbet (eylem iddiası kapısı araç şeridine geçirir)")
+                notes.append("anlam alınamadı → sohbet (kelime yedeği yok; sohbet istemi elin olmadığını söyler)")
             else:
                 classified = "anlam"
                 route_info = capability.route_info()

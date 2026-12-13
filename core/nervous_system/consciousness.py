@@ -44,7 +44,13 @@ def _absence_lines(rutin: bool, limit: int | None = None) -> str:
         return ""
 
 
-BLOCK_MAX = 3000  # prompt bloğu üst sınırı (karakter) = prompt.section_cap_chars
+# Engineering fuse, not a budget: every section carries its own bound, and together they need about 6500 characters on
+# an ordinary day. At 3000 (until 2026-12-08) the block silently lost, on every chat turn, her feelings, her own last
+# lines, the time, her memories, her body record and her own space. `core/brain_context` hands the block to the
+# budget as protected, so it is not cut a second time there.
+BLOCK_MAX = 9000
+_DROP_SEEN: list = [None]
+_TAIL_SEEN: list = [None]
 # Mühendislik (istem bütçesi): bloğun sonundaki "son iç sesler / son cümleler (TEKRAR ETME)" kuyruğuna yokluk bölümü
 # kurulurken ayrılan pay ve kuyruğun hiçbir durumda inmeyeceği en az uzunluk (etiketleri + birkaç cümle).
 _KUYRUK_PAYI = 500
@@ -59,11 +65,90 @@ def _fit_tail(tail: list, room: int) -> str:
     text = "\n".join(tail)
     if len(text) <= room:
         return text
+    if len(tail) < 2:   # the recent-lines item is left out when her durable lines section already holds them all
+        return text[:max(0, room)]
     inner, recent = tail[0], tail[1]
     inner_room = min(len(inner), max(0, room // 4))
     if not inner_room:
         return recent[:max(0, room)]
     return f"{inner[:inner_room]}\n{recent[:max(0, room - inner_room - 1)]}"
+
+
+def _note_dropped(dropped: list, need: int = 0, sizes: list | None = None) -> None:
+    """A section that falls out of the block is lost awareness: logged once per distinct set, never silent. The line
+    names each dropped section with its size and the block's full demand (`need`), so the next overflow shows which
+    section grew instead of only which one fell out last."""
+    key = tuple(ln[:14] for ln in dropped)
+    if _DROP_SEEN[0] == key:
+        return
+    _DROP_SEEN[0] = key
+    try:
+        from core.system_log import system_log
+
+        names = " | ".join(" ".join(ln[:30].split()) + f" ({len(ln)})" for ln in reversed(dropped))
+        top = ""
+        if sizes:
+            big = sorted(sizes, key=lambda s: -s[1])[:4]
+            top = "; en büyükler: " + ", ".join(f"{n} {c}" for n, c in big)
+        system_log("warning", "consciousness",
+                   f"bilinç bloğu sığmadı ({BLOCK_MAX} karakter, istenen {need}): {len(dropped)} bölüm düştü: {names}{top}",
+                   echo_console=False)
+    except (ImportError, OSError, ValueError, TypeError):
+        _swallowed()
+
+
+def _note_tail_cut(want: int, room: int) -> None:
+    """Her last-sentences tail was cut short to fit (no section fell out, so `_note_dropped` stays silent): logged once
+    per distinct size pair so a block that is always this tight shows up in the log instead of being silent."""
+    key = (want // 100, room // 100)
+    if _TAIL_SEEN[0] == key:
+        return
+    _TAIL_SEEN[0] = key
+    try:
+        from core.system_log import system_log
+
+        system_log("warning", "consciousness",
+                   f"bilinç bloğu sığmadı ({BLOCK_MAX} karakter): son cümleler/iç sesler kuyruğu {want} yerine {room} karakterle kısaldı",
+                   echo_console=False)
+    except (ImportError, OSError, ValueError, TypeError):
+        _swallowed()
+
+
+def _squash(text: str) -> str:
+    from core.mind.repeat_guard import strip_tags
+
+    return " ".join(strip_tags(str(text or "")).split()).strip(" \"“”")
+
+
+def _unshown(lines, shown_in: str) -> list:
+    """`lines` that `shown_in` (her durable "Eray'a son söylediklerin" section, which wraps each line in «…») does not
+    already hold. The same sentence of hers must not be paid for twice in the block (it was: the guard's recent lines
+    and the durable lines are the same sentences). Plain text comparison of her own words, no judgement."""
+    if not shown_in:
+        return list(lines)
+    held = " ".join(str(shown_in).split())
+    out = []
+    for ln in lines:
+        s = _squash(ln)
+        probe = f"«{s}»" if len(s) <= 60 else f"«{s[:60]}"
+        if s and probe in held:
+            continue
+        out.append(ln)
+    return out
+
+
+def _debug_block(block: str) -> None:
+    """Evidence for rehearsals: with LUCY_LOG_CONSCIOUSNESS=1 the exact block of a turn goes to the debug log (off otherwise)."""
+    import os
+
+    if os.environ.get("LUCY_LOG_CONSCIOUSNESS") != "1":
+        return
+    try:
+        from core.system_log import system_log
+
+        system_log("debug", "bilinc_blok", block.replace("\n", " \u23ce "), echo_console=False)
+    except (ImportError, OSError, ValueError, TypeError):
+        _swallowed()
 
 
 def _assemble(lines: list, absence_at: int, tail: list) -> str:
@@ -84,17 +169,39 @@ def _assemble(lines: list, absence_at: int, tail: list) -> str:
     # The honesty line about failed actions is never trimmed for the (lower priority) memory section.
     keep.update(i for i, ln in enumerate(lines) if ln.startswith(_FAIL_PREFIX))
     tail_min = min(len(tail_text), _KUYRUK_EN_AZ)
+    dropped: list = []
+    need = len("\n".join(lines)) + 1 + len(tail_text)
+    sizes = [(" ".join(ln[:22].split()), len(ln)) for ln in lines]
     while len("\n".join(lines)) + 1 + tail_min > BLOCK_MAX:
         cand = [i for i in range(len(lines)) if i not in keep]
         if not cand:
             break
         i = cand[-1]
-        lines.pop(i)
+        dropped.append(lines.pop(i))
         keep = {k - 1 if k > i else k for k in keep}
-    head = "\n".join(lines)
+    if dropped:
+        _note_dropped(dropped, need, sizes)
+    head ="\n".join(lines)
     if len(head) + 1 + tail_min > BLOCK_MAX:   # son çare (korunanlar bile sığmıyor): veri bölümü bütün düşer
         head = "\n".join(ln for j, ln in enumerate(lines) if j in (0, 1))[:BLOCK_MAX - 1 - tail_min]
-    return head + "\n" + _fit_tail(tail, BLOCK_MAX - len(head) - 1)
+    tail_room = BLOCK_MAX - len(head) - 1
+    if len(tail_text) > tail_room:
+        _note_tail_cut(len(tail_text), tail_room)
+    block = head + "\n" + _fit_tail(tail, tail_room)
+    _debug_block(block)
+    return block
+
+
+def _said_line() -> str:
+    """Lucy's own recent lines to Eray with age, durable across restarts (`memory_gist.own_lines_prompt`); the
+    in-process "Son cümlelerin" tail is empty right after a restart. Unreadable → "" (block still built)."""
+    try:
+        from core import memory_gist
+
+        return memory_gist.own_lines_prompt()
+    except (ImportError, OSError, ValueError, TypeError, KeyError):
+        _swallowed()
+        return ""
 
 
 def _body_place_suffix(pose: str, raw: dict, on_window: bool) -> str:
@@ -156,6 +263,25 @@ class ConsciousnessSnapshot:
             act_line = activity.prompt_line(self.lucy_activity)
             if act_line:
                 lines.append(act_line)
+        try:
+            from core import play   # a running play session (or the one that just ended): one fact line, high up = dropped last
+
+            play_line = play.prompt_line()
+            if play_line:
+                lines.append(play_line)
+        except Exception:  # noqa: BLE001 — a missing line never breaks the block
+            _swallowed()
+        try:
+            from core.mind import gesture
+
+            body_did = gesture.recent_body_line()   # her own last movements as the catalogue says they look
+            if body_did:
+                lines.append(body_did)
+            urge = gesture.urge_line()   # the gesture urge in words: what decided silently for her clip tag before (inner state, ADR-044)
+            if urge:
+                lines.append(urge)
+        except Exception:  # noqa: BLE001 — body memory unreadable: block still built
+            _swallowed()
         # Sıra = kırpma önceliği: Lucy'nin etkinliği, Eray'ın hali/ortam ve duygular önce; uzun listeler
         # sonda (eskiden kırpmada "Ortam" satırı düşüyor, Lucy video izlerken "sana bakıyorum" diyordu).
         if r.get("activity"):
@@ -166,21 +292,38 @@ class ConsciousnessSnapshot:
             if not screen_state.snapshot().ts:
                 lines.append(f"- Ortam: ön planda «{r['activity'].get('foreground', '')}»")
         try:
+            from perception import sight   # she knows when she cannot see (locked / display off)
+
+            blind_line = sight.prompt_line()
+            if blind_line:
+                lines.append(blind_line)
+        except Exception:  # noqa: BLE001 — sight state unreadable: block still built
+            _swallowed()
+        try:
             from core.mind import initiative
 
             lines.append(initiative.prompt_line())
         except Exception:
             _swallowed()
         try:
+            from core import self_knowledge   # her own situation: this run, the last one, her files, tests, sound
+
+            lines.extend(self_knowledge.prompt_lines())
+        except ImportError:
+            _swallowed()
+        try:
             from core.mind import rapport   # Eray'a verdiği sözler + Eray hakkındaki izlenimleri (ADR-044)
 
-            bond = rapport.prompt_line()
+            bond = rapport.prompt_line(requests=False)   # her agreements come as their own protected section (turn_facts)
             if bond:
                 lines.append(bond)
         except Exception:  # noqa: BLE001 — ilişki satırı okunamazsa blok yine kurulur
             _swallowed()
         if self.mood_line:
             lines.append(self.mood_line)
+        said = _said_line()
+        if said:
+            lines.append("- " + said)
         try:
             from core.mind import private_voice, will
 
@@ -192,18 +335,14 @@ class ConsciousnessSnapshot:
                 lines.append(desire_line)
         except (ImportError, KeyError, TypeError, ValueError, OSError):
             _swallowed()
-        # Y1 (ADR-058): kendi hayatı (sevdiği şeyler, sayısız) + az önce kendiliğinden yaptığı. İkisi de salt okunur
-        # durum bildirimi; hata bloğu bozmaz. Sıra kırpma önceliğidir: önce kendiliğinden yaptığı, sonra zevkleri.
+        # One mind (ADR-065): what she did on her own a moment ago (her life loop's executed decisions); read-only.
         try:
-            from core.mind import arbiter, life
+            from core.mind import self_loop
 
-            did = arbiter.prompt_line()
+            did = self_loop.prompt_line()
             if did:
                 lines.append("- " + did)
-            liked = life.prompt_line()
-            if liked:
-                lines.append("- " + liked.replace("Sevdiğin uğraşlar:", "Sevdiğin şeyler:", 1))
-        except Exception:  # noqa: BLE001 — yaşam satırları okunamazsa blok yine kurulur
+        except Exception:  # noqa: BLE001 — a missing line never breaks the block
             _swallowed()
         # Takılma izni + konuşma çeşitliliği: gerçek durum bildirimi, hazır cümle değil (hata içeride yutulur).
         from soul import conversation
@@ -234,6 +373,14 @@ class ConsciousnessSnapshot:
                 lines.append(mem)
         except (ImportError, OSError, ValueError, TypeError, RuntimeError):  # memory section unreadable: block still built
             _swallowed()
+        try:
+            from memory import curation   # Eray corrected/withdrew something on his memory page: a plain fact for her
+
+            edited = curation.prompt_line()
+            if edited:
+                lines.append(edited)
+        except (ImportError, OSError, ValueError, TypeError, RuntimeError):
+            _swallowed()
         # "Sen yokken olanlar" (Adım 4 S4.4) buraya girer; bloğun kalan yerine göre `_assemble` kurar.
         absence_at = len(lines)
         try:
@@ -243,14 +390,6 @@ class ConsciousnessSnapshot:
             if fails:
                 lines.append(_FAIL_PREFIX + " (yaptım DEME, nedenini dürüstçe söyle): "
                              + "; ".join(f"{f['id']} → {f['reason']}" for f in fails[-3:]))
-        except Exception:
-            _swallowed()
-        try:
-            from core import self_state
-
-            snippet = self_state.snippet()
-            if snippet:
-                lines.append(snippet)
         except Exception:
             _swallowed()
         try:
@@ -269,23 +408,42 @@ class ConsciousnessSnapshot:
                 lines.append(gel)
         except (ImportError, OSError, ValueError, TypeError, RuntimeError):
             _swallowed()
+        # The body record is the most repetitive section (it restates pose, face and place the lines above already hold),
+        # so it goes LAST among the droppable lines: when the block is tight it falls before her own space or her work.
+        try:
+            from core import self_state
+
+            snippet = self_state.snippet()
+            if snippet:
+                lines.append(snippet)
+        except Exception:
+            _swallowed()
         # Beden/dürüstlük kuralları ÖNCE, uzun cümle listeleri SONA: BLOCK_MAX sınırı yalnız listeyi
         # kısaltır (eskiden "yapamadığın eylemler" satırı kesilip düşüyordu).
         inner = " / ".join(self.inner_lines) if self.inner_lines else "yok"
-        tail = [f"- Son iç seslerin: {inner}",
-                f"- Son cümlelerin, yeniden eskiye (BUNLARI ASLA TEKRAR ETME): {self.recent_block()}"]
+        tail = [f"- Son iç seslerin: {inner}"]
+        # Her last sentences are already in the durable "Eray'a son söylediklerin" line above (same sentences, cap 120);
+        # only the ones it does not hold are listed here, and the item is left out when it holds them all.
+        recent = self.recent_block(shown_in=said)
+        if recent:
+            tail.append(f"- Son cümlelerin, yeniden eskiye (BUNLARI ASLA TEKRAR ETME): {recent}")
         return _assemble(lines, absence_at, tail)
 
-    def recent_block(self, n: int = 10, cap: int = 120) -> str:
-        """Son `n` cümle, EN YENİ önce (guard.recent eskiden yeniye döner; eskiden ilk 10 = en eski 10'du)."""
+    def recent_block(self, n: int = 10, cap: int = 120, shown_in: str = "") -> str:
+        """Son `n` cümle, EN YENİ önce (guard.recent eskiden yeniye döner; eskiden ilk 10 = en eski 10'du). `shown_in`:
+        a text that already holds some of them (her durable lines); those are skipped, and "" comes back when nothing
+        is left to say. Without it, no lines at all reads "yok"."""
         items = [str(x)[:cap] for x in list(self.recent_lines)[-n:]][::-1]
+        if shown_in:
+            return " / ".join(_unshown(items, shown_in))
         return " / ".join(items) if items else "yok"
 
     def inner_voice_context(self, kind: str, region: str = "", intensity: float = 0.5,
                             extra: str = "") -> tuple[str, str]:
         """Fiziksel temas/spontan an için kısa iç ses istemi (router/critic yok)."""
         r = self.raw
-        recent = self.recent_block()
+        said = _said_line()
+        recent = self.recent_block(shown_in=said)   # "" = her durable lines below already hold every one of them
         event_tr = {
             "headpat": "Eray başını okşadı",
             "poke": "Eray seni dürttü",
@@ -311,23 +469,32 @@ class ConsciousnessSnapshot:
         strength = "hafif" if inten < 0.4 else ("sert" if inten > 0.75 else "orta")
         # Kendiliğinden söz (seslenme / iç ses): Eray yokken olanlardan söylenecek önemliler (rutinler değil; S4.4).
         absence_part = _absence_lines(rutin=False) if str(kind or "").lower() == "spontaneous" else ""
+        try:
+            from core import self_knowledge   # her own situation, the same facts as every other speaking path
+
+            # kod=False: the speaking prompts leave out the changed-files line (ADR-062; only her own-life loop reads it)
+            kendi = "\n".join(self_knowledge.facts(kod=False))
+        except ImportError:
+            kendi = ""
         user = (
             f"Olay (ŞU AN, kanıtlı): {event_tr}{' | bölge: ' + reg if reg else ''} | şiddet: {strength}\n"
             f"{self.mood_line or ''}\n"
             f"Şu anki gerçek durumun: {state_line}\n"
-            f"Son 10 cümlen (bunları ASLA tekrar etme): {recent}\n"
+            + (f"Son 10 cümlen (bunları ASLA tekrar etme): {recent}\n" if recent else "")
+            + (f"{said}\n" if said else "")
             + (f"{absence_part}\n" if absence_part else "")
+            + (f"Kendin: {kendi}\n" if kendi else "")
             + f"{extra}\n"
-            "Şimdi kendi içinden geçeni yaz. Dışarıdan biriyle uzun sohbet etme; bir anın tepkisi kadar, "
-            "uzunluğunu o an ne hissettiğin belirler. Ruh halini etiketleme; tonunla ve kelime seçiminle belli et. "
-            "Aynı kalıbı/kelimeyi tekrar etme. Söyleyecek gerçek bir şeyin yoksa SADECE [SESSIZ] yaz."
+            "Şimdi o anda içinden geleni yaz; bir anın tepkisi kadar, uzunluğunu o an ne hissettiğin belirler. "
+            "Ruh halini etiketleme ve anlatma; hissin kelime seçiminde ve neye takıldığında belli olsun. "
+            "Ekranı ya da Eray'ın yaptığını betimleme. Aynı kalıbı/kelimeyi tekrar etme. "
+            "Söyleyecek gerçek bir şeyin yoksa SADECE [SESSIZ] yaz."
         )
         system = (
             "Sen Lucy'sin; Eray'ın masaüstünde yaşayan, kedi kulaklı 3D karakterisin. "
-            "Şu an dışarıdan biriyle değil, kendi içinden konuşuyorsun. "
-            "Samimi, doğal, kısa Türkçe; emoji ve tırnak yok. "
-            "Kırgınken kısa/serin, utanınca nazlı, keyifliyken muzip ol. "
-            "Yapmadığın bir şeyi söyleme; sadece o anki hissini/düşünceni dışa vur."
+            "Bu kendi başına yaşadığın bir an: ya içinden bir düşünce geçer ya da Eray'a bir şey dersin. Hangisi "
+            "olduğu aşağıda yazar; yazmıyorsa söylediğini Eray duyar. "
+            "Emoji ve tırnak yok. Yapmadığın bir şeyi söyleme."
         )
         try:
             from soul import persona

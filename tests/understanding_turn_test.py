@@ -84,6 +84,75 @@ def decide_turn():
     check(D(A(hizli_eylem=[{"ad": "medya_sonraki"}])) == "hizli", "tek hızlı iş → beyin turu gerekmez")
     check(D(A(hizli_eylem=[{"ad": "medya_sonraki"}], hedefler=[{"eylem": "araştır"}])) == "cevap",
           "hızlı iş + başka hedef → tam tur (iş yarım kalmaz)")
+    # 2026-12-08: call-side "Efendim?" read as kime=belirsiz + tekrarla replayed her whole last line. The quick path is
+    # only for words said to her; an unclear addressee goes to a full turn (her mind decides with the whole context).
+    check(D(A(kime="belirsiz", guven=0.6, hizli_eylem=[{"ad": "tekrarla"}])) == "cevap",
+          "belirsiz + tekrarla → tam tur (son cevap kelimesi kelimesine tekrarlanmaz)")
+    check(D(A(kime="lucy", hizli_eylem=[{"ad": "tekrarla"}])) == "hizli", "Lucy'ye + tekrarla → hızlı yol (aynı)")
+    check(D(A(kime="belirsiz", hizli_eylem=[{"ad": "ses_kis"}])) == "cevap",
+          "belirsiz + ses_kis → tam tur (iş kaybolmaz, tam turda araçla yapılır)")
+    check(D(A(kime="baska", hizli_eylem=[{"ad": "medya_sonraki"}])) == "yok_say", "başkasına + hızlı iş → yok say (aynı)")
+    check(D(A(kime="baska", guven=0.4, hizli_eylem=[{"ad": "tekrarla"}])) == "cevap",
+          "emin olunamayan 'başkasına' + hızlı iş de tam tur")
+    check(D(A(durum_degisikligi=[{"tur": "programi_kapat"}], guven=0.95,
+              hizli_eylem=[{"ad": "tekrarla"}])) == "kapan", "kapan önceliği değişmez")
+    check(D(A(kime="belirsiz", durum_degisikligi=[{"tur": "programi_kapat"}], guven=0.95)) == "cevap",
+          "belirsiz sözdeki durum değişikliği zaten uygulanmaz (changes() yalnız Lucy'ye söyleneni sayar)")
+
+
+def posture_request_goes_to_her_full_reply():
+    """Review W2A S2: her posture tag is the only hand for a sit / lie / stand request, so a turn that carries one never
+    ends as a quick action, a status line or "feedback" (silent non-action). The other changes of the turn keep working;
+    the rollback switch (`beden.anlama_oynatir`) brings the old routing back. Understanding fields only, no words."""
+    from core.understanding.turn import decide_turn as D, posture_with_quick
+
+    for tur in ("otur", "uzan", "kalk"):
+        check(D(A(durum_degisikligi=[{"tur": tur}], cevap_gerekir=False)) == "cevap", f"{tur} alone, no reply asked -> full reply")
+        check(D(A(durum_degisikligi=[{"tur": tur}])) == "cevap", f"{tur} -> full reply")
+    check(D(A(durum_degisikligi=[{"tur": "otur"}, {"tur": "sessizlik"}], cevap_gerekir=False)) == "cevap",
+          "'otur ve sus' -> full reply (sus is applied by the understanding as before)")
+    check(D(A(durum_degisikligi=[{"tur": "otur"}], hizli_eylem=[{"ad": "ses_kis"}])) == "cevap",
+          "sit + a quick item -> full reply (the quick item runs silently after it)")
+    check(posture_with_quick(A(durum_degisikligi=[{"tur": "otur"}], hizli_eylem=[{"ad": "ses_kis"}])), "…and says so")
+    check(not posture_with_quick(A(durum_degisikligi=[{"tur": "otur"}])) and not posture_with_quick(A(hizli_eylem=[{"ad": "ses_kis"}]))
+          and not posture_with_quick(A(durum_degisikligi=[{"tur": "otur"}], hizli_eylem=[{"ad": "tekrarla"}])),
+          "no quick item / no posture request / only a repeat: not that case")
+    check(D(A(hizli_eylem=[{"ad": "ses_kis"}])) == "hizli", "a quick item alone is still the quick lane")
+    # The fold (1d): a `beden` clip / `git` walk is her own tag's: the turn is a full reply, never the quick lane.
+    for item in ({"ad": "beden", "nesne": "wave"}, {"ad": "beden", "nesne": "sit"}, {"ad": "git", "nesne": "bos_yer"},
+                 {"ad": "git", "nesne": "kenara_cekil"}):
+        check(D(A(hizli_eylem=[item])) == "cevap", f"{item['ad']} {item['nesne']} -> full reply (her tag)")
+    check(D(A(hizli_eylem=[{"ad": "beden", "nesne": "wave"}], cevap_gerekir=False)) == "cevap", "…even when the model said no reply is needed")
+    check(D(A(kime="baska", hizli_eylem=[{"ad": "beden", "nesne": "wave"}])) == "yok_say", "not for her: nothing is asked of her body")
+    wave_vol = A(hizli_eylem=[{"ad": "beden", "nesne": "wave"}, {"ad": "ses_kis"}])
+    check(D(wave_vol) == "cevap" and posture_with_quick(wave_vol), "wave + volume -> full reply, the volume runs silently after it")
+    check(not posture_with_quick(A(hizli_eylem=[{"ad": "beden", "nesne": "wave"}])), "a body item alone: nothing left for the late quick path")
+    check(not posture_with_quick(A(hizli_eylem=[{"ad": "git", "nesne": "bos_yer"}, {"ad": "tekrarla"}])), "body + repeat: not that case")
+    check(D(A(durum_degisikligi=[{"tur": "sessizlik"}], cevap_gerekir=False)) == "geri_bildirim", "sus alone: unchanged")
+    check(D(A(kime="baska", durum_degisikligi=[{"tur": "otur"}])) == "yok_say", "not for her: nothing is asked of her body")
+    check(D(A(kime="belirsiz", guven=0.6, durum_degisikligi=[{"tur": "otur"}], cevap_gerekir=False)) == "geri_bildirim",
+          "unclear addressee: changes() is empty, so no posture request is read from it")
+    check(D(A(durum_degisikligi=[{"tur": "uyu"}, {"tur": "otur"}])) == "uyu", "sleep keeps its priority")
+    with patch.dict(os.environ, {"JARVIS_BEDEN_ANLAMA_OYNATIR": "1"}):   # rollback: the old routing
+        check(D(A(durum_degisikligi=[{"tur": "otur"}], cevap_gerekir=False)) == "geri_bildirim", "rollback: old lane")
+        check(D(A(durum_degisikligi=[{"tur": "otur"}], hizli_eylem=[{"ad": "ses_kis"}])) == "hizli", "rollback: old quick lane")
+        check(not posture_with_quick(A(durum_degisikligi=[{"tur": "otur"}], hizli_eylem=[{"ad": "ses_kis"}])), "rollback: no late quick")
+        check(D(A(hizli_eylem=[{"ad": "beden", "nesne": "wave"}])) == "hizli" and D(A(hizli_eylem=[{"ad": "git", "nesne": "bos_yer"}])) == "hizli",
+              "rollback: a body item is the quick lane again")
+    # the typed path: "otur ve sus" is not answered with a short line that cannot carry the tag
+    from types import SimpleNamespace
+    from mind import turn_control as TC
+
+    prompts = []
+    fake = SimpleNamespace(generate_live_reaction=lambda p, fallback="": prompts.append(p) or "Tamam.")
+    two = A(durum_degisikligi=[{"tur": "otur"}, {"tur": "sessizlik"}])
+    with patch.dict(sys.modules, {"core.live_voice": fake}), patch.object(TC, "send_chat"), patch.object(TC, "set_chat_hold"):
+        check(not TC._reply_if_only_change(two, "otur ve sus", applied=["sessizlik"]) and not prompts,
+              "'otur ve sus' -> not a short change reply: the turn goes on to her full reply")
+        mute = A(durum_degisikligi=[{"tur": "sessizlik"}])
+        check(TC._reply_if_only_change(mute, "sus", applied=["sessizlik"]), "sus alone is still a short reply")
+        with patch.dict(os.environ, {"JARVIS_BEDEN_ANLAMA_OYNATIR": "1"}):
+            check(TC._reply_if_only_change(two, "otur ve sus", applied=["otur", "sessizlik"]), "rollback: the old short reply")
 
 
 def decide_interruption():
@@ -103,6 +172,23 @@ def decide_interruption():
     check(D(A(**dup)) == "hizli" and I(A(**dup), False) == "hizli", "hızlı işi tekrarlayan hedef tam tur açmaz")
     more = dict(dup, hedefler=dup["hedefler"] + [{"eylem": "söyle", "nesne": "hava durumu", "yetenek": "web"}])
     check(D(A(**more)) == "cevap" and I(A(**more), False) == "ekle", "hızlı iş + başka hedef = tam tur (CT1: eklenir)")
+    # Same rule for an interjection: a quick action runs blind only when the words were for her.
+    check(I(A(hizli_eylem=[{"ad": "ses_kis"}]), False) == "hizli", "araya giren + Lucy'ye + hızlı iş → hızlı (aynı)")
+    check(I(A(kime="belirsiz", hizli_eylem=[{"ad": "ses_kis"}]), False) == "ekle",
+          "araya giren belirsiz söz + hızlı iş kör çalışmaz: tam beyne eklenir (iş kaybolmaz)")
+    # T6 review S5: an unclear "Efendim?" / "ne dedin?" has nothing to join or re-run (a joined re-run repeats her whole first
+    # answer); it is a status question: no cut, her own call whether to say anything. A goal beside it still joins.
+    check(I(A(kime="belirsiz", guven=0.6, hizli_eylem=[{"ad": "tekrarla"}]), False) == "durum",
+          "araya giren belirsiz 'tekrarla' birleşmez / yeniden çalıştırmaz: durum")
+    check(I(A(kime="baska", guven=0.4, hizli_eylem=[{"ad": "tekrarla"}]), False) == "durum", "emin olunamayan 'başkasına' + tekrarla da durum")
+    check(I(A(kime="lucy", hizli_eylem=[{"ad": "tekrarla"}]), False) == "hizli", "Lucy'ye + tekrarla → hızlı yol (aynı)")
+    check(I(A(kime="belirsiz", hizli_eylem=[{"ad": "tekrarla"}, {"ad": "ses_kis"}]), False) == "ekle",
+          "belirsiz tekrarla + başka hızlı iş: iş kaybolmaz, eklenir")
+    check(I(A(kime="belirsiz", hizli_eylem=[{"ad": "tekrarla"}], hedefler=[{"eylem": "aç", "nesne": "x", "yetenek": "web"}]),
+            False) == "ekle", "belirsiz tekrarla + hedef: eklenir")
+    check(I(A(kime="baska", hizli_eylem=[{"ad": "ses_kis"}]), False) == "surdur", "başkasına söz işi kesmez (aynı)")
+    check(I(A(kime="baska", guven=0.4, hizli_eylem=[{"ad": "ses_kis"}]), False) == "ekle",
+          "emin olunamayan 'başkasına' + hızlı iş de eklenir")
     # Ölçüm 2026-11-19 22:59: "onu bırak, YouTube'u aç" → durdur + hedef; yeni istek kayboluyordu.
     check(I(A(durum_degisikligi=[{"tur": "durdur"}], hedefler=[{"eylem": "aç", "nesne": "YouTube"}]), False)
           == "yeni_istek", "durdur + yeni hedef → eski iş bırakılır, yeni istek yapılır")
@@ -118,11 +204,18 @@ def quick_actions_run_verified():
     with patch("tools.local.media_control", side_effect=lambda a: calls.append(("medya", a)) or "Sonraki parça."), \
          patch.object(T, "_quick_app", lambda n: True), \
          patch("tools.local.open_target", side_effect=lambda t: calls.append(("ac", t)) or "Uygulama başlatıldı: spotify"), \
-         patch("jarvis_bridge.send_action", side_effect=lambda i, p=None, source="": calls.append(("beden", i))):
-        done = T.run_quick(A(hizli_eylem=[{"ad": "medya_sonraki"}, {"ad": "uygulama_ac", "nesne": "Spotify"},
-                                         {"ad": "beden", "nesne": "dance"}]))
-    check(("medya", "next") in calls and ("ac", "Spotify") in calls and ("beden", "dance") in calls, f"işler yapılır: {calls}")
-    check(len(done) == 3 and all(d["ok"] for d in done), f"sonuçlar doğrulanmış kaydedilir: {done}")
+         patch("jarvis_bridge.send_action", side_effect=lambda i, p=None, source="": calls.append(("beden", i)) or True):
+        three = A(hizli_eylem=[{"ad": "medya_sonraki"}, {"ad": "uygulama_ac", "nesne": "Spotify"},
+                               {"ad": "beden", "nesne": "dance"}])
+        # Default (2026-12-12): a `beden` / `git` item is her own tag's, the quick lane runs the reflex items only.
+        done = T.run_quick(three)
+        check(("medya", "next") in calls and ("ac", "Spotify") in calls and ("beden", "dance") not in calls, f"reflexler yapılır, beden değil: {calls}")
+        check(len(done) == 2 and all(d["ok"] for d in done), f"sonuçlar doğrulanmış kaydedilir: {done}")
+        calls.clear()
+        with patch.dict(os.environ, {"JARVIS_BEDEN_ANLAMA_OYNATIR": "1"}):   # rollback: the old quick lane does it too
+            done = T.run_quick(three)
+        check(("medya", "next") in calls and ("ac", "Spotify") in calls and ("beden", "dance") in calls, f"rollback: işler yapılır: {calls}")
+        check(len(done) == 3 and all(d["ok"] for d in done), f"rollback: sonuçlar doğrulanmış kaydedilir: {done}")
     with patch.object(T, "_quick_app", lambda n: True), \
             patch("tools.local.open_target", side_effect=lambda t: "AÇMA HATASI: bulunamadı"):
         done = T.run_quick(A(hizli_eylem=[{"ad": "uygulama_ac", "nesne": "spotify"}]))
@@ -150,6 +243,7 @@ def main():
     schema_v2()
     with sakin_ruh_hali():
         decide_turn()
+        posture_request_goes_to_her_full_reply()
         decide_interruption()
     quick_actions_run_verified()
     voice_loop_has_no_keyword_gates()

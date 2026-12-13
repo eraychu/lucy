@@ -24,7 +24,9 @@ if _OK:
     import ctypes
     from ctypes import wintypes
 
-    _user32 = ctypes.windll.user32
+    # PRIVATE user32 (argtypes/restype below must not leak to the process-wide `windll.user32`; see
+    # tests/windll_shared_mutation_test.py).
+    _user32 = ctypes.WinDLL("user32", use_last_error=True)
     _dwm = ctypes.windll.dwmapi
     _WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
     _user32.IsWindowVisible.argtypes = [wintypes.HWND]
@@ -158,10 +160,85 @@ def _top_by_monitor() -> list[tuple[str, int, str]]:
     return sorted(rows, key=lambda r: r[0] != "ana monitör")
 
 
+# Shell windows that span a monitor but are not anything he watches (desktop, wallpaper host, taskbars).
+_SHELL_CLASSES = frozenset({"progman", "workerw", "shell_traywnd", "shell_secondarytraywnd"})
+_WS_CAPTION, _WS_THICKFRAME, _GWL_STYLE = 0x00C00000, 0x00040000, -16
+
+
+def covering_windows(skip_hwnds=()) -> list[tuple[int, tuple[int, int, int, int]]]:
+    """[(hwnd, monitor rect)] — monitors whose visible TOP real window covers the whole monitor (full screen or
+    borderless), z-order first. A sense, not a rule about apps: a window that merely fills the work area (a maximized
+    one: caption or sizing frame) does not count, small overlays above it are looked through, and a big window above
+    it (more than half of the monitor) means nothing covers that monitor. `skip_hwnds` = windows that never count
+    (Lucy's own)."""
+    if not _OK:
+        return []
+    skip = {int(h) for h in skip_hwnds or ()}
+    done: dict[int, tuple | None] = {}
+    infos: dict[int, tuple[int, int, int, int]] = {}
+    out: list[tuple[int, tuple[int, int, int, int]]] = []
+
+    class _MI(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT),
+                    ("dwFlags", wintypes.DWORD)]
+
+    def _monitor(mon: int):
+        if mon not in infos:
+            mi = _MI()
+            mi.cbSize = ctypes.sizeof(_MI)
+            if not _user32.GetMonitorInfoW(wintypes.HMONITOR(mon), ctypes.byref(mi)):
+                return None
+            r = mi.rcMonitor
+            infos[mon] = (int(r.left), int(r.top), int(r.right), int(r.bottom))
+        return infos[mon]
+
+    def _cb(hwnd, _lparam):
+        try:
+            h = int(hwnd or 0)
+            if h in skip or not _user32.IsWindowVisible(hwnd) or _user32.IsIconic(hwnd):
+                return True
+            mon = int(_user32.MonitorFromWindow(hwnd, 2) or 0)
+            if mon in done:
+                return True
+            m = _monitor(mon)
+            r = wintypes.RECT()
+            if m is None or not _user32.GetWindowRect(hwnd, ctypes.byref(r)):
+                return True
+            iw = max(0, min(int(r.right), m[2]) - max(int(r.left), m[0]))
+            ih = max(0, min(int(r.bottom), m[3]) - max(int(r.top), m[1]))
+            if iw * ih * 2 < (m[2] - m[0]) * (m[3] - m[1]):
+                return True                      # a small window / overlay: look through it
+            if _is_cloaked(hwnd):
+                return True
+            cls = ctypes.create_unicode_buffer(64)
+            _user32.GetClassNameW(hwnd, cls, 64)
+            title = _title(hwnd)
+            if cls.value.casefold() in _SHELL_CLASSES or title.casefold() in _IGNORED_TITLES or is_own_title(title):
+                return True
+            covers = int(r.left) <= m[0] and int(r.top) <= m[1] and int(r.right) >= m[2] and int(r.bottom) >= m[3]
+            if covers and _user32.IsZoomed(hwnd) and (int(_user32.GetWindowLongW(hwnd, _GWL_STYLE))
+                                                       & (_WS_CAPTION | _WS_THICKFRAME)):
+                covers = False                   # a maximized window with its frame: it fills the work area only
+            done[mon] = (h, m) if covers else None
+            if covers:
+                out.append((h, m))
+        except Exception:
+            _swallowed()
+        return True
+
+    try:
+        _user32.EnumWindows(_WNDENUMPROC(_cb), 0)
+    except Exception:
+        _swallowed()
+    return out
+
+
 # Başka yapay zekâ uygulamalarının SÜREÇ adları — kimlik kataloğu (D-2 / tur 3 #2). Başlıktaki kelimeye bakılmaz:
 # "CLAUDE.md - Visual Studio Code" ya da "ChatGPT vs Gemini - YouTube" YZ uygulaması değildir (ADR-043: regex yalnız
 # biçim işinde). Tarayıcı sekmesindeki bir YZ sitesi burada tanınmaz; genel kural görme isteminde (tools/vision).
-OTHER_AI_PROCS = frozenset({"claude.exe", "chatgpt.exe", "perplexity.exe", "copilot.exe"})
+# Claude yok: Claude penceresi rakip bir YZ değil, Lucy'nin Eray'la birlikte geliştirildiği yerdir (Eray 2026-11-29;
+# `core/self_knowledge.py`); kıskançlık da "başka YZ penceresi" satırı da onu saymaz.
+OTHER_AI_PROCS = frozenset({"chatgpt.exe", "perplexity.exe", "copilot.exe"})
 
 
 def _ai_titles(rows, proc_of) -> tuple[str, ...]:

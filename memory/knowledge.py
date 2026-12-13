@@ -279,3 +279,114 @@ def get_graph(limit=500):
             "nodes": [dict(row) for row in nodes],
             "edges": [dict(row) for row in edges],
         }
+
+# ---------------------------------------------------------------- curation hands (Eray's memory page, `memory/curation.py`)
+# Small single-purpose functions so the curation module never writes SQL against this store itself. A removed entity
+# is returned as a snapshot (entity row, relations, source links, embedding) that `restore_entity` can put back with
+# the same id, so a delete from the page is reversible.
+def _b64(blob):
+    import base64
+
+    return base64.b64encode(bytes(blob)).decode("ascii") if blob is not None else None
+
+
+def entity_snapshot(entity_id):
+    """Everything stored for one entity (None when it does not exist). JSON-serialisable."""
+    with connect() as db:
+        row = db.execute("SELECT * FROM entities WHERE id = ?", (int(entity_id),)).fetchone()
+        if row is None:
+            return None
+        rels = db.execute("SELECT * FROM relations WHERE source_entity_id = ? OR target_entity_id = ?",
+                          (row["id"], row["id"])).fetchall()
+        srcs = db.execute("""
+            SELECT es.excerpt AS excerpt, s.id AS source_id, s.source_type, s.title, s.content_hash, s.created_at
+            FROM entity_sources es JOIN sources s ON s.id = es.source_id WHERE es.entity_id = ?
+        """, (row["id"],)).fetchall()
+        emb = db.execute("SELECT * FROM entity_embeddings WHERE entity_id = ?", (row["id"],)).fetchone()
+    return {"entity": dict(row), "relations": [dict(r) for r in rels], "sources": [dict(s) for s in srcs],
+            "embedding": ({**dict(emb), "vector": _b64(emb["vector"])} if emb is not None else None)}
+
+
+def remove_entity(entity_id):
+    """Take one entity out of the graph (relations, source links and its embedding go with it through the foreign
+    keys). Returns its snapshot, or None when it did not exist. Every reader (recall, lookup, the graph view) sees it
+    gone at once: there is no second copy to invalidate besides the embedding matrix, whose cache key follows the rows."""
+    snap = entity_snapshot(entity_id)
+    if snap is None:
+        return None
+    with connect() as db:
+        db.execute("DELETE FROM entities WHERE id = ?", (int(entity_id),))
+    return snap
+
+
+def restore_entity(snap):
+    """Put a snapshot from `remove_entity` back with its original id. Returns (ok, reason)."""
+    import base64
+
+    ent = (snap or {}).get("entity") or {}
+    if not ent.get("id"):
+        return False, "kayıt bozuk"
+    with connect() as db:
+        if db.execute("SELECT 1 FROM entities WHERE id = ?", (ent["id"],)).fetchone():
+            return True, "zaten yerinde"
+        clash = db.execute("SELECT id FROM entities WHERE name = ? COLLATE NOCASE AND entity_type = ?",
+                           (ent["name"], ent["entity_type"])).fetchone()
+        if clash:
+            return False, "aynı adlı güncel bir kayıt var"
+        db.execute("INSERT INTO entities (id, name, entity_type, description, metadata_json, created_at, updated_at) "
+                   "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                   (ent["id"], ent["name"], ent["entity_type"], ent.get("description") or "",
+                    ent.get("metadata_json") or "{}", ent.get("created_at"), ent.get("updated_at")))
+        for r in snap.get("relations") or []:
+            ends = (r["source_entity_id"], r["target_entity_id"])
+            if all(db.execute("SELECT 1 FROM entities WHERE id = ?", (e,)).fetchone() for e in ends):
+                db.execute("INSERT OR IGNORE INTO relations (source_entity_id, target_entity_id, relation_type, weight, "
+                           "created_at) VALUES (?, ?, ?, ?, ?)",
+                           (*ends, r["relation_type"], r.get("weight", 1.0), r.get("created_at")))
+        for s in snap.get("sources") or []:
+            if db.execute("SELECT 1 FROM sources WHERE id = ?", (s["source_id"],)).fetchone() is None:
+                db.execute("INSERT INTO sources (id, source_type, title, content_hash, created_at) VALUES (?, ?, ?, ?, ?)",
+                           (s["source_id"], s["source_type"], s["title"], s.get("content_hash"), s.get("created_at")))
+            db.execute("INSERT OR IGNORE INTO entity_sources (entity_id, source_id, excerpt) VALUES (?, ?, ?)",
+                       (ent["id"], s["source_id"], s.get("excerpt") or ""))
+        emb = snap.get("embedding")
+        if emb and emb.get("vector"):
+            db.execute("INSERT OR REPLACE INTO entity_embeddings (entity_id, model, dim, text_hash, vector, updated_at) "
+                       "VALUES (?, ?, ?, ?, ?, ?)",
+                       (ent["id"], emb["model"], emb["dim"], emb["text_hash"], base64.b64decode(emb["vector"]),
+                        emb.get("updated_at")))
+    return True, ""
+
+
+def set_entity_text(entity_id, text, name=None):
+    """Eray's correction of one entity: the description (and optionally the name) is replaced. The old text is not
+    pushed into `history` (that is Lucy's own revision trail; the curation log keeps what he changed). The stale
+    embedding is dropped so semantic recall never matches the old wording; the next sync re-embeds. Returns the old
+    {"name", "description"} or None when the entity does not exist / the name would clash with another entity."""
+    clean = " ".join(str(text or "").split())
+    with connect() as db:
+        row = db.execute("SELECT id, name, entity_type, description FROM entities WHERE id = ?",
+                         (int(entity_id),)).fetchone()
+        if row is None:
+            return None
+        new_name = " ".join(str(name).split()) if name else row["name"]
+        if new_name != row["name"] and db.execute(
+                "SELECT 1 FROM entities WHERE name = ? COLLATE NOCASE AND entity_type = ? AND id != ?",
+                (new_name, row["entity_type"], row["id"])).fetchone():
+            return None
+        db.execute("UPDATE entities SET name = ?, description = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                   (new_name, clean, row["id"]))
+        db.execute("DELETE FROM entity_embeddings WHERE entity_id = ?", (row["id"],))
+    return {"name": row["name"], "description": row["description"] or ""}
+
+
+def list_entities(limit=5000):
+    """Rows for the memory page: entity + the type of its first source (where it came from). Newest first."""
+    with connect() as db:
+        rows = db.execute("""
+            SELECT e.id, e.name, e.entity_type, e.description, e.metadata_json, e.created_at, e.updated_at,
+                   (SELECT s.source_type FROM entity_sources es JOIN sources s ON s.id = es.source_id
+                    WHERE es.entity_id = e.id ORDER BY s.id LIMIT 1) AS source_type
+            FROM entities e ORDER BY e.updated_at DESC, e.id DESC LIMIT ?
+        """, (int(limit),)).fetchall()
+    return [dict(r) for r in rows]

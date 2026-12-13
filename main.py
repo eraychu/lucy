@@ -29,6 +29,11 @@ def main():
     print("\n================================")
     print("        LUCY ONLINE (v3.0)")
     print("================================")
+    try:   # start-up stage stamps (core/self_knowledge.phase): measurement only
+        from core import self_knowledge
+        self_knowledge.phase("beyin")
+    except Exception:  # noqa: BLE001 - a stamp never stops a start
+        _swallowed()
 
     mode = "voice"
     if "--text" in sys.argv or "-t" in sys.argv:
@@ -37,6 +42,11 @@ def main():
         print("[UYARI] Turn-based sesli mod kaldırıldı; normal sesli mod açılıyor.")
 
     jarvis = Jarvis()
+    try:   # splits the "beyin" -> "zihin" gap so a slow Jarvis() (DB, clients, tools) is told from the module load
+        from core import self_knowledge
+        self_knowledge.phase("jarvis")
+    except Exception:  # noqa: BLE001
+        _swallowed()
     from core import narration
     narration.bind(jarvis)   # anlatım otoritesi: "anlatma/sus" modele bırakılmadan durdurur (canlı test 3b)
     narration.clear_leftovers()   # anlatım oturum ömürlü: önceki oturumdan kalan 42 sn'lik iş sürmesin (Dilim 0)
@@ -48,6 +58,11 @@ def main():
     modules.load_builtin()  # olay abonelikleri (iç ses, izleme, etkileşim tepkisi)
     # Pencere kapanınca (daemon thread öldürülmeden önce) aynı temizlik çalışsın.
     lifecycle.register("modules", modules.shutdown_all)
+    try:
+        from core import self_knowledge
+        self_knowledge.phase("zihin")   # Jarvis(), narration, understanding, absence, load_builtin are done
+    except Exception:  # noqa: BLE001
+        _swallowed()
     lifecycle.register("brain", jarvis.close)
     from soul import mood
     lifecycle.register("mood", mood.flush)  # gecikmeli ruh hali yazımı kapanışta diske insin

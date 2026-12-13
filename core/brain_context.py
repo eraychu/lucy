@@ -17,6 +17,27 @@ from memory.skills import format_skills_context
 from soul import persona as _persona
 
 
+# What the chat lane's "no hands" fact covers, scoped to THIS reply. Until 2026-12-13 it read "Bu turda henüz bilgisayarda
+# hiçbir şey yapmadın: yapmadığın bir işi «yaptım» … diye söyleme": on a follow-up "yaptın mı?" that line forbade the very
+# word of the true answer and told her "nothing was done", so she disowned verified work from the previous turn ("Yaptım
+# diye bir şey diyemem", "Yaptım dedim hep, hâlbuki … hiçbir şey yapmadım": 5/16 follow-ups, drive 2026-12-13 12:46).
+# Now a fact with its scope: this reply has done nothing yet; the work records under her earlier replies stay true.
+PAST_WORK_FACT = ("Bu cevapta ellerin henüz bilgisayarda hiçbir şey yapmadı; bu cevapta yapılmamış bir işi yapılmış ya da "
+                  "yapılıyor diye anlatma. Önceki cevaplarının altındaki iş kayıtları («O cevabımın iş kaydı») o turlarda "
+                  "ellerinin gerçekte yaptıklarıdır ve geçerlidir: bu cevapta elinin boş olması onları geçersiz kılmaz.")
+# Chat-lane instruction (part 2 of the static prompt); an escalated turn swaps it for TOOL_SYSTEM_ADDON (core/brain.py).
+# 2026-11-30 (ADR-043): the old regex gate on her reply ("açıldı" → tool lane) is gone; what it guarded is told to her as
+# a fact instead: this lane has no hands, so nothing was done this turn (recorded results from context may be reported).
+CHAT_LANE_LINE = ("Doğrudan doğal Türkçe yanıt ver. Bu konuşma turunda araç listen kapalı ama ellerin ve gözlerin bir adım "
+                  "uzakta: ekrana bakmak, bir şeyi okumak, açmak ya da yapmak cevabı belirleyecekse `need_hands` aracını "
+                  "çağır, aynı tur hemen tüm araçlarınla sürer. Bu yüzden bakmak soruyu cevaplayacakken «göremiyorum» ya da "
+                  "«yapamıyorum» demek doğru cevap değildir; Eray'a ekranında ne olduğunu sorma, bak. " + PAST_WORK_FACT)
+# The same chat lane in a call that carries NO `need_hands` escape. Today both chat requests carry it (the spoken stream,
+# `Jarvis._stream_completion`, and the typed / API call in `_ask_impl`), so `_build_context` is called with the escape;
+# this line stays for a caller that builds a chat prompt for a request without the tool. The true situation of THAT call:
+# no hands this turn and no call that opens them, so nothing here may promise them (live review 2026-12-08, SHOULD 14).
+CHAT_LANE_LINE_NO_ESCAPE = ("Doğrudan doğal Türkçe yanıt ver. Bu konuşma turunda araç listen kapalı: ekrana bakamaz, bir "
+                            "şeyi okuyup açıp yapamazsın ve bu turun içinde ellerini açacak bir çağrın yok. " + PAST_WORK_FACT)
 _TR_DAYS = ("Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar")
 _TR_MONTHS = ("Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos",
               "Eylül", "Ekim", "Kasım", "Aralık")
@@ -44,13 +65,29 @@ def _dis_veri_izi(kaynak: str, metin, kapsam: bool = False) -> bool:
         return False
 
 
+def _time_left(run_at, now=None) -> str:
+    """A pending job's time left, as a fact (minutes alone cannot tell 13:03:36 from 13:03:00). "" past an hour."""
+    import time as _time
+
+    try:
+        left = float(run_at) - (_time.time() if now is None else float(now))
+    except (TypeError, ValueError):
+        return ""
+    if left <= 0:
+        return " (zamanı geldi, henüz çalışmadı)"
+    if left < 120:
+        return f" ({int(left)} sn sonra)"
+    if left < 3600:
+        return f" ({int(round(left / 60))} dk sonra)"
+    return ""
+
+
 def _now_context():
     """Modelin saati/tarihi uydurmaması için her turda verilen gerçek yerel zaman."""
     n = _datetime.datetime.now()
     return (
-        f"[ŞU AN]: {n.day} {_TR_MONTHS[n.month - 1]} {n.year} {_TR_DAYS[n.weekday()]}, {n:%H:%M} (yerel saat). "
-        "Hatırlatma ve zamanlamalarda bunu esas al; saat veya tarih uydurma."
-    )
+        f"[ŞU AN]: {n.day} {_TR_MONTHS[n.month - 1]} {n.year} {_TR_DAYS[n.weekday()]}, {n:%H:%M} (yerel saat)."
+    )   # a fact only: the scheduling rule lives in the tool lane (TOOL_SYSTEM_ADDON "ZAMANLAMA"), 2026-12-08
 
 
 # CT1 B2 (canlı test 1): Eray'ın geliştirme penceresi sürekli açık; ekran satırı her turda "yeni" gibi okunup
@@ -62,18 +99,84 @@ SCREEN_BACKGROUND_NOTE = (
 
 
 # ---- Otonom animasyon/duygu direktifleri + gerçek durum enjeksiyonu ----
-DIRECTIVE_INSTRUCTION = (
+DIRECTIVE_HEAD = (
     "[ANİMASYON & İFADE ETİKETLERİ]: Gerçekten bir şey hissettiğin anda cümlenin BAŞINA tek bir etiket "
     "grubu ekleyebilirsin: [anim: <jest>, ifade: <duygu>]. Çoğu cümlede etiket KULLANMA; ifade etiketi "
-    "tek başına da yeterlidir. Jestler (hafif, üst vücut): utan, başını_salla, el_salla, bakışını_kaçır, "
-    "iç_çek, sinirlen, selam, kutla. Abartılı hareketler (eğil/yere kapan, takla, dans, zıpla, dön) ve "
-    "yer/duruş değiştirenler (otur, yat, yürü, koş) yalnız Eray istediğinde ya da gerçekten yerindeyse; "
-    "zaten hissine göre süzülürler. Duygular: mutlu, üzgün, kızgın, şaşkın, sakin, utangaç, "
+    "tek başına da yeterlidir. "
+)
+DIRECTIVE_TAIL = (
+    "Duygular: mutlu, üzgün, kızgın, şaşkın, sakin, utangaç, "
     "kendinden_emin, nötr. Etiketler seslendirilmez. "
     "Sesli modda ayrıca ses tonu etiketi kullanabilirsin: [whisper], [laugh], [sigh], [gasp], "
     "[excited], [sad], [angry], [surprised], [pause]. Bunlar da seslendirilmez, sesin tonunu "
     "değiştirir; cümle başına en fazla bir ton etiketi ekle."
 )
+DIRECTIVE_NO_BODY = (
+    "Bedeninin hareketlerini şu an tanımıyorsun: [anim] kullanma, yalnız [ifade: <duygu>]. "
+)
+
+
+def directive_instruction() -> str:
+    """The `[anim]`/`[ifade]` instruction. The gestures are offered as "id — what the body really does" from the
+    body-knowledge catalogue (core/mind/gesture_catalog: looked at, not named), only for clips that are known; a body
+    with no catalogue is not offered any (unknown movements are not used)."""
+    try:
+        from core.mind import gesture_catalog as cat
+
+        cur = cat.current()
+        groups = {k: [(g, cat.short(g)) for g in sorted(cur) if cat.kind(g) == k and cat.short(g)] for k in cat.KINDS}
+    except Exception:  # noqa: BLE001 — a catalogue that cannot be read must not break the prompt
+        _swallowed()
+        groups = {}
+
+    def fmt(items):
+        return "; ".join(f"{g} = {d}" for g, d in items)
+
+    if not any(groups.values()):
+        return DIRECTIVE_HEAD + DIRECTIVE_NO_BODY + DIRECTIVE_TAIL
+    parts = [DIRECTIVE_HEAD, "Bedenin gerçekte şunları yapabilir (açıklama gerçek harekettir, adı değil): "]
+    if groups.get("jest"):
+        parts.append(f"hafif jestler: {fmt(groups['jest'])}. ")
+    if groups.get("abartili"):
+        parts.append(f"Abartılı hareketler: {fmt(groups['abartili'])}. ")
+    if groups.get("durus"):
+        parts.append(f"Yer/duruş değiştirenler: {fmt(groups['durus'])}. ")
+    try:   # the ids her posture hand really takes (sit / stand / lie; `gesture.own_posture`), only those the body offers
+        from core.mind import gesture
+
+        own = ", ".join(g for g, _d in groups.get("durus", []) if gesture.own_posture(g))
+    except Exception:  # noqa: BLE001 — a line that cannot be built is simply not said
+        _swallowed()
+        own = ""
+    if own:
+        parts.append(f"Oturmak, kalkmak, yatmak etiketini ({own}) yazarsan bedenin onu kendi kararın olarak yapar; "
+                     "yapamazsa bedenin sana ne olduğunu söyler. ")
+    try:   # the rest of the hand's vocabulary (the moves Eray can ask for), generated from the same table the tag parser reads
+        from core.understanding.schema import BEDEN_EYLEMLERI
+
+        offered = {g for items in groups.values() for g, _d in items}
+        from core.mind import gesture as _gest
+
+        # only moves a clip tag can play: walking has its own hand (`[yuru: yer]`), a window seat / the sulk pose their own way
+        extra = [g for g in BEDEN_EYLEMLERI if g not in offered and not _gest._is_body(g)]
+        hand = _gest.hand_on()
+    except Exception:  # noqa: BLE001 — a line that cannot be built is simply not said
+        _swallowed()
+        extra, hand = [], True
+    names = (f"Eray'ın isteyebileceği, yukarıda açıklaması olmayan hareketlerin adları da etiketle yazılır: {', '.join(extra)}. "
+             if extra else "")
+    if hand:   # her clip tag is her hand: the body does it unless it cannot (and then tells her why)
+        parts.append("Yazdığın hareket etiketini ([anim: <ad>]) beden yapar; yapamazsa ne olduğunu sana söyler. Eray bir hareket istediyse "
+                     "(el sallamak, zıplamak, dans, takla ...) etiketini yazmazsan oynamaz ve sonraki turda bunu görürsün. " + names
+                     + "Etiket sözle de sözsüz de çalışır. ")
+        parts.append("Abartılı hareketler yalnız Eray istediğinde ya da gerçekten yerindeyse; yorgunluğunu ve hareket isteğini "
+                     "bilinç bloğunda görürsün. ")
+    else:   # the rollback (`beden.anlama_oynatir`): the old dice still judge a tag Eray did not ask for
+        parts.append("Eray bir hareket istediyse (el sallamak, zıplamak, dans, takla ...) ve etiketini yazarsan beden onu istediği gibi "
+                     "oynatır (enerjine ya da keyfine bakmadan); yazmazsan oynamaz ve sonraki turda bunu görürsün. " + names
+                     + "Etiket sözle de sözsüz de çalışır. ")
+        parts.append("Abartılı hareketler yalnız Eray istediğinde ya da gerçekten yerindeyse; zaten hissine göre süzülürler. ")
+    return "".join(parts) + DIRECTIVE_TAIL
 
 
 MISSION_RECORDS_NOTE = (
@@ -103,8 +206,9 @@ class ContextMixin:
     """Jarvis'in tur istemi kurulumu (TurnPipeline sonrası `_ask_impl` çağırır)."""
 
     def _build_context(self, message, *, needs_tools, manage_only, memory_context,
-                       voice_mode, interrupted_context, routed_query):
-        """Tur istemini kur: (statik parçalar, dinamik bağlam). Statik ön ek cache'lenebilir."""
+                       voice_mode, interrupted_context, routed_query, chat_escape=True):
+        """Tur istemini kur: (statik parçalar, dinamik bağlam). Statik ön ek cache'lenebilir. `chat_escape`: the chat-lane
+        request of this turn carries the `need_hands` escape (False: the non-streaming chat call, which cannot escalate)."""
         runtime_summary = ""
         self_context = ""
         try:
@@ -118,10 +222,13 @@ class ContextMixin:
         try:
             pending_jobs = self.scheduler.list_jobs(limit=6)
             if pending_jobs:
-                jl = ["[ZAMANLANMIŞ İŞLER]"]
+                # Only `pending` rows come here: none has fired yet. Said as a fact, with the time left: at 13:03:24 a
+                # "@ 13:03" job beside "[ŞU AN] 13:03" read as "already fired" 12 s before it did (drive 2026-12-13).
+                jl = ["[ZAMANLANMIŞ İŞLER] (hiçbiri henüz çalışmadı, hepsi sırasını bekliyor)"]
                 for j in pending_jobs:
                     rep_note = f", her {int(j['interval_sec'] // 60)} dk tekrar" if j.get("interval_sec") else ""
-                    jl.append(f"- ID {j['id']} [{j['kind']}] {j['title']} @ {_fmt_when(j['run_at'])}{rep_note}")
+                    jl.append(f"- ID {j['id']} [{j['kind']}] {j['title']} @ {_fmt_when(j['run_at'])}"
+                              f"{_time_left(j['run_at'])}{rep_note}")
                 jobs_context = "\n".join(jl)
         except Exception:
             _swallowed()
@@ -141,19 +248,19 @@ class ContextMixin:
 
         # Statik prefix (cache'lenebilir) + dinamik bağlam ayrımı:
         # DeepSeek prefix cache yalnız değişmeyen ön eki tekrar kullanır.
-        parts = [(_persona.identity() or BASE_SYSTEM_PROMPT.strip())]
+        parts = [(_persona.identity(marks=False) or BASE_SYSTEM_PROMPT.strip())]   # marks: own segment (brain._system_messages)
         dyn = []
         # Ruh hali + fiziksel durum + son 10 cümle tek bilinç bloğundan gelir.
         # (Eski ayrı mood/self_state parçaları burada tekrar edilmez.)
-        # İzleme bağlamı: duyulan/görülen sahne zaten `watch_context` ile geliyor. Her turda
-        # `see_screen` çağrısı 3-5 sn ekliyordu; yalnız gerçekten yeni görsel ayrıntı gerekirse çağrılsın.
+        # İzleme bağlamı: duyulan/görülen sahnenin özeti `watch_context` ile geliyor. 2026-12-08: `see_screen` artık
+        # ekranın kendisini beyne veriyor (hızlı, ayrı model yok); "yalnız gerekirse bak" kuralı yerine gerçek hâli yazılır.
         try:
             from tools import video as _video_ctx
             if _video_ctx.is_listening():
                 dyn.append(
-                    "[İZLEME BAĞLAMI] Şu an videoyu birlikte izliyorsun; duyulan konuşma ve sahne "
-                    "sana zaten bağlam olarak geliyor. Soruya doğrudan cevap ver; `see_screen` "
-                    "yalnızca gerçekten yeni bir görsel ayrıntı gerekiyorsa çağır."
+                    "[İZLEME BAĞLAMI] Şu an videoyu birlikte izliyorsun; duyulan konuşma ve sahnenin özeti sana "
+                    "bağlam olarak geliyor. Bu özet taze bir bakıştan eskidir; ekrana bakmak (`see_screen`) hızlıdır "
+                    "ve ekranı kendi gözünle görürsün."
                 )
         except Exception:
             _swallowed()
@@ -162,7 +269,7 @@ class ContextMixin:
         elif needs_tools:
             parts.append(TOOL_SYSTEM_ADDON.strip())
         else:
-            parts.append("Doğrudan doğal Türkçe yanıt ver.")
+            parts.append(CHAT_LANE_LINE if chat_escape else CHAT_LANE_LINE_NO_ESCAPE)
         if runtime_summary:
             dyn.append(runtime_summary)
         if needs_tools and not manage_only:
@@ -200,9 +307,8 @@ class ContextMixin:
             dyn.append(
                 f"[YETENEK ENVANTERİ - GERÇEK]: Sürüm v{_man.get('version', '?')} | Toplam {len(self.tool_definitions)} araç "
                 f"(MCP {_mcp}, yerleşik {max(0, len(self.tool_definitions) - _mcp)}) | "
-                f"Doğrulanmış yetenek {len(_caps.get('tested') or [])} | Telefon arayüzü, birlikte video izleme ve log sistemi aktif. "
-                "Yetenekler hakkında sorulduğunda yalnızca bu bilgiye dayan; sayı ve özellik uydurma."
-            )
+                f"Doğrulanmış yetenek {len(_caps.get('tested') or [])} | Telefon arayüzü, birlikte video izleme ve log sistemi aktif."
+            )   # a fact only (2026-12-08: the "don't invent" imperatives stacked up across sections; one principle in persona)
         except Exception:
             _swallowed()
         if tasks_context:
@@ -223,8 +329,7 @@ class ContextMixin:
                         _ses = icerik.sar("video_sesi", _ses)
                     dyn.append(
                         "[BİRLİKTE İZLENEN VİDEONUN SESİ - az önce duyduklarından]\n" + _ses +
-                        "\nEray'la birlikte video izliyorsun; bu satırlar videodan duyduğun konuşmadır. "
-                        "Sorularını buna dayanarak yanıtla, duymadığın şeyi uydurma."
+                        "\nEray'la birlikte video izliyorsun; bu satırlar videodan duyduğun konuşmadır."
                     )
         except Exception:
             _swallowed()
@@ -244,12 +349,14 @@ class ContextMixin:
         if needs_tools and not manage_only and routed_query and routed_query != message.strip():
             dyn.append(f"[NİYET İPUCU]: Temiz görev/arama odağı -> {routed_query}")
         dyn.append(_now_context())
+        _bilinc = ""   # her consciousness block: bounded and ordered by its own module, never cut again by the budget
         try:
             from core import consciousness
 
             _snap = consciousness.prompt_block()
             if _snap:
                 dyn.append(_snap)
+                _bilinc = _snap
         except Exception:
             _swallowed()
         try:
@@ -271,22 +378,49 @@ class ContextMixin:
                 dyn.append(f"[TEKRAR ETME]: {_avoid}. Aynı hitabı/kalıbı art arda kullanma.")
         except Exception:
             _swallowed()
-        dyn.append(DIRECTIVE_INSTRUCTION)
+        # The [anim]/[ifade] instruction is a pure function of the body catalogue (`gesture_catalog.current()`, re-read
+        # only when the catalogue / clip pack / avatar.js / config/body_off.json change on disk): it belongs to the
+        # STABLE prefix. Kept in the per-turn block it was ~0.6k tokens billed uncached on every chat call; in the
+        # prefix it is cache-read, and the prefix changes exactly when the body list really changes (6e).
+        parts.append(directive_instruction())
         from perception import screen_state   # ADR-043 A4: ekranda şu an ne var — tek otorite, kırpılmaz
         _screen = screen_state.prompt_line()
         _dis_veri_izi("ekran_durumu", _screen)
         if _screen:
             _screen = f"{_screen} {SCREEN_BACKGROUND_NOTE}"   # CT1 B2: ekran arka plandır
             dyn.append(_screen)
+        _agreed = ""   # her standing agreements with Eray (his words, when) + the reading of misheard words
+        try:
+            from core.understanding import turn_facts
+            _agreed = turn_facts.turn_facts(message)
+            if _agreed:
+                dyn.append(_agreed)
+            # words the microphone heard that nobody understood are quoted in that block: third-party content as far as
+            # anyone knows, so they enter the turn's trace like a watched video's audio (security review 4, M1)
+            # The same class: words the understanding took as NOT said to her (another person, a call, a TV) and that
+            # the block quotes as overheard (`core/understanding/overheard`); never Eray's request to her. Traced first
+            # and from the block's own snapshot, so no other trace's failure and no later note can leave them out.
+            from core.understanding import overheard
+            _dis_veri_izi("duyulan_ses", overheard.quoted_texts(), kapsam=True)
+            # …and every live row incl. the ones she already answered (marked, no longer quoted): a later "evet, yap şunu"
+            # must not turn their words into an untraced argument (review W1 MF3). Trace only: no taint by past words.
+            _dis_veri_izi("duyulan_ses", overheard.texts(), kapsam=False)
+            _dis_veri_izi("duyulan_ses", turn_facts.unread_texts(), kapsam=True)
+        except Exception:
+            _swallowed()
         try:
             from core import config as _cfg
             before = sum(len(s) for s in dyn)
+            _whole = list(dyn)
             dyn, _cut = _fit_budget(dyn, _cfg.get("prompt.dynamic_budget_chars"),
-                                    _cfg.get("prompt.section_cap_chars"), protect=(DIRECTIVE_INSTRUCTION, _screen))
+                                    _cfg.get("prompt.section_cap_chars"), protect=(_screen, _agreed, _bilinc))
             if _cut:
                 from core.system_log import system_log
+                # which section lost its tail, and how much: a cut is lost context, so it is named (2026-12-08)
+                _named = "; ".join(f"«{' '.join(w[:40].split())}» {len(w)}→{len(k)}"
+                                   for w, k in zip(_whole, dyn) if w is not k)
                 system_log("info", "prompt", f"dinamik bağlam {before} → {sum(len(s) for s in dyn)} karakter "
-                                             f"({_cut} bölüm kısaltıldı)")
+                                             f"({_cut} bölüm kısaltıldı: {_named})")
         except Exception:
             _swallowed()
         return parts, dyn

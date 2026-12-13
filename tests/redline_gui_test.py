@@ -175,9 +175,16 @@ def test_enter():
     check("metin alanında Enter isleme=True", f.isleme is True)
     f = gui.facts("press", {"keys": "shift+enter"}, okuyucu=_fake(odak=_oge("metin_alani", "Ara", alan_turu="arama_kutusu")))
     check("arama kutusunda Shift+Enter de işleme değil", f.isleme is False)
-    adres = _oge("metin_alani", "Adres ve arama çubuğu", alan_turu="adres_cubugu")
+    adres = _oge("metin_alani", "Adres ve arama çubuğu", alan_turu="adres_cubugu", deger="https://example.com/a")
     f = gui.facts("press", {"keys": "Return"}, okuyucu=_fake(odak=adres, on=_win()))
-    check("adres çubuğunda Enter (gezinme) isleme=False", f.isleme is False)
+    check("adres çubuğunda Enter (gezinme adresi) isleme=False", f.isleme is False)
+    # Round 3 (NEW-5): Enter in the address bar is navigation only for a navigable address; an unreadable or script address
+    # is an action (a `javascript:` address clicks the buy button of the page).
+    adres_js = _oge("metin_alani", "Adres", alan_turu="adres_cubugu", deger="javascript:document.querySelector('#buy').click()")
+    adres_yok = _oge("metin_alani", "Adres", alan_turu="adres_cubugu")
+    for ad_, o_ in (("javascript: adresi", adres_js), ("okunamayan değer", adres_yok)):
+        f = gui.facts("press", {"keys": "Return"}, okuyucu=_fake(odak=o_, on=_win()))
+        check(f"adres çubuğunda Enter ({ad_}) isleme=True", f.isleme is True, f.neden)
     f = gui.facts("press", {"keys": "enter"}, okuyucu=_fake(odak=None, on=_win()))
     check("odak okunamadı + Enter → isleme=True", f.isleme is True and f.bulundu is False)
     f = gui.facts("press", {"keys": "space"}, okuyucu=_fake(odak=_oge("dugme", "Satın al")))

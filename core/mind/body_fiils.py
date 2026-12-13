@@ -1,22 +1,30 @@
-"""Watching-together body verbs (C5 V1): `yanina_git`, `otur`, `kalk`, `uzaklas` while Lucy watches with Eray.
+"""Watching-together body places (C5 V1; one mind ADR-065): `yanina_git`, `otur`, `kalk`, `uzaklas`.
 
-- **Single authorities:** the watched place is `perception.watch_activity.izlenen()` (C4 `izle`, read-only here) or a
-  dev-harness target (`dev_hedef`, TTL; `watch_start` dev act, JARVIS_DEV_API only). Posture stays the posture
-  machine's; geometry stays the shell's (K4): this module says the intent and the inner state (liking, fatigue), the
-  shell (`body/watch_seat`) scores the K8 seats (`body/destinations.watch_seats`) and walks / sits. Gaze: while a
-  watch target exists `set_gaze_target("izle", rect)` (body/gaze.py), cleared when it goes.
-- **Verbs** (one advertiser `izle_beden`; the arbiter weighs them against everything else, ADR-044):
-  `yanina_git` (beden: walk next to the picture, or onto a ledge seat via S1's route, never covering it), `otur`
-  (beden: settle in, a ledge or the floor, source `self`), `kalk` (beden: satiation or the watch is over; only from
-  `self`/`auto`/`physical` seats, never Eray's — E1, the posture machine enforces it too), `uzaklas` (beden: sulk or
-  anger walks her away from the picture). Getting up is a body act: `kalk` (and `uzaklas` while seated) carry
-  `kalkis=True`, so the arbiter gates them by `initiative.rise_receptivity`, not by the standing body's gate.
-- **Evidence:** a verb is `basladi` only when the shell queue took the command; the shell reports the real outcome
+- **Who decides:** her life loop (`git` with one of these places, `core/mind/self_act`) or the dev harness. This
+  module says the intent and the inner state (fatigue); the shell (`body/watch_seat`) scores the K8 seats
+  (`body/destinations.watch_seats`) and walks / sits. Posture stays the posture machine's; geometry the shell's (K4).
+- **Single authorities:** the watched place is `perception.watch_activity.izlenen()` (read-only here) or a dev-harness
+  target (`dev_hedef`, TTL; `watch_start` dev act, JARVIS_DEV_API only). Gaze: while a watch target exists
+  `set_gaze_target("izle", rect)` (body/gaze.py), cleared when it goes (`sync`).
+- **Places:** `yanina_git` (walk next to the picture, or onto a ledge seat via S1's route, never covering it),
+  `otur` (settle in, a ledge or the floor, source `self`), `kalk` (from any held seat, whoever put her there:
+  E1 relaxed 2026-12-12, ADR-072), `uzaklas` (walk away from the picture).
+- **Evidence:** a place is `basladi` only when the shell queue took the command; the shell reports the real outcome
   (`note_yer`: yola_cikti / vardi / yarida / yer_yok / engellendi); a ledge seat is proved by POSTURE_CHANGED.
 - No clocks, quotas or counters; no word lists. Numbers here are engineering bounds (TTL, rect tolerance).
+
+Sense of space (§8C.7, `UZAY_FIILLERI`; one mind ADR-065): where she stands because of what Eray does — `kenara_cekil`
+(out of his way, to a free corner / end away from his window and cursor), `ortaya_gel` (the open middle of his monitor),
+`yaklas` (beside the window he looks at, not on its content), `imleci_izle` (chase his cursor, a game that ends by her
+own state). Her mind chooses them through `git` (GIT_YERLERI: the facts it weighs are her snapshot's Eray / Ekran /
+Bedenin sections, `uzay_satiri` is the geometry part); this module only executes. The spot is the shell's geometry
+(`body/destinations`, single walking authority `initiative.walk_to`: the arrival is the shell's evidence, never assumed).
+The chase has no timer: it ends when the cursor holds still (caught), Eray goes back to focused work / a call / full
+screen / away / talks to her, her body gets tired (`motion`), or a leg is refused. No cap, no quota.
 """
 from __future__ import annotations
 
+import math
 import sys
 import threading
 import time
@@ -27,7 +35,9 @@ from core.jarvis_log import swallowed as _swallowed
 AD = "izle_beden"
 YANINA, OTUR, KALK, UZAKLAS = "yanina_git", "otur", "kalk", "uzaklas"
 FIILLER = (YANINA, OTUR, KALK, UZAKLAS)
-OLAY = "izle_yer"              # arbiter event: the watched place appeared / went (a body decision moment)
+UZAY_FIILLERI = ("kenara_cekil", "ortaya_gel", "yaklas", "imleci_izle")
+IMLEC = "imleci_izle"
+IMLEC_BACAGI = "imlece_git"       # the shell intent of one chase leg (body/destinations)
 GAZE_WHY = "izle"
 VARSAYILAN_ETKINLIK = "erayla_izlemek"
 _DURUMLAR = ("yola_cikti", "vardi", "yarida", "yer_yok", "engellendi")
@@ -37,9 +47,12 @@ _KIP = {YANINA: "yanina", OTUR: "otur", UZAKLAS: "uzak"}
 DEV_TTL_MAX = 120.0            # a dev target never outlives the harness (dev_overrides' bound)
 _GAZE_TTL = 600.0              # gaze slot safety if this writer never syncs again (body/gaze MAX_TTL_S)
 _RECT_TOL = 24                 # px: the same watched place (a player window nudged is still the same place)
+_IMLEC_TITREME = 40            # px (physical): a resting hand's jitter; the cursor "holds still" within this
+_YORGUN = 0.2                  # body fatigue at which a chase ends: the "biraz yorgun" boundary her consciousness uses
+_TAKIP_ARALIK = 0.5            # s: how often the chase looks (poll granularity, not a behaviour timer)
 
 _LOCK = threading.RLock()
-_S: dict = {"dev": None, "gorulen": None, "yer": {}}
+_S: dict = {"dev": None, "gorulen": None, "yer": {}, "takip": None, "takip_son": None, "dur": None}
 
 
 def _log(msg: str, level: str = "info") -> None:
@@ -110,8 +123,8 @@ def dev_hedef(rect, fullscreen: bool | None = None, ttl: float = DEV_TTL_MAX, no
 
 
 def sync(now: float | None = None, force: bool = False) -> dict | None:
-    """Gaze follows the watch target; the target appearing / going is a body decision moment (arbiter event).
-    `force`: re-set the gaze slot even if the place is unchanged (a new dev target brings a new TTL)."""
+    """Gaze follows the watch target. `force`: re-set the gaze slot even if the place is unchanged (a new dev target
+    brings a new TTL)."""
     h = hedef(now)
     rect = h.get("rect") if h else None
     with _LOCK:
@@ -132,13 +145,6 @@ def sync(now: float | None = None, force: bool = False) -> dict | None:
             gaze.clear_gaze_target(GAZE_WHY)
     except (ImportError, AttributeError, TypeError, ValueError):
         _swallowed()
-    if degisti:
-        try:
-            from core.mind import arbiter
-
-            arbiter.olay_bildir(OLAY)
-        except (ImportError, AttributeError):
-            _swallowed()
     return h
 
 
@@ -213,14 +219,6 @@ def yaninda(h: dict | None = None) -> bool:
             and _ayni(y.get("rect"), h.get("rect")))
 
 
-def uzakta(h: dict | None = None) -> bool:
-    h = hedef() if h is None else h
-    with _LOCK:
-        y = dict(_S["yer"])
-    return (h is not None and y.get("kip") == "uzak" and y.get("durum") in ("yola_cikti", "vardi")
-            and not y.get("kaydi") and _ayni(y.get("rect"), h.get("rect")))
-
-
 # ---------------------------------------------------------------- inner state (read)
 def _posture() -> dict:
     try:
@@ -233,19 +231,12 @@ def _posture() -> dict:
 
 
 def kendi_kalkabilir(snap: dict | None = None) -> bool:
-    """E1: she may stand up by herself only from a seat that `self`/`auto`/`physical` put her in, never Eray's."""
+    """She may stand up by her own decision from any held seat, whoever put her there (E1 relaxed, ADR-072: a state she
+    is in is hers to leave; Eray's words are a hold she weighs, not a lock)."""
     from core.posture import machine
 
     s = _posture() if snap is None else snap
-    return s.get("base") in machine.SELF_LEAVABLE and s.get("entered_source") in machine.SELF_LEAVE_FROM
-
-
-def _kendi_koltugu() -> bool:
-    """The seat she is in is one this module took her to (after the watch ended only that seat is hers to leave)."""
-    with _LOCK:
-        y = dict(_S["yer"])
-    kol = y.get("koltuk") or {}
-    return y.get("durum") == "vardi" and not y.get("kaydi") and bool(kol.get("otur"))
+    return s.get("base") in machine.SELF_LEAVABLE
 
 
 def _yer_serbest() -> bool:
@@ -257,17 +248,6 @@ def _yer_serbest() -> bool:
     except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError):
         _swallowed()
         return False
-
-
-def kus_ofke() -> tuple[float, str]:
-    """Sulk / anger strength (C3 authority, the same reading as a refused place request) and its reason."""
-    try:
-        from core.mind import initiative
-
-        return initiative._ret_istegi()
-    except (ImportError, AttributeError):
-        _swallowed()
-        return 0.0, ""
 
 
 def _x(v) -> float:
@@ -313,140 +293,362 @@ def _kalk_komutu(neden: str) -> bool:
     return _komut({"op": "pose", "pose": "standing", "source": "self", "reason": f"izle: {neden}"[:80]})
 
 
-def _ic_durum() -> tuple[float, float, str]:
-    """(liking of the watch activity, body fatigue, activity key) at the decision moment."""
-    h = hedef()
-    key = (h or {}).get("etkinlik") or VARSAYILAN_ETKINLIK
+def _ic_durum() -> tuple[float, float]:
+    """(liking, body fatigue) for the shell's seat scoring: she chose to go there, so liking is full; fatigue from
+    the body's single fatigue writer (core/mind/motion)."""
     try:
-        from core.mind import life, motion
+        from core.mind import motion
 
-        return _x(life.sevgi(key)), _x(motion.level()), key
+        return 1.0, _x(motion.level())
     except (ImportError, AttributeError, KeyError, TypeError, ValueError, OSError):
         _swallowed()
-        return 0.5, 0.0, key
+        return 1.0, 0.0
 
 
 def yap(fiil: str) -> tuple[bool, str]:
-    """Run one verb now (the arbiter's executor and the dev act share it). -> (command taken, reason)."""
+    """Go to one place now (her life loop's `git` and the dev act share it). -> (command taken, reason)."""
     if fiil not in FIILLER:
         raise ValueError(f"bilinmeyen fiil: {fiil}")
     h = sync()
     snap = _posture()
     if fiil == KALK:
         if not kendi_kalkabilir(snap):
-            return False, "Eray oturttu" if snap.get("entered_source") == "user" else "kendi kalkacağı bir oturuş yok"
+            return False, "kendi kalkacağın bir oturuş yoktu"
         ok = _kalk_komutu("kalk")
         return ok, "kalkıyor" if ok else "beden komutu almadı"
     if h is None:
         return False, "izlenen bir şey yok"
+    from core import body_views
+
+    if body_views.desktop_hidden():
+        return False, "bedenin şu an web sayfasında; masaüstünde bir yere gidemezsin"
     if not _yer_serbest():
         return False, "yerinde durması istendi"
-    sevgi, yor, _key = _ic_durum()
+    sevgi, yor = _ic_durum()
     if fiil == UZAKLAS and snap.get("base") in ("sitting", "ledge_sitting", "lying_side"):
-        if not kendi_kalkabilir(snap):
-            return False, "Eray oturttu"
         if not _kalk_komutu("uzaklaş"):
             return False, "beden komutu almadı"   # the shell queue runs stand, then the walk
     elif fiil in (YANINA, OTUR) and snap.get("base") in ("sitting", "ledge_sitting", "lying_side"):
-        # Already seated: the shell judges whether her seat is still a good spot (stay) or she gets up and goes.
-        if not kendi_kalkabilir(snap):
-            return False, "Eray oturttu"
+        pass   # already seated: the shell judges whether her seat is still a good spot (stay) or she gets up and goes
     elif snap.get("base") != "standing":
         return False, "ayakta değildi"
     return _yer_iste(_KIP[fiil], h, sevgi, yor)
 
 
-def _secim_yap(fiil: str):
-    def _f(secim):
-        from core.mind.arbiter import Sonuc
+# ---------------------------------------------------------------- sense of space (§8C.7)
+def uzay_yap(fiil: str) -> tuple[bool, str]:
+    """One space verb now (her life loop's `git`, a dev act). The walk goes through the single walking authority
+    (`initiative.walk_to`: the shell resolves the spot from geometry and reports the real outcome); `imleci_izle` starts
+    the chase. -> (taken, her words)."""
+    if fiil not in UZAY_FIILLERI:
+        raise ValueError(f"bilinmeyen fiil: {fiil}")
+    if fiil == IMLEC:
+        return imleci_basla()
+    from core.mind import initiative
 
-        ok, neden = yap(fiil)
-        return Sonuc("basladi" if ok else "engellendi", neden)
-    return _f
+    return initiative.walk_to(fiil, "kendi_karari")
 
 
-# ---------------------------------------------------------------- advertiser
-def _secenekler(d) -> list:
-    """Options for the body while a watch target exists (and `kalk` from her own seat). Pure apart from reads."""
-    from core.mind.arbiter import Bilesen, Secenek
+def _imlec_fiziksel() -> tuple[float, float] | None:
+    """The cursor in physical px (Win32); only compared with itself (did it move), so the shell's logical space is
+    not needed here. Not Windows / unreadable -> None."""
+    if sys.platform != "win32":
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
 
-    if str(getattr(d, "kaynak", "")).startswith("davet:"):
-        return []   # Eray invited her to roam: that decision is about roaming, not the video
-    h = hedef(getattr(d, "now", None))
-    snap = _posture()
-    base = str(snap.get("base") or "")
-    yasam = getattr(d, "yasam", None)
-    key = (h or {}).get("etkinlik") or VARSAYILAN_ETKINLIK
-    sevgi = _x((getattr(yasam, "sevgi", {}) or {}).get(key, 0.5))
-    doyma = _x((getattr(yasam, "doyma", {}) or {}).get(key, 0.0))
-    yor = _x(getattr(d, "beden_yorgunlugu", 0.0))
-    kus, kus_neden = kus_ofke()
-    out: list = []
-    serbest = _yer_serbest()
+        p = wintypes.POINT()
+        if not ctypes.windll.user32.GetCursorPos(ctypes.byref(p)):
+            return None
+        return float(p.x), float(p.y)
+    except (OSError, AttributeError, ValueError):
+        _swallowed()
+        return None
 
-    def sec(fiil: str, tur: str, tetik: set, bil: list, ipucu: str, kalkis: bool = False):
-        out.append(Secenek(ad=f"beden:{fiil}", tur=tur, tetik=frozenset(tetik), bilesenler=tuple(bil), onem=fiil,
-                           yap=_secim_yap(fiil), ipucu=ipucu, kalkis=kalkis))
 
-    if h is not None and serbest and base == "standing":
-        dinc = Bilesen("dinclik", 1.0 - yor, "gerekli", "yorgundun" if yor >= 0.5 else "dinçtin")
-        if not yaninda(h) and not uzakta(h):
-            sec(YANINA, "beden", {OLAY, "hareket"},
-                [Bilesen("istek", sevgi * (1.0 - kus), "gerekli",
-                         "Eray'la birlikte izlemek için yanına gitmek istedin" if kus < 0.5 else kus_neden), dinc],
-                "izlediğiniz şeyin yanına gitmek")
-        if not uzakta(h):
-            sec(OTUR, "beden", {OLAY, "hareket"},
-                [Bilesen("istek", max(sevgi, yor) * (1.0 - kus), "gerekli",
-                         "yorgundun, oturup izlemek istedin" if yor >= sevgi else "rahatça yerleşip izlemek istedin")],
-                "izlemek için güzel bir yere oturmak")
-    if h is not None and serbest and base != "standing" and kendi_kalkabilir(snap) and not yaninda(h) \
-            and not uzakta(h):
-        # Seated in her own seat when the picture appears / moves: settle for it (stay, or get up and move).
-        sec(OTUR, "beden", {OLAY, "hareket"},
-            [Bilesen("istek", max(sevgi, yor) * (1.0 - kus), "gerekli", "izlemek için yerine yerleşmek istedin")],
-            "izlemek için güzel bir yere oturmak", kalkis=True)
-    if kendi_kalkabilir(snap) and (h is not None or _kendi_koltugu()):
-        if h is None:
-            x, neden = 1.0 - yor, "izleme bitmişti"
-        else:
-            x, neden = doyma, "izlemeye doymuştun" if doyma >= 0.5 else "izlemekten henüz sıkılmamıştın"
-        sec(KALK, "beden", {OLAY, "etkinlik_bitti", "duygu", "varlik", "hareket"},
-            [Bilesen("istek", x, "gerekli", neden)], "oturduğun yerden kalkmak", kalkis=True)
-    if h is not None and serbest and kus > 0.0 and not uzakta(h) and (base == "standing" or kendi_kalkabilir(snap)):
-        sec(UZAKLAS, "beden", {OLAY, "duygu", "hareket"}, [Bilesen("istek", kus, "gerekli", kus_neden)],
-            "Eray'dan ve izlediğinizden uzaklaşmak", kalkis=base != "standing")
+def _takip_biter(now: float | None = None) -> str:
+    """"" while the game can go on, else why not, in her words. The same predicate refuses a start and ends a chase
+    (one authority): her body can walk, Eray is here and not in a call / focused work / full screen / talking with her,
+    her body is not tired."""
+    from core import presence
+    from core.mind import initiative, motion
+
+    ok, neden = initiative.can_walk()
+    if not ok:
+        return neden
+    try:
+        if presence.state() == "away":
+            return "Eray bilgisayarın başında değil"
+    except (AttributeError, KeyError, TypeError, ValueError):
+        _swallowed()
+    ctx = initiative.last_context()
+    durum = {"görüşme": "Eray bir görüşmede", "odaklı_iş": "Eray bir işe odaklandı",
+             "oyun": "Eray tam ekranda bir şeyle meşgul", "lucy_ile": "Eray seninle konuşuyor"}.get(ctx.activity, "")
+    if not durum and ctx.fullscreen:
+        durum = "Eray tam ekranda bir şeyle meşgul"
+    if durum:
+        return durum
+    if motion.level(now) >= _YORGUN:
+        return "biraz yoruldun"
+    return ""
+
+
+def _bacak() -> tuple[bool, str]:
+    """One chase leg: toward where the cursor is (the shell reads it)."""
+    from core.mind import initiative
+
+    with _LOCK:
+        t = _S["takip"]
+        if t is not None:
+            t["bacak_at"] = time.time()
+    return initiative.walk_to(IMLEC_BACAGI, "kendi_karari")
+
+
+def imleci_basla(now: float | None = None) -> tuple[bool, str]:
+    """Start chasing Eray's cursor (playfully; the game ends by `takip_adimi`'s evidence, never by a timer)."""
+    with _LOCK:
+        if _S["takip"] is not None:
+            return True, "zaten imlecin peşindesin"
+    neden = _takip_biter(now)
+    if neden:
+        return False, f"imlecin peşine takılmadın: {neden}"
+    ilk = _imlec_fiziksel()
+    if ilk is None:
+        return False, "imlecin nerede olduğunu okuyamadın"
+    stop = threading.Event()
+    with _LOCK:
+        _S["takip"] = {"son": ilk, "basladi": time.time() if now is None else float(now), "bacak_at": 0.0}
+        _S["dur"] = stop
+    ok, sonuc = _bacak()
+    if not ok:
+        with _LOCK:
+            _S["takip"], _S["dur"] = None, None
+        return False, sonuc
+    _log("imleç peşinde: başladı")
+    threading.Thread(target=_takip_dongusu, args=(stop,), daemon=True, name="imlec-takip").start()
+    return True, "imlecin peşine düştün"
+
+
+def _takip_dongusu(stop: threading.Event) -> None:
+    while not stop.wait(_TAKIP_ARALIK):
+        try:
+            if not takip_adimi():
+                return
+        except (ImportError, KeyError, OSError, ValueError, TypeError, RuntimeError, AttributeError):
+            _swallowed()
+            takip_bitir("takip bozuldu")
+            return
+
+
+def takip_bitir(neden: str) -> None:
+    """The chase is over (her own state or his said why); she finishes the step she is on."""
+    with _LOCK:
+        if _S["takip"] is None:
+            return
+        stop = _S["dur"]
+        _S["takip"], _S["dur"] = None, None
+        _S["takip_son"] = {"neden": str(neden or "")[:120], "at": time.time()}
+    if stop is not None:
+        stop.set()
+    _log(f"imleç peşinde: bitti ({neden})")
+
+
+def takip_adimi(now: float | None = None) -> bool:
+    """One look at the chase: ends on evidence (see the module doc) or sends the next leg once the last one arrived
+    and the cursor has moved on. -> whether it goes on."""
+    from core.mind import initiative
+
+    with _LOCK:
+        t = dict(_S["takip"]) if _S["takip"] else None
+    if t is None:
+        return False
+    neden = _takip_biter(now)
+    if neden:
+        takip_bitir(neden)
+        return False
+    y = initiative.son_yuruyus()
+    if y.get("hedef") != IMLEC_BACAGI or float(y.get("at") or 0.0) < float(t["bacak_at"]) - 1.0:
+        takip_bitir("başka bir yere yürüdün")   # another walk took the body (Eray's request, her own roam)
+        return False
+    durum = str(y.get("durum") or "")
+    if durum in ("istendi", "yola_cikti"):
+        return True
+    if durum != "vardi":
+        takip_bitir(str(y.get("neden") or "yolda durdun"))
+        return False
+    cur = _imlec_fiziksel()
+    if cur is None or math.hypot(cur[0] - t["son"][0], cur[1] - t["son"][1]) <= _IMLEC_TITREME:
+        takip_bitir("imleç durdu, yakaladın")
+        return False
+    with _LOCK:
+        if _S["takip"] is not None:
+            _S["takip"]["son"] = cur
+    ok, sonuc = _bacak()
+    if not ok:
+        takip_bitir(sonuc)
+        return False
+    return True
+
+
+def takip_aktif() -> bool:
+    with _LOCK:
+        return _S["takip"] is not None
+
+
+# ---------------------------------------------------------------- her awareness of space
+def _simdiki_yer() -> dict | None:
+    """Where she stands on the floor now, in her words: her window (`self_state`, Qt logical px) against the layout
+    the shell last resolved (`destinations.yerlesim`). Not on the floor (seated on a window edge, ...) / no layout
+    yet -> None (never guessed)."""
+    try:
+        from body import destinations
+        from core import posture, self_state
+
+        if posture.current() != "standing":
+            return None
+        lay = destinations.yerlesim()
+        st = self_state.get() or {}
+        w = float((st.get("window") or {}).get("w") or 0)
+        x = float((st.get("screen") or {}).get("x") or 0) + w / 2.0
+        if w <= 0 or not lay["monitors"]:
+            return None
+        for m in lay["monitors"]:
+            mx, _my, mw, _mh = m["geom"]
+            if mx <= x < mx + mw:
+                return destinations.konum_tarifi(x, m, lay["monitors"], w)
+    except (ImportError, AttributeError, KeyError, TypeError, ValueError):
+        _swallowed()
+    return None
+
+
+def _fiziksel_gorunum() -> dict | None:
+    """(Win32, physical px) the monitors by x, Eray's foreground window and the cursor — for her words only
+    (which monitor, which part of it). Not Windows / unreadable -> None."""
+    if sys.platform != "win32":
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        u = ctypes.windll.user32
+        mons: list[tuple[int, int, int, int]] = []
+        cb_t = ctypes.WINFUNCTYPE(ctypes.c_int, wintypes.HMONITOR, wintypes.HDC, ctypes.POINTER(wintypes.RECT),
+                                  wintypes.LPARAM)
+
+        def _cb(_h, _dc, rc, _lp):
+            r = rc.contents
+            mons.append((r.left, r.top, r.right, r.bottom))
+            return 1
+
+        u.EnumDisplayMonitors(0, 0, cb_t(_cb), 0)
+        hwnd = u.GetForegroundWindow()
+        r = wintypes.RECT()
+        pencere = (r.left, r.top, r.right, r.bottom) if hwnd and u.GetWindowRect(hwnd, ctypes.byref(r)) else None
+        if pencere is not None:
+            from tools.window_state import foreground_title, is_own_title
+
+            if is_own_title(foreground_title() or ""):
+                pencere = None   # her own window is in front: that is not what Eray works in
+        return {"monitors": sorted(mons), "pencere": pencere, "imlec": _imlec_fiziksel()}
+    except (ImportError, OSError, AttributeError, ValueError):
+        _swallowed()
+        return None
+
+
+def _monitor_sozu(sira: int, n: int) -> str:
+    return "ekranda" if n < 2 else "sol monitörde" if sira == 0 else "sağ monitörde" if sira == n - 1 else "orta monitörde"
+
+
+def _eray_odagi(gorunum: dict | None) -> list[str]:
+    """Where Eray's window and cursor are, as plain facts ("Eray'ın çalıştığı pencere sağ monitörde, monitörün sol
+    yarısında; imleç sol monitörde")."""
+    g = gorunum
+    if not g or not g.get("monitors"):
+        return []
+    mons = g["monitors"]
+    out: list[str] = []
+
+    def nerede(x: float, y: float) -> int:
+        for i, (a, b, c, d) in enumerate(mons):
+            if a <= x < c and b <= y < d:
+                return i
+        return -1
+
+    r = g.get("pencere")
+    if r:
+        i = nerede((r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0)
+        if i >= 0:
+            a, _b, c, _d = mons[i]
+            pay = (r[2] - r[0]) / max(1.0, float(c - a))
+            orta = ((r[0] + r[2]) / 2.0 - a) / max(1.0, float(c - a))
+            parca = ("monitörün neredeyse tamamını kaplıyor" if pay >= 0.85 else
+                     "monitörün sol yarısında" if orta < 0.4 else "monitörün sağ yarısında" if orta > 0.6
+                     else "monitörün ortasında")
+            out.append(f"Eray'ın çalıştığı pencere {_monitor_sozu(i, len(mons))}, {parca}.")
+    c = g.get("imlec")
+    if c:
+        i = nerede(c[0], c[1])
+        if i >= 0:
+            out.append(f"İmleci {_monitor_sozu(i, len(mons))}.")
     return out
 
 
-def _on_karar(**_p) -> None:
-    """YASAM_KARAR: after every decision the gaze / event state follows the watch target (the watch may have just
-    started or ended in that decision)."""
-    sync()
+def uzay_satiri(now: float | None = None) -> str:
+    """Her sense of space for the 'Bedenin' section of her snapshot: where she stands, where Eray's window and cursor
+    are, the chase while it goes, and how the last one ended. Facts only; what to do with them is her mind's.
+    Whatever is unknown is left out."""
+    parts: list[str] = []
+    yer = _simdiki_yer()
+    if yer:
+        konum = yer["konum"]
+        parts.append(f"Ekranda {konum}{'sin' if konum.endswith('nde') else 'sın'}.")
+    parts.extend(_eray_odagi(_fiziksel_gorunum()))
+    t = time.time() if now is None else float(now)
+    with _LOCK:
+        aktif, son = _S["takip"] is not None, dict(_S["takip_son"] or {})
+    if aktif:
+        parts.append("Şu an Eray'ın imlecinin peşindesin; imleç durunca ya da Eray işine dönünce biter.")
+    elif son and t - float(son.get("at") or 0.0) <= _takip_taze():
+        parts.append(f"Az önce imlecin peşinden koşmuştun; bitti: {son.get('neden')}.")
+    return " ".join(parts)
 
 
-def install() -> None:
-    """Register the advertiser (re-register is safe) and the bus listeners (deduplicated by the bus)."""
-    from core.mind import arbiter
+def _takip_taze() -> float:
+    try:
+        from core.mind import initiative
 
-    arbiter.register(AD, _secenekler)
+        return float(initiative.CHAT_RECENT_SEC)
+    except (ImportError, AttributeError, TypeError, ValueError):
+        _swallowed()
+        return 90.0
+
+
+def _bind() -> None:
+    """POSTURE_CHANGED: a ledge seat's arrival proof (bus dedupes)."""
     try:
         from core import bus
 
-        bus.subscribe(bus.YASAM_KARAR, _on_karar, module="body_fiils")
         bus.subscribe(bus.POSTURE_CHANGED, on_posture, module="body_fiils")
     except (ImportError, AttributeError, ValueError):
         _swallowed()
 
 
+_bind()
+
+
 def snapshot() -> dict:
     with _LOCK:
-        return {"dev": dict(_S["dev"]) if _S["dev"] else None, "yer": dict(_S["yer"]), "gorulen": _S["gorulen"]}
+        return {"dev": dict(_S["dev"]) if _S["dev"] else None, "yer": dict(_S["yer"]), "gorulen": _S["gorulen"],
+                "takip": dict(_S["takip"]) if _S["takip"] else None, "takip_son": _S["takip_son"]}
 
 
 def reset_for_tests() -> None:
     with _LOCK:
-        _S.update(dev=None, gorulen=None, yer={})
+        stop = _S["dur"]
+        _S.update(dev=None, gorulen=None, yer={}, takip=None, takip_son=None, dur=None)
+    if stop is not None:
+        stop.set()
     try:
         from body import gaze
 

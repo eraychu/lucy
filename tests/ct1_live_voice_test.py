@@ -118,15 +118,15 @@ def tepki_baglam_tasir():
     fake = _FakeLLM(["Tamam, bakıyorum fiyatlara."])
     with patch.object(LV, "_ds", fake), _calm():
         LV.generate_live_reaction("Eray onay verdi; ekran kartı fiyatlarını araştırmaya başlıyorsun.")
-    sys_txt = fake.calls[0]["messages"][0]["content"]
+    sys_txt = "\n".join(m["content"] for m in fake.calls[0]["messages"] if m["role"] == "system")
     check(ERAY_SORU in sys_txt, f"tepki son konuşmayı bilir: {sys_txt}")
     check("ekran kartı fiyatları" in sys_txt, f"tepki süren işi bilir: {sys_txt}")
     check("Claude" in sys_txt, f"tepki ekranı bilir: {sys_txt}")
     from core.brain_context import SCREEN_BACKGROUND_NOTE
     check(LV._screen_part().endswith(SCREEN_BACKGROUND_NOTE) and SCREEN_BACKGROUND_NOTE in sys_txt,
           f"ekran satırı beyinle aynı 'ekran arka plandır' ilkesiyle (tek kaynak): {LV._screen_part()!r}")
-    check(LV._persona_live_system() in sys_txt and "[RUH HALİ] sakin" in sys_txt,
-          "tepki aynı kimlik (persona live_system) + duygu bloğuyla konuşur")
+    check(LV._voice_identity() in sys_txt and "[RUH HALİ] sakin" in sys_txt,
+          "tepki aynı kimlik (persona kimliği (tek ses kaynağı)) + duygu bloğuyla konuşur")
 
     # Parça okunamazsa sessizce atlanır: geçmiş tablosu yok → kalan bağlam yine gelir.
     import memory.database as DBm
@@ -135,7 +135,12 @@ def tepki_baglam_tasir():
     check("ekran kartı fiyatları" in blk2 and ERAY_SORU not in blk2,
           f"okunamayan parça atlanır, kalanlar gelir: {blk2}")
     _fresh_state()
-    check(LV.context_block() == "", "bilinen hiçbir şey yokken bağlam bloğu boş")
+    from core import wardrobe as _wd
+    with patch.object(_wd, "fact_line", lambda *_a, **_k: ""):   # her own wardrobe is a known fact since the wardrobe slice
+        # (`_self_part` is her standing self-knowledge — e.g. how his voice reaches her — so it is never empty; the
+        # conversation, work, screen, activity, promises and her own lines are what is "known" here.)
+        check(all(not f() for f in (LV._history_part, LV._said_part, LV._work_part, LV._screen_part, LV._activity_part,
+                                    LV._bond_part)), "bilinen hiçbir şey yokken konuşma/iş/ekran/söz parçaları boş")
     long = "çok uzun bir söz " * 40
     DB2 = _fresh_state()[1]
     DB2.save_message("assistant", "[ifade: mutlu] " + long)
@@ -183,8 +188,9 @@ def arac_adi_sizmaz():
     # yerine giren ad öbeğinin harfi harfine metni kilitlenmez.
     check(out.startswith("Şu an arka planda ") and out.endswith(" üzerinde çalışıyorum") and "_" not in out,
           f"araç adı insan diline döner, sözün geri kalanı yutulmaz: {out!r}")
-    check("fonksiyon adı" in LV._SYS and "sahne yönergesi" in LV._SYS and "iç ses" in LV._SYS,
-          f"istem kuralı: araç/fonksiyon adı, sahne yönergesi, parantezli iç ses söylenmez: {LV._SYS[-200:]!r}")
+    kim = LV._voice_identity()
+    check("fonksiyon adı" in kim and "sahne yönergesi" in kim and "iç ses" in kim,
+          f"istem kuralı: araç/fonksiyon adı, sahne yönergesi, parantezli iç ses söylenmez: {kim[-200:]!r}")
     out2 = LV.clean_spoken("Şimdi see_screen ile ekrana bakıyorum, sonra web_search'ü deneyeceğim.")
     check(out2 == "Şimdi ekran bakışı ile ekrana bakıyorum, sonra internet araması deneyeceğim.",
           f"ters tırnaksız araç adı da okunur ada döner, yan cümleler korunur: {out2!r}")
@@ -221,21 +227,29 @@ def durum_cevabi_tek_ses():
     with patch.object(LV, "_ds", fake), _calm():
         out = LV.status_reply("Ne üzerinde çalışıyorsun bebiş?", "see_screen uygulanıyor")
     msgs = fake.calls[0]["messages"]
-    sys_txt = msgs[0]["content"]
+    sys_txt = "\n".join(m["content"] for m in msgs if m["role"] == "system")
     every = " ".join(m["content"] for m in msgs)
-    check(not re.search(r"\basistan\b", sys_txt) and "asistansın" not in sys_txt,
+    check("asistansın" not in sys_txt and "asistan olarak" not in sys_txt,
           f"durum cevabı 'asistan' kimliğiyle konuşmaz: {sys_txt[:200]}")
-    check(LV._persona_live_system() and LV._persona_live_system() in sys_txt,
-          "durum cevabı persona live_system kimliğiyle konuşur")
+    check(LV._voice_identity() and LV._voice_identity() in sys_txt,
+          "durum cevabı persona kimliği (tek ses kaynağı) kimliğiyle konuşur")
     check("see_screen" not in every, f"model araç adını görmez (insan dili durum): {every}")
     check("ekrana bakıyorum" in every and "Ne üzerinde çalışıyorsun bebiş?" in every,
           "model Eray'ın sorusunu ve işin insan dilindeki halini görür")
     check("see_screen" not in out and "ekrana bakıyorum" in out, f"sonuçta araç adı yok: {out!r}")
 
-    with patch.object(LV, "_ds", _FakeLLM(["Tamamdır, hallettim bile."])), _calm():
+    # review A13 (2026-12-08): no word list drops her line; the truth is in the prompt (the job's answer is not ready).
+    fake_done = _FakeLLM(["Tamamdır, hallettim bile."])
+    with patch.object(LV, "_ds", fake_done), _calm():
         done = LV.status_reply("Bitti mi?", "see_screen uygulanıyor")
-    check(not LV.claims_done(done) and "ekrana bakıyorum" in done,
-          f"iş sürerken 'bitti' denmez; durum dürüstçe söylenir: {done!r}")
+    every_done = " ".join(m["content"] for m in fake_done.calls[0]["messages"] if isinstance(m["content"], str))
+    check(not hasattr(LV, "claims_done") and done == "Tamamdır, hallettim bile.",
+          f"kelime listesi sözü ayıklamaz (söz modelin): {done!r}")
+    check("ekrana bakıyorum" in every_done, f"işin gerçek durumu istemde: {every_done[-300:]}")
+    # her own choice to say nothing is kept: no fallback is spoken over a [SESSIZ] (the silence case)
+    with patch.object(LV, "_ds", _FakeLLM(["[SESSIZ]"])), _calm():
+        quiet = LV.status_reply("Bitti mi?", "see_screen uygulanıyor")
+    check(quiet == "", f"[SESSIZ] sessizlik olarak kalır, yedek söz konmaz: {quiet!r}")
     with patch.object(LV, "_ds", _FakeLLM([""])), _calm():
         empty = LV.status_reply("Ne yapıyorsun?", "get_active_context uygulanıyor")
     check(empty == "Şu an açık pencereye bakıyorum.", f"model susarsa bilgi taşıyan tek yedek söz: {empty!r}")
@@ -247,12 +261,18 @@ def durum_cevabi_tek_ses():
     check(real == "Şu an ekrana bakıyorum.", f"insan dilindeki durum düzgün cümleyle söylenir: {real!r}")
     prog = ("Önce fiyat sitelerini açıyorum. Sonra karşılaştırıp tabloya dökeceğim, en son da sana kısa bir özet "
             "geçeceğim.")
+    fake_prog = _FakeLLM(["Bakıyorum, birazdan söylerim."])
+    with patch.object(LV, "_ds", fake_prog), _calm():
+        spoke = LV.status_reply("Ne yapıyorsun?", prog)
+    seen = " ".join(m["content"] for m in fake_prog.calls[0]["messages"] if isinstance(m["content"], str))
+    check("fiyat sitelerini açıyorum" not in seen and spoke == "Bakıyorum, birazdan söylerim.",
+          f"beynin serbest ara metni (yarım bulgu taşıyabilir) istemde durum olarak yer almaz: {seen[-300:]}")
     with patch.object(LV, "_ds", _FakeLLM([""])), _calm():
         first = LV.status_reply("Ne yapıyorsun?", prog)
-    check(first == "Önce fiyat sitelerini açıyorum.", f"uzun ara metnin yalnız ilk cümlesi yedek olur: {first!r}")
+    check(first == "", f"serbest ara metin yedek söz de olmaz (gerçek durum değil): {first!r}")
     with patch.object(LV, "_ds", _FakeLLM([""])), _calm():
         think = LV.status_reply("Ne yapıyorsun?", "Düşünüyorum")
-    check(think == "Düşünüyorum.", f"kısa durum cümleye döner: {think!r}")
+    check(think == "", f"hiçbir araç çalışmıyorsa yedek söz de yok (yanlış 'şu an' demez): {think!r}")
 
     qs = _body("core/brain.py", "quick_status_reply")
     check("status_reply" in qs and "asistan" not in qs, "beyin durum cevabını live_voice'a devreder (tek ses)")
@@ -268,7 +288,7 @@ def bayat_tepki_calinmaz():
     ep = [0]
     spoken = []
     speaker = SimpleNamespace(get_epoch=lambda: ep[0],
-                              speak=lambda text, block=False, interrupt=True: spoken.append(text))
+                              speak=lambda text, block=False, interrupt=True, **k: spoken.append(text))
 
     def eray_konustu():
         ep[0] += 1
@@ -281,7 +301,7 @@ def bayat_tepki_calinmaz():
     check(spoken == ["Hmm, bakıyorum."], f"epoch aynıysa söz söylenir: {spoken}")
     done = threading.Event()
     speaker2 = SimpleNamespace(get_epoch=lambda: ep[0],
-                               speak=lambda text, block=False, interrupt=True: (spoken.append(text), done.set()))
+                               speak=lambda text, block=False, interrupt=True, **k: (spoken.append(text), done.set()))
     workers, started = [], threading.Event()
 
     def eray_konustu_bg():
@@ -320,10 +340,10 @@ def ozet_tek_ses():
     with _calm():
         out = B.Jarvis.summarize_for_speech(jarvis, "RTX 5070: 21.999 TL; RX 9070: 24.500 TL",
                                             instruction="Arka plan araştırması bitti; sonucu Eray'a sesli söyle.")
-    sys_txt = fake.calls[0]["messages"][0]["content"]
-    check(LV._persona_live_system() in sys_txt and "[RUH HALİ] sakin" in sys_txt,
-          "sesli özet persona live_system + duygu bloğuyla konuşur")
-    check("asistansın" not in sys_txt and not re.search(r"\basistan\b", sys_txt),
+    sys_txt = "\n".join(m["content"] for m in fake.calls[0]["messages"] if m["role"] == "system")
+    check(LV._voice_identity() in sys_txt and "[RUH HALİ] sakin" in sys_txt,
+          "sesli özet persona kimliği (tek ses kaynağı) + duygu bloğuyla konuşur")
+    check("asistansın" not in sys_txt and "asistan olarak" not in sys_txt,
           f"sesli özet 'asistan' kimliği taşımaz: {sys_txt[:200]}")
     check(ERAY_SORU in sys_txt, "sesli özet ortak bağlamı (son konuşma) bilir")
     check("Arka plan araştırması bitti" in sys_txt and "21.999" in fake.calls[0]["messages"][1]["content"],
@@ -343,10 +363,10 @@ def canli_zincir_8b_yok():
     cfg = json.loads(_src("config/agents.json"))
     live = cfg["purposes"]["live"]
     check(not any("llama-3.1-8b" in str(m) for _p, m in live), f"live zincirinde 8B yedek yok: {live}")
-    check([p for p, _m in live] == ["anthropic", "deepseek", "openrouter", "groq"],
-          f"live sırası anthropic → deepseek → openrouter → groq: {live}")
-    check(live[2] == ["openrouter", "deepseek/deepseek-v4.1-flash-1017"] and live[3] == ["groq", "openai/gpt-oss-120b"],
-          f"yedek modeller: {live}")
+    check([p for p, _m in live] == ["anthropic", "deepseek", "openrouter", "gemini", "groq"],
+          f"live sırası anthropic → deepseek → openrouter → gemini → groq: {live}")
+    check(live[2] == ["openrouter", "deepseek/deepseek-v4.1-flash-1017"] and live[3] == ["gemini", "gemini-3.5-flash-lite"]
+          and live[4] == ["groq", "openai/gpt-oss-120b"], f"yedek modeller: {live}")
 
 
 def durum_etiketi_insan_dili():

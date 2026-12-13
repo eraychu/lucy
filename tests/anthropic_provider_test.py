@@ -21,6 +21,7 @@ import anthropic  # noqa: E402
 import httpx2  # noqa: E402
 
 from core.llm.providers import anthropic_provider as AP  # noqa: E402
+AP.purpose_ttl = lambda purpose: "1h"   # these tests pin the request shape; the TTL policy has its own test (wake_cost_6d_test)
 
 PASS = 0
 BETAS = ("server-side-fallback-2026-07-01", "thinking-binding-controls-2026-08-01")
@@ -93,11 +94,12 @@ def test_istek_cevirisi():
     )
     b = f.body
     check(isinstance(b["system"], list) and b["system"][0]["text"] == "Sen Lucy'sin.", f"sistem blokları: {b.get('system')}")
-    check(b["system"][0].get("cache_control") == {"type": "ephemeral"}, "ilk sistem bloğunda cache_control")
-    check(b["tools"][-1].get("cache_control") == {"type": "ephemeral"}, "son araçta cache_control")
+    check(b["system"][0].get("cache_control") == {"type": "ephemeral", "ttl": "1h"}, "ilk sistem bloğunda 1 saatlik cache_control")
+    check(b["tools"][-1].get("cache_control") == {"type": "ephemeral", "ttl": "1h"}, "son araçta 1 saatlik cache_control")
     check(b["tools"][0]["input_schema"] == TOOLS[0]["function"]["parameters"], "input_schema == parameters")
     check(b["tools"][0]["name"] == "open_app" and b["tools"][0]["description"] == "Uygulama açar", "araç adı/açıklaması")
-    check(b.get("cache_control") == {"type": "ephemeral"}, "üst düzey otomatik önbellek")
+    check("cache_control" not in b and b["messages"][-1]["content"][-1].get("cache_control") == {"type": "ephemeral"},
+          "otomatik üst düzey yok; geçmişin sonunda (dinamik bloktan önce) 5 dk kesme noktası")
     for k in ("temperature", "top_p", "top_k", "presence_penalty", "frequency_penalty", "stream_options", "n",
               "seed", "logprobs", "reasoning_effort", "extra_body"):
         check(k not in b, f"{k} gönderilmez")
@@ -107,8 +109,9 @@ def test_istek_cevirisi():
     check(all(x in beta for x in BETAS), f"iki beta başlıkta: {beta}")
     check(b["model"] == "claude-sonnet-5-5", "model")
     check(b["max_tokens"] == 16000, f"akışsız varsayılan max_tokens: {b['max_tokens']}")
-    check(b["messages"] == [{"role": "user", "content": "merhaba"}], f"mesajlar: {b['messages']}")
-    check(b["thinking"] == {"type": "between_tools"}, "DeepSeek extra_body thinking gitmez; profil gider")
+    check(b["messages"] == [{"role": "user", "content": [{"type": "text", "text": "merhaba", "cache_control": {"type": "ephemeral"}}]}],
+          f"mesajlar: {b['messages']}")
+    check(b["thinking"]["type"] == "adaptive", "DeepSeek extra_body thinking gitmez; profil gider (chat adaptive)")
     check(b["output_config"] == {"effort": "medium"}, f"chat profili effort medium: {b['output_config']}")
     check("stream" not in b or b["stream"] is False, "akışsız")
 
@@ -123,8 +126,8 @@ def test_istek_cevirisi():
                                         tool_choice="auto")
     check("tool_choice" not in f.body and "tools" not in f.body, "araç yoksa tool_choice gönderilmez")
     f.adapter().chat.completions.create(model="claude-sonnet-5-5", messages=[{"role": "user", "content": "a"}],
-                                        max_tokens=300, stop=["SON"])
-    check(f.body["max_tokens"] == 300 and f.body["stop_sequences"] == ["SON"], "max_tokens ve stop korunur")
+                                        max_tokens=300, stop=["SON"], _lucy_purpose="summarize")
+    check(f.body["max_tokens"] == 300 and f.body["stop_sequences"] == ["SON"], "max_tokens ve stop korunur (between_tools)")
 
 
 def test_profil_sonnet():
@@ -137,7 +140,7 @@ def test_profil_sonnet():
     p = AP.profile_for("understand", "claude-sonnet-5-5")
     check(p == {"thinking": {"type": "between_tools"}, "effort": "low"}, f"profile_for understand: {p}")
     p = AP.profile_for("chat", "claude-sonnet-5-5")
-    check(p["effort"] == "medium" and p["thinking"] == {"type": "between_tools"}, f"profile_for chat: {p}")
+    check(p["effort"] == "medium" and p["thinking"]["type"] == "adaptive", f"profile_for chat (adaptive, step 3): {p}")
 
 
 def test_profil_opus():
@@ -245,7 +248,24 @@ def test_gorsel():
     check(c[0] == {"type": "text", "text": "bu ne?"}, "metin parçası")
     check(c[1] == {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "iVBORw0KGgo="}},
           f"data URI → base64 görsel: {c[1]}")
+    c[2].pop("cache_control", None)   # history breakpoint lands on the last block
     check(c[2] == {"type": "image", "source": {"type": "url", "url": "https://ornek.test/a.jpg"}}, f"URL görsel: {c[2]}")
+
+
+def test_single_shot_no_history_breakpoint():
+    """2026-11-29 cost pass: a single-shot request's own volatile turn is not written to cache (never read); the
+    stable system keeps its 1 h breakpoint; a conversation keeps its history breakpoint."""
+    f = Fake(message([{"type": "text", "text": "{}"}]))
+    ad = f.adapter()
+    ad.chat.completions.create(model="claude-sonnet-5-5", _lucy_purpose="understand", messages=[
+        {"role": "system", "content": "statik"}, {"role": "user", "content": "değişen bağlam"}])
+    check(f.body["system"][0].get("cache_control") == {"type": "ephemeral", "ttl": "1h"}, "stable system cached")
+    check("cache_control" not in json.dumps(f.body["messages"]), f"volatile turn not written: {f.body['messages']}")
+    ad.chat.completions.create(model="claude-sonnet-5-5", _lucy_purpose="chat", messages=[
+        {"role": "system", "content": "statik"}, {"role": "user", "content": "a"},
+        {"role": "assistant", "content": "b"}, {"role": "user", "content": "c"}])
+    check(f.body["messages"][-1]["content"][-1].get("cache_control") == {"type": "ephemeral"},
+          "a conversation keeps its history breakpoint")
 
 
 def test_json_object():
@@ -311,7 +331,7 @@ def test_mesaj_sirasi():
     sys_texts = [s["text"] for s in b["system"]]
     check(sys_texts == ["Sen Lucy'sin."], f"baştaki sistem üst düzeyde: {sys_texts}")
     check(m[-1] == {"role": "system", "content": "Kısa konuş."}, f"geçerli konumdaki ara sistem mesajı yerinde: {m[-1]}")
-    check(b["system"][0].get("cache_control") == {"type": "ephemeral"}, "önbellek ilk blokta kalır")
+    check(b["system"][0].get("cache_control") == {"type": "ephemeral", "ttl": "1h"}, "önbellek ilk blokta kalır")
 
     f.adapter().chat.completions.create(model="claude-sonnet-5-5", messages=[
         {"role": "user", "content": "a"}, {"role": "assistant", "content": "b"}])
@@ -503,9 +523,9 @@ def test_between_tools_parmak_izi():
         ad.chat.completions.create(model="claude-sonnet-5-5", _lucy_purpose=purpose, messages=hist, tools=TOOLS)
         return [x["type"] for x in f.body["messages"][1]["content"]], f.body["thinking"]
 
-    types, th = run("A", "chat", "toolu_bt1", "A")
+    types, th = run("A", "summarize", "toolu_bt1", "A")
     check(th == {"type": "between_tools"} and types[0] == "thinking", f"aynı parmak izi → düşünme kalır: {types}")
-    types, th = run("A", "chat", "toolu_bt2", "B")
+    types, th = run("A", "summarize", "toolu_bt2", "B")
     check("thinking" not in types and "tool_use" in types, f"between_tools + farklı sistem → düşünme atılır: {types}")
     types, th = run("A", "planner", "toolu_bt3", "B")
     check(th["type"] == "adaptive" and types[0] == "thinking", f"adaptive'de drop_block işi görür, blok kalır: {types}")
@@ -542,7 +562,7 @@ def test_konusma_ici_sistem():
     ad.chat.completions.create(model="claude-sonnet-5-5", messages=[
         {"role": "system", "content": "statik"}, {"role": "system", "content": "dinamik"},
         {"role": "user", "content": "a"}, {"role": "system", "content": "A"}, {"role": "system", "content": "B"}])
-    check(f.body["system"] == [{"type": "text", "text": "statik", "cache_control": {"type": "ephemeral"}},
+    check(f.body["system"] == [{"type": "text", "text": "statik", "cache_control": {"type": "ephemeral", "ttl": "1h"}},
                                {"type": "text", "text": "dinamik"}],
           f"baştaki ardışık sistemler ayrı blok; önbellekli ilk blok statik kalır: {f.body['system']}")
     check(f.body["messages"][-1] == {"role": "system", "content": "A\n\nB"},
@@ -666,13 +686,42 @@ def test_max_tokens_tabani():
     ad.chat.completions.create(model="claude-opus-5-5", _lucy_purpose="recovery", max_tokens=20000,
                                messages=[{"role": "user", "content": "x"}])
     check(f.body["max_tokens"] == 20000, "büyük değer korunur")
-    ad.chat.completions.create(model="claude-sonnet-5-5", _lucy_purpose="chat", max_tokens=300,
+    ad.chat.completions.create(model="claude-sonnet-5-5", _lucy_purpose="summarize", max_tokens=300,
                                messages=[{"role": "user", "content": "x"}])
     check(f.body["max_tokens"] == 300, "Sonnet between_tools çağıranın değerini korur")
     f2 = Fake(sse(_stream_events()))
     list(f2.adapter().chat.completions.create(model="claude-opus-5-5", _lucy_purpose="recovery", max_tokens=380,
                                               stream=True, messages=[{"role": "user", "content": "x"}]))
     check(f2.body["max_tokens"] == 64000, f"adaptive akış taban 64000: {f2.body['max_tokens']}")
+
+
+def test_nocache_mark_skips_only_the_history_breakpoint():
+    """The play call's fresh user message (history + frame, never in a later prefix) carries `_lucy_nocache`: no history
+    breakpoint is written for it; the system prefix and the tool list keep theirs; every request without the mark is
+    unchanged."""
+    def req(mark):
+        user = {"role": "user", "content": [{"type": "text", "text": "geçmiş + kare"}]}
+        if mark is not None:
+            user[AP.NOCACHE_MARK] = mark
+        f = Fake(message([{"type": "text", "text": "tamam"}]))
+        f.adapter().chat.completions.create(
+            model="claude-sonnet-5-5", _lucy_purpose="play", tools=TOOLS, tool_choice="required",
+            messages=[{"role": "system", "content": [{"type": "text", "text": "kimlik", AP.CACHE_MARK: "1h"}]}, user,
+                      {"role": "system", "content": "", "_lucy_effort": "medium"}])
+        return f.body
+
+    marked, plain, off = req(True), req(None), req(False)
+    check("without the mark: the history breakpoint is on the last user block (as ever)",
+          "cache_control" in json.dumps(plain["messages"]))
+    check("False is not the mark", "cache_control" in json.dumps(off["messages"]))
+    check("with the mark: no breakpoint in the messages", "cache_control" not in json.dumps(marked["messages"]))
+    check("the stable system prefix still ends its 1 h breakpoint", marked["system"][0].get("cache_control") == {"type": "ephemeral", "ttl": "1h"})
+    check("the tool list keeps its breakpoint", marked["tools"][-1].get("cache_control") == {"type": "ephemeral", "ttl": "1h"})
+    check("the mark itself never reaches the API body", AP.NOCACHE_MARK not in json.dumps(marked))
+    from core import llm_gateway as gw
+    out = gw._strip_effort_marks([{"role": "user", "content": "x", AP.NOCACHE_MARK: True}, {"role": "user", "content": "y"}])
+    check("another provider never sees the mark", out == [{"role": "user", "content": "x"}, {"role": "user", "content": "y"}])
+    check("the two spellings are one literal", gw._NOCACHE_MARK == AP.NOCACHE_MARK == "_lucy_nocache")
 
 
 def main():

@@ -1,0 +1,41 @@
+{
+ "schema": "lucymove/1",
+ "id": "own_script_cheer",
+ "title": "Betik sevinci",
+ "meaning": {
+  "does": "İki kolunu birden başının üstüne kaldırıp yumruk yapar, başını yukarı çevirir, biraz geriye eğilir.",
+  "short": "sevinç çığlığı",
+  "you_did": "iki kolumu havaya kaldırıp sevindim",
+  "feelings": [
+   "coşkulu",
+   "kıvançlı"
+  ],
+  "fit": {
+   "happy": 1.0,
+   "surprised": 0.3
+  },
+  "kind": "abartili"
+ },
+ "layer": "upper",
+ "tempo": 100,
+ "steps": [
+  {
+   "beats": 0.8,
+   "ease": "snap",
+   "hand_r": "above_head",
+   "hand_l": "above_head",
+   "fingers_r": "fist",
+   "fingers_l": "fist",
+   "lean": -0.3,
+   "head": "up",
+   "expr": {
+    "happy": 0.9
+   }
+  },
+  {
+   "beats": 0.5,
+   "hold": 1.5,
+   "lean": 0.1
+  }
+ ]
+}

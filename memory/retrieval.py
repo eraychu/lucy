@@ -1,5 +1,4 @@
 import json
-from core.jarvis_log import swallowed as _swallowed
 import re
 import sqlite3
 import threading
@@ -179,6 +178,16 @@ _MAT = {"key": None, "ids": (), "mat": None}
 # map is rebuilt from the current rows on every call, so deleted entities drop out.
 _TEXT_LOCK = threading.Lock()
 _TEXT: dict = {}
+
+
+def invalidate_caches() -> None:
+    """Drop the embedding matrix and the per-entity text memo (Eray removed or corrected a memory: the next recall
+    rebuilds both from the rows as they are now). Both caches already validate themselves against the rows; this makes
+    the removal take effect on the very next read no matter what the validation key happens to collide on."""
+    with _MAT_LOCK:
+        _MAT.update(key=None, ids=(), mat=None)
+    with _TEXT_LOCK:
+        _TEXT.clear()
 
 
 def _db_key() -> str:
@@ -458,21 +467,16 @@ def format_memory_context(query, max_entities=6, max_neighbors=8, context="", ti
     if not entities:
         return ""
 
-    lines = [
-        "[HAFIZA BAĞLAMI - SECOND BRAIN]",
-        "Aşağıdaki kayıtlar Eray'ın kalıcı bilgi grafiğinden çekildi.",
-        "ESKİ / GEÇMİŞ BİLGİ etiketli kayıtları güncel durum sanma; geçmişte öyle olduğunu bil ama güncel (active) olanı esas al.",
-        "Sadece burada yazanları veya sohbet geçmişindeki doğrulanmış bilgileri kullan; eksik bilgi uydurma.",
-        "",
-        "İlgili Kayıtlar:",
-    ]
+    # 2026-12-08 (live review): every record was labelled "güncel" with a raw UTC stamp, so "şu anki Gold 1 rank'ı"
+    # written 9 days earlier reached her as the present ("Gold 1'de kafayı yeme" to a man about to play another game).
+    # A memory is now given as what it is: something written on a day, with its age; its "bugün / şu an" are that day's.
+    lines = ["[HAFIZA — Eray hakkında kayıtlı bildiklerin; her kayıt yazıldığı günün bilgisidir, içindeki «bugün», "
+             "«şu an» o günü anlatır; kaydın yaşı yanında yazar.]"]
 
     for entity in entities:
-        tag = "ilişkili" if entity.get("is_neighbor") else "eşleşen"
-        status = entity.get("status", "active")
-        status_tag = "ESKİ / GEÇMİŞ BİLGİ" if status == "historical" else "güncel"
         desc = entity.get("description") or "Açıklama yok."
-        updated = entity.get("updated_at") or "bilinmiyor"
+        when = _record_age(entity.get("updated_at"))
+        old = ", ESKİ BİLGİ" if entity.get("status", "active") == "historical" else ""
 
         meta = entity.get("_meta") or {}
         history = meta.get("history") or []
@@ -482,14 +486,23 @@ def format_memory_context(query, max_entities=6, max_neighbors=8, context="", ti
             if last_old:
                 hist_note = f" | önceki kayıt: {last_old}"
 
-        lines.append(
-            f"- {entity['name']} ({entity['entity_type']}, {tag}, {status_tag}, güncelleme: {updated}): {desc}{hist_note}"
-        )
+        lines.append(f"- {entity['name']} ({when}{old}): {desc}{hist_note}")
 
     if relations:
-        lines.append("")
-        lines.append("Bağlantılar:")
-        for rel in relations:
-            lines.append(f"- {rel['source_name']} --[{rel['relation_type']}]--> {rel['target_name']}")
+        lines.append("Bağlantılar: " + "; ".join(
+            f"{rel['source_name']} → {rel['relation_type']} → {rel['target_name']}" for rel in relations))
 
     return "\n".join(lines)
+
+
+def _record_age(updated_at) -> str:
+    """'29.11, 9 gün önce' from the DB's UTC stamp ('kayıt tarihi bilinmiyor' when unreadable)."""
+    from datetime import datetime, timezone
+
+    try:
+        t = datetime.strptime(str(updated_at)[:19], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc).astimezone()
+    except (TypeError, ValueError):
+        return "kayıt tarihi bilinmiyor"
+    days = (datetime.now(timezone.utc).astimezone().date() - t.date()).days
+    ago = "bugün" if days <= 0 else ("dün" if days == 1 else f"{days} gün önce")
+    return f"{t:%d.%m}, {ago}"

@@ -372,11 +372,16 @@ def default_judge_parses():
         check(TE.judge_llm(m) == ("surdur", ""), "hata → sürdür")
     msgs = TE.judge_messages(m, "adım 1", "x.txt yok")
     check(msgs[0]["role"] == "system" and "x.txt yok" in msgs[1]["content"], "yargıç görünümü")
-    check(mp.anthropic_profile("mission_critic")["model"] == mp.CLAUDE_OPUS
-          and mp.anthropic_profile("mission_recover")["model"] == mp.CLAUDE_SONNET, "rol profilleri")
+    # 6i: difficulty is stated by the planner; routine missions' critic/judge run on Sonnet, a `hard` mission gets the `*_deep` Opus
+    check(mp.anthropic_profile("mission_critic")["model"] == mp.CLAUDE_SONNET
+          and mp.anthropic_profile("mission_critic_deep")["model"] == mp.CLAUDE_OPUS
+          and mp.anthropic_profile("mission_planner")["model"] == mp.CLAUDE_SONNET
+          and mp.anthropic_profile("mission_planner_deep")["model"] == mp.CLAUDE_OPUS
+          and mp.anthropic_profile("mission_recover")["model"] == mp.CLAUDE_SONNET
+          and mp.anthropic_profile("mission_worker")["model"] == mp.CLAUDE_SONNET, "rol profilleri")
     raw = json.loads(mp.CONFIG_PATH.read_text(encoding="utf-8"))
-    check({"mission_critic", "mission_recover"} <= set(raw["purposes"])
-          and {"mission_critic", "mission_recover"} <= set(raw["anthropic_profiles"]), "agents.json girdileri")
+    roles = {"mission_critic", "mission_critic_deep", "mission_planner_deep", "mission_recover"}
+    check(roles <= set(raw["purposes"]) and roles <= set(raw["anthropic_profiles"]), "agents.json girdileri")
 
 
 def mission_cost_scope():

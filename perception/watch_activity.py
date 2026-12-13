@@ -1,15 +1,11 @@
-"""`izle` verb (C4 T4a, ADR-051): Lucy settles in to watch what Eray is watching or playing, as a loved activity.
+"""Watching together (C4 T4a, ADR-051; one mind ADR-065): Lucy settles in to watch what Eray watches or plays.
 
-The arbiter (Y1) chooses it like any catalog activity (`erayin_oyununu_izlemek` for `oyun`, `erayla_izlemek` for
-`izliyor`). Triggers: Eray's activity changed (`etkinlik_degisti`, tick queue) or curiosity fired a look (`merak`
-event, decided at the look moment by `initiative`, before the look spends the urge). The verb is `ic`, ongoing
-(`surer`) and does not need "Eray has been quiet" (`sessizlik=False`): a game keeps `idle_sec` near 0.
-
-While it runs, looking opens wider (`izleme_payi` = `merak.izleme_dikkati` x liking, read by
-`initiative.look_receptivity`). Evidence is real looks only (`note_look`): an activity is not done because it was
-started. It ends when the context goes away (activity changed, away, meeting, Omni pause, vision off) or when the
-curiosity urge's own lifetime (`kanallar.merak.tau_sn`) passes without a single look; zero looks closes the
-experience with no learning ("kanıt kayboldu").
+Starting is her life loop's decision (`izle` -> `basla`): only while the capability exists (Eray here, not in a call,
+Omni sees, the user did not turn vision off) and Eray is watching or playing. While it runs, looking opens wider
+(`izleme_payi`, read by `initiative.look_receptivity`). Evidence is real looks only (`note_look`): an activity is not
+done because it was started. It ends when the context goes away (activity changed, away, meeting, Omni pause, vision
+off) or when the curiosity urge's own lifetime (`kanallar.merak.tau_sn`) passes without a single look (`tick`
+returns the reason; the tick wakes her loop with it).
 
 Single writer of the watched-window place (`izlenen`): the media window rect and its monitor, kept only while
 watching, for the C5 body to turn toward the video. Never a window title (D15); others read only.
@@ -22,6 +18,7 @@ import time
 from core.jarvis_log import swallowed as _swallowed
 
 AD = "izle"
+BAGLAMLAR = ("izliyor", "oyun")   # Eray's activities she can watch with him
 
 _LOCK = threading.RLock()
 _S: dict = {"aktif": None, "izlenen": None}
@@ -74,13 +71,6 @@ def _merak_tau() -> float:
     return max(1.0, float(urges.params()["kanallar"]["merak"]["tau_sn"]))
 
 
-def _izle_satiri(activity: str):
-    """Catalog row whose verb is `izle` in this activity context (None if none)."""
-    from core.mind import life
-
-    return next((e for e in life.catalog() if e.fiil == AD and e.baglam == activity), None)
-
-
 def _pencere_yeri() -> dict | None:
     """The watched media window's rect and monitor (no title kept). None if no media window is visible."""
     try:
@@ -113,92 +103,48 @@ def _yer_guncelle(now: float) -> None:
         _S["izlenen"] = dict(yer, at=now) if yer else None
 
 
-# ---------------------------------------------------------------- verb contract (arbiter)
-def _uygun(d) -> bool:
-    """The capability exists now: Eray is here, not in a meeting, Omni sees and the user did not turn vision off."""
-    return (str(getattr(d, "varlik", "")) == "present" and str(getattr(d, "eray_etkinlik", "")) != "görüşme"
-            and _omni_ok() and _vision_on())
+# ---------------------------------------------------------------- start (her decision)
 
 
-def _bilesenler(d, e):
-    """Curiosity's own reason: a fresh screen draws her in, one she is used to does not (habituation authority is
-    `perception.attention`)."""
-    from perception import attention
-    from core.mind.arbiter import Bilesen
-
-    x = max(0.0, min(1.0, 1.0 - attention.alisma(getattr(d, "now", None))))
-    return (Bilesen("yenilik", x, "gerekli",
-                    "ekrandaki şey merakını çekiyordu" if x >= 0.5 else "ekrandakine alışmıştın"),)
-
-
-def _basla(secim):
-    from core.mind.arbiter import Sonuc
-
-    now = float(getattr(secim, "at", 0.0) or time.time())
+def basla(etkinlik: str, now: float | None = None) -> tuple[bool, str]:
+    """Her decision `izle`: start watching what Eray watches / plays. (started, honest reason)."""
+    t = time.time() if now is None else float(now)
+    baglam = _screen_activity(str(etkinlik or ""))
+    if baglam not in BAGLAMLAR:
+        return False, "Eray şu an bir şey izlemiyor ya da oynamıyor"
+    if _away():
+        return False, "Eray başında değildi"
+    if not _omni_ok() or not _vision_on():
+        return False, "ekranı şu an göremiyorsun (görme kapalı ya da gizli bir pencere)"
     with _LOCK:
-        _S["aktif"] = {"secim_id": secim.id, "etkinlik": secim.secenek.etkinlik, "baglam": secim.eray_etkinlik,
-                       "basladi": now, "bakis": 0, "son_bakis": 0.0}
-    _yer_guncelle(now)
-    _log("info", f"izlemeye başladı: {secim.secenek.etkinlik}")
-    return Sonuc("basladi", "izlemeye başladı")
+        if _S["aktif"] is not None:
+            return False, "zaten birlikte izliyorsunuz"
+        _S["aktif"] = {"etkinlik": AD, "baglam": baglam, "basladi": t, "bakis": 0, "son_bakis": 0.0}
+    _yer_guncelle(t)
+    _log("info", f"izlemeye başladı ({baglam})")
+    try:
+        from core.mind import body_fiils
 
-
-def _bitir(secim) -> None:
-    """The arbiter moved on to something else: the watching experience closes on its evidence."""
-    with _LOCK:
-        a = _S["aktif"]
-        if a is None or a["secim_id"] != secim.id:
-            return
-    _kapat("başka bir şeye geçti")
-
-
-def fiil():
-    from core.mind.advertisers import Fiil
-
-    return Fiil(ad=AD, tur="ic", tetik=frozenset({"etkinlik_degisti", "merak"}), uygun=_uygun, yap=_basla,
-                bitir=_bitir, surer=True, kanal="merak", bilesenler=_bilesenler, sessizlik=False)
-
-
-def install() -> None:
-    """Register the `izle` verb (re-register is safe: same name replaces)."""
-    from core.mind import advertisers
-
-    advertisers.register_fiil(fiil())
+        body_fiils.sync(now=t)   # the watched place appeared: gaze / seat state follows
+    except (ImportError, AttributeError, OSError, ValueError, TypeError):
+        _swallowed()
+    return True, "birlikte izlemeye başladın"
 
 
 # ---------------------------------------------------------------- lifecycle
 def _kapat(kanit: str, ogrenme: bool = True) -> None:
-    """End watching. Zero looks -> no learning ("kanıt kayboldu"); privacy ends never learn."""
+    """End watching on its evidence (`ogrenme` kept for the callers' meaning: privacy ends teach nothing)."""
     with _LOCK:
         a, _S["aktif"], _S["izlenen"] = _S["aktif"], None, None
     if a is None:
         return
-    from core.mind import arbiter
-
-    if a["bakis"] <= 0:
-        arbiter.bitti(a["secim_id"], keyif=None, kanit=f"kanıt kayboldu: hiç bakmadı ({kanit})")
-    elif not ogrenme:
-        arbiter.bitti(a["secim_id"], keyif=None, kanit=kanit)
-    else:
-        arbiter.bitti(a["secim_id"], kanit=kanit)
-    _log("info", f"izleme bitti: {kanit}")
-
-
-def davetli(activity: str) -> bool:
-    """Is there an `izle` choice to weigh in this activity right now (verb registered, not already watching, a
-    catalog row for this context)? Lets the look moment skip an empty arbiter decision."""
+    _log("info", f"izleme bitti: {kanit}" + ("" if a["bakis"] > 0 else " (hiç bakmadı)"))
     try:
-        from core.mind import advertisers
+        from core.mind import body_fiils
 
-        if AD not in advertisers.fiiller():
-            return False
-        with _LOCK:
-            if _S["aktif"] is not None:
-                return False
-        return _izle_satiri(activity) is not None
-    except (ImportError, AttributeError, KeyError, TypeError, ValueError, OSError):
+        body_fiils.sync()
+    except (ImportError, AttributeError, OSError, ValueError, TypeError):
         _swallowed()
-        return False
 
 
 def note_look(outcome: str, now: float | None = None) -> None:
@@ -280,17 +226,15 @@ def izlenen() -> dict | None:
 
 
 def izleme_payi() -> float:
-    """Watching share added to look receptivity: `merak.izleme_dikkati x liking(activity)`; 0 when not watching."""
+    """Watching share added to look receptivity (`merak.izleme_dikkati`); 0 when not watching."""
     with _LOCK:
-        a = _S["aktif"]
-        key = a["etkinlik"] if a is not None else ""
-    if not key:
-        return 0.0
+        if _S["aktif"] is None:
+            return 0.0
     try:
-        from core.mind import life, urges
+        from core.mind import urges
 
-        return max(0.0, float(urges.params()["merak"]["izleme_dikkati"])) * max(0.0, min(1.0, float(life.sevgi(key))))
-    except (ImportError, KeyError, TypeError, ValueError, AttributeError, OSError):
+        return max(0.0, float(urges.params()["merak"]["izleme_dikkati"]))
+    except (ImportError, KeyError, TypeError, ValueError, AttributeError):
         _swallowed()
         return 0.0
 

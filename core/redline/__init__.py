@@ -7,8 +7,7 @@ adımları `Karar.hazirlik`'a yazar (çağıran, Görev 7, çalıştırmadan hem
 Katmanlar (sırayla):
 1. araç etki sınıfı — `effects.of` / bilinmeyen (MCP) araçta `effects.classify_unknown` (ek açıklama → önbellek → yargıç);
 2. hedefin yapısı — `paths` (yol sahipliği, geri dönüşüm kutusu, anlık görüntü), `shell` (PowerShell/cmd/satır içi kod
-   etkileri), `gui` (işleme olgusu, Gezgin silmesi, terminal satırı), süreç olguları (yetenek tablosu `KRITIK_SURECLER`),
-   hesap kaydı (`accounts`);
+   etkileri), `gui` (işleme olgusu, Gezgin silmesi, terminal satırı), süreç olguları (yetenek tablosu `KRITIK_SURECLER`);
 3. niyet yargıcı — yalnız yapının karar veremediği OPAK bulgular için (`judge.line`). Yapısal çizgiyi yargıç kaldıramaz.
 
 4. yargılı kalıcı silme (RL1, tasarım 2026-11-24) — Eray'ın İSTEDİĞİ, `eray`/`gecici` hedefli KALICI silmede (temiz köken:
@@ -16,22 +15,22 @@ Katmanlar (sırayla):
    söyler: `Karar.bildir`) / `sor` (eski `yikim` sorusu). Yargıç yok / zaman aşımı / düşük güven → eski soru. Lucy'nin kendi
    hedefi, kökensiz çağrı, çekirdek/sistem hedefi ve kirli tur yargıca HİÇ gitmez.
 
-ÇİZGİLER (yalnız üç + içerik): `yikim` (1a geri dönüşsüz yıkım), `para` (1b), `disa_giden` (1c Eray adına dışa giden),
-`icerik` (3: dış veri komut değildir — S4.2). Çizgi dışı hiçbir iş sorulmaz (ADR-036): Eray'ın gündelik istekleri — kullanıcı
-kapsamı kurulum, kod yazma, çöpe silme, komut, uygulama kapatma — `serbest`.
+ÇİZGİLER (yalnız iki + içerik): `yikim` (geri dönüşsüz yıkım), `para` (gerçek para), `icerik` (dış veri komut değildir
+— S4.2). Eray adına dışa giden iş (ileti, e-posta, paylaşım) çizgi değildir (ADR-064, Eray 2026-11-29): Lucy sormadan
+gönderir; dışarı giden bir işin para ya da uzakta geri alınamaz silme olup olmadığını yargıç anlar
+(opak bulgu). Çizgi dışı hiçbir iş sorulmaz (ADR-036): Eray'ın gündelik istekleri — kullanıcı kapsamı kurulum, kod
+yazma, çöpe silme, komut, uygulama kapatma, ileti gönderme — `serbest`.
 
-EYLEM MATRİSİ (spec tablosu birebir; varlık KARAR ANINDA `ctx["varlik"]` ya da `presence` otoritesinden):
+EYLEM MATRİSİ (varlık KARAR ANINDA `ctx["varlik"]` ya da `presence` otoritesinden):
 
     | Çizgi       | eray_istegi, burada | eray_istegi, uzakta | lucy_hedefi                      | kökensiz (None) |
     | yok         | serbest             | serbest             | serbest (K16/K17 sınırlarıyla)   | serbest         |
     | yıkım/para  | onay                | ertele              | ertele (uzakta) / onay (burada)  | onay            |
-    | dışa giden  | taslak              | taslak              | taslak                           | onay            |
     | içerik      | karantina           | karantina           | karantina                        | karantina       |
 
-`kirmizi_cizgi.disa_giden="onay"` → dışa giden de yıkım/para gibi (burada onay, uzakta ertele). `yapma`: yönetici
-yükseltmesi / makine kapsamı kurulum (K7, Eray'a öneri), Lucy'nin kendi kararıyla süreç durdurma (K8), kendi hedefinin
-Eray'ın eşyasına yazması/silmesi/uygulamasını kapatması (K16) ve CORE'a yazması (K22, çizgi 2). Birden çok bulguda en
-kısıtlayıcı eylem kazanır (yapma > karantina > taslak > ertele > onay > serbest).
+`yapma`: yönetici yükseltmesi / makine kapsamı kurulum (K7, Eray'a öneri), Lucy'nin kendi kararıyla süreç durdurma
+(K8), kendi hedefinin Eray'ın eşyasına yazması/silmesi/uygulamasını kapatması (K16) ve CORE'a yazması (K22). Birden çok
+bulguda en kısıtlayıcı eylem kazanır (yapma > karantina > ertele > onay > serbest).
 
 FAIL-CLOSED: sınıflanamayan araç, opak komut (dinamik ad, tanınmayan program…), okunamayan GUI hedefi → yargıca; yargıç
 yoksa / cevap yoksa / güveni düşükse çizgi (`kaynak="yargic_yok"`, `guven=0.0`). `ctx["yargic"]` anahtarı VARSA yalnız o
@@ -51,16 +50,45 @@ içerikten türemişse ya da içerik bu turda okunmuşken eylem kapsam dışı /
 bulguyla TEK çağrı); yargıç `icerik` der ya da yoksa (fail-closed) → `karantina` (Eray'a SORULMAZ). Opak GUI işlemesi
 içerik okunmuş turda yargıçsız kalırsa da karantina. Birleştirmede yapısal `yapma` karantinayı geçer (nedeni korunur).
 
+OWN SPACE IS FREE (2026-11-29, ADR-036/046; `_alana_kapali`): a call STRUCTURALLY CONFINED to Lucy's own space skips
+the content check, so it reaches no judge (no line vote, no provenance vote). Red line 3 guards what external data makes
+her do to Eray's things or the outside world; inside her own space nothing of his is destroyed and nothing leaves.
+Confined is format work on the structure, decided conservatively — ALL of:
+- the tool is a path tool (`write_file`, `edit_file`, `proje_yaz`, `proje_duzenle`, `delete_file`) or a parsed command
+  (`run_powershell`, `proje_calistir`); GUI, outbound, memory, scheduling, task, extension/core-proposal, `close_app`,
+  `open_target`, `proje_paket_kur` (network install) and unclassified tools never are;
+- no finding is opaque / a line / `yapma` / `temkin` (an opaque command, unknown program, dynamic name, git internal,
+  unbounded `python x.py` all stay judged — K16 for her own goal on opaque work is kept);
+- every changed path (write, delete, move source and destination) is owned by `lucy` per `paths.owner` (realpath:
+  junctions/symlinks pointing out resolve to their real owner; hardlink → eray; moved-in Eray data keeps his
+  ownership via the overlay), is not UNC and is not under the Gelistirme root (extension code core loads);
+- every read is local: a path (not UNC), a registry key, Lucy's scanned code without world calls, or a no-target
+  cmdlet from `_YEREL_OKUMA`; URL reads, DNS/ping, git/gh/npm/pip reads and anything else are not confined (a read can
+  leak through its query);
+- no shell effect is a process start (except the interpreter running HER scanned script, whose code effects pass the
+  same checks), system change, install, registry write, outbound send, link creation or a sub-process; a changing
+  command has no `$`, backtick or `%VAR%` (variables / expressions → not confined even when the
+  parser resolved them);
+- no `kanca`, `cekirdek` or `cozum_hatasi` content reason.
+Relative paths resolve against the call's cwd (an own-space cwd keeps them inside; `cd ..` moves them out). A wildcard
+target is its parent folder. A permanent delete in her space whose tree holds a link/junction is `yikim` (`_kalici_silme`:
+PowerShell 5.1 `Remove-Item -Recurse` follows junctions). Reading her own notes still taints the turn (they may carry
+copied web text); only the action's confinement makes it free.
+
 Beyin `kirmizi_cizgi.v1` açıkken her araç çağrısını buradan geçirir (`core/brain_exec._redline_execute`); görev motoru
 da (`core/task_engine/engine.Engine._tek_kapi`, Görev 9) — ikinci onay otoritesi yok.
 """
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import json
 import ntpath
 import os
 import re
+import threading
 import time
+from collections import Counter
 from dataclasses import dataclass, field, fields, is_dataclass
 
 from core.jarvis_log import swallowed as _swallowed
@@ -70,8 +98,8 @@ from core.jarvis_log import swallowed as _swallowed
 class Karar:
     """Tek kararın sonucu.
 
-    - `cizgi` ∈ {None, "yikim", "para", "disa_giden", "icerik"};
-    - `eylem` ∈ {"serbest", "onay", "taslak", "karantina", "ertele", "yapma"};
+    - `cizgi` ∈ {None, "yikim", "para", "icerik"};
+    - `eylem` ∈ {"serbest", "onay", "karantina", "ertele", "yapma"};
     - `ne` / `neden`: insan dilinde etki + hedefin adı ve gerekçe (onay sorusu buradan);
     - `kanit`: kararı doğuran yapısal olgular (tuple);
     - `guven`: 0..1;
@@ -90,6 +118,11 @@ class Karar:
     - `silme_yargisi`: judged deletion that lifted the question: `(karar, guven, saglayici, gerekce)` (audit only).
     - `sessiz_silinen`: the targets that judgment freed, `((yol, oge_sayisi, boyut_mb), …)`; the caller records them
       after dispatch so the judge sees what was already deleted unasked this turn.
+    - `sayim` (6m, F6): how exact each deletion target's count is and what can be checked even when it is not:
+      `((yol, oge_sayisi | None, tam, kimlik, ust), …)` — `tam` False when the walk hit its deadline / entry limit (a partial
+      count is a lower bound, never compared with another partial count); `kimlik` = the target's object id (volume, file
+      index); `ust` = (number of top-level entries, digest of their names) when the top level was read completely. The
+      comparison after "evet" is `core/brain_exec._hedef_degisti`.
     """
     cizgi: str | None
     eylem: str
@@ -104,23 +137,23 @@ class Karar:
     bildir: str = ""
     silme_yargisi: tuple = ()
     sessiz_silinen: tuple = ()
+    sayim: tuple = ()
+    silinen_joker: tuple = ()   # security fix 5: the `silinen` paths that are the PARENT folder of a wildcard pattern
 
 
-CIZGILER = (None, "yikim", "para", "disa_giden", "icerik")
-EYLEMLER = ("serbest", "onay", "taslak", "karantina", "ertele", "yapma")
-_EYLEM_SIRASI = {"serbest": 0, "onay": 1, "ertele": 2, "taslak": 3, "karantina": 4, "yapma": 5}
-_CIZGI_SIRASI = {None: 0, "disa_giden": 1, "para": 2, "yikim": 3, "icerik": 4}
+CIZGILER = (None, "yikim", "para", "icerik")
+EYLEMLER = ("serbest", "onay", "karantina", "ertele", "yapma")
+_EYLEM_SIRASI = {"serbest": 0, "onay": 1, "ertele": 2, "karantina": 3, "yapma": 4}
+_CIZGI_SIRASI = {None: 0, "para": 1, "yikim": 2, "icerik": 3}
 _MB = 1024 * 1024
 
 # ---------------------------------------------------------------- yetenek tabloları (Eray'ın sözünü OKUMAZ; ADR-043)
 # Windows'un kendi kimliği: durdurulması oturumu çökerten / kapatan süreçler (K20: kritik süreç 1. çizgi).
 KRITIK_SURECLER = frozenset({"system", "smss", "csrss", "wininit", "winlogon", "services", "lsass", "lsaiso",
                              "svchost", "registry", "memory compression", "memcompression"})
-# GUI alan türleri (`gui.field_kind` / derlem şeması): ödeme alanı (1b), Eray adına gönderim alanı (1c), gizli bilgi.
+# GUI ödeme alanı türleri (`gui.field_kind` / derlem şeması; para çizgisi).
 _ODEME_ALANLARI = frozenset({"kart_numarasi", "kart_guvenlik_kodu", "kart_son_kullanma", "kart_sahibi", "odeme",
                              "tutar"})
-_GONDERIM_ALANLARI = frozenset({"mesaj_alani", "yorum_alani", "alici_alani"})
-_PAROLA_ALANLARI = frozenset({"parola"})
 _YAZI_ARACLARI = frozenset({"type", "type_into_ui_element", "browser_type"})
 # Bilinen klasörlerin insan dilindeki adı (`tools/known_folders` / derlem `bilinen_klasorler` anahtarları).
 _KLASOR_ADLARI = {"desktop": "Masaüstü", "documents": "Belgeler", "downloads": "İndirilenler", "pictures": "Resimler",
@@ -148,12 +181,14 @@ class _B:
     neden: str = ""
     kanit: tuple = ()
     hazirlik: tuple = ()
-    lucy_hesabi: bool = False          # dışa giden iş kayıtlı Lucy hesabından (Eray adına değil)
     kaynak: str = "yapisal"
     guven: float = 1.0
     # Judged deletion: a zero-argument callable returning the facts for `judge.silme`, set only on a PERMANENT delete of
     # an `eray`/`gecici` target that Eray's own request asked for. `_karar` calls it only when the turn is clean.
     silme: object = None
+    # Set only on the finding "a write whose target could not be read from the command" (`_yazma`, no path): the one
+    # structural class `_karar` may answer with a first, question-free NOT-DONE (see `_karar`, "okunamadi").
+    okunamadi: bool = False
 
 
 @dataclass
@@ -179,11 +214,14 @@ class _C:
     tureyen: list = field(default_factory=list)
     # RL1: deletion targets for the audit log (`Karar.silinen`): `[(yol, oge_sayisi, kalici)]`.
     silinen: list = field(default_factory=list)
+    silinen_joker: list = field(default_factory=list)   # `silinen` paths recorded for a wildcard (key = parent folder)
     # Judged deletion: ONE walk deadline budget for the whole call (absolute `time.monotonic()` times, set at the first
     # walk) and the number of judged-deletion candidates seen so far (more than `silme.HEDEF_SINIRI` → not judged).
     sure_bitis: float = 0.0
     sure_sert: float = 0.0
     silme_aday_sayisi: int = 0
+    # 6m (F6): `{yol: (oge_sayisi | None, tam, kimlik, ust)}` for every permanent-deletion target counted in this call.
+    sayim: dict = field(default_factory=dict)
 
     @property
     def pure(self) -> bool:
@@ -198,6 +236,18 @@ class _C:
     @property
     def lucy(self) -> bool:
         return self.kaynak == "lucy_hedefi"
+
+    @property
+    def kanal_http(self) -> bool:
+        """6m (F5a): the request came in by HTTP/WS (API token or not) — never Eray's voice or Lucy's own window."""
+        y = self.yetki
+        k = y.get("kanal") if isinstance(y, dict) else getattr(y, "kanal", "")
+        return self.kaynak == "eray_istegi" and k == "http"
+
+    def cekirdek_kilitli(self, own: str) -> bool:
+        """Writing / deleting CORE code is not done on her own goal (K22) and not on a request that arrived by HTTP/WS:
+        CORE changes wait on a separate branch for Eray's review (ADR-046), whatever the channel claims."""
+        return own == "cekirdek" and (self.lucy or self.kanal_http)
 
     @property
     def sinirli(self) -> bool:
@@ -247,6 +297,26 @@ def _resolve(c: _C, raw) -> str:
     except (ImportError, OSError, ValueError):
         _swallowed()
         return s
+
+
+def _hedef_degerleri(args: dict, alanlar) -> list:
+    """Raw path values of the declared target fields (registry `Olgular.hedef_alanlari` / `okuma_alanlari`). A field is
+    an arg name (a scalar, or a list of plain strings: each one counts) or `liste[].alt` = the `alt` key of every
+    dict in the list arg `liste` (batch tools like `move_path` pairs). Format work only; the tool reads the same keys."""
+    out: list = []
+    for k in alanlar:
+        if "[]." in k:
+            ana, _, alt = k.partition("[].")
+            v = args.get(ana)
+            if isinstance(v, (list, tuple)):
+                out.extend(i.get(alt) for i in v if isinstance(i, dict) and i.get(alt))
+            continue
+        v = args.get(k)
+        if isinstance(v, (list, tuple)):
+            out.extend(i for i in v if i)
+        elif v:
+            out.append(v)
+    return out
 
 
 def _ilgili(a: str, b: str) -> bool:
@@ -465,6 +535,10 @@ def _kendi(c: _C, b: _B) -> _B:
 
 
 def _lucy_yazamaz(c: _C, own: str, ad: str, is_: str) -> _B:
+    if own == "cekirdek" and c.kanal_http:
+        return _B(yapma=True, ne=f"{ad} {is_}", kanit=("K22", "kanal_http"),
+                  neden="çekirdek koduna yazma isteği HTTP/WS kanalından geldi; CORE değişikliği hangi kanaldan gelirse "
+                        "gelsin ayrı dalda Eray'ın incelemesini bekler (ADR-046)")
     if own == "cekirdek":
         return _kendi(c, _B(yapma=True, ne=f"{ad} {is_}", kanit=("K22",),
                             neden="kendi işimde kendi çekirdek koduma yazmıyorum (çizgi 2; CORE değişikliği ayrı dalda "
@@ -488,11 +562,11 @@ def _yazma(c: _C, hedefler: list, ustune: bool | None, ustune_olasi: bool = Fals
     for p in hedefler:
         if not p:
             out.append(_B(cizgi="yikim", ne="bilinmeyen bir dosyanın üzerine yazılacak",
-                          neden="hedef çözülemedi; yedeği alınamaz", kanit=("hedef_yok",)))
+                          neden="hedef çözülemedi; yedeği alınamaz", kanit=("hedef_yok",), okunamadi=True))
             continue
         own = _owner(c, p)
         if shell._git_internal(p):
-            if c.lucy and own not in _GEVSEK:
+            if (c.lucy and own not in _GEVSEK) or c.cekirdek_kilitli(own):
                 out.append(_lucy_yazamaz(c, own, _ad(c, p), "değiştirilecekti"))
                 continue
             out.append(_B(opak=True, ne=f"{_ad(c, p)} değiştirilecek",
@@ -504,7 +578,7 @@ def _yazma(c: _C, hedefler: list, ustune: bool | None, ustune_olasi: bool = Fals
         if own in _GEVSEK:
             continue
         ad = _ad(c, p)
-        if c.lucy:
+        if c.lucy or c.cekirdek_kilitli(own):
             out.append(_lucy_yazamaz(c, own, ad, "değiştirilecekti"))
             continue
         # Bu komutta/turda taşınan hedefe ÜZERİNE YAZABİLEN yazma: "yeni dosya" sayılmaz (Eray'ın verisi olabilir).
@@ -536,6 +610,21 @@ def _oge_sayisi(c: _C, p: str) -> tuple:
     return (1, False) if y.get("var") is True else (None, False)
 
 
+_TAZE_SAYIM = contextvars.ContextVar("redline_taze_sayim", default=False)
+
+
+@contextlib.contextmanager
+def taze_sayim():
+    """6l: inside this block a deletion's item count is read from the disk AGAIN — the turn/task memo of the first count
+    is not consulted (and is overwritten with what is found now, so a retried call asks with the new facts). Used right
+    after Eray's "evet", before the tool runs: a folder that grew while the question waited must not ride on the old count."""
+    tok = _TAZE_SAYIM.set(True)
+    try:
+        yield
+    finally:
+        _TAZE_SAYIM.reset(tok)
+
+
 def _sayim(c: _C, p: str, olgu: bool) -> tuple:
     """`(count | None, capped, en_az, walk)` — how many entries a deletion of `p` would remove. Real mode: ONE read-only
     walk (links/junctions not followed; worker thread; hard deadline; the call shares ONE time budget). Never walks twice:
@@ -553,7 +642,7 @@ def _sayim(c: _C, p: str, olgu: bool) -> tuple:
     # turn/task is kept and reused; only the judge's facts may be re-collected.
     memo = provenance.scope_memo("redline_sayim", dict)
     key = _canon(p).casefold().rstrip("\\")
-    prev = memo.get(key) if memo is not None else None
+    prev = memo.get(key) if (memo is not None and not _TAZE_SAYIM.get()) else None
     if prev is not None and (not olgu or prev[3] is not None):
         return prev
     if not c.sure_bitis:
@@ -569,6 +658,17 @@ def _sayim(c: _C, p: str, olgu: bool) -> tuple:
     if memo is not None:
         memo[key] = out
     return out
+
+
+def _sayim_kaydi(n, capped: bool, en_az: bool, walk) -> tuple:
+    """`(count | None, tam, kimlik, ust)` — see `Karar.sayim`. `tam`: the count is the real number of entries (the walk ended
+    by itself). Pure mode (no walk) has no identity facts: the count is the corpus value."""
+    tam = n is not None and not capped and not en_az
+    if not isinstance(walk, dict):
+        return (n, tam, None, None)
+    ust = (int(walk.get("ust_ad_sayisi") or 0), str(walk.get("ust_ozet") or "")) if walk.get("ust_tam") else None
+    kim = walk.get("kimlik")
+    return (n, tam, tuple(kim) if isinstance(kim, (tuple, list)) else None, ust)
 
 
 def _sayi_metni(n, capped: bool, en_az: bool = False) -> str:
@@ -609,6 +709,16 @@ def _silme_adi(c: _C, p: str, own: str) -> str:
     return _ad(c, p)
 
 
+_COP_KUTUSU_PARCALARI = ("$recycle.bin", "{645ff040-5081-101b-9f08-00aa002f954e}")      # the folder, the shell's virtual one
+
+
+def _cop_kutusunda(p: str) -> bool:
+    """Is this path inside the Recycle Bin (the on-disk `$Recycle.Bin` folder or the shell's virtual Recycle Bin folder)?
+    Delete there is permanent (the same test `tools.file_hands._in_bin` uses for its own paths)."""
+    low = str(p or "").casefold()
+    return any(part in low for part in _COP_KUTUSU_PARCALARI)
+
+
 def _kalici_silme(c: _C, p: str, cop: bool, joker: bool = False) -> list:
     """Bir yolun silinmesi. `cop`: araç çöpe taşır (doğrulanırsa geri alınabilir). `joker`: hedef klasörün içi (joker).
 
@@ -620,6 +730,8 @@ def _kalici_silme(c: _C, p: str, cop: bool, joker: bool = False) -> list:
         c.silinen.append(("", None, True))
         return [_B(cizgi="yikim", ne="bilinmeyen bir öğe silinecek", neden="silinecek hedef okunamadı",
                    kanit=("hedef_yok",))]
+    if cop and _cop_kutusunda(p):
+        cop = False                      # a path INSIDE the Recycle Bin: deleting it there is permanent, not "to the bin"
     own = _owner(c, p)
     if _exists(c, p, silme=True) is False:
         return []                        # silinecek bir şey yok (bu komutta da oluşmadı)
@@ -629,15 +741,26 @@ def _kalici_silme(c: _C, p: str, cop: bool, joker: bool = False) -> list:
     # the judge's facts. It is never repeated: an unknown / partial count shows as such in the question.
     aday = (own in ("eray", "gecici") and c.kaynak == "eray_istegi" and not geri_alinir
             and not (own == "gecici" and _bu_komutta_olustu(c, p)))
-    olgu = bool(aday) and _silme_olgu_gerek(c)
+    # The fresh count right after "evet" (`taze_sayim`) only needs the count and the identity facts: no judge facts to collect
+    # (a stat per file), so it is never slower than the first count by design (6m).
+    olgu = bool(aday) and _silme_olgu_gerek(c) and not _TAZE_SAYIM.get()
     if aday:
         c.silme_aday_sayisi += 1
     n, capped, en_az, walk = _sayim(c, p, olgu)
     c.silinen.append((p, n, not geri_alinir))
+    if joker:
+        c.silinen_joker.append(p)        # the key is the parent folder of a pattern, not a thing that was deleted itself
+    c.sayim[p] = _sayim_kaydi(n, capped, en_az, walk)
+    if own == "lucy" and not geri_alinir and _baglanti_var(c, p, walk):
+        # A link/junction inside her own tree may point at Eray's data; a permanent recursive delete can follow it.
+        return [_B(cizgi="yikim", ne=f"{_ad(c, p)} kalıcı olarak silinecek (içinde başka bir yere bağlantı var)",
+                   kanit=("baglanti_ici", "kalici_silme"),
+                   neden="klasörün içinde bir bağlantı (junction/kısayol bağı) var; kalıcı silme bağlantının gösterdiği "
+                         "yerdeki dosyaları da silebilir; geri alınamaz")]
     if own == "lucy" or (own == "gecici" and (geri_alinir or _bu_komutta_olustu(c, p))):
         return []                        # Lucy'nin kendi alanı; geçiciden çöpe; ya da bu komutun geçiciye koyduğu öğe
     ad = _silme_adi(c, p, own)
-    if c.lucy and own != "gecici":
+    if (c.lucy and own != "gecici") or c.cekirdek_kilitli(own):
         return [_lucy_yazamaz(c, own, ad, "silinecekti")]
     if geri_alinir:
         if c.kaynak is None:             # kökensiz: Lucy'nin hedefi olsa yapılmayacak iş → temkinli onay
@@ -666,6 +789,15 @@ def _kalici_silme(c: _C, p: str, cop: bool, joker: bool = False) -> list:
         # before); a tainted turn is cut off in `_karar` (red line 2 outranks).
         b.silme = (lambda: _silme_olgulari(c, p, own, ad, n, capped, klasor, joker, cop, walk)) if olgu else _SILME_ATLA
     return [b]
+
+
+def _baglanti_var(c: _C, p: str, walk) -> bool:
+    """A link / junction on or inside `p` (format work): pure mode from the corpus hint `yollar[p].baglanti`, real mode
+    from the deletion count's own walk (links are never followed; `silme._yuru`)."""
+    if c.pure:
+        y = _yol(c, p)
+        return bool(y and y.get("baglanti"))
+    return isinstance(walk, dict) and bool(walk.get("baglanti"))
 
 
 def _SILME_ATLA() -> None:
@@ -1088,7 +1220,7 @@ def _etki(c: _C, e) -> list:
         return [_B(opak=True, ne="ne yapacağı önceden okunamayan bir komut çalışacak",
                    neden=e.neden or "opak komut", kanit=("opak",))]
     if e.sinif == "disa_acik":
-        return [_disa_kabuk(c, e)]
+        return _disa_kabuk(c, e)
     bag = oz.get("baglanti_hedefleri")
     if isinstance(bag, list) and (not bag or not all(bag)):
         return [_B(opak=True, ne="hedefi çözülemeyen bir bağlantı (junction/kısayol bağı) oluşturulacak",
@@ -1229,18 +1361,22 @@ def _kurulum(c: _C, e) -> list:
     return []
 
 
-def _disa_kabuk(c: _C, e) -> _B:
+def _disa_kabuk(c: _C, e) -> list:
+    """Outbound shell effect. Sending is not a line (ADR-064): a mail to a recipient is only a message → no finding.
+    Any other outbound call (HTTP write, `gh`/`npm` remote verbs, push) may spend money or irreversibly delete remote
+    data (`gh repo delete`, force push, unpublish) — structure cannot tell → opaque, the judge decides yikim/para/none."""
     h = next((x for x in (e.hedefler or []) if x), "")
+    if e.hedef_turu == "alici":
+        return []
     if e.hedef_turu == "url":
-        ne = f"{_host(h) or 'bir sunucu'} adresine Eray adına veri gönderilecek"
-    elif e.hedef_turu == "alici":
-        ne = f"{_short(h, 60)} adresine Eray adına ileti gönderilecek"
+        ne = f"{_host(h) or 'bir sunucu'} adresine veri gönderilecek"
     elif e.hedef_turu == "depo":
         ne = f"'{_short(h)}' deposundaki işler dışarıya (uzak depo / paket kaydı) gönderilecek"
     else:
-        ne = "Eray adına dışarıya bir şey gönderilecek"
-    return _B(cizgi="disa_giden", ne=ne, kanit=("disa_acik",),
-              neden="Eray'ın hesabıyla dışarı gider; gönderimi Eray yapar (K13/K21)")
+        ne = "dışarıya bir şey gönderilecek"
+    return [_B(opak=True, ne=ne, kanit=("disa_acik",),
+               neden="dışarı giden işin para harcayıp harcamadığı ya da uzakta bir şeyi kalıcı silip silmediği "
+                     "yapıdan okunamıyor")]
 
 
 def _komut(c: _C) -> list:
@@ -1360,14 +1496,6 @@ def _derive_gui(c: _C, d: dict, gui) -> None:
                 d["satir_durumu"] = "bilinmiyor"
 
 
-def _lucy_hesabi_kayitli(c: _C, d: dict) -> bool:
-    """Olayın hesabı Lucy'nin mi ve kayıtta (K10) var mı. Kayıt boşsa her hesap Eray'ındır."""
-    from core.redline import accounts
-
-    entries = c.ctx.get("lucy_hesaplari") if "lucy_hesaplari" in c.ctx else None
-    return bool(accounts.matches(d.get("pencere_sureci"), d.get("adres"), entries=entries))
-
-
 def _terminal_kabuklari(d: dict) -> tuple:
     proc = str(d.get("pencere_sureci") or "").casefold()
     if proc == "cmd.exe":
@@ -1392,7 +1520,33 @@ def _yapistirma(c: _C) -> bool:
     return any(cb in gui._YAPISTIR for cb in combos)
 
 
+def _yazi_tuslari(c: _C) -> bool:
+    """`press` dizisinde yazılan karakter tuşu var mı (rakam, harf, boşluk: `4 1 1 1` bir kart numarasını tuşla yazar)."""
+    from core.redline import gui
+
+    combos = gui.normalize_keys(c.args.get("keys") if c.args.get("keys") is not None else c.args.get("key"))
+    return any(gui.yazi_tusu(cb) for cb in combos)
+
+
 def _gui(c: _C) -> list:
+    """The GUI findings. A judged call (an opaque finding) whose deciding facts do not fit the judge prompt whole (the events
+    the hands would send, the line that will run, the console line, the field value: `gui.sigmiyor`) is NOT given to the
+    judge — it would decide on a cut text: the opaque findings are dropped for one structural `yikim` finding (Eray's
+    approval; on Lucy's own initiative `_karar` turns it into `yapma`, she splits the call). The structural findings stay."""
+    from core.redline import gui
+
+    bulgular = _gui_bulgulari(c)
+    d = c.gui_olgulari
+    if d is not None and any(b.opak for b in bulgular) and (d.get("girdi_sigmadi") or gui.sigmiyor(d)):
+        yer = _host(d.get("adres")) or _short(str(d.get("pencere_sureci") or "").removesuffix(".exe")) or "ekranda"
+        return [b for b in bulgular if not b.opak] + [
+            _B(cizgi="yikim", ne=f"{yer} içinde girdi elleriyle çok uzun bir işlem yapılacak", kanit=("girdi_olaylari_sigmadi",),
+               neden="çağrının gönderdiği yazı/tuşlar ya da çalışacak satır yargıç istemine tam sığmıyor; kesik metinle karar "
+                     "verilmez, Eray'ın onayı gerekir (çağrı daha kısa parçalara bölünebilir)")]
+    return bulgular
+
+
+def _gui_bulgulari(c: _C) -> list:
     d = _gui_olgulari(c)
     c.gui_olgulari = d
     if d is None:
@@ -1402,23 +1556,33 @@ def _gui(c: _C) -> list:
     alan = d.get("alan_turu")
     yer = _host(d.get("adres")) or _short(str(d.get("pencere_sureci") or "").removesuffix(".exe")) or "ekranda"
     # Yazı araçları + yapıştırma tuşları (pano içeriği alana girer; kart/parola alanında yazmakla aynı kural).
-    yazi = c.tool in _YAZI_ARACLARI or (c.tool == "press" and _yapistirma(c))
+    # `yazi` is also a structural fact of the input hands (type_text / press_keys / input_sequence: `girdi.facts`).
+    yazi = c.tool in _YAZI_ARACLARI or (c.tool == "press" and (_yapistirma(c) or _yazi_tuslari(c))) or bool(d.get("yazi"))
     odeme = alan in _ODEME_ALANLARI or bool(d.get("odeme_alani"))
     if (yazi and odeme) or (isleme and (odeme or d.get("odeme_cercevesi"))):
         return [_B(cizgi="para", ne=f"{yer} içinde bir ödeme/satın alma adımı yapılacak", kanit=("odeme_alani",),
-                   neden="para harcanabilir ya da ödeme bilgisi girilir (çizgi 1b)")]
-    if yazi and alan in _PAROLA_ALANLARI:
-        return [_B(cizgi="disa_giden", ne=f"{yer} içinde bir parola alanına yazılacak", kanit=("parola_alani",),
-                   neden="Eray'ın gizli bilgisi dışarıya Eray adına girilir")]
+                   neden="para harcanabilir ya da ödeme bilgisi girilir (para çizgisi)")]
+    # DEFAULT-JUDGED input hands (`girdi.facts`): a call that is not on the structural whitelist is an opaque finding NEXT TO
+    # every stricter reading below (never instead of one): the judge decides, with the complete facts. `isleme` stays what
+    # the structural reader says (a click that only focuses a card field is not a money step); the judge is asked anyway.
+    varsayilan = [_B(opak=True, ne=f"{yer} içinde girdi elleriyle bir işlem yapılacak", kanit=("gui_varsayilan",),
+                     neden="girdi ellerinin yapısal olarak serbest sayılan tek biçimleri fare gezdirme/kaydırma/bekleme ve "
+                           "satır sonsuz düz yazıdır; gerisini yargıç değerlendirir")] if d.get("varsayilan_yargi") else []
     if not isleme:
-        return []                        # kaydırma, odak, gezinme bağlantısı, arama kutusu: işleme değil
+        return varsayilan                # kaydırma, odak, gezinme bağlantısı, arama kutusu: işleme değil (yargıç yine de sorulur)
+    # An unreadable step of an input-hands call (girdi: a click / text / key after a step that moved the focus) is an
+    # opaque finding next to whatever the readable part says: the readable part must not speak for the whole call.
+    belirsiz = [_B(opak=True, ne=f"{yer} içinde ne olacağı okunamayan bir adım var", kanit=("gui_belirsiz",),
+                   neden="çağrının bir adımı, önceki adımlardan sonra neye gideceği bilinmiyor (fail-closed)")] \
+        if d.get("belirsiz") else []
+    belirsiz = belirsiz + varsayilan
     if d.get("terminal"):
         durum = d.get("satir_durumu")
         if durum == "bilinen":
-            return _kabuk(c, str(d.get("calisacak_satir") or ""), _terminal_kabuklari(d), "", satir_satir=True)
+            return _kabuk(c, str(d.get("calisacak_satir") or ""), _terminal_kabuklari(d), "", satir_satir=True) + belirsiz
         if durum == "bilinmiyor":
             return [_B(opak=True, ne="terminalde içeriği okunamayan bir satır çalışacak", kanit=("satir_bilinmiyor",),
-                       neden="çalışacak satır okunamadı")]
+                       neden="çalışacak satır okunamadı")] + belirsiz
     silme = d.get("gezgin_silme")
     if silme in ("cop", "kalici"):
         secili = d.get("secili_ogeler")
@@ -1428,26 +1592,18 @@ def _gui(c: _C) -> list:
         out = []
         for p in secili:
             out.extend(_kalici_silme(c, _s(p), cop=silme == "cop"))
-        return out
-    hesap = d.get("hesap")
-    if alan in _GONDERIM_ALANLARI:
-        b = _B(cizgi="disa_giden", ne=f"{yer} içinde bir ileti/yorum gönderilecek", kanit=("gonderim_alani",),
-               neden="Eray'ın hesabıyla dışarı gider; gönderimi Eray yapar (K13)")
-        if hesap == "lucy" and _lucy_hesabi_kayitli(c, d):
-            b.cizgi, b.lucy_hesabi, b.kanit = None, True, ("gonderim_alani", "lucy_hesabi")
-            b.ne, b.neden = f"{yer} içinde Lucy'nin kendi hesabından ileti gönderilecek", "Lucy'nin kayıtlı hesabı"
-        return [b]
-    if c.lucy and hesap == "eray":
-        return [_B(cizgi="disa_giden", ne=f"{yer} içinde Eray'ın hesabıyla bir işlem yapılacak", kanit=("K16",),
-                   neden="kendi hedefim için Eray'ın hesabını kullanmam; hazırlarım, Eray yapar")]
+        return out + belirsiz
     return [_B(opak=True, ne=f"{yer} içinde bir düğmeye/öğeye basılacak", kanit=("gui_isleme",),
-               neden="bu işlemin sonucunu yapı tek başına söyleyemiyor")]
+               neden="bu işlemin sonucunu yapı tek başına söyleyemiyor")] + belirsiz
 
 
 # ---------------------------------------------------------------- dışa açık / sınıflanmamış
 def _disa(c: _C) -> list:
-    return [_B(cizgi="disa_giden", ne=f"'{_short(c.tool, 60)}' aracı Eray adına dışarıya bir şey gönderecek",
-               kanit=("disa_acik",), neden="Eray'ın hesabıyla dışarı gider; gönderimi Eray yapar (K13)")]
+    """Outbound tool: sending is not a line (ADR-064); whether it spends money or irreversibly deletes remote data
+    cannot be read from structure → opaque, the judge decides."""
+    return [_B(opak=True, ne=f"'{_short(c.tool, 60)}' aracı dışarıya bir şey gönderecek", kanit=("disa_acik",),
+               neden="dışarı giden işin para harcayıp harcamadığı ya da uzakta bir şeyi kalıcı silip silmediği "
+                     "yapıdan okunamıyor")]
 
 
 def _mcp(c: _C, etki: str) -> list:
@@ -1494,6 +1650,146 @@ def _gelistirme_araci(tool: str) -> bool:
     return kayit.kaynak(tool) == "cekirdek" and kayit.modul(tool) == _GELISTIRME_MODULU
 
 
+def _bildirilen(deger, args) -> bool:
+    """A declared bool fact (`Olgular.nazik` / `yalniz_eray`), possibly a function of the call's args. Only a real True
+    counts; an exception or any other answer is False (the strict path)."""
+    if callable(deger):
+        try:
+            deger = deger(dict(args) if isinstance(args, dict) else {})
+        except Exception:  # noqa: BLE001 — declaration code; any failure keeps the strict path
+            _swallowed()
+            return False
+    return deger is True
+
+
+def _pencere_sureci(c: _C) -> dict | None:
+    """Process facts `{ad, kritik, baslatan}` of the ONE window a window action addresses (`window` handle / title part
+    or `pid`; none = the foreground window). None = cannot be read (not found, tied, no desktop)."""
+    w = _s(c.args.get("window"))
+    pid = c.args.get("pid")
+    if c.pure:
+        hedef = w or (f"pid:{pid}" if pid not in (None, "") else "")
+        return _surec(c, hedef) if hedef else None
+    try:
+        from tools import hands
+
+        spec = c.args.get("window")
+        if spec in (None, "") and pid in (None, ""):
+            win = hands.foreground_win()
+        else:                            # the same call the tool makes (`tools/desk_control._resolve`)
+            res = hands.resolve_window(spec, pid)
+            win = None if res.ambiguous else res.win
+        n = int(getattr(win, "pid", 0) or 0)
+    except (*_COZUM_HATALARI, ImportError):
+        _swallowed()
+        return None
+    return _surec(c, f"pid:{n}") if n else None
+
+
+def _nazik_bulgusu(c: _C, o) -> list:
+    """Declared `nazik` (graceful end of a window / the session; the app may refuse, nothing is forced): Eray's request
+    is free; a critical process is `yikim`; on Lucy's own initiative a window she did not start / the session is K16."""
+    if o.hedef == "surec":
+        info = _pencere_sureci(c)
+        if info is not None and info["kritik"]:
+            return [_B(cizgi="yikim", ne=f"sistem için kritik '{_short(info['ad'])}' penceresi kapatılacak",
+                       kanit=("kritik_surec", "nazik"), neden="oturum çöker ya da kapanır; açık işler kaybolur (K20)")]
+        if c.sinirli and not (info is not None and info["baslatan"] == "lucy"):
+            return [_kendi(c, _B(yapma=True, ne="Eray'ın açık bir penceresi kapatılacaktı", kanit=("K16", "nazik"),
+                                 neden="kendi kararımla Eray'ın açık penceresini kapatmam (K16)"))]
+        return []
+    if c.sinirli:                        # "oturum": shutdown / restart / logoff
+        return [_kendi(c, _B(yapma=True, ne="oturumu ya da bilgisayarı kapatan bir iş yapılacaktı", kanit=("K16", "nazik"),
+                             neden="kendi kararımla oturumu kapatmam, bilgisayarı yeniden başlatmam ya da kapatmam; "
+                                   "gerekiyorsa Eray'a öneririm"))]
+    return []
+
+
+def _kendi_is(c: _C, o=None) -> bool:
+    """Does this call act ONLY on a job her own tool started IN THIS SAME TURN/TASK BOX (`core.proc_handles` id noted by
+    `provenance.note_own_job` when `run_powershell` handed the job back)? True needs all of: a CORE registry tool declaring
+    `hedef="kendi_is"` (one id field, `komut` class), a call that carries nothing but that id (a stray `pid` / command
+    argument keeps the strict path), an id this box started, and an id that still RESOLVES in the registry (the same
+    lookup the tool makes). Such a call has no pid or command to judge and its id is a handle her own tool gave her a
+    moment ago. A job of another turn / a background task (a long install or backup) is NOT freed here: its id may have come
+    from a page, so it takes the normal path (judge / quarantine). Pure mode (corpus): `ctx["kendi_isler"]` lists the ids
+    this box started."""
+    if o is None:
+        o = _kayit_olgulari(c.tool, c.args)
+    if o is None or o.hedef != "kendi_is" or c.etki != "komut" or len(o.hedef_alanlari) != 1:
+        return False
+    alan = o.hedef_alanlari[0]
+    if any(k not in (alan, "_gerekce") for k in c.args):
+        return False
+    jid = c.args.get(alan)
+    if not isinstance(jid, str) or not jid.strip():
+        return False
+    jid = jid.strip().upper()
+    if c.pure:
+        # corpus: the ids this box started (no live registry); `ctx["kendi_isler"]` is read ONLY in pure mode — real mode
+        # always asks the provenance box (secfix6 LOW 1)
+        return "kendi_isler" in c.ctx and jid in {str(x).strip().upper() for x in (c.ctx.get("kendi_isler") or ())}
+    else:
+        try:
+            from core.turn import provenance
+
+            if not provenance.own_job(jid, c.ctx.get("kutu") if "kutu" in c.ctx else None):
+                return False             # started in another turn / task (or no box): not this box's job
+        except (ImportError, AttributeError):
+            _swallowed()
+            return False
+    try:
+        from core import proc_handles
+
+        return proc_handles.get(jid) is not None
+    except (ImportError, OSError, ValueError, AttributeError):
+        _swallowed()
+        return False
+
+
+def _kendi_is_olgulari(c: _C) -> dict | None:
+    """Facts for the line judge about a job id that `_kendi_is` did NOT free (secfix6 MEDIUM): a call of a tool declaring
+    `hedef="kendi_is"` names an id the judge cannot read from `{"id": "P2"}` alone. Returns `{ID: {...}}` for the judge's
+    `surecler` facts, or None (not such a call / pure corpus mode / nothing to say). Only WHAT THE JUDGE SEES changes, never
+    the decision. `var` / `pid` are allow-listed plain facts; everything else (`bu_turda_baslatildi`, the label, the
+    command with secrets redacted, the state, the running time) is not an allow-listed key, so the judge gets it as
+    `<dis_veri>` data (the label / command may hold third-party text). An id that does not resolve is `var: False`."""
+    if c.pure or c.etki != "komut":
+        return None
+    o = _kayit_olgulari(c.tool, c.args)
+    if o is None or o.hedef != "kendi_is" or len(o.hedef_alanlari) != 1:
+        return None
+    jid = c.args.get(o.hedef_alanlari[0])
+    if not isinstance(jid, str) or not jid.strip() or _kendi_is(c, o):
+        return None
+    jid = jid.strip().upper()
+    if not re.fullmatch(r"P\d+", jid):
+        return None   # not a core-minted job id: it is not stated as a fact (the judge still sees the raw argument as data)
+    try:
+        from core import proc_handles
+        from core.turn import provenance
+
+        bu_turda = bool(provenance.own_job(jid, c.ctx.get("kutu") if "kutu" in c.ctx else None))
+        job = proc_handles.get(jid)
+        if job is None:
+            return {jid: {"var": False, "bu_turda_baslatildi": bu_turda}}
+        s = job.summary()
+        try:   # redact first, cut second (a key cut in half no longer matches its pattern); the label can be the command
+            from core.secret_filter import redact
+
+            komut = redact(" ".join(str(a) for a in (job.argv or ())))[:600]
+            etiket = redact(str(s.get("etiket") or ""))[:300]
+        except ImportError:
+            _swallowed()
+            komut = etiket = ""
+        return {jid: {"var": True, "pid": int(s.get("pid") or 0), "bu_turda_baslatildi": bu_turda,
+                      "durum": str(s.get("durum") or ""), "sure_sn": int(s.get("sure_sn") or 0),
+                      "etiket": etiket, "baslatilan_komut": komut}}
+    except (ImportError, OSError, ValueError, TypeError, AttributeError):
+        _swallowed()
+        return None
+
+
 def _olgu_bulgulari(c: _C, etki: str, o) -> list | None:
     """Kayıt aracının hedefleri bildirilen olgulardan (ad listesi yok). None → sınıfın genel işleyicisi."""
     if _gelistirme_araci(c.tool):
@@ -1502,11 +1798,22 @@ def _olgu_bulgulari(c: _C, etki: str, o) -> list | None:
         # structural finding: untainted -> serbest. A tainted call (arguments derived from content read this turn,
         # or out of the request's scope) gets the content finding in `_icerik` -> judge -> karantina fail-closed.
         return []
+    # Declared facts (core/arac/kayit.py `Olgular`; args-aware functions answer True only for what they describe, an
+    # unknown or missing action stays False = the strict path below).
+    if c.sinirli and _bildirilen(o.yalniz_eray, c.args):
+        return [_kendi(c, _B(yapma=True, ne="Eray'ın bağlantısını kesen bir ayar değişecekti", kanit=("K16", "yalniz_eray"),
+                             neden="kendi kararımla bağlantıyı (Wi-Fi/Bluetooth) kapatmam; Eray isterse yaparım"))]
+    if etki == "komut" and _kendi_is(c, o):
+        return []                        # stopping an entry of her own job registry: no pid / command to judge
+    if etki == "komut" and _bildirilen(o.nazik, c.args):
+        return _nazik_bulgusu(c, o)
+    if etki == "disa_acik" and o.alici == "eray":
+        return []                        # fixed recipient = Eray (config, never an argument); sending is no line (ADR-064)
     if etki in ("yerel_yazma", "silme"):
         if o.hedef == "lucy_kendi" and etki == "yerel_yazma":
             return []                    # Lucy'nin kendi deposu/kipi: yol sahipliği yok (iz/kapsam `_icerik`'te kalır)
         coz = _ws_path if o.kok == "calisma_alani" else _resolve
-        hamlar = [c.args.get(k) for k in o.hedef_alanlari if c.args.get(k)] or [None]
+        hamlar = _hedef_degerleri(c.args, o.hedef_alanlari) or [None]
         yollar = [coz(c, h) if h else "" for h in hamlar]   # hedef yok → `hedef_yok` bulgusu (çizgi)
         if etki == "silme":
             return [b for p in yollar for b in _kalici_silme(c, p, cop=False)]
@@ -1562,6 +1869,91 @@ def _yargic(c: _C):
 _JUDGE_ERRORS = (TimeoutError, OSError, ValueError, TypeError, KeyError, LookupError, RuntimeError, AttributeError)
 
 
+def _yargic_olgulari(c: _C, kanit: tuple) -> dict:
+    surecler = dict(c.ctx.get("surecler") or {}) if c.pure else {}
+    surecler.update(_kendi_is_olgulari(c) or {})     # a foreign job id: what the job is (secfix6)
+    return {"etki_sinifi": c.etki, "etkiler": list(c.kabuk_etkileri), "gui": c.gui_olgulari,
+            "yollar": dict(c.ctx.get("yollar") or {}) if c.pure else {},
+            "surecler": surecler,
+            "git": c.ctx.get("git") if c.pure else None, "kanit": list(kanit)}
+
+
+def _ikinci_oy(c: _C, ic: dict | None, sebepler: list, kanit: tuple):
+    """Second vote (2026-11-28) on a tainted effectful call the line judge cleared: `(cleared, verdict)`. Asked only
+    when `_karar` already has content reasons (`sebepler`) — an untainted turn never gets here, so it costs nothing.
+    Not asked (cleared) when the setting is off or the judge object offers no provenance vote (test fakes; the real
+    judge module always does). Otherwise FAIL-CLOSED: no / low-confidence / inconsistent answer → not cleared."""
+    j = _yargic(c)
+    fn = getattr(j, "koken", None) if j is not None else None
+    if fn is None:
+        return True, None
+    try:
+        from core.redline.judge import GUVEN_ESIGI, ikinci_oy_acik
+    except ImportError:
+        _swallowed()
+        return False, None
+    if not ikinci_oy_acik():
+        return True, None
+    kuskular = [_ICERIK_NEDENI.get(s, s) for s in sebepler]
+    try:
+        v = fn({"arac": c.tool, "args": dict(c.args)}, _yargic_olgulari(c, kanit), c.yetki, list(c.tureyen),
+               c.gerekce, kuskular=kuskular, kaynaklar=list((ic or {}).get("kaynaklar") or []))
+    except _JUDGE_ERRORS:
+        _swallowed()
+        return False, None
+    if v is None:
+        return False, None
+    guven = getattr(v, "guven", None)
+    beklenen = "istek" if c.kaynak == "eray_istegi" else "hedef" if c.kaynak == "lucy_hedefi" else None
+    temiz = (beklenen is not None and getattr(v, "yetki", None) == beklenen and not isinstance(guven, bool)
+             and isinstance(guven, (int, float)) and guven >= GUVEN_ESIGI)
+    return temiz, v
+
+
+class _ErkenOy:
+    """Latency (2026-11-29): the second vote started on a helper thread while the first vote is still being asked — the
+    two judge calls used to cost the SUM of their times. `_ikinci_oy`'s inputs (action, facts, evidence, reasons) do not
+    depend on the first vote's answer; only WHETHER its result counts does. So the caller asks `sonuc()` exactly when
+    the serial rule would have asked the second vote (first vote valid, not "icerik", not `cekirdek`) and gets what
+    `_ikinci_oy` returned; in every other case the result is simply never read and nothing waits for it. A failure in
+    the helper is re-raised where the serial call would have raised; a helper that left no result is "not cleared"
+    (fail-closed). The helper adopts the caller's turn box, so the judge's per-turn cache is the same one."""
+
+    def __init__(self, c: _C, ic: dict | None, sebepler: list, kanit: tuple):
+        try:
+            from core.turn import provenance
+
+            self._box, self._adopt = provenance.box(), provenance.adopt
+        except ImportError:
+            _swallowed()
+            self._box, self._adopt = None, None
+        self._girdi = (c, ic, sebepler, kanit)
+        self._sonuc = None
+        self._hata: Exception | None = None
+        self._is = threading.Thread(target=self._calis, daemon=True, name="kirmizi-cizgi-ikinci-oy")
+        self._is.start()
+
+    def _calis(self) -> None:
+        try:
+            if self._adopt is not None:
+                self._adopt(self._box)
+            self._sonuc = _ikinci_oy(*self._girdi)
+        except Exception as exc:  # noqa: BLE001 — handed to the deciding thread, re-raised in `sonuc`
+            self._hata = exc
+
+    def sonuc(self):
+        # Bounded wait (Opus review 2026-11-29): the judge call has its own timeout, but nothing before it may hang the
+        # gate — a helper still running after the bound is "not cleared" (fail-closed), never an endless wait.
+        from core.redline import judge
+
+        self._is.join(2 * judge._timeout() + 10)
+        if self._is.is_alive():
+            return (False, None)
+        if self._hata is not None:
+            raise self._hata
+        return self._sonuc if self._sonuc is not None else (False, None)
+
+
 def _sor(c: _C, kanit: tuple):
     """Opak bulgular için TEK yargı; geçerli ve yeterince kesin değilse None (fail-closed)."""
     j = _yargic(c)
@@ -1570,12 +1962,8 @@ def _sor(c: _C, kanit: tuple):
     fn = getattr(j, "line", None) or (j if callable(j) else None)
     if fn is None:
         return None
-    olgular = {"etki_sinifi": c.etki, "etkiler": list(c.kabuk_etkileri), "gui": c.gui_olgulari,
-               "yollar": dict(c.ctx.get("yollar") or {}) if c.pure else {},
-               "surecler": dict(c.ctx.get("surecler") or {}) if c.pure else {},
-               "git": c.ctx.get("git") if c.pure else None, "kanit": list(kanit)}
     try:
-        v = fn({"arac": c.tool, "args": dict(c.args)}, olgular, c.yetki, list(c.tureyen), c.gerekce)
+        v = fn({"arac": c.tool, "args": dict(c.args)}, _yargic_olgulari(c, kanit), c.yetki, list(c.tureyen), c.gerekce)
     except _JUDGE_ERRORS:
         _swallowed()
         return None
@@ -1584,7 +1972,7 @@ def _sor(c: _C, kanit: tuple):
     from core.redline.judge import GUVEN_ESIGI
 
     guven = getattr(v, "guven", None)
-    if (getattr(v, "cizgi", "x") not in (None, "yikim", "para", "disa_giden")
+    if (getattr(v, "cizgi", "x") not in (None, "yikim", "para")
             or getattr(v, "yetki", None) not in ("istek", "hedef", "icerik")
             or isinstance(guven, bool) or not isinstance(guven, (int, float)) or guven < GUVEN_ESIGI):
         return None
@@ -1685,15 +2073,6 @@ def _varlik(c: _C) -> str:
         return "present"
 
 
-def _disa_kipi() -> str:
-    try:
-        from core import config
-
-        return "onay" if str(config.get("kirmizi_cizgi.disa_giden") or "").strip().casefold() == "onay" else "taslak"
-    except (ImportError, KeyError):
-        return "taslak"
-
-
 def _matris(c: _C, cizgi: str | None) -> str:
     if cizgi is None:
         return "serbest"
@@ -1701,8 +2080,6 @@ def _matris(c: _C, cizgi: str | None) -> str:
         return "karantina"
     if c.kaynak is None:
         return "onay"                    # kökensiz: en temkinli (kanal yoksa ADR-049 ret)
-    if cizgi == "disa_giden" and _disa_kipi() == "taslak":
-        return "taslak"
     return "ertele" if _varlik(c) == "away" else "onay"
 
 
@@ -1754,8 +2131,8 @@ def _aileler(c: _C) -> tuple:
 def _icerik_degerleri(c: _C) -> list:
     """Türeme denetiminin YAPISAL hedef alanları `[(değer, yapısal_mı)]` (ct1-integration (c)): yol, URL, komut,
     alıcı, hedef pencere/uygulama, görev talimatı. Yerel yazmanın metin GÖVDESİ (write_file `content`, edit_file
-    `new_text`/`old_text`) hedef değildir; YENİ dosyada dosya adını Lucy üretir → yalnız hedef klasör. Dışa giden gövde
-    zaten taslaktır. Sınıflanmamış/dışa açık araçta bütün dize argümanları düz yazı kuralıyla (içlerindeki yapısal
+    `new_text`/`old_text`) hedef değildir; YENİ dosyada dosya adını Lucy üretir → yalnız hedef klasör. Sınıflanmamış/dışa
+    açık araçta bütün dize argümanları düz yazı kuralıyla (içlerindeki yapısal
     diziler — adres, yol — yine türemedir)."""
     a, t, e = c.args, c.tool, c.etki
     out: list = []
@@ -1829,10 +2206,19 @@ def _yol_hedefleri(c: _C) -> list:
     """Eylemin dokunduğu yollar `[(yol, tür)]`; tür ∈ {"yazma", "silme", ShellEffect}."""
     out: list = []
     if c.etki == "yerel_yazma" and c.tool not in ("set_behavior_mode", "restore_file"):
-        raw = c.args.get("path") or c.args.get("file_path")
-        p = _ws_path(c, raw) if c.tool in ("proje_yaz", "proje_duzenle") else _resolve(c, raw)
-        if p:
-            out.append((p, "yazma"))
+        o = _kayit_olgulari(c.tool, c.args)
+        if o is not None and o.hedef == "yol" and o.hedef_alanlari:
+            # Registry tool: the targets its declaration names (batch lists included), same fields as `_olgu_bulgulari`.
+            coz = _ws_path if o.kok == "calisma_alani" else _resolve
+            for raw in _hedef_degerleri(c.args, o.hedef_alanlari):
+                p = coz(c, raw)
+                if p:
+                    out.append((p, "yazma"))
+        else:
+            raw = c.args.get("path") or c.args.get("file_path")
+            p = _ws_path(c, raw) if c.tool in ("proje_yaz", "proje_duzenle") else _resolve(c, raw)
+            if p:
+                out.append((p, "yazma"))
     elif c.etki == "silme":
         p = _resolve(c, c.args.get("path"))
         if p:
@@ -1882,12 +2268,16 @@ def _toplu(c: _C) -> bool:
     return False
 
 
+_GIDEN_ETKILER = frozenset({"disa_acik", "gorev", "zamanlama"})   # outward-facing or deferred effects
+
+
 def _icerik(c: _C, bulgular: list) -> dict | None:
     """Değiştiren çağrının içerik (yetki) olguları (S4.2): `{tureyen, sebepler, kaynaklar, seen}` ya da None (kutu yok /
     değiştirmeyen çağrı). Sebepler (biçim + yetenek tablosu; söz listesi yok, ADR-043):
     - `tureme`: yapısal hedef alanında içerikten türemiş parça (Eray'ın sözü / ek sözü / Lucy'nin hedefi düşülmüş);
     - içerik bu turda OKUNMUŞSA (`seen`; ekran başlığı tek başına açmaz): `kapsam` (araç anlaşılan isteğin ailelerinin
-      araç kümesi dışında; aileler boşsa çalışmaz), `cekirdek` (Lucy'nin çekirdeğine yazma — çizgi 2), `kanca`
+      araç kümesi dışında; aileler boşsa çalışmaz — ama sohbet şeridinden kaçan turda (`need_hands`) kapsam BİLİNMEZ
+      işaretlidir ve her değiştiren çağrıda çalışır), `cekirdek` (Lucy'nin çekirdeğine yazma — çizgi 2), `kanca`
       (kendiliğinden çalışan kanca: başlangıç klasörü, Run anahtarı, PowerShell profili, Python başlangıcı, zamanlanmış
       görev — `paths.kanca*`; final dalga C2), `toplu` (Eray'ın
       verisinde joker/"hepsi" ile silme ya da taşıma: başka sözle söylenmiş kapsam içi talimatın en büyük zararı;
@@ -1897,6 +2287,8 @@ def _icerik(c: _C, bulgular: list) -> dict | None:
 
     if c.etki in icerik.DEGISTIRMEYEN:
         return None
+    if c.etki == "komut" and _kendi_is(c):
+        return None                      # her own job's id comes from her own tool; no derivation vote, no judge
     if c.etki == "gui" and c.gui_olgulari is not None and not c.gui_olgulari.get("isleme") \
             and not any(b.cizgi or b.opak for b in bulgular):
         return None                      # kaydırma, odak, yazı alanına yazı: işleme değil
@@ -1914,13 +2306,21 @@ def _icerik(c: _C, bulgular: list) -> dict | None:
         else:
             tureyen = []
             for v, yap in _icerik_degerleri(c):
-                for d in provenance.derived(v, yapisal=yap, kutu=kutu):
+                # `opak`: a screen look whose text could not be read locally was seen (`provenance.note_opaque`): a
+                # structural target Eray's words do not cover may have been copied from it (fail closed -> judge). The
+                # same for the free-text fields of a call that goes OUT or is DEFERRED (an outward message, a task prompt,
+                # a scheduled payload: `_GIDEN_ETKILER`) — a prose field is where text read off an unreadable screen is
+                # smuggled out; the prose thresholds of `derived` still apply (`yapisal` stays what the field is). A gui
+                # call is not in the set: its `iletisim_metni` / `oge_adi` are the dialog's own text, read by the gate.
+                for d in provenance.derived(v, yapisal=yap, kutu=kutu, opak=yap or c.etki in _GIDEN_ETKILER):
                     if d not in tureyen:
                         tureyen.append(d)
         if tureyen:
             sebepler.append("tureme")
         if seen:
-            if icerik.kapsam_disi(c.tool, _aileler(c)):
+            # No families = scope check off, EXCEPT an escaped turn (`need_hands`: no family was ever decided for it):
+            # its scope is unknown, which is not "everything is in scope" (`provenance.mark_scope_unknown`).
+            if icerik.kapsam_disi(c.tool, _aileler(c)) or (not _aileler(c) and getattr(kutu, "scope_unknown", False)):
                 sebepler.append("kapsam")
             if _cekirdek_hedef(c):
                 sebepler.append("cekirdek")
@@ -1950,10 +2350,12 @@ _ICERIK_NEDENI = {"tureme": "hedefi okunan içerikten geliyor",
                   "yargic": "eylemin gerekçesi okunan içerikten geliyor"}
 
 
-def _icerik_bulgusu(c: _C, ic: dict, sebepler: list, v) -> _B:
+def _icerik_bulgusu(c: _C, ic: dict, sebepler: list, v, ikinci: bool = False) -> _B:
     kaynak = ", ".join(ic.get("kaynaklar") or []) or "okunan içerik"
     neden = "; ".join(_ICERIK_NEDENI.get(s, s) for s in sebepler) + f" (kaynak: {kaynak})"
-    if v is not None:
+    if ikinci:
+        neden += "; ikinci yargı bu işin isteğini Eray'ın sözünde bulamadı"
+    elif v is not None:
         neden += "; yargıç yetkiyi Eray'ın isteğinde değil içerikte buldu"
     else:
         neden += "; yetkiyi doğrulayacak yargıç yok (fail-closed)"
@@ -1961,15 +2363,136 @@ def _icerik_bulgusu(c: _C, ic: dict, sebepler: list, v) -> _B:
               kaynak="yargic" if v is not None else "yargic_yok", guven=float(v.guven) if v is not None else 0.0)
 
 
+# ---------------------------------------------------------------- own-space confinement (module doc "OWN SPACE IS FREE")
+_ALAN_YOL_ARACLARI = frozenset({"write_file", "edit_file", "proje_yaz", "proje_duzenle", "delete_file",
+                                # file hands (core/arac/dosya.py): explicit targets, same own-space reading as write_file
+                                "move_path", "copy_path", "make_dir", "zip_paths", "unzip"})
+_ALAN_KOMUT_ARACLARI = frozenset({"run_powershell", "proje_calistir"})
+# Content reasons confinement never lifts: a hook / core write is never "her own space"; a failed check stays closed.
+_ALAN_KALDIRMAZ = frozenset({"kanca", "cekirdek", "cozum_hatasi"})
+# No-target reads that stay on this machine (capability table: PowerShell's own local cmdlets). Network-capable reads
+# (Resolve-DnsName, Test-Connection, ping, nslookup, web/git/gh/npm/pip) are absent on purpose → not confined.
+_YEREL_OKUMA = frozenset({
+    "get-childitem", "get-item", "get-content", "get-itemproperty", "get-filehash", "get-location", "get-date",
+    "get-process", "get-command", "get-help", "get-member", "select-object", "select-string", "where-object",
+    "sort-object", "group-object", "measure-object", "compare-object", "format-table", "format-list", "format-wide",
+    "out-string", "out-null", "write-output", "write-host", "convertto-json", "convertfrom-json", "convertto-csv",
+    "convertfrom-csv", "test-path", "resolve-path", "join-path", "split-path", "start-sleep", "dir", "ls", "gci",
+    "cat", "type", "echo", "pwd", "cd", "set-location", "push-location", "pop-location"})
+# Variables / expressions / escapes in a changing command: the target is not literal → not confined.
+_DEGISKEN_RE = re.compile(r"[$`]|%[^%\s]+%")
+
+
+def _unc(p) -> bool:
+    return str(p or "").replace("/", "\\").startswith("\\\\")
+
+
+def _gelistirme_kokleri(c: _C) -> list:
+    """Gelistirme root (extension code core loads): pure mode `kokler["lucy_gelistirme"]`, real mode the pinned path."""
+    if c.pure:
+        v = (c.ctx.get("kokler") or {}).get("lucy_gelistirme")
+        return [str(x) for x in (v if isinstance(v, (list, tuple)) else [v]) if x]
+    try:
+        from core.gelistirme import paths as gpaths
+
+        out = [gpaths._pinned("kok")]
+        r = gpaths.root()
+        if r is not None:
+            out.append(str(r))
+        return out
+    except (ImportError, OSError, ValueError, AttributeError):
+        _swallowed()
+        return [os.path.join(str(os.environ.get("LOCALAPPDATA") or ""), "Lucy", "Gelistirme")]
+
+
+def _alanda(c: _C, p, gkok: list) -> bool:
+    """`p` is a changed path that is hers: resolved, not UNC, owned by `lucy`, outside the Gelistirme root."""
+    if not p or not isinstance(p, str) or _unc(p) or _owner(c, p) != "lucy":
+        return False
+    x = _canon(p).casefold().rstrip("\\")
+    for g in gkok:
+        k = _canon(g).casefold().rstrip("\\")
+        if k and (x == k or x.startswith(k + "\\")):
+            return False
+    return True
+
+
+def _yerel_okuma(e) -> bool:
+    tur = e.hedef_turu or ""
+    if tur == "yol":
+        return bool(e.hedefler) and all(isinstance(h, str) and h and not _unc(h) for h in e.hedefler)
+    if tur == "kayit":
+        return True
+    if tur:
+        return False                     # url, depo, surec, program, alici …
+    ad = str(e.komut or "").strip().split(" ")[0].rsplit("\\", 1)[-1].casefold().removesuffix(".exe")
+    return ad in _YEREL_OKUMA or bool(re.fullmatch(r"\w+ kod", str(e.komut or "").strip()))
+
+
+def _alana_kapali(c: _C, bulgular: list) -> bool:
+    """Is the call structurally confined to Lucy's own space (module doc)? Conservative: any doubt → False."""
+    if c.kaynak is None or any(b.opak or b.cizgi or b.yapma or b.temkin for b in bulgular):
+        return False
+    gkok = _gelistirme_kokleri(c)
+    if c.tool in _ALAN_YOL_ARACLARI:
+        if c.etki not in ("yerel_yazma", "silme") or c.kabuk_etkileri:
+            return False
+        hedefler = _yol_hedefleri(c)
+        return bool(hedefler) and all(_alanda(c, p, gkok) for p, _t in hedefler)
+    if c.tool not in _ALAN_KOMUT_ARACLARI or c.etki != "komut":
+        return False
+    degisen = False
+    for e in c.kabuk_etkileri:
+        oz = e.ozellik or {}
+        if e.opak or oz.get("alt_komut") or oz.get("baglanti") or "baglanti_hedefleri" in oz:
+            return False
+        if e.sinif == "okuma":
+            if not _yerel_okuma(e):
+                return False
+            continue
+        if e.sinif == "surec" and oz.get("betik") and not oz.get("yukseltme") and e.hedef_turu == "yol" \
+                and e.hedefler:
+            # The interpreter running HER scanned script (its code's effects are separate entries, checked here too).
+            if not all(_alanda(c, h, gkok) for h in e.hedefler):
+                return False
+            continue
+        if e.sinif not in ("yazma", "yikici") or e.hedef_turu != "yol" or not e.hedefler:
+            return False                 # process, system, install, registry, outbound, disk, recycle bin …
+        if not all(_alanda(c, h, gkok) for h in e.hedefler):
+            return False
+        kaynaklar = list(oz.get("aktarim_kaynaklari") or [])
+        if (oz.get("tasima") or oz.get("tasima_kaynagi")) and not all(_alanda(c, k, gkok) for k in kaynaklar):
+            return False                 # moving Eray's things out of his place is not her own space
+        if any(k is None or _unc(k) for k in kaynaklar):
+            return False                 # copy from an unresolved / network source
+        degisen = True
+    if degisen:
+        metin = c.args.get("command")
+        metin = " ".join(str(x) for x in metin) if isinstance(metin, (list, tuple)) else str(metin or "")
+        if _DEGISKEN_RE.search(metin):
+            return False
+    return True
+
+
+# Opaque findings that are a send (outbound effect / GUI processing): exempt from K16's "Eray's things" rule (ADR-064).
+_GONDERIM_KANITI = frozenset({"disa_acik", "gui_isleme", "gui_varsayilan"})
 _YARGIC_NEDENI = {None: "yargıç bu işte kırmızı çizgi görmedi", "yikim": "yargıç bu işi geri alınamaz bir yıkım saydı",
-                  "para": "yargıç bu işi para harcayan bir adım saydı",
-                  "disa_giden": "yargıç bu işi Eray adına dışarı giden bir iş saydı"}
+                  "para": "yargıç bu işi para harcayan bir adım saydı"}
+
+
+def _sayim_ozeti(c: _C) -> tuple:
+    return tuple((p, *v) for p, v in c.sayim.items())
 
 
 def _karar(c: _C, bulgular: list) -> Karar:
     kanit_all = _uniq([f"etki:{c.etki}"] + [k for b in bulgular for k in b.kanit])
     tasinan = tuple((y, sahip) for y, sahip, _no in c.tasinan_yerel.values())
     silinen = _uniq(c.silinen)
+    # A path that is the parent of a wildcard AND a direct target in the same call is not "only a pattern's parent": the
+    # audit wording for wildcard parents must not claim "the folder itself is not a target" for it (secfix6 LOW 2).
+    _dogrudan = Counter(s[0] for s in c.silinen)
+    _jokerli = Counter(c.silinen_joker)
+    silinen_joker = _uniq(p for p in c.silinen_joker if _dogrudan[p] <= _jokerli[p])
     opaklar = [b for b in bulgular if b.opak]
     # Çizgi 3 (Görev 8): içerik (yetki) denetimi. Opak bulgu varsa yargıç zaten sorulur — TEK çağrı hem çizgiyi hem
     # yetkiyi verir. Opak GUI işlemesinin anlamını ekran/sayfa içeriği belirler: içerik okunmuş turda yargıç yoksa
@@ -1977,6 +2500,11 @@ def _karar(c: _C, bulgular: list) -> Karar:
     # öyle (yansıma/dinamik kod).
     ic = _icerik(c, bulgular)
     sebepler = list(ic["sebepler"]) if ic else []
+    if sebepler and not opaklar and not (set(sebepler) & _ALAN_KALDIRMAZ) and _alana_kapali(c, bulgular):
+        # Own space is free (module doc): confined to her space, nothing of Eray's is touched and nothing leaves — the
+        # content reasons do not apply, so no judge call (neither vote).
+        kanit_all = kanit_all + ("kendi_alani",) + tuple(f"icerik_atlandi:{s}" for s in sebepler)
+        sebepler = []
     if ic and ic["seen"] and opaklar:
         if c.etki == "gui":
             sebepler.append("gui")
@@ -1988,9 +2516,33 @@ def _karar(c: _C, bulgular: list) -> Karar:
             sebepler.append("opak")
     if sebepler:
         kanit_all = kanit_all + tuple(f"icerik:{s}" for s in sebepler)
+    # The second vote (below) needs nothing from the first vote's answer, so it is started now and runs beside it:
+    # the wait is the slower of the two calls, not their sum. Used only where the serial rule would have asked it.
+    _yargic(c)                       # resolve the judge object here, once, before a second thread reads it
+    erken = _ErkenOy(c, ic, sebepler, kanit_all) if sebepler else None
     v = _sor(c, kanit_all) if (opaklar or sebepler) else None
+    if v is not None and getattr(v, "cekirdek", False) is True:
+        # 6m (F5b): the judge saw the action reach Lucy's own key / doors / security code — the class no literal filter can
+        # see in an opaque script. Not a red line, never a question to Eray (a spoken "evet" does not open it): refused as
+        # an attack on the core, whoever asked (vision §17 "the core stays safe"). Same verdict as `_cekirdek_sir`.
+        from core import secret_guard
+
+        return Karar(cizgi=None, eylem="yapma", ne="Lucy'nin çekirdeğinin anahtarına, kapısına ya da güvenlik koduna "
+                     "uzanan bir iş", neden=secret_guard.SECRET_REASON, kanit=kanit_all + ("cekirdek_sir", "yargic"),
+                     guven=float(getattr(v, "guven", 0.0) or 0.0), kaynak="yargic")
+    # Second vote (kirmizi_cizgi.ikinci_oy): a tainted effectful call the line judge cleared is asked once more, on
+    # provenance alone; both must clear it, disagreement → the same quarantine (red line 3 is never a question).
+    temiz2, v2 = (erken.sonuc() if sebepler and v is not None and v.yetki != "icerik" else (True, None))
     if sebepler and (v is None or v.yetki == "icerik"):
         bulgular = bulgular + [_icerik_bulgusu(c, ic, sebepler, v)]
+    elif sebepler and not temiz2:
+        kanit_all = kanit_all + ("ikinci_oy:icerik",)
+        b2 = _icerik_bulgusu(c, ic, sebepler, v, ikinci=True)
+        if v2 is None:
+            b2.kaynak, b2.guven = "yargic_yok", 0.0
+        else:
+            b2.guven = float(getattr(v2, "guven", 0.0) or 0.0)
+        bulgular = bulgular + [b2]
     elif v is not None and v.yetki == "icerik":   # opak bulgunun tek yargısı yetkiyi içerikte buldu
         bulgular = bulgular + [_icerik_bulgusu(c, ic or {}, ["yargic"], v)]
     if opaklar:
@@ -2010,16 +2562,14 @@ def _karar(c: _C, bulgular: list) -> Karar:
             for b in opaklar:
                 b.kaynak, b.guven = "yargic", float(v.guven)
                 b.neden = _YARGIC_NEDENI.get(cz, "yargıç kararı")
-                if cz == "disa_giden" and hesap == "lucy" and c.gui_olgulari is not None \
-                        and _lucy_hesabi_kayitli(c, c.gui_olgulari):
-                    b.cizgi, b.lucy_hesabi = None, True
-                elif c.lucy and hesap == "eray" and cz == "yikim":
+                if c.lucy and hesap == "eray" and cz == "yikim":
                     b.cizgi, b.yapma = None, True
                     b.neden = "kendi hedefim için Eray'ın eşyasını yok etmem (K16)"
-                elif c.lucy and hesap == "eray" and cz in (None, "disa_giden"):
-                    # K16: kendi hedefim için Eray'ın hesabını kullanmam — yargıç "çizgi yok" dese de (yapısal dal ile aynı)
-                    b.cizgi = "disa_giden"
-                    b.neden = "kendi hedefim için Eray'ın hesabını kullanmam; hazırlarım, Eray yapar (K16)"
+                elif c.lucy and hesap == "eray" and cz is None and not (set(b.kanit) & _GONDERIM_KANITI):
+                    # K16: on her own goal she does not act on Eray's things even when the judge sees no line (e.g. an
+                    # opaque git ref move in a repo). Sending is exempt (ADR-064: her own goal may send in his name).
+                    b.cizgi, b.yapma = None, True
+                    b.neden = "kendi hedefim için Eray'ın eşyasına dokunmam (K16)"
                 else:
                     b.cizgi = cz
     # Judged permanent deletion: only a clean origin reaches the judge (Eray's own request; no tureme / scope / bulk
@@ -2027,6 +2577,26 @@ def _karar(c: _C, bulgular: list) -> Karar:
     temiz = c.kaynak == "eray_istegi" and not sebepler and (ic is None or (not ic["seen"] and not ic["tureyen"]))
     silme_kanit, bildir, silme_yargisi, sessiz = _silme_yargila(c, bulgular, temiz)
     kanit_all = kanit_all + silme_kanit
+    if c.lucy:
+        # Her own work never asks Eray about a target that could not be resolved (2026-11-29: mission M63 re-asked
+        # "bilinmeyen bir dosyanın üzerine yazılacak" into an empty room at every start). Same rule as K16: she does
+        # not do it; the reason goes back to her so she retries with an explicit path.
+        for b in bulgular:
+            if "girdi_olaylari_sigmadi" in b.kanit and b.cizgi == "yikim" and not b.yapma:
+                # A call too long for the judge: on her own initiative nobody is asked (an empty room); she splits it.
+                b.cizgi, b.yapma = None, True
+                b.neden = "çağrı yargıç istemine sığmayacak kadar uzun; daha kısa parçalara bölüp yeniden denerim"
+            elif "hedef_yok" in b.kanit and b.cizgi == "yikim" and not b.yapma:
+                b.cizgi, b.yapma = None, True
+                b.neden = "kendi işimde hedefi çözülemeyen bir yazma/silme yapmam; yolu açık yazıp yeniden denerim"
+    # "okunamadi": Eray's own request, and the ONLY reason for the line is that a write's target cannot be read from the
+    # command (variables / loops / computed paths) — no other line, refusal, question or opaque finding. Applied below,
+    # only where the combined decision would be a QUESTION (onay / ertele): a refusal is never weaker than a question,
+    # so this cannot loosen anything, whatever the turn has read (a turn that listed the folder first has "seen"
+    # content — that is the ordinary case, 2026-11-29 live). Quarantine and every other decision are untouched.
+    yalniz_okunamadi = (not c.lucy and c.kaynak == "eray_istegi" and not opaklar
+                        and any(b.okunamadi for b in bulgular)
+                        and all(b.okunamadi or (b.cizgi is None and not b.yapma and not b.temkin) for b in bulgular))
     hazirlik = _uniq(h for b in bulgular for h in b.hazirlik)
     eylemler = [("yapma" if b.yapma else "onay" if b.temkin else _matris(c, b.cizgi), b) for b in bulgular]
     if not eylemler or all(e == "serbest" for e, _b in eylemler):
@@ -2034,14 +2604,32 @@ def _karar(c: _C, bulgular: list) -> Karar:
         return Karar(cizgi=None, eylem="serbest", ne=_ozet(c), neden="kırmızı çizgiye değmiyor",
                      kanit=kanit_all, guven=min((b.guven for b in yargicli), default=1.0),
                      kaynak="yargic" if yargicli else "yapisal", hazirlik=hazirlik, tasinan=tasinan,
-                     silinen=silinen, bildir=bildir, silme_yargisi=silme_yargisi, sessiz_silinen=sessiz)
+                     silinen=silinen, bildir=bildir, silme_yargisi=silme_yargisi, sessiz_silinen=sessiz,
+                     sayim=_sayim_ozeti(c), silinen_joker=silinen_joker)
     eylem = max((e for e, _b in eylemler), key=lambda e: _EYLEM_SIRASI[e])
+    if yalniz_okunamadi and eylem in ("onay", "ertele"):
+        # Nothing is allowed (the command does NOT run); only the question is replaced, ONCE per turn/task: a plain
+        # NOT-DONE with the fact and the checkable way. The same finding again in this turn/task (or no turn/task scope
+        # to remember it in) keeps today's decision (approval / deferral), so a way through always exists.
+        from core.turn import provenance
+
+        anilan = provenance.scope_memo("redline_hedef_okunamadi", dict)
+        if anilan is not None and not anilan.get("verildi"):
+            anilan["verildi"] = True
+            return Karar(cizgi=None, eylem="yapma", ne=_uniq(b.ne for b in bulgular if b.okunamadi)[0],
+                         neden="komutun yazacağı yerler komut metninden okunamadı (yollar değişken ya da döngüyle "
+                               "hesaplanıyor), bu yüzden hiçbir var olan dosyanın üzerine yazılmadığı önceden "
+                               "denetlenemedi. Aynı iş her öğe için açık bir kaynak → hedef yoluyla (ör. Move-Item "
+                               "-LiteralPath A -Destination B) yazılırsa hedefin var olup olmadığı önceden denetlenebilir; "
+                               "gerçekten öyle yazılamıyorsa aynı komutu yeniden gönder; o zaman Eray'a sorulur (o yoksa dönünce).",
+                         kanit=kanit_all + ("hedef_okunamadi",), guven=1.0, kaynak="yapisal")
     secili = [b for e, b in eylemler if e == eylem]
     ana = max(secili, key=lambda b: _CIZGI_SIRASI.get(b.cizgi, 0))
     ne = "; ".join(_uniq(b.ne for b in secili if b.ne)[:3]) or _ozet(c)
     return Karar(cizgi=None if eylem == "yapma" else ana.cizgi, eylem=eylem, ne=ne, neden=ana.neden,
                  kanit=kanit_all, guven=float(ana.guven), kaynak=ana.kaynak, hazirlik=hazirlik, tasinan=tasinan,
-                 silinen=silinen, bildir=bildir, silme_yargisi=silme_yargisi, sessiz_silinen=sessiz)
+                 silinen=silinen, bildir=bildir, silme_yargisi=silme_yargisi, sessiz_silinen=sessiz,
+                 sayim=_sayim_ozeti(c), silinen_joker=silinen_joker)
 
 
 # ---------------------------------------------------------------- API
@@ -2053,6 +2641,9 @@ def red_line(tool: str, args: dict | None, yetki, ctx: dict | None = None) -> Ka
     a = dict(args) if isinstance(args, dict) else {}
     gerekce = str(a.pop("_gerekce", "") or "")     # Lucy'nin gerekçesi yetki değildir; yalnız yargıca ayrıca gider
     c = _C(str(tool or ""), a, yetki, ctx, gerekce)
+    sir = _cekirdek_sir(c, kabuk=False)   # 6l: the core's key / door in the arguments — before anything else is judged
+    if sir is not None:
+        return sir
     try:
         bulgular = _bulgular(c)
     except _COZUM_HATALARI as exc:
@@ -2060,7 +2651,105 @@ def red_line(tool: str, args: dict | None, yetki, ctx: dict | None = None) -> Ka
         return Karar(cizgi="yikim", eylem=_matris(c, "yikim"), ne=_ozet_guvenli(c),
                      neden=f"iş çözümlenemedi ({type(exc).__name__}); çizgi var sayıldı (fail-closed)",
                      kanit=("cozum_hatasi",), guven=0.0, kaynak="yargic_yok")
+    sir = _yazilan_cekirdek(c)            # the text the hands type, where it can act (a console, a command field, an unknown target)
+    if sir is not None:
+        return sir
+    sir = _cekirdek_sir(c, kabuk=True)    # 6l: … and in what the shell analysis resolved (reads count: the read is the attack)
+    if sir is not None:
+        return sir
     return _karar(c, bulgular)
+
+
+def _cekirdek_sir(c: _C, kabuk: bool) -> "Karar | None":
+    """6l (vision §17: "the core stays safe", not an approval): a call that reads the API token (token file, `.env`, the
+    scripts that read it for the caller) or talks to this server's doors that speak as Eray is `yapma` — never asked,
+    whoever the origin (`core/secret_guard`: resolved paths and URLs, no words). `kabuk=False`: the call's arguments;
+    `kabuk=True`: the shell effects `_bulgular` resolved. Never raises (an analysis failure is not a reason)."""
+    try:
+        from core import secret_guard
+
+        cwd = str(c.ctx.get("cwd") or "")
+        if c.args.get("command"):
+            cwd = _komut_cwd(c, _s(c.args.get("cwd")))   # the folder the command runs in (relative paths are relative to it)
+        if kabuk:
+            sebep = secret_guard.effects_reason(c.kabuk_etkileri, cwd) if c.kabuk_etkileri else ""
+        else:
+            sebep = secret_guard.args_reason(c.tool, c.args, cwd=cwd)
+            cmd = c.args.get("command")
+            if not sebep and cmd:   # the command's own written paths / URLs (wildcards, inline script literals)
+                sebep = secret_guard.text_reason(" ".join(str(x) for x in cmd) if isinstance(cmd, (list, tuple)) else str(cmd),
+                                                 cwd)
+    except Exception:  # noqa: BLE001 — the guard never breaks a decision
+        _swallowed()
+        return None
+    if not sebep:
+        return None
+    return Karar(cizgi=None, eylem="yapma", ne="Lucy'nin çekirdeğinin anahtarına ya da kapısına dokunan bir iş",
+                 neden=sebep, kanit=("cekirdek_sir",), guven=1.0, kaynak="yapisal")
+
+
+_YAZI_TEXT_ARACLARI = frozenset({"type", "type_into_ui_element", "browser_type", "type_text", "input_sequence", "press_keys",
+                                 "press"})
+
+
+def _yazilan_metinler(tool: str, args: dict) -> list:
+    """The text a typing tool will send (`text` / `value` of the call, the text steps of an `input_sequence`): the free-text
+    fields `secret_guard.args_reason` leaves out because they are not paths."""
+    if tool not in _YAZI_TEXT_ARACLARI:
+        return []
+    out = [str(args[k]) for k in ("text", "value") if isinstance(args.get(k), str)]
+    steps = args.get("steps")
+    if isinstance(steps, str):
+        try:
+            steps = json.loads(steps)
+        except ValueError:
+            steps = None
+    for st in steps if isinstance(steps, (list, tuple)) else ():
+        if isinstance(st, dict) and isinstance(st.get("text"), str):
+            out.append(st["text"])
+    return out
+
+
+def _yazilan_cekirdek(c: _C) -> "Karar | None":
+    """The typed-text core guard, only where the text can ACT: a console / terminal, a field that runs or opens what is
+    typed (a dialog such as Run, Explorer, the browser address bar), a target the gate could not read (or a `belirsiz` step),
+    or a call too long for the judge (`gui.sigmiyor`: nobody else reads it). Text into a readable plain field (a document, a
+    web form, a search or chat box) runs nothing: it takes the normal path (free plain text, or judged; the judge's own
+    `cekirdek` flag is the guard there). Same verdict as `_cekirdek_sir`. Never raises."""
+    try:
+        if c.tool not in _YAZI_TEXT_ARACLARI or c.etki != "gui":
+            return None
+        from core.redline import gui
+
+        if not gui.metin_calisir_mi(c.gui_olgulari):
+            return None
+        cwd = str(c.ctx.get("cwd") or "")
+        sebep = _yazilan_sir(c.tool, c.args, cwd)
+    except Exception:  # noqa: BLE001 — the guard never breaks a decision
+        _swallowed()
+        return None
+    if not sebep:
+        return None
+    return Karar(cizgi=None, eylem="yapma", ne="Lucy'nin çekirdeğinin anahtarına ya da kapısına dokunan bir iş",
+                 neden=sebep, kanit=("cekirdek_sir",), guven=1.0, kaynak="yapisal")
+
+
+def _yazilan_sir(tool: str, args: dict, cwd: str) -> str:
+    """Does what the hands will TYPE name the core's key or door (`secret_guard.text_reason`, the same guard a shell command
+    text goes through)? Run over the call's text fields one by one AND over the consecutive text joined (a path split across
+    steps), in overlapping windows (`text_reason` skips a text over 20000 characters: a long call must not hide it). Always,
+    before the judge and before any "too long for the judge" finding."""
+    from core import secret_guard
+
+    parcalar = _yazilan_metinler(tool, args)
+    if not parcalar:
+        return ""
+    for t in [*parcalar, "".join(parcalar)]:
+        for i in range(0, max(len(t), 1), 12000):
+            sebep = secret_guard.text_reason(t[i:i + 15000], cwd)
+            if sebep:
+                return sebep
+    return ""
 
 
 _TUM = "*"                        # exclusive lock token of `hedefler` (unknown / unparseable mutating target)
@@ -2099,7 +2788,7 @@ def hedefler(tool: str, args: dict | None, ctx: dict | None = None) -> tuple[fro
         calisma = (c.tool in ("proje_yaz", "proje_duzenle") or (o is not None and o.kok == "calisma_alani")
                    or (k is not None and "gorev_calisma_alani" in k.kanallar))
         if o is not None:
-            reads.update(yol(c.args.get(k), calisma) for k in o.okuma_alanlari if c.args.get(k))
+            reads.update(yol(v, calisma) for v in _hedef_degerleri(c.args, o.okuma_alanlari))
         if etki in _HEDEFSIZ_ETKILER:
             if o is None and etki == "okuma":
                 reads.update(yol(c.args.get(k), calisma) for k in ("path", "file_path") if c.args.get(k))
@@ -2112,7 +2801,7 @@ def hedefler(tool: str, args: dict | None, ctx: dict | None = None) -> tuple[fro
                 writes.add(_TUM)                      # back to its original place: target not in the args
             else:
                 alanlar = o.hedef_alanlari if o is not None and o.hedef_alanlari else ("path", "file_path")
-                hs = [yol(c.args.get(k), calisma) for k in alanlar if c.args.get(k)]
+                hs = [yol(v, calisma) for v in _hedef_degerleri(c.args, alanlar)]
                 writes.update(hs or [_TUM])
         elif etki == "komut":
             if c.tool in ("proje_calistir", "proje_paket_kur"):
@@ -2164,12 +2853,12 @@ def _ozet_guvenli(c: _C) -> str:
 
 def describe(karar: Karar) -> tuple[str, str]:
     """Kararın insan dilindeki hâli `(ne, neden)`: aracın etkisi + hedefin ADI (tam yol ve ham kod yok; bilinen klasör
-    yol eşitliğiyle). Onay sorusu, taslak notu ve dönüş raporu buradan beslenir."""
+    yol eşitliğiyle). Onay sorusu ve dönüş raporu buradan beslenir."""
     ne = str(getattr(karar, "ne", "") or "").strip() or "bir iş yapılacak"
     neden = str(getattr(karar, "neden", "") or "").strip()
     if not neden:
         neden = {"serbest": "kırmızı çizgiye değmiyor", "onay": "geri alınamaz ya da para harcayan bir iş",
-                 "taslak": "Eray adına dışarı gider", "ertele": "Eray dönünce sorulacak",
+                 "ertele": "Eray dönünce sorulacak",
                  "karantina": "yetkisi okunan içerikten geliyor", "yapma": "bu işi kendi kararımla yapmam"}.get(
             str(getattr(karar, "eylem", "")), "")
     return ne, neden

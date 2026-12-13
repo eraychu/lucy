@@ -138,7 +138,16 @@ def _tick(prev_thumb, last_frame_at: float):
             TITLE_HISTORY.append((now, title))
         _state["last_title"] = title
 
-    img = _grab_screen(512)
+    from perception import sight
+
+    if not sight.before_capture(now):   # locked / failing: back off instead of grabbing once a second
+        return None, last_frame_at
+    try:
+        img = _grab_screen(512)
+    except Exception as exc:  # noqa: BLE001 — a failed grab is sight state (once-logged), not a per-second warning
+        sight.note_fail(exc, now)
+        return None, last_frame_at
+    sight.note_ok(now)
     thumb = _thumb(img)
     diff = compute_frame_diff(prev_thumb, thumb) if prev_thumb is not None else 0.0
     _state["last_diff"] = diff
@@ -258,6 +267,39 @@ def _feed_media(title: str) -> None:
         _log("warning", f"medya besleyici hatası: {type(exc).__name__}: {exc}")
 
 
+# A locked screen (or a secure desktop) fails every tick: one line per second flooded the log (2026-11-29). The first
+# failure is logged at once, a persisting one once per `_ERR_LOG_SEC` with its count, and the recovery once. The line
+# prefix "yakalama hatası" stays: the day record's blind-period reader (tools/day_digest) keys on it (its gap tolerance
+# is longer than this interval).
+_ERR_LOG_SEC = 60.0     # engineering: log hygiene only
+_ERR_BACKOFF_AFTER = 5  # consecutive failures after which the retry waits `_ERR_SLOW_SEC` (a locked screen stays locked)
+_ERR_SLOW_SEC = 5.0
+_cap_err: dict = {"key": "", "n": 0, "since": 0.0, "last_log": 0.0, "suppressed": 0}
+
+
+def _capture_failed(exc: Exception, now: float | None = None) -> None:
+    t = time.monotonic() if now is None else now
+    key = f"{type(exc).__name__}: {exc}"[:200]
+    e = _cap_err
+    if key != e["key"] or e["n"] == 0:
+        e.update(key=key, n=0, since=t, last_log=0.0, suppressed=0)
+    e["n"] += 1
+    if e["last_log"] == 0.0 or t - e["last_log"] >= _ERR_LOG_SEC:
+        extra = f" (aynı hata {e['suppressed']} kez daha, toplam {int(t - e['since'])} sn)" if e["suppressed"] else ""
+        _log("warning", f"yakalama hatası: {key}{extra}")
+        e["last_log"], e["suppressed"] = t, 0
+    else:
+        e["suppressed"] += 1
+
+
+def _capture_ok(now: float | None = None) -> None:
+    e = _cap_err
+    if e["n"] >= 2:
+        t = time.monotonic() if now is None else now
+        _log("info", f"yakalama düzeldi ({e['n']} başarısız denemeden sonra, {int(t - e['since'])} sn)")
+    e.update(key="", n=0, since=0.0, last_log=0.0, suppressed=0)
+
+
 def _loop(stop: threading.Event) -> None:
     prev, last_frame_at = None, 0.0
     tick = float(_cfg("omni.tick_sec", 1.0))
@@ -265,13 +307,22 @@ def _loop(stop: threading.Event) -> None:
         t0 = time.perf_counter()
         try:
             prev, last_frame_at = _tick(prev, last_frame_at)
-        except Exception as exc:
-            _log("warning", f"yakalama hatası: {type(exc).__name__}: {exc}")
+            _capture_ok()
+        except Exception as exc:  # noqa: BLE001 — a failed capture is recorded and the loop goes on
+            _capture_failed(exc)
             prev = None
         dt = time.perf_counter() - t0
         _state["ticks"] += 1
         _state["tick_ms"] = round(0.9 * _state["tick_ms"] + 0.1 * dt * 1000, 2)
-        stop.wait(max(0.05, tick - dt))
+        try:
+            from perception import sight
+
+            gap = sight.wait_sec(tick)
+        except Exception:  # noqa: BLE001 — sight state unreadable: normal tick
+            gap = tick
+        if _cap_err["n"] >= _ERR_BACKOFF_AFTER:
+            gap = max(gap, _ERR_SLOW_SEC)
+        stop.wait(max(0.05, gap - dt))
 
 
 def start(on_screen_change: Callable[[dict], None] | None = None,
@@ -298,6 +349,11 @@ def start(on_screen_change: Callable[[dict], None] | None = None,
         from perception import screen_state, screen_vision
         screen_state.start_smtc()
         screen_vision.start()   # değişimde net görme (ADR-043 A4d)
+    except Exception:
+        _swallowed()
+    try:
+        from perception import fast_sense
+        fast_sense.start()      # instant spectator (`seyirci.enabled`, off by default): no thread at all while off
     except Exception:
         _swallowed()
     try:
@@ -340,6 +396,11 @@ def stop() -> None:
     try:
         from perception import screen_vision
         screen_vision.stop()
+    except Exception:
+        _swallowed()
+    try:
+        from perception import fast_sense
+        fast_sense.stop()
     except Exception:
         _swallowed()
     rec = _state.pop("recorder", None)

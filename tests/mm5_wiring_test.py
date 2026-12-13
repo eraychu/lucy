@@ -9,7 +9,7 @@
 - restart: a resumed parent reuses finished children, resumes a cut one without re-running its verified step, and
   respawns only the failed one; Eray's queued missions get their admission thread back (M14);
 - dependency failure with on_dep_fail="sor" is urgent for Lucy, the dependent stays queued (M9);
-- routine results feed urge `haber` and the arbiter advertiser `gorevler` tells them in Lucy's voice (Y1).
+- routine results feed urge `haber`; her snapshot lists them untold and her `soyle` marks them told (one mind).
 Offline: fake planner/worker/external, temp dirs, no network, no Lucy start.
 """
 from __future__ import annotations
@@ -129,7 +129,7 @@ def test_broker_two_missions() -> None:
 
     def karar(self, ctx, name, args):
         if name == "eposta_gonder":
-            return Karar("disa_giden", "onay", ne="müşteriye e-posta göndereceğim", neden="Eray adına dışa giden")
+            return Karar("para", "onay", ne="müşteriye e-posta göndereceğim", neden="para harcanır")
         return real(self, ctx, name, args)
     with S.olgular(), _here(), patch.object(Engine, "_karar", karar):
         hooks, eng, j = _fresh([p], w, names=("eposta_gonder",))
@@ -346,9 +346,9 @@ def test_resumed_parent_children() -> None:
         hooks.reset_for_tests()
 
 
-# ---------------------------------------------------------------- 7. haber urge + arbiter advertiser (Y1)
+# ---------------------------------------------------------------- 7. haber urge + untold news in her snapshot
 def test_haber_advertiser() -> None:
-    from core.mind import arbiter, urges
+    from core.mind import self_act, self_loop as SL, urges
     from core.task_engine import hooks
     from core.task_engine.report import ResultDesk
 
@@ -363,23 +363,22 @@ def test_haber_advertiser() -> None:
     hooks._S["desk"] = desk
     try:
         check("haber" in urges.SOZ_KANALLARI, "haber is a speech channel (floor rule applies)")
-        d = SimpleNamespace(olgun=frozenset({"haber"}), duzey={"haber": 0.6}, alicilik={"haber": 0.8})
-        opts = hooks._gorev_reklami(d)
-        check(len(opts) == 1 and opts[0].kanal == "haber" and opts[0].tur == "soz", f"one speech option: {opts}")
-        check(hooks._gorev_reklami(SimpleNamespace(olgun=frozenset(), duzey={}, alicilik={})) == [],
-              "no ripe haber urge -> no option")
-        said = []
-        with patch("core.mind.initiative.perform", lambda *a: said.append(a) or False):
-            r = hooks._haber_yap(None)
-        check(r.durum == "engellendi" and desk.untold(), "not spoken -> stays untold")
-        with patch("core.mind.initiative.perform", lambda *a: said.append(a) or True):
-            r = hooks._haber_yap(None)
-        check(r.durum == "yapildi" and not desk.untold() and m.anlatildi, "spoken -> told and marked")
-        check(said[-1][:2] == ("speak", "news") and "<dis_veri" in said[-1][2],
-              "told in Lucy's own voice (VoiceGate intent news), the record as data")
-        hooks._arbiter_kaydi(True)
-        check("gorevler" in arbiter.reklamcilar(), "the advertiser is registered with the arbiter")
-        hooks._arbiter_kaydi(False)
+        news = hooks.untold_news()
+        check([x["mid"] for x in news] == ["M1"] and "masaüstüne" in news[0]["text"], f"untold news: {news}")
+        sec = SL._b_haber(SL.an_al())
+        check("[M1]" in sec and "<dis_veri" in sec and "anlatilan" in sec, "her snapshot lists it as data, with its id")
+        an = SL.an_al()
+        k = SL.Karar("soyle", neden="haber vereyim", soz="Raporun hazır, masaüstüne koydum.", anlatilan=("M1",))
+        with patch.object(SL, "acilis_tamam", lambda: True), patch(
+                "core.inner_monologue.say_own", lambda text, intent="kendi", **_k: SimpleNamespace(spoken=False, text="",
+                                                                                             reason="zemin dolu")):
+            out = self_act.yurut(k, an)
+        check(out["durum"] == "olmadi" and desk.untold(), "not spoken -> stays untold")
+        with patch.object(SL, "acilis_tamam", lambda: True), patch(
+                "core.inner_monologue.say_own", lambda text, intent="kendi", **_k: SimpleNamespace(spoken=True, text=text,
+                                                                                             reason="")):
+            out = self_act.yurut(k, an)
+        check(out["durum"] == "yapildi" and not desk.untold() and m.anlatildi, "spoken -> told and marked")
     finally:
         hooks.reset_for_tests()
 
@@ -405,11 +404,27 @@ def test_dep_failed() -> None:
         check("sıraya alındı" in out_b and bad.startswith("YAPILMADI"), f"chained start: {out_b} | {bad}")
         b = out_b.split("ID: ")[1].split()[0]
         check(eng.get(b).depends_on == [a], "the dependent waits on its parent (depends_on)")
+        seen: list = []
+
+        def judge(items):   # Lucy's backlog review: she decides to ask Eray once, with her recommendation
+            seen.append(items)
+            return {"kararlar": [{"id": b, "karar": "sor", "soru": "Veri çekilemedi; özeti eldeki veriyle mi çıkarayım?"}],
+                    "soz": "Veriyi çekemedim; özeti eldeki veriyle mi çıkarayım, yoksa bırakalım mı?"}
+        hooks._S["greeted"], hooks._S["backlog_judge"] = True, judge
         gate.set()
         check(_wait(lambda: eng.get(a).phase == "başarısız", 30), f"the parent fails: {eng.get(a).phase}")
-        check(_wait(lambda: any(n["kind"] == "dep_failed" and n["mid"] == b and n["urgent"] for n in list(hooks._NOTES))),
-              f"dep_failed is urgent for Lucy (she asks whether to run it anyway): {list(hooks._NOTES)}")
+        check(_wait(lambda: any(n["kind"] == "geri_bakis" and [t["mid"] for t in n["told"]] == [b]
+                                for n in list(hooks._NOTES))),
+              f"the parent failing brings her review; she asks about the waiting job: {list(hooks._NOTES)}")
+        check(any(it["id"] == b and it["bagli_oldugu_is"]["id"] == a for its in seen for it in its),
+              f"the failed parent is in her context: {json.dumps(seen, ensure_ascii=False)[:400]}")
         check(eng.get(b).phase == "sırada", "the dependent is not started")
+        note = next(n for n in hooks.pop_notes() if n["kind"] == "geri_bakis")
+        hooks.review_told(note)
+        from core.mind import pending
+        check(sum(1 for q in pending.get_open() if q.details.get("mission_id") == b) == 1, "ONE open question")
+        n_seen = len(seen)
+        check(hooks.review_backlog() == {} and len(seen) == n_seen, "while it is open it is not raised again")
         hooks.kontrol(b, "vazgec")
         check(_wait(lambda: not eng.get(b).active), "Eray's word closes it")
         hooks.reset_for_tests()
@@ -425,7 +440,7 @@ def test_parked_answer() -> None:
         m.steps = [Step(0, "Gönder", "gönder", checks=[Check("file_exists", {"path": "g.txt"})], status="onay_bekliyor")]
         m.cursor = 1
         m.bekleyen_onaylar = [{"t": 1.0, "adim": "Gönder", "arac": "eposta_gonder", "ne": "e-posta göndereceğim",
-                               "neden": "dışa giden", "cizgi": "disa_giden"}]
+                               "neden": "para harcanır", "cizgi": "para"}]
         m.phase = "onay_bekliyor"
         eng.store.save(m)
         ran = []
@@ -448,8 +463,8 @@ def _parked(eng, goal, ne, **kw):
     m = eng.store.create(goal, yetki={"kaynak": "eray_istegi", "istek": "x"}, **kw)
     m.steps = [Step(0, "Gönder", "gönder", checks=[Check("file_exists", {"path": "g.txt"})], status="onay_bekliyor")]
     m.cursor = 1
-    m.bekleyen_onaylar = [{"t": 1.0, "adim": "Gönder", "arac": "eposta_gonder", "ne": ne, "neden": "dışa giden",
-                           "cizgi": "disa_giden"}]
+    m.bekleyen_onaylar = [{"t": 1.0, "adim": "Gönder", "arac": "eposta_gonder", "ne": ne, "neden": "para harcanır",
+                           "cizgi": "para"}]
     m.phase = "onay_bekliyor"
     eng.store.save(m)
     return m

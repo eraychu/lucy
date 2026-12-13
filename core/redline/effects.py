@@ -13,7 +13,8 @@ Sınıflar (`ETKI`):
 - `komut`        — kod/komut ya da süreç denetimi (PowerShell, proje kodu, paket kurma, uygulama kapatma). Hedef kabuk
                    çözümleyicisiyle (Görev 4) ya da süreç olgularıyla (K8/K20) okunur.
 - `gui`          — fare/klavye/UI olayı; işleme sayılıp sayılmadığı GUI bağlamıyla (Görev 5) okunur. K17 için de önemli.
-- `disa_acik`    — dışarıya Eray adına bir şey gönderir/yayınlar (MCP `openWorldHint`; yerleşik araçta yok).
+- `disa_acik`    — dışarıya bir şey gönderir/yayınlar (MCP `openWorldHint`; yerleşik araçta yok). Göndermek çizgi
+                   değildir (ADR-064); para/uzakta kalıcı silme olup olmadığını yargıç anlar.
 - `zamanlama`    — ileride çalışacak iş kurar/iptal eder (köken devri Görev 2/9).
 - `bellek_silme` — Lucy'nin belleğini kalıcı siler (K3: Lucy belleği Eray'ın kişisel verisidir).
 - `gorev`        — alt araç çağrıları yapan görev/plan başlatır ya da iptal eder (her alt çağrı kendi kararından geçer).
@@ -36,7 +37,7 @@ from core.jarvis_log import swallowed as _swallowed
 
 ETKI = ("okuma", "gezinme", "yerel_yazma", "silme", "komut", "gui", "disa_acik", "zamanlama", "bellek_silme", "gorev")
 # Fail-closed sıralama (yalnız iki kaynak çeliştiğinde tehlikeliyi seçmek için; karar değildir): geri alınamaz yıkım en
-# üstte, Eray adına dışa giden onun altında, ardından keyfi kod/süreç, alt çağrı açan görev, işleme olabilen GUI.
+# üstte, dışa giden (para / uzakta silme olabilir) onun altında, ardından keyfi kod/süreç, alt çağrı açan görev, işleme olabilen GUI.
 TEHLIKE = {"okuma": 0, "gezinme": 1, "yerel_yazma": 2, "zamanlama": 3, "gui": 4, "gorev": 5, "komut": 6,
            "disa_acik": 7, "silme": 8, "bellek_silme": 9}
 

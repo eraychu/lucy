@@ -12,8 +12,8 @@ def _kirmizi_cizgi_v1() -> bool:
         return False
 
 
-_PS_ONAY = ("Eray'ın isteği onay gerektirmez; sistem yalnız üç çizgide (geri alınamaz yıkım, para, Eray adına dışarı "
-            "giden iş) sorar." if _kirmizi_cizgi_v1() else
+_PS_ONAY = ("Eray'ın isteği onay gerektirmez; sistem yalnız iki çizgide (geri alınamaz yıkım, para) "
+            "sorar." if _kirmizi_cizgi_v1() else
             "Yalnızca silme/sistem/şifre/ödeme/dış gönderim onay ister.")
 
 BUILTIN_TOOL_DEFINITIONS = [
@@ -295,7 +295,7 @@ BUILTIN_TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "screen_click",
-            "description": "1. veya 2. monitördeki gerçek masaüstü (X, Y) koordinatına tıklar (see_screen çıktısındaki koordinatlarla birebir uyumludur).",
+            "description": "Gerçek masaüstü (X, Y) koordinatına tıklar; hangi monitörde olursa olsun see_screen çıktısındaki koordinatlarla birebir uyumludur.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -446,12 +446,12 @@ SEE_SCREEN_DEF = {
     "type": "function",
     "function": {
         "name": "see_screen",
-        "description": "Belirtilen monitörün (veya tüm monitörlerin) koordinat ızgaralı güncel görüntüsünü analiz eder; pencereleri, metinleri ve tıklanacak öğelerin gerçek (X, Y) koordinatlarını bildirir.",
+        "description": "Bir monitörün (monitor verilmezse öndeki pencerenin monitörü) koordinat ızgaralı güncel görüntüsüne bakar; pencereleri, yazıları, sayıları ve tıklanacak öğelerin gerçek (X, Y) koordinatlarını bildirir. Ekranda ne olduğu bir sorunun ya da işin cevabıysa (ayar menüsü, oyun, sayı, hata penceresi) Eray'a sormadan bak: bakmak hızlıdır, ne zaman istersen yapabilirsin.",
         "parameters": {
             "type": "object",
             "properties": {
                 "question": {"type": "string", "description": "Ekranda özellikle neye ve hangi öğenin koordinatına bakılacağı."},
-                "monitor": {"type": "integer", "description": "1 = Sağ Ana Monitör, 2 = Sol Dikey Monitör, 0 = Tüm monitörler (varsayılan)."}
+                "monitor": {"type": "integer", "description": "Hangi monitöre bakılacağı. Var olan monitörler, numaraları ve konumlarıyla her bakışın başında yazar (1 = ana monitör); başka bir monitörü görmek için aynı aracı onun numarasıyla çağır. 0 ya da verilmezse öndeki pencerenin monitörü."}
             },
         },
     },
@@ -541,7 +541,8 @@ EXTRA_AUTONOMOUS_DEFS = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "max_items": {"type": "integer", "description": "Listelenecek maksimum öğe sayısı (varsayılan 45)."}
+                    "max_items": {"type": "integer", "description": "Listelenecek maksimum öğe sayısı (varsayılan 45)."},
+                    "window": {"type": "string", "description": "Opsiyonel: okunacak pencerenin başlığından bir parça ya da 0x tutamacı (aynı başlıklı birden çok pencerede tutamaç `windows` aracından gelir); verilmezse öndeki pencere."}
                 }
             }
         }
@@ -556,7 +557,8 @@ EXTRA_AUTONOMOUS_DEFS = [
                 "properties": {
                     "target_name": {"type": "string", "description": "Tıklanacak buton veya öğenin ekrandaki adı."},
                     "double_click": {"type": "boolean", "description": "Çift tıklama gerekiyorsa true."},
-                    "right_click": {"type": "boolean", "description": "Sağ tıklama gerekiyorsa true."}
+                    "right_click": {"type": "boolean", "description": "Sağ tıklama gerekiyorsa true."},
+                    "window": {"type": "string", "description": "Opsiyonel: hedef pencerenin başlığından bir parça ya da 0x tutamacı (aynı başlıklı birden çok pencerede tutamaç `windows` aracından gelir); önce öne alınıp doğrulanır. Verilmezse öndeki pencere."}
                 },
                 "required": ["target_name"]
             }
@@ -572,7 +574,8 @@ EXTRA_AUTONOMOUS_DEFS = [
                 "properties": {
                     "target_name": {"type": "string", "description": "Metin kutusunun adı."},
                     "text": {"type": "string", "description": "Yazılacak metin."},
-                    "press_enter": {"type": "boolean", "description": "Yazdıktan sonra Enter tuşuna basılsın mı?"}
+                    "press_enter": {"type": "boolean", "description": "Yazdıktan sonra Enter tuşuna basılsın mı?"},
+                    "window": {"type": "string", "description": "Opsiyonel: hedef pencerenin başlığından bir parça ya da 0x tutamacı (aynı başlıklı birden çok pencerede tutamaç `windows` aracından gelir); önce öne alınıp doğrulanır. Verilmezse öndeki pencere."}
                 },
                 "required": ["target_name", "text"]
             }
@@ -615,7 +618,7 @@ EXTRA_AUTONOMOUS_DEFS = [
                     "autonomous_movement": {"type": "boolean"},
                     "proactive_chat": {"type": "boolean"},
                     "quiet_mode": {"type": "boolean"},
-                    "pose": {"type": "string", "enum": ["standing", "sitting", "lying_side", "sleeping", "sulking"]}
+                    "pose": {"type": "string", "enum": ["standing", "sitting", "lying_side"]}
                 },
                 "required": []
             }

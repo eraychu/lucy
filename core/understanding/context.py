@@ -43,7 +43,11 @@ def _modes() -> dict:
     out["eray_etkinligi"] = str(d.get("activity") or "")
     from core.mind import rapport   # Eray'ın geçerli ricaları (ADR-044): "konuşabilirsin", "eskisi gibi ol" bunlara bağlanır
 
-    out["gecerli_ricalar"] = [f"{r.metin} ({r.davranis}, {r.yon}, {r.gecerlilik})" for r in rapport.active()][:6]
+    # 2026-12-08: id + his own words + when, so the model can name which standing request a new one replaces / lifts
+    # (`yerine`), instead of the store guessing by behaviour name.
+    out["gecerli_ricalar"] = [{"rica_id": r.id, "soz": r.soz or r.metin, "ne_zaman": rapport.when_tr(r.at),
+                               "davranis": r.davranis, "yon": r.yon, "gecerlilik": r.gecerlilik}
+                              for r in rapport.active() if r.davranis != "silme"][-8:]
     from core import state_manager
 
     st = state_manager.get()
@@ -80,8 +84,16 @@ def _jobs() -> list:
     return commitments.open_jobs()
 
 
+def _overheard() -> list:
+    """Words the microphone heard lately that were taken as NOT said to Lucy (`core/understanding/overheard`): they are
+    in no history, so without this the model meets each sentence of a conversation beside her as the first one."""
+    from core.understanding import overheard
+
+    return overheard.context()
+
+
 DEFAULT_COLLECTORS: dict[str, Callable[[], Any]] = {"recent": _recent, "modes": _modes, "screen": _screen,
-                                                    "jobs": _jobs}
+                                                    "jobs": _jobs, "overheard": _overheard}
 
 
 def _safe(fn: Callable[[], Any], default: Any) -> Any:
@@ -97,7 +109,8 @@ def build(pending: list | None = None, collectors: dict[str, Callable[[], Any]] 
     col.update(collectors or {})
     now = _dt.datetime.now()
     recent = _safe(col["recent"], [])
-    return {
+    beside = _safe(col["overheard"], [])
+    out = {
         "tarih": now.strftime("%Y-%m-%d %A"),
         "saat": now.strftime("%H:%M"),
         "bekleyen_sorular": [q.brief() for q in (pending or [])],
@@ -107,3 +120,6 @@ def build(pending: list | None = None, collectors: dict[str, Callable[[], Any]] 
                         for r, c in list(recent)[-RECENT_TURNS:]],
         "ekran": str(_safe(col["screen"], "") or "")[:160],
     }
+    if beside:   # only when there is something: an ordinary turn's context stays byte-identical
+        out["sana_soylenmeyenler"] = list(beside)
+    return out

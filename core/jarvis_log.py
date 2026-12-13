@@ -2,7 +2,6 @@
 import faulthandler
 import json
 import logging
-import os
 import re
 import sys
 import threading
@@ -10,9 +9,9 @@ import time
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from core.data_paths import automated_tag as _automated_tag
+from core.data_paths import automated_tag as _automated_tag, log_dir as _data_log_dir
 
-LOG_DIR = Path(os.environ.get("JARVIS_LOG_DIR") or (Path(__file__).resolve().parent.parent / "logs"))
+LOG_DIR = _data_log_dir()   # JARVIS_LOG_DIR, else the real logs/ only for Lucy's own process (core/data_paths.log_dir)
 LOG_FILE = LOG_DIR / "jarvis.log"
 SWALLOWED_FILE = LOG_DIR / "swallowed.log"
 EVENT_FILE = LOG_DIR / "events.jsonl"
@@ -23,6 +22,15 @@ _SECRET_RE = re.compile(
     r"(sk-[A-Za-z0-9_\-]{12,}|gsk_[A-Za-z0-9]{12,}|AIza[A-Za-z0-9_\-]{20,}|Bearer\s+[A-Za-z0-9._\-]{16,})"
 )
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+def _mask_token(text: str) -> str:
+    try:
+        from core.secret_filter import redact_token
+
+        return redact_token(text)
+    except Exception:  # noqa: BLE001 — a filter never breaks logging
+        return text
+
 
 _setup_lock = threading.Lock()
 _setup_done = False
@@ -38,8 +46,11 @@ class _RedactFilter(logging.Filter):
     def filter(self, record):
         try:
             msg = record.getMessage()
-            if _SECRET_RE.search(msg):
-                record.msg = _SECRET_RE.sub("[GİZLİ]", msg)
+            masked = _mask_token(msg)   # 6l: Lucy's own API token (value and `token=` shape) never reaches a log file
+            if _SECRET_RE.search(masked):
+                masked = _SECRET_RE.sub("[GİZLİ]", masked)
+            if masked != msg:
+                record.msg = masked
                 record.args = ()
         except Exception:
             pass
@@ -63,8 +74,10 @@ class _Tee:
             except Exception:
                 text = str(text)
         if self._stream is not None:
-            try:
-                self._stream.write(text)
+            try:   # the console is written by its own thread (core/console_out): a console that stops reading must never block a caller
+                from core import console_out
+
+                console_out.write(self._stream, text)
             except Exception:
                 pass
         with self._lock:
@@ -84,7 +97,9 @@ class _Tee:
     def flush(self):
         if self._stream is not None:
             try:
-                self._stream.flush()
+                from core import console_out
+
+                console_out.write(self._stream, "", flush=True)
             except Exception:
                 pass
 
@@ -148,6 +163,11 @@ def setup_logging(app="jarvis"):
         threading.excepthook = _thread_hook
         sys.unraisablehook = _unraisable
 
+        try:
+            from core import log_rotate   # crash.log is held open for the whole run: rotate it just BEFORE opening
+            log_rotate.rotate_before_open(CRASH_FILE)
+        except Exception:  # noqa: BLE001 - rotation is housekeeping; the crash file opens either way
+            swallowed()
         try:
             _crash_fh = open(CRASH_FILE, "a", encoding="utf-8")
             faulthandler.enable(file=_crash_fh, all_threads=True)
@@ -218,7 +238,7 @@ def log_event(kind, **fields):
         rec.update(fields)
         if _AUTO:
             rec["auto"] = _AUTO
-        line = _SECRET_RE.sub("[GİZLİ]", json.dumps(rec, ensure_ascii=False, default=str))
+        line = _SECRET_RE.sub("[GİZLİ]", _mask_token(json.dumps(rec, ensure_ascii=False, default=str)))
         with _event_lock:
             if EVENT_FILE.exists() and EVENT_FILE.stat().st_size > 5_000_000:
                 bak = EVENT_FILE.with_suffix(".jsonl.1")

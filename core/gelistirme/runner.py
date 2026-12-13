@@ -349,6 +349,8 @@ def _kos_ic(argv: list, *, eid: str, prof, kip: str, ag: bool = False, protokol:
                         bekleyen = True
                         threading.Thread(target=_cevapla, args=(broker, m, q), daemon=True,
                                          name="gelistirme-broker").start()
+                elif t == "api":                    # only the `kontrol` mode speaks `api`; its host is core/play
+                    neden, kod = "protokol hatası: beklenmeyen api isteği", "protokol"
                 elif t == "sonuc":
                     if sonuc:
                         neden, kod = "protokol hatası: ikinci sonuç", "protokol"

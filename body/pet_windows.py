@@ -23,7 +23,9 @@ if _IS_WIN:  # pragma: no cover - platforma bağlı
     import ctypes
     from ctypes import wintypes
 
-    _user32 = ctypes.windll.user32
+    # A PRIVATE user32: argtypes set below must not leak to the process-wide `windll.user32` (other modules passing
+    # their own RECT / callback types to the same functions would raise ArgumentError). Ratchet: windll_shared_mutation_test.
+    _user32 = ctypes.WinDLL("user32", use_last_error=True)
     _dwm = ctypes.windll.dwmapi
     _WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 
@@ -88,10 +90,77 @@ def set_own_hwnds(hwnds) -> None:
     with _OWN_LOCK:
         _OWN_HWNDS.clear()
         _OWN_HWNDS.update(ids)
-    if not _hide_self_from_capture():
-        return  # Eray ekran görüntüsü alabilsin diye kapatıldı; Omni'nin siyah maskesi devrede kalır
+    if not capture_hidden():
+        # Eray ekran görüntüsü alabilsin / yayında göstersin diye açık; Omni'nin siyah maskesi devrede kalır. A window that
+        # was hidden while she switched to "visible" comes back still excluded: it follows her choice now.
+        if _RUNTIME_HIDE[0] is False and _IS_WIN:
+            for h in ids & _AFFINITY_DONE:
+                try:
+                    ctypes.windll.user32.SetWindowDisplayAffinity(int(h), WDA_NONE)
+                except (OSError, AttributeError, TypeError, ValueError, ctypes.ArgumentError):
+                    continue
+                _AFFINITY_DONE.discard(int(h))
+        return
     for h in ids - _AFFINITY_DONE:
         exclude_from_capture(h)
+
+
+WDA_NONE = 0x0
+# This run's own choice (None = the setting decides). She switches it with the `capture_visibility` tool when Eray wants to
+# show her on a stream / in a recording (live 2026-12-08: he shared his screen on Discord and she was simply not there).
+_RUNTIME_HIDE: list = [None]
+
+
+def capture_hidden() -> bool:
+    """Is her body kept out of screenshots, recordings and streams right now? (Her own looks paint her windows black
+    either way: `tools/vision._mask_own_windows_on_shot`, `tools/video._mask_own_windows`.)"""
+    if _RUNTIME_HIDE[0] is not None:
+        return bool(_RUNTIME_HIDE[0])
+    return os.getenv("JARVIS_ALLOW_SELF_CAPTURE") != "1" and _hide_self_from_capture()
+
+
+def _affinity(hwnd: int) -> int | None:
+    """The window's display affinity as Windows reports it (None = unreadable)."""
+    try:
+        val = ctypes.c_ulong(0)
+        if ctypes.windll.user32.GetWindowDisplayAffinity(int(hwnd), ctypes.byref(val)):
+            return int(val.value)
+    except (OSError, AttributeError, TypeError, ValueError, ctypes.ArgumentError):
+        return None
+    return None
+
+
+def set_capture_hidden(hidden: bool) -> tuple[int, int]:
+    """Put every own window in or out of screen captures NOW, for this run. Returns (windows that verifiably are in
+    the wanted state, windows known). Reversible, nothing written; a window opened later follows the same choice."""
+    want = WDA_EXCLUDEFROMCAPTURE if hidden else WDA_NONE
+    _RUNTIME_HIDE[0] = bool(hidden)
+    ids = get_own_hwnds()
+    ok = 0
+    if not _IS_WIN:
+        return 0, len(ids)
+    for h in ids:
+        try:
+            ctypes.windll.user32.SetWindowDisplayAffinity(int(h), want)
+        except (OSError, AttributeError, TypeError, ValueError, ctypes.ArgumentError):
+            continue
+        if _affinity(h) == want:   # evidence, not the command's return value
+            ok += 1
+            (_AFFINITY_DONE.add if hidden else _AFFINITY_DONE.discard)(int(h))
+    return ok, len(ids)
+
+
+def capture_fact_line() -> str:
+    """What is true about her body and screen captures (a fact for her; `core/self_knowledge.facts`)."""
+    if not _IS_WIN or not get_own_hwnds():
+        return ""
+    if capture_hidden():
+        return ("Bedenin Eray'ın ekranında görünür ama ekran görüntülerinde, kayıtlarda ve yayınlarda (Discord ekran "
+                "paylaşımı gibi) görünmez: pencerelerin yakalamaların dışında tutuluyor. `capture_visibility` ile bunu "
+                "açıp kapatabilirsin. Kendi ekran bakışlarında bedeninin olduğu yer siyah bir dikdörtgendir; bu, "
+                "çizilmediğin anlamına gelmez.")
+    return ("Bedenin şu an ekran görüntülerinde, kayıtlarda ve yayınlarda da görünüyor (`capture_visibility` ile "
+            "kapatılır). Kendi ekran bakışlarında bedeninin olduğu yer yine siyah bir dikdörtgendir.")
 
 
 def _hide_self_from_capture() -> bool:

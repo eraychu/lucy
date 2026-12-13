@@ -46,16 +46,17 @@ def test_initiative_trigger_driven() -> None:
     I.reset_for_tests()
     calls: list[str] = []
     I.register(speak=lambda intent, extra: calls.append(intent) or True,
-               roam=lambda: calls.append("roam") or True, think=lambda why: calls.append(f"think:{why}") or "")
+               roam=lambda: calls.append("roam") or True)
     ctxs = iter([_ctx("geziniyor"), _ctx("geziniyor"), _ctx("boşta")])
-    with patch.object(I, "sense", lambda: next(ctxs)), patch.object(I, "boredom", lambda now=None: 0.3):
+    with patch.object(I, "sense", lambda: next(ctxs)), patch.object(I, "boredom", lambda now=None: 0.3),             patch.object(I, "_uyandir", lambda olay, ayrinti="", durtu="": calls.append(f"wake:{olay}:{ayrinti}")):
         I.tick()
         n = len(calls)
         second = I.tick()   # tetik yok → hiçbir şey
         n2 = len(calls)
-        I.tick()            # etkinlik değişti → tetik bir düşünce doğurur (C5 G1: boredom fidget removed)
+        I.tick()            # etkinlik değişti → tetik yaşam döngüsünü uyandırır (tek akıl, ADR-065)
     check("tetik yokken davranış yok (zamanlayıcı yok)", second == "" and n2 == n, str(calls))
-    check("etkinlik değişince tetik tartıldı (düşünce)", any("etkinlik" in c for c in calls[n2:]), str(calls))
+    check("etkinlik değişince tetik yaşam döngüsünü uyandırdı", any(c.startswith("wake:") for c in calls[n2:]),
+          str(calls))
     srcs = {p: (ROOT / p).read_text(encoding="utf-8") for p in
             ("core/inner_monologue.py", "run_jarvis3d.py", "soul/jealousy_guard.py")}
     srcs["run_jarvis3d.py"] += "".join(q.read_text(encoding="utf-8") for q in sorted((ROOT / "body").glob("*.py")))

@@ -232,6 +232,36 @@ def test_prefetch_never_adds_latency() -> None:
     prefetch.start("memory", "bırak", lambda: "y")
     prefetch.discard("memory")
     check("discard drops the job", prefetch.take("memory", "bırak", 0.1) is prefetch.MISSING)
+    # secfix6 LOW 5: a new start for the same name cancels the job it replaces when that has not started (queued)
+    prefetch.clear()
+    gate = threading.Event()
+    blockers = [prefetch._POOL.submit(gate.wait, 5) for _ in range(prefetch._POOL._max_workers)]
+    ran: list = []
+    try:
+        prefetch.start("memory", "eski", lambda: ran.append("eski") or "eski")
+        old_fut = prefetch._JOBS["memory"][1]
+        prefetch.start("memory", "yeni", lambda: ran.append("yeni") or "yeni")
+        check("replaced queued job is cancelled", old_fut.cancelled(), f"{old_fut}")
+    finally:
+        gate.set()
+        for b in blockers:
+            b.result(timeout=5)
+    check("the new job is the one taken", prefetch.take("memory", "yeni", 2.0) == "yeni" and ran == ["yeni"], str(ran))
+    # a running job being replaced finishes; its result is dropped (the old key no longer matches)
+    started, release = threading.Event(), threading.Event()
+
+    def running():
+        started.set()
+        release.wait(2)
+        return "çalışan"
+
+    prefetch.start("memory", "çalışan", running)
+    started.wait(2)
+    prefetch.start("memory", "sonraki", lambda: "sonraki")
+    release.set()
+    prefetch._JOBS["memory"][1].result(timeout=5)   # `take` cancels a not-yet-started job: let it finish first
+    check("replaced RUNNING job is left to finish; the old key now misses", prefetch.take("memory", "çalışan", 0.1)
+          is prefetch.MISSING and prefetch.take("memory", "sonraki", 2.0) == "sonraki")
 
 
 def test_wiring() -> None:
@@ -242,8 +272,12 @@ def test_wiring() -> None:
     check("turn_plan sub-stages", '"memory_db", "memory_embed"' in brain)
     i = loop.find("jarvis.prefetch_memory(text)")
     j = loop.find('anlam_box["ev"].wait(4.0)')
-    check("prefetch starts right before the barge-in wait", 0 < i < j and j - i < 400, f"{i} {j}")
-    check("prefetch only at the barge-in wait", loop.count("prefetch_memory(") == 1)
+    k = loop.find("anlam_box = _take_understanding(carried, text, hints=_hints)")
+    # 2026-12-08 (slice `lat`): the memory recall starts for EVERY voice turn, as soon as the understanding has started
+    # (0 of 25 chat turns were prefetched when it started only at the barge-in wait); the barge-in wait then finds it running
+    check("prefetch starts right after the understanding starts, before the barge-in wait",
+          0 < k < i < j and i - k < 400, f"{k} {i} {j}")
+    check("one prefetch start for every voice turn", loop.count("prefetch_memory(") == 1)
 
 
 def main() -> int:

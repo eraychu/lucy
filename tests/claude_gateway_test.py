@@ -46,16 +46,28 @@ DS = DEEPSEEK_MODEL
 OR_FLASH = "deepseek/deepseek-v4.1-flash-1017"
 OR_LLAMA = "meta-llama/llama-3.1-8b-instruct"
 GEM = "gemini-3.5-flash-lite"
+GEM3 = "gemini-3-flash-preview"
 GROQ = "openai/gpt-oss-120b"
 
 # Spec tablosu (docs/superpowers/specs/2026-11-20-claude-beyni-design.md) — yetkili kaynak.
 LOW = ("understand", "live", "router", "observer")
-CONVERSE = ("chat", "summarize", "vision")
-DEEP = ("planner", "mission_planner", "mission_worker", "critic", "learn", "recovery")
+CONVERSE = ("summarize", "vision")
+DEEP = ("planner", "recovery", "advisor", "mission_planner_deep", "mission_critic_deep")
 TABLE = {
     **{p: (SONNET, {"type": "between_tools"}, "low") for p in LOW},
     **{p: (SONNET, {"type": "between_tools"}, "medium") for p in CONVERSE},
     **{p: (OPUS, {"type": "adaptive"}, "high") for p in DEEP},
+    # 2026-11-29 evening: the advisor made Lucy sit silent 17 s mid-turn at high effort; medium (model unchanged).
+    "advisor": (OPUS, {"type": "adaptive"}, "medium"),
+    # 2026-11-29: the critic blocks the chat reply after action turns: Sonnet, not a deep Opus call.
+    "critic": (SONNET, {"type": "between_tools"}, "high"),
+    # 6i (2026-11-29): Sonnet where Opus was the habit; Opus only for what the planner states hard (`*_deep`).
+    "mission_planner": (SONNET, {"type": "adaptive"}, "high"),
+    "mission_critic": (SONNET, {"type": "adaptive"}, "high"),
+    "learn": (SONNET, {"type": "adaptive"}, "medium"),
+    "mission_worker": (SONNET, {"type": "adaptive"}, "high"),   # 2026-11-28: Sonnet for the long worker loop (budget)
+    # step 3 of "one set of hands": chat + its tool loop think adaptively; per-turn effort is a per-message level
+    "chat": (SONNET, {"type": "adaptive"}, "medium"),
 }
 
 # Değişiklikten ÖNCE (2026-11-20) config/agents.json ile çözülen zincirler — DeepSeek konumunda aynen kalmalı.
@@ -64,16 +76,18 @@ BEFORE_CONFIG = {
     "router": [("groq", GROQ), ("gemini", GEM), ("openrouter", OR_LLAMA)],
     "critic": [("gemini", GEM), ("openrouter", OR_LLAMA), ("groq", GROQ), ("deepseek", DS)],
     "observer": [("groq", GROQ), ("gemini", GEM), ("openrouter", OR_LLAMA)],
-    "planner": [("deepseek", DS), ("openrouter", OR_FLASH), ("gemini", GEM)],
-    "summarize": [("deepseek", DS), ("openrouter", OR_FLASH)],
-    "learn": [("deepseek", DS), ("openrouter", OR_FLASH)],
+    # 2026-11-27: Gemini (second project key) + Groq tails added to the fallback chains; DeepSeek keeps its position.
+    "planner": [("deepseek", DS), ("openrouter", OR_FLASH), ("gemini", GEM3), ("gemini", GEM), ("groq", GROQ)],
+    "summarize": [("deepseek", DS), ("openrouter", OR_FLASH), ("gemini", GEM), ("groq", GROQ)],
+    "learn": [("deepseek", DS), ("openrouter", OR_FLASH), ("gemini", GEM3), ("gemini", GEM), ("groq", GROQ)],
     # CT1 B1 (Task 1, bilinçli değişiklik): canlı sesin yedeği OpenRouter DeepSeek → Groq; 8B Llama zincirden çıktı.
-    "live": [("deepseek", "deepseek-chat"), ("openrouter", OR_FLASH), ("groq", GROQ)],
+    "live": [("deepseek", "deepseek-chat"), ("openrouter", OR_FLASH), ("gemini", GEM), ("groq", GROQ)],
     # 2026-11-20: DeepSeek bakiyesi bitince (402) anlama Groq'a düşüp JSON'da çöküyordu → OpenRouter DeepSeek yedeği.
-    "understand": [("deepseek", DS), ("openrouter", OR_FLASH), ("groq", GROQ)],
-    "recovery": [("deepseek", DS), ("openrouter", OR_FLASH), ("gemini", GEM)],
-    "mission_planner": [("deepseek", "deepseek-v4-pro"), ("deepseek", DS), ("openrouter", OR_FLASH), ("gemini", GEM)],
-    "mission_worker": [("deepseek", DS), ("openrouter", OR_FLASH), ("gemini", GEM)],
+    "understand": [("deepseek", DS), ("openrouter", OR_FLASH), ("gemini", GEM), ("groq", GROQ)],
+    "recovery": [("deepseek", DS), ("openrouter", OR_FLASH), ("gemini", GEM3), ("gemini", GEM), ("groq", GROQ)],
+    "mission_planner": [("gemini", GEM3), ("deepseek", "deepseek-v4-pro"), ("deepseek", DS), ("openrouter", OR_FLASH),
+                        ("gemini", GEM)],
+    "mission_worker": [("deepseek", DS), ("openrouter", OR_FLASH), ("gemini", GEM3), ("gemini", GEM), ("groq", GROQ)],
     "__bilinmeyen__": [("deepseek", DS), ("openrouter", OR_FLASH), ("gemini", GEM), ("groq", GROQ)],
 }
 # Aynısı, agents.json yokken (kod varsayılanları `_DEFAULTS`).
@@ -89,7 +103,7 @@ BEFORE_DEFAULTS = {
     "live": [("deepseek", "deepseek-chat"), ("groq", GROQ), ("openrouter", OR_LLAMA)],
     "understand": [("deepseek", DS), ("openrouter", OR_FLASH), ("groq", GROQ)],
     "recovery": [("deepseek", DS), ("openrouter", OR_FLASH), ("gemini", GEM)],
-    "mission_planner": _CHAT_DEF,
+    "mission_planner": [("deepseek", DS), ("openrouter", OR_FLASH), ("gemini", GEM), ("groq", GROQ)][:3],
     "mission_worker": _CHAT_DEF,
     "__bilinmeyen__": _CHAT_DEF,
 }
@@ -112,8 +126,8 @@ def check(cond, msg):
 # ---------------------------------------------------------------- ortam yalıtımı
 
 _ENV_KEYS = (["DEEPSEEK_API_KEY"] + [f"DEEPSEEK_API_KEY_{i}" for i in range(2, 11)]
-             + ["GROQ_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENROUTER_API_KEY",
-                "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "JARVIS_LLM_BRAIN"])
+             + ["GROQ_API_KEY", "GEMINI_API_KEY", "GEMINI_API_KEY2", "GOOGLE_API_KEY", "OPENROUTER_API_KEY",
+                "ANTHROPIC_API_KEY", "CLAUDE_API_KEY", "ANTHROPIC_WORKSPACE_ID", "ANTHROPIC_BASE_URL", "JARVIS_LLM_BRAIN"])
 _SAVED_ENV = {k: os.environ.get(k) for k in _ENV_KEYS}
 ALL_KEYS = {"DEEPSEEK_API_KEY": "x", "GROQ_API_KEY": "x", "GEMINI_API_KEY": "x", "OPENROUTER_API_KEY": "x",
             "ANTHROPIC_API_KEY": "test-key"}
@@ -254,10 +268,17 @@ def test_brain_claude():
             check(chain == [("anthropic", model)], f"vision yalnız Claude: {chain}")
             continue
         check(len(chain) > 1 and all(p != "anthropic" for p, _ in chain[1:]), f"{purpose}: yedekler Claude dışı: {chain}")
-    # Claude'dan sonra yedekler bugünkü sırayla.
+    # Claude'dan sonra: kırmızı çizgi yargıcı kendi (bugünkü) zincirini korur; ötekilerde yedek ÜCRETSİZ modellerdir
+    # (Eray 2026-11-29, core/brain_fallback): ücretli DeepSeek/OpenRouter modelleri beynin sessiz yedeği olmaz.
+    from core import brain_fallback as bf
+    free = {(p, m) for p, m, _l in bf.FREE_CANDIDATES}
     for purpose, want in BEFORE_CONFIG.items():
         if purpose in TABLE:
-            check(gw.build_chain(purpose)[1:] == _dedupe(want), f"{purpose} yedek sırası bugünkü")
+            tail = gw.build_chain(purpose)[1:]
+            if purpose in bf.KEEP_OWN_CHAIN:
+                check(tail == _dedupe(want), f"{purpose} yedek sırası bugünkü")
+            else:
+                check(tail and all(pair in free for pair in tail), f"{purpose} yedekleri ücretsiz: {tail}")
 
 
 def test_anahtar_yoksa_atlanir():
@@ -348,16 +369,25 @@ def test_hata_yolu():
                              json={"type": "error", "error": {"type": "rate_limit_error", "message": "yavaş"}}))
     a = slot("anthropic", f.adapter())
     ds = fake_openai_slot("deepseek")
-    install({"anthropic": [a], "deepseek": [ds], "groq": [fake_openai_slot("groq")]})
+    orr = fake_openai_slot("openrouter")
+    install({"anthropic": [a], "deepseek": [ds], "groq": [fake_openai_slot("groq")], "openrouter": [orr],
+             "gemini": [fake_openai_slot("gemini")]})
     t0 = time.time()
+    from core import brain_fallback as bf
+    bf.reset_for_tests()
+    bf._PROBE_CALL = lambda p, m: None
+    bf._PRIMARY_PROBE = lambda: (False, "test")
     resp = gw.create("understand", messages=[{"role": "user", "content": "x"}], max_tokens=50, temperature=0)
-    check(resp.choices[0].message.content == "yedek", "sıradaki sağlayıcı (deepseek) cevapladı")
+    check(resp.choices[0].message.content == "yedek", "sıradaki sağlayıcı (ücretsiz yedek) cevapladı")
     check(len(f.requests) == 1, "Claude bir kez denendi")
     check(t0 + 3.0 <= a.cooldown <= time.time() + 4.0, f"retry-after (3 sn) soğuması: {a.cooldown - t0:.2f}")
     check(a.errors == 1, "hata sayıldı")
-    kw = ds.client.chat.completions.calls[0]
-    check(kw["model"] == DS and "_lucy_purpose" not in kw, f"deepseek isteği bugünkü gibi: {kw}")
-    check(kw.get("extra_body") == {"thinking": {"type": "disabled"}}, "deepseek understand düşünme kapalı kalır")
+    check(ds.client.chat.completions.calls == [], "ücretli DeepSeek artık sessiz yedek değil")
+    kw = orr.client.chat.completions.calls[0]
+    check(kw["model"] == bf.FREE_CANDIDATES[0][1] and "_lucy_purpose" not in kw, f"ücretsiz yedek isteği: {kw}")
+    check(kw.get("extra_body") == {"reasoning": {"enabled": False}}, "understand: akıl yürütme kapalı kalır")
+    check(bf.state()["active"] is True, "yedek beyin dönemi başladı")
+    bf.reset_for_tests()
 
 
 # ---------------------------------------------------------------- testler: model politikası

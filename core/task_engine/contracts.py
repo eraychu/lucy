@@ -65,8 +65,10 @@ ENGINE_KWARGS: dict[str, tuple[str, str]] = {
                          "snapshot; None = process-wide coordinator"),
     "fuse_root": ("T4b", "loop_fuse.Fuse | None: parent of every mission fuse; None = loop_fuse.ROOT"),
     "progress_judge": ("T4b", "Callable[[Mission], str] | None -> 'surdur'|'vazgec'; None = mission_critic role"),
-    "recover_judge": ("MM2", "Callable[[list[Mission]], dict[str, str]] | None: ONE batched Q2 call after the "
-                             "greeting, mid -> 'surdur'|'vazgec'; None = mission_recover role"),
+    "backlog_judge": ("MM2", "Callable[[list[dict]], dict | str | None] | None (hooks, not an Engine kwarg): Lucy's "
+                             "ONE batched backlog review (after the greeting / on Eray's return / a parent failing): "
+                             "{'kararlar': [{id, karar: surdur|yeniden|baska_yolla|birak|sor, neden, yaklasim, soru}], "
+                             "'soz': str}; None = mission_recover role"),
 }
 
 EVENTS: dict[str, tuple[str, ...]] = {

@@ -84,7 +84,7 @@ def mcp_background_append_once():
     from core import brain as B
 
     gate = threading.Event()
-    mcp = [{"name": "click", "description": "c", "inputSchema": {"type": "object"}},
+    mcp = [{"name": "tap", "description": "c", "inputSchema": {"type": "object"}},
            {"name": "screenshot", "description": "s"}]
     comp = _Computer(tools=mcp, gate=gate)
     j = _bare_jarvis(comp)
@@ -99,10 +99,10 @@ def mcp_background_append_once():
         gate.set()
         check(j._await_mcp(timeout=3) is True, "mcp_ready is set once the connect lands")
     after = j.tool_definitions
-    check(_names(after) == _names(before) + ["click"], f"MCP tools appended once after the frozen prefix: {_names(after)}")
+    check(_names(after) == _names(before) + ["tap"], f"MCP tools appended once after the frozen prefix: {_names(after)}")
     check(after[:len(before)] == before and _names(before) == ["read_file", "schedule_task", "see_screen", "x_extra"],
           "append-only: the earlier list (a reader's snapshot) is not mutated")
-    check(j.mcp_tool_names == {"click", "screenshot"}, "executor knows the MCP tool names")
+    check(j.mcp_tool_names == {"tap", "screenshot"}, "executor knows the MCP tool names")
     check(comp.closed == 0, "a live connect is not closed")
 
 
@@ -110,7 +110,7 @@ def mcp_close_during_connect():
     from core import brain as B
 
     gate = threading.Event()
-    comp = _Computer(tools=[{"name": "click"}], gate=gate)
+    comp = _Computer(tools=[{"name": "tap"}], gate=gate)
     j = _bare_jarvis(comp)
     with patch.object(B, "kur_arac_tanimlari", return_value=_OWN):
         j._init_tools()
@@ -118,7 +118,7 @@ def mcp_close_during_connect():
         gate.set()
         check(j._await_mcp(timeout=3), "mcp_ready settles after a close")
     check(comp.closed == 1, "a connect that lands after close closes its own MCP process")
-    check("click" not in _names(j.tool_definitions), "no MCP tools appended after close")
+    check("tap" not in _names(j.tool_definitions), "no MCP tools appended after close")
 
 
 def tool_lane_waits_source():

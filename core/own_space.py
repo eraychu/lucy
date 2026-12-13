@@ -33,19 +33,23 @@ GUNLUK = "Lucy Günlüğü"
 ESERLER = "Lucy Eserleri"
 ARSIV = "Lucy Arşivi"
 NOTLAR = "Lucy Notları"
+# One mind (2026-11-29): her notebook, one page per goal/interest (`core/mind/notebook.py` is its only writer). Not in
+# KLASORLER: the consciousness line and perception keep their current scope while the notebook runs in shadow.
+DEFTER = "Lucy Defteri"
 KLASORLER = (GUNLUK, ESERLER, ARSIV, NOTLAR)
 ESER_ONEKI = "Lucy - "   # distinctive work-folder prefix (perception matches folder titles, never bare file names)
 DIARY_RE = re.compile(r"^Lucy Günlüğü (\d{4}-\d{2}-\d{2})\.md$")
 DURUMLAR = ("bitmedi", "bitti")
 
 # Engineering bounds (prompt budget / memory), not behaviour (ADR-044).
-_SATIR_MAX = 300      # prompt line characters (consciousness BLOCK_MAX is 3000)
+_SATIR_MAX = 400      # prompt line characters (consciousness BLOCK_MAX is 3000)
 _SON_ESER = 3         # newest works named in the prompt line; the rest are counted
 _BASLIK_MAX = 40      # one title in the prompt line
 _SELF_OPEN_MAX = 64   # remembered self-opened paths
 
 _LOCK = threading.RLock()
-_S: dict = {"kok": None, "anahtar": None, "ozet": None, "ozet_anahtar": None, "kuruldu": False}
+_S: dict = {"kok": None, "anahtar": None, "ozet": None, "ozet_anahtar": None, "kuruldu": False,
+       "virt_logged": False}
 _SELF_OPEN: dict[str, float] = {}
 
 
@@ -162,6 +166,10 @@ def archive_dir(create: bool = False) -> Path | None:
 
 def notes_dir(create: bool = False) -> Path | None:
     return _folder(NOTLAR, create)
+
+
+def notebook_dir(create: bool = False) -> Path | None:
+    return _folder(DEFTER, create)
 
 
 def work_folder_name(ad: str) -> str:
@@ -293,9 +301,10 @@ def diary_file(now: float | None = None) -> Path | None:
     return d / f"{GUNLUK} {time.strftime('%Y-%m-%d', time.localtime(now if now is not None else time.time()))}.md"
 
 
-def write_diary(text: str, now: float | None = None) -> tuple[Path, int] | None:
+def write_diary(text: str, now: float | None = None, day_at: float | None = None) -> tuple[Path, int] | None:
     """Append `## HH:MM` + `text` (secrets redacted) to today's diary file. Returns (path, new size) or None.
-    Never overwrites: the size is re-read under the lock and only an append is done."""
+    Never overwrites: the size is re-read under the lock and only an append is done. `day_at`: a moment of the day
+    the entry belongs to (yesterday's page written the next day; its heading says when it was really written)."""
     if not enabled():
         return None
     try:
@@ -311,14 +320,18 @@ def write_diary(text: str, now: float | None = None) -> tuple[Path, int] | None:
     with _LOCK:
         if diary_dir(create=True) is None:
             return None
-        p = diary_file(t)
+        p = diary_file(t if day_at is None else day_at)
         if p is None or not _inside(p):
             return None
+        baslik = time.strftime("%H:%M", time.localtime(t))
+        if day_at is not None and time.strftime("%Y-%m-%d", time.localtime(day_at)) != time.strftime(
+                "%Y-%m-%d", time.localtime(t)):
+            baslik = f"ertesi gün {baslik}"
         try:
             was = os.path.getsize(p) if p.exists() else 0
             sep = "\n" if was else ""
             with open(p, "a", encoding="utf-8", newline="\n") as f:
-                f.write(f"{sep}## {time.strftime('%H:%M', time.localtime(t))}\n\n{body}\n")
+                f.write(f"{sep}## {baslik}\n\n{body}\n")
             size = os.path.getsize(p)
         except OSError:
             _swallowed()
@@ -328,7 +341,24 @@ def write_diary(text: str, now: float | None = None) -> tuple[Path, int] | None:
         d = _read()
         d["gunluk"][p.stem[len(GUNLUK) + 1:]] = {"boyut": size, "t": t}
         _write(d)
+    try:
+        from core.mind import own_writes
+
+        own_writes.note(p, now=t)   # how she left her page
+    except ImportError:
+        _swallowed()
     return p, size
+
+
+def last_diary_at() -> float:
+    """Time of the last diary entry written (0.0 when none): the diary only has something new to say after it."""
+    try:
+        with _LOCK:
+            rows = _read().get("gunluk") or {}
+        return max((float(r.get("t") or 0.0) for r in rows.values() if isinstance(r, dict)), default=0.0)
+    except (OSError, ValueError, TypeError, AttributeError):
+        _swallowed()
+        return 0.0
 
 
 def _verified_bin(res: object) -> bool:
@@ -423,7 +453,9 @@ def _summary(r: Path) -> str:
     n = len(_children(notes_dir()))
     if n:
         parts.append(f"notlar {n}")
-    head = f"- Kendi alanın ({r}; içindekileri paylaşmak senin seçimin, ne yaptığını saklamazsın)"
+    # The folder names are a fact she needs to reach her own files without searching the disk (live 2026-12-08).
+    head = (f"- Kendi alanın ({r}; klasörleri: {', '.join(KLASORLER)}; içindekileri paylaşmak senin seçimin, "
+            "ne yaptığını saklamazsın)")
     line = head + (": " + "; ".join(parts) if parts else ": henüz boş")
     return line if len(line) <= _SATIR_MAX else line[:_SATIR_MAX - 1] + "…"
 
@@ -440,17 +472,35 @@ def prompt_line() -> str:
         if _S["ozet"] is None or _S["ozet_anahtar"] != key:
             _S["ozet"] = _summary(r)
             _S["ozet_anahtar"] = _cache_key(r)   # after scan(): its own index write must not invalidate at once
-        return _S["ozet"]
+        line = _S["ozet"]
+    return f"{line} ({v})" if line and (v := _redirect_fact()) else line
+
+
+def _redirect_fact() -> str:
+    """Real mode only: "your space sits at a redirected location" (MSIX file virtualization), else ""."""
+    if not _real_mode():
+        return ""
+    try:
+        return data_paths.virtualization_line()
+    except (OSError, ValueError, TypeError):
+        _swallowed()
+        return ""
 
 
 # ---------------------------------------------------------------- install
 def install() -> None:
-    """One hook (initiative `_hakem_hazir`): registers the own-space verbs (T4) on every arbiter reset and the
+    """One hook (the first initiative tick, `initiative._kur`): the own-works status hook and the
     perception watcher (T3) once per process. Runtime checks of `alan.v1` live in those modules."""
     import importlib
     import importlib.util
 
-    for mod, once in (("core.mind.own_fiils", False), ("perception.own_space_watch", True)):
+    if not _S.get("virt_logged"):   # one startup line: where her space really is when the process is redirected
+        _S["virt_logged"] = True
+        fact = _redirect_fact()
+        if fact:
+            _log("warning", fact)
+
+    for mod, once in (("core.mind.own_works", False), ("perception.own_space_watch", True)):
         if once and _S["kuruldu"]:
             continue
         try:
@@ -466,5 +516,5 @@ def install() -> None:
 
 def _reset_for_tests() -> None:
     with _LOCK:
-        _S.update(kok=None, anahtar=None, ozet=None, ozet_anahtar=None, kuruldu=False)
+        _S.update(kok=None, anahtar=None, ozet=None, ozet_anahtar=None, kuruldu=False, virt_logged=False)
         _SELF_OPEN.clear()

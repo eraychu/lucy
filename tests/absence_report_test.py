@@ -51,11 +51,9 @@ for _k in [k for k in os.environ if k.endswith("_API_KEY") or k.endswith("_API_K
     os.environ.pop(_k, None)
 os.environ["JARVIS_TOOL_EFFECTS_FILE"] = str(TMP / "tool_effects.json")
 os.environ["JARVIS_MOVED_PATHS_FILE"] = str(TMP / "moved_paths.json")   # final wave C1: never the real data/ file
-os.environ["JARVIS_LUCY_ACCOUNTS_FILE"] = str(TMP / "lucy_accounts.json")
 os.environ["JARVIS_ABSENCE_FILE"] = str(TMP / "absence.json")
 os.environ["JARVIS_KIRMIZI_CIZGI_V1"] = "1"          # bu süreçte yeni yol (varsayılan kapalı kalır)
 os.environ.pop("JARVIS_DONUS_RAPORU_V1", None)       # varsayılan (açık) sınanır
-os.environ.pop("JARVIS_KIRMIZI_CIZGI_DISA_GIDEN", None)
 
 RESULTS: list[str] = []
 FAILS: list[str] = []
@@ -186,10 +184,19 @@ def _away():
     return presence.state() == "away"
 
 
+def _sit_down(presence) -> None:
+    """Eray sits down and works: keyboard/mouse input that CONTINUES (2026-11-30: one reading is only a blip and does
+    not end an absence). Back-dated readings, the last one is now."""
+    t = time.time()
+    presence.observe(0.5, now=t - 16.0)
+    presence.observe(0.5, now=t - 8.0)
+    presence.observe(0.5, now=t)
+
+
 def _back():
     from core import presence
 
-    presence.observe(0.0)                              # Eray döndü (away → present)
+    _sit_down(presence)                                # Eray döndü (away → present)
     return presence.state() == "present"
 
 
@@ -674,7 +681,7 @@ def test_presence_trigger_scope() -> None:
     A.record("olay", "yokken bir şey oldu")
     presence.observe(600.0, media_audio=0.05)          # medya çalıyor → boşta (izliyor olabilir)
     check("yok → boşta: henüz rapor yok", called == [] and presence.state() == "idle", f"{called} {presence.state()}")
-    presence.observe(0.0)
+    _sit_down(presence)
     check("boşta → burada: rapor bir kez", called == [2], str(called))
     A.set_decider(None)
 

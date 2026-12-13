@@ -38,12 +38,10 @@ for _k in [k for k in os.environ if k.endswith("_API_KEY") or k.endswith("_API_K
     os.environ.pop(_k, None)
 os.environ["JARVIS_TOOL_EFFECTS_FILE"] = str(TMP / "tool_effects.json")
 os.environ["JARVIS_MOVED_PATHS_FILE"] = str(TMP / "moved_paths.json")
-os.environ["JARVIS_LUCY_ACCOUNTS_FILE"] = str(TMP / "lucy_accounts.json")
 os.environ["JARVIS_ABSENCE_FILE"] = str(TMP / "absence.json")
 os.environ["JARVIS_MISSIONS_DIR"] = str(TMP / "missions")
 os.environ["JARVIS_KIRMIZI_CIZGI_V1"] = "1"      # this process only (defaults stay as they are)
 os.environ["JARVIS_TASK_ENGINE_ENABLED"] = "1"   # this process only; G-SEC default stays off (asserted below)
-os.environ.pop("JARVIS_KIRMIZI_CIZGI_DISA_GIDEN", None)
 
 RESULTS: list[str] = []
 

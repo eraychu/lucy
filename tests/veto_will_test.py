@@ -186,7 +186,13 @@ def hizli_beyne():
         check(decide_interruption(a, False, "is1") == "hizli", "süren iş varken iş kesilmez: hızlı yol")
         p = plan_for(a)
         check(p is not None and p.lane == "tool" and "medya" in p.families, f"beyin turunda medya aracı açık: {p}")
-        check(decide_turn(_anlam((), hizli=(("beden", "dance"),))) == "hizli", "korunan hızlı iş beklemez")
+        check(decide_turn(_anlam((), hizli=(("ses_kis", ""),))) == "hizli", "korunan hızlı iş beklemez")
+        # 1d: a `beden` clip is her own tag's (full reply) whatever the anger; the quick lane keeps it only on the rollback
+        check(decide_turn(_anlam((), hizli=(("beden", "dance"),))) == "cevap", "beden isteği (varsayılan): tam cevap, kendi etiketi")
+        import os
+        from unittest.mock import patch
+        with patch.dict(os.environ, {"JARVIS_BEDEN_ANLAMA_OYNATIR": "1"}):
+            check(decide_turn(_anlam((), hizli=(("beden", "dance"),))) == "hizli", "rollback: korunan hızlı iş beklemez")
 
 
 # ---------------------------------------------------------------- etiket temizliği

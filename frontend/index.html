@@ -20,13 +20,16 @@
 </head>
 <body>
   <div id="stage"></div>
+  <!-- Click-through mask (body/hit_mask.py pulls it). Module scripts run in order: this one wraps requestAnimationFrame
+       before avatar.js starts its render loop, so it must stay above the inline module below. -->
+  <script type="module" src="/static/js/hitmask.js"></script>
+  <script type="module" src="/static/js/glGuard.js"></script>
   <script type="module">
     import { createAvatar } from '/static/js/avatar.js';
-    import { createDebugPanel } from '/static/js/debugPanel.js';
     import { installGlobalLogging } from '/static/js/systemLog.js';
     installGlobalLogging();
     const av = createAvatar({ container: document.getElementById('stage'), mode: 'full' });
-    createDebugPanel(av);
+    // The "⚙ Test" drawer moved to the PC page's Geliştirici tab (Eray 2026-11-29): the desktop pet has no test UI.
   </script>
 </body>
 </html>

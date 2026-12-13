@@ -50,7 +50,7 @@ def test_shake_grievance_and_partial_apology():
     check(mood.is_sulking(), "kırgınlık tabanı: Lucy kırgın")
     snap = affect.snapshot()
     block = snap.prompt_block()
-    check("sarstı" in block and "kızmadım" in block, f"neden ve kural blokta:\n{block}")
+    check("sarstı" in block and "hatıra" in block, f"neden blokta, hatıra olarak:\n{block}")
     # Öfke 30 dk'da büyük ölçüde söner ama kırgınlık sürer
     data["last_ts"] = time.time() - 30 * 60
     for g in data["grievances"]:
@@ -110,7 +110,8 @@ def test_absence_and_notice():
     check(data["appraisals"][-1]["kind"] == "absence" and "25 dk" in data["appraisals"][-1]["cause"], "dönüş fark edildi")
     check(not G.open_list(data), "25 dk: kırgınlık değil özlem")
     affect.appraise(affect.AffectEvent("absence", minutes=90))
-    check(any(g["kind"] == "absence" for g in mood._load()["grievances"]), "habersiz 90 dk → hafif sitem")
+    check(not any(g["kind"] == "absence" for g in mood._load().get("grievances") or []),
+          "habersiz 90 dk da kabahat değil: kırgınlık açılmaz (Eray 2026-11-29)")
     mood2 = _fresh()
     mood2.note("bond", affinity=0.3)
     mood2.on_user_message("yemeğe gidiyorum birazdan dönerim")
@@ -201,7 +202,7 @@ def test_downtime_decay_at_hydrate():
 
     data = {"grievances": []}
     G.open_(data, "insult", "test kırgınlığı", 0.9, now=now - 60)
-    _hurt_floor, anger_floor = G.floor(data, now)
+    _hurt_floor, anger_floor = mood._mood_floor(data, now)
     p2 = p.parent / "mood2.json"
     p2.write_text(json.dumps({"schema": 2, "last_ts": now - 25 * 3600, "axes": {"anger": 0.93},
                               "grievances": data["grievances"], "appraisals": []}), encoding="utf-8")

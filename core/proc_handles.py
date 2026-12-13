@@ -40,6 +40,21 @@ RUNNING, FINISHED, STOPPED, KILLED, FAILED = "calisiyor", "bitti", "durduruldu",
 
 
 # ---------------------------------------------------------------- Windows Job Object (ctypes)
+_K32 = None   # private kernel32 (created once): restype must never be set on the process-wide `windll.kernel32`
+
+
+def _kernel32():
+    global _K32
+    if _K32 is None:
+        import ctypes
+
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.CreateJobObjectW.restype = ctypes.c_void_p
+        k.OpenProcess.restype = ctypes.c_void_p
+        _K32 = k
+    return _K32
+
+
 class _WinJob:
     """Thin Job Object wrapper. Any failure leaves `h = 0` and callers fall back to `kill_tree`."""
 
@@ -48,10 +63,7 @@ class _WinJob:
         if sys.platform != "win32":
             return
         try:
-            import ctypes
-
-            k = ctypes.windll.kernel32
-            k.CreateJobObjectW.restype = ctypes.c_void_p
+            k = _kernel32()
             self.h = int(k.CreateJobObjectW(None, None) or 0)
         except (OSError, AttributeError):
             self.h = 0
@@ -62,8 +74,7 @@ class _WinJob:
         try:
             import ctypes
 
-            k = ctypes.windll.kernel32
-            k.OpenProcess.restype = ctypes.c_void_p
+            k = _kernel32()
             hp = k.OpenProcess(0x0100 | 0x0001, False, int(pid))   # PROCESS_SET_QUOTA | PROCESS_TERMINATE
             if not hp:
                 return False
@@ -86,7 +97,7 @@ class _WinJob:
                             ("ids", ctypes.c_size_t * _PID_LIST_MAX)]
 
             buf = _List()
-            ok = ctypes.windll.kernel32.QueryInformationJobObject(ctypes.c_void_p(self.h), 3,   # BasicProcessIdList
+            ok = _kernel32().QueryInformationJobObject(ctypes.c_void_p(self.h), 3,   # BasicProcessIdList
                                                                   ctypes.byref(buf), ctypes.sizeof(buf), None)
             if not ok:
                 return None
@@ -100,7 +111,7 @@ class _WinJob:
         try:
             import ctypes
 
-            return bool(ctypes.windll.kernel32.TerminateJobObject(ctypes.c_void_p(self.h), 1))
+            return bool(_kernel32().TerminateJobObject(ctypes.c_void_p(self.h), 1))
         except (OSError, AttributeError):
             return False
 
@@ -111,7 +122,7 @@ class _WinJob:
         try:
             import ctypes
 
-            ctypes.windll.kernel32.CloseHandle(ctypes.c_void_p(h))
+            _kernel32().CloseHandle(ctypes.c_void_p(h))
         except (OSError, AttributeError):
             _swallowed()
 
@@ -430,6 +441,21 @@ def start(argv, *, cwd: str | Path, env: dict | None = None, label: str = "", ow
               out_path=d / f"{jid}.out.log", err_path=d / f"{jid}.err.log")
     job._tails = {"out": bytearray(), "err": bytearray()}
     prune_logs(keep={jid})
+    try:   # HARD LIMIT (PLAY_LOOP_DESIGN AM-1): a command whose text sends input / moves the cursor / grabs the foreground
+        from perception import anticheat   # is not started while a protected game runs (the text is scanned first, cheap)
+
+        block = anticheat.script_refusal(" ".join(argv), fresh=True)
+    except Exception:  # noqa: BLE001 — an unreadable sensor never blocks (the sensor itself never raises)
+        block = ""
+    if block:
+        job.state, job.reason, job.ended = FAILED, block, time.time()
+        job._done.set()
+        with _LOCK:
+            _JOBS[jid] = job
+        return job
+    # 6l: a tool process never inherits Lucy's API token (nor the pointer to its file) through the environment.
+    env = {k: v for k, v in (os.environ if env is None else env).items()
+           if k.upper() not in ("JARVIS_API_TOKEN", "JARVIS_API_TOKEN_FILE")}
     try:
         p = subprocess.Popen(argv, cwd=str(cwd), env=env, stdout=subprocess.PIPE,  # noqa: S603 — list, no shell
                              stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, bufsize=0,

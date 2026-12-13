@@ -28,7 +28,12 @@ def start(name: str, key: str, fn, *args, **kwargs) -> None:
     """`fn(*args)`'ı arka planda başlat; sonuç `take(name, key)` ile alınır."""
     fut = _POOL.submit(fn, *args, **kwargs)
     with _LOCK:
+        old = _JOBS.get(name)
         _JOBS[name] = (str(key), fut)
+    if old is not None:
+        # The replaced job is never taken: a queued one is cancelled (fast ambient audio must not leave orphan embed
+        # calls behind); a running one finishes in the background and its result is dropped (secfix6 LOW 5).
+        old[1].cancel()
 
 
 def take(name: str, key: str, timeout: float, default=MISSING, grace: float = 0.0):

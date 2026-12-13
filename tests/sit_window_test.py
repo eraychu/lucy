@@ -2,7 +2,7 @@
 top edge with the X1 maneuver (takeoff, flight, landing on the window floor), then sits; confirm only after the
 seat. Out of reach -> fail with a reason (no teleport). Grab, a closed/moved window, a posture refusal, a blocked
 route, stop and a new walk fail honestly; a long route keeps its pending action (per-id TTL); a user-sourced seat
-never leads to a self stand; no position jump outside the air.
+is recorded as his (her own decision may still leave it); no position jump outside the air.
 
 Run: python tests/sit_window_test.py
 """
@@ -124,8 +124,9 @@ def test_success() -> None:
                   rt.ground_jumps(pet.trace)[:3], pet.drops)
     check(f"reachable window: walk, up_jump takeoff, airborne, lands on the window top {TOP}, then seat + confirm; "
           f"no position jump outside the air ({ok}/{n})", ok == n)
-    check("user-sourced seat never leads to a self stand", not posture.gate("standing", "self", "x").accepted
-          and posture.current() == "ledge_sitting")
+    check("user-sourced seat is recorded as his, and her own decision may still stand her up (E1 relaxed)",
+          posture.get_machine().entered_source == "user" and posture.current() == "ledge_sitting"
+          and posture.gate("standing", "self", "x").accepted and posture.current() == "standing")
 
 
 def test_unreachable() -> None:

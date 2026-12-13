@@ -1,0 +1,5 @@
+{"id":"own_a3_lying_peek","title":"Yatarken kafa kaldırır","meaning":{"does":"Yan yatarken başını yastıktan hafifçe kaldırır, bir elini küçük küçük sallar; sonra başını bırakır.","short":"yatarken göz kırpar","you_did":"yattığım yerden kafamı kaldırıp el salladım","feelings":["uykulu","sıcak"],"fit":{"relaxed":0.7,"happy":0.4},"kind":"jest"},
+"base":"lie","layer":"upper","tempo":80,"steps":[
+{"beats":1.5,"head":{"nod":-0.6,"tilt":0.2},"hand_r":{"at":"shoulder_r","offset":[0.3,0.2,0.2],"elbow":"out","palm":"forward"},"fingers_r":"open"},
+{"repeat":2,"decay":0.9,"steps":[{"beats":0.5,"hand_r":{"offset":[0.45,0.2,0.2]}},{"beats":0.5,"hand_r":{"offset":[0.15,0.2,0.2]}}]},
+{"beats":1.2,"hold":0.6,"head":"center"}]}

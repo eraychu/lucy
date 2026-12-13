@@ -84,16 +84,68 @@ def approval_in_human_words():
 def no_premature_done():
     from core import live_voice as L
 
-    for bad in ("İşlem tamam... sorunsuz ilerliyor, merak etme.", "Hallettim bile.", "Sildim, gitti."):
-        check(L.claims_done(bad), f"erken 'bitti' yakalanır: {bad}")
-    check(not L.claims_done("Tamam, başlıyorum."), "başlama sözü serbest")
-    with patch.object(L, "_call_single", return_value="İşlem tamam... sorunsuz ilerliyor, merak etme."):
+    # review A13 (2026-12-08): no word list judges her line any more; the call states the true situation instead.
+    check(not hasattr(L, "claims_done"), "'bitti' kelime listesi kalktı (ADR-043)")
+    seen = []
+
+    def _fake(ctx):
+        seen.append(ctx)
+        return "Tamam, onaylıyor musun?"
+
+    with patch.object(L, "_call_single", side_effect=_fake):
+        out = L.generate_live_reaction("onay verdi", fallback="Tamam, yapıyorum.", forbid_done=True)
+    check(out == "Tamam, onaylıyor musun?" and "henüz yapılmadı" in seen[0] and "onay verdi" in seen[0],
+          f"onay öncesi olay: iş henüz yapılmadı olgusu çağrıda taşınır: {seen}")
+    seen.clear()
+    with patch.object(L, "_call_single", side_effect=_fake):
+        L.generate_live_reaction("Eray bir şey söyledi")
+    check("henüz yapılmadı" not in seen[0], "forbid_done yoksa olgu eklenmez")
+    with patch.object(L, "_call_single", return_value="[SESSIZ]"):
         check(L.generate_live_reaction("onay verdi", fallback="Tamam, yapıyorum.", forbid_done=True) == "",
-              "onaydan sonra uydurma söylenmez; hazır cümle de yok (sus)")
+              "model susarsa söz yok, hazır cümle de yok")
     src = (ROOT / "mind" / "dialog_loop.py").read_text(encoding="utf-8")
     # CT1 B1: onay sonrası "başlıyorum" dolgu sözü tamamen kalktı (uydurma "bitti" de doğamaz; ana cevap gelir).
     check("İşi ŞİMDİ başlatıyorsun" not in src and "devam ediyorsun.\", \"Tamam, yapıyorum.\"" not in src,
           "sesli onay yolunda dolgu/uydurma söz yok")
+
+
+def _restore_fake_bin(L):
+    """restore_file on a fake `$Recycle.Bin` ($I/$R pairs, format v2): finds by name, asks on several, verifies."""
+    import struct
+    import tempfile
+
+    def rec(sid, ident, orig, ext, body="x"):
+        raw = (orig + "\x00").encode("utf-16-le")
+        (sid / f"$I{ident}{ext}").write_bytes(struct.pack("<qqq", 2, len(body), 0) + struct.pack("<i", len(orig) + 1) + raw)
+        (sid / f"$R{ident}{ext}").write_text(body)
+
+    with tempfile.TemporaryDirectory() as td:
+        td = Path(td)
+        sid = td / "bin" / "S-1-5-21-test"
+        sid.mkdir(parents=True)
+        home = td / "home"
+        home.mkdir()
+        rec(sid, "AAA", str(home / "api.txt"), ".txt", "one")
+        rec(sid, "BBB", str(home / "notlar.md"), ".md")
+        rec(sid, "CCC", str(home / "gone" / "x.txt"), ".txt")
+        rec(sid, "DDD", str(home / "api.txt.bak"), ".bak")
+        roots = [td / "bin"]
+        r = L.restore_file("api.txt", _roots=roots)
+        check(r.startswith("GERİ GETİRİLDİ (doğrulandı)") and (home / "api.txt").read_text() == "one"
+              and not (sid / "$IAAA.txt").exists() and not (sid / "$RAAA.txt").exists(), f"kutudan geri geldi: {r}")
+        rec(sid, "FFF", str(home / "api.txt"), ".txt", "two")
+        r = L.restore_file("api.txt", _roots=roots)
+        check(r.startswith("DOĞRULANAMADI") and (home / "api.txt").read_text() == "one" and (sid / "$RFFF.txt").exists(), f"yerinde başka öğe varken ezmez: {r}")
+        r = L.restore_file("nope.md", _roots=roots)
+        check(r.startswith("BULUNAMADI") and "notlar.md" in r and "Eray'a sor" in r, f"yok: {r}")
+        r = L.restore_file("x.txt", _roots=roots)
+        check(r.startswith("HATA") and "özgün klasörü artık yok" in r, f"klasör yoksa sorar: {r}")
+        rec(sid, "EEE", str(home / "notlar.md"), ".md")
+        r = L.restore_file("notlar", _roots=roots)
+        check(r.startswith("DOĞRULANAMADI") and "birden fazla" in r, f"iki sürümde tahmin yok: {r}")
+        r = L.restore_file("api.txt.bak", _roots=roots)
+        check(r.startswith("GERİ GETİRİLDİ (doğrulandı)"), f"uzantısız-uzantı ayrımı: {r}")
+        check(L._bin_find("zzz", [td / "missing"]) is None, "okunamayan kutu: eski COM yoluna düşülür")
 
 
 def restore_tool():
@@ -104,6 +156,9 @@ def restore_tool():
     def fake(stdout):
         return type("R", (), {"stdout": stdout, "stderr": ""})()
 
+    # Shell COM fallback (used only when no $Recycle.Bin folder is readable): the old protocol, mocked.
+    nobin = patch.object(L, "_bin_find", return_value=None)
+    nobin.start()
     with patch.object(L.subprocess, "run", return_value=fake("YOK::selam.txt | not.md")):
         r = L.restore_file("api.txt")
         check(r.startswith("BULUNAMADI") and "selam.txt" in r and "Eray'a sor" in r, f"yok: {r}")
@@ -115,6 +170,8 @@ def restore_tool():
         check(run.call_args.kwargs["env"]["LUCY_RESTORE_NAME"] == "api.txt", "yalnız ad; ad komuta gömülmez")
     with patch.object(L.subprocess, "run", return_value=fake("TAMAM::C:\\x\\api.txt::False")):
         check(L.restore_file("api.txt").startswith("DOĞRULANAMADI"), "dönmediyse 'getirdim' denmez")
+    nobin.stop()
+    _restore_fake_bin(L)
     check(any(d["function"]["name"] == "restore_file" for d in TOOL_DEFINITIONS), "şema kayıtlı")
     check("restore_file" in brain_policy.AUTONOMOUS_TOOLS, "geri getirme onaysız (R1)")
     a = tool_policy.advice("geri getirir misin onu?")

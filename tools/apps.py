@@ -333,10 +333,54 @@ def clear_choice(cands: list[Aday]) -> Aday | None:
 
 # ---------------------------------------------------------------- launch + evidence
 def _start(a: Aday) -> None:
+    kw = _startfile_kwargs()   # {} normally; show_cmd=SW_SHOWNOACTIVATE while a protected game runs (never steals focus)
     if a.kaynak == "baslat":
-        os.startfile("shell:AppsFolder\\" + a.hedef)
+        os.startfile("shell:AppsFolder\\" + a.hedef, **kw)
     else:
-        os.startfile(a.hedef)
+        os.startfile(a.hedef, **kw)
+
+
+_NOT_FRONTED = " Öne getirmedim: korumalı bir oyun açık, odak oyunda kalsın."
+
+
+def _quiet() -> bool:
+    """A kernel-anti-cheat-protected game is running (unreadable = no): a launch stays wanted but must not take the
+    foreground (`tools/desk_home`)."""
+    try:
+        from tools import desk_home
+
+        return desk_home.quiet_launch()
+    except Exception:  # noqa: BLE001 — a launch is never worth failing on the sensor
+        _swallowed()
+        return False
+
+
+def _startfile_kwargs() -> dict:
+    try:
+        from tools import desk_home
+
+        return desk_home.startfile_kwargs()
+    except Exception:  # noqa: BLE001
+        _swallowed()
+        return {}
+
+
+def _foreground_before(quiet: bool, fg0: str):
+    """The title in front before a quiet launch (None when the launch is not quiet: no note is added)."""
+    return (fg0 or "") if quiet else None
+
+
+def _focus_note(before) -> str:
+    """What happened to the foreground during a quiet launch, read back ("" when the launch was not quiet)."""
+    if before is None:
+        return ""
+    try:
+        from tools import desk_home
+
+        return desk_home.focus_note(before)
+    except Exception:  # noqa: BLE001
+        _swallowed()
+        return ""
 
 
 def _windows() -> dict:
@@ -388,37 +432,104 @@ def _related(a: Aday, text: str) -> bool:
     return any(k in words or (len(k) >= _SUBSTR_MIN and k in joined) for k in keys)
 
 
+def _front(hwnd, title) -> str:
+    """Bring the just-verified window to the front and report where it is (`tools/hands`); "" when unavailable."""
+    try:
+        from tools import hands
+
+        return hands.bring_to_front(hwnd, title) if hwnd else ""
+    except Exception:  # noqa: BLE001 — a report is never worth failing the open
+        _swallowed()
+        return ""
+
+
+def _home(hwnd) -> str:
+    """A NEW, verified window goes to Eray's requested monitor (`desk.home_monitor`, tools/desk_home); "" when no wish."""
+    try:
+        from tools import desk_home
+
+        return desk_home.placed_line(hwnd) if hwnd else ""
+    except Exception:  # noqa: BLE001 — placement is never worth failing the open
+        _swallowed()
+        return ""
+
+
+def _window_of(a: Aday, w0: dict, p0: set) -> tuple:
+    """(hwnd, title) of the window a launch just produced: a NEW window named like the app, else one owned by a NEW
+    process; waits briefly for it (process evidence comes before the window exists). (0, "") when none appears."""
+    end = time.monotonic() + min(2.0, VERIFY_SEC)
+    while True:
+        fresh = {h: t for h, t in _windows().items() if h not in w0}
+        for h, t in fresh.items():
+            if _related(a, t):
+                return h, t
+        new_pids = _pids() - p0 if p0 else set()
+        for h, t in fresh.items():
+            pid = _owner_pid(h)
+            if pid and (pid in new_pids or any(_related(a, Path(n).stem) for n in _proc_names({pid}))):
+                return h, t
+        if time.monotonic() >= end:
+            return 0, ""
+        time.sleep(_POLL_SEC)
+
+
+def _owner_pid(hwnd) -> int:
+    try:
+        from tools import hands
+
+        return int(hands.BACKEND.pid(hwnd)) if hands.BACKEND.is_window(hwnd) else 0
+    except Exception:  # noqa: BLE001
+        _swallowed()
+        return 0
+
+
 def launch_verified(a: Aday, starter=None) -> str:
     """Start `a` and look for evidence: a new top-level window, a new related process, or the app's window brought to
     the front (single-instance apps). Result text is for Lucy's honest speech."""
     w0, p0, fg0 = _windows(), _pids(), _foreground()
+    quiet = _quiet()   # HARD LIMIT: a protected game runs -> still launched, but never fronted (no SetForegroundWindow)
+    before = _foreground_before(quiet, fg0)
     try:
         (starter or _start)(a)
     except OSError as exc:
         return f"AÇMA HATASI: {a.ad} başlatılamadı ({exc})."
+
+    def front(h, t) -> str:
+        return _NOT_FRONTED if quiet else _front(h, t)
+
+    def done(text: str) -> str:
+        return text + _focus_note(before)
     deadline = time.monotonic() + VERIFY_SEC
     other = ""                     # a new window whose title does not name the app (kept as weaker evidence)
     while True:
-        new_w = [t for h, t in _windows().items() if h not in w0]
+        now_w = _windows()
+        new_w = [t for h, t in now_w.items() if h not in w0]
         rel_w = [t for t in new_w if _related(a, t)]
         if rel_w:
-            return f"Uygulama açıldı (doğrulandı: yeni pencere «{rel_w[0][:80]}»): {a.ad}"
+            # Hands: the new window is brought to the front and VERIFIED there (or the refusal is told); a command
+            # that opens a window behind the one Eray/Lucy is using is not "open".
+            h_new = next((h for h, t in now_w.items() if h not in w0 and t == rel_w[0]), 0)
+            home = _home(h_new)
+            return done(f"Uygulama açıldı (doğrulandı: yeni pencere «{rel_w[0][:80]}»): {a.ad}"
+                        + front(h_new, rel_w[0]) + home)
         other = other or (new_w[0] if new_w else "")
         new_p = _proc_names(_pids() - p0) if p0 else []
         rel = [n for n in new_p if _related(a, Path(n).stem)]
         if rel:
-            return f"Uygulama başlatıldı (doğrulandı: yeni süreç {rel[0]}): {a.ad}"
+            h_new, t_new = _window_of(a, w0, p0)
+            home = _home(h_new)
+            return done(f"Uygulama başlatıldı (doğrulandı: yeni süreç {rel[0]}): {a.ad}" + front(h_new, t_new) + home)
         fg = _foreground()
         if fg and fg != fg0 and _related(a, fg):      # a window already in front before the launch is no evidence
-            return f"Uygulama öne geldi (doğrulandı: pencere «{fg[:80]}»): {a.ad}"
+            return done(f"Uygulama öne geldi (doğrulandı: pencere «{fg[:80]}»): {a.ad}")
         if time.monotonic() >= deadline:
             if fg and fg == fg0 and _related(a, fg):
-                return f"Uygulama zaten açık ve önde (doğrulandı: pencere «{fg[:80]}»): {a.ad}"
+                return done(f"Uygulama zaten açık ve önde (doğrulandı: pencere «{fg[:80]}»): {a.ad}")
             if other:
-                return (f"DOĞRULANAMADI: {a.ad} başlatıldı ve yeni bir pencere belirdi («{other[:80]}») ama başlığı "
-                        f"uygulama adıyla eşleşmedi; emin değilsen ekrana bak.")
-            return (f"DOĞRULANAMADI: {a.ad} başlatma komutu verildi ama {VERIFY_SEC:.0f} sn içinde yeni pencere ya da "
-                    f"süreç görülmedi. 'Açtım' deme.")
+                return done(f"DOĞRULANAMADI: {a.ad} başlatıldı ve yeni bir pencere belirdi («{other[:80]}») ama başlığı "
+                            f"uygulama adıyla eşleşmedi; emin değilsen ekrana bak.")
+            return done(f"DOĞRULANAMADI: {a.ad} başlatma komutu verildi ama {VERIFY_SEC:.0f} sn içinde yeni pencere ya da "
+                        f"süreç görülmedi. 'Açtım' deme.")
         time.sleep(_POLL_SEC)
 
 

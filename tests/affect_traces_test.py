@@ -79,6 +79,14 @@ def _hint(i: int = 0) -> str:
     return build().grievances[i][4]
 
 
+def _voiced(mood, text: str) -> str:
+    """Lucy's reply that voices the first open grievance: she marks it herself with `[sitem: id]` (6g, no keyword match)."""
+    from soul.affect import grievances as G
+
+    gid = G.gid(G.open_list(mood._load())[0][0])
+    return f"{text} [sitem: {gid}]"
+
+
 def _causes(mood) -> list:
     return [str(a.get("cause") or "") for a in mood._load().get("appraisals") or []]
 
@@ -95,13 +103,15 @@ def sitem_izi_zamanla():
 
     with ortam("sitem") as (mood, clock):
         mood.on_user_message("sen aptalsın", signals=_tutum("hakaret", 0.8))
-        check("henüz söylemedin" in _hint(), f"henüz dile getirmedi: {_hint()}")
-        mood.on_lucy_reply("Bana aptalsın demen hiç hoş değildi.")
-        check("tonuna yansısın" in _hint(), f"az önce söyledi → yalnız ton: {_hint()}")
+        check(_hint().startswith("henüz dile getirmedin"), f"henüz dile getirmedi (bir davet değil, bir olgu): {_hint()}")
+        mood.on_lucy_reply("Bana aptalsın demen hiç hoş değildi.")   # the topic's words alone count for nothing (6g)
+        check(_hint().startswith("henüz dile getirmedin"), f"kelime geçmesi söyleyiş sayılmaz: {_hint()}")
+        mood.on_lucy_reply(_voiced(mood, "Bana aptalsın demen hiç hoş değildi."))
+        check(_hint().startswith("1 kez dile getirdin, en son az önce"), f"az önce söyledi: {_hint()}")
         for _ in range(10):
             mood.on_lucy_reply("Hı.")
             mood._on_lucy_spoke(text="Hı.")
-        check("tonuna yansısın" in _hint(), f"araya 10 cevap girse de ipucu değişmez (saat durağan): {_hint()}")
+        check(_hint().startswith("1 kez dile getirdin"), f"araya 10 cevap girse de sayı değişmez: {_hint()}")
         data = mood._load()
         check("reply_count" not in data or int(data.get("reply_count") or 0) == 0,
               "cevap sayacı (reply_count) yazılmaz")
@@ -109,14 +119,13 @@ def sitem_izi_zamanla():
               "cevap sırası (mention_turns) yazılmaz")
         tau = float(urges.params()["kuslik"]["sitem_izi_tau_sn"])
         clock[0] += 1.2 * tau
-        check("yakında söyledin" in _hint(), f"iz yarı sönünce: yakında söyledin: {_hint()}")
+        check("dk önce" in _hint() and _hint().startswith("1 kez"), f"zaman geçince ne zaman söylediği yazar: {_hint()}")
         for _ in range(10):
             mood.on_lucy_reply("Peki.")
-        check("yakında söyledin" in _hint(), f"cevaplar izi söndürmez: {_hint()}")
-        clock[0] += 3.0 * tau
-        check("uygun bir anda" in _hint(), f"iz sönünce uygun anda: {_hint()}")
-        mood.on_lucy_reply("Aptalsın demeni hâlâ unutmadım.")
-        check("tonuna yansısın" in _hint(), f"yeniden söyleyince iz tazelenir: {_hint()}")
+        check(_hint().startswith("1 kez"), f"cevaplar sayıyı değiştirmez: {_hint()}")
+        mood.on_lucy_reply(_voiced(mood, "Aptalsın demeni hâlâ unutmadım."))
+        check(_hint().startswith("2 kez dile getirdin, en son az önce"), f"yeniden söyleyince: {_hint()}")
+        check(urges is not None, "urges params still loaded")
 
 
 # ---------------------------------------------------------------- umursanmama (K6)
@@ -244,15 +253,14 @@ def ilgisizlik_tutumu():
 
 
 def tau_okunamazsa_ton_yeter():
-    """m6: sitem izi tau'su okunamazsa (persona / params bozuk) ipucu tekrar eden iğneye değil, güvenli "ton yeter"
-    bandına düşer."""
+    """2026-11-29: the hint is a fact (how many times, when), independent of the trace's tau."""
     from soul.affect import grievances as G
 
-    g = {"cause": "bana aptal dedi", "last_mention": BASE - 10.0}
+    g = {"cause": "bana aptal dedi", "last_mention": BASE - 10.0, "mentions": 2}
     with patch.object(G, "_sitem_tau", lambda: None):
         hint = G.voice_hint(g, now=BASE)
-    check("ton yeter" in hint and "iğne" not in hint, f"tau yok → ton yeter: {hint}")
-    check("henüz söylemedin" in G.voice_hint({"cause": "x"}, now=BASE), "hiç söylemediyse ipucu aynen")
+    check(hint.startswith("2 kez dile getirdin") and "iğne" not in hint, f"a fact, not an invitation: {hint}")
+    check(G.voice_hint({"cause": "x"}, now=BASE) == "henüz dile getirmedin", "never said: stated as a fact")
 
 
 # ---------------------------------------------------------------- iç dünya parametreleri

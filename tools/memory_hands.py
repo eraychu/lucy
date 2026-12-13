@@ -7,7 +7,10 @@
   summaries and memory facts — so Lucy can honestly look up a detail that faded from her emotional memory ("dilimin
   ucunda"). Ranking is token overlap after Turkish folding (formatting/search work, not a decision — ADR-043).
 
-Both run only as brain tools (`core/arac/bellek.py`, channel "beyin"): sub-agents never write Lucy's state (Eray 2.15).
+- `recall_period(baslangic, bitis, konu, turler)` (`hatirla` tool): a past day / period from her own records (messages,
+  summaries, diary, life-loop journal, missions) as a dated digest with provenance tags and a coverage line per day.
+
+All run only as brain tools (`core/arac/bellek.py`, channel "beyin"): sub-agents never write Lucy's state (Eray 2.15).
 Storage is the existing memory DB (`memory/db.py` path rule: tests get a temp DB).
 """
 from __future__ import annotations
@@ -174,3 +177,69 @@ def memory_lookup(sorgu: str, kaynak: str = "hepsi") -> str:
     lines = [f"[BELLEK ARAMASI] «{q}» — {len(hits)} kayıt ({k}; en ilgili ve en yeni önce):"]
     lines += [f"- [{etiket}] {_snippet(tokens, text)}" for _s, _ts, etiket, text in hits]
     return "\n".join(lines) + (f"\n{tail.strip()}" if tail else "")
+
+
+# ---------------------------------------------------------------- recall of past days
+def recall_period(baslangic: str = "", bitis: str = "", konu: str = "", turler=None) -> str:
+    """A past day / period ("dün ne yaptık?") from her own records (`memory/recall.py`): a dated, tagged, bounded digest
+    with a per-day coverage line. Read-only, no model call."""
+    from memory import recall
+
+    try:
+        return recall.recall_period(baslangic, bitis, konu, turler)
+    except Exception as exc:  # noqa: BLE001 — a store failure is reported honestly, never as "no records"
+        _swallowed()
+        return f"HATA: geçmiş kayıtları okunamadı ({type(exc).__name__}: {str(exc)[:120]}); 'kayıt yok' demiyorum."
+
+
+# ---------------------------------------------------------------- forget_memory (one item, reversible)
+def _kind_tr(kind: str) -> str:
+    from memory import curation
+
+    return curation.KINDS.get(kind, kind)
+
+
+def forget_memory(tur: str = "", numara: str = "", sorgu: str = "") -> str:
+    """Withdraw ONE memory (reversible: it goes to Eray's memory page log and he can bring it back), or, with only a
+    description, list the candidates WITHOUT deleting anything so she picks the exact one. Numbers are the ones
+    `memory_lookup` prints (`bilgi #12`, `oturum özeti #3`) and the page shows."""
+    from memory import curation
+
+    kind = " ".join(str(tur or "").split()).casefold()
+    ident = " ".join(str(numara or "").replace("#", " ").split())
+    q = " ".join(str(sorgu or "").split())
+    if kind and kind not in curation.KINDS:
+        return f"HATA: Bilinmeyen tür '{tur}'. Geçerli: {', '.join(curation.KINDS)}."
+    if not ident:
+        if not q:
+            return "HATA: Hangi kaydı unutacağımı belirtmedin (numara ya da bir tarif ver)."
+        try:
+            found = curation.list_items(kind, q, limit=10)
+        except curation.CurationError as exc:
+            return f"HATA: {exc}"
+        if not found["items"]:
+            return f"SONUÇ YOK: «{q}» ile eşleşen bir kayıt bulunamadı; hiçbir şey unutulmadı."
+        lines = [f"[ADAYLAR — HİÇBİR ŞEY UNUTULMADI] «{q}» ile eşleşen {found['total']} kayıt (en yeni önce). "
+                 "Doğru olanı `tur` + `numara` ile ver:"]
+        for it in found["items"]:
+            text = " ".join(it["text"].split())
+            lines.append(f"- {it['kind']} #{it['id']} «{it['title'][:50]}»: {text[:140]}")
+        return chr(10).join(lines)
+    if not kind:
+        return "HATA: Numarayla unutmak için türü de ver (bilgi, hatira, ozet, izlenim, beceri)."
+    item = curation.get_item(kind, ident)
+    if item is None:
+        return f"SONUÇ YOK: {kind} #{ident} diye bir kayıt yok; hiçbir şey unutulmadı."
+    if kind == "bilgi" and " ".join(item["title"].split()).casefold() in curation.PROTECTED:
+        return "UNUTMA HATASI: bu kayıt Eray'ın ve benim ana kaydım; yalnız Eray kendi sayfasından değiştirebilir."
+    try:
+        res = curation.delete(kind, ident, actor="lucy")
+    except curation.CurationError as exc:
+        return f"UNUTMA HATASI: {exc}"
+    except Exception as exc:  # noqa: BLE001 — a store failure is reported honestly, never as "forgotten"
+        _swallowed()
+        return f"BELLEK YAZMA HATASI: {type(exc).__name__}: {str(exc)[:160]}"
+    if curation.get_item(kind, ident) is not None:
+        return "DOĞRULANAMADI: kayıt hâlâ yerinde görünüyor. 'Unuttum' deme."
+    return (f"UNUTULDU (doğrulandı): {_kind_tr(kind)} #{ident} «{item['title'][:50]}» belleğimden çıktı. Geri alınabilir: "
+            f"Eray bellek sayfasından geri getirebilir (değişiklik {res['change']}).")

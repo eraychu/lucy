@@ -1,0 +1,77 @@
+{
+  "schema": "lucyclip/1",
+  "id": "own_test_nod_shrug",
+  "rev": 1,
+  "author": "lucy",
+  "created": 1796000000,
+  "title": "Test başla-omuz silk",
+  "meaning": {
+    "does": "İki kez hafifçe başını sallayıp onaylar, sonra omuzlarını kaldırıp ellerini açarak 'belki, bilmiyorum' der.",
+    "short": "onaylar gibi yapıp omuz silker",
+    "you_did": "başımı salladım, sonra omuz silktim",
+    "feelings": ["kararsız", "rahat"],
+    "fit": {"relaxed": 0.6, "smug": 0.4, "neutral": 0.5},
+    "kind": "jest",
+    "quiet_desk": true
+  },
+  "duration_s": 2.0,
+  "loop": "once",
+  "layer": "upper",
+  "blend": "override",
+  "base": "rest",
+  "tracks": {
+    "bones": {
+      "head": [
+        {"t": 0.0, "euler_deg": [0, 0, 0], "ease": "smooth"},
+        {"t": 0.25, "euler_deg": [14, 0, 0], "ease": "smooth"},
+        {"t": 0.5, "euler_deg": [-3, 0, 0], "ease": "smooth"},
+        {"t": 0.75, "euler_deg": [14, 0, 0], "ease": "smooth"},
+        {"t": 1.0, "euler_deg": [0, 0, 6], "ease": "smooth"},
+        {"t": 1.6, "euler_deg": [0, 0, 6], "ease": "smooth"},
+        {"t": 2.0, "euler_deg": [0, 0, 0], "ease": "smooth"}
+      ],
+      "rightShoulder": [
+        {"t": 0.0, "euler_deg": [0, 0, 0], "ease": "smooth"},
+        {"t": 0.9, "euler_deg": [0, 0, 0], "ease": "smooth"},
+        {"t": 1.2, "euler_deg": [0, 0, -16], "ease": "smooth"},
+        {"t": 1.6, "euler_deg": [0, 0, -16], "ease": "smooth"},
+        {"t": 2.0, "euler_deg": [0, 0, 0], "ease": "smooth"}
+      ],
+      "leftShoulder": [
+        {"t": 0.0, "euler_deg": [0, 0, 0], "ease": "smooth"},
+        {"t": 0.9, "euler_deg": [0, 0, 0], "ease": "smooth"},
+        {"t": 1.2, "euler_deg": [0, 0, 16], "ease": "smooth"},
+        {"t": 1.6, "euler_deg": [0, 0, 16], "ease": "smooth"},
+        {"t": 2.0, "euler_deg": [0, 0, 0], "ease": "smooth"}
+      ],
+      "rightUpperArm": [
+        {"t": 0.0, "euler_deg": [0, 0, 0], "ease": "smooth"},
+        {"t": 0.9, "euler_deg": [0, 0, 0], "ease": "smooth"},
+        {"t": 1.25, "euler_deg": [0, 0, -22], "ease": "smooth"},
+        {"t": 1.6, "euler_deg": [0, 0, -22], "ease": "smooth"},
+        {"t": 2.0, "euler_deg": [0, 0, 0], "ease": "smooth"}
+      ],
+      "leftUpperArm": [
+        {"t": 0.0, "euler_deg": [0, 0, 0], "ease": "smooth"},
+        {"t": 0.9, "euler_deg": [0, 0, 0], "ease": "smooth"},
+        {"t": 1.25, "euler_deg": [0, 0, 22], "ease": "smooth"},
+        {"t": 1.6, "euler_deg": [0, 0, 22], "ease": "smooth"},
+        {"t": 2.0, "euler_deg": [0, 0, 0], "ease": "smooth"}
+      ],
+      "rightLowerArm": [
+        {"t": 0.0, "euler_deg": [0, 0, 0], "ease": "smooth"},
+        {"t": 0.9, "euler_deg": [0, 0, 0], "ease": "smooth"},
+        {"t": 1.25, "euler_deg": [0, 35, 0], "ease": "smooth"},
+        {"t": 1.6, "euler_deg": [0, 35, 0], "ease": "smooth"},
+        {"t": 2.0, "euler_deg": [0, 0, 0], "ease": "smooth"}
+      ],
+      "leftLowerArm": [
+        {"t": 0.0, "euler_deg": [0, 0, 0], "ease": "smooth"},
+        {"t": 0.9, "euler_deg": [0, 0, 0], "ease": "smooth"},
+        {"t": 1.25, "euler_deg": [0, -35, 0], "ease": "smooth"},
+        {"t": 1.6, "euler_deg": [0, -35, 0], "ease": "smooth"},
+        {"t": 2.0, "euler_deg": [0, 0, 0], "ease": "smooth"}
+      ]
+    }
+  }
+}

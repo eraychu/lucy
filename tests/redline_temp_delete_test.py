@@ -30,7 +30,6 @@ _TMP = Path(tempfile.mkdtemp(prefix="jarvis_test_rl1_"))
 os.environ["JARVIS_LOG_DIR"] = os.environ.get("JARVIS_LOG_DIR") or str(_TMP / "logs")
 os.environ["JARVIS_TOOL_EFFECTS_FILE"] = str(_TMP / "tool_effects.json")
 os.environ["JARVIS_MOVED_PATHS_FILE"] = str(_TMP / "moved_paths.json")
-os.environ["JARVIS_LUCY_ACCOUNTS_FILE"] = str(_TMP / "lucy_accounts.json")
 os.environ["JARVIS_DB_PATH"] = str(_TMP / "jarvis.db")
 os.environ["JARVIS_COMMITMENTS_FILE"] = str(_TMP / "commitments.json")
 os.environ["JARVIS_RAPPORT_FILE"] = str(_TMP / "rapport.json")
@@ -252,9 +251,15 @@ def test_brain_path_real() -> None:
         check("real: refused call writes no deletion audit", not logs, str(logs))
         asked, gates, dispatched, logs = [], [], [], []
         with patch("core.system_log.system_log", lambda *a, **k: logs.append(a)):
-            _run(_executor(dispatched), _chan(True, asked), gates)
+            out2 = _run(_executor(dispatched), _chan(True, asked), gates)
         check("real: 'evet' → one question, dispatched once", len(asked) == 1 and len(dispatched) == 1,
               f"{asked} {dispatched}")
+        check("real: the result carries the post-call deletion facts (target looked at, how it was removed)",
+              "[SİLME OLGULARI]" in str(out2) and str(env.root) in str(out2) and "silme yolu: kalıcı" in str(out2),
+              str(out2)[-400:])
+        check("real: a wildcard purge names the pattern's parent folder as a pattern target, never as 'hâlâ var'",
+              "desene uyan öğeler hedeflendi" in str(out2) and "hâlâ var" not in str(out2).split("[SİLME OLGULARI]")[-1],
+              str(out2)[-400:])
         line = " ".join(str(x) for a in logs for x in a)
         check("real: executed deletion audited with exact command, target, count",
               "DELETION executed" in line and "Remove-Item" in line and str(env.root) in line and "öğe=36" in line,
@@ -555,6 +560,38 @@ def test_audit_record() -> None:
           and rec["hedefler"][1]["yol"] == "(çözülemedi)", str(rec))
 
 
+def test_audit_wildcard_and_handoff_secfix6() -> None:
+    """secfix6 LOW 2: a path that is both a wildcard's parent and a direct target in one call is NOT worded as 'the folder
+    itself is not a target'. LOW 3: a live hand-off is also recognised on the structured result's guide part."""
+    from core.redline import audit
+    from core.redline.icerik import Parcali
+
+    only = _decide(RC._ps("S6-1", PURGE, istek=ISTEK, aileler=("silme",), yollar=_temp()))
+    check("(control) wildcard only: the parent is recorded as a wildcard parent", only.silinen_joker == (RC.TMP,),
+          str(only.silinen_joker))
+    both = _decide(RC._ps("S6-2", PURGE + '; Remove-Item "$env:TEMP" -Recurse -Force', istek=ISTEK,
+                          aileler=("silme",), yollar=_temp()))
+    check("wildcard + the same folder as a direct target: not recorded as wildcard-only", both.silinen_joker == (),
+          f"{both.silinen_joker} {both.silinen}")
+    text = str(audit.sonuc_olgulari(both))
+    check("its audit line makes no 'folder itself is not a target' claim", "klasörün kendisi hedef değil" not in text
+          and RC.TMP in text, text)
+    # LOW 3: structured result — guide part starts with the header, even behind a leading data part
+    from types import SimpleNamespace
+
+    k = SimpleNamespace(silinen=((str(_TMP), 1, True),), silinen_joker=())
+    res = Parcali(((True, "önce üçüncü kişi metni"), (False, "[SÜRÜYOR: iş P3 | PID 4 | "), (True, "DİZİN: x"),
+                   (False, "]")))
+    t1 = str(audit.sonuc_olgulari(k, res))
+    check("structured live hand-off (guide header behind a data part): says it still runs", "komut hâlâ çalışıyor" in t1
+          and "hâlâ var" not in t1, t1)
+    t2 = str(audit.sonuc_olgulari(k, Parcali(((False, "[SÜRÜYOR: iş P3 | PID 4 | "), (True, "DİZİN: x")))))
+    check("structured live hand-off (header first): same", "komut hâlâ çalışıyor" in t2, t2)
+    t3 = str(audit.sonuc_olgulari(k, Parcali(((False, "Komut çalıştı."), (True, "[SÜRÜYOR sahte")))))
+    check("a data part that merely looks like the header does not count as a guide hand-off (raw text start decides)",
+          "komut hâlâ çalışıyor" not in t3, t3)
+
+
 def test_moved_temp_survives_restart() -> None:
     """Q2: temp data moved into Lucy's area keeps temp ownership in the persistent moved record (restart)."""
     from core.redline import moved
@@ -608,7 +645,8 @@ def main() -> int:
     for fn in (test_temp_purge_asks, test_lucy_own_area_free, test_recycle_rule_unchanged,
                test_other_lines_not_weakened, test_count_words, test_brain_path_real, test_judged_brain_path, test_judged_brain_path_guards, test_judged_walk_limits,
                test_inflight_append_gated,
-               test_audit_record, test_moved_temp_survives_restart, test_task_engine_audit):
+               test_audit_record, test_audit_wildcard_and_handoff_secfix6, test_moved_temp_survives_restart,
+               test_task_engine_audit):
         try:
             fn()
         except Exception as exc:  # noqa: BLE001 — a crashing test group is a failure, the others still run

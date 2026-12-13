@@ -26,12 +26,14 @@ class OnayIstegi(dict):
     """`kirmizi_cizgi.v1` açıkken onay kanalına giden argümanlar: aracın argümanlarının kopyası (sözlük gibi davranır;
     kuyruklardan — sesli/yazılı döngü, arka plan onayı — aynı nesne geçer) + kararın kendisi (`karar`, `core.redline.
     Karar`). Soru, gerekçe ve betim YALNIZ `Karar.ne` / `Karar.neden`'den (`mind/approval`); `Karar.kanit` soruya girmez.
-    Kanal imzası değişmez: `on_approval(name, args)`."""
-    __slots__ = ("karar",)
+    Kanal imzası değişmez: `on_approval(name, args)`. `kanal` (6j): "telefon" = Eray bilgisayarın başında değil ama
+    telefondan ulaşılıyor — soru telefona gider (`mind/approval.converse`); boş = eskisi gibi (masaüstü)."""
+    __slots__ = ("karar", "kanal")
 
-    def __init__(self, args, karar):
+    def __init__(self, args, karar, kanal: str = ""):
         super().__init__(args if isinstance(args, dict) else {})
         self.karar = karar
+        self.kanal = str(kanal or "")
 
 
 # `ertele` (Eray yokken çizgi işi): kalıcı kayıt Görev 11'in yokluk günlüğündedir (`core/presence/absence`,

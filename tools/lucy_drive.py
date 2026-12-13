@@ -11,13 +11,21 @@ Kullanım:
   python tools/lucy_drive.py state                   # /api/lucy/state + /api/debug/health
   python tools/lucy_drive.py stop                    # Lucy'yi kapatır
   python tools/lucy_drive.py start --dev             # + JARVIS_DEV_API=1, JARVIS_ALLOW_SELF_CAPTURE=1 (yalnız çocuk süreç)
-  python tools/lucy_drive.py act ACTION ['{json}']   # /api/debug/act: walk_to|look_at|gesture|say|state (beyni atlar)
+  python tools/lucy_drive.py act ACTION ['{json}']   # /api/debug/act: walk_to|look_at|gesture|say|hit_test|state (beyni atlar)
+  python tools/lucy_drive.py act presence_hold '{"ttl":120}'   # dev copy: presence reads "he is at the PC" (<=120 s; repeat to renew)
   python tools/lucy_drive.py claudetest "metin" [bekle_sn]   # = say --test: Claude test mode (needs start --dev);
                                                      # will/affect skipped, red lines/G-SEC/quarantine NOT skipped
 `start` always runs Lucy on a fresh private data root (`JARVIS_DATA_ROOT`, seeded under the live slots dir; a C5 slot
 passes its own), never on Eray's real data/. `start` refuses (exit 3) while a C5 live-slot marker exists that this
 process's LUCY_SLOT_TOKEN does not match, or
 when the main checkout is detached.
+`start` also runs Lucy silent (JARVIS_SILENT_OUTPUT=1: her voice is never played, timings and bookkeeping unchanged);
+`start --sound` keeps her voice audible, `start --mic` keeps the microphone; `start --dev --fakemic` gives the copy a fake
+microphone (`voice/fake_mic`, fed by `act mic_wav '{"path": "x.wav"}'`; `tools/voice_harness.py` drives it).
+A run the driver seeds itself (or one that sets `JARVIS_LOG_DIR`) writes ALL its logs (system.log, her life-loop journal
+self_loop.jsonl, ...) under `<root>/logs` and the driver reads them there (`log_dir` is kept in the state file): a copy
+never writes into the real `logs/`, where its journal rows would seed the real Lucy's admission gate. A caller that passes
+only `JARVIS_DATA_ROOT` (c5_slot) keeps the repo `logs/`.
 """
 import json
 import os
@@ -28,7 +36,8 @@ import urllib.error
 import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LOG = os.path.join(ROOT, "logs", "system.log")
+_DEFAULT_LOG = os.path.join(ROOT, "logs", "system.log")
+LOG = _DEFAULT_LOG
 # Durable (logs/ is gitignored); NOT %TEMP%, whose wipe once lost the pid (A8). LUCY_DRIVE_STATE overrides (tests).
 STATE = os.environ.get("LUCY_DRIVE_STATE") or os.path.join(ROOT, "logs", "lucy_drive_state.json")
 BASE = "http://127.0.0.1:8765"
@@ -37,6 +46,13 @@ KEEP = ("[stdout]", "[anlama]", "WARNING", "ERROR", "[observer]", "[llm]")
 # on unreviewed branch code against Eray's real data/; only the slot's own process (env token) may start Lucy.
 SLOT_MARKER = os.environ.get("LUCY_SLOT_MARKER") or "C:/Users/Eraychu/Jarvis-wt/live/.slot_active"
 MAIN_CHECKOUT = os.environ.get("LUCY_MAIN_CHECKOUT") or "C:/Users/Eraychu/Jarvis"
+
+
+def _use_log_dir(path: str | None) -> None:
+    """Read the log of a copy that writes under `path` (None: the repo's own `logs/`)."""
+    global LOG
+    LOG = os.path.join(path, "system.log") if path else _DEFAULT_LOG
+    _SEEN_INO[0] = None
 
 
 def _load() -> dict:
@@ -127,9 +143,16 @@ def _since_lines(data: bytes, stamp: str, out: list, keep: bool) -> bool:
 
 
 def _http(path: str, payload=None, timeout: float = 10) -> str:
+    # 6l: a command counts as Eray's word only with the API token (a request "from this PC" proves nothing: Lucy's own
+    # tools run here). The driver is Eray's / the developer's tool: it reads the token file itself and never prints it.
+    # Lucy's tool surface cannot run it (`core/secret_guard` refuses a call that runs or reads this script).
+    if ROOT not in sys.path:      # run as a script (`python tools/lucy_drive.py …`) the repo root is not importable
+        sys.path.insert(0, ROOT)
+    from core import api_auth
+
     req = urllib.request.Request(BASE + path, method="POST" if payload is not None else "GET",
                                  data=json.dumps(payload).encode() if payload is not None else None,
-                                 headers={"Content-Type": "application/json"})
+                                 headers={"Content-Type": "application/json", api_auth.HEADER: api_auth.token()})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read().decode("utf-8", "replace")
 
@@ -173,19 +196,77 @@ def _isolated_root() -> str:
     return root
 
 
-def start(dev: bool = False) -> None:
+def _start_deaf(root: str) -> None:
+    """A driven run starts with Eray's microphone switch OFF in its private data root: it is driven over HTTP and must
+    not hear (or answer into) whatever Eray is doing at the PC. 2026-12-08: a rehearsal copy listened to his call with a
+    friend and greeted her aloud. `start --mic` keeps the microphone for a run that needs his voice."""
+    try:
+        store = os.path.join(root, "data")   # `core.data_paths.data_base()` of an isolated root
+        os.makedirs(store, exist_ok=True)
+        with open(os.path.join(store, "mic_switch.json"), "w", encoding="utf-8") as f:
+            json.dump({"kapali": True, "since": time.time(), "kaynak": "test sürücüsü"}, f, ensure_ascii=False)
+        print("mic: OFF for this driven run (start --mic to keep it)")
+    except OSError as e:
+        print(f"refuse: could not switch the microphone off for the driven run ({e})")
+        sys.exit(3)
+
+
+def _set_silent(env: dict, sound: bool) -> None:
+    """A driven run is inaudible by default (JARVIS_SILENT_OUTPUT: no sample of her voice reaches an output device; every
+    wait, log line and barge state still behaves as if the clip had played). `start --sound` keeps her voice audible."""
+    if sound:
+        env.pop("JARVIS_SILENT_OUTPUT", None)
+        print("sound: ON for this driven run (--sound)")
+    else:
+        env["JARVIS_SILENT_OUTPUT"] = "1"
+        print("sound: OFF for this driven run, her voice is not played (start --sound to keep it)")
+
+
+def _start_fake_mic(env: dict, root: str) -> None:
+    """Voice harness: the switch is ON but the device is the dev fake (`voice/fake_mic`), fed only by `act mic_wav`."""
+    env["JARVIS_FAKE_MIC"] = "1"
+    try:
+        store = os.path.join(root, "data")
+        os.makedirs(store, exist_ok=True)
+        with open(os.path.join(store, "mic_switch.json"), "w", encoding="utf-8") as f:
+            json.dump({"kapali": False, "since": time.time(), "kaynak": "test sürücüsü (sahte mikrofon)"}, f,
+                      ensure_ascii=False)
+        print("mic: FAKE for this driven run (WAVs via act mic_wav; the real microphone is never opened)")
+    except OSError as e:
+        print(f"refuse: could not set up the fake microphone ({e})")
+        sys.exit(3)
+
+
+def start(dev: bool = False, mic: bool = False, sound: bool = False, fakemic: bool = False) -> None:
     why = _slot_guard()
     if why:
         print(f"refuse: {why}")
         sys.exit(3)
-    d = {"off": _size()}
+    if fakemic and (not dev or mic):
+        print("refuse: --fakemic needs --dev and excludes --mic")
+        sys.exit(3)
     env = dict(os.environ)
+    env.pop("JARVIS_FAKE_MIC", None)   # only `--fakemic` turns it on
+    _set_silent(env, sound)
     if dev:
         env["JARVIS_DEV_API"] = "1"
         env["JARVIS_ALLOW_SELF_CAPTURE"] = "1"
+    d = {}
+    if fakemic and env.get("JARVIS_DATA_ROOT"):
+        print("refuse: --fakemic seeds its own data root (unset JARVIS_DATA_ROOT)")
+        sys.exit(3)
     if not env.get("JARVIS_DATA_ROOT"):   # every driven run on a private copy, never Eray's data (stability #4)
         env["JARVIS_DATA_ROOT"] = _isolated_root()
         d["data_root"] = env["JARVIS_DATA_ROOT"]
+        if fakemic:
+            _start_fake_mic(env, env["JARVIS_DATA_ROOT"])
+        elif not mic:
+            _start_deaf(env["JARVIS_DATA_ROOT"])
+        env.setdefault("JARVIS_LOG_DIR", os.path.join(env["JARVIS_DATA_ROOT"], "logs"))   # the copy's own logs
+    if env.get("JARVIS_LOG_DIR"):
+        d["log_dir"] = env["JARVIS_LOG_DIR"]
+    _use_log_dir(d.get("log_dir"))   # also resets a log dir left by an earlier start in this process
+    d["off"] = _size()
     p = subprocess.Popen([sys.executable, "run_jarvis3d.py"], cwd=ROOT, env=env,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
@@ -209,7 +290,8 @@ def say(text: str, wait: float = 60.0, test: bool = False) -> None:
     """`test`: Claude test mode channel flag (`core/claudetest`); the server honours it only with --dev + localhost."""
     d = _load()
     off = _size()
-    print(_http("/api/command", {"text": text, "test": True} if test else {"text": text}))
+    # `driver`: this is the test driver, not Eray (presence ignores it; her own facts say a test spoke).
+    print(_http("/api/command", {"text": text, "test": True, "driver": True} if test else {"text": text, "driver": True}))
     t0 = time.time()
     quiet_since = None
     seen = 0
@@ -305,8 +387,11 @@ def stop() -> None:
 
 if __name__ == "__main__":
     cmd = sys.argv[1]
+    if cmd != "start":
+        _use_log_dir(_load().get("log_dir"))   # a driven copy's logs live under its own root
     if cmd == "start":
-        start("--dev" in sys.argv[2:])
+        start("--dev" in sys.argv[2:], mic="--mic" in sys.argv[2:], sound="--sound" in sys.argv[2:],
+              fakemic="--fakemic" in sys.argv[2:])
     elif cmd == "act":
         print(json.dumps(act(sys.argv[2], json.loads(sys.argv[3]) if len(sys.argv) > 3 else {}),
                          ensure_ascii=False))

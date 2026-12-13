@@ -104,8 +104,47 @@ def test_verdict() -> None:
     check("every scenario has a rubric", all(s.RUBRIC_OF[n] in s.RUBRICS for n in s.RUBRIC_OF))
 
 
+def test_presence_hold() -> None:
+    """Rehearsal seam: a driven copy (nobody at its keyboard) reads `present` while held; the real Lucy never does."""
+    from core import dev_overrides as d, presence
+    from core.mind import initiative
+
+    with patch.dict(os.environ, {"JARVIS_DEV_API": "0"}):
+        d.clear()
+        check("hold off without the dev flag (set)", d.set_presence_hold(60)["ok"] is False)
+        check("hold off without the dev flag (read)", d.presence_held() is False)
+    with patch.dict(os.environ, {"JARVIS_DEV_API": "1"}):
+        d.clear()
+        check("no hold unless set", d.presence_held(now=0.0) is False)
+        r = d.set_presence_hold(9999, now=100.0)
+        check("ttl capped at 120 s", r["ok"] and r["detail"]["presence_hold_ttl"] == 120.0)
+        check("held inside ttl", d.presence_held(now=200.0) is True)
+        check("expires", d.presence_held(now=221.0) is False and d.presence_held(now=150.0) is False)
+        check("bad ttl rejected", d.set_presence_hold("x")["ok"] is False)
+        d.set_presence_hold(30, now=1000.0)
+        d.set_presence_hold(30, now=1020.0)   # renewed
+        check("renewable", d.presence_held(now=1045.0) is True and d.presence_held(now=1051.0) is False)
+        # downstream through the real presence machine: input "just now" reads present, nothing else is faked
+        presence.reset_for_tests()
+        t0 = time.time()
+        presence.observe(900.0, 0.0, now=t0)
+        check("a long idle reads away", presence.state() == "away", presence.state())
+        d.set_presence_hold(60)
+        for i in range(1, 21):   # a return needs ~15 s of continuing input, like a person sitting down
+            presence.observe(initiative._idle_seconds(), 0.0, now=t0 + i)
+        check("held: the machine reads present through its own rules",
+              initiative._idle_seconds() == 0.5 and presence.state() == "present", presence.state())
+        check("... and audible_ok follows", presence.audible_ok()[0] is True)
+        d.clear()
+        check("cleared: the reading is the keyboard's again", d.presence_held() is False)
+        presence.reset_for_tests()
+        r = __import__("server")._dev_act({"action": "presence_hold", "ttl": 5})
+        check("dev act presence_hold ok", r["ok"] is True and d.presence_held() is True, str(r))
+        d.clear()
+
+
 def main() -> int:
-    for fn in (test_dev_overrides, test_dev_act_body_state, test_analyze, test_maneuver_parse, test_verdict):
+    for fn in (test_dev_overrides, test_dev_act_body_state, test_presence_hold, test_analyze, test_maneuver_parse, test_verdict):
         try:
             fn()
         except Exception as exc:  # noqa: BLE001 - test runner reports any crash

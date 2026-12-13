@@ -201,8 +201,8 @@ def mission_lifecycle():
     check(commitments.mission_item(is_id)["status"] == "yapıldı", "ledger: verified done")
     notes = hooks.pop_notes()
     untold = hooks._S["desk"].untold()
-    # MM5: a routine finish (Eray here, yasam.v1 on) feeds the `haber` urge; Lucy tells it when she wants to (arbiter
-    # advertiser `gorevler`). Without the life engine it goes the notifier path.
+    # MM5: a routine finish (Eray here, yasam.v1 on) feeds the `haber` urge; Lucy tells it when she wants to (her life
+    # loop's snapshot). Without the life fuse it goes the notifier path.
     check(any(n["kind"] == "done" and n["mid"] == mid for n in notes)
           or any(x["mid"] == mid and x["yol"] == "haber" for x in untold),
           f"the desk routed the result (notifier or haber): {notes} {untold}")
@@ -372,14 +372,17 @@ def restart_q2():
           and "yeniden başlatıldı" in commitments.mission_item(big_is).get("neden", ""),
           "ledger: a cut mission is stopped with the true reason")
     judged = []
+    soz = "Büyük rapora kaldığım yerden devam ediyorum; YouTube'u açma isteğin eskidi, onu bıraktım."
 
-    def judge(ms):
-        judged.append(sorted(m.id for m in ms))
-        return {big.id: "surdur", small.id: "vazgec"}
+    def judge(items):
+        judged.append(sorted(it["id"] for it in items))
+        return {"kararlar": [{"id": big.id, "karar": "surdur", "neden": "süren önemli iş"},
+                             {"id": small.id, "karar": "birak", "neden": "anlık bir istekti, vakti geçti"}],
+                "soz": soz}
 
     th = hooks.after_greeting(judge=judge, wait=True)
-    check(th is not None and judged == [sorted([big.id, small.id])], f"ONE batched judgement after greeting: {judged}")
-    check(hooks.after_greeting(judge=judge) is None, "the judgement runs once per process")
+    check(th is not None and judged == [sorted([big.id, small.id])], f"ONE batched review after greeting: {judged}")
+    check(hooks.after_greeting(judge=judge) is None, "the greeting review runs once per process")
     check(_wait(lambda: store.load(big.id).phase == "tamamlandı", 15), f"resumed mission finished: "
           f"{store.load(big.id).phase} {store.load(big.id).failure_reason}")
     mm = store.load(big.id)
@@ -387,12 +390,16 @@ def restart_q2():
     check(cut.status == "doğrulandı" and cut.attempts and cut.attempts[-1].get("kesildi"),
           "the cut step was verified on resume (kesildi attempt recorded)")
     check(not any("ŞU ANKİ ADIM (1): Yarım" in s for s in seen), "the cut (non-idempotent) step was NOT re-run")
-    check(store.load(small.id).phase == "vazgeçildi" and commitments.mission_item(small_is)["status"] == "vazgeçildi",
-          "the momentary request was dropped")
-    notes = hooks.pop_notes()
-    check(any(n["kind"] == "birakildi" and n["mid"] == small.id for n in notes)
-          and any(n["kind"] == "surduruldu" and n["mid"] == big.id for n in notes),
-          f"Lucy mentions both outcomes: {[(n['mid'], n['kind']) for n in notes]}")
+    check(store.load(small.id).phase == "vazgeçildi" and commitments.mission_item(small_is)["status"] == "vazgeçildi"
+          and "vakti geçti" in store.load(small.id).failure_reason, "the momentary request was dropped, with her reason")
+    notes = [n for n in hooks.pop_notes() if n["kind"] == "geri_bakis"]
+    check(len(notes) == 1 and notes[0]["text"] == soz and notes[0]["urgent"]
+          and {t["mid"] for t in notes[0]["told"]} == {big.id, small.id},
+          f"ONE line of hers covers the whole review: {notes}")
+    hooks.review_told(notes[0])
+    check(any(k["tur"] == "soylendi" for k in store.load(small.id).geri_bakis), "told is on the mission record")
+    check(hooks.review_backlog(judge=lambda items: judged.append("again") or {}) == {} and judged[-1] != "again",
+          "nothing left open: no second model call")
 
 
 def restart_judge_failure():
@@ -409,12 +416,15 @@ def restart_judge_failure():
     store.save(m)
     hooks2, eng, j = _fresh([_plan([], [])], _writer(), store=store, keep=True)
 
-    def boom(_ms):
+    def boom(_items):
         raise RuntimeError("model yok")
 
     hooks.after_greeting(judge=boom, wait=True)
     check(store.load(m.id).phase == "yarıda_kaldı", "judge failure → the mission stays yarıda_kaldı")
-    check(any(n["kind"] == "kaldi" and n["mid"] == m.id for n in hooks.pop_notes()), "and Lucy tells Eray")
+    check(not hooks.pop_notes(), "and nothing is said (silence beats a canned line)")
+    for bad in ("bozuk", {"kararlar": "x"}, {"kararlar": [{"id": m.id, "karar": "uydur"}], "soz": "x"}):
+        check(hooks.review_backlog(judge=lambda _i, b=bad: b) == {} and store.load(m.id).phase == "yarıda_kaldı"
+              and not hooks.pop_notes(), f"malformed verdict → no action, no speech: {bad!r}")
 
 
 def work_affect_event():
@@ -433,6 +443,34 @@ def work_affect_event():
               "a failure is felt but opens no grievance")
 
 
+def quiet_start_no_review():
+    """Slice 6h: a start that follows a crash pays no model call just for starting (a crash loop would pay for every try):
+    the greeting's backlog review is skipped; the jobs stay cut and are judged at the next trigger."""
+    from core.mind import commitments, pending
+    from core.task_engine import hooks
+    from core.task_engine.mission import MissionStore
+    from tools import launch_guard
+
+    hooks.reset_for_tests()
+    pending.reset_for_tests()
+    commitments.reset_for_tests(str(Path(tempfile.mkdtemp(prefix="hooks_ledger_")) / "c.json"))
+    store = MissionStore(tempfile.mkdtemp(prefix="hooks_store_"))
+    m = store.create("araştırma", yetki=dict(ERAY))
+    m.phase = "yürütülüyor"
+    store.save(m)
+    hooks2, eng, j = _fresh([_plan([], [])], _writer(), store=store, keep=True)
+    asked = []
+    launch_guard._QUIET[0] = True
+    try:
+        th = hooks.after_greeting(judge=lambda items: asked.append(items) or {}, wait=True)
+    finally:
+        launch_guard._QUIET[0] = False
+    check(th is None and asked == [], f"after a crash: no review call at the greeting: {asked}")
+    check(store.load(m.id).phase == "yarıda_kaldı", "the cut job stays cut (nothing lost)")
+    hooks.review_backlog(judge=lambda items: asked.append(items) or {})
+    check(len(asked) == 1, "a later trigger (Eray back, a failing parent...) still reviews it")
+
+
 def remote_interrupt_polled():
     """D12: the active-turn loop looks for a phone/web command before each (time-bounded) mic wait."""
     src = (ROOT / "mind" / "dialog_loop.py").read_text(encoding="utf-8")
@@ -443,13 +481,13 @@ def remote_interrupt_polled():
     i_poll = body.find("if interruption is None and not task_done.is_set() and not approval_pending.is_set():")
     check(i_listen < i_poll < body.find("_resume_from_barge()", i_listen),
           "an empty bounded poll does not resume a halted answer (only a heard or aborted wait does)")
-    i_ready = src.index('cache_key="ready")')
-    check(src.index("_after_greeting()", i_ready) - i_ready < 200, "Q2 judgement is started right after the greeting")
+    i_ready = src.index("_self_loop.acilis()")
+    check(src.index("_after_greeting()", i_ready) - i_ready < 200, "Q2 judgement is started right after the opening")
 
 
 if __name__ == "__main__":
     tests = [gsec_gate, build_wiring, mission_lifecycle, asker_pending, kontrol_controls, ledger_cancel_stops_mission,
-             parked_mission_stop, resume_once, start_failure_closes_ledger, restart_q2, restart_judge_failure, work_affect_event, remote_interrupt_polled]
+             parked_mission_stop, resume_once, start_failure_closes_ledger, restart_q2, restart_judge_failure, quiet_start_no_review, work_affect_event, remote_interrupt_polled]
     try:
         for t in tests:
             if t is not gsec_gate:

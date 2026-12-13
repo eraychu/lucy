@@ -29,6 +29,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from core import loop_fuse
+from core.budget_pause import BudgetPaused
 from core.redline import icerik
 from core.task_engine import tek_karar as _tek_karar_acik
 from core.tool_registry import REGISTRY
@@ -42,9 +43,9 @@ WORKER_SYSTEM = """Sen Lucy'nin işçi zihnisin: Eray'ın verdiği görevin YALN
 - Araç sonucu "KUM HAVUZU ENGELİ", "Kullanıcı onay vermedi" ya da hata ise aynı çağrıyı tekrarlama; başka yol dene.
 - Adım bitince araç çağırmadan 1–2 cümlelik Türkçe özet yaz: ne yaptın, hangi dosyalar. Yapmadığını yaptım deme;
   adımın başarısını sen değil, ardından çalışacak doğrulayıcılar belirleyecek."""
-# Görev 9 (bayrak açık): kapının dürüst sonuçları. Onayı yalnız sistem, yalnız üç kırmızı çizgide sorar.
-_TEK_KARAR_KURALI = ("- Araç sonucu \"YAPILMADI\" diyorsa (ertelendi, karantina, taslak, yapma) o iş yapılmadı: aynı "
-                     "çağrıyı tekrarlama ve Eray'dan onay isteme (onayı yalnız sistem, yalnız üç kırmızı çizgide sorar); "
+# Görev 9 (bayrak açık): kapının dürüst sonuçları. Onayı yalnız sistem, yalnız iki kırmızı çizgide sorar.
+_TEK_KARAR_KURALI = ("- Araç sonucu \"YAPILMADI\" diyorsa (ertelendi, karantina, yapma) o iş yapılmadı: aynı "
+                     "çağrıyı tekrarlama ve Eray'dan onay isteme (onayı yalnız sistem, yalnız iki kırmızı çizgide sorar); "
                      "planlanabilen öteki işi sürdür, özetinde yapılmayanı dürüstçe söyle.")
 REDDEDILDI = "Kullanıcı onay vermedi. İşlem gerçekleştirilmedi. Aynı isteği başka sözcüklerle yeniden sorma."
 # MM4: the sub-agent rule (static: shared cached prefix for parallel children).
@@ -95,7 +96,7 @@ def build_messages(m, step, *, prev_summaries: list[str], notes: list[str], last
     if notes:
         parts += ["", "ERAY'IN EK İSTEKLERİ:", *[f"- {n}" for n in notes]]
     if last_failure:
-        parts += ["", "ÖNCEKİ DENEME BAŞARISIZ OLDU — nedeni (aynı hatayı tekrarlama):", last_failure[:1500]]
+        parts += ["", "ÖNCEKİ DENEME BAŞARISIZ OLDU — nedeni (aynı hatayı tekrarlama):", last_failure[:4000]]
     return [{"role": "system", "content": worker_system(tek_karar, alt=bool(alt_ust))},
             {"role": "user", "content": "\n".join(parts)}]
 
@@ -112,7 +113,13 @@ def default_worker(messages: list[dict], tools: list[dict]) -> dict:
             args = json.loads(tc.function.arguments or "{}")
         except ValueError:
             args = {"_bozuk_json": tc.function.arguments}
-        calls.append({"id": tc.id, "name": tc.function.name, "arguments": args if isinstance(args, dict) else {}})
+        item = {"id": tc.id, "name": tc.function.name, "arguments": args if isinstance(args, dict) else {}}
+        extra = getattr(tc, "extra_content", None)
+        if not extra and hasattr(tc, "model_dump"):
+            extra = (tc.model_dump(exclude_none=True) or {}).get("extra_content")
+        if extra:
+            item["extra_content"] = extra
+        calls.append(item)
     return {"content": str(msg.content or ""), "tool_calls": calls}
 
 
@@ -135,6 +142,28 @@ def execute_tool(name: str, args: dict, ctx: Any, external: Callable[[str, dict]
     if risk not in ("R0", "R1") and (gate is None or not gate(risk, name, args)):
         return REDDEDILDI
     return spec.handler(args, ctx)
+
+
+_HEDEF_ALANLARI = ("window", "pid", "x", "y", "monitor")   # only where the tool points: never typed text or paths
+
+
+def _arac_yayin(durum: str, kimlik: str, name: str, args: dict | None, ctx: Any) -> str:
+    """One additive bus publish per tool start / end (`ARAC_CALISIYOR`; consumer `body/activity_gaze`: her eyes follow a
+    screen tool while it really runs). Never raises, never blocks the step. Returns the call id (the end names it)."""
+    try:
+        import uuid
+
+        from core import bus
+
+        kimlik = kimlik or uuid.uuid4().hex[:10]
+        hedef = {k: args[k] for k in _HEDEF_ALANLARI if args and k in args} if durum == "basladi" else {}
+        mid = str(getattr(getattr(ctx, "mission", None), "id", "") or "")
+        bus.publish(bus.ARAC_CALISIYOR, v=1, durum=durum, kimlik=kimlik, arac=str(name), hedef=hedef, gorev=mid)
+    except (ImportError, AttributeError, ValueError, TypeError):
+        from core.jarvis_log import swallowed
+
+        swallowed()
+    return kimlik
 
 
 def _tek_karar_yurut(name: str, args: dict, ctx: Any, spec, external) -> str:
@@ -161,6 +190,7 @@ def _tek_karar_yurut(name: str, args: dict, ctx: Any, spec, external) -> str:
             ctx.silme_karari = None
             return str(grant.note or "") or "YAPILMADI — kaynak alınamadı; adımı sonra yeniden dene."
         res = None
+        kimlik = _arac_yayin("basladi", "", name, run_args, ctx)
         try:
             if arac is not None:
                 res = arac.yurut(run_args, kayit.Baglam(gorev=ctx, cancel_event=getattr(ctx, "cancel_event", None)))
@@ -170,7 +200,15 @@ def _tek_karar_yurut(name: str, args: dict, ctx: Any, spec, external) -> str:
                 res = external(name, run_args)
             else:   # pragma: no cover — guarded above
                 res = f"HATA: bilinmeyen araç '{name}'"
-        finally:   # final dalga C1: araç gönderildiyse (hata / istisna dahil) kapının geçirdiği taşıma kalıcı kayda;
+            try:   # 6l: Lucy's own API token never reaches a model / the next step through a tool result
+                from core.secret_filter import mask_result
+
+                res = mask_result(res)
+            except ImportError:
+                pass
+        finally:   # activity gaze: the end evidence (also on an exception / cancel), then the C1 note below
+            _arac_yayin("bitti", kimlik, name, None, ctx)
+            # final dalga C1: araç gönderildiyse (hata / istisna dahil) kapının geçirdiği taşıma kalıcı kayda;
             tasinan = tuple(getattr(ctx, "tasinan_bekleyen", None) or ())   # var olmayan yolu varlık budaması düşürür
             if tasinan:
                 ctx.tasinan_bekleyen = ()
@@ -238,6 +276,8 @@ def run_step(m, step, ctx: Any, worker: Callable[[list, list], dict], *, prev_su
         out.rounds += 1
         try:
             resp = worker(messages, tools)
+        except BudgetPaused:   # today's budget is spent: the mission pauses (resumable), the step is not "failed"
+            raise
         except Exception as exc:  # noqa: BLE001 — sağlayıcı hataları çeşitli; adım dürüstçe "model hatası" ile biter
             out.stopped = "model_hatası"
             out.summary = f"model hatası: {type(exc).__name__}: {str(exc)[:120]}"
@@ -247,10 +287,14 @@ def run_step(m, step, ctx: Any, worker: Callable[[list, list], dict], *, prev_su
         if not calls:
             out.summary = content.strip()[:500]
             return out
-        messages.append({"role": "assistant", "content": content, "tool_calls": [
-            {"id": c["id"], "type": "function",
-             "function": {"name": c["name"], "arguments": json.dumps(c.get("arguments") or {}, ensure_ascii=False)}}
-            for c in calls]})
+        tc_payload = []
+        for c in calls:
+            item = {"id": c["id"], "type": "function",
+                    "function": {"name": c["name"], "arguments": json.dumps(c.get("arguments") or {}, ensure_ascii=False)}}
+            if c.get("extra_content"):
+                item["extra_content"] = c["extra_content"]
+            tc_payload.append(item)
+        messages.append({"role": "assistant", "content": content, "tool_calls": tc_payload})
         for i, c in enumerate(calls):
             if ctx.cancelled():
                 out.stopped = "iptal"

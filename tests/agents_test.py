@@ -179,7 +179,7 @@ def test_cost_record():
     slot = _fake_slot("deepseek", "1")
     captured = {}
     old = metrics.record_cost
-    metrics.record_cost = lambda model, usd: captured.update(model=model, usd=usd)
+    metrics.record_cost = lambda model, usd, **_k: captured.update(model=model, usd=usd)
     try:
         usage = SimpleNamespace(prompt_tokens=1_000_000, completion_tokens=1_000_000,
                                 prompt_cache_hit_tokens=0)
@@ -191,7 +191,7 @@ def test_cost_record():
 
     captured.clear()
     old = metrics.record_cost
-    metrics.record_cost = lambda model, usd: captured.update(model=model, usd=usd)
+    metrics.record_cost = lambda model, usd, **_k: captured.update(model=model, usd=usd)
     try:
         usage2 = SimpleNamespace(prompt_tokens=1_000_000, completion_tokens=0,
                                  prompt_cache_hit_tokens=1_000_000)
@@ -574,7 +574,7 @@ def test_critic_and_recovery():
         v = critic.evaluate("hedef iş", "cevap", {"anomalies": [], "tools": 1},
                             [{"name": "x", "ok": True, "preview": "y"}])
         check("critic reddetti", v.accepted is False and bool(v.fix_hint))
-        check("retry kararı bütçeye uyuyor", recovery.should_retry(v, 0) and not recovery.should_retry(v, 1))
+        check("retry kararı bütçeye uyuyor", recovery.should_retry(v, 0) and recovery.should_retry(v, 1) and not recovery.should_retry(v, 2))
         p = recovery.build_prompt("hedef iş", "cevap", v)
         check("düzeltme istemi hedef + ipucu içerir", "hedef iş" in p and "araçla doğrula" in p)
 
@@ -626,14 +626,24 @@ def test_recovery_loop_cap():
         def ask(self, *a, **k):
             return "düzeltilmiş cevap"
 
+    from core import live_voice as LV
+
+    facts = []
     C.evaluate = always_reject
     try:
-        out = B.Jarvis._verify_and_recover(FakeJarvis(), "hedef", "ilk cevap")
+        from unittest.mock import patch
+
+        with patch.object(LV, "generate_live_reaction", lambda fact, **k: facts.append(fact) or "Bunu doğrulayamadım, tekrar bakayım mı?"):
+            out = B.Jarvis._verify_and_recover(FakeJarvis(), "hedef", "ilk cevap")
     finally:
         C.evaluate = real_eval
-    check("sonsuz döngü yok: en fazla 2 denetim", calls["n"] == 2)
-    check("düzeltilmiş cevap kullanıldı", "düzeltilmiş cevap" in out)
-    check("doğrulanamadı notu eklendi", "doğrulayamadım" in out)
+    check("sonsuz döngü yok: en fazla 3 denetim (standart kapsam: iki düzeltme)", calls["n"] == 3)
+    # CLAIM_AUDIT cause 3: the rejected (corrected-but-still-rejected) text is not returned verbatim and carries no canned
+    # note; she gets the rejection as a fact (draft claim + the reviewers' finding) and words the reply herself.
+    check("reddedilen cevap olduğu gibi söylenmez, hazır not yok",
+          out == "Bunu doğrulayamadım, tekrar bakayım mı?" and "düzeltilmiş cevap" not in out and "(Not:" not in out)
+    check("söz üretimine ret olgu olarak gitti", len(facts) == 1 and "düzeltilmiş cevap" in facts[0] and "eksik" in facts[0]
+          and "hedef" in facts[0])
 
 
 def test_journal_rollback():

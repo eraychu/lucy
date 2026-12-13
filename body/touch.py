@@ -226,5 +226,9 @@ class TouchMixin:
             self._js("window.__setCursor && window.__setCursor("
                      f"{key[0]},{key[1]},{'true' if pressed else 'false'},{'true' if inside else 'false'});")
             self._cursor_sent = key
+            # The same changed sample feeds her reflex sense (perception/reflex: a cursor rushing at her); nothing
+            # is published while the cursor rests.
+            from core import bus
+            bus.publish(bus.USER_GAZE, inside=inside, nx=nx, ny=ny, x=pt.x(), y=pt.y())
         except Exception:
             _swallowed()

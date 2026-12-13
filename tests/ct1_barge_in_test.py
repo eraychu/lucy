@@ -376,7 +376,7 @@ def onay_sorusu_kesilebilir():
             super().__init__(speaking=False)
             self.said = []
 
-        def speak(self, text, block=False, interrupt=True):
+        def speak(self, text, block=False, interrupt=True, living=True):
             self.said.append((text, block))
             self._speaking = True
             return True
@@ -412,7 +412,7 @@ def onay_sorusu_kesilebilir():
     P.reset_for_tests()
 
     class _OldSp:
-        def speak(self, text, block=False, interrupt=False):
+        def speak(self, text, block=False, interrupt=False, living=True):
             return True
 
     class _OldLi:

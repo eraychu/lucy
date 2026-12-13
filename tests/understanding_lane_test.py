@@ -149,7 +149,7 @@ def pipeline():
     check(p.lane == "tool" and not p.speculative and "delete_file" in p.capability.tools, "yazılı yol anlamı bekler")
     p = plan_turn("x", [], anlam_box=box(None), **kw)
     check(p.lane == "chat" and not p.speculative and p.classified == "anlam_yok",
-          "anlam alınamadı → sohbet (kelime yedeği yok; eylem iddiası kapısı araç şeridine geçirir)")
+          "anlam alınamadı → sohbet (kelime yedeği yok; sohbet istemi elin olmadığını söyler)")
     given = {"intent": None, "needs_tools": True, "query": "x"}
     check(plan_turn("x", [], route_info=given, anlam_box=box(A()), **kw).lane == "tool", "verilmiş rota korunur")
 
@@ -191,12 +191,17 @@ def lane_gate():
     g("Tamam.")
     check(said == [] and g.cancelled and g.tripped, "tur Lucy'ye değilse (dinleyici iptal etti) hiçbir şey söylenmez")
 
-    from core.mind.claims import ClaimGate
+    # ADR-043 (2026-11-30): a word in her reply never flips the lane. The understanding said chat, so the sentence
+    # (here with the old regex's trigger verbs) passes; the chat prompt, not a word list, keeps her from claiming work.
+    from core.turn.lane import OpenGate
     said = []
-    g = LaneGate(ClaimGate(said.append), box(A()), deadline=time.monotonic() + 1, plan_fn=plan_for,
+    g = LaneGate(OpenGate(said.append), box(A()), deadline=time.monotonic() + 1, plan_fn=plan_for,
                  on_final=lambda lane: True)
+    g("Kapı açıldı.")
     g("Dosyayı sildim.")
-    check(g.tripped and not g.escalate and said == [], "araçsız eylem iddiası kapısı içeride çalışmaya devam eder")
+    check(not g.tripped and not g.escalate and said == ["Kapı açıldı.", "Dosyayı sildim."],
+          f"sohbet anlamı: cümledeki fiil şeridi çevirmez: {said}")
+    check(not OpenGate(print).tripped, "OpenGate akışı hiçbir zaman kesmez")
 
 
 class _Msg:
@@ -368,15 +373,33 @@ def escalation_ledger_and_history():
     check(done and C._ITEMS[-1]["id"] == it["id"] and C._ITEMS[-1]["task_id"] == done[-1].get("task_id")
           and len(C._ITEMS) == 2, f"defter devamı: asıl iş tur kimliğiyle çalışıyor, yeni iş yok: {done} {C._ITEMS}")
 
-    # B1: araçsız eylem iddiası (ClaimGate) tırmanması da araç turu.
+    # ADR-043 (2026-11-30, system.log 14:37:12): «Nasıl fark ettin geldiğimi?» is chat (understanding = chat); her answer
+    # contains "açıldı" in an innocent sense. The old regex gate pushed the turn to the tool lane; now the lane stays chat
+    # and the answer is voiced and saved, with no tool-lane re-run.
     done.clear()
 
-    def claim(messages, gate, cancel_event):
-        gate("Dosyayı sildim.")
-        return "Dosyayı sildim."
+    def innocent(messages, gate, cancel_event):
+        gate("Kapı açıldı, ayak sesini duydum.")
+        return "Kapı açıldı, ayak sesini duydum."
 
-    j, out, users = run(claim, "şunu hallet", box(A()))
-    check(j._turn_plan.lane == "tool", f"iddia kapısı tırmanması: {j._turn_plan.lane}")
+    j, out, users = run(innocent, "Nasıl fark ettin geldiğimi?", box(A(anlam="Eray, geldiğini nasıl fark ettiğini soruyor")))
+    check(j._turn_plan.lane == "chat" and out == "Kapı açıldı, ayak sesini duydum.",
+          f"sohbet cevabındaki 'açıldı' şeridi çevirmez: {j._turn_plan.lane} {out!r}")
+    check(len(users) == 1, f"söz bir kez yazıldı: {len(users)}")
+
+    # The understanding says work: the tool lane is reached through it, whatever words the first chat sentence used.
+    done.clear()
+    b = box(ready=False)
+
+    def plain_words(messages, gate, cancel_event):
+        b["anlam"] = A(hedefler=[H("uygulama", "kapat", "Not Defteri")])
+        b["ev"].set()
+        gate("Bir bakayım.")
+        return "Bir bakayım."
+
+    j, out, users = run(plain_words, "Not Defteri'ni kapat", b)
+    check(j._turn_plan.lane == "tool" and not j._turn_plan.speculative,
+          f"iş anlamı kelimesiz cümlede de araç şeridi: {j._turn_plan.lane}")
 
     # B6: başkasına söylenen söz (dinleyici iptal) → geçmişe ve öğrenmeye yazılmaz.
     calls = []

@@ -52,15 +52,6 @@ def _sit_here(pet, kip: str) -> bool:
     return posture.current() == "sitting"
 
 
-def _own_seat() -> bool:
-    try:
-        from core.mind import body_fiils
-        return body_fiils.kendi_kalkabilir()
-    except (ImportError, AttributeError, TypeError, ValueError):
-        _swallowed()
-        return False
-
-
 def _here(pet, pick: dict) -> bool:
     """The picked seat is the one she is sitting in now (the same window top, or the same floor spot)."""
     sitting = getattr(pet, "_sitting", None)
@@ -85,11 +76,7 @@ def handle(pet, cmd: dict) -> bool:
         _report(istek, "engellendi", neden="o an tutuluyordun, düşüyordun ya da yürüyordun")
         return False
     from core.posture import machine
-    seated = posture.current() in machine.SELF_LEAVABLE
-    if seated and not _own_seat():
-        # E1: a seat Eray put her in stays his; she does not get up from it by herself.
-        _report(istek, "engellendi", neden="Eray oturttu, kendiliğinden kalkmazsın")
-        return False
+    seated = posture.current() in machine.SELF_LEAVABLE   # any held seat is hers to leave (E1 relaxed)
     if not seated and posture.current() != "standing":
         _report(istek, "engellendi", neden="ayakta değildin")
         return False

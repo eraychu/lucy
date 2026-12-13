@@ -38,6 +38,8 @@ class SayResult:
     text: str = ""
     reason: str = ""
     attempts: int = 0
+    matched: str = ""          # a repeat refusal: the earlier line of hers it was too like ...
+    matched_at: float = 0.0    # ... and when she said it (epoch, 0 = unknown)
 
 
 def _proactive_allowed(intent: str) -> tuple[bool, str]:
@@ -135,6 +137,7 @@ def _say_claimed(intent: str, produce: Callable[[str], str], deliver: Callable[[
     g = guard()
     attempts = 0
     text, reason = "", ""
+    v = None
     for avoid in ("", None):
         attempts += 1
         hint = "" if avoid == "" else g.avoid_hint([text] if text else None)
@@ -151,7 +154,8 @@ def _say_claimed(intent: str, produce: Callable[[str], str], deliver: Callable[[
             break
         reason = f"tekrar: {v.reason}"
     else:
-        return _log(intent, SayResult(False, text=text, reason=reason, attempts=attempts))
+        return _log(intent, SayResult(False, text=text, reason=reason, attempts=attempts,
+                                      matched=v.matched if v else "", matched_at=v.matched_at if v else 0.0))
     if _stale(screen_version):
         return _log(intent, SayResult(False, text=text, reason="bayat: ekran değişti", attempts=attempts))
     if not _floor_still_mine(token):

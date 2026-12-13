@@ -77,7 +77,7 @@ def test_touch_dynamics():
 
 def test_no_assistant_wording():
     yaml = (ROOT / "config" / "persona.yaml").read_text(encoding="utf-8")
-    check("kişisel asistanısın" not in yaml and "asistanı değil" in yaml, "persona canlı stil")
+    check("kişisel asistanısın" not in yaml and "Asistan değilsin" in yaml, "persona: asistan değil (tek ses kaynağı, kimlik)")
     lv = (ROOT / "core" / "live_voice.py").read_text(encoding="utf-8")
     check("asistanısın" not in lv, "canlı tepki yedek sistemi")
 

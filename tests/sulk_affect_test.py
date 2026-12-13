@@ -119,9 +119,8 @@ def kirginliktan_dogar():
         check(mood.is_sulking() and mood.emotion_axes()["sulking"], "is_sulking / emotion_axes küslüğü görür")
     with ortam("dogar-yokluk") as (mood, clock):
         mood.apply_absence(70)
-        check(bool(grievances.open_list(mood._load())), "70 dk habersiz yokluk kırgınlık açar (sitem)")
-        check(mood.label() != "sulk", f"hafif kırgınlık tek başına küstürmez: {mood.label()} / {mood.kus_level()}")
-        check(0.0 < mood.kus_level() < _esik(), f"küslük eşiğin altında kalır: {mood.kus_level()}")
+        check(not grievances.open_list(mood._load()), "70 dk habersiz yokluk kırgınlık açmaz (kabahat değil)")
+        check(mood.label() != "sulk" and mood.kus_level() < _esik(), f"yokluk küstürmez: {mood.kus_level()}")
 
 
 def ofkeyken_ozur_tek_seferde_bitirmez():
@@ -138,7 +137,6 @@ def ofkeyken_ozur_tek_seferde_bitirmez():
 
 def rica_hissi_silmez():
     from core.mind import rapport
-    from soul.affect import grievances
 
     out, at_event = {}, {}
     for rica in (False, True):
@@ -153,7 +151,7 @@ def rica_hissi_silmez():
             if rica:
                 check(float(mood._load()["kus"].get("rica") or 0.0) < 0.0, "rica Eray'ın sözünde saklandı")
             clock[0] += 15 * 60
-            out[rica] = (mood.kus_level(), grievances.floor(mood._load()), mood.emotion_axes()["hurt"])
+            out[rica] = (mood.kus_level(), mood._mood_floor(mood._load()), mood.emotion_axes()["hurt"])
     check(abs(at_event[True] - at_event[False]) < 1e-12, "rica geriye dönük işlemez (söz anına kadar aynı)")
     check(out[True][0] < out[False][0], f"rica küslüğü kısaltır: {out[True][0]} < {out[False][0]}")
     check(out[True][1] == out[False][1], f"rica kırgınlık tabanına dokunmaz: {out[True][1]} / {out[False][1]}")

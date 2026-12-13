@@ -3,10 +3,12 @@
 Eray: "ağır iş yokken iki monitörde de, özellikle sol monitör boşken orada takılabilir; her zaman etrafta." Bugün
 gezinme yalnız tick tetiğinde ve sıkılma ≥ 0.35 + etkinlik beyaz listesindeydi; yön rastgele 140 px.
 
-Gezinme ADR-044 dürtü motorundan doğar (`urges` kanalı `hareket`, zemine tabi değil):
-sıkılma ve boş monitör besler, `initiative.tick` her adımda yuvarlar; alıcılık `body_receptivity("hareket")` =
-görgü(etkinlik) × (1 + rica eğimi) × dinleme payı(zemin). Eray'ın varlığı alıcılığı SIFIRLAMAZ. Yer kabukta
-(`body/destinations.resolve("kesif")`, saf). Tohumlu; sahte kabuk; Qt penceresi yok.
+The urge to roam comes from the ADR-044 urge engine (`urges` channel `hareket`, not floor-bound): boredom and an
+empty monitor feed it, `initiative.tick` rolls it each step; receptivity `body_receptivity("hareket")` =
+manners(activity) × (1 + request tilt) × listening share(floor). Eray's presence does NOT zero it. One mind (ADR-065):
+a fired urge WAKES her life loop (`self_loop.uyandir("durtu", durtu="hareket")`); whether she walks is her decision.
+These sims count the wakes. The place is the shell's (`body/destinations.resolve("kesif")`, pure). Seeded; fake
+shell; no Qt window.
 """
 import contextlib
 import hashlib
@@ -29,7 +31,7 @@ TMP = Path(tempfile.mkdtemp(prefix="ct1_motion_"))
 os.environ["JARVIS_RAPPORT_FILE"] = str(TMP / "rapport.json")
 import config.settings  # noqa: E402,F401  (.env loads with override=True: the env below is written AFTER it)
 
-# Y1 (ADR-058): the arbiter reads/writes Lucy's life and will stores; fail-closed isolation (abort if not under TMP).
+# Lucy's life / will stores: fail-closed isolation (abort if not under TMP).
 os.environ["JARVIS_RAPPORT_FILE"] = str(TMP / "rapport.json")
 os.environ["JARVIS_LIFE_FILE"] = str(TMP / "life.json")
 os.environ["JARVIS_WILL_FILE"] = str(TMP / "will.json")
@@ -44,9 +46,6 @@ def _yalitim():
         mood._PENDING = None
     mood.MOOD_PATH = TMP / "mood.json"
     commitments.reset_for_tests(str(TMP / "commitments.json"))
-    from core.mind import advertisers
-
-    advertisers._ozetler = lambda: []   # the hatirla verb never reads the real session-summary DB here
     for ad, yol in (("life", life.STORE), ("will", will.STORE), ("rapport", rapport.STORE),
                     ("mood", mood.MOOD_PATH), ("commitments", commitments.STORE)):
         if TMP.resolve() not in Path(yol).resolve().parents:
@@ -101,10 +100,26 @@ def _world(I, clock, activity="diğer", boredom=0.5, empty=False, can_roam=True)
         yield
 
 
+@contextlib.contextmanager
+def _wakes(clock, t0=0.0):
+    """Record her life loop's `hareket` wakes (the urge rose); the urge is spent as her `git: gez` would spend it."""
+    from core.mind import self_loop as SL, urges as U
+
+    seen: list[float] = []
+
+    def wake(olay, ayrinti="", durtu="", now=None):
+        if durtu == "hareket":
+            seen.append(clock[0] - t0)
+            U.discharge("hareket", "spoke", now=clock[0])
+
+    with patch.object(SL, "uyandir", wake):
+        yield seen
+
+
 def _sim(seed: int, holder: str = "bos", activity: str = "diğer", minutes: int = 60, boredom: float = 0.5,
          empty: bool = False) -> list[float]:
-    """Eray bilgisayar başında (varlık `present`), Lucy'nin işi yok; 5 sn'lik tick (mühendislik periyodu). Gezinme
-    anlarını (sn) döndürür. Kabuk her yürüme isteğini kabul eder (sahte)."""
+    """Eray at the PC (presence `present`), Lucy has no job; a 5 s tick (engineering period). Returns the moments (s)
+    the urge to roam woke her life loop."""
     from core import presence as P
     from core.mind import urges as U
 
@@ -112,18 +127,14 @@ def _sim(seed: int, holder: str = "bos", activity: str = "diğer", minutes: int 
     I._RNG.seed(seed)
     clock = [50_000.0]
     t0 = clock[0]
-    moves: list[float] = []
-    hedefler: list = []
-    I.register(roam=lambda hedef=None: hedefler.append(hedef) or moves.append(clock[0] - t0) or True)
+    I.register(roam=lambda hedef=None: True)
     P.observe(0.0, 0.0, now=clock[0])
     check(P.state() == "present", "Eray bilgisayar başında")
     U.floor_set(holder)
-    with _world(I, clock, activity=activity, boredom=boredom, empty=empty):
+    with _world(I, clock, activity=activity, boredom=boredom, empty=empty), _wakes(clock, t0) as moves:
         for _ in range(minutes * 12):
             clock[0] += 5.0
             I.tick()
-    check(all(isinstance(h, dict) and h.get("niyet") == "kesif" for h in hedefler),
-          f"kabuğa niyet gider, geometri kabukta (K4): {hedefler[:2]}")
     I.reset_for_tests()
     return moves
 
@@ -229,17 +240,31 @@ def yerinde_dur_kurali():
         check(I.body_receptivity("hareket", _ctx("boşta")) == 0.0, "'yerinde dur' kuralı → alıcılık 0")
         ok, why = I.allows_motion("roam", _ctx("boşta"))
         check(not ok, f"'yerinde dur' varken gezinmez: {why}")
-        moves = []
-        I.register(roam=lambda hedef=None: moves.append(hedef) or True)
-        for _ in range(200):
-            clock[0] += 5.0
-            I.tick()
-        check(not moves, f"tick de gezinmez: {moves[:2]}")
+        I.register(roam=lambda hedef=None: True)
+        with _wakes(clock) as moves:
+            for _ in range(200):
+                clock[0] += 5.0
+                I.tick()
+        check(not moves, f"the urge does not wake her to roam either: {moves[:2]}")
     I, U = _fresh("oturuyor")
     from core import posture
     posture.get_machine().base = "sitting"
+    posture.get_machine().entered_source = "user"
     with _world(I, clock):
-        check(I.body_receptivity("hareket", _ctx("boşta")) == 0.0, "otururken kendiliğinden gezinme yok (C5'e)")
+        check(I.body_receptivity("hareket", _ctx("boşta")) > 0.0,
+              "Eray'ın oturttuğu yerde de kalkma dürtüsü zihnini uyandırır (E1 gevşetildi: kalkmak onun kararı)")
+    posture.get_machine().entered_source = "auto"
+    with _world(I, clock):
+        check(I.body_receptivity("hareket", _ctx("boşta")) > 0.0,
+              "kendi oturuşunda kalkma dürtüsü zihnini uyandırabilir (kalkmak onun kararı)")
+    posture.get_machine().base = "sulking"
+    with _world(I, clock):
+        check(I.body_receptivity("hareket", _ctx("boşta")) > 0.0,
+              "küs duruşu da kendi duruşu: kalkmak onun kararı (6g: çıkışsız poz yok)")
+    posture.get_machine().entered_source = "user"
+    with _world(I, clock):
+        check(I.body_receptivity("hareket", _ctx("boşta")) > 0.0,
+              "Eray'ın koyduğu küs duruş da onun kalkabileceği bir yer (E1 gevşetildi)")
     posture.reset_machine()
 
 
@@ -258,14 +283,13 @@ def davet_besler():
     sonra = U.level("hareket")
     check(sonra - once > 1.0, f"davet hareket dürtüsünü besler: {once:.2f} → {sonra:.2f}")
     clock = [200_000.0]
-    moves = []
-    I.register(roam=lambda hedef=None: moves.append(clock[0]) or True)
+    I.register(roam=lambda hedef=None: True)
     U.feed("hareket", float(U.params()["besleme"]["hareket_davet"]), "davet", now=clock[0])
-    with _world(I, clock, activity="lucy_ile", boredom=0.0, empty=False):
+    with _world(I, clock, activity="lucy_ile", boredom=0.0, empty=False), _wakes(clock) as moves:
         for _ in range(36):   # 3 dk
             clock[0] += 5.0
             I.tick()
-    check(moves, "davetten sonra birkaç dakika içinde kalkar (boş monitör ve sıkılma olmadan da)")
+    check(moves, "after the invitation the urge to roam wakes her within minutes (no empty monitor, no boredom)")
 
 
 def kanal_zemine_tabi_degil():
@@ -605,7 +629,7 @@ def kabuk_istek_sonucu():
         pet._dragging = False
         n = len(seen)
         LocomotionMixin._roam_to(pet, {"op": "roam", "niyet": "kesif"})
-        check(len(seen) == n and pet._roam_req is None, "arbiter roam (no request id): no report, no tracking")
+        check(len(seen) == n and pet._roam_req is None, "a roam without a request id: no report, no tracking")
     posture.reset_machine()
 
 

@@ -9,6 +9,7 @@ import uuid
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 
 from pathlib import Path
+import contextlib
 import queue
 import random
 import re
@@ -33,6 +34,7 @@ from config.settings import (
     FISH_MODEL,
     TTS_PROVIDER,
 )
+from voice import loudness
 
 
 CACHE_DIR = Path(__file__).resolve().parent / "cache"
@@ -42,13 +44,20 @@ DUCK_VOLUME = 0.25
 
 _EMOJI_RE = re.compile(
     "["
-    "\U0001F300-\U0001FAFF"
+    "\U0001F000-\U0001FAFF"   # pictographs, symbols, flags, enclosed alphanumerics, emoticons, transport, supplemental
     "\U00002600-\U000027BF"
-    "\U0000FE00-\U0000FE0F"
-    "\U0001F1E6-\U0001F1FF"
+    "\U0000FE00-\U0000FE0F"   # variation selectors
+    "\U0000200D\U000020E3"    # zero-width joiner, keycap
+    "\U0000203C\U00002049\U00002122\U00002139\U00002194-\U000021AA"
+    "\U0000231A-\U000023FF\U000024C2\U000025AA-\U000025FE\U00002B00-\U00002BFF"
+    "\U00003030\U0000303D\U00003297\U00003299"
+    "\U000E0020-\U000E007F"   # tag characters (subdivision flags)
     "]+",
     flags=re.UNICODE,
 )
+# Any `[word: ...]` control tag, whatever its family (anim, ifade, tavir, sitem, a family added tomorrow): format work.
+# Closed, or open to the end of the text when the model left it unclosed. Fish delivery tags have no colon.
+_CONTROL_TAG_RE = re.compile(r"\[\s*[^\W\d_][\w -]{0,23}\s*:[^\]\n]*(?:\]|$)", flags=re.MULTILINE)
 # Üç nokta (...) cümle sonu değildir; TTS metni "Hmm.." gibi bozuk parçalara bölünmesin.
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])(?<!\.\.)\s+|\n+")
 
@@ -200,14 +209,17 @@ def clean_text_for_speech(text, fish_tags=False):
     # sonuna kadar — tek liste core/mind/will.IRADE_ETIKETLERI.
     from core.mind.will import TAG_RE as _will_tag_re
     cleaned = _will_tag_re.sub(" ", cleaned)
+    cleaned = _CONTROL_TAG_RE.sub(" ", cleaned)   # every other `[word: ...]` control tag, closed or not
     if fish_tags:
         # Fish S2/drama-3: whitelist etiketleri koru ([laugh] vb.), gerisini sil.
         cleaned = _FISH_TAG_RE.sub(_fish_tag_sub, cleaned)
         # Whitelist dışı (40+ karakter) parantez artıklarını temizle, sonra etiketleri geri koy.
         cleaned = re.sub(r"\[[^\]\n]{1,80}\]", " ", cleaned)
+        cleaned = re.sub(r"[\[\]]", " ", cleaned)   # a stray bracket (a tag cut by a sentence split) is never spoken
         cleaned = _restore_fish_tags(cleaned)
     else:
         cleaned = re.sub(r"\[[^\]\n]{1,80}\]", " ", cleaned)
+        cleaned = re.sub(r"[\[\]]", " ", cleaned)
     cleaned = _EMOJI_RE.sub("", cleaned)
     cleaned = cleaned.replace("**", "").replace("__", "").replace("~~", "")
     for _md in ("*", "#", "`", "|"):
@@ -220,6 +232,23 @@ def clean_text_for_speech(text, fish_tags=False):
     if not re.search(r"[0-9a-zA-ZçğıöşüÇĞİÖŞÜ]", cleaned):
         return ""
     return cleaned
+
+
+def _show_subtitle(text: str, dur_sec: float) -> None:
+    """Sentence-level subtitle (core/stage; off unless `ui.subtitles`): the sentence that just started playing."""
+    try:
+        from core import stage
+        stage.subtitle(text, float(dur_sec) * 1000.0)
+    except Exception:  # noqa: BLE001 - a subtitle never breaks speech
+        _swallowed()
+
+
+def _clear_subtitle() -> None:
+    try:
+        from core import stage
+        stage.subtitle_clear()
+    except Exception:  # noqa: BLE001
+        _swallowed()
 
 
 def _release_speaking_state() -> None:
@@ -253,6 +282,79 @@ def _infer_voice_controls(text: str) -> dict:
     if "!" in t or any(w in t for w in ("harika", "süper", "keyfine", "coşku", "başlıyor", "hazırım", "bayram", "enerji", "tamam", "hadi", "vay", "yaşasın")):
         return {"speed": 0.28, "emotion": ["positivity:highest", "surprise:high"]}
     return {"speed": 0.0, "emotion": ["positivity:high"]}
+
+
+class _Clip(bytes):
+    """WAV bytes that remember the exact text sent to the TTS (the delivery tags included), so the playback side can log
+    and tell what the clip was asked to sound like. Behaves as plain bytes everywhere else."""
+    sent = ""
+
+
+def _tag_clip(wav, text):
+    if wav is None:
+        return None
+    clip = _Clip(wav)
+    clip.sent = str(text or "")
+    return clip
+
+
+def _canli(key, default):
+    """A `canli_soz.*` setting (core/config); `default` if the config layer is unavailable (a bare test import)."""
+    try:
+        from core import config
+        return config.get(key, default)
+    except Exception:  # noqa: BLE001 - a settings read must never stop speech
+        return default
+
+
+PREFETCH_TTL_SEC = 15.0   # engineering: a held sentence's clip older than this is never used (the held turn is long over)
+_PREFETCH_LOCK = threading.Lock()
+_ACTIVE = None   # the process's voice (`JarvisSpeaker`), for `prefetch_held` (core/turn/speech.py has no speaker handle)
+
+
+def prefetch_held(text) -> bool:
+    """Start synthesizing a sentence that is HELD (the spoken chat stream's first sentence waits for the understanding's
+    verdict: core/turn/lane.py). Nothing is played: the clip is used only if the same sentence is pushed to a stream soon.
+    False = nothing started (no voice in this process, switch off, empty text)."""
+    sp = _ACTIVE
+    if sp is None:
+        return False
+    try:
+        return bool(sp.prefetch(text))
+    except Exception:  # noqa: BLE001 - a speed-up must never stop speech
+        _swallowed()
+        return False
+
+
+_CLIP_FALLBACK_CPS = 13.0   # engineering: speech rate used to estimate a clip whose header cannot be read
+
+
+def _wav_seconds(wav, text=""):
+    """Length of a WAV clip in seconds from its header (RIFF `fmt ` byte rate + `data` size clamped to the bytes really
+    there, so a streaming header with a bogus size cannot inflate it). Unreadable -> estimated from the text length."""
+    try:
+        b = bytes(wav)
+        if b[:4] == b"RIFF" and b[8:12] == b"WAVE":
+            pos, byte_rate = 12, 0
+            while pos + 8 <= len(b):
+                cid, size = b[pos:pos + 4], struct.unpack("<I", b[pos + 4:pos + 8])[0]
+                body = pos + 8
+                if cid == b"fmt " and body + 12 <= len(b):
+                    byte_rate = struct.unpack("<I", b[body + 8:body + 12])[0]
+                elif cid == b"data":
+                    if byte_rate > 0:
+                        left = len(b) - body
+                        return max(0.0, (left if size == 0 or size > left else size) / float(byte_rate))
+                    break
+                pos = body + size + (size & 1)
+    except Exception:  # noqa: BLE001 - falls through to the estimate
+        _swallowed()
+    return max(0.2, len(str(text or "")) / _CLIP_FALLBACK_CPS)
+
+
+AUDIO_OVERRUN_SEC = 4.0  # engineering (slice 6h): a sound still "playing" this long after its own length means a dead output device
+
+
 class JarvisSpeaker:
     def __init__(self, api_key=None, voice_id=None, model=None):
         self.api_key = api_key or CARTESIA_API_KEY
@@ -292,7 +394,16 @@ class JarvisSpeaker:
         self._http = httpx.Client(timeout=18.0)
         self._ws = None
         self._ws_lock = threading.Lock()
+        self._prefetch_job = None   # `prefetch`: the clip of a held sentence being bought before it is released
         self._ensure_mixer()
+        global _ACTIVE
+        _ACTIVE = self
+        loudness.mark_ready()   # she has a voice in this process: `voice/self_facts` may tell her so
+        try:   # slice 6h: Windows sleep / lock / resume can leave the mixer's output device dead: open it fresh at resume
+            from core import liveness
+            liveness.on_resume(self._on_resume)
+        except Exception:  # noqa: BLE001 - audio device trouble must never stop speech or the resume hook
+            _swallowed()
 
     def _ensure_mixer(self):
         if not self._mixer_ready:
@@ -300,6 +411,35 @@ class JarvisSpeaker:
             pygame.mixer.set_num_channels(8)
             self._channel = pygame.mixer.Channel(0)
             self._mixer_ready = True
+
+    def reinit_mixer(self, why: str = "") -> None:
+        """Slice 6h: the audio output device can die under a running mixer (sleep/resume, headset unplugged, default device
+        changed): SDL keeps the channel "busy" and nothing is heard. Open the mixer afresh on the current default output."""
+        try:
+            from core.system_log import system_log
+            system_log("warning", "speaker", f"ses çıkışı yeniden açılıyor: {why}")
+        except Exception:  # noqa: BLE001 - audio device trouble must never stop speech or the resume hook
+            _swallowed()
+        with self._play_lock:
+            try:
+                if self._channel is not None:
+                    self._channel.stop()
+            except Exception:  # noqa: BLE001 - audio device trouble must never stop speech or the resume hook
+                _swallowed()
+            try:
+                pygame.mixer.quit()
+            except Exception:  # noqa: BLE001 - audio device trouble must never stop speech or the resume hook
+                _swallowed()
+            self._mixer_ready = False
+            self._channel = None
+            try:
+                self._ensure_mixer()
+            except Exception:   # no output device at all right now: the next play() tries again through `_ensure_mixer`  # noqa: BLE001 - audio device trouble must never stop speech or the resume hook
+                _swallowed()
+
+    def _on_resume(self) -> None:
+        if not self._speaking:
+            self.reinit_mixer("sistem uykudan/kilitten döndü")
 
     def _pcm_to_wav(self, pcm_bytes: bytes, sample_rate: int = 44100) -> bytes:
         n = len(pcm_bytes)
@@ -396,7 +536,7 @@ class JarvisSpeaker:
         for attempt in range(3):
             wav, retryable = self._synthesize_attempt(text, stop_event)
             if wav is not None or not retryable or stop_event.is_set():
-                return wav
+                return _tag_clip(wav, text)
             if attempt < 2:
                 if stop_event.wait(0.5 * (attempt + 1)):
                     return None
@@ -537,18 +677,29 @@ class JarvisSpeaker:
                 print(f"SES SENTEZ HATASI > {err}")
             return None, not stop_event.is_set()
 
-    def _play_wav_bytes(self, wav_bytes, stop_event, text=""):
+    def _play_wav_bytes(self, wav_bytes, stop_event, text="", sub_text=""):
         if not wav_bytes or stop_event.is_set():
             return
         _t_enter = time.perf_counter()   # perf slice: play_prep = decode + envelope + emotion + state, up to first audio
+        _sent = getattr(wav_bytes, "sent", "")
+        # Every clip comes out at one level (+ her own level setting), whatever delivery the TTS rendered; the phone gets
+        # the same levelled clip. Unreadable clips pass untouched.
+        wav_bytes, _clip = loudness.condition(wav_bytes)
         try:
             sound = pygame.mixer.Sound(io.BytesIO(wav_bytes))
             total_dur = max(0.2, float(sound.get_length() or 1.0))
+            out_wav = wav_bytes   # what actually reaches an output device (PC mixer or the phone)
+            if loudness.silent_output():
+                # JARVIS_SILENT_OUTPUT (driven test copy): same clip length, every sample zero; the lip-sync envelope below
+                # and all waits, logs and barge state still come from the real clip.
+                out_wav = loudness.silence(wav_bytes, total_dur)
+                sound = pygame.mixer.Sound(io.BytesIO(out_wav))
         except Exception as err:
             print(f"SES ÇÖZME HATASI > {err}")
             return
 
         envelope = jarvis_bridge.compute_rms_envelope(wav_bytes, fps=40)
+        tone = jarvis_bridge.compute_mouth_tone(wav_bytes, fps=40)
         if text:
             # Cümle duygusu + kalıcı ruh hali harmanı: kırgınken keyifli cümle bile
             # gülümsemez. Ruh hali belirginse avatar duyguyu bir süre korur.
@@ -580,11 +731,12 @@ class JarvisSpeaker:
         try:
             import server
             if server.audio_goes_to_phone():
-                routed_phone = jarvis_bridge.send_audio(wav_bytes, text) > 0
+                routed_phone = jarvis_bridge.send_audio(out_wav, text) > 0
         except Exception:
             _swallowed()
 
         start_t = time.monotonic()
+        _gain = 1.0
         with self._play_lock:
             if stop_event.is_set():
                 jarvis_bridge.send_amplitude(0.0)
@@ -592,7 +744,8 @@ class JarvisSpeaker:
                 return
             if not routed_phone:
                 self._ensure_mixer()
-                sound.set_volume(_expression_gain())
+                _gain = _expression_gain()
+                sound.set_volume(_gain)
                 self._channel.play(sound)
                 # CT1 B4: kanal sesi her çalmada kısma durumuna göre (kısma sürerken sonraki cümle de kısık).
                 try:
@@ -600,7 +753,9 @@ class JarvisSpeaker:
                 except (AttributeError, RuntimeError, TypeError):
                     _swallowed()
 
+        loudness.record(_clip, sent=_sent, expr_gain=_gain, text=text)   # what this clip measured + one log line
         self._now_playing = text or ""   # CT1 B4: yankı süzgeci yalnız ÇALAN cümleyle karşılaştırır
+        _show_subtitle(text or sub_text, total_dur)
         try:
             while not stop_event.is_set():
                 if routed_phone:
@@ -610,9 +765,13 @@ class JarvisSpeaker:
                         busy = self._channel is not None and self._channel.get_busy()
                 if not busy:
                     break
+                if not routed_phone and (time.monotonic() - start_t) > total_dur + AUDIO_OVERRUN_SEC:
+                    # The sound should have finished long ago yet the channel is "busy": its output device is dead.
+                    self.reinit_mixer("ses kanalı süresi geçtiği halde bitmedi")
+                    break
                 if envelope:
                     idx = min(len(envelope) - 1, int((time.monotonic() - start_t) * 40))
-                    jarvis_bridge.send_amplitude(envelope[idx])
+                    jarvis_bridge.send_amplitude(envelope[idx], tone[idx] if idx < len(tone) else None)
                 time.sleep(0.025)
         finally:
             self._now_playing = ""
@@ -620,6 +779,7 @@ class JarvisSpeaker:
             jarvis_bridge.set_state("idle")
 
         if stop_event.is_set():
+            _clear_subtitle()
             with self._play_lock:
                 if self._channel is not None:
                     self._channel.stop()
@@ -645,50 +805,441 @@ class JarvisSpeaker:
                 if text in self._pending_texts:
                     self._pending_texts.remove(text)
 
+    # ---- Living speech seams (canli_soz): per-stream state lives on the stream's stop_event ----
+    # living_on (flag on AND the caller asked for a living stream), gen (generation of the queued words; a clip whose gen
+    # differs from stop_event.gen is superseded and never plays), superseded, lock (RLock: gen bump + queue drain are one
+    # step), text_q / audio_q (the stream's queues), play_until (monotonic end of the clip being played), composed_at,
+    # basis (set by the step-3 watcher). Every reader below uses getattr defaults: a bare Event runs the flag-off path.
+    @staticmethod
+    def _living_mode(stop_event) -> bool:
+        return bool(getattr(stop_event, "living_on", False))
+
+    @staticmethod
+    def _stream_lock(stop_event):
+        return getattr(stop_event, "lock", None) or contextlib.nullcontext()
+
+    @staticmethod
+    def _clip_sec(wav, text="") -> float:
+        """Seconds of a synthesized clip, from its WAV header (no pygame decode)."""
+        return _wav_seconds(wav, text)
+
+    def _ahead_sec(self, stop_event, audio_q=None) -> float:
+        """Audio already bought but not yet heard: the rest of the clip playing + the current-gen clips queued."""
+        q = audio_q if audio_q is not None else getattr(stop_event, "audio_q", None)
+        ahead = max(0.0, float(getattr(stop_event, "play_until", 0.0) or 0.0) - time.monotonic())
+        if q is None:
+            return ahead
+        gen = getattr(stop_event, "gen", 0)
+        with q.mutex:
+            items = list(q.queue)
+        for it in items:
+            if isinstance(it, tuple) and len(it) == 4 and it[0] == gen:
+                ahead += float(it[3] or 0.0)
+        return ahead
+
+    @staticmethod
+    def _canli_log(msg, level="info") -> None:
+        try:
+            from core.system_log import system_log
+            system_log(level, "canli_soz", msg, echo_console=False)
+        except Exception:  # noqa: BLE001 - a log line is a convenience
+            _swallowed()
+
+    def _hold_for_decision(self, stop_event) -> None:
+        """Called by the play worker before it takes the next clip of a living stream (a clip boundary). While a mid-line
+        decision of hers is in flight it waits here, at most `canli_soz.hold_max_sec` and at most ONCE per decision
+        (engineering: a freeze guard), checking the stream every 25 ms so a barge-in ends it at once. No decision in
+        flight -> returns immediately (a stream with no watcher state, e.g. a bare Event, never holds)."""
+        if not getattr(stop_event, "deciding", False):
+            return
+        token = getattr(stop_event, "dec_id", 0)
+        if getattr(stop_event, "held_id", None) == token:
+            return
+        stop_event.held_id = token
+        cap = max(0.0, float(_canli("canli_soz.hold_max_sec", 1.0)))
+        t0 = time.monotonic()
+        while (not stop_event.is_set() and getattr(stop_event, "deciding", False)
+               and getattr(stop_event, "dec_id", 0) == token and time.monotonic() - t0 < cap):
+            stop_event.wait(0.025)
+        waited = time.monotonic() - t0
+        if stop_event.is_set():
+            return
+        landed = not getattr(stop_event, "deciding", False) or getattr(stop_event, "dec_id", 0) != token
+        if not landed:
+            stop_event.late_id = token   # the decision will land after the hold: `gec_karar`
+        self._canli_log(f"bekleme sn={waited:.2f} sonuc={'geldi' if landed else 'zaman_asimi'}")
+
+    def _drop_old_clip(self, stop_event, gen, text="") -> None:
+        self._canli_log(f"atildi_eski_klip gen={gen} su_an={getattr(stop_event, 'gen', 0)} «{str(text)[:60]}»")
+
+    # ---- The world watcher: senses a change on the screen while she speaks, asks her, applies her answer ----
+    # Code senses (scene_since), holds a boundary (_hold_for_decision) and does what she wrote (_apply_decision); every
+    # choice of words is hers (core/living_speech.decide). A stream is `living` only when canli_soz.enabled and the caller
+    # did not say living=False (a red-line question is never revised).
+    def _snapshot(self, stop_event):
+        """(spoken, current, unsaid) of this stream now: sentences heard, the clip being said, queued-but-unsaid."""
+        spoken = [t for t in list(self._spoken_texts) if t]
+        current = getattr(stop_event, "current_text", "") or ""
+        unsaid = [t for t in list(self._pending_texts) if t]
+        if current and current in unsaid:
+            unsaid.remove(current)
+        return spoken, current, unsaid
+
+    @staticmethod
+    def _unsaid_sec(stop_event, unsaid) -> float:
+        """Estimate of how long the unsaid sentences take aloud: this stream's measured speed (13 chars/s until a clip played)."""
+        chars = sum(len(t) for t in unsaid)
+        sec = float(getattr(stop_event, "spoken_sec", 0.0) or 0.0)
+        cps = (float(getattr(stop_event, "spoken_chars", 0)) / sec) if sec > 0.5 else _CLIP_FALLBACK_CPS
+        return chars / max(1.0, cps)
+
+    @staticmethod
+    def _basis_for(stop_event, scene_since):
+        """The picture the line is judged against: the frame she LOOKED at (`picture_at`, nearest ring frame) when the
+        caller knew when that was, else the newest frame at or before the time the words were composed."""
+        seen = getattr(stop_event, "picture_at", None)
+        if seen is not None:
+            return scene_since.basis_at(float(seen), nearest=True)
+        return scene_since.basis_at(stop_event.composed_at)
+
+    def _world_watch(self, stop_event):
+        """Per-stream watcher thread (started by start_stream when the stream is living_on): samples the screen against
+        the picture she composed against, every `canli_soz.poll_sec`, and starts one decision per material change while
+        unsaid text exists and no decision is in flight. Never raises."""
+        try:
+            from perception import scene_since
+        except Exception:  # noqa: BLE001 - no sense, no watcher: the line simply goes on
+            _swallowed()
+            return
+        poll = max(0.05, float(_canli("canli_soz.poll_sec", 0.5)))
+        abandon = 2.0 * float(_canli("canli_soz.timeout_sec", 4.0)) + 2.0   # engineering: a hung call must not freeze the watcher
+        try:
+            stop_event.basis = self._basis_for(stop_event, scene_since)
+        except Exception:  # noqa: BLE001
+            _swallowed()
+        while not stop_event.wait(poll):
+            if getattr(stop_event, "play_done", False):
+                break
+            try:
+                if getattr(stop_event, "deciding", False):
+                    if time.monotonic() - float(getattr(stop_event, "dec_t0", 0.0)) > abandon:
+                        with self._stream_lock(stop_event):
+                            stop_event.dec_id += 1   # its answer, if it ever comes, is late and is dropped
+                            stop_event.deciding = False
+                        self._canli_log(f"karar_yok sebep=takildi sn>{abandon:.0f}")
+                    continue
+                basis = getattr(stop_event, "basis", None)
+                if basis is None:
+                    if not getattr(stop_event, "baseless_logged", False):   # engineering log, once per stream
+                        stop_event.baseless_logged = True
+                        self._canli_log("bazsiz (kare halkasi bos: Omni kapali/duraklatilmis; soz izlenmeden suruyor)")
+                    stop_event.basis = self._basis_for(stop_event, scene_since)
+                    continue
+                miss = None if getattr(stop_event, "miss_logged", False) else []
+                change = scene_since.changed(basis, miss=miss)
+                if miss:   # engineering log, once per stream: the picture moved, but only as much as it usually does
+                    stop_event.miss_logged = True
+                    ham, esik, olagan = miss[0]
+                    self._canli_log(f"bastirildi ham={ham} esik={esik} olagan={olagan} (ekranin kendi olagan hareketi)")
+                if change is not None:
+                    self._start_decision(stop_event, change)
+            except Exception:  # noqa: BLE001 - a failed look must not stop the speech
+                _swallowed()
+
+    def _start_decision(self, stop_event, change) -> None:
+        spoken, current, unsaid = snap = self._snapshot(stop_event)
+        if not unsaid:
+            if not getattr(stop_event, "bare_logged", False):
+                stop_event.bare_logged = True
+                self._canli_log(f"degisim ham={change.ham} esik={change.threshold} sirada=0 (karar yok)")
+            return
+        with self._stream_lock(stop_event):
+            if stop_event.is_set() or getattr(stop_event, "play_done", False) or getattr(stop_event, "deciding", False):
+                return
+            stop_event.dec_id += 1
+            token = stop_event.dec_id
+            stop_event.deciding = True
+            stop_event.dec_t0 = time.monotonic()
+        frac = "?" if change.frac is None else f"%{round(change.frac * 100)}"
+        self._canli_log(f"degisim ham={change.ham} esik={change.threshold} fark={frac} baslik={int(bool(change.title_changed))} "
+                        f"gorsel={int(bool(change.visual))} | soylenen={len(spoken)} sirada={len(unsaid)}")
+        threading.Thread(target=self._decide_worker, args=(stop_event, token, snap, change), daemon=True).start()
+
+    def _decide_worker(self, stop_event, token, snap, change) -> None:
+        """Ask her (one `live` call, off the speech threads; the current clip keeps playing), then land the answer."""
+        t0 = time.monotonic()
+        decision = None
+        try:
+            from core import living_speech
+            scene = pace = None
+            try:
+                from core import watch_react
+                scene = watch_react.last_scene()
+            except Exception:  # noqa: BLE001
+                _swallowed()
+            try:
+                from perception import scene_since
+                pace = scene_since.pace()
+            except Exception:  # noqa: BLE001
+                _swallowed()
+            spoken, current, unsaid = snap
+            decision = living_speech.decide(spoken, current, unsaid, change, pace=pace,
+                                            unsaid_sec=self._unsaid_sec(stop_event, unsaid), scene=scene)
+        except Exception:  # noqa: BLE001 - no decision: the queue goes on as it is
+            _swallowed()
+        try:
+            self._land_decision(stop_event, token, snap, change, decision, time.monotonic() - t0)
+        except Exception:  # noqa: BLE001
+            _swallowed()
+        finally:
+            with self._stream_lock(stop_event):
+                if getattr(stop_event, "dec_id", 0) == token:
+                    stop_event.deciding = False
+
+    def _land_decision(self, stop_event, token, snap, change, decision, sec) -> None:
+        with self._stream_lock(stop_event):
+            if stop_event.is_set():
+                return   # barge-in / a new stream: nothing of it is applied
+            if getattr(stop_event, "dec_id", 0) != token:
+                self._canli_log(f"gec_karar atildi sebep=terk_edildi sn={sec:.2f}")
+                return
+            late = getattr(stop_event, "late_id", None) == token
+            try:   # she has now seen these frames (also when no answer came: the same change must not ask her again)
+                from perception import scene_since
+                if getattr(stop_event, "basis", None) is not None:
+                    stop_event.basis = scene_since.advance(stop_event.basis, change)
+            except Exception:  # noqa: BLE001
+                _swallowed()
+            if decision is None:
+                self._canli_log(f"karar_yok sn={sec:.2f} (cevap gelmedi; soz oldugu gibi surer)")
+                return
+            outcome, detail = self._apply_decision(stop_event, decision, snap)
+        model = getattr(decision, "model", "")
+        usd = float(getattr(decision, "usd", 0.0) or 0.0)
+        if outcome == "atildi":
+            self._canli_log(f"gec_karar atildi sebep={detail} sn={sec:.2f}" if late else
+                            f"karar model={model} sn={sec:.2f} usd={usd:.5f} sonuc=atildi sebep={detail}")
+            return
+        if late:
+            self._canli_log(f"gec_karar uygulandi sn={sec:.2f}")
+        self._canli_log(f"karar model={model} sn={sec:.2f} usd={usd:.5f} sonuc={outcome} yeni=«{decision.text[:80]}»")
+        try:   # her tags in a line that is voiced reach their owners (will / mood / body); a changed line is remembered
+            from core import live_voice
+            live_voice._note_tags(decision.raw)
+            if outcome == "degisti" and decision.text:
+                from core.mind import voice_gate
+                voice_gate.remember(decision.text, "canli_soz")
+        except Exception:  # noqa: BLE001
+            _swallowed()
+
+    def _apply_decision(self, stop_event, decision, snapshot):
+        """Do what she wrote, to what is still unsaid NOW (the snapshot may be a few clips old). Returns (outcome, detail):
+        "ayni" (her words repeat the unsaid: nothing changes), "sustu" (nothing follows the current sentence), "degisti"
+        (her words replace the rest), or "atildi" (stopped / finished / the queue moved on: nothing applied).
+        The current clip always ends naturally. Under the stream lock: bump the generation (any old clip still in flight is
+        dropped at its next gate), drain both queues, re-queue the clips she kept as the new generation, push her new
+        sentences, end the stream behind them (the brain's tail of the replaced line is ignored: `superseded`), rewrite
+        `_pending_texts`."""
+        from core import living_speech
+
+        text_q, audio_q = getattr(stop_event, "text_q", None), getattr(stop_event, "audio_q", None)
+        if text_q is None or audio_q is None:
+            return "atildi", "kuyruk_yok"
+        snap_unsaid = list(snapshot[2])
+        with self._stream_lock(stop_event):
+            if stop_event.is_set():
+                return "atildi", "durduruldu"
+            if getattr(stop_event, "play_done", False):
+                return "atildi", "akis_bitti"
+            current = getattr(stop_event, "current_text", "") or ""
+            now_unsaid = [t for t in list(self._pending_texts) if t]
+            if current and current in now_unsaid:
+                now_unsaid.remove(current)
+            # the unsaid she saw is a suffix-aligned prefix of what is unsaid now (clips were said, the brain may have added)
+            d = next((k for k in range(len(snap_unsaid) + 1) if now_unsaid[:len(snap_unsaid) - k] == snap_unsaid[k:]), None)
+            if d is None:
+                return "atildi", "kuyruk_degisti"
+            if d >= len(snap_unsaid):
+                return "atildi", "sirada_kalmadi"
+            keep_n, new = living_speech.split_kept(snap_unsaid, decision.text)
+            if not new and keep_n >= len(snap_unsaid):
+                return "ayni", ""
+            keep_eff = max(0, keep_n - d)
+            kept = now_unsaid[:keep_eff]
+            fish = getattr(self, "_fish_tags", False)
+            new_pairs = [(s, clean_text_for_speech(s, fish_tags=fish)) for s in new]
+            new_pairs = [(raw, clean) for raw, clean in new_pairs if clean]
+
+            old_gen = getattr(stop_event, "gen", 0)
+            stop_event.gen = gen = old_gen + 1
+            stop_event.superseded = True
+            clips = []
+            while True:
+                try:
+                    it = audio_q.get_nowait()
+                except queue.Empty:
+                    break
+                if isinstance(it, tuple) and len(it) == 4:
+                    clips.append(it)   # (the `None` sentinel is dropped: the stream is ended again below)
+            keep_clips, matching = [], True
+            for it in clips:
+                if matching and len(keep_clips) < len(kept) and it[0] == old_gen and it[1] == kept[len(keep_clips)]:
+                    keep_clips.append((gen, it[1], it[2], it[3]))
+                else:
+                    matching = False
+                    self._drop_old_clip(stop_event, it[0], it[1])
+            resynth = kept[len(keep_clips):]
+            while True:
+                try:
+                    text_q.get_nowait()
+                except queue.Empty:
+                    break
+            for c in keep_clips:
+                audio_q.put(c)
+            for t in resynth:
+                text_q.put((gen, t))
+            for raw, _clean in new_pairs:
+                text_q.put((gen, raw))
+            if getattr(stop_event, "synth_done", False):
+                # the synth worker already ended (it had seen the whole line): start one for what must still be bought
+                if resynth or new_pairs:
+                    stop_event.synth_done = False
+                    text_q.put(None)
+                    self._synth_thread = threading.Thread(target=self._stream_synth_worker,
+                                                          args=(text_q, audio_q, stop_event), daemon=True)
+                    stop_event.synth_thread = self._synth_thread
+                    self._synth_thread.start()
+                else:
+                    audio_q.put_nowait(None)
+            else:
+                text_q.put(None)
+            self._pending_texts[:] = ([current] if current else []) + kept + [clean for _raw, clean in new_pairs]
+        if not new_pairs and not kept:
+            return "sustu", ""
+        return "degisti", ""
+
     def _stream_synth_worker(self, text_q, audio_q, stop_event):
+        living = self._living_mode(stop_event)
+        ahead_cap = float(_canli("canli_soz.ahead_sec", 2.0)) if living else 0.0
+        closed = False   # True once the end of the audio was told under the stream lock (living, natural end of the text)
         try:
             while not stop_event.is_set():
+                if living:
+                    # One sentence ahead (engineering): buy the next clip only when less than ahead_sec of audio is waiting.
+                    # Waiting happens BEFORE taking the text, so unsynthesized sentences stay in text_q (drainable).
+                    while not stop_event.is_set() and self._ahead_sec(stop_event, audio_q) >= ahead_cap:
+                        stop_event.wait(0.05)
+                    if stop_event.is_set():
+                        break
                 try:
                     sentence = text_q.get(timeout=0.1)
                 except queue.Empty:
                     continue
 
+                gen = getattr(stop_event, "gen", 0)
+                if isinstance(sentence, tuple):   # living stream: (gen, text), tagged by push_stream under the stream lock
+                    gen, sentence = sentence
+
+                if sentence is None and living and not stop_event.is_set():
+                    # The end of the text. Under the stream lock: if a decision pushed her new sentences behind the
+                    # sentinel it replaced, go on; else this worker is done and the end of the audio is told in one step
+                    # (a decision that lands later starts a new worker: `synth_done`).
+                    with self._stream_lock(stop_event):
+                        if not text_q.empty():
+                            continue
+                        stop_event.synth_done = True
+                        audio_q.put_nowait(None)
+                        closed = True
+                    break
+
                 if sentence is None or stop_event.is_set():
                     break
+
+                if living and gen != getattr(stop_event, "gen", 0):
+                    self._drop_old_clip(stop_event, gen, sentence)   # words of a replaced line, never bought
+                    continue
 
                 clean = clean_text_for_speech(sentence, fish_tags=getattr(self, "_fish_tags", False))
                 if not clean:
                     continue
 
                 _t_syn = time.perf_counter()
-                wav_bytes = self._synthesize_bytes(clean, stop_event)
+                wav_bytes = self._take_prefetch(clean, stop_event)   # bought while the sentence was held (lane gate)
+                if wav_bytes is None and not stop_event.is_set():
+                    wav_bytes = self._synthesize_bytes(clean, stop_event)
                 if not hasattr(stop_event, "synth_ms") and wav_bytes:
                     stop_event.synth_ms = (time.perf_counter() - _t_syn) * 1000   # first chunk only (latency span)
                 if wav_bytes and not stop_event.is_set():
-                    audio_q.put((clean, wav_bytes))
+                    if not living:
+                        audio_q.put((clean, wav_bytes))
+                        continue
+                    dur = self._clip_sec(wav_bytes, clean)
+                    with self._stream_lock(stop_event):
+                        if gen == getattr(stop_event, "gen", 0):
+                            audio_q.put((gen, clean, wav_bytes, dur))
+                            continue
+                    self._drop_old_clip(stop_event, gen, clean)   # synthesized while a decision replaced the line
         finally:
-            try:
-                audio_q.put_nowait(None)
-            except Exception:
-                _swallowed()
+            if not closed:
+                try:
+                    with self._stream_lock(stop_event):
+                        if living:
+                            stop_event.synth_done = True
+                        audio_q.put_nowait(None)
+                except Exception:
+                    _swallowed()
 
     def _stream_play_worker(self, audio_q, stop_event):
+        living = self._living_mode(stop_event)
         try:
             while not stop_event.is_set():
+                if living:
+                    self._hold_for_decision(stop_event)
                 try:
                     wav_bytes = audio_q.get(timeout=0.1)
                 except queue.Empty:
                     continue
 
+                if wav_bytes is None and living and not stop_event.is_set():
+                    # The end mark. A decision may have started a new synth worker after it was put: then it is stale.
+                    with self._stream_lock(stop_event):
+                        if not getattr(stop_event, "synth_done", True) or not audio_q.empty():
+                            continue
+                        stop_event.play_done = True
+                    break
+
                 if wav_bytes is None or stop_event.is_set():
                     break
 
+                if isinstance(wav_bytes, tuple) and len(wav_bytes) == 4:
+                    gen, cur_text, raw_wav, dur = wav_bytes
+                    with self._stream_lock(stop_event):   # the gen check and "this clip is now being said" are one step
+                        stale = gen != getattr(stop_event, "gen", 0)
+                        if not stale:
+                            stop_event.current_text = cur_text
+                            stop_event.play_until = time.monotonic() + float(dur or 0.0)
+                    if stale:
+                        self._drop_old_clip(stop_event, gen, cur_text)
+                        continue
+                    try:
+                        self._play_wav_bytes(raw_wav, stop_event, text=cur_text)
+                    finally:
+                        with self._stream_lock(stop_event):
+                            stop_event.play_until = 0.0
+                            stop_event.current_text = ""
+                            if not stop_event.is_set():
+                                stop_event.spoken_chars = getattr(stop_event, "spoken_chars", 0) + len(cur_text or "")
+                                stop_event.spoken_sec = getattr(stop_event, "spoken_sec", 0.0) + float(dur or 0.0)
+                    continue
                 if isinstance(wav_bytes, tuple):
                     cur_text, raw_wav = wav_bytes
                 else:
                     cur_text, raw_wav = "", wav_bytes
                 self._play_wav_bytes(raw_wav, stop_event, text=cur_text)
         finally:
+            if living:
+                with self._stream_lock(stop_event):
+                    stop_event.play_done = True   # the watcher ends; a decision that lands later is dropped
             if self._current_stop_event is stop_event:
                 self._speaking = False
                 _release_speaking_state()
@@ -710,7 +1261,7 @@ class JarvisSpeaker:
                     cache_path.write_bytes(wav_bytes)
 
             if wav_bytes and not stop_event.is_set():
-                self._play_wav_bytes(wav_bytes, stop_event)
+                self._play_wav_bytes(wav_bytes, stop_event, sub_text=text)
         finally:
             if self._current_stop_event is stop_event:
                 self._speaking = False
@@ -725,8 +1276,60 @@ class JarvisSpeaker:
         except Exception:
             return False
 
-    def start_stream(self):
-        """Yeni bir konuşma akışı başlatır. Kullanıcı o an konuşuyorsa başlatmaz ve False döner."""
+    def prefetch(self, text) -> bool:
+        """Buy the clip of a sentence that is not released yet (see `prefetch_held`). Only one is kept: a new sentence
+        replaces (and cancels) the previous one. Playing is never started here."""
+        if not _canli("ses.ilk_cumle_onsentez", True):
+            return False
+        clean = clean_text_for_speech(text, fish_tags=getattr(self, "_fish_tags", False))
+        if not clean:
+            return False
+        with _PREFETCH_LOCK:
+            old = getattr(self, "_prefetch_job", None)
+            if old is not None and old["clean"] == clean and time.monotonic() - old["t"] <= PREFETCH_TTL_SEC:
+                return True
+            if old is not None:
+                old["stop"].set()
+            job = {"clean": clean, "stop": threading.Event(), "done": threading.Event(), "wav": None,
+                   "t": time.monotonic()}
+            self._prefetch_job = job
+
+        def _run():
+            try:
+                job["wav"] = self._synthesize_bytes(clean, job["stop"])
+            except Exception:  # noqa: BLE001 - the stream synthesizes the sentence itself then
+                _swallowed()
+            finally:
+                job["done"].set()
+
+        threading.Thread(target=_run, daemon=True, name="tts-prefetch").start()
+        return True
+
+    def _take_prefetch(self, clean, stop_event):
+        """The clip `prefetch` bought for exactly this sentence (waits for it to finish, never past the stream's stop), or
+        None (nothing bought for it, too old, failed, or the stream stopped): the caller synthesizes it then."""
+        with _PREFETCH_LOCK:
+            job = getattr(self, "_prefetch_job", None)
+            if job is None or job["clean"] != clean:
+                return None
+            self._prefetch_job = None
+        if time.monotonic() - job["t"] > PREFETCH_TTL_SEC:
+            job["stop"].set()
+            return None
+        while not job["done"].wait(0.02):
+            if stop_event.is_set():
+                job["stop"].set()
+                return None
+        return job["wav"]
+
+    def start_stream(self, living=True, composed_at=None, picture_at=None):
+        """Yeni bir konuşma akışı başlatır. Kullanıcı o an konuşuyorsa başlatmaz ve False döner.
+
+        living: the stream may be revised while it speaks (canli_soz; False for a red-line question etc.). composed_at:
+        wall-clock time her words were composed (None = now); picture_at: wall-clock time of the picture she actually
+        looked at when composing (None = unknown: the frame at composed_at is used); all are stored on the stream for the
+        step-3 watcher.
+        With canli_soz.enabled off the stream is exactly the old one: unbounded read-ahead, untagged queues."""
         if self._user_is_speaking():
             return False
         self.stop()
@@ -737,6 +1340,27 @@ class JarvisSpeaker:
         stop_event = threading.Event()
         text_q = queue.Queue()
         audio_q = queue.Queue()
+        stop_event.living = bool(living)
+        stop_event.living_on = bool(living) and bool(_canli("canli_soz.enabled", True))
+        stop_event.composed_at = time.time() if composed_at is None else float(composed_at)
+        stop_event.picture_at = None if picture_at is None else float(picture_at)
+        stop_event.gen = 0
+        stop_event.superseded = False
+        stop_event.basis = None
+        stop_event.lock = threading.RLock()
+        stop_event.text_q = text_q
+        stop_event.audio_q = audio_q
+        stop_event.play_until = 0.0
+        stop_event.synth_done = False    # the synth worker ended (it saw the end of the text)
+        stop_event.play_done = False     # the play worker ended (the watcher stops; a late decision is dropped)
+        stop_event.current_text = ""     # the clip being said now (set with the generation check, under the lock)
+        stop_event.deciding = False      # a mid-line decision of hers is in flight
+        stop_event.dec_id = 0
+        stop_event.dec_t0 = 0.0
+        stop_event.held_id = None        # the decision the play worker already held a boundary for
+        stop_event.late_id = None        # the decision whose hold timed out
+        stop_event.spoken_chars = 0      # measured speech speed of this stream (for the unsaid-seconds estimate)
+        stop_event.spoken_sec = 0.0
 
         self._current_stop_event = stop_event
         self._text_queue = text_q
@@ -755,16 +1379,38 @@ class JarvisSpeaker:
         )
         self._synth_thread.start()
         self._play_thread.start()
+        if stop_event.living_on:
+            stop_event.watch_thread = threading.Thread(target=self._world_watch, args=(stop_event,), daemon=True)
+            stop_event.watch_thread.start()
         return True
 
     def push_stream(self, text):
         if self._text_queue is not None and text and text.strip():
+            ev = self._current_stop_event
+            if ev is not None and getattr(ev, "superseded", False):
+                self._log_superseded_once(ev)
+                return   # the tail of a replaced line (a decision of hers replaced the rest); nothing of it is spoken
             clean = clean_text_for_speech(text, fish_tags=getattr(self, "_fish_tags", False))
+            if ev is not None and self._living_mode(ev):
+                with self._stream_lock(ev):   # the gen tag, the pending text and the queue put are one step against a decision
+                    if ev.superseded:         # (a decision may have landed since the check above)
+                        self._log_superseded_once(ev)
+                        return
+                    if clean:
+                        self._pending_texts.append(clean)
+                        ev.has_speech = True
+                    self._text_queue.put((ev.gen, text))
+                return
             if clean:
                 self._pending_texts.append(clean)
-                if self._current_stop_event is not None:
-                    self._current_stop_event.has_speech = True   # bu akışa söylenecek söz verildi (ölçüm)
+                if ev is not None:
+                    ev.has_speech = True   # bu akışa söylenecek söz verildi (ölçüm)
             self._text_queue.put(text)
+
+    def _log_superseded_once(self, ev) -> None:
+        if not getattr(ev, "superseded_logged", False):
+            ev.superseded_logged = True
+            self._canli_log("sozun_kalani_yok_sayildi (brain'in degistirilen sozun devami)")
 
     def end_stream(self):
         if self._text_queue is not None:
@@ -773,12 +1419,14 @@ class JarvisSpeaker:
             except Exception:
                 _swallowed()
 
-    def speak(self, text, block=False, interrupt=True):
+    def speak(self, text, block=False, interrupt=True, living=True, composed_at=None, picture_at=None):
         """Metni seslendirir.
 
         interrupt=False: arka plan/izleme sesi mevcut konuşmayı ASLA kesmez
         (konuşma varsa istek sessizce düşer). Sohbet cevapları varsayılan
         interrupt=True ile konuşur; kullanıcı zaten konuşuyorsa yine başlamaz.
+        living / composed_at: see start_stream. A living line (canli_soz on) is split at every sentence so the stream has
+        boundaries to be revised at; otherwise the old rule holds (a line under 220 characters is ONE clip).
         """
         clean = clean_text_for_speech(text, fish_tags=getattr(self, "_fish_tags", False))
         if not clean:
@@ -786,9 +1434,11 @@ class JarvisSpeaker:
         if not interrupt and (self._speaking or self._user_is_speaking()):
             return False
 
-        if self.start_stream() is False:
+        if self.start_stream(living=living, composed_at=composed_at, picture_at=picture_at) is False:
             return False  # kullanıcı konuşuyor; üstüne konuşma
-        parts = [clean] if len(clean) < 220 else [p.strip() for p in _SENTENCE_SPLIT_RE.split(clean) if p.strip()]
+        split_all = bool(living) and bool(_canli("canli_soz.enabled", True))
+        parts = ([clean] if (len(clean) < 220 and not split_all)
+                 else [p.strip() for p in _SENTENCE_SPLIT_RE.split(clean) if p.strip()])
         for part in (parts or [clean]):
             self.push_stream(part)
         self.end_stream()

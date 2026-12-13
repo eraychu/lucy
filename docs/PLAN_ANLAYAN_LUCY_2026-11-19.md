@@ -1,5 +1,8 @@
 # Anlayan Lucy — Ana Plan (2026-11-19)
 
+> **HISTORICAL (marked 2026-11-24):** a 2026-11-19 plan whose work is absorbed into the constitution roadmap
+> (`docs/DEVELOPMENT_ROADMAP.md`, ADR-043…). Not an active plan; current direction: `AI_HANDOFF.md` §0.
+
 > **Durum:** Eray onayladı (2026-11-19, "başlayabilirsin").
 > - **A1 uygulandı:** gerçek model ölçümünde iki koşuda doğruluk 1,00, yanlış izin 0; tam test 72/72; canlı sesli
 >   kullanımda doğrulanmadı.

@@ -42,12 +42,10 @@ import config.settings  # noqa: E402,F401 — loads .env with override=True; tes
 for _k in [k for k in os.environ if k.endswith("_API_KEY") or k.endswith("_API_KEYS")]:
     os.environ.pop(_k, None)
 os.environ["JARVIS_TOOL_EFFECTS_FILE"] = str(TMP / "tool_effects.json")
-os.environ["JARVIS_LUCY_ACCOUNTS_FILE"] = str(TMP / "lucy_accounts.json")
 os.environ["JARVIS_ABSENCE_FILE"] = str(TMP / "absence.json")
 os.environ["JARVIS_MOVED_PATHS_FILE"] = str(TMP / "moved_paths.json")
 os.environ["JARVIS_KIRMIZI_CIZGI_V1"] = "1"
 os.environ["JARVIS_TASK_ENGINE_ENABLED"] = "1"
-os.environ.pop("JARVIS_KIRMIZI_CIZGI_DISA_GIDEN", None)
 
 RESULTS: list[str] = []
 FAILS: list[str] = []
@@ -208,7 +206,7 @@ def test_moved_not_recorded_brain() -> None:
     check("brain: approved + ran ok -> record written", rec == {t: "eray"} and len(ex.ran) == 1, f"{rec} {ex.ran}")
     ex, rec = run(onay, _W.Chan(False))
     check("brain: REFUSED (Eray says no) -> tool not run, no record", rec == {} and ex.ran == [], f"{rec} {ex.ran}")
-    for eylem in ("karantina", "yapma", "taslak"):
+    for eylem in ("karantina", "yapma"):
         kar = Karar(cizgi="icerik" if eylem == "karantina" else "yikim", eylem=eylem, ne="x", neden="y", tasinan=((t, "eray"),))
         ex, rec = run(kar, _W.Chan(True))
         check(f"brain: {eylem} -> tool not run, no record", rec == {} and ex.ran == [], f"{rec} {ex.ran}")

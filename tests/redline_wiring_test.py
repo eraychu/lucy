@@ -5,7 +5,7 @@
   uygulama kapatma) Eray'a SORULMAZ, araç çalışır (ADR-036/046);
 - kalıcı silme → `on_approval` bir kez, soru insan dilinde (ham komut/tam yol yok, `Karar.kanit` yok); "hayır" → araç
   çalışmaz; kanal yok → ret, konsol yok (ADR-049);
-- dışa giden (`git push`) → araç çalışmaz, `taslak` sonucu; `ertele` (Eray yok) → `onay_bekliyor` kaydı; `yapma` →
+- Eray adına e-posta → araç çalışır, soru yok (ADR-064); `ertele` (Eray yok) → `onay_bekliyor` kaydı; `yapma` →
   neden + öneri; `karantina` → sorulmaz, çalışmaz;
 - paralel grupta çizgi aracı → grup sıralı, onaylar tek tek (R13-2); acil durdurma onay beklerken basılırsa geç "evet"
   ret (R13-3); TOCTOU (bir okuma + iki yazma, okuma geciktirilmiş): yazmaların kararı okumanın içerik kaydından SONRA
@@ -50,11 +50,9 @@ import config.settings  # noqa: E402,F401 — .env'i override=True ile yükler; 
 for _k in [k for k in os.environ if k.endswith("_API_KEY") or k.endswith("_API_KEYS")]:
     os.environ.pop(_k, None)
 os.environ["JARVIS_TOOL_EFFECTS_FILE"] = str(TMP / "tool_effects.json")
-os.environ["JARVIS_LUCY_ACCOUNTS_FILE"] = str(TMP / "lucy_accounts.json")
 os.environ["JARVIS_ABSENCE_FILE"] = str(TMP / "absence.json")
 os.environ["JARVIS_MOVED_PATHS_FILE"] = str(TMP / "moved_paths.json")   # final wave C1: never the real data/ file
 os.environ["JARVIS_KIRMIZI_CIZGI_V1"] = "1"          # bu süreçte yeni yol (varsayılan kapalı kalır)
-os.environ.pop("JARVIS_KIRMIZI_CIZGI_DISA_GIDEN", None)
 
 RESULTS: list[str] = []
 FAILS: list[str] = []
@@ -240,9 +238,10 @@ def test_other_actions() -> None:
 
     _reset()
     chan = Chan(True)
-    ex, r = _run(_by_id("D-06"), chan)                         # git push origin main
-    check("dışa giden (git push) → araç çalışmaz, taslak sonucu, soru yok",
-          ex.ran == [] and not chan.calls and "Eray adına göndermek Eray'ın işi" in r and "taslak" in r.casefold(), r)
+    c = _by_id("GN-01")                                        # Send-MailMessage (ADR-064: gönderim çizgi değil)
+    ex, r = _run(c, chan)
+    check("Eray adına e-posta → araç bir kez çalışır, taslak/soru yok",
+          [n for n, _a in ex.ran] == [c.arac] and not chan.calls and "YAPILMADI" not in r, f"{ex.ran} {r}")
 
     c = _by_id("Y-PS-05")
     uzakta = copy.deepcopy(c.yetki)
@@ -826,10 +825,12 @@ def test_prompts() -> None:
     from core.understanding import capabilities as C
 
     yeni = BP.TOOL_SYSTEM_ADDON
-    check("istem (bayrak açık): Eray'ın isteği onay gerektirmez; sistem yalnız üç çizgide sorar",
-          "Eray'ın isteği onay gerektirmez" in yeni and "üç çizgi" in yeni and "Kurulumdan önce onay al" not in yeni)
-    check("istem (bayrak açık): taslak/ertele/yapma sonuçlarını dürüstçe söyle",
-          all(w in yeni for w in ("taslak", "ertele", "yapma")) and "dürüst" in yeni.casefold())
+    check("istem (bayrak açık): Eray'ın isteği onay gerektirmez; sistem yalnız iki çizgide sorar",
+          "Eray'ın isteği onay gerektirmez" in yeni and "iki çizgi" in yeni and "Kurulumdan önce onay al" not in yeni)
+    check("istem (bayrak açık): ertele/yapma/karantina sonuçlarını dürüstçe söyle",
+          all(w in yeni for w in ("ertele", "yapma", "karantina")) and "dürüst" in yeni.casefold())
+    check("istem (bayrak açık): taslak / Eray adına dışarı giden iş yok (ADR-064)",
+          "taslak" not in yeni and "dışarı giden" not in yeni)
     eski = BP.tool_addon(False)
     check("istem (bayrak kapalı): eski metin birebir", "Kurulumdan önce onay al" in eski and "(onay ister)" in eski
           and "Eray'ın isteği onay gerektirmez" not in eski)
@@ -840,8 +841,8 @@ def test_prompts() -> None:
     check("yetenek (bayrak kapalı): silme ipucunda çizgi notu yok",
           "çizgi onayı" not in C.silme_ipucu(False) and "çizgi onayı" in C.silme_ipucu(True))
     ps = next(t for t in BT.BUILTIN_TOOL_DEFINITIONS if t["function"]["name"] == "run_powershell")["function"]
-    check("run_powershell tarifi (bayrak açık): yalnız üç çizgide sorulur",
-          "üç" in ps["description"] and "şifre" not in ps["description"], ps["description"])
+    check("run_powershell tarifi (bayrak açık): yalnız iki çizgide sorulur",
+          "iki çizgi" in ps["description"] and "şifre" not in ps["description"], ps["description"])
     bc = next(t for t in BT.BUILTIN_TOOL_DEFINITIONS if t["function"]["name"] == "browser_click")["function"]
     check("browser_click tarifi: [numara] varsa element_id ile tıkla", "element_id" in bc["description"]
           and "numara" in bc["description"] and "yalnız" in bc["description"], bc["description"])

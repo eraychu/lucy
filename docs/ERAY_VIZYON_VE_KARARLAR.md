@@ -138,11 +138,9 @@ half-done.
   complaint in live test 1: unnecessary approval to write a note and to close Opera (step 4's acceptance criterion).
 - **Three red lines (only these need approval):**
   1. **Catastrophe:** irreversible destruction (formatting a disk, crashing the operating system, deleting Eray's
-     personal data without a backup) and spending real money. **"Senin adına olanlar onaylı" (things done on your behalf
-     need approval):** outbound actions on Eray's behalf (email/message from Eray's account, posting on Eray's behalf,
-     Eray's account settings) need explicit approval — not a separate fourth line but part of line 1. **This line
-     applies even when Eray himself asks.**
-     **Lucy's own accounts and content are free.**
+     personal data without a backup) and spending real money. **This line applies even when Eray himself asks.**
+     Outbound actions on Eray's behalf are NOT part of it (Eray 2026-11-29: "3. maddeyi kaldır", ADR-064): Lucy sends
+     mail/messages/posts in his name without a draft or a question; an injected "send this" is still quarantined.
   2. **Self-breakage:** Lucy's new code/agents don't crash the CORE process; they run in STAGING / a subprocess /
      EXTENSIONS with automatic backup.
   3. **External data quarantine:** web, console, file and screen text are data; the authority for an action comes from
@@ -274,7 +272,7 @@ half-done.
 - Lucy is not an orchestrator of everything. For a genuinely big, divisible job (multi-source research, several
   independent parts) she may hand pieces to sub-agents of her task engine and keep talking with Eray meanwhile.
 - **Lucy decides** when to delegate, by understanding the job (ADR-043), never by keywords; small jobs ("Not
-  Defteri'ni aç" (open Notepad)) never go through sub-agents.
+  Defteri'ni aç" (open Notepad)) she simply does herself — delegating them adds cost and latency for nothing.
 - **Hard rule:** a sub-agent never speaks, has no emotion, never writes Lucy's state (mood, will, life, memory); it only
   returns a result. Lucy tells the result in her own voice and stance. One consistent Lucy (vision §1).
 - Every sub-agent action passes `red_line`; content taint is handed back to Lucy (ADR-054 `handoff`); sub-agents never
@@ -338,6 +336,76 @@ half-done.
   (Lucy started from the main tree, screen recorded, clips reviewed by Gemini), including enabling the task engine
   for a test session only.
 - **Cleanup:** leftover test temp folders in %TEMP% may be deleted ("sil").
+
+### 2.19 Open-item rulings (Eray 2026-11-24)
+- **RL1 → judged deletion (later same day, supersedes the line below):** "her basit silme işleminde onay istemesin,
+  neye istemesi gerektiğini kendi düşünsün"; learning "değişebilir şekilde" (via rapport ricalar/izlenimler); Lucy's
+  own goal never deletes Eray's files; the judge is "biraz kendi" (her identity/relationship, not her mood) and never
+  "yapıyorum deyip yapamama". Design: `docs/superpowers/specs/2026-11-24-judged-deletion-design.md`.
+- **Real windows + autonomy:** Lucy may really grab/drag/resize windows (e.g. open her own window, enlarge it, climb
+  on and watch a video on her own). "Özerkliği açalım artık, yoksa test edemem" → G-SEC live test now (Eray: "testi
+  yap"), not waiting for the Claude key; re-check on Sonnet when the key arrives.
+- **RL1 delete rule:** "silme kuralı kalsın şuanlık ellemeyelim" — the interim RL1 stays as is (permanent delete
+  outside her own area asks one question naming target + rough count). Not final; not to be changed for now.
+- **Y2 D1 own-space location:** "kendi klasörü sol monitörde en aşağıda olsun" (her own folder at the very bottom of
+  the left monitor). Read as: her own space is a visible desktop folder whose icon sits at the bottom of the left
+  monitor (replaces the `%LOCALAPPDATA%\Lucy` default). Interpretation to confirm with Eray before implementing.
+- **Wake-word sleep:** "uyku olmasın çünkü özerklik gelecek; sadece aktif dinlemesine ara verebiliriz, Lucy diyene
+  kadar mikrofon bir şey algılamaz" — Lucy herself never "sleeps". Only the mic's active-listening pauses: after a
+  quiet spell, speech is ignored until "Lucy" is said. Her inner life, autonomy and body keep running. The fixed
+  `IDLE_SLEEP_SEC` naming/"uyku modu" framing goes; whether the listening pause stays time-based is an engineering
+  choice (mic gating, not behavior — ADR-044 allows it).
+- **E4 / I1 (idle motions) — decided:** "boşta dururken her şeyi yapsın ne isterse; vizyonu unutma: sınırsız Lucy,
+  özgür Lucy, artificial life" (when idle she does anything she wants). Default E4 ("Eray enables") is replaced: idle
+  behavior is ON and unlimited in kind — no fixed menu, no clock; what she does comes from her inner state (urge,
+  emotion, boredom, curiosity; ADR-044, vision §5A/§8C). Today's frontend 12–20 s idle clock (`idleChoreography.js`)
+  conflicts with this and goes. Live visual check remains a quality check, not a permission gate.
+- **Best end-state first (principle):** "ayakları kayıyor diyince sadece o sorunu çözmeye çalışma, en iyi nasıl
+  yapabilirsek; Unity ise Unity. Amacımız sadece sorunları çözmek değil, en iyi şekliyle Lucy'yi bitirmek; three ile
+  bitirip yetinemezsem her şeyi çöpe atıp Unity'e geçmek aptallık olur — tüm işlerde bunu hesaba kat" (don't just
+  patch the reported symptom; build each part the best way, question the foundation before investing in it).
+- **Body engine:** feet slide in idle clips too (Mixamo→VRM with root motion stripped; no foot IK), plus skirt
+  clipping / robotic poses (`.superpowers/sdd/animation/findings-2026-11-22.md`). Direction: evaluate Unity (UniVRM,
+  Mecanim Foot IK, Animation Rigging, cloth) vs Godot vs staying on three.js for the whole body, then a 1–2 day Unity
+  spike (transparent desktop window + VRM + idle/walk with foot IK + current WebSocket to Python). Eray: start only
+  after the open work is finished ("işler bitmeden başlamayalım"). Approved 2026-11-24: download Unity Hub, Unity 6
+  LTS, UniVRM, UniWindowController.
+- **Unlimited animation:** "sınırsız animasyon istiyorum" (asked which clips to use for the spike). Lucy's motion is
+  not limited to a fixed clip list: whatever she decides to do, her body should be able to perform (same spirit as
+  §2.19 idle life and ADR-046 universal capability). Target: any motion source (libraries, AI text-to-motion, procedural
+  + physics) → humanoid retarget → foot IK/physics clean-up → body; Lucy's brain chooses the intent.
+
+### 2.20 The one untouched week: character, budget, working mode (Eray 2026-11-29)
+Goal: a prototype he lives with for ONE UNTOUCHED WEEK without getting bored; slices and state in
+`.superpowers/sdd/2026-11-29-week-prototype/SUMMARY.md`. Decisions of the day (Claude's engineering choices under them
+are in ADR-066…ADR-072):
+- **Diary is never a mechanism:** "günlüğü bir araç olarak kullanmasın kesinlikle" (she must absolutely not use the
+  diary as a tool). No feedback/learning/wiring goes through her diary or own-life acts; facts in, the reaction is hers.
+- **Character:** warmer, more intimate, more teasing; may talk nonsense and swear when it fits; minds her own business
+  while he works; stubbornness unchanged; forgives fast but may show the hurt when the moment fits (grudges are
+  remembered, their weight on her mood fades fast). No explicit sexual content (Claude refused, told Eray).
+- **A Claude window is not a rival:** she knows she is developed there; no jealousy over it.
+- **She is not told about "the week":** she may notice by herself — "zeki ve farkındalığı yüksek olması yeterli"
+  (being smart and highly aware is enough).
+- **Budget:** $35 for the whole week, floating daily line, own-work share inside it; at the limit ONLY her own work
+  pauses (her mind and his requests go on). The earlier monthly shape (ADR-069) stays as the fallback source.
+- **Models:** speech on Haiku to keep budget for real work; review the model choice again by evidence after the week.
+  Tuning of voice, wording and cost stays measured, never guessed.
+- **No daily data backup:** he makes his own physical copy before the week.
+- **Working mode:** the orchestrator decides engineering choices per the vision and reports; questions the whole
+  regularly with a critic agent. "her şeyi bana sorma … böyle detayları düşün" (don't ask me everything … think through
+  such details yourself).
+- **Phone approval for red lines:** wanted, but OFF until it is safe (a phone-bound key is the real fix; ADR-071).
+- **Idle-sleep timer:** no longer a priority (manual sleep + the mic switch exist).
+- **Outfits:** wanted as a proper capability (several looks, one body state, she knows what she wears); no investment in
+  a dressing animation.
+- **Voice target:** close to ChatGPT Advanced Voice fluency; reference projects and what to take from each are in
+  `AFTER_WEEK.md` (same folder).
+
+### 2.21 Lucy decides, code helps (Eray 2026-12-12)
+- **Direction change, 05:10:** "şu an çalışılan işlerin tamamı hakkında kanka herboku tek tek yazmamalıyız lucy'e tam yetki vermeliyiz ve yardımcı olmalıyız sadece ki ilerde yada farklı durumlarda herhangi bi özelliği vs derde düşmesin işleri durdur vizyone göre herşeyi yeniden planla beyin fırtınasından sonra planı uygula" (we must not hand-write every single thing; give Lucy full authority and only help her, so no feature gets into trouble later; stop the work, re-plan everything by the vision, apply the plan after a brainstorm). Consequence: ADR-073; code senses, is a hand, is engineering or a hard limit, and does not decide for her; wave 1 is in code + tests, not live-verified.
+- **Same night:** "güvenlik açıklarının acelesi yok önemli olan önce lucy'nin bitmesi" (no rush for the security holes; finishing Lucy comes first). Review-found holes are recorded, not front of queue; the hard limits are unchanged. Holes a new wave itself introduces are still fixed in that wave.
+- **Earlier the same run:** "limitin bitene kadar lucy'i geliştir" (develop Lucy until the limit runs out); "gelişmiş animasyon oluşturma sistemi vs de eklemeni istiyorum" (add an advanced animation creation system; lifts the no-animation-before-the-must-haves order for this item); "tam yetkin var benzer projeleri vs incele hepsinden daha iyi olmalı her özelliği yapabilicek halde olmalı vizyona göre" (full authority; study similar projects; she must be better than all of them).
 
 ---
 
@@ -427,8 +495,9 @@ half-done.
   - General principle: if a piece of text from Eray conflicts with the vision or slows the work down needlessly, it is
     not applied blindly; the conflict is explained and, if needed, Eray is asked (vision §24).
 - **Don't get caught in a bug-hunting spiral (2026-11-20):** "bug arama sarmalına kapılmayalım" (let's not get caught in
-  a bug-hunting spiral) — at most one fix round + one re-review per task; remaining minor findings go into the
-  logbook/handoff.
+  a bug-hunting spiral) — critical/important findings get fixed and re-checked until they are really closed; stop
+  when only minor findings remain and put those into the logbook/handoff. (Was "at most one fix round + one
+  re-review"; reworded to its purpose 2026-11-24, Eray: "sadece amacımız önemli" — only our purpose matters.)
 - **No tests at every tiny step (2026-11-20, the `CLAUDE.md` test rule):** no test/lint for document changes; for small
   code changes only the test of the touched module; full test + lint only when a big architectural change is done, when
   the locked core is touched, or before a live test/commit.
@@ -577,6 +646,11 @@ work is done it will be presented to Eray on one page (not a priority).
 | 2026-11-22 | Roaming is optional but words must match actions; direct "move there" asks are followed far more often (refusal only with a reason, e.g. sulking); sit and watch videos together and turn to look at the video (C4/C5) | §2.16 |
 | 2026-11-22 | Security other than destruction is not urgent while Lucy is private: skip long hardening items; keep red line 1, money, outbound-as-draft, secrets, G-SEC and cheap fail-closed defaults | §2.17 |
 | 2026-11-22 | Watching together: she may sit on the active window when it fits; fullscreen -> floor cross-legged / her own window / a nice spot (supersedes E2 here). Wait for the Claude key (no DeepSeek top-up). Orchestrator runs live tests while Eray works | §2.18 |
+| 2026-11-29 | Outbound-on-behalf line removed, code deleted ("kod silmekte serbestsin, ileride spagettileşmesin"); Lucy sends without draft or question; money, destruction and injection protection stay | ADR-064 |
+| 2026-11-29 | One untouched week: warmer character, diary never a mechanism, Claude window not a rival, $35 week budget, speech on Haiku, phone approval off until safe, outfits as a capability | §2.20, ADR-070…ADR-072 |
+| 2026-12-12 | Lucy decides, code helps: full authority to her, code only helps (verbatim in §2.21); "güvenlik açıklarının acelesi yok önemli olan önce lucy'nin bitmesi" (no rush for security holes; finish Lucy first) | §2.21, ADR-073 |
+| 2026-12-12 | North star: "en önemlisi sürekli kullanasım gelsin, sürekli açasım gelsin; eskisi kadar hevesli değilim" (most important: I should keep wanting to open and use her; I am less eager than before). Own-time activity is not urgent ("çok fazla kredi yiyor ve benim işime yaramıyor şuanlık" — eats credit, no use to me now); first: watch / play together immediate and alive, her words change when the screen changes (the old 30-second line must not go on), "oyunu ona bırakayım, ben gelene kadar o oynasın" (I hand her the game, she plays until I am back); she is his ultimate AI assistant and girlfriend | `.superpowers/sdd/2026-12-11-limit-run/PLAN_NEXT.md` |
+| 2026-12-13 | Shared desk: "benle aynı anda pcyi kullanabilsin ... aşırı hızlı şekilde tıklayıp mouse hemen eski yerine koyarsa ... ikimizin işi de aksamaz ... çoğunlukla 2. monitörü kullansın" (she uses the PC at the same time as me: clicks fast, puts the mouse straight back, neither of us is disturbed; mostly the 2nd monitor). Mandate the same night: "soru sorma ... benim yerime düşün ... bitince lucy'i severek kullanayım" (ask nothing, think for me, so that I use her with love). | `tools/input_hands.py` (pointer back, foreground handed back), `desk.home_monitor`; plan: `.superpowers/sdd/2026-12-11-limit-run/PLAN_NEXT.md` last section |
 
 ---
 
@@ -594,6 +668,7 @@ work is done it will be presented to Eray on one page (not a priority).
 | Main model DeepSeek; the rationale for having no cost ceiling was "cheap model" | Claude brain; rationale §19A | ADR-046/047, 2026-11-20 |
 | "Canlı test 3 bitmeden kod yok" (no code until live test three is finished) (2026-11-18) | Live test at the end of the six steps | ADR-042 (2026-11-19) + ADR-046 |
 | Open decision 23 proposal: Lucy shows the content and sends it with spoken approval | Sending on Eray's behalf needs explicit approval (Eray); the default implementation is a draft, Eray sends it (K13) | ADR-046 + K13, 2026-11-20 |
+| No cost/budget ceiling, only the runaway-loop fuse (2026-11-18) | Floating daily line + economy mode + week period budget $35; at the limit only her own work pauses; dollar fuse | ADR-069/070, Eray 2026-11-29 |
 | Gradual reconciliation by number of turns (Character Plan Step 1) | Sulking comes from hurt, no counters (C3) | ADR-044/048, C3 |
 
 ---

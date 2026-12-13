@@ -1,13 +1,18 @@
 """Gaze target owner (C5 T1): the one Python authority for "what Lucy is looking at".
 
 Writers call `set_gaze_target(why, rect_phys=... | point_logical=... | None)` from any thread. Each writer owns
-its own `why` slot and clears only that slot; the most recently set live slot is the active target. The Qt
+its own `why` slot and clears only that slot; the live slot of the highest tier (table below) is the active target. The Qt
 thread reads `active()` in the shell's cursor tick (`body/touch.py:_push_gaze_target`), converts a physical
 rect to logical px there (same helper as ledge sitting, `_ledge_logical`) and pushes the target to the
 frontend in the cursor's normalised space, on change only. With no target the frontend follows the cursor.
 
 Rects are Win32 physical px (l, t, r, b) as window enumeration reports them; points are Qt logical px.
 An optional ttl (seconds) lets a writer that may die (dev harness) never leave her staring.
+
+Who wins when several slots are live is ONE table (`PRIORITY`, higher first): a reflex (brief by its own ttl) on top,
+then HER OWN look choice (`izle`, `look_at`, the dev harness probe: any writer not named below; the most recently set
+wins among them), then the automatic activity gaze (`etkinlik_*`, `body/activity_gaze`), then idle = no slot = the
+frontend follows the cursor.
 """
 from __future__ import annotations
 
@@ -17,6 +22,23 @@ import time
 from core.jarvis_log import swallowed as _swallowed
 
 MAX_TTL_S = 600.0
+
+# The gaze priority table (a slot's tier is read from its `why`; `x_...` matches the prefix `x`). Every writer not named
+# here is her own look choice (`izle`, watching together, the dev probe): one tier, the most recent wins (as before the
+# table). Idle is not a row: with no slot the frontend follows the cursor (listening to Eray included).
+OWN_LOOK_PRIORITY = 40
+PRIORITY = (
+    ("refleks", 80),    # reflex layer: brief by its own ttl, whatever was held comes back
+    ("etkinlik", 20),   # automatic activity gaze (body/activity_gaze): only while nothing she chose is live
+)
+
+
+def priority_of(why: str) -> int:
+    for key, rank in PRIORITY:
+        if why == key or why.startswith(key + "_"):
+            return rank
+    return OWN_LOOK_PRIORITY
+
 
 _lock = threading.Lock()
 _slots: dict[str, dict] = {}
@@ -67,7 +89,8 @@ def set_gaze_target(why: str, rect_phys=None, point_logical=None, ttl: float | N
     with _lock:
         _seq += 1
         fresh = why not in _slots
-        _slots[why] = {"why": why, "rect_phys": rect, "point_logical": point, "exp": exp, "seq": _seq}
+        _slots[why] = {"why": why, "rect_phys": rect, "point_logical": point, "exp": exp, "seq": _seq,
+                       "prio": priority_of(why)}
     if fresh:
         _log(f"target on why={why} " + (f"rect={rect}" if rect else f"point={point}"))
     return True
@@ -84,7 +107,8 @@ def clear_gaze_target(why: str) -> bool:
 
 
 def active() -> dict | None:
-    """The live slot set most recently (expired slots are dropped), or None (= cursor follow)."""
+    """The live slot of the highest tier, the most recently set within it (expired slots are dropped), or None
+    (= cursor follow)."""
     now = time.monotonic()
     gone = []
     with _lock:
@@ -92,7 +116,7 @@ def active() -> dict | None:
             if s["exp"] is not None and s["exp"] <= now:
                 gone.append(k)
                 del _slots[k]
-        best = max(_slots.values(), key=lambda s: s["seq"], default=None)
+        best = max(_slots.values(), key=lambda s: (s["prio"], s["seq"]), default=None)
         best = dict(best) if best else None
     for k in gone:
         _log(f"target expired why={k}")

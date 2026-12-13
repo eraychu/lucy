@@ -93,7 +93,7 @@ def t_yedek_degisimsiz_bakmaz():
 
 def t_yedek_patlama_bakar():
     # The look is a roll (ADR-044), not a trigger: a 3 s burst feeds ~1.5 x ilgi curiosity, k = 0.11 (persona,
-    # tuned in tools/curiosity_sim), so P(look within 10 s) ~ 1 - exp(-1.5 x ilgi) ~ 2/3 per seed. Seeds are fixed
+    # tuned once with a curiosity simulation), so P(look within 10 s) ~ 1 - exp(-1.5 x ilgi) ~ 2/3 per seed. Seeds are fixed
     # (deterministic result); 24 trials with a half threshold leave room for persona retuning, while a dead burst path
     # (0 hits: the quiet prefix never looks) or a weak one still fails.
     hits = early = 0

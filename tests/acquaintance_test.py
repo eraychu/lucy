@@ -58,17 +58,16 @@ def lucy_line_and_decision():
     with sit():
         bus.publish(bus.LUCY_SPOKE, text=long, source="watch")
         bus.publish(bus.LUCY_SPOKE, text="cevabım", source="chat")   # a chat reply is not a spontaneous line
-        bus.publish(bus.YASAM_KARAR, v=1, secenek="hobi:gezinmek", tur="beden", etkinlik="", neden="", kaynak="",
-                    sonuc="basladi", deneyim_id="d7", secim_id="s1")
-        bus.publish(bus.YASAM_KARAR, v=1, secenek="soz:yorum", tur="soz", sonuc="yapildi", deneyim_id="", secim_id="s2")
-        bus.publish(bus.YASAM_KARAR, v=1, secenek="hobi:dans", tur="beden", sonuc="engellendi", deneyim_id="",
-                    secim_id="s3")
+        bus.publish(bus.YASAM_KARAR, v=2, secenek="git:gez", tur="git", etkinlik="", neden="", kaynak="",
+                    sonuc="basladi", deneyim_id="d7")
+        bus.publish(bus.YASAM_KARAR, v=2, secenek="soyle", tur="soyle", sonuc="yapildi", deneyim_id="")
+        bus.publish(bus.YASAM_KARAR, v=2, secenek="jest:dance", tur="jest", sonuc="olmadi", deneyim_id="")
     ev = A.evidence()
     check(len(ev) == 2, f"one spontaneous line + one visible decision: {ev}")
     line, karar = ev
     check(line["kim"] == "lucy" and line["kaynak"] == "watch" and len(line["metin"]) == A.TEXT_CAP
           and line["uzunluk"] == 250 and line["etkinlik"] == "oyun", f"line capped, length exact: {line}")
-    check(karar["kaynak"] == "karar" and karar["secenek"] == "hobi:gezinmek" and karar["deneyim_id"] == "d7"
+    check(karar["kaynak"] == "karar" and karar["secenek"] == "git:gez" and karar["deneyim_id"] == "d7"
           and karar["metin"] == "", f"decision keeps deneyim_id: {karar}")
     check(not A.has_new_evidence(), "unanswered Lucy lines alone are not new evidence")
 
@@ -503,7 +502,7 @@ def prompt_prefix_fixed():
     check('<dis_veri kaynak="tanima_kanit">' in user and "k1 | lucy | oyun" in user
           and "k2 | eray | oyun | tutum: kucumseme 0.7" in user, f"compact lines as declared data: {user}")
     check("<dis_veri" in b[1]["content"].split("Kanıt defteri")[0], "impressions / requests also declared data")
-    check("tepkiler" not in A._SISTEM, "no `tepkiler` section (arbiter is the single reaction authority)")
+    check("tepkiler" not in A._SISTEM, "no `tepkiler` section (`_tepki` is the single reaction mapping)")
 
 
 def rule_kanit_and_lucy_only():
@@ -686,7 +685,7 @@ def evaluate_broken_section():
 
 
 def evaluate_d15_isolated():
-    from core.mind import life, life_review
+    from core.mind import life
 
     ev_fresh("ev_d15")
     life_path = TMP / "ev_d15_life.json"
@@ -699,12 +698,13 @@ def evaluate_d15_isolated():
     A.evaluate(llm=model(cikti([yeni_op(["k2"])], [{"ozet": "oyunda bozuldu", "onem": "orta", "kanit": ["k2"]}]),
                          calls=calls), sinks={"hatira": lambda _h: None})
     check(secret in calls[0][1]["content"], "only the isolated tanima call sees Eray's words")
-    girdi = life_review._girdi()
-    msgs = life_review.build_messages(girdi, life.view("", now=time.time()), girdi["amaclar"])
-    check(secret not in json.dumps(msgs, ensure_ascii=False), "d15_izole: nothing reaches the life_review prompt")
+    life.note_eray_state("oyun", now=1_800_000_000.0)
     life_text = life_path.read_text(encoding="utf-8") if life_path.exists() else ""
     check(secret not in life_text, "d15_izole: nothing reaches data/life.json")
     check(secret not in R.STORE.read_text(encoding="utf-8"), "rapport keeps refs + paraphrase, never Eray's words")
+
+
+SONNET_6I = "claude-sonnet-5-5"
 
 
 def model_role():
@@ -712,17 +712,19 @@ def model_role():
     from core import model_policy as mp
     from core.llm.providers import anthropic_provider as ap
 
-    deep = {"model": OPUS, "thinking": {"type": "adaptive"}, "effort": "high"}
-    check(mp.chain_for(A.AMAC) == mp.chain_for("learn"), f"tanima = a copy of the learn chain: {mp.chain_for('tanima')}")
-    check(mp.anthropic_profile("tanima") == deep != mp.anthropic_profile("chat"),
-          f"O2: own Opus profile, no silent chat fallback: {mp.anthropic_profile('tanima')}")
+    deep = {"model": SONNET_6I, "thinking": {"type": "adaptive"}, "effort": "medium"}   # 6i: was Opus / high
+    # 6i: tanima sits in the `background` group (Haiku first, Sonnet behind it); behind that it is learn's chain.
+    check([p for p in mp.chain_for(A.AMAC) if p != ("anthropic", "claude-haiku-5-5")] == mp.chain_for("learn"),
+          f"tanima = the learn chain behind its group model: {mp.chain_for('tanima')}")
+    check(mp.anthropic_profile("tanima") == deep and "tanima" in mp._ANTHROPIC_PROFILES,
+          f"O2: own profile (Sonnet adaptive since 6i), no silent chat fallback: {mp.anthropic_profile('tanima')}")
     raw = json.loads(mp.CONFIG_PATH.read_text(encoding="utf-8"))
     check(raw["anthropic_profiles"].get("tanima") == deep and raw["purposes"].get("tanima") == raw["purposes"]["learn"],
           "agents.json mirrors the tanima purpose and profile")
     old = mp.CONFIG_PATH
     try:
         mp.CONFIG_PATH = TMP / "yok.json"
-        check(mp.anthropic_profile("tanima") == deep and mp.chain_for("tanima") == mp.chain_for("learn"),
+        check(mp.anthropic_profile("tanima") == deep and mp.chain_for("tanima")[1:] == mp.chain_for("learn"),
               "code tables carry tanima without agents.json")
     finally:
         mp.CONFIG_PATH = old
@@ -880,6 +882,23 @@ def one_call_per_boundary():
           f"sinir_tek_cagri: no new evidence -> still one call: {len(calls)}")
 
 
+def away_boundary_no_call():
+    """2026-11-30: a Haiku `tanima` call went out at 10:57 while Eray was away. With `presence.away_model_calls` off a
+    boundary reached while he is away starts no worker; the evidence stays in the book for the next boundary."""
+    from core import presence
+
+    ev_fresh("b_uzakta")
+    seed_negative()
+    calls, llm = _counting()
+    with patch.object(presence, "away_calls_blocked", lambda varlik=None: True):
+        check(A.on_boundary("eray_ayrildi", llm=llm) is False, "away + switch off: no worker")
+    check(A.wait_idle_for_tests(2.0) and not calls, f"away: no model call ({len(calls)})")
+    with patch.object(presence, "away_calls_blocked", lambda varlik=None: False):
+        check(A.on_boundary("sohbet_bitti", llm=llm) is True, "evidence kept: the next boundary evaluates it")
+    A.wait_idle_for_tests(5.0)
+    check(len(calls) == 1, f"one call once he is back: {len(calls)}")
+
+
 def single_flight_worker():
     ev_fresh("b_ucus")
     seed_negative()
@@ -899,19 +918,22 @@ def single_flight_worker():
 
 
 def arbiter_boundaries():
-    from core.mind import arbiter as AR
-    from core.mind import life_review
+    """The boundaries the book is evaluated on (the deleted arbiter used to relay them): Eray left / an own activity
+    ended (bus) and the chat ending (initiative tick); kind only, no payload; a failing evaluation is swallowed."""
+    from core import bus
+    from core.mind import initiative as I
 
     seen: list = []
-    with patch.object(life_review, "maybe_review", lambda s, now=None: False), \
-            patch.object(A, "on_boundary", lambda *a, **k: seen.append((a, k)) or False):
-        for sinir in ("etkinlik_bitti", "sohbet_bitti", "varlik_yok", "baska"):
-            AR._yansima(sinir)
-    check(seen == [(("etkinlik_bitti",), {}), (("sohbet_bitti",), {}), (("eray_ayrildi",), {})],
-          f"arbiter _yansima also calls on_boundary, kind only (no payload): {seen}")
-    with patch.object(life_review, "maybe_review", lambda s, now=None: False), \
-            patch.object(A, "on_boundary", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("x"))):
-        AR._yansima("sohbet_bitti")   # must not raise
+    with patch.object(A, "on_boundary", lambda *a, **k: seen.append((a, k)) or False):
+        bus.publish(bus.PRESENCE_CHANGED, old="present", new="away")
+        bus.publish(bus.PRESENCE_CHANGED, old="away", new="present")
+        bus.publish(bus.ACTIVITY_CHANGED, change="ended")
+        bus.publish(bus.ACTIVITY_CHANGED, change="started")
+        I._tanima_siniri("sohbet_bitti")
+    check(seen == [(("eray_ayrildi",), {}), (("etkinlik_bitti",), {}), (("sohbet_bitti",), {})],
+          f"boundaries reach the book, kind only (no payload): {seen}")
+    with patch.object(A, "on_boundary", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("x"))):
+        I._tanima_siniri("sohbet_bitti")   # must not raise
     check(True, "a failing on_boundary is swallowed")
 
 
@@ -1025,7 +1047,7 @@ def main() -> int:
              evaluate_summary_private, evaluate_broken_section, evaluate_d15_isolated, model_role,
              reset_in_flight, restart_no_double_apply, single_flight,
              no_call_without_boundary, boundary_without_evidence, alt_tab_storm, one_call_per_boundary,
-             single_flight_worker, arbiter_boundaries, fuse_off, neutral_chat_no_call, sink_and_prune,
+             away_boundary_no_call, single_flight_worker, arbiter_boundaries, fuse_off, neutral_chat_no_call, sink_and_prune,
              forget_in_flight, forget_book_failure, boundary_closes_open_lines)
     for fn in tests:
         fn()

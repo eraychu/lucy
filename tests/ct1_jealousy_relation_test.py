@@ -187,7 +187,8 @@ def baskasini_tercih_besler():
         check(gs and all("Claude" not in str(g.get("cause")) for g in gs), f"defter metninde pencere adı yok: {gs}")
         from soul.affect import grievances as G
 
-        check(gs and "claude" not in G._roots(gs[0]), f"laf sokma izi pencere adına bağlanmaz: {G._roots(gs[0])}")
+        check(gs and not G.note_reply({"grievances": [dict(gs[0])]}, "Claude açık, ChatGPT de, kıskanç değilim"),
+              "laf sokma izi pencere adına bağlanmaz: yalnız Lucy'nin [sitem: kimlik] işareti sayılır")
         block = affect.prompt_block()
         check("başkasına" in block and "Claude" not in block, f"istem bloğunda pencere adı yok: {block[:400]}")
         neden = urges.snapshot()["kanallar"]["kiskanclik"]["neden"]

@@ -95,9 +95,62 @@ def classify(text: str) -> str:
     return "parola benzeri" if _password_like(t) else ""
 
 
+# --- 6l: Lucy's own API token (the key that separates Eray from his tools on this PC) ---
+_TOKEN_MASK = "[GİZLİ]"
+_TOKEN_QS = re.compile(r"(?i)(\btoken=)[A-Za-z0-9_\-%.~]{8,}")
+_TOKEN_HDR = re.compile(r"(?i)(x-jarvis-token[\"']?\s*[:=]\s*[\"']?)[A-Za-z0-9_\-%.~]{8,}")
+
+
+def redact_token(text: str) -> str:
+    """Mask the API token in `text`: the exact current value (wherever it appears) and any `token=<value>` /
+    `X-Jarvis-Token: <value>` shape. Cheap, never raises; the one filter every log sink and every tool result that
+    reaches a model passes through (6l)."""
+    t = str(text or "")
+    if not t:
+        return t
+    try:
+        from core import api_auth
+
+        tok = api_auth.known_token()
+        if len(tok) >= 8 and tok in t:
+            t = t.replace(tok, _TOKEN_MASK)
+    except Exception:  # noqa: BLE001, S110 — a filter never breaks logging (and must not log from inside the log path)
+        pass
+    try:   # 6m: the per-process "typed in Lucy's own window" secret is masked like the token (it should never get here)
+        from core import local_session
+
+        sec = local_session.known_secret()
+        if len(sec) >= 8 and sec in t:
+            t = t.replace(sec, _TOKEN_MASK)
+    except Exception:  # noqa: BLE001, S110 — same rule as above
+        pass
+    t = _TOKEN_QS.sub(lambda m: m.group(1) + _TOKEN_MASK, t)
+    return _TOKEN_HDR.sub(lambda m: m.group(1) + _TOKEN_MASK, t)
+
+
+def mask_result(res):
+    """6l: a tool result on its way to a model / the next step: the API token is masked in it, whatever shape (plain text,
+    a `Parcali` keeping its guide/data split, a dict/list of text). Anything else passes unchanged."""
+    try:
+        if isinstance(res, str):
+            parts = getattr(res, "parcalar", None)
+            if parts is not None:
+                new = tuple((v, redact_token(t)) for v, t in parts)
+                return type(res)(new) if new != tuple(parts) else res
+            masked = redact_token(res)
+            return masked if masked != res else res
+        if isinstance(res, dict):
+            return {k: mask_result(v) for k, v in res.items()}
+        if isinstance(res, (list, tuple)):
+            return type(res)(mask_result(v) for v in res)
+    except Exception:  # noqa: BLE001, S110 — masking never breaks a tool call; the unmasked value is returned as before
+        pass
+    return res
+
+
 def redact(text: str) -> str:
     """Metin içindeki gizlileri `[gizli: tür]` yap. Bütün metin parola benzeriyse tamamı gizlenir."""
-    t = str(text or "")
+    t = redact_token(str(text or ""))
     if _password_like(t.strip()):
         return "[gizli: parola benzeri]"
     for kind, rx in _KEY_PATTERNS:

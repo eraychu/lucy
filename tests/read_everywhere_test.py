@@ -108,7 +108,7 @@ def test_brain_shield_path() -> None:
         def _karantina_tekrari(self, name, arguments):
             return ""
 
-        def _redline_execute(self, name, arguments, question, on_approval, kill_gen):
+        def _redline_execute(self, name, arguments, question, on_approval, kill_gen, **kw):
             ran.append((name, dict(arguments)))
             return "ÇALIŞTI"
 

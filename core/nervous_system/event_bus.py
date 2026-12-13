@@ -55,7 +55,7 @@ DONUS_RAPORU = "donus.raporu"
 # Lucy'nin kendi işi (core/mind/autonomy; Adım 4 S4.3; sözleşme v1):
 # {v, durum: basladi|bitti|beklemede|suruyor, gorev, is_id, will_id, hedef, sonuc, varlik}
 OZERK_IS = "ozerk.is"
-# Yaşam motoru bir kendiliğinden kararı yürüttü (core/mind/arbiter; Y1 ADR-058; sözleşme v1; kilit dışında):
+# Lucy's life loop executed one of her decisions (core/mind/self_act; one mind ADR-065; contract v2):
 # {v, secenek, tur, etkinlik, neden, kaynak, sonuc}
 YASAM_KARAR = "yasam.karar"
 # Step 5 (T2 owns the topic list; payload contracts in core/task_engine/contracts.py EVENTS):
@@ -71,13 +71,29 @@ SUREC_OLAYI = "surec.olayi"
 # Evidence vault capture/verdict (perception/evidence_vault): {v, mid, kanit_id, tur, sonuc}. Consumer: mission
 # record / ResultDesk (MM3).
 KANIT = "kanit"
+# A reflex moved her body (perception/reflex; vision §8C.6; 0 tokens): {v, tur: ses|imlec|ekran, girdi: 0..1 stimulus
+# strength, siddet: 0..1 drive after her inner state and habituation, yon: pencere|ekran|imlec|yok,
+# tepki: [goz, yuz], neden}. Consumers: the debug panel / logs; her own record is `core/mind/gesture.note_reflex`.
+BEDEN_REFLEKS = "beden.refleks"
+# A screen tool of the task engine started / ended (core/task_engine/step_runner._tek_karar_yurut; the chat loop's tools
+# come through `agent_events` tool_started/tool_finished): {v, durum: basladi|bitti, kimlik, arac, hedef: only the
+# target fields (window, pid, x, y, monitor), gorev: mission id}. Consumer: body/activity_gaze (her eyes follow the work).
+ARAC_CALISIYOR = "arac.calisiyor"
+# Her body's drawing process (the QtWebEngine renderer) died, hung or lost its WebGL context (body/renderer_guard.py):
+# {v, durum: coktu|geri_geldi|gelmedi, neden, saat, deneme, bekleyen}. `geri_geldi`/`gelmedi` close the incident.
+BEDEN_YENILENDI = "beden.yenilendi"
+# A sudden moment on Eray's screen or in his system sound (perception/fast_sense; instant spectator, 0 tokens, FACTS only):
+# {v, ani_id, tur: ekran|ses, guc: 0..1 above its own recent activity, fark, parlaklik, doygunluk, el_hareketi, ts,
+# monitor}. Consumers: perception/reflex (eyes), core/mind/initiative.moment (one look of her life loop).
+SAHNE_ANI = "scene.moment"
 
 TOPICS = frozenset({USER_ACTIVITY, LUCY_SPOKE, SCREEN_CHANGED,
                     SCENE_OBSERVED, HEARTBEAT_TICK, AUTONOMOUS_IMPULSE, USER_GAZE,
                     AUDIO_SPIKE, BOND_CHANGED, RECONCILIATION, AFFECTION_PULSE,
                     POSTURE_CHANGED, PHYSICAL_CONTACT, ACTIVITY_CHANGED,
                     PRESENCE_CHANGED, AFFECT_CHANGED, SCREEN_STATE, SCREEN_RIVAL_AI, WILL_STANCE,
-                    DONUS_RAPORU, OZERK_IS, YASAM_KARAR, SIGORTA, GOREV, SUREC_OLAYI, KANIT})
+                    DONUS_RAPORU, OZERK_IS, YASAM_KARAR, SIGORTA, GOREV, SUREC_OLAYI, KANIT, BEDEN_REFLEKS,
+                    BEDEN_YENILENDI, ARAC_CALISIYOR, SAHNE_ANI})
 
 
 @dataclass

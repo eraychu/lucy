@@ -291,6 +291,151 @@ def test_ipc() -> None:
           _raises(lambda: ipc.kodla("cagri", arac="a", args={"x": "z" * boot_src.SATIR_SINIRI}), ValueError))
 
 
+def test_ipc_api() -> None:
+    ok = ipc.coz(b'{"tur":"api","istek_id":3,"ad":"observe","args":{"a":[160],"k":{}},"fazla":1}')
+    check("ipc api: parsed, extra fields dropped",
+          ok == {"tur": "api", "istek_id": 3, "ad": "observe", "args": {"a": [160], "k": {}}}, str(ok))
+    check("ipc api: no args -> empty object", ipc.coz(b'{"tur":"api","istek_id":1,"ad":"zaman"}')["args"] == {})
+    check("ipc api: a list of args is accepted", ipc.coz(b'{"tur":"api","istek_id":1,"ad":"press","args":["a"]}')["args"] == ["a"])
+    bad = [b'{"tur":"api","istek_id":0,"ad":"x"}', b'{"tur":"api","istek_id":true,"ad":"x"}',
+           b'{"tur":"api","istek_id":"1","ad":"x"}', b'{"tur":"api","istek_id":1}', b'{"tur":"api","istek_id":1,"ad":5}',
+           b'{"tur":"api","istek_id":1,"ad":""}', b'{"tur":"api","istek_id":1,"ad":"Press"}',
+           b'{"tur":"api","istek_id":1,"ad":"a b"}', b'{"tur":"api","istek_id":1,"ad":"a.b"}',
+           b'{"tur":"api","istek_id":1,"ad":"__class__"}', ('{"tur":"api","istek_id":1,"ad":"' + "a" * 31 + '"}').encode(),
+           b'{"tur":"api","istek_id":1,"ad":"x","args":"str"}', b'{"tur":"api","istek_id":1,"ad":"x","args":5}',
+           b'{"tur":"api","istek_id":2147483648,"ad":"x"}']
+    check("ipc api: bad shapes -> ProtokolHatasi (the runner kills)",
+          all(_raises(lambda b=b: ipc.coz(b), ipc.ProtokolHatasi) for b in bad),
+          str([b for b in bad if not _raises(lambda b=b: ipc.coz(b), ipc.ProtokolHatasi)]))
+    check("boot: `api` is a child -> CORE type, `kontrol` is a kip",
+          "api" in boot_src.EXT_MESAJLARI and "api" not in boot_src.CORE_MESAJLARI and "kontrol" in boot_src.KIPLER)
+
+
+def _kontrol(kod: str, *, cevap=None, moduller=None, dur_after: int = 0) -> dict:
+    """Run the `kontrol` kip in a plain subprocess (no AppContainer; the real box is `tools/sandbox_eval`) and play
+    CORE: answer merhaba with the call, every `api` request through `cevap`."""
+    cmd = [sys.executable, "-I", "-B", str(runtime.boot_dizini() / boot_src.BOOT_ADI), "kontrol"]
+    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)  # noqa: S603
+    out: dict = {"api": [], "log": [], "sonuc": None, "hata": None, "bitti": False, "dur": False}
+    t_end = time.monotonic() + 30
+    try:
+        while time.monotonic() < t_end:
+            b = ipc.satir_oku(p.stdout)
+            if b is None:
+                break
+            m = ipc.coz(b)
+            t = m["tur"]
+            if t == "merhaba":
+                args = {"kod": kod, **({"moduller": moduller} if moduller is not None else {})}
+                p.stdin.write(ipc.kodla("cagri", arac="kontrol", args=args))
+            elif t == "api":
+                out["api"].append((m["ad"], m["args"]))
+                if dur_after and len(out["api"]) >= dur_after:
+                    p.stdin.write(ipc.kodla("dur"))
+                    out["dur"] = True
+                else:
+                    p.stdin.write(ipc.kodla("cevap", istek_id=m["istek_id"],
+                                            **({"hata": "yok"} if cevap == "hata" else
+                                               {"deger": cevap(m["ad"], m["args"]) if cevap else None})))
+            elif t == "log":
+                out["log"].append(m["metin"])
+            elif t == "sonuc":
+                out["sonuc"] = m["deger"]
+            elif t == "hata":
+                out["hata"] = m
+            elif t == "bitti":
+                out["bitti"] = True
+                break
+            p.stdin.flush()
+        out["exit"] = p.wait(10)
+    finally:
+        p.kill()
+        for f in (p.stdin, p.stdout, p.stderr):
+            f.close()
+    return out
+
+
+def test_kontrol(src: Path) -> None:
+    runtime.ensure_runtime()
+    kod = ("def run(api):\n    import math\n    t = api.zaman()\n    ok = api.press('a', hold_ms=40)\n"
+           "    print('merhaba', math.floor(2.5))\n    return {'t': t, 'ok': ok}\n")
+    r = _kontrol(kod, cevap=lambda ad, a: 1.5 if ad == "zaman" else True)
+    check("kontrol: run(api) result -> sonuc, bitti", r["bitti"] and r["sonuc"] == {"t": 1.5, "ok": True}, str(r))
+    check("kontrol: api.<ad>(*a, **k) -> api{ad, args:{a, k}} in order",
+          r["api"] == [("zaman", {"a": [], "k": {}}), ("press", {"a": ["a"], "k": {"hold_ms": 40}})], str(r["api"]))
+    check("kontrol: print -> log message", r["log"] == ["merhaba 2"], str(r["log"]))
+    r = _kontrol("def run(api):\n    x = 0\n    return 1 / x\n")
+    h = r["hata"] or {}
+    check("kontrol: exception -> hata with the trace of HER code only",
+          h.get("tip") == "ZeroDivisionError" and h.get("iz") == "3:run: return 1 / x" and r["sonuc"] is None, str(h))
+    r = _kontrol("def run(api):\n    def f(n):\n        return g(n)\n    def g(n):\n        return 1 / n\n    return f(0)\n")
+    iz = (r["hata"] or {}).get("iz", "")
+    check("kontrol: nested frames are listed, SDK frames never", iz.count("|") == 2 and "lucy_ext" not in iz
+          and "lucy_boot" not in iz, iz)
+    r = _kontrol("def run(api:\n    pass\n")
+    check("kontrol: syntax error -> hata at its line", (r["hata"] or {}).get("tip") == "SyntaxError"
+          and (r["hata"] or {}).get("iz") == "1:sozdizimi", str(r["hata"]))
+    check("kontrol: no run(api) -> hata", _kontrol("x = 1\n")["hata"] is not None)
+    check("kontrol: no code -> hata", _kontrol("   \n")["hata"] is not None)
+    gone = ["open", "exec", "eval", "compile", "input", "breakpoint", "help", "exit", "quit", "globals", "locals", "vars",
+            "getattr", "setattr", "delattr"]
+    body = "".join(f"    try:\n        {n}\n        r['{n}'] = 'present'\n    except NameError:\n        r['{n}'] = 'absent'\n"
+                   for n in gone)
+    kod = ("def run(api):\n    r = {}\n" + body + "    for m in ('os', 'ctypes', 'sys', 'subprocess', 'builtins'):\n"
+           "        try:\n            __import__(m)\n            r[m] = 'imported'\n        except ImportError:\n"
+           "            r[m] = 'refused'\n    import math, random, time, collections, itertools, functools, heapq, bisect, "
+           "statistics\n    r['allowed'] = 'ok'\n    return r\n")
+    res = _kontrol(kod)["sonuc"] or {}
+    check("kontrol: stripped builtins are absent", all(res.get(n) == "absent" for n in gone),
+          str({n: res.get(n) for n in gone if res.get(n) != "absent"}))
+    check("kontrol: import allow-list (default modules ok, os/ctypes/sys/subprocess refused)",
+          res.get("allowed") == "ok" and all(res.get(m) == "refused" for m in ("os", "ctypes", "sys", "subprocess",
+                                                                           "builtins")), str(res))
+    res = _kontrol("def run(api):\n    import math\n    return 1\n", moduller=["random"])
+    check("kontrol: CORE's module list replaces the default allow-list",
+          (res["hata"] or {}).get("tip") == "ImportError" and res["sonuc"] is None, str(res["hata"]))
+    res = _kontrol("def run(api):\n    try:\n        api.sakla()\n    except Exception as e:\n        return str(e)\n",
+                   cevap="hata")
+    check("kontrol: a CORE refusal (cevap.hata) is an exception in her code, never a hint", res["sonuc"] == "yok",
+          str(res))
+    res = _kontrol("def run(api):\n    api.zaman()\n    api.zaman()\n    return 1\n", dur_after=1)
+    check("kontrol: `dur` ends the run at once with exit 0 and no result",
+          res["dur"] and res["exit"] == 0 and res["sonuc"] is None and not res["bitti"], str(res))
+    res = _kontrol("def run(api):\n    for i in range(500):\n        print('x', i)\n    return 0\n")
+    check("kontrol: print forwarded lines are bounded", len(res["log"]) == boot_src_kontrol_print(), str(len(res["log"])))
+    res = _kontrol("def run(api):\n    return {1, 2}\n")
+    check("kontrol: a non-JSON return value becomes its repr", isinstance(res["sonuc"], str), str(res["sonuc"]))
+    res = _kontrol("def run(api):\n    return api._x\n")
+    check("kontrol: api names starting with _ do not exist (no attribute walk)",
+          (res["hata"] or {}).get("tip") == "AttributeError", str(res["hata"]))
+
+
+def boot_src_kontrol_print() -> int:
+    m = re.search(r"KONTROL_PRINT_SATIR = (\d+)", boot_src.SDK_SRC)
+    return int(m.group(1)) if m else -1
+
+
+def test_runner_rejects_api() -> None:
+    """An `api` message outside the `kontrol` mode (a normal extension run) is a protocol error: the job is killed."""
+    FAKE.ozel_cmd = [sys.executable, "-c", _API_SPAM]
+    try:
+        argv = [str(runtime.yorumlayici()), "-I", "-B", str(runtime.boot_dizini() / boot_src.BOOT_ADI), "cagri"]
+        s = runner._kos(argv, eid="apispam", prof=FAKE.profil("apispam"), kip="cagri",
+                        cagri=ipc.kodla("cagri", arac="a", args={}))
+        check("runner: an api request in a normal run -> killed as a protocol error",
+              s.olduruldu and "api" in s.neden and not s.ok, f"{s.neden}")
+    finally:
+        FAKE.ozel_cmd = None
+
+
+_API_SPAM = ("import sys, json, time\n"
+             "w = sys.stdout.buffer\n"
+             "w.write(json.dumps({'tur': 'merhaba', 'surum': 1, 'kip': 'cagri'}).encode() + b'\\n'); w.flush()\n"
+             "sys.stdin.buffer.readline()\n"
+             "w.write(json.dumps({'tur': 'api', 'istek_id': 1, 'ad': 'press', 'args': {}}).encode() + b'\\n'); w.flush()\n"
+             "time.sleep(20)\n")
+
+
 def test_runtime(src: Path) -> None:
     calls: list = []
 
@@ -752,7 +897,8 @@ def main() -> int:
         src = _fake_python()
         runner._sistem_ayarla_for_tests(FAKE)
         with patch.object(runtime, "_kaynak", return_value=src):
-            for t in (test_ipc, lambda: test_runtime(src), test_venv, test_run_cagri, test_run_venv_interpreter,
+            for t in (test_ipc, test_ipc_api, lambda: test_runtime(src), test_venv, test_run_cagri, lambda: test_kontrol(src),
+                      test_runner_rejects_api, test_run_venv_interpreter,
                       test_kip_test, test_broker_and_llm, test_model_policy, test_concurrency, test_gsec, test_source_audit):
                 t()
         check("fake sandbox: argv[0] always under the root", not FAKE.violations, str(FAKE.violations[:3]))

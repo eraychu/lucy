@@ -165,11 +165,9 @@ def main() -> int:
         page.set_viewport_size({"width": 300, "height": 450})
         page.wait_for_timeout(300)
 
-        # Debug paneli + hitTest
-        panel = page.evaluate(
-            "() => !!document.getElementById('lucy-debug-toggle')"
-            " && !!document.getElementById('lucy-debug-drawer')")
-        check("debug paneli DOM", bool(panel))
+        # hitTest (the "⚙ Test" drawer left the desktop pet 2026-11-29; it lives in the PC page's Geliştirici tab)
+        panel = page.evaluate("() => !!document.getElementById('lucy-debug-toggle')")
+        check("masaüstünde test düğmesi yok", not panel)
         ht = page.evaluate("() => window.__lucy.debug.hitTest(0, -0.25)")
         check("hitTest bölgesi", bool(ht) and ht.get("region") in ("waist", "chest", "legs"), f"{ht}")
         b.close()

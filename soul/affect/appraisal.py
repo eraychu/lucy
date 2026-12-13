@@ -76,14 +76,14 @@ def recent(data: dict, kind: str, within_sec: float, now: float | None = None) -
                if a.get("kind") == kind and t - float(a.get("t") or 0.0) <= within_sec)
 
 
-# C6 T5a: a tone entry counts as Eray's current state this long (engineering; snapshot + arbiter read it).
+# C6 T5a: a tone entry counts as Eray's current state this long (engineering; snapshot + her life loop read it).
 TON_TAZE_SN = 600
 
 
 def _tone(data: dict, label: str, now: float, hal: tuple = (), emin: bool = True) -> None:
     """One ring entry per utterance (C6 T5a): the trigger label merged with Understanding's state labels (`hal`,
-    `core.understanding.schema.ton_etiketleri`). `tone` is the comma-joined label string (arbiter `_tonlar` splits
-    it); `emin` False = Understanding was unsure of the reading."""
+    `core.understanding.schema.ton_etiketleri`). `tone` is the comma-joined label string (her life loop reads it as
+    text); `emin` False = Understanding was unsure of the reading."""
     labels: list[str] = []
     for x in (label, *hal):
         if x and x not in labels:
@@ -117,11 +117,12 @@ def utterance(data: dict, text: str, trigger: str, apology_q: float = 0.0, now: 
 
 
 def insult_severity(sid: float | None) -> float:
-    """F6: weight of the insult grievance. A mild complaint is a light grievance, a harsh word a deep one; the midpoint
-    (siddet 0.5) keeps the old fixed weight 0.55. None (word path, no perceived harshness) = 0.55."""
+    """F6: weight of the insult grievance = the harshness Understanding reported (a 0.2 is a light grievance, a harsh
+    word ~0.85 a deep one; it was `0.15 + 0.8·sid`, a flat base that made a 0.2 remark a 0.31 grievance). None (word
+    path, no perceived harshness) = fixed 0.55."""
     if sid is None:
         return 0.55
-    return round(0.15 + 0.8 * max(0.0, min(1.0, float(sid))), 3)
+    return round(max(0.0, min(1.0, float(sid))), 3)
 
 
 def _utterance(data: dict, text: str, trigger: str, apology_q: float, t: float, leaving: bool | None,
@@ -389,7 +390,9 @@ def touch(data: dict, kind: str, region: str, intensity: float, now: float | Non
 
 # ------------------------------------------------------------------ varlık (core/presence)
 def absence(data: dict, minutes: float, bond: str, now: float | None = None) -> dict:
-    """Eray döndü: ne kadar yoktu, haber vermiş miydi, bağ ne kadar yakın. Döndürür: eksen değişimleri."""
+    """Eray döndü: ne kadar yoktu (yalnız onun gördüğü kısmı), haber vermiş miydi, bağ ne kadar yakın. Döndürür: eksen
+    değişimleri. A real absence is not an offence (Eray 2026-11-29: the "you vanished for 73 minutes" remark at every
+    restart was artificial): it may bring missing him and gladness at his return, never a grievance."""
     t = _now(now)
     m = max(0.0, float(minutes))
     left_at = t - m * 60.0
@@ -403,10 +406,6 @@ def absence(data: dict, minutes: float, bond: str, now: float | None = None) -> 
         deltas.update(valence=0.06, energy=0.08, playful=0.04)
     effect = "özlem ve dönüşüne sevinme" if close else "fark etme"
     cause = f"Eray yaklaşık {m:.0f} dk bilgisayarın başında yoktu, döndü" + (" (gideceğini söylemişti)" if noticed else "")
-    if m >= 60 and not noticed:
-        G.open_(data, "absence", f"haber vermeden {m:.0f} dk ortadan kayboldu", 0.2 if close else 0.1, t)
-        deltas["hurt"] = 0.10 if close else 0.04
-        effect = "özlem ve hafif sitem" if close else "hafif sitem"
     record(data, "absence", cause, effect, 0.5, t)
     return deltas
 

@@ -1,0 +1,4 @@
+{"id":"own_a2_cheer","title":"İki kol havada sevinç","meaning":{"does":"İki kolunu da yukarı, başının üstüne kaldırıp yumruk yapar; hafifçe geriye açılır.","short":"sevinç çığlığı","you_did":"kollarımı havaya kaldırdım","feelings":["coşku"],"fit":{"happy":0.9},"kind":"abartili"},
+"layer":"upper","tempo":100,"steps":[
+{"beats":0.8,"ease":"snap","hand_r":{"at":"up"},"hand_l":{"at":"up"},"fingers_r":"fist","fingers_l":"fist","lean":-0.3,"head":"up","expr":{"happy":0.9}},
+{"hold":1,"beats":0.5,"lean":-0.1}]}

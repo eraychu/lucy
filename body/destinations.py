@@ -17,8 +17,12 @@ Biçimler:
 from __future__ import annotations
 
 import math
+import threading
+import time
 
-NIYETLER = ("kesif",)
+# Sense of space (§8C.7): where she places herself because of Eray's focus and cursor — see the section at the end.
+UZAY_NIYETLERI = ("kenara_cekil", "ortaya_gel", "yaklas", "imlece_git")
+NIYETLER = ("kesif",) + UZAY_NIYETLERI
 # Mühendislik (davranış sayısı değil): yedek tercih, persona okunamazsa. Gerçek değer persona `ic_dunya.hareket`.
 _YEDEK_TERCIH = 2.0
 
@@ -95,12 +99,15 @@ def yandaki(monitors: list[dict], pet: dict, ekran: str) -> list[dict]:
 
 
 def resolve(niyet: str, pet: dict, monitors: list[dict], windows: list, rng, tercih: float | None = None,
-            ekran: str = "") -> dict | None:
+            ekran: str = "", imlec: tuple | None = None) -> dict | None:
     """Niyetin somut yeri: `{"x": gövde ortası, "monitor": ad}` ya da uygun yer yoksa None. `ekran` (sol / sag /
     diger): yalnız o yöndeki monitörler aday olur (`yandaki`); o yönde monitör yoksa None, boş yer yoksa pencereleri
-    en az örttüğü yer (doğrudan istek pencere yüzünden başarısız olmaz)."""
+    en az örttüğü yer (doğrudan istek pencere yüzünden başarısız olmaz). Uzay niyetleri (`UZAY_NIYETLERI`): yer Eray'ın
+    etkin penceresi ve imleciyle (`imlec`, yoksa Qt'den) bağlantılı çözülür, sonuç `yer/yone/konum` ile döner."""
     if niyet not in NIYETLER or not monitors:
         return None
+    if niyet in UZAY_NIYETLERI:
+        return _uzay_yeri(niyet, pet, monitors, windows, rng, imlec)
     if ekran:
         monitors = yandaki(monitors, pet, ekran)
         if not monitors:
@@ -361,3 +368,227 @@ def pick_seat(seats: list[dict], rng, keskinlik: float | None = None) -> dict | 
             return s
         u -= wt
     return pool[-1]
+
+
+# ---------------------------------------------------------------- sense of space (§8C.7)
+# Where she places herself because of what Eray is doing: out of his way (`kenara_cekil`), into the open middle
+# (`ortaya_gel`), beside the window he looks at (`yaklas`), next to his cursor (`imlece_git`, one leg of the chase that
+# `core/mind/body_fiils` runs). Same K4 split as `kesif`: the backend says the intent, the shell collects the real
+# geometry and calls `resolve`. Her mind decides WHETHER and WHEN (the life loop's `git`); this module only says where,
+# from geometry. Candidates are scored like the K8 seats (`izle_params`: the covering penalty, the travel effort, the
+# sharpness of the draw are persona numbers); the active window is never covered if any spot avoids it.
+_PET_ORANI = 1.5           # engineering: window height / width (pet_config YUKSEKLIK / GENISLIK) when `pet` has no "h"
+_KOSE_TOL = 4              # px: a floor spot within this of a work-area end is "the corner"
+
+_KAYIT_LOCK = threading.Lock()
+_KAYIT: dict = {"monitors": [], "aktif": None, "imlec": None, "at": 0.0, "son": {}}
+
+
+def yerlesim() -> dict:
+    """The layout the shell resolved against last (Qt logical px): `monitors`, the `aktif` window box, the `imlec`
+    (cursor), `at`; `son` = the last space place chosen ({niyet, x, monitor, yer, yone, konum, at}). The shell writes it
+    inside `resolve`; the backend (her words about where she is) only reads it."""
+    with _KAYIT_LOCK:
+        return {"monitors": [dict(m) for m in _KAYIT["monitors"]], "aktif": _KAYIT["aktif"], "imlec": _KAYIT["imlec"],
+                "at": _KAYIT["at"], "son": dict(_KAYIT["son"])}
+
+
+def son_yer(niyet: str = "", since: float = 0.0) -> dict | None:
+    """The last space place chosen, if it is `niyet` (any when empty) and newer than `since`."""
+    with _KAYIT_LOCK:
+        s = dict(_KAYIT["son"])
+    if not s or (niyet and s.get("niyet") != niyet) or float(s.get("at") or 0.0) < float(since):
+        return None
+    return s
+
+
+def reset_for_tests() -> None:
+    with _KAYIT_LOCK:
+        _KAYIT.update(monitors=[], aktif=None, imlec=None, at=0.0, son={})
+
+
+def _kayit_yaz(monitors, aktif, imlec, son: dict | None = None) -> None:
+    with _KAYIT_LOCK:
+        _KAYIT.update(monitors=[{"ad": m.get("ad"), "geom": tuple(m["geom"])} for m in monitors], aktif=aktif,
+                      imlec=imlec, at=time.time())
+        if son is not None:
+            _KAYIT["son"] = dict(son, at=time.time())
+
+
+def _imlec_oku() -> tuple[float, float] | None:
+    """The cursor in Qt logical px (the shell's coordinate space). GUI thread only (the shell's `_roam_destination`
+    calls `resolve` there); no Qt or no application -> None (tests pass `imlec`)."""
+    try:
+        from PySide6.QtGui import QCursor, QGuiApplication
+
+        if QGuiApplication.instance() is None:
+            return None
+        p = QCursor.pos()
+        return float(p.x()), float(p.y())
+    except (ImportError, RuntimeError, AttributeError):
+        return None
+
+
+def _aktif_kutu(windows: list) -> tuple[float, float, float, float] | None:
+    for w in windows or []:
+        if _get(w, "active", False):
+            return _box(w)
+    return None
+
+
+def _monitor_adi(monitors: list[dict], m: dict) -> str:
+    """Her words for a monitor, possessive ("sol monitörün", "ekranın"): by the order along x (the same naming as the
+    shell's place line `_screen_place`)."""
+    order = sorted(monitors, key=lambda k: k["geom"][0])
+    if len(order) < 2:
+        return "ekranın"
+    i = next((j for j, k in enumerate(order) if k["geom"] == m["geom"]), 0)
+    if i == 0:
+        return "sol monitörün"
+    if i == len(order) - 1:
+        return "sağ monitörün"
+    return "orta monitörün" if len(order) == 3 else f"{i + 1}. monitörün"
+
+
+def konum_tarifi(x: float, m: dict, monitors: list[dict], pw: float) -> dict:
+    """Where on the floor of monitor `m` a body centred at `x` stands, in her words: {"yer": "sağ monitörün sağ alt
+    köşesi", "yone": "...köşesine", "konum": "...köşesinde"} (a corner when the body touches a work-area end)."""
+    mx, _my, mw, _mh = m["geom"]
+    half = pw / 2.0
+    tol = max(float(_KOSE_TOL), pw / 8.0)
+    if x - half - mx <= tol:
+        govde, ek = "sol alt köşesi", ("ne", "nde")
+    elif (mx + mw) - (x + half) <= tol:
+        govde, ek = "sağ alt köşesi", ("ne", "nde")
+    else:
+        f = (x - mx) / max(1.0, float(mw))
+        govde = "alt kenarının " + ("sol yanı" if f < 1 / 3 else "sağ yanı" if f > 2 / 3 else "ortası")
+        ek = ("na", "nda")
+    yer = f"{_monitor_adi(monitors, m)} {govde}"
+    return {"yer": yer, "yone": yer + ek[0], "konum": yer + ek[1]}
+
+
+def _bos_araliklar(m: dict, pw: float, ph: float, engeller: list) -> list[tuple[float, float]]:
+    """Free spans of one monitor's floor (body-centre x): the body box clear of every obstacle box that reaches the
+    floor zone. A monitor narrower than her has none."""
+    mx, my, mw, mh = m["geom"]
+    half = pw / 2.0
+    floor = float(my + mh)
+    if mw <= pw:
+        return []
+    spans = [(mx + half, mx + mw - half)]
+    for b in engeller:
+        if b[3] > floor - ph and b[1] < floor:
+            spans = _subtract(spans, (b[0] - half, b[2] + half))
+    return [(lo, hi) for lo, hi in spans if hi >= lo]
+
+
+def _drawn(cands: list[tuple[float, float, dict]], rng, keskinlik: float) -> tuple[float, dict] | None:
+    """One candidate drawn by score (`skor ** keskinlik`): mostly the best, sometimes another good one (ADR-044).
+    cands: (skor, x, monitor). All-zero scores -> the best by the raw order (nothing is good; the least bad)."""
+    if not cands:
+        return None
+    wts = [max(0.0, c[0]) ** max(0.0, keskinlik) for c in cands]
+    tot = sum(wts)
+    if tot <= 0.0:
+        c = max(cands, key=lambda c: c[0])
+        return c[1], c[2]
+    u = rng.random() * tot
+    for c, wt in zip(cands, wts):
+        if u <= wt:
+            return c[1], c[2]
+        u -= wt
+    return cands[-1][1], cands[-1][2]
+
+
+def _uzay_yeri(niyet: str, pet: dict, monitors: list[dict], windows: list, rng, imlec: tuple | None) -> dict | None:
+    """The concrete floor spot of a space intent: {"x": body centre, "monitor", "yer", "yone", "konum", "niyet"} or
+    None (no honest place: the shell reports `yer_yok`). Pure given `imlec` (read from Qt only when not passed)."""
+    p = izle_params()
+    pw = float(max(1, int(pet.get("w") or 0)))
+    ph = float(pet.get("h") or pw * _PET_ORANI)
+    half = pw / 2.0
+    cx0 = float(pet.get("x") or 0) + half
+    aktif = _aktif_kutu(windows)
+    cur = imlec if imlec is not None else _imlec_oku()
+    _kayit_yaz(monitors, aktif, cur)
+    full = aktif is not None and tam_ekran(aktif, monitors)
+    ref = max(1.0, p["gorus_olcek"] * ph)
+    engeller = [aktif] if aktif else []
+
+    def kutu(x: float, m: dict) -> tuple[float, float, float, float]:
+        floor = float(m["geom"][1] + m["geom"][3])
+        return (x - half, floor - ph, x + half, floor)
+
+    def ortme(b) -> float:
+        return min(1.0, _inter(b, aktif) / max(1.0, _area(b))) if aktif else 0.0
+
+    def yol(x: float) -> float:
+        return abs(x - cx0) / ph
+
+    cands: list[tuple[float, float, dict]] = []
+    if niyet == "kenara_cekil":
+        # Out of his way: the farthest ends of the free floor from his window and cursor, nearer ends preferred.
+        refs = ([aktif] if aktif else []) + ([(cur[0], cur[1], cur[0], cur[1])] if cur else [])
+        for m in monitors:
+            mx, _my, mw, _mh = m["geom"]
+            spans = _bos_araliklar(m, pw, ph, engeller)
+            xs = [v for lo, hi in spans for v in (lo, hi)] or ([mx + half, mx + mw - half] if mw > pw else [])
+            for x in dict.fromkeys(xs):
+                b = kutu(x, m)
+                yeter = 1.0
+                for r in refs:
+                    g = _gap(b, r) / ref
+                    yeter *= g / (1.0 + g)      # out of the way: 0 touching, saturating with distance
+                skor = yeter * (1.0 - ortme(b)) ** p["ortme_cezasi"] / (1.0 + p["yol_emegi"] * yol(x))
+                cands.append((skor, x, m))
+    elif niyet == "yaklas":
+        # Beside the window he looks at, not on its content: the nearest free floor spot to it (never fullscreen).
+        if aktif is None or full:
+            return None
+        for m in monitors:
+            for lo, hi in _bos_araliklar(m, pw, ph, engeller):
+                wc = (aktif[0] + aktif[2]) / 2.0
+                x = min(max(wc, lo), hi)
+                b = kutu(x, m)
+                if ortme(b) > 0.0:
+                    continue
+                gorus = 1.0 / (1.0 + _gap(b, aktif) / ref)
+                cands.append((gorus / (1.0 + p["yol_emegi"] * yol(x)), x, m))
+    elif niyet == "ortaya_gel":
+        # The open middle of the monitor he is on (else the cursor's, else hers); not over what he looks at.
+        if full:
+            return None
+        pt = ((aktif[0] + aktif[2]) / 2.0, (aktif[1] + aktif[3]) / 2.0) if aktif else cur
+        m = (_monitor_at(monitors, pt[0], pt[1]) if pt else None) or next(
+            (k for k in monitors if k["geom"][0] <= cx0 < k["geom"][0] + k["geom"][2]), monitors[0])
+        mx, _my, mw, _mh = m["geom"]
+        centre = mx + mw / 2.0
+        for lo, hi in _bos_araliklar(m, pw, ph, engeller):
+            n = max(1, int((hi - lo) // max(1.0, half / 2.0)))
+            for i in range(n + 1):
+                x = lo + (hi - lo) * i / n
+                mitte = max(0.0, 1.0 - abs(x - centre) / max(1.0, mw / 2.0 - half))
+                cands.append(((0.05 + mitte) / (1.0 + p["yol_emegi"] * yol(x)), x, m))
+    elif niyet == "imlece_git":
+        # Beside his cursor on the floor of the monitor it is on; the window he works in stays uncovered.
+        if cur is None or full:
+            return None
+        m = _monitor_at(monitors, cur[0], cur[1]) or next(
+            (k for k in monitors if k["geom"][0] <= cur[0] < k["geom"][0] + k["geom"][2]), None)
+        if m is None:
+            return None
+        spans = _bos_araliklar(m, pw, ph, engeller)
+        if not spans:
+            return None
+        x = min((min(max(cur[0], lo), hi) for lo, hi in spans), key=lambda v: abs(v - cur[0]))
+        cands.append((1.0, x, m))
+    pick = _drawn(cands, rng, p["keskinlik"])
+    if pick is None:
+        return None
+    x, m = pick
+    x = _inside(x, math.ceil(m["geom"][0] + half), math.floor(m["geom"][0] + m["geom"][2] - half))
+    yer = konum_tarifi(x, m, monitors, pw)
+    out = dict(yer, x=x, monitor=str(m.get("ad") or ""), niyet=niyet)
+    _kayit_yaz(monitors, aktif, cur, son=out)
+    return out

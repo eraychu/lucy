@@ -124,8 +124,59 @@ def last_dom() -> dict | None:
                 "items": [dict(i) for i in _LAST_DOM["items"]], "frames": [dict(f) for f in _LAST_DOM["frames"]]}
 
 
+# Actions that put a window on screen or act on the visible page of Lucy's headed browser: refused while a kernel-anti-cheat-
+# protected game runs (PLAY_LOOP_DESIGN AM-1, F2). Headless `render` / URL `download`, `read` and `close` have no window.
+_HEADED_ACTIONS = frozenset({"open", "state", "click", "type", "scroll", "back"})
+
+
+def _game_refusal(action: str, kwargs: dict, fresh: bool) -> str:
+    """"" or the anti-cheat refusal line for a headed action; the entry of a call reads fresh, a queued one reuses the
+    sensor's ~1 s reading. Unreadable = "" (not blocking). No override."""
+    if action not in _HEADED_ACTIONS and not (action == "download" and kwargs.get("element_id") is not None):
+        return ""
+    try:
+        from perception import anticheat
+
+        game = anticheat.protected_game(fresh)
+        return anticheat.refusal_line(game, "Tarayıcı penceresi açılmadı, sayfaya eylem yapılmadı.") if game else ""
+    except Exception:  # noqa: BLE001
+        _swallowed()
+        return ""
+
+
+class _Proof:
+    """`hands.focus_free`: the untouched proof of a headed browser action (pointer + foreground before / after, what Eray's
+    hands did meanwhile) and the foreground given back when the first launch of her window took it while he was using the
+    PC. Facts for Lucy, never a verdict."""
+
+    def __init__(self, first_launch: bool):
+        from tools import uia_hands
+
+        self.be = uia_hands.BACKEND
+        self.mod = uia_hands
+        self.his = self.be.his_window() if first_launch else (0, "")
+        self.before = {"cursor": self.be.cursor(), "fg": self.be.foreground()}
+        self.t0 = self.be.hand_t0()
+
+    def end(self) -> str:
+        after = {"cursor": self.be.cursor(), "fg": self.be.foreground()}
+        line = self.mod.untouched_line(self.before, after)
+        back = self.be.give_back(self.his, after["fg"]) if self.his[0] else ""
+        hand = self.be.hand_fact(self.t0)
+        return "\n" + "Odak/imleç kanıtı: " + line + back + hand if (line or back or hand) else ""
+
+
+def _focus_free() -> bool:
+    try:
+        return bool(config.get("hands.focus_free"))
+    except Exception:  # noqa: BLE001
+        _swallowed()
+        return False
+
+
 class _BrowserActor:
-    def __init__(self):
+    def __init__(self, headed: bool = True):
+        self._headed = headed   # False = the headless background actor (no window, no anti-cheat gate)
         self._cmd_q = queue.Queue()
         self._thread = None
         self._lock = threading.Lock()
@@ -160,13 +211,20 @@ class _BrowserActor:
             except Exception:
                 _swallowed()
             order += [{"channel": "msedge"}, {"channel": "chrome"}, {}]
+            launch_args = ["--start-maximized"]
+            try:   # Eray's request (`desk.home_monitor`): her own browser window opens on that monitor
+                from tools import desk_home
+
+                launch_args += desk_home.browser_launch_args()
+            except Exception:
+                _swallowed()
             for opts in order:
                 try:
                     self._context = self._pw.chromium.launch_persistent_context(
                         user_data_dir=str(PROFILE_DIR),
                         headless=False,
                         no_viewport=True,
-                        args=["--start-maximized"],
+                        args=launch_args,
                         timeout=12000,
                         **opts,
                     )
@@ -430,6 +488,12 @@ class _BrowserActor:
                 self._cmd_q.task_done()
                 break
             action, kwargs, done_ev, box = item
+            late = _game_refusal(action, kwargs, fresh=False) if self._headed else ""
+            if late:   # a game started while the command waited in the queue
+                box["res"] = late
+                done_ev.set()
+                self._cmd_q.task_done()
+                continue
             if box.get("abandoned"):
                 # The caller timed out and was told so: running it now would act on a page state nobody is
                 # looking at (a stale click/type), so it is dropped, never run late.
@@ -445,6 +509,16 @@ class _BrowserActor:
                 self._cmd_q.task_done()
 
     def call(self, action, _timeout: float = 35.0, **kwargs):
+        if self._headed:
+            block = _game_refusal(action, kwargs, fresh=True)
+            if block:   # before the worker, the launch or any page action
+                return block
+        proof = None
+        if self._headed and action in _HEADED_ACTIONS and _focus_free():
+            try:
+                proof = _Proof(first_launch=self._context is None)
+            except Exception:  # noqa: BLE001
+                _swallowed()
         self._ensure_worker()
         done_ev = threading.Event()
         box = {"res": ""}
@@ -453,7 +527,13 @@ class _BrowserActor:
             box["abandoned"] = True   # still queued -> skipped; already running -> its result is discarded
             return (f"TARAYICI ZAMAN AŞIMI: İşlem {int(_timeout)} saniyede tamamlanamadı; "
                     "sırada bekliyorsa iptal edildi.")
-        return box["res"]
+        res = box["res"]
+        if proof is not None and isinstance(res, str):
+            try:
+                res += proof.end()
+            except Exception:  # noqa: BLE001
+                _swallowed()
+        return res
 
     def close(self):
         if self._thread is not None and self._thread.is_alive():
@@ -467,7 +547,7 @@ class _BrowserActor:
 _ACTOR = _BrowserActor()
 # Headless background work (render, URL download) gets its own worker thread + sync_playwright instance (the sync API
 # is bound to one thread), so a long render/download never blocks Eray's visible-browser commands on _ACTOR.
-_BG_ACTOR = _BrowserActor()
+_BG_ACTOR = _BrowserActor(headed=False)
 
 
 def browser_open(url: str) -> str:

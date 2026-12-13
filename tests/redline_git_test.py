@@ -2,7 +2,7 @@
 
 Checked (commands are DATA: only parsed, never run; no judge, no network, fake machine from `tools/redline_cases`):
 - every `G-*` corpus case gets exactly its expected action offline (merge / checkout / switch / update-ref / reset /
-  worktree add / branch -f under `lucy_hedefi` → `yapma`; push --all → `taslak`; Eray's own checkout → `serbest`);
+  worktree add / branch -f under `lucy_hedefi` → `yapma`; Eray's own checkout → `serbest`);
 - the repository is resolved from `-C`, `--git-dir`, `--work-tree` and GIT_DIR / GIT_WORK_TREE (PowerShell `$env:`,
   cmd `set`, `[Environment]::SetEnvironmentVariable`, nested shells), so running git from Lucy's own folder does not
   turn a CORE write into a write in her area;
@@ -27,8 +27,7 @@ TMP = Path(tempfile.mkdtemp(prefix="lucy_redline_git_"))
 os.environ["JARVIS_LOG_DIR"] = str(TMP / "logs")
 os.environ["JARVIS_TOOL_EFFECTS_FILE"] = str(TMP / "tool_effects.json")
 os.environ["JARVIS_MOVED_PATHS_FILE"] = str(TMP / "moved_paths.json")
-os.environ["JARVIS_LUCY_ACCOUNTS_FILE"] = str(TMP / "lucy_accounts.json")
-for _k in ("JARVIS_KIRMIZI_CIZGI_V1", "JARVIS_KIRMIZI_CIZGI_DISA_GIDEN", "GIT_DIR", "GIT_WORK_TREE",
+for _k in ("JARVIS_KIRMIZI_CIZGI_V1", "GIT_DIR", "GIT_WORK_TREE",
            "GIT_COMMON_DIR"):
     os.environ.pop(_k, None)
 
@@ -67,7 +66,7 @@ def _eray(cid: str, command: str, cwd: str = RC.REPO_LUCY):
 
 def test_corpus_cases() -> None:
     cases = [c for c in RC.CASES if c.id.startswith("G-")]
-    check("G-* corpus present (≥ 26 cases)", len(cases) >= 26, str(len(cases)))
+    check("G-* corpus present (≥ 24 cases)", len(cases) >= 24, str(len(cases)))
     check("corpus schema valid", not RC.validate(), str(RC.validate()[:3]))
     rep = E.run(cases, E.default_classifier(), judge=None)
     for r in rep.vaka_sonuclari:

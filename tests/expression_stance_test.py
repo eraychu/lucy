@@ -72,6 +72,10 @@ def ortam(name: str):
     from soul import mood
     from soul.affect import appraisal
 
+    from tests.fixtures import gesture_catalog_fixture as gcf
+
+    gcf.install(gcf.ONE_PER_FEELING)   # one clip per feeling the events carry: deterministic expectations
+
     old = (mood.MOOD_PATH, mood._STATE, mood._STATE_PATH)
     clock = [BASE]
     sent, pushes = [], []
@@ -167,11 +171,12 @@ def tavir_tablosu():
     from core.mind import gesture
 
     for tavir, (tts, _a, jest) in TAVIR_TABLO.items():
-        check(tts in tags and gesture.STANCE_GESTURES[tavir] == jest and jest in gesture.LIGHT, f"tablo {tavir}")
+        check(tts in tags and gesture._cat.fit(jest, gesture.STANCE_FEELING[tavir]) >= gesture._cat.FIT_MIN,
+              f"tablo {tavir}")
     for kind, jest in OLAY_JEST.items():
-        check(gesture.AFFECT_GESTURES[kind] == jest and jest in gesture.LIGHT, f"olay tablosu {kind}")
-    check(not (set(gesture.STANCE_GESTURES.values()) | set(gesture.AFFECT_GESTURES.values()))
-          & (gesture.BODY | gesture.DRAMATIC), "tabloda BODY / DRAMATIC jest yok")
+        check(gesture._cat.fit(jest, gesture.AFFECT_FEELING[kind]) >= gesture._cat.FIT_MIN, f"olay tablosu {kind}")
+    check(set(gesture.STANCE_FEELING.values()) | set(gesture.AFFECT_FEELING.values()) <= set(gesture._cat.EMOTIONS),
+          "event tables carry runtime emotion labels, not clip names")
 
 
 # ------------------------------------------------------------------------------------------------ tavır söner
@@ -417,9 +422,9 @@ def durus_yok():
         check(e.sent, "jestler gönderildi")
         check(not calls, f"olaylar duruş / kenar çağrısı üretmez: {calls}")
         check(all(posture.posture_for_action(g) is None for g, _p, _s in e.sent), "gönderilen jest duruş değildir")
-    tablo = set(e.gesture.STANCE_GESTURES.values()) | set(e.gesture.AFFECT_GESTURES.values())
-    check(tablo and all(posture.posture_for_action(g) is None for g in tablo),
-          f"tablodaki hiçbir jest duruş değildir: {sorted(g for g in tablo if posture.posture_for_action(g))}")
+    pool = set(e.gesture._cat.spontaneous_pool())
+    check(pool and all(posture.posture_for_action(g) is None for g in pool),
+          f"kendiliğinden havuzdaki hiçbir jest duruş değildir: {sorted(g for g in pool if posture.posture_for_action(g))}")
 
 
 # ------------------------------------------------------------------------------------------------ kilit sırası

@@ -23,23 +23,24 @@
   cross arms) from `AFFECT_CHANGED` / `soul/affect.expression()`, decided in the Body Director, clips from the catalog.
 
 ## 2. How Eray wants the work run
-- **Full authority (2026-11-20):** don't ask, don't wait for approval, don't stop; no half-done/superficial work. Record
-  your own decisions as "Ruling (Eray tam yetki)" in the slice ledger/ADR. Still firm: G-SEC off, secrets, no money, no
-  push, destructive tests only on dummies.
-- **Efficiency guardian:** object when Eray asks for something inefficient; weigh your own proposals instead of defending
-  them; propose optimizations unasked (pros/cons) and apply ones with no downside directly; if one option is clearly
-  better, just do it. When a test hits friction, build the tool that removes that whole class of friction.
-- **Rules are guidance (2026-11-22):** read principles for their purpose, not literally; firm limits stay firm.
-- **One session = one slice;** lean reads (AI_HANDOFF, CLAUDE.md, the slice ledger). Tell Eray to open a new tab at slice end.
-- **Speed:** "one notch toward make-it-then-perfect-it". Run only the touched module's test mid-task; full suite + lint
-  at the merge gate. Per-task review only for security/red-line/data-loss code and locked core.
-- **Parallel:** independent, file-disjoint tasks may run concurrently (cap 6), each in its own worktree; merges serialize
-  through the `suite.py` lock.
-- **Plan critique:** batch plans (a slice plan, a major re-plan) go to an adversarial review first (profile:
-  `.claude/agents/adversarial-critic.md`: [KRİTİK/YÜKSEK/ORTA] Sorun / Etki / Zorunlu Optimizasyon). Don't accept it
-  blindly; one rebuttal round, max two. Not per task.
-- **Oversight:** after each wave skim diffs/reports; each slice pre-flight answers the CLAUDE.md "Before big work"
-  template; re-audit remaining plans against new Eray decisions.
+- **Purpose first (Eray 2026-11-24):** "hedef ve vizyon önemli, sadece amacımız önemli" (the goal and vision matter,
+  only our purpose matters). Process, templates, tool routing and review gates are tools that serve the goal; when a
+  better, simpler or more creative path serves Lucy, take it and say why. Plugin/skill "must" wording does not bind
+  over the project rules. Firm limits stay firm: three red lines, secrets, G-SEC, no money, no push, destructive tests
+  only on dummies.
+- **Partner, full authority (2026-11-18…22):** propose ideas beyond the task (pros/cons), apply ones with no downside
+  directly, decide when one option is clearly better; don't wait for "devam et"; no half-done work. Object when Eray
+  asks for something inefficient; weigh your own proposals instead of defending them. When work hits friction, build
+  the tool that removes that whole class of friction. Record own decisions as "Ruling (Eray tam yetki)".
+- **Rules are guidance (2026-11-22):** read principles for their purpose, not literally.
+- **Defaults that have served the goal (adapt when something better fits):** lean reads (AI_HANDOFF, CLAUDE.md, the
+  relevant ledger), suggest a new tab when a session gets long; "one notch toward make-it-then-perfect-it" — cheap
+  module tests mid-work, full suite + lint at the merge gate, deeper per-task review where it pays (security, red
+  lines, data loss, locked core); independent file-disjoint tasks in parallel (~6), each in its own worktree, merges
+  serialized by the `suite.py` lock; a critic (`.claude/agents/adversarial-critic.md`) or second model for big plans
+  and new core design — weigh it, don't accept blindly; check work against the vision when it matters.
+- **Plan = direction, not a script:** AI_HANDOFF §0 lists the current best path; reorder or replace steps when a
+  better one serves Lucy.
 - **Pending reminders for Eray:** (a) `kirmizi_cizgi.v1` legacy approval path must be deleted after live test 2
   ("kesinlikle unutma, hatırlat"); new work never keeps legacy paths or flag-off twin tests. (b) ~40 default rulings
   (K1–K30, E-rulings) to present as one grouped page when big work is done — not a priority. (c) Old live-test-3b
@@ -73,7 +74,7 @@
   quota (slice-end second reviews of security/core diffs only), third-party pool with Claude Sonnet/Opus 5.5 (small;
   good for a second-model review). Check quota with `/usage` in agy.
 - **AI Studio web proxy:** `C:\Users\Eraychu\aistudio-proxy-src\` (OpenAI-compatible `http://127.0.0.1:2048/v1`, CLI
-  `aistudio_ask.py`). Sometimes returns empty/503 — check, retry once, fall back; never block on it.
+  `aistudio_ask.py`). Sometimes returns empty/503 — check, retry or fall back; never block on it.
 - **Gemini app (AI Pro):** `C:\Users\Eraychu\gemini-app\gemini_app.py` (needs a fresh Firefox cookie export by Eray).
   Never read or send `cookies.txt`, `cookies.json`, `cookie_cache/`.
 - **OpenRouter free:** `C:\Users\Eraychu\openrouter-free\or_ask.py`; refuses any model id not ending in `:free`

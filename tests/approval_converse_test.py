@@ -41,7 +41,7 @@ class _Speaker:
     def __init__(self):
         self.said = []
 
-    def speak(self, text, block=False, interrupt=False):
+    def speak(self, text, block=False, interrupt=False, living=True):
         self.said.append(text)
         return True
 

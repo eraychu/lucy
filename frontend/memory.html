@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="theme-color" content="#0b080a" />
+<title>Lucy'nin hatırladıkları</title>
+<style>
+  :root { --bg:#0b080a; --card:#17121a; --line:#2b2230; --txt:#ece4ef; --dim:#a698ad; --acc:#e58bb8; --ok:#7fd1a0; --bad:#e8707a; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--txt); font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  header { position:sticky; top:0; z-index:2; background:var(--bg); padding:12px 14px 8px; border-bottom:1px solid var(--line); }
+  h1 { margin:0 0 4px; font-size:18px; font-weight:600; }
+  .sub { color:var(--dim); font-size:13px; margin-bottom:8px; }
+  #q { width:100%; padding:10px 12px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--txt); font:inherit; }
+  #kinds { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; }
+  .chip { border:1px solid var(--line); background:transparent; color:var(--dim); padding:5px 11px; border-radius:99px; font:inherit; font-size:13px; cursor:pointer; }
+  .chip.on { background:var(--acc); color:#1a0f16; border-color:var(--acc); }
+  main { padding:10px 14px 80px; max-width:820px; margin:0 auto; }
+  .item { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:10px 12px; margin:0 0 9px; }
+  .ttl { font-weight:600; margin-bottom:2px; word-break:break-word; }
+  .txt { white-space:pre-wrap; word-break:break-word; }
+  .meta { color:var(--dim); font-size:12px; margin-top:6px; }
+  .row { display:flex; gap:8px; margin-top:8px; }
+  button.act { border:1px solid var(--line); background:transparent; color:var(--txt); padding:5px 12px; border-radius:8px; font:inherit; font-size:13px; cursor:pointer; }
+  button.act.del { color:var(--bad); }
+  button.act.go { background:var(--acc); color:#1a0f16; border-color:var(--acc); }
+  textarea { width:100%; min-height:90px; padding:8px 10px; border-radius:8px; border:1px solid var(--line); background:#0f0b11; color:var(--txt); font:inherit; resize:vertical; }
+  h2 { font-size:14px; color:var(--dim); margin:22px 0 8px; font-weight:600; }
+  .chg { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:7px 0; border-bottom:1px solid var(--line); font-size:13px; }
+  .chg.undone { opacity:.5; }
+  #empty, #notoken { color:var(--dim); padding:24px 4px; text-align:center; }
+  #toast { position:fixed; left:50%; bottom:18px; transform:translateX(-50%); background:#2a1f2e; border:1px solid var(--line); padding:9px 14px; border-radius:10px; display:none; gap:10px; align-items:center; max-width:92vw; }
+  #toast.show { display:flex; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Lucy'nin hatırladıkları</h1>
+  <div class="sub">Burada gördüklerin Lucy'nin senin hakkında ve birlikte yaşadıkların hakkında tuttuğu kayıtlar. Düzeltebilir ya da silebilirsin; sildiğin şey geri alınabilir (altta "Son değişiklikler"). Sildiğin şeyi Lucy artık hatırlamaz.</div>
+  <input id="q" type="search" placeholder="Ara…" autocomplete="off" />
+  <div id="kinds"></div>
+</header>
+<main>
+  <div id="notoken" hidden>Bu tarayıcıda Lucy'nin anahtarı yok. Sayfayı Lucy'nin PC panelinden (ya da telefondaki Lucy linkinden) aç; anahtar o zaman bu tarayıcıya yerleşir.</div>
+  <div id="list"></div>
+  <div id="empty" hidden>Bu görünümde kayıt yok.</div>
+  <h2 id="chgH" hidden>Son değişiklikler</h2>
+  <div id="chg"></div>
+</main>
+<div id="toast"><span id="toastTxt"></span><button class="act go" id="toastUndo" hidden>Geri al</button></div>
+<script type="module">
+import { authHeaders, hasToken } from '/static/js/auth.js';
+
+const KIND_TR = { bilgi: 'Bildiklerim', hatira: 'Anılar', ozet: 'Oturum özetleri', izlenim: 'İzlenimler', beceri: 'Becerilerim' };
+const state = { kind: '', q: '', timer: 0, editing: null };
+const $ = (id) => document.getElementById(id);
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, { ...opts, headers: authHeaders({ 'Content-Type': 'application/json' }) });
+  let body = {};
+  try { body = await r.json(); } catch { /* boş yanıt */ }
+  if (r.status === 401) throw new Error('Yetkisiz: bu tarayıcının anahtarı geçersiz.');
+  if (!r.ok || body.ok === false) throw new Error(body.detail || 'Olmadı.');
+  return body;
+}
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;     // textContent only: a memory's text is data, never markup
+  return e;
+}
+
+function fmt(at) {
+  if (!at) return '';
+  const d = new Date(at * 1000);
+  return d.toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+function toast(msg, undoChange) {
+  $('toastTxt').textContent = msg;
+  const u = $('toastUndo');
+  u.hidden = !undoChange;
+  u.onclick = undoChange ? () => undo(undoChange) : null;
+  $('toast').classList.add('show');
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => $('toast').classList.remove('show'), undoChange ? 9000 : 3500);
+}
+
+function card(it) {
+  const c = el('div', 'item');
+  c.appendChild(el('div', 'ttl', it.title));
+  if (state.editing === it.kind + ':' + it.id) {
+    const ta = el('textarea');
+    ta.value = it.kind === 'hatira' ? it.text.split('\n')[0] : it.text;
+    const row = el('div', 'row');
+    const save = el('button', 'act go', 'Kaydet');
+    const cancel = el('button', 'act', 'Vazgeç');
+    save.onclick = async () => {
+      try {
+        const r = await api('/api/admin/memory/edit', { method: 'POST', body: JSON.stringify({ kind: it.kind, id: it.id, text: ta.value }) });
+        state.editing = null;
+        toast('Düzeltildi.', r.change);
+        load();
+      } catch (e) { toast(e.message); }
+    };
+    cancel.onclick = () => { state.editing = null; load(); };
+    row.append(save, cancel);
+    c.append(ta, row);
+  } else {
+    c.appendChild(el('div', 'txt', it.text));
+    c.appendChild(el('div', 'meta', [KIND_TR[it.kind] || it.kind, it.type, it.source, fmt(it.at)].filter(Boolean).join(' · ')));
+    const row = el('div', 'row');
+    if (it.editable) {
+      const b = el('button', 'act', 'Düzelt');
+      b.onclick = () => { state.editing = it.kind + ':' + it.id; load(); };
+      row.appendChild(b);
+    }
+    const d = el('button', 'act del', 'Sil');
+    d.onclick = async () => {
+      try {
+        const r = await api('/api/admin/memory/delete', { method: 'POST', body: JSON.stringify({ kind: it.kind, id: it.id }) });
+        toast('Silindi. Lucy artık hatırlamaz.', r.change);
+        load();
+      } catch (e) { toast(e.message); }
+    };
+    row.appendChild(d);
+    c.appendChild(row);
+  }
+  return c;
+}
+
+function paintKinds(kinds, total) {
+  const box = $('kinds');
+  box.textContent = '';
+  const all = el('button', 'chip' + (state.kind ? '' : ' on'), 'Hepsi');
+  all.onclick = () => { state.kind = ''; load(); };
+  box.appendChild(all);
+  for (const k of kinds || []) {
+    const b = el('button', 'chip' + (state.kind === k.kind ? ' on' : ''), `${KIND_TR[k.kind] || k.title} (${k.count})`);
+    b.onclick = () => { state.kind = k.kind; load(); };
+    box.appendChild(b);
+  }
+}
+
+async function load() {
+  if (!hasToken()) { $('notoken').hidden = false; return; }
+  try {
+    const qs = new URLSearchParams({ limit: '200' });
+    if (state.kind) qs.set('kind', state.kind);
+    if (state.q) qs.set('q', state.q);
+    const r = await api('/api/admin/memory?' + qs);
+    paintKinds(r.kinds, r.total);
+    const list = $('list');
+    list.textContent = '';
+    for (const it of r.items) list.appendChild(card(it));
+    $('empty').hidden = r.items.length > 0;
+    if (r.errors && r.errors.length) toast('Bazı kayıtlar okunamadı: ' + r.errors.join(', '));
+    loadChanges();
+  } catch (e) { toast(e.message); }
+}
+
+async function loadChanges() {
+  try {
+    const r = await api('/api/admin/memory/changes?limit=15');
+    const box = $('chg');
+    box.textContent = '';
+    $('chgH').hidden = !r.changes.length;
+    for (const c of r.changes) {
+      const row = el('div', 'chg' + (c.undone ? ' undone' : ''));
+      const what = `${c.actor === 'lucy' ? 'Lucy' : 'Sen'} · ${KIND_TR[c.kind] || c.kind} #${c.id} · ${c.action === 'delete' ? 'silindi' : 'düzeltildi'}${c.label ? ' «' + c.label + '»' : ''} · ${fmt(c.at)}${c.undone ? ' · geri alındı' : ''}`;
+      row.appendChild(el('span', null, what));
+      if (c.can_undo) {
+        const b = el('button', 'act', 'Geri al');
+        b.onclick = () => undo(c.change);
+        row.appendChild(b);
+      }
+      box.appendChild(row);
+    }
+  } catch { /* the list above already reported */ }
+}
+
+async function undo(change) {
+  try { await api('/api/admin/memory/undo', { method: 'POST', body: JSON.stringify({ change }) }); toast('Geri alındı.'); $('toast').classList.add('show'); load(); }
+  catch (e) { toast(e.message); }
+}
+
+$('q').addEventListener('input', () => {
+  clearTimeout(state.timer);
+  state.timer = setTimeout(() => { state.q = $('q').value.trim(); load(); }, 250);
+});
+load();
+</script>
+</body>
+</html>

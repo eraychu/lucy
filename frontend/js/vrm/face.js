@@ -40,7 +40,7 @@ export class Face {
   update(vrm, ctx, dt) {
     const em = vrm.expressionManager;
     if (!em) return;
-    const { emotion = 'neutral', state = 'idle', amp = 0, t = 0, blush = 0 } = ctx;
+    const { emotion = 'neutral', state = 'idle', amp = 0, blush = 0, tone = null } = ctx;
     const speaking = state === 'speaking' || state === 'talking';
 
     // --- ifade ---
@@ -53,7 +53,10 @@ export class Face {
       if (v > 0.001) { try { em.setValue(k, v); } catch { /* ifade yoksa yoksay */ } }
       else { try { em.setValue(k, 0); } catch { /* yoksay */ } }
     }
-    try { em.setValue('neutral', (emotion === 'neutral' && !speaking) ? 1.0 : 0); } catch { /* yoksay */ }
+    // The rest face is all expressions at 0. Lucy's `neutral` preset (VRoid Fcl_ALL_Neutral) parts the lips: driven
+    // at 1.0 whenever she was calm and silent, it kept her mouth slightly open all the time (Eray 2026-11-29;
+    // headless close-up: rest = closed, neutral 1.0 = teeth line). Kept at 0, never driven.
+    try { em.setValue('neutral', 0); } catch { /* yoksay */ }
 
     // --- kızarma (blush): flustered ekseni; VRM'de varsa yumuşak artar ---
     const wantBlush = clamp(Number(blush) || 0, 0, 1) * 0.75;
@@ -64,18 +67,22 @@ export class Face {
     } catch { /* blush ifadesi olmayan modellerde yoksay */ }
 
     // --- dudak senkronu (visemler) ---
-    const open = speaking ? clamp(amp, 0, 1) * 1.05 : 0;
-    const lam = open > m.aa ? 38 : 16;              // hızlı aç, yumuşak kapa
-    const ph = t * 5.2;
-    const mixO = 0.5 + 0.5 * Math.sin(ph);
-    const mixE = 0.5 + 0.5 * Math.sin(ph * 0.73 + 2);
-    const mixU = 0.5 + 0.5 * Math.sin(ph * 0.51 + 4);
-    m.aa = damp(m.aa, open * (0.55 + 0.45 * (1 - mixO)), lam, dt);
-    m.oh = damp(m.oh, open * 0.55 * mixO, lam, dt);
-    m.ou = damp(m.ou, open * 0.4 * mixU * (1 - mixE), lam, dt);
-    m.ee = damp(m.ee, open * 0.3 * mixE, lam, dt);
-    m.ih = damp(m.ih, open * 0.22 * (1 - mixU), lam, dt);
+    // The mouth follows the REAL sound only (2026-11-29: it used to cycle o/e/u shapes on a sine of time, out of
+    // step with the words in any language). Opening = the energy envelope (silence gated to 0 by the server);
+    // shape = how bright the sound is (spectral centroid `tone`): dark -> rounded o/u, bright -> spread e/i, middle
+    // -> a. Without a tone (phone's local player) it is a plain `aa` opening.
+    const raw = speaking ? clamp(amp, 0, 1) : 0;
+    const open = raw < 0.05 ? 0 : raw * 1.05;       // a whisper of noise is still a closed mouth
+    const lam = open > m.aa ? 45 : 24;              // quick open, short close: pauses read as pauses
+    const b = tone === null || tone === undefined ? 0.5 : clamp(Number(tone) || 0, 0, 1);
+    const mid = 1 - Math.abs(2 * b - 1);            // 1 at a middle tone, 0 at the ends
+    m.aa = damp(m.aa, open * (0.45 + 0.4 * mid), lam, dt);
+    m.oh = damp(m.oh, open * 0.5 * Math.max(0, 1 - 2 * b), lam, dt);
+    m.ou = damp(m.ou, open * 0.35 * Math.max(0, 1 - 2.5 * b), lam, dt);
+    m.ee = damp(m.ee, open * 0.4 * Math.max(0, 2 * b - 1), lam, dt);
+    m.ih = damp(m.ih, open * 0.3 * Math.max(0, 2.5 * b - 1.5), lam, dt);
     for (const k of MOUTH_KEYS) {
+      if (open === 0 && m[k] < 0.01) m[k] = 0;      // rest is exactly closed
       try { em.setValue(k, this.expr[k]); } catch { /* visem yoksa yoksay */ }
     }
   }

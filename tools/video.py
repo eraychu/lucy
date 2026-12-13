@@ -61,6 +61,17 @@ def _note_fallback_look(outcome: str, page_version) -> None:
         _swallowed()
 
 
+def _away_blocked() -> bool:
+    """The one away switch (`presence.away_calls_blocked`): while Eray is away no model call (frame look, transcription)
+    is made for the watch; the loops below keep running and pick up by themselves when he is back."""
+    try:
+        from core import presence
+        return bool(presence.away_calls_blocked())
+    except (ImportError, AttributeError):
+        _swallowed()
+        return False
+
+
 def _vision_worker(stop):
     """Omni kapalıyken yedek sahne takibi: 0,25 sn'de bir ucuz kare farkı; bakış MERAKTAN (`_frame_decision`).
 
@@ -87,6 +98,9 @@ def _vision_worker(stop):
             _swallowed()
         try:
             if not preferences.get("watch.vision_frames", True):
+                continue
+            if _away_blocked():
+                prev_thumb = None   # what changes while he is away is not a "change" he missed
                 continue
             try:
                 from core import metrics
@@ -356,6 +370,11 @@ def _worker(stop, rec):
             tail, prev_chunk_text = None, ""
             continue
         _note_audio(rec)
+        if _away_blocked():
+            if rec.buffered_seconds() > 0:   # nobody is watching: no transcription call, the buffer is dropped
+                rec.take()
+            tail, prev_chunk_text = None, ""
+            continue
         if rec.buffered_seconds() < _chunk_sec():
             continue
         audio = rec.take()

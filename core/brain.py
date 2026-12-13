@@ -21,7 +21,7 @@ from soul import persona as _persona
 from core.router import IntentType, route_request
 from core.scheduler import JarvisScheduler
 from core.tasks import BackgroundTaskManager
-from memory.skills import save_skill
+from memory.skills import request_vector, save_skill
 from memory.database import initialize, save_message, get_history, get_latest_message_id
 from memory.learner import learn_from_message
 from memory.retrieval import format_memory_context
@@ -66,7 +66,7 @@ def _build_mcp_manager():
 
 # Veri blokları ayrı modüllerde (Faz 5); isimler burada aynen erişilebilir.
 from core.brain_exec import ToolExecutorMixin  # noqa: E402
-from core.brain_context import ContextMixin  # noqa: E402 — tur istemi (Task 0 ayrıştırması)
+from core.brain_context import ContextMixin, CHAT_LANE_LINE  # noqa: E402 — tur istemi (Task 0 ayrıştırması)
 from core.brain_agent import AgentLoopMixin, _critic_needless, _is_action_tool  # noqa: E402 — arka plan ajanı + denetim
 from core import tool_result as _tool_result  # noqa: E402 — G-SEC (d): araç sonucu tek sınıflandırıcı
 from core import loop_fuse as _loop_fuse  # noqa: E402 — step 5 T3: loop fuse instead of round/call caps
@@ -116,6 +116,11 @@ _PARTIAL_DSML_TAIL_RE = re.compile(r"<\s*(?:[｜|/]*(?:D(?:S(?:ML?)?)?)?|t(?:o(?
 from core.turn.speech import _wrap_directives, _emit_sentences, heard_reply, remember_reply, split_will_tags  # noqa: E402,F401
 from core.turn import lane as _lane, tool_guard as _tool_guard  # noqa: E402 — A3b şerit; tur 12 onay/dış içerik
 from core.turn import addenda as _addenda  # noqa: E402 — CT1 B5: iş sürerken Eray'ın eklediği söz
+from core.understanding import turn_facts as _turn_facts  # noqa: E402 — the "heard, not understood" fact is used up at commit
+from core.turn import effort as _effort, advisor as _advisor  # noqa: E402 — think when it matters; advice when stuck
+from core.turn import chat_escape as _chat_escape, eyes as _eyes, provenance as _provenance  # noqa: E402 — chat lane reaches its hands; the look is a picture
+from core.turn import look_ahead as _look_ahead  # noqa: E402 — the look rides with the turn when understanding says "screen"
+from core.turn import trail as _turn_trail  # noqa: E402 — her own record of what her hands did, kept next to her reply
 from core import claudetest as _claudetest  # noqa: E402 — Claude test mode (dev channel flag; personality skipped)
 from core.turn import activity_label  # noqa: E402 — durum metni insan dili (CT1 B1)
 from core.turn.speech import requested_body as _requested_body  # noqa: E402 — C5 G1: requested gesture from anlam
@@ -133,12 +138,41 @@ def _trim_to_sentence(text):
     return t
 
 
-HISTORY_MSG_CAP = 2000  # eski geçmiş mesajı başına karakter (son mesaj kesilmez)
+HISTORY_MIN, HISTORY_MAX = 20, 30   # stepped chat window (`Jarvis._history_window`): grows 20 -> 30, then back to 20
+HISTORY_MSG_CAP = 2000 # eski geçmiş mesajı başına karakter (son mesaj kesilmez)
 
 
 # İptal (barge-in/"dur") sonucu. Sohbet geçmişine YAZILMAZ: 15 kez kayda girip modele kalıp
 # oluyordu ve uyandırma sözcüğüne bile "işlemi durdurdum" deniyordu (röntgen 2026-11-18).
-CANCEL_LINE = "Tamam, işlemi durdurdum."
+# 6c: it is a MARK, not a sentence of hers (no canned line; her reaction to "dur" is worded by `live_voice` from the
+# fact). On cancel the voice loop returns `None` and never shows this value.
+CANCEL_LINE = _lane.CANCEL_MARK
+
+
+def _say_fact(fact: str) -> str:
+    """Her own words for something that happened in the turn: the ONE speech path (`core/live_voice`, the same
+    identity as chat) gets the FACT and words it; no canned sentence. "" = she says nothing (the model was silent or
+    unreachable); the turn then ends without a line, never with a made-up one."""
+    try:
+        from core import live_voice
+
+        return str(live_voice.generate_live_reaction(fact) or "").strip()
+    except Exception:  # noqa: BLE001 — the voice path is foreign code (model, network); silence is the safe answer
+        _swallowed()
+        return ""
+
+
+_ESC_FACT = "Eray acil durdurma tuşuna (ESC) bastı; bilgisayardaki işlemlerini hemen durdurdun."
+
+
+def _log_silent_turn() -> None:
+    """The model gave no words twice (an empty reply is not replaced by a made-up line): leave a trace in the log."""
+    try:
+        from core.system_log import system_log
+
+        system_log("warning", "brain", "boş cevap: model iki kez söz vermedi; tur sessiz bitiyor", echo_console=False)
+    except (ImportError, OSError, ValueError, TypeError):
+        _swallowed()
 
 
 # Fuses for a running memory prefetch (s; engineering only). A running job is never restarted at WAIT: a slow but
@@ -168,7 +202,8 @@ def _after_lucy_reply(answer, test=False):
         _swallowed()
 
 
-def _sanitize_history(history):
+def _sanitize_history(history, with_trail=False):
+    """`with_trail`: the model's own chat history shows her record of what her hands did after the reply (`core/turn/trail`)."""
     cleaned = []
     n = len(history)
     for i, item in enumerate(history):
@@ -184,8 +219,13 @@ def _sanitize_history(history):
             content = strip_tags(content)
             if not content:
                 continue
-        if i < n - 1 and len(content) > HISTORY_MSG_CAP:
+        # Only the words being answered (a final USER row) stay whole. A spoken (speculative) turn's window ends on her
+        # previous reply (the user's words are appended later): left whole here and capped next turn, a >cap reply changed
+        # the cached history bytes and the next request re-wrote the history (CACHE_RC 2026-12-13). Same text a typed turn sees.
+        if (i < n - 1 or item.get("role") != "user") and len(content) > HISTORY_MSG_CAP:
             content = content[:HISTORY_MSG_CAP] + " …(kısaltıldı)"
+        if with_trail and item.get("trail") and item.get("role") == "assistant":
+            content = _turn_trail.for_context(content, item["trail"])
         cleaned.append({"role": item["role"], "content": content})
     return cleaned
 
@@ -267,6 +307,19 @@ def _all_ok(statuses) -> bool:
     return bool(statuses) and all(st == "ok" for st in statuses)
 
 
+def _critic_gate(jarvis, calls, used, cancelled, skip_critic, fast_lane, needs_tools, anlam_box, turn_calls, corrections) -> str:
+    """THE one predicate for "does this tool turn's answer meet the critic": "skip" (read/see-only, chat, fast lane, inner
+    turn, cancelled) | "verified" (every action self-verified: `_critic_needless`) | "run". Asked once per turn, at the loop
+    exit when the answer is about to be voiced (a turn that will be judged is voiced AFTER the verdict), else after the loop."""
+    if not (calls > 0 and not skip_critic and not fast_lane and needs_tools and not cancelled
+            and any(_is_action_tool(n) for n in used)):
+        return "skip"
+    # Step 3: full results as evidence (hands state lines, tools' own stamps); an answer the claim guard had to correct is
+    # not evidence-backed -> the critic runs.
+    _ev = [(n, r) for n, _a, r in turn_calls] if corrections == 0 else None
+    return "verified" if _critic_needless(getattr(jarvis, "_agent_task_id", ""), anlam_box, used, calls=_ev) else "run"
+
+
 def _put_dynamic(messages: list, idx, content: str):
     """Dinamik sistem bloğunu (saat, bilinç, bellek, araç ipucu) yerleştirir ya da yerinde günceller → konum.
 
@@ -277,10 +330,71 @@ def _put_dynamic(messages: list, idx, content: str):
         return idx
     msg = {"role": "system", "content": content}
     if idx is not None:
+        if _effort.MARK in messages[idx]:   # the turn's effort level rides on this block (core/turn/effort.py)
+            msg[_effort.MARK] = messages[idx][_effort.MARK]
         messages[idx] = msg
         return idx
     messages.append(msg)
     return len(messages) - 1
+
+
+def _set_effort(messages: list, idx, level: str):
+    """Put the turn's effort level on the dynamic block (a bare marker message when there is none) → its index."""
+    if idx is None:
+        messages.append(_effort.marker(level))
+        return len(messages) - 1
+    messages[idx][_effort.MARK] = level
+    return idx
+
+
+def _system_message(parts: list) -> dict:
+    """The turn's static system prompt. Without Eray's marks it is the one plain message it always was (identity + lane
+    line + voice mode + body directive). With marks it carries text parts [identity] [marks: own 1 h cache segment]
+    [the rest]: the marks used to sit inside the 1 h identity block, so every new mark re-wrote the whole ~10k-token
+    prefix at 2x; now only the small marks segment is re-written (the shape the life loop and the live reactions use:
+    `soul.persona.identity(marks=False)` + `marks_section()`). Other providers get it as plain text (the gateway strips
+    the cache mark). The rest (~1.9k tokens, stable per lane) ends its own breakpoint too (capped to the prefix TTL by the
+    adapter): without one it was cached only through the history breakpoint, so every history-window reset (~every 5
+    turns) and a session's first turn re-billed it (CACHE_RC 2026-12-13). Chat lane: 4 breakpoints exactly."""
+    try:
+        from soul import persona
+        marks = persona.marks_section()
+    except Exception:  # noqa: BLE001 — her marks are bookkeeping for the prompt: without them she still answers
+        _swallowed()
+        marks = ""
+    if not marks:
+        return {"role": "system", "content": "\n\n".join(parts)}
+    rest = "\n\n".join(p for p in parts[1:] if p)
+    blocks = [{"type": "text", "text": parts[0]}, {"type": "text", "text": marks, "_lucy_cache": "1h"}]
+    if rest:
+        blocks.append({"type": "text", "text": rest, "_lucy_cache": "1h"})
+    return {"role": "system", "content": blocks}
+
+
+def _first_stream_no_think(dyn_msg: dict) -> None:
+    """Mark the chat stream "no up-front thinking" (`llm.chat_first_stream_no_think`, default on). The Claude adapter turns
+    it into `thinking: between_tools` for the plain chat stream only (no tools, effort below `high`); understanding's
+    depth still decides: a `derin` turn redoes the stream at `high`, which keeps adaptive thinking (core/turn/effort.py).
+    Other providers never see the mark (llm_gateway strips it)."""
+    try:
+        from core import config as _cfg
+        if _cfg.get("llm.chat_first_stream_no_think"):
+            dyn_msg["_lucy_think"] = "off"
+    except Exception:  # noqa: BLE001 — a config read never breaks a turn
+        _swallowed()
+
+
+def _note_stream_usage(chunk) -> None:
+    """The stream's last chunk carries the call's token usage (cache hit / write / thinking): into the turn's latency
+    record (measurement only; `core.latency.note_usage`)."""
+    usage = getattr(chunk, "usage", None)
+    if usage is None:
+        return
+    try:
+        from core import latency
+        latency.note_usage(usage)
+    except Exception:  # noqa: BLE001 — latency bookkeeping never breaks a turn
+        _swallowed()
 
 
 class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
@@ -400,6 +514,25 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         except Exception as error:
             print(f"LUCY OTURUM ÖZETİ UYARISI > {error}")
 
+    def _history_window(self):
+        """The chat history of this request: a window whose START stays put while it grows from HISTORY_MIN to
+        HISTORY_MAX messages, then drops back to HISTORY_MIN. A plain "last 20" slid by one message every turn, so the
+        history prefix changed on every request and was re-written to the prompt cache each time, never read
+        (2026-11-29: ~8.5k cached tokens = system prompt only, ~1.4k+ re-written per chat call). With a fixed start the
+        prefix is byte-identical between consecutive turns (cache read at 0.1x, shorter prefill); she always sees at
+        least HISTORY_MIN messages."""
+        base = int(getattr(self, "_session_min_id", 0) or 0)
+        try:
+            latest = int(get_latest_message_id() or 0)
+        except Exception:  # noqa: BLE001 — no message store (unit setups): the plain last-HISTORY_MIN window
+            _swallowed()
+            return get_history(limit=HISTORY_MIN, min_id=base)
+        anchor = getattr(self, "_hist_anchor", None)
+        if anchor is None or anchor < base or latest - anchor > HISTORY_MAX or latest < anchor:
+            anchor = max(base, latest - HISTORY_MIN)
+            self._hist_anchor = anchor
+        return get_history(limit=HISTORY_MAX + 10, min_id=anchor)
+
     def _wants_job_management(self, message):
         """Mesaj, bekleyen/çalışan bir iş ya da hatırlatma hakkında mı (iptal, durum, değiştirme)?"""
         low = _norm_tr(message)
@@ -421,7 +554,9 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         definitions = []
         for tool in tools:
             name = tool.get("name")
-            if not name or name in ("indicator", "see", "screenshot"):
+            # `click`: a point click has ONE hand, her own (`screen_click` / `mouse` -> `tools/input_hands.py`: one-batch
+            # move + press, what Eray's hands did, what the screen did). The MCP's click-by-name (`tap`) stays.
+            if not name or name in ("indicator", "see", "screenshot", "click"):
                 continue
             schema = tool.get("inputSchema") or {"type": "object", "properties": {}}
             definitions.append({
@@ -442,15 +577,23 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
             temperature=0.65,
             max_tokens=3072,
             stream=True,
+            **_chat_escape.request_kwargs(),   # the one tiny escape: her hands are a call away (core/turn/chat_escape.py)
         )
         full_chunks = []
         buf = ""
+        seen_chunk = False
 
         for chunk in stream:
             if (cancel_event and cancel_event.is_set()) or getattr(on_sentence, "tripped", False):
                 break
+            if not seen_chunk:   # first event of any kind (a thinking heartbeat counts): first_chunk -> first_token = thinking
+                seen_chunk = True
+                _lat_mark("llm_first_chunk")
             delta = (chunk.choices[0].delta.content or "") if chunk.choices else ""
+            if chunk.choices and _chat_escape.has_call(chunk.choices[0].delta):
+                _chat_escape.mark(on_sentence)   # she asked for her hands: `ask` continues this turn in the tool lane
             if not delta:
+                _note_stream_usage(chunk)
                 continue
             if not full_chunks:
                 _lat_mark("llm_first_token")
@@ -537,11 +680,13 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         except Exception:
             return safe_fallback
 
-    def quick_status_reply(self, user_question, current_status):
-        """İş sürerken araya giren soru: tek Lucy sesi (CT1 B1) — kimlik + bağlam live_voice'ta."""
+    def quick_status_reply(self, user_question, current_status, anlam_box=None):
+        """İş sürerken araya giren soru: tek Lucy sesi (CT1 B1) — kimlik + bağlam live_voice'ta. The returned line is NOT yet
+        committed as said (`SpokenLine`): the dialog loop commits it when it hands the line to the speaker / prints it, and
+        never when it drops the line as stale (live review 2026-12-08, M3)."""
         from core import live_voice
 
-        return live_voice.status_reply(user_question, current_status)
+        return live_voice.status_reply(user_question, current_status, commit=False, anlam_box=anlam_box)
 
     def _voice_history(self, n: int = 6) -> list[str]:
         """Son n Lucy/assistant cümlesi (iç sesin kendini tekrar etmemesi için)."""
@@ -695,6 +840,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         if not skip_critic:   # dış içerik koruması tur başına; düzeltme (iç) turu aynı turdur, sıfırlamaz (R12-2)
             _tool_guard.begin_turn()
         on_approval = _tool_guard.approval_channel(on_approval, cancel_event)   # kanal yok → RET, konsol yok (R12-1)
+        self._turn_cancel = cancel_event   # long tools (web_research) stop on Eray's "dur" (`_dispatch_tool` → Baglam)
 
         if on_sentence is not None:
             on_sentence = _wrap_directives(on_sentence, requested=_requested_body(anlam_box, not skip_critic))
@@ -711,7 +857,14 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
 
         def _commit_user():   # söz geçmişe/öğrenmeye YALNIZ kapı geçince, bir kez; düzeltme turunun iç istemi hiç (R11-3)
             if not _saved and not skip_critic:
+                if _chat_escape.not_for_her(anlam_box, message):
+                    # spoken words the understanding did not read as hers: no learning, in EVERY lane (overheard rule); no row
+                    # either, except for words of UNCLEAR addressee she answers / acts on: a marked row (T6b SF1)
+                    if not _ct_turn and _chat_escape.save_unsure(anlam_box, message, save_message):
+                        _saved.append(1)
+                    return
                 _saved.append(1)
+                _turn_facts.settle_unread()   # a real turn: the "heard, not understood" fact it was shown is used up (review 4, M2)
                 if _ct_turn:   # history keeps it, tagged; no learning / relationship memory
                     save_message("user", f"{_claudetest.TAG} {message}")
                     _claudetest.note("learning")
@@ -744,13 +897,29 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         if fast_lane and route_info is None:
             from core import fast_lane as _fl
             route_info = _fl.chat_route()
+        elif skip_critic and route_info is None and anlam_box is None:
+            # The correction turn (`brain_agent._verify_and_recover`) carries Lucy's own retry text, not Eray's words: it
+            # continues the outer tool turn, so it is a tool route, not a word classifier's / the LLM router's guess.
+            route_info = {"intent": IntentType.COMPUTER_TASK, "needs_tools": True, "query": str(message)}
+        # A spoken turn normally bets on a reply before the understanding has spoken (speculative stream, no wait). While
+        # a conversation is going on beside her (the last utterance was not for her: a guest, a call) the bet is a full
+        # chat call thrown away for nearly every sentence (live 2026-12-08: ~$0.02 each); then the understanding is
+        # awaited first, bounded by the voice gate's own wait. Nothing she hears is skipped; a sentence for her ends it.
+        _anlam_wait = 0.0 if on_sentence is not None else _lane.TEXT_WAIT_SEC
+        if on_sentence is not None and anlam_box is not None:
+            try:
+                from core.understanding import overheard as _overheard
+                if _overheard.overhearing():
+                    _anlam_wait = _lane.SPEAK_WAIT_SEC
+            except ImportError:
+                _swallowed()
         plan = plan_turn(
             message, recent_history,
             route_info=route_info,
             route_fn=route_request,
             memory_fn=_memory_ctx,
             wants_job_management=self._wants_job_management,
-            anlam_box=anlam_box, anlam_wait=0.0 if on_sentence is not None else _lane.TEXT_WAIT_SEC,
+            anlam_box=anlam_box, anlam_wait=_anlam_wait,
         )
         self._turn_plan = plan
         try:
@@ -770,8 +939,17 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         intent = route_info["intent"]
         routed_query = route_info["query"]
         cap_plan = plan.capability   # ADR-043 A3b: şerit ve araçlar anlamdan (core/understanding/capabilities)
-        if anlam_box is not None and not plan.speculative and on_lane is not None and not on_lane(plan.lane):
-            return ""   # söz Lucy'ye değil / yalnız geri bildirim / hızlı iş: tur dinleyicide, hiçbir araç çalışmaz
+        # The look rides with the turn: understanding says the request is about the screen -> the capture starts now (beside
+        # the context build) and is in the first tool-lane request (`look_ahead`). None = nothing started (flag off / not "ekran").
+        look_job = None if (manage_only or not needs_tools) else _look_ahead.start(
+            lambda: self.look_ahead_capture(message), cap_plan)
+
+        def _hold_ok():   # review W1 MF1: her hold tags apply only to an answer to words said to her (called when a tag exists)
+            return _chat_escape.said_to_her(anlam_box, message, wait=_lane.SETTLE_WAIT_SEC)
+        if anlam_box is not None and not plan.speculative:
+            if on_lane is not None and not on_lane(plan.lane):
+                return ""   # söz Lucy'ye değil / yalnız geri bildirim / hızlı iş: tur dinleyicide, hiçbir araç çalışmaz
+            _lane.consume_followup(cap_plan, anlam_box.get("anlam"))   # an answered clarification closes only now (T6b SF3)
         if not plan.speculative or on_sentence is None:   # spekülatif akışta kapı akışın içinde (aşağıda)
             _commit_user()
         try:
@@ -823,68 +1001,206 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                 message, needs_tools=needs_tools, manage_only=manage_only,
                 memory_context=memory_context, voice_mode=voice_mode,
                 interrupted_context=interrupted_context, routed_query=routed_query,
+                chat_escape=True,   # both chat requests (spoken stream, typed call) carry `need_hands`
             )
         if _ct_turn:   # Claude test turn: no anger-refusal offer; do it directly (red lines still apply in tools)
             dyn.append(_claudetest.PROMPT_LINE)
         elif anlam_box is not None and anlam_box["ev"].is_set():   # C3: öfkeyle ret teklifi; karar Lucy'nin (soul/veto_gate)
             from soul import veto_gate
             dyn.extend(filter(None, [veto_gate.prompt_line(anlam_box.get("anlam"))]))
+        if anlam_box is not None and anlam_box["ev"].is_set():   # the reading (referent of "yaptın mı?") when already in
+            dyn.extend(filter(None, [_turn_facts.meaning_line(anlam_box.get("anlam"))]))
         system_content = "\n\n".join(parts)
         dynamic_content = "\n\n".join(dyn)
         _note_prompt_version(system_content)
         with _lat_span("history_full"):
-            history = _sanitize_history(get_history(limit=20, min_id=self._session_min_id))
+            history = _sanitize_history(self._history_window(), with_trail=True)
         if not _saved:   # spekülatif tur: söz henüz yazılmadı (kapı bekleniyor) ama model onu görür
             history.append({"role": "user", "content": str(message)})
         # Önbellek dostu sıra: [statik sistem] + [geçmiş] + [son kullanıcı mesajı] + [dinamik bağlam].
         # Dinamik blok (saat, bilinç, bellek) her tur değişir; geçmişin ÖNÜNDE dururken önek önbelleği geçmişi
         # yakalayamıyordu. En sonda: önceki turun öneki bu turda bayt bayt aynı (DeepSeek ve Claude önbelleği).
-        messages = [{"role": "system", "content": system_content}] + history
+        messages = [_system_message(parts)] + history
         _dyn_idx = _put_dynamic(messages, None, dynamic_content)
+        # Step 3 ("one set of hands"): the turn's thinking effort comes from understanding (core/turn/effort.py).
+        _dyn_idx = _set_effort(messages, _dyn_idx, _effort.for_box(anlam_box, tool_lane=needs_tools))
 
-        if not needs_tools and on_sentence is not None:
-            from core.mind.claims import ClaimGate
-            gate = ClaimGate(on_sentence)   # araçsız "sildim/kapattım" iddiası → araç şeridi (core/mind/claims.py)
-            gate = _lane.wrap_speculative(gate, plan, anlam_box, on_lane)   # A3b: anlam araç derse söylenmeden geçiş
-            with _lane.commit_on_error(gate, _commit_user):   # sağlayıcı düşse de Lucy'ye söylenen söz kaybolmaz
-                answer = self._stream_completion(messages, gate, cancel_event)
-            if getattr(gate, "cancelled", False):
-                return ""   # söz Lucy'ye değildi: hiçbir şey söylenmedi, geçmişe yazılmaz
-            answer, raw_answer = split_will_tags(answer)   # Adım 3: irade etiketleri yalnız note_reply'a (ham)
-            if not gate.tripped and (_lane.tags_only(raw_answer) or (raw_answer.strip() and not answer.strip())):
-                if not skip_critic:   # D-3: yalnız etiket = Lucy sustu; tavır etiketi yine irade'ye ulaşır
-                    remember_reply("", raw=raw_answer, test=_ct_turn)
-                return _commit_user() or ""
-            answer = "" if gate.tripped else answer
-            if answer:
-                # Sohbet şeridi de küslük sayacını/konuşma yorgunluğunu işler (eskiden yalnız
-                # araç şeridi çağırıyordu → sesli sohbette küslük hiç bitmiyordu).
-                if not skip_critic:   # R11-3: düzeltme turu kaydetmez; tek kayıt dış turda
-                    _after_lucy_reply(answer, test=_ct_turn)
-                    _commit_user()
-                    save_message("assistant", f"{_claudetest.TAG} {answer}" if _ct_turn else answer)
-                    remember_reply(answer, raw=raw_answer, test=_ct_turn)
-                _emit_task_done(self, answer, tools=0)
-                return answer
-            # Eğer model araç/XML çağırmak istediği için boş kaldıysa araçları açıp normal ajan döngüsüne geç
-            if getattr(gate, "escalate", False):   # A3b: anlam araç / iş yönetimi gerektiriyor
-                cap_plan, route_info, manage_only = gate.plan, gate.plan.route_info(), gate.plan.lane == "manage"
-                if on_lane is not None and not on_lane(gate.plan.lane):
-                    return ""
+        def _enter_tool_lane(esc_gate, hands=False, said_aloud="", raw_answer="", unshown=""):
+            """The chat -> tool-lane switch of this turn, shared by the spoken stream and the typed call. `hands`: she called
+            `need_hands` (the lane listener hears "tool", the scope is noted, her words beside the call stay a fact: said
+            aloud (`said_aloud`) or never shown (`unshown`)). False = the lane listener refused: the turn ends."""
+            nonlocal fast_lane, needs_tools, _dyn_idx
+            if hands:
+                print("[ANLAM] Şerit: CHAT → TOOL (need_hands: elleri ve gözleri istedi)")
+                if on_lane is not None and not on_lane("tool"):
+                    return False
+                _chat_escape.note_scope(cap_plan)   # no decided scope: mark it unknown (red-line gate) unless real families exist
+            # What she already said aloud (also on a late understanding escalation, not only on `need_hands`) stays a fact for
+            # the tool lane: it must not repeat or contradict it. A fact only; "" when nothing was said or shown.
+            _note = _chat_escape.said_note(said_aloud) or _chat_escape.unshown_note(unshown)
+            if _note:
+                dyn.append(_note)
+                _dyn_idx = _put_dynamic(messages, _dyn_idx, "\n\n".join(dyn))
             _commit_user()
-            self._turn_plan = _lane.escalated_plan(plan, gate)   # görev defteri araç turunu ve "devam"ı görsün
+            if said_aloud and not skip_critic:   # what she did say before reaching for her hands is part of the conversation
+                save_message("assistant", f"{_claudetest.TAG} {said_aloud}" if _ct_turn else said_aloud)
+                # …and a reply she spoke like any other: her memory of it, and the tags in it (`[tavir:]`, `[sitem:]`) reach
+                # their owners once, as on the chat path (`acted`: the turn goes on to act, so no refusal record)
+                remember_reply(said_aloud, raw=raw_answer, acted=True, test=_ct_turn, answers_him=_hold_ok)
+            self._turn_plan = _lane.escalated_plan(plan, esc_gate)   # görev defteri araç turunu ve "devam"ı görsün
             fast_lane = False   # araç şeridi: denetim (observer/critic) de açılır
+            messages[_dyn_idx].pop("_lucy_think", None)   # the tool lane keeps its adaptive thinking (6e)
             self._agent_task_id = self._agent_task_id or _lane.start_agent_audit(message, voice_mode, self._turn_plan)
             needs_tools = True
             if TOOL_SYSTEM_ADDON.strip() not in parts:
-                parts.insert(1, TOOL_SYSTEM_ADDON.strip())
-                messages[0] = {"role": "system", "content": "\n\n".join(parts)}
+                # The same system prompt as a turn that started in the tool lane: one cache entry, and no leftover
+                # chat-lane "answer directly" line in a tool turn.
+                if len(parts) > 1 and parts[1] == CHAT_LANE_LINE:
+                    parts[1] = TOOL_SYSTEM_ADDON.strip()
+                else:
+                    parts.insert(1, TOOL_SYSTEM_ADDON.strip())
+                messages[0] = _system_message(parts)
+            _dyn_idx = _set_effort(messages, _dyn_idx, _effort.for_box(anlam_box, tool_lane=True))
+            return True
+
+        if not needs_tools and on_sentence is not None:
+            gate = _lane.OpenGate(on_sentence)   # the lane is the understanding's call, never a word in her reply
+            gate = _lane.wrap_speculative(gate, plan, anlam_box, on_lane)   # A3b: anlam araç derse söylenmeden geçiş
+            if hasattr(gate, "take_rethink"):
+                gate.effort = messages[_dyn_idx][_effort.MARK]
+            _first_stream_no_think(messages[_dyn_idx])   # 6e: ordinary talk does not wait for hidden thinking
+            with _lane.commit_on_error(gate, _commit_user, message):   # sağlayıcı düşse de Lucy'ye söylenen söz kaybolmaz
+                answer = self._stream_completion(messages, gate, cancel_event)
+                _re = gate.take_rethink() if hasattr(gate, "take_rethink") else None
+                if _re and not _is_cancelled():   # understanding asks for real reasoning: redo the unspoken stream
+                    print(f"[EFFORT] sohbet akışı yeniden: {_re} (anlam derin)")
+                    _dyn_idx = _set_effort(messages, _dyn_idx, _re)
+                    gate.hands_requested = False   # a `need_hands` of the discarded stream does not carry to the redone one
+                    answer = self._stream_completion(messages, gate, cancel_event)
+                if hasattr(gate, "settle") and not _is_cancelled():
+                    gate.settle()   # late understanding: asked-for work never ends as a chat answer (lane.LaneGate)
+            if getattr(gate, "cancelled", False):
+                return ""   # söz Lucy'ye değildi: hiçbir şey söylenmedi, geçmişe yazılmaz
+            answer, raw_answer = split_will_tags(answer)   # Adım 3: irade etiketleri yalnız note_reply'a (ham)
+            _esc = bool(getattr(gate, "escalate", False))
+            # She called the chat lane's `need_hands` (core/turn/chat_escape.py): whatever she already said aloud stands, and
+            # the SAME turn goes on in the tool lane below (the path an understanding escalation takes). An escalation the
+            # understanding itself made (the tool lane is its plan: media, a bare "devam", a follow-up...) wins over the
+            # escape: the turn goes on in the tool lane and what she said stays a fact (review M1).
+            _hands = _chat_escape.requested(gate) and not _is_cancelled() and not _esc
+            # What she really handed to the speaker this turn (not what the model streamed): the record of her spoken words.
+            _said, _said_raw = split_will_tags(_lane.said_text(gate))
+            # The understanding (maybe only now, after the pre-turn wait) says the words were NOT said to her: her own spoken
+            # line is still recorded below, but the other person's words are never saved as Eray's `user` row nor learned
+            # from (they live in the `overheard` record).
+            _foreign = _chat_escape.not_for_her(anlam_box, message)
+
+            def _record_chat(text, raw):
+                """A chat answer as said, once: the küslük/fatigue step, Eray's row (never for words not said to her), her own
+                line, her memory of it. The one place the chat lane's records are written."""
+                if skip_critic:   # R11-3: düzeltme turu kaydetmez; tek kayıt dış turda
+                    return
+                _after_lucy_reply(text, test=_ct_turn)
+                _commit_user()   # his row once (words not said to her: none; unclear addressee: the marked row; never learned)
+                save_message("assistant", f"{_claudetest.TAG} {text}" if _ct_turn else text)
+                remember_reply(text, raw=raw, test=_ct_turn, answers_him=_hold_ok)
+
+            if _is_cancelled() and not _esc:
+                # Barge-in / stop mid-stream: what passed the gate is what was heard, so that is what is recorded (review S2);
+                # a chunk that was generated but never voiced is not hers.
+                answer, raw_answer = _said, _said_raw
+                # The stop may have come BEFORE the understanding landed: wait for it (bounded) before anything is committed as
+                # his, so a guest's words are never his `user` row nor learned (T6b SF4).
+                _foreign = _chat_escape.not_for_her(anlam_box, message, wait=_lane.SETTLE_WAIT_SEC)
+                if not answer.strip():
+                    return "" if _foreign else (_commit_user() or "")
+            if _hands:
+                # The escape only counts when the understanding says the words were for her (core/turn/chat_escape.verdict).
+                _hv = _chat_escape.verdict(anlam_box, wait=0.0 if hasattr(gate, "settle") else None)
+                if _hv in ("ignore", "clarify"):
+                    if not _said.strip() or _is_cancelled():
+                        # nothing said: no reply. His words are his row unless they were not hers (the empty-stream branch below
+                        # keeps the same record: a late "clarify" / "devam" turn leaves a consistent history; T6b SF6)
+                        return "" if _foreign else (_commit_user() or "")
+                    # She had already spoken (late understanding): the hands stay shut, but her words are recorded as said
+                    # below, once (the speaker has them; `already_streamed` keeps the loop from voicing them again).
+                    print("[ANLAM] need_hands kapalı: söz Lucy'ye değil ya da netleşmedi; söylenen cümleler kaydedilir")
+                    _hands, answer, raw_answer = False, _said, _said_raw
+                elif _hv != "ok":
+                    print("[ANLAM] need_hands yok sayıldı: anlam gelmedi ya da okunamadı; tur sohbet cevabı olarak kalır")
+                    _hands = False
+                    if not answer.strip():
+                        return _commit_user() or ""   # nothing said and no hands: a quiet chat turn, never a silent tool turn
+            if not _hands and not gate.tripped and (_lane.tags_only(raw_answer) or (raw_answer.strip() and not answer.strip())):
+                if not skip_critic:   # D-3: yalnız etiket = Lucy sustu; tavır etiketi yine irade'ye ulaşır
+                    remember_reply("", raw=raw_answer, test=_ct_turn, answers_him=_hold_ok)
+                return "" if _foreign else (_commit_user() or "")
+            answer = "" if gate.tripped else answer
+            _said_aloud = _said if (_hands or _esc) else ""   # a late escalation keeps what she already said, too
+            if _hands or _esc:
+                raw_answer = _said_raw
+            if answer and not _hands:
+                # Sohbet şeridi de küslük sayacını/konuşma yorgunluğunu işler (eskiden yalnız
+                # araç şeridi çağırıyordu → sesli sohbette küslük hiç bitmiyordu).
+                _record_chat(answer, raw_answer)
+                _emit_task_done(self, answer, tools=0)
+                return answer
+            # Eğer model araç/XML çağırmak istediği için boş kaldıysa araçları açıp normal ajan döngüsüne geç
+            if _esc:   # A3b: anlam araç / iş yönetimi gerektiriyor
+                cap_plan, route_info, manage_only = gate.plan, gate.plan.route_info(), gate.plan.lane == "manage"
+                if look_job is None and not manage_only:   # a late understanding escalation: the same look, started now
+                    look_job = _look_ahead.start(lambda: self.look_ahead_capture(message), cap_plan)
+                if on_lane is not None and not on_lane(gate.plan.lane):
+                    if _said.strip():
+                        _record_chat(_said, _said_raw)   # the listener took the turn, but what she already said stays recorded
+                    return ""
+                _lane.consume_followup(gate.plan, anlam_box.get("anlam"))   # a clarification's answer closes its question only now
+            elif not _hands:
+                # An EMPTY chat stream (no words, no escape, no escalation: e.g. leaked tool markup only): the tool lane may open
+                # only on the understanding's word, like every other entry into it (review M2). Not for her / unclear / not
+                # arrived: a quiet chat turn (Eray's row only when the words were his to say to her), never hands on words
+                # nobody understood.
+                _hv = _chat_escape.verdict(anlam_box, wait=0.0 if hasattr(gate, "settle") else None)
+                if _hv != "ok":
+                    print("[ANLAM] boş sohbet akışı: anlam eller açılmasına izin vermedi; tur sessiz bir sohbet turu olarak kalır")
+                    return "" if _foreign else (_commit_user() or "")
+                print("[ANLAM] Şerit: CHAT → TOOL (boş sohbet akışı)")
+                if on_lane is not None and not on_lane("tool"):
+                    return ""
+                _chat_escape.note_scope(cap_plan)   # no decided scope: marked unknown (red-line gate) unless real families exist
+            if not _enter_tool_lane(gate, _hands, _said_aloud, raw_answer):
+                return ""
+
+        # Typed / API chat turn (no sentence stream): the ONE chat call carries the same `need_hands` escape as the spoken
+        # stream and goes through the same verdict and the same switch (`_enter_tool_lane`). Without a call its answer is
+        # what the loop below uses (`_first_resp`), so the turn costs one request, as before.
+        _first_resp = None
+        if not needs_tools and on_sentence is None and not _is_cancelled() and not _is_esc_pressed()                 and not (pause_event is not None and pause_event.is_set()):
+            _lat_mark("llm_call")
+            _first_resp = self.client.chat.completions.create(messages=messages, temperature=0.75,
+                                                              **_chat_escape.request_kwargs())
+            _lat_mark("llm_first_done")
+            _first_msg = _first_resp.choices[0].message
+            if _chat_escape.has_call(_first_msg) and not _is_cancelled():
+                _hv = _chat_escape.verdict(anlam_box)   # the same gate as the spoken stream
+                if _hv == "ignore":
+                    return ""   # not for her / to be ignored: nothing said, nothing saved
+                if _hv != "ok":   # "clarify" (unclear words, the loop asks) and "undecided" alike: her chat answer stands
+                    print("[ANLAM] need_hands yok sayıldı: anlam gelmedi, okunamadı ya da söz netleşmedi; tur sohbet cevabı olarak kalır")
+                else:   # her words beside the call were never shown: kept as a fact for the tool lane (not saved)
+                    _draft = split_will_tags(_clean_dsml_leak(_first_msg.content or ""))[0]   # no raw will tags in the note
+                    if not _enter_tool_lane(None, True, unshown=_draft):
+                        return ""
+                    _first_resp = None
 
         # Step 5 T8 (vizyon §19A, ADR-043): every lane sends the same fixed-order FULL tool list. Tools are the first
         # block of the request, so a list that changes per turn breaks the prompt-prefix cache for the whole system
         # prompt; hiding tools by words also produced "I have no tool for this". The lane / family / word-rule output
         # is only a late hint in the dynamic block (after the cached prefix); the manage lane is steered by its addon.
+        if needs_tools and anlam_box is not None and not _chat_escape.said_to_her(anlam_box, message):
+            _provenance.demote_unclear(message)   # T6c M-A / W1 MF1: words not clearly hers carry no Eray authority into her hands
         if needs_tools:
+            _lane.note_followup_door(cap_plan)   # a clarification's follow-up keeps the stricter door of the first request (S1)
             self._await_mcp()   # C7: first tool turn after boot gets the computer tools (bounded wait)
         tool_defs = self.tool_definitions
         policy_plan, _from_words = None, False
@@ -898,6 +1214,17 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                     _dyn_idx = _put_dynamic(messages, _dyn_idx, "\n\n".join(dyn))
             except Exception:
                 _swallowed()
+
+        if look_job is not None:   # the look taken beside the preparation: in the first request, or the turn goes on without
+            try:
+                _look_msg = self.look_ahead_message(look_job.take(_look_ahead.wait_sec())) if needs_tools else None
+            except Exception:
+                _swallowed()
+                _look_msg = None
+            if _look_msg is not None:
+                messages.insert(_dyn_idx, _look_msg)   # before the dynamic block: the cached prefix keeps its shape
+                _dyn_idx += 1
+                print("[ANLAM] Ekran bakışı ilk araç çağrısına eklendi (önden alındı)")
 
         tool_call_count = 0
         used_tool_names = []
@@ -934,7 +1261,8 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                     tools_closed = True
 
         _pre_calls = tool_call_count   # C3: ön arama (R0 aday) Lucy'nin işi yapması değildir (öfkeyle ret kaydı)
-        answer = spoken = None   # spoken: denetimden önce söylenen son cevap (R10-1)
+        answer = spoken = _gate = None   # spoken: what was voiced of the final answer (R10-1); _gate: `_critic_gate`, once
+        held_voice = False   # the final answer waits for the critic's verdict (a judged turn is not voiced before it)
         esc_stop_event = threading.Event()
         esc_triggered = threading.Event()
 
@@ -954,6 +1282,14 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         claim_guard = ToolLaneClaims()   # L1: the final answer must not claim an action no tool did this turn
         send_tools = bool(needs_tools and tool_defs)
         tool_statuses = []   # T14-lite: per-call result status (a skill is saved only from a verified turn)
+        tool_images = {}     # tool call id -> pictures its tool handed to this loop (screen looks, core/turn/eyes.py)
+        # Trouble raises the effort; two failed approaches → one advisor call; then report (core/turn/effort.py).
+        ladder = _effort.Ladder(level=messages[_dyn_idx].get(_effort.MARK) or _effort.TOOL_DEFAULT)
+        print(f"[EFFORT] tur: {ladder.level}")
+        # (name, args, full result) of this turn: the critic's evidence and the advisor's input (prefetch included)
+        turn_calls = [(_pf["name"], _pf.get("args") or {}, pre_text)] if _pre_calls else []
+        if not skip_critic:
+            _turn_trail.take_inner()   # a recovery turn's calls reach this turn's trail (below); stale ones never
         try:
             while True:
                 if _is_cancelled():
@@ -962,7 +1298,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
 
                 if esc_triggered.is_set() or _is_esc_pressed():
                     esc_triggered.set()
-                    answer = "Acil durdurma (ESC) algılandı; işlemleri durdurdum."
+                    answer = _say_fact(_ESC_FACT)
                     break
 
                 while pause_event is not None and pause_event.is_set():
@@ -995,9 +1331,12 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                     request["tools"] = tool_defs
                     request["tool_choice"] = "auto" if can_use_tools else "none"
 
-                _lat_mark("llm_call")
-                response = self.client.chat.completions.create(**request)
-                _lat_mark("llm_first_done")
+                if _first_resp is not None:   # the typed chat turn's one call (above): no second request
+                    response, _first_resp = _first_resp, None
+                else:
+                    _lat_mark("llm_call")
+                    response = self.client.chat.completions.create(**request)
+                    _lat_mark("llm_first_done")
                 assistant_message = response.choices[0].message
 
                 if _is_cancelled():
@@ -1017,7 +1356,10 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                             temperature=0.75,
                             **_closed_tools(tool_defs if send_tools else None),
                         )
-                        answer = _clean_dsml_leak(retry_resp.choices[0].message.content or "") or "Buradayım, seni dinliyorum."
+                        # No canned line (6c): a model that gave no words twice means she says nothing this turn.
+                        answer = _clean_dsml_leak(retry_resp.choices[0].message.content or "")
+                        if not answer.strip():
+                            _log_silent_turn()
                     _rv = claim_guard.review(answer, acted=tool_call_count > _pre_calls, can_use_tools=can_use_tools)
                     if _rv.message is not None:   # unbacked claim: not voiced; do it now or say so (claim_check)
                         messages.append(_rv.message)
@@ -1025,7 +1367,12 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                         continue
                     answer = _rv.answer
                     if on_sentence is not None:
-                        spoken = _emit_sentences(answer, on_sentence, cancel_event)
+                        _gate = _critic_gate(self, tool_call_count, used_tool_names, _is_cancelled(), skip_critic, fast_lane,
+                                             needs_tools, anlam_box, turn_calls, claim_guard.corrections)
+                        if _gate == "run":   # voiced after the verdict, once (below): no "done" heard before a rejection
+                            held_voice = True
+                        else:
+                            spoken = _emit_sentences(answer, on_sentence, cancel_event)
                     break
 
                 if watcher is None:
@@ -1075,12 +1422,15 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                             except Exception:
                                 _swallowed()
                         used_tool_names.append(t_name)
-                        res = fused_call(fuse, t_name, args, lambda: self._execute_tool(
-                            t_name,
-                            args,
-                            question=message,
-                            on_approval=on_approval,
-                        ))
+                        with _eyes.collecting() as _pics:   # a screen look hands its picture to this loop (core/turn/eyes.py)
+                            res = fused_call(fuse, t_name, args, lambda: self._execute_tool(
+                                t_name,
+                                args,
+                                question=message,
+                                on_approval=on_approval,
+                            ))
+                        if _pics:
+                            tool_images[tc.id] = list(_pics)
                     except Exception as error:
                         res = f"Araç çağrısı işlenemedi: {error}"
                     finally:
@@ -1128,18 +1478,31 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                             _by_tc.update(zip(map(id, _wave), pool.map(_run, _wave)))
                     tc_results = [_by_tc[id(tc)] for tc in batch]
                     for tc_id, result_text in tc_results:
-                        messages.append({"role": "tool", "tool_call_id": tc_id, "content": result_text})
+                        messages.append(_eyes.tool_message(tc_id, result_text, tool_images.pop(tc_id, None)))
                 else:
+                    tc_results = []
                     for tc in batch:   # a call after the fuse stopped does not run (`fused_call` → YAPILMADI)
                         tool_call_count += 1
                         tc_id, result_text = _run_one_tc(tc)
-                        messages.append({"role": "tool", "tool_call_id": tc_id, "content": result_text})
+                        tc_results.append((tc_id, result_text))
+                        messages.append(_eyes.tool_message(tc_id, result_text, tool_images.pop(tc_id, None)))
+                _eyes.trim_old(messages)   # older pictures of this turn become a one-line note (cost; the newest stay)
+                _round = [(tc.function.name, _safe_tool_args(tc.function.arguments), str(res or ""))
+                          for tc, (_i, res) in zip(batch, tc_results)]
+                turn_calls.extend(_round)
+                if skip_critic:
+                    _turn_trail.note_inner(_round)
+                _step = ladder.after_round(_round)
+                if _step.failed and not _is_cancelled() and not esc_triggered.is_set():
+                    tools_closed = _advisor.apply(_step, ladder.level, messages, message, turn_calls,
+                                                  [(t.get("function") or {}).get("name") for t in tool_defs or ()],
+                                                  on_status=_set_status) or tools_closed
 
                 if _is_cancelled():
                     answer = CANCEL_LINE
                     break
                 if esc_triggered.is_set():
-                    answer = "Tamam, ESC algılandı; bilgisayar işlemlerini durdurdum."
+                    answer = _say_fact(_ESC_FACT)
                     break
         finally:
             esc_stop_event.set()
@@ -1147,35 +1510,42 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         # FAZ 3: Yalnız YAN ETKİLİ araç kullanan turlarda Critic + sınırlı Recovery.
         # Okuma/görme turları (see_screen, watch_context, read_file, web_search) critic'siz
         # geçer: 2-3 sn gecikme ve "araç çağrılmadı" yanlış redleri buradan geliyordu.
-        _intent = ""
-        try:
-            _intent = str(getattr((route_info or {}).get("intent"), "value",
-                                  (route_info or {}).get("intent")) or "")
-        except Exception:
-            _intent = ""
-        _action = any(_is_action_tool(n) for n in used_tool_names) and not _is_cancelled()   # iptal: denetim yok
+        if _gate is None:   # not asked at the loop exit (no sink to voice into, or the loop ended on cancel / ESC)
+            _gate = _critic_gate(self, tool_call_count, used_tool_names, _is_cancelled(), skip_critic, fast_lane,
+                                 needs_tools, anlam_box, turn_calls, claim_guard.corrections)
         # CT1 B8: her yan etkili araç kendi sonucunu doğruladı + gözlemci anomali görmedi → denetçi israftır, atlanır.
         _verified = None   # T14-lite: did this turn verifiably succeed? (critic accepted / CT1 B8 / all results ok)
-        if tool_call_count > 0 and not skip_critic and not fast_lane and needs_tools and _action:
-            if _critic_needless(getattr(self, "_agent_task_id", ""), anlam_box, used_tool_names):
-                _verified = True
-            else:
-                # Critic'e ROUTER'ın özeti değil, kullanıcının GERÇEK mesajı verilir. Aksi halde
-                # özet/bağlamdaki araç adları "zorunlu araç" sanılıp yanlış red üretiliyordu.
-                _critic_goal = message or str((route_info or {}).get("query") or "").strip()
-                _crit = {}
+        if _gate == "verified":
+            _verified = True
+        elif _gate == "run":
+            # Critic'e ROUTER'ın özeti değil, kullanıcının GERÇEK mesajı verilir. Aksi halde
+            # özet/bağlamdaki araç adları "zorunlu araç" sanılıp yanlış red üretiliyordu.
+            _critic_goal = message or str((route_info or {}).get("query") or "").strip()
+            _crit = {}
+            try:
                 answer = self._verify_and_recover(_critic_goal, answer, scope="standard", cancel_event=cancel_event,
-                                                  voice_mode=voice_mode, on_approval=on_approval, outcome=_crit)
-                _verified = _crit.get("accepted")
-        # T14-lite (step 5): a skill is learned only from a turn verified as successful, never from the inner
-        # recovery turn (the outer turn's verdict decides) nor from a stopped one.
+                                                  voice_mode=voice_mode, on_approval=on_approval, outcome=_crit,
+                                                  calls=turn_calls)
+            except Exception:
+                if not held_voice:
+                    raise
+                _swallowed()   # the critic broke: her own answer (unverified) is voiced, never silence
+                _crit = {"accepted": False}   # ...but an unjudged turn teaches no skill
+            _verified = _crit.get("accepted")
+        if held_voice:   # the verdict is in: the accepted (or recomposed) answer is voiced ONCE; a stop during the critic voices nothing
+            spoken = _emit_sentences(answer, on_sentence, cancel_event)
+        # T14-lite (step 5): a skill is learned only from a turn whose goal was achieved: every tool result classified
+        # ok (the critic also accepts an honest "could not do it" report, so its verdict alone is not enough), the
+        # critic did not reject, and the answer needed no claim-guard correction. Never from the inner recovery turn
+        # nor from a stopped one.
         if not skip_critic and len(used_tool_names) >= 2 and not _is_cancelled() and not esc_triggered.is_set() \
-                and (_verified if _verified is not None else _all_ok(tool_statuses)):
+                and _all_ok(tool_statuses) and _verified is not False and claim_guard.corrections == 0:
             try:
                 save_skill(
                     name=message.strip()[:80],
                     trigger_hint=message.strip()[:200],
                     steps=used_tool_names,
+                    vector=request_vector(message),
                 )
             except Exception:
                 _swallowed()
@@ -1185,15 +1555,16 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         heard, stopped = heard_reply(spoken, cancel_event)
         answer, raw_answer = split_will_tags(heard or answer)   # Adım 3: irade etiketleri yalnız note_reply'a
         if answer == CANCEL_LINE or (stopped and not heard) or _lane.tags_only(raw_answer) \
-                or (raw_answer.strip() and not answer.strip()):
+                or not answer.strip():   # no words at all (silence is allowed): nothing is saved or remembered
             if not skip_critic and not stopped and raw_answer.strip() and raw_answer != CANCEL_LINE:
-                remember_reply("", raw=raw_answer, acted=tool_call_count > _pre_calls, test=_ct_turn)   # yalnız etiket: tavır/ret ulaşır
+                remember_reply("", raw=raw_answer, acted=tool_call_count > _pre_calls, test=_ct_turn, answers_him=_hold_ok)   # yalnız etiket: tavır/ret ulaşır
             _emit_task_done(self, answer, tools=tool_call_count)
             return CANCEL_LINE if answer == CANCEL_LINE or stopped else ""
         if not skip_critic:   # R11-3: düzeltme (iç) turu geçmişe/belleğe yazmaz; düzeltilen cevabı dış tur BİR KEZ yazar
             _after_lucy_reply(answer, test=_ct_turn)
-            save_message("assistant", f"{_claudetest.TAG} {answer}" if _ct_turn else answer)
-            remember_reply(answer, raw=raw_answer, acted=tool_call_count > _pre_calls, test=_ct_turn)
+            _lane.mark_answer_composed(answer)   # the final answer exists (history row follows) but is not spoken yet: the live voice reads this
+            _turn_trail.record(save_message("assistant", f"{_claudetest.TAG} {answer}" if _ct_turn else answer), turn_calls)
+            remember_reply(answer, raw=raw_answer, acted=tool_call_count > _pre_calls, test=_ct_turn, answers_him=_hold_ok)
         _emit_task_done(self, answer, tools=tool_call_count)
         return CANCEL_LINE if heard else answer
 

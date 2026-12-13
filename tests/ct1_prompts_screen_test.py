@@ -85,10 +85,27 @@ def ekran_arka_plan():
     low = note.casefold()
     check("arka plan" in low and "lafa sokma" in low and "sormadıkça" in low and "yeni" in low,
           f"ilke cümlesi: {note}")
-    src = (ROOT / "core" / "brain_context.py").read_text(encoding="utf-8")
-    check("screen_state.prompt_line()" in src and "SCREEN_BACKGROUND_NOTE" in src.split("screen_state.prompt_line()")[1]
-          [:300], "ilke ekran satırının yanında dinamik bağlama girer")
-    check("protect=(DIRECTIVE_INSTRUCTION, _screen)" in src, "ekran satırı (ilkeyle) kırpılmaz")
+    # behaviour, not source text (review 2026-12-08): build the turn's dynamic context with a screen line and read what the
+    # model would get - the principle sits beside the screen line, and the line survives a context that is far too big.
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from core.brain_context import ContextMixin
+
+    class Ctx(ContextMixin):
+        available_tools: list = []
+        mcp_tool_names: set = set()
+        tool_definitions: list = []
+        scheduler = SimpleNamespace(list_jobs=lambda limit=6: [])
+
+    ekran = "Ekranda: Opera - YouTube; Visual Studio Code - brain_exec.py"
+    for mem in ("", "eski bir anı. " * 20000):
+        with patch("perception.screen_state.prompt_line", return_value=ekran):
+            _parts, dyn = Ctx()._build_context("selam", needs_tools=False, manage_only=False, memory_context=mem,
+                                               voice_mode=False, interrupted_context=None, routed_query="")
+        joined = " ".join(str(d) for d in dyn)
+        check(f"{ekran} {note}" in joined, f"ilke ekran satırının yanında dinamik bağlama girer (bellek {len(mem)}): "
+              f"{joined[:200]}")
 
 
 def fg_since_korunur():

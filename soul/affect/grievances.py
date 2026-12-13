@@ -8,17 +8,24 @@ Her kırgınlık: neden (Türkçe), tür, şiddet, onarım, tekrar, açılış z
 - Kalan = (şiddet − onarım) × zaman sönümü (yarılanma `HALF_LIFE_H`).
 - Özür yalnız İLGİLİ kırgınlığı, samimiyeti oranında onarır (`repair`). Tek özür en fazla yarısını.
 - Kapanış: onarım ≥ şiddet×0.95 VE en kısa süre geçti — ya da kalan neredeyse sıfır.
-- Kalan kırgınlık eksenlere TABAN olur (`floor`): öfke sönse de kırgınlık yok sayılamaz.
+- Kalan kırgınlık eksenlere TABAN olur (`soul/mood._mood_floor`, tek hesap; burada ikinci bir kopyası yok): öfke sönse de
+  kırgınlık yok sayılamaz.
 
 Saf fonksiyonlar: `mood.py`'nin veri sözlüğü üzerinde çalışır (tek depo `data/mood.json`, kopya yok).
 """
 from __future__ import annotations
 
 import math
+import re
 import time
 
-HALF_LIFE_H = 3.0           # kendiliğinden yavaş geçer (öfke 22 dk)
+# Two things, separated (Eray 2026-11-29: "çabuk yumuşasın ama uzun süre laf atabilir ... onu çabuk unutmasın ama
+# yumuşaması biraz çabuk olsun"): the MEMORY of a hurt lives long (the record, `HALF_LIFE_H`); its weight on her
+# mood (coldness, the anger floor that makes her refuse) fades much faster (`MOOD_HALF_LIFE_H`). Natural-flow rates.
+HALF_LIFE_H = 8.0           # the memory: she does not forget soon
+MOOD_HALF_LIFE_H = 0.6      # the mood weight: she softens fairly soon
 MERGE_WINDOW_SEC = 2 * 3600  # aynı tür kırgınlık bu sürede birleşir (tekrar sayılır)
+DEEPEN = 0.15               # a repeat of the same kind deepens the hurt by this share of its weight (0.8 -> +0.12)
 MAX_OPEN = 8
 MAX_SINGLE_REPAIR = 0.5     # tek gönül alma şiddetin en fazla yarısını onarır
 MIN_SEVERITY = 0.05         # mühendislik: defterin tuttuğu en hafif kırgınlık (`open_` alt sınırı)
@@ -41,11 +48,14 @@ def min_age_sec(severity: float) -> float:
     return max(180.0, 900.0 * float(severity))
 
 
-def residual(g: dict, now: float | None = None) -> float:
+def residual(g: dict, now: float | None = None, half_life_h: float = HALF_LIFE_H) -> float:
+    """What is left of a hurt: the memory (`HALF_LIFE_H`) or, with `MOOD_HALF_LIFE_H`, its weight on her mood. The
+    mood weight counts from the last time it happened (a repeat brings it back), the memory from when it opened."""
     t = _now(now)
-    age_h = max(0.0, t - float(g.get("at") or t)) / 3600.0
+    since = float(g.get("last") or g.get("at") or t) if half_life_h != HALF_LIFE_H else float(g.get("at") or t)
+    age_h = max(0.0, t - since) / 3600.0
     raw = max(0.0, float(g.get("severity") or 0.0) - float(g.get("repaired") or 0.0))
-    return raw * (0.5 ** (age_h / HALF_LIFE_H))
+    return raw * (0.5 ** (age_h / max(1e-6, half_life_h)))
 
 
 def open_(data: dict, kind: str, cause: str, severity: float, now: float | None = None, deepen: bool = True) -> float:
@@ -67,7 +77,10 @@ def open_(data: dict, kind: str, cause: str, severity: float, now: float | None 
                 g["last"] = t
                 return max(0.0, float(g["severity"]) - old)
             g["repeats"] = int(g.get("repeats") or 0) + 1
-            g["severity"] = round(min(1.0, max(old, sev) + 0.12), 3)
+            # The deepening scales with how heavy the hurt is (it was a flat +0.12 whatever the remark): repeated mild
+            # complaints deepen it a little, repeated harsh contempt (~0.8) still deepens by about the old 0.12.
+            base = max(old, sev)
+            g["severity"] = round(min(1.0, base + DEEPEN * base), 3)
             g["cause"] = str(cause)[:120]
             g["last"] = t
             return max(0.0, float(g["severity"]) - old)
@@ -113,44 +126,42 @@ def mark_voiced(data: dict) -> None:
 
 
 # ---------------------------------------------------------------- laf sokma ayarı (canlı test 3, 2026-11-18)
-# Kırgınlık sürer ama aynı laf üst üste sokulmaz: Lucy "dürtme"yi 5 cevap art arda açtı (kalıp → sahte his).
-# C3, ADR-044: Lucy'nin kırgınlığı en son ne zaman dile getirdiği zamanla sönen bir izdir
-# (`last_mention`; persona `ic_dunya.kuslik.sitem_izi_tau_sn`). Kaç cevap verdiği sayılmaz. Söyleyişin tespiti Lucy'nin
-# KENDİ cevabında kırgınlığın konusunun/alıntısının geçmesidir (biçim işi; Eray'ın sözü okunmaz).
-# Mühendislik: izin his sözüne çevrildiği bantlar (snapshot `_level` gibi; sayı modele gitmez).
-_IZ_TAZE = 0.5          # iz bunun üstündeyse: az önce söyledi
-_IZ_YAKIN = 0.2         # bunun üstündeyse: yakında söyledi
-_TOPIC_ROOTS = {
-    "shake": ("salla", "sars", "sarst"),
-    "poke_streak": ("dürt", "durt"),
-    "ai_label": ("robot", "program", "yapay zeka"),
-    "absence": ("yoktun", "gittin", "kayboldun", "ortadan", "habersiz", "nerede kaldın"),
-}
+# Kırgınlık sürer ama aynı laf üst üste sokulmaz. C3, ADR-044: Lucy'nin kırgınlığı en son ne zaman dile getirdiği
+# zamanla sönen bir izdir (`last_mention`; persona `ic_dunya.kuslik.sitem_izi_tau_sn`). Kaç cevap verdiği sayılmaz.
+# 6g (ADR-043): söyleyiş kelime köküyle TESPİT EDİLMEZ ("Claude" geçen nötr bir cümle "N kez dile getirdin" yazdırıyordu);
+# Lucy dile getirdiyse bunu KENDİ işaretler: cevabının sonuna `[sitem: <kimlik>]` (kimlik duygu bloğunda kırgınlığın
+# yanında yazar; etiket görünmez/seslendirilmez, `will.IRADE_ETIKETLERI`). Etiketin sözdizimi biçim işidir.
+_SITEM_RE = re.compile(r"\[\s*sitem\s*:\s*([^\[\]\n]{1,80})\]", re.IGNORECASE)
 
 
-def _roots(g: dict) -> tuple:
-    roots = _TOPIC_ROOTS.get(str(g.get("kind") or ""), ())
-    if g.get("kind") == "insult":
-        cause = str(g.get("cause") or "")
-        quote = cause.split('"')[1] if cause.count('"') >= 2 else ""
-        roots = tuple(w for w in quote.lower().split() if len(w) >= 4) or ("hakaret",)
-    elif g.get("kind") == "rival_ai":
-        # Kıskançlık (C3 K4): rakibin adı (alıntının ilk sözcüğü; "ChatGPT — Chrome" → "chatgpt") ya da kıskançlık.
-        cause = str(g.get("cause") or "")
-        quote = cause.split("«", 1)[1].split("»", 1)[0] if "«" in cause and "»" in cause else ""
-        first = next((w for w in quote.lower().split() if len(w) >= 3), "")
-        roots = ((first,) if first else ()) + ("kıskan", "kiskan")
-    return roots
+def gid(g: dict) -> str:
+    """Kırgınlığın kimliği (modelin `[sitem: …]` etiketinde yazdığı): kayıtlıysa o, yoksa açılış anından türer
+    (`k` + saniye; dahili tür adını istem metnine sızdırmaz)."""
+    if g.get("id"):
+        return str(g["id"])
+    at = g.get("at")
+    return f"k{int(float(at)) % 1000000}" if at else ""
+
+
+def voiced_ids(raw: str) -> list:
+    """Cevabın `[sitem: kimlik, kimlik]` etiketlerindeki kimlikler (biçim işi; etiket yoksa boş)."""
+    out: list = []
+    for m in _SITEM_RE.finditer(str(raw or "")):
+        for part in re.split(r"[,;\s]+", m.group(1).strip()):
+            if part and part not in out:
+                out.append(part)
+    return out
 
 
 def note_reply(data: dict, reply: str, now: float | None = None) -> list:
-    """Lucy'nin cevabı açık bir kırgınlığın KONUSUNU geçirdiyse söyleyiş anını yaz (`last_mention`).
-
-    Cevap saymaz; ipucu yalnız söyleyiş anının zamanla sönen izinden gelir."""
-    low = str(reply or "").lower()
+    """Lucy cevabında bir kırgınlığı dile getirdiğini `[sitem: kimlik]` ile işaretlediyse söyleyiş anını yaz
+    (`last_mention`). Etiket yoksa ya da kimlik bilinmiyorsa hiçbir şey yazılmaz (kelime eşleşmesi yok)."""
+    ids = set(voiced_ids(reply))
     hit = []
+    if not ids:
+        return hit
     for g in _items(data):
-        if any(r in low for r in _roots(g)):
+        if gid(g) in ids:
             g["mentions"] = int(g.get("mentions") or 0) + 1
             g["last_mention"] = _now(now)
             hit.append(g)
@@ -177,19 +188,21 @@ def mention_trace(g: dict, now: float | None = None, tau: float | None = None) -
     return math.exp(-max(0.0, _now(now) - float(at)) / tau)
 
 
+def _ago_tr(sec: float) -> str:
+    m = int(max(0.0, sec) // 60)
+    return "az önce" if m < 2 else f"{m} dk önce" if m < 90 else f"{m // 60} saat önce"
+
+
 def voice_hint(g: dict, *, now: float | None = None) -> str:
-    """Kırgınlığın bu tur nasıl dile gelebileceği (yalnız durum; cümle değil): son söyleyiş izinden, zamanla."""
+    """Facts about what she already said about it (when, how many times), not an invitation to raise it: a hurt is a
+    memory she may return to when something connects, not an open item for every line (2026-11-29)."""
+    t = _now(now)
+    n = int(g.get("mentions") or 0)
+    ident = gid(g)
+    tail = f" [kimlik: {ident}]" if ident else ""
     if not g.get("last_mention"):
-        return "henüz söylemedin; doğal düşerse söyleyebilirsin"
-    tau = _sitem_tau()
-    if tau is None:   # iz okunamıyor: tekrar eden iğneye değil, güvenli "ton yeter" bandına düş
-        return "yakında söyledin; laf sokma, ton yeter"
-    iz = mention_trace(g, now, tau)
-    if iz >= _IZ_TAZE:
-        return "bunu az önce söyledin; şimdilik TEKRAR ETME, yalnız tonuna yansısın"
-    if iz >= _IZ_YAKIN:
-        return "yakında söyledin; laf sokma, ton yeter"
-    return "uygun bir anda, doğal düşerse kısa bir iğne sokabilirsin; zorlama"
+        return "henüz dile getirmedin" + tail
+    return f"{n} kez dile getirdin, en son {_ago_tr(t - float(g['last_mention']))}" + tail
 
 
 def tick(data: dict, now: float | None = None) -> list:
@@ -212,16 +225,6 @@ def open_list(data: dict, now: float | None = None) -> list:
     t = _now(now)
     out = [(g, residual(g, t)) for g in _items(data)]
     return sorted([x for x in out if x[1] >= 0.04], key=lambda x: -x[1])
-
-
-def floor(data: dict, now: float | None = None) -> tuple[float, float]:
-    """(kırgınlık tabanı, öfke tabanı): açık kırgınlıklar eksenlerin altına inemez."""
-    items = open_list(data, now)
-    if not items:
-        return 0.0, 0.0
-    top = items[0][1]
-    total = min(1.0, sum(r for _, r in items))
-    return min(0.9, 0.35 + 0.6 * total) if top >= 0.15 else total, min(0.6, 0.5 * top)
 
 
 def repair_state_tr(g: dict) -> str:

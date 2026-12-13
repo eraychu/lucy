@@ -55,6 +55,68 @@ def local_appdata() -> Path:
     return Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local"))
 
 
+def devirtualize(path: str | Path) -> str:
+    """Undo Windows MSIX file virtualization on a RESOLVED path: a process launched under a packaged app (e.g. the
+    Claude desktop app) has its `%LOCALAPPDATA%\\X` writes redirected to `%LOCALAPPDATA%\\Packages\\<pkg>\\LocalCache\\
+    Local\\X` (same for Roaming). Mapping the redirect back lets "nominal" and "real" views of one file compare equal;
+    any other junction/symlink target stays as it is (still an escape). Case-folded, `\\`-normalised."""
+    s = os.path.normcase(os.path.normpath(str(path)))
+    la = os.environ.get("LOCALAPPDATA") or ""
+    if not la:
+        return s
+    la_n = os.path.normcase(os.path.normpath(la))
+    pre = la_n + os.sep + "packages" + os.sep
+    if not s.startswith(pre):
+        return s
+    parts = s[len(pre):].split(os.sep)   # <pkg>, localcache, <local|roaming|locallow>, rest...
+    if len(parts) < 3 or parts[1] != "localcache":
+        return s
+    base = {"local": la_n, "roaming": os.path.join(os.path.dirname(la_n), "roaming"),
+            "locallow": os.path.join(os.path.dirname(la_n), "locallow")}.get(parts[2])
+    return os.path.join(base, *parts[3:]) if base else s
+
+
+_VIRT: dict = {"done": False, "info": None}
+
+
+def file_virtualization(refresh: bool = False) -> dict | None:
+    """Is this process's `%LOCALAPPDATA%` redirected (Windows MSIX file virtualization: Lucy launched as a child of a
+    packaged app such as the Claude desktop app has her AppData writes sent to `...\\Packages\\<pkg>\\LocalCache\\Local`)?
+    None = no redirect (or no AppData). Else `{"nominal_root", "actual_root", "msix"}` for her own space `Lucy`.
+    Probed once per process with a throw-away folder directly under `%LOCALAPPDATA%` (never inside her own space)."""
+    if _VIRT["done"] and not refresh:
+        return _VIRT["info"]
+    info = None
+    probe = None
+    try:
+        la = local_appdata()
+        probe = la / f"_lucy_probe_{os.getpid()}"
+        probe.mkdir(parents=True, exist_ok=True)
+        f = probe / "p.txt"
+        f.write_text("x", encoding="utf-8")
+        real = os.path.realpath(str(f))
+        if os.path.normcase(real) != os.path.normcase(str(f)):
+            actual_la = os.path.dirname(os.path.dirname(real))
+            info = {"nominal_root": str(la / "Lucy"), "actual_root": os.path.join(actual_la, "Lucy"),
+                    "msix": devirtualize(real) == os.path.normcase(os.path.normpath(str(f)))}
+    except (OSError, ImportError):
+        info = None
+    finally:
+        if probe is not None:
+            shutil.rmtree(probe, ignore_errors=True)
+    _VIRT["done"], _VIRT["info"] = True, info
+    return info
+
+
+def virtualization_line() -> str:
+    """One Turkish fact line for Lucy's context ("" when nothing is redirected)."""
+    v = file_virtualization()
+    if not v:
+        return ""
+    return (f"kendi alanın şu an yönlendirilmiş bir konumda: {v['actual_root']} (görünen yol {v['nominal_root']}); "
+            "süreç paketli bir uygulamanın altından başlatıldı, dosyalar normal klasörde değil o konumda duruyor")
+
+
 def automated_tag() -> str:
     """`auto:<run>` while an isolated root is set (log lines of automated runs are tagged), else ""."""
     r = isolated_root()
@@ -130,6 +192,25 @@ def data_file(env: str, name: str) -> Path:
         d.mkdir(parents=True, exist_ok=True)
         _MADE_DIRS.add(d)
     return d / name
+
+
+def env_set(name: str) -> bool:
+    """Is the isolation switch `name` set (non-empty)? For the test-isolation switches that are not settings
+    (`core/metrics` ledger ownership); real settings go through `core/config`."""
+    return bool(os.getenv(name))
+
+
+def log_dir() -> Path:
+    """Where the logs go. `JARVIS_LOG_DIR` if set (run_all gives each test its own); Lucy's own run (or an isolated
+    automated run, whose lines are tagged) -> the repo's `logs/`; anything else (a test run alone, a tool, `python -c`)
+    -> a per-process scratch dir, so nothing but Lucy can ever write into the real logs (2026-11-29: tests had left
+    "beyin çöktü" / "patladı" lines in them). Same rule as `data_file`."""
+    v = os.getenv("JARVIS_LOG_DIR")
+    if v:
+        return Path(v)
+    if isolated_root() is not None or real_data():
+        return BASE_DIR / "logs"
+    return _pid_dir() / "logs"
 
 
 def data_dir(env: str, name: str) -> Path:

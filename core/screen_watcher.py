@@ -86,9 +86,30 @@ def start_screen_watcher(
         global _LAST_CHANGE_EVENT
         prev = _grab_thumb_gray()
         while _WATCHER_ACTIVE:
-            time.sleep(poll_sec)
+            try:
+                from perception import sight
+
+                time.sleep(max(poll_sec, sight.wait_sec(poll_sec)))   # backs off while locked / failing
+                if not sight.before_capture():
+                    prev = None
+                    continue
+            except Exception:  # noqa: BLE001 — sight state unreadable: plain poll
+                time.sleep(poll_sec)
             try:
                 cur = _grab_thumb_gray()
+            except Exception as exc:  # noqa: BLE001 — a failed grab is sight state
+                _swallowed()
+                try:
+                    sight.note_fail(exc)
+                except Exception:  # noqa: BLE001
+                    _swallowed()
+                prev = None
+                continue
+            try:
+                try:
+                    sight.note_ok()
+                except Exception:  # noqa: BLE001
+                    _swallowed()
                 if prev is not None and cur is not None:
                     ratio = compute_frame_diff(prev, cur)
                     if ratio >= threshold:

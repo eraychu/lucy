@@ -522,24 +522,19 @@ def snippet() -> str:
     tasks = d.get("completed_tasks") or []
     act_txt = "; ".join(f"{a.get('action')}@{a.get('ts', '')}" for a in acts[-5:]) or "yok"
     task_txt = "; ".join(f"{t.get('task')}@{t.get('ts', '')}" for t in tasks[-5:]) or "yok"
-    pos = d.get("position") or {}
-    led_title = ledge_title_if_sitting(d)
     contacts = recent_contacts_tr()
     # Ham dict, İngilizce bölge adı ve ömür boyu sayaçlar prompta girmez (ADR-033 hijyeni; "pokenin
-    # anlamı ne" ve saatler sonra "hâlâ sallanıyor" bunlardan geliyordu).
+    # anlamı ne" ve saatler sonra "hâlâ sallanıyor" bunlardan geliyordu). Duruş, pencere kenarı ve yer zaten bloğun
+    # "Beden:" / kenar satırlarında (aynı otorite); burada tekrar ödenmez, ham koordinat da hiç yazılmaz.
     return (
         "## BEDEN VE EYLEM KAYDIN (character_state.json — beden/eylem için doğru kaynak; ruh halin yukarıda)\n"
         f"- beden/durum: state={d.get('state')} | yüz ifaden={d.get('emotion')} | animasyon={d.get('animation')}\n"
-        f"- konum: x={pos.get('x', 0)}, y={pos.get('y', 0)}, z={pos.get('z', 0)}\n"
-        f"- duruş: {_posture_now(d)}\n"
-        + (f"- şu an oturduğun pencere kenarı: {led_title}\n" if led_title else "")
-        + f"- son 2 dakikadaki fiziksel temaslar: {contacts or 'yok (şu an kimse sana dokunmuyor)'}\n"
+        f"- son 2 dakikadaki fiziksel temaslar: {contacts or 'yok (şu an kimse sana dokunmuyor)'}\n"
         f"- son GERÇEK eylemler: {act_txt}\n"
         f"- tamamlanan GERÇEK işler: {task_txt}\n"
         "KESİN KURAL: Yalnızca yukarıda GERÇEKTEN kayıtlı eylemleri ve durumları sahiplen. "
-        "Yapmadığın, kayıtta olmayan veya yetkin/yetkinliğin dışındaki bir şeyi, kullanıcı ısrar etse bile "
-        "'yaptım/ettim/hallettim' diye UYDURMA. Emin değilsen açıkça 'bunu yapmadım' veya 'bu konuda yetkim yok' de. "
-        "Kendi bedeninin, konumunun ve sınırlarının bilincinde konuş."
+        "Yapmadığın ya da kayıtta olmayan bir şeyi, Eray ısrar etse bile 'yaptım/ettim/hallettim' diye UYDURMA; "
+        "emin değilsen açıkça 'bunu yapmadım' ya da 'bu konuda yetkim yok' de."
     )
 
 

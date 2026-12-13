@@ -133,10 +133,16 @@ def c3_rica_during_chat():
     # Daha önce hiçbir iş görülmediyse: ilk gerçek işe çapalanır, o iş değişince biter.
     R.reset_for_tests(str(TMP / "c3b.json"))
     I.reset_for_tests()
-    R.accept("konusma", "azalt", "sus", siddet=0.9, gecerlilik="belirsiz",
+    R.accept("konusma", "azalt", "bu iş boyunca sus", siddet=0.9, gecerlilik="bu_etkinlik",
              current={"tur": "lucy_ile", "medya": ""}, now=2000.0)
     check(bool(R.active(current=CODING, now=2100.0)), "C3: ilk görülen iş ricayı bitirmez (ona çapalanır)")
     check(R.active(current=GAME, now=2200.0) == [], "C3: sonra iş değişince biter")
+    # No stated duration (belirsiz): no coded ending any more (2026-12-12) — it shows as a hold and she decides.
+    R.reset_for_tests(str(TMP / "c3b2.json"))
+    R.accept("konusma", "azalt", "sus", siddet=0.9, gecerlilik="belirsiz", current={"tur": "lucy_ile", "medya": ""},
+             now=2000.0)
+    R.active(current=CODING, now=2100.0)
+    check(bool(R.active(current=GAME, now=2200.0)), "C3: süre söylenmediyse (belirsiz) kod bitirmez; Lucy bırakır")
 
     # Video izlerken Lucy'yle konuşup "bu video boyunca sus" → başka video / iş → biter.
     R.reset_for_tests(str(TMP / "c3c.json"))
@@ -780,7 +786,7 @@ def r3_2_other_ai_by_process():
             (14, "Yeni sohbet")]
     procs = {11: "code.exe", 12: "claude.exe", 13: "opera.exe", 14: "chatgpt.exe"}
     got = W._ai_titles(rows, lambda h: procs.get(h, ""))
-    check(got == ("Claude", "Yeni sohbet"), f"#2: yalnız YZ uygulaması süreçlerinin pencereleri: {got}")
+    check(got == ("Yeni sohbet",), f"#2: yalnız rakip YZ uygulaması süreçlerinin pencereleri (Claude değil): {got}")
     check(W._ai_titles([(15, "Claude")], lambda h: "") == (), "#2: süreç bilinmiyorsa başlık tek başına yetmez")
 
     S.reset_for_tests()
@@ -791,13 +797,13 @@ def r3_2_other_ai_by_process():
     old_rec = omni_watch._state.get("recorder")
     omni_watch._state["recorder"] = Rec()
     try:
-        with patch("tools.window_state.visible_by_monitor", return_value=[("ana monitör", "Claude")]), \
-                patch("tools.window_state.other_ai_titles", return_value=("Claude",)), \
+        with patch("tools.window_state.visible_by_monitor", return_value=[("ana monitör", "Yeni sohbet")]), \
+                patch("tools.window_state.other_ai_titles", return_value=("Yeni sohbet",)), \
                 patch.object(S, "smtc_now", return_value=None):
-            omni_watch._update_screen("Claude", now=50.0)
+            omni_watch._update_screen("Yeni sohbet", now=50.0)
     finally:
         omni_watch._state["recorder"] = old_rec
-    check(S.snapshot().ai_windows == ("Claude",), f"#2: Omni tick'i süreç kimliğini Ekran Durumu'na yazar: "
+    check(S.snapshot().ai_windows == ("Yeni sohbet",), f"#2: Omni tick'i süreç kimliğini Ekran Durumu'na yazar: "
                                                   f"{S.snapshot().ai_windows}")
     check("sen değilsin" in S.prompt_line(now=51.0), "#2: süreçten tanınan YZ penceresi satırda söylenir")
 

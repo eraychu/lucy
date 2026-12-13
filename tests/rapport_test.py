@@ -6,6 +6,7 @@ bir rica olarak tutar; ne zamana kadar geçerli olduğunu sözden anlar (anlama 
 """
 import json
 import os
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -86,7 +87,8 @@ def impressions_and_prompt():
     line = R.prompt_line(current=VIDEO_A, now=301.0)
     check("Eray bu video boyunca sessiz kalmamı istedi" in line and "oyun oynarken laf atınca" in line,
           f"bilinçte düz cümleler: {line}")
-    check(not any(ch.isdigit() for ch in line.split("kanıt")[0]), f"bilinç satırında sayı/yüzde yok: {line}")
+    # holds carry facts with digits (a hold id, when / how long ago); what must stay out is a strength score or a percent
+    check("%" not in line and not re.search(r"\d+\.\d+", line.split("kanıt")[0]), f"bilinç satırında skor/yüzde yok: {line}")
 
     R2 = json.loads((TMP / "r2.json").read_text(encoding="utf-8"))
     check(R2.get("ricalar") and R2.get("izlenimler"), "kalıcı (data/rapport.json)")
@@ -157,7 +159,10 @@ def self_control_and_schema():
         check(R.active() == [], "eski haline dön → ricalar biter")
 
     cons = (ROOT / "core" / "nervous_system" / "consciousness.py").read_text(encoding="utf-8")
-    check("rapport.prompt_line()" in cons, "ricalar ve izlenimler bilinç bloğunda")
+    check("rapport.prompt_line(requests=False)" in cons, "izlenimler bilinç bloğunda (ricalar ayrı bölümde)")
+    bc = (ROOT / "core" / "brain_context.py").read_text(encoding="utf-8")
+    check("turn_facts.turn_facts(message)" in bc and "protect=(_screen, _agreed" in bc,
+          "ricalar her turda ayrı, korunan bölümde (sohbet ve araç şeridi aynı kurucu)")
 
 
 # ---------------------------------------------------------------- C6 impression API

@@ -11,6 +11,10 @@ import os as _os
 import tempfile as _tempfile
 
 _os.environ.setdefault("JARVIS_LOG_DIR", _tempfile.mkdtemp(prefix="jarvis_test_logs_"))
+# 6l: typed commands are Eray's words only from a session that proves the API token; the test carries a throw-away one.
+TOKEN = "tok-features-test-AbCdEf0123456789_-xyZ"
+_os.environ["JARVIS_API_TOKEN"] = TOKEN
+_os.environ["JARVIS_API_TOKEN_FILE"] = _os.path.join(_tempfile.mkdtemp(prefix="features_test_tok_"), "api_token.txt")
 
 import numpy as np
 
@@ -55,11 +59,12 @@ def test_server():
     check("/api/status", "addresses" in c.get("/api/status").json())
     while not server.remote_queue.empty():
         server.remote_queue.get_nowait()
-    with c.websocket_connect("/ws") as ws:
+    with c.websocket_connect("/ws?token=" + TOKEN) as ws:
         first = ws.receive_json()
         check("bağlanınca durum gelir", first.get("type") == "state")
         ws.receive_json()
         ws.receive_json()  # lucy_state snapshot (Faz 1 sözleşmesi)
+        check("bağlanma mesajları outfit ile biter", ws.receive_json().get("type") == "outfit")   # wardrobe slice
         ws.send_text("bozuk{json")
         ws.send_json([1, 2])
         ws.send_json({"type": "command", "text": "merhaba telefon"})
@@ -133,22 +138,9 @@ def test_speaker_interrupt():
 
 
 def test_addressee_and_ellipsis():
-    """Barge kararı: başkasına/boş söz Jarvis'e değil; üç nokta cümle bölmesin."""
-    from soul.addressee import is_for_jarvis
+    """Üç nokta cümle bölmesin. (Addressee kelime sınıflandırıcısı kalktı: kime söylendiğini anlama katmanı belirler.)"""
     from core.brain import _SENTENCE_SPLIT_RE as brain_split
     from voice.speaker import _SENTENCE_SPLIT_RE as speaker_split, clean_text_for_speech
-
-    check("addressee: Lucy'ye soru", is_for_jarvis("Lucy, saat kaç?"))
-    check("addressee: başka kişiye komut değil", not is_for_jarvis("Anne, kapıyı kapat"))
-    check("addressee: tanınmayan ad + virgül Lucy'ye ('Pfff,' yutulmasın)", is_for_jarvis("Ahmet, ne yapıyorsun?"))
-    check("addressee: cümle içi 'annem' Lucy'ye", is_for_jarvis("annem gelecek"))
-    check("addressee: 'Annem,' seslenme değil", not is_for_jarvis("Annem, bak şuna"))
-    check("addressee: 'arkadaşlar geliyor' Lucy'ye", is_for_jarvis("arkadaşlar geliyor"))
-    check("addressee: 'Lucy senin annen var mı' Lucy'ye", is_for_jarvis("Lucy senin annen var mı"))
-    check("addressee: 'Pfff,' Lucy'ye", is_for_jarvis("Pfff, oğlum ciddi duruyom deyip secdeye yatıyosun."))
-    check("addressee: ack cevabı değil", not is_for_jarvis("tamam"))
-    check("addressee: ikinci şahıs Jarvis'e", is_for_jarvis("seni seviyorum"))
-    check("addressee: geri çekilme Jarvis'e değil", not is_for_jarvis("sana söylemedim"))
 
     parts = [p.strip() for p in brain_split.split("Bir... iki. Üç") if p.strip()]
     check("üç nokta cümle ayırmıyor", parts == ["Bir... iki.", "Üç"])

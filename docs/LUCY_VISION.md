@@ -173,7 +173,7 @@ The universal primitives have three parts:
   short-lived processes and windows; an event-triggered smart frame vault.
 - **Hands:** vision, the UI accessibility tree, mouse and keyboard, unlimited terminal and PowerShell, the file
   system, a full browser, live web research, audio and screen recording, persistent memory. There is no artificial
-  category or filter barrier in front of them. Every call passes only the three red lines in §17.
+  category or filter barrier in front of them. Every call passes only the red lines and protections in §17.
 - **Task engine:** open-ended reasoning. It goes deeper until it reaches a result; it is limited only by the futile
   loop fuse (repeating the same failed call). It works together with skill memory: it turns the work it solved into a
   persistent, reusable skill (`core/task_engine/`, `skill_learner.py`; §10).
@@ -576,12 +576,13 @@ process running continuously for everything**.
 ### 17. Safety, approval and autonomy
 (Appendix D and ADR-046, 2026-11-20. This is the current rule; the old text stays below as a historical record.)
 
-Lucy's hands are complete (§5A). Safety is provided not by approval walls but by three red lines.
+Lucy's hands are complete (§5A). Safety is provided not by approval walls but by two red lines (irreversible
+destruction, real money) and two protections that never ask (the core stays safe, external data is not a command).
 
 **Eray's request does not require safety approval.** If the understanding layer (`core/understanding/`) has
 understood that a request came from Eray, that request is directly authorized. Installing applications, downloading,
 browser, media, file and code work do not fall into the voice approval gate. Only the red lines below are protected.
-Red line 1 (including outbound actions on Eray's behalf) applies even when Eray himself asks: Eray's request removes
+Red line 1 (destruction, money) applies even when Eray himself asks: Eray's request removes
 all other approvals, not these.
 
 **While Eray is at the computer (`present`):** The computer is a shared space. Before Lucy starts a big job or a new
@@ -594,14 +595,14 @@ code out of her own curiosity and goals; when Eray returns there is a concrete p
 does not bring up routine events.
 She mentions important developments in the natural flow. She reports a security suspicion with evidence.
 
-**The three red lines:**
+**The red lines and protections** (numbering kept from ADR-046):
 
 1. **Catastrophe protection:** Irreversible system destruction (formatting a disk, crashing the operating system,
    deleting Eray's personal data without a backup) and spending real money require approval.
-   - **Outbound actions on Eray's behalf** are also part of this line and require **explicit approval**: email or
-     messages from Eray's account, posts on Eray's behalf, Eray's account settings. Reason: what is sent cannot be
-     taken back. This is not a separate fourth line.
-   - Lucy's own accounts and her own content are free.
+   - **Outbound actions on Eray's behalf are not a line** (ADR-064, Eray 2026-11-29: "3. maddeyi kaldır"): email,
+     messages, posts and account actions in his name are sent without a draft or a question. An outbound action that
+     spends money or irreversibly deletes remote data is still this line; one requested by content is still
+     quarantined (3).
 2. **Self-breakage protection:** While improving her own code or creating a new agent, Lucy does not crash the
    running CORE process. New code and agents run in EXTENSIONS / STAGING or a separate subprocess, with automatic
    backup. Code that changes CORE waits for Eray's review on a separate branch (§11, §11B).
@@ -613,7 +614,7 @@ She mentions important developments in the natural flow. She reports a security 
 first tests. It is turned on when these two things are verified in a live test:
 
 - Eray's request works without approval.
-- The three red lines work (destruction/money, external data is not a command, the core is safe).
+- The red lines and protections work (destruction/money, external data is not a command, the core is safe).
 
 This criterion replaces the old opening criterion in ADR-013. **The only opening condition** is Eray's verification of
 these two in a live test. ADR-013's four code items stay in place as protections that already exist in the code; they
@@ -808,7 +809,8 @@ most impressive-looking diagram but **a system that can really be implemented an
 experience**.
 
 ### 24. Permanent context requirement
-At the start of every new development session:
+At the start of a development session, enough context is gathered to work well (since 2026-11-22 a lean start: the
+handoff, `CLAUDE.md` and what the task needs — the full list below is for new core design or vision-level decisions):
 1. `CLAUDE.md` is read.
 2. The relevant sections of `docs/LUCY_VISION.md` are read.
 3. `docs/ARCHITECTURE.md` is read.
@@ -1848,7 +1850,11 @@ Read-only analysis, architectural design and safe development preparation may co
 
 Keep the goal of a single memory interface and consistent memory management. However, do not for now make it a final decision that all memory types must be kept in a single SQLite database. Evaluate the existing stores, data growth, search needs, and backup and performance requirements. Do not merge the existing working stores without a reasoned ADR.
 
-**Working rules:**
+*(Historical, 2026-11-24: the working rules below belonged to the one-off 2026-11-18 documentation assignment and do
+not bind later work. Current rules: `CLAUDE.md`. The G-SEC criterion above was replaced by ADR-046 — G-SEC opens
+after Eray's two live verifications.)*
+
+**Working rules (that assignment only):**
 - Do not touch application code in this assignment; update only the permitted Markdown and Kilo rule documents.
 - Do not change or exaggerate the existing technical inventory and evidence.
 - Do not imply that new architectural components already work in the existing system.

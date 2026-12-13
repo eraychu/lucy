@@ -5,9 +5,10 @@ yok.
 Her tepki olay geldiğinde o anki ruh haliyle üretilir; uzunluğu Lucy seçer. `max_tokens` yalnız kaçak üretime karşı
 geniş bir mühendislik sigortasıdır (davranış sınırı değil).
 
-CT1 B1 (canlı test 1, 2026-11-20 — "tek Lucy sesi"): olay tepkisi ve iş sürerken durum cevabı beyinle AYNI kimlik
-(persona `live_system`) + duygu + kısa ortak bağlamla (son konuşma, süren iş, ekran, Lucy'nin etkinliği) konuşur;
-"…olarak konuşan asistansın" ayrı istemi yok. Söylenen söz biçim temizliğinden geçer (`clean_spoken`): sahne
+CT1 B1 / one speech path (2026-11-29): olay tepkisi, durum cevabı ve sesli özet beyinle AYNI kimlikle konuşur — tek
+kaynak `persona.identity()` (karakter + konuşma biçimi + Eray'ın sözlerine koyduğu işaretler) + sesli mod satırı
+(`modes.voice`) + duygu + kısa ortak bağlam (son konuşma, kendi son sözleri, süren iş, ekran, etkinlik, kendi durumu).
+Ayrı, kısaltılmış bir "canlı üslup" kopyası (eski `style.live_system`) ve hazır yedek cümle yok: üretilemezse susar. Söylenen söz biçim temizliğinden geçer (`clean_spoken`): sahne
 yönergesi, ters tırnaklı parça ve kayıtlı araç adı söylenmez.
 """
 from collections import deque
@@ -18,6 +19,7 @@ import sqlite3
 import sys
 import threading
 import time
+from core.jarvis_log import swallowed as _swallowed
 from core.llm_gateway import any_keys, make_client
 
 # Sessizlik sözleşmesi: proaktif hatlarda model "konuşmaya değmez" derse bu etiketi yazar.
@@ -31,26 +33,20 @@ _ds = make_client("live", timeout=12.0) if any_keys() else None
 _KACAK_SIGORTA_TOKEN = 400
 
 
-def _persona_live_system() -> str:
-    """Persona dosyasındaki canlı tepki üslubu (yoksa boş)."""
+def _voice_identity(marks: bool = True) -> str:
+    """The one voice source: her identity (persona, incl. Eray's marks) + the spoken-mode line. Read per call (the
+    persona reloads on mtime; the marks change when he marks); a string that only changes on those edits."""
     try:
         from soul import persona
 
-        return persona.live_system()
-    except Exception:
+        kim = persona.identity(marks=marks)
+        sesli = str((persona.modes() or {}).get("voice") or "").strip()
+    except Exception:  # noqa: BLE001 — no persona: no voice (nothing canned stands in for her)
+        _swallowed()
         return ""
-
-
-_SYS = (
-    _persona_live_system()
-    or "Sen Lucy'sin; Eray'ın masaüstünde onunla yaşayan arkadaşısın, asistanı değil. "
-    "Samimi, sıcak, zeki ve akıcı Türkçe konuşursun; o anki ruh halin tonuna yansır. "
-    "Emoji veya tırnak kullanma. Düz robotik nokta yerine doğal duraksama (...), heyecanlı yerlerde ünlem (!), "
-    "meraklı yerlerde soru işareti (?) kullan."
-) + (
-    # CT1 final: asıl kural istemde; `clean_spoken` yalnız son güvence.
-    " Söylediğin her şey sesli okunur: araç ya da fonksiyon adı, sahne yönergesi ve parantez içinde iç ses söyleme."
-)
+    # CT1 final: the rule is in the prompt; `clean_spoken` is only the last guard.
+    return "\n\n".join(p for p in (kim, sesli, "Söylediğin her şey sesli okunur: araç ya da fonksiyon adı, sahne "
+                                                "yönergesi ve parantez içinde iç ses söyleme.") if p)
 
 
 def _mood_now() -> tuple[str, str]:
@@ -84,11 +80,24 @@ def _ago(sec: float) -> str:
     return f"{sec // 60} dk önce" if sec < 7200 else f"{sec // 3600} saat önce"
 
 
-def _history_part() -> str:
+def _history_part(job_running: bool = False) -> str:
+    """Last turns of the conversation. `job_running`: a tool turn is in progress and Eray interrupted it. The turn saves
+    its composed answer to the history BEFORE it is spoken (2026-12-08: saved 11:32:10, spoken 11:32:24); that one row is
+    the running job's own unspoken answer: she has not said it, and showing it let the live line recite a half-delivered
+    result ("Nexus'ta bir mod var galiba…"). It is found by the answer the brain marked as composed (`_composed_answer`),
+    not by its place in the history: any other assistant row after his message is a line she really SPOKE (the one before
+    a `need_hands` escape), and stays."""
     from core.mind.repeat_guard import strip_tags
     from memory import database
 
-    rows = database.get_history(limit=_GECMIS_ADET)
+    rows = database.get_history(limit=_GECMIS_ADET + 4)
+    composed = _composed_answer() if job_running else ""
+    if composed:
+        for i in range(len(rows) - 1, -1, -1):
+            if rows[i].get("role") == "assistant" and str(rows[i].get("content") or "").strip().endswith(composed):
+                del rows[i]
+                break
+    rows = rows[-_GECMIS_ADET:]
     try:
         from soul import persona
 
@@ -103,8 +112,16 @@ def _history_part() -> str:
     if not lines:
         return ""
     last = database.get_last_message()
-    when = f" (son söz {_ago(time.time() - float(last['ts']))})" if last and last.get("ts") else ""
+    when = (f" (son söz {_ago(time.time() - float(last['ts']))})"
+            if last and last.get("ts") and not job_running else "")
     return f"Son konuşma{when}, en yenisi sonda:\n" + "\n".join(lines)
+
+
+def _said_part() -> str:
+    """What Lucy herself recently said to Eray, durable across restarts, with age (single source `memory_gist`)."""
+    from core import memory_gist
+
+    return memory_gist.own_lines_prompt()
 
 
 def _work_part() -> str:
@@ -132,10 +149,57 @@ def _activity_part() -> str:
     return act.prompt_line(snap)
 
 
-def context_block() -> str:
-    """Kısa ortak bağlam: son konuşma, süren iş, ekran, Lucy'nin etkinliği. Okunamayan parça atlanır."""
+def _self_part() -> str:
+    """Her own situation (`core/self_knowledge`: this run, the last one, her files, test turns, where her voice goes)."""
+    from core import self_knowledge
+
+    return "\n".join(self_knowledge.prompt_lines())
+
+
+def _bond_part() -> str:
+    """What she promised Eray: his standing requests in his own words with when he said them (`rapport.standing_lines`,
+    the one source the chat brain reads too), so a request he made ("uzun anlatma") binds the live line as well."""
+    from core.mind import rapport
+
+    return "\n".join(rapport.standing_lines(shown_to="canli"))
+
+
+def _reading_part(said: str) -> str:
+    """The understanding layer's corrected reading of a misheard word in `said` ("" when there is none): the same fact
+    the brain turn gets (`turn_facts.reading_for`; the standing requests of `turn_facts` already come from `_bond_part`)."""
+    from core.understanding import turn_facts
+
+    return turn_facts.reading_for(said)
+
+
+def _job_question_part(said: str, hands: dict) -> str:
+    """The understanding read these words as a question the running job is itself answering (`Anlam.is_sonucu_sorusu`,
+    noted per utterance by `turn_facts.note`): a FACT about the question ("" when it was read otherwise). What the job
+    produces is not hers to say before the job answers; a guess here is what she said at 11:32:24 ("büyük ihtimalle film
+    grain…" / "bir şey buldum")."""
+    from core.understanding import turn_facts
+
+    if not turn_facts.job_question_for(said):
+        return ""
+    if _answer_composed(str(hands.get("task_id") or "") if hands else ""):
+        return ("[SORU İŞİN KENDİ KONUSU]\n- Eray'ın bu sözü, şu an yürüyen işinin cevapladığı sorunun kendisi (anlama "
+                "katmanı öyle okudu). O işin cevabı yazıldı ve birazdan sesli söylenecek: onu şimdi tahminle ya da parça "
+                "parça söyleme; söyleyecek yeni bir şeyin yoksa yalnız [SESSIZ] yazabilirsin.")
+    return ("[SORU İŞİN KENDİ KONUSU]\n- Eray'ın bu sözü, şu an yürüyen işinin cevaplamakta olduğu sorunun kendisi (anlama "
+            "katmanı öyle okudu): cevabı o iş üretiyor ve henüz bilinmiyor. İşin bulgularından hiçbiri sende değil (araç "
+            "çıktısını görmüyorsun). Senin bu soruya bildiğin bir cevap yok: sorunun konusuna (neden, ayar, çözüm) dair "
+            "söyleyeceğin her söz Eray için cevap sayılır ve tahmin olur; Eray onu doğru bilgi sanıp ona göre davranabilir. Bu çağrıda "
+            "yalnız işin nerede olduğunu ([ELLERİN ŞU AN]) söylersin; cevabı iş bitince verirsin.")
+
+
+def context_block(job_running: bool = False) -> str:
+    """Kısa ortak bağlam: son konuşma, kendi son sözlerin (yeniden açılışlar dahil), süren iş, ekran, Lucy'nin
+    etkinliği, kendi durumu (medya + konuşma tanıma olguları dahil: `self_knowledge`, beyinle aynı kaynak) ve Eray'a
+    verdiği sözler (`_bond_part`). Okunamayan parça atlanır. `job_running` (Eray bir araç turunu böldü): konuşma
+    geçmişi işin henüz söylenmemiş cevabını göstermez (`_history_part`)."""
     parts = []
-    for part in (_history_part, _work_part, _screen_part, _activity_part):
+    for part in ((lambda: _history_part(job_running=True)) if job_running else _history_part, _said_part, _work_part,
+                 _screen_part, _activity_part, _self_part, _bond_part):
         try:
             text = str(part() or "").strip()
         except _CTX_ERRORS:
@@ -146,12 +210,12 @@ def context_block() -> str:
 
 
 def _system() -> str:
-    return "\n".join(p for p in (_SYS, _mood_now()[1], context_block()) if p)
+    return "\n".join(p for p in (_voice_identity(), _mood_now()[1], context_block()) if p)
 
 
 def speech_system() -> str:
-    """Lucy'nin sesli söz kimliği (persona `live_system` + duygu + ortak bağlam). Sesli özet (`brain.summarize_for_
-    speech`) de bununla konuşur: tek ses (CT1 B1)."""
+    """Lucy'nin sesli söz kimliği (persona kimliği + sesli mod + duygu + ortak bağlam). Sesli özet (`brain.summarize_
+    for_speech`) de bununla konuşur: tek ses (CT1 B1)."""
     return _system()
 
 
@@ -250,19 +314,124 @@ def _extract_text(resp) -> str:
     return txt.strip('"“”')
 
 
-def _call(user_p: str) -> str:
-    """Tek ses: aynı sistem istemi (kimlik + duygu + bağlam); dönen söz biçim temizliğinden geçer."""
+def _call(user_p: str, extra_system: str = "", job_running: bool = False, turns: tuple = ()) -> str:
+    """Tek ses: aynı sistem istemi (kimlik + duygu + bağlam); dönen söz biçim temizliğinden geçer. The identity is its
+    own first system block (cached); mood and context follow as a second one (they change every call).
+    `extra_system`: facts of this call (appended to the changing block). `job_running`: Eray interrupted a running tool
+    turn (`context_block`). `turns`: earlier (his words, her line) pairs of the same conversation, sent as real chat
+    turns before `user_p`."""
     if not _ds:
         return ""
+    kim = _voice_identity(marks=False)   # Eray's marks ride in their own cached segment, not in the 1 h identity prefix
+    if not kim:
+        return ""
+    try:
+        from soul import persona
+
+        isaretler = persona.marks_section()
+    except ImportError:
+        isaretler = ""
+    degisen = "\n".join(p for p in (_mood_now()[1], context_block(job_running), extra_system) if p)
+    earlier = [{"role": role, "content": text} for q, line in turns
+               for role, text in (("user", q), ("assistant", line)) if text]
     try:
         r = _ds.chat.completions.create(
-            messages=[{"role": "system", "content": _system()}, {"role": "user", "content": user_p}],
+            messages=[{"role": "system", "content": kim}]
+            + ([{"role": "system", "content": [{"type": "text", "text": isaretler, "_lucy_cache": "1h"}]}]
+               if isaretler else [])
+            + ([{"role": "system", "content": degisen}] if degisen else [])
+            + earlier
+            + [{"role": "user", "content": user_p}],
             temperature=1.0,
             max_tokens=_KACAK_SIGORTA_TOKEN,
         )
         return clean_spoken(_extract_text(r))
     except Exception:
         return ""
+
+
+class MidLine:
+    """What `mid_line_full` got back: her answer (`text`, format-cleaned, her control tags still in it), the served model, an
+    estimated price of the call and its wall-clock seconds (the usage ledger holds the real figures)."""
+
+    __slots__ = ("text", "model", "usd", "sec")
+
+    def __init__(self, text: str, model: str = "", usd: float = 0.0, sec: float = 0.0):
+        self.text, self.model, self.usd, self.sec = text, model, usd, sec
+
+
+def _usd_of(resp, model: str) -> float:
+    """Estimated price of one answered call from its usage (price table of the gateway; 0.0 when unknown)."""
+    try:
+        from core.model_policy import price_for
+
+        price = price_for("anthropic", model)
+        u = getattr(resp, "usage", None)
+        if not price or u is None:
+            return 0.0
+
+        def num(name: str) -> float:
+            v = u.get(name) if isinstance(u, dict) else getattr(u, name, 0)
+            return float(v or 0)
+
+        p_in, p_out, p_hit = price
+        pt, ct = num("prompt_tokens"), num("completion_tokens")
+        hit = min(num("prompt_cache_hit_tokens"), pt)
+        return ((pt - hit) * p_in + hit * p_hit + ct * p_out) / 1_000_000
+    except Exception:  # noqa: BLE001 — an estimate for the log line only
+        _swallowed()
+        return 0.0
+
+
+def mid_line_full(content, timeout: float | None = None) -> MidLine | None:
+    """Her one decision while a spoken line is still running (living speech): the same voice as `_call` (identity block,
+    Eray's marks, mood, `context_block`), then ONE user message `content` (a string, or a list of text / `image_url`
+    parts: the facts and the two screen frames). Purpose `live` (her speech path). `timeout`: per-call seconds (default
+    `canli_soz.timeout_sec`). None when no answer came (no client, error, timeout): the caller changes nothing. An empty
+    `text` is an answer too (she wrote nothing)."""
+    if not _ds:
+        return None
+    kim = _voice_identity(marks=False)
+    if not kim:
+        return None
+    try:
+        from soul import persona
+
+        isaretler = persona.marks_section()
+    except ImportError:
+        isaretler = ""
+    degisen = "\n".join(p for p in (_mood_now()[1], context_block()) if p)
+    client = _ds
+    try:
+        from core import config
+        from core.llm_gateway import GatewayClient
+
+        if isinstance(client, GatewayClient):   # the gateway client takes its timeout at construction
+            client = make_client("live", timeout=float(timeout or config.get("canli_soz.timeout_sec", 4.0)))
+    except Exception:  # noqa: BLE001 — the client's own timeout then applies
+        _swallowed()
+    t0 = time.monotonic()
+    try:
+        r = client.chat.completions.create(
+            messages=[{"role": "system", "content": kim}]
+            + ([{"role": "system", "content": [{"type": "text", "text": isaretler, "_lucy_cache": "1h"}]}]
+               if isaretler else [])
+            + ([{"role": "system", "content": degisen}] if degisen else [])
+            + [{"role": "user", "content": content}],
+            temperature=1.0,
+            max_tokens=_KACAK_SIGORTA_TOKEN,
+        )
+        model = str(getattr(r, "model", "") or "")
+        return MidLine(clean_spoken(_extract_text(r)), model, _usd_of(r, model), time.monotonic() - t0)
+    except Exception:  # noqa: BLE001 — no answer: the line goes on as it was
+        _swallowed()
+        return None
+
+
+def mid_line(content) -> str:
+    """`mid_line_full(content).text`; "" when no answer came."""
+    got = mid_line_full(content)
+    return got.text if got else ""
 
 
 def _avoid_suffix() -> str:
@@ -288,36 +457,116 @@ def _call_single(event_context: str) -> str:
     return _call(user_p + _avoid_suffix())
 
 
-_DONE_CLAIM_RE = re.compile(r"(bitti|tamamland|sorunsuz|hallett|işlem tamam|yaptım|oldu\b|gitti\b|sildim|getirdim)",
-                            re.IGNORECASE)
-
-
-def claims_done(line: str) -> bool:
-    """Cümle işin BİTTİĞİNİ iddia ediyor mu? (Onaydan hemen sonra "İşlem tamam... sorunsuz ilerliyor" uydurması —
-    canlı test 3b, 2026-11-19: iş daha başlamamıştı.)"""
-    from core.mind.claims import claims_action
-
-    return bool(claims_action(line)) or bool(_DONE_CLAIM_RE.search(str(line or "").replace("İ", "i")))
+# A word list used to decide here whether a line "claims the job is done" (live test 3b, 2026-11-19: right after an approval
+# she said "İşlem tamam... sorunsuz ilerliyor" before the job had started). Removed 2026-12-08 (ADR-043, review A13): a
+# line that cannot be judged without reading its words is not judged by words. The TRUTH is given to her instead, as a
+# fact in the call itself: the job's real state (`hands_now` / `_composed_answer` blocks of `status_reply`; the not-yet-done
+# fact of `_NOT_DONE_FACT` for `forbid_done` events).
+_NOT_DONE_FACT = "Durum (gerçek): bu işin kendisi henüz yapılmadı; ortada yapılmış ya da bitmiş bir şey, elinde bir sonuç yok."
 
 
 def generate_live_reaction(event_context: str, fallback: str = "", cache_key: str = "",
                            forbid_done: bool = False, keep_silent: bool = False) -> str:
     """Olaya o anda modelden doğan tepki. `cache_key` eski çağıranlar için kabul edilir ama kullanılmaz (önceden
     üretilmiş havuz yok: tepki olayın ve ruh halinin o anki halinden doğar).
-    forbid_done=True: iş henüz bitmemişken üretilen "bitti/sorunsuz" cümlesi söylenmez (hazır replik de yok → sus).
+    forbid_done=True: the event happens BEFORE the job is done (an approval question, an announcement): the call carries that
+    as a fact (`_NOT_DONE_FACT`); no word list judges the line afterwards. [SESSIZ] / an empty line is still no line.
     keep_silent=True (C4 izleme): [SESSIZ] cevabı boşa çevrilmeden aynen döner — susarken yazılan `[his: …]` hissi
     çağırana ulaşır; sessizliği çağıran (VoiceGate) uygular. Sessiz cevap tekrar-etme ipucuna girmez."""
     del cache_key
-    line = _call_single(event_context)
+    line = _call_single(f"{event_context} {_NOT_DONE_FACT}" if forbid_done else event_context)
     if forbid_done:
-        return "" if (not line or _SILENT_RE.search(line) or claims_done(line)) else line
+        if not line or _SILENT_RE.search(line):
+            return ""
+        return line if keep_silent else _voiced(line)
     if line and _SILENT_RE.search(line):
         # Model konuşmaya değer bulmadı: boş döndür (çağıran taraf sussun).
         return line if keep_silent else ""
-    # Statik "Hallettim." fallback'i YOK: üretilemezse sus (hazır replik istemiyoruz).
-    line = line or fallback or ""
+    # No canned line (Lucy: no canned lines, 2026-11-29): `fallback` is ignored; what cannot be generated is not said.
+    del fallback
+    line = line or ""
+    if not keep_silent:   # the C4 watcher reads its own `[his: …]` tag from the raw line
+        line = _voiced(line)
     _remember_recent(line)
     return line
+
+
+def _untagged(raw: str) -> str:
+    """The line without her control tags (format work only; no authority is told: `_note_tags` does that)."""
+    from core.mind import will
+
+    text = str(raw or "")
+    return will.strip_tags(text) if will.TAG_OPEN_RE.search(text) else text
+
+
+def _note_tags(raw: str, answers_him: bool = False, holds_him: bool | None = None) -> None:
+    """Her control tags in a line that WAS voiced reach the authorities they are for (will / mood / initiative), as on the
+    chat reply path (`core/turn/speech._remember_personal`). A line with no tag tells nobody anything.
+    `answers_him`: the line is her answer to HIS words (an interjection, `status_reply`). Only such a line can carry her
+    stance on his proposal (`[tavir:]`, `[teklif:]`: `will.note_reply` writes it to the proposal in negotiation, or parks it
+    beside the proposal that is about to be negotiated). A reaction to an EVENT (a scene, a tool result, a notification:
+    its context may hold content the system or the world wrote, security review 2026-12-08 #10) is not an answer to his
+    proposal, so a stance tag in it is never routed to his request; her mood mark (`[sitem:]`) and her body tag (`[yuru:]`)
+    are her own and still reach their owners.
+    `holds_him`: the line answers words that were clearly SAID TO HER (`chat_escape.said_to_her`; review W1 MF2) — her hold
+    tags (`[birak:]`, `[tut:]`) apply only then; None = same as `answers_him`. An interjection whose words nobody
+    understood, or understood as not hers, is `answers_him` for the stance tags but never for her holds."""
+    from core.mind import will
+
+    text = str(raw or "")
+    if not will.TAG_OPEN_RE.search(text):
+        return
+    if answers_him:
+        try:
+            will.note_reply(text)
+        except (OSError, ValueError, TypeError, KeyError):
+            _swallowed()
+    try:
+        from soul import mood
+
+        mood.note_voiced(text)
+    except (ImportError, OSError, ValueError, TypeError, KeyError):
+        _swallowed()
+    try:
+        from core.mind import initiative
+
+        initiative.note_reply(text)
+    except (ImportError, OSError, ValueError, TypeError, KeyError, RuntimeError):
+        _swallowed()
+    try:   # her holds (`[birak:]` / `[tut:]`): applied only for a line that answers him, in a turn nothing outside entered
+        from core.mind import rapport
+
+        rapport.note_reply(text, answers_him=answers_him if holds_him is None else holds_him)
+    except (ImportError, OSError, ValueError, TypeError, KeyError, RuntimeError):
+        _swallowed()
+
+
+def _voiced(raw: str) -> str:
+    """Her control tags in a spoken line (`[tavir: …]`, `[teklif: …]`, `[sitem: …]`, `[yuru: …]`; the persona and the
+    feelings block teach her to write them) are not words: they leave the line (chat panel, memory, speech) and reach the
+    authority they are for, as on the chat reply path (`core/turn/speech._remember_personal`). Before 2026-12-08 the live
+    path printed them ("[sitem: k719207]", "[tavir: gecistirme]") and nothing read them: her stance and the mark
+    "I voiced a grievance" were lost. Returns the line without tags. (Callers whose line may still be dropped unspoken split
+    the two halves: `_untagged` now, `_note_tags` when the line is really voiced — `status_reply(commit=False)`.)"""
+    _note_tags(raw)
+    return _untagged(raw)
+
+
+class SpokenLine(str):
+    """A live line that is made but not yet voiced (`status_reply(commit=False)`): the text, plus what must be written once
+    it IS handed to the speaker / printed — her tags to their owners, the repeat-guard memory, the exchange record. A line
+    the caller drops (the job finished while it was being made) never commits, so a `[sitem:]` she did not voice is not
+    marked as voiced and the repeat guard does not block words she never said. `commit()` runs once."""
+
+    def __new__(cls, text: str, commit=None):
+        obj = super().__new__(cls, text)
+        obj._commit = commit
+        return obj
+
+    def commit(self) -> None:
+        fn, self._commit = self._commit, None
+        if fn is not None:
+            fn()
 
 
 def _humane_status(status: str) -> tuple[str, bool]:
@@ -335,21 +584,204 @@ def _humane_status(status: str) -> tuple[str, bool]:
     return clean_spoken(st), False
 
 
-def status_reply(question: str, status: str) -> str:
-    """Eray iş sürerken araya girip soru sordu: aynı ses + bağlamla cevap. Araç adı söylenmez; iş bitmeden
-    "yaptım/bitti" denmez (forbid_done mantığı). Model susarsa ya da bitti derse tek yedek: işin insan dilindeki
-    durumu (bilgi taşır, ADR-048) — etiketse "Şu an <etkinlik>.", ara model metniyse yalnız ilk cümlesi."""
+# ---- her hands right now: true facts for the live line (live review 2026-12-08, B3) ----
+# Engineering: a `tool_started` with no `tool_finished` older than this belongs to a dead turn, not to a running tool.
+_DEAD_TOOL_SEC = 900.0
+# Earlier (his words, her line) pairs of interjections; engineering bound (memory), not a behaviour limit.
+_EXCHANGES: deque = deque(maxlen=8)
+
+
+def _secs(sec: float) -> str:
+    sec = max(0, int(sec))
+    return f"{sec} sn" if sec < 90 else f"{sec // 60} dk"
+
+
+def hands_now(now: float | None = None) -> dict:
+    """The TRUE state of her hands for the tool turn that is running: the ledger job (`core/mind/commitments`) and that
+    turn's own tool events (`core/agent_events`: started / finished). {} when no job is known. Names and times only:
+    never a tool's output (what a tool found is the job's result and is not hers to say before the job answers).
+    {"task_id", "goal", "since", "open": [(tool, since)], "done": [(tool, at)]}."""
+    from core import agent_events
+    from core.mind import commitments
+
+    t = time.time() if now is None else now
+    jid = commitments.running_id()
+    job = commitments.job_item(jid) if jid else None
+    if not job or not job.get("task_id"):
+        return {}
+    tid = str(job["task_id"])
+    started: list[list] = []
+    done: list[tuple] = []
+    first = 0.0
+    for ev in agent_events.recent(400, task_id=tid):
+        if ev.get("background"):
+            continue
+        name, at = str(ev.get("name") or ""), float(ev.get("ts") or 0.0)
+        if ev.get("kind") == "tool_started":
+            first = first or at
+            started.append([name, at])
+        elif ev.get("kind") == "tool_finished":
+            first = first or at
+            for i, (n, _at) in enumerate(started):
+                if n == name:
+                    del started[i]
+                    break
+            done.append((name, at))
+    return {"task_id": tid, "goal": " ".join(str(job.get("ana") or job.get("goal") or "").split())[:100],
+            "since": first or float(job.get("updated") or t),
+            "open": [(n, at) for n, at in started if t - at < _DEAD_TOOL_SEC], "done": done[-3:]}
+
+
+def _running_task_id() -> str:
+    """Task id of the running ledger job ("" = none): the key the turn's own state is kept under."""
+    from core.mind import commitments
+
+    jid = commitments.running_id()
+    job = commitments.job_item(jid) if jid else None
+    return str((job or {}).get("task_id") or "")
+
+
+def _composed_answer(tid: str = "") -> str:
+    """The FINAL answer of the running tool turn, once the brain has composed it and before the turn closes ("" = not yet).
+    A real state the brain marks (`core.turn.lane.mark_answer_composed`), not a guess from the shape of the history: after a
+    `need_hands` escape the history also holds the line she SPOKE before the escape (an assistant row right after his
+    message), which looked like "the answer is written" (live review 2026-12-08, M1)."""
+    from core.turn import lane
+
+    return lane.composed_answer(tid or _running_task_id())
+
+
+def _answer_composed(tid: str = "") -> bool:
+    """The running turn already wrote its final answer (saved to the history) but has not spoken it."""
+    return bool(_composed_answer(tid))
+
+
+def _hands_block(hands: dict, label_hint: str = "", now: float | None = None) -> str:
+    """The facts of the running job as the live line's prompt block. `label_hint`: the brain's human-language status when
+    the event stream knows nothing (typed path, a turn without ledger job)."""
+    from core.turn import activity_label
+
+    t = time.time() if now is None else now
+    if not hands and not label_hint:
+        return ""
+    lines = ["[ELLERİN ŞU AN — gerçek durum, bundan fazlasını bilmiyorsun]"]
+    if hands:
+        lines.append(f"- Eray'ın «{hands['goal']}» isteği için bir işin sürüyor ({_secs(t - hands['since'])} önce başladı).")
+        if hands["open"]:
+            lines.append("- Şu an çalışan araç: " + ", ".join(
+                f"{activity_label.noun(n)} ({_secs(t - at)} önce başladı)" for n, at in hands["open"]) + ".")
+        else:
+            lines.append("- Şu an hiçbir araç çalıştırmıyorsun.")
+        if hands["done"]:
+            lines.append("- Bu işte bitirdiğin: " + ", ".join(
+                f"{activity_label.noun(n)} ({_secs(t - at)} önce)" for n, at in hands["done"]) + ".")
+    else:
+        lines.append(f"- Şu an yaptığın: {label_hint}.")
+    if _answer_composed(str(hands.get("task_id") or "") if hands else ""):
+        lines.append("- Bu işin cevabını yazdın; Eray'a birazdan sesli söylenecek. İşin konusuna dair bir soru gelirse "
+                     "cevabı o; söyleyecek yeni bir şeyin yoksa yalnız [SESSIZ] yazabilirsin.")
+    else:
+        lines.append("- Bu işin cevabı henüz hazır değil; işin bulgularını görmüyorsun (araç çıktısı sende yok), yani "
+                     "elinde söyleyebileceğin bir bulgu yok. İşin konusuna dair soruyu tahminle cevaplamazsın, sonucu iş "
+                     "bitince söylersin.")
+    return "\n".join(lines)
+
+
+def _hands_label(hands: dict) -> str:
+    """Human-language name of the tool that is running right now ("" when none): the only true "Şu an …"."""
+    from core.turn import activity_label
+
+    return activity_label.label(hands["open"][0][0]) if hands and hands.get("open") else ""
+
+
+def _interruption_facts() -> str:
+    """The situation of this call as a fact. The medium (she is heard, not read: the closing line of `_voice_identity`)
+    and the transcription fact (his words arrive through speech recognition; her name gets mangled: `self_knowledge.
+    facts` via `_self_part`) come from the shared sources, the same ones the chat brain reads."""
+    try:
+        from soul import persona
+
+        user = persona.user_name()
+    except (ImportError, OSError, ValueError, AttributeError):
+        user = "Eray"
+    return (f"[ARAYA GİRME]\n- {user} sen bir işin ortasındayken konuştu; son mesaj onun sözü. Cevabın aynı sohbetin "
+            "devamıdır: ona doğrudan, «sen» diyerek.")
+
+
+
+def status_reply(question: str, status: str, commit: bool = True, anlam_box=None) -> str:
+    """Eray bir araç turu sürerken araya girdi: aynı ses (persona, sohbet, ruh hali, verdiği sözler) + elinin GERÇEK
+    durumu (`hands_now`: hangi araç, ne zamandır; araç çıktısı yok) ile cevap. Sözü olduğu gibi son mesajdır (üçüncü
+    şahıs anlatı değil); işin bitip bitmediği istemde GERÇEK durum olarak durur (`_hands_block`: cevap yazıldı mı, bulgu
+    yok mu) — söz sözcük listesiyle denetlenmez (review A13, 2026-12-08); konuşma geçmişi işin henüz söylenmemiş cevabını
+    göstermez. Etiketler (`[tavir:]`, `[sitem:]`) söze girmez, sahibine gider (`_voiced`). Model [SESSIZ] derse (iş cevabı
+    yazılmışken sunulan seçenek) söz yok. Model hiçbir şey üretemezse tek yedek, yalnız o an gerçekten çalışan araç
+    varsa: "Şu an <etkinlik>." (gerçek durum, karakter cümlesi değil).
+    Beynin serbest ara metni ("Önce fiyat sitelerini açıyorum…") durum olarak kullanılmaz: yarım bulgu taşıyabilir.
+    `commit`: True (default) = old behaviour, a plain string whose side effects (tags to their owners, repeat-guard memory,
+    exchange record) are written here. False = a `SpokenLine`: the same text, nothing written yet; the caller calls
+    `.commit()` when it really hands the line to the speaker / prints it, and never when it drops the line unspoken
+    (`mind/dialog_loop` stale-line branch; live review 2026-12-08, M3).
+    `anlam_box`: the understanding of `question` (the interjection's own box). Her hold tags in the line apply only when
+    the words were clearly said to her (`chat_escape.said_to_her`: typed text, or an arrived understanding with kime "lucy");
+    without a box the spoken words are unverified and her holds are quarantined (review W1 MF2)."""
+    q = " ".join(str(question or "").split())
+    try:
+        hands = hands_now()
+    except _CTX_ERRORS:   # a fact source that cannot be read leaves her without that fact, never without a voice
+        _swallowed()
+        hands = {}
     human, is_label = _humane_status(status)
-    fallback = (f"Şu an {human}." if is_label else _first_sentence(human)) if human else ""
-    user_p = (f"Saat {datetime.now().strftime('%H:%M')} | Sen bir iş yaparken Eray araya girip sordu: «{question}». "
-              f"Şu an yaptığın: {human or 'bilinmiyor'}. İşi bırakmadan kendi sözünle cevap ver; bu cevapta hiçbir "
-              "şey yapamazsın, yalnız durumu söylersin. İş henüz bitmedi: yapmadığın şeyi yapmış ya da bitmiş gibi "
-              "anlatma.")
-    line = _call(user_p + _avoid_suffix())
-    if not line or _SILENT_RE.search(line) or claims_done(line):
-        return fallback
-    _remember_recent(line)
-    return line
+    hint = human if (is_label and not hands) else ""
+    label = _hands_label(hands) or hint
+    fallback = f"Şu an {label}." if label else ""
+    key = str(hands.get("task_id") or "")
+    with _LOCK:
+        turns = tuple((a, b) for k, a, b in _EXCHANGES if key and k == key)[-3:]
+    avoid = _avoid_suffix().lstrip(" |")
+    try:
+        block = _hands_block(hands, hint)
+    except _CTX_ERRORS:
+        _swallowed()
+        block = ""
+    try:
+        reading = _reading_part(q)
+    except _CTX_ERRORS:
+        _swallowed()
+        reading = ""
+    try:
+        job_q = _job_question_part(q, hands)
+    except _CTX_ERRORS:
+        _swallowed()
+        job_q = ""
+    extra = "\n".join(p for p in (block, job_q, _interruption_facts(), reading, avoid) if p)
+    line = _call(q, extra, job_running=True, turns=turns) if q else ""
+    tags_of, remember = "", ""   # what a VOICED line writes: her tags (raw), the repeat-guard text
+    if line and _SILENT_RE.search(line):
+        out = ""   # her own choice to say nothing (offered when the job's answer is already written) is kept
+    elif not line:
+        out = fallback
+    else:
+        tags_of, out = line, _untagged(line)
+        if out:
+            remember = out
+        else:
+            out = fallback
+
+    def _commit() -> None:
+        from core.turn import chat_escape
+
+        _note_tags(tags_of, answers_him=True, holds_him=chat_escape.said_to_her(anlam_box, q, no_box=False))
+        if remember:
+            _remember_recent(remember)
+        if out and key:
+            with _LOCK:
+                _EXCHANGES.append((key, q, out))
+
+    if commit:
+        _commit()
+        return out
+    return SpokenLine(out, _commit)
 
 
 def speak_live_event(speaker, event_context: str, fallback: str = "", block: bool = False,
@@ -359,6 +791,8 @@ def speak_live_event(speaker, event_context: str, fallback: str = "", block: boo
     interrupt=False: izleme/arka plan tepkisi mevcut konuşmayı bölmez (düşer).
     forbid_done=True: iş henüz sürerken "bitti" iddiası söylenmez.
     """
+    t0 = time.time()   # the event moment: what she composes the line from (canli_soz re-checks the screen since then)
+
     def _run():
         get_epoch = getattr(speaker, "get_epoch", None)
         epoch = get_epoch() if callable(get_epoch) else None
@@ -369,7 +803,12 @@ def speak_live_event(speaker, event_context: str, fallback: str = "", block: boo
         if epoch is not None and get_epoch() != epoch:
             return
         print(f"Lucy > {line}")
-        speaker.speak(line, block=block, interrupt=interrupt)
+        try:
+            import jarvis_bridge
+            jarvis_bridge.send_chat("assistant", line)
+        except (ImportError, AttributeError, OSError, RuntimeError, ValueError, TypeError):
+            _swallowed()
+        speaker.speak(line, block=block, interrupt=interrupt, composed_at=t0)
     if block:
         _run()
     else:

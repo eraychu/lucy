@@ -272,12 +272,8 @@ def recover_and_judge():
     store.save(r2)
     s = _sched(store)
     out = s.recover()
-    from core.task_engine.scheduler import recover_messages
-
-    r2m = store.load(r2.id)
-    check('"kesileli_dk": 60' in recover_messages([r2m])[1]["content"] or
-          '"kesileli_dk": 59' in recover_messages([r2m])[1]["content"],
-          "yargı süresi kesilmeden önceki son etkinlikten ölçülür (yeniden başlatma damgasından değil)")
+    check(store.load(r2.id).history[-1].get("son_t") == r2.updated,
+          "the last real activity before the cut is kept (the review measures 'how long ago' from it)")
     check(out[q.id] == "sirada" and out[pz.id] == "duraklatildi" and out[park.id] == "onay", "kalıcı aşamalar korunur")
     check(out[pre.id] == out[r1.id] == out[lu.id] == "kesildi", "kesilen ve öncelikle duran işler yarıda kaldı")
     check(out[q1.id] == out[k17.id] == "kesildi" and store.load(q1.id).phase == "yarıda_kaldı",
@@ -285,60 +281,29 @@ def recover_and_judge():
     check(store.load(r1.id).phase == "yarıda_kaldı" and store.load(r1.id).processes == []
           and store.load(r1.id).steps[1].inflight is not None, "yarım adım işareti korunur, ölü süreçler temizlenir")
     check({x["mid"] for x in s.list()} == {q.id, pz.id, park.id}, "dizinde yalnız yaşayan kuyruk")
-    calls: list = []
-
-    def judge(ms):
-        calls.append(([m.id for m in ms], s._cv._is_owned()))
-        return {r1.id: "surdur", r2.id: "vazgec", r3.id: "bilmem"}
-    resumed: list = []
-    res = s.judge_interrupted(judge, resume=lambda m: resumed.append(m.id) or True)
-    check(len(calls) == 1 and set(calls[0][0]) == {pre.id, q1.id, r1.id, r2.id, r3.id} and calls[0][1] is False,
-          "TEK toplu yargı çağrısı, yalnız Eray'ın işleri, kilit tutulmadan")
-    check(res[r1.id] == "surduruldu" and resumed == [r1.id], "önemli iş son doğrulanmış adımdan sürer")
-    check(res[r2.id] == "vazgecildi" and store.load(r2.id).phase == "vazgeçildi", "anlık istek bırakılır")
-    check(res[r3.id] == "kaldi" and store.load(r3.id).phase == "yarıda_kaldı", "anlaşılmayan karar: dokunulmaz")
-    check(store.load(lu.id).phase == "yarıda_kaldı" and lu.id not in res, "Lucy'nin işi özerkliğe kalır")
-    check(s.judge_interrupted(judge) == {} and len(calls) == 1, "yeniden başlatma başına bir yargı")
-    # judge failure / no candidates / kill switch
-    store2 = _store()
-    sa = _sched(store2)
-    k = _new(sa, "kesik", submit=False)
-    _phase_path(k, "planlanıyor", "yürütülüyor")
-    store2.save(k)
-    sb = _sched(store2)
-    sb.recover()
-
-    def boom(ms):
-        raise RuntimeError("sağlayıcı yok")
-    check(sb.judge_interrupted(boom) == {k.id: "kaldi"} and store2.load(k.id).phase == "yarıda_kaldı",
-          "yargı hatası: dürüst hiçbir şey")
-    sc = _sched(_store())
-    sc.recover()
-    check(sc.judge_interrupted(lambda ms: calls.append("x")) == {} and calls[-1] != "x", "aday yoksa model çağrılmaz")
-    store3 = _store()
-    s3a = _sched(store3)
-    k3 = _new(s3a, "kesik", submit=False)
-    _phase_path(k3, "planlanıyor", "yürütülüyor")
-    store3.save(k3)
-    s3 = _sched(store3, killed=lambda: True)
-    s3.recover()
-    check(s3.judge_interrupted(lambda ms: {k3.id: "surdur"}, resume=lambda m: True) == {},
-          "acil durdurma açıkken hiçbir şey sürmez")
+    check(store.load(lu.id).phase == "yarıda_kaldı", "Lucy'nin işi de yarıda kalır (geri bakışı o yapar)")
 
 
 def default_judge():
-    from core.task_engine.mission import Mission
-    from core.task_engine.scheduler import default_recover_judge, parse_verdicts, recover_messages
+    from core.task_engine.scheduler import backlog_messages, default_backlog_judge, parse_review
 
-    ms = [Mission(id="M1", goal="araştırma", updated=1000.0), Mission(id="M2", goal="aç", updated=1000.0)]
-    msgs = recover_messages(ms, now=1000.0 + 600)
-    check('"kesileli_dk": 10' in msgs[1]["content"] and "M2" in msgs[1]["content"], "zaman ve iş modele gider")
+    items = [{"id": "M1", "is": "araştırma", "neden_durdu": "plan çıkmadı"}, {"id": "M2", "is": "aç"}]
+    msgs = backlog_messages(items, kimlik="Ben Lucy'yim.", bugun="2026-11-29 10:00", beyin="görev planlama: x")
+    u = msgs[1]["content"]
+    check("Ben Lucy'yim." in u and "2026-11-29" in u and "görev planlama: x" in u and "plan çıkmadı" in u
+          and "<dis_veri" in u, "kimlik, bugün, beyin ve iş kaydı (veri sınırı içinde) modele gider")
+    check(all(k in msgs[0]["content"] for k in ("surdur", "yeniden", "baska_yolla", "birak", "sor", "soz")),
+          "beş karar ve tek söz istenir")
     seen: list = []
-    v = default_recover_judge(ms, llm=lambda m: seen.append(m) or
-                              '{"kararlar":[{"id":"M1","karar":"surdur"},{"id":"M9","karar":"vazgec"},'
-                              '{"id":"M2","karar":"sil"}]}')
-    check(v == {"M1": "surdur"} and len(seen) == 1, "geçersiz kimlik/karar atılır, tek çağrı")
-    check(parse_verdicts("bozuk", {"M1"}) == {} and default_recover_judge([]) == {}, "bozuk çıktı / boş liste")
+    raw = default_backlog_judge(items, llm=lambda m: seen.append(m) or
+                                '{"kararlar":[{"id":"M1","karar":"yeniden","yaklasim":"başka kaynak"},'
+                                '{"id":"M9","karar":"birak"},{"id":"M2","karar":"sil"}],"soz":"  Araştırmayı  yeniden '
+                                'başlattım. "}')
+    v = parse_review(raw, {"M1", "M2"})
+    check(len(seen) == 1 and set(v["kararlar"]) == {"M1"} and v["kararlar"]["M1"]["yaklasim"] == "başka kaynak"
+          and v["soz"] == "Araştırmayı yeniden başlattım.", "geçersiz kimlik/karar atılır, tek çağrı, söz temizlenir")
+    check(parse_review("bozuk", {"M1"}) is None and parse_review({"soz": "x"}, {"M1"}) is None
+          and default_backlog_judge([]) is None, "bozuk çıktı -> None (hiçbir şey yapılmaz); boş liste -> çağrı yok")
 
 
 def llm_slots():
@@ -411,7 +376,7 @@ def source_audit():
     src = (ROOT / "core/task_engine/scheduler.py").read_text(encoding="utf-8")
     check(not re.search(r"\bMAX_[A-Z_]+\s*=|per_hour|cooldown", src), "davranış tavanı/sayaç yok (ADR-044)")
     for line in src.splitlines():
-        if re.match(r"^[A-Z_]+ = .*\d", line) and "=" in line and not line.startswith(("P0", "KARARLAR")):
+        if re.match(r"^[A-Z_]+ = .*\d", line) and "=" in line and not line.startswith(("P0", "GERI_BAKIS_KARARLARI")):
             check("engineering limit" in line, f"sayısal sabit mühendislik sınırı olarak işaretli: {line[:60]}")
 
 

@@ -18,6 +18,7 @@ Kullanım (mevcut kodla uyumlu):
     resp = client.chat.completions.create(model="deepseek-chat", messages=[...], tools=[...])
 """
 from core.jarvis_log import swallowed as _swallowed
+import json
 import os
 import threading
 import time
@@ -26,6 +27,7 @@ from collections import deque
 from openai import OpenAI
 
 from core import metrics
+from core.budget_pause import BudgetPaused, scoped_own, work_scope  # noqa: F401 — re-exported
 from core.jarvis_log import get_logger
 from core.model_policy import chain_for, infer_provider, price_for
 
@@ -42,9 +44,10 @@ DEFAULT_TIMEOUT = _config.get("llm.timeout")
 # asılı bir DeepSeek çağrısı yedeğe geçişi bir dakika geciktiriyordu.
 PURPOSE_TIMEOUT = {"chat": 40.0, "router": 6.0, "live": 12.0, "observer": 15.0, "critic": 20.0,
                    "summarize": 30.0, "learn": 30.0, "planner": 30.0, "recovery": 40.0,
-                   "understand": 8.0, "vision": 20.0,
+                   "understand": 8.0, "vision": 20.0, "advisor": 60.0,
                    # C6 T3: background boundary evaluation (Opus adaptive/high on a multi-section JSON).
-                   "tanima": 90.0}
+                   "tanima": 90.0, "gunluk": 90.0}
+# 6i: the deep (Opus) half of the mission engine answers like its Sonnet twin did before; no entry = DEFAULT_TIMEOUT.
 # Akışta ilk parça (ve parçalar arası) en fazla bu kadar beklenir; gelmezse sıradaki sağlayıcı.
 STREAM_READ_TIMEOUT = _config.get("llm.stream_read_timeout")
 # Akış sonunda token kullanımı gönderen sağlayıcılar (stream_options.include_usage).
@@ -65,6 +68,44 @@ def _stream_timeout(total: float):
 _LOCK = threading.Lock()
 _slots: dict[str, list["_Slot"]] = {}
 _rr: dict[str, int] = {}
+
+
+# A "no balance" (402) answer is remembered across restarts: every new process used to pay one failed call per dead
+# provider before falling through (2026-11-29: DeepSeek and OpenRouter both at zero, Lucy restarted many times a
+# day). After this long the key gets one fresh try; saving a key in the admin panel clears the memory at once.
+_BILLING_RETRY_SEC = 6 * 3600.0
+
+
+def _billing_file():
+    return metrics.USAGE_PATH.with_name("llm_billing_off.json")
+
+
+def _billing_load() -> dict:
+    try:
+        d = json.loads(_billing_file().read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _billing_recent(provider, key_id) -> bool:
+    try:
+        return time.time() - float(_billing_load().get(f"{provider}#{key_id}") or 0.0) < _BILLING_RETRY_SEC
+    except (TypeError, ValueError):
+        return False
+
+
+def _billing_write(d: dict) -> None:
+    try:
+        _billing_file().write_text(json.dumps(d), encoding="utf-8")
+    except OSError:
+        _swallowed()
+
+
+def billing_forget() -> None:
+    """Forget every remembered "no balance" answer (a key was saved or topped up); live after the next start."""
+    if _billing_load():
+        _billing_write({})
 
 
 class _Slot:
@@ -88,7 +129,7 @@ class _Slot:
         self.calls = 0
         # Hesap bakiyesi/ödeme hatası (402) aldı: süreç boyunca kullanılmaz (stab1). Bakiye bir süreç içinde kendiliğinden
         # dolmaz; her 600 sn'de bir yeniden denemek yalnız başarısız bir çağrı ve gecikme ekliyordu (triage #1).
-        self.disabled = False
+        self.disabled = _billing_recent(provider, key_id)
 
 
 def _deepseek_keys() -> list[tuple[str, str]]:
@@ -109,14 +150,15 @@ _SPECS = {
     "groq": ("GROQ_BASE_URL", "https://api.groq.com/openai/v1",
              lambda: [("1", os.getenv("GROQ_API_KEY"))] if os.getenv("GROQ_API_KEY") else []),
     "gemini": ("GEMINI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai/",
-               lambda: [("1", os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY"))]
-               if (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")) else []),
+               # GEMINI_API_KEY2: a second PROJECT's key (Gemini limits are per project) = a second quota pool.
+               lambda: [(n, k) for n, k in (("1", os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")),
+                                            ("2", os.getenv("GEMINI_API_KEY2"))) if k]),
     "openrouter": ("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1",
                    lambda: [("1", os.getenv("OPENROUTER_API_KEY"))] if os.getenv("OPENROUTER_API_KEY") else []),
     # Claude (Adım 2): taban yoksa None → SDK'nın varsayılanı. Yalnız `llm.brain = "claude"` ya da açık claude-*
     # model isteğinde zincire girer (build_chain).
     "anthropic": ("ANTHROPIC_BASE_URL", None,
-                  lambda: [("1", os.getenv("ANTHROPIC_API_KEY"))] if os.getenv("ANTHROPIC_API_KEY") else []),
+                  lambda: [("1", anthropic_key())] if anthropic_key() else []),
 }
 
 BRAINS = ("deepseek", "claude")
@@ -217,16 +259,47 @@ def _is_billing(status, text: str) -> bool:
     return status == 402 or any(h in text for h in _BILLING_HINTS)
 
 
+# A refused REQUEST (HTTP 400 bad request / 413 too large: an oversized picture, a malformed message) says nothing about
+# the key or the service: cooling the key down and calling it a Claude outage (backup brain) made one bad look take the
+# whole brain away (security review 2026-12-08 #5). A 400 whose text names the account (credit balance) or the API key is
+# still an account / key problem: it keeps its old handling. Format recognition of the provider's error text, no decision.
+_KEY_HINTS = ("credit balance", "api key", "api_key", "authentication")
+
+
+def _is_request_fault(exc) -> bool:
+    status = getattr(exc, "status_code", None)
+    if status not in (400, 413):
+        return False
+    text = str(exc).lower()
+    return not _is_billing(status, text) and not any(h in text for h in _KEY_HINTS)
+
+
+def _drop_pictures(kw) -> bool:
+    """Take the pictures out of a refused request's messages IN PLACE (the tool loop's own list: the next round does not
+    send them again; core/turn/eyes.trim_old leaves a one-line note). True when there was a picture to drop."""
+    msgs = kw.get("messages") if isinstance(kw, dict) else None
+    if not isinstance(msgs, list):
+        return False
+    from core.turn import eyes
+
+    return bool(eyes.trim_old(msgs, keep=0))
+
+
 def _penalize(slot: _Slot, exc: Exception):
     """Hataya göre anahtarı kısa süre devre dışı bırak (429 ise daha uzun; 401/403/402 azami)."""
     status = getattr(exc, "status_code", None)
     text = str(exc).lower()
+    if _is_request_fault(exc):
+        log.warning(f"{slot.provider}#{slot.key_id} isteği reddetti (HTTP {status}); anahtar soğumaya alınmadı "
+                    f"({type(exc).__name__}: {str(exc)[:90]})")
+        return
     if _is_billing(status, text):
         # Bakiye bitti: hesap düzeyinde, süreç içinde kendiliğinden düzelmez. Anahtar bu süreç boyunca kapanır (tek
         # uyarı); yedek sağlayıcılar devralır. Bakiye yüklenince Lucy yeniden başlatılınca geri gelir.
         slot.errors += 1
         if not slot.disabled:
             slot.disabled = True
+            _billing_write({**_billing_load(), f"{slot.provider}#{slot.key_id}": time.time()})
             log.warning(f"{slot.provider}#{slot.key_id} hesap bakiyesi/ödeme hatası (HTTP {status}); bu süreç boyunca "
                         f"devre dışı, yedek sağlayıcılar devralıyor ({str(exc)[:70]})")
         return
@@ -260,10 +333,48 @@ def _num(usage, name: str) -> int:
         return 0
 
 
-def _record_cost(provider: str, model: str, usage):
-    """Token kullanımından tahmini maliyeti hesaplayıp metrics'e yazar (fiyat yoksa atlar)."""
+_WARNED: set = set()
+
+
+def _warn_once(key, msg: str) -> None:
+    """One warning line per process and key, in the system log (tag `llm`) so the day digest shows it."""
+    if key in _WARNED:
+        return
+    _WARNED.add(key)
+    log.warning(msg)
+    try:
+        from core.system_log import system_log
+
+        system_log("warn", "llm", msg, echo_console=False)
+    except Exception:  # noqa: BLE001 — a log line never breaks a call
+        _swallowed()
+
+
+def _dearest_claude_price() -> tuple:
+    """The most expensive Claude price we know (by output, then input): what an unknown Claude id is booked at."""
+    from core import model_policy
+
+    known = [v for k, v in model_policy._PRICING.items() if str(k).startswith("claude")]
+    return max(known, key=lambda v: (v[1], v[0])) if known else (4.0, 20.0, 0.20)
+
+
+def _record_cost(provider: str, model: str, usage, purpose: str = ""):
+    """Token kullanımından tahmini maliyeti hesaplayıp metrics'e yazar (fiyat yoksa atlar); Lucy'nin kendi işi ayrıca
+    kendi havuzuna yazılır (`llm.own_work_monthly_usd`)."""
     price = price_for(provider, model)
-    if not price or usage is None:
+    if usage is None:
+        return
+    if not price and (provider == "anthropic" or str(model or "").startswith("claude")):
+        price = _dearest_claude_price()
+        _warn_once(("unpriced", model), f"UNPRICED MODEL: {model} ({purpose}) is not in the price table; recorded at the "
+                   f"dearest known Claude rate (${price[0]}/{price[1]} per 1M), never as $0")
+    pt0, hit0 = _num(usage, "prompt_tokens"), _num(usage, "prompt_cache_hit_tokens")
+    w5, w1 = _num(usage, "cache_write_5m_tokens"), _num(usage, "cache_write_1h_tokens")
+    tokens = {"uncached": max(0, pt0 - hit0 - w5 - w1), "cache_write_5m": w5, "cache_write_1h": w1, "cache_read": hit0,
+              "out": _num(usage, "completion_tokens")}
+    if not price:
+        if any(tokens.values()):
+            metrics.note_model_tokens(model, tokens)   # no known price: $0.00 in the ledger, but the tokens are seen
         return
     try:
         p_in, p_out, p_hit = price
@@ -271,7 +382,12 @@ def _record_cost(provider: str, model: str, usage):
         ct = _num(usage, "completion_tokens")
         hit = min(_num(usage, "prompt_cache_hit_tokens"), pt)
         usd = ((pt - hit) * p_in + hit * p_hit + ct * p_out) / 1_000_000
-        metrics.record_cost(model, usd)
+        # Claude cache writes cost more than plain input: 5 m = 1.25x, 1 h = 2x (the 1x part is already in pt).
+        usd += (_num(usage, "cache_write_5m_tokens") * 0.25 + _num(usage, "cache_write_1h_tokens") * 1.0) * p_in / 1_000_000
+        own = bool(purpose) and _is_work(purpose) and _lucy_own_work(purpose)
+        metrics.record_cost(model, usd, own_work=own, tokens=tokens)
+        if bool(purpose) and (_is_ambient(purpose) or own):
+            metrics.note_background_spend(usd)
     except Exception:
         _swallowed()
 
@@ -284,16 +400,87 @@ def _record_cost(provider: str, model: str, usage):
 # `chat` BİLİNÇLİ olarak dışarıda: ana sohbet tam kapasite (thinking açık) çalışır.
 # Thinking yalnız hız/kota kritik yardımcı amaçlarda (critic/observer/live) kapatılır.
 # `ext` = an extension's brokered utility call (Step 6 S3, ADR-056).
-NO_THINKING_PURPOSES = {"critic", "observer", "live", "understand", "ext"}
+NO_THINKING_PURPOSES = {"critic", "observer", "live", "understand", "ext", "yasam"}
+
+
+def _strip_gemini_extras(messages: list) -> list:
+    """Gemini `extra_content` (e.g. `thought_signature`) on tool_calls is rejected by non-Gemini providers."""
+    out_msgs = None
+    for idx, m in enumerate(messages):
+        if not isinstance(m, dict):
+            continue
+        tcs = m.get("tool_calls")
+        if not isinstance(tcs, list) or not any(isinstance(tc, dict) and "extra_content" in tc for tc in tcs):
+            continue
+        if out_msgs is None:
+            out_msgs = list(messages)
+        new_tcs = [{k: v for k, v in tc.items() if k != "extra_content"} if isinstance(tc, dict) else tc for tc in tcs]
+        out_msgs[idx] = {**m, "tool_calls": new_tcs}
+    return out_msgs if out_msgs is not None else messages
+
+
+_EFFORT_MARK = "_lucy_effort"   # core/turn/effort.MARK: only the Claude adapter renders it (per-message effort)
+_THINK_MARK = "_lucy_think"     # same for the "chat stream without up-front thinking" mark (Claude adapter only)
+_NOCACHE_MARK = "_lucy_nocache"   # a user message the Claude adapter writes no history breakpoint for (play call)
+_PRIVATE_MARKS = (_EFFORT_MARK, _THINK_MARK, _NOCACHE_MARK)
+
+
+def _strip_effort_marks(messages: list) -> list:
+    """Other providers never see the private effort / thinking keys; a message that only carried them is dropped."""
+    if not any(isinstance(m, dict) and any(k in m for k in _PRIVATE_MARKS) for m in messages):
+        return messages
+    out = []
+    for m in messages:
+        if isinstance(m, dict) and any(k in m for k in _PRIVATE_MARKS):
+            m = {k: v for k, v in m.items() if k not in _PRIVATE_MARKS}
+            if m.get("role") == "system" and not str(m.get("content") or "").strip():
+                continue
+        out.append(m)
+    return out
+
+
+_CACHE_MARK = "_lucy_cache"   # a text part of a message that ends a cache breakpoint: only the Claude adapter renders it
+
+
+def _strip_cache_marks(messages: list) -> list:
+    """Other providers never see the private cache mark: a message whose parts carried one becomes one plain text."""
+    out = None
+    for i, m in enumerate(messages):
+        c = m.get("content") if isinstance(m, dict) else None
+        if isinstance(c, list) and any(isinstance(p, dict) and _CACHE_MARK in p for p in c):
+            if out is None:
+                out = list(messages)
+            out[i] = {**m, "content": "\n\n".join(str(p.get("text") or "") for p in c
+                                                  if isinstance(p, dict) and p.get("type") == "text")}
+    return out if out is not None else messages
+
+
+def _strip_tool_images(messages: list) -> list:
+    """A tool result may carry the screen look as a picture (core/turn/eyes.py), and so may the user-turn message of a look
+    that rode ahead with the turn (core/turn/look_ahead.py): only the Claude adapter renders it. Another provider (a backup
+    brain, which cannot see) gets the text plus a note that the picture was left out."""
+    out = None
+    for i, m in enumerate(messages):
+        c = m.get("content") if isinstance(m, dict) else None
+        if m.get("role") in ("tool", "user") and isinstance(c, list) and any(isinstance(p, dict) and p.get("type") == "image_url" for p in c):
+            if out is None:
+                out = list(messages)
+            text = "\n".join(str(p.get("text") or "") for p in c if isinstance(p, dict) and p.get("type") == "text")
+            out[i] = {**m, "content": f"{text}\n[Ekran görüntüsü bu modele iletilemedi: bu model görüntü alamıyor.]".strip()}
+    return out if out is not None else messages
 
 
 def _prepare(provider: str, purpose: str, kw: dict) -> dict:
     """Sağlayıcıya özel istek hazırlığı: DeepSeek thinking modu; Claude'a amaç (rol profili seçimi)."""
     out = dict(kw)
+    if provider != "gemini" and isinstance(out.get("messages"), list):
+        out["messages"] = _strip_gemini_extras(out["messages"])
     if provider == "anthropic":
         # Bağdaştırıcı bu özel anahtarla düşünme/effort profilini seçer ve istekten çıkarır.
         out["_lucy_purpose"] = purpose
         return out
+    if isinstance(out.get("messages"), list):
+        out["messages"] = _strip_tool_images(_strip_cache_marks(_strip_effort_marks(out["messages"])))
     if purpose not in NO_THINKING_PURPOSES:
         return out
     if provider == "deepseek":
@@ -347,8 +534,269 @@ def _record(slot: _Slot, purpose: str, model: str, t0: float, resp, ok=True, exc
             metrics.record_llm(slot.provider, purpose, usage)
         except Exception:
             _swallowed()
-        _record_cost(slot.provider, model, usage)
+        served = str(getattr(resp, "model", "") or "") if resp is not None else ""
+        if slot.provider == "anthropic" and served and served != model:
+            # The API's server-side fallback (`fallbacks: "default"`) answered with ANOTHER Claude: that model's tokens
+            # are billed on the console, so the ledger prices the served one and the digest shows the switch.
+            _warn_once(("served", model, served), f"SERVED MODEL DIFFERS: asked {model}, the API answered with {served} "
+                       f"({purpose}); priced as {served}")
+            model = served
+        _record_cost(slot.provider, model, usage, purpose)
+    if ok and purpose in SPOKEN_TALLY and slot.provider == "anthropic":
+        try:   # day digest: which model served the spoken paths, and when (6i)
+            metrics.note_spoken_model(purpose, model)
+        except Exception:  # noqa: BLE001 — day-digest bookkeeping never breaks a call
+            _swallowed()
     log.debug(f"llm {slot.provider}#{slot.key_id} {model} {purpose} {secs:.2f}s ok={ok}")
+    try:   # backup-brain bookkeeping (core/brain_fallback): Claude's failures and recoveries, a dead free model id
+        from core import brain_fallback
+        if slot.provider == "anthropic":
+            if ok:
+                brain_fallback.note_primary_ok()
+            elif not _is_request_fault(exc):   # a refused request is not a Claude outage
+                brain_fallback.note_primary_failure(exc)
+        elif not ok:
+            brain_fallback.note_free_failure(slot.provider, model, exc)
+    except Exception:  # noqa: BLE001 - bookkeeping never breaks a call
+        _swallowed()
+
+
+def _record_partial(slot: _Slot, purpose: str, model: str, usage, stream) -> None:
+    """Tokens (and cost) of a stream closed before its end: only the token ledger, no call/health bookkeeping."""
+    try:
+        if usage is None:
+            part = getattr(stream, "partial_usage", None)
+            usage = part() if callable(part) else None
+        if usage is None:
+            return
+        metrics.record_llm(slot.provider, purpose, usage)
+        _record_cost(slot.provider, model, usage, purpose)
+    except Exception:  # noqa: BLE001 - bookkeeping never breaks a call
+        _swallowed()
+
+
+def anthropic_key() -> str:
+    """The Claude key: `ANTHROPIC_API_KEY`, or `CLAUDE_API_KEY` (the name Eray used in `.env`, 2026-11-28)."""
+    return (os.getenv("ANTHROPIC_API_KEY") or os.getenv("CLAUDE_API_KEY") or "").strip()
+
+
+# Budget shape (2026-11-29, Eray: "günlük 3 $ sınır bitince bir anda kapanmasın ... kendi işleri için aylık limiti
+# olması lazım"). Eray's own turns (chat, understand, router, vision, recovery) and the red-line judge
+# (kirmizi_cizgi) are never touched by any of it.
+# - Daily soft line (`metrics.daily_limit_usd`; floating = what the monthly ceiling has left ÷ days left, or the fixed
+#   `llm.daily_budget_usd` override): past it she is in ECONOMY MODE (`economy()`), not cut off and never
+#   moved to weak fallback models (only pure spoken conversation goes to Haiku, 6i): her life loop takes fewer urge-only looks (`self_loop`), optional evaluations wait
+#   (`BUDGET_DEFER`, e.g. the acquaintance evaluation), the state is a fact in her snapshot and on the day card.
+# - Her own work (missions, research, learning) spends from a MONTHLY pool (`llm.own_work_monthly_usd`): unevenly if
+#   she wants (a big session one day, nothing the next); balance and days left are in her snapshot (`own_work_pool`).
+#   An empty pool pauses her own work resumably (`BudgetPaused`). Work Eray asked for is not hers and never paused.
+# - Monthly ceiling (`llm.monthly_ceiling_usd`): the source of the floating daily line. Past it only her OWN work
+#   pauses until the month turns (and the daily line is 0: economy all the time); her mind, Eray's turns and requests
+#   and the judge go on. The runaway-loop fuse is the only hard stop.
+SPOKEN_TALLY = frozenset({"chat", "live", "yasam"})   # purposes whose serving model the day digest shows
+BUDGET_AMBIENT = frozenset({"live", "tanima", "yasam", "yasam_kapi", "summarize", "observer", "critic", "gunluk"})
+BUDGET_WORK = frozenset({"learn", "research", "research_routine", "research_extract", "planner", "kendi_plani"})
+BUDGET_BACKGROUND = BUDGET_AMBIENT | BUDGET_WORK
+BUDGET_DEFER = frozenset({"tanima"})   # optional evaluations that wait in economy mode (nothing is lost; evidence kept)
+_budget = {"day": None, "tripped": False, "spent": 0.0, "limit": 0.0, "month": None, "own_tripped": False,
+           "ceiling_tripped": False}
+_reset_hooks: list = []
+
+
+def _is_work(purpose: str) -> bool:
+    return purpose in BUDGET_WORK or purpose.startswith(("research", "mission_"))
+
+
+def _is_ambient(purpose: str) -> bool:
+    return purpose in BUDGET_AMBIENT
+
+
+def _is_background(purpose: str) -> bool:
+    return _is_ambient(purpose) or _is_work(purpose)
+
+
+def on_budget_reset(fn) -> None:
+    """Register a no-argument callback fired once when a tripped budget resets (a new day ends economy mode, a new
+    month refills her pool): paused work may resume."""
+    if fn not in _reset_hooks:
+        _reset_hooks.append(fn)
+
+
+def _lucy_own_work(purpose: str) -> bool:
+    """Is this work call Lucy's own (pausable)? Scope set by the engine wins; else the thread's provenance (Eray's
+    request / Lucy's goal); with no provenance at all `planner` (Eray's task planning) is Eray's, the rest is hers."""
+    own = scoped_own()
+    if own is not None:
+        return own
+    try:
+        from core.turn import provenance
+
+        y = provenance.current()
+    except (ImportError, AttributeError):
+        _swallowed()
+        y = None
+    if y is not None:
+        return y.kaynak != "eray_istegi"
+    return purpose != "planner"
+
+
+def _fire_resets() -> None:
+    for fn in list(_reset_hooks):
+        try:
+            fn()
+        except (OSError, ValueError, TypeError, RuntimeError, AttributeError):   # a hook never breaks a call
+            _swallowed()
+
+
+def over_budget(now_day: str | None = None) -> bool:
+    """True once today's recorded spend exceeds the daily line (`metrics.daily_limit_usd`: floating = what the monthly
+    ceiling has left ÷ days left; `llm.daily_budget_usd` > 0 fixes it, < 0 turns it off): economy mode, not a
+    cut-off. Logs the trip and the daily reset."""
+    fire = False
+    try:
+        limit = metrics.daily_limit_usd()
+        day = now_day or metrics._today()
+        if _budget["day"] != day:
+            if _budget["tripped"]:
+                log.info("LLM daily soft budget reset (%s): economy mode ends", day)
+                fire = True
+            _budget["day"], _budget["tripped"] = day, False
+        if limit is None:
+            return False
+        spent = metrics.today_cost_usd()
+        _budget["spent"], _budget["limit"] = spent, limit
+        over = spent > limit
+        if over and not _budget["tripped"]:
+            _budget["tripped"] = True
+            log.warning("LLM daily soft budget passed: spent $%.2f > $%.2f. ECONOMY MODE until the reset: fewer "
+                        "own-initiative looks, optional evaluations wait (%s); pure spoken conversation on Haiku (llm.economy_haiku); Eray's tool/task turns "
+                        "and the red-line judge unchanged", spent, limit, ", ".join(sorted(BUDGET_DEFER)))
+        return over
+    except Exception:  # noqa: BLE001 — the budget check never breaks a call
+        _swallowed()
+        return False
+    finally:
+        if fire:
+            _fire_resets()
+
+
+def economy() -> bool:
+    """Economy mode (today past the soft daily budget). The one answer her life loop, her snapshot and the day card
+    read."""
+    return over_budget()
+
+
+def _budget_key() -> str:
+    """What the trips of her own-work pool / the ceiling reset on: the month, or — while a budget period runs — the
+    period itself (Dec 1 inside a week must not refill her pool)."""
+    per = metrics.period()
+    if per is not None and per["durum"] == "surer":
+        return "P" + per["bas"]
+    return metrics._today()[:7]
+
+
+def _month_check() -> None:
+    month = _budget_key()
+    if _budget["month"] != month:
+        fire = _budget["own_tripped"] or _budget["ceiling_tripped"]
+        _budget["month"], _budget["own_tripped"], _budget["ceiling_tripped"] = month, False, False
+        if fire:
+            log.info("LLM month turned (%s): her own-work pool is full again; background resumes", month)
+            _fire_resets()
+
+
+def over_ceiling() -> bool:
+    """Past the monthly ceiling (`llm.monthly_ceiling_usd`, 0 = off): her own work pauses (`budget_gate`)."""
+    try:
+        _month_check()
+        per = metrics.period()
+        if per is not None and per["durum"] == "surer":
+            cap, spent = per["tavan"], per["harcanan"]
+        else:
+            cap = float(_config.get("llm.monthly_ceiling_usd"))
+            if cap <= 0:
+                return False
+            spent = metrics.month_cost_usd()
+        over = spent > cap
+        if over and not _budget["ceiling_tripped"]:
+            _budget["ceiling_tripped"] = True
+            log.warning("LLM monthly ceiling passed: $%.2f > $%.2f. Her OWN work pauses until the month turns and the "
+                        "daily line is 0 (economy mode all the time); her mind, Eray's chat/requests and the "
+                        "red-line judge continue", spent, cap)
+        return over
+    except (KeyError, TypeError, ValueError, OSError, RuntimeError):
+        _swallowed()
+        return False
+
+
+def own_work_pool(now: float | None = None) -> tuple[float, float, int]:
+    """(left $, pool $, days left in the month) of her own-work pool (`llm.own_work_monthly_usd`; pool 0 = off ->
+    (inf, 0, days))."""
+    import calendar
+    from datetime import date
+
+    d = date.fromtimestamp(now) if now is not None else date.today()
+    days_left = calendar.monthrange(d.year, d.month)[1] - d.day + 1
+    try:
+        _month_check()
+        per = metrics.period()
+        if per is not None and per["durum"] in ("once", "surer") and per["kendi"] > 0:   # her share INSIDE the period
+            pool, days_left = per["kendi"], max(1, per["kalan_gun"])
+            # before the period starts, what her own work already spent this month eats the share (conservative)
+            left = max(0.0, pool - (per["kendi_harcanan"] if per["durum"] == "surer" else metrics.month_own_work_usd()))
+            if left <= 0 and not _budget["own_tripped"]:
+                _budget["own_tripped"] = True
+                log.warning("LLM own-work share of the period spent ($%.2f): her own work PAUSES until the period ends",
+                            pool)
+            return left, pool, days_left
+        pool = float(_config.get("llm.own_work_monthly_usd"))
+        if pool <= 0:
+            return float("inf"), 0.0, days_left
+        left = max(0.0, pool - metrics.month_own_work_usd())
+        if left <= 0 and not _budget["own_tripped"]:
+            _budget["own_tripped"] = True
+            log.warning("LLM own-work pool of the month spent ($%.2f): her own work PAUSES until the month turns",
+                        pool)
+        return left, pool, days_left
+    except (KeyError, TypeError, ValueError, OSError, RuntimeError):
+        _swallowed()
+        return float("inf"), 0.0, days_left
+
+
+def own_work_paused() -> bool:
+    """Is Lucy's own work paused (her monthly pool spent, or the monthly ceiling passed)? The one source her snapshot
+    and her own-goal decision read. Her mind and Eray's requests are not affected."""
+    return over_ceiling() or own_work_pool()[0] <= 0
+
+
+def fuse_tripped() -> bool:
+    """The DOLLAR fuse (`metrics.fuse_usd_state`): background spend of the last hour is far above the day line's hourly
+    share. Background purposes pause; Eray's chat / requests and the judge never read this."""
+    try:
+        return bool(metrics.fuse_usd_state()["atti"])
+    except Exception:  # noqa: BLE001
+        _swallowed()
+        return False
+
+
+def budget_gate(purpose: str) -> None:
+    """Raise `BudgetPaused` for: her OWN work once her monthly pool is spent or the monthly ceiling is passed; an
+    optional evaluation (`BUDGET_DEFER`) in economy mode. Her mind (`yasam` and the other ambient purposes), Eray's
+    turns and requests and the judge never stop here (2026-11-29: the ceiling no longer silences her mind; the
+    runaway-loop fuse is the only hard stop)."""
+    if not _is_background(purpose):
+        return
+    if (_is_ambient(purpose) or _lucy_own_work(purpose)) and fuse_tripped():
+        st = metrics.fuse_usd_state()
+        raise BudgetPaused(purpose, st["saat_harcama"], float(st["esik"] or 0.0))
+    if purpose in BUDGET_DEFER and economy():
+        raise BudgetPaused(purpose, _budget["spent"], _budget["limit"])
+    if _is_work(purpose) and _lucy_own_work(purpose):
+        if over_ceiling():
+            raise BudgetPaused(purpose, metrics.month_cost_usd(), float(_config.get("llm.monthly_ceiling_usd")))
+        left, pool, _days = own_work_pool()
+        if left <= 0:
+            raise BudgetPaused(purpose, metrics.month_own_work_usd(), pool)
 
 
 def build_chain(purpose: str, model: str | None = None) -> list[tuple[str, str]]:
@@ -369,9 +817,25 @@ def build_chain(purpose: str, model: str | None = None) -> list[tuple[str, str]]
             chain.append(pair)
     if brain() != "claude":
         chain = [p for p in chain if p[0] != "anthropic" or p == explicit]
+    try:   # Claude brain: the tail after Claude is the FREE backup list, not paid stand-ins (core/brain_fallback);
+        from core import brain_fallback   # shaped BEFORE the key filter: a billing-closed Claude key must not unshape it
+        chain = brain_fallback.shape_chain(purpose, chain)
+    except Exception:  # noqa: BLE001 - shaping never breaks a call
+        _swallowed()
     usable = [p for p in chain if has_keys(p[0])]
     return usable or chain[:1]
 
+
+
+def _note_served(chain, idx: int, provider: str, model_name: str, purpose: str, request_fault: bool = False) -> None:
+    """A non-Claude answer: brain_fallback decides whether it was a Claude failure (Claude-first purpose, free pair).
+    `request_fault`: Claude refused THIS request (HTTP 400/413), it was not unavailable: no backup-brain period."""
+    if provider != "anthropic" and not request_fault:
+        try:
+            from core import brain_fallback
+            brain_fallback.note_served(provider, model_name, purpose)
+        except Exception:  # noqa: BLE001 - bookkeeping never breaks a call
+            _swallowed()
 
 
 class _Resp:
@@ -401,13 +865,21 @@ def _stream_iter(purpose, start_index, kw, timeout, chain):
         usage = None
         try:
             stream = slot.client.chat.completions.create(timeout=_stream_timeout(timeout), stream=True, **kw2)
-            for chunk in stream:
-                got = True
-                u = getattr(chunk, "usage", None)
-                if u is not None:
-                    usage = u
-                yield chunk
+            try:
+                for chunk in stream:
+                    got = True
+                    u = getattr(chunk, "usage", None)
+                    if u is not None:
+                        usage = u
+                    yield chunk
+            except GeneratorExit:
+                # The reader closed the stream early (the speculative chat stream discarded when understanding says
+                # "tool", a barge-in): the provider still bills the prompt and the output so far, but no usage chunk
+                # came. 2026-11-30: every tool turn started such a stream and its cost was in no ledger.
+                _record_partial(slot, purpose, model_name, usage, stream)
+                raise
             _record(slot, purpose, model_name, t0, _Resp(usage), ok=True)
+            _note_served(chain, idx, provider, model_name, purpose)
             return
         except Exception as exc:
             last = exc
@@ -475,20 +947,49 @@ def reset_for_tests() -> None:
     reset_fuse_for_tests()
 
 
+class Offline(ConnectionError):
+    """She is offline (`core/net_state`): no provider is tried. A connection error callers already handle."""
+
+
+def _offline_gate(purpose: str) -> None:
+    """Slice 6h: while `core/net_state` confirms the network is down, a model call cannot succeed; walking six providers
+    would only write ~18 log lines per call. One clear error instead; calls proceed normally when the network returns."""
+    try:
+        from core import net_state
+
+        down = net_state.offline()
+    except ImportError:
+        _swallowed()
+        return
+    if down:
+        raise Offline(f"internet yok (net_state): '{purpose}' çağrısı yapılmadı; bağlantı gelince kendiliğinden devam eder")
+
+
 def create(purpose="chat", timeout=None, **kw):
     """LLM çağrısı: zincirdeki sağlayıcıları sırayla dener, ilk başarılı yanıtı döndürür.
 
     OpenAI `chat.completions.create` ile aynı parametreleri alır (model, messages, tools, ...).
     """
+    _offline_gate(purpose)
     fuse_check(purpose)
+    budget_gate(purpose)
     stream = bool(kw.pop("stream", False))
-    chain = _healthy_first(build_chain(purpose, kw.get("model")))
+    chain = build_chain(purpose, kw.get("model"))
+    if not kw.get("model"):   # 6i: speech paths (pure conversation) on Haiku, decided per call
+        try:
+            from core import model_policy
+
+            chain = model_policy.speech_adjust(purpose, chain, kw)
+        except Exception:  # noqa: BLE001 - the policy never breaks a call
+            _swallowed()
+    chain = _healthy_first(chain)
     timeout = timeout_for(purpose, timeout)
     if stream:
         return _stream_iter(purpose, 0, kw, timeout, chain)
 
     last = None
-    for provider, model_name in chain:
+    request_fault = False   # Claude refused this request (400/413): the answer of a later candidate is not an outage
+    for idx, (provider, model_name) in enumerate(chain):
         slot = _pick(provider)
         if slot is None:
             continue
@@ -498,10 +999,15 @@ def create(purpose="chat", timeout=None, **kw):
         try:
             resp = slot.client.chat.completions.create(timeout=timeout, **kw2)
             _record(slot, purpose, model_name, t0, resp, ok=True)
+            _note_served(chain, idx, provider, model_name, purpose, request_fault)
             return resp
         except Exception as exc:
             last = exc
             _record(slot, purpose, model_name, t0, None, ok=False, exc=exc)
+            if provider == "anthropic" and _is_request_fault(exc):
+                request_fault = True
+                if _drop_pictures(kw):   # a picture was part of the refused request: this model once more, without it
+                    chain.insert(idx + 1, (provider, model_name))
             log.warning(f"{purpose}: {provider}/{model_name} başarısız ({type(exc).__name__}: {str(exc)[:80]}) -> sıradaki")
             continue
     raise last or RuntimeError("Kullanılabilir LLM sağlayıcısı/anahtarı yok (.env anahtarlarını kontrol et)")

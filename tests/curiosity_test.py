@@ -131,15 +131,12 @@ def t_alisma():
 
 def t_ilgi_ve_besleme():
     fresh()
-    with patch("core.mind.life.sevgi", side_effect=lambda k, now=None: 0.9 if k == "erayin_oyununu_izlemek" else 0.3):
-        hi = attention.ilgi("oyun")
-        lo = attention.ilgi("izliyor")
-    check(hi == 0.9 and lo == 0.3, "liking comes from life.sevgi")
     default = urges.params()["merak"]["ilgi_varsayilan"]
-    check(attention.ilgi("diğer") == default, "unmapped activity uses ilgi_varsayilan")
+    check(attention.ilgi("oyun") == default and attention.ilgi("diğer") == default,
+          "interest is ilgi_varsayilan (no per-activity catalogue liking any more)")
     check(attention.ilgi("görüşme") == 0.0, "meeting interest 0")
     t_frozen = time.time()   # frozen clock: habituation decays between alisma() and the feed under suite load
-    with patch("core.mind.life.sevgi", return_value=0.5), patch.object(time, "time", lambda: t_frozen):
+    with patch.object(time, "time", lambda: t_frozen):
         a = attention.feed_curiosity(0.9, "oyun", 1.0)
         b = attention.feed_curiosity(0.3, "oyun", 1.0)
         check(abs(a / b - 9.0) < 1e-9, "feed is score squared")
@@ -147,11 +144,6 @@ def t_ilgi_ve_besleme():
         h = attention.alisma()
         c = attention.feed_curiosity(0.9, "oyun", 1.0)
         check(abs(c / a - (1.0 - h)) < 1e-6, "habituation scales feed")
-    with patch("core.mind.life.sevgi", side_effect=lambda k, now=None: 0.9 if k == "erayin_oyununu_izlemek" else 0.3):
-        fresh()
-        x = attention.feed_curiosity(0.5, "oyun", 1.0)
-        y = attention.feed_curiosity(0.5, "izliyor", 1.0)
-    check(x > y, "higher liking feeds more")
     fresh()
     attention.feed_curiosity(0.8, "diğer", 5.0)
     check(urges.level("merak") > 0.0, "feed raises merak level")
@@ -270,12 +262,12 @@ def t_zemin_eray_bakar():
 
 
 def t_bakis_eylem_degil():
-    from core.mind import arbiter
+    from core.mind import self_loop
 
     fresh()
     seen, off = _events()
     y0 = urges.level("yorum")
-    with patch.object(arbiter, "karar", side_effect=AssertionError("look is not an action")):
+    with patch.object(self_loop, "isle", side_effect=AssertionError("look is not an action")):
         _run_consider(lambda *a, **k: '{"ne": "patlama oldu", "ilginc": 3}')
     off()
     check(urges.level("yorum") > y0, "interesting result only feeds yorum")
@@ -416,7 +408,6 @@ def t_pencere_yorumu_besler():
 
 def t_pencere_karsilasma_d15():
     from core import watch_react as WR
-    from core.mind import life
 
     fresh()
     _kedi_snap()
@@ -425,10 +416,8 @@ def t_pencere_karsilasma_d15():
     off()
     ev = seen[-1]
     check(WR._media_konu(ev["media"]) == "Kedi videosu", f"media title survives for D15: {WR._media_konu(ev['media'])}")
-    notes = []
-    with patch.object(life, "note_encounter", lambda *a, **k: notes.append(a) or "k1"):
-        WR._note_encounter(ev["media"], ev["interest"], ev["scene"])
-    check(len(notes) == 1 and notes[0][0] == "Kedi videosu", f"one encounter with the media title: {notes}")
+    sahne = WR.last_scene() or {}
+    check(sahne.get("medya") == "Kedi videosu", f"the scene she keeps carries only the media title: {sahne}")
 
 
 def t_yeni_sayfa_alisma_sifir():

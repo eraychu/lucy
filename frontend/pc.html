@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#0b080a" />
+  <title>Lucy</title>
+  <link rel="stylesheet" href="/static/css/lucy.css?v=20261129d" />
+  <link rel="stylesheet" href="/static/css/pc.css?v=20261213a" />
+  <link rel="stylesheet" href="/static/css/stage.css?v=20261205a" />
+  <script type="importmap">
+    { "imports": {
+        "three": "/static/vendor/three/three.module.js",
+        "three/addons/": "/static/vendor/three/addons/",
+        "@pixiv/three-vrm": "/static/vendor/three-vrm/three-vrm.module.min.js",
+        "@pixiv/three-vrm-animation": "/static/vendor/three-vrm-animation/three-vrm-animation.module.min.js" } }
+  </script>
+</head>
+<body data-page="pc">
+<!-- Eray's PC page: a window onto the one Lucy (not a desktop, not a room). Her body here is the same body state as
+     everywhere; while this page shows her, her desktop window is hidden (core/body_views). Chat, voice, files and the
+     admin card are the phone page's own modules (mobile.js, mobile_admin.js); pc.js adds the wide-screen sections. -->
+<div id="app">
+  <header id="top">
+    <div id="me">L<span id="dot"></span></div>
+    <div id="who">
+      <div id="name">Lucy <span id="stateTag">bekliyor</span></div>
+      <span id="status">Bağlanıyor…</span>
+    </div>
+    <div id="pcGlance"></div>
+    <div id="pcFacts"></div>
+    <button type="button" id="pcSleep" class="ghost" title="Uykudayken Lucy seni dinlemez; 'Lucy' diye seslenince ya da bu düğmeyle uyanır">Dinleme: …</button>
+    <!-- The microphone switch (core/mic_switch; logic in mobile.js): off = she hears nothing of Eray's voice and the PC
+         microphone is released for other apps; she stays awake and typed chat works. Separate from sleep. -->
+    <button type="button" id="micSw" class="ghost" title="Mikrofon">mikrofon: …</button>
+    <!-- On this PC her voice plays and she listens through the PC itself (the backend's speakers and microphone),
+         never through the browser: the phone page's sound/mic controls exist only for mobile.js and stay hidden. -->
+    <button type="button" id="snd" class="tb" hidden aria-hidden="true"></button>
+    <button type="button" id="hands" class="tb" hidden aria-hidden="true"></button>
+  </header>
+  <div id="pcMain">
+    <section id="stageWrap">
+      <div id="ph"><div id="orb">L</div><div id="phTxt">Beden yükleniyor…</div></div>
+      <div id="stage"></div>
+    </section>
+    <aside id="pcSide">
+      <nav id="pcnav">
+        <button type="button" data-pane="chat" class="on">Sohbet</button>
+        <button type="button" data-pane="now">Şu an</button>
+        <button type="button" data-pane="life">Hayatı</button>
+        <button type="button" data-pane="settings">Ayarlar</button>
+        <button type="button" data-pane="admin">Gün ve yönetim</button>
+        <button type="button" data-pane="dev">Geliştirici</button>
+      </nav>
+      <div class="pane on" data-pane="chat">
+        <div class="note mkhelp">Lucy'nin bir sözünü <b>Yapay</b> ya da <b>İyi</b> diye işaretleyebilirsin: Lucy bu sözünü nasıl bulduğunu bilir, ne yapacağına kendi karar verir. İşareti istediğin zaman kaldırabilirsin.</div>
+        <main id="chat"></main>
+        <div id="micBanner" hidden><span>Mikrofon kapalı: Lucy seni duymuyor. Yazarsan okur; sesle konuşmak için mikrofonu aç.</span><button type="button" id="micBannerOn" class="ghost">Mikrofonu aç</button></div>
+  <div id="brainBanner" hidden role="status"></div>
+        <form id="bar" autocomplete="off">
+          <div id="field">
+            <button type="button" id="attach" class="ib" title="Dosya gönder" aria-label="Dosya gönder">
+              <svg class="i" viewBox="0 0 24 24"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+            </button>
+            <input id="txt" placeholder="Mesaj yaz… (sesle konuşmak için bilgisayarın mikrofonu her zamanki gibi dinliyor)" />
+            <button type="button" id="mic" class="ib" hidden aria-hidden="true"></button>
+          </div>
+          <button type="submit" id="send" title="Gönder" aria-label="Gönder">
+            <svg class="i" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg>
+          </button>
+          <input type="file" id="file" multiple hidden />
+        </form>
+      </div>
+      <div class="pane" data-pane="now" id="pcNow"></div>
+      <div class="pane" data-pane="life" id="pcLife"></div>
+      <div class="pane" data-pane="settings" id="pcSettings"></div>
+      <div class="pane" data-pane="admin"><div class="adslot"><section id="admin" class="v-admin"></section></div></div>
+      <div class="pane" data-pane="dev"><div id="pcDevExtra"></div><div class="adslot"></div></div>
+    </aside>
+  </div>
+</div>
+<div id="toast"></div>
+<script type="module" src="/static/js/mobile.js?v=20261129h"></script>
+<script type="module" src="/static/js/pc.js?v=20261213a"></script>
+<script type="module" src="/static/js/stage.js?v=20261205a"></script>
+</body>
+</html>

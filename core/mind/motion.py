@@ -1,4 +1,4 @@
-"""C5 M1: body fatigue (physical effort), distinct from speech fatigue. Single writer of the level the arbiter reads.
+"""C5 M1: body fatigue (physical effort), distinct from speech fatigue. Single writer of the level the body reads.
 
 Effort (walk/jump/fall) adds fatigue that decays exponentially; decay is faster while seated. Parameters live in
 `config/persona.yaml` -> `ic_dunya.hareket_yorgunluk` (natural flow of the inner world, not temperament tuning).

@@ -277,12 +277,47 @@ def _quote(titles) -> str:
     return ", ".join(f"«{(t or 'adsız')[:60]}»" for t in titles)
 
 
+def _game_ac():
+    """`perception.anticheat` or None (an unreadable sensor never blocks)."""
+    try:
+        from perception import anticheat
+
+        return anticheat
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def close_app(target: str, force: bool = False, *, os_impl=None) -> str:
-    """Kullanıcının istediği uygulamayı/pencereyi kapat ve doğrula."""
+    """Kullanıcının istediği uygulamayı/pencereyi kapat ve doğrula.
+
+    HARD LIMIT (PLAY_LOOP_DESIGN AM-1): a window of the running kernel-anti-cheat-protected game is never closed or sent a
+    message (nor killed by `force`); the rest of the target still closes. While a protected game runs the default button is
+    not pressed on a confirm dialog (that is a synthetic key message): the dialog is left for Eray."""
+    skipped: list = []
+    res = _close_app(target, force, os_impl, skipped)
+    if skipped:
+        names = ", ".join(sorted({(t or "adsız")[:40] for _h, t, _p in skipped}))
+        res += (f" Korumalı oyunun penceresine ({names}) dokunmadım: oyunu kapatmam, ona ileti göndermem; Eray kendisi "
+                "kapatır.")
+    return res
+
+
+def _close_app(target: str, force: bool, os_impl, skipped: list) -> str:
     impl = os_impl
     wins = find_windows(target, impl)
     if not wins:
         return f"BULUNAMADI: '{target}' adında açık bir pencere görmedim (Lucy'nin kendi penceresi ve sistem süreçleri hariç)."
+    ac = _game_ac()
+    game_running = bool(ac and ac.protected_game(fresh=True))
+    if game_running:
+        skipped.extend(w for w in wins if ac.is_game_process(w[2]))
+        wins = [w for w in wins if w not in skipped]
+        if not wins:
+            names = ", ".join(sorted({(t or "adsız")[:40] for _h, t, _p in skipped}))
+            kept = list(skipped)
+            skipped.clear()   # the whole answer is the refusal; nothing to append
+            return (f"YAPILMADI: «{names}» korumalı oyunun penceresi ({kept[0][2]}); onu kapatmam, ona ileti göndermem, "
+                    "süreci sonlandırmam. Oyunu Eray kendisi kapatır.")
     if impl is None:
         if sys.platform != "win32":
             return "DOĞRULANAMADI: yalnız Windows'ta çalışır."
@@ -310,6 +345,9 @@ def close_app(target: str, force: bool = False, *, os_impl=None) -> str:
     passed: list[str] = []
     stuck: list[str] = []
     press = [d for d in dialogs if _stem(d[2]) in _BROWSER_STEMS] if left else []
+    held_keys: list = []
+    if press and game_running:   # a protected game runs: no key message, not even to a browser's confirm dialog
+        held_keys, press = [d[1] for d in press], []
     asked = [d[1] for d in dialogs if d not in press] if left else []   # tarayıcı dışı onay: tuş yok, Eray'a sorulur
     if press:
         # Tek deneme: varsayılan düğme yalnız bu onay pencerelerine; ardından yeniden doğrulama.
@@ -346,6 +384,8 @@ def close_app(target: str, force: bool = False, *, os_impl=None) -> str:
         notes.append(f"{_quote(asked)} onay penceresi açık (kaydetme sorusu olabilir), cevabını ben vermedim")
     if passed:
         notes.append(f"{_quote(passed)} onay penceresi geçildi ama pencere kapanmadı")
+    if held_keys:
+        notes.append(f"korumalı oyun açık olduğu için {_quote(held_keys)} onay penceresine tuş iletisi göndermedim")
     if notes:
         return f"{head} " + "; ".join(notes) + "; Eray'a sor ('kapandı' deme)."
     return f"{head} Uygulama kaydetme sorusu soruyor olabilir; 'kapandı' deme, Eray'a durumu söyle."

@@ -37,6 +37,36 @@ class BridgeMixin:
         except Exception:
             _swallowed()
 
+    def _install_session(self):
+        """6m (F1/F2/F3): hand the page the two things only THIS process holds — the per-process "typed in Lucy's own
+        window" secret (`core/local_session`) and the API key — by running a script inside the page it loaded (never in a
+        URL, a file, the environment or a log). Done twice on purpose: a `QWebEngineScript` at document creation (so the
+        page's modules and its WebSocket already see it) and `runJavaScript` after every load (covers a script that did not
+        take). The script does nothing outside this server's own origin."""
+        try:
+            from PySide6.QtWebEngineCore import QWebEngineScript
+            from core import local_session
+
+            src = local_session.page_script(PORT)
+            sc = QWebEngineScript()
+            sc.setName("lucy-session")
+            sc.setSourceCode(src)
+            sc.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentCreation)
+            sc.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
+            sc.setRunsOnSubFrames(False)
+            self.view.page().scripts().insert(sc)
+        except Exception:  # noqa: BLE001 — the runJavaScript push below still hands the page its key
+            _swallowed()
+        self.view.loadFinished.connect(lambda _ok: self._push_session())
+
+    def _push_session(self):
+        try:
+            from core import local_session
+
+            self._js(local_session.page_script(PORT))
+        except Exception:  # noqa: BLE001 — a page without the key says so itself (typed text cannot go)
+            _swallowed()
+
     def _set_locomotion(self, direction):
         self._walk_dir = direction
         self._js(f"window.__lucy && window.__lucy.setLocomotion && window.__lucy.setLocomotion('{direction}')")
@@ -73,8 +103,47 @@ class BridgeMixin:
             return False
 
     # ---------- hareket motoru ----------
+    def _fade_window(self, show: bool, ms: int = 260):
+        """Handover between the desktop window and a page: a short opacity fade instead of a pop (GUI thread)."""
+        from PySide6.QtCore import QPropertyAnimation
+        anim = getattr(self, "_fade_anim", None)
+        if anim is not None:
+            anim.stop()
+        try:
+            if show:
+                self.setWindowOpacity(0.0)
+                self.show()
+            anim = QPropertyAnimation(self, b"windowOpacity", self)
+            anim.setDuration(int(ms))
+            anim.setStartValue(float(self.windowOpacity()))
+            anim.setEndValue(1.0 if show else 0.0)
+            if not show:
+                anim.finished.connect(lambda: self.hide() if getattr(self, "_gorunmez", False) else None)
+            self._fade_anim = anim
+            anim.start()
+        except (RuntimeError, TypeError, AttributeError):
+            _swallowed()   # no animation: the plain switch (never left invisible)
+            self.setWindowOpacity(1.0)
+            if show:
+                self.show()
+            else:
+                self.hide()
+
     def _handle_cmd(self, cmd):
         op = (cmd or {}).get("op")
+        if op == "gorunum":
+            # One visible body (core/body_views): a web page shows her -> the desktop window hides where it is and
+            # its page stops rendering; the page goes -> it comes back at the same place.
+            gizli = bool(cmd.get("gizli"))
+            self._gorunmez = gizli
+            if gizli:
+                self._handle_cmd({"op": "stop"})   # a walk under way brakes to a stop (no hidden wandering)
+            self._fade_window(not gizli)
+            _walk_log(f"masaüstü penceresi {'gizlendi' if gizli else 'geri açıldı'}")
+            return True
+        if getattr(self, "_gorunmez", False) and op in ("walk_to", "walk_dir", "roam", "izle_yer", "sit_on_window"):
+            _walk_log(f"{op} yoksayıldı: beden şu an web sayfasında, masaüstünde görünmüyor")
+            return True
         if getattr(self, "_sitting", None) is not None and op in ("walk_to", "walk_dir"):
             _ledge_log(f"pencere kenarında otururken {op} yoksayıldı")
             return True
@@ -277,8 +346,11 @@ class BridgeMixin:
             if not getattr(self, "_posture_restored", False):
                 self._posture_restored = True
                 want = str(st.get("pose") or "standing")
+                if want in ("sulking", "sleeping"):   # never carried across a restart: no way out of them by rule
+                    want = "standing"
                 if want != "standing":
-                    posture.gate(want, "rule", "açılışta kayıtlı kural")
+                    # Only Eray's locked pose is his rule; an unlocked saved pose is her own (she can leave it).
+                    posture.gate(want, "rule" if st.get("pose_locked") else "self", "açılışta kayıtlı poz")
             pose = posture.current()
         except Exception:
             _swallowed()
@@ -295,13 +367,14 @@ class BridgeMixin:
             is_panel = False
         if is_panel:
             self.resize(self._panel_w, self._panel_h)
-            g = self._screen_avail() or self._geom()
+            g = self._leftmost_avail() or self._screen_avail() or self._geom()
             if g:
                 self.move(max(g.left(), g.center().x() - self._panel_w // 2),
                           max(g.top(), g.center().y() - self._panel_h // 2))
         else:
             h = pp.window_height(self._depth, YUKSEKLIK, max_h=self._max_window_height())
             self.resize(GENISLIK, h)
-            self._place_bottom_right()
+            if not self._restore_rest():   # the page (re)loads: back to where she stood, else the corner
+                self._place_bottom_right()
             self._apply_depth(force=True)
         self._report_screen()

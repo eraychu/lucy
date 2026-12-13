@@ -12,7 +12,9 @@ import { AnimationManager } from './vrm/animationManager.js';
 import { Face } from './vrm/face.js';
 import { SpeechGesture } from './vrm/speechGesture.js';
 import { IdleChoreography } from './vrm/idleChoreography.js';
-import { loadAnimationPack } from './vrm/packedClips.js';
+import { loadBodyOff, isOff } from './vrm/bodyOff.js';
+import { loadAnimationPack, registerInlineClip, ownClipReady, compiledOf } from './vrm/packedClips.js';
+import { createActionTracker, exprTrack } from './vrm/ownClips.js';
 import { SpringBoneTuner } from './vrm/springBoneTuner.js';
 import { SpringColliders } from './vrm/springColliders.js';
 import { GazeController } from './vrm/gazeController.js';
@@ -21,7 +23,7 @@ import { InteractionController } from './vrm/interactionController.js';
 import { PhysicsStates } from './vrm/physicsStates.js';
 import { clientLog } from './systemLog.js';
 import { perfOn, perfFrame } from './perfProbe.js';
-import { withToken } from './auth.js';
+import { withToken, qtSecret } from './auth.js';
 
 // Paket klip URL'leri (animations.pak içindeki anahtarlar).
 const CLIPS = {
@@ -115,7 +117,9 @@ let legLogT = 0;
  */
 export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm', onMessage = null }) {
   const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  // Web views (phone / PC page) draw a big canvas: cap the pixel ratio there (the desktop pet keeps its own).
+  const WEB_DPR_MAX = 1.5;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, mode === 'full' ? 2 : WEB_DPR_MAX));
   renderer.setClearColor(0x000000, 0);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = true;
@@ -145,10 +149,12 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
   const motion = new Motion();               // güvenli yedek motor
   const input = { state: 'idle', emotion: 'neutral', amp: 0, blush: 0, mouse: { x: 0, y: 0 } };
   let targetAmp = 0;
+  let mouthTone = null;   // brightness of the sound now (lip_sync `tone`, 0 dark o/u .. 1 bright e/i); null = unknown
   let vrm = null;
   let useClips = false;                       // paket klipleri hazır mı?
   let anim = null;
   let movement = null;
+  let actionTracker = null;                   // per-frame evidence for action_done (ownClips.js)
   let face = null;
   let speechGesture = null;
   let idleChoreo = null;
@@ -176,6 +182,7 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
   let apiHitTest = null;      // raycast isabet testi (api.debug.hitTest)
   /** @type {{cx:number,minY:number,maxY:number,H:number,W:number,pad:number,bust:null|{ty:number,dist:number}}} */
   let frame = { cx: 0, minY: 0, maxY: 1.75, H: 1.75, W: 0.5, pad: 0.008, bust: null };
+  let framings = null;   // { bust, full } once the VRM is measured
   // Tutma sırasında kamera biraz uzaklaşır (sallanan kol/bacak pencereye sığsın)
   // ve karakter ayakları yerden ~18 px kesilir ("havada tutuluyor" hissi).
   let distScale = 1, distScaleTgt = 1;
@@ -209,6 +216,11 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
   const behavior = new Behavior({ rootGroup, nodes });
   behavior.setClipMode(false);   // paket klipleri yüklenince true olur
   let ws = null, retry = 1000, pingT = null;
+  let bodyReady = false;   // body messages are drawn only once the VRM + clips are loaded
+  // One Lucy, several views (core/body_views): only the LEAD view picks her small moves (idle fidgets, mood
+  // gestures) and sends them; the other views mirror them (`body_fx`). The desktop page leads until told.
+  let isLead = mode === 'full';
+  let shown = true;        // the page's own layout shows the avatar (the phone's admin tab hides it)
 
   function stageSize() {
     // DİKKAT: canvas'a değil KAPSAYICIYA bak — three.js `setSize` canvas'ın
@@ -222,6 +234,11 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
 
   function resize() {
     const { w, h } = stageSize();
+    if (mode !== 'full') {
+      // Engineering bound for a big monitor: at most ~2.4 MP drawn (1920x1080 at 1.15x); CSS size unchanged.
+      const want = Math.min(window.devicePixelRatio || 1, WEB_DPR_MAX);
+      renderer.setPixelRatio(Math.max(0.75, Math.min(want, Math.sqrt(2.4e6 / Math.max(1, w * h)))));
+    }
     renderer.setSize(w, h);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
@@ -290,10 +307,36 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
     };
   }
 
+  // --- Wardrobe (core/wardrobe): the backend says which outfit she wears; this page loads exactly that file and
+  // reports back (`outfit_state`) once it is on screen or could not be loaded. That report is the only proof of a
+  // change. A different outfit id arriving later (`outfit` message) reloads the whole page: the body keeps nothing but
+  // the model (window position = the shell, pose / state / conversation = backend, re-applied on every page load).
+  let outfitId = null;       // the outfit id this page asked for (null: an explicit modelUrl, or the backend was unreachable)
+  let outfitReport = null;   // {id, ok, err}: sent as soon as the socket is open
+  async function resolveModel() {
+    if (modelUrl !== '/model.vrm') return modelUrl;
+    try {
+      const r = await fetch('/api/wardrobe/now', { cache: 'no-store' });
+      const d = await r.json();
+      if (d && d.id && d.url) { outfitId = String(d.id); return d.url; }
+    } catch { /* the bare URL serves the current outfit too */ }
+    return modelUrl;
+  }
+  function sendOutfitReport() {
+    try {
+      if (outfitReport && ws && ws.readyState === 1) {
+        ws.send(JSON.stringify({ type: 'outfit_state', ...outfitReport }));
+        outfitReport = null;
+      }
+    } catch { /* yoksay */ }
+  }
+
   // --- VRM yükle + motoru kur ---
-  loadVRM(modelUrl).then(async ({ vrm: loaded }) => {
+  let loadedUrl = modelUrl;
+  resolveModel().then((url) => { loadedUrl = url; return loadVRM(url); }).then(async ({ vrm: loaded }) => {
     vrm = loaded;
-    clientLog('info', 'avatar', 'VRM yüklendi: ' + modelUrl);
+    clientLog('info', 'avatar', 'VRM yüklendi: ' + loadedUrl);
+    if (outfitId) outfitReport = { id: outfitId, ok: true };
     rootGroup.add(vrm.scene);
 
     const box = new THREE.Box3().setFromObject(vrm.scene);
@@ -309,16 +352,13 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
     // Yatay sığdırma için gövde genişliği: T-pozundaki açık kollar bbox'ı
     // şişirdiği için üst sınır koyuyoruz (aksi hâlde yaklaşma büyümesi kırpılır).
     const bodyW = Math.min(size.x, 0.58);
-    if (mode === 'bust') {
-      frame = {
-        cx: center.x, minY, maxY, H,
-        W: bodyW, pad: 0.02,
-        bust: { ty: minY + H * 0.82, dist: fitDist * 0.6 },
-      };
-    } else {
+    // Phone (2026-11-26): both framings kept so the page can switch bust card <-> full body behind the chat.
+    framings = {
+      bust: { cx: center.x, minY, maxY, H, W: bodyW, pad: 0.02, bust: { ty: minY + H * 0.82, dist: fitDist * 0.6 } },
       // Ayak tabanı sabit: alt boşluk her pencere yüksekliğinde ~1 px.
-      frame = { cx: center.x, minY, maxY, H, W: bodyW, pad: FIT_PAD, bust: null };
-    }
+      full: { cx: center.x, minY, maxY, H, W: bodyW, pad: mode === 'bust' ? 0.1 : FIT_PAD, bust: null },
+    };
+    frame = mode === 'bust' ? framings.bust : framings.full;
     clientLog('info', 'camera',
       `box.minY=${minY.toFixed(3)} maxY=${maxY.toFixed(3)} midY=${midY.toFixed(3)} H=${H.toFixed(3)}`
       + ` W=${bodyW.toFixed(3)} pad=${(frame.pad || 0).toFixed(3)}`
@@ -332,16 +372,18 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
 
     anim = new AnimationManager(vrm);
     movement = new MovementController(vrm, anim);
+    actionTracker = createActionTracker(movement, onActionEnd);
     face = new Face();
     speechGesture = new SpeechGesture(movement, {
       getState: () => input.state,
       getEmotion: () => input.emotion,
       getAmp: () => input.amp,
     });
+    loadBodyOff();   // the one switch-off list (config/body_off.json) for the pickers below
     idleChoreo = new IdleChoreography(movement, {
       getState: () => input.state,
       setEmotion: (e, ms) => { input.emotion = e; emoUntil = Date.now() + (ms || 2000); clearTimeout(emoTimer); },
-      onFire: (b) => clientLog('info', 'idle', 'choreo ' + (b.url ? b.url.split('/').pop() : b.kind)
+      onFire: (b) => sendFx(b.kind, b.url) || clientLog('info', 'idle', 'choreo ' + (b.url ? b.url.split('/').pop() : b.kind)
         + ' walk=' + (walkDir || (walkLoading ? 'loading' : '-'))),
     });
     springTuner = new SpringBoneTuner(vrm);
@@ -371,12 +413,16 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
         emoUntil = Date.now() + (Number(ms) || 2000);
         clearTimeout(emoTimer);
       },
-      playClip: (url) => (useClips && movement ? movement.playOnce(url, { lockPosition: true }) : Promise.resolve(false)),
+      playClip: (url) => {
+        if (isLead) sendFx('clip', url);   // mood gestures / touch reactions: the other views mirror the lead
+        return useClips && movement ? movement.playOnce(url, { lockPosition: true }) : Promise.resolve(false);
+      },
       playUpperBodyClip: (url) => (useClips && movement ? movement.playUpperBodyOnce(url, { fade: 0.3 }) : Promise.resolve(false)),
       getPosture: () => posture,
       reportState: (payload) => reportCharacterState(payload),
       isBusy: () => !!(movement && (movement.isExternalPlaying || movement.isUpperPlaying)),
     });
+    interaction.passive = !isLead;
 
     // Idle temel klibini paketten yükle. Başarısızsa prosedürel motora düş.
     try {
@@ -394,10 +440,17 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
       'motor hazır useClips=' + useClips + ' base=' + (movement && movement.baseUrl));
 
     resize();
-    connect();
+    bodyReady = true;
+    reportView();   // she is drawn here only now: the desktop window may hide (no moment with no Lucy)
+    sendOutfitReport();
+    if (!ws) connect();   // phone ('bust') is already connected: chat must not wait for the 16.8 MB model
   }).catch((err) => {
     console.error('[avatar] VRM yüklenemedi:', err);
     clientLog('error', 'avatar', 'VRM yüklenemedi: ' + (err?.message || err));
+    // Tell the backend honestly (it keeps the previous outfit and sends every view back to it); the socket is needed
+    // for that even though the body never came up.
+    if (outfitId) outfitReport = { id: outfitId, ok: false, err: String(err?.message || err).slice(0, 120) };
+    if (outfitReport) { if (!ws) connect(); else sendOutfitReport(); }
   });
 
   // --- WebSocket ---
@@ -424,6 +477,8 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
       clientLog('info', 'ws', 'bağlandı');
       if (onMessage) onMessage({ type: '_open' });
       hydrateEmotion();
+      reportView();
+      sendOutfitReport();
     };
     ws.onmessage = (ev) => { let d; try { d = JSON.parse(ev.data); } catch { return; } handle(d); };
     ws.onclose = () => {
@@ -471,58 +526,242 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
       || posture === 'lying_side' || posture === 'sleeping' || posture === 'sulking';
   }
 
-  // Bir aksiyon komutunu paket klibiyle oynat; klip yoksa prosedürel Behavior.
-  async function playActionClip(id) {
-    const key = ACTION_CLIPS[id];
-    const url = key && CLIPS[key];
-    if (!useClips || !url || !movement) { behavior.trigger(id, {}); sendActionDone(id); return; }
+  // An own move written for a posture (compiled `base` sit / lie, A3) ends when the posture changes to another one: it was
+  // solved against that pose, so over a different base it would drag the torso and arms back into the old pose. A LOOP
+  // (compiled `loop`, up to 12 s) without a `base` is a standing move and counts the same way: sitting down must not leave
+  // its arms in the air for the rest of the loop. A one-shot move without any new field (every move before A3) is never
+  // touched by this.
+  const POSE_BASE_KIND = { sitting: 'sit', ledge_sitting: 'sit', lying_side: 'lie', sleeping: 'lie' };
+  let ownBaseMove = null;   // { id, base, layer, loop } of the posture-bound / looping own move that is playing
+  function stopOwnBaseMove() {
+    const m = ownBaseMove;
+    if (!m || !movement) return;
+    ownBaseMove = null;
+    // the tracker then reports it honestly as interrupted
+    try { if (m.layer === 'full') movement.stop(); else movement.stopUpper(0.3); } catch { /* yoksay */ }
+  }
+  function endOwnBaseMove(pose) {
+    if (!ownBaseMove) return;
+    if ((POSE_BASE_KIND[pose] || 'stand') === ownBaseMove.base) return;
+    stopOwnBaseMove();
+  }
+
+  // Own-move expression layer (a `lucyclip` with an `expr` track): weights are applied right after `face.update`,
+  // eased in/out at the clip's ends. `face.update` / the blink logic re-set every value each frame, so dropping the
+  // layer restores them without any bookkeeping. Mouth visemes are never in the track (ownClips.OWN_EXPR_KEYS).
+  const OWN_EXPR_EASE_S = 0.25;
+  let ownExpr = null;   // { id, fn, dur, t, env, ending }
+  function startOwnExpr(id, fn) {
+    ownExpr = { id, fn, dur: fn.duration, t: 0, env: ownExpr ? ownExpr.env : 0, ending: false };
+  }
+  function applyOwnExpr(dt) {
+    const x = ownExpr;
+    if (!x) return;
+    x.t += dt;
+    const want = (!x.ending && x.t < x.dur - OWN_EXPR_EASE_S) ? 1 : 0;
+    x.env = damp(x.env, want, 10, dt);
+    const em = vrm && vrm.expressionManager;
+    if (em && x.env > 0.002) {
+      const w = x.fn(x.t);
+      for (const k of x.fn.keys) {
+        try { const cur = em.getValue(k) || 0; em.setValue(k, cur + (w[k] - cur) * x.env); } catch { /* yoksay */ }
+      }
+    }
+    if (want === 0 && x.env < 0.01) ownExpr = null;
+  }
+
+  // action_done is EVIDENCE: { type, id, ok, played_s, aborted, reason }. ok is true only for an action that really ran
+  // (a found clip played to its end with its mixer weight >= 0.5 for >= 80 % of the time it should be strong, see
+  // ownClips.createActionTracker). The server ignores fields it does not know (older servers read just `id`).
+  function sendActionDone(id, ev = {}) {
     try {
-      clientLog('info', 'anim', 'aksiyon: ' + id + ' -> ' + url);
+      if (!ws || ws.readyState !== 1) return;
+      const ok = ev.ok === true;
+      ws.send(JSON.stringify({
+        type: 'action_done', id, ok, played_s: Number(ev.played_s) || 0, aborted: ev.aborted === true,
+        reason: ok ? '' : String(ev.reason || 'failed'),
+      }));
+    } catch { /* yoksay */ }
+  }
+
+  // The tracker measured one clip action to its end (or its failure).
+  function onActionEnd(id, ev) {
+    const d = ev.detail || {};
+    clientLog(ev.ok ? 'info' : 'warning', 'anim',
+      `aksiyon bitti: ${id} ok=${ev.ok} played=${ev.played_s}s strong=${d.ratio}${ev.reason ? ' reason=' + ev.reason : ''}`);
+    if (ownExpr && ownExpr.id === id) ownExpr.ending = true;
+    if (ownBaseMove && ownBaseMove.id === id) ownBaseMove = null;
+    sendActionDone(id, ev);
+    if (!ev.aborted) applyState('idle');   // a cut-off one: whoever cut it owns the state now
+  }
+
+  // Play one clip as an action (a pak clip or one of her own moves) and report it honestly.
+  // layer 'full': net travel stripped, in-place sway kept (clipUtils): a flip/run no longer leaves the window and snaps
+  // back at the fade, and the start offset matches the base loop. layer 'upper': upper body only over the live base,
+  // so she can walk or sit and gesture.
+  async function playClipAction(id, url, layer, { own = false, expr = false } = {}) {
+    let found = false;
+    try {
+      // An own clip is fetched and built first: a failure is then never cached by the controller (it keeps nulls).
+      found = (!own || await ownClipReady(url, vrm)) && await movement.has(url);
+    } catch (e) {
+      clientLog('error', 'anim', 'aksiyon klibi hatası ' + id + ': ' + (e?.message || e));
+    }
+    if (!found) {
+      clientLog('warning', 'anim', 'aksiyon klibi yok: ' + id + ' -> ' + url);
+      sendActionDone(id, { ok: false, reason: 'no_clip' });
+      return;
+    }
+    try {
+      clientLog('info', 'anim', 'aksiyon: ' + id + ' -> ' + url + ' (' + layer + ')');
       applyState('acting');
-      await movement.playOnce(url, { lockPosition: false });
-      if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'action_done', id }));
-      applyState('idle');
+      if (own && expr) {
+        const c = compiledOf(url);
+        const fn = c ? exprTrack(c) : null;
+        if (fn && fn.keys.length) startOwnExpr(id, fn);
+      }
+      if (own) {
+        const cb = compiledOf(url);
+        const kind = !cb ? '' : (cb.base === 'sit' || cb.base === 'lie') ? cb.base : (cb.loop ? 'stand' : '');
+        ownBaseMove = kind ? { id, base: kind, layer, loop: !!cb.loop } : null;
+      }
+      const entry = actionTracker.begin(id, layer, { fade: 0.3 });
+      const p = layer === 'upper'
+        ? movement.playUpperBodyOnce(url, { fade: 0.3 })
+        : movement.playOnce(url, { lockPosition: true });
+      actionTracker.attach(entry, p);   // reports once, from the per-frame evidence (tick)
     } catch (e) {
       console.warn('[avatar] aksiyon klibi hatası:', id, e);
       clientLog('error', 'anim', 'aksiyon hatası ' + id + ': ' + (e?.message || e));
-      behavior.trigger(id, {});
+      sendActionDone(id, { ok: false, reason: 'error' });
+      applyState('idle');
     }
   }
 
+  // Pack missing (no mixer clips): the old procedural body. One done per action: a finite one reports itself when it
+  // ends (behavior.consumeDone in tick), a continuous one (walk/run/dance) is reported as started.
+  const legacyStart = new Map();
+  function legacyAction(id, params) {
+    behavior.trigger(id, params);
+    const a = behavior.action;
+    if (!a || a.id !== id) { sendActionDone(id, { ok: false, reason: 'unknown_action' }); return; }
+    if (a.dur === Infinity) sendActionDone(id, { ok: true });
+    else legacyStart.set(id, performance.now());
+  }
+
+  const OWN_ACTION_ID = /^own_[A-Za-z0-9_-]{1,64}$/;
+
   function handleAction(id, params = {}) {
+    id = String(id || '');
     if (id === 'stop') {
       if (useClips && movement) movement.stop();
       behavior.trigger('stop');
-      if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'action_done', id: 'stop' }));
+      sendActionDone('stop', { ok: true });
       applyState('idle');
       return;
     }
     // Otururken tam gövde jesti taban klibi ezmesin: yalnız üst vücut.
     // Otururken HER aksiyon yalnız üst vücut (duruş geçişleri backend otoritesinden gelir).
-    if (isSeatedPosture()) {
-      const key = ACTION_CLIPS[id];
-      const url = key && CLIPS[key];
-      if (useClips && url && movement) {
-        applyState('acting');
-        Promise.resolve(movement.playUpperBodyOnce(url, { fade: 0.3 }))
-          .then(() => {
-            if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'action_done', id }));
-            applyState('idle');
-          })
-          .catch(() => applyState('idle'));
-      }
+    const seated = isSeatedPosture();
+    if (id.startsWith('own_')) {
+      // One of her own moves: the clip URL comes with the action (`lucyclip:<id>@<rev>`), layer 'upper' (default) or 'full'.
+      const p = params && typeof params === 'object' ? params : {};
+      const url = typeof p.clip === 'string' ? p.clip : '';
+      if (!OWN_ACTION_ID.test(id)) { sendActionDone(id, { ok: false, reason: 'unknown_action' }); return; }
+      if (!url) { sendActionDone(id, { ok: false, reason: 'no_clip' }); return; }
+      if (!useClips || !movement) { sendActionDone(id, { ok: false, reason: 'no_body' }); return; }
+      if (url.startsWith('lucyclip-inline:') && p.compiled) registerInlineClip(url, p.compiled);
+      playClipAction(id, url, (seated || p.layer !== 'full') ? 'upper' : 'full', { own: true, expr: p.expr !== false });
       return;
     }
-    if (ACTION_CLIPS[id]) { playActionClip(id); return; }
-    behavior.trigger(id, params);
-    sendActionDone(id);
+    if (!useClips || !movement) { legacyAction(id, params); return; }
+    const key = ACTION_CLIPS[id];
+    const url = key && CLIPS[key];
+    if (!url) {
+      behavior.trigger(id, params);   // clip mode: a no-op by design; nothing played, so nothing is "done"
+      clientLog('warning', 'anim', 'bilinmeyen aksiyon: ' + id);
+      sendActionDone(id, { ok: false, reason: 'unknown_action' });
+      return;
+    }
+    playClipAction(id, url, seated ? 'upper' : 'full');
   }
 
-  function sendActionDone(id) {
-    try { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'action_done', id })); } catch { /* yoksay */ }
+  function sendFx(kind, url) {
+    try { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'body_fx', kind, url: url || '' })); } catch { /* yoksay */ }
+  }
+
+  // View kinds (core/body_views): the desktop pet, the PC page (/pc: takes her body), any other page (a mirror).
+  function viewKind() {
+    if (mode === 'full') return 'masaustu';
+    return document.body && document.body.dataset.page === 'pc' ? 'pc' : 'web';
+  }
+
+  // Honest "in front of him" for the PC page (6g): `document.hidden` is false for a tab that sits behind other windows,
+  // so the desktop body hid for a page nobody saw. The page counts as in front only while its window has focus or the
+  // pointer moved over it lately (a covered page gets neither). The desktop shell / phone pages keep Page Visibility.
+  const POINTER_FRESH_MS = 20000;   // engineering: pointer evidence goes stale (nobody is over the page any more)
+  let lastPointerAt = 0;
+  function inFrontOfHim() {
+    if (document.hidden) return false;
+    if (viewKind() !== 'pc') return true;
+    let focused = false;
+    try { focused = document.hasFocus(); } catch { /* yoksay */ }
+    return focused || (Date.now() - lastPointerAt) < POINTER_FRESH_MS;
+  }
+  let lastReportedVisible = null;
+
+  /** Tell the server what this view is and whether her avatar is on its screen now (Page Visibility + layout +
+   *  in-front evidence). Re-evaluated on focus/blur/pointer and on a slow timer so a covered page gives her back. */
+  function reportView() {
+    try {
+      if (ws && ws.readyState === 1) {
+        const visible = !!(bodyReady && shown && inFrontOfHim());
+        lastReportedVisible = visible;
+        ws.send(JSON.stringify({ type: 'view', kind: viewKind(), visible }));
+      }
+    } catch { /* yoksay */ }
+  }
+  function reevaluateView() {
+    const visible = !!(bodyReady && shown && inFrontOfHim());
+    if (visible !== lastReportedVisible) reportView();
+  }
+  document.addEventListener('visibilitychange', reportView);
+  window.addEventListener('focus', reportView);
+  window.addEventListener('blur', () => setTimeout(reevaluateView, 150));   // focus may only have moved inside the page
+  window.addEventListener('pointermove', () => {
+    const wasStale = (Date.now() - lastPointerAt) >= POINTER_FRESH_MS;
+    lastPointerAt = Date.now();
+    if (wasStale) reevaluateView();
+  }, { passive: true });
+  setInterval(reevaluateView, 4000);   // engineering: pointer evidence expiring / a window covering the page has no event
+  window.addEventListener('pagehide', () => { shown = false; reportView(); });
+
+  /** A small move the lead view picked: mirror it here (never over a seat, a hold or a walk). */
+  function mirrorFx(d) {
+    if (!bodyReady || isLead || !movement || !useClips) return;
+    if (physicsStates && (physicsStates.isHeld || physicsStates.isPosture)) return;
+    if (walkDir || walkLoading || movement.isExternalPlaying) return;
+    if (d.kind === 'smile') { input.emotion = 'happy'; emoUntil = Date.now() + 2600; return; }
+    if (d.url && !isOff(d.url)) movement.playOnce(String(d.url), { lockPosition: true }).catch(() => {});
   }
 
   function handle(d) {
+    if (d.type === 'view_role') {
+      isLead = !!d.lead;
+      if (interaction) interaction.passive = !isLead;
+      if (!isLead && idleChoreo) idleChoreo.interrupt();
+      return;
+    }
+    if (d.type === 'body_fx') { mirrorFx(d); return; }
+    if (d.type === 'outfit') {
+      // The wardrobe authority named another outfit than the one this page asked for: reload (clean model swap).
+      if (outfitId && d.id && String(d.id) !== outfitId) {
+        clientLog('info', 'avatar', 'kıyafet değişti: ' + outfitId + ' -> ' + d.id + ' (sayfa yenileniyor)');
+        location.reload();
+      }
+      return;
+    }
+    if (!bodyReady) { if (onMessage) onMessage(d); return; }   // chat/state UI works before the body loads
     if (d.type === 'state') {
       clearTimeout(idleTimer);
       if (d.value === 'idle' && input.state === 'speaking') idleTimer = setTimeout(() => applyState('idle'), 450);
@@ -543,7 +782,7 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
     } else if (d.type === 'blush') {
       input.blush = Math.max(0, Math.min(1, Number(d.value) || 0));
     } else if (d.type === 'lip_sync') {
-      if (!api.localAmp) targetAmp = d.value;
+      if (!api.localAmp) { targetAmp = d.value; mouthTone = Number.isFinite(d.tone) ? d.tone : null; }
     } else if (d.type === 'action') {
       handleAction(d.id, d.params || {});
     } else if (d.type === 'posture') {
@@ -742,6 +981,7 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
   let gapLogT = 0;
   function tick() {
     requestAnimationFrame(tick);
+    if (!shown) { clock.getDelta(); return; }   // the page hides her (admin tab): no body work, no draw
     const rawDt = clock.getDelta();
     const dt = Math.min(rawDt, 0.05);
     const perfT0 = perfOn() ? performance.now() : 0;   // opt-in frame probe (JARVIS_BODY_TELEMETRY=1)
@@ -754,7 +994,7 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
       clientLog(rawDt > 0.3 ? 'warning' : 'debug', 'render', `frame gap ${(rawDt * 1000).toFixed(0)}ms pose=${posture}`
         + ` flight=${flightSt ? (flightSt.on ? 'air' : 'out') : 'none'} crouch=${crossC.toFixed(2)}`);
     }
-    input.amp = damp(input.amp, targetAmp, 30, dt);
+    input.amp = damp(input.amp, targetAmp, 60, dt);   // light: the server envelope is already 40 fps (less lag)
     if (vrm) {
       if (useClips) {
         // mixer kemikleri yazar → animManager baş/boyun üzerine yazar → face yüz → vrm.update
@@ -762,13 +1002,17 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
         const setupNow = !!(physicsStates && physicsStates.isPosture);
         if (gaze) gaze.preUpdate(dt, { state: input.state, held: heldNow });
         movement.update(dt);
+        if (actionTracker) actionTracker.tick(dt);   // action_done evidence: read-only on the mixer weights
         anim.update(dt);
-        face.update(vrm, { emotion: input.emotion, state: input.state, amp: input.amp, blush: input.blush, t: anim.stateTimer }, dt);
+        face.update(vrm, { emotion: input.emotion, state: input.state, amp: input.amp, tone: mouthTone, blush: input.blush, t: anim.stateTimer }, dt);
+        applyOwnExpr(dt);   // her own move's expression track, over the face (no-op without one)
         // Tutulurken/otururken jest/klip katmanları kapanır → poz çakışması olmaz.
         if (speechGesture && !heldNow) speechGesture.update(dt);
         // No idle fidget starts mid-air (X1 crossing flight; a held fall gated it the same way).
         // Nor while walking: its full-body one-shot sits over the walk base -> frozen legs sliding (Eray 2026-11-24).
-        if (idleChoreo && !heldNow && !setupNow && !(flightSt && flightSt.on) && !walkDir && !walkLoading) idleChoreo.update(dt);
+        if (isLead && idleChoreo && !heldNow && !setupNow && !(flightSt && flightSt.on) && !walkDir && !walkLoading) {
+          idleChoreo.update(dt);
+        }
         if (interaction) interaction.tick(dt, { state: input.state, held: heldNow, sitting: setupNow, posture: setupNow });
         const extra = behavior.update(input, dt);
         // Clip modunda `behavior` alt vücut yazmaz; üst vücut mikro-FX'leri
@@ -882,7 +1126,9 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
       updateHitProxies();   // tıklama/poke proxy'leri son poza göre hizala
       const done = behavior.consumeDone();
       if (done) {
-        if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'action_done', id: done.id }));
+        const t0 = legacyStart.get(done.id);
+        legacyStart.delete(done.id);
+        if (done.id !== 'stop') sendActionDone(done.id, { ok: true, played_s: t0 ? (performance.now() - t0) / 1000 : 0 });   // 'stop' is reported by its handler
         applyState('idle');
       }
     }
@@ -1134,7 +1380,10 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
 
   const api = {
     send(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); },
-    sendCommand(text) { api.send({ type: 'command', text }); },
+    // 6m: inside Lucy's own Qt window the shell injected a per-process secret (`core/local_session`); sending it makes this
+  // typed text "typed in her own window" — the only typed channel a red-line approval at the PC accepts. Everywhere else
+  // (the browser /pc page, the phone) there is no secret, the text is ordinary chat.
+  sendCommand(text) { const s = qtSecret(); api.send(s ? { type: 'command', text, qt: s } : { type: 'command', text }); },
     inject(d) { handle(d); },
     // Telefon sesi kendi hoparlöründe çalarken dudak hareketi yerel ses seviyesinden gelir.
     localAmp: false,
@@ -1158,6 +1407,10 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
     get state() { return input.state; },
     get pose() { return posture; },
     get ready() { return !!vrm; },
+    /** Phone: 'bust' (head and shoulders) or 'full' (whole body). No-op before the model loads. */
+    setFraming(m) { if (framings && framings[m]) { frame = framings[m]; resize(); } },
+    /** The page's own layout shows (true) or hides (false, e.g. the admin tab) her avatar: one-visible-body rule. */
+    setShown(v) { shown = !!v; reportView(); },
     get engine() { return { anim, movement, face, speechGesture, idleChoreo, springTuner, springColliders, bodyLayer, physicsStates, gaze, interaction, useClips }; },
     // Test/debug paneli için temiz arayüz.
     debug: {
@@ -1239,6 +1492,8 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
           walkK = k === null ? 1 : k;
           // A running idle one-shot would stay over the walk base (legs frozen while the window slides).
           if (idleChoreo) idleChoreo.interrupt();
+          // Same for a looping full-body own move: it would stay over the walk base (legs frozen while the window slides).
+          if (ownBaseMove && ownBaseMove.loop && ownBaseMove.layer === 'full') stopOwnBaseMove();
           if (movement && useClips) {
             walkLoading = true;
             movement.setBase(CLIPS.walk, { fade: 0.2, lockPosition: true, speed: walkK }).then(() => {
@@ -1373,6 +1628,7 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
             }
           }
           clientLog('info', 'pose', pose);
+          if (pose !== prevPose) endOwnBaseMove(pose);
           // REGRESYON KORUMASI: `lucy_state {pose:'standing'}` mesajı periyodik
           // gelir. Her gelişte restoreIdleBase() çağırmak AKTİF YÜRÜMEYİ iptal
           // ediyordu (walk aksiyonu w=0'a düşüp idle w=1 devralıyordu → ayaklar
@@ -1498,5 +1754,7 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
     },
   };
   win.__lucy = api;
+  // Phone (Eray 2026-11-26, away on mobile data): connect at once; the model can arrive later or never.
+  if (mode === 'bust') connect();
   return api;
 }

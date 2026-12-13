@@ -98,6 +98,7 @@ def _fresh():
 
     L._TURN.state = None
     L._OWNERS.clear()
+    L._COMPOSED.clear()
     C.reset_for_tests(str(TMP / f"c_{time.monotonic_ns()}.json"))
     P.reset_for_tests()
     I.APPLIED.update(text="", at=0.0, done=[], keys=[])
@@ -152,7 +153,7 @@ class _Speaker:
     def stop(self):
         pass
 
-    def start_stream(self):
+    def start_stream(self, **kw):
         return True
 
     def push_stream(self, s):
@@ -248,7 +249,7 @@ def _voice_run(main_said, meanings, asks, task_said, extra=()):
         calls.append(text)
         return asks[len(calls) - 1](text, kw)
 
-    jarvis = SimpleNamespace(ask=ask, quick_status_reply=lambda said, status: "", last_reply=lambda: "",
+    jarvis = SimpleNamespace(ask=ask, quick_status_reply=lambda said, status, anlam_box=None: "", last_reply=lambda: "",
                              summarize_for_speech=lambda answer: answer)
     out = io.StringIO()
     server = SimpleNamespace(remote_queue=queue.Queue(), set_source=lambda *a: None)
@@ -282,7 +283,7 @@ def _voice_run(main_said, meanings, asks, task_said, extra=()):
 
 
 def _tool_turn(seen, started, *, drain=True, wait_for_ek=True, answer="Fiyatları buldum.", before_open=None,
-               ok_tool=False):
+               ok_tool=False, until=None):
     """Araç şeridi turu: iş defterde açılır; Eray'ın eki gelene dek sürer; (drain) beyin gibi ek kutusunu okur.
     `before_open`: iş açılmadan önce (yarış senaryosu); `ok_tool`: turda doğrulanmış başarılı araç (iş "yapıldı")."""
     from core.mind import commitments as C
@@ -296,7 +297,9 @@ def _tool_turn(seen, started, *, drain=True, wait_for_ek=True, answer="Fiyatlar�
         seen["job"], seen["key"] = C.running_id(), _my_key()
         seen["cancel_ev"], seen["pause_ev"] = kw["cancel_event"], kw["pause_event"]
         started.set()
-        if wait_for_ek:
+        if until is not None:   # a custom wait (e.g. an unclear addendum, which never writes to the job's ledger line)
+            _wait(lambda: until(seen) or kw["cancel_event"].is_set())
+        elif wait_for_ek:
             _wait(lambda: "ek:" in str(_item(C, seen["job"]).get("goal") or "") or kw["cancel_event"].is_set())
         else:
             _wait(kw["cancel_event"].is_set)
@@ -318,6 +321,18 @@ def _record(seen, name="next"):
     def run(text, kw):
         seen[name] = text
         return "Tamam."
+
+    return run
+
+
+def _gate_probe(seen, name="gate"):
+    """A brain turn that asks the loop's gate (`on_lane`) once its understanding is here: records whether the turn may run
+    (`True`) or the gate refused it (`False`: the turn was dropped as not for her / needs a question)."""
+    def run(text, kw):
+        seen["next"] = text
+        kw["anlam_box"]["ev"].wait(5)
+        seen[name] = kw["on_lane"]("tool")
+        return "Tamam." if seen[name] else ""
 
     return run
 
@@ -528,6 +543,43 @@ def sohbette_yeni_soru_ustune_gecer():
     check(heard.count(VIDEO) == 1, f"anlaşılmış kutu taşınır: {heard}")
 
 
+def baskasina_sozden_sonra_lucyye_soz_kaybolmaz():
+    """Live 2026-12-08 22:09 (Eray on a call): a sentence to his friend opens a turn that ends silent ("Lucy'ye
+    söylenmedi"); "Lucy, Almira'ya selam verir misin?" arrives while that turn is still running. Her sentence used to
+    be dropped with the silent turn; it must get its own turn, with the understanding already made."""
+    yan, selam = "Almira, sen görüyor musun şu an ekranı?", "Lucy, Almira'ya selam verir misin?"
+    _fresh()
+    release, started, done, seen = threading.Event(), threading.Event(), threading.Event(), {}
+
+    def late():   # the friend's sentence is understood while the loop is busy with the next one
+        release.wait(10)
+        return A(kime="baska", anlam="Eray yanındaki kişiye soruyor", cevap_gerekir=False)
+
+    def silent_turn(text, kw):   # the turn's first sentence meets the gate: not for her, nothing is said
+        started.set()
+        release.wait(10)
+        kw["anlam_box"]["ev"].wait(5)
+        kw["on_sentence"]("Efendim?")
+        seen["cancel"] = kw["cancel_event"].is_set()
+        done.set()
+        return ""
+
+    def for_her():
+        release.set()
+        done.wait(5)
+        time.sleep(0.2)   # the silent turn has ended by the time this meaning arrives
+        return A(anlam="yanındaki Almira'ya selam vermesini istiyor")
+
+    try:
+        out, heard, calls = _voice_run([yan], {yan: late, selam: for_her}, [silent_turn, _record(seen)],
+                                       _interrupts((started, selam)))
+    finally:
+        release.set()
+    check(seen.get("cancel") is True and "Lucy'ye söylenmedi" in out, f"ilk söz ona değil, tur sessiz biter: {out[-300:]}")
+    check(calls == [yan, selam] and seen.get("next") == selam, f"ona söylenen söz kendi turunu alır: {calls}")
+    check(heard.count(selam) == 1, f"anlaşılmış kutu taşınır (ikinci kez anlaşılmaz): {heard}")
+
+
 def ek_turdan_sonra_gelirse_kaybolmaz():
     """Ek, beyin son cevabını ürettikten sonra kutuya girer (tüketilmez) → sonraki tur o ektir; kutu boşalır."""
     from core.turn import addenda as AD
@@ -545,6 +597,107 @@ def ek_turdan_sonra_gelirse_kaybolmaz():
     job = _item(C, seen["job"])
     check(job.get("status") == "yapıldı" and job.get("goal") == ARASTIR and "ekler" not in job,
           f"yapılmayan ek ilk işin defterinden düşer (ek:'li iş yapıldı görünmez): {job}")
+
+
+def belirsiz_artik_ek_sonraki_turda_kapili_kosar():
+    """T6b review MF1 (security, reproduced): an addendum of UNCLEAR addressee (`belirsiz`: a guest, the TV, or Eray) that the
+    job never read used to come back as the next turn UNGATED: `from_pending`, no `carry_gated`, so it ran with Eray's own
+    authority although its re-understanding said it was not for her. It now queues GATED (the re-understanding decides: not
+    for her -> no turn), and is never joined with his own "ara" leftovers (the guest's words must not borrow his kime)."""
+    from core.turn import addenda as AD
+
+    guest = "Kuzu, şu ekran kartını da bir araştırsana."
+    pushed = lambda seen: bool(AD._BOXES.get(seen.get("key")))   # noqa: E731 — the interjection reached the box
+    for second_kime, runs in (("baska", False), ("lucy", True)):
+        _fresh()
+        seen, started, n = {}, threading.Event(), {"i": 0}
+
+        def guest_meaning(second_kime=second_kime):
+            n["i"] += 1
+            kime, conf = ("belirsiz", 0.6) if n["i"] == 1 else (second_kime, 0.95)
+            return A(kime=kime, guven=conf, anlam="ekran kartını araştırmasını istiyor",
+                     hedefler=[H("web", "araştır", "ekran kartı")])
+
+        _out, _heard, calls = _voice_run(
+            [ARASTIR], {ARASTIR: _research(), guest: guest_meaning},
+            [_tool_turn(seen, started, drain=False, wait_for_ek=False, until=pushed), _gate_probe(seen)],
+            _interrupts((started, guest)))
+        check(n["i"] == 2, f"{second_kime}: first read (belirsiz) + the gate's own re-understanding of the carried words: {n}")
+        check(calls == [ARASTIR, guest] and seen.get("next") == guest, f"{second_kime}: the words reach a turn: {calls}")
+        check(seen.get("gate") is runs, f"{second_kime}: the turn is GATED by its own re-understanding (runs={runs}): {seen}")
+        check(AD.drain(seen["key"]) == [], f"{second_kime}: the box is empty")
+
+    # unit: his own leftover and a guest's never join (the guest's words must not borrow his `kime`)
+    from mind.turn_control import _leftover_addenda
+
+    AD.reset_for_tests()
+    AD.push("kU", "senin sözün", "ara")
+    AD.push("kU", "misafirin sözü", "belirsiz")
+    guests = []
+    check(_leftover_addenda([("kU", "")], unclear=guests) == "senin sözün" and guests == ["misafirin sözü"],
+          f"unclear leftovers are returned apart: {guests}")
+    AD.push("kU", "misafirin sözü", "belirsiz")
+    check(_leftover_addenda([("kU", "")]) == "" and AD.drain("kU") == [], "without a list they stay in the overheard record only")
+
+
+def gec_soru_calan_cevabi_kesmez():
+    """T6b review MF2 (audible, confirmed): the late clarification used to go out through `_say` -> `speaker.speak(text)` whose
+    `interrupt` defaults True: it CUT the chat clip she was still playing. Now (she already said something this turn) the
+    question is spoken with `interrupt=False`: while she is speaking `speak` refuses, `_say` parks the line in the deferred
+    queue and `_drain_bg_events` speaks it once she is quiet. Nothing is lost: the question is open in Bekleyen Sorular and the
+    ledger the whole time. With nothing playing (she said nothing) the question is spoken at once, as before."""
+    from core.mind import pending as PE
+    from mind import bg_events as BG
+    from mind import turn_control as TC
+
+    class Sp:
+        def __init__(self, speaking):
+            self.speaking, self.cut, self.log = speaking, [], []
+
+        def is_speaking(self):
+            return self.speaking
+
+        def speak(self, text, block=False, interrupt=True):
+            if not interrupt and self.speaking:
+                return False
+            if self.speaking:
+                self.cut.append(text)   # an interrupting speak() stops the clip that was playing
+            self.log.append((text, interrupt))
+            self.speaking = True
+            return True
+
+    class Tasks:
+        def pop_notifications(self):
+            return []
+
+        def pop_approval(self):
+            return None
+
+    class Li:
+        def is_user_speaking(self):
+            return False
+
+    jarvis = SimpleNamespace(tasks=Tasks(), scheduler=None, summarize_for_speech=lambda c, **k: c)
+    question = "Hangi yayın?"
+    with patch("core.live_voice.generate_live_reaction", return_value=question):
+        _fresh()
+        BG._DEFERRED_SPEECH.clear()
+        sp = Sp(speaking=True)
+        TC._ask_clarification(_unclear(), GIZLEN, sp, said=GIZLEN_SAID)
+        check(sp.cut == [] and sp.log == [], f"the playing chat clip is not cut by the question: {sp.cut} {sp.log}")
+        check(len(BG._DEFERRED_SPEECH) == 1 and BG._DEFERRED_SPEECH[0][0] == [question],
+              f"the question waits in the deferred queue: {BG._DEFERRED_SPEECH}")
+        check(len([q for q in PE.get_open() if q.kind == "netlestirme"]) == 1, "the question is open meanwhile (never lost)")
+        BG._drain_bg_events(jarvis, speaker=sp, listener=Li(), async_render=True)
+        check(sp.log == [], f"still speaking: the drain does not touch her clip: {sp.log}")
+        sp.speaking = False   # she falls quiet
+        BG._drain_bg_events(jarvis, speaker=sp, listener=Li(), async_render=True)
+        check(sp.log == [(question, False)] and BG._DEFERRED_SPEECH == [], f"spoken once she is quiet: {sp.log}")
+
+        _fresh()
+        sp = Sp(speaking=False)
+        TC._ask_clarification(_unclear(), GIZLEN, sp)   # said nothing this turn: nothing to cut, asks now
+        check(sp.log == [(question, True)] and BG._DEFERRED_SPEECH == [], f"nothing playing: asked at once: {sp.log}")
 
 
 def durdurma_nedeni():
@@ -699,7 +852,7 @@ def yazili_yolda_ekle():
                 patch("core.live_voice.generate_live_reaction", return_value=""), \
                 patch("core.understanding.understand", side_effect=lambda text, source="voice", hints=None: meanings[text]), \
                 patch("core.agent_events.emit"), patch("core.agents.observer.attach"), redirect_stdout(out):
-            D.run_text_mode(SimpleNamespace(ask=ask, quick_status_reply=lambda said, status: ""))
+            D.run_text_mode(SimpleNamespace(ask=ask, quick_status_reply=lambda said, status, anlam_box=None: ""))
     finally:
         builtins.input = old_input
     text = out.getvalue()
@@ -881,14 +1034,477 @@ def onayda_dur_ve_konsol_nedeni():
     check(ev.is_set() and _item(C, rid).get("neden") == "Eray konsoldan durdurdu", f"Ctrl+C nedeni: {_item(C, rid)}")
 
 
+GIZLEN = "Yayında gizlen."
+GIZLEN_SAID = "Tamam, gizleniyorum."
+
+
+def _unclear():
+    return A(anlam="yayında gizlenmesini istiyor", guven=0.6, netlestir="Hangi yayın?",
+             hedefler=[H("diger", "gizlen", "yayın")])
+
+
+_clarify_said: list = []   # the `said=` each recorded `_ask_clarification` call got (late path: what she already said)
+
+
+def _clarify_run(meaning, ask, typed=False):
+    """Real `run_voice_mode` for ONE turn of `GIZLEN` (spoken, or typed = from the phone/window: `gate_turn=False`).
+    `_ask_clarification` is recorded instead of run. Returns (console, asked [(netlestir, text, note)], lines `_say` voiced)."""
+    from mind import dialog_loop as D
+
+    asked, voiced = [], []
+    remote = iter([GIZLEN] if typed else [])
+
+    def fake_ask(anlam, text, speaker=None, note="", said=""):
+        asked.append((anlam.netlestir, text, note))
+        _clarify_said.append(said)
+        return anlam.netlestir
+
+    out, _heard, _calls = _voice_run(
+        [] if typed else [GIZLEN], {GIZLEN: meaning}, [ask], _interrupts(),
+        extra=[patch.object(D, "_ask_clarification", fake_ask), patch.object(D, "_say", side_effect=lambda *a: voiced.append(a[1])),
+               patch.object(D, "pop_remote_command", side_effect=lambda: next(remote, None))])
+    return out, asked, voiced
+
+
+def gec_gelen_belirsiz_anlam_sorulur():
+    """Live 2026-12-08 22:17 ("Yayında gizlen."): the understanding came after the 3 s wait and read the words as unclear.
+    She had already spoken; the turn ended and nothing asked what was meant. Now: her stream line is logged, the answer
+    printed once and not voiced twice, and the clarifying question is asked ONCE, told what she already said."""
+    _fresh()
+    release = threading.Event()
+
+    def late():
+        release.wait(10)
+        return _unclear()
+
+    def spoke_first(text, kw):   # the loop's gate waits 3 s for the understanding, then lets the chat line go (provisional)
+        kw["on_sentence"](GIZLEN_SAID)
+        release.set()
+        kw["anlam_box"]["ev"].wait(5)
+        return GIZLEN_SAID   # what the brain now returns: exactly what she said, recorded
+
+    try:
+        out, asked, voiced = _clarify_run(late, spoke_first)
+    finally:
+        release.set()
+    check(f"LUCY (AKIŞ) > {GIZLEN_SAID}" in out, f"her stream line is in the console: {out[-400:]}")
+    check(out.count(f"\nLUCY > {GIZLEN_SAID}") == 1 and GIZLEN_SAID not in voiced, f"printed once, not voiced twice: {voiced}")
+    check(asked == [("Hangi yayın?", GIZLEN, f"Bu turda zaten şunu söyledin: «{GIZLEN_SAID}»")], f"asked once, with her words: {asked}")
+
+
+def zamaninda_gelen_belirsiz_anlam_bir_kez_sorulur():
+    """The understanding in time says unclear: the turn stops for it (kind "netlestir", `_apply_turn_decision`); the
+    late-question path must not ask a second time."""
+    _fresh()
+    out, asked, _voiced = _clarify_run(_unclear, lambda text, kw: (kw["on_sentence"](GIZLEN_SAID), "")[1])
+    check(len(asked) == 1 and asked[0][2] == "" and f"LUCY (AKIŞ) > {GIZLEN_SAID}" not in out,
+          f"a gated unclear turn is asked once (no 'already said' note), nothing spoken: {asked}")
+
+
+def yazili_turda_belirsiz_anlam_sorulur():
+    """A typed / phone turn (`gate_turn=False`) is never gated, so its unclear understanding used to be lost the same way."""
+    _fresh()
+    seen = {}
+
+    def answers(text, kw):
+        kw["anlam_box"]["ev"].wait(5)
+        seen["cancel"] = kw["cancel_event"].is_set()
+        return GIZLEN_SAID
+
+    out, asked, _voiced = _clarify_run(_unclear, answers, typed=True)
+    check(asked == [("Hangi yayın?", GIZLEN, f"Bu turda zaten şunu söyledin: «{GIZLEN_SAID}»")], f"typed turn asks once: {asked}")
+    _fresh()
+    out, asked, _voiced = _clarify_run(lambda: A(anlam="selam veriyor"), answers, typed=True)
+    check(asked == [] and f"LUCY > {GIZLEN_SAID}" in out, f"a clear typed turn asks nothing: {asked}")
+    _fresh()
+    out, asked, _voiced = _clarify_run(lambda: A(kime="baska", anlam="başkasına söylüyor", cevap_gerekir=False), answers, typed=True)
+    check(asked == [], f"words that were not for her are never asked about: {asked}")
+
+
+def erken_gelen_belirsiz_anlam_yazili_turda_once_sorar():
+    """T6 review S4: a typed / phone turn whose understanding is ALREADY there and says "unclear" asks first (as a voice turn
+    does) instead of answering in chat and asking after: nothing is printed or voiced as an answer, one question, no note."""
+    _fresh()
+    seen = {}
+
+    def answers(text, kw):
+        kw["anlam_box"]["ev"].wait(5)   # the understanding is in before the brain's lane decision
+        ok = kw["on_lane"]("chat")
+        seen["lane_ok"] = ok
+        seen["cancel"] = kw["cancel_event"].is_set()
+        return GIZLEN_SAID if ok else ""
+
+    out, asked, voiced = _clarify_run(_unclear, answers, typed=True)
+    check(seen.get("lane_ok") is False and seen.get("cancel") is True, f"the lane listener ends the turn for the question: {seen}")
+    check(asked == [("Hangi yayın?", GIZLEN, "")] and _clarify_said[-1] == "", f"asked once, before any answer: {asked}")
+    check(f"LUCY > {GIZLEN_SAID}" not in out and not voiced, f"no chat answer was shown or voiced first: {voiced}")
+
+
+def gec_gelen_uyu_ve_kapan_turdan_sonra_uygulanir():
+    """T6 review other 4: the understanding missed the 3 s wait and later says "sleep" / "close the program": the chat line that
+    was already spoken stays (recorded once); after the turn the verdict is applied through `_apply_turn_decision`."""
+    from mind import dialog_loop as D
+
+    for tur, marker in (("uyu", "uyku moduna geçmeni"), ("programi_kapat", "vedalaşıyor")):
+        _fresh()
+        release = threading.Event()
+        live_lines = []   # the event contexts `speak_live_event` got (the loop's own sleep / goodbye lines)
+
+        def late(tur=tur):
+            release.wait(10)
+            return A(anlam="uyumasını istiyor", guven=0.95, cevap_gerekir=False, durum_degisikligi=[{"tur": tur}])
+
+        def spoke_first(text, kw):
+            kw["on_sentence"](GIZLEN_SAID)
+            release.set()
+            kw["anlam_box"]["ev"].wait(5)
+            return GIZLEN_SAID
+
+        try:
+            out, _heard, calls = _voice_run(
+                [GIZLEN], {GIZLEN: late}, [spoke_first], _interrupts(),
+                extra=[patch.object(D, "speak_live_event", side_effect=lambda sp, ctx, *a, **k: live_lines.append(ctx))])
+        finally:
+            release.set()
+        check(f"LUCY (AKIŞ) > {GIZLEN_SAID}" in out and out.count(f"\nLUCY > {GIZLEN_SAID}") == 1,
+              f"{tur}: her line is logged and printed once: {out[-300:]}")
+        check(len(calls) == 1 and sum(marker in c for c in live_lines) == 1,
+              f"{tur}: the late verdict was applied once, after the turn: {live_lines}")
+
+
+def gec_belirsiz_soru_gercek_netlestirme_kapisindan_gecer():
+    """T6 review S3 + the seam test: the REAL `_ask_clarification` (only the model is fake). A late unclear turn where she
+    already said something: the model may stay silent ([SESSIZ] -> no second question, her own spoken line is the open
+    question), or ask; either way ONE open question, and the first request's door stays on its ledger item."""
+    from core.mind import pending as PE
+    from perception import remote_input
+
+    # "[SESSIZ]": her explicit choice of silence; "": the model call FAILED (T6b SF2: that is not a choice, she still asks, with
+    # the understanding layer's own question)
+    for model_line, quiet in (("[SESSIZ]", True), ("Hangi yayın?", False), ("", False)):
+        _fresh()
+        remote_input.reset_channels_for_tests()
+        release, voiced = threading.Event(), []
+
+        def late():
+            release.wait(10)
+            return _unclear()
+
+        def spoke_first(text, kw):
+            kw["on_sentence"](GIZLEN_SAID)
+            release.set()
+            kw["anlam_box"]["ev"].wait(5)
+            return GIZLEN_SAID
+
+        from mind import dialog_loop as D  # noqa: F401 — the loop module is imported by `_voice_run`; the real gate is turn_control's
+
+        try:
+            out, _heard, calls = _voice_run(
+                [GIZLEN], {GIZLEN: late}, [spoke_first], _interrupts(),
+                extra=[patch("core.live_voice.generate_live_reaction", return_value=model_line),
+                       patch("mind.turn_control._say", side_effect=lambda sp, text, where="", **k: voiced.append(text))])
+        finally:
+            release.set()
+        qs = [q for q in PE.get_open() if q.kind == "netlestirme"]
+        check(len(qs) == 1, f"exactly one open clarification: {[q.about for q in qs]}")
+        asked_line = GIZLEN_SAID if quiet else (model_line or "Hangi yayın?")
+        check(asked_line in qs[0].about, f"the open question carries the line that was really said: {qs[0].about}")
+        check(out.count("LUCY (NETLEŞTİRME) >") == (0 if quiet else 1) and voiced == ([] if quiet else [asked_line]),
+              f"quiet={quiet}: no second question when she already asked it; a failed call still asks: {voiced}")
+        job = next(x for x in C_items() if x.get("soru_id") == qs[0].id)
+        check(job["status"] == "netleştirme bekliyor" and job.get("kanal") == "ses", f"the ledger item keeps the door: {job}")
+
+
+def C_items():
+    from core.mind import commitments as C
+
+    return list(C._ITEMS)
+
+
+def belirsiz_tekrarla_araya_girince_ilk_cevap_tekrarlanmaz():
+    """T6 review S5 (test 6): "Efendim?" with an unclear addressee while her turn runs (its own understanding not here yet):
+    it used to be "ekle" -> a JOINED re-run of the first request (her whole first answer again). Now it is a status question
+    ("durum"): her turn and speech are not cut, nothing is joined or re-run, and the words stay a fact she heard (the
+    `overheard` record keeps them with their unclear addressee) instead of a turn of their own."""
+    from core.understanding import overheard
+
+    _fresh()
+    overheard.reset_for_tests()
+    release, started, seen = threading.Event(), threading.Event(), {}
+    efendim = "Efendim?"
+
+    def late():
+        release.wait(10)
+        return _research()
+
+    def first(text, kw):
+        started.set()
+        time.sleep(1.0)   # the loop reads the interjection meanwhile
+        seen["cancel"] = kw["cancel_event"].is_set()
+        return "Önce bir bakayım."
+
+    unclear_repeat = A(kime="belirsiz", guven=0.6, anlam="kime olduğu belirsiz, tekrar istiyor",
+                       hizli_eylem=[{"ad": "tekrarla", "nesne": ""}])
+    try:
+        out, heard, calls = _voice_run([ARASTIR], {ARASTIR: late, efendim: unclear_repeat},
+                                       [first, _record(seen)], _interrupts((started, efendim)))
+    finally:
+        release.set()
+    check(seen.get("cancel") is False, "the running turn (and her speech) was not cut for the unclear 'Efendim?'")
+    check(not any(ARASTIR in c and efendim in c for c in calls), f"never joined with the first request: {calls}")
+    check("Ek isteğin bu isteğe katıldı" not in out, "no joined re-run was announced")
+    check(calls == [ARASTIR], f"the first request ran once and the repeat opened no turn: {calls}")
+    check(any(e["soz"] == efendim and e["kime"] == "belirsiz" for e in overheard.recent()),
+          f"the words stay a fact she heard, with their unclear addressee: {overheard.recent()}")
+
+
+def belirsiz_anlam_iptal_ve_arac_seridinde_sorulmaz():
+    _fresh()
+
+    def cancelled(text, kw):
+        kw["anlam_box"]["ev"].wait(5)
+        kw["cancel_event"].set()
+        return ""
+
+    out, asked, _voiced = _clarify_run(_unclear, cancelled, typed=True)
+    check(asked == [], f"a cancelled turn asks nothing: {asked}")
+    _fresh()
+
+    release = threading.Event()
+
+    def late():
+        release.wait(10)
+        return _unclear()
+
+    def tool_turn(text, kw):
+        kw["on_lane"]("tool")   # the lane was decided before the understanding arrived (T6 S4: an early one would have asked)
+        release.set()
+        kw["anlam_box"]["ev"].wait(5)
+        return "Gizledim."
+
+    try:
+        out, asked, _voiced = _clarify_run(late, tool_turn, typed=True)
+    finally:
+        release.set()
+    check(asked == [], f"a turn that entered the tool lane asks nothing: {asked}")
+
+
+KENARA = "Biraz kenara çekil."
+KENARA_SAID = "Tamam, kenara çekiliyorum."
+_QUICK_OK = [{"ad": "git", "nesne": "kenara_cekil", "ok": True, "sonuc": "yürüdü"}]
+_QUICK_BAD = [{"ad": "git", "nesne": "kenara_cekil", "ok": False, "sonuc": "ayakta değilsin (önce kalkman gerekir)"}]
+
+
+def _quick(*actions):
+    return A(anlam="kenara çekilmesini istiyor", hizli_eylem=[dict(ad=a, nesne=n) for a, n in actions])
+
+
+def _quick_run(meaning, ask, typed=False, result=_QUICK_OK, line="", asks=None, rollback=True):
+    """Real `run_voice_mode` for ONE turn of `KENARA` (spoken, or typed). `core.understanding.turn.run_quick` is recorded
+    instead of run. Returns (console, run_quick calls [names of the actions it got], voiced [(text, kwargs)], live prompts).
+    `rollback` (default): `beden.anlama_oynatir` on, the quick lane still does a `git` / `beden` item (the late-quick path these
+    cases cover); False = the default, where those items are her own tags' (`gesture.asks_body`)."""
+    from mind import dialog_loop as D
+
+    if rollback:
+        with patch.dict(os.environ, {"JARVIS_BEDEN_ANLAMA_OYNATIR": "1"}):
+            return _quick_run(meaning, ask, typed, result, line, asks, rollback=False)
+
+    ran, voiced, prompts = [], [], []
+    remote = iter([KENARA] if typed else [])
+
+    def fake_quick(anlam):
+        ran.append([f"{h.ad} {h.nesne}".strip() for h in anlam.hizli_eylem])
+        return list(result)
+
+    def fake_live(prompt, fallback=""):
+        prompts.append(prompt)
+        return line
+
+    out, _heard, _calls = _voice_run(
+        [] if typed else [KENARA], {KENARA: meaning}, asks or [ask], _interrupts(),
+        extra=[patch("core.understanding.turn.run_quick", fake_quick), patch("core.live_voice.generate_live_reaction", fake_live),
+               patch.object(D, "_say", side_effect=lambda *a, **k: voiced.append((a[1], k))),
+               patch.object(D, "pop_remote_command", side_effect=lambda: next(remote, None))])
+    return out, ran, voiced, prompts
+
+
+def _said_then_understood(release, cancelled=None):
+    """The brain's chat line goes out, THEN the understanding lands (`release`), as when the 3 s wait was missed."""
+    def ask(text, kw):
+        kw["on_sentence"](KENARA_SAID)
+        release.set()
+        kw["anlam_box"]["ev"].wait(5)
+        if cancelled is not None:
+            cancelled.append(kw["cancel_event"].is_set())
+        return KENARA_SAID
+    return ask
+
+
+def gec_gelen_hizli_is_bir_kez_ve_sessiz_yapilir():
+    """Live 2026-12-12 (review T6c Q3): the understanding of "biraz kenara çekil" came after the chat line started, so nothing
+    applied the quick action: she said "tamam" and did not move. Now the loop runs it ONCE after the turn, speaks nothing
+    more (she already spoke), for a spoken and a typed turn alike."""
+    for typed in (False, True):
+        _fresh()
+        release = threading.Event()
+
+        def late():
+            release.wait(10)
+            return _quick(("git", "kenara_cekil"))
+
+        try:
+            out, ran, voiced, prompts = _quick_run(late, _said_then_understood(release), typed=typed)
+        finally:
+            release.set()
+        check(out.count(f"\nLUCY > {KENARA_SAID}") == 1, f"typed={typed}: her line is printed once: {out[-300:]}")
+        check(ran == [["git kenara_cekil"]], f"typed={typed}: the late quick action ran exactly once: {ran}")
+        check(voiced == [] and prompts == [], f"typed={typed}: nothing more is spoken or generated on success: {voiced} {prompts}")
+
+
+def govde_istegi_hizli_yola_girmez():
+    """1d (the fold, default): "biraz kenara çekil" is her own `[yuru:]` tag's, spoken or typed, early or late understanding: the
+    loop never runs it as a quick action (`run_quick` is not even asked), her chat line is printed once."""
+    for typed in (False, True):
+        _fresh()
+        release = threading.Event()
+
+        def late():
+            release.wait(10)
+            return _quick(("git", "kenara_cekil"))
+
+        try:
+            out, ran, voiced, prompts = _quick_run(late, _said_then_understood(release), typed=typed, rollback=False)
+        finally:
+            release.set()
+        check(out.count(f"\nLUCY > {KENARA_SAID}") == 1, f"typed={typed}: her line is printed once: {out[-300:]}")
+        check(ran == [], f"typed={typed}: the quick lane never ran the walk: {ran}")
+        check(not [v for v in voiced if v[0] != KENARA_SAID] and not prompts, f"typed={typed}: nothing else was said: {voiced} {prompts}")
+
+
+def gec_gelen_hizli_basarisizsa_gercek_sonuc_ona_ulasir():
+    """The late quick action could not be done after she said "tamam": the true outcome is a fact for her next turn (action
+    ledger: "yaptım DEME") AND one short deferred line (`_say(..., interrupt=False)`: never cuts what is playing)."""
+    from core.mind import action_ledger
+
+    for typed in (False, True):
+        _fresh()
+        action_ledger.reset()
+        release = threading.Event()
+
+        def late():
+            release.wait(10)
+            return _quick(("git", "kenara_cekil"))
+
+        try:
+            out, ran, voiced, prompts = _quick_run(late, _said_then_understood(release), typed=typed, result=_QUICK_BAD,
+                                                   line="Yapamadım, ayakta değilim.")
+        finally:
+            release.set()
+        check(ran == [["git kenara_cekil"]], f"typed={typed}: ran once: {ran}")
+        fails = action_ledger.recent_failures(60)
+        check(any(f["id"] == "git kenara_cekil" and "ayakta değilsin" in f["reason"] for f in fails),
+              f"typed={typed}: the true failure is a fact for her next turn: {fails}")
+        check(voiced == [("Yapamadım, ayakta değilim.", {"interrupt": False})],
+              f"typed={typed}: one deferred correction that does not cut the speech: {voiced}")
+        check(len(prompts) == 1 and "ayakta değilsin" in prompts[0] and "yaptım deme" in prompts[0].lower(),
+              f"typed={typed}: her line is made from the real outcome: {prompts}")
+    action_ledger.reset()
+
+
+def yazili_turda_akis_ortasinda_gelen_anlam_cevabi_kesmez():
+    """Review T6c should-fix: a typed turn whose understanding lands MID-stream (a sentence already spoken) used to cancel the
+    half-spoken answer and then speak a reaction over it. Now the answer finishes and the late path applies the action once."""
+    _fresh()
+    release, seen = threading.Event(), {}
+
+    def late():
+        release.wait(10)
+        return _quick(("git", "kenara_cekil"))
+
+    def ask(text, kw):
+        kw["on_sentence"]("Tamam.")
+        release.set()
+        kw["anlam_box"]["ev"].wait(5)
+        kw["on_sentence"]("Kenara çekiliyorum.")
+        seen["cancel"] = kw["cancel_event"].is_set()
+        return "Tamam. Kenara çekiliyorum."
+
+    try:
+        out, ran, voiced, _p = _quick_run(late, ask, typed=True)
+    finally:
+        release.set()
+    check(seen["cancel"] is False and out.count("LUCY (AKIŞ) >") == 2, f"the half-spoken answer is not cut: {seen} {out[-300:]}")
+    check(ran == [["git kenara_cekil"]] and voiced == [], f"applied once after the turn, no speech over her: {ran} {voiced}")
+
+
+def gec_hizli_tekrarla_uygulanmaz_ve_kalan_is_yapilir():
+    """A late `tekrarla` would speak (the last line again): never applied late; the other action of the same turn still is."""
+    for actions, want in ((((("tekrarla", ""),)), []), (((("tekrarla", ""), ("git", "kenara_cekil"))), [["git kenara_cekil"]])):
+        _fresh()
+        release = threading.Event()
+
+        def late(actions=actions):
+            release.wait(10)
+            return _quick(*actions)
+
+        try:
+            out, ran, voiced, _p = _quick_run(late, _said_then_understood(release))
+        finally:
+            release.set()
+        check(ran == want and voiced == [], f"{actions}: late run {ran}, spoken {voiced}")
+
+
+def gec_hizli_arac_seridinde_yinelenmez():
+    """She called `need_hands` and the late understanding escalated to the tool lane: the tool lane does the work, so the late
+    path must not run the quick action a second time."""
+    _fresh()
+    release = threading.Event()
+
+    def late():
+        release.wait(10)
+        return _quick(("ses_kis", ""))
+
+    def tool_after_speech(text, kw):
+        kw["on_sentence"](KENARA_SAID)
+        release.set()
+        kw["anlam_box"]["ev"].wait(5)
+        kw["on_lane"]("tool")
+        return "Sesi kıstım."
+
+    try:
+        out, ran, voiced, _p = _quick_run(late, tool_after_speech)
+    finally:
+        release.set()
+    check(ran == [] and not [v for v in voiced if v[1].get("interrupt") is False],
+          f"the tool lane did it; no late quick run, no late line: {ran} {voiced}")
+
+
 def main():
+    govde_istegi_hizli_yola_girmez()
+    gec_gelen_hizli_is_bir_kez_ve_sessiz_yapilir()
+    gec_gelen_hizli_basarisizsa_gercek_sonuc_ona_ulasir()
+    yazili_turda_akis_ortasinda_gelen_anlam_cevabi_kesmez()
+    gec_hizli_tekrarla_uygulanmaz_ve_kalan_is_yapilir()
+    gec_hizli_arac_seridinde_yinelenmez()
+    gec_gelen_belirsiz_anlam_sorulur()
+    zamaninda_gelen_belirsiz_anlam_bir_kez_sorulur()
+    yazili_turda_belirsiz_anlam_sorulur()
+    erken_gelen_belirsiz_anlam_yazili_turda_once_sorar()
+    gec_gelen_uyu_ve_kapan_turdan_sonra_uygulanir()
+    gec_belirsiz_soru_gercek_netlestirme_kapisindan_gecer()
+    gec_soru_calan_cevabi_kesmez()
+    belirsiz_tekrarla_araya_girince_ilk_cevap_tekrarlanmaz()
+    belirsiz_anlam_iptal_ve_arac_seridinde_sorulmaz()
     ek_kutusu_temel()
     defter_ek_ve_neden()
     beyin_eki_okur()
     arac_turunda_ekle()
     spekulatif_turda_ekle()
     sohbette_yeni_soru_ustune_gecer()
+    baskasina_sozden_sonra_lucyye_soz_kaybolmaz()
     ek_turdan_sonra_gelirse_kaybolmaz()
+    belirsiz_artik_ek_sonraki_turda_kapili_kosar()
     durdurma_nedeni()
     vazgec_ek_degil()
     bayat_bekletme_yok()

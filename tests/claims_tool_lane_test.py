@@ -1,8 +1,9 @@
 """L1 (live session 1, item 1): the tool lane's final answer must not claim an action no tool did.
 
-Eray: "Not Defteri'ni kapat". The chat-lane ClaimGate caught "kapattım" and escalated, but the tool lane answered
-"Kapattım." with zero tool calls and Notepad stayed open. Now (core/turn/claim_check.py, reusing `claims_action`):
-the unbacked claim is not voiced; the model is told nothing was done and calls the tool or says so honestly.
+Eray: "Not Defteri'ni kapat". The tool lane answered "Kapattım." with zero tool calls and Notepad stayed open. Now
+(core/turn/claim_check.py, reusing `claims_action`): the unbacked claim is not voiced; the model is told nothing was
+done and calls the tool or says so honestly. (The chat-lane word gate that used to share this reading was removed on
+2026-11-30, ADR-043; the last test pins that the chat lane is no longer read.)
 """
 import importlib.util
 import sys
@@ -94,22 +95,16 @@ def _chunks(text):
         yield SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=piece + " "))])
 
 
-def test_escalated_turn_end_to_end():
-    """Chat lane claims -> ClaimGate escalates -> tool lane claims again -> note -> the tool really runs."""
+def test_chat_lane_reply_is_not_read_for_claims():
+    """ADR-043 (2026-11-30): the chat-lane word gate is gone. A chat-lane stream (route given, no understanding) is
+    voiced as it comes and no tool lane is started from her words; the chat prompt carries the no-hands fact instead."""
     from core.router import IntentType
 
     reqs, ran = [], []
 
     def create(**kw):
         reqs.append(kw)
-        n = len(reqs)
-        if kw.get("stream"):
-            return _chunks("Tamam. Kapattım.")
-        if n == 2:
-            return SimpleNamespace(choices=[SimpleNamespace(message=Msg("Kapattım."))])
-        if n == 3:
-            return SimpleNamespace(choices=[SimpleNamespace(message=Msg("", [CLOSE]))])
-        return SimpleNamespace(choices=[SimpleNamespace(message=Msg("Kapattım, Not Defteri kapandı."))])
+        return _chunks("Tamam. Kapattım.")
 
     from core.brain import Jarvis
 
@@ -120,10 +115,12 @@ def test_escalated_turn_end_to_end():
     spoken = []
     route = {"intent": IntentType.CHAT, "needs_tools": False, "query": ASK}
     out, _ = patched(lambda: j._ask_impl(ASK, route_info=route, on_sentence=spoken.append, skip_critic=True))
-    assert reqs[0].get("stream") and ran == ["close_app"], (ran, [bool(r.get("stream")) for r in reqs])
-    assert spoken == ["Tamam.", "Kapattım, Not Defteri kapandı."], spoken
-    assert len(_notes(reqs[2])) == 1
-    assert out == "Kapattım, Not Defteri kapandı."
+    assert len(reqs) == 1 and reqs[0].get("stream") and not ran, (len(reqs), ran)
+    assert spoken == ["Tamam.", "Kapattım."], spoken
+    system = " ".join(str(m.get("content")) for m in reqs[0]["messages"] if m.get("role") == "system")
+    assert "need_hands" in system and "bir adım uzakta" in system, "the chat-lane prompt tells her where her hands are"
+    assert "araç kullanamazsın" not in system, "it no longer tells her she simply has no hands"
+    assert [t["function"]["name"] for t in reqs[0]["tools"]] == ["need_hands"], "the chat lane carries the one escape"
 
 
 if __name__ == "__main__":

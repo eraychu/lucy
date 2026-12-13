@@ -24,12 +24,23 @@ from core.jarvis_log import swallowed as _swallowed
 
 SETTLE_SEC = 1.2
 MEDIA_PAGES = ("youtube", "youtube_ana", "medya")
-LOOK_PROMPT = ("Bu, kullanıcının ekranındaki bir pencere. Şu an ne gösteriyor? 1-2 kısa cümle: sayfa/sahne ne, "
-               "kimler ve neler var, ne oluyor. Okunabilen önemli yazıları (başlık, altyazı, skor, menü) aynen aktar. "
-               "Emin olmadığın şeyi uydurma.")
+# Betim Lucy'nin gözüdür, söz değildir: içeriğin NE olduğunu ve havasını düz sözle söyler (açık saçık, komik, gergin,
+# üzücü…), sansürlemeden ve yargılamadan; yoksa Lucy duruma kör, nötr bir "sayfa" görür (Eray 2026-11-29).
+LOOK_PROMPT = ("Bu, Eray'ın ekranındaki bir pencere; Lucy'ye 'şu an ne var, nasıl bir his veriyor' diye anlatıyorsun. En "
+               "fazla iki kısa cümle, günlük Türkçeyle: içeriğin türü ve havası (komik, gergin, romantik, seksi ya da "
+               "açık saçık, hüzünlü, huzurlu, sıkıcı, teknik, haber, oyun…) ve neden öyle olduğu, yani sahnede somut ne "
+               "gördüğün. Sayfa küçük resim ızgarasıysa en dikkat çekenleri söyle (açık saçık olsa bile). Sansürleme, "
+               "yumuşatma, ahlak dersi verme; 'Bu bir … penceresidir', 'ekran görüntüsünde' gibi kalıplar kullanma. "
+               "Başlık, skor, altyazı gibi önemli yazıyı tırnak içinde aynen ver. 'Sıradan' diye geçiştirme; emin "
+               "olmadığını uydurma, Eray'ın ne yaptığını tahmin etme.")
+# Caption width: genre/mood/scene need far fewer pixels than reading text (the window title is known separately).
+LOOK_WIDTH = 768
+# Same scene = no new call (engineering: noise floor of the 160x90 gray thumbnail difference, `omni.change_threshold`
+# is 0.035 for "the screen changed"; a look is reused below this).
+SAME_SCENE_DIFF = 0.05
 
 _STATE: dict = {"pv": -1, "at": 0.0, "hash": None, "looks": 0, "last": "", "error": "", "thread": None,
-                "stop": None, "failed": False, "called": False}
+                "stop": None, "failed": False, "called": False, "thumb": None, "look_pv": -1, "title": "", "reused": 0}
 _LOOK_LOCK = threading.Lock()   # tek bakış: eşzamanlı ikinci bakış beklemez, yapılmaz
 
 
@@ -98,19 +109,53 @@ def grab_window(title: str, max_width: int = 1280):
         return None
 
 
-def look(reason: str, now: float | None = None) -> bool:
+def _thumb(img):
+    return img.convert("L").resize((160, 90))
+
+
+def _same_scene(img, snap) -> bool:
+    """True when nothing meaningful changed since the last real look: same page, same window, a last description for
+    this page exists, and the pixel difference is under the noise floor. Pure local signals, no model."""
+    last = _STATE.get("thumb")
+    if last is None or not snap.gorsel or snap.gorsel.page_version != snap.page_version:
+        return False
+    if _STATE.get("look_pv") != snap.page_version or _STATE.get("title") != _norm_title(snap.media_window or snap.fg):
+        return False
+    from core.screen_watcher import compute_frame_diff
+
+    limit = float(_cfg("screen.look_same_diff", SAME_SCENE_DIFF) or SAME_SCENE_DIFF)
+    return compute_frame_diff(last, _thumb(img)) < limit
+
+
+def _remember_look(img, snap) -> None:
+    _STATE.update(thumb=_thumb(img), look_pv=snap.page_version, title=_norm_title(snap.media_window or snap.fg))
+
+
+def _prompt(snap) -> str:
+    """Caption prompt + the facts already known locally (window title, media state), so the model does not guess them."""
+    facts = []
+    if snap.media_window or snap.fg:
+        facts.append(f"Pencere başlığı: «{_norm_title(snap.media_window or snap.fg)[:120]}».")
+    if snap.medya.durum in ("oynuyor", "duraklatildi", "durdu"):
+        facts.append(f"Medya durumu: {snap.medya.durum}.")
+    return LOOK_PROMPT + (" " + " ".join(facts) if facts else "")
+
+
+def look(reason: str, now: float | None = None, force: bool = False) -> bool:
     """Bir bakış: medya penceresinin karesi → hızlı görme → Ekran Durumu. Yazıldıysa True. Tek bakış kilidi: başka bir
     bakış sürüyorsa beklemeden False döner (görme çağrılmaz; `status()["called"]` False)."""
     if not _LOOK_LOCK.acquire(blocking=False):
         _STATE["called"] = False
         return False
     try:
-        return _look(reason, now)
+        return _look(reason, now, force)
     finally:
         _LOOK_LOCK.release()
 
 
-def _look(reason: str, now: float | None) -> bool:
+def _look(reason: str, now: float | None, force: bool = False) -> bool:
+    from PIL import Image
+
     from perception import screen_state
     from perception.frame_ring import RING as FRAMES
 
@@ -120,9 +165,17 @@ def _look(reason: str, now: float | None) -> bool:
     latest = FRAMES.latest()
     # `failed` başarıyla yazılana dek True (durum bilgisi; yeniden deneme zamanlayıcısı YOK, C4).
     _STATE.update(pv=pv, at=time.time() if now is None else now, hash=getattr(latest, "dhash", None), failed=True)
-    img = grab_window(snap.media_window or snap.fg, int(_cfg("screen.vision_width", 1280) or 1280))
+    img = grab_window(snap.media_window or snap.fg, 1280)
     if img is None:
         return False
+    if not force and _same_scene(img, snap):
+        _STATE.update(failed=False, called=False, reused=int(_STATE["reused"]) + 1)   # last description stays, with its age
+        _log("info", f"bakış ({reason}) → sahne değişmedi, son tarif geçerli ({int(time.time() - (snap.gorsel.ts if snap.gorsel else 0.0))} sn önce)")
+        return True
+    _remember_look(img, snap)
+    width = int(_cfg("screen.look_width", LOOK_WIDTH) or LOOK_WIDTH)
+    if img.width > width:
+        img = img.resize((width, max(1, int(img.height * width / img.width))), Image.Resampling.BILINEAR)
     _STATE["called"] = True
     try:
         import io
@@ -131,7 +184,7 @@ def _look(reason: str, now: float | None) -> bool:
 
         buf = io.BytesIO()
         img.save(buf, format="JPEG", quality=80)
-        text = vision.analyze_frame_fast(base64.b64encode(buf.getvalue()).decode("ascii"), LOOK_PROMPT,
+        text = vision.analyze_frame_fast(base64.b64encode(buf.getvalue()).decode("ascii"), _prompt(snap),
                                          max_tokens=int(_cfg("screen.vision_max_tokens", 160) or 160))
     except Exception as exc:  # noqa: BLE001 — görme çağrısı başarısızsa sahne "bilinmiyor" kalır
         _STATE["error"] = f"görme: {type(exc).__name__}: {exc}"[:120]
@@ -210,8 +263,9 @@ def stop() -> None:
 
 
 def status() -> dict:
-    return {k: _STATE[k] for k in ("looks", "last", "error", "called")}
+    return {k: _STATE[k] for k in ("looks", "last", "error", "called", "reused")}
 
 
 def reset_for_tests() -> None:
-    _STATE.update(pv=-1, at=0.0, hash=None, looks=0, last="", error="", failed=False, called=False)
+    _STATE.update(pv=-1, at=0.0, hash=None, looks=0, last="", error="", failed=False, called=False, thumb=None, look_pv=-1, title="",
+                  reused=0)

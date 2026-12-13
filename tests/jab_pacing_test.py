@@ -53,16 +53,21 @@ def zamanla():
     clock = [time.time()]
     with patch.object(time, "time", lambda: clock[0]):
         res0 = _durttu()
-        check("henüz söylemedin" in affect.prompt_block(), "ilk başta söylemek doğal")
-        mood.on_lucy_reply("Göğsüme kaç kere dürtüp durdun, sayısını ben mi tutayım?")
+        check("henüz dile getirmedin" in affect.prompt_block(), "ilk başta söylemek doğal")
+        gid = G.gid(G.open_list(mood._load())[0][0])
+        mood.on_lucy_reply("Göğsüme kaç kere dürtüp durdun, sayısını ben mi tutayım? [sitem: %s]" % gid)
         for text in ("Peki, ne istiyorsun?", "Tamam.", "Hı hı.", "Hı hı.", "Hı hı."):
             mood.on_lucy_reply(text)
-            check("TEKRAR ETME" in affect.prompt_block(), "cevaplar izi söndürmez (saat durağan)")
+            # Slice 4b turned the hint from an instruction ("TEKRAR ETME") into facts: how many times and how long ago.
+            block = affect.prompt_block()
+            check("1 kez dile getirdin, en son az önce" in block, "cevaplar izi söndürmez (saat durağan)")
         tau = float(urges.params()["kuslik"]["sitem_izi_tau_sn"])
         clock[0] += 1.2 * tau
-        check("laf sokma, ton yeter" in affect.prompt_block(), "iz yarı sönünce: yalnız ton")
+        check("1 kez dile getirdin, en son" in affect.prompt_block() and "az önce" not in affect.prompt_block().split(
+            "dile getirdin, en son", 1)[1][:12], "zaman geçince 'en son' yaşı büyür (olgu, talimat değil)")
         clock[0] += 3.0 * tau
-        check("kısa bir iğne" in affect.prompt_block(), "iz sönünce uygun anda iğne izni")
+        check("dk önce" in affect.prompt_block() or "saat önce" in affect.prompt_block(), "iz sönünce yaş hâlâ olgu")
+        check("laf sokabilir" in affect.prompt_block(), "kırgınlığı belli etmek serbest (art arda değil, söner)")
         g1 = G.open_list(mood._load())[0]
         check(g1[0]["mentions"] == 1 and g1[1] >= res0 * 0.8, "kırgınlık sürüyor (söylemek onu silmez)")
         mood.flush()

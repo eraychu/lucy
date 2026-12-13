@@ -50,6 +50,27 @@ _EMO_MAP = {
 _BRACKET_RE = re.compile(r"\[([^\]]*)\]")
 
 
+def _catalog_id(val: str):
+    """An action id the body-knowledge catalogue offers her (`[anim: <id>]` lists them as "id = what it does")."""
+    try:
+        from core.mind import gesture_catalog
+
+        return val if val in gesture_catalog.current() else None
+    except Exception:  # noqa: BLE001 — unreadable catalogue: only the fixed aliases resolve
+        return None
+
+
+def _hand_id(val: str):
+    """An action id of the body's hand vocabulary (`schema.BEDEN_EYLEMLERI`: the moves Eray can ask for), whether or not the
+    described-clip catalogue offers it: ONE table, so a move the understanding can read as his request is a move her tag can name."""
+    try:
+        from core.understanding.schema import BEDEN_EYLEMLERI
+
+        return val if val in BEDEN_EYLEMLERI else None
+    except Exception:  # noqa: BLE001 — unreadable table: only the aliases and the catalogue resolve
+        return None
+
+
 def parse_directives(text):
     """LLM metninden `[anim: ...]` / `[ifade: ...]` direktiflerini çıkarır.
 
@@ -73,7 +94,7 @@ def parse_directives(text):
             val = val.strip().lower().replace(" ", "_")
             if key in ("anim", "animasyon", "action"):
                 recognized = True
-                a = _ANIM_MAP.get(val) or _ANIM_MAP.get(val.replace("_", " "))
+                a = _ANIM_MAP.get(val) or _ANIM_MAP.get(val.replace("_", " ")) or _catalog_id(val) or _hand_id(val)
                 if a:
                     action = a
             elif key in ("ifade", "duygu", "emotion", "expr"):

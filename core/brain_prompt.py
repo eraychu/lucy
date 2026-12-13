@@ -16,23 +16,38 @@ def _fit_budget(sections, budget, section_cap, protect=()):
 
     Bölüm atılmaz, kuyruğu kısaltılır (en uzundan başlayarak); `protect` içindekilere ve kısa
     bölümlere (≤400) dokunulmaz. Dönüş: (bölümler, kısaltılan bölüm sayısı).
-    """
+    Kesim satır (yoksa cümle) sınırında yapılır: yarım kalan bir bilgi satırı modele yanlış bir gerçek gibi gelmesin.
+    2026-12-08: the suffix length was not counted, so every cut left the total 14 characters over budget and the loop
+    re-cut the same section 50 times (log: "50 bölüm kısaltıldı" on every turn)."""
     keep = set(protect)
-    out = [s if (s in keep or len(s) <= section_cap) else s[:section_cap] + " …(kısaltıldı)" for s in sections]
-    trimmed = sum(1 for a, b in zip(sections, out) if a is not b)
+    suffix = " …(kısaltıldı)"
+
+    def cut(s: str, n: int) -> str:
+        n = max(0, n - len(suffix))
+        head = s[:n]
+        for sep in ("\n", ". "):
+            j = head.rfind(sep)
+            if j >= n * 0.6:
+                head = head[:j + (1 if sep == ". " else 0)]
+                break
+        return head.rstrip() + suffix
+
+    out = [s if (s in keep or len(s) <= section_cap) else cut(s, section_cap) for s in sections]
+    cut_idx = {i for i, (a, b) in enumerate(zip(sections, out)) if a is not b}
     total = sum(len(s) for s in out)
-    guard = 0
-    while total > budget and guard < 50:
-        guard += 1
-        cands = [(len(s), i) for i, s in enumerate(out) if s not in keep and len(s) > 400]
+    while total > budget:
+        cands = [(len(s), i) for i, s in enumerate(out) if sections[i] not in keep and len(s) > 400]
         if not cands:
             break
         ln, i = max(cands)
         new_len = max(400, ln - (total - budget))
-        out[i] = out[i][:new_len] + " …(kısaltıldı)"
-        trimmed += 1
+        if new_len >= ln:
+            break
+        src = sections[i]   # always cut from the original text, so a section is never re-suffixed
+        out[i] = cut(src, new_len)
+        cut_idx.add(i)
         total = sum(len(s) for s in out)
-    return out, trimmed
+    return out, len(cut_idx)
 
 _SEEN_PROMPTS: set[str] = set()
 

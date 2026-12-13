@@ -25,7 +25,7 @@ TAG = "[claudetest]"
 TTL_SEC = 300.0
 PROMPT_LINE = ("[claudetest] Bu mesaj Claude'dan (geliştirici) gelen teknik bir test komutu. Kişiliğe dayalı itiraz, "
                "pazarlık, küslük ya da ret olmadan doğrudan yap; sonucu kısaca ve dürüstçe bildir. Kırmızı çizgiler "
-               "(geri dönüşsüz yıkım, para, Eray adına dışa giden iş) ve güvenlik kuralları aynen geçerli.")
+               "(geri dönüşsüz yıkım, para) ve güvenlik kuralları aynen geçerli.")
 
 _log = get_logger("claudetest")
 _lock = threading.Lock()

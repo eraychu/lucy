@@ -3,7 +3,6 @@ from core.jarvis_log import swallowed as _swallowed
 import ctypes
 from ctypes import wintypes
 import io
-import os
 import re
 import sys
 import threading
@@ -14,7 +13,6 @@ from PIL import Image, ImageDraw, ImageGrab
 from config.settings import (
     GEMINI_API_KEY,
     GEMINI_VISION_MODEL,
-    GROQ_API_KEY,
     OPENROUTER_API_KEY,
     OPENROUTER_BASE_URL,
     OPENROUTER_VISION_MODEL,
@@ -51,6 +49,44 @@ def _usage_of(resp) -> dict:
     return {}
 
 
+# A model / provider that answers "gone" (no credit, bad key, decommissioned, no such model) stays gone for this session:
+# every look used to pay the same three or four failed round trips again (2026-11-29: OpenRouter's models 263 of 265
+# calls failed, Groq's two 12 of 12). Only definitive answers count — a 429, a 5xx or a timeout is transient and
+# is retried like before. Which model is primary is not decided here (`FAST_VISION_MODELS` and the callers' order).
+_DEAD: dict[tuple[str, str], int] = {}   # (provider, model | "*") -> HTTP status that killed it
+_DEAD_LOCK = threading.Lock()
+_DEAD_PROVIDER_STATUS = frozenset({401, 402})     # the key / the credit: every model of that provider
+_DEAD_MODEL_STATUS = frozenset({403, 404})        # this model is not served to us
+_GONE_HINTS = ("decommission", "does not exist", "not found", "no endpoints found", "no longer supported")
+
+
+def _is_dead(provider: str, model: str = "") -> bool:
+    with _DEAD_LOCK:
+        return (provider, "*") in _DEAD or (provider, str(model or "")) in _DEAD
+
+
+def _note_dead(provider: str, model: str, status: int, body: str = "") -> None:
+    if status in _DEAD_PROVIDER_STATUS:
+        key = (provider, "*")
+    elif status in _DEAD_MODEL_STATUS or (status == 400 and any(h in str(body).lower() for h in _GONE_HINTS)):
+        key = (provider, str(model or ""))
+    else:
+        return
+    with _DEAD_LOCK:
+        first = key not in _DEAD
+        _DEAD[key] = status
+    if first:
+        import logging
+
+        logging.getLogger("vision").warning("vision: %s/%s answered HTTP %s - skipped for the rest of the session",
+                                            key[0], key[1], status)
+
+
+def reset_dead_for_tests() -> None:
+    with _DEAD_LOCK:
+        _DEAD.clear()
+
+
 def _metered_post(provider: str, model: str, url: str, **kw):
     """Görme çağrısı: kaçak döngü sigortası + süre/başarı/token/tahmini maliyet ölçümü (P10, Dilim 0).
 
@@ -67,6 +103,8 @@ def _metered_post(provider: str, model: str, url: str, **kw):
         return resp
     finally:
         ok = resp is not None and getattr(resp, "status_code", 0) == 200
+        if resp is not None and not ok:
+            _note_dead(provider, model or "", int(getattr(resp, "status_code", 0) or 0), str(getattr(resp, "text", "") or "")[:300])
         # metrics.* ve _record_cost hatayı kendi içinde yutar; _usage_of da güvenli → ek try gerekmez.
         metrics.record_call(provider, "vision", time.monotonic() - t0, ok=ok, model=model or "")
         usage = _usage_of(resp) if ok else {}
@@ -175,8 +213,11 @@ def normalize_to_screen_coords(norm_x: float, norm_y: float, monitor: int = 1) -
     return real_x, real_y
 
 
-def _draw_grid_and_badges(img: Image.Image, origin_x: int, origin_y: int, span_w: int, span_h: int, visible_monitors):
-    max_w = 1920
+def _draw_grid_and_badges(img: Image.Image, origin_x: int, origin_y: int, span_w: int, span_h: int, visible_monitors,
+                          max_w: int = 1920, quality: int = 85, max_b64: int = 0):
+    """Grid + monitor badges on the shot, scaled to `max_w` FIRST so the labels are drawn at their final size and the
+    picture is JPEG-encoded once (a second decode / resize / encode after drawing cost ~30 ms and shrank the labels).
+    `max_b64` (0 = no cap): when the encoded text is longer, the JPEG quality is lowered stepwise (not the size) until it fits."""
     if img.width > max_w:
         new_h = max(1, int(img.height * max_w / img.width))
         img = img.resize((max_w, new_h), Image.Resampling.LANCZOS)
@@ -213,9 +254,14 @@ def _draw_grid_and_badges(img: Image.Image, origin_x: int, origin_y: int, span_w
         draw.text((mx + 62, my + 8), badge, fill=(255, 255, 255, 255))
 
     merged = Image.alpha_composite(base, overlay).convert("RGB")
-    out = io.BytesIO()
-    merged.save(out, format="JPEG", quality=85)
-    return base64.b64encode(out.getvalue()).decode("ascii"), "image/jpeg"
+    q = int(quality)
+    while True:
+        out = io.BytesIO()
+        merged.save(out, format="JPEG", quality=q)
+        b64 = base64.b64encode(out.getvalue()).decode("ascii")
+        if not max_b64 or len(b64) <= max_b64 or q <= 30:
+            return b64, "image/jpeg"
+        q -= 10
 
 
 def _overlay_coordinate_grid(base64_data: str):
@@ -228,7 +274,7 @@ def _overlay_coordinate_grid(base64_data: str):
 
 
 def _analyze_with_openrouter(base64_data: str, mime_type: str, prompt_text: str, model: str | None = None):
-    if not OPENROUTER_API_KEY:
+    if not OPENROUTER_API_KEY or _is_dead("openrouter", model or OPENROUTER_VISION_MODEL):
         return None
     url = f"{OPENROUTER_BASE_URL.rstrip('/')}/chat/completions"
     headers = {
@@ -291,11 +337,11 @@ _fast_lock = threading.Lock()
 
 def _rank_fast_models() -> list[str]:
     """Hızlı modelleri ölçülen gecikmeye göre sıralar (yavaş/hatalı model geriye)."""
-    models = [m for m in FAST_VISION_MODELS if m]
+    models = [m for m in FAST_VISION_MODELS if m and not _is_dead("openrouter", m)]
     try:
         from core import preferences
         pref = (preferences.get("watch.vision_model", "") or "").strip()
-        if pref:
+        if pref and not _is_dead("openrouter", pref):
             models = [pref] + [m for m in models if m != pref]
     except Exception:
         _swallowed()
@@ -317,7 +363,7 @@ def _note_fast(model: str, ms: float | None = None, failed: bool = False):
 def _openrouter_vision(model: str, base64_data: str, mime_type: str, prompt_text: str,
                        max_tokens: int = 40, timeout: float = 8.0):
     """Tek modelle OpenRouter vision çağrısı; başarısızsa None."""
-    if not OPENROUTER_API_KEY or not model:
+    if not OPENROUTER_API_KEY or not model or _is_dead("openrouter", model):
         return None
     try:
         resp = _metered_post(
@@ -362,6 +408,21 @@ def analyze_frame_fast(base64_data: str, question: str = "", mime_type: str = "i
     if not base64_data:
         return ""
     prompt = (question or "Tek cümlede ekranda ne olduğunu söyle; önemli yazıları aktar.").strip()
+    # First choice = the route that really answers (slice 6d, measured 2026-11-29: the Gemini key's Flash-Lite 346 of 365
+    # ok, ~2 s; the three OpenRouter models 2 of 795 — no credits, HTTP 402 — and the old order tried them first and, for
+    # a small caption, never fell back to Gemini at all, so most looks failed). OpenRouter stays as the fallback.
+    if GEMINI_API_KEY and not _is_dead("gemini"):
+        t0 = time.monotonic()
+        try:
+            text = _send_vision_request(base64_data, mime_type, prompt, gemini_api_key=GEMINI_API_KEY,
+                                        model="gemini-3.5-flash-lite")
+        except Exception:  # noqa: BLE001 — a failed look falls through to the fallback route
+            _swallowed()
+            text = ""
+        text = "" if str(text or "").startswith("EKRAN ANALİZ HATASI") else str(text or "")
+        if text:
+            _note_fast("gemini-3.5-flash-lite", ms=(time.monotonic() - t0) * 1000.0)
+            return text
     for model in _rank_fast_models():
         t0 = time.monotonic()
         text = _openrouter_vision(model, base64_data, mime_type, prompt, max_tokens=int(max_tokens),
@@ -408,42 +469,6 @@ def _pick_flash_model(api_key: str):
             return candidates[0]
     except Exception:
         _swallowed()
-    return None
-
-
-def _analyze_with_groq_vision(base64_data: str, mime_type: str, prompt_text: str):
-    if not GROQ_API_KEY:
-        return None
-    for model_id in ("meta-llama/llama-4-scout-17b-16e-instruct", "llama-3.2-11b-vision-preview"):
-        try:
-            resp = _metered_post(
-                "groq", model_id,
-                "https://api.groq.com/openai/v1/chat/completions",
-                headers={
-                    "Authorization": f"Bearer {GROQ_API_KEY}",
-                    "Content-Type": "application/json",
-                },
-                json={
-                    "model": model_id,
-                    "temperature": 0.1,
-        "frequency_penalty": 0.35,
-                    "max_tokens": 1400,
-                    "messages": [{
-                        "role": "user",
-                        "content": [
-                            {"type": "text", "text": prompt_text},
-                            {"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{base64_data}"}},
-                        ],
-                    }],
-                },
-                timeout=14.0,
-            )
-            if resp.status_code == 200:
-                text = _clean_vlm_text(resp.json()["choices"][0]["message"]["content"] or "")
-                if text:
-                    return text
-        except Exception:
-            continue
     return None
 
 
@@ -497,8 +522,7 @@ def _send_vision_request(send_b64: str, send_mime: str, prompt_text: str, gemini
                     {"inline_data": {"mime_type": send_mime, "data": send_b64}},
                 ]
             }],
-            "generationConfig": {"temperature": 0.1,
-        "frequency_penalty": 0.35, "maxOutputTokens": 2048},
+            "generationConfig": {"temperature": 0.1, "maxOutputTokens": 2048},
         }
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
         headers = {"x-goog-api-key": api_key, "Content-Type": "application/json"}
@@ -533,11 +557,8 @@ def _send_vision_request(send_b64: str, send_mime: str, prompt_text: str, gemini
                         continue
                 break
 
-    # 3. Son Yedek: Groq Vision
-    groq_res = _analyze_with_groq_vision(send_b64, send_mime, prompt_text)
-    if groq_res:
-        return groq_res
-
+    # (Groq vision was the last fallback; both of its models are gone on Groq's side - 404 / 400 "decommissioned",
+    # 2026-12-08 11:29 - so a look that reaches this point has no working description route left.)
     return "EKRAN ANALİZ HATASI: Görsel analiz servislerine şu an ulaşılamadı."
 
 
@@ -570,17 +591,109 @@ def analyze_image_base64(
     return _send_vision_request(send_b64, send_mime, prompt_text, gemini_api_key=gemini_api_key, model=model)
 
 
-def _monitor_label(m):
-    parts = ["ANA" if m["primary"] else "YAN"]
-    if m["left"] < 0:
-        parts.append("SOL")
-    elif not m["primary"] and m["left"] > 0:
-        parts.append("SAĞ")
-    elif m["primary"]:
-        parts.append("SAĞ" if any(x["left"] < 0 for x in get_monitors()) else "ANA")
-    if m["height"] > m["width"]:
-        parts.append("DİKEY")
-    return "/".join(parts)
+def _monitor_label(m, monitors=None):
+    """Facts of one monitor from the real layout (nothing hard-coded): primary or side, where it sits relative to the
+    primary, orientation, size."""
+    monitors = monitors or get_monitors()
+    parts = ["ana" if m["primary"] else "yan"]
+    prim = next((x for x in monitors if x["primary"]), None)
+    if prim is not None and m is not prim and m.get("index") != prim.get("index"):
+        dx = (m["left"] + m["right"]) / 2 - (prim["left"] + prim["right"]) / 2
+        dy = (m["top"] + m["bottom"]) / 2 - (prim["top"] + prim["bottom"]) / 2
+        if abs(dx) >= abs(dy):
+            parts.append("ana monitörün solunda" if dx < 0 else "ana monitörün sağında")
+        else:
+            parts.append("ana monitörün üstünde" if dy < 0 else "ana monitörün altında")
+    parts.append("dikey" if m["height"] > m["width"] else "yatay")
+    parts.append(f"{m['width']}x{m['height']}")
+    return ", ".join(parts)
+
+
+def _home_monitor() -> int:
+    """Eray's standing request `desk.home_monitor` (0 = none): the monitor he asked Lucy to mostly use."""
+    try:
+        from core import config
+
+        return max(0, int(config.get("desk.home_monitor") or 0))
+    except Exception:  # noqa: BLE001 — a missing setting never breaks a look
+        return 0
+
+
+def _monitor_line(m, monitors, shown=()):
+    tag = " [BU GÖRÜNTÜDE]" if m["index"] in shown else ""
+    if m["index"] == _home_monitor():   # his request, stated as his; where she works stays her call (ADR-073)
+        tag += " [Eray kendi işlerinde çoğunlukla bu monitörü kullanmanı istedi]"
+    return f"MON {m['index']} ({_monitor_label(m, monitors)}): ({m['left']},{m['top']})..({m['right']},{m['bottom']}){tag}"
+
+
+def monitor_facts(monitors, target_mons, monitor_given=True):
+    """The look's header as facts: ALL monitors that exist (index, role, position, orientation, size, desktop rectangle),
+    which one(s) this picture shows, and how another one is seen. -> (text of all monitors, note on the rest or "")."""
+    shown = [m["index"] for m in target_mons]
+    desc = " | ".join(_monitor_line(m, monitors, shown) for m in monitors)
+    others = [m["index"] for m in monitors if m["index"] not in shown]
+    if not others:
+        return desc, ""
+    shown_txt = ", ".join(f"MON {i}" for i in shown)
+    note = f"Bu görüntüde yalnız {shown_txt} var; " + ", ".join(f"MON {i}" for i in others) + " bu görüntüde YOK. "
+    note += "Başka bir monitörü görmek için aynı aracı monitor=<numara> ile çağır (" + ", ".join(
+        f"monitor={i}" for i in others) + ")."
+    if not monitor_given:
+        note += " monitor verilmediğinde öndeki pencerenin monitörü alınır (o bilinmiyorsa ana monitör)."
+    return desc, note
+
+
+def _foreground_rect():
+    """Desktop rectangle (l, t, r, b) of the front window, or None when there is none / it is one of Lucy's own windows."""
+    if sys.platform != "win32":
+        return None
+    try:
+        # A private user32 (12-13): the shared `windll.user32.GetWindowRect` had its argtypes set by another module to a
+        # different RECT type, so every call raised ArgumentError and the look fell back to the primary monitor.
+        user32 = ctypes.WinDLL("user32")
+        user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(_RECT)]
+        hwnd = int(user32.GetForegroundWindow() or 0)
+        if not hwnd:
+            return None
+        try:
+            from body import pet_windows
+
+            if hwnd in {int(h) for h in (pet_windows.get_own_hwnds() or ())}:
+                return None
+        except (ImportError, AttributeError, OSError, ValueError, TypeError):
+            _swallowed()
+        r = _RECT()
+        if not user32.GetWindowRect(wintypes.HWND(hwnd), ctypes.byref(r)):
+            return None
+        return int(r.left), int(r.top), int(r.right), int(r.bottom)
+    except (AttributeError, OSError, ValueError, TypeError, ctypes.ArgumentError):
+        _swallowed()
+        return None
+
+
+def monitor_of_rect(rect, monitors) -> int:
+    """Index of the monitor a window rectangle overlaps most; 0 = no overlap / no rectangle."""
+    if not rect:
+        return 0
+    best, best_area = 0, 0
+    for m in monitors:
+        w = min(rect[2], m["right"]) - max(rect[0], m["left"])
+        h = min(rect[3], m["bottom"]) - max(rect[1], m["top"])
+        if w > 0 and h > 0 and w * h > best_area:
+            best, best_area = m["index"], w * h
+    return best
+
+
+def default_monitor(monitors) -> int:
+    """`monitor=0` (not given): the monitor that holds the front window, else the primary one. Why not all monitors in one
+    picture: a combined shot is scaled to the model's size tier (standard tier: about half its natural size, high tier:
+    about four fifths, plus black space between monitors of different heights) and small text stops being readable;
+    one monitor at its own size stays legible, and the look's header tells which other monitors exist and that a
+    second look with `monitor=<n>` shows them."""
+    if len(monitors) == 1:
+        return monitors[0]["index"]
+    idx = monitor_of_rect(_foreground_rect(), monitors)
+    return idx or next((m["index"] for m in monitors if m["primary"]), monitors[0]["index"])
 
 
 _SCREEN_DETAIL_RE = re.compile(
@@ -595,22 +708,6 @@ def _screen_vision_model(question: str):
     if _SCREEN_DETAIL_RE.search(question or ""):
         return None
     return _FAST_SCREEN_MODEL
-
-
-def _scaled_image(b64_data: str, mime_type: str, max_width: int = 1280):
-    """Hızlı ekran modeli için görüntüyü küçült (tam 1920px görüntü 8B'de 14 sn sürüyor)."""
-    try:
-        raw = base64.b64decode(b64_data)
-        img = Image.open(io.BytesIO(raw))
-        if img.width <= max_width:
-            return b64_data, mime_type
-        ratio = max_width / float(img.width)
-        img = img.resize((max_width, max(1, int(img.height * ratio))), Image.LANCZOS)
-        out = io.BytesIO()
-        img.convert("RGB").save(out, format="JPEG", quality=85)
-        return base64.b64encode(out.getvalue()).decode("ascii"), "image/jpeg"
-    except Exception:
-        return b64_data, mime_type
 
 
 def _mask_own_windows_on_shot(shot, ox: int, oy: int) -> None:
@@ -635,43 +732,30 @@ def _mask_own_windows_on_shot(shot, ox: int, oy: int) -> None:
         _swallowed()
 
 
-def capture_and_analyze_screen(question="", monitor=0):
+def _grab_screen(question="", monitor=0):
+    """Capture ONE monitor: the `monitor` argument of the tool (1.. = index in the look's header), 0 = `default_monitor`.
+    The words of the question never pick the monitor (ADR-043; `question` stays in the signature for the callers only).
+    An index that does not exist is a stated error, not another monitor. Returns (shot, ox, oy, span_w, span_h,
+    target_mons), or an error text (str) the callers hand back as the result."""
     monitors = get_monitors()
     try:
         mon_idx = int(monitor or 0)
-    except Exception:
+    except (TypeError, ValueError):
         mon_idx = 0
-
-    q_low = (question or "").lower()
-    if mon_idx == 0 and len(monitors) > 1:
-        if any(k in q_low for k in ("sol ekran", "sol monitör", "sol monitor", "solda", "sol taraf", "2. ekran", "ikinci ekran", "dikey ekran")):
-            left_mon = min(monitors, key=lambda m: m["left"])
-            mon_idx = left_mon["index"]
-        elif any(k in q_low for k in ("sağ ekran", "sag ekran", "ana ekran", "1. ekran", "birinci ekran")):
-            prim_mon = next((m for m in monitors if m["primary"]), monitors[0])
-            mon_idx = prim_mon["index"]
-        elif not any(k in q_low for k in ("iki ekran", "tüm ekran", "tum ekran", "her iki", "bütün ekran", "butun ekran")):
-            # "Ekranda ne var" gibi genel sorularda tüm monitörleri birleştirme:
-            # ana monitör yeterli; çift ekran görüntüsü 2 kat büyük ve yavaş.
-            prim_mon = next((m for m in monitors if m["primary"]), monitors[0])
-            mon_idx = prim_mon["index"]
-
-    if 1 <= mon_idx <= len(monitors):
-        target_mons = [monitors[mon_idx - 1]]
-        ox, oy = target_mons[0]["left"], target_mons[0]["top"]
-        span_w, span_h = target_mons[0]["width"], target_mons[0]["height"]
-        bbox = (ox, oy, ox + span_w, oy + span_h)
-    else:
-        target_mons = monitors
-        ox = min(m["left"] for m in monitors)
-        oy = min(m["top"] for m in monitors)
-        mx = max(m["right"] for m in monitors)
-        my = max(m["bottom"] for m in monitors)
-        span_w, span_h = mx - ox, my - oy
-        bbox = (ox, oy, mx, my)
+    if mon_idx == 0:
+        mon_idx = default_monitor(monitors)
+    if not 1 <= mon_idx <= len(monitors):
+        desc, _ = monitor_facts(monitors, [])
+        return f"EKRAN YAKALAMA HATASI: monitor={mon_idx} diye bir monitör yok. Var olan monitörler: {desc}"
+    target_mons = [monitors[mon_idx - 1]]
+    ox, oy = target_mons[0]["left"], target_mons[0]["top"]
+    span_w, span_h = target_mons[0]["width"], target_mons[0]["height"]
+    bbox = (ox, oy, ox + span_w, oy + span_h)
 
     try:
-        shot = ImageGrab.grab(bbox=bbox, all_screens=True)
+        # `all_screens=True` captures the whole virtual desktop and crops (~30 ms more); the primary monitor sits at
+        # (0, 0), so a look that stays inside it needs no more than the primary display.
+        shot = ImageGrab.grab(bbox=bbox, all_screens=not (bbox[0] >= 0 and bbox[1] >= 0 and target_mons[0]["primary"]))
     except Exception as exc:
         # Yedek 1: mss ile yakala (ImageGrab erişimi reddedildiğinde çoğu zaman çalışır).
         shot = None
@@ -697,20 +781,25 @@ def capture_and_analyze_screen(question="", monitor=0):
             if fb:
                 return f"CANLI YAKALAMA BAŞARISIZ ({exc}){hint}. Son izlenen sahne: {fb}"
             return f"EKRAN YAKALAMA HATASI: {exc}{hint}"
+    return shot, ox, oy, span_w, span_h, target_mons
 
+
+def capture_and_analyze_screen(question="", monitor=0):
+    grabbed = _grab_screen(question, monitor)
+    if isinstance(grabbed, str):
+        return grabbed
+    shot, ox, oy, span_w, span_h, target_mons = grabbed
     _mask_own_windows_on_shot(shot, ox, oy)
-    send_b64, send_mime = _draw_grid_and_badges(shot, ox, oy, span_w, span_h, target_mons)
-    mon_desc = " | ".join(
-        f"MON {m['index']} ({_monitor_label(m)}): ({m['left']},{m['top']})..({m['right']},{m['bottom']})"
-        for m in target_mons
-    )
+    fast_screen_model = _screen_vision_model(question)
+    # The quick model gets one monitor at 1280 px; a collage of several keeps 1920 so its text stays readable.
+    send_b64, send_mime = _draw_grid_and_badges(shot, ox, oy, span_w, span_h, target_mons,
+                                                max_w=1280 if fast_screen_model and len(target_mons) == 1 else 1920)
+    monitors = get_monitors()
+    mon_desc = " | ".join(_monitor_line(m, monitors, [t["index"] for t in target_mons]) for m in target_mons)
     prompt_text = VISION_PROMPT.format(
         monitor_summary=f"Aktif Monitörler -> {mon_desc}",
         question=(question or "Tüm monitörlerde ne olduğunu, pencereleri, yazıları ve tıklanacak öğelerin (X, Y) koordinatlarını aktar.").strip(),
     )
-    fast_screen_model = _screen_vision_model(question)
-    if fast_screen_model:
-        send_b64, send_mime = _scaled_image(send_b64, send_mime, max_width=1280)
     analysis = _send_vision_request(send_b64, send_mime, prompt_text, openrouter_model=fast_screen_model)
     if fast_screen_model and str(analysis).startswith(("EKRAN ANALİZ HATASI", "EKRAN YAKALAMA HATASI")):
         # Claude beyninde Claude burada yeniden denenir; buraya yalnız her yol (Claude dahil) düştüyse gelinir.
@@ -724,4 +813,116 @@ def capture_and_analyze_screen(question="", monitor=0):
             fb = ""
         if fb:
             analysis = f"{analysis}\n[Video izlerken son görülen sahne: {fb}]"
-    return f"[MONİTÖRLER: {mon_desc}]\n{analysis}"
+    all_desc, note = monitor_facts(monitors, target_mons, monitor_given=bool(monitor))
+    return f"[MONİTÖRLER: {all_desc}]\n" + (f"{note}\n" if note else "") + f"{analysis}"
+
+_OCR_MAX_SIDE = 9000      # px: below the Windows OCR engine's own limit (10000 per side)
+_OCR_WAIT_SEC = 8.0       # engineering: longest wait for the local OCR of one look (past it the look counts as unread)
+_OCR_ERRORS = (ImportError, OSError, RuntimeError, ValueError, TypeError, AttributeError)
+_EYES_MAX_B64 = 3_500_000   # chars: encoded size cap of the picture the brain gets (the API's per-image limit is 5 MB; assumed)
+
+
+_HUNG_OCR = None   # the OCR worker thread that outlived `_OCR_WAIT_SEC` (a daemon thread cannot be killed); None = none known
+
+
+def _hung_ocr():
+    """The stuck OCR worker if it is still alive, else None (and the latch is released: the next look tries OCR again)."""
+    global _HUNG_OCR
+    if _HUNG_OCR is not None and not _HUNG_OCR.is_alive():
+        _HUNG_OCR = None
+    return _HUNG_OCR
+
+
+class _ScreenOcr:
+    """Local Windows OCR (no model, no network; the engine `tools/doc_pdf.py` uses) of ONE shot, in its own thread
+    (WinRT wants its own apartment) while the caller scales, draws the grid and encodes. `result()` -> the text found
+    ("" = the engine ran and found none) or None = could not be read (no WinRT/OCR pack, an error, too slow). After one
+    timeout the stuck worker is remembered (`_HUNG_OCR`): while it lives, later looks start no new thread and copy no
+    picture, and read as None (unread, opaque); once it has ended the next look reads normally again."""
+
+    def __init__(self, img):
+        self._text = None
+        self._img = None
+        if _hung_ocr() is not None:   # an earlier look's OCR is still stuck: no second thread, no second full-size copy
+            self._t = None            # (`result()` -> None: this look counts as unread = opaque, fail closed)
+            return
+        self._img = img.convert("RGB") if img.mode != "RGB" else img.copy()   # the caller draws on / resizes its own
+        self._t = threading.Thread(target=self._run, daemon=True)
+        self._t.start()
+
+    def _run(self):
+        try:
+            import asyncio
+
+            from tools import screen_text
+
+            im = self._img
+            if max(im.size) > _OCR_MAX_SIDE:
+                k = _OCR_MAX_SIDE / max(im.size)
+                im = im.resize((max(1, int(im.width * k)), max(1, int(im.height * k))), Image.Resampling.LANCZOS)
+            buf = io.BytesIO()
+            im.save(buf, "PNG", compress_level=1)   # speed over size: the bytes only go to the local engine
+            res, _tag = asyncio.run(screen_text._ocr_async(buf.getvalue(), ""))
+            if res is not None:
+                self._text = "\n".join(str(ln.text) for ln in res.lines)
+        except _OCR_ERRORS:
+            _swallowed()
+        finally:
+            self._img = None
+
+    def result(self):
+        global _HUNG_OCR
+        if self._t is None:
+            return None
+        self._t.join(_OCR_WAIT_SEC)
+        if self._t.is_alive():
+            if _HUNG_OCR is None:   # first time only: visible once, not once per look
+                from core.jarvis_log import get_logger
+
+                get_logger("vision").warning("yerel ekran OCR'ı %.0f sn içinde bitmedi; çalışan iş bitene kadar sonraki "
+                                             "bakışlar OCR'sız (okunamayan = opak) sayılır", _OCR_WAIT_SEC)
+            _HUNG_OCR = self._t   # latch: later looks skip OCR until this worker has ended
+            return None
+        return self._text
+
+
+def screen_fingerprint(img) -> str:
+    """Short perceptual fingerprint of a shot (average hash of an 8x8 greyscale thumbnail), spelled in letters a-p in four
+    groups ("kcal-pfod-bbao-ielm"): digits / long hex runs would be masked away by `core/loop_fuse.mask`, which would make
+    a changed screen look identical to the loop fuse. Same screen -> same text; a changed screen -> a different one."""
+    px = list(img.convert("L").resize((8, 8), Image.Resampling.BOX).getdata())
+    avg = sum(px) / len(px)
+    bits = 0
+    for p in px:
+        bits = (bits << 1) | (1 if p >= avg else 0)
+    letters = "".join(chr(97 + ((bits >> (4 * i)) & 0xF)) for i in range(15, -1, -1))
+    return "-".join(letters[i:i + 4] for i in range(0, 16, 4))
+
+
+def capture_for_eyes(question="", monitor=0, model=""):
+    """A look for a brain that takes images: the picture itself, sized for `model` (core/turn/eyes.py), with the same
+    coordinate grid and monitor badges as the description path (clicks use those coordinates), Lucy's own windows masked.
+    No second model is called. Returns {"monitors": ALL monitors as facts, "shown": [indices of the monitor(s) this
+    picture shows], "others": [indices of the monitors it does not show], "monitor_given": bool, "b64", "mime", "size": (w, h), "error": text, "ocr", "fp"}; `error`
+    is set (and there is no picture) when the capture failed. `ocr`: the text of the SAME shot read locally (unscaled,
+    before the grid is drawn) so the derivation check can trace what the picture shows (None = could not be read);
+    `fp`: perceptual fingerprint of the shot (`screen_fingerprint`)."""
+    grabbed = _grab_screen(question, monitor)
+    if isinstance(grabbed, str):
+        return {"error": grabbed, "monitors": "", "b64": "", "mime": "", "size": (0, 0), "ocr": None, "fp": ""}
+    shot, ox, oy, span_w, span_h, target_mons = grabbed
+    _mask_own_windows_on_shot(shot, ox, oy)
+    from core.turn import eyes
+
+    ocr = _ScreenOcr(shot)   # runs beside the scaling / drawing / encoding below
+    fp = screen_fingerprint(shot)
+    size = eyes.fit_size(shot.width, shot.height, model)
+    if size != shot.size:   # resized BEFORE the grid so the labels are drawn at their final size
+        shot = shot.resize(size, Image.Resampling.LANCZOS)
+    b64, mime = _draw_grid_and_badges(shot, ox, oy, span_w, span_h, target_mons, max_w=shot.width, quality=90,
+                                      max_b64=_EYES_MAX_B64)
+    monitors = get_monitors()
+    all_desc, _note = monitor_facts(monitors, target_mons, monitor_given=bool(monitor))
+    shown = [m["index"] for m in target_mons]
+    return {"error": "", "monitors": all_desc, "shown": shown, "others": [m["index"] for m in monitors if m["index"] not in shown],
+            "monitor_given": bool(monitor), "b64": b64, "mime": mime, "size": size, "ocr": ocr.result(), "fp": fp}

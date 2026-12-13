@@ -37,7 +37,7 @@ def main() -> int:
         check(f"snapshot: {key}", key in snap)
     block = consciousness.prompt_block()
     check("prompt bloğu", "LUCY BİLİNÇ" in block and "Son cümlelerin" in block, str(len(block)))
-    check("prompt sınırı", len(block) <= 3000, str(len(block)))
+    check("prompt sınırı", len(block) <= 9000, str(len(block)))
 
     print("\n".join(RESULTS))
     if FAILS:

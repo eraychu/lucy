@@ -8,6 +8,14 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+import os
+import tempfile
+
+# 6l: typed commands / voice are Eray's words only from a session that proves the API token; the test carries a throw-away one.
+TOKEN = "tok-phone-test-AbCdEf0123456789_-xyZ"
+os.environ["JARVIS_API_TOKEN"] = TOKEN
+os.environ["JARVIS_API_TOKEN_FILE"] = os.path.join(tempfile.mkdtemp(prefix="phone_test_tok_"), "api_token.txt")
+
 import numpy as np
 
 import jarvis_bridge
@@ -18,6 +26,13 @@ def check(name, cond):
     print(("[PASS] " if cond else "[FAIL] ") + name)
     if not cond:
         raise AssertionError(name)
+
+
+def connect_burst(ws):
+    """What a page gets right after /ws connects: state, ..., lucy_state snapshot (Faz 1 contract), then the current
+    `outfit` (wardrobe slice: a page that loaded an older outfit reloads itself). The helper reads all four."""
+    msgs = [ws.receive_json() for _ in range(4)]
+    check("bağlanma mesajları outfit ile biter", msgs[-1].get("type") == "outfit")
 
 
 def make_wav(sec=0.5, rate=44100):
@@ -47,10 +62,8 @@ def test_routing():
     server.set_source("desktop")
     check("telefon yok -> PC", not server.audio_goes_to_phone())
     c = TestClient(server.app)
-    with c.websocket_connect("/ws") as ws:
-        ws.receive_json()
-        ws.receive_json()
-        ws.receive_json()  # lucy_state snapshot (Faz 1 sözleşmesi)
+    with c.websocket_connect("/ws?token=" + TOKEN) as ws:
+        connect_burst(ws)
         server.set_source("phone")
         check("telefon bağlı ama ses kapalı -> PC'ye düşer", not server.audio_goes_to_phone())
         ws.send_json({"type": "audio", "on": True})
@@ -76,9 +89,8 @@ def test_stop():
     hits = []
     server.on_stop = lambda: hits.append(1)
     c = TestClient(server.app)
-    with c.websocket_connect("/ws") as ws:
-        ws.receive_json()
-        ws.receive_json()
+    with c.websocket_connect("/ws?token=" + TOKEN) as ws:
+        connect_burst(ws)
         ws.send_json({"type": "stop"})
         ws.send_json({"type": "ping"})
         ws.receive_json()
@@ -95,11 +107,11 @@ def test_voice_endpoint():
     orig = phone_stt.transcribe
     try:
         phone_stt.transcribe = lambda data, ct="": "saat kaç"
-        r = c.post("/api/voice", content=b"x" * 3000, headers={"Content-Type": "audio/wav"})
+        r = c.post("/api/voice", content=b"x" * 3000, headers={"Content-Type": "audio/wav", "x-jarvis-token": TOKEN})
         check("/api/voice ok", r.json().get("status") == "ok" and r.json().get("text") == "saat kaç")
         check("ses komutu kuyruğa düştü", server.remote_queue.get_nowait()["text"] == "saat kaç")
         phone_stt.transcribe = lambda data, ct="": ""
-        r = c.post("/api/voice", content=b"x" * 3000, headers={"Content-Type": "audio/wav"})
+        r = c.post("/api/voice", content=b"x" * 3000, headers={"Content-Type": "audio/wav", "x-jarvis-token": TOKEN})
         check("boş çeviri -> empty", r.json().get("status") == "empty")
         check("boş çeviri kuyruğa girmez", server.remote_queue.empty())
     finally:
@@ -112,11 +124,9 @@ def test_audio_broadcast():
     from fastapi.testclient import TestClient
     import asyncio
     c = TestClient(server.app)
-    with c.websocket_connect("/ws") as a, c.websocket_connect("/ws") as b:
+    with c.websocket_connect("/ws?token=" + TOKEN) as a, c.websocket_connect("/ws?token=" + TOKEN) as b:
         for w in (a, b):
-            w.receive_json()
-            w.receive_json()
-            w.receive_json()  # lucy_state snapshot
+            connect_burst(w)
         a.send_json({"type": "audio", "on": True})
         a.send_json({"type": "ping"})
         a.receive_json()

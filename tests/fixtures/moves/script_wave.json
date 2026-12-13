@@ -1,0 +1,66 @@
+{
+ "schema": "lucymove/1",
+ "id": "own_script_wave",
+ "title": "Betik selamı",
+ "meaning": {
+  "does": "Sağ elini başının yanına kaldırır, avucu karşıya dönük, elini dört kez sağa sola sallar.",
+  "short": "el sallar",
+  "you_did": "el sallayarak selam verdim",
+  "feelings": [
+   "neşeli",
+   "sıcak"
+  ],
+  "fit": {
+   "happy": 0.9,
+   "relaxed": 0.4
+  },
+  "kind": "jest"
+ },
+ "layer": "upper",
+ "tempo": 100,
+ "steps": [
+  {
+   "beats": 1,
+   "hand_r": {
+    "at": "above_head",
+    "offset": [
+     0.1,
+     -0.1,
+     0.1
+    ],
+    "elbow": "out",
+    "palm": "forward"
+   },
+   "fingers_r": "open",
+   "expr": {
+    "happy": 0.7
+   }
+  },
+  {
+   "repeat": 4,
+   "decay": 0.9,
+   "steps": [
+    {
+     "beats": 0.5,
+     "hand_r": {
+      "offset": [
+       0.35,
+       -0.1,
+       0.1
+      ]
+     }
+    },
+    {
+     "beats": 0.5,
+     "hand_r": {
+      "offset": [
+       -0.1,
+       -0.1,
+       0.1
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

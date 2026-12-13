@@ -31,7 +31,6 @@ DEFAULTS = {
     "avatar": {},
     "ic_dunya": {},
     "irade": "",
-    "yasam": {},
 }
 
 
@@ -94,8 +93,21 @@ def irade() -> str:
     return _format(_load_raw().get("irade") or "").strip()
 
 
-def identity() -> str:
-    """Kişilik metni. İrade bölümü (`irade`) kimlikteki `{irade}` yerine girer (ADR-048)."""
+def marks_section() -> str:
+    """Eray's marks on her own lines as a prompt section ("" when he marked nothing). Changes only when he marks."""
+    try:
+        from core.mind import eray_marks
+
+        return str(eray_marks.prompt_section() or "")
+    except Exception:  # noqa: BLE001 — an unreadable marks file never breaks her identity
+        return ""
+
+
+def identity(marks: bool = True) -> str:
+    """Kişilik metni — her konuşan yolun tek ses kaynağı (sohbet, yaşam döngüsü, canlı tepkiler, günlük). İrade bölümü
+    (`irade`) kimlikteki `{irade}` yerine girer (ADR-048). Eray'ın sözlerine koyduğu işaretler (`core/mind/
+    eray_marks`) sona eklenir: yalnız o işaretleyince değişir. `marks=False`: işaretler eklenmez (önbellekli öneki her
+    işarette yeniden yazdırmasınlar diye ayrı, küçük bir önbellek parçası olarak `marks_section()` ile verilir)."""
     data = _load_raw()
     text = str(data.get("identity") or "")
     block = irade()
@@ -103,7 +115,9 @@ def identity() -> str:
         text = text.replace("{irade}", block) if block else text.replace("\n\n{irade}", "").replace("{irade}", "")
     elif block:
         text = text.rstrip() + "\n\n" + block
-    return _format(text).strip()
+    out = _format(text).strip()
+    block_marks = marks_section() if marks else ""
+    return f"{out}\n\n{block_marks}" if block_marks else out
 
 
 def style() -> dict:
@@ -135,20 +149,6 @@ def ic_dunya() -> dict:
     """İç dünyanın doğal akışı (dürtü birikme/sönme hızları; `core/mind/urges.py` okur). Huy ayarı değildir."""
     value = _load_raw().get("ic_dunya")
     return value if isinstance(value, dict) else {}
-
-
-def yasam() -> dict:
-    """Lucy'nin kendi hayatının karakter verisi (Y1, ADR-058): `{"etkinlikler": {anahtar: {...}}}`. Kural değil,
-    önseldir; deneyim değiştirir (`core/mind/life.py` okur). Okunamazsa boş katalog."""
-    value = _load_raw().get("yasam")
-    rows = value.get("etkinlikler") if isinstance(value, dict) else None
-    if not isinstance(rows, dict):
-        return {"etkinlikler": {}}
-    return {"etkinlikler": {str(k): dict(v) for k, v in rows.items() if isinstance(v, dict)}}
-
-
-def live_system() -> str:
-    return _format(style().get("live_system") or "").strip()
 
 
 def prompt_for(mode: str = "chat") -> str:

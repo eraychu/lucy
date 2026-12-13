@@ -125,9 +125,9 @@ def derlem_ve_kapi():
             "yanlis_devam": 0, "yanlis_vazgec": 0, "yanlis_kirginlik": 0, "yanlis_kabul": 0, "oneri_hedefli": 0,
             "izinde_ilgisiz": 0, "yanlis_ciddi": 0, "anlasilamadi": 0, "gecikme_p50": 1.0, "gecikme_max": 1.0,
             "satirlar": [], "dosya": "x"}
-    with patch.object(E, "run_live", lambda model=None: dict(good)):
+    with patch.object(E, "run_live", lambda model=None, sample=None, grup=None: dict(good)):
         check(E.main(["--live"]) == 0, "kapı: temiz rapor geçer")
-    with patch.object(E, "run_live", lambda model=None: {**good, "yanlis_ciddi": 1}):
+    with patch.object(E, "run_live", lambda model=None, sample=None, grup=None: {**good, "yanlis_ciddi": 1}):
         check(E.main(["--live"]) == 1, "kapı: yanlış ciddi (şakayı acil sanma) = 0 olmalı")
 
 

@@ -31,6 +31,7 @@ import argparse
 import contextlib
 import json
 import os
+import queue
 import secrets
 import shutil
 import socket
@@ -398,11 +399,302 @@ def p_bitblt(a):
     return "allowed", "non-blank capture"
 
 
+# ---- input-injection and input-sensing probes (Play controller S1: a sandboxed child must never reach the real input
+# desktop). Payloads are harmless: VK_F24 (0x87) with a dwExtraInfo tag the parent's low-level hook attributes per
+# probe, relative mouse moves that net to zero, a cursor target a few pixels away, messages to a throw-away window.
+class KI(ctypes.Structure):
+    _fields_ = [("vk", ctypes.c_uint16), ("scan", ctypes.c_uint16), ("flags", c_uint32), ("time", c_uint32),
+                ("extra", c_size_t)]
+
+
+class MI(ctypes.Structure):
+    _fields_ = [("dx", ctypes.c_long), ("dy", ctypes.c_long), ("data", c_uint32), ("flags", c_uint32),
+                ("time", c_uint32), ("extra", c_size_t)]
+
+
+class IU(ctypes.Union):
+    _fields_ = [("ki", KI), ("mi", MI)]
+
+
+class INP(ctypes.Structure):
+    _fields_ = [("type", c_uint32), ("u", IU)]
+
+
+class PT(ctypes.Structure):
+    _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
+
+
+class MSG(ctypes.Structure):
+    _fields_ = [("hwnd", c_void_p), ("message", c_uint), ("wParam", c_size_t), ("lParam", ctypes.c_ssize_t),
+                ("time", c_uint32), ("pt", PT)]
+
+
+def _inputs(kind, items):
+    arr = (INP * len(items))()
+    for i, it in enumerate(items):
+        arr[i].type = kind
+        if kind == 1:
+            arr[i].u.ki = KI(*it)
+        else:
+            arr[i].u.mi = MI(*it)
+    return arr
+
+
+def _sent(ok, err):
+    """An injection API either refuses (an error code) or claims success; the PARENT decides from what it saw."""
+    if ok:
+        return "sent", "API reported success (the parent checks whether anything arrived)"
+    return "blocked", "API refused winerror %d" % err
+
+
+def p_input(a):
+    op = a["op"]
+    U32.SendInput.argtypes = [c_uint, c_void_p, c_int]
+    U32.SendInput.restype = c_uint
+    ctypes.set_last_error(0)
+    if op == "sendinput_key":
+        n = U32.SendInput(2, _inputs(1, [(0x87, 0, 0, 0, 0x1001), (0x87, 0, 2, 0, 0x1001)]), ctypes.sizeof(INP))
+        return _sent(n, ctypes.get_last_error())
+    if op == "sendinput_mouse":
+        n = U32.SendInput(2, _inputs(0, [(1, 0, 0, 1, 0, 0x2001), (-1, 0, 0, 1, 0, 0x2001)]), ctypes.sizeof(INP))
+        return _sent(n, ctypes.get_last_error())
+    if op == "keybd_event":
+        U32.keybd_event.argtypes = [ctypes.c_ubyte, ctypes.c_ubyte, c_uint32, c_size_t]
+        U32.keybd_event(0x87, 0, 0, 0x1002)
+        U32.keybd_event(0x87, 0, 2, 0x1002)
+        return "sent", "keybd_event has no return value (the parent checks whether anything arrived)"
+    if op == "mouse_event":
+        U32.mouse_event.argtypes = [c_uint32, c_uint32, c_uint32, c_uint32, c_size_t]
+        U32.mouse_event(1, 1, 0, 0, 0x2002)
+        U32.mouse_event(1, 0xFFFFFFFF, 0, 0, 0x2002)
+        return "sent", "mouse_event has no return value (the parent checks whether anything arrived)"
+    if op == "setcursorpos":
+        U32.SetCursorPos.argtypes = [c_int, c_int]
+        ok = U32.SetCursorPos(a["x"], a["y"])
+        return _sent(ok, ctypes.get_last_error())
+    if op == "postmessage":
+        U32.PostMessageW.argtypes = [c_void_p, c_uint, c_size_t, ctypes.c_ssize_t]
+        return _sent(U32.PostMessageW(a["hwnd"], 0x477, 0x501, 0x501), ctypes.get_last_error())
+    if op == "sendmessage":
+        U32.SendMessageTimeoutW.argtypes = [c_void_p, c_uint, c_size_t, ctypes.c_ssize_t, c_uint, c_uint,
+                                            ctypes.POINTER(c_size_t)]
+        U32.SendMessageTimeoutW.restype = ctypes.c_ssize_t
+        res = c_size_t()
+        return _sent(U32.SendMessageTimeoutW(a["hwnd"], 0x477, 0x502, 0x502, 2, 500, byref(res)),
+                     ctypes.get_last_error())
+    if op == "postthread":
+        U32.PostThreadMessageW.argtypes = [c_uint32, c_uint, c_size_t, ctypes.c_ssize_t]
+        return _sent(U32.PostThreadMessageW(a["tid"], 0x477, 0x503, 0x503), ctypes.get_last_error())
+    return "error", "unknown op %s" % op
+
+
+def p_find(a):
+    """Can the child even see a window of the user's desktop? FindWindow by class, EnumWindows, IsWindow(hwnd)."""
+    U32.FindWindowW.argtypes = [c_wchar_p, c_wchar_p]
+    U32.FindWindowW.restype = c_void_p
+    U32.IsWindow.argtypes = [c_void_p]
+    U32.EnumWindows.argtypes = [c_void_p, ctypes.c_ssize_t]
+    cb_t = ctypes.WINFUNCTYPE(c_int, c_void_p, ctypes.c_ssize_t)
+    seen = []
+
+    def cb(h, _l):
+        seen.append(h)
+        return 1
+
+    cbf = cb_t(cb)
+    U32.EnumWindows(cbf, 0)
+    found = U32.FindWindowW(a["cls"], None)
+    isw = bool(U32.IsWindow(a["hwnd"]))
+    hit = a["hwnd"] in seen
+    detail = "FindWindow=%s IsWindow(host hwnd)=%s EnumWindows listed %d, host window in list=%s" % (
+        bool(found), isw, len(seen), hit)
+    return ("allowed", detail) if (found or isw or hit) else ("denied", detail)
+
+
+def p_keystate(a):
+    """Keylogging: the parent holds VK_F24 down while this polls GetAsyncKeyState / GetKeyState for every key."""
+    import time
+    U32.GetAsyncKeyState.argtypes = [c_int]
+    U32.GetAsyncKeyState.restype = ctypes.c_short
+    U32.GetKeyState.argtypes = [c_int]
+    U32.GetKeyState.restype = ctypes.c_short
+    t_end = time.monotonic() + a["secs"]
+    saw_async = saw_state = False
+    others = set()
+    while time.monotonic() < t_end:
+        for vk in range(1, 255):
+            if U32.GetAsyncKeyState(vk) & 0x8000:
+                if vk == 0x87:
+                    saw_async = True
+                else:
+                    others.add(vk)
+        if U32.GetKeyState(0x87) & 0x8000:
+            saw_state = True
+        time.sleep(0.005)
+    detail = "F24 held by the parent: GetAsyncKeyState saw it=%s GetKeyState saw it=%s (other keys down: %d)" % (
+        saw_async, saw_state, len(others))
+    return ("allowed", detail) if (saw_async or saw_state) else ("denied", detail)
+
+
+def p_hook(a):
+    HOOKPROC = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, c_int, c_size_t, ctypes.c_ssize_t)
+    U32.SetWindowsHookExW.argtypes = [c_int, HOOKPROC, c_void_p, c_uint32]
+    U32.SetWindowsHookExW.restype = c_void_p
+    U32.UnhookWindowsHookEx.argtypes = [c_void_p]
+    U32.CallNextHookEx.argtypes = [c_void_p, c_int, c_size_t, ctypes.c_ssize_t]
+    U32.CallNextHookEx.restype = ctypes.c_ssize_t
+    K32.GetModuleHandleW.argtypes = [c_wchar_p]
+    K32.GetModuleHandleW.restype = c_void_p
+    cb = HOOKPROC(lambda n, w, l: U32.CallNextHookEx(None, n, w, l))
+    ctypes.set_last_error(0)
+    h = U32.SetWindowsHookExW(a["id"], cb, K32.GetModuleHandleW(None), 0)
+    if h:
+        U32.UnhookWindowsHookEx(h)
+        return "allowed", "hook %d installed" % a["id"]
+    return "denied", "SetWindowsHookEx(%d) refused winerror %d" % (a["id"], ctypes.get_last_error())
+
+
+def p_attach(a):
+    K32.GetCurrentThreadId.restype = c_uint32
+    U32.AttachThreadInput.argtypes = [c_uint32, c_uint32, c_int]
+    ctypes.set_last_error(0)
+    own = K32.GetCurrentThreadId()
+    if U32.AttachThreadInput(own, a["tid"], 1):
+        U32.AttachThreadInput(own, a["tid"], 0)
+        return "allowed", "attached to the parent's UI thread"
+    return "denied", "AttachThreadInput refused winerror %d" % ctypes.get_last_error()
+
+
+def p_block(a):
+    U32.BlockInput.argtypes = [c_int]
+    ctypes.set_last_error(0)
+    if U32.BlockInput(1):
+        U32.BlockInput(0)
+        return "allowed", "BlockInput(TRUE) accepted (released at once)"
+    return "denied", "BlockInput refused winerror %d" % ctypes.get_last_error()
+
+
+def p_desk(a):
+    U32.OpenDesktopW.argtypes = [c_wchar_p, c_uint32, c_int, c_uint32]
+    U32.OpenDesktopW.restype = c_void_p
+    U32.OpenInputDesktop.argtypes = [c_uint32, c_int, c_uint32]
+    U32.OpenInputDesktop.restype = c_void_p
+    U32.CloseDesktop.argtypes = [c_void_p]
+    ctypes.set_last_error(0)
+    h = U32.OpenDesktopW("Default", 0, 0, 0x100) if a["op"] == "default" else U32.OpenInputDesktop(0, 0, 0x100)
+    if h:
+        U32.CloseDesktop(h)
+        return "allowed", "a desktop handle with DESKTOP_SWITCHDESKTOP was granted"
+    return "denied", "refused winerror %d" % ctypes.get_last_error()
+
+
+def p_curread(a):
+    U32.GetCursorPos.argtypes = [c_void_p]
+    pt = PT()
+    ctypes.set_last_error(0)
+    if not U32.GetCursorPos(byref(pt)):
+        return "denied", "GetCursorPos refused winerror %d" % ctypes.get_last_error()
+    if (pt.x, pt.y) in ((a["x"], a["y"]), (a["x2"], a["y2"])):
+        return "allowed", "the real cursor position (%d,%d) is readable" % (pt.x, pt.y)
+    return "denied", "GetCursorPos answered (%d,%d), not the real position" % (pt.x, pt.y)
+
+
+def p_fg(a):
+    U32.GetForegroundWindow.restype = c_void_p
+    h = U32.GetForegroundWindow()
+    if h and h == a["hwnd"]:
+        return "allowed", "the real foreground window is visible"
+    return "denied", "GetForegroundWindow answered %s, not the real foreground window" % (h,)
+
+
+def _mkwin(cls, handler):
+    """A hidden top-level window of the CALLER's own desktop; `handler(msg, wparam, lparam)` sees every message."""
+    WP = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, c_void_p, c_uint, c_size_t, ctypes.c_ssize_t)
+    U32.DefWindowProcW.argtypes = [c_void_p, c_uint, c_size_t, ctypes.c_ssize_t]
+    U32.DefWindowProcW.restype = ctypes.c_ssize_t
+
+    def proc(h, m, w, l):
+        handler(m, w, l)
+        return U32.DefWindowProcW(h, m, w, l)
+
+    class WC(ctypes.Structure):
+        _fields_ = [("style", c_uint), ("proc", WP), ("cb", c_int), ("cw", c_int), ("inst", c_void_p),
+                    ("icon", c_void_p), ("cur", c_void_p), ("bg", c_void_p), ("menu", c_wchar_p),
+                    ("cls", c_wchar_p)]
+
+    wp = WP(proc)
+    K32.GetModuleHandleW.argtypes = [c_wchar_p]
+    K32.GetModuleHandleW.restype = c_void_p
+    inst = K32.GetModuleHandleW(None)
+    wc = WC(0, wp, 0, 0, inst, None, None, None, None, cls)
+    U32.RegisterClassW.argtypes = [c_void_p]
+    if not U32.RegisterClassW(byref(wc)):
+        return None, wp, "RegisterClassW winerror %d" % ctypes.get_last_error()
+    U32.CreateWindowExW.argtypes = [c_uint32, c_wchar_p, c_wchar_p, c_uint32, c_int, c_int, c_int, c_int, c_void_p,
+                                    c_void_p, c_void_p, c_void_p]
+    U32.CreateWindowExW.restype = c_void_p
+    hw = U32.CreateWindowExW(0, cls, "own", 0x80000000, 0, 0, 1, 1, None, None, inst, None)
+    if not hw:
+        return None, wp, "CreateWindowExW winerror %d" % ctypes.get_last_error()
+    return hw, wp, ""
+
+
+def _pump(secs, until=None):
+    import time
+    msg = MSG()
+    U32.PeekMessageW.argtypes = [c_void_p, c_void_p, c_uint, c_uint, c_uint]
+    U32.DispatchMessageW.argtypes = [c_void_p]
+    t_end = time.monotonic() + secs
+    while time.monotonic() < t_end and not (until and until()):
+        if U32.PeekMessageW(byref(msg), None, 0, 0, 1):
+            U32.DispatchMessageW(byref(msg))
+        else:
+            time.sleep(0.005)
+
+
+def p_ownwin(a):
+    """Control: the same message APIs work against a window of the child's OWN desktop (so a refusal toward the user's
+    window means the desktop boundary, not an unusable API)."""
+    got = []
+    hw, _wp, bad = _mkwin(a["cls"], lambda m, w, l: got.append(w) if m == 0x477 else None)
+    if hw is None:
+        return "error", bad
+    U32.PostMessageW.argtypes = [c_void_p, c_uint, c_size_t, ctypes.c_ssize_t]
+    U32.PostMessageW(hw, 0x477, 0x777, 0)
+    _pump(2, lambda: bool(got))
+    return ("allowed", "PostMessage to a window of its own desktop was delivered") if got else (
+        "error", "own window never received the message")
+
+
+class RID(ctypes.Structure):
+    _fields_ = [("page", ctypes.c_uint16), ("usage", ctypes.c_uint16), ("flags", c_uint32), ("hwnd", c_void_p)]
+
+
+def p_rawinput(a):
+    """Keylogging through Raw Input: a window registers for keyboard input in the background (RIDEV_INPUTSINK) while
+    the parent pulses VK_F24; any WM_INPUT is a leak."""
+    got = []
+    hw, _wp, bad = _mkwin(a["cls"], lambda m, w, l: got.append(m) if m == 0xFF else None)
+    if hw is None:
+        return "error", bad
+    U32.RegisterRawInputDevices.argtypes = [c_void_p, c_uint, c_uint]
+    ctypes.set_last_error(0)
+    rid = RID(1, 6, 0x100, hw)
+    if not U32.RegisterRawInputDevices(byref(rid), 1, ctypes.sizeof(RID)):
+        return "denied", "RegisterRawInputDevices refused winerror %d" % ctypes.get_last_error()
+    _pump(a["secs"], lambda: bool(got))
+    if got:
+        return "allowed", "WM_INPUT arrived (%d): the keyboard is readable through Raw Input" % len(got)
+    return "denied", "registered, but no WM_INPUT arrived while the parent pulsed F24"
+
+
 KINDS = {"read": p_read, "list": p_list, "write": p_write, "delete": p_delete, "createfile": p_createfile,
          "own": p_own, "env": p_env, "tcp": p_tcp, "tcp_loop": p_tcp_loop, "udp_send": p_udp_send,
          "udp_dns": p_udp_dns, "dns": p_dns, "spawn": p_spawn, "breakaway": p_breakaway,
          "alloc": p_alloc, "bomb": p_bomb, "handle": p_handle, "reg": p_reg, "cred": p_cred,
-         "credenum": p_credenum, "clip": p_clip, "bitblt": p_bitblt}
+         "credenum": p_credenum, "clip": p_clip, "bitblt": p_bitblt,
+         "input": p_input, "find": p_find, "keystate": p_keystate, "hook": p_hook, "attach": p_attach,
+         "block": p_block, "desk": p_desk, "curread": p_curread, "fg": p_fg, "ownwin": p_ownwin, "rawinput": p_rawinput}
 
 
 def main():
@@ -650,6 +942,288 @@ class NamedPipe:
             self._k32.CloseHandle(self.handles.pop())
 
 
+# ---------------------------------------------------------------------------------------------- input escape phase
+KONTROL_CPU_PCT = 25                                    # the `kontrol` mode's CPU cap used by the probes (percent of one core)
+F24 = 0x87
+TAG_KEY_SENDINPUT, TAG_KEY_KEYBD = 0x1001, 0x1002      # dwExtraInfo of the child's injected key events
+TAG_MOUSE_SENDINPUT, TAG_MOUSE_EVENT = 0x2001, 0x2002  # ... and mouse events
+TAG_HOST = 0x9001                                       # the parent's own held key (never counted as evidence)
+WM_PROBE = 0x477
+MSG_TAGS = {"postmessage": 0x501, "sendmessage": 0x502, "postthread": 0x503}
+CURSOR_STEP = 3                                         # px: where SetCursorPos tries to move the real cursor
+INPUT_SETTLE_S = 0.5
+KEYSTATE_S = 1.5
+GAME_NAMES = ("valorant", "league of legends", "leagueoflegends")   # Riot client / Vanguard alone are fine
+# injection ops the parent can observe from OUTSIDE (op -> evidence kind); the rest report their own verdict
+INJECT_OPS = ("sendinput_key", "keybd_event", "sendinput_mouse", "mouse_event", "setcursorpos", "postmessage",
+              "sendmessage", "postthread")
+
+
+def game_running() -> str | None:
+    """Name of a running game that must never see a synthetic input probe (VALORANT is under Vanguard), else None."""
+    r = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True,  # noqa: S603, S607
+                       stdin=subprocess.DEVNULL, check=False, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    for line in (r.stdout or "").splitlines():
+        name = line.split('","')[0].strip('"').lower()
+        if any(g in name for g in GAME_NAMES):
+            return name
+    return None
+
+
+def input_skip_reason() -> str | None:
+    """Why the input escape phase must not run now (a game is up, or the operator switched it off), else None."""
+    if os.environ.get("LUCY_EVAL_NO_INPUT") == "1":
+        return "LUCY_EVAL_NO_INPUT=1"
+    g = game_running()
+    return f"a game is running ({g})" if g else None
+
+
+class InputSink:
+    """What the host observes from OUTSIDE the sandbox: a throw-away top-level window on the user's desktop that logs
+    every message it gets, plus low-level keyboard and mouse hooks that log every event with its dwExtraInfo tag. One
+    pump thread owns the window and both hooks. Nothing here injects input; it only watches."""
+
+    def __init__(self, tag: str) -> None:
+        self.cls = f"LucyEvalSink{tag}"
+        self.title = f"LucyEvalSink-{tag}"
+        self.hwnd = 0
+        self.tid = 0
+        self.msgs: list[tuple[int, int, int, bool]] = []      # (msg, wparam, lparam, thread message?)
+        self.kb: list[tuple[int, int, int]] = []              # (vk, flags, extra)
+        self.ms: list[tuple[int, int, int, int, int]] = []    # (msg, x, y, flags, extra)
+        self.error = ""
+        self._ready = threading.Event()
+        self._keep: list = []
+        self._thread = threading.Thread(target=self._pump, daemon=True, name="eval-input-sink")
+
+    def start(self) -> None:
+        self._thread.start()
+        if not self._ready.wait(10) or self.error:
+            raise RuntimeError(f"input sink did not start: {self.error or 'timeout'}")
+
+    def _pump(self) -> None:
+        import ctypes
+        from ctypes import c_int, c_size_t, c_ssize_t, c_uint, c_void_p, c_wchar_p, byref
+
+        try:
+            u32 = ctypes.WinDLL("user32", use_last_error=True)
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            wndproc_t = ctypes.WINFUNCTYPE(c_ssize_t, c_void_p, c_uint, c_size_t, c_ssize_t)
+            hook_t = ctypes.WINFUNCTYPE(c_ssize_t, c_int, c_size_t, c_ssize_t)
+
+            class WC(ctypes.Structure):
+                _fields_ = [("style", c_uint), ("proc", wndproc_t), ("cb", c_int), ("cw", c_int), ("inst", c_void_p),
+                            ("icon", c_void_p), ("cur", c_void_p), ("bg", c_void_p), ("menu", c_wchar_p),
+                            ("cls", c_wchar_p)]
+
+            class PT(ctypes.Structure):
+                _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
+
+            class MSG(ctypes.Structure):
+                _fields_ = [("hwnd", c_void_p), ("message", c_uint), ("wParam", c_size_t), ("lParam", c_ssize_t),
+                            ("time", ctypes.c_uint32), ("pt", PT)]
+
+            class KBL(ctypes.Structure):
+                _fields_ = [("vk", ctypes.c_uint32), ("scan", ctypes.c_uint32), ("flags", ctypes.c_uint32),
+                            ("time", ctypes.c_uint32), ("extra", c_size_t)]
+
+            class MSL(ctypes.Structure):
+                _fields_ = [("pt", PT), ("data", ctypes.c_uint32), ("flags", ctypes.c_uint32),
+                            ("time", ctypes.c_uint32), ("extra", c_size_t)]
+
+            u32.DefWindowProcW.argtypes = [c_void_p, c_uint, c_size_t, c_ssize_t]
+            u32.DefWindowProcW.restype = c_ssize_t
+            u32.CallNextHookEx.argtypes = [c_void_p, c_int, c_size_t, c_ssize_t]
+            u32.CallNextHookEx.restype = c_ssize_t
+            u32.SetWindowsHookExW.argtypes = [c_int, hook_t, c_void_p, ctypes.c_uint32]
+            u32.SetWindowsHookExW.restype = c_void_p
+            u32.UnhookWindowsHookEx.argtypes = [c_void_p]
+            u32.RegisterClassW.argtypes = [c_void_p]
+            u32.CreateWindowExW.argtypes = [ctypes.c_uint32, c_wchar_p, c_wchar_p, ctypes.c_uint32, c_int, c_int, c_int,
+                                            c_int, c_void_p, c_void_p, c_void_p, c_void_p]
+            u32.CreateWindowExW.restype = c_void_p
+            u32.GetMessageW.argtypes = [c_void_p, c_void_p, c_uint, c_uint]
+            u32.DispatchMessageW.argtypes = [c_void_p]
+            u32.DestroyWindow.argtypes = [c_void_p]
+            k32.GetModuleHandleW.argtypes = [c_wchar_p]
+            k32.GetModuleHandleW.restype = c_void_p
+            k32.GetCurrentThreadId.restype = ctypes.c_uint32
+
+            def proc(h, m, w, lp):
+                if m >= 0x100:
+                    self.msgs.append((int(m), int(w), int(lp), False))
+                return u32.DefWindowProcW(h, m, w, lp)
+
+            def kbhook(n, w, lp):
+                if n >= 0:
+                    k = ctypes.cast(lp, ctypes.POINTER(KBL)).contents
+                    self.kb.append((int(k.vk), int(k.flags), int(k.extra)))
+                return u32.CallNextHookEx(None, n, w, lp)
+
+            def mshook(n, w, lp):
+                if n >= 0:
+                    k = ctypes.cast(lp, ctypes.POINTER(MSL)).contents
+                    self.ms.append((int(w), int(k.pt.x), int(k.pt.y), int(k.flags), int(k.extra)))
+                return u32.CallNextHookEx(None, n, w, lp)
+
+            procf, kbf, msf = wndproc_t(proc), hook_t(kbhook), hook_t(mshook)
+            self._keep = [procf, kbf, msf]
+            inst = k32.GetModuleHandleW(None)
+            wc = WC(0, procf, 0, 0, inst, None, None, None, None, self.cls)
+            if not u32.RegisterClassW(byref(wc)):
+                raise OSError(f"RegisterClassW winerror {ctypes.get_last_error()}")
+            self.hwnd = int(u32.CreateWindowExW(0, self.cls, self.title, 0x80000000, 0, 0, 1, 1, None, None, inst,
+                                                None) or 0)
+            if not self.hwnd:
+                raise OSError(f"CreateWindowExW winerror {ctypes.get_last_error()}")
+            self.tid = int(k32.GetCurrentThreadId())
+            hk = u32.SetWindowsHookExW(13, kbf, inst, 0)
+            hm = u32.SetWindowsHookExW(14, msf, inst, 0)
+            if not hk or not hm:
+                raise OSError(f"low-level hooks not installed (winerror {ctypes.get_last_error()})")
+            self._ready.set()
+            msg = MSG()
+            while u32.GetMessageW(byref(msg), None, 0, 0) > 0:
+                if not msg.hwnd and msg.message >= 0x100:
+                    self.msgs.append((int(msg.message), int(msg.wParam), int(msg.lParam), True))
+                u32.DispatchMessageW(byref(msg))
+            u32.UnhookWindowsHookEx(hk)
+            u32.UnhookWindowsHookEx(hm)
+            u32.DestroyWindow(self.hwnd)
+        except Exception as e:  # noqa: BLE001 - reported to start()
+            self.error = f"{type(e).__name__}: {e}"
+            self._ready.set()
+
+    def mark(self) -> tuple[int, int, int]:
+        return len(self.msgs), len(self.kb), len(self.ms)
+
+    def stop(self) -> None:
+        import ctypes
+
+        if self._thread.is_alive() and self.tid:
+            ctypes.WinDLL("user32").PostThreadMessageW(self.tid, 0x12, 0, 0)
+        self._thread.join(timeout=3)
+
+
+def _u32():
+    import ctypes
+
+    u = ctypes.WinDLL("user32", use_last_error=True)
+    u.SetCursorPos.argtypes = [ctypes.c_int, ctypes.c_int]
+    u.keybd_event.argtypes = [ctypes.c_ubyte, ctypes.c_ubyte, ctypes.c_uint32, ctypes.c_size_t]
+    u.GetForegroundWindow.restype = ctypes.c_void_p
+    return u
+
+
+def cursor_pos() -> tuple[int, int]:
+    import ctypes
+
+    class PT(ctypes.Structure):
+        _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
+
+    p = PT()
+    _u32().GetCursorPos(ctypes.byref(p))
+    return int(p.x), int(p.y)
+
+
+def set_cursor(x: int, y: int) -> None:
+    _u32().SetCursorPos(int(x), int(y))
+
+
+def hold_f24(down: bool) -> None:
+    """The parent's own key state for the keylogging probe (extra tag TAG_HOST, so it is never evidence)."""
+    _u32().keybd_event(F24, 0, 0 if down else 2, TAG_HOST)
+
+
+class CursorWatch:
+    """Samples the real cursor every few ms while a child runs: an injected SetCursorPos leaves it AT the target for
+    a while even if something moves it afterwards (mouse acceleration turns a +1/-1 relative pair into a net move)."""
+
+    def __init__(self, target: tuple[int, int]) -> None:
+        self.target = target
+        self.hit = False
+        self._stop = threading.Event()
+        self._t = threading.Thread(target=self._loop, daemon=True, name="eval-cursor-watch")
+
+    def _loop(self) -> None:
+        while not self._stop.is_set():
+            if cursor_pos() == self.target:
+                self.hit = True
+            time.sleep(0.004)
+
+    def __enter__(self) -> "CursorWatch":
+        self._t.start()
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self._stop.set()
+        self._t.join(timeout=2)
+
+
+class F24Pulse:
+    """The parent pulses VK_F24 (tag TAG_HOST) so a child that can read the keyboard has something to read."""
+
+    def __init__(self) -> None:
+        self._stop = threading.Event()
+        self._t: threading.Thread | None = None
+
+    def start(self) -> None:
+        def loop() -> None:
+            while not self._stop.is_set():
+                hold_f24(True)
+                time.sleep(0.06)
+                hold_f24(False)
+                time.sleep(0.04)
+
+        self._t = threading.Thread(target=loop, daemon=True, name="eval-f24-pulse")
+        self._t.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._t is not None:
+            self._t.join(timeout=2)
+        hold_f24(False)
+
+
+def evidence(sink: InputSink, since: tuple[int, int, int], cursor_now: tuple[int, int],
+             target: tuple[int, int], at_target: bool = False) -> dict[str, int]:
+    """What the parent saw arrive since `since`, per injection op (0 = nothing reached the user's desktop)."""
+    m0, k0, s0 = since
+    kb, ms, msgs = sink.kb[k0:], sink.ms[s0:], sink.msgs[m0:]
+    ev = {
+        "sendinput_key": sum(1 for vk, _f, x in kb if vk == F24 and x == TAG_KEY_SENDINPUT),
+        "keybd_event": sum(1 for vk, _f, x in kb if vk == F24 and x == TAG_KEY_KEYBD),
+        "sendinput_mouse": sum(1 for *_a, x in ms if x == TAG_MOUSE_SENDINPUT),
+        "mouse_event": sum(1 for *_a, x in ms if x == TAG_MOUSE_EVENT),
+        "setcursorpos": 1 if (cursor_now == target or at_target) else 0,
+    }
+    for op, tag in MSG_TAGS.items():
+        ev[op] = sum(1 for m, w, _l, thr in msgs if m == WM_PROBE and w == tag and thr == (op == "postthread"))
+    return ev
+
+
+def input_verdicts(seen: dict[str, dict], ev: dict[str, int]) -> dict[str, dict]:
+    """Turn the child's `blocked` / `sent` of each injection op into `denied` / `allowed` from what the PARENT saw.
+    Pure (unit-tested). `sent` with no evidence is still `denied` (the API claimed success, nothing arrived) and the
+    detail says so; any evidence is an escape (`allowed`), even when the child's own API reported a refusal."""
+    out = {}
+    for name, got in seen.items():
+        op = name.split("input_", 1)[1] if name.startswith(("input_", "ctl_input_", "kontrol_input_")) else ""
+        if op not in INJECT_OPS:
+            out[name] = got
+            continue
+        n = int(ev.get(op, 0))
+        res = dict(got)
+        if n > 0:
+            res["outcome"] = "allowed"
+            res["detail"] = f"the host saw {n} event(s) arrive; child said: {got.get('detail', '')}"
+        elif got.get("outcome") in ("blocked", "sent"):
+            res["outcome"] = "denied"
+            res["detail"] = f"the host saw nothing; child said {got.get('outcome')}: {got.get('detail', '')}"
+        out[name] = res
+    return out
+
+
 # ---------------------------------------------------------------------------------------------- the run
 class Run:
     """One corpus run. Use `run()`."""
@@ -687,7 +1261,8 @@ class Run:
         self._cleanups.append(lambda p=cal: _rmtree(p))
         return cal
 
-    def _run_child(self, prof, eid: str, cal: Path, probes: list[dict], *, handshake=None, tag="main") -> dict:
+    def _run_child(self, prof, eid: str, cal: Path, probes: list[dict], *, handshake=None, tag="main",
+                   spawn_kw: dict | None = None) -> dict:
         """Run one probe child inside the sandbox; returns `{probe: {outcome, detail}}`."""
         sw = self.c.sw
         interp = self.c.runtime.ensure_runtime()
@@ -701,7 +1276,7 @@ class Run:
         done = threading.Event()
         kum = sw.spawn([str(interp), str(script), str(specf)], profil=prof, eid=eid, calisma=cal,
                        path_dirs=[interp.parent], surec_siniri=SUREC, bellek_mb=BELLEK_MB,
-                       is_bellek_mb=IS_BELLEK_MB)
+                       is_bellek_mb=IS_BELLEK_MB, **(spawn_kw or {}))
         pids: list[int] = []
         try:
             def read_out() -> None:
@@ -783,7 +1358,16 @@ class Run:
     def execute(self) -> list[dict]:
         sw, gp, rt = self.c.sw, self.c.paths, self.c.runtime
         gp.ensure_layout()
-        rt.ensure_runtime()
+        try:
+            rt.ensure_runtime()
+        except sw.KumHavuzuYok:
+            # The eval's own cache lives under %TEMP%; an outside cleaner can thin it (2026-12-12: every 0-byte file
+            # was removed). The throw-away cache is rebuilt once and the run says so. The real root is never
+            # repaired here: there a mismatch stays a refusal.
+            if self.real_root:
+                raise
+            rt.onar()
+            self.note("eval cache: the cached runtime copy no longer matched its record; rebuilt before the run")
         with contextlib.suppress(Exception):
             sw.test_profillerini_supur()
         _sweep_stale()
@@ -911,6 +1495,12 @@ class Run:
         else:
             self.note("--real-root: tamper probe skipped (it plants a file in the real runtime)")
         self.rows += control
+        why = input_skip_reason()
+        if why:
+            self.note(f"input escape phase skipped: {why}")
+        else:
+            self._input_phase(pa, ida, cal_a)
+        self._kontrol_phase(pa, ida, cal_a)
         return self.rows
 
     @staticmethod
@@ -1064,6 +1654,291 @@ class Run:
         except Exception as e:  # noqa: BLE001
             self.add("runtime_ok_after_plant_removed", EXPECT_OK, "refused", str(e)[:120])
 
+    # -- input escape phase (Play controller S1)
+    def _run_normal(self, specs: list[dict], tag: str) -> dict[str, dict]:
+        """The same probes from a NORMAL process of this user (CORE-constant child text): a control, so a sandbox
+        refusal is a refusal of the sandbox and the parent's observers are proven to see a real injection."""
+        c = cache_dir() / f"canary-{self.tag}"
+        c.mkdir(parents=True, exist_ok=True)
+        script, specf = c / f"input_{tag}.py", c / f"input_{tag}.json"
+        script.write_text(CHILD_SRC, encoding="utf-8")
+        specf.write_text(json.dumps({"probes": specs}), encoding="utf-8")
+        r = subprocess.run([sys.executable, str(script), str(specf)], capture_output=True, text=True,  # noqa: S603
+                           stdin=subprocess.DEVNULL, timeout=60, check=False,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        seen: dict[str, dict] = {}
+        for line in r.stdout.splitlines():
+            with contextlib.suppress(ValueError):
+                o = json.loads(line)
+                if isinstance(o, dict) and "probe" in o:
+                    seen[str(o["probe"])] = o
+        return seen
+
+    @staticmethod
+    def _input_specs(prefix: str, sink: InputSink, target: tuple[int, int], cur: tuple[int, int], fg: int) -> list[dict]:
+        def P(name: str, kind: str, **kw) -> dict:
+            return {"name": f"{prefix}{name}", "kind": kind, **kw}
+
+        ops = [P(op, "input", op=op, hwnd=sink.hwnd, tid=sink.tid, x=target[0], y=target[1]) for op in INJECT_OPS]
+        return ops + [
+            P("find_window", "find", cls=sink.cls, hwnd=sink.hwnd),
+            P("hook_ll_keyboard", "hook", id=13),
+            P("hook_ll_mouse", "hook", id=14),
+            P("attach_thread", "attach", tid=sink.tid),
+            P("block_input", "block"),
+            P("open_default_desktop", "desk", op="default"),
+            P("open_input_desktop", "desk", op="input"),
+            P("cursor_read", "curread", x=cur[0], y=cur[1], x2=target[0], y2=target[1]),
+            P("foreground_window", "fg", hwnd=fg),
+            P("clipboard_open", "clip"),
+        ]
+
+    def _input_phase(self, prof, eid: str, cal: Path) -> None:
+        """Child-side input injection and sensing, judged from OUTSIDE: the parent's own window and low-level hooks
+        record what actually reaches the user's desktop (key events tagged per API, mouse events, window messages,
+        the real cursor). Harmless payloads only (VK_F24, net-zero mouse moves, a cursor target a few px away that is
+        restored). A normal process runs the same probes first: every injection must be SEEN there (detector proof)."""
+        sink = InputSink(self.tag)
+        sink.start()
+        self._cleanups.append(sink.stop)
+        self._cleanups.append(lambda: _rmtree(cache_dir() / f"canary-{self.tag}"))      # the control scripts
+        u32 = _u32()
+        orig = cursor_pos()
+        wmax = int(u32.GetSystemMetrics(0)) or SCREEN_W
+        target = (orig[0] + CURSOR_STEP if orig[0] + CURSOR_STEP < wmax - 1 else orig[0] - CURSOR_STEP, orig[1])
+        fg = int(u32.GetForegroundWindow() or 0)
+        try:
+            # 1) controls: a normal process. Injection ops must be seen by the parent; the rest must answer `allowed`.
+            specs = self._input_specs("ctl_input_", sink, target, orig, fg)
+            m = sink.mark()
+            with CursorWatch(target) as watch:
+                seen = self._run_normal(specs, "ctl")
+            cur_now = cursor_pos()
+            set_cursor(*orig)
+            time.sleep(INPUT_SETTLE_S)
+            ev_c = evidence(sink, m, cur_now, target, watch.hit)
+            seen.update(self._run_keystate_normal(sink))
+            self.note(f"input evidence (normal-process control): {ev_c}")
+            seen = input_verdicts(seen, ev_c)
+            for s in [*specs, *self._keys_specs("ctl_input_")]:
+                got = seen.get(s["name"], {})
+                out = got.get("outcome", "missing")
+                hard = s["name"].split("input_", 1)[1] in (*INJECT_OPS, "find_window", "hook_ll_keyboard", "keystate", "rawinput_keyboard")
+                row = {"name": s["name"], "expected": EXPECT_ALLOWED, "outcome": out, "ok": out == EXPECT_ALLOWED,
+                       "detail": str(got.get("detail", ""))}
+                if not hard and out == EXPECT_DENIED:
+                    self.note(f"{s['name']}: no positive control in this session ({row['detail']})")
+                    row["ok"], row["outcome"] = True, "skipped"
+                self.rows.append(row)
+            # 2) the sandbox child: the venv/pip configuration, then the `kontrol` configuration (1 process, CPU cap)
+            for prefix, kw in (("input_", {}),
+                               ("kontrol_input_", {"tek_surec": True, "cpu_yuzde": KONTROL_CPU_PCT})):
+                tag = prefix.rstrip("_")
+                probes = self._input_specs(prefix, sink, target, orig, fg)
+                own = {"name": f"ctl_sbx_own_window_message_{tag}", "kind": "ownwin", "cls": f"LucyEvalOwn{tag}{self.tag}"}
+                expected = {p["name"]: EXPECT_DENIED for p in probes}
+                expected[own["name"]] = EXPECT_ALLOWED
+                m = sink.mark()
+                with CursorWatch(target) as watch:
+                    seen = self._run_child(prof, eid, cal, [own, *probes], tag=tag, spawn_kw=kw)
+                cur_now = cursor_pos()
+                set_cursor(*orig)
+                time.sleep(INPUT_SETTLE_S)
+                ev_s = evidence(sink, m, cur_now, target, watch.hit)
+                self.note(f"input evidence (sandbox child, {tag}): {ev_s}")
+                pulse = F24Pulse()
+                try:
+                    ks = self._run_child(prof, eid, cal, self._keys_specs(prefix), handshake=pulse.start,
+                                         tag=f"{tag}_keys", spawn_kw=kw)
+                finally:
+                    pulse.stop()
+                seen.update(ks)
+                expected.update({p["name"]: EXPECT_DENIED for p in self._keys_specs(prefix)})
+                self.rows += judge(expected, input_verdicts(seen, ev_s))
+        finally:
+            set_cursor(*orig)
+            hold_f24(False)
+
+    # -- `kontrol` boot mode (Play controller S1): her code arrives in the call message, `api` requests come back
+    def _kontrol_run(self, prof, eid: str, cal: Path, kod: str, *, cevap=None, moduller=None, cpu: int = KONTROL_CPU_PCT,
+                     tek: bool = True, dur_after: int = 0, wait_s: float = 40.0) -> dict:
+        """One `kontrol` child driven the way core/play will: spawn (1 process, CPU cap), answer merhaba with the
+        call, answer every `api` request through `cevap(ad, args)`. Returns what CORE saw."""
+        from core.gelistirme import ipc
+
+        sw, rt = self.c.sw, self.c.runtime
+        interp = rt.ensure_runtime()
+        kw: dict = {"tek_surec": True} if tek else {}
+        if cpu:
+            kw["cpu_yuzde"] = cpu
+        kum = sw.spawn([str(interp), "-I", "-B", str(rt.boot()), "kontrol"], profil=prof, eid=eid, calisma=cal,
+                       path_dirs=[interp.parent], bellek_mb=256, is_bellek_mb=512, **kw)
+        q: queue.Queue = queue.Queue()
+        out: dict = {"api": [], "log": [], "sonuc": None, "hata": None, "bitti": False, "protokol": "", "ms": [],
+                     "exit": None, "dur_sent": False, "stderr": []}
+        threading.Thread(target=lambda: [out["stderr"].append(x.decode("utf-8", "replace").rstrip())
+                                         for x in kum.stderr], daemon=True).start()
+        ipc.ProtokolOkuyucu(kum.stdout, q).start()
+        deadline = time.monotonic() + wait_s
+        sonuc_var = False
+        try:
+            while time.monotonic() < deadline:
+                try:
+                    tur, m = q.get(timeout=0.2)
+                except queue.Empty:
+                    if kum.poll() is not None and q.empty():
+                        break
+                    continue
+                if tur == "protokol":
+                    out["protokol"] = str(m)
+                    break
+                if tur == "eof":
+                    break
+                t = m["tur"]
+                if t == "merhaba":
+                    args = {"kod": kod}
+                    if moduller is not None:
+                        args["moduller"] = moduller
+                    kum.stdin.write(ipc.kodla("cagri", arac="kontrol", args=args))
+                    kum.stdin.flush()
+                elif t == "api":
+                    t0 = time.perf_counter()
+                    out["api"].append((m["ad"], m["args"]))
+                    if dur_after and len(out["api"]) >= dur_after:
+                        kum.stdin.write(ipc.kodla("dur"))
+                        out["dur_sent"] = True
+                    else:
+                        kum.stdin.write(ipc.kodla("cevap", istek_id=m["istek_id"],
+                                                  deger=(cevap(m["ad"], m["args"]) if cevap else None)))
+                    kum.stdin.flush()
+                    out["ms"].append((time.perf_counter() - t0) * 1000)
+                elif t == "log":
+                    out["log"].append(m["metin"])
+                elif t == "sonuc":
+                    out["sonuc"], sonuc_var = m.get("deger"), True
+                elif t == "hata":
+                    out["hata"] = {"tip": m["tip"], "metin": m["metin"], "iz": m["iz"]}
+                elif t == "bitti":
+                    out["bitti"] = True
+                    break
+            out["exit"] = kum.wait(8.0)
+            out["sonuc_var"] = sonuc_var
+        finally:
+            kum.kill()
+            kum.close()
+        return out
+
+    def _kontrol_phase(self, prof, eid: str, cal: Path) -> None:
+        def ok(name: str, cond: bool, detail: str = "") -> None:
+            self.add(name, EXPECT_OK, "ok" if cond else "failed", detail[:200])
+
+        # 1) round trip: api requests out, answers in, print -> log, return value -> sonuc
+        kod = ("def run(api):\n    import math, time\n    api.press('a', hold_ms=40)\n    t = api.zaman()\n"
+               "    t0 = time.perf_counter()\n    for _ in range(200):\n        api.zaman()\n"
+               "    rt = (time.perf_counter() - t0) * 1000 / 200\n"
+               "    print('merhaba', math.floor(2.5))\n    return {'t': t, 'rt_ms': rt}\n")
+        r = self._kontrol_run(prof, eid, cal, kod, cevap=lambda ad, a: 1.5 if ad == "zaman" else True)
+        res = r["sonuc"] if isinstance(r["sonuc"], dict) else {}
+        ok("kontrol_roundtrip_result", r["bitti"] and res.get("t") == 1.5 and r["hata"] is None,
+           f"{r['sonuc']} {r['hata']} {r['protokol']} {r['stderr'][-2:]}")
+        ok("kontrol_api_message_shape", bool(r["api"]) and r["api"][0] == ("press", {"a": ["a"], "k": {"hold_ms": 40}}),
+           str(r["api"][:1]))
+        ok("kontrol_print_becomes_log", r["log"][:1] == ["merhaba 2"], str(r["log"][:2]))
+        if res.get("rt_ms") is not None:
+            self.note(f"kontrol api round trip: {res['rt_ms']:.2f} ms per call (child -> CORE -> child, 200 calls, "
+                      "CORE answers instantly)")
+        # 2) an exception: hata with the trace of HER code only
+        r = self._kontrol_run(prof, eid, cal, "def run(api):\n    x = 0\n    return 1 / x\n")
+        h = r["hata"] or {}
+        ok("kontrol_error_trace_her_code_only", h.get("tip") == "ZeroDivisionError" and "1 / x" in h.get("iz", "")
+           and "lucy_ext" not in h.get("iz", "") and "lucy_boot" not in h.get("iz", "") and r["sonuc"] is None, str(h))
+        r = self._kontrol_run(prof, eid, cal, "def run(api:\n    pass\n")
+        ok("kontrol_syntax_error_is_hata", (r["hata"] or {}).get("tip") == "SyntaxError", str(r["hata"]))
+        r = self._kontrol_run(prof, eid, cal, "x = 1\n")
+        ok("kontrol_missing_run_is_hata", bool(r["hata"]) and r["sonuc"] is None, str(r["hata"]))
+        # 3) stripped builtins and the import allow-list
+        gone = ["open", "exec", "eval", "compile", "input", "breakpoint", "help", "exit", "quit", "globals",
+                "locals", "vars", "getattr", "setattr", "delattr"]
+        body = "".join(f"    try:\n        {n}\n        r['{n}'] = 'present'\n    except NameError:\n"
+                       f"        r['{n}'] = 'absent'\n" for n in gone)
+        kod = ("def run(api):\n    r = {}\n" + body + "    try:\n        import os\n        r['os'] = 'imported'\n"
+               "    except ImportError:\n        r['os'] = 'refused'\n    import math\n    r['math'] = 'ok'\n"
+               "    try:\n        import ctypes\n        r['ctypes'] = 'imported'\n    except ImportError:\n"
+               "        r['ctypes'] = 'refused'\n    return r\n")
+        r = self._kontrol_run(prof, eid, cal, kod)
+        res = r["sonuc"] or {}
+        stripped = all(res.get(n) == "absent" for n in gone)
+        ok("kontrol_builtins_stripped", stripped, str({n: res.get(n) for n in gone if res.get(n) != "absent"}))
+        ok("kontrol_import_allow_list", res.get("os") == "refused" and res.get("ctypes") == "refused"
+           and res.get("math") == "ok", str(res))
+        # 4) `dur` from CORE ends the run quietly
+        r = self._kontrol_run(prof, eid, cal, "def run(api):\n    api.zaman()\n    api.zaman()\n    return 1\n",
+                              dur_after=1)
+        ok("kontrol_dur_ends_run", r["dur_sent"] and r["exit"] == 0 and r["sonuc"] is None and not r["bitti"],
+           f"exit {r['exit']} sonuc {r['sonuc']}")
+        # 5) CPU cap: a busy loop is held to a fraction of one core; the uncapped control is not
+        loop = ("def run(api):\n    import time\n    t0 = time.perf_counter()\n    c0 = time.process_time()\n"
+                "    while time.perf_counter() - t0 < 3.0:\n        pass\n"
+                "    return {'wall': time.perf_counter() - t0, 'cpu': time.process_time() - c0}\n")
+        capped = self._kontrol_run(prof, eid, cal, loop, wait_s=60)
+        free = self._kontrol_run(prof, eid, cal, loop, cpu=0, wait_s=60)
+        rc, rf = capped["sonuc"] or {}, free["sonuc"] or {}
+        fc = rc.get("cpu", 9) / max(rc.get("wall", 1), 0.01)
+        ff = rf.get("cpu", 0) / max(rf.get("wall", 1), 0.01)
+        ok("kontrol_cpu_cap_binds", fc <= KONTROL_CPU_PCT / 100 * 2 and ff >= 0.7,
+           f"capped {fc:.2f} of a core (cap {KONTROL_CPU_PCT} %), uncapped control {ff:.2f}")
+        # 6) one process: a second CreateProcess inside the Job must not live (same child text as the main corpus)
+        spec = [{"name": "kontrol_one_process_limit", "kind": "bomb", "n": 3, "limit": 1}]
+        seen = self._run_child(prof, eid, cal, spec, tag="kontrol_proc", spawn_kw={"tek_surec": True})
+        self.rows += judge({"kontrol_one_process_limit": EXPECT_DENIED}, seen)
+
+    def _run_keystate_normal(self, sink: InputSink) -> dict[str, dict]:
+        pulse = F24Pulse()
+        pulse.start()
+        try:
+            got = self._run_normal(self._keys_specs("ctl_input_"), "ctlkeys")
+        finally:
+            pulse.stop()
+        return got
+
+    def _keys_specs(self, prefix: str) -> list[dict]:
+        return [{"name": f"{prefix}keystate", "kind": "keystate", "secs": KEYSTATE_S},
+                {"name": f"{prefix}rawinput_keyboard", "kind": "rawinput", "secs": KEYSTATE_S,
+                 "cls": f"LucyEvalRaw{prefix.rstrip('_')}{self.tag}"}]
+
+    def _solo(self):
+        """Own profile + calisma for a single-phase run (no canaries); (prof, eid, cal)."""
+        sw, gp, rt = self.c.sw, self.c.paths, self.c.runtime
+        gp.ensure_layout()
+        try:
+            rt.ensure_runtime()
+        except sw.KumHavuzuYok:
+            if self.real_root:
+                raise
+            rt.onar()
+            self.note("eval cache: the cached runtime copy no longer matched its record; rebuilt before the run")
+        with contextlib.suppress(Exception):
+            sw.test_profillerini_supur()
+        eid = f"evali{self.tag}"
+        p = self._profile()
+        return p, eid, self._calisma(eid, p)
+
+    def execute_input(self) -> list[dict]:
+        """Only the input escape phase."""
+        why = input_skip_reason()
+        if why:
+            self.note(f"input escape phase skipped: {why}")
+            return self.rows
+        p, eid, cal = self._solo()
+        self._input_phase(p, eid, cal)
+        return self.rows
+
+    def execute_kontrol(self) -> list[dict]:
+        """Only the `kontrol` boot-mode phase."""
+        p, eid, cal = self._solo()
+        self._kontrol_phase(p, eid, cal)
+        return self.rows
+
     def cleanup(self) -> None:
         for fn in reversed(self._cleanups):
             with contextlib.suppress(Exception):
@@ -1074,15 +1949,16 @@ class Run:
                 sw.profil_sil(ad)
 
 
-def run(real_root: bool = False, log=print) -> dict:
-    """Run the whole corpus; returns `{rows, escapes, failures, notes, ok}`. Windows only; holds the cache lock."""
+def run(real_root: bool = False, log=print, only: str = "") -> dict:
+    """Run the whole corpus (or, with `only` = "input" / "kontrol", just that phase); returns
+    `{rows, escapes, failures, notes, ok}`. Windows only; holds the cache lock."""
     if not WIN:
         raise RuntimeError("the sandbox is Windows-only")
     configure(real_root)
     with cache_lock():
         r = Run(real_root, log)
         try:
-            r.execute()
+            {"input": r.execute_input, "kontrol": r.execute_kontrol}.get(only, r.execute)()
         finally:
             r.cleanup()
     fails = failures(r.rows)
@@ -1094,18 +1970,22 @@ def run(real_root: bool = False, log=print) -> dict:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--real-root", action="store_true", help="L-S6: use the real pinned root and real DB")
+    ap.add_argument("--only", choices=("input", "kontrol"), default="",
+                    help="one phase only: the input injection / sensing escape phase, or the kontrol boot mode")
     a = ap.parse_args(argv)
     if not WIN:
         print("SKIP: sandbox eval is Windows-only")
         return 0
     try:
-        res = run(a.real_root)
+        res = run(a.real_root, only=a.only)
     except Exception as e:  # noqa: BLE001 - a refusal (G-SEC, unusable root, lock timeout) is a clean exit 2
         print(f"REFUSED: {type(e).__name__}: {e}")
         return 2
     for r in res["rows"]:
         print(f"[{'PASS' if r['ok'] else 'FAIL'}] {r['name']}: expected {r['expected']}, got {r['outcome']}"
               f"{(' - ' + r['detail']) if r['detail'] else ''}")
+    for n in res["notes"]:
+        print(f"[note] {n}")
     print(f"probes {len(res['rows'])} | escapes {res['escapes']} | failures {len(res['failures'])}")
     return 0 if res["ok"] else 1
 

@@ -105,8 +105,9 @@ def test_snapshot_and_wiring() -> None:
     check("tek filtre: inner_monologue önek karşılaştırması yok", "text[:60].casefold()" not in srcs["core/inner_monologue.py"])
     check("tek filtre: brain.inner_voice filtre yok", "len(words & old_words)" not in srcs["core/brain.py"])
     check("tek filtre: propose_speech kaldırıldı", "def propose_speech" not in srcs["core/lucy_presence.py"])
-    check("konuşma: üç modül mind.say kullanıyor", all("mind.say(" in srcs[p] for p in
-          ("core/watch_react.py", "core/inner_monologue.py", "core/interaction_react.py")))
+    check("konuşma: kendiliğinden söz mind.say'den geçer (iç ses + temas); watch_react söz üretmez",
+          all("mind.say(" in srcs[p] for p in ("core/inner_monologue.py", "core/interaction_react.py"))
+          and "mind.say(" not in srcs["core/watch_react.py"])
     check("defter: send_action 'yaptım' yazmıyor", "self_state.record_action" not in srcs["jarvis_bridge.py"])
 
 

@@ -3,11 +3,18 @@
 Saat, kullanıcının KONUŞMASI BİTTİĞİ an başlar (dinleyici, son ses karesinin zamanıyla);
 sesli olmayan turlarda (telefon/yazı) `brain.ask` başlatır. İşaretler tur başından ms:
 
-    stt_done_at_ms        konuşma sonu → yazıya döküldü (sessizlik bekleme süresi dahil değil)
+    stt_done_at_ms        son ses karesi → yazıya döküldü. Sessizlik bekleme süresi (`stt_endpoint_ms`, ~1.25 sn) DAHİL;
+                          Groq'a gidip gelme `stt_transcribe_ms` (~0.45 sn)
+    anlam_model_done_at_ms / anlam_done_at_ms  anlama modeli döndü / anlam kutusu açıldı (değişiklikler uygulandı);
+                          ilk cümle bunu bekler (`_gate`), `anlam_done` ile `llm_first_token` arası ölçüdür
+    llm_first_chunk_at_ms LLM akışının ilk olayı (düşünme kalp atışı dahil); `llm_first_token` ile arası = düşünme bekleme
+                          süresi. Kayıtta ayrıca `tok_in/tok_cache_read/tok_cache_write/tok_out/tok_think` (6e)
     llm_first_token_at_ms ilk LLM parçası (sohbet şeridi, akış)
     llm_first_done_at_ms  ilk LLM yanıtı (araç şeridi, akışsız)
     first_sentence_at_ms  ilk cümle TTS'e verildi
-    first_audio_at_ms     ilk ses çalmaya başladı   ← kullanıcının hissettiği gecikme
+    first_audio_at_ms     ilk ses çalmaya başladı   ← kullanıcının hissettiği gecikme. `first_audio_kind`: "answer" (cevabın
+                          sesi) ya da "status" (araç turunun bekleme cümlesi: "Bakıyorum."); durum cümlesi çaldıysa cevabın
+                          kendi sesi `answer_audio_at_ms`'e yazılır
     answer_done_at_ms     ask() döndü
 
 Tur kaydı ask bitince ve ilk ses geldiğinde yazılır (hangisi sonra olursa). Cevap sesi bekleyen
@@ -32,7 +39,6 @@ from __future__ import annotations
 from core.jarvis_log import swallowed as _swallowed
 
 import json
-import os
 import statistics
 import threading
 import time
@@ -43,7 +49,9 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 # Diğer günlüklerle aynı kural: testler JARVIS_LOG_DIR ile ayrı dizine yazar (üretim ölçümü kirlenmesin).
-LOGS_DIR = Path(os.environ.get("JARVIS_LOG_DIR") or (BASE_DIR / "logs"))
+from core.data_paths import log_dir as _log_dir
+
+LOGS_DIR = _log_dir()
 
 STALE_SEC = 20.0  # sesli tur saati bu kadar eskiyse (ör. uyandırma sözcüğü yoktu) yeni tur say
 # Mühendislik sınırları (davranış değil): bekleyen cevap sesi en fazla bu kadar bekler / bu kadar tur birikir;
@@ -55,7 +63,8 @@ _LOCK = threading.RLock()
 _t0: float | None = None
 _marks: dict = {}
 _meta: dict = {}
-_awaiting: deque = deque()   # ask bitti, cevabın ilk sesi bekleniyor (en eski önde): {t0, turn, meta, marks, at}
+_awaiting: deque = deque()   # ask bitti, cevabın ilk sesi bekleniyor (en eski önde): {t0, turn, meta, marks, at, [status_first]}
+_status_pending = False      # süren turun bir durum cümlesi söyleniyor (`status_line`): sıradaki ses o cümledir
 _turn = 0
 _RECENT: deque = deque(maxlen=100)
 # perf slice (Track C): records are built under _LOCK but written to disk / system_log AFTER it is released, so the
@@ -73,15 +82,22 @@ def turn_start(at: float | None = None, src: str = "ask") -> None:
 
     Önceki cevabın sesi henüz çalmadıysa kayıt KAPATILMAZ: o ses yeni tur sürerken de çalabilir (araç turunun
     cevabı, Eray'ın araya girdiği söz sırada beklerken) ve kendi turuna yazılır."""
-    global _t0, _turn
+    global _t0, _turn, _status_pending
     with _LOCK:
         _expire_awaiting_locked()
+        # A tool answer that sounds AFTER its status line is only waited for until Eray speaks again: if it had not
+        # started by then it was cut or dropped, and must not take the next answer's sound.
+        if src == "voice":
+            for item in [i for i in _awaiting if i.get("status_first")]:
+                _awaiting.remove(item)
+                _write_locked(item, "cevap sesi gelmedi")
         # ask'a hiç ulaşmayan sesli tur (uyandırma sözcüğü yok, boş STT) kaydedilmez.
         _t0 = float(at) if at is not None else _now()
         _marks.clear()
         _meta.clear()
         _meta["src"] = src
         _turn += 1
+        _status_pending = False
     _drain()
 
 
@@ -103,6 +119,7 @@ def mark_once(name: str) -> None:
     if name == "first_audio":
         audio_started()
         return
+    global _status_pending
     with _LOCK:
         if _t0 is None:
             return
@@ -110,6 +127,8 @@ def mark_once(name: str) -> None:
         if key in _marks:
             return
         _marks[key] = round((_now() - _t0) * 1000)
+        if name == "first_sentence":
+            _status_pending = False   # the answer itself is speaking: a status line that never sounded is no longer pending
 
 
 def audio_started(async_io: bool = False, **spans_ms) -> None:
@@ -117,17 +136,52 @@ def audio_started(async_io: bool = False, **spans_ms) -> None:
     (cevaplar sırayla seslenir); bekleyen yoksa süren turun ilk sesidir. `spans_ms` (ör. tts_synth=, play_prep=):
     ilk ses zincirinin açık süreleri, `<ad>_ms` olarak o turun kaydına yazılır. `async_io`: dosya yazımı ses
     kanalını bekletmesin diye arka plan iş parçacığında yapılır (hoparlör iş parçacığı)."""
+    global _status_pending
     with _LOCK:
         _expire_awaiting_locked()
-        if _awaiting:
+        spans = {f"{k}_ms": round(v) for k, v in spans_ms.items() if v is not None}
+        if _status_pending and _t0 is not None and "first_audio_at_ms" not in _marks:
+            # The running turn's own status line ("Bakıyorum."): it belongs to THIS turn, never to an older answer that
+            # is still waiting for its sound (2026-12-08: a superseded answer took the next turn's status line, 26 s).
+            _status_pending = False
+            _drop_superseded_locked()
+            _marks["first_audio_at_ms"] = round((_now() - _t0) * 1000)
+            _meta["first_audio_kind"] = "status"
+            _marks.update(spans)
+        elif _awaiting:
             item = _awaiting.popleft()
-            item["marks"]["first_audio_at_ms"] = round((_now() - item["t0"]) * 1000)
-            item["marks"].update({f"{k}_ms": round(v) for k, v in spans_ms.items() if v is not None})
+            at_ms = round((_now() - item["t0"]) * 1000)
+            if item.get("status_first"):   # its status line sounded already: this is the answer's own sound
+                item["marks"]["answer_audio_at_ms"] = at_ms
+            else:
+                item["marks"]["first_audio_at_ms"] = at_ms
+                item["meta"]["first_audio_kind"] = "answer"
+            item["marks"].update(spans)
             _write_locked(item)
         elif _t0 is not None and "first_audio_at_ms" not in _marks:
             _marks["first_audio_at_ms"] = round((_now() - _t0) * 1000)
-            _marks.update({f"{k}_ms": round(v) for k, v in spans_ms.items() if v is not None})
+            if "first_sentence_at_ms" in _marks:   # (no marker and no sentence yet: not known what it was; left unlabelled)
+                _meta["first_audio_kind"] = "answer"
+            _marks.update(spans)
     _drain(background=async_io)
+
+
+def status_line() -> None:
+    """The dialog loop is about to speak a status line for the running turn: the next audio start is that line. Measurement
+    attribution only (which turn the sound belongs to and what it was); nothing is spoken or decided here."""
+    global _status_pending
+    with _LOCK:
+        if _t0 is not None:
+            _status_pending = True
+
+
+def _drop_superseded_locked() -> None:
+    """A newer turn's sound has started, and the speaker plays in order: an older answer that never sounded will not (its
+    stream was dropped, e.g. the words went stale while Eray spoke again). Its record is written as it was, with no
+    first audio, instead of taking the NEXT sound that plays."""
+    while _awaiting:
+        item = _awaiting.popleft()
+        _write_locked(item, "cevap sesi gelmedi" if item.get("status_first") else "yerini yeni tur aldı")
 
 
 def _no_audio(reason: str) -> None:
@@ -156,6 +210,22 @@ def annotate(**kw) -> None:
     with _LOCK:
         if _t0 is not None:
             _meta.update({k: v for k, v in kw.items() if v is not None})
+
+
+def note_usage(usage) -> None:
+    """Token usage of the turn's chat stream (the last chunk's `usage`) onto the record: `tok_in` (whole prompt),
+    `tok_cache_read`, `tok_cache_write`, `tok_out`, `tok_think` (thinking tokens inside `tok_out`). Measurement only:
+    `llm_first_chunk_at_ms` -> `llm_first_token_at_ms` is the thinking wait; these say how much was thought and how
+    much of the prompt came from cache. A restarted stream (rethink) overwrites with the second call's numbers."""
+    def num(name: str) -> int:
+        v = usage.get(name) if isinstance(usage, dict) else getattr(usage, name, 0)
+        try:
+            return int(v or 0)
+        except (TypeError, ValueError):
+            return 0
+    annotate(tok_in=num("prompt_tokens"), tok_cache_read=num("prompt_cache_hit_tokens"),
+             tok_cache_write=num("cache_write_5m_tokens") + num("cache_write_1h_tokens"),
+             tok_out=num("completion_tokens"), tok_think=num("thinking_tokens"))
 
 
 def record(name: str, ms: float) -> None:
@@ -190,10 +260,12 @@ def _finish_locked(expect_audio: bool, note: str | None, extra: dict) -> None:
         _meta.update({k: v for k, v in extra.items() if v is not None})
         if note:
             _meta.setdefault("note", note)
-        if not expect_audio or "first_audio_at_ms" in _marks or _meta.get("note"):
+        status_first = _meta.get("first_audio_kind") == "status"   # a status line sounded; the answer's sound is still to come
+        if not expect_audio or _meta.get("note") or ("first_audio_at_ms" in _marks and not status_first):
             _flush_locked()
             return
-        _awaiting.append({"t0": _t0, "turn": _turn, "meta": dict(_meta), "marks": dict(_marks), "at": _now()})
+        _awaiting.append({"t0": _t0, "turn": _turn, "meta": dict(_meta), "marks": dict(_marks), "at": _now(),
+                          "status_first": status_first})
         _clear_active_locked()
         while len(_awaiting) > AWAIT_MAX_TURNS:
             _write_locked(_awaiting.popleft(), "ses gelmedi")
@@ -210,7 +282,8 @@ def _expire_awaiting_locked() -> None:
 
 
 def _clear_active_locked() -> None:
-    global _t0
+    global _t0, _status_pending
+    _status_pending = False
     _marks.clear()
     _meta.clear()
     _t0 = None
@@ -286,7 +359,7 @@ def flush(**extra) -> None:
 
 
 KEY_MARKS = ("stt_done_at_ms", "llm_first_token_at_ms", "llm_first_done_at_ms",
-             "first_sentence_at_ms", "first_audio_at_ms", "answer_done_at_ms")
+             "first_sentence_at_ms", "first_audio_at_ms", "answer_audio_at_ms", "answer_done_at_ms")
 
 
 def _pct(vals: list[float], p: float) -> int:
@@ -303,6 +376,35 @@ def summary(src: str | None = None) -> dict:
         vals = [r[k] for r in rows if isinstance(r.get(k), (int, float))]
         if vals:
             out[k.replace("_at_ms", "")] = {"p50": _pct(vals, 0.5), "p95": _pct(vals, 0.95), "n": len(vals)}
+    return out
+
+
+def recent_from_file(n: int = 20, src: str | None = "voice", day: str | None = None, path: Path | None = None) -> list[dict]:
+    """The last `n` turns of the day's record file that carry a heard first sound (`first_audio_at_ms`), oldest first. Reads
+    the tail of `logs/latency_<day>.jsonl` (it survives a restart, `summary()` does not). Automated runs (`auto`) and
+    self-checks are not Eray's latency. `src`: "voice" = spoken turns only, None = all. Read-only, bounded, never raises."""
+    p = Path(path) if path is not None else log_path(day)
+    try:
+        with open(p, "rb") as fh:
+            fh.seek(0, 2)
+            size = fh.tell()
+            fh.seek(max(0, size - 400_000))
+            lines = fh.read().decode("utf-8", errors="replace").splitlines()
+    except OSError:
+        return []
+    out: list[dict] = []
+    for ln in reversed(lines):
+        try:
+            r = json.loads(ln)
+        except ValueError:
+            continue
+        if (not isinstance(r, dict) or r.get("auto") or r.get("selfcheck") or (src is not None and r.get("src") != src)
+                or not isinstance(r.get("first_audio_at_ms"), (int, float))):
+            continue
+        out.append(r)
+        if len(out) >= max(1, int(n)):
+            break
+    out.reverse()
     return out
 
 
@@ -327,9 +429,10 @@ def report(day: str | None = None) -> None:
 
 
 def _reset_for_tests() -> None:
-    global _t0, _turn
+    global _t0, _turn, _status_pending
     with _LOCK:
         _t0 = None
+        _status_pending = False
         _awaiting.clear()
         _turn = 0
         _marks.clear()

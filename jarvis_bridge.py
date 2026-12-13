@@ -78,9 +78,13 @@ def set_pose(pose: str, source: str = "auto", reason: str = "bridge"):
     return posture.request(str(pose or "standing"), source, reason)
 
 
-def _send(payload: dict):
+def _send(payload: dict) -> bool:
+    """Queue a payload for every client. True = handed to the event loop (delivery to a client is not known here);
+    False = no loop to carry it (nothing left the process)."""
     if broadcast is not None and _loop and _loop.is_running():
         asyncio.run_coroutine_threadsafe(broadcast(payload), _loop)
+        return True
+    return False
 
 
 def _remember(key: str, value: str):
@@ -205,27 +209,40 @@ def send_lucy_event(payload: dict):
     _send({"type": "lucy_event", **payload})
 
 
-def send_chat(role: str, text: str):
-    """Telefon/arayüzde sohbet balonu göstermek için ('user' | 'assistant' | 'system')."""
+def send_chat(role: str, text: str, tur: str | None = None):
+    """Telefon/arayüzde sohbet balonu göstermek için ('user' | 'assistant' | 'system'). `tur`: gist kaydındaki tür
+    etiketi; verilmezse memory_gist kendi bağlamından türetir (cevap / kendiliğinden)."""
     text = (text or "").strip()
     if not text:
         return
+    entry = None
     try:
         import server
-        server.remember_chat(role, text)
+        entry = server.remember_chat(role, text)
     except Exception:
         _swallowed()
     try:
         from core import memory_gist
-        memory_gist.append_turn(role, text)
+        if tur:
+            memory_gist.append_turn(role, text, tur=tur)
+        else:
+            memory_gist.append_turn(role, text)
     except Exception:
         _swallowed()
-    _send({"type": "chat", "role": role, "text": text})
+    payload = {"type": "chat", "role": role, "text": text}
+    if isinstance(entry, dict) and entry.get("id"):
+        payload["id"] = entry["id"]
+    _send(payload)
 
 
 def send_status(text: str):
     """Kısa durum satırı (ör. 'Ekrana bakıyorum', '3/5. adım')."""
     _send({"type": "status", "value": text or ""})
+
+
+def send_ui_event(payload: dict) -> bool:
+    """A UI message for every view (the stage surface and subtitles: core/stage; the pages only render it)."""
+    return _send(payload) if isinstance(payload, dict) and payload.get("type") else False
 
 
 def send_lucy_state(state: dict):
@@ -234,15 +251,97 @@ def send_lucy_state(state: dict):
         _send({"type": "lucy_state", **state})
 
 
-def send_action(action_id: str, params: dict | None = None, source: str = "auto"):
+class ActionResult:
+    """What `send_action` tells its caller: `ok` = the body took the action (sent; the frontend's `action_done` is
+    still the proof it was played, see the ActionLedger), else `reason` says why it was NOT done. Truthy when taken."""
+    __slots__ = ("ok", "reason")
+
+    def __init__(self, ok: bool, reason: str = ""):
+        self.ok = bool(ok)
+        self.reason = str(reason or "")
+
+    def __bool__(self) -> bool:
+        return self.ok
+
+    def __repr__(self) -> str:
+        return f"ActionResult(ok={self.ok}, reason={self.reason!r})"
+
+
+def _refused(action_id, reason: str) -> ActionResult:
+    """The body did not take the action: it is journalled as NOT done with the reason (her snapshot says so, she
+    never claims it), and the caller gets a falsy result."""
+    try:
+        from core.mind import actions
+        actions.refused(str(action_id or ""), reason)
+    except Exception:  # noqa: BLE001 — the refusal trace never changes the refusal
+        _swallowed()
+    return ActionResult(False, reason)
+
+
+def _own_move_params(action_id: str, params: dict | None) -> tuple[dict, str]:
+    """One of her own moves (`own_*`, `core/mind/own_moves`) -> the action params the body plays:
+    {"clip": "lucyclip:<id>@<rev>", "layer", "expr"}, or ({}, why it cannot be played). Without `params["rev"]` the
+    latest KEPT revision plays; with an explicit `rev` that revision (kept, or the draft carrying it: `try_move`)."""
+    try:
+        from core.mind import own_moves
+
+        want = (params or {}).get("rev")
+        rev = None
+        if want is not None:
+            if isinstance(want, bool) or not str(want).strip().isdigit() or int(want) < 1:
+                return {}, "hareketin revizyonu geçersiz"
+            rev = int(want)
+        clip = own_moves.get(action_id, rev)
+        if clip is None:
+            if rev is None and own_moves.draft(action_id) is not None:
+                return {}, "bu hareket henüz saklanmadı (yalnız taslak var); denemek için revizyonunu ver ya da önce sakla"
+            return {}, "böyle bir hareket yok ya da silinmiş"
+        rev = int(clip.get("rev") or 0)
+        comp = own_moves.compiled(action_id, rev)
+        if comp is None or rev < 1:
+            return {}, "hareket oynatılacak biçime çevrilemedi"
+        return {"clip": f"lucyclip:{action_id}@{rev}", "layer": str(clip.get("layer") or "upper"),
+                "expr": bool(comp.get("expr"))}, ""
+    except (ImportError, OSError, ValueError, TypeError, KeyError):
+        _swallowed()
+        return {}, "hareket kütüphanesi okunamadı"
+
+
+def send_action(action_id: str, params: dict | None = None, source: str = "auto") -> ActionResult:
     """Avatara aksiyon komutu gönderir (git/dön/takla/zıplama/dans...).
 
     Duruş değiştiren aksiyonlar (otur/yat/kalk/küs) klip olarak gönderilmez;
     duruş otoritesine (PostureMachine) istek olarak gider. `source`: sesli
     kullanıcı komutu için "user", LLM direktifi için "rule".
+
+    An `own_*` id is one of her own moves: it is looked up in the library and goes out with `params` {clip, layer, expr}
+    (`_own_move_params`; the caller's only param is an optional `rev`); an unknown / deleted one is refused.
+
+    Returns an `ActionResult` (truthy = the body took it). A refusal (action switched off, no body to send to,
+    posture authority said no, no window to sit on) is also written to the ActionLedger as "not done" + reason.
     """
     if not action_id:
-        return
+        return ActionResult(False, "hareket adı yok")
+    if source != "user":
+        # The one switch-off list (config/body_off.json): her own and the conversation brain's picks skip a move
+        # that is marked broken; Eray's own command still plays it.
+        try:
+            from core.mind import gesture_catalog
+            why = gesture_catalog.off_reason(str(action_id))
+        except (ImportError, OSError, ValueError, TypeError, AttributeError):
+            _swallowed()
+            why = ""
+        if why:
+            try:
+                from core.system_log import system_log
+                system_log("info", "beden", f"kapalı hareket atlandı ({source}): {action_id}")
+            except (ImportError, OSError, ValueError, TypeError):
+                _swallowed()
+            return _refused(action_id, f"bu hareket kapalı: {why}")
+    if str(action_id).startswith("own_"):
+        params, why = _own_move_params(str(action_id), params)
+        if why:
+            return _refused(action_id, why)
     if str(action_id) == "sit_on_window":
         # Pencere kenarına oturma kabuk işidir (konum + kenar takibi); sonucu ActionLedger'a yazılır.
         try:
@@ -250,25 +349,40 @@ def send_action(action_id: str, params: dict | None = None, source: str = "auto"
             actions.pending("sit_on_window")
             if window_command({"op": "sit_on_window", "source": source}) is None:
                 actions.fail("sit_on_window", "masaüstü penceresi yok")
+                return ActionResult(False, "masaüstü penceresi yok")
         except Exception:
             _swallowed()
-        return
+            return _refused(action_id, "oturma isteği gönderilemedi")
+        return ActionResult(True)
     try:
         from core import posture
         target = posture.posture_for_action(action_id)
         if target:
-            posture.request(target, source, f"aksiyon:{action_id}")
-            return
+            d = posture.request(target, source, f"aksiyon:{action_id}")
+            if d is None:
+                # The shell took the request and decides on its queue; the decision is side-effect free, so ask it
+                # the same question to learn a refusal (the shell traces its own).
+                try:
+                    src = source if source in posture.PRIORITY else "auto"
+                    d = posture.get_machine().decide(target, src)
+                except Exception:  # noqa: BLE001 — the question for the refusal reason only; the shell traces its own
+                    _swallowed()
+                    d = None
+            if d is not None and not d.accepted:
+                return _refused(action_id, f"duruş reddetti: {d.reason}")
+            return ActionResult(True)
         posture.set_overlay("acting")
     except Exception:
         _swallowed()
-    _send({"type": "action", "id": str(action_id), "params": params or {}})
+    if not _send({"type": "action", "id": str(action_id), "params": params or {}}):
+        return _refused(action_id, "beden bağlantısı yok")
     try:
         # "Yaptım" ancak frontend `action_done` ile doğrulayınca kaydedilir (ActionLedger).
         from core.mind import actions
         actions.pending(str(action_id), params or {})
     except Exception:
         _swallowed()
+    return ActionResult(True)
 
 
 _POSITIVE = ("harika", "süper", "güzel", "tebrik", "sevindim", "yaşasın", "mükemmel", "keyifli", "komik", "haha")
@@ -304,10 +418,14 @@ def infer_emotion(text: str) -> str:
     return "neutral"
 
 
-def send_amplitude(level: float):
-    """0.0 - 1.0 arası ağız açıklığı gönderir."""
+def send_amplitude(level: float, tone: float | None = None):
+    """Mouth opening 0..1 from the real sound; `tone` 0..1 = how bright the sound is right now (spectral centroid:
+    low = rounded o/u, high = spread e/i/s), so the mouth shape follows the sound, not a timer."""
     clamped = max(0.0, min(1.0, float(level)))
-    _send({"type": "lip_sync", "value": clamped})
+    msg = {"type": "lip_sync", "value": clamped}
+    if tone is not None:
+        msg["tone"] = round(max(0.0, min(1.0, float(tone))), 3)
+    _send(msg)
 
 
 def resample_wav(wav_bytes: bytes, target_rate: int = 24000) -> bytes:
@@ -386,7 +504,43 @@ def compute_rms_envelope(wav_bytes: bytes, fps: int = 40) -> list[float]:
     peak = max(envelope) if envelope else 0.0
     if peak > 0.02:
         envelope = [min(1.0, (v / peak) ** 0.85) for v in envelope]
+        # Silence is a closed mouth: frames under the gate (pauses between words, breath, room noise) are a hard 0,
+        # the rest is rescaled from the gate up so a soft syllable still opens a little (Eray 2026-11-29: the mouth
+        # never closed between words).
+        envelope = [0.0 if v < _LIP_GATE else (v - _LIP_GATE) / (1.0 - _LIP_GATE) for v in envelope]
     return envelope
+
+
+_LIP_GATE = 0.22   # engineering: share of the clip's peak (after the 0.85 curve) below which the mouth is shut
+
+
+def compute_mouth_tone(wav_bytes: bytes, fps: int = 40) -> list[float]:
+    """Per frame (same grid as `compute_rms_envelope`) how bright the sound is, 0..1: the spectral centroid under
+    4 kHz mapped from 700 Hz (dark: o/u) to 2300 Hz (bright: e/i). Language-free; [] when unreadable."""
+    try:
+        with wave.open(io.BytesIO(wav_bytes), "rb") as wf:
+            rate, width, channels = wf.getframerate(), wf.getsampwidth(), wf.getnchannels()
+            raw = wf.readframes(wf.getnframes())
+    except (wave.Error, EOFError, OSError):
+        return []
+    dtype = np.int16 if width == 2 else np.int8
+    x = np.frombuffer(raw, dtype=dtype).astype(np.float32)
+    if channels > 1:
+        x = x.reshape(-1, channels).mean(axis=1)
+    step = max(1, int(rate / fps))
+    out: list[float] = []
+    for i in range(0, len(x), step):
+        chunk = x[i:i + step]
+        if chunk.size < 16:
+            out.append(out[-1] if out else 0.5)
+            continue
+        mag = np.abs(np.fft.rfft(chunk * np.hanning(chunk.size)))
+        f = np.fft.rfftfreq(chunk.size, 1.0 / rate)
+        band = f < 4000.0                      # the voice's formant range (hiss above it is not a mouth shape)
+        tot = float(mag[band].sum())
+        c = float((mag[band] * f[band]).sum() / tot) if tot > 1e-9 else 1500.0
+        out.append(max(0.0, min(1.0, (c - 700.0) / 1600.0)))   # voiced frames of her TTS: ~700..2300 Hz
+    return out
 
 try:
     from core import state_manager as _state_manager

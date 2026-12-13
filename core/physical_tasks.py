@@ -30,6 +30,17 @@ def find_icon(target: str):
 
 def walk_and_click(target: str, dry_run: bool = False):
     """İkonu bul, pencereyi yürüt, gerçek tıkla (dry_run=True ise tıklamaz)."""
+    if not dry_run:
+        try:
+            from tools import hands
+
+            block = hands._anticheat_refusal()
+        except Exception:
+            _swallowed()
+            block = ""
+        if block:   # HARD LIMIT (PLAY_LOOP_DESIGN AM-1): no walk, no pointer move, no click while a protected game runs
+            _log("warning", f"walk_and_click reddedildi: {block}")
+            return {"ok": False, "error": block, "target": target, "clicked": False, "dry_run": False}
     found = find_icon(target)
     if not found:
         _log("warning", f"ikon bulunamadı: {target}")

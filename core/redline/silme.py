@@ -93,7 +93,11 @@ def _yuru(p: str, sinir: int, bitis: float, olgu: bool = True) -> dict | None:
     cooperative deadline stopped it; unreadable subfolders are counted in `okunamayan`. `olgu=False`: count (and links)
     only — no stat, histogram or names. None when `p` cannot be stat'ed."""
     r: dict = {"n": 0, "capped": False, "sure_doldu": False, "baglanti": False, "okunamayan": 0, "bayt": 0,
-               "uzanti": Counter(), "yeni": None, "eski": None, "klasorler": set(), "ust": [], "ust_sayisi": 0}
+               "uzanti": Counter(), "yeni": None, "eski": None, "klasorler": set(), "ust": [], "ust_sayisi": 0,
+               # 6m (F6): what can be verified EXACTLY even when the recursive count is cut short — the target's own
+               # object id (volume + file index) and the digest + number of its top-level entry names (`ust_tam`: the
+               # top level was read completely). Compared by `core/brain_exec._hedef_degisti` after Eray's "evet".
+               "kimlik": None, "ust_ad_sayisi": 0, "ust_ozet": "", "ust_tam": False}
 
     def goruldu(ad: str, st) -> None:
         if not olgu:
@@ -113,19 +117,25 @@ def _yuru(p: str, sinir: int, bitis: float, olgu: bool = True) -> dict | None:
         return None
     if link:
         r["baglanti"] = True
+    if getattr(st0, "st_ino", 0):
+        r["kimlik"] = (int(getattr(st0, "st_dev", 0) or 0), int(st0.st_ino))
     if not is_dir:
         r["n"] = 1
         r["ust"].append(ntpath.basename(p.rstrip("\\/"))[:_AD_SINIRI])
         r["ust_sayisi"] = 1
+        r["ust_ad_sayisi"], r["ust_ozet"], r["ust_tam"] = 1, _ad_ozeti([ntpath.basename(p.rstrip("\\/"))]), True
         goruldu(ntpath.basename(p), st0)
         return r
     stack = [(p, True)]
+    ust_adlar: list = []
     while stack and not (r["capped"] or r["sure_doldu"]):
         d, ust = stack.pop()
         try:
             with os.scandir(d) as it:
                 for e in it:
                     r["n"] += 1
+                    if ust:
+                        ust_adlar.append(e.name)
                     if r["n"] >= sinir:
                         r["capped"] = True
                         break
@@ -150,10 +160,19 @@ def _yuru(p: str, sinir: int, bitis: float, olgu: bool = True) -> dict | None:
                     except OSError:
                         r["okunamayan"] += 1
                         continue
+                else:
+                    if ust:   # the top level was read to its end: its names are an exact, comparable fact (6m)
+                        r["ust_tam"], r["ust_ad_sayisi"], r["ust_ozet"] = True, len(ust_adlar), _ad_ozeti(ust_adlar)
         except OSError:
             r["okunamayan"] += 1             # unreadable subfolder: counted as one entry by its parent
             continue
     return r
+
+
+def _ad_ozeti(adlar) -> str:
+    """Order-independent digest of entry names (case-folded): equal digests = the same top-level names (6m)."""
+    blob = "\x00".join(sorted(str(a).casefold() for a in adlar)).encode("utf-8", "surrogatepass")
+    return hashlib.blake2b(blob, digest_size=16).hexdigest()
 
 
 def yuru_zamanli(p: str, sinir: int, sure: float = _YURU_SURE, *, olgu: bool = True, bitis: float | None = None,

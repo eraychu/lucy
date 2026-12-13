@@ -10,46 +10,67 @@ log = get_logger("recovery")
 
 
 def should_retry(verdict, attempts_used: int, scope: str = "standard") -> bool:
-    """Yeniden deneme kararı: reddedildi + bütçe var + acil/ekonomik değil.
-
-    Ek kapı: yalnız **açık hata** varsa yeniden denenir (düşük puan veya somut
-    çelişki/kanıtsızlık). Critic'in "şüpheli" reddi tek başına yeni tam tur
-    (router+LLM+araç) açtırmasın; bu, cevabı geciktirip bozuyordu.
-    """
+    """A TOOL round is worth it only when the critic says the WORK is unverified / incomplete / wrong (`kind="work"`,
+    the model's own classification, no word lists). A wording objection (length, sentence count, tone) is fixed by
+    `rephrase` without tools; an unclassified rejection retries only when it is clearly bad (score < 35)."""
     if verdict is None or getattr(verdict, "accepted", True):
         return False
     if getattr(verdict, "skipped", "") in ("economy_mode",):
         return False
+    kind = str(getattr(verdict, "rejection", "") or "")
     score = int(getattr(verdict, "score", 100) or 100)
-    reasons = " ".join(getattr(verdict, "reasons", []) or []).lower()
-    # "Sessiz kalma/yorum yok" reddi geçerli bir davranıştır; yeni tam tur açtırmaz.
-    soft = any(k in reasons for k in (
-        "sessiz", "yorum yok", "susma", "konuşmaya değer",
-        # Görme/okuma araçları zorunlu değildir; bu gerekçeler yeni tam tur açtırmasın.
-        "çağırmad", "araç çağrılmadı", "see_screen", "watch_context",
-        "görmedin", "bakmadın", "araç kullanmad",
-    ))
-    hard = (score < 35 or any(k in reasons for k in (
-        "çelişki", "celiski", "kanıt", "uydur", "hata", "yanlış", "yanlis",
-        "alakasız", "alakasiz", "ilgisiz", "konu dışı", "konu disi", "bağlantısız", "baglantisiz",
-    ))) and not soft
+    hard = kind == "work" or (kind == "" and score < 35)
     if not hard:
-        log.info("recovery atlandı: red 'yumuşak' (puan %s, gerekçe yok)", score)
+        log.info("recovery atlandı: red araç turu gerektirmiyor (kind=%s, puan %s)", kind or "?", score)
         return False
     sc = scope_settings()
     limit = int(sc.get("full_max_attempts" if scope == "full" else "standard_max_attempts") or 1)
     return attempts_used < max(0, limit)
 
 
+def is_wording(verdict) -> bool:
+    """The critic found the work fine and only the answer's form wrong: one cheap rewrite, no tools."""
+    return (verdict is not None and not getattr(verdict, "accepted", True)
+            and getattr(verdict, "rejection", "") == "wording"
+            and getattr(verdict, "skipped", "") not in ("economy_mode",))
+
+
+_REPHRASE_SYS = ("Sen bir yazı düzelticisin. Verilen cevabı, kullanıcı isteğinin BİÇİM koşullarına (cümle sayısı, "
+                 "uzunluk, ton, dil) uyacak şekilde yeniden yaz. Anlamı, doğruluğu ve kanıtı koru; yeni bilgi, "
+                 "yeni iddia ya da yapılmamış bir işi ekleme. Yalnızca düzeltilmiş cevabı döndür.")
+
+
+def rephrase(goal: str, answer: str, verdict) -> str:
+    """One cheap model call, no tools: the answer rewritten to the form the request asked for. "" on any failure (the
+    caller keeps the original answer)."""
+    try:
+        from core.llm_gateway import create
+
+        why = "; ".join(getattr(verdict, "reasons", []) or [])[:300]
+        resp = create(
+            "critic",
+            messages=[{"role": "system", "content": _REPHRASE_SYS},
+                      {"role": "user", "content": f"[KULLANICI İSTEĞİ]\n{str(goal)[:600]}\n\n[CEVAP]\n{str(answer)[:1600]}\n\n"
+                                                  f"[SORUN]\n{why or getattr(verdict, 'fix_hint', '')}"}],
+            temperature=0.0, max_tokens=300, timeout=10.0,
+        )
+        return str(resp.choices[0].message.content or "").strip()
+    except Exception as exc:  # noqa: BLE001 — the original answer stands
+        log.warning("rephrase başarısız: %s", exc)
+        return ""
+
+
 def build_prompt(goal: str, previous_answer: str, verdict) -> str:
-    """Worker'a verilecek düzeltme istemi: hedef + hata gerekçesi + kural."""
+    """The correction task for a "work" rejection: names the missing evidence exactly and forbids redoing finished
+    work (a repeated write / type would duplicate it)."""
     reasons = "; ".join(getattr(verdict, "reasons", []) or [])[:400]
-    hint = getattr(verdict, "fix_hint", "") or "Eksik kalan kısmı araçlarla doğrulayarak tamamla."
+    missing = getattr(verdict, "missing", "") or getattr(verdict, "fix_hint", "") or "Eksik kalan kısmı doğrula."
     return (
         f"[DÜZELTME GÖREVİ] Önceki denemende şu sorun bulundu: {reasons or 'cevap isteği karşılamıyor'}.\n"
         f"Asıl kullanıcı isteği: {goal}\n"
         f"Önceki cevabın (kısaca): {str(previous_answer)[:600]}\n"
-        f"Düzeltme yönergesi: {hint}\n"
-        "Şimdi isteği yeniden yap: gerçekten araç kullan, sonucu araç çıktısına dayandır, "
-        "yapmadığın bir şeyi yapmış gibi anlatma. Cevabı kısa ve net ver."
+        f"Eksik kanıt: {missing}\n"
+        "Yalnızca bu eksik kanıtı topla (önce okuma/bakma araçları); zaten yapılmış ve doğrulanmış işi (yazma, silme, "
+        "tıklama) TEKRARLAMA. İş gerçekten eksikse yalnızca eksik kısmı tamamla. Yapmadığın bir şeyi yapmış gibi "
+        "anlatma; cevabı kullanıcının istediği biçimde (örn. tek cümle) ver."
     )

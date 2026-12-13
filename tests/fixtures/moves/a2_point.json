@@ -1,0 +1,4 @@
+{"id":"own_a2_point","title":"Sağı gösterir","meaning":{"does":"Sağ kolunu yana düz uzatıp işaret parmağıyla sağını gösterir, başı oraya döner.","short":"sağı gösterir","you_did":"sağı gösterdim","feelings":["net"],"fit":{"neutral":0.5},"kind":"jest"},
+"layer":"upper","tempo":100,"steps":[
+{"beats":1,"hand_r":{"at":"side","palm":"down"},"fingers_r":"point","head":"right"},
+{"beats":1,"hold":0.8}]}

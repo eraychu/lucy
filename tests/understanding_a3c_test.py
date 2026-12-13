@@ -177,6 +177,10 @@ def cancel_and_followup():
                   memory_fn=lambda m: "")
     check(p.lane == "tool" and any("açık işin devamı" in n for n in p.notes), f"netleştirme cevabı işin devamı: {p}")
     check("T-dosis" in p.route_info["query"] and "vücut geliştirme" in p.route_info["query"], "hedef + Eray'ın bilgisi")
+    # T6b SF3: the pipeline only PEEKS; the brain closes the question once the lane listener accepted the turn
+    check(P.get(qid).status == "acik", "plan_turn yalnız bakar: soru lane kabul edilene dek açık")
+    from core.turn import lane as _lane
+    _lane.consume_followup(p.capability, answer)
     check(P.get(qid).status != "acik" and not [q for q in P.get_open() if q.kind == "netlestirme"], "soru kapandı")
     # Tur 7: devam turu asıl işin kimliğini taşır (tur başında `begin`); sonuç tur kimliğiyle o işe yazılır.
     C.begin("evet o, masaüstünde", task_id="tur-a3c", job_id=p.capability.job_id, now=now + 20)

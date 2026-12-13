@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#0b080a" />
+  <title>Lucy · Animasyon Atölyesi</title>
+  <link rel="stylesheet" href="/static/css/anim.css?v=20261212a" />
+  <script type="importmap">
+    { "imports": {
+        "three": "/static/vendor/three/three.module.js",
+        "three/addons/": "/static/vendor/three/addons/",
+        "@pixiv/three-vrm": "/static/vendor/three-vrm/three-vrm.module.min.js",
+        "@pixiv/three-vrm-animation": "/static/vendor/three-vrm-animation/three-vrm-animation.module.min.js" } }
+  </script>
+</head>
+<body>
+<!-- Eray's animation workshop (/anim): a standalone editor for Lucy's OWN moves (lucyclip/1). It has its own renderer and
+     its own VRM (like frontend/tools/clip_render.html): it is not a view of her live body. Python validates and compiles
+     every edit (/api/own-moves/validate); this page only draws what comes back. All text here is Turkish on purpose. -->
+<div id="banner" hidden></div>
+<header id="bar">
+  <div class="logo">L</div>
+  <div class="ttl">Animasyon Atölyesi</div>
+  <span id="curName"></span><span id="dirtyDot" hidden title="Kaydedilmemiş değişiklik var"></span>
+  <span id="statusChip" class="wait">hazırlanıyor…</span>
+  <div class="grow"></div>
+  <div class="grp">
+    <button id="bUndo" title="Geri al (Ctrl+Z)" disabled>↶ Geri al</button>
+    <button id="bRedo" title="İleri al (Ctrl+Y)" disabled>↷ İleri al</button>
+  </div>
+  <div class="grp">
+    <button id="bDup" title="Bu hareketin bir kopyasını yeni kimlikle aç" disabled>Çoğalt</button>
+    <button id="bDraft" title="Taslak olarak kaydet (Ctrl+S): Lucy'nin havuzuna girmez" disabled>Taslak kaydet</button>
+    <button id="bKeep" class="pri" title="Lucy'nin kendi havuzuna al" disabled>Sakla</button>
+    <button id="bDel" class="warn" title="Çöpe taşı (geri getirilebilir)" disabled>Sil</button>
+  </div>
+  <div class="grp">
+    <button id="bPlay" title="Hareketi Lucy'nin gerçek bedeninde oynat" disabled>Lucy'de oynat</button>
+  </div>
+</header>
+<main id="main">
+  <aside id="lib">
+    <div id="libTop">
+      <input id="search" type="text" placeholder="Ara: ad, kimlik, ne yapar…" aria-label="Kütüphanede ara" />
+      <div id="chips"></div>
+    </div>
+    <div id="libList"></div>
+    <div id="libFoot">
+      <button id="bNew" class="pri">+ Yeni hareket</button>
+      <button id="bImportJson">JSON içe aktar</button>
+      <button id="bImportVrma">.vrma içe aktar</button>
+    </div>
+  </aside>
+  <section id="center">
+    <div id="view">
+      <canvas id="cv"></canvas>
+      <div id="viewTools">
+        <button data-view="front">Ön</button><button data-view="side">Yan</button><button data-view="three">3/4</button><button data-view="back">Arka</button>
+        <button id="bGrid" class="on" title="Zemin ızgarası">Izgara</button>
+        <button id="bGhost" title="Seçili kemiğin önceki (mavi) ve sonraki (turuncu) anahtar pozunu tel olarak göster">Hayalet</button>
+      </div>
+      <div id="viewMsg" hidden></div>
+      <div id="viewHint">Sürükle: döndür · Tekerlek: yakınlaştır · Sağ tuş / Shift+sürükle: kaydır · Tıkla: kemik seç</div>
+      <div id="pickInfo"></div>
+    </div>
+    <div id="transport">
+      <button id="bPlayPause" title="Oynat / duraklat (Boşluk)" disabled>▶ Oynat</button>
+      <button id="bStart" title="Başa dön" disabled>⏮</button>
+      <button id="bLoop" title="Döngü">Döngü</button>
+      <label class="cap">Hız <select id="speed"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label>
+      <span class="tm" id="timeLbl">0.00 / 0.00 sn</span>
+      <span class="hint" id="transHint"></span>
+    </div>
+    <div id="dope"></div>
+  </section>
+  <aside id="insp">
+    <div id="tabs"></div>
+    <div id="panes"></div>
+    <details class="jsn" id="jsonDet">
+      <summary>Ham JSON (ileri düzey)</summary>
+      <textarea class="json" id="jsonTa" spellcheck="false" aria-label="Ham JSON"></textarea>
+      <div id="jsonErr"></div>
+    </details>
+  </aside>
+</main>
+<div id="toasts"></div>
+<div id="modal" hidden></div>
+<script type="module" src="/static/js/anim_editor.js?v=20261212a"></script>
+</body>
+</html>

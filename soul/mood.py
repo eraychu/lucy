@@ -275,7 +275,7 @@ def _axes(data: dict) -> dict:
 
 
 def _ritim_hedef(taban: float, now: float) -> float:
-    """Enerji hedefini Eray'ın öğrenilmiş ritmine hafifçe çeker (Y1, ADR-058). Tek yön: `mood` → `life` okur, `life`
+    """Enerji hedefini Eray'ın öğrenilmiş ritmine hafifçe çeker (`core/mind/life`). Tek yön: `mood` → `life` okur, `life`
     mood'u bilmez. Ritim verisi yok / `yasam.v1` kapalı / okuma hatası → `taban` birebir. Tetik değil, yalnız hedef."""
     try:
         from core import config
@@ -291,7 +291,7 @@ def _ritim_hedef(taban: float, now: float) -> float:
         if beklenen is None:
             return taban
         guven = life.rhythm_confidence(now)
-        r = urges.params()["yasam"]["ritim"]
+        r = urges.params()["ritim"]
         pay, alt, ust = float(r["pay"]), float(r["alt"]), float(r["ust"])
         hedef = taban + pay * guven * (alt + (ust - alt) * beklenen - taban)
         return _clamp(hedef)
@@ -367,12 +367,71 @@ def _fatigue_factor(seconds: float) -> float:
     return 0.5 ** (dt / 60.0 / 12.0)
 
 
+# Inner dynamics of one remark (numbers allowed: they size an inner reaction, they do not schedule behaviour, ADR-044).
+# Every step scales linearly with the severity Understanding reports (0..1): a 0.2 is a fraction of a 0.9. At sid 0.9 the
+# reaction equals what a harsh insult did before (anger +0.45, hurt +0.35, patience −0.22, valence −0.30).
+_INSULT_ANGER = 0.50
+_INSULT_HURT = 0.38
+_INSULT_PATIENCE = 0.24
+_INSULT_VALENCE = 0.33
+_INSULT_AFFINITY = 0.055
+_REPEAT_HURT = 0.08            # deeper hurt per same-kind remark in the last 24 h (≤ 2), also × severity
+_APOLOGY_ANGER = _INSULT_ANGER  # a sincere apology can take away what a remark of the same strength added
+_APOLOGY_HURT = _INSULT_HURT
+_MOOD_REPAIR_GAIN = 2.0        # being made up to is felt in the mood about twice as much as the ledger records
+# Criticism of what she did or how she spoke (`elestiri`, not contempt): it gives her information, it is not an attack.
+# It costs a little patience and mood and a touch of embarrassment, scaled by its severity; no anger, no hurt, no grievance
+# (a 0.9 criticism stays below what a 0.3 insult does to patience and mood, and does nothing to anger or hurt).
+_CRITICISM_PATIENCE = 0.06
+_CRITICISM_VALENCE = 0.07
+_CRITICISM_FLUSTERED = 0.08
+
+
+def _mood_floor(data: dict, now: float | None = None) -> tuple[float, float]:
+    """(hurt floor, anger floor) the open grievances put under the axes — the MOOD weight of each hurt (fast half-life,
+    `grievances.MOOD_HALF_LIFE_H`). Proportional to the hurt: a light hurt is a light floor (the old flat base
+    `0.35 + 0.6·total` put a 0.2 remark at hurt 0.54). Repairs count `_MOOD_REPAIR_GAIN`× here, so a sincere apology
+    loosens the floor instead of leaving it holding the axes up while Eray is making up. The ledger (the memory) is
+    unchanged: `grievances.residual` still reads the raw repair."""
+    from soul.affect import grievances
+
+    t = time.time() if now is None else float(now)
+    left = []   # (what is left of the hurt's mood weight, its severity net of the felt repair)
+    for g in data.get("grievances") or ():
+        if not isinstance(g, dict):
+            continue
+        sev = float(g.get("severity") or 0.0)
+        net = max(0.0, sev - float(g.get("repaired") or 0.0) * _MOOD_REPAIR_GAIN)
+        r = grievances.residual(dict(g, repaired=sev - net), t, grievances.MOOD_HALF_LIFE_H)
+        if r >= 0.04:
+            left.append((r, net))
+    if not left:
+        return 0.0, 0.0
+    left.sort(reverse=True)
+    top, top_net = left[0]
+    total = min(1.0, sum(r for r, _ in left))
+    # While the strongest hurt still weighs (>= 0.15) a coldness stays beyond what is left of it, as big as the hurt
+    # was (the old flat 0.35 base, now proportional: 0.45 × the net severity): a harsh insult still leaves her annoyed
+    # when the sulk has gone, a 0.2 remark leaves hardly more than its own weight.
+    hurt = min(0.9, 0.45 * top_net + 0.6 * total) if top >= 0.15 else total
+    return hurt, min(0.6, 0.5 * top)
+
+
+def _insult_strength(hits: dict) -> float:
+    """0..1 strength of an insult for the inner reaction: Understanding's severity; the word path (no severity, only a
+    hit count) maps 1 hit ≈ 0.73, 2 ≈ 0.91, 3+ = 1.0 (about what the old fixed steps were)."""
+    sid = hits.get("insult_sid")
+    if sid is None:
+        return _clamp(0.55 + 0.18 * int(hits.get("insult") or 0))
+    return _clamp(float(sid))
+
+
 def _grievance_floor(data: dict, now: float | None = None) -> None:
     """Açık kırgınlıklar eksenlerin TABANIDIR (öfke sönse de kırgınlık yok sayılamaz; ADR-031)."""
     from soul.affect import grievances
 
     grievances.tick(data, now)
-    hurt_floor, anger_floor = grievances.floor(data, now)
+    hurt_floor, anger_floor = _mood_floor(data, now)
     if _kus_raw(data)[0] > 0.0 and not grievances.open_list(data, now):
         # C3: küslük kırgınlıktan doğar — açık kırgınlık kalmadıysa (gönül alındı ya da zamanla geçti) küslük de yok.
         data["kus"] = {"duzey": 0.0, "at": time.time() if now is None else float(now)}
@@ -607,6 +666,23 @@ def _ignored_hurt(data: dict, level: float, kaynak: str, now: float, text: str =
     return True
 
 
+def _criticism_step(data: dict, level: float, now: float) -> None:
+    """Under the lock: criticism (Understanding `elestiri`, severity `level`) costs a little patience and mood and a
+    touch of embarrassment (the `flustered` axis), each scaled by the severity, plus a cause record so she can tell why.
+    No anger, no hurt, no grievance: it is information, not contempt (and so no sulk is born from it)."""
+    s = _clamp(level)
+    if s <= 0.0:
+        return
+    from soul.affect import appraisal
+
+    data["patience"] = _clamp(_num(data, "patience", 0.68) - _CRITICISM_PATIENCE * s)
+    data["valence"] = _clamp(_num(data, "valence", 0.0) - _CRITICISM_VALENCE * s, -1.0, 1.0)
+    ax = _axes(data)
+    ax["flustered"] = _clamp(float(ax["flustered"]) + _CRITICISM_FLUSTERED * s * (1.0 - float(ax["flustered"])))
+    appraisal.record(data, "criticism", "bir davranışımı ya da konuşma biçimimi düzeltti", "hafif sıkılma, biraz utanma",
+                     0.2 + 0.3 * s, now)
+
+
 def _norm(text: str) -> str:
     return " ".join(str(text or "").lower().split())
 
@@ -665,7 +741,7 @@ def _detect(text: str) -> dict:
 def signals_to_hits(signals) -> dict:
     """Anlama'nın `tutum` listesi → motorun tetikleri (sayısal etkiler aynen; yalnız tetiği kim söylüyor değişir)."""
     out = {"insult": 0, "ai_label": 0, "affection": 0, "apology": 0, "thanks": 0, "joke": 0, "apology_q": 0.0,
-           "leaving": False, "tired": False, "warmth": 0.0, "ignored": 0.0, "insult_sid": None}
+           "leaving": False, "tired": False, "warmth": 0.0, "ignored": 0.0, "insult_sid": None, "criticism": 0.0}
     for s in signals or ():
         tur = str(getattr(s, "tur", None) or (s.get("tur") if isinstance(s, dict) else "") or "")
         raw = getattr(s, "siddet", None) if not isinstance(s, dict) else s.get("siddet")
@@ -690,6 +766,8 @@ def signals_to_hits(signals) -> dict:
             out["leaving"] = True
         elif tur == "yorgunluk":
             out["tired"] = True
+        elif tur == "elestiri":   # criticism of her behaviour / manner: a small inner cost (`_criticism_step`), no injury
+            out["criticism"] = max(float(out["criticism"]), sid)
         elif tur == "ilgisizlik":   # C3 (şema v9): Eray Lucy'yi geçiştiriyor — şiddeti; etkisi hafif kırgınlık yolunda
             out["ignored"] = max(float(out["ignored"]), sid)
     return out
@@ -720,17 +798,19 @@ def _analyze(data: dict, text: str, hits: dict | None = None, now: float | None 
     joke = int(hits["joke"])
 
     if insult or ai_label:
-        penalty = 0.22 if insult else 0.10
-        data["patience"] = _clamp(_num(data, "patience", 0.68) - penalty)
+        # An insult's reaction is sized by its strength (`_insult_strength`) and approaches the ceiling with diminishing
+        # steps (headroom), so repeated remarks do not pin an axis at 1.00 after three of them.
+        s = _insult_strength(hits) if insult else 1.0
+        data["patience"] = _clamp(_num(data, "patience", 0.68) - (_INSULT_PATIENCE * s if insult else 0.10))
         data["valence"] = _clamp(
-            _num(data, "valence", 0.0) - (0.30 if insult else 0.15), -1.0, 1.0
+            _num(data, "valence", 0.0) - (_INSULT_VALENCE * s if insult else 0.15), -1.0, 1.0
         )
-        data["affinity"] = _clamp(_num(data, "affinity", 0.55) - (0.05 if insult else 0.02))
+        data["affinity"] = _clamp(_num(data, "affinity", 0.55) - (_INSULT_AFFINITY * s if insult else 0.02))
         # Faz 2 eksenleri: hakaret öfkeyi, AI etiketi kırgınlığı büyütür.
         ax = _axes(data)
         if insult:
-            ax["anger"] = _clamp(float(ax["anger"]) + min(0.45, 0.26 + 0.07 * insult))
-            ax["hurt"] = _clamp(float(ax["hurt"]) + min(0.35, 0.20 + 0.05 * insult))
+            ax["anger"] = _clamp(float(ax["anger"]) + _INSULT_ANGER * s * (1.0 - float(ax["anger"])))
+            ax["hurt"] = _clamp(float(ax["hurt"]) + _INSULT_HURT * s * (1.0 - float(ax["hurt"])))
         else:
             ax["hurt"] = _clamp(float(ax["hurt"]) + 0.20)
             ax["anger"] = _clamp(float(ax["anger"]) + 0.10)
@@ -743,7 +823,7 @@ def _analyze(data: dict, text: str, hits: dict | None = None, now: float | None 
         repeats = sum(1 for h in (data.get("history") or [])
                       if h.get("w") == kind and float(h.get("t") or 0) >= day_ago)
         if repeats:
-            ax["hurt"] = _clamp(float(ax["hurt"]) + 0.08 * min(2, repeats))
+            ax["hurt"] = _clamp(float(ax["hurt"]) + _REPEAT_HURT * min(2, repeats) * s * (1.0 - float(ax["hurt"])))
         data["repeat_offense"] = repeats
         # C3: küslük burada değil, açılan kırgınlıktan doğar (`_kus_from_grievances`).
         _push(data, "insult" if insult else "ai_label")
@@ -768,8 +848,8 @@ def _analyze(data: dict, text: str, hits: dict | None = None, now: float | None 
         if apology:
             # Samimiyet ölçüsünde kademeli yumuşama: 'pardon' tek başına öfkeyi silmez.
             q = float(hits["apology_q"])
-            ax["anger"] = _clamp(float(ax["anger"]) - 0.30 * q)
-            ax["hurt"] = _clamp(float(ax["hurt"]) - 0.24 * q)
+            ax["anger"] = _clamp(float(ax["anger"]) - _APOLOGY_ANGER * q)
+            ax["hurt"] = _clamp(float(ax["hurt"]) - _APOLOGY_HURT * q)
             ax["flustered"] = _clamp(float(ax["flustered"]) + 0.05 * q)
         # C3: gönül alma küslüğü olayın gücü kadar çözer (sayaçsız). Özür: onarım × samimiyet (Anlama) ×
         # (1 − özürden önceki öfke) — öfke yüksekken samimi özür bile tek seferde bitirmez. Sıcak söz: × sicaklik.
@@ -845,6 +925,15 @@ def tick_turn() -> dict:
     return out
 
 
+def _test_turn(text: str) -> bool:
+    try:
+        from core import self_knowledge
+
+        return self_knowledge.is_driver_text(text)
+    except ImportError:
+        return False
+
+
 def on_user_message(text: str, signals=None, hal: tuple = (), hal_emin: bool = True) -> dict:
     """Kullanıcı mesajını ruh haline işler ve kaydeder (+ neden kaydı, kırgınlık defteri, ton; ADR-031).
 
@@ -854,6 +943,11 @@ def on_user_message(text: str, signals=None, hal: tuple = (), hal_emin: bool = T
 
     from soul.affect import grievances
 
+    if _test_turn(text):
+        # A test-driver / test-channel line is not Eray speaking to her: it does not hurt, please or tire her
+        # (2026-11-29: manufactured emotion from test artefacts is removed; what Eray himself says still counts).
+        with _LOCK:
+            return dict(_load())
     hits = _detect(text) if signals is None else signals_to_hits(signals)
     rica = _kus_rica()   # kilit sırası: rapport mood kilidi DIŞINDA (yalnız yazma kapısı)
     with _LOCK:
@@ -861,21 +955,30 @@ def on_user_message(text: str, signals=None, hal: tuple = (), hal_emin: bool = T
         now = time.time()
         _decay(data)
         before = grievances.severities(data)
-        prev_trigger = str(data.get("last_trigger") or "")
-        prev_len = len(data.get("history") or [])
-        prev_last = _last_push(data)
-        _analyze(data, text, hits if signals is not None else None, now=now)
-        ignored = float(hits.get("ignored") or 0.0)
-        ign_trigger = False
-        if ignored > 0.0 and _ignored_hurt(data, ignored, "ilgisizlik", now, text=text) \
-                and _last_push(data) is prev_last:
-            _push(data, "ignored")   # başka bir tetik yoksa sözün tetiği geçiştirme (konuşma tonu "ilgisiz")
-            ign_trigger = True
-        pushed = len(data.get("history") or []) != prev_len or str(data.get("last_trigger") or "") != prev_trigger
-        trigger = "ignored" if ign_trigger else str(data.get("last_trigger") or "") if pushed else ""
-        appraisal.utterance(data, text, trigger, apology_q=float(hits["apology_q"]), leaving=hits["leaving"],
-                            tired=hits["tired"], hal=tuple(hal or ()), hal_emin=hal_emin,
-                            insult_sid=hits.get("insult_sid"))
+        # A message that carries both an insult and an apology happens in the order it was said: the insult first (at
+        # its own strength: the axes step, the grievance opens), then the apology (at its own strength: the axes ease,
+        # the ledger records the repair). No netting: an apology answers what was said, it does not erase it.
+        stages = [hits]
+        if signals is not None and hits["insult"] and hits["apology"]:
+            stages = [dict(hits, apology=0, apology_q=0.0, ignored=0.0),
+                      dict(hits, insult=0, ai_label=0, insult_sid=None)]
+        for stage in stages:
+            prev_trigger = str(data.get("last_trigger") or "")
+            prev_len = len(data.get("history") or [])
+            prev_last = _last_push(data)
+            _analyze(data, text, stage if signals is not None else None, now=now)
+            ignored = float(stage.get("ignored") or 0.0)
+            ign_trigger = False
+            if ignored > 0.0 and _ignored_hurt(data, ignored, "ilgisizlik", now, text=text) \
+                    and _last_push(data) is prev_last:
+                _push(data, "ignored")   # başka bir tetik yoksa sözün tetiği geçiştirme (konuşma tonu "ilgisiz")
+                ign_trigger = True
+            pushed = len(data.get("history") or []) != prev_len or str(data.get("last_trigger") or "") != prev_trigger
+            trigger = "ignored" if ign_trigger else str(data.get("last_trigger") or "") if pushed else ""
+            appraisal.utterance(data, text, trigger, apology_q=float(stage["apology_q"]), leaving=stage["leaving"],
+                                tired=stage["tired"], hal=tuple(hal or ()) if stage is stages[-1] else (),
+                                hal_emin=hal_emin, insult_sid=stage.get("insult_sid"))
+        _criticism_step(data, float(hits.get("criticism") or 0.0), now)
         _kus_from_grievances(data, before, now)
         _grievance_floor(data)
         _kus_pace(data, now, rica)
@@ -1137,7 +1240,7 @@ def on_lucy_reply(text: str) -> dict:
         if data.get("grievances"):
             from soul.affect import grievances
             grievances.mark_voiced(data)   # konuştu: artık "kızmadım" diyemez
-            # Laf sokma izi: aynı laf üst üste gelmesin (söyleyiş anı; zamanla sönen iz, cevap sayılmaz).
+            # Laf sokma izi: yalnız Lucy'nin kendi `[sitem: kimlik]` işareti (ham metinde; kelime eşleşmesi yok).
             grievances.note_reply(data, text, time.time())
         val = _num(data, "valence", 0.0)
         if val < -0.2:
@@ -1146,6 +1249,21 @@ def on_lucy_reply(text: str) -> dict:
         out = dict(data)
     _publish_affect()   # C3 §5: kayıtta görülen küslük geçişi (kilit dışında)
     return out
+
+
+def note_voiced(raw: str) -> bool:
+    """Lucy'nin HAM cevabındaki `[sitem: kimlik]` işareti (etiketli metin yalnız `remember_reply`'a gelir; sohbet yoluna
+    temiz metin gider): işaretlediği kırgınlığın söyleyiş anı yazılır. İşaret yoksa hiçbir şey olmaz. Dönüş: yazıldı mı."""
+    from soul.affect import grievances
+
+    if not grievances.voiced_ids(raw):
+        return False
+    with _LOCK:
+        data = _load()
+        hit = grievances.note_reply(data, raw, time.time()) if data.get("grievances") else []
+        if hit:
+            _save(data)
+    return bool(hit)
 
 
 def label() -> str:
@@ -1314,9 +1432,10 @@ def _directives(data: dict, lab: str, ax: dict, sulk: int, bond_key: str) -> lis
     if energy < ENERGY_LOW:
         parts.append("Enerjin düşük/yorgunsun: daha sakin, kısa ve yavaş konuş.")
     if fatigue >= FATIGUE_HIGH:
-        parts.append("Uzun süredir konuşuyorsun, konuşma yorgunluğun yüksek: cümleleri kısalt.")
+        parts.append("Uzun süredir konuşuyorsun; konuşmaktan biraz yoruldun, içinden pek uzatmak gelmiyor.")
     if bond_key in ("close", "partner") and flustered < FLUSTERED_HIGH:
-        parts.append("Eray'a yakınsın: samimi, koruyucu ve doğal bir sıcaklık koru.")
+        # Durum, yön değil: "koruyucu sıcaklık koru" her sözü bakıcı tonuna ("buradayım") çekiyordu (2026-11-29).
+        parts.append("Eray'a yakınsın; onunla rahatsın, sıcaklığın zorlamasız.")
     stage = repair_stage_line(ax, sulk)
     if stage:
         parts.append(stage)

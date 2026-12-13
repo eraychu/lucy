@@ -1,0 +1,4 @@
+{"id":"own_a3_seated_wave","title":"Otururken el sallar","meaning":{"does":"Otururken sağ elini başının yanına kaldırır, avucu karşıya dönük, üç kez sağa sola sallar; gövdesi oturur kalır.","short":"oturarak el sallar","you_did":"oturduğum yerden el salladım","feelings":["sıcak","neşeli"],"fit":{"happy":0.8,"relaxed":0.5},"kind":"jest"},
+"base":"sit","layer":"upper","tempo":100,"steps":[
+{"beats":1,"hand_r":{"at":"shoulder_r","offset":[0.45,0.55,0.1],"elbow":"out","palm":"forward"},"fingers_r":"open","head":{"tilt":0.2},"expr":{"happy":0.7}},
+{"repeat":3,"decay":0.9,"steps":[{"beats":0.5,"hand_r":{"offset":[0.62,0.55,0.1]}},{"beats":0.5,"hand_r":{"offset":[0.3,0.58,0.1]}}]}]}

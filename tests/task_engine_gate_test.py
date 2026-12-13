@@ -41,13 +41,19 @@ import config.settings  # noqa: E402,F401 — .env'i override=True ile yükler; 
 
 for _k in [k for k in os.environ if k.endswith("_API_KEY") or k.endswith("_API_KEYS")]:
     os.environ.pop(_k, None)
+# Integration pass 2026-11-29: the scanned script deletes `Path.home()`; the judge counts that folder's items under a deadline, and on
+# the real profile (tens of thousands of files) the count differs between the ask and the re-decision when the machine is loaded
+# (full suite -j 6) -> spurious "hedef değişti". The test gets a small throw-away home (the script is never run).
+_HOME = TMP / "home"
+(_HOME / "Documents").mkdir(parents=True)
+for _i in range(6):
+    (_HOME / "Documents" / f"not{_i}.txt").write_text("x", encoding="utf-8")
+os.environ["USERPROFILE"] = os.environ["HOME"] = str(_HOME)
 os.environ["JARVIS_TOOL_EFFECTS_FILE"] = str(TMP / "tool_effects.json")
 os.environ["JARVIS_MOVED_PATHS_FILE"] = str(TMP / "moved_paths.json")   # final wave C1: never the real data/ file
-os.environ["JARVIS_LUCY_ACCOUNTS_FILE"] = str(TMP / "lucy_accounts.json")
 os.environ["JARVIS_ABSENCE_FILE"] = str(TMP / "absence.json")
 os.environ["JARVIS_KIRMIZI_CIZGI_V1"] = "1"          # bu süreçte yeni yol (varsayılan kapalı kalır)
 os.environ["JARVIS_TASK_ENGINE_ENABLED"] = "1"       # S5.1: varsayılan kapalı; yalnız bu süreçte
-os.environ.pop("JARVIS_KIRMIZI_CIZGI_DISA_GIDEN", None)
 
 RESULTS: list[str] = []
 FAILS: list[str] = []
@@ -301,10 +307,10 @@ def test_scan_hit_present():
     onay2 = Onay(True)
     eng2, _n2 = engine([_yikici_plan()], w2, approver=onay2)
     with eray_turu("çalışma klasörünü toparla"), olgular("present"), sahte_araclar() as k2:
-        eng2.run(eng2.start("çalışma klasörünü toparla", background=False).id)
+        m2 = eng2.run(eng2.start("çalışma klasörünü toparla", background=False).id)
     check("'evet' → (sahte) işleyici bir kez çalıştı, soru bir kez",
           len(onay2.sorular) == 1 and k2["proje_calistir"] == [{"file": YIKICI_DOSYA}] and k2["tuzak"] == [],
-          f"{onay2.sorular} {k2}")
+          f"{onay2.sorular} {k2} {m2.phase} {str(m2.history)[-400:]} {w2.results()}")
 
 
 # ---------------------------------------------------------------- 3. tarama isabeti → yıkım (uzakta: ertele)

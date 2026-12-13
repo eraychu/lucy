@@ -271,7 +271,7 @@ def test_install() -> None:
     own_space._reset_for_tests()
     seen: list = []
     mods = {}
-    for name in ("core.mind.own_fiils", "perception.own_space_watch"):
+    for name in ("core.mind.own_works", "perception.own_space_watch"):
         m = types.ModuleType(name)
         m.__spec__ = importlib.machinery.ModuleSpec(name, None)
         m.install = (lambda n=name: seen.append(n))
@@ -280,7 +280,7 @@ def test_install() -> None:
         own_space.install()
         own_space.install()
     check("install: verbs every call, watcher once",
-          seen.count("core.mind.own_fiils") == 2 and seen.count("perception.own_space_watch") == 1, str(seen))
+          seen.count("core.mind.own_works") == 2 and seen.count("perception.own_space_watch") == 1, str(seen))
     own_space._reset_for_tests()
     own_space.install()   # modules absent (T3/T4 not merged): no error
     check("install: absent modules are fine", True)

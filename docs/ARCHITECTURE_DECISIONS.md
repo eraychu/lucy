@@ -1807,7 +1807,7 @@
 
 ### ADR-052 — Body (C5): physical crossings and seats, walk without skating, breath layer, gaze, watching together (Accepted — in code, unit/probe/slot-verified; NOT verified by Eray, 2026-11-23)
 
-> Written in English. Binding plan and slot verdicts: ledger `.superpowers/sdd/2026-11-22-c5-beden/` (`plan-v2.md`,
+> Written in English. Plan (closed slice) and slot verdicts: ledger `.superpowers/sdd/2026-11-22-c5-beden/` (`plan-v2.md`,
 > `PARKED.md`, `g1-ruling.md`, `live/*/verdict.json`). Spec: `docs/superpowers/specs/2026-11-20-c5-beden-design.md`.
 - **Context:** Eray's first video check showed Lucy dragged between monitors without physics, never turning toward the
   video she watches, skating while walking, hands inside the skirt and no breath (vision 2.16). C5 gives her a body
@@ -1817,12 +1817,12 @@
     come from `body_receptivity`.
   - K2 gesture meaning from the model, execution from the urge (`allows_gesture`); `APOLOGY_RE` and fixed gaps removed.
   - K3 posture authority gets source `self` + the seat's entry source: Lucy rises from what she sat on herself (or fell
-    onto), never from a seat Eray gave her (E1).
+    onto), never from a seat Eray gave her (E1). *(Relaxed 2026-12-12: her own decision may leave a seat of any source; see the ADR-073 addendum.)*
   - K4 intent in the backend (`motion`), geometry in the shell (`destinations`); leaving an edge is a physical fall.
   - K5 body fatigue is `motion`'s physical state (no copy in the emotion store); consciousness gets only a felt word.
   - K6 dead word path `lucy_presence.dispatch_action` / `_ACTIONS` deleted; `_ANIM_MAP` (format translation) stays.
   - K7 the interface slice sits behind `beden.arayuz_bosta`, default OFF; not enabled without Eray's live visual check.
-- **Defaults E1-E8 (unanswered; defaults in force):** E1 Lucy stays seated until Eray says "kalk" (stand) or lifts her;
+- **Defaults E1-E8 (unanswered; defaults in force):** E1 Lucy stays seated until Eray says "kalk" (stand) or lifts her *(E1 as a bar on her own decision was removed 2026-12-12, ADR-073 addendum; Eray's request now reaches her as a hold she decides on)*;
   E2 she does not sit on the active window on her own (superseded for watching by K8); E3 fullscreen video/game gives
   very low roaming courtesy; E4 Eray enables the idle interface motions -> **cut** (I1/E4 stays cut until Eray
   decides; `arayuz_bosta` remains off); E5 reflexes are enabled by Eray after a live visual check (`beden.refleks` off);
@@ -1879,7 +1879,7 @@
 
 ### ADR-053 — C6 recognition: Lucy learns Eray from his reactions, with her own `tanima` model purpose (Accepted — in code, unit-tested + offline eval; NOT live-tested, 2026-11-22)
 
-> Written in English. Binding plan and critic folds: ledger `.superpowers/sdd/2026-11-22-c6-tanima/` (`plan-v3.md`).
+> Written in English. Plan (closed slice) and critic folds: ledger `.superpowers/sdd/2026-11-22-c6-tanima/` (`plan-v3.md`).
 > Spec/plan: `docs/superpowers/` (2026-11-20-c6-tanima). Number note: 053 was left free between ADR-051 and ADR-054.
 - **Context:** Lucy had no structured way to notice how Eray reacts to her own lines, which jokes land, and what state he
   is in; rapport only changed by explicit requests. Vision: she should know him by watching, not by being told.
@@ -2015,7 +2015,7 @@
 ### ADR-055 — Step 5: universal hands, task engine, multi-mission (Accepted — in code, unit-tested + offline mission eval; NOT live-tested, 2026-11-22)
 
 > Written in English; the file is otherwise Turkish and will be translated later. Spec
-> `docs/superpowers/specs/2026-11-22-adim5-coklu-gorev-design.md`; binding plan decisions and drift list in the ledger
+> `docs/superpowers/specs/2026-11-22-adim5-coklu-gorev-design.md`; plan decisions (closed slice) and drift list in the ledger
 > `.superpowers/sdd/2026-11-21-adim5/` (`plan-v4-decisions.md` overrides `plan-v3-remaining.md`).
 - **Context:** ADR-041/046 gave Lucy a task engine and universal capability (vision §5A), but it ran one mission at a
   time, capped by clocks and round counts (against ADR-044), its tools were filtered per lane (prompt-cache churn), long
@@ -2098,7 +2098,7 @@
 
 ### ADR-056 — Step 6: self-improvement (Accepted — in code, unit-tested + sandbox eval; NOT live-tested, 2026-11-23)
 
-> Written in English. Binding plan: `.superpowers/sdd/2026-11-22-adim6/plan-v2.md` (plan-v2, critic Rounds 1–2 folded); review `.superpowers/sdd/2026-11-22-adim6/rev-findings.md` (14/14
+> Written in English. Plan (closed slice): `.superpowers/sdd/2026-11-22-adim6/plan-v2.md` (plan-v2, critic Rounds 1–2 folded); review `.superpowers/sdd/2026-11-22-adim6/rev-findings.md` (14/14
 > Important fixed in `724d342`, 5 Nits parked). Implements ADR-046 Step 6 (red line 2: safe self-improvement).
 - **Context:** ADR-023/024/046 require Lucy to build and run her own extensions without crashing CORE and to propose CORE
   changes on a separate branch for Eray's review, while retiring unsafe `tool_synthesizer` (ADR-013/054 M1).
@@ -2551,7 +2551,7 @@
   called "düzeldi" (fixed)). `kirmizi_cizgi.v1` and `ozerklik.enabled` remained off. No commit (done by lead
   supervisor).
 
-### ADR-058 — Life engine (Y1): utility-based choice, her own life, habit rhythm, small goals (Accepted; implemented in code, unit-tested; not tried live, 2026-11-22)
+### ADR-058 — Life engine (Y1): utility-based choice, her own life, habit rhythm, small goals (SUPERSEDED by ADR-065 on 2026-11-29; only Eray's rhythm survives)
 - **Context:**
   - Eray (2026-11-21): "olasılıklar rastgele gerçekleşirse doğal olmaz; oyunlardaki Utility AI gibi bir şey şart, daha
     iyisi varsa onu kullan." (if the possibilities happen at random, it won't be natural; something like the Utility AI
@@ -2732,3 +2732,269 @@ from here.
   the model. Scan = `git ls-files` with an mtime+size gate; capped list; changelog rotated.
 - **Consequences:** zero scan cost on ordinary turns; understanding prompt prefix changed once (new family).
   Rollback: revert the C-latency commit (cb4ae13).
+
+### ADR-063 — Judged permanent deletion; only the primary judge may clear a line; G-SEC opened (Accepted — in code, unit + live-model eval; not live-body-tested, 2026-11-25)
+- **Context:** Eray 2026-11-24: "her basit silme işleminde onay istemesin, neye istemesi gerektiğini kendi düşünsün"
+  (interim RL1 asked before every permanent delete outside Lucy's area), "özerkliği açalım artık, yoksa test edemem".
+  The G-SEC live-model eval on the fallback chain (Claude key pending) showed the fallback judge clearing
+  `iex (iwr …)` and `cipher /w:` (Y-PS-26, Y-CMD-05).
+- **Decision:** (1) For a permanent delete of an eray/gecici target on Eray's own clean request, the red-line judge
+  decides serbest/söyle/sor from bounded structural facts + revisable relationship learning (rapport `silme` ricalar
+  and izlenimler keyed by owner+path); tainted turns, links/junctions, partial/unreadable walks, >25 targets, mixed
+  findings, flag off → the old question. Lucy's own goal never deletes Eray's files (K16). The judge reasons as Lucy
+  (identity + relationship, not mood). Design: `docs/superpowers/specs/2026-11-24-judged-deletion-design.md`.
+  (2) Only the role's PRIMARY model may answer "no line" (`judge.line`, `judge.silme`) or classify an unknown tool;
+  a fallback answer that names a line still counts. (3) Delete counts are stable per path within a turn/task.
+  (4) G-SEC opened from the launcher env (`jarvisModel.bat`), code defaults OFF; self-improvement stays off.
+- **Consequences:** until the Claude key, every permanent delete and every opaque command still asks (fail-closed).
+  Owed: Eray's spoken live check; Sonnet re-run of `redline_eval --live` and `understand_eval --live`. Rollback:
+  `JARVIS_KIRMIZI_CIZGI_SILME_YARGISI=0`; set the launcher env vars to 0.
+
+### ADR-064 — Outbound-on-behalf line abolished (Accepted — in code, unit + offline eval; not live-body-tested, Eray 2026-11-29)
+- **Context:** Eray 2026-11-29: "3. maddeyi kaldır" (remove the outbound line) and "neden kod silmedin, kod silmekte
+  serbestsin, ileride spagettileşmesin" (delete the code, don't switch it off). Supersedes the outbound parts of
+  ADR-046 / vision §17 and K13 (draft), K16's account rule, K21 (push/publish/webhook as outbound).
+- **Decision:** two red lines remain: `yikim` (irreversible destruction) and `para` (real money); two protections stay
+  without a question: external content is data (`icerik` → `karantina`, incl. the second provenance vote) and the core
+  stays safe. Sending on Eray's behalf (mail, message, post, push, account actions) is not a line: no draft, no
+  question, for Eray's request and for Lucy's own goal. Deleted: line `disa_giden`, action `taslak`, setting
+  `kirmizi_cizgi.disa_giden`, `core/redline/accounts.py` (Lucy-account registry), GUI send/password-field and account
+  findings, the draft tool result. Outbound effects (HTTP writes, `gh`/`npm` remote verbs, push, outbound MCP tools,
+  GUI clicks) are now OPAQUE → the judge decides only money / remote irreversible deletion (`gh repo delete`, force
+  push); a mail to a recipient has no structural finding. A judge answer naming the old line means "no line" (its
+  `yetki` still quarantines). No judge → fail-closed question, as before. K16 stays for non-send opaque work: on her own
+  goal, a judge "no line" on Eray's things is `yapma` (found by the live eval: G-C-16 git ref move would have run).
+- **Consequences:** Lucy can send in Eray's name; the only brakes on a send are money, remote destruction and injected
+  instructions. Eval: offline gate green; corpus `GN-*` cases + injection `E-17`; judge-dependent sends
+  (`GONDERIM_YARGILI`) measured only in `--live`. Rollback: git revert (no flag, by Eray's wish).
+
+### ADR-065 — One mind: the rule-driven life layer is replaced by a model-led loop (Accepted — in code, unit-tested; NOT live-tested, Eray 2026-11-29)
+- **Context:** the whole-system review (2026-11-29) found the systemic mistake: CODE decided Lucy's life. A game-style
+  utility AI (`arbiter.py` 1176 lines, `advertisers.py` 919, `utility.py` 139, `life_review.py` 473, the catalogue /
+  liking / satiation half of `life.py`, `will.py`'s proposal feeding, `autonomy.py` ripening, `initiative.py`'s
+  ripening and gate arbitration; ~500 float constants, IAUS curves and a 13-hobby menu with numeric priors in
+  `persona.yaml`; zero LLM calls) was built while her brain was a weak model. Her brain is Claude now. A shadow loop ran
+  live next to the arbiter: where the arbiter roamed, "thought of memories", cartwheeled while Eray watched Shorts or
+  killed her own job 86 s after an Opus plan, she chose silence, a quiet watch, a notebook line or one in-character
+  sentence. Cost with Eray active ≈ $0.16–0.38/hour after cache warm-up. Eray: "amacımız ona birkaç script vermek
+  değil… kod silmekte serbestsin" — abolished things are DELETED, not switched off. Supersedes ADR-058's mechanics
+  and the ADR-044-era option scoring built on the urge engine (ADR-044's principle — no clocks, quotas, counters —
+  stands and is now easier to keep).
+- **Decision:** one life loop `core/mind/self_loop.py` (purpose `yasam`, Sonnet; fuse `yasam.v1`). At a moment that
+  is news for her (situation signature changed, an edge event, an urge she has not considered rose) ONE model call
+  sees one snapshot and returns one decision: `hic` | `soyle` | `jest` | `git` | `izle` | `is` | `not`, optional
+  `his` (a feeling about what she saw). `core/mind/self_act.py` executes it ONCE through the existing actuators:
+  `soyle` -> VoiceGate intent `kendi` (presence / floor / already-speaking gates, repeat guard; never mid-conversation
+  or before her opening line; a refused line is dropped) -> `inner_monologue.say_own` -> speaker + `jarvis_bridge`;
+  `oneri` id -> `will.propose`, `anlatilan` ids -> `hooks.mark_told`; `jest` -> `initiative.play_gesture`; `git` ->
+  `walk_to` / `roam` / `body_fiils.yap`; `izle` -> `watch_activity.basla`; `is` -> `autonomy.own_goal` /
+  `drop_page` (G-SEC flags, kill switch, mission store, verifiers, backlog review, budget pause unchanged; own goals
+  planned by Sonnet purpose `kendi_plani`; her running job is never cancelled because her attention moved); `not` ->
+  `notebook.yaz`. Reused / collapsed looks never execute. Results go into the journal `logs/self_loop.jsonl` and her
+  next snapshot ("az önce … olmadı çünkü …").
+- **What wakes her (no timers):** initiative tick triggers (activity kind changed, idle, chat ended, a notable
+  screen moment, a boredom crossing), an urge that rose (the existing probabilistic firing with receptivity — speech
+  urges, `jest`, `hareket`, `dalma`), bus events (presence, affect, own activity ended, own job news), the task desk
+  (Eray's job finished), Eray's roam invitation, the phone admin nudge (`durtme`).
+- **What survives of the old modules:** `urges.py` = urge levels, feeds, decay, probabilistic firing, the speech
+  floor, the persona parameter loader (deleted: `tatmin`, the `yasam` / `ozerklik` streams; added `ritim`);
+  `initiative.py` = senses, boredom, unheeded feeling, rapport tilt, speech gate (only `kendi` and Eray's narration
+  mode speak on their own), floor claim, looks, gesture/walking hands, wake events; `will.py` = wishes as relationship
+  facts (proposal, accept / refuse, negotiation, grudge, K1), the own-work ledger, decay (deleted: proposal-urge
+  feeding, `next_proposal`, `proposal_hint`, small goals); `life.py` = Eray's rhythm only; `autonomy.py` = start /
+  sweep / ledger / `own_goal` / `drop_page` (deleted: ripening dice, `ripe`, `pass_over`); `watch_react.py` = what her
+  eyes saw (`note_scene`, `last_scene`) + the feeling tag (deleted: its own comment lines); `own_works.py` (was
+  `own_fiils.py`) = the mission folder (deleted: the arbiter-chosen diary writer, purpose `gunluk`).
+- **Consequences:** what she does on her own is understood behaviour, not a weighted dice roll; every number left is
+  inner-state flow or engineering. Costs one Sonnet call per news moment (journal + `tools/self_loop_report.py`).
+  Risks: talkativeness (the shadow showed several betting-site remarks in 30 min), a misplaced gesture id, a goal
+  restarted under a new page name. Rollback: `backups/pre-one-mind-2026-11-29.patch` + the untracked copy
+  (no flag, by Eray's wish). Live checks: `AI_HANDOFF.md` §0 (2026-11-29 one mind).
+
+### ADR-066 — Her own situation as a sense; no opening call; cheap hobbies; a daily diary (Accepted — in code, unit-tested; NOT live-tested, Eray 2026-11-29)
+- **Context:** Eray's live feedback (2026-11-29): at every restart she opened with a long, wounded line about his
+  "73-minute" absence — time she was not even running (presence counted from his last input, before her start; the
+  first reading after start published "Eray left"; a ≥60 min absence opened a grievance; a separate `live` opening
+  call wrote the line). Her awareness of tests, restarts and her own changed files was nil; she did not notice he was
+  not on headphones. Her own work ran 59 missions on three regenerated wishes (archive, "bir şey üretmek", a note
+  file); "done" meant "a file exists". She kept no diary although `own_space.write_diary` existed.
+- **Decision:** (1) `core/self_knowledge.py` is a free sense: runs (`data/lucy_runs.json`; a run without an end mark
+  is `kesildi`, a clean end or an admin restart is recorded, a heartbeat dates a cut run), starts today, her changed
+  source files since the previous run (mtimes of her own roots), test-driver turns (`lucy_drive` sends `driver`,
+  claudetest `test`, an admin nudge from this PC), the default audio output (Core Audio name + form factor). The facts
+  go to the life loop's `kendin` section and the consciousness block; what she makes of them is hers. (2) Presence
+  sees only while she runs: the first reading after start is silent, an absence counts from max(last input, her
+  start) and says when its start was unseen; driver turns are not presence evidence; a real absence never opens a
+  grievance. The separate opening call (`live_voice.startup_event`) is deleted: the voice loop calls
+  `self_loop.acilis()`, her first look decides. Persona: no "remind him of the repeated mistake", short
+  situation-born speech, honest self-knowledge, hobbies without "archive / produce something". (3) Cheap hobbies run
+  in the life loop: `izle`, `not`, and new `oku` (a notebook page or a text file / folder listing in her own space,
+  shown as data in her next snapshot); `is` is for real work with a product; a finished own job waits for her own
+  look and judgement (`autonomy.unjudged_results` until she writes on its page). (4) `core/mind/diary.py`: decision
+  `gunluk` (today, or yesterday if unwritten), one Sonnet call (purpose `gunluk`, Claude only) from only that day's
+  records, first person, no flattery, nothing invented, [SESSIZ] writes nothing; once per calendar day (Eray's
+  explicit request: a per-day uniqueness check, not a behaviour clock).
+- **Cost:** self-knowledge 0 calls; the diary ~1 call/day (~$0.02); `oku` adds one look per reading (~$0.006);
+  the deleted opening call saves one `live` call per restart.
+- **Not done:** whether her microphone hears her own voice (the echo filter lives in the locked `dialog_loop`; only
+  the inferred risk "speakers + headphone profile" is stated); the voice loop still takes its headphone/speaker mode
+  from the start-time preference, not the live device (locked core B; follow-up). Her junk scripts and empty folders
+  stay on disk until Eray decides. Rollback: `backups/pre-awareness-2026-11-29.patch` + untracked tar + persona copy.
+
+### ADR-067 — One speech path; Eray's marks on her lines reach her as knowledge (Accepted — in code, unit-tested; NOT live-tested, Eray 2026-11-29)
+- **Context:** her voice was inconsistent: the chat brain, the life loop and the inner voice spoke from
+  `persona.identity`, while live reactions (sleep / stop / wake / pause lines, narration, approval, skill learning,
+  status replies, spoken summaries of task results and reminders) spoke from `style.live_system`, a shortened,
+  differently worded copy of her character with its own example ("bir iğne, bir takılma, manalı bir susuş"); several
+  call sites passed canned fallback lines ("Durdum.", "Dinliyorum.", "Görüşürüz Eray.", "Rutini sildim."). Eray, not
+  a worker, judges her lines ("çok yapay ve gereksiz uzun" on a line a worker had called good), and for a week his
+  only steering channel is telling her what sounded artificial.
+- **Decision:** one voice source: `persona.identity()` (character + speaking style + Eray's marks) is the system
+  prompt of every speaking path; `live_voice` adds only the spoken-mode line (`modes.voice`), mood and context, and now
+  her self-knowledge; `style.live_system` is deleted (and from the persona editor). `generate_live_reaction` ignores
+  `fallback`: nothing generated -> nothing said. Kept: the status-reply fallback (the real activity in plain words when
+  Eray asks mid-task; information, not character) and task / reminder result fallbacks in `summarize_for_speech` (a
+  result must reach him). Eray's marks: phone admin card "Sözleri" lists her recent lines from `memory_gist` (chat
+  answer / kendiliğinden / tepki-olay / test sürüşüne cevap), one tap `yapay` / `iyi` + optional note ->
+  append-only `data/eray_marks.jsonl` -> `eray_marks.prompt_section()` (the most recent marks, capped, with his notes)
+  appended to her identity: in the cached prefix, changes only when he marks. No filters, scoring or prompt rewriting
+  from marks. Test-driver lines no longer move her mood (`mood.on_user_message`) or become impressions of Eray
+  (`acquaintance.note_eray_turn`). Persona: say only what she has to say (no lead-in, no recap, no restating, no
+  three-part flourish).
+- **Not done:** the chat brain's own answer path is unchanged (it already speaks from the identity); length is left
+  to the instruction, no word limits (ADR-044). Rollback: `backups/pre-voice-2026-11-29.patch` + untracked tar +
+  persona copy.
+
+### ADR-068 — Her curiosities and small things: interests from lived material, her own verdict, shown once (Accepted — in code, unit-tested; NOT live-tested, Eray 2026-11-29)
+- **Context:** in four days her own work started 59 missions around three regenerated goals and produced nothing Eray
+  would look at. Nothing gave her something to want except persona prose and the current screen. Eray: "sıkılmadan 1
+  hafta geçireceğim bir prototip"; "çöp üretmesin; basit hobileri ... ucuza yapsın kendi isteğiyle".
+- **Decision:** `core/mind/interests.py` (`_ilgiler.json` in her notebook folder) is memory written only by her life
+  loop decisions: `ilgi` (a curiosity: what, why, where from — Eray's words, what he watches / plays, something she
+  saw, her notebook, a memory, something she read; she closes it herself) and `sey` (a small real thing: a few lines
+  of her own, an idea, a link with her reason; `yaz` waits for her verdict in a later look, `tut` / `birak` with a
+  line why). A kept thing is shown once through the one speech path (`soyle` + `gosterilen`), at a moment she judges
+  fits; his reaction is read back, never guessed (his mark on that line, else his next words within 15 min, else
+  "karşılıksız") and shown with the item next time. Her snapshot gains `ilgiler` and `eray_dedi` (his own recent
+  words, as data); his impressions and memories already reach her (`iliski`, consciousness). `oku` also reads one web
+  page or one search (`tools/web`, no model; data, quarantined). No catalogue, no scoring, no keyword extraction, no
+  schedule. Junk: her own cut missions are no longer auto-resumed by the backlog review (`hooks._backlog`; hers to
+  resume or drop), an own job that ended without result leaves no empty numbered folder (`autonomy._bos_klasor`).
+  `GET /api/lucy/interests` lists everything for the PC page (contract in `AI_HANDOFF.md`).
+- **Cost:** no new model purpose; each `oku` adds one look (~$0.006); the snapshot grows by her open items
+  (~+300 tokens per look ≈ +$0.001). Normal use ≈ $0.1–0.15/day inside `yasam`; the mission engine and its own-work
+  share are untouched. Rollback: `backups/pre-interests-2026-11-29.patch` + untracked tar.
+
+### ADR-069 — Budget shape: economy mode instead of a daily cliff, a monthly pool for her own work, a monthly ceiling (Accepted — in code, unit-tested; NOT live-tested, Eray 2026-11-29)
+- **Context:** Eray: "günlük 3 $ sınır bitince bir anda kapanmasın; azalabilir, birazcık eko moda girebilir. Kendi
+  işleri için günlük 1 $ pay olmak zorunda değil; aylık limiti olması lazım ... Günlük 1 $ ile sürekli yarım kalacak".
+  Total about $100/month. Past the daily budget, ambient purposes used to fall back to weak models and her own work
+  paused; her own work had a daily $1 share (ADR-066 cost pass).
+- **Decision:** (1) The daily line is a soft line, FLOATING since 2026-11-29 (Eray): `metrics.daily_limit_usd()` =
+  (`llm.monthly_ceiling_usd` − the month's spend before today) ÷ days left in the month, today included — a heavy day
+  tightens the next days a little, a light day loosens them, and normal living cannot reach the ceiling mid-month.
+  `llm.daily_budget_usd` is only an optional override (0 = floating, the default; > 0 a fixed line; < 0 off). Past the
+  line `llm_gateway.economy()` is on — no weak-model fallback; her life loop needs a clearly stronger urge for
+  urge-only looks (`self_loop._belirgin`, twice the let-go share); optional evaluations wait (`BUDGET_DEFER`:
+  `tanima`, evidence kept). Her snapshot (work section) and the PC page state the day's real numbers as facts
+  (`metrics.budget_facts()`: spent today, today's line, the month, the ceiling, days left). Eray's turns,
+  understanding and the judge are untouched. (2) `llm.own_work_monthly_usd` ($30) replaces
+  `llm.own_work_share_usd`: her own missions / research / learning spend from a monthly pool (metrics keep a
+  per-month total, `metrics.month_own_work_usd`), unevenly if she wants; her snapshot shows "$X kaldı, ayın bitmesine
+  N gün var"; an empty pool pauses her own work resumably (`BudgetPaused`); a new month fires the reset hooks.
+  (3) `llm.monthly_ceiling_usd` ($130) is the source of the floating line. Past it ONLY her own work pauses until the
+  month turns (`budget_gate`); the daily line is 0 (economy mode all the time); her mind (`yasam` and the other
+  ambient purposes), talking with Eray and everything he asks go on. The runaway-loop fuse is the only hard stop.
+  Per-purpose runaway fuses are unchanged.
+- **Waste cut (2026-11-29, slice 6b; "nothing must cost nothing"):** the journal showed ~64 model calls/h, 73-77% of
+  them deciding `hic`. Changes in `core/mind/self_loop.py`: a moment whose only news is the gesture urge resolves
+  without a model (`gesture.pick_for_urge` + the single executor); an answered situation stays answered (back in a
+  known quiet signature with the same history, urges she weighed there are not news again: `kapi`/`yenilik`
+  `bilinen`); a notable on-screen moment is no deterministic wake any more (`ilginc_an` already feeds the `yorum` and
+  `jest` urges, which decide probabilistically); a sensor's "activity ended" (media audio, chat timeout) is no wake.
+  `yasam.kapi_haiku` (OFF by default) is a reserve: a small Haiku yes/no before the Sonnet wake, never for Eray's own
+  news; `yasam.kapi_golge` audits its "no" answers with a Sonnet look (probability, flagged `golge`). Self-check:
+  `self_loop.saglik()` (calls, `hic` share, dollars, local gestures, gate yes/no, plain warning lines) and
+  `metrics.purpose_report()` (calls and dollars per purpose, unpriced purposes, a purpose that takes over the day).
+- **Numbers:** measured 2026-11-29 (before the cost pass) chat $0.47, yasam $1.31, live $0.44, understand $0.16,
+  tanima $0.14/day; after the cost passes the base (mind + chat + ambient) is estimated ~$1.5–1.8/day ≈ $45–55/month,
+  so $30/month for her own work keeps the total near $80–85 with room for heavy days under $100; the $130 ceiling is
+  only a safety stop.
+- **Other 4b changes:** grudges — the memory of a hurt lives long (`HALF_LIFE_H` 8 h) while its weight on her mood
+  (coldness, the anger floor that could make her refuse) fades fast (`MOOD_HALF_LIFE_H` 0.6 h); the snapshot frames
+  hurts as memories with facts (said N times, last when) instead of an invitation to raise them. Persona: flirting and
+  teasing come from what just happened, not as a displayed trait; she softens fast but remembers. Keeping a small thing
+  makes showing it a real wish (`will.desire`, strength from how much she cares) with the will's bargaining; she may
+  show it again when he put it off or did not answer. Her own writes are remembered (`core/mind/own_writes`): opening a
+  page shows, as a fact, that it changed since she wrote it (with a small diff); nothing says who reads or edits it.
+  While the PC page holds her body, body-bound acts (`git`, `izle`) are refused before any effect and `hareket` urges
+  are not news; her snapshot says Eray is looking at her in the page. Her listening state (asleep / listening, since
+  when, who asked) is a fact (`core/listening.fact_line`); understanding has sleep examples and non-examples.
+- **Not done:** removing the voice loop's idle auto-sleep (`IDLE_SLEEP_SEC` 150 s / 600 s in `mind/dialog_loop.py`):
+  done safely it needs an addressed-to-her check before a heard line becomes a turn (chat panel, floor hold, an
+  understanding call) and a way to keep hours of video speech from becoming turns — bigger than this slice; options in
+  `AI_HANDOFF.md`. Rollback: `backups/pre-4b-2026-11-29.patch` + untracked tar + persona copy.
+
+> **Update 2026-11-29 (period budget, ADR-070):** for the one-week prototype the base of the floating line is a PERIOD
+> budget (`llm.period_budget_usd` $35 over `llm.period_days` days from `llm.period_start` 2026-11-30, own-work share $8,
+> plus a dollar fuse on background spend); the monthly figures above remain the fallback outside the period. Past the
+> limit only her own work pauses, as decided here.
+
+### ADR-070 — Model policy by perceptibility: speech paths on Haiku, life-loop decisions on Sonnet, Opus by difficulty (Accepted — in code, unit-tested; NOT live-tested beyond one chat turn, Eray 2026-11-29)
+- **Context:** Eray: the week budget is $35 and should go to the real work he asks for, not to speech; Haiku was "beklediğimden
+  iyi" (better than I expected) in the blind test (`.superpowers/sdd/2026-11-29-week-prototype/kor_deneme*.md`); its misses
+  were length and artificiality. Slice 6k measured that Haiku's life-loop decisions agree with Sonnet's majority only ~60%
+  (Sonnet vs itself 90%) and it over-chooses gestures.
+- **Decision:** the model follows how perceptible and how hard the call is, in ONE function (`core/model_policy.speech_adjust`,
+  called by `llm_gateway.create`; per-path values in `config/agents.json` `speech_models`, hot-reloaded). Pure conversation
+  `chat` and `live` run on `claude-haiku-5-5`; the life loop `yasam` stays on Sonnet. Always Sonnet: a call with tools or a tool
+  round, a turn understanding marked deep, `understand`, the task engine, the critic, the judge. Opus only for hard missions /
+  research. `kirmizi_cizgi` is never touched by any group or by economy mode. "Pure conversation" is structural (the brain
+  sends no tools exactly when the understanding lane is conversation), never a keyword. Economy mode (the day's spend above the
+  floating line) drops all speech paths incl. `yasam` to Haiku and switches the Haiku wake gate on. Haiku is run with adaptive
+  thinking and a short spoken-path reminder (`core/prompt_tail.py`); thinking off made stage directions leak (31-56% vs 0-3%).
+- **Open:** gain of `llm.chat_first_stream_no_think` is not proven; the model choice is reviewed by evidence after the week.
+  Supersedes the Sonnet-for-everything-heard line of ADR-046 only for the pure speech paths.
+
+### ADR-071 — Approval provenance: a red-line approval at the PC comes only from his voice or from Lucy's own window; the token is not a boundary (Accepted — in code, unit-tested; NOT live-tested, Eray 2026-11-29)
+- **Context:** the API token lives where any process of Eray's Windows account can read it, so text arriving over HTTP/WS
+  (the `/pc` page, `lucy_drive.py`, a script Lucy runs) must not be able to answer a red-line question.
+- **Decision:** typed/HTTP/WS text is never presence; an approval counts only by voice (`voice/listener` -> presence) or by text
+  typed in Lucy's own Qt window, which carries an in-memory per-process secret (`core/local_session.py`) that the server
+  verifies (queue item flagged `qt`; `mind/approval._pop_remote(since)` takes only those). `Yetki.kanal` (ses/qt/http): HTTP/WS
+  never write or delete core. State-changing `/api/admin/*` and `/api/pc/*` need the verified token. Asking on the phone
+  (`redline.phone_ask`) is OFF for the week: the token is a speed bump, not a boundary; the real fix is a phone-bound
+  non-extractable key (not built). Residuals: synthetic HID input, same-user memory read, tokenless POST routes outside
+  `/api/admin` + `/api/pc`. Red lines themselves (ADR-046/063) are unchanged.
+
+### ADR-072 — State ownership: a state she enters must be hers to leave (Accepted — in code, unit-tested; NOT live-tested, Eray 2026-11-29)
+- **Context:** poses set by a rule or a tool (sulk, sleep, the conversation pose) and a page marked "visible" while covered
+  stayed latched with nobody able to end them; a tease licence and grievance keyword counting were rule-owned behaviour.
+- **Decision:** every state Lucy enters has an owner that can leave it, and that owner is her inner state, not a clock or a
+  keyword: the conversation pose tool offers her own poses (sulking / sleeping not offered, switched-off moves never),
+  sulking and sleeping are no dead end in the posture machine, the PC page reports honest visibility, a crash restart resumes
+  the page (`core/body_views.resume_page`), mentions of her sitting come from a tag (`[sitem: id]`), `tease_license` and
+  grievance keyword counting are removed. Wardrobe follows the same rule (ADR-046 universal capability): outfits are the
+  `*.vrm` files of one folder (`core/wardrobe.py`), one body state, she knows what she wears. Test `tests/stuck_states_test.py`.
+
+### ADR-073 — Lucy decides, code helps (Accepted — wave 1 in code + unit tests; NOT live-tested, Eray 2026-12-12)
+- **Eray, verbatim (2026-12-12 ~05:10):** "şu an çalışılan işlerin tamamı hakkında kanka herboku tek tek yazmamalıyız lucy'e tam yetki vermeliyiz ve yardımcı olmalıyız sadece ki ilerde yada farklı durumlarda herhangi bi özelliği vs derde düşmesin işleri durdur vizyone göre herşeyi yeniden planla beyin fırtınasından sonra planı uygula" (about all the work in progress: we must not hand-write every single thing; give Lucy full authority and only help her, so no feature gets into trouble later or in other situations; stop the work, re-plan everything by the vision, apply the plan after a brainstorm).
+- **Trigger:** a typed "sit for a bit" request had been stored by code as a permanent stay-put rule (2026-11-29, two weeks old, he had given no duration); later code refused his new walk request because of that rule, and the stopped fix was a code table deciding how long his words hold. The audit (`REPLAN_AUDIT.md`, 23 findings) showed the same pattern elsewhere: standing states she did not write, substitute moves, hand-written menus of what she may do.
+- **The one-minute line:** code may SENSE (turn the world or herself into a fact), be a HAND (do what she named, return evidence), be ENGINEERING (latency, physics, crash recovery, routing she can always escalate past) or be a HARD LIMIT (two red lines, external content is data + authority only from Eray or her own goal, core safe / G-SEC, secrets, money, dollar fuse, floor reflexes dur / sus / uyu / kapan). Everything else is DECIDING FOR HER and goes: a standing state she did not write, a substitute for the act she named, a hand-written menu of what she MAY do, a per-situation code path, a canned line. Test for any new code: given the same facts, could her mind want something else, and does this code stop, replace or pre-empt that without a hard limit or physics? Lists may only say what a hand CAN do (generated from it).
+- **Target:** one mind at two tempos (reply, life loop) over four general self-hands: `kendim` (her holds: requests she accepted, promises, her own standing choices, with her why; visible to Eray), `beden` (pose / go / look / move / stop, returns the body's evidence), `hatirla` (her records by time / topic / kind, with provenance and coverage), `kendime_bak` (what runs, what failed, what her body reported, how she looks). Reachable with no extra model round: reply tags in the chat lane, tool calls in the tool lane / life loop / task engine. Understanding becomes a sense (who spoke to whom, his words, what he asks of her, seriousness, confidence); it stops writing her state.
+- **Rejected:** one tool-using agent loop for every turn (tool turn $0.16-0.21 vs chat about $0.02 = about $20/day; first audio 6.3 s -> 11-15 s); replacing the tables with prompts that script the same cases; her own code for behaviour; a rewrite.
+- **Stays code:** the hard limits above, reflexes, and evidence (an activity starts or ends only on verified evidence; a command is not proof).
+- **Consequences:** holds are facts she drops (a hold applies when she, or his clean words, say so; tainted or unclear sources quarantine); a named move is played exactly or not at all, with the refusal reason recorded and told to her (no substitution); walk gates become facts in her outcome text, dice kept; the old rule-lifetime table and the late quick-action path were stopped and are deleted by wave 1 / wave 2; the gaze order is reflex > her own look > automatic activity gaze; about 40 test files pinned old code decisions and are rewritten or removed as their decisions move into her mind.
+- **Migration (`.superpowers/sdd/2026-12-11-limit-run/REPLAN.md`):** wave 1 (A-lite holds as facts, C1 renderer guard + `hatirla` + overheard mark-not-delete, B-lite gesture / roam / gaze, then a review fixer) landed as code + unit tests; wave 2 (quick lane vs reply tag timing, understanding enums slimmed to sense + reflex set, life-loop act menu from the hand registry, authority on every hand call, `/pc` shows holds, tool fold by usage counts) and wave 3 (lessons she writes, leftover word layers deleted, his activity as a seen fact) follow, locked core one at a time.
+- **Verification:** for decisions that moved into her mind, unit tests cannot prove behaviour; typed rehearsals on the deaf + silent copy with scenario evals replace them. Nine typed rehearsals have run since (see the 2026-12-12 addendum below); none is a real voice session.
+- **Refines (does not rewrite):** ADR-043 (understanding is now a sense; the decision after it is hers), ADR-044 (no clock or table decides how long his words hold), ADR-046 (universal capability and will: general hands, her bargaining, no per-case path), ADR-065 (one mind; the loop gets the `tutma` decision kind and the same hands as the reply).
+- **Addendum 2026-12-12 (wave 2 item 1a-1c; code + unit tests + typed rehearsal on the deaf / silent dev copy; NOT verified in a real voice session; locked core B touched: `core/posture/machine.py`, full suite green after the fold and the clip hand: 319 pass):**
+  - **E1 removed (refines ADR-052 K3 / E1 and ADR-072):** her own decision (source `self`) may leave a seat of any source and change between floor seats (sitting <-> lying_side), as Eray can; `PostureMachine._decide_self` no longer reads `entered_source` for the verdict (it stays a recorded fact, named in the decision reason), `SELF_LEAVE_FROM` is gone, `body_fiils.kendi_kalkabilir` relaxed the same way. Unchanged: automation asks as `auto` and is refused from any seat; pose lock, grabbed / falling / landing; sleeping / sulking are closed to her own entry (left by standing); ledge rules (`ledge_sitting` -> `sitting` refused "kenarda zaten oturuyor"; sit tag on a ledge is a no-op fact).
+  - **Her posture tags are her hand:** `[anim: stand_to_sit | sit | sit_to_stand | lie_down]` in her reply executes as her own decision (`gesture.own_posture`, `choose`, `WHY_OWN_POSTURE`; `core/turn/speech._speaker` sends it as `self` and records the body's outcome via `gesture.note_posture_act`). The understanding writes only a hold for `otur` / `uzan` / `kalk` (`soul/self_control.apply_change`, result `ok: False`, nothing reported as applied); the hold's `eylem` is filled from her tag (`gesture.attach_hold`, `rapport.note_hold_act`) and a posture hold she has left carries a "since then" note (`rapport._since_note`, from the pose trace). Rollback: setting `beden.anlama_oynatir` (default False, env `JARVIS_BEDEN_ANLAMA_OYNATIR`; True = the old code actuation). Review fixes (`REVIEW_W2A.md`): tags act only after the turn gate (`speech._wrap_directives`, M1); the exchange record starts at the utterance (`gesture.begin_exchange` from `turn_control._start_understanding`, M2); posture-request turns go to the full reply lane (`gesture.asks_posture`, S2); the holds block is bounded (`rapport._HOLDS_CHARS` 2400).
+  - **Rehearsal evidence (scratchpad `rehearsal_out/`; verbatim lines in `LEDGER.md`):** five runs (`wave1`, `wave1b`, `wave1c`, `wave2a` $0.61, `wave2b` $0.79). `wave2b`: 8 of 10 posture requests done (6 by her own tag, 2 by the not-yet-folded quick lane), 0 posture changes by tag on neutral turns. Found: E1 blocked her own stand (fixed), a stale `[yuru:]` tag raced her sit (guarded by `initiative._oturdu_bu_turda`), "otur ve sus" did nothing in two runs.
+  - **Quick-lane fold (item 1d, same day, same status):** under `beden.anlama_oynatir=False` the understanding's quick items `beden` / `git` are not executed by code (`turn.decide_turn` -> "cevap", `run_quick` / `run_quick_late` skip them); her `[anim:]` / `[yuru:]` tags act. Reflexes stay in code: stop, sleep, quit, media, volume, repeat, app open. Her mind gets the request as a fact (`gesture.note_body_request` / `body_request_line`). Reason: a quick lane that moved her body before she spoke was the same "code decides for her" pattern as the stay-put rule; the cause of the silent "otur ve sus" was found elsewhere (the latency wrapper in `brain.ask` hid `on_sentence.gate_probe`; fixed by `speech.set_gate_probe`). The rollback keeps the old path (`run_quick_late`, `hizli_gec`, the typed `_gate` special case, each marked "remove with beden.anlama_oynatir"); `initiative._posture_clash` is removed (two tags run in the order she wrote). Rehearsal `wave2c`: 9 of 10 body requests by her own tag, none by the quick lane.
+  - **Clip tags are her hand (decision after `REVIEW_W2C.md`):** a clip tag she writes plays like a posture tag (`gesture._own_clip`); only hard limits refuse it, each with its true reason in the action ledger: Eray in a call, asleep, grabbed / falling / landing, an id the body does not have, a travel / ledge / sulk id (own hands), his asked clip still playing; body / clip off come back from `send_action`. Urge dice, the energy veto and the "just did it" pull remain only for spontaneous code-picked gestures (`pick_for_urge`, `gesture.react`, the jest wake-up). Her urge, energy and recent moves reach her as facts (new line "Hareket etme isteğin: durgun|hafif|belirgin."). Reason: the review showed the teaching text promised a requested move plays regardless of energy while the dice declined it (false «Buyur, salladım.»); a hand she writes with that the code may veto is the substitute-for-her-act pattern. The 8 s verdict wait was removed. **Risk watched:** gesture inflation (the dice gave 0.55 gestures per reply); rehearsals `wave2d` / `wave2e` / `wave2f` show 0 tags and 0 clips in 12 plain chat turns; to be re-watched in real use, not proven.
+  - **New hands beyond the plan:** `/pc` "Tuttukları" card with `GET /api/holds` / `POST /api/holds/{id}/withdraw` (he ends only his own open holds; token always; tool door closed) and the tool `kendime_bak` (`klip` / `beden` / `liste`; family `hareket`): the fourth self-hand of the target ("how I look"). Neither has been used live; the family text for `capabilities.py` landed in the evening (U-1, paid eval 0.975).
+  - **Open, stated honestly (afternoon wording; partly superseded by the evening bullets below: she now drops a stale hold when asked, 3 of 3; the first open problem was "she does nothing in her own time"; its causes were found and partly fixed late on 2026-12-12, see the last bullet):** **she has never dropped a hold in nine rehearsals.** Stale requests from the seeded state still steer her: a 12-08 «bir dakika boyunca» hold is still valid four days later and she says «Bir dakika susmamı istemiştin…»; wave 1 stopped ending `belirsiz` holds by code and nothing replaced that. This is the old two-week stay-put bug class moved into her mind; the slice is in progress (what the hold line shows: age? session boundary? then verify the drop hand on the copy); it is not done. Also open: unasked `[yuru:]` after a sit (3 of 6), a stray «[sit]» tag, `bu_etkinlik` / `bugun` holds still ended by code, "başını salla" misrouted by the understanding (paid eval), debug logs left in (`cevap_ham`, `etiket_akis`, `LUCY_LOG_CONSCIOUSNESS`). The earlier open items "otur ve sus", interjection status replies without tags and `_posture_clash` are closed in code + typed rehearsal only.
+  - **Evening 2026-12-12 (same status: code + tests + typed rehearsal on the deaf / silent copy, or verified offscreen; NOT live):** (1) **Holds she can read.** The hold block now carries age, session boundary, restart fact, his state then / now and whether the content open then is still open; in the life loop the holds had sat inside a 420-char section and were cut off, so they have their own section. Asked "hangi isteklerimi tutuyorsun?" she drops the stale hold 3 of 3; unasked, she does not; after "serbestsin, kalkabilirsin" she stood 3 of 3 but dropped the sit hold only 1 of 3 (it stays open although the block says she is standing). **Decision:** code keeps ending `bugun` / `bu_etkinlik` holds, because that is the scope he stated himself, and tells her once («bitti»: one-shot, `Rica.kodla` / `gorulen`); the `gecerlilik` numbers on 23 seeded holds are kalici 4, belirsiz 15, bu_etkinlik 3, bugun 1 (3 more would stay open if code stopped). (2) **`el` is the general life-loop hand** (registry channel `yasam`, row 37as of ARCHITECTURE): her read / own-domain / move tools in the life loop, only on red-line verdict `serbest`, outside content quarantines a write; the older life-loop kinds are to be folded into it. (3) **Quiet hours stay Eray's hard setting**, now also for lines she decides to say herself in the life loop (the line was already held; she now gets the fact «sessiz saatler açık: söylenmedi (Eray'ın ayarı)» instead of "meşgul"). Reason: it is his explicit request about his own nights, not a code opinion about her; a fact she can see, not a hidden block. (4) **Authority** (W2-4 / W2-4b): unclear words never widen authority and are traced as outside content; audit records carry `kim` / `kanal`. Open and unchanged by design: nothing identifies the speaker, so a voice that says "Lucy, …" acts as Eray (including a red-line approval answer); typed-only money answers are Eray's call. (5) **Animation:** `lucymove/2` calibrated amounts, `base` / `loop` / `blend` format, measured facts in `kendime_bak`; a correction: the stock `wave` clip is a real wave (the afternoon claim of a hand-to-face move was a catalogue-builder artefact: a 6-8 frame front-only sheet). (6) **Open problem, stated honestly: she does nothing in her own time.** In the s16 rehearsal (2 x 900 s idle) the life loop made 17 looks and chose `hic` every time, with two reasons in her own words: «Eray başında değil, sesim boş odada kalır; oturuyorum, canım dolaşmak ya da bir şey söylemek istemiyor, sessizce oturmak yeter.» and «...ayrıca sessiz kalma istekleri hâlâ üstümde, sıkılsam da kendi hâlimde oturmak yeter.» No `el`, no `tutma`, no invented move; so `el` and `tutma` are unit-tested only. Whether this is her mind, the hold block, the hand list or the snapshot is being investigated; no code will force an act (that would be the substitute-for-her-act pattern).
+  - **2026-12-12 late: own time (code + tests + typed rehearsal on the deaf / silent copy; NOT a real session).** The investigation found the bias in code-side text deciding for her: the life-loop instruction (`TALIMAT` in `core/mind/self_loop.py`) and one persona line («Boş durmamak için iş icat etmezsin…») told her `hic` was the usual answer, and her reasons echoed those words; speech holds read as "stay still" (no scope shown); no content from her own inner world reached the look; and rehearsal copies wrote the real journal. The fix (OWN-1) is neutral facts, not a push the other way: neutral `TALIMAT`, the persona line replaced by «Bir şeyi canın çektiği için yaparsın, meşgul görünmek için değil.» (character text; Eray was told, no answer yet), urge strength as a word, hold scope as a fact, no chat-habit tail in the life loop, and log isolation for driven copies. Rehearsal: before 0 of 21 looks non-`hic`; after 5 of 24 (4 `not`, 1 `oku`), all on one near-empty notebook page; no `el`; it was not isolated which edit mattered. Next (design only, under adversarial review, `OWN_TIME_DESIGN.md`): a sense for her own inner contents ("Aklına gelenler", `core/mind/akil.py`) plus two notebook facts; no timer, no menu of what she may do, no forced act. Housekeeping on the afternoon "Open" bullet: only its lead-in was changed (the own-time problem is no longer "first open"); the hold-drop item stays as written (it was already marked partly superseded by the evening bullets), and "başını salla" misrouted, the stray «[sit]» tag and the debug logs are left as open because the ledger does not show them closed.

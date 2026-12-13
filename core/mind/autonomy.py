@@ -1,47 +1,36 @@
-"""Varlığa göre özerklik — Lucy'nin kendi bilgisayar işi (Adım 4 S4.3; bayrak `ozerklik.enabled`, varsayılan KAPALI).
+"""Lucy's own computer work (step 4 S4.3; flag `ozerklik.enabled`, G-SEC) — one mind (ADR-065).
 
-Lucy'nin iradesindeki (ADR-048, `core/mind/will`) bilgisayarda kalıcı iz bırakacak istekleri (`is_tanimi`; iç ses modeli
-doldurur) görev motoruyla (`core/task_engine`) yürütür. Kendi iş parçacığı yoktur: `initiative` tick'i sürer. Yazar:
-görev başlatma (görev motoru), iş defteri kalemi (`commitments.begin_own` / `finish_own`), isteğin durumu
-(`will.note_started` / `note_finished`), etkinlik kaydı (`own_work`), yokluk günlüğü (Eray yokken biten iş).
+Her own goals are HER decision: the life loop (`core/mind/self_loop`, decision `is`) states the goal, its success
+criterion, the first step and the notebook page it belongs to; `own_goal` records it in her will ledger
+(`will.desire`, source `alan:eser`: the mission folder lives in her own space) and starts it through the task engine
+(`core/task_engine`: mission store, verifiers, backlog review, budget pause all stay). `drop_page` stops the job of a
+page when SHE says so. A running job of hers is never cancelled because her attention moved elsewhere (the M60 bug of
+the deleted arbiter); only her `birak`, Eray ("bırak onu": `commitments.cancel` -> `on_ledger_closed`, a refusal, K1)
+or the kill switch stop it. No dice, ripening or counters live here any more.
 
-KARAR (S4.3; K6: "uzakta" = `presence` `away`):
-- bayrak kapalı ya da görev motoru (`task_engine.enabled`) ya da tek karar kapısı (`kirmizi_cizgi.v1`) kapalı → hiçbir
-  kendi işi başlamaz (G-SEC; her araç çağrısı tek karar kapısından geçmeden Lucy kendi işine girişmez);
-- Eray burada ve iş kabul edilmemiş → iş BAŞLAMAZ: istek öneri dürtüsünü zaten besliyor (`will` → `oneri`, ADR-048),
-  Lucy önerir (ortak alan nezaketi, güvenlik değil). Eray kabul ettiyse iş başlar;
-- Eray uzakta ve istek reddedilmemiş → istek şiddeti × olasılıklı OLGUNLAŞMA ("aklına gelir"): `p = 1 − exp(−k ·
-  şiddet · dt)` (`urges` kalıbı; k persona `ic_dunya.ozerklik.k`, günlük kaymalı; dt son denemeden bu yana, en çok
-  isteğin kendi sönme süresi). Olgun iş BAŞLAMAZ: Y1 hakemi (`core/mind/arbiter`, `el:kendi_isi:<id>`) "şimdi mi,
-  başka bir şey mi" diye tartar ve seçerse `start` çağrılır (Y1 K15 revizyonu, ön-uçuş D1). Sayaç, kota, bekleme süresi
-  yok (ADR-044): güçlü istek çabuk, zayıf istek belki hiç;
-- reddedilmiş istek (K1) asla — Eray uzaktayken de; müzakere (koşul / pazarlık) sürerken de başlamaz.
+Writer of: mission start (task engine), the ledger item (`commitments.begin_own` / `finish_own`), the wish's state
+(`will.note_started` / `note_finished`), the activity record (`own_work`), the absence log (a job that finished while
+Eray was away). No thread of its own: the initiative tick drives `tick` (closing on evidence, a job Eray accepted).
 
-AYRI PARÇALAR (Y1 "Yaşam motoru" K15 revizyonu: zar başlatmaz, olgunlaştırır; başlatma kararı hakemin — birleştirilmez):
-- `candidates(now)` — saf, yan etkisiz aday listesi;
-- `start(aday, now)` — görevi başlatır; `lucy(hedef, ref=istek)` yetkisi, iş defteri kalemi, etkinlik, isteğin durumu ve
-  `OZERK_IS` olayı onundur. Acil durdurma (kill switch) açıkken hiçbir şey başlamaz;
-- `tick(now, rng)` — tek periyodik giriş: `sweep`, kabul edilmiş işi başlatır (Eray'ın isteği; hakem dışı), Eray
-  uzaktayken adayları olgunlaştırır; `ripe(now)` olgunları verir (salt okuma), `pass_over` olgunluğu bitirir;
-- `durdur(mid, neden)` — hakem kendi işini bırakıp başka şeye geçti: görev iptali, ret DEĞİL (K1'e düşmez);
-- `sweep(now)` — bitiş yolu (Y1 de çağırır): biten görevleri KANITLA (görev motorunun kendi aşaması; işçinin cümlesi
-  değil) kapatır — iş defteri, istek (başarısız iş `vazgecti`, yapıldı sayılmaz), etkinlik, yokluk günlüğü.
+GATES:
+- flag off, task engine off or the single decision gate (`kirmizi_cizgi.v1`) off -> nothing starts (G-SEC: every tool
+  call of a job passes the single decision gate);
+- kill switch on -> nothing starts;
+- a refused wish (K1) never runs, also while Eray is away;
+- Eray here and a shared-space job he has not accepted -> does not start (courtesy of the shared space); her own
+  space (`alan:*`) never waits for him (Eray 2026-11-28).
 
-ÇİZGİLER: görevin her araç çağrısı tek karar kapısından geçer (`core/task_engine/engine._tek_kapi` → `red_line(araç,
-argümanlar, lucy_hedefi, ctx)`): K16 (Eray'ın eşyası), K8 (süreç durdurma), K7 (yükseltme), K22 (çekirdek) → `yapma`;
-çizgi işi Eray uzaktayken `ertele` (dönüş raporu, K18). K17: Eray buradayken ekranda iz bırakan adım (gui / gezinme)
-çalışmaz, bekler (`core/brain_exec._k17_bekle`; görev motoru adımı Eray uzaklaşınca yeniden dener); terminal / dosya / ağ
-adımları sürer. "Bırak onu": Eray iş defteri kimliğiyle durdurur (ADR-049; `commitments.cancel` → `on_ledger_closed` →
-görev iptali) ve bu bir rettir (K1): istek müzakereye düşer, Eray yokken yeniden yürütülmez.
+LINES: every tool call of a job goes through the single decision gate (`core/task_engine/engine._tek_kapi` ->
+`red_line`); K17: while Eray is here a step that leaves a trace on screen (gui / navigation) waits
+(`core/brain_exec._k17_bekle`); terminal / file / network steps continue.
 
-Olay: `OZERK_IS` `{v, durum: basladi|bitti|beklemede|suruyor, gorev, is_id, will_id, hedef, sonuc, varlik}` —
-`beklemede` yalnız görev motoru bir adımı gerçekten K17 nedeniyle beklettiyse (kanıt), `suruyor` o bekleyiş bitince.
-Kalıcı durum burada tutulmaz: görevin kaydı görev motorunda, isteğin durumu `will`'de, kalem `commitments`'ta.
+Event: `OZERK_IS` `{v, durum: basladi|bitti|beklemede|suruyor, gorev, is_id, will_id, hedef, sonuc, varlik}` —
+`beklemede` only when the engine really parked a step for K17 (evidence), `suruyor` when that wait ended.
+No durable state here: the mission record is the engine's, the wish's state `will`'s, the item `commitments`'.
 """
 from __future__ import annotations
 
-import math
-import random
+import os
 import threading
 import time
 from dataclasses import replace
@@ -55,11 +44,10 @@ _ADAY_DURUMLARI = ("acik", "onerildi", "ertelendi", "kabul")
 _MOTOR_HATALARI = (OSError, ValueError, RuntimeError, TypeError, KeyError, AttributeError)
 
 _LOCK = threading.RLock()
-_RNG = random.Random()
-# bekleyen: K17'de beklediği görülen görevler (olay). olgun: Eray yokken "aklına gelen" kendi işleri (istek kimliği;
-# Y1 K15 revizyonu, ön-uçuş D1) — başlatmaz, hakemin `el:kendi_isi:<id>` seçeneğine girdidir.
-_S: dict = {"zar_at": 0.0, "engine": None, "bekleyen": set(), "olgun": set()}
-OLGUN_OLAYI = "kendi_isi"   # hakemin olay kuyruğuna yazılan tür (aklında olgun bir kendi işi var)
+# bekleyen: missions seen parked for K17 (event).
+_S: dict = {"engine": None, "bekleyen": set()}
+KAYNAK = "alan:eser"     # will source of her own goals: the mission folder lives in her own space (`own_works`)
+_HEDEF_MAX = 900         # engineering: the goal text handed to the planner
 
 
 def _now(now: float | None) -> float:
@@ -126,19 +114,6 @@ def _acil_durdurma() -> bool:
         return True
 
 
-def _katsayi() -> tuple[float, float]:
-    """(k, dt üst sınırı): persona `ic_dunya.ozerklik.k` (günlük kaymalı) ve isteğin kendi sönme süresi
-    (`ic_dunya.irade.istek_tau_sn`: seyrek çağrıda "bu istek ömrü içinde işe döner mi?"). Okunamazsa ateşleme yok."""
-    try:
-        from core.mind import urges
-
-        p = urges.params()
-        return float(p["ozerklik"]["k"]), float(p["irade"]["istek_tau_sn"])
-    except (ImportError, KeyError, TypeError, ValueError):
-        _swallowed()
-        return 0.0, 0.0
-
-
 # ---------------------------------------------------------------- 1. adaylar (saf)
 def candidates(now: float | None = None) -> list[dict]:
     """Yürütülebilecek kendi işleri — YAN ETKİSİZ (`will.work_view` salt okunurdur). İş tarifi dolu, reddedilmemiş (K1),
@@ -163,7 +138,7 @@ def start(aday: dict, now: float | None = None) -> str | None:
     """Kendi işini başlat. Aday TAZE denetlenir (bayat aday, reddedilmiş istek, Eray buradayken kabulsüz iş → None).
     Görev `lucy_hedefi` yetkisiyle (`ref` = istek kimliği, başlangıç varlığı) arka planda koşar. Dönüş: görev kimliği."""
     if not enabled() or not isinstance(aday, dict) or _acil_durdurma():
-        return None   # acil durdurma (kill switch) açıkken hiçbir kendi işi başlamaz (Y1 hakemi de buradan geçer)
+        return None   # acil durdurma (kill switch) açıkken hiçbir kendi işi başlamaz
     rid = str(aday.get("id") or "")
     t = _now(now)
     from core.mind import commitments, will
@@ -174,19 +149,27 @@ def start(aday: dict, now: float | None = None) -> str | None:
         if d is None:
             return None
         varlik = _varlik()
-        if varlik != "away" and not d["kabul"]:
+        if varlik != "away" and not d["kabul"] and not _alan_isi(d):
             return None   # Eray burada: kabul edilmemiş iş önerilir, başlamaz (öneri dürtüsü will'den; ADR-048)
+        # An own-space work (`alan:*`) never waits for Eray: her own folder is not the shared space (Eray 2026-11-28).
         hedef = d["is_tanimi"]
         istek = hedef if d["metin"] in hedef else f"{hedef} — isteğim: «{d['metin']}»"
         yetki = replace(provenance.lucy(istek, ref=rid), varlik=varlik)
+        # SHOULD-3 (review W2-4): started from a look that carried outside content (`self_act._iz_kutusu` traced it into this
+        # thread's box)? Her goal words may have come from it, so the goal does not "cover" a target later: the mission's
+        # authority text is empty (the engine hands the trace on in `koken`), and a send / path taken from that text goes to
+        # the judge. A look without outside content is untouched.
+        iz = provenance.handoff()
+        if iz.get("icerik") or iz.get("opak"):
+            yetki = replace(yetki, istek="")
         # Y2 T4 (critic YÜKSEK 1): an own-space work (`kaynak` alan:*) gets its mission folder inside Lucy's own space,
         # so the work, its verification and its status live in one place. No folder → the work does not start
         # (never silently in LucyProjeleri: two homes for her works).
         ek: dict = {}
         if _alan_isi(d):
-            from core.mind import own_fiils
+            from core.mind import own_works
 
-            ws = own_fiils.mission_workspace(d["kaynak"], d["metin"], now=t)
+            ws = own_works.mission_workspace(d["kaynak"], d["metin"], now=t)
             if not ws:
                 return None
             ek["workspace"] = ws
@@ -201,7 +184,7 @@ def start(aday: dict, now: float | None = None) -> str | None:
             _klasoru_birak(ek)
             return None
         if not will.note_started(rid, mid, now=t):
-            _iptal(mid)   # istek tam o an kapandı (yarış): görev geri alınır
+            _iptal(mid, "istek aynı anda kapandı (yarış)")   # istek tam o an kapandı (yarış): görev geri alınır
             _klasoru_birak(ek)   # its own-space folder goes too (only while still empty)
             return None
         is_id = commitments.begin_own(hedef, gorev_id=mid, ref=rid, now=t)
@@ -215,124 +198,211 @@ def _alan_isi(d: dict) -> bool:
     return str(d.get("kaynak") or "").startswith("alan:")
 
 
+def _bos_klasor(m: Any) -> None:
+    """Remove the mission's own-space folder only if it is still empty (never anything with content)."""
+    ws = str(getattr(m, "workspace", "") or "")
+    if ws:
+        _klasoru_birak({"workspace": ws})
+
+
 def _klasoru_birak(ek: dict) -> None:
     """The mission never started: the empty own-space folder made for it goes (only if still empty)."""
     if ek.get("workspace"):
-        from core.mind import own_fiils
+        from core.mind import own_works
 
-        own_fiils.discard_workspace(ek["workspace"])
+        own_works.discard_workspace(ek["workspace"])
 
 
-# ---------------------------------------------------------------- 3. tick (kabul + olgunlaşma; Y1 K15 revizyonu, D1)
-def _yasam_acik() -> bool:
-    """Y1 sigortası `yasam.v1`: kapalıyken kendi işi olgunlaşmaz (kendiliğinden hiçbir şey). Okunamazsa kapalı."""
+# ---------------------------------------------------------------- 3. tick (closing + Eray's accepted job)
+
+
+def tick(now: float | None = None) -> str | None:
+    """The initiative tick: (a) finished jobs close on evidence (`sweep`); (b) a job Eray accepted starts — his request,
+    not a spontaneous one. Returns the started mission or None."""
+    if not enabled():
+        return None
+    t = _now(now)
+    with _LOCK:
+        sweep(t)
+        kabul = [a for a in candidates(t) if a["kabul"]]
+        if kabul:
+            return start(kabul[0], t)
+    return None
+
+
+# ---------------------------------------------------------------- 4. her own goal (life loop decision `is`)
+def _norm(text: object) -> str:
+    return " ".join(str(text or "").split()).casefold()
+
+
+def page_of(rec: dict) -> str:
+    """The notebook page of a running own job (her goals are recorded under their page name), else ""."""
+    return str(rec.get("metin") or "") if str(rec.get("kaynak") or "") == KAYNAK else ""
+
+
+def _running_for(sayfa: str) -> dict | None:
+    from core.mind import will
+
+    key = _norm(sayfa)
+    return next((r for r in will.running_work() if _norm(page_of(r)) == key and key), None)
+
+
+def _yarim_kalan(sayfa: str) -> tuple[Any, bool]:
+    """(mission, still running) of her unfinished own mission of this same wish (page): a closed wish record of the
+    page whose mission is cut (`yarıda_kaldı`) or paused without a thread - or was resumed meanwhile (the backlog
+    review) and runs - and the mission's own authority points back at that record. (None, False) if none."""
+    from core.mind import will
+
+    for rec in will.past_work(sayfa, KAYNAK):
+        mid = str(rec.get("gorev") or "")
+        m = _gorev(mid)
+        yetki = getattr(m, "yetki", None)
+        if m is None or str(getattr(yetki, "ref", "") or "") != str(rec.get("id") or ""):
+            continue
+        if _suruyor(mid, m):
+            return m, True
+        if getattr(m, "phase", "") in ("yarıda_kaldı", "duraklatıldı", "onay_bekliyor"):
+            return m, False   # onay_bekliyor: her own job parked on an approval (resume_own releases it): no copy mission
+    return None, False
+
+
+def _surdur(m: Any) -> bool:
     try:
-        from core import config
+        from core.task_engine import hooks
 
-        return bool(config.get("yasam.v1"))
-    except (ImportError, KeyError, ValueError, TypeError):
+        return bool(hooks.resume_own(m))
+    except (ImportError, ValueError, OSError, RuntimeError):
         _swallowed()
         return False
 
 
-def tick(now: float | None = None, rng: random.Random | None = None) -> str | None:
-    """`initiative` tick'i çağırır (tek periyodik özerklik girişi). (a) biten işleri kapatır (`sweep`); (b) Eray'ın
-    kabul ettiği iş hemen başlar — hakemin dışında: Eray'ın isteğidir, kendiliğinden değil (`yasam.v1` kapalıyken de);
-    (c) Eray uzaktayken her aday kendi şiddetiyle olasılıklı OLGUNLAŞIR (`1 − exp(−k · şiddet · dt)`, "aklına gelir")
-    ama BAŞLAMAZ: olgun aday hakemin `el:kendi_isi:<id>` seçeneğidir ("şimdi mi, başka bir şey mi" hakemin kararı).
-    Olgunluk aday listeden çıkınca, Eray dönünce, seçenek seçilince ya da tartılıp geçilince biter (yeniden
-    olgunlaşabilir; sayaç yok). Olgun aday varken hakemin kuyruğuna `kendi_isi` olayı yazılır. Başlatılan görev ya da
-    None (yalnız kabul yolu başlatır)."""
+def _kaldigi_yerden(sayfa: str, d: dict, m: Any, now: float | None) -> tuple[bool, str]:
+    """Resume her unfinished mission of this page under the wish just re-born (`d`): the wish runs again, her ledger
+    and activity reopen on the same mission. No copy mission."""
+    from core.mind import commitments, will
+
+    mid, rid, t = str(m.id), str(d["id"]), _now(now)
+    with _LOCK:
+        if not will.note_started(rid, mid, now=t):
+            return False, "isteğin yeniden açılamadı"
+        if not _surdur(m):
+            will.note_finished(rid, "yeniden başlatılamadı", now=t, yapildi=False)
+            return False, f"yarım kalan işin ({mid}) yeniden başlatılamadı"
+        hedef = str(getattr(m, "goal", "") or d.get("is_tanimi") or sayfa)
+        is_id = commitments.begin_own(hedef, gorev_id=mid, ref=rid, now=t)
+        _etkinlik_basla(mid, hedef, d["metin"], is_id, rid)
+    _yayinla("basladi", mid, is_id, rid, hedef)
+    _log("info", f"yarım kalan kendi işimi sürdürüyorum ({mid}): {hedef[:100]}")
+    return True, f"kaldığın yerden sürdürdün ({mid})"
+
+
+def own_goal(sayfa: str, ne: str, olcut: str = "", ilk_adim: str = "", now: float | None = None) -> tuple[bool, str]:
+    """Her decision `is basla|surdur`: start (or resume) the job of notebook page `sayfa`. She states what (`ne`), how
+    she will know it is done (`olcut`) and the first step (`ilk_adim`); the planner gets them with the page's own
+    record (why she wants it, what she tried, what did not work). A job of that page already running keeps running.
+    Returns (started, honest reason in Turkish)."""
+    sayfa, ne = " ".join(str(sayfa or "").split())[:120], " ".join(str(ne or "").split())
+    if not sayfa or not ne:
+        return False, "işin adı ya da ne yapacağın boştu"
     if not enabled():
-        return None
+        return False, "kendi bilgisayar işlerin (özerklik / görev motoru) şu an kapalı"
+    if _acil_durdurma():
+        return False, "acil durdurma açık"
+    cur = _running_for(sayfa)
+    if cur is not None:
+        return False, f"bu işin zaten sürüyor ({cur.get('gorev')})"
+    from core.mind import notebook, will
+
+    sayfa_kaydi = ""
+    try:
+        sayfa_kaydi = notebook.oku(sayfa)
+    except (OSError, ValueError, TypeError):
+        _swallowed()
+    parts = [ne]
+    if olcut:
+        parts.append(f"Başarı ölçütü: {' '.join(str(olcut).split())}")
+    if ilk_adim:
+        parts.append(f"İlk adım: {' '.join(str(ilk_adim).split())}")
+    if sayfa_kaydi and not sayfa_kaydi.startswith(("DEFTERDE YOK", "DEFTER OKUNAMADI")):
+        parts.append(f"Defterimdeki sayfası «{sayfa}» (neden istediğim, önceki denemeler):\n{sayfa_kaydi[:1500]}")
+    hedef = "\n".join(parts)[:_HEDEF_MAX * 3]
+    d = will.desire(sayfa, 1.0, kaynak=KAYNAK, is_tanimi=hedef[:_HEDEF_MAX], now=now)
+    if not d:
+        return False, "isteğin kaydedilemedi"
+    if d.get("reddedildi"):
+        return False, "Eray bu işi reddetmişti; o kabul etmeden yürütmezsin"
+    yarim, canli = _yarim_kalan(sayfa)
+    if yarim is not None and canli:   # resumed meanwhile: the re-born wish follows that mission (closed on evidence)
+        will.note_started(str(d["id"]), str(yarim.id), now=now)
+        return False, f"bu işin zaten sürüyor ({yarim.id})"
+    if yarim is not None:
+        return _kaldigi_yerden(sayfa, d, yarim, now)
+    mid = start({"id": str(d["id"])}, now)
+    if not mid:
+        return False, "görev başlatılamadı (kendi alanın kapalı ya da görev motoru kabul etmedi)"
+    return True, f"başladın ({mid})"
+
+
+_SONUC_BAKIS_SN = 2 * 86400.0   # engineering: how far back a finished own job still waits for her own look
+
+
+def unjudged_results(now: float | None = None) -> list[str]:
+    """Her own jobs that ended but whose result she has not looked at and judged yet (2026-11-29: "done" meant "a
+    file exists"). A job counts as judged once she wrote on its notebook page after it ended. Facts for her snapshot:
+    the page, how it ended, where its folder is."""
     t = _now(now)
-    duyur = False
-    with _LOCK:
-        sweep(t)
-        son, _S["zar_at"] = _S["zar_at"], t
-        adaylar = candidates(t)
-        _S["olgun"] &= {a["id"] for a in adaylar}   # listeden çıkan aday olgun kalmaz
-        if not adaylar:
-            return None
-        kabul = [a for a in adaylar if a["kabul"]]
-        if kabul:
-            return start(kabul[0], t)   # Eray kabul etti: iş başlar
-        if _varlik() != "away":
-            _S["olgun"].clear()         # Eray burada: öneri yolu (will → `oneri` dürtüsü), iş başlamaz, olgun söner
-            return None
-        if not _yasam_acik():
-            _S["olgun"].clear()
-            return None
-        k, tavan = _katsayi()
-        dt = min(max(0.0, t - son), tavan) if son else 0.0
-        if k > 0.0 and dt > 0.0:
-            r = rng or _RNG
-            for a in adaylar:   # güçlüden zayıfa; her istek kendi şiddetiyle (olgun olan yeniden atılmaz)
-                if a["id"] not in _S["olgun"] and r.random() < 1.0 - math.exp(-k * a["guc"] * dt):
-                    _S["olgun"].add(a["id"])
-        duyur = bool(_S["olgun"])
-    if duyur:
-        _olay_bildir()
-    return None
+    from core.mind import notebook, will
 
-
-def ripe(now: float | None = None) -> list[dict]:
-    """Olgun kendi işleri (salt okunur; `candidates` biçiminde, güçlüden zayıfa). Hakemin `el` reklamcısı okur."""
-    with _LOCK:
-        olgun = set(_S["olgun"])
-    if not olgun:
-        return []
-    return [a for a in candidates(now) if a["id"] in olgun and not a["kabul"]]
-
-
-def pass_over(rid: str = "") -> None:
-    """Olgun kendi işi tartıldı, başka bir şey seçildi: olgunluk biter (yeniden olgunlaşabilir). Boş → hepsi."""
-    with _LOCK:
-        if rid:
-            _S["olgun"].discard(str(rid))
-        else:
-            _S["olgun"].clear()
-
-
-def _olay_bildir() -> None:
     try:
-        from core.mind import arbiter
-
-        arbiter.olay_bildir(OLGUN_OLAYI)
-    except (ImportError, AttributeError):
+        sayfalar = {_norm(p.get("baslik")): float(p.get("mtime") or 0.0) for p in notebook.sayfalar()}
+    except (OSError, ValueError, TypeError):
         _swallowed()
+        sayfalar = {}
+    out, seen = [], set()
+    for rec in will.closed_work(KAYNAK, t - _SONUC_BAKIS_SN):
+        sayfa, mid = str(rec.get("metin") or ""), str(rec.get("gorev") or "")
+        if _norm(sayfa) in seen:
+            continue
+        seen.add(_norm(sayfa))
+        bitis = float(rec.get("son") or 0.0)
+        if sayfalar.get(_norm(sayfa), 0.0) >= bitis:
+            continue   # she wrote on its page after it ended: judged
+        m = _gorev(mid)
+        ws = str(getattr(m, "workspace", "") or "")
+        yer = ""
+        if ws:
+            try:
+                from core import own_space
+
+                kok = own_space.root()
+                yer = os.path.relpath(ws, kok).replace("\\", "/") if kok is not None else ws
+            except (ImportError, ValueError, OSError):
+                yer = ws
+        nasil = str(rec.get("kapanis") or getattr(m, "phase", "") or "bitti")[:120]
+        out.append(f"Biten kendi işin «{sayfa}» ({mid}: {nasil}): sonucuna henüz kendin bakıp karar vermedin"
+                   + (f"; klasörü kendi alanında «{yer}»" if yer else "") + ".")
+    return out[:4]
 
 
-def _on_karar(**payload) -> None:
-    """`YASAM_KARAR`: olgun kendi işini tartan bir karar başka bir şey seçtiyse (ya da iş başlayamadıysa) olgunluk biter.
-    Kararın tetikleri hakemin karar halkasından okunur (salt okuma)."""
-    with _LOCK:
-        if not _S["olgun"]:
-            return
-    secilen = str(payload.get("secenek") or "")
-    if secilen.startswith("el:kendi_isi:"):
-        pass_over()   # kendi işi seçildi (başladı ya da başlayamadı): olgun olanların hepsi bu kararda tartıldı
-        return
-    try:
-        from core.mind import arbiter
-
-        kayit = next((r for r in reversed(arbiter.son_kararlar(16)) if r.get("secilen") == secilen), None)
-    except (ImportError, AttributeError):
-        _swallowed()
-        return
-    if kayit is not None and OLGUN_OLAYI in (kayit.get("tetikler") or ()):
-        pass_over()
+def drop_page(sayfa: str, neden: str = "") -> tuple[bool, str]:
+    """Her decision `is birak`: stop the running job of page `sayfa` (not a refusal: the wish does not fall into
+    negotiation)."""
+    cur = _running_for(sayfa)
+    if cur is None:
+        return False, "o sayfaya ait yürüyen bir işin yoktu"
+    mid = str(cur.get("gorev") or "")
+    return (True, f"bıraktın ({mid})") if durdur(mid, neden or "kendi kararım") else (False, "iş durdurulamadı")
 
 
 def durdur(mid: str, neden: str = "") -> bool:
-    """Hakem kendi işini bırakıp başka bir şeye geçti (Y1 D3): görev iptal edilir — bu bir ret DEĞİLDİR (istek
-    müzakereye düşmez, `will.note_stopped` çağrılmaz). Kapanış kanıtla, bitiş yolundan (`sweep`: iş defteri, istek
-    `vazgecti`, etkinlik, `OZERK_IS bitti`). Görev durdu mu."""
+    """Lucy stops her own job by her own decision (`drop_page`): the mission is cancelled — NOT a refusal (the wish
+    does not fall into negotiation, `will.note_stopped` is not called). Closing on evidence through `sweep` (ledger,
+    wish `vazgecti`, activity, `OZERK_IS bitti`). Did the mission stop."""
     mid = str(mid or "")
     if not mid:
         return False
     with _LOCK:
-        durdu = _iptal(mid)
+        durdu = _iptal(mid, f"Lucy kendi işini bıraktı: {str(neden or 'başka bir şeye geçti')[:120]}")
         sweep()
     _log("info", f"kendi işimi bıraktım ({mid}): {str(neden or '')[:120]}")
     return durdu
@@ -432,6 +502,15 @@ def _bitir(rec: dict, m: Any, t: float) -> None:
     will.note_finished(rid, sonuc, now=t, yapildi=phase in ("tamamlandı", "onay_bekliyor"))
     _S["bekleyen"].discard(mid)
     _etkinlik_bitir(mid, phase or "kayıp")
+    if phase not in ("tamamlandı", "onay_bekliyor", "yarıda_kaldı", "duraklatıldı"):
+        _bos_klasor(m)   # a job that ended with nothing in its folder leaves no numbered empty folder behind
+    if phase != "onay_bekliyor":   # the matter is settled (done / failed / dropped): its approval questions are no news
+        try:
+            from core.presence import absence
+
+            absence.resolve([rid, mid], neden=defter, now=t)
+        except (ImportError, AttributeError, ValueError, TypeError, OSError):
+            _swallowed()
     if _yokken(m, t):
         _yokluk_kaydi(rec, m, sonuc, basarili, t)
     _yayinla("bitti", mid, is_id, rid, rec.get("is_tanimi") or rec.get("metin"), sonuc=sonuc)
@@ -484,7 +563,7 @@ def _sweep(t: float) -> tuple[list[str], list[str]]:
 
 
 def sweep(now: float | None = None) -> list[str]:
-    """Bitiş yolu (Y1 hakemi de bunu çağırır): yürütülen her isteğin görevini yokla; bitenleri KANITLA kapat — iş
+    """Bitiş yolu: yürütülen her isteğin görevini yokla; bitenleri KANITLA kapat — iş
     defteri (`finish_own`), istek (`will.note_finished`), etkinlik, Eray yokken bittiyse yokluk günlüğü, `OZERK_IS
     bitti`. Süren görevin K17 bekleyişi kanıtla başlayınca / bitince `beklemede` / `suruyor`. Dönüş: kapatılan
     görevler."""
@@ -492,9 +571,9 @@ def sweep(now: float | None = None) -> list[str]:
         return _sweep(_now(now))[0]
 
 
-def _iptal(mid: str) -> bool:
+def _iptal(mid: str, neden: str = "") -> bool:
     try:
-        return bool(_engine().cancel(mid))
+        return bool(_engine().cancel(mid, neden))
     except _MOTOR_HATALARI:
         _swallowed()
         return False
@@ -511,7 +590,7 @@ def on_ledger_closed(item: dict) -> bool:
     from core.mind import will
 
     with _LOCK:
-        durdu = _iptal(mid)
+        durdu = _iptal(mid, "Eray durdurdu (iş defterini kapattı)")
         if rid:
             will.note_stopped(rid)
         _S["bekleyen"].discard(mid)
@@ -583,14 +662,12 @@ def describe(now: float | None = None) -> dict:
 
 def reset_for_tests() -> None:
     with _LOCK:
-        _S.update(zar_at=0.0, engine=None, bekleyen=set(), olgun=set())
-        _RNG.seed("autonomy-test")
+        _S.update(engine=None, bekleyen=set())
 
 
 try:
     from core import bus as _bus
 
     _bus.subscribe(_bus.PRESENCE_CHANGED, _on_presence, module="autonomy")
-    _bus.subscribe(_bus.YASAM_KARAR, _on_karar, module="autonomy")
 except (ImportError, AttributeError, ValueError):
     pass

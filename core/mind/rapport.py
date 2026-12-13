@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 import time
 import uuid
@@ -38,6 +39,10 @@ _GECIS_SAYILMAZ = ("lucy_ile", "boşta")
 # "konuşabilirsin" release does not end it, and a new one does not supersede an older one (the judge reads them
 # newest first; a newer one overrides where they overlap).
 _KISMA_DISI = ("silme",)
+# Independent requests (`silme`, and `uslup` = how she answers, 2026-12-08): a speech release ("konuşabilirsin") does not
+# end them and a request of the same behaviour does not replace them by name alone — only the understanding layer's own
+# judgement (`yerine`: which standing request this one replaces / lifts) or an explicit lift ends them.
+_BAGIMSIZ = (*_KISMA_DISI, "uslup")
 # `silme` izlenimler are the judged-deletion judge's facts only (written by the approval hook, `kaynak` "silme:…"): they
 # never enter Lucy's consciousness line (a target name there would persist an injection and push real character
 # impressions out of the last six) and the acquaintance evaluation can neither write nor touch them.
@@ -61,6 +66,30 @@ class Rica:
     gun: str = ""
     durum: str = "gecerli"   # gecerli | bitti
     bitis: str = ""
+    bitis_at: float = 0.0    # when it ended (epoch); with `bitis` (the reason) the trace of a lifted request, her memory only
+    soz: str = ""            # Eray's own words of the request (verbatim quote); she keeps them as he said them
+    kanal: str = ""          # ses | qt | http ("" = unknown / older record): the door the words came in by (review W1 S1)
+    kodla: bool = False      # the CODE ended it on a sensed fact he had named (`_refresh`: the day turned / the content changed)
+    gorulen: dict = field(default_factory=dict)  # one-shot "it ended" fact: {consumer: key of the turn / look that was shown it}
+
+
+@dataclass
+class Tutma:
+    """A hold: something Lucy keeps because Eray said it (`yazan` eray_sozu, built only from an understood request
+    addressed to her) or because she chose it herself (`yazan` kendi). It is a FACT for her, not a switch: nothing
+    here blocks a move or a pose. Whether it still stands is her judgement; she drops it with her reason."""
+    id: str
+    soz: str                 # his words verbatim (eray_sozu) / her own sentence (kendi)
+    at: float
+    yazan: str = "eray_sozu"  # eray_sozu | kendi
+    kanal: str = ""          # ses | qt | http ("" = unknown); for ses the speaker is not verified
+    baglam: str = ""         # what was going on when it was written (short)
+    yaptigin: str = ""       # what she did right then ("yere oturdun")
+    durum: str = "acik"      # acik | birakildi | karantina (quarantined: written in a turn outside content touched; not shown)
+    bitis: str = ""          # her reason for dropping it
+    bitis_at: float = 0.0
+    eylem: dict = field(default_factory=dict)   # the act she did for it, structured: {"pose": "sitting", "at": epoch}; {} = none / older record
+    gorulen: dict = field(default_factory=dict)  # one-shot facts (his withdrawal from the page): {consumer: key of the turn / look that was shown it}
 
 
 @dataclass
@@ -92,10 +121,17 @@ _BIRAKILDI_SAKLA = 30
 _REF_KIRP = 60
 _OZET_KIRP = 120
 _KANIT_AYRAC = " | "
+_SOZ_KIRP = 200   # engineering: stored length of his quoted words
+_STANDING_MAX = 6   # engineering: prompt size (holds shown to her)
+_HOLD_KEEP = 30     # engineering: dropped / quarantined holds kept on disk (open ones are all kept)
+_HOLD_WORDS = 140   # engineering: shown length of one hold's words in her context
+_HOLDS_CHARS = 2400  # engineering: size of the holds block in her turn (newest lines in full while they fit; the rest is one count line)
+NOT_YET = "o anda henüz bir şey yapmadın"   # a body request written before she acted: true at that moment, whatever she does later
 
 # `ops`: dosya okunamazken (unread) yapılan değiştirici işlemler (bırak, bitir, sıfırla, yeni ricanın eskiyi bitirmesi,
 # izlenim güçlendirme/zayıflatma/bırakma, kanıt silme). Dosya okununca dosyadaki kayıtlara da uygulanır (tur 3 #3).
-_S: dict = {"ricalar": [], "izlenimler": [], "loaded": False, "readonly": False, "unread": False, "ops": []}
+_S: dict = {"ricalar": [], "izlenimler": [], "tutmalar": [], "loaded": False, "readonly": False, "unread": False,
+            "ops": []}
 
 
 def _day(t: float) -> str:
@@ -161,7 +197,7 @@ def _load() -> None:
     was_unread = bool(_S.get("unread"))
     ops = list(_S.get("ops") or [])
     _S["loaded"], _S["unread"], _S["ops"] = True, False, []
-    pending_r, pending_i = list(_S["ricalar"]), list(_S["izlenimler"])
+    pending_r, pending_i, pending_t = list(_S["ricalar"]), list(_S["izlenimler"]), list(_S["tutmalar"])
     lossy: list = []
     try:
         data = json.loads(raw)
@@ -174,6 +210,7 @@ def _load() -> None:
         data = {}
     _S["ricalar"] = _records(Rica, data.get("ricalar"), lossy)
     _S["izlenimler"] = _records(Izlenim, data.get("izlenimler"), lossy)
+    _S["tutmalar"] = _records(Tutma, data.get("tutmalar"), lossy)
     if lossy:
         _backup(raw, lossy)
     if was_unread:
@@ -186,9 +223,12 @@ def _load() -> None:
         ids_r, ids_i = {r.id for r in _S["ricalar"]}, {i.id for i in _S["izlenimler"]}
         new_r = [r for r in pending_r if r.id not in ids_r]
         new_i = [i for i in pending_i if i.id not in ids_i]
-        if new_r or new_i or ops:
+        ids_t = {t.id for t in _S["tutmalar"]}
+        new_t = [t for t in pending_t if t.id not in ids_t]
+        if new_r or new_i or new_t or ops:
             _S["ricalar"] += new_r
             _S["izlenimler"] += new_i
+            _S["tutmalar"] += new_t
             _save()
 
 
@@ -207,21 +247,28 @@ def _apply_op(op: tuple, ricalar: list, izlenimler: list) -> int:
     yeniden oynatma (tur 3 #3) aynı kuralı kullanır."""
     kind = op[0]
     n = 0
+    if kind == "end_ids":   # the understanding layer named exactly which standing requests a new one replaces / lifts
+        _k, ids, neden = op
+        for r in ricalar:
+            if r.durum == "gecerli" and r.id in ids:
+                r.durum, r.bitis, r.bitis_at = "bitti", neden, time.time()
+                n += 1
+        return n
     if kind in ("release", "end", "reset", "supersede", "revert"):
         _k, davranis, neden = op
         for r in ricalar:
             if r.durum != "gecerli":
                 continue
             if kind == "release" and not (r.yon == "azalt" and _in_scope(r, davranis)
-                                          and (davranis is not None or r.davranis not in _KISMA_DISI)):
+                                          and (davranis is not None or r.davranis not in _BAGIMSIZ)):
                 continue
             if kind in ("end", "revert") and not _in_scope(r, davranis):
                 continue
             if kind == "reset" and r.davranis in _KISMA_DISI:
                 continue                 # "eskisi gibi ol" is about her character; `silme` ends only by its own revert
-            if kind == "supersede" and (r.davranis != davranis or davranis in _KISMA_DISI):
+            if kind == "supersede" and (r.davranis != davranis or davranis in _BAGIMSIZ):
                 continue
-            r.durum, r.bitis = "bitti", neden
+            r.durum, r.bitis, r.bitis_at = "bitti", neden, time.time()
             n += 1
         if kind == "reset":
             for i in izlenimler:
@@ -313,9 +360,10 @@ def _mutate(op: tuple) -> int:
     return n
 
 
-def _save() -> None:
+def _save() -> bool:
+    """Write the store. True = the file was written (a caller that must be sure — the legacy-rule conversion — checks it)."""
     if _S.get("readonly") or _S.get("unread"):
-        return
+        return False
     try:
         STORE.parent.mkdir(parents=True, exist_ok=True)
         tmp = STORE.with_suffix(".tmp")
@@ -324,12 +372,17 @@ def _save() -> None:
         # engineering storage bound: every live impression + the latest released ones (oldest released go first)
         gone = {id(i) for i in [i for i in _S["izlenimler"] if i.durum != "gecerli"][-_BIRAKILDI_SAKLA:]}
         keep_i = [i for i in _S["izlenimler"] if i.durum == "gecerli" or id(i) in gone]
+        keep_t = [t for t in _S["tutmalar"] if t.durum == "acik"] + \
+                 [t for t in _S["tutmalar"] if t.durum != "acik"][-_HOLD_KEEP:]
         tmp.write_text(json.dumps({"ricalar": [asdict(r) for r in keep],
-                                   "izlenimler": [asdict(i) for i in keep_i]},
+                                   "izlenimler": [asdict(i) for i in keep_i],
+                                   "tutmalar": [asdict(t) for t in keep_t]},
                                   ensure_ascii=False, indent=1), encoding="utf-8")
         os.replace(tmp, STORE)
+        return True
     except OSError:
         _swallowed()
+        return False
 
 
 def _log(msg: str) -> None:
@@ -366,8 +419,9 @@ def situation() -> dict:
 
 
 def _ended_reason(r: Rica, current: dict, now: float) -> str:
-    """Ricanın durumu bitti mi? Neden ya da "" (bitmedi)."""
-    if r.gecerlilik == "kalici":
+    """Ricanın durumu bitti mi? Neden ya da "" (bitmedi). Yalnız Eray'ın açık söylediği süre kodla biter ("bu video
+    boyunca" = bu_etkinlik, "bugün"); süre söylenmediyse (belirsiz) ve kalıcıysa kod bitirmez: Lucy bırakır (tutma)."""
+    if r.gecerlilik in ("kalici", "belirsiz"):
         return ""
     if r.gecerlilik == "bugun":
         return "gün döndü" if _day(now) != r.gun else ""
@@ -411,7 +465,7 @@ def _anchor(cur: dict) -> dict:
 
 def _reanchor(r: Rica, current: dict) -> bool:
     """Çapasız (iş bilinmeden verilmiş) durum-ricası, görülen ilk gerçek işe bağlanır; o iş değişince biter."""
-    if r.gecerlilik not in ("bu_etkinlik", "belirsiz") or not _transparent(r.durum_baglami) or _transparent(current):
+    if r.gecerlilik != "bu_etkinlik" or not _transparent(r.durum_baglami) or _transparent(current):
         return False
     r.durum_baglami = {"tur": current.get("tur") or "", "medya": current.get("medya") or ""}
     _log(f"rica şu işe bağlandı ({r.durum_baglami['medya'] or r.durum_baglami['tur']}): {r.metin}")
@@ -428,7 +482,7 @@ def _refresh(current: dict, now: float) -> None:
             continue
         why = _ended_reason(r, current, now)
         if why:
-            r.durum, r.bitis = "bitti", why
+            r.durum, r.bitis, r.bitis_at, r.kodla = "bitti", why, time.time(), True
             changed = True
             _log(f"rica bitti ({why}): {r.metin}")
     if changed:
@@ -440,8 +494,11 @@ def _resolve(current: dict | None) -> dict:
 
 
 def accept(davranis: str, yon: str, metin: str, siddet: float = 0.8, gecerlilik: str = "belirsiz",
-           ayrinti: str = "", current: dict | None = None, now: float | None = None) -> Rica:
-    """Eray'ın ricasını kabul et. Aynı davranışa önceki rica yerini yeniye bırakır."""
+           ayrinti: str = "", current: dict | None = None, now: float | None = None, soz: str = "",
+           yerine: tuple | None = None, kanal: str = "") -> Rica:
+    """Eray'ın ricasını kabul et. `kanal`: sözün geldiği kapı (ses | qt | http); sesli ricada konuşan doğrulanmadığı bağlamda yazar. `soz`: ricanın Eray'ın kendi sözleriyle alıntısı. `yerine`: anlama katmanının
+    yerine geçtiğini söylediği ricaların kimlikleri (boş = hiçbirini bitirme); None = söylenmedi: aynı davranışa önceki
+    rica yerini yeniye bırakır (eski yol: narration / initiative)."""
     if davranis not in DAVRANISLAR or yon not in ("artir", "azalt"):
         raise ValueError(f"bilinmeyen rica: {davranis}/{yon}")
     now = time.time() if now is None else now
@@ -449,12 +506,16 @@ def accept(davranis: str, yon: str, metin: str, siddet: float = 0.8, gecerlilik:
     with _LOCK:
         _load()
         _refresh(cur, now)
-        _mutate(("supersede", davranis, "yeni rica geldi"))
+        if yerine is None:
+            _mutate(("supersede", davranis, "yeni rica geldi"))
+        elif yerine:
+            _mutate(("end_ids", tuple(str(i) for i in yerine), "yeni rica geldi"))
         r = Rica(id=uuid.uuid4().hex[:10], metin=" ".join(str(metin or "").split())[:200], davranis=davranis,
                  yon=yon, siddet=max(0.0, min(1.0, float(siddet))),
                  gecerlilik=gecerlilik if gecerlilik in GECERLILIK else "belirsiz",
                  ayrinti=" ".join(str(ayrinti or "").split())[:160], at=now, durum_baglami=_anchor(cur),
-                 gun=_day(now))
+                 gun=_day(now), soz=" ".join(str(soz or "").split())[:_SOZ_KIRP],
+                 kanal=kanal if kanal in _KANAL_TR else "")
         _S["ricalar"].append(r)
         _save()
     _log(f"rica kabul edildi ({r.gecerlilik}): {r.metin}")
@@ -481,6 +542,19 @@ def promise(metin: str, gecerlilik: str = "bugun", ayrinti: str = "", current: d
         _save()
     _log(f"Lucy söz verdi ({r.gecerlilik}): {r.metin}")
     return r
+
+
+def end_ids(ids, neden: str = "") -> int:
+    """Eray lifts exactly these standing requests (the understanding layer named them by id). Returns how many ended."""
+    ids = tuple(str(i) for i in (ids or ()))
+    if not ids:
+        return 0
+    with _LOCK:
+        _load()
+        n = _mutate(("end_ids", ids, neden or "Eray kaldırdı"))
+        if n:
+            _save()
+    return n
 
 
 def release(davranis: str | None = None, neden: str = "", now: float | None = None) -> int:
@@ -779,13 +853,574 @@ def _scope_tr(r: Rica) -> str:
     return _GECERLILIK_TR.get(r.gecerlilik, "şimdilik")
 
 
-def prompt_line(current: dict | None = None, now: float | None = None) -> str:
-    """Bilinç satırı: düz cümleler, sayı/yüzde yok."""
+def when_tr(at: float, now: float | None = None) -> str:
+    """When he said it, as a plain phrase: "bugün 11:40" or "2026-12-07 22:15" (format work)."""
+    now = time.time() if now is None else now
+    try:
+        stamp = time.strftime("%H:%M", time.localtime(float(at)))
+        return f"bugün {stamp}" if _day(float(at)) == _day(now) else f"{_day(float(at))} {stamp}"
+    except (TypeError, ValueError, OverflowError, OSError):
+        return ""
+
+
+# ---------------------------------------------------------------- holds (tutmalar)
+# One store, two writers: what Eray asked of her that stays true until it stops being true. The body requests ("yere otur,
+# biraz öyle kal") and her own standing choices are `Tutma` records; his speech requests ("sus", "bu video boyunca …")
+# are `Rica` records (they also tilt her urges). She sees both as one list of facts and drops either herself.
+_KANAL_TR = {"ses": "sesle (konuşan doğrulanmadı)", "qt": "yazıyla", "http": "telefon/ağdan yazıyla"}
+_HOLD_HEAD = ("Tuttukların: Eray'dan hatırladığın istekler ve kendi kararların (sözleri aynen; ne zaman söylendiği ve o günden beri olanlar "
+              "kayıtlardan; hâlâ geçerli olup olmadığına sen karar verirsin):")
+_HOLD_HANDS = ("Bırakmak senin elinde: cevabının sonuna [birak: kimlik — neden] (sesli okunmaz), `kendim` aracının birak eylemi ya da "
+               "kendi başına bakarken \"tutma\" kararı; kendi kararını [tut: söz] ile yazarsın.")
+# The life loop answers in JSON (no reply text to tag): her hands there are the decision kind `tutma` (`core/mind/self_loop`).
+_HOLD_HANDS_LIFE = ('Bırakmak senin elinde: "tutma" kararı {"eylem": "birak", "id": kimliği, "neden": kendi sözünle} (sohbette cevabının '
+                    'sonundaki [birak: kimlik — neden] de aynı işi görür); kendi kararını {"eylem": "yaz", "soz": kendi kararın} ile yazarsın.')
+_HOLD_FULL = 3      # engineering: the newest holds carry all their facts; older open ones are one compact line each (prompt size)
+_HOLD_OLD_WORDS = 70  # engineering: shown length of an older hold's words (compact line)
+_TAG_MAX = 3   # engineering: tags of one kind applied per reply
+# Her own reply tags (format work, `core/mind/will.IRADE_ETIKETLERI` lists the names: they are never spoken or shown).
+_BIRAK_RE = re.compile(r"\[\s*b[iıIİ]rak\s*:\s*([A-Za-z0-9]{3,12})(?:\s*[—–:|,-]+\s*|\s+)?([^\[\]\n]{0,160})\]", re.IGNORECASE)
+_TUT_RE = re.compile(r"\[\s*t[uüUÜ]t\s*:\s*([^\[\]\n]{3,200})\]", re.IGNORECASE)
+
+
+def _clean(text, n: int) -> str:
+    return " ".join(str(text or "").split())[:n]
+
+
+def _safe(text, n: int) -> str:
+    """Text that is shown inside her trusted holds block: one line, no `«»` (they close the quote the line puts it in) and no
+    `[` `]` (a tag or a bracketed fact), bounded. A hold's words can come from his speech, her own tag or an old record, so
+    none of them can fake another line or a control tag there (review W1 S2). Format work only."""
+    t = str(text or "").replace("«", '"').replace("»", '"').replace("[", "(").replace("]", ")")
+    return " ".join(t.split())[:n]
+
+
+def _hold_id() -> str:
+    return "h" + uuid.uuid4().hex[:5]
+
+
+def _run_starts() -> list[float]:
+    try:
+        from core import self_knowledge
+
+        return list(self_knowledge.run_starts())
+    except (ImportError, AttributeError, OSError, TypeError, ValueError):
+        _swallowed()
+        return []
+
+
+def _age_tr(sec: float) -> str:
+    sec = max(0.0, float(sec))
+    if sec < 120:
+        return "az önce"
+    if sec < 7200:
+        return f"{int(sec // 60)} dk önce"
+    if sec < 172800:
+        return f"{int(sec // 3600)} saat önce"
+    return f"{int(sec // 86400)} gün önce"
+
+
+def _context_words(cur: dict) -> str:
+    """What was going on, in a few words: the activity KIND only. A media / page title is outside content (anybody can name a
+    video): it is never stored in a hold and re-read every turn (review W1 S2)."""
+    return _safe(cur.get("tur"), 30)
+
+
+def _add_hold(h: Tutma) -> bool:
+    """Append and write. Caller holds `_LOCK`, store loaded. False = the file could not be written (kept in memory)."""
+    _S["tutmalar"].append(h)
+    return _save()
+
+
+def note_body_request(soz: str, kanal: str = "", yaptigin: str = "", now: float | None = None,
+                      pose: str = "") -> Tutma:
+    """Eray's understood request about her body ("yere otur", "yerinde dur"): his words as a hold. The caller built it only
+    from an understood request addressed to her (`Anlam.changes()`); no flag, lock or rule is written anywhere. `pose`: the
+    posture she really entered for it (structured twin of `yaptigin`; "" = no posture act): the hold line later states, from
+    the posture authority's own record, whether she is still in it."""
+    t = time.time() if now is None else float(now)
+    cur = _resolve(None)   # outside the lock: it reads perception / initiative
+    pose = _clean(pose, 24).lower()
+    with _LOCK:
+        _load()
+        h = Tutma(id=_hold_id(), soz=_clean(soz, _SOZ_KIRP), at=t, yazan="eray_sozu",
+                  kanal=kanal if kanal in _KANAL_TR else "", baglam=_context_words(cur), yaptigin=_clean(yaptigin, 100),
+                  eylem={"pose": pose, "at": t} if pose else {})
+        _add_hold(h)
+    _log(f"tutma yazıldı ({h.id}): {h.soz}")
+    return h
+
+
+def note_hold_act(hold_id: str, pose: str, did: str, at: float | None = None) -> bool:
+    """What she really did for a body request already written (`note_body_request`): her own posture act of the same exchange
+    landed after the hold (the reply streams in parallel with the understanding). Fills `eylem` (the posture she entered) and
+    `yaptigin` (in her words) of an open hold that has no act yet; a refusal arrives with an empty `pose` (words only)."""
+    pose = _clean(pose, 24).lower()
+    with _LOCK:
+        _load()
+        for h in _S["tutmalar"]:
+            if h.id == str(hold_id) and h.durum == "acik" and not h.eylem:
+                h.yaptigin = _clean(did, 100) or h.yaptigin
+                if pose:
+                    h.eylem = {"pose": pose, "at": float(at) if at else time.time()}
+                _save()
+                return True
+    return False
+
+
+def note_legacy_rule(soz: str, at: float, baglam: str = "") -> Tutma | None:
+    """A rule stored before holds existed becomes a hold with its original date (`core/state_manager._convert_legacy`).
+    None = it could not be written and verified (the caller then changes nothing). The same words and date are one hold."""
+    soz = _clean(soz, _SOZ_KIRP)
+    with _LOCK:
+        _load()
+        if _S.get("unread") or _S.get("readonly"):
+            return None
+        for h in _S["tutmalar"]:
+            if h.soz == soz and abs(h.at - float(at)) < 1.0:
+                return h
+        h = Tutma(id=_hold_id(), soz=soz, at=float(at), yazan="eray_sozu", baglam=_clean(baglam, 200))
+        if not _add_hold(h):
+            _S["tutmalar"].remove(h)
+            return None
+    _log(f"eski kural tutmaya çevrildi ({h.id}): {h.soz}")
+    return h
+
+
+def _tainted() -> bool:
+    """Did anything from outside (a page, a file, a tool result, words not said to her) enter this turn? The red-line code's
+    own signal (`core/turn/provenance.seen`). Unreadable = tainted (fail closed); so is a thread with NO provenance tracking
+    (no turn / task box: a live interjection line made on the loop thread, any background writer): nothing is known about
+    what entered it (review W1 MF2)."""
+    try:
+        from core.turn import provenance
+
+        return provenance.box() is None or bool(provenance.seen())
+    except (ImportError, AttributeError, TypeError, RuntimeError):
+        _swallowed()
+        return True
+
+
+def _quarantine(op: str, content: str, why: str, now: float) -> None:
+    """A hold tag that is not applied is kept, not shown, with a log line (a note for Eray, never a hold for her)."""
+    with _LOCK:
+        _load()
+        _S["tutmalar"].append(Tutma(id=_hold_id(), soz=_clean(f"[{op}: {content}]", _SOZ_KIRP), at=now, yazan="kendi",
+                                    baglam=why, durum="karantina"))
+        held = [t for t in _S["tutmalar"] if t.durum == "karantina"]
+        gone = {id(t) for t in held[:-_HOLD_KEEP]}   # engineering bound in memory too (every tagged event reaction may write one)
+        if gone:
+            _S["tutmalar"][:] = [t for t in _S["tutmalar"] if id(t) not in gone]
+        _save()
+    _log(f"tutma etiketi uygulanmadı, karantinada ({why}): [{op}: {_clean(content, 80)}]")
+
+
+def write_own(soz: str, now: float | None = None, answers_him: bool = True, tainted: bool | None = None) -> tuple[bool, str]:
+    """Her own standing choice. Applied only when the turn answers Eray and nothing from outside entered it; otherwise
+    quarantined (stored, not shown). `tainted`: the caller's own verdict on what entered the decision (the life loop knows its
+    snapshot, `core/mind/self_loop`; its decision is her own goal, not an answer to him); None = the turn's provenance box.
+    -> (applied, text for her)."""
+    t = time.time() if now is None else float(now)
+    soz = _clean(soz, _SOZ_KIRP)
+    if len(soz) < 3:
+        return False, "boş bir söz tutulmaz"
+    if not answers_him or (_tainted() if tainted is None else tainted):
+        _quarantine("tut", soz, "cevap Eray'a değildi" if not answers_him else "turda dışarıdan içerik vardı", t)
+        return False, "yazılmadı: bu turda dışarıdan gelen içerik var (karantinaya alındı)"
+    cur = _resolve(None)
+    with _LOCK:
+        _load()
+        h = Tutma(id=_hold_id(), soz=soz, at=t, yazan="kendi", baglam=_context_words(cur))
+        _add_hold(h)
+    _log(f"kendi tutması yazıldı ({h.id}): {h.soz}")
+    return True, h.id
+
+
+def drop_hold(hold_id: str, neden: str = "", now: float | None = None, answers_him: bool = True,
+              tainted: bool | None = None, kendi_karari: bool = False) -> tuple[bool, str]:
+    """She drops a hold (his request or her own) with her reason. Same safety as `write_own` (`tainted`: the caller's own
+    verdict, None = the turn's provenance box). `kendi_karari`: her own life-loop decision, not an answer to him: the record
+    says so ("kendi kararı: <reason>"). -> (dropped, text)."""
+    t = time.time() if now is None else float(now)
+    hid = str(hold_id or "").strip()
+    why = _clean(neden, 160) or "bıraktım"
+    if kendi_karari:
+        why = _clean(f"kendi kararı: {why}", 160)
+    if not hid:
+        return False, "hangi tutma? kimliği yaz"
+    if not answers_him or (_tainted() if tainted is None else tainted):
+        _quarantine("birak", f"{hid} — {why}", "cevap Eray'a değildi" if not answers_him
+                    else "turda dışarıdan içerik vardı", t)
+        return False, "bırakılmadı: bu turda dışarıdan gelen içerik var (karantinaya alındı)"
+    with _LOCK:
+        _load()
+        for h in _S["tutmalar"]:
+            if h.id == hid and h.durum == "acik":
+                h.durum, h.bitis, h.bitis_at = "birakildi", why, t
+                _save()
+                _log(f"tutma bırakıldı ({hid}): {h.soz} — {why}")
+                return True, hid
+        if hid in {r.id for r in _S["ricalar"] if r.durum == "gecerli" and r.davranis != "silme"}:
+            n = _mutate(("end_ids", (hid,), why))
+            if n:
+                _save()
+                _log(f"rica bırakıldı ({hid}): {why}")
+                return True, hid
+    return False, f"{hid} açık bir tutma değil"
+
+
+HOLD_WITHDRAWN = "Eray geri aldı (panelden)"   # the stored reason of a hold he took back on his control page
+_WITHDRAWN_FACT_MAX = 3   # engineering: size of the "he withdrew" fact lines in her block
+
+
+def withdraw_hold(hold_id: str, now: float | None = None) -> tuple[bool, str]:
+    """Eray takes one of HIS open holds back on his control page. The hold ends (`birakildi`, reason `HOLD_WITHDRAWN`) and
+    `holds_lines` tells her next turn that he withdrew it; she is not asked. Her own holds (`kendi`) are hers: refused here.
+    -> (done, reason when not)."""
+    t = time.time() if now is None else float(now)
+    hid = str(hold_id or "").strip()
+    with _LOCK:
+        _load()
+        if _S.get("unread") or _S.get("readonly"):
+            return False, "kayıt şu an yazılamıyor"
+        for h in _S["tutmalar"]:
+            if h.id != hid:
+                continue
+            if h.yazan != "eray_sozu":
+                return False, "bu tutma Lucy'nin kendi kararı"
+            if h.durum != "acik":
+                return False, "tutma zaten açık değil"
+            h.durum, h.bitis, h.bitis_at = "birakildi", HOLD_WITHDRAWN, t
+            _save()
+            _log(f"tutma Eray tarafından geri alındı ({hid}): {h.soz}")
+            return True, ""
+    return False, "böyle bir tutma yok"
+
+
+def all_holds(closed_max: int = 20, now: float | None = None) -> list[dict]:
+    """Read-only list for his control page: the open holds (newest first), then the newest `closed_max` dropped / quarantined
+    ones. Each: id, soz, yazan, at, kanal, baglam, yaptigin, since (the posture note of the hold line), durum, bitis, bitis_at.
+    Facts as stored; the page escapes them."""
+    now = time.time() if now is None else now
+    with _LOCK:
+        _load()
+        rows = [asdict(h) for h in _S["tutmalar"]]
+    out = []
+    for h in rows:
+        d = {k: h.get(k) for k in ("id", "soz", "yazan", "at", "kanal", "baglam", "yaptigin", "durum", "bitis", "bitis_at")}
+        d["since"] = _since_note(h, now) if h["durum"] == "acik" else ""
+        out.append(d)
+    opened = sorted((d for d in out if d["durum"] == "acik"), key=lambda d: -float(d["at"] or 0))
+    closed = sorted((d for d in out if d["durum"] != "acik"), key=lambda d: -float(d["bitis_at"] or d["at"] or 0))
+    return opened + closed[:max(0, int(closed_max))]
+
+
+def _once_key(shown_to: str, now: float) -> str:
+    """Identity of the turn / look a one-shot fact is shown to: the turn's provenance box (every build of ONE turn shares it, so
+    a speculative or repeated build of the same turn does not spend the fact), the look's own moment for the life loop."""
+    if shown_to == "dongu":
+        return f"d{now:.3f}"
+    try:
+        from core.turn import provenance
+
+        box = provenance.box()
+    except (ImportError, AttributeError, TypeError, RuntimeError):
+        _swallowed()
+        box = None
+    return f"b{id(box)}" if box is not None else f"t{int(now)}"
+
+
+def _withdrawn_lines(now: float, shown_to: str = "") -> list[str]:
+    """One-shot fact: the holds he took back on his page. Shown to the NEXT turn (`shown_to` "tur" / "canli") and to the NEXT
+    life-loop look ("dongu"), once each, then gone; no consumer named (the tool's list, the page) = nothing."""
+    if not shown_to:
+        return []
+    key = _once_key(shown_to, now)
+    with _LOCK:
+        _load()
+        gone = [h for h in _S["tutmalar"] if h.durum == "birakildi" and h.bitis == HOLD_WITHDRAWN
+                and h.gorulen.get(shown_to, key) == key]
+        gone.sort(key=lambda h: h.bitis_at)
+        gone = gone[-_WITHDRAWN_FACT_MAX:]
+        fresh = [h for h in gone if shown_to not in h.gorulen]
+        for h in fresh:
+            h.gorulen[shown_to] = key
+        if fresh:
+            _save()
+    return [f"- {_safe(h.id, 12)} «{_safe(h.soz, _HOLD_WORDS)}» — Eray bunu panelden geri aldı, {_age_tr(now - h.bitis_at)}; artık açık değil"
+            for h in gone]
+
+
+_ENDED_FACT_MAX = 3   # engineering: size of the "it ended by itself" fact lines in her block
+
+
+def _ended_lines(now: float, shown_to: str = "") -> list[str]:
+    """One-shot fact: the requests the code ended on a sensed fact he had named ("bugün": the day turned; "bu video boyunca":
+    the content changed; `_refresh`). The code keeps ending them (his stated scope, executed exactly as he said it); she is
+    told once that it ended and why, in the next turn (`shown_to` "tur" / "canli") and the next life-loop look ("dongu"), each
+    once. No consumer named (the tool's list, the page) = nothing. Ended by his own words / a new request / her drop: not here."""
+    if not shown_to:
+        return []
+    key = _once_key(shown_to, now)
+    with _LOCK:
+        _load()
+        gone = [r for r in _S["ricalar"] if r.durum == "bitti" and r.kodla and r.davranis != "silme"
+                and r.gorulen.get(shown_to, key) == key]
+        gone.sort(key=lambda r: r.bitis_at)
+        gone = gone[-_ENDED_FACT_MAX:]
+        fresh = [r for r in gone if shown_to not in r.gorulen]
+        for r in fresh:
+            r.gorulen[shown_to] = key
+        if fresh:
+            _save()
+    out = []
+    for r in gone:
+        who = "senin sözün" if r.davranis == TEKLIF else "Eray"
+        sure = _GECERLILIK_TR.get(r.gecerlilik, "")
+        stamp = time.strftime("%H:%M", time.localtime(r.bitis_at)) if r.bitis_at else ""
+        out.append(f"- {_safe(r.id, 12)} «{_safe(r.soz or r.metin, _HOLD_WORDS)}» — {who}" + (f", «{sure}» diye" if sure else "")
+                   + f"; bitti: {_safe(r.bitis, 60)}" + (f" ({stamp})" if stamp else "") + "; artık açık değil")
+    return out
+
+
+def end_holds(neden: str, yazan: str = "eray_sozu") -> int:
+    """His explicit lift ("kuralları kaldır"): the open holds he wrote end. Her own (`kendi`) stay."""
+    t = time.time()
+    n = 0
+    with _LOCK:
+        _load()
+        for h in _S["tutmalar"]:
+            if h.durum == "acik" and h.yazan == yazan:
+                h.durum, h.bitis, h.bitis_at = "birakildi", _clean(neden, 160), t
+                n += 1
+        if n:
+            _save()
+    return n
+
+
+def note_reply(text: str, answers_him=True, now: float | None = None) -> list[str]:
+    """Her reply's `[birak: kimlik — neden]` / `[tut: söz]` tags (format work: her own tags only). `answers_him`: the line is
+    her answer to HIS words (said to her: `chat_escape.said_to_her`; a bool or a zero-argument callable, called only when a
+    tag exists); a line that is not (an event reaction, a spontaneous remark, a guest's or the TV's words) or a turn that
+    read outside content only gets its tags quarantined. Returns what happened, one text per tag (empty = no tag)."""
+    s = str(text or "")
+    drops, writes = _BIRAK_RE.findall(s)[:_TAG_MAX], _TUT_RE.findall(s)[:_TAG_MAX]
+    if not drops and not writes:
+        return []
+    if callable(answers_him):   # decided only now that a tag exists (it may wait for the understanding: `chat_escape.said_to_her`)
+        try:
+            answers_him = bool(answers_him())
+        except Exception:   # noqa: BLE001 — an addressee check that fails is "not him"
+            _swallowed()
+            answers_him = False
+    out: list[str] = []
+    for hid, why in drops:
+        out.append(drop_hold(hid, why, now=now, answers_him=answers_him)[1])
+    for soz in writes:
+        out.append(write_own(soz, now=now, answers_him=answers_him)[1])
+    return out
+
+
+# What a request's behaviour class is about, as a plain fact for its hold line (the class names' own meaning; "genel", "kuslik",
+# "saka" and her own offers name no scope word: nothing is guessed). A speech request is about her words and voice, not "stay still".
+_KAPSAM_TR = {**{c: "sözünle ve sesinle ilgili" for c in ("konusma", *KONUSMA_ALTI)},
+              "uslup": "cevap verme biçimiyle ilgili", "hareket": "hareketinle ilgili", "jest": "jestlerinle ilgili"}
+
+
+def open_holds(current: dict | None = None, now: float | None = None) -> list[dict]:
+    """Every open hold as one list (oldest first): his body requests and her own choices (`tutma`) and his speech requests
+    (`rica`). Facts only. `silme` requests are the deletion judge's, not hers."""
+    now = time.time() if now is None else now
+    cur = _resolve(current)
+    reqs = active(cur, now)
+    out: list[dict] = []
+    with _LOCK:
+        _load()
+        for h in _S["tutmalar"]:
+            if h.durum == "acik":
+                out.append({"id": h.id, "tur": "tutma", "soz": h.soz, "at": h.at, "yazan": h.yazan, "kanal": h.kanal,
+                            "baglam": h.baglam, "yaptigin": h.yaptigin, "sure": "", "eylem": dict(h.eylem or {}),
+                            "simdi": "", "kapsam": ""})
+    for r in reqs:
+        if r.davranis != "silme":
+            out.append({"id": r.id, "tur": "rica", "soz": r.soz or r.metin, "at": r.at,
+                        "yazan": "kendi" if r.davranis == TEKLIF else "eray_sozu", "kanal": r.kanal, "baglam": "",
+                        "yaptigin": "", "sure": _scope_tr(r), "simdi": _then_now(r.durum_baglami or {}, cur),
+                        "kapsam": _KAPSAM_TR.get(r.davranis, "")})
+    return sorted(out, key=lambda d: d["at"])
+
+
+def _then_now(then: dict, cur: dict) -> str:
+    """What Eray was doing when he said it vs what the senses say now: the activity KIND and whether the same content is still
+    on (compared, never named: a media title is outside content). "" = nothing known to compare."""
+    was, now_ = _safe((then or {}).get("tur"), 30), _safe((cur or {}).get("tur"), 30)
     parts = []
-    reqs = active(current, now)
-    if reqs:
-        parts.append("- Eray'a verdiğin sözler: " + "; ".join(f"«{r.metin}» ({_scope_tr(r)})" for r in reqs)
-                     + ". Bu sözleri tut; takılabilirsin ama bozma.")
+    if was:
+        parts.append(f"o sırada Eray'ın durumu: {was}" + (f"; şimdi: {now_}" if now_ else ""))
+    if (then or {}).get("medya"):
+        if (cur or {}).get("medya"):
+            parts.append("o sırada açık olan içerik hâlâ açık" if cur["medya"] == then["medya"] else "şu an başka bir içerik açık")
+        else:
+            parts.append("o sırada açık olan içerik şu an açık değil")
+    return "; ".join(parts)
+
+
+# Posture words for the "since then" note (format work: labels of the posture authority's own names).
+_POSE_NOW_TR = {"standing": "ayaktasın", "sitting": "oturuyorsun", "lying_side": "yan yatıyorsun",
+                "ledge_sitting": "kenarda oturuyorsun", "walking": "yürüyorsun"}
+_POSE_MOVED_TR = {"standing": "ayağa kalktın", "sitting": "oturdun", "lying_side": "yan yattın",
+                  "ledge_sitting": "kenara oturdun", "walking": "yürümeye başladın"}
+_POSE_SRC_TR = {"user": "Eray'ın komutu", "physical": "beden/kabuk", "rule": "kural", "self": "senin isteğin",
+                "auto": "otomatik", "speech": "konuşma"}
+
+
+def _since_note(h: dict, now: float) -> str:
+    """For a hold whose recorded act is a posture: what the posture authority's own record says happened to it since. Still in
+    that posture -> "" (the block does not grow). Left it -> when, to what, and the machine's source + reason AS STORED
+    (`core/pose_trace`; nothing is interpreted). No leave event on record (restart, ring rolled over) but she is in another
+    posture now -> just that fact. Nothing is closed or judged here: whether the hold still stands is hers."""
+    act = h.get("eylem") or {}
+    pose = str(act.get("pose") or "")
+    if not pose:
+        return ""
+    try:
+        from core import pose_trace, posture
+
+        cur = str(posture.current() or "")
+        if not cur or cur == pose:
+            return ""
+        at = float(act.get("at") or h.get("at") or 0.0)
+        left = [e for e in pose_trace.recent(200)
+                if not e.get("ignored") and e.get("old") == pose and e.get("new") != pose and float(e.get("ts") or 0.0) >= at]
+        left = [e for e in left if str(e.get("source") or "").startswith("posture:")] or left   # the machine's own decisions first (not the state mirror)
+    except (ImportError, AttributeError, KeyError, TypeError, ValueError, OSError):
+        _swallowed()
+        return ""
+    if not left:
+        return "şu an " + _POSE_NOW_TR.get(cur, _safe(cur, 20) + " duruşundasın")
+    e = left[-1]
+    try:
+        stamp = time.strftime("%H:%M", time.localtime(float(e["ts"])))
+        stamp = stamp if _day(float(e["ts"])) == _day(now) else f"{_day(float(e['ts']))} {stamp}"
+    except (TypeError, ValueError, OverflowError, OSError, KeyError):
+        stamp = ""
+    src = _POSE_SRC_TR.get(str(e.get("source") or "").rsplit(":", 1)[-1], "")
+    why = _safe(e.get("reason"), 70)
+    rec = "; ".join(x for x in (stamp, (f"kaynak: {src}" if src else ""), (f"kayıt: «{why}»" if why else "")) if x)
+    return "sonra " + _POSE_MOVED_TR.get(str(e.get("new")), "poz değiştirdin") + (f" ({rec})" if rec else "")
+
+
+def _talk_since(at: float) -> tuple[int, int] | None:
+    """How many times Eray wrote / spoke to her and how many times she answered since `at`, from her own conversation record
+    (`messages`, written by every real turn). None = the record cannot be read (the fact is then left out). Older rows may
+    have been dropped by the record's own retention: the counts say "in the record"."""
+    try:
+        from memory import database
+
+        stamp = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(float(at)))   # the record's clock is UTC
+        with database.connect() as db:
+            rows = db.execute("SELECT role, COUNT(*) FROM messages WHERE created_at >= ? AND role IN ('user', 'assistant') "
+                              "GROUP BY role", (stamp,)).fetchall()
+        got = {str(r): int(n) for r, n in rows}
+        return got.get("user", 0), got.get("assistant", 0)
+    except Exception:   # noqa: BLE001 — a fact source never breaks a turn
+        _swallowed()
+        return None
+
+
+def _hold_line(h: dict, now: float, starts: list[float], full: bool = True) -> str:
+    """One hold as a fact line, newest facts first in the sentence: his words aynen, when and how long ago, which opening of her
+    it was said in and how many openings since, what has passed between them since (the conversation record), what he was
+    doing then vs now (senses), what she did for it, the duration the understanding read. `full=False`: the compact form of an
+    older hold. Everything that came from words (his speech, her own tag, an old record) goes through `_safe`: it cannot close
+    the quote, fake another line or write a tag (review W1 S2). Her own hold is always rendered as hers ("senin kararın"),
+    whatever its words say. Nothing here says whether the hold still stands: that is hers."""
+    who = "Eray" if h["yazan"] == "eray_sozu" else "senin kararın"
+    n = sum(1 for t in starts if t > h["at"])   # her openings since he said it (this one included)
+    sess = ""
+    if starts:
+        sess = f"başka bir açılışta söylendi, o günden beri {n} kez yeniden açıldın" if n else "bu açılışta söylendi"
+    if not full:
+        words = _safe(h["soz"], _HOLD_OLD_WORDS)
+        facts = [x for x in (_age_tr(now - h["at"]), sess, h["sure"], h.get("kapsam")) if x]
+        return f"- {_safe(h['id'], 12)} «{words}» — {who}, " + "; ".join(facts)
+    first = [who, _age_tr(now - h["at"]) + f" ({when_tr(h['at'], now)})"] + ([_KANAL_TR[h["kanal"]]] if h["kanal"] in _KANAL_TR else [])
+    tail = [sess] if sess else []
+    talk = _talk_since(h["at"])
+    if talk is not None:
+        u, a = talk
+        tail.append(f"o günden beri Eray sana {u} kez yazdı / konuştu, sen {a} kez cevap verdin" if u or a
+                    else "o günden beri hiç konuşmadınız")
+    if h.get("simdi"):
+        tail.append(_safe(h["simdi"], 160))
+    if h.get("kapsam"):
+        tail.append(h["kapsam"])
+    if h["sure"]:
+        tail.append(f"anlama katmanı süresini «{_safe(h['sure'], 30)}» okumuştu")
+    ctx = _safe(h["baglam"], 80)
+    if ctx:
+        tail.append(("" if ctx.startswith("eski kayıt") else "o sırada: ") + ctx)
+    if h["yaptigin"]:
+        tail.append("sen: " + _safe(h["yaptigin"], 100))
+    since = _since_note(h, now)
+    if since:
+        tail.append(since)
+    return f"- {_safe(h['id'], 12)} «{_safe(h['soz'], _HOLD_WORDS)}» — {', '.join(first)}; " + "; ".join(tail)
+
+
+def holds_lines(current: dict | None = None, now: float | None = None, hands: str = "", bound: bool = False,
+                more: str = "`kendim` aracıyla görürsün", shown_to: str = "") -> list[str]:
+    """The holds as facts for her context (empty list = none: nothing is added to the turn): newest first, his words, when,
+    how long ago, which opening it was said in, what has passed since, what he was doing then and now, what she did, and her
+    hands once. No "you must": whether a hold still stands is hers to judge. `bound` (her turn's block): the newest
+    `_HOLD_FULL` in full, older open ones compact, as many as fit (`_STANDING_MAX` lines, `_HOLDS_CHARS` characters), the rest as
+    one count line saying where to see them (`more`); unbound (the `kendim` list) shows all in full. `shown_to` ("tur", "canli",
+    "dongu"): the consumer that receives the one-shot facts (his withdrawals from the page), each once."""
+    now = time.time() if now is None else now
+    items = open_holds(current, now)
+    back = _withdrawn_lines(now, shown_to)
+    ended = _ended_lines(now, shown_to)
+    tail = (["Eray'ın panelden geri aldığı tutmalar:"] + back if back else []) \
+        + (["Kendiliğinden biten tutmalar (süresi ya da içeriği bitti):"] + ended if ended else [])
+    if not items:
+        return tail
+    starts = _run_starts()
+    items.reverse()   # newest first
+    head = [_HOLD_HEAD]
+    old = sum(1 for h in items if starts and h["at"] < starts[-1])   # said before this opening
+    if old:
+        head.append(f"Yeniden açıldın; bunlardan {old} tanesi önceki açılışlardan kaldı.")
+    if bound:
+        room = _HOLDS_CHARS - sum(len(x) + 1 for x in head) - len(hands or _HOLD_HANDS)
+        shown: list[str] = []
+        for i, h in enumerate(items[:_STANDING_MAX]):
+            ln = _hold_line(h, now, starts, full=i < _HOLD_FULL)
+            if shown and room - len(ln) < 0:
+                break
+            room -= len(ln) + 1
+            shown.append(ln)
+    else:
+        shown = [_hold_line(h, now, starts) for h in items]
+    out = head + shown
+    if len(items) > len(shown):
+        out.append(f"(+{len(items) - len(shown)} eski tutma" + (f": {more}" if more else " daha var") + ")")
+    out.extend(tail)
+    out.append(hands or _HOLD_HANDS)
+    return out
+
+
+def standing_lines(now: float | None = None, shown_to: str = "tur") -> list[str]:
+    """The block the chat brain and the live voice read (`turn_facts`, `live_voice._bond_part`): the holds."""
+    return holds_lines(None, now, bound=True, shown_to=shown_to)
+
+
+def prompt_line(current: dict | None = None, now: float | None = None, requests: bool = True) -> str:
+    """Bilinç satırı: düz cümleler. `requests=False`: tutmalar ayrı bölümde gelir (sohbet: `standing_lines`; yaşam döngüsü:
+    kendi "tutmalar" bölümü, `holds_part`); `requests=True`: tutmalar bu satırın başında."""
+    parts = []
+    held = holds_part(current, now) if requests else ""
+    if held:
+        parts.append(held)
     imps = [i for i in impressions() if i.davranis not in _KISMA_DISI]
     if imps:
         zayif = strength_for("orta")   # below "orta" = not yet sure (C6; no numbers in the line)
@@ -796,9 +1431,16 @@ def prompt_line(current: dict | None = None, now: float | None = None) -> str:
     return "\n".join(parts)
 
 
+def holds_part(current: dict | None = None, now: float | None = None) -> str:
+    """Her holds as the life loop's own snapshot section (`core/mind/self_loop`): the same facts as her turn, her hand there is
+    the decision kind `tutma`; the one-shot facts go to this look ("dongu")."""
+    return "\n".join(holds_lines(current, now, hands=_HOLD_HANDS_LIFE, bound=True, more="", shown_to="dongu"))
+
+
 def describe() -> dict:
     """debugPanel / durum özeti."""
-    return {"ricalar": [asdict(r) for r in active()], "izlenimler": [asdict(i) for i in impressions()]}
+    return {"ricalar": [asdict(r) for r in active()], "izlenimler": [asdict(i) for i in impressions()],
+            "tutmalar": open_holds()}
 
 
 def reset_for_tests(path: str | None = None, keep_file: bool = False) -> None:
@@ -811,4 +1453,70 @@ def reset_for_tests(path: str | None = None, keep_file: bool = False) -> None:
                 STORE.unlink()
             except OSError:
                 pass
-        _S.update(ricalar=[], izlenimler=[], loaded=False, readonly=False, unread=False, ops=[])
+        _S.update(ricalar=[], izlenimler=[], tutmalar=[], loaded=False, readonly=False, unread=False, ops=[])
+
+
+# ---- curation hands (Eray's memory page, `memory/curation.py`) ----
+# What Lucy learned about him can be read, corrected and withdrawn by him. Withdrawing is the same state change as her
+# own `drop` (durum "birakildi": no reader sees it); the snapshot lets him undo it. Nothing here runs while the file is
+# unreadable (`unread`): an unverified change is refused, not queued.
+def listed_impressions() -> list[dict]:
+    """Live impressions for the page (never the judged-deletion facts, `silme`: those are the judge's, not a memory)."""
+    with _LOCK:
+        _load()
+        return [asdict(i) for i in _S["izlenimler"] if i.durum == "gecerli" and i.davranis != "silme"]
+
+
+def forget_impression(izlenim_id: str) -> dict | None:
+    """Withdraw one live impression; returns its snapshot (None when it does not exist or cannot be verified)."""
+    with _LOCK:
+        _load()
+        if _S.get("unread"):
+            return None
+        for i in _S["izlenimler"]:
+            if i.id == str(izlenim_id) and i.durum == "gecerli" and i.davranis != "silme":
+                snap = asdict(i)
+                i.durum = "birakildi"
+                _save()
+                _log("izlenim Eray'ın isteğiyle geri çekildi")
+                return snap
+    return None
+
+
+def restore_impression(snap: dict) -> bool:
+    """Undo `forget_impression` (also re-creates it when the released record has been trimmed from the file)."""
+    if not isinstance(snap, dict) or not snap.get("id"):
+        return False
+    with _LOCK:
+        _load()
+        if _S.get("unread"):
+            return False
+        for i in _S["izlenimler"]:
+            if i.id == snap["id"]:
+                i.durum = "gecerli"
+                _save()
+                return True
+        names = {f.name for f in fields(Izlenim)}
+        try:
+            _S["izlenimler"].append(Izlenim(**{k: v for k, v in snap.items() if k in names}))
+        except TypeError:
+            return False
+        _save()
+        return True
+
+
+def edit_impression(izlenim_id: str, metin: str) -> str | None:
+    """Replace the sentence of one live impression (his correction). Returns the old sentence, or None."""
+    text = " ".join(str(metin or "").split())[:200]
+    if not text:
+        return None
+    with _LOCK:
+        _load()
+        if _S.get("unread"):
+            return None
+        for i in _S["izlenimler"]:
+            if i.id == str(izlenim_id) and i.durum == "gecerli" and i.davranis != "silme":
+                old, i.metin = i.metin, text
+                _save()
+                return old
+    return None

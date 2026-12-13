@@ -65,14 +65,15 @@ def prose_reply():
 
     h, lg = _grab()
     try:
-        llm, calls = _seq(PROSE * 40, PROSE)
+        llm, calls = _seq(PROSE * 40, PROSE, PROSE)
         r = P.make_plan("rüzgar türbini notu", env_text="-", tools_text="-", llm=llm)
-        check(r.plan is None and r.calls == 2, "prose twice: no plan, exactly one retry")
+        check(r.plan is None and r.calls == 3, "prose every time: no plan, first call + two re-asks")
         check("JSON nesnesi yok" in r.error and "düz yazı" in r.error, f"failure says what came back: {r.error}")
         hatirlat = calls[1][-1]["content"]
         check("geçersiz" in hatirlat and "tek bir JSON nesnesi" in hatirlat, "retry carries a format reminder")
         check(calls[1][-2]["role"] == "assistant", "the prose reply is shown back to the model")
-        check(len(h.lines) == 2 and all("JSON değil" in x for x in h.lines), f"both raw replies logged: {h.lines}")
+        check(len(h.lines) == 3 and all("JSON değil" in x for x in h.lines), f"every raw reply logged: {h.lines}")
+        check("3 denemede" in r.error, f"failure says how many calls were made: {r.error}")
         check("sk-ant-" not in h.lines[0] and "[gizli" in h.lines[0], "raw reply is redacted in the log")
         check(len(h.lines[0]) < 1200, f"raw reply is bounded in the log ({len(h.lines[0])})")
 
@@ -81,12 +82,12 @@ def prose_reply():
         check(r.plan is not None and r.calls == 2, "prose then JSON: the retry plans")
 
         h.lines.clear()
-        llm, calls = _seq("", "   ")
+        llm, calls = _seq("", "   ", "")
         r = P.make_plan("x", env_text="-", tools_text="-", llm=llm)
         check(r.plan is None and "boş yanıt" in r.error, f"empty reply named as such: {r.error}")
         check(calls[1][-1]["role"] == "user" and calls[1][-2]["role"] != "assistant",
               "an empty reply is not echoed as an empty assistant turn")
-        check(len(h.lines) == 2 and "boş yanıt" in h.lines[0], "empty replies are logged too")
+        check(len(h.lines) == 3 and "boş yanıt" in h.lines[0], "empty replies are logged too")
 
         llm, calls = _seq(PROSE, json.dumps(GOOD))
         r = P.make_plan("x", env_text="-", tools_text="-", llm=llm, cancelled=lambda: True)
@@ -128,7 +129,7 @@ def cancel_while_planning(neden=""):
     eng.join(m.id, 10)
     m = eng.store.load(m.id)
     check(m.phase == "vazgeçildi", f"cancel during planning ends vazgeçildi, not başarısız: {m.phase} {m.failure_reason}")
-    check(m.failure_reason == (neden or "Eray durdurdu"), f"stop reason recorded: {m.failure_reason}")
+    check(m.failure_reason == (neden or "durduruldu (kimin durdurduğu kayıtlı değil)"), f"stop reason recorded: {m.failure_reason}")
     check(len(calls) == 1, "no repair call after the cancel")
     check(not any(n.get("kind") == "failed" for n in notes), "no failure milestone for a stopped mission")
 

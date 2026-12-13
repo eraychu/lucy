@@ -46,7 +46,7 @@ for (const file of files) {
   }
   let m;
   while ((m = importRe.exec(src))) {
-    const spec = m[1];
+    const spec = m[1].replace(/[?#].*$/, '');   // cache-busting ?v=… is not part of the file name
     if (spec.startsWith('.')) {
       const target = resolve(dirname(file), spec);
       if (!existsSync(target)) errors.push(`${rel}: import yok -> ${spec}`);

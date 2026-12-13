@@ -20,6 +20,13 @@ logging.disable(logging.WARNING)
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+
+# the real anti-cheat sensor must not leak into this test (a game running on the machine would change the paths under test)
+from perception import anticheat as _ac  # noqa: E402
+
+_ac._scm_reader = lambda names: {n: _ac.ABSENT for n in names}
+_ac._proc_reader = lambda: []
+_ac.reset()
 TMP = Path(tempfile.mkdtemp(prefix="ct1_close_app_"))
 os.environ.setdefault("JARVIS_LOG_DIR", str(TMP))
 
@@ -239,7 +246,9 @@ def _recover(log, ask_fails=False, log_after=None):
     from core import brain as B
     from core.agents import critic, observer
 
-    calls = {"ask": 0, "evaluate": 0, "reconcile": 0}
+    from core import live_voice
+
+    calls = {"ask": 0, "evaluate": 0, "reconcile": 0, "facts": []}
     real_reconcile = critic.reconcile
 
     class FakeJarvis:
@@ -265,6 +274,8 @@ def _recover(log, ask_fails=False, log_after=None):
     with patch.object(critic, "evaluate", _eval), patch.object(critic, "reconcile", _rec), \
             patch.object(observer, "summary", lambda tid: {}), \
             patch.object(observer, "second_opinion", lambda *a, **k: dict(OBSERVER)), \
+            patch.object(live_voice, "generate_live_reaction",
+                         lambda fact, **k: calls["facts"].append(fact) or "Opera'yı kapattığımı doğrulayamadım."), \
             patch.object(agent_events, "recent",
                          lambda *a, **k: list(log_after if (log_after and calls["ask"]) else log)), p_touched, p_rb:
         out = B.Jarvis._verify_and_recover(FakeJarvis(), "Bir de opera penceresini kapatır mısın?", "İkisi de doğrulandı.")
@@ -276,22 +287,28 @@ def test_verify_and_recover_uzlasir():
     denetçinin yeni 100'ü de geçmez → nihai cevapta dürüst not; kurtarma turu doğrulanmış kanıt getirirse kabul."""
     stuck = _tools("DOĞRULANAMADI: 0/1 pencere kapandı; hâlâ açık: Opera.", False)
     out, calls, _rec = _recover(stuck)
-    check(calls["ask"] == 1, f"kanıtsız kabul → bir kurtarma turu (should_retry sınırı): {calls}")
-    check(calls["evaluate"] == 2 and calls["reconcile"] == 2, f"uzlaşma her denetimde: {calls}")
-    check("Opera'yı kapattım." in out and "doğrulayamadım" in out, f"kanıt hâlâ yoksa dürüst not: {out}")
+    # `scope.standard_max_attempts` = 2: kanıt gelmedikçe en çok iki kurtarma turu (her tur sonrası taze denetim)
+    check(calls["ask"] == 2, f"kanıtsız kabul → en çok iki kurtarma turu (should_retry sınırı): {calls}")
+    check(calls["evaluate"] == 3 and calls["reconcile"] == 3, f"uzlaşma her denetimde (ilk + 2 tur): {calls}")
+    # CLAIM_AUDIT cause 3: the unproven claim is not voiced as it stands and carries no canned note; her own words come
+    # from the rejection fact (draft claim + the observer's finding).
+    check(out == "Opera'yı kapattığımı doğrulayamadım." and "(Not:" not in out, f"kanıt hâlâ yoksa: kendi sözü, hazır not yok: {out}")
+    check(len(calls["facts"]) == 1 and "Opera'yı kapattım." in calls["facts"][0] and "pencere kapanmadı" in calls["facts"][0],
+          f"ret olgusu söz üretimine gitti: {calls['facts']}")
     done = stuck + [{"name": "close_app", "ok": True, "status": "ok",
                      "preview": f"KAPANDI (doğrulandı): 1 pencere — Opera — kapanış onay penceresi («{DIALOG_TITLE}») "
                                 "varsayılan düğmeyle geçildi"}]
     out2, calls2, _rec2 = _recover(stuck, log_after=done)
+    _c2 = calls2
     check(calls2["ask"] == 1 and calls2["evaluate"] == 2, f"bir kurtarma turu: {calls2}")
-    check(out2 == "Opera'yı kapattım.", f"kurtarma doğrulanmış kanıt getirdi → kabul, not yok: {out2}")
+    check(out2 == "Opera'yı kapattım." and not _c2["facts"], f"kurtarma doğrulanmış kanıt getirdi → kabul, söz üretimi yok: {out2}")
 
 
 def test_uzlasma_geri_alma():
     """Uzlaşma reddinde son eylem `ok` ise geri alma YOK (yalnız kurtarma); son eylem doğrulanamadıysa geri alma var."""
     write_ok = [{"name": "write_file", "ok": True, "status": "ok", "preview": "YAZILDI: C:/Users/Eraychu/Desktop/not.txt"}]
     out, calls, rec = _recover(write_ok, ask_fails=True)
-    check(calls["ask"] == 1 and "doğrulayamadım" in out, f"kurtarma denendi, dürüst not: {out}")
+    check(calls["ask"] == 1 and "doğrulayamadım" in out and "(Not:" not in out, f"kurtarma denendi, kendi sözü: {out}")
     check(rec["rollback"] == 0, f"son eylem ok → Eray'ın istediği yazma geri alınmaz: {rec}")
     out2, _c, rec2 = _recover(_tools("DOĞRULANAMADI: 0/1 pencere kapandı; hâlâ açık: Opera.", False), ask_fails=True)
     check(rec2["rollback"] == 1, f"son eylem doğrulanamadı → geri alma yolu aynen: {rec2}")

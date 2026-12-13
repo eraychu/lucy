@@ -1,0 +1,2641 @@
+{
+ "schema": 2,
+ "built_at": "2026-11-29 00:39:38",
+ "note": "Produced by tools/gesture_catalog.py by rendering each clip on Lucy's model and describing what the body shows. Entries with `hand_corrected` were fixed afterwards from offline measurements and looked-at renders (the sparse contact sheet aliases swings / quick turns); a --force rerun replaces them. Otherwise do not edit by hand; rerun the tool after the pack or the avatar tables change.",
+ "emotions": [
+  "happy",
+  "sad",
+  "angry",
+  "surprised",
+  "relaxed",
+  "shy",
+  "smug",
+  "neutral"
+ ],
+ "actions": {
+  "angry": "animations/vrma_gen/mixamo/Angry.vrma",
+  "angry_gesture": "animations/vrma_gen/mixamo/Gestures Pack Basic/angry gesture.vrma",
+  "bashful": "animations/vrma_gen/mixamo/Bashful.vrma",
+  "bow": "animations/vrma/002_dogeza.vrma",
+  "cartwheel": "animations/vrma/Spin.vrma",
+  "celebrate": "animations/vrma_gen/mixamo/Excited.vrma",
+  "come_back": "animations/vrma_gen/mixamo/Walking_inplace.vrma",
+  "dance": "animations/vrma/Bling-Bang-Bang-Born.vrma",
+  "flip_back": "animations/vrma_gen/mixamo/Backflip.vrma",
+  "flip_forward": "animations/vrma_gen/mixamo/Front Flip.vrma",
+  "greet": "animations/vrma/Greeting.vrma",
+  "jump": "animations/vrma_gen/mixamo/female_locomotion_pack/jump.vrma",
+  "lie_down": "animations/vrma_gen/mixamo/Laying Sleeping.vrma",
+  "look_away": "animations/vrma_gen/mixamo/Gestures Pack Basic/look away gesture.vrma",
+  "nod": "animations/vrma_gen/mixamo/Gestures Pack Basic/head nod yes.vrma",
+  "relieved_sigh": "animations/vrma_gen/mixamo/Gestures Pack Basic/relieved sigh.vrma",
+  "run": "animations/vrma_gen/mixamo/female_locomotion_pack/running.vrma",
+  "run_away": "animations/vrma_gen/mixamo/female_locomotion_pack/running.vrma",
+  "sit": "animations/vrma_gen/mixamo/Sitting_idle.vrma",
+  "sit_to_stand": "animations/vrma_gen/mixamo/female_locomotion_pack/Sit To Stand.vrma",
+  "stand_to_sit": "animations/vrma_gen/mixamo/female_locomotion_pack/Stand To Sit.vrma",
+  "sulk": "animations/vrma_gen/mixamo/Sad Idle.vrma",
+  "turn_around": "animations/vrma/Spin.vrma",
+  "walk": "animations/vrma_gen/mixamo/Walking_inplace.vrma",
+  "wave": "animations/vrma_gen/mixamo/Waving.vrma"
+ },
+ "clips": {
+  "animations/vrma/001_motion_pose.vrma": {
+   "hash": "d8165ab5d51531f9",
+   "duration": 19.97,
+   "file": "001_motion_pose.vrma",
+   "does": "Ayakta durup ağırlığını bir bacaktan diğerine vererek hafifçe sallanıyor, kolları gevşek; ortada elini göğsüne yaklaştırıyor, sonra 16.6 sn civarında tamamen arkasını dönüp bir elini yana uzatıyor ve tekrar karşıya dönüyor. Hareketler yavaş, küçük ve akıcı; kendi etrafında yavaşça dönen, poz veren bir duruş.",
+   "short": "yavaşça sallanıp kendi etrafında dönerek poz verir",
+   "you_did": "yavaşça dönüp elini uzatarak poz verdin",
+   "quiet_desk": true,
+   "feelings": [
+    "sakin bir ferahlık",
+    "hafif oyuncu bir gösteriş",
+    "keyifli bekleyiş"
+   ],
+   "intensity": "düşük",
+   "kind": "durus",
+   "names": {},
+   "fit": {
+    "happy": 0.4,
+    "sad": 0.05,
+    "angry": 0.03,
+    "surprised": 0.05,
+    "relaxed": 0.7,
+    "shy": 0.2,
+    "smug": 0.5,
+    "neutral": 0.75
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma/002_dogeza.vrma": {
+   "hash": "0985184685ed52d2",
+   "duration": 7.3,
+   "file": "002_dogeza.vrma",
+   "does": "Diz çökmüş halde başlıyor, ellerini yere koyup gövdesini ve başını yere kadar indiriyor; yerde yaklaşık iki saniye hareketsiz kalıp yavaşça doğrulup dizlerinin üstünde dik bir duruşa dönüyor. Yavaş ve ölçülü bir hareket; derin, saygılı bir selam ya da secde gibi okunuyor.",
+   "short": "diz çöküp başını yere kadar eğer, sonra doğrulur",
+   "you_did": "diz çöküp başını yere kadar eğdin, sonra doğruldun",
+   "quiet_desk": false,
+   "feelings": [
+    "saygı",
+    "teslimiyet",
+    "özür / derin minnet"
+   ],
+   "intensity": "orta",
+   "kind": "abartili",
+   "names": {
+    "bow": {
+     "match": "uyuyor",
+     "why": "Yerde diz çökmüş başlayıp biten tam bir secde (dogeza): ellerini yere koyup gövdesini ve başını yere kadar indiriyor (gövde ≈ 115° öne eğiliyor), ≈ 2 sn yerde kalıp doğruluyor. Ayakta eğilen bir selam değil; derin saygı ya da özür/yalvarma gibi okunur."
+    }
+   },
+   "fit": {
+    "happy": 0.0,
+    "sad": 0.3,
+    "angry": 0.0,
+    "surprised": 0.0,
+    "relaxed": 0.0,
+    "shy": 0.4,
+    "smug": 0.0,
+    "neutral": 0.3
+   },
+   "model": "claude-sonnet-5-5",
+   "hand_corrected": {
+    "date": "2026-12-12",
+    "by": "measured offline (tools/own_clip_probe.py sample + contact sheets looked at; core/mind/clip_facts.py)",
+    "fields": [
+     "names.bow"
+    ],
+    "why": "the id 'bow' reads as a standing bow; measured and looked at: it starts and ends kneeling, the body goes down to the floor"
+   }
+  },
+  "animations/vrma/003_humidai.vrma": {
+   "hash": "a3db002289886a0a",
+   "duration": 2.27,
+   "file": "003_humidai.vrma",
+   "does": "Ayakta yerinde, ağırlığını bir bacaktan diğerine aktararak ritmik biçimde hoplayıp sallanıyor; bir dizini kaldırıp bırakıyor, elleri yumruk gibi kıvrık ve bedenin yanında/önünde, etek her kareyle savruluyor. Dans eden, ritim tutan bir hava var.",
+   "short": "yerinde ritimle hoplayıp dizini kaldırarak dans eder",
+   "you_did": "yerinde ritme kapılıp hoplayarak dans ettin",
+   "quiet_desk": false,
+   "feelings": [
+    "neşe",
+    "enerji",
+    "oyuncu bir coşku"
+   ],
+   "intensity": "orta",
+   "kind": "abartili",
+   "names": {},
+   "fit": {
+    "happy": 0.9,
+    "sad": 0.0,
+    "angry": 0.05,
+    "surprised": 0.1,
+    "relaxed": 0.3,
+    "shy": 0.05,
+    "smug": 0.3,
+    "neutral": 0.05
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma/004_hello_1.vrma": {
+   "hash": "69f1904bc947c772",
+   "duration": 15.77,
+   "file": "004_hello_1.vrma",
+   "does": "Önce arkasını dönük, elleri önünde duruyor; sonra yavaşça kendi etrafında dönerek yüzünü gösteriyor. Ardından kollarını omuz hizasında kaldırıp ellerini sallıyor, son olarak kollarını başının üstüne uzatıp bir ayağını kaldırarak zıplar gibi neşeli bir poz veriyor ve sakin dik duruşa dönüyor.",
+   "short": "Dönüp yüzünü gösterir, ellerini sallar, zıplayarak selam verir",
+   "you_did": "dönüp ellerini havaya kaldırarak neşeyle selam verdin",
+   "quiet_desk": false,
+   "feelings": [
+    "neşe",
+    "coşku",
+    "samimi karşılama"
+   ],
+   "intensity": "orta",
+   "kind": "abartili",
+   "names": {},
+   "fit": {
+    "happy": 0.95,
+    "sad": 0.0,
+    "angry": 0.0,
+    "surprised": 0.25,
+    "relaxed": 0.15,
+    "shy": 0.1,
+    "smug": 0.15,
+    "neutral": 0.05
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma/005_smartphone.vrma": {
+   "hash": "4285634e67a2abe2",
+   "duration": 10.37,
+   "file": "005_smartphone.vrma",
+   "does": "Ayakta, ellerini göğüs/karın hizasında tutarak (elinde küçük bir şey tutuyormuş gibi) başını hafifçe öne eğmiş duruyor; bütün klip boyunca gövde ve bacaklar neredeyse hiç değişmiyor, yalnızca çok ince bir baş ve el oynaması var.",
+   "short": "ellerini önünde tutup başını eğerek bir şeye bakar",
+   "you_did": "ellerini önünde tutup başını eğip aşağıya baktın",
+   "quiet_desk": true,
+   "feelings": [
+    "dikkatli odaklanma",
+    "sakin merak",
+    "sessiz meşguliyet"
+   ],
+   "intensity": "düşük",
+   "kind": "jest",
+   "names": {},
+   "fit": {
+    "happy": 0.15,
+    "sad": 0.2,
+    "angry": 0.0,
+    "surprised": 0.05,
+    "relaxed": 0.6,
+    "shy": 0.3,
+    "smug": 0.05,
+    "neutral": 0.8
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma/006_drinkwater.vrma": {
+   "hash": "5d5dcc447d522aec",
+   "duration": 23.67,
+   "file": "006_drinkwater.vrma",
+   "does": "Ayakta durup elini ağzına/çenesine götürüyor, sanki bir şey içiyormuş ya da düşünüyormuş gibi küçük jestler yapıyor; diğer eliyle beline yakın bir noktada tutuyor. Sonunda bir eli sarkıp öne doğru derin bir şekilde eğiliyor, selam verir gibi.",
+   "short": "elini ağzına götürüp sonunda öne eğilir",
+   "you_did": "elini ağzına götürüp sonunda öne eğildin",
+   "quiet_desk": true,
+   "feelings": [
+    "sakin",
+    "düşünceli",
+    "nazik"
+   ],
+   "intensity": "düşük",
+   "kind": "jest",
+   "names": {},
+   "fit": {
+    "happy": 0.3,
+    "sad": 0.1,
+    "angry": 0.0,
+    "surprised": 0.05,
+    "relaxed": 0.8,
+    "shy": 0.3,
+    "smug": 0.15,
+    "neutral": 0.7
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma/007_gekirei.vrma": {
+   "hash": "5c025eeb8f09bc91",
+   "duration": 21.5,
+   "file": "007_gekirei.vrma",
+   "does": "Ayakta, ayaklar sabit kalarak üst bedenle ağır, sakin bir akış yapıyor: kollar önce yanlara açılıyor, sonra gövde ve baş yana eğilip kollar göğüs önünde toplanıyor, ardından kollar yine açılıp bir el yukarı kalkıyor. Hareket yavaş ve dans benzeri, hafif törensel/gösterisel bir his veriyor.",
+   "short": "yerinde yavaş, akıcı kol ve gövde hareketleri yapar",
+   "you_did": "yerinde kollarını süzülerek açıp gövdeni yana eğdin",
+   "quiet_desk": false,
+   "feelings": [
+    "zarif oyunbazlık",
+    "dingin kendinden emin gösteri",
+    "hafif neşe"
+   ],
+   "intensity": "düşük",
+   "kind": "jest",
+   "names": {},
+   "fit": {
+    "happy": 0.5,
+    "sad": 0.1,
+    "angry": 0.05,
+    "surprised": 0.1,
+    "relaxed": 0.55,
+    "shy": 0.2,
+    "smug": 0.45,
+    "neutral": 0.35
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma/008_gatan.vrma": {
+   "hash": "f4388c62b5b7c05d",
+   "duration": 11.4,
+   "file": "008_gatan.vrma",
+   "does": "Karakter çömelmiş/oturur bir duruşta, dizleri açık ve elleri dizlerinin arasında başlıyor; yaklaşık 4.9. saniyede ayağa kalkıp eteğini ellerinde tutarak dik duruyor, sonra tekrar aynı çömelik duruşa dönüyor. Hareket yavaş ve kontrollü, yaklaşık 11 saniyelik bir kalk-otur döngüsü.",
+   "short": "çömelmiş duruştan kalkıp eteğini tutar, sonra tekrar çöker",
+   "you_did": "çömelmiş halden kalkıp eteğini tuttun, sonra yine çöktün",
+   "quiet_desk": false,
+   "feelings": [
+    "nazik",
+    "oyunbaz",
+    "çekingen"
+   ],
+   "intensity": "orta",
+   "kind": "durus",
+   "names": {},
+   "fit": {
+    "happy": 0.4,
+    "sad": 0.15,
+    "angry": 0.05,
+    "surprised": 0.15,
+    "relaxed": 0.4,
+    "shy": 0.55,
+    "smug": 0.2,
+    "neutral": 0.35
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma/Bling-Bang-Bang-Born.vrma": {
+   "hash": "f6ed93bdb937effe",
+   "duration": 19.17,
+   "file": "Bling-Bang-Bang-Born.vrma",
+   "does": "Ayakta durup ağırlığını bir bacaktan diğerine aktarıyor; ortada dizlerini bükerek alçalıp yükseliyor, elleri göğüs/yüz hizasında kıvrık duruyor. Sonda bir kolunu başının yanında havaya kaldırıp kalçasına elini koyarak poz veriyor.",
+   "short": "Dizlerini bükerek sallanır, elleri göğüste, sonda poz verir",
+   "you_did": "dizlerini bükerek sallanıp kolunu kaldırarak poz verdin",
+   "quiet_desk": false,
+   "feelings": [
+    "neşe",
+    "oyunbazlık",
+    "gösteriş"
+   ],
+   "intensity": "orta",
+   "kind": "abartili",
+   "names": {
+    "dance": {
+     "match": "uyuyor",
+     "why": "Ritimli ağırlık aktarma, diz bükerek alçalıp kalkma ve sonda poz verme dans hareketini andırıyor."
+    }
+   },
+   "fit": {
+    "happy": 0.8,
+    "sad": 0.0,
+    "angry": 0.0,
+    "surprised": 0.0,
+    "relaxed": 0.2,
+    "shy": 0.0,
+    "smug": 0.5,
+    "neutral": 0.0
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma/Greeting.vrma": {
+   "hash": "a15715b11eb4b20d",
+   "duration": 7.27,
+   "file": "Greeting.vrma",
+   "does": "Önce yere çömelmiş, kolları dizlerini sarıyor; sonra havaya sıçrayıp ayakta eller omuz hizasında açık, avuç içleri dışa dönük şekilde belirip hafifçe yana eğilerek bu 'merhaba' tarzı pozu sabit tutuyor. Ardından uzun süre sadece hafif yana yatık, kolu başının yanında kalarak duruyor.",
+   "short": "çömelmişken sıçrayıp kalkar, elleri omuz hizasında açık durup başını yana eğer",
+   "you_did": "çömelmişken sıçrayıp kalktın, ellerini omuz hizanda açıp başını yana eğdin",
+   "quiet_desk": false,
+   "feelings": [
+    "neşeli bir karşılama",
+    "oyuncu, sevimli bir canlılık"
+   ],
+   "intensity": "orta",
+   "kind": "abartili",
+   "names": {
+    "greet": {
+     "match": "uyuyor",
+     "why": "Çömelmeden sıçrayıp ayağa kalktıktan sonra elini açık tutup yana eğilerek selam verir gibi duruyor; selamlama olarak okunur."
+    }
+   },
+   "fit": {
+    "happy": 0.8,
+    "sad": 0.0,
+    "angry": 0.0,
+    "surprised": 0.3,
+    "relaxed": 0.2,
+    "shy": 0.3,
+    "smug": 0.2,
+    "neutral": 0.1
+   },
+   "model": "claude-sonnet-5-5",
+   "hand_corrected": {
+    "date": "2026-12-12",
+    "by": "measured offline (tools/own_clip_probe.py sample + contact sheets looked at; core/mind/clip_facts.py)",
+    "fields": [
+     "short",
+     "you_did"
+    ],
+    "why": "the old short said she waves; measured: the hands stay at shoulder / cheek level with no swing (a 13 cm wobble at most)"
+   }
+  },
+  "animations/vrma/Model_pose.vrma": {
+   "hash": "f38566862750ff95",
+   "duration": 7.52,
+   "file": "Model_pose.vrma",
+   "does": "Ayakta, ağırlığını bir bacaktan diğerine kaydırarak kalçasını hafifçe yana çıkarıyor; kollarını gevşekçe sallıyor, bir noktada elini belinin yanına, sonra kaldırıp hafif bir el hareketi yapıyor, sonunda düz ve nötr bir duruşa dönüyor. Hareketler küçük ve yavaş, ağırlık kayması dışında yer değiştirme yok.",
+   "short": "Ayakta ağırlık değiştirip elini hafifçe kaldırır",
+   "you_did": "ağırlığını yana verip elini hafifçe salladın",
+   "quiet_desk": true,
+   "feelings": [
+    "rahatlık",
+    "hafif kendinden emin bir poz",
+    "sakin bekleyiş"
+   ],
+   "intensity": "düşük",
+   "kind": "jest",
+   "names": {},
+   "fit": {
+    "happy": 0.3,
+    "sad": 0.05,
+    "angry": 0.05,
+    "surprised": 0.05,
+    "relaxed": 0.75,
+    "shy": 0.2,
+    "smug": 0.45,
+    "neutral": 0.8
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma/Peace_sign.vrma": {
+   "hash": "f95405441c60fdab",
+   "duration": 11.68,
+   "file": "Peace_sign.vrma",
+   "does": "Kolları iki yanda dururken bir elini omuz hizasına kaldırıp avucunu gösterecek biçimde yüzünün yanında tutuyor; aynı anda ağırlığını bir bacağa verip diğer ayağını geriye doğru kaldırarak şirin bir poz alıyor. Poz yaklaşık 2 ile 9.7 sn arasında neredeyse hiç değişmeden korunuyor, sonra düz bir duruşa dönüyor.",
+   "short": "Elini yüzünün yanına kaldırıp tek ayağını geri bükerek poz verir",
+   "you_did": "elini yüzünün yanına kaldırıp şirin bir poz verdin",
+   "quiet_desk": true,
+   "feelings": [
+    "neşeli",
+    "şirin / oyunbaz",
+    "hafif gösterişli"
+   ],
+   "intensity": "düşük",
+   "kind": "jest",
+   "names": {},
+   "fit": {
+    "happy": 0.9,
+    "sad": 0.0,
+    "angry": 0.0,
+    "surprised": 0.1,
+    "relaxed": 0.4,
+    "shy": 0.3,
+    "smug": 0.5,
+    "neutral": 0.1
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma/Shoot.vrma": {
+   "hash": "dd8bb68de71d86a6",
+   "duration": 9.6,
+   "file": "Shoot.vrma",
+   "does": "Ayakta, ayaklarını yerinden oynatmadan bir elini yavaşça yüz hizasına kaldırıp saç kenarı/şakak civarında tutuyor, ardından elini aşağı doğru kıvırıp dirsek bükülü, el omuz hizasında hafifçe sallıyor gibi görünüyor; sonunda kolunu indirip başlangıç duruşuna dönüyor. Hareket yavaş, düşük enerjili ve yerinde.",
+   "short": "bir elini yüzüne kaldırıp hafifçe sallar",
+   "you_did": "elini yüzüne kaldırıp hafifçe salladın",
+   "quiet_desk": true,
+   "feelings": [
+    "sakin bir selam",
+    "hafif utangaçlık ya da ilgi çekmeden dik"
+   ],
+   "intensity": "düşük",
+   "kind": "jest",
+   "names": {},
+   "fit": {
+    "happy": 0.55,
+    "sad": 0.05,
+    "angry": 0.03,
+    "surprised": 0.1,
+    "relaxed": 0.6,
+    "shy": 0.5,
+    "smug": 0.15,
+    "neutral": 0.5
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma/Spin.vrma": {
+   "hash": "5c122a9b7907e3d4",
+   "duration": 9.32,
+   "file": "Spin.vrma",
+   "does": "Dik duruştan başlayıp ≈ 1.5–2.5 sn arasında kendi etrafında hızlıca tam bir tur (≈ 360°) dönüyor (seyrek kare bunu kaçırır); sonra kollarını iki yana açıyor (≈ 2.7–3.8 sn), elini başının yanına götürüp saçına dokunuyor ve ≈ 7 sn civarında ellerini aşağı bırakıp ilk duruşuna dönüyor. Yerinde kalıyor; takla ya da yere yatma yok.",
+   "short": "hızlıca bir tam tur dönüp kollarını açar, saçına dokunur",
+   "you_did": "bir tam tur dönüp kollarını açtın, saçına dokundun",
+   "quiet_desk": true,
+   "feelings": [
+    "oyuncu",
+    "kendinden emin",
+    "hafif cilveli"
+   ],
+   "intensity": "düşük",
+   "kind": "jest",
+   "names": {
+    "cartwheel": {
+     "match": "uymuyor",
+     "why": "Takla yok: eller yere basmıyor, gövde baş aşağı dönmüyor; yerinde ayakta, yalnız hızlı bir tam tur dönüş (≈ 360°) var."
+    },
+    "turn_around": {
+     "match": "uyuyor",
+     "why": "Klibin başında (≈ 1.5–2.5 sn) kendi etrafında hızlıca tam bir tur (≈ 360°) dönüyor, sonra yine karşıya bakıyor; yarım tur ya da arkasını dönüp kalma değil."
+    }
+   },
+   "fit": {
+    "happy": 0.4,
+    "sad": 0.0,
+    "angry": 0.0,
+    "surprised": 0.0,
+    "relaxed": 0.5,
+    "shy": 0.3,
+    "smug": 0.6,
+    "neutral": 0.2
+   },
+   "model": "claude-sonnet-5-5",
+   "hand_corrected": {
+    "date": "2026-12-12",
+    "by": "measured offline (tools/own_clip_probe.py sample + contact sheets looked at; core/mind/clip_facts.py)",
+    "fields": [
+     "does",
+     "short",
+     "you_did",
+     "names.cartwheel",
+     "names.turn_around"
+    ],
+    "why": "the sheet's moments fell before and after the quick twirl; measured: hips turn 360 degrees between 1.5 and 2.5 s"
+   }
+  },
+  "animations/vrma/Squat.vrma": {
+   "hash": "2353c92202eafa1a",
+   "duration": 11.52,
+   "file": "Squat.vrma",
+   "does": "Dik duruşta başlıyor, kollarını iki yana açıp dizlerini bükerek yavaşça çömeliyor; en altta kollar toplanıp ellerini göğsüne/önüne getiriyor, sonra yükselip tekrar dik duruşa dönüyor. Yaklaşık 11 saniyelik, yumuşak ve kontrollü bir çömelme-kalkma hareketi.",
+   "short": "kollarını açıp çömelir, sonra kalkar",
+   "you_did": "kollarını açıp çömeldin, sonra doğruldun",
+   "quiet_desk": false,
+   "feelings": [
+    "egzersiz yapma / kendini hareketlendirme",
+    "dingin odaklanma"
+   ],
+   "intensity": "orta",
+   "kind": "durus",
+   "names": {},
+   "fit": {
+    "happy": 0.3,
+    "sad": 0.05,
+    "angry": 0.05,
+    "surprised": 0.1,
+    "relaxed": 0.35,
+    "shy": 0.15,
+    "smug": 0.1,
+    "neutral": 0.55
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma/headpat1.vrma": {
+   "hash": "5370a9763e286120",
+   "duration": 3.7,
+   "file": "headpat1.vrma",
+   "does": "Ayakta durarak iki elini yavaşça yüzünün/göğsünün önüne kaldırıyor, kollarını yüzüne yakın tutuyor, sonra kollarını yana doğru açıp hafifçe uzatıyor ve tekrar kollarını sarkıtıp başlangıç duruşuna dönüyor. Gövde ve bacaklar neredeyse hiç kıpırdamıyor, hareket tamamen kollarda ve ellerde.",
+   "short": "ellerini yüzüne yaklaştırıp sonra kollarını yana açar",
+   "you_did": "ellerini yüzüne götürüp sonra kollarını yana açtın",
+   "quiet_desk": true,
+   "feelings": [
+    "utangaçlık",
+    "tatlı bir mahcubiyet",
+    "yumuşak bir memnuniyet"
+   ],
+   "intensity": "düşük",
+   "kind": "jest",
+   "names": {},
+   "fit": {
+    "happy": 0.55,
+    "sad": 0.1,
+    "angry": 0.0,
+    "surprised": 0.2,
+    "relaxed": 0.35,
+    "shy": 0.9,
+    "smug": 0.1,
+    "neutral": 0.1
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma/kiss_kit.vrma": {
+   "hash": "183f0fbde2497cf1",
+   "duration": 16.57,
+   "file": "kiss_kit.vrma",
+   "does": "Yerinde durup bacak ve kalçasını hafifçe kaydırarak, kollarını yüzüne/göğsüne yakın sevimli pozlarla (eller yanakta, parmaklar V veya kalp gibi) oynatıyor; 16 saniye boyunca bir poz dansı/gösteri koreografisi gibi pozdan poza geçiyor. Bir ara bir ayağını kaldırıp dengede duruyor, sonunda kollarını indirip dik duruyor.",
+   "short": "sevimli pozlarla yerinde idol dansı yapar",
+   "you_did": "ellerini yüzüne götürüp sevimli pozlar verdin",
+   "quiet_desk": false,
+   "feelings": [
+    "neşeli gösteriş",
+    "şirinlik",
+    "oyunbaz kendinden emin hava"
+   ],
+   "intensity": "orta",
+   "kind": "abartili",
+   "names": {},
+   "fit": {
+    "happy": 0.85,
+    "sad": 0.0,
+    "angry": 0.02,
+    "surprised": 0.1,
+    "relaxed": 0.2,
+    "shy": 0.3,
+    "smug": 0.5,
+    "neutral": 0.05
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma/kiss_kitsune.vrma": {
+   "hash": "faac8b40f025491c",
+   "duration": 32.7,
+   "file": "kiss_kitsune.vrma",
+   "does": "Ayakta, ağırlığı bir bacaktan diğerine vererek ve kalçasını hafifçe sallayarak, kollarını yüzüne ve göğsüne yaklaştırıp ellerle tatlı, poz veren jestler yapıyor; son karede bir bacağını geriye kaldırıyor. Yaklaşık 33 saniye süren, idol dansı ya da şirin poz serisi gibi oynak ve gösterişli bir sahne.",
+   "short": "ellerini yüzüne götürüp kalça sallayarak tatlı pozlar verir",
+   "you_did": "ellerini yüzüne götürüp tatlı tatlı poz verdin",
+   "quiet_desk": false,
+   "feelings": [
+    "neşeli oyunbazlık",
+    "cilveli gösteriş",
+    "şirinlik"
+   ],
+   "intensity": "orta",
+   "kind": "abartili",
+   "names": {},
+   "fit": {
+    "happy": 0.85,
+    "sad": 0.0,
+    "angry": 0.0,
+    "surprised": 0.1,
+    "relaxed": 0.2,
+    "shy": 0.35,
+    "smug": 0.5,
+    "neutral": 0.05
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma/shikanoko.vrma": {
+   "hash": "be29988cc6bf0538",
+   "duration": 13.0,
+   "file": "shikanoko.vrma",
+   "does": "Ayakta, kollarını göğüs ve baş hizasında bükerek ellerle küçük, tatlı, şirin pozlar kuruyor (eller kalbin önünde birleşiyor, elle yüze doğru jest). Sonunda kollarını iki yana havaya açıp bir bacağını kaldırarak zıplıyor, dönüyor; bir dans/idol sahnesi koreografisi gibi.",
+   "short": "şirin el pozlarıyla başlayıp kollarını açarak zıplayıp dans eder",
+   "you_did": "ellerini kalbinin önüne getirip kollarını açarak zıpladın",
+   "quiet_desk": false,
+   "feelings": [
+    "neşe",
+    "şımarık sevimlilik",
+    "gösteriş yapma coşkusu"
+   ],
+   "intensity": "yüksek",
+   "kind": "abartili",
+   "names": {},
+   "fit": {
+    "happy": 0.9,
+    "sad": 0.0,
+    "angry": 0.0,
+    "surprised": 0.2,
+    "relaxed": 0.1,
+    "shy": 0.2,
+    "smug": 0.4,
+    "neutral": 0.0
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma/show_full_body.vrma": {
+   "hash": "b5137a186b3c3e9b",
+   "duration": 11.8,
+   "file": "show_full_body.vrma",
+   "does": "Kollarını yanlara hafif açık tutarak yerinde yavaşça kendi etrafında tam bir tur dönüyor (5.1 sn'de sırtı dönük); ağırlığını bir ayaktan diğerine aktarıyor, etek hafifçe savruluyor. Sonunda başladığı ön duruşa dönüp kollarını indiriyor.",
+   "short": "kollarını açıp yavaşça kendi etrafında döner",
+   "you_did": "kollarını açıp yavaşça kendi etrafında döndün",
+   "quiet_desk": false,
+   "feelings": [
+    "gösteriş yapma / kendini sergileme",
+    "neşe",
+    "hafif oyunbazlık"
+   ],
+   "intensity": "orta",
+   "kind": "abartili",
+   "names": {},
+   "fit": {
+    "happy": 0.7,
+    "sad": 0.0,
+    "angry": 0.0,
+    "surprised": 0.05,
+    "relaxed": 0.35,
+    "shy": 0.1,
+    "smug": 0.6,
+    "neutral": 0.15
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma/walking_modiff.vrma": {
+   "hash": "3f4d2eb71366b71e",
+   "duration": 9.75,
+   "file": "walking_modiff.vrma",
+   "does": "Yerinde durup bir ayağını sırayla havaya kaldırıp indiriyor; kollar bel ve karın önünde hafifçe bükülü, gövde dik ve hafif sallanıyor. Hareket yürüyüş adımını andıran, ritimli ve düşük tempolu bir yerinde adım atma.",
+   "short": "Yerinde ritimli adımlar atıp kollarını beline yakın tutar",
+   "you_did": "yerinde hafif adımlar atıp beline el koydun",
+   "quiet_desk": false,
+   "feelings": [
+    "oyuncu bir hava",
+    "kendinden emin",
+    "rahat bir keyif"
+   ],
+   "intensity": "orta",
+   "kind": "durus",
+   "names": {},
+   "fit": {
+    "happy": 0.55,
+    "sad": 0.05,
+    "angry": 0.1,
+    "surprised": 0.05,
+    "relaxed": 0.5,
+    "shy": 0.1,
+    "smug": 0.6,
+    "neutral": 0.45
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/Angry.vrma": {
+   "hash": "a83634133e987f56",
+   "duration": 19.17,
+   "file": "Angry.vrma",
+   "does": "Ayakta, yerinde duruyor; önce iki kolunu karnının önünde kavuşturup eller bileklerde buluşurken sonra ellerini beline koyuyor, ağırlığını bir bacaktan diğerine veriyor ve en sonda kolları yanda gevşek hâle gelip bir ayağı hafifçe öne çıkıyor. Hareketler yavaş, küçük ve kontrollü; alt beden neredeyse sabit, öfkeli bir patlama yok.",
+   "short": "kollarını kavuşturup ellerini beline koyar, ağırlık değiştirir",
+   "you_did": "kollarını kavuşturup sonra ellerini beline koydun",
+   "quiet_desk": true,
+   "feelings": [
+    "kendinden emin bekleyiş",
+    "hafif sabırsızlık",
+    "rahat özgüven"
+   ],
+   "intensity": "düşük",
+   "kind": "jest",
+   "names": {
+    "angry": {
+     "match": "uymuyor",
+     "why": "Elleri beline koyma hafif azarlayıcı okunabilir ama hareketler yavaş, yumuşak ve enerjisiz; sert baş sallama, el sallama ya da ayak vurma gibi öfke işaretleri yok."
+    }
+   },
+   "fit": {
+    "happy": 0.1,
+    "sad": 0.0,
+    "angry": 0.3,
+    "surprised": 0.0,
+    "relaxed": 0.4,
+    "shy": 0.2,
+    "smug": 0.6,
+    "neutral": 0.4
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/Backflip.vrma": {
+   "hash": "873bd36311ed86d4",
+   "duration": 4.08,
+   "file": "Backflip.vrma",
+   "does": "Dik duruştan çömelip yerden güçlü bir sıçrayışla havada baş aşağı tam bir geri taklası atıyor, sonra dizlerinden bükülerek yumuşakça yere iniyor; en sonunda yeniden dik duruşa dönüyor. Gösterişli, enerjik ve kısa süren bir akrobasi hareketi.",
+   "short": "çömelip havada geri takla atar, ayakta iner",
+   "you_did": "çömelip sıçrayarak havada geri takla attın",
+   "quiet_desk": false,
+   "feelings": [
+    "coşku",
+    "gösteriş yapma isteği",
+    "neşeli enerji"
+   ],
+   "intensity": "yüksek",
+   "kind": "abartili",
+   "names": {
+    "flip_back": {
+     "match": "uyuyor",
+     "why": "Karakter havada baş aşağı dönüp geriye doğru tam bir takla atıyor, ad hareketi birebir tarif ediyor."
+    }
+   },
+   "fit": {
+    "happy": 0.8,
+    "sad": 0.0,
+    "angry": 0.0,
+    "surprised": 0.1,
+    "relaxed": 0.0,
+    "shy": 0.0,
+    "smug": 0.6,
+    "neutral": 0.0
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/Bashful.vrma": {
+   "hash": "c4b7aec1b0f8d715",
+   "duration": 11.0,
+   "file": "Bashful.vrma",
+   "does": "Ayakta durup kollarını arkada tutarak başını yana eğiyor, gövdesini ve kalçasını hafifçe sallıyor, bir ayağını öne uzatıp topuğunu sağa sola çeviriyor. Küçük, yumuşak ve oyalanan bir salınım; sonunda tekrar dik duruşa dönüyor.",
+   "short": "Elleri arkada, başını eğip yavaşça sallanır",
+   "you_did": "ellerini arkaya alıp başını eğerek hafifçe sallandın",
+   "quiet_desk": true,
+   "feelings": [
+    "utangaç",
+    "çekingen tatlılık",
+    "hafif oyuncu bir mahcubiyet"
+   ],
+   "intensity": "düşük",
+   "kind": "jest",
+   "names": {
+    "bashful": {
+     "match": "uyuyor",
+     "why": "Elleri arkada, başı yana eğik, ayak ucuyla oynayan ve hafifçe sallanan duruş tipik bir çekingen/utangaç ifade; izleyen biri bunu mahcubiyet olarak okur."
+    }
+   },
+   "fit": {
+    "happy": 0.3,
+    "sad": 0.0,
+    "angry": 0.0,
+    "surprised": 0.0,
+    "relaxed": 0.3,
+    "shy": 0.9,
+    "smug": 0.0,
+    "neutral": 0.1
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/Bicycle Crunch.vrma": {
+   "hash": "78eab787fc386434",
+   "duration": 1.08,
+   "file": "Bicycle Crunch.vrma",
+   "does": "Lucy yerde sırtüstü yatıyor; gövdesini hafifçe kıvırıp bacaklarını dönüşümlü olarak göğsüne çekiyor, diğer bacağı uzatıyor, başı ve elleri de bu ritme eşlik ediyor. Alçakta, yerinde ve tekrarlı bir egzersiz ritmi var.",
+   "short": "Yerde yatıp bacaklarını dönüşümlü çekerek karın egzersizi yapar",
+   "you_did": "yerde yatıp bacaklarını dönüşümlü göğsüne çektin",
+   "quiet_desk": false,
+   "feelings": [
+    "çaba",
+    "enerji",
+    "kararlılık"
+   ],
+   "intensity": "orta",
+   "kind": "durus",
+   "names": {},
+   "fit": {
+    "happy": 0.3,
+    "sad": 0.0,
+    "angry": 0.15,
+    "surprised": 0.0,
+    "relaxed": 0.05,
+    "shy": 0.0,
+    "smug": 0.1,
+    "neutral": 0.3
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/Catwalk Walk.vrma": {
+   "hash": "74eba62c6db0ce81",
+   "duration": 15.13,
+   "file": "Catwalk Walk.vrma",
+   "does": "Önce karşıdan, bir ayağını öne çaprazlayarak ve eteği hafif savurarak poz verir, ardından bir eli belinde yarım dönüp sırtını kameraya verir. Arkası dönükken yavaşça yürür gibi adım atar, sonra tekrar dönüp başladığı karşıdan duruşa gelir.",
+   "short": "Podyum yürüyüşü gibi dönüp poz verir",
+   "you_did": "Eli belinde dönüp podyumda yürür gibi poz verdin",
+   "quiet_desk": false,
+   "feelings": [
+    "kendinden emin",
+    "gösterişli",
+    "oyuncu/havalı"
+   ],
+   "intensity": "orta",
+   "kind": "durus",
+   "names": {},
+   "fit": {
+    "happy": 0.4,
+    "sad": 0.0,
+    "angry": 0.05,
+    "surprised": 0.0,
+    "relaxed": 0.25,
+    "shy": 0.05,
+    "smug": 0.9,
+    "neutral": 0.15
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/Cross Punch.vrma": {
+   "hash": "5092536cc6197b65",
+   "duration": 2.0,
+   "file": "Cross Punch.vrma",
+   "does": "İki yumruğunu göğüs/çene hizasında tutarak boksör gibi bir savunma duruşunda diz bükük, hafif eğilip doğruluyor; 1.2. saniyede bir ayağı yerden kalkıyor ve beden yükselip öne doğru bir hamle yapıyor, sonra tekrar ilk duruşa dönüyor. Etek hareketle savruluyor.",
+   "short": "yumruklarını kaldırıp boksör gibi ritimle sıçrar",
+   "you_did": "yumruklarını kaldırıp ayak değiştirerek yumruk salladın",
+   "quiet_desk": false,
+   "feelings": [
+    "meydan okuma",
+    "enerjik hırs",
+    "oyuncu kavgacılık"
+   ],
+   "intensity": "yüksek",
+   "kind": "abartili",
+   "names": {},
+   "fit": {
+    "happy": 0.3,
+    "sad": 0.0,
+    "angry": 0.7,
+    "surprised": 0.05,
+    "relaxed": 0.0,
+    "shy": 0.0,
+    "smug": 0.4,
+    "neutral": 0.0
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/Excited.vrma": {
+   "hash": "db9533bd381534a6",
+   "duration": 6.55,
+   "file": "Excited.vrma",
+   "does": "Ayakta durup gövdesini hafifçe yana kaydırıyor, ellerini ve kollarını göğüs/bel hizasında oynatarak küçük bir ritimle sallanıyor; etek de bu salınımla dalgalanıyor. Hareketler küçük-orta boyutlu, yerinde ve oldukça sakin, tüm klip boyunca aynı hafif salınım sürüyor.",
+   "short": "yerinde hafifçe sallanıp elleriyle küçük jestler yapar",
+   "you_did": "yerinde hafifçe sallanıp ellerinle küçük jestler yaptın",
+   "quiet_desk": true,
+   "feelings": [
+    "hafif neşe",
+    "keyifli bir rahatlık"
+   ],
+   "intensity": "düşük",
+   "kind": "jest",
+   "names": {
+    "celebrate": {
+     "match": "uymuyor",
+     "why": "Kollar havaya kalkmıyor, zıplama veya coşkulu büyük hareket yok; görülen yalnızca sakin, küçük bir salınım ve el jestleri."
+    }
+   },
+   "fit": {
+    "happy": 0.45,
+    "sad": 0.0,
+    "angry": 0.0,
+    "surprised": 0.0,
+    "relaxed": 0.6,
+    "shy": 0.2,
+    "smug": 0.3,
+    "neutral": 0.3
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/Flying Kick.vrma": {
+   "hash": "6e0c8f327beb7445",
+   "duration": 1.5,
+   "file": "Flying Kick.vrma",
+   "does": "Yumruklarını kaldırıp yerden sıçrıyor, havada dizini göğsüne çekip bacağını öne doğru savuruyor (tekme atar gibi), sonra çömelerek iniyor ve savunma/dövüş duruşuna dönüyor. Hareket kısa, sert ve tüm vücudu kullanan bir atak.",
+   "short": "Zıplayıp havada tekme savurur, dövüş duruşuna iner",
+   "you_did": "zıplayıp havada tekme attın, dövüş duruşuna indin",
+   "quiet_desk": false,
+   "feelings": [
+    "saldırganlık",
+    "enerji dolu mücadele",
+    "oyunbaz meydan okuma"
+   ],
+   "intensity": "yüksek",
+   "kind": "abartili",
+   "names": {},
+   "fit": {
+    "happy": 0.3,
+    "sad": 0.0,
+    "angry": 0.85,
+    "surprised": 0.1,
+    "relaxed": 0.0,
+    "shy": 0.0,
+    "smug": 0.4,
+    "neutral": 0.0
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/Front Flip.vrma": {
+   "hash": "fcc030628724f45d",
+   "duration": 1.67,
+   "file": "Front Flip.vrma",
+   "does": "Önce hafifçe çömelip eller önde yaylanıyor, sonra zıplayarak havada gövdesini baş aşağı çevirip tam bir ileri takla atıyor. Son karede bir kolu yana açık, tek dizi kalkık halde hafifçe yere iniyor.",
+   "short": "Zıplayıp havada ileri takla atar, iner",
+   "you_did": "zıplayıp havada ileri takla attın, hafifçe indin",
+   "quiet_desk": false,
+   "feelings": [
+    "neşe",
+    "gösteriş",
+    "coşku"
+   ],
+   "intensity": "yüksek",
+   "kind": "abartili",
+   "names": {
+    "flip_forward": {
+     "match": "uyuyor",
+     "why": "Karakter havada baş aşağı dönüp tam bir ileri takla atıyor, ad görülen hareketi doğru tarif ediyor."
+    }
+   },
+   "fit": {
+    "happy": 0.8,
+    "sad": 0.0,
+    "angry": 0.0,
+    "surprised": 0.0,
+    "relaxed": 0.0,
+    "shy": 0.0,
+    "smug": 0.4,
+    "neutral": 0.0
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/Gestures Pack Basic/acknowledging.vrma": {
+   "hash": "14fba2ed7f906cac",
+   "duration": 1.93,
+   "file": "acknowledging.vrma",
+   "does": "Ayakta neredeyse hiç yer değiştirmeden duruyor; kollar iki yanda gevşek, bacaklar sabit. Yalnızca baş çok hafifçe yana ve öne eğilip geri geliyor, gövde ve etek çok küçük salınıyor.",
+   "short": "Yerinde durup başını hafifçe eğip kaldırır",
+   "you_did": "başını azıcık eğip hafifçe selam verdin",
+   "quiet_desk": true,
+   "feelings": [
+    "sakin kabul",
+    "nazik onaylama",
+    "dinginlik"
+   ],
+   "intensity": "düşük",
+   "kind": "jest",
+   "names": {},
+   "fit": {
+    "happy": 0.3,
+    "sad": 0.1,
+    "angry": 0.0,
+    "surprised": 0.05,
+    "relaxed": 0.75,
+    "shy": 0.3,
+    "smug": 0.1,
+    "neutral": 0.85
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/Gestures Pack Basic/angry gesture.vrma": {
+   "hash": "ea18162557d8fd9b",
+   "duration": 2.2,
+   "file": "angry gesture.vrma",
+   "does": "Lucy ayakta, kollarını gövdesinin yanında sarkık tutarak neredeyse hiç kıpırdamadan duruyor; baş, gövde ve bacaklarda belirgin bir değişim yok, yalnızca etek ve duruşta çok hafif salınım var. Kareler arasında anlamlı bir uzuv hareketi ya da yön değişimi görülmüyor.",
+   "short": "yerinde, neredeyse kıpırdamadan sakince durur",
+   "you_did": "kollarını sarkıtıp yerinde sakince durdun",
+   "quiet_desk": true,
+   "feelings": [
+    "sakinlik",
+    "bekleme",
+    "nötr"
+   ],
+   "intensity": "düşük",
+   "kind": "jest",
+   "names": {
+    "angry_gesture": {
+     "match": "uymuyor",
+     "why": "Öfke jesti beklenir ama karelerde sert bir kol, baş ya da gövde hareketi yok; karakter sakin ve neredeyse durağan."
+    }
+   },
+   "fit": {
+    "happy": 0.0,
+    "sad": 0.0,
+    "angry": 0.0,
+    "surprised": 0.0,
+    "relaxed": 0.3,
+    "shy": 0.0,
+    "smug": 0.0,
+    "neutral": 0.3
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/Gestures Pack Basic/annoyed head shake.vrma": {
+   "hash": "71cbe528af2c0a62",
+   "duration": 2.57,
+   "file": "annoyed head shake.vrma",
+   "does": "Ayakta, kolları gövdesinin yanında sarkık dururken yalnızca başını hafifçe yana yatırıp çeviriyor; gövde ve bacaklar neredeyse hiç kıpırdamıyor. Hareket küçük ve yavaş, tüm klip boyunca enerji düşük.",
+   "short": "Yerinde durup başını hafifçe yana çevirir",
+   "you_did": "başını hafifçe yana yatırıp çevirdin",
+   "quiet_desk": true,
+   "feelings": [
+    "hafif bıkkınlık",
+    "sessiz hoşnutsuzluk",
+    "kayıtsızlık"
+   ],
+   "intensity": "düşük",
+   "kind": "jest",
+   "names": {},
+   "fit": {
+    "happy": 0.05,
+    "sad": 0.25,
+    "angry": 0.45,
+    "surprised": 0.05,
+    "relaxed": 0.1,
+    "shy": 0.1,
+    "smug": 0.2,
+    "neutral": 0.3
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/Gestures Pack Basic/being cocky.vrma": {
+   "hash": "47abce86c83c1f18",
+   "duration": 2.9,
+   "file": "being cocky.vrma",
+   "does": "Ayakta durup gövdesini hafifçe çökertip başını ve omuzlarını yana yatırıyor, kollarını gövdeden biraz açıp 1.2. saniyede kalçasını yana çıkarıyor; sonra toparlanıp başlangıç duruşuna dönüyor. Küçük, yerinde ve gevşek bir ağırlık aktarımı.",
+   "short": "Yerinde kalçasını yana atıp başını yatırarak hafifçe salınır",
+   "you_did": "kalçanı yana atıp başını yatırarak salındın",
+   "quiet_desk": true,
+   "feelings": [
+    "kendinden emin",
+    "oyuncu bir özgüven",
+    "rahat bir böbürlenme"
+   ],
+   "intensity": "düşük",
+   "kind": "jest",
+   "names": {},
+   "fit": {
+    "happy": 0.4,
+    "sad": 0.0,
+    "angry": 0.1,
+    "surprised": 0.0,
+    "relaxed": 0.4,
+    "shy": 0.05,
+    "smug": 0.95,
+    "neutral": 0.2
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/Gestures Pack Basic/dismissing gesture.vrma": {
+   "hash": "9f211d1ed714ce69",
+   "duration": 3.27,
+   "file": "dismissing gesture.vrma",
+   "does": "Ayakta durup bir elini göğsüne/boynuna doğru kaldırıyor, gövdesini hafifçe yana çevirip başını eğiyor; sonra kolu indirip düz duruşa dönüyor. Ayaklar yerinde, hareket küçük ve yumuşak.",
+   "short": "elini göğsüne götürüp hafifçe dönüp geri çekilir",
+   "you_did": "elini göğsüne götürüp hafifçe yana döndün",
+   "quiet_desk": true,
+   "feelings": [
+    "çekingenlik",
+    "hafif mahcubiyet veya kayıtsızca geçişti"
+   ],
+   "intensity": "düşük",
+   "kind": "jest",
+   "names": {},
+   "fit": {
+    "happy": 0.1,
+    "sad": 0.3,
+    "angry": 0.05,
+    "surprised": 0.2,
+    "relaxed": 0.3,
+    "shy": 0.7,
+    "smug": 0.2,
+    "neutral": 0.4
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/Gestures Pack Basic/happy hand gesture.vrma": {
+   "hash": "21ae4e6c48fc18e2",
+   "duration": 2.93,
+   "file": "happy hand gesture.vrma",
+   "does": "Ayakta durarak gövdesini ve başını hafifçe yana eğip kollarını beline/eteğine doğru küçük bir hareketle oynatıyor; hareket çok küçük, yumuşak ve yerinde. Sonunda kollar iki yanda dinlenme duruşuna dönüyor.",
+   "short": "Hafifçe yana eğilip kollarını küçükçe oynatır",
+   "you_did": "hafifçe yana eğilip kollarını yumuşakça oynattın",
+   "quiet_desk": true,
+   "feelings": [
+    "hafif neşe",
+    "tatlı bir oyunbazlık",
+    "rahatlık"
+   ],
+   "intensity": "düşük",
+   "kind": "jest",
+   "names": {},
+   "fit": {
+    "happy": 0.8,
+    "sad": 0.05,
+    "angry": 0.03,
+    "surprised": 0.1,
+    "relaxed": 0.55,
+    "shy": 0.3,
+    "smug": 0.2,
+    "neutral": 0.3
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/Gestures Pack Basic/hard head nod.vrma": {
+   "hash": "a3c87f88fc9678a4",
+   "duration": 1.63,
+   "file": "hard head nod.vrma",
+   "does": "Ayakta, kollar yanda sabit dururken başını belirgin biçimde öne eğip (0.4 sn'de en alçakta) tekrar kaldırıyor ve bunu klip boyunca birkaç kez yineliyor. Gövde ve bacaklar neredeyse hiç oynamıyor; hareket sadece baş ve boyun ekseninde, kararlı bir onaylama başlığı gibi.",
+   "short": "Başını kararlı şekilde öne eğip kaldırarak onaylar",
+   "you_did": "başını sertçe öne eğip onayladın",
+   "quiet_desk": true,
+   "feelings": [
+    "onaylama",
+    "kararlılık",
+    "katılma"
+   ],
+   "intensity": "orta",
+   "kind": "jest",
+   "names": {},
+   "fit": {
+    "happy": 0.4,
+    "sad": 0.1,
+    "angry": 0.25,
+    "surprised": 0.05,
+    "relaxed": 0.3,
+    "shy": 0.05,
+    "smug": 0.45,
+    "neutral": 0.6
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/Gestures Pack Basic/head nod yes.vrma": {
+   "hash": "6eb5968f8e8e2cfe",
+   "duration": 2.6,
+   "file": "head nod yes.vrma",
+   "does": "Ayakta, kollarını yanlarında sarkıtarak neredeyse hiç kıpırdamadan duruyor; yalnızca başı çok hafif öne-yana eğilip geri dönüyor, etek hafifçe sallanıyor.",
+   "short": "Dik durur, başını hafifçe eğip kaldırır",
+   "you_did": "başını hafifçe eğip kaldırdın",
+   "quiet_desk": true,
+   "feelings": [
+    "sakin onay",
+    "dinginlik"
+   ],
+   "intensity": "düşük",
+   "kind": "jest",
+   "names": {
+    "nod": {
+     "match": "uyuyor",
+     "why": "Kareler arasında baş çok küçük bir aşağı-yukarı eğilme yapıyor; hafif bir baş sallama/onaylama gibi okunuyor, ama hareket çok küçük."
+    }
+   },
+   "fit": {
+    "happy": 0.2,
+    "sad": 0.0,
+    "angry": 0.0,
+    "surprised": 0.0,
+    "relaxed": 0.3,
+    "shy": 0.1,
+    "smug": 0.0,
+    "neutral": 0.3
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/Gestures Pack Basic/lengthy head nod.vrma": {
+   "hash": "1f687c59541add31",
+   "duration": 1.73,
+   "file": "lengthy head nod.vrma",
+   "does": "Ayakta, kollarını iki yanında serbest bırakmış halde duruyor; karelerde başı çok hafifçe öne-aşağı eğilip toparlanıyor, gövde ve bacaklar neredeyse hiç kıpırdamıyor. Görünen hareket çok küçük bir baş eğme/onaylama.",
+   "short": "dik durup başını hafifçe öne eğip kaldırır",
+   "you_did": "yerinde durup başını yavaşça salladın",
+   "quiet_desk": true,
+   "feelings": [
+    "onaylama",
+    "sakin dinleme",
+    "kabullenme"
+   ],
+   "intensity": "düşük",
+   "kind": "jest",
+   "names": {},
+   "fit": {
+    "happy": 0.3,
+    "sad": 0.25,
+    "angry": 0.05,
+    "surprised": 0.05,
+    "relaxed": 0.6,
+    "shy": 0.2,
+    "smug": 0.15,
+    "neutral": 0.8
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/Gestures Pack Basic/look away gesture.vrma": {
+   "hash": "804f4c2fe30ecbb6",
+   "duration": 2.33,
+   "file": "look away gesture.vrma",
+   "does": "Ayakta, ayakları sabit dururken başını ve üst gövdesini yana çevirip bir an o yönde tutuyor, sonra yavaşça öne dönüp ilk duruşuna geri dönüyor. Kollar iki yanda gevşek kalıyor; hareket küçük ve yumuşak.",
+   "short": "başını yana çevirip bakışını kaçırır, sonra döner",
+   "you_did": "başını yana çevirip bakışını kaçırdın",
+   "quiet_desk": true,
+   "feelings": [
+    "utangaçlık",
+    "çekingenlik",
+    "ilgisizlik / bakışını kaçırma"
+   ],
+   "intensity": "düşük",
+   "kind": "jest",
+   "names": {
+    "look_away": {
+     "match": "uyuyor",
+     "why": "Karelerde baş ve üst gövde yana dönüp tutuluyor, sonra geri geliyor; bu tam olarak bakışı başka yöne çevirmek."
+    }
+   },
+   "fit": {
+    "happy": 0.0,
+    "sad": 0.3,
+    "angry": 0.0,
+    "surprised": 0.0,
+    "relaxed": 0.0,
+    "shy": 0.8,
+    "smug": 0.0,
+    "neutral": 0.4
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/Gestures Pack Basic/relieved sigh.vrma": {
+   "hash": "58335ce25856ecd8",
+   "duration": 3.0,
+   "file": "relieved sigh.vrma",
+   "does": "Ayakta, kollar iki yanda sarkık dururken gövde çok hafif yükselip alçalıyor ve baş 1.8. saniyede hafifçe yana eğilip geri dönüyor. Hareket çok küçük, yumuşak ve yavaş; bir nefes verip gevşemeyi andırıyor.",
+   "short": "Yerinde hafifçe nefes alıp başını yana eğer",
+   "you_did": "yerinde derin nefes alıp başını hafifçe eğdin",
+   "quiet_desk": true,
+   "feelings": [
+    "rahatlama",
+    "sakinlik"
+   ],
+   "intensity": "düşük",
+   "kind": "jest",
+   "names": {
+    "relieved_sigh": {
+     "match": "uyuyor",
+     "why": "Yavaş, küçük gövde inişi ve hafif baş eğilmesi rahat bir nefes verip gevşemeye benziyor."
+    }
+   },
+   "fit": {
+    "happy": 0.1,
+    "sad": 0.1,
+    "angry": 0.0,
+    "surprised": 0.0,
+    "relaxed": 0.3,
+    "shy": 0.1,
+    "smug": 0.0,
+    "neutral": 0.3
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/Gestures Pack Basic/sarcastic head nod.vrma": {
+   "hash": "070d5b85daf43404",
+   "duration": 2.33,
+   "file": "sarcastic head nod.vrma",
+   "does": "Ayakta, dik duran gövdesiyle yalnızca başını hafifçe yana yatırıp eğiyor; kollar ve bacaklar neredeyse hiç kıpırdamıyor. Baş eğimi 0.5–1.4 sn arasında belirginleşip sonra tekrar dikleşiyor; çok küçük ve sakin bir hareket.",
+   "short": "Başını hafifçe yana yatırıp eğer, sonra düzeltir",
+   "you_did": "Başını hafifçe yana eğip geri doğrulttun",
+   "quiet_desk": true,
+   "feelings": [
+    "alaycılık",
+    "şüphe / pek ikna olmamışlık",
+    "hafif küstahlık"
+   ],
+   "intensity": "düşük",
+   "kind": "jest",
+   "names": {},
+   "fit": {
+    "happy": 0.1,
+    "sad": 0.1,
+    "angry": 0.25,
+    "surprised": 0.1,
+    "relaxed": 0.3,
+    "shy": 0.15,
+    "smug": 0.8,
+    "neutral": 0.4
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/Gestures Pack Basic/shaking head no.vrma": {
+   "hash": "43504a7921174a53",
+   "duration": 1.8,
+   "file": "shaking head no.vrma",
+   "does": "Ayakta, kollarını yanlarında sarkıtarak sabit duruyor; yalnızca başını hafifçe iki yana çevirip eğiyor (0.4 sn'de bir yana, 0.7 sn'de biraz daha, sonra merkeze dönüyor). Gövde ve ayaklar yerinde, hareket küçük ve sakin; 'hayır' dercesine başını sallıyor.",
+   "short": "ayakta durup başını hafifçe yana sallar",
+   "you_did": "başını yavaşça iki yana sallayıp hayır dedin",
+   "quiet_desk": true,
+   "feelings": [
+    "olumsuzluk, reddetme",
+    "hafif kararsızlık veya hoşnutsuzluk"
+   ],
+   "intensity": "düşük",
+   "kind": "jest",
+   "names": {},
+   "fit": {
+    "happy": 0.05,
+    "sad": 0.35,
+    "angry": 0.3,
+    "surprised": 0.1,
+    "relaxed": 0.15,
+    "shy": 0.2,
+    "smug": 0.2,
+    "neutral": 0.5
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/Gestures Pack Basic/thoughtful head shake.vrma": {
+   "hash": "5f997a630dcb7cce",
+   "duration": 3.07,
+   "file": "thoughtful head shake.vrma",
+   "does": "Ayakta dururken başını hafifçe yana yatırıp tekrar doğrultuyor; kollar iki yanda sarkık, gövde ve bacaklar neredeyse hiç kıpırdamıyor. Hareket küçük ve yumuşak, sadece baş/boyun bölgesinde.",
+   "short": "Yerinde durup başını hafifçe yana eğer",
+   "you_did": "başını hafifçe yana eğip tekrar doğrulttun",
+   "quiet_desk": true,
+   "feelings": [
+    "düşünceli",
+    "hafif kararsız",
+    "sakin"
+   ],
+   "intensity": "düşük",
+   "kind": "jest",
+   "names": {},
+   "fit": {
+    "happy": 0.1,
+    "sad": 0.35,
+    "angry": 0.05,
+    "surprised": 0.15,
+    "relaxed": 0.4,
+    "shy": 0.25,
+    "smug": 0.05,
+    "neutral": 0.7
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/Gestures Pack Basic/weight shift.vrma": {
+   "hash": "dce9021e4cb088b3",
+   "duration": 9.43,
+   "file": "weight shift.vrma",
+   "does": "Ayakta dururken gövdesini ağırlığını bir bacaktan diğerine aktararak çok hafifçe sağa-sola kaydırıyor; kollar gövdeye yakın, el ele arkada ya da yanda sakin duruyor. Hareket çok küçük ve yavaş, 9 saniye boyunca sakin bir bekleme duruşu.",
+   "short": "ağırlığını bacaklar arasında yavaşça aktarıp bekler",
+   "you_did": "ağırlığını yavaşça bir ayağından ötekine aktardın",
+   "quiet_desk": true,
+   "feelings": [
+    "sakinlik",
+    "sabırlı bekleyiş",
+    "hafif tedirginlik"
+   ],
+   "intensity": "düşük",
+   "kind": "durus",
+   "names": {},
+   "fit": {
+    "happy": 0.15,
+    "sad": 0.2,
+    "angry": 0.05,
+    "surprised": 0.0,
+    "relaxed": 0.75,
+    "shy": 0.4,
+    "smug": 0.1,
+    "neutral": 0.9
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/Goofy Running.vrma": {
+   "hash": "6afe7f82e19b9a97",
+   "duration": 0.63,
+   "file": "Goofy Running.vrma",
+   "does": "Ayakta, yerinde hafif zıplayarak bacaklarını sırayla kaldırıp indiriyor; dirsekleri bükülü kolları bedenin yanında ritimle sallanıyor. Hızlı, oynak, koşuyormuş gibi bir tempo; yer değiştirme yok, kısa sürede birkaç adım atılıyor.",
+   "short": "Yerinde hızlıca koşar gibi sekip kollarını sallar",
+   "you_did": "yerinde neşeyle koşar gibi sekip durdun",
+   "quiet_desk": false,
+   "feelings": [
+    "neşe",
+    "coşku",
+    "oyunbazlık"
+   ],
+   "intensity": "yüksek",
+   "kind": "durus",
+   "names": {},
+   "fit": {
+    "happy": 0.8,
+    "sad": 0.0,
+    "angry": 0.1,
+    "surprised": 0.2,
+    "relaxed": 0.1,
+    "shy": 0.0,
+    "smug": 0.1,
+    "neutral": 0.0
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/Happy.vrma": {
+   "hash": "e5564a2c485f0901",
+   "duration": 10.0,
+   "file": "Happy.vrma",
+   "does": "Ayakta, yerinde duruyor; ağırlığını hafifçe bir bacaktan diğerine veriyor, kollarını gövdesine yakın tutup hafifçe sallıyor ve başını/gövdesini yumuşakça yana eğiyor. Hareket küçük ve yavaş; 7. saniye civarında kollarını biraz yana açıp sonra tekrar topluyor.",
+   "short": "yerinde hafifçe sallanıp ağırlık değiştirir",
+   "you_did": "yerinde yavaşça sallanıp kollarını hafifçe açtın",
+   "quiet_desk": true,
+   "feelings": [
+    "hafif neşe",
+    "rahatlık",
+    "keyifli bekleyiş"
+   ],
+   "intensity": "düşük",
+   "kind": "jest",
+   "names": {},
+   "fit": {
+    "happy": 0.7,
+    "sad": 0.05,
+    "angry": 0.0,
+    "surprised": 0.1,
+    "relaxed": 0.7,
+    "shy": 0.25,
+    "smug": 0.1,
+    "neutral": 0.4
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/Idle.vrma": {
+   "hash": "b90181aa0b6c9e69",
+   "duration": 8.33,
+   "file": "Idle.vrma",
+   "does": "Ayakta, kollarını gevşekçe yanlarına sarkıtmış hâlde neredeyse hiç kıpırdamadan duruyor; kareler arasında yalnızca ağırlığın bir bacaktan diğerine hafifçe kaydığı, gövdenin ve eteğin çok az salındığı görülüyor. Bu, nefes alıp veren bekleme duruşu gibi.",
+   "short": "Yerinde sakince durur, ağırlığını hafifçe kaydırır",
+   "you_did": "Yerinde sakin sakin durup hafifçe sallandın",
+   "quiet_desk": true,
+   "feelings": [
+    "sakinlik",
+    "bekleme",
+    "rahatlık"
+   ],
+   "intensity": "düşük",
+   "kind": "durus",
+   "names": {},
+   "fit": {
+    "happy": 0.3,
+    "sad": 0.25,
+    "angry": 0.05,
+    "surprised": 0.05,
+    "relaxed": 0.9,
+    "shy": 0.3,
+    "smug": 0.1,
+    "neutral": 1.0
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/Kiss.vrma": {
+   "hash": "5a2d2d4194507dad",
+   "duration": 3.75,
+   "file": "Kiss.vrma",
+   "does": "Ayakta durup iki elini yarı bükülü şekilde göğüs ve omuz hizasına kaldırıyor; kollar hafif oynuyor, vücut ve baş hafifçe yana eğilip sallanıyor. Sonunda eller iniyor ve başlangıç duruşuna dönüyor; hareket küçük ve yerinde.",
+   "short": "ellerini göğüs hizasında oynatıp hafifçe sallanır",
+   "you_did": "ellerini göğsüne kaldırıp başını yana eğdin",
+   "quiet_desk": true,
+   "feelings": [
+    "sevimli bir cilveli hal",
+    "utangaç neşe",
+    "oyunbaz bir tatlılık"
+   ],
+   "intensity": "düşük",
+   "kind": "jest",
+   "names": {},
+   "fit": {
+    "happy": 0.6,
+    "sad": 0.0,
+    "angry": 0.0,
+    "surprised": 0.1,
+    "relaxed": 0.3,
+    "shy": 0.65,
+    "smug": 0.2,
+    "neutral": 0.15
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/Laying Sleeping.vrma": {
+   "hash": "14324972080d509c",
+   "duration": 1.7,
+   "file": "Laying Sleeping.vrma",
+   "does": "Sırtüstü yere uzanmış, yüzü yukarı bakıyor; elleri karnının üzerinde birleşik, bacakları düz ve bitişik uzanıyor. Klip boyunca (≈ 1.7 sn) kıpırdamıyor. Önden bakışta yalnız ayakların ve eteğin ucu görünür (kamera yatan bedenin ayak ucunda kalır); yandan ve üstten bakınca gövde tam görünür.",
+   "short": "sırtüstü yere uzanıp kıpırdamadan yatar",
+   "you_did": "sırtüstü yere uzanıp kıpırdamadan yattın",
+   "quiet_desk": true,
+   "feelings": [
+    "sakinlik",
+    "dinlenme",
+    "yorgunluk"
+   ],
+   "intensity": "düşük",
+   "kind": "durus",
+   "names": {
+    "lie_down": {
+     "match": "uyuyor",
+     "why": "Sırtüstü yere uzanmış, gövde zemine paralel (≈ 96° yatık) ve hareketsiz; yatma duruşu."
+    }
+   },
+   "fit": {
+    "happy": 0.0,
+    "sad": 0.3,
+    "angry": 0.0,
+    "surprised": 0.0,
+    "relaxed": 0.7,
+    "shy": 0.0,
+    "smug": 0.0,
+    "neutral": 0.3
+   },
+   "model": "claude-sonnet-5-5",
+   "hand_corrected": {
+    "date": "2026-12-12",
+    "by": "measured offline (tools/own_clip_probe.py sample + contact sheets looked at; core/mind/clip_facts.py)",
+    "fields": [
+     "does",
+     "short",
+     "you_did",
+     "names.lie_down"
+    ],
+    "why": "the front-only sheet saw feet and skirt and was read as a curled ball; measured + looked at from side and above: lying flat on her back"
+   }
+  },
+  "animations/vrma_gen/mixamo/Look Around.vrma": {
+   "hash": "82165337d94b443f",
+   "duration": 13.33,
+   "file": "Look Around.vrma",
+   "does": "Ayakta durup başını ve gövdesini yavaşça iki yana çeviriyor, bir elini hafifçe kaldırıp etrafa bakınıyor; 9. saniye civarında gövdesini öne eğip başını yana indirerek merakla yakından inceler gibi duruyor, sonra dik duruşa dönüyor.",
+   "short": "Etrafına bakınır, bir ara eğilip merakla inceler",
+   "you_did": "etrafına bakınıp eğilerek merakla süzdün",
+   "quiet_desk": true,
+   "feelings": [
+    "merak",
+    "dikkat",
+    "sakin keşfetme"
+   ],
+   "intensity": "düşük",
+   "kind": "jest",
+   "names": {},
+   "fit": {
+    "happy": 0.2,
+    "sad": 0.1,
+    "angry": 0.0,
+    "surprised": 0.3,
+    "relaxed": 0.5,
+    "shy": 0.2,
+    "smug": 0.1,
+    "neutral": 0.8
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/Loser.vrma": {
+   "hash": "48103323df71b18a",
+   "duration": 3.25,
+   "file": "Loser.vrma",
+   "does": "Ayakta durup önce bir eli kalçasında hafifçe yana yaslanıyor, sonra hafifçe çömelip bir kolunu yüzüne/gözüne doğru kaldırıyor, diğer elini beline koyuyor; ardından kolları vücuda dönüp başlangıç duruşuna geliyor. Yer değiştirmeden, küçük-orta bir üst-beden ve hafif diz bükme hareketi.",
+   "short": "Elini beline koyup diğer koluyla yüzünü örter",
+   "you_did": "Beline elini koyup kolunla yüzünü örttün",
+   "quiet_desk": true,
+   "feelings": [
+    "mahcubiyet",
+    "yılgınlık/üzüntü",
+    "dramatik küçümseme ya da pes ediş"
+   ],
+   "intensity": "orta",
+   "kind": "jest",
+   "names": {},
+   "fit": {
+    "happy": 0.1,
+    "sad": 0.55,
+    "angry": 0.15,
+    "surprised": 0.15,
+    "relaxed": 0.1,
+    "shy": 0.6,
+    "smug": 0.2,
+    "neutral": 0.1
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/Punch Combo.vrma": {
+   "hash": "4af62beab767e12e",
+   "duration": 2.18,
+   "file": "Punch Combo.vrma",
+   "does": "Dizleri hafif bükük, ayakları açık bir duruşta iki yumruğunu yüzüne yakın tutuyor; kollarını ve gövdesini küçük, ritmik kıpırdamalarla hafifçe oynatıyor. Çömelme ve etek sallanması dışında yer değiştirmiyor; boks benzeri bir koruma/hazırlık duruşu gibi görünüyor.",
+   "short": "Yumruklarını yüzüne yaklaştırıp hafifçe sekerek oynar",
+   "you_did": "yumruklarını kaldırıp dövüşmeye hazırlanır gibi sekip durdun",
+   "quiet_desk": false,
+   "feelings": [
+    "kararlılık",
+    "oyunbaz meydan okuma",
+    "gerginlik"
+   ],
+   "intensity": "orta",
+   "kind": "abartili",
+   "names": {},
+   "fit": {
+    "happy": 0.2,
+    "sad": 0.0,
+    "angry": 0.5,
+    "surprised": 0.05,
+    "relaxed": 0.0,
+    "shy": 0.1,
+    "smug": 0.35,
+    "neutral": 0.05
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/Running Forward Flip.vrma": {
+   "hash": "9dfbdf077550b865",
+   "duration": 1.1,
+   "file": "Running Forward Flip.vrma",
+   "does": "Ayakta başlayıp kollarını başının üstüne kaldırarak çömelir, sonra yerden fırlayıp havada tam bir ön takla (baş aşağı dönüş) atar ve dizleri bükük halde yere iner. Son karede ayakta dengelenip eteğini hafifçe tutuyor.",
+   "short": "Zıplayıp havada ön takla atar, inip doğrulur",
+   "you_did": "zıplayıp havada kocaman bir takla attın",
+   "quiet_desk": false,
+   "feelings": [
+    "coşku",
+    "oyunbazlık",
+    "gösteriş"
+   ],
+   "intensity": "yüksek",
+   "kind": "abartili",
+   "names": {},
+   "fit": {
+    "happy": 0.9,
+    "sad": 0.0,
+    "angry": 0.1,
+    "surprised": 0.2,
+    "relaxed": 0.05,
+    "shy": 0.0,
+    "smug": 0.5,
+    "neutral": 0.0
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/Sad Idle.vrma": {
+   "hash": "01daa541af984f9d",
+   "duration": 2.78,
+   "file": "Sad Idle.vrma",
+   "does": "Ayakta, başı hafifçe öne eğik ve kolları vücuda yakın dururken gövdesini yavaşça yana doğru sallıyor; bir ayağını arkaya doğru kaldırıp topuk/ayak ucuyla yere sürterek bir an bekliyor, sonra başlangıç duruşuna dönüyor. Küçük, yumuşak ve içe kapanık bir hareket.",
+   "short": "başı öne eğik, bir ayağını arkaya sürterek yana sallanır",
+   "you_did": "başını eğip ayağını arkaya sürterek yana sallandın",
+   "quiet_desk": true,
+   "feelings": [
+    "mahcup/çekingen",
+    "hafif küskün veya sulu",
+    "ağırdan almışlık"
+   ],
+   "intensity": "düşük",
+   "kind": "jest",
+   "names": {
+    "sulk": {
+     "match": "uyuyor",
+     "why": "Başı eğik, kollar içe kapalı, ayağını arkaya sürterek huysuz/küskün bir çocuk gibi yana sallanması somurtma duruşuyla örtüşüyor."
+    }
+   },
+   "fit": {
+    "happy": 0.0,
+    "sad": 0.4,
+    "angry": 0.2,
+    "surprised": 0.0,
+    "relaxed": 0.0,
+    "shy": 0.6,
+    "smug": 0.0,
+    "neutral": 0.1
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/Sitting.vrma": {
+   "hash": "4413f8b24434387f",
+   "duration": 9.57,
+   "file": "Sitting.vrma",
+   "does": "Bacak bacak üstüne atmış, ellerini kucağında birleştirmiş halde oturuyor; 9.6 saniye boyunca neredeyse hiç kıpırdamıyor, kareler arasında yalnızca çok hafif bir duruş değişimi görülüyor.",
+   "short": "bacak bacak üstüne atıp sakin sakin oturur",
+   "you_did": "bacak bacak üstüne atıp sessizce oturdun",
+   "quiet_desk": true,
+   "feelings": [
+    "sakinlik",
+    "rahatlık",
+    "sabırlı bekleyiş"
+   ],
+   "intensity": "düşük",
+   "kind": "durus",
+   "names": {},
+   "fit": {
+    "happy": 0.2,
+    "sad": 0.25,
+    "angry": 0.03,
+    "surprised": 0.02,
+    "relaxed": 0.9,
+    "shy": 0.3,
+    "smug": 0.35,
+    "neutral": 0.85
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/Sitting_idle.vrma": {
+   "hash": "246977dc4186e6f0",
+   "duration": 9.57,
+   "file": "Sitting_idle.vrma",
+   "does": "Bacaklarını çapraz atmış, oturur durumda; eller kucakta. 9.6 saniye boyunca beden ve baş neredeyse hiç kıpırdamıyor, yalnızca ufak kaymalar var.",
+   "short": "bacak bacak üstüne atıp sakin sakin oturur",
+   "you_did": "bacak bacak üstüne atıp sessizce oturdun",
+   "quiet_desk": true,
+   "feelings": [
+    "sakin",
+    "rahat",
+    "dingin bekleyiş"
+   ],
+   "intensity": "düşük",
+   "kind": "durus",
+   "names": {
+    "sit": {
+     "match": "uyuyor",
+     "why": "Karakter kareler boyunca oturur pozda, bacakları çapraz ve neredeyse hareketsiz; ad doğrudan bu görüntüyü tarif ediyor."
+    }
+   },
+   "fit": {
+    "happy": 0.1,
+    "sad": 0.1,
+    "angry": 0.0,
+    "surprised": 0.0,
+    "relaxed": 0.9,
+    "shy": 0.2,
+    "smug": 0.2,
+    "neutral": 0.5
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/Sneak Walk.vrma": {
+   "hash": "78e9e0b00f531afa",
+   "duration": 0.88,
+   "file": "Sneak Walk.vrma",
+   "does": "Karakter dizlerini bükerek ve gövdesini öne eğerek alçak bir duruşta, ayaklarını sırayla kaldırıp indirerek parmak ucunda sessizce ilerliyor; kollar vücuda yakın, bakış öne dönük. Hareket küçük ve kontrollü, adımlar yavaş ve ölçülü.",
+   "short": "eğilip alçak duruşta sinsice adım atar",
+   "you_did": "eğilip sessizce parmak ucunda yürüdün",
+   "quiet_desk": false,
+   "feelings": [
+    "dikkatli",
+    "sinsi",
+    "gizlenme / merak"
+   ],
+   "intensity": "düşük",
+   "kind": "durus",
+   "names": {},
+   "fit": {
+    "happy": 0.1,
+    "sad": 0.05,
+    "angry": 0.1,
+    "surprised": 0.1,
+    "relaxed": 0.1,
+    "shy": 0.3,
+    "smug": 0.5,
+    "neutral": 0.3
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/Standing Idle.vrma": {
+   "hash": "e15d355b91543d34",
+   "duration": 6.0,
+   "file": "Standing Idle.vrma",
+   "does": "Ayakta, ayaklar birbirine yakın, kollar iki yanda gevşek duruyor; altı karede gözle görülür bir uzuv hareketi yok, yalnızca çok hafif bir nefes/ağırlık değişimi benzeri salınım var. Etrafına bakmıyor, kıpırdamadan bekliyor.",
+   "short": "kollar yanda, kıpırdamadan sakin ayakta bekler",
+   "you_did": "kollarını yanına bırakıp sakince ayakta durdun",
+   "quiet_desk": true,
+   "feelings": [
+    "sakinlik",
+    "bekleme / boşta olma",
+    "nötr rahatlık"
+   ],
+   "intensity": "düşük",
+   "kind": "durus",
+   "names": {},
+   "fit": {
+    "happy": 0.3,
+    "sad": 0.2,
+    "angry": 0.05,
+    "surprised": 0.1,
+    "relaxed": 0.85,
+    "shy": 0.3,
+    "smug": 0.15,
+    "neutral": 1.0
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/Talking.vrma": {
+   "hash": "c9d81eda4fb9e9cf",
+   "duration": 9.46,
+   "file": "Talking.vrma",
+   "does": "Ayakta, ayakları yerinde sabit duruyor; üst gövdesi ve kolları hafifçe oynuyor. Eller zaman zaman bele ya da eteğe doğru gelip gidiyor, küçük, yumuşak jestler yapıyor; konuşurken eliyle ufak vurgular yapan biri gibi.",
+   "short": "Ayakta durup elleriyle küçük konuşma jestleri yapar",
+   "you_did": "Yerinde durup elinle küçük jestler yaptın",
+   "quiet_desk": true,
+   "feelings": [
+    "sakin sohbet havası",
+    "hafif rahatlık",
+    "nötr anlatıcılık"
+   ],
+   "intensity": "düşük",
+   "kind": "jest",
+   "names": {},
+   "fit": {
+    "happy": 0.4,
+    "sad": 0.1,
+    "angry": 0.1,
+    "surprised": 0.1,
+    "relaxed": 0.6,
+    "shy": 0.15,
+    "smug": 0.3,
+    "neutral": 0.8
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/Thinking.vrma": {
+   "hash": "135341c2ea3fb112",
+   "duration": 16.92,
+   "file": "Thinking.vrma",
+   "does": "Ayakta, ağırlığını bir bacaktan diğerine hafifçe kaydırarak duruyor; bir elini beline, diğerini çeneye/göğse yaklaştırıp başını hafifçe yana eğiyor. Hareket çok küçük ve yavaş, uzun süre boyunca neredeyse hiç yer değiştirmiyor; düşünceli bir bekleme duruşu.",
+   "short": "Elini çenesine götürüp düşünceli şekilde bekler",
+   "you_did": "bir elini beline, diğerini çeneye götürüp düşündün",
+   "quiet_desk": true,
+   "feelings": [
+    "düşünceli",
+    "meraklı",
+    "sakin"
+   ],
+   "intensity": "düşük",
+   "kind": "jest",
+   "names": {},
+   "fit": {
+    "happy": 0.15,
+    "sad": 0.2,
+    "angry": 0.05,
+    "surprised": 0.1,
+    "relaxed": 0.6,
+    "shy": 0.3,
+    "smug": 0.2,
+    "neutral": 0.85
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/Walking.vrma": {
+   "hash": "4d463cd0c7e51fe9",
+   "duration": 0.97,
+   "file": "Walking.vrma",
+   "does": "Yerinde ilerlemeden dik bir duruşla bacaklarını sırayla kaldırıp bırakarak adım atıyor; kollar gövdenin yanında hafifçe sallanıyor. Hareket düzenli, ritmik ve sakin, bir saniyede yaklaşık bir adım çifti.",
+   "short": "dik duruşla sakin sakin yürür",
+   "you_did": "sakin adımlarla yürüdün",
+   "quiet_desk": false,
+   "feelings": [
+    "sakinlik",
+    "rahat bir özgüven",
+    "nötr/amaçlı bir ilerleyiş"
+   ],
+   "intensity": "düşük",
+   "kind": "durus",
+   "names": {},
+   "fit": {
+    "happy": 0.3,
+    "sad": 0.1,
+    "angry": 0.1,
+    "surprised": 0.05,
+    "relaxed": 0.55,
+    "shy": 0.1,
+    "smug": 0.3,
+    "neutral": 0.85
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/Walking_inplace.vrma": {
+   "hash": "dd90df5aaa0b7d17",
+   "duration": 0.97,
+   "file": "Walking_inplace.vrma",
+   "does": "Karakter yerinde (sabit kamerada) bacaklarını sırayla kaldırıp indirerek adım atıyor; kollar gövdenin yanında hafifçe sallanıyor, etek her adımla savruluyor. Baş ve gövde dik, rahat tempolu bir yürüyüş döngüsü.",
+   "short": "dik duruşla rahatça adım atıp yürür",
+   "you_did": "rahat adımlarla yürüdün",
+   "quiet_desk": false,
+   "feelings": [
+    "rahat",
+    "sakin bir özgüven"
+   ],
+   "intensity": "orta",
+   "kind": "durus",
+   "names": {
+    "come_back": {
+     "match": "uymuyor",
+     "why": "Geri dönüş için yön değişimi, el hareketi veya çağırma/yaklaşma jesti görünmüyor; yalnızca ayakların dönüşümlü adımı var, bu genel bir yürüme."
+    },
+    "walk": {
+     "match": "uyuyor",
+     "why": "Bacaklar dönüşümlü kalkıp iniyor, kollar hafif sallanıyor; klasik yürüme döngüsü."
+    }
+   },
+   "fit": {
+    "happy": 0.3,
+    "sad": 0.0,
+    "angry": 0.0,
+    "surprised": 0.0,
+    "relaxed": 0.5,
+    "shy": 0.0,
+    "smug": 0.4,
+    "neutral": 0.6
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/Waving.vrma": {
+   "hash": "3010ace2c6143f3c",
+   "duration": 4.73,
+   "file": "Waving.vrma",
+   "does": "Ayakta, sağ elini baş/yüz hizasına (yüzünün ≈ 26 cm önüne) kaldırıp yana-içe doğru yaklaşık 2–3 kez sallıyor (≈ 0.7–2.7 sn arası, ≈ 25 cm genlik); sallarken el yüzünün önünden geçip kısa süre yüzünü ya da bir gözünü örtüyor. Sonra elini göğsüne indirip bırakıyor. Sol kol, gövde ve bacaklar neredeyse hiç oynamıyor.",
+   "short": "sağ elini baş hizasında yana doğru sallayarak selam verir",
+   "you_did": "sağ elini baş hizanda sağa sola sallayarak selam verdin",
+   "quiet_desk": true,
+   "feelings": [
+    "utangaçlık",
+    "düşünceli/çekingen bir tereddüt",
+    "hafif şaşkınlık"
+   ],
+   "intensity": "düşük",
+   "kind": "jest",
+   "names": {
+    "wave": {
+     "match": "uyuyor",
+     "why": "Sağ el baş hizasında yaklaşık 2–3 kez yana-içe gidip geliyor (≈ 25 cm genlik); klasik bir el sallama. Not: el yüzün önünden geçtiği için sallarken kısa süre yüzü örtüyor."
+    }
+   },
+   "fit": {
+    "happy": 0.0,
+    "sad": 0.1,
+    "angry": 0.0,
+    "surprised": 0.3,
+    "relaxed": 0.0,
+    "shy": 0.7,
+    "smug": 0.0,
+    "neutral": 0.2
+   },
+   "model": "claude-sonnet-5-5",
+   "hand_corrected": {
+    "date": "2026-12-12",
+    "by": "measured offline (tools/own_clip_probe.py sample + contact sheets looked at; core/mind/clip_facts.py)",
+    "fields": [
+     "does",
+     "short",
+     "you_did",
+     "names.wave"
+    ],
+    "why": "the 8-frame sheet aliased the swings (hand 'to the face and chest'); measured: right hand at head level swings side to side 2-3 times, 25 cm"
+   }
+  },
+  "animations/vrma_gen/mixamo/female_locomotion_pack/Sit To Stand.vrma": {
+   "hash": "13027237786a9359",
+   "duration": 2.27,
+   "file": "Sit To Stand.vrma",
+   "does": "Oturur pozisyondan, ellerini dizlerine dayayıp öne eğilerek ağırlığını ayaklarına aktarıyor ve yavaşça dikilip dik bir duruşa geçiyor. Yaklaşık 2 saniyede sakin, kontrollü bir şekilde ayağa kalkıyor.",
+   "short": "Oturduğu yerden dizlerine basarak yavaşça ayağa kalkar",
+   "you_did": "oturduğun yerden yavaşça kalkıp dikildin",
+   "quiet_desk": false,
+   "feelings": [
+    "sakin kararlılık",
+    "harekete geçme isteği"
+   ],
+   "intensity": "orta",
+   "kind": "durus",
+   "names": {
+    "sit_to_stand": {
+     "match": "uyuyor",
+     "why": "Kare dizisinde karakter oturma pozisyonundan başlayıp öne eğilerek ayağa kalkıyor; ad hareketi birebir tarif ediyor."
+    }
+   },
+   "fit": {
+    "happy": 0.0,
+    "sad": 0.0,
+    "angry": 0.0,
+    "surprised": 0.0,
+    "relaxed": 0.3,
+    "shy": 0.0,
+    "smug": 0.0,
+    "neutral": 0.6
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/female_locomotion_pack/Sitting_idle.vrma": {
+   "hash": "83e0009aa1901657",
+   "duration": 9.57,
+   "file": "Sitting_idle.vrma",
+   "does": "Bacak bacak üstüne atmış, ellerini dizlerinin üstünde birleştirmiş halde sabit oturuyor. 9.6 saniye boyunca gözle görülür bir uzuv hareketi yok; en fazla çok hafif bir nefes/duruş salınımı var.",
+   "short": "Bacak bacak üstüne atıp sakince oturur",
+   "you_did": "bacak bacak üstüne atıp sakince oturdun",
+   "quiet_desk": true,
+   "feelings": [
+    "sakinlik",
+    "dingin bekleyiş",
+    "rahat bir huzur"
+   ],
+   "intensity": "düşük",
+   "kind": "durus",
+   "names": {},
+   "fit": {
+    "happy": 0.2,
+    "sad": 0.25,
+    "angry": 0.05,
+    "surprised": 0.02,
+    "relaxed": 0.9,
+    "shy": 0.25,
+    "smug": 0.3,
+    "neutral": 0.85
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/female_locomotion_pack/Stand To Sit.vrma": {
+   "hash": "cb7515ebb1176f0c",
+   "duration": 2.23,
+   "file": "Stand To Sit.vrma",
+   "does": "Dik duruştan başlayıp gövdesini hafifçe yana çevirerek öne eğiliyor, eliyle eteğini toplar gibi yaparak yavaşça çömeliyor ve görünmez bir sandalyeye oturuyor. Oturunca elleri dizlerinin üstünde, bacakları birleşik, dik ve düzgün bir duruşta kalıyor.",
+   "short": "Eteğini toplayıp nazikçe oturur",
+   "you_did": "eteğini toplayıp usulca oturdun",
+   "quiet_desk": true,
+   "feelings": [
+    "sakin",
+    "nazik",
+    "ölçülü"
+   ],
+   "intensity": "düşük",
+   "kind": "durus",
+   "names": {
+    "stand_to_sit": {
+     "match": "uyuyor",
+     "why": "Karelerde ayakta duruştan görünmez bir sandalyeye oturuşa geçiş açıkça görülüyor; yükseklik azalıp duruş oturma konumuna yerleşiyor."
+    }
+   },
+   "fit": {
+    "happy": 0.0,
+    "sad": 0.0,
+    "angry": 0.0,
+    "surprised": 0.0,
+    "relaxed": 0.5,
+    "shy": 0.3,
+    "smug": 0.0,
+    "neutral": 0.6
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/female_locomotion_pack/idle.vrma": {
+   "hash": "725440a52ca25c5d",
+   "duration": 8.33,
+   "file": "idle.vrma",
+   "does": "Ayakta, neredeyse hiç yer değiştirmeden duruyor; kollar gevşekçe iki yanda, gövde ve etek çok hafif sallanıyor, ağırlık ayaklar arasında minik kayıyor. 8 saniye boyunca kareler arasında belirgin bir jest yok, sadece nefes alıp veren sakin bir bekleme duruşu.",
+   "short": "ayakta sakin sakin bekler, hafifçe sallanır",
+   "you_did": "yerinde sakince durup hafifçe salındın",
+   "quiet_desk": true,
+   "feelings": [
+    "sakinlik",
+    "bekleyiş",
+    "rahatlık"
+   ],
+   "intensity": "düşük",
+   "kind": "durus",
+   "names": {},
+   "fit": {
+    "happy": 0.3,
+    "sad": 0.2,
+    "angry": 0.05,
+    "surprised": 0.05,
+    "relaxed": 0.9,
+    "shy": 0.25,
+    "smug": 0.1,
+    "neutral": 1.0
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/female_locomotion_pack/jump.vrma": {
+   "hash": "1a40f1a6eed8f28e",
+   "duration": 1.67,
+   "file": "jump.vrma",
+   "does": "Ayakta başlayıp dizlerini bükerek çöküyor, sonra kollarını iki yana açarak yerden havalanıyor ve bir dizini kaldırıp havada süzülüyor. Ardından dizleri hafif bükülü yere iniyor ve toparlanıp dik duruşa dönüyor.",
+   "short": "çömelip kollarını açarak havaya sıçrar, geri iner",
+   "you_did": "çömelip kollarını açarak havaya sıçradın",
+   "quiet_desk": false,
+   "feelings": [
+    "neşe",
+    "coşku",
+    "enerji"
+   ],
+   "intensity": "yüksek",
+   "kind": "abartili",
+   "names": {
+    "jump": {
+     "match": "uyuyor",
+     "why": "Çömelip yerden havalanıyor ve geri iniyor; klip gerçekten bir zıplama."
+    }
+   },
+   "fit": {
+    "happy": 0.9,
+    "sad": 0.0,
+    "angry": 0.0,
+    "surprised": 0.3,
+    "relaxed": 0.0,
+    "shy": 0.0,
+    "smug": 0.2,
+    "neutral": 0.0
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/female_locomotion_pack/left strafe walk.vrma": {
+   "hash": "9418e663c92daaed",
+   "duration": 0.93,
+   "file": "left strafe walk.vrma",
+   "does": "Lucy yerinde, kamera sabitken, yürüyüş adımlarını döngüsel biçimde atıyor; bacaklar sırayla öne-arkaya geçiyor, eller gövdenin yanında hafifçe sallanıyor ve elbise adımlarla birlikte dalgalanıyor. Gövde dik, tempo rahat ve düzenli; 0.9 sn'de yaklaşık bir tam adım döngüsü tamamlanıyor.",
+   "short": "Rahat, düzenli tempoyla yürüyüş adımları atar",
+   "you_did": "rahat adımlarla yürüyüp ilerledin",
+   "quiet_desk": false,
+   "feelings": [
+    "sakinlik",
+    "rahat özgüven",
+    "gündelik bir hareketlilik"
+   ],
+   "intensity": "orta",
+   "kind": "durus",
+   "names": {},
+   "fit": {
+    "happy": 0.4,
+    "sad": 0.05,
+    "angry": 0.1,
+    "surprised": 0.05,
+    "relaxed": 0.6,
+    "shy": 0.05,
+    "smug": 0.35,
+    "neutral": 0.7
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/female_locomotion_pack/left strafe.vrma": {
+   "hash": "a48fa1725f92ce94",
+   "duration": 0.67,
+   "file": "left strafe.vrma",
+   "does": "Karakter yerinde koşuyor: bacaklar hızlı ve belirgin biçimde dönüşümlü olarak öne-arkaya savruluyor, dizler bükülüyor, kollar dirsekten kırık halde ritimle sallanıyor. Beden hafifçe öne eğik, elbise ve etek her adımda havalanıyor; 0.7 saniyede kabaca bir buçuk-iki adım döngüsü görülüyor.",
+   "short": "Yerinde hızlı, enerjik adımlarla koşar",
+   "you_did": "hızlı adımlarla yerinde koştun",
+   "quiet_desk": false,
+   "feelings": [
+    "acele",
+    "enerji/heyecan",
+    "kaçış ya da koşturma hali"
+   ],
+   "intensity": "yüksek",
+   "kind": "durus",
+   "names": {},
+   "fit": {
+    "happy": 0.45,
+    "sad": 0.05,
+    "angry": 0.2,
+    "surprised": 0.25,
+    "relaxed": 0.05,
+    "shy": 0.05,
+    "smug": 0.1,
+    "neutral": 0.15
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/female_locomotion_pack/left turn.vrma": {
+   "hash": "ea1693e35ae2a9ba",
+   "duration": 1.17,
+   "file": "left turn.vrma",
+   "does": "Ayakta yerinde duruyor, kollar gövdenin yanında ya da arkasında sarkık; gövdesini ve başını yavaşça kendi ekseninde çevirip yaklaşık çeyrek tur dönüyor, bu sırada etek savruluyor. Başka bir uzuv hareketi yok, sakin ve akıcı bir dönüş.",
+   "short": "Yerinde yavaşça yan dönüp bakışını çevirir",
+   "you_did": "yavaşça yan tarafa doğru döndün",
+   "quiet_desk": true,
+   "feelings": [
+    "sakinlik",
+    "merak",
+    "nötr bir yönelme"
+   ],
+   "intensity": "düşük",
+   "kind": "jest",
+   "names": {},
+   "fit": {
+    "happy": 0.2,
+    "sad": 0.15,
+    "angry": 0.05,
+    "surprised": 0.2,
+    "relaxed": 0.6,
+    "shy": 0.25,
+    "smug": 0.15,
+    "neutral": 0.85
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/female_locomotion_pack/right strafe walk.vrma": {
+   "hash": "2da7d91082a4d69f",
+   "duration": 0.93,
+   "file": "right strafe walk.vrma",
+   "does": "Lucy gövdesini yan dönük tutarak bacaklarını sırayla öne atıp adım adım yürüyor; kollar vücuda yakın ve rahat, etek adımlarla sallanıyor. Dengeli, tempolu ve sakin bir yürüyüş döngüsü.",
+   "short": "yana dönük, rahat tempoda yürür",
+   "you_did": "yan dönüp sakin adımlarla yürüdün",
+   "quiet_desk": false,
+   "feelings": [
+    "rahatlık",
+    "kayıtsız özgüven",
+    "gündelik ilerleme"
+   ],
+   "intensity": "orta",
+   "kind": "durus",
+   "names": {},
+   "fit": {
+    "happy": 0.45,
+    "sad": 0.1,
+    "angry": 0.15,
+    "surprised": 0.05,
+    "relaxed": 0.7,
+    "shy": 0.1,
+    "smug": 0.4,
+    "neutral": 0.75
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/female_locomotion_pack/right strafe.vrma": {
+   "hash": "8fc4e6da31294ed2",
+   "duration": 0.67,
+   "file": "right strafe.vrma",
+   "does": "Kollarını dirsekten bükerek sallayıp bacaklarını sırayla havaya kaldırarak yerinde koşar gibi hızlı adımlar atıyor; gövdesi hafif öne eğik ve her karede ayaklar yerden kesilip iniyor. Tek bir 0.7 saniyelik turda kabaca iki adım atılıyor, tempo yüksek ve akıcı.",
+   "short": "Kollarını sallayarak hızlı hızlı koşar",
+   "you_did": "kollarını sallayıp hızlı adımlarla koştun",
+   "quiet_desk": false,
+   "feelings": [
+    "acele",
+    "enerji",
+    "heyecan"
+   ],
+   "intensity": "yüksek",
+   "kind": "durus",
+   "names": {},
+   "fit": {
+    "happy": 0.4,
+    "sad": 0.05,
+    "angry": 0.2,
+    "surprised": 0.25,
+    "relaxed": 0.0,
+    "shy": 0.05,
+    "smug": 0.05,
+    "neutral": 0.1
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/female_locomotion_pack/right turn.vrma": {
+   "hash": "b7c35de35eeb93d9",
+   "duration": 1.17,
+   "file": "right turn.vrma",
+   "does": "Ayakta durduğu yerde gövdesini ve başını yavaşça yana doğru çeviriyor; kare kare önden profile dönüp 1.1 sn'de neredeyse tam yan duruyor. Kollar vücuda yakın ve gevşek kalıyor, ayaklar yerinde, yükseklik değişimi çok az.",
+   "short": "Yerinde yavaşça yan tarafa döner",
+   "you_did": "yerinde yavaşça yana doğru döndün",
+   "quiet_desk": true,
+   "feelings": [
+    "sakin",
+    "meraklı / dikkatini başka yöne verme",
+    "nötr"
+   ],
+   "intensity": "düşük",
+   "kind": "jest",
+   "names": {},
+   "fit": {
+    "happy": 0.15,
+    "sad": 0.1,
+    "angry": 0.05,
+    "surprised": 0.2,
+    "relaxed": 0.5,
+    "shy": 0.25,
+    "smug": 0.2,
+    "neutral": 0.85
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/female_locomotion_pack/running.vrma": {
+   "hash": "0bdb22edc7a1836a",
+   "duration": 0.7,
+   "file": "running.vrma",
+   "does": "Lucy yerinde hafifçe zıplayarak dizlerini sırayla kaldırıyor; kolları dirsekten bükülü, yumruk gibi göğüs-bel hizasında ritmik sallanıyor. Gövde dik, beden hafifçe aşağı-yukarı iniyor, etek her adımda havalanıyor.",
+   "short": "dizlerini sırayla kaldırıp yerinde koşar gibi sekiyor",
+   "you_did": "yerinde dizlerini kaldırıp koşar gibi sektin",
+   "quiet_desk": false,
+   "feelings": [
+    "enerji",
+    "telaş",
+    "oyunbaz heyecan"
+   ],
+   "intensity": "yüksek",
+   "kind": "durus",
+   "names": {
+    "run": {
+     "match": "uyuyor",
+     "why": "Dizler sırayla yükseliyor, kollar bükülü ve ritmik sallanıyor; klasik koşu döngüsü, yalnız yerinde yapılıyor."
+    },
+    "run_away": {
+     "match": "uymuyor",
+     "why": "Kaçış yönü, geriye bakış ya da korku belirtisi yok; gövde dik ve kamera önünde yerinde, hareket kaçmaktan çok genel koşu ritmi."
+    }
+   },
+   "fit": {
+    "happy": 0.4,
+    "sad": 0.0,
+    "angry": 0.0,
+    "surprised": 0.0,
+    "relaxed": 0.0,
+    "shy": 0.0,
+    "smug": 0.0,
+    "neutral": 0.3
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/female_locomotion_pack/walking.vrma": {
+   "hash": "f0346dde7d47c50f",
+   "duration": 0.97,
+   "file": "walking.vrma",
+   "does": "Yerinde ilerliyormuş gibi dönüşümlü adım atıyor: bacaklar sırayla kalkıp iniyor, kollar vücudun yanında hafifçe sallanıyor, gövde dik ve sakin kalıyor. Yatay kayma çıkarıldığı için yer değiştirmiyor ama ritmik, rahat bir yürüyüş döngüsü gibi görünüyor.",
+   "short": "Dik duruşla rahatça yürüyüş adımları atar",
+   "you_did": "rahat adımlarla yürüyüp ilerledin",
+   "quiet_desk": false,
+   "feelings": [
+    "sakinlik",
+    "rahatlık",
+    "kayıtsız bir akış"
+   ],
+   "intensity": "düşük",
+   "kind": "durus",
+   "names": {},
+   "fit": {
+    "happy": 0.3,
+    "sad": 0.1,
+    "angry": 0.1,
+    "surprised": 0.05,
+    "relaxed": 0.6,
+    "shy": 0.1,
+    "smug": 0.3,
+    "neutral": 0.8
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_gen/mixamo/idle_calm.vrma": {
+   "hash": "6193e0d5c8a3dcaf",
+   "duration": 6.0,
+   "file": "idle_calm.vrma",
+   "does": "Ayakta, kollarını iki yanında serbest bırakmış halde neredeyse hiç kıpırdamadan duruyor; altı karede poz çok az değişiyor, sadece hafif bir nefes/salınım benzeri minik oynamalar olabilir. Büyük bir uzuv hareketi ya da yön değişimi görünmüyor.",
+   "short": "dik durur, hafifçe nefes alıp bekler",
+   "you_did": "olduğun yerde sakince durup bekledin",
+   "quiet_desk": true,
+   "feelings": [
+    "sakinlik",
+    "bekleme / dinlenme hali"
+   ],
+   "intensity": "düşük",
+   "kind": "durus",
+   "names": {},
+   "fit": {
+    "happy": 0.3,
+    "sad": 0.2,
+    "angry": 0.0,
+    "surprised": 0.0,
+    "relaxed": 0.9,
+    "shy": 0.3,
+    "smug": 0.1,
+    "neutral": 1.0
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_xr/goldshi.vrma": {
+   "hash": "251f67f643d7ff08",
+   "duration": 4.7,
+   "file": "goldshi.vrma",
+   "does": "Ayakta, ayaklar yerinde sabit; kollarını bükerek öne-yukarı kaldırıp bilek ve eller önde küçük, oyunbaz bir poz veriyor (bir elini yüze/çeneye yaklaştırıyor, öbürünü havada tutuyor), gövdesi hafifçe yana kayıp dönüyor, sonra kollar gevşeyip başlangıç duruşuna dönüyor. Hareket küçük-orta boyutlu, yumuşak ve kısa süreli bir üst-beden gösterisi.",
+   "short": "Kollarını önde kıvırıp oyunbaz bir poz verir",
+   "you_did": "kollarını önde kıvırıp hafifçe yana dönerek poz verdin",
+   "quiet_desk": true,
+   "feelings": [
+    "oyunbazlık",
+    "hafif kendinden emin gösteriş",
+    "neşe"
+   ],
+   "intensity": "düşük",
+   "kind": "jest",
+   "names": {},
+   "fit": {
+    "happy": 0.6,
+    "sad": 0.05,
+    "angry": 0.05,
+    "surprised": 0.15,
+    "relaxed": 0.35,
+    "shy": 0.3,
+    "smug": 0.6,
+    "neutral": 0.2
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_xr/headpat1.vrma": {
+   "hash": "24578a1424c81022",
+   "duration": 3.7,
+   "file": "headpat1.vrma",
+   "does": "Ayakta durup iki elini yüzüne/göğsünün üstüne, çeneye yakın kaldırıyor; kollar bükülü, eller yüze yakın küçük bir kıpırtıyla birkaç saniye bekliyor. Sonra kollarını yanlara açıp gevşetiyor ve başlangıç duruşuna dönüyor.",
+   "short": "ellerini yüzüne götürüp bekler, sonra kollarını açıp bırakır",
+   "you_did": "ellerini yüzüne götürüp bir süre durdun",
+   "quiet_desk": true,
+   "feelings": [
+    "utangaçlık",
+    "mahcubiyet",
+    "tatlı bir heyecan"
+   ],
+   "intensity": "düşük",
+   "kind": "jest",
+   "names": {},
+   "fit": {
+    "happy": 0.4,
+    "sad": 0.15,
+    "angry": 0.0,
+    "surprised": 0.3,
+    "relaxed": 0.2,
+    "shy": 0.95,
+    "smug": 0.05,
+    "neutral": 0.1
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_xr/headpat_cover.vrma": {
+   "hash": "74f3841b8881e015",
+   "duration": 4.07,
+   "file": "headpat_cover.vrma",
+   "does": "Ayakta durup bir elini yüzüne, gözlerinin/yanağının önüne kaldırıyor ve başını hafifçe yana eğiyor; sonra kolunu yavaşça indirip başlangıç duruşuna dönüyor. Bacaklar ve gövde neredeyse hiç kıpırdamıyor.",
+   "short": "elini yüzüne götürüp başını eğer, sonra indirir",
+   "you_did": "elini yüzüne götürüp utanır gibi başını eğdin",
+   "quiet_desk": true,
+   "feelings": [
+    "utangaçlık",
+    "mahcubiyet",
+    "sevilmekten hoşlanıp çekinme"
+   ],
+   "intensity": "düşük",
+   "kind": "jest",
+   "names": {},
+   "fit": {
+    "happy": 0.4,
+    "sad": 0.1,
+    "angry": 0.0,
+    "surprised": 0.2,
+    "relaxed": 0.2,
+    "shy": 0.95,
+    "smug": 0.05,
+    "neutral": 0.1
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_xr/headpat_swat.vrma": {
+   "hash": "1ca375ddb6fd60fe",
+   "duration": 3.5,
+   "file": "headpat_swat.vrma",
+   "does": "Ayakta, ayakları sabit dururken sağ elini (izleyicinin sağı) omuz hizasına kaldırıp bileğinden hafifçe sallıyor, ardından başını yana eğip gövdesini hafifçe büküyor ve kolunu gövdesine doğru kapatıyor; sonunda kollarını indirip ilk dik duruşuna dönüyor. Hareket küçük ve kısa, bacaklar ve ayaklar neredeyse hiç oynamıyor.",
+   "short": "elini kaldırıp sallar, başını yana eğip toparlanır",
+   "you_did": "elini kaldırıp salladın, başını yana eğdin",
+   "quiet_desk": true,
+   "feelings": [
+    "oyunbaz azarlama / hafif savuşturma",
+    "utangaç ya da hafif kaçamak bir tepki"
+   ],
+   "intensity": "düşük",
+   "kind": "jest",
+   "names": {},
+   "fit": {
+    "happy": 0.3,
+    "sad": 0.05,
+    "angry": 0.25,
+    "surprised": 0.3,
+    "relaxed": 0.2,
+    "shy": 0.7,
+    "smug": 0.3,
+    "neutral": 0.15
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_xr/lookleft.vrma": {
+   "hash": "b7edaaa9d8ad965a",
+   "duration": 3.7,
+   "file": "lookleft.vrma",
+   "does": "Ayakta, kollar yanda rahat dururken başını ve üst gövdesini hafifçe yana çeviriyor (1.5–2.2 sn'de belirgin), sonra aynı sakin duruşa dönüyor. Kollar ve bacaklar neredeyse hiç hareket etmiyor.",
+   "short": "başını yana çevirip bakar, sonra eski duruşuna döner",
+   "you_did": "başını yana çevirip bir şeye baktın",
+   "quiet_desk": true,
+   "feelings": [
+    "merak",
+    "dikkat",
+    "sakin bir ilgi"
+   ],
+   "intensity": "düşük",
+   "kind": "jest",
+   "names": {},
+   "fit": {
+    "happy": 0.2,
+    "sad": 0.15,
+    "angry": 0.05,
+    "surprised": 0.3,
+    "relaxed": 0.5,
+    "shy": 0.3,
+    "smug": 0.1,
+    "neutral": 0.9
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_xr/lookright.vrma": {
+   "hash": "af40a498bbdb2dbb",
+   "duration": 3.33,
+   "file": "lookright.vrma",
+   "does": "Dik duran Lucy gövdesini hafifçe çökertip başını ve üst gövdesini yana (kendi sağına) çeviriyor, orada kısa süre bakıp başlangıç duruşuna dönüyor. Kollar yanda gevşek kalıyor, ayaklar yerinden oynamıyor.",
+   "short": "Başını ve gövdesini yana çevirip bakar, sonra geri döner",
+   "you_did": "başını yana çevirip bir şeye baktın, sonra döndün",
+   "quiet_desk": true,
+   "feelings": [
+    "merak",
+    "dikkat",
+    "hafif şüphe"
+   ],
+   "intensity": "düşük",
+   "kind": "jest",
+   "names": {},
+   "fit": {
+    "happy": 0.15,
+    "sad": 0.1,
+    "angry": 0.1,
+    "surprised": 0.35,
+    "relaxed": 0.3,
+    "shy": 0.25,
+    "smug": 0.15,
+    "neutral": 0.85
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_xr/stop_it.vrma": {
+   "hash": "abc478b63f658a72",
+   "duration": 2.8,
+   "file": "stop_it.vrma",
+   "does": "Ayakta dururken bir elini göğüs hizasına kaldırıp avuç içi karşıya dönük şekilde 'dur' işareti yapıyor; ardından başını ve gövdesini hafifçe yana eğip kolunu indiriyor ve tekrar dik duruşa dönüyor.",
+   "short": "elini 'dur' diye kaldırıp başını yana eğer",
+   "you_did": "elini kaldırıp 'dur' dedin, başını yana eğdin",
+   "quiet_desk": true,
+   "feelings": [
+    "uyarı / sınır koyma",
+    "hafif sabırsızlık",
+    "oyunbaz itiraz"
+   ],
+   "intensity": "düşük",
+   "kind": "jest",
+   "names": {},
+   "fit": {
+    "happy": 0.1,
+    "sad": 0.05,
+    "angry": 0.45,
+    "surprised": 0.3,
+    "relaxed": 0.1,
+    "shy": 0.15,
+    "smug": 0.3,
+    "neutral": 0.2
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_xr/touch_ears.vrma": {
+   "hash": "e1142585822ed1f5",
+   "duration": 4.77,
+   "file": "touch_ears.vrma",
+   "does": "Ayakta sabit durup kollarını önce yanlara açıyor, sonra iki elini başının üstüne, kulak hizasına kaldırıp orada tutuyor; ardından kolları tekrar yanlara açılıp aşağı iniyor. Gövde ve bacaklar neredeyse hiç oynamıyor, hareket yalnızca kollarda.",
+   "short": "Kollarını açıp ellerini başının üstüne kaldırır",
+   "you_did": "ellerini başının üstüne kaldırıp kulaklarına götürdün",
+   "quiet_desk": true,
+   "feelings": [
+    "şirinlik",
+    "oyunbazlık",
+    "hafif utangaçlık ya da çekingenlik"
+   ],
+   "intensity": "düşük",
+   "kind": "jest",
+   "names": {},
+   "fit": {
+    "happy": 0.55,
+    "sad": 0.1,
+    "angry": 0.05,
+    "surprised": 0.3,
+    "relaxed": 0.35,
+    "shy": 0.5,
+    "smug": 0.15,
+    "neutral": 0.4
+   },
+   "model": "claude-sonnet-5-5"
+  },
+  "animations/vrma_xr/woah.vrma": {
+   "hash": "ebb643c02637e3aa",
+   "duration": 4.33,
+   "file": "woah.vrma",
+   "does": "Ayakta duran karakter kollarını gevşek bırakıp ellerini göğüs hizasında birleştiriyor, bir süre öyle tutuyor; sonra kollarını yana doğru hafifçe açıp bırakıyor ve başlangıç duruşuna dönüyor. Gövde ve bacaklar neredeyse sabit, hareket küçük ve yumuşak.",
+   "short": "ellerini göğsünde birleştirip sonra yana açar",
+   "you_did": "ellerini göğsünde birleştirip sonra kollarını açtın",
+   "quiet_desk": true,
+   "feelings": [
+    "mahcubiyet / çekingenlik",
+    "tatlı bir heyecan",
+    "nazik bir hayranlık ya da minnet"
+   ],
+   "intensity": "düşük",
+   "kind": "jest",
+   "names": {},
+   "fit": {
+    "happy": 0.45,
+    "sad": 0.15,
+    "angry": 0.0,
+    "surprised": 0.3,
+    "relaxed": 0.4,
+    "shy": 0.85,
+    "smug": 0.05,
+    "neutral": 0.3
+   },
+   "model": "claude-sonnet-5-5"
+  }
+ }
+}

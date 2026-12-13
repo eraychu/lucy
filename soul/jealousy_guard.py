@@ -248,7 +248,8 @@ def note_ignored_for_rival(level: float) -> float:
 
 def _on_rival_ai(titles=(), gone=(), **_p) -> None:
     """Olay girişi (`screen.rival_ai`; perception/screen_state, Omni açıkken): kıskançlığın sahibi burası (tek
-    abonelik). CT1 B2: rakip penceresi yalnız bağlam olarak kaydolur, beslemez."""
+    abonelik). CT1 B2: rakip penceresi yalnız bağlam olarak kaydolur, beslemez. Claude penceresi rakip sayılmaz
+    (`tools/window_state.OTHER_AI_PROCS`; Eray 2026-11-29): Lucy'nin geliştirildiği yerdir, bilgisi `core/self_knowledge`."""
     note_rivals(titles, gone=gone)
 
 

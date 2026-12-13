@@ -75,7 +75,7 @@ def apply_in_background() -> None:
 
 
 FORGET_TABLES = ("messages", "session_summaries", "clipboard_history",
-                 "entity_embeddings", "entity_sources", "relations", "sources", "entities", "hatiralar",
+                 "entity_embeddings", "entity_sources", "relations", "sources", "entities", "hatiralar", "memory_curation",
                  "gelistirme_is")   # Step 6: extension job results can hold Eray's data
 
 

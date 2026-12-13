@@ -69,16 +69,12 @@ def main() -> int:
         check("roam: 'yerinde dur' kuralı varken inisiyatif gezinmez", not ok, why)
         sm.set_modes(autonomous_movement=True)
 
-        # watch_react: state kapalıyken hiç yorum üretmemeli
+        # watch_react writes no lines of its own (one mind): a scene is only what her eyes saw.
         watch_react.set_handler(lambda text: True)
-        # Konuşma izni artık inisiyatiften: izin yoksa yorum üretilmez ve nedeni kaydedilir.
-        from unittest.mock import patch as _patch
-        with _patch("core.mind.initiative.allows_speech", lambda intent, ctx=None: (False, "susar: test")), \
-             _patch("core.live_voice.generate_live_reaction", lambda *a, **k: "Bu sahne çok güzel olmuş"):
-            out = watch_react.maybe_react("ekranda yeni bir sahne var", prev="", diff=0.5)
-        check("watch_react: izin yok -> None", out is None, str(out))
-        check("watch_react: neden kaydedildi", "susar" in str(watch_react.status().get("skipped")),
-              str(watch_react.status()))
+        check("watch_react: no line-producing path left", not hasattr(watch_react, "maybe_react"))
+        check("watch_react: a scene is kept for her snapshot", watch_react.note_scene("ekranda yeni bir sahne var",
+                                                                                       diff=0.5)
+              and watch_react.last_scene() is not None, str(watch_react.status()))
     finally:
         sm.STATE_PATH, sm._STATE = old_path, old_state
 

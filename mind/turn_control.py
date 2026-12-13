@@ -23,6 +23,15 @@ _apply_changes = _interruption.apply_changes
 _FELT = {"text": "", "at": 0.0}
 
 
+def _lat_mark(name: str) -> None:
+    """Measurement only (latency record of the current turn); never raises."""
+    try:
+        from core import latency
+        latency.mark_once(name)
+    except Exception:  # noqa: BLE001
+        _swallowed()
+
+
 def _claudetest_turn(text, what: str) -> bool:
     """Claude test turn (`core/claudetest`, dev channel flag for exactly this text): the personality step is skipped."""
     from core import claudetest
@@ -152,20 +161,42 @@ def _start_understanding(text, hints=None, running=None):
     if claudetest.active(text):   # Claude test turn: understanding knows it is a developer test command
         hints = {**(hints or {}), "claudetest": claudetest.PROMPT_LINE}
     heard_at = time.time()   # söz damgası: bu söze verilen cevabın etiketi bundan sonra yazılır (irade)
+    try:   # her posture-act record belongs to the exchange that starts HERE, before the understanding writes its hold (M2)
+        from core.mind import gesture
+        gesture.begin_exchange()
+    except (ImportError, AttributeError, TypeError, ValueError):
+        _swallowed()
 
     def _run():
         try:
             from core import understanding
-            anlam = understanding.understand(text, source="voice", hints=hints)
+            # The door the words came through (2026-12-08): typed text is no speech transcript, so the understanding
+            # must not look for misheard words in it. Unknown door → voice (the old behaviour).
+            from core.understanding import turn_facts
+            kaynak = "voice" if turn_facts._spoken(text) else "yazi"
+            anlam = understanding.understand(text, source=kaynak, hints=hints)
             box["anlam"] = anlam
+            if anlam is not None:   # its reading of misheard words reaches the brain turn as a fact (turn_facts)
+                from core.understanding import turn_facts
+                turn_facts.note(text, anlam)
+                if not claudetest.active(text):   # a developer test command is no overheard conversation
+                    from core.understanding import overheard   # words not said to her stay as a fact she heard
+                    overheard.note(text, anlam, spoken=kaynak == "voice")
+            _lat_mark("anlam_model_done")   # measurement only: the model call returned (latency record, 6e)
             if anlam is not None:
                 box["applied"] = _apply_changes(anlam, text, running=running)
+                try:   # a `beden` clip / `git` walk he asked for is her tags' to do: kept as a fact with his words (gesture.body_request_line)
+                    from core.mind import gesture as _gest
+                    _gest.note_body_request(anlam, text)
+                except (ImportError, AttributeError, TypeError, ValueError):
+                    _swallowed()
                 box["gorev_cevabi"] = _answer_missions(anlam)
                 _apply_feelings(anlam, text)
                 _apply_will(anlam, text, heard_at)
         except Exception:  # noqa: BLE001 — anlama yoksa karar "cevap ver" (beyin anlar); kelime yedeği yok
             _swallowed()
         finally:
+            _lat_mark("anlam_done")   # measurement only: the box is released (model + applying its changes)
             box["ev"].set()
         _note_acquaintance(box["anlam"], text, box["applied"], heard_at)   # C6: after ev, off the reply path
 
@@ -244,43 +275,189 @@ def _add_to_turn(said, user_text, box_i, worker, turn_box, kaynak="ara"):
       kayıttaki vaka) → iki söz BİRLEŞİK yeni tur olur (yeniden anlaşılır); salt sohbet → yeni söz kendi turunda.
     Dönüş: ("ek", tur kimliği, işin kimliği ya da "") | ("birlesik", birleşik söz, "") | ("ayri", söz, "")."""
     from core.mind import commitments
-    from core.turn import addenda, lane
+    from core.turn import addenda, chat_escape, lane
     box_i = box_i or {}
     key = box_i.get("key") or (lane.turn_task(worker) if worker is not None else "")
+    mine = box_i.get("anlam")   # the interjection's own understanding (None: unknown)
+    # Words whose addressee the understanding left unclear (a quick action that did not take the quick path, or goals said to
+    # nobody in particular) are not "Eray added this": they reach the job as words of unclear addressee, add nothing to his
+    # request or authority and no ledger line (T10-2). Only the interrupting-word source ("ara"); an approval answer is his.
+    # `foreign_words`: the ONE rule (typed / phone text is always hers: only SPOKEN words can be of unclear addressee; SF5).
+    unclear = kaynak == "ara" and chat_escape.foreign_words(mine, said)
     if key:
         running = commitments.running_id(key)
         # Adım 4 Görev 8: sözün anlaşılan aileleri koşan turun kapsamına girer (`provenance.extend`; kapsam denetimi).
         # Anlam yoksa/okunamazsa aile verilmez: turun var olan aileleri korunur (denetim boşalmaz).
         try:
             from core.understanding.capabilities import plan_for
-            _plan = plan_for(box_i.get("anlam"))
+            _plan = plan_for(mine)
             _aileler = tuple(_plan.families) if _plan is not None and _plan.lane != "chat" else ()
         except (ImportError, AttributeError, KeyError, TypeError, ValueError):
             _aileler = ()
-        addenda.push(key, said, kaynak, aileler=_aileler)
-        if running:
+        addenda.push(key, said, "belirsiz" if unclear else kaynak, aileler=() if unclear else _aileler)
+        if running and not unclear:
             commitments.extend(running, said)
         return "ek", key, running
     anlam = turn_box.get("anlam") if turn_box is not None and turn_box["ev"].is_set() else None
+    if unclear:
+        # Words of unclear addressee are never joined to his (W2-4b MF-2; the T6b MF1 rule of `_leftover_addenda`): a joined text
+        # is re-understood as HIS words and would carry the stranger's goal / address under his authority. A quick action
+        # (volume, media, app) joined to the original request would also re-run it (her first answer again, review S5). The words
+        # get their own, gated turn instead (carrying their own understanding: demoted in the tool lane), where her mind decides.
+        return "ayri", said, ""
     if anlam is None or anlam.hedefler or anlam.hizli_eylem:
-        return "birlesik", f"{user_text} {said}", ""
+        return "birlesik", _join_texts(user_text, said), ""
     return "ayri", said, ""
 
 
-def _leftover_addenda(added, keep=False):
+def _join_texts(*parts) -> str:
+    """Several of his texts as ONE new text (a combined turn, leftover addenda, a queued next turn). A joined text was never
+    popped from the input queue, so `remote_input.channel_of` would give it the LAST input's door ("ses" after a spoken
+    addition): an HTTP / phone command joined with a spoken word would run as his own voice and escape the http door's
+    core-write block. The joined text is registered under the STRICTEST door of its parts (http > qt > ses)."""
+    from core.turn import provenance
+    from perception import remote_input
+
+    texts = [" ".join(str(p or "").split()) for p in parts]
+    joined = " ".join(t for t in texts if t)
+    doors = [remote_input.channel_of(t) for t in texts if t]
+    door = "ses"
+    for d in doors:
+        door = provenance.stricter(door, d)   # the one door order lives in `provenance`
+    if len(doors) > 1 and door != "ses":
+        remote_input._note_channel(joined, door)
+    return joined
+
+
+def _leftover_addenda(added, keep=False, unclear=None):
     """Tur bitti: beynin tüketmediği ekler (son cevaptan sonra geldi) tek söz olarak — sonraki tur olur; kutular
     temizlenir. `added`: (tur kimliği, işin kimliği) çiftleri. Bu turda yapılmayan ek işin defterinden düşer (iş
     "…; ek: …" ile yapıldı görünmesin; ek sonraki turda kendi işi olur). `keep` (CT1 final N2): iş durduruldu ya da
-    yeni isteğe geçildi — ek durdurulan işin defterinde KALIR ("devam et"te kaybolmaz). Ek yoksa ""."""
+    yeni isteğe geçildi — ek durdurulan işin defterinde KALIR ("devam et"te kaybolmaz). Ek yoksa "".
+    `unclear` (T6b MF1): "belirsiz" ekler (kime söylendiği belli olmayan söz) ASLA onun kendi sözleriyle birleşmez ve onun
+    yetkisiyle sonraki tur olmaz: verilen listeye ayrı eklenir (çağıran GATED kuyruğa alır, `_queue_unclear`); liste
+    verilmezse yalnız `overheard` kaydında kalırlar."""
     from core.mind import commitments
     from core.turn import addenda
     texts = []
     for key, job in added:
         for e in addenda.leftover(key):
+            if e.get("kaynak") == "belirsiz":
+                if unclear is not None:
+                    unclear.append(e["text"])
+                continue   # never on his job's ledger line (`_add_to_turn` wrote none), never part of his words
             texts.append(e["text"])
             if job and not keep:
                 commitments.unextend(job, e["text"])
-    return " ".join(texts)
+    return _join_texts(*texts)
+
+
+def _queue_unclear(existing, unclear, carried):
+    """The leftover words of unclear addressee as the next turn, GATED (T6b MF1): the next turn's loop re-understands them
+    ("addressed to her?") before anything runs, so words that were not clearly said to her never take Eray's authority just
+    by surviving the turn they were heard in. Only when nothing else is queued (they are never joined with his words: a
+    guest's sentence must not borrow his `kime`); otherwise they stay in the `overheard` record only. Returns the next text."""
+    if existing or not unclear:
+        return existing
+    return _queue_next("", _join_texts(*unclear), carried)
+
+
+def _unanswered_notes(told):
+    """Turn is over: settle the "durum" notes of the interjections the live voice handled (`dialog_loop._tell_job`) so that
+    nothing he said vanishes (live review 2026-12-08, SHOULD 2). `told`: one dict per interjection, in order
+    {"key" (turn key the note went under, "" = nothing was pushed), "text", "aloud" (the live voice answered aloud),
+    "box" (its understanding box)}. Every note leaves the box here. What the job read was answered by the job; what the live
+    voice said aloud was answered by her; a note NEITHER read nor answered (the live voice stayed silent and the job's last
+    agent round / final answer was already past) is returned as (text, box) — the loop makes those the next turn."""
+    from core.turn import addenda
+    unread = {key: [" ".join(str(e.get("text") or "").split()) for e in addenda.settle_notes(key)]
+              for key in {t["key"] for t in told if t.get("key")}}
+    out = []
+    for t in told:
+        text = " ".join(str(t.get("text") or "").split())
+        if t.get("key"):
+            left = unread.get(t["key"], [])
+            if text not in left:
+                continue   # the job read it: its answer takes it into account
+            left.remove(text)
+        if not t.get("aloud") and text:
+            if _addressed_understood(t.get("box")) and not _unclear_repeat(t.get("box")):
+                # words nobody understood never become a turn (H1, `decide_interruption`); neither does a bare "Efendim?" of
+                # unclear addressee (it would replay her last line; the `overheard` record keeps it; T6b Loop)
+                out.append((text, t.get("box")))
+            else:
+                _note_unread(text, t.get("box"))   # …but that they were heard and not read stays a fact (A8, ADR-043)
+    return out
+
+
+def _note_unread(said, box) -> None:
+    """Words that came through the microphone while a turn ran, whose understanding is None (timeout / invalid output /
+    not arrived) and that the loop therefore dropped: record the FACT that they were heard (verbatim, when, not understood,
+    unknown whether meant for her) in the turn facts authority (`core/understanding/turn_facts.note_unread`), so her next
+    turn can ask (ADR-043: no action on words nobody understood; Lucy asks). Words the understanding DID read (not for her,
+    feedback) are not "not understood" and leave no fact; typed text is no heard speech. The words themselves go nowhere
+    else: not a turn, not provenance, not a job's input. Never raises."""
+    try:
+        if (box or {}).get("anlam") is not None:
+            return
+        from core.understanding import turn_facts
+
+        if turn_facts._spoken(said):
+            turn_facts.note_unread(said)
+    except (ImportError, AttributeError, TypeError, ValueError):
+        _swallowed()
+
+
+def _addressed_understood(box) -> bool:
+    """Has the understanding of these interjected words ARRIVED, is it not None, and does it read them as addressed to her
+    and answerable (`decide_turn` == "cevap")? Only such words may be carried into a next turn: TV / bystander audio or a
+    failed understanding must never open a turn with Eray's authority (live review 2026-12-08, H1; the same rule as
+    `decide_interruption`: "anlaşılamayan söz … yeni tur da açmaz")."""
+    ev = (box or {}).get("ev")
+    if ev is None or not ev.is_set() or box.get("anlam") is None:
+        return False
+    from core.understanding.turn import decide_turn
+
+    return decide_turn(box["anlam"]) == "cevap"
+
+
+def _unclear_repeat(box) -> bool:
+    """Is the interjection only a request to repeat ("Efendim?" / "ne dedin?": the understanding's own `tekrarla`, nothing
+    else) whose addressee the understanding left unclear? During her chat answer such words stop nothing and open no turn: a
+    turn of their own would cut her speech for a repeat of the line she is saying (`decide_interruption` "durum"; review T6
+    S5). They are not lost: the understanding already put them in the `overheard` record, with their addressee."""
+    anlam = (box or {}).get("anlam")
+    if anlam is None or getattr(anlam, "kime", "lucy") == "lucy" or anlam.hedefler or not anlam.hizli_eylem:
+        return False
+    return all(h.ad == "tekrarla" for h in anlam.hizli_eylem)
+
+
+def _queue_next(existing, text, carried, box=None):
+    """Next-turn text after adding `text` to what is already queued (`existing`, "" = nothing). One text keeps its already
+    understood box (`carried`: not understood twice); two texts are one joined sentence, understood together (as
+    `_leftover_addenda` joins leftovers). The carry runs GATED (`carried["gate"]` = the queued text; the loop reads it:
+    words that came through the microphone are checked again by the understanding "addressed to her?" before the turn),
+    and texts that came in by different doors (`remote_input.channel_of`: spoken / typed in her window / HTTP) are never
+    joined — a joined text is unregistered and would take the last input's door, lifting the stricter text to Eray's
+    authority: the second one is dropped (a console note). Returns the new next-turn text."""
+    text = " ".join(str(text or "").split())
+    if not text:
+        return existing
+    if not existing:
+        carried.clear()
+        carried["gate"] = text
+        if box is not None:
+            carried.update(text=text, box=box)
+        return text
+    from perception import remote_input
+
+    if remote_input.channel_of(text) != remote_input.channel_of(existing):
+        print(f"\n[LUCY] Farklı kanaldan gelen söz ayrı turlara karıştırılmaz, bırakıldı: {text}")
+        return existing
+    joined = _join_texts(existing, text)   # same door: registered under it, never under the last input's
+    carried.clear()
+    carried["gate"] = joined
+    return joined
 
 
 def _take_understanding(carried, text, hints=None):
@@ -335,6 +512,12 @@ def _reply_if_only_change(anlam, text, speaker=None, applied=None):
                    and not any(b.sorusu for b in anlam.bekleyen_sorular))
     if not only_change:
         return False
+    try:   # a sit / lie / stand request needs her full reply (her tag is the only hand for it): "otur ve sus" is not a short line
+        from core.mind import gesture
+        if gesture.asks_posture(anlam):
+            return False
+    except (ImportError, AttributeError, TypeError, ValueError):
+        _swallowed()
     # Y1 §2.16 (söz = eylem): gezinme davetinin gerçek sonucu bu yolda da görünsün — gitmediyse gideceğini söylemesin.
     try:
         from core.mind import initiative
@@ -363,33 +546,75 @@ def _reply_if_only_change(anlam, text, speaker=None, applied=None):
     return True
 
 
-def _ask_clarification(anlam, text, speaker=None, note=""):
+def _door_of_words(text) -> str:
+    """The door the words came in by ("ses" | "qt" | "http"). An unreadable registry answers "http": it never upgrades a
+    request to Eray's own channel (same rule as `provenance._kanal_of`)."""
+    try:
+        from perception import remote_input
+
+        return remote_input.channel_of(text)
+    except (ImportError, AttributeError, TypeError, ValueError):
+        _swallowed()
+        return "http"
+
+
+def _addressee_fact(anlam) -> str:
+    """What the understanding said about WHO the words were for, when it was not clearly her (a fact for her question: Eray's
+    answer may turn out to be about something else). Field of the understanding only; "" when it read them as hers."""
+    kime = str(getattr(anlam, "kime", "lucy") or "lucy")
+    if kime == "lucy":
+        return ""
+    return ("Bu sözün sana mı başkasına mı söylendiği de belli değildi (anlama katmanı: "
+            + {"baska": "başkasına", "kendi": "kendi kendine"}.get(kime, "kime olduğu belirsiz") + "); Eray'ın cevabı "
+            "bununla ilgili de olabilir.")
+
+
+def _ask_clarification(anlam, text, speaker=None, note="", said=""):
     """Netleştirme kapısı (ses ve yazılı yol; A3c): iş isteyen ama emin olunamayan söz ya da hangi işten vazgeçildiği
     belli olmayan söz → iş YAPILMAZ, Lucy kendi sözüyle sorar; soru Bekleyen Sorular'a açılır, Eray'ın cevabı bu
     bağlamla anlaşılır. Soru görev defterinde açılır (`commitments.ask`, her zaman TEK soru): iş isteği deftere
     "netleştirme bekliyor" olarak yazılır (cevap o işin devamı); yalnız vazgec bekleten sorunun `istek`i yoktur
     (vazgeçme cümlesi iş değildir). `note`: Lucy'nin bilmesi gereken doğrulanmış durum (ör. süren işi durdurdu).
-    Dönüş: sorulan cümle."""
+    `said` (geç yol): bu turda ZATEN söylediği söz; zaten aynı şeyi soruyorsa ikinci soru sormaz ([SESSIZ]) ve açık soru
+    onun kendi sözüyle tutulur (Eray iki soru duymaz). Sözün geldiği kapı (ses / yazılı / http) soruyla birlikte defterde
+    kalır: cevap turu daha sıkı kapıyla çalışır (provenance.stricter). Dönüş: sorulan cümle."""
     from core.mind import commitments
     from core.understanding.turn import held_drop
     wants_work = bool(anlam.hedefler or anlam.hizli_eylem)
     situation = ("İşi YAPMADIN" if wants_work else
                  "Eray bir işinden vazgeçtiğini söyledi ama hangisi olduğu belli değil; hiçbir işi kapatmadın")
     situation += f". {note}" if note else ""
+    fact = _addressee_fact(anlam)
+    situation += f" {fact}" if fact else ""
+    ask_how = ("Kendi sözünle çok kısa sor." if not said else
+               f"Bu turda zaten şunu söyledin: «{said}». O söz Eray'ın cevap verebileceği aynı soruyu zaten soruyorsa ikinci "
+               "kez sorma, yalnız [SESSIZ] yaz; sormuyorsa kendi sözünle çok kısa sor.")
+    silent = False
     try:
-        from core.live_voice import generate_live_reaction
-        line = generate_live_reaction(
+        from core import live_voice
+        # keep_silent: an explicit [SESSIZ] stays visible, so a FAILED call (also "") is told apart from her choosing silence
+        # (T6b SF2): only the explicit choice leaves her own spoken line as the open question; a failure asks the layer's own.
+        raw = live_voice.generate_live_reaction(
             f"Eray şunu dedi ama tam anlaşılamadı: «{text}». Anladığın: {anlam.anlam}. Netleştirmen gereken: "
-            f"{anlam.netlestir}. {situation}. Kendi sözünle çok kısa sor.", fallback="")
+            f"{anlam.netlestir}. {situation}. {ask_how}", fallback="", keep_silent=True)
+        silent = bool(raw) and bool(live_voice._SILENT_RE.search(raw))   # the protocol token, not words
+        line = "" if silent else live_voice._voiced(raw)
     except Exception:  # noqa: BLE001 — cümle üretilemezse anlama katmanının sorusu kullanılır (hazır cümle yok)
         line = ""
-    line = line or anlam.netlestir
-    commitments.ask(text, f"Eray'ın «{text[:80]}» sözü — Lucy sordu: {line[:120]}", istek=wants_work,
-                    vazgec=held_drop(anlam))
+    quiet = bool(said) and silent   # late path: nothing more to ask; her own spoken line is the open question
+    line = said if quiet else (line or anlam.netlestir)
+    commitments.ask(text, f"Eray'ın «{text[:80]}» sözü — Lucy sordu: {line[:120]}"
+                    + (" (söz kime söylenmişti de belli değildi)" if fact else ""), istek=wants_work,
+                    vazgec=held_drop(anlam), kanal=_door_of_words(text))
+    if quiet:
+        print("\n[LUCY] Netleştirme sorusu zaten söylediği sözde; ikinci kez sorulmadı.")
+        return line
     print(f"\nLUCY (NETLEŞTİRME) > {line}")
     send_chat("assistant", line)
     if speaker is not None:
-        _say(speaker, line, "netleştirme")
+        # She already spoke this turn (`said`): the question must not cut that clip. While it plays `_say(interrupt=False)`
+        # parks the line (the ledger / pending question are already open) and the loop speaks it once she is quiet (MF2).
+        _say(speaker, line, "netleştirme", interrupt=not said)
     return line
 
 

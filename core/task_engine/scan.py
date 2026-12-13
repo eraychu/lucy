@@ -276,6 +276,14 @@ class CodeAnalysis:
     opak: bool = False
     opak_neden: str = ""
     hata: str = ""
+    # 6m (F5b): files the code OPENS FOR READING. `okunan` = the resolved paths (the shell analysis turns them into a read
+    # effect so `core/secret_guard` sees a token path built at run time from constants); `dinamik_okuma` = at least one read
+    # whose path the analysis cannot resolve (inline code treats that as opaque: the intent judge decides).
+    okunan: list = field(default_factory=list)
+    dinamik_okuma: bool = False
+    # 6m (F5b fallback): the code names Lucy's own key module (`core.api_auth`) — a resolved module reference (import /
+    # attribute chain), not a word match. Inline code that does is a read of the key (`core/secret_guard`).
+    anahtar_modulu: bool = False
 
 
 def _lang_of(lang_or_filename: str) -> str:
@@ -731,6 +739,37 @@ def _acan(res: CodeAnalysis, r: "_PyResolver", node, q: str, line: int, acik: se
                                      line))
 
 
+_ANAHTAR_MODULU = "core.api_auth"
+
+
+def _anahtar_modulu_mu(tree, r: "_PyResolver") -> bool:
+    """The code imports or reaches `core.api_auth` (`import core.api_auth`, `from core import api_auth`, `from core.api_auth
+    import token`, `core.api_auth.token()` through any alias)."""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            if any(a.name == _ANAHTAR_MODULU or a.name.startswith(_ANAHTAR_MODULU + ".") for a in node.names):
+                return True
+        elif isinstance(node, ast.ImportFrom):
+            mod = node.module or ""
+            if mod == _ANAHTAR_MODULU or mod.startswith(_ANAHTAR_MODULU + "."):
+                return True
+            if mod == "core" and any(a.name == "api_auth" for a in node.names):
+                return True
+        elif isinstance(node, (ast.Name, ast.Attribute)):
+            q = r.qual(node)
+            if q == _ANAHTAR_MODULU or q.startswith(_ANAHTAR_MODULU + "."):
+                return True
+    return False
+
+
+def _okuma_notu(res: CodeAnalysis, yol) -> None:
+    """6m: a file opened for reading — its resolved path is recorded, an unresolvable one is flagged."""
+    if isinstance(yol, str) and yol:
+        res.okunan.append(yol)
+    else:
+        res.dinamik_okuma = True
+
+
 def _analyze_python(text: str, env, home, cwd, yerel: YerelModuller | None = None) -> CodeAnalysis:
     res = CodeAnalysis("python")
     try:
@@ -740,6 +779,7 @@ def _analyze_python(text: str, env, home, cwd, yerel: YerelModuller | None = Non
         res.opak, res.opak_neden = True, "Python kodu ayrıştırılamadı"
         return res
     r = _PyResolver(tree, env, home, cwd)
+    res.anahtar_modulu = _anahtar_modulu_mu(tree, r)
     acik = _acik_dosyalar(tree, r)
     calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)]
     if any(r.qual(n.func) in _PY_CHDIR for n in calls):
@@ -833,6 +873,8 @@ def _analyze_python(text: str, env, home, cwd, yerel: YerelModuller | None = Non
             if any(c in mode for c in "wax+"):
                 y = r.norm(r.path(node.args[0])) if node.args else None
                 res.cagrilar.append(CodeCall(q, "yazma", [y], {"ustune_yazma": "w" in mode}, line))
+            elif node.args:
+                _okuma_notu(res, r.norm(r.path(node.args[0])))
             continue
         if q in _PY_PROC or q.startswith(_PY_PROC_PREFIX):
             cmd = _literal_command(node.args[0]) if node.args else None
@@ -870,6 +912,11 @@ def _analyze_python(text: str, env, home, cwd, yerel: YerelModuller | None = Non
                 if any(ch in mode for ch in "wax+"):
                     res.cagrilar.append(CodeCall("pathlib.Path.open", "yazma", [r.norm(r.path(recv))],
                                                  {"ustune_yazma": "w" in mode}, line))
+                else:
+                    _okuma_notu(res, r.norm(r.path(recv)))
+                continue
+            if attr in ("read_text", "read_bytes") and _yol_benzeri(r, recv):
+                _okuma_notu(res, r.norm(r.path(recv)))
                 continue
             if attr == "write" and _xml_agaci(r, recv):
                 # ElementTree.write(dosya_adı): verilen yola yazar (dosya nesnesine yazma zaten `open` ile sayıldı)

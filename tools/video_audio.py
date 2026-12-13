@@ -2,6 +2,7 @@
 from core.jarvis_log import swallowed as _swallowed
 import io
 import threading
+import time
 import wave
 
 import httpx
@@ -85,6 +86,11 @@ class LoopbackRecorder:
                     try:
                         from perception.audio_ring import RING
                         RING.push(out)  # Omni-Watch: son ~3 dk sabit boyutlu halka (yalnız RAM)
+                    except Exception:
+                        _swallowed()
+                    try:
+                        from perception import fast_sense
+                        fast_sense.audio_rms(self.level, time.time())  # instant spectator: one deque append (a no-op while off)
                     except Exception:
                         _swallowed()
                     with self._lock:

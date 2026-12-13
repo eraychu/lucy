@@ -122,8 +122,8 @@ def test_declarations() -> None:
     check("remember_fact: yerel_yazma + lucy_kendi", effects.of("remember_fact", {"metin": "x"}) == "yerel_yazma"
           and kayit.olgular("remember_fact").hedef == "lucy_kendi")
     check("memory_lookup: okuma", effects.of("memory_lookup", {"sorgu": "x"}) == "okuma")
-    check("yalnız beyin kanalı (alt ajan / görev motoru Lucy'nin belleğine yazamaz)",
-          rf.kanallar == frozenset({"beyin"}) and ml.kanallar == frozenset({"beyin"}))
+    check("yazma yalnız beyin kanalında; okuma kendi yaşam döngüsünde de (alt ajan / görev motoru Lucy'nin belleğine yazamaz)",
+          rf.kanallar == frozenset({"beyin"}) and ml.kanallar == frozenset({"beyin", "yasam"}))
     check("1300'lü yuvalar, eski önekten sonra", rf.sira == 1300 and ml.sira == 1310 and rf.grup == "yerlesik")
     y = c.CATALOG["bellek"]
     check("bellek ailesi araç şeridinde, iki el içinde", y.serit == "tool"

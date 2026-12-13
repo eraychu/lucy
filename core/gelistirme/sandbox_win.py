@@ -15,6 +15,11 @@ Per child:
   watchdog handles a stuck child; no IOCP kill), ActiveProcessLimit >= 8 (venv redirector + pip), no breakaway, and
   all eight BASIC_UI_RESTRICTIONS (clipboard read/write, USER handles, global atoms, desktop switch/create,
   system parameters, exit Windows, display settings). Assigned before the first instruction runs, then resumed.
+  The `kontrol` boot mode (Lucy's own controller code inside a play session) asks for `tek_surec` (ActiveProcessLimit
+  1: the interpreter itself, nothing else) and `cpu_yuzde` (a hard CPU-rate cap, percent of ONE core); the venv/pip
+  modes keep the >= 8 floor. Input injection and sensing from inside the box (SendInput, keybd_event, mouse_event,
+  SetCursorPos, PostMessage/SendMessage, GetAsyncKeyState, low-level hooks, AttachThreadInput, BlockInput, desktop
+  handles) is probed from OUTSIDE by `tools/sandbox_eval` (input phase): nothing may reach the user's desktop.
 - Whitelist environment (nothing from Lucy's environment: no API keys); profile folders point into `calisma/<id>/`;
   Windows forces TEMP/TMP to `%LOCALAPPDATA%\\Packages\\<profile lowercased>\\AC\\Temp` (probe), so that folder is
   pre-created under `calisma/<id>/localappdata`.
@@ -88,6 +93,9 @@ _SE_GROUP_ENABLED = 0x00000004
 
 _JOB_BASIC_PROCESS_ID_LIST = 3
 _JOB_UI = 4                                  # JobObjectBasicUIRestrictions
+_JOB_CPU_RATE = 15                           # JobObjectCpuRateControlInformation
+_CPU_RATE_ENABLE = 0x1
+_CPU_RATE_HARD_CAP = 0x4
 _JOB_EXTENDED = 9                            # JobObjectExtendedLimitInformation
 _LIMIT_ACTIVE_PROCESS = 0x00000008
 _LIMIT_PROCESS_MEMORY = 0x00000100
@@ -167,6 +175,10 @@ class _ExtLimit(ctypes.Structure):
 
 class _UiRestr(ctypes.Structure):
     _fields_ = [("UIRestrictionsClass", _DW)]
+
+
+class _CpuRate(ctypes.Structure):
+    _fields_ = [("ControlFlags", _DW), ("CpuRate", _DW)]     # CpuRate: 1/100 percent of ALL processors (1..10000)
 
 
 class _SecAttr(ctypes.Structure):
@@ -668,7 +680,18 @@ def _calisma_hazirla(profil_ad: str, calisma: Path) -> None:
 
 
 # ---------------------------------------------------------------- job + process
-def _is_olustur(api, surec_siniri: int, bellek_mb: int, is_bellek_mb: int) -> int:
+def _cpu_orani(cpu_yuzde: int) -> int:
+    """Job CPU rate (1/100 percent of all processors) for a cap of `cpu_yuzde` percent of ONE core: a single-threaded
+    child can never use more than one core, so a share of the whole machine would not bind it on a many-core PC."""
+    yuzde = int(cpu_yuzde)
+    if not 1 <= yuzde <= 100:
+        raise ValueError(f"geçersiz işlemci sınırı: {cpu_yuzde!r} (1..100, tek çekirdeğin yüzdesi)")
+    return max(1, min(10000, round(yuzde * 100 / max(1, os.cpu_count() or 1))))
+
+
+def _is_olustur(api, surec_siniri: int, bellek_mb: int, is_bellek_mb: int, *, tek_surec: bool = False,
+                cpu_yuzde: int = 0) -> int:
+    cpu = _cpu_orani(cpu_yuzde) if cpu_yuzde else 0
     h = api.k32.CreateJobObjectW(None, None)
     if not h:
         raise _fail("iş nesnesi açılamadı", api)
@@ -677,7 +700,8 @@ def _is_olustur(api, surec_siniri: int, bellek_mb: int, is_bellek_mb: int) -> in
         b = ext.BasicLimitInformation
         b.LimitFlags = (_KILL_ON_JOB_CLOSE | _DIE_ON_UNHANDLED | _LIMIT_PROCESS_MEMORY | _LIMIT_JOB_MEMORY
                         | _LIMIT_ACTIVE_PROCESS)
-        b.ActiveProcessLimit = max(SUREC_SINIRI_MIN, min(SUREC_SINIRI_MAX, int(surec_siniri)))
+        # only the `kontrol` mode (one interpreter, nothing else) may go below the venv / pip floor
+        b.ActiveProcessLimit = 1 if tek_surec else max(SUREC_SINIRI_MIN, min(SUREC_SINIRI_MAX, int(surec_siniri)))
         ext.ProcessMemoryLimit = max(16, int(bellek_mb)) << 20
         ext.JobMemoryLimit = max(16, int(is_bellek_mb)) << 20
         if not api.k32.SetInformationJobObject(ctypes.c_void_p(h), _JOB_EXTENDED, ctypes.byref(ext),
@@ -686,6 +710,11 @@ def _is_olustur(api, surec_siniri: int, bellek_mb: int, is_bellek_mb: int) -> in
         ui = _UiRestr(_UI_ALL)
         if not api.k32.SetInformationJobObject(ctypes.c_void_p(h), _JOB_UI, ctypes.byref(ui), ctypes.sizeof(ui)):
             raise _fail("arayüz kısıtları kurulamadı", api)
+        if cpu:
+            rate = _CpuRate(_CPU_RATE_ENABLE | _CPU_RATE_HARD_CAP, cpu)
+            if not api.k32.SetInformationJobObject(ctypes.c_void_p(h), _JOB_CPU_RATE, ctypes.byref(rate),
+                                                   ctypes.sizeof(rate)):
+                raise _fail("işlemci sınırı kurulamadı", api)
     except BaseException:
         api.k32.CloseHandle(ctypes.c_void_p(h))
         raise
@@ -762,10 +791,13 @@ def _icinde(p: str, r: Path) -> bool:
 
 def spawn(argv: list, *, profil: Profil, eid: str, calisma: Path | str, cwd: Path | str | None = None,
           ag: bool = False, path_dirs=(), ek_ortam: dict | None = None, surec_siniri: int = SUREC_SINIRI_MIN,
-          bellek_mb: int = BELLEK_MB, is_bellek_mb: int = IS_BELLEK_MB) -> "Kum":
+          bellek_mb: int = BELLEK_MB, is_bellek_mb: int = IS_BELLEK_MB, tek_surec: bool = False,
+          cpu_yuzde: int = 0) -> "Kum":
     """Start `argv` (argv[0] = an interpreter under the root) inside the AppContainer `profil`, in a fresh Job, on
     the private desktop. Returns a `Kum` with the parent ends of stdin/stdout/stderr. Grants are the caller's
-    (`izin_ver` on directories it created); this checks paths and links and fails closed."""
+    (`izin_ver` on directories it created); this checks paths and links and fails closed. `tek_surec` limits the
+    Job to one process (the `kontrol` mode only; the default keeps the >= 8 venv / pip floor); `cpu_yuzde` (1..100)
+    adds a hard CPU cap in percent of one core."""
     _hazir()
     _check_profil(profil.ad)
     _check_sid(profil.sid, container=True)
@@ -796,7 +828,7 @@ def spawn(argv: list, *, profil: Profil, eid: str, calisma: Path | str, cwd: Pat
     desktop = masaustu()
     caps = [yetenek_sid()] + ([SID_INTERNET_CLIENT] if ag else [])
     api = _api()
-    job = _is_olustur(api, surec_siniri, bellek_mb, is_bellek_mb)
+    job = _is_olustur(api, surec_siniri, bellek_mb, is_bellek_mb, tek_surec=bool(tek_surec), cpu_yuzde=cpu_yuzde)
     parent = None
     try:
         with _SPAWN_LOCK:

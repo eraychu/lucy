@@ -1,88 +1,890 @@
 {
-  "version": 2,
-  "note": "Model zincirleri, kapsam bütçeleri ve token fiyatları. Kod: core/model_policy.py + core/llm_gateway.py. null model = saglayicinin varsayilani. Zincirdeki sira = fallback sirasi. anthropic ciftleri yalniz llm.brain = 'claude' iken (ve ANTHROPIC_API_KEY varsa) kullanilir; 'deepseek' (varsayilan) iken ag gecidi onlari cikarir. anthropic_profiles: amac -> Claude modeli, thinking, effort (Opus'ta thinking her zaman adaptive). pricing: [giris, cikis, cache_hit] $/1M token (0/0 = ucretsiz, maliyet kaydedilmez); 'saglayici:model' anahtari modele gore oncelikli. purposes.vision yalniz Claude denemesidir (llm.brain = 'claude'); Claude duserse OpenRouter gorme yedegi tools/vision.py'nin bugunku yolundadir (.env OPENROUTER_VISION_MODEL), gecit icinde degil.",
-  "purposes": {
-    "chat": [["anthropic", "claude-sonnet-5-5"], ["deepseek", null], ["openrouter", "deepseek/deepseek-v4.1-flash-1017"], ["gemini", "gemini-3.5-flash-lite"], ["groq", "openai/gpt-oss-120b"]],
-    "router": [["anthropic", "claude-sonnet-5-5"], ["groq", "openai/gpt-oss-120b"], ["gemini", "gemini-3.5-flash-lite"], ["openrouter", "meta-llama/llama-3.1-8b-instruct"]],
-    "critic": [["anthropic", "claude-opus-5-5"], ["gemini", "gemini-3.5-flash-lite"], ["openrouter", "meta-llama/llama-3.1-8b-instruct"], ["groq", "openai/gpt-oss-120b"], ["deepseek", null]],
-    "observer": [["anthropic", "claude-sonnet-5-5"], ["groq", "openai/gpt-oss-120b"], ["gemini", "gemini-3.5-flash-lite"], ["openrouter", "meta-llama/llama-3.1-8b-instruct"]],
-    "planner": [["anthropic", "claude-opus-5-5"], ["deepseek", null], ["openrouter", "deepseek/deepseek-v4.1-flash-1017"], ["gemini", "gemini-3.5-flash-lite"]],
-    "summarize": [["anthropic", "claude-sonnet-5-5"], ["deepseek", null], ["openrouter", "deepseek/deepseek-v4.1-flash-1017"]],
-    "learn": [["anthropic", "claude-opus-5-5"], ["deepseek", null], ["openrouter", "deepseek/deepseek-v4.1-flash-1017"]],
-    "yasam_yansima": [["anthropic", "claude-opus-5-5"], ["deepseek", null], ["openrouter", "deepseek/deepseek-v4.1-flash-1017"]],
-    "tanima": [["anthropic", "claude-opus-5-5"], ["deepseek", null], ["openrouter", "deepseek/deepseek-v4.1-flash-1017"]],
-    "live": [["anthropic", "claude-sonnet-5-5"], ["deepseek", "deepseek-chat"], ["openrouter", "deepseek/deepseek-v4.1-flash-1017"], ["groq", "openai/gpt-oss-120b"]],
-    "understand": [["anthropic", "claude-sonnet-5-5"], ["deepseek", null], ["openrouter", "deepseek/deepseek-v4.1-flash-1017"], ["groq", "openai/gpt-oss-120b"]],
-    "recovery": [["anthropic", "claude-opus-5-5"], ["deepseek", null], ["openrouter", "deepseek/deepseek-v4.1-flash-1017"], ["gemini", "gemini-3.5-flash-lite"]],
-    "mission_planner": [["anthropic", "claude-opus-5-5"], ["deepseek", "deepseek-v4-pro"], ["deepseek", null], ["openrouter", "deepseek/deepseek-v4.1-flash-1017"], ["gemini", "gemini-3.5-flash-lite"]],
-    "mission_worker": [["anthropic", "claude-opus-5-5"], ["deepseek", null], ["openrouter", "deepseek/deepseek-v4.1-flash-1017"], ["gemini", "gemini-3.5-flash-lite"]],
-    "vision": [["anthropic", "claude-sonnet-5-5"]],
-    "kirmizi_cizgi": [["anthropic", "claude-sonnet-5-5"], ["deepseek", null], ["openrouter", "deepseek/deepseek-v4.1-flash-1017"], ["groq", "openai/gpt-oss-120b"]],
-    "research": [["anthropic", "claude-opus-5-5"], ["deepseek", null], ["openrouter", "deepseek/deepseek-v4.1-flash-1017"], ["gemini", "gemini-3.5-flash-lite"]],
-    "research_extract": [["anthropic", "claude-haiku-5-5"], ["deepseek", null], ["openrouter", "deepseek/deepseek-v4.1-flash-1017"]],
-    "mission_critic": [["anthropic", "claude-opus-5-5"], ["deepseek", null], ["openrouter", "deepseek/deepseek-v4.1-flash-1017"], ["gemini", "gemini-3.5-flash-lite"]],
-    "mission_recover": [["anthropic", "claude-sonnet-5-5"], ["deepseek", null], ["openrouter", "deepseek/deepseek-v4.1-flash-1017"], ["gemini", "gemini-3.5-flash-lite"]]
+ "version": 2,
+ "note": "Model zincirleri, kapsam bütçeleri ve token fiyatları. Kod: core/model_policy.py + core/llm_gateway.py. null model = saglayicinin varsayilani. Zincirdeki sira = fallback sirasi. anthropic ciftleri yalniz llm.brain = 'claude' iken (ve ANTHROPIC_API_KEY varsa) kullanilir; 'deepseek' (varsayilan) iken ag gecidi onlari cikarir. anthropic_profiles: amac -> Claude modeli, thinking, effort (Opus'ta thinking her zaman adaptive). pricing: [giris, cikis, cache_hit] $/1M token (0/0 = ucretsiz, maliyet kaydedilmez); 'saglayici:model' anahtari modele gore oncelikli. purposes.vision yalniz Claude denemesidir (llm.brain = 'claude'); Claude duserse OpenRouter gorme yedegi tools/vision.py'nin bugunku yolundadir (.env OPENROUTER_VISION_MODEL), gecit icinde degil. model_groups / speech_models (6i, 2026-11-29): one value per group (default | haiku | sonnet | opus): understand, background=tanima, learn, deep_missions=Opus half of the mission engine; speech_models = the pure-conversation speech paths chat / live / yasam (tool, deep and task turns stay on Sonnet whatever the value). kirmizi_cizgi is never touched. llm.economy_haiku: a speech path put back on Sonnet still goes to Haiku while economy mode is on.",
+ "purposes": {
+  "chat": [
+   [
+    "anthropic",
+    "claude-sonnet-5-5"
+   ],
+   [
+    "deepseek",
+    null
+   ],
+   [
+    "openrouter",
+    "deepseek/deepseek-v4.1-flash-1017"
+   ],
+   [
+    "gemini",
+    "gemini-3.5-flash-lite"
+   ],
+   [
+    "groq",
+    "openai/gpt-oss-120b"
+   ]
+  ],
+  "router": [
+   [
+    "anthropic",
+    "claude-sonnet-5-5"
+   ],
+   [
+    "groq",
+    "openai/gpt-oss-120b"
+   ],
+   [
+    "gemini",
+    "gemini-3.5-flash-lite"
+   ],
+   [
+    "openrouter",
+    "meta-llama/llama-3.1-8b-instruct"
+   ]
+  ],
+  "critic": [
+   [
+    "anthropic",
+    "claude-sonnet-5-5"
+   ],
+   [
+    "gemini",
+    "gemini-3.5-flash-lite"
+   ],
+   [
+    "openrouter",
+    "meta-llama/llama-3.1-8b-instruct"
+   ],
+   [
+    "groq",
+    "openai/gpt-oss-120b"
+   ],
+   [
+    "deepseek",
+    null
+   ]
+  ],
+  "observer": [
+   [
+    "anthropic",
+    "claude-sonnet-5-5"
+   ],
+   [
+    "groq",
+    "openai/gpt-oss-120b"
+   ],
+   [
+    "gemini",
+    "gemini-3.5-flash-lite"
+   ],
+   [
+    "openrouter",
+    "meta-llama/llama-3.1-8b-instruct"
+   ]
+  ],
+  "planner": [
+   [
+    "anthropic",
+    "claude-opus-5-5"
+   ],
+   [
+    "deepseek",
+    null
+   ],
+   [
+    "openrouter",
+    "deepseek/deepseek-v4.1-flash-1017"
+   ],
+   [
+    "gemini",
+    "gemini-3-flash-preview"
+   ],
+   [
+    "gemini",
+    "gemini-3.5-flash-lite"
+   ],
+   [
+    "groq",
+    "openai/gpt-oss-120b"
+   ]
+  ],
+  "summarize": [
+   [
+    "anthropic",
+    "claude-sonnet-5-5"
+   ],
+   [
+    "deepseek",
+    null
+   ],
+   [
+    "openrouter",
+    "deepseek/deepseek-v4.1-flash-1017"
+   ],
+   [
+    "gemini",
+    "gemini-3.5-flash-lite"
+   ],
+   [
+    "groq",
+    "openai/gpt-oss-120b"
+   ]
+  ],
+  "learn": [
+   [
+    "anthropic",
+    "claude-sonnet-5-5"
+   ],
+   [
+    "deepseek",
+    null
+   ],
+   [
+    "openrouter",
+    "deepseek/deepseek-v4.1-flash-1017"
+   ],
+   [
+    "gemini",
+    "gemini-3-flash-preview"
+   ],
+   [
+    "gemini",
+    "gemini-3.5-flash-lite"
+   ],
+   [
+    "groq",
+    "openai/gpt-oss-120b"
+   ]
+  ],
+  "tanima": [
+   [
+    "anthropic",
+    "claude-sonnet-5-5"
+   ],
+   [
+    "deepseek",
+    null
+   ],
+   [
+    "openrouter",
+    "deepseek/deepseek-v4.1-flash-1017"
+   ],
+   [
+    "gemini",
+    "gemini-3-flash-preview"
+   ],
+   [
+    "gemini",
+    "gemini-3.5-flash-lite"
+   ],
+   [
+    "groq",
+    "openai/gpt-oss-120b"
+   ]
+  ],
+  "yasam": [
+   [
+    "anthropic",
+    "claude-sonnet-5-5"
+   ],
+   [
+    "deepseek",
+    null
+   ],
+   [
+    "openrouter",
+    "deepseek/deepseek-v4.1-flash-1017"
+   ]
+  ],
+  "live": [
+   [
+    "anthropic",
+    "claude-sonnet-5-5"
+   ],
+   [
+    "deepseek",
+    "deepseek-chat"
+   ],
+   [
+    "openrouter",
+    "deepseek/deepseek-v4.1-flash-1017"
+   ],
+   [
+    "gemini",
+    "gemini-3.5-flash-lite"
+   ],
+   [
+    "groq",
+    "openai/gpt-oss-120b"
+   ]
+  ],
+  "understand": [
+   [
+    "anthropic",
+    "claude-sonnet-5-5"
+   ],
+   [
+    "deepseek",
+    null
+   ],
+   [
+    "openrouter",
+    "deepseek/deepseek-v4.1-flash-1017"
+   ],
+   [
+    "gemini",
+    "gemini-3.5-flash-lite"
+   ],
+   [
+    "groq",
+    "openai/gpt-oss-120b"
+   ]
+  ],
+  "advisor": [
+   [
+    "anthropic",
+    "claude-opus-5-5"
+   ],
+   [
+    "deepseek",
+    null
+   ],
+   [
+    "openrouter",
+    "deepseek/deepseek-v4.1-flash-1017"
+   ]
+  ],
+  "recovery": [
+   [
+    "anthropic",
+    "claude-opus-5-5"
+   ],
+   [
+    "deepseek",
+    null
+   ],
+   [
+    "openrouter",
+    "deepseek/deepseek-v4.1-flash-1017"
+   ],
+   [
+    "gemini",
+    "gemini-3-flash-preview"
+   ],
+   [
+    "gemini",
+    "gemini-3.5-flash-lite"
+   ],
+   [
+    "groq",
+    "openai/gpt-oss-120b"
+   ]
+  ],
+  "mission_planner": [
+   [
+    "anthropic",
+    "claude-sonnet-5-5"
+   ],
+   [
+    "gemini",
+    "gemini-3-flash-preview"
+   ],
+   [
+    "deepseek",
+    "deepseek-v4-pro"
+   ],
+   [
+    "deepseek",
+    null
+   ],
+   [
+    "openrouter",
+    "deepseek/deepseek-v4.1-flash-1017"
+   ],
+   [
+    "gemini",
+    "gemini-3.5-flash-lite"
+   ]
+  ],
+  "kendi_plani": [
+   [
+    "anthropic",
+    "claude-sonnet-5-5"
+   ],
+   [
+    "deepseek",
+    null
+   ],
+   [
+    "openrouter",
+    "deepseek/deepseek-v4.1-flash-1017"
+   ]
+  ],
+  "mission_worker": [
+   [
+    "anthropic",
+    "claude-sonnet-5-5"
+   ],
+   [
+    "deepseek",
+    null
+   ],
+   [
+    "openrouter",
+    "deepseek/deepseek-v4.1-flash-1017"
+   ],
+   [
+    "gemini",
+    "gemini-3-flash-preview"
+   ],
+   [
+    "gemini",
+    "gemini-3.5-flash-lite"
+   ],
+   [
+    "groq",
+    "openai/gpt-oss-120b"
+   ]
+  ],
+  "vision": [
+   [
+    "anthropic",
+    "claude-sonnet-5-5"
+   ]
+  ],
+  "gunluk": [
+   [
+    "anthropic",
+    "claude-sonnet-5-5"
+   ]
+  ],
+  "kirmizi_cizgi": [
+   [
+    "anthropic",
+    "claude-sonnet-5-5"
+   ],
+   [
+    "deepseek",
+    null
+   ],
+   [
+    "openrouter",
+    "deepseek/deepseek-v4.1-flash-1017"
+   ],
+   [
+    "groq",
+    "openai/gpt-oss-120b"
+   ]
+  ],
+  "research": [
+   [
+    "anthropic",
+    "claude-opus-5-5"
+   ],
+   [
+    "deepseek",
+    null
+   ],
+   [
+    "openrouter",
+    "deepseek/deepseek-v4.1-flash-1017"
+   ],
+   [
+    "gemini",
+    "gemini-3-flash-preview"
+   ],
+   [
+    "gemini",
+    "gemini-3.5-flash-lite"
+   ],
+   [
+    "groq",
+    "openai/gpt-oss-120b"
+   ]
+  ],
+  "research_extract": [
+   [
+    "anthropic",
+    "claude-haiku-5-5"
+   ],
+   [
+    "deepseek",
+    null
+   ],
+   [
+    "openrouter",
+    "deepseek/deepseek-v4.1-flash-1017"
+   ],
+   [
+    "gemini",
+    "gemini-3.5-flash-lite"
+   ],
+   [
+    "groq",
+    "openai/gpt-oss-120b"
+   ]
+  ],
+  "mission_critic": [
+   [
+    "anthropic",
+    "claude-sonnet-5-5"
+   ],
+   [
+    "deepseek",
+    null
+   ],
+   [
+    "openrouter",
+    "deepseek/deepseek-v4.1-flash-1017"
+   ],
+   [
+    "gemini",
+    "gemini-3-flash-preview"
+   ],
+   [
+    "gemini",
+    "gemini-3.5-flash-lite"
+   ],
+   [
+    "groq",
+    "openai/gpt-oss-120b"
+   ]
+  ],
+  "mission_recover": [
+   [
+    "anthropic",
+    "claude-sonnet-5-5"
+   ],
+   [
+    "deepseek",
+    null
+   ],
+   [
+    "openrouter",
+    "deepseek/deepseek-v4.1-flash-1017"
+   ],
+   [
+    "gemini",
+    "gemini-3-flash-preview"
+   ],
+   [
+    "gemini",
+    "gemini-3.5-flash-lite"
+   ],
+   [
+    "groq",
+    "openai/gpt-oss-120b"
+   ]
+  ],
+  "mission_planner_deep": [
+   [
+    "anthropic",
+    "claude-opus-5-5"
+   ],
+   [
+    "deepseek",
+    null
+   ],
+   [
+    "openrouter",
+    "deepseek/deepseek-v4.1-flash-1017"
+   ],
+   [
+    "gemini",
+    "gemini-3-flash-preview"
+   ],
+   [
+    "gemini",
+    "gemini-3.5-flash-lite"
+   ],
+   [
+    "groq",
+    "openai/gpt-oss-120b"
+   ]
+  ],
+  "mission_critic_deep": [
+   [
+    "anthropic",
+    "claude-opus-5-5"
+   ],
+   [
+    "deepseek",
+    null
+   ],
+   [
+    "openrouter",
+    "deepseek/deepseek-v4.1-flash-1017"
+   ],
+   [
+    "gemini",
+    "gemini-3-flash-preview"
+   ],
+   [
+    "gemini",
+    "gemini-3.5-flash-lite"
+   ],
+   [
+    "groq",
+    "openai/gpt-oss-120b"
+   ]
+  ]
+ },
+ "anthropic_profiles": {
+  "understand": {
+   "model": "claude-sonnet-5-5",
+   "thinking": {
+    "type": "between_tools"
+   },
+   "effort": "low"
   },
-  "anthropic_profiles": {
-    "understand": { "model": "claude-sonnet-5-5", "thinking": { "type": "between_tools" }, "effort": "low" },
-    "live": { "model": "claude-sonnet-5-5", "thinking": { "type": "between_tools" }, "effort": "low" },
-    "router": { "model": "claude-sonnet-5-5", "thinking": { "type": "between_tools" }, "effort": "low" },
-    "observer": { "model": "claude-sonnet-5-5", "thinking": { "type": "between_tools" }, "effort": "low" },
-    "chat": { "model": "claude-sonnet-5-5", "thinking": { "type": "between_tools" }, "effort": "medium" },
-    "summarize": { "model": "claude-sonnet-5-5", "thinking": { "type": "between_tools" }, "effort": "medium" },
-    "vision": { "model": "claude-sonnet-5-5", "thinking": { "type": "between_tools" }, "effort": "medium" },
-    "planner": { "model": "claude-opus-5-5", "thinking": { "type": "adaptive" }, "effort": "high" },
-    "mission_planner": { "model": "claude-opus-5-5", "thinking": { "type": "adaptive" }, "effort": "high" },
-    "mission_worker": { "model": "claude-opus-5-5", "thinking": { "type": "adaptive" }, "effort": "high" },
-    "critic": { "model": "claude-opus-5-5", "thinking": { "type": "adaptive" }, "effort": "high" },
-    "learn": { "model": "claude-opus-5-5", "thinking": { "type": "adaptive" }, "effort": "high" },
-    "yasam_yansima": { "model": "claude-opus-5-5", "thinking": { "type": "adaptive" }, "effort": "high" },
-    "tanima": { "model": "claude-opus-5-5", "thinking": { "type": "adaptive" }, "effort": "high" },
-    "recovery": { "model": "claude-opus-5-5", "thinking": { "type": "adaptive" }, "effort": "high" },
-    "kirmizi_cizgi": { "model": "claude-sonnet-5-5", "thinking": { "type": "adaptive" }, "effort": "high" },
-    "research": { "model": "claude-opus-5-5", "thinking": { "type": "adaptive" }, "effort": "high" },
-    "research_extract": { "model": "claude-haiku-5-5", "thinking": { "type": "adaptive" }, "effort": "low" },
-    "mission_critic": { "model": "claude-opus-5-5", "thinking": { "type": "adaptive" }, "effort": "high" },
-    "mission_recover": { "model": "claude-sonnet-5-5", "thinking": { "type": "adaptive" }, "effort": "medium" }
+  "live": {
+   "model": "claude-sonnet-5-5",
+   "thinking": {
+    "type": "between_tools"
+   },
+   "effort": "low"
   },
-  "pricing": {
-    "claude-sonnet-5-5": [2.0, 10.0, 0.10],
-    "claude-opus-5-5": [4.0, 20.0, 0.20],
-    "claude-haiku-5-5": [0.10, 0.50, 0.01],
-    "deepseek-flash": [0.15, 0.6, 0.003],
-    "deepseek-chat": [0.15, 0.6, 0.003],
-    "deepseek-v4-pro": [0.66, 1.98, 0.022],
-    "deepseek/deepseek-v4.1-flash-1017": [0.02, 0.108, 0.02],
-    "meta-llama/llama-3.1-8b-instruct": [0.02, 0.04, 0.02],
-    "meta-llama/llama-3.3-70b-instruct": [0.71, 0.71, 0.71],
-    "z-ai/glm-5.2": [0.007, 6.8, 0.007],
-    "openrouter:openai/gpt-oss-120b": [0.15, 0.6, 0.15],
-    "openai/gpt-oss-120b": [0, 0],
-    "gemini-3.5-flash-lite": [0, 0]
+  "yasam": {
+   "model": "claude-sonnet-5-5",
+   "thinking": {
+    "type": "between_tools"
+   },
+   "effort": "low"
   },
-  "agents": {
-    "worker": { "purpose": "chat", "temperature": 0.75, "max_tokens": 1200, "timeout": 90 },
-    "observer": { "purpose": "observer", "temperature": 0.0, "max_tokens": 200, "timeout": 8 },
-    "critic": { "purpose": "critic", "temperature": 0.0, "max_tokens": 420, "timeout": 12 },
-    "recovery": { "purpose": "recovery", "temperature": 0.3, "max_tokens": 380, "timeout": 30 },
-    "mission_planner": { "purpose": "mission_planner", "temperature": 0.2, "max_tokens": 4000, "timeout": 120 },
-    "mission_worker": { "purpose": "mission_worker", "temperature": 0.3, "max_tokens": 8000, "timeout": 120 },
-    "kirmizi_cizgi": { "purpose": "kirmizi_cizgi", "temperature": 0.0, "max_tokens": 1500, "timeout": 30 },
-    "donus": { "purpose": "understand", "temperature": 0.0, "max_tokens": 1200, "timeout": 20 },
-    "research": { "purpose": "research", "temperature": 0.2, "max_tokens": 6000, "timeout": 120 },
-    "research_extract": { "purpose": "research_extract", "temperature": 0.0, "max_tokens": 1500, "timeout": 60 },
-    "mission_critic": { "purpose": "mission_critic", "temperature": 0.0, "max_tokens": 600, "timeout": 60 },
-    "mission_recover": { "purpose": "mission_recover", "temperature": 0.0, "max_tokens": 1500, "timeout": 60 }
+  "router": {
+   "model": "claude-sonnet-5-5",
+   "thinking": {
+    "type": "between_tools"
+   },
+   "effort": "low"
   },
-  "scope": {
-    "standard_max_attempts": 1,
-    "full_max_attempts": 2,
-    "standard_deadline_sec": 120,
-    "full_deadline_sec": 600,
-    "standard_token_budget": 40000,
-    "full_token_budget": 150000,
-    "critic_enabled": true,
-    "observer_llm": "on_anomaly",
-    "tool_policy": { "enabled": true }
+  "observer": {
+   "model": "claude-sonnet-5-5",
+   "thinking": {
+    "type": "between_tools"
+   },
+   "effort": "low"
+  },
+  "chat": {
+   "model": "claude-sonnet-5-5",
+   "thinking": {
+    "type": "adaptive"
+   },
+   "effort": "medium"
+  },
+  "advisor": {
+   "model": "claude-opus-5-5",
+   "thinking": {
+    "type": "adaptive"
+   },
+   "effort": "medium"
+  },
+  "summarize": {
+   "model": "claude-sonnet-5-5",
+   "thinking": {
+    "type": "between_tools"
+   },
+   "effort": "medium"
+  },
+  "vision": {
+   "model": "claude-sonnet-5-5",
+   "thinking": {
+    "type": "between_tools"
+   },
+   "effort": "medium"
+  },
+  "planner": {
+   "model": "claude-opus-5-5",
+   "thinking": {
+    "type": "adaptive"
+   },
+   "effort": "high"
+  },
+  "mission_planner": {
+   "model": "claude-sonnet-5-5",
+   "thinking": {
+    "type": "adaptive"
+   },
+   "effort": "high"
+  },
+  "kendi_plani": {
+   "model": "claude-sonnet-5-5",
+   "thinking": {
+    "type": "adaptive"
+   },
+   "effort": "high"
+  },
+  "gunluk": {
+   "model": "claude-sonnet-5-5",
+   "thinking": {
+    "type": "adaptive"
+   },
+   "effort": "medium"
+  },
+  "mission_worker": {
+   "model": "claude-sonnet-5-5",
+   "thinking": {
+    "type": "adaptive"
+   },
+   "effort": "high"
+  },
+  "critic": {
+   "model": "claude-sonnet-5-5",
+   "thinking": {
+    "type": "between_tools"
+   },
+   "effort": "high"
+  },
+  "learn": {
+   "model": "claude-sonnet-5-5",
+   "thinking": {
+    "type": "adaptive"
+   },
+   "effort": "medium"
+  },
+  "tanima": {
+   "model": "claude-sonnet-5-5",
+   "thinking": {
+    "type": "adaptive"
+   },
+   "effort": "medium"
+  },
+  "recovery": {
+   "model": "claude-opus-5-5",
+   "thinking": {
+    "type": "adaptive"
+   },
+   "effort": "high"
+  },
+  "kirmizi_cizgi": {
+   "model": "claude-sonnet-5-5",
+   "thinking": {
+    "type": "adaptive"
+   },
+   "effort": "high"
+  },
+  "research": {
+   "model": "claude-opus-5-5",
+   "thinking": {
+    "type": "adaptive"
+   },
+   "effort": "high"
+  },
+  "research_extract": {
+   "model": "claude-haiku-5-5",
+   "thinking": {
+    "type": "adaptive"
+   },
+   "effort": "low"
+  },
+  "mission_critic": {
+   "model": "claude-sonnet-5-5",
+   "thinking": {
+    "type": "adaptive"
+   },
+   "effort": "high"
+  },
+  "mission_recover": {
+   "model": "claude-sonnet-5-5",
+   "thinking": {
+    "type": "adaptive"
+   },
+   "effort": "medium"
+  },
+  "mission_planner_deep": {
+   "model": "claude-opus-5-5",
+   "thinking": {
+    "type": "adaptive"
+   },
+   "effort": "high"
+  },
+  "mission_critic_deep": {
+   "model": "claude-opus-5-5",
+   "thinking": {
+    "type": "adaptive"
+   },
+   "effort": "high"
   }
+ },
+ "pricing": {
+  "claude-sonnet-5-5": [
+   2.0,
+   10.0,
+   0.1
+  ],
+  "claude-opus-5-5": [
+   4.0,
+   20.0,
+   0.2
+  ],
+  "claude-haiku-5-5": [
+   0.1,
+   0.5,
+   0.01
+  ],
+  "deepseek-flash": [
+   0.15,
+   0.6,
+   0.003
+  ],
+  "deepseek-chat": [
+   0.15,
+   0.6,
+   0.003
+  ],
+  "deepseek-v4-pro": [
+   0.66,
+   1.98,
+   0.022
+  ],
+  "deepseek/deepseek-v4.1-flash-1017": [
+   0.02,
+   0.108,
+   0.02
+  ],
+  "meta-llama/llama-3.1-8b-instruct": [
+   0.02,
+   0.04,
+   0.02
+  ],
+  "meta-llama/llama-3.3-70b-instruct": [
+   0.71,
+   0.71,
+   0.71
+  ],
+  "z-ai/glm-5.2": [
+   0.007,
+   6.8,
+   0.007
+  ],
+  "openrouter:openai/gpt-oss-120b": [
+   0.15,
+   0.6,
+   0.15
+  ],
+  "openai/gpt-oss-120b": [
+   0,
+   0
+  ],
+  "gemini-3.5-flash-lite": [
+   0,
+   0
+  ]
+ },
+ "agents": {
+  "worker": {
+   "purpose": "chat",
+   "temperature": 0.75,
+   "max_tokens": 1200,
+   "timeout": 90
+  },
+  "observer": {
+   "purpose": "observer",
+   "temperature": 0.0,
+   "max_tokens": 800,
+   "timeout": 15
+  },
+  "critic": {
+   "purpose": "critic",
+   "temperature": 0.0,
+   "max_tokens": 4000,
+   "timeout": 30
+  },
+  "recovery": {
+   "purpose": "recovery",
+   "temperature": 0.3,
+   "max_tokens": 4000,
+   "timeout": 60
+  },
+  "mission_planner": {
+   "purpose": "mission_planner",
+   "temperature": 0.2,
+   "max_tokens": 16000,
+   "timeout": 180
+  },
+  "kendi_plani": {
+   "purpose": "kendi_plani",
+   "temperature": 0.2,
+   "max_tokens": 16000,
+   "timeout": 180
+  },
+  "mission_worker": {
+   "purpose": "mission_worker",
+   "temperature": 0.3,
+   "max_tokens": 8000,
+   "timeout": 120
+  },
+  "kirmizi_cizgi": {
+   "purpose": "kirmizi_cizgi",
+   "temperature": 0.0,
+   "max_tokens": 1500,
+   "timeout": 45
+  },
+  "donus": {
+   "purpose": "understand",
+   "temperature": 0.0,
+   "max_tokens": 1200,
+   "timeout": 20
+  },
+  "research": {
+   "purpose": "research",
+   "temperature": 0.2,
+   "max_tokens": 6000,
+   "timeout": 120
+  },
+  "research_extract": {
+   "purpose": "research_extract",
+   "temperature": 0.0,
+   "max_tokens": 4000,
+   "timeout": 60
+  },
+  "mission_critic": {
+   "purpose": "mission_critic",
+   "temperature": 0.0,
+   "max_tokens": 6000,
+   "timeout": 120
+  },
+  "mission_recover": {
+   "purpose": "mission_recover",
+   "temperature": 0.0,
+   "max_tokens": 8000,
+   "timeout": 120
+  },
+  "mission_planner_deep": {
+   "purpose": "mission_planner_deep",
+   "temperature": 0.2,
+   "max_tokens": 16000,
+   "timeout": 180
+  },
+  "mission_critic_deep": {
+   "purpose": "mission_critic_deep",
+   "temperature": 0.0,
+   "max_tokens": 6000,
+   "timeout": 120
+  }
+ },
+ "scope": {
+  "standard_max_attempts": 2,
+  "full_max_attempts": 2,
+  "standard_deadline_sec": 120,
+  "full_deadline_sec": 600,
+  "standard_token_budget": 40000,
+  "full_token_budget": 150000,
+  "critic_enabled": true,
+  "observer_llm": "on_anomaly",
+  "tool_policy": {
+   "enabled": true
+  }
+ },
+ "model_groups": {
+  "understand": "default",
+  "background": "haiku",
+  "learn": "default",
+  "deep_missions": "default"
+ },
+ "speech_models": {
+  "chat": "sonnet",
+  "live": "haiku",
+  "yasam": "sonnet"
+ }
 }

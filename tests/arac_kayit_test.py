@@ -7,6 +7,8 @@
 3. duplicates: first kept, error recorded, effect = most dangerous; plugin without `x_` rejected;
 4. exactly one binding gate: `red_line` spy over `_execute_tool_inner` for every registry brain tool (fake executor),
    executor runs iff `serbest`; engine path: one `ctx.gate` call, the step runner adds none; source audit of `.yurut(`;
+   the ONE Eray-approved exception (2026-12-13): a play session's own window, the four input hands, keyword-only
+   `oyun_penceresi` from `core/play/session.real_deps` skips the judge and pins the input instead (`tests/play_lane_test.py`);
 5. plugin floor: the declared class only raises the judged class, never lowers it, never classifies alone;
 6. freeze: `kaydet` / `eklenti_kaydet` / `topla(yeniden=True)` raise after `dondur()`, schemas unchanged;
 7. import hygiene: `core/arac/*.py` top-level imports only `core.arac.kayit` / `__future__` / stdlib; importing the
@@ -252,7 +254,7 @@ def test_exactly_once() -> None:
 
     gercek = kayit.topla()
     beyin = [k.arac for k in gercek.kayitlar if k.arac.kanallar & kayit.BEYIN_KANALLARI]
-    for eylem in ("serbest", "taslak", "yapma", "karantina", "ertele"):
+    for eylem in ("serbest", "yapma", "karantina", "ertele"):
         ran: list = []
         spy: list = []
 
@@ -333,8 +335,9 @@ def test_exactly_once() -> None:
     check("motor: kapı reddi → yürütücü çalışmaz", "onay vermedi" in r3 and len(ran3) == 1, r3)
     check("REGISTRY.get yalnız çalışma alanına hapsedilmiş araç (T4: gorev-yalnız araç dış sayılır)", dis)
 
-    # source audit: `.yurut(` only in the two gated call sites
-    izinli = {("core/brain_exec.py", "_dispatch_tool"), ("core/task_engine/step_runner.py", "_tek_karar_yurut")}
+    # source audit: `.yurut(` only in the three gated call sites (the third: her life loop's `el`, behind `red_line`)
+    izinli = {("core/brain_exec.py", "_dispatch_tool"), ("core/task_engine/step_runner.py", "_tek_karar_yurut"),
+              ("core/mind/self_act.py", "_el")}
     bulunan = set()
     for p in ROOT.rglob("*.py"):
         rel = p.relative_to(ROOT).as_posix()
@@ -356,7 +359,7 @@ def test_exactly_once() -> None:
         if mod_level and not any(r == rel for r, _f in bulunan):
             bulunan.add((rel, "<modül>"))
     # nested functions report their outer function too; keep only the innermost names we allow
-    check("kaynak denetimi: `.yurut(` yalnız iki kapılı çağrı yerinde", {b for b in bulunan if b not in izinli}
+    check("kaynak denetimi: `.yurut(` yalnız üç kapılı çağrı yerinde", {b for b in bulunan if b not in izinli}
           == set() and izinli <= bulunan, str(sorted(bulunan)))
 
 

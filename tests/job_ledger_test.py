@@ -43,7 +43,7 @@ for _k in [k for k in os.environ if k.endswith("_API_KEY") or k.endswith("_API_K
     os.environ.pop(_k, None)
 
 PASS = 0
-CANCEL_LINE = "Tamam, işlemi durdurdum."
+from core.turn.lane import CANCEL_MARK as CANCEL_LINE   # 6c: a mark, not a sentence (brain.CANCEL_LINE is the same)
 
 
 def check(cond, msg):
@@ -148,9 +148,11 @@ def ledger_begin_and_finish_by_id():
     # Durdurulan tur: iş "durduruldu" (açık; Eray isterse sonra kapatır ya da sürdürür).
     tid = _start("raporu indir")
     rid = C.running_id()
-    C.on_turn_done("raporu indir", CANCEL_LINE, [], task_id=tid, cancelled=True)
+    stopped = C.on_turn_done("raporu indir", CANCEL_LINE + " (Not: geri aldım.)", [], task_id=tid, cancelled=True)
     check(_ledger(C)[rid][1] == "durduruldu" and any(j["is_id"] == rid for j in C.open_jobs()),
           f"durdurulan iş açık kalır (durduruldu): {_ledger(C)}")
+    check(CANCEL_LINE not in str(stopped.get("last", "")) and "geri aldım" in str(stopped.get("last", "")),
+          f"6c: iptal işareti işin 'last' sözü olmaz, notu kalır: {stopped}")
     # Hata: tur başında açılan iş "çalışıyor"da kalmaz.
     from core.turn import lane as L
 
@@ -824,7 +826,7 @@ def _text_mode_run(scenario, tool_sec=3.0):
     j = M._fake_jarvis(lambda *a, **k: "", [])
     _scripted(M, j, _ToolMsg([_TC(1, "open_target", '{"target": "youtube"}')]), "Açtım.")
     j._needs_approval = lambda name, args: False
-    j.quick_status_reply = lambda said, status: "YouTube'u açıyorum."
+    j.quick_status_reply = lambda said, status, anlam_box=None: "YouTube'u açıyorum."
     cap, log = {}, []
     tool_in, tool_out = threading.Event(), threading.Event()
     t0 = [0.0]
@@ -1066,10 +1068,10 @@ def r9_4_stop_during_verification():
 
 
 def r10_1_spoken_answer_saved_when_stopped_during_critic():
-    """R10-1: sesli modda araç turunun son cevabı denetimden ÖNCE söylenir. Eray denetim sürerken sözü keserse
-    (yeni istek / "dur") Lucy'nin SÖYLEDİĞİ cevap geçmişe yazılır (sonraki tur onu bilir, "ne dedin?" onu bulur);
-    görülmeyen/söylenmeyen denetim notu yazılmaz, tur yine iptal sonucu döner. Hiçbir şey söylenmediyse (yazılı mod)
-    R9-4 aynen: kayıt yok."""
+    """R10-1 (contract changed 12-13, cause 8): a judged tool turn's final answer is voiced only AFTER the critic,
+    so a rejected "yaptım" is never heard. If Eray stops her while the critic runs, nothing was said and nothing is
+    saved (R9-4), the turn returns the cancel result and the job is stopped. Without a stop the answer is voiced
+    once, after the verdict, and saved."""
     from core import agent_events as E
     from core import brain as B
     from core.agents.critic import Verdict
@@ -1115,18 +1117,11 @@ def r10_1_spoken_answer_saved_when_stopped_during_critic():
             check(out == reply and saved == [reply] and said == reply and lucy_reply.call_count == 1,
                   f"{case}: söz kesilmezse cevap kaydedilir: {out!r} {saved} {said!r}")
             check([x["status"] for x in C._ITEMS] == ["yapıldı"], f"{case}: iş yapıldı: {_ledger(C)}")
-        elif voice:
-            check(said == reply, f"{case}: cevap denetimden önce söylendi: {spoken}")
-            check(out == CANCEL_LINE, f"{case}: kesilen tur iptal sonucu döner: {out!r}")
-            check(saved == [reply] and remembered == [reply], f"{case}: söylenen cevap geçmişe/belleğe yazılır "
-                                                             f"(denetim notu yok): {saved} {remembered}")
-            check([c.args[0] for c in lucy_reply.call_args_list] == [reply], f"{case}: ruh hali söylenen cevabı "
-                                                                            f"işler: {lucy_reply.call_args_list}")
+        else:   # 12-13: the answer waits for the verdict, so a stop during the critic leaves nothing said
+            check(out == CANCEL_LINE and not saved and not remembered and lucy_reply.call_count == 0 and not spoken,
+                  f"{case}: denetim sürerken kesilen cevap söylenmez, kaydedilmez (R9-4): {out!r} {saved} {spoken}")
             check(not rolled and [x["status"] for x in C._ITEMS] == ["durduruldu"],
                   f"{case}: geri alma yok, iş durduruldu: {rolled} {_ledger(C)}")
-        else:
-            check(out == CANCEL_LINE and not saved and lucy_reply.call_count == 0 and not spoken,
-                  f"{case}: söylenmeyen cevap (yazılı mod) kaydedilmez (R9-4): {out!r} {saved}")
 
 
 def r10_2_console_close_during_approval():

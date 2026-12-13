@@ -1,0 +1,54 @@
+/* The stage: the surface beside her + subtitles (frontend/js/stage.js; state authority core/stage.py). Separate from the body
+   page's own CSS. Used by /static/stage.html (the two small desktop windows) and, inline, by the PC page. */
+:root { --st-bg: #1a1116; --st-bg2: #23161d; --st-line: rgba(255,255,255,.12); --st-tx: #f6eef0; --st-mut: #a8929a; --st-ac: #d81e45; }
+
+html[data-stage-page], html[data-stage-page] body { margin: 0; height: 100%; overflow: hidden; background: transparent !important; color: var(--st-tx);
+  font: 14px/1.5 system-ui, "Segoe UI", Roboto, sans-serif; }
+
+/* ---- the surface card ---- */
+.st-card { display: flex; flex-direction: column; box-sizing: border-box; width: 100%; height: 100%; min-height: 0; background: var(--st-bg);
+  border: 1px solid var(--st-line); border-radius: 14px; overflow: hidden; box-shadow: 0 8px 28px rgba(0,0,0,.45); }
+.st-head { display: flex; align-items: center; gap: 6px; padding: 8px 10px 8px 14px; background: var(--st-bg2); border-bottom: 1px solid var(--st-line); flex: none; }
+.st-title { flex: 1; min-width: 0; font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st-btn { flex: none; border: 1px solid var(--st-line); background: transparent; color: var(--st-tx); border-radius: 8px; padding: 3px 9px; font: inherit; font-size: 12px; cursor: pointer; }
+.st-btn:hover { background: rgba(255,255,255,.08); }
+.st-body { flex: 1; min-height: 0; overflow: auto; padding: 12px 14px; user-select: text; }
+.st-body.flush { padding: 0; overflow: hidden; background: #fff; }
+.st-body.img { display: flex; align-items: center; justify-content: center; background: #0b080a; }
+.st-body img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.st-body iframe { display: block; width: 100%; height: 100%; border: 0; background: #fff; }
+.st-note { color: var(--st-mut); font-size: 12px; }
+
+/* markdown (stage_md.js) */
+.st-body h1, .st-body h2, .st-body h3, .st-body h4 { margin: .9em 0 .35em; line-height: 1.25; }
+.st-body h1 { font-size: 1.35em; } .st-body h2 { font-size: 1.2em; } .st-body h3 { font-size: 1.07em; }
+.st-body p { margin: .5em 0; } .st-body ul, .st-body ol { margin: .4em 0; padding-left: 1.4em; }
+.st-body blockquote { margin: .5em 0; padding: 2px 10px; border-left: 3px solid var(--st-ac); color: var(--st-mut); }
+.st-body code { background: rgba(255,255,255,.08); border-radius: 4px; padding: 1px 4px; font: 12.5px/1.4 Consolas, "Cascadia Mono", monospace; }
+.st-body pre { background: #0b080a; border: 1px solid var(--st-line); border-radius: 8px; padding: 10px 12px; overflow: auto; margin: .6em 0; }
+.st-body pre code { background: none; padding: 0; white-space: pre; }
+.st-body pre.plain { white-space: pre-wrap; word-break: break-word; font: 13px/1.5 inherit; background: none; border: 0; padding: 0; margin: 0; }
+.st-body pre .st-lang { display: block; color: var(--st-mut); font-size: 11px; margin-bottom: 6px; }
+.st-body hr { border: 0; border-top: 1px solid var(--st-line); margin: .9em 0; }
+.st-body .tbl { overflow: auto; margin: .6em 0; }
+.st-body table { border-collapse: collapse; font-size: 13px; }
+.st-body th, .st-body td { border: 1px solid var(--st-line); padding: 4px 9px; text-align: left; vertical-align: top; }
+.st-body th { background: rgba(255,255,255,.06); }
+.st-body .lnk { color: #ff6f8d; text-decoration: underline; }
+.st-body .lnkurl { color: var(--st-mut); }
+
+/* ---- subtitles ---- */
+.st-sub { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: center; padding: 0 10px; pointer-events: none; }
+.st-sub span { display: inline-block; max-width: 100%; box-sizing: border-box; padding: 7px 16px; border-radius: 12px; background: rgba(11,8,10,.78); color: #fff;
+  font-size: 18px; line-height: 1.35; text-align: center; text-shadow: 0 1px 2px #000; opacity: 0; transition: opacity .35s ease; }
+.st-sub.on span { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .st-sub span { transition: none; } }
+
+/* ---- standalone windows (stage.html) ---- */
+html[data-stage-page] #stSurface { position: fixed; inset: 0; }
+html[data-stage-page] #stSub { position: fixed; }
+html[data-stage-role="panel"] #stSub, html[data-stage-role="subtitle"] #stSurface { display: none; }
+
+/* ---- inline on the PC page: a card beside her (she is centered in the stage; the card takes its right side) ---- */
+#stageWrap > #stSurface { position: absolute; top: 12px; right: 12px; bottom: 12px; width: clamp(220px, calc(50% - 150px), 420px); z-index: 6; }
+#stageWrap > #stSub { bottom: 18px; z-index: 6; }

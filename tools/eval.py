@@ -1,7 +1,7 @@
 """Lucy değerlendirme seti: sürümler arası kalite regresyonunu SAYIYLA görmek için.
 
 İki katman:
-  * Çevrimdışı (varsayılan, ağ/LLM yok, ~1 sn): hitap filtresi, etkinlik sınıflandırma,
+  * Çevrimdışı (varsayılan, ağ/LLM yok, ~1 sn): etkinlik sınıflandırma,
     bellek geri çağırma recall@k (geçici veritabanı, yalnız leksikal), unutma komutu.
   * Canlı (`--live`, gerçek LLM, ücretli): görev turları + "bellekteki bilgiyi kullanıyor mu"
     + kişilik/üslup (LLM hakem 1-5). Üretim sohbet geçmişi/belleği kirlenmez (geçici DB).
@@ -29,21 +29,6 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 OUT_DIR = BASE_DIR / "logs" / "eval"
 
 # ---------------------------------------------------------------- çevrimdışı vakalar
-# (metin, Lucy'ye mi?) — kullanıcı kuralı: yalnız cümle BAŞINDAKİ bilinen hitap başkasına sayılır.
-ADDRESSEE_CASES = [
-    ("Lucy senin annen var mı", True),
-    ("bu köpeğin annesi çok tatlıymış", True),
-    ("annem gelecek akşam", True),
-    ("bugün hava nasıl", True),
-    ("Lucy, anne bak", True),
-    ("Anne kapıyı kapat", False),
-    ("Abi bak şuna", False),
-    ("Annem, yemek hazır mı", False),
-    ("Kanka yarın maç var mı", False),
-    ("hocam bunu yarın teslim edeyim mi", False),
-    ("sana söylemedim", False),
-]
-
 # (başlık, boşta_sn, ses, tam_ekran, son_sohbetten_sn) -> etkinlik
 ACTIVITY_CASES = [
     (("Zoom Meeting", 0, 0, False, 999), "görüşme"),
@@ -107,13 +92,6 @@ LANE_CASES = [
 # ADR-043 A3c: "her şeyi unut" anlamdan → `forget_all_memory` aracı + konuşmalı onay. Sözün anlamı (ör. "beni unutma
 # ne olur" bir istek değildir) tools/understand_eval'de ölçülür; burada güvenlik sözleşmesi ölçülür.
 FORGET_CASES = ("onay zorunlu", "onay sorusu geri alınamazlığı söyler", "kelimeyle unutma yolu yok")
-
-
-def suite_addressee() -> dict:
-    from soul.addressee import is_for_jarvis
-
-    fails = [t for t, want in ADDRESSEE_CASES if is_for_jarvis(t) != want]
-    return {"score": 1 - len(fails) / len(ADDRESSEE_CASES), "n": len(ADDRESSEE_CASES), "fails": fails}
 
 
 def suite_activity() -> dict:
@@ -214,7 +192,7 @@ def suite_affect() -> dict:
     return {"score": 1 - len(fails) / len(AFFECT_CASES), "n": len(AFFECT_CASES), "fails": fails}
 
 
-OFFLINE_SUITES = {"addressee": suite_addressee, "activity": suite_activity, "lane": suite_lane,
+OFFLINE_SUITES = {"activity": suite_activity, "lane": suite_lane,
                   "memory_recall": suite_memory, "forget": suite_forget, "affect": suite_affect}
 
 
@@ -345,7 +323,7 @@ def main(argv=None) -> int:
     ap.add_argument("--no-save", action="store_true")
     args = ap.parse_args(argv)
     if args.dry:
-        print(f"Çevrimdışı: hitap {len(ADDRESSEE_CASES)}, etkinlik {len(ACTIVITY_CASES)}, şerit {len(LANE_CASES)}, "
+        print(f"Çevrimdışı: etkinlik {len(ACTIVITY_CASES)}, şerit {len(LANE_CASES)}, "
               f"bellek {len(MEMORY_QUERIES)}, unutma {len(FORGET_CASES)}")
         print(f"Canlı: görev {len(TASKS)}, bellek kullanımı {len(LIVE_MEMORY)}, üslup {len(PERSONA_CASES)}")
         return 0

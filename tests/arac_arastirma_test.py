@@ -26,7 +26,6 @@ _TMP = Path(tempfile.mkdtemp(prefix="jarvis_test_arac_arastirma_"))
 os.environ["JARVIS_LOG_DIR"] = os.environ.get("JARVIS_LOG_DIR") or str(_TMP / "logs")
 os.environ["JARVIS_TOOL_EFFECTS_FILE"] = str(_TMP / "tool_effects.json")
 os.environ["JARVIS_MOVED_PATHS_FILE"] = str(_TMP / "moved_paths.json")
-os.environ["JARVIS_LUCY_ACCOUNTS_FILE"] = str(_TMP / "lucy_accounts.json")
 _DL = _TMP / "Downloads"
 _DL.mkdir()
 os.environ["JARVIS_KNOWN_DOWNLOADS"] = str(_DL)
@@ -111,15 +110,20 @@ def test_yurutuculer() -> None:
         kayit.get("browser_read").yurut({}, b)
     check("browser_read: bölüm 0", calls[-1] == ("browser_read", 0), str(calls))
     seen: dict = {}
+    seen_kw: dict = {}
 
     def fake_arastir(soru, baglam="", cancel_event=None, **kw):
         seen.update(soru=soru, baglam=baglam, ev=cancel_event)
+        seen_kw.update(kw)
         return {"durum": "yeterli", "ozet": "özet", "bulgular": [], "kaynaklar": []}
 
     with patch("tools.research.arastir", fake_arastir):
         r = kayit.get("web_research").yurut({"soru": "x nedir", "baglam": "c"}, b)
     check("web_research: soru, bağlam, iptal olayı; sonuç metni",
           seen == {"soru": "x nedir", "baglam": "c", "ev": "EV"} and "özet" in str(r), str((seen, r)))
+    check("web_research: Eray'ın kendi sözü (turun sorusu) ve ilerleme alıcısı geçer",
+          seen_kw.get("istek") == "q" and callable(seen_kw.get("on_progress")), str(seen_kw))
+    seen_kw["on_progress"]("deneme olgusu")   # the sink never raises (log + event bus)
     check("web_research boş soru çalışmaz", "boş" in str(kayit.get("web_research").yurut({"soru": " "}, b)))
 
     dl: list = []

@@ -253,9 +253,9 @@ def is_parcacigi():
     check(abs(U.level("ic_ses", now=T0) - 4.0) < 1e-6, "eşzamanlı beslemeler kaybolmaz (RLock)")
 
 
-# ---------------------------------------------------------------- Y1 (ADR-058): yasam section, tatmin
-# Golden values recorded BEFORE Y1 Task 2 (fixed raw, three seeds). The `yasam` section and `irade.amac_tau_sn` come
-# from a separate drift stream merged in `_params()` (pre-flight D14): `_compute` output must stay byte-identical.
+# ---------------------------------------------------------------- drift streams; one mind deleted `yasam` / `ozerklik`
+# Golden values recorded BEFORE Y1 Task 2 (fixed raw, three seeds): `_compute` output must stay byte-identical. The
+# `ritim` section (Eray's rhythm) comes from its own drift stream merged in `_params()`.
 _HAM = {"gunluk_kayma": 0.15, "ozerklik": {"k": 0.0012}, "besleme": {"hareket_davet": 2.5}}
 _GOLDEN = {
     "2026-11-21": ("3257608c6079693b0effa6ab2ef9bd4b4bbc0614c8a94f48b3ae74a966e80b25",
@@ -289,8 +289,8 @@ def _digest(out):
 
 def kayma_dizisi_korunur():
     U = _fresh()
-    ekli = {**_HAM, "yasam": {"momentum": 0.9, "onem": {"konus": 2.0}}, "irade": {"amac_tau_sn": 99.0}}
-    for seed, (digest, davet, ozk) in _GOLDEN.items():
+    ekli = {**_HAM, "ritim": {"pay": 0.9}}
+    for seed, (digest, davet, _ozk) in _GOLDEN.items():
         out = U._compute(_HAM, seed)
         # Step 5 MM5: `haber` is computed LAST in _compute; every earlier value keeps its drift (digest without it).
         check(set(out["kanallar"].pop("haber")) == {"tau_sn", "k", "kismi_tuketim", "zemin_esigi"},
@@ -298,17 +298,15 @@ def kayma_dizisi_korunur():
         check(_digest(out) == digest, f"_compute drift sequence unchanged ({seed})")
         ek = U._compute(ekli, seed)
         ek["kanallar"].pop("haber")
-        check(_digest(ek) == digest, f"yasam/amac_tau_sn in raw do not touch _compute ({seed})")
+        check(_digest(ek) == digest, f"ritim in raw does not touch _compute ({seed})")
         check(out["besleme"]["hareket_davet"] == davet, f"besleme.hareket_davet byte-equal ({seed})")
-        check(U._ozerklik(_HAM, seed)["k"] == ozk, f"ozerklik stream byte-equal ({seed})")
-        # Live persona: params() minus the new keys is exactly _compute + the ozerklik stream.
+        # Live persona: params() minus the separate streams is exactly _compute.
         U.set_seed_for_tests(seed)
         p = U.params()
         raw = U._raw()
-        check(p.pop("ozerklik") == U._ozerklik(raw, seed), f"params()['ozerklik'] unchanged ({seed})")
-        check("yasam" in p and "amac_tau_sn" in p["irade"], "new keys present")
-        p.pop("yasam")
-        p["irade"].pop("amac_tau_sn")
+        check("ozerklik" not in p and "yasam" not in p and "amac_tau_sn" not in p["irade"],
+              f"one mind: no scoring / ripening params left ({seed})")
+        check(p.pop("ritim") == U._ritim(raw, seed), f"params()['ritim'] from _ritim ({seed})")
         # C4: the merak stream (separate drift, pre-flight B1) is merged in params(); _compute stays untouched.
         mk = U._merak(raw, seed)
         check(p["kanallar"].pop("merak") == mk["kanallar"]["merak"], f"params() merak channel from _merak ({seed})")
@@ -436,36 +434,24 @@ def tanima_kaymasi():
     check(U._hatira({"hatira": {"onem": {"guclu": 5}}}, "x")["hatira"]["onem"]["guclu"] <= 1.0, "hatira.onem capped")
 
 
-def yasam_bolumu():
+def ritim_bolumu():
     U = _fresh()
     U.set_seed_for_tests("a")
-    pa = U.params()
-    y = pa["yasam"]
-    for key in ("onem", "momentum", "taban_bant", "kararsizlik", "keskinlik", "efor", "egriler", "sevgi", "doyma",
-                "aliskanlik", "ritim", "keyif", "merak"):
-        check(key in y, f"params()['yasam'] has {key}")
-    check(y["egriler"]["istek"]["tur"] == "kuvvet", "curve type kept as string")
-    check("hareketlilik" in y["ritim"] and "canlilik" not in y["ritim"], "rhythm table key is hareketlilik")
-    check(pa["irade"]["amac_tau_sn"] > 0, "irade.amac_tau_sn present")
+    r = U.params()["ritim"]
+    for key in ("pay", "alt", "ust", "guven_tau_gun", "genislik_sa", "hareketlilik"):
+        check(key in r, f"params()['ritim'] has {key}")
     U.set_seed_for_tests("b")
-    check(U.params()["yasam"]["momentum"] != y["momentum"], "momentum drifts between seeds")
-    check(0.0 < y["taban_bant"] <= 0.5, "band fuse")
-    check(all(0.0 <= v <= 1.0 for v in y["ritim"]["hareketlilik"].values()), "liveliness table within 0..1")
-    check(y["ritim"]["alt"] <= y["ritim"]["ust"], "rhythm alt <= ust")
+    check(U.params()["ritim"]["pay"] != r["pay"], "rhythm share drifts between seeds")
+    check(all(0.0 <= v <= 1.0 for v in r["hareketlilik"].values()), "liveliness table within 0..1")
+    check(r["alt"] <= r["ust"], "rhythm alt <= ust")
 
 
-def yasam_yedek():
+def ritim_yedek():
     U = _fresh()
-    out = U._yasam({}, "x")
-    check(out["yasam"]["egriler"]["istek"]["tur"] == "kuvvet", "fallback curves")
-    check(out["yasam"]["taban_bant"] <= 0.5, "fallback band fuse")
-    check(out["irade"]["amac_tau_sn"] > 0, "fallback amac_tau_sn")
-    bozuk = U._yasam({"gunluk_kayma": 0.15, "yasam": {"taban_bant": 9.0, "momentum": "x", "egriler": {"istek": 3},
-                                                       "ritim": {"alt": 0.9, "ust": 0.2}}}, "x")
-    check(bozuk["yasam"]["taban_bant"] <= 0.5, "band fuse holds on broken persona")
-    check(isinstance(bozuk["yasam"]["momentum"], float), "broken value → fallback")
-    check(bozuk["yasam"]["egriler"]["istek"]["tur"] == "kuvvet", "broken curve → fallback")
-    check(bozuk["yasam"]["ritim"]["alt"] <= bozuk["yasam"]["ritim"]["ust"], "alt <= ust on broken persona")
+    out = U._ritim({}, "x")
+    check(out["genislik_sa"] > 0 and out["alt"] <= out["ust"], "fallback rhythm")
+    bozuk = U._ritim({"gunluk_kayma": 0.15, "ritim": {"pay": "x", "alt": 0.9, "ust": 0.2}}, "x")
+    check(isinstance(bozuk["pay"], float) and bozuk["alt"] <= bozuk["ust"], "broken persona -> fallback, alt <= ust")
     from soul import persona
 
     old = persona.PERSONA_PATH
@@ -473,32 +459,10 @@ def yasam_yedek():
         persona.PERSONA_PATH = ROOT / "config" / "__yok__.yaml"
         U.reset_for_tests()
         U.set_seed_for_tests("x")
-        p = U.params()
-        check(p["yasam"]["taban_bant"] <= 0.5 and p["yasam"]["egriler"]["istek"]["tur"] == "kuvvet",
-              "persona unreadable → fallback, no crash")
-        check(persona.yasam() == {"etkinlikler": {}}, "persona.yasam() empty catalog when unreadable")
+        check(U.params()["ritim"]["alt"] <= U.params()["ritim"]["ust"], "persona unreadable → fallback, no crash")
     finally:
         persona.PERSONA_PATH = old
         U.reset_for_tests()
-
-
-def tatmin():
-    U = _fresh()
-    U.feed("hareket", 1.0, "x", now=T0)
-    U.tatmin("hareket", 0.4, now=T0)
-    check(abs(U.level("hareket", now=T0) - 0.6) < 1e-12, "tatmin 0.4 → level 0.6")
-    U.tatmin("hareket", 1.5, now=T0)
-    check(U.level("hareket", now=T0) == 0.0, "share clamped to 1 → 0")
-    U.feed("yorum", 1.0, "x", now=T0)
-    U.tatmin("yorum", float("nan"), now=T0)
-    check(abs(U.level("yorum", now=T0) - 1.0) < 1e-12, "nan share ignored")
-    U.tatmin("yorum", -0.5, now=T0)
-    check(abs(U.level("yorum", now=T0) - 1.0) < 1e-12, "negative share clamps to 0")
-    try:
-        U.tatmin("yok", 0.5)
-        check(False, "unknown channel must raise")
-    except ValueError:
-        check(True, "unknown channel rejected")
 
 
 def jest_kanali():
@@ -573,11 +537,9 @@ def dalma_kanali():
 def persona_katalog():
     from soul import persona
 
-    cat = persona.yasam()
-    check(isinstance(cat, dict) and isinstance(cat.get("etkinlikler"), dict), "persona.yasam() shape")
-    g = cat["etkinlikler"].get("gezinmek") or {}
-    check(g.get("fiil") == "gez" and abs(float(g.get("sevgi")) - 0.6) < 1e-12, "gezinmek row from persona")
-    check("yasam" in persona.DEFAULTS, "yasam in persona.DEFAULTS")
+    check(not hasattr(persona, "yasam") and "yasam" not in persona.DEFAULTS,
+          "one mind: no hobby catalogue in persona (what she likes is prose in identity)")
+    check("Sevdiğin şeyler" in persona.identity(), "her likes are character prose")
 
 
 def kaynak_denetimi():
@@ -599,9 +561,8 @@ def main():
     merak_kanali()
     merak_yedek()
     tanima_kaymasi()
-    yasam_bolumu()
-    yasam_yedek()
-    tatmin()
+    ritim_bolumu()
+    ritim_yedek()
     jest_kanali()
     dalma_kanali()
     persona_katalog()

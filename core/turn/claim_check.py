@@ -1,12 +1,15 @@
 """Tool-lane claim check (live session 1, 2026-11-22): principle 11, "a command is not proof of success", for the
 tool lane's FINAL answer.
 
-The chat-lane `ClaimGate` (core/mind/claims.py) catches an action claim with no tool ("kapattım") and re-runs the turn
-in the tool lane. That lane's final answer was not checked: the model answered "Kapattım." with zero tool calls and
-Notepad stayed open. Here the same `claims_action` reading is reused (no new verb list, ADR-043): when the tool lane
-ends with an action claim while no tool ran this turn, the draft is NOT spoken; the model is told nothing was done and
-either calls the tool now or says honestly that it did not do it. The decision stays the model's; this only refuses
-to voice an unbacked claim. No canned line (ADR-010).
+The model answered "Kapattım." with zero tool calls and Notepad stayed open. When the tool lane ends with an action
+claim while no tool ran this turn, the draft is NOT spoken; the model is told nothing was done and either calls the
+tool now or says honestly that it did not do it. The decision stays the model's; this only refuses to voice an
+unbacked claim. No canned line (ADR-010).
+
+NOTE (2026-11-30): the claim is still read with `core.mind.claims.claims_action`, a word list. The chat-lane gate that
+shared it was removed (ADR-043; the lane is the understanding's call). This tool-lane net is the remaining word
+reading of her own speech: it never changes a lane (worst case one extra correction round), but it is a debt to
+replace with a model-layer check (open follow-up, 2026-11-30).
 """
 from __future__ import annotations
 

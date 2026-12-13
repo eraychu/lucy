@@ -28,6 +28,7 @@ from voice.listener import JarvisListener, extract_wake_command
 from voice.listener import log_barge_cut as _log_barge_cut, voice_hint_hooks as _voice_hint_hooks
 from voice.speaker import JarvisSpeaker
 from core import config as _config
+from core.understanding import sleep_hearing as _sleep_hearing
 
 # ADR-043 A3a / tur 7: araya giren sözde kelime kapısı yok (ses ve yazılı yol aynı: _understand_interruption).
 from mind.intent_patterns import (
@@ -41,13 +42,51 @@ from mind.console_io import (
     _console_answer, _console_approval, _console_exit, _interrupt_running, _queued_approval, _refuse_pending,
 )
 from mind.turn_control import (
-    _add_to_turn, _after_stop, _ask_clarification, _interruption_change_reply, _leftover_addenda, _reply_if_only_change,
-    _start_understanding, _stop_task, _take_understanding, _text_turn_control, _turn_running, _understand_interruption,
+    _add_to_turn, _addressed_understood, _after_stop, _ask_clarification, _interruption_change_reply, _leftover_addenda,
+    _note_unread, _queue_next, _queue_unclear, _reply_if_only_change, _start_understanding, _stop_task, _take_understanding, _text_turn_control, _turn_running,
+    _unanswered_notes, _understand_interruption, _unclear_repeat,
 )
 
 
 # Lucy'nin son cümlesi soruysa bu süre içinde gelen "evet/tamam" bir CEVAPTIR.
 ANSWER_WINDOW_SEC = 180.0
+
+
+def _end_of_speech_sec() -> float:
+    """Silence that ends an utterance in the main (awake / asleep) listening: `ses.sessizlik_sn` (engineering; floor 0.3 s
+    so a bad value cannot cut every word in two). The task / approval / interjection listens keep their own shorter values."""
+    try:
+        return max(0.3, float(_config.get("ses.sessizlik_sn")))
+    except (KeyError, TypeError, ValueError):
+        return 1.0
+
+
+def _tell_job(box_i, said, live_reply=""):
+    """A live line answered his interjection while a tool job runs: the job learns what was said and what she already
+    said aloud (addenda box, read at the start of its next agent round), so its own answer neither repeats nor
+    contradicts it. The words go in under kaynak "durum": the understanding layer did NOT read them as a request, so they
+    are not added to the job's request (no `provenance.extend`; TV / bystander audio must not widen what the job may do).
+    Words the understanding could not read at all (`anlam` None: timeout / invalid output) do not touch the job.
+    NOT registered in `ek_keys`: the box is a note to the running turn, a leftover must never come back as a new turn.
+    No turn key (turn not in the ledger) → nothing is pushed. Returns the turn key the note went under ("" = nothing pushed):
+    the loop settles the unread notes at its turn close (`turn_control._unanswered_notes`)."""
+    from core.turn import addenda, chat_escape
+    key = str((box_i or {}).get("key") or "")
+    if (box_i or {}).get("anlam") is None or not key or not " ".join(str(said or "").split()):
+        return ""
+    # W2-4b SHOULD-1: words the understanding did not read as clearly said to her are no "Eray said": the job sees the truthful label
+    addenda.push(key, str(said or ""), "durum", karsilik=str(live_reply or ""),
+                 belirsiz=chat_escape.foreign_words(box_i["anlam"], str(said or "")))
+    return key
+
+
+def _commit_live(line):
+    """The live line is being handed to the speaker (voice) / printed (typed): only now does it count as said — the tag
+    owners, the repeat-guard memory and the exchange record of `live_voice.status_reply(commit=False)` are written. A plain
+    string (a stand-in, an old caller) has nothing to commit."""
+    commit = getattr(line, "commit", None)
+    if callable(commit):
+        commit()
 
 
 def _awaiting_answer(min_id=0, now=None):
@@ -187,6 +226,7 @@ def run_text_mode(jarvis):
         approval_q = queue.Queue()
         result_box = {"answer": "", "error": None}
         ek_keys = []   # CT1 B5: süren işe ek söz konan (tur, iş) kimlikleri
+        told = []      # interjections the live status line handled (see `_unanswered_notes`)
 
         def on_status_update(txt):
             task_status["text"] = txt
@@ -262,9 +302,16 @@ def run_text_mode(jarvis):
                 box_i, act = _understand_interruption(said, prompt_text, task_status["text"], pause_event.is_set(),
                                                       worker=t)
             if act == "hizli":
-                from core.understanding.turn import run_quick
-                # CT1: hızlı yoldan yapılamadı → söz ek olur (süren iş ölmez, söz kaybolmaz)
-                act = "surdur" if all(d["ok"] for d in run_quick(box_i["anlam"])) else "ekle"
+                from core.understanding.turn import quick_done, repeat_only, run_quick
+                # CT1: hızlı yoldan yapılamadı → söz ek olur (süren iş ölmez, söz kaybolmaz); an empty result is not "done"
+                if repeat_only(box_i["anlam"]):   # a bare "tekrarla" is the loop's reflex (`run_quick` skips it): her last line again, the job goes on
+                    prev = jarvis.last_reply()
+                    if prev:
+                        print(f"\nLUCY (TEKRAR) > {prev}")
+                        send_chat("assistant", prev, tur="tekrar")
+                    act = "surdur"
+                else:
+                    act = "surdur" if quick_done(run_quick(box_i["anlam"])) else "ekle"
             if act == "kapan":   # iş durur (defterde durduruldu), sonra program kapanır
                 _stop_task(cancel_event, box_i, neden=f"Eray programı kapattı: «{said}»")
                 pause_event.clear()
@@ -299,14 +346,23 @@ def run_text_mode(jarvis):
                 pause_event.clear()
                 print("\n[LUCY] Göreve devam ediliyor.")
             elif act == "durum" and not _interruption_change_reply(box_i["anlam"], said, None, box_i["applied"]):
-                print(f"\nLUCY (CANLI DURUM) > {jarvis.quick_status_reply(said, task_status['text'])}")
+                live_text = jarvis.quick_status_reply(said, task_status["text"], anlam_box=box_i)   # his own box: his holds in the line are his only if the words were hers
+                told.append({"key": _tell_job(box_i, said, live_text),   # the running job must know what he said and what she said
+                             "text": said, "aloud": bool((live_text or "").strip()), "box": box_i})
+                _commit_live(live_text)   # printed now: only now it counts as said
+                print(f"\nLUCY (CANLI DURUM) > {live_text}")
 
         active.pop("task", None)
         _refuse_pending(approval_q)   # döngü çıktı: karşılanmamış onay kalmaz (R13-2)
         t.join(timeout=2.0)
+        # (T6b MF1: unclear-addressee leftovers are not queued here: this loop has no gate, so they stay in `overheard`)
         left = _leftover_addenda(ek_keys, keep=cancel_event.is_set())   # CT1 B5 + final N2 (iptalde ek işte kalır)
         if left and not next_msg[0] and not cancel_event.is_set() and not exit_req[0]:
             next_msg[0] = left
+        quiet = _unanswered_notes(told)   # words nobody answered (live line silent, job never read them): the next turn
+        if quiet and not exit_req[0]:
+            for q_text, q_box in quiet:   # after what is already queued; one text keeps its understanding, two are joined
+                next_msg[0] = _queue_next(next_msg[0] or "", q_text, carried, q_box)
         if result_box["error"]:
             return f"Bir hata oluştu: {result_box['error']}"
         if cancel_event.is_set():
@@ -462,7 +518,7 @@ def _bind_watch_reactor(speaker, listener):
     try:
         from core import watch_react
 
-        def _speak(text):
+        def _speak(text, composed_at=None):   # composed_at: the frame's capture time (canli_soz), when known
             try:
                 if speaker is None or speaker.is_speaking():
                     return False
@@ -472,8 +528,10 @@ def _bind_watch_reactor(speaker, listener):
                 return False
             print(f"\n[İZLEME] {text}")
             # İzleme sesi sohbet cevabını ASLA kesmez: konuşma varsa yorum düşer.
-            if speaker.speak(text, block=False, interrupt=False) is False:
+            kw = {} if composed_at is None else {"composed_at": composed_at}
+            if speaker.speak(text, block=False, interrupt=False, **kw) is False:
                 return False
+            send_chat("assistant", text, tur="izleme")
             try:
                 set_state("speaking")
             except Exception:
@@ -558,8 +616,9 @@ def run_voice_mode(jarvis):
 
         def _jest(g):
             # C5 G1: the `jest` urge chose a gesture of her own (initiative decides; the shell only plays it).
-            _jb_jest.send_action(str(g), {}, source="auto")
-            return True
+            # Honest result: True only when the body took the move; a refusal is already in the ActionLedger as
+            # "not done" + reason, and `initiative.play_gesture` then neither remembers nor spends it.
+            return bool(_jb_jest.send_action(str(g), {}, source="auto"))
         # audible: Lucy'nin sesi çalıyor mu — canlı oynatma bayrağı (kendiliğinden söz bunu bekler).
         _initiative.register(jest=_jest, audible=speaker.is_speaking)
     except Exception:
@@ -575,6 +634,7 @@ def run_voice_mode(jarvis):
     carried = {}
     # ADR-043 A3a: son tur için Anlama kararı (cevap / yok_say / geri_bildirim / uyu / kapan / hizli).
     turn_decision = {"kind": None}
+    quick_ran = {"anlam": None}   # the understanding whose quick actions `_apply_turn_decision("hizli")` already ran (never again)
     active_task = {}   # süren görev: Ctrl+C onu durdurur (tur 9 R9-2)
     # Barge-in: ses algılanınca Jarvis anında susar; STT sonrası ya resume ya iptal.
     from core.turn.state import TurnState
@@ -600,7 +660,7 @@ def run_voice_mode(jarvis):
                     print(f"\n[DENETİM] Cevap reddedildi: {str(ev.get('reasons') or '')[:120]}")
                     set_state("thinking")
                 else:
-                    print(f"\n[DENETİM] Cevap onaylandı (puan {ev.get('score')}).")
+                    print(f"\n[DENETİM] Denetlenemedi ({ev.get('skipped')})." if ev.get("skipped") else f"\n[DENETİM] Cevap onaylandı (puan {ev.get('score')}).")
             elif kind == "observer_verdict":
                 v = str(ev.get("verdict") or "")
                 if v and v != "continue":
@@ -624,6 +684,11 @@ def run_voice_mode(jarvis):
                 barge_state.halt("kullanıcı araya girdi")
                 speaker.stop()
                 _log_barge_cut(listener)   # CT1 B4: ilk ses ipucu/tetik → ses kesildi (ms)
+                try:   # the sit she wrote after a walk belongs to the turn he just cut; it is not done at some later walk's end
+                    from core.mind import initiative as _ini
+                    _ini.drop_walk_sit()
+                except (ImportError, AttributeError):
+                    _swallowed()
             last_interrupt[0] = speaker.get_last_interrupt() or last_interrupt[0]
         except Exception:
             _swallowed()
@@ -673,6 +738,7 @@ def run_voice_mode(jarvis):
                 return "full"
             last_interrupt[0] = None
             print(f"\nLUCY (DEVAM) > {remaining}")
+            send_chat("assistant", remaining, tur="devam")
             _say(speaker, remaining, "devam")
             return "continue"
         if kind == "hizli":
@@ -683,9 +749,11 @@ def run_voice_mode(jarvis):
                 if not prev:
                     return "full"
                 print(f"\nLUCY (TEKRAR) > {prev}")
+                send_chat("assistant", prev, tur="tekrar")
                 _say(speaker, prev, "tekrar")
                 if len(anlam.hizli_eylem) == 1:
                     return "continue"
+            quick_ran["anlam"] = anlam   # a full turn that follows (below) must not run these again (`_late_verdict`)
             done = run_quick(anlam)
             if any(not d["ok"] and "güvenli listesinde değil" in d["sonuc"] for d in done):
                 return "full"
@@ -706,10 +774,57 @@ def run_voice_mode(jarvis):
                 send_chat("assistant", line)
                 _say(speaker, line, "hızlı iş")
             return "continue"
+        if kind == "hizli_gec":
+            return _apply_late_quick(anlam)
         return "full"
+
+    def _apply_late_quick(anlam):
+        """A quick action whose understanding arrived after her chat line began (`_late_verdict`): done now, silently (she
+        already spoke; no `generate_live_reaction` on success, so no double speech). `run_quick_late` skips what would repeat
+        (`tekrarla`, a gesture / walk her reply already did) and writes every failure to the action ledger, so her next turn
+        knows. A failure also gets ONE short deferred line made from the real outcome (`_say(..., interrupt=False)`: it never
+        cuts what is playing): she may have said "tamam" and must not be left having promised it.
+        (Under `beden.anlama_oynatir` off a `beden` / `git` item is not run here: her tags do it. Remove that part with the setting.)"""
+        from core.understanding.turn import run_quick_late
+
+        quick_ran["anlam"] = anlam
+        done = run_quick_late(anlam, turn_decision.get("t0") or 0.0)
+        ok_txt = "; ".join(f"{d['ad']} {d['nesne']}".strip() for d in done if d["ok"]) or "yok"
+        bad_txt = "; ".join(f"{d['ad']} {d['nesne']} ({d['sonuc'][:60]})" for d in done if not d["ok"])
+        print(f"\n[ANLAMA] geç gelen hızlı iş: yapılan: {ok_txt}; yapılamayan: {bad_txt or 'yok'}")
+        if not bad_txt:
+            return "continue"
+        try:
+            from core.live_voice import generate_live_reaction
+            line = generate_live_reaction(
+                f"Az önce bir şey söyledin ama Eray'ın istediği iş (anlama geç geldi) şöyle sonuçlandı. Yaptıkların (sistem "
+                f"doğruladı): {ok_txt}. Yapamadıkların: {bad_txt}. Söylediğin sözle çelişiyorsa kendi sözünle çok kısa ve "
+                "dürüst düzelt; yaptım deme. Söylenecek bir şey yoksa yalnız [SESSIZ] yaz.", fallback="")
+        except Exception:  # noqa: BLE001 — a line that cannot be made stays unsaid (the ledger fact still reaches her)
+            line = ""
+        if line:
+            print(f"\nLUCY > {line}")
+            send_chat("assistant", line)
+            _say(speaker, line, "geç hızlı iş", interrupt=False)
+        return "continue"
+
+    def _ask_late_unclear(text, answer):
+        """After a finished turn (`run_task_with_live_voice` flagged it, once): the understanding arrived too late to stop
+        the turn and read the words as unclear. She answered / spoke already; now she asks the clarifying question through
+        the same door as the voice path (`_ask_clarification`: one pending question, her own words), told what she said."""
+        anlam = turn_decision.get("unclear")
+        turn_decision["unclear"] = None
+        if anlam is None:
+            return
+        said = " ".join(str(answer or "").split())
+        _ask_clarification(anlam, text, speaker, note=f"Bu turda zaten şunu söyledin: «{said}»" if said else "", said=said)
 
     def run_task_with_live_voice(user_text, anlam_box=None, gate_turn=True):
         turn_decision["kind"] = None
+        turn_decision["late"] = False   # set by `_gate` when the understanding missed its wait (chat went on provisionally)
+        turn_decision["unclear"] = None   # the understanding, when the finished turn must still ask (`_late_unclear`)
+        turn_decision["after"] = None     # "uyu" | "kapan" | "hizli_gec" the late understanding asked for (`_late_verdict`)
+        turn_decision["t0"] = time.time()  # the turn began (a walk started since is hers already: `run_quick_late`)
         try:
             from soul.safety_shield import reset_kill_switch; reset_kill_switch()
         except Exception:
@@ -744,6 +859,7 @@ def run_voice_mode(jarvis):
         approval_q = queue.Queue()
         result_box = {"answer": "", "error": None, "next_text": None}
         ek_keys = []   # CT1 B5: süren işe ek söz konan (tur, iş) kimlikleri (tur sonunda tüketilmeyen ek alınır)
+        told = []      # interjections the live line handled (see `_unanswered_notes`): nothing he says may vanish
 
         def on_status_update(text):
             task_status["text"] = text
@@ -752,30 +868,122 @@ def run_voice_mode(jarvis):
             """Beyin şeridi kesinleştirdi (anlamdan). Tur cevap gerektirmiyorsa (başkasına söylendi, geri bildirim, hızlı
             iş, uyku…) False → beyin turu bitirir, hiçbir araç çalışmaz (A3a'nın araçtan önceki kapısı)."""
             mode["tool"] = lane in ("tool", "manage")
+            if mode["tool"] and state["streamed"]:
+                # Late understanding (lane.LaneGate): a chat sentence was already spoken before the lane was known. Close
+                # that stream so the work turn's own answer is voiced normally, not taken for "already said".
+                try:
+                    speaker.end_stream()
+                except (OSError, RuntimeError, AttributeError, ValueError):
+                    _swallowed()
+                state["streamed"] = False
             return _gate(wait_sec=0.0)
 
         def _gate(wait_sec=3.0):
             """ADR-043 A3a: tur Anlama'yla paralel başlar; konuşmadan/araç çalıştırmadan ÖNCE anlamın kararı beklenir.
             Söz Lucy'ye değilse, yalnız geri bildirimse ya da uyku/kapanma/hızlı işse tur sessizce iptal edilir."""
-            if anlam_box is None or not gate_turn:
+            if anlam_box is None:
+                return True
+            if not gate_turn:
+                # A typed / phone turn is for her whatever the addressee reading says, so nothing gates it; but an understanding
+                # that is ALREADY here and says "unclear" is applied like a voice turn's: she asks instead of answering first
+                # and asking after (review S4). No waiting here: a later arrival is `_late_unclear`'s.
+                # Only while nothing was said yet: an understanding that lands mid-stream must not cut a half-spoken answer
+                # and speak over it; it is the late path's (`_late_verdict` / `_late_unclear`, applied after the turn).
+                said_already = state["streamed"] or state["pending_sentences"] or state["resume_tail"]
+                if turn_decision["kind"] is None and anlam_box["ev"].is_set() and not said_already:
+                    from core.understanding.turn import decide_turn
+                    # A quick action he typed for her ("biraz kenara çekil") is done by the loop too, like a spoken one: the
+                    # chat lane has no hands for it and its `need_hands` is refused for a quick-action turn (live
+                    # 2026-12-12: she said a filler line and did not move).
+                    # (A `beden` / `git` item is her tags' since `beden.anlama_oynatir` is off: `decide_turn` answers "cevap" for
+                    # it, so this special case serves reflex items and the rollback only. Remove with beden.anlama_oynatir.)
+                    _typed = decide_turn(anlam_box["anlam"])
+                    if _typed in ("netlestir", "hizli"):
+                        turn_decision["kind"] = _typed
+                if turn_decision["kind"] in ("netlestir", "hizli"):
+                    cancel_event.set()
+                    return False
                 return True
             if turn_decision["kind"] is None:
                 anlam_box["ev"].wait(wait_sec)
                 from core.understanding.turn import decide_turn
-                turn_decision["kind"] = decide_turn(anlam_box["anlam"]) if anlam_box["ev"].is_set() else "cevap"
+                if anlam_box["ev"].is_set():
+                    turn_decision["kind"] = decide_turn(anlam_box["anlam"])
+                else:
+                    # The understanding did not arrive in time: chat goes on provisionally (kind stays "cevap" so no later
+                    # sentence waits again), but the turn is marked late: when the understanding lands it may still say
+                    # "unclear" (`_late_unclear`), and then Eray is asked instead of the turn just having been a chat line.
+                    turn_decision["kind"] = "cevap"
+                    turn_decision["late"] = True
             if turn_decision["kind"] != "cevap":
                 cancel_event.set()
                 return False
             return True
 
+        def _late_verdict():
+            """"uyu" | "kapan" | "hizli_gec" (or None) when the understanding of a turn whose chat line went on before it
+            arrived says Eray asked her to sleep / to close the program / for a quick action. "uyu" / "kapan": the 3 s timeout
+            fixed a spoken turn as "cevap" (`late`), so the loop applies the verdict after the turn through
+            `_apply_turn_decision` (it speaks its own line, which replaces the provisional chat line: that answer was to a
+            different question). "hizli_gec": a quick action (walk, body gesture, volume...) is done after the turn WITHOUT a new
+            spoken line, for a `late` spoken turn and a typed / phone turn (`gate_turn` False) alike: nothing else applies it
+            (the chat lane has no hands for it). Never for a turn that entered the tool lane (it does the work), one whose
+            quick actions the loop already ran (`quick_ran`: a quick path that handed the words to a full turn), or one that
+            only asks to repeat (`tekrarla` would speak). A late "not for her" / feedback changes nothing (what she said is
+            recorded, her clip is not cut; the brain's `_foreign` keeps the words out of his history)."""
+            if anlam_box is None or mode["tool"] or turn_decision["kind"] not in (None, "cevap"):
+                return None
+            late = bool(turn_decision.get("late"))
+            anlam = anlam_box.get("anlam") if anlam_box["ev"].is_set() else None
+            if anlam is not None and not cancel_event.is_set() and quick_ran["anlam"] is not anlam:
+                from core.understanding.turn import posture_with_quick
+                if posture_with_quick(anlam):
+                    # "otur ve sesi kıs": the turn went to her full reply (her posture tag is her hand), so the quick items
+                    # of the same words are done silently after it, not lost with the quick lane (review W2A S2).
+                    return "hizli_gec"
+            if not late and gate_turn:
+                return None
+            if anlam is None:
+                return None
+            from core.understanding.turn import decide_turn
+            kind = decide_turn(anlam)
+            if kind in ("uyu", "kapan"):
+                return kind if late else None
+            if kind == "hizli" and quick_ran["anlam"] is not anlam and any(h.ad != "tekrarla" for h in anlam.hizli_eylem):
+                return "hizli_gec"
+            return None
+
+        def _late_unclear():
+            """The finished turn's understanding (or None) when Eray's words were unclear to the understanding ("netlestir")
+            and the turn did not stop for it: chat went on before the understanding arrived (`late`), or the turn is typed /
+            from the phone (`gate_turn` False: nothing gates it). `decide_turn` answers "netlestir" for a work request it
+            could not read WITHOUT looking at `kime`: the words may have been for someone else or of unclear addressee too, so
+            the question carries that fact (`_ask_clarification`). Never for a turn that entered the tool lane, was cancelled,
+            or already stopped for the question (`_apply_turn_decision`: kind "netlestir")."""
+            if anlam_box is None or cancel_event.is_set() or mode["tool"]:
+                return None
+            if turn_decision["kind"] not in (None, "cevap") or not (turn_decision.get("late") or not gate_turn):
+                return None
+            anlam = anlam_box.get("anlam") if anlam_box["ev"].is_set() else None
+            if anlam is None:
+                return None
+            from core.understanding.turn import decide_turn
+            return anlam if decide_turn(anlam) == "netlestir" else None
+
         def on_sentence(sentence):
+            # False = this sentence's turn is cancelled / not for her / not a chat turn: `_wrap_directives` then lets none of
+            # the body tags riding on it (posture, gesture, emotion) act (review W2A M1). None = taken (spoken or queued).
             if cancel_event.is_set():
-                return
+                return False
             if not _gate():
-                return
+                return False
             # Araçlı uzun görevlerin çıktısını cümle cümle okuyup kilitleme; bitince harmanlayıp söyle
             if mode["tool"]:
                 return
+            # One line per sentence handed to the speaker from the stream: a turn may end with no `LUCY >` line (it returns
+            # nothing) and what she said aloud must still be in the console/log. A distinct label: `LUCY >` is the turn's
+            # answer line (the day digest reads it), this is the stream, so her words are never counted twice.
+            print(f"\nLUCY (AKIŞ) > {sentence}")
             if barge_state.halted:
                 # Ses kesildi ama LLM üretmeye devam ediyor: cümleyi kaybetme.
                 if state["streamed"]:
@@ -786,7 +994,7 @@ def run_voice_mode(jarvis):
             if not state["streamed"]:
                 # Kullanıcı konuşuyorsa akış başlamaz (False); cümleyi kaybetme,
                 # sonraki cümlede akış açılınca biriktirilenleri sırayla gönder.
-                if speaker.start_stream() is False:
+                if speaker.start_stream(composed_at=turn_decision.get("t0")) is False:   # canli_soz: she composed at the turn's start
                     state["pending_sentences"].append(sentence)
                     return
                 state["streamed"] = True
@@ -795,6 +1003,12 @@ def run_voice_mode(jarvis):
                 for item in pending:
                     speaker.push_stream(item)
             speaker.push_stream(sentence)
+
+        def _turn_is_hers():
+            """The gate without a sentence: a reply that is only body tags has no sentence to ask it (`_wrap_directives`)."""
+            return not cancel_event.is_set() and _gate()
+
+        on_sentence.gate_probe = _turn_is_hers
 
         def _resume_from_barge():
             """Kesilen cevabı kaldığı yerden sürdür; yeni üretilen cümleleri de ekle."""
@@ -818,7 +1032,7 @@ def run_voice_mode(jarvis):
                 speaker.clear_last_interrupt()
             except Exception:
                 _swallowed()
-            if speaker.start_stream() is False:
+            if speaker.start_stream(composed_at=turn_decision.get("t0")) is False:
                 # Kullanıcı hâlâ konuşuyor: metni kaybetme, sonra tekrar dene.
                 state["resume_tail"] = ([remaining] if remaining else []) + tail
                 return False
@@ -839,6 +1053,11 @@ def run_voice_mode(jarvis):
                 return
             state["last_cue_at"] = now
             print(f"\nLUCY (DURUM) > {progress_text}")
+            try:
+                from core import latency
+                latency.status_line()   # measurement only: the next audio start is this line, not an answer
+            except (ImportError, AttributeError):
+                _swallowed()
             speaker.speak(progress_text, block=False)
 
         def on_tool_start(tool_name):
@@ -855,6 +1074,11 @@ def run_voice_mode(jarvis):
             except Exception:
                 _swallowed()
             t_llm = time.monotonic()
+            try:   # the turn gate of a tags-only reply, on the thread that runs `ask` (the brain's timing wrapper hides `gate_probe`)
+                from core.turn import speech as _speech
+                _speech.set_gate_probe(_turn_is_hers)
+            except (ImportError, AttributeError):
+                _swallowed()
             try:
                 # Adım 4 köken: Eray'ın turu (ses / telefon / LAN token'lı istek; hepsi bu kuyruktan). Anlam sesli
                 # turda beyinle paralel netleşir → plan henüz yok: istek Eray'ın sözü, aileler boş. Yetki beynin
@@ -973,7 +1197,7 @@ def run_voice_mode(jarvis):
             # is_command kelime kapıları). İş arkada sürer; anlamayı beklemek güvenlidir. Davranış değişiklikleri
             # (sessizlik vb.) _start_understanding içinde uygulanır. Tur 7: süren iş defterdedir; vazgeç kimlikle (süren
             # işin kimliği → iş durur ve kapanır; başka işin kimliği → yalnız o kapanır, iş sürer). Yazılı modla aynı yol.
-            from core.understanding.turn import run_quick
+            from core.understanding.turn import quick_done, repeat_only, run_quick
             box_i, act = _understand_interruption(interruption, user_text, task_status["text"], pause_event.is_set(),
                                                   worker=t, hearing=getattr(listener, "last_hearing_hint", None))
             anlam_i = box_i["anlam"]
@@ -1006,11 +1230,19 @@ def run_voice_mode(jarvis):
                 _resume_from_barge()
                 continue
             if act == "hizli":
+                if repeat_only(anlam_i):   # a bare "tekrarla" is the loop's reflex (`run_quick` skips it): what she was saying goes on (the cut part again)
+                    if not _resume_from_barge() and not barge_state.halted:   # nothing was cut off (not "he is still talking"): her last line once more
+                        prev = jarvis.last_reply()
+                        if prev:
+                            print(f"\nLUCY (TEKRAR) > {prev}")
+                            send_chat("assistant", prev, tur="tekrar")
+                            _say(speaker, prev, "tekrar")
+                    continue
                 done_q = run_quick(anlam_i)
-                if all(d["ok"] for d in done_q):
+                if quick_done(done_q):
                     _resume_from_barge()
                     continue
-                act = "ekle"   # CT1: hızlı yoldan yapılamadı → söz ek olur (süren iş ölmez, söz kaybolmaz)
+                act = "ekle"   # CT1: hızlı yoldan yapılamadı (ya da hiçbir şey yapılmadı) → söz ek olur (süren iş ölmez, söz kaybolmaz)
             # CT1 B5 (ADR-049): yeni hedef eski işi iptal etmez — süren işe eklenir (iş sürer); süren iş yoksa söz
             # turun kendi sözüyle birleşir ya da (salt sohbette) kendi turunda ele alınır. Yazılı yolla aynı yardımcı.
             ek = _add_to_turn(interruption, user_text, box_i, t, anlam_box) if act == "ekle" else None
@@ -1018,6 +1250,14 @@ def run_voice_mode(jarvis):
                 if ek[1:] not in ek_keys:
                     ek_keys.append(ek[1:])
                 print(f"\n[LUCY] Süren işe eklendi: {interruption}")
+                _resume_from_barge()
+                continue
+            if not ek and act != "yeni_istek" and not mode["tool"] and (not _addressed_understood(box_i)
+                                                                         or _unclear_repeat(box_i)):
+                # Chat lane, words nobody understood (or understood as not for her), or a bare "Efendim?" of unclear addressee
+                # (a repeat of the line she is saying: a turn of its own would cut it): they stop nothing and open no turn
+                # (`decide_interruption`: "anlaşılamayan söz … yeni tur da açmaz"; H1). Her answer simply goes on.
+                _note_unread(interruption, box_i)   # heard but not read: a fact for her next turn (A8)
                 _resume_from_barge()
                 continue
             if ek or act == "yeni_istek" or not mode["tool"]:
@@ -1029,10 +1269,13 @@ def run_voice_mode(jarvis):
                 if ek and ek[0] == "birlesik":
                     result_box["next_text"] = ek[1]
                     carried.clear()   # birleşik söz yeniden anlaşılır (ek sözün tek başına anlamı taşınmaz)
+                    carried["gate"] = ek[1]   # …and runs gated: a join the understanding reads as "ask first" / not for her stops
                     print("\n[LUCY] Ek isteğin bu isteğe katıldı; ikisini birlikte ele alıyorum.")
                     break
                 result_box["next_text"] = interruption
                 carried.update(text=interruption, box=box_i)   # yeni tur bu anlamı kullanır (yeniden anlaşılmaz)
+                if act != "yeni_istek":
+                    carried["gate"] = interruption   # the chat-lane "durum" carry (H1): the next turn runs gated
                 print("\n[LUCY] Mevcut iş bırakıldı, yeni isteğine geçiyorum.")
                 break
             elif _interruption_change_reply(anlam_i, interruption, speaker, box_i["applied"]):
@@ -1040,21 +1283,43 @@ def run_voice_mode(jarvis):
                 state["spoke_live"] = True
                 barge_state.clear("durdur/yeni komut")
             else:
-                live_reply = jarvis.quick_status_reply(interruption, task_status["text"])
+                live_reply = jarvis.quick_status_reply(interruption, task_status["text"], anlam_box=box_i)
+                if task_done.is_set():
+                    # The job finished while the live line was being made: the line is stale (her real answer is
+                    # already on its way). Not spoken (and nothing of it is committed as said: `quick_status_reply`
+                    # returns an uncommitted line); his words get a real answer as the next turn, after what another
+                    # branch already queued (two texts are joined, understood together). Only words the understanding
+                    # read as addressed to her are queued (H1): an unread / not-for-her line is dropped.
+                    if _addressed_understood(box_i):
+                        result_box["next_text"] = _queue_next(result_box["next_text"] or "", interruption, carried, box_i)
+                    else:
+                        _note_unread(interruption, box_i)   # heard but not read: a fact for her next turn (A8)
+                    continue
+                told.append({"key": _tell_job(box_i, interruption, live_reply),   # the running job must know what he said and what she said
+                             "text": interruption, "aloud": bool((live_reply or "").strip()), "box": box_i})
                 if not (live_reply or "").strip():
                     _resume_from_barge()
                     continue
+                _commit_live(live_reply)   # handed to the speaker from here on: only now it counts as said
                 print(f"\nLUCY (CANLI) > {live_reply}")
                 state["spoke_live"] = True
                 barge_state.clear("durdur/yeni komut")
+                send_chat("assistant", live_reply, tur="canlı durum")
                 _say(speaker, live_reply, "canlı durum")
 
         active_task.pop("task", None)
         _refuse_pending(approval_q)   # döngü çıktı ("dur" onayda / araya giren söz): karşılanmamış onay kalmaz (R13-2)
         t.join(timeout=2.0)
-        left = _leftover_addenda(ek_keys, keep=cancel_event.is_set())   # CT1 B5 + final N2 (iptalde ek işte kalır)
+        unclear_left = []   # words of unclear addressee the job never read: gated next turn, never joined with his (MF1)
+        left = _leftover_addenda(ek_keys, keep=cancel_event.is_set(), unclear=unclear_left)   # CT1 B5 + final N2
         if left and not result_box["next_text"] and not cancel_event.is_set():
             result_box["next_text"] = left
+        quiet = _unanswered_notes(told)   # words nobody answered (live line silent, job never read them): the next turn
+        if quiet and turn_decision["kind"] != "kapan":
+            for q_text, q_box in quiet:   # after what is already queued; one text keeps its understanding, two are joined
+                result_box["next_text"] = _queue_next(result_box["next_text"] or "", q_text, carried, q_box)
+        if unclear_left and turn_decision["kind"] != "kapan" and not cancel_event.is_set():
+            result_box["next_text"] = _queue_unclear(result_box["next_text"] or "", unclear_left, carried)
 
         # Görev, barge sırasında bittiyse ve resume hâlâ yapılmadıysa şimdi tamamla.
         if barge_state.halted and not cancel_event.is_set():
@@ -1075,6 +1340,8 @@ def run_voice_mode(jarvis):
             return f"Bir hata oluştu: {result_box['error']}", False, result_box["next_text"]
         if cancel_event.is_set():
             return None, False, result_box["next_text"]
+        turn_decision["unclear"] = _late_unclear()   # the caller asks AFTER it has shown / spoken her answer line
+        turn_decision["after"] = _late_verdict()     # …and applies a late sleep / close the same way
         # Yalnızca gerçekten başlamış VE hâlâ çalan/tamamlanmış akış varsa "zaten
         # seslendirildi" say. Erken kesilen akışta final cevap tekrar okunabilsin.
         try:
@@ -1095,6 +1362,9 @@ def run_voice_mode(jarvis):
     WATCH_IDLE_SLEEP_SEC = 600.0  # video izleme açıkken uykuya geçme süresi
     POLL_SEC = 1.5
     last_activity = time.monotonic()
+    sleep_reason = _sleep_hearing.SLEEP_REQUESTED   # why she sleeps: idle (understands a nameless sentence) or asked (name only)
+    sleep_probe = None   # an idle-asleep sentence without her name, handed to the awake branch to be understood
+    lucy_spoke_at = None   # monotonic time she last spoke (a fact for the understanding of an idle-asleep sentence)
 
     def _video_watching():
         try:
@@ -1112,7 +1382,11 @@ def run_voice_mode(jarvis):
             threading.Thread(target=speaker._get_ws, daemon=True).start()
         except Exception:
             _swallowed()
-    speak_live_event(speaker, "Program yeni açıldı, hazırsın ve Eray ile sohbete başlıyorsun.", "Buradayım, dinliyorum.", cache_key="ready")
+    # One mind (2026-11-29): no separate opening line. Her own situation is read and her first look of this run is
+    # woken; whether she says anything is her life loop's decision.
+    from core.mind import self_loop as _self_loop
+    from core import listening as _listening
+    _self_loop.acilis()
     _after_greeting()   # T9 Q2: cut jobs are judged in the background after the greeting
 
     try:
@@ -1120,12 +1394,20 @@ def run_voice_mode(jarvis):
             # Tur bitti (her çıkış yolu buraya döner: cevap, yok say, dolgu, uyku, boş dinleme) → zemin boş.
             # Süren kendiliğinden söz talebine dokunmaz (urges.floor_set).
             set_floor("bos")
+            # Eray's page sleep button (core/listening): apply his request, then report the real state each pass.
+            _istek_uyu = _listening.take()
+            if _istek_uyu:
+                sleep_reason = _sleep_hearing.SLEEP_REQUESTED   # he asked for it: her name stays the key
+            if _istek_uyu is not None and _istek_uyu == active_chat:
+                active_chat = not _istek_uyu
+                print("\n[Uyku modu: sayfadan]" if _istek_uyu else "\n[Uyandı: sayfadan]")
+            _listening.note(not active_chat)
             # Barge'da kesilen cevap varsa bildirimlerden önce kaldığı yerden sürdür.
             _resume_if_halted()
             # C7: LLM speech rendering runs on the bg worker; this loop only speaks ready text (floor re-checked).
             _drain_bg_events(jarvis, speaker=speaker, listener=listener, async_render=True)
             if speaker.is_speaking():
-                last_activity = time.monotonic()
+                last_activity = lucy_spoke_at = time.monotonic()
             if not active_chat:
                 try:
                     import server as _srv
@@ -1138,7 +1420,11 @@ def run_voice_mode(jarvis):
                 from_pending = bool(pending_text)
                 heard_conf = None
                 heard_hint = None   # CT1 B4 N2: tetiksiz kısık söz → "yankı olabilir" duyma ipucu (karar Anlama'nın)
-                remote_cmd = pop_remote_command()
+                sleep_reason = _sleep_hearing.SLEEP_REQUESTED   # any sleep entered below but the idle one is one he asked for
+                _probe = None
+                # A queued carry-over turn goes first; a phone/web command waits in the queue for the next iteration (it used
+                # to be popped here and thrown away when `pending_text` was set).
+                remote_cmd = None if pending_text else pop_remote_command()
                 if remote_cmd and not pending_text:
                     pending_text = remote_cmd
                     from_pending = True
@@ -1148,9 +1434,11 @@ def run_voice_mode(jarvis):
                     pending_text = None
                     print(f"\nERAY (SES) > {text}")
                 else:
-                    text = listener.listen_once(
+                    # An idle-asleep sentence without her name (handed over below) is understood like an awake one.
+                    _probe, sleep_probe = sleep_probe, None
+                    text = _probe["text"] if _probe else listener.listen_once(
                         timeout=POLL_SEC,
-                        silence_duration=1.25,
+                        silence_duration=_end_of_speech_sec(),
                         is_speaking_fn=speaker.is_speaking,
                         on_speech_start=_stop_speaking_on_user_voice,
                         barge_in_multiplier=barge_mult,
@@ -1160,6 +1448,8 @@ def run_voice_mode(jarvis):
                     )
                     heard_conf = listener.last_confidence
                     heard_hint = getattr(listener, "last_hearing_hint", None)
+                    if _probe:   # what the microphone made of the sentence when it was heard asleep
+                        heard_conf, heard_hint = _probe["conf"], _probe["hint"]
                     if text:
                         try:
                             import server as _srv_src
@@ -1172,9 +1462,13 @@ def run_voice_mode(jarvis):
                 if text is None:
                     # Yalnızca yoklama turu bitti: bildirimleri teslim edip dinlemeye devam et.
                     # Video birlikte izlenirken uykuya geçme: izleyiciler arada sessiz kalır, her seferinde "Lucy" demek zorunda kalma.
+                    from core import mic_switch as _mic_switch
+                    if _mic_switch.is_off():   # deaf by Eray's switch: silence is not "quiet", she stays awake
+                        last_activity = time.monotonic()
                     idle_limit = WATCH_IDLE_SLEEP_SEC if _video_watching() else IDLE_SLEEP_SEC
                     if time.monotonic() - last_activity >= idle_limit:
                         active_chat = False
+                        sleep_reason = _sleep_hearing.SLEEP_IDLE   # nobody asked for this sleep
                         print("\n[Uyku modu: 'Lucy' diyerek uyandırabilirsin]")
                     _resume_if_halted()
                     continue
@@ -1193,6 +1487,8 @@ def run_voice_mode(jarvis):
 
                 # Yalnızca dolgu sesi ("hmm", "ııı", "eee") ise LLM turu açma; boşa konuşup sohbeti bölmesin.
                 if _FILLER_RE.match(norm_t.strip(" .!?…,")):
+                    if _probe:   # a filler sound is no reason to leave idle sleep
+                        active_chat, sleep_reason, last_activity = False, _sleep_hearing.SLEEP_IDLE, _probe["prev"]
                     _resume_if_halted()
                     continue
 
@@ -1209,18 +1505,42 @@ def run_voice_mode(jarvis):
                 if not from_pending and heard_hint:
                     _hints = dict(_hints or {})
                     _hints["duyma"] = "; ".join(x for x in (_hints.get("duyma"), heard_hint) if x)
+                if _probe:   # idle-asleep sentence: the same understanding call plus one context fact (no prompt change)
+                    _hints = {**(_hints or {}), **_probe["fact"]}
                 # Davranış değişiklikleri anlam gelince uygulanır; araya girip buraya dönen sözün anlamı taşınır.
+                carry_gated = carried.get("gate") == text   # a microphone carry-over is checked like any spoken word (H1)
                 anlam_box = _take_understanding(carried, text, hints=_hints)
+                # Memory recall (the embed is ~0.3 s) overlaps the understanding and this loop's own work for EVERY voice
+                # turn, as soon as the transcript exists; `ask` takes it for the same text (never slower than inline).
+                try:
+                    jarvis.prefetch_memory(text)
+                except Exception:  # noqa: BLE001 - no prefetch only means the turn recalls memory inline
+                    _swallowed()
+                if _probe:
+                    # She is still asleep until the understanding says the words were for her: no reply is prepared before
+                    # that (a late reading must never let her answer a sentence meant for someone else).
+                    anlam_box["ev"].wait(_sleep_hearing.WAIT_SEC)
+                    _wake, _why = _sleep_hearing.after_understanding(
+                        anlam_box["anlam"] if anlam_box["ev"].is_set() else None)
+                    if _wake == "sleep":
+                        print("\n[UYKU] adsız söz " + ("Lucy'ye söylenmedi" if _why == "baska" else "anlaşılamadı")
+                              + ", uykuda kaldı")
+                        if _why == "baska":
+                            _apply_turn_decision("yok_say", anlam_box["anlam"], text)   # same line as an awake sentence
+                        try:
+                            from core.turn import prefetch as _prefetch_sleep
+                            _prefetch_sleep.discard("memory")
+                        except Exception:  # noqa: BLE001 - an unused prefetch only expires
+                            _swallowed()
+                        active_chat, sleep_reason, last_activity = False, _sleep_hearing.SLEEP_IDLE, _probe["prev"]
+                        set_chat_hold(20, floor="bos")
+                        continue
+                    print("\n[UYKU] adsız söz anlamayla uyandırdı")
                 if barge_state.halted and not from_pending:
                     # Lucy'nin yarım kalmış cevabı var: söz yalnız geri bildirimse ya da başkasınaysa cevap kaldığı
                     # yerden sürsün diye yeni tur başlamadan anlamın kararı beklenir.
                     from core.understanding.turn import decide_turn as _decide_turn
                     from core.turn import prefetch as _prefetch
-                    # Memory recall overlaps this wait; `ask` takes it for the same text (never slower than inline).
-                    try:
-                        jarvis.prefetch_memory(text)
-                    except Exception:  # noqa: BLE001 - no prefetch only means the turn recalls memory inline
-                        _swallowed()
                     anlam_box["ev"].wait(4.0)
                     _pre = _decide_turn(anlam_box["anlam"]) if anlam_box["ev"].is_set() else "cevap"
                     if _pre in ("yok_say", "geri_bildirim"):
@@ -1232,7 +1552,7 @@ def run_voice_mode(jarvis):
                 set_state("thinking")
                 # Telefon/klavye komutu Lucy'ye yazılmıştır: hitap kararı uygulanmaz; şerit ve araçlar yine anlamdan.
                 answer, already_streamed, next_text = run_task_with_live_voice(
-                    text, anlam_box, gate_turn=not from_pending)
+                    text, anlam_box, gate_turn=(not from_pending) or carry_gated)
                 last_activity = time.monotonic()
                 _kind = turn_decision["kind"]
                 if _kind not in (None, "cevap"):
@@ -1243,6 +1563,11 @@ def run_voice_mode(jarvis):
                         active_chat = False
                         continue
                     if _flow != "full":
+                        if next_text:
+                            # Words that arrived while this turn ran keep their own turn even when the turn itself ends
+                            # without an answer (not for her, feedback, a quick act): on a call "…" to the friend and
+                            # then "Lucy, …" used to lose the second sentence here (2026-12-08 rehearsal 5).
+                            pending_text = next_text
                         set_chat_hold(20, floor="bos")
                         continue
                     # Hızlı yoldan yapılamadı ya da devam edilecek söz yok: söz tam turda ele alınır (iş kaybolmaz).
@@ -1253,11 +1578,21 @@ def run_voice_mode(jarvis):
                 if next_text:
                     pending_text = next_text
                 if answer:
+                    lucy_spoke_at = time.monotonic()
                     print(f"\nLUCY > {answer}\n")
                     send_chat("assistant", answer)
                     if not already_streamed:
                         # Kullanıcı o anda konuşuyorsa cevabı kaybetme; sonraki turda oku.
                         _say(speaker, jarvis.summarize_for_speech(answer), "cevap")
+                _late = turn_decision.get("after")   # the understanding came too late to stop the turn: sleep / close now
+                if _late:
+                    _flow = _apply_turn_decision(_late, anlam_box["anlam"], text)
+                    if _flow == "break":
+                        break
+                    if _flow == "sleep":
+                        active_chat = False
+                        continue
+                _ask_late_unclear(text, answer)   # the understanding came too late to stop the turn: she asks now
                 if not (speaker.is_speaking() or already_streamed):
                     set_state("idle")
                 # cevap bitti: Lucy'nin sözü, zemin boş, sohbet canlı
@@ -1266,7 +1601,7 @@ def run_voice_mode(jarvis):
                 # Uyku modunda bile Lucy bir bildirim okurken sen konuşmaya başlarsan sussun.
                 text = listener.listen_once(
                     timeout=POLL_SEC,
-                    silence_duration=1.25,
+                    silence_duration=_end_of_speech_sec(),
                     is_speaking_fn=speaker.is_speaking,
                     on_speech_start=_stop_speaking_on_user_voice,
                     barge_in_multiplier=barge_mult,
@@ -1278,7 +1613,27 @@ def run_voice_mode(jarvis):
                     continue
 
                 woke, command = extract_wake_command(text)
-                if not woke:
+                _route = _sleep_hearing.asleep_route(woke, sleep_reason, _sleep_hearing.enabled())
+                if _route == _sleep_hearing.ROUTE_UNDERSTAND:
+                    # Idle sleep (nobody asked for it): the name is a fact in the sentence, not the key. The awake branch
+                    # understands it next pass; she wakes only when the understanding says it was for her.
+                    _quiet = time.monotonic() - last_activity
+                    sleep_probe = {
+                        "text": text, "prev": last_activity,
+                        "conf": getattr(listener, "last_confidence", None),
+                        "hint": getattr(listener, "last_hearing_hint", None),
+                        "fact": _sleep_hearing.dinleme_fact(
+                            _quiet, (time.monotonic() - lucy_spoke_at) if lucy_spoke_at else None,
+                            _video_watching()),
+                    }
+                    print(f"\n[UYKU] adsız söz anlamaya gitti: boşta uyku, {len(text.split())} kelime")
+                    active_chat = True
+                    continue
+                if _route == _sleep_hearing.ROUTE_DROP:
+                    # Countable; the words themselves are not logged here (a sentence dropped in his asked-for sleep was
+                    # never printed before).
+                    _why_drop = "istek" if sleep_reason == _sleep_hearing.SLEEP_REQUESTED else "bayrak_kapali"
+                    print(f"\n[UYKU] adsız söz atlandı: neden={_why_drop}, {len(text.split())} kelime")
                     continue
 
                 print(f"\n[Uyandı] ERAY (SES) > {text}")
@@ -1301,6 +1656,8 @@ def run_voice_mode(jarvis):
                             active_chat = False
                             continue
                         if _flow != "full":
+                            if next_text:
+                                pending_text = next_text   # words that arrived during the silent turn keep their turn
                             continue
                         answer, already_streamed, next_text = run_task_with_live_voice(command, anlam_box,
                                                                                        gate_turn=False)
@@ -1310,10 +1667,20 @@ def run_voice_mode(jarvis):
                     if next_text:
                         pending_text = next_text
                     if answer:
+                        lucy_spoke_at = time.monotonic()
                         print(f"\nLUCY > {answer}\n")
                         send_chat("assistant", answer)  # uyanma yolu da sohbet paneline yazsın
                         if not already_streamed:
                             _say(speaker, jarvis.summarize_for_speech(answer), "uyanma")
+                    _late = turn_decision.get("after")   # a late sleep / close verdict (the wake path has the same timeout)
+                    if _late:
+                        _flow = _apply_turn_decision(_late, anlam_box["anlam"], command)
+                        if _flow == "break":
+                            break
+                        if _flow == "sleep":
+                            active_chat = False
+                            continue
+                    _ask_late_unclear(command, answer)
                 else:
                     speak_live_event(speaker, "Uyku modundaydın, Eray sana Lucy diye seslendi ve uyandın.", "Dinliyorum.", cache_key="wake")
 

@@ -26,7 +26,7 @@ TMP = Path(tempfile.mkdtemp(prefix="consumers_urges_"))
 os.environ["JARVIS_RAPPORT_FILE"] = str(TMP / "rapport.json")
 import config.settings  # noqa: E402,F401  (.env loads with override=True: the env below is written AFTER it)
 
-# Y1 (ADR-058): the arbiter reads/writes Lucy's life and will stores; fail-closed isolation (abort if not under TMP).
+# Lucy's life / will stores: fail-closed isolation (abort if not under TMP).
 os.environ["JARVIS_RAPPORT_FILE"] = str(TMP / "rapport.json")
 os.environ["JARVIS_LIFE_FILE"] = str(TMP / "life.json")
 os.environ["JARVIS_WILL_FILE"] = str(TMP / "will.json")
@@ -41,9 +41,6 @@ def _yalitim():
         mood._PENDING = None
     mood.MOOD_PATH = TMP / "mood.json"
     commitments.reset_for_tests(str(TMP / "commitments.json"))
-    from core.mind import advertisers
-
-    advertisers._ozetler = lambda: []   # the hatirla verb never reads the real session-summary DB here
     for ad, yol in (("life", life.STORE), ("will", will.STORE), ("rapport", rapport.STORE),
                     ("mood", mood.MOOD_PATH), ("commitments", commitments.STORE)):
         if TMP.resolve() not in Path(yol).resolve().parents:
@@ -93,9 +90,7 @@ def _clock(start: float):
 def _watch_reset(handler):
     from core import watch_react as W
 
-    W._state.update(handler=handler, last_desc="", last=0.0, skipped="")
-    W._state["seen_descs"].clear()
-    W._state["lines"].clear()
+    W._state.update(handler=handler, last_desc="", last_at=0.0, skipped="")
 
 
 def _body(path: str, name: str) -> str:
@@ -109,47 +104,11 @@ def _body(path: str, name: str) -> str:
 
 
 # ---------------------------------------------------------------- izleme yorumu
-def iki_guclu_an():
-    """Art arda iki güçlü ekran olayı → iki yorum mümkün (sabit en az ara yok)."""
-    from core import watch_react as W
-
-    both, contexts = 0, []
-    for i in range(20):
-        I, U = _fresh(f"iki-an-{i}")
-        t, fake = _clock(100_000.0 + i * 1000)
-        spoken = []
-        lines = iter((f"Aa, tam uçurumun kenarından atladı, seed {i} inanılmaz!",
-                      f"Yok artık, ipe son anda tutunup çıktı, bunu hiç beklemiyordum {i}!"))
-
-        def gen(ctx, fallback="", **_k):
-            contexts.append(ctx)
-            return next(lines, "")
-
-        _watch_reset(lambda text: spoken.append(text) or True)
-        with patch.object(I, "time", fake), patch.object(U, "time", fake), \
-                patch.object(I, "sense", lambda: _ctx("izliyor")), patch.object(W, "_busy", lambda: False), \
-                patch("core.live_voice.generate_live_reaction", gen):
-            # Güçlü an = Omni'nin ilginç anı (dürtüyü note_interest besler), ardından sahne (attention → olay).
-            I.note_interest(1.0, ("ses", "fark"))
-            W.maybe_react("Karakter uçurumun kenarından boşluğa atlıyor, herkes çığlık atıyor", diff=0.9,
-                          spike=True, interest=1.0)
-            t[0] += 12.0
-            I.note_interest(1.0, ("ses", "fark"))
-            W.maybe_react("Kahraman son anda ipe tutunup yukarı tırmanıyor ve kurtuluyor", diff=0.9,
-                          spike=True, interest=1.0)
-        if len(spoken) == 2:
-            both += 1
-    check(both >= 1, f"iki güçlü an 12 sn arayla iki yoruma dönüşebilir (20 tohumda {both})")
-    check(both < 20, f"söz olasılıklıdır, her seferinde değil (20 tohumda {both})")
-    from core import watch_react
-
-    check(contexts and not hasattr(watch_react, "STYLES"),
-          "sıralı tavır (STYLES) yok; tavrı modelin anlık hali seçer")
-    check(not any("20 kelime" in c for c in contexts), "bayrak açıkken 'en fazla N kelime' yok")
 
 
 def siradan_akis():
-    """İzleme döngüsü saniyede bir sahne getirebilir: sıradan akış dürtüyü az biriktirir (dakikalarca sessizlik olur)."""
+    """The watch loop may bring a scene every second: an ordinary flow feeds the `yorum` urge only a little (whether she
+    says anything is her life loop's; this is the urge she perceives)."""
     import random
     from core import watch_react as W
 
@@ -158,48 +117,17 @@ def siradan_akis():
     I, U = _fresh("siradan")
     rnd = random.Random("siradan-akis")
     t, fake = _clock(400_000.0)
-    spoken_at = []
-    _watch_reset(lambda text: spoken_at.append(t[0]) or True)
-    k = [0]
-
-    def gen(ctx, fallback="", **_k):
-        k[0] += 1
-        return f"Hmm, bu kısım fena değil, {k[0]} numaralı an {rnd.choice(vocab)} gibi duruyor."
-
+    _watch_reset(lambda text: True)
     levels = []
-    with patch.object(I, "time", fake), patch.object(U, "time", fake), \
-            patch.object(I, "sense", lambda: _ctx("izliyor")), patch.object(W, "_busy", lambda: False), \
-            patch("core.live_voice.generate_live_reaction", gen):
-        for _ in range(600):   # 20 dk, 2 sn'de bir sahne
+    with patch.object(I, "time", fake), patch.object(U, "time", fake), patch.object(I, "sense", lambda: _ctx("izliyor")):
+        for _ in range(600):   # 20 min, a scene every 2 s
             t[0] += 2.0
             scene = " ".join(rnd.sample(vocab, 5))
-            W.maybe_react(f"Ekranda {scene} görünüyor", diff=rnd.uniform(0.03, 0.15))
+            W.note_scene(f"Ekranda {scene} görünüyor", diff=rnd.uniform(0.03, 0.15), now=t[0])
             levels.append(U.level("yorum"))
-    gaps = [b - a for a, b in zip([400_000.0] + spoken_at, spoken_at + [t[0]])]
-    check(max(gaps) >= 180.0, f"sıradan akışta dakikalarca sessiz pencere var (en uzun {max(gaps):.0f} sn)")
     check(sum(levels) / len(levels) < 0.5, f"sıradan akış dürtüyü az biriktirir (ort. {sum(levels) / len(levels):.3f})")
-
-
-def yorum_sessiz_kismi():
-    """Yorum [SESSIZ] → dürtü kısmen harcanır (silent), tamamı değil."""
-    from core import watch_react as W
-
-    I, U = _fresh("sessiz")
-    t, fake = _clock(200_000.0)
-    spoken = []
-    _watch_reset(lambda text: spoken.append(text) or True)
-    with patch.object(I, "time", fake), patch.object(U, "time", fake), \
-            patch.object(I, "sense", lambda: _ctx("izliyor")), patch.object(W, "_busy", lambda: False), \
-            patch("core.live_voice.generate_live_reaction", lambda ctx, fallback="", **k: "[SESSIZ]"):
-        U.feed("yorum", 50.0, "test: çok güçlü an")
-        before = U.level("yorum")
-        # interest verildi: dürtüyü Omni'nin ilginç anı (initiative.note_interest) zaten besledi → ikinci besleme yok
-        W.maybe_react("Ekranda bir menü açılıp kapanıyor ve imleç bekliyor", diff=0.5, interest=0.9)
-        after = U.level("yorum")
-    k = U.params()["kanallar"]["yorum"]["kismi_tuketim"]
-    check(not spoken, "[SESSIZ] söylenmez")
-    check(abs(after - before * (1.0 - k)) < 1e-6 and after > 0.0,
-          f"[SESSIZ] dürtüyü kısmen harcar: {before:.2f} -> {after:.2f} (beklenen {before * (1 - k):.2f})")
+    check(W.last_scene(now=t[0]) is not None, "the latest scene is what her eyes see (for her snapshot)")
+    check(W.last_scene(now=t[0] + W.SAHNE_TAZE_SN + 1) is None, "a stale scene is not 'now'")
 
 
 def ekran_olayi_yorumu_besler():
@@ -242,7 +170,7 @@ class _Tasks:
 
 
 def anlatim():
-    from core import bus, narration as N, watch_react as W
+    from core import bus, narration as N
     from core.mind import rapport
     from core.understanding.schema import DurumDegisikligi as DD
     from soul import self_control
@@ -263,7 +191,7 @@ def anlatim():
         t, fake = _clock(300_000.0)
         with patch.object(rapport, "situation", lambda: dict(cur)), patch.object(I, "time", fake), \
                 patch.object(U, "time", fake), \
-                patch.object(I, "sense", lambda: _ctx("izliyor")), patch.object(W, "_busy", lambda: False), \
+                patch.object(I, "sense", lambda: _ctx("izliyor")), \
                 patch("tools.video.start_listening", lambda **k: "dinleme açık"), \
                 patch("tools.video.get_watch_context", lambda: "EKRANDAKİ SAHNE: kız kapının önünde"), \
                 patch("tools.video.record_comment", lambda text: None), \
@@ -337,7 +265,7 @@ def anlatim():
 def anlatim_ek():
     """Fix 1: yorum kipi durunca hazır yorum isteği söner; durdur+yeniden başlat arasında üretilen söz söylenmez
     (kuşak sayacı); Lucy kendisi açtıysa ricası yazılmaz."""
-    from core import narration as N, watch_react as W
+    from core import narration as N
     from core.mind import rapport
 
     I, U = _fresh("anlatim-ek")
@@ -349,7 +277,7 @@ def anlatim_ek():
     try:
         with patch.object(rapport, "situation", lambda: dict(cur)), patch.object(I, "time", fake), \
                 patch.object(U, "time", fake), \
-                patch.object(I, "sense", lambda: _ctx("izliyor")), patch.object(W, "_busy", lambda: False), \
+                patch.object(I, "sense", lambda: _ctx("izliyor")), \
                 patch("tools.video.start_listening", lambda **k: origins.append(k.get("origin")) or "ok"), \
                 patch("tools.video.get_watch_context", lambda: "EKRANDAKİ SAHNE: kız koşuyor"), \
                 patch("tools.video.record_comment", lambda text: None), \
@@ -357,14 +285,8 @@ def anlatim_ek():
                       lambda ctx, fallback="", **k: "Bak bak, kız merdivenden koşarak iniyor!"):
             N.start(narrate=False)
             U.feed("yorum", 50.0, "test: güçlü an")
-            check(I.allows_speech("watch", _ctx("izliyor"))[0] and "yorum" in I._S.ready, "hazırlık: yorum hazır")
             N.stop("Eray: yorum yapma")
-            check("yorum" not in I._S.ready and U.level("yorum") == 0.0, "yorum kipi durunca hazır yorum söner")
-            t[0] += 5.0
-            out = W.maybe_react("Kız merdivenden koşarak iniyor ve kapıyı çarpıyor", diff=0.5, interest=0.9)
-            check(out is None and not spoken, "durdurulduktan sonra hazır yorum isteği söze dönmez")
-            check("Kız merdivenden" not in " ".join(W._state["seen_descs"]),
-                  "yorumlanmayan sahne 'görüldü' sayılmaz (sonra yeniden tartılabilir)")
+            check(U.level("yorum") == 0.0, "yorum kipi durunca bekleyen yorum isteği söner")
 
             # Kuşak: üretim sürerken durdur + yeniden başlat → eski üretim söylenmez.
             N.start(narrate=True)
@@ -432,142 +354,33 @@ def attention_iptal_yollari():
 
 # ---------------------------------------------------------------- iç ses
 def ic_ses_ozel():
-    from core import inner_monologue as M
-    from core.mind import initiative, private_voice as PV
+    """One mind (2026-11-29 cost pass): no second model writes her thoughts. The reason of a quiet look of her life
+    loop is her unspoken thought: kept in the private voice, seen by the chat brain, never spoken by itself."""
+    from core.mind import private_voice as PV, self_loop as SL
 
-    I, U = _fresh("ic-ses")
+    _fresh("ic-ses")
+    PV.reset_for_tests()
     said = []
-    sp = SimpleNamespace(speak=lambda text, **k: said.append(text) or True, is_speaking=lambda: False)
     thought = "Bu derleme hiç bitmeyecek galiba, Eray sabırla bekliyor."
-    br = SimpleNamespace(inner_voice=lambda *a, **k: thought)
-    old = dict(M._state)
-    now = time.monotonic()
-    M._state.update(brain=br, speaker=sp, listener=None, last_user=now, last_spoke=now, meaningful=None)
+    SL.reset_for_tests()
+    SL.install_for_tests(llm=lambda msgs: (f'{{"karar":"hic","neden":"{thought}"}}', None, "test"),
+                         log_path=Path(tempfile.mkdtemp()) / "j.jsonl", kaynaklar={},
+                         yurutucu=lambda k, an: said.append(k) or {"durum": "yapildi", "neden": ""})
     try:
-        with patch.object(initiative, "tick", lambda: ""), patch("core.activity.tick", lambda: None), \
-                patch.object(M, "_busy", lambda: False), patch.object(M, "_context", lambda: ""), \
-                patch("perception.screen_state.stale", lambda since: False), \
-                patch.object(M, "_wants_to_think", lambda novelty: True):
-            check(M.tick() == "" and not M._state["meaningful"],
-                  "yalnız piksel/başlık kıpırtısı (screen_dirty) bayrak açıkken düşünce doğurmaz")
-            M.note_screen_state("page_changed", page_title="Derleme çıktısı — terminal", now=now - 60.0)
-            out = M.tick()
-            check(not said, f"anlamlı ekran değişimi bayrak açıkken SÖZ değil DÜŞÜNCE doğurur: {said}")
-            items = PV.recent(5)
-            check(items and items[-1]["metin"] == thought and not items[-1]["soylendi"],
-                  f"düşünce özel iç sese söylenmeden yazılır: {items}")
-            check(U.level("ic_ses") > 0.0, "düşünce iç ses dürtüsünü besler")
-            check(out == "think" and not M._state["meaningful"], "anlamlı değişim işlendi")
-            check(any("Söylemediğin düşüncelerin" in ln and thought[:20] in ln for ln in PV.prompt_lines()),
-                  "söylenmeyen düşünce bilinçte görünür")
-            U.feed("ic_ses", 500.0, "test: içinden taşıyor")
-            with patch.object(I, "sense", lambda: _ctx("boşta")):
-                ok = M.speak("inner_monologue")
-            check(ok and said == [thought], f"ic_ses ateşlenince düşünce söze döner: {said}")
-            check(PV.recent(5)[-1]["soylendi"], "söylenen düşünce işaretlenir")
-            check(not any(thought[:20] in ln for ln in PV.prompt_lines() if "Söylemediğin" in ln),
-                  "söylenen düşünce artık 'söylemediğin' değildir")
+        SL.isle(SL.an_al(("sohbet_bitti",), frozenset(), ()), okuyucular={
+            "ekran": lambda: (), "is": lambda: (), "haber": lambda: (), "duygu": lambda: "calm",
+            "defter": lambda: "", "beden": lambda: "ayakta|"})
+        items = PV.recent(5)
+        check(items and items[-1]["metin"] == thought and not items[-1]["soylendi"],
+              f"a quiet look's reason is written to the private voice unspoken: {items}")
+        check(any("Söylemediğin düşüncelerin" in ln and thought[:20] in ln for ln in PV.prompt_lines()),
+              "the unspoken thought is in the chat brain's consciousness")
+        check(not said, "a thought is never spoken by itself (saying is her loop's decision)")
+        check(not hasattr(__import__("core.inner_monologue", fromlist=["x"]), "think"),
+              "no second thought generator in the voice loop")
     finally:
-        M._state.clear()
-        M._state.update(old)
-
-
-def dusunme_karari():
-    """Düşünme kararı iç durumdan: yenilik × iç dürtü × Eray'ın sessizliği; yazarken / konuşurken bastırılır."""
-    from core import inner_monologue as M
-
-    I, U = _fresh("dusunme")
-    M._RNG.seed("dusunme")
-
-    def rate(idle, novelty, drive=0.8, holder="bos"):
-        U.floor_set(holder)
-        with patch.object(M, "_input_idle", lambda: idle), patch.object(M, "_drive", lambda: drive):
-            n = sum(1 for _ in range(2000) if M._wants_to_think(novelty))
-        U.floor_set("bos")
-        return n / 2000
-
-    tekrar = U.params()["ozel_ses"]["tekrar_yenilik"]
-    quiet, typing = rate(300.0, 1.0), rate(0.5, 1.0)
-    check(quiet > 0.5, f"Eray sessizken yeni bir şey düşündürür: {quiet:.2f}")
-    check(typing < quiet / 5, f"Eray yazarken düşünce bastırılır: {typing:.3f} << {quiet:.2f}")
-    check(rate(300.0, tekrar) < quiet, "az önce görülen sayfaya dönmek daha az düşündürür")
-    check(rate(300.0, 1.0, drive=0.05) < quiet / 3, "iç dürtü (sıkılma/oyunbazlık) yoksa az düşünür")
-    check(rate(300.0, 1.0, holder="eray") == 0.0, "Eray konuşurken düşünce yok")
-    old = dict(M._state)
-    try:
-        M._state["meaningful"] = None
-        M._state["seen_pages"].clear()
-        M.note_screen_state("title_changed", page_title="main.py ● — VS Code", now=10.0)
-        check(M._state["meaningful"] is None, "başlık kıpırtısı anlamlı değişim değildir")
-        M.note_screen_state("page_changed", page_title="Yeni belge", now=10.0)
-        check(M._state["meaningful"][1] == 1.0, "yeni sayfa tam yenilik")
-        M.note_screen_state("page_changed", page_title="Yeni belge", now=20.0)
-        check(M._state["meaningful"][1] == tekrar, "aynı sayfaya dönüş daha az yeni")
-    finally:
-        M._state.clear()
-        M._state.update(old)
-    src = _body("core/inner_monologue.py", "_thought_strength")
-    check("0.5" not in src and "guc_taban" in src, "düşünce gücü katsayıları persona'da (ic_dunya.ozel_ses)")
-
-
-def odakli_is_20dk():
-    """Tohumlu 20 dk odaklı iş: başlık 10-15 sn'de bir değişir, ara sıra gerçek sayfa değişimi; Eray çoğunlukla yazıyor.
-    Düşünce (LLM) çağrısı ekran değişiminden çok az, söylenen düşünce nadir. Kota yok."""
-    import random
-    from core import bus, inner_monologue as M
-
-    I, U = _fresh("odakli-is")
-    M._RNG.seed("odakli-is")
-    rnd = random.Random("odakli-is-akis")
-    t0 = 500_000.0
-    t, fake = _clock(t0)
-    fake_m = SimpleNamespace(time=lambda: t[0], monotonic=lambda: t[0], strftime=time.strftime)
-    said = []
-    br = SimpleNamespace(inner_voice=lambda *a, **k: f"Eray bu dosyada epey uğraşıyor, {rnd.random():.4f}")
-    sp = SimpleNamespace(speak=lambda text, **k: said.append(text) or True, is_speaking=lambda: False)
-    old = dict(M._state)
-    M._state.update(brain=br, speaker=sp, listener=None, meaningful=None, thoughts=0)
-    M._state["seen_pages"].clear()
-    idle, pause = [0.0], [False]
-    titles = pages = 0
-    try:
-        with patch.object(I, "time", fake), patch.object(U, "time", fake), patch.object(M, "time", fake_m), \
-                patch.object(I, "sense", lambda: _ctx("odaklı_iş")), patch.object(I, "boredom", lambda now=None: 0.4), \
-                patch.object(M, "_busy", lambda: False), patch.object(M, "_context", lambda: ""), \
-                patch.object(M, "_input_idle", lambda: idle[0]), patch.object(M, "_screen_stamp", lambda: None):
-            next_title, next_page = t0 + rnd.uniform(10, 15), t0 + rnd.uniform(180, 300)
-            while t[0] < t0 + 1200:
-                t[0] += 1.0
-                if pause[0]:
-                    idle[0] += 1.0
-                    pause[0] = rnd.random() > 1 / 20
-                else:
-                    idle[0] = rnd.uniform(0.0, 2.0)
-                    pause[0] = rnd.random() < 1 / 90
-                if t[0] >= next_title:
-                    titles += 1
-                    bus.publish(bus.SCREEN_STATE, kind="title_changed", version=titles, page_version=pages,
-                                page="diger", page_title=f"main.py ● satır {titles} — VS Code", durum="gorunmuyor")
-                    next_title += rnd.uniform(10, 15)
-                if t[0] >= next_page:
-                    pages += 1
-                    bus.publish(bus.SCREEN_STATE, kind="page_changed", version=titles + pages, page_version=pages,
-                                page="diger", page_title=f"Belge {pages % 3}", durum="gorunmuyor")
-                    next_page += rnd.uniform(180, 300)
-                if int(t[0]) % 5 == 0:   # inner_monologue / initiative tick periyodu (mühendislik)
-                    M._tick_live()
-                    if I.allows_speech("inner_monologue", _ctx("odaklı_iş"))[0]:
-                        M.speak("inner_monologue")
-        thoughts = int(M._state.get("thoughts") or 0)
-    finally:
-        M._state.clear()
-        M._state.update(old)
-    changes = titles + pages
-    check(changes >= 80 and pages >= 3, f"senaryo: {titles} başlık + {pages} sayfa değişimi")
-    check(thoughts * 10 <= changes, f"düşünce çağrısı ekran değişiminden çok az: {thoughts} / {changes}")
-    check(thoughts < pages, f"Eray yazarken her sayfa değişimi bile düşünce doğurmaz: {thoughts} / {pages}")
-    check(len(said) <= max(1, thoughts) and len(said) <= 2,
-          f"odaklı işte söylenen düşünce nadir: {len(said)} (düşünce {thoughts})")
+        SL.reset_for_tests()
+        PV.reset_for_tests()
 
 
 def ic_ses_izleme_blogu_yok():
@@ -637,9 +450,8 @@ def gorev_sesi():
 def kaynak_denetimi():
     forbidden = ("react_min_gap_sec", "react_max_per", "STYLES[", "MAX_PER_HOUR", "MIN_GAP_SEC", "speak_gap_sec")
     live = {
-        "core/watch_react.py": ("_react_live", "_live_context", "_on_screen_state"),
-        "core/inner_monologue.py": ("think", "_speak_live", "_tick_live", "_should_think", "_thought_strength",
-                                    "consider", "_wants_to_think", "_quiet", "note_screen_state"),
+        "core/watch_react.py": ("note_scene", "_on_screen_state"),
+        "core/inner_monologue.py": ("say_own", "tick", "_busy"),
         "core/narration.py": ("start", "tick", "_attempt", "on_scene", "_on_screen_state"),
         "core/task_engine/voice.py": ("__init__", "milestone"),
     }
@@ -649,29 +461,24 @@ def kaynak_denetimi():
             bad = [tok for tok in forbidden if tok in body]
             check(not bad, f"{path}:{name} bayrak açık yolu sabit kota/ara kullanmaz: {bad}")
     im = (ROOT / "core" / "inner_monologue.py").read_text(encoding="utf-8")
-    check("watch_recent" not in _body("core/inner_monologue.py", "_should_think"), "iç seste izleme sonrası blok yok")
     check("_canlilik" not in im and "canlilik" not in _body("core/inner_monologue.py", "_busy"),
           "iç ses meşguliyet denetimi bayrağa bağlı değil")
     ini = (ROOT / "core" / "mind" / "initiative.py").read_text(encoding="utf-8")
-    m = re.search(r"_DURTU_KANALLARI = frozenset\(\{([^}]*)\}\)", ini)
+    m = re.search(r"_SOZ_UYANDIRAN = \(([^)]*)\)", ini)
     chans = set(re.findall(r'"(\w+)"', m.group(1))) if m else set()
-    check({"seslenme", "yorum", "ic_ses", "anlatim"} <= chans, f"yorum / iç ses / anlatım motora bağlı: {chans}")
+    check({"seslenme", "yorum", "ic_ses"} <= chans, f"speech urges wake her life loop: {chans}")
     pers = (ROOT / "config" / "persona.yaml").read_text(encoding="utf-8").split("ic_dunya:", 1)[1].split("\nvoice:")[0]
     for key in ("sahne", "ekran_olayi", "anlatim", "anlatim_istegi", "dusunce", "ozel_ses"):
         check(f"{key}:" in pers, f"iç dünya besleme/sönme değeri persona.yaml ic_dunya'da: {key}")
 
 
 def main():
-    iki_guclu_an()
     siradan_akis()
-    yorum_sessiz_kismi()
     ekran_olayi_yorumu_besler()
     anlatim()
     anlatim_ek()
     attention_iptal_yollari()
     ic_ses_ozel()
-    dusunme_karari()
-    odakli_is_20dk()
     ic_ses_izleme_blogu_yok()
     ozel_ses_sonme_ve_sinir()
     gorev_sesi()

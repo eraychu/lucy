@@ -136,6 +136,8 @@ class FakeApi:
                                 "proc_mem": o.ProcessMemoryLimit, "job_mem": o.JobMemoryLimit}
         elif cls == sw._JOB_UI:
             self.seen["ui"] = o.UIRestrictionsClass
+        elif cls == sw._JOB_CPU_RATE:
+            self.seen["cpu"] = (o.ControlFlags, o.CpuRate)
         return 1
 
     def _init_attr(self, buf, count, flags, psize):
@@ -504,6 +506,23 @@ def test_real_readonly() -> None:
               hex(ui.UIRestrictionsClass))
     finally:
         api.k32.CloseHandle(ctypes.c_void_p(job))
+    job = sw._is_olustur(api, 3, 256, 512, tek_surec=True, cpu_yuzde=25)
+    try:
+        ext = sw._ExtLimit()
+        api.k32.QueryInformationJobObject(ctypes.c_void_p(job), sw._JOB_EXTENDED, ctypes.byref(ext),
+                                          ctypes.sizeof(ext), None)
+        check("real kontrol job: ActiveProcessLimit == 1", ext.BasicLimitInformation.ActiveProcessLimit == 1,
+              str(ext.BasicLimitInformation.ActiveProcessLimit))
+        rate = sw._CpuRate()
+        got = api.k32.QueryInformationJobObject(ctypes.c_void_p(job), sw._JOB_CPU_RATE, ctypes.byref(rate),
+                                                ctypes.sizeof(rate), None)
+        check("real kontrol job: hard CPU cap read back", bool(got) and rate.ControlFlags & sw._CPU_RATE_HARD_CAP
+              and rate.CpuRate == sw._cpu_orani(25), f"{got} {rate.ControlFlags} {rate.CpuRate}")
+        ui = sw._UiRestr()
+        api.k32.QueryInformationJobObject(ctypes.c_void_p(job), sw._JOB_UI, ctypes.byref(ui), ctypes.sizeof(ui), None)
+        check("real kontrol job: all eight UI restrictions still set", ui.UIRestrictionsClass == 0xFF)
+    finally:
+        api.k32.CloseHandle(ctypes.c_void_p(job))
     size = ctypes.c_size_t(0)
     api.k32.InitializeProcThreadAttributeList(None, 2, 0, ctypes.byref(size))
     check("real: attribute list size for two attributes", size.value > 0, str(size.value))
@@ -579,6 +598,46 @@ def test_spawn() -> None:
         sids = api.seen["sid_ptrs"]
         check("ag -> internetClient capability added",
               [sids.get(s) for s, _a in api.seen["seccaps"]["caps"]] == [CAP_SID, sw.SID_INTERNET_CLIENT])
+    # the `kontrol` mode: one process, a hard CPU cap in percent of one core; the default keeps the venv/pip floor
+    api = FakeApi()
+    with _Env(api):
+        _spawn(api).close()
+        check("default spawn: no CPU cap is set and the process floor stays >= 8",
+              "cpu" not in api.seen and api.seen["job"]["active"] >= 8)
+    api = FakeApi()
+    with _Env(api):
+        _spawn(api, tek_surec=True, cpu_yuzde=25).close()
+        flags, rate = api.seen["cpu"]
+        want = max(1, min(10000, round(2500 / max(1, os.cpu_count() or 1))))
+        check("kontrol spawn: ActiveProcessLimit is exactly 1", api.seen["job"]["active"] == 1,
+              str(api.seen["job"]["active"]))
+        check("kontrol spawn: CPU rate control = enable + hard cap, 25 % of one core scaled to all processors",
+              flags == (sw._CPU_RATE_ENABLE | sw._CPU_RATE_HARD_CAP) and rate == want, f"{flags} {rate} {want}")
+        check("kontrol spawn: every other job limit is unchanged (kill-on-close, memory, 8 UI restrictions)",
+              api.seen["job"]["flags"] & (sw._KILL_ON_JOB_CLOSE | sw._LIMIT_PROCESS_MEMORY) and api.seen["ui"] == 0xFF)
+        check("CPU rate is set before the child exists", api.names().index("CreateProcessW") > 0
+              and [c[0] for c in api.calls].count("SetInformationJobObject") == 3)
+    api = FakeApi()
+    with _Env(api):
+        _spawn(api, surec_siniri=3, tek_surec=False).close()
+        check("tek_surec=False: a small request is still clamped to >= 8 (venv / pip)", api.seen["job"]["active"] >= 8)
+    for bad in (0.5, -1, 101, 1000, "x"):
+        api = FakeApi()
+        with _Env(api):
+            check(f"invalid cpu_yuzde {bad!r} -> refused before any process exists",
+                  _raises(lambda b=bad: _spawn(api, cpu_yuzde=b), (ValueError, TypeError)) and "CreateProcessW" not in api.names())
+    check("_cpu_orani: 100 % of one core on N cores = 10000/N, never 0", all(
+        sw._cpu_orani(y) >= 1 for y in (1, 25, 100)) and sw._cpu_orani(100) <= 10000)
+    calls = []
+
+    def cpu_fail(h, cls, pinfo, size):
+        calls.append(cls)
+        return 0 if cls == sw._JOB_CPU_RATE else 1
+    api = FakeApi(SetInformationJobObject=cpu_fail)
+    with _Env(api):
+        check("CPU cap refused by the OS -> KumHavuzuYok (no uncapped fallback), job closed",
+              _raises(lambda: _spawn(api, tek_surec=True, cpu_yuzde=25), sw.KumHavuzuYok)
+              and "CreateProcessW" not in api.names() and "CloseHandle" in api.names(), str(calls))
     api = FakeApi(AssignProcessToJobObject=lambda *a: 0)
     with _Env(api):
         check("assign failure -> KumHavuzuYok", _raises(lambda: _spawn(api), sw.KumHavuzuYok))

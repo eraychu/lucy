@@ -207,7 +207,9 @@ def _notification_gate():
     check(sp.said == [], f"Eray yokken hiçbir şey seslendirilmez: {sp.said}")
     check(j.scheduler.popped == 0, "Eray yokken hatırlatma kuyruktan alınmaz (sonra söylenir)")
 
-    presence.observe(0.0)                             # Eray döndü
+    _t = time.time()                                  # Eray döndü: input that CONTINUES (a lone reading is a blip, 2026-11-30)
+    for _dt in (-16.0, -8.0, 0.0):
+        presence.observe(0.5, now=_t + _dt)
     check(presence.state() == "present", "hazırlık: Eray döndü")
     D._drain_bg_events(j, speaker=sp, listener=li)
     joined = " ".join(sp.said)

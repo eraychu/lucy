@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import time
 
-from core.arac.kayit import Arac
+from core.arac.kayit import Arac, Olgular
 
 _BEYIN = frozenset({"beyin"})
 
@@ -22,17 +22,43 @@ def _sure(sn: float) -> str:
     return f"{sn:.0f} sn" if sn < 120 else f"{sn / 60:.1f} dk"
 
 
-def _satir(s: dict) -> str:
+def _satir(s: dict):
+    """One job line as a `Parcali` (security fix 5): the CORE's own header (id minted as "P<n>", state word, pid, time, exit
+    code, tree size) is guide text — outside the data boundary and NOT a content trace, so the id the core printed does not
+    count as "read from content" in a later turn. The stated reason and the command label are data."""
+    import re
+
+    from core.redline.icerik import Parcali
+
+    # secfix6 LOW 4: an interpolated value is guide text only when the core minted it — the id must look like "P<n>", the
+    # state word must be one of the closed set, numbers go through int()/float(); anything else goes in as data.
     durum = {"calisiyor": "ÇALIŞIYOR", "bitti": "BİTTİ", "durduruldu": "DURDURULDU",
-             "acil_durduruldu": "ACİL DURDURULDU", "baslamadi": "BAŞLAMADI"}.get(s["durum"], s["durum"])
-    parca = [f"[{s['id']}] {durum}", f"PID {s['pid']}" if s["pid"] else "", f"süre {_sure(s['sure_sn'])}"]
+             "acil_durduruldu": "ACİL DURDURULDU", "baslamadi": "BAŞLAMADI"}.get(s["durum"])
+    parca = []
+    if s["pid"]:
+        parca.append(f"PID {int(s['pid'])}")
+    parca.append(f"süre {_sure(s['sure_sn'])}")
     if s["durum"] != "calisiyor" and s["cikis"] is not None:
-        parca.append(f"çıkış kodu {s['cikis']}")
+        parca.append(f"çıkış kodu {int(s['cikis'])}")
     if s["durum"] == "calisiyor" and len(s["agac"]) > 1:
         parca.append(f"ağaçta {len(s['agac'])} süreç")
+    parcalar = [(False, "["), (not re.fullmatch(r"P\d+", str(s["id"])), str(s["id"])), (False, "] "),
+                (durum is None, durum if durum is not None else str(s["durum"])),
+                (False, "".join(" | " + p for p in parca))]
     if s["neden"]:
-        parca.append(f"neden: {s['neden']}")
-    return " | ".join(p for p in parca if p) + f"\n    komut: {s['etiket']}"
+        parcalar += [(False, " | neden: "), (True, str(s["neden"]))]
+    return Parcali((*parcalar, (False, "\n    komut: "), (True, str(s["etiket"]))))
+
+
+def _satirlar(parcalar):
+    """Lines joined with a newline, keeping each line's guide/data split (`icerik.birlestir`)."""
+    from core.redline import icerik
+
+    ara = icerik.rehber("\n")
+    out: list = []
+    for i, p in enumerate(parcalar):
+        out += [ara, p] if i else [p]
+    return icerik.birlestir(*out)
 
 
 def _onceki(jid: str, n: int = 1500) -> str:
@@ -66,7 +92,7 @@ def _durum(args: dict, b) -> str:
     if not items:
         return "Benim başlattığım izlenen bir komut yok."
     items.sort(key=lambda j: (j.state != proc_handles.RUNNING, -j.started))
-    return "\n".join(_satir(j.summary()) for j in items)
+    return _satirlar([_satir(j.summary()) for j in items])
 
 
 def _cikti(args: dict, b) -> str:
@@ -81,12 +107,15 @@ def _cikti(args: dict, b) -> str:
     job = proc_handles.get(jid) if jid else None
     if job is None:
         return _onceki(jid, n)
+    from core.redline import icerik
+
     out, err = job.tail("out", n), job.tail("err", n // 2)
     parts = [_satir(job.summary())]
-    parts.append("[çıktı — son kısım]\n" + out.strip() if out.strip() else "[çıktı yok]")
+    parts.append(icerik.birlestir(icerik.rehber("[çıktı — son kısım]\n"), icerik.veri(out.strip())) if out.strip()
+                 else icerik.rehber("[çıktı yok]"))
     if err.strip():
-        parts.append("[hata akışı — son kısım]\n" + err.strip())
-    return "\n".join(parts)
+        parts.append(icerik.birlestir(icerik.rehber("[hata akışı — son kısım]\n"), icerik.veri(err.strip())))
+    return _satirlar(parts)
 
 
 def _durdur(args: dict, b) -> str:
@@ -100,13 +129,15 @@ def _durdur(args: dict, b) -> str:
             return (f"İZLENMİYOR: '{jid}' yeniden başlamadan önceki oturumdan; elimde tutamağı yok, bu araç onu "
                     "durduramaz. Hâlâ çalışıyorsa close_app ile kapatılabilir.")
         return f"BULUNAMADI: '{jid}' adında benim başlattığım bir iş yok; başka süreçleri bu araç durdurmaz."
+    from core.redline import icerik
+
     if job.state != proc_handles.RUNNING:
-        return f"ZATEN BİTMİŞ: {_satir(job.summary())}"
+        return icerik.birlestir(icerik.rehber("ZATEN BİTMİŞ: "), _satir(job.summary()))
     stopped = job.stop("Lucy durdurdu")
     s = job.summary()
     if stopped and s["durum"] != proc_handles.RUNNING:
-        return f"DURDURULDU: {_satir(s)}"
-    return f"DOĞRULANAMADI: '{jid}' durdurulamadı.\n{_satir(s)}"
+        return icerik.birlestir(icerik.rehber("DURDURULDU: "), _satir(s))
+    return icerik.birlestir(f"DOĞRULANAMADI: '{jid}' durdurulamadı.\n", _satir(s))   # her own argument echo: data
 
 
 def _son_surecler(args: dict, b) -> str:
@@ -162,6 +193,9 @@ ARACLAR = (
         sema={'type': 'object', 'properties': {'id': _ID}, 'required': ['id']},
         yurut=_durdur,
         etki='komut',
+        # The id names an entry of her OWN job registry (`core.proc_handles`); the red line frees a call whose id resolves
+        # there (`core/redline` `_kendi_is`): there is no pid / command to judge, an unknown id stops nothing.
+        olgular=Olgular(hedef="kendi_is", hedef_alanlari=("id",)),
         aileler=('sistem', 'is_yonetimi'),
         kanallar=_BEYIN, grup='yerlesik', sira=1420,
     ),

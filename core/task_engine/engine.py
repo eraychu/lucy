@@ -21,7 +21,7 @@ yetkisi, ctx)`'ten geçer (`_tek_kapi`); RUN/R2 soruları, `RUN_QUESTION` ve `mi
   (`provenance.task_scope`) — başlatan turdan BAŞLATMA anında devralınır (R13-1);
 - kararın sonucu beyinle aynı eşlemeyle (`core/brain_exec`): onay → `approver` (soru `mind/approval` ile `Karar.ne`'den;
   ADR-049 kanal kuralları `tool_guard.approval_channel`: kanal yok → ret, acil durdurma, iptal; evet sonrası yeniden
-  karar); taslak/yapma/karantina → çalışmaz, dürüst sonuç (sorulmaz); ertele ya da cevapsız onay (`approver` None) →
+  karar); yapma/karantina → çalışmaz, dürüst sonuç (sorulmaz); ertele ya da cevapsız onay (`approver` None) →
   bekleyen-onay kaydı + görevde `bekleyen_onaylar`, adım `onay_bekliyor`, görev öteki adımlarla SÜRER ve sonunda kalıcı
   `onay_bekliyor` olur (F12) — meşgul bekleme yok; Eray'ın "hayır"ı görev boyunca hatırlanır;
 - dış araç sonucu görev kutusunun iz kaydına girer ve işçiye `<dis_veri>` sınırıyla gider (Görev 8 kuralı).
@@ -75,6 +75,7 @@ from types import SimpleNamespace
 from typing import Any, Callable
 
 from core import loop_fuse
+from core.budget_pause import PAUSE_PREFIX, SAY as _BUTCE_SOZ, BudgetPaused, work_scope
 from core.jarvis_log import swallowed as _swallowed
 from core.task_engine import critique, planner, scan, step_runner, tek_karar, verify, voice, workspace, ws_tools
 from core.task_engine import resources as _kaynaklar
@@ -127,7 +128,7 @@ def judge_messages(m: Mission, yer: str = "", durum: str = "") -> list[dict]:
              "DENENEN YÖNTEMLER:", *(tried or ["-"]), "", "ADIMLAR:", *(rows or ["-"]), "",
              "SON KANITLAR (doğrulayıcı çıktısı):", *(ev or ["-"])]
     if yer or durum:
-        parts += ["", f"ŞU AN BAŞARISIZ OLAN: {yer}", str(durum or "")[:1500]]
+        parts += ["", f"ŞU AN BAŞARISIZ OLAN: {yer}", str(durum or "")[:4000]]
     return [{"role": "system", "content": JUDGE_SYSTEM}, {"role": "user", "content": "\n".join(parts)}]
 
 
@@ -140,6 +141,8 @@ def judge_llm(m: Mission, yer: str = "", durum: str = "") -> tuple[str, str]:
         r = create("mission_critic", messages=judge_messages(m, yer, durum), temperature=0.0, max_tokens=600,
                    timeout=60, response_format={"type": "json_object"})
         d = planner._extract_json(str(r.choices[0].message.content or "")) or {}
+    except BudgetPaused:
+        raise
     except Exception:  # noqa: BLE001 — provider errors vary; the judge fails open to "sürdür"
         _swallowed()
         return SURDUR, ""
@@ -186,7 +189,13 @@ def _beyin_eslemesi() -> SimpleNamespace:
                            hazirla=hazirla, karantina_anahtari=B._KARANTINA_IMZALARI, yedek_notu=B._YEDEK_NOTU,
                            tekrar_siniri=_REPEAT_GUARD_LIMIT, esc=B._is_esc_pressed,
                            k17=B._k17_bekle, k17_bekler=B._k17_bekler, gorsel_bekliyor=B.GORSEL_BEKLIYOR,
-                           imza_karar=B._imza_karar, onay_degisti=B._onay_degisti, yedek_yeniden=B._yedek_yeniden)
+                           imza_karar=B._imza_karar, onay_degisti=B._onay_degisti, yedek_yeniden=B._yedek_yeniden,
+                           hedef_degisti=B._hedef_degisti)
+
+
+def _kendi_gorevi(m) -> bool:
+    """Lucy's own goal (her `lucy_hedefi` authority, not a sub-agent): planned by `planner.own_llm`."""
+    return m.kind != "alt" and str((m.yetki or {}).get("kaynak") or "") == "lucy_hedefi"
 
 
 def _gorev_yetkisi(y: provenance.Yetki | None) -> dict | None:
@@ -199,7 +208,7 @@ def _gorev_yetkisi(y: provenance.Yetki | None) -> dict | None:
         return None
     if y.kaynak == "eray_istegi" and y.aileler and GOREV_AILESI not in y.aileler:
         y = provenance.Yetki(y.kaynak, istek=y.istek, ref=y.ref, varlik=y.varlik,
-                             aileler=(*y.aileler, GOREV_AILESI))
+                             aileler=(*y.aileler, GOREV_AILESI), kanal=y.kanal)
     return y.as_dict()
 
 
@@ -278,6 +287,7 @@ class Engine:
                  resources: _kaynaklar.ResourceCoordinator | None = None):
         self.store = store or MissionStore()
         self.planner_llm = planner_llm
+        self.deep_planner_llm = None   # 6i: set by hooks.build on the production path only (an injected planner = offline)
         self.worker = worker or step_runner.default_worker
         self.approver, self.asker, self.notifier = approver, asker, notifier
         self.on_progress, self.on_finished = on_progress, on_finished
@@ -323,14 +333,16 @@ class Engine:
     # ------------------------------------------------------------------ dış arayüz
     def start(self, goal: str, task_id: str = "", background: bool = True,
               yetki: provenance.Yetki | None = None, *, oncelik: str = "normal", depends_on: list | None = None,
-              on_dep_fail: str = "sor", workspace: str = "") -> Mission:
+              on_dep_fail: str = "sor", workspace: str = "", onceki: list | None = None) -> Mission:
         """`yetki`: görevi açanın yetkisi (Lucy'nin kendi görevi `provenance.lucy(...)`, S4.3); verilmezse BU iş
         parçacığındaki turun yetkisi (Eray'ın turu). İz (okunan içeriğin parmak izleri) her durumda başlatan turdan,
         BAŞLATMA anında devralınır (R13-1: görevin hedefini sayfa yazdırmış olabilir). Tur yoksa kökensiz.
         MM4: `background` missions are queued (`sırada`) in the scheduler and run when admitted; `oncelik`
         ("hemen" = P1), `depends_on` (run after these mids; a cycle → ValueError) and `on_dep_fail` ("sor"/"iptal")
         are the mission's scheduling fields (MM5 `hooks.start(..., after=, oncelik=)` maps onto them).
-        `workspace` (Y2 T4): a preset mission folder (Lucy's own-space work); empty → a new one under the root."""
+        `workspace` (Y2 T4): a preset mission folder (Lucy's own-space work); empty → a new one under the root.
+        `onceki`: earlier attempts carried into `denenen_yontemler` (Lucy re-runs a failed job, `hooks._retry`); the
+        first plan then sees why they failed and does not repeat the same path."""
         from core.task_engine.mission import ON_DEP_FAIL, ONCELIK
 
         if oncelik not in ONCELIK or on_dep_fail not in ON_DEP_FAIL:
@@ -343,6 +355,7 @@ class Engine:
             alanlar["workspace"] = str(workspace)
         m = self.store.create(goal, **alanlar)
         m.task_id = task_id
+        m.denenen_yontemler = [dict(d) for d in (onceki or ()) if isinstance(d, dict)]
         kayit = provenance.handoff()
         m.yetki = _gorev_yetkisi(yetki if yetki is not None else provenance.current())
         m.koken = {k: v for k, v in kayit.items() if k != "yetki"}
@@ -405,7 +418,7 @@ class Engine:
         return m.progress_line() if m else "BULUNAMADI: böyle bir görev yok"
 
     def cancel(self, mid: str, neden: str = "") -> bool:
-        """`neden`: recorded as the stop reason (default "Eray durdurdu"), e.g. the kill switch."""
+        """`neden`: recorded as the stop reason (callers say who: Eray's words, Lucy herself, kill switch), e.g. the kill switch."""
         ctx = self._ctx.get(mid)
         if ctx is None:
             return False
@@ -614,7 +627,13 @@ class Engine:
         gen0 = kill_generation()
         karar = self._karar(ctx, name, args)
         if karar.eylem not in ("serbest", "onay"):
-            return self._calismaz(ctx, name, karar, memo, imza)
+            res = self._calismaz(ctx, name, karar, memo, imza)
+            if name == "proje_calistir" and karar.eylem == "yapma":
+                bad = self._kodu_engelleyenler(ctx, args)   # which scripts of the folder stop every run (6g)
+                if bad:
+                    res = Engel(res.note + " Çalıştırmayı engelleyen betikler (çalışma klasöründe; yazma yolunu açık "
+                                "yaz ya da başka klasörde çalış): " + ", ".join(bad) + ".")
+            return res
         if (karar.eylem == "onay" or karar.hazirlik) and self._bekliyor_mu(m, name, karar, bx.yedek_notu):
             # Zaten Eray'ın onayını bekleyen iş: yeniden sorulmaz, anlık görüntüsü de alınmaz (düzeltme 1).
             return self._calismaz(ctx, name, replace(karar, eylem="ertele"), memo, imza)
@@ -632,6 +651,7 @@ class Engine:
             ctx.tasinan_bekleyen = tuple(karar.tasinan or ())   # C1: araç başarıyla çalışınca kayda (step_runner)
             ctx.silme_karari = karar
             return True
+        imza0 = bx.imza_karar(sorulacak)   # 6l: the job's resolved identity AS ASKED (compared after "evet")
         cevap = self._sor(ctx, name, run_args, sorulacak)
         if cevap is not True:
             return cevap
@@ -640,12 +660,20 @@ class Engine:
         if bx.esc():   # beyindeki gibi: sorulduysa, araçtan hemen önce ESC
             return Engel("ACİL DURDURMA (ESC): İşlem kullanıcı tarafından iptal edildi.")
         # ADR-049: onay beklerken dünya değişmiş olabilir — araçtan hemen önce yeniden karar; Eray'ın evet'i
-        # taslak/yapma/karantinayı açmaz (ertele yalnız varlığın değişmesidir: Eray az önce cevap verdi).
+        # yapma/karantinayı açmaz (ertele yalnız varlığın değişmesidir: Eray az önce cevap verdi).
         son = self._karar(ctx, name, args)
         if son.eylem not in ("serbest", "onay", "ertele"):
             return self._calismaz(ctx, name, son, memo, imza)
-        if son.eylem in ("onay", "ertele") and bx.imza_karar(son) != bx.imza_karar(sorulacak):
+        if son.eylem in ("onay", "ertele") and bx.imza_karar(son) != imza0:
             return Engel(bx.onay_degisti(sorulacak, son))   # final dalga I5: Eray başka bir işi onayladı
+        if sorulacak.silinen or imza0[2]:   # 6l (TOCTOU): same as the brain — count again without the memo, compare identity
+            from core.redline import taze_sayim
+
+            with taze_sayim():
+                taze = self._karar(ctx, name, args)
+            degisti = bx.hedef_degisti(sorulacak, imza0, taze)
+            if degisti:
+                return Engel(degisti)
         if son.hazirlik:   # T7 (final dalga): anlık görüntü "evet"ten sonra, araçtan hemen önce yeniden (beyinle aynı)
             ok, sebep = bx.hazirla(son.hazirlik, m.task_id or m.id)
             if not ok and not yedeksiz_soruldu:
@@ -721,15 +749,53 @@ class Engine:
             return Engel(tool_guard.refusal_text(cevap))   # A2 (R14-2): never asked / late → the true reason
         return True
 
+    def _kodu_engelleyenler(self, ctx: MissionContext, args: dict, en_cok: int = 6) -> list[str]:
+        """Çalışma klasöründeki hangi taranan betikler, tek başına, `proje_calistir`'ı `serbest` bırakmıyor (ör. yazma
+        hedefi çözülemeyen eski deneme betikleri: kapı bütün taranan projeyi yargılar, o yüzden `python -c "print(1)"` bile
+        engellenir ve iş "onay" bekler; 6g). Yalnız ad listesi döner (kararı değiştirmez; Lucy neyi düzeltmesi
+        gerektiğini görsün)."""
+        from core.redline import red_line
+
+        ws = ctx.workspace
+        if ws is None:
+            return []
+        try:
+            ctxd = self._karar_ctx(ctx, "proje_calistir", args)
+            tarama = ctxd.get("tarama")
+            if tarama is None:
+                return []
+            adlar = sorted(tarama)[:40]
+            out: list[str] = []
+            for rel in adlar:
+                if len(out) >= en_cok:
+                    break
+                tek = {**ctxd, "tarama": {rel: tarama[rel]}}
+                k = red_line("proje_calistir", {"command": ["python", "-c", "pass"]}, provenance.current(), tek)
+                if k.eylem != "serbest":
+                    out.append(str(rel))
+            return out
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError):
+            _swallowed()
+            return []
+
     def _vctx(self, ctx: MissionContext) -> verify.VerifyContext:
+        vc = verify.VerifyContext(cancel_event=ctx.cancel_event, on_spawn=lambda _p: None)
+
         def allow_run(argv: list, env: dict | None = None) -> bool:
             args: dict[str, Any] = {"command": list(argv)}
+            vc.why = ""
             if ctx.tek_karar:   # Görev 9: doğrulayıcının kod çalıştırması da tek karardan (ortamıyla birlikte)
                 if env:
                     args["env"] = dict(env)
-                return bool(self._tek_kapi(ctx, "proje_calistir", args))
+                res = self._tek_kapi(ctx, "proje_calistir", args)
+                if not res:
+                    # The honest reason travels with the evidence (it used to say only "no consent"): the gate's own
+                    # words, with the scripts of the workspace that stop every run (6g: stray scripts stalled M63).
+                    vc.why = str(getattr(res, "note", "") or "")[:400]
+                return bool(res)
             return bool(self.gate(ctx, ws_tools.run_risk(args, ctx), "proje_calistir", args))
-        return verify.VerifyContext(allow_run=allow_run, cancel_event=ctx.cancel_event, on_spawn=lambda _p: None)
+        vc.allow_run = allow_run
+        return vc
 
     def _external(self, ctx: MissionContext):
         if self.external is None:
@@ -808,11 +874,16 @@ class Engine:
             self._phase(m, "yürütülüyor", "alt iş planı")
             return True
         skills = self.skills_fn(m.goal) if self.skills_fn else ""
+        if first and not replan_context and m.denenen_yontemler:   # a re-run job: why the earlier attempts failed
+            replan_context = "\n".join(f"- {d.get('ad', '')}: {str(d.get('neden') or '')[:600]}"
+                                       for d in m.denenen_yontemler[-8:])
         if ctx.cancelled():   # stopped before the planner call: no model call, an honest stop
             self._cancel(ctx)
             return False
         r = planner.make_plan(m.goal, env_text=self._env(), tools_text=self._tools_text(m), skills_text=skills,
-                              notes=tuple(m.pending_notes()), replan_context=replan_context, llm=self.planner_llm,
+                              notes=tuple(m.pending_notes()), replan_context=replan_context,
+                              llm=self.planner_llm or (planner.own_llm if _kendi_gorevi(m) else None),
+                              deep_llm=self.deep_planner_llm,
                               critique=critique_gaps, alt_ust=self._alt_ust(m), cancelled=ctx.cancelled)
         if ctx.cancelled():   # live-2 A4/A5: a cancel during planning is a stop (vazgeçildi), never a planner failure
             self._cancel(ctx)
@@ -890,7 +961,7 @@ class Engine:
 
     def _cancel(self, ctx: MissionContext) -> str:
         m = ctx.mission
-        m.failure_reason = ctx.iptal_nedeni or "Eray durdurdu"
+        m.failure_reason = ctx.iptal_nedeni or "durduruldu (kimin durdurduğu kayıtlı değil)"   # never claim Eray
         self._phase(m, "vazgeçildi", "iptal")
         self._notify(m, "cancelled", "Görevi durdurdum; yarım kalan dosyalar klasörde duruyor.")
         return "cancelled"
@@ -1151,6 +1222,8 @@ class Engine:
                 karar = str(self.progress_judge(m) or "").strip().lower()
             else:
                 karar, neden = judge_llm(m, yer, durum)
+        except BudgetPaused:
+            raise
         except Exception:  # noqa: BLE001 — an injected judge must not crash the mission; fail open to "sürdür"
             _swallowed()
             karar = SURDUR
@@ -1294,6 +1367,18 @@ class Engine:
                 break   # the outer loop runs the new plan (verified steps kept, cursor from `apply_plan`)
         return "ok"
 
+    def _butce_durdu(self, ctx: MissionContext, exc: BudgetPaused) -> None:
+        """Today's soft LLM budget is spent (Lucy's own work only): the mission pauses as `yarıda_kaldı` with a reason
+        she can say truthfully; no timer — the backlog review after the daily reset (`on_budget_reset`, greeting,
+        Eray's return) resumes it from its last verified step like a restart-cut mission."""
+        m = ctx.mission
+        m.failure_reason = f"{PAUSE_PREFIX}: {_BUTCE_SOZ} (${exc.spent:.2f} / ${exc.limit:.2f}, {exc.purpose})"[:400]
+        try:
+            self._phase(m, "yarıda_kaldı", m.failure_reason)
+        except PhaseError:
+            _swallowed()
+            m.phase = "yarıda_kaldı"
+
     def _final_verify(self, ctx: MissionContext) -> tuple[bool, str]:
         m = ctx.mission
         self._phase(m, "doğrulanıyor", "son ölçütler")
@@ -1320,6 +1405,8 @@ class Engine:
         self._phase(m, "doğrulanıyor", "son eleştiri")
         try:
             ham = self.mission_critic(m)
+        except BudgetPaused:   # no end critique without budget: pause instead of accepting unreviewed work
+            raise
         except Exception:  # noqa: BLE001 — an injected critic must not undo verified work; fail open to "kabul"
             _swallowed()
             ham = {"atlandi": "eleştirmen hata verdi"}
@@ -1382,7 +1469,7 @@ class Engine:
         ctx.izinli_araclar = self._arac_kumesi(m)[2]   # MM4: closed tool set for a sub-agent
         from core import metrics
 
-        with self._gorev_kutusu(ctx), metrics.cost_scope(self._maliyet_kaydi(m)):
+        with self._gorev_kutusu(ctx), metrics.cost_scope(self._maliyet_kaydi(m)), work_scope(_sira.is_lucy(m)):
             try:
                 if not m.workspace:
                     m.workspace = str(workspace.create(m.goal, base=Path(self.ws_base) if self.ws_base else None))
@@ -1423,6 +1510,8 @@ class Engine:
                         break   # "bitti": failed honestly (loop or the judge said vazgeç)
                     if not self._replan(ctx, f"Adımlar bitti ama son ölçütler geçmedi: {why}"):
                         break
+            except BudgetPaused as exc:   # not a failure: stays resumable (`yarıda_kaldı`), the backlog review continues it
+                self._butce_durdu(ctx, exc)
             except Exception as exc:  # noqa: BLE001 — motor çökmesi görevi yarım bırakmamalı: dürüst başarısızlık
                 m.failure_reason = f"iç hata: {type(exc).__name__}: {str(exc)[:160]}"
                 self._fail(ctx)

@@ -35,6 +35,9 @@ _KURALLAR = """- Görevi anla. Sonucu belirgin biçimde değiştirecek ve makul 
 - Birkaç yöntem düşün (ör. Python+pygame / HTML+JS / tkinter), ortamdaki GERÇEK araç ve paketlere göre artı-eksi
   yaz, en basit ve en güvenilir olanı seç. Kurulu olmayan pakete dayanan yöntemi, kurulu bir alternatif varsa seçme.
 - Tüm dosyalar görevin çalışma klasöründe; yollar o klasöre GÖRELİ ("main.py", "src/tahta.py").
+- "difficulty": işin gerçek zorluğunu SEN söyle: "routine" (sıradan, kısa, iyi bilinen iş: dosya düzenleme, küçük
+  araç/betik, not/arşiv, tek kaynaktan bilgi) ya da "hard" (uzun, çok parçalı, belirsiz ya da hata maliyeti yüksek iş:
+  büyük kod tabanı, uzun araştırma, geri alınamaz etkisi olan iş). Kendi hedefin küçükse "routine" yaz; abartma.
 - Kod dosyaları kısa olsun (dosya başına en fazla ~200 satır; gerekirse modüllere böl).
 - Başarı ölçütleri ve adım kontrolleri YALNIZ aşağıdaki doğrulayıcılardan oluşur; modelin "bitti" demesi kanıt değildir.
   Yazılım işinde en az bir derleme kontrolü ve en az bir çalıştırma kontrolü olsun (pygame için
@@ -48,7 +51,7 @@ _DAGIT_KURALI = """- İş gerçekten birbirinden BAĞIMSIZ, aynı anda yürüyeb
   adımda birleştirirsin. Küçük, kısa ya da sıralı işi ASLA dağıtma; ekran/pencere/fare gerektiren işi dağıtma. Yardımcı
   Eray'la konuşmaz; dosyalarını kendi alt klasörüne yazar."""
 _SEMA = """JSON şeması:
-{"understanding": str, "assumptions": [str], "blocking_questions": [str],
+{"difficulty": "routine" | "hard", "understanding": str, "assumptions": [str], "blocking_questions": [str],
  "methods": [{"name": str, "pro": str, "con": str}], "chosen": {"name": str, "why": str},
  "success_criteria": [{"kind": str, "params": {...}, "desc": str}],
  "steps": [{"title": str, "intent": str, "tool_hints": [str], "checks": [{"kind": str, "params": {...}, "desc": str}]}]}"""
@@ -83,6 +86,8 @@ class PlanResult:
     error: str = ""
     raw: str = ""
     calls: int = 0
+    difficulty: str = ""
+    deepened: bool = False   # 6i: the plan was redone by the deep (Opus) planner because the first planner said "hard"
 
 
 def _extract_json(text: str) -> dict | None:
@@ -198,13 +203,45 @@ def build_messages(goal: str, *, env_text: str, tools_text: str, skills_text: st
             {"role": "user", "content": "\n".join(parts)}]
 
 
-def _default_llm(messages: list[dict]) -> str:
+def own_llm(messages: list[dict]) -> str:
+    """Planner of Lucy's OWN goal (one mind, ADR-065): she already stated the goal, its success criterion and the
+    first step, so a Sonnet plan is enough (purpose `kendi_plani`); Eray's missions keep the Opus planner."""
+    return _default_llm(messages, purpose="kendi_plani")
+
+
+def deep_llm(messages: list[dict]) -> str:
+    """6i: the deep planner (purpose `mission_planner_deep`, Opus): re-plans only what the first planner stated `hard`."""
+    return _default_llm(messages, purpose="mission_planner_deep")
+
+
+def difficulty_of(plan: dict | None) -> str:
+    d = str((plan or {}).get("difficulty") or "").strip().lower() if isinstance(plan, dict) else ""
+    return d if d in ("routine", "hard") else ""
+
+
+_DERIN_ISTEK = ("Bu plan işin ZOR olduğunu söylüyor (difficulty: hard). Taslağı sıfırdan, daha derin düşünerek yeniden "
+                "değerlendir: eksik ya da zayıf adımları, yanlış varsayımları ve doğrulanamayan kontrolleri düzelt; iyi "
+                "olan kısmı koru. YALNIZ aynı şemaya uyan tek bir JSON nesnesi döndür.")
+
+
+def _default_llm(messages: list[dict], purpose: str = "mission_planner") -> str:
     from core.llm_gateway import create
 
-    r = create("mission_planner", messages=messages, temperature=0.2, max_tokens=4000, timeout=120,
+    # Budget from config/agents.json (`agents.<purpose>`): on Claude the adaptive thinking shares `max_tokens`
+    # with the plan JSON, so the limit must leave room for both (the adapter also floors it at 16000 for adaptive).
+    try:
+        from core.model_policy import agent_settings
+
+        cfg = agent_settings(purpose)
+    except (ImportError, OSError, ValueError, TypeError, KeyError):
+        cfg = {}
+    r = create(purpose, messages=messages, temperature=float(cfg.get("temperature", 0.2)),
+               max_tokens=int(cfg.get("max_tokens", 16000)), timeout=float(cfg.get("timeout", 180)),
                response_format={"type": "json_object"})
     ch = r.choices[0]
     text = str(ch.message.content or "")
+    if getattr(ch, "finish_reason", "") == "length":   # cut off by the token limit: the re-ask must say so
+        _log().warning("mission_planner yanıtı token sınırında kesildi: model=%s", getattr(r, "model", "?"))
     if not text.strip():   # live-2 A4: an empty reply (e.g. a reasoning-only fallback model) must be visible
         _log().warning("mission_planner boş yanıt: model=%s finish=%s reasoning=%s",
                        getattr(r, "model", "?"), getattr(ch, "finish_reason", "?"),
@@ -215,7 +252,10 @@ def _default_llm(messages: list[dict]) -> str:
 # Engineering limit: how much of an unparsable planner reply reaches the log (redacted).
 _HAM_LOG = 600
 _FORMAT_HATIRLATMA = ("Plan geçersiz: yanıtın tek bir JSON nesnesi değildi ({ne}). Açıklama, düşünce ya da kod bloğu "
-                      "yazma; YALNIZ yukarıdaki şemaya uyan tek bir JSON nesnesi döndür.")
+                      "yazma; YALNIZ yukarıdaki şemaya uyan tek bir JSON nesnesi döndür. JSON yarım kaldıysa planı "
+                      "daha kısa tut (kısa title/intent/desc) ve nesneyi mutlaka kapat.")
+# Engineering bound: the first call plus at most two re-asks with the parse/validation error fed back to the model.
+_PLAN_TRIES = 3
 
 
 def _log():
@@ -227,7 +267,11 @@ def _log():
 def _ham_tarifi(raw: str) -> str:
     """Short, code-written description of an unparsable reply (visible in the failure reason; no reply text)."""
     t = str(raw or "").strip()
-    return "boş yanıt" if not t else f"düz yazı, {len(t)} karakter"
+    if not t:
+        return "boş yanıt"
+    if t.startswith(("{", "```")):
+        return f"bozuk ya da yarım kalmış JSON, {len(t)} karakter"
+    return f"düz yazı, {len(t)} karakter"
 
 
 def _ham_kaydet(raw: str, deneme: int) -> None:
@@ -244,38 +288,56 @@ def _ham_kaydet(raw: str, deneme: int) -> None:
 
 def make_plan(goal: str, *, env_text: str, tools_text: str, skills_text: str = "", notes: tuple = (),
               replan_context: str = "", llm: Callable[[list[dict]], str] | None = None,
-              critique: tuple = (), alt_ust: str = "", cancelled: Callable[[], bool] | None = None) -> PlanResult:
-    """Plan üret; geçersizse hataları gösterip bir kez onarım iste. `alt_ust`: a sub-agent's replan (no fan-out).
-    A reply that is not JSON at all is logged (redacted, bounded) and retried once with a format reminder (live-2 A4).
-    `cancelled`: checked between the calls; a cancelled mission gets no second call (error "iptal")."""
+              critique: tuple = (), alt_ust: str = "", cancelled: Callable[[], bool] | None = None,
+              deep_llm: Callable[[list[dict]], str] | None = None) -> PlanResult:
+    """Plan üret; geçersizse (JSON değil ya da şemaya uymuyor) hatayı modele geri gösterip en fazla iki kez yeniden iste
+    (`_PLAN_TRIES`). `alt_ust`: a sub-agent's replan (no fan-out). A reply that is not JSON at all is logged (redacted,
+    bounded) before the re-ask (live-2 A4). Only after the last attempt does planning fail, and the error names what was
+    wrong (parse state or the schema/verifier errors) and how many calls were made.
+    `cancelled`: checked between the calls; a cancelled mission gets no further call (error "iptal")."""
     llm = llm or _default_llm
     alt = bool(alt_ust)
     messages = build_messages(goal, env_text=env_text, tools_text=tools_text, skills_text=skills_text, notes=notes,
                               replan_context=replan_context, critique=tuple(critique or ()), alt_ust=alt_ust)
-    raw = llm(messages)
-    plan = _extract_json(raw)
-    errs = validate(plan, alt)
-    if not errs:
-        return PlanResult(plan, raw=raw, calls=1)
-    if cancelled is not None and cancelled():   # Eray stopped it while planning: no second call
-        return PlanResult(None, error="iptal", raw=raw, calls=1)
-    if plan is None:   # not JSON at all (prose / empty): log it, then one retry with a format reminder
-        _ham_kaydet(raw, 1)
-        repair = messages + ([{"role": "assistant", "content": raw[:6000]}] if str(raw or "").strip() else []) + [
-            {"role": "user", "content": _FORMAT_HATIRLATMA.format(ne=_ham_tarifi(raw))}]
-    else:
-        repair = messages + [{"role": "assistant", "content": raw[:6000]},
-                             {"role": "user", "content": "Plan geçersiz. Şu hataları düzeltip YALNIZ geçerli JSON "
-                                                         "döndür:\n- " + "\n- ".join(errs[:12])}]
-    raw2 = llm(repair)
-    plan2 = _extract_json(raw2)
-    errs2 = validate(plan2, alt)
-    if not errs2:
-        return PlanResult(plan2, raw=raw2, calls=2)
-    if plan2 is None:
-        _ham_kaydet(raw2, 2)
-        errs2 = [f"JSON nesnesi yok ({_ham_tarifi(raw2)})"]
-    return PlanResult(None, error="; ".join(errs2[:6]), raw=raw2, calls=2)
+    convo, raw, errs = messages, "", []
+    for call in range(1, _PLAN_TRIES + 1):
+        raw = llm(convo)
+        plan = _extract_json(raw)
+        errs = validate(plan, alt)
+        if not errs:
+            res = PlanResult(plan, raw=raw, calls=call, difficulty=difficulty_of(plan))
+            if (deep_llm is not None and not alt and res.difficulty == "hard"
+                    and not (cancelled is not None and cancelled())):
+                _deepen(res, convo, deep_llm, alt)
+            return res
+        if plan is None:   # not JSON at all (prose / empty / cut off): log it and name it in the error
+            _ham_kaydet(raw, call)
+            errs = [f"JSON nesnesi yok ({_ham_tarifi(raw)})"]
+            ask = _FORMAT_HATIRLATMA.format(ne=_ham_tarifi(raw))
+        else:
+            ask = "Plan geçersiz. Şu hataları düzeltip YALNIZ geçerli JSON döndür:\n- " + "\n- ".join(errs[:12])
+        if call == _PLAN_TRIES:
+            break
+        if cancelled is not None and cancelled():   # Eray stopped it while planning: no further call
+            return PlanResult(None, error="iptal", raw=raw, calls=call)
+        shown = [{"role": "assistant", "content": raw[:6000]}] if str(raw or "").strip() else []
+        convo = messages + shown + [{"role": "user", "content": ask}]
+    return PlanResult(None, error="; ".join(errs[:6]) + f" [{_PLAN_TRIES} denemede düzelmedi]", raw=raw,
+                      calls=_PLAN_TRIES)
+
+
+def _deepen(res: PlanResult, convo: list[dict], deep_llm, alt: bool) -> None:
+    """One deep re-plan of a plan the first planner called hard; any failure keeps the first (valid) plan."""
+    try:
+        shown = [{"role": "assistant", "content": res.raw[:6000]}, {"role": "user", "content": _DERIN_ISTEK}]
+        raw2 = deep_llm(convo + shown)
+        plan2 = _extract_json(raw2)
+        res.calls += 1
+        if plan2 is not None and not validate(plan2, alt):
+            plan2.setdefault("difficulty", "hard")
+            res.plan, res.raw, res.deepened, res.difficulty = plan2, raw2, True, difficulty_of(plan2) or "hard"
+    except Exception as exc:  # noqa: BLE001 - the first plan is valid; a failed deep pass never fails the mission
+        _log().warning("derin plan alınamadı, ilk plan kalıyor (%s)", type(exc).__name__)
 
 
 def _checks(items) -> list[Check]:
@@ -287,6 +349,7 @@ def apply_plan(m: Mission, plan: dict, keep_done: bool = False) -> None:
     """Planı göreve yaz. Yeniden planda doğrulanmış adımlar ve Eray'ın onayını bekleyen adımlar (Görev 9 F12; bekleyen iş
     yeniden plana düşüp kaybolmasın) korunur, kalan adımlar yenisiyle değişir."""
     done = [s for s in m.steps if s.status in ("doğrulandı", "onay_bekliyor")] if keep_done else []
+    m.zorluk = difficulty_of(plan) or m.zorluk
     m.understanding = str(plan.get("understanding") or "")[:600]
     m.assumptions = [str(a)[:200] for a in (plan.get("assumptions") or [])][:8]
     m.open_questions = [str(q)[:200] for q in (plan.get("blocking_questions") or [])][:3]

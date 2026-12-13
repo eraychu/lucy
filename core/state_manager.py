@@ -108,7 +108,7 @@ def _merge_defaults(raw: dict) -> dict:
     data["schema"] = _schema_version()
     try:
         data["rev"] = max(1, int(data.get("rev") or 1))
-    except Exception:
+    except (TypeError, ValueError):
         data["rev"] = 1
     return data
 
@@ -122,14 +122,98 @@ def _load() -> dict:
         raw = state_schema.read_json(STATE_PATH, "lucy_state", encoding="utf-8-sig")
         data = _merge_defaults(raw)
         _STATE, _STATE_PATH = data, str(STATE_PATH)
+        _convert_legacy(data)
         return data
+
+
+def _log(msg: str) -> None:
+    try:
+        from core.system_log import system_log
+
+        system_log("info", "kural", msg, echo_console=False)
+    except (ImportError, OSError, ValueError, TypeError):
+        _swallowed()
+
+
+def _backup_state() -> str:
+    """A copy of the state file next to it, verified (same size, parses as JSON). Its name, or "" when it could not be
+    made — then nothing is converted (the file is never rewritten without a good copy)."""
+    src = Path(STATE_PATH)
+    try:
+        raw = src.read_bytes()
+        bak = src.with_name(f"{src.name}.{time.strftime('%Y%m%d-%H%M%S')}.bak")
+        bak.write_bytes(raw)
+        if bak.stat().st_size != len(raw):
+            return ""
+        json.loads(bak.read_text(encoding="utf-8-sig"))
+        return bak.name
+    except (OSError, ValueError):
+        _swallowed()
+        return ""
+
+
+def _release_posture_lock() -> None:
+    """The pose lock a stored rule had set is gone: the posture authority must know (the state file alone is not enough)."""
+    try:
+        from core import posture
+
+        posture.set_locked(False)
+    except (ImportError, AttributeError, RuntimeError, ValueError):
+        _swallowed()
+
+
+def _convert_legacy(data: dict) -> bool:
+    """A rule stored before holds (Eray's words turned by code into a movement flag + pose lock, e.g. «yere otur, biraz
+    öyle kal», source user, no end) is no longer a rule: the flags and the lock THAT rule set are reset, the words become
+    an open hold with their original date (core/mind/rapport) that she sees as his old request and decides on herself.
+    The state file is copied and the copy verified BEFORE anything is saved; no copy / no hold = nothing changes.
+    Flags she set herself (`set_behavior_mode`, source llm) and his UI settings are never touched. Caller holds `_LOCK`."""
+    rule = data.get("rule") or {}
+    text = " ".join(str(rule.get("text") or "").split())
+    if not text or str(rule.get("source") or "") != "user":
+        return False
+    keys = [k for k in (rule.get("keys") or []) if k in DEFAULT_MODES and k != "override_lock"] \
+        if isinstance(rule.get("keys"), list) and rule.get("keys") else ["autonomous_movement"]   # old records: all `_BODY` could set
+    undone = [k for k in keys if not data["modes"].get(k, True)]
+    locked = bool(data.get("pose_locked"))
+    bak = _backup_state()
+    if not bak:
+        _log("eski kural dönüştürülemedi: durum dosyasının doğrulanmış yedeği alınamadı")
+        return False
+    did = []
+    if "autonomous_movement" in undone:
+        did.append("gezinmen kapalıydı")
+    if locked:
+        did.append("duruşun kilitliydi")
+    try:
+        from core.mind import rapport
+
+        hold = rapport.note_legacy_rule(text, float(rule.get("created_at") or 0.0) or time.time(),
+                                        "eski kayıt: kural olarak saklanmıştı" + (f"; {', '.join(did)} (şimdi açıldı)" if did else ""))
+    except (ImportError, OSError, ValueError, TypeError, RuntimeError):
+        _swallowed()
+        hold = None
+    if hold is None:
+        _log("eski kural dönüştürülemedi: istek tutma kaydına yazılamadı")
+        return False
+    for key in undone:
+        data["modes"][key] = DEFAULT_MODES[key]
+    if locked:
+        data["pose_locked"] = False
+    data["rule"] = copy.deepcopy(DEFAULTS["rule"])
+    _refresh_lock(data)
+    _save(data, notify=False)
+    _log(f"eski kural tutma kaydına çevrildi ({hold.id}; açılan: {', '.join(undone + (['poz kilidi'] if locked else [])) or '-'}); yedek: {bak}")
+    if locked:
+        _release_posture_lock()
+    return True
 
 
 def _notify(snapshot: dict) -> None:
     for fn in list(_SUBSCRIBERS):
         try:
             fn(copy.deepcopy(snapshot))
-        except Exception:
+        except Exception:  # noqa: BLE001 — a subscriber's failure never breaks the state write
             _swallowed()
 
 
@@ -150,7 +234,7 @@ def _trace_pose(data: dict) -> None:
 
         caller = sys._getframe(2).f_code.co_name
         pose_trace.trace("state_manager", old, new, caller)
-    except Exception:
+    except (ImportError, AttributeError, ValueError, OSError, TypeError):
         _swallowed()
 
 
@@ -170,7 +254,7 @@ def _save(data: dict, notify: bool = True) -> dict:
         if notify:
             _notify(data)
         return data
-    except Exception:
+    except (OSError, TypeError, ValueError, OverflowError):
         _STATE, _STATE_PATH = data, str(STATE_PATH)
         return data
 
@@ -207,7 +291,7 @@ def _clamp_time(value: str, default: str) -> str:
         h, m = int(hh), int(mm)
         if 0 <= h <= 23 and 0 <= m <= 59:
             return f"{h:02d}:{m:02d}"
-    except Exception:
+    except ValueError:
         _swallowed()
     return default
 
@@ -275,8 +359,10 @@ def apply_rule(
     pose: str | None = None,
     pose_locked: bool | None = None,
     expires_at: float | None = None,
+    scope: str | None = None,   # kept so old callers still bind; nothing reads it (his words no longer make rules)
 ) -> dict:
-    """Kullanıcı kuralını uygular: modları/pozu yazar, kural metnini saklar."""
+    """Modları/pozu yazar, kural metnini saklar. Eray'ın sözü artık buradan geçmez (o bir tutma: `core/mind/rapport`);
+    yalnız Lucy'nin kendi aracı (`set_behavior_mode`, source "llm") ve eski çağıranlar kullanır."""
     with _LOCK:
         data = _load()
         for key, value in (modes or {}).items():
@@ -324,6 +410,24 @@ def clear_override(reset_pose: bool = True) -> dict:
         return _save(data)
 
 
+# Thin stubs for callers that still ask about "his rule" (worker B removes the callers): his words are no longer a rule
+# that refuses her; they are holds she sees and decides on (`core/mind/rapport.holds`).
+def rule_info() -> dict | None:
+    return None
+
+
+def rule_words() -> str:
+    return ""
+
+
+def lift_for_request(now: float | None = None) -> dict | None:
+    return None
+
+
+def ended_fact(rec: dict | None = None, now: float | None = None) -> str:
+    return ""
+
+
 def mark_veto(reason: str = "", anger: float = 0.0) -> dict:
     # Yalnız denetim kaydı: öfkeli retin izi; hiçbir karar buradan okumaz (ret kaydı mood'da).
     with _LOCK:
@@ -336,7 +440,7 @@ def _parse_hhmm(value: str) -> int:
     try:
         hh, mm = str(value).split(":", 1)
         return int(hh) * 60 + int(mm)
-    except Exception:
+    except ValueError:
         return 0
 
 

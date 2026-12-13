@@ -37,7 +37,7 @@ def _bg_log(msg: str) -> None:
 def _eray_away() -> bool:
     try:
         from core import presence
-        return presence.is_away()
+        return presence.is_away() and not presence.remote_reachable()
     except (ImportError, AttributeError):
         _swallowed()
         return False
@@ -80,6 +80,54 @@ def _missed_while_away(al: dict) -> bool:
     try:
         from core.presence import absence
         return absence.fired_while_away(al.get("fired_at"))
+    except (ImportError, AttributeError):
+        _swallowed()
+        return False
+
+
+def _note_said_to_room(text: str) -> None:
+    """C: a reminder was spoken. The absence journal keeps the line until a sign of Eray follows or presence falls to
+    `away` (then it becomes a "said but apparently not heard" record for his next confirmed return)."""
+    if not _donus_raporu():
+        return
+    try:
+        from core.presence import absence
+        absence.note_said(text, kind="hatirlatma")
+    except (ImportError, AttributeError, ValueError, TypeError):
+        _swallowed()
+
+
+def _own_job(jarvis, tid: str) -> bool:
+    """The task record itself says the job was Lucy's own (its provenance authority is `lucy_hedefi`, set when she
+    started it in her own turn). Anything else, or a record that cannot tell, is Eray's: he is told."""
+    try:
+        for rec in jarvis.tasks.list_tasks():
+            if getattr(rec, "id", None) == tid:
+                prov = getattr(rec, "provenance", None)
+                yetki = prov.get("yetki") if isinstance(prov, dict) else None
+                return isinstance(yetki, dict) and yetki.get("kaynak") == "lucy_hedefi"
+    except (AttributeError, TypeError):
+        _swallowed()
+    return False
+
+
+def _hold_as_news(n: dict, jarvis=None) -> bool:
+    """A finished background job of HER OWN whose result is a clear success becomes untold news for her life loop
+    (`mind/bg_news`: the `haber` urge rises, she is woken) instead of being spoken at once. Everything else is spoken as
+    before 2026-12-05 (fail toward telling Eray): a failure, a cancel, anything Eray asked for as a one-off, a result the
+    project's classifier (`tool_result.classify`) does not call ok (`core/tasks` marks a refused red line, an approval
+    timeout or "YAPILMADI" as `completed`), a job whose owner the record cannot tell. A repeating job's record does not
+    say it repeats (the scheduler passes no marker), so Eray's repeating jobs are spoken too. The reminders Eray asked
+    for at a time never come here (alert path). False when her life loop cannot take it: the caller speaks it."""
+    try:
+        from core import tool_result
+        from mind import bg_news
+        if str(n.get("status") or "") != "completed" or not tool_result.classify(n.get("result"), "").ok:
+            return False
+        tid = str(n.get("id") or "")
+        if not _own_job(jarvis, tid):
+            return False
+        return bg_news.note(tid, str(n.get("title") or ""), str(n.get("result") or ""), "done")
     except (ImportError, AttributeError):
         _swallowed()
         return False
@@ -135,20 +183,33 @@ def _bg_extra(tid, result) -> None:
 _SPEECH_DEFERRED_COUNT = [0]
 
 
-def _say(speaker, text, where=""):
+def _say(speaker, text, where="", interrupt=True):
     """Sohbet cevabı için tek kapı: söylenemezse (Eray konuşuyor) ASLA sessiz kaybolmaz → erteleme
     kuyruğu (`_drain_bg_events` sonra okur) + system.log `speech` kaydı. Röntgen 2026-11-18: refleks,
-    veto, eylem onayı, canlı durum ve uyanma yolu `speak()`'in False dönüşünü yok sayıyordu."""
+    veto, eylem onayı, canlı durum ve uyanma yolu `speak()`'in False dönüşünü yok sayıyordu.
+    `interrupt=False` (T6b MF2): çalan konuşmayı KESMEZ — konuşuyorsa `speak` False döner ve söz erteleme kuyruğuna gider
+    (`_drain_bg_events` sessizlikte okur). Geç netleştirme sorusu böyle gider: cevabının klibini yarıda kesmez."""
     text = str(text or "").strip()
     if not text or speaker is None:
         return False
-    ok = speaker.speak(text, block=False)
+    ok = speaker.speak(text, block=False) if interrupt else speaker.speak(text, block=False, interrupt=False)
     if ok is False:
         _DEFERRED_SPEECH.append(([text], []))
         _SPEECH_DEFERRED_COUNT[0] += 1
         from core.system_log import system_log  # kendi içinde hata yutar
         system_log("warning", "speech", f"ertelendi ({where or '?'}): {text[:80]}")
     return ok
+
+
+def _send_phone_chat(text: str) -> None:
+    text = str(text or "").strip()
+    if not text:
+        return
+    try:
+        import jarvis_bridge
+        jarvis_bridge.send_chat("assistant", text)
+    except (ImportError, AttributeError, OSError, RuntimeError, ValueError, TypeError):
+        _swallowed()
 
 
 def _speak_worker_notes(speaker, listener, notes):
@@ -172,6 +233,8 @@ def _speak_worker_notes(speaker, listener, notes):
     # Arka plan notu sohbet cevabını kesmemeli; konuşma başladıysa düşür ve tekrar dene.
     if speaker.speak(payload, block=False, interrupt=False) is False:
         _DEFERRED_SPEECH.append(([payload], []))
+    else:
+        _send_phone_chat(payload)
 
 
 # --- C7: speech rendering off the voice loop -------------------------------------------------------------------
@@ -283,14 +346,11 @@ _GOREV_TALIMATI = {
               "söyle.",
     "need_input": "Arka planda yürüttüğün «{is}» görevi için Eray'dan bir şey öğrenmen gerekiyor. Soruyu kendi sözünle, "
                   "kısaca sor.",
-    "dep_failed": "«{is}» görevi bağlı olduğu iş başarısız olduğu için bekliyor. Eray'a kısaca söyle; yine de "
-                  "yapılsın mı diye sorabilirsin.",
-    "birakildi": "Yeniden başlatmadan önce yarıda kalan «{is}» işini bıraktın (anlık bir istekti, vakti geçti). "
-                 "Eray'a kendi sözünle kısaca söyle.",
-    "surduruldu": "Yeniden başlatmada yarıda kalan «{is}» işine son doğrulanmış adımından devam ediyorsun. Eray'a "
-                  "kendi sözünle çok kısaca söyle.",
-    "kaldi": "Yeniden başlatmada «{is}» işi yarıda kaldı ve devam edip etmeyeceğine karar veremedin. Eray'a kendi "
-             "sözünle kısaca söyle; devam etmek isteyip istemediğini sorabilirsin.",
+    # Step 5 backlog review (hooks.review_backlog): the content is her own line, decided by her over all her open
+    # work; it is rendered in her voice like any note, nothing is added to it.
+    "geri_bakis": "Yarım kalan, bekleyen ve başarısız işlerine baktın ve her biri için kendin karar verdin; içerik, bu "
+                  "bakıştan sonra Eray'a söylemek istediğin şey. Onu kendi sözünle, doğal ve kısaca söyle; içerikte "
+                  "olmayan bir şey ekleme, bir soru varsa sor.",
 }
 _GOREV_GELISME = ("Arka planda yürüttüğün «{is}» görevinden bir gelişme var. Eray'a kendi sözünle çok kısaca söyle; "
                   "sohbeti bölüyorsan tek cümle yeter.")
@@ -319,6 +379,11 @@ def _pop_mission_notes(speaker) -> list:
         if n.get("final") or n.get("kind") in ("done", "failed"):
             try:
                 hooks.mark_told(n.get("mid") or "")
+            except (AttributeError, OSError, ValueError, TypeError):
+                _swallowed()
+        if n.get("kind") == "geri_bakis":   # her review line is handed to speech: told / asked, on record
+            try:
+                hooks.review_told(n)
             except (AttributeError, OSError, ValueError, TypeError):
                 _swallowed()
     return notes if speaker is not None else []
@@ -496,6 +561,8 @@ def _drain_bg_events(jarvis, speaker=None, listener=None, ask_answer=None, async
             if speaker is None:
                 continue
             is_watch = (n["title"] or "").strip().casefold().startswith("video yorumu")
+            if not is_watch and _hold_as_news(n, jarvis):
+                continue   # a routine result is a fact she holds; whether and when she tells it is hers (mind/bg_news)
             if is_watch:
                 # Birlikte video izleme yorumları "görev bitti" haberi değil, doğrudan yorum olarak söylenir.
                 if n["status"] != "completed" or not (n["result"] or "").strip():
@@ -550,11 +617,15 @@ def _drain_bg_events(jarvis, speaker=None, listener=None, ask_answer=None, async
                 _DEFERRED_SPEECH.append((spoken_parts, ack_ids))
                 ack_ids = []
                 return
-            if speaker.speak(" ".join(spoken_parts), block=False, interrupt=False) is False:
+            spoken_text = " ".join(spoken_parts)
+            if speaker.speak(spoken_text, block=False, interrupt=False) is False:
                 # Arada Eray konuşmaya başladı: bildirimi düşürme, sonraki tura bırak.
                 _DEFERRED_SPEECH.append((spoken_parts, ack_ids))
                 ack_ids = []
                 return
+            _send_phone_chat(spoken_text)
+            if ack_ids:   # a reminder was delivered: whether anyone heard it is a fact settled later (absence.note_said)
+                _note_said_to_room(spoken_text)
         delivered = True
     finally:
         if scheduler is not None and ack_ids:

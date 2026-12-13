@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from core import loop_fuse
+from core.budget_pause import BudgetPaused
 from core.jarvis_log import swallowed as _swallowed
 from core.task_engine.verify import SKIP_DIRS as _ATLA
 
@@ -217,9 +218,12 @@ def critic_llm(m: Any) -> dict:
     from core.task_engine import planner
 
     try:
-        r = create("mission_critic", messages=critic_messages(m), temperature=0.0, max_tokens=1200, timeout=120,
+        deep = str(getattr(m, "zorluk", "") or "") == "hard"   # 6i: the planner called this mission hard -> Opus critic
+        r = create("mission_critic_deep" if deep else "mission_critic", messages=critic_messages(m), temperature=0.0, max_tokens=1200, timeout=120,
                    response_format={"type": "json_object"})
         d = planner._extract_json(str(r.choices[0].message.content or ""))
+    except BudgetPaused:
+        raise
     except Exception as exc:  # noqa: BLE001 — provider errors vary; the critic fails open to "kabul"
         _swallowed()
         return {"atlandi": f"eleştirmen yanıt vermedi ({type(exc).__name__})"}

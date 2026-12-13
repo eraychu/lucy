@@ -31,6 +31,7 @@ class VerifyContext:
     cancel_event: threading.Event | None = None
     on_spawn: Callable[[int], None] = lambda _pid: None
     notes: list = field(default_factory=list)
+    why: str = ""   # why the last `allow_run` said no (the gate's reason; set by the engine, read by the verifiers)
 
 
 @dataclass(frozen=True)
@@ -112,7 +113,7 @@ def _cmd_exit0(ws: Path, ctx: VerifyContext, cmd, timeout: float = 60.0, env: di
     if not argv:
         return False, "boş komut"
     if not _izin(ctx, argv, env):
-        return None, "kodu çalıştırma onayı yok"
+        return None, "kodu çalıştırma onayı yok" + (f" ({ctx.why})" if ctx.why else "")
     res = proc.run(argv, ws, timeout=min(float(timeout), 600.0), env=env, cancel_event=ctx.cancel_event)
     return res.ok, res.text()[:400]
 
@@ -125,7 +126,7 @@ def _process_survives(ws: Path, ctx: VerifyContext, cmd, secs: float = 5.0, env:
     if not argv:
         return False, "boş komut"
     if not _izin(ctx, argv, env):
-        return None, "kodu çalıştırma onayı yok"
+        return None, "kodu çalıştırma onayı yok" + (f" ({ctx.why})" if ctx.why else "")
     logs = ws / ".lucy" / f"dogrulama_{int(time.time())}"
     p = proc.launch(argv, ws, env=env, log_dir=logs)
     ctx.on_spawn(p.pid)

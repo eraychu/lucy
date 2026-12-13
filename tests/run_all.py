@@ -45,21 +45,20 @@ DEFAULT_TIMEOUT = 180
 # Known slow tests (engineering): seconds used for longest-first ordering when logs/test/durations.json is missing
 # (fresh worktrees have no logs/), and as a floor for their timeout. A test's timeout is
 # max(--timeout, 2 x its known duration), so a ~170 s test does not time out on a loaded machine.
-SLOW_TESTS = {"adim3_final_fixes_test": 170.0, "life_sim_test": 120.0, "ct1_motion_test": 100.0,
+SLOW_TESTS = {"adim3_final_fixes_test": 170.0, "ct1_motion_test": 100.0,
               "sulk_affect_test": 45.0, "sandbox_eval_test": 90.0, "gelistirme_e2e_test": 120.0,
-              "gelistirme_core_branch_test": 200.0,
-              "curiosity_sim_test": 130.0}
+              "gelistirme_core_branch_test": 200.0, "avatar_page_probe_test": 90.0}
 # Paralel koşuda (-j > 1) yük altında zamanlamaya duyarlı ya da paylaşılan kaynağa dokunan testler: en sonda, tek tek.
-# life_sim_test left the serial list 2026-11-22: every data/*.json, preferences and DB writer now resolves through
-# core.data_paths / memory.db to a per-process temp path (the orchestrator watchdog saw no real data/ write in 3 h of
-# continuous suites), so its "real data/ untouched" assertion no longer races. Saves ~110 s per full run.
 # task_engine_tools_test: detached-run check waits only 1 s; under parallel load the crashing child has not even
 # started Python yet, so it reads as running.
 # sandbox_eval_test / gelistirme_e2e_test (step 6 S4/E2E): real AppContainers, icacls and a shared runtime cache under
 # %TEMP%\lucy_sandbox_eval (file lock); the entry for a file that does not exist yet is harmless (`ser` only lists
 # existing files).
+# autonomy_test (2026-11-29 integration pass): passes alone, via the runner alone and beside 10 busy loops, but failed 128/129
+# in 3 of 5 full `-j 6` runs (77-88 s vs 28-39 s when green): a load-timing race of the engine threads (see commit a032723).
+# avatar_page_probe_test: two software-GL Chromium pages (CPU bound, ~1 min); alone at the end it stays stable and fast.
 SERIAL_TESTS = {"latency_prompt_test", "pet_visual_test", "task_engine_tools_test", "sandbox_eval_test",
-                "gelistirme_e2e_test"}
+                "gelistirme_e2e_test", "autonomy_test", "avatar_page_probe_test"}
 # Varsayılan iş sayısı: CPU-2 (en çok 8); JARVIS_TEST_JOBS=1 eski sıralı koşu. Bekçi koşuları -j 6 ile sürekli yeşil.
 DEFAULT_JOBS = int(os.environ.get("JARVIS_TEST_JOBS", "0") or 0) or max(1, min(8, (os.cpu_count() or 2) - 2))
 
@@ -71,8 +70,11 @@ def _server_up(port: int = LIVE_PORT) -> bool:
 
 
 def _tail(text: str, n: int = 12) -> str:
+    """Last `n` lines, plus the test's own failing check lines (a long passing tail used to push `[FAIL] ...` out of the report)."""
     lines = [ln for ln in (text or "").splitlines() if ln.strip()]
-    return "\n".join(lines[-n:])
+    tail = lines[-n:]
+    failed = [ln[:600] for ln in lines[:-n] if "[FAIL" in ln or "FAIL " in ln[:12] or "BAŞARISIZ" in ln][:6]
+    return "\n".join(failed + tail)
 
 
 def _kill_tree(proc: subprocess.Popen) -> None:
@@ -112,7 +114,6 @@ def run_one(path: Path, timeout: int) -> dict:
     # 4. adım kalıcı kayıtları da üretime yazılmasın.
     env.setdefault("JARVIS_ABSENCE_FILE", str(tmp_root / "absence.json"))
     env.setdefault("JARVIS_TOOL_EFFECTS_FILE", str(tmp_root / "tool_effects.json"))
-    env.setdefault("JARVIS_LUCY_ACCOUNTS_FILE", str(tmp_root / "lucy_accounts.json"))
     # Lucy'nin duygusu, karakter durumu ve kullanım sayaçları da üretime yazılmasın (soul/mood, core/self_state,
     # core/metrics; slice-end review Y1).
     env.setdefault("JARVIS_MOOD_FILE", str(tmp_root / "mood.json"))

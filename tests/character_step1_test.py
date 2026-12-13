@@ -35,7 +35,7 @@ def test_persona_and_prompt():
 
     ident = yaml.safe_load((ROOT / "config" / "persona.yaml").read_text(encoding="utf-8"))["identity"]
     check("aynı turda yumuşarsın" not in ident, "persona anında affetmeyi istememeli")
-    for need in ("[TAKILMA İZNİ]", "[KONUŞMA ÇEŞİTLİLİĞİ]", "Zorbalık", "soğuk → nazlı → yumuşamış → barıştı",
+    for need in ("[ZAMAN VE BAĞ]", "[KONUŞMA ÇEŞİTLİLİĞİ]", "Zorbalık", "nazlı → yumuşamış → barıştı",   # Eray's 2026-11-26 phone edit dropped "soğuk"
                  "Asistan değilsin"):
         check(need in ident, f"persona: {need}")
     check("ortak şaka\" uydurmazsın" in ident, "uydurma ortak şaka yasağı")
@@ -102,24 +102,30 @@ def test_variety_and_tease():
     diverse = ["Bugün çok uykulusun.", "Aptal, o pencere değil.", "Pamuk yine klavyede mi?"]
     check(C.variety_line(diverse) == "", "çeşitli konuşmada uyarı yok")
 
-    check(C.tease_license("bugün çok yoruldum ya", bond="partner")[0] == "kapalı", "dertliyken takılma kapalı")
-    check(C.tease_license("moralim bozuk", bond="partner")[0] == "kapalı", "moral bozukken kapalı")
-    check(C.tease_license("selam", bond="partner", hour=15)[0] == "açık", "yakınken açık")
-    check(C.tease_license("selam", bond="new", hour=15)[0] == "ölçülü", "yeniyken ölçülü")
-    check(C.tease_license("selam", bond="partner", anger=0.9, hour=15)[0] == "ölçülü", "çok kızgınken ölçülü")
-    check(C.tease_license("canım sıkıldı", bond="friend", hour=15)[0] == "açık", "sıkılmak dert değil")
+    # 6g (ADR-043/044): no regex measures distress or seriousness and no hour grants a licence: plain facts only.
+    check(not hasattr(C, "tease_license") and not hasattr(C, "_DISTRESS_RE"), "takılma izni / dert regex'i yok")
+    line = C.prompt_lines(bond="partner", hour=3, minute=5)[0]
+    check(line == "[ZAMAN VE BAĞ] Saat 03:05; Eray'la bağınız: çok yakınsınız.", line)
+    check("serbest" not in line and "açık" not in line and "kapalı" not in line, "gece saati serbestlik demez")
 
 
 def test_consciousness_has_lines():
     from core.nervous_system.consciousness import ConsciousnessSnapshot
     from unittest.mock import patch
+    import time
 
+    now = time.time()
+    own = [{"role": "assistant", "at": now - 60 * (5 - i), "text": t}
+           for i, t in enumerate(["Hıh, ne?", "Hıh, ne oldu?", "Hıh, bir şey mi?", "Hıh, söylesene?"])]
     snap = ConsciousnessSnapshot(pose="standing", emotion_label="neutral", bond_stage="close",
                                  recent_lines=("Hıh, ne?", "Hıh, ne oldu?", "Hıh, bir şey mi?"))
-    with patch("soul.conversation.last_user_text", lambda: "selam"):
+    with patch("soul.conversation.last_user_text", lambda: "selam"),             patch("core.memory_gist.own_lines", lambda n=7: own[-n:]):
         block = snap.prompt_block()
-    check("[TAKILMA İZNİ]" in block and "[KONUŞMA ÇEŞİTLİLİĞİ]" in block, "bilinç bloğunda iki satır")
-    check(block.index("[TAKILMA İZNİ]") < block.index("Son cümlelerin"), "kurallarla birlikte, listeden önce")
+    check("[ZAMAN VE BAĞ]" in block and "[KONUŞMA ÇEŞİTLİLİĞİ]" in block, "bilinç bloğunda iki satır")
+    check(block.count("[KONUŞMA ÇEŞİTLİLİĞİ]") == 1, "çeşitlilik satırı tek kaynaktan, tekrarsız")
+    check(block.index("[ZAMAN VE BAĞ]") < block.index("Son iç seslerin"), "kurallarla birlikte, listeden önce")
+    # Her recent sentences are all in the durable "Eray'a son söylediklerin" line: the tail does not pay for them twice.
+    check("Son cümlelerin" not in block and block.count("Hıh, bir şey mi?") == 1, "aynı cümle bloğa iki kez girmez")
 
 
 def main():

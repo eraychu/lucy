@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import queue
+import re
 import threading
 from collections import deque
 
@@ -19,6 +20,7 @@ from core.gelistirme.boot_src import CORE_MESAJLARI, EXT_MESAJLARI, METIN_SINIRI
 
 METIN_SATIR_SINIRI = 8192      # engineering: bytes of one stderr / text-mode stdout line kept (rest is the next line)
 _ISTEK_ID_MAX = 1 << 31
+_API_AD_RE = re.compile(r"[a-z][a-z0-9_]{0,29}")      # one api call name; CORE decides which names exist
 
 
 class ProtokolHatasi(GelistirmeHatasi):
@@ -66,6 +68,19 @@ def coz(satir: bytes) -> dict:
         if rol is not None and not isinstance(rol, str):
             raise ProtokolHatasi("'rol' metin değil")
         return {"tur": tur, "istek_id": iid, "mesajlar": mesajlar, "rol": (rol or "")[:40]}
+    if tur == "api":
+        iid = m.get("istek_id")
+        if type(iid) is not int or not 0 < iid < _ISTEK_ID_MAX:
+            raise ProtokolHatasi("geçersiz istek_id")
+        ad = m.get("ad")
+        if not isinstance(ad, str) or not _API_AD_RE.fullmatch(ad):
+            raise ProtokolHatasi("geçersiz api adı")
+        args = m.get("args")
+        if args is None:
+            args = {}
+        if not isinstance(args, (dict, list)):
+            raise ProtokolHatasi("'args' nesne ya da liste değil")
+        return {"tur": tur, "istek_id": iid, "ad": ad, "args": args}
     if tur == "sonuc":
         return {"tur": tur, "deger": m.get("deger")}
     if tur == "hata":

@@ -260,7 +260,8 @@ def test_prompt_no_raw_content():
     check("istemde Eray'ın isteği (yetki metni)", "D sürücüsünü temizle" in text)
     check("istemde Lucy'nin gerekçesi", "Eray belgeleri temizlememi istedi" in text)
     check("ayrılmış _gerekce argümanı eyleme girmez", "gizli alan" not in text)
-    check("istemde çizgilerin tanımı", all(w in text for w in ("yikim", "para", "disa_giden")))
+    check("istemde çizgilerin tanımı", all(w in text for w in ("yikim", "para")))
+    check("istemde kaldırılan çizgi yok (ADR-064)", "disa_giden" not in text)
     blocks = judge._dis_veri_bloklari(text)
     check("türemiş parça <dis_veri> içinde", any(r"c:\users\eray\onedrive\belgeler" in b.casefold() for b in blocks),
           str(blocks))

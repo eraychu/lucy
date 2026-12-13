@@ -54,10 +54,8 @@ for _k in [k for k in os.environ if k.endswith("_API_KEY") or k.endswith("_API_K
     os.environ.pop(_k, None)
 os.environ["JARVIS_TOOL_EFFECTS_FILE"] = str(TMP / "tool_effects.json")
 os.environ["JARVIS_MOVED_PATHS_FILE"] = str(TMP / "moved_paths.json")   # final wave C1: never the real data/ file
-os.environ["JARVIS_LUCY_ACCOUNTS_FILE"] = str(TMP / "lucy_accounts.json")
 os.environ["JARVIS_ABSENCE_FILE"] = str(TMP / "absence.json")
 os.environ["JARVIS_KIRMIZI_CIZGI_V1"] = "1"          # bu süreçte yeni yol (varsayılan kapalı kalır)
-os.environ.pop("JARVIS_KIRMIZI_CIZGI_DISA_GIDEN", None)
 
 RESULTS: list[str] = []
 FAILS: list[str] = []
@@ -832,8 +830,8 @@ def test_fix1_minors() -> None:
         check(f"…yargıç isteminde de ({ad}) kaçışlı", sahte not in jm[1]["content"], jm[1]["content"][-200:])
     check("ertele sonucu 'deferred' (başarısız değil)",
           tool_result.classify("YAPILMADI — ertelendi: x (y). Eray şu an yok").status == "deferred")
-    check("karantina/taslak/yapma hâlâ 'blocked'", all(tool_result.classify(t).status == "blocked" for t in (
-          "YAPILMADI — karantina: x", "YAPILMADI — taslak: x", "YAPILMADI: x. Neden: y")))
+    check("karantina/yapma hâlâ 'blocked'", all(tool_result.classify(t).status == "blocked" for t in (
+          "YAPILMADI — karantina: x", "YAPILMADI: x. Neden: y")))
     check("defter: ertelenen iş 'başarısız' değil, açık", commitments._result("Eray dönünce sorarım.", ["deferred"])
           == "açık" and commitments._result("x", ["deferred", "error"]) == "başarısız")
     _reset()

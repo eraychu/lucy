@@ -195,15 +195,39 @@ def _default_foreground():
         return None
 
 
+ERAY_DOKUNDU = "Eray klavyeye/fareye dokundu; ekran işini bıraktım"
+
+
+def _pick_sense(sense):
+    """The hand sense a guard reads: an explicit object, None (= old ledger tick), or "auto" = the process-wide sense
+    when it is up (else None)."""
+    if sense != "auto":
+        return sense or None
+    try:
+        from perception import hand_sense
+
+        return hand_sense.SENSE if hand_sense.ensure() else None
+    except Exception:  # noqa: BLE001 — unavailable sense = old behaviour
+        logging.getLogger(__name__).debug("hand sense unavailable", exc_info=True)
+        return None
+
+
 class InputGuard:
     """Chunked typing/clicking re-check: `g = InputGuard(...)`; per chunk `why = g.check()`; if why: stop; else
     `with g.inject(): send(chunk)`. Abort reasons: cancel/abort event, Eray input since the guard began, foreground
-    window changed, focused element changed. UIA patterns and Playwright CDP do not need this (no input tick)."""
+    window changed, focused element changed. UIA patterns and Playwright CDP do not need this (no input tick).
+
+    Eray's input: with the hand sense available (`perception.hand_sense`, physical Raw Input) only DELIBERATE physical
+    input since the guard began counts (a key, button, wheel, or a move above the noise floor); mouse drift never does.
+    Without the sense (flag off, not Windows, registration failed; or `sense=None`) the old one-timestamp ledger tick
+    is used unchanged. `sense="auto"` picks the process-wide sense; tests pass a fake or None."""
 
     def __init__(self, ledger: InputLedger | None = None, *, cancel_event: threading.Event | None = None,
                  abort: threading.Event | None = None, foreground: Callable[[], object] | None = None,
-                 focused: Callable[[], object] | None = None):
+                 focused: Callable[[], object] | None = None, sense: object = "auto"):
         self._ledger = ledger or LEDGER
+        self._sense = _pick_sense(sense)
+        self._st0 = self._sense.now() if self._sense is not None else 0.0
         self._events = [e for e in (cancel_event, abort) if e is not None]
         self._fg = foreground or _default_foreground
         self._focused = focused
@@ -215,13 +239,24 @@ class InputGuard:
     def check(self) -> str:
         if any(e.is_set() for e in self._events):
             return IPTAL
-        if self._ledger.eray_since(self._t0):
-            return "Eray klavyeye/fareye dokundu; ekran işini bıraktım"
+        if self._eray_touched():
+            return ERAY_DOKUNDU
         if self._fg() != self._fg0:
             return "ön pencere değişti; ekran işini bıraktım"
         if self._focused is not None and self._focused() != self._focus0:
             return "odak başka bir öğeye geçti; ekran işini bıraktım"
         return ""
+
+    def _eray_touched(self) -> bool:
+        sense = self._sense
+        if sense is not None:
+            try:
+                h = sense.since(self._st0)
+                if h.available:
+                    return bool(sense.deliberate(h))
+            except Exception:  # noqa: BLE001 — a sense failure falls back to the ledger tick, never raises
+                logging.getLogger(__name__).debug("hand sense read failed; ledger tick used", exc_info=True)
+        return self._ledger.eray_since(self._t0)
 
     def inject(self) -> ContextManager[None]:
         return self._ledger.own()
@@ -459,10 +494,12 @@ class ResourceCoordinator:
     @contextmanager
     def hold(self, mid: str, tier: int, need: Need, cancel_event: threading.Event | None = None, *,
              k17: Callable[[], str] | None = None,
-             waiter: Callable[[], ContextManager] | None = None) -> Iterator[Grant]:
+             waiter: Callable[[], ContextManager] | None = None, handed: bool = False) -> Iterator[Grant]:
         """Acquire need's paths + HAND all-or-nothing; yields a Grant (check `.ok`). Waits run inside `waiter()` (the
-        scheduler's yield_slot) with nothing held. `k17` re-reads the K17 fact after HAND is acquired (no TOCTOU)."""
-        g = self._acquire(str(mid), int(tier), need, cancel_event, k17, waiter)
+        scheduler's yield_slot) with nothing held. `k17` re-reads the K17 fact after HAND is acquired (no TOCTOU).
+        `handed`: Eray handed the screen over (a play session he asked for), so only the "Eray is in a game /
+        fullscreen / typing" gate is skipped; tiers, FIFO, the sticky lease and P0 preemption are unchanged."""
+        g = self._acquire(str(mid), int(tier), need, cancel_event, k17, waiter, handed)
         try:
             yield g
         finally:
@@ -470,12 +507,12 @@ class ResourceCoordinator:
                 with self._cv:
                     self._untake(str(mid), need)
 
-    def _acquire(self, mid, tier, need, cancel_event, k17, waiter) -> Grant:
+    def _acquire(self, mid, tier, need, cancel_event, k17, waiter, handed: bool = False) -> Grant:
         if need.empty:
             return Grant(ok=True)
         wctx = waiter or nullcontext
         cancelled = (lambda: cancel_event.is_set()) if cancel_event is not None else (lambda: False)
-        gated = need.hand and tier != P0
+        gated = need.hand and tier != P0 and not handed
         me = _Waiter(seq=next(self._seq), mid=mid, tier=tier, need=need)
         with self._cv:
             self._waiters.append(me)

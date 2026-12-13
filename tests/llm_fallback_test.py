@@ -297,6 +297,25 @@ def test_create_model_adi_prepare_e_ulasir():
         gw.reset_for_tests()
 
 
+def test_bakiyesiz_anahtar_yeniden_baslatmada_hatirlanir():
+    """A 402 is remembered across processes for a while; a saved key (billing_forget) clears it."""
+    gw.billing_forget()
+    s1 = gw._Slot("deepseek", "9", "k" * 30, "http://x")
+    check(not s1.disabled, "ilk kez görülen anahtar açık başlar")
+    gw._penalize(s1, Exception("Insufficient Balance"))
+    check(s1.disabled and gw._billing_recent("deepseek", "9"), "bakiye hatası kaydedilir")
+    check(gw._Slot("deepseek", "9", "k" * 30, "http://x").disabled, "yeni süreçte aynı anahtar kapalı başlar")
+    check(not gw._Slot("deepseek", "8", "k" * 30, "http://x").disabled, "başka anahtar etkilenmez")
+    eski = gw._BILLING_RETRY_SEC
+    try:
+        gw._BILLING_RETRY_SEC = 0.0
+        check(not gw._Slot("deepseek", "9", "k" * 30, "http://x").disabled, "süre dolunca bir kez yeniden denenir")
+    finally:
+        gw._BILLING_RETRY_SEC = eski
+    gw.billing_forget()
+    check(not gw._Slot("deepseek", "9", "k" * 30, "http://x").disabled, "anahtar kaydedilince unutulur")
+
+
 def main():
     failed = []
     for name, fn in list(globals().items()):

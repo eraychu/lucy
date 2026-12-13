@@ -25,6 +25,28 @@ class _InputStopped(Exception):
     """Eray touched the keyboard/mouse or focus moved between injected chunks."""
 
 
+def _anticheat(fresh: bool = True) -> str:
+    """HARD LIMIT (PLAY_LOOP_DESIGN AM-1): "" or the fact line saying a kernel-anti-cheat-protected game is running, so
+    nothing here moves the pointer, clicks, types or fronts a window. The entry of a call reads fresh, the chunks of a
+    running call reuse the sensor's ~1 s reading. No override."""
+    from tools import hands
+
+    return hands._anticheat_refusal() if fresh else hands._anticheat_refusal_cached()
+
+
+def _focus_free() -> bool:
+    """`hands.focus_free` (default OFF until the live rehearsal passes): named controls are first handled by `tools/uia_hands.py`
+    (UIA patterns, then the pointer / keys through `input_hands` with pointer return and give-back; no pyautogui, no
+    clipboard). Off = the old pyautogui path below, unchanged."""
+    try:
+        from core import config
+
+        return bool(config.get("hands.focus_free"))
+    except Exception:
+        _swallowed()
+        return False
+
+
 _CLICKABLE_TYPES = {
     "ButtonControl", "MenuItemControl", "TabItemControl", "HyperlinkControl",
     "CheckBoxControl", "RadioButtonControl", "ListItemControl", "TreeItemControl",
@@ -51,14 +73,39 @@ def get_context_snapshot() -> dict:
     }
 
 
-def inspect_ui_tree(max_items: int = 45, max_depth: int = 6) -> str:
-    """Aktif penceredeki etkileşimli buton, sekme ve metin kutularını koordinatlarıyla listeler."""
+def _root_control(window="", need_front=False):
+    """(control, error text). `window` (title substring, 0x handle or pid-less spec) is resolved to ONE real window by
+    the hands layer (`tools.hands.resolve_window`: on-screen, with content, not a frame; equally real ones are listed,
+    never guessed); no `window` = the foreground window. `need_front`: a window that will receive clicks / typing is
+    fronted and verified first, else the call stops (input must not land in another window)."""
+    if auto is None:
+        return None, "HATA: uiautomation kütüphanesi yüklü değil."
+    if window in (None, ""):
+        fg = auto.GetForegroundControl()
+        return (fg, "") if fg else (None, "Aktif pencere bulunamadı.")
+    from tools import hands
+
+    res = hands.resolve_window(window)
+    if res.ambiguous:
+        return None, hands.ambiguity_text(res)
+    if res.win is None:
+        return None, "\n".join(p for p in (f"pencere bulunamadı: {str(window)[:60]}", hands.windows_block(window)) if p)
+    if need_front:
+        _win, ok, detail = hands.focus_resolved(res.win)
+        if not ok:
+            return None, f"YAPILMADI — hedef pencere öne alınamadı ({detail}); eylem yapılmadı"
+    ctrl = auto.ControlFromHandle(res.win.hwnd)
+    return (ctrl, "") if ctrl else (None, f"pencere {res.win.label()} arayüz ağacı sunmuyor")
+
+
+def inspect_ui_tree(max_items: int = 45, max_depth: int = 6, window: str = "") -> str:
+    """Aktif (ya da `window` ile seçilen) penceredeki etkileşimli buton, sekme ve metin kutularını koordinatlarıyla listeler."""
     if auto is None:
         return "HATA: uiautomation kütüphanesi yüklü değil."
     try:
-        fg = auto.GetForegroundControl()
+        fg, err = _root_control(window)
         if not fg:
-            return "Aktif pencere bulunamadı."
+            return err
         items = []
 
         def _walk(ctrl, depth):
@@ -88,10 +135,10 @@ def inspect_ui_tree(max_items: int = 45, max_depth: int = 6) -> str:
         return f"HATA (UI Ağacı): {e}"
 
 
-def _find_control_by_name(target_name: str, prefer_edit: bool = False, max_depth: int = 7):
+def _find_control_by_name(target_name: str, prefer_edit: bool = False, max_depth: int = 7, root=None):
     if auto is None or not target_name:
         return None
-    fg = auto.GetForegroundControl()
+    fg = root or auto.GetForegroundControl()
     if not fg:
         return None
     needle = target_name.strip().casefold()
@@ -132,14 +179,24 @@ def _find_control_by_name(target_name: str, prefer_edit: bool = False, max_depth
     return best_ctrl
 
 
-def click_ui_element(target_name: str, double_click: bool = False, right_click: bool = False) -> str:
-    """Ekrandaki buton, sekme, menü veya bağlantıyı isimle bulup tam merkezine tıklar."""
+def click_ui_element(target_name: str, double_click: bool = False, right_click: bool = False, window: str = "") -> str:
+    """Ekrandaki buton, sekme, menü veya bağlantıyı isimle bulup tam merkezine tıklar (`window`: hedef pencere)."""
+    block = _anticheat()
+    if block:   # before anything is resolved, fronted or clicked
+        return block
     if auto is None:
         return "HATA: uiautomation yüklü değil."
+    if _focus_free():
+        from tools import uia_hands
+
+        return uia_hands.click(target_name, double_click, right_click, window)
     try:
-        ctrl = _find_control_by_name(target_name, prefer_edit=False)
+        root, err = _root_control(window, need_front=True)
+        if root is None:
+            return err
+        ctrl = _find_control_by_name(target_name, prefer_edit=False, root=root)
         if ctrl is None:
-            return f"BULUNAMADI: '{target_name}' isimli UI öğesi aktif pencerede yok."
+            return f"BULUNAMADI: '{target_name}' isimli UI öğesi {'seçilen' if window else 'aktif'} pencerede yok."
         rect = ctrl.BoundingRectangle
         cx = int((rect.left + rect.right) / 2)
         cy = int((rect.top + rect.bottom) / 2)
@@ -159,14 +216,25 @@ def click_ui_element(target_name: str, double_click: bool = False, right_click: 
         return f"HATA (UI Tıklama): {e}"
 
 
-def type_into_ui_element(target_name: str, text: str, press_enter: bool = False, clear_first: bool = True) -> str:
-    """Metin kutusunu isimle bulur, odaklar ve içine metni yazar."""
+def type_into_ui_element(target_name: str, text: str, press_enter: bool = False, clear_first: bool = True,
+                         window: str = "") -> str:
+    """Metin kutusunu isimle bulur, odaklar ve içine metni yazar (`window`: hedef pencere, önce öne alınır)."""
+    block = _anticheat()
+    if block:   # before anything is resolved, fronted, clicked or typed
+        return block
     if auto is None:
         return "HATA: uiautomation yüklü değil."
+    if _focus_free():
+        from tools import uia_hands
+
+        return uia_hands.type_text(target_name, text, press_enter, clear_first, window)
     try:
-        ctrl = _find_control_by_name(target_name, prefer_edit=True)
+        root, err = _root_control(window, need_front=True)
+        if root is None:
+            return err
+        ctrl = _find_control_by_name(target_name, prefer_edit=True, root=root)
         if ctrl is None:
-            return f"BULUNAMADI: '{target_name}' isimli metin kutusu aktif pencerede yok."
+            return f"BULUNAMADI: '{target_name}' isimli metin kutusu {'seçilen' if window else 'aktif'} pencerede yok."
         rect = ctrl.BoundingRectangle
         cx = int((rect.left + rect.right) / 2)
         cy = int((rect.top + rect.bottom) / 2)
@@ -179,6 +247,9 @@ def type_into_ui_element(target_name: str, text: str, press_enter: bool = False,
             guard = InputGuard()
 
             def step(fn) -> None:
+                late = _anticheat(fresh=False)   # a game that started during the call stops the next chunk
+                if late:
+                    raise _InputStopped(late)
                 why = guard.check()
                 if why:
                     raise _InputStopped(why)
@@ -220,6 +291,9 @@ def type_into_ui_element(target_name: str, text: str, press_enter: bool = False,
 
 def smooth_drag(x1: int, y1: int, x2: int, y2: int, duration: float = 0.35) -> str:
     """İnsan benzeri yumuşak sürükle-bırak işlemi."""
+    block = _anticheat()
+    if block:
+        return block
     if pyautogui is None:
         return "HATA: pyautogui yüklü değil."
     try:

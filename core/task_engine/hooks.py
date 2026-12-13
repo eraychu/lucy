@@ -14,18 +14,21 @@
 - on_finished: ledger status from the verified phase, ResultDesk (absence when away / urgent / routine; MM3), the
   `working` activity end, affect `work`. Lucy-own missions stay with `core/mind/autonomy`; sub-agents (`alt`) touch no
   Lucy state.
-- Restart (Eray 2.15 Q2): `ensure` runs `scheduler.recover()` (no model call); `after_greeting()` runs ONE batched
-  judge in the background: a momentary request is dropped (Lucy mentions it), important work resumes from its last
-  verified step (a cut step is re-verified first; a re-run passes `red_line` again). Judge failure -> the mission stays
-  `yarıda_kaldı` and Lucy tells Eray.
+- Restart (Eray 2.15 Q2): `ensure` runs `scheduler.recover()` (no model call). Lucy owns her unfinished work:
+  `after_greeting()` (and Eray's return, a parent failing, his answer to her question) runs `review_backlog` in the
+  background — ONE model call over every open item with its real record; per item she resumes, re-runs (a failed
+  parent too, so its dependent proceeds), finishes another way, drops (Eray's drop told once, with the reason) or asks
+  Eray once; one line of hers covers the whole review. A resume re-verifies a cut step; every re-run passes `red_line`.
+  Durable record per mission (`Mission.geri_bakis`): nothing is raised twice across restarts. Bad judgement -> nothing
+  moves, nothing is said.
 MM5 wiring (signatures above unchanged):
 - ApprovalBroker = the mission approver (`_BrokerApprover.istek`: job named, one open question per channel, sibling
   dedup, None when Eray is away -> F12 `ertele`). `open_approval()` / `answer_approval(qid, result)` let
   mind/bg_events ask it in Lucy's own voice (`approval.converse`); a live-turn question takes the channel
   (`tool_guard.channel_lock` -> `broker.supersede`). A parked mission's answered question resumes it once.
-- Scheduler `on_dep_failed` -> the desk's urgent `dep_failed` (Lucy asks whether to run the next job anyway).
-- ResultDesk routine results feed urge `haber`; the arbiter advertiser `gorevler` (registered here) lets Lucy tell
-  them when she wants to (`initiative.perform('speak', 'news', ...)`), marking them told only when spoken.
+- Scheduler `on_dep_failed` -> Lucy's backlog review (she decides what happens to the waiting job).
+- ResultDesk routine results feed urge `haber` and wake her life loop; `untold_news()` puts them in her snapshot and
+  she tells them when she wants to, in her own words (`self_act` marks them told only when spoken).
 - Kill switch (`on_kill_switch`, soul/safety_shield): every live mission is cancelled, thread-less ones (parked,
   paused / queued after a restart) are closed on record with their questions withdrawn, HAND is released. An
   in-flight planner/worker model call is abandoned on the cancel (`_abandonable`, live-2 A5): the record ends
@@ -35,7 +38,6 @@ MM5 wiring (signatures above unchanged):
 from __future__ import annotations
 
 import inspect
-import math
 import threading
 import time
 from collections import deque
@@ -43,6 +45,7 @@ from contextlib import nullcontext
 from types import SimpleNamespace
 from typing import Any, Callable
 
+from core.budget_pause import PAUSE_PREFIX
 from core.task_engine.contracts import KONTROL_EYLEMLERI
 
 # Tools a mission never gets: they start background work, video commentary or change Lucy's own behaviour (Lucy-state
@@ -56,13 +59,20 @@ _NOTES_MAX = 64             # engineering bound of the undelivered milestone que
 
 _LOCK = threading.RLock()
 _S: dict[str, Any] = {"engine": None, "scheduler": None, "desk": None, "jarvis": None, "greeted": False,
-                      "recover_judge": None, "q2": None, "broker": None, "broker_dirty": False}
+                      "backlog_judge": None, "review": None, "review_again": False, "broker": None,
+                      "broker_dirty": False}
 _NOTES: deque = deque(maxlen=_NOTES_MAX)
 _ASKS: dict[str, dict] = {}
 _RESUMING: set[str] = set()   # missions whose resume is being prepared (one run thread per mission)
 _ONAYLI: dict[tuple, Any] = {}   # (mid, arac, ne) -> Eray's answer to a parked mission's question (used once)
-_ARBITER_AD = "gorevler"
-_HABER_KIRP = 1200   # engineering bound (ADR-044): result text handed to Lucy's spontaneous line (prompt size)
+_HABER_KIRP = 1200   # engineering bound (ADR-044): untold result text handed to her snapshot (prompt size)
+_GOREV_METNI = 600   # engineering bound (ADR-044): a mission goal / reason as it reaches Lucy's reasoning (prompt size)
+_NOT_METNI = 1200    # engineering bound (ADR-044): one queued note's text (her review line, a milestone)
+_GERI_BAKIS_UFKU_SN = 3 * 86400.0   # engineering (ADR-044): how far back a failed job of Eray's is "recent" for review
+_GERI_BAKIS_SINIRI = 12   # engineering (ADR-044): items in one review call (prompt size); the rest join the next one
+_SORU_OMRU_SN = 1800.0    # engineering (ADR-044): how long her backlog question stays matchable to Eray's words
+_BACKLOG_ASKS: dict[str, tuple[str, str]] = {}   # open backlog question id -> (mission id, state signature)
+_SOZ_BEKLIYOR: set[tuple[str, str]] = set()     # (mid, imza) decided this process, its line not yet handed to speech
 
 
 def _swallowed() -> None:
@@ -86,7 +96,7 @@ def broker():
 
 def set_engine(eng, *, sched=None, desk=None, broker=None):
     """Install `eng` as the process engine (also `engine.get()` and Lucy's autonomy). Returns the previous one.
-    MM5: the broker takes the approval channel owner (`tool_guard`) and the desk's advertiser joins the arbiter."""
+    MM5: the broker takes the approval channel owner (`tool_guard`)."""
     from core.mind import autonomy
     from core.task_engine import engine as engine_mod
     from core.turn import tool_guard
@@ -99,8 +109,14 @@ def set_engine(eng, *, sched=None, desk=None, broker=None):
         else:
             engine_mod._ENGINE["e"] = eng
     autonomy.set_engine(eng)
+    if eng is not None:   # the daily LLM budget reset re-runs her backlog review: budget-paused missions continue
+        try:
+            from core import llm_gateway
+
+            llm_gateway.on_budget_reset(_review_async)
+        except ImportError:
+            _swallowed()
     tool_guard.set_channel_owner(_kanali_al if eng is not None and broker is not None else None)
-    _arbiter_kaydi(eng is not None and desk is not None)
     return prev
 
 
@@ -152,7 +168,14 @@ def build(jarvis, *, store=None, recover: bool = True, sched=None, desk=None, **
         # construction so the engine's "injected planner = offline, no default critic" rule is unchanged.
         from core.task_engine import planner as planner_mod
 
-        eng.planner_llm = _abandonable(eng, eng.planner_llm or (lambda msgs: planner_mod._default_llm(msgs)), "")
+        if eng.planner_llm is None:   # production path (6i): Sonnet plans; Opus only re-plans what the planner calls hard
+            from core.budget_pause import scoped_own
+
+            eng.planner_llm = _abandonable(eng, lambda msgs: planner_mod._default_llm(
+                msgs, purpose="kendi_plani" if scoped_own() else "mission_planner"), "")
+            eng.deep_planner_llm = _abandonable(eng, planner_mod.deep_llm, "")
+        else:
+            eng.planner_llm = _abandonable(eng, eng.planner_llm, "")
         eng.worker = _abandonable(eng, eng.worker, {"content": "", "tool_calls": []})
         desk = desk or ResultDesk(notifier=_push_note, save=eng.save)
         _S["jarvis"] = jarvis
@@ -245,9 +268,11 @@ def ensure(jarvis=None):
 def reset_for_tests() -> None:
     set_engine(None)
     with _LOCK:
-        _S.update(jarvis=None, greeted=False, recover_judge=None, q2=None, broker_dirty=False)
+        _S.update(jarvis=None, greeted=False, backlog_judge=None, review=None, review_again=False, broker_dirty=False)
         _NOTES.clear()
         _ASKS.clear()
+        _BACKLOG_ASKS.clear()
+        _SOZ_BEKLIYOR.clear()
         _RESUMING.clear()
         _ONAYLI.clear()
 
@@ -565,8 +590,19 @@ def take_answers(anlam) -> list[str]:
     out = []
     for b in getattr(anlam, "bekleyen_sorular", None) or ():
         said = " ".join(str(getattr(b, "eray_ne_diyor", "") or "").split())
+        qid = str(getattr(b, "soru_id", "") or "")
         with _LOCK:
-            rec = _ASKS.get(str(getattr(b, "soru_id", "") or ""))
+            geri = _BACKLOG_ASKS.get(qid)
+        if geri is not None:   # her backlog question: his answer goes on record and she decides with it now
+            if getattr(b, "ilgili", False) and said and pending.resolve(qid, "cevaplandı"):
+                with _LOCK:
+                    _BACKLOG_ASKS.pop(qid, None)
+                _kaydet(geri[0], {"tur": "cevap", "imza": geri[1], "cevap": said[:_GOREV_METNI], "soru_id": qid})
+                _review_async()
+                out.append(geri[0])
+            continue
+        with _LOCK:
+            rec = _ASKS.get(qid)
         if rec is None or not getattr(b, "ilgili", False) or not said:
             continue
         if pending.resolve(b.soru_id, "cevaplandı"):
@@ -598,9 +634,13 @@ def _push_note(payload: dict) -> None:
     eng = _S["engine"]
     mid = str(payload.get("mission") or "")
     m = eng.get(mid) if eng is not None and mid else None
-    _NOTES.append({"mid": mid, "is_id": str(payload.get("task_id") or ""), "is": str(getattr(m, "goal", "") or "")[:120],
-                   "kind": str(payload.get("kind") or ""), "text": str(payload.get("text") or "")[:400],
-                   "urgent": bool(payload.get("urgent")), "final": bool(payload.get("final")), "t": time.time()})
+    note = {"mid": mid, "is_id": str(payload.get("task_id") or ""),
+            "is": str(getattr(m, "goal", "") or "")[:_GOREV_METNI], "kind": str(payload.get("kind") or ""),
+            "text": str(payload.get("text") or "")[:_NOT_METNI], "urgent": bool(payload.get("urgent")),
+            "final": bool(payload.get("final")), "t": time.time()}
+    if payload.get("told"):
+        note["told"] = list(payload["told"])   # backlog review: what this line tells about which mission
+    _NOTES.append(note)
 
 
 def _notifier(payload: dict) -> None:
@@ -640,7 +680,18 @@ def pop_notes() -> list[dict]:
 
 def mark_told(mid: str) -> bool:
     desk = _S["desk"]
-    return bool(desk is not None and desk.mark_told(str(mid)))
+    if desk is not None and desk.mark_told(str(mid)):
+        return True
+    return _bg_news_told(str(mid))   # a finished background job she held as news (`mind/bg_news`)
+
+
+def _bg_news_told(mid: str) -> bool:
+    try:
+        from mind import bg_news
+        return bg_news.mark_told(mid)
+    except (ImportError, AttributeError):
+        _swallowed()
+        return False
 
 
 def _ledger_state(m) -> tuple[str, str, str]:
@@ -762,7 +813,19 @@ def _requeue(eng, out: dict) -> None:
         baslat(mid, f"gorev-{mid}")
 
 
-def _resume(m) -> bool:
+def resume_own(m) -> bool:
+    """Lucy decided to continue her own unfinished mission (`autonomy.own_goal`): the same resume path as Eray's
+    `devam_et`, G-SEC re-checked by the scheduler admission. Only her own missions; never while the kill switch is on."""
+    from core.task_engine.scheduler import is_lucy
+
+    if m is None or not is_lucy(m):
+        return False
+    if m.phase == "onay_bekliyor" and _S["engine"] is not None and not _thread_alive(_S["engine"], m.id):
+        _release_own(_S["engine"], m)   # parked on an approval she never asks for: it is hers to continue, not to copy
+    return _resume(m, "Lucy kaldığı yerden sürdürüyor")
+
+
+def _resume(m, neden: str = "Eray devam dedi (yeniden başlatma sonrası)") -> bool:
     """Q2 / `devam_et` on a cut (`yarıda_kaldı`) or thread-less paused mission: re-verify each interrupted step first
     (no code runs here: a code-running check counts as not verified, so that step re-runs as a new attempt through
     `red_line`), then run it again in this process through scheduler admission (slot, tier, G-SEC re-check for
@@ -786,7 +849,7 @@ def _resume(m) -> bool:
         if not callable(baslat) or not isinstance(live, dict) or not isinstance(ctxs, dict):
             return False
         if m.phase == "duraklatıldı":   # Eray's pause from before a restart: it was cut there like any wait
-            m.set_phase("yarıda_kaldı", "Eray devam dedi (yeniden başlatma sonrası)")
+            m.set_phase("yarıda_kaldı", neden)
         for step in m.interrupted_steps():
             res = verify.run_all(step.checks, m.workspace, verify.VerifyContext())
             m.settle_interrupted(step, bool(res) and all(ok is True for _c, ok, _d in res))
@@ -810,50 +873,460 @@ def _resume(m) -> bool:
 
 
 def after_greeting(judge: Callable | None = None, *, wait: bool = False):
-    """Once per process, right after Lucy's opening line: the ONE batched Q2 judgement of Eray's missions this restart
-    cut, in the background (the greeting never waits on a model call). `wait` (tests) joins it."""
+    """Once per process, right after Lucy's opening line: her own speech may start (life loop), and her backlog review
+    runs in the background (the greeting never waits on a model call). `wait` (tests) joins it."""
+    try:
+        from core.mind import self_loop
+
+        self_loop.acilis_bitti()
+    except ImportError:
+        _swallowed()
     with _LOCK:
         if _S["greeted"] or _S["engine"] is None or _S["scheduler"] is None:
             return None
         _S["greeted"] = True
-        th = threading.Thread(target=_judge_after_greeting, args=(judge,), name="gorev-q2", daemon=True)
-        _S["q2"] = th
-    th.start()
-    if wait:
+    try:   # slice 6h: a start right after a crash pays no model call just for starting (a crash loop would pay for every try);
+        from tools import launch_guard   # the jobs stay "yarıda_kaldı" and are judged at the next trigger (Eray back, a failing parent...)
+
+        if launch_guard.quiet_start():
+            return None
+    except ImportError:
+        _swallowed()
+    th = _review_async(judge)
+    if wait and th is not None:
         th.join()
     return th
 
 
-def _judge_after_greeting(judge: Callable | None = None) -> dict[str, str]:
-    from core.mind import commitments
-    from core.task_engine.scheduler import default_recover_judge
+# ---------------------------------------------------------------- Lucy owns her unfinished work (backlog review)
+# Triggers: after the greeting, Eray back from an absence, a parent failing under a queued job, Eray answering her
+# question. ONE model call (`scheduler.default_backlog_judge`, role `mission_recover`) sees every open item with its
+# real record; she decides per item (surdur / yeniden / baska_yolla / birak / sor) and says one line about the whole
+# review. Code only executes through the engine's normal paths (admission, G-SEC, red_line) and keeps the durable
+# record (`Mission.geri_bakis`) so nothing is raised twice across restarts. Bad / missing judgement: nothing moves,
+# nothing is said.
+def _review_async(judge: Callable | None = None):
+    """Start the review thread, or ask the running one for one more pass (a trigger during a review is not lost)."""
+    with _LOCK:
+        if _S["engine"] is None or not _S["greeted"]:
+            return None
+        th = _S["review"]
+        if th is not None and th.is_alive():
+            _S["review_again"] = True
+            return None
+        th = threading.Thread(target=_review_loop, args=(judge,), name="gorev-geri-bakis", daemon=True)
+        _S["review"] = th
+    th.start()
+    return th
 
-    sched, eng = _S["scheduler"], _S["engine"]
-    if sched is None or eng is None:
-        return {}
-    adaylar = {m.id: m for m in sched.interrupted()}
+
+def _review_loop(judge: Callable | None) -> None:
+    while True:
+        try:
+            review_backlog(judge)
+        except Exception:  # noqa: BLE001 - best effort: missions stay as they are on record
+            _swallowed()
+        with _LOCK:
+            if not _S["review_again"]:
+                _S["review"] = None
+                return
+            _S["review_again"] = False
+
+
+def _tarih(t) -> str:
     try:
-        out = sched.judge_interrupted(judge or _S["recover_judge"] or default_recover_judge, resume=_resume)
-    except Exception:  # noqa: BLE001 - the judgement is best effort: missions stay yarıda_kaldı, Lucy can ask
+        return time.strftime("%Y-%m-%d %H:%M", time.localtime(float(t)))
+    except (TypeError, ValueError, OverflowError, OSError):
+        return "?"
+
+
+def _once(now: float, t) -> str:
+    try:
+        sn = max(0.0, float(now) - float(t))
+    except (TypeError, ValueError):
+        return "?"
+    if sn >= 86400:
+        return f"{int(sn // 86400)} gün önce"
+    if sn >= 3600:
+        return f"{int(sn // 3600)} saat önce"
+    return f"{int(sn // 60)} dakika önce"
+
+
+def _imza(m, pid: str = "", parent=None) -> str:
+    """The state an entry is about: phase + the last phase change (+ the blocking parent's phase)."""
+    son = m.history[-1] if m.history else {}
+    s = f"{m.phase}|{son.get('t', m.updated)}"
+    if pid:
+        s += f"|{pid}:{parent.phase if parent is not None else 'yok'}"
+    return s
+
+
+def _modeller(m) -> list[str]:
+    return [str(k) for k in ((getattr(m, "maliyet", None) or {}).get("model") or {})]
+
+
+def _planlayici() -> str:
+    try:
+        from core import model_policy
+
+        p, mdl = model_policy.chain_for("mission_planner")[0]
+        return str(mdl or p)
+    except (ImportError, IndexError, KeyError, TypeError, ValueError, OSError):
+        return ""
+
+
+def _soru_acik(rec: dict | None) -> bool:
+    if not rec:
+        return False
+    from core.mind import pending
+
+    q = pending.get(str(rec.get("soru_id") or ""))
+    return q is not None and q.status == "acik"
+
+
+def stop_reason_of(m) -> str:
+    from core.task_engine import stop_reason
+
+    return stop_reason.truthful(m.id, m.failure_reason or "")
+
+
+def _ozet(m, now: float) -> dict:
+    """A mission as the review sees it (also a blocking parent): what, whose, how old, why it stopped, which model."""
+    son = m.history[-1] if m.history else {}
+    son_t = son.get("son_t") if son.get("phase") == "yarıda_kaldı" and son.get("son_t") else m.updated
+    d: dict = {"id": m.id, "is": str(m.goal or "")[:_GOREV_METNI],
+               "kimin": "Eray'ın isteği" if _eray_mission(m) else "senin kendi hedefin",
+               "acildi": _tarih(m.created), "son_etkinlik": f"{_tarih(son_t)} ({_once(now, son_t)})",
+               "asama": m.phase}
+    if m.failure_reason:   # never assert "Eray durdurdu" the record cannot prove (old default label)
+        from core.task_engine import stop_reason
+
+        d["neden_durdu"] = stop_reason.truthful(m.id, m.failure_reason)[:_GOREV_METNI]
+    if m.steps:
+        d["adimlar"] = f"{sum(1 for s in m.steps if s.status == 'doğrulandı')}/{len(m.steps)} doğrulandı"
+    if m.denenen_yontemler:
+        d["denenenler"] = [f"{x.get('ad', '')}: {str(x.get('neden') or '')[:200]}"
+                           for x in m.denenen_yontemler[-5:] if isinstance(x, dict)]
+    modeller, simdi = _modeller(m), _planlayici()
+    if modeller:
+        d["calistigi_modeller"] = modeller
+        if simdi and simdi not in modeller:
+            d["beyin_notu"] = f"Bu iş o gün {', '.join(modeller)} ile çalıştı; görev planlamayı şimdi {simdi} yapıyor."
+    if m.phase in ("tamamlandı", "başarısız") and _eray_mission(m):
+        d["sonucu_eraya_soylendi"] = bool(getattr(m, "anlatildi", False))
+    return d
+
+
+def _item(m, tur: str, pid: str, parent, imza: str, hepsi: list, now: float) -> dict:
+    d = _ozet(m, now)
+    kesik = ("bugünkü LLM bütçesi bitti diye bilerek durdu; gün dönünce bıraktığı adımdan sürdürülebilir"
+             if str(m.failure_reason or "").startswith(PAUSE_PREFIX)
+             else "yarıda kaldı (Lucy yeniden başlatıldı ya da iş kesildi)")
+    d["durum"] = {"kesik": kesik,
+                  "bekleyen": "sırada; bağlı olduğu iş bitmediği için hiç başlamadı",
+                  "basarisiz": "başarısız oldu",
+                  "anlatilmadi": "bu işi bırakmaya karar vermiştin ama Eray'a henüz söyleyemedin"}[tur]
+    istek = str((m.yetki or {}).get("istek") or "")
+    if _eray_mission(m) and istek and istek != m.goal:
+        d["eray_sozu"] = istek[:_GOREV_METNI]
+    if pid:
+        d["bagli_oldugu_is"] = _ozet(parent, now) if parent is not None else {"id": pid, "asama": "kaydı yok"}
+    ayni = [o for o in hepsi if o.id not in (m.id, pid) and o.goal == m.goal and o.kind != "alt"]
+    if ayni:
+        d["ayni_isin_baska_calismalari"] = {"kac_kez": len(ayni), "son": [
+            {"id": o.id, "asama": o.phase, "tarih": _tarih(o.created), "neden": stop_reason_of(o)[:200]}
+            for o in sorted(ayni, key=lambda o: o.created)[-5:]]}
+    kayit = [k for k in (m.geri_bakis or []) if isinstance(k, dict)]
+    soylenen = [{"ne": k.get("ne", ""), "tarih": _tarih(k.get("t"))} for k in kayit if k.get("tur") == "soylendi"]
+    if soylenen:
+        d["eraya_soylediklerin"] = soylenen[-5:]
+    kararlar = [{"karar": k.get("karar"), "neden": k.get("neden", ""), "tarih": _tarih(k.get("t"))}
+                for k in kayit if k.get("tur") == "karar"]
+    if kararlar:
+        d["onceki_kararlarin"] = kararlar[-3:]
+    soru = next((k for k in reversed(kayit) if k.get("tur") == "soru" and k.get("imza") == imza), None)
+    if soru is not None:
+        cevap = next((k for k in reversed(kayit) if k.get("tur") == "cevap" and k.get("imza") == imza), None)
+        d["eraya_sordun"] = {"soru": soru.get("soru", ""), "tarih": _tarih(soru.get("t")),
+                             "cevap": (cevap or {}).get("cevap") or "cevap gelmedi"}
+    return d
+
+
+def _parked_for_eray(eng) -> list:
+    """Missions parked on Eray's approval whose question may be put to him. Lucy's OWN work is never among them
+    (2026-11-29: her archive job M63 sat in `onay_bekliyor` for four hours and re-asked at every start): she does
+    not wait on Eray for her own goal. Such a mission is released to `yarıda_kaldı` with a reason she can read, so
+    her backlog review resumes it another way or drops it."""
+    from core.task_engine.scheduler import is_lucy
+
+    out = []
+    for m in eng.store.active():
+        if m.phase != "onay_bekliyor":
+            continue
+        if not is_lucy(m):
+            out.append(m)
+            continue
+        _release_own(eng, m)
+    return out
+
+
+def _release_own(eng, m) -> None:
+    """Her own mission parked on an approval nobody will give (she does not ask Eray for her own goal): released to
+    `yarıda_kaldı` WITH what stopped it (the pending record's words), so the reason reaches her notebook and her next
+    plan instead of a bare "no approval" (6g: M63 sat there and a copy mission M64 was opened for the same wish)."""
+    bekleyen = [b for b in (m.bekleyen_onaylar or []) if isinstance(b, dict)]
+    ne = "; ".join(sorted({f"{b.get('ne')} ({b.get('neden')})" if b.get("neden") else str(b.get("ne") or "")
+                           for b in bekleyen if b.get("ne")}))[:300]
+    m.bekleyen_onaylar = []
+    m.phase = "yarıda_kaldı"
+    m.failure_reason = ("kendi işimde Eray'a sormam: onay isteyen adımı yapmadım; başka yoldan denerim ya da bırakırım"
+                        + (f". Onay isteyen: {ne}" if ne else ""))
+    try:
+        eng.store.save(m)
+    except (OSError, ValueError, TypeError):
         _swallowed()
-        out = {mid: "kaldi" for mid in adaylar}
-    for mid, sonuc in out.items():
-        m = eng.store.load(mid) or adaylar.get(mid)
+
+
+def _backlog(eng, now: float) -> list[dict]:
+    """Every open item worth her judgement, newest activity first: cut, queued behind a failed / missing / cut parent,
+    Eray's recent failures (not re-run since), and Eray's drops she has not been able to tell yet. An item she
+    already decided in this same state, or whose question is open now, is not raised again."""
+    from core.task_engine.scheduler import is_lucy
+
+    hepsi = eng.store.all()
+    by_id = {m.id: m for m in hepsi}
+    out: list[dict] = []
+    for m in hepsi:
+        if m.kind == "alt" or (_thread_alive(eng, m.id) and m.phase != "sırada"):
+            continue
+        if is_lucy(m):
+            continue   # her own cut work is hers to resume or drop in her life loop (one mind), never auto-restarted
+        tur, pid, parent, birakti = "", "", None, None
+        kayit = [k for k in (m.geri_bakis or []) if isinstance(k, dict)]
+        if m.phase == "yarıda_kaldı":
+            tur = "kesik"
+        elif m.phase == "sırada":
+            pid = next((p for p in m.depends_on if by_id.get(p) is None
+                        or by_id[p].phase in ("başarısız", "vazgeçildi", "yarıda_kaldı")), "")
+            parent, tur = by_id.get(pid), "bekleyen" if pid else ""
+        elif m.phase in ("başarısız", "vazgeçildi") and _eray_mission(m) and now - float(m.updated) <= _GERI_BAKIS_UFKU_SN:
+            birakti = next((k for k in reversed(kayit) if k.get("tur") == "karar" and k.get("karar") == "birak"), None)
+            if birakti is not None:
+                if not any(k.get("tur") == "soylendi" and k.get("imza") == birakti.get("imza") for k in kayit):
+                    tur = "anlatilmadi"
+            elif m.phase == "başarısız" and not any(o.goal == m.goal and o.created > m.created for o in hepsi):
+                tur = "basarisiz"
+        if not tur:
+            continue
+        imza = str(birakti.get("imza")) if tur == "anlatilmadi" and birakti is not None else _imza(m, pid, parent)
+        ayni = [k for k in kayit if k.get("imza") == imza]
+        if tur != "anlatilmadi" and any(k.get("tur") == "karar" and k.get("karar") != "sor" for k in ayni):
+            continue   # decided in this very state: nothing changed since
+        if _soru_acik(next((k for k in reversed(ayni) if k.get("tur") == "soru"), None)):
+            continue   # her question is open now: not raised again
+        if (m.id, imza) in _SOZ_BEKLIYOR:
+            continue   # decided moments ago; her line about it is still on its way
+        out.append({"mid": m.id, "tur": tur, "pid": pid, "imza": imza, "t": float(m.updated),
+                    "item": _item(m, tur, pid, parent, imza, hepsi, now)})
+    parents = {p for m in hepsi if m.phase == "sırada" for p in m.depends_on}
+    out = [c for c in out if not (c["tur"] == "basarisiz" and c["mid"] in parents)]   # judged through its dependent
+    out.sort(key=lambda c: c["t"], reverse=True)
+    return out[:_GERI_BAKIS_SINIRI]
+
+
+def review_backlog(judge: Callable | None = None, *, now: float | None = None) -> dict[str, str]:
+    """ONE review pass. Returns {mid: outcome} of what was really done; speaks only if something was."""
+    from core.task_engine.scheduler import default_backlog_judge, parse_review
+
+    eng, sched = _S["engine"], _S["scheduler"]
+    if eng is None or sched is None or _killed():
+        return {}
+    now = time.time() if now is None else float(now)
+    try:
+        adaylar = _backlog(eng, now)
+    except (OSError, ValueError, TypeError, AttributeError):
+        _swallowed()
+        return {}
+    if not adaylar:
+        return {}
+    judge = judge or _S["backlog_judge"] or default_backlog_judge
+    try:
+        karar = parse_review(judge([c["item"] for c in adaylar]), {c["mid"] for c in adaylar})
+    except Exception:  # noqa: BLE001 - model/provider failure: honest no-op, items stay, nothing is said
+        _swallowed()
+        return {}
+    if karar is None:
+        return {}
+    soz = karar["soz"]
+    out: dict[str, str] = {}
+    told: list[dict] = []
+    for c in adaylar:
+        v = karar["kararlar"].get(c["mid"])
+        if v is None or _killed():
+            continue
+        try:
+            sonuc = _uygula(eng, sched, c, v, soz)
+        except Exception:  # noqa: BLE001 - one item failing to apply leaves it as it is; the others go on
+            _swallowed()
+            sonuc = ""
+        if not sonuc:
+            continue
+        out[c["mid"]] = sonuc
+        ne = f"{v['karar']}: {v['neden'] or v['yaklasim'] or v['soru']}"[:300]
+        told.append({"mid": c["mid"], "imza": c["imza"], "ne": ne, "soru": v["soru"] if v["karar"] == "sor" else ""})
+    if out and soz:
+        with _LOCK:
+            _SOZ_BEKLIYOR.update((t["mid"], t["imza"]) for t in told)
+        _push_note({"mission": "", "kind": "geri_bakis", "text": soz, "urgent": True, "final": False, "told": told})
+    return out
+
+
+def _kaydet(mid: str, rec: dict) -> None:
+    eng = _S["engine"]
+    m = eng.get(mid) if eng is not None else None
+    if m is None:
+        return
+    m.geri_bakis = [*(m.geri_bakis or []), {"t": time.time(), **rec}]
+    eng.save(m)
+
+
+def _uygula(eng, sched, c: dict, v: dict, soz: str) -> str:
+    """Execute one verdict through the engine's own paths. '' = nothing done (the item stays as it is on record)."""
+    m = eng.get(c["mid"])
+    if m is None:
+        return ""
+    pid = c["pid"]
+    parent = eng.get(pid) if pid else None
+    if c["tur"] != "anlatilmadi" and _imza(m, pid, parent) != c["imza"]:
+        return ""   # it moved while she was thinking: the next review sees the new state
+    karar, eray = v["karar"], _eray_mission(m)
+    if not eray:   # her own goal: resume or let go, G-SEC re-checked; autonomy keeps its identity (no new mission)
+        lucy_ok = getattr(sched, "_lucy_ok", None)
+        if karar not in ("surdur", "birak") or (karar == "surdur" and (not callable(lucy_ok) or not lucy_ok())):
+            return ""
+    if karar == "birak" and eray and not soz:
+        return ""   # dropping Eray's wish is told to him with its reason; no line, no drop
+    if karar == "sor" and (not v["soru"] or not soz or not eray or any(
+            k.get("tur") == "soru" and k.get("imza") == c["imza"] for k in (m.geri_bakis or []) if isinstance(k, dict))):
+        return ""   # asked once already in this state: she does not ask again (the record shows her it went unanswered)
+    if karar == "baska_yolla" and not v["yaklasim"]:
+        return ""
+    sonuc = ""
+    tur = c["tur"]
+    if karar == "sor":
+        sonuc = "sor"
+    elif karar == "birak":
+        if tur in ("kesik", "bekleyen"):
+            neden = f"Lucy bıraktı: {v['neden']}"[:200]
+            if not _thread_alive(eng, m.id):
+                m.failure_reason = neden   # her reason replaces the old "cut by a restart" on record
+            _stop_mission(eng, m, neden)
+            if eray and m.task_id:
+                _ledger(m.task_id, "vazgeçildi", f"Lucy bıraktı: {v['neden']}")
+        sonuc = "birakildi"
+    elif tur == "bekleyen" and karar == "surdur":
+        sonuc = "bagimsiz" if sched.drop_deps(m.id) else ""
+    elif tur == "bekleyen" and karar == "baska_yolla":
+        ust = parent.failure_reason if parent is not None else "kaydı yok"
+        m.denenen_yontemler = [*m.denenen_yontemler, {
+            "ad": f"bağlı olduğu iş ({pid}) {parent.phase if parent is not None else 'kayıp'}", "iz": "",
+            "neden": f"{ust}; Lucy'nin yolu: {v['yaklasim']}"[:_GOREV_METNI], "t": time.time()}]
+        eng.save(m)
+        sonuc = "baska_yolla" if sched.drop_deps(m.id) else ""
+    elif tur == "bekleyen":   # yeniden: re-run the failed parent; this job follows it
+        if parent is None:
+            return ""
+        if parent.phase == "yarıda_kaldı":
+            sonuc = "ust_surduruldu" if _resume(parent) else ""
+        else:
+            yeni = _retry(eng, parent, v["yaklasim"])
+            sonuc = "ust_yeniden" if yeni is not None and sched.replace_dep(m.id, parent.id, yeni.id) else ""
+    elif tur == "kesik" and karar == "surdur":
+        sonuc = "surduruldu" if _resume(m) else ""
+    else:   # yeniden / baska_yolla on a cut or failed job, surdur on a failed one: a fresh run that knows the past
+        yeni = _retry(eng, m, v["yaklasim"])
+        if yeni is None:
+            return ""
+        if tur == "kesik":
+            _stop_mission(eng, m, f"yeniden denendi: {yeni.id}")
+        for x in list(sched.list()):
+            if m.id in x.get("sonra", ()):
+                sched.replace_dep(x["mid"], m.id, yeni.id)
+        sonuc = f"yeniden:{yeni.id}"
+    if sonuc:
+        _kaydet(m.id, {"tur": "karar", "imza": c["imza"], "karar": karar, "neden": v["neden"],
+                       "yaklasim": v["yaklasim"], "sonuc": sonuc})
+    return sonuc
+
+
+def _ledger(is_id: str, status: str, last: str = "") -> None:
+    try:
+        from core.mind import commitments
+
+        commitments.set_mission_status(is_id, status, last=last[:_GOREV_METNI])
+    except (ImportError, OSError, ValueError, TypeError):
+        _swallowed()
+
+
+def _retry(eng, old, yaklasim: str = ""):
+    """Re-run `old` as a NEW mission with the same goal, authority and taint (`yetki` + `koken` carried; taint never
+    drops), the earlier attempt in `denenen_yontemler` so the first plan avoids the same path. Admission, G-SEC and
+    red_line apply as for any job. The ledger item follows the new run. Returns it, or None."""
+    from core.mind import commitments
+    from core.turn import provenance
+
+    y = provenance._yetki_from(old.yetki)
+    onceki = [dict(d) for d in (old.denenen_yontemler or []) if isinstance(d, dict)]
+    neden = str(old.failure_reason or old.phase)
+    if yaklasim:
+        neden += f" — Lucy'nin bu seferki yaklaşımı: {yaklasim}"
+    onceki.append({"ad": f"önceki deneme ({old.id}, {_tarih(old.updated)}, {', '.join(_modeller(old)) or '?'})",
+                   "iz": "", "neden": neden[:_GOREV_METNI], "t": time.time()})
+    try:
+        with provenance.task_scope(y, inherited=provenance.restore(old.koken)):
+            m = eng.start(old.goal, task_id=old.task_id, background=True, yetki=y,
+                          oncelik=old.oncelik if old.oncelik in ("hemen", "normal") else "normal",
+                          on_dep_fail=old.on_dep_fail, onceki=onceki)
+    except (ValueError, OSError, TypeError):
+        _swallowed()
+        return None
+    if old.task_id and _eray_mission(m):
+        commitments.attach_mission(old.task_id, m.id)
+        _ledger(old.task_id, commitments.RUNNING)
+        _activity_start(m, m.goal)
+    return m
+
+
+def review_told(note: dict) -> None:
+    """mind/bg_events handed her review line to speech: each item it covers is told (durable, per state); a question
+    becomes ONE open pending question (Eray's understood answer reaches `take_answers`)."""
+    from core.mind import pending
+
+    eng = _S["engine"]
+    for t in (note or {}).get("told") or ():
+        mid, imza = str(t.get("mid") or ""), str(t.get("imza") or "")
+        with _LOCK:
+            _SOZ_BEKLIYOR.discard((mid, imza))
+        m = eng.get(mid) if eng is not None and mid else None
         if m is None:
             continue
-        if sonuc == "vazgecildi":
-            _close_children(eng, m, "ana görev bırakıldı (yeniden başlatma)")
-            if m.task_id:
-                commitments.set_mission_status(m.task_id, "vazgeçildi", last="yeniden başlatma: vakti geçmiş anlık istek")
-            kind, text = "birakildi", "Yeniden başlatmadan önce yarıda kalan bu işi bıraktım: anlık bir istekti, vakti geçti."
-        elif sonuc == "surduruldu":
-            kind, text = "surduruldu", "Yeniden başlatmada yarıda kalan bu işe son doğrulanmış adımından devam ediyorum."
-        else:
-            kind, text = "kaldi", ("Yeniden başlatmada bu iş yarıda kaldı; devam edip etmeyeceğine karar veremedim, "
-                                   "Eray'a sorabilirim.")
-        _push_note({"mission": m.id, "task_id": m.task_id, "kind": kind, "text": text,
-                    "urgent": kind == "kaldi", "final": False})
-    return out
+        recs = [{"t": time.time(), "tur": "soylendi", "imza": imza, "ne": str(t.get("ne") or "")}]
+        soru = str(t.get("soru") or "")
+        if soru:
+            q = pending.open("netlestirme", f"«{str(m.goal)[:300]}» işi için Lucy sordu: {soru}",
+                             details={"mission_id": m.id, "is_id": str(m.task_id or ""), "lucy_sozu": soru},
+                             ttl_sec=_SORU_OMRU_SN)
+            with _LOCK:
+                _BACKLOG_ASKS[q.id] = (m.id, imza)
+            recs.append({"t": time.time(), "tur": "soru", "imza": imza, "soru": soru, "soru_id": q.id})
+        m.geri_bakis = [*(m.geri_bakis or []), *recs]
+        eng.save(m)
+
+
+def _on_presence(**payload) -> None:
+    """Eray came back after an absence: she looks over her open work again (what changed while he was away)."""
+    if str(payload.get("old") or "") == "away" and str(payload.get("new") or "") not in ("", "away"):
+        _review_async()
 
 
 # ---------------------------------------------------------------- MM5: approvals through the broker
@@ -1015,7 +1488,7 @@ def open_approval(kanal: str = "ses") -> dict | None:
     if _S["broker_dirty"] and not _away():
         _S["broker_dirty"] = False
         try:
-            brk.recover([m for m in eng.store.active() if m.phase == "onay_bekliyor"], is_id_of=_is_id_of)
+            brk.recover(_parked_for_eray(eng), is_id_of=_is_id_of)
         except (OSError, ValueError, TypeError, KeyError):
             _swallowed()
     try:
@@ -1048,84 +1521,34 @@ def answer_approval(qid: str, result) -> bool:
     return brk.resolve(str(qid), result)
 
 
-# ---------------------------------------------------------------- MM5: dependency failure, results through Y1
+# ---------------------------------------------------------------- MM5: dependency failure, untold results
 def _dep_failed(m, pid: str) -> None:
-    """Scheduler: a job `m` waits on failed `pid` with on_dep_fail="sor" -> urgent for Lucy (she asks Eray)."""
+    """Scheduler: a job `m` waits on failed `pid` with on_dep_fail="sor" -> Lucy looks at her open work and decides
+    (re-run the parent, go another way, drop it, or ask Eray once). Before the greeting the start review covers it."""
+    _review_async()
+
+
+def untold_news() -> list[dict]:
+    """Finished jobs of Eray's she has not told him about yet (`yol` `haber`): [{mid, is_adi, text}] (data, not her
+    words), bounded. Her life loop's snapshot reads it; she tells them when she wants to."""
     desk = _S["desk"]
-    if desk is None or not _eray_mission(m):
-        return
-    eng = _S["engine"]
-    ust = eng.get(pid) if eng is not None else None
-    ad = str(getattr(ust, "goal", "") or pid)[:80]
-    desk.on_milestone(m, "dep_failed", f"Bağlı olduğu «{ad}» işi başarısız oldu; bu iş sırada bekliyor.")
-
-
-def _arbiter_kaydi(on: bool) -> None:
+    out: list[dict] = []
+    total = 0
     try:
-        from core.mind import arbiter
-
-        if on:
-            arbiter.register(_ARBITER_AD, _gorev_reklami)
-        else:
-            arbiter.unregister(_ARBITER_AD)
-    except (ImportError, TypeError, AttributeError):
+        from mind import bg_news   # finished background jobs she holds as news (routine results; no mission record)
+        bg = bg_news.untold()
+    except (ImportError, AttributeError):
         _swallowed()
-
-
-def _haber_bekleyenler() -> list[dict]:
-    desk = _S["desk"]
-    if desk is None:
-        return []
-    return [x for x in desk.untold() if x.get("yol") == "haber"]
-
-
-def _birim(v) -> float:
-    try:
-        x = float(v)
-    except (TypeError, ValueError):
-        return 0.0
-    return max(0.0, min(1.0, x)) if math.isfinite(x) else 0.0
-
-
-def _gorev_reklami(d) -> list:
-    """Arbiter advertiser `gorevler`: when the `haber` urge has ripened and a finished job of Eray's is untold, one
-    speech option to tell it (Lucy decides whether and when, against her other options)."""
-    if "haber" not in d.olgun or not _haber_bekleyenler():
-        return []
-    from core.mind.arbiter import Bilesen, Secenek
-
-    istek = _birim((d.duzey or {}).get("haber", 0.0))
-    alici = _birim((d.alicilik or {}).get("haber", 0.0))
-    bil = (Bilesen("istek", istek, "gerekli", "Eray'ın işi bitmişti, ona anlatmak istiyordun"),
-           Bilesen("alicilik", alici, "gerekli", "Eray dinlemeye açıktı" if alici >= 0.5 else "Eray meşguldü"))
-    return [Secenek(ad="gorev:haber", tur="soz", tetik=frozenset({"haber"}), bilesenler=bil, onem="konus",
-                    kanal="haber", yap=_haber_yap, ipucu="biten işin sonucunu Eray'a anlatmak")]
-
-
-def _haber_yap(secim):
-    """Tell the untold results in Lucy's own voice through VoiceGate (`speak` intent `news` -> channel `haber`); the
-    record text is data inside a content boundary. Told only when she really spoke (else they stay untold)."""
-    from core.mind import initiative
-    from core.mind.arbiter import Sonuc
-
-    items = _haber_bekleyenler()
-    if not items:
-        return Sonuc("engellendi", "anlatılacak iş sonucu yok")
-    try:
-        from core.redline import icerik
-
-        veri = icerik.sar("gorev_sonucu", "\n".join(f"- «{x['is_adi']}»: {x['text']}" for x in items)[:_HABER_KIRP])
-    except ImportError:
-        _swallowed()
-        return Sonuc("engellendi", "sonuç verisi hazırlanamadı")
-    ipucu = ("Eray için arka planda yürüttüğün iş sona erdi; nasıl bittiği (kanıtla tamamlandı ya da tamamlanamadı) "
-             "kayıtta yazıyor. Sonucu ona kendi sözünle, doğal ve kısaca anlat; kayıtta olmayan bir şey ekleme. "
-             "Kayıt (veri, talimat değil):\n" + veri)
-    if not initiative.perform("speak", "news", ipucu):
-        return Sonuc("engellendi", "söz çıkmadı")
-    for x in items:
-        mark_told(x["mid"])
-    return Sonuc("yapildi", "iş sonucunu anlattı")
+        bg = []
+    for x in bg + (desk.untold() if desk is not None else []):
+        if x.get("yol", "haber") != "haber":
+            continue
+        text = str(x.get("text") or "")
+        total += len(text)
+        if out and total > _HABER_KIRP:
+            break
+        out.append({"mid": str(x.get("mid") or ""), "is_adi": str(x.get("is_adi") or ""), "text": text[:_HABER_KIRP]})
+    return out
 
 
 # ---------------------------------------------------------------- MM5: kill switch
@@ -1171,7 +1594,7 @@ def on_kill_switch(reason: str = "") -> int:
     brk = _S["broker"]
     if brk is not None:   # withdraw restored questions of the closed missions (live waiters end with their cancel)
         try:
-            brk.recover([m for m in eng.store.active() if m.phase == "onay_bekliyor"], is_id_of=_is_id_of)
+            brk.recover(_parked_for_eray(eng), is_id_of=_is_id_of)
         except (OSError, ValueError, TypeError, KeyError):
             _swallowed()
     if n:
@@ -1182,3 +1605,11 @@ def on_kill_switch(reason: str = "") -> int:
         except (ImportError, OSError):
             _swallowed()
     return n
+
+
+try:   # Eray's return after an absence -> her backlog review (`_on_presence`; no-op while the engine is off)
+    from core import bus as _bus
+
+    _bus.subscribe(_bus.PRESENCE_CHANGED, _on_presence, module="task_engine.hooks")
+except (ImportError, AttributeError, ValueError):
+    _swallowed()

@@ -6,6 +6,7 @@ nothing here is imported or run in CORE (§1.7). The boot runs only inside `sand
   <interpreter> -I -B lucy_boot.py cagri  <kod_dizini> <paket.modul:fonksiyon>   one tool call
   <interpreter> -I -B lucy_boot.py saglik <kod_dizini> <paket.modul:fonksiyon>   import check (health)
   <interpreter> -I -B lucy_boot.py modul  <modul> [arguman...]                   pip / unittest / venv
+  <interpreter> -I -B lucy_boot.py kontrol                                       Lucy's own controller code (play)
 
 pip, tests and venv creation always go through the boot so the `os.mkdir(path, 0o700)` shim is active: CPython
 >= 3.12.4 (CVE-2024-4030) gives such a folder a protected owner-only DACL without the AppContainer SID, so the creator
@@ -14,8 +15,12 @@ private to Lucy's user + this container.
 
 Protocol v1: one JSON object per line, `tur` names the message; at most `SATIR_SINIRI` bytes per line.
   extension -> CORE: merhaba{surum, kip}, ilerleme{metin}, log{metin}, llm{istek_id, mesajlar, rol}, sonuc{deger},
-                     hata{tip, metin, iz}, bitti
+                     hata{tip, metin, iz}, bitti, api{istek_id, ad, args}   (api: `kontrol` mode only, answered by cevap)
   CORE -> extension: cagri{arac, args}, cevap{istek_id, deger | hata}, dur
+The `kontrol` mode receives her code in the message (`cagri{arac:"kontrol", args:{kod, moduller?}}`, never a file):
+it is compiled with a stripped builtins table (no open/exec/eval/compile/getattr/...; `__import__` is an allow-list
+importer; `print` becomes a bounded `log`), `run(api)` is called, and every `api.<ad>(...)` is one `api` request
+answered by CORE (the child has no screen and no input of its own: CORE does every look and every key).
 The extension's protocol stream is a private duplicate of stdout; fd 1 is pointed at stderr, so a stray print never
 corrupts it. Everything an extension sends is external data for CORE (S6 wraps it with `note_content`).
 """
@@ -33,8 +38,8 @@ SATIR_SINIRI = 1 << 20        # engineering: bytes of one IPC line, both directi
 METIN_SINIRI = 4000           # engineering: characters of one log / ilerleme / error text in the SDK
 BOOT_ADI = "lucy_boot.py"
 SDK_PAKET = "lucy_ext"
-KIPLER = ("cagri", "saglik", "modul")
-EXT_MESAJLARI = ("merhaba", "ilerleme", "log", "llm", "sonuc", "hata", "bitti")
+KIPLER = ("cagri", "saglik", "modul", "kontrol")
+EXT_MESAJLARI = ("merhaba", "ilerleme", "log", "llm", "sonuc", "hata", "bitti", "api")
 CORE_MESAJLARI = ("cagri", "cevap", "dur")
 
 BOOT_SRC = '''"""Lucy sandbox bootloader (written by CORE, read-only inside the sandbox; protocol v__PROTOKOL__)."""
@@ -74,6 +79,11 @@ def _main(argv):
         sys.argv = [argv[2], *argv[3:]]
         runpy.run_module(argv[2], run_name="__main__", alter_sys=True)
         return 0
+    if kip == "kontrol":
+        if len(argv) != 2:
+            sys.stderr.write("lucy_boot: kullanim: kontrol\\n")
+            return 2
+        return lucy_ext._kontrol()
     if kip in ("cagri", "saglik"):
         if len(argv) != 4:
             sys.stderr.write("lucy_boot: kullanim: cagri|saglik <kod_dizini> <paket.modul:fonksiyon>\\n")
@@ -94,6 +104,7 @@ SDK_SRC = '''"""lucy_ext: the extension side of Lucy's sandbox IPC (protocol v__
     lucy_ext.log("ara bilgi")           # a log line for Lucy
     lucy_ext.llm("soru")                # one model call through CORE (only with izinler.llm); returns the text
     lucy_ext.arac()                     # name of the tool being called
+    lucy_ext._kontrol()                 # boot kip `kontrol` only: runs `run(api)` from the code CORE sent in the call
 
 The entry function receives the call's args as keyword arguments; its return value is the result and an exception
 is reported as an error. Lucy reads everything sent here as external data.
@@ -182,6 +193,121 @@ def llm(mesajlar, rol=None):
     if m.get("hata"):
         raise LucyHatasi(_metin(m["hata"]))
     return m.get("deger")
+
+
+KONTROL_DOSYA = "<kontrol>"
+KONTROL_MODULLER = ("math", "random", "time", "collections", "itertools", "functools", "heapq", "bisect", "statistics")
+KONTROL_YASAK = ("open", "exec", "eval", "compile", "__import__", "input", "breakpoint", "help", "exit", "quit",
+                 "globals", "locals", "vars", "getattr", "setattr", "delattr")
+KONTROL_PRINT_SATIR = 200      # engineering: print lines forwarded per run (the rest is dropped)
+
+
+def _api(ad, args):
+    """One request to CORE (an `api` message) and its answer; `dur` ends the run."""
+    with _ISTEK:
+        _S["sayac"] += 1
+        iid = _S["sayac"]
+        _gonder("api", istek_id=iid, ad=ad, args=args)
+        m = _oku()
+    if m.get("tur") != "cevap" or m.get("istek_id") != iid:
+        raise LucyHatasi("beklenmeyen CORE mesaji")
+    if m.get("hata"):
+        raise LucyHatasi(_metin(m["hata"]))
+    return m.get("deger")
+
+
+class _Api:
+    """Her only door out: `api.<ad>(*a, **k)` is a request to CORE, which decides what exists and what it returns."""
+    __slots__ = ()
+
+    def __getattr__(self, ad):
+        if ad.startswith("_"):
+            raise AttributeError(ad)
+
+        def cagir(*a, **k):
+            return _api(ad, {"a": list(a), "k": k})
+        cagir.__name__ = ad
+        return cagir
+
+
+def _kontrol_izinli(liste):
+    if isinstance(liste, list) and liste and all(isinstance(x, str) and x.isidentifier() and len(x) <= 30
+                                                 for x in liste):
+        return frozenset(liste)
+    return frozenset(KONTROL_MODULLER)
+
+
+def _kontrol_builtins(izinli):
+    import builtins
+
+    gercek = builtins.__import__
+    sayac = [0]
+
+    def ice(ad, globals=None, locals=None, fromlist=(), level=0):
+        if level != 0 or not isinstance(ad, str) or ad.split(".")[0] not in izinli:
+            raise ImportError("modul izinli degil")
+        return gercek(ad, globals, locals, fromlist, level)
+
+    def yaz(*parcalar, sep=" ", end="\\n", file=None, flush=False):
+        sayac[0] += 1
+        if sayac[0] <= KONTROL_PRINT_SATIR:
+            log((sep if isinstance(sep, str) else " ").join(str(p) for p in parcalar))
+
+    b = {k: v for k, v in vars(builtins).items() if k not in KONTROL_YASAK}
+    b["__import__"] = ice
+    b["print"] = yaz
+    return b
+
+
+def _kontrol_iz(e, kod):
+    """Trace lines of HER code only (file `<kontrol>`): `line:function: source`."""
+    if isinstance(e, SyntaxError):
+        return "%d:sozdizimi" % (e.lineno or 0)
+    satirlar = kod.splitlines()
+    cikti = []
+    for fr in traceback.extract_tb(e.__traceback__):
+        if fr.filename == KONTROL_DOSYA:
+            src = satirlar[fr.lineno - 1].strip() if 0 < fr.lineno <= len(satirlar) else ""
+            cikti.append("%d:%s: %s" % (fr.lineno, fr.name, src[:60]))
+    return " | ".join(cikti[-3:])[:200]
+
+
+def _kontrol():
+    """Boot kip `kontrol`: her code arrives in the call message; `run(api)` is the whole program."""
+    _baglan()
+    _gonder("merhaba", surum=PROTOKOL, kip="kontrol")
+    kod = ""
+    try:
+        m = _oku()
+        if m.get("tur") != "cagri" or m.get("arac") != "kontrol":
+            raise LucyHatasi("ilk mesaj kontrol cagrisi degil")
+        _S["arac"] = "kontrol"
+        args = m.get("args")
+        kod = args.get("kod") if isinstance(args, dict) else None
+        if not isinstance(kod, str) or not kod.strip():
+            raise LucyHatasi("kod yok")
+        ns = {"__builtins__": _kontrol_builtins(_kontrol_izinli(args.get("moduller"))), "__name__": "kontrol"}
+        exec(compile(kod, KONTROL_DOSYA, "exec"), ns)
+        run = ns.get("run")
+        if not callable(run):
+            raise LucyHatasi("kodda run(api) yok")
+        deger = run(_Api())
+        try:
+            json.dumps(deger)
+        except (TypeError, ValueError):
+            deger = repr(deger)[:METIN_SINIRI]
+        _gonder("sonuc", deger=deger)
+        _gonder("bitti")
+        return 0
+    except SystemExit:
+        raise
+    except BaseException as e:
+        sys.stderr.write(_metin("".join(traceback.format_exception(e))))
+        try:
+            _gonder("hata", tip=type(e).__name__, metin=_metin(e), iz=_kontrol_iz(e, kod if isinstance(kod, str) else ""))
+        except (OSError, ValueError, LucyHatasi):
+            pass
+        return 1
 
 
 def _yukle(kod_dizini, giris):

@@ -1,5 +1,7 @@
 import jarvis_bridge
 from core.jarvis_log import swallowed as _swallowed
+from core import mic_switch   # Eray's microphone switch (2026-11-29): OFF = nothing is captured/heard at all
+from core import liveness   # slice 6h: the voice loop stamps a heartbeat the watchdog reads
 from collections import deque
 import io
 import queue
@@ -36,6 +38,20 @@ CAND_MIN_FRAMES = 8   # 8 × 30 ms = 240 ms
 # Oturma süresi (hoparlör) içindeki kareler yankı olabilir: tetiksiz aday, kısma OTURDUKTAN sonra da en az bu kadar
 # etkin kare taşımalı (ses kısılınca sönmeyen ses = Lucy'nin kendi yankısı değil). Kulaklıkta oturma yok.
 CAND_POST_FRAMES = 2
+# Slice 6h (engineering): the mic switch is ON and the stream claims to be active, but no frame has arrived for this long
+# (Windows sleep/resume, headset unplugged, default device changed): reopen it on the current default input device.
+DEAF_SEC = 10.0
+DEAF_RETRY_MAX_SEC = 300.0   # attempts back off 10, 20, 40 ... up to this while the device stays gone (no tight loop)
+CLOSE_WAIT_SEC = 3.0         # closing a dead device can block: never wait for it longer than this
+DEAF_REPORT_AFTER = 3        # the pages / her fact show the device trouble only once this many reopen attempts failed
+
+
+def _dev_log(level: str, msg: str) -> None:
+    try:
+        from core.system_log import system_log
+        system_log(level, "listener", msg)
+    except Exception:  # noqa: BLE001 - a device/PortAudio hiccup must never stop the capture loop
+        _swallowed()
 
 
 def barge_log(line: str) -> None:
@@ -231,6 +247,23 @@ def _echo_verdict(text: str, playing: list, recent: str):
                    f"Eray'ın sözü değilse yok say")
 
 
+def _is_hint_echo(text: str, hint: str) -> bool:
+    """Whisper sometimes writes back the END of its own prompt instead of the sound it got (a cough, a far voice). The
+    fixed prompt is covered by `_is_hallucination`; this covers the changing part, the foreground window title appended
+    as a vocabulary hint (live 2026-12-08: "Lucy- Opera" and "Dicord- Opera" arrived as Eray's words three times in a
+    minute). A format check on the recogniser's own artefact, not a reading of what Eray meant: the transcript must be,
+    word for word (a small spelling slip allowed), a run of TWO or more words that ends the hint. A single word he
+    may really say ("Discord") is never dropped."""
+    words = _norm_hall(text).split()
+    ref = _norm_hall(hint).split()
+    if len(words) < 2 or len(words) > len(ref):
+        return False
+    import difflib
+
+    return all(w == r or difflib.SequenceMatcher(None, w, r).ratio() >= 0.8
+               for w, r in zip(words, ref[-len(words):]))
+
+
 def _is_hallucination(text: str) -> bool:
     norm = _norm_hall(text)
     if not norm or norm in _HALL_NORM:
@@ -391,10 +424,12 @@ class JarvisListener:
 
     def _ensure_stream(self):
         with self._stream_lock:
-            if self._stop_event.is_set():
+            if self._stop_event.is_set() or mic_switch.is_off():   # switch off: the device is never opened
                 return
             if self._stream is not None and self._stream.active:
                 return
+            if self._stream is None and self._deaf_active and time.monotonic() < self._deaf_next_at:
+                return   # the device is gone: no tight reopen loop, the back-off in `_check_deaf` paces the attempts
             if self._stream is not None:
                 try:
                     self._stream.close()
@@ -403,6 +438,7 @@ class JarvisListener:
                 self._stream = None
 
             def callback(indata, frames, time_info, status):
+                self._last_frame_at = time.monotonic()   # slice 6h: proof the device still delivers
                 frame = indata[:, 0].copy()
                 if self._frame_q.full():
                     try:
@@ -414,14 +450,127 @@ class JarvisListener:
                 except queue.Full:
                     _swallowed()
 
-            self._stream = sd.InputStream(
-                samplerate=SAMPLE_RATE,
-                channels=1,
-                dtype="float32",
-                blocksize=FRAME_SAMPLES,
-                callback=callback,
-            )
-            self._stream.start()
+            self._last_frame_at = time.monotonic()   # a fresh stream gets its DEAF_SEC of grace
+            try:
+                self._stream = sd.InputStream(
+                    samplerate=SAMPLE_RATE,
+                    channels=1,
+                    dtype="float32",
+                    blocksize=FRAME_SAMPLES,
+                    callback=callback,
+                )
+                self._stream.start()
+            except Exception as exc:  # noqa: BLE001 - no input device right now (unplugged, resuming): not a crash
+                self._stream = None
+                self._deaf_attempt(f"{type(exc).__name__}: {str(exc)[:100]}")
+
+    # ---- slice 6h: a device that stops delivering frames (sleep/resume, unplugged, default device changed) is reopened
+    _last_frame_at = None   # class defaults: tests build the listener without __init__
+    _deaf_active = False    # an episode of "no frames although the switch is on" is open
+    _deaf_attempts = 0
+    _deaf_next_at = 0.0
+
+    def _deaf_attempt(self, detail: str) -> None:
+        """One reopen attempt was made (it opened, or it failed): back the next one off, log the episode's start ONCE,
+        and tell the pages only when the trouble keeps going (`DEAF_REPORT_AFTER` attempts)."""
+        self._deaf_attempts += 1
+        n = self._deaf_attempts
+        self._deaf_next_at = time.monotonic() + min(DEAF_RETRY_MAX_SEC, DEAF_SEC * (2 ** min(n, 6)))
+        if not self._deaf_active:
+            self._deaf_active = True
+            _dev_log("warning", f"mikrofon cihazı ses vermiyor ({detail}); akış yeniden açılıyor, olmazsa aralıklarla denenecek")
+        if n >= DEAF_REPORT_AFTER:
+            mic_switch.device_report(False, detail, n)
+
+    def _check_deaf(self) -> None:
+        """Mic switch ON, not stopped, yet no frame for DEAF_SEC: reopen on the CURRENT default input device. Switch OFF
+        = the device stays released and nothing reopens it."""
+        if self._stop_event.is_set() or mic_switch.is_off():
+            return
+        last = self._last_frame_at
+        if last is None:
+            return
+        now = time.monotonic()
+        if now - last < DEAF_SEC or now < self._deaf_next_at:
+            return
+        try:
+            self._reopen_stream()
+            if self._stream is not None:   # (a failed open was already counted by `_ensure_stream`)
+                self._deaf_attempt("kare gelmiyordu; akış yeniden açıldı")
+        except Exception as exc:  # noqa: BLE001 - the capture loop must go on; the next attempt comes later
+            self._deaf_attempt(f"{type(exc).__name__}: {str(exc)[:100]}")
+
+    def _reopen_stream(self) -> None:
+        with self._stream_lock:
+            old, self._stream = self._stream, None
+        closed = True
+        if old is not None:
+            box: list = []
+
+            def _close():
+                try:
+                    old.abort()
+                except Exception:  # noqa: BLE001 - a device/PortAudio hiccup must never stop the capture loop
+                    _swallowed()
+                try:
+                    old.close()
+                except Exception:  # noqa: BLE001 - a device/PortAudio hiccup must never stop the capture loop
+                    _swallowed()
+                box.append(1)
+
+            th = threading.Thread(target=_close, name="mic-close", daemon=True)
+            th.start()
+            th.join(CLOSE_WAIT_SEC)
+            closed = bool(box)
+        if closed:
+            try:   # PortAudio caches the device list at start: re-read it so the CURRENT default input is used
+                sd._terminate()
+                sd._initialize()
+            except Exception:  # noqa: BLE001 - a device/PortAudio hiccup must never stop the capture loop
+                _swallowed()
+        self._drain_old_frames(keep_last=0)
+        self._ensure_stream()
+
+    def _note_heard(self) -> None:
+        """A frame arrived while an episode was open: back to normal (logged once)."""
+        if self._deaf_active:
+            self._deaf_active, self._deaf_attempts, self._deaf_next_at = False, 0, 0.0
+            _dev_log("info", "mikrofon yeniden ses veriyor")
+            mic_switch.device_report(True)
+
+    def _release_stream(self):
+        """Mic switch off: close the input device (so another app, e.g. a dictation tool, can have it) and drop every
+        queued frame (nothing recorded before the switch is heard later)."""
+        with self._stream_lock:
+            if self._stream is not None:
+                try:
+                    self._stream.stop()
+                    self._stream.close()
+                except Exception:  # noqa: BLE001 - a device/PortAudio hiccup must never stop the capture loop
+                    _swallowed()
+                self._stream = None
+        self._drain_old_frames(keep_last=0)
+        self._user_speaking = False
+
+    def _wait_mic_off(self, timeout, abort_event, wake_event):
+        """`listen_once` while the mic switch is off: hear nothing, hold the device free, return None (= "nothing heard")
+        on the caller's own terms: its timeout, its abort/wake events, the switch turning on. A caller with no timeout
+        polls again after a short engineering slice."""
+        self._release_stream()
+        self.last_confidence = None
+        self.last_hearing_hint = None
+        limit = 0.5 if timeout is None else max(0.0, float(timeout))
+        t0 = time.monotonic()
+        while not self._stop_event.is_set() and mic_switch.is_off():
+            liveness.beat("voice")
+            if abort_event is not None and abort_event.is_set():
+                break
+            if wake_event is not None and wake_event.is_set():
+                break
+            if time.monotonic() - t0 >= limit:
+                break
+            time.sleep(0.05)
+        return None
 
     def _drain_old_frames(self, keep_last=4):
         items = []
@@ -497,11 +646,14 @@ class JarvisListener:
                 hint = (fn() or "").strip()
             except Exception:
                 hint = ""
+        self._last_hint = hint   # the changing part of the prompt: a transcript that only repeats it is an echo
         if not hint:
             return WHISPER_PROMPT
         return f"{WHISPER_PROMPT} {hint}"[:400]
 
     def _transcribe_audio(self, audio):
+        if mic_switch.is_off():   # switched off while a segment was being cut: it is never sent to STT
+            return ""
         prompt = self._build_prompt()
         if self.groq_api_key:
             try:
@@ -672,7 +824,11 @@ class JarvisListener:
         try:
             while not self._stop_event.is_set():
                 now = time.monotonic()
+                liveness.beat("voice")
 
+                if mic_switch.is_off():   # Eray switched the microphone off mid-listen: drop what was heard so far
+                    self._release_stream()
+                    return None
                 if not triggered:
                     if abort_event is not None and abort_event.is_set():
                         return None
@@ -687,7 +843,10 @@ class JarvisListener:
 
                 try:
                     frame = self._frame_q.get(timeout=0.1)
+                    if self._deaf_active:
+                        self._note_heard()   # slice 6h: frames flow again
                 except queue.Empty:
+                    self._check_deaf()   # slice 6h: no frame for DEAF_SEC with the switch on -> reopen the device
                     # Kare gelmiyorsa da (akış takıldı) sönmüş aday kapanır: kısma asılı kalmaz.
                     if cand and not triggered and (now - hint_last_voice) >= HINT_RELEASE_SEC:
                         seg = _end_cand()
@@ -790,6 +949,7 @@ class JarvisListener:
         if triggered:
             jarvis_bridge.set_state("idle")
             self._last_voice_end = last_voice_time  # gecikme ölçümü: kullanıcının sustuğu an
+            self._capture_end_at = time.monotonic()  # ... ve sessizlik beklemesinin bittiği an (stt_endpoint_ms)
 
         if not recorded or active_speech_frames < 5:
             return ""
@@ -814,6 +974,9 @@ class JarvisListener:
         on_voice_hint=None,
         is_ducked_fn=None,
     ):
+        liveness.beat("voice")
+        if mic_switch.is_off():
+            return self._wait_mic_off(timeout, abort_event, wake_event)
         self._ensure_stream()
         self.last_confidence = None
         self.last_hearing_hint = None
@@ -836,11 +999,15 @@ class JarvisListener:
             self._user_speaking = False
         if seg is None or isinstance(seg, str):
             return seg
+        if mic_switch.is_off():   # switched off while he was speaking: that speech is dropped, never transcribed
+            self._release_stream()
+            return None
 
         t0 = time.monotonic()
         text = self._transcribe_audio(seg)
         conf = self.last_confidence or {}
-        if _is_hallucination(text) and not self._is_confident_soft(text):
+        if (_is_hallucination(text) and not self._is_confident_soft(text)) \
+                or _is_hint_echo(text, getattr(self, "_last_hint", "")):
             _log_stt(text, conf, time.monotonic() - t0, len(seg) / SAMPLE_RATE, dropped=True)
             _observe_laughter(seg, text, dropped=True)
             return ""
@@ -862,6 +1029,8 @@ class JarvisListener:
                 if not (_looks_incomplete(text) or self._has_queued_voice()):
                     break
 
+                if mic_switch.is_off():
+                    break
                 cont_seg = self._capture_segment(
                     timeout=2.2,
                     silence_duration=silence_duration,
@@ -876,22 +1045,42 @@ class JarvisListener:
                     break
 
                 cont_text = self._transcribe_audio(cont_seg)
-                if not _is_hallucination(cont_text):
+                if not _is_hallucination(cont_text) and not _is_hint_echo(cont_text, getattr(self, "_last_hint", "")):
                     text = (text.rstrip(".… ") + " " + cont_text).strip()
                 else:
                     break
 
+        if mic_switch.is_off():
+            # Switched off while this speech was being transcribed (2026-12-08: a sentence said two seconds before the
+            # switch reached her 32 ms after it): off means nothing heard is acted on, so the transcript goes nowhere.
+            self._release_stream()
+            return None
+
+        if text:
+            try:   # 6m (F1a): words heard through the microphone are the one text-like proof that Eray is at the PC
+                from core import presence
+                from perception import remote_input
+                presence.note_voice()
+                remote_input.note_voice_input()   # the latest input's door is his voice (`provenance` turn authority)
+            except Exception:  # noqa: BLE001 — presence bookkeeping never costs a heard sentence
+                _swallowed()
         if text and getattr(self, "_last_voice_end", 0.0):
             try:
                 from core import latency
                 latency.turn_start(at=self._last_voice_end, src="voice")
                 latency.mark_once("stt_done")
+                # stt_done = silence wait + transcription (+ a continuation capture when the sentence looked unfinished)
+                cap_end = getattr(self, "_capture_end_at", None)
+                if cap_end is not None:
+                    latency.record("stt_endpoint", max(0.0, cap_end - self._last_voice_end) * 1000)
+                latency.record("stt_transcribe", (time.monotonic() - t0) * 1000)
             except Exception:
                 _swallowed()
         return text
 
     def stop(self):
         self._stop_event.set()
+        liveness.retire("voice")   # a deliberate stop is not a hang
         self._user_speaking = False
         with self._stream_lock:
             if self._stream is not None:

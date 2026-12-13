@@ -6,6 +6,7 @@ from html.parser import HTMLParser
 from urllib.parse import urljoin, urlparse
 from core.jarvis_log import swallowed as _swallowed
 import threading
+import time
 import warnings
 from typing import Optional
 import httpx
@@ -43,6 +44,26 @@ WMO_WEATHER_CODES = {
 }
 
 
+# Engineering budget (ADR-044: timeouts, not behaviour) for ONE `web_search`: the live FX line, the weather lookup and the
+# search engine used to add up sequentially (FX 3 s, weather 3 x 4 s, two engine tries 2 x 8 s: ~16 s for the engine alone,
+# review 2026-12-08 #17). Everything below shares one deadline; the weather lookup may use only the first part of it, so
+# the engine always gets its turn; a second engine try (no region) starts only if a whole try still fits.
+SEARCH_BUDGET_SEC = 12.0
+WEATHER_BUDGET_SEC = 5.0
+SEARCH_TRY_SEC = 8.0   # one engine try (the ddgs client timeout)
+
+
+def _left(deadline, cap: float, floor: float = 1.0) -> float:
+    """Seconds a call may still use: `cap`, or what is left until `deadline` (never below `floor`). No deadline: `cap`."""
+    if deadline is None:
+        return cap
+    return max(floor, min(cap, deadline - time.monotonic()))
+
+
+def _past(deadline) -> bool:
+    return deadline is not None and time.monotonic() >= deadline
+
+
 def _clean_query(query: str) -> str:
     if not query:
         return ""
@@ -54,17 +75,17 @@ def _clean_query(query: str) -> str:
     return re.sub(r"\s+", " ", cleaned).strip()
 
 
-def _fetch_live_fx(query: str) -> Optional[str]:
+def _fetch_live_fx(query: str, deadline=None) -> Optional[str]:
     q = query.lower()
     try:
         if "dolar" in q or "usd" in q:
-            resp = httpx.get("https://open.er-api.com/v6/latest/USD", timeout=3.0)
+            resp = httpx.get("https://open.er-api.com/v6/latest/USD", timeout=_left(deadline, 3.0))
             if resp.status_code == 200:
                 rate = resp.json().get("rates", {}).get("TRY")
                 if rate:
                     return f"[CANLI DÖVİZ PİYASASI]: 1 USD = {rate:.2f} TL"
         elif "euro" in q or "eur" in q:
-            resp = httpx.get("https://open.er-api.com/v6/latest/EUR", timeout=3.0)
+            resp = httpx.get("https://open.er-api.com/v6/latest/EUR", timeout=_left(deadline, 3.0))
             if resp.status_code == 200:
                 rate = resp.json().get("rates", {}).get("TRY")
                 if rate:
@@ -88,7 +109,7 @@ def _extract_city_for_weather(query: str) -> str:
     return q
 
 
-def _fetch_live_weather(query: str) -> Optional[str]:
+def _fetch_live_weather(query: str, deadline=None) -> Optional[str]:
     if not re.search(r"\b(hava|derece|sıcaklık|yağmur|kar)\b", query, re.IGNORECASE):
         return None
 
@@ -100,22 +121,24 @@ def _fetch_live_weather(query: str) -> Optional[str]:
         geo = httpx.get(
             "https://geocoding-api.open-meteo.com/v1/search",
             params={"name": city, "count": 1, "language": "tr", "format": "json"},
-            timeout=4.0,
+            timeout=_left(deadline, 4.0),
         )
         if geo.status_code != 200:
             return None
         results = geo.json().get("results") or []
-        if not results and " " in city:
+        if not results and " " in city and not _past(deadline):
             # Örneğin "Hatay İskenderun" gibi çift isimde son kelimeyi dene
             geo = httpx.get(
                 "https://geocoding-api.open-meteo.com/v1/search",
                 params={"name": city.split()[-1], "count": 1, "language": "tr", "format": "json"},
-                timeout=4.0,
+                timeout=_left(deadline, 4.0),
             )
             results = (geo.json().get("results") or []) if geo.status_code == 200 else []
         if not results:
             return None
 
+        if _past(deadline):
+            return None
         loc = results[0]
         lat, lon = loc["latitude"], loc["longitude"]
         place_name = loc.get("name", city)
@@ -130,7 +153,7 @@ def _fetch_live_weather(query: str) -> Optional[str]:
                 "current": "temperature_2m,relative_humidity_2m,apparent_temperature,wind_speed_10m,weather_code",
                 "timezone": "auto",
             },
-            timeout=4.0,
+            timeout=_left(deadline, 4.0),
         )
         if wx.status_code != 200:
             return None
@@ -183,40 +206,89 @@ def _note_sources(urls: list) -> bool:
         return stale
 
 
+_NO_RESULTS_MARK = "no results found"   # the ddgs library's own text when every engine answered with nothing (no error)
+
+
+def _why_failed(exc: BaseException) -> str:
+    """Plain reason of a failed search attempt, or "" when the engines simply returned nothing. ddgs raises a plain
+    `DDGSException("No results found.")` for an EMPTY answer (not a failure): that must not be reported as a
+    connection error (2026-12-08 11:06 "Arama bağlantı hatası: No results found." — and the region-less retry below
+    never ran because the raise skipped it)."""
+    name = type(exc).__name__
+    text = " ".join(str(exc).split())
+    if text.lower().rstrip(". ") == _NO_RESULTS_MARK:
+        return ""
+    if "Timeout" in name or "timed out" in text.lower():
+        return "zaman aşımı"
+    if "Ratelimit" in name or "429" in text:
+        return "arama motoru istek sınırına takıldı"
+    return f"{name}: {text}"[:160]
+
+
+def _ddg_text(ddgs, query: str, max_results: int, deadline=None, try_sec: float = SEARCH_TRY_SEC) -> tuple[list, str]:
+    """Search with the Turkish region first, then without a region (the library raises on an empty answer, so each
+    attempt is isolated). Returns (results, why): `why` is "" when nothing failed (an empty answer is not a failure),
+    else the first real failure's plain reason (it may be why the answer is empty). `deadline` (`time.monotonic`): the
+    second try starts only if a whole try (`try_sec`) still fits before it, so a slow first try (a timeout) is not
+    followed by a second one of the same length; the first try's reason ("zaman aşımı" ...) is what is reported."""
+    why = ""
+    for i, kw in enumerate(({"region": "tr-tr"}, {})):
+        if i and deadline is not None and time.monotonic() + try_sec > deadline:
+            break
+        try:
+            items = list(ddgs.text(query, max_results=max_results, **kw))
+        except Exception as exc:  # noqa: BLE001 — ddgs raises its own and httpx error types
+            why = why or _why_failed(exc)
+            continue
+        if items:
+            return items, ""
+    return [], why
+
+
+def _search_nothing(query: str, why: str) -> str:
+    """The tool result when a search gave no results — the reason is stated so Lucy can retry or say so truthfully.
+    Prefixes follow `core.tool_result` (`SONUÇ YOK` → empty, `ARAMA HATASI` → error, `... ZAMAN AŞIMI` → timeout)."""
+    if not why:
+        return (f"SONUÇ YOK — «{query}» için arama motoru hata vermeden boş döndü (Türkiye bölgesiyle; süre yettiyse "
+                "bölgesiz de denendi); bağlantı sorunu değil, sonuç gelmedi (geçici de olabilir). Aynı sorguyu ya da daha "
+                "kısa, daha genel sözcüklerle yeniden arayabilirsin.")
+    head = "ARAMA ZAMAN AŞIMI" if why == "zaman aşımı" else "ARAMA HATASI"
+    return (f"{head} — «{query}» aranamadı: {why}. Bu, aranan şeyin olmadığı anlamına gelmez; arama yapılamadı. "
+            "Biraz sonra yeniden denenebilir.")
+
+
 def search_web_live(query: str, max_results: int = 4) -> str:
     clean_query = _clean_query(query) or query.strip()
     output_lines = []
 
-    fx_data = _fetch_live_fx(clean_query)
+    deadline = time.monotonic() + SEARCH_BUDGET_SEC   # one budget for FX + weather + engine (review 2026-12-08 #17)
+    fx_data = _fetch_live_fx(clean_query, deadline=deadline)
     if fx_data:
         output_lines.append(fx_data)
 
-    weather_data = _fetch_live_weather(clean_query)
+    weather_data = _fetch_live_weather(clean_query, deadline=min(deadline, time.monotonic() + WEATHER_BUDGET_SEC))
     if weather_data:
         output_lines.append(weather_data)
         return "\n\n".join(output_lines)
 
-    results = []
+    results, why = [], ""
     try:
-        with DDGS(timeout=8) as ddgs:
-            results = list(ddgs.text(clean_query, region="tr-tr", max_results=max_results))
-            if not results:
-                results = list(ddgs.text(clean_query, max_results=max_results))
-
-        if results:
-            if not output_lines:
-                output_lines.append("[CANLI İNTERNET ARAMA SONUÇLARI]:")
-            for i, item in enumerate(results, 1):
-                title = item.get("title", "").strip()
-                snippet = item.get("body", "").strip()
-                href = item.get("href", "").strip()
-                output_lines.append(f"{i}) {title}\n   {snippet}\n   Kaynak: {href}")
-    except Exception as error:
+        try_sec = _left(deadline, SEARCH_TRY_SEC, floor=2.0)
+        with DDGS(timeout=try_sec) as ddgs:
+            results, why = _ddg_text(ddgs, clean_query, max_results, deadline=deadline, try_sec=try_sec)
+    except Exception as error:  # noqa: BLE001 — the client itself could not start (network down, proxy…)
+        why = _why_failed(error)
+    if results:
         if not output_lines:
-            return f"Arama bağlantı hatası: {error}"
+            output_lines.append("[CANLI İNTERNET ARAMA SONUÇLARI]:")
+        for i, item in enumerate(results, 1):
+            title = item.get("title", "").strip()
+            snippet = item.get("body", "").strip()
+            href = item.get("href", "").strip()
+            output_lines.append(f"{i}) {title}\n   {snippet}\n   Kaynak: {href}")
 
     if not output_lines:
-        return "İnternet aramasında sonuç bulunamadı."
+        return _search_nothing(clean_query, why)
 
     text = "\n\n".join(output_lines)
     stale = bool(results) and _note_sources([str(item.get("href", "")).strip() for item in results])
@@ -613,12 +685,10 @@ def search_results(query: str, max_results: int = 8, *, ddgs_factory=None) -> li
     q = _clean_query(query) or str(query or "").strip()
     if not q:
         return []
-    factory = ddgs_factory or (lambda: DDGS(timeout=8))
+    factory = ddgs_factory or (lambda: DDGS(timeout=SEARCH_TRY_SEC))
     try:
         with factory() as ddgs:
-            items = list(ddgs.text(q, region="tr-tr", max_results=max_results))
-            if not items:
-                items = list(ddgs.text(q, max_results=max_results))
+            items, _why = _ddg_text(ddgs, q, max_results, deadline=time.monotonic() + SEARCH_BUDGET_SEC)   # the region-less retry now runs after a raising first try
     except Exception:  # noqa: BLE001 — ddgs raises its own and httpx error types
         _swallowed()
         return []

@@ -43,8 +43,11 @@ HEDEF_ONCELIKLERI = ("hemen",)
 # geçerli olduğu (anlama modeli sözden çıkarır; core/mind/rapport duruma bakarak bitirir — süre sayısı yok).
 # `silme` (judged deletion, 2026-11-24; an added name, no version bump): how much Lucy asks before a PERMANENT delete
 # of Eray's things (azalt = ask less / just do it, artir = ask more); the scope goes in `ayrinti`.
+# `uslup` (2026-12-08, live review: "uzun uzun anlatma", "bağırma" were filed under `konusma`, the umbrella that also
+# restrains her spontaneous speech, and the next speech request ended them): HOW she answers (length, loudness,
+# hedging, asking) — not how often she speaks. Independent requests: nothing ends them but their own lift.
 DAVRANISLAR = ("genel", "konusma", "yorum", "seslenme", "ic_ses", "anlatim", "hareket", "jest", "kuslik", "saka",
-               "silme")
+               "silme", "uslup")
 YONLER = ("artir", "azalt", "eski_haline")
 GECERLILIK = ("bu_etkinlik", "bugun", "kalici", "belirsiz")
 # v2 (A3a): Lucy'nin beyin turu olmadan hemen yapabildiği işler (eskiden `fast_reflex` / `lucy_presence` kalıpları).
@@ -53,36 +56,45 @@ HIZLI_EYLEMLER = ("medya_sonraki", "medya_onceki", "medya_oynat_duraklat", "ses_
                   # Y1 follow-up (Eray 2026-11-22, §2.16): Eray Lucy'den şimdi başka bir yere/ekrana geçmesini istiyor;
                   # nesne GIT_HEDEFLERI'nden (sürüm artışı yok: ek ad; C6 v11 toplu artışı taşır).
                   "git")
-GIT_HEDEFLERI = ("sol_ekran", "sag_ekran", "diger_ekran", "bos_yer")
+# kenara_cekil / ortaya_gel / yaklas (2026-12-12, sense of space; `initiative._UZAY_NIYET`): places that depend on his window.
+GIT_HEDEFLERI = ("sol_ekran", "sag_ekran", "diger_ekran", "bos_yer", "kenara_cekil", "ortaya_gel", "yaklas")
 # Beden hareketleri: frontend behavior.js katalogu (action ids; core/mind/gesture LIGHT/DRAMATIC/BODY).
 BEDEN_EYLEMLERI = ("flip_back", "cartwheel", "flip_forward", "jump", "dance", "sit_on_window", "sit", "wave", "bow",
                    "celebrate", "turn_around", "come_back", "run_away", "run", "walk")
 # v3 (A3b): Lucy'nin yetenek aileleri — hedefin hangi yetenekle yapılacağı (arayüz; ayrıntısı, araçları ve şeridi
 # `core/understanding/capabilities.py` kataloğunda). Eskiden router + fast_lane + tool_policy kelime kurallarıydı.
 # oz_kod (health slice C2, no version bump: an added family name): Lucy's own code / version / what changed.
+# hareket (2026-12-12, an added name): her own moves (invent / try / keep / delete; core/arac/hareket.py).
 YETENEKLER = ("video", "sekme", "uygulama", "medya", "ekran", "anlatim", "dosya", "silme", "geri_getirme",
-              "web", "tarayici", "zamanlama", "is_yonetimi", "arka_plan", "bellek", "unutma", "oz_kod", "sistem",
+              "web", "tarayici", "zamanlama", "is_yonetimi", "arka_plan", "bellek", "unutma", "oz_kod", "hareket", "sistem",
               "diger")
 # v4 (A3c): Eray'ın Lucy'ye tutumu — duygu motorunun girdi arayüzü (eskiden soul/mood kelime sözlükleri). Sayısal
 # etkiler soul/mood'da; burada yalnız "ne oldu" (özürde siddet = samimiyet).
 # v9 (C3): ilgisizlik — Eray Lucy'yi bağlamında geçiştiriyor (eskiden short_streak/_SHORT_OK kelime sayacı).
 # v10 (CT1 B2): baskasini_tercih — Eray Lucy'nin yapabileceği bir işi başkasına/başka bir yapay zekâya yaptırıyor
 # (kıskançlık ilişkiden doğar, pencere adından değil; tüketici soul tarafında).
+# `elestiri` (2026-12-08, added name, no version bump): Eray corrects / complains about HOW Lucy works or behaves or asks
+# for a change (even sharply). Feedback, not contempt: it opens no insult reaction (`soul/mood.signals_to_hits` has no
+# branch for it); his state still reaches her through `ton`.
 TUTUM_TURLERI = ("hakaret", "kucumseme", "sevgi", "ozur", "tesekkur", "saka", "ayrilma", "yorgunluk", "ilgisizlik",
-                 "baskasini_tercih", "kurcalama")
+                 "baskasini_tercih", "kurcalama", "elestiri")
 # v12: what of Lucy's own things the kurcalama touched (consumer: soul/affect; "diger" = unclear/other).
 KURCALAMA_KONULARI = ("gunluk", "eser", "arsiv", "diger")
 # v8 (Adım 3, irade): Eray'ın Lucy'nin KENDİ önerisine cevabı (core/mind/will). Kelimeyle değil anlamdan; kanıt
 # alıntısıyla doğrulanır (`Anlam.proposal_answer`).
 ONERI_TURLERI = ("kabul", "ret", "kosul", "erteleme", "ilgisiz")
 # C6 T5a (no version bump: `ton` stays free text, the prompt asks for these labels): Eray's current state, a closed
-# set. Consumers: the affect tone ring (soul/affect/appraisal), the snapshot line and `hobi:` tendencies
-# (persona `yasam.etkinlikler.*.eray_hali`, core/mind/advertisers). Value = the Turkish name the prompts show.
+# set. Consumers: the affect tone ring (soul/affect/appraisal) and the snapshot line (the conversation brain and
+# her life loop read them). Value = the Turkish name the prompts show.
 ERAY_HALLERI = {"notr": "belirgin bir hâli yok", "neseli": "neşeli", "sakaci": "şakacı", "sevecen": "sevecen",
                 "sakin": "sakin", "heyecanli": "heyecanlı", "merakli": "meraklı", "aceleci": "aceleci",
                 "odakli": "işine dalmış", "yorgun": "yorgun", "uzgun": "üzgün", "gergin": "gergin",
                 "sinirli": "sinirli", "ilgisiz": "ilgisiz"}
-TON_MIN_CONF = 0.6   # engineering: below this Understanding confidence the state line says "(emin değilsin)"
+# How much thought Lucy's reply/work needs (model judgement; consumer `core/turn/effort.py`): az = small talk or a
+# simple, well-specified single action; orta = ordinary question or multi-step work; derin = real reasoning (advice,
+# opinion, planning, comparison, a problem to solve), ambiguity, Eray's files/data, anything irreversible.
+DERINLIKLER = ("az", "orta", "derin")
+TON_MIN_CONF = 0.6  # engineering: below this Understanding confidence the state line says "(emin değilsin)"
 KAPANMA_MIN_CONF = 0.85
 CONSENT_MIN_CONF = 0.75
 CHANGE_MIN_CONF = 0.6
@@ -158,6 +170,19 @@ class DurumDegisikligi:
     # Tur 6 N2: model bir kimlik yazdı ama doğrulanamadı (biçim, büyük harf, serbest metin, listede yok). "Kimlik yok"
     # (belirsiz vazgec → en son açık iş) ile karıştırılmaz: böyle bir vazgec hiçbir işi kapatmaz.
     is_id_gecersiz: bool = False
+    # rica / sessizlik (2026-12-08): `alinti` = the part of HIS words that makes the request (verbatim; she keeps it in
+    # his own words); `yerine` = ids of standing requests (context `gecerli_ricalar`) this one replaces or lifts, as
+    # the model judged. None = the model did not say (old behaviour: a same-behaviour request replaces the older one).
+    alinti: str = ""
+    yerine: tuple | None = None
+
+
+@dataclass(frozen=True)
+class Duzeltme:
+    """A word of the transcript that does not fit the context, with the reading the model thinks was meant."""
+    duyulan: str
+    kastedilen: str
+    guven: float = 0.5
 
 
 @dataclass(frozen=True)
@@ -207,6 +232,15 @@ class Anlam:
     # v9 (C3): Eray gerçek bir acil durumdan / ciddi bir ihtiyaçtan söz ediyor (şaka, naz, sabırsızlık değil). Korunan
     # iş ayrımının yapısal girdisi (ret teklifi oluşmaz). `OneriCevabi.ciddi`den ayrı: o yalnız öneriye verilen ret.
     ciddi: bool = False
+    # Thinking depth this turn calls for (DERINLIKLER; "" = not given). The model's judgement, read by the chat
+    # loop's effort choice (`core/turn/effort.py`); an added optional field, no version bump.
+    derinlik: str = ""
+    # Misheard words of a voice transcript and the model's best reading (an added optional field, no version bump).
+    duzeltmeler: tuple = ()
+    # An interjection that asks what the running job is itself producing (its subject / result): the answer is the job's
+    # own and is not known yet. The live voice gets this as a fact (`turn_facts.job_question_for`) and only says where the
+    # job stands. An added optional field (False = not given / not that), no version bump.
+    is_sonucu_sorusu: bool = False
     surum: int = SCHEMA_VERSION
     ham: dict = field(default_factory=dict, compare=False, repr=False)
 
@@ -248,6 +282,19 @@ class Anlam:
             (dropped if q and f" {q} " not in said else own).append(t)
         return tuple(own), tuple(dropped)
 
+    def heard_corrections(self, utterance: str) -> tuple:
+        """Corrections whose `duyulan` really is in this utterance (word boundary) and that change something: a
+        provenance check like `stance_for`, not a meaning decision. Only for words said to Lucy."""
+        if self.kime != "lucy":
+            return ()
+        said = f" {_fold(utterance)} "
+        out = []
+        for c in self.duzeltmeler:
+            heard, meant = _fold(c.duyulan), _fold(c.kastedilen)
+            if heard and meant and heard != meant and f" {heard} " in said:
+                out.append(c)
+        return tuple(out)
+
     def proposal_answer(self, soru_id: str, utterance: str) -> OneriCevabi | None:
         """v8: Bu söz Lucy'nin `soru_id` önerisine KANITLI bir cevap mı? Söz Lucy'ye olmalı, alıntı sözde kelime
         sınırında geçmeli ("olur" ≠ "olursa"), güven (alanın ve anlamın) eşiğin üstünde olmalı; yoksa None — kanıtsız
@@ -274,6 +321,10 @@ class Anlam:
         parts = [f"{self.kime}", f"güven {self.guven:.2f}", self.anlam[:120]]
         if self.ciddi:
             parts.append("(ciddi)")
+        if self.derinlik:
+            parts.append(f"derinlik {self.derinlik}")
+        if self.is_sonucu_sorusu:
+            parts.append("(işin kendi sorusu)")
         if self.durum_degisikligi:
             parts.append("değişiklik: " + ", ".join(d.tur + (f"[{d.is_id}]" if d.is_id else "[geçersiz]"
                                                              if d.is_id_gecersiz else "")
@@ -288,6 +339,8 @@ class Anlam:
         if self.tutum:
             parts.append("tutum: " + ", ".join(f"{t.tur}{'/' + t.konu if t.konu else ''} {t.siddet:.1f}"
                                                     for t in self.tutum))
+        if self.duzeltmeler:
+            parts.append("duyma: " + ", ".join(f"«{c.duyulan}»→«{c.kastedilen}» {c.guven:.1f}" for c in self.duzeltmeler))
         if self.oneri_cevabi is not None:
             oc = self.oneri_cevabi
             parts.append(f"öneri {oc.soru_id}: {oc.tur} {oc.guven:.2f}" + (f" «{oc.alinti[:40]}»" if oc.alinti else "")
@@ -377,10 +430,11 @@ def _oneri(v) -> OneriCevabi | None:
                        ciddi=v.get("ciddi") is True)
 
 
-def parse(text: str, is_ids=None) -> Anlam | None:
+def parse(text: str, is_ids=None, rica_ids=None) -> Anlam | None:
     """Model çıktısını katı biçimde okur. Bilinmeyen değer, eksik zorunlu alan → None. `is_ids`: bağlamda listelenen
     açık işlerin kimlikleri (verilirse `IS_KIMLIKLI` türlerinin `is_id`si ve `Hedef.sonra_is_id` yalnız
-    bunlardan biri olabilir; v11)."""
+    bunlardan biri olabilir; v11). `rica_ids`: bağlamda listelenen geçerli ricaların kimlikleri (verilirse `yerine`
+    yalnız bunlardan oluşur; uydurma kimlik atılır)."""
     d = _extract_json(text)
     if d is None:
         return None
@@ -412,10 +466,13 @@ def parse(text: str, is_ids=None) -> Anlam | None:
             else:
                 davranis, yon = "", ""
             ids = _vazgec_ids(c.get("is_id"), is_ids, tur) if tur in IS_KIMLIKLI else [(None, False)]
+            alinti, yerine = (_quote(c.get("alinti"), 200), _rica_ids(c, rica_ids)) if tur in ("rica", "sessizlik") \
+                else ("", None)
             for is_id, gecersiz in ids:
                 degisiklik.append(DurumDegisikligi(tur=tur, ayrinti=_s(c.get("ayrinti")), kapsam=_s(c.get("kapsam"), 60),
                                                    siddet=_conf(c.get("siddet")) or 0.0, davranis=davranis, yon=yon,
-                                                   gecerlilik=gecerlilik, is_id=is_id, is_id_gecersiz=gecersiz))
+                                                   gecerlilik=gecerlilik, is_id=is_id, is_id_gecersiz=gecersiz,
+                                                   alinti=alinti, yerine=yerine))
         hizli = []
         for h in d.get("hizli_eylem") or []:
             ad = str((h or {}).get("ad") or "").strip().lower()
@@ -440,6 +497,14 @@ def parse(text: str, is_ids=None) -> Anlam | None:
                                     sonra_is_id_gecersiz=sonra_yazildi and sonra is None,
                                     oncelik=oncelik if oncelik in HEDEF_ONCELIKLERI else ""))
         hedefler = tuple(hedef_list)
+        duzeltme = []
+        for x in d.get("duzeltmeler") or []:
+            if not isinstance(x, dict):
+                continue
+            duyulan, kastedilen = _s(x.get("duyulan"), 80), _s(x.get("kastedilen"), 120)
+            g = _conf(x.get("guven"))
+            if duyulan and kastedilen:
+                duzeltme.append(Duzeltme(duyulan=duyulan, kastedilen=kastedilen, guven=0.5 if g is None else g))
         tutum = []
         for t in d.get("tutum") or []:
             tur = str((t or {}).get("tur") or "").strip().lower()
@@ -462,4 +527,27 @@ def parse(text: str, is_ids=None) -> Anlam | None:
                  cevap_gerekir=cevap_gerekir,
                  hizli_eylem=tuple(hizli), tutum=tuple(tutum), oneri_cevabi=_oneri(d.get("oneri_cevabi")),
                  ciddi=d.get("ciddi") is True,   # v9: yalnız gerçek bool; "true" dizesi, 1, eksik → False
+                 derinlik=_derinlik(d.get("derinlik")), duzeltmeler=tuple(duzeltme[:3]),
+                 is_sonucu_sorusu=d.get("is_sonucu_sorusu") is True,   # only a real bool; a string / 1 / missing → False
                  ham=d)
+
+
+def _rica_ids(c: dict, rica_ids) -> tuple | None:
+    """`yerine` of a rica/sessizlik item: None = field not written (old behaviour); else the ids the model named,
+    format-checked and (when the context list is known) only ids that exist there (a made-up id ends nothing)."""
+    if "yerine" not in c:
+        return None
+    v = c.get("yerine")
+    vals = v if isinstance(v, (list, tuple)) else [v]
+    out = []
+    for x in vals:
+        x = str(x or "").strip()
+        if _IS_ID_RE.fullmatch(x) and (rica_ids is None or x in rica_ids) and x not in out:
+            out.append(x)
+    return tuple(out)
+
+
+def _derinlik(v) -> str:
+    """Catalog member or "" (an unknown value is not guessed; the effort choice falls back to its default)."""
+    s = _fold(v).translate(_ASCII)
+    return s if s in DERINLIKLER else ""

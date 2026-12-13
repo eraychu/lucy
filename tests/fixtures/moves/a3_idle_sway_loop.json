@@ -1,0 +1,4 @@
+{"id":"own_a3_idle_sway_loop","title":"Ayakta yalpalar","meaning":{"does":"Ayakta dururken ağırlığını bir bacağından ötekine verir, başını hafifçe yana yatırır; döngü olarak sürer.","short":"ayakta yalpalar","you_did":"ayakta bekleyip yalpaladım","feelings":["rahat","sakin"],"fit":{"relaxed":0.9,"neutral":0.5},"kind":"jest","quiet_desk":true},
+"layer":"full","loop":"until_stopped","tempo":60,"steps":[
+{"beats":1.5,"weight":0.7,"head":{"tilt":0.35},"lean":{"side":0.2}},
+{"beats":1.5,"weight":-0.7,"head":{"tilt":-0.35},"lean":{"side":-0.2}}]}

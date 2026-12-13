@@ -169,6 +169,8 @@ def add(ozet: str, ayrintilar: list[str], duygu: dict, agirlik: float, kaynak: s
         return ""   # no evidence, no memory
     if _paused():
         return ""
+    if _tombstoned(ref):
+        return ""   # Eray deleted this memory from his page: the same evidence does not bring it back
     details = [d for d in (_clean(x, AYRINTI_MAX) for x in (ayrintilar or [])) if d][:AYRINTI_ADET_MAX]
     try:
         w = max(0.0, min(1.0, float(agirlik)))
@@ -191,6 +193,15 @@ def add(ozet: str, ayrintilar: list[str], duygu: dict, agirlik: float, kaynak: s
         row = db.execute(f"SELECT id FROM {TABLE} WHERE kayit_ref=?", (ref,)).fetchone()
     _invalidate()
     return row[0] if row else ""
+
+
+def _tombstoned(ref: str) -> bool:
+    try:
+        from memory import curation
+
+        return curation.is_tombstoned("hatira", ref)
+    except (ImportError, AttributeError, sqlite3.Error, OSError, ValueError):   # no log table / unreadable: not deleted
+        return False
 
 
 def _guc(row, now: float, p: dict) -> float:
@@ -315,3 +326,67 @@ def prompt_section() -> str:
 
 def invalidate_cache() -> None:
     _invalidate()
+
+
+# ---- curation hands (Eray's memory page, `memory/curation.py`) ----
+def list_all() -> list[dict]:
+    """Every memory as stored (newest first), for the page. Missing table / unreadable DB -> []."""
+    try:
+        with _db.connect(_db.default_path(), rows=True) as db:
+            raw = db.execute(f"SELECT * FROM {TABLE} ORDER BY created DESC").fetchall()
+    except (sqlite3.Error, OSError):
+        return []
+    return [dict(r) for r in raw]
+
+
+def get(mem_id: str) -> dict | None:
+    try:
+        with _db.connect(_db.default_path(), rows=True) as db:
+            row = db.execute(f"SELECT * FROM {TABLE} WHERE id=?", (str(mem_id),)).fetchone()
+    except (sqlite3.Error, OSError):
+        return None
+    return dict(row) if row else None
+
+
+def remove(mem_id: str) -> dict | None:
+    """Delete one memory; returns its row so `restore` can put it back (None when it does not exist)."""
+    snap = get(mem_id)
+    if snap is None:
+        return None
+    with _LOCK, _db.connect(_db.default_path()) as db:
+        db.execute(f"DELETE FROM {TABLE} WHERE id=?", (snap["id"],))
+    _invalidate()   # the cached "Hatırladıkların" line must not keep saying it
+    return snap
+
+
+def restore(snap: dict) -> tuple[bool, str]:
+    if not isinstance(snap, dict) or not snap.get("id") or not snap.get("kayit_ref"):
+        return False, "kayıt bozuk"
+    path = _db.default_path()
+    try:
+        _ensure(path)
+    except _BackupGateError:
+        return False, "yedek alınamadı"
+    cols = ("id", "ozet", "ayrintilar", "duygu", "agirlik", "kaynak", "kayit_ref", "created", "hatirlandi", "iz",
+            "detay_silindi")
+    with _LOCK, _db.connect(path) as db:
+        if db.execute(f"SELECT 1 FROM {TABLE} WHERE id=? OR kayit_ref=?", (snap["id"], snap["kayit_ref"])).fetchone():
+            return True, "zaten yerinde"
+        db.execute(f"INSERT INTO {TABLE} ({', '.join(cols)}) VALUES ({', '.join('?' for _ in cols)})",
+                   tuple(snap.get(c) for c in cols))
+    _invalidate()
+    return True, ""
+
+
+def set_ozet(mem_id: str, text: str) -> str | None:
+    """Replace the gist of one memory (Eray's correction). Returns the old gist, or None when it does not exist."""
+    gist = _clean(text, OZET_MAX)
+    if not gist:
+        return None
+    old = get(mem_id)
+    if old is None:
+        return None
+    with _LOCK, _db.connect(_db.default_path()) as db:
+        db.execute(f"UPDATE {TABLE} SET ozet=? WHERE id=?", (gist, old["id"]))
+    _invalidate()
+    return old["ozet"]

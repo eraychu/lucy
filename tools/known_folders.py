@@ -29,7 +29,7 @@ def _shell_known_folder(guid: str) -> str:
 
     buf = (ctypes.c_byte * 16).from_buffer_copy(uuid.UUID(guid).bytes_le)
     out = ctypes.c_wchar_p()
-    shell32 = ctypes.windll.shell32
+    shell32 = ctypes.WinDLL("shell32")   # private: argtypes must not leak to the process-wide windll.shell32
     shell32.SHGetKnownFolderPath.argtypes = [ctypes.c_void_p, wintypes.DWORD, wintypes.HANDLE,
                                              ctypes.POINTER(ctypes.c_wchar_p)]
     try:

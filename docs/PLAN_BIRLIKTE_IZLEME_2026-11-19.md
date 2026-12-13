@@ -1,5 +1,8 @@
 # Lucy — Canlı birlikte izleme, anlık ekran algısı, model bağımsızlığı ve Jarvis → Lucy adı
 
+> **HISTORICAL (marked 2026-11-24):** a 2026-11-19 plan whose work is absorbed into the constitution roadmap
+> (`docs/DEVELOPMENT_ROADMAP.md`, ADR-043…). Not an active plan; current direction: `AI_HANDOFF.md` §0.
+
 > Plan belgesi — Eray onayladı 2026-11-19. Dilim 0 uygulandı (aşağıda "Uygulama durumu"). Kaynak: 2026-11-19 17:23–17:37 oturumunun `logs/system.log`'u, `memory/jarvis.db`
 > (salt okunur), kod incelemesi. Vizyon: `docs/LUCY_VISION.md` §4, §5, §7, §8, §19; ADR-034, ADR-037.
 

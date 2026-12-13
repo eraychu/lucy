@@ -1,0 +1,92 @@
+{
+  "schema": "lucyclip/1",
+  "id": "own_test_bow",
+  "rev": 1,
+  "author": "lucy",
+  "created": 1796000000,
+  "title": "Test reveransı",
+  "meaning": {
+    "does": "Gövdesini belden öne eğip kısa bir an eğik kalır, hafifçe çömelir ve sonra yavaşça doğrulur; nazik bir reverans.",
+    "short": "öne eğilip reverans yapar",
+    "you_did": "öne eğilip reverans yaptım",
+    "feelings": ["saygılı", "oyuncu"],
+    "fit": {"happy": 0.5, "shy": 0.4, "smug": 0.6},
+    "kind": "abartili",
+    "quiet_desk": false
+  },
+  "duration_s": 3.0,
+  "loop": "once",
+  "layer": "full",
+  "blend": "override",
+  "base": "rest",
+  "tracks": {
+    "bones": {
+      "hips": [
+        {"t": 0.0, "euler_deg": [0, 0, 0], "ease": "smooth"},
+        {"t": 1.1, "euler_deg": [10, 0, 0], "ease": "smooth"},
+        {"t": 1.8, "euler_deg": [10, 0, 0], "ease": "smooth"},
+        {"t": 3.0, "euler_deg": [0, 0, 0], "ease": "smooth"}
+      ],
+      "spine": [
+        {"t": 0.0, "euler_deg": [0, 0, 0], "ease": "smooth"},
+        {"t": 1.1, "euler_deg": [18, 0, 0], "ease": "smooth"},
+        {"t": 1.8, "euler_deg": [18, 0, 0], "ease": "smooth"},
+        {"t": 3.0, "euler_deg": [0, 0, 0], "ease": "smooth"}
+      ],
+      "chest": [
+        {"t": 0.0, "euler_deg": [0, 0, 0], "ease": "smooth"},
+        {"t": 1.1, "euler_deg": [14, 0, 0], "ease": "smooth"},
+        {"t": 1.8, "euler_deg": [14, 0, 0], "ease": "smooth"},
+        {"t": 3.0, "euler_deg": [0, 0, 0], "ease": "smooth"}
+      ],
+      "neck": [
+        {"t": 0.0, "euler_deg": [0, 0, 0], "ease": "smooth"},
+        {"t": 1.1, "euler_deg": [8, 0, 0], "ease": "smooth"},
+        {"t": 1.8, "euler_deg": [8, 0, 0], "ease": "smooth"},
+        {"t": 3.0, "euler_deg": [0, 0, 0], "ease": "smooth"}
+      ],
+      "rightUpperLeg": [
+        {"t": 0.0, "euler_deg": [0, 0, 0], "ease": "smooth"},
+        {"t": 1.1, "euler_deg": [-18, 0, 0], "ease": "smooth"},
+        {"t": 1.8, "euler_deg": [-18, 0, 0], "ease": "smooth"},
+        {"t": 3.0, "euler_deg": [0, 0, 0], "ease": "smooth"}
+      ],
+      "leftUpperLeg": [
+        {"t": 0.0, "euler_deg": [0, 0, 0], "ease": "smooth"},
+        {"t": 1.1, "euler_deg": [-18, 0, 0], "ease": "smooth"},
+        {"t": 1.8, "euler_deg": [-18, 0, 0], "ease": "smooth"},
+        {"t": 3.0, "euler_deg": [0, 0, 0], "ease": "smooth"}
+      ],
+      "rightLowerLeg": [
+        {"t": 0.0, "euler_deg": [0, 0, 0], "ease": "smooth"},
+        {"t": 1.1, "euler_deg": [14, 0, 0], "ease": "smooth"},
+        {"t": 1.8, "euler_deg": [14, 0, 0], "ease": "smooth"},
+        {"t": 3.0, "euler_deg": [0, 0, 0], "ease": "smooth"}
+      ],
+      "leftLowerLeg": [
+        {"t": 0.0, "euler_deg": [0, 0, 0], "ease": "smooth"},
+        {"t": 1.1, "euler_deg": [14, 0, 0], "ease": "smooth"},
+        {"t": 1.8, "euler_deg": [14, 0, 0], "ease": "smooth"},
+        {"t": 3.0, "euler_deg": [0, 0, 0], "ease": "smooth"}
+      ],
+      "rightUpperArm": [
+        {"t": 0.0, "euler_deg": [0, 0, 0], "ease": "smooth"},
+        {"t": 1.1, "euler_deg": [0, 25, 0], "ease": "smooth"},
+        {"t": 1.8, "euler_deg": [0, 25, 0], "ease": "smooth"},
+        {"t": 3.0, "euler_deg": [0, 0, 0], "ease": "smooth"}
+      ],
+      "leftUpperArm": [
+        {"t": 0.0, "euler_deg": [0, 0, 0], "ease": "smooth"},
+        {"t": 1.1, "euler_deg": [0, -25, 0], "ease": "smooth"},
+        {"t": 1.8, "euler_deg": [0, -25, 0], "ease": "smooth"},
+        {"t": 3.0, "euler_deg": [0, 0, 0], "ease": "smooth"}
+      ]
+    },
+    "hips_y": [
+      {"t": 0.0, "m": 0.0, "ease": "smooth"},
+      {"t": 1.1, "m": -0.03, "ease": "smooth"},
+      {"t": 1.8, "m": -0.03, "ease": "smooth"},
+      {"t": 3.0, "m": 0.0, "ease": "smooth"}
+    ]
+  }
+}

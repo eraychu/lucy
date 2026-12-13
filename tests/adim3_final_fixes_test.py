@@ -124,7 +124,6 @@ def i2_refusal_lowers_desire():
 
     W_, rid, durum, g = _refused("i2a")
     check(durum == "muzakere" and g < 0.9 * 0.8, f"I-2: ret isteği söndürür ({g:.2f}), müzakere sürer")
-    check(0.0 < W.feed_strength(1_000_005.0) <= g + 1e-9, "I-2: öneriyi sönmüş şiddetiyle besler")
     _, _, _, g_firm = _refused("i2b", guven=0.98)
     _, _, _, g_soft = _refused("i2c", guven=0.76)
     check(g_firm < g_soft, f"I-2: kararlı ret daha çok söndürür: {g_firm:.2f} < {g_soft:.2f}")
@@ -171,11 +170,8 @@ def i2_no_repropose_while_waiting():
     from core.mind import will as W
 
     _W, rid, durum, g = _refused("i2i")
-    check(W.next_proposal(1_000_006.0) is not None, "I-2: müzakerede (soru yok) yeniden önerilebilir")
     W.choose_stance(rid, "diretme", now=1_000_007.0)
     check(W._find(rid).soru_id, "I-2: üsteleme yeni soru açtı")
-    check(W.next_proposal(1_000_008.0) is None, "I-2: kendi üstelemesine cevap beklerken yeniden önermez")
-    check(W.feed_strength(1_000_008.0) == 0.0, "I-2: cevap beklenirken öneri beslenmez")
 
 
 # ---------------------------------------------------------------- I-3
@@ -223,9 +219,10 @@ def i3_unheeded_callout():
 
 
 def _sim_hour(activity_title, seed, minutes=60):
-    """sim.py'nin küçültülmüş hali: gerçek `initiative.tick` sahte saatle, Eray kendi işine dalmış (girdi canlı)."""
+    """A shrunk sim: the real `initiative.tick` on a fake clock, Eray absorbed in his own work (live input). One mind
+    (ADR-065): returns the moments the urge to call out (`seslenme`) woke her life loop (what she says is hers)."""
     from core import presence as P, state_manager
-    from core.mind import initiative as I, pending as PD, private_voice as PV, urges as U, will as W
+    from core.mind import initiative as I, pending as PD, private_voice as PV, self_loop as SL, urges as U, will as W
 
     _fresh(f"sim-{seed}")
     U.set_seed_for_tests(seed)
@@ -233,11 +230,16 @@ def _sim_hour(activity_title, seed, minutes=60):
     U._RNG.seed(f"urges:{seed}")
     T, fake = _clock()
     spoken = []
-    I.register(speak=lambda intent, extra="": spoken.append((T[0], intent)) or True, think=lambda why: False)
+
+    def wake(olay, ayrinti="", durtu="", now=None):
+        if durtu == "seslenme":
+            spoken.append((T[0], durtu))
+            U.discharge("seslenme", "spoke")
+
     patches = [patch.object(m, "time", fake) for m in (I, U, PV, W, PD, P)]
     patches += [patch.object(I, "_foreground", lambda: (activity_title, False)),
                 patch.object(I, "_idle_seconds", lambda: 1.0), patch.object(I, "_audio_level", lambda: 0.0),
-                patch.object(state_manager, "can", lambda *a, **k: True)]
+                patch.object(state_manager, "can", lambda *a, **k: True), patch.object(SL, "uyandir", wake)]
     for p in patches:
         p.start()
     try:
@@ -248,16 +250,15 @@ def _sim_hour(activity_title, seed, minutes=60):
     finally:
         for p in patches:
             p.stop()
-        I.register(speak=lambda *a, **k: False, think=lambda *a, **k: False)
     return spoken
 
 
 def i3_sim_game_and_code():
     for title in ("VALORANT", "main.py - Visual Studio Code"):
         n = sum(len(_sim_hour(title, s)) for s in ("s1", "s2", "s3"))
-        check(n == 0, f"I-3 sim: {title} 3×60 dk: kendiliğinden seslenme yok (eski yolda 0): {n}")
+        check(n == 0, f"I-3 sim: {title} 3×60 dk: the urge to call out never wakes her: {n}")
     n = sum(len(_sim_hour("Hesap makinesi", s)) for s in ("s1", "s2"))
-    check(n >= 1, f"I-3 sim: masada boşta iken Lucy yine seslenir (bastırma yok): {n}")
+    check(n >= 1, f"I-3 sim: at an idle desk the urge to call out still rises (no suppression): {n}")
 
 
 # ---------------------------------------------------------------- I-4
@@ -300,7 +301,6 @@ def m2_boredom_from_persona():
     _fresh("m2")
     p = U.params()["sikilma"]
     check(set(p["soz_giderir"]) >= {"seslenme", "kiskanclik", "ic_ses", "oneri"}, "M2: söz giderme persona'da")
-    check(I._spoke_relief("seslenme", 0.0) == p["soz_giderir"]["seslenme"], "M2: seslenme payı persona'dan")
     check(I._boredom_params() == (p["tau_sn"], tuple(p["esikler"])), "M2: sıkılma hızı / eşikleri persona'dan")
     full = U.params()
     with patch.object(U, "params", lambda: {**full, "sikilma": {**p, "tau_sn": 1e9}}):
@@ -379,39 +379,10 @@ def m5_m8_params():
 
 
 # ---------------------------------------------------------------- Minor 6
-def m6_single_thought_and_known_desires():
-    from core import inner_monologue as IM
-    from core.mind import will as W
-
-    _fresh("m6")
-    W.desire("Eray'la birlikte bir film izlemek", 0.7, "ic_ses")
-    calls, extras = [], []
-    gate = threading.Event()
-    release = threading.Event()
-
-    def voice(kind, extra="", tags=None, **_k):
-        calls.append(kind)
-        extras.append(extra)
-        gate.set()
-        release.wait(2)
-        return "Sakin bir düşünce."
-
-    with patch.dict(IM._state, {"brain": SimpleNamespace(inner_voice=voice)}), \
-            patch.object(IM, "_busy", lambda: False), patch.object(IM, "_context", lambda: ""):
-        th = threading.Thread(target=IM.think, args=("sayfa değişti",))
-        th.start()
-        gate.wait(2)
-        second = IM.think("etkinlik değişti")
-        release.set()
-        th.join(3)
-    check(second == "" and len(calls) == 1, f"M6: aynı anda iki düşünce isteği tek çağrı: {len(calls)}")
-    check("«Eray'la birlikte bir film izlemek»" in extras[0] and "aynen" in extras[0],
-          "M6: düşünce içindeki istekleri bilir (aynı istek aynı metinle; eşleme modelde)")
 
 
 # ---------------------------------------------------------------- Takip dalgası N-1..N-4
 def n1_refused_echo_does_not_revive():
-    from core import inner_monologue as IM
     from core.mind import urges as U, will as W
 
     _W, rid, durum, g = _refused("n1a")
@@ -423,105 +394,11 @@ def n1_refused_echo_does_not_revive():
     check(rec.at == at0 and rec.istek_siddeti == s0, "N-1: reddedilen isteğin yankısı şiddeti/saati sıfırlamaz")
     check(W.strength(rec, 1_000_600.0) < g, "N-1: yankıdan sonra da söner")
     check(U.level("oneri") <= lvl0 + 1e-9, "N-1: yankı öneriyi beslemez")
-    _T, fake = _clock(1_000_600.0)
-    with patch.object(W, "time", fake):
-        ctx = IM._desire_context()
-    check("Eray şunları reddetti" in ctx and "yeniden [istek:] olarak doğurma" in ctx
-          and "İçinde zaten" not in ctx, f"N-1: düşünce reddedilen isteği 'reddetti' diye görür: {ctx}")
     # Reddedilmemiş istek yine tazelenir (eski davranış).
     _fresh("n1b")
     d = W.desire("Eray'la birlikte bir şarkı dinlemek", 0.4, "ic_ses", now=1_000_000.0)
     W.desire("Eray'la birlikte bir şarkı dinlemek", 0.8, "ic_ses", now=1_000_100.0)
     check(abs(W._find(d["id"]).istek_siddeti - 0.8) < 1e-9, "N-1: reddedilmemiş istek tazelenir")
-
-
-def _sim_reject(seed, hours=3.0, echo=0.3):
-    """sim_echo.py (yeniden incelemenin betiği) aynen: gerçek `initiative.tick` + `inner_monologue._tick_live` +
-    VoiceGate + `M.speak`, sahte saat / beyin / hoparlör; Eray gezinir (sayfa değişimleri, okuma araları), ret 5. sn'de
-    (kanıtlı). Düşüncelerin `echo` kadarı bağlamdaki herhangi bir istek metnini (reddedilen dahil — modelin talimata
-    uymadığı en kötü durum) yeniden `[istek:]` olarak yazar. Dönüş: retten sonraki yeniden öneri sayısı."""
-    import random
-    import re as _re
-
-    from core import bus, inner_monologue as M, presence as P, state_manager
-    from core.mind import initiative as I, pending as PD, private_voice as PV, urges as U, will as W
-
-    _fresh(f"rej-{seed}")
-    U.set_seed_for_tests(seed)
-    M._RNG.seed(f"think:{seed}")
-    I._RNG.seed(f"init:{seed}")
-    U._RNG.seed(f"urges:{seed}")
-    rnd = random.Random(f"reject:{seed}")
-    T, fake = _clock()
-    t0 = T[0]
-    n = [0]
-
-    def inner_voice(kind, extra="", avoid="", tags=None, **_k):
-        n[0] += 1
-        if tags is not None:
-            m = _re.search("«([^»]+)»", extra or "")
-            if m and rnd.random() < echo:
-                tags.append(f"[istek: 0.6 | {m.group(1)}]")
-            return " ".join(rnd.sample(["sayfa", "renk", "haber", "yazi", "resim", "fikir", "merak", "garip"], 5))                 + f" {n[0]}"
-        return " ".join(rnd.sample(["kedi", "bulut", "kahve", "deniz", "yildiz", "kitap", "muzik", "film"], 5))             + f" {n[0]}?"
-
-    saved = dict(M._state)
-    M._state.update(brain=SimpleNamespace(inner_voice=inner_voice), listener=None, meaningful=None, thoughts=0,
-                    speaker=SimpleNamespace(speak=lambda text, **k: True, is_speaking=lambda: False))
-    M._state["seen_pages"].clear()
-    I.register(speak=M.speak, think=M.consider)
-    props = []
-    orig_log = I._decide_log
-    idle, pause, title = [0.0], [0.0], ["Haber - Google Chrome"]
-    patches = [patch.object(m, "time", fake) for m in (I, U, M, PV, W, PD, P)]
-    patches += [patch.object(I, "_foreground", lambda: (title[0], False)),
-                patch.object(I, "_idle_seconds", lambda: idle[0]), patch.object(I, "_audio_level", lambda: 0.0),
-                patch.object(M, "_context", lambda: ""), patch.object(M, "_screen_stamp", lambda: None),
-                patch.object(I, "_decide_log", lambda kind, text: (props.append(T[0]) if kind == "önerdi" else None)
-                             or orig_log(kind, text)),
-                patch.object(state_manager, "can", lambda *a, **k: True)]
-    for p in patches:
-        p.start()
-    try:
-        W.desire("Eray'la birlikte bu akşam film izlemek", 0.9, kaynak="ic_ses", now=T[0])
-        rejected = False
-        pages = 0
-        next_page = t0 + rnd.uniform(30, 180)
-        while T[0] < t0 + hours * 3600:
-            T[0] += 1.0
-            if pause[0] > 0:
-                pause[0] -= 1
-                idle[0] += 1.0
-            else:
-                idle[0] = rnd.uniform(0.0, 3.0)
-                if rnd.random() < 1 / 40:
-                    pause[0] = rnd.uniform(10, 90)
-            if T[0] >= next_page:
-                pages += 1
-                title[0] = f"Sayfa {pages} - Google Chrome"
-                bus.publish(bus.SCREEN_STATE, kind="page_changed", version=pages, page_version=pages, page="web",
-                            page_title=title[0], durum="gorunmuyor")
-                next_page = T[0] + rnd.uniform(30, 180)
-            if int(T[0] - t0) % 5 == 0:
-                I.tick()
-                M._tick_live()
-            if not rejected:
-                for it in W.open_items():
-                    if it["durum"] == "onerildi" and it["soru_id"]:
-                        W.on_answer(it["id"], _cevap("ret"), now=T[0])
-                        rejected = True
-    finally:
-        for p in patches:
-            p.stop()
-        I.register(speak=lambda *a, **k: False, think=lambda *a, **k: False)
-        M._state.clear()
-        M._state.update(saved)
-    return max(0, len(props) - 1)   # ilk öneri reddedilen öneridir
-
-
-def n1_sim_echo_reproposals():
-    counts = [_sim_reject(s) for s in ("s1", "s2", "s3", "s4", "s5")]
-    check(max(counts) <= 1, f"N-1 sim: %30 yankıyla 3 sa'te yeniden öneri ≤ 1: {counts}")
 
 
 def n2_condition_is_not_refusal():
@@ -596,8 +473,8 @@ def main():
                i2_negotiation_fades_naturally, i2_no_repropose_while_waiting, i3_receptivity_game_focus,
                i3_unheeded_callout, i3_sim_game_and_code, i4_persona_will,
                m1_spontaneous_line_not_clipped, m2_boredom_from_persona, m3_stale_stance_not_applied,
-               m3_turn_control_stamps, m4_read_path_pure, m5_m8_params, m6_single_thought_and_known_desires,
-               n1_refused_echo_does_not_revive, n1_sim_echo_reproposals, n2_condition_is_not_refusal,
+               m3_turn_control_stamps, m4_read_path_pure, m5_m8_params,
+               n1_refused_echo_does_not_revive, n2_condition_is_not_refusal,
                n3_no_settle_while_question_open, n4_own_speech_does_not_keep_energy_high):
         fn()
         print(f"  ok  {fn.__name__}")

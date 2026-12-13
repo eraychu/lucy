@@ -140,7 +140,9 @@ def neden_sustun():
     check(YORUM in line, "the impression sentence is in the consciousness line")
     check(not re.search(r"\d", line), f"no numbers in it: {line}")
     cons = (ROOT / "core" / "nervous_system" / "consciousness.py").read_text(encoding="utf-8")
-    check("rapport.prompt_line()" in cons, "consciousness block carries it")
+    # 2026-12-08: his standing requests travel in his own words (`rapport.standing_lines()` via turn facts); the
+    # consciousness block carries the impressions without the old paraphrase line.
+    check("rapport.prompt_line(" in cons, "consciousness block carries it")
 
 
 # ---------------------------------------------------------------- harness
@@ -175,33 +177,119 @@ def harness_bad_models():
     check(not g["kapi"] and g["yanlis_baglam"] == 1, "wrong context turns the gate red")
 
 
-def _snapshot() -> dict:
-    snap = {}
-    for p in (ROOT / "memory" / "jarvis.db", ROOT / "memory", ROOT / "data", ROOT / "logs"):
+# "The harness never touches the real DB, data/, logs/" is proven by WHO WRITES, not by mtimes: a before/after mtime
+# snapshot of the shared repo dirs also trips on any concurrent writer (a parallel suite test, a live Lucy, a log
+# line), which failed this test once inside a loaded suite run (2026-12-08). An audit hook sees only this process's
+# (and the child's) own write-type events under the watched real dirs.
+WATCH_SRC = '''
+import os
+_W = os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_TRUNC
+_PATH_EVENTS = ("os.remove", "os.rmdir", "os.mkdir", "os.rename", "os.truncate", "shutil.copyfile", "shutil.move",
+                "shutil.copymode", "shutil.copystat", "shutil.rmtree")
+
+
+def install(roots, sink):
+    roots = [os.path.normcase(os.path.abspath(r)) for r in roots]
+    state = {"on": True}
+
+    def under(p):
         try:
-            st = p.stat()
-            snap[str(p)] = (st.st_mtime_ns, st.st_size if p.is_file() else 0)
-        except OSError:
-            snap[str(p)] = None
-    for d in (ROOT / "data", ROOT / "logs"):
-        if d.is_dir():
-            for f in d.iterdir():
-                if f.is_file():
-                    st = f.stat()
-                    snap[str(f)] = (st.st_mtime_ns, st.st_size)
-    return snap
+            s = os.fsdecode(p)
+            if s.startswith("file:"):      # sqlite URI: strip the scheme and the query
+                s = s[5:].split("?", 1)[0].lstrip("/") if s[5:7] != "//" else s[7:].split("?", 1)[0].lstrip("/")
+            s = os.path.normcase(os.path.abspath(s))
+        except (TypeError, ValueError, OSError):
+            return False
+        return any(s == r or s.startswith(r + os.sep) for r in roots)
+
+    def hook(event, args):
+        if not state["on"]:
+            return
+        try:
+            if event == "open":
+                path, _mode, flags = args
+                if not isinstance(path, int) and isinstance(flags, int) and flags & _W and under(path):
+                    sink.append(f"open-write {path}")
+            elif event == "sqlite3.connect":
+                if "mode=ro" not in str(args[0]) and under(args[0]):
+                    sink.append(f"sqlite {args[0]}")
+            elif event in _PATH_EVENTS:
+                for a in args:
+                    if isinstance(a, (str, bytes, os.PathLike)) and under(a):
+                        sink.append(f"{event} {a}")
+        except Exception:
+            pass
+
+    import sys
+    sys.addaudithook(hook)
+    return lambda: state.update(on=False)
+'''
+
+CHILD_SRC = '''
+import json, runpy, sys
+sys.path.insert(0, sys.argv[1])
+import _write_watch
+sink = []
+stop = _write_watch.install(json.loads(sys.argv[2]), sink)
+sink_file, tool = sys.argv[3], sys.argv[4]
+sys.argv = [tool] + sys.argv[5:]
+code = 0
+try:
+    runpy.run_path(tool, run_name="__main__")
+except SystemExit as e:
+    code = e.code if isinstance(e.code, int) else (0 if e.code is None else 1)
+stop()
+with open(sink_file, "w", encoding="utf-8") as f:
+    json.dump(sink, f)
+sys.exit(code)
+'''
+
+
+def _load_watch():
+    import importlib.util
+
+    path = TMP / "_write_watch.py"
+    path.write_text(WATCH_SRC, encoding="utf-8")
+    spec = importlib.util.spec_from_file_location("_write_watch", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
 def real_files_untouched():
-    before = _snapshot()
-    T.run_offline()
-    out = TMP / "rep_inproc"
-    check(T.main(["--run", "--out", str(out)]) == 0 and any(out.glob("tanima_*.json")), "CLI offline run is green")
+    watch = _load_watch()
+    # the watcher is not vacuous: it sees a write under a watched root and ignores one outside it
+    probe_root, sink = TMP / "probe_watched", []
+    probe_root.mkdir()
+    stop = watch.install([probe_root], sink)
+    (probe_root / "a.txt").write_text("x", encoding="utf-8")
+    (TMP / "outside.txt").write_text("x", encoding="utf-8")
+    (probe_root / "a.txt").read_text(encoding="utf-8")
+    stop()
+    check(len(sink) == 1 and "a.txt" in sink[0], f"watcher sees exactly the write under its root: {sink}")
+
+    roots = [ROOT / "memory", ROOT / "data", ROOT / "logs"]
+    sink = []
+    stop = watch.install(roots, sink)
+    try:
+        T.run_offline()
+        out = TMP / "rep_inproc"
+        check(T.main(["--run", "--out", str(out)]) == 0 and any(out.glob("tanima_*.json")), "CLI offline run is green")
+    finally:
+        stop()
+    check(not sink, f"in-process harness wrote nothing under the real memory/, data/, logs/: {sink}")
+
+    sink_file = TMP / "child_writes.json"
+    wrapper = TMP / "child_run.py"
+    wrapper.write_text(CHILD_SRC, encoding="utf-8")
     env = {k: v for k, v in os.environ.items() if k not in ("JARVIS_DB_PATH", "JARVIS_REAL_DATA", "JARVIS_LOG_DIR")}
-    r = subprocess.run([sys.executable, str(ROOT / "tools" / "tanima_eval.py"), "--run", "--out",
-                        str(TMP / "rep_sub")], capture_output=True, text=True, env=env, timeout=120, cwd=str(ROOT))
+    r = subprocess.run([sys.executable, str(wrapper), str(TMP), json.dumps([str(p) for p in roots]),
+                        str(sink_file),
+                        str(ROOT / "tools" / "tanima_eval.py"), "--run", "--out", str(TMP / "rep_sub")],
+                       capture_output=True, text=True, env=env, timeout=300, cwd=str(ROOT))
     check(r.returncode == 0 and "YESIL" in r.stdout, f"__main__ offline run green: {r.stdout[-200:]} {r.stderr[-200:]}")
-    check(_snapshot() == before, "real DB, data/ and logs/ mtimes unchanged")
+    child = json.loads(sink_file.read_text(encoding="utf-8"))
+    check(child == [], f"the __main__ run wrote nothing under the real memory/, data/, logs/: {child}")
 
 
 # ---------------------------------------------------------------- privacy scan

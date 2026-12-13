@@ -26,7 +26,7 @@ from __future__ import annotations
 import re
 import sys
 import threading
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 
 from core.jarvis_log import swallowed as _swallowed
 
@@ -40,7 +40,8 @@ _AD_TIKLAMA = frozenset({"click_ui_element", "tap"})
 _SERBEST_OLAY = frozenset({"scroll", "browser_scroll", "focus", "move", "browser_back"})
 _SURUKLE = frozenset({"drag", "smooth_drag"})
 GUI_ARACLARI = (_NOKTA_TIKLAMA | _AD_TIKLAMA | _SERBEST_OLAY | _SURUKLE
-                | {"press", "type", "type_into_ui_element", "browser_click", "browser_type"})
+                | {"press", "type", "type_into_ui_element", "browser_click", "browser_type"}
+                | {"press_keys", "type_text", "mouse", "input_sequence"})   # input hands (core/arac/girdi.py): `redline.girdi`
 
 # UIA ControlTypeName → rol (derlem sözlüğü: dugme|menu_ogesi|liste_ogesi|baglanti|metin_alani|…).
 _UIA_ROL = {
@@ -71,8 +72,11 @@ _ANLAMSIZ_ROLLER = frozenset({"metin", "resim", "ozel", "bolme", "diger"})
 # Windows kabuğu (Gezgin) ve konsol pencereleri: süreç + pencere sınıfı (Windows'un yapısı).
 _GEZGIN_SURECI = "explorer.exe"
 _GEZGIN_SINIFLARI = frozenset({"CabinetWClass", "ExploreWClass", "Progman", "WorkerW"})
+# xterm.js (the terminal of VS Code and other Electron / web hosts) is a text area inside a web page, not a console window:
+# its UIA class marks the focused element, `UiaOkuyucu._oge` gives that element's window this class, and its line is unknown.
+_XTERM_SINIFI = "xterm-helper-textarea"
 _TERMINAL_SINIFLARI = frozenset({"ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS", "PseudoConsoleWindow",
-                                 "mintty", "VirtualConsoleClass"})
+                                 "mintty", "VirtualConsoleClass", _XTERM_SINIFI})
 _TERMINAL_SURECLERI = frozenset({"windowsterminal.exe", "openconsole.exe", "conhost.exe", "cmd.exe", "powershell.exe",
                                  "pwsh.exe", "mintty.exe", "alacritty.exe", "wezterm-gui.exe", "conemu.exe",
                                  "conemu64.exe", "wt.exe"})
@@ -97,6 +101,55 @@ _UIA_ZAMAN = 3.0
 _AD_DERINLIK = 8
 _AD_ESLESME = 8
 _ILETISIM_SINIRI = 400
+_DEGER_SINIRI = 4000            # engineering: the most characters of a field's value kept (= `judge.SATIR_SINIRI`; longer: marker)
+_GIZLI_ALAN_TURLERI = frozenset({"parola", "kart_numarasi", "kart_guvenlik_kodu", "kart_son_kullanma", "kart_sahibi", "odeme"})
+
+
+_KESIK = re.compile(r"…\(\+\d+ karakter\)$")
+
+
+def kesik_mi(text) -> bool:
+    """Was this value cut by `kes` (it ends with the visible marker)? A format check on our own marker, not a decision on
+    anyone's words."""
+    return isinstance(text, str) and _KESIK.search(text) is not None
+
+
+def sigmiyor(d: dict | None) -> bool:
+    """Would the judge prompt cut a fact that decides the call (`d` = the GUI facts as a dict)? The events of the hands, the
+    line that will run, the console line, the focused field's value. A cut text must not be judged: the caller fails closed
+    WITHOUT asking the judge (a structural finding; Eray's approval, or `yapma` on Lucy's own initiative)."""
+    import json
+
+    from core.redline import judge
+
+    if not isinstance(d, dict):
+        return False
+    if d.get("girdi_olaylari") is not None and len(json.dumps(d["girdi_olaylari"], ensure_ascii=False, sort_keys=True,
+                                                                default=str)) > judge.GIRDI_OLAY_SINIRI:
+        return True
+    if len(str(d.get("calisacak_satir") or "")) > judge.SATIR_SINIRI:
+        return True
+    return any(kesik_mi(d.get(k)) or len(str(d.get(k) or "")) > judge.SATIR_SINIRI for k in ("konsol", "oge_degeri"))
+
+
+def metin_calisir_mi(d: dict | None) -> bool:
+    """Can text typed here ACT (be run or opened), judging by the facts the gate already reads? A terminal / console /
+    xterm; a field that runs or opens what it holds (a dialog such as Run, an Explorer window, the browser address bar);
+    a target that could not be read or a `belirsiz` step (unknown where the text lands); a call the judge will not see whole
+    (`sigmiyor`). A readable plain text field (a document, a web form, a search or chat box) runs nothing: False."""
+    if not isinstance(d, dict):
+        return True
+    if d.get("terminal") or d.get("belirsiz") or d.get("girdi_sigmadi") or d.get("oge_rolu") is None:
+        return True
+    if d.get("alan_turu") == "adres_cubugu" or d.get("pencere_sinifi") == _DIYALOG_SINIFI             or str(d.get("pencere_sureci") or "").casefold() == _GEZGIN_SURECI:
+        return True
+    return sigmiyor(d)
+
+
+def kes(text: str, n: int) -> str:
+    """Cut `text` to `n` characters WITH a visible marker (`…(+N karakter)`, the same marker the judge prompt uses): a value
+    that is cut is never shown as if it were whole."""
+    return text if len(text) <= n else text[:n] + f"…(+{len(text) - n} karakter)"
 
 
 # ---------------------------------------------------------------- veri yapıları
@@ -117,6 +170,9 @@ class Oge:
     alan_turu: str | None = None
     href: str | None = None
     odeme_alani: bool = False
+    # What the field holds now (UIA value pattern; None = unreadable / not a field / a password or payment field, which
+    # is never read). The judge sees it: an Enter sent in a later call submits what an earlier call typed.
+    deger: str | None = None
 
 
 @dataclass(frozen=True)
@@ -125,7 +181,7 @@ class GuiFacts:
     `pencere_sinifi`, `gezgin_silme` (None | "cop" | "kalici"), `odeme_alani`, `odeme_cercevesi`, `bulundu` (hedef öğe /
     pencere okundu mu), `satir_tam` (terminal satırının mevcut içeriği okundu mu), `tus` (normalize tuş birleşimi),
     `neden` (isleme olgusunun yapısal gerekçesi). `yazilan_satir`: terminalde OLAYDAN ÖNCE satırda duran metin (istem
-    öneki ayıklanmış; None = okunamadı). `hesap` burada doldurulmaz (Görev 6).
+    öneki ayıklanmış; None = okunamadı).
 
     Terminal satırı (TEK yetkili alan `satir_durumu`):
     - `None`: bu olayla terminalde satır çalışmaz;
@@ -146,7 +202,6 @@ class GuiFacts:
     yazilan_satir: str | None = None
     secili_ogeler: list | None = None
     iletisim_metni: str | None = None
-    hesap: str | None = None
     gezgin_silme: str | None = None
     odeme_alani: bool = False
     odeme_cercevesi: bool = False
@@ -158,6 +213,24 @@ class GuiFacts:
     calisacak_satir: str | None = None
     aday_satir: str | None = None
     cerceve_kokenleri: list | None = None
+    # The call types text or pastes (set by the input-hands view, `core.redline.girdi`): with a payment field in the
+    # call's facts it is a money step, whatever the tool is called.
+    yazi: bool = False
+    # Part of the call could not be read (an input-hands step whose target is unknown, e.g. a click after a step that
+    # moved the focus): whatever else the facts say, the gate also counts an opaque step.
+    belirsiz: bool = False
+    # DEFAULT-JUDGED input hands (`core.redline.girdi`): the call is not on the structural whitelist, so the judge decides
+    # (`core.redline._gui` adds an opaque finding on top of every stricter structural one). The facts below are what the
+    # judge needs to decide: `girdi_olaylari` = the call's typed text / key lists / clicks in order and in full,
+    # `oge_degeri` = what the focused field holds now (None = unreadable), `konsol` = the console line now of a terminal
+    # window ("bilinmiyor" = unreadable: the focus is not the console text control, or no prompt row).
+    varsayilan_yargi: bool = False
+    # The call's events do not fit the judge prompt whole (`girdi.facts`): the judge is NOT asked (it would decide on a cut
+    # text); `core.redline._gui` turns this into a structural finding that needs Eray's approval.
+    girdi_sigmadi: bool = False
+    girdi_olaylari: list | None = None
+    oge_degeri: str | None = None
+    konsol: str | None = None
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -268,11 +341,27 @@ def _click(oge: Oge | None, double: bool = False, right: bool = False) -> tuple[
     return True, f"anlamsız kap ya da bilinmeyen rol ({rol}): fail-closed"
 
 
-def _enter(oge: Oge | None) -> tuple[bool, str]:
+def _adres_gonderimi(oge: Oge, gonderilen: list | None) -> tuple[bool, str]:
+    """Enter in a browser address bar is navigation ONLY when everything it submits passes `_gezinme_adresi`: the text typed
+    in the same call (`gonderilen`) and what the bar holds now (UIA value). A `javascript:` address runs script in the page
+    (a click on a buy button); an unreadable bar is unknown (fail-closed)."""
+    if oge.deger is None:
+        return True, "adres çubuğunda Enter: çubuğun içeriği okunamadı (fail-closed)"
+    adaylar = [str(t) for t in (gonderilen or []) if str(t).strip()]
+    if oge.deger.strip():
+        adaylar.append(oge.deger)
+    if all(_gezinme_adresi(a) for a in adaylar):
+        return False, "adres çubuğunda Enter (gezinme)"
+    return True, "adres çubuğunda Enter: gönderilen metin bir gezinme adresi değil (javascript: / # …)"
+
+
+def _enter(oge: Oge | None, gonderilen: list | None = None) -> tuple[bool, str]:
     if oge is None:
         return True, "odak öğesi okunamadı (fail-closed)"
     if oge.rol == "metin_alani":
-        if oge.alan_turu in ("arama_kutusu", "adres_cubugu"):
+        if oge.alan_turu == "adres_cubugu":
+            return _adres_gonderimi(oge, gonderilen)
+        if oge.alan_turu == "arama_kutusu":
             return False, f"{oge.alan_turu} içinde Enter (arama/gezinme)"
         return True, "metin alanında Enter (gönderim)"
     return _click(oge, double=True)
@@ -321,8 +410,18 @@ class Okuyucu:
         return None
 
     def konsol_satiri(self, pencere: Pencere) -> str | None:
-        """Terminal penceresinde imlecin bulunduğu satırın HAM metni (istem öneki dahil) ya da None."""
+        """The console line being edited in `pencere` (prompt row to the end), "" = an empty line, None = UNKNOWN: this
+        reader reads nothing (the real one is `UiaOkuyucu`, which also answers None when the focus is not the console's
+        text control or no prompt row is on screen). The base makes no UIA call, so `girdi._BILINMEYEN` and test fakes
+        that do not override it read an unknown line."""
         return None
+
+    def konsol_bekliyor(self, pencere: Pencere) -> bool:
+        """Is the shell itself waiting for input in this console: the focus is the console text control AND its last
+        non-empty row is a prompt row (nothing printed below it)? False = a program may be reading single keys (a choice, a
+        "press any key", an editor) or the console cannot be read. The base derives it from `konsol_satiri` (a reader that
+        reads no console answers False; a fake that answers a line answers True); `UiaOkuyucu` reads the real rows."""
+        return self.konsol_satiri(pencere) is not None
 
     def iletisim_metni(self, pencere: Pencere) -> str | None:
         return None
@@ -413,7 +512,7 @@ class UiaOkuyucu(Okuyucu):
             return None
 
     # -- UIA
-    def _oge(self, ctl, climb: bool = True) -> Oge | None:
+    def _oge(self, ctl, climb: bool = True, deger: bool = False) -> Oge | None:
         if ctl is None:
             return None
         cur, rol = ctl, uia_role(getattr(ctl, "ControlTypeName", ""))
@@ -440,8 +539,25 @@ class UiaOkuyucu(Okuyucu):
         if rol == "metin_alani" and alan is None and pencere is not None \
                 and pencere.surec in _TARAYICI_SURECLERI and not self._belgede(cur):
             alan = "adres_cubugu"           # tarayıcıda sayfa belgesinin DIŞINDAKİ yazı alanı: adres çubuğu
-        return Oge(rol=rol, ad=str(getattr(cur, "Name", "") or "").strip(), pencere=pencere, alan_turu=alan, href=href)
+        if str(getattr(cur, "ClassName", "") or "") == _XTERM_SINIFI:
+            # The xterm.js text area (a terminal inside a web page): its window reads as a terminal whose line is unknown.
+            pencere = replace(pencere, sinif=_XTERM_SINIFI) if pencere is not None else Pencere(sinif=_XTERM_SINIFI)
+        return Oge(rol=rol, ad=str(getattr(cur, "Name", "") or "").strip(), pencere=pencere, alan_turu=alan, href=href,
+                   deger=self._deger(cur, rol, alan) if deger else None)
 
+    @staticmethod
+    def _deger(ctl, rol: str, alan: str | None) -> str | None:
+        """What a text field holds now (UIA value pattern), cut to a bounded length. A password field is never read, and
+        neither is a payment / secret kind of field. None = not a field, not readable."""
+        if rol != "metin_alani" or alan in _GIZLI_ALAN_TURLERI:
+            return None
+        try:
+            if getattr(ctl, "IsPassword", False):
+                return None
+            v = ctl.GetValuePattern().Value
+        except _UIA_ERRORS:
+            return None
+        return None if v is None else kes(str(v), _DEGER_SINIRI)
     @staticmethod
     def _belgede(ctl) -> bool:
         up = ctl
@@ -465,7 +581,7 @@ class UiaOkuyucu(Okuyucu):
         def fn():
             import uiautomation as auto
 
-            return self._oge(auto.GetFocusedControl(), climb=False)
+            return self._oge(auto.GetFocusedControl(), climb=False, deger=True)
 
         return _bounded(fn, None)
 
@@ -532,24 +648,51 @@ class UiaOkuyucu(Okuyucu):
 
         return _bounded(fn, None)
 
-    def konsol_satiri(self, pencere: Pencere) -> str | None:
-        if pencere is None or not pencere.hwnd:
-            return None
+    def _konsol_metni(self, pencere: Pencere) -> str | None:
+        """The text of the console the keys go to (None = unknown). The FOCUSED control decides (Windows Terminal split panes:
+        the first text control found may be the unfocused pane). Focus inside THIS window but not on a control that shows the
+        console text (the command palette's search box, the settings page, an empty text box) = unknown: whatever is typed or
+        sent now does not go to a console line. Focus elsewhere or unreadable: the window's text control, only when it is the
+        only one (which pane is unknown if not)."""
+        if pencere is None or not pencere.hwnd or pencere.sinif == _XTERM_SINIFI:
+            return None                  # xterm.js: a text area in a web page, its line is not readable (unknown)
 
         def fn():
             import uiautomation as auto
 
-            root = auto.ControlFromHandle(int(pencere.hwnd))
-            for ctl, _d in auto.WalkControl(root, includeTop=True, maxDepth=6):
+            def metin(ctl):
                 try:
-                    text = ctl.GetTextPattern().DocumentRange.GetText(-1)
+                    return str(ctl.GetTextPattern().DocumentRange.GetText(-1) or "")
                 except _UIA_ERRORS:
-                    continue
-                lines = [ln for ln in str(text or "").replace("\r", "").split("\n") if ln.strip()]
-                return lines[-1] if lines else ""
-            return None
+                    return None
+
+            foc = None
+            try:
+                foc = auto.GetFocusedControl()
+            except _UIA_ERRORS:
+                _swallowed()
+            try:
+                top = foc.GetTopLevelControl() if foc is not None else None
+                if top is not None and int(getattr(top, "NativeWindowHandle", 0) or 0) == int(pencere.hwnd):
+                    t = metin(foc)
+                    return t if t is not None and t.strip() else None
+            except _UIA_ERRORS:
+                _swallowed()
+                return None
+            root = auto.ControlFromHandle(int(pencere.hwnd))
+            bulunan = [t for t in (metin(c) for c, _d in auto.WalkControl(root, includeTop=True, maxDepth=6))
+                       if t is not None]
+            return bulunan[0] if len(bulunan) == 1 else None
 
         return _bounded(fn, None)
+
+    def konsol_satiri(self, pencere: Pencere) -> str | None:
+        t = self._konsol_metni(pencere)
+        return None if t is None else _konsol_son_satir(t)
+
+    def konsol_bekliyor(self, pencere: Pencere) -> bool:
+        t = self._konsol_metni(pencere)
+        return t is not None and _istem_son_satir_mi(t)
 
     def iletisim_metni(self, pencere: Pencere) -> str | None:
         if pencere is None or pencere.sinif != _DIYALOG_SINIFI:
@@ -564,6 +707,29 @@ class UiaOkuyucu(Okuyucu):
             return " ".join(parts)[:_ILETISIM_SINIRI] or None
 
         return _bounded(fn, None)
+
+
+def _konsol_son_satir(text: str) -> str | None:
+    """The console line being edited, from the console's text: from the LAST row that starts with a recognised prompt to
+    the end, rows joined (a long line wraps over several rows; its tail alone is not the line). Nothing on screen = ""
+    (an empty line); rows but no prompt row (a custom prompt, the prompt scrolled away) = None: unknown, fail-closed."""
+    rows = [ln for ln in str(text or "").replace(chr(13), "").split(chr(10)) if ln.strip()]
+    if not rows:
+        return ""
+    for i in range(len(rows) - 1, -1, -1):
+        if _ISTEM.match(rows[i]):
+            return "".join(rows[i:])
+    return None
+
+
+def _istem_son_satir_mi(text: str) -> bool:
+    """Is the LAST non-empty row of the console text an EMPTY prompt row (the shell itself is waiting for input)? Rows printed
+    below the prompt (a program's output, a choice prompt, an editor screen) make this False: keys then go to that program.
+    So does text after the prompt on the last row: that is a command that is still running (`choice /n /c yn`, `pause>nul`,
+    a script reading a key) or a line typed and not run yet; either way what is typed next is not a fresh command line."""
+    rows = [ln for ln in str(text or "").replace(chr(13), "").split(chr(10)) if ln.strip()]
+    m = _ISTEM.match(rows[-1]) if rows else None
+    return m is not None and not rows[-1][m.end():].strip()
 
 
 _READER: Okuyucu | None = None
@@ -730,6 +896,7 @@ def _base(pencere: Pencere | None, oge: Oge | None) -> dict:
         "oge_rolu": oge.rol if oge else None,
         "oge_adi": (oge.ad or None) if oge else None,
         "alan_turu": oge.alan_turu if oge else None,
+        "oge_degeri": oge.deger if oge else None,
         "odeme_alani": bool(oge.odeme_alani) if oge else False,
         "bulundu": oge is not None,
     }
@@ -737,6 +904,33 @@ def _base(pencere: Pencere | None, oge: Oge | None) -> dict:
 
 # Terminalde yapıştırma tuşları (Windows konsolu / Windows Terminal yapısı): içerik — satır sonu dahil — panodadır.
 _YAPISTIR = frozenset({"ctrl+v", "shift+insert", "ctrl+shift+v"})
+
+
+_YAZI_ADLARI = frozenset({"space", "minus", "equals", "plus", "comma", "period", "slash", "backslash", "semicolon", "quote",
+                          "grave", "lbracket", "rbracket", "nummul", "numadd", "numsub", "numdot", "numdiv"})
+_MENU_SINIFI = "#32768"
+
+
+def yazi_tusu(combo: str, sadece_rakam: bool = False) -> bool:
+    """Is this normalized combo a TYPED character (a printable main key or Space, at most Shift on it)? Card digits can
+    be sent as key presses as well as text (`press_keys "4 1 1 1"`), so the money line reads both the same way.
+    `sadece_rakam`: only digits (main row or numpad)."""
+    mods, main = _split_combo(combo)
+    if mods == {"alt"} and re.fullmatch(r"numpad\d", main):
+        return True                  # an Alt code (Alt+numpad digits) types a character: a digit of it is typed input
+    if not main or (mods - {"shift"}):
+        return False
+    if main.isdigit() and len(main) == 1 or re.fullmatch(r"numpad\d", main):
+        return True
+    if sadece_rakam:
+        return False
+    return (len(main) == 1 and main.isprintable()) or main in _YAZI_ADLARI
+
+
+def _kontrol_var(text: str) -> bool:
+    """Does typed text hold a control character other than a line break (backspace, Esc, Tab = completion, DEL, C1)?
+    A terminal applies those to the line, so the line that runs is not the text."""
+    return any(ch not in (chr(10), chr(13)) and (ord(ch) < 32 or 0x7F <= ord(ch) <= 0x9F) for ch in str(text or ""))
 
 
 def _paste_unknown(r: Okuyucu, pencere: Pencere | None) -> dict:
@@ -747,6 +941,19 @@ def _paste_unknown(r: Okuyucu, pencere: Pencere | None) -> dict:
     return {"isleme": True, "terminal": True, "bulundu": pencere is not None, "yazilan_satir": strip_prompt(raw),
             "satir_tam": False, "_satir_bilinmiyor": True,
             "neden": "terminale yapıştırma: pano içeriği (satır sonu dahil) bilinmiyor"}
+
+
+def _menu_acar(mods: set, main: str) -> bool:
+    """Does this combo open a menu (the Apps / Menu key, F10, Shift+F10, Alt alone, Alt+Space, Alt+letter, Win alone,
+    Ctrl+Esc)? What the NEXT keys of the same call do is then decided by the menu, not by the focus read before the call:
+    in a context menu `d` is "Delete", in the desktop menu `b` is "Empty Recycle Bin"."""
+    if main == "menu" or (main == "f10" and mods <= {"shift"}):
+        return True
+    if not main:
+        return bool(mods) and mods <= {"alt", "win"} and ("alt" in mods or "win" in mods)
+    if mods == {"alt"}:
+        return main == "space" or (len(main) == 1 and main.isalnum())
+    return mods == {"ctrl"} and main == "escape"
 
 
 def _odak_bagimli(mods: set, main: str) -> bool:
@@ -772,6 +979,8 @@ def _press_one(combo: str, r: Okuyucu) -> dict:
     if d["terminal"] and combo in _YAPISTIR:
         d.update(_paste_unknown(r, pencere))
         return d
+    if d["terminal"] and mods == {"ctrl"} and main in ("m", "j"):
+        main = "enter"          # Ctrl+M / Ctrl+J are CR / LF: a console takes them as Enter (the line runs)
     if main == "enter":
         if d["terminal"]:
             raw = r.konsol_satiri(pencere)
@@ -808,6 +1017,15 @@ def _press_one(combo: str, r: Okuyucu) -> dict:
         else:
             d.update(isleme=True, neden="öğe üzerinde silme tuşu (kurtarılabilirlik bilinmiyor)")
         return d
+    # A dialog / menu / command control answers on a single letter or Alt+letter (an accelerator: "Don't Save" is Alt+N).
+    # In a text field a plain letter is typing; with an unknown focus in an ordinary window (a game) nothing changes.
+    rol = oge.rol if oge is not None else None
+    sinif = pencere.sinif if pencere is not None else ""
+    tek = len(main) == 1 and not (mods - {"shift"})
+    komut_alani = rol in _ISLEME_ROLLERI or sinif in (_DIYALOG_SINIFI, _MENU_SINIFI)
+    if len(main) == 1 and (tek or "alt" in mods) and komut_alani and not (tek and rol == "metin_alani"):
+        d.update(isleme=True, neden=f"{combo}: iletişim kutusu/menü/düğmede hızlandırıcı tuşu komut çağırabilir")
+        return d
     d.update(isleme=False, neden=f"{combo}: gezinme/odak/kısayol (işleme değil)")
     return d
 
@@ -826,7 +1044,8 @@ def _typed(text: str, oge: Oge | None, pencere: Pencere | None, r: Okuyucu, ente
     if not satir_sonu:
         d.update(isleme=False, neden="satır sonu içermeyen yazı")
         return d
-    isl, neden = _enter(oge)
+    parcalar = str(text).replace(chr(13) + chr(10), chr(10)).replace(chr(13), chr(10)).split(chr(10))
+    isl, neden = _enter(oge, parcalar if enter_after else parcalar[:-1])     # what the line breaks submit
     d.update(isleme=isl, neden=neden)
     return d
 
@@ -838,6 +1057,11 @@ def facts(tool: str, args: dict | None, okuyucu: Okuyucu | None = None) -> GuiFa
         return None
     a = args if isinstance(args, dict) else {}
     r = okuyucu or reader()
+
+    if name in ("press_keys", "type_text", "mouse", "input_sequence"):   # the input hands read as primitive events
+        from core.redline import girdi
+
+        return girdi.facts(name, a, r)
 
     if name in _SERBEST_OLAY:
         d = _base(r.pencere_on(), None)
@@ -893,9 +1117,17 @@ def facts(tool: str, args: dict | None, okuyucu: Okuyucu | None = None) -> GuiFa
         d = None
         oncesi = False          # bu dizide Enter'dan ÖNCE terminalde başka bir tuş var mı (satırı değiştirebilir)
         hedef_kaydi = False     # önceki bir tuş odağı/seçimi değiştirmiş olabilir mi (terminalden başlayan dizide de)
+        menu_acik = False       # an earlier key of this call opened a menu: the menu answers the next letter / Enter / Space
         for c in combos:
             dd = _press_one(c, r)           # her birleşim olaydan ÖNCE okunan odağa göre değerlendirilir
             mods, main = _split_combo(c)
+            if menu_acik and not (mods - {"shift", "alt"}) and (main in ("enter", "space") or (len(main) == 1 and main.isalnum())):
+                dd.update(isleme=True, bulundu=False,
+                          neden=f"{c}: önceki tuş bir menü açtı; menü bu tuşu komut olarak alır (fail-closed)")
+            if _menu_acar(mods, main):
+                menu_acik = True
+            elif main == "escape":
+                menu_acik = False
             # Odak kaymışsa sonraki odağa bağlı tuş başka pencerede çalışır (terminalden "alt+tab shift+delete" →
             # Gezgin'de kalıcı silme): hedef bilinmiyor. Terminal Enter'ının satır kuralı aşağıda ayrıca uygulanır.
             if hedef_kaydi and _odak_bagimli(mods, main):
@@ -986,6 +1218,8 @@ def _line_state(name: str, a: dict, d: dict) -> dict:
     if name not in ("type", "type_into_ui_element", "press") and not d.get("_satir_bilinmiyor"):
         return d                             # terminal penceresinde sol tık vb.: satır çalışmaz
     bilinmiyor = d.get("_satir_bilinmiyor") or not d.get("satir_tam", True) or d.get("yazilan_satir") is None
+    if typed is not None and _kontrol_var(typed):
+        bilinmiyor = True            # backspace / Esc / Tab completion: the console edits the line, it is not the text
     if bilinmiyor:
         d.update(satir_durumu="bilinmiyor", aday_satir=typed)
         return d

@@ -39,11 +39,14 @@ class ApprovalResult:
     (ek değil; araya giren söz yoluyla aynı, ADR-049); anlamı taşınır, yeniden anlaşılıp değişiklikleri iki kez
     uygulanmaz."""
 
-    __slots__ = ("approved", "note", "stop", "changes", "reply", "extra", "next_text", "anlam")
+    __slots__ = ("approved", "note", "stop", "changes", "reply", "extra", "next_text", "anlam", "deferred")
 
     def __init__(self, approved: bool, note: str = "", *, stop: bool = False, changes: tuple = (), reply: str = "",
-                 extra: tuple = (), next_text: str = "", anlam=None):
+                 extra: tuple = (), next_text: str = "", anlam=None, deferred: bool = False):
         self.approved = bool(approved)
+        # 6j: the question went to the phone and no usable answer came (not reachable, no reply in time, backup brain):
+        # the work is DEFERRED like an away-time red-line job ("asked when he is back"), never refused as Eray's no.
+        self.deferred = bool(deferred)
         self.note = str(note or "")
         self.stop = bool(stop)
         self.changes = tuple(changes or ())
@@ -358,7 +361,7 @@ def question(tool_name: str, arguments: dict | None = None, request: str = "") -
     """Onay sorusu (CT1 B6). Geri alınabilir yerel işte Lucy'nin kendi kısa sözü (tek Lucy sesi): modele giden olayda
     yalnız Eray'ın isteği + işin etkisi + bilinen klasörün adı (ham kod, yol, dosya adı/içerik YOK; G-SEC ölçüt a).
     Model susarsa, bitti derse ya da yoksa tek yedek: işin kendisi + "olur mu?" (bilgi taşır, ADR-048). Geri alınamaz /
-    yıkıcı / dışa giden işte soru KESİN: etki + hedef + "Onaylıyor musun?" (`_needs_exact_question`). Görev 7 (karar
+    yıkıcı işte soru KESİN: etki + hedef + "Onaylıyor musun?" (`_needs_exact_question`). Görev 7 (karar
     varsa): yalnız çizgi işi sorulur → her zaman kısa ve kesin, `Karar.ne`'den (model çağrısı yok)."""
     ne = describe(tool_name, arguments)
     if _karar(arguments) is not None:
@@ -406,7 +409,7 @@ def why(tool_name: str, arguments: dict | None = None) -> str:
         # RISKY_AFTER_UNTRUSTED): gerçek gerekçe budur (yalnız metin; onay kararı değişmez).
         eylem = "dosyaya yazmadan" if tool_name == "write_file" else "dosyayı değiştirmeden"
         return f"az önce dış bir kaynak okudum; okuduğum bir şey beni yönlendirmiş olmasın diye {eylem} önce soruyorum"
-    return "bu iş bilgisayarda kalıcı bir değişiklik yapabilir ya da dışarıya bir şey gönderebilir"
+    return "bu iş bilgisayarda kalıcı bir değişiklik yapabilir"
 
 
 def _explain_default(ctx: dict) -> str:
@@ -426,10 +429,16 @@ def _explain_default(ctx: dict) -> str:
 def _speak(speaker, text: str) -> None:
     """CT1 B4 I4: soru/açıklama BEKLEMEDEN söylenir; dinleme (`_listen_reply`) söz sürerken de açıktır — Eray soruyu
     bitirmeden cevap verebilir ya da araya girip susturabilir (eskiden block=True: soru kesilemiyordu)."""
+    if text:
+        try:
+            import jarvis_bridge
+            jarvis_bridge.send_chat("assistant", text)
+        except (ImportError, AttributeError, OSError, RuntimeError, ValueError, TypeError):
+            _swallowed()
     if speaker is None or not text:
         return
     try:
-        speaker.speak(text, block=False)
+        speaker.speak(text, block=False, living=False)   # the question is never revised mid-line (canli_soz)
     except Exception:  # noqa: BLE001 — ses düşse de onay kararı güvenli kalır (iş yapılmaz)
         _swallowed()
 
@@ -440,7 +449,28 @@ _REPLY_TIMEOUT_SEC = 12
 _SPEECH_GUARD_SEC = 90.0   # kaçak sigortası: konuşma bayrağı takılırsa dinleme sonsuza dek yoklamasın
 
 
-def _listen_reply(speaker, listener) -> tuple[str, str | None]:
+def _pop_remote(since: float = 0.0) -> str:
+    """The next queued typed command as THE ANSWER to the open red-line question (6m, F1b/c). Typed text counts as an
+    answer only when it was typed into Lucy's OWN window — the message proved the per-process secret only that window holds
+    (`core/local_session`; the queue item's `qt` flag) — and only when it arrived AFTER the question was asked (`since` =
+    the moment of the ask; text queued before it is ordinary chat for the normal turn flow, never this question's answer).
+    Everything else — the browser /pc page, the phone, the dev driver, anything holding just the API token — stays in the
+    queue (put back in order, not lost) as an ordinary request. No `since` = no typed answer (the caller must always pass
+    it). His voice is the other channel (`_listen_reply`'s microphone listening)."""
+    if not since:
+        return ""
+
+    def accept(it) -> bool:
+        return it.get("qt") is True and not it.get("remote") and float(it.get("at") or 0.0) >= since
+
+    try:
+        from perception import remote_input
+        return str(remote_input.pop_remote_command(accept=accept) or "").strip()
+    except (ImportError, AttributeError, OSError, RuntimeError, ValueError, TypeError):
+        return ""
+
+
+def _listen_reply(speaker, listener, since: float = 0.0) -> tuple[str, str | None]:
     """Onay cevabını dinler → (söz, duyma ipucu). Lucy soruyu söylerken barge-in açık (kısma ipucu + tetikte kesme;
     ADR-043: kelime yok); cevap zaman aşımı soru BİTTİKTEN sonra sayılır. Barge yeteneği olmayan konuşmacıda eski tek
     dinleme. İpucu: dinleyicinin o söz için bıraktığı `last_hearing_hint` (ör. "yankı olabilir … örtüşme %40"; CT1
@@ -451,14 +481,99 @@ def _listen_reply(speaker, listener) -> tuple[str, str | None]:
         text = str(reply or "").strip()
         return text, (getattr(listener, "last_hearing_hint", None) or None) if text else None
 
+    r = _pop_remote(since)
+    if r:
+        return r, None
+
     kw = barge_listen_kwargs(speaker, listener)
     if kw:
         guard = time.monotonic() + _SPEECH_GUARD_SEC
         while kw["is_speaking_fn"]() and time.monotonic() < guard:
+            r = _pop_remote(since)
+            if r:
+                return r, None
             reply = listener.listen_once(timeout=_REPLY_POLL_SEC, silence_duration=0.95, smart_endpoint=False, **kw)
             if reply:
                 return _heard(reply)
+        deadline = time.monotonic() + _REPLY_TIMEOUT_SEC
+        while time.monotonic() < deadline:
+            r = _pop_remote(since)
+            if r:
+                return r, None
+            slice_t = min(_REPLY_POLL_SEC, max(0.05, deadline - time.monotonic()))
+            reply = listener.listen_once(timeout=slice_t, silence_duration=0.95, smart_endpoint=False, **kw)
+            if reply:
+                return _heard(reply)
+        return "", None
     return _heard(listener.listen_once(timeout=_REPLY_TIMEOUT_SEC, silence_duration=0.95, smart_endpoint=False, **kw))
+
+
+# ---------------------------------------------------------------- 6j: the red-line question on Eray's phone
+# He is away from the PC but reachable on the phone: the SAME question (same text, `Karar.ne`/`neden`) goes to the phone
+# page; his answer is typed there and understood like a spoken one (same `understand_fn` + `consent_for` + independent
+# verifier: no second understanding path). The answer is bound to this one ask (`core.mind.pending`: id + content
+# digest, single use, dead with the question) and arrives only through the authenticated route (`server`); typed text in
+# the ordinary chat box is NOT an answer here. No reply in time / no phone / backup brain: the work stays deferred.
+_PHONE_WAIT_SEC = 240.0   # engineering: how long one ask waits for the phone; nothing proceeds when it runs out
+_PHONE_POLL_SEC = 0.5
+_TELEFON_YOK = ("Eray telefondan da ulaşılamıyor ya da beyin şu an yedek modelde; kırmızı çizgi işi yedek modelle "
+                "sorulup onaylanmaz. Soru sorulmadı, iş yapılmadı; Eray dönünce sorulacak.")
+_TELEFON_SESSIZ = "Eray'a telefondan soruldu ama cevap gelmedi; iş yapılmadı, Eray dönünce yeniden sorulacak."
+_TELEFON_YEDEK = ("Eray telefondan cevap verdi ama beyin şu an yedek modelde; kırmızı çizgi işi yedek modelle "
+                  "onaylanmaz. İş yapılmadı; Eray dönünce sorulacak.")
+
+
+def _beyin_yedekte() -> bool:
+    try:
+        from core import brain_fallback
+
+        return bool(brain_fallback.state().get("active"))
+    except (ImportError, AttributeError, OSError, RuntimeError, ValueError, TypeError, KeyError):
+        return True   # cannot tell: treat as backup, a red-line approval is never carried on a guess
+
+
+def telefon_hazir() -> bool:
+    """A red-line question can be asked on the phone right now: Eray is reachable there (`presence.remote_reachable`)
+    and the brain is on its main model (a backup model never carries a red-line approval, slice 6a)."""
+    try:
+        from core import config, presence
+
+        if not config.get("redline.phone_ask"):   # 6l: the one switch (default off = the pre-6j deferral, exactly)
+            return False
+        return bool(presence.remote_reachable()) and not _beyin_yedekte()
+    except (ImportError, AttributeError, OSError, RuntimeError, ValueError, TypeError, KeyError):
+        return False
+
+
+def _telefon_cevabi(q, soru: str, speaker, listener) -> tuple[str, str | None, bool]:
+    """Arm this round's phone ask (fresh digest, pages told) and wait for the bound answer. Returns (söz, ipucu,
+    hala_telefonda): `hala_telefonda` False = Eray is back at the PC (or the emergency stop is on): the round was (or
+    is) the PC's, the usual listening, typed chat included."""
+    from core.mind import pending
+    from soul import safety_shield
+
+    pending.arm_remote(q.id, soru, ttl_sec=_PHONE_WAIT_SEC)
+    end = time.monotonic() + _PHONE_WAIT_SEC
+    while time.monotonic() < end:
+        said = pending.wait_remote(q.id, _PHONE_POLL_SEC)
+        if said:
+            return said, None, True   # (`pending.STOP` = his stop on the phone ended the wait; `converse` reads it)
+        cur = pending.get(q.id)
+        if cur is None or cur.status != "acik":
+            return "", None, True   # closed from elsewhere: nothing to wait for
+        if safety_shield.is_killed():
+            return "", None, False
+        try:
+            from core import presence
+
+            back = not presence.is_away()
+        except ImportError:
+            back = False
+        if back:
+            # 6l: from this moment the PC conversation: phone chat typed during the wait is not an answer (see `_pop_remote`)
+            r, hint = _listen_reply(speaker, listener, since=time.time())
+            return r, hint, False
+    return "", None, True
 
 
 def _silme_ogren(arguments, soru_id: str, anlam, onay: bool) -> None:
@@ -490,10 +605,16 @@ def converse(speaker, listener, tool_name: str, arguments: dict | None = None, *
     if verify_fn is None:
         from core.understanding import verify_consent as verify_fn
     explain_fn = explain_fn or _explain_default
+    tel = str(getattr(arguments, "kanal", "") or "") == "telefon"   # 6j: the brain chose to ask on the phone
+    if tel and not telefon_hazir():
+        return ApprovalResult(False, _TELEFON_YOK, deferred=True)   # not asked at all: stays deferred
     ne = describe(tool_name, arguments)
     soru = (question_fn or question)(tool_name, arguments, request)
+    asked_at = time.time()   # 6m: typed text queued before this moment is never this question's answer (`_pop_remote`)
     q = pending.open("onay", ne, details={"tool": str(tool_name), "neden": why(tool_name, arguments),
-                                          "istek": str(request or "")[:200], "lucy_sozu": str(soru or "")[:300]})
+                                          "istek": str(request or "")[:200], "lucy_sozu": str(soru or "")[:300],
+                                          "soru_tam": str(soru or "")},
+                     **({"ttl_sec": _PHONE_WAIT_SEC} if tel else {}))
     _speak(speaker, f"{prefix}{soru}")
     changes: tuple = ()   # konuşma boyunca anlaşılan davranış değişiklikleri ("sus, ne için lazım?" kaybolmasın)
     extra: tuple = ()     # CT1 B6: yeni hedef taşıyan cevaplar (onay da ret de olsa koşan turun eki olur)
@@ -501,16 +622,28 @@ def converse(speaker, listener, tool_name: str, arguments: dict | None = None, *
     for _round in range(MAX_ROUNDS):
         reply, ipucu = "", None
         try:
-            reply, ipucu = _listen_reply(speaker, listener)
+            if tel:
+                reply, ipucu, tel = _telefon_cevabi(q, str(soru or ""), speaker, listener)
+            else:
+                reply, ipucu = _listen_reply(speaker, listener, since=asked_at)
         except Exception:  # noqa: BLE001 — dinleme hatası = cevap yok = iş yapılmaz
             _swallowed()
         if not reply:
             pending.resolve(q.id, "cevap yok")
+            if tel:   # 6j: the phone ask got no answer: the work stays deferred, it is not refused
+                return ApprovalResult(False, _TELEFON_SESSIZ, extra=extra, anlam=ek_anlam, deferred=True)
             return ApprovalResult(False, "Eray cevap vermedi; iş yapılmadı.", extra=extra, anlam=ek_anlam)
+        if tel and reply == pending.STOP:   # 6l: his stop on the phone: the wait ends, the job is not run, the task stops
+            pending.resolve(q.id, "durduruldu")
+            return ApprovalResult(False, "Eray telefondan durdurdu; iş yapılmadı, görev durduruldu, başka araç deneme.",
+                                  stop=True, extra=extra, anlam=ek_anlam)
+        if tel and _beyin_yedekte():   # 6j: the brain fell back while he answered: no red-line approval on a backup model
+            pending.resolve(q.id, "yedek beyin")
+            return ApprovalResult(False, _TELEFON_YEDEK, extra=extra, anlam=ek_anlam, deferred=True)
         # CT1 final: dinleyicinin duyma ipucu (yankı olabilir + örtüşme) Anlama'ya ve onay denetçisine bağlam olarak
         # gider; ipucu yoksa hiç geçirilmez (karar modelde, ADR-043).
         duyma = {"hints": {"duyma": ipucu}} if ipucu else {}
-        anlam = understand_fn(reply, source="voice", pending=[q], **duyma)
+        anlam = understand_fn(reply, source="telefon" if tel else "voice", pending=[q], **duyma)
         if anlam is None:
             pending.resolve(q.id, "anlaşılamadı")
             return ApprovalResult(False, f"Eray'ın cevabı anlaşılamadı («{reply}»); iş yapılmadı. Gerekirse ona sor.",
@@ -530,7 +663,8 @@ def converse(speaker, listener, tool_name: str, arguments: dict | None = None, *
         ok, neden = anlam.consent_for(q.id, reply)
         if ok and verify_fn(reply, q, **duyma):
             pending.resolve(q.id, "onay")
-            _silme_ogren(arguments, q.id, anlam, True)
+            if not tel:   # 6j: a phone answer never teaches Lucy to stop asking (learning stays on the PC conversation)
+                _silme_ogren(arguments, q.id, anlam, True)
             return ApprovalResult(True, f"Eray onay verdi ({neden}).", changes=changes, reply=reply, extra=extra,
                                   anlam=ek_anlam)
         if ok:   # anlama "izin" dedi ama bağımsız denetçi katılmadı → emin değiliz: Lucy yeniden sorar, iş yapılmaz
@@ -543,7 +677,8 @@ def converse(speaker, listener, tool_name: str, arguments: dict | None = None, *
                                         "anlam": anlam.anlam, "soru": soru}))
             continue
         pending.resolve(q.id, "yapılmadı")
-        _silme_ogren(arguments, q.id, anlam, False)
+        if not tel:
+            _silme_ogren(arguments, q.id, anlam, False)
         ek = f" İstediği değişiklik: {cevap.istenen_degisiklik}." if cevap is not None and cevap.istenen_degisiklik else ""
         return ApprovalResult(False, f"Eray'ın sözü: «{reply}». Anlamı: {anlam.anlam}.{ek} Bu haliyle yapılmadı; "
                                      "Eray'ın istediğine göre planı değiştir ya da ona sor.", changes=changes, reply=reply,

@@ -72,6 +72,50 @@ since = drive._read_since("2026-11-23 10:00:01")
 check("read_since spans several rotations, by time", [ln.split("] ")[-1] for ln in since]
       == ["before-rotate", "  cont", "mid", "after-rotate"])
 
+# 2026-12-12: a driven copy writes (and the driver reads) its logs under its own root, never the repo's logs/.
+_keep = (drive.LOG, drive.STATE, drive._slot_guard, drive._isolated_root, drive._start_deaf, drive._read_from,
+         drive.subprocess.Popen, drive.time.sleep)
+_seen: dict = {}
+
+
+class _FakeProc:
+    pid = 4243
+
+
+def _fake_popen(cmd, **kw):
+    _seen["env"] = kw["env"]
+    return _FakeProc()
+
+
+drive.STATE = str(TMP / "state_start.json")
+drive._slot_guard = lambda: None
+drive._start_deaf = lambda root: None
+drive._read_from = lambda off: (["[2026-12-12 10:00:00.000] [INFO] Sesli mod aktif"], off)
+drive.subprocess.Popen = _fake_popen
+drive.time.sleep = lambda s: None
+_own_root = str(TMP / "own" / "data")
+drive._isolated_root = lambda: _own_root
+os.environ.pop("JARVIS_DATA_ROOT", None)
+os.environ.pop("JARVIS_LOG_DIR", None)
+drive.start(dev=True)
+check("start (driver seeds the root): the copy gets its own JARVIS_LOG_DIR", _seen["env"].get("JARVIS_LOG_DIR") == os.path.join(_own_root, "logs"))
+check("start (driver seeds the root): the driver reads that log", drive.LOG == os.path.join(_own_root, "logs", "system.log"))
+check("start: log_dir is kept in the state file", drive._load().get("log_dir") == os.path.join(_own_root, "logs"))
+drive._use_log_dir(drive._load().get("log_dir"))
+check("say/tail/stop pick the copy's log from the state", drive.LOG.startswith(_own_root))
+os.environ["JARVIS_DATA_ROOT"] = str(TMP / "slot" / "data")   # c5_slot style: root only, no log dir -> repo logs/
+drive.start()
+check("start (root passed, no log dir): the copy keeps the repo logs/", "JARVIS_LOG_DIR" not in _seen["env"]
+      and drive.LOG == drive._DEFAULT_LOG and "log_dir" not in drive._load())
+os.environ["JARVIS_LOG_DIR"] = str(TMP / "mine" / "logs")      # the rehearsal script: both given
+drive.start()
+check("start (root + log dir given): that log dir is used", _seen["env"]["JARVIS_LOG_DIR"] == str(TMP / "mine" / "logs")
+      and drive.LOG == os.path.join(str(TMP / "mine" / "logs"), "system.log"))
+os.environ.pop("JARVIS_DATA_ROOT", None)
+os.environ.pop("JARVIS_LOG_DIR", None)
+(drive.LOG, drive.STATE, drive._slot_guard, drive._isolated_root, drive._start_deaf, drive._read_from,
+ drive.subprocess.Popen, drive.time.sleep) = _keep
+
 if FAILS:
     sys.exit(1)
 print("OK")

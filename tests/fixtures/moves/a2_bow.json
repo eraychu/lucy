@@ -1,0 +1,5 @@
+{"id":"own_a2_bow","title":"Reverans","meaning":{"does":"Elleri önde birleştirip belinden öne eğilir, başı eğik; sonra doğrulur.","short":"eğilerek selam","you_did":"eğilerek selam verdim","feelings":["saygı"],"fit":{"relaxed":0.6},"kind":"abartili"},
+"layer":"full","tempo":90,"steps":[
+{"beats":1,"hand_r":{"at":"belly","offset":[0,-0.1,0.1]},"hand_l":{"at":"belly","offset":[0,-0.1,0.1]},"fingers_r":"relaxed","fingers_l":"relaxed"},
+{"beats":1.2,"hold":0.6,"ease":"heavy","lean":0.7,"head":{"nod":0.6},"bend_knees":0.15,"expr":{"relaxed":0.6}},
+{"beats":1.2,"lean":0,"head":"center","bend_knees":0}]}

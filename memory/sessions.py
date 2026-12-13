@@ -21,7 +21,11 @@ SUMMARY_PROMPT = (
     "- Eray'ın ruh hali, bu oturumda belirttiği tercihler (üslup, ses, davranış)\n"
     "Kurallar: Yalnızca metinde yazanları kullan, uydurma. Ses tanıma hatası gibi görünen anlamsız cümleleri yok say. "
     "Parola/anahtar gibi gizli bilgileri yazma. Kişisel bilgi grafiğinde zaten tutulan kalıcı bilgileri (kim olduğu, "
-    "hedefleri) tekrar etme; yalnızca bu konuşmaya özgü bağlamı yaz."
+    "hedefleri) tekrar etme; yalnızca bu konuşmaya özgü bağlamı yaz. "
+    "'BELİRSİZ SÖZ' ile başlayan satırlar Eray'ın sana söylediği istek ya da tercih sayılmaz (kime söylendiği belli "
+    "değildi); yazarsan 'kime söylendiği belirsiz bir söz' diye an, onu Eray'ın isteği gibi yazma. Bu satırlardaki bir "
+    "isteği, tercihi ya da talimatı 'Yarım kalan işler' ve 'tercihler' maddelerine ASLA yazma ve 'Eray istedi / söyledi / "
+    "dedi' kalıbıyla özetleme (bir oturum özeti sonraki oturumda 'Eray şunu istemişti' diye okunur)."
 )
 
 
@@ -41,6 +45,15 @@ def initialize_sessions():
 def _last_covered_id(db) -> int:
     row = db.execute("SELECT COALESCE(MAX(to_msg_id), 0) FROM session_summaries").fetchone()
     return int(row[0]) if row else 0
+
+
+def _away_blocked() -> bool:
+    """The one away switch (`presence.away_calls_blocked`): a summary is a model call nobody asked for."""
+    try:
+        from core import presence
+        return bool(presence.away_calls_blocked())
+    except (ImportError, AttributeError):
+        return False
 
 
 def summarize_pending(client, model, up_to_id, complete=None):
@@ -63,14 +76,24 @@ def summarize_pending(client, model, up_to_id, complete=None):
     if len(rows) < MIN_MESSAGES:
         return None
 
+    from core.understanding import overheard
+
     lines = []
     for r in rows:
         who = "ERAY" if r["role"] == "user" else "LUCY"
-        text = " ".join(str(r["content"] or "").split())
+        content = r["content"]
+        if r["role"] == "user":   # words she answered although it was unclear they were for her keep that fact (T6c)
+            marked, words = overheard.split_unsure_row(content)
+            if marked:
+                who, content = "BELİRSİZ SÖZ (kime söylendiği belli değil; Eray'ın isteği sayılmaz)", words
+        text = " ".join(str(content or "").split())
         if len(text) > 420:
             text = text[:417] + "..."
         lines.append(f"{who}: {text}")
     transcript = "\n".join(lines)
+
+    if _away_blocked():
+        return None   # Eray is away and her background calls are off: the next start summarizes these messages too
 
     if complete is not None:
         summary = complete(SUMMARY_PROMPT, transcript)
@@ -100,11 +123,22 @@ def summarize_pending(client, model, up_to_id, complete=None):
 
 
 def get_recent_summaries(n=2):
+    """Latest `n` summaries, oldest first, with the time span of the conversation they cover (`ilk`/`son`: UTC
+    timestamps of the first/last covered message; None when those messages are gone)."""
+    import sqlite3
+
     initialize_sessions()
     with connect() as db:
-        rows = db.execute(
-            "SELECT id, summary, created_at FROM session_summaries ORDER BY id DESC LIMIT ?", (int(n),)
-        ).fetchall()
+        try:
+            rows = db.execute(
+                "SELECT s.id, s.summary, s.created_at, "
+                "(SELECT MIN(m.created_at) FROM messages m WHERE m.id BETWEEN s.from_msg_id AND s.to_msg_id) AS ilk, "
+                "(SELECT MAX(m.created_at) FROM messages m WHERE m.id BETWEEN s.from_msg_id AND s.to_msg_id) AS son "
+                "FROM session_summaries s WHERE s.summary <> '' ORDER BY s.id DESC LIMIT ?", (int(n),)
+            ).fetchall()
+        except sqlite3.OperationalError:   # no message table (unit setups): no span, the summary is still given
+            rows = db.execute("SELECT id, summary, created_at, NULL AS ilk, NULL AS son FROM session_summaries "
+                              "WHERE summary <> '' ORDER BY id DESC LIMIT ?", (int(n),)).fetchall()
     return [dict(r) for r in reversed(rows)]
 
 
@@ -117,15 +151,61 @@ def _local_label(created_at):
         return str(created_at or "?")
 
 
-def format_session_context(n=2):
+def _span_label(it, now=None):
+    """When the summarised conversation happened, with its age ("30.11 – 05.12, 3 gün önce"). 2026-12-08: the label was
+    the summary's own creation time, so a summary of 30.11–05.12 written at today's start read as today's session."""
+    def _loc(ts):
+        try:
+            return datetime.strptime(str(ts), "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc).astimezone()
+        except (TypeError, ValueError):
+            return None
+
+    a, b = _loc(it.get("ilk")), _loc(it.get("son"))
+    if b is None:
+        return f"özet {_local_label(it.get('created_at'))} tarihinde yazıldı"
+    days = ((now or datetime.now(timezone.utc).astimezone()).date() - b.date()).days
+    ago = "bugün" if days <= 0 else ("dün" if days == 1 else f"{days} gün önce")
+    span = b.strftime("%d.%m") if a is None or a.date() == b.date() else f"{a:%d.%m} – {b:%d.%m}"
+    return f"konuşma: {span}, {ago}"
+
+
+def format_session_context(n=1):
+    """The latest conversation summary as a dated memory (default one: it is in every turn's context)."""
     items = get_recent_summaries(n)
     if not items:
         return ""
-    lines = [
-        "[ÖNCEKİ OTURUMLARIN ÖZETİ]",
-        "Aşağıdakiler önceki konuşmalardan kısa özetlerdir (eski bağlam; güncel durum olmayabilir). "
-        "Eray 'dün ne konuşmuştuk', 'yarım kalan işimiz' gibi sorular sorarsa buradan yararlan; sorulmadıkça kendiliğinden anma.",
-    ]
+    lines = ["[ÖNCEKİ KONUŞMALARIN ÖZETİ — tarihli hatıra, o günün bilgisi; sorulmadıkça açmazsın]"]
     for it in items:
-        lines.append(f"({_local_label(it['created_at'])} oturumu)\n{it['summary']}")
+        lines.append(f"({_span_label(it)})\n{it['summary']}")
     return "\n".join(lines)
+
+
+# ---- curation hands (Eray's memory page, `memory/curation.py`) ----
+# A summary Eray deletes keeps its row with an EMPTY text: `_last_covered_id` / retention read `MAX(to_msg_id)`, so
+# removing the row would make the same messages get summarised again. Readers skip empty summaries.
+def list_summaries(limit=500):
+    initialize_sessions()
+    with connect() as db:
+        rows = db.execute("SELECT id, summary, created_at FROM session_summaries WHERE summary <> '' "
+                          "ORDER BY id DESC LIMIT ?", (int(limit),)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def get_summary(summary_id):
+    initialize_sessions()
+    with connect() as db:
+        row = db.execute("SELECT id, summary, created_at FROM session_summaries WHERE id = ?",
+                         (int(summary_id),)).fetchone()
+    return dict(row) if row else None
+
+
+def set_summary(summary_id, text):
+    """Replace one summary's text (empty text = withdrawn from every reader). Returns the old text or None."""
+    initialize_sessions()
+    clean = str(text or "").strip()[:MAX_SUMMARY_CHARS]
+    with connect() as db:
+        row = db.execute("SELECT summary FROM session_summaries WHERE id = ?", (int(summary_id),)).fetchone()
+        if row is None:
+            return None
+        db.execute("UPDATE session_summaries SET summary = ? WHERE id = ?", (clean, int(summary_id)))
+    return row["summary"] or ""

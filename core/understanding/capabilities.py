@@ -80,10 +80,10 @@ CATALOG: dict[str, Yetenek] = dict([
         "screen_click"},
        "Açmak için `open_target`. Bir sekmeyi/videoyu kapatmak için `browser_tab` (eylem='kapat'); uygulamanın TAMAMI "
        "için `close_app` (run_powershell Stop-Process ya da tıklama DEĞİL). Sonuç 'DOĞRULANAMADI' ise 'kapattım' deme."),
-    _y("medya", "çalan müziği/videoyu oynatmak, duraklatmak, sonraki/önceki, ses düzeyi (kapatmak değil)", "tool",
+    _y("medya", "çalan müziği/videoyu oynatmak, duraklatmak, sonraki/önceki, çalan şeyin (müzik, video, oyun) ya da bilgisayarın ses düzeyi (kapatmak değil)", "tool",
        {"media_control"},
        "Medya işleri için `media_control` kullan; pencere/ekran araçlarıyla dolaşma."),
-    _y("ekran", "ekranda ne olduğuna bakmak, ekrandaki yazıyı/hatayı okumak", "tool", {"see_screen", "watch_context"},
+    _y("ekran", "ekranda ne olduğuna bakmak, ekrandaki yazıyı/hatayı okumak; Eray ekrandaki bir şeyi (ayar, seçenek, menü) gösterip ona göre cevap istiyorsa o şeye bakmak", "tool", {"see_screen", "watch_context"},
        "Ekran için `see_screen` (gerekirse monitor=2), izlenen içerik için `watch_context`. Gördüğün dışında uydurma; "
        "göremiyorsan bunu söyle."),
     _y("anlatim", "izlenen videoyu sürekli anlatmak/yorumlamak ya da bunu bırakmak", "tool",
@@ -115,7 +115,8 @@ CATALOG: dict[str, Yetenek] = dict([
        "Bekleyen işler ve hatırlatmalar için listele/iptal/değiştir araçlarını kullan."),
     _y("arka_plan", "uzun sürecek bir işi arka planda yürütmek", "tool", {"start_background_task"},
        "İş uzun sürecek: `start_background_task` ile arka plana at, ön yüzde sohbeti kesme."),
-    _y("bellek", "Lucy'nin bir şeyi yalnız kendi aklında tutması ya da tek bir şeyi unutması (bilgisayarda iş yok). "
+    _y("bellek", "Lucy'nin bir şeyi yalnız kendi aklında tutması, tek bir şeyi unutması ya da birlikte geçmişte ne "
+       "yaptık/konuştuk sorusunu (dün, geçen hafta) kayıtlarından hatırlaması (bilgisayarda iş yok). "
        "'Not al', 'not et', 'bir yere yaz' → bellek DEĞİL, dosya (Eray yazılı not ister)", "tool", set(),
        # T6: tool lane so the remember/lookup hands (core/arac/bellek.py, joined via `aileler`) are reachable; "kept
        # in mind" is said only on a verified write (it used to be a chat turn that relied on the learner).
@@ -130,10 +131,23 @@ CATALOG: dict[str, Yetenek] = dict([
     _y("oz_kod", "Lucy'nin kendi kodunda/sürümünde/yeteneklerinde neyin değiştiğine, kendinde yeni ne olduğuna bakmak",
        "tool", set(),
        "Kendi kodundaki değişiklikleri `inspect_own_code_changes` ile oku; rapordakini anlat, tahmin etme."),
-    _y("sistem", "PowerShell/komut, program kurmak/güncellemek, kod çalıştırmak, sistem ayarı; bilgisayarda az önce "
+    # 2026-12-12: her own moves; the tools join through their `aileler` declaration (core/arac/hareket.py).
+    _y("hareket", "Lucy'nin kendi bedeni için yeni hareket/jest/dans uydurması, denemesi, düzeltmesi, saklaması, silmesi "
+       "ya da uydurduğu hareketi göstermesi ya da kendi hareketine/görünüşüne dışarıdan bakması "
+       "(hazır hareket isteği hizli_eylem beden'dir)", "tool", set(),
+       "Yeni hareket için `create_move` (script vermeden çağırırsan yazı kılavuzu gelir; ilk seferde oku), `try_move` ile "
+       "bedeninde dene, beğenirsen `keep_move`. 'Oynattım' yalnız `try_move` 'DOĞRULANDI' derse. Kendi saklı hareketini "
+       "göstermek için `list_moves` ile id'ye bak, `try_move` ile oynat. Bir hareketin ya da şu anki duruşunun dışarıdan "
+       "nasıl göründüğüne `kendime_bak` ile bak; tahmin etme."),
+    _y("sistem", "PowerShell/komut, program kurmak/güncellemek, kod çalıştırmak, sistem ayarı; Lucy'nin KENDİ konuşma "
+       "sesinin düzeyini ayarlamak (Eray düzeyi açıkça isterse: \"sesini biraz kıs\", \"%70 yap\"); Lucy'nin KENDİ "
+       "bedeninin ekran paylaşımında, yayında ve ekran kaydında görünmesini açmak ya da kapatmak (\"yayında görün\", "
+       "\"yayında gizlen\", \"kayıtta çıkma\"); bilgisayarda az önce "
        "ne açıldı/başladı/kapandı (süreç geçmişi) sorusu", "tool", None,
        "Bilgisayarda az önce ne açılıp kapandığı sorulursa `recent_processes` ile süreç halkasına bak; konuşma "
-       "belleğinden tahmin etme."),
+       "belleğinden tahmin etme. Kendi konuşma sesinin düzeyi `system_settings` action=voice ile ayarlanır "
+       "(Windows sesine dokunmaz). Bedeninin yayında/kayıtta görünmesi `capture_visibility` ile açılıp kapanır; sonucu "
+       "araç doğrular."),
     _y("diger", "yukarıdakilerin hiçbiri ya da emin değilsin", "tool", None),
 ])
 
@@ -173,6 +187,8 @@ class Plan:
     continuing: bool = False   # A3c: Lucy'nin netleştirme sorusuna cevap → açık işin devamı
     job_id: str = ""           # tur 7: devam edilen işin defterdeki kimliği (yeni iş açılmaz; sonuç bu işe yazılır)
     order: tuple = ()          # MM5: understood start order, ((sonra_is_id, oncelik), ...) per job goal that has one
+    no_job: bool = False       # the turn opens no ledger job (a report on a job control that did not happen)
+    kanal: str = ""            # follow-up of a clarification: the door the first request came in by (the turn keeps the stricter)
 
     def as_policy(self) -> dict:
         """Beynin araç politikası biçimi (eski `tool_policy.advice` ile aynı alanlar)."""
@@ -194,16 +210,64 @@ class Plan:
         return {"intent": intent, "needs_tools": self.lane != "chat", "query": self.query}
 
 
-def followup_plan(goal: str, extra: str, base: Plan | None, job_id: str = "") -> Plan:
+def followup_plan(goal: str, extra: str, base: Plan | None, job_id: str = "", kanal: str = "") -> Plan:
     """Açık işin devamı (Eray netleştirme sorusunu cevapladı): işin kendisi (defter kimliğiyle) + Eray'ın bilgisi,
-    araç şeridi."""
+    araç şeridi. `kanal`: the door the first request came in by (`lane.note_followup_door` raises the turn's door to it)."""
     query = f"{goal} — Eray'ın ek bilgisi: {extra}"
     hint = f"Açık işin devamı: «{goal}». Eray'ın ek bilgisi: {extra}. İşi şimdi yap ya da yapamazsan dürüstçe söyle."
     if base is not None and base.lane != "chat":
         return Plan(lane=base.lane, families=base.families, tools=base.tools, hint=(hint + " " + base.hint).strip(),
-                    prefetch=base.prefetch, query=query, continuing=True, job_id=job_id, order=base.order)
+                    prefetch=base.prefetch, query=query, continuing=True, job_id=job_id, order=base.order, kanal=kanal)
     return Plan(lane="tool", families=("diger",), tools=None, hint=hint, prefetch=None, query=query, continuing=True,
-                job_id=job_id)
+                job_id=job_id, kanal=kanal)
+
+
+def resume_plan(item: dict) -> Plan:
+    """Eray told Lucy to carry on with one of his open jobs and nothing resumed it (no mission behind it: it was an
+    inline turn that ended failed / open / cut short). The turn is the job's own work again: tool lane, the same ledger
+    item (no duplicate), with the goal and her last report in front of her. The hint is a fact + the way to be honest;
+    what to try is hers."""
+    goal = " ".join(str(item.get("goal") or "").split())
+    last = " ".join(str(item.get("last") or "").split())
+    hint = (f"Eray açık işine devam etmeni istedi: «{goal}»."
+            + (f" Bu işte son durumun: «{last}»." if last else "")
+            + " İşi şimdi gerçekten yap: önceki denemede yapılamayanı başka bir yoldan dene; kendi sonucunu kendin "
+              "doğrula. Yapamazsan nedenini dürüstçe söyle. Yapmadan «yapıyorum» ya da «yaptım» deme.")
+    return Plan(lane="tool", families=("diger",), tools=None, hint=hint, prefetch=None, query=goal, continuing=True,
+                job_id=str(item.get("id") or ""))
+
+
+def resume_choice_plan(items: list) -> Plan:
+    """«devam et» with no job named, nothing of hers cut off mid-sentence, and several of Eray's open jobs a tool turn
+    could carry on. Which one he means is Lucy's judgement (a work turn with the list), not a chat guess; the turn opens
+    no job of its own (the one she picks keeps its own ledger line)."""
+    lines = []
+    for it in items[:4]:
+        goal = " ".join(str(it.get("goal") or "").split())[:100]
+        last = " ".join(str(it.get("last") or "").split())[:100]
+        lines.append(f"«{goal}» ({it.get('status')}" + (f"; son durum: {last}" if last else "") + ")")
+    hint = ("Eray «devam et» dedi ama hangi işi kastettiği belli değil; kestiğin bir cümle de yok. Açık işlerin: "
+            + "; ".join(lines) + ". Hangisi olduğu belliyse onu şimdi gerçekten yap; belli değilse hangisini kastettiğini "
+            "sor. Yapmadan «yapıyorum» ya da «yaptım» deme.")
+    return Plan(lane="tool", families=("diger",), tools=None, hint=hint, prefetch=None, query="açık işe devam",
+                continuing=False, no_job=True)
+
+
+def control_plan(anlam) -> Plan | None:
+    """A job control Eray asked for that did not happen and has no job to pick up (beklet; devam_et / oncele of a job
+    the engine does not own or that is closed). The honest outcome must reach whichever model speaks, and a chat-lane
+    plan's hint never reaches the brain: so it is a tool-lane turn (the job-management hands are there to look) that
+    carries `_control_hints`. Opens no ledger job. None when there is no such control."""
+    from core.turn.interruption import unmet_controls
+
+    if not unmet_controls(anlam):
+        return None
+    hints = _control_hints(anlam) or ["Eray bir işi denetlemek istedi ama hangi iş olduğu doğrulanamadı; hiçbir işe "
+                                      "dokunmadın."]
+    tools =frozenset(CORE_TOOLS) | _MANAGE
+    return Plan(lane="tool", families=("is_yonetimi",), tools=tools,
+                hint=" ".join(hints + ["İş istenmişti: yapılmadıysa «yapıyorum» deme; ne yapabildiğini gerçek durumla söyle."]),
+                prefetch=None, query=anlam.anlam, no_job=True)
 
 
 def _zincir_bagli() -> bool:

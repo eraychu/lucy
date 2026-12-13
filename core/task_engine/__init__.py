@@ -22,7 +22,7 @@ Bayrak `task_engine.enabled` (varsayılan KAPALI; G-SEC: yalnız ortamdan açıl
     hooks.py      canlı bağlantı: tek motor, Eray'ın görevi + iş defteri, `kontrol`, netleştirme → pending, Q2
 
 Adım 4 Görev 9 (`kirmizi_cizgi.v1`, varsayılan KAPALI): kapı tek kırmızı çizgi kararından (`core.redline.red_line`;
-beyinle aynı otorite) — RUN/R2 soruları yok, yalnız üç çizgi sorulur; kapalıyken eski RUN/R2 yolu birebir.
+beyinle aynı otorite) — RUN/R2 soruları yok, yalnız iki çizgi sorulur; kapalıyken eski RUN/R2 yolu birebir.
 """
 from __future__ import annotations
 

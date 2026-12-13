@@ -3,10 +3,9 @@
 - `schema.ton_etiketleri`: Understanding's free `ton` -> closed `ERAY_HALLERI` labels (format work; unknown dropped).
 - The Understanding prompt lists the closed set.
 - `appraisal`: ONE tone-ring entry per utterance, the trigger label merged with the `meta["ton"]` labels (replace,
-  not append); `arbiter._tonlar` reads the joined labels.
+  not append); her life loop reads the fresh tone (`self_loop._eray_tonu`).
 - Snapshot: "Eray'ın şu anki hâli" line, number-free; low confidence adds "(emin değilsin)"; sad/tired -> soft voice.
-- `life.Etkinlik.eray_hali` from persona; `advertisers.eray_hali_uyumu`: `uzgun` lowers `hobi:erayla_ugrasmak`.
-- Persona keys ⊆ ERAY_HALLERI; the persona line has no length cap / style table.
+- The persona line has no length cap / style table (no hobby-catalogue tendencies any more).
 Offline; mood store in a temp dir.
 """
 import os
@@ -15,7 +14,6 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
@@ -65,7 +63,6 @@ def _fresh_data():
 
 
 def test_ton_halkasi():
-    from core.mind import arbiter
     from soul.affect import appraisal as A
 
     d = _fresh_data()
@@ -74,7 +71,6 @@ def test_ton_halkasi():
     A.utterance(d, "haha", "joke", now=101.0, leaving=False, tired=False, hal=("neseli", "sakaci"))
     check(len(d["tone"]) == 2, "one entry per utterance (no second append)")
     check(d["tone"][-1]["tone"] == "sakaci, neseli", f"trigger + hal merged: {d['tone'][-1]}")
-    check(arbiter._tonlar(d["tone"][-1]["tone"]) == ("sakaci", "neseli"), "arbiter reads the joined labels")
     A.utterance(d, "neyse", "", now=102.0, leaving=False, tired=False)
     check(d["tone"][-1]["tone"] == "notr" and d["tone"][-1]["emin"] is True, "no hal -> notr")
     A.utterance(d, "x", "", now=103.0, leaving=False, tired=False, hal=("uzgun",), hal_emin=False)
@@ -149,8 +145,8 @@ def test_snapshot_build_taze():
 
 
 def test_hakem_bayat_ton():
-    """A stale state entry must not keep steering `hobi:` choices (arbiter freshness, same window as the snapshot)."""
-    from core.mind import arbiter
+    """A stale state entry must not reach her life loop's snapshot (same freshness window as the affect snapshot)."""
+    from core.mind import self_loop
     from soul import mood
     from soul.affect import appraisal as A
 
@@ -164,8 +160,8 @@ def test_hakem_bayat_ton():
             data = mood._load()
             data["tone"] = [{"t": now - 30, "tone": "uzgun", "emin": True}]
             mood._save(data)
-        check(arbiter._eray_tonu(now) == "uzgun", "fresh state read by the arbiter")
-        check(arbiter._eray_tonu(now + A.TON_TAZE_SN + 60) == "", "stale state -> no arbiter tone")
+        check(self_loop._eray_tonu(now) == "uzgun", "fresh state read by her life loop")
+        check(self_loop._eray_tonu(now + A.TON_TAZE_SN + 60) == "", "stale state -> no tone")
     finally:
         mood.flush()
         mood.MOOD_PATH = old
@@ -179,10 +175,7 @@ def test_persona_maddesi():
     p = yaml.safe_load((ROOT / "config" / "persona.yaml").read_text(encoding="utf-8"))
     six = p["identity"].split("### 6.")[1].split("### 7.")[0]
     check("şu anki hâli" in six, "### 6 names the state line")
-    keys = set()
-    for row in p["yasam"]["etkinlikler"].values():
-        keys |= set((row.get("eray_hali") or {}).keys())
-    check(keys and keys <= set(ERAY_HALLERI), f"persona eray_hali keys ⊆ ERAY_HALLERI: {keys - set(ERAY_HALLERI)}")
+    check("yasam" not in p and ERAY_HALLERI, "no hobby catalogue tendencies (her mind reads his state itself)")
 
 
 def test_kalip_yok():
@@ -195,24 +188,6 @@ def test_kalip_yok():
     check(not re.search(r"\d", line), f"no length cap / numbers in the tone line: {line}")
     src = (ROOT / "soul" / "affect" / "snapshot.py").read_text(encoding="utf-8")
     check("kelime" not in src.split("HAL_TAZE_SN")[1].split("def _hal_tr")[0], "no word-count style table")
-
-
-def test_hakem_bileseni():
-    from core.mind import advertisers as AD
-    from core.mind import life
-
-    row = {"ad": "Eray'la uğraşmak", "fiil": "takil", "eray_hali": {"uzgun": -0.8, "sakaci": 0.6, "bilinmez": 1,
-                                                                       "neseli": "x"}}
-    e = life._from_persona("erayla_ugrasmak", row)
-    check(e.eray_hali == {"uzgun": -0.8, "sakaci": 0.6}, f"unknown labels / non-numbers dropped: {e.eray_hali}")
-    check(AD.eray_hali_uyumu(SimpleNamespace(eray_tonlari=()), e) is None, "no state -> no component")
-    check(AD.eray_hali_uyumu(SimpleNamespace(eray_tonlari=("aceleci",)), e) is None, "no tendency -> no component")
-    sad = AD.eray_hali_uyumu(SimpleNamespace(eray_tonlari=("uzgun",)), e)
-    play = AD.eray_hali_uyumu(SimpleNamespace(eray_tonlari=("sakaci",)), e)
-    check(sad.x < 0.5 < play.x, f"uzgun lowers, sakaci lifts: {sad.x} {play.x}")
-    check(sad.kip == "gerekli" and not re.search(r"\d", sad.neden), f"number-free reason: {sad.neden}")
-    real = next(x for x in life.catalog() if x.anahtar == "erayla_ugrasmak")
-    check(AD.eray_hali_uyumu(SimpleNamespace(eray_tonlari=("uzgun",)), real).x < 0.5, "persona: sad lowers teasing")
 
 
 def main():

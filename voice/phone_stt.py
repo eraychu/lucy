@@ -31,6 +31,9 @@ def transcribe(data: bytes, content_type: str = "audio/webm") -> str:
     """Ses baytlarını Türkçe metne çevirir; başaramazsa boş metin döner."""
     if not data or len(data) < MIN_BYTES:
         return ""
+    from core import mic_switch
+    if mic_switch.is_off():   # Eray's microphone switch: no audio leaves for STT (core/mic_switch)
+        return ""
     if not GROQ_API_KEY:
         log.warning("[TELEFON] GROQ_API_KEY yok, telefon sesi çevrilemedi")
         return ""

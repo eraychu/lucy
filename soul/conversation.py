@@ -1,12 +1,15 @@
-"""Konuşma durumu: çeşitlilik + takılma izni (docs/LUCY_KARAKTER_PLANI.md §2.1–2.2).
+"""Konuşma durumu: çeşitlilik + zaman/bağ gerçekleri (docs/LUCY_KARAKTER_PLANI.md §2.1–2.2).
 
 İLKE: Bu modül Lucy'ye CÜMLE yazmaz. Yalnız gerçek durumu bildirir:
-  * Lucy'nin kendi son cümlelerinden çıkan konuşma alışkanlıkları ("son 4 cevabının 3'ü soruyla bitti").
-  * Eray'ın son mesajından, saatten, bağdan ve Lucy'nin öfkesinden çıkan TAKILMA İZNİ (açık/ölçülü/kapalı).
-Ne söyleneceğine LLM karar verir; kod yalnız neyin uygun olduğunu söyler.
+  * Lucy'nin kendi son cümlelerinden çıkan konuşma alışkanlıkları ("son 10 cümlenin 6'sı soruyla bitti", tekrar eden
+    kalıplar; kalıcı kayıttan, `memory_gist.own_lines_prompt` içinden her konuşma yoluna girer).
+  * Düz gerçekler: saat ve Eray'la bağ. Takılma izni / dert ölçümü YOK (eskiden regex ile "kapalı/ölçülü/açık" ve "gece
+    2-6 serbest" derdi; ADR-043/044): Eray'ın hâlini anlama katmanının tonu taşır, ne yapılacağına Lucy karar verir.
+Ne söyleneceğine LLM karar verir; kod yalnız gerçeği söyler.
 """
 from __future__ import annotations
 
+import math
 import re
 import time
 from collections import Counter
@@ -14,21 +17,23 @@ from collections import Counter
 _WORD_RE = re.compile(r"[0-9a-zçğıöşüâîû']+")
 _TAG_RE = re.compile(r"\[[^\[\]\n]{1,80}\]")
 
-# Eray'ın gerçekten zor bir anda olduğunu gösteren ifadeler (takılma KAPANIR).
-_DISTRESS_RE = re.compile(
-    r"(yoruldum|yorgunum|bitkinim|moral(im)? (bozuk|sıfır)|üzgünüm|üzüldüm|çok kötüyüm|kötü hissed|"
-    r"ağlıyorum|ağladım|hastayım|ateşim|başım (çok )?ağrıyor|midem|stres(liyim)?|panik|kaygı|"
-    r"canım yanıyor|sıkıntıdayım|yalnız hissed|kimse yok|vefat|öldü|kaybettim|ayrıldık|kalbim kırıldı|"
-    r"sınavdan kaldım|kovuldum)",
-    re.IGNORECASE,
-)
-# Ciddi/teknik dert: takılma ÖLÇÜLÜ (yardım önce gelir).
-_SERIOUS_RE = re.compile(r"(acil|hemen lazım|çalışmıyor|bozuldu|hata veriyor|sınav(ım)? (yarın|bugün)|teslim)",
-                         re.IGNORECASE)
-
-
 def _clean(text: str) -> str:
     return " ".join(_TAG_RE.sub(" ", str(text or "")).split())
+
+
+# Lines she said again on request or to finish an interrupted sentence (and live watch commentary) are not her habit:
+# the source labels them (`tur`: devam / tekrar / canlı / watch ...); an unknown or missing label is a normal line.
+_NOT_HABIT = frozenset({"devam", "tekrar", "canli", "watch"})
+
+
+def counts_as_habit(label) -> bool:
+    """Does a line with this source label show how she speaks? False for a repeat-on-request / resumed-sentence /
+    live-watch label (format work: tokens of the label, case and Turkish letters folded; no meaning is read)."""
+    toks = _WORD_RE.findall(str(label or "").replace("İ", "i").replace("I", "ı").casefold())
+    return not any(t.translate(_ASCII) in _NOT_HABIT for t in toks)
+
+
+_ASCII = str.maketrans({"ç": "c", "ğ": "g", "ı": "i", "ö": "o", "ş": "s", "ü": "u", "â": "a", "î": "i", "û": "u"})
 
 
 def _first_word(text: str) -> str:
@@ -36,49 +41,108 @@ def _first_word(text: str) -> str:
     return ws[0] if ws else ""
 
 
-def variety_line(recent_lines, window: int = 5) -> str:
-    """Lucy'nin kendi son cümlelerinden konuşma alışkanlığı uyarısı (gerekmiyorsa boş)."""
-    lines = [_clean(x) for x in list(recent_lines or [])[-window:] if _clean(x)]
-    if len(lines) < 3:
+def _toks(text: str) -> list[str]:
+    return _WORD_RE.findall(_clean(text).replace("İ", "i").replace("I", "ı").casefold())
+
+
+def _stem(w: str) -> str:
+    """Turkish endings differ ("oturuyorum" / "oturuyordum"): five letters is enough to see the same word again."""
+    return w[:5] if len(w) > 5 else w
+
+
+def _chunks(lines: list, need: int, offset: int = 0) -> dict:
+    """Two- and three-word chunks (by stem) that occur in at least `need` different lines:
+    {stems: {"lines": {indexes}, "surface": last spelling, "at": time of the last line}}."""
+    found: dict = {}
+    for idx, (text, at) in enumerate(lines, start=offset):
+        toks = _toks(text)
+        seen = set()
+        for n in (3, 2):
+            for i in range(len(toks) - n + 1):
+                span = toks[i:i + n]
+                if sum(len(w) for w in span) < 8:   # "bir şey", "ben de": too common to be a habit of hers
+                    continue
+                key = tuple(_stem(w) for w in span)
+                if key in seen:
+                    continue
+                seen.add(key)
+                e = found.setdefault(key, {"lines": set(), "surface": "", "at": None})
+                e["lines"].add(idx)
+                e["surface"], e["at"] = " ".join(span), at
+    return {k: v for k, v in found.items() if len(v["lines"]) >= need}
+
+
+def _pick_chunks(found: dict, limit: int = 3) -> list:
+    """Longest first; a shorter chunk that only lives inside already-picked lines is dropped."""
+    picked: list = []
+    for key, e in sorted(found.items(), key=lambda kv: (-len(kv[1]["lines"]), -len(kv[0]))):
+        if any(e["lines"] <= p["lines"] and (len(key) <= len(p["key"]) or e["lines"] == p["lines"]) for p in picked):
+            continue
+        picked.append({"key": key, **e})
+        if len(picked) >= limit:
+            break
+    return picked
+
+
+def variety_line(recent_lines, window: int = 10, now: float | None = None) -> str:
+    """Facts about her own speech habits, seen from her recent lines (empty when nothing stands out).
+
+    `recent_lines`: texts, `(text, epoch)` pairs or `(text, epoch, label)` triples, oldest first. Questions, openings and recurring words are judged
+    over the last `window` lines; recurring chunks over everything handed in (the day's lines when they carry times).
+    Nothing here is a phrase list: whatever she keeps repeating is whatever shows up in her own lines."""
+    items = []
+    for x in list(recent_lines or []):
+        text, at = (x[0], x[1]) if isinstance(x, (tuple, list)) else (x, None)
+        if isinstance(x, (tuple, list)) and len(x) > 2 and not counts_as_habit(x[2]):
+            continue   # a repeat on request / a resumed sentence: not a habit
+        c = _clean(text)
+        if c:
+            items.append((c, float(at) if at else None))
+    if len(items) < 3:
         return ""
+    recent = [t for t, _a in items[-window:]]
     notes = []
-    q = sum(1 for x in lines if x.rstrip().endswith("?"))
-    if q >= max(2, len(lines) // 2 + 1):
-        notes.append(f"son {len(lines)} cevabının {q}'i soruyla bitti; bu turda soru sormak zorunda değilsin")
-    openers = Counter(w for w in (_first_word(x) for x in lines) if w)
-    rep = [w for w, n in openers.most_common() if n >= 2]
+    q = sum(1 for x in recent if x.rstrip().endswith("?"))
+    if q >= max(2, len(recent) // 2 + 1):
+        notes.append(f"son {len(recent)} cümlenin {q} tanesi soruyla bitti; bu turda soru sormak zorunda değilsin")
+    need = max(2, math.ceil(len(recent) * 0.3))
+    openers = Counter(w for w in (_first_word(x) for x in recent) if w)
+    rep = [f"«{w}» ({n})" for w, n in openers.most_common(3) if n >= need]
     if rep:
-        notes.append("art arda aynı açılışı kullandın (" + ", ".join(rep[:3]) + "); başka türlü başla")
-    phrases = Counter()
-    for x in lines:
-        ws = _WORD_RE.findall(x.casefold())
-        phrases.update({" ".join(ws[i:i + 3]) for i in range(len(ws) - 2)})
-    stale = [p for p, n in phrases.most_common(3) if n >= 2]
-    if stale:
-        notes.append("tekrarladığın kalıp: «" + "», «".join(stale[:2]) + "»")
+        notes.append("aynı sözcükle başladığın cümleler: " + ", ".join(rep))
+    opened = {w for w, n in openers.items() if n >= need}
+    words: dict = {}
+    for x in recent:
+        for w in {w for w in _toks(x) if len(w) >= 5}:
+            e = words.setdefault(_stem(w), [0, w])
+            e[0] += 1
+            e[1] = w
+    often = [f"«{w}» ({n})" for n, w in sorted(words.values(), key=lambda e: -e[0])
+             if n >= max(3, need) and w not in opened][:3]
+    if often:
+        notes.append("sık dönen sözcüklerin: " + ", ".join(often))
+    chunks = _pick_chunks({**_chunks(items[-5:], 2, max(0, len(items) - 5)), **_chunks(items, 3)})
+    if chunks:
+        timed = [a for _t, a in items if a]
+        span, age_tr = "", None
+        if timed:
+            try:
+                from core.memory_gist import age_tr, duration_tr
+
+                t = time.time() if now is None else float(now)
+                span = f"son {duration_tr(t - min(timed))} içinde "
+            except (ImportError, ValueError, TypeError):
+                span, age_tr = "", None
+        bits = []
+        for c in chunks:
+            tail = f"{len(c['lines'])} cümlede"
+            if c["at"] and span and age_tr:
+                tail += f", en son {age_tr(c['at'], now)}"
+            bits.append(f"«{c['surface']}» ({tail})")
+        notes.append(span + "tekrarladığın kalıplar: " + ", ".join(bits))
     if not notes:
         return ""
     return "[KONUŞMA ÇEŞİTLİLİĞİ] " + "; ".join(notes) + ". Susmak ya da tek kelime de bir cevaptır."
-
-
-def tease_license(user_text: str = "", *, bond: str = "new", anger: float = 0.0,
-                  hour: int | None = None) -> tuple[str, str]:
-    """(seviye, gerekçe). seviye: 'açık' | 'ölçülü' | 'kapalı'."""
-    t = str(user_text or "")
-    if _DISTRESS_RE.search(t):
-        return "kapalı", "Eray zor bir anda görünüyor; dalga geçme, yanında ol"
-    if anger >= 0.75:
-        return "ölçülü", "çok kızgınsın; takılman acımasızlaşmasın"
-    if _SERIOUS_RE.search(t):
-        return "ölçülü", "ciddi/acil bir derdi var; önce yardım, takılma sonra ve hafif"
-    h = time.localtime().tm_hour if hour is None else int(hour)
-    if 2 <= h < 6:
-        return "açık", "gece çok geç; uyumadığı için ona rahatça takılabilirsin"
-    if bond in ("close", "partner"):
-        return "açık", "aranız yakın; saçmaladığında dalga geç, zorbalayabilirsin"
-    if bond == "friend":
-        return "açık", "aranız ısındı; takılabilirsin ama dozunu kaçırma"
-    return "ölçülü", "henüz çok yakın değilsiniz; hafif takıl"
 
 
 def last_user_text() -> str:
@@ -93,11 +157,17 @@ def last_user_text() -> str:
     return ""
 
 
-def prompt_lines(recent_lines, *, bond: str, anger: float, user_text: str | None = None) -> list[str]:
-    """Bilinç bloğuna girecek satırlar."""
-    level, why = tease_license(last_user_text() if user_text is None else user_text, bond=bond, anger=anger)
-    out = [f"[TAKILMA İZNİ] {level} — {why}."]
-    v = variety_line(recent_lines)
-    if v:
-        out.append(v)
-    return out
+_BAG_TR = {"new": "yeni tanışıyorsunuz", "friend": "arkadaşsınız", "close": "yakınsınız", "partner": "çok yakınsınız"}
+
+
+def prompt_lines(recent_lines=None, *, bond: str, anger: float = 0.0, user_text: str | None = None,
+                 hour: int | None = None, minute: int | None = None) -> list[str]:
+    """Bilinç bloğuna girecek satırlar: yalnız düz gerçekler (saat, Eray'la bağ). Eray'ın zor bir anda olup olmadığını,
+    ciddi mi şakacı mı olduğunu kod ölçmez (ADR-043): bunu anlama katmanının ton etiketi (durum satırı) ve Lucy'nin
+    kendi okuyuşu taşır. Konuşma çeşitliliği burada DEĞİL: her konuşma yoluna giren tek kaynak
+    `memory_gist.own_lines_prompt` (kalıcı kayıt, `variety_line` ile). `recent_lines`, `anger`, `user_text` yalnız
+    eski çağrılar için kalır (öfke zaten duygu bölümünde)."""
+    now = time.localtime()
+    h = now.tm_hour if hour is None else int(hour)
+    m = now.tm_min if minute is None else int(minute)
+    return [f"[ZAMAN VE BAĞ] Saat {h:02d}:{m:02d}; Eray'la bağınız: {_BAG_TR.get(str(bond), str(bond))}."]

@@ -38,7 +38,11 @@ SYSTEM = (
     "verebilmesi için anlamı eksiksiz ve dürüst çıkarırsın.\n"
     "Alanlar:\n"
     "- kime: \"lucy\" (söz Lucy'ye), \"baska\" (telefondaki/odadaki birine, videoya), \"kendi\" (kendi kendine "
-    "söylenme), \"belirsiz\".\n"
+    "söylenme), \"belirsiz\". Bağlamda sana_soylenmeyenler varsa bunlar mikrofonun az önce duyduğu ve Lucy'ye "
+    "söylenmediği anlaşılan sözlerdir (saat, söz, kime): Eray'ın yanında ya da hattında biri olduğunu, süren bir "
+    "konuşmayı gösterir. O konuşmanın devamı olan söz yine o kişiyedir; Lucy'den üçüncü kişi olarak söz eden, onu "
+    "birine anlatan cümle de Lucy'ye değil o kişiyedir. Eray Lucy'ye dönüp ondan bir şey ister ya da ona bir şey "
+    "sorarsa söz Lucy'yedir.\n"
     "- anlam: Eray'ın ne demek istediği; ironi, şaka, olumsuzlama, alıntı, ima dahil, TEK KISA cümleyle (bağlamı "
     "tekrar anlatma; ayrıntı diğer alanlara yazılır).\n"
     "- beklenti: Eray'ın Lucy'den şimdi ne beklediği (yoksa boş).\n"
@@ -73,7 +77,10 @@ SYSTEM = (
     "aktarmak, olumsuzlamak (\"yorum yapma demedim\"), şaka ya da şikâyet bir değişiklik isteği değildir. "
     "otur/uzan/kalk yalnız Lucy'nin BULUNDUĞU YERDE duruşunu kalıcı değiştirmesidir (\"otur öyle kal\", \"yan yat öyle "
     "kal\"). Bir yere gitmek ya da bir şeyin üstüne/kenarına oturmak (\"pencerenin üstüne otur\") durum değişikliği "
-    "DEĞİLDİR (hızlı iş: beden sit_on_window). Ek türler: uyu (seslenene kadar uyku/bekleme moduna geç), programi_kapat "
+    "DEĞİLDİR (hızlı iş: beden sit_on_window). Ek türler: uyu (Eray Lucy'nin seslenene kadar uyumasını / dinlemeyi bırakmasını istiyor: \"hadi uyu\", \"biraz "
+    "dinlen artık\", \"uyku moduna geç\", \"ben yatıyorum sen de yat\", \"tamam sus da uyu\"; Eray'ın KENDİ uykusundan söz "
+    "etmesi — \"uykum var\", \"uyuyamıyorum\", \"dün az uyudum\" — ya da uyku hakkında soru bir uyu isteği değildir), "
+    "programi_kapat "
     "(YALNIZ Eray Lucy'nin/programın kapanmasını açıkça isterse), durdur (Lucy'nin şu an yaptığı konuşmayı/işi "
     "tamamen kesmesi), beklet (Lucy'nin şu an yaptığı işi ya da konuşmayı geçici olarak durdurup Eray'ı beklemesi; "
     "sonra sürecek. Lucy bir iş yaparken Eray ONA beklemesini ya da kısa bir an durmasını söylüyorsa (\"hop, bi "
@@ -100,8 +107,13 @@ SYSTEM = (
     "vazgec yaz), rica (Eray Lucy'nin bir davranışını bundan sonra DAHA ÇOK ya da "
     "DAHA AZ yapmasını AÇIKÇA İSTİYOR, ya da eski haline dönmesini istiyor; ör. daha çok yorum yapması, bu kadar "
     "küsmemesi, daha çok gezinmesi; \"eskisi gibi ol\" → davranis genel, yon eski_haline). Bir davranışını sevdiğini, "
-    "beğendiğini ya da ondan hoşlandığını söylemek İSTEK DEĞİLDİR (bu bir duygu paylaşımıdır, tutum'a yazılır). rica için davranis (genel, konusma, yorum, seslenme, ic_ses, anlatim, hareket, jest, kuslik, saka, silme) ve "
-    "yon (artir, azalt, eski_haline) zorunlu. davranis silme: Eray, Lucy'nin onun şeylerini KALICI silmeden önce ne kadar "
+    "beğendiğini ya da ondan hoşlandığını söylemek İSTEK DEĞİLDİR (bu bir duygu paylaşımıdır, tutum'a yazılır). rica için davranis (genel, konusma, yorum, seslenme, ic_ses, anlatim, hareket, jest, kuslik, saka, silme, uslup) ve "
+    "yon (artir, azalt, eski_haline) zorunlu. davranis uslup: Eray Lucy'nin cevaplarının BİÇİMİNİ düzeltiyor (ne kadar "
+    "uzun, ne kadar yüksek ya da sert sesle, ne kadar çekinceli, ne kadar soru sorarak; ör. \"uzun uzun anlatma\", "
+    "\"bağırma\"); ne sıklıkta konuştuğu değildir (o konusma). rica ve sessizlik için alinti (sözden isteği gösteren "
+    "kısım, HARFİYEN) ve yerine (liste: bağlamda kipler.gecerli_ricalar'daki, bu istekle çelişen ya da onun yerine "
+    "geçen ya da Eray'ın kaldırdığı rica_id'ler; yoksa []; birbirini tamamlayan ricaları yazma) zorunlu. "
+    "davranis silme: Eray, Lucy'nin onun şeylerini KALICI silmeden önce ne kadar "
     "sorması gerektiğini söylüyor (azalt = daha az sor / sormadan yap, ör. \"temp'i sorma\"; artir = daha çok sor, ör. "
     "\"fotoğrafları silmeden hep sor\"); hangi şeyler için olduğunu ayrinti'ya yaz. O an tek seferlik verilen silme izni ("
     "\"evet sil\") rica değildir; ileriye dönük söz (\"bunu bir daha sorma\") ricadır. "
@@ -132,11 +144,14 @@ SYSTEM = (
     "turn_around=arkanı dön, come_back=geri gel, run_away=uzaklaş, run=koş, walk=yürü; bu listede olmayan hareket "
     "beden değildir: ayağa kalkmak, olduğu yerde oturmak ya da uzanmak durum_degisikligi kalk/otur/uzan'dır; git için "
     "Eray'ın Lucy'nin ŞİMDİ geçmesini istediği yer: sol_ekran, sag_ekran, diger_ekran (başka ekran, yönü belli değil) "
-    "ya da bos_yer (boş bir yer). git, Eray'ın Lucy'den bir yere geçmesini doğrudan istemesidir (\"sol ekrana geçer "
+    "bos_yer (boş bir yer), kenara_cekil (yolundan bir kenara/köşeye çekil), ortaya_gel (ekranın ortasına gel) ya da "
+    "yaklas (çalıştığı pencerenin yanına gel). git, Eray'ın Lucy'den bir yere geçmesini doğrudan istemesidir (\"sol ekrana geçer "
     "misin\"; Lucy \"sol ekrana geçeyim mi?\" diye sorduktan sonra \"geç\" ya da \"olur\"); serbestçe dolaşmasına "
     "izin vermek ya da onu gezinmeye davet etmek git değil durum_degisikligi gezinebilirsin'dir). Öğede "
     "yalnız ad ve nesne olur. hizli_eylem'e koyduğun işi "
-    "hedeflere tekrar yazma. Bir şeyi sevdiğini ya da anlattığını söylemek (\"dans etmeyi severim\") istek değildir.\n"
+    "hedeflere tekrar yazma. Bir şeyi sevdiğini ya da anlattığını söylemek (\"dans etmeyi severim\") istek değildir. "
+    "ses_ac/ses_kis yalnız bir adımlık istektir (\"biraz aç\", \"sesi kıs\"); belli bir düzey istenirse (\"yüzde 35 "
+    "olsun\", \"sesi 30 yap\") bu ses_ac/ses_kis DEĞİLDİR, hedeflere yazılır (bir tuş adımı o düzeye getirmez).\n"
     "- hedefler: Eray'ın BU SÖZDE yeni istediği işler listesi; her öğe: eylem, nesne, kisitlar (ör. \"bugünkü\", "
     "\"kendi kanalından\", \"fragman değil oynanış\", \"öncekinin yerine\"), yetenek (işin Lucy'nin hangi yeteneğiyle "
     "yapılacağı; yalnız şunlardan biri: " + _capability_lines() + "), guncel (true/false: Eray en yeni ya da güncel "
@@ -145,7 +160,14 @@ SYSTEM = (
     "yoksa null; hangi iş olduğu belli değilse yazma, netlestir'e sor), oncelik (\"hemen\": Eray bu yeni işin sıradaki "
     "işlerden önce, şimdi yapılmasını istiyor; yoksa boş). Lucy'nin şu an zaten yaptığı işi (bağlamda lucy_su_an) "
     "onaylamak, beklemek ya da \"tamam\" demek yeni hedef değildir; o işi buraya tekrar yazma. Sohbet etmek, fikir "
-    "sormak, bir şey anlatmak ya da Lucy'nin zaten bildiği bir şeyi sormak hedef değildir. Lucy bir iş yaparken ya "
+    "sormak, bir şey anlatmak ya da Lucy'nin zaten bildiği bir şeyi sormak hedef değildir. Lucy'nin NASIL konuştuğuna "
+    "dair söz (\"bağırma\", \"sakin konuş\", \"niye bağırıyorsun\") onun üslubuna dair bir sözdür (tutum elestiri "
+    "ve/veya rica davranis uslup); bir araç ya da iş gerektirmez, hedef değildir. Yalnız Eray Lucy'nin konuşma "
+    "sesinin düzeyini AÇIKÇA ayarlamasını isterse (\"sesini biraz kıs\", \"%70 yap\") bu bir ayar işidir (yetenek "
+    "sistem); çalan müziğin/videonun/oyunun sesi ise medyadır. Ama cevap Eray'ın "
+    "ekranında ŞU AN görünen bir şeye bağlıysa (ona işaret ediyor, bir ayarı/seçeneği/menüyü/yazıyı gösterip "
+    "hangisi ya da ne olduğunu soruyor, \"şu\", \"bak\", \"bu\" diyor; bağlamdaki ekran ve eray_etkinligi "
+    "buna uyuyorsa) Lucy bunu bilemez, bakması gerekir: bunu hedefe yetenek ekran ile yaz. Lucy bir iş yaparken ya "
     "da Eray'ın sözüne cevap hazırlarken (bağlamda lucy_su_an) Eray yeni bir şey isterse, Eray şu anki işi "
     "bırakmasını açıkça istemedikçe bu, şu anki işi bırakmak DEĞİLDİR: vazgec ya da durdur yazma, yeni isteği "
     "hedeflere yaz (şu anki iş sürer, yeni istek ona eklenir; ilgili ya da ilgisiz olması fark etmez). vazgec/durdur "
@@ -162,9 +184,14 @@ SYSTEM = (
     "Tutum YALNIZ soz alanındaki bu sözün kendisinden okunur: son_konusma'daki önceki bir hakaret, sitem, sevgi ya da "
     "özür bu söze taşınmaz (o söz kendi turunda zaten işlendi). Eray hakaretten ya da sitemden sonra nötr bir istek, "
     "soru ya da iş söylüyorsa bu sözün tutumu []'dir; Lucy'nin hâlâ kırgın olması da bu sözün tutumu değildir. "
-    "Her öğe: tur (yalnız: hakaret=Lucy'ye hakaret ya da aşağılama; Eray'ın LUCY'NİN KENDİSİNE kızdığını, "
-    "sinirlendiğini ya da ondan bıktığını söyleyen sitemi ya da şikâyeti de hakarettir, siddet sözün sertliğidir "
-    "(hafif sitem düşük, ağır söz yüksek), kucumseme=Lucy'yi 'sadece bir program/robot' diye küçümseme, sevgi=Lucy'ye sevgi/iltifat, "
+    "Her öğe: tur (yalnız: hakaret=Lucy'yi KİŞİ olarak aşağılayan, değersizleştiren ya da ona sövüp saygısızlık "
+    "eden söz (kanit o aşağılayan kısımdır; yalnız isteği ya da şikâyeti gösteren kısım hakaret kanıtı olamaz), "
+    "siddet sözün sertliği; elestiri=Eray Lucy'nin bir davranışını, çalışma ya da konuşma biçimini düzeltiyor, "
+    "şikâyet ediyor ya da değiştirmesini istiyor (\"bana sürekli sorma\", \"bağırma\"): sinirli, bıkkın ya da "
+    "sert söylese de bu Lucy'ye bilgi vermektir, hakaret DEĞİLDİR; sertliği ton'a ve siddet'e yazılır; "
+    "bu düzeltme Lucy'nin bundan sonra nasıl davranmasını/konuşmasını da istiyorsa AYRICA durum_degisikligi'ne rica "
+    "(davranis uslup, yon azalt/artir) olarak yazılır ki iz kalsın; "
+    "kucumseme=Lucy'yi 'sadece bir program/robot' diye küçümseme, sevgi=Lucy'ye sevgi/iltifat, "
     "ozur=Lucy'den özür, tesekkur=Lucy'ye teşekkür, saka=Lucy'yle şakalaşma/gülme, ayrilma=Eray birazdan "
     "bilgisayardan ayrılacağını söylüyor, yorgunluk=Eray yorgun, üzgün ya da keyifsiz olduğunu söylüyor, "
     "ilgisizlik=Eray Lucy'yi bağlamında geçiştiriyor ya da ona ilgisiz kısa cevaplar veriyor: Lucy kendinden bir şey "
@@ -174,7 +201,7 @@ SYSTEM = (
     "kurcalama=Eray Lucy'nin KENDİ şeylerine baktığını, okuduğunu ya da onları değiştirdiğini söylüyor: günlüğü, "
     "yazdığı şiir/eser, klasörü ya da arşivi; geçmiş ya da şimdiki bir olay olarak, ör. \"günlüğünü okudum\", "
     "\"şiirine baktım\". Bir şeyi SORMAK (\"klasörüne bakayım mı?\", \"günlük tutar mısın?\", \"günlüğüne yazdın mı?\") "
-    "kurcalama DEĞİLDİR; kurcalama'ya ayrıca konu yaz: gunluk, eser, arsiv ya da diger), "
+    "kurcalama DEĞİLDİR; baktığını ya da okuduğunu İNKÂR etmek de (\"günlüğünü hiç okumadım\") kurcalama değildir; kurcalama'ya ayrıca konu yaz: gunluk, eser, arsiv ya da diger), "
     "kanit (bu sözden, soz alanından harfiyen kısa alıntı: tutumu gösteren kısım; son_konusma'dan alıntı yapma), "
     "siddet (0-1; "
     "özürde samimiyet: hatayı sahiplenen içten özür yüksek, 'ama'lı ya da geçiştirme özür düşük; ilgisizlikte ne kadar "
@@ -186,6 +213,21 @@ SYSTEM = (
     "deyim ('canım sıkıldı') kendi başına hakaret ya da sevgi DEĞİLDİR.\n"
     "- guncel_bilgi_gerekir: Eray'ın istediği işi ya da sorduğu soruyu doğru karşılamak için ŞART olan güncel dünya "
     "bilgisi (ör. bugünkü kur, bugün çıkan video). Sohbet, yakınma ya da görüş paylaşımında boş.\n"
+    "- derinlik: Lucy'nin bu söze iyi karşılık vermek için ne kadar düşünmesi gerektiği; yalnız az, orta ya da derin. "
+    "az: gündelik sohbet, kısa bir tepki ya da açıkça tarif edilmiş tek ve basit bir iş. orta: sıradan bir soru ya da "
+    "birkaç adımlı bir iş. derin: gerçek akıl yürütme isteyen şey (tavsiye, görüş, plan, karşılaştırma, çözülecek bir "
+    "sorun), belirsiz ya da çok adımlı bir iş, Eray'ın dosyalarına ya da verisine dokunan ya da geri alınamayacak bir "
+    "iş. Kelimeye değil işin kendisine bak.\n"
+    "- is_sonucu_sorusu: true/false. YALNIZ bağlamda lucy_su_an varsa (Lucy şu an bir iş yürütürken Eray araya "
+    "girdiyse) anlamlıdır; yoksa false. Eray'ın sözü o işin KENDİ konusuna ya da sonucuna dair bir soruysa true: "
+    "cevabı tam da şu an yürüyen işin üretmekte olduğu şeydir ve iş bitmeden doğru verilemez (ör. iş bir "
+    "araştırmaysa, Eray'ın araştırılan şeyi tekrar sorması ya da aynı sorunun cevabını istemesi). Eray'ın Lucy'ye "
+    "seslenmesi, dikkatini istemesi, selamlaması, işin DURUMUNU sorması (\"bitti mi\", \"ne yapıyorsun\"), işle "
+    "ilgisiz bir soru, istek ya da duygu paylaşımı false. Kelimeye değil, cevabın yürüyen işten mi çıkacağına bak.\n"
+    "- duzeltmeler: yalnız kaynak ses ise: sözde bağlama (son konuşma, ekran, etkinlik, bildiğin adlar) uymayan, "
+    "yanlış duyulmuş gibi duran kelime varsa liste, yoksa boş liste (çoğu sözde boştur; uydurma, yalnız bağlam "
+    "bir okuma gösteriyorsa yaz; kastedileni önce son konuşmada geçen sözcükler ve ekrandaki adlar arasında, ses benzerliğiyle ara, orada yoksa yazma). Her öğe: duyulan (sözdeki kelime/öbek, HARFİYEN), kastedilen (büyük olasılıkla "
+    "ne demek istendiği), guven (0-1). Lucy'ye seslenirken kullanılan ad biçimleri (kime zaten lucy) düzeltme sayılmaz, listeye yazma.\n"
     "- guven: 0-1, anlamdan ne kadar emin olduğun.\n"
     "- netlestir: emin değilsen Lucy'nin Eray'a sorması gereken şey (yoksa boş).\n"
     "Söz konuşma tanıma metnidir; yanlış duyulmuş kelimeler olabilir. Bağlamda \"duyma\" varsa söz düşük güvenle "
@@ -223,6 +265,47 @@ def _log(level: str, msg: str) -> None:
         _swallowed()
 
 
+def _classes(module: str, *names: str) -> tuple:
+    """Exception classes of an optional library (those that exist; none if it is not installed)."""
+    try:
+        mod = __import__(module)
+        return tuple(c for c in (getattr(mod, n, None) for n in names) if isinstance(c, type))
+    except ImportError:
+        return ()
+
+
+def _worth_retrying(exc: Exception) -> bool:
+    """A failed understanding call (the whole provider chain failed) is tried once more ONLY when a second try can
+    succeed within moments: a dropped / refused connection (also a connect timeout), an overloaded provider or a 5xx
+    (incl. 529). Not a read timeout (a second wait would double the worst-case turn latency), not a 4xx / rate limit
+    (the slots are cooling down), not an unknown error, and not when the call was held back on purpose or could not
+    have gone out: the spend pause, the runaway fuse, the offline gate. Decided by exception type / status code."""
+    try:
+        from core import llm_gateway
+        from core.budget_pause import BudgetPaused
+    except ImportError:
+        return False
+    if isinstance(exc, (llm_gateway.RunawayLoop, llm_gateway.Offline, BudgetPaused)):
+        return False
+    status = getattr(exc, "status_code", None)
+    if isinstance(status, int):
+        return status >= 500
+    chain: list[BaseException] = []
+    e: BaseException | None = exc
+    while e is not None and len(chain) < 4 and e not in chain:   # SDKs wrap the transport error as __cause__
+        chain.append(e)
+        e = e.__cause__ or e.__context__
+    if any(isinstance(x, _classes("httpx", "ConnectTimeout")) for x in chain):
+        return True   # never reached the server: a connection error
+    timeouts = ((TimeoutError,) + _classes("httpx", "TimeoutException") + _classes("openai", "APITimeoutError")
+                + _classes("anthropic", "APITimeoutError"))
+    if any(isinstance(x, timeouts) for x in chain):
+        return False
+    conn = ((ConnectionError,) + _classes("httpx", "NetworkError", "ProtocolError")
+            + _classes("openai", "APIConnectionError") + _classes("anthropic", "APIConnectionError"))
+    return any(isinstance(x, conn) for x in chain)
+
+
 def understand(text: str, source: str = "voice", pending: list | None = None, context: dict | None = None,
                hints: dict | None = None, model: str | None = None) -> Anlam | None:
     """Sözü bağlamıyla anla. Anlaşılamazsa None (→ iş kararı yok). `hints`: ek sinyaller (ör. duyma güveni).
@@ -245,9 +328,12 @@ def understand(text: str, source: str = "voice", pending: list | None = None, co
     ]
     # Tur 5: `vazgec.is_id` yalnız bağlamda listelenen açık işlerden biri olabilir (uydurma kimlik → None).
     is_ids = {str(j.get("is_id")) for j in (ctx.get("acik_isler") or []) if isinstance(j, dict) and j.get("is_id")}
+    rica_ids = {str(r.get("rica_id")) for r in ((ctx.get("kipler") or {}).get("gecerli_ricalar") or [])
+                if isinstance(r, dict) and r.get("rica_id")}   # 2026-12-08: `yerine` may only name these
+    note_next = False   # the retry carries RETRY_NOTE only after an invalid / cut output, not after a failed call
     for attempt in range(RETRIES + 1):
-        msgs = messages if attempt == 0 else [
-            messages[0], {"role": "user", "content": messages[1]["content"] + "\n\n" + RETRY_NOTE}]
+        msgs = [messages[0], {"role": "user", "content": messages[1]["content"] + "\n\n" + RETRY_NOTE}] if note_next \
+            else messages
         t0 = time.monotonic()
         try:
             from core import llm_gateway
@@ -261,15 +347,20 @@ def understand(text: str, source: str = "voice", pending: list | None = None, co
             raw = choice.message.content or ""
             finish = str(getattr(choice, "finish_reason", "") or "")
         except Exception as exc:  # noqa: BLE001 — model yoksa anlama yok; iş kararı da yok (güvenlik tabanı)
-            _log("warning", f"anlaşılamadı ({type(exc).__name__}: {str(exc)[:80]}) | söz: {söz[:80]}")
+            retry = attempt < RETRIES and _worth_retrying(exc)
+            _log("warning", f"anlaşılamadı ({type(exc).__name__}: {str(exc)[:80]}) | söz: {söz[:80]}"
+                            + (" | yeniden deneniyor" if retry else ""))
+            if retry:
+                continue
             return None
         secs = time.monotonic() - t0
-        anlam = parse(raw, is_ids=is_ids)
+        anlam = parse(raw, is_ids=is_ids, rica_ids=rica_ids)
         if anlam is not None:
             again = f" | yeniden deneme {attempt}" if attempt else ""
             _log("info", f"{secs:.2f} sn | söz: {söz[:80]} | {anlam.summary()}{again}")
             return anlam
         cut = " (yarıda kesildi)" if finish == "length" else ""
+        note_next = True
         sonra = "yeniden deneniyor" if attempt < RETRIES else "vazgeçildi"
         _log("warning", f"geçersiz anlam çıktısı{cut} ({secs:.2f} sn, deneme {attempt + 1}, {len(raw)} karakter, "
                         f"{sonra}) | söz: {söz[:80]} | çıktı: {raw[:160]!r} … {raw[-80:]!r}")

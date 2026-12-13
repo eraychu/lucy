@@ -1,0 +1,5 @@
+{"id":"own_a2_small_wave","title":"Rahat küçük el sallama","meaning":{"does":"Sağ elini omuzdan biraz yukarı kaldırıp önkoluyla hafifçe sağa sola sallar.","short":"küçük el sallar","you_did":"rahatça el salladım","feelings":["sıcak"],"fit":{"relaxed":0.6},"kind":"jest"},
+"layer":"upper","tempo":110,"steps":[
+{"beats":1,"ease":"soft","hand_r":{"at":"shoulder_r","offset":[0.25,0.45,0.15],"elbow":"down","palm":"forward"},"fingers_r":"open","head":{"tilt":0.15},"expr":{"happy":0.7}},
+{"repeat":3,"decay":0.9,"steps":[{"beats":0.45,"sweep_r":0.6,"wrist_r":{"side":0.3}},{"beats":0.45,"sweep_r":-0.4,"wrist_r":{"side":-0.3}}]},
+{"beats":0.6,"hold":0.2,"sweep_r":0}]}

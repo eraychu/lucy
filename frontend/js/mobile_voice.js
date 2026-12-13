@@ -121,11 +121,13 @@ export function createVoice({ getContext, onSegment, onState, isPlaying, onBarge
   return {
     async startHands() { await open(); mode = 'hands'; onState('hands'); },
     stopHands() { if (recording) finish(false); mode = 'off'; closeMic(); onState('idle'); },
+    // Eray's microphone switch went off: let go of the device at once and throw away anything recorded (nothing is sent).
+    kill() { pttHeld = false; mode = 'off'; closeMic(); onState('idle'); },
     async pttStart() {
       if (mode === 'hands') return;  // eller serbest zaten dinliyor
       pttHeld = true;
       await open();
-      if (!pttHeld) return;  // basış parmak kalkmadan önce izin penceresi yüzünden bitti
+      if (!pttHeld) { if (mode === 'off') closeMic(); return; }  // parmak kalktı (ya da mikrofon anahtarı kapandı): aygıtı bırak
       mode = 'ptt';
       beginRec(performance.now());
       if (isPlaying()) onBarge();  // konuşmak için basınca Lucy sussun

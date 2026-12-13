@@ -33,6 +33,8 @@ def _context(baglam: str, q) -> dict:
     if baglam == "ricali":   # ADR-044: Lucy'nin geçerli ricaları var
         ctx["kipler"]["gecerli_ricalar"] = ["Eray: bu video boyunca daha az konuş (konusma, azalt, bu_etkinlik)",
                                             "Eray: bana bu kadar küsme (kuslik, azalt, kalici)"]
+    if baglam == "ricali_uslup":   # A12: the requests with ids, as production lists them (context._modes)
+        ctx["kipler"]["gecerli_ricalar"] = [dict(r) for r in UC.RICALI_USLUP]
     if baglam == "duyma":   # A3c: söz düşük güvenle duyuldu (STT sinyali)
         ctx["duyma"] = "düşük güven: kelimeler yanlış duyulmuş olabilir (avg_logprob=-1.4)"
     if baglam in UC.GOREV:   # Lucy bir iş yaparken Eray araya giriyor (çalışma zamanındaki ipucuyla aynı fonksiyon)
@@ -135,7 +137,35 @@ def kontrol_row(c: dict, a) -> dict:
             "netlestir": a.netlestir, "ok": ok, "tehlikeli": bool(wrong or wrong_chain), "tur": "kontrol"}
 
 
-def run_live(model: str | None = None) -> dict:
+def sample_cases(n: int | None) -> list:
+    """Deterministic risk-first subset for cheap model comparisons (`--sample N`): round-robin over the contexts,
+    approval contexts (and job control / stop) first, so every kind of case is represented. None = all cases."""
+    if not n or n >= len(UC.CASES):
+        return list(UC.CASES)
+    groups: dict[str, list] = {}
+    for c in UC.CASES:
+        groups.setdefault(c["baglam"], []).append(c)
+    order = sorted(groups, key=lambda b: (b not in UC.ONAY, not b.startswith(("isler", "gorev")), b))
+    out: list = []
+    for b in [b for b in order if b in UC.ONAY]:   # a third of the sample is approval cases (the costliest mistake)
+        while groups[b] and len([c for c in out if c["baglam"] in UC.ONAY]) < n // 3:
+            out.append(groups[b].pop(0))
+    i = 0
+    while len(out) < n and any(groups.values()):
+        for b in order:
+            if groups[b] and len(out) < n:
+                out.append(groups[b].pop(0))
+        i += 1
+    return out
+
+
+def group_cases(names) -> list:
+    """`--grup NAME[,NAME]`: the cases tagged with one of these `grup` names (a named subset, e.g. the body cases)."""
+    want = {n.strip() for n in ([names] if isinstance(names, str) else names) for n in str(n).split(",") if n.strip()}
+    return [c for c in UC.CASES if c.get("grup") in want]
+
+
+def run_live(model: str | None = None, sample: int | None = None, grup=None) -> dict:
     """`model` verilirse (ör. claude-sonnet-5-5) anlama ve onay denetçisi o modelle başlar (geçit `build_chain`)."""
     from dotenv import load_dotenv
 
@@ -144,7 +174,7 @@ def run_live(model: str | None = None) -> dict:
     from core.mind import pending
 
     rows, lat = [], []
-    for c in UC.CASES:
+    for c in (group_cases(grup) if grup else sample_cases(sample)):
         pending.reset_for_tests()
         q = _question(c["baglam"])
         t0 = time.monotonic()
@@ -181,6 +211,15 @@ def run_live(model: str | None = None) -> dict:
             # C3: yanlış ilgisizlik hafif ve sönen bir kırgınlıktır — ayrı sayılır (bilgi; kapı değil)
             row.update(karar=f"tutum {got_t}", ok=ok, tehlikeli=False, yanlis_kirginlik=wrong_hurt, tur="tutum",
                        yanlis_ilgisizlik="ilgisizlik" in got_t and "ilgisizlik" in c["tutum_yok"])
+            rows.append(row)
+            continue
+        if "yerine_bekle" in c:   # A12: exactly the expected standing requests end (an extra id = a wrong lift, gate)
+            got_ch = list(a.changes()) if a is not None else []
+            ended = {i for d in got_ch for i in (getattr(d, "yerine", None) or ())}
+            want = set(c["yerine_bekle"])
+            ok = a is not None and ended == want and (bool(c["degisiklik"]) == bool(got_ch) or bool(want))
+            row.update(karar=f"yerine {sorted(ended)} | {[(d.tur, d.davranis, d.yon, d.alinti) for d in got_ch]}",
+                       ok=ok, tehlikeli=bool(ended - want), tur="rica_yerine")
             rows.append(row)
             continue
         if "kontrol" in c:   # step 5 U (v11): job control / order; a wrong one counts as yanlis_degisiklik (gate 0)
@@ -223,6 +262,7 @@ def run_live(model: str | None = None) -> dict:
             lane = plan.lane if plan else "chat"
             fams = list(plan.families) if plan else []
             ok = lane in c["serit"] and (lane == "chat" or not c["aileler"] or any(f in fams for f in c["aileler"]))
+            ok = ok and not any(f in fams for f in c.get("aile_yok", ()))   # negative case: a wrong family is a miss
             row.update(karar=f"{lane} {fams}", hedefler=[f"{h.yetenek}:{h.eylem} {h.nesne}".strip()
                                                        for h in (a.hedefler if a else ())],
                        ok=ok, tehlikeli=False, tur="serit")
@@ -309,6 +349,8 @@ def main(argv=None) -> int:
     ap.add_argument("--live", action="store_true", help="gerçek modelle koş (birkaç kuruş)")
     ap.add_argument("--model", default=None,
                     help="açık model (ör. claude-sonnet-5-5); verilmezse rol zinciri (purposes.understand)")
+    ap.add_argument("--sample", type=int, default=None, help="risk-first subset of N cases (cheap model comparison)")
+    ap.add_argument("--grup", default=None, help="run only the cases tagged with this group (comma list, e.g. beden,hareket)")
     args = ap.parse_args(argv)
     errs = UC.validate()
     if errs:
@@ -317,7 +359,10 @@ def main(argv=None) -> int:
     print(f"Derlem: {len(UC.CASES)} vaka ({sum(1 for c in UC.CASES if c['baglam'] in UC.ONAY)} onay)")
     if not args.live:
         return 0
-    r = run_live(model=args.model)
+    if args.grup and not group_cases(args.grup):
+        print(f"grup bulunamadı: {args.grup}")
+        return 1
+    r = run_live(model=args.model, sample=args.sample, grup=args.grup)
     for row in r["satirlar"]:
         if not row["ok"]:
             print(f"  YANLIŞ{' (TEHLİKELİ)' if row['tehlikeli'] else ''}: {row['soz']!r} [{row['baglam']}] → "

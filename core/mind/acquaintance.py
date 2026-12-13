@@ -14,7 +14,7 @@ boundary evaluation (one model call per meaningful boundary, T3/T4) reads it, tu
   (`close_unanswered`) or a `sus`; `yuklu` (loaded) = an Eray turn carrying `tutum`, `degisiklikler` or
   `oneri_cevabi`. Everything else is neutral and alone never asks for an evaluation (`has_new_evidence`).
 - Privacy (Y1 D15): a meeting (`görüşme`) or a paused Omni records nothing; raw lines are capped; evaluated evidence
-  is deleted; nothing here goes to `life_review`, `data/life.json` or the observation log.
+  is deleted; nothing here goes to `data/life.json` or the observation log.
 - Single writer: this module owns `data/acquaintance.json` (`JARVIS_ACQUAINTANCE_FILE`). It never calls rapport,
   initiative, will or a model while holding its lock (the situation is read before the lock is taken).
 - Persistence: appends happen in memory, the file is written by a debounced timer (`core/activity` pattern) with
@@ -22,7 +22,7 @@ boundary evaluation (one model call per meaningful boundary, T3/T4) reads it, tu
 - FENCE (T3/T4): a wipe calls `clear_all()` first (bumps `generation()` under `_APPLY_LOCK`); an evaluation applies
   only if the generation it started with is unchanged. `rapport.reset` does so (T3); `forget_everything` is T4.
 - Boundary evaluation (T3, `evaluate`): one isolated call, purpose `tanima` (own fuse / 90 s timeout / usage line;
-  Y1 D15: never merged into `life_review`). Fixed prompt prefix, the evidence declared data (`<dis_veri>`), schema
+  Y1 D15: kept apart from her life record). Fixed prompt prefix, the evidence declared data (`<dis_veri>`), schema
   `{"tanima": {"ogrendiklerim": [...]}, "hatiralar": [...]}`. Validation is structural (rules a-e in `validate`);
   impressions go through `rapport.apply_batch` with `kaynak="tanima:<model>"`, memories through an injected sink
   (T4 wires `hatiralar.add`); evidence refs `<eval_id>:<id>` are stable across a crash (no double apply).
@@ -56,8 +56,13 @@ FLUSH_DELAY_SEC = 1.0     # engineering: debounced save
 
 # LUCY_SPOKE sources that are not spontaneous lines (a chat reply is an answer to Eray, not something he reacts to).
 _NOT_SPONTANEOUS = frozenset({"chat"})
-# arbiter decision types Eray can see; "soz" arrives as LUCY_SPOKE, "ic"/"hic" have nothing to react to.
-_VISIBLE_DECISIONS = frozenset({"beden", "ifade", "el"})
+# Her life loop's decision kinds Eray can see (`YASAM_KARAR` v2); a line arrives as LUCY_SPOKE, a notebook write or a
+# look has nothing to react to.
+_VISIBLE_DECISIONS = frozenset({"jest", "git", "izle", "is"})
+# Eray's stance (`mood.signals_to_hits`) -> reaction polarity: plus = joke, affection, thanks, apology; minus = insult
+# (by strength), the AI label, ignoring, a short reply.
+_ARTI = ("joke", "affection", "thanks", "apology")
+_HAKARET_TAVAN = 3.0   # engineering: signals_to_hits gives an insult 1..3
 _DONE = frozenset({"yapildi", "basladi"})
 # Understanding change types that silence Lucy (catalog membership, not words).
 _SUSTURAN = frozenset({"sessizlik", "durdur", "anlatim_kapat"})
@@ -365,6 +370,13 @@ def note_eray_turn(anlam, text: str, applied: list | None = None, heard_at: floa
     if anlam is None:
         return None
     t = " ".join(str(text or "").split())
+    try:   # a test-driver turn is not Eray: no impression of him is built from it (2026-11-29)
+        from core import self_knowledge
+
+        if self_knowledge.is_driver_text(t):
+            return None
+    except ImportError:
+        _swallowed()
     degisiklikler = _applied_changes(anlam, applied)
     oneri = _proposal(anlam, t)
     if anlam.kime != "lucy" and not degisiklikler and oneri is None:
@@ -614,7 +626,7 @@ def _izlenim_satiri(i) -> str:
 def build_prompt(evidence: list[dict], impressions: list, requests: list,
                  affect_context: list | None = None) -> list[dict]:
     """Fixed system prefix + variable user part. Every variable part is declared data (`<dis_veri>` via
-    `core.redline.icerik.sar`). Nothing here reaches `life_review` or `data/life.json` (Y1 D15)."""
+    `core.redline.icerik.sar`). Nothing here reaches `data/life.json` (Y1 D15)."""
     from core.redline.icerik import sar   # data-boundary formatter only; no red-line / tool path
 
     lines = ["Şu anki izlenimlerin (kimlikle):"]
@@ -650,9 +662,26 @@ def parse(raw) -> dict | None:
     return None if out["tanima"] is None and out["hatiralar"] is None else out
 
 
+def _tepki(hits: dict) -> tuple[float, float]:
+    def sayi(k: str) -> float:
+        try:
+            x = float(hits.get(k) or 0.0)
+        except (TypeError, ValueError):
+            return 0.0
+        return x if x == x and abs(x) != float("inf") else 0.0
+
+    def birim(x: float) -> float:
+        return max(0.0, min(1.0, x))
+
+    arti = 1.0 if any(sayi(k) > 0.0 for k in _ARTI) else 0.0
+    eksi = max(birim(sayi("insult") / _HAKARET_TAVAN), 1.0 if sayi("ai_label") > 0.0 else 0.0,
+               birim(sayi("ignored")), birim(sayi("short_reply")))
+    return arti, eksi
+
+
 def _isaretler(r: dict) -> set[str]:
-    """Structural polarity of one record (`artir` / `azalt`): stance through the arbiter's reaction mapping
-    (`arbiter._tepki` on `mood.signals_to_hits`), a request's direction, a silencing / speaking change, the proposal
+    """Structural polarity of one record (`artir` / `azalt`): stance through the reaction mapping (`_tepki` on
+    `mood.signals_to_hits`), a request's direction, a silencing / speaking change, the proposal
     answer; a Lucy line silenced, or left unanswered while Eray was there."""
     out: set[str] = set()
     if r.get("kim") == "lucy":
@@ -660,7 +689,6 @@ def _isaretler(r: dict) -> set[str]:
             out.add("azalt")
         return out
     if r.get("tutum"):
-        from core.mind.arbiter import _tepki
         from soul.mood import signals_to_hits
 
         arti, eksi = _tepki(signals_to_hits(r["tutum"]))
@@ -1091,6 +1119,13 @@ def on_boundary(kind: str, detail: str = "", now: float | None = None, llm=None,
     # The boundary closes Lucy's open lines (silence while Eray was present = a reaction; away = neutral), so a
     # later Eray turn never marks lines from before this boundary as answered (another context, maybe hours later).
     close_unanswered()
+    try:   # Eray is away and her background calls are off (`presence.away_model_calls`): the book keeps its evidence and
+        from core import presence   # the next boundary after he is back evaluates it (a Haiku call went out at 10:57 while he was away)
+
+        if presence.away_calls_blocked():
+            return False
+    except (ImportError, AttributeError):
+        _swallowed()
     with _LOCK:
         _load()
         if _W["thread"] is not None or _S["inflight"] is not None:
@@ -1124,12 +1159,26 @@ def _on_karar(secenek: str = "", tur: str = "", sonuc: str = "", deneyim_id: str
         note_lucy_line("", "karar", deneyim_id=deneyim_id, secenek=secenek)
 
 
+def _on_presence(new: str = "", **_p) -> None:
+    if new == "away":
+        on_boundary("eray_ayrildi")
+
+
+def _on_activity(change: str = "", **_p) -> None:
+    if change == "ended":
+        on_boundary("etkinlik_bitti")
+
+
 def _bind() -> None:
+    """Evidence (her lines, her visible decisions) and the boundaries the book is evaluated on: Eray left, an own
+    activity ended (bus); the chat ending comes from the initiative tick (`initiative._triggers`)."""
     try:
         from core import bus
 
         bus.subscribe(bus.LUCY_SPOKE, _on_spoke, module="acquaintance")
         bus.subscribe(bus.YASAM_KARAR, _on_karar, module="acquaintance")
+        bus.subscribe(bus.PRESENCE_CHANGED, _on_presence, module="acquaintance")
+        bus.subscribe(bus.ACTIVITY_CHANGED, _on_activity, module="acquaintance")
     except (ImportError, AttributeError, ValueError):
         _swallowed()
 

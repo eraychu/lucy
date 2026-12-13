@@ -1,0 +1,300 @@
+{
+  "schema": "lucy_move_pose_guide/1",
+  "generated_from": {
+    "pak_file": "frontend/animations/animations.pak",
+    "pak_hash": "63f051d29168fc0a",
+    "clip_count": 87,
+    "rest_clip": "animations/vrma_gen/mixamo/Idle.vrma",
+    "date": "2026-12-12",
+    "skeleton": "lucy.vrm",
+    "skeleton_sha16": "d7c9263e8fa27802"
+  },
+  "how_to_read": "Açılar derece, three.js 'XYZ' Euler sırası (önce z, sonra y, sonra x döner). Bir anahtar 'dinlenme duruşuna (rest = Idle'ın ilk karesi, kollar aşağıda) eklenen DELTA'dır: mutlak = taban * delta; delta kemiğin kendi yerel eksenlerindedir. Karakter +z'ye bakar, +y yukarı, +x karakterin SOLUdur (sağ taraf -x). Her satır, o kemiği dinlenme duruşundan 30° döndürünce ne olduğunu söyler; açıyı büyütünce aynı yönde devam eder. 'dışa/içe' gövdeye göredir. Sol ve sağ kemiklerde y ve z işaretleri aynadır (x aynıdır): her tarafın satırını ayrı oku. Birden çok eksen yazarsan sıra: önce z, sonra y, sonra x (sabit eksenlerde) uygulanır; bu yüzden karışık anahtarlarda sonucu ölç, emin değilsen tek eksen kullan.",
+  "euler_order": "XYZ",
+  "composition": "absolute = base * delta, delta in the bone's own local frame",
+  "probe_deg": 30.0,
+  "bones": {
+    "hips": {
+      "tr": "kalça",
+      "x+": "gövde öne eğilir",
+      "x-": "gövde arkaya yatar",
+      "y+": "karnı sola döner (kendi ekseninde dönüş)",
+      "y-": "karnı sağa döner (kendi ekseninde dönüş)",
+      "z+": "gövde sağa yatar",
+      "z-": "gövde sola yatar"
+    },
+    "spine": {
+      "tr": "bel",
+      "x+": "gövde öne eğilir",
+      "x-": "gövde arkaya yatar",
+      "y+": "göğsü sola döner (kendi ekseninde dönüş)",
+      "y-": "göğsü sağa döner (kendi ekseninde dönüş)",
+      "z+": "gövde sağa yatar",
+      "z-": "gövde sola yatar"
+    },
+    "chest": {
+      "tr": "göğüs",
+      "x+": "göğüs öne eğilir",
+      "x-": "göğüs arkaya yatar",
+      "y+": "göğsü sola döner (kendi ekseninde dönüş)",
+      "y-": "göğsü sağa döner (kendi ekseninde dönüş)",
+      "z+": "göğüs sağa yatar",
+      "z-": "göğüs sola yatar"
+    },
+    "upperChest": {
+      "tr": "üst göğüs",
+      "x+": "göğüs öne eğilir",
+      "x-": "göğüs arkaya yatar",
+      "y+": "göğsü sola döner (kendi ekseninde dönüş)",
+      "y-": "göğsü sağa döner (kendi ekseninde dönüş)",
+      "z+": "göğüs sağa yatar",
+      "z-": "göğüs sola yatar"
+    },
+    "neck": {
+      "tr": "boyun",
+      "x+": "boyun öne eğilir",
+      "x-": "boyun arkaya yatar",
+      "y+": "yüzü sola döner (kendi ekseninde dönüş)",
+      "y-": "yüzü sağa döner (kendi ekseninde dönüş)",
+      "z+": "boyun sağa yatar",
+      "z-": "boyun sola yatar"
+    },
+    "head": {
+      "tr": "baş",
+      "x+": "baş öne eğilir",
+      "x-": "baş arkaya yatar",
+      "y+": "yüzü sola döner (kendi ekseninde dönüş)",
+      "y-": "yüzü sağa döner (kendi ekseninde dönüş)",
+      "z+": "baş sağa yatar",
+      "z-": "baş sola yatar"
+    },
+    "rightShoulder": {
+      "tr": "sağ omuz",
+      "x+": "omzun ön yüzü aşağı döner (kendi ekseninde dönüş)",
+      "x-": "omzun ön yüzü yukarı döner (kendi ekseninde dönüş)",
+      "y+": "omuz öne uzanır",
+      "y-": "omuz arkaya geri gider",
+      "z+": "omuz içe ve aşağı iner",
+      "z-": "omuz yukarı kalkar"
+    },
+    "rightUpperArm": {
+      "tr": "sağ üst kol",
+      "x+": "kolun ön yüzü içe döner (kendi ekseninde dönüş)",
+      "x-": "kolun ön yüzü dışa döner (kendi ekseninde dönüş)",
+      "y+": "kol öne uzanır",
+      "y-": "kol arkaya geri gider",
+      "z+": "kol içe yaklaşır",
+      "z-": "kol yana açılır"
+    },
+    "rightLowerArm": {
+      "tr": "sağ ön kol (dirsek)",
+      "x+": "ön kolun ön yüzü içe döner (kendi ekseninde dönüş)",
+      "x-": "ön kolun ön yüzü dışa döner (kendi ekseninde dönüş)",
+      "y+": "ön kol yukarı ve öne uzanır",
+      "y-": "ön kol arkaya geri gider",
+      "z+": "ön kol içe yaklaşır",
+      "z-": "ön kol yana açılır"
+    },
+    "rightHand": {
+      "tr": "sağ el",
+      "x+": "elin sırtı öne döner (kendi ekseninde dönüş)",
+      "x-": "elin sırtı arkaya döner (kendi ekseninde dönüş)",
+      "y+": "el öne uzanır",
+      "y-": "el arkaya geri gider",
+      "z+": "el içe yaklaşır",
+      "z-": "el yana açılır"
+    },
+    "rightUpperLeg": {
+      "tr": "sağ uyluk",
+      "x+": "bacak arkaya geri gider",
+      "x-": "bacak öne uzanır",
+      "y+": "dizi içe döner (kendi ekseninde dönüş)",
+      "y-": "dizi dışa döner (kendi ekseninde dönüş)",
+      "z+": "bacak içe yaklaşır",
+      "z-": "bacak yana açılır"
+    },
+    "rightLowerLeg": {
+      "tr": "sağ alt bacak (diz)",
+      "x+": "alt bacak yukarı ve arkaya geri gider",
+      "x-": "alt bacak öne uzanır",
+      "y+": "ön yüzü içe döner (kendi ekseninde dönüş)",
+      "y-": "ön yüzü dışa döner (kendi ekseninde dönüş)",
+      "z+": "alt bacak içe yaklaşır",
+      "z-": "alt bacak yana açılır"
+    },
+    "rightFoot": {
+      "tr": "sağ ayak",
+      "x+": "ayak ucu aşağı ve arkaya geri gider",
+      "x-": "ayak ucu yukarı kalkar",
+      "y+": "ayak ucu içe yaklaşır",
+      "y-": "ayak ucu yana açılır",
+      "z+": "ayağın üst yüzü dışa döner (kendi ekseninde dönüş)",
+      "z-": "ayağın üst yüzü içe döner (kendi ekseninde dönüş)"
+    },
+    "leftShoulder": {
+      "tr": "sol omuz",
+      "x+": "omzun ön yüzü aşağı döner (kendi ekseninde dönüş)",
+      "x-": "omzun ön yüzü yukarı döner (kendi ekseninde dönüş)",
+      "y+": "omuz arkaya geri gider",
+      "y-": "omuz içe ve öne uzanır",
+      "z+": "omuz yukarı kalkar",
+      "z-": "omuz aşağı iner"
+    },
+    "leftUpperArm": {
+      "tr": "sol üst kol",
+      "x+": "kolun ön yüzü içe döner (kendi ekseninde dönüş)",
+      "x-": "kolun ön yüzü dışa döner (kendi ekseninde dönüş)",
+      "y+": "kol arkaya geri gider",
+      "y-": "kol öne uzanır",
+      "z+": "kol yana açılır",
+      "z-": "kol içe yaklaşır"
+    },
+    "leftLowerArm": {
+      "tr": "sol ön kol (dirsek)",
+      "x+": "ön kolun ön yüzü içe döner (kendi ekseninde dönüş)",
+      "x-": "ön kolun ön yüzü dışa döner (kendi ekseninde dönüş)",
+      "y+": "ön kol arkaya geri gider",
+      "y-": "ön kol öne uzanır",
+      "z+": "ön kol yana açılır",
+      "z-": "ön kol içe yaklaşır"
+    },
+    "leftHand": {
+      "tr": "sol el",
+      "x+": "elin sırtı öne döner (kendi ekseninde dönüş)",
+      "x-": "elin sırtı içe ve arkaya döner (kendi ekseninde dönüş)",
+      "y+": "el arkaya geri gider",
+      "y-": "el öne uzanır",
+      "z+": "el yana açılır",
+      "z-": "el içe yaklaşır"
+    },
+    "leftUpperLeg": {
+      "tr": "sol uyluk",
+      "x+": "bacak arkaya geri gider",
+      "x-": "bacak yukarı ve öne uzanır",
+      "y+": "dizi arkaya ve dışa döner (kendi ekseninde dönüş)",
+      "y-": "dizi içe döner (kendi ekseninde dönüş)",
+      "z+": "bacak yana açılır",
+      "z-": "bacak içe yaklaşır"
+    },
+    "leftLowerLeg": {
+      "tr": "sol alt bacak (diz)",
+      "x+": "alt bacak içe ve arkaya geri gider",
+      "x-": "alt bacak öne uzanır",
+      "y+": "ön yüzü arkaya ve dışa döner (kendi ekseninde dönüş)",
+      "y-": "ön yüzü içe döner (kendi ekseninde dönüş)",
+      "z+": "alt bacak yana açılır",
+      "z-": "alt bacak öne ve içe yaklaşır"
+    },
+    "leftFoot": {
+      "tr": "sol ayak",
+      "x+": "ayak ucu arkaya ve aşağı iner",
+      "x-": "ayak ucu yukarı kalkar",
+      "y+": "ayak ucu arkaya ve yana açılır",
+      "y-": "ayak ucu içe yaklaşır",
+      "z+": "ayağın üst yüzü öne ve içe döner (kendi ekseninde dönüş)",
+      "z-": "ayağın üst yüzü arkaya ve dışa döner (kendi ekseninde dönüş)"
+    }
+  },
+  "groups": {
+    "rightIndex": {
+      "tr": "sağ işaret parmağı (alt/orta/uç boğumlar aynı yönde döner)",
+      "bones": ["rightIndexProximal", "rightIndexIntermediate", "rightIndexDistal"],
+      "z+": "parmak ucu avuç içine doğru kıvrılır",
+      "z-": "parmak ucu el sırtına doğru geri açılır"
+    },
+    "rightMiddle": {
+      "tr": "sağ orta parmağı (alt/orta/uç boğumlar aynı yönde döner)",
+      "bones": ["rightMiddleProximal", "rightMiddleIntermediate", "rightMiddleDistal"],
+      "z+": "parmak ucu avuç içine doğru kıvrılır",
+      "z-": "parmak ucu el sırtına doğru geri açılır"
+    },
+    "rightRing": {
+      "tr": "sağ yüzük parmağı (alt/orta/uç boğumlar aynı yönde döner)",
+      "bones": ["rightRingProximal", "rightRingIntermediate", "rightRingDistal"],
+      "z+": "parmak ucu avuç içine doğru kıvrılır",
+      "z-": "parmak ucu el sırtına doğru geri açılır"
+    },
+    "rightLittle": {
+      "tr": "sağ serçe parmağı (alt/orta/uç boğumlar aynı yönde döner)",
+      "bones": ["rightLittleProximal", "rightLittleIntermediate", "rightLittleDistal"],
+      "z+": "parmak ucu avuç içine doğru kıvrılır",
+      "z-": "parmak ucu el sırtına doğru geri açılır"
+    },
+    "leftIndex": {
+      "tr": "sol işaret parmağı (alt/orta/uç boğumlar aynı yönde döner)",
+      "bones": ["leftIndexProximal", "leftIndexIntermediate", "leftIndexDistal"],
+      "z+": "parmak ucu el sırtına doğru geri açılır",
+      "z-": "parmak ucu avuç içine doğru kıvrılır"
+    },
+    "leftMiddle": {
+      "tr": "sol orta parmağı (alt/orta/uç boğumlar aynı yönde döner)",
+      "bones": ["leftMiddleProximal", "leftMiddleIntermediate", "leftMiddleDistal"],
+      "z+": "parmak ucu el sırtına doğru geri açılır",
+      "z-": "parmak ucu avuç içine doğru kıvrılır"
+    },
+    "leftRing": {
+      "tr": "sol yüzük parmağı (alt/orta/uç boğumlar aynı yönde döner)",
+      "bones": ["leftRingProximal", "leftRingIntermediate", "leftRingDistal"],
+      "z+": "parmak ucu el sırtına doğru geri açılır",
+      "z-": "parmak ucu avuç içine doğru kıvrılır"
+    },
+    "leftLittle": {
+      "tr": "sol serçe parmağı (alt/orta/uç boğumlar aynı yönde döner)",
+      "bones": ["leftLittleProximal", "leftLittleIntermediate", "leftLittleDistal"],
+      "z+": "parmak ucu el sırtına doğru geri açılır",
+      "z-": "parmak ucu avuç içine doğru kıvrılır"
+    }
+  },
+  "landmarks": [
+    {
+      "bone": "rightUpperArm",
+      "tr": "sağ üst kol",
+      "euler_deg": [0, 0, -82],
+      "what": "kol yana yatay (T duruşu)"
+    },
+    {
+      "bone": "rightUpperArm",
+      "tr": "sağ üst kol",
+      "euler_deg": [0, 0, -173],
+      "what": "kol dümdüz yukarı"
+    },
+    {
+      "bone": "rightUpperArm",
+      "tr": "sağ üst kol",
+      "euler_deg": [0, 93, 0],
+      "what": "kol öne yatay"
+    },
+    {
+      "bone": "rightUpperArm",
+      "tr": "sağ üst kol",
+      "euler_deg": [0, -87, 0],
+      "what": "kol arkaya yatay"
+    },
+    {
+      "bone": "leftUpperArm",
+      "tr": "sol üst kol",
+      "euler_deg": [0, 0, 78],
+      "what": "kol yana yatay (T duruşu)"
+    },
+    {
+      "bone": "leftUpperArm",
+      "tr": "sol üst kol",
+      "euler_deg": [0, 0, 170],
+      "what": "kol dümdüz yukarı"
+    },
+    {
+      "bone": "leftUpperArm",
+      "tr": "sol üst kol",
+      "euler_deg": [0, -100, 0],
+      "what": "kol öne yatay"
+    },
+    {
+      "bone": "leftUpperArm",
+      "tr": "sol üst kol",
+      "euler_deg": [0, 80, 0],
+      "what": "kol arkaya yatay"
+    }
+  ],
+  "lines": ["kalça (hips) — x+: gövde öne eğilir; x-: gövde arkaya yatar; y+: karnı sola döner (kendi ekseninde dönüş); y-: karnı sağa döner (kendi ekseninde dönüş); z+: gövde sağa yatar; z-: gövde sola yatar", "bel (spine) — x+: gövde öne eğilir; x-: gövde arkaya yatar; y+: göğsü sola döner (kendi ekseninde dönüş); y-: göğsü sağa döner (kendi ekseninde dönüş); z+: gövde sağa yatar; z-: gövde sola yatar", "göğüs (chest) — x+: göğüs öne eğilir; x-: göğüs arkaya yatar; y+: göğsü sola döner (kendi ekseninde dönüş); y-: göğsü sağa döner (kendi ekseninde dönüş); z+: göğüs sağa yatar; z-: göğüs sola yatar", "üst göğüs (upperChest) — x+: göğüs öne eğilir; x-: göğüs arkaya yatar; y+: göğsü sola döner (kendi ekseninde dönüş); y-: göğsü sağa döner (kendi ekseninde dönüş); z+: göğüs sağa yatar; z-: göğüs sola yatar", "boyun (neck) — x+: boyun öne eğilir; x-: boyun arkaya yatar; y+: yüzü sola döner (kendi ekseninde dönüş); y-: yüzü sağa döner (kendi ekseninde dönüş); z+: boyun sağa yatar; z-: boyun sola yatar", "baş (head) — x+: baş öne eğilir; x-: baş arkaya yatar; y+: yüzü sola döner (kendi ekseninde dönüş); y-: yüzü sağa döner (kendi ekseninde dönüş); z+: baş sağa yatar; z-: baş sola yatar", "sağ omuz (rightShoulder) — x+: omzun ön yüzü aşağı döner (kendi ekseninde dönüş); x-: omzun ön yüzü yukarı döner (kendi ekseninde dönüş); y+: omuz öne uzanır; y-: omuz arkaya geri gider; z+: omuz içe ve aşağı iner; z-: omuz yukarı kalkar", "sağ üst kol (rightUpperArm) — x+: kolun ön yüzü içe döner (kendi ekseninde dönüş); x-: kolun ön yüzü dışa döner (kendi ekseninde dönüş); y+: kol öne uzanır; y-: kol arkaya geri gider; z+: kol içe yaklaşır; z-: kol yana açılır", "sağ ön kol (dirsek) (rightLowerArm) — x+: ön kolun ön yüzü içe döner (kendi ekseninde dönüş); x-: ön kolun ön yüzü dışa döner (kendi ekseninde dönüş); y+: ön kol yukarı ve öne uzanır; y-: ön kol arkaya geri gider; z+: ön kol içe yaklaşır; z-: ön kol yana açılır", "sağ el (rightHand) — x+: elin sırtı öne döner (kendi ekseninde dönüş); x-: elin sırtı arkaya döner (kendi ekseninde dönüş); y+: el öne uzanır; y-: el arkaya geri gider; z+: el içe yaklaşır; z-: el yana açılır", "sağ uyluk (rightUpperLeg) — x+: bacak arkaya geri gider; x-: bacak öne uzanır; y+: dizi içe döner (kendi ekseninde dönüş); y-: dizi dışa döner (kendi ekseninde dönüş); z+: bacak içe yaklaşır; z-: bacak yana açılır", "sağ alt bacak (diz) (rightLowerLeg) — x+: alt bacak yukarı ve arkaya geri gider; x-: alt bacak öne uzanır; y+: ön yüzü içe döner (kendi ekseninde dönüş); y-: ön yüzü dışa döner (kendi ekseninde dönüş); z+: alt bacak içe yaklaşır; z-: alt bacak yana açılır", "sağ ayak (rightFoot) — x+: ayak ucu aşağı ve arkaya geri gider; x-: ayak ucu yukarı kalkar; y+: ayak ucu içe yaklaşır; y-: ayak ucu yana açılır; z+: ayağın üst yüzü dışa döner (kendi ekseninde dönüş); z-: ayağın üst yüzü içe döner (kendi ekseninde dönüş)", "sol omuz (leftShoulder) — x+: omzun ön yüzü aşağı döner (kendi ekseninde dönüş); x-: omzun ön yüzü yukarı döner (kendi ekseninde dönüş); y+: omuz arkaya geri gider; y-: omuz içe ve öne uzanır; z+: omuz yukarı kalkar; z-: omuz aşağı iner", "sol üst kol (leftUpperArm) — x+: kolun ön yüzü içe döner (kendi ekseninde dönüş); x-: kolun ön yüzü dışa döner (kendi ekseninde dönüş); y+: kol arkaya geri gider; y-: kol öne uzanır; z+: kol yana açılır; z-: kol içe yaklaşır", "sol ön kol (dirsek) (leftLowerArm) — x+: ön kolun ön yüzü içe döner (kendi ekseninde dönüş); x-: ön kolun ön yüzü dışa döner (kendi ekseninde dönüş); y+: ön kol arkaya geri gider; y-: ön kol öne uzanır; z+: ön kol yana açılır; z-: ön kol içe yaklaşır", "sol el (leftHand) — x+: elin sırtı öne döner (kendi ekseninde dönüş); x-: elin sırtı içe ve arkaya döner (kendi ekseninde dönüş); y+: el arkaya geri gider; y-: el öne uzanır; z+: el yana açılır; z-: el içe yaklaşır", "sol uyluk (leftUpperLeg) — x+: bacak arkaya geri gider; x-: bacak yukarı ve öne uzanır; y+: dizi arkaya ve dışa döner (kendi ekseninde dönüş); y-: dizi içe döner (kendi ekseninde dönüş); z+: bacak yana açılır; z-: bacak içe yaklaşır", "sol alt bacak (diz) (leftLowerLeg) — x+: alt bacak içe ve arkaya geri gider; x-: alt bacak öne uzanır; y+: ön yüzü arkaya ve dışa döner (kendi ekseninde dönüş); y-: ön yüzü içe döner (kendi ekseninde dönüş); z+: alt bacak yana açılır; z-: alt bacak öne ve içe yaklaşır", "sol ayak (leftFoot) — x+: ayak ucu arkaya ve aşağı iner; x-: ayak ucu yukarı kalkar; y+: ayak ucu arkaya ve yana açılır; y-: ayak ucu içe yaklaşır; z+: ayağın üst yüzü öne ve içe döner (kendi ekseninde dönüş); z-: ayağın üst yüzü arkaya ve dışa döner (kendi ekseninde dönüş)", "sağ işaret parmağı (alt/orta/uç boğumlar aynı yönde döner) (rightIndex*) — z+: parmak ucu avuç içine doğru kıvrılır; z-: parmak ucu el sırtına doğru geri açılır", "sağ orta parmağı (alt/orta/uç boğumlar aynı yönde döner) (rightMiddle*) — z+: parmak ucu avuç içine doğru kıvrılır; z-: parmak ucu el sırtına doğru geri açılır", "sağ yüzük parmağı (alt/orta/uç boğumlar aynı yönde döner) (rightRing*) — z+: parmak ucu avuç içine doğru kıvrılır; z-: parmak ucu el sırtına doğru geri açılır", "sağ serçe parmağı (alt/orta/uç boğumlar aynı yönde döner) (rightLittle*) — z+: parmak ucu avuç içine doğru kıvrılır; z-: parmak ucu el sırtına doğru geri açılır", "sol işaret parmağı (alt/orta/uç boğumlar aynı yönde döner) (leftIndex*) — z+: parmak ucu el sırtına doğru geri açılır; z-: parmak ucu avuç içine doğru kıvrılır", "sol orta parmağı (alt/orta/uç boğumlar aynı yönde döner) (leftMiddle*) — z+: parmak ucu el sırtına doğru geri açılır; z-: parmak ucu avuç içine doğru kıvrılır", "sol yüzük parmağı (alt/orta/uç boğumlar aynı yönde döner) (leftRing*) — z+: parmak ucu el sırtına doğru geri açılır; z-: parmak ucu avuç içine doğru kıvrılır", "sol serçe parmağı (alt/orta/uç boğumlar aynı yönde döner) (leftLittle*) — z+: parmak ucu el sırtına doğru geri açılır; z-: parmak ucu avuç içine doğru kıvrılır"],
+  "skipped": ["thumbs (Metacarpal/Proximal/Distal): axes depend on the thumb's rest twist; left out, not guessed", "toes, eyes, jaw: not described (eyes/jaw are not in the pack)"]
+}

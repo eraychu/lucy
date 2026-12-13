@@ -130,10 +130,13 @@ class AffectSnapshot:
             lines.append("- Nedenleri (yeniden eskiye): " + "; ".join(
                 f"{_ago(age)}: {cause} → {effect}" for age, cause, effect in self.causes) + ".")
         if self.grievances:
-            lines.append("- Açık kırgınlıkların: " + "; ".join(
+            lines.append("- Kırgınlık hatıraların (yaşandı, unutmadın): " + "; ".join(
                 f"{cause} ({_ago(age)}; {state}; {hint})" for cause, age, state, _r, hint in self.grievances)
-                + ". Bunları yok sayma, \"kızmadım\" deme; ama abartıp büyütme de. Kırgınlık sürer, aynı lafı "
-                "üst üste sokmak ise kalıptır.")
+                + ". Bunlar hatıra, her sözde açılacak bir konu değil: bağlantılı bir şey olursa ya da yeri gelirse "
+                "dönersin; o an laf sokabilir ya da içindeki kırgınlığı belli edebilirsin (art arda değil; en son "
+                "ne kadar yeni söylediysen o kadar az, zamanla söner). Bir kırgınlığı gerçekten dile getirirsen cevabının sonuna "
+                "[sitem: kimlik] yaz (kimlik parantezde; görünmez, sayaç buradan işler). Olmadı deme; ama Eray'ın istediğini küçük "
+                "bir kırgınlık yüzünden yapmamazlık da etme.")
         if self.trend:
             lines.append(f"- Son yarım saat: {self.trend}.")
         if self.tone:
@@ -152,7 +155,7 @@ class AffectSnapshot:
     def expression(self) -> Expression:
         """Öncelik: şefkat → öfke → tavır (C3) → küslük (C3) → kırgınlık → bugünkü sıra (`extra["tavir"]`, `kus`)."""
         ax = self.axes
-        caring = bool(_SEFKAT_HALLERI & set(A.labels_of({"tone": self.last_tone}))) or self._distress()
+        caring = bool(_SEFKAT_HALLERI & set(A.labels_of({"tone": self.last_tone})))   # the tone label is the model's reading
         if caring and float(ax.get("anger") or 0.0) < 0.55:
             return Expression("soft tone", 0.8, "relaxed", True)
         if float(ax.get("anger") or 0.0) >= 0.55:
@@ -184,16 +187,6 @@ class AffectSnapshot:
         if float(ax.get("speech_fatigue") or 0.0) >= 0.6:
             return Expression("soft tone", 0.9, "relaxed")
         return Expression("", 1.0, "neutral")
-
-    def _distress(self) -> bool:
-        if not self.user_text:
-            return False
-        try:
-            from soul import conversation
-
-            return conversation.tease_license(self.user_text, bond=self.bond)[0] == "kapalı"
-        except ImportError:
-            return False
 
 
 def _trend(data: dict, now: float) -> str:

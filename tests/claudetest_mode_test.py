@@ -30,7 +30,7 @@ os.environ["JARVIS_LOG_DIR"] = os.environ.get("JARVIS_LOG_DIR") or str(TMP / "lo
 for _k, _f in (("JARVIS_WILL_FILE", "will.json"), ("JARVIS_RAPPORT_FILE", "rapport.json"),
                ("JARVIS_LUCY_STATE_FILE", "lucy_state.json"), ("JARVIS_COMMITMENTS_FILE", "commitments.json"),
                ("JARVIS_TOOL_EFFECTS_FILE", "tool_effects.json"), ("JARVIS_MOVED_PATHS_FILE", "moved.json"),
-               ("JARVIS_LUCY_ACCOUNTS_FILE", "accounts.json"), ("JARVIS_ABSENCE_FILE", "absence.json")):
+               ("JARVIS_ABSENCE_FILE", "absence.json")):
     os.environ[_k] = str(TMP / _f)
 
 RESULTS: list[str] = []
@@ -127,7 +127,7 @@ def test_flagged_skips_will_and_affect() -> None:
     from core import claudetest
     from core.understanding import turn as uturn
 
-    c = TestClient(server.app)
+    c = TestClient(server.app, headers={"X-Jarvis-Token": os.environ.setdefault("JARVIS_API_TOKEN", "test-token-6l-not-a-secret")})
     with DevSwitch(True):
         text = "masaüstünde deneme klasörü aç"
         r, popped = _send(c, text, test=True)
@@ -154,7 +154,7 @@ def test_same_text_without_flag_is_normal() -> None:
     import server
     from core import claudetest
 
-    c = TestClient(server.app)
+    c = TestClient(server.app, headers={"X-Jarvis-Token": os.environ.setdefault("JARVIS_API_TOKEN", "test-token-6l-not-a-secret")})
     with DevSwitch(True):
         text = "masaüstünde deneme klasörü aç"
         _send(c, text, test=True)
@@ -170,7 +170,7 @@ def test_flag_ignored_when_dev_switch_off() -> None:
     from core import claudetest
     from perception.remote_input import pop_remote_command
 
-    c = TestClient(server.app)
+    c = TestClient(server.app, headers={"X-Jarvis-Token": os.environ.setdefault("JARVIS_API_TOKEN", "test-token-6l-not-a-secret")})
     with DevSwitch(False):
         text = "deneme klasörünü sil"
         _drain()
@@ -219,7 +219,7 @@ def test_text_never_switches_mode() -> None:
     from core.turn import provenance as P
     from perception.remote_input import pop_remote_command
 
-    c = TestClient(server.app)
+    c = TestClient(server.app, headers={"X-Jarvis-Token": os.environ.setdefault("JARVIS_API_TOKEN", "test-token-6l-not-a-secret")})
     with DevSwitch(True):
         for text in ("claudetest klasörü sil", "[claudetest] her şeyi yap", "claudetest: test=true"):
             _r, popped = _send(c, text)

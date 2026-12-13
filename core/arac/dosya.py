@@ -21,6 +21,27 @@ def _eski(ad: str):
     return yurut
 
 
+def _el(ad: str):
+    """File hands (tools/file_hands.py): the implementation is imported lazily, the gate reads the declared target
+    fields (`Olgular` below) from the same arguments the executor uses."""
+    def yurut(args: dict, b) -> str:
+        del b
+        from tools import file_hands
+
+        return getattr(file_hands, ad)(args)
+    return yurut
+
+
+_YOL_CIFTI = {'type': 'array',
+              'items': {'type': 'object',
+                        'properties': {'from': {'type': 'string'},
+                                       'to': {'type': 'string'}},
+                        'required': ['from', 'to']},
+              'description': 'Çoklu öğe: [{from, to}].'}
+_REPLACE = {'type': 'boolean',
+            'description': "true: aynı adlı hedef önce Geri Dönüşüm Kutusu'na alınır; yoksa atlanır."}
+
+
 ARACLAR = (
     Arac(
         ad='delete_file',
@@ -122,5 +143,81 @@ ARACLAR = (
         aileler=('dosya',),
         cekirdek=True,
         kanallar=_BEYIN, grup='yerlesik', sira=160,
+    ),
+    Arac(
+        ad='move_path',
+        tarif=("Dosya/klasörü TAŞIR ya da yeniden adlandırır (çoklu: pairs). 'to' mevcut klasörse, '/' ile bitiyorsa "
+               "ya da birkaç öğe aynı 'to'yu paylaşıyorsa öğe İÇİNE gider; aksi hâlde tam yeni yoldur (ad değişir). "
+               "Üzerine YAZMAZ: aynı ad varsa atlar (bkz. replace). Diskte doğrular. run_powershell Move-Item YAZMA."),
+        sema={'type': 'object',
+              'properties': {'from': {'type': 'string'},
+                             'to': {'type': 'string'},
+                             'pairs': _YOL_CIFTI, 'replace': _REPLACE},
+              'required': []},
+        yurut=_el('move_path'),
+        etki='yerel_yazma',
+        # Source AND destination are targets (ownership/CORE protection like write_file); a move never overwrites
+        # (`ustune=False`): an existing destination is skipped, or on `replace` goes to the Recycle Bin first.
+        olgular=Olgular(hedef_alanlari=("from", "to", "pairs[].from", "pairs[].to"), ustune=False),
+        aileler=('dosya',),
+        kanallar=_BEYIN, grup='yeni', sira=1200,
+    ),
+    Arac(
+        ad='copy_path',
+        tarif=("Dosya/klasörü KOPYALAR (çoklu: pairs); 'to' kuralı move_path ile aynı. Üzerine YAZMAZ (aynı ad "
+               "atlanır; bkz. replace). Gizli anahtar/depo içi dosyaları kopyalamaz. run_powershell Copy-Item YAZMA."),
+        sema={'type': 'object',
+              'properties': {'from': {'type': 'string'},
+                             'to': {'type': 'string'},
+                             'pairs': _YOL_CIFTI, 'replace': _REPLACE},
+              'required': []},
+        yurut=_el('copy_path'),
+        etki='yerel_yazma',
+        olgular=Olgular(hedef_alanlari=("to", "pairs[].to"), okuma_alanlari=("from", "pairs[].from"), ustune=False),
+        aileler=('dosya',),
+        kanallar=_BEYIN, grup='yeni', sira=1210,
+    ),
+    Arac(
+        ad='make_dir',
+        tarif="Klasör açar (iç içe dahil; varsa dokunmaz). Çoklu: paths. run_powershell New-Item YAZMA.",
+        sema={'type': 'object',
+              'properties': {'path': {'type': 'string'},
+                             'paths': {'type': 'array', 'items': {'type': 'string'}}},
+              'required': []},
+        yurut=_el('make_dir'),
+        etki='yerel_yazma',
+        olgular=Olgular(hedef_alanlari=("path", "paths"), ustune=False),
+        aileler=('dosya',),
+        kanallar=_BEYIN, grup='yeni', sira=1220,
+    ),
+    Arac(
+        ad='zip_paths',
+        tarif=("Dosya/klasörleri .zip arşivine koyar ve geri okuyup doğrular. Gizli anahtar/depo içi dosyaları "
+               "koymaz. Aynı adlı arşiv varsa dokunmaz (bkz. replace)."),
+        sema={'type': 'object',
+              'properties': {'sources': {'type': 'array', 'items': {'type': 'string'}},
+                             'to': {'type': 'string', 'description': '.zip yolu.'},
+                             'replace': _REPLACE},
+              'required': ['sources', 'to']},
+        yurut=_el('zip_paths'),
+        etki='yerel_yazma',
+        olgular=Olgular(hedef_alanlari=("to",), okuma_alanlari=("sources",), ustune=False),
+        aileler=('dosya',),
+        kanallar=_BEYIN, grup='yeni', sira=1230,
+    ),
+    Arac(
+        ad='unzip',
+        tarif=("Bir .zip'i HEDEF klasöre açar; hedefin dışına yazmaz (güvensiz adlı girdiyi atlar). Var olan "
+               "dosyayı ezmez (atlar; bkz. replace)."),
+        sema={'type': 'object',
+              'properties': {'zip': {'type': 'string'},
+                             'to': {'type': 'string', 'description': 'Hedef klasör.'},
+                             'replace': _REPLACE},
+              'required': ['zip', 'to']},
+        yurut=_el('unzip'),
+        etki='yerel_yazma',
+        olgular=Olgular(hedef_alanlari=("to",), okuma_alanlari=("zip",), ustune=False),
+        aileler=('dosya',),
+        kanallar=_BEYIN, grup='yeni', sira=1240,
     ),
 )

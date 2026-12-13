@@ -5,16 +5,16 @@ Araç çağrıları, adımlar, anomaliler ve kararlar buradan geçer.
 - `logs/agents.jsonl` dosyasına yazılır (denetim izi).
 """
 import json
-import os
 import threading
 import time
 import uuid
 from collections import deque
-from pathlib import Path
 
 from core.jarvis_log import swallowed as _swallowed
 
-LOG_DIR = Path(os.environ.get("JARVIS_LOG_DIR") or (Path(__file__).resolve().parent.parent / "logs"))
+from core.data_paths import log_dir as _log_dir
+
+LOG_DIR = _log_dir()
 AGENT_LOG = LOG_DIR / "agents.jsonl"
 
 _lock = threading.Lock()

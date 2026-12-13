@@ -245,7 +245,7 @@ def durdurda_ek_yok():
 
 
 def yikici_soru_kesin():
-    """Denetçi I1: geri alınamaz/yıkıcı/dışa giden işte soru KESİN (modele gitmez; etki + hedef olduğu gibi)."""
+    """Denetçi I1: geri alınamaz/yıkıcı işte soru KESİN (modele gitmez; etki + hedef olduğu gibi)."""
     from mind import approval
 
     def no_model(*a, **k):
@@ -299,9 +299,20 @@ def yikici_soru_kesin():
           f"model yoluna argümandan türeyen hedef gitmez: {evs}")
     check(all(kw.get("forbid_done") is True for _e, kw in seen), "soruda 'yaptım/bitti' iddiası yasak (M4)")
 
-    with patch("core.live_voice._call_single", return_value="Hemen kaydettim bile!"):
+    # review A13 (2026-12-08): no word list drops her question; the call states that the job is not done yet (a fact) and her
+    # own question is the one that is asked
+    ctxs = []
+
+    def _ask(ctx):
+        ctxs.append(ctx)
+        return "Kaydedeyim mi?"
+    with patch("core.live_voice._call_single", side_effect=_ask):
         q = approval.question("write_file", {"path": YOL, "content": ICERIK}, request=ISTEK)
-    check(q.endswith(", olur mu?"), f"model 'bitti' derse yedeğe düşer: {q}")
+    check(q == "Kaydedeyim mi?" and ctxs and "henüz yapılmadı" in ctxs[0],
+          f"soru Lucy'nin sözü; çağrı 'iş henüz yapılmadı' olgusunu taşır: {q} / {ctxs}")
+    with patch("core.live_voice._call_single", return_value=""):
+        q = approval.question("write_file", {"path": YOL, "content": ICERIK}, request=ISTEK)
+    check(q.endswith(", olur mu?"), f"model üretemezse yedek: {q}")
 
 
 def lucy_sozu_baglamda():

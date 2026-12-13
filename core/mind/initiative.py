@@ -1,42 +1,29 @@
-"""İnisiyatif motoru — Lucy'nin KENDİLİĞİNDEN davranışlarının tek karar yeri.
+"""Initiative — Lucy's senses of the moment and the drift of her inner state (one mind, ADR-065).
 
-Katı bir "sessiz mod" yok. Lucy, kullanıcının o an ne yaptığına (etkinlik), kendi
-sıkılmasına ve kullanıcının ricasına bakarak kendisi karar verir:
+What this module still owns (the rule-driven decision layer — arbiter, advertisers, urge ripening into scored
+options — was deleted 2026-11-29; what Lucy does on her own is decided by her life loop, `core/mind/self_loop`):
 
-  * kıpırdanma / jest   — en serbest; izlerken bile yerinde hafif olabilir
-  * ekranda gezinme     — yalnız kullanıcı meşgul değilken ve Lucy sıkılmışken
-  * iç ses / ekran yorumu — izlerken yalnız uygun anda ve rica yoksa
-  * kullanıcıya laf atma — yalnız çok sıkılmışken VE bölünebilir bir anda
+- **Sensing:** Eray's activity (`classify` / `sense`: foreground title, input idle, system audio, fullscreen, last
+  chat), the presence authority's observation, `work_activity` (the anchor of Eray's requests).
+- **Inner-state drift:** boredom (`boredom`, `engaged`), the urge channels' feeds (boredom -> seslenme / dalma,
+  emotion -> jest, boredom + empty monitor -> hareket; `core/mind/urges` holds the levels), the "unheeded" feeling of
+  a line Eray did not answer, Eray's rhythm (`life.note_eray_state`).
+- **Wake events** for her loop (`self_loop.uyandir`): tick triggers (activity kind changed, Eray went idle, chat
+  ended, a notable screen moment, a boredom crossing) and an urge that rose (`_urge_wakes`: the existing
+  probabilistic firing `p = 1 - exp(-k · level · receptivity · dt)`, ADR-044; no clocks, quotas or counters).
+- **Gates and hands she acts through:** the speech gate (`allows_speech`: presence -> floor -> "already speaking";
+  only her own decided line (intent `kendi`) and Eray's narration mode speak on their own), the floor claim
+  (`claim_floor` / `floor_still_mine` / `release_floor`), looking at the screen (`allows_look`, curiosity urge),
+  gestures (`allows_gesture` for reply gestures, `play_gesture` for hers), walking (`walk_to`, `roam`, Eray's direct
+  request `move_on_request`, her own words `[yuru:]` -> `bind_own_words`), Eray's requests about speaking (rapport
+  tilt: `restraint_level`, `speech_boost`).
+- **Eray's narration mode** (`core/narration`, his request) is driven from the tick.
 
-Rastgele ya da sabit aralıklı zamanlayıcı YOK: `tick()` yalnız durumu yoklar; davranış
-ancak bir dürtü olgunlaştığında ya da bir OLAY olduğunda (etkinlik değişti, kullanıcı boşa düştü,
-sohbet bitti, sıkılma bir eşiği geçti, varlık değişti) ve koşullar uygunsa olur.
-
-Y1 yaşam motoru (ADR-058): olgunlaşma "aklına geldi" anıdır, NE yapılacağını fayda hakemi seçer (`core/mind/arbiter`
-+ `core/mind/advertisers`): tick'te tek karar (söz, gezinme, hatırlama, kendi işi, hiçbir şey), kapıda (VoiceGate →
-`allows_speech`) yeni olgunlaşan söz kanalı için "şimdi bu söz mü, başka bir şey mi?". Sabit sıra yoktur. Sigorta
-`yasam.v1` kapalıyken Lucy kendiliğinden hiçbir şey başlatmaz (Eray'ın kabul ettiği iş hariç: onun isteğidir).
-
-"Sus" bir RİCADIR (ADR-044): `core/mind/rapport` tutar, Lucy kabul ettiği bir söz olarak; durumu bitince (başka
-video, başka iş, gün dönünce) ya da "konuşabilirsin" ile biter. Sönme süresi sabiti yoktur. Eray'ın "daha çok yorum
-yap" gibi ricaları da aynı yerden gelir (`rapport.tilt`). Dokunma gibi kullanıcının başlattığı tepkiler bu motora
-tabi değildir.
-
-Dürtü motoru (Adım 3): kendiliğinden söz `core/mind/urges` zemininden geçer. Zemin Eray'da ya da
-Lucy'de iken hiçbir niyet konuşamaz; VoiceGate zemini atomik talep eder (`claim_floor`) ve sözden hemen önce yeniden
-denetler. Söz, kanalın dürtüsü ateşlenince doğar: `p = 1 - exp(-k · düzey · alıcılık · dt)`; alıcılık (`receptivity`)
-Eray'ın dikkat olasılığıdır (varlık, etkinlik, son etkileşim, rica eğimi, konuşma yorgunluğu). Bu modül dürtülerin
-olay girişlerini yazar (ilginç an → yorum, sıkılma → seslenme).
-
-Beden (CT1 B9): gezinme tetiğe ve Eray'ın yokluğuna bağlı değildir; `hareket` dürtüsü (sessiz kanal,
-zemine tabi değil) her tick beslenir ve `body_receptivity` ile yuvarlanır (`core/mind/body_urge`); yer kabukta
-(`body/destinations`).
+"Sus" is a REQUEST (ADR-044): `core/mind/rapport` holds it. Touch reactions started by Eray are not governed here.
 """
 from __future__ import annotations
 from core.jarvis_log import swallowed as _swallowed
 
-import contextlib
-import contextvars
 import math
 import random
 import re
@@ -46,6 +33,17 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from typing import Callable
+
+
+
+def _idle_threshold() -> float:
+    """One number for "no input for this long = idle": presence is its authority (sensing). Read lazily: importing
+    `core.presence` at module load pulls the whole sensing stack into every importer of this module (seconds on the
+    first mood update, 2026-12-08)."""
+    from core.presence import IDLE_SEC
+
+    return IDLE_SEC
+
 
 # ---------------------------------------------------------------- etkinlik
 # Sıra önemlidir: ilk eşleşen kazanır. Kurallar tek yerde; yeni uygulama = bir satır.
@@ -65,8 +63,7 @@ GAME_RE = re.compile(
     r"grand theft auto|\bgta\b|genshin|apex legends|overwatch|elden ring|rocket league|pubg|"
     r"call of duty|warzone|rainbow six|ea sports fc|\bfifa\b|euro truck|the sims|terraria|"
     r"hollow knight|cyberpunk 2077|red dead|baldur's gate|steam big picture", re.I)
-IDLE_SEC = 180.0            # bu kadar girdi yoksa "boşta"
-CHAT_RECENT_SEC = 90.0      # son sohbetten bu kadar süre "lucy_ile"
+CHAT_RECENT_SEC = 90.0      # son sohbetten bu kadar süre "lucy_ile" (etkinlik etiketi + tazelik penceresi; yasak değil)
 # Lucy'yle konuşmak ya da bilgisayardan uzaklaşmak Eray'ın işi değildir (rica çapası; core/mind/rapport).
 WORK_TRANSPARENT = ("lucy_ile", "boşta")
 AUDIO_ON = 0.004            # sistem sesi çalıyor eşiği
@@ -83,18 +80,18 @@ _RICA_DAVRANIS = {"watch": "yorum", "inner_monologue": "ic_ses", "callout": "ses
 # Kendiliğinden söz türü → dürtü kanalı (core/mind/urges; Adım 3).
 _KANAL = {"watch": "yorum", "inner_monologue": "ic_ses", "callout": "seslenme", "jealousy": "kiskanclik",
           "narration": "anlatim", "proposal": "oneri", "news": "haber"}
-# Kaynağı dürtü motoruna bağlanmış kanallar: bunlarda söz `urges.should_fire` ile doğar. Kaynakları: sıkılma →
-# seslenme (tick), sahne / ilginç an / Ekran Durumu olayı → yorum (watch_react, Omni), düşünce → iç ses
-# (inner_monologue → private_voice), anlatım kipi + ekran değişimi → anlatım (narration), ilişki → kıskançlık (CT1 B2:
-# Eray Lucy'nin işini başkasına yaptırıyor ya da rakip YZ öndeyken seslenmesini yanıtsız bırakıyor →
-# soul/jealousy_guard; rakip penceresi yalnız bağlam), Lucy'nin istekleri → öneri
-# (core/mind/will: doğan istek bir kez, yaşayan en güçlü istek tick'te sürekli). Hepsi motorda; beslenmeyen bir kanal
-# buraya eklenirse Lucy o türde tamamen susar. Step 5 MM5: Eray'ın biten arka plan işi → haber (görev masası besler;
-# `core/task_engine/hooks` hakeme `gorevler` seçeneğini kaydeder).
-_DURTU_KANALLARI = frozenset({"seslenme", "yorum", "ic_ses", "anlatim", "kiskanclik", "oneri", "haber"})
+# Her own decided line (`core/mind/self_act`): the only self-initiated speech besides Eray's narration mode.
+OWN_INTENT = "kendi"
+# Urge channels whose firing wakes her life loop ("an urge rose"): speech pulls are rolled with Eray's receptivity,
+# body pulls with the body's, mind-wandering with its own. Sources: boredom -> seslenme / dalma, scene / notable
+# moment / screen event -> yorum, a private thought -> ic_ses, relationship -> kiskanclik (soul/jealousy_guard), a
+# living wish -> oneri, a finished job of Eray's -> haber (task desk), emotion / a reply's suggestion -> jest,
+# boredom + an empty monitor -> hareket. `anlatim` (narration mode) and `merak` (looking) are rolled where they act.
+_SOZ_UYANDIRAN = ("seslenme", "yorum", "ic_ses", "kiskanclik", "oneri", "haber")
+_UYANDIRAN_DURTULER = (*_SOZ_UYANDIRAN, "jest", "hareket", "dalma")
 
 _LOCK = threading.RLock()
-# Hazır dürtünün alıcılık düşüşüyle yeniden tartılması için zar (testte tohumlanır).
+# Urge firing dice (seeded in tests).
 _RNG = random.Random()
 
 
@@ -120,25 +117,28 @@ class _State:
     boredom_band: int = 0
     last_ctx: Context = field(default_factory=Context)
     decisions: list = field(default_factory=list)
-    callbacks: dict = field(default_factory=dict)  # speak / think / recall / roam / jest / audible
+    callbacks: dict = field(default_factory=dict)  # roam / jest / audible
     interest: tuple = ()   # (zaman, skor, nedenler) — Omni-Watch'tan son ilginç an
     loaded: bool = False
     rolled: dict = field(default_factory=dict)   # kanal → son ateşleme denemesi (dt'nin başı)
     ready: dict = field(default_factory=dict)    # kanal → (ateşlendiği an, o anki alıcılık); söylenene/sönene dek
     fed_at: float = 0.0                          # sıkılma beslemesinin son anı
-    desire_fed_at: float = 0.0                   # istek (öneri) beslemesinin son anı
     motion_fed_at: float = 0.0                   # hareket (beden) beslemesinin son anı (CT1 B9)
     jest_fed_at: float = 0.0                     # C5 G1: last emotion feed of the gesture urge
     dalma_fed_at: float = 0.0                    # C5 G1: last boredom feed of the mind-wandering urge
     unheeded: tuple = (0.0, 0.0)                 # (düzey, an): cevapsız seslenmeden kalan "umursanmadım" duygusu
-    thought_now: bool = False                    # bu adımın tetiği zaten bir düşünce doğurdu (bir anda tek düşünce)
-    # Eray'ın gezinme daveti (§2.16 söz = eylem): {bekliyor, at, sonuc ("gitti" | "kalmadi" | ""), neden}
+    # Eray's invitation to roam (§2.16 word = deed): {at, why}; whether she goes is the reply's own `[yuru:]`.
     davet: dict = field(default_factory=dict)
+    # Eray asked her to stand up (`soul/self_control`, the body's real answer in her words): {at, did}.
+    kalk: dict = field(default_factory=dict)
     # Son istekli yürüyüş (Eray'ın doğrudan isteği ya da Lucy'nin kendi sözü): {id, hedef, kaynak, at, durum, neden};
     # durum kabuktan gelir (`note_walk`): istendi → yola_cikti → vardi | yarida; ya da yer_yok | engellendi.
     yuruyus: dict = field(default_factory=dict)
     yuruyus_ev: threading.Event | None = None
     son_yuruyus_at: float = 0.0                  # beden son yürüyüş komutunu kabul ettiği an (kendi söz bağlama)
+    yuruyus_sonrasi: str = ""                    # her posture tag written AFTER her walk tag: done when the walk ends (`note_walk`)
+    yuruyus_sonrasi_id: str = ""                 # the id of THE walk it belongs to ("" = the walk is not created yet); other walks' ends never apply it
+    kurulu: bool = False                         # one-time wiring of her loop's helpers done (`_kur`)
 
 
 _S = _State()
@@ -146,6 +146,15 @@ _S = _State()
 
 # ---------------------------------------------------------------- algı
 def _idle_seconds() -> float:
+    try:
+        from core import dev_overrides
+
+        if dev_overrides.presence_held():
+            # Rehearsal seam (JARVIS_DEV_API=1 only, TTL-bound, logged): he is at the PC. A fresh, moving stamp (not 0:
+            # presence counts only distinct input stamps as a run, and leaves `away` after ~15 s of continuing input).
+            return 0.5
+    except ImportError:
+        _swallowed()
     if sys.platform != "win32":
         return 0.0
     try:
@@ -243,7 +252,7 @@ def classify(title: str, idle_sec: float, audio: float, fullscreen: bool, since_
         return "izliyor"
     if fullscreen and not media:
         return "oyun"
-    if idle_sec >= IDLE_SEC and audio < AUDIO_ON:
+    if idle_sec >= _idle_threshold() and audio < AUDIO_ON:
         return "boşta"
     for name, rx in ACTIVITY_PATTERNS[2:]:
         if rx.search(title):
@@ -266,7 +275,11 @@ def sense() -> Context:
         from core import presence
 
         presence.observe(idle, audio)   # varlığın tek yazarı core/presence (ADR-032)
-    except ImportError:
+        if presence.media_on() and audio < AUDIO_ON:
+            # Held media evidence (quiet bar / gap between tracks): the activity reads the same settled evidence as
+            # presence, so "boşta" <-> "diğer" does not flicker with the level (live 2026-11-29).
+            audio = AUDIO_ON
+    except (ImportError, AttributeError):
         _swallowed()
     ctx = Context(classify(title, idle, audio, full, since_chat), title[:120], idle, audio, full, since_chat)
     # Tur 2 N1: ricanın çapası ekrandaki GERÇEK iştir — sohbet sürerken de izlenir (Eray konuşurken oyunu açıp
@@ -310,16 +323,6 @@ def _boredom_params() -> tuple[float, tuple]:
     return float(BOREDOM_TAU_SEC), BOREDOM_BANDS
 
 
-def _spoke_relief(channel: str, legacy: float) -> float:
-    """Söylenen kendiliğinden sözün sıkılmayı giderme payı (persona `ic_dunya.sikilma.soz_giderir`)."""
-    try:
-        from core.mind import urges
-
-        return float(urges.params()["sikilma"]["soz_giderir"].get(channel, legacy))
-    except (ImportError, KeyError, TypeError, ValueError, AttributeError):
-        return legacy
-
-
 def boredom(now: float | None = None) -> float:
     now = now or time.time()
     with _LOCK:
@@ -344,9 +347,6 @@ def note_user_chat() -> None:
         _S.last_chat = time.time()
         _S.unheeded = (0.0, 0.0)   # Eray ona seslendi: duyulmadığı hissi geçer
     engaged(1.0)
-    arbiter = sys.modules.get("core.mind.arbiter")   # Y1 Task 6: açık söz deneyimi cevapsız sayılmaz
-    if arbiter is not None:
-        _hakem("Eray'ın sözü", arbiter.note_user_turn)
 
 
 def _unheeded_level(now: float | None = None) -> float:
@@ -544,65 +544,17 @@ def _speech_fatigue() -> float:
         return 0.0
 
 
-# C4 tepe anı (ADR-051): izleme yorumunun üretildiği an, anın gücü bu bağlam değişkeninde taşınır (`watch_react`
-# `_say_and_note` etrafında kurar, finally'de geri alır). Başka söz ne çalabilir ne bayat tepe devralır; kalıcı
-# global durum yok. VoiceGate (kilitli çekirdek) aynı iş parçacığında `allows_speech(intent)` çağırdığı için ctx taşır.
-_WATCH_MOMENT: contextvars.ContextVar[float] = contextvars.ContextVar("lucy_watch_moment", default=0.0)
+def receptivity(intent: str, ctx: Context | None = None) -> float:
+    """Eray's openness to hearing Lucy now (0 = none; a multiplier of the firing rate, not a gate).
 
+    Presence (away / idle -> 0), activity (her intuition, persona `ic_dunya.alicilik`), recent interaction (just
+    talked -> his attention is near her), request tilt (`rapport.tilt`: "comment more" raises, "be quiet" lowers) and
+    speech fatigue. 0 in a call: Eray talks to someone else.
 
-@contextlib.contextmanager
-def watch_moment(strength):
-    """`with watch_moment(guc):` — içindeki `watch` söz kararı anın gücünü (0..1) görür; çıkışta kesin sıfırlanır."""
-    try:
-        g = float(strength)
-    except (TypeError, ValueError):
-        g = 0.0
-    g = max(0.0, min(1.0, g)) if math.isfinite(g) else 0.0
-    token = _WATCH_MOMENT.set(g)
-    try:
-        yield g
-    finally:
-        _WATCH_MOMENT.reset(token)
-
-
-def _peak_openness(an_gucu) -> float:
-    """Tepe anın dikkat açıklığı: an_gucu ^ tepki_us (0..1); okunamazsa 0 (an etkisiz)."""
-    try:
-        from core.mind import urges
-
-        us = float(urges.params()["merak"]["tepki_us"])
-        a = max(0.0, min(1.0, float(an_gucu)))
-        return a ** us if us > 0.0 and math.isfinite(us) else 0.0
-    except (ImportError, KeyError, TypeError, ValueError, AttributeError):
-        _swallowed()
-        return 0.0
-
-
-_PEAK_ACTIVITIES = frozenset({"oyun", "izliyor"})   # spec §7/E3: peak reactions belong to watching contexts
-
-
-def _watching_context(activity: str) -> bool:
-    """Peak opening applies only while Eray plays/watches or Lucy is in her `izle` verb; focused work (an error
-    screen while coding) stays near its base receptivity."""
-    if activity in _PEAK_ACTIVITIES:
-        return True
-    try:
-        from perception import watch_activity
-
-        return watch_activity.aktif() is not None
-    except (ImportError, AttributeError, TypeError, ValueError):
-        _swallowed()
-        return False
-
-
-def receptivity(intent: str, ctx: Context | None = None, an_gucu: float = 0.0) -> float:
-    """Eray'ın şu an Lucy'yi duymaya açıklığı (0 = hiç; ateşleme hızının çarpanı, kapı değil).
-
-    Varlık (yok/boşta → 0, sesli söz yok), etkinlik (Lucy'nin sezgisi, persona `ic_dunya.alicilik`), son etkileşim
-    (az önce konuştuysa dikkati Lucy'ye yakın), rica eğimi (`rapport.tilt`: "daha çok yorum" artırır, "sus" kısar) ve
-    konuşma yorgunluğu. Görüşmede 0: Eray başkasıyla konuşuyor, zemin onların. `an_gucu` (Y1.5 sözleşmesi): kapıdaki
-    anın gücü; yalnız `watch` (yorum) niyetinde etkilidir: tepe anda dikkat tabanın üstüne `an_gucu^tepki_us` payıyla
-    açılır (sıradan an ≈ taban). Rica ("oyunda sus"), yorgunluk, görüşme ve yokluk aynen geçerlidir: an onları aşmaz."""
+    His active request to comment more IS his attention being open to her (instant spectator, 2026-12-13): it counts
+    like having just talked to her (`max(near, boost)`), so "comment while I play" is not multiplied into a 0.003 game
+    base. No request: unchanged (she stays near-silent in his game unless he talks to her). The persona number stays
+    her intuition; his word outranks it."""
     ctx = ctx or sense()
     from core import presence
     from core.mind import urges
@@ -612,24 +564,28 @@ def receptivity(intent: str, ctx: Context | None = None, an_gucu: float = 0.0) -
     p = urges.params()["alicilik"]
     base = float(p["etkinlik"].get(ctx.activity, p["varsayilan"]))
     near = math.exp(-max(0.0, float(ctx.since_chat)) / p["etkilesim_tau_sn"])
-    open_ = near
-    if intent == "watch" and float(an_gucu or 0.0) > 0.0 and _watching_context(ctx.activity):
-        open_ = max(near, _peak_openness(an_gucu))
-    attention = base + (1.0 - base) * open_
     r = restraint_level(ctx.activity, intent=intent)
-    boost = speech_boost(ctx.activity, intent)
+    boost = min(1.0, speech_boost(ctx.activity, intent))
+    # His "comment more" request (rica) is his attention open to her (12-13: in a game the base is tiny, so a mere
+    # multiplier ignored his wish); never lower than the old boost of the chat-near attention.
+    attention = max(base + (1.0 - base) * max(near, boost), (base + (1.0 - base) * near) * (1.0 + boost))
     tired = 1.0 - p["yorgunluk"] * _speech_fatigue()
-    # Az önceki seslenmesi cevapsız kaldıysa "şu an beni duymaz" sezgisi güçlenir (yalnız seslenmede).
+    # A line of hers Eray left unanswered: "he will not hear me now" (callout only).
     heard = 1.0 - _unheeded_level() if intent == "callout" else 1.0
-    return max(0.0, attention * (1.0 - r) * (1.0 + boost) * tired * heard)
+    return max(0.0, attention * (1.0 - r) * tired * heard)
 
 
-def _roll(channel: str, rec: float, now: float) -> tuple[bool, float]:
+def _roll(channel: str, rec: float, now: float, event: bool = False) -> tuple[bool, float]:
     """Dürtü bu aralıkta söze dönüşüyor mu? Ateşlenen dürtü söylenene ya da kendi ömrü (`tau_sn`) dolana kadar HAZIR
     kalır: ön kontrol ile VoiceGate aynı an için iki kez zar atmaz. Hazırken alıcılık düştüyse (ör. ateşlendikten
     sonra "sus" ricası) istek yeniden tartılır: `min(1, alıcılık_şimdi / alıcılık_ateşte)` olasılıkla geçer, geçmezse
     hazır durum biter ve dürtü yeni alıcılıkla yeniden zar atar. dt = son denemeden bu yana, en çok dürtünün kendi
-    ömrü (olay güdümlü seyrek çağrıda "bu istek ömrü içinde söze döner mi?")."""
+    ömrü (olay güdümlü seyrek çağrıda "bu istek ömrü içinde söze döner mi?").
+
+    `event=True` (a scene moment: `moment`): the roll belongs to the event, not to the tick. The moment arrives between
+    two ticks, so "time since the last roll" would be a few seconds of the tick's own cadence (a strong moment woke her
+    ~1 in 12). The event asks the sparse-call question itself: does THIS urge, at its level now, turn into speech
+    within its own life? (dt = the urge's `tau_sn`, as a first roll). The tick's last-roll memo is left alone."""
     from core.mind import urges
 
     tau = float(urges.params()["kanallar"][channel]["tau_sn"])
@@ -656,9 +612,10 @@ def _roll(channel: str, rec: float, now: float) -> tuple[bool, float]:
             _S.ready.pop(channel, None)
             _S.rolled[channel] = now   # yeniden zar şimdiden başlar (dt=tau ile anında yeniden ateşlenmesin)
         return False, lvl
-    dt = min(max(0.0, now - last), tau) if last else tau
-    with _LOCK:
-        _S.rolled[channel] = now
+    dt = min(max(0.0, now - last), tau) if last and not event else tau
+    if not event:
+        with _LOCK:
+            _S.rolled[channel] = now
     fired = urges.should_fire(channel, rec, dt, now=now)
     if fired:
         with _LOCK:
@@ -666,15 +623,25 @@ def _roll(channel: str, rec: float, now: float) -> tuple[bool, float]:
     return fired, lvl
 
 
-def _soz_kapisi() -> str:
-    """Kendiliğinden sözün mutlak kapıları (hakemden önce, bugünkü sırayla): varlık → zemin (Eray'da / Lucy'de iken
-    asla) → Lucy'nin sesi çalıyorsa bekler. "" = açık; değilse neden."""
+def _varlik_kapisi() -> str:
+    """Presence gate of the speech that is NOT her own decided line (Eray's narration mode): his computer / phone must
+    be reachable. "" = open, else why."""
     from core import presence
-    from core.mind import urges
 
     here, why_not = presence.audible_ok()
-    if not here:
+    if not here and not presence.remote_reachable():
         return f"susar: {why_not}"
+    return ""
+
+
+def _soz_kapisi() -> str:
+    """Absolute gates of self-initiated speech: the floor (never while it is Eray's or Lucy's) -> wait while Lucy's
+    voice is playing. "" = open, else why. Presence is NOT judged here for her own decided line (slice 6d): whether
+    her voice reaches Eray now (at the desk / idle / away / the phone path) is a fact she reads BEFORE she decides
+    (`self_loop` snapshot, Eray section), so a line she chose to say is not dropped afterwards by a clock
+    (`presence.IDLE_SEC`); engineering against talking over herself or over him stays."""
+    from core.mind import urges
+
     holder = urges.floor_state()["holder"]
     if holder in ("eray", "lucy"):
         return f"susar: zemin {'Eray' if holder == 'eray' else 'Lucy'}'de"
@@ -694,71 +661,13 @@ def _yasam_acik() -> bool:
         return False
 
 
-def _hakem_hazir():
-    """Hakem modülü; reklamcısı yoksa (ilk kullanım, test sıfırlaması) yerleşik fiil ve reklamcılar kurulur."""
-    from core.mind import advertisers, arbiter
-
-    if not arbiter.reklamcilar():
-        advertisers.install()
-        from perception import watch_activity
-
-        watch_activity.install()   # C4 `izle` verb (its own module; advertisers stays untouched)
-        from core.mind import body_fiils
-
-        body_fiils.install()   # C5 V1: watching-together body verbs (its own advertiser)
-        from core import own_space
-
-        own_space.install()   # Y2: own-space verbs (each reset) + watcher (once per process)
-    return arbiter
-
-
-def _hakem(ne: str, fn: Callable[..., object], *args) -> tuple[bool, object]:
-    """Hakem çağrısı tick'i ya da kapıyı asla düşürmez: her hata görünür kılınır, karar yok sayılır (ön-uçuş D5)."""
-    try:
-        return True, fn(*args)
-    except Exception as exc:  # hakem + reklamcılar + yürütücüler: yabancı kod zinciri; türü bilinemez
-        _swallowed(ne)
-        try:
-            from core.system_log import system_log
-
-            system_log("error", "yasam", f"{ne}: {type(exc).__name__}: {exc}", echo_console=False)
-        except (ImportError, OSError):
-            _swallowed()
-        return False, None
-
-
-def _kapida_karar(intent: str, ch: str, ctx: Context, an_gucu: float = 0.0) -> tuple[bool, str]:
-    """Kapıda yeni olgunlaşan söz kanalı: hakem "şimdi bu söz mü, başka bir şey mi?" diye tartar (ön-uçuş D5). Kendi
-    söz seçeneği seçilirse söz kapıyı açan yoldan üretilir (yürütücü `basladi`, deneyim yalnız `spoke` kanıtıyla)."""
-    def _tart() -> tuple[bool, str]:
-        arbiter = _hakem_hazir()
-        if an_gucu > 0.0:
-            sec = arbiter.karar({ch}, (), f"kapi:{intent}", ctx, time.time(), an_gucu=an_gucu)
-        else:
-            sec = arbiter.karar({ch}, (), f"kapi:{intent}", ctx, time.time())
-        if sec is None:
-            return False, "susar: karar verilemedi"
-        son, out = arbiter.yurut_secim(sec)
-        kendi = son.secenek.tur == "soz" and son.secenek.kanal == ch
-        if kendi and out.durum in ("yapildi", "basladi"):
-            return True, f"konuşur: {son.secenek.ad}"
-        if kendi:
-            return False, "susar: söz başlatılamadı"
-        return False, f"susar: başka bir şey seçti: {son.secenek.ad}"
-
-    ok, out = _hakem(f"kapı hakemi {intent}", _tart)
-    if not ok or not isinstance(out, tuple):
-        return False, "susar: karar verilemedi"
-    return out
-
-
 def allows_speech(intent: str, ctx: Context | None = None) -> tuple[bool, str]:
-    """Lucy şu an KENDİLİĞİNDEN konuşabilir mi? (bool, neden). Hiçbir yolda istisna fırlatmaz.
+    """May Lucy speak on her own NOW? (bool, why). Never raises.
 
-    Varlık → zemin (Eray'da / Lucy'de iken asla) → Lucy'nin sesi çalıyorsa bekler → dürtü ateşlemesi
-    (`urges.should_fire`, alıcılıkla). Kanal zaten hazırsa (tick'te ya da bu denemenin ön kontrolünde olgunlaştı) hazır
-    yol; kapıda YENİ olgunlaştıysa Y1 hakemi tartar (`_kapida_karar`). Kanalı olmayan niyet konuşmaz. `yasam.v1`
-    kapalıyken hazır istek harcanmadan biter, söz yok."""
+    Presence -> floor (never while it is Eray's / Lucy's) -> wait while her voice plays. Then: her own decided line
+    (`OWN_INTENT`, the life loop chose it) speaks; Eray's narration mode (`narration`) speaks when its urge fires
+    (`urges.should_fire` with receptivity); every other self-initiated intent does not — what she says on her own is
+    her life loop's decision, not a module's. `yasam.v1` off -> nothing."""
     try:
         return _allows_speech(intent, ctx)
     except (ImportError, KeyError, OSError, ValueError, TypeError, RuntimeError, AttributeError):
@@ -767,40 +676,30 @@ def allows_speech(intent: str, ctx: Context | None = None) -> tuple[bool, str]:
 
 
 def _allows_speech(intent: str, ctx: Context | None) -> tuple[bool, str]:
+    engel = (_varlik_kapisi() if intent != OWN_INTENT else "") or _soz_kapisi()
+    if engel:
+        return False, engel
+    if not _yasam_acik():
+        return False, "susar: yaşam motoru kapalı"
+    if intent == OWN_INTENT:
+        return True, "konuşur: kendi kararı"
+    if intent != "narration":
+        return False, "susar: kendiliğinden ne söyleyeceğine Lucy'nin kendisi karar verir"
     ctx = ctx or sense()
     from core.mind import urges
 
-    engel = _soz_kapisi()
-    if engel:
-        return False, engel
     ch = channel_for(intent)
-    if ch not in _DURTU_KANALLARI:
-        return False, "susar: kanal yok"
-    if not _yasam_acik():
-        clear_ready(intent)
-        return False, "susar: yaşam motoru kapalı"
     now = time.time()
     with _LOCK:
         if ch not in _S.ready and urges.level(ch, now=now) <= 0.0:
-            _S.rolled[ch] = now   # deneme sayılır (dt'nin başı); her tick'te alıcılık hesabına gerek yok
+            _S.rolled[ch] = now
             return False, f"susar: {ctx.activity} | istek yok"
-        onceki = _S.ready.get(ch)
-    an = _WATCH_MOMENT.get() if intent == "watch" else 0.0   # yalnız izleme yorumu; başka niyet etkilenmez
-    rec = receptivity(intent, ctx, an_gucu=an) if an > 0.0 else receptivity(intent, ctx)
+    rec = receptivity(intent, ctx)
     if rec <= 0.0:
         return False, f"susar: {ctx.activity} | alıcılık yok"
     fired, lvl = _roll(ch, rec, now)
     why = f"{ctx.activity} | dürtü {lvl:.2f} | alıcılık {rec:.2f}"
-    if not fired:
-        return False, f"susar: {why}"
-    with _LOCK:
-        simdi = _S.ready.get(ch)
-    if onceki is not None and simdi is not None and simdi[0] == onceki[0]:
-        return True, f"konuşur: {why}"   # hazır yol: bu olgunlaşma zaten tartıldı
-    ok, neden = _kapida_karar(intent, ch, ctx, an) if an > 0.0 else _kapida_karar(intent, ch, ctx)
-    if not ok:
-        clear_ready(intent)   # harcamadan bırak: bir sonraki an yeniden tartılır (hazır yol hakemi atlamasın)
-    return ok, f"{neden} | {why}"
+    return (True, f"konuşur: {why}") if fired else (False, f"susar: {why}")
 
 
 def _vision_allowed() -> bool:
@@ -883,35 +782,8 @@ def _allows_look(ctx: Context | None, now: float | None) -> tuple[bool, str]:
     why = f"{ctx.activity} | merak {lvl:.2f} | alıcılık {rec:.2f}"
     if fired:
         _decide_log("bakar", why)
-        _merak_karari(ctx, now)
         return True, f"bakar: {why}"
     return False, f"bakmaz: {why}"
-
-
-def _merak_karari(ctx: Context, now: float) -> str:
-    """Curiosity fired a look: a decision moment for the arbiter (`merak` event; only `izle` listens), weighed NOW,
-    before the look spends the urge (`note_looked`), so `izle` sees the curiosity that drew her in. The event does
-    not spend any urge (the look is the only spender). Skipped when there is no `izle` choice in this activity, so
-    the decision ring is not filled with empty `hic` rows. Returns the chosen option's name ("" = none)."""
-    try:
-        from perception import watch_activity
-
-        if not watch_activity.davetli(ctx.activity):
-            return ""
-    except ImportError:
-        _swallowed()
-        return ""
-
-    def _tart() -> str:
-        arbiter = _hakem_hazir()
-        sec = arbiter.karar((), ("merak",), "merak", ctx, now)
-        if sec is None:
-            return ""
-        son, out = arbiter.yurut_secim(sec)
-        return son.secenek.ad if out.durum in ("yapildi", "basladi") and son.secenek.tur != "hic" else ""
-
-    ok, out = _hakem("merak kararı", _tart)
-    return out if ok and isinstance(out, str) else ""
 
 
 _LOOK_OUTCOMES = {"looked": "spoke", "failed": "silent", "skipped": "blocked"}
@@ -968,16 +840,6 @@ def note_spoken(channel: str, outcome: str) -> None:
         with _LOCK:
             _S.ready.pop(ch, None)
     urges.discharge(ch, outcome)
-    _soz_sonucu_bildir(ch, outcome)
-
-
-def _soz_sonucu_bildir(ch: str, outcome: str) -> None:
-    """Y1 (ön-uçuş D4): sözün kanıtı hakeme — `spoke` söz deneyimini açar, `silent` bekleyeni düşürür, `blocked` bekler.
-    Hakem yüklenmemişse bekleyen söz de yoktur."""
-    arbiter = sys.modules.get("core.mind.arbiter")
-    if arbiter is None:
-        return
-    _hakem(f"söz sonucu {ch}", arbiter.note_speech_outcome, ch, outcome)
 
 
 def floor_input(holder: str | None = None, turn: str | None = None) -> None:
@@ -1011,42 +873,10 @@ def clear_ready(intent: str) -> None:
     if ch:
         with _LOCK:
             _S.ready.pop(ch, None)
-        _soz_sonucu_bildir(ch, "silent")   # söz söylenmedi: bekleyen söz deneyimi açılmaz (harcama değil)
-
-
-def satisfy(kanal: str, pay: float) -> None:
-    """Y1 (ADR-058; ön-uçuş D4): seçilen etkinlik dürtünün bir payını giderdi (`urges.tatmin`). Yalnız VoiceGate'in
-    harcamadığı kanallar için (beden). `pay >= 1` → istek tamamen giderildi, hazır durum biter."""
-    from core.mind import urges
-
-    if kanal not in urges.CHANNELS:
-        _decide_log("tatmin reddedildi", f"bilinmeyen kanal: {kanal}")
-        return
-    try:
-        share = float(pay)
-    except (TypeError, ValueError):
-        return
-    if not math.isfinite(share):
-        return
-    urges.tatmin(kanal, share)
-    if share >= 1.0:
-        with _LOCK:
-            _S.ready.pop(kanal, None)
-
-
-def pass_over(kanal: str) -> None:
-    """Y1 (ADR-058): kanal olgunlaştı ama Lucy başka bir şey seçti / hiçbir şey yapmamayı seçti: hazır durum biter,
-    dürtü bugünkü [SESSIZ] anlamıyla kısmen harcanır (`note_spoken(kanal, "silent")`)."""
-    from core.mind import urges
-
-    if kanal not in urges.CHANNELS:
-        _decide_log("geçildi reddedildi", f"bilinmeyen kanal: {kanal}")
-        return
-    note_spoken(kanal, "silent")
 
 
 def lucy_audible() -> bool:
-    """Lucy'nin sesi şu an çalıyor mu? (`_lucy_audible`'ın genel adı; Y1 hakemi okur.)"""
+    """Is Lucy's voice playing now? (public name of `_lucy_audible`)."""
     return _lucy_audible()
 
 
@@ -1100,39 +930,13 @@ def _feed_boredom(now: float) -> None:
     urges.feed("seslenme", amount, reason, now=now)
 
 
-def _feed_desires(now: float) -> None:
-    """Lucy'nin yaşayan en güçlü isteği öneri dürtüsünü sürekli besler (kaynak `şiddet²·istek_surekli`; dürtü kendi
-    `tau_sn`'siyle söner; istek söndükçe kaynak da azalır). Kesikli adımın kesin çözümü `_feed_boredom` ile aynı.
-    K1: Eray yokken reddedilmiş istek beslemez (`will.feed_strength`). İsteklerin doğal sönmesi de buradan yürür."""
-    from core.mind import urges, will
-
-    with _LOCK:
-        last, _S.desire_fed_at = _S.desire_fed_at, now
-    g = will.feed_strength(now)
-    if not last or now <= last or g <= 0.0:
-        return
-    p = urges.params()
-    tau = float(p["kanallar"]["oneri"]["tau_sn"])
-    amount = g * g * p["besleme"]["istek_surekli"] * tau * (1.0 - math.exp(-(now - last) / tau))
-    urges.feed("oneri", amount, f"istek {g:.2f}", now=now)
-
-
-def _last_spoken_line() -> str:
-    """Az önce söylenen kendiliğinden söz (iç sesin son cümlesi; öneri sözünün kaydı için)."""
-    try:
-        from core import inner_monologue
-
-        lines = inner_monologue.recent_lines(1)
-        return str(lines[-1]) if lines else ""
-    except (ImportError, AttributeError, IndexError):
-        return ""
-
-
 def body_receptivity(kind: str, ctx: Context | None = None) -> float:
     """Lucy'nin şu an kendiliğinden hareketine ortamın açıklığı (CT1 B9; C5 `jest` ekler). Ateşleme hızının çarpanı.
 
-    `hareket` için kesin 0: Eray görüşmede; "yerinde dur" kuralı (`state_manager.can("roam")`); Lucy ayakta değil
-    (fiziksel akış, oturuş — kalkma C5'in `self` kaynağı); Lucy ağır iş yapıyor (`body_urge.heavy_work`). Diğer:
+    `hareket` için kesin 0: Eray görüşmede; "yerinde dur" kuralı (`state_manager.can("roam")`); Lucy ayakta değil ve
+    kendi kalkamayacağı bir duruşta (fiziksel akış: tutulma/düşme/iniş; her oturuş, kimin koyduğundan bağımsız, onun
+    kalkabileceği yerdir: dürtü zihnini uyandırır, kalkmak onun `git kalk` kararı, kod kendiliğinden kaldırmaz);
+    Lucy ağır iş yapıyor (`body_urge.heavy_work`). Diğer:
     görgü(etkinlik) × (1 + rica eğimi) × dinleme payı(zemin). Eray'ın varlığı alıcılığı SIFIRLAMAZ (B9'un özü).
     `jest`: `_jest_receptivity` (default context = the last perception; no re-sensing per spoken sentence)."""
     from core.mind import body_urge
@@ -1149,8 +953,16 @@ def body_receptivity(kind: str, ctx: Context | None = None) -> float:
     try:
         from core import posture, state_manager
 
-        if not state_manager.can("roam") or posture.current() != "standing":
+        if not state_manager.can("roam"):
             return 0.0
+        if posture.current() != "standing":
+            # A seat she may leave herself (any seat, whoever put her there — E1 relaxed, ADR-072): the pull to get
+            # up and move wakes her mind like any urge, and her snapshot says how long she has sat; she decides
+            # (`git kalk`). This is the seat's natural end (2026-11-29: ledge seats ran 35-56 min, nothing woke her).
+            from core.mind import body_fiils
+
+            if not body_fiils.kendi_kalkabilir():
+                return 0.0
     except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError):
         _swallowed()
     floor = urges.floor_state()
@@ -1219,6 +1031,35 @@ def allows_gesture(ctx: Context | None = None, now: float | None = None) -> tupl
     return fired, f"{'jest' if fired else 'jest yok'}: {why}"
 
 
+def play_gesture(g: str, now: float | None = None) -> tuple[bool, str]:
+    """Her own decided gesture (`core/mind/self_act`): catalogue id -> the registered `jest` performer. Hard limits
+    only: the performer exists, she is not asleep. Played -> gesture memory (`gesture.performed`) and the urge is
+    spent. Returns (played, why)."""
+    t = time.time() if now is None else float(now)
+    from core.mind import gesture, gesture_catalog
+
+    if not gesture_catalog.known(str(g or "")):
+        return False, "bu hareket bedeninde yok"
+    try:
+        from core import posture
+
+        if posture.current() == "sleeping":
+            return False, "uyuyordun"
+    except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError):
+        _swallowed()
+    with _LOCK:
+        kayitli = "jest" in _S.callbacks
+    if not kayitli:
+        return False, "beden şu an hareket edemiyor (oynatıcı yok)"
+    if not _call("jest", g):
+        note_gestured("blocked", now=t)
+        return False, "beden hareketi oynatmadı"
+    gesture.performed(g, t)
+    note_gestured("gestured", now=t)
+    _decide_log("jest", g)
+    return True, "yaptın"
+
+
 def note_gestured(outcome: str, now: float | None = None) -> None:
     """Outcome of a gesture the urge allowed: `gestured` spends the urge, `skipped` (nothing fitting) spends part of
     it, `blocked` (body unavailable) does not."""
@@ -1256,168 +1097,87 @@ def _feed_dalma(now: float) -> None:
 
 
 def _dalma_receptivity(ctx: Context) -> float:
-    """C5 G1: how free her mind is to drift. 0 while Eray is in a call (someone is talking; the room is theirs, as for
-    every spontaneous channel), otherwise open; Eray's own talk and typing are weighed by the thought gate itself
-    (`inner_monologue` quiet), not twice here."""
+    """How free her mind is to drift: 0 while Eray is in a call (the room is theirs), otherwise open."""
     return 0.0 if ctx.activity == "görüşme" else 1.0
 
 
-def _dalma_step(ctx: Context, now: float) -> bool:
-    """C5 G1: her mind drifts into a thought of its own. Probabilistic urge (`urges.should_fire`; dt = since the last
-    roll, at most the urge's lifetime) instead of a boredom band crossing: no clock, quota or gap. Whether a thought
-    really forms is the single thought gate's call (`think` = `inner_monologue.consider`: Eray's quiet × inner drive);
-    a born thought spends part of the urge, a moment with no thought spends nothing. Skipped when this moment's
-    trigger already birthed a thought (one thought per moment, engineering)."""
-    from core.mind import urges
-
-    with _LOCK:
-        last = float(_S.rolled.get("dalma") or 0.0)
-        _S.rolled["dalma"] = now
-        if _S.thought_now:
-            return False
-    lvl = urges.level("dalma", now=now)
-    if lvl <= 0.0:
-        return False
-    tau = float(urges.params()["kanallar"]["dalma"]["tau_sn"])
-    dt = min(max(0.0, now - last), tau) if last else tau
-    if not urges.should_fire("dalma", _dalma_receptivity(ctx), dt, rng=_RNG, now=now):
-        return False
-    why = f"aklı daldı (sıkılma {boredom(now):.2f})"
-    if not _call("think", why):
-        return False
-    urges.discharge("dalma", "silent", now=now)
-    _decide_log("düşündü", why)
-    with _LOCK:
-        _S.thought_now = True
-    return True
-
-
-def _gesture_step(ctx: Context, now: float) -> str:
-    """A gesture of her own (not inside a reply): when the urge fires, `core/mind/gesture.spontaneous` picks one that
-    fits her emotion and the registered `jest` performer plays it. No performer -> blocked (urge not spent)."""
-    if not allows_gesture(ctx, now)[0]:
-        return ""
-    from core.mind import gesture
-
-    g = gesture.spontaneous(now=now, rng=_RNG)
-    if not g:
-        note_gestured("skipped", now=now)
-        return ""
-    if not _call("jest", g):
-        note_gestured("blocked", now=now)
-        return ""
-    gesture.note_played(g)
-    note_gestured("gestured", now=now)
-    _decide_log("jest", g)
-    return g
-
-
-def invite_receptivity(ctx: Context | None = None) -> float:
-    """Eray Lucy'yi kendisi gezinmeye çağırdığında beden alıcılığı (§2.16): görgü, rica eğimi ve dinleme payı sorulmaz
-    (çağıran Eray); yalnız kesin engeller `body_receptivity` ile aynı — görüşme, "yerinde dur" kuralı, Lucy ayakta
-    değil, ağır iş. Gidip gitmemek yine hakemin tartısı (yorgunluk, his)."""
-    ctx = ctx or sense()
-    if ctx.activity == "görüşme":
-        return 0.0
-    from core.mind import body_urge, urges
-
-    try:
-        from core import posture, state_manager
-
-        if not state_manager.can("roam") or posture.current() != "standing":
-            return 0.0
-    except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError):
-        _swallowed()
-    if body_urge.heavy_work(urges.floor_state()):
-        return 0.0
-    return 1.0
-
-
-def rise_receptivity(ctx: Context | None = None) -> float:
-    """C5 V1: openness to getting up by herself from a seat (`kalk`; a sulky `uzaklas` while seated). Hard zeros
-    only: Eray in a call, heavy work, not seated, or a seat she may not leave by herself (E1: Eray's seat stays his;
-    the posture machine enforces it too). Whether she gets up is the arbiter's weighing (satiation, mood). Eray's
-    "stay put" rule does not close it (standing up is not roaming; the walking verbs check that rule themselves)."""
-    ctx = ctx or last_context()
-    if getattr(ctx, "activity", "") == "görüşme":
-        return 0.0
-    from core.mind import body_urge, urges
-
-    try:
-        from core import posture
-        from core.posture import machine
-
-        snap = posture.get_machine().snapshot()
-        if snap.get("base") not in machine.SELF_LEAVABLE or snap.get("entered_source") not in machine.SELF_LEAVE_FROM:
-            return 0.0
-    except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError):
-        _swallowed()
-        return 0.0
-    if body_urge.heavy_work(urges.floor_state()):
-        return 0.0
-    return 1.0
-
-
-def _davet_karari(ctx: Context, now: float) -> tuple[str, str] | None:
-    """Bekleyen gezinme davetini hakeme tartır ve yürütür (kaynak `davet:hareket`). Karar verilemediyse (uçuş meşgul,
-    sigorta kapalı) None: davet bekler, sonraki tick yine dener. Döner (seçenek adı, tür) — `_decide` biçimi."""
-    def _tart():
-        arbiter = _hakem_hazir()
-        sec = arbiter.karar({"hareket"}, (), "davet:hareket", ctx, now)
-        if sec is None:
-            return None
-        return arbiter.yurut_secim(sec)
-
-    ok, r = _hakem("davet hakemi", _tart)
-    if not ok or not isinstance(r, tuple):
-        return None
-    son, out = r
-    gitti = son.secenek.tur == "beden" and out.durum in ("yapildi", "basladi")
-    with _LOCK:
-        _S.davet = {"bekliyor": False, "at": now, "sonuc": "gitti" if gitti else "kalmadi",
-                    "neden": str(son.neden_tr or "")}
-    _decide_log("davet", f"{'gezindi' if gitti else 'kalmadı'}: {son.secenek.ad} ({son.neden_tr})")
-    if out.durum not in ("yapildi", "basladi"):
-        return "", ""
-    return ("" if son.secenek.tur == "hic" else son.secenek.ad), son.secenek.tur
-
-
 def invite_move(why: str = "") -> dict:
-    """Eray Lucy'yi gezinmeye davet etti / izin verdi (`soul/self_control`; anlamdan). Söz eylemle uyuşsun (Eray
-    2026-11-22, §2.16): karar ŞİMDİ verilir — hakem daveti tartar; gidecekse hemen yürür, gitmeyecekse sonuç ve nedeni
-    bilinç bloğuna yazılır (gideceğini söylemesin). Uçuş meşgulse davet bekler, bir sonraki tick tartar. Dönüş:
-    `{bekliyor, at, sonuc, neden}`."""
+    """Eray invited / allowed her to roam (`soul/self_control`; from understanding). Word = deed (§2.16): the reply
+    that answers him is her voice now, and it walks with its own `[yuru:]` tag if she goes (`bind_own_words`); the
+    invitation is recorded for that reply (`davet_satiri`) and wakes her life loop for after the conversation."""
     now = time.time()
     with _LOCK:
-        _S.davet = {"bekliyor": True, "at": now, "sonuc": "", "neden": "", "why": str(why or "")[:80]}
-        ctx = _S.last_ctx
-    if _yasam_acik():
-        _davet_karari(ctx, now)
+        _S.davet = {"at": now, "why": str(why or "")[:80]}
+        out = dict(_S.davet)
+    _uyandir("davet", str(why or "")[:80])
+    return out
+
+
+def note_stand_request(did: str | None) -> None:
+    """Eray asked her to stand up (`soul/self_control`): what she really did (in words) is kept for the reply that answers
+    him (`davet_satiri`). `did` None = her own posture tag decides (the default): the FIRST posture act of THIS exchange is
+    written into the record ONCE (`settle_stand_request`, called by `gesture.note_posture_act` when it lands; one that
+    landed before the request is taken here), or "henüz bir şey yapmadın" when the exchange ends without one
+    (`gesture.begin_exchange`). Never read live afterwards: a later turn's act is not this request's. Not a rule, not a lock."""
+    if did is None:
+        try:
+            from core.mind import gesture
+
+            did = str(gesture.first_posture_act().get("did") or "") or None
+        except (ImportError, AttributeError, TypeError, ValueError):
+            _swallowed()
     with _LOCK:
-        return dict(_S.davet)
+        _S.kalk = {"at": time.time(), "did": None if did is None else str(did or "")[:100]}
+
+
+_NOT_YET = "henüz bir şey yapmadın"
+
+
+def settle_stand_request(did: str | None) -> None:
+    """A pending stand-up request (`did` None, her tag decides) takes the exchange's first posture act, or, when the exchange
+    ends with none (`did` None here), the plain fact that nothing was done. Written once; a settled request is never touched."""
+    with _LOCK:
+        if _S.kalk and _S.kalk.get("did") is None:
+            _S.kalk["did"] = (str(did or "") or _NOT_YET)[:100]
+
+
+def _stand_did(k: dict) -> str:
+    """What her body did for his stand-up request (the settled words; pending = nothing yet in this exchange)."""
+    return str(k.get("did") if k.get("did") is not None else _NOT_YET)
 
 
 def davet_satiri(now: float | None = None) -> str:
-    """Son gezinme davetinin sonucu, Lucy'nin bilmesi için (sayısız; yalnız az önceki davet). Gitmediyse "gideceğini
-    söyleme" der; söz modelden doğar. Davet yoksa/eskidiyse ""."""
+    """Eray's recent invitation to roam / request to stand up, for the reply that answers it (no numbers; only the recent
+    one). While she has open holds the line names them (`_tutmalar_notu`), so the turn that moves her shows what she still
+    holds; no holds -> nothing added."""
     t = time.time() if now is None else float(now)
     with _LOCK:
-        d = dict(_S.davet)
-    if not d or t - float(d.get("at") or 0.0) > CHAT_RECENT_SEC:
-        return ""
-    neden = str(d.get("neden") or "")
-    neden = f" ({neden})" if neden and not re.search(r"\d", neden) else ""
-    if d.get("sonuc") == "gitti":
-        return f"Eray seni gezinmeye çağırdı; kalkıp yürümeye başladın{neden}."
-    if d.get("sonuc") == "kalmadi":
-        return (f"Eray seni gezinmeye çağırdı ama şu an kalkıp dolaşmak içinden gelmedi{neden}. Şimdi gideceğini "
-                "söyleme; istersen nedenini kendi sözünle söyle.")
-    return ""
+        d, k = dict(_S.davet), dict(_S.kalk)
+    out = []
+    if d and t - float(d.get("at") or 0.0) <= CHAT_RECENT_SEC:
+        out.append("Eray seni gezinmeye çağırdı. Gidip gitmemek senin kararın: gideceksen cevabının sonuna [yuru: bos_yer] "
+                   "yaz; içinden gelmiyorsa gideceğini söyleme." + _tutmalar_notu())
+    did = _stand_did(k) if k else ""
+    if did and t - float(k.get("at") or 0.0) <= CHAT_RECENT_SEC:
+        out.append(f"Eray ayağa kalkmanı istedi; bedenin: {did}." + _tutmalar_notu())
+    try:   # his clip / walk requests are her tags' to do: the fact says what the body really did about them (gesture.body_request_line)
+        from core.mind import gesture
+
+        istek = gesture.body_request_line(t, CHAT_RECENT_SEC)
+        if istek:
+            out.append(istek)
+    except (ImportError, AttributeError, TypeError, ValueError):
+        _swallowed()
+    return " ".join(out)
 
 
 # Eray'ın doğrudan "şuraya geç" isteğinin yeri (Anlama `hizli_eylem` git; şema GIT_HEDEFLERI) → kabuğa giden ekran
 # yönü. Yer geometrisi kabukta çözülür (K4): `{"niyet": "kesif", "ekran": yön}`.
 _GIT_EKRAN = {"sol_ekran": "sol", "sag_ekran": "sag", "diger_ekran": "diger", "bos_yer": ""}
+# Sense of space (§8C.7): places that depend on Eray's window and cursor. The id is the shell's intent (`niyet`); the
+# shell resolves the spot from geometry (`body/destinations`). Offered to her by `core/mind/body_fiils.UZAY_FIILLERI`.
+_UZAY_NIYET = ("kenara_cekil", "ortaya_gel", "yaklas", "imlece_git")
+_UZAY_ISTEGI = ("kenara_cekil", "ortaya_gel", "yaklas")   # the ones Eray can ask for (`schema.GIT_HEDEFLERI`); the chase is hers
 
 
 def _ret_istegi() -> tuple[float, str]:
@@ -1445,7 +1205,9 @@ def _ret_istegi() -> tuple[float, str]:
 # Mühendislik (davranış sayısı değil): kabuğun yürüyüşün başlayıp başlamadığını bildirmesi için en uzun bekleme. Kabuk
 # kuyruğu kare başına boşaltır (milisaniyeler); bu yalnız kabuk takılırsa turun asılı kalmaması içindir.
 YURUYUS_BEKLE_SN = 2.0
-_YER_TR = {"sol_ekran": "sol ekrana", "sag_ekran": "sağ ekrana", "diger_ekran": "diğer ekrana", "bos_yer": "boş bir yere"}
+_YER_TR = {"sol_ekran": "sol ekrana", "sag_ekran": "sağ ekrana", "diger_ekran": "diğer ekrana", "bos_yer": "boş bir yere",
+           "kenara_cekil": "bir kenara", "ortaya_gel": "ekranın ortasına", "yaklas": "Eray'ın penceresinin yanına",
+           "imlece_git": "imlecin yanına"}
 _YURUYUS_DURUMLARI = ("yola_cikti", "vardi", "yarida", "yer_yok", "engellendi")
 
 
@@ -1468,28 +1230,210 @@ def note_walk(istek: str, durum: str, neden: str = "") -> None:
     _decide_log("yürüyüş", f"{hedef} ({kaynak}): {durum}{' — ' + neden if neden else ''}")
     if ev is not None:
         ev.set()
+    if durum in ("vardi", "yarida", "yer_yok", "engellendi"):
+        _yuruyus_sonrasi_yap(durum, str(istek or ""))
 
 
-def _yuru(hedef: str, kaynak: str) -> tuple[bool, str]:
-    """Yürüyüşü kabuğa ver ve kabuğun GERÇEK cevabını bekle (yola çıktı / yer yok / engellendi). Başarı yalnız kabuk
-    yürümeyi kurduysa; varış sonra `note_walk('vardi'|'yarida')` ile gelir, burada varsayılmaz."""
+def drop_walk_sit() -> str:
+    """The posture tag she wrote after a walk is dropped unapplied (a new exchange began, Eray barged in, ...): it was written for
+    that walk in that exchange and is history, never done at the end of some later walk. -> the tag dropped ("" = none)."""
+    with _LOCK:
+        etiket, _S.yuruyus_sonrasi, _S.yuruyus_sonrasi_id = _S.yuruyus_sonrasi, "", ""
+    return etiket
+
+
+def _yuruyus_sonrasi_yap(durum: str, istek: str) -> None:
+    """Her posture tag written after her `[yuru:]` tag (walk first, then sit): applied when THAT walk (`istek`, its id) ends, on its
+    own thread (the shell thread reports the end). A walk that never happened leaves the pose undone, and she is told so. The end of
+    any other walk leaves it alone."""
+    with _LOCK:
+        if not _S.yuruyus_sonrasi or _S.yuruyus_sonrasi_id != istek:
+            return
+        etiket, _S.yuruyus_sonrasi, _S.yuruyus_sonrasi_id = _S.yuruyus_sonrasi, "", ""
+    if not etiket:
+        return
+
+    def _yap() -> None:
+        from core.mind import gesture
+
+        if durum in ("vardi", "yarida"):
+            gesture.act_own_posture(etiket)
+        else:
+            gesture.note_posture_act(etiket, False, "yürüyüş olmadı, yürüyüşten sonra yapacaktın")
+
+    _run_bg(_yap, "yuruyus-sonrasi")
+
+
+# Engineering bound (not a behaviour number): how long a stand-up request waits for the posture authority to report
+# `standing`. The shell drains its queue every frame (milliseconds); this only keeps the turn from hanging when the
+# body never answers.
+KALKMA_BEKLE_SN = 3.0
+# Postures she cannot stand up from: only the physical ones (the machine leaves sleeping / sulking to her own stand, so
+# no code line of "uyuyorsun" refuses it before the posture authority is asked).
+_KALKAMAZ_DURUS = {"grabbed": "tutuluyorsun", "falling": "düşüyorsun"}
+
+
+def _kalkma_reddi(t0: float) -> str:
+    """The posture authority's own refusal of a stand-up asked since `t0` (its decision log), or ""."""
     try:
         from core import posture
 
-        if posture.current() != "standing":
-            return False, "ayakta değildin (önce kalkman gerekiyordu)"
+        for h in reversed(posture.get_machine().recent(6)):
+            if float(h.get("ts") or 0.0) >= t0 and h.get("requested") == "standing" and not h.get("accepted"):
+                return str(h.get("why") or "")
+    except (ImportError, AttributeError, KeyError, TypeError, ValueError):
+        _swallowed()
+    return ""
+
+
+def _ayaga_kalk(cur: str, kaynak: str) -> tuple[bool, str]:
+    """She is not standing and an EXPLICIT walk was asked (Eray's request `istek`, her own `[yuru:]` word `kendi_sozu`,
+    her life-loop `kendi_karari`): stand up first, on the posture authority's verified state (a request is not proof;
+    `posture.current()` must say `standing`). Eray's request is his (`user` source); hers is `self`, which may leave a
+    seat of any source (E1 relaxed, ADR-072). No automatic code reaches here: urges and reflexes only wake her mind
+    (`body_receptivity`), the walk is her decision. Refusals are the machine's own words.
+    -> (standing now, her words when not: "kalkamadın: <neden>")."""
+    from core import body_views, posture
+    from core import bus
+
+    if cur in _KALKAMAZ_DURUS:
+        return False, f"kalkamadın: {_KALKAMAZ_DURUS[cur]}"
+    with _LOCK:
+        kayitli = "roam" in _S.callbacks
+    if not kayitli:
+        return False, "kalkamadın: beden şu an yürüyemiyor"
+    if body_views.desktop_hidden():
+        return False, "kalkamadın: bedenin şu an web sayfasında, masaüstünde değilsin"
+    _engel = _roam_engeli(kaynak)
+    if _engel:
+        return False, f"kalkamadın: {_engel}"
+    if cur != "landing":   # a landing settles into standing by itself: only wait for it
+        if posture.snapshot().get("locked"):
+            return False, "kalkamadın: duruşun kilitli (kendi koyduğun ya da ayarlardan gelen bir kilit)"
+    ev = threading.Event()
+    unsub = bus.subscribe(bus.POSTURE_CHANGED, lambda **_kw: ev.set(), module="initiative.kalk")
+    t0 = time.time()
+    try:
+        if cur != "landing":
+            d = posture.request("standing", "user" if kaynak == "istek" else "self", "yürüme isteği: önce ayağa kalk")
+            if d is not None and not d.accepted:   # no shell: decided right here
+                return False, f"kalkamadın: {d.reason}"
+        bitis = time.monotonic() + KALKMA_BEKLE_SN
+        while True:
+            if posture.current() == "standing":
+                _decide_log("ayağa kalktı", f"{cur} -> standing ({kaynak})")
+                return True, ""
+            red = _kalkma_reddi(t0)
+            if red:
+                return False, f"kalkamadın: {red}"
+            kalan = bitis - time.monotonic()
+            if kalan <= 0:
+                return False, "kalkamadın: beden ayağa kalktığını bildirmedi"
+            ev.wait(min(kalan, 0.05))
+            ev.clear()
+    finally:
+        unsub()
+
+
+def _yuruyus_reddi(hedef: str, kaynak: str, neden: str) -> None:
+    """A walk that never reached the shell (she could not stand): recorded as the last walk so her consciousness line
+    says she did not go (`yuruyus_satiri`), not only the quick-action result."""
+    with _LOCK:
+        _S.yuruyus = {"id": uuid.uuid4().hex[:12], "hedef": hedef, "kaynak": kaynak, "at": time.time(),
+                      "durum": "engellendi", "neden": str(neden or "")[:120]}
+
+
+def _roam_engeli(kaynak: str) -> str:
+    """Why she may not walk now, as a fact for her ("" = she may). The state manager knows the real reason, and whose it is:
+    the movement mode is off only because SHE switched it (her behaviour tool) or Eray's UI settings did; his spoken request
+    never sets it. Quiet hours and the quiet mode hold back only walks she starts herself, never a walk Eray asks for
+    (live 2026-12-12 02:53: she told him "yerinde dur demiştin", which he never said)."""
+    from core import state_manager
+
+    why = state_manager.reason("roam")
+    if why == "allowed":
+        return ""
+    if why.startswith("mode_off"):
+        return ("dolaşma modun kapalı (kendi davranış aracınla kapattıysan sen, değilse ayarlardan kapatılmış; "
+                "Eray'ın bir sözü bunu kapatmaz)")
+    if kaynak == "istek":
+        return ""
+    return "gece sessiz saatlerindesin, kendi başına dolaşmıyorsun" if why == "quiet_hours" else "sessiz moddasın, kendi başına dolaşmıyorsun"
+
+
+def _yuru(hedef: str, kaynak: str, bagla: bool = False) -> tuple[bool, str]:
+    """Yürüyüşü kabuğa ver ve kabuğun GERÇEK cevabını bekle (yola çıktı / yer yok / engellendi). Başarı yalnız kabuk
+    yürümeyi kurduysa; varış sonra `note_walk('vardi'|'yarida')` ile gelir, burada varsayılmaz. Oturuyorsa (ya da
+    ayakta değilse) önce duruş otoritesinin doğruladığı kalkış (`_ayaga_kalk`); kalkamazsa yürüyüş hiç istenmez ve
+    sonuç "kalkamadın: <neden>" der."""
+    kalktin = False
+    try:
+        from core import posture
+
+        cur = posture.current()
     except (ImportError, AttributeError, KeyError, ValueError, OSError):
         _swallowed()
+        cur = "standing"
+    if cur != "standing":
+        ayakta, neden = _ayaga_kalk(cur, kaynak)
+        if not ayakta:
+            _yuruyus_reddi(hedef, kaynak, neden)
+            return False, f"{neden}; {_YER_TR.get(hedef, 'oraya')} yürümedin{_tutmalar_notu()}"
+        kalktin = True
+    ok, sonuc = _yuru_kabuk(hedef, kaynak, kalktin, bagla)
+    if kalktin:
+        sonuc = ("ayağa kalktın, " if ok else "ayağa kalktın ama ") + sonuc
+    return ok, sonuc + _tutmalar_notu()
+
+
+def _tutmalar_notu() -> str:
+    """A fact appended to a walk's outcome while she has open holds (`core/mind/rapport`: his requests she accepted, her own
+    standing choices): their ids and words, so her mind can drop one (`[birak:id]`) when walking contradicts it. Nothing
+    reads the words and nothing is blocked or lifted here; no holds -> nothing."""
+    try:
+        from core.mind import rapport
+
+        acik = rapport.open_holds()
+    except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError):
+        _swallowed()
+        return ""
+    if not acik:
+        return ""
+    return " (açık tuttukların: " + "; ".join(f"{h['id']} «{str(h['soz'])[:60]}»" for h in acik[-3:]) + ")"
+
+
+def _yuru_kabuk(hedef: str, kaynak: str, kalktin: bool = False, bagla: bool = False) -> tuple[bool, str]:
+    """The walk itself (she is standing): hand it to the shell and wait for its real answer. `bagla`: the posture tag she wrote after
+    her walk tag (stored by `bind_own_words`) belongs to THIS walk (its id); a walk without it replaces a stale one."""
     istek = uuid.uuid4().hex[:12]
     ev = threading.Event()
+    eski = ""
     with _LOCK:
         _S.yuruyus = {"id": istek, "hedef": hedef, "kaynak": kaynak, "at": time.time(), "durum": "istendi",
                       "neden": ""}
         _S.yuruyus_ev = ev
-    yer = {"niyet": "kesif", "istek": istek}
-    if _GIT_EKRAN[hedef]:
+        if bagla and _S.yuruyus_sonrasi:
+            _S.yuruyus_sonrasi_id = istek
+        elif _S.yuruyus_sonrasi_id:   # another walk starts: the sit written for the earlier one is never done at this one's end
+            eski, _S.yuruyus_sonrasi, _S.yuruyus_sonrasi_id = _S.yuruyus_sonrasi, "", ""
+    if eski:
+        try:
+            from core.mind import action_ledger
+
+            action_ledger.refused(eski, "başka bir yürüyüş başladı; yürüyüşten sonra yapacaktın, yapılmadı")
+        except (ImportError, OSError, ValueError, TypeError):
+            _swallowed()
+    yer = {"niyet": hedef if hedef in _UZAY_NIYET else "kesif", "istek": istek}
+    if _GIT_EKRAN.get(hedef):
         yer["ekran"] = _GIT_EKRAN[hedef]
     r = perform("roam", yer)
+    if not r and kalktin:
+        # She stood up a moment ago: the shell may still be finishing the stand (leaving a ledge, settling), and it
+        # refuses a walk until it is done. Ask again until it accepts or the same engineering bound runs out.
+        bitis = time.monotonic() + KALKMA_BEKLE_SN
+        while not r and time.monotonic() < bitis:
+            time.sleep(0.05)
+            r = perform("roam", yer)
     if not r:
         with _LOCK:
             if _S.yuruyus.get("id") == istek:
@@ -1517,7 +1461,7 @@ def move_on_request(hedef: str, ciddi: bool = False, rng: random.Random | None =
     Eray ciddiyse (Anlama `ciddi`) asla. Yürüyüş gezinmeyle aynı yoldan (`perform("roam", …)`, istenen ekran yönüyle);
     dönüş kabuğun gerçek cevabıdır (o yönde ekran yoksa dürüst başarısızlık), varış sonra kabuktan gelir. Dönüş:
     (yapıldı mı, sonuç metni)."""
-    if hedef not in _GIT_EKRAN:
+    if hedef not in _GIT_EKRAN and hedef not in _UZAY_ISTEGI:   # the space places walk the same `_yuru` path (kaynak "istek")
         return False, f"bilinmeyen yer: {hedef}"
     if not ciddi:
         guc, neden = _ret_istegi()
@@ -1539,7 +1483,35 @@ def _body_screen() -> str:
         return ""
 
 
+def _uzay_yeri_sozu(y: dict) -> str:
+    """For a space place (`_UZAY_NIYET`): the spot the shell actually resolved, in her words ("sağ monitörün sağ alt
+    köşesine"); "" when the walk was not one, or the shell recorded nothing since the request."""
+    if y.get("hedef") not in _UZAY_NIYET:
+        return ""
+    try:
+        from body import destinations
+
+        s = destinations.son_yer(str(y["hedef"]), float(y.get("at") or 0.0) - 1.0)
+    except (ImportError, KeyError, TypeError, ValueError):
+        _swallowed()
+        return ""
+    return str((s or {}).get("yone") or "")
+
+
+def son_yuruyus() -> dict:
+    """The last asked walk as the shell reported it ({id, hedef, kaynak, at, durum, neden}; {} when none): the evidence
+    reader of `core/mind/body_fiils` (the chase follows each leg's real outcome)."""
+    with _LOCK:
+        return dict(_S.yuruyus)
+
+
 def yuruyus_satiri(now: float | None = None) -> str:
+    """Her walk facts for her snapshot: the last asked walk (`_yuruyus_ham`). His requests that still stand are holds
+    (`core/mind/rapport`), shown to her in their own block."""
+    return _yuruyus_ham(now)
+
+
+def _yuruyus_ham(now: float | None = None) -> str:
     """Son istekli yürüyüşün kabuktan gelen gerçek durumu, Lucy'nin bilmesi için (sayısız; yalnız az önceki). Varış
     yalnız kabuk doğruladıysa "vardın"; gidemediyse "gideceğini söyleme". Yoksa/eskidiyse ""."""
     t = time.time() if now is None else float(now)
@@ -1548,7 +1520,9 @@ def yuruyus_satiri(now: float | None = None) -> str:
     if not y or t - float(y.get("at") or 0.0) > CHAT_RECENT_SEC:
         return ""
     yer = _YER_TR.get(str(y.get("hedef") or ""), "bir yere")
-    kim = "kendin söylediğin gibi" if y.get("kaynak") == "kendi_sozu" else "Eray'ın isteğiyle"
+    yer = _uzay_yeri_sozu(y) or yer
+    kim = {"kendi_sozu": "kendin söylediğin gibi", "kendi_karari": "kendi isteğinle"}.get(
+        str(y.get("kaynak") or ""), "Eray'ın isteğiyle")
     neden = str(y.get("neden") or "")
     neden = f" ({neden})" if neden and not re.search(r"\d", neden) else ""
     durum = y.get("durum")
@@ -1575,34 +1549,185 @@ def yuruyus_satiri(now: float | None = None) -> str:
 # yapısal çıktısı; Eray'ın sözü okunmaz, ADR-043). Yürüyüş başlamadıysa başlatılır; yapılamazsa bilinç bloğu
 # "gidemedin, gittiğini söyleme" der (düzeltme Lucy'nin kendi sözüyle). Etiket yalnız beden yürüyebilirken öğretilir.
 _YURU_RE = re.compile(r"\[\s*y[uüUÜ]r[uüUÜ]\s*:\s*([a-zA-Z_]{3,20})\s*\]")
+# The places a `[yuru: …]` tag names and what each really does: the ONE table of the hand's vocabulary (`_GIT_EKRAN` +
+# `_UZAY_NIYET` resolve them; Eray's quick-lane `git` targets are the same ids, `schema.GIT_HEDEFLERI`). The teaching line below
+# is generated from it, so a place the hand can go is a place the line lists. `imlece_git` is her own chase (offered by
+# `body_fiils.UZAY_FIILLERI`), not a place Eray asks for, so it is not listed here.
+_YER_ACIKLAMA = {
+    "sol_ekran": "sol monitöre geçmek", "sag_ekran": "sağ monitöre geçmek", "diger_ekran": "diğer monitöre geçmek",
+    "bos_yer": "tur atmak, boş bir yere",
+    "kenara_cekil": "Eray'ın penceresinden ve imlecinden uzak bir köşeye",
+    "ortaya_gel": "ekranın açık ortasına", "yaklas": "Eray'ın çalıştığı pencerenin yanına",
+}
+
+
+def yer_etiketleri() -> tuple[str, ...]:
+    """The place ids the tag takes for Eray's requests (the table's order; each is resolvable by the hand)."""
+    return tuple(y for y in _YER_ACIKLAMA if y in _GIT_EKRAN or y in _UZAY_NIYET)
+
+
+_SEAT_TR = {"sitting": "oturuyorsun", "ledge_sitting": "pencere kenarında oturuyorsun", "lying_side": "yan yatıyorsun",
+            "sulking": "küs duruşundasın"}
+
+
+def yuru_satiri(seat: str = "") -> str:
+    """The teaching line of the walk tag, generated from the vocabulary table: a description of the hand, same text while she
+    stands. The seat clause is a fact about HER body now and is said only while she really is seated / lying (it used to be
+    said every turn and was the one place where sitting and `[yuru:]` meet; rehearsal wave2d/2e: a sit request often got an
+    unasked walk written after the sit tag)."""
+    yerler = yer_etiketleri()
+    acik = "; ".join(f"{y} = {_YER_ACIKLAMA[y]}" for y in yerler)
+    clause = f"{_SEAT_TR.get(seat, 'bu duruştasın')}: yürürsen beden seni önce kaldırır; " if seat else ""
+    return (f"Bedenin şu an yürüyebilir ({clause}yapamazsa bedenin sana söyler). "
+            "Cevabında bedenini ŞİMDİ bir yere götüreceğini söylüyorsan (kendi kararınla ya da Eray'ın isteğini kabul ederek) "
+            f"cevabının en sonuna [yuru: {'|'.join(yerler)}] yaz (biri; sesli okunmaz; {acik}). "
+            "Etiket sözle de sözsüz de çalışır. "
+            "Ör.\"Tamam, sağa geçiyorum. [yuru: sag_ekran]\". Etiketsiz söz eylem değildir: "
+            "\"geçiyorum\" deyip etiketi yazmazsan bedenin kıpırdamaz ve söylediğin olmaz. Sonraki bir plan, şaka "
+            "ya da gitmeyeceğini söylemek için yazma.")
+
+
 # Bilinç bloğunda (dinamik kısım; statik önek değil) beden yürüyebilirken eklenen sabit satır — her tur aynı metin.
 # y1-final ask_move_serious: anlama yarım kalınca Lucy "Sağa geçiyorum" deyip etiketi yazmadı → kıpırdamadı. Kural
 # Eray'ın isteğini kabul ettiği cevabı da kapsar (yürüyüş zaten başladıysa etiket çift yürüyüş açmaz: bind_own_words).
-YURU_SATIRI = ("Bedenin şu an yürüyebilir. Cevabında bedenini ŞİMDİ bir yere götüreceğini söylüyorsan (kendi "
-               "kararınla ya da Eray'ın isteğini kabul ederek) cevabının en sonuna "
-               "[yuru: sol_ekran|sag_ekran|diger_ekran|bos_yer] yaz (biri; sesli okunmaz; bos_yer = tur atmak, boş "
-               "bir yere). Ör. \"Tamam, sağa geçiyorum. [yuru: sag_ekran]\". Etiketsiz söz eylem değildir: "
-               "\"geçiyorum\" deyip etiketi yazmazsan bedenin kıpırdamaz ve söylediğin olmaz. Sonraki bir plan, şaka "
-               "ya da gitmeyeceğini söylemek için yazma.")
+YURU_SATIRI = yuru_satiri()
 
 
-def _soz_yurur_mu() -> bool:
+def _yuru_satiri_simdi() -> str:
+    """The walk line for her body as it is now: the standing text while she stands, with the seat fact while she is seated / lying."""
+    try:
+        from core import posture
+
+        cur = str(posture.current() or "")
+        return yuru_satiri(cur) if cur in posture.SEATED and cur != "sleeping" else YURU_SATIRI
+    except (ImportError, AttributeError, KeyError, ValueError, OSError):
+        _swallowed()
+        return YURU_SATIRI
+
+
+def _soz_yurur_mu(oturuken: bool = False) -> bool:
+    """`oturuken`: binding her own `[yuru:]` word (not teaching the tag) also accepts a seat she can stand up from
+    (`_yuru` stands her up first and says so if it cannot); asleep / held / falling still cannot."""
     try:
         from core import posture, state_manager
 
         with _LOCK:
             kayitli = "roam" in _S.callbacks
-        return kayitli and _yasam_acik() and state_manager.can("roam") and posture.current() == "standing"
+        cur = posture.current()
+        durus_ok = cur == "standing" or (oturuken and cur in posture.SEATED and cur != "sleeping")
+        return kayitli and _yasam_acik() and state_manager.can("roam") and durus_ok
     except (ImportError, AttributeError, KeyError, ValueError, OSError):
         _swallowed()
         return False
+
+
+def _oturdu_bu_turda(since: float) -> bool:
+    """Did she enter the seat she is in now at/after `since` (Eray's last word)? From the posture authority's own log
+    (an accepted change into the current posture); nothing is read from words."""
+    try:
+        from core import posture
+
+        cur = posture.current()
+        if cur not in posture.SEATED:
+            return False
+        for h in reversed(posture.get_machine().recent(8)):
+            if float(h.get("ts") or 0.0) < since:
+                break
+            if h.get("accepted") and h.get("requested") == cur:
+                return True
+    except (ImportError, AttributeError, KeyError, TypeError, ValueError):
+        _swallowed()
+    return False
+
+
+def _code_moves() -> bool:
+    """The rollback switch `beden.anlama_oynatir` (default off): the understanding moves her body in code."""
+    try:
+        from core import config
+
+        return bool(config.get("beden.anlama_oynatir"))
+    except (ImportError, KeyError, TypeError, ValueError):
+        _swallowed()
+        return False
+
+
+def _settle_own_pose() -> None:
+    """She wrote a posture tag and then a walk: her two tags run in the order she wrote them (no code arbitration). The posture
+    tag acts in the reply stream, ahead of the end-of-reply walk tag; only physics is waited for here: the shell may still be
+    applying the pose, and the walk must start from the body's real state (a seat she entered: `_yuru` stands her up first,
+    because standing up and walking is what she wrote). Bounded by the same engineering wait as a stand-up."""
+    try:
+        from core import posture
+        from core.mind import gesture
+
+        act = gesture.posture_act()
+        pose = str(act.get("pose") or "")
+        if not act.get("ok") or act.get("by") != "tag" or pose not in posture.SEATED:
+            return
+        bitis = time.monotonic() + KALKMA_BEKLE_SN
+        while posture.current() != pose and time.monotonic() < bitis:
+            time.sleep(0.05)
+    except (ImportError, AttributeError, KeyError, TypeError, ValueError):
+        _swallowed()
+
+
+def _settle_own_clip() -> None:
+    """She wrote a clip tag (a nod) and then a walk: the walk starting cuts a full-body clip short (`action_done` ok False,
+    "hareket yarıda kesildi"), so her two tags run in the order she wrote them: the walk starts when the clip has ended. The end is
+    the body's own report (`action_ledger.outcome`: done / failed / expired); the bound is the ledger's pending expiry (the
+    clip's own length plus engineering slack), no timer of ours decides anything."""
+    try:
+        from core.mind import action_ledger, gesture
+
+        for cid, since in gesture.clips_sent_this_exchange():
+            bitis = time.monotonic() + action_ledger.PENDING_TTL_SEC
+            while time.monotonic() < bitis and action_ledger.outcome(cid, since - 0.5)[0] == "pending":
+                time.sleep(0.05)
+    except (ImportError, AttributeError, KeyError, TypeError, ValueError):
+        _swallowed()
+
+
+def _posture_after_walk(raw: str) -> str:
+    """Her own posture tag written AFTER her `[yuru:]` tag in the same reply (walk first, then sit): the walk tag cuts the
+    sentence for the stream (`speech._wrap_directives` mutes everything after a will tag), so the posture waits for the walk to
+    end. Her tag as written; "" when none (or her posture hand is off)."""
+    m = _YURU_RE.search(str(raw or ""))
+    if not m:
+        return ""
+    try:
+        from core.lucy_presence import parse_directives
+        from core.mind import gesture
+
+        _clean, action, _emo = parse_directives(str(raw)[m.end():])
+        return str(action) if action and gesture.own_posture(str(action)) else ""
+    except (ImportError, AttributeError, TypeError, ValueError):
+        _swallowed()
+        return ""
+
+
+def _yuru_engeli(hedef: str) -> str:
+    """Why a walk tag of hers cannot start now, as her fact (the bare guard says only "no")."""
+    try:
+        from core import posture
+
+        cur = posture.current()
+        with _LOCK:
+            kayitli = "roam" in _S.callbacks
+        if not kayitli:
+            return "beden şu an yürüyemiyor"
+        if cur in _KALKAMAZ_DURUS:
+            return _KALKAMAZ_DURUS[cur]
+        return _roam_engeli("kendi_sozu") or "beden şu an yürüyemez"
+    except (ImportError, AttributeError, KeyError, TypeError, ValueError, OSError):
+        _swallowed()
+        return "beden şu an yürüyemez"
 
 
 def walk_tag(raw: str) -> str:
     """Cevaptaki `[yuru: hedef]` etiketinin hedefi (geçersiz / yok → ""). Biçim işi."""
     m = _YURU_RE.search(str(raw or ""))
     hedef = m.group(1).casefold() if m else ""
-    return hedef if hedef in _GIT_EKRAN else ""
+    return hedef if hedef in _GIT_EKRAN or hedef in _UZAY_NIYET else ""
 
 
 def bind_own_words(text: str, now: float | None = None) -> tuple[bool, str]:
@@ -1612,24 +1737,59 @@ def bind_own_words(text: str, now: float | None = None) -> tuple[bool, str]:
     hedef = walk_tag(text)
     if not hedef:
         return False, "yürüme etiketi yok"
-    if not _soz_yurur_mu():
-        return False, "beden şu an yürüyemez"
+    from core.mind import gesture
+
+    # A walk Eray asked for in this exchange (`git` quick item, a fact of the understanding) that her tag now carries out is
+    # his request answered by her: it keeps the source `istek` (the quiet hours never held back a walk he asked for). No dice.
+    kaynak = "istek" if gesture.git_asked() else "kendi_sozu"
+
+    def _bitti(ok: bool, sonuc: str) -> tuple[bool, str]:
+        gesture.note_body_act("git", hedef, ok, sonuc)   # the true outcome of her tag, for his request's fact
+        return ok, sonuc
+
+    if not _soz_yurur_mu(oturuken=True):
+        neden = _yuru_engeli(hedef)
+        _yuruyus_reddi(hedef, kaynak, neden)   # her next snapshot says she did not go (she wrote the tag; nothing happened)
+        _decide_log("kendi sözü", f"{hedef}: yürümedi ({neden})")
+        return _bitti(False, neden)
     t = time.time() if now is None else float(now)
     with _LOCK:
-        d = dict(_S.davet)
         son = float(_S.son_yuruyus_at or 0.0)
         eray_sozu = float(_S.last_chat or 0.0)
     # Bu cevabın turunda (Eray'ın son sözünden beri) beden zaten yürümeye başladıysa söz eylemle uyuşur.
     if son and son >= eray_sozu and t - son < CHAT_RECENT_SEC:
-        return False, "zaten yürüdü (davet / istek / kendi gezinmesi); söz eylemle uyuşuyor"
-    if d.get("bekliyor"):
-        return False, "Eray'ın daveti hâlâ tartılıyor (karar hakemin)"
-    ok, sonuc = _yuru(hedef, "kendi_sozu")
+        return _bitti(False, "zaten yürüdü (davet / istek / kendi gezinmesi); söz eylemle uyuşuyor")
+    # Her tags run in the order she wrote them. Posture first, walk second: the pose is in place (physics) and `_yuru` stands her
+    # up to walk. Walk first, posture second: the posture waits for the walk to end (`_yuruyus_sonrasi_yap`).
+    _settle_own_pose()
+    _settle_own_clip()
+    sonra = _posture_after_walk(text)
+    if sonra:
+        with _LOCK:
+            _S.yuruyus_sonrasi, _S.yuruyus_sonrasi_id = sonra, ""   # bound to its walk's id when `_yuru_kabuk` creates it
+    if _code_moves() and eray_sozu > 0.0 and _oturdu_bu_turda(eray_sozu):
+        # Rollback path only (`beden.anlama_oynatir`: the understanding sits her in code). The reply is composed in
+        # parallel with Understanding, from the body as it was when the turn began; she sat (what he asked,
+        # `soul/self_control`) after that, so this tag was not written knowing she sits. It is not her decision about
+        # the seat: no stand-up, and her next snapshot says so (live 2026-12-12: the seat ended in 1 s).
+        neden = "bu turda oturdun; cevabın oturmadan önceki görüşünle yazıldığı için yürümedin"
+        _yuruyus_reddi(hedef, "kendi_sozu", neden)
+        _decide_log("kendi sözü", f"{hedef}: yürümedi ({neden})")
+        with _LOCK:
+            _S.yuruyus_sonrasi, _S.yuruyus_sonrasi_id = "", ""
+        return _bitti(False, neden)
+    ok, sonuc = _yuru(hedef, kaynak, bagla=bool(sonra))
     with _LOCK:
-        if _S.yuruyus.get("kaynak") == "kendi_sozu" and _S.yuruyus.get("durum") == "istendi":
+        if _S.yuruyus.get("kaynak") == kaynak and _S.yuruyus.get("durum") == "istendi":
             _S.yuruyus.update(durum="engellendi", neden=sonuc)
+        if not ok and _S.yuruyus_sonrasi:
+            etiket, _S.yuruyus_sonrasi, _S.yuruyus_sonrasi_id = _S.yuruyus_sonrasi, "", ""   # the walk never began: the posture written after it is not done
+        else:
+            etiket = ""
+    if etiket:
+        gesture.note_posture_act(etiket, False, "yürüyüş başlamadı, yürüyüşten sonra yapacaktın")
     _decide_log("kendi sözü", f"{hedef}: {'yürüdü' if ok else 'yürüyemedi'} ({sonuc})")
-    return ok, sonuc
+    return _bitti(ok, sonuc)
 
 
 def _run_bg(fn: Callable[[], object], name: str) -> None:
@@ -1645,24 +1805,64 @@ def note_reply(raw: str) -> bool:
     return True
 
 
-def _allows_roam_live(ctx: Context) -> tuple[bool, str]:
-    """`hareket` dürtüsü alıcılıkla yuvarlanır (tek yuvarlayıcı; dt = son denemeden bu yana, en çok
-    dürtünün ömrü). Ateşleme dürtüyü harcamaz; sonucu kabuk bildirir (`note_moved`)."""
-    from core.mind import urges
-
-    now = time.time()
-    rec = body_receptivity("hareket", ctx)
+def can_walk() -> tuple[bool, str]:
+    """Can her body walk now? Hard limits only: a roam performer is registered, Eray's "stay put" rule
+    (`state_manager.can("roam")`), she is standing, no heavy work holds her."""
     with _LOCK:
-        last = float(_S.rolled.get("hareket") or 0.0)
-        _S.rolled["hareket"] = now
-    lvl = urges.level("hareket", now=now)
-    why = f"{ctx.activity} | dürtü {lvl:.2f} | alıcılık {rec:.2f}"
-    if rec <= 0.0 or lvl <= 0.0:
-        return False, f"gezinmez: {why}"
-    tau = float(urges.params()["kanallar"]["hareket"]["tau_sn"])
-    dt = min(max(0.0, now - last), tau) if last else tau
-    fired = urges.should_fire("hareket", rec, dt, rng=_RNG, now=now)
-    return fired, f"{'gezinir' if fired else 'gezinmez'}: {why}"
+        kayitli = "roam" in _S.callbacks
+    if not kayitli:
+        return False, "beden şu an yürüyemiyor"
+    try:
+        from core import body_views
+
+        if body_views.desktop_hidden():
+            return False, "bedenin şu an web sayfasında görünüyor; masaüstünde değilsin, orada yürüyemezsin"
+    except ImportError:
+        _swallowed()
+    try:
+        from core import posture
+
+        _engel = _roam_engeli("self")
+        if _engel:
+            return False, _engel
+        if posture.current() != "standing":
+            return False, "ayakta değilsin (önce kalkman gerekir)"
+    except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError):
+        _swallowed()
+    try:
+        from core.mind import body_urge, urges
+
+        if body_urge.heavy_work(urges.floor_state()):
+            return False, "ağır bir iş yapıyorsun"
+    except (ImportError, KeyError, TypeError, ValueError):
+        _swallowed()
+    return True, ""
+
+
+def walk_to(hedef: str, kaynak: str = "kendi_karari") -> tuple[bool, str]:
+    """Her decided walk to a screen place (`_GIT_EKRAN`): the shell's real answer (started / no place / blocked)."""
+    if hedef not in _GIT_EKRAN and hedef not in _UZAY_NIYET:
+        return False, f"bilinmeyen yer: {hedef}"
+    ok, neden = can_walk()
+    if not ok:
+        return False, neden
+    ok, sonuc = _yuru(hedef, kaynak)
+    _decide_log("yürüdü" if ok else "yürüyemedi", f"{hedef} ({kaynak}): {sonuc}")
+    return ok, sonuc
+
+
+def roam() -> tuple[bool, str]:
+    """Her decided free roam (the shell picks the spot): started -> the `hareket` urge is spent."""
+    ok, neden = can_walk()
+    if not ok:
+        return False, neden
+    if perform("roam", {"niyet": "kesif"}):
+        note_moved("hareket", "moved")
+        engaged(0.25)
+        _decide_log("gezindi", "kendi kararı")
+        return True, "dolaşmaya başladın"
+    note_moved("hareket", "blocked")
+    return False, "beden gezinmeyi kabul etmedi"
 
 
 def note_moved(kind: str, outcome: str) -> None:
@@ -1679,18 +1879,15 @@ def note_moved(kind: str, outcome: str) -> None:
 
 
 def allows_motion(kind: str, ctx: Context | None = None) -> tuple[bool, str]:
-    """kind: 'roam' (ekranda gezinme), `hareket` dürtüsünden doğar (`_allows_roam_live`). Gestures are the `jest`
-    urge (`allows_gesture`); C5 G1 removed the boredom-gated fidget."""
+    """kind 'roam': can the body walk now (`can_walk`; whether she walks is her decision)."""
     if kind != "roam":
         raise ValueError(f"bilinmeyen hareket türü: {kind}")
-    return _allows_roam_live(ctx or sense())
+    return can_walk()
 
 
 def register(**callbacks: Callable[..., object]) -> None:
-    """speak(intent, extra) / think(neden) / recall(neden, ek) / roam() / jest(id) / audible() — davranışı uygulayan
-    modüller kaydolur (`audible`: Lucy'nin sesi şu an çalıyor mu — konuşmacının canlı oynatma bayrağı; `think`:
-    tetikte içinden bir düşünce geçir mi diye tart, söyleme; `recall`: Y1 `hatirla` yürütücüsü — verilen anıyı
-    doğrudan düşün, düşünceyi döndür)."""
+    """roam(yer) / jest(id) / audible() — the modules that perform register here (`audible`: is her voice playing
+    now, the speaker's live flag)."""
     with _LOCK:
         _S.callbacks.update({k: v for k, v in callbacks.items() if callable(v)})
 
@@ -1700,8 +1897,8 @@ def _call(name: str, *args) -> bool:
 
 
 def perform(ad: str, *args) -> object:
-    """Y1 (ADR-058): kayıtlı davranış geri çağrısını çalıştır, ham dönüşünü ver (yürütücüler kanıtı buradan okur).
-    Kayıt yoksa ya da hata verirse None (hata günlüğe yazılır, dışarı sızmaz)."""
+    """Run a registered performer and return its raw result (the actuators read their evidence from it). Not
+    registered or failed -> None (the failure is logged, never leaks)."""
     with _LOCK:
         fn = _S.callbacks.get(ad)
     if fn is None:
@@ -1717,25 +1914,15 @@ def perform(ad: str, *args) -> object:
     return r
 
 
-def _jealousy_hint() -> str:
-    """Kıskançlık sözünün durumu (rakip kim; hazır cümle değil) — duygunun sahibi soul/jealousy_guard."""
-    try:
-        from soul import jealousy_guard
-
-        return jealousy_guard.speech_hint()
-    except ImportError:
-        return ""
-
-
 def _triggers(ctx: Context) -> list[tuple[str, str]]:
-    """Bu adımın tetikleri, yapısal: `(tür, metin)`. Tür hakemin olay kuyruğuna gider (`etkinlik_degisti`,
-    `bosa_dustu`, `sohbet_bitti`, `ilginc_an`, `sikilma`); metin düşüncenin nedenidir (türler metinden çözülmez)."""
+    """This step's triggers, structural: `(kind, text)`. The kind wakes her loop (`etkinlik_degisti`, `bosa_dustu`,
+    `sohbet_bitti`, `ilginc_an`, `sikilma`); the text is the fact she reads (and a thought's reason)."""
     out: list[tuple[str, str]] = []
     with _LOCK:
         if _S.prev_activity and ctx.activity != _S.prev_activity:
             out.append(("etkinlik_degisti", f"etkinlik {_S.prev_activity}→{ctx.activity}"))
         _S.prev_activity = ctx.activity
-        idle_flag = ctx.idle_sec >= IDLE_SEC
+        idle_flag = ctx.idle_sec >= _idle_threshold()
         if idle_flag and not _S.prev_idle_flag:
             out.append(("bosa_dustu", "kullanıcı boşa düştü"))
         _S.prev_idle_flag = idle_flag
@@ -1744,7 +1931,9 @@ def _triggers(ctx: Context) -> list[tuple[str, str]]:
             out.append(("sohbet_bitti", "sohbet bitti"))
         _S.prev_chat_flag = chat_flag
         if _S.interest and time.time() - _S.interest[0] < 6.0:
-            out.append(("ilginc_an", f"ilginç an ({_S.interest[1]:.2f})"))
+            nedenler = ", ".join(str(r) for r in tuple(_S.interest[2])[:3])
+            out.append(("ilginc_an", f"ekranda dikkatini çeken bir an ({nedenler})" if nedenler else
+                        "ekranda dikkatini çeken bir an"))
             _S.interest = ()
         bands = _boredom_params()[1]
         band = sum(1 for th in bands if boredom() >= th)
@@ -1755,9 +1944,8 @@ def _triggers(ctx: Context) -> list[tuple[str, str]]:
 
 
 def _autonomy_step() -> None:
-    """Adım 4 S4.3: Lucy'nin kendi bilgisayar işi (`core/mind/autonomy`; söz değildir, zemine tabi değildir). Bayrak
-    `ozerklik.enabled` kapalıyken çağrı hiçbir şey yapmaz (G-SEC). Y1 (D1): biten işi kapatır, Eray'ın kabul ettiği işi
-    hemen başlatır; Eray uzaktayken aday yalnız OLGUNLAŞIR (hakemin `el:kendi_isi` seçeneği)."""
+    """Her own computer work (`core/mind/autonomy`): finished jobs close on evidence, a job Eray accepted starts.
+    Off flag (G-SEC) -> nothing. Whether she starts her own goal is her life loop's decision (`is`)."""
     try:
         from core.mind import autonomy
 
@@ -1767,18 +1955,18 @@ def _autonomy_step() -> None:
 
 
 def _watch_step(ctx: Context) -> None:
-    """C4 `izle`: watching ends when its context is gone or no look came within the urge's lifetime."""
+    """Watching together ends on its own evidence (context gone, no look within the curiosity urge's lifetime)."""
     try:
         from perception import watch_activity
 
-        watch_activity.tick(ctx, time.time())
+        if watch_activity.tick(ctx, time.time()):
+            _uyandir("etkinlik_bitti", "Eray'la birlikte izlemen bitti")
     except (ImportError, KeyError, OSError, ValueError, TypeError, RuntimeError, AttributeError):
         _swallowed()
 
 
 def _feed_motion(now: float) -> None:
-    """Hareket (beden) dürtüsünün beslemesi (CT1 B9; eski hareket adımının besleme kısmı, aynen): sıkılma ve boş
-    monitör besler. Yuvarlama `_ripen`'de, karar hakemde."""
+    """Feed of the body urge `hareket` (CT1 B9): boredom and an empty monitor. Its firing wakes her loop."""
     from core.mind import body_urge
 
     with _LOCK:
@@ -1798,63 +1986,92 @@ def _note_eray_state(ctx: Context) -> None:
         _swallowed()
 
 
-# Tick'te olgunlaşan söz kanalları (niyet sırasıyla). `yorum` sahneden (dikkat → VoiceGate kapısı), `anlatim` anlatım
-# kipinden (narration → kapı) olgunlaşır: ikisi kapıda tartılır.
-_TICK_SOZ = ("callout", "jealousy", "inner_monologue", "proposal", "news")
+def _will_step(now: float) -> None:
+    """Her wishes fade naturally (`will.decay`: a wish below the forgetting threshold closes; a grudge fades)."""
+    from core.mind import will
+
+    will.decay(now)
 
 
-def _ripen(ctx: Context, now: float) -> set[str]:
-    """Bu adımda "aklına gelen" kanallar: söz kanalları alıcılıkla (`_roll`; hazır kalır), `hareket` beden
-    alıcılığıyla. Olgunlaşma karar değildir; ne yapılacağını hakem seçer."""
+def _tanima_siniri(kind: str) -> None:
+    """C6: the acquaintance book is evaluated on a boundary (no payload, D15; no lock held here)."""
+    try:
+        from core.mind import acquaintance
+
+        acquaintance.on_boundary(kind)
+    except (ImportError, AttributeError, KeyError, TypeError, ValueError, OSError, RuntimeError):
+        _swallowed()
+
+
+def _uyandir(olay: str, ayrinti: str = "", durtu: str = "") -> None:
+    try:
+        from core.mind import self_loop
+
+        self_loop.uyandir(olay, ayrinti, durtu)
+    except ImportError:
+        _swallowed()
+
+
+def _durtu_alicilik(ch: str, ctx: Context) -> float:
+    if ch in _SOZ_UYANDIRAN:
+        ters = {c: i for i, c in _KANAL.items()}
+        return receptivity(ters.get(ch, ch), ctx)
+    if ch == "hareket":
+        return body_receptivity("hareket", ctx)
+    if ch == "dalma":
+        return _dalma_receptivity(ctx)
+    return 0.0
+
+
+def _urge_wakes(ctx: Context, now: float) -> list[str]:
+    """An urge rose: each waking channel is rolled with its receptivity (`_roll`; jest through its single roller
+    `allows_gesture`). A fired channel wakes her life loop (`durtu`); the urge is spent by what she does with it
+    (`self_loop`: acted -> spoke, let go -> silent). Returns the fired channels."""
     from core.mind import urges
 
-    olgun: set[str] = set()
-    if not _soz_kapisi():
-        for intent in _TICK_SOZ:
-            ch = _KANAL[intent]
-            with _LOCK:
-                if ch not in _S.ready and urges.level(ch, now=now) <= 0.0:
-                    _S.rolled[ch] = now
-                    continue
-            rec = receptivity(intent, ctx)
-            if rec > 0.0 and _roll(ch, rec, now)[0]:
-                olgun.add(ch)
-    if _allows_roam_live(ctx)[0]:
-        olgun.add("hareket")
-    return olgun
-
-
-def _decide(ctx: Context, now: float) -> tuple[str, str]:
-    """Tek karar: olgunlaşma ya da bekleyen olay varsa hakem seçer ve yürütür. Döner: (seçenek adı, tür); ad yalnız
-    yapıldı/başladıysa ve `hic` değilse dolu. Bir şey olmadıysa ("", ""). Bekleyen bir gezinme daveti (uçuş meşguldü)
-    önce tartılır; davet az önceki sohbetin parçasıdır, eskidiyse düşer (mühendislik sınırı)."""
-    with _LOCK:
-        davet = dict(_S.davet)
-    if davet.get("bekliyor"):
-        if now - float(davet.get("at") or 0.0) <= CHAT_RECENT_SEC:
-            r = _davet_karari(ctx, now)
-            if r is not None:
-                return r
+    # No "talked less than N s ago" clock veto here (ADR-044): the conversation is already in the authorities the roll
+    # reads. Speech channels: `urges.should_fire` (floor holder Eray/Lucy -> never; a weak urge waits under the decaying
+    # conversation liveliness, a strong one may break through) and `receptivity` (`near`: attention is close to her
+    # right after he spoke). Silent body channels are deliberately not floor-bound (`urges.SESSIZ_KANALLAR`).
+    out: list[str] = []
+    for ch in _UYANDIRAN_DURTULER:
+        if ch == "jest":
+            fired = allows_gesture(ctx, now)[0]
         else:
             with _LOCK:
-                _S.davet = {}
-    olgun = _ripen(ctx, now)
+                if urges.level(ch, now=now) <= 0.0:
+                    _S.rolled[ch] = now
+                    continue
+            rec = _durtu_alicilik(ch, ctx)
+            fired = rec > 0.0 and _roll(ch, rec, now)[0]
+            with _LOCK:
+                _S.ready.pop(ch, None)   # the roll memo is not needed: the level is the urge's state
+        if fired:
+            out.append(ch)
+            _uyandir("durtu", durtu=ch)
+    if out:
+        _decide_log("dürtü", ", ".join(out))
+    return out
 
-    def _tart() -> tuple[str, str]:
-        arbiter = _hakem_hazir()
-        olaylar = arbiter.bekleyen_olaylar()
-        if not olgun and not olaylar:
-            return "", ""
-        sec = arbiter.karar(olgun, olaylar, "tick", ctx, now)
-        if sec is None:
-            return "", ""   # karar yok (uçuş meşgul / seçenek yok): dürtü harcanmaz
-        son, out = arbiter.yurut_secim(sec)
-        if out.durum not in ("yapildi", "basladi"):
-            return "", ""
-        return ("" if son.secenek.tur == "hic" else son.secenek.ad), son.secenek.tur
 
-    ok, out = _hakem("tick hakemi", _tart)
-    return out if ok and isinstance(out, tuple) else ("", "")
+def _kur() -> None:
+    """One-time wiring (first tick): her own-space hooks + watcher, the posture subscriptions of body fatigue and the
+    watching-together seats, the life loop's bus subscriptions."""
+    with _LOCK:
+        if _S.kurulu:
+            return
+        _S.kurulu = True
+    for mod in ("core.mind.motion", "core.mind.body_fiils", "core.mind.self_loop", "core.mind.acquaintance"):
+        try:
+            __import__(mod)
+        except ImportError:
+            _swallowed()
+    try:
+        from core import own_space
+
+        own_space.install()
+    except (ImportError, AttributeError, OSError, ValueError, RuntimeError):
+        _swallowed()
 
 
 def _narrate() -> bool:
@@ -1869,83 +2086,33 @@ def _narrate() -> bool:
     return False
 
 
-def thought_this_moment() -> bool:
-    """Bu adımın tetiği zaten bir düşünce doğurdu mu? (Mühendislik tekilleştirmesi, sayaç değil: aynı anda ikinci bir
-    LLM düşüncesi — `ic:hatirla` — açılmaz; anı bir sonraki anda düşünülebilir.)"""
-    with _LOCK:
-        return bool(_S.thought_now)
-
-
 def tick() -> str:
-    """Bir adım (ön-uçuş D7): algı → kendi işi adımı → tetikler (hakemin olay kuyruğuna; tetik bir DÜŞÜNCE de doğurur,
-    paralel) → beslemeler → olgunlaşma → hakemin TEK kararı ve yürütmesi → anlatım kipi (kendi kapısından) → tetiğin
-    jest dürtüsü (C5 G1; hakemin dışında, sessiz kanal). Sabit sıra yoktur: söz mü, gezinme mi, hiçbir şey mi — hakem tartar.
-    Yapılan davranışın adını döndürür ("" = bir şey olmadı)."""
+    """One step: sense -> her own work's bookkeeping -> watching's end -> triggers (wake her loop) -> inner-state
+    feeds -> urges that rose (wake her loop) -> Eray's narration mode.
+    Returns "narration" when a narration line was spoken, else "" (what she does is her loop's, asynchronously)."""
     ctx = sense()
-    with _LOCK:
-        _S.thought_now = False
+    _kur()
     _note_eray_state(ctx)
     _autonomy_step()
     _watch_step(ctx)
     trig = _triggers(ctx)
-    for tur, _metin in trig:
-        _hakem("olay", lambda t=tur: _hakem_hazir().olay_bildir(t))
-    why = ", ".join(metin for _tur, metin in trig)
-    sadece_ilginc = bool(trig) and all(tur == "ilginc_an" for tur, _m in trig)
-    # C5 G1: a boredom band crossing stays an arbiter event (`sikilma`: e.g. drifting into memories) but no longer
-    # births a thought; boredom's thoughts come from the `dalma` urge (`_dalma_step`), probabilistic, not at bands.
-    dusunce_tetigi = [metin for tur, metin in trig if tur not in ("ilginc_an", "sikilma")]
-    if dusunce_tetigi:
-        # Tetik (etkinlik değişti, sohbet bitti, boşa düştü…) bir DÜŞÜNCE doğurur, söz değil: düşünce özel iç sese
-        # yazılır ve iç ses dürtüsünü besler (K2: karardan bağımsız, paralel).
-        why = ", ".join(dusunce_tetigi)
-        if _call("think", why):
-            _decide_log("düşündü", why)
-            with _LOCK:
-                _S.thought_now = True
+    for tur, metin in trig:
+        _uyandir(tur, metin)
+        if tur == "sohbet_bitti":
+            _tanima_siniri("sohbet_bitti")
     now = time.time()
     _feed_boredom(now)
-    try:
-        _feed_desires(now)
-    except (ImportError, KeyError, OSError, ValueError, TypeError):
-        _swallowed()
-    try:
-        _feed_motion(now)
-    except (ImportError, KeyError, OSError, ValueError, TypeError):
-        _swallowed()
-    try:
-        _feed_jest(now)
-    except (ImportError, KeyError, OSError, ValueError, TypeError):
-        _swallowed()
-    try:
-        _feed_dalma(now)
-        _dalma_step(ctx, now)
-    except (ImportError, KeyError, OSError, ValueError, TypeError, RuntimeError, AttributeError):
-        _swallowed()
-    try:
-        if _yasam_acik():
-            ad, tur = _decide(ctx, now)
-        else:
-            _hakem("olay kuyruğu", lambda: _hakem_hazir().bekleyen_olaylar())   # sigorta kapalı: karar yok
-            ad, tur = "", ""
-    finally:
-        with _LOCK:
-            _S.thought_now = False
-    if tur != "soz" and _narrate():
-        ad = ad or "narration"
-    if tur != "beden":
-        # C5 G1: her own gesture comes from the `jest` urge (emotion, interesting moment), not from a trigger or a
-        # boredom gate. An interesting moment's SPEECH stays in the attention module (collage -> watch_react).
+    for feed in (_feed_motion, _feed_jest, _feed_dalma, _will_step):
         try:
-            g = _gesture_step(ctx, now)
+            feed(now)
+        except (ImportError, KeyError, OSError, ValueError, TypeError):
+            _swallowed()
+    if _yasam_acik():
+        try:
+            _urge_wakes(ctx, now)
         except (ImportError, KeyError, OSError, ValueError, TypeError, RuntimeError, AttributeError):
             _swallowed()
-            g = ""
-        if g:
-            return ad or "jest"
-    if trig and not ad and not sadece_ilginc:
-        _decide_log("sakin kaldı", why)
-    return ad
+    return "narration" if _narrate() else ""
 
 
 def describe() -> dict:
@@ -1983,8 +2150,8 @@ def prompt_line() -> str:
     yuruyus = yuruyus_satiri()
     if yuruyus:
         parts.append("- " + yuruyus)
-    if _soz_yurur_mu():   # `[yuru:]` etiketi yalnız beden yürüyebilirken öğretilir (sabit metin, dinamik blokta)
-        parts.append("- " + YURU_SATIRI)
+    if _soz_yurur_mu(oturuken=True):   # `[yuru:]` etiketi yalnız beden yürüyebilirken öğretilir (oturuyorsa kalkıp yürür; dinamik blokta)
+        parts.append("- " + _yuru_satiri_simdi())
     b = float(d["boredom"])
     if b >= 0.4:
         # Sayı değil his (ADR-031): model "0.4" görüp sebep uydurmasın.
@@ -2004,6 +2171,79 @@ def note_interest(score: float, reasons=()) -> None:
     amount = max(0.0, float(score)) * urges.params()["besleme"]["ilginc_an"]
     urges.feed("yorum", amount, "ilginç an: " + ", ".join(str(r) for r in tuple(reasons)[:3]))
     feed_event("jest", "jest_ilginc", max(0.0, float(score)), "ilginç an")   # C5 G1: a body reaction may follow
+
+
+def _seyirci_acik() -> bool:
+    """`seyirci.enabled` (default OFF): the instant spectator's moment path. Unreadable -> off."""
+    try:
+        from core import config
+
+        return bool(config.get("seyirci.enabled"))
+    except (ImportError, KeyError, ValueError, TypeError):
+        _swallowed()
+        return False
+
+
+def _seyirci_log(msg: str) -> None:
+    try:
+        from core.system_log import system_log
+
+        system_log("info", "seyirci", msg, echo_console=False)
+    except (ImportError, OSError, ValueError, TypeError):
+        _swallowed()
+
+
+def moment(ani: dict) -> bool:
+    """Instant spectator (SPECTATOR_DESIGN 3.3): a sudden moment on his screen / in his sound (`SAHNE_ANI`, facts from
+    `perception/fast_sense`). It feeds her own urges the way a notable moment does (`note_interest`: `yorum` and `jest`),
+    then rolls the `yorum` channel AT ONCE with the existing dice (`_roll`, receptivity of watching: the same probability
+    law as the tick, event-driven; no clock, no quota). A fired roll wakes her life loop with this moment (`seyir_ani`,
+    carrying the facts and the frame id): the look, and whatever she says or does, is HER decision there. While Eray's
+    narration mode runs the moment only feeds that urge (one speaker per moment). Flag off -> nothing at all.
+    Returns True when her life loop was woken."""
+    if not _seyirci_acik() or not isinstance(ani, dict):
+        return False
+    try:
+        guc = max(0.0, min(1.0, float(ani.get("guc") or 0.0)))
+    except (TypeError, ValueError):
+        return False
+    if guc <= 0.0:
+        return False
+    ani_id = str(ani.get("ani_id") or "")
+    tur = str(ani.get("tur") or "")
+    now = time.time()
+    try:
+        from core import narration
+
+        if narration.narrating():
+            narration._feed(guc, f"seyir ani {ani_id}")
+            return False
+    except (ImportError, RuntimeError, ValueError, AttributeError):
+        _swallowed()
+    if not _yasam_acik():
+        return False
+    why = f"seyir ani: {tur} {guc:.2f}"
+    feed_event("yorum", "ilginc_an", scale=guc, reason=why, now=now)
+    feed_event("jest", "jest_ilginc", scale=guc, reason=why, now=now)   # a body reaction may follow (as `note_interest`)
+    rec = receptivity("watch", last_context())
+    with _LOCK:
+        was_ready = "yorum" in _S.ready   # a firing the tick already made stays the tick's
+    fired = rec > 0.0 and _roll("yorum", rec, now, event=True)[0]
+    with _LOCK:
+        if not was_ready:
+            _S.ready.pop("yorum", None)   # the roll memo is not needed: the level is the urge's state (as `_urge_wakes`)
+    if not fired:
+        _seyirci_log(f"uyanmadi ani={ani_id} tur={tur} guc={guc:.2f} alicilik={rec:.3f}")
+        return False
+    _seyirci_log(f"uyandi ani={ani_id} tur={tur} guc={guc:.2f} alicilik={rec:.3f} durtu=yorum")
+    try:
+        from core.mind import self_loop
+
+        self_loop.uyandir("seyir_ani", durtu="yorum", now=now, ani=ani)
+    except ImportError:
+        _swallowed()
+        return False
+    return True
 
 
 def _on_contact() -> None:
@@ -2030,6 +2270,7 @@ try:
 
     _bus.subscribe(_bus.USER_ACTIVITY, lambda **_p: note_user_chat(), module="initiative")
     _bus.subscribe(_bus.PHYSICAL_CONTACT, lambda **_p: _on_contact(), module="initiative")
+    _bus.subscribe(_bus.SAHNE_ANI, lambda **p: moment(p), module="initiative")
 except Exception:
     _swallowed()
 # Rakip YZ olayının (`screen.rival_ai`) tek abonesi duygunun sahibi soul/jealousy_guard'dır (C3; tek besleme).

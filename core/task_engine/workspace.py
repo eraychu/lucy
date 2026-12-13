@@ -10,9 +10,12 @@
 """
 from __future__ import annotations
 
+import os
 import re
 import time
 from pathlib import Path
+
+from core.data_paths import devirtualize
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 WRITABLE_REPO_DIRS = ("data", "logs")
@@ -67,17 +70,50 @@ def create(goal: str, base: Path | None = None, now: float | None = None) -> Pat
             n += 1
 
 
+def _canon(path: str | Path) -> str:
+    """Where a path REALLY is, with virtualization mapped back: realpath (junctions/symlinks followed) then devirtualized."""
+    return devirtualize(os.path.realpath(str(path)))
+
+
+def _within(child: str, parent: str) -> bool:
+    return child == parent or child.startswith(parent.rstrip(os.sep) + os.sep)
+
+
 def resolve_in(ws: str | Path, rel: str) -> Path:
-    """Çalışma klasörüne göreli yolu çöz; dışarı çıkarsa WorkspaceError."""
-    ws_r = Path(ws).resolve()
+    """Çalışma klasörüne göreli yolu çöz; dışarı çıkarsa WorkspaceError.
+
+    Both the workspace root and the target are judged the same way (realpath + virtualization mapped back), so a file
+    that is inside by both its nominal and its real location is never rejected; `..`, absolute paths elsewhere and
+    symlinks/junctions pointing out are. The error carries the facts the caller needs to correct the path."""
+    ws_n = Path(ws)
     raw = str(rel or "").strip().strip('"')
     if not raw:
         raise WorkspaceError("boş yol")
     p = Path(raw)
-    target = (p if p.is_absolute() else ws_r / p).resolve()
-    if target != ws_r and not target.is_relative_to(ws_r):
-        raise WorkspaceError(f"çalışma klasörünün dışı: {raw}")
-    return target
+    nominal = p if p.is_absolute() else ws_n / p
+    ws_c, target_c = _canon(ws_n), _canon(nominal)
+    if not _within(target_c, ws_c):
+        raise WorkspaceError(_escape_message(raw, ws_n, nominal, os.path.realpath(str(ws_n)),
+                                             os.path.realpath(str(nominal))))
+    # Return the path as the process really reaches it (what open() resolves to); containment was proven above.
+    return Path(os.path.realpath(str(nominal)))
+
+
+def _escape_message(raw: str, ws: Path, nominal: Path, ws_c: str, target_c: str) -> str:
+    """Facts, not a one-liner: what was checked, where it resolved, the allowed root, and what to do instead."""
+    lex = os.path.normcase(os.path.normpath(str(nominal)))
+    if os.path.isabs(raw):
+        why = "mutlak yol verildi ve çalışma klasörünün dışına çözülüyor"
+        todo = "çalışma klasörüne göreli bir yol ver (ör. 'notlar/dosya.md'); mutlak yol kullanma"
+    elif ".." in Path(raw).parts and not _within(lex, os.path.normcase(os.path.normpath(str(ws)))):
+        why = "'..' ile çalışma klasöründen çıkılıyor"
+        todo = "'..' kullanma; yalnız çalışma klasörünün altındaki göreli yolları kullan"
+    else:
+        why = "yol çalışma klasörü içinde görünüyor ama gerçek konumu dışarıda (sembolik bağ/kavşak dışarı gidiyor)"
+        todo = ("o alt klasör bir bağ olabilir: çalışma klasöründe düz bir klasör aç (ör. yeni bir ad) ve oraya yaz; "
+                "bağın gittiği yere yazma")
+    return (f"çalışma klasörünün dışı: verilen yol '{raw}' → çözümlenen konum '{target_c}'; izin verilen çalışma "
+            f"klasörü '{ws_c}' (ham: '{ws}'). Neden: {why}. Ne yapmalı: {todo}.")
 
 
 def is_core_path(path: str | Path) -> bool:

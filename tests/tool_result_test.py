@@ -33,6 +33,14 @@ CASES = [
     ("SONUÇ YOK: 'kedi'", "empty"), ("BULUNAMADI: dosya", "empty"), ("", "empty"),
     ("BİLGİ: Doğrudan açılacak güvenli liste veya belge eşleşmedi", "empty"),
     ("DOĞRULANAMADI: 0/1 pencere kapandı", "unverified"), ("KAPANDI (doğrulandı): 1 pencere", "ok"),
+    # "sent, not read back" is not success: the hands' own formats (core/tool_result.py, one rule)
+    ("GÖNDERİLDİ (okunamaz): Medya komutu gönderildi: mute; etkisini okuyamadım.", "unverified"),
+    ("UYGULANDI (okunamaz): Medya komutu uygulandı: next; etkisini okuyamadım.", "unverified"),
+    ("PLANLANDI (kabul edildi, sonucu okunamaz): kapatma 30 sn sonra başlayacak.", "unverified"),
+    ("GÖNDERİLDİ (kabul edildi, sonucu okunamaz): oturum kapatma istendi.", "unverified"),
+    ("DOĞRULANAMADI: Medya komutu gönderildi: volume_up; okunan durum değişmedi: ses %50 → %50.", "unverified"),
+    ("Medya komutu gönderildi: volume_up. Okunan durum: ses %50 → %52; sessiz hayır → hayır.", "ok"),
+    ("GÖNDERİLDİ (doğrulandı, Telegram numarası alındı): mesaj #12.", "ok"),
     ("Dosya açıldı: C:/x.txt", "ok"), ("HATALI satırlar düzeltildi", "ok"), ("Hava 12 derece", "ok"),
 ]
 

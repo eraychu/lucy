@@ -26,6 +26,10 @@ HIGH_RISK_TOOLS = {
 }
 # Aynı araç bu kadar kez tekrarlanırsa döngü şüphesi (3. çağrı engellenir).
 REPEAT_LIMIT = 2
+# State probes: the same call legitimately returns a different answer once the screen changed (a re-`find` after
+# typing is verification). A repeat counts as a loop only when the SAME result came back (`loop_fuse` guards the rest).
+STATE_PROBES = frozenset({"find", "windows", "ui_tree", "read_text", "see", "screenshot", "see_screen",
+                          "get_active_context", "inspect_ui_tree"})
 # Bir görevde bu kadar araç çağrısı "görevden sapma" sayılır.
 TOOL_BUDGET = 18
 # Bu kadar hata üst üste gelirse "worker tökezliyor".
@@ -38,7 +42,8 @@ _attach_lock = threading.Lock()
 class TaskWatch:
     """Tek bir görevin olay penceresi ve sayaçları."""
 
-    __slots__ = ("task_id", "tools", "errors", "anomalies", "started", "last_event", "doubted")
+    __slots__ = ("task_id", "tools", "errors", "anomalies", "started", "last_event", "doubted", "noted", "pending",
+                 "probe")
 
     def __init__(self, task_id):
         self.task_id = task_id
@@ -49,6 +54,9 @@ class TaskWatch:
         self.last_event = self.started
         # LLM ikinci görüşü: görev başına yalnızca bir kez (None = henüz sorulmadı).
         self.doubted = None
+        self.pending = {}     # tool name -> signature of its running call (state probes)
+        self.probe = {}       # signature -> preview of its previous result (state probes)
+        self.noted = 0   # how many anomalies the model has already been told about (`take_notes`)
 
 
 _watch_lock = threading.Lock()
@@ -92,7 +100,9 @@ def on_event(ev: dict):
         sig = (name, str(ev.get("args") or "")[:120])
         w.tools[sig] = w.tools.get(sig, 0) + 1
         total = sum(w.tools.values())
-        if w.tools[sig] >= REPEAT_LIMIT:
+        if name in STATE_PROBES:
+            w.pending[name] = sig
+        elif w.tools[sig] >= REPEAT_LIMIT:
             _flag(w, "repeat_loop", "high", f"'{name}' aynı argümanla {w.tools[sig]} kez çağrıldı (döngü şüphesi)", name)
         if total >= TOOL_BUDGET:
             _flag(w, "tool_budget", "medium", f"görevde {total} araç çağrısı yapıldı (görevden sapma olabilir)")
@@ -108,6 +118,13 @@ def on_event(ev: dict):
         else:
             w.errors = 0
         prev = str(ev.get("preview") or "")
+        sig = w.pending.pop(name, None) if name in STATE_PROBES else None
+        if sig is not None:
+            same = w.probe.get(sig) == prev
+            w.probe[sig] = prev
+            if same and w.tools.get(sig, 0) >= REPEAT_LIMIT:
+                _flag(w, "repeat_loop", "high", f"'{name}' aynı argümanla aynı sonucu {w.tools[sig]} kez verdi "
+                                                f"(döngü şüphesi)", name)
         from core import tool_result
 
         if tool_result.classify(prev, name).status in ("error", "timeout"):
@@ -137,6 +154,21 @@ def summary(task_id: str) -> dict:
         "errors": w.errors,
         "seconds": round(time.time() - w.started, 1),
     }
+
+
+def take_notes(task_id: str) -> str:
+    """Anomalies flagged since the last call, as one short factual line for the model's next tool result ("" when
+    none). The rule engine's findings (repeat_loop, tool_error_text, error_pile, tool_budget ...) reach the model that
+    can act on them; no LLM call, each anomaly is delivered once."""
+    if not task_id:
+        return ""
+    with _watch_lock:
+        w = _watches.get(task_id)
+    if w is None or w.noted >= len(w.anomalies):
+        return ""
+    fresh = w.anomalies[w.noted:]
+    w.noted = len(w.anomalies)
+    return "[gözlem: " + "; ".join(f"{a.get('code')} — {str(a.get('detail', ''))[:110]}" for a in fresh[:4]) + "]"
 
 
 # --------------------------------------------------------------------- LLM ikinci görüş

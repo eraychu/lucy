@@ -52,10 +52,14 @@ def set_floor(holder):
         _swallowed()
 
 
-def send_chat(role, text):
-    """Sohbet mesajını bridge'e gönder."""
+def send_chat(role, text, tur=None):
+    """Sohbet mesajını bridge'e gönder. `tur`: satırın kaynağındaki tür etiketi (ör. "devam", "tekrar"); verilirse
+    memory_gist kaydına yazılır (okuyan taraf yeniden söylenen/sürdürülen satırı "kendi örüntü" saymasın)."""
     try:
         import jarvis_bridge
-        jarvis_bridge.send_chat(role, text)
+        if tur:
+            jarvis_bridge.send_chat(role, text, tur=tur)
+        else:
+            jarvis_bridge.send_chat(role, text)
     except Exception:
         _swallowed()

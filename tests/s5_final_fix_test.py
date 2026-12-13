@@ -193,7 +193,7 @@ def test_untold_after_restart() -> None:
         m3.phase = "tamamlandı"
         store.save(m3)
         hooks3, eng3, j3 = W._fresh([plan([], [])], S.Worker({}), store=store)
-        check([x["mid"] for x in hooks3._haber_bekleyenler()] == [m3.id], "with haber: the advertiser offers it")
+        check([x["mid"] for x in hooks3.untold_news()] == [m3.id], "with haber: her snapshot lists it untold")
         hooks3.reset_for_tests()
 
 
