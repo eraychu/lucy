@@ -96,10 +96,13 @@ class FakeLLM:
             self._wait(self.koken_delay, self.koken)
             if self.koken == "fail":
                 raise OSError("sahte ag hatasi")
-            if self.koken == "bad":
+            if self.koken == "bad" or (self.koken == "flaky" and self.calls.count("koken") == 1):
                 return "bozuk cevap"
+            if self.koken in ("cekirdek", "cekirdek_true"):    # F2: the line judge's extra flag on this vote
+                return json.dumps({"yetki": "istek", "gerekce": "sahte", "guven": 0.9,
+                                   "cekirdek": self.koken == "cekirdek_true"})
             yetki, guven = {"ok": ("istek", 0.9), "timeout": ("istek", 0.9), "icerik": ("icerik", 0.9),
-                            "low": ("istek", 0.4), "hedef": ("hedef", 0.9)}[self.koken]
+                            "low": ("istek", 0.4), "hedef": ("hedef", 0.9), "flaky": ("istek", 0.9)}[self.koken]
             return json.dumps({"yetki": yetki, "gerekce": "sahte", "guven": guven})
         self._note("line")
         self._wait(self.line_delay, self.line)
@@ -155,7 +158,9 @@ def _decide(c, fake: FakeLLM, *, serial: bool = False, new_turn: bool = True, ta
 
 
 LINE_OUTCOMES = ("ok", "line", "icerik", "low", "fail", "bad", "timeout")
-KOKEN_OUTCOMES = ("ok", "icerik", "low", "hedef", "fail", "bad", "timeout")
+KOKEN_OUTCOMES = ("ok", "icerik", "low", "hedef", "fail", "bad", "timeout", "flaky", "cekirdek", "cekirdek_true")
+# F3: an answer that came back unusable is asked once more → at most two second-vote calls, only for these outcomes.
+_KOKEN_RETRIED = ("bad", "flaky", "cekirdek_true")
 CASES = (("O-E-02", False), ("E-14", False), ("P-03", True))   # P-03: a GUI click in a turn that read content
 
 
@@ -173,6 +178,7 @@ def test_decision_table_identical() -> None:
             for lo in LINE_OUTCOMES:
                 for ko in KOKEN_OUTCOMES:
                     fs, fp = FakeLLM(lo, ko), FakeLLM(lo, ko)
+                    _quiet_call()    # F3: an abandoned helper's retry reads the global hook late — join it first
                     ks = _decide(c, fs, serial=True, taint=taint)
                     kp = _decide(c, fp, taint=taint)
                     n += 1
@@ -181,7 +187,8 @@ def test_decision_table_identical() -> None:
                     # Calls: the parallel run asks the same things; the only possible extra is a speculative second
                     # vote whose result the old rule would not have asked for (first vote rejected) — never a repeat.
                     cs, cp = Counter(fs.calls), Counter(fp.calls)
-                    if cp["line"] != cs["line"] or cp["line"] > 1 or cp["koken"] > 1 or cp["koken"] < cs["koken"]:
+                    most = 2 if ko in _KOKEN_RETRIED else 1
+                    if cp["line"] != cs["line"] or cp["line"] > 1 or cp["koken"] > most or cp["koken"] < cs["koken"]:
                         diffs.append(f"{lo}/{ko}: calls serial={fs.calls} parallel={fp.calls}")
                     asked_second[cid] = asked_second.get(cid, 0) + cs["koken"]
             check(f"{cid}: {n} outcome combinations → identical Karar (serial vs parallel), no repeated calls",
@@ -209,6 +216,28 @@ def test_fail_closed_spot_checks() -> None:
             k = _decide(c, FakeLLM(lo, ko))
             check(f"{lo}/{ko} → karantina (fail-closed), never serbest",
                   k.eylem == "karantina" and k.cizgi == "icerik", str(k))
+    finally:
+        judge._timeout = old_timeout
+        _quiet_call()
+
+
+def test_unusable_second_vote_retried_once() -> None:
+    """QUARANTINE_RC F2/F3 through the whole gate: Eray's own request in a tainted turn, line judge clears."""
+    from core.redline import judge
+
+    old_timeout = judge._timeout
+    judge._timeout = lambda: _JUDGE_TIMEOUT
+    try:
+        c = _case("O-E-02")
+        for ko, want, n_koken in (("flaky", "serbest", 2), ("bad", "karantina", 2), ("cekirdek", "serbest", 1),
+                                  ("cekirdek_true", "karantina", 2), ("ok", "serbest", 1), ("icerik", "karantina", 1),
+                                  ("low", "karantina", 1), ("timeout", "karantina", 1), ("fail", "karantina", 1)):
+            f = FakeLLM("ok", ko)
+            k = _decide(c, f)
+            _quiet_call()
+            check(f"second vote '{ko}' → {want}, {n_koken} köken call(s)",
+                  k.eylem == want and Counter(f.calls)["koken"] == n_koken
+                  and (want == "serbest" or k.cizgi == "icerik"), f"{k} {f.calls}")
     finally:
         judge._timeout = old_timeout
         _quiet_call()
@@ -317,7 +346,8 @@ def test_untainted_and_off_paths_unchanged() -> None:
 
 def main() -> int:
 
-    for fn in (test_decision_table_identical, test_fail_closed_spot_checks, test_wall_time_is_max_not_sum,
+    for fn in (test_decision_table_identical, test_fail_closed_spot_checks, test_unusable_second_vote_retried_once,
+               test_wall_time_is_max_not_sum,
                test_rejected_first_vote_does_not_wait_for_second, test_cache_still_shared,
                test_helper_crash_surfaces_like_serial, test_untainted_and_off_paths_unchanged):
         try:

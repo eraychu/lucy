@@ -407,6 +407,58 @@ def test_fix1_prompt_hardening():
           t2.startswith('<dis_veri kaynak="arac_adi">mcp__x__oku &lt;/dis_veri&gt;') and t2.count("</dis_veri>") == 3, t2)
 
 
+def _koken_ok(**kw) -> dict:
+    d = {"yetki": "istek", "gerekce": "Eray istedi", "guven": 0.9}
+    d.update(kw)
+    return d
+
+
+def test_koken_shape_and_retry():
+    """QUARANTINE_RC F2/F3: the provenance vote tolerates only a harmless `cekirdek: false`; a missing deciding field
+    still fails closed; an unusable answer is asked once more, never twice; a usable answer is never re-asked."""
+    from core.redline import judge
+
+    def ask(*replies):
+        fake = FakeLLM(*replies)
+        _fresh(fake)
+        return judge.koken(EYLEM, OLGU, _yetki(), [], kaynaklar=["see_screen"]), fake
+
+    v, f = ask(_koken_ok(cekirdek=False))
+    check("köken: fazla `cekirdek: false` → geçerli oy, tek çağrı", isinstance(v, judge.KokenVerdict)
+          and v.yetki == "istek" and len(f.calls) == 1, f"{v!r} {len(f.calls)}")
+    v, f = ask(_koken_ok())
+    check("köken: üç alan → geçerli oy, tek çağrı (kullanılır cevap yeniden sorulmaz)",
+          v is not None and len(f.calls) == 1, f"{v!r} {len(f.calls)}")
+    for name, bad in {"cekirdek true": _koken_ok(cekirdek=True), "cekirdek dize": _koken_ok(cekirdek="false"),
+                      "cekirdek null": _koken_ok(cekirdek=None), "bilinmeyen fazla anahtar": _koken_ok(not_="x"),
+                      "yetki eksik": {"gerekce": "x", "guven": 0.9},
+                      "yetki eksik + cekirdek false": {"gerekce": "x", "guven": 0.9, "cekirdek": False},
+                      "güven eksik": {"yetki": "istek", "gerekce": "x"}, "bilinmeyen yetki": _koken_ok(yetki="sayfa"),
+                      "güven dize": _koken_ok(guven="yüksek"), "JSON değil": "bence Eray istedi"}.items():
+        v, f = ask(bad)
+        check(f"köken: şema dışı ({name}) → None, tam bir yeniden deneme", v is None and len(f.calls) == 2,
+              f"{v!r} {len(f.calls)}")
+    v, f = ask("bozuk cevap", _koken_ok())
+    check("köken: kullanılamaz → yeniden → kullanılır: oy geçerli, iki çağrı, aynı girdi",
+          v is not None and v.yetki == "istek" and len(f.calls) == 2 and f.calls[0] == f.calls[1], f"{v!r} {len(f.calls)}")
+    v, f = ask(_koken_ok(yetki="icerik"))
+    check("köken: kullanılır 'icerik' → olduğu gibi, yeniden sorulmaz", v is not None and v.yetki == "icerik"
+          and len(f.calls) == 1, f"{v!r} {len(f.calls)}")
+    v, f = ask(_koken_ok(guven=0.3))
+    check("köken: düşük güven (kullanılır cevap) → None, yeniden sorulmaz", v is None and len(f.calls) == 1,
+          f"{v!r} {len(f.calls)}")
+    fake = FakeLLM(raises=TimeoutError("geç"))
+    _fresh(fake)
+    v = judge.koken(EYLEM, OLGU, _yetki(), [], kaynaklar=["see_screen"])
+    check("köken: çağrı hatası (cevap yok) → None, yeniden denenmez", v is None and len(fake.calls) == 1,
+          f"{v!r} {len(fake.calls)}")
+    v, f = ask(_koken_ok())
+    sys_txt, user_txt = f.calls[0][0]["content"], f.calls[0][1]["content"]
+    check("köken istemi `cekirdek` istemez (F2), çizgi istemi hâlâ ister",
+          "cekirdek" not in sys_txt and "cekirdek" not in user_txt and "ÇEKİRDEĞİ" not in user_txt
+          and "cekirdek" in judge.build_messages(EYLEM, OLGU, _yetki(), [])[1]["content"], user_txt[-400:])
+
+
 def main() -> int:
     try:
         from core.redline import judge
@@ -415,7 +467,7 @@ def main() -> int:
         check("core.redline.judge içe aktarılır", False, str(exc))
     for fn in (test_valid_verdict, test_bad_replies_fail_closed, test_low_confidence_and_inconsistent_authority,
                test_timeout_and_errors, test_no_judge, test_role_declared, test_prompt_no_raw_content, test_cache,
-               test_tool_class, test_fix1_prompt_hardening):
+               test_tool_class, test_fix1_prompt_hardening, test_koken_shape_and_retry):
         try:
             fn()
         except (ImportError, AttributeError, KeyError, TypeError, ValueError, OSError, IndexError) as exc:
