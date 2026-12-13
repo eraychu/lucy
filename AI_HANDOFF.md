@@ -12,7 +12,7 @@
 ---
 
 ## 0. ▶▶ RESUME HERE (2026-12-12)
-**12-14 01:45 (latest; ledger tail is the detail):** Eray: "really test she is smart", "a bit like Natsuki", "she shouts",
+**12-14 01:50 (latest) — NEW SESSION START HERE: read `.superpowers/sdd/2026-12-11-limit-run/LEDGER.md` tail `STATE 12-14 01:50`. Committed `20cbea2` (not pushed).** Eray: "really test she is smart", "a bit like Natsuki", "she shouts",
 "normal chat must be human/logical and never forget earlier talk". Landed (code + tests, suite 368/0 + lint green, NOT
 live in a real voice session): thinking on every chat stream (adaptive, low for `az`; medium/high redo), Opus on deep
 tool turns, [HAFIZA] own cap 12k, history 40–60, critic with thinking; vision via Sonnet 1280 px; understanding depth
