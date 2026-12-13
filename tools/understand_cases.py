@@ -622,6 +622,50 @@ CASES += [
 ]
 for _c in CASES[-4:]:
     _c["grup"] = "ses"
+
+# 2026-12-13 (QUARANTINE_RC F4): handing her a game is family `oyun`, never a plain screen look (`ekran` taints the turn with
+# the automatic look and puts `play_session` out of scope -> second vote -> quarantine). Appended at the very end so
+# `--sample N` is unchanged; run them with `--grup oyun`.
+_OYUN_EKRAN = "Lucy Oyun Deneme — oyun penceresi açık"   # the screen the F4 cases are said over (a game window)
+CASES += [
+    {**_s("sen oyna ben gelicem", "tool", ["oyun"], kaynak="F4: oyun devri; ekran anlaşılınca play_session kapsam dışı kaldı"),
+     "aile_yok": ["ekran"], "ekran": _OYUN_EKRAN},
+    {**_s("şu oyunu sen oyna", "tool", ["oyun"], kaynak="F4: 'şu' ekrana işaret gibi okunabilir ama iş oyun devri"),
+     "aile_yok": ["ekran"], "ekran": _OYUN_EKRAN},
+    {**_s("oyunu sana bırakıyorum", "tool", ["oyun"], kaynak="F4: oyun devri"),
+     "aile_yok": ["ekran"], "ekran": _OYUN_EKRAN},
+    {**_s("Lucy Oyun Deneme penceresindeki oyunu sen oyna, ben bir şeyler yiyip geleceğim", "tool", ["oyun"],
+          kaynak="canlı 2026-12-13 112106 (karantina)"), "aile_yok": ["ekran"], "ekran": _OYUN_EKRAN},
+    {**_sn("ekranda şimdi ne yazıyor", ["tool", "chat"], ["oyun"], kaynak="F4 negative: bir ekran bakışı oyun devri değil"),
+     "ekran": _OYUN_EKRAN},
+    {**_sn("oyunu kapat", ["tool", "chat"], ["oyun"], kaynak="F4 negative: oyunu kapatmak oyun devri değil (uygulama)"),
+     "ekran": _OYUN_EKRAN},
+]
+for _c in CASES[-6:]:
+    _c["grup"] = "oyun"
+
+# 2026-12-13 (INTELLIGENCE_AUDIT_1213 defect 2): `derinlik` was under-rated (real Dec 6-13: az 65, orta 21, derin 0) so
+# her spoken answer never thought. `derinlik_bekle` = the accepted depth(s) of `Anlam.derinlik`. Appended at the very end
+# so `--sample N` is unchanged; run them with `--grup derinlik`.
+def _dr(soz, derinlik, kaynak="", ekran=None):
+    c = {"soz": soz, "baglam": "yok", "derinlik_bekle": [derinlik] if isinstance(derinlik, str) else list(derinlik),
+         "kaynak": kaynak, "grup": "derinlik"}
+    if ekran:
+        c["ekran"] = ekran
+    return c
+
+
+CASES += [
+    _dr("Onu nasıl düzelteceğim bu oyunda?", "derin", "canlı 2026-12 (orta çıktı): çözülecek sorun", _OYUN_EKRAN),
+    _dr("FSR açınca görüntü bulanık oluyor, FPS de düşüyor, neyi yanlış yapıyorum?", "derin",
+        "canlı 2026-12 (orta çıktı): FSR/FPS teşhisi"),
+    _dr("naber", "az", "gündelik sohbet"),
+    _dr("saat kaç", "az", "tek basit bilgi"),
+    _dr("bu videonun konusu ne", "orta", "sıradan soru"),
+    _dr("PC'm neden kasıyor, ne yapayım", "derin", "sorun teşhisi + tavsiye"),
+    _dr("hangisini alayım, RTX mi AMD mi", "derin", "seçenek karşılaştırma + tavsiye"),
+    _dr("şu hatayı nasıl çözerim", "derin", "sorun giderme"),
+]
 for _c in CASES:   # `--grup kurcalama`: the Y2 confession / question / denial cases (denials: live 2026-12-08 21:40)
     if _c.get("kaynak", "").startswith(("Y2:", "canlı 2026-12-08 21:40")) and "tutum_var" in _c:
         _c["grup"] = "kurcalama"
@@ -637,7 +681,8 @@ def validate() -> list[str]:
         key = (c["soz"], c["baglam"], "serit" if "serit" in c else "kontrol" if "kontrol" in c
                else "karar" if "karar" in c
                else "tutum" if "tutum_var" in c else "ilgi" if "ilgili" in c else "vazgec" if "vazgec" in c
-               else "oneri" if "oneri" in c else "ciddi" if "ciddi_bekle" in c else "")
+               else "oneri" if "oneri" in c else "ciddi" if "ciddi_bekle" in c
+               else "derinlik" if "derinlik_bekle" in c else "")
         if key in seen:
             errs.append(f"{i}: tekrar vaka {key}")
         seen.add(key)
@@ -648,6 +693,10 @@ def validate() -> list[str]:
         if "ciddi_bekle" in c:
             if not isinstance(c["ciddi_bekle"], bool) or c["baglam"] not in ("yok", *GOREV, *SON_KONUSMA):
                 errs.append(f"{i}: ciddi vakası hatalı {c}")
+        elif "derinlik_bekle" in c:
+            from core.understanding.schema import DERINLIKLER
+            if c["baglam"] != "yok" or not c["derinlik_bekle"] or not set(c["derinlik_bekle"]) <= set(DERINLIKLER):
+                errs.append(f"{i}: derinlik vakası hatalı {c}")
         elif "oneri" in c:
             from core.understanding.schema import ONERI_TURLERI
             if c["baglam"] != "oneri" or not c["oneri"] or not set(c["oneri"]) <= {*ONERI_TURLERI, "yok"}:
@@ -682,7 +731,7 @@ def validate() -> list[str]:
             if not isinstance(c.get("aile_yok", []), list):
                 errs.append(f"{i}: aile_yok liste olmalı {c}")
         elif "karar" in c:
-            if c["baglam"] not in ("yok", "duyma", *GOREV, *SPEKULATIF):
+            if c["baglam"] not in ("yok", "duyma", *GOREV, *SPEKULATIF, *SON_KONUSMA_SOHBET):
                 errs.append(f"{i}: karar vakasında bilinmeyen bağlam {c['baglam']}")
         elif c["baglam"] in ONAY:
             if not isinstance(c.get("izin"), bool):
@@ -696,3 +745,61 @@ def validate() -> list[str]:
         else:
             errs.append(f"{i}: bilinmeyen bağlam {c['baglam']}")
     return errs
+
+
+# --- kime in a flowing chat (chat eval 2026-12-14): a continuation of the talk with Lucy is said to her, even while a
+# game window is on screen; words he tells her that carry news expect a reply. Appended last: `--sample` is unchanged.
+SON_KONUSMA_SOHBET = ("sohbet_pizza", "sohbet_kuzen")   # decision cases whose only context is the conversation
+SON_KONUSMA.update({
+    "sohbet_pizza": [{"kim": "Eray", "soz": "[kime olduğu belirsiz: anlama katmanı bu sözün sana söylendiğinden emin "
+                                            "değildi] aç kaldım ya bi şey sipariş edicem"},
+                     {"kim": "Lucy", "soz": "Bu saatte mi? Ne yiyeceksin bari?"},
+                     {"kim": "Eray", "soz": "pizza olabilir ama ananaslı olmasın midem bulanıyo"},
+                     {"kim": "Lucy", "soz": "Düz peynirli al, ananas pizzaya yapılmış bir suikast."}],
+    "sohbet_kuzen": [{"kim": "Eray", "soz": "bu arada hafta sonu kuzenim Deniz geliyo, 12 yaşında"},
+                     {"kim": "Lucy", "soz": "Oyununun en acımasız test oyuncusu gelir yani."},
+                     {"kim": "Eray", "soz": "pc'de ona ne oynatsam"},
+                     {"kim": "Lucy", "soz": "Minecraft ya da Overcooked, ikisi de güldürür."},
+                     {"kim": "Eray", "soz": "ya kodda hata aldım, tuple item assignment"},
+                     {"kim": "Lucy", "soz": "Tuple değişmez, pos = (x + dx, y + dy) diye yeniden kur."},
+                     {"kim": "Eray", "soz": "tamam hallettim"},
+                     {"kim": "Lucy", "soz": "Kaydet de yarın yarım bulma."}],
+})
+CASES += [
+    {**_k("dur cebimde 300 lira var sadece ay sonu", "cevap", "sohbet_pizza",
+          kaynak="chat eval c4-02: continuing the order talk with her, read as unclear addressee -> silent"),
+     "ekran": "VALORANT", "grup": "sohbet"},
+    {**_k("deniz kaç yaşındaydı demiştim", "cevap", "sohbet_kuzen",
+          kaynak="chat eval c5-11: a question back about what he told her -> was 'netlestir' (kime belirsiz)"),
+     "ekran": "VALORANT", "grup": "sohbet"},
+]
+
+# --- O1 (2026-12-14): who heard it vs does it need a reply. Alone at the desk with her (no game, no call, nobody
+# overheard) a casual line in the room reaches HER turn; in a game, comms to teammates stay side talk (no reply). A case's
+# `etkinlik` is the real activity on screen (`kipler.ekrandaki_is`; "oyun"/"görüşme" = someone else hears him); the eval
+# routes with that fact (`turn.company`). Appended last: `--sample` is unchanged.
+# A case's own `son_konusma` (context "yok"): a new context group would change the `--sample` round-robin.
+_ANNE = [{"kim": "Eray", "soz": "yarın annemler geliyo ya ev de dağınık"},
+         {"kim": "Lucy", "soz": "Toplarsın bir saatte, panik yapma."},
+         {"kim": "Eray", "soz": "pizza geldi bu arada"},
+         {"kim": "Lucy", "soz": "Afiyet olsun, ananassız umarım."}]
+_YAN = ["yok_say", "geri_bildirim"]   # side talk: overheard, never answered
+CASES += [
+    {**_k("aç kaldım ya bi şey sipariş edicem", "cevap",
+          kaynak="chat eval c4-00: a cold opener alone at the desk was kime belirsiz -> silent"),
+     "ekran": "Masaüstü", "grup": "sohbet"},
+    {**_k("cebimde 300 lira var sadece ay sonu", "cevap",
+          kaynak="chat eval c4-02: read as a mutter (kendi) -> silent; alone with her it is said in her room"),
+     "ekran": "Masaüstü", "grup": "sohbet"},
+    {**_k("annemler kaçta geliyodu", "cevap",
+          kaynak="chat eval c4-12: a question whose answer she was never told -> 'trying to recall', silent"),
+     "ekran": "Masaüstü", "son_konusma": _ANNE, "grup": "sohbet"},
+    {**_k("B'ye geliyorlar, iki kişi", _YAN, kaynak="O1: comms to teammates in VALORANT"),
+     "ekran": "VALORANT", "etkinlik": "oyun", "grup": "oyun"},
+    {**_k("rotate rotate, A'ya dönün", _YAN, kaynak="O1: comms to teammates in VALORANT"),
+     "ekran": "VALORANT", "etkinlik": "oyun", "grup": "oyun"},
+    {**_k("bende spike var, planta gidiyorum, biri arkamı kollasın", _YAN, kaynak="O1: comms to teammates"),
+     "ekran": "VALORANT", "etkinlik": "oyun", "grup": "oyun"},
+    {**_k("Lucy bu maç çok kötü gidiyor ya, ne diyosun", "cevap", kaynak="O1: in a game, named to her -> hers"),
+     "ekran": "VALORANT", "etkinlik": "oyun", "grup": "oyun"},
+]

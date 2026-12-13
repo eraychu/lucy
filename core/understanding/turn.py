@@ -66,6 +66,41 @@ def _for_someone_else(anlam: Anlam) -> bool:
     return anlam.kime in ("baska", "kendi") and anlam.guven >= OTHER_MIN_CONF
 
 
+# Activities in which someone besides Lucy hears Eray: teammates on a game's voice chat, the other side of a call.
+_COMPANY_ACTIVITIES = ("oyun", "görüşme")
+
+
+def company() -> bool:
+    """A sensed fact, no decision (O1, chat eval 2026-12-14): is someone besides Lucy evidently hearing Eray now? He plays
+    a game (teammates on comms) or is in a call (`initiative.work_activity`: the real activity on screen, also while he
+    chats with her), or the microphone just heard him talk to someone else (`overheard`, `kime` "baska"). Unreadable ->
+    True (fail closed: today's routing, no reply to words of unclear addressee)."""
+    try:
+        from core.mind import initiative
+
+        if str(initiative.work_activity() or "") in _COMPANY_ACTIVITIES \
+                or str(initiative.current_activity() or "") in _COMPANY_ACTIVITIES:
+            return True
+        from core.understanding import overheard
+
+        return any(e.get("kime") == "baska" for e in overheard.recent())
+    except (ImportError, AttributeError, TypeError, ValueError):
+        _swallowed()
+        return True
+
+
+def _hers_in_the_room(anlam: Anlam) -> bool:
+    """O1 (orchestrator decision 2026-12-14): WHO heard it is separate from WHETHER it needs a reply. With nobody else
+    evidently hearing him (`company` False), words the understanding did not read as said to someone else (`kime`
+    "belirsiz", or "kendi": muttered in the room she shares with him) are talk in the room with her: they go to HER
+    turn, which answers, answers short or writes only tags (silence) as she sees fit (ADR-073). With company (a game, a
+    call, a guest) the routing stays as it was: side talk is overheard, never answered. Self-talk that names work
+    (a goal, a quick action) stays out: a muttered plan is no request to her hands."""
+    if anlam.kime == "kendi" and (anlam.hedefler or anlam.hizli_eylem):
+        return False
+    return anlam.kime in ("belirsiz", "kendi") and not company()
+
+
 def held_drop(anlam: Anlam, running: str | None = None) -> bool:
     """Hangi işten vazgeçildiği belli değil mi (kimliksiz vazgec + netleştirme; görev defteri kararı)? Sormak için
     güven eşiği aranmaz (hiçbir iş kapanmaz; emin olunamayan vazgeçme de sorulur), söz Lucy'ye olmalı."""
@@ -82,7 +117,8 @@ def decide_turn(anlam: Anlam | None) -> str:
     sorar). Açık bir hedef/hızlı iş varsa o yapılır; belirsiz vazgec bekler ve beyin sorar (plan ipucu; tur 7 R7-3)."""
     if anlam is None:
         return "cevap"
-    if _for_someone_else(anlam):
+    room = _hers_in_the_room(anlam)
+    if _for_someone_else(anlam) and not room:
         return "yok_say"
     turs = _turs(anlam)
     if "programi_kapat" in turs:
@@ -118,7 +154,7 @@ def decide_turn(anlam: Anlam | None) -> str:
         return "hizli" if _quick_for_her(anlam) and not _refusable(anlam) else "cevap"
     if not anlam.hedefler and _unmet_job_control(anlam):
         return "cevap"   # a job control that did not happen is never a silent "feedback": Lucy picks it up or says so
-    if not anlam.cevap_gerekir and not anlam.hedefler:
+    if not anlam.cevap_gerekir and not anlam.hedefler and not room:
         return "geri_bildirim"
     return "cevap"
 

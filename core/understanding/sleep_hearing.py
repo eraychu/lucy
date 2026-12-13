@@ -91,4 +91,14 @@ def after_understanding(anlam, decide=None) -> tuple[str, str]:
         return "sleep", "anlasilamadi"
     if kind == "yok_say":
         return "sleep", "baska"
+    if str(getattr(anlam, "kime", "") or "") == "kendi" and float(getattr(anlam, "guven", 0.0) or 0.0) >= _other_conf():
+        # Awake, a mutter in the room goes to her turn (O1, `turn._hers_in_the_room`); asleep it does not wake her: his
+        # self-talk was never a call to her (the words stay in `overheard`).
+        return "sleep", "baska"
     return "wake", "lucy"
+
+
+def _other_conf() -> float:
+    from core.understanding.turn import OTHER_MIN_CONF
+
+    return OTHER_MIN_CONF

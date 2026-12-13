@@ -329,7 +329,8 @@ def kanal_zemine_tabi_degil():
 GOLDEN = "69837bb3ea70242354690e4040a6a2d16ba3f759e2cbc3d42e98fb0c2d3d4988"   # bu dilimden ÖNCEKİ _compute
 # Bu dilimin ve SONRAKİ dilimlerin `_compute` sonuna eklediği bölümler (önceki dizi aynı kalır): C3 Task 6 `ukde`,
 # C3 Task 7 `ifade`.
-_NEW = ("kanallar.hareket.", "hareket.", "besleme.hareket_", "ukde.", "ifade.", "kanallar.haber.")   # + MM5 haber
+_NEW = ("kanallar.hareket.", "hareket.", "besleme.hareket_", "ukde.", "ifade.", "kanallar.haber.",
+        "alicilik.seyir.")   # + MM5 haber; + 12-13 watching his game (alicilik.seyir.oyun, drawn after hareket)
 
 
 def _flat(d, p=""):

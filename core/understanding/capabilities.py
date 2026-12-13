@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
+from core.jarvis_log import swallowed as _swallowed
+
 
 def _kayit():
     """Araç kaydı (`core/arac`; spec 2026-11-22 §5): aileye/çekirdeğe kendini bildiren çekirdek araçlar. Aileler
@@ -86,6 +88,13 @@ CATALOG: dict[str, Yetenek] = dict([
     _y("ekran", "ekranda ne olduğuna bakmak, ekrandaki yazıyı/hatayı okumak; Eray ekrandaki bir şeyi (ayar, seçenek, menü) gösterip ona göre cevap istiyorsa o şeye bakmak", "tool", {"see_screen", "watch_context"},
        "Ekran için `see_screen` (gerekirse monitor=2), izlenen içerik için `watch_context`. Gördüğün dışında uydurma; "
        "göremiyorsan bunu söyle."),
+    # 2026-12-13 (QUARANTINE_RC F4): handing her a game is its own goal, not a screen look (a screen family taints the turn
+    # with the automatic look and puts `play_session` outside the understood scope). `play_session` and `window_control` join via `aileler`.
+    _y("oyun", "Eray'ın bir oyunu Lucy'ye devretmesi: oyunu onun oynamasını istemesi (\"şu oyunu sen oyna\", \"ben "
+       "gelene kadar oyna\", \"oyunu sana bırakıyorum\"); oyunu yalnız açmak ya da kapatmak değil", "tool",
+       {"get_active_context"},
+       "Oyunu devralmak için `play_session` (action=start, window=oyun penceresi); pencerelere `window_control` list ile "
+       "bak. Oturum kendi döngüsünde sürer; 'oynuyorum' yalnız araç oturumun başladığını doğrularsa."),
     _y("anlatim", "izlenen videoyu sürekli anlatmak/yorumlamak ya da bunu bırakmak", "tool",
        {"start_video_commentary", "stop_video_commentary", "watch_context", "see_screen"},
        "Sürekli anlatım için `start_video_commentary` (mode=\"anlatim\"); anlatım yalnız `watch_context`/`see_screen` "
@@ -325,6 +334,17 @@ def _control_hints(anlam) -> list[str]:
             out.append(f"Eray {d.is_id} işi için «{d.tur}» istedi; görev denetimi bunu uygulamadı: yaptım deme, "
                        f"henüz yapamadığını kendi sözünle söyle.")
     return out
+
+
+def control_facts(anlam) -> list[str]:
+    """The real job-control outcomes of this Anlam (`_control_hints`) for any lane: the brain's dynamic block and the
+    critic's evidence (eval 2026-12-13 i2: a chat-lane turn that reached for its hands never heard that the `beklet` it
+    was asked for was not applied, and said "erteledim"). Never raises."""
+    try:
+        return _control_hints(anlam) if anlam is not None else []
+    except (AttributeError, TypeError, ValueError, KeyError, ImportError):
+        _swallowed()
+        return []
 
 
 def _chat(query: str = "") -> Plan:

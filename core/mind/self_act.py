@@ -4,7 +4,8 @@ through the EXISTING actuator and its authority — no new bodies, no second voi
 - `soyle` -> VoiceGate (intent `kendi`: presence / floor / "already speaking" gates, repeat guard, floor claim) ->
   `inner_monologue.say_own` (TTS, `jarvis_bridge` chat record = memory_gist + phone mirror). Never while Eray and Lucy
   are talking (the conversation brain is her voice then) nor before her opening line is out. A refused line is
-  dropped, never queued.
+  dropped, never queued — unless SHE chose `"zaman": "sakin"`: then `speak_timing` holds it and voices it through
+  `seslendir` at the next calm-window fact (her hand, not a queue of code's).
 - `jest` -> `initiative.play_gesture` (catalogue id; posture authority + gesture memory `gesture.performed`).
 - `git` -> screen directions `initiative.walk_to` (walking authority, the shell's real answer), `gez` ->
   `initiative.roam`, watching-together places -> `body_fiils.yap` (seat scoring stays the shell's), places of the
@@ -94,6 +95,29 @@ def _soyle(k: Any, an: Any) -> dict:
     if not self_loop.acilis_tamam() and float(an.since_chat) >= 1e8:
         return _sonuc("olmadi", "açılış selamın henüz bitmemişti")
     if _sessiz_saat(an):   # Eray's hard setting (the line would be held at the speaker anyway: say it as the fact it is)
+        return _sonuc("olmadi", "sessiz saatler açık: söylenmedi (Eray'ın ayarı)")
+    from core.mind import speak_timing
+
+    if speak_timing.zaman_of(k) == "sakin":   # her choice: wait for a calm moment (a hand holds it; `speak_timing`)
+        return speak_timing.hold(k, an)
+    out = seslendir(k, an)
+    if out.get("durum") == "yapildi":
+        speak_timing.drop("yerine şimdi başka bir söz söyledin")   # a line she still held is superseded by this one
+        speak_timing.note_spoken(k.soz)
+    return out
+
+
+def seslendir(k: Any, an: Any) -> dict:
+    """Her line, voiced now (an immediate `soyle`, or a held one at its calm moment): VoiceGate, speaker, and what the line
+    carries (a wish proposed, a thing shown, a job told). Re-checks the conversation rule and her quiet hours."""
+    from core.mind import initiative, self_loop
+
+    if float(initiative.last_chat_at() or 0.0) > float(an.t):
+        _log(f"soz birakildi: Eray bakis sirasinda konustu (an={getattr(an, 'id', '')}, soz={str(k.soz)[:60]!r})")
+        return _sonuc("olmadi", "Eray sen düşünürken konuştu; sözün sohbetin içinde kalırdı")
+    if not self_loop.acilis_tamam() and float(an.since_chat) >= 1e8:
+        return _sonuc("olmadi", "açılış selamın henüz bitmemişti")
+    if _sessiz_saat(an):
         return _sonuc("olmadi", "sessiz saatler açık: söylenmedi (Eray'ın ayarı)")
     from core import inner_monologue
 

@@ -170,13 +170,22 @@ def strength_scales_the_feed():
 
 
 def receptivity_gates_the_roll():
-    # focused work, no request: openness ~0.005 -> the roll is the existing law at that tiny receptivity
+    # his game, no request: a moment is rolled at his openness to her watching (persona `alicilik.seyir.oyun`, Eray
+    # 2026-12-13 "yes, watch my matches"), while talk about something else in a game stays near-silent
     I, U = _fresh("gate", activity="oyun")
     w = Wakes()
     seen = []
     with _Ctxs(_open(I, w)), patch.object(I, "_roll", lambda ch, rec, now, event=False: (seen.append(rec) or (False, 0.0))):
         I.moment(dict(ANI))
-    check(seen and seen[0] < 0.01, f"in a game with no request her receptivity is tiny ({seen})")
+    seyir = U.params()["alicilik"]["seyir"]["oyun"]
+    check(seen and abs(seen[0] - seyir) < 0.02 and 0.05 < seen[0] < 0.4,
+          f"in his game a moment is rolled at his openness to her watching ({seen}, persona {seyir:.3f})")
+    check(I.receptivity("callout", I.last_context()) < 0.01, "other talk in his game stays near-silent")
+    I, U = _fresh("gate0", activity="odaklı_iş")
+    seen0 = []
+    with _Ctxs(_open(I, w)), patch.object(I, "_roll", lambda ch, rec, now, event=False: (seen0.append(rec) or (False, 0.0))):
+        I.moment(dict(ANI))
+    check(seen0 and seen0[0] < 0.01, f"an activity with no `seyir` entry keeps its own tiny openness ({seen0})")
     # with his request ("comment while I play") the same moment is rolled at his openness
     from core.mind import rapport
 

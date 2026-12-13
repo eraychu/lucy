@@ -37,6 +37,7 @@ CHAT_DEFAULT = "low"                        # no understanding yet (speculative 
 TOOL_DEFAULT = "medium"                     # tool lane without understanding
 ESCALATED = "high"
 ADVISED = "xhigh"
+THINKS = "medium"                           # chat stream: from this level up the unspoken first stream is redone
 # Goal capabilities whose mistakes cost Eray something: think at least this hard (structural field, not words).
 _FLOORS = {"silme": "high", "geri_getirme": "high", "dosya": "medium", "sistem": "medium", "oz_kod": "medium",
            "arka_plan": "medium", "zamanlama": "medium"}
@@ -84,13 +85,37 @@ def for_box(anlam_box, tool_lane: bool) -> str:
     return for_turn(_anlam_of(anlam_box), tool_lane)
 
 
+def deep_model(anlam_box) -> str | None:
+    """The model of a `derin` TOOL turn (multi-step work, research, code, planning, game strategy): Claude Opus 5.5,
+    for the whole tool loop of that turn (one model per turn: caches and thinking blocks are model-scoped). None = the
+    chat chain as usual (Sonnet 5.5). Understanding's own judgement decides (`Anlam.derinlik`, a structural field, no
+    word lists); off with `llm.deep_tool_turn_opus` or when the brain is not Claude. Audit 2026-12-13 D7: hard requests
+    never reached Opus, only the advisor after two failed approaches."""
+    anlam = _anlam_of(anlam_box)
+    if anlam is None or getattr(anlam, "derinlik", "") != "derin":
+        return None
+    try:
+        from core import config as _cfg
+        from core import llm_gateway
+
+        if not _cfg.get("llm.deep_tool_turn_opus") or llm_gateway.brain() != "claude":
+            return None
+        from core.model_policy import CLAUDE_OPUS
+    except Exception:  # noqa: BLE001 - the model choice never breaks a turn: the usual chain
+        _swallowed()
+        return None
+    return CLAUDE_OPUS
+
+
 def rethink(anlam, current: str) -> str | None:
-    """Chat lane: the stream started before understanding arrived. If understanding asks for real reasoning (a level
-    of `high` or more above the running one), the unspoken stream is redone at that level; else None (keep it)."""
+    """Chat lane: the stream started before understanding arrived (adaptive at `low`). If understanding asks for any
+    reasoning (`orta` -> medium, `derin` -> high: a level of `THINKS` or more above the running one), the unspoken
+    stream is redone at that level with adaptive thinking; else None (keep it). Audit 2026-12-13 D1: `orta` questions
+    (a problem to solve, advice) used to keep the thinking-off stream."""
     if anlam is None:
         return None
     want = for_turn(anlam, tool_lane=False)
-    return want if rank(want) >= rank(ESCALATED) and rank(want) > rank(current) else None
+    return want if rank(want) >= rank(THINKS) and rank(want) > rank(current) else None
 
 
 def marker(level: str, text: str = "") -> dict:

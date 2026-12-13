@@ -47,6 +47,55 @@ def save_trail(message_id, trail):
         db.execute("DELETE FROM message_trails WHERE message_id NOT IN (SELECT id FROM messages)")
 
 
+# Words spoken beside her that were not said to her (`core/understanding/overheard.remember`; Eray 2026-12-13: a
+# conversation beside her is her own lived episode). A side table, NOT `messages`: chat history, learning, the repeat
+# guard and "what Eray said to her" never read it. The session summary reads it as "beside you, not said to you" and
+# purges what it covered; HEARD_MAX_AGE_SEC is the engineering upper bound for raw words (the summary keeps the gist).
+_HEARD_DDL = ("CREATE TABLE IF NOT EXISTS heard_words (id INTEGER PRIMARY KEY AUTOINCREMENT, t REAL NOT NULL, "
+              "kime TEXT NOT NULL, soz TEXT NOT NULL, anlam TEXT NOT NULL DEFAULT '')")
+HEARD_MAX_AGE_SEC = 3 * 86400.0
+
+
+def _heard_conn(db):
+    import contextlib
+    return contextlib.nullcontext(db) if db is not None else connect()
+
+
+def save_heard(t, soz, kime, anlam=""):
+    """One overheard utterance (wall time, words, whom the understanding took them for, its gist). Raw rows older than
+    HEARD_MAX_AGE_SEC go at the same time. Returns the row id."""
+    with connect() as db:
+        db.execute(_HEARD_DDL)
+        db.execute("DELETE FROM heard_words WHERE t < ?", (float(t) - HEARD_MAX_AGE_SEC,))
+        cur = db.execute("INSERT INTO heard_words (t, kime, soz, anlam) VALUES (?, ?, ?, ?)",
+                         (float(t), str(kime), str(soz), str(anlam or "")))
+        return getattr(cur, "lastrowid", None)
+
+
+def heard_rows(lo=None, hi=None, limit=200, db=None):
+    """[{id, t, kime, soz, anlam}] with lo <= t < hi (None = open end), the latest `limit`, oldest first."""
+    with _heard_conn(db) as c:
+        c.execute(_HEARD_DDL)
+        rows = c.execute("SELECT id, t, kime, soz, anlam FROM heard_words WHERE t >= ? AND t < ? ORDER BY t DESC, id DESC "
+                         "LIMIT ?", (-1e18 if lo is None else float(lo), 1e18 if hi is None else float(hi),
+                                     int(limit))).fetchall()
+    return [{"id": r[0], "t": float(r[1]), "kime": r[2], "soz": r[3], "anlam": r[4]} for r in reversed(rows)]
+
+
+def forget_heard(before=None, soz=None, since=0.0, db=None):
+    """Delete raw overheard rows: every row with t < `before`, or the rows with exactly these words heard at or after
+    `since` (words she then answered: the history row carries them). Returns the count."""
+    if before is None and soz is None:
+        return 0
+    with _heard_conn(db) as c:
+        c.execute(_HEARD_DDL)
+        if before is not None:
+            cur = c.execute("DELETE FROM heard_words WHERE t < ?", (float(before),))
+        else:
+            cur = c.execute("DELETE FROM heard_words WHERE soz = ? AND t >= ?", (str(soz), float(since)))
+        return cur.rowcount or 0
+
+
 def get_latest_message_id():
     with connect() as db:
         row = db.execute("SELECT COALESCE(MAX(id), 0) FROM messages").fetchone()
@@ -97,3 +146,5 @@ def clear_history():
         db.execute("DELETE FROM messages")
         db.execute(_TRAILS_DDL)   # clearing never fails on a database that never recorded a trail
         db.execute("DELETE FROM message_trails")
+        db.execute(_HEARD_DDL)
+        db.execute("DELETE FROM heard_words")

@@ -68,7 +68,7 @@ ARACLAR = (
         sema={'type': 'object', 'properties': {}},
         yurut=_eski('get_active_context'),
         etki='okuma',
-        aileler=('uygulama',),
+        aileler=('uygulama', 'oyun'),
         cekirdek=True,
         kanallar=_BEYIN, grup='yerlesik', sira=200,
     ),

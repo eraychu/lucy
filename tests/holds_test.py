@@ -1049,8 +1049,34 @@ def hold_facts_are_records_not_judgements():
     check("Tuttukların" not in snap.get("iliski", "") and "### Tuttukların" in SL.degisken_metin(snap), "a section of its own, titled")
 
 
+def voice_level_beside_holds():
+    """Audit 2026-12-13 (cause 4): a hold about HOW she speaks sat in every turn with nothing to do it with, and she said «sesim
+    kısık, söz» in 12 replies. Beside the holds she now gets the fact of her real output level and the hand that sets it."""
+    from voice import loudness
+
+    fresh()
+    sc.apply_change(D("otur"), SIT_WORDS)
+    loudness.reset_for_tests()
+    plain = "\n".join(R.standing_lines())
+    check("Konuşma sesinin düzeyi" not in plain, "no voice in this process (a script, a test): no level line")
+    loudness.mark_ready()
+    try:
+        with patch.object(loudness, "level_percent", lambda: 70.0):
+            lines = R.standing_lines()
+        txt = "\n".join(lines)
+        check("normalin %70'inde" in txt and "system_settings" in txt and "action=voice" in txt, f"her real level + the hand: {txt}")
+        check("sözle söylemen onun için fazladır" in txt and "söz ver" not in txt.split("Konuşma sesinin düzeyi")[1],
+              "it says the result is heard; it promises nothing and orders nothing")
+        check(lines[-1].startswith("Konuşma sesinin düzeyi") and R._HOLD_HANDS in lines, f"after her hands: {lines[-2:]}")
+        check(len("\n".join(R.standing_lines())) <= R._HOLDS_CHARS + 600, "the block stays bounded with the line")
+        R.reset_for_tests(str(TMP / f"rapport_{time.monotonic_ns()}.json"))
+        check("Konuşma sesinin düzeyi" not in "\n".join(R.standing_lines()), "no hold -> nothing is added to the turn")
+    finally:
+        loudness.reset_for_tests()
+
+
 def main() -> None:
-    for fn in (body_request_is_a_hold, hold_only_from_understood_requests, drop_by_tag_and_by_tool,
+    for fn in (voice_level_beside_holds, body_request_is_a_hold, hold_only_from_understood_requests, drop_by_tag_and_by_tool,
                tags_are_hidden_and_registered, tag_routing_chat_and_voice, quarantine_when_tainted,
                sus_shares_the_store, kurallari_kaldir_ends_his_holds_not_hers, legacy_rule_converted,
                legacy_not_touched_when_she_set_it_or_no_backup, stubs_and_flags, consciousness_not_larger,

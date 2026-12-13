@@ -158,10 +158,11 @@ class AgentLoopMixin:
     """Jarvis'in arka plan görev döngüsü ve cevap denetimi."""
 
     def _verify_and_recover(self, goal, answer, scope="standard", cancel_event=None, voice_mode=False, on_approval=None,
-                            outcome=None, calls=None):
+                            outcome=None, calls=None, facts=None):
         """Cevabı Critic'e denetletir; reddedilirse Recovery ile en fazla N kez yeniden dener. Düzeltme turu çağıranın
         onay kanalını kullanır (tur 12 R12-1; kanal yoksa `_ask_impl` reddeder, konsola düşmez).
         `calls` ([(name, args, result)] of the turn): the facts of what her hands did, for the rejection fact.
+        `facts`: what the system itself did or did not do this turn (job controls, `brain._control_facts`): critic evidence.
         `outcome` (dict, T14-lite): "accepted" = the critic's last verdict really accepted the work (not a skipped
         verdict, no observer abort, not stopped); left unset when the critic did not run (disabled / unavailable)."""
         try:
@@ -190,6 +191,8 @@ class AgentLoopMixin:
             return bool(cancel_event and cancel_event.is_set())
         while not _stop():
             obs = observer.summary(tid) if tid else {}
+            if facts:
+                obs = {**obs, "facts": list(facts)}
             if tid and llm_view is None:
                 # Observer AI: YALNIZ anomali varsa, görev başına tek çağrı; denetçi atlanan turlarda bu yola hiç girilmez.
                 # Anomali yoksa None döner (0 ms / 0 $). Hata olursa fail-open: None.

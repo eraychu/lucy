@@ -410,6 +410,66 @@ def test_cancel_of_old_job_does_not_leak_to_the_new_one():
     check(done["id"] == new_id, "the result is written to the new job only")
 
 
+def test_critic_thinks_and_never_skips_in_economy_mode():
+    """D8 (audit 2026-12-13): the judge of Eray's tool turns thinks (adaptive) with room for it, and economy mode no
+    longer auto-accepts; a failed call still lets the answer out (fail-open) but never as verified."""
+    from core.llm.providers import anthropic_provider as AP
+    from core.model_policy import agent_settings
+
+    prof = AP.profile_for("critic", "claude-sonnet-5-5")
+    check(prof["thinking"]["type"] == "adaptive" and prof["effort"] in ("high", "xhigh"), prof)
+    check(int(agent_settings("critic").get("max_tokens") or 0) >= 4000, agent_settings("critic"))
+    req, _, _ = AP._build_request({"model": "claude-sonnet-5-5", "_lucy_purpose": "critic", "max_tokens": 420,
+                                   "messages": [{"role": "system", "content": "S"}, {"role": "user", "content": "u"}]},
+                                  False)
+    check(req["thinking"]["type"] == "adaptive" and req["max_tokens"] >= 4000, "a small cap never starves thinking")
+    seen = []
+
+    def create(purpose, **kw):
+        seen.append(kw)
+        return _resp('{"accepted": false, "score": 30, "reasons": ["kanıt yok"], "kind": "work"}')
+
+    with patch("core.llm_gateway.create", create), patch("core.agents.critic.agent_settings", lambda n: {}), \
+            patch("core.metrics.economy_mode", lambda: True):
+        v = critic.evaluate("g", "Bitti.", {}, [{"name": "type", "ok": True, "preview": "x"}])
+    check(len(seen) == 1 and not v.accepted and v.skipped != "economy_mode", f"economy mode judges too: {v}")
+
+    def boom(purpose, **kw):
+        raise TimeoutError("yavaş")
+
+    with patch("core.llm_gateway.create", boom), patch("core.agents.critic.agent_settings", lambda n: {}):
+        v = critic.evaluate("g", "Bitti.", {}, [{"name": "type", "ok": True, "preview": "x"}])
+    check(v.accepted and v.skipped.startswith("error:"), f"fail-open, but marked not reviewed: {v}")
+
+
+def test_done_claim_against_refused_tool_or_unapplied_control():
+    """eval 2026-12-13 i2: «Hatırlatıcıyı kuramadım … VAN 1067 hatasını yarına erteledim» passed the critic ("accepted it
+    only at chat level"): the critic did not see that the `beklet` was never applied. Now the system's own job-control
+    outcome is evidence, and the rule names a done-claim against a refused/failed tool or a "not applied" record."""
+    import threading
+    from types import SimpleNamespace
+    fact = "Eray is4 işi için «beklet» istedi; görev denetimi bunu uygulamadı: yaptım deme."
+    ev = critic._evidence({"facts": [fact]}, [{"name": "schedule_job", "ok": True, "preview": "[ARAÇ KAPALI] ..."}])
+    check("SİSTEM KAYITLARI" in ev and "uygulamadı" in ev and "schedule_job" in ev, ev)
+    check("SİSTEM KAYITLARI" not in critic._evidence({}, []), "no facts -> no section")
+    check("YAPILDI DENEN EYLEM" in critic._SYS and "sohbette kabul" in critic._SYS, "rule 10 is in the judge prompt")
+
+    from core import brain as B
+    box = {"ev": threading.Event(), "anlam": SimpleNamespace(), "applied": []}
+    check(B._control_facts(box) == [], "understanding not landed -> no facts")
+    box["ev"].set()
+    with patch("core.understanding.capabilities.control_facts", lambda a: [fact]):
+        check(B._control_facts(box) == [fact], "chat lane / escalated turn gets the control outcome")
+        check(B._control_facts(box, SimpleNamespace(hint="x " + fact)) == [], "a tool-lane plan hint already carries it")
+        check(B._control_facts(box, None, have=fact) == [], "never twice in the dynamic block")
+    from core.understanding import capabilities as C
+    check(C.control_facts(None) == [], "no Anlam -> []")
+    src = (ROOT / "core" / "brain.py").read_text(encoding="utf-8")
+    check("facts=_control_facts(anlam_box)" in src, "the critic call carries the control facts")
+    agent_src = (ROOT / "core" / "brain_agent.py").read_text(encoding="utf-8")
+    check("calls=None, facts=None" in agent_src and '"facts": list(facts)' in agent_src, "verify passes facts to the critic")
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_") and callable(fn):

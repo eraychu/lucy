@@ -275,6 +275,10 @@ def _compute(raw: dict, seed: str) -> dict:
     # Step 5 MM5 — `haber` speech channel, last of all (the earlier drift sequence stays the same).
     for ch in _SONA_KANALLAR:
         kanallar[ch] = kanal(ch)
+    # Spectator 2026-12-13 — openness to a reaction to the shared screen, per activity (persona `alicilik.seyir`); last
+    # of all (the earlier drift sequence stays the same). An activity with no entry uses `alicilik.etkinlik`.
+    alicilik["seyir"] = {str(name): min(1.0, jitter(_num(val, 0.0, positive=False)))
+                         for name, val in _dict(asrc.get("seyir")).items()}
     return {"tohum": seed, "gunluk_kayma": drift, "zemin": zemin, "kanallar": kanallar, "alicilik": alicilik,
             "besleme": besleme, "ozel_ses": ozel_ses, "irade": irade, "duygu": duygu, "sikilma": sikilma,
             "kuslik": kuslik, "ofke": ofke, "kiskanclik": kiskanclik, "hareket": hareket, "ukde": ukde,

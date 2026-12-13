@@ -7,10 +7,22 @@
 etiketini irade'ye iletir (Adım 3; `core/mind/will.note_reply`); araç çağrılmayan turdaki öfkeyle ret etiketini
 duyguya iletir (C3; `soul/veto_gate.note_reply`).
 """
+import re
 import sys
 import threading
 
 from core.jarvis_log import swallowed as _swallowed
+
+
+# Format work at the speech boundary (not a decision): markdown marks never reach the voice. Bold/italic stars,
+# `__`, backticks, and a list dash/bullet or header mark at the start of a line ("- **Flow (C):** ..." -> "Flow (C): ...").
+# A dash glued to a number ("-5") is not a list mark and stays.
+_MD_SPEECH_RE = re.compile(r"\*+|__|`+|^[ \t]*(?:[-•‣▪]|#{1,6})[ \t]+", re.M)
+
+
+def speech_form(text) -> str:
+    """The sentence as it is spoken: markdown marks removed, whitespace folded; the words are untouched (eval g2)."""
+    return " ".join(_MD_SPEECH_RE.sub("", str(text or "")).split())
 
 
 def _emit_sentences(text, on_sentence, cancel_event=None) -> str:
@@ -29,6 +41,61 @@ def _emit_sentences(text, on_sentence, cancel_event=None) -> str:
             on_sentence(clean)
             said.append(clean)
     return " ".join(said)
+
+
+def summarize_for_speech(client, text, instruction=None, fallback=None) -> str:
+    """Metni sesli söylenecek konuşma diline çevirir (uzunluğu cevabın kendisi belirler; kesme yok). Moved out of
+    `core/brain.Jarvis.summarize_for_speech` unchanged (2026-12-14, brain.py size guardrail); the method delegates here.
+
+    instruction: Modele verilen TALİMAT (ör. "arka plan görevi bitti, haber ver"). Talimat ayrı bir sistem mesajıdır;
+    konuşulacak içerik (text) ise veri olarak verilir, böylece talimat cümlesi sese karışmaz. fallback: LLM başarısız
+    olursa söylenecek hazır cümle. `client`: the brain's status client (`Jarvis._status_client`)."""
+    from core import brain as _b
+    from soul import persona as _persona
+
+    raw = (text or "").strip()
+    if not raw and not instruction:
+        return ""
+    # [SESSIZ] sözleşmesi: proaktif hat "konuşmaya değmez" dediyse ses çıkarma.
+    if re.search(r"\[\s*sess[İIiıi]z\s*\]", raw, re.IGNORECASE):
+        return ""
+    if not instruction and len(raw) <= 240 and "```" not in raw and "\n-" not in raw and "\n*" not in raw:
+        return raw
+    # Sesli okuma hızlı yolu: ek LLM çağrısı yok; yalnız biçim temizliği (cevap kesilmez, uzunluğu Lucy seçer).
+    if not instruction:
+        return _b._voice_short(raw)
+
+    # CT1 B1 tek ses: kimlik + duygu + ortak bağlam live_voice'tan (ayrı "asistan" istemi yok); talimat ve biçim
+    # kuralları bunun üstüne eklenir. (Talimatsız yol yukarıda LLM'siz döner.)
+    from core import live_voice
+
+    system = (
+        live_voice.speech_system() + "\n" + instruction.strip() + " "
+        "Sana verilen talimatı veya görev tanımını kelimesi kelimesine OKUMA ve tekrar etme; yalnızca "
+        + _persona.user_name() + "'a söylenecek cümleleri yaz. Markdown, yıldız, kod, dosya yolu, araç ya da "
+        "fonksiyon adı veya uzun sayı listesi okuma; işi kendi sözünle anlat. Akıcı, samimi Türkçe konuşma "
+        "diliyle, özü kısa ve yerinde söyle; cümleleri mutlaka tamamla."
+    )
+    user_content = f"[VERİ]\n{raw[:2500] or '(içerik yok)'}"
+    safe_fallback = fallback if fallback is not None else _b._trim_to_sentence(raw[:220])
+    try:
+        resp = client.chat.completions.create(
+            model=_b._fast_model(),
+            temperature=0.5,
+            max_tokens=_b._SES_KACAK_TOKEN,
+            messages=[
+                {"role": "system", "content": system},
+                {"role": "user", "content": user_content},
+            ],
+        )
+        choice = resp.choices[0]
+        # Son güvence; özet bitmiş/takılmış işi anlatır → araç adı zamansız ad öbeğine döner (ongoing=False).
+        out = live_voice.clean_spoken(_b._clean_dsml_leak(choice.message.content or ""), ongoing=False)
+        if out and getattr(choice, "finish_reason", None) == "length":
+            out = _b._trim_to_sentence(out)
+        return out or safe_fallback
+    except Exception:  # noqa: BLE001 - unchanged from the brain method: any failure speaks the fallback
+        return safe_fallback
 
 
 def heard_reply(spoken, cancel_event) -> tuple[str, bool]:
@@ -162,7 +229,7 @@ def set_gate_probe(fn) -> None:
     _PROBE.fn = fn
 
 
-def _wrap_directives(on_sentence, requested=frozenset()):
+def _wrap_directives(on_sentence, requested=frozenset(), spoken: bool = False):
     """on_sentence'i sarar: [anim:..]/[ifade:..] etiketlerini ayıkla, duygu + jest gönder.
 
     `[anim]` yalnız öneridir; oynatılacak jesti core.mind.gesture o anki duyguya göre seçer. `requested`: the body
@@ -171,7 +238,8 @@ def _wrap_directives(on_sentence, requested=frozenset()):
     `on_sentence(clean)` returned and only if it did not return False (its turn gate said no): see `_speaker`.
     İrade etiketi (`[tavir:`, `[teklif:`, `[istek:`, `[ret:`; tek liste `will.IRADE_ETIKETLERI`) görülünce o noktadan sonra bu turda HİÇBİR şey seslendirilmez:
     etiketler sözleşme gereği cevabın sonundadır; akış bölücüsü etiketin içinden cümle bölse de ("… söz. Gerçekten!]")
-    parçası okunmaz (Adım 3, fix 1)."""
+    parçası okunmaz (Adım 3, fix 1).
+    `spoken` (voice mode): every sentence, in any lane, reaches the sink in spoken form (`speech_form`)."""
     muted = {"on": False}
     # Body tags (emotion, gesture, posture) act only AFTER the sentence they ride on passed the turn gate (`on_sentence`:
     # the dialog loop's addressee / turn gate returns False for a turn that is not for her, sleep / quit / quick, a cut
@@ -249,6 +317,8 @@ def _wrap_directives(on_sentence, requested=frozenset()):
             clean, action, emotion = parse_directives(sentence)
         except Exception:
             _swallowed()
+        if spoken and clean:
+            clean = speech_form(clean)
         if action or emotion:   # debug evidence: which tag rode on which stream sentence, and whether the turn gate had a sentence to ask
             try:
                 from core.system_log import system_log
@@ -298,10 +368,12 @@ def _wrap_directives(on_sentence, requested=frozenset()):
         except Exception:  # noqa: BLE001
             _swallowed()
             return
+        if spoken and text:   # the clip is bought for the text `_speaker` will hand on
+            text = speech_form(text)
         mod = sys.modules.get("voice.speaker")   # no voice loaded in this process = nothing to buy
         fn = getattr(mod, "prefetch_held", None)
         if text and str(text).strip() and callable(fn):
             fn(text)
 
-    _speaker.prefetch = _prefetch
+    setattr(_speaker, "prefetch", _prefetch)   # noqa: B010 - a function attribute (mypy: typed signature)
     return _speaker

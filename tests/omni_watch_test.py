@@ -113,7 +113,7 @@ def test_collage_and_parse() -> None:
     check("6 anahtar kare, zaman sıralı, sonuncu dahil", len(keys) == 6 and ts == sorted(ts) and ts[-1] == 1019, str(ts))
     check("büyük değişimler seçilir", 1004 in ts and 1013 in ts, str(ts))
     img = Image.open(io.BytesIO(build_collage(keys)))
-    check("kolaj 3x2 = 768x288", img.size == (768, 288), str(img.size))
+    check("kolaj 3x2 = 1284x480 (uzun kenar >= 1280, D3)", img.size == (1284, 480), str(img.size))
     check("VLM JSON çözülür", parse_vlm('ok {"ne": "Gol oldu", "ilginc": 3}') == ("Gol oldu", 3))
     check("bozuk VLM cevabı güvenli", parse_vlm("ne: kod yazıyor ilginc: 0")[1] == 0)
 

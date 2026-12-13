@@ -148,14 +148,19 @@ def alicilik_rica():
 
 def alicilik_oyunda_rica():
     """Instant spectator (2026-12-13): his active request to comment more IS his attention being open to her. In a game
-    (persona base 0.003) it counts like having just talked to her; without the request nothing changes; "sus" stays."""
+    it counts like having just talked to her; without it a reaction to his game reads `alicilik.seyir.oyun` (his 12-13
+    yes to her watching), other talk stays at the 0.003 game base; "sus" stays."""
     from core.mind import rapport
 
     I, U = _fresh("oyun-rica")
     cur = {"tur": "oyun", "medya": ""}
     with patch.object(rapport, "situation", lambda: dict(cur)):
+        # 2026-12-13 Eray "yes, watch my matches": a reaction to his game reads persona `alicilik.seyir.oyun`; other
+        # talk in his game (a callout) stays near-silent
+        seyir = U.params()["alicilik"]["seyir"]["oyun"]
         base = I.receptivity("watch", _ctx("oyun"))
-        check(0.0 < base < 0.01, f"no request: she stays near-silent in his game ({base:.4f})")
+        check(abs(base - seyir) < 0.02 and 0.05 < base < 0.4, f"no request: his openness to her watching ({base:.4f})")
+        check(0.0 < I.receptivity("callout", _ctx("oyun")) < 0.01, "no request: a callout in his game stays near-silent")
         out = I.receptivity("watch", _ctx("odaklı_iş"))
         check(0.0 < out < 0.01, f"no request: focused work likewise ({out:.4f})")
         rapport.accept("yorum", "artir", "Eray oyun oynarken yorum yapmamı istedi", siddet=0.7, gecerlilik="bugun",
@@ -163,8 +168,8 @@ def alicilik_oyunda_rica():
         boost = I.speech_boost("oyun", "watch")
         check(boost > 0.3, f"the request is on the books ({boost:.2f})")
         r = I.receptivity("watch", _ctx("oyun"))
-        check(r > 0.3 and abs(r - (0.003 + 0.997 * min(1.0, boost))) < 0.05,
-              f"with the request his openness in a game is the request's strength, not 0.003 x 1.8 ({r:.3f})")
+        check(r > 0.3 and abs(r - (base + (1.0 - base) * min(1.0, boost))) < 0.05,
+              f"with the request his openness in a game is the request's strength, not base x 1.8 ({r:.3f})")
         check(I.receptivity("watch", _ctx("oyun", since_chat=5.0)) >= r - 1e-9,
               "just talked to her is at least as near as the request")
         check(I.receptivity("watch", _ctx("görüşme")) == 0.0, "in a call the request opens nothing")

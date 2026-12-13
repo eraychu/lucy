@@ -60,7 +60,8 @@ TABLE = {
     # 2026-11-29 evening: the advisor made Lucy sit silent 17 s mid-turn at high effort; medium (model unchanged).
     "advisor": (OPUS, {"type": "adaptive"}, "medium"),
     # 2026-11-29: the critic blocks the chat reply after action turns: Sonnet, not a deep Opus call.
-    "critic": (SONNET, {"type": "between_tools"}, "high"),
+    # 2026-12-13 (audit D8): it reasons before its verdict: adaptive (was between_tools).
+    "critic": (SONNET, {"type": "adaptive"}, "high"),
     # 6i (2026-11-29): Sonnet where Opus was the habit; Opus only for what the planner states hard (`*_deep`).
     "mission_planner": (SONNET, {"type": "adaptive"}, "high"),
     "mission_critic": (SONNET, {"type": "adaptive"}, "high"),

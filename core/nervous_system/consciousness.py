@@ -204,6 +204,17 @@ def _said_line() -> str:
         return ""
 
 
+# Her posture authority's names (`core/posture`) as Turkish words, for her context: the raw value ("standing") was read as a
+# field name and spoken (`Duruş "standing" görünüyor`, quality audit 2026-12-13). An unknown value falls through unchanged.
+_POSE_TR = {"standing": "ayakta", "walking": "yürüyor", "sitting": "yerde oturuyor",
+            "ledge_sitting": "pencere kenarında oturuyor", "lying_side": "yan yatıyor", "sleeping": "uyuyor",
+            "sulking": "küs, ayakta", "grabbed": "tutulmuş", "falling": "düşüyor", "landing": "yere iniyor"}
+
+
+def pose_tr(pose) -> str:
+    return _POSE_TR.get(str(pose or "").strip(), str(pose or "").strip())
+
+
 def _body_place_suffix(pose: str, raw: dict, on_window: bool) -> str:
     """C5 C1: extend the 'Beden:' line with the real screen, floor/window and tiredness."""
     out = ""
@@ -251,7 +262,7 @@ class ConsciousnessSnapshot:
         r = self.raw
         lines = [
             "## LUCY BİLİNÇ ANLIK GÖRÜNTÜSÜ (tek doğru kaynak)",
-            f"- Beden: duruş={self.pose} | yüz ifaden={r.get('emotion') or self.emotion_label}",
+            f"- Beden: duruş={pose_tr(self.pose)} | yüz ifaden={r.get('emotion') or self.emotion_label}",
         ]
         ledge_title = _ledge_if_sitting(self.pose, r)
         if ledge_title:
@@ -290,7 +301,9 @@ class ConsciousnessSnapshot:
             from perception import screen_state
 
             if not screen_state.snapshot().ts:
-                lines.append(f"- Ortam: ön planda «{r['activity'].get('foreground', '')}»")
+                # a title, not sight (eval 2026-12-13 f3): what it is and where real sight comes from
+                lines.append(f"- Ortam: ön plandaki pencerenin başlığı «{r['activity'].get('foreground', '')}» (yalnız "
+                             "başlık; ekranın içini görmedin, görmek için bakman gerekir)")
         try:
             from perception import sight   # she knows when she cannot see (locked / display off)
 
@@ -460,7 +473,7 @@ class ConsciousnessSnapshot:
         # Frontend'in yerel yakınlık/sinir kopyası ve ham "son temas" dict'i artık girmez (ADR-033);
         # duygu yalnız mood_line'dan (tek otorite) gelir.
         contacts = self_state.recent_contacts_tr()
-        state_line = f"duruş={self.pose} | son 2 dk temaslar: {contacts or 'yok'}"
+        state_line = f"duruş={pose_tr(self.pose)} | son 2 dk temaslar: {contacts or 'yok'}"
         ledge_title = _ledge_if_sitting(self.pose, r)
         if ledge_title:
             state_line += f" | oturduğun pencere={ledge_title}"

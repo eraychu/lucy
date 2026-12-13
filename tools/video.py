@@ -14,6 +14,7 @@ CHUNK_SEC = 14.0          # ESKİ parça uzunluğu; izlerken `watch.chunk_sec` (
 OVERLAP_SEC = 0.8
 KEEP_SEC = 15 * 60        # transkript hafızası
 MAX_SESSION_SEC = 4 * 3600
+LOOK_WIDTH = 1280         # width of the frame sent to the vision model (the 512 px poll frame only feeds the cheap diff)
 
 _lock = threading.Lock()
 _transcript = deque()     # (monotonic_zaman, metin)
@@ -131,7 +132,14 @@ def _vision_worker(stop):
             ctx = initiative.sense()
             if not _frame_decision(diff, spike, ctx.activity, now, dt, ctx):
                 continue
-            _fallback_look(img, thumb, diff, spike)
+            # The poll frame is small (cheap diff); the look itself is a fresh full-size grab so small text stays readable
+            # for the model (audit D3). A failed grab falls back to the poll frame.
+            try:
+                look_img = _grab_screen(LOOK_WIDTH)
+            except Exception:  # noqa: BLE001
+                _swallowed()
+                look_img = img
+            _fallback_look(look_img, thumb, diff, spike)
         except Exception as exc:
             _vision["error"] = f"{type(exc).__name__}: {exc}"[:120]
 
@@ -143,7 +151,7 @@ def _fallback_look(img, thumb, diff: float, spike: bool) -> str:
     # Kare ana monitörden: damga ana monitör / odak kimliğine göre (tur 2 N3; screen_state.frame_stamp).
     page_version = screen_state.frame_stamp()[0]
     try:
-        text = _vis.analyze_frame_fast(_encode_jpeg(img))
+        text = _vis.analyze_frame_fast(_encode_jpeg(img), max_tokens=160)
     except Exception as exc:  # noqa: BLE001 — incl. llm_gateway.RunawayLoop: the look failed, nothing leaks
         _vision["error"] = f"{type(exc).__name__}: {exc}"[:120]
         _note_fallback_look("failed", page_version)

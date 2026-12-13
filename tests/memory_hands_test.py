@@ -111,6 +111,75 @@ def test_lookup() -> None:
     check("arama yalnız okur", n0 == n1)
 
 
+def _vec(i: int):
+    import numpy as np
+
+    from memory.embeddings import EMBED_DIM
+
+    v = np.zeros(EMBED_DIM, dtype=np.float32)
+    v[i] = 1.0
+    return v
+
+
+def test_meaning_and_profile() -> None:
+    """Audit 12-13 cause 3: "şehrim neresi" shares no word with "konumu: Hatay"; recall's stable facts lead [HAFIZA]."""
+    import numpy as np
+
+    from memory import knowledge, retrieval
+    from memory.embeddings import EMBED_DIM, EMBED_MODEL
+    from tools import memory_hands as M
+
+    eray = knowledge.upsert_entity("Eray", "person", "Ana kullanıcı.")
+    konum = knowledge.upsert_entity("Eray'ın konumu: Hatay, İskenderun", "other", "Eray İskenderun'da yaşıyor.")
+    oyun = knowledge.upsert_entity("Valorant oynama", "habit", "Eray yeniden Valorant oynamaya başladı.")
+    rank = knowledge.upsert_entity("Valorant rank", "other", "Gold 1.")
+    almyra = knowledge.upsert_entity("Almyra", "person", "Eray'ın arkadaşı.")
+    proje = knowledge.upsert_entity("Masaüstü düzeni", "project", "Simgeler.")
+    knowledge.add_relation(eray, konum, "konum")
+    knowledge.add_relation(oyun, rank, "ilgili")
+    knowledge.add_relation(eray, proje, "geliştiriyor")
+    with knowledge.connect() as db:
+        for eid, i in ((konum, 0), (oyun, 1), (rank, 2), (almyra, 3), (proje, 4)):
+            db.execute("INSERT OR REPLACE INTO entity_embeddings (entity_id, model, dim, text_hash, vector) "
+                       "VALUES (?, ?, ?, 'h', ?)", (eid, EMBED_MODEL, EMBED_DIM, _vec(i).tobytes()))
+    retrieval.invalidate_caches()
+    near = (_vec(0) * 0.8 + _vec(4) * 0.6).astype(np.float32)   # the location first (0.8), the project far behind (0.6)
+    asked = []
+    with patch.object(retrieval, "embed_query", lambda q: asked.append(q) or near):
+        r = M.memory_lookup("şehrim neresi")
+    lines = r.splitlines()
+    check("anlamca yakın bilgi başta: şehir sorusu konumu bulur", len(lines) > 1 and "Hatay" in lines[1]
+          and "anlamca yakın" in lines[1] and asked == ["şehrim neresi"], r)
+    check("bandın dışındaki uzak bilgi eklenmez", "Masaüstü düzeni" not in r, r)
+    with patch.object(retrieval, "embed_query", lambda q: _vec(3)):
+        r = M.memory_lookup("Almyra kim")
+    check("sözcük eşleşmesi tam olan bilgi önce, aynı kayıt bir kez", r.count("bilgi #") == 1 and "Almyra" in r.splitlines()[1], r)
+    with patch.object(retrieval, "embed_query", lambda q: None):
+        r = M.memory_lookup("şehrim neresi", "bilgiler")
+    check("sorgu vektörü yoksa dürüstçe SONUÇ YOK", r.startswith("SONUÇ YOK"), r)
+    with patch.object(retrieval, "embed_query", lambda q: near):
+        r = M.memory_lookup("şehrim neresi", "konusmalar")
+    check("konuşma süzgecinde anlam araması yok", "anlamca" not in r, r)
+
+    prof = [e["name"] for e in retrieval.profile_entities()]
+    check("profil: ona bağlı bilgi, alışkanlık ve onun bilgisi, insanlar; iş kaydı yok",
+          prof[0] == "Eray'ın konumu: Hatay, İskenderun" and set(prof[1:3]) == {"Valorant rank", "Valorant oynama"}
+          and "Almyra" in prof and "Masaüstü düzeni" not in prof and prof[-1] == "Eray", str(prof))
+    with patch.object(retrieval, "embed_query", lambda q: None), \
+            patch.object(retrieval, "schedule_embedding_sync", lambda *a, **k: False):
+        ctx = retrieval.format_memory_context("simgeleri düzenler misin masaüstü")
+        check("selamlaşma hafıza istemez", retrieval.format_memory_context("selam") == "")
+    body = ctx.splitlines()
+    at = {k: next((i for i, line in enumerate(body) if line.startswith(f"- {k}")), 99) for k in
+          ("Eray'ın konumu", "Valorant rank", "Almyra", "Masaüstü düzeni")}
+    check("[HAFIZA] kalıcı bilgilerle başlar, sorunun kaydı ardından",
+          max(at["Eray'ın konumu"], at["Valorant rank"], at["Almyra"]) < at["Masaüstü düzeni"] < 99, ctx)
+    with patch.object(retrieval, "PROFILE_MAX_CHARS", 60), patch.object(retrieval, "embed_query", lambda q: None), \
+            patch.object(retrieval, "schedule_embedding_sync", lambda *a, **k: False):
+        small = retrieval.format_memory_context("simgeleri düzenler misin masaüstü")
+    check("profil sınırlı; sorunun kaydı yine de girer", "Almyra" not in small and "Masaüstü düzeni" in small, small)
+
+
 def test_declarations() -> None:
     from core.arac import kayit
     from core.redline import effects
@@ -139,7 +208,7 @@ def test_declarations() -> None:
 
 
 def main() -> int:
-    for fn in (test_remember, test_lookup, test_declarations):
+    for fn in (test_remember, test_lookup, test_meaning_and_profile, test_declarations):
         try:
             fn()
         except Exception as exc:  # noqa: BLE001 — a crashing test group is a failure, the others still run

@@ -17,7 +17,6 @@ from config.settings import DEEPSEEK_FAST_MODEL
 from core import llm_gateway as _llm_gateway
 from core.llm_gateway import make_client
 from soul import mood as _mood
-from soul import persona as _persona
 from core.router import IntentType, route_request
 from core.scheduler import JarvisScheduler
 from core.tasks import BackgroundTaskManager
@@ -66,7 +65,7 @@ def _build_mcp_manager():
 
 # Veri blokları ayrı modüllerde (Faz 5); isimler burada aynen erişilebilir.
 from core.brain_exec import ToolExecutorMixin  # noqa: E402
-from core.brain_context import ContextMixin, CHAT_LANE_LINE  # noqa: E402 — tur istemi (Task 0 ayrıştırması)
+from core.brain_context import ContextMixin, CHAT_LANE_LINE, VOICE_TOOL_ANSWER_NOTE  # noqa: E402 — tur istemi (Task 0 ayrıştırması)
 from core.brain_agent import AgentLoopMixin, _critic_needless, _is_action_tool  # noqa: E402 — arka plan ajanı + denetim
 from core import tool_result as _tool_result  # noqa: E402 — G-SEC (d): araç sonucu tek sınıflandırıcı
 from core import loop_fuse as _loop_fuse  # noqa: E402 — step 5 T3: loop fuse instead of round/call caps
@@ -138,8 +137,10 @@ def _trim_to_sentence(text):
     return t
 
 
-HISTORY_MIN, HISTORY_MAX = 20, 30   # stepped chat window (`Jarvis._history_window`): grows 20 -> 30, then back to 20
-HISTORY_MSG_CAP = 2000 # eski geçmiş mesajı başına karakter (son mesaj kesilmez)
+# Stepped chat window (`Jarvis._history_window`): grows 40 -> 60, then back to 40. Audit 2026-12-13 D6: at 20-30 a long
+# troubleshooting session lost its start after ~10-15 exchanges; the prefix is cached (read 0.05x), so depth is cheap.
+HISTORY_MIN, HISTORY_MAX = 40, 60
+HISTORY_MSG_CAP = 6000 # eski geçmiş mesajı başına karakter (son mesaj kesilmez); 2000 kesiyordu uzun açıklamaları
 
 
 # İptal (barge-in/"dur") sonucu. Sohbet geçmişine YAZILMAZ: 15 kez kayda girip modele kalıp
@@ -320,6 +321,23 @@ def _critic_gate(jarvis, calls, used, cancelled, skip_critic, fast_lane, needs_t
     return "verified" if _critic_needless(getattr(jarvis, "_agent_task_id", ""), anlam_box, used, calls=_ev) else "run"
 
 
+def _control_facts(anlam_box, cap_plan=None, have: str = "") -> list[str]:
+    """The real outcome of a job control Eray asked for (beklet/devam_et/oncele, `turn.interruption.apply_changes`) as a
+    fact in EVERY lane (eval 2026-12-13 i2: a chat-lane turn that reached for its hands never heard the control was not
+    applied and said "erteledim"). Lines the turn's plan hint (a tool-lane plan carries them) or `have` already hold are
+    not repeated. [] without a landed understanding."""
+    if anlam_box is None or not anlam_box["ev"].is_set() or anlam_box.get("anlam") is None:
+        return []
+    try:
+        from core.understanding.capabilities import control_facts
+        lines = control_facts(anlam_box["anlam"])
+    except ImportError:
+        _swallowed()
+        return []
+    held = f"{getattr(cap_plan, 'hint', '') or ''}\n{have}"
+    return [ln for ln in lines if ln and ln not in held]
+
+
 def _put_dynamic(messages: list, idx, content: str):
     """Dinamik sistem bloğunu (saat, bilinç, bellek, araç ipucu) yerleştirir ya da yerinde günceller → konum.
 
@@ -372,10 +390,11 @@ def _system_message(parts: list) -> dict:
 
 
 def _first_stream_no_think(dyn_msg: dict) -> None:
-    """Mark the chat stream "no up-front thinking" (`llm.chat_first_stream_no_think`, default on). The Claude adapter turns
-    it into `thinking: between_tools` for the plain chat stream only (no tools, effort below `high`); understanding's
-    depth still decides: a `derin` turn redoes the stream at `high`, which keeps adaptive thinking (core/turn/effort.py).
-    Other providers never see the mark (llm_gateway strips it)."""
+    """Opt-in (`llm.chat_first_stream_no_think`, default OFF since eval 2026-12-13 a4): mark the chat stream "no up-front
+    thinking"; the Claude adapter turns it into `thinking: between_tools` (plain chat stream only, effort `low`). Default:
+    no mark, so the first stream runs adaptive thinking at the turn's effort (`low` for `az` / no understanding yet): the
+    model itself thinks briefly when a question needs it (numbers, logic) and skips it for small talk. An `orta`/`derin`
+    turn still redoes the stream at medium/high (core/turn/effort.py). Other providers never see the mark."""
     try:
         from core import config as _cfg
         if _cfg.get("llm.chat_first_stream_no_think"):
@@ -629,56 +648,10 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
 
 
     def summarize_for_speech(self, text, instruction=None, fallback=None):
-        """
-        Metni sesli söylenecek konuşma diline çevirir (uzunluğu cevabın kendisi belirler; kesme yok).
+        """Metni sesli söylenecek konuşma diline çevirir (`core/turn/speech.summarize_for_speech`; davranış aynı)."""
+        from core.turn import speech as _speech
 
-        instruction: Modele verilen TALİMAT (ör. "arka plan görevi bitti, haber ver"). Talimat ayrı bir
-        sistem mesajıdır; konuşulacak içerik (text) ise veri olarak verilir, böylece talimat cümlesi
-        sese karışmaz. fallback: LLM başarısız olursa söylenecek hazır cümle.
-        """
-        raw = (text or "").strip()
-        if not raw and not instruction:
-            return ""
-        # [SESSIZ] sözleşmesi: proaktif hat "konuşmaya değmez" dediyse ses çıkarma.
-        if re.search(r"\[\s*sess[İIiıi]z\s*\]", raw, re.IGNORECASE):
-            return ""
-        if not instruction and len(raw) <= 240 and "```" not in raw and "\n-" not in raw and "\n*" not in raw:
-            return raw
-        # Sesli okuma hızlı yolu: ek LLM çağrısı yok; yalnız biçim temizliği (cevap kesilmez, uzunluğu Lucy seçer).
-        if not instruction:
-            return _voice_short(raw)
-
-        # CT1 B1 tek ses: kimlik + duygu + ortak bağlam live_voice'tan (ayrı "asistan" istemi yok); talimat ve biçim
-        # kuralları bunun üstüne eklenir. (Talimatsız yol yukarıda LLM'siz döner.)
-        from core import live_voice
-
-        system = (
-            live_voice.speech_system() + "\n" + instruction.strip() + " "
-            "Sana verilen talimatı veya görev tanımını kelimesi kelimesine OKUMA ve tekrar etme; yalnızca "
-            + _persona.user_name() + "'a söylenecek cümleleri yaz. Markdown, yıldız, kod, dosya yolu, araç ya da "
-            "fonksiyon adı veya uzun sayı listesi okuma; işi kendi sözünle anlat. Akıcı, samimi Türkçe konuşma "
-            "diliyle, özü kısa ve yerinde söyle; cümleleri mutlaka tamamla."
-        )
-        user_content = f"[VERİ]\n{raw[:2500] or '(içerik yok)'}"
-        safe_fallback = fallback if fallback is not None else _trim_to_sentence(raw[:220])
-        try:
-            resp = self._status_client.chat.completions.create(
-                model=_fast_model(),
-                temperature=0.5,
-                max_tokens=_SES_KACAK_TOKEN,
-                messages=[
-                    {"role": "system", "content": system},
-                    {"role": "user", "content": user_content},
-                ],
-            )
-            choice = resp.choices[0]
-            # Son güvence; özet bitmiş/takılmış işi anlatır → araç adı zamansız ad öbeğine döner (ongoing=False).
-            out = live_voice.clean_spoken(_clean_dsml_leak(choice.message.content or ""), ongoing=False)
-            if out and getattr(choice, "finish_reason", None) == "length":
-                out = _trim_to_sentence(out)
-            return out or safe_fallback
-        except Exception:
-            return safe_fallback
+        return _speech.summarize_for_speech(self._status_client, text, instruction=instruction, fallback=fallback)
 
     def quick_status_reply(self, user_question, current_status, anlam_box=None):
         """İş sürerken araya giren soru: tek Lucy sesi (CT1 B1) — kimlik + bağlam live_voice'ta. The returned line is NOT yet
@@ -843,7 +816,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         self._turn_cancel = cancel_event   # long tools (web_research) stop on Eray's "dur" (`_dispatch_tool` → Baglam)
 
         if on_sentence is not None:
-            on_sentence = _wrap_directives(on_sentence, requested=_requested_body(anlam_box, not skip_critic))
+            on_sentence = _wrap_directives(on_sentence, requested=_requested_body(anlam_box, not skip_critic), spoken=voice_mode)
 
         with _lat_span("history_pre"):
             recent_history = _sanitize_history(get_history(limit=4, min_id=self._session_min_id))
@@ -1010,6 +983,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
             dyn.extend(filter(None, [veto_gate.prompt_line(anlam_box.get("anlam"))]))
         if anlam_box is not None and anlam_box["ev"].is_set():   # the reading (referent of "yaptın mı?") when already in
             dyn.extend(filter(None, [_turn_facts.meaning_line(anlam_box.get("anlam"))]))
+            dyn.extend(_control_facts(anlam_box, cap_plan, "\n".join(dyn)))   # what the task engine really did (i2)
         system_content = "\n\n".join(parts)
         dynamic_content = "\n\n".join(dyn)
         _note_prompt_version(system_content)
@@ -1040,6 +1014,11 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
             _note = _chat_escape.said_note(said_aloud) or _chat_escape.unshown_note(unshown)
             if _note:
                 dyn.append(_note)
+            if voice_mode and VOICE_TOOL_ANSWER_NOTE not in dyn:   # the tool lane's answer is spoken too (eval g2)
+                dyn.append(VOICE_TOOL_ANSWER_NOTE)
+            _ctl = _control_facts(anlam_box, cap_plan, "\n".join(dyn))   # the understanding may have landed only now (i2)
+            dyn.extend(_ctl)
+            if _note or voice_mode or _ctl:
                 _dyn_idx = _put_dynamic(messages, _dyn_idx, "\n\n".join(dyn))
             _commit_user()
             if said_aloud and not skip_critic:   # what she did say before reaching for her hands is part of the conversation
@@ -1068,12 +1047,12 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
             gate = _lane.wrap_speculative(gate, plan, anlam_box, on_lane)   # A3b: anlam araç derse söylenmeden geçiş
             if hasattr(gate, "take_rethink"):
                 gate.effort = messages[_dyn_idx][_effort.MARK]
-            _first_stream_no_think(messages[_dyn_idx])   # 6e: ordinary talk does not wait for hidden thinking
+            _first_stream_no_think(messages[_dyn_idx])   # 6e opt-in (default off: adaptive low, she thinks when needed)
             with _lane.commit_on_error(gate, _commit_user, message):   # sağlayıcı düşse de Lucy'ye söylenen söz kaybolmaz
                 answer = self._stream_completion(messages, gate, cancel_event)
                 _re = gate.take_rethink() if hasattr(gate, "take_rethink") else None
                 if _re and not _is_cancelled():   # understanding asks for real reasoning: redo the unspoken stream
-                    print(f"[EFFORT] sohbet akışı yeniden: {_re} (anlam derin)")
+                    print(f"[EFFORT] sohbet akışı yeniden: {_re} (anlam düşünmek istiyor)")
                     _dyn_idx = _set_effort(messages, _dyn_idx, _re)
                     gate.hands_requested = False   # a `need_hands` of the discarded stream does not carry to the redone one
                     answer = self._stream_completion(messages, gate, cancel_event)
@@ -1285,7 +1264,8 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         tool_images = {}     # tool call id -> pictures its tool handed to this loop (screen looks, core/turn/eyes.py)
         # Trouble raises the effort; two failed approaches → one advisor call; then report (core/turn/effort.py).
         ladder = _effort.Ladder(level=messages[_dyn_idx].get(_effort.MARK) or _effort.TOOL_DEFAULT)
-        print(f"[EFFORT] tur: {ladder.level}")
+        _deep = _effort.deep_model(anlam_box) if send_tools else None   # D7: a `derin` tool turn runs on Opus 5.5
+        print(f"[EFFORT] tur: {ladder.level}" + (f" · {_deep}" if _deep else ""))
         # (name, args, full result) of this turn: the critic's evidence and the advisor's input (prefetch included)
         turn_calls = [(_pf["name"], _pf.get("args") or {}, pre_text)] if _pre_calls else []
         if not skip_critic:
@@ -1327,6 +1307,8 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                     "messages": req_messages,
                     "temperature": 0.75,
                 }
+                if _deep:
+                    request["model"] = _deep   # the chat chain stays behind it as the fallback (llm_gateway.build_chain)
                 if send_tools:   # T8: the same list on every request; closed rounds keep it (prefix cache)
                     request["tools"] = tool_defs
                     request["tool_choice"] = "auto" if can_use_tools else "none"
@@ -1353,7 +1335,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                                 "role": "system",
                                 "content": "Eray'ın son mesajına doğrudan doğal Türkçe yanıt ver; araç çağırma.",
                             }],
-                            temperature=0.75,
+                            temperature=0.75, **({"model": _deep} if _deep else {}),   # same model as the turn (D7)
                             **_closed_tools(tool_defs if send_tools else None),
                         )
                         # No canned line (6c): a model that gave no words twice means she says nothing this turn.
@@ -1525,7 +1507,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
             try:
                 answer = self._verify_and_recover(_critic_goal, answer, scope="standard", cancel_event=cancel_event,
                                                   voice_mode=voice_mode, on_approval=on_approval, outcome=_crit,
-                                                  calls=turn_calls)
+                                                  calls=turn_calls, facts=_control_facts(anlam_box))
             except Exception:
                 if not held_voice:
                     raise

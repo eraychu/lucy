@@ -112,7 +112,7 @@ def encode(img, long_edge: int | None = None, quality: int | None = None) -> tup
     """Scale to `long_edge` (never up) and encode JPEG. Returns (bytes, width, height) of the sent picture."""
     from PIL import Image
 
-    le = long_edge if long_edge is not None else _cfg("play.frame_long_edge", 1024)
+    le = long_edge if long_edge is not None else _cfg("play.frame_long_edge", 1568)
     q = quality if quality is not None else _cfg("play.jpeg_quality", 80)
     w, h = fit_size(img.width, img.height, le)
     out = img.convert("RGB")

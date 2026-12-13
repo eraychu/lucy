@@ -26,11 +26,19 @@ Design: .superpowers/sdd/2026-12-11-limit-run/SPECTATOR_DESIGN.md (3.1). Law: AD
   FACT (the picture is the last one), not a failure: no capture cost, no feature work, never a moment; the detector is
   still fed the unchanged picture so time passes for its baselines (no stale-gap reset on a quiet screen). Missing
   dxcam / a camera that cannot be made / repeated errors fall back to GDI (then mss) and say so once in the log.
+* Engineering: while Eray plays a game the top rate is `seyirci.game_sample_hz` (4): a game makes a new frame every
+  sample (DXGI never says "same"), so every sample is a full GPU->CPU copy competing with his frame rate; round banners,
+  death screens and flashes last far longer than 250 ms. The look's big frame also comes from the same DXGI duplication
+  (a GDI / mss copy of a full-screen flip-model game can be black), mss only as the fallback.
 * Engineering: the sampler slows itself when capture gets slow (p90 of the frames that ARRIVED above the method's limit
   halves the rate: `seyirci.grab_ms_max` for dxgi, `seyirci.grab_ms_max_slow` for the gdi / mss fallbacks); nothing is
   written to disk; the frames of the last 3 moments live in RAM only. The duplication handle is released when the sense
   gates off, when the foreground monitor changes (a new camera for the new monitor) and in `stop()`.
 * Sends no input and opens no handle to any game: reading the screen (DXGI / GDI / mss of the desktop) is not input.
+* Scene memory (audit 12-13 cause 2): each visual moment keyframes its picture (dHash, refined once it settles) for the
+  watching session; a picture within `SCENE_MATCH` bits of an earlier keyframe is "seen again" (`sahne_kez`, `sahne_sira`
+  when the shot before it also came before an earlier sighting: a loop). A familiar picture is a weaker stimulus
+  (`guc` = raw / times seen; habituation, a sense, not a quota); her look reads the fact, what it means is hers.
 """
 from __future__ import annotations
 
@@ -80,6 +88,10 @@ AUDIO_QUEUE = 600                   # ~12 s of chunks (21 ms each)
 BEFORE_LEAD_S = 0.3                 # the "before" picture is the ring frame nearest `ts - 0.3`
 BEFORE_MAX_AGE_S = 2.8              # ... and no older than this (the ring has 1 Hz frames)
 KEEP_MOMENTS = 3
+SCENE_MATCH = 10                    # dHash bits (of 64) within which a scene picture is "the same one seen again" (sensing)
+SCENE_KEEP = 512                    # engineering: scene keyframes kept for one watching session (RAM, 2 ints each)
+TRACE_KEEP = 480                    # engineering: per-sample strengths kept for `intensity` (~2 min at 4 Hz)
+HIT_KEEP = 64                       # engineering: moment times kept for `intensity`
 IDLE_WAIT_S = 0.5                   # sampler pause while gated off
 COVER_S = 2.0                       # `covers` holds this long after the last active sample
 THROTTLE_WINDOW = 24                # grab timings per throttle verdict
@@ -87,7 +99,8 @@ MIN_HZ = 1.0
 DXGI_RETRY_S = 30.0                 # after a failed duplication the sampler uses GDI this long, then tries DXGI again
 DXGI_STRIKES = 3                    # consecutive grab errors before DXGI is shelved (a single hiccup is only that sample)
 
-_CFG_DEFAULTS = {"seyirci.enabled": False, "seyirci.sample_hz": 8.0, "seyirci.settle_max_sec": 0.4,
+_CFG_DEFAULTS = {"seyirci.enabled": False, "seyirci.sample_hz": 8.0, "seyirci.game_sample_hz": 4.0,
+                 "seyirci.settle_max_sec": 0.4,
                  "seyirci.frame_long_edge": 1024, "seyirci.grab_ms_max": 6.0, "seyirci.grab_ms_max_slow": 25.0,
                  "seyirci.grab_method": "dxgi",
                  "omni.hide_self_from_capture": True, "hands.drift_counts": 4}
@@ -165,6 +178,7 @@ class Hit:
     doygunluk: float = 0.0     # signed change of the mean saturation
     el: float = 0.0            # 0..1 how much of the pixel change his own mouse travel explains (pan)
     kat: float = 0.0           # audio: level as a multiple of the ear's baseline
+    dhash: int = 0             # visual: the picture's dHash at the moment (its scene key; 0 = audio)
 
 
 class VisualDetector:
@@ -209,7 +223,7 @@ class VisualDetector:
             if self.armed and s >= MOMENT_MIN:
                 self.armed = False
                 hit = Hit(EKRAN, s, fark=raw_pix, parlaklik=ft.luma - self.base[0], doygunluk=ft.sat - self.base[1],
-                          el=pan)
+                          el=pan, dhash=ft.dhash)
             elif not self.armed and s < REARM:
                 self.armed = True
         # the screen's own activity (slow) and what it looked like a moment ago (fast)
@@ -238,6 +252,7 @@ class AudioDetector:
         self.first_t: float | None = None
         self.last_t: float | None = None
         self.armed = True
+        self.last_ratio = 0.0                 # the latest level as a multiple of the ear's baseline (a sense reading)
 
     def feed(self, t: float, rms: float) -> Hit | None:
         try:
@@ -254,6 +269,7 @@ class AudioDetector:
             self.base, self.first_t = level, t
             return None
         ratio = level / max(self.base, AUDIO_MIN_BASE)
+        self.last_ratio = ratio
         rel = _clamp((ratio - AUDIO_RATIO0) / (AUDIO_RATIO1 - AUDIO_RATIO0))
         strength = rel * (0.4 + 0.6 * _clamp(level / AUDIO_LOUD))
         hit = None
@@ -277,8 +293,11 @@ class Sense:
                  gate_fn: Callable | None = None, publish: Callable[..., Any] | None = None,
                  log: Callable[[str], None] | None = None, cfg: Callable[[str], Any] | None = None,
                  ring: Any = None, big_grab: Callable | None = None, sleep: Callable[[float], None] | None = None,
-                 primary_fn: Callable | None = None, release_fn: Callable[[], Any] | None = None):
+                 primary_fn: Callable | None = None, release_fn: Callable[[], Any] | None = None,
+                 game_fn: Callable[[], bool] | None = None):
         self.clock = clock or time.time
+        self.game_fn = game_fn or _real_in_game
+        self.in_game = False
         self.grab = grab or _real_grab
         self.rect_fn = rect_fn or _real_rect
         self.hands_fn = hands_fn or _real_hands
@@ -308,14 +327,30 @@ class Sense:
         self.last_rect: tuple | None = None
         self.method = ""
         self._last_ft: Feat | None = None     # features of the last picture that really arrived (held while DXGI says "same")
+        self.trace: deque = deque(maxlen=TRACE_KEEP)   # (t, visual strength) per sample: how busy the screen has been
+        self.hits: deque = deque(maxlen=HIT_KEEP)      # (t, kind) of every moment born
+        self.aud_last: tuple = (0.0, 0.0)              # (t, level / baseline) of the latest audio chunk
+        # Scene memory of this watching session (from the sense waking to its gating off): one [t, dHash] keyframe per
+        # visual moment, the hash refined to the settled picture. "Have I seen this picture already?" is a sense.
+        self.session_t: float | None = None
+        self.scenes: list[list] = []
+        self._pending_scene: tuple | None = None       # (ani_id, keyframe, ts) waiting for the picture to settle
 
     # ------------------------------------------------------------------ audio (called on the PortAudio thread)
     def audio_rms(self, rms: float, ts: float) -> None:
         self.audio.append((ts, rms))
 
     # ------------------------------------------------------------------ rate
+    def top_hz(self) -> float:
+        """The configured top rate; while Eray plays a game the lower `seyirci.game_sample_hz` (his frame rate first)."""
+        top = float(self.cfg("seyirci.sample_hz") or 8.0)
+        if self.in_game:
+            top = min(top, float(self.cfg("seyirci.game_sample_hz") or 4.0))
+        return max(MIN_HZ, top)
+
     def period(self) -> float:
-        hz = self.hz if self.hz is not None else float(self.cfg("seyirci.sample_hz") or 8.0)
+        top = self.top_hz()
+        hz = min(self.hz, top) if self.hz is not None else top
         return 1.0 / max(MIN_HZ, hz)
 
     def grab_limit(self) -> float:
@@ -330,8 +365,8 @@ class Sense:
             return
         xs = sorted(self.grab_ms)
         p90 = xs[min(len(xs) - 1, int(0.9 * len(xs)))]
-        top = max(MIN_HZ, float(self.cfg("seyirci.sample_hz") or 8.0))
-        cur = self.hz if self.hz is not None else top
+        top = self.top_hz()
+        cur = min(self.hz, top) if self.hz is not None else top
         lim = self.grab_limit()
         if p90 > lim and cur > MIN_HZ:
             self.hz = max(MIN_HZ, cur / 2.0)
@@ -372,9 +407,18 @@ class Sense:
                 self._release()               # no duplication handle is held while the sense sleeps
             self.active = False
             self.audio.clear()
+            self.session_t, self._pending_scene = None, None
+            self.scenes.clear()               # the watching session ended: its scene memory goes with it
             return []
+        if not self.active or self.session_t is None:
+            self.session_t = t                # a watching session starts
         self.active = True
         self.last_active = t
+        try:
+            self.in_game = bool(self.game_fn())
+        except Exception:  # noqa: BLE001 — unreadable = the normal rate (the throttle still guards the cost)
+            _swallowed()
+            self.in_game = False
         out: list[dict] = []
         hit = self._visual(t)
         if hit is not None:
@@ -427,6 +471,8 @@ class Sense:
         pan = self._pan(t)
         hit = self.vis.feed(ft, t, pan)
         self.calm_n = self.calm_n + 1 if self.vis.last_strength < MOMENT_MIN else 0
+        self._settle_scene(ft, t)
+        self.trace.append((t, float(self.vis.last_strength)))
         return hit
 
     def _hold(self, t: float) -> None:
@@ -439,6 +485,8 @@ class Sense:
         self.last_sample_t = t
         self.vis.feed(ft, t, self._pan(t))
         self.calm_n = self.calm_n + 1 if self.vis.last_strength < MOMENT_MIN else 0
+        self._settle_scene(ft, t)
+        self.trace.append((t, float(self.vis.last_strength)))
         return None
 
     def _pan(self, t: float) -> float:
@@ -457,6 +505,8 @@ class Sense:
             except IndexError:
                 break
             hit = self.aud.feed(float(ts), rms)
+            if self.aud.last_t == float(ts):  # a chunk the ear really read (a zeroed one leaves it alone)
+                self.aud_last = (float(ts), float(self.aud.last_ratio))
             if hit is not None:
                 out.append((float(ts), hit))
         return out
@@ -466,22 +516,73 @@ class Sense:
         ani_id = uuid.uuid4().hex[:8]
         rect = self.last_rect
         before = self._before(ts)
+        sahne = self._scene_seen(ani_id, hit, ts) if hit.tur == EKRAN else {}
+        kez = int(sahne.get("kez") or 1)
+        # Habituation (perception, not a quota): a picture seen again in this session is a weaker stimulus. The roll on
+        # it stays hers (`initiative.moment`); the raw strength rides along as `guc_ham`.
+        guc = hit.guc / kez
         with self._lock:
-            self.moments[ani_id] = {"ts": ts, "tur": hit.tur, "rect": rect, "before": before}
+            self.moments[ani_id] = {"ts": ts, "tur": hit.tur, "rect": rect, "before": before, "sahne": sahne}
             while len(self.moments) > KEEP_MOMENTS:
                 self.moments.popitem(last=False)
         self.stats["moments"] += 1
-        payload = dict(v=1, ani_id=ani_id, tur=hit.tur, guc=round(hit.guc, 3), fark=round(hit.fark, 3),
-                       parlaklik=round(hit.parlaklik, 3), doygunluk=round(hit.doygunluk, 3),
+        self.hits.append((float(ts), hit.tur))
+        payload = dict(v=1, ani_id=ani_id, tur=hit.tur, guc=round(guc, 3), guc_ham=round(hit.guc, 3),
+                       fark=round(hit.fark, 3), parlaklik=round(hit.parlaklik, 3), doygunluk=round(hit.doygunluk, 3),
                        el_hareketi=round(hit.el, 2), kat=round(hit.kat, 1), ts=ts,
-                       monitor=",".join(str(int(x)) for x in rect) if rect else "")
-        self.log(f"ani tur={hit.tur} guc={hit.guc:.2f} fark={hit.fark:.2f} el={hit.el:.2f} ms={self.last_ms:.1f}"
-                 f" id={ani_id}")
+                       monitor=",".join(str(int(x)) for x in rect) if rect else "",
+                       sahne_kez=kez, sahne_sira=int(bool(sahne.get("sira"))),
+                       sahne_ilk_sn=float(sahne.get("ilk_sn") or 0.0))
+        self.log(f"ani tur={hit.tur} guc={guc:.2f} ham={hit.guc:.2f} sahne_kez={kez} fark={hit.fark:.2f}"
+                 f" el={hit.el:.2f} ms={self.last_ms:.1f} id={ani_id}")
         try:
             self.publish(**payload)
         except Exception:  # noqa: BLE001 — a subscriber's error never stops the sampler
             _swallowed()
         return payload
+
+    # ------------------------------------------------------------------ scene memory (this watching session)
+    def _scene_fact(self, entry: list) -> dict:
+        """How often the picture of keyframe `entry` was seen before it in this session: `kez` (1 = first time),
+        `ilk_sn` / `son_sn` (seconds since the first / latest earlier sighting), `sira` (the picture before it also
+        came right before an earlier sighting: the sequence repeats). A fact; 0 tokens."""
+        idx = next((i for i, e in enumerate(self.scenes) if e is entry), -1)
+        if idx < 0:
+            return {"kez": 1}
+        t, h = entry
+        same = [i for i in range(idx) if _hamming(self.scenes[i][1], h) <= SCENE_MATCH]
+        out: dict = {"kez": 1 + len(same)}
+        if same:
+            out["ilk_sn"] = round(max(0.0, t - self.scenes[same[0]][0]), 1)
+            out["son_sn"] = round(max(0.0, t - self.scenes[same[-1]][0]), 1)
+            if idx > 0:
+                ph = self.scenes[idx - 1][1]
+                out["sira"] = any(i > 0 and _hamming(self.scenes[i - 1][1], ph) <= SCENE_MATCH for i in same)
+        return out
+
+    def _scene_seen(self, ani_id: str, hit: Hit, ts: float) -> dict:
+        """Keyframe this visual moment's picture and read how often it was seen (the hash is refined when it settles)."""
+        entry = [float(ts), int(hit.dhash)]
+        self.scenes.append(entry)
+        if len(self.scenes) > SCENE_KEEP:
+            del self.scenes[:len(self.scenes) - SCENE_KEEP]
+        self._pending_scene = (ani_id, entry, float(ts))
+        return self._scene_fact(entry)
+
+    def _settle_scene(self, ft: Feat, t: float) -> None:
+        """The picture after a moment has settled (two calm samples): its hash is the scene's key; the fact is re-read
+        for the look (`moment_info(ani_id)["sahne"]`). A cut sample can be a blend of two shots."""
+        p = self._pending_scene
+        if p is None or self.calm_n < 2 or t <= p[2]:
+            return
+        self._pending_scene = None
+        ani_id, entry, _ts = p
+        entry[1] = int(ft.dhash)
+        fact = self._scene_fact(entry)
+        with self._lock:
+            slot = self.moments.get(ani_id)
+            if slot is not None:
+                slot["sahne"] = fact
 
     def _before(self, ts: float) -> bytes | None:
         """The ring frame nearest `ts - 0.3` (RAM; 1 Hz frames of the PRIMARY monitor). A game on another monitor has no
@@ -538,9 +639,35 @@ class Sense:
     def status(self) -> dict:
         xs = sorted(self.grab_ms)
         p = (lambda q: round(xs[min(len(xs) - 1, int(q * len(xs)))], 2)) if xs else (lambda q: 0.0)
-        return {"on": _ON, "active": self.active, "hz": round(1.0 / self.period(), 1), "method": self.method,
+        return {"on": _ON, "active": self.active, "hz": round(1.0 / self.period(), 1), "in_game": self.in_game,
+                "method": self.method,
                 "grab_ms_p50": p(0.5), "grab_ms_p90": p(0.9), "grab_ms_limit": self.grab_limit(),
                 "last_rect": self.last_rect, **self.stats}
+
+    def intensity(self, window_s: float = 20.0, now: float | None = None) -> dict:
+        """How busy his screen and the game's sound have been (facts for a mind deciding WHEN to talk; 0 tokens). Keys:
+        `aktif` (the sense is sampling), `simdi` (the latest visual strength, against the screen's own recent activity),
+        `ort` / `tepe` (mean / peak strength over the window), `ekran_ani` / `ses_ani` (moments born in the window),
+        `son_ani_sn` (seconds since the latest moment, None = none kept), `ses_kat` (latest audio level as a multiple of
+        the ear's baseline, 0 = unknown), `sakin_ornek` (consecutive calm samples), `pencere_sn`. Never raises."""
+        t = self.clock() if now is None else float(now)
+        w = max(0.5, float(window_s))
+        try:
+            trace = [s for ts, s in list(self.trace) if t - w <= ts <= t]
+            hits = list(self.hits)
+        except RuntimeError:                  # mutated while copied (sampler thread): one more try is enough
+            trace = [s for ts, s in list(self.trace) if t - w <= ts <= t]
+            hits = list(self.hits)
+        last_hit = max((ts for ts, _k in hits), default=None)
+        aud_t, aud_r = self.aud_last
+        return {"aktif": bool(self.active), "pencere_sn": w,
+                "simdi": float(self.vis.last_strength) if trace else 0.0,
+                "ort": (sum(trace) / len(trace)) if trace else 0.0, "tepe": max(trace, default=0.0),
+                "ekran_ani": sum(1 for ts, k in hits if k == EKRAN and t - w <= ts <= t),
+                "ses_ani": sum(1 for ts, k in hits if k == SES and t - w <= ts <= t),
+                "son_ani_sn": None if last_hit is None else max(0.0, t - last_hit),
+                "ses_kat": float(aud_r) if aud_t and t - aud_t <= COVER_S else 0.0,
+                "sakin_ornek": int(self.calm_n), "ornek": len(trace)}
 
 
 # ---------------------------------------------------------------------------------------------------- real world
@@ -603,6 +730,13 @@ def _gate_now() -> str:
     except (ImportError, AttributeError):
         _swallowed()
     return ""
+
+
+def _real_in_game() -> bool:
+    """Is the activity she is watching his game (`initiative.work_activity() == "oyun"`)? A lock and a read."""
+    from core.mind import initiative
+
+    return str(initiative.work_activity() or "") == "oyun"
 
 
 def _real_hands(window_s: float) -> float:
@@ -928,6 +1062,17 @@ class _Dxgi:
         tiny = tiny[..., 2::-1] if tiny.shape[2] == 4 else tiny[..., ::-1]     # BGRA / BGR -> RGB
         return np.ascontiguousarray(tiny)             # our own small copy: nothing keeps dxcam's buffer
 
+    def grab_full(self, rect: tuple):
+        """The whole monitor as RGB uint8 (our own copy), None = no new frame since the last grab. One per look."""
+        rect = tuple(int(x) for x in rect)
+        if self.cam is None or self.rect != rect or getattr(self.cam, "is_released", False):
+            self._connect(rect)
+        frame = self.cam.grab(copy=False)
+        if frame is None:
+            return None
+        rgb = frame[..., 2::-1] if frame.shape[2] == 4 else frame[..., ::-1]
+        return np.ascontiguousarray(rgb)
+
 
 _DXGI: dict = {"obj": None, "gone": False, "retry_at": 0.0, "strikes": 0, "told": ""}
 _DXGI_LOCK = threading.Lock()
@@ -939,6 +1084,14 @@ def grab_dxgi(rect: tuple, w: int = SAMPLE_W, h: int = SAMPLE_H):
         if _DXGI["obj"] is None:
             _DXGI["obj"] = _Dxgi()
         return _DXGI["obj"].grab(rect, w, h)
+
+
+def grab_dxgi_full(rect: tuple):
+    """RGB uint8 of the whole `rect` monitor via the same DXGI duplication, None = no new frame; raises when it cannot."""
+    with _DXGI_LOCK:
+        if _DXGI["obj"] is None:
+            _DXGI["obj"] = _Dxgi()
+        return _DXGI["obj"].grab_full(rect)
 
 
 def release_dxgi() -> None:
@@ -1029,16 +1182,39 @@ def _real_grab(rect: tuple, w: int, h: int, method: str = "dxgi"):
     return (arr, ms, used) if arr is not None else None
 
 
-def _real_big_grab(rect: tuple, long_edge: int) -> bytes | None:
-    """One fresh JPEG (q75) of the monitor, long edge `long_edge`, her own windows masked like every other look."""
+def _big_dxgi(rect: tuple):
+    """RGB array of the monitor through DXGI when the sampler uses it, else None (mss then). A black picture (a copy the
+    game's present mode hid) or "no new frame" is None too. Its errors are this look's only: they never shelve DXGI."""
+    if str(_cfg("seyirci.grab_method") or "dxgi") != "dxgi" or not _dxgi_usable():
+        return None
+    try:
+        arr = grab_dxgi_full(rect)
+    except Exception:  # noqa: BLE001 — dxcam raises untyped errors; mss takes this look
+        _swallowed()
+        return None
+    if arr is None or arr.size == 0 or int(arr[::8, ::8].max()) < BLACK_MAX:
+        return None
+    return arr
+
+
+def _big_mss(mon: dict):
     import mss
+    from PIL import Image
+
+    with mss.mss() as sct:
+        raw = sct.grab(mon)
+        return Image.frombytes("RGB", raw.size, raw.bgra, "raw", "BGRX")
+
+
+def _real_big_grab(rect: tuple, long_edge: int) -> bytes | None:
+    """One fresh JPEG (q75) of the monitor, long edge `long_edge`, her own windows masked like every other look. DXGI
+    first (what the sampler saw; a full-screen game's flip-model picture), mss as the fallback."""
     from PIL import Image
 
     left, top, right, bottom = (int(x) for x in rect)
     mon = {"left": left, "top": top, "width": right - left, "height": bottom - top}
-    with mss.mss() as sct:
-        raw = sct.grab(mon)
-        img = Image.frombytes("RGB", raw.size, raw.bgra, "raw", "BGRX")
+    arr = _big_dxgi((left, top, right, bottom))
+    img = Image.fromarray(arr) if arr is not None else _big_mss(mon)
     edge = max(img.width, img.height)
     if edge > long_edge:
         r = long_edge / float(edge)
@@ -1085,8 +1261,17 @@ def moment_info(ani_id: str) -> dict | None:
     return SENSE.moment_info(ani_id)
 
 
+def session_started() -> float | None:
+    """When the current watching session of this sense began (None while it is gated off)."""
+    return SENSE.session_t
+
+
 def status() -> dict:
     return SENSE.status()
+
+
+def intensity(window_s: float = 20.0, now: float | None = None) -> dict:
+    return SENSE.intensity(window_s, now)
 
 
 def should_run() -> str:

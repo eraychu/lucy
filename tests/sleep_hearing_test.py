@@ -245,6 +245,11 @@ def after_understanding_rules():
     check(S.after_understanding(None) == ("sleep", "anlasilamadi"), "no understanding -> stays asleep")
     check(S.after_understanding(A(kime="baska")) == ("sleep", "baska"), "for someone else -> stays asleep")
     check(S.after_understanding(A(kime="kendi")) == ("sleep", "baska"), "to himself -> stays asleep")
+    from unittest.mock import patch as _patch
+    from core.understanding import turn as _T
+    with _patch.object(_T, "company", lambda: False):   # O1: awake, a mutter alone goes to her turn; asleep it never wakes her
+        check(_T.decide_turn(A(kime="kendi")) == "cevap", "awake alone: a mutter is hers to answer or not")
+        check(S.after_understanding(A(kime="kendi")) == ("sleep", "baska"), "asleep alone: a mutter does not wake her")
     check(S.after_understanding(A(kime="lucy")) == ("wake", "lucy"), "for her -> wakes")
     check(S.after_understanding(A(kime="belirsiz", guven=0.4))[0] == "wake",
           "unclear (below the confidence floor) -> the normal turn, her mind decides")

@@ -203,7 +203,8 @@ def test_tool_declared():
     check(a.sira >= 1000 and all(names.index("inspect_own_code_changes") > names.index(n) for n in legacy),
           "appended after the legacy built-in slots")
     with patch("core.self_awareness.describe_own_code_changes", lambda: "RAPOR"):
-        check(a.yurut({}, kayit.Baglam()) == "RAPOR", "executor calls the report")
+        # the report first; her run history (on demand, audit 2026-12-13) follows it
+        check(a.yurut({}, kayit.Baglam()).startswith("RAPOR"), "executor calls the report")
 
 
 def test_tool_reachable():

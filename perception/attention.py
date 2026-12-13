@@ -34,7 +34,9 @@ _state: dict[str, Any] = {
     "skipped": "", "triggers": 0, "collages": 0, "last_tick": 0.0,
     "alisma": 0.0, "alisma_t": 0.0, "alisma_pv": None,   # habituation (C4): single writer is this module
 }
-COLLAGE_TILE = (256, 144)
+# 3x2 tiles = 1284x480: long edge >= 1280 for the vision model (audit D3). The ring frames are 512 px, so tiles stay
+# near native; the collage is a 20 s motion summary, the readable still is `screen_vision`'s 1280 px look.
+COLLAGE_TILE = (428, 240)
 COLLAGE_SAME_HAMMING = 4     # engineering: dHash bits that still count as the same scene
 COLLAGE_SAME_DIFF = 0.035    # engineering: = omni.change_threshold (below it the screen did not change)
 

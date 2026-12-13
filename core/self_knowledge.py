@@ -462,11 +462,66 @@ def _hareket_satiri() -> str:
             "demek için bedenin oynadığını bildirmiş olmalı (try_move 'DOĞRULANDI').")
 
 
-def facts(now: float | None = None, kod: bool = True) -> list[str]:
+def _onceki_satiri(o: dict, bas: float, t: float, ayrinti: bool = False) -> str:
+    """The previous run as one fact. Default: how it ended and what that MEANS (Eray ended / restarted her, or saw her gone;
+    for him it is not news), with no duration (quality audit 2026-12-13: «yaklaşık N kapalıydın, o arada hiçbir şey görmedin»
+    in every turn's block was voiced as a return greeting in 11 of 12 starts). `ayrinti=True` (the on-demand report,
+    `run_history`): the same plus the length of the gap and what she missed."""
+    son = float(o.get("bitis") or o.get("nabiz") or o.get("baslangic") or bas)
+    nasil = {"kapatildi": "düzgünce kapatılarak", "yeniden_baslatildi": "yeniden başlatılmak için kapatılarak",
+             "kesildi": "kapanış kaydı bırakmadan (kapatılmış, çökmüş ya da bilgisayar kapanmış olabilir)",
+             **END_REASONS}
+    kisa = ""
+    if isinstance(o.get("asamalar"), dict) and "ses" not in o["asamalar"]:   # it ended before her voice opened
+        sn = max(0.0, son - float(o.get("baslangic") or son))
+        kisa = f" (o açılış {sn:.0f} sn sürdü, sesin açılmadan bitti)" if sn < 60 else " (sesin açılmadan bitti)"
+    bas_s = f"Önceki açılışın {_gun_saat(son, t)} civarı {nasil.get(o.get('nasil'), 'bilinmeyen biçimde')} bitti{kisa}"
+    if ayrinti:
+        return bas_s + f"; yaklaşık {_sure(bas - son)} kapalıydın, o arada hiçbir şey görmedin ve duymadın."
+    return (bas_s + ". Seni açıp kapatan Eray'dır (ya da kapalı kaldığını kendisi görmüştür): kapalı kalman ona haber değil, "
+            "kendiliğinden anlatma. Ne zamandır kapalıydın, dün ne yaptın gibi bir şey sorarsa süresini ve ayrıntısını "
+            "`inspect_own_code_changes` raporundaki açılış geçmişinden oku.")
+
+
+def driver_line(t: float, within_sec: float = 6 * 3600.0) -> str:
+    """The test-driver turns of the last hours as one fact ("" when none). On demand only (`run_history`): in every turn it was
+    read aloud ("test sürücüsünden geldi", 8 lines of the 12-13 audit); code that needs provenance asks `is_driver_text`."""
+    sur = driver_recent(within_sec, t)
+    if not sur:
+        return ""
+    son_t, tur, metin = sur[-1]
+    ne = {"surucu": "test sürücüsünden", "test": "test kanalından", "panel": "bu bilgisayardaki yönetim panelinden"}
+    return (f"Son saatlerde sana {len(sur)} söz/dürtme {ne.get(tur, 'test sürücüsünden')} geldi; bunlar "
+            f"Eray'ın kendi sesi ya da telefonu değil, bir test. Sonuncusu {_sure(t - son_t)} önce: «{metin}».")
+
+
+def run_history(now: float | None = None) -> str:
+    """Her run history as a report, for when Eray ASKS (how long she was off, what happened to her, where a message came
+    from): this run's start, the previous run in full (how it ended, the length of the gap), the test-driver turns. The
+    on-demand path of what used to sit in every turn (`inspect_own_code_changes` appends it)."""
+    t = time.time() if now is None else float(now)
+    kosu, o = _S["kosu"], _S["onceki"]
+    rows: list[str] = []
+    if kosu:
+        bas = float(kosu["baslangic"])
+        bugun = datetime.fromtimestamp(t).date()
+        n = sum(1 for k in _kosular() if datetime.fromtimestamp(float(k.get("baslangic") or 0)).date() == bugun)
+        rows.append(f"Bu açılışın {_gun_saat(bas, t)}'de başladı ({_sure(t - bas)} önce); bugün {max(1, n)}. kez açıldın.")
+        if o:
+            rows.append(_onceki_satiri(o, bas, t, ayrinti=True))
+    sur = driver_line(t)
+    if sur:
+        rows.append(sur)
+    return "AÇILIŞ GEÇMİŞİN:\n" + "\n".join(rows) if rows else "Açılış geçmişi kaydı yok."
+
+
+def facts(now: float | None = None, kod: bool = True, ayrinti: bool = False) -> list[str]:
     """Her own situation as plain facts (Turkish, for her). `kod=False` (the speaking prompts, `prompt_lines`): the
     line about her changed files is left out — ADR-062: she reads her own code changes on demand
     (`inspect_own_code_changes`); in every turn's context it read as news (live review 2026-12-08, 11:03: asked
-    "Ne yapıyorsun?" she reported "kendi dosyalarımdan on dört tanesi değişmiş"). Her life loop and the PC page keep it."""
+    "Ne yapıyorsun?" she reported "kendi dosyalarımdan on dört tanesi değişmiş"). Her life loop and the PC page keep it.
+    The run history is a fact with its meaning (he ended her; not news) and no duration unless `ayrinti`; the length of the
+    gap and the test-driver line come from `run_history`, on demand."""
     t = time.time() if now is None else float(now)
     out: list[str] = []
     try:   # D: what really happened while Eray was away (true facts, only while the return is fresh) come first, so a
@@ -490,16 +545,7 @@ def facts(now: float | None = None, kod: bool = True) -> list[str]:
         out.append(f"Bu açılışın {_saat(bas)}'de başladı ({_sure(t - bas)} önce); bugün {max(1, n)}. kez açıldın.")
         o = _S["onceki"]
         if o:
-            son = float(o.get("bitis") or o.get("nabiz") or o.get("baslangic") or bas)
-            nasil = {"kapatildi": "düzgünce kapatılarak", "yeniden_baslatildi": "yeniden başlatılmak için kapatılarak",
-                     "kesildi": "kapanış kaydı bırakmadan (kapatılmış, çökmüş ya da bilgisayar kapanmış olabilir)",
-                     **END_REASONS}
-            kisa = ""
-            if isinstance(o.get("asamalar"), dict) and "ses" not in o["asamalar"]:   # it ended before her voice opened
-                sn = max(0.0, son - float(o.get("baslangic") or son))
-                kisa = f" (o açılış {sn:.0f} sn sürdü, sesin açılmadan bitti)" if sn < 60 else " (sesin açılmadan bitti)"
-            out.append(f"Önceki açılışın {_gun_saat(son, t)} civarı {nasil.get(o.get('nasil'), 'bilinmeyen biçimde')} "
-                       f"bitti{kisa}; yaklaşık {_sure(bas - son)} kapalıydın, o arada hiçbir şey görmedin ve duymadın.")
+            out.append(_onceki_satiri(o, bas, t, ayrinti=ayrinti))
         satir = degisiklik_satiri(_S["degisen"]) if kod else ""
         if satir:
             out.append(satir)
@@ -595,12 +641,10 @@ def facts(now: float | None = None, kod: bool = True) -> list[str]:
         ag = ""
     if ag:
         out.append(ag)
-    sur = driver_recent(6 * 3600.0, t)
-    if sur:
-        son_t, tur, metin = sur[-1]
-        ne = {"surucu": "test sürücüsünden", "test": "test kanalından", "panel": "bu bilgisayardaki yönetim panelinden"}
-        out.append(f"Son saatlerde sana {len(sur)} söz/dürtme {ne.get(tur, 'test sürücüsünden')} geldi; bunlar "
-                   f"Eray'ın kendi sesi ya da telefonu değil, bir test. Sonuncusu {_sure(t - son_t)} önce: «{metin}».")
+    if ayrinti:   # the test-driver turns are told on demand (`run_history`), not in every turn (read aloud 8 times, 12-13 audit)
+        sur = driver_line(t)
+        if sur:
+            out.append(sur)
     # How his voice reaches her: a true fact about her senses (live review 2026-12-08: "Dağa çıkmasına" for "daha
     # çıkmasına", her own name written Luce / Lüsi / Lucia, a setting named "Asma kalitesi"). What she makes of it is hers.
     out.append("Eray sesli konuştuğunda sözü sana bir konuşma tanıma sisteminin yazıya çevirdiği hâliyle gelir; yanlış "

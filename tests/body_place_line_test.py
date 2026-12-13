@@ -43,7 +43,21 @@ def main() -> int:
           and d["place"]["screen"] == "sol monitör" and d["position"]["x"] == 5.0)
     stale_arrival_line()
     body_line_logged()
+    pose_in_words()
     return 1 if FAILS else 0
+
+
+def pose_in_words():
+    """Audit 2026-12-13 (cause 5): `duruş=standing` was read as a field and spoken (`Duruş "standing" görünüyor`). The posture
+    authority's value reaches her context as Turkish words, in the chat Beden line and in the reactive prompt's state line."""
+    from core.posture.machine import SEATED
+    for p in ("standing", "walking", "sitting", "ledge_sitting", "lying_side", "sleeping", "sulking"):
+        check(f"{p}: Turkish words, not the enum", c.pose_tr(p) != p)
+    check("every seated value has words", all(c.pose_tr(p) != p for p in SEATED))
+    check("an unknown value passes through, empty stays empty", c.pose_tr("zz_new") == "zz_new" and c.pose_tr(None) == "")
+    snap = c.ConsciousnessSnapshot(pose="standing", emotion_label="neutral")
+    line = next((ln for ln in snap.prompt_block().splitlines() if ln.startswith("- Beden:")), "")
+    check("the Beden line says ayakta, not standing", "duruş=ayakta" in line and "standing" not in line)
 
 
 def stale_arrival_line():

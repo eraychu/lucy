@@ -65,7 +65,8 @@ BEDEN_EYLEMLERI = ("flip_back", "cartwheel", "flip_forward", "jump", "dance", "s
 # `core/understanding/capabilities.py` kataloğunda). Eskiden router + fast_lane + tool_policy kelime kurallarıydı.
 # oz_kod (health slice C2, no version bump: an added family name): Lucy's own code / version / what changed.
 # hareket (2026-12-12, an added name): her own moves (invent / try / keep / delete; core/arac/hareket.py).
-YETENEKLER = ("video", "sekme", "uygulama", "medya", "ekran", "anlatim", "dosya", "silme", "geri_getirme",
+# oyun (2026-12-13, an added name): Eray hands her a game to play (`play_session`; QUARANTINE_RC F4).
+YETENEKLER = ("video", "sekme", "uygulama", "medya", "ekran", "oyun", "anlatim", "dosya", "silme", "geri_getirme",
               "web", "tarayici", "zamanlama", "is_yonetimi", "arka_plan", "bellek", "unutma", "oz_kod", "hareket", "sistem",
               "diger")
 # v4 (A3c): Eray'ın Lucy'ye tutumu — duygu motorunun girdi arayüzü (eskiden soul/mood kelime sözlükleri). Sayısal

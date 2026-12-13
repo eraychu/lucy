@@ -61,6 +61,12 @@ _CONTROL_TAG_RE = re.compile(r"\[\s*[^\W\d_][\w -]{0,23}\s*:[^\]\n]*(?:\]|$)", f
 # Üç nokta (...) cümle sonu değildir; TTS metni "Hmm.." gibi bozuk parçalara bölünmesin.
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])(?<!\.\.)\s+|\n+")
 
+
+def split_sentences(text) -> list:
+    """The text as the stream's sentences (format work): a resumed line is pushed one clip per sentence, never as one
+    long clip (2026-12-13 voice harness: a resumed remainder played as ONE 41 s clip)."""
+    return [p.strip() for p in _SENTENCE_SPLIT_RE.split(str(text or "")) if p.strip()]
+
 # --- Fish Audio S2 / drama-3 doğal dil kontrolü -------------------------------
 # `[whisper]`, `[laugh]` gibi köşeli parantezli etiketler seslendirilmez, ton olarak
 # yorumlanır (Fish dokümanı: S2 ailesi doğal dil kontrolü; drama-3 aynı istek şemasını
@@ -798,6 +804,10 @@ class JarvisSpeaker:
                         "spoken_part": " ".join(words[:cut_idx + 1]),
                         "remaining": remaining,
                         "full_text": " ".join(self._spoken_texts + [text] + rest_queue).strip(),
+                        # facts of the cut for her choice afterwards (`live_voice.cut_facts`)
+                        "said_n": len(self._spoken_texts),
+                        "last_said": self._spoken_texts[-1] if self._spoken_texts else "",
+                        "at": time.time(),
                     }
         else:
             if text:
@@ -1538,6 +1548,9 @@ class JarvisSpeaker:
                     "spoken_part": "",
                     "remaining": " ".join(pending),
                     "full_text": " ".join(self._spoken_texts + pending).strip(),
+                    "said_n": len(self._spoken_texts),
+                    "last_said": self._spoken_texts[-1] if self._spoken_texts else "",
+                    "at": time.time(),
                 }
 
         self._speaking = False

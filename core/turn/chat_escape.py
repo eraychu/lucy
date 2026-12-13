@@ -203,11 +203,12 @@ def save_unsure(anlam_box, text: str, save) -> bool:
     user row MARKED with the addressee fact (`overheard.unsure_row`: her prompt reads "you were not sure this was said to
     you"), and the `overheard` record stops calling them "not a request to you". They stay out of learning and carry nobody's
     authority (`foreign_words` is still the rule for both). `save(role, content)`: the history writer. True = row saved
-    (T6b SF1). Words said to someone else / to himself keep today's rule: no row."""
+    (T6b SF1). A mutter ("kendi") that reached her turn (alone in the room, O1 `turn._hers_in_the_room`) gets the same
+    marked row. Words said to someone else, or self-talk while others hear him, keep today's rule: no row."""
     if anlam_box is None or not anlam_box["ev"].is_set():
         return False
     anlam = anlam_box.get("anlam")
-    if not foreign_words(anlam, text) or str(getattr(anlam, "kime", "")) != "belirsiz":
+    if not foreign_words(anlam, text) or str(getattr(anlam, "kime", "")) not in ("belirsiz", "kendi"):
         return False
     from core.understanding import overheard
     from core.understanding.turn import decide_turn

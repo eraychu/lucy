@@ -33,8 +33,10 @@ LOOK_PROMPT = ("Bu, Eray'ın ekranındaki bir pencere; Lucy'ye 'şu an ne var, n
                "yumuşatma, ahlak dersi verme; 'Bu bir … penceresidir', 'ekran görüntüsünde' gibi kalıplar kullanma. "
                "Başlık, skor, altyazı gibi önemli yazıyı tırnak içinde aynen ver. 'Sıradan' diye geçiştirme; emin "
                "olmadığını uydurma, Eray'ın ne yaptığını tahmin etme.")
-# Caption width: genre/mood/scene need far fewer pixels than reading text (the window title is known separately).
-LOOK_WIDTH = 768
+# Look width: the description is a protected fact she reasons from and the prompt asks for titles/scores/subtitles
+# verbatim, so small UI text must stay readable (audit 2026-12-13 D3: 768 px made Flash-Lite guess). Sonnet 5.5 takes up to
+# 2576 px; 1280x720 is ~1.2k image tokens.
+LOOK_WIDTH = 1280
 # Same scene = no new call (engineering: noise floor of the 160x90 gray thumbnail difference, `omni.change_threshold`
 # is 0.035 for "the screen changed"; a look is reused below this).
 SAME_SCENE_DIFF = 0.05

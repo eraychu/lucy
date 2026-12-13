@@ -16,7 +16,15 @@ It decides nothing: whom a sentence is for stays the understanding's call, what 
 
 Security: these words are third-party content as far as anyone knows (another person, a TV, a misheard sound). The
 context builder records them in the turn's provenance trace like a watched video's audio (`texts`, same class as
-`turn_facts.unread_texts`; security review 4, M1). RAM only, this run only: never written to disk or to her memory.
+`turn_facts.unread_texts`; security review 4, M1). The quoted block is RAM only, this run only.
+
+Persistence (Eray 2026-12-13, "evet"; reverses review-4 M1's RAM-only rule): a conversation beside her is her own lived
+episode. `remember` keeps an utterance the understanding read as said to someone else / unclear (with its gist) in the
+side table `heard_words` (`memory/database`; never `messages`). The session summary reads those rows as "beside you, not
+said to you", the summarizer writes what happened, and the covered raw rows are purged (hard upper age as a backstop):
+the guest-facing words never reach long-term memory, only the episode does. Not kept: self-talk (`kendi`), typed or
+phone text (not spoken), Eray's private moment (Omni paused), the microphone switch off. A sentence heard while she
+sleeps on his request never reaches the understanding (`sleep_hearing`), so it never gets here.
 """
 from __future__ import annotations
 
@@ -37,6 +45,7 @@ UNREAD_CONF = 0.35  # at or below this the understanding itself says the sound w
 _LOCK = threading.Lock()
 _HEARD: list[dict] = []          # {"t", "soz", "kime", "acted"?}; oldest first
 _LAST: list = [0.0, True]        # [wall time of the last understood utterance, was it for Lucy]
+_LAST_KIME: list = ["lucy"]      # whom the understanding took that last spoken utterance for (lucy/baska/kendi/belirsiz)
 _QUOTED = threading.local()      # .texts: what the last `fact_line` on this thread quoted (provenance trace)
 
 _KIME_TR = {"baska": "başkasına", "kendi": "kendi kendine", "belirsiz": "kime olduğu belirsiz"}
@@ -46,28 +55,68 @@ def _clean(text) -> str:
     return " ".join(str(text or "").replace("«", '"').replace("»", '"').split())[:CHARS]
 
 
-def note(text: str, anlam, spoken: bool = True, now: float | None = None) -> None:
+def note(text: str, anlam, spoken: bool = True, now: float | None = None) -> dict | None:
     """The understanding read an utterance. Words for Lucy only reset the "conversation beside her" mark; spoken words
-    not for her are kept. Typed text is always hers (no entry). Never raises."""
+    not for her are kept. Typed text is always hers (no entry). Returns a copy of the entry kept (None = nothing new).
+    Never raises."""
     try:
         if anlam is None:
-            return
+            return None
         t = time.time() if now is None else float(now)
         kime = str(getattr(anlam, "kime", "lucy") or "lucy")
         mine = kime == "lucy" or not spoken
         with _LOCK:
             _LAST[0], _LAST[1] = t, mine
+            _LAST_KIME[0] = "lucy" if mine else (kime if kime in _KIME_TR else "belirsiz")
             if mine:
-                return
+                return None
             if float(getattr(anlam, "guven", 0.0) or 0.0) <= UNREAD_CONF:
-                return   # the understanding could not read it: no words to keep (and the mark above still stands)
+                return None   # the understanding could not read it: no words to keep (and the mark above still stands)
             said = _clean(text)
             if not said or (_HEARD and _HEARD[-1]["soz"] == said):
-                return   # the same words arriving twice (interim + final transcript): one fact
-            _HEARD.append({"t": t, "soz": said, "kime": kime if kime in _KIME_TR else "belirsiz"})
+                return None   # the same words arriving twice (interim + final transcript): one fact
+            entry = {"t": t, "soz": said, "kime": kime if kime in _KIME_TR else "belirsiz"}
+            _HEARD.append(entry)
             del _HEARD[:-KEEP]
+            return dict(entry)
     except (AttributeError, TypeError, ValueError):
         _swallowed()
+    return None
+
+
+PERSIST_KIME = ("baska", "belirsiz")   # a conversation beside her; self-talk stays in RAM
+
+
+def _private() -> bool:
+    """Eray's private moment (Omni paused; the switch the acquaintance book and her curiosity honour) or the microphone
+    switch off. Unreadable -> private (privacy first). Only loaded modules are read (no import side effect)."""
+    import sys
+
+    try:
+        mic = sys.modules.get("core.mic_switch")
+        if mic is not None and mic.is_off():
+            return True
+        omni = sys.modules.get("perception.omni_watch")
+        return bool(omni is not None and omni.status().get("paused"))
+    except (AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError):
+        _swallowed()
+        return True
+
+
+def remember(entry: dict | None, anlam=None) -> bool:
+    """Keep an entry `note` returned in the `heard_words` side table, with the understanding's gist (`anlam.anlam`).
+    True = stored. Never raises; a DB error only loses this one raw row."""
+    if not entry or entry.get("kime") not in PERSIST_KIME or _private():
+        return False
+    try:
+        from memory import database
+
+        gist = " ".join(str(getattr(anlam, "anlam", "") or "").split())[:CHARS * 2]
+        database.save_heard(entry["t"], entry["soz"], entry["kime"], gist)
+        return True
+    except Exception:  # noqa: BLE001 — a memory write never breaks the understanding thread
+        _swallowed()
+        return False
 
 
 def unsure_row(text) -> str:
@@ -100,6 +149,13 @@ def acted_on(text) -> None:
             e["acted"] = True
         if hit:
             _LAST[1] = True
+    if hit:   # her history row now carries these words (marked unsure): the raw side-table row would say them twice
+        try:
+            from memory import database
+
+            database.forget_heard(soz=said, since=min(float(e["t"]) for e in hit) - 1.0)
+        except Exception:  # noqa: BLE001 — the summary then sees them once more, labelled; nothing else depends on it
+            _swallowed()
 
 
 def _live(t: float) -> list[dict]:
@@ -151,6 +207,25 @@ def presence_line(now: float | None = None) -> str:
             "kendine konuşuyordu.")
 
 
+def last_utterance(now: float | None = None) -> tuple[float, str] | None:
+    """(seconds since Eray's last understood utterance, whom the understanding took it for: lucy / baska / kendi /
+    belirsiz; typed text is always lucy) within `CONTINUITY_SEC`, else None. A sense for a mind about to speak on its own (is he talking, to whom);
+    it quotes nothing."""
+    t = time.time() if now is None else float(now)
+    with _LOCK:
+        at, kime = float(_LAST[0]), str(_LAST_KIME[0])
+    if not at or not 0.0 <= t - at <= CONTINUITY_SEC:
+        return None
+    return t - at, kime
+
+
+def utterances_since(t0: float, now: float | None = None) -> list[tuple[float, str]]:
+    """(wall time, whom the understanding took it for) of every kept utterance NOT for her since `t0`, oldest first,
+    including words she already acted on. A sense (how much he has been talking to others); it quotes nothing."""
+    t = time.time() if now is None else float(now)
+    return [(float(e["t"]), str(e["kime"])) for e in _live(t) if float(e["t"]) > float(t0)]
+
+
 def texts(now: float | None = None) -> str:
     """The raw overheard words as of now ("" = none), INCLUDING words she already acted on (their row is marked, not gone):
     this is the provenance view, "which words were not said to her"; her prompt reads `recent` / `fact_line`."""
@@ -174,3 +249,4 @@ def reset_for_tests() -> None:
     with _LOCK:
         _HEARD.clear()
         _LAST[0], _LAST[1] = 0.0, True
+        _LAST_KIME[0] = "lucy"

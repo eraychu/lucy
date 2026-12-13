@@ -338,8 +338,10 @@ def test_fast_vision_fallback():
     from tools import vision as V
 
     old = V._openrouter_vision
+    old_claude = V._look_with_claude
     calls = []
     try:
+        V._look_with_claude = lambda *a, **k: None   # this test is the OUTAGE route: no Claude answer
         V._fast_stats.clear()
         V._openrouter_vision = lambda model, *a, **k: (calls.append(model), None)[1]
         check("hiçbir model yoksa boş döner",
@@ -358,8 +360,61 @@ def test_fast_vision_fallback():
         V._fast_stats[V.FAST_VISION_MODELS[0]] = {"ms": 6000.0, "fail": 0}
         check("yavaş model sıralamada geriye düştü",
               V._rank_fast_models()[0] != V.FAST_VISION_MODELS[0])
+        # D3 (2026-12-13): the look is Sonnet's via the gateway `vision` purpose; the cheap route is outage-only.
+        V._fast_stats.clear()
+        calls.clear()
+        V._look_with_claude = lambda b64, mime, prompt, mt: (calls.append(("claude", mt)), "Sonnet gördü")[1]
+        V._openrouter_vision = lambda model, *a, **k: (calls.append(model), "ucuz")[1]
+        check("Claude cevap verirse ucuz yola hiç gidilmez",
+              V.analyze_frame_fast("abc", "q", max_tokens=160) == "Sonnet gördü" and calls == [("claude", 160)])
+        V._look_with_claude = lambda *a, **k: ""   # fuse / offline: no fallback model may dodge it
+        calls.clear()
+        check("sigorta/çevrimdışı: yedek model çağrılmaz", V.analyze_frame_fast("abc") == "" and calls == [])
+
+        # The Claude look itself: gateway purpose `vision`, picture + prompt, RunawayLoop/Offline -> "" (no fallback).
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        from core import llm_gateway as gw
+
+        V._look_with_claude = old_claude
+        seen = {}
+
+        def fake_create(purpose, **kw):
+            seen.update(purpose=purpose, kw=kw)
+            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="Maç ekranı, skor 7-5."))])
+
+        with patch.object(gw, "brain", lambda: "claude"), patch.object(gw, "has_keys", lambda p: True), \
+                patch.object(gw, "create", fake_create):
+            out = V._look_with_claude("QUJD", "image/jpeg", "ne var?", 160)
+        parts = seen["kw"]["messages"][0]["content"]
+        check("Claude bakışı: amaç 'vision', resim+soru gönderilir",
+              out == "Maç ekranı, skor 7-5." and seen["purpose"] == "vision" and seen["kw"]["max_tokens"] == 160
+              and parts[1]["image_url"]["url"].startswith("data:image/jpeg;base64,"))
+        with patch.object(gw, "brain", lambda: "deepseek"), patch.object(gw, "has_keys", lambda p: True):
+            check("Claude beyni değilse None (yedek yol)", V._look_with_claude("QUJD", "image/jpeg", "q", 32) is None)
+
+        def boom(purpose, **kw):
+            raise gw.RunawayLoop("fuse")
+
+        with patch.object(gw, "brain", lambda: "claude"), patch.object(gw, "has_keys", lambda p: True), \
+                patch.object(gw, "create", boom):
+            check("sigorta atınca '' (yedek modele kaçılmaz)", V._look_with_claude("QUJD", "image/jpeg", "q", 32) == "")
+        with patch.object(gw, "brain", lambda: "claude"), patch.object(gw, "has_keys", lambda p: True), \
+                patch.object(gw, "create", lambda purpose, **kw: (_ for _ in ()).throw(RuntimeError("api"))):
+            check("API hatasında None (kesinti yolu)", V._look_with_claude("QUJD", "image/jpeg", "q", 32) is None)
+
+        # Resolution the callers send (>= 1280 px long edge) and the play frame default.
+        from core import config as cfg
+        from perception import attention, screen_vision
+        from tools import video as vid
+
+        check("bakış genişliği >= 1280", screen_vision.LOOK_WIDTH >= 1280 and vid.LOOK_WIDTH >= 1280)
+        check("kolaj uzun kenarı >= 1280", attention.COLLAGE_TILE[0] * 3 >= 1280)
+        check("play.frame_long_edge 1568", cfg.get("play.frame_long_edge") == 1568)
     finally:
         V._openrouter_vision = old
+        V._look_with_claude = old_claude
         V._fast_stats.clear()
 
 
@@ -735,6 +790,11 @@ def test_learner_filter():
     check("soru hafızaya işlenmez", _is_trivial_message("Kuzu napıyo?"))
     check("kişisel bilgi işlenir",
           not _is_trivial_message("Benim adım Eray ve İstanbul'da yaşıyorum"))
+    # chat eval 2026-12-14: records said "JARVIS'in önerisine" and her [HAFIZA] then named her by the old project name
+    from memory.learner import LEARNING_PROMPT, _format_learning_input
+    ctx = _format_learning_input("tamam onu açarım", "", [{"role": "assistant", "content": "Futurama aç."}])
+    check("hafıza Lucy adına tutulur", "Lucy'nin kişisel hafıza motoru" in LEARNING_PROMPT and "LUCY: Futurama" in ctx
+          and "JARVIS:" not in ctx)
 
 
 def test_router_groq_first():

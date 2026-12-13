@@ -7,7 +7,6 @@ ailesiyle** çalışır (varsayılan: Gemini -> Groq -> DeepSeek).
 İlke: şüphe varsa ONAYLA. Critic yalnızca açık çelişki/eksiklik görürse reddeder;
 aksi halde kullanıcıyı gereksiz düzeltme turuyla bekletmiş oluruz.
 """
-from core.jarvis_log import swallowed as _swallowed
 import json
 import re
 import time
@@ -46,6 +45,11 @@ Kurallar:
    kendisi dener). Kullanıcı yalnızca bir metin/dosya/taslak istediyse (çalışması beklenmeyen iş) bu kural uygulanmaz.
    Bu durumda "unverified": true yaz = TEK itirazın sonucun çalıştırılıp/görülmemesi olduğu; kanıtta işin YANLIŞ ya da
    bozuk olduğunu gösteren hiçbir şey yok. İş gerçekten yanlışsa/çelişkili kanıt varsa "unverified": false yaz.
+10) YAPILDI DENEN EYLEM: cevap bir eylemin yapıldığını söylüyorsa (kurdum, erteledim, kapattım, sildim, gönderdim...),
+   KANITLARDA o eylemi gerçekten yapan bir araç sonucu ya da SİSTEM KAYDI olmalı. O eylemi yapacak araç reddedildi,
+   kapalı ya da hatalı döndüyse veya sistem kaydı "uygulamadı" diyorsa "yaptım" demek çelişkidir; "sohbette kabul
+   ettim" diye yorumlayıp kurtarma. Aynı cevap bir yerde "yapamadım", başka yerde "yaptım" diyorsa da reddet:
+   kind="work", "missing" alanına hangi iddianın kanıtsız olduğunu yaz.
 SADECE şu JSON'u döndür (metin alanlarının içinde çift tırnak kullanma):
 {"accepted": true|false, "score": 0-100, "reasons": ["kısa gerekçe"], "kind": "work|wording", "unverified": true|false,
  "missing": "work ise eksik kanıt, değilse boş", "fix_hint": "düzeltme için tek cümle" }"""
@@ -155,6 +159,10 @@ def _evidence(observation: dict | None, tool_log: list[dict] | None, limit: int 
         lines.append(
             f"GÖZLEMCİ GÖRÜŞÜ (LLM): {llm_view.get('verdict')} — {str(llm_view.get('reason') or '')[:140]}"
         )
+    facts = [str(f) for f in (obs.get("facts") or []) if str(f).strip()]
+    if facts:   # what the system itself did or did not do this turn (job controls): evidence like a tool result
+        lines.append("SİSTEM KAYITLARI (bu turda sistemin gerçekten yaptığı/yapmadığı):")
+        lines.extend(f"- {f[:240]}" for f in facts[:4])
     entries = (tool_log or [])[-limit:]
     if entries:
         lines.append("ARAÇ KANITLARI (son çağrılar):")
@@ -320,15 +328,12 @@ def reconcile(verdict: Verdict, llm_view: dict | None, tool_log: list | None) ->
 
 def evaluate(goal: str, answer: str, observation: dict | None = None,
              tool_log: list[dict] | None = None) -> Verdict:
-    """Cevabı denetler. Gateway hatasında fail-open (onaylar) ve nedeni kaydeder."""
-    cfg = agent_settings("critic")
-    try:
-        from core import metrics
-        if metrics.economy_mode():
-            return Verdict(accepted=True, skipped="economy_mode")
-    except Exception:
-        _swallowed()
+    """Cevabı denetler. Gateway hatasında fail-open (onaylar) ve nedeni kaydeder.
 
+    Economy mode no longer skips the check (audit 2026-12-13 D8): the critic judges Eray's own tool turns, and a
+    saving that lets an unchecked claim reach him lowers quality (performance is not throttled). The `economy_mode`
+    skip value stays readable by the callers (old verdicts, tests) but is no longer produced here."""
+    cfg = agent_settings("critic")
     # Fail-open: yalnızca okuma/görme aracı varsa LLM'e gitme. Kanıt listesi
     # boşsa eski davranış korunur (çağıran zaten action turunda olmalı).
     entries = list(tool_log or [])
@@ -352,9 +357,9 @@ def evaluate(goal: str, answer: str, observation: dict | None = None,
                 "critic",
                 messages=messages,
                 temperature=float(cfg.get("temperature", 0.0)),
-                max_tokens=int(cfg.get("max_tokens", 420)),
+                max_tokens=int(cfg.get("max_tokens", 4000)),   # adaptive thinking shares this budget (D8)
                 # Kısa zaman aşımı: denetim yüzünden kullanıcı beklemesin; zaman aşımında fail-open.
-                timeout=float(cfg.get("timeout", 12)),
+                timeout=float(cfg.get("timeout", 45)),
                 # Same as the red-line judge: JSON mode (Claude: JSON instruction; the OpenAI-compatible fallbacks:
                 # `json_object`) so a stray quote or prose does not break the verdict.
                 response_format={"type": "json_object"},
@@ -362,7 +367,10 @@ def evaluate(goal: str, answer: str, observation: dict | None = None,
             raw = (resp.choices[0].message.content or "").strip()
             model = getattr(resp, "model", "") or model
         except Exception as exc:
-            log.warning(f"critic çağrısı başarısız (fail-open): {exc}")
+            # Fail-open on purpose: blocking would leave Eray with no answer at all. `skipped` keeps it NOT verified
+            # (callers record nothing as checked), and the line below is the trace of an unchecked answer.
+            log.warning(f"[CRITIC] denetlenmeden geçti (çağrı başarısız, fail-open; doğrulanmış sayılmaz): "
+                        f"{type(exc).__name__}: {exc}")
             return Verdict(accepted=True, skipped=f"error:{type(exc).__name__}", score=0 if attempt > 1 else 70,
                            seconds=round(time.monotonic() - t0, 2))
         data = parse_verdict(raw)

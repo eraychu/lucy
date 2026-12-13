@@ -23,6 +23,7 @@ import { InteractionController } from './vrm/interactionController.js';
 import { PhysicsStates } from './vrm/physicsStates.js';
 import { clientLog } from './systemLog.js';
 import { perfOn, perfFrame } from './perfProbe.js';
+import { minFrameGapMs, nextDelayMs, clampDt, changedFast } from './frameBudget.js';
 import { withToken, qtSecret } from './auth.js';
 
 // Paket klip URL'leri (animations.pak içindeki anahtarlar).
@@ -745,7 +746,11 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
     if (d.url && !isOff(d.url)) movement.playOnce(String(d.url), { lockPosition: true }).catch(() => {});
   }
 
+  // Server messages that change what her body draws end a low-rate wait at once (frameBudget; engineering).
+  const WAKE_TYPES = new Set(['state', 'emotion', 'lucy_emotion', 'blush', 'lip_sync', 'action', 'posture', 'body_fx',
+    'beden_durum', 'outfit']);
   function handle(d) {
+    if (WAKE_TYPES.has(d.type)) markActive();
     if (d.type === 'view_role') {
       isLead = !!d.lead;
       if (interaction) interaction.passive = !isLead;
@@ -825,6 +830,7 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
     applyCursor(nx, ny, true, pointerPressed || e.buttons === 1);
   });
   window.addEventListener('pointerdown', () => {
+    markActive();
     pointerPressed = true;
     if (interaction) interaction.setPointer(true);
   });
@@ -845,6 +851,7 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
   // Shell gaze target (body/gaze.py), cursor-normalised; null = follow the cursor again (C5 T1).
   // A target pushed before the VRM loads is buffered: the shell resends only on a move, so it would be lost.
   win.__setGazeTarget = (x, y) => {
+    markActive();   // the head will turn: full rate while it does (sent only on a change)
     if (gaze) gaze.setTarget(x, y);
     else pendingGazeTarget = (x === null || x === undefined) ? null : [x, y];
   };
@@ -979,11 +986,62 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
   // --- Render döngüsü ---
   const clock = new THREE.Clock();
   let gapLogT = 0;
+  // --- Frame budget (frameBudget.js): the draw rate follows what her body is doing. Every vsync while she moves, talks,
+  // gestures, is held or something settles; ~IDLE_FPS once nothing has changed for HOLD_MS. The next frame is asked for
+  // after a timer (so the compositor is not driven at 144-240 Hz for a still body); any sign of activity wakes it at once.
+  const FULL_RATE_PARAM = (() => { try { return new URLSearchParams(location.search).get('fps') === 'full'; } catch { return false; } })();
+  let renderTimer = 0;            // pending setTimeout before the next requestAnimationFrame (0 = a frame is already asked)
+  let lastActiveAt = performance.now();
+  let motionBusy = false;         // the window is moving / being thrown (physicsStates energy), set by the frame
+  let lastSig = null, lastSigAt = 0, lastPose = '', lastEmo = '';
+  /** Anything that just happened (a message, a pointer, a shell call) counts as activity and ends a wait at once. */
+  function markActive() {
+    lastActiveAt = performance.now();
+    if (renderTimer) { clearTimeout(renderTimer); renderTimer = 0; requestAnimationFrame(tick); }
+  }
+  document.addEventListener('visibilitychange', markActive);
+  window.addEventListener('focus', markActive);
+  window.addEventListener('pointermove', markActive, { passive: true });
+  window.addEventListener('keydown', markActive, { passive: true });
+  /** True while the body needs every vsync: loading, any non-idle state, a clip / walk / hold / flight / camera or gaze
+   *  settle. Reads state only; the hold time after the last activity lives in minFrameGapMs. */
+  function bodyBusy(now) {
+    if (!shown) return false;
+    if (!vrm || !bodyReady) return true;
+    if (input.state !== 'idle' || pointerPressed || shakeT > 0 || flightSt || motionBusy) return true;
+    if (walkDir || walkLoading) return true;
+    if (movement && (movement.isExternalPlaying || movement.isUpperPlaying)) return true;
+    if (behavior && behavior.gait && behavior.gait.on) return true;
+    if (physicsStates && physicsStates.isHeld) return true;
+    if (gaze && gaze.cursor && now - gaze.cursor.lastMove < 1500) return true;   // the cursor is moving: she follows it
+    const pose = physicsStates ? String(physicsStates.pose) : '';
+    if (pose !== lastPose || input.emotion !== lastEmo) { lastPose = pose; lastEmo = input.emotion; return true; }
+    // Smooth quantities still converging (look, camera, crouch, mouth, blush, facing): moving faster than the epsilon.
+    const sig = [facing, distScale, liftPx, crossC, input.amp, input.blush,
+      gaze ? gaze.look.x : 0, gaze ? gaze.look.y : 0, gaze ? gaze.weight : 0, gaze ? gaze.bodyYaw : 0];
+    const moved = changedFast(lastSig, sig, (now - lastSigAt) / 1000);
+    lastSig = sig; lastSigAt = now;
+    return moved;
+  }
+  function scheduleNext(frameStart) {
+    renderTimer = 0;
+    const now = performance.now();
+    let active = true;
+    try { active = bodyBusy(now); } catch { active = true; }
+    if (active) lastActiveAt = now;
+    // Opt-out for deterministic probes (virtual clock) and A/B measurements: `?fps=full` or window.__lucyFullRate.
+    const gap = (window.__lucyFullRate || FULL_RATE_PARAM) ? 0 : minFrameGapMs({ active, sinceActiveMs: now - lastActiveAt });
+    if (gap <= 0) { requestAnimationFrame(tick); return; }
+    renderTimer = setTimeout(() => { renderTimer = 0; requestAnimationFrame(tick); }, nextDelayMs(gap, now - frameStart));
+  }
   function tick() {
-    requestAnimationFrame(tick);
+    const t0 = performance.now();
+    try { drawFrame(); } finally { scheduleNext(t0); }
+  }
+  function drawFrame() {
     if (!shown) { clock.getDelta(); return; }   // the page hides her (admin tab): no body work, no draw
     const rawDt = clock.getDelta();
-    const dt = Math.min(rawDt, 0.05);
+    const dt = clampDt(rawDt, 0.05);
     const perfT0 = perfOn() ? performance.now() : 0;   // opt-in frame probe (JARVIS_BODY_TELEMETRY=1)
     // Render-stall evidence (X1 live: content froze ~0.3-0.4 s around crossings): a long frame gap is logged with
     // what the body was doing, so a slot can tell a renderer stall from a shell (window) stall.
@@ -1100,6 +1158,7 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
         physicsStates.apply(dt);
         applyCrossing(dt);
         const ms = physicsStates.getMotionState();
+        motionBusy = ms.energy > 0.01 || physicsStates.held.accelEnergy > 0.01;   // the window moves / is flung (frame budget)
         const ra = physicsStates.held.accelRaw;
         const axPx = ra.x * 6000;
         const ayPx = ra.y * 6000;
@@ -1410,7 +1469,7 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
     /** Phone: 'bust' (head and shoulders) or 'full' (whole body). No-op before the model loads. */
     setFraming(m) { if (framings && framings[m]) { frame = framings[m]; resize(); } },
     /** The page's own layout shows (true) or hides (false, e.g. the admin tab) her avatar: one-visible-body rule. */
-    setShown(v) { shown = !!v; reportView(); },
+    setShown(v) { shown = !!v; markActive(); reportView(); },
     get engine() { return { anim, movement, face, speechGesture, idleChoreo, springTuner, springColliders, bodyLayer, physicsStates, gaze, interaction, useClips }; },
     // Test/debug paneli için temiz arayüz.
     debug: {
@@ -1753,6 +1812,18 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
       listClips() { return loadAnimationPack().then((p) => (p ? p.keys.slice() : [])); },
     },
   };
+  // The shell and panels drive the body through these calls (walk, pose, flight, brace, a clip ...): each one ends a
+  // low-rate wait at once. Read-only probes are left alone so a polling panel does not keep her at full rate.
+  const READ_ONLY_CALLS = new Set(['hitTest', 'gazeState', 'interactionState', 'physics', 'colliders', 'listClips',
+    'reportState', 'setGrabRegion']);
+  for (const host of [api, api.debug]) {
+    for (const name of Object.keys(host)) {
+      const d = Object.getOwnPropertyDescriptor(host, name);
+      if (!d || typeof d.value !== 'function' || READ_ONLY_CALLS.has(name)) continue;
+      const fn = d.value;
+      host[name] = function (...args) { markActive(); return fn.apply(this, args); };
+    }
+  }
   win.__lucy = api;
   // Phone (Eray 2026-11-26, away on mobile data): connect at once; the model can arrive later or never.
   if (mode === 'bust') connect();

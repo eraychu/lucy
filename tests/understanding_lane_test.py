@@ -83,6 +83,16 @@ def catalog():
     check(set(tool_policy.ALWAYS) == set(C.CORE_TOOLS), "tool_policy çekirdeği katalogdan okur (tek kaynak)")
     text = C.prompt_lines()
     check(all(ad in text for ad in YETENEKLER), "anlama istemi aileleri katalogdan alır")
+    # QUARANTINE_RC F4: handing her a game is family `oyun`, not a screen look (no look-ahead, play_session in scope).
+    from core.understanding.schema import Anlam, Hedef
+    from core.turn import look_ahead
+    from core.redline import icerik
+    plan = C.plan_for(Anlam(kime="lucy", anlam="Eray oyunu devrediyor", guven=0.9,
+                            hedefler=(Hedef(eylem="oyna", nesne="oyun", yetenek="oyun"),)))
+    check(plan is not None and plan.lane == "tool" and plan.families == ("oyun",), "oyun devri: araç şeridi, aile oyun")
+    check(not look_ahead.wanted(plan), "oyun devri ekrana önden bakmayı tetiklemez (tur dış içerikle kirlenmez)")
+    check({"get_active_context", "window_control"} <= set(C.CATALOG["oyun"].araclar), "oyun ailesi pencere olgularını taşır")
+    check(not icerik.kapsam_disi("window_control", ["oyun"]), "window_control oyun kapsamında")
 
 
 def plan_for():

@@ -12,6 +12,17 @@
 ---
 
 ## 0. ▶▶ RESUME HERE (2026-12-12)
+**12-14 01:45 (latest; ledger tail is the detail):** Eray: "really test she is smart", "a bit like Natsuki", "she shouts",
+"normal chat must be human/logical and never forget earlier talk". Landed (code + tests, suite 368/0 + lint green, NOT
+live in a real voice session): thinking on every chat stream (adaptive, low for `az`; medium/high redo), Opus on deep
+tool turns, [HAFIZA] own cap 12k, history 40–60, critic with thinking; vision via Sonnet 1280 px; understanding depth
+calibration; Natsuki-flavoured temperament (`config/persona.yaml` identity, `core/brain_prompts.py`); loudness curve
+(-14.4 → ~-18 dBFS, limiter ~0 %) + her own loudness sense (`voice/self_facts.py`); VALORANT watching + speak timing;
+side talk as episodes; understanding context 20 msgs; alone-at-desk casual lines reach her turn (`company()` in
+`core/understanding/turn.py`), in game/call unchanged. Evals: `tools/intel_eval.py` 7.19 → 7.74 (`INTEL_EVAL_1213.md`),
+`tools/chat_eval.py` conv 6.17 → ~6.7, recall 0.81 → ~0.9 (`CHAT_EVAL_1213.md`). OWED: Anthropic credit ran out 12-14
+01:12 (Eray must top up) → then `understand_eval --live --sample 40` (≥0.950) and `chat_eval.py --run` round 2; live
+checks: loudness by ear, Natsuki lines, VALORANT watching/timing in a match, first greeting without "X gün kapalıydım".
 **Direction change (Eray 2026-12-12 ~05:10, ADR-073 "Lucy decides, code helps"):** the batch was stopped, everything was
 re-planned (`.superpowers/sdd/2026-12-11-limit-run/REPLAN.md`, critic pass adopted); wave 1 and wave 2 item 1 (a-d: posture hand, quick-lane fold, clip hand, `/pc` holds card, `kendime_bak`) landed as
 **code + unit tests + typed rehearsal on the deaf / silent dev copy, NOT verified in a real voice session**. Read that
@@ -47,6 +58,10 @@ denial ≠ kurcalama (eval 0.975); seyirci switched ON in his prefs. Full suite 
 0 false wakes); first-sentence prefetch (`ses.ilk_cumle_onsentez`); cache leaks fixed (CACHE_RC); journal no longer
 copies decisions (DUYGU_REPEAT_RC). Soak aborted at 12.8 min (Eray back): stable, idle CPU high (python ~35 %,
 QtWebEngine ~38 % of a core) — NEXT: profile idle CPU + 2 h soak + harness rerun when he is away. Suite 363/0.
+Evening (Eray "Üçüne de evet"): COMMITTED 05762d5 (night snapshot, data/ excluded) + b93d75a (judge F2/F3, Opus
+security review safe); false memory "Eray günlüğümü okudu" deleted from his DB (backup Jarvis-wt/backups/
+jarvis.db.bak-20261213-falsememory). Not pushed. Open: F4 game family (understand_eval), live replay of play_session
+requests, idle CPU profile, 2 h soak, voice harness rerun (prefetch + cache live check).
 
 **12-13 06:00 wave 2 (ledger `STATE 12-13 05:50`):** cause 8 (answer voiced after the critic), anti-cheat for
 run_powershell/launches/window ops, watch composed_at — code + module tests only, written while VALORANT ran; the

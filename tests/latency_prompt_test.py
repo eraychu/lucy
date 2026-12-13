@@ -198,7 +198,7 @@ def test_prompt_order_and_ask_latency() -> None:
     from core import brain_context as BC   # istem kurulumu (Task 0 ayrıştırması)
 
     L._reset_for_tests()
-    hist = [{"role": "user", "content": "dünkü soru"}, {"role": "assistant", "content": "x" * 5000},
+    hist = [{"role": "user", "content": "dünkü soru"}, {"role": "assistant", "content": "x" * (B.HISTORY_MSG_CAP + 3000)},
             {"role": "user", "content": "selam canım"}]
     captured: list = []
     j = _fake_jarvis(B, captured)
@@ -226,7 +226,9 @@ def test_prompt_order_and_ask_latency() -> None:
     check("dinamikten önceki mesaj güncel kullanıcı mesajı", len(msgs) > 1 and msgs[-2]["content"] == "selam canım")
     check("dinamik blok saat bilgisini taşır (en sonda, geçmişin önünde değil)",
           len(msgs) > 4 and "202" in msgs[4]["content"] and "202" not in msgs[0]["content"])
-    check("eski uzun geçmiş mesajı kısaltılır", len(msgs[2]["content"]) < 2100 if len(msgs) > 2 else False)
+    check("eski uzun geçmiş mesajı kısaltılır", len(msgs[2]["content"]) < B.HISTORY_MSG_CAP + 100 if len(msgs) > 2 else False)
+    check("D6: geçmiş penceresi derin (40-60 mesaj, uzun açıklama 6000'e kadar bütün)",
+          B.HISTORY_MIN >= 40 and B.HISTORY_MAX >= 60 and B.HISTORY_MSG_CAP >= 6000)
     rec = L._RECENT[-1] if L._RECENT else {}
     L._reset_for_tests()
     j2 = _fake_jarvis(B, [])
@@ -249,6 +251,30 @@ def test_budget() -> None:
     check("bölüm atılmaz, kısaltılır", len(out) == 4 and out[1].startswith("AAA") and n >= 1)
     same, n0 = _fit_budget(["a", "b"], budget=9000, section_cap=3000)
     check("bütçe içindeyse dokunulmaz", same == ["a", "b"] and n0 == 0)
+
+
+def test_memory_section_not_cut_by_section_cap() -> None:
+    """D5 (audit 2026-12-13): [HAFIZA] (her memory of Eray, ~6000 chars real) has its own cap and is protected from
+    the generic section cap / total-budget cut, like the consciousness block."""
+    from core import config as C
+    from core.brain_context import memory_section
+    from core.brain_prompt import _fit_budget
+
+    cap = int(C.get("prompt.memory_cap_chars"))
+    check("HAFIZA kendi sınırı genel bölüm sınırından büyük", cap >= 2 * int(C.get("prompt.section_cap_chars")),
+          f"{cap}")
+    mem = "[HAFIZA — Eray hakkında]\n" + "\n".join(f"- bilgi {i}: " + "x" * 60 for i in range(90))   # ~6400 chars
+    check("gerçek boy (~6300) HAFIZA olduğu gibi kalır", memory_section(mem) == mem, str(len(mem)))
+    big = "[HAFIZA]\n" + "\n".join("- " + "y" * 98 for _ in range(cap // 50))
+    capped = memory_section(big)
+    check("sınırı aşan HAFIZA kendi sınırında, satır sınırında kesilir", len(capped) <= cap
+          and capped.endswith("…(kısaltıldı)") and len(capped) > int(C.get("prompt.section_cap_chars")), str(len(capped)))
+    others = ["Z" * 5000, "kısa"]
+    out, _ = _fit_budget([mem] + others, int(C.get("prompt.dynamic_budget_chars")) // 3,
+                         int(C.get("prompt.section_cap_chars")), protect=(mem,))
+    check("korunan HAFIZA toplam bütçe kesiminde bile bütün", out[0] == mem and len(out[1]) < 5000)
+    src = (ROOT / "core" / "brain_context.py").read_text(encoding="utf-8")
+    check("brain_context HAFIZA'yı korur", "_bilinc, _hafiza)" in src and "memory_section(memory_context)" in src)
 
 
 def test_gateway() -> None:
@@ -280,7 +306,8 @@ def test_gateway() -> None:
 
 
 def main() -> int:
-    for fn in (test_voice_turn, test_edge_cases, test_audio_attribution, test_speaker_reports_once_per_stream, test_prompt_order_and_ask_latency, test_budget, test_gateway):
+    for fn in (test_voice_turn, test_edge_cases, test_audio_attribution, test_speaker_reports_once_per_stream, test_prompt_order_and_ask_latency, test_budget,
+               test_memory_section_not_cut_by_section_cap, test_gateway):
         try:
             fn()
         except Exception as exc:

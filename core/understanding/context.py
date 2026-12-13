@@ -15,7 +15,13 @@ from typing import Any, Callable
 from core.jarvis_log import swallowed as _swallowed
 
 _JARVIS: dict[str, Any] = {"jarvis": None}
-RECENT_TURNS = 6
+# How much of the conversation the understanding sees (messages, newest last). 6 (three exchanges) was too short for a
+# flowing chat (chat eval 2026-12-14): "deniz kaç yaşındaydı demiştim" eight messages after he told HER read as words to
+# someone else ("kime: belirsiz") -> a clarification without the answer, or silence. Older lines are shorter: the
+# addressee and the referent need the gist, the last exchanges the wording. Engineering limit: prompt size.
+RECENT_TURNS = 20
+RECENT_FULL = 6          # the newest messages keep RECENT_CAP characters
+RECENT_CAP, OLDER_CAP = 220, 140
 MAX_JOBS = 8   # engineering limit: prompt size (open jobs shown to the understanding model)
 
 
@@ -41,6 +47,11 @@ def _modes() -> dict:
 
     d = initiative.describe()
     out["eray_etkinligi"] = str(d.get("activity") or "")
+    # While he chats with her the activity reads "lucy_ile"; the real activity on screen (a game with teammates on comms,
+    # a call) is what tells whether someone else hears him (O1, 2026-12-14). A fact, only when it differs.
+    work = str(initiative.work_activity() or "")
+    if work and work != out["eray_etkinligi"]:
+        out["ekrandaki_is"] = work
     from core.mind import rapport   # Eray'ın geçerli ricaları (ADR-044): "konuşabilirsin", "eskisi gibi ol" bunlara bağlanır
 
     # 2026-12-08: id + his own words + when, so the model can name which standing request a new one replaces / lifts
@@ -104,6 +115,14 @@ def _safe(fn: Callable[[], Any], default: Any) -> Any:
         return default
 
 
+def _conversation(recent) -> list[dict]:
+    rows = list(recent or [])[-RECENT_TURNS:]
+    n = len(rows)
+    return [{"kim": "Eray" if r == "user" else "Lucy",
+             "soz": " ".join(str(c).split())[:RECENT_CAP if i >= n - RECENT_FULL else OLDER_CAP]}
+            for i, (r, c) in enumerate(rows)]
+
+
 def build(pending: list | None = None, collectors: dict[str, Callable[[], Any]] | None = None) -> dict:
     col = dict(DEFAULT_COLLECTORS)
     col.update(collectors or {})
@@ -116,8 +135,7 @@ def build(pending: list | None = None, collectors: dict[str, Callable[[], Any]] 
         "bekleyen_sorular": [q.brief() for q in (pending or [])],
         "acik_isler": _numbered(_safe(col["jobs"], [])),
         "kipler": _safe(col["modes"], {}),
-        "son_konusma": [{"kim": "Eray" if r == "user" else "Lucy", "soz": " ".join(str(c).split())[:220]}
-                        for r, c in list(recent)[-RECENT_TURNS:]],
+        "son_konusma": _conversation(recent),
         "ekran": str(_safe(col["screen"], "") or "")[:160],
     }
     if beside:   # only when there is something: an ordinary turn's context stays byte-identical

@@ -63,9 +63,16 @@ def apply(db_path: Path | None = None, retention_days: int | None = None,
                 cur = db.execute("DELETE FROM clipboard_history WHERE created_at < datetime('now', ?)",
                                  (f"-{int(clipboard_days)} days",))
                 out["clipboard"] = cur.rowcount or 0
+            if "heard_words" in tabs:   # raw overheard words: summary purges them; this is the hard upper age
+                import time
+
+                from memory.database import HEARD_MAX_AGE_SEC
+                cur = db.execute("DELETE FROM heard_words WHERE t < ?", (time.time() - HEARD_MAX_AGE_SEC,))
+                if cur.rowcount:
+                    out["heard"] = cur.rowcount
     except sqlite3.Error as exc:
         out["error"] = f"{type(exc).__name__}: {exc}"
-    if out.get("messages") or out.get("clipboard") or out.get("error"):
+    if out.get("messages") or out.get("clipboard") or out.get("heard") or out.get("error"):
         _log(f"saklama süresi: {out}")
     return out
 
@@ -74,7 +81,7 @@ def apply_in_background() -> None:
     threading.Thread(target=apply, name="memory-retention", daemon=True).start()
 
 
-FORGET_TABLES = ("messages", "session_summaries", "clipboard_history",
+FORGET_TABLES = ("messages", "heard_words", "session_summaries", "clipboard_history",
                  "entity_embeddings", "entity_sources", "relations", "sources", "entities", "hatiralar", "memory_curation",
                  "gelistirme_is")   # Step 6: extension job results can hold Eray's data
 

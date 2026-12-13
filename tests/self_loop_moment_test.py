@@ -351,10 +351,50 @@ def spoke_during_the_look_is_a_fact():
     check(logs and "soz birakildi" in logs[0], f"and logged: {logs}")
 
 
+def a_seen_scene_and_her_watching_lines():
+    """Audit 12-13 cause 2: a looping video. Her look gets the scene-memory fact (the settled reading wins over the
+    published one) and her own spoken lines of this watching session; the life-loop prompt carries the body truth."""
+    quiet = (patch.object(reflex, "moment_phrase", lambda i: ""), patch("perception.anticheat.protected_game", lambda fresh=False: ""),
+             patch("perception.scene_since.pace", lambda now=None, ring=None: SimpleNamespace(window_sec=30.0, n=0, last_sec_ago=None)),
+             patch("perception.hand_sense.since", lambda t0: SimpleNamespace(available=False)),
+             patch("perception.hand_sense.now", lambda: 0.0))
+    for p in quiet:
+        p.start()
+    try:
+        m = _Model('{"karar": "soyle", "soz": "Maviden bir anda kapkaraya döndü.", "neden": "kesme"}')
+        _fresh(m)
+        with patch.object(fast_sense, "frames", _Frames()), patch.object(fast_sense, "session_started", lambda: T0 - 600.0), \
+                patch.object(fast_sense, "moment_info", lambda i: {"sahne": {"kez": 1}}):
+            r = SL.isle(_moment(id="l1"), okuyucular=FIXED)
+        check(r["cagri"] and "kez görüyorsun" not in _volatile(m.calls[0]), "first sighting: no recurrence line")
+        check("Bu izlemede son söylediklerin" not in _volatile(m.calls[0]), "nothing said yet in this session: no such line")
+        check(list(SL._S["seyir_sozleri"]) == [(T0, "Maviden bir anda kapkaraya döndü.")], "her spoken line is kept")
+        m2 = _Model()
+        SL.install_for_tests(llm=m2, log_path=TMP / f"j_{uuid.uuid4().hex}.jsonl", kaynaklar=SECS, yurutucu=_kayit)
+        with patch.object(fast_sense, "frames", _Frames()), patch.object(fast_sense, "session_started", lambda: T0 - 600.0), \
+                patch.object(fast_sense, "moment_info", lambda i: {"sahne": {"kez": 3, "ilk_sn": 120.0, "sira": True}}):
+            SL._S["seyir_sozleri"].append((T0 - 30.0, "Maviden bir anda kapkaraya döndü."))
+            SL._S["seyir_sozleri"].append((T0 - 9000.0, "eski bir izlemeden"))
+            SL.isle(_moment(id="l2", t=T0 + 40.0, ani=ANI + (("sahne_kez", 1),)), okuyucular=FIXED)
+        vol = _volatile(m2.calls[0])
+        check("Bu görüntüyü bu izlemede 3. kez görüyorsun" in vol and "video başa sarıyor olabilir" in vol,
+              f"the settled scene fact reaches her look: {vol[-600:]!r}")
+        check("Bu izlemede son söylediklerin: «Maviden bir anda kapkaraya döndü.»" in vol and "eski bir izlemeden" not in vol,
+              "her own lines of THIS watching session ride beside the pictures")
+        with patch.object(fast_sense, "moment_info", lambda i: None), patch.object(fast_sense, "session_started", lambda: None):
+            b = SL._ani_blogu(_moment(id="l3", ani=ANI + (("sahne_kez", 2), ("sahne_sira", 0), ("sahne_ilk_sn", 50.0))))
+        check("2. kez görüyorsun" in b and "başa sarıyor" not in b and "son söylediklerin" not in b,
+              f"published fact when the sense kept nothing; no sequence -> no loop clause: {b!r}")
+    finally:
+        for p in quiet:
+            p.stop()
+    check("bedensel bir duyun yok" in SL.TALIMAT and "gözüm yandı" in SL.TALIMAT, "the life loop knows her body has no such senses")
+
+
 def main():
     for fn in (look_carries_the_moment, partial_pictures, block_lines, not_soft_not_settled_not_gated, merge_keeps_the_moment,
                her_words_are_hers, pictures_keep_the_cache_breakpoint, a_moment_passes_the_conversation_hold,
-               spoke_during_the_look_is_a_fact):
+               spoke_during_the_look_is_a_fact, a_seen_scene_and_her_watching_lines):
         fn()
     print(f"SELF LOOP MOMENT TESTS PASSED ({PASS} checks)")
     return 0

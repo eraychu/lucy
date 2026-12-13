@@ -148,6 +148,14 @@ def tepki_baglam_tasir():
     check("[ifade" not in blk3, f"geçmişteki etiketler temizlenir: {blk3[:120]}")
     line = next(x for x in blk3.splitlines() if "çok uzun" in x)
     check(len(line.split(": ", 1)[1]) <= 200, f"geçmiş mesajı kısa tutulur: {len(line)}")
+    # chat eval 2026-12-14: a clarifying question asked mid-chat must see what he said a few exchanges ago (it said
+    # "bende kayıt yok" while "kuzenim Deniz 12 yaşında" sat 8 messages up)
+    DB3 = _fresh_state()[1]
+    DB3.save_message("user", "bu arada kuzenim Deniz geliyo, 12 yaşında")
+    for i in range(4):
+        DB3.save_message("assistant", f"cevap {i}")
+        DB3.save_message("user", f"başka bir laf {i}")
+    check("Deniz geliyo, 12 yaşında" in LV._history_part(), "canlı söz sekiz mesaj önceki sözü de görür")
 
 
 # ---------------------------------------------------------------- biçim temizliği

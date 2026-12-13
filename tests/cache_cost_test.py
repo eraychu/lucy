@@ -367,7 +367,8 @@ def test_spoken_turns_keep_the_history_prefix():
     from core import brain as B
     from core.turn import chat_escape
 
-    long_reply = "Yildizlar dev gaz bulutlarinin kendi kutlecekimiyle cokmesiyle olusur. " * 60   # > HISTORY_MSG_CAP
+    sent = "Yildizlar dev gaz bulutlarinin kendi kutlecekimiyle cokmesiyle olusur. "
+    long_reply = sent * (B.HISTORY_MSG_CAP // len(sent) + 10)   # > HISTORY_MSG_CAP
     assert len(long_reply) > B.HISTORY_MSG_CAP
     rows1 = [{"role": "user", "content": "naber"}, {"role": "assistant", "content": "[anim: gulumse] iyiyim sen"},
              {"role": "user", "content": "dosyayi ac"},

@@ -631,7 +631,7 @@
   "critic": {
    "model": "claude-sonnet-5-5",
    "thinking": {
-    "type": "between_tools"
+    "type": "adaptive"
    },
    "effort": "high"
   },
@@ -788,7 +788,7 @@
    "purpose": "critic",
    "temperature": 0.0,
    "max_tokens": 4000,
-   "timeout": 30
+   "timeout": 45
   },
   "recovery": {
    "purpose": "recovery",
@@ -884,7 +884,7 @@
  },
  "speech_models": {
   "chat": "sonnet",
-  "live": "haiku",
+  "live": "sonnet",
   "yasam": "sonnet"
  }
 }

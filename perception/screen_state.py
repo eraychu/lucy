@@ -387,8 +387,10 @@ def prompt_line(now: float | None = None) -> str:
     if not s.ts:
         return ""
     now = time.time() if now is None else now
-    parts = [f"[EKRAN DURUMU] Ekranda şu an ({_age(now, s.ts)} doğrulandı): ön planda «{s.fg[:90] or '?'}» — "
-             f"{_fg_age(now, s)}"]
+    # Titles are not sight (eval 2026-12-13 f3: "ekranda sadece Valorant görüyorum" from a title): the line says what
+    # each fact is: window titles from the system; the screen's content only through a look (`görülen sahne`).
+    parts = [f"[EKRAN DURUMU] Ekranda şu an ({_age(now, s.ts)} doğrulandı, pencere başlıklarından): ön plandaki "
+             f"pencerenin başlığı «{s.fg[:90] or '?'}» — {_fg_age(now, s)}"]
     if len(s.monitors) > 1:
         parts.append("monitörler: " + "; ".join(f"{n} «{t[:70]}»" for n, t in s.monitors))
     label = _PAGE_TR.get(s.page, "")
@@ -399,6 +401,8 @@ def prompt_line(now: float | None = None) -> str:
                  + (f" ({m.kanit})" if m.kanit else ""))
     if s.gorsel and s.gorsel.page_version == s.page_version:
         parts.append(f"görülen sahne ({_age(now, s.gorsel.ts)}): {s.gorsel.metin[:300]}")
+    else:
+        parts.append("ekranın içi: görülmedi (bunlar yalnız başlık; içini görmek için bakman gerekir)")
     if s.ai_windows:   # kimlik süreçten (window_state.other_ai_titles), başlık kelimesinden değil (tur 3 #2)
         names = " ve ".join(f"«{t[:40]}»" for t in s.ai_windows[:2])
         # CT1 (bulgu 9): kimlik karışmasın diye söylenir ama nötr — olağan bir araç, rakip değil; Eray sormadıkça anılmaz.

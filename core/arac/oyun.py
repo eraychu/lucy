@@ -56,7 +56,7 @@ ARACLAR = (
               'required': ['action']},
         yurut=_yurut,
         etki='gorev',
-        aileler=('uygulama',),
+        aileler=('oyun', 'uygulama'),
         kanallar=frozenset({'beyin'}), grup='yeni', sira=2140,
     ),
 )

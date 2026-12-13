@@ -1,6 +1,7 @@
 """Her per-game notes (design s.2 "Learn"): one page per exe under her own space `Lucy Notları/Oyunlar/<her title>.md`.
 
-Only she writes the pages (`write` is called by her `oyun_notu` hand and nothing else): code never puts lessons, score
+Only she writes the pages (`write` is called by her `oyun_notu` hand while she plays, and by the `"oyun_notu"` field of her
+life-loop decision while she watches HIS game, `core/mind/speak_timing`; nothing else): code never puts lessons, score
 summaries or anything of its own into a page (ADR-073, "diary is not a tool"). The only thing code records is
 engineering in the index `_oyunlar.json` (exe -> page, measured step lengths).
 

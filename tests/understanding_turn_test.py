@@ -98,6 +98,41 @@ def decide_turn():
               hizli_eylem=[{"ad": "tekrarla"}])) == "kapan", "kapan önceliği değişmez")
     check(D(A(kime="belirsiz", durum_degisikligi=[{"tur": "programi_kapat"}], guven=0.95)) == "cevap",
           "belirsiz sözdeki durum değişikliği zaten uygulanmaz (changes() yalnız Lucy'ye söyleneni sayar)")
+    o1_alone_vs_company(D)
+
+
+def o1_alone_vs_company(D):
+    """O1 (chat eval 2026-12-14): who heard it is separate from whether it needs a reply. Alone in the room with her
+    (no game / call / other voice), an unclear or muttered line goes to HER turn (she may stay quiet); with company the
+    old routing stays (side talk is overheard, never answered)."""
+    from core.understanding import overheard, turn as T
+
+    with patch.object(T, "company", lambda: False):
+        check(D(A(kime="belirsiz", guven=0.6, cevap_gerekir=False)) == "cevap", "alone: unclear casual line -> her turn")
+        check(D(A(kime="kendi", guven=0.8, cevap_gerekir=False)) == "cevap", "alone: a mutter in her room -> her turn")
+        check(D(A(kime="kendi", guven=0.8, hedefler=[{"eylem": "sil"}])) == "yok_say",
+              "alone: a muttered plan is no request to her hands")
+        check(D(A(kime="baska", guven=0.8)) == "yok_say", "alone: words to someone else are still not hers")
+        check(D(A(kime="lucy", cevap_gerekir=False)) == "geri_bildirim", "alone: 'hı hı' to her stays feedback")
+    with patch.object(T, "company", lambda: True):
+        check(D(A(kime="belirsiz", guven=0.6, cevap_gerekir=False)) == "geri_bildirim", "company: unclear side talk -> silent")
+        check(D(A(kime="kendi", guven=0.8, cevap_gerekir=False)) == "yok_say", "company: a mutter -> not hers (as before)")
+    from core.mind import initiative
+
+    with patch.object(initiative, "work_activity", lambda: "oyun"):
+        check(T.company(), "in a game (teammates on comms) -> company")
+    with patch.object(initiative, "work_activity", lambda: "görüşme"):
+        check(T.company(), "in a call -> company")
+    with patch.object(initiative, "work_activity", lambda: "odaklı_iş"), \
+            patch.object(initiative, "current_activity", lambda: "lucy_ile"), \
+            patch.object(overheard, "recent", lambda now=None: []):
+        check(not T.company(), "coding, nobody overheard -> alone with her")
+        with patch.object(overheard, "recent", lambda now=None: [{"kime": "baska", "soz": "x", "t": 0}]):
+            check(T.company(), "he just talked to someone else -> company")
+        with patch.object(overheard, "recent", lambda now=None: [{"kime": "kendi", "soz": "x", "t": 0}]):
+            check(not T.company(), "his own mutter is no other person")
+    with patch.object(initiative, "work_activity", lambda: (_ for _ in ()).throw(TypeError("x"))):
+        check(T.company(), "unreadable -> company (fail closed: the old routing)")
 
 
 def posture_request_goes_to_her_full_reply():
@@ -130,8 +165,9 @@ def posture_request_goes_to_her_full_reply():
     check(not posture_with_quick(A(hizli_eylem=[{"ad": "git", "nesne": "bos_yer"}, {"ad": "tekrarla"}])), "body + repeat: not that case")
     check(D(A(durum_degisikligi=[{"tur": "sessizlik"}], cevap_gerekir=False)) == "geri_bildirim", "sus alone: unchanged")
     check(D(A(kime="baska", durum_degisikligi=[{"tur": "otur"}])) == "yok_say", "not for her: nothing is asked of her body")
-    check(D(A(kime="belirsiz", guven=0.6, durum_degisikligi=[{"tur": "otur"}], cevap_gerekir=False)) == "geri_bildirim",
-          "unclear addressee: changes() is empty, so no posture request is read from it")
+    with patch("core.understanding.turn.company", lambda: True):   # someone else hears him: the old routing
+        check(D(A(kime="belirsiz", guven=0.6, durum_degisikligi=[{"tur": "otur"}], cevap_gerekir=False)) == "geri_bildirim",
+              "unclear addressee: changes() is empty, so no posture request is read from it")
     check(D(A(durum_degisikligi=[{"tur": "uyu"}, {"tur": "otur"}])) == "uyu", "sleep keeps its priority")
     with patch.dict(os.environ, {"JARVIS_BEDEN_ANLAMA_OYNATIR": "1"}):   # rollback: the old routing
         check(D(A(durum_degisikligi=[{"tur": "otur"}], cevap_gerekir=False)) == "geri_bildirim", "rollback: old lane")

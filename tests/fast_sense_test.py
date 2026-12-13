@@ -595,6 +595,47 @@ def frames_for_the_look():
           "frames are never written to disk (the one JPEG save is into a RAM buffer)")
 
 
+def scene_picture(rng):
+    """A distinct shot: an 8x9 grid of block brightnesses (its dHash is the grid's left/right order, robust to noise)."""
+    grid = rng.randint(20, 236, (8, 9))
+    img = np.full((54, 96), 128, dtype=np.int32)
+    img[:48, :90] = np.kron(grid, np.ones((6, 10), dtype=np.int32))
+    return np.stack([img] * 3, axis=2)
+
+
+def a_looping_video_is_recognised():
+    """Audit 12-13 cause 2: a loop A->B->C->A->B->C. A picture seen again in this watching session is a fact
+    (`sahne_kez`, `sahne_sira` when the shot before it also came before the earlier sighting) and a weaker stimulus
+    (`guc` = raw / times seen); the settled reading is kept for the look; the session's memory ends with the gate."""
+    rng = np.random.RandomState(11)
+    shots = [scene_picture(rng) for _ in range(3)]
+    rig = Rig()
+    out = []
+    for i in (0, 1, 2, 0, 1, 2, 0):
+        out += rig.run(steady(rng, 40, shots[i], jitter=1)[0], dt=0.5)
+    check(len(out) == 6, f"one moment per cut ({len(out)})")
+    kez = [m["sahne_kez"] for m in out]
+    check(kez == [1, 1, 1, 2, 2, 2], f"first sightings, then each shot seen a second time: {kez}")
+    check([m["sahne_sira"] for m in out] == [0, 0, 0, 0, 1, 1], f"the loop shows in the order: {[m['sahne_sira'] for m in out]}")
+    check(all(abs(m["guc"] - m["guc_ham"] / m["sahne_kez"]) < 0.002 for m in out) and out[4]["guc"] < out[4]["guc_ham"],
+          "a familiar picture is a weaker stimulus; the raw strength rides along")
+    check(out[4]["sahne_ilk_sn"] > 0 and any("sahne_kez=2" in line for line in rig.logs), "first-sighting age and the log say it")
+    info = rig.sense.moment_info(out[-1]["ani_id"])
+    check(info["sahne"]["kez"] == 2 and info["sahne"]["sira"] is True, f"the settled reading is kept for the look: {info['sahne']}")
+    check(rig.sense.session_t is not None and FS.SENSE is not rig.sense, "a watching session is open while it samples")
+    rig.gate = "eray yok"
+    rig.step()
+    check(rig.sense.session_t is None and rig.sense.scenes == [], "the session's scene memory ends with the gate")
+    rig.gate = ""
+    again = []
+    for i in (1, 2):
+        again += rig.run(steady(rng, 40, shots[i], jitter=1)[0], dt=0.5)
+    check(again and all(m["sahne_kez"] == 1 for m in again), "a new session starts with fresh eyes")
+    # audio moments carry no scene
+    a = rig.sense._emit(FS.Hit(FS.SES, 0.6, kat=4.0), rig.clock.t)
+    check(a["sahne_kez"] == 1 and a["guc"] == 0.6 and a["sahne_sira"] == 0, "a sound is not a scene")
+
+
 def coverage_and_module():
     rng = np.random.RandomState(7)
     rig = Rig()
@@ -681,7 +722,7 @@ def monitor_choice():
 def main():
     for fn in (visual_moments, pan_compensation, black_and_grab_failures, audio_onsets, callback_path_only_appends,
                gating, self_throttle, no_new_frame_is_a_fact, dxgi_capture, frames_for_the_look,
-               coverage_and_module, monitor_choice):
+               a_looping_video_is_recognised, coverage_and_module, monitor_choice):
         fn()
     print(f"FAST SENSE TESTS PASSED ({PASS} checks)")
     return 0

@@ -135,7 +135,7 @@ _ANTHROPIC_PROFILES: dict[str, dict] = {
     **{p: {"model": CLAUDE_SONNET, "thinking": {"type": "adaptive"}, "effort": "medium"}
        for p in ("learn", "tanima")},
     # The critic sits in the user-facing chat path (blocks the reply after action turns): Sonnet, not a deep Opus.
-    "critic": {"model": CLAUDE_SONNET, "thinking": {"type": "between_tools"}, "effort": "high"},
+    "critic": {"model": CLAUDE_SONNET, "thinking": {"type": "adaptive"}, "effort": "high"},   # D8 2026-12-13: it reasons
     "research_extract": _EXTRACT,
     "research_routine": {"model": CLAUDE_SONNET, "thinking": {"type": "adaptive"}, "effort": "high"},
     "ext": _EXTRACT,
@@ -256,9 +256,10 @@ def _apply_group(purpose: str, chain: list[tuple[str, str]]) -> list[tuple[str, 
 
 
 # --------------------------------------------------------------------------- speech paths (Eray 2026-11-29)
-# He starts the week with the speech paths ON HAIKU so the budget is left for the real work he asks her to do:
-# pure-conversation `chat`, `live` and the life loop `yasam`. One value per path in `config/agents.json` ->
-# `speech_models` ("haiku" default | "sonnet" | "opus"): put one back on Sonnet by editing that value (hot-reloaded).
+# One model per speech path: pure-conversation `chat`, `live` and the life loop `yasam`. One value per path in
+# `config/agents.json` -> `speech_models` ("sonnet" default | "haiku" | "opus"), hot-reloaded. 2026-11-29 he started the
+# week with them on Haiku to save budget; since 2026-12-13 (intelligence audit D4) all three are on Sonnet because what
+# she says to him must not come from a smaller model.
 # Stays on Sonnet whatever the value: a call that carries tools or a tool round (the tool lane, the agent/task paths, a
 # chat turn that escalated to tools), a turn understanding marked deep (its per-message effort mark is high or more:
 # the turn that is redone with more effort), `understand`, the task engine, the critic and the judge (`kirmizi_cizgi`
@@ -266,7 +267,7 @@ def _apply_group(purpose: str, chain: list[tuple[str, str]]) -> list[tuple[str, 
 # conversation; no keywords. This is the ONE function that decides the model per call: `speech_adjust`, called by
 # `llm_gateway.create` for every call (the chain it gets is already the group/purpose chain).
 SPEECH_PATHS = ("chat", "live", "yasam")
-SPEECH_DEFAULT = "haiku"
+SPEECH_DEFAULT = "sonnet"   # a missing/unreadable config value must never put Haiku on what she says to Eray (D4)
 ECONOMY_SPOKEN = frozenset(SPEECH_PATHS)
 _DEEP_EFFORTS = ("high", "xhigh", "max")
 
@@ -333,7 +334,9 @@ def speech_adjust(purpose: str, chain: list[tuple[str, str]], kw: dict | None = 
     tier = speech_setting(purpose)
     # Conversation with Eray is never downgraded by economy mode (Eray, live 2026-11-29 evening: Haiku chat "çok mal,
     # anlamıyor, sohbet edemiyoruz" — it lost the thread of what he had just said). Economy still moves live/yasam.
-    if tier in ("sonnet", "default") and purpose != "chat" and economy_haiku_enabled() and economy_on():
+    # `live` is what she says TO Eray (status, approvals, post-critic rewording, narration): same rule as `chat` (audit
+    # 2026-12-13 D4). Only her own life loop (`yasam`) still follows economy mode.
+    if tier in ("sonnet", "default") and purpose not in ("chat", "live") and economy_haiku_enabled() and economy_on():
         tier = "haiku"   # back on Sonnet by choice, but the day's line is passed: Haiku until the line resets
     target = _tier_model(tier)
     if target is None or not any(p == "anthropic" for p, _m in chain):

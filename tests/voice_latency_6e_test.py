@@ -184,9 +184,14 @@ def test_first_stream_no_think_request_shape() -> None:
     check("chat first stream: thinking between_tools", req["thinking"] == {"type": "between_tools"}, str(req["thinking"]))
     check("effort low, no per-message effort beta", req["output_config"] == {"effort": "low"}
           and "mid-conversation-output-config-2026-07-01" not in req["betas"], str(req["output_config"]))
+    # D1 (audit 2026-12-13): only `low` (az / no understanding yet) runs thinking-off; `orta` thinks (adaptive medium)
+    req, _, _ = AP._build_request({**_chat_kw(None), "_lucy_purpose": "chat"}, True)
+    check("no level yet (speculative stream) = low, no thinking", req["thinking"] == {"type": "between_tools"}
+          and req["output_config"] == {"effort": "low"}, str(req["thinking"]))
     req, _, _ = AP._build_request({**_chat_kw("medium"), "_lucy_purpose": "chat"}, True)
-    check("medium stays medium, still no thinking", req["thinking"]["type"] == "between_tools"
-          and req["output_config"]["effort"] == "medium")
+    check("medium (orta) keeps adaptive thinking", req["thinking"]["type"] == "adaptive"
+          and any((m.get("output_config") or {}).get("effort") == "medium" for m in req["messages"]),
+          str(req["thinking"]))
     for lvl in ("high", "xhigh"):   # the redo for a deep turn / understanding already deep: adaptive thinking
         req, _, _ = AP._build_request({**_chat_kw(lvl), "_lucy_purpose": "chat"}, True)
         check(f"effort {lvl} keeps adaptive thinking", req["thinking"]["type"] == "adaptive", str(req["thinking"]))
@@ -216,18 +221,27 @@ def test_tool_turns_unchanged() -> None:
 
 def test_flag_and_gateway_strip() -> None:
     from core import config, llm_gateway as G
-    check("flag default is ON", config.get("llm.chat_first_stream_no_think") is True)
+    # eval 2026-12-13 a4: a trap question rated `az` was answered by the thinking-off stream ("On iki" vs 7)
+    check("flag default is OFF (first stream thinks adaptively at low)", config.get("llm.chat_first_stream_no_think") is False)
+    from core.llm.providers import anthropic_provider as AP
+    req, _, _ = AP._build_request({**_chat_kw("low", think=None), "_lucy_purpose": "chat"}, True)
+    check("default first stream: adaptive thinking, per-message effort low",
+          req["thinking"]["type"] == "adaptive"
+          and any((m.get("output_config") or {}).get("effort") == "low" for m in req["messages"]),
+          str(req["thinking"]) + str([m.get("output_config") for m in req["messages"]]))
+    check("…and the thinking is never displayed (display omitted: nothing to speak)",
+          "display" not in req["thinking"] or req["thinking"]["display"] == "omitted", str(req["thinking"]))
     msgs = [{"role": "system", "content": "x"}, {"role": "system", "content": "d", "_lucy_effort": "low", "_lucy_think": "off"}]
     out = G._strip_effort_marks(msgs)
     check("other providers never see the think mark", all("_lucy_think" not in m and "_lucy_effort" not in m for m in out))
     from core import brain as B
-    d = {"role": "system", "content": "d"}
-    B._first_stream_no_think(d)
-    check("brain marks the dynamic block when the flag is on", d.get("_lucy_think") == "off")
-    with patch.dict("os.environ", {"JARVIS_LLM_CHAT_FIRST_NO_THINK": "false"}):
-        d2 = {"role": "system", "content": "d"}
-        B._first_stream_no_think(d2)
-    check("flag off -> no mark (revert without code)", "_lucy_think" not in d2)
+    with patch.dict("os.environ", {"JARVIS_LLM_CHAT_FIRST_NO_THINK": "true"}):
+        d = {"role": "system", "content": "d"}
+        B._first_stream_no_think(d)
+    check("flag on (opt-in) -> brain marks the dynamic block", d.get("_lucy_think") == "off")
+    d2 = {"role": "system", "content": "d"}
+    B._first_stream_no_think(d2)
+    check("default -> no mark", "_lucy_think" not in d2)
 
 
 
@@ -263,11 +277,35 @@ def test_marks_own_cache_segment() -> None:
     check("chat identity is built without marks", "identity(marks=False)" in inspect.getsource(BC.ContextMixin._build_context))
 
 
+def test_voice_answers_are_spoken_form() -> None:
+    """eval 2026-12-13 g2: a tool-lane web answer in voice mode was read aloud as «- **Flashbulb (Q, 250 kredi):** …»."""
+    from core.turn import speech as SP
+    check("list dash + bold removed", SP.speech_form("- **Flow (C, 200 kredi):** Bir çapa kurar.") == "Flow (C, 200 kredi): Bir çapa kurar.")
+    check("header and backticks removed", SP.speech_form("## Özet `kod`") == "Özet kod")
+    check("a minus glued to a number stays", SP.speech_form("Hava -5 derece - soğuk.") == "Hava -5 derece - soğuk.")
+    got = []
+    w = SP._wrap_directives(lambda x: got.append(x), spoken=True)
+    w("- **Pasif, Telekinezi:** Silahları uzaktan alır.")
+    check("voice mode: every lane's sentence reaches the sink spoken", got == ["Pasif, Telekinezi: Silahları uzaktan alır."], str(got))
+    got2 = []
+    SP._wrap_directives(lambda x: got2.append(x))("**kalın** yazı")
+    check("typed mode keeps the text as written", got2 == ["**kalın** yazı"], str(got2))
+    import inspect
+    from core import brain as B
+    from core import brain_context as BC
+    src = inspect.getsource(BC.ContextMixin._build_context)
+    check("VOICE_TOOL_ANSWER_NOTE" in src and "if needs_tools:" in src, "tool lane in voice mode: spoken-form note in dyn")
+    check("liste" in BC.VOICE_TOOL_ANSWER_NOTE and "sesle" in BC.VOICE_TOOL_ANSWER_NOTE, BC.VOICE_TOOL_ANSWER_NOTE)
+    ask = inspect.getsource(B.Jarvis._ask_impl) if hasattr(B.Jarvis, "_ask_impl") else inspect.getsource(B)
+    check("spoken=voice_mode" in ask and "VOICE_TOOL_ANSWER_NOTE not in dyn" in ask,
+          "the wrapper speaks spoken form; a chat->tool escalation adds the note too")
+
+
 def main() -> int:
     for t in (test_note_usage, test_provider_usage_thinking, test_stepped_history_window,
               test_embed_stale_connection_retry, test_send_chat_tur_label,
               test_first_stream_no_think_request_shape, test_tool_turns_unchanged, test_flag_and_gateway_strip,
-              test_marks_own_cache_segment):
+              test_marks_own_cache_segment, test_voice_answers_are_spoken_form):
         try:
             t()
         except Exception as exc:  # noqa: BLE001

@@ -48,8 +48,8 @@ _CHAT_REQUEST_RE = re.compile(
 
 
 LEARNING_PROMPT = """
-Sen JARVIS'in kişisel hafıza motorusun.
-Ana kullanıcın Eray'dır.
+Sen Lucy'nin kişisel hafıza motorusun (Lucy: Eray'ın masaüstündeki dijital arkadaşı; eski proje adı JARVIS).
+Ana kullanıcın Eray'dır. Kayıtlarda ondan "Lucy" diye söz et.
 
 GÖREVİN:
 Sadece "HEDEF MESAJ" bölümündeki Eray mesajını analiz et; kalıcı kişisel
@@ -77,7 +77,7 @@ ERAY'A ÖZEL HAFIZA İLKELERİ:
 3. SİLME / UNUTMA (delete)
 - YALNIZCA Eray açıkça "unut", "sil", "kaldır", "hafızandan çıkar" dediğinde
   ilgili mevcut varlığın tam adını `delete` listesine yaz.
-- "Eray" veya "JARVIS" varlıklarını asla silme listesine ekleme.
+- "Eray", "Lucy" veya "JARVIS" varlıklarını asla silme listesine ekleme.
 
 4. KİŞİSEL BİLGİLER VE GÜVENLİK
 - Sağlık, psikoloji, fiziksel özellikler, finans, ilişkiler, iş, alışkanlıklar
@@ -205,7 +205,7 @@ def _format_learning_input(message, existing_text, recent_history=None):
     if recent_history:
         ctx_lines = []
         for item in recent_history[-2:]:
-            role = "ERAY" if item.get("role") == "user" else "JARVIS"
+            role = "ERAY" if item.get("role") == "user" else "LUCY"
             content = str(item.get("content", "")).strip()
             if content:
                 if len(content) > 250:

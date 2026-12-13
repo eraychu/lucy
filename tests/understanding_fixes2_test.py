@@ -1065,6 +1065,51 @@ def d3_tags_only_is_empty():
     check(out == "[ifade: sakin] Tamam, susuyorum.", f"gerçek cevap değişmez: {out!r}")
 
 
+def clarification_kept_in_history():
+    """Chat eval 2026-12-14: a question she asks through the clarification gate is part of the conversation. The voice
+    gate stopped the brain before it wrote anything, so his words and her question never reached the chat history and his
+    answer next turn came with no question in front of it. Now: his row (plain when the words were his to her, marked
+    when the addressee was unclear, none when said to someone else) + her question; the late path (brain already wrote
+    his row and her spoken line) adds only the question; the same words are never written twice."""
+    from memory.database import get_history, get_latest_message_id, initialize
+    from mind import turn_control as D
+
+    initialize()
+
+    def rows_after(mark):
+        return [(m["role"], m["content"]) for m in get_history(limit=20, min_id=mark)]
+
+    hedefli = A(guven=0.5, netlestir="Kime soruyorsun?", hedefler=[{"eylem": "hatirla", "nesne": "yas"}])
+    for kime, want_user in (("lucy", True), ("belirsiz", True), ("baska", False)):
+        _fresh()
+        mark = get_latest_message_id()
+        a = A(guven=0.5, kime=kime, netlestir="Bana mı?", hedefler=[{"eylem": "hatirla", "nesne": "yas"}])
+        with _quiet_reaction("Bana mı soruyorsun?"), patch.object(D, "send_chat"):
+            D._ask_clarification(a, f"deniz kaç yaşındaydı demiştim ({kime})")
+        got = rows_after(mark)
+        users = [c for r, c in got if r == "user"]
+        check(("assistant", "Bana mı soruyorsun?") in got, f"netleştirme sorusu geçmişte ({kime}): {got}")
+        check(bool(users) == want_user and (not users or "deniz kaç yaşındaydı" in users[0]),
+              f"Eray'ın sözü geçmişte: {kime} -> {want_user}: {got}")
+        if kime == "belirsiz":
+            check(users and users[0] != "deniz kaç yaşındaydı demiştim", f"kime belirsiz: işaretli satır: {users}")
+    _fresh()
+    from memory.database import save_message
+    mark = get_latest_message_id()
+    save_message("user", "sesi kıs")   # the brain wrote his row and stopped before a word of hers: not written again
+    with _quiet_reaction("Ne kadar?"), patch.object(D, "send_chat"):
+        D._ask_clarification(hedefli, "sesi kıs")
+    check(rows_after(mark) == [("user", "sesi kıs"), ("assistant", "Ne kadar?")], f"aynı söz iki kez yok: {rows_after(mark)}")
+    mark = get_latest_message_id()
+    save_message("user", "dosyayı sil")
+    save_message("assistant", "Bakıyorum.")
+    with _quiet_reaction("Hangi dosya?"), patch.object(D, "send_chat"):
+        D._ask_clarification(hedefli, "dosyayı sil", said="Bakıyorum.")
+    got = rows_after(mark)
+    check(got == [("user", "dosyayı sil"), ("assistant", "Bakıyorum."), ("assistant", "Hangi dosya?")],
+          f"geç yol: Eray'ın satırı iki kez yazılmaz, yalnız soru eklenir: {got}")
+
+
 def main():
     y1_repeat_applies_unapplied()
     r3_1_two_ricas_one_utterance()
@@ -1084,6 +1129,7 @@ def main():
     r6_2_malformed_is_id_closes_nothing()
     r6_3_reunderstanding_other_id_closes_nothing()
     r6_4_held_vazgec_asks()
+    clarification_kept_in_history()
     r6_5_answered_vazgec_question_closes()
     r6_6_vazgec_without_close_not_applied()
     r6_7_interruption_named_job_keeps_task()

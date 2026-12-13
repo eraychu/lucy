@@ -72,6 +72,22 @@ def test_variety_quiet_when_diverse():
     check(C.variety_line([("Merhaba.", NOW)], now=NOW) == "", "üç satırdan azında yok")
 
 
+def test_variety_sees_a_leaned_word_over_the_evening():
+    """Chat eval 2026-12-14: «zaten» / «neyse» came once or twice per ten replies (never visible in the ten-line view) yet
+    rose to 14 in 86 replies. Over the day's lines the word shows with its count; a fact, no word list."""
+    from soul import conversation as C
+
+    subj = ["kahve", "yağmur", "müzik", "klavye", "pencere", "kedi", "ekran", "gece", "çay", "kitap", "yol", "deniz",
+            "film", "oyun", "dişçi", "pizza", "kuzen", "sınav", "koşu", "makarna"]
+    lines = [(("Zaten " if i % 4 == 0 else "") + f"{w} konusunu konuştuk {i}.", NOW - 4000 + i * 100)
+             for i, w in enumerate(subj)]
+    line = C.variety_line(lines, now=NOW)
+    check("en çok dönen sözcüklerin" in line and "«zaten» (5 cümlede)" in line, f"akşam boyu dönen sözcük görünür: {line}")
+    check("«zaten» (5 cümlede)" not in C.variety_line(lines[-10:], now=NOW), "on satırda sayı yok (eşik altı)")
+    few = [(f"{w} güzel.", NOW - 100 + i) for i, w in enumerate(subj[:6])]
+    check("en çok dönen" not in C.variety_line(few, now=NOW), "az satırda bu olgu yok")
+
+
 def test_gist_prompt_carries_habits_once():
     from core import memory_gist as G
 
@@ -124,6 +140,8 @@ def test_persona_wording():
     check("Acaba" not in ident and "acaba" not in ident and "Merak ediyorum" not in ident,
           "yasaklı kalıp listesi yok, farkındalık var")
     check("[KONUŞMA ÇEŞİTLİLİĞİ]" in ident and "son söylediklerin" in ident, "kendi sesini görür")
+    # chat eval 2026-12-14: "yat artık, yarın dişçi var" rode on reply after reply of unrelated talk
+    check("her cevabının ucuna eklemezsin" in " ".join(ident.split()), "söylenmiş kaygı her cevaba eklenmez")
     old = yaml.safe_load((ROOT / "backups" / "persona" / "persona-pre-5a-2026-11-29.yaml").read_text(encoding="utf-8"))
     check(raw["irade"] == old["irade"], "inatçılık (İrade bloğu) aynen duruyor")
     check("Yumuşaman çabuktur" in ident and "yapmamazlık etmezsin" in ident, "çabuk affeder, istediğini yapar")
@@ -132,7 +150,7 @@ def test_persona_wording():
 
 def main():
     for fn in (test_variety_sees_templates_and_day_complaints, test_variety_quiet_when_diverse,
-               test_gist_prompt_carries_habits_once, test_claude_window_is_not_a_rival, test_persona_wording):
+               test_variety_sees_a_leaned_word_over_the_evening, test_gist_prompt_carries_habits_once, test_claude_window_is_not_a_rival, test_persona_wording):
         fn()
         print(f"  ok  {fn.__name__}")
     print(f"SPEECH HABITS TESTS PASSED ({PASS} checks)")

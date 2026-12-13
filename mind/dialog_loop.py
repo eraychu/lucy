@@ -736,10 +736,15 @@ def run_voice_mode(jarvis):
             remaining = (last_interrupt[0] or {}).get("remaining") if isinstance(last_interrupt[0], dict) else None
             if not remaining:
                 return "full"
-            last_interrupt[0] = None
-            print(f"\nLUCY (DEVAM) > {remaining}")
-            send_chat("assistant", remaining, tur="devam")
-            _say(speaker, remaining, "devam")
+            cut, last_interrupt[0] = last_interrupt[0], None
+            # He asked her to go on: the cut's facts and his words reach her, the words are made now (no verbatim replay).
+            from core.live_voice import after_cut
+            line = after_cut(cut, (), [{"text": text, "at": time.monotonic(),
+                                        "gloss": str(getattr(anlam, "anlam", "") or "")}])
+            if line:
+                print(f"\nLUCY (DEVAM) > {line}")
+                send_chat("assistant", line, tur="devam")
+                _say(speaker, line, "devam")
             return "continue"
         if kind == "hizli":
             from core.understanding.turn import run_quick
@@ -849,6 +854,9 @@ def run_voice_mode(jarvis):
             # Barge sırasında üretilen ama henüz söylenmemiş cümleler.
             "resume_tail": [],
             "resumed": False,
+            # The cut (speaker interrupt record) and what he said while her line stood cut: her facts at the resume.
+            "cut": None,
+            "heard": [],
         }
         barge_state.clear("yeni tur başladı")
         task_status = {"text": "Hazırlanıyorum"}
@@ -1011,10 +1019,17 @@ def run_voice_mode(jarvis):
         on_sentence.gate_probe = _turn_is_hers
 
         def _resume_from_barge():
-            """Kesilen cevabı kaldığı yerden sürdür; yeni üretilen cümleleri de ekle."""
+            """A cut answer goes on only as she decides (2026-12-13 voice harness: a "dur bi saniye" hold came back ~11 s
+            later as the verbatim rest in ONE 41 s clip). Nothing understood was said meanwhile (a cough, a filtered sound):
+            her own words go on where they stopped. He said something (`state["heard"]`): once her answer is composed
+            (`task_done`) she gets the facts of the cut (`live_voice.after_cut`) and what she says, or nothing, is hers.
+            Either way one clip per sentence (`split_sentences`)."""
             if not barge_state.halted:
                 return False
-            intr = speaker.get_last_interrupt() or {}
+            heard = list(state["heard"])
+            if heard and not task_done.is_set():
+                return False   # her answer is still being composed: she decides on all of it at once
+            intr = state["cut"] or speaker.get_last_interrupt() or {}
             remaining = (intr.get("remaining") or "").strip()
             tail = [
                 s for s in (state["resume_tail"] + state["pending_sentences"])
@@ -1022,6 +1037,7 @@ def run_voice_mode(jarvis):
             ]
             state["resume_tail"].clear()
             state["pending_sentences"].clear()
+            state["cut"], state["heard"] = None, []
             if not remaining and not tail:
                 # Henüz okunmuş bir şey yok; normal akış devam edebilir.
                 barge_state.resume("kesilen cevap sürdürüldü")
@@ -1032,16 +1048,35 @@ def run_voice_mode(jarvis):
                 speaker.clear_last_interrupt()
             except Exception:
                 _swallowed()
+            if heard and mode["tool"]:
+                # A work turn's cut line was a status line; its answer, voiced by the caller, is what comes next.
+                barge_state.clear("kesilen durum satırı")
+                return True
+            from voice.speaker import split_sentences
+            parts = split_sentences(remaining) + tail
+            if heard:
+                from core.live_voice import after_cut
+                line = after_cut(intr, tail, heard)
+                if not line:   # her choice (or nothing could be made): the unsaid stays a fact for a later "devam et"
+                    last_interrupt[0] = dict(intr, remaining=" ".join(([remaining] if remaining else []) + tail))
+                    barge_state.clear("kesilen cevaba dönmedi")
+                    state["cut_let_go"] = True   # the caller must not voice the whole answer again (`stream_ok`)
+                    print("\n[LUCY] Kesilen cevaba dönmedi.")
+                    return True
+                parts = split_sentences(line)
             if speaker.start_stream(composed_at=turn_decision.get("t0")) is False:
-                # Kullanıcı hâlâ konuşuyor: metni kaybetme, sonra tekrar dene.
+                # Kullanıcı hâlâ konuşuyor: metni kaybetme, sonra tekrar dene (she decides again then).
                 state["resume_tail"] = ([remaining] if remaining else []) + tail
+                state["cut"], state["heard"] = (dict(intr, remaining=""), heard) if heard else (None, [])
                 return False
             barge_state.resume("kesilen cevap sürdürüldü")
-            state["streamed"] = True
+            if not mode["tool"]:   # a cut status line of a work turn is not its answer: the answer is still voiced after
+                state["streamed"] = True
             state["resumed"] = True
-            if remaining:
-                speaker.push_stream(remaining)
-            for item in tail:
+            if heard:
+                print(f"\nLUCY (DEVAM) > {line}")
+                send_chat("assistant", line, tur="devam")
+            for item in parts:
                 speaker.push_stream(item)
             return True
 
@@ -1201,6 +1236,10 @@ def run_voice_mode(jarvis):
             box_i, act = _understand_interruption(interruption, user_text, task_status["text"], pause_event.is_set(),
                                                   worker=t, hearing=getattr(listener, "last_hearing_hint", None))
             anlam_i = box_i["anlam"]
+            if barge_state.halted:   # her line stands cut: what he said is a fact for her choice at the resume
+                state["cut"] = state["cut"] or speaker.get_last_interrupt()
+                state["heard"].append({"text": interruption, "at": time.monotonic(),
+                                       "gloss": str(getattr(anlam_i, "anlam", "") or "")})
             if act == "surdur":
                 _resume_from_barge()
                 continue
@@ -1347,7 +1386,7 @@ def run_voice_mode(jarvis):
         try:
             stream_ok = bool(
                 state["streamed"]
-                and (speaker.is_speaking() or speaker.stream_completed())
+                and (speaker.is_speaking() or speaker.stream_completed() or state.get("cut_let_go"))
             )
         except Exception:
             stream_ok = bool(state["streamed"])

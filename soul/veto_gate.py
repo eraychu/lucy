@@ -65,7 +65,7 @@ def classify(text: str) -> str:
 # aile de varsayılan olarak korunur), ailesi reddedilebilir olmayan hızlı iş ve Anlama'nın `ciddi` okuması. Sayaç yok
 # (K3): üst üste reddetmeyi ret sonrası öfkenin boşalması (`ic_dunya.ofke.ret_bosalma`, soul/mood.note_refusal) ve
 # Eray'ın gönül alması doğal olarak frenler. Öfke bandı modelin duygu bloğunda gördüğü his bandıdır (yeni sayı yok).
-REDDEDILEBILIR = frozenset({"video", "sekme", "uygulama", "medya", "ekran", "anlatim", "web", "tarayici", "hareket"})
+REDDEDILEBILIR = frozenset({"video", "sekme", "uygulama", "medya", "ekran", "anlatim", "web", "tarayici", "hareket", "oyun"})
 KORUNAN_YETENEKLER = frozenset({"sistem", "silme", "unutma", "geri_getirme", "is_yonetimi", "zamanlama", "dosya",
                                 "bellek", "arka_plan", "oz_kod", "diger"})
 # Reddedilebilir ailedeki DURDURMA / KISMA hızlı işleri (şema `HIZLI_EYLEMLER` adları; yapısal): çalanı duraklatmak ya

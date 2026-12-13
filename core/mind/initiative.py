@@ -553,8 +553,9 @@ def receptivity(intent: str, ctx: Context | None = None) -> float:
 
     His active request to comment more IS his attention being open to her (instant spectator, 2026-12-13): it counts
     like having just talked to her (`max(near, boost)`), so "comment while I play" is not multiplied into a 0.003 game
-    base. No request: unchanged (she stays near-silent in his game unless he talks to her). The persona number stays
-    her intuition; his word outranks it."""
+    base. A reaction to the shared screen (`intent="watch"`, a scene moment) reads its own persona openness
+    (`alicilik.seyir`, 2026-12-13: he said yes to her watching his matches); other talk in a game stays near-silent.
+    The persona number stays her intuition; his word outranks it."""
     ctx = ctx or sense()
     from core import presence
     from core.mind import urges
@@ -563,7 +564,11 @@ def receptivity(intent: str, ctx: Context | None = None) -> float:
         return 0.0
     p = urges.params()["alicilik"]
     base = float(p["etkinlik"].get(ctx.activity, p["varsayilan"]))
-    near = math.exp(-max(0.0, float(ctx.since_chat)) / p["etkilesim_tau_sn"])
+    if intent == "watch":
+        # A reaction to the shared screen (a moment in his match) is not the same ask as talk about something else:
+        # persona `alicilik.seyir` (Eray 2026-12-13: yes to her watching his matches). No entry: the activity's own.
+        base = float((p.get("seyir") or {}).get(ctx.activity, base))
+    near =math.exp(-max(0.0, float(ctx.since_chat)) / p["etkilesim_tau_sn"])
     r = restraint_level(ctx.activity, intent=intent)
     boost = min(1.0, speech_boost(ctx.activity, intent))
     # His "comment more" request (rica) is his attention open to her (12-13: in a game the base is tiny, so a mere

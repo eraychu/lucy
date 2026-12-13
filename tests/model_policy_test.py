@@ -94,7 +94,14 @@ def test_speech() -> None:
     try:
         mp.economy_on, mp.economy_haiku_enabled = (lambda: False), (lambda: True)
         out = mp.speech_adjust("live", mp.chain_for("live"), pure)
-        check("default: pure live is Haiku first, Sonnet behind", out[:2] == HS)
+        # D4 (audit 2026-12-13): `live` answers Eray (status, approvals, critic rewording, narration) -> Sonnet.
+        check("default: pure live is Sonnet (what she says to Eray is never Haiku)",
+              out == mp.chain_for("live") and out[0] == ("anthropic", S))
+        check("a missing speech_models entry defaults to Sonnet, never Haiku",
+              mp.speech_setting("live") == "sonnet" and mp.SPEECH_DEFAULT == "sonnet")
+        with _Cfg(speech_models={}):
+            check("no speech_models at all: live stays Sonnet", mp.speech_adjust("live", mp.chain_for("live"), pure)
+                  == mp.chain_for("live"))
         # Eray, live 2026-11-29 evening: Haiku chat lost the thread ("çok mal, anlamıyor") -> conversation is Sonnet.
         check("default: chat stays on Sonnet", mp.speech_adjust("chat", mp.chain_for("chat"), pure)
               == mp.chain_for("chat"))
@@ -106,8 +113,9 @@ def test_speech() -> None:
         check("tools offered: Sonnet", mp.speech_adjust("chat", c, tools) == c)
         check("tool round in history (escalated turn): Sonnet", mp.speech_adjust("chat", c, toolround) == c)
         check("turn marked deep by understanding (effort high): Sonnet", mp.speech_adjust("chat", c, deep) == c)
-        check("medium effort mark is still conversation: Haiku",
-              mp.speech_adjust("live", mp.chain_for("live"), mid)[:2] == HS)
+        with _Cfg(speech_models={"chat": "sonnet", "live": "haiku", "yasam": "sonnet"}):
+            check("medium effort mark is still conversation: Haiku (live explicitly set to haiku)",
+                  mp.speech_adjust("live", mp.chain_for("live"), mid)[:2] == HS)
         for p in ("understand", "kirmizi_cizgi", "critic", "mission_worker", "mission_planner", "kendi_plani", "gunluk"):
             ch = mp.chain_for(p)
             check(f"{p} untouched by the speech switch", mp.speech_adjust(p, ch, pure) == ch)
@@ -120,6 +128,13 @@ def test_speech() -> None:
             check("economy on: a path put back on Sonnet goes to Haiku by itself",
                   mp.speech_adjust("yasam", mp.chain_for("yasam"), pure)[:2] == HS)
             check("economy on: conversation with Eray is never downgraded", mp.speech_adjust("chat", c, pure) == c)
+        with _Cfg(speech_models={"chat": "sonnet", "live": "sonnet", "yasam": "sonnet"}):
+            mp.economy_on = lambda: True
+            check("economy on: live (spoken to Eray) is never downgraded either",
+                  mp.speech_adjust("live", mp.chain_for("live"), pure) == mp.chain_for("live"))
+            mp.economy_on = lambda: False
+        with _Cfg(speech_models={"chat": "sonnet", "live": "haiku", "yasam": "sonnet"}):
+            mp.economy_on = lambda: True
             check("economy on: tools still Sonnet", mp.speech_adjust("chat", c, tools) == c)
             mp.economy_haiku_enabled = lambda: False
             check("llm.economy_haiku off: the Sonnet choice stays Sonnet in economy mode",
@@ -127,7 +142,8 @@ def test_speech() -> None:
             mp.economy_on, mp.economy_haiku_enabled = (lambda: False), (lambda: True)
         with _Cfg(speech_models={"chat": "opus"}):
             check("a path can be moved up too", mp.speech_adjust("chat", c, pure)[0] == ("anthropic", O))
-        check("speech note names Haiku", "Haiku" in mp.speech_note())
+        with _Cfg(speech_models={"chat": "sonnet", "live": "haiku", "yasam": "sonnet"}):
+            check("speech note names Haiku", "Haiku" in mp.speech_note())
         with _Cfg(speech_models={"chat": "sonnet", "live": "sonnet", "yasam": "sonnet"}):
             check("speech note empty when nothing runs on Haiku", mp.speech_note() == "")
     finally:
@@ -158,13 +174,15 @@ def test_gateway_hook() -> None:
         gw._pick = lambda prov: slot
         gw._record = lambda *a, **k: None
         gw._prepare = lambda prov, purpose, kw: dict(kw)
-        gw.create("live", messages=[{"role": "user", "content": "selam"}])
+        with _Cfg(speech_models={"chat": "sonnet", "live": "haiku", "yasam": "sonnet"}):   # live put on Haiku on purpose
+            gw.create("live", messages=[{"role": "user", "content": "selam"}])
+        gw.create("live", messages=[{"role": "user", "content": "selam"}])   # shipped default: Sonnet
         gw.create("chat", messages=[{"role": "user", "content": "x"}], tools=[{"type": "function"}])
         gw.create("understand", messages=[{"role": "user", "content": "x"}])
         gw.create("chat", messages=[{"role": "user", "content": "x"}], model=S)
         gw.create("kirmizi_cizgi", messages=[{"role": "user", "content": "x"}])
-        check("gateway: pure live Haiku; tool chat, understand, explicit model, judge Sonnet",
-              got == [H, S, S, S, S])
+        check("gateway: live Haiku only when set so (default Sonnet); tool chat, understand, explicit model, judge Sonnet",
+              got == [H, S, S, S, S, S])
     finally:
         gw.build_chain, gw._pick, gw._record, gw._prepare = orig
 

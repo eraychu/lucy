@@ -59,7 +59,13 @@ def _kod_degisiklikleri(args: dict, b) -> str:
     del args, b
     from core.self_awareness import describe_own_code_changes
 
-    return describe_own_code_changes()
+    rapor = describe_own_code_changes()
+    try:   # her run history (how long she was off, test-driver turns): on demand here, not in every turn (audit 2026-12-13)
+        from core import self_knowledge
+
+        return rapor + "\n\n" + self_knowledge.run_history()
+    except Exception:  # noqa: BLE001 - the code-change report stands without it
+        return rapor
 
 
 ARACLAR = (

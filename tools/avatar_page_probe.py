@@ -153,6 +153,7 @@ INIT_JS = r"""
     return (h >>> 0) / 4294967296;
   };
   // Virtual clock: performance.now and requestAnimationFrame belong to the probe.
+  window.__lucyFullRate = true;   // the page's frame budget (frameBudget.js) must not wait on real timers under a virtual clock
   let vt = 1000; const q = [];
   performance.now = () => vt;
   window.requestAnimationFrame = (cb) => { q.push(cb); return q.length; };

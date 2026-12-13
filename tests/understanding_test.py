@@ -268,6 +268,15 @@ def context_pack():
     check("anlatim_acik" in text and "x.txt" in text and "YouTube" in text and "tarih" in ctx,
           "kipler, konuşma, ekran, tarih")
     check(len(text) < 4000, f"bağlam kısa ({len(text)} karakter)")
+    # chat eval 2026-12-14: a reference eight messages back ("deniz kaç yaşındaydı demiştim") must still be in view;
+    # older lines are shorter, the newest keep their wording
+    long_chat = [("user" if i % 2 == 0 else "assistant", f"m{i} " + "x" * 400) for i in range(24)]
+    rows = C.build(collectors={"recent": lambda: long_chat})["son_konusma"]
+    check(len(rows) == C.RECENT_TURNS and rows[0]["soz"].startswith("m4 ") and rows[-1]["soz"].startswith("m23 "),
+          f"son_konusma: son {C.RECENT_TURNS} mesaj, sırayla")
+    check(all(len(r["soz"]) == C.OLDER_CAP for r in rows[:-C.RECENT_FULL])
+          and all(len(r["soz"]) == C.RECENT_CAP for r in rows[-C.RECENT_FULL:]), "eski satırlar kısa, son satırlar tam")
+    check(C.RECENT_TURNS >= 16, "anlama en az 8 alışverişi görür")
     P.reset_for_tests()
 
 

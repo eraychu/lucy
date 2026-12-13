@@ -181,7 +181,7 @@ def _start_understanding(text, hints=None, running=None):
                 turn_facts.note(text, anlam)
                 if not claudetest.active(text):   # a developer test command is no overheard conversation
                     from core.understanding import overheard   # words not said to her stay as a fact she heard
-                    overheard.note(text, anlam, spoken=kaynak == "voice")
+                    overheard.remember(overheard.note(text, anlam, spoken=kaynak == "voice"), anlam)   # side table (12-13)
             _lat_mark("anlam_model_done")   # measurement only: the model call returned (latency record, 6e)
             if anlam is not None:
                 box["applied"] = _apply_changes(anlam, text, running=running)
@@ -569,6 +569,33 @@ def _addressee_fact(anlam) -> str:
             "bununla ilgili de olabilir.")
 
 
+def _keep_in_history(text, line, anlam=None, his_row=True) -> None:
+    """A question she ASKED outside the brain's turn is part of the conversation: his words and her line go to the chat
+    history like any exchange, so his answer next turn is read with both (chat eval 2026-12-14: the voice gate stops the
+    brain before anything is written, so the history skipped the exchange and his "evet sana, 12 demiştim" came with no
+    question in front of it). His row: plain when the understanding read the words as his to her, the marked unclear-
+    addressee row (`chat_escape.save_unsure`) when it could not tell, none when they were said to someone else; skipped
+    when the newest row already holds the same words (the brain wrote them before it stopped). No learning from either."""
+    try:
+        from core.turn import chat_escape
+        from memory.database import get_history, save_message
+
+        if his_row and str(text or "").strip():
+            newest = get_history(limit=1)
+            if not (newest and newest[-1].get("role") == "user"
+                    and str(newest[-1].get("content") or "").strip() == str(text).strip()):
+                if anlam is None or not chat_escape.foreign_words(anlam, text):
+                    save_message("user", str(text))
+                else:
+                    ev = threading.Event()
+                    ev.set()
+                    chat_escape.save_unsure({"ev": ev, "anlam": anlam}, str(text), save_message)
+        if str(line or "").strip():
+            save_message("assistant", str(line))
+    except Exception:  # noqa: BLE001 — the history store is foreign (SQLite); the question was still asked
+        _swallowed()
+
+
 def _ask_clarification(anlam, text, speaker=None, note="", said=""):
     """Netleştirme kapısı (ses ve yazılı yol; A3c): iş isteyen ama emin olunamayan söz ya da hangi işten vazgeçildiği
     belli olmayan söz → iş YAPILMAZ, Lucy kendi sözüyle sorar; soru Bekleyen Sorular'a açılır, Eray'ın cevabı bu
@@ -611,6 +638,7 @@ def _ask_clarification(anlam, text, speaker=None, note="", said=""):
         return line
     print(f"\nLUCY (NETLEŞTİRME) > {line}")
     send_chat("assistant", line)
+    _keep_in_history(text, line, anlam, his_row=not said)
     if speaker is not None:
         # She already spoke this turn (`said`): the question must not cut that clip. While it plays `_say(interrupt=False)`
         # parks the line (the ledger / pending question are already open) and the loop speaks it once she is quiet (MF2).

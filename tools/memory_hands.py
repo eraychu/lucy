@@ -5,7 +5,8 @@
   this write (ADR: a command is not proof of success).
 - `memory_lookup(sorgu, kaynak="hepsi")`: read-only search over the work records — conversation messages, session
   summaries and memory facts — so Lucy can honestly look up a detail that faded from her emotional memory ("dilimin
-  ucunda"). Ranking is token overlap after Turkish folding (formatting/search work, not a decision — ADR-043).
+  ucunda"). Ranking is token overlap after Turkish folding, joined by the facts nearest by meaning
+  (`entity_embeddings`, the recall store) for a fact worded unlike the question (search work, not a decision, ADR-043).
 
 - `recall_period(baslangic, bitis, konu, turler)` (`hatirla` tool): a past day / period from her own records (messages,
   summaries, diary, life-loop journal, missions) as a dated digest with provenance tags and a coverage line per day.
@@ -149,6 +150,55 @@ def _bilgiler(tokens):
 
 _KAYNAK_FN = {"konusmalar": _konusmalar, "ozetler": _ozetler, "bilgiler": _bilgiler}
 
+SEM_MAX = 5          # engineering: facts the meaning search adds
+SEM_FLOOR = 0.55     # engineering: below this cosine a fact is not near the question at all (gemini-embedding-001)
+SEM_BAND = 0.06      # engineering: facts within this of the nearest one (its similarities are compressed, ~0.5-0.75)
+
+
+def _anlamsal(q: str) -> list:
+    """Facts nearest the question by meaning (`entity_embeddings`, the store recall uses): for a question whose words
+    are not in the record ("şehrim neresi" vs "konumu: Hatay"). [] without a query vector or embeddings."""
+    from memory import knowledge, retrieval
+
+    knowledge.initialize_knowledge()
+    with knowledge.connect() as db:
+        ids, mat = retrieval._embedding_matrix(db)
+        if mat is None or not ids:
+            return []          # no stored vectors: no network call for a query vector either
+        vec = retrieval.embed_query(q)
+        if vec is None:
+            return []
+        sims = mat @ vec
+        order = sorted(range(len(ids)), key=lambda i: -float(sims[i]))[:SEM_MAX]
+        best = float(sims[order[0]])
+        pick = [(ids[i], float(sims[i])) for i in order if float(sims[i]) >= max(SEM_FLOOR, best - SEM_BAND)]
+        if not pick:
+            return []
+        rows = {r["id"]: r for r in db.execute(
+            f"SELECT id, name, entity_type, description, metadata_json, updated_at FROM entities WHERE id IN "
+            f"({','.join('?' for _ in pick)})", [i for i, _s in pick]).fetchall()}
+    out = []
+    for eid, _sim in pick:
+        r = rows.get(eid)
+        if r is None:
+            continue
+        arsiv = " (arşivde)" if '"archived"' in str(r["metadata_json"] or "") else ""
+        out.append((0, str(r["updated_at"] or ""), f"bilgi #{r['id']} [{r['entity_type']}]{arsiv}, anlamca yakın",
+                    f"{r['name']}: {r['description'] or ''}"))
+    return out
+
+
+def _kimlik(etiket: str) -> str:
+    """'bilgi #49 [other] (arşivde), anlamca yakın' -> 'bilgi #49 [other]' (one record listed once)."""
+    return etiket.split(",")[0].split(" (")[0]
+
+
+def _icerik(q: str) -> list[str]:
+    """The query's content tokens (its question words dropped: they are not what a record would contain)."""
+    from memory.retrieval import STOPWORDS, normalize_tr
+
+    return _tokens(" ".join(w for w in normalize_tr(q).split() if w not in STOPWORDS))
+
 
 def memory_lookup(sorgu: str, kaynak: str = "hepsi") -> str:
     q = " ".join(str(sorgu or "").split())
@@ -170,7 +220,25 @@ def memory_lookup(sorgu: str, kaynak: str = "hepsi") -> str:
         except Exception as exc:  # noqa: BLE001 — one unreadable source must not hide the others; reported below
             _swallowed()
             errors.append(f"{ad} okunamadı ({type(exc).__name__})")
-    hits = sorted(hits, key=lambda h: (h[0], h[1]), reverse=True)[:MAX_SONUC]
+    hits = sorted(hits, key=lambda h: (h[0], h[1]), reverse=True)
+    # Word overlap alone misses a fact worded differently ("şehrim" vs "konumu: Hatay"; "oyunlarım" vs "Valorant
+    # oynamıyordu"), and a conversation that only repeats the question is not an answer. So the facts nearest by meaning
+    # join: after the facts / summaries that hold every content word of the question (a strong word match), before the
+    # rest; with no strong match they lead.
+    if k in ("hepsi", "bilgiler"):
+        try:
+            sem = _anlamsal(q)
+        except Exception as exc:  # noqa: BLE001 — the meaning search is a second path; the word hits still stand
+            _swallowed()
+            sem = []
+            errors.append(f"anlam araması okunamadı ({type(exc).__name__})")
+        icerik = _icerik(q) or tokens
+        guclu = [h for h in hits if not h[2].startswith("konuşma") and _score(icerik, h[3]) >= len(icerik)]
+        ids = {_kimlik(h[2]) for h in guclu}
+        sem = [h for h in sem if _kimlik(h[2]) not in ids]
+        ids |= {_kimlik(h[2]) for h in sem}
+        hits = guclu + sem + [h for h in hits if _kimlik(h[2]) not in ids]
+    hits = hits[:MAX_SONUC]
     tail = f" Not: {'; '.join(errors)}." if errors else ""
     if not hits:
         return f"SONUÇ YOK: kayıtlarda «{q}» ile ilgili bir şey bulunamadı ({k}).{tail}"

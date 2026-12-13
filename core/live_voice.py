@@ -63,7 +63,10 @@ def _mood_now() -> tuple[str, str]:
 # Bağlam parçası okunamazsa sessizce atlanır (dar istisna; tepki bağlamsız da doğabilir).
 _CTX_ERRORS = (ImportError, OSError, sqlite3.Error, ValueError, TypeError, KeyError, AttributeError, RuntimeError)
 # Mühendislik: bağlam bloğu tepkiyi boğmasın diye parçalar kısaltılır (söz uzunluğu sınırı DEĞİL).
-_GECMIS_ADET = 4
+# 4 messages left her live lines blind to anything said two exchanges ago: a clarification asked mid-chat ("deniz kaç
+# yaşındaydı demiştim", chat eval 2026-12-14) answered "bende kayıt yok, önceki cevabımı uydurmuştum" while the
+# answer sat 8 messages up. A live line is a line of the same conversation: it sees as much of it as the understanding.
+_GECMIS_ADET = 16
 _GECMIS_KARAKTER = 200
 _EKRAN_KARAKTER = 300
 
@@ -489,6 +492,55 @@ def generate_live_reaction(event_context: str, fallback: str = "", cache_key: st
         line = _voiced(line)
     _remember_recent(line)
     return line
+
+
+_CUT_SENT_RE = re.compile(r"(?<=[.!?])(?<!\.\.)\s+|\n+")   # sentence count only (format work; same cut as the speaker's)
+
+
+def cut_facts(cut: dict | None, tail=(), heard=(), now_mono: float | None = None, now_wall: float | None = None) -> str:
+    """The facts of a barge-in cut, for her choice of what (if anything) to say next (`after_cut`). `cut`: the speaker's
+    interrupt record (`remaining` from the cut word on, `spoken_part`, `last_said`, `said_n` clips fully said, `at` wall
+    time); `tail`: sentences composed after the cut, never spoken; `heard`: what Eray said meanwhile, oldest first
+    (`text`, monotonic `at`, `gloss` = the understanding's reading). Facts only: no menu of moves, no length cap (ADR-073,
+    ADR-044); the spoken-medium fact is stated as a fact."""
+    cut = cut or {}
+    now_mono = time.monotonic() if now_mono is None else now_mono
+    now_wall = time.time() if now_wall is None else now_wall
+    unsaid = " ".join(p.strip() for p in [str(cut.get("remaining") or "")] + [str(t or "") for t in tail] if p.strip())
+    said_n = int(cut.get("said_n") or 0)
+    total = said_n + len([p for p in _CUT_SENT_RE.split(unsaid) if p.strip()])
+    last_heard = str(cut.get("spoken_part") or cut.get("last_said") or "").strip()
+
+    def _ago(sec: float) -> str:
+        sec = max(0.0, float(sec))
+        return "az önce" if sec < 1.5 else f"{int(round(sec))} sn önce"
+
+    parts = ["Eray'a sesli bir cevap veriyordun; o araya girince sesin kesildi"
+             + (f" ({_ago(now_wall - float(cut['at']))})" if cut.get("at") else "")
+             + (f": cevabın {total} cümlesinin {said_n + 1}. cümlesindeydin." if total else ".")]
+    if last_heard:
+        parts.append(f"Kesildiğin yerde ağzından çıkan son parça: «{last_heard}».")
+    if unsaid:
+        parts.append(f"Söylenmeden kalan kısım (kendi taslağın): «{unsaid}».")
+    said = []
+    for h in heard or ():
+        line = f"«{str(h.get('text') or '').strip()}» ({_ago(now_mono - float(h.get('at') or now_mono))}"
+        gloss = str(h.get("gloss") or "").strip()
+        said.append(line + (f"; anlaman: {gloss})" if gloss else ")"))
+    if said:
+        parts.append("Eray'ın o zamandan beri söyledikleri: " + "; ".join(said) + ". Ondan sonra bir şey demedi.")
+    parts.append("Şimdi ne söyleyeceğin, ya da bir şey söyleyip söylemeyeceğin senin kararın; taslağı aynen okumak "
+                 "zorunda değilsin. Sesle söylenen uzun bir cevap okunmaz, dinlenir: Eray onu göz gezdirip atlayamaz, "
+                 "yalnız sözünü keserek durdurabilir. Bir şey söylemeyeceksen yalnız [SESSIZ] yaz.")
+    return " ".join(parts)
+
+
+def after_cut(cut: dict | None, tail=(), heard=()) -> str:
+    """Her line after a barge-in cut (2026-12-13 voice harness: "dur bi saniye" mid-answer came back ~11 s later as the
+    verbatim rest of the answer in ONE 41 s clip — code had chosen her words). Code gives her the facts (`cut_facts`;
+    the screen, her recent lines and the conversation ride in `context_block`); she continues, sums up, asks or lets it go
+    in words made now. '' = she says nothing now (or nothing could be made: no canned line)."""
+    return generate_live_reaction(cut_facts(cut, tail, heard))
 
 
 def _untagged(raw: str) -> str:

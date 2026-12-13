@@ -458,35 +458,133 @@ def retrieve_memory(query, max_entities=6, max_neighbors=8, context="", timing=N
     return {"entities": top_entities + neighbors, "relations": relations}
 
 
+# Her stable picture of Eray (audit 12-13 cause 3: "Şehrini bilmiyorum" while the DB held "Hatay, İskenderun"): the facts
+# about him that do not depend on what this turn asks lead the [HAFIZA] section, so a cap (it cuts the tail) never drops
+# them first. Chosen by the learner's own structure, not by words: entities linked to the "Eray" entity, the people,
+# habits and skills he has, and the facts linked to one of his habits (the rank of a game he plays). Engineering sizes.
+PROFILE_TYPES = ("person", "habit", "skill")
+PROFILE_SKIP_TYPES = ("event", "project", "system", "finance")   # transient or work items, not who he is
+PROFILE_MAX_CHARS = 4000   # engineering: the compact profile lines (the retrieved records follow in full)
+PROFILE_DESC = 110         # engineering: one compact profile line's description
+
+
+def profile_entities() -> list[dict]:
+    """Active stable facts about Eray, newest first (see the comment above). [] on any read error."""
+    try:
+        initialize_knowledge()
+        with connect() as db:
+            rows = [dict(r) for r in db.execute(
+                "SELECT id, name, entity_type, description, metadata_json, updated_at FROM entities").fetchall()]
+            rels = db.execute("SELECT source_entity_id, target_entity_id FROM relations").fetchall()
+    except sqlite3.Error:
+        return []
+    by_id = {}
+    for r in rows:
+        r["_meta"] = _parse_metadata(r.get("metadata_json"))
+        r["status"] = r["_meta"].get("status", "active")
+        if r["status"] != "historical":
+            by_id[r["id"]] = r
+    eray = {i for i, r in by_id.items() if normalize_tr(r["name"]) == "eray"}
+    links = [(int(a), int(b)) for a, b in rels]
+    linked = {b for a, b in links if a in eray} | {a for a, b in links if b in eray}
+    keep = {i for i, r in by_id.items() if i in eray
+            or (r["entity_type"] in PROFILE_TYPES)
+            or (i in linked and r["entity_type"] not in PROFILE_SKIP_TYPES)}
+    habits = {i for i in keep if by_id[i]["entity_type"] == "habit"}
+    of_habit = {o for a, b in links for h, o in ((a, b), (b, a))
+                if h in habits and o in by_id and by_id[o]["entity_type"] == "other"}
+    keep |= of_habit
+
+    def group(i: int) -> int:
+        """Who he is (facts linked to him) -> what he does (habits, their facts) -> his people -> his preferences."""
+        t = by_id[i]["entity_type"]
+        if i in eray:
+            return 4
+        if i in linked and t not in ("habit", "person", "preference"):
+            return 0
+        if t == "habit" or i in of_habit:
+            return 1
+        if t == "person":
+            return 2
+        return 3
+
+    newest = sorted(keep, key=lambda i: str(by_id[i].get("updated_at") or ""), reverse=True)
+    return [by_id[i] for i in sorted(newest, key=group)]   # stable: newest first inside a group
+
+
+def _short(text: str, n: int) -> str:
+    t = " ".join(str(text or "").split())
+    if len(t) <= n:
+        return t
+    cut = t[:n].rsplit(" ", 1)[0]
+    return (cut or t[:n]) + "…"
+
+
+def _entity_line(entity: dict, compact: bool = False) -> str:
+    desc = entity.get("description") or "Açıklama yok."
+    when = _record_age(entity.get("updated_at"))
+    old = ", ESKİ BİLGİ" if entity.get("status", "active") == "historical" else ""
+    if compact:
+        return f"- {entity['name']} ({when}): {_short(desc, PROFILE_DESC)}"
+    meta = entity.get("_meta") or {}
+    history = meta.get("history") or []
+    hist_note = ""
+    if history:
+        last_old = history[-1].get("description", "")
+        if last_old:
+            hist_note = f" | önceki kayıt: {last_old}"
+    return f"- {entity['name']} ({when}{old}): {desc}{hist_note}"
+
+
+def _asks_anything(query) -> bool:
+    """The same skip rule as `retrieve_memory` (a greeting / empty text asks nothing of her memory)."""
+    cleaned = normalize_tr((query or "").strip(".,!?… "))
+    return bool(cleaned) and cleaned not in TRIVIAL_SKIP and bool(tokenize(query))
+
+
 def format_memory_context(query, max_entities=6, max_neighbors=8, context="", timing=None):
     data = retrieve_memory(query, max_entities=max_entities, max_neighbors=max_neighbors, context=context,
                            timing=timing)
     entities = data["entities"]
     relations = data["relations"]
+    profile = profile_entities() if _asks_anything(query) else []
 
-    if not entities:
+    if not entities and not profile:
         return ""
 
     # 2026-12-08 (live review): every record was labelled "güncel" with a raw UTC stamp, so "şu anki Gold 1 rank'ı"
     # written 9 days earlier reached her as the present ("Gold 1'de kafayı yeme" to a man about to play another game).
     # A memory is now given as what it is: something written on a day, with its age; its "bugün / şu an" are that day's.
+    # 2026-12-14 (chat eval O2): the "inventions" were real records shown every turn (the profile) and pulled into talk
+    # they had nothing to do with ("Men's Physique" on a 5 km run, then on salty pasta). What a record is, said plainly:
+    # background she knows him by, its exact words the limit of what she knows.
     lines = ["[HAFIZA — Eray hakkında kayıtlı bildiklerin; her kayıt yazıldığı günün bilgisidir, içindeki «bugün», "
-             "«şu an» o günü anlatır; kaydın yaşı yanında yazar.]"]
+             "«şu an» o günü anlatır; kaydın yaşı yanında yazar. Bunlar onu tanıdığın arka plan: konuşulan şeye "
+             "değmeyen bir kayıt söze girmez. Bildiğin, kaydın kendi söylediği kadardır; kaydın söylemediği bir "
+             "ayrıntıyı tamamlamazsın, emin değilsen öyle söylersin.]"]
 
+    # Stable facts first: those this turn retrieved in full, then the rest of the profile compact (bounded); then the
+    # other retrieved records. Each record appears once.
+    prof_ids = {p["id"] for p in profile}
+    shown: set = set()
     for entity in entities:
-        desc = entity.get("description") or "Açıklama yok."
-        when = _record_age(entity.get("updated_at"))
-        old = ", ESKİ BİLGİ" if entity.get("status", "active") == "historical" else ""
-
-        meta = entity.get("_meta") or {}
-        history = meta.get("history") or []
-        hist_note = ""
-        if history:
-            last_old = history[-1].get("description", "")
-            if last_old:
-                hist_note = f" | önceki kayıt: {last_old}"
-
-        lines.append(f"- {entity['name']} ({when}{old}): {desc}{hist_note}")
+        if entity["id"] in prof_ids and entity["id"] not in shown:
+            lines.append(_entity_line(entity))
+            shown.add(entity["id"])
+    used = 0
+    for p in profile:
+        if p["id"] in shown:
+            continue
+        line = _entity_line(p, compact=True)
+        if used + len(line) > PROFILE_MAX_CHARS:
+            break
+        lines.append(line)
+        used += len(line) + 1
+        shown.add(p["id"])
+    for entity in entities:
+        if entity["id"] not in shown:
+            lines.append(_entity_line(entity))
+            shown.add(entity["id"])
 
     if relations:
         lines.append("Bağlantılar: " + "; ".join(

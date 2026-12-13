@@ -67,27 +67,52 @@ def at_rms(rms: float, seed: int = 7) -> bytes:
     return to_wav((x * k).astype(np.float32))
 
 
+def dbfs(rms: float) -> float:
+    return 20 * math.log10(rms)
+
+
 def test_reference_is_her_typical_level() -> None:
-    """Rehearsal 2026-12-08: 81 clips measured median +4.3 dB above the old 0.118 reference (range -14.1 .. +7.4), so the
-    old reference turned every normal clip down ~4 dB to one identical level. The reference is her typical level now."""
-    check("TARGET_RMS is the measured median of the 81 clips (0.118 * 10^(4.3/20) = 0.194 -> 0.19)",
+    """Rehearsal 2026-12-08: 81 clips measured median +4.3 dB above the old 0.118 reference, so the typical RAW Fish clip is
+    0.19 (-14.4 dBFS). 2026-12-13 (Eray: "sürekli bağırıyor"): 583 logged clips came out of the playback at exactly that
+    level (-14.4 dBFS, 43 % of them through the soft limiter) - a shout at any normal listening level. The raw reference stays
+    (it is what `raw_db` is measured against); the OUTPUT now follows a compression curve to about -18 dBFS."""
+    check("TARGET_RMS is still the typical RAW clip (0.118 * 10^(4.3/20) = 0.194 -> 0.19)",
           abs(loudness.TARGET_RMS - 0.118 * 10 ** (4.3 / 20)) < 0.01 and loudness.TARGET_RMS == 0.19, str(loudness.TARGET_RMS))
-    typical = at_rms(0.194)
+    check("her normal playback level is a conversational -18 dBFS (-17.5 .. -20), not -14.4", -20.0 <= loudness.NORMAL_OUT_DB <= -17.5,
+          f"{loudness.NORMAL_OUT_DB:.2f}")
+    typical = at_rms(0.19)
     out, info = loudness.condition(typical, level=100)
-    check("a typical clip passes nearly unchanged (within 0.5 dB)", abs(db(active(out)[0], active(typical)[0])) < 0.5, str(info))
-    check("raw_db of the typical clip is about 0 (the fact lines now talk about hotter-than-typical)", abs(info["raw_db"]) < 0.5,
+    check("a typical raw clip is played at her normal level (+-0.7 dB of NORMAL_OUT_DB)",
+          abs(dbfs(active(out)[0]) - loudness.NORMAL_OUT_DB) < 0.7, f"{dbfs(active(out)[0]):.2f}")
+    check("raw_db of the typical clip is about 0 (hotter/softer than typical is measured against it)", abs(info["raw_db"]) < 0.5,
           str(info["raw_db"]))
-    old_ref = at_rms(0.118)
-    out, _i = loudness.condition(old_ref, level=100)
-    check("a clip at the old reference (0.118) is untouched, not lifted", abs(db(active(out)[0], active(old_ref)[0])) < 0.05)
-    hot = at_rms(0.277)   # the hottest clip of the 81 (+7.4 dB over 0.118)
+    check("the typical clip does not touch the limiter any more (was 43 % of the clips)", not info["limited"], str(info))
+    # the logged range of the Fish clips (absolute active RMS, 12-08 + 12-12): p5 -19.2, median -14.1, p95 -11.4, max -9.4 dBFS
+    outs = {}
+    for name, d in (("p5", -19.2), ("median", -14.1), ("p95", -11.4), ("max", -9.4)):
+        o, i = loudness.condition(at_rms(10 ** (d / 20)), level=100)
+        outs[name] = dbfs(active(o)[0])
+        check(f"logged clip {name} ({d} dBFS) plays at -22 .. -16.5 dBFS and without the limiter",
+              -22.0 <= outs[name] <= -16.5 and not i["limited"], f"{outs[name]:.2f} {i['limited']}")
+    check("a hot clip is pressed harder than a normal one (the 4.7 dB between median and max shrinks to under 2 dB)",
+          0 < outs["max"] - outs["median"] < 2.0, f"{outs['max'] - outs['median']:.2f}")
+    check("…but the dynamics are kept: a quieter clip still plays quieter than a hot one", outs["p5"] < outs["median"] < outs["max"])
+    soft = at_rms(0.05)   # -26 dBFS: below the comfort level, a soft delivery
+    out, _i = loudness.condition(soft, level=100)
+    check("a clip below the comfort level (a soft delivery) is untouched, not lifted", abs(db(active(out)[0], active(soft)[0])) < 0.05)
+    check("the curve never turns a clip up", all(loudness._curve_db(d) <= d + 1e-9 for d in range(-60, 1)))
+    check("the curve rises with the input (a louder raw clip is never played quieter)",
+          all(loudness._curve_db(d + 1) > loudness._curve_db(d) for d in range(-60, 0)))
+    hot = at_rms(0.4)   # -8 dBFS: far hotter than any logged clip
     out, info = loudness.condition(hot, level=100)
-    check("the hottest measured clip comes down to the typical level", abs(db(active(out)[0], loudness.TARGET_RMS)) < 0.5
-          and 2.5 < -db(info["gain"], 1.0) < 4.0, f"{info['gain']:.2f} {db(active(out)[0], loudness.TARGET_RMS):.2f}")
+    check("even a clip far hotter than any logged one stays under -15 dBFS", dbfs(active(out)[0]) < -15.0, f"{dbfs(active(out)[0]):.2f}")
+    # the simulated limiter rate on the logged clips: raw peak ~0.95 at the logged level, level 100
+    check("her highest setting (150) is what drives the limiter, not level 100",
+          loudness.condition(at_rms(0.19), level=150)[1]["out_peak"] > loudness.condition(at_rms(0.19), level=100)[1]["out_peak"])
     # two normal clips of different strength stay different (they used to be flattened to one level)
-    a, b = at_rms(0.15, seed=8), at_rms(0.19, seed=9)
+    a, b = at_rms(0.08, seed=8), at_rms(0.19, seed=9)
     (oa, _x), (ob, _y) = loudness.condition(a, level=100), loudness.condition(b, level=100)
-    check("normal clips of different strength keep their difference", abs(db(active(ob)[0], active(oa)[0]) - db(0.19, 0.15)) < 0.5)
+    check("normal clips of different strength keep their difference", dbfs(active(ob)[0]) > dbfs(active(oa)[0]) + 3.0)
 
 
 def test_normalisation() -> None:
@@ -98,8 +123,9 @@ def test_normalisation() -> None:
     ol, il = loudness.condition(loud, level=100)
     (aq, pq), (al, pl) = active(oq), active(ol)
     check("a quiet (soft) clip is NOT lifted: it stays at its own level (+-0.5 dB)", abs(db(aq, rq)) < 0.5, f"{db(aq, rq):.2f}")
-    check("a quiet clip stays well below her normal level", db(aq, loudness.TARGET_RMS) < -10, f"{db(aq, loudness.TARGET_RMS):.2f}")
-    check("loud clip is turned down to the target level (+-1 dB)", abs(db(al, loudness.TARGET_RMS)) < 1.0, f"{db(al, loudness.TARGET_RMS):.2f}")
+    check("a quiet clip stays well below her normal level", dbfs(aq) < loudness.NORMAL_OUT_DB - 8, f"{dbfs(aq):.2f}")
+    check("loud clip is pressed down to a conversational level (under -16 dBFS, above her normal)",
+          loudness.NORMAL_OUT_DB < dbfs(al) < -16.0, f"{dbfs(al):.2f}")
     check("never clips (peak stays under the ceiling)", max(pq, pl) <= loudness.CEIL + 1e-3 and max(pq, pl) < 1.0, f"{pq} {pl}")
     check("the loud clip was turned DOWN, the quiet one never UP (normalisation gain <= 1.0)",
           il["gain"] < 1.0 and iq["gain"] == 1.0 and loudness.MAX_GAIN == 1.0, f"{il['gain']:.2f} {iq['gain']:.2f}")
@@ -155,10 +181,12 @@ def test_setting_persists_and_hand() -> None:
     check("the level survives a restart (read from the preference file)", loudness.level_percent() == 40.0)
     check("the file really holds it", '"level": 40' in preferences.PATH.read_text(encoding="utf-8"))
     nxt = active(loudness.condition(to_wav(speechlike(0.6)))[0])[0]
-    check("the NEXT clip is played at the new level (no level passed)", abs(db(nxt, loudness.TARGET_RMS) - db(0.4, 1.0)) < 1.0,
-          f"{db(nxt, loudness.TARGET_RMS):.2f}")
+    full = active(loudness.condition(to_wav(speechlike(0.6)), level=100)[0])[0]
+    check("the NEXT clip is played at the new level (no level passed)", abs(db(nxt, full) - db(0.4, 1.0)) < 1.0,
+          f"{db(nxt, full):.2f}")
     out = loudness.hand(None)
     check("no level = read the current one", "%40" in out and "Windows" in out, out)
+    check("…and with no clip measured it says so instead of inventing one", "Henüz ölçülmüş" in out, out)
     out = loudness.hand(500)
     check("out of range is refused honestly and changes nothing", out.startswith("HATA") and loudness.level_percent() == 40.0, out)
     check("a non-number is refused", loudness.hand("çok").startswith("HATA"))
@@ -179,6 +207,14 @@ def test_setting_persists_and_hand() -> None:
     loudness.hand(100)
 
 
+def clip(raw_db: float, *, level: float = 100.0, limited: bool = False, sent: str = "Tamam.", expr_gain: float = 1.0, now: float,
+         out_rms: float | None = None) -> None:
+    """One recorded clip as the playback would write it (`out_rms` follows the real curve unless given)."""
+    out = loudness.expected_out_db(raw_db, level, 1.0) if out_rms is None else dbfs(out_rms)
+    loudness.record({"raw_db": raw_db, "gain": 1.0, "level": level, "judged": True, "limited": limited, "dur": 1.0,
+                     "out_rms": 10 ** (out / 20), "out_peak": 0.6, "raw_peak": 0.95}, sent=sent, expr_gain=expr_gain, now=now)
+
+
 def test_self_facts() -> None:
     loudness.reset_for_tests()
     preferences._cache.update(sig=None, data=None)
@@ -196,27 +232,53 @@ def test_self_facts() -> None:
                      "out_rms": 0.118, "out_peak": 0.6, "raw_peak": 0.95}, sent="[angry] Bak şimdi.", expr_gain=1.0, now=now)
     lines = self_facts.fact_lines(now + 5)
     check("a hot last clip is told: tone, raw excess, what the playback did (not in her first person)",
-          len(lines) == 1 and "angry" in lines[0] and "6 dB" in lines[0] and "normal düzeye indirildi" in lines[0]
+          len(lines) == 1 and "angry" in lines[0] and "6 dB" in lines[0] and "bastırıldı" in lines[0]
           and "indirdim" not in lines[0] and "az önce" in lines[0], str(lines))
-    loudness.record({"raw_db": 0.4, "gain": 1.0, "level": 100.0, "judged": True, "limited": False, "dur": 1.0}, sent="[calm] Tamam.",
-                    expr_gain=0.85, now=now)
-    check("a clip with nothing to say adds no line", self_facts.fact_lines(now + 5) == [])
-    # a soft delivery stays soft under the new playback: at level 150 it is still BELOW normal, so no "above normal" claim
+    loudness.reset_for_tests(); loudness.mark_ready()
+    clip(0.4, sent="[calm] Tamam.", expr_gain=0.85, now=now)
+    check("a typical clip with nothing to say adds no line", self_facts.fact_lines(now + 5) == [])
+    loudness.reset_for_tests(); loudness.mark_ready()
+    clip(5.0, now=now)   # the hottest logged clip (-9.4 dBFS raw = +5 dB over typical raw) at level 100: pressed to about -16.9 dBFS
+    lines = self_facts.fact_lines(now + 5)
+    check("the hottest logged clip at level 100 is not claimed to play above normal (the curve alone does not shout)",
+          not any("çalma düzeyi" in x or "belirgin yüksek çalındı" in x or "sınırlayıcı" in x for x in lines), str(lines))
+    # a soft delivery stays soft under the playback: at level 150 it is still BELOW normal, so no "above normal" claim
+    loudness.reset_for_tests(); loudness.mark_ready()
     loudness.set_level(150)
-    loudness.record({"raw_db": -8.0, "gain": 1.0, "level": 150.0, "judged": True, "limited": False, "dur": 1.0}, sent="[whisper] Tamam.",
-                    expr_gain=1.0, now=now)
+    clip(-8.0, level=150.0, sent="[whisper] Tamam.", now=now)
     lines = self_facts.fact_lines(now + 5)
     check("a whispered clip at level 150 is not claimed to be above normal", len(lines) == 1 and "yüksek ayarlı" in lines[0], str(lines))
-    loudness.record({"raw_db": 0.0, "gain": 1.0, "level": 150.0, "judged": True, "limited": False, "dur": 1.0}, sent="Tamam.",
-                    expr_gain=1.0, now=now)
+    loudness.reset_for_tests(); loudness.mark_ready()
+    clip(0.0, level=150.0, now=now)
     lines = self_facts.fact_lines(now + 5)
     check("a normal clip at level 150 really plays above normal: said", len(lines) == 2 and "4 dB üstündeydi" in lines[1], str(lines))
+    # a run of hot sentences (what she did not see before: she denied shouting while the clips were hot)
     loudness.set_level(100)
-    loudness.record({"raw_db": 6.2, "gain": 0.5, "level": 100.0, "judged": True, "limited": False, "dur": 2.0}, sent="[angry] x", now=now)
-    check("a stale clip is not told", self_facts.fact_lines(now + loudness.FRESH_SEC + 5) == [])
+    loudness.reset_for_tests(); loudness.mark_ready()
+    for k in range(5):
+        clip(0.0, level=150.0 if k % 2 else 100.0, limited=k == 3, now=now + k)
+    lines = self_facts.fact_lines(now + 6)
+    check("a run of loud sentences is told as a run with the limiter count",
+          len(lines) == 1 and "son 5 cümleden 2 tanesi" in lines[0] and "1 tanesinde tepe sınırlayıcı" in lines[0], str(lines))
+    txt = self_facts.measure_text(now + 6)
+    check("the voice hand's measurement carries the mean level, the hottest and the counts",
+          "5 cümle ölçüldü" in txt and "dBFS" in txt and "2 tanesi normalden belirgin yüksek" in txt and "1 tanesinde" in txt, txt)
+    check("…and is plain fact: no apology, no denial", "özür" not in txt.lower() and "bağırmıyorum" not in txt.lower())
+    loudness.set_level(100)
+    out = loudness.hand(None)
+    check("reading the voice hand returns the same measurement", "Son sözlerimin ölçümü" in out and "5 cümle ölçüldü" in out, out)
+    loudness.reset_for_tests(); loudness.mark_ready()
+    clip(0.0, limited=True, now=now)
+    lines = self_facts.fact_lines(now + 5)
+    check("one limiter hit on the last clip alone is told", len(lines) == 1 and "sınırlayıcı devreye girdi" in lines[0], str(lines))
+    check("a stale run is not told", self_facts.fact_lines(now + loudness.FRESH_SEC + 5) == [])
+    check("the recent window keeps at most RECENT_MAX clips",
+          (loudness.reset_for_tests(), [clip(0.0, now=now + k) for k in range(20)], len(loudness.recent_clips(now + 20)))[2] == loudness.RECENT_MAX)
+    loudness.reset_for_tests(); loudness.mark_ready()
     check("delivery tags are read out of the text that was sent", loudness.tags_of("[angry] Bak [pause] bu.") == ["angry", "pause"])
+    clip(3.5, sent="[angry] x", now=time.time())
     from core import self_knowledge
-    check("self_knowledge.facts carries the conditional voice lines", any("normal düzeye indirildi" in x for x in self_knowledge.facts()))
+    check("self_knowledge.facts carries the conditional voice lines", any("angry" in x and "bastırıldı" in x for x in self_knowledge.facts()))
     loudness.reset_for_tests()
 
 
@@ -229,6 +291,10 @@ def test_cleanup() -> None:
         check(f"emoji never reaches the TTS (fish={fish})", c("Güzel 😅 oldu 👍🏽 ❤️ ⭐ ⏰", fish) == "Güzel oldu")
         check(f"a tag family added tomorrow is stripped too (fish={fish})", c("Bak [yeni_aile: a, b] tamam", fish) == "Bak tamam")
         check(f"an unclosed control tag is dropped to the end (fish={fish})", c("Bak [mood: x, y", fish) == "Bak")
+        # audit 2026-12-13 (cause 5): 12-13 07:45 she opened a reply with «[tur: sakin, kısık ses]» (a delivery note in the
+        # control-tag shape); whatever the key, closed, unclosed or cut by a sentence split, it is never spoken
+        check(f"[tur: sakin, kısık ses] is never spoken (fish={fish})", c("[tur: sakin, kısık ses] Selam Eray.", fish) == "Selam Eray.")
+        check(f"an unknown delivery word in brackets is dropped (fish={fish})", c("Tamam [kısık ses] bakıyorum", fish) == "Tamam bakıyorum")
         check(f"a stray bracket is not spoken (fish={fish})", c("k719207] sonra [ ve", fish) == "k719207 sonra ve")
         check(f"a Markdown link keeps its words (fish={fish})", c("[şuna](http://x.y) bak", fish) == "şuna bak")
     check("a Fish delivery tag keeps its behaviour", c("Merhaba [sigh] ben [pause] buradayım", True) == "Merhaba [sigh] ben [pause] buradayım")

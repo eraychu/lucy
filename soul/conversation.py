@@ -84,6 +84,41 @@ def _pick_chunks(found: dict, limit: int = 3) -> list:
     return picked
 
 
+_LEAN_MIN_LINES = 12   # engineering: below this many lines a word count over them says nothing
+
+
+def _leaned_words(items: list, shown: set) -> list:
+    """Single words she leans on across all the lines handed in (the day's), by the number of lines carrying them. A
+    discourse word («zaten», «neyse») comes once or twice in ten lines, so the ten-line view never shows it, yet over an
+    evening it becomes a tic (chat eval 2026-12-14: 8 -> 14 in 86 replies after the persona's sharper tone). A fact
+    with its count; nothing is banned, nothing is a word list. The floor is the noticing threshold of this sense."""
+    if len(items) < _LEAN_MIN_LINES:
+        return []
+    day: dict = {}
+    for text, _at in items:
+        for w in {w for w in _toks(text) if len(w) >= 5}:
+            e = day.setdefault(_stem(w), [0, w])
+            e[0] += 1
+            e[1] = w
+    floor = max(4, math.ceil(len(items) * 0.1))
+    return [f"«{w}» ({n} cümlede)" for n, w in sorted(day.values(), key=lambda e: -e[0])
+            if n >= floor and _stem(w) not in shown][:3]
+
+
+def _span(items: list, now: float | None) -> str:
+    """"son N saat içinde " over the timed lines ("" when the lines carry no time)."""
+    timed = [a for _t, a in items if a]
+    if not timed:
+        return ""
+    try:
+        from core.memory_gist import duration_tr
+
+        t = time.time() if now is None else float(now)
+        return f"son {duration_tr(t - min(timed))} içinde "
+    except (ImportError, ValueError, TypeError):
+        return ""
+
+
 def variety_line(recent_lines, window: int = 10, now: float | None = None) -> str:
     """Facts about her own speech habits, seen from her recent lines (empty when nothing stands out).
 
@@ -117,10 +152,12 @@ def variety_line(recent_lines, window: int = 10, now: float | None = None) -> st
             e = words.setdefault(_stem(w), [0, w])
             e[0] += 1
             e[1] = w
-    often = [f"«{w}» ({n})" for n, w in sorted(words.values(), key=lambda e: -e[0])
-             if n >= max(3, need) and w not in opened][:3]
-    if often:
-        notes.append("sık dönen sözcüklerin: " + ", ".join(often))
+    often_w = [(n, w) for n, w in sorted(words.values(), key=lambda e: -e[0]) if n >= max(3, need) and w not in opened][:3]
+    if often_w:
+        notes.append("sık dönen sözcüklerin: " + ", ".join(f"«{w}» ({n})" for n, w in often_w))
+    lean = _leaned_words(items, {_stem(w) for w in opened} | {_stem(w) for _n, w in often_w})
+    if lean:
+        notes.append(_span(items, now) + "en çok dönen sözcüklerin: " + ", ".join(lean))
     chunks = _pick_chunks({**_chunks(items[-5:], 2, max(0, len(items) - 5)), **_chunks(items, 3)})
     if chunks:
         timed = [a for _t, a in items if a]

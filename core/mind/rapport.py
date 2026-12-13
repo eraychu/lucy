@@ -1368,6 +1368,27 @@ def _hold_line(h: dict, now: float, starts: list[float], full: bool = True) -> s
     return f"- {_safe(h['id'], 12)} «{_safe(h['soz'], _HOLD_WORDS)}» — {', '.join(first)}; " + "; ".join(tail)
 
 
+def _voice_line() -> str:
+    """Her real voice level as a fact beside the holds ("" when she has no voice in this process). A request about HOW she
+    speaks ("kısık, sakin, bağırmadan") has a real counterpart here: her output level (`voice/loudness`, persistent, applies
+    from her next clip) and the per-sentence delivery tags; keeping it is heard, so it needs no announcing. Before this the
+    request sat in every turn with nothing to do it with, and she SAID «sesim kısık, söz» in 12 replies (audit 2026-12-13)."""
+    try:
+        from voice import loudness
+
+        if not loudness.is_ready():
+            return ""
+        pct = loudness.level_percent()
+    except (ImportError, AttributeError, OSError, ValueError, TypeError):
+        _swallowed()
+        return ""
+    return (f"Konuşma sesinin düzeyi şu an normalin %{pct:.0f}'inde (100 = normal; kalıcı, Windows sesinden ayrı). Eray'ın ses "
+            "tarzıyla ilgili isteğinin (kısık, sakin, yüksek) gerçek karşılığı bu düzey ve cümle başına ses tonu etiketleridir "
+            "([whisper], [soft tone]); düzeyi `system_settings` action=voice level ile ayarlarsın, level vermeden okursan "
+            "son cümlelerinin ölçülmüş gerçek düzeyini de verir. Bu duyulur: ayarlandığını sözle söylemen onun için "
+            "fazladır.")
+
+
 def holds_lines(current: dict | None = None, now: float | None = None, hands: str = "", bound: bool = False,
                 more: str = "`kendim` aracıyla görürsün", shown_to: str = "") -> list[str]:
     """The holds as facts for her context (empty list = none: nothing is added to the turn): newest first, his words, when,
@@ -1390,8 +1411,9 @@ def holds_lines(current: dict | None = None, now: float | None = None, hands: st
     old = sum(1 for h in items if starts and h["at"] < starts[-1])   # said before this opening
     if old:
         head.append(f"Yeniden açıldın; bunlardan {old} tanesi önceki açılışlardan kaldı.")
+    voice = _voice_line()
     if bound:
-        room = _HOLDS_CHARS - sum(len(x) + 1 for x in head) - len(hands or _HOLD_HANDS)
+        room = _HOLDS_CHARS - sum(len(x) + 1 for x in head) - len(hands or _HOLD_HANDS) - len(voice)
         shown: list[str] = []
         for i, h in enumerate(items[:_STANDING_MAX]):
             ln = _hold_line(h, now, starts, full=i < _HOLD_FULL)
@@ -1406,6 +1428,8 @@ def holds_lines(current: dict | None = None, now: float | None = None, hands: st
         out.append(f"(+{len(items) - len(shown)} eski tutma" + (f": {more}" if more else " daha var") + ")")
     out.extend(tail)
     out.append(hands or _HOLD_HANDS)
+    if voice:
+        out.append(voice)
     return out
 
 

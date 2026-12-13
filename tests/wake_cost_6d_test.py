@@ -394,14 +394,17 @@ def giy_act_and_vision_route():
     from tools import vision as V
 
     calls: list = []
-    with patch.object(V, "GEMINI_API_KEY", "k"), patch.object(V, "OPENROUTER_API_KEY", "k"), \
+    # The outage route (D3, 2026-12-13: the Claude look answers first; these two cases are "Claude gave nothing").
+    with patch.object(V, "_look_with_claude", lambda *a, **kw: None), \
+            patch.object(V, "GEMINI_API_KEY", "k"), patch.object(V, "OPENROUTER_API_KEY", "k"), \
             patch.object(V, "_send_vision_request", lambda *a, **kw: calls.append("gemini") or "Ekranda bir video."), \
             patch.object(V, "_openrouter_vision", lambda *a, **kw: calls.append("openrouter") or "x"):
         V.reset_dead_for_tests()
         out = V.analyze_frame_fast("AAAA", "ne var?", max_tokens=32)
     check(out == "Ekranda bir video." and calls == ["gemini"],
           f"a small caption goes to the route that answers (Gemini key) first, OpenRouter (no credit) is not tried: {calls}")
-    with patch.object(V, "GEMINI_API_KEY", "k"), patch.object(V, "OPENROUTER_API_KEY", "k"), \
+    with patch.object(V, "_look_with_claude", lambda *a, **kw: None), \
+            patch.object(V, "GEMINI_API_KEY", "k"), patch.object(V, "OPENROUTER_API_KEY", "k"), \
             patch.object(V, "_send_vision_request", lambda *a, **kw: calls.append("gemini") or "EKRAN ANALİZ HATASI: x"), \
             patch.object(V, "_openrouter_vision", lambda *a, **kw: calls.append("openrouter") or "yedek"):
         V.reset_dead_for_tests()

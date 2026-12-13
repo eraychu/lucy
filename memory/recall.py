@@ -10,7 +10,8 @@ One read-only function over the records that exist per day. No model call, nothi
 The answer is a compact dated digest, one provenance tag per line (which store, when), bounded in size, with a
 coverage line per day ("12-08: 3 oturum, 41 söz · 12-09: kayıt yok") so she can say what she does NOT know.
 Words that were not clearly said to her (history rows marked `[kime olduğu belirsiz: …]`) are labelled as such and are
-never rendered as Eray's request. Output goes through the secret scrubber. Ranking for a topic is the folded token overlap
+never rendered as Eray's request; words heard beside her (`heard_words`, until a summary covers them) are labelled as not
+said to her. Output goes through the secret scrubber. Ranking for a topic is the folded token overlap
 of `tools/memory_hands` (formatting/search work, not a decision, ADR-043).
 """
 from __future__ import annotations
@@ -195,6 +196,15 @@ def _read_konusma(lo: float, hi: float, tokens, cov: _Cov) -> list[_Item]:
             score = mh._score(tokens, text) if tokens else 0
             out.append(_Item("konusma", t, day, f"konuşma {_dhm(t)}, {who}",
                              mh._snippet(tokens, text) if tokens else _clip(text, LINE_CHARS), score))
+    # Words heard beside her, not said to her (raw rows live until a session summary covers them; 2026-12-13).
+    for h in database.heard_rows(lo, hi, limit=SCAN_ROWS):
+        t, day = h["t"], _local_day(h["t"])
+        cov.add(day, "duyulan")
+        kime = overheard._KIME_TR.get(h["kime"], overheard._KIME_TR["belirsiz"])
+        text = f"{h['anlam']} («{h['soz']}»)" if h.get("anlam") else h["soz"]
+        score = mh._score(tokens, text) if tokens else 0
+        out.append(_Item("konusma", t, day, f"duyulan söz {_dhm(t)}, sana söylenmemişti ({kime}); Eray'ın isteği değil",
+                         mh._snippet(tokens, text) if tokens else _clip(text, LINE_CHARS), score))
     return out
 
 
@@ -388,6 +398,8 @@ def _coverage_text(c: dict[str, int], topic_hits: int | None) -> str:
     bits = []
     if c.get("soz"):
         bits.append(f"{c.get('oturum', 1)} oturum, {c['soz']} söz")
+    if c.get("duyulan"):
+        bits.append(f"{c['duyulan']} duyulan söz (sana söylenmemiş)")
     if c.get("ozet"):
         bits.append(f"{c['ozet']} özet")
     if c.get("ozet_yaklasik"):

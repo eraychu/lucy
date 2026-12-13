@@ -84,14 +84,26 @@ def runs_and_files():
     with patch.object(SK, "audio_output", lambda now=None: None):
         f = SK.facts(now=t0 + 1900)
     txt = "\n".join(f)
-    check("kapanış kaydı bırakmadan" in txt and "kapalıydın" in txt, f"a cut run is stated as cut: {txt}")
-    check("hiçbir şey görmedin" in txt, "while off she saw nothing")
+    check("kapanış kaydı bırakmadan" in txt, f"a cut run is stated as cut: {txt}")
+    # audit 2026-12-13 (cause 1): the gap length is not in every turn's context (it was voiced as a return greeting in 11 of
+    # 12 starts); the fact carries its meaning (Eray knows, not news) and where to read the detail
+    check("kapalıydın" not in txt.replace("Ne zamandır kapalıydın", "") and "hiçbir şey görmedin" not in txt
+          and "yaklaşık" not in txt, f"no duration in the per-turn fact: {txt}")
+    check("haber değil" in txt and "kendiliğinden anlatma" in txt and "inspect_own_code_changes" in txt,
+          f"the run history says what it means and where the detail is: {txt}")
+    hist = SK.run_history(now=t0 + 1900)
+    check("yaklaşık" in hist and "kapalıydın" in hist and "hiçbir şey görmedin" in hist and "kapanış kaydı bırakmadan" in hist,
+          f"the on-demand report carries the gap and what she missed: {hist}")
     check("bugün 2. kez" in txt or "2. kez" in txt, f"starts counted: {txt}")
     check("karakter dosyan" in txt and "b.py" in txt, f"changed files named, persona flagged: {txt}")
     with patch.object(SK, "audio_output", lambda now=None: None):
         said = "\n".join(SK.prompt_lines(now=t0 + 1900))
-    check("kapalıydın" in said and "b.py" not in said and "dosyalarından" not in said,
+    check("haber değil" in said and "yaklaşık" not in said and "b.py" not in said and "dosyalarından" not in said,
           f"ADR-062: the speaking prompt gets no changed-file line (on demand only): {said}")
+    from core.arac import sistem as _sistem
+    rapor = _sistem._kod_degisiklikleri({}, None)
+    check("AÇILIŞ GEÇMİŞİN" in rapor and "kapalıydın" in rapor,
+          f"inspect_own_code_changes carries the run history on demand: {rapor[-300:]}")
     # a clean end (restart flag present) is recorded as a restart
     base = TMP / "base"
     (base / "logs").mkdir(parents=True)
@@ -113,8 +125,12 @@ def driver_and_sound():
     with patch.object(SK, "audio_output", lambda now=None: ("Hoparlör (Realtek)", "hoparlör")), \
             patch.object(SK, "_ses_tercihi", lambda: "headphones"):
         txt = "\n".join(SK.facts(now=1060.0))
-    check("test sürücüsünden" in txt and "Eray'ın kendi sesi" in txt and "merhaba lucy" in txt,
-          f"driver turns are known as tests: {txt}")
+    check("test sürücüsünden" not in txt and "merhaba lucy" not in txt,
+          f"audit 2026-12-13 (cause 5): the driver line is not in every turn's context: {txt}")
+    check(SK.is_driver_text("merhaba lucy", now=1060.0), "provenance for code is unchanged")
+    hist = SK.run_history(now=1060.0)
+    check("test sürücüsünden" in hist and "Eray'ın kendi sesi" in hist and "merhaba lucy" in hist,
+          f"driver turns are known as tests on demand (a question about where a message came from): {hist}")
     check("«Hoparlör (Realtek)»" in txt and "kulaklığa göre ayarlı" in txt, f"where her voice goes: {txt}")
     check(SK._FORM[9].startswith("ekranın sesi"), "a monitor's output is not called headphones or speakers")
 

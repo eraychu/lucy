@@ -28,6 +28,13 @@ PAST_WORK_FACT = ("Bu cevapta ellerin henüz bilgisayarda hiçbir şey yapmadı;
 # Chat-lane instruction (part 2 of the static prompt); an escalated turn swaps it for TOOL_SYSTEM_ADDON (core/brain.py).
 # 2026-11-30 (ADR-043): the old regex gate on her reply ("açıldı" → tool lane) is gone; what it guarded is told to her as
 # a fact instead: this lane has no hands, so nothing was done this turn (recorded results from context may be reported).
+# Voice mode, tool lane (eval 2026-12-13 g2: a web answer came out as a bold bullet list read aloud). The chat lane's spoken
+# form lives in the static `[SESLİ MOD]` part; a tool turn writes its answer after long tool results, so the same rule is
+# also said in the turn's dynamic block (no cache cost: that block changes every turn). Format rule, not her words.
+VOICE_TOOL_ANSWER_NOTE = ("[SESLİ CEVAP] Bu turun son cevabı Eray'a sesle söylenecek, araç sonuçları ne kadar uzun olursa "
+                          "olsun: madde işareti, kalın yazı, başlık, liste ya da tablo yazma; bulduğunu bir insanın "
+                          "konuşurken anlatacağı gibi doğal cümlelerle, sorusunun gerektirdiği kadar söyle; ayrıntının "
+                          "kalanını o isterse verirsin.")
 CHAT_LANE_LINE = ("Doğrudan doğal Türkçe yanıt ver. Bu konuşma turunda araç listen kapalı ama ellerin ve gözlerin bir adım "
                   "uzakta: ekrana bakmak, bir şeyi okumak, açmak ya da yapmak cevabı belirleyecekse `need_hands` aracını "
                   "çağır, aynı tur hemen tüm araçlarınla sürer. Bu yüzden bakmak soruyu cevaplayacakken «göremiyorum» ya da "
@@ -38,6 +45,20 @@ CHAT_LANE_LINE = ("Doğrudan doğal Türkçe yanıt ver. Bu konuşma turunda ara
 # no hands this turn and no call that opens them, so nothing here may promise them (live review 2026-12-08, SHOULD 14).
 CHAT_LANE_LINE_NO_ESCAPE = ("Doğrudan doğal Türkçe yanıt ver. Bu konuşma turunda araç listen kapalı: ekrana bakamaz, bir "
                             "şeyi okuyup açıp yapamazsın ve bu turun içinde ellerini açacak bir çağrın yok. " + PAST_WORK_FACT)
+# A flowing conversation (chat eval 2026-12-14): she voiced the same worry ("yat artık, yarın dişçi var") on reply after
+# reply of unrelated talk although the history above showed she had said it. The per-turn block (clock, memory, today's
+# learned facts) sits right before her answer and reads as fresh news every turn; this fact sits after it, last. Replay
+# of captured requests: unprompted worry in 12/40 replies without it, 5/40 with it. A fact about the conversation, not
+# a counter and not her words; only when the session already has an exchange.
+CONVERSATION_FLOW_NOTE = ("[SOHBET AKIŞI] Bu konuşma yukarıda; içinde Eray'a söylediğin öğüt, uyarı ve hatırlatmaları o "
+                          "duydu. Şimdi onun bu sözüne cevap veriyorsun: söylenmiş bir kaygıyı bu cevaba yeniden eklemen "
+                          "için konuyu onun açması ya da yeni bir şey olması gerekir.")
+# The same fact for a session's FIRST turn (chat eval O3, 2026-12-14: "selam naber" opened a new session with "yarın on
+# birde diş randevun var haberin olsun" from a learned record and the previous conversation's lines). What she knows
+# from earlier stays hers to use; the opener answers his opener.
+OPENING_FLOW_NOTE = ("[SOHBET AKIŞI] Bu yeni bir konuşmanın ilk sözü. Önceki konuşmalardan ve hafızandan bildiklerin "
+                     "sende duruyor; şimdi onun bu sözüne cevap veriyorsun: oradaki bir kaygıyı ya da hatırlatmayı bu "
+                     "açılışa taşıman için konuyu onun açması ya da yeni bir şey olması gerekir.")
 _TR_DAYS = ("Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar")
 _TR_MONTHS = ("Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos",
               "Eylül", "Ekim", "Kasım", "Aralık")
@@ -114,6 +135,27 @@ DIRECTIVE_TAIL = (
 DIRECTIVE_NO_BODY = (
     "Bedeninin hareketlerini şu an tanımıyorsun: [anim] kullanma, yalnız [ifade: <duygu>]. "
 )
+
+
+def memory_section(text: str) -> str:
+    """[HAFIZA] (what she knows about Eray) for this turn's prompt, bounded by `prompt.memory_cap_chars` (its own cap,
+    larger than `prompt.section_cap_chars`): the core of "she knows me" was cut to ~3000 of ~6000 chars every turn
+    (audit 2026-12-13 D5). The caller protects the result from the total-budget cut; a cut here is logged."""
+    try:
+        from core import config as _cfg
+        cap = int(_cfg.get("prompt.memory_cap_chars"))
+    except Exception:  # noqa: BLE001 - a config read never breaks a turn
+        _swallowed()
+        cap = 12000
+    if cap <= 0 or len(text) <= cap:
+        return text
+    (out,), _n = _fit_budget([text], cap, cap)
+    try:
+        from core.system_log import system_log
+        system_log("info", "prompt", f"[HAFIZA] {len(text)} → {len(out)} karakter (prompt.memory_cap_chars={cap})")
+    except Exception:  # noqa: BLE001 - logging never breaks a turn
+        _swallowed()
+    return out
 
 
 def directive_instruction() -> str:
@@ -281,8 +323,10 @@ class ContextMixin:
                     dyn.append(f"[ALIŞKANLIKLAR] {_pref_line}")
             except Exception:
                 _swallowed()
+        _hafiza = ""   # [HAFIZA], her memory of Eray: its own cap, never cut by the generic section cap (audit D5)
         if memory_context:
-            dyn.append(memory_context)
+            _hafiza = memory_section(memory_context)
+            dyn.append(_hafiza)
         try:
             session_ctx = format_session_context()
             if session_ctx:
@@ -339,6 +383,8 @@ class ContextMixin:
                 or "[SESLİ MOD]: Şu an sesli konuşuyorsun. Konuşur gibi doğal söyle; çoğu an kısa bir tepki yeter. "
                 "Uzun listeler ve kod blokları yazma."
             )
+            if needs_tools:   # the tool lane's answer comes after long tool results: the spoken form is said next to it too
+                dyn.append(VOICE_TOOL_ANSWER_NOTE)
         if interrupted_context and interrupted_context.get("remaining"):
             dyn.append(
                 f"[SÖZ KESME BAĞLAMI]: Az önce konuşurken Eray tam '{interrupted_context.get('cut_word', '')}' kelimesinde sözünü kesti. "
@@ -413,7 +459,7 @@ class ContextMixin:
             before = sum(len(s) for s in dyn)
             _whole = list(dyn)
             dyn, _cut = _fit_budget(dyn, _cfg.get("prompt.dynamic_budget_chars"),
-                                    _cfg.get("prompt.section_cap_chars"), protect=(_screen, _agreed, _bilinc))
+                                    _cfg.get("prompt.section_cap_chars"), protect=(_screen, _agreed, _bilinc, _hafiza))
             if _cut:
                 from core.system_log import system_log
                 # which section lost its tail, and how much: a cut is lost context, so it is named (2026-12-08)
@@ -422,5 +468,13 @@ class ContextMixin:
                 system_log("info", "prompt", f"dinamik bağlam {before} → {sum(len(s) for s in dyn)} karakter "
                                              f"({_cut} bölüm kısaltıldı: {_named})")
         except Exception:
+            _swallowed()
+        try:
+            from memory.database import get_history
+            if len(get_history(limit=2, min_id=getattr(self, "_session_min_id", None) or 0)) >= 2:
+                dyn.append(CONVERSATION_FLOW_NOTE)   # after the budget fit: never cut, always last before her answer
+            else:
+                dyn.append(OPENING_FLOW_NOTE)   # a session's first turn: earlier talk is memory, not the opener
+        except Exception:  # noqa: BLE001 - no message store (unit setups): no conversation to point at
             _swallowed()
         return parts, dyn

@@ -402,12 +402,42 @@ def _openrouter_vision(model: str, base64_data: str, mime_type: str, prompt_text
     return text or None
 
 
+def _look_with_claude(base64_data: str, mime_type: str, prompt: str, max_tokens: int):
+    """A look through the gateway's `vision` purpose (Sonnet 5.5, ADR-046): what she knows about the screen is a protected
+    fact every turn, so it comes from her own brain's class, not from a weak model (audit 2026-12-13, D3). Returns the
+    text; None when Claude is not the brain / has no key / the call failed (the caller then uses the outage route);
+    "" when a fuse or the network says no call should be made at all (a fallback model must not dodge the fuse)."""
+    from core import llm_gateway
+
+    if llm_gateway.brain() != "claude" or not llm_gateway.has_keys("anthropic"):
+        return None
+    try:
+        resp = llm_gateway.create("vision", max_tokens=int(max_tokens), messages=[{
+            "role": "user",
+            "content": [
+                {"type": "text", "text": prompt},
+                {"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{base64_data}"}},
+            ],
+        }])
+        return _clean_vlm_text(resp.choices[0].message.content or "") or None
+    except (llm_gateway.RunawayLoop, llm_gateway.Offline):
+        return ""
+    except Exception:  # noqa: BLE001 — any provider/SDK error: the outage route below takes over
+        _swallowed()
+        return None
+
+
 def analyze_frame_fast(base64_data: str, question: str = "", mime_type: str = "image/jpeg",
                        max_tokens: int = 32) -> str:
-    """İzleme için hızlı/ucuz sahne analizi (ızgara yok, ~1,9 sn). Hata → ""."""
+    """Event-driven look at one frame (no grid). The answer comes from Sonnet 5.5 via the gateway `vision` purpose; the
+    cheap Flash-Lite / OpenRouter route below is ONLY the outage route (no Claude key, brain fallback, a failed call).
+    Callers send >= 1280 px so small UI text stays readable. Error -> ""."""
     if not base64_data:
         return ""
     prompt = (question or "Tek cümlede ekranda ne olduğunu söyle; önemli yazıları aktar.").strip()
+    claude_text = _look_with_claude(base64_data, mime_type, prompt, max_tokens)
+    if claude_text is not None:
+        return claude_text
     # First choice = the route that really answers (slice 6d, measured 2026-11-29: the Gemini key's Flash-Lite 346 of 365
     # ok, ~2 s; the three OpenRouter models 2 of 795 — no credits, HTTP 402 — and the old order tried them first and, for
     # a small caption, never fell back to Gemini at all, so most looks failed). OpenRouter stays as the fallback.

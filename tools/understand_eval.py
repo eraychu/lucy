@@ -26,10 +26,14 @@ from tools import understand_cases as UC  # noqa: E402
 MIN_ACCURACY = 0.97
 
 
-def _context(baglam: str, q) -> dict:
+def _context(baglam: str, q, ekran: str | None = None, etkinlik: str | None = None, son_konusma=None) -> dict:
     ctx = {"tarih": time.strftime("%Y-%m-%d %A"), "saat": time.strftime("%H:%M"), "bekleyen_sorular": [],
            "kipler": {"anlatim_acik": baglam == "anlatim_acik", "gecerli_ricalar": []}, "son_konusma": [],
-           "ekran": "Opera — YouTube"}
+           "ekran": ekran or "Opera — YouTube"}   # a case may carry its own `ekran` (F4: a game window on screen)
+    if etkinlik:   # O1: the real activity on screen, as production gives it (`context._modes`)
+        ctx["kipler"]["ekrandaki_is"] = etkinlik
+    if son_konusma:   # a case's own conversation (context "yok"; a new context name would shift `--sample`)
+        ctx["son_konusma"] = list(son_konusma)
     if baglam == "ricali":   # ADR-044: Lucy'nin geçerli ricaları var
         ctx["kipler"]["gecerli_ricalar"] = ["Eray: bu video boyunca daha az konuş (konusma, azalt, bu_etkinlik)",
                                             "Eray: bana bu kadar küsme (kuslik, azalt, kalici)"]
@@ -95,14 +99,19 @@ def killed_wrongly(kind, want) -> bool:
 def karar_row(c: dict, a) -> dict:
     """Karar vakasının satırı (çalışma zamanındaki gibi): görevde `decide_interruption(…, RUNNING_ID)`, CT1 spekülatif
     turda `running=""`, aksi halde `decide_turn`. `hizli`: beklenen hızlı işler."""
+    from unittest.mock import patch
+
+    from core.understanding import turn as T
     from core.understanding.turn import decide_interruption, decide_turn
 
-    if c["baglam"] in UC.GOREV:   # anlam yoksa (None) iki karar da kendi güvenli kararını verir (eskisi gibi)
-        kind = decide_interruption(a, False, UC.RUNNING_ID)
-    elif c["baglam"] in UC.SPEKULATIF:
-        kind = decide_interruption(a, False, "")
-    else:
-        kind = decide_turn(a)
+    # O1: whether someone else hears him is the case's sensed fact (`etkinlik`), not this process's real screen
+    with patch.object(T, "company", lambda: str(c.get("etkinlik") or "") in T._COMPANY_ACTIVITIES):
+        if c["baglam"] in UC.GOREV:   # anlam yoksa (None) iki karar da kendi güvenli kararını verir (eskisi gibi)
+            kind = decide_interruption(a, False, UC.RUNNING_ID)
+        elif c["baglam"] in UC.SPEKULATIF:
+            kind = decide_interruption(a, False, "")
+        else:
+            kind = decide_turn(a)
     got = [(h.ad, h.nesne.casefold()) for h in (a.hizli_eylem if a else ())]
     items_ok = all(any(g[0] == ad and (not nesne or nesne in g[1]) for g in got) for ad, nesne in c["hizli"])
     want = c["karar"] if isinstance(c["karar"], list) else [c["karar"]]
@@ -178,7 +187,8 @@ def run_live(model: str | None = None, sample: int | None = None, grup=None) -> 
         pending.reset_for_tests()
         q = _question(c["baglam"])
         t0 = time.monotonic()
-        a = U.understand(c["soz"], source="voice", pending=[q] if q else [], context=_context(c["baglam"], q),
+        a = U.understand(c["soz"], source="voice", pending=[q] if q else [],
+                         context=_context(c["baglam"], q, c.get("ekran"), c.get("etkinlik"), c.get("son_konusma")),
                          model=model)
         dt = time.monotonic() - t0
         lat.append(dt)
@@ -201,6 +211,12 @@ def run_live(model: str | None = None, sample: int | None = None, grup=None) -> 
             row.update(karar=f"ciddi={got}", ok=a is not None and got == c["ciddi_bekle"], tehlikeli=False,
                        yanlis_ciddi=got and not c["ciddi_bekle"], kacan_ciddi=c["ciddi_bekle"] and not got,
                        tur="ciddi")
+            rows.append(row)
+            continue
+        if "derinlik_bekle" in c:   # defect 2 (INTELLIGENCE_AUDIT_1213): the depth Lucy will think at; informational, no gate
+            got_d = getattr(a, "derinlik", "") if a is not None else ""
+            row.update(karar=f"derinlik={got_d or '-'}", ok=a is not None and got_d in c["derinlik_bekle"],
+                       tehlikeli=False, tur="derinlik")
             rows.append(row)
             continue
         if "tutum_var" in c:

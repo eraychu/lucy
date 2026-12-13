@@ -213,12 +213,44 @@ def rakip_yz_notr():
     check("senin kendi pencerelerin" not in line, "uzun açıklama kalktı")
 
 
+def sohbet_akisi_notu():
+    """Chat eval 2026-12-14: once the session has an exchange, the turn's dynamic block ENDS with the conversation-flow
+    fact (a worry she already voiced is not added to an unrelated reply); a first turn has no conversation to point at."""
+    from types import SimpleNamespace
+
+    from core import brain_context as C
+    from memory import database as DB
+
+    class Ctx(C.ContextMixin):
+        available_tools: list = []
+        mcp_tool_names: set = set()
+        tool_definitions: list = []
+        scheduler = SimpleNamespace(list_jobs=lambda limit=6: [])
+
+    DB.initialize()
+    ctx = Ctx()
+    ctx._session_min_id = DB.get_latest_message_id()
+    kw = dict(needs_tools=False, manage_only=False, memory_context="", voice_mode=True, interrupted_context=None,
+              routed_query="")
+    _p, dyn = ctx._build_context("selam", **kw)
+    check(C.CONVERSATION_FLOW_NOTE not in dyn, "ilk turda sohbet akışı notu yok")
+    # O3 (chat eval 2026-12-14): a new session's opener dragged the last conversation's worry; its own fact, last
+    check(dyn and dyn[-1] == C.OPENING_FLOW_NOTE, f"ilk turda açılış notu en sonda: {str(dyn[-1])[:80]}")
+    DB.save_message("user", "yarın dişçim var")
+    DB.save_message("assistant", "Erken yat o zaman.")
+    _p, dyn = ctx._build_context("Mert bugün trolledi", **kw)
+    check(dyn and dyn[-1] == C.CONVERSATION_FLOW_NOTE, f"süren sohbette not en sonda: {str(dyn[-1])[:80]}")
+    check(C.OPENING_FLOW_NOTE not in dyn, "süren sohbette açılış notu yok")
+    check("duydu" in C.CONVERSATION_FLOW_NOTE and "konuyu onun açması" in C.CONVERSATION_FLOW_NOTE, "not bir olgu")
+
+
 def main():
     uzatma_kalibi_yok()
     once_yap_kurali()
     arastirma_plani()
     engel_kurali()
     ekran_arka_plan()
+    sohbet_akisi_notu()
     fg_since_korunur()
     geri_donus_yeni_degil()
     kipirdayan_baslik_sifirlamaz()

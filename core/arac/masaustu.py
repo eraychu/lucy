@@ -146,7 +146,7 @@ ARACLAR = (
         yurut=_pencere,
         etki=_pencere_etki, etki_ust='komut',
         olgular=Olgular(hedef="surec", nazik=_pencere_nazik),
-        aileler=('uygulama', 'sistem'),
+        aileler=('uygulama', 'sistem', 'oyun'),
         kanallar=_BEYIN, grup='yeni', sira=3200,
     ),
     Arac(

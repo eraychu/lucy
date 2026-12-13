@@ -111,7 +111,8 @@ _DEFAULT_PROFILES: dict[str, dict] = {
     # chat + its tool loop think adaptively; the turn's level is a per-message effort (core/turn/effort.py)
     "chat": {"thinking": {"type": "adaptive"}, "effort": "medium"},
     **{p: _DEEP for p in ("planner", "mission_planner", "mission_worker", "learn", "tanima", "recovery", "advisor")},
-    "critic": {"thinking": {"type": "between_tools"}, "effort": "high"},   # chat path: Sonnet, fast
+    # the judge of Eray's tool turns reasons before its verdict (audit 2026-12-13 D8; was between_tools)
+    "critic": {"thinking": {"type": "adaptive"}, "effort": "high"},
 }
 _FALLBACK_PURPOSE = "chat"
 
@@ -188,8 +189,9 @@ def _think_off_effort(kw: dict, model: str, purpose: str) -> str | None:
     Sonnet 5.5 has no `disabled`: thinking is turned off with `{"type": "between_tools"}` (docs: no other field, effort
     `high` or below, no per-message effort). Only the plain chat stream qualifies: purpose `chat`, a message carries
     `_lucy_think: "off"`, no tools (the chat lane's one `need_hands` escape does not count) and no tool round in the history (tool turns and the agent paths keep their adaptive
-    profile exactly). Understanding's depth still decides: an effort mark of `high` or more (the stream redone for a
-    deep turn, or understanding already known) keeps adaptive thinking. Returns the top-level effort (`low`/`medium`)."""
+    profile exactly). Understanding's depth still decides: only a `low` turn (small talk, `az`, or no understanding yet)
+    runs without thinking; an effort mark of `medium` or more (`orta` / `derin`, the stream redone or understanding
+    already known) keeps adaptive thinking (audit 2026-12-13 D1: reasoning questions ran thinking-off). Returns `low`."""
     sonnet = str(model or "").startswith(SONNET_55)
     if purpose != "chat" or (kw.get("tools") and not _escape_only(kw))             or not (sonnet or (_is_haiku(model) and HAIKU_THINK.get("chat") == "off")):
         return None
@@ -202,9 +204,9 @@ def _think_off_effort(kw: dict, model: str, purpose: str) -> str | None:
             off = True
         if m.get(EFFORT_MARK) in _VALID_EFFORT:
             level = m[EFFORT_MARK]
-    if not off or level in ("high", "xhigh", "max"):
+    if not off or level not in (None, "low"):
         return None
-    return level if level in ("low", "medium") else "low"
+    return "low"
 
 
 # ---------------------------------------------------------------- ham asistan blokları (LRU)

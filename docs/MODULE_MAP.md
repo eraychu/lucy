@@ -330,3 +330,4 @@
 | `tools/launch_guard.py` `reconcile_unseen_end` | Records a previous run that ended without a launcher trace |
 | `perception/fast_sense.py` | Instant spectator sense: 8 Hz tiny-frame + audio onset → `scene.moment` facts (`seyirci.enabled`, OFF) |
 | `tools/fast_sense_probe.py` | Grab-cost probe for fast_sense (refuses while a game runs) |
+| `core/mind/speak_timing.py` | WHEN she talks (his game): intensity / comms / reaction facts + her game notes in the look ("Eray'ın oyunu"); her `soyle` `"zaman": "sakin"` held and released at the calm-window fact (code + fake tests, not live) |

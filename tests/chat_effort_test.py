@@ -80,7 +80,10 @@ def test_effort_from_understanding():
     check(E.for_box(box(anlam(derinlik="derin")), True) == "high", "kutudan okur")
     check(E.for_box({"ev": threading.Event(), "anlam": None}, True) == "medium", "anlam gelmediyse varsayılan")
     check(E.rethink(anlam(derinlik="derin"), "low") == "high", "derin anlam: konuşulmamış akış yeniden")
-    check(E.rethink(anlam(derinlik="orta"), "low") is None, "orta için akış bozulmaz (gecikme yok)")
+    # D1 (audit 2026-12-13): an `orta` question (a problem to solve, advice) is redone with thinking, not left thinking-off
+    check(E.rethink(anlam(derinlik="orta"), "low") == "medium", "orta anlam: akış düşünerek (medium) yeniden")
+    check(E.rethink(anlam(derinlik="orta"), "medium") is None, "zaten medium: yeniden yok")
+    check(E.rethink(anlam(derinlik="az"), "low") is None, "az: düşünmesiz akış olduğu gibi (ses gecikmesi)")
     check(E.rethink(anlam(derinlik="derin"), "high") is None, "zaten high")
 
 
@@ -101,6 +104,49 @@ def test_lane_gate_rethink():
                        plan_fn=lambda a: SimpleNamespace(lane="chat"))
     g2.effort = "low"
     check(not g2.tripped and g2.take_rethink() is None, "küçük sohbet akışı olduğu gibi")
+
+
+def test_lane_gate_rethink_orta():
+    from core.turn import lane
+
+    said = []
+    g = lane.LaneGate(said.append, box(anlam(derinlik="orta")), deadline=0.0,
+                      plan_fn=lambda a: SimpleNamespace(lane="chat"))
+    g.effort = "low"
+    g("Düşünmeden ilk cümle.")
+    check(said == [] and g.take_rethink() == "medium" and g.effort == "medium",
+          "D1: orta anlam: düşünmesiz akışın cümlesi söylenmez, akış medium ile yeniden")
+
+
+def test_deep_tool_turn_runs_on_opus():
+    """D7: a `derin` TOOL turn runs on Opus 5.5 (understanding's field, no words); anything else stays on the chain."""
+    from core import config as C, llm_gateway as G
+
+    with patch.object(G, "brain", lambda: "claude"):
+        check(E.deep_model(box(anlam(derinlik="derin"))) == "claude-opus-5-5", "derin araç turu Opus 5.5")
+        check(E.deep_model(box(anlam(derinlik="orta"))) is None, "orta: Sonnet")
+        check(E.deep_model(box(anlam(derinlik="az"))) is None, "az: Sonnet")
+        check(E.deep_model({"ev": threading.Event(), "anlam": None}) is None, "anlam yok: Sonnet")
+        real = C.get
+        with patch.object(C, "get", lambda k, *a: False if k == "llm.deep_tool_turn_opus" else real(k, *a)):
+            check(E.deep_model(box(anlam(derinlik="derin"))) is None, "bayrak kapalı: Sonnet")
+    with patch.object(G, "brain", lambda: "deepseek"):
+        check(E.deep_model(box(anlam(derinlik="derin"))) is None, "beyin Claude değilse Claude'a zorlanmaz")
+    src = (ROOT / "core" / "brain.py").read_text(encoding="utf-8")
+    check('request["model"] = _deep' in src and "_effort.deep_model(anlam_box)" in src,
+          "araç döngüsü turun modelini her istekte taşır")
+    from core.llm.providers import anthropic_provider as AP
+
+    kw = {"model": "claude-opus-5-5", "stream": False, "_lucy_purpose": "chat", "tool_choice": "auto",
+          "tools": [{"type": "function", "function": {"name": "t", "description": "d",
+                                                      "parameters": {"type": "object", "properties": {}}}}],
+          "messages": [{"role": "system", "content": "S"}, {"role": "user", "content": "plan yap"},
+                       {"role": "system", "content": "d", E.MARK: "high", "_lucy_think": "off"}]}
+    req, _, _ = AP._build_request(kw, False)
+    check(req["thinking"]["type"] == "adaptive" and req.get("tool_choice", {"type": "auto"})["type"] == "auto",
+          f"Opus isteği: adaptive, zorlanmış araç yok: {req['thinking']}")
+    check(any((m.get("output_config") or {}).get("effort") == "high" for m in req["messages"]),
+          "turun seviyesi (high) mesaj-başına effort olarak gider")
 
 
 # ---------------------------------------------------------------------------------------------------- ladder

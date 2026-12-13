@@ -66,6 +66,9 @@ def timeline_replay():
     check("Ekranda şu an" in line and "Elraenn GTA VI BÖLÜM 2" in line and "oynuyor" in line and "sn önce" in line,
           f"bağlam satırı taze ve doğru: {line}")
     check("ana sayfa" not in line.casefold(), "eski 'ana sayfa' bilgisi satırda yok")
+    # eval 2026-12-13 f3: a title is not sight — the line says what it is and where sight comes from
+    check("pencerenin başlığı" in line and "ekranın içi: görülmedi" in line and "bakman" in line,
+          f"başlık görme sayılmaz: {line}")
 
     # Sessiz sahne: 20 sn'den kısa sessizlik oynamayı bitirmez; uzun sessizlik → bilinmiyor (duraklatıldı DEMEZ)
     S.update(now=110.0, fg=VIDEO, monitors=[("ana monitör", VIDEO)], audio_level=0.0)
@@ -114,6 +117,7 @@ def visual():
     pv = S.snapshot().page_version
     check(S.set_visual("Karakter arabayla kaçıyor, sağ üstte 'Wanted' yazısı", pv, now=501.0), "taze görsel kabul")
     check("Wanted" in S.prompt_line(now=503.0) and "2 sn önce" in S.prompt_line(now=503.0), "görülen sahne yaşıyla")
+    check("ekranın içi: görülmedi" not in S.prompt_line(now=503.0), "bir bakış varken 'görülmedi' denmez")
     S.update(now=504.0, fg=HOME, monitors=[("ana monitör", HOME)], audio_level=0.0)
     check(not S.set_visual("eski sayfanın açıklaması", pv, now=505.0), "sayfa değiştiyse eski bakış yazılmaz")
     check("Wanted" not in S.prompt_line(now=505.0), "önceki sayfanın sahnesi 'şimdi' diye gösterilmez")
@@ -178,6 +182,8 @@ def consumers():
     check(out[1].startswith("Ekranda şu an") and len(out[1]) > 3500, "koruma kırpmayı engeller")
     cons = (ROOT / "core" / "nervous_system" / "consciousness.py").read_text(encoding="utf-8")
     check("- Ortam: {r['activity']}" not in cons, "bilinç bloğundaki ham 'Ortam' sözlüğü (kopya) kalktı")
+    check("pencerenin başlığı" in cons and "yalnız " in cons and "bakman gerekir" in cons,
+          "Omni kapalıyken ortam satırı başlığı başlık diye söyler (eval f3)")
 
     from core.activity.feeders import media
     from core import activity
