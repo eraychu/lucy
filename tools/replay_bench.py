@@ -8,7 +8,8 @@ him pick the answer he likes; `reveal` decodes the picks.
     python tools/replay_bench.py sessions [--since 2026-12-01]           # his sessions with message ids
     python tools/replay_bench.py run --turns 2563,2627 [--variants full,persona,bare] \
         [--env-variant lean:JARVIS_X=1] [--out DIR] [-j 4]
-    python tools/replay_bench.py sheet DIR [--turns ...] [--seed N]      # blind markdown sheet (+ key file)
+    python tools/replay_bench.py run --turns ... --runner deploy --max-usd 0.25 --out DIR   # Lucy's real brain
+    python tools/replay_bench.py sheet DIR [--turns ...] [--seed N] [--also DIR2:VARIANT]  # blind sheet (+ key file)
     python tools/replay_bench.py reveal DIR "1E 2B 3A"                   # what he picked
 
 Variants made from the captured request: `full` (as sent), `persona` (static system prompt only, no per-turn block),
@@ -20,6 +21,11 @@ Fidelity limits (stated in every report): the clock is today's; the data copy is
 summaries, memory entities / relations / episodes created after the turn (her json state files are today's); the
 conversation is flattened into one user message for `claude -p`; subscription Sonnet's sampling differs from the API.
 Use it to compare variants with each other, not to predict absolute quality.
+
+`--runner deploy` (2026-12-15) answers the same captured requests on the brain Lucy really runs (DeepSeek V4.1 Flash on
+Deploy) through her own gateway, as real chat messages (system + history + the turn, not flattened), Deploy only: a
+request that cannot be served by Deploy fails instead of falling to another model. It costs real money, so every answer's
+usage is priced (`core.model_policy.price_for`) and the run stops at `--max-usd`. Tools are not sent (text answers only).
 """
 from __future__ import annotations
 
@@ -33,6 +39,7 @@ import re
 import sqlite3
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -50,6 +57,13 @@ ASK = ("Aşağıda Eray ile Lucy arasındaki sesli konuşmanın son kısmı var.
        "cevabı yaz; yalnızca Lucy'nin söyleyeceği sözler.\n\n<konusma>\n{conv}\n</konusma>")
 BUILTIN = ("full", "persona", "no_memory", "bare")
 MEMORY_HEADS = ("[HAFIZA", "[ÖNCEKİ KONUŞMALARIN")
+DEPLOY_PROVIDER = "deploy"
+DEPLOY_MODEL = "deepseek-ai/deepseek-v4.1-flash-1017"
+DEPLOY_TEMPERATURE = 0.75   # what brain.py sends for a chat turn
+DEPLOY_MAX_TOKENS = 2048    # Lucy sets none; a bound here keeps a runaway answer inside the cost cap
+FIDELITY_DEPLOY = ("clock = today; data rewound for messages, session summaries, memory entities/relations/episodes only; "
+                   "answered by Deploy DeepSeek V4.1 Flash as chat messages without tools; the prompt is the captured "
+                   "Anthropic-path request, not byte-for-byte what the DeepSeek path would send")
 FIDELITY = ("clock = today; data rewound for messages, session summaries, memory entities/relations/episodes only; "
             "conversation flattened into one message; subscription Sonnet sampling differs from the API")
 
@@ -146,6 +160,121 @@ def decode(picks: str, key: dict) -> dict:
         if letters:
             out[n] = [key.get(n, {}).get(L.upper(), f"?{L.upper()}") for L in letters]
     return out
+
+
+# ------------------------------------------------------------------------------------------------- deploy runner
+class CostCapReached(RuntimeError):
+    pass
+
+
+def deploy_messages(req: dict, variant: str = "full") -> list[dict]:
+    """The captured request as real chat messages: system prompt, the history in order, the per-turn system block."""
+    parts = split_request(req)
+    if variant == "bare":
+        sysmsg = BARE
+    else:
+        sysmsg = parts["system"]
+    out = [{"role": "system", "content": sysmsg}]
+    for m in req.get("messages") or []:
+        role, txt = m.get("role"), text_of(m.get("content"))
+        if role == "system":
+            if variant in ("persona", "bare"):
+                continue
+            if variant == "no_memory":
+                txt = drop_blocks(txt, MEMORY_HEADS)
+            if not txt.strip():
+                continue
+        elif role not in ("user", "assistant"):
+            continue
+        out.append({"role": role, "content": txt})
+    return out
+
+
+def usage_cost(usage, model: str = DEPLOY_MODEL, provider: str = DEPLOY_PROVIDER) -> dict:
+    """Priced usage of one answer: input / cached input / output tokens and dollars (cache reads at the hit price)."""
+    from core import metrics, model_policy
+    def n(name):
+        v = usage.get(name) if isinstance(usage, dict) else getattr(usage, name, 0)
+        try:
+            return int(v or 0)
+        except (TypeError, ValueError):
+            return 0
+    pt, ct = n("prompt_tokens"), n("completion_tokens")
+    hit = min(metrics.cached_input(usage), pt)
+    price = model_policy.price_for(provider, model)
+    usd = ((pt - hit) * price[0] + hit * price[2] + ct * price[1]) / 1_000_000 if price else 0.0
+    return {"input": pt, "cached_input": hit, "output": ct, "usd": round(usd, 6)}
+
+
+class DeployRunner:
+    """Answers chat messages on Deploy through Lucy's gateway `G`; one running dollar total with a hard cap."""
+
+    def __init__(self, G, max_usd: float):
+        self.G, self.max_usd, self.total = G, max_usd, 0.0
+        self.tokens = {"input": 0, "cached_input": 0, "output": 0}
+        self.lock = threading.Lock()
+        self.stopped = False
+
+    def _guard(self, messages: list[dict]) -> None:
+        chars = sum(len(m["content"]) for m in messages)
+        price = self.G_price()
+        worst = (chars / 2 * price[0] + DEPLOY_MAX_TOKENS * price[1]) / 1_000_000   # engineering: 2 chars/token upper bound
+        with self.lock:
+            if self.total + worst > self.max_usd:
+                self.stopped = True
+                raise CostCapReached(f"cost cap: ${self.total:.4f} spent, the next answer could reach ${worst:.4f} "
+                                     f"(limit ${self.max_usd:.2f}); stopping")
+
+    @staticmethod
+    def G_price():
+        from core import model_policy
+        return model_policy.price_for(DEPLOY_PROVIDER, DEPLOY_MODEL)
+
+    def answer(self, messages: list[dict]) -> tuple[str, dict]:
+        if self.stopped:
+            raise CostCapReached("cost cap reached earlier; stopping")
+        if not self.G.has_keys(DEPLOY_PROVIDER):
+            raise RuntimeError("no Deploy key in .env: refusing to use another provider")
+        self._guard(messages)
+        resp = self.G.create("chat", model=DEPLOY_MODEL, messages=messages, temperature=DEPLOY_TEMPERATURE,
+                             max_tokens=DEPLOY_MAX_TOKENS)
+        served = str(getattr(resp, "model", "") or "")
+        if served and served != DEPLOY_MODEL:
+            raise RuntimeError(f"served by {served!r}, not Deploy {DEPLOY_MODEL}: answer refused")
+        text = (resp.choices[0].message.content or "").strip()
+        info = usage_cost(getattr(resp, "usage", None) or {})
+        with self.lock:
+            self.total += info["usd"]
+            for k in self.tokens:
+                self.tokens[k] += info[k]
+            print(f"  deploy +${info['usd']:.5f}  total ${self.total:.4f} / ${self.max_usd:.2f}", flush=True)
+            if self.total > self.max_usd:
+                self.stopped = True
+        return text, info
+
+
+def load_gateway():
+    """Lucy's gateway with her .env keys, isolated from her real data so the bench never writes her ledger."""
+    from dotenv import load_dotenv
+    load_dotenv(REPO / ".env")
+    sys.path.insert(0, str(REPO))
+    from core import llm_gateway as G
+    return G
+
+
+class _DeployOnly:
+    """While the bench runs, the gateway's chain is Deploy's one model: no fall-through to another provider."""
+
+    def __init__(self, G):
+        self.G = G
+
+    def __enter__(self):
+        self.old = self.G.build_chain
+        self.G.build_chain = lambda purpose, model=None: [(DEPLOY_PROVIDER, DEPLOY_MODEL)]
+        return self
+
+    def __exit__(self, *exc):
+        self.G.build_chain = self.old
 
 
 # ------------------------------------------------------------------------------------------------- capture (child)
@@ -294,6 +423,40 @@ def ask_subscription(system: str, user: str, work: Path, name: str, model: str =
     return (p.stdout or "").strip()
 
 
+_DEPLOY_FACTS: dict = {}
+
+
+def _run_deploy(a, out: Path, jobs: list, results: dict) -> None:
+    """Sequential on purpose: the running dollar total is checked before every answer."""
+    root = out / "deploy_root"   # the gateway's own ledger/log writes land here, not in Lucy's real data
+    (root / "logs").mkdir(parents=True, exist_ok=True)
+    os.environ.setdefault("JARVIS_DATA_ROOT", str(root))
+    os.environ.setdefault("JARVIS_LOG_DIR", str(root / "logs"))
+    G = getattr(a, "gateway", None) or load_gateway()   # tests inject a fake gateway
+    runner = DeployRunner(G, a.max_usd)
+    with _DeployOnly(G):
+        for t, v, _system, _user, msgs in jobs:
+            chars = sum(len(m["content"]) for m in msgs)
+            try:
+                ans, info = runner.answer(msgs)
+                results.setdefault(t, {})[v] = {"answer": ans, "prompt_chars": chars, "ok": True, "usage": info}
+                print(f"{t} {v} {len(ans)} chars", flush=True)
+            except CostCapReached as exc:
+                print(exc, flush=True)
+                results.setdefault(t, {})[v] = {"answer": f"(hata: {exc})", "prompt_chars": chars, "ok": False}
+                break
+            except Exception as exc:  # noqa: BLE001 - a failed call is a result
+                results.setdefault(t, {})[v] = {"answer": f"(hata: {exc})", "prompt_chars": chars, "ok": False}
+                print(f"{t} {v} FAILED {exc}", flush=True)
+    _DEPLOY_FACTS.update({"model": DEPLOY_MODEL, "provider": DEPLOY_PROVIDER, "max_usd": a.max_usd,
+                          "total_usd": round(runner.total, 6), "tokens": runner.tokens,
+                          "stopped_by_cap": runner.stopped,
+                          "answers_ok": sum(1 for r in results.values() for x in r.values() if x.get("ok")),
+                          "answers_failed": sum(1 for r in results.values() for x in r.values() if not x.get("ok"))})
+    print(f"deploy total ${runner.total:.4f}  tokens {runner.tokens}  "
+          f"ok {_DEPLOY_FACTS['answers_ok']} failed {_DEPLOY_FACTS['answers_failed']}", flush=True)
+
+
 def cmd_run(a) -> Path:
     out = Path(a.out) if a.out else DEFAULT_OUT / time.strftime("%Y%m%d_%H%M%S")
     out.mkdir(parents=True, exist_ok=True)
@@ -312,6 +475,7 @@ def cmd_run(a) -> Path:
     jobs = []
     work = out / "prompts"
     work.mkdir(exist_ok=True)
+    deploy = a.runner == "deploy"
     for t in turns:
         base = caps[(t, "base")]
         if not base.get("chat_req"):
@@ -320,33 +484,53 @@ def cmd_run(a) -> Path:
         parts = split_request(base["chat_req"])
         user = ASK.format(conv=parts["conv"])
         for v in builtins:
-            jobs.append((t, v, variant_prompt(v, parts), user))
+            jobs.append((t, v, variant_prompt(v, parts), user, deploy_messages(base["chat_req"], v) if deploy else None))
         for name in envs:
             c = caps[(t, name)]
             if c.get("chat_req"):
                 pp = split_request(c["chat_req"])
-                jobs.append((t, name, variant_prompt("full", pp), ASK.format(conv=pp["conv"])))
+                jobs.append((t, name, variant_prompt("full", pp), ASK.format(conv=pp["conv"]),
+                             deploy_messages(c["chat_req"], "full") if deploy else None))
     results: dict = {}
 
-    def one(job):
-        t, v, system, user = job
-        try:
-            return t, v, ask_subscription(system, user, work, f"{t}_{v}"), len(system) + len(user)
-        except Exception as exc:  # noqa: BLE001 - a failed call is a result
-            return t, v, f"(hata: {exc})", len(system) + len(user)
+    if deploy:
+        _run_deploy(a, out, jobs, results)
+    else:
+        def one(job):
+            t, v, system, user, _msgs = job
+            try:
+                return t, v, ask_subscription(system, user, work, f"{t}_{v}"), len(system) + len(user)
+            except Exception as exc:  # noqa: BLE001 - a failed call is a result
+                return t, v, f"(hata: {exc})", len(system) + len(user)
 
-    with cf.ThreadPoolExecutor(a.j) as ex:
-        for t, v, ans, chars in ex.map(one, jobs):
-            results.setdefault(t, {})[v] = {"answer": ans, "prompt_chars": chars}
-            print(f"{t} {v} {len(ans)} chars", flush=True)
+        with cf.ThreadPoolExecutor(a.j) as ex:
+            for t, v, ans, chars in ex.map(one, jobs):
+                results.setdefault(t, {})[v] = {"answer": ans, "prompt_chars": chars}
+                print(f"{t} {v} {len(ans)} chars", flush=True)
     rows = []
     for t in turns:
         base = caps[(t, "base")]
         rows.append({"turn": t, "text": base["text"], "prev": base.get("prev"), "created_utc": base["created_utc"],
                      "original": base.get("original"), "variants": results.get(t, {})})
-    (out / "results.json").write_text(json.dumps({"fidelity": FIDELITY, "rows": rows}, ensure_ascii=False, indent=1),
-                                      encoding="utf-8")
+    doc = {"fidelity": FIDELITY, "rows": rows}
+    if deploy:
+        doc = {"fidelity": FIDELITY_DEPLOY, "runner": "deploy", **_DEPLOY_FACTS, "rows": rows}
+    (out / "results.json").write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"results -> {out / 'results.json'}")
+    return out
+
+
+def _load_also(specs: list[str]) -> dict:
+    """`DIR2:VARIANT` -> {"VARIANT@DIR2name": {turn: answer}}: another run's answers as one more blind option."""
+    out = {}
+    for spec in specs:
+        d, _, variant = spec.rpartition(":")
+        if not d or len(d) == 1:   # "C:/x" has no variant
+            raise SystemExit(f"--also needs DIR:VARIANT, got {spec!r}")
+        data = json.loads((Path(d) / "results.json").read_text(encoding="utf-8"))
+        label = f"{variant}@{Path(d).name}"
+        out[label] = {r["turn"]: r["variants"][variant]["answer"] for r in data["rows"]
+                      if variant in r["variants"] and not str(r["variants"][variant]["answer"]).startswith("(hata")}
     return out
 
 
@@ -354,11 +538,15 @@ def cmd_sheet(a) -> None:
     out = Path(a.dir)
     data = json.loads((out / "results.json").read_text(encoding="utf-8"))
     want = {int(x) for x in a.turns.split(",")} if a.turns else None
+    extra = _load_also(a.also or [])
     rows = []
     for r in data["rows"]:
         if want and r["turn"] not in want:
             continue
-        answers = {k: v["answer"] for k, v in r["variants"].items()}
+        answers = {k: v["answer"] for k, v in r["variants"].items() if not str(v["answer"]).startswith("(hata")}
+        for label, other in extra.items():
+            if r["turn"] in other:
+                answers[label] = other[r["turn"]]
         if r.get("original") and not a.no_original:
             answers["original"] = r["original"]
         rows.append({"turn": r["turn"], "text": r["text"], "prev": r.get("prev"), "answers": answers})
@@ -402,11 +590,14 @@ def main(argv=None) -> int:
     r.add_argument("--env-variant", action="append")
     r.add_argument("--out")
     r.add_argument("-j", type=int, default=4)
+    r.add_argument("--runner", choices=("claude", "deploy"), default="claude")
+    r.add_argument("--max-usd", type=float, default=0.25)
     sh = sub.add_parser("sheet")
     sh.add_argument("dir")
     sh.add_argument("--turns")
     sh.add_argument("--seed", type=int, default=int(time.strftime("%m%d")))
     sh.add_argument("--no-original", action="store_true")
+    sh.add_argument("--also", action="append", help="DIR2:VARIANT, another run's answers as one more blind option")
     rv = sub.add_parser("reveal")
     rv.add_argument("dir")
     rv.add_argument("picks")
