@@ -94,6 +94,7 @@ def run_one(path: Path, timeout: int) -> dict:
     tmp_root = Path(tempfile.mkdtemp(prefix="jarvis_test_"))  # the test's single scratch root, removed afterwards
     env.setdefault("PYTHONIOENCODING", "utf-8")
     env.setdefault("JARVIS_AUDIO_MODE", "headphones")  # etkileşimli soru sormasın
+    env.setdefault("JARVIS_CALL_SENSE", "0")  # the call sense must not read the developer's real audio sessions
     # Test günlükleri üretim logs/'una karışmasın (system.log, latency_*, metrics, agents, events).
     # One log dir per test (kept for debugging): parallel tests sharing one system.log made RotatingFileHandler
     # rollover fail on Windows (another process holds the file) and every later logging test hung.

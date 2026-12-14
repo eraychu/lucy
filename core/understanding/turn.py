@@ -73,13 +73,18 @@ _COMPANY_ACTIVITIES = ("oyun", "görüşme")
 def company() -> bool:
     """A sensed fact, no decision (O1, chat eval 2026-12-14): is someone besides Lucy evidently hearing Eray now? He plays
     a game (teammates on comms) or is in a call (`initiative.work_activity`: the real activity on screen, also while he
-    chats with her), or the microphone just heard him talk to someone else (`overheard`, `kime` "baska"). Unreadable ->
+    chats with her; the call sense `perception/call_sense` also sees a call whose window is in the background), he
+    said someone is with him (`core/presence/company`), or the microphone just heard him talk to someone else (`overheard`, `kime` "baska"). Unreadable ->
     True (fail closed: today's routing, no reply to words of unclear addressee)."""
     try:
         from core.mind import initiative
 
         if str(initiative.work_activity() or "") in _COMPANY_ACTIVITIES \
                 or str(initiative.current_activity() or "") in _COMPANY_ACTIVITIES:
+            return True
+        from core.presence import company as _company
+
+        if _company.present():   # a call sensed from the audio sessions (window in the background) / a person he named
             return True
         from core.understanding import overheard
 

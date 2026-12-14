@@ -151,6 +151,20 @@ def _note_acquaintance(anlam, text, applied, heard_at):
         _swallowed()
 
 
+def _note_company(anlam, text) -> None:
+    """Keep who Eray says is with him ("Almyra sesli konuşuyor bu arada"; `core/presence/company`): a fact for the next
+    turns. After the understanding was released (the first import of `core.presence` is slow and must not hold the reply)."""
+    try:
+        from core import claudetest
+
+        if anlam is not None and not claudetest.active(text):   # a developer test command is no one beside him
+            from core.presence import company
+
+            company.note(anlam, text)
+    except Exception:  # noqa: BLE001 — never breaks the turn
+        _swallowed()
+
+
 def _start_understanding(text, hints=None, running=None):
     """Sözü arka planda anla; davranış değişikliklerini gelir gelmez uygula. Kutu: {"ev": Event, "anlam": Anlam|None}.
     `hints`: anlamaya giden ek sinyaller (ör. {"duyma": "düşük güven"}; A3c; araya giren sözde `lucy_su_an`).
@@ -199,6 +213,7 @@ def _start_understanding(text, hints=None, running=None):
             _lat_mark("anlam_done")   # measurement only: the box is released (model + applying its changes)
             box["ev"].set()
         _note_acquaintance(box["anlam"], text, box["applied"], heard_at)   # C6: after ev, off the reply path
+        _note_company(box["anlam"], text)   # lean slice 3: who Eray says is with him, off the reply path too
 
     threading.Thread(target=_run, name="anlama", daemon=True).start()
     return box

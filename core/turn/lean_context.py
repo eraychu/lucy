@@ -170,6 +170,14 @@ def _presence_section(screen_known: bool) -> str:
             lines.append(pl)
     except Exception:  # noqa: BLE001
         _swallowed()
+    try:   # who may hear him besides her (a call sensed from the audio sessions, a person he named): a fact she weighs
+        from core.presence import company
+
+        with_him = company.fact_line()
+        if with_him:
+            lines.append(with_him)
+    except Exception:  # noqa: BLE001
+        _swallowed()
     try:   # words she heard that were not said to her (a guest, a call, Eray to himself): a fact, never a request
         from core.understanding import overheard
 

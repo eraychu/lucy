@@ -260,6 +260,24 @@ def classify(title: str, idle_sec: float, audio: float, fullscreen: bool, since_
     return "diğer"
 
 
+def _call_on() -> bool:
+    """A communication app holds an active audio session (`perception/call_sense`): Eray is in a call even when its window
+    is not in front (live 2026-12-08: a Discord call with a friend, a YouTube window in front). A sensed fact; never raises."""
+    try:
+        from perception import call_sense
+
+        return call_sense.current() is not None
+    except Exception:  # noqa: BLE001 — a sense that fails says nothing
+        _swallowed()
+        return False
+
+
+def with_call(activity: str, call_on: bool) -> str:
+    """The activity as the call sense adds to it: a sensed call reads as "görüşme" over what the foreground title shows.
+    A chat with Lucy, a game (teammates on comms are company already) and a call already named stay as they are."""
+    return "görüşme" if call_on and activity not in ("lucy_ile", "oyun", "görüşme") else activity
+
+
 def sense() -> Context:
     title, full = _foreground()
     with _LOCK:
@@ -281,10 +299,12 @@ def sense() -> Context:
             audio = AUDIO_ON
     except (ImportError, AttributeError):
         _swallowed()
-    ctx = Context(classify(title, idle, audio, full, since_chat), title[:120], idle, audio, full, since_chat)
+    call_on = _call_on()
+    ctx = Context(with_call(classify(title, idle, audio, full, since_chat), call_on), title[:120], idle, audio, full,
+                  since_chat)
     # Tur 2 N1: ricanın çapası ekrandaki GERÇEK iştir — sohbet sürerken de izlenir (Eray konuşurken oyunu açıp
     # "oyun oynarken sus" derse çapa sohbetten önceki VS Code değil oyundur; yoksa sohbet bitince rica oyunda biterdi).
-    work = ctx.activity if ctx.activity != "lucy_ile" else classify(title, idle, audio, full, 1e9)
+    work = ctx.activity if ctx.activity != "lucy_ile" else with_call(classify(title, idle, audio, full, 1e9), call_on)
     with _LOCK:
         _S.last_ctx = ctx
         if work not in WORK_TRANSPARENT:

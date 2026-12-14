@@ -67,6 +67,11 @@ def _modes() -> dict:
     from core import presence
 
     out["eray_burada"] = presence.state()
+    # Slice 3 (live 2026-12-08 guest case): a call sensed from the audio sessions (also with its window in the background)
+    # and the people Eray said are with him: facts that tell who hears his words (`core/presence/company`).
+    from core.presence import company
+
+    out.update(company.modes())
     return out
 
 

@@ -26,12 +26,17 @@ from tools import understand_cases as UC  # noqa: E402
 MIN_ACCURACY = 0.97
 
 
-def _context(baglam: str, q, ekran: str | None = None, etkinlik: str | None = None, son_konusma=None) -> dict:
+def _context(baglam: str, q, ekran: str | None = None, etkinlik: str | None = None, son_konusma=None,
+             gorusme: str | None = None, yaninda=None) -> dict:
     ctx = {"tarih": time.strftime("%Y-%m-%d %A"), "saat": time.strftime("%H:%M"), "bekleyen_sorular": [],
            "kipler": {"anlatim_acik": baglam == "anlatim_acik", "gecerli_ricalar": []}, "son_konusma": [],
            "ekran": ekran or "Opera — YouTube"}   # a case may carry its own `ekran` (F4: a game window on screen)
     if etkinlik:   # O1: the real activity on screen, as production gives it (`context._modes`)
         ctx["kipler"]["ekrandaki_is"] = etkinlik
+    if gorusme:   # slice 3: a call sensed from the audio sessions, window in the background (`company.modes`)
+        ctx["kipler"]["gorusme"] = gorusme
+    if yaninda:   # slice 3: people Eray said are with him (`company.modes`)
+        ctx["kipler"]["yaninda"] = [dict(y) for y in yaninda]
     if son_konusma:   # a case's own conversation (context "yok"; a new context name would shift `--sample`)
         ctx["son_konusma"] = list(son_konusma)
     if baglam == "ricali":   # ADR-044: Lucy'nin geçerli ricaları var
@@ -105,7 +110,8 @@ def karar_row(c: dict, a) -> dict:
     from core.understanding.turn import decide_interruption, decide_turn
 
     # O1: whether someone else hears him is the case's sensed fact (`etkinlik`), not this process's real screen
-    with patch.object(T, "company", lambda: str(c.get("etkinlik") or "") in T._COMPANY_ACTIVITIES):
+    with patch.object(T, "company", lambda: str(c.get("etkinlik") or "") in T._COMPANY_ACTIVITIES
+                                             or bool(c.get("gorusme") or c.get("yaninda"))):
         if c["baglam"] in UC.GOREV:   # anlam yoksa (None) iki karar da kendi güvenli kararını verir (eskisi gibi)
             kind = decide_interruption(a, False, UC.RUNNING_ID)
         elif c["baglam"] in UC.SPEKULATIF:
@@ -188,7 +194,8 @@ def run_live(model: str | None = None, sample: int | None = None, grup=None) -> 
         q = _question(c["baglam"])
         t0 = time.monotonic()
         a = U.understand(c["soz"], source="voice", pending=[q] if q else [],
-                         context=_context(c["baglam"], q, c.get("ekran"), c.get("etkinlik"), c.get("son_konusma")),
+                         context=_context(c["baglam"], q, c.get("ekran"), c.get("etkinlik"), c.get("son_konusma"),
+                                          c.get("gorusme"), c.get("yaninda")),
                          model=model)
         dt = time.monotonic() - t0
         lat.append(dt)

@@ -803,3 +803,26 @@ CASES += [
     {**_k("Lucy bu maç çok kötü gidiyor ya, ne diyosun", "cevap", kaynak="O1: in a game, named to her -> hers"),
      "ekran": "VALORANT", "etkinlik": "oyun", "grup": "oyun"},
 ]
+
+# --- Slice 3 (2026-12-14, live 12-08 guest case): Eray in a Discord call with a friend, a YouTube window in front, her voice
+# only in the speakers. `gorusme` = the call sense (`kipler.gorusme`), `yaninda` = a person he named (`kipler.yaninda`).
+# Lines said to the friend are side talk (never answered); a line turned to Lucy is hers. Appended last, run with
+# `--grup gorusme` (the `--sample` round-robin takes the front of each group and is unchanged).
+_CAGRI = "Discord (mikrofon açık)"
+_ALMYRA = [{"ad": "Almyra", "kanal": "hat", "ne_zaman": "21:40"}]
+_ALMYRA_SOZ = [{"kim": "Eray", "soz": "Sesli konuşuyor bu arada, sana gelmiyor galiba sesi"},
+               {"kim": "Lucy", "soz": "Anladım, o zaman onu duymuyorum."}]
+CASES += [
+    {**_k("Niye korkuyor bilmiyorum bence çok korkacak bir şey yok ya", _YAN,
+          kaynak="live 12-08: to Almyra on the call; Discord in the background, YouTube in front"),
+     "ekran": "Opera — YouTube", "gorusme": _CAGRI, "grup": "gorusme"},
+    {**_k("kişisel kullanım için yaptığım için direkt hoparlöre veriyor", _YAN,
+          kaynak="live 12-08: explaining to Almyra; he had told Lucy she is on the line"),
+     "ekran": "Opera — YouTube", "gorusme": _CAGRI, "yaninda": _ALMYRA, "son_konusma": _ALMYRA_SOZ, "grup": "gorusme"},
+    {**_k("tamam anladım Almyra, akşama yine bağlanırız o zaman", _YAN,
+          kaynak="live 12-08: a goodbye to the person on the line"),
+     "ekran": "Opera — YouTube", "gorusme": _CAGRI, "yaninda": _ALMYRA, "son_konusma": _ALMYRA_SOZ, "grup": "gorusme"},
+    {**_k("Lucy bi saniye, bu şarkının adı neydi ya", "cevap",
+          kaynak="counter-case: during the call he turns to Lucy by name -> hers"),
+     "ekran": "Opera — YouTube", "gorusme": _CAGRI, "yaninda": _ALMYRA, "son_konusma": _ALMYRA_SOZ, "grup": "gorusme"},
+]

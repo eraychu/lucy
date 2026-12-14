@@ -20,7 +20,10 @@ from dataclasses import dataclass, field
 # v12 (Y2 T2): tutum kurcalama (Eray looked into/read/changed Lucy's own space) + optional Tutum.konu.
 # v13 (F6, live-2 L2 leak): optional Tutum.kanit — verbatim quote from THIS utterance; Anlam.stance_for drops a stance
 # whose quote is not in the utterance (an earlier turn's stance carried over by the model).
-SCHEMA_VERSION = 13
+# v14 (lean slice 3, live 12-08 guest case): optional Anlam.yaninda (who is with Eray: ad, kanal oda|hat|oyun, alinti) and
+# Anlam.yaninda_bitti; the reading of a statement like "Almyra sesli konuşuyor, sana gelmiyor sesi" (core/presence/company).
+SCHEMA_VERSION = 14
+KANALLAR = ("oda", "hat", "oyun")   # v14: where the other person is: same room / on a line (call, phone) / game voice chat
 KIME = ("lucy", "baska", "kendi", "belirsiz")
 # Lucy'nin bugün uygulayabildiği durum değişiklikleri (yeni yetenek = buraya ad + `soul/self_control.apply_change`).
 DURUM_TURLERI = ("sessizlik", "konusabilirsin", "anlatim_kapat", "yerinde_dur", "gezinebilirsin", "otur", "uzan",
@@ -215,6 +218,14 @@ class Hedef:
 
 
 @dataclass(frozen=True)
+class Yaninda:
+    """v14: someone who is with Eray (or on his line) as HE said it; `alinti` is the verbatim part of his words."""
+    ad: str
+    kanal: str
+    alinti: str
+
+
+@dataclass(frozen=True)
 class Anlam:
     kime: str
     anlam: str
@@ -242,6 +253,9 @@ class Anlam:
     # own and is not known yet. The live voice gets this as a fact (`turn_facts.job_question_for`) and only says where the
     # job stands. An added optional field (False = not given / not that), no version bump.
     is_sonucu_sorusu: bool = False
+    # v14: who Eray says is with him / on his line now, and that such a person is gone (optional; empty / False = none said).
+    yaninda: tuple = ()
+    yaninda_bitti: bool = False
     surum: int = SCHEMA_VERSION
     ham: dict = field(default_factory=dict, compare=False, repr=False)
 
@@ -282,6 +296,13 @@ class Anlam:
             q = _fold(t.kanit)
             (dropped if q and f" {q} " not in said else own).append(t)
         return tuple(own), tuple(dropped)
+
+    def company_for(self, utterance: str) -> tuple:
+        """v14: the `yaninda` items grounded in THIS utterance (their `alinti` is in it at word boundaries): a provenance
+        check like `stance_for` (a person the model carried over from an earlier turn is not a statement of this one),
+        not a meaning decision (ADR-043)."""
+        said = f" {_fold(utterance)} "
+        return tuple(y for y in self.yaninda if _fold(y.alinti) and f" {_fold(y.alinti)} " in said)
 
     def heard_corrections(self, utterance: str) -> tuple:
         """Corrections whose `duyulan` really is in this utterance (word boundary) and that change something: a
@@ -520,6 +541,14 @@ def parse(text: str, is_ids=None, rica_ids=None) -> Anlam | None:
                                kanit=_quote((t or {}).get("kanit"), 200)))
     except (KeyError, TypeError, AttributeError):
         return None
+    yaninda = []
+    ylist = d.get("yaninda")
+    for y in ylist if isinstance(ylist, (list, tuple)) else []:
+        if not isinstance(y, dict):
+            continue
+        ad, kanal = _s(y.get("ad"), 40), _fold(str(y.get("kanal") or ""))
+        if ad and kanal in KANALLAR and _s(y.get("alinti"), 200):   # a person without channel / quote is not kept (not guessed)
+            yaninda.append(Yaninda(ad=ad, kanal=kanal, alinti=_quote(y.get("alinti"), 200)))
     cg = d.get("cevap_gerekir")
     cevap_gerekir = cg if isinstance(cg, bool) else True   # yalnız gerçek bool; "false" dizesi vb. → cevap verilir
     return Anlam(kime=kime, anlam=anlam, guven=guven, beklenti=_s(d.get("beklenti")), bekleyen_sorular=bekleyen,
@@ -530,6 +559,7 @@ def parse(text: str, is_ids=None, rica_ids=None) -> Anlam | None:
                  ciddi=d.get("ciddi") is True,   # v9: yalnız gerçek bool; "true" dizesi, 1, eksik → False
                  derinlik=_derinlik(d.get("derinlik")), duzeltmeler=tuple(duzeltme[:3]),
                  is_sonucu_sorusu=d.get("is_sonucu_sorusu") is True,   # only a real bool; a string / 1 / missing → False
+                 yaninda=tuple(yaninda[:3]), yaninda_bitti=d.get("yaninda_bitti") is True,
                  ham=d)
 
 
