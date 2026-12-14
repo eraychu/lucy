@@ -152,6 +152,11 @@ def test_402_surec_boyunca_kapali_tek_uyari():
         s2 = slot("openrouter")
         gw._penalize(s2, RuntimeError("402 Payment Required: Insufficient credits"))
         check(s2.disabled, "metinden tanınan ödeme hatası da kapatır")
+        # Anthropic's empty credit comes as HTTP 400 (2026-12-15: every vision call paid one failed Claude try first).
+        s4 = slot("anthropic")
+        gw._penalize(s4, _ApiError(400, "Your credit balance is too low to access the Anthropic API. Please go to "
+                                        "Plans & Billing to upgrade or purchase credits."))
+        check(s4.disabled, "Anthropic 'credit balance is too low' (HTTP 400) is a billing error: key off")
         # Sıradan 500 hatası kısa soğuma kalır, anahtar kapanmaz.
         s3 = slot("deepseek")
         gw._penalize(s3, _ApiError(500, "server error"))

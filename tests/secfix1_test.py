@@ -610,7 +610,8 @@ def test_f5_a_refused_request_is_not_an_outage():
     s3 = SimpleNamespace(provider="anthropic", key_id="1", errors=0, cooldown=0.0, disabled=False)
     with patch.object(GW, "_billing_write"), patch.object(GW, "_billing_load", lambda: {}):
         GW._penalize(s3, _slot_exc(400, "Your credit balance is too low to access the Anthropic API"))
-    check(s3.cooldown > 0 and s3.errors == 1, "a 400 about the credit balance keeps its old handling (cooldown)")
+    # 2026-12-15: an empty Claude credit is a billing error (key off for the process), no longer a short cooldown
+    check(s3.disabled and s3.errors == 1, "a 400 about the credit balance is a billing error: the key is off")
     check(GW._is_request_fault(_slot_exc(400, "bad")) and not GW._is_request_fault(_slot_exc(500, "bad"))
           and not GW._is_request_fault(ValueError("x")), "request-fault recognition")
 

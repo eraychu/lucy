@@ -263,9 +263,11 @@ def _retry_after(exc: Exception) -> float:
         return 0.0
 
 
-# Hesap düzeyi ödeme hatası (DeepSeek "Insufficient Balance", OpenRouter "Insufficient credits"): HTTP 402 ya da
-# durum kodu kaybolmuş sarılı hata metni. Biçim tanıma (sağlayıcı hata metni), anlam kararı değil.
-_BILLING_HINTS = ("insufficient balance", "insufficient credits", "payment required", "insufficient_quota")
+# Hesap düzeyi ödeme hatası (DeepSeek "Insufficient Balance", OpenRouter "Insufficient credits", Anthropic HTTP 400
+# "Your credit balance is too low"): HTTP 402 ya da durum kodu kaybolmuş sarılı hata metni. Biçim tanıma (sağlayıcı hata
+# metni), anlam kararı değil.
+_BILLING_HINTS = ("insufficient balance", "insufficient credits", "payment required", "insufficient_quota",
+                  "credit balance is too low")
 
 
 def _is_billing(status, text: str) -> bool:
