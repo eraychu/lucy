@@ -43,25 +43,22 @@ c55692d4 (to be moved into `tools/`).
    terms: automated access only via API key; apps must use API keys) — not built.
 When credit returns: Eray uses the lean Lucy freely; we read his real logs.
 
-## 3B. Overnight run 2026-12-14 (Eray asleep: "ben uyanana kadar çalışmaya devam et"; after each task step back, look at
-the big picture, plan the next move, continue; don't ask at each step — memory `dont-ask-each-step`)
-Order: (1) slice 3 presence/addressee (agent running, commits itself) → (2) slice 4 one verdict + no late escalation of
-a pulled turn → (3) turn `prompt.lean` ON for his use in the launcher (`jarvisModel.bat` env `JARVIS_PROMPT_LEAN=1`;
-one line back to undo) → (4) priority 2 "assistant that does his work": check the tool lane on the Deploy backup brain
-on an isolated copy (open/close app, file task, web lookup; no destructive ops, no input while a game runs) and fix
-what breaks → (5) bench: run lean vs full on ~20 of his real turns (free, `tools/replay_bench.py`), prepare a blind
-sheet for when he wakes (no checklist; one short sheet) → (6) Eray-card time-bound facts and stale memories: propose,
-do not delete his data. Limits: no real Lucy with an open mic; Deploy spend only (cents); full suite + lint before each
-commit touching locked core; record each step here.
-Step 4 DONE 12-14: `tools/work_eval.py` (14 file/doc/web/reminder/system turns on the Deploy backup brain, throw-away home, ground-truth
-checks; table in `.superpowers/sdd/2026-12-14-lean-context/WORK_EVAL.md`): before 12 true / 2 weak, after 14 true, ~190 s and ~$0.19
-per run. Fixed: the critic judged from 110-char result previews (false rejection -> re-run -> invented confession), and
-`Get-ChildItem -File/-Directory` went opaque in the red-line shell parser (approval for a listing). Open: tool lane is slow
-(8-23 s, ~45k system chars per call, no lean block), "yedek beyin" said in ~4/14 answers, shell/app/screen hands untested.
-
-Slice 5 DONE 12-14 (lean tool lane, not live-verified): under `prompt.lean` the tool lane gets `lean_context.build_tool` (chat-lane lean block + tool facts, 5 memory records) instead of the 17.6k full block: system chars per tool call 45.4k -> 34.0k, work eval still 14/14 true, $0.188 -> $0.174, latency within noise (a call is ~2.4 s either way). Biggest remaining per-round weight: the 88 tool definitions (78k chars, fixed list by T8/ADR-043) — pruning by family is Eray's call. Details: `WORK_EVAL.md` "Slice 5".
-Fix 12-14 "yedek beyin" nag: `brain_fallback.told` is now set structurally (`note_spoken` on `LUCY_SPOKE`: the first line she says after the news form of the fact reached a turn); told -> `fact_line` becomes quiet self-knowledge (still answers "hangi beyin?", no longer news). Test `tests/brain_fallback_test.py::test_told_once_then_quiet_self_knowledge`; not live-verified.
-Fix 12-14 memory learner (spec: `.superpowers/sdd/2026-12-14-lean-context/MEMORY_PROPOSAL.md` §1/4/5): no keyword gate (model decides, format filter only); prompt without "HEDEF MESAJ"/JARVIS, refuses one-off names, moods, jokes, swear words, her own dev chatter; new records carry `validity` kalici/simdilik/o_gun + `valid_on` + `confidence` (+ `private`) in `metadata_json` (old rows = unknown, never aged); private is stored only when he asked (`explicit`); `profile_entities`/`profile_card` skip private and lapsed records (simdilik > 14 days, o_gun not today); the learner sees the 30 records most like the message + 10 newest; source excerpt = his own words. Test `tests/memory_learner_test.py`. Live probe on an isolated copy (Gemini backup brain, cents): junk dropped, twins updated, private respected mostly (a friend's breakup first stored unflagged, prompt tightened). Eray's data NOT touched: the clean-up (2a-2e, section 3) still waits his yes.
+## 3B. Overnight run 2026-12-14 → 15 (Eray asleep; done, suite 376/0 off, lean pass 35, lint green)
+- Lean slices 3 (`2870b63` call sense + company store + schema v14 `yaninda`), 4 (`1b9f164` one TurnVerdict; a pulled
+  recall turn is not escalated late), lean test pass (`bebe31a`), lean ON in `jarvisModel.bat` (`8db3141`).
+- Assistant work: `tools/work_eval.py` 14/14 true on Deploy (`7111fa0` critic full results, Get-ChildItem read);
+  tool lane lean too (`c7fa611`, 45k→34k system chars, latency unchanged ~13 s median: rounds dominate).
+- Tool definitions (87, ~62-78k chars, ~70% of a request): measured in `.superpowers/sdd/.../TOOLDEFS.md` — Deploy
+  cache hits; pruning saves only ~0.4-0.8 s/call warm. Recommendation: keep ADR-043 T8 on Claude; optional hybrid
+  (core + family + `need_more_tools`) on the backup brain only; low priority. Next speed lever = fewer rounds.
+- "Beynim yedekte" said once then quiet (`bd08607`); learner stores validity/private, no keyword gate (`2465607`).
+- Memory cleanup ready, NOT applied: `python tools/memory_cleanup.py show` / `dry-run` / `apply --groups ...`
+  (`e9917d4`; verified backup, archive tables, `restore`). Groups D1 X1 M1-5 T1-10 R1; sensitive S1-S12 and cat-or-fox
+  Q1/Q2 one by one. Waits Eray's yes per group.
+- Blind sheet for Eray: `.superpowers/sdd/2026-12-14-lean-context/BLIND_SHEET_1215.md` (10 turns, A/B/C = original,
+  full, lean; key in `Jarvis-wt/bench/night_1214_sheet`, `replay_bench.py reveal`).
+- Live checks open (need Eray): Discord call with a friend → she stays out; spoken "geçen sefer ne konuşmuştuk" →
+  answered inline; shell/app/screen hands untested on the backup brain.
 
 ## 4. Open questions for Eray
 - Off-machine backup: a private GitHub repo or a disk copy?
