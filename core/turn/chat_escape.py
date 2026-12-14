@@ -114,6 +114,23 @@ def unshown_note(written: str) -> str:
             f"cevap yalnız sonunda gösterilir; Eray bunu henüz görmedi: «{written}».")
 
 
+def _one(anlam_box):
+    """The lean turn's one verdict (`core/turn/verdict.py`) carried by the box, or None (switch off)."""
+    from core.turn import verdict as _verdict
+
+    return _verdict.of(anlam_box)
+
+
+def _wait_arrival(anlam_box, seconds: float) -> None:
+    """Wait for the understanding up to `seconds` (the old wait); lean: bounded by what is left of the turn's one settle
+    horizon, so the hold check, the addressee check and the hand verdict never stack three fresh timers."""
+    one = _one(anlam_box)
+    if one is not None:
+        one.wait_settle(seconds)
+    else:
+        anlam_box["ev"].wait(seconds)
+
+
 def verdict(anlam_box, wait=None) -> str:
     """May her `need_hands` take effect? (security fix round 1, 2026-12-08). The escape opens tools on a turn whose lane was
     chosen as chat, possibly before the understanding decided that the words were for her at all, so it only counts when
@@ -134,14 +151,18 @@ def verdict(anlam_box, wait=None) -> str:
     from core.turn import lane
 
     ev = anlam_box["ev"]
+    one = _one(anlam_box)
     if not ev.is_set():
-        ev.wait(lane.SETTLE_WAIT_SEC if wait is None else max(0.0, float(wait)))
+        if one is not None:   # lean: the turn's one settle horizon (core/turn/verdict.py), never a fresh 8 s
+            one.wait_settle(None if wait is None else max(0.0, float(wait)))
+        else:
+            ev.wait(lane.SETTLE_WAIT_SEC if wait is None else max(0.0, float(wait)))
     anlam = anlam_box.get("anlam") if ev.is_set() else None
     if anlam is None:
         return "undecided"
     from core.understanding.turn import decide_turn
 
-    kind = decide_turn(anlam)
+    kind = one.kind() if one is not None else decide_turn(anlam)   # lean: the one decided kind
     if kind == "cevap":
         return "ok"
     return "clarify" if kind == "netlestir" else "ignore"
@@ -176,7 +197,7 @@ def not_for_her(anlam_box, text: str = "", wait: float = 0.0) -> bool:
     if anlam_box is None:
         return False
     if not anlam_box["ev"].is_set() and wait > 0:
-        anlam_box["ev"].wait(wait)
+        _wait_arrival(anlam_box, wait)
     if not anlam_box["ev"].is_set():
         return False
     return foreign_words(anlam_box.get("anlam"), text)
@@ -203,7 +224,7 @@ def said_to_her(anlam_box, text: str = "", wait: float = 0.0, no_box: bool = Tru
         return bool(no_box)
     ev = anlam_box["ev"]
     if not ev.is_set() and wait > 0:
-        ev.wait(wait)
+        _wait_arrival(anlam_box, wait)
     if not ev.is_set():
         return False
     anlam = anlam_box.get("anlam")

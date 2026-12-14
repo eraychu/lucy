@@ -102,6 +102,11 @@ class Calls:
     fragments of the same `index` (id and name in the first, the arguments in pieces). `closed`: this round's tool choice is
     closed (the pull rounds are used up). `reasoning`: a backup brain's reasoning text, kept so it can be handed back."""
 
+    @property
+    def started(self) -> bool:
+        """The model has begun a look-up call in this round (the lane gate reads it: she is answering inline)."""
+        return bool(self._slots)
+
     def __init__(self, closed: bool = False):
         self.closed = bool(closed)
         self.reasoning = ""
@@ -212,6 +217,17 @@ def _round_messages(jarvis, text: str, calls: list[dict], question: str, reasoni
     return [assistant] + [{"role": "tool", "tool_call_id": c["id"], "content": _run_one(jarvis, c, question)} for c in calls]
 
 
+def _note(gate, pull_calls="", pulled: int = 0) -> None:
+    """Tell the sentence gate what the look-ups are doing (facts only). A gate that cannot carry attributes ignores it."""
+    try:
+        if pull_calls != "":
+            gate.pull_calls = pull_calls
+        if pulled:
+            gate.pulled = int(getattr(gate, "pulled", 0) or 0) + pulled
+    except (AttributeError, TypeError):
+        pass
+
+
 def _stopped(gate, cancel_event) -> bool:
     return bool((cancel_event is not None and cancel_event.is_set()) or getattr(gate, "tripped", False))
 
@@ -226,13 +242,16 @@ def stream(jarvis, messages, gate, cancel_event=None, question: str = "") -> str
     texts: list[str] = []
     for rnd in range(MAX_ROUNDS + 1):
         calls = Calls(closed=rnd >= MAX_ROUNDS)
+        _note(gate, pull_calls=calls)   # the lane gate sees a look-up begin (a late verdict must not cut it, core/turn/verdict.py)
         texts.append(jarvis._stream_completion(sent, gate, cancel_event, pull=calls) or "")
         todo = calls.items()
         # her hands (`need_hands`) win over a look-up: the turn goes on in the tool lane, which has every hand
         if (not todo or calls.closed or _stopped(gate, cancel_event) or chat_escape.requested(gate)
                 or any(c["name"] == chat_escape.NAME for c in todo)):
             break
+        _note(gate, pulled=len(todo))
         sent = sent + _round_messages(jarvis, texts[-1], todo, question, calls.reasoning)
+    _note(gate, pull_calls=None)
     return " ".join(t.strip() for t in texts if t and t.strip()) if len(texts) > 1 else texts[0]
 
 

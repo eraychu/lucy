@@ -165,12 +165,27 @@ def _note_company(anlam, text) -> None:
         _swallowed()
 
 
+def _attach_verdict(box) -> None:
+    """`prompt.lean` on: the box carries the turn's one `TurnVerdict` (every reader of the understanding takes its deadline,
+    decided kind and late flag from it). Off: nothing is added and every reader keeps its own wait."""
+    try:
+        from core.turn import lean_context
+
+        if lean_context.enabled():
+            from core.turn import verdict
+
+            box["verdict"] = verdict.TurnVerdict(box)
+    except Exception:  # noqa: BLE001 - never breaks the turn: the box stays as before (readers fall back to their waits)
+        _swallowed()
+
+
 def _start_understanding(text, hints=None, running=None):
     """Sözü arka planda anla; davranış değişikliklerini gelir gelmez uygula. Kutu: {"ev": Event, "anlam": Anlam|None}.
     `hints`: anlamaya giden ek sinyaller (ör. {"duyma": "düşük güven"}; A3c; araya giren sözde `lucy_su_an`).
     `running`: söz araya girdiyse süren işin defter kimliği ("" → yalnız konuşuyordu; None → boşta;
     `core/turn/interruption.apply_changes`). `applied`: gerçekten uygulananlar."""
     box = {"ev": threading.Event(), "anlam": None, "applied": [], "gorev_cevabi": []}
+    _attach_verdict(box)   # lean (slice 4): the turn's ONE verdict (core/turn/verdict.py): one clock, one kind, one late flag
     from core import claudetest
     if claudetest.active(text):   # Claude test turn: understanding knows it is a developer test command
         hints = {**(hints or {}), "claudetest": claudetest.PROMPT_LINE}

@@ -23,6 +23,7 @@ import time
 
 from core.brain import Jarvis
 from core.turn import provenance as _provenance
+from core.turn import verdict as _turn_verdict
 from voice.listener import JarvisListener, extract_wake_command
 # CT1 B4 (canlı test 1: "susma çalıştı ama çok geç"): barge altı ses → kısma ipucu; tetikte kesme + Δ ölçümü.
 from voice.listener import log_barge_cut as _log_barge_cut, voice_hint_hooks as _voice_hint_hooks
@@ -913,20 +914,33 @@ def run_voice_mode(jarvis):
                     return False
                 return True
             if turn_decision["kind"] is None:
-                anlam_box["ev"].wait(wait_sec)
-                from core.understanding.turn import decide_turn
-                if anlam_box["ev"].is_set():
-                    turn_decision["kind"] = decide_turn(anlam_box["anlam"])
+                one = _turn_verdict.of(anlam_box)
+                if one is not None:
+                    # Lean: the turn's one clock, decided kind and late flag (core/turn/verdict.py). The lane gate waited
+                    # to the same deadline already, so this call waits only for what is left of it (nothing, usually).
+                    turn_decision["kind"] = one.decide(cap=wait_sec)
+                    turn_decision["late"] = one.late
                 else:
-                    # The understanding did not arrive in time: chat goes on provisionally (kind stays "cevap" so no later
-                    # sentence waits again), but the turn is marked late: when the understanding lands it may still say
-                    # "unclear" (`_late_unclear`), and then Eray is asked instead of the turn just having been a chat line.
-                    turn_decision["kind"] = "cevap"
-                    turn_decision["late"] = True
+                    anlam_box["ev"].wait(wait_sec)
+                    from core.understanding.turn import decide_turn
+                    if anlam_box["ev"].is_set():
+                        turn_decision["kind"] = decide_turn(anlam_box["anlam"])
+                    else:
+                        # The understanding did not arrive in time: chat goes on provisionally (kind stays "cevap" so no
+                        # later sentence waits again), but the turn is marked late: when the understanding lands it may
+                        # still say "unclear" (`_late_unclear`), and then Eray is asked instead of the turn just having
+                        # been a chat line.
+                        turn_decision["kind"] = "cevap"
+                        turn_decision["late"] = True
             if turn_decision["kind"] != "cevap":
                 cancel_event.set()
                 return False
             return True
+
+        def _is_late():
+            """The turn's chat line began before the understanding arrived. Lean: the verdict's one flag; off: `_gate`'s."""
+            one = _turn_verdict.of(anlam_box)
+            return one.late if one is not None else bool(turn_decision.get("late"))
 
         def _late_verdict():
             """"uyu" | "kapan" | "hizli_gec" (or None) when the understanding of a turn whose chat line went on before it
@@ -941,7 +955,7 @@ def run_voice_mode(jarvis):
             recorded, her clip is not cut; the brain's `_foreign` keeps the words out of his history)."""
             if anlam_box is None or mode["tool"] or turn_decision["kind"] not in (None, "cevap"):
                 return None
-            late = bool(turn_decision.get("late"))
+            late = _is_late()
             anlam = anlam_box.get("anlam") if anlam_box["ev"].is_set() else None
             if anlam is not None and not cancel_event.is_set() and quick_ran["anlam"] is not anlam:
                 from core.understanding.turn import posture_with_quick
@@ -953,8 +967,12 @@ def run_voice_mode(jarvis):
                 return None
             if anlam is None:
                 return None
-            from core.understanding.turn import decide_turn
-            kind = decide_turn(anlam)
+            one = _turn_verdict.of(anlam_box)
+            if one is not None:   # lean: the one decided kind
+                kind = one.kind()
+            else:
+                from core.understanding.turn import decide_turn
+                kind = decide_turn(anlam)
             if kind in ("uyu", "kapan"):
                 return kind if late else None
             if kind == "hizli" and quick_ran["anlam"] is not anlam and any(h.ad != "tekrarla" for h in anlam.hizli_eylem):
@@ -970,11 +988,14 @@ def run_voice_mode(jarvis):
             or already stopped for the question (`_apply_turn_decision`: kind "netlestir")."""
             if anlam_box is None or cancel_event.is_set() or mode["tool"]:
                 return None
-            if turn_decision["kind"] not in (None, "cevap") or not (turn_decision.get("late") or not gate_turn):
+            if turn_decision["kind"] not in (None, "cevap") or not (_is_late() or not gate_turn):
                 return None
             anlam = anlam_box.get("anlam") if anlam_box["ev"].is_set() else None
             if anlam is None:
                 return None
+            one = _turn_verdict.of(anlam_box)
+            if one is not None:   # lean: the one decided kind
+                return anlam if one.kind() == "netlestir" else None
             from core.understanding.turn import decide_turn
             return anlam if decide_turn(anlam) == "netlestir" else None
 

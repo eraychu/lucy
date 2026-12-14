@@ -29,6 +29,8 @@ class OpenGate:
 
     tripped = False
     hands_requested = False   # she called the chat lane's `need_hands` escape (core/turn/chat_escape.py)
+    pulled = 0                # look-ups she ran inline this turn (core/turn/pull.stream notes them)
+    pull_calls = None         # the look-up call being assembled by the running stream round (core/turn/pull.Calls)
 
     def __init__(self, on_sentence: Callable[[str], None]):
         self._on_sentence = on_sentence
@@ -63,9 +65,29 @@ class LaneGate:
         self.hands_requested = False   # she called the chat lane's `need_hands` escape (core/turn/chat_escape.py)
         self.passed = 0
         self.said: list[str] = []   # every sentence handed on to the speaker this turn (`said_text`)
+        self.pulled = 0             # look-ups she ran inline this turn (core/turn/pull.stream)
+        self.pull_calls = None      # the look-up call the running stream round is assembling (core/turn/pull.Calls)
+        from core.turn import verdict as _verdict
+
+        self._verdict = _verdict.of(anlam_box)   # lean: the turn's one verdict (core/turn/verdict.py); None = today's waits
         self.effort = ""       # level the running stream was asked for (core/turn/effort.py); "" = unknown
         self._rethink: str | None = None   # chat lane, understanding wants more thought: redo the unspoken stream at this level
         self._late = False   # the deadline passed with no understanding: chat was only PROVISIONAL (see _resolve)
+
+    def _answering(self) -> bool:
+        """She is already answering inline: a sentence went to the speaker, or a look-up is running / ran (lean)."""
+        calls = self.pull_calls
+        return bool(self.passed or self.pulled or (calls is not None and getattr(calls, "started", False)))
+
+    def _takes_over(self) -> bool:
+        """The verdict's lane is not chat: does it take this turn over? Off the lean path always (today's rule). Lean: a
+        request that needs a hand the chat lane cannot offer inline always does; a recall she is answering from her own
+        look-ups does not (the redo of her inline answer in the tool lane was the slice-2 smoke's bug; `core/turn/verdict.py`)."""
+        if self._verdict is None:
+            return True
+        from core.turn import verdict as _verdict
+
+        return _verdict.needs_hands(self.plan, self._answering())
 
     def _resolve(self, wait: bool) -> None:
         late = self._late
@@ -86,10 +108,17 @@ class LaneGate:
             # the same turn in the tool lane. A chat verdict changes nothing (the listener already had its answer).
             self._late = False
             if self.lane != "chat":
-                self.escalate = True
+                if self._takes_over():
+                    self.escalate = True
+                else:
+                    self.lane = "chat"   # lean: she is answering inline; the turn stays hers (`need_hands` is her way to hands)
             return
         self.decided = True
         self._late = not ev.is_set()   # timed out: provisional chat, re-read when the understanding lands
+        if self._late and self._verdict is not None:
+            self._verdict.note_late()   # the turn's one late flag (the loop's `_late_verdict` / `_late_unclear` read it)
+        if self.lane != "chat" and not self._takes_over():
+            self.lane = "chat"       # lean: a recall she is already answering from her own look-ups
         if self.lane != "chat":
             self.escalate = True     # araç şeridini beyin bildirir (geçişten sonra)
             return
@@ -128,7 +157,10 @@ class LaneGate:
             return
         ev = self._box["ev"]
         if not ev.is_set():
-            ev.wait(timeout)
+            if self._verdict is not None:
+                self._verdict.wait_settle(timeout)   # lean: what is left of the turn's one settle horizon, not a fresh timer
+            else:
+                ev.wait(timeout)
         if ev.is_set():
             self._resolve(wait=False)
 
@@ -247,7 +279,11 @@ def wrap_speculative(gate, plan, anlam_box, on_lane):
     if anlam_box is None or not getattr(plan, "speculative", False):
         return gate
     t0 = time.monotonic() - float(getattr(plan, "secs", 0.0) or 0.0)
-    return LaneGate(gate, anlam_box, deadline=t0 + SPEAK_WAIT_SEC, plan_fn=_peek_plan, on_final=on_lane)
+    from core.turn import verdict as _verdict
+
+    one = _verdict.of(anlam_box)   # lean: the turn's one speak deadline (started with the understanding), not a second clock
+    deadline = one.speak_deadline if one is not None else t0 + SPEAK_WAIT_SEC
+    return LaneGate(gate, anlam_box, deadline=deadline, plan_fn=_peek_plan, on_final=on_lane)
 
 
 def escalated_plan(plan, gate):
