@@ -28,3 +28,7 @@ Moved verbatim from AI_HANDOFF.md §6 on 2026-12-14. Process lessons from 2026-1
   the full prompt won nothing; persona-only and a bare persona won. The blocks made her flat, not smarter.
 - Her worst lines came from wrong context (a guest's side talk answered as if to her; a stale memory "Gold 1"), not
   from the model's intelligence.
+
+- 2026-12-14 night: many small "cents per run" eval runs by parallel agents added up to dollars on a $4 backup credit.
+  A paid budget is per night, not per run; the main thread sums the ledger after each paid agent and stops at the
+  budget. Check that the ledger reads the provider's cache field before trusting its dollars.

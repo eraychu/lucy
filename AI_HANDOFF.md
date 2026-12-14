@@ -64,6 +64,10 @@ When credit returns: Eray uses the lean Lucy freely; we read his real logs.
   full, lean; key in `Jarvis-wt/bench/night_1214_sheet`, `replay_bench.py reveal`).
 - Live checks open (need Eray): Discord call with a friend → she stays out; spoken "geçen sefer ne konuşmuştuk" →
   answered inline; shell/app/screen hands untested on the backup brain.
+- Deploy spend: the ledger booked $3.79 of backup-brain dev spend on 12-14 (evals/agents) at full input price because
+  OpenAI-shaped cache hits were not read (fixed `94c599a`); real spend is lower but unknown — Eray reads the balance at
+  portal.deploy.com. All 4 keys answered at the end of the night. No more paid dev runs until he has seen it: Lucy's
+  own use comes first on that credit.
 
 ## 4. Open questions for Eray
 - Off-machine backup: a private GitHub repo or a disk copy?
