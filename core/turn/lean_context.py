@@ -21,8 +21,27 @@ from __future__ import annotations
 
 from core.jarvis_log import swallowed as _swallowed
 
+# The lean chat lane tells her, as a fact, which look-up hands work inside her answer (`core/turn/pull.py`): the per-turn block no
+# longer carries what they return. The line is the full chat-lane line plus this sentence (before its past-work fact).
+PULL_FACT = ("Bu turun bağlamı kısa tutuldu; kendi kayıtlarına konuşurken bakabilirsin, bu araçlar cevabının içinde hemen "
+             "çalışır ve `need_hands` gibi turu değiştirmez: `memory_lookup` (bir ayrıntıyı arar), `hatirla` (geçmiş bir günü ya "
+             "da dönemi), `durumum` (şu anki tam halin: kıyafetin, kendi hareketlerin, «sen yokken» olanlar, gerçekten kayıtlı "
+             "eylemlerin), `defter` ve `kendim` (yalnız okumak için).")
+# The honesty rule of the full block points at "the actions recorded above"; the lean block has no action record, it is a look-up.
+_KESIN_OLD = "Yalnızca yukarıda GERÇEKTEN kayıtlı eylemleri ve durumları sahiplen."
+_KESIN_NEW = "Yalnızca GERÇEKTEN kayıtlı eylemleri ve durumları sahiplen; eylem kaydın `durumum` aracında."
 CARD_NOTE = ("[ERAY KARTI — onu tanıdığın kalıcı bilgiler; arka plan, konuşulan şeye değmeyen söze girmez]")
 GIST_MAX = 700   # engineering: the previous conversation's last lines at a session's start (full block: ~1.2k)
+
+
+def chat_lane_line(chat_escape: bool = True) -> str:
+    """The lean chat lane's instruction line: today's line (`brain_context.CHAT_LANE_LINE`) plus the pull hands as a fact. A
+    request without the chat-lane tools (`chat_escape` False) carries no hands at all: today's no-escape line."""
+    from core import brain_context as bc
+
+    if not chat_escape:
+        return bc.CHAT_LANE_LINE_NO_ESCAPE
+    return bc.CHAT_LANE_LINE.removesuffix(bc.PAST_WORK_FACT).rstrip() + " " + PULL_FACT + " " + bc.PAST_WORK_FACT
 
 
 def enabled() -> bool:
@@ -49,7 +68,7 @@ def static_text(jarvis) -> str:
     try:
         from core.self_state import KESIN_KURAL
 
-        out.append(KESIN_KURAL)
+        out.append(KESIN_KURAL.replace(_KESIN_OLD, _KESIN_NEW))
     except Exception:  # noqa: BLE001 — a rule that cannot be read is left out, never breaks a turn
         _swallowed()
     try:

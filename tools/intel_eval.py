@@ -128,7 +128,7 @@ CASES = [
 ALLOWED_TOOLS = {
     "web_search", "web_read", "web_research",                     # knowledge
     "memory_lookup", "hatirla", "remember_fact",                   # her memory (isolated DB)
-    "defter", "kendim", "kendime_bak",                             # her own notebook / holds / self-look (isolated)
+    "defter", "kendim", "kendime_bak", "durumum",                  # her own notebook / holds / self-look / state record (isolated)
     "inspect_own_code_changes", "list_background_tasks", "list_scheduled_jobs",
     "list_dir", "search_files", "read_file", "read_document",      # only inside the scratch root (checked below)
 }

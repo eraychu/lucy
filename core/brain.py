@@ -117,7 +117,7 @@ from core.turn import lane as _lane, tool_guard as _tool_guard  # noqa: E402 —
 from core.turn import addenda as _addenda  # noqa: E402 — CT1 B5: iş sürerken Eray'ın eklediği söz
 from core.understanding import turn_facts as _turn_facts  # noqa: E402 — the "heard, not understood" fact is used up at commit
 from core.turn import effort as _effort, advisor as _advisor  # noqa: E402 — think when it matters; advice when stuck
-from core.turn import chat_escape as _chat_escape, eyes as _eyes, provenance as _provenance  # noqa: E402 — chat lane reaches its hands; the look is a picture
+from core.turn import chat_escape as _chat_escape, eyes as _eyes, provenance as _provenance, pull as _pull  # noqa: E402 — chat lane reaches its hands; the look is a picture
 from core.turn import look_ahead as _look_ahead  # noqa: E402 — the look rides with the turn when understanding says "screen"
 from core.turn import lean_context as _lean_context  # noqa: E402 — prompt.lean: the chat lane's short turn block (design 2026-12-14)
 from core.turn import trail as _turn_trail  # noqa: E402 — her own record of what her hands did, kept next to her reply
@@ -590,14 +590,16 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         return with_gerekce(definitions)   # Adım 4 Görev 8: ayrılmış `_gerekce` alanı tek yerden (bayrak açıkken)
 
 
-    def _stream_completion(self, messages, on_sentence, cancel_event=None):
+    def _stream_completion(self, messages, on_sentence, cancel_event=None, pull=None):
+        """One chat-lane stream round. `pull`: the lean lane's `core.turn.pull.Calls` (her read-only hands ride along; the
+        round's tool calls are collected there, `pull.stream` runs them)."""
         _lat_mark("llm_call")   # brain request leaves here: llm_call -> llm_first_token is the provider's time
         stream = self.client.chat.completions.create(
             messages=messages,
             temperature=0.65,
             max_tokens=3072,
             stream=True,
-            **_chat_escape.request_kwargs(),   # the one tiny escape: her hands are a call away (core/turn/chat_escape.py)
+            **_chat_escape.request_kwargs(lean=pull is not None, closed=bool(pull and pull.closed)),   # her hands are a call away
         )
         full_chunks = []
         buf = ""
@@ -610,6 +612,8 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                 seen_chunk = True
                 _lat_mark("llm_first_chunk")
             delta = (chunk.choices[0].delta.content or "") if chunk.choices else ""
+            if pull is not None and chunk.choices:
+                pull.feed(chunk.choices[0].delta)
             if chunk.choices and _chat_escape.has_call(chunk.choices[0].delta):
                 _chat_escape.mark(on_sentence)   # she asked for her hands: `ask` continues this turn in the tool lane
             if not delta:
@@ -1059,7 +1063,8 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                 gate.effort = messages[_dyn_idx][_effort.MARK]
             _first_stream_no_think(messages[_dyn_idx])   # 6e opt-in (default off: adaptive low, she thinks when needed)
             with _lane.commit_on_error(gate, _commit_user, message):   # sağlayıcı düşse de Lucy'ye söylenen söz kaybolmaz
-                answer = self._stream_completion(messages, gate, cancel_event)
+                answer = (_pull.stream(self, messages, gate, cancel_event, message) if _lean_turn   # lean: her look-ups run inline
+                          else self._stream_completion(messages, gate, cancel_event))
                 _re = gate.take_rethink() if hasattr(gate, "take_rethink") else None
                 if _re and not _is_cancelled():   # understanding asks for real reasoning: redo the unspoken stream
                     print(f"[EFFORT] sohbet akışı yeniden: {_re} (anlam düşünmek istiyor)")
@@ -1167,8 +1172,10 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         if not needs_tools and on_sentence is None and not _is_cancelled() and not _is_esc_pressed()                 and not (pause_event is not None and pause_event.is_set()):
             _lat_mark("llm_call")
             _first_resp = self.client.chat.completions.create(messages=messages, temperature=0.75,
-                                                              **_chat_escape.request_kwargs())
+                                                              **_chat_escape.request_kwargs(lean=_lean_turn))
             _lat_mark("llm_first_done")
+            if _lean_turn:   # lean: her look-ups (read-only hands) run inline before the answer (core/turn/pull.py)
+                _first_resp = _pull.typed(self, messages, _first_resp, _is_cancelled, message)
             _first_msg = _first_resp.choices[0].message
             if _chat_escape.has_call(_first_msg) and not _is_cancelled():
                 _hv = _chat_escape.verdict(anlam_box)   # the same gate as the spoken stream

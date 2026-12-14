@@ -42,6 +42,7 @@ CALLERS = ["core/brain.py", "core/live_voice.py", "core/skill_learner.py", "core
            "memory/learner.py"]   # learner: hata avı A1 (2026-11-20)
 
 _ENV_KEYS = (["DEEPSEEK_API_KEY"] + [f"DEEPSEEK_API_KEY_{i}" for i in range(2, 11)]
+             + ["DEPLOY_API_KEY"] + [f"DEPLOY_API_KEY_{i}" for i in range(1, 11)]   # the Deploy backup brain's keys (b5ab976)
              + ["GROQ_API_KEY", "GEMINI_API_KEY", "GEMINI_API_KEY2", "GOOGLE_API_KEY", "OPENROUTER_API_KEY",
                 "ANTHROPIC_API_KEY", "CLAUDE_API_KEY", "ANTHROPIC_WORKSPACE_ID", "ANTHROPIC_BASE_URL", "JARVIS_LLM_BRAIN"])
 _SAVED_ENV = {k: os.environ.get(k) for k in _ENV_KEYS}
@@ -117,7 +118,7 @@ def test_gateway_any_keys():
         check(gw.any_keys() is True, "claude beyni + yalnız ANTHROPIC → True")
         env(brain="deepseek", ANTHROPIC_API_KEY="test-key")
         check(gw.any_keys() is False, "deepseek beyni + yalnız ANTHROPIC → kullanılabilir sağlayıcı yok")
-        check(set(gw._SPECS) == {"deepseek", "anthropic", "openrouter", "gemini", "groq"}, f"sağlayıcılar: {gw._SPECS}")
+        check(set(gw._SPECS) == {"deepseek", "anthropic", "openrouter", "gemini", "groq", "deploy"}, f"sağlayıcılar: {gw._SPECS}")
     finally:
         restore_env()
 

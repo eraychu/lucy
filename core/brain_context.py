@@ -381,7 +381,7 @@ class ContextMixin:
         from core.turn import lean_context
         if (lean_context.use(needs_tools, manage_only) if lean is None else lean):
             parts = [(_persona.identity(marks=False) or BASE_SYSTEM_PROMPT.strip())]
-            parts.append(CHAT_LANE_LINE if chat_escape else CHAT_LANE_LINE_NO_ESCAPE)
+            parts.append(lean_context.chat_lane_line(chat_escape))   # the full chat-lane line + her look-up hands as a fact
             if voice_mode:
                 parts.append(
                     _persona.modes().get("voice")

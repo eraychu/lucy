@@ -292,12 +292,14 @@ def economy_haiku_enabled() -> bool:
 def pure_conversation(kw: dict | None) -> bool:
     """No tools offered and no tool round in the history: the plain conversation lane. The chat lane's one escape tool
     (`need_hands`, core/turn/chat_escape.py) is a signal, not a tool the model works with: a request whose ONLY tool is
-    that escape is still the plain conversation lane (it used to be, before the escape existed)."""
+    that escape is still the plain conversation lane (it used to be, before the escape existed). The same holds for the lean
+    chat lane's read-only pull hands (`core/turn/pull.py`) on the FIRST round; once a pull round is in the history the request
+    is no longer the plain conversation (the tool round check below)."""
     kw = kw or {}
     if kw.get("tools"):
         from core.turn import chat_escape
 
-        if not chat_escape.is_escape_only(kw["tools"]):
+        if not chat_escape.chat_lane_only(kw["tools"]):
             return False
     for raw in kw.get("messages") or []:
         m = raw if isinstance(raw, dict) else getattr(raw, "__dict__", {})

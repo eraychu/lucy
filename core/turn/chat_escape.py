@@ -27,18 +27,31 @@ DEFINITION = {
 }
 
 
-def request_kwargs() -> dict:
-    """Extra kwargs of the chat-lane stream: the one tool, auto choice (she may also just answer)."""
-    return {"tools": [DEFINITION], "tool_choice": "auto"}
+def request_kwargs(lean: bool = False, closed: bool = False) -> dict:
+    """Extra kwargs of the chat-lane stream: the one tool, auto choice (she may also just answer). `lean` (the lean chat lane,
+    `core/turn/lean_context`): her read-only pull hands ride beside it (`core/turn/pull.py`); `closed`: the pull rounds are
+    used up, the list stays (a tool round is in the history; cache) but no call can be made."""
+    if not lean:
+        return {"tools": [DEFINITION], "tool_choice": "auto"}   # off path: byte for byte what it always was
+    from core.turn import pull
+
+    return {"tools": [DEFINITION, *pull.definitions()], "tool_choice": "none" if closed else "auto"}
 
 
-def is_escape_only(tools) -> bool:
-    """True when a request's whole tool list is this escape (the Claude adapter keys cache/thinking behaviour on it)."""
+def chat_lane_only(tools) -> bool:
+    """True when a request's whole tool list belongs to the chat lane: the `need_hands` escape and, in the lean chat lane, the
+    read-only pull hands (the Claude adapter and the model policy key cache / thinking / model behaviour on it)."""
+    from core.turn import pull
+
+    allowed = {NAME, *pull.PULL}
     names = []
     for t in tools or []:
         fn = t.get("function") if isinstance(t, dict) else None
         names.append((fn or {}).get("name") if isinstance(fn, dict) else (t.get("name") if isinstance(t, dict) else None))
-    return bool(names) and all(n == NAME for n in names)
+    return bool(names) and all(n in allowed for n in names)
+
+
+is_escape_only = chat_lane_only   # the old name (the escape was once the whole list)
 
 
 def has_call(delta) -> bool:

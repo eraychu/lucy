@@ -397,6 +397,14 @@ def tarif(ad) -> str | None:
     return str(k.tanim["function"]["description"]) if k is not None else None
 
 
+def tanim(ad) -> dict | None:
+    """A copy of one offered tool's definition (`{"type": "function", "function": {name, description, parameters}}`, no
+    `_gerekce`), whatever its channel; None = not registered or its module's `KOSUL` is off. The lean chat lane builds its
+    pull hands from it (`core/turn/pull.py`)."""
+    k = _kayit(ad)
+    return copy.deepcopy(k.tanim) if k is not None and k.sunulur else None
+
+
 def _tek_etki(a: Arac, args) -> str | None:
     etkiler = _etki_kumesi()
     if not callable(a.etki):

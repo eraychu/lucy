@@ -176,11 +176,13 @@ def _is_haiku(model: Any) -> bool:
 
 
 def _escape_only(kw: dict) -> bool:
-    """The request's whole tool list is the chat lane's `need_hands` escape (core/turn/chat_escape.py): a plain spoken
-    chat stream that may reach for its hands. It keeps the plain chat stream's cache and thinking behaviour."""
+    """The request's whole tool list belongs to the chat lane (core/turn/chat_escape.py): the `need_hands` escape and, in the
+    lean chat lane, its read-only pull hands: a plain spoken chat stream that may reach for its hands or look something up.
+    It keeps the plain chat stream's cache and thinking behaviour (a request with a tool round in its history is no longer
+    the plain stream: `_think_off_effort` checks that itself)."""
     from core.turn import chat_escape
 
-    return chat_escape.is_escape_only(kw.get("tools"))
+    return chat_escape.chat_lane_only(kw.get("tools"))
 
 
 def _think_off_effort(kw: dict, model: str, purpose: str) -> str | None:

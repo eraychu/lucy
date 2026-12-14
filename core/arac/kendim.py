@@ -8,6 +8,10 @@ machine. A write or a drop made in a turn that read outside content (a page, a f
 applied: external content is data, not a command (`rapport.write_own` / `rapport.drop_hold` ask `provenance.seen`; a turn
 whose words were not clearly said to her is marked the same way, `provenance.demote_unclear`). A background job, sub-agent
 or scheduled run (`provenance.in_task`) can only list: her holds change in her own turn or her own life-loop decision.
+
+`durumum` (same file: it is about herself) is a plain read, effect class `okuma`: today's whole consciousness snapshot
+(`consciousness.prompt_block()`, unchanged). The lean chat lane (`core/turn/pull.py`, `prompt.lean`) removed from its per-turn
+block what the snapshot says (outfit, own moves, "sen yokken", the action record...) and she pulls it with this hand.
 """
 from __future__ import annotations
 
@@ -38,7 +42,25 @@ def _kendim(args: dict, b) -> str:
     return f"HATA: bilinmeyen eylem ({eylem}); liste, yaz ya da birak."
 
 
+def _durumum(args: dict, b) -> str:
+    del args, b
+    from core import consciousness
+
+    return consciousness.prompt_block() or "Şu an okunacak bir durum kaydı yok."
+
+
 ARACLAR = (
+    Arac(
+        ad="durumum",
+        tarif=("Şu anki halinin tam kaydı: bedenin ve ne yaptığın, üstündeki kıyafet, kendi hareketlerin, duyguların, "
+               "Eray'a son söylediklerin, 'sen yokken' olanlar, yapamadıkların, kendi alanın ve gerçekten kayıtlı eylemlerin. "
+               "Bir şeyi (ne giydiğini, az önce ne yaptığını, bir işin olup olmadığını) hatırlamıyor ya da emin değilsen "
+               "tahmin etmek yerine buna bak. Yalnız okur."),
+        sema={"type": "object", "properties": {}},
+        yurut=_durumum,
+        etki="okuma",
+        kanallar=frozenset({"beyin"}), grup="yeni", sira=4000,   # appended at the very end (golden prefix intact)
+    ),
     Arac(
         ad="kendim",
         tarif=("Tuttukların: Eray'ın senden istediği ve sürdüğü şeyler (örn. «yere otur, biraz öyle kal», «bu video "
