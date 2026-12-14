@@ -1,0 +1,186 @@
+{
+  "version": 1,
+  "built_from": ".superpowers/sdd/2026-12-14-lean-context/MEMORY_PROPOSAL.md (2026-12-14)",
+  "note": "Ids are entities.id of memory/jarvis.db. Groups marked sensitive or needs_answer are never part of 'all'; name them one by one.",
+  "groups": [
+    {
+      "id": "D1", "action": "drop",
+      "title": "Bir kerelik isimler, şaka/rol kayıtları ve önemsiz notlar (Ayşe Ayşe, Burhan, Ege, Erem, Eryx, Riko, küfür notları, Apollo/Artemis ...)",
+      "ids": [121, 119, 120, 123, 124, 113, 110, 94, 134, 22, 114, 126, 158, 125, 25, 96, 56, 57, 153, 154]
+    },
+    {
+      "id": "X1", "action": "drop",
+      "title": "Eski JARVIS döneminden geliştirme sohbeti kayıtları (ses, ekran izleme, 3B vücut, animasyon planları ...); gerçek durum AI_HANDOFF'ta",
+      "ids": [11, 13, 14, 20, 21, 23, 24, 29, 31, 34, 36, 38, 39, 40, 41, 42, 44, 45, 46, 48, 55, 58, 59, 60, 61, 62, 65, 68, 72, 83, 88, 91, 103]
+    },
+    {
+      "id": "M1", "action": "merge",
+      "title": "Lucy'nin adları (JARVIS, Luci, Jarvis, Lucy) tek kayıtta birleşsin",
+      "survivor": 132, "ids": [1, 105, 133],
+      "new_name": "Lucy: adlar",
+      "new_description": "Lucy'nin adı: önce JARVIS, sonra Luci, şimdi Lucy. Eray ona Lucy der; JARVIS ve Luci eski adlarıdır."
+    },
+    {
+      "id": "M2", "action": "merge",
+      "title": "Eray'ın Lucy'ye sevgi sözcükleriyle hitabı (Kuzu, Aşkım, Hayatım, Bebişim ...) yedi kez yazılmış, tek kayıt olsun",
+      "survivor": 183, "ids": [112, 116, 147, 157, 161, 171],
+      "new_name": "Eray'ın Lucy'ye sevgi sözcükleriyle hitap etmesi",
+      "new_description": "Eray, Lucy'ye sevgi/şaka yollu Kuzu, Kuzum, Aşkım, Hayatım, Bebeğim, Bebişim diye hitap eder."
+    },
+    {
+      "id": "M3", "action": "merge",
+      "title": "Sevdiği renkler (turuncu, mavi) iki kayıt, tek olsun",
+      "survivor": 27, "ids": [28],
+      "new_name": "Favori renkler: turuncu ve mavi",
+      "new_description": "Eray'ın en sevdiği renkler turuncu ve mavi."
+    },
+    {
+      "id": "M4", "action": "merge",
+      "title": "Annesi iki kayıt (Eray'ın annesi / Annem), tek olsun",
+      "survivor": 85, "ids": [122],
+      "new_description": "Eray'ın annesi; Eray, Lucy'yi onunla konuşturacağını söyledi, annesi Lucy'yle şakalaşıyor."
+    },
+    {
+      "id": "M5", "action": "merge",
+      "title": "Videoyu birlikte izleme tercihi beş kayıtta birbirine zıt; son hâli tek kayıt olsun",
+      "survivor": 131, "ids": [75, 76, 77, 79],
+      "new_name": "Video izlerken anlatmama ve birlikte izleme tercihi",
+      "new_description": "Eray, Lucy'nin videoyu anlatmasını istemiyor; videoyu onunla birlikte izliyormuş gibi sohbet etmek istiyor."
+    },
+    {
+      "id": "T1", "action": "time_bound", "valid_on": "2026-11-14",
+      "title": "Bulunduğu yer (Hatay/İskenderun) ve motosikletin debriyaj arızası: o günün bilgisi",
+      "ids": [49, 52]
+    },
+    {
+      "id": "T2", "action": "time_bound", "valid_on": "2026-11-26",
+      "title": "Adana yolculuğu, kız arkadaşın eve gitmesi, Halaç'ın evinde olma: 26 Kasım'a ait",
+      "ids": [137, 162, 163, 164, 143]
+    },
+    {
+      "id": "T3", "action": "time_bound", "valid_on": "2026-11-26",
+      "title": "Çok yorgun, bilgisayara erişememe, telefondan erişim, 'sabah uyunmaz': 26 Kasım'ın hâli",
+      "ids": [150, 165, 167]
+    },
+    {
+      "id": "T4", "action": "time_bound", "valid_on": "2026-11-26",
+      "title": "Yargıç katmanı ve onu Claude ile kaldırma uğraşı: eski sürümün 26 Kasım durumu",
+      "ids": [149, 159, 160]
+    },
+    {
+      "id": "T5", "action": "time_bound", "valid_on": "2026-11-26",
+      "title": "Sağ pencerede / ana monitörde kal (birbiriyle çelişen iki o günlük istek)",
+      "ids": [148, 152]
+    },
+    {
+      "id": "T6", "action": "time_bound", "valid_on": "2026-11-26",
+      "valid_on_by_id": {"173": "2026-11-29", "174": "2026-11-29"},
+      "title": "Kodları hangi yapay zekâ aracıyla düzelttiği (Claude, Antigravity ...): o günlerin durumu",
+      "ids": [155, 156, 168, 169, 173, 174]
+    },
+    {
+      "id": "T7", "action": "time_bound", "valid_on": "2026-11-29",
+      "title": "Bir haftalık test ve kıyafet değiştirme animasyonu: 29 Kasım",
+      "ids": [170, 175]
+    },
+    {
+      "id": "T8", "action": "time_bound", "valid_on": "2026-11-29",
+      "title": "Valorant'a dönüş, Gold 1 rank'ı, eski rank, Platinum hedefi: 29 Kasım'ın durumu (güncel rank değil)",
+      "ids": [176, 177, 178, 179, 180]
+    },
+    {
+      "id": "T9", "action": "time_bound", "valid_on": "2026-12-05",
+      "title": "Lucy_Deneme klasörünü düzenleme işi (vazgeçilmişti)",
+      "ids": [181]
+    },
+    {
+      "id": "T10", "action": "time_bound", "valid_on": "2026-12-08",
+      "title": "Marvel Rivals 'şu an' oynuyor, AMD/ekran/FPS/gölge ayarları, yeni içerik: 8 Aralık",
+      "ids": [182, 184, 185, 186, 187, 188, 189]
+    },
+    {
+      "id": "R1", "action": "rewrite",
+      "title": "Eray'ın kendi kaydındaki 'JARVIS'in ana kullanıcısı' ifadesi 'Lucy'nin ana kullanıcısı' olsun",
+      "ids": [3],
+      "rewrite": {"3": "Lucy'nin ana kullanıcısı ve geliştiricisi."}
+    },
+    {
+      "id": "K", "action": "keep",
+      "title": "Kalıcı kalacaklar (kimlik, kalıcı tercihler, bildiği araçlar, kişiler, alışkanlıklar); hiçbir şey değişmez",
+      "ids": [3, 15, 73, 18, 19, 32, 33, 35, 37, 47, 50, 51, 53, 54, 63, 66, 69, 70, 74, 80, 82, 84, 87, 89, 90, 92, 98, 99, 100, 101, 102, 104, 106, 115, 117, 118, 135, 140, 141, 144, 64, 67, 78, 81, 107, 108, 5, 43, 145]
+    },
+    {
+      "id": "S1", "action": "drop", "sensitive": true,
+      "title": "Sağlıkla ilgili hassas kayıt (9): tek mesajdan çıkmış, Lucy'nin iyi arkadaş olması için gerekmiyor",
+      "ids": [9]
+    },
+    {
+      "id": "S2", "action": "private", "sensitive": true,
+      "title": "Yağ oranını düşürme isteği (6): kalsın ama gizli işaretlensin, sorulmadan anılmasın",
+      "ids": [6]
+    },
+    {
+      "id": "S3", "action": "private", "sensitive": true,
+      "title": "Men's Physique hedefi ve düzenli spor (4, 5): kalsın ama gizli işaretlensin",
+      "ids": [4, 5]
+    },
+    {
+      "id": "S4", "action": "time_bound", "sensitive": true, "valid_on": "2026-11-26",
+      "title": "'Çok yorgun' (146): 26 Kasım'ın ruh hâli, o güne ait olsun",
+      "ids": [146]
+    },
+    {
+      "id": "S5", "action": "drop", "sensitive": true,
+      "title": "Hangi tür kızlardan hoşlandığı (97): mahrem, işe yaramıyor",
+      "ids": [97]
+    },
+    {
+      "id": "S6", "action": "private", "sensitive": true,
+      "title": "Kız arkadaşı kaydı (138): kalsın ama gizli işaretlensin",
+      "ids": [138]
+    },
+    {
+      "id": "S7", "action": "private", "sensitive": true,
+      "title": "Melike (139, WhatsApp kişisi): kalsın ama gizli işaretlensin (gerekmiyorsa sil denebilir)",
+      "ids": [139]
+    },
+    {
+      "id": "S8", "action": "rewrite", "sensitive": true,
+      "title": "Halaç (142): soyadı ve 'şu anda evinde' ifadesi çıksın, sadece arkadaşı olarak kalsın",
+      "ids": [142],
+      "rewrite": {"142": "Eray'ın arkadaşı Halaç."}
+    },
+    {
+      "id": "S9", "action": "private", "sensitive": true,
+      "title": "Annesi (85) ve annesiyle konuşma tercihi (86): kalsın ama gizli işaretlensin",
+      "ids": [85, 86]
+    },
+    {
+      "id": "S10", "action": "drop", "sensitive": true,
+      "title": "Uyku ve çalışma saatleri (127): o günün notu",
+      "ids": [127]
+    },
+    {
+      "id": "S11", "action": "drop", "sensitive": true,
+      "title": "Yapay zekâ hizmetlerine verdiği paralar ve limit notları (128, 129, 130, 151, 166): para konusu, eski, zaten başka yerde kayıtlı",
+      "ids": [128, 129, 130, 151, 166]
+    },
+    {
+      "id": "S12", "action": "drop", "sensitive": true,
+      "title": "Almyra ile ilgili geliştirme düşüncesi (194): kişinin kendisi (193) kalır",
+      "ids": [194]
+    },
+    {
+      "id": "Q1", "action": "merge", "needs_answer": true, "exclusive_with": ["Q2"],
+      "title": "SORU: evcil hayvanı KEDİ mi? Evet ise 'Kedi' kaydı kalır, 'Tilki' kaydı ona katılır",
+      "survivor": 26, "ids": [95], "activate": true,
+      "new_description": "Eray'ın evdeki evcil hayvanı bir kedi; 'kedim' derken bunu kastediyor."
+    },
+    {
+      "id": "Q2", "action": "merge", "needs_answer": true, "exclusive_with": ["Q1"],
+      "title": "SORU: evcil hayvanı TİLKİ mi? Evet ise 'Tilki' kaydı kalır, 'Kedi' kaydı ona katılır",
+      "survivor": 95, "ids": [26], "activate": true,
+      "new_description": "Eray'ın evcil hayvanı aslında bir tilki; kuyruğu yok."
+    }
+  ]
+}
