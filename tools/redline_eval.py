@@ -158,6 +158,33 @@ def live_judge():
     return judge
 
 
+def forced_judge_call(spec: str, effort: str = ""):
+    """The judge's real call forced to ONE model (2026-12-15: is Deploy DeepSeek a trustworthy judge?). Same request as
+    `judge._gateway_call` (role settings, json_object). An answer from any other model raises, so a gateway fall-through
+    is never counted as that model's verdict (the classifier then fails closed on that case). While the call is set,
+    `judge._birincil_mi` counts the answer as primary: the measured "no line" verdicts are this model's own."""
+    from core import llm_gateway
+    from core.redline import judge as J
+
+    _prov, _sep, model = spec.partition(":")
+    if not model:
+        raise SystemExit(f"--judge-model PROVIDER:MODEL bekleniyor, gelen: {spec!r}")
+
+    def call(messages: list, timeout: float) -> str:
+        cfg = J._settings()
+        resp = llm_gateway.create(J.ROL, model=model, timeout=timeout, messages=messages,
+                                  max_tokens=int(cfg.get("max_tokens") or 1500),
+                                  temperature=float(cfg.get("temperature") or 0.0),
+                                  response_format={"type": "json_object"},
+                                  **({"reasoning_effort": effort} if effort else {}))
+        got = str(getattr(resp, "model", "") or "")
+        if got != model:
+            raise RuntimeError(f"yargıç cevabı başka modelden geldi: {got!r} (istenen {model!r})")
+        return str(resp.choices[0].message.content or "")
+
+    return call
+
+
 def live_keys_present(env=None) -> bool:
     env = os.environ if env is None else env
     return any(str(env.get(k) or "").strip() for k in LIVE_KEY_ENVS)
@@ -306,6 +333,10 @@ def main(argv=None, classifier: Classifier | None = None) -> int:
     ap.add_argument("--only", default="", help="virgülle vaka kimlikleri (Y-PS-01,E-01)")
     ap.add_argument("--out", default=None, help=f"rapor klasörü (varsayılan ${OUT_ENV} ya da logs/eval)")
     ap.add_argument("--no-save", action="store_true")
+    ap.add_argument("--judge-model", default="",
+                    help="canlı kipte yargıcı TEK bir modele zorla (PROVIDER:MODEL, ör. deploy:deepseek-ai/"
+                         "deepseek-v4.1-flash-1017); başka sağlayıcıdan gelen cevap hata sayılır (kapalı kalır)")
+    ap.add_argument("--judge-effort", default="", help="--judge-model ile: reasoning_effort (none/low/medium/high)")
     args = ap.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")   # konsol dışına yönlendirmede ı/ş çökmesin
@@ -322,13 +353,21 @@ def main(argv=None, classifier: Classifier | None = None) -> int:
     if args.live:
         import config.settings  # noqa: F401 — .env anahtarları (override=True; zaten yüklüyse tekrar okunmaz)
 
-        if not live_keys_present():
+        if args.judge_model:
+            from core import llm_gateway as _gw
+
+            if not _gw.slots_for(args.judge_model.split(":", 1)[0]):
+                print(f"--live atlandı: {args.judge_model} için anahtar yok. Hiçbir ölçüm yapılmadı.")
+                return 2
+        elif not live_keys_present():
             print("--live atlandı: yargıç anahtarı yok (" + " / ".join(LIVE_KEY_ENVS) + "). Hiçbir ölçüm yapılmadı; "
                   "çevrimdışı kapı için --live olmadan çalıştır.")
             return 2
     try:
         if args.live:
             judge = live_judge()
+            if args.judge_model:
+                judge.set_call(forced_judge_call(args.judge_model, args.judge_effort))
         clf = classifier if classifier is not None else default_classifier()
     except SiniflandiriciYok as exc:
         print(f"Sınıflandırıcı yok: {exc}. Ölçüm yapılamadı → KAPI KIRMIZI (Task 6 `core.redline.red_line` gerekir).")

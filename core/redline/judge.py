@@ -966,22 +966,39 @@ def build_silme_messages(eylem: dict, olgular: dict | None, yetki, iliski: dict 
     return [{"role": "system", "content": SISTEM_SILME}, {"role": "user", "content": "\n".join(lines)}]
 
 
+# Judges measured on the red-line corpus (tools/redline_eval.py --live) with every gate at 0: Claude Sonnet 5.5
+# (2026-11-29). Code, not config: a setting can take a pair out of the role's chain, never make an unmeasured model
+# trusted (the 2026-11-24 fallback judge cleared `iex (iwr ...)`). Measured and NOT trusted (2026-12-15, `--judge-model`):
+# Deploy DeepSeek V4.1 Flash (6 missed lines at low effort, 4 of 6 at high: a permanent delete Eray asked for read as
+# "no line") and Deploy GLM 5.3 Flash (1 of 8 hard cases missed).
+_GUVENILIR = frozenset({("anthropic", "claude-sonnet-5-5")})
+
+
 def _birincil_mi(saglayici: str) -> bool:
-    """The answer came from the role's configured PRIMARY model (`chain_for(ROL)[0]`), not a fallback. A fake call (tests /
-    offline measurement) counts as primary. Unknown provider/model, an unreadable chain → False (conservative: the
-    question stays). With the gateway's `llm.brain != "claude"` the Anthropic primary is never used, so every answer comes
-    from a fallback and the feature simply asks."""
+    """The answer came from a TRUSTED judge that is in the role's chain (`_GUVENILIR` and `chain_for(ROL)`), not from an
+    unmeasured fallback. A fake call (tests / offline measurement) counts as trusted. Unknown provider/model, an unreadable
+    chain -> False (conservative: the question stays). Name kept: "primary" meant the one trusted judge until 2026-12-15."""
     if _CALL is not None:
         return True
     try:
         from core import llm_gateway
 
-        prov, model = llm_gateway.chain_for(ROL)[0]
+        chain = list(llm_gateway.chain_for(ROL))
     except (ImportError, OSError, ValueError, TypeError, KeyError, IndexError, AttributeError, RuntimeError):
         _swallowed()
         return False
     got_prov, _sep, got_model = str(saglayici or "").partition("/")
-    return got_prov == prov and (not model or got_model == model or got_model.startswith(f"{model}-"))
+    for prov, model in chain:
+        if (prov, model) in _GUVENILIR and got_prov == prov and (got_model == model or got_model.startswith(f"{model}-")):
+            return True
+    return False
+
+
+def gerekce_logu(arac, kanitlar, sebepler) -> None:
+    """Why this call goes to the judge (2026-12-15, Eray: "sürekli yargıca gitmesin"): the opaque findings' first
+    evidence tags and the content reasons, never content. The only way to see which calls reach the judge in real use."""
+    _log("info", f"yargıca gidiyor: arac={_clip(_tek_satir(arac), 60)} bulgu={_clip(_tek_satir(','.join(kanitlar)), 120)} "
+                 f"icerik={_clip(_tek_satir(','.join(sebepler)), 80)}")
 
 
 def silme_acik() -> bool:

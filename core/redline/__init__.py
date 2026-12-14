@@ -2520,6 +2520,13 @@ def _karar(c: _C, bulgular: list) -> Karar:
     # the wait is the slower of the two calls, not their sum. Used only where the serial rule would have asked it.
     _yargic(c)                       # resolve the judge object here, once, before a second thread reads it
     erken = _ErkenOy(c, ic, sebepler, kanit_all) if sebepler else None
+    if opaklar or sebepler:
+        try:
+            from core.redline import judge as _judge_mod
+
+            _judge_mod.gerekce_logu(c.tool, [str((b.kanit or ("?",))[0]) for b in opaklar][:4], list(sebepler))
+        except (ImportError, AttributeError, TypeError):
+            pass   # a log line never changes the verdict
     v = _sor(c, kanit_all) if (opaklar or sebepler) else None
     if v is not None and getattr(v, "cekirdek", False) is True:
         # 6m (F5b): the judge saw the action reach Lucy's own key / doors / security code — the class no literal filter can
