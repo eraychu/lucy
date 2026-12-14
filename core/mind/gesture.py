@@ -13,8 +13,8 @@ Hangi hareketin oynayacağına burada, ne sıklıkla oynayacağına `initiative.
     A posture tag (sit / stand / lie) is her own hand (2026-12-12): her decision about her own state, requested from `core/posture`
     as source "self" with no urge dice (`own_posture`); travel (walk / run / window seat) is not a reply-tag move. A clip tag is her
     hand too (same day, `_own_clip`): the urge / energy dice above are the rollback's (`beden.anlama_oynatir`) and the spontaneous
-    gestures' with NO tag from her (`pick_for_urge` of her life loop, `react` for a feeling event, the `jest` urge's wake-up in
-    `initiative.tick`); her urge and energy reach her mind as facts (`urge_line`, the `Beden` line, `recent_body_line`).
+    gestures' with NO tag from her (`react` for a feeling event; the `jest` urge alone plays nothing since 2026-12-15,
+    Eray: "durduk yere saçma animasyonlar"); her urge and energy reach her mind as facts (`urge_line`, the `Beden` line, `recent_body_line`).
 
 C3 §5: tavır ve küslük bedende. `affect.changed` (küstü / küslük geçti / öfkeyle ret / kıskançlık) ve `will.stance`
 (müzakerede seçilen tavır) olaylarına yalnız HAFİF bir jestle karşılık verilir (`react`; tablo aşağıda) ve yüz
@@ -817,17 +817,6 @@ def choose(suggested: str | None, emotion: str | None = None, text: str = "",
     _effort(s)
     initiative.note_gestured("gestured", now=now)
     return s, f"adıyla seçtin ({s})"
-
-
-def pick_for_urge(emotion: str | None = None, now: float | None = None,
-                  rng: random.Random | None = None) -> str | None:
-    """The gesture her `jest` urge plays when it fires outside a reply and nothing else is news (no model asked): a
-    light catalogue gesture her feeling fits, never the one just played, the ones she has not just done pulling more
-    (the same picker a reply's urge uses). None = nothing fits (no gesture; the urge is only partly spent)."""
-    feel = (emotion or _mood_emotion() or "neutral").lower()
-    with _LOCK:
-        last = str(_state["last"])
-    return _pick_light(feel, exclude=last, rng=rng, now=now)
 
 
 def recent_body_line(now: float | None = None) -> str:

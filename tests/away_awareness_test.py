@@ -132,12 +132,12 @@ def life_loop_makes_no_call_while_away():
     check(not r["cagri"] and r["kapi"] == "uzakta" and len(m.calls) == n, f"away: no call ({r['kapi']})")
     r = SL.isle(_an(id="a2", t=T0 + 60, varlik="away", olaylar=("etkinlik_degisti", "duygu")), okuyucular=R)
     check(not r["cagri"] and len(m.calls) == n, "away: soft wakes reach no model either")
-    # her body's own pull to move is local (no model): it stays
-    with patch("core.mind.gesture.pick_for_urge", lambda *a, **k: "wave"):
-        r = SL.isle(_an(id="a3", t=T0 + 90, varlik="away", olaylar=("durtu",), durtuler=frozenset({"jest"}),
-                        duzey=(("jest", 0.9),)), okuyucular=R)
-    check(r["kapi"] == "jest_yerel" and not r["cagri"] and DONE and DONE[-1][0] == "jest" and len(m.calls) == n,
-          f"a local gesture still plays while he is away: {r['kapi']}")
+    # her body's own pull to move is local (no model) and plays nothing for her (2026-12-15)
+    done_before = len(DONE)
+    r = SL.isle(_an(id="a3", t=T0 + 90, varlik="away", olaylar=("durtu",), durtuler=frozenset({"jest"}),
+                    duzey=(("jest", 0.9),)), okuyucular=R)
+    check(r["kapi"] == "jest_yerel" and not r["cagri"] and len(DONE) == done_before and len(m.calls) == n,
+          f"the gesture urge stays local and plays nothing while he is away: {r['kapi']}")
     # something HE caused is never held back (a poke from his phone)
     r = SL.isle(_an(id="a4", t=T0 + 120, varlik="away", olaylar=("durtme",), ayrinti=("Eray seni telefondan dürttü",)),
                 okuyucular=R)

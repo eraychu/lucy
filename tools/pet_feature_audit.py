@@ -76,9 +76,9 @@ def main() -> int:
         eng = page.evaluate(
             "() => { const e = window.__lucy.engine;"
             " return {useClips: e.useClips, baseUrl: (e.movement && e.movement.baseUrl) || null,"
-            " hasChoreo: !!e.idleChoreo, hasSpeech: !!e.speechGesture}; }")
+            " hasSpeech: !!e.speechGesture}; }")
         check("VRM + paket klipleri", bool(eng["useClips"]), f"base={eng['baseUrl']}")
-        check("IdleChoreography/SpeechGesture hazır", eng["hasChoreo"] and eng["hasSpeech"], f"{eng}")
+        check("SpeechGesture hazır", eng["hasSpeech"], f"{eng}")
 
         sp = page.evaluate("() => window.__lucy.engine.springTuner.getSummary()")
         check("SpringBone >150 joint", sp["total"] > 150, f"total={sp['total']}")

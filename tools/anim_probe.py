@@ -628,9 +628,7 @@ class Probe:
         self.js("""() => { const L = window.__lucy, P = window.__probe;
             P.cursor(null); P.target = null; P.cmd = { vcmd: 0, sign: 0 };
             if (typeof window.__setGazeTarget === 'function') window.__setGazeTarget(null);
-            L.debug.setLocomotion('stop'); L.debug.stop(); L.setAmp(0); L.debug.setState('idle');
-            // Same idle-choreography clock at every case start (repeatable idle behaviours).
-            if (L.engine.idleChoreo) L.engine.idleChoreo.interrupt(); }""")
+            L.debug.setLocomotion('stop'); L.debug.stop(); L.setAmp(0); L.debug.setState('idle'); }""")
         self.wait(settle)
 
     def record(self, fn):

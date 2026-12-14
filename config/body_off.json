@@ -1,5 +1,5 @@
 {
-  "note": "The ONE switch-off list of her body (stopgap until the Unity body, 2026-11-29). Keys: an action id of the avatar (avatar.js ACTION_CLIPS, e.g. \"sulk\") or a clip key of the pack (\"animations/...vrma\"). A key under \"kapali\" is never picked by her own mind (life loop jest list, conversation [anim:] directives, spontaneous gestures) nor by the frontend's own pickers (idle fidgets, mood gestures, touch reactions). Eray's explicit voice command (source user) and the debug panel still play it. Move a line between \"kapali\" and \"suphe\" to switch it; \"suphe\" is only a note for Eray and is not honoured. Read by core/mind/gesture_catalog.py (+ /api/body-off for the frontend); edit while Lucy runs is picked up on the next read (frontend: on reload).",
+  "note": "The ONE switch-off list of her body (stopgap until the Unity body, 2026-11-29). Keys: an action id of the avatar (avatar.js ACTION_CLIPS, e.g. \"sulk\") or a clip key of the pack (\"animations/...vrma\"). A key under \"kapali\" is never picked by her own mind (life loop jest list, conversation [anim:] directives, spontaneous gestures) nor by the frontend's touch reactions (the idle-fidget and mood-gesture clocks were removed 2026-12-15). Eray's explicit voice command (source user) and the debug panel still play it. Move a line between \"kapali\" and \"suphe\" to switch it; \"suphe\" is only a note for Eray and is not honoured. Read by core/mind/gesture_catalog.py (+ /api/body-off for the frontend); edit while Lucy runs is picked up on the next read (frontend: on reload).",
   "kapali": {
     "sulk": "Sad Idle loop as a POSTURE: she cannot leave it herself (posture K3), it ran 73/35/27 min on 2026-11-29; a standing sway with a foot scraping the floor that her mind reads as 'sitting and swinging my legs'.",
     "walk": "Walking_inplace as a one-shot gesture: steps on the spot without travel (treadmill). Real walking is driven by locomotion and is not affected.",
@@ -20,9 +20,9 @@
     "sit": "Sitting_idle as a jest = posture 'sitting' on the window floor (crossed legs). She can stand up herself (git kalk).",
     "angry": "Angry.vrma 19 s, weight shifting and hands on hips; long for a reaction.",
     "angry_gesture": "angry gesture.vrma: almost no visible movement (catalogue).",
-    "bashful": "Bashful.vrma 11 s: hip sway and a heel twisting on the floor (authored foot move, reads as fidgeting legs); also played by the frontend mood loop.",
-    "animations/vrma_gen/mixamo/Happy.vrma": "Frontend mood loop (affection > 0.72): 10 s full-body sway.",
-    "animations/vrma_gen/mixamo/Look Around.vrma": "Frontend idle fidget: 13 s full-body look around, steps (0.55 m authored foot travel).",
-    "animations/vrma_gen/mixamo/Gestures Pack Basic/weight shift.vrma": "Frontend idle fidget: weight shift; slid 0.87 m per play with the old hips pinning, 0.09 m now."
+    "bashful": "Bashful.vrma 11 s: hip sway and a heel twisting on the floor (authored foot move, reads as fidgeting legs).",
+    "animations/vrma_gen/mixamo/Happy.vrma": "10 s full-body sway (the frontend mood loop that played it on a clock was removed 2026-12-15).",
+    "animations/vrma_gen/mixamo/Look Around.vrma": "13 s full-body look around, steps (0.55 m authored foot travel); the frontend idle fidget clock that played it was removed 2026-12-15.",
+    "animations/vrma_gen/mixamo/Gestures Pack Basic/weight shift.vrma": "Weight shift; slid 0.87 m per play with the old hips pinning, 0.09 m now; the idle fidget clock was removed 2026-12-15."
   }
 }

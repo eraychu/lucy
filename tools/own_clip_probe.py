@@ -693,7 +693,6 @@ def run_app(page, port: int, compiled: dict, errors: list[str]) -> dict:
     page.wait_for_function("window.__lucy && window.__lucy.ready === true", timeout=120000)
     page.wait_for_function("window.__lucy.engine.movement && window.__lucy.engine.movement.hasBase", timeout=120000)
     page.wait_for_timeout(2500)
-    page.evaluate("() => { const L = window.__lucy; if (L.engine.idleChoreo) L.engine.idleChoreo.interrupt(); }")
 
     cases: dict[str, dict] = {}
 

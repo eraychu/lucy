@@ -11,7 +11,6 @@ import { MovementController } from './vrm/movementController.js';
 import { AnimationManager } from './vrm/animationManager.js';
 import { Face } from './vrm/face.js';
 import { SpeechGesture } from './vrm/speechGesture.js';
-import { IdleChoreography } from './vrm/idleChoreography.js';
 import { loadBodyOff, isOff } from './vrm/bodyOff.js';
 import { loadAnimationPack, registerInlineClip, ownClipReady, compiledOf } from './vrm/packedClips.js';
 import { createActionTracker, exprTrack } from './vrm/ownClips.js';
@@ -158,7 +157,6 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
   let actionTracker = null;                   // per-frame evidence for action_done (ownClips.js)
   let face = null;
   let speechGesture = null;
-  let idleChoreo = null;
   let springTuner = null;
   let springColliders = null;
   let bodyLayer = null;       // C5 A3: breathing + weight sway (post-mixer)
@@ -381,12 +379,6 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
       getAmp: () => input.amp,
     });
     loadBodyOff();   // the one switch-off list (config/body_off.json) for the pickers below
-    idleChoreo = new IdleChoreography(movement, {
-      getState: () => input.state,
-      setEmotion: (e, ms) => { input.emotion = e; emoUntil = Date.now() + (ms || 2000); clearTimeout(emoTimer); },
-      onFire: (b) => sendFx(b.kind, b.url) || clientLog('info', 'idle', 'choreo ' + (b.url ? b.url.split('/').pop() : b.kind)
-        + ' walk=' + (walkDir || (walkLoading ? 'loading' : '-'))),
-    });
     springTuner = new SpringBoneTuner(vrm);
     physicsStates = new PhysicsStates(vrm, nodes);
     bodyLayer = new BodyLayer(nodes);
@@ -500,7 +492,6 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
     clientLog('debug', 'anim', 'state ' + v);
     if (v !== 'speaking') targetAmp = 0;
     if (useClips && anim) anim.setState(v);
-    if (v !== 'idle' && idleChoreo) idleChoreo.interrupt();
     if (prev === 'idle' && v === 'listening') motion.react('wake');
     if (prev === 'speaking' && v === 'idle') motion.react('done');
     clearTimeout(emoTimer);
@@ -754,7 +745,6 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
     if (d.type === 'view_role') {
       isLead = !!d.lead;
       if (interaction) interaction.passive = !isLead;
-      if (!isLead && idleChoreo) idleChoreo.interrupt();
       return;
     }
     if (d.type === 'body_fx') { mirrorFx(d); return; }
@@ -1066,11 +1056,7 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
         applyOwnExpr(dt);   // her own move's expression track, over the face (no-op without one)
         // Tutulurken/otururken jest/klip katmanları kapanır → poz çakışması olmaz.
         if (speechGesture && !heldNow) speechGesture.update(dt);
-        // No idle fidget starts mid-air (X1 crossing flight; a held fall gated it the same way).
-        // Nor while walking: its full-body one-shot sits over the walk base -> frozen legs sliding (Eray 2026-11-24).
-        if (isLead && idleChoreo && !heldNow && !setupNow && !(flightSt && flightSt.on) && !walkDir && !walkLoading) {
-          idleChoreo.update(dt);
-        }
+        // No idle fidget clip: her idle is the base loop; a move is her own decision (Eray 2026-12-15).
         if (interaction) interaction.tick(dt, { state: input.state, held: heldNow, sitting: setupNow, posture: setupNow });
         const extra = behavior.update(input, dt);
         // Clip modunda `behavior` alt vücut yazmaz; üst vücut mikro-FX'leri
@@ -1470,7 +1456,7 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
     setFraming(m) { if (framings && framings[m]) { frame = framings[m]; resize(); } },
     /** The page's own layout shows (true) or hides (false, e.g. the admin tab) her avatar: one-visible-body rule. */
     setShown(v) { shown = !!v; markActive(); reportView(); },
-    get engine() { return { anim, movement, face, speechGesture, idleChoreo, springTuner, springColliders, bodyLayer, physicsStates, gaze, interaction, useClips }; },
+    get engine() { return { anim, movement, face, speechGesture, springTuner, springColliders, bodyLayer, physicsStates, gaze, interaction, useClips }; },
     // Test/debug paneli için temiz arayüz.
     debug: {
       playClip(url) { return movement ? movement.playOnce(url, { lockPosition: true }) : Promise.resolve(false); },
@@ -1549,8 +1535,6 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
           }
           walkDir = d;
           walkK = k === null ? 1 : k;
-          // A running idle one-shot would stay over the walk base (legs frozen while the window slides).
-          if (idleChoreo) idleChoreo.interrupt();
           // Same for a looping full-body own move: it would stay over the walk base (legs frozen while the window slides).
           if (ownBaseMove && ownBaseMove.loop && ownBaseMove.layer === 'full') stopOwnBaseMove();
           if (movement && useClips) {

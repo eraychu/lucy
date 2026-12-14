@@ -86,28 +86,19 @@ R = {**FIXED, **GECMIS}
 
 def gesture_urge_resolves_without_a_model():
     m = _Model()
-    log = _fresh(m)
+    _fresh(m)
     SL.isle(_an(olaylar=("sohbet_bitti",)), okuyucular=R)   # a first look (the model is asked once)
     n = len(m.calls)
-    with patch("core.mind.gesture.pick_for_urge", lambda *a, **k: "wave"):
-        r = SL.isle(_an(id="j1", t=T0 + 40, durtuler=frozenset({"jest"}), duzey=(("jest", 0.9),)), okuyucular=R)
+    done_before = len(DONE)
+    r = SL.isle(_an(id="j1", t=T0 + 40, durtuler=frozenset({"jest"}), duzey=(("jest", 0.9),)), okuyucular=R)
     check(len(m.calls) == n and not r["cagri"] and r["kapi"] == "jest_yerel" and r["yerel"], f"no model: {r['kapi']}")
-    check(DONE[-1] == ("jest", "wave", "j1") and r["sonuc"]["durum"] == "yapildi", f"the single executor played it: {DONE}")
-    check(r["karar"]["tur"] == "jest" and r["karar"]["jest"] == "wave", "journal carries the gesture she made")
-    check(SL.son_kararlar(3, log)[-1]["tur"] == "jest", "phone admin / digests still see it")
-    # nothing fits -> no gesture, urge only partly spent, still no model
-    with patch("core.mind.gesture.pick_for_urge", lambda *a, **k: None):
-        r = SL.isle(_an(id="j2", t=T0 + 80, durtuler=frozenset({"jest"}), duzey=(("jest", 0.9),)), okuyucular=R)
-    check(len(m.calls) == n and r["sonuc"]["durum"] == "olmadi" and r["karar"] is None, "nothing fits: no call, no act")
+    # Eray 2026-12-15 ("durduk yere saçma animasyonlar"): the urge alone plays nothing; she picks her own moves
+    check(len(DONE) == done_before and r["sonuc"]["durum"] == "olmadi" and r["karar"] is None,
+          f"the urge alone plays no code-picked move: {DONE[done_before:]}")
     # a gesture riding with other news goes to the model (it may still choose a gesture there)
     r = SL.isle(_an(id="j3", t=T0 + 120, durtuler=frozenset({"jest", "yorum"}), duzey=(("jest", 2.0), ("yorum", 2.0))),
                 okuyucular=R)
     check(r["cagri"] and len(m.calls) == n + 1, "jest with another fresh urge rides with the wake that happens anyway")
-    # the catalogue picker itself returns a known gesture
-    from core.mind import gesture, gesture_catalog
-
-    g = gesture.pick_for_urge("happy")
-    check(g is None or gesture_catalog.known(g), f"the catalogue picker: {g}")
     SL.reset_for_tests()
 
 

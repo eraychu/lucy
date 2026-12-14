@@ -29,7 +29,7 @@ if str(ROOT) not in sys.path:
 from tools.anim_pack_inspect import PACK, hips_y, load  # noqa: E402
 
 CATALOG = ROOT / "frontend" / "animations" / "catalog.json"
-JS_SOURCES = ["frontend/js/avatar.js", "frontend/js/vrm/idleChoreography.js", "frontend/js/vrm/speechGesture.js",
+JS_SOURCES = ["frontend/js/avatar.js", "frontend/js/vrm/speechGesture.js",
               "frontend/js/vrm/interactionController.js", "frontend/js/debugPanel.js"]
 LEG_BONES = {"leftUpperLeg", "rightUpperLeg", "leftLowerLeg", "rightLowerLeg", "leftFoot", "rightFoot"}
 # JS tablosu → (anlam kategorisi, döngü, katman). Katman "auto" ise kemik kümesinden.
@@ -37,11 +37,9 @@ TABLE_ROLES = {
     "POSE_BASE": ("poz tabanı", True, "full"),
     "CLIPS": ("eylem", False, "auto"),
     "ACTION_CLIPS": ("eylem", False, "auto"),
-    "BEHAVIORS": ("boşta koreografi", False, "full"),
     "POOLS": ("konuşma jesti", False, "upper"),
     "PET_POOL_LOVE": ("etkileşim", False, "upper"),
     "PET_POOL_ANGRY": ("etkileşim", False, "upper"),
-    "MOOD_HAPPY_POOL": ("etkileşim", False, "upper"),
     "ACTIONS": ("hata ayıklama paneli", False, "auto"),
 }
 

@@ -1,4 +1,4 @@
-import { isOff, onPool } from './bodyOff.js';
+import { onPool } from './bodyOff.js';
 import { clamp, damp } from '../anim_util.js';
 import { clientLog } from '../systemLog.js';
 
@@ -30,11 +30,6 @@ const PET_POOL_LOVE = [
 const PET_POOL_ANGRY = [
   'animations/vrma_xr/headpat_swat.vrma',       // 3.5 s — eli itme
   'animations/vrma_xr/stop_it.vrma',            // 2.8 s — "yapma"
-];
-// Affection yüksekken boşta oynayan memnuniyet jestleri.
-const MOOD_HAPPY_POOL = [
-  'animations/vrma_gen/mixamo/Happy.vrma',      // 10 s
-  'animations/vrma_gen/mixamo/Bashful.vrma',    // 11 s
 ];
 const PET_CLIP_COOLDOWN_MS = 6000;
 
@@ -72,7 +67,6 @@ export class InteractionController {
     this._lastPokeAt = 0;
     this._lastReportAt = 0;
     this._lastShakeAt = 0;
-    this._lastMoodGesture = 0;
     this._lastPetClip = 0;
     this._motion = { vx: 0, vy: 0, ax: 0, ay: 0, energy: 0 };
     this._prevVx = 0;
@@ -217,7 +211,6 @@ export class InteractionController {
 
     this._headpat(dt, state, held);
     this._decay(dt);
-    this._moodGesture(now, state, held, !!ctx.sitting);
   }
 
   _headpat(dt, state, held) {
@@ -375,29 +368,6 @@ export class InteractionController {
   _decay(dt) {
     this.affection = damp(this.affection, 0.5, 0.012, dt);
     this.annoyance = damp(this.annoyance, 0.0, 0.018, dt);
-  }
-
-  _moodGesture(now, state, held, sitting = false) {
-    // A passive view (not the lead, core/body_views) mirrors the lead's mood gestures instead of picking its own.
-    if (this.passive || !this.playClip || held || sitting || state !== 'idle' || this.pat.active) return;
-    if (this.isBusy()) return;
-    if (now - this._lastMoodGesture < 12000) return;
-    if (this.annoyance > 0.62) {
-      const base = 'animations/vrma_gen/mixamo/Gestures Pack Basic/';
-      this._lastMoodGesture = now;
-      const url = base + (Math.random() < 0.5 ? 'being cocky.vrma' : 'annoyed head shake.vrma');
-      if (isOff(url)) return;   // config/body_off.json
-      clientLog('info', 'mood', `annoyed posture gesture → ${url.split('/').pop()} (annoyance=${this.annoyance.toFixed(2)})`);
-      try { Promise.resolve(this.playClip(url)).catch(() => {}); } catch (e) { /* yoksay */ }
-    } else if (this.affection > 0.72) {
-      // `happy hand gesture` el sallamadır; okşanma/memnuniyet için Happy/Bashful.
-      this._lastMoodGesture = now;
-      const pool = onPool(MOOD_HAPPY_POOL);   // config/body_off.json
-      if (!pool.length) return;
-      const url = pool[Math.floor(Math.random() * pool.length)];
-      clientLog('info', 'mood', `affection gesture → ${url.split('/').pop()} (affection=${this.affection.toFixed(2)})`);
-      try { Promise.resolve(this.playClip(url)).catch(() => {}); } catch (e) { /* yoksay */ }
-    }
   }
 
 // ---------- physics SONRASI eklemeler ----------

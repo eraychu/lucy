@@ -485,7 +485,7 @@ _YUMUSAK_OLAYLAR = frozenset({"etkinlik_degisti", "duygu", "bosa_dustu", "sikilm
 # Wakes Eray himself causes (he poked / invited her, his chat just ended): the "no model spend while he is away" switch
 # (`presence.away_calls_blocked`) never holds these back. Everything else is her own initiative.
 _ERAY_UYANDIRIR = frozenset({"davet", "durtme", "sohbet_bitti"})
-_EGILIMSIZ_DURTULER = frozenset({"jest"})   # the body's gesture pull is resolved locally, no model call to save
+_EGILIMSIZ_DURTULER = frozenset({"jest"})   # the gesture pull alone: no model call, and no move is played for her (2026-12-15)
 
 
 def _egilim_neden(olay: str, durtu: str) -> str:
@@ -2624,27 +2624,13 @@ def ucuz_kapi(an: An, imza: dict, yeni: list[str], son: Bakis | None) -> dict | 
             "sure_sn": round(time.monotonic() - t0, 2), "model": model}
 
 
-def _jest_sec() -> str:
-    try:
-        from core.mind import gesture
-
-        return str(gesture.pick_for_urge() or "")
-    except (ImportError, AttributeError, ValueError, TypeError, KeyError, OSError):
-        _swallowed()
-        return ""
-
-
 def _jest_yerelde(an: An, rec: dict) -> dict:
-    """The gesture urge resolved without a model: the single executor plays a catalogue gesture her feeling fits
-    (`gesture.pick_for_urge`); the urge is spent by the outcome exactly like a decided one. The remembered quiet looks
-    are left alone (a gesture is not an answer to a situation); the weighed levels move on like after a look."""
-    g = _jest_sec()
+    """The gesture urge alone woke her: no model is asked and NO move is played for her (Eray 2026-12-15: "sürekli saçma
+    animasyonlar devreye giriyor durduk yere" — code used to pick a catalogue gesture here, a move she never chose;
+    ADR-073). The urge is let go like a quiet look; it still reaches her as a fact (`gesture.urge_line`), so she moves
+    when she decides to: a `jest` decision of a real look, or a tag in a reply. The weighed levels move on."""
     k: Karar | None = None
-    if g:
-        k = Karar("jest", neden="hareket dürtüsü: duygusuna uyan hareket (model sorulmadı)", jest=g)
-        sonuc = yurut(k, an)
-    else:
-        sonuc = {"durum": "olmadi", "neden": "şu duygunla uyan, az önce yapmadığın bir hareket yok"}
+    sonuc = {"durum": "olmadi", "neden": "hareket isteği tek başına bir hareket oynatmaz; hareketi sen seçersin"}
     _durtuleri_harca(an, sonuc)
     yapti = sonuc.get("durum") in ("yapildi", "basladi")
     with _LOCK:
@@ -2720,8 +2706,7 @@ def isle(an: An, *, okuyucular: dict | None = None, kaynaklar: dict | None = Non
     # carrying only the body's gesture pull is local then too (no model either way).
     sade_jest = bool(an.durtuler) and an.durtuler <= _EGILIMSIZ_DURTULER and all(o == "durtu" for o in an.olaylar)
     if gate == "yeni" and (yeni == ["durtu:jest"] or (sade_jest and _uzakta_sessiz(an))):
-        # Only her body's pull to move woke her: nothing to ask a model — the gesture is picked from what her
-        # feeling fits in the catalogue and played (a model call used to pick the gesture, or veto it).
+        # Only her body's pull to move woke her: nothing to ask a model, and nothing is played for her (2026-12-15).
         return _jest_yerelde(an, rec)
     if gate == "sohbet_suruyor":
         rec.update(cagri=False, kapi=gate, karar=None)
