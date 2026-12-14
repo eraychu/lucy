@@ -405,7 +405,24 @@ are in ADR-066…ADR-072):
 ### 2.21 Lucy decides, code helps (Eray 2026-12-12)
 - **Direction change, 05:10:** "şu an çalışılan işlerin tamamı hakkında kanka herboku tek tek yazmamalıyız lucy'e tam yetki vermeliyiz ve yardımcı olmalıyız sadece ki ilerde yada farklı durumlarda herhangi bi özelliği vs derde düşmesin işleri durdur vizyone göre herşeyi yeniden planla beyin fırtınasından sonra planı uygula" (we must not hand-write every single thing; give Lucy full authority and only help her, so no feature gets into trouble later; stop the work, re-plan everything by the vision, apply the plan after a brainstorm). Consequence: ADR-073; code senses, is a hand, is engineering or a hard limit, and does not decide for her; wave 1 is in code + tests, not live-verified.
 - **Same night:** "güvenlik açıklarının acelesi yok önemli olan önce lucy'nin bitmesi" (no rush for the security holes; finishing Lucy comes first). Review-found holes are recorded, not front of queue; the hard limits are unchanged. Holes a new wave itself introduces are still fixed in that wave.
-- **Earlier the same run:** "limitin bitene kadar lucy'i geliştir" (develop Lucy until the limit runs out); "gelişmiş animasyon oluşturma sistemi vs de eklemeni istiyorum" (add an advanced animation creation system; lifts the no-animation-before-the-must-haves order for this item); "tam yetkin var benzer projeleri vs incele hepsinden daha iyi olmalı her özelliği yapabilicek halde olmalı vizyona göre" (full authority; study similar projects; she must be better than all of them).
+- **Earlier the same run (superseded in part by 2.22):** "limitin bitene kadar lucy'i geliştir" (develop Lucy until the limit runs out); "gelişmiş animasyon oluşturma sistemi vs de eklemeni istiyorum" (add an advanced animation creation system; lifts the no-animation-before-the-must-haves order for this item); "tam yetkin var benzer projeleri vs incele hepsinden daha iyi olmalı her özelliği yapabilicek halde olmalı vizyona göre" (full authority; study similar projects; she must be better than all of them).
+
+### 2.22 Why we stalled; what he wants; how we work now (Eray 2026-12-14)
+- **Diagnosis agreed:** "İkiside dediklerinin hepsinde haklısın" (you are right on both, on everything) — work not
+  reaching his experience, order drift, doc/rule weight; then "Maliyet, Kurallar ağırlaştı, Ölçtüğümüz şey sen değilsin
+  bunlar çok doğru" (cost, heavy rules, we measure the wrong thing: very true).
+- **What he wants most:** real conversation and an assistant that does his work (his picks; watching/playing together
+  and her own life were not picked). On the layers: "bazen düz bi sohbet botundan bile daha kötü konuşuyor" (sometimes
+  she talks worse than a plain chatbot).
+- **Money:** "5 10 dolar çok" ($5–10 is a lot) and he cannot top up the credit right now. Development tests run free on
+  the subscription bench.
+- **Blind test picks** on five real 12-08 turns: bare persona / persona-only won, full Lucy won none; two turns were
+  his words to Almyra, not to Lucy.
+- **Mandate:** "sen bana lucynin geliştirme aşamasında sürekli takıldığımız sorunları çözüp yardım etmek için
+  burdasın saçma sapan 1 2 satır kod değiştirmekl için burda değilim" (you are here to solve the problems we keep
+  getting stuck on, not to change one or two lines). He approved the five-part plan ("Örtüşüyor, başla"): process
+  reset, free replay bench, lean context + turn flow (addressee, gates), spend ledger. The plan included committing
+  each finished slice; push still only on his word.
 
 ---
 
