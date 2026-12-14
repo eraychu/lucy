@@ -515,6 +515,14 @@ def run_history(now: float | None = None) -> str:
     return "AÇILIŞ GEÇMİŞİN:\n" + "\n".join(rows) if rows else "Açılış geçmişi kaydı yok."
 
 
+# How his voice reaches her: a true fact about her senses (live review 2026-12-08: "Dağa çıkmasına" for "daha çıkmasına", her
+# own name written Luce / Lüsi / Lucia, a setting named "Asma kalitesi"). What she makes of it is hers. The lean prompt says it
+# once in its static part (`core/turn/lean_context`).
+ASR_NOTE = ("Eray sesli konuştuğunda sözü sana bir konuşma tanıma sisteminin yazıya çevirdiği hâliyle gelir; yanlış "
+            "duyulan kelimeler olur (özel adlar, oyun ve ayar adları, senin adın da çoğu zaman farklı yazılır). "
+            "Bağlama uymayan bir kelime genellikle yanlış duyulmuştur.")
+
+
 def facts(now: float | None = None, kod: bool = True, ayrinti: bool = False) -> list[str]:
     """Her own situation as plain facts (Turkish, for her). `kod=False` (the speaking prompts, `prompt_lines`): the
     line about her changed files is left out — ADR-062: she reads her own code changes on demand
@@ -647,9 +655,7 @@ def facts(now: float | None = None, kod: bool = True, ayrinti: bool = False) -> 
             out.append(sur)
     # How his voice reaches her: a true fact about her senses (live review 2026-12-08: "Dağa çıkmasına" for "daha
     # çıkmasına", her own name written Luce / Lüsi / Lucia, a setting named "Asma kalitesi"). What she makes of it is hers.
-    out.append("Eray sesli konuştuğunda sözü sana bir konuşma tanıma sisteminin yazıya çevirdiği hâliyle gelir; yanlış "
-               "duyulan kelimeler olur (özel adlar, oyun ve ayar adları, senin adın da çoğu zaman farklı yazılır). "
-               "Bağlama uymayan bir kelime genellikle yanlış duyulmuştur.")
+    out.append(ASR_NOTE)
     try:   # a silent test run plays nothing: the device line below would contradict `voice/self_facts`
         from voice import loudness as _loud
 

@@ -468,8 +468,10 @@ PROFILE_MAX_CHARS = 4000   # engineering: the compact profile lines (the retriev
 PROFILE_DESC = 110         # engineering: one compact profile line's description
 
 
-def profile_entities() -> list[dict]:
-    """Active stable facts about Eray, newest first (see the comment above). [] on any read error."""
+def profile_entities(stable_only: bool = False) -> list[dict]:
+    """Active stable facts about Eray, newest first (see the comment above). [] on any read error. `stable_only` (the lean
+    prompt's "Eray card"): leaves out the facts linked to one of his habits (a game's rank, a count: time-bound records,
+    pulled when a turn asks for them)."""
     try:
         initialize_knowledge()
         with connect() as db:
@@ -493,7 +495,8 @@ def profile_entities() -> list[dict]:
     habits = {i for i in keep if by_id[i]["entity_type"] == "habit"}
     of_habit = {o for a, b in links for h, o in ((a, b), (b, a))
                 if h in habits and o in by_id and by_id[o]["entity_type"] == "other"}
-    keep |= of_habit
+    if not stable_only:
+        keep |= of_habit
 
     def group(i: int) -> int:
         """Who he is (facts linked to him) -> what he does (habits, their facts) -> his people -> his preferences."""
@@ -542,11 +545,91 @@ def _asks_anything(query) -> bool:
     return bool(cleaned) and cleaned not in TRIVIAL_SKIP and bool(tokenize(query))
 
 
-def format_memory_context(query, max_entities=6, max_neighbors=8, context="", timing=None):
+# ---- lean turn block (design 2026-12-14 §1 item 8) ----
+LEAN_TOP = 3            # engineering: records the lean turn block carries (the rest are pulled)
+LEAN_SCORE_FLOOR = 4.0  # starting value, tune on the bench: one exact name-word hit (4.0), or a semantic similarity of ~0.68;
+                        # a stray word in a description (1.5-2.5) is not worth a place in every prompt. Measured on 16 of his
+                        # kinds of sentences against the real records (lexical part only, no embeddings offline): p50 3.5, p75 6.5
+LEAN_DESC = 220         # engineering: one record's description in the lean block
+CARD_MAX_CHARS = 1500   # engineering: the "Eray card" (static prompt)
+_LEAN_BY_QUERY: dict = {}   # query -> the lean text of the SAME retrieval (the full text is built beside it; no second search)
+_LEAN_KEEP = 8
+_LEAN_LOCK = threading.Lock()
+
+
+def _lean_text(entities) -> str:
+    """The lean memory section: no profile, no relations; the best `LEAN_TOP` scored records above the floor, descriptions
+    cut, age kept ("" when nothing clears the floor: a turn that asks nothing of her memory carries no section)."""
+    best = [e for e in entities if not e.get("is_neighbor") and float(e.get("score") or 0.0) >= LEAN_SCORE_FLOOR]
+    best.sort(key=lambda e: float(e.get("score") or 0.0), reverse=True)
+    if not best:
+        return ""
+    lines = ["[HAFIZA — bu söze en yakın kayıtların; her kayıt yazıldığı günün bilgisidir (yaşı yanında yazar). Bildiğin kaydın "
+             "söylediği kadardır; konuya değmeyen kayıt söze girmez.]"]
+    for e in best[:LEAN_TOP]:
+        when = _record_age(e.get("updated_at"))
+        old = ", ESKİ BİLGİ" if e.get("status", "active") == "historical" else ""
+        lines.append(f"- {e['name']} ({when}{old}): {_short(e.get('description') or 'Açıklama yok.', LEAN_DESC)}")
+    return "\n".join(lines)
+
+
+def _lean_on() -> bool:
+    try:
+        from core import config
+
+        return bool(config.get("prompt.lean"))
+    except Exception:  # noqa: BLE001 - a config read never breaks retrieval
+        return False
+
+
+def take_lean(query) -> str:
+    """The lean text stored by the retrieval of exactly this `query` ("" = none: lean off, nothing cleared the floor, or the
+    memory came from somewhere else)."""
+    with _LEAN_LOCK:
+        return _LEAN_BY_QUERY.get(query, "")
+
+
+def _stash_lean(query, text: str) -> None:
+    with _LEAN_LOCK:
+        _LEAN_BY_QUERY.pop(query, None)
+        _LEAN_BY_QUERY[query] = text
+        while len(_LEAN_BY_QUERY) > _LEAN_KEEP:
+            _LEAN_BY_QUERY.pop(next(iter(_LEAN_BY_QUERY)))
+
+
+def profile_card(max_chars: int = CARD_MAX_CHARS) -> str:
+    """The lean prompt's "Eray card" (static part, so no per-turn cost): the stable facts about him, compact, with no age
+    (a changing age would break the prompt cache every day). Bounded; "" when there is none."""
+    entities = profile_entities(stable_only=True)
+    # a habit's description is a day's note ("şu anda Marvel Rivals oynuyor", "bugün 10 maç"): only its name is stable
+    names = [str(p["name"]) for p in entities if p.get("entity_type") == "habit"]
+    habit_line = _short("- Alışkanlıkları (adları; ayrıntısı hafızada): " + "; ".join(names), 300) if names else ""
+    lines = []
+    used = len(habit_line) + 1 if habit_line else 0   # reserved: the card never loses its habit line to the cap
+    for p in entities:
+        if p.get("entity_type") == "habit":
+            continue
+        line = f"- {p['name']}: {_short(p.get('description') or 'Açıklama yok.', PROFILE_DESC)}"
+        if used + len(line) + 1 > max_chars:
+            break
+        lines.append(line)
+        used += len(line) + 1
+    if habit_line:
+        lines.append(habit_line)
+    if not lines:
+        return ""
+    return "[ERAY KARTI — onu tanıdığın kalıcı bilgiler; arka plan, konuşulan şeye değmeyen söze girmez]\n" + "\n".join(lines)
+
+
+def format_memory_context(query, max_entities=6, max_neighbors=8, context="", timing=None, lean=False):
     data = retrieve_memory(query, max_entities=max_entities, max_neighbors=max_neighbors, context=context,
                            timing=timing)
     entities = data["entities"]
     relations = data["relations"]
+    if lean:   # the lean section of this retrieval, returned directly (no profile, no relations)
+        return _lean_text(entities)
+    if _lean_on():   # the lean turn block reads this retrieval's lean text (`take_lean`); the text returned stays as ever
+        _stash_lean(query, _lean_text(entities))
     profile = profile_entities() if _asks_anything(query) else []
 
     if not entities and not profile:

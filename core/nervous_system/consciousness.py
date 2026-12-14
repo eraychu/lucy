@@ -60,6 +60,20 @@ _KUYRUK_EN_AZ = 200
 _FAIL_PREFIX = "- YAPAMADIĞIN son eylemler"
 
 
+def failures_line() -> str:
+    """Her last failed actions as one fact line ("" = none): the block's "YAPAMADIĞIN" line, also read by the lean turn block."""
+    try:
+        from core.mind import actions
+
+        fails = actions.recent_failures(300)
+        if fails:
+            return (_FAIL_PREFIX + " (yaptım DEME, nedenini dürüstçe söyle): "
+                    + "; ".join(f"{f['id']} → {f['reason']}" for f in fails[-3:]))
+    except Exception:
+        _swallowed()
+    return ""
+
+
 def _fit_tail(tail: list, room: int) -> str:
     """Kuyruk `room` içinde: etiketler korunur, yalnız listeler kısalır; "son cümleler (TEKRAR ETME)" satırı öncelikli."""
     text = "\n".join(tail)
@@ -396,15 +410,9 @@ class ConsciousnessSnapshot:
             _swallowed()
         # "Sen yokken olanlar" (Adım 4 S4.4) buraya girer; bloğun kalan yerine göre `_assemble` kurar.
         absence_at = len(lines)
-        try:
-            from core.mind import actions
-
-            fails = actions.recent_failures(300)
-            if fails:
-                lines.append(_FAIL_PREFIX + " (yaptım DEME, nedenini dürüstçe söyle): "
-                             + "; ".join(f"{f['id']} → {f['reason']}" for f in fails[-3:]))
-        except Exception:
-            _swallowed()
+        fail_line = failures_line()
+        if fail_line:
+            lines.append(fail_line)
         try:
             from core import own_space   # Y2: own-space titles + status (bounded line, never content)
 
@@ -441,6 +449,38 @@ class ConsciousnessSnapshot:
         if recent:
             tail.append(f"- Son cümlelerin, yeniden eskiye (BUNLARI ASLA TEKRAR ETME): {recent}")
         return _assemble(lines, absence_at, tail)
+
+    # mood-line lines the lean turn block leaves out: the header, the long-form grievance / trend / tone lines and the rule
+    # (the rule is said once in the static prompt, `core/turn/lean_context`)
+    _LEAN_MOOD_DROP = ("[DUYGULARIM", "- KURAL", "- Kırgınlık", "- Son yarım saat", "- Eray'ın son konuşmalarının tonu",
+                       "- Eray'ın şu anki hâli")
+
+    def lean_lines(self) -> list[str]:
+        """The lean turn block's own state (design 2026-12-14 §1 items 5-6): the body in one fact line (plus her proven
+        activity line), her feelings in one or two lines (the mood line without its rule, header and long-form lines).
+        From the same snapshot fields as `prompt_block`; the fixed rules live in the static prompt."""
+        r = self.raw
+        body = f"- Beden: duruş={pose_tr(self.pose)} | yüz ifaden={r.get('emotion') or self.emotion_label}"
+        ledge_title = _ledge_if_sitting(self.pose, r)
+        body += _body_place_suffix(self.pose, r, bool(ledge_title))
+        if ledge_title:
+            body += f" | oturduğun pencere kenarı={ledge_title}"
+        out = [body]
+        if self.lucy_activity:
+            try:
+                from core import activity
+
+                act = activity.prompt_line(self.lucy_activity)
+                if act:
+                    out.append(act)
+            except Exception:  # noqa: BLE001 — a missing line never breaks the block
+                _swallowed()
+        mood = [ln for ln in str(self.mood_line or "").splitlines() if ln.strip()]
+        if any(ln.startswith("[DUYGULARIM") for ln in mood):
+            out.extend(ln[:240] for ln in mood if not ln.startswith(self._LEAN_MOOD_DROP) and not ln.startswith("- Davranış"))
+        elif mood:   # affect v2 off: the older mood prompt, kept short
+            out.append(" ".join(mood)[:300])
+        return out
 
     def recent_block(self, n: int = 10, cap: int = 120, shown_in: str = "") -> str:
         """Son `n` cümle, EN YENİ önce (guard.recent eskiden yeniye döner; eskiden ilk 10 = en eski 10'du). `shown_in`:
@@ -670,6 +710,14 @@ def prompt_block() -> str:
     block = snapshot().prompt_block()
     _log_body_line(block)
     return block
+
+
+def lean_lines() -> list[str]:
+    """The lean turn block's body + feelings lines (`ConsciousnessSnapshot.lean_lines`); the chat turn's 'Beden:' line is
+    logged here too, as in `prompt_block`."""
+    lines = snapshot().lean_lines()
+    _log_body_line("\n".join(lines))
+    return lines
 
 
 def _log_body_line(block: str) -> None:

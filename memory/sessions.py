@@ -6,6 +6,7 @@ bir önceki oturum(lar)ın konuşmasını kısa bir özete çevirip saklar ve ye
 bağlamına ekler; böylece "dün ne konuşmuştuk / yarım kalan iş neydi" sorularına cevap verilebilir.
 """
 import calendar
+import re
 import time
 from datetime import datetime, timezone
 
@@ -206,6 +207,23 @@ def _span_label(it, now=None):
     ago = "bugün" if days <= 0 else ("dün" if days == 1 else f"{days} gün önce")
     span = b.strftime("%d.%m") if a is None or a.date() == b.date() else f"{a:%d.%m} – {b:%d.%m}"
     return f"konuşma: {span}, {ago}"
+
+
+def format_session_pointer(max_chars: int = 180) -> str:
+    """The lean turn block's pointer to the last conversation: when it was and how it began, never its text ("" = none).
+    The summary itself is pulled on demand."""
+    items = get_recent_summaries(1)
+    if not items:
+        return ""
+    it = items[-1]
+    label = _span_label(it).removeprefix("konuşma: ")
+    when, _sep, ago = label.rpartition(", ")
+    label = f"{when} ({ago})" if when else label
+    text = " ".join(str(it.get("summary") or "").split()).lstrip("-*• ")   # the summary is a bullet list: no leading marker
+    first = re.split(r"(?<=[.!?…])\s", text, maxsplit=1)[0] if text else ""
+    if len(first) > max_chars:
+        first = first[:max_chars].rsplit(" ", 1)[0].rstrip() + "…"
+    return f"Son konuşmanız: {label}" + (f" — {first}" if first else "")
 
 
 def format_session_context(n=1):

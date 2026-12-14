@@ -64,6 +64,8 @@ SETTINGS: dict[str, Setting] = {
     "prompt.dynamic_budget_chars": Setting(int, 24000, "Dinamik bağlam (bellek, bilinç, görevler…) üst sınırı (karakter)"),
     "prompt.section_cap_chars": Setting(int, 3000, "Tek dinamik bölüm üst sınırı (karakter)"),
     "prompt.memory_cap_chars": Setting(int, 12000, "[HAFIZA] (Eray hakkında bildikleri) kendi üst sınırı (karakter); genel bölüm sınırı ve toplam bütçe kesimi ona dokunmaz (denetim 2026-12-13 D5)"),
+    "prompt.lean": Setting(bool, False, "Yalın bağlam (tasarım 2026-12-14): sohbet şeridinin tur bloğu kısa kalır (şu an, ekran, ortam, beden, duygu, tutulan sözler, en ilgili 3 kayıt, son konuşma işareti); profil ve sabit kurallar statik bölüme taşınır; geri kalanı sonraki dilimlerde çağırarak alınır. Araç şeridi eski tam bloğu korur. Yalın turda anlama 'daha çok düşün' dese de akış yeniden başlatılmaz. Kapalı = eski yol bayt bayt aynı", env="JARVIS_PROMPT_LEAN"),
+    "prompt.lean_budget_chars": Setting(int, 4000, "Yalın tur bloğunun üst sınırı (karakter); korunanlar (ortam/ekran, tutulan sözler, ekran) kesilmez"),
     "desk.home_monitor": Setting(int, 0, "Eray'in isteği: Lucy'nin kendi açtığı pencereler çoğunlukla bu monitörde (1 = ana; numaralar window_control/see_screen ile aynı; 0 = istek yok). Yalnız yeni açılan pencereyi yerleştirir; var olanı taşımaz", prefs=True),
     "memory.retention_days": Setting(int, 180, "Özetlenmiş ham sohbet mesajları kaç gün saklanır (0 = sınırsız)", prefs=True),
     "memory.clipboard_retention_days": Setting(int, 7, "Pano geçmişi kaç gün saklanır (0 = sınırsız)", prefs=True),

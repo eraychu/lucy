@@ -1,0 +1,311 @@
+"""Lean per-turn context (design `.superpowers/sdd/2026-12-14-lean-context/DESIGN.md` §1, slice 1).
+
+Why: the full chat-lane block was 15-21k characters of "everything she might need" (the whole profile, every memory
+record, ~6k of consciousness lines, her own last lines...). On Eray's real turns a blind pick preferred the persona-only
+prompt over the full one every time. The lean block is the persona + history + the few facts that matter NOW; the rest
+comes through the pull hands of later slices.
+
+Switch: `prompt.lean` (env `JARVIS_PROMPT_LEAN`, default OFF). Off = `ContextMixin._build_context` is byte-identical to
+before. On, the CHAT lane only (not `needs_tools`, not `manage_only`); the tool lane keeps today's full block, and a chat turn
+that escalates to the tool lane gets it rebuilt (`to_tool_lane`).
+
+Two outputs:
+- `static_text(jarvis)`: ONE addition to the existing third static system block (no new cache breakpoint): the fixed rules
+  that used to ride in every turn's block (honesty rule, feelings rule, the holds' drop instruction, the speech-recognition
+  note, the screen-is-background note, the capability inventory) and the "Eray card" (his stable profile + her impressions).
+- `build(...)`: the per-turn block, items 1-11 of the design, bounded by `prompt.lean_budget_chars`.
+
+Code here only senses and formats facts; what she does with them is hers (ADR-073).
+"""
+from __future__ import annotations
+
+from core.jarvis_log import swallowed as _swallowed
+
+CARD_NOTE = ("[ERAY KARTI — onu tanıdığın kalıcı bilgiler; arka plan, konuşulan şeye değmeyen söze girmez]")
+GIST_MAX = 700   # engineering: the previous conversation's last lines at a session's start (full block: ~1.2k)
+
+
+def enabled() -> bool:
+    try:
+        from core import config
+
+        return bool(config.get("prompt.lean"))
+    except Exception:  # noqa: BLE001 — a config read never breaks a turn
+        _swallowed()
+        return False
+
+
+def use(needs_tools: bool, manage_only: bool) -> bool:
+    """Is THIS turn built lean: the switch is on and it is a chat-lane turn."""
+    return bool(not needs_tools and not manage_only and enabled())
+
+
+# ---------------------------------------------------------------- static part
+def static_text(jarvis) -> str:
+    """The lean prompt's addition to the static system prompt (said once, cached with the rest of the third block)."""
+    from core import brain_context as bc
+
+    out: list[str] = []
+    try:
+        from core.self_state import KESIN_KURAL
+
+        out.append(KESIN_KURAL)
+    except Exception:  # noqa: BLE001 — a rule that cannot be read is left out, never breaks a turn
+        _swallowed()
+    try:
+        from soul.affect.snapshot import FEELINGS_RULE
+
+        out.append(FEELINGS_RULE.removeprefix("- "))
+    except Exception:  # noqa: BLE001
+        _swallowed()
+    try:
+        from core.mind.rapport import HOLD_HANDS
+
+        out.append(HOLD_HANDS)
+    except Exception:  # noqa: BLE001
+        _swallowed()
+    try:
+        from core.self_knowledge import ASR_NOTE
+
+        out.append(ASR_NOTE)
+    except Exception:  # noqa: BLE001
+        _swallowed()
+    out.append(bc.SCREEN_BACKGROUND_NOTE)
+    inv = bc.capability_inventory(jarvis)
+    if inv:
+        out.append(inv)
+    text = "[SABİT BİLGİLER — her turda geçerli]\n" + "\n".join(out)
+    try:
+        from memory import retrieval
+
+        card = retrieval.profile_card()
+        if card:
+            text += "\n\n" + card
+    except Exception:  # noqa: BLE001 — no profile store (unit setups): no card
+        _swallowed()
+    try:   # her impressions of him (they shape how she treats him): static, they change rarely
+        from core.mind import rapport
+
+        imp = rapport.prompt_line(requests=False)
+        if imp:
+            text += "\n\n" + imp
+    except Exception:  # noqa: BLE001
+        _swallowed()
+    return text
+
+
+# ---------------------------------------------------------------- per-turn block
+def _cap_tail(text: str, cap: int) -> str:
+    """`text` (header line + lines, oldest first) cut to `cap` characters keeping the header and the NEWEST lines."""
+    if len(text) <= cap:
+        return text
+    head, _nl, rest = text.partition("\n")
+    keep: list[str] = []
+    room = cap - len(head) - 1
+    for ln in reversed(rest.splitlines()):
+        if len(ln) + 1 > room:
+            break
+        keep.append(ln)
+        room -= len(ln) + 1
+    return head + "\n" + "\n".join(reversed(keep)) if keep else ""
+
+
+def _screen_section() -> str:
+    """Item 2: what is on screen now (the screen-state authority's line, never cut) or, without one, the foreground title."""
+    from core import brain_context as bc
+    from perception import screen_state
+
+    line = screen_state.prompt_line()
+    bc._dis_veri_izi("ekran_durumu", line)
+    if line:
+        return line
+    try:   # no screen authority yet: the title only, said as a title (she has not seen the screen)
+        from tools.window_state import foreground_title
+
+        title = str(foreground_title() or "")[:120]
+    except Exception:  # noqa: BLE001
+        _swallowed()
+        title = ""
+    if title:
+        return (f"[EKRAN] Ön plandaki pencerenin başlığı «{title}» (yalnız başlık; ekranın içini görmedin, görmek için "
+                "bakman gerekir).")
+    return ""
+
+
+def _presence_section(screen_known: bool) -> str:
+    """Item 3 [ORTAM]: what Eray is doing, whether he is at the machine, what she overheard that was not said to her."""
+    lines: list[str] = []
+    try:
+        from core.mind import initiative
+
+        d = initiative.describe()
+        title = f" ({str(d['title'])[:60]})" if d.get("title") and not screen_known else ""
+        lines.append(f"- Eray şu an: {d['activity']}{title}")
+    except Exception:  # noqa: BLE001
+        _swallowed()
+    try:
+        from core import presence
+
+        pl = presence.prompt_line()
+        if pl:
+            lines.append(pl)
+    except Exception:  # noqa: BLE001
+        _swallowed()
+    try:   # words she heard that were not said to her (a guest, a call, Eray to himself): a fact, never a request
+        from core.understanding import overheard
+
+        beside = overheard.fact_line()
+        if beside:
+            lines.append(beside)
+    except Exception:  # noqa: BLE001
+        _swallowed()
+    return "[ORTAM]\n" + "\n".join(lines) if lines else ""
+
+
+def _holds_section() -> str:
+    try:
+        from core.mind import rapport
+
+        return "\n".join(rapport.standing_lines(short=True))
+    except Exception:  # noqa: BLE001 — a fact source never breaks a turn
+        _swallowed()
+        return ""
+
+
+def _last_conversation(jarvis) -> list[str]:
+    """Item 9: the pointer to the last conversation, and the gist's tail only while this session is young."""
+    out: list[str] = []
+    try:
+        from memory.sessions import format_session_pointer
+
+        ptr = format_session_pointer()
+        if ptr:
+            out.append(ptr)
+    except Exception:  # noqa: BLE001
+        _swallowed()
+    try:   # the gist's only unique value is the tail from before a restart (same rule as the full block)
+        from core.memory_gist import _SNIPPET_LINES, snippet as _gist
+        from memory.database import get_history
+
+        _min_id = getattr(jarvis, "_session_min_id", None)
+        if _min_id is None or len(get_history(limit=_SNIPPET_LINES, min_id=_min_id)) < _SNIPPET_LINES:
+            g = _gist()
+            if g:
+                out.append(_cap_tail(g, GIST_MAX))
+    except Exception:  # noqa: BLE001
+        _swallowed()
+    return out
+
+
+def build(jarvis, message, *, voice_mode, memory_context, interrupted_context, anlam_box=None) -> list[str]:
+    """The lean per-turn block as sections (the caller joins them with a blank line). Protected from the budget cut: the
+    presence section, the holds, the screen line. [SOHBET AKIŞI] comes last and is never cut."""
+    from core import brain_context as bc
+    from core import config as _cfg
+
+    sections: list[str] = []
+    protect: list[str] = []
+
+    sections.append(bc._now_context())                                                        # 1
+    screen = _screen_section()                                                                # 2
+    if screen:
+        sections.append(screen)
+        protect.append(screen)
+    ortam = _presence_section(bool(screen))                                                   # 3
+    if ortam:
+        sections.append(ortam)
+        protect.append(ortam)
+    try:   # 4: this sentence's reading, when the understanding has arrived (a non-lucy addressee is stated as a fact too)
+        if anlam_box is not None and anlam_box["ev"].is_set():
+            from core.understanding import turn_facts
+
+            reading = turn_facts.meaning_line(anlam_box.get("anlam"), lean=True)
+            if reading:
+                sections.append(reading)
+    except Exception:  # noqa: BLE001
+        _swallowed()
+    try:                                                                                      # 5, 6
+        from core import consciousness
+
+        own = consciousness.lean_lines()
+        if own:
+            sections.append("\n".join(own))
+    except Exception:  # noqa: BLE001
+        _swallowed()
+    holds = _holds_section()                                                                  # 7
+    if holds:
+        sections.append(holds)
+        protect.append(holds)
+    if memory_context:                                                                        # 8
+        try:
+            from memory import retrieval
+
+            mem = retrieval.take_lean(message)
+            if mem:
+                sections.append(mem)
+        except Exception:  # noqa: BLE001
+            _swallowed()
+    sections.extend(_last_conversation(jarvis))                                               # 9
+
+    # 10: only when non-empty
+    try:
+        from core.nervous_system import consciousness as _ns
+
+        fails = _ns.failures_line()
+        if fails:
+            sections.append(fails)
+    except Exception:  # noqa: BLE001
+        _swallowed()
+    for piece in (bc.tasks_context(jarvis, 3), bc.jobs_context(jarvis, 3), bc.interrupted_line(interrupted_context),
+                  bc.watch_context()):
+        if piece:
+            sections.append(piece)
+    try:   # what the microphone heard and the understanding read (third-party words stay traced, as in the full block)
+        from core.understanding import overheard, turn_facts
+
+        for piece in (turn_facts.reading_for(message), turn_facts.unread_line(message)):
+            if piece:
+                sections.append(piece)
+        bc._dis_veri_izi("duyulan_ses", overheard.quoted_texts(), kapsam=True)
+        bc._dis_veri_izi("duyulan_ses", overheard.texts(), kapsam=False)
+        bc._dis_veri_izi("duyulan_ses", turn_facts.unread_texts(), kapsam=True)
+    except Exception:  # noqa: BLE001
+        _swallowed()
+    for piece in (bc.watch_audio(), bc.avoid_line()):
+        if piece:
+            sections.append(piece)
+
+    try:
+        before = sum(len(s) for s in sections)
+        sections, cut = bc._fit_budget(sections, _cfg.get("prompt.lean_budget_chars"), _cfg.get("prompt.section_cap_chars"),
+                                       protect=tuple(protect))
+        if cut:
+            from core.system_log import system_log
+
+            system_log("info", "prompt", f"yalın bağlam {before} → {sum(len(s) for s in sections)} karakter "
+                                         f"({cut} bölüm kısaltıldı)")
+    except Exception:  # noqa: BLE001
+        _swallowed()
+    flow = bc.flow_note(jarvis)                                                               # 11
+    if flow:
+        sections.append(flow)
+    return sections
+
+
+# ---------------------------------------------------------------- tool-lane switch
+def to_tool_lane(jarvis, message, parts: list, dyn: list, built: int, anlam_box=None, **ctx) -> None:
+    """A lean chat turn became a tool-lane turn (`need_hands`, a late understanding escalation): rebuild `parts` and `dyn` as
+    today's full tool-lane block, keeping what the caller added after the build (`dyn[built:]`: the veto line, notes). The
+    reading of the sentence, which the lean block carried itself, is added back the way the full path adds it."""
+    from core.understanding import turn_facts
+
+    extra = dyn[built:]
+    new_parts, new_dyn = jarvis._build_context(message, needs_tools=True, manage_only=False, lean=False, **ctx)
+    reading = ""
+    try:
+        if anlam_box is not None and anlam_box["ev"].is_set():
+            reading = turn_facts.meaning_line(anlam_box.get("anlam"))
+    except Exception:  # noqa: BLE001
+        _swallowed()
+    parts[:] = new_parts
+    dyn[:] = new_dyn + ([reading] if reading and reading not in extra else []) + extra

@@ -119,6 +119,7 @@ from core.understanding import turn_facts as _turn_facts  # noqa: E402 — the "
 from core.turn import effort as _effort, advisor as _advisor  # noqa: E402 — think when it matters; advice when stuck
 from core.turn import chat_escape as _chat_escape, eyes as _eyes, provenance as _provenance  # noqa: E402 — chat lane reaches its hands; the look is a picture
 from core.turn import look_ahead as _look_ahead  # noqa: E402 — the look rides with the turn when understanding says "screen"
+from core.turn import lean_context as _lean_context  # noqa: E402 — prompt.lean: the chat lane's short turn block (design 2026-12-14)
 from core.turn import trail as _turn_trail  # noqa: E402 — her own record of what her hands did, kept next to her reply
 from core import claudetest as _claudetest  # noqa: E402 — Claude test mode (dev channel flag; personality skipped)
 from core.turn import activity_label  # noqa: E402 — durum metni insan dili (CT1 B1)
@@ -969,20 +970,24 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         else:
             print(f"\n[ROUTER] Niyet: {intent.value.upper()} | Araçlar: {mode_label}")
 
+        _lean_turn = _lean_context.use(needs_tools, manage_only)   # switch on + chat lane; off = today's block, byte for byte
         with _lat_span("context_build"):
             parts, dyn = self._build_context(
                 message, needs_tools=needs_tools, manage_only=manage_only,
                 memory_context=memory_context, voice_mode=voice_mode,
                 interrupted_context=interrupted_context, routed_query=routed_query,
                 chat_escape=True,   # both chat requests (spoken stream, typed call) carry `need_hands`
+                lean=_lean_turn, anlam_box=anlam_box,
             )
+        _built = len(dyn)
         if _ct_turn:   # Claude test turn: no anger-refusal offer; do it directly (red lines still apply in tools)
             dyn.append(_claudetest.PROMPT_LINE)
         elif anlam_box is not None and anlam_box["ev"].is_set():   # C3: öfkeyle ret teklifi; karar Lucy'nin (soul/veto_gate)
             from soul import veto_gate
             dyn.extend(filter(None, [veto_gate.prompt_line(anlam_box.get("anlam"))]))
         if anlam_box is not None and anlam_box["ev"].is_set():   # the reading (referent of "yaptın mı?") when already in
-            dyn.extend(filter(None, [_turn_facts.meaning_line(anlam_box.get("anlam"))]))
+            if not _lean_turn:   # the lean block carries the reading itself
+                dyn.extend(filter(None, [_turn_facts.meaning_line(anlam_box.get("anlam"))]))
             dyn.extend(_control_facts(anlam_box, cap_plan, "\n".join(dyn)))   # what the task engine really did (i2)
         system_content = "\n\n".join(parts)
         dynamic_content = "\n\n".join(dyn)
@@ -1003,7 +1008,8 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
             """The chat -> tool-lane switch of this turn, shared by the spoken stream and the typed call. `hands`: she called
             `need_hands` (the lane listener hears "tool", the scope is noted, her words beside the call stay a fact: said
             aloud (`said_aloud`) or never shown (`unshown`)). False = the lane listener refused: the turn ends."""
-            nonlocal fast_lane, needs_tools, _dyn_idx
+            nonlocal fast_lane, needs_tools, _dyn_idx, _lean_turn
+            _was_lean, _lean_turn = _lean_turn, False
             if hands:
                 print("[ANLAM] Şerit: CHAT → TOOL (need_hands: elleri ve gözleri istedi)")
                 if on_lane is not None and not on_lane("tool"):
@@ -1011,6 +1017,10 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                 _chat_escape.note_scope(cap_plan)   # no decided scope: mark it unknown (red-line gate) unless real families exist
             # What she already said aloud (also on a late understanding escalation, not only on `need_hands`) stays a fact for
             # the tool lane: it must not repeat or contradict it. A fact only; "" when nothing was said or shown.
+            if _was_lean:   # the lean chat block becomes today's full tool-lane block (prompt and context)
+                _lean_context.to_tool_lane(self, message, parts, dyn, _built, anlam_box, memory_context=memory_context,
+                                           voice_mode=voice_mode, interrupted_context=interrupted_context, routed_query=routed_query)
+                messages[0] = _system_message(parts)
             _note = _chat_escape.said_note(said_aloud) or _chat_escape.unshown_note(unshown)
             if _note:
                 dyn.append(_note)
@@ -1018,7 +1028,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                 dyn.append(VOICE_TOOL_ANSWER_NOTE)
             _ctl = _control_facts(anlam_box, cap_plan, "\n".join(dyn))   # the understanding may have landed only now (i2)
             dyn.extend(_ctl)
-            if _note or voice_mode or _ctl:
+            if _note or voice_mode or _ctl or _was_lean:
                 _dyn_idx = _put_dynamic(messages, _dyn_idx, "\n\n".join(dyn))
             _commit_user()
             if said_aloud and not skip_critic:   # what she did say before reaching for her hands is part of the conversation
@@ -1045,7 +1055,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         if not needs_tools and on_sentence is not None:
             gate = _lane.OpenGate(on_sentence)   # the lane is the understanding's call, never a word in her reply
             gate = _lane.wrap_speculative(gate, plan, anlam_box, on_lane)   # A3b: anlam araç derse söylenmeden geçiş
-            if hasattr(gate, "take_rethink"):
+            if hasattr(gate, "take_rethink") and not _lean_turn:   # lean: no re-stream (the gate never trips on a rethink)
                 gate.effort = messages[_dyn_idx][_effort.MARK]
             _first_stream_no_think(messages[_dyn_idx])   # 6e opt-in (default off: adaptive low, she thinks when needed)
             with _lane.commit_on_error(gate, _commit_user, message):   # sağlayıcı düşse de Lucy'ye söylenen söz kaybolmaz

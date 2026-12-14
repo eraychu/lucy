@@ -123,6 +123,7 @@ _OZET_KIRP = 120
 _KANIT_AYRAC = " | "
 _SOZ_KIRP = 200   # engineering: stored length of his quoted words
 _STANDING_MAX = 6   # engineering: prompt size (holds shown to her)
+_SHORT_MAX = 5      # engineering: holds shown in the lean turn block (the rest is one count line)
 _HOLD_KEEP = 30     # engineering: dropped / quarantined holds kept on disk (open ones are all kept)
 _HOLD_WORDS = 140   # engineering: shown length of one hold's words in her context
 _HOLDS_CHARS = 2400  # engineering: size of the holds block in her turn (newest lines in full while they fit; the rest is one count line)
@@ -872,6 +873,7 @@ _HOLD_HEAD = ("Tuttukların: Eray'dan hatırladığın istekler ve kendi kararla
               "kayıtlardan; hâlâ geçerli olup olmadığına sen karar verirsin):")
 _HOLD_HANDS = ("Bırakmak senin elinde: cevabının sonuna [birak: kimlik — neden] (sesli okunmaz), `kendim` aracının birak eylemi ya da "
                "kendi başına bakarken \"tutma\" kararı; kendi kararını [tut: söz] ile yazarsın.")
+HOLD_HANDS = _HOLD_HANDS   # the lean prompt says it once in its static part (`core/turn/lean_context`)
 # The life loop answers in JSON (no reply text to tag): her hands there are the decision kind `tutma` (`core/mind/self_loop`).
 _HOLD_HANDS_LIFE = ('Bırakmak senin elinde: "tutma" kararı {"eylem": "birak", "id": kimliği, "neden": kendi sözünle} (sohbette cevabının '
                     'sonundaki [birak: kimlik — neden] de aynı işi görür); kendi kararını {"eylem": "yaz", "soz": kendi kararın} ile yazarsın.')
@@ -1389,8 +1391,32 @@ def _voice_line() -> str:
             "fazladır.")
 
 
+def _hold_short(h: dict, now: float) -> str:
+    """The lean turn's hold line (design 2026-12-14 §1 item 7): id, his words aynen, who / how long ago; the duration he gave
+    after a semicolon. The longer provenance (openings since, what passed, senses) is `kendim` territory; nothing here says
+    whether the hold still stands."""
+    who = "Eray" if h["yazan"] == "eray_sozu" else "senin kararın"
+    sure = f"; {_safe(h['sure'], 30)}" if h["sure"] else ""
+    return f"- {_safe(h['id'], 12)} «{_safe(h['soz'], _HOLD_OLD_WORDS)}» ({who}, {_age_tr(now - h['at'])}{sure})"
+
+
+def _voice_short() -> str:
+    """Her voice level in one fact (the lean block; the long form `_voice_line` stays for the full block). Said only when it is
+    not the normal level, so a plain turn carries nothing."""
+    try:
+        from voice import loudness
+
+        if not loudness.is_ready():
+            return ""
+        pct = loudness.level_percent()
+    except (ImportError, AttributeError, OSError, ValueError, TypeError):
+        _swallowed()
+        return ""
+    return "" if abs(pct - 100.0) < 1.0 else f"Konuşma sesinin düzeyi şu an normalin %{pct:.0f}'inde (`system_settings` voice level ile ayarlanır)."
+
+
 def holds_lines(current: dict | None = None, now: float | None = None, hands: str = "", bound: bool = False,
-                more: str = "`kendim` aracıyla görürsün", shown_to: str = "") -> list[str]:
+                more: str = "`kendim` aracıyla görürsün", shown_to: str = "", short: bool = False) -> list[str]:
     """The holds as facts for her context (empty list = none: nothing is added to the turn): newest first, his words, when,
     how long ago, which opening it was said in, what has passed since, what he was doing then and now, what she did, and her
     hands once. No "you must": whether a hold still stands is hers to judge. `bound` (her turn's block): the newest
@@ -1405,8 +1431,18 @@ def holds_lines(current: dict | None = None, now: float | None = None, hands: st
         + (["Kendiliğinden biten tutmalar (süresi ya da içeriği bitti):"] + ended if ended else [])
     if not items:
         return tail
-    starts = _run_starts()
     items.reverse()   # newest first
+    if short:   # lean turn block: one short line per hold, the drop instruction lives in the static prompt (`_HOLD_HANDS`)
+        brief = [_hold_short(h, now) for h in items[:_SHORT_MAX]]
+        short_out = ["Tuttukların:"] + brief
+        if len(items) > len(brief):
+            short_out.append(f"(+{len(items) - len(brief)} eski tutma: {more})" if more else f"(+{len(items) - len(brief)} eski tutma daha var)")
+        short_out.extend(tail)
+        say = _voice_short()
+        if say:
+            short_out.append(say)
+        return short_out
+    starts = _run_starts()
     head = [_HOLD_HEAD]
     old = sum(1 for h in items if starts and h["at"] < starts[-1])   # said before this opening
     if old:
@@ -1433,9 +1469,10 @@ def holds_lines(current: dict | None = None, now: float | None = None, hands: st
     return out
 
 
-def standing_lines(now: float | None = None, shown_to: str = "tur") -> list[str]:
-    """The block the chat brain and the live voice read (`turn_facts`, `live_voice._bond_part`): the holds."""
-    return holds_lines(None, now, bound=True, shown_to=shown_to)
+def standing_lines(now: float | None = None, shown_to: str = "tur", short: bool = False) -> list[str]:
+    """The block the chat brain and the live voice read (`turn_facts`, `live_voice._bond_part`): the holds. `short`: the lean
+    turn block's compact form (`holds_lines`)."""
+    return holds_lines(None, now, bound=True, shown_to=shown_to, short=short)
 
 
 def prompt_line(current: dict | None = None, now: float | None = None, requests: bool = True) -> str:

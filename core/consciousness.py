@@ -5,6 +5,7 @@ from core.nervous_system.consciousness import (
     ConsciousnessSnapshot,
     _collect,
     prompt_block as _ns_prompt_block,
+    lean_lines as lean_lines,
     inner_voice_context as _ns_inner_voice_context,
     snapshot as _ns_snapshot,
 )

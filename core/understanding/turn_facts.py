@@ -54,14 +54,22 @@ def reading_line(corrections) -> str:
             + ". Hangisini esas alacağın senin; önemli olan yerde Eray'a sorabilirsin.")
 
 
-def meaning_line(anlam) -> str:
+# Lean turn block (design 2026-12-14 §1 item 4): who the understanding took the words to be for, when it is not her. The
+# default path hides such a reading; the lean one says it as a fact (the 12-08 guest case: a call partner's name was in
+# the reading and never reached her). The decision to answer or stay silent stays hers.
+_NOT_FOR_HER_TR = {"baska": "sana değil, başka birine söylenmiş", "kendi": "Eray'ın kendi kendine söylediği",
+                   "belirsiz": "kime söylendiği belirsiz"}
+
+
+def meaning_line(anlam, lean: bool = False) -> str:
     """What the understanding read Eray's words as (who/what is meant: "Eray, Lucy'nin az önce çıktı alma işini yapıp
     yapmadığını soruyor."), for a turn whose context is built AFTER the understanding returned (typed turn, the overheard
     wait). A short follow-up ("yaptın mı?") names no referent; the reading does. A fact she weighs, never a verdict
     (ADR-073). "" when there is no reading or the words were not for her. The spoken stream starts before the reading and
     does not get it (no added latency); there her own history and work records carry the referent."""
     try:
-        if anlam is None or getattr(anlam, "kime", "") != "lucy":
+        kime = getattr(anlam, "kime", "")
+        if anlam is None or (kime != "lucy" and not (lean and kime in _NOT_FOR_HER_TR)):
             return ""
         text = " ".join(str(getattr(anlam, "anlam", "") or "").split())
         if not text:
@@ -69,6 +77,9 @@ def meaning_line(anlam) -> str:
         if len(text) > _UNREAD_CHARS:
             text = text[:_UNREAD_CHARS - 1].rstrip() + "…"
         conf = float(getattr(anlam, "guven", 0.0) or 0.0)
+        if kime != "lucy":
+            return (f"[ANLAMA]: Anlama katmanı bu sözü {_NOT_FOR_HER_TR[kime]} okudu (güveni {conf:.2f}): «{text}». Bir okuma, "
+                    "kesin bilgi değil; cevap verip vermemek senin.")
         return (f"[ANLAMA]: Anlama katmanın Eray'ın bu sözünü şöyle okudu (güveni {conf:.2f}): «{text}». Bir okuma; "
                 "Eray'ın kendi sözü değil, neyi kastettiğine sen karar verirsin.")
     except (AttributeError, TypeError, ValueError):

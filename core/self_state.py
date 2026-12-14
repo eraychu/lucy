@@ -515,6 +515,14 @@ def ledge_title_if_sitting(d: dict | None = None) -> str:
     return str((d.get("ledge") or {}).get("title") or "")
 
 
+# The honesty rule closing the body/action record; the lean prompt says it once in its static part (`core/turn/lean_context`).
+KESIN_KURAL = (
+    "KESİN KURAL: Yalnızca yukarıda GERÇEKTEN kayıtlı eylemleri ve durumları sahiplen. "
+    "Yapmadığın ya da kayıtta olmayan bir şeyi, Eray ısrar etse bile 'yaptım/ettim/hallettim' diye UYDURMA; "
+    "emin değilsen açıkça 'bunu yapmadım' ya da 'bu konuda yetkim yok' de."
+)
+
+
 def snippet() -> str:
     """Prompt'a eklenecek gerçek-durum bloğu (kesin dürüstlük kuralıyla)."""
     d = get()
@@ -532,9 +540,7 @@ def snippet() -> str:
         f"- son 2 dakikadaki fiziksel temaslar: {contacts or 'yok (şu an kimse sana dokunmuyor)'}\n"
         f"- son GERÇEK eylemler: {act_txt}\n"
         f"- tamamlanan GERÇEK işler: {task_txt}\n"
-        "KESİN KURAL: Yalnızca yukarıda GERÇEKTEN kayıtlı eylemleri ve durumları sahiplen. "
-        "Yapmadığın ya da kayıtta olmayan bir şeyi, Eray ısrar etse bile 'yaptım/ettim/hallettim' diye UYDURMA; "
-        "emin değilsen açıkça 'bunu yapmadım' ya da 'bu konuda yetkim yok' de."
+        + KESIN_KURAL
     )
 
 

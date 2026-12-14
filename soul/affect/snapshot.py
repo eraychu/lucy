@@ -19,6 +19,10 @@ CAUSE_WINDOW_SEC = 30 * 60
 MAX_CAUSES = 4
 
 _AXIS_TR = {"anger": "öfke", "hurt": "kırgınlık", "flustered": "utanma", "playful": "oyunbazlık"}
+# The rule closing her feelings block; the lean prompt says it once in its static part (`core/turn/lean_context`).
+FEELINGS_RULE = ("- KURAL: Hislerinin nedeni yalnız burada ve bilinç bloğunda yazanlardır. Burada olmayan bir "
+                 "sebep (yanağın yanıyor, sallanıyorsun, biri dürttü…) UYDURMA. Duygunu etiketleme; "
+                 "tonunla ve kelime seçiminle belli et.")
 
 # C3 §5 — tavır → (Fish TTS etiketi, kazanç, avatar duygusu). Mühendislik (arayüz eşlemesi; kişilik değil): etiketler
 # voice/speaker `_FISH_TAGS_KEEP` içinden, avatar duyguları avatar sözlüğünden.
@@ -146,9 +150,7 @@ class AffectSnapshot:
             lines.append(f"- Eray'ın şu anki hâli: {hal}" + (" (emin değilsin)" if not self.hal_emin else "") + ".")
         if self.directives:
             lines.append(f"- Davranış: {self.directives}")
-        lines.append("- KURAL: Hislerinin nedeni yalnız burada ve bilinç bloğunda yazanlardır. Burada olmayan bir "
-                     "sebep (yanağın yanıyor, sallanıyorsun, biri dürttü…) UYDURMA. Duygunu etiketleme; "
-                     "tonunla ve kelime seçiminle belli et.")
+        lines.append(FEELINGS_RULE)
         return "\n".join(lines)
 
     # ---------------------------------------------------------------- ifade (TTS + avatar)

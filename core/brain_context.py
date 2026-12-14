@@ -228,7 +228,7 @@ MISSION_RECORDS_NOTE = (
 )
 
 
-def mission_records_context() -> str:
+def mission_records_context(last: int = 6) -> str:
     """live-2 A4: the chat lane saw no task-engine mission, so a status answer was the model's guess ("bitti
     sayılır" for a failed mission). The registry lines (`hooks.list_lines`: phase + `Mission.progress_line`, read
     now) go into the turn context; "" when the engine is off or has no missions of Eray's."""
@@ -241,16 +241,157 @@ def mission_records_context() -> str:
         return ""
     if not lines:
         return ""
-    return "\n".join(["[GÖREV MOTORU İŞLERİ — kayıt]", *lines[-6:], MISSION_RECORDS_NOTE])
+    return "\n".join(["[GÖREV MOTORU İŞLERİ — kayıt]", *lines[-last:], MISSION_RECORDS_NOTE])
+
+
+# ---- pieces of the turn block shared by the full builder below and the lean one (`core/turn/lean_context`) ----
+def jobs_context(jarvis, limit: int = 6) -> str:
+    """The pending scheduler jobs as one fact block ("" = none)."""
+    try:
+        pending_jobs = jarvis.scheduler.list_jobs(limit=limit)
+        if pending_jobs:
+            # Only `pending` rows come here: none has fired yet. Said as a fact, with the time left: at 13:03:24 a
+            # "@ 13:03" job beside "[ŞU AN] 13:03" read as "already fired" 12 s before it did (drive 2026-12-13).
+            jl = ["[ZAMANLANMIŞ İŞLER] (hiçbiri henüz çalışmadı, hepsi sırasını bekliyor)"]
+            for j in pending_jobs:
+                rep_note = f", her {int(j['interval_sec'] // 60)} dk tekrar" if j.get("interval_sec") else ""
+                jl.append(f"- ID {j['id']} [{j['kind']}] {j['title']} @ {_fmt_when(j['run_at'])}"
+                          f"{_time_left(j['run_at'])}{rep_note}")
+            return "\n".join(jl)
+    except Exception:
+        _swallowed()
+    return ""
+
+
+def tasks_context(jarvis, limit: int = 6) -> str:
+    """The live background tasks + the task engine's mission records as one fact block ("" = none)."""
+    out = ""
+    if hasattr(jarvis, "tasks"):
+        tlist = jarvis.tasks.list_tasks()
+        if tlist:
+            tlines = ["[CANLI ARKA PLAN GÖREVLERİ]"]
+            for t in tlist[-limit:]:
+                res_preview = (t.result or t.error or t.progress or "").replace("\n", " ")[:180]
+                tlines.append(f"- {t.id} [{t.status}] {t.title} :: {res_preview}")
+            out = "\n".join(tlines)
+    mission_lines = mission_records_context(limit)
+    if mission_lines:
+        out = f"{out}\n{mission_lines}" if out else mission_lines
+    return out
+
+
+def watch_context() -> str:
+    """[İZLEME BAĞLAMI] while she watches a video with Eray ("" otherwise)."""
+    try:
+        from tools import video as _video_ctx
+        if _video_ctx.is_listening():
+            return (
+                "[İZLEME BAĞLAMI] Şu an videoyu birlikte izliyorsun; duyulan konuşma ve sahnenin özeti sana "
+                "bağlam olarak geliyor. Bu özet taze bir bakıştan eskidir; ekrana bakmak (`see_screen`) hızlıdır "
+                "ve ekranı kendi gözünle görürsün."
+            )
+    except Exception:
+        _swallowed()
+    return ""
+
+
+def watch_audio() -> str:
+    """What she just heard of the watched video ("" = none). Third-party content: traced, and wrapped when tainted."""
+    try:
+        from tools import video as _video
+        if _video.is_listening():
+            _heard = _video._recent_transcript(120)
+            if _heard:
+                # Görev 8 düzeltme 1 (karar 2): duyulan konuşma üçüncü kişinin içeriğidir (başlık değil) → turu
+                # kirletir (kapsam=True) ve istemde veri sınırıyla durur (dinamik bölüm; statik önek değişmez).
+                _ses = "\n".join(_heard[-6:])
+                if _dis_veri_izi("video_sesi", _ses, kapsam=True):
+                    from core.redline import icerik
+
+                    _ses = icerik.sar("video_sesi", _ses)
+                return (
+                    "[BİRLİKTE İZLENEN VİDEONUN SESİ - az önce duyduklarından]\n" + _ses +
+                    "\nEray'la birlikte video izliyorsun; bu satırlar videodan duyduğun konuşmadır."
+                )
+    except Exception:
+        _swallowed()
+    return ""
+
+
+def capability_inventory(jarvis) -> str:
+    """Gerçek yetenek envanteri: "kaç aracın var / ne yapabiliyorsun" sorularında uydurma cevabı engeller ("" = unreadable)."""
+    try:
+        from core.self_awareness import load_manifest
+        _man = load_manifest()
+        _caps = _man.get("capabilities") or {}
+        _mcp = len([n for n in jarvis.mcp_tool_names if n])
+        return (
+            f"[YETENEK ENVANTERİ - GERÇEK]: Sürüm v{_man.get('version', '?')} | Toplam {len(jarvis.tool_definitions)} araç "
+            f"(MCP {_mcp}, yerleşik {max(0, len(jarvis.tool_definitions) - _mcp)}) | "
+            f"Doğrulanmış yetenek {len(_caps.get('tested') or [])} | Telefon arayüzü, birlikte video izleme ve log sistemi aktif."
+        )   # a fact only (2026-12-08: the "don't invent" imperatives stacked up across sections; one principle in persona)
+    except Exception:
+        _swallowed()
+        return ""
+
+
+def interrupted_line(interrupted_context) -> str:
+    if interrupted_context and interrupted_context.get("remaining"):
+        return (
+            f"[SÖZ KESME BAĞLAMI]: Az önce konuşurken Eray tam '{interrupted_context.get('cut_word', '')}' kelimesinde sözünü kesti. "
+            f"Söylemeye devam edeceğin kalan kısım şuydu: \"{interrupted_context['remaining']}\". "
+            "Eray 'ne diyordun / kaldığın yerden devam et' derse doğrudan kaldığın kelimeden devam et. "
+            "Eğer yeni bir iş isteyip sonra devam etmeni istediyse önce işi yap/başlat, ardından kalan kısmı söyle."
+        )
+    return ""
+
+
+def avoid_line() -> str:
+    try:
+        from core import mind
+        _avoid = mind.guard().avoid_hint()
+        if _avoid:
+            return f"[TEKRAR ETME]: {_avoid}. Aynı hitabı/kalıbı art arda kullanma."
+    except Exception:
+        _swallowed()
+    return ""
+
+
+def flow_note(jarvis) -> str:
+    """[SOHBET AKIŞI], always last before her answer ("" = no message store)."""
+    try:
+        from memory.database import get_history
+        if len(get_history(limit=2, min_id=getattr(jarvis, "_session_min_id", None) or 0)) >= 2:
+            return CONVERSATION_FLOW_NOTE   # after the budget fit: never cut, always last before her answer
+        return OPENING_FLOW_NOTE   # a session's first turn: earlier talk is memory, not the opener
+    except Exception:  # noqa: BLE001 - no message store (unit setups): no conversation to point at
+        _swallowed()
+    return ""
 
 
 class ContextMixin:
     """Jarvis'in tur istemi kurulumu (TurnPipeline sonrası `_ask_impl` çağırır)."""
 
     def _build_context(self, message, *, needs_tools, manage_only, memory_context,
-                       voice_mode, interrupted_context, routed_query, chat_escape=True):
+                       voice_mode, interrupted_context, routed_query, chat_escape=True, lean=None, anlam_box=None):
         """Tur istemini kur: (statik parçalar, dinamik bağlam). Statik ön ek cache'lenebilir. `chat_escape`: the chat-lane
-        request of this turn carries the `need_hands` escape (False: the non-streaming chat call, which cannot escalate)."""
+        request of this turn carries the `need_hands` escape (False: the non-streaming chat call, which cannot escalate).
+        `lean` (None = from `prompt.lean` and the lane): the chat lane's lean block (`core/turn/lean_context`); False forces
+        today's full block (the tool-lane rebuild). `anlam_box`: only the lean block reads it (the reading of this sentence)."""
+        from core.turn import lean_context
+        if (lean_context.use(needs_tools, manage_only) if lean is None else lean):
+            parts = [(_persona.identity(marks=False) or BASE_SYSTEM_PROMPT.strip())]
+            parts.append(CHAT_LANE_LINE if chat_escape else CHAT_LANE_LINE_NO_ESCAPE)
+            if voice_mode:
+                parts.append(
+                    _persona.modes().get("voice")
+                    or "[SESLİ MOD]: Şu an sesli konuşuyorsun. Konuşur gibi doğal söyle; çoğu an kısa bir tepki yeter. "
+                    "Uzun listeler ve kod blokları yazma."
+                )
+            parts.append(directive_instruction())
+            parts.append(lean_context.static_text(self))   # the fixed rules + the Eray card: the third static block, no new breakpoint
+            return parts, lean_context.build(self, message, voice_mode=voice_mode, memory_context=memory_context,
+                                             interrupted_context=interrupted_context, anlam_box=anlam_box)
         runtime_summary = ""
         self_context = ""
         try:
@@ -260,33 +401,8 @@ class ContextMixin:
         except Exception as error:
             print(f"LUCY ÖZ FARKINDALIK UYARISI > {error}")
 
-        jobs_context = ""
-        try:
-            pending_jobs = self.scheduler.list_jobs(limit=6)
-            if pending_jobs:
-                # Only `pending` rows come here: none has fired yet. Said as a fact, with the time left: at 13:03:24 a
-                # "@ 13:03" job beside "[ŞU AN] 13:03" read as "already fired" 12 s before it did (drive 2026-12-13).
-                jl = ["[ZAMANLANMIŞ İŞLER] (hiçbiri henüz çalışmadı, hepsi sırasını bekliyor)"]
-                for j in pending_jobs:
-                    rep_note = f", her {int(j['interval_sec'] // 60)} dk tekrar" if j.get("interval_sec") else ""
-                    jl.append(f"- ID {j['id']} [{j['kind']}] {j['title']} @ {_fmt_when(j['run_at'])}"
-                              f"{_time_left(j['run_at'])}{rep_note}")
-                jobs_context = "\n".join(jl)
-        except Exception:
-            _swallowed()
-
-        tasks_context = ""
-        if hasattr(self, "tasks"):
-            tlist = self.tasks.list_tasks()
-            if tlist:
-                tlines = ["[CANLI ARKA PLAN GÖREVLERİ]"]
-                for t in tlist[-6:]:
-                    res_preview = (t.result or t.error or t.progress or "").replace("\n", " ")[:180]
-                    tlines.append(f"- {t.id} [{t.status}] {t.title} :: {res_preview}")
-                tasks_context = "\n".join(tlines)
-        mission_lines = mission_records_context()
-        if mission_lines:
-            tasks_context = f"{tasks_context}\n{mission_lines}" if tasks_context else mission_lines
+        jobs_ctx = jobs_context(self)
+        tasks_ctx = tasks_context(self)
 
         # Statik prefix (cache'lenebilir) + dinamik bağlam ayrımı:
         # DeepSeek prefix cache yalnız değişmeyen ön eki tekrar kullanır.
@@ -296,16 +412,9 @@ class ContextMixin:
         # (Eski ayrı mood/self_state parçaları burada tekrar edilmez.)
         # İzleme bağlamı: duyulan/görülen sahnenin özeti `watch_context` ile geliyor. 2026-12-08: `see_screen` artık
         # ekranın kendisini beyne veriyor (hızlı, ayrı model yok); "yalnız gerekirse bak" kuralı yerine gerçek hâli yazılır.
-        try:
-            from tools import video as _video_ctx
-            if _video_ctx.is_listening():
-                dyn.append(
-                    "[İZLEME BAĞLAMI] Şu an videoyu birlikte izliyorsun; duyulan konuşma ve sahnenin özeti sana "
-                    "bağlam olarak geliyor. Bu özet taze bir bakıştan eskidir; ekrana bakmak (`see_screen`) hızlıdır "
-                    "ve ekranı kendi gözünle görürsün."
-                )
-        except Exception:
-            _swallowed()
+        _watching = watch_context()
+        if _watching:
+            dyn.append(_watching)
         if manage_only:
             parts.append(MANAGE_MODE_ADDON)
         elif needs_tools:
@@ -343,40 +452,16 @@ class ContextMixin:
             except Exception:
                 _swallowed()
         # Gerçek yetenek envanteri: "kaç aracın var / ne yapabiliyorsun" sorularında uydurma cevabı engeller.
-        try:
-            from core.self_awareness import load_manifest
-            _man = load_manifest()
-            _caps = _man.get("capabilities") or {}
-            _mcp = len([n for n in self.mcp_tool_names if n])
-            dyn.append(
-                f"[YETENEK ENVANTERİ - GERÇEK]: Sürüm v{_man.get('version', '?')} | Toplam {len(self.tool_definitions)} araç "
-                f"(MCP {_mcp}, yerleşik {max(0, len(self.tool_definitions) - _mcp)}) | "
-                f"Doğrulanmış yetenek {len(_caps.get('tested') or [])} | Telefon arayüzü, birlikte video izleme ve log sistemi aktif."
-            )   # a fact only (2026-12-08: the "don't invent" imperatives stacked up across sections; one principle in persona)
-        except Exception:
-            _swallowed()
-        if tasks_context:
-            dyn.append(tasks_context)
-        if jobs_context:
-            dyn.append(jobs_context)
-        try:
-            from tools import video as _video
-            if _video.is_listening():
-                _heard = _video._recent_transcript(120)
-                if _heard:
-                    # Görev 8 düzeltme 1 (karar 2): duyulan konuşma üçüncü kişinin içeriğidir (başlık değil) → turu
-                    # kirletir (kapsam=True) ve istemde veri sınırıyla durur (dinamik bölüm; statik önek değişmez).
-                    _ses = "\n".join(_heard[-6:])
-                    if _dis_veri_izi("video_sesi", _ses, kapsam=True):
-                        from core.redline import icerik
-
-                        _ses = icerik.sar("video_sesi", _ses)
-                    dyn.append(
-                        "[BİRLİKTE İZLENEN VİDEONUN SESİ - az önce duyduklarından]\n" + _ses +
-                        "\nEray'la birlikte video izliyorsun; bu satırlar videodan duyduğun konuşmadır."
-                    )
-        except Exception:
-            _swallowed()
+        _inv = capability_inventory(self)
+        if _inv:
+            dyn.append(_inv)
+        if tasks_ctx:
+            dyn.append(tasks_ctx)
+        if jobs_ctx:
+            dyn.append(jobs_ctx)
+        _heard_video = watch_audio()
+        if _heard_video:
+            dyn.append(_heard_video)
         if voice_mode:
             parts.append(
                 _persona.modes().get("voice")
@@ -385,13 +470,9 @@ class ContextMixin:
             )
             if needs_tools:   # the tool lane's answer comes after long tool results: the spoken form is said next to it too
                 dyn.append(VOICE_TOOL_ANSWER_NOTE)
-        if interrupted_context and interrupted_context.get("remaining"):
-            dyn.append(
-                f"[SÖZ KESME BAĞLAMI]: Az önce konuşurken Eray tam '{interrupted_context.get('cut_word', '')}' kelimesinde sözünü kesti. "
-                f"Söylemeye devam edeceğin kalan kısım şuydu: \"{interrupted_context['remaining']}\". "
-                "Eray 'ne diyordun / kaldığın yerden devam et' derse doğrudan kaldığın kelimeden devam et. "
-                "Eğer yeni bir iş isteyip sonra devam etmeni istediyse önce işi yap/başlat, ardından kalan kısmı söyle."
-            )
+        _intr = interrupted_line(interrupted_context)
+        if _intr:
+            dyn.append(_intr)
         if needs_tools and not manage_only and routed_query and routed_query != message.strip():
             dyn.append(f"[NİYET İPUCU]: Temiz görev/arama odağı -> {routed_query}")
         dyn.append(_now_context())
@@ -417,13 +498,9 @@ class ContextMixin:
                     dyn.append(_g)
         except Exception:
             _swallowed()
-        try:
-            from core import mind
-            _avoid = mind.guard().avoid_hint()
-            if _avoid:
-                dyn.append(f"[TEKRAR ETME]: {_avoid}. Aynı hitabı/kalıbı art arda kullanma.")
-        except Exception:
-            _swallowed()
+        _avoid = avoid_line()
+        if _avoid:
+            dyn.append(_avoid)
         # The [anim]/[ifade] instruction is a pure function of the body catalogue (`gesture_catalog.current()`, re-read
         # only when the catalogue / clip pack / avatar.js / config/body_off.json change on disk): it belongs to the
         # STABLE prefix. Kept in the per-turn block it was ~0.6k tokens billed uncached on every chat call; in the
@@ -469,12 +546,7 @@ class ContextMixin:
                                              f"({_cut} bölüm kısaltıldı: {_named})")
         except Exception:
             _swallowed()
-        try:
-            from memory.database import get_history
-            if len(get_history(limit=2, min_id=getattr(self, "_session_min_id", None) or 0)) >= 2:
-                dyn.append(CONVERSATION_FLOW_NOTE)   # after the budget fit: never cut, always last before her answer
-            else:
-                dyn.append(OPENING_FLOW_NOTE)   # a session's first turn: earlier talk is memory, not the opener
-        except Exception:  # noqa: BLE001 - no message store (unit setups): no conversation to point at
-            _swallowed()
+        _flow = flow_note(self)
+        if _flow:
+            dyn.append(_flow)
         return parts, dyn
