@@ -569,6 +569,11 @@ görev başarısız: "bu iş için araç yok" → eksik yetenek kaydı (provides
 
 ## 10. Invariant principles
 
+> How to read this list (2026-12-14): these are Lucy's runtime design goals and engineering invariants, not a
+> working process for developers. Read each for its purpose. When a better design serves the same purpose, change it
+> and record why in an ADR. The developer firm limits are in `CLAUDE.md`; costly lessons behind items 1-10 are in
+> `docs/LESSONS.md`.
+
 Existing principles (since Phase 1):
 1. **Every state has a single authority.** PostureMachine is the single writer of posture, `mood.py` of affect, `state_manager` of rule/mode. `core/activity` is the single writer of activity (2a); ★ Task Runner will be the single writer of tasks.
 2. **Organs cannot access each other's internal code.** They communicate via EventBus and public API.

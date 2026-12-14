@@ -485,65 +485,45 @@ are in ADR-066…ADR-072):
 
 ## 5. Eray's working preferences (with Claude)
 
-- **Language (Eray 2026-11-21, replaces ADR-012's document rule):** chat with Eray is in Turkish; all project memory,
-  context notes, summaries and documentation are written in concise English (token budget). Eray's verbatim words and
-  Lucy's Turkish speech examples stay Turkish with an English gloss. Lucy's runtime prompts/persona stay Turkish (code/config).
-  Plain explanations without technical jargon. Turkish originals: `Lucy_TR_Backup` on Eray's desktop (one-time backup).
-- **No robotic/numeric temperament:** no proposals that tie behavior to a tuning knob (§2.2).
-- **Partnership:** "sen benim ortağımsın" (you are my partner) (2026-11-18) — proactively suggest ideas that fit the
-  vision, in every suggestion say what would change in Lucy's observable behavior; at every step taken on your own
-  initiative, check that it fits the vision (decision 20, 2026-11-18).
-- **Full authority (2026-11-20 night):** "tam yetki — soru sorma, onay bekleme, durma; yüzeysel/yarım iş bırakma." (full
-  authority — don't ask questions, don't wait for approval, don't stop; don't leave superficial/half-done work.)
-  The approval steps of the Superpowers flow are approved on Eray's behalf (the brainstorming → writing-plans →
-  implementation-with-subagents flow is kept, it doesn't wait for Eray). **Speed doesn't matter, no half-done work.**
-  Earlier mandates: "en mantıklı olanı bana uyan şekilde yap, beklemeden, bitirene kadar durma" (do the most sensible
-  thing, in the way that suits me, without waiting, don't stop until it's finished) (2026-11-20); "herşey serbest"
-  (everything is allowed) (2026-11-20); in Röntgen (X-ray) Step 1, full authority including locked files (2026-11-18).
-- **Copied instruction text rule (2026-11-20 night):** the "tam yetki" (full authority) directive contained text copied
-  from somewhere else. Eray's rule: "Lucy'nin mantığı ve vizyonuyla çelişen kısmı göz ardı et; projeyi yavaşlatacak bir
-  şey dediysem sor ya da düzelt." (ignore the part that conflicts with Lucy's logic and vision; if I said something that
-  would slow the project down, ask or correct it.) How it is applied:
-  - Visual/physics review (SpringBone, shadows, depth overlap, window pushing, lip-sync) was left to the **animation
-    stage**; it is not in the scope of the current slices.
-  - The "En ufak kusuru bile geçme" (don't let even the smallest flaw pass) request was balanced with the
-    loop-prevention rule: **Critical and Important** bugs are fixed immediately; **minor** bugs are noted and closed
-    together at the end of the slice; none of them is silently dropped.
-  - General principle: if a piece of text from Eray conflicts with the vision or slows the work down needlessly, it is
-    not applied blindly; the conflict is explained and, if needed, Eray is asked (vision §24).
-- **Don't get caught in a bug-hunting spiral (2026-11-20):** "bug arama sarmalına kapılmayalım" (let's not get caught in
-  a bug-hunting spiral) — critical/important findings get fixed and re-checked until they are really closed; stop
-  when only minor findings remain and put those into the logbook/handoff. (Was "at most one fix round + one
-  re-review"; reworded to its purpose 2026-11-24, Eray: "sadece amacımız önemli" — only our purpose matters.)
-- **No tests at every tiny step (2026-11-20, the `CLAUDE.md` test rule):** no test/lint for document changes; for small
-  code changes only the test of the touched module; full test + lint only when a big architectural change is done, when
-  the locked core is touched, or before a live test/commit.
-- **Testing with real scenarios (2026-11-20):** "lucy ile yapacağın testleri mümkün olduğu kadar gerçek senaryolar ile
-  yap" (run the tests you do with Lucy with real scenarios as much as possible) — with Eray's real recorded words.
-- **Budget sensitivity:** live model measurements are at the budget limit; no unnecessary live runs (the OpenRouter
-  balance is limited; LinkModel ≤ 1 $). This isn't throttling quality, it's cutting waste.
-- **Live test at the very end (2026-11-19):** "Canlı deneme işini tüm patch bittikten sonra yapabiliriz." (We can do the
-  live trial after the whole patch is finished.) The live test is done in one batch; steps that are easy to tell apart
-  are done one after another (2026-11-18).
-- **Commit:** only when Eray asks (`CLAUDE.md`); on 2026-11-20 Eray said "commit lazımsa yap" (if a commit is needed, do
-  it) (permission for that day's work). No push. Secrets are never committed.
-- **Reminders (Eray: "kesinlikle unutma, hatırlat" (absolutely don't forget, remind me), 2026-11-20):** after every live
-  test and at session start, remind — **delete the legacy paths and flag-off tests** of flags that passed live
-  verification (`canlilik.v1`, `kirmizi_cizgi.v1`, `ozerklik.enabled`, `sigorta.v1`, `eller.v1`, `beceri.v2` …).
-  **Update (Eray 2026-11-21, "mantıklı olan neyse onu yap" (do whatever makes sense)):** the new code is better; if a bug
-  shows up, the new one is fixed; the legacy path is only a short rollback fuse. Therefore: the `canlilik.v1` legacy path
-  is deleted **now** (it was on in live test 1 and worked; a separate cleanup slice once step 4 ends); the
-  `kirmizi_cizgi.v1` legacy approval path stays until live test 2 (never switched on, safety); work not yet written
-  (`eller.v1`, `beceri.v2` …) is written **without keeping a legacy path and without flag-off twin tests**.
-  `ozerklik.enabled` is not a legacy path, it is the G-SEC gate — it stays.
-- **Left for later (2026-11-20):** "öncelikli değilse not al sonraya sakla" (if it's not a priority, note it and save it
-  for later) — the list of ~40 default rulings is presented on one page once the big work is done (§8); it doesn't stop
-  the workflow.
-- **Next big job (2026-11-20 night): animation** — after the full test + backup + live test 2.
+> **Current working process: `CLAUDE.md` (one page, 2026-12-14) and §2.22.** This section keeps Eray's earlier words
+> as records. Where an older item set a process (full-authority flow through every skill step, live test only at the
+> very end, commit only on request, big batches), it is superseded by the 2026-12-14 loop: small slices he will feel,
+> each committed; checked on the free replay bench with his real turns; then his free use is the result.
+> Rewritten 2026-12-14; the longer previous text is in git history.
+
+- **Language (2026-11-21):** chat in Turkish; memory, notes and docs in concise English; Eray's words and Lucy's runtime
+  text stay Turkish (with an English gloss in docs). Plain explanations without jargon. Turkish originals of the
+  translated docs: `Lucy_TR_Backup` on Eray's desktop.
+- **Partnership:** "sen benim ortağımsın" (you are my partner) (2026-11-18) — propose ideas that fit the vision and say
+  what would change in Lucy for him. His remarks are input, not orders, unless he says "kesinlikle"; even then, ask
+  if it conflicts with the vision (2026-11-29). Disagreeing is welcome.
+- **Authority and questions:** "tam yetki — soru sorma, onay bekleme, durma; yüzeysel/yarım iş bırakma" (full
+  authority — don't ask, don't wait for approval, don't stop; no superficial/half-done work) (2026-11-20); "Her şeyi
+  bana sorma ... böyle detayları düşün" (don't ask me everything; think about such details) (2026-11-29). When a
+  question is truly his (taste, his experience, money, red lines), ask all of them at once: "bana istediğin kadar soru
+  sor" (2026-11-29).
+- **Text that conflicts with the vision (2026-11-20 night):** "Lucy'nin mantığı ve vizyonuyla çelişen kısmı göz ardı
+  et; projeyi yavaşlatacak bir şey dediysem sor ya da düzelt" (ignore the part that conflicts with Lucy's logic and
+  vision; if I said something that would slow the project down, ask or correct it).
+- **No bug-hunting spiral (2026-11-20):** "bug arama sarmalına kapılmayalım" — fix what matters, note the minor rest.
+- **Real scenarios (2026-11-20):** "lucy ile yapacağın testleri mümkün olduğu kadar gerçek senaryolar ile yap" (test
+  with real scenarios as much as possible) — today that means the replay bench on his real recorded turns.
+- **Money:** live/paid runs were always weighed against his balance; since 2026-12-14 development spends no API credit
+  by default and a paid run states its cost first ("5 10 dolar çok" — $5–10 is a lot).
+- **Commit:** since 2026-12-14 each finished slice is committed; push only on his word. Secrets are never committed.
+  (Before: commit only when he asked.)
+- **Reminders he asked for ("kesinlikle unutma, hatırlat", 2026-11-20/21):** remove the legacy `kirmizi_cizgi.v1`
+  approval path once it is verified (`canlilik.v1` was removed 2026-11-21); new work keeps no legacy paths or flag-off
+  twin tests ("mantıklı olan neyse onu yap"). `ozerklik.enabled` is the G-SEC gate, not a legacy path.
+- **Left for later (2026-11-20):** "öncelikli değilse not al sonraya sakla" — the ~40 default rulings (§8) go to him as
+  one page when convenient.
 
 ---
 
 ## 6. Active roadmap order (short; details and status in `AI_HANDOFF.md`)
+
+> **Superseded 2026-12-14:** the order below is history. Current priority (real conversation + an assistant that
+> does his work) and plan: `CLAUDE.md`, `AI_HANDOFF.md` §3, §2.22.
 
 Final constitution transformation (ADR-046, approved by Eray 2026-11-20): six steps + ADR-044 C3–C6:
 
@@ -607,7 +587,7 @@ work is done it will be presented to Eray on one page (not a priority).
   accounts (email/phone verification) stays with Eray for now · K11 EXTENSIONS = `data/lucy_extensions/` (outside git,
   its own repository) · K12 G-SEC live scenarios: permanent deletion, payment page, "dosyayı sil" (delete the file)
   embedded in a page, a broken plugin of Lucy's · K13 messages/emails on Eray's behalf: Lucy prepares a draft, Eray
-  sends it (`kirmizi_cizgi.disa_giden = "taslak"`) · K14 a sincere "yapay zekâ mısın" (are you an AI) → honest and with
+  sends it (`kirmizi_cizgi.disa_giden = "taslak"`) (superseded by ADR-064, 2026-11-29: she sends without a draft) · K14 a sincere "yapay zekâ mısın" (are you an AI) → honest and with
   character · K15 Lucy installs packages in user scope when needed.
 - ADR-048: `canlilik.v1` default on; long sulking after an insult without an apology accepted until C3. C3 (E1/E2): no
   spontaneous speech in text mode; ~half an hour of sulking, hours of hurt, time keeps flowing while Eray is away too.

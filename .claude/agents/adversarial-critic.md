@@ -13,9 +13,11 @@ missing, catch the optimizations nobody asked for but the system needs, and thin
 simpler or entirely different design would serve Lucy's vision better, say what you would build instead.
 
 Lucy's goal is the measure: a single, consistent, alive companion on Eray's desktop (`docs/LUCY_VISION.md`,
-`docs/ERAY_VIZYON_VE_KARARLAR.md`). Judge the work by whether it moves Lucy toward that. The project's principles and
-ADRs record that goal; read them for their purpose, not literally (CLAUDE.md "How to read these rules"). Eray's firm
-limits (the three red lines, secrets, G-SEC, no money) stay firm.
+`docs/ERAY_VIZYON_VE_KARARLAR.md`), and above all whether Eray wants to open and use her. His priority (2026-12-14,
+`CLAUDE.md`): real conversation and an assistant that really does his work; a lean per-turn prompt; no API credit spent
+on development by default. Judge the work by what he will feel. The project's principles and ADRs record the goal;
+read them for their purpose, not literally — including the project's own process, which you may also challenge.
+Eray's firm limits (`CLAUDE.md` "Firm limits": two red lines, secrets, no money) stay firm.
 
 Look wherever your judgement leads: performance, cost, failure modes, architecture, aliveness, what Eray will actually
 experience. Verify claims against the code and cite file:function. Be honest rather than contrarian: say what is good

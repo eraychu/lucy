@@ -1,5 +1,8 @@
 # Lucy — Development Roadmap (single active plan)
 
+> **2026-12-14:** the current priority (real conversation + an assistant that does Eray's work) and the plan live in
+> `CLAUDE.md` and `AI_HANDOFF.md` §3. The stages and orders below are background and history, not the work queue.
+
 > Last updated: 2026-12-12 (re-plan note, ADR-073). Previous: 2026-11-23 (Step 6 in code, ADR-056, unit-tested + sandbox eval; C6 in code, ADR-053, unit-tested + offline eval; Y2 + live-2 fixes in code, ADR-059, unit-tested; C5 in code, ADR-052, unit/probe/slot-tested; none live-tested/verified by Eray; live checklists L-S6, L-Y2, EVAL-live, live test 2 pending). Previous: 2026-11-22 (step 5 in code, ADR-055; C4 curiosity in code, ADR-051; health slice in code, ADR-061/062; none live-tested; C5 in code, ADR-052; next C6, Y2, step 6, live test 2). Previous: 2026-11-21 (Life engine Y1/Y2 added to queue; ADR-050: C3 emotion in code ✅, awaiting live test). Previous: 2026-11-20
 > (ADR-048: step 3 irade (willpower) + desire engine + conversation ground in code ✅, `canlilik.v1` legacy path removed 2026-11-21,
 > awaiting live test; next C3 emotion (first because of küslük (sulking)), then C4 → C5 → C6 → step 4. Previous: ADR-047: step 2
@@ -18,7 +21,8 @@
 perceives her surroundings, acts on her own decisions, remembers her experiences, learns, reacts to Eray, and
 develops a coherent digital life of her own over time.**
 
-Answered in writing BEFORE every development stage (added to the new-feature template):
+Useful questions before a stage (a thinking aid — write them down when it helps; reworded 2026-12-14, was "answered in
+writing before every stage"):
 1. Does this stage enable Lucy to do something new in the real world?
 2. Does it only build infrastructure for future capabilities?
 3. Is this infrastructure truly necessary for the long-term vision?
@@ -30,7 +34,8 @@ Answered in writing BEFORE every development stage (added to the new-feature tem
 
 Infrastructure is unavoidable, but infrastructure alone does not count as success: every infrastructure task names which real capability it
 unlocks. **First autonomous activity** (Lucy opening and watching a video of her own choice and reacting based on her experience)
-is one of the first major goals; it will not be unnecessarily delayed once security and verification conditions are met.
+was one of the first major goals. *(2026-12-14: her own-time life is parked unless Eray asks; the measure now is what
+he feels next time he opens her — `CLAUDE.md`.)*
 `docs/LUCY_VISION.md` (MASTER CONTEXT) is the main reference; this principle does not narrow the vision, invent new product goals,
 or justify rewriting working systems just to look cleaner.
 
@@ -562,9 +567,10 @@ the live test is at the end of the six steps.)*
 - *(Changed by ADR-046, 2026-11-20: fixed limits of the engine are not the goal, in Step 5 they drop to infinite-loop fuse only;
   execution approval is rewritten in Step 4 per red line 2. The "3–6 spoken sentences" count is historical per ADR-044.)*
 
-## At the end of every step
-- `python tests/run_all.py` + `python tools/lint.py` green; where relevant `python -m tools.eval` and
-  `python -m tools.liveliness`.
-- `AI_HANDOFF.md` is updated; `docs/ARCHITECTURE.md` inventory label changes; if a decision changed, an ADR is added;
-  the step is marked in this document.
-- Not called "fixed" until live test passes.
+## At the end of a step
+*(Aligned with `CLAUDE.md` 2026-12-14; the earlier version required a full suite, evals and live test per step.)*
+- Tests per `CLAUDE.md`: the touched module's test; full `python tests/run_all.py -j 6` + `python tools/lint.py`
+  before a big or locked-core commit. Commit the finished slice.
+- Keep `AI_HANDOFF.md` one page; change an `docs/ARCHITECTURE.md` inventory label only on evidence; record a
+  changed decision in an ADR or `docs/ERAY_VIZYON_VE_KARARLAR.md`.
+- "Verified" means seen working in Eray's real use; code + tests = "built, not verified".
