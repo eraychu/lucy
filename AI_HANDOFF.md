@@ -42,6 +42,17 @@ c55692d4 (to be moved into `tools/`).
    terms: automated access only via API key; apps must use API keys) — not built.
 When credit returns: Eray uses the lean Lucy freely; we read his real logs.
 
+## 3B. Overnight run 2026-12-14 (Eray asleep: "ben uyanana kadar çalışmaya devam et"; after each task step back, look at
+the big picture, plan the next move, continue; don't ask at each step — memory `dont-ask-each-step`)
+Order: (1) slice 3 presence/addressee (agent running, commits itself) → (2) slice 4 one verdict + no late escalation of
+a pulled turn → (3) turn `prompt.lean` ON for his use in the launcher (`jarvisModel.bat` env `JARVIS_PROMPT_LEAN=1`;
+one line back to undo) → (4) priority 2 "assistant that does his work": check the tool lane on the Deploy backup brain
+on an isolated copy (open/close app, file task, web lookup; no destructive ops, no input while a game runs) and fix
+what breaks → (5) bench: run lean vs full on ~20 of his real turns (free, `tools/replay_bench.py`), prepare a blind
+sheet for when he wakes (no checklist; one short sheet) → (6) Eray-card time-bound facts and stale memories: propose,
+do not delete his data. Limits: no real Lucy with an open mic; Deploy spend only (cents); full suite + lint before each
+commit touching locked core; record each step here.
+
 ## 4. Open questions for Eray
 - Off-machine backup: a private GitHub repo or a disk copy?
 - Older open items (guest voice authority, money approvals typed-only, downloads list, persona line 126) are listed in
