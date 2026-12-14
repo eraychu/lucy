@@ -118,6 +118,7 @@ from core.turn import addenda as _addenda  # noqa: E402 — CT1 B5: iş sürerke
 from core.understanding import turn_facts as _turn_facts  # noqa: E402 — the "heard, not understood" fact is used up at commit
 from core.turn import effort as _effort, advisor as _advisor  # noqa: E402 — think when it matters; advice when stuck
 from core.turn import chat_escape as _chat_escape, eyes as _eyes, provenance as _provenance, pull as _pull  # noqa: E402 — chat lane reaches its hands; the look is a picture
+from core.turn import chain as _chain  # noqa: E402 — a round's chained steps: a change after a failed step does not run
 from core.turn import look_ahead as _look_ahead  # noqa: E402 — the look rides with the turn when understanding says "screen"
 from core.turn import lean_context as _lean_context  # noqa: E402 — prompt.lean: the chat lane's short turn block (design 2026-12-14)
 from core.turn import trail as _turn_trail  # noqa: E402 — her own record of what her hands did, kept next to her reply
@@ -1480,9 +1481,10 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                         messages.append(_eyes.tool_message(tc_id, result_text, tool_images.pop(tc_id, None)))
                 else:
                     tc_results = []
-                    for tc in batch:   # a call after the fuse stopped does not run (`fused_call` → YAPILMADI)
+                    for tc in batch:   # a call after the fuse stopped does not run (`fused_call` → YAPILMADI); nor a change after a failed step (chain)
                         tool_call_count += 1
-                        tc_id, result_text = _run_one_tc(tc)
+                        _skip = _chain.skip_text([(b.function.name, r) for b, (_i, r) in zip(batch, tc_results)], tc.function.name, _safe_tool_args(tc.function.arguments))
+                        tc_id, result_text = (tc.id, _skip) if _skip else _run_one_tc(tc)
                         tc_results.append((tc_id, result_text))
                         messages.append(_eyes.tool_message(tc_id, result_text, tool_images.pop(tc_id, None)))
                 _eyes.trim_old(messages)   # older pictures of this turn become a one-line note (cost; the newest stay)

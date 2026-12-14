@@ -310,6 +310,77 @@ def _install_trace(IE) -> None:
     G._prepare = prep
 
 
+TIMELINE: list[dict] = []   # every model call (purpose, provider, start/end), tool dispatch and spoken sentence, per case
+
+
+def _install_timeline(IE) -> None:
+    """Round accounting (2026-12-15): when each model call / tool ran, on which thread, so a turn splits into the
+    critical path (before Eray hears the answer) and background work (learner, summaries)."""
+    import threading as _th
+
+    from core import brain as B
+    from core import llm_gateway as G
+
+    orig_rec, orig_part, orig_disp = G._record, G._record_partial, B.Jarvis._dispatch_tool
+
+    def rec(slot, purpose, model, t0, resp, ok=True, exc=None):
+        now = time.monotonic()
+        TIMELINE.append({"case": IE.REC.case, "kind": "llm", "purpose": purpose, "provider": slot.provider, "model": model,
+                         "t0": t0, "t1": now, "ok": bool(ok), "thread": _th.current_thread().name,
+                         "out": int(G._num(getattr(resp, "usage", None), "completion_tokens")) if resp is not None else 0})
+        return orig_rec(slot, purpose, model, t0, resp, ok, exc)
+
+    def part(slot, purpose, model, usage, stream):
+        now = time.monotonic()
+        TIMELINE.append({"case": IE.REC.case, "kind": "llm", "purpose": purpose, "provider": slot.provider, "model": model,
+                         "t0": None, "t1": now, "ok": True, "thread": _th.current_thread().name, "discarded": True, "out": 0})
+        return orig_part(slot, purpose, model, usage, stream)
+
+    def disp(self, name, arguments, question=""):
+        t0 = time.monotonic()
+        try:
+            return orig_disp(self, name, arguments, question)
+        finally:
+            TIMELINE.append({"case": IE.REC.case, "kind": "tool", "tool": str(name), "args": str(arguments)[:120],
+                             "t0": t0, "t1": time.monotonic(), "thread": _th.current_thread().name})
+
+    G._record, G._record_partial, B.Jarvis._dispatch_tool = rec, part, disp
+
+    from core.agents import critic as _critic
+
+    orig_eval = _critic.evaluate
+
+    def evaluate(*a, **k):   # the verdict itself: why a turn was rejected / re-run
+        v = orig_eval(*a, **k)
+        try:
+            TIMELINE.append({"case": IE.REC.case, "kind": "verdict", "what": "verdict", "t0": None, "t1": time.monotonic(),
+                             "thread": _th.current_thread().name, "args": json.dumps(v.as_dict(), ensure_ascii=False)[:400]})
+        except Exception:  # noqa: BLE001 - instrumentation never changes the turn
+            from core.jarvis_log import swallowed
+            swallowed("work_eval verdict")
+        return v
+
+    _critic.evaluate = evaluate
+
+
+def _timeline_row(case: str, t_start: float, t_ask_end: float, sent_t: list[float]) -> dict:
+    """The case's events relative to the ask start; critical = ended before the first / last spoken sentence."""
+    ev = sorted((e for e in TIMELINE if e["case"] == case), key=lambda e: e["t1"])
+    last_say = max(sent_t) if sent_t else t_ask_end
+    rows = []
+    for e in ev:
+        r = {"kind": e["kind"], "what": e.get("purpose") or e.get("tool"), "provider": e.get("provider"),
+             "start": round(e["t0"] - t_start, 2) if e.get("t0") else None, "end": round(e["t1"] - t_start, 2),
+             "secs": round(e["t1"] - e["t0"], 2) if e.get("t0") else None, "out_tok": e.get("out"),
+             "thread": e["thread"], "critical": e["t1"] <= last_say + 0.05}
+        if e["kind"] in ("tool", "verdict"):
+            r["args"] = e["args"]
+        if e.get("discarded"):
+            r["discarded"] = True
+        rows.append(r)
+    return {"ask_s": round(t_ask_end - t_start, 2), "last_say_s": round(last_say - t_start, 2), "events": rows}
+
+
 # ---------------------------------------------------------------------------------------------------------------- run
 def run(args) -> Path:
     from tools import intel_eval as IE
@@ -320,6 +391,7 @@ def run(args) -> Path:
     IE._tool_refusal = _work_refusal
     ctx = IE.boot(work, tag="work_eval")
     _install_trace(IE)
+    _install_timeline(IE)
     run_dir, j, say, meta = ctx["run_dir"], ctx["j"], ctx["say"], ctx["meta"]
     get_latest_message_id, TC, _prov = ctx["get_latest_message_id"], ctx["TC"], ctx["prov"]
     folder = home / "Masaustu" / FOLDER
@@ -349,9 +421,12 @@ def run(args) -> Path:
         t0 = time.monotonic()
         first = {"t": None}
 
-        def on_sentence(s, _f=first, _t0=t0):
+        sent_t: list[float] = []
+
+        def on_sentence(s, _f=first, _t0=t0, _st=sent_t):
             if _f["t"] is None:
                 _f["t"] = time.monotonic() - _t0
+            _st.append(time.monotonic())
             sentences.append(str(s))
 
         def on_lane(lane):
@@ -372,6 +447,7 @@ def run(args) -> Path:
                                on_approval=on_approval, on_tool_start=lambda *a, **k: None)
         except Exception as exc:  # noqa: BLE001
             err = f"{type(exc).__name__}: {exc}"[:300]
+        t_ask_end = time.monotonic()
         box["ev"].wait(10)
         if not err and not str(answer or "").strip() and box.get("anlam") is not None:
             from core.understanding.turn import decide_turn
@@ -405,6 +481,9 @@ def run(args) -> Path:
                "tools": [{"tool": t["tool"], "args": t["args"][:240], "result": t["result"][:3000]} for t in tools],
                "blocked": [{"tool": b["tool"], "why": b["why"][:120], "args": str(b.get("args"))[:200]} for b in blocked], "approvals": approvals,
                "fs_added": sorted(set(post) - set(pre)), "fs_removed": sorted(set(pre) - set(post)),
+               "understanding": (box["anlam"].summary() if box.get("anlam") is not None else None),
+               "goals": len(getattr(box.get("anlam"), "hedefler", None) or ()),
+               "timeline": _timeline_row(c["id"], t0, t_ask_end, sent_t),
                "spoken": sentences, "trace": [t for t in TRACE if t["case"] == c["id"] and t["purpose"] == "chat"]}
         results["cases"].append(row)
         res_path.write_text(json.dumps(results, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -436,17 +515,45 @@ def summary(path: Path) -> None:
     print(f"spent {d['meta'].get('spent_usd')} boot {d['meta'].get('boot_usd')}")
 
 
+def timeline(path: Path) -> None:
+    """Per case: every model call / tool, critical path (before the last spoken sentence) vs background."""
+    d = json.loads(Path(path).read_text(encoding="utf-8"))
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, ValueError):
+        pass
+    tot = {"crit": 0, "bg": 0}
+    print("| id | ask s | last say s | crit llm | bg llm | tools | critical path |\n|---|---|---|---|---|---|---|")
+    for r in d["cases"]:
+        tl = r.get("timeline") or {}
+        ev = tl.get("events") or []
+        llm = [e for e in ev if e["kind"] == "llm"]
+        crit = [e for e in llm if e["critical"] and not e.get("discarded")]
+        bg = [e for e in llm if not e["critical"] or e.get("discarded")]
+        tot["crit"] += len(crit)
+        tot["bg"] += len(bg)
+        path_s = " > ".join((f"{e['what']}({e['secs']}s)" if e["kind"] == "llm" else f"[{e['what']} {round(e['end']-e['start'],1)}s]")
+                            for e in ev if e["critical"] and not e.get("discarded"))
+        print(f"| {r['id']} | {tl.get('ask_s')} | {tl.get('last_say_s')} | {len(crit)} | {len(bg)} | "
+              f"{sum(1 for e in ev if e['kind']=='tool')} | {path_s} |")
+    print(f"critical llm calls {tot['crit']}, background {tot['bg']}")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--run", action="store_true")
     ap.add_argument("--only")
     ap.add_argument("--summary")
+    ap.add_argument("--timeline")
     ap.add_argument("--max-usd", type=float, default=0.5)
     ap.add_argument("--scratch", default=str(Path(tempfile.gettempdir()) / "lucy_work"))
     a = ap.parse_args()
     if a.summary:
         summary(Path(a.summary))
+        return 0
+    if a.timeline:
+        timeline(Path(a.timeline))
         return 0
     if a.run:
         run(a)

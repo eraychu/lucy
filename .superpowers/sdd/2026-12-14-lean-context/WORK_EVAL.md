@@ -90,3 +90,41 @@ and capitalisation («monitör»); three of the four "BAD" of the first lean run
 - (done in slice 5, below) The tool lane did not use the lean per-turn block.
 - `see_screen` / shell are refused in the harness: "close this", app open/close and shell-based tasks are untested here.
 - Cost meter note: Deploy prices x tokens, from the same `_record_cost` hook as intel_eval.
+
+## Slice 6: rounds accounting (2026-12-15, same 14 turns, lean ON, backup brain)
+Instrument: `work_eval.py` now records every model call (purpose, provider, start/end, thread), tool dispatch, critic verdict and
+spoken sentence per case (`results.json` -> `timeline`; `--timeline results.json` prints the table). Critical path = ended before the
+last spoken sentence; the learner and the discarded speculative chat stream run beside it.
+
+Where a tool turn goes (baseline run, 165 s over 14 turns): waiting for the understanding 56 s (34%, 3.0-6.3 s, 300-460 output
+tokens, the first tool round starts ~0.08 s after it lands); model rounds 85 s (52%; 38 rounds, ~2.25 s each, 35-180 output
+tokens: the time is prefill/queue, not output); critic 6.8 s (4%; 5 turns); tool latency 9 s (web_search 4-5 s each); code overhead
+between calls ~0. Rounds the model took beyond the minimum (steps + answer): ~12 of 38: a list_dir before a write (w1, w4, w5), a
+second search "to be sure" (w3), repeated list_dir (w10-1, w12), a read-after-write check. Eval artifact: the harness refuses
+`run_powershell`, so w3/w10-1/w12 spend one refused round and the critic gate (powershell is an action tool) runs on a read turn.
+Not waste: the spec chat stream (runs beside the understanding, cost only), the learner (background thread).
+
+Tried, not shipped: a tool-lane line "you may write chained / independent calls in one round" (lean tool head). Runs with it
+(rounds 41, 37; sums 175/164 s) vs without (38, 40; 165/207 s with one 57 s Deploy outlier): no difference beyond run-to-run spread;
+w4 batched 3 steps in one round once, w1 batched make_dir+write_file twice, but w5/w10-2 got extra rounds. Lean rule: no block
+without a measured win, so it is out.
+Shipped: `core/turn/chain.py` (hard limit): in a round with a changing call, a changing step after a step of the same round that
+failed / was refused / blocked / timed out / was unverified does not run (comes back as "YAPILMADI ..."); look-ups still run;
+the effort ladder does not count a held-back step as a failed approach. Not a latency change; protects chains (delete after a failed
+copy). Test `tests/chain_test.py`.
+Not done (reasons): critic skip for self-verified `write_document` / `schedule_job`: understanding's goal count (read + write = 2)
+exceeds the proving calls, so the CT1 B8 rule would not skip anyway; reminders have no read-back stamp. Critic gate by effect class
+of a powershell call: a read-only powershell + a false "done" claim would then pass unchecked (claims gate counts any tool as acted).
+
+| | before (baseline) | after (final code, run F1) |
+|---|---|---|
+| outcome | 14/14 T | 13 auto + w8 by hand T (answer true: one reminder, not named; manage-lane terse reply, same in A3) |
+| model rounds after the understanding, total (tool lane) | 38 | 42 (w12 6, w10-2 7: model behaviour, not held-back steps: none occurred) |
+| critic / other main-thread calls | 5 | 7 (two Gemini critic calls took 8.0 and 11.1 s) |
+| turn latency, median / max / sum | 10.7 / 17.5 / 165 s | 13.2 / 32.1 / 208 s |
+| cost | $0.181 | $0.193 |
+Honest reading: the after run is slower only through provider/model variance (same code path as A3: 207 s, w12 12 rounds); in six runs of
+the 14 turns the sum ranged 163-208 s and rounds 37-42. This slice does not move latency; it measures it. The levers left, in size:
+(1) the understanding wait (34%): a speculative first tool round, accepted only when its calls are read-only, while the understanding
+runs; or a faster understanding model on the backup brain; (2) per-call prefill: pruned tool list on the backup brain (TOOLDEFS.md,
+0.4-0.8 s x ~3 rounds); (3) the critic tail on Gemini flash-lite (hedge a second provider after ~3 s).

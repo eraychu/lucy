@@ -164,10 +164,13 @@ def is_probe(name, args) -> bool:
 def round_outcomes(calls) -> list[Outcome]:
     """`calls`: [(name, args, result_text)] of one round -> one `Outcome` per call, in order."""
     from core import loop_fuse, tool_result
+    from core.turn.chain import NOT_RUN_HEAD
 
     out = []
     for name, args, text in calls or ():
         t = str(text or "")
+        if t.lstrip().startswith(NOT_RUN_HEAD):
+            continue   # a step held back behind a failed one never ran: not an approach that failed (core/turn/chain.py)
         a = args if isinstance(args, dict) else {}
         st = tool_result.classify(t, name).status
         reason = ""

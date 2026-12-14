@@ -51,6 +51,11 @@ When credit returns: Eray uses the lean Lucy freely; we read his real logs.
 - Tool definitions (87, ~62-78k chars, ~70% of a request): measured in `.superpowers/sdd/.../TOOLDEFS.md` — Deploy
   cache hits; pruning saves only ~0.4-0.8 s/call warm. Recommendation: keep ADR-043 T8 on Claude; optional hybrid
   (core + family + `need_more_tools`) on the backup brain only; low priority. Next speed lever = fewer rounds.
+- Where tool-turn time goes (round accounting, `work_eval.py --timeline`, 12-15): ~34% waiting for the understanding (3-6 s,
+  300-460 output tokens, before the first tool round), ~52% model rounds (~2.2 s each, 38 rounds/14 turns, the model takes one
+  call per round), ~4% critic, ~5% tool latency; code overhead ~0. Prompt line "you may chain calls" measured: no win, not
+  shipped. Shipped: held-back chain steps (`core/turn/chain.py`). Levers left: speculative first round while the
+  understanding runs (read-only first calls only), pruned tool list (TOOLDEFS.md), critic tail (Gemini 8-11 s twice).
 - "Beynim yedekte" said once then quiet (`bd08607`); learner stores validity/private, no keyword gate (`2465607`).
 - Memory cleanup ready, NOT applied: `python tools/memory_cleanup.py show` / `dry-run` / `apply --groups ...`
   (`e9917d4`; verified backup, archive tables, `restore`). Groups D1 X1 M1-5 T1-10 R1; sensitive S1-S12 and cat-or-fox
