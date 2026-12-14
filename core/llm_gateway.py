@@ -336,6 +336,8 @@ def _penalize(slot: _Slot, exc: Exception):
 
 def _num(usage, name: str) -> int:
     """usage nesnesi/dict'inden token sayısı (yoksa 0)."""
+    if name == "prompt_cache_hit_tokens":
+        return metrics.cached_input(usage)
     if usage is None:
         return 0
     if isinstance(usage, dict):

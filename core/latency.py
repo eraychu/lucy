@@ -217,13 +217,14 @@ def note_usage(usage) -> None:
     `tok_cache_read`, `tok_cache_write`, `tok_out`, `tok_think` (thinking tokens inside `tok_out`). Measurement only:
     `llm_first_chunk_at_ms` -> `llm_first_token_at_ms` is the thinking wait; these say how much was thought and how
     much of the prompt came from cache. A restarted stream (rethink) overwrites with the second call's numbers."""
+    from core.metrics import cached_input as _cached
     def num(name: str) -> int:
         v = usage.get(name) if isinstance(usage, dict) else getattr(usage, name, 0)
         try:
             return int(v or 0)
         except (TypeError, ValueError):
             return 0
-    annotate(tok_in=num("prompt_tokens"), tok_cache_read=num("prompt_cache_hit_tokens"),
+    annotate(tok_in=num("prompt_tokens"), tok_cache_read=_cached(usage),
              tok_cache_write=num("cache_write_5m_tokens") + num("cache_write_1h_tokens"),
              tok_out=num("completion_tokens"), tok_think=num("thinking_tokens"))
 

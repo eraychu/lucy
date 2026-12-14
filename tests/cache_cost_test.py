@@ -237,6 +237,24 @@ def test_cost_prices_1h_writes():
           f"usage split by TTL: {d}")
 
 
+def test_openai_shaped_cached_tokens_are_priced_as_cache_reads():
+    """Deploy (OpenAI-compatible) reports cache hits as `prompt_tokens_details.cached_tokens`; they were booked at the
+    full input price (12-14 night: ledger showed $3.79 of backup-brain spend while the keys still answered)."""
+    got = {}
+    model = "deepseek-ai/deepseek-v4.1-flash-1017"
+    with patch.object(gw.metrics, "record_cost", lambda model, usd, own_work=False, tokens=None: got.update(usd=usd, tok=tokens)):
+        for usage in ({"prompt_tokens": 40000, "completion_tokens": 200, "prompt_tokens_details": {"cached_tokens": 32000}},
+                      SimpleNamespace(prompt_tokens=40000, completion_tokens=200,
+                                      prompt_tokens_details=SimpleNamespace(cached_tokens=32000))):
+            gw._record_cost("deploy", model, usage, "chat")
+            want = (8000 * 0.10 + 32000 * 0.003 + 200 * 0.35) / 1e6
+            check(abs(got["usd"] - want) < 1e-12, f"cached part at the cache price: {got['usd']} vs {want}")
+            check(got["tok"]["cache_read"] == 32000 and got["tok"]["uncached"] == 8000, f"columns: {got['tok']}")
+    check(gw.metrics.cached_input({"prompt_cache_hit_tokens": 5, "prompt_tokens_details": {"cached_tokens": 9}}) == 5,
+          "DeepSeek's native field wins when present")
+    check(gw.metrics.cached_input({"prompt_tokens_details": None}) == 0 and gw.metrics.cached_input(None) == 0, "absent = 0")
+
+
 def _sse_stream(n_deltas=6):
     ev = [{"type": "message_start", "message": {
         "id": "msg_s", "type": "message", "role": "assistant", "model": SONNET, "content": [], "stop_reason": None,
@@ -402,6 +420,7 @@ def test_spoken_turns_keep_the_history_prefix():
 
 TESTS = [test_prefix_identical_across_turns, test_breakpoint_count_and_ttl_order, test_limit_breakpoints_drops_cheapest_first,
          test_dynamic_block_breakpoint, test_ttl_history_is_per_purpose, test_cost_prices_1h_writes,
+         test_openai_shaped_cached_tokens_are_priced_as_cache_reads,
          test_partial_usage_of_a_closed_stream, test_chat_lane_escape_keeps_the_chat_layout,
          test_spoken_turns_keep_the_history_prefix]
 

@@ -243,7 +243,27 @@ def _save(force=False):
 atexit.register(lambda: _save(force=True))
 
 
+def cached_input(usage) -> int:
+    """Cache-read input tokens whatever the provider calls them: DeepSeek's native `prompt_cache_hit_tokens`, or the
+    OpenAI shape `prompt_tokens_details.cached_tokens` (Deploy and other OpenAI-compatible hosts). Without the second
+    form a cached backup-brain call was booked at the full input price."""
+    if usage is None:
+        return 0
+    def pick(obj, key):
+        return obj.get(key) if isinstance(obj, dict) else getattr(obj, key, None)
+    try:
+        hit = int(pick(usage, "prompt_cache_hit_tokens") or 0)
+        if hit:
+            return hit
+        det = pick(usage, "prompt_tokens_details")
+        return int((pick(det, "cached_tokens") if det is not None else 0) or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
 def _get(usage, name):
+    if name == "prompt_cache_hit_tokens":
+        return cached_input(usage)
     if usage is None:
         return 0
     if isinstance(usage, dict):
