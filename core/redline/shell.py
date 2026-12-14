@@ -1195,9 +1195,10 @@ class _PsAnalyzer:
             return
         if "-" not in name:
             return self._opak(out, f"tanınmayan işlev: {name}")
-        if c.get("bind_error") and low not in ("invoke-expression", "invoke-command"):
+        bind_err = _unbound_but_unknown(low, c.get("bind_error"))
+        if bind_err and low not in ("invoke-expression", "invoke-command"):
             # Parametreler bağlanamadıysa (belirsiz kısaltma, bilinmeyen parametre) hedef güvenilmez.
-            out.opak_neden = f"parametre bağlama hatası: {c['bind_error']}"
+            out.opak_neden = f"parametre bağlama hatası: {bind_err}"
         handler = getattr(self, "_h_" + low.replace("-", "_"), None)
         if handler is not None:
             handler(out, c, params)
@@ -1856,6 +1857,28 @@ class _PsAnalyzer:
                 cm.etkiler.append(e)
                 if key and key not in cm.hedef_yollar:
                     cm.hedef_yollar.append(key)
+
+
+# FileSystem-provider DYNAMIC parameters: PowerShell's static binder cannot see them (they exist only once a path on the
+# provider is known), so `Get-ChildItem -File` / `-Directory` failed to bind and the whole command went opaque ->
+# red-line question for a plain listing (work eval 2026-12-14: "en büyük dosya hangisi" asked Eray to approve a read).
+# These only FILTER or shape what a READ cmdlet returns; none names a path or changes an effect class. Anything else that
+# fails to bind (unknown / ambiguous parameter) stays opaque.
+_FS_DYNAMIC_READ_PARAMS = {
+    "get-childitem": {"file", "directory", "hidden", "readonly", "system", "attributes"},
+    "get-item": {"stream"},
+    "get-content": {"delimiter", "wait", "encoding", "stream"},
+    "test-path": {"olderthan", "newerthan"},
+}
+
+
+def _unbound_but_unknown(low: str, bind_error) -> str:
+    """The binder's failed parameter names without the FileSystem dynamic ones a read cmdlet takes ('' = nothing unknown)."""
+    if not bind_error:
+        return ""
+    known = _FS_DYNAMIC_READ_PARAMS.get(low, set())
+    rest = [n.strip() for n in str(bind_error).split(",") if n.strip() and n.strip().lower() not in known]
+    return ", ".join(rest)
 
 
 def _param_present(c: dict, name: str) -> bool:

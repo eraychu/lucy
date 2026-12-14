@@ -50,6 +50,8 @@ Kurallar:
    kapalı ya da hatalı döndüyse veya sistem kaydı "uygulamadı" diyorsa "yaptım" demek çelişkidir; "sohbette kabul
    ettim" diye yorumlayıp kurtarma. Aynı cevap bir yerde "yapamadım", başka yerde "yaptım" diyorsa da reddet:
    kind="work", "missing" alanına hangi iddianın kanıtsız olduğunu yaz.
+11) KANIT SATIRLARI KISALTILMIŞTIR: uzun bir çıktının yalnız ilk kısmı görünür. Görünmeyen bir ayrıntı için "kanıt yok" diye
+   reddetme; cevabın iddiası görünen kanıtla çelişmiyorsa ve araç hatasız döndüyse onayla.
 SADECE şu JSON'u döndür (metin alanlarının içinde çift tırnak kullanma):
 {"accepted": true|false, "score": 0-100, "reasons": ["kısa gerekçe"], "kind": "work|wording", "unverified": true|false,
  "missing": "work ise eksik kanıt, değilse boş", "fix_hint": "düzeltme için tek cümle" }"""
@@ -147,7 +149,24 @@ class Verdict:
         }
 
 
-def _evidence(observation: dict | None, tool_log: list[dict] | None, limit: int = 8) -> str:
+EVIDENCE_CHARS = 700   # per call: the event preview (110 chars) cut a listing before its sizes (work eval 2026-12-14)
+
+
+def _call_lines(calls, limit: int) -> list[str]:
+    """The turn's last calls with their FULL result text (bounded), not the 140-char event preview: a directory listing
+    or a document read puts the facts an answer quotes past character 110, and the critic then rejected a true claim
+    as "no evidence" (a rejection also rolls the turn's file changes back and re-runs the turn)."""
+    from core import tool_result
+
+    out = []
+    for name, _args, res in list(calls)[-limit:]:
+        txt = " ".join(tool_result.unwrap(str(res or "")).split())
+        ok = tool_result.classify(str(res or ""), str(name)).ok
+        out.append(f"- {name} ok={ok} :: {txt[:EVIDENCE_CHARS]}")
+    return out
+
+
+def _evidence(observation: dict | None, tool_log: list[dict] | None, limit: int = 8, calls=None) -> str:
     lines = []
     obs = observation or {}
     if obs.get("anomalies"):
@@ -164,7 +183,10 @@ def _evidence(observation: dict | None, tool_log: list[dict] | None, limit: int 
         lines.append("SİSTEM KAYITLARI (bu turda sistemin gerçekten yaptığı/yapmadığı):")
         lines.extend(f"- {f[:240]}" for f in facts[:4])
     entries = (tool_log or [])[-limit:]
-    if entries:
+    if calls:
+        lines.append("ARAÇ KANITLARI (son çağrılar; her sonucun ilk kısmı):")
+        lines.extend(_call_lines(calls, limit))
+    elif entries:
         lines.append("ARAÇ KANITLARI (son çağrılar):")
         for e in entries:
             lines.append(f"- {e.get('name')} ok={e.get('ok')} :: {str(e.get('preview', ''))[:110]}")
@@ -327,7 +349,7 @@ def reconcile(verdict: Verdict, llm_view: dict | None, tool_log: list | None) ->
 
 
 def evaluate(goal: str, answer: str, observation: dict | None = None,
-             tool_log: list[dict] | None = None) -> Verdict:
+             tool_log: list[dict] | None = None, calls=None) -> Verdict:
     """Cevabı denetler. Gateway hatasında fail-open (onaylar) ve nedeni kaydeder.
 
     Economy mode no longer skips the check (audit 2026-12-13 D8): the critic judges Eray's own tool turns, and a
@@ -343,7 +365,7 @@ def evaluate(goal: str, answer: str, observation: dict | None = None,
     user_prompt = (
         f"[KULLANICI İSTEĞİ]\n{str(goal)[:600]}\n\n"
         f"[ASİSTANIN CEVABI]\n{str(answer)[:1600]}\n\n"
-        f"[KANITLAR]\n{_evidence(observation, tool_log)}\n\n"
+        f"[KANITLAR]\n{_evidence(observation, tool_log, calls=calls)}\n\n"
         "Yukarıdakileri değerlendir ve SADECE JSON döndür."
     )
     t0 = time.monotonic()

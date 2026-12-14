@@ -206,7 +206,7 @@ class AgentLoopMixin:
             tools = agent_events.recent(14, task_id=tid, kind="tool_finished") if tid else []
             agent_events.emit("critic_started", task_id=tid, attempt=attempts + 1)
             _t_crit = time.monotonic()
-            verdict = critic.evaluate(goal=goal, answer=answer, observation=obs, tool_log=tools)
+            verdict = critic.evaluate(goal=goal, answer=answer, observation=obs, tool_log=tools, calls=calls)
             # CT1 B7: gözlemci "kanıtsız" derken denetçi kabul edemez — her denetimde (kanıt her turda taze okunur;
             # ret yalnız son eylemin gerçek kanıt eksiğinde; döngüyü `should_retry` sınırı keser).
             _raw_verdict = verdict

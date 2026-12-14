@@ -470,6 +470,41 @@ def test_done_claim_against_refused_tool_or_unapplied_control():
     check("calls=None, facts=None" in agent_src and '"facts": list(facts)' in agent_src, "verify passes facts to the critic")
 
 
+def test_critic_sees_the_result_text_not_the_110_char_preview():
+    """Work eval 2026-12-14: a directory listing puts the sizes an answer quotes past character 110 of the result; the critic
+    read only the preview, rejected the true claim as "no evidence", the turn re-ran and she confessed an invented number."""
+    listing = "[KLASÖR: C:\\Users\\Eray\\Desktop\\Lucy_Deneme]\n" + "\n".join(
+        f"- dosya{i}.txt [{i * 10} B]" for i in range(1, 9)) + "\n- ozet.docx [36723 B]"
+    calls = [("list_dir", {"path": "masaüstü/Lucy_Deneme"}, f'<dis_veri kaynak="list_dir">\n{listing}\n</dis_veri>')]
+    ev = critic._evidence(None, [{"name": "list_dir", "ok": True, "preview": listing[:140]}], calls=calls)
+    check("ozet.docx [36723 B]" in ev and "ok=True" in ev, f"the full listing reaches the critic: {ev[-120:]}")
+    old = critic._evidence(None, [{"name": "list_dir", "ok": True, "preview": listing[:140]}])
+    check("36723" not in old, "without the calls the preview alone cannot show the sizes (the old gap)")
+    check("KISALTILMIŞTIR" in critic._SYS, "the critic is told evidence lines are excerpts")
+    seen = {}
+
+    def fake_create(purpose, **kw):
+        seen["user"] = kw["messages"][1]["content"]
+
+        class M:
+            content = '{"accepted": true, "score": 90, "reasons": []}'
+
+        class C:
+            message = M()
+
+        class R:
+            choices = [C()]
+            model = "fake"
+        return R()
+
+    with patch("core.llm_gateway.create", fake_create):
+        v = critic.evaluate("en büyük dosya hangisi", "ozet.docx", None,
+                            [{"name": "run_powershell", "ok": True, "preview": "x"}], calls=calls)
+    check(v.accepted and "36723" in seen["user"], "evaluate hands the calls to the critic prompt")
+    agent_src = (ROOT / "core" / "brain_agent.py").read_text(encoding="utf-8")
+    check("tool_log=tools, calls=calls)" in agent_src, "the verify loop passes the turn's calls on")
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_") and callable(fn):

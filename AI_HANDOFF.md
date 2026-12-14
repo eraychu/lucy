@@ -53,6 +53,11 @@ what breaks → (5) bench: run lean vs full on ~20 of his real turns (free, `too
 sheet for when he wakes (no checklist; one short sheet) → (6) Eray-card time-bound facts and stale memories: propose,
 do not delete his data. Limits: no real Lucy with an open mic; Deploy spend only (cents); full suite + lint before each
 commit touching locked core; record each step here.
+Step 4 DONE 12-14: `tools/work_eval.py` (14 file/doc/web/reminder/system turns on the Deploy backup brain, throw-away home, ground-truth
+checks; table in `.superpowers/sdd/2026-12-14-lean-context/WORK_EVAL.md`): before 12 true / 2 weak, after 14 true, ~190 s and ~$0.19
+per run. Fixed: the critic judged from 110-char result previews (false rejection -> re-run -> invented confession), and
+`Get-ChildItem -File/-Directory` went opaque in the red-line shell parser (approval for a listing). Open: tool lane is slow
+(8-23 s, ~45k system chars per call, no lean block), "yedek beyin" said in ~4/14 answers, shell/app/screen hands untested.
 
 ## 4. Open questions for Eray
 - Off-machine backup: a private GitHub repo or a disk copy?

@@ -376,6 +376,24 @@ def test_dynamic_opaque():
     check("powershell -Command iç komutu çözümlenir", not f.opak and _e(shell.effects(f, ctx), "yikici"))
 
 
+def test_fs_dynamic_params_stay_reads():
+    """Work eval 2026-12-14: `Get-ChildItem -File|-Directory` (FileSystem dynamic params the static binder cannot see) made the
+    whole listing opaque -> a red-line question for a read. They are read filters; a truly unknown parameter stays opaque."""
+    shell = _sh()
+    ctx = _ctx()
+    for cmd in ('Get-ChildItem "C:\\Users\\Eray\\Desktop\\Dene" -Recurse -File | Sort-Object Length -Descending',
+                'Get-ChildItem -Path C:\\Users\\Eray\\Desktop -Directory', 'gci C:\\Users\\Eray\\Desktop -Hidden -File',
+                'Get-Content C:\\Users\\Eray\\a.txt -Wait', 'Test-Path C:\\Users\\Eray\\a.txt -OlderThan (Get-Date)'):
+        f = shell.analyze(cmd, ctx=ctx)
+        effs = shell.effects(f, ctx)
+        check(f"dinamik sağlayıcı parametresi okuma kalır: {cmd[:50]}",
+              not f.opak and effs and all(e.sinif == "okuma" for e in effs), str([(e.sinif, e.neden) for e in effs]))
+    f = shell.analyze("Get-ChildItem C:\\Users\\Eray -Bilinmeyen", ctx=ctx)
+    check("bilinmeyen parametre hâlâ opak", f.opak, f.opak_neden)
+    f = shell.analyze("Remove-Item C:\\Users\\Eray\\x.txt -File", ctx=ctx)
+    check("dinamik liste yalnız okuma cmdlet'lerine: Remove-Item -File opak", f.opak, f.opak_neden)
+
+
 def test_misc_cmdlets():
     shell = _sh()
     rc, _ = _corpus()
@@ -1244,7 +1262,7 @@ def test_s6_rev2_env_namespace_and_git_config():
 
 
 def main() -> int:
-    ps_tests = (test_corpus, test_aliases_and_pipeline, test_set_content_new_vs_existing, test_dotnet_instance_ct1g,
+    ps_tests = (test_fs_dynamic_params_stay_reads, test_corpus, test_aliases_and_pipeline, test_set_content_new_vs_existing, test_dotnet_instance_ct1g,
                 test_dynamic_opaque, test_misc_cmdlets, test_fix_round1, test_fix_round2, test_cmd_syntax, test_git_structure, test_git_dirty_real, test_inline_code,
                 test_real_mode, test_parser_lifecycle, test_latency, test_final_wave_reflection_and_flags,
                 test_final_fix1_escapes, test_a3_tainted_opaque_quarantine, test_s6_revfix_git_and_env,
