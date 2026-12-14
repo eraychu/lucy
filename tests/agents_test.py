@@ -784,12 +784,13 @@ def test_purpose_models():
 
 
 def test_learner_filter():
-    from memory.learner import _is_trivial_message
-    check("sohbet isteği hafızaya işlenmez",
-          _is_trivial_message("Kediler hakkında ilginç bir bilgi ver"))
-    check("soru hafızaya işlenmez", _is_trivial_message("Kuzu napıyo?"))
+    # ADR-043: no keyword gate any more; only format work (empty / too short / no letters) is skipped before the model
+    from memory.learner import _nothing_to_read
+    check("boş / çok kısa metin okunmaz", _nothing_to_read("") and _nothing_to_read("ok") and _nothing_to_read("?!?!?!?!"))
+    check("soru ve sohbet isteği de modele gider (kararı modelin)",
+          not _nothing_to_read("Kediler hakkında ilginç bir bilgi ver") and not _nothing_to_read("Kuzu napıyo?"))
     check("kişisel bilgi işlenir",
-          not _is_trivial_message("Benim adım Eray ve İstanbul'da yaşıyorum"))
+          not _nothing_to_read("Benim adım Eray ve İstanbul'da yaşıyorum"))
     # chat eval 2026-12-14: records said "JARVIS'in önerisine" and her [HAFIZA] then named her by the old project name
     from memory.learner import LEARNING_PROMPT, _format_learning_input
     ctx = _format_learning_input("tamam onu açarım", "", [{"role": "assistant", "content": "Futurama aç."}])

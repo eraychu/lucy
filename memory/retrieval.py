@@ -9,7 +9,7 @@ import numpy as np
 
 from memory import embeddings as _emb
 from memory.embeddings import EMBED_DIM, EMBED_MODEL, embed_query, sync_missing_embeddings
-from memory.knowledge import connect, initialize_knowledge
+from memory.knowledge import (connect, initialize_knowledge, record_private, record_validity, validity_lapsed)
 
 # The query embedding (network) runs next to the SQLite read instead of after it.
 _EMBED_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="memory_embed")
@@ -484,7 +484,10 @@ def profile_entities(stable_only: bool = False) -> list[dict]:
     for r in rows:
         r["_meta"] = _parse_metadata(r.get("metadata_json"))
         r["status"] = r["_meta"].get("status", "active")
-        if r["status"] != "historical":
+        # what the record itself says: private ones are pulled only when a turn asks for them, a fact whose validity has
+        # run out (a mood of that day, a "for now" older than its horizon) is history, not who he is
+        if (r["status"] != "historical" and not record_private(r["_meta"])
+                and not validity_lapsed(r["_meta"], r.get("updated_at"))):
             by_id[r["id"]] = r
     eray = {i for i, r in by_id.items() if normalize_tr(r["name"]) == "eray"}
     links = [(int(a), int(b)) for a, b in rels]
@@ -523,9 +526,17 @@ def _short(text: str, n: int) -> str:
     return (cut or t[:n]) + "…"
 
 
+_VALIDITY_NOTE = {"simdilik": ", geçici bilgi", "o_gun": ", yalnız o günün bilgisi"}
+
+
+def _validity_note(entity: dict) -> str:
+    """What the record says about how long it holds (""  for lasting and for old rows without the field)."""
+    return _VALIDITY_NOTE.get(record_validity(entity.get("_meta") or _parse_metadata(entity.get("metadata_json"))), "")
+
+
 def _entity_line(entity: dict, compact: bool = False) -> str:
     desc = entity.get("description") or "Açıklama yok."
-    when = _record_age(entity.get("updated_at"))
+    when = _record_age(entity.get("updated_at")) + _validity_note(entity)
     old = ", ESKİ BİLGİ" if entity.get("status", "active") == "historical" else ""
     if compact:
         return f"- {entity['name']} ({when}): {_short(desc, PROFILE_DESC)}"
@@ -567,7 +578,7 @@ def _lean_text(entities) -> str:
     lines = ["[HAFIZA — bu söze en yakın kayıtların; her kayıt yazıldığı günün bilgisidir (yaşı yanında yazar). Bildiğin kaydın "
              "söylediği kadardır; konuya değmeyen kayıt söze girmez.]"]
     for e in best[:LEAN_TOP]:
-        when = _record_age(e.get("updated_at"))
+        when = _record_age(e.get("updated_at")) + _validity_note(e)
         old = ", ESKİ BİLGİ" if e.get("status", "active") == "historical" else ""
         lines.append(f"- {e['name']} ({when}{old}): {_short(e.get('description') or 'Açıklama yok.', LEAN_DESC)}")
     return "\n".join(lines)

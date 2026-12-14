@@ -295,7 +295,7 @@ def test_learner_beyne_gore_model():
 
     msg = "Ben İstanbul'da yaşıyorum ve her sabah kahve içerim."
     try:
-        with patch.object(L, "initialize_knowledge", lambda: None), patch.object(L, "connect", lambda: _DB()),              patch.object(L, "_load_existing_entities", lambda: ({}, {}, "")):
+        with patch.object(L, "initialize_knowledge", lambda: None), patch.object(L, "connect", lambda: _DB()),              patch.object(L, "_load_existing_entities", lambda *a, **k: ({}, {}, "")):
             for brain, want in (("deepseek", DEEPSEEK_FAST_MODEL), ("claude", None)):
                 env(brain=brain, ANTHROPIC_API_KEY="test-key", DEEPSEEK_API_KEY="test-key")
                 seen.clear()

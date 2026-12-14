@@ -107,7 +107,57 @@ def _create_knowledge_schema():
         """)
 
 
-def upsert_entity(name, entity_type, description=""):
+# ---- validity (2026-12-14 memory proposal): the learner's model says how long a fact holds; code only stores and ages it.
+# `kalici` = still true next month; `simdilik` = true for now (weeks); `o_gun` = true only on `valid_on`. Old rows carry none
+# of these fields and read as unknown validity (never aged out, never private).
+VALIDITIES = ("kalici", "simdilik", "o_gun")
+SIMDILIK_HORIZON_DAYS = 14   # engineering: how long a `simdilik` fact stays in the profile after the day it was true
+
+
+def _local_date(value):
+    """A `YYYY-MM-DD[ ...]` string -> date or None."""
+    try:
+        return datetime.strptime(str(value)[:10], "%Y-%m-%d").date()
+    except (TypeError, ValueError):
+        return None
+
+
+def _updated_local_date(updated_at):
+    """The DB's UTC `updated_at` stamp -> the local calendar day, or None."""
+    try:
+        return (datetime.strptime(str(updated_at)[:19], "%Y-%m-%d %H:%M:%S")
+                .replace(tzinfo=timezone.utc).astimezone().date())
+    except (TypeError, ValueError):
+        return None
+
+
+def record_validity(meta):
+    """`kalici` / `simdilik` / `o_gun`, or "" when the record carries none (an old row)."""
+    v = str((meta or {}).get("validity") or "").strip().casefold()
+    return v if v in VALIDITIES else ""
+
+
+def record_private(meta):
+    return (meta or {}).get("private") is True
+
+
+def validity_lapsed(meta, updated_at=None, today=None):
+    """True when the record's own validity has run out: `o_gun` and not today, `simdilik` older than its horizon. The day it
+    was true is `valid_on` (else the day it was written). Unknown validity never lapses."""
+    v = record_validity(meta)
+    if v not in ("simdilik", "o_gun"):
+        return False
+    day = _local_date((meta or {}).get("valid_on")) or _updated_local_date(updated_at)
+    if day is None:
+        return False
+    today = today or datetime.now().astimezone().date()
+    age = (today - day).days
+    return age != 0 if v == "o_gun" else age > SIMDILIK_HORIZON_DAYS
+
+
+def upsert_entity(name, entity_type, description="", extra_meta=None):
+    """`extra_meta`: validity / valid_on / confidence / private from the learner, merged into `metadata_json`. A record once
+    private stays private (privacy is never relaxed by a later update)."""
     clean_name = name.strip()
     clean_type = entity_type.strip()
     clean_desc = description.strip()
@@ -134,6 +184,11 @@ def upsert_entity(name, entity_type, description=""):
                 meta["history"] = history[-10:]
 
             meta["status"] = "active"
+            if extra_meta:
+                was_private = record_private(meta)
+                meta.update(extra_meta)
+                if was_private:
+                    meta["private"] = True
             final_desc = clean_desc if clean_desc else old_desc
 
             db.execute("""
@@ -149,7 +204,7 @@ def upsert_entity(name, entity_type, description=""):
             ))
             return existing["id"]
 
-        meta_json = json.dumps({"status": "active"}, ensure_ascii=False)
+        meta_json = json.dumps({"status": "active", **(extra_meta or {})}, ensure_ascii=False)
         cursor = db.execute("""
             INSERT INTO entities (name, entity_type, description, metadata_json)
             VALUES (?, ?, ?, ?)
