@@ -56,8 +56,11 @@ def extern_writer() -> bool:
     """Does THIS process owe its spend to the real ledger through the journal (not through `usage.json` itself)?"""
     from core import data_paths
 
-    if data_paths.env_set("JARVIS_NO_EXTERN_LEDGER") or data_paths.env_set("JARVIS_USAGE_FILE")             or data_paths.env_set("JARVIS_LOG_DIR"):
-        return False                       # a test (run_all gives every test its own log dir / usage file)
+    # A test is recognised by its own usage file (run_all sets one for every test) or by `under_tests()` below. A private
+    # log dir alone is NOT a test: eval and rehearsal copies (intel_eval, chat_eval, rehearsals) set one, and that rule
+    # kept their real Claude spend out of the journal until 2026-12-14 (most of the drained credit was never recorded).
+    if data_paths.env_set("JARVIS_NO_EXTERN_LEDGER") or data_paths.env_set("JARVIS_USAGE_FILE"):
+        return False
     if data_paths.under_tests():
         return False
     return not data_paths.real_data()      # Lucy's own process writes the ledger itself
