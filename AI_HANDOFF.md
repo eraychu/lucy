@@ -34,7 +34,7 @@ c55692d4 (to be moved into `tools/`).
 3. **Lean context + turn flow** — design `.superpowers/sdd/2026-12-14-lean-context/DESIGN.md` (local). Slice 1 (lean
    per-turn block, switch `prompt.lean` / `JARVIS_PROMPT_LEAN`, default OFF, re-stream skipped) DONE `748b18e`, suite
    370/0. Slice 2 (read-only pull hands inline in chat: memory_lookup, hatirla, defter/kendim read, new `durumum`) DONE
-   `44209cb`, suite 371/0; seen: a late understanding can still escalate a pulled turn to the tool lane. Next: slice 3 presence/addressee (call sense, `yaninda`), slice 4 one verdict.
+   `44209cb`, suite 371/0; seen: a late understanding can still escalate a pulled turn to the tool lane. Slice 3 (`2870b63`: call sense via Core Audio sessions, `core/presence/company.py`, understanding schema v14 `yaninda`, eval 1.000; live Discord check open) DONE. Slice 4 (`1b9f164`: one `core/turn/verdict.py` TurnVerdict — one clock/kind/late flag read by LaneGate, dialog_loop `_gate`/`_late_*`, chat_escape; a late recall verdict no longer redoes her inline answer; suite 373/0, live check open: spoken recall question with a late understanding stays chat, a real file/web request still reaches the tool lane).
    Original scope: per-turn prompt = persona + history + few facts; memories, diary, holds,
    past sessions pulled by her hands; fix addressee (who is Eray talking to); remove the double 3 s gate and the
    re-stream. Behind a switch, old path kept until Eray has used the new one. Measured on the bench first.
