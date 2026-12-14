@@ -33,7 +33,8 @@ c55692d4 (to be moved into `tools/`).
    cleanup for agents (memory 38→17 notes, AGENTS/GEMINI, critic, docs) — DONE `23133b0`.
 3. **Lean context + turn flow** — design `.superpowers/sdd/2026-12-14-lean-context/DESIGN.md` (local). Slice 1 (lean
    per-turn block, switch `prompt.lean` / `JARVIS_PROMPT_LEAN`, default OFF, re-stream skipped) DONE `748b18e`, suite
-   370/0. Next: slice 2 pull hands in chat, slice 3 presence/addressee (call sense, `yaninda`), slice 4 one verdict.
+   370/0. Slice 2 (read-only pull hands inline in chat: memory_lookup, hatirla, defter/kendim read, new `durumum`) DONE
+   `44209cb`, suite 371/0; seen: a late understanding can still escalate a pulled turn to the tool lane. Next: slice 3 presence/addressee (call sense, `yaninda`), slice 4 one verdict.
    Original scope: per-turn prompt = persona + history + few facts; memories, diary, holds,
    past sessions pulled by her hands; fix addressee (who is Eray talking to); remove the double 3 s gate and the
    re-stream. Behind a switch, old path kept until Eray has used the new one. Measured on the bench first.
