@@ -42,6 +42,9 @@ log = get_logger("brain_fallback")
 # nemotron-3-ultra 550B :free OK 2.8 s (OpenRouter free quota 1000 requests/day on this key), gemini-3.5-flash-lite OK
 # 1.4 s (two project keys), groq gpt-oss-120b OK 0.4 s (free tier rejects very large prompts), ernie-5.5-flash :free OK.
 FREE_CANDIDATES: list[tuple[str, str, str]] = [
+    # Not free, but Eray put Deploy credit in for exactly this (2026-12-14, ~$1 per key, $0.10/$0.35 per 1M): the
+    # strongest cheap backup, first in line; skipped automatically when no DEPLOY_API_KEY* is set.
+    ("deploy", "deepseek-ai/deepseek-v4.1-flash-1017", "DeepSeek V4.1 Flash (Deploy)"),
     ("openrouter", "nvidia/nemotron-3-ultra-550b-a55b:free", "Nemotron 3 Ultra 550B (ücretsiz)"),
     ("gemini", "gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite (ücretsiz)"),
     ("groq", "openai/gpt-oss-120b", "GPT-OSS 120B (Groq, ücretsiz)"),

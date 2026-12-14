@@ -145,8 +145,21 @@ def _deepseek_keys() -> list[tuple[str, str]]:
     return out
 
 
+def _deploy_keys() -> list[tuple[str, str]]:
+    """Deploy (deploy.com, OpenAI-compatible) keys: DEPLOY_API_KEY and DEPLOY_API_KEY_1 ... _10 (Eray 2026-12-14)."""
+    out = []
+    if os.getenv("DEPLOY_API_KEY"):
+        out.append(("0", os.getenv("DEPLOY_API_KEY")))
+    for i in range(1, 11):
+        v = os.getenv(f"DEPLOY_API_KEY_{i}")
+        if v:
+            out.append((str(i), v))
+    return out
+
+
 _SPECS = {
     "deepseek": ("DEEPSEEK_BASE_URL", "https://api.deepseek.com", _deepseek_keys),
+    "deploy": ("DEPLOY_BASE_URL", "https://api-cdn.deploy.com/api/v1", _deploy_keys),
     "groq": ("GROQ_BASE_URL", "https://api.groq.com/openai/v1",
              lambda: [("1", os.getenv("GROQ_API_KEY"))] if os.getenv("GROQ_API_KEY") else []),
     "gemini": ("GEMINI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai/",
@@ -481,6 +494,11 @@ def _prepare(provider: str, purpose: str, kw: dict) -> dict:
         return out
     if isinstance(out.get("messages"), list):
         out["messages"] = _strip_tool_images(_strip_cache_marks(_strip_effort_marks(out["messages"])))
+    if provider == "deploy":
+        # Deploy's DeepSeek Flash reasons at "high" by default (docs.deploy.com/reasoning): off where the purpose wants no
+        # thinking (a JSON budget would be eaten), low elsewhere for spoken latency.
+        out.setdefault("reasoning_effort", "none" if purpose in NO_THINKING_PURPOSES else "low")
+        return out
     if purpose not in NO_THINKING_PURPOSES:
         return out
     if provider == "deepseek":

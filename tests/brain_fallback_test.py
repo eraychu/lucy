@@ -26,9 +26,15 @@ from core import llm_gateway as gw  # noqa: E402
 
 PASS = 0
 _KEYS = ["DEEPSEEK_API_KEY", "GROQ_API_KEY", "GEMINI_API_KEY", "GEMINI_API_KEY2", "GOOGLE_API_KEY", "OPENROUTER_API_KEY",
-         "ANTHROPIC_API_KEY", "CLAUDE_API_KEY", "JARVIS_LLM_BRAIN"]
+         "ANTHROPIC_API_KEY", "CLAUDE_API_KEY", "JARVIS_LLM_BRAIN", "DEPLOY_API_KEY"]
+_KEYS += [f"DEPLOY_API_KEY_{i}" for i in range(1, 11)]   # Eray's Deploy keys (.env) must not leak into the fakes
 _SAVED = {k: os.environ.get(k) for k in _KEYS}
 
+
+
+def _keyed():
+    """The candidates these fakes give a key to (Deploy has none here, so the gateway leaves it out)."""
+    return [c for c in bf.FREE_CANDIDATES if c[0] != "deploy"]
 
 def check(cond, msg):
     global PASS
@@ -103,7 +109,7 @@ def test_classify():
 
 def test_chain_shape():
     setup()
-    free = [(p, m) for p, m, _l in bf.FREE_CANDIDATES]
+    free = [(p, m) for p, m, _l in _keyed()]
     chat = gw.build_chain("chat")
     check(chat[0] == ("anthropic", "claude-sonnet-5-5"), f"chat starts with Claude: {chat}")
     check(chat[1:] == free, f"chat tail is the free list in order: {chat[1:]}")
@@ -210,17 +216,17 @@ def test_probe_heals_closed_key():
 
 def test_dead_id_and_health():
     setup()
-    first = bf.FREE_CANDIDATES[0]
+    first = _keyed()[0]
     bf.note_free_failure(first[0], first[1], _Err(404, "model does not exist"))
     check((first[0], first[1]) not in gw.build_chain("chat"), "a dead (404) id is skipped")
     setup()
-    second = bf.FREE_CANDIDATES[1]
+    second = _keyed()[1]
     bf.note_free_failure(second[0], second[1], _Err(503, "overloaded"))
     tail = gw.build_chain("chat")[1:]
-    check(tail[-1] == (second[0], second[1]) and len(tail) == len(bf.FREE_CANDIDATES), f"a failing one ranks last: {tail}")
+    check(tail[-1] == (second[0], second[1]) and len(tail) == len(_keyed()), f"a failing one ranks last: {tail}")
     res = bf.probe_free()
-    check(all(res.values()) and len(res) == len(bf.FREE_CANDIDATES), f"probe marks answering candidates healthy: {res}")
-    check(gw.build_chain("chat")[1:] == [(p, m) for p, m, _l in bf.FREE_CANDIDATES], "healthy again: original order")
+    check(all(res.values()) and len(res) == len(_keyed()), f"probe marks answering candidates healthy: {res}")
+    check(gw.build_chain("chat")[1:] == [(p, m) for p, m, _l in _keyed()], "healthy again: original order")
 
 
 def test_probe_does_not_eat_the_free_quota():
@@ -243,11 +249,11 @@ def test_probe_does_not_eat_the_free_quota():
     check(res == {} and calls == [], f"a candidate a real answer proved healthy costs no request: {res} {calls}")
     res = bf.probe_free(only=bf._in_use(), now=t + bf.HEALTH_SEC + 5)
     check(list(res) == ["openrouter/nvidia/nemotron-3-ultra-550b-a55b:free"] and len(calls) == 1,
-          f"stale evidence: exactly the one in use is probed, not all {len(bf.FREE_CANDIDATES)}: {calls}")
+          f"stale evidence: exactly the one in use is probed, not all {len(_keyed())}: {calls}")
     # the explicit/diagnostic call still probes everyone
     calls.clear()
     bf.probe_free()
-    check(len(calls) == len(bf.FREE_CANDIDATES), "probe_free() without `only` is unchanged")
+    check(len(calls) == len(_keyed()), "probe_free() without `only` is unchanged")
     # primary probes back off instead of repeating every PROBE_SEC for days
     bf.PROBE_SEC = 240.0
     ws = [bf.probe_wait_sec(n) for n in range(0, 9)]

@@ -397,6 +397,8 @@ def infer_provider(model: str | None) -> str | None:
     low = model.lower()
     # "sağlayıcı/model" biçimi OpenRouter kimliğidir ve önce bakılır: "deepseek/deepseek-v4.1-flash-1017" DeepSeek
     # API'sine gidiyordu (P0 2026-11-20: bakiye bitince açık OpenRouter isteği de 402 alıyordu).
+    if low.startswith(("deepseek-ai/", "zai-org/")):   # Deploy's model ids (docs.deploy.com/models-and-pricing)
+        return "deploy"
     if "/" in low:
         return "openrouter"
     if low.startswith("deepseek"):
@@ -473,6 +475,7 @@ _PRICING = {
     "deepseek-chat": (0.15, 0.6, 0.003),  # eski ad, flash fiyatına faturalanıyor
     "deepseek-v4-pro": (0.66, 1.98, 0.022),
     "deepseek/deepseek-v4.1-flash-1017": (0.02, 0.108, 0.02),
+    "deepseek-ai/deepseek-v4.1-flash-1017": (0.10, 0.35, 0.003),   # Deploy, docs.deploy.com/models-and-pricing 2026-12-14
     "meta-llama/llama-3.1-8b-instruct": (0.02, 0.04, 0.02),
     "meta-llama/llama-3.3-70b-instruct": (0.71, 0.71, 0.71),
     "z-ai/glm-5.2": (0.007, 6.8, 0.007),

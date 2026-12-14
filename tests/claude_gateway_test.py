@@ -128,7 +128,8 @@ def check(cond, msg):
 
 _ENV_KEYS = (["DEEPSEEK_API_KEY"] + [f"DEEPSEEK_API_KEY_{i}" for i in range(2, 11)]
              + ["GROQ_API_KEY", "GEMINI_API_KEY", "GEMINI_API_KEY2", "GOOGLE_API_KEY", "OPENROUTER_API_KEY",
-                "ANTHROPIC_API_KEY", "CLAUDE_API_KEY", "ANTHROPIC_WORKSPACE_ID", "ANTHROPIC_BASE_URL", "JARVIS_LLM_BRAIN"])
+                "ANTHROPIC_API_KEY", "CLAUDE_API_KEY", "ANTHROPIC_WORKSPACE_ID", "ANTHROPIC_BASE_URL", "JARVIS_LLM_BRAIN"]
+             + ["DEPLOY_API_KEY"] + [f"DEPLOY_API_KEY_{i}" for i in range(1, 11)])   # Deploy keys stay out of the fakes
 _SAVED_ENV = {k: os.environ.get(k) for k in _ENV_KEYS}
 ALL_KEYS = {"DEEPSEEK_API_KEY": "x", "GROQ_API_KEY": "x", "GEMINI_API_KEY": "x", "OPENROUTER_API_KEY": "x",
             "ANTHROPIC_API_KEY": "test-key"}
@@ -385,7 +386,7 @@ def test_hata_yolu():
     check(a.errors == 1, "hata sayıldı")
     check(ds.client.chat.completions.calls == [], "ücretli DeepSeek artık sessiz yedek değil")
     kw = orr.client.chat.completions.calls[0]
-    check(kw["model"] == bf.FREE_CANDIDATES[0][1] and "_lucy_purpose" not in kw, f"ücretsiz yedek isteği: {kw}")
+    check(kw["model"] == next(m for pr, m, _l in bf.FREE_CANDIDATES if pr != "deploy") and "_lucy_purpose" not in kw, f"ücretsiz yedek isteği: {kw}")
     check(kw.get("extra_body") == {"reasoning": {"enabled": False}}, "understand: akıl yürütme kapalı kalır")
     check(bf.state()["active"] is True, "yedek beyin dönemi başladı")
     bf.reset_for_tests()
