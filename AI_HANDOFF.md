@@ -9,8 +9,11 @@
 - Last code commit `20cbea2` (12-14): thinking on chat streams, Opus on deep tool turns, [HAFIZA] 12k, history 40–60,
   Natsuki-flavoured temperament, loudness curve, VALORANT watching, side talk as episodes. Suite 368/0 + lint.
   Built, NOT verified in Eray's real use.
-- **Blocker:** Anthropic API credit ran out 12-14 01:12; Eray cannot top up right now. Lucy falls back to weaker
-  models until then. Work until credit returns must spend no API credit.
+- **Anthropic API credit is empty** (12-14 01:12; Eray cannot top up now). Since `b5ab976` Lucy falls back first to
+  DeepSeek V4.1 Flash on Deploy (keys `DEPLOY_API_KEY_1..4` in `.env`, ~$1 each, $0.10/$0.35 per 1M); understanding
+  eval on it 1.000 (`--sample 40`). Development tests still run free on the bench.
+- Real use costs ~$2.55 per talk hour (`python tools/spend_report.py`); eval/rehearsal copies now journal their spend
+  (`c01dbd6`; before that most dev spend was unrecorded).
 - **Subscription CLI sign-in** (used by the free bench, `claude -p`) expires 2026-12-18..21: Eray runs
   `claude auth login` before then.
 
@@ -26,13 +29,16 @@ c55692d4 (to be moved into `tools/`).
 ## 3. The plan until credit returns (Eray: "başla", 2026-12-14)
 1. **Process reset** — DONE 12-14: one-page `CLAUDE.md` (old: `docs/archive/CLAUDE_MD_2026-12-14.md`), this page,
    `docs/LOCKED_CORE.md`, `docs/LESSONS.md`, decisions in `ERAY_VIZYON_VE_KARARLAR.md` §2.22.
-2. **Free replay bench** in `tools/`: capture her exact chat request for a real past turn (no network), run variants on
-   the subscription, blind sheet for Eray. Test set = his real conversations (`memory/jarvis.db` `messages`).
-3. **Lean context + turn flow** (together): per-turn prompt = persona + history + few facts; memories, diary, holds,
+2. **Free replay bench** — DONE `ff11449`: `tools/replay_bench.py` (sessions / run / sheet / reveal). Instruction
+   cleanup for agents (memory 38→17 notes, AGENTS/GEMINI, critic, docs) — DONE `23133b0`.
+3. **Lean context + turn flow** — design `.superpowers/sdd/2026-12-14-lean-context/DESIGN.md` (local). Slice 1 (lean
+   per-turn block, switch `prompt.lean` / `JARVIS_PROMPT_LEAN`, default OFF, re-stream skipped) DONE `748b18e`, suite
+   370/0. Next: slice 2 pull hands in chat, slice 3 presence/addressee (call sense, `yaninda`), slice 4 one verdict.
+   Original scope: per-turn prompt = persona + history + few facts; memories, diary, holds,
    past sessions pulled by her hands; fix addressee (who is Eray talking to); remove the double 3 s gate and the
    re-stream. Behind a switch, old path kept until Eray has used the new one. Measured on the bench first.
-4. **Spend ledger**: every call of every copy in one ledger; dollars per hour of real use. Open research: may Lucy's
-   own chat use Eray's Max subscription (terms of use, latency)?
+4. **Spend ledger** — DONE `c01dbd6`. Research answered: Lucy's own chat may NOT run on the Max subscription (consumer
+   terms: automated access only via API key; apps must use API keys) — not built.
 When credit returns: Eray uses the lean Lucy freely; we read his real logs.
 
 ## 4. Open questions for Eray
