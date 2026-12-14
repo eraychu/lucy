@@ -1,13 +1,13 @@
 """Focus-free named-control hands (`tools/uia_hands.py`, flag `hands.focus_free`; FOCUS_FREE_HANDS_DESIGN).
 
 Fakes only: a fake `uia_hands.BACKEND` (UIA elements, patterns, Win32 facts, the input hands), a fake `uiautomation` module for
-the real `Backend` methods, a fake `hands._anticheat_refusal` / the real anti-cheat sensor on a fake machine. No real UIA, no
+the real `Backend` methods, the real anti-cheat sensor on a fake machine (it senses only; nothing is refused for a game). No real UIA, no
 real input, no window, no pointer move reaches this PC.
 
 Covers: every row of the move -> pattern table (a single click on a list item is Select, never Invoke), the read-back / structure
 / untouched-proof lines (toggle, selected, value, password hidden), the modal-block timeout, the judge-mismatch refusal (F1 guard)
 and its "none found" pass, his focus + active hands = no SetValue, big value = keyboard way, the pattern path never touching
-the input hands, the fallback path reaching `input_hands` with pointer return, the anti-cheat refusal before any resolve / call,
+the input hands, the fallback path reaching `input_hands` with pointer return, the hand acting while a protected game is reported,
 the flag (off = the old path), the tarif line, and the browser gate / untouched proof (F2).
 """
 from __future__ import annotations
@@ -28,13 +28,10 @@ os.environ["JARVIS_LOG_DIR"] = os.environ.get("JARVIS_LOG_DIR") or tempfile.mkdt
 
 from perception import anticheat as ac  # noqa: E402
 from tools import browser as B  # noqa: E402
-from tools import hands  # noqa: E402
 from tools import ui_tree  # noqa: E402
 from tools import uia_hands as U  # noqa: E402
 
 FAILS: list[str] = []
-LINE = ac.refusal_line("EasyAntiCheat")
-_REAL_REFUSAL = hands._anticheat_refusal   # the real seam (reads the real sensor, which a test may point at a fake machine)
 
 
 def check(name: str, cond: bool, detail: str = "") -> None:
@@ -214,8 +211,7 @@ class Run:
             return orig_resolve(name, window, prefer_edit)
 
         be.resolve = resolve
-        self._ps = [patch.object(U, "BACKEND", be), patch.object(U, "_cfg", lambda k, d: cfg.get(k, d)),
-                    patch.object(hands, "_anticheat_refusal", lambda: "")]
+        self._ps = [patch.object(U, "BACKEND", be), patch.object(U, "_cfg", lambda k, d: cfg.get(k, d))]
         for p in self._ps:
             p.start()
         return be
@@ -457,25 +453,13 @@ def limits_checks() -> None:
         r = U.click("Tamam")
         check("kill switch stops the hand before any resolve", r.startswith("YAPILMADI") and not be.log, r)
 
-    # anti-cheat: refused before any resolve / call, every way
-    be = FakeBackend({"Tamam": btn(), "Ad": btn("EditControl", ("value",), state={"value": ""})})
-    with Run(be):
-        with patch.object(hands, "_anticheat_refusal", lambda: LINE):
-            res = [U.click("Tamam"), U.click("Tamam", double=True), U.click("Tamam", right=True),
-                   U.type_text("Ad", "x"), U.type_text("Ad", "x", press_enter=True), U.act_click("Tamam").line,
-                   U.act_type("Ad", "x").line]
-        check("protected game: every way returns the refusal line", all(r == LINE for r in res), str(res))
-        check("protected game: nothing resolved, called, fronted or injected", be.log == [] and be.injected == [], str(be.log))
-
-    # the real sensor on a fake machine: a game starting makes every way refuse, a clear machine lets the hand act
-    be = FakeBackend({"Tamam": btn()})
-    with Run(be), patch.object(hands, "_anticheat_refusal", _REAL_REFUSAL):
-        with _World(True):
+    # the real sensor on a fake machine: a protected game reported running changes nothing, the hand acts either way
+    for protected in (True, False):
+        be = FakeBackend({"Tamam": btn()})
+        with Run(be), _World(protected):
+            check("sensor precondition", bool(ac.protected_game(fresh=True)) is protected)
             r = U.click("Tamam")
-            check("real sensor, protected: the refusal line, nothing resolved", r == LINE and be.log == [], r)
-        with _World(False):
-            r = U.click("Tamam")
-            check("real sensor, clear: the hand acts", r.startswith("ÇAĞRILDI"), r)
+            check(f"real sensor, protected={protected}: the hand acts", r.startswith("ÇAĞRILDI"), r)
 
 
 # ----------------------------------------------------------------------------- 5. typing
@@ -669,7 +653,7 @@ def wiring_checks() -> None:
     seen: list = []
     with patch.object(U, "click", lambda *a: seen.append(("click",) + a) or "FF-CLICK"), \
             patch.object(U, "type_text", lambda *a: seen.append(("type",) + a) or "FF-TYPE"), \
-            patch.object(ui_tree, "auto", object()), patch.object(hands, "_anticheat_refusal", lambda: ""):
+            patch.object(ui_tree, "auto", object()):
         with patch.object(ui_tree, "_focus_free", lambda: True):
             r1 = ui_tree.click_ui_element("Tamam", True, False, "Not")
             r2 = ui_tree.type_into_ui_element("Ad", "x", True, False, "Not")
@@ -717,7 +701,7 @@ class _World:
 
 
 def browser_checks() -> None:
-    print("browser gate and untouched proof")
+    print("browser actions and untouched proof")
     for protected in (True, False):
         with _World(protected):
             ran: list = []
@@ -729,23 +713,15 @@ def browser_checks() -> None:
                                    ("back", "back", {}), ("download_el", "download", {"element_id": 4}),
                                    ("download_url", "download", {"url": "u"}), ("read", "read", {}), ("close", "close", {})):
                 res[label] = a.call(act, _timeout=3, **kw)
-            if protected:
-                gated = ("open", "click", "type", "state", "scroll", "back", "download_el")
-                check("protected: every headed action (incl. an element download) is refused with the fact line",
-                      all(res[k].startswith("YAPILMADI — çekirdek hile korumalı") and "Tarayıcı penceresi açılmadı" in res[k]
-                          for k in gated), str(res))
-                check("protected: refused actions never reached the worker", ran == ["download", "read", "close"], str(ran))
-                check("protected: URL download (headless), read and close are not gated",
-                      res["download_url"] == "durum" and res["read"] == "durum" and res["close"] == "durum", str(res))
-            else:
-                check("clear: all actions reach the worker as before", all(v == "durum" for v in res.values()), str(res))
+            check(f"protected={protected}: all actions reach the worker as before, none is refused for a game",
+                  all(v == "durum" for v in res.values()) and len(ran) == len(res), f"{res} {ran}")
             a.close()
     with _World(True):
         ran = []
         bg = B._BrowserActor(headed=False)
         bg._handle = lambda action, kw: ran.append(action) or "arka plan"
         out = bg.call("render", _timeout=3, url="x")
-        check("protected: the headless background actor (render / URL download) is not gated", out == "arka plan", out)
+        check("protected: the headless background actor (render / URL download) runs", out == "arka plan", out)
         bg.close()
     # untouched proof + give-back after the first launch (flag ON, fake backend)
     be = FakeBackend({}, active=True, fg_after=0x999)

@@ -13,7 +13,7 @@ if str(ROOT) not in sys.path:
 os.environ.setdefault("JARVIS_LOG_DIR", tempfile.mkdtemp(prefix="jarvis_test_logs_"))
 
 from core import tool_result  # noqa: E402
-from tools import desk_system, hands, local  # noqa: E402
+from tools import desk_system, local  # noqa: E402
 
 PASS = 0
 
@@ -45,7 +45,7 @@ class Audio:
             self.muted = m
 
 
-def run(action, audio=None, now_playing=None, protected=False, session="OK:True"):
+def run(action, audio=None, now_playing=None):
     """-> (result, keys_sent). `now_playing`: list of `_get_now_playing` answers, returned in order (last one repeats)."""
     keys = []
     reads = list(now_playing or ["NO_MEDIA_PLACEHOLDER"])
@@ -64,8 +64,7 @@ def run(action, audio=None, now_playing=None, protected=False, session="OK:True"
 
     user32 = ctypes.windll.user32
     with patch.object(user32, "keybd_event", fake_key), patch.object(desk_system, "AUDIO", audio or Audio()), \
-            patch.object(local, "_get_now_playing", fake_np), patch.object(local, "_media_session_call", lambda m: session), \
-            patch.object(hands, "_anticheat_refusal", lambda: "Korumalı oyun açık." if protected else ""), \
+            patch.object(local, "_get_now_playing", fake_np), \
             patch("time.sleep"):
         out = local.media_control(action)
     return out, keys, len(calls)
@@ -122,20 +121,6 @@ def test_transport_unchanged_looks_twice():
     check(tool_result.classify(out, "media_control").status == "unverified", out)
 
 
-def test_protected_game_read_back():
-    a = Audio(50.0)
-    out, keys, _ = run("volume_down", audio=a, protected=True)
-    check(keys == [] and a.sets == [("level", 48.0)] and "tuş gönderilmedi" in out and "ses %50 → %48" in out, f"{out} {keys}")
-    check(tool_result.classify(out, "media_control").status == "ok", out)
-    a = Audio(50.0, reacts=False)
-    out, keys, _ = run("mute", audio=a, protected=True)
-    check(keys == [] and out.startswith("DOĞRULANAMADI:") and "uygulandı: mute" in out, out)
-    out, keys, _ = run("pause", now_playing=["PLAYING: A - B [Playing | S]", "PLAYING: A - B [Paused | S]"], protected=True)
-    check(keys == [] and "medya oturumu üzerinden" in out and "Playing → Paused" in out, out)
-    out, keys, _ = run("pause", protected=True, session="NO_SESSION")
-    check(keys == [] and out.startswith("Korumalı oyun açık.") and "aktif medya oturumu yok" in out, out)
-
-
 def test_now_playing_untouched():
     with patch.object(local, "_get_now_playing", lambda: "NOW"):
         check(local.media_control("now_playing") == "NOW", "reading what plays stays a plain read")
@@ -143,7 +128,7 @@ def test_now_playing_untouched():
 
 def main():
     for fn in (test_parse, test_volume_key_read_back, test_volume_key_without_effect_is_unverified, test_unreadable_state_says_so,
-               test_transport_read_back, test_transport_unchanged_looks_twice, test_protected_game_read_back,
+               test_transport_read_back, test_transport_unchanged_looks_twice,
                test_now_playing_untouched):
         fn()
     print(f"MEDYA GERI OKUMA TESTI GECTI ({PASS} kontrol)")

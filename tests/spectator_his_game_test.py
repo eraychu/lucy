@@ -57,13 +57,12 @@ def check(cond, msg):
     PASS += 1
 
 
-def watching_allowed_input_refused():
+def watching_allowed_input_not_refused():
     from core import presence
     from core.mind import initiative
     from perception import omni_watch
     import core.play as play
 
-    line = ac.refusal_line(VALORANT)
     with World({"vgc": ac.RUNNING}, procs=[VALORANT]):
         check(ac.protected_game(fresh=True) == VALORANT, "the fake world runs a kernel-anti-cheat game")
         with patch.object(FS, "enabled", lambda: True), \
@@ -73,13 +72,14 @@ def watching_allowed_input_refused():
                 patch.object(play, "current", lambda: None):
             check(FS._gate_now() == "", f"his protected game: the sense may watch ({FS._gate_now()!r})")
             check(FS._real_in_game() is True, "the sampler knows he is playing")
-        check("çekirdek hile korumalı" in hands._anticheat_refusal(), "hands layer: refused while he plays")
+        check(not hasattr(hands, "_anticheat_refusal"), "hands layer: no game refusal remains")
         be = FakeBackend()
         with SessionEnv(be) as env:
             outs = [ih.press_keys("w"), ih.mouse("click", x=10, y=20), ih.mouse("move", dx=3, dy=3),
                     ih.type_text("gg"), ih.input_sequence([{"key": "w"}, {"click": "left"}])]
-        check(all(o == line for o in outs), f"every input hand refuses with the fact line: {outs}")
-        check(be.ev == [] and env.fronted == [], f"nothing reached the backend, nothing fronted: {be.ev} {env.fronted}")
+        check(all("çekirdek hile korumalı" not in o for o in outs), f"no input hand refuses for the game: {outs}")
+        check(bool(be.ev), f"input reached the backend: {be.ev} {env.fronted}")
+        ih.release_all_held()
     src = Path(FS.__file__).read_text(encoding="utf-8")
     for api in ("SendInput", "keybd_event", "mouse_event", "PostMessage", "SendMessage", "SetWindowsHookEx",
                 "OpenProcess", "ReadProcessMemory", "WriteProcessMemory", "CreateRemoteThread", "pyautogui"):
@@ -190,9 +190,9 @@ def her_facts():
     with patch("perception.anticheat.protected_game", lambda fresh=False: VALORANT), \
             patch.object(initiative, "last_context", lambda: ctx):
         line = SL._oyun_satiri(an())
-    for want in ("Eray şu an kendi oyununu oynuyor: VALORANT", "Oyun onun", "izliyorsun", "evet dedi",
-                 "fare ve klavye girdin gönderilmez"):
+    for want in ("Eray şu an kendi oyununu oynuyor: VALORANT", "Oyun onun", "izliyorsun", "evet dedi"):
         check(want in line, f"game fact has {want!r}: {line!r}")
+    check("gönderilmez" not in line and "hile" not in line, f"no hard limit on her input is told: {line!r}")
     with patch("perception.anticheat.protected_game", lambda fresh=False: VALORANT), \
             patch.object(initiative, "last_context", lambda: initiative.Context("oyun", "", 0, 0, True, 1e9)):
         check("oynuyor: VALORANT." in SL._oyun_satiri(an()), "no game title: the guarded exe names it")
@@ -229,7 +229,7 @@ def her_facts():
 
 
 def main():
-    for fn in (watching_allowed_input_refused, game_rate, moments_in_game_are_facts, big_frame_from_dxgi, her_facts):
+    for fn in (watching_allowed_input_not_refused, game_rate, moments_in_game_are_facts, big_frame_from_dxgi, her_facts):
         fn()
     print(f"SPECTATOR HIS GAME TESTS PASSED ({PASS} checks)")
     return 0

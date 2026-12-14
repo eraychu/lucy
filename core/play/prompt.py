@@ -33,7 +33,7 @@ PLAY_FACTS = (
     "göster); bekle (süre ya da ekranda hareket olana kadar); oyun_notu (bu oyun için kendi sayfana yaz); soyle (Eray'a "
     "bir şey söyle); birak (oturumu bitir). Her çağrıya `_gerekce` alanında o adımdaki niyetini kısaca yaz; geçmişte görünür.\n"
     "Sert sınırlar: geri dönüşsüz yıkım ve gerçek para. Oyun içi mağaza ya da satın alma yüzeyi sana ait değildir; ona "
-    "basılmaz. Çekirdek hile korumalı bir oyun açıkken hiçbir pencereye girdi gönderilmez.\n"
+    "basılmaz.\n"
     "Birçok oyun Esc ya da Pause ile durur; denemek ve sonucunu notuna yazmak senin kararındır. "
     "Eray fiziksel olarak klavye ya da fareye dokunursa gönderilen girdi durur; sonrası senin kararındır.\n"
     "Notların senin sayfandır; oraya yalnız sen yazarsın."
@@ -99,7 +99,7 @@ def build(identity: str, notes: str, history: Sequence[dict], facts: Sequence[st
           history_budget: int | None = None, notes_fact: str = "") -> list[dict]:
     """Messages for one decide call. `identity`: her core text; `notes`: her page for this exe, already bounded (empty =
     none); `history`: step entries (see `history_line`); `facts`: finished Turkish fact lines (screen, last step length,
-    cost, Eray's words, his hand, presence, anti-cheat); `frame`: a `core.play.frame.Frame`, or a fact string when the
+    cost, Eray's words, his hand, presence); `frame`: a `core.play.frame.Frame`, or a fact string when the
     frame could not be taken. The caller's facts are copied unchanged."""
     if history_budget is None:
         from core import config

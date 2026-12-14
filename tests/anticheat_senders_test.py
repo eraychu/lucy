@@ -1,18 +1,17 @@
-"""The anti-cheat HARD LIMIT at every remaining sender of real input (PLAY_LOOP_DESIGN AM-1; `tests/anticheat_fact_test.py`
-covers `tools/input_hands.py` `_session` and `tools/hands.py` `run`).
+"""Every remaining sender of real input still works while a protected game is REPORTED running (Eray 2026-12-15 lifted the
+anti-cheat input limit; the sensor `perception/anticheat.py` only senses; `tests/anticheat_fact_test.py` covers
+`tools/input_hands.py` `_session` and `tools/hands.py` `run`).
 
-Guarded here: `tools/hands.py` `Win32Backend` (`activate`, `set_cursor`, `mouse`; `focus_resolved` and `pointer_local` on
+Covered here: `tools/hands.py` `Win32Backend` (`activate`, `set_cursor`, `mouse`; `focus_resolved` and `pointer_local` on
 top), `tools/ui_tree.py` (`click_ui_element`, `type_into_ui_element`, `smooth_drag`), `core/physical_tasks.py`
-(`walk_and_click`), `tools/browser_tabs.py` (`RealOS.focus / hotkey / write / press`, `_send_unicode`, `ac` same-tab, `kapat`)
-`tools/local.py` `media_control`, `tools/uia_hands.py` (every focus-free way) and the headed actions of
-`tools/browser.py`.
+(`walk_and_click`), `tools/browser_tabs.py` (`RealOS.focus / hotkey / write / press`, `_send_unicode`, `ac` same-tab, `kapat`),
+`tools/local.py` `media_control`, `tools/uia_hands.py` (every focus-free way) and the headed actions of `tools/browser.py`.
 
-Fakes only: a fake Service Control Manager / process snapshot drive the real sensor (`perception/anticheat.py`); a fake
-`user32`, a fake `pyautogui`, a fake backend and fake audio take the place of the desktop. Nothing here reads the real
-machine's anti-cheat state and no input reaches the desktop.
+Fakes only: a fake Service Control Manager / process snapshot drive the real sensor; a fake `user32`, a fake `pyautogui`, a
+fake backend and fake audio take the place of the desktop. No input reaches the desktop.
 
-Per entry point: with a protected game running nothing reaches the fake injector and the result is the refusal line; with the
-sensor clear the old behaviour is unchanged. Releasing (mouse button UP) is never blocked.
+Per entry point, with a protected game reported AND with a clear sensor: the call reaches the fake injector and the result
+carries no game refusal text.
 """
 from __future__ import annotations
 
@@ -39,7 +38,7 @@ from tools import ui_tree  # noqa: E402
 
 FAILS: list[str] = []
 GAME = "EasyAntiCheat"
-LINE = ac.refusal_line(GAME)
+MARK = "çekirdek hile korumalı"   # the old refusal text: must never appear again
 
 
 def check(name: str, cond: bool, detail: str = "") -> None:
@@ -182,101 +181,60 @@ class FakePyAutoGUI:
 # ----------------------------------------------------------------------------- 1. tools/hands.py Win32Backend
 def backend_checks() -> None:
     print("tools/hands.py Win32Backend")
-    with World(True):
-        u = FakeU()
-        be = win32_backend(u)
-        for aggressive in (False, True):
+    for protected in (True, False):
+        with World(protected):
+            check("precondition", bool(ac.protected_game(fresh=True)) is protected)
+            u = FakeU()
+            be = win32_backend(u)
+            be.activate(0x55)
+            check(f"protected={protected}: activate(plain) fronts the window (SetForegroundWindow)",
+                  ("SetForegroundWindow", 0x55) in u.log, str(u.log))
+            u.log.clear()
+            be.activate(0x56, aggressive=True)
+            check(f"protected={protected}: activate(aggressive) sends F24 and fronts",
+                  [c for c in u.log if c[0] == "keybd_event"] and ("SetForegroundWindow", 0x56) in u.log, str(u.log))
+            u.log.clear()
+            be.set_cursor(7, 8)
+            be.mouse(0x0002)
+            be.mouse(0x0800, 120)
+            be.mouse(0x0004)
+            check(f"protected={protected}: set_cursor / mouse DOWN / WHEEL / UP reach user32",
+                  ("SetCursorPos", 7, 8) in u.log
+                  and [c[1] for c in u.log if c[0] == "mouse_event"] == [0x0002, 0x0800, 0x0004], str(u.log))
+
+            class B:   # pointer_local on a fake backend
+                ev: list = []
+
+                def monitors(self):
+                    return [(0, 0, 100, 100, True)]
+
+                def set_cursor(self, x, y):
+                    B.ev.append(("cur", x, y))
+                    return (x, y)
+
+                def mouse(self, f, d=0):
+                    B.ev.append(("mouse", f))
+
+                def sleep(self, s):
+                    pass
+
+            saved = hands.BACKEND
+            hands.BACKEND = B()
             try:
-                be.activate(0x55, aggressive=aggressive)
-                raised = ""
-            except hands.InputRefused as exc:
-                raised = str(exc)
-            check(f"protected: activate(aggressive={aggressive}) refuses with the fact line", raised == LINE, raised)
-        for what, fn in (("set_cursor", lambda: be.set_cursor(10, 10)), ("mouse DOWN", lambda: be.mouse(0x0002)),
-                         ("mouse MOVE", lambda: be.mouse(0x0001)), ("mouse WHEEL", lambda: be.mouse(0x0800, 120)),
-                         ("mouse DOWN|ABSOLUTE", lambda: be.mouse(0x8002))):
+                text, err = hands.pointer_local("click", {"x": 5, "y": 5})
+                check(f"protected={protected}: pointer_local click works", (not err) and text.startswith("CLICKED")
+                      and ("mouse", 2) in B.ev, f"{text} {B.ev}")
+            finally:
+                hands.BACKEND = saved
+            hands.BACKEND = be
             try:
-                fn()
-                raised = ""
-            except hands.InputRefused as exc:
-                raised = str(exc)
-            check(f"protected: {what} refuses", raised == LINE, raised)
-        check("protected: nothing reached user32 (no F24, no SetForegroundWindow, no ShowWindow, no cursor, no button)",
-              u.log == [], str(u.log))
-        for flags in (0x0004, 0x0010, 0x0040, 0x0100, 0x0004 | 0x0010):
-            be.mouse(flags)
-        check("protected: releasing (every button-UP flag) still goes through",
-              [c[1] for c in u.log if c[0] == "mouse_event"] == [0x0004, 0x0010, 0x0040, 0x0100, 0x0014], str(u.log))
-
-        # focus_resolved on top: the detail carries the real reason, not "Windows odağı vermedi"
-        saved = hands.BACKEND
-        hands.BACKEND = be
-        u.log.clear()
-        try:
-            win = hands.Win(hwnd=0x55, title="Notepad", pid=1, proc="notepad.exe")
-            got, ok, detail = hands.focus_resolved(win)
-            check("protected: focus_resolved -> (win, False, the refusal)", (not ok) and detail == LINE, detail)
-            check("protected: focus_resolved detail is not the generic 'Windows odağı vermedi'", "odağı vermedi" not in detail)
-            check("protected: focus_resolved sent nothing", u.log == [], str(u.log))
-            with patch.object(hands, "focus_window", lambda spec, *a, **k: hands.focus_resolved(win)), \
-                    patch.object(hands.BACKEND, "title", lambda h: "", create=True):
-                text = hands.bring_to_front(0x55, "")
-            check("protected: bring_to_front (apps.py) reports ÖNE GETİRİLEMEDİ with the real reason",
-                  "ÖNE GETİRİLEMEDİ" in text and LINE in text, text)
-        finally:
-            hands.BACKEND = saved
-
-    with World(False):
-        u = FakeU()
-        be = win32_backend(u)
-        be.activate(0x55)
-        check("clear: activate(plain) fronts the window (SetForegroundWindow)", ("SetForegroundWindow", 0x55) in u.log, str(u.log))
-        u.log.clear()
-        be.activate(0x56, aggressive=True)
-        check("clear: activate(aggressive) still sends F24 and fronts",
-              [c for c in u.log if c[0] == "keybd_event"] and ("SetForegroundWindow", 0x56) in u.log, str(u.log))
-        u.log.clear()
-        be.set_cursor(7, 8)
-        be.mouse(0x0002)
-        be.mouse(0x0800, 120)
-        check("clear: set_cursor / mouse DOWN / WHEEL reach user32 as before",
-              ("SetCursorPos", 7, 8) in u.log and [c[1] for c in u.log if c[0] == "mouse_event"] == [0x0002, 0x0800], str(u.log))
-
-        class B:   # pointer_local on a fake backend
-            ev: list = []
-
-            def monitors(self):
-                return [(0, 0, 100, 100, True)]
-
-            def set_cursor(self, x, y):
-                B.ev.append(("cur", x, y))
-                return (x, y)
-
-            def mouse(self, f, d=0):
-                B.ev.append(("mouse", f))
-
-            def sleep(self, s):
-                pass
-
-        saved = hands.BACKEND
-        hands.BACKEND = B()
-        try:
-            text, err = hands.pointer_local("click", {"x": 5, "y": 5})
-            check("clear: pointer_local click works as before", (not err) and text.startswith("CLICKED")
-                  and ("mouse", 2) in B.ev, f"{text} {B.ev}")
-        finally:
-            hands.BACKEND = saved
-
-    with World(True):
-        B.ev = []
-        saved = hands.BACKEND
-        hands.BACKEND = B()
-        try:
-            text, err = hands.pointer_local("click", {"x": 5, "y": 5})
-            check("protected: pointer_local (called outside `run`) refuses, error=True", err and text == LINE, text)
-            check("protected: pointer_local moved / clicked nothing", B.ev == [], str(B.ev))
-        finally:
-            hands.BACKEND = saved
+                win = hands.Win(hwnd=0x55, title="Notepad", pid=1, proc="notepad.exe")
+                u.log.clear()
+                _got, ok, detail = hands.focus_resolved(win)
+                check(f"protected={protected}: focus_resolved tries to front the window, no game refusal",
+                      MARK not in detail and ("SetForegroundWindow", 0x55) in u.log, f"{ok} {detail} {u.log}")
+            finally:
+                hands.BACKEND = saved
 
 
 # ----------------------------------------------------------------------------- 2. tools/ui_tree.py
@@ -330,37 +288,19 @@ def ui_tree_checks() -> None:
                     ui_tree.type_into_ui_element("Ad", "merhaba", press_enter=True, window="Notepad"),
                     ui_tree.smooth_drag(1, 2, 3, 4)), ctrl
 
-    with World(True):
-        pg = FakePyAutoGUI()
-        resolved.clear()
-        res, ctrl = run_all(pg)
-        check("protected: click / double / right / type / drag all return the refusal line", all(r == LINE for r in res), str(res))
-        check("protected: no pointer move, click, hotkey, key or drag reached pyautogui", pg.calls == [], str(pg.calls))
-        check("protected: no window was resolved or fronted", resolved == [], str(resolved))
-        check("protected: the control fallbacks (Click / SendKeys) were not used either", ctrl.sent == [], str(ctrl.sent))
-        # the no-pyautogui fallback (uiautomation's own Click / SendKeys) is refused too
-        c2 = Ctrl()
-        with patch.object(ui_tree, "pyautogui", None), patch.object(ui_tree, "auto", object()), \
-                patch.object(ui_tree, "_root_control", fake_root), patch.object(ui_tree, "_find_control_by_name", lambda *a, **k: c2):
-            r1 = ui_tree.click_ui_element("Tamam")
-            r2 = ui_tree.type_into_ui_element("Ad", "x")
-        check("protected: fallback click / type (ctrl.Click, ctrl.SendKeys) refuse and send nothing",
-              r1 == LINE and r2 == LINE and c2.sent == [], f"{r1!r} {r2!r} {c2.sent}")
-        with patch.object(ui_tree, "auto", None):
-            check("protected: read-only context snapshot still works", "cursor" in ui_tree.get_context_snapshot())
+    for protected in (True, False):
+        with World(protected):
+            pg = FakePyAutoGUI()
+            resolved.clear()
+            res, ctrl = run_all(pg)
+            check(f"protected={protected}: click / type / drag behave as designed",
+                  res[0].startswith("TIKLANDI") and res[3].startswith("YAZILDI") and res[4].startswith("SÜRÜKLENDİ"), str(res))
+            names = [c[0] for c in pg.calls]
+            check(f"protected={protected}: pyautogui got move+click, rightClick, doubleClick, hotkeys, press, dragTo",
+                  {"moveTo", "click", "rightClick", "doubleClick", "hotkey", "press", "dragTo"} <= set(names), str(names))
+            check(f"protected={protected}: the target window was fronted", ("Notepad", True) in resolved, str(resolved))
 
-    with World(False):
-        pg = FakePyAutoGUI()
-        resolved.clear()
-        res, ctrl = run_all(pg)
-        check("clear: click / type / drag behave as before",
-              res[0].startswith("TIKLANDI") and res[3].startswith("YAZILDI") and res[4].startswith("SÜRÜKLENDİ"), str(res))
-        names = [c[0] for c in pg.calls]
-        check("clear: pyautogui got move+click, rightClick, doubleClick, hotkeys, press, dragTo",
-              {"moveTo", "click", "rightClick", "doubleClick", "hotkey", "press", "dragTo"} <= set(names), str(names))
-        check("clear: the target window was fronted as before", ("Notepad", True) in resolved, str(resolved))
-
-    # a game that starts MID-type: the next chunk is not sent
+    # a game that starts MID-type: the call is not stopped
     with World(False) as w:
         def flip(name, args):
             if name == "hotkey" and args[:2] == ("ctrl", "a"):
@@ -373,9 +313,8 @@ def ui_tree_checks() -> None:
                 patch.object(ui_tree, "_root_control", fake_root), patch.object(ui_tree, "_find_control_by_name", lambda *a, **k: ctrl), \
                 patch.object(ui_tree, "InputGuard", QuietGuard), patch.dict(sys.modules, {"pyperclip": pc}), patch("time.sleep"):
             r = ui_tree.type_into_ui_element("Ad", "merhaba")
-        sent_after = [c for c in pg.calls if c[0] in ("press", "write") or (c[0] == "hotkey" and c[1:] != ("ctrl", "a"))]
-        check("mid-call: a game starting during typing stops the next chunk (DURDU + the refusal)",
-              r.startswith("DURDU") and LINE in r and sent_after == [], f"{r!r} {pg.calls}")
+        check("mid-call: a game starting during typing does not stop it", r.startswith("YAZILDI") and MARK not in r,
+              f"{r!r} {pg.calls}")
 
 
 # ----------------------------------------------------------------------------- 3. core/physical_tasks.py
@@ -393,18 +332,12 @@ def physical_checks() -> None:
                 patch.object(self_state, "record_task", lambda *a, **k: None):
             return PT.walk_and_click("Chrome", dry_run=dry), pg, moved
 
-    with World(True):
-        res, pg, moved = run()
-        check("protected: walk_and_click returns ok=False with the refusal line", res.get("ok") is False and res.get("error") == LINE
-              and res.get("clicked") is False, str(res))
-        check("protected: no pointer move / click, and she did not walk", pg.calls == [] and moved == [], f"{pg.calls} {moved}")
-        res, pg, moved = run(dry=True)
-        check("protected: a dry run (no click) is unchanged", res.get("ok") is True and res.get("dry_run") is True and pg.calls == [], str(res))
-    with World(False):
-        res, pg, moved = run()
-        check("clear: walk_and_click walks, moves and clicks as before",
-              res.get("ok") is True and res.get("clicked") is True and [c[0] for c in pg.calls] == ["moveTo", "click"] and len(moved) == 1,
-              f"{res} {pg.calls}")
+    for protected in (True, False):
+        with World(protected):
+            res, pg, moved = run()
+            check(f"protected={protected}: walk_and_click walks, moves and clicks",
+                  res.get("ok") is True and res.get("clicked") is True and [c[0] for c in pg.calls] == ["moveTo", "click"]
+                  and len(moved) == 1, f"{res} {pg.calls}")
 
 
 # ----------------------------------------------------------------------------- 4. tools/browser_tabs.py
@@ -481,25 +414,16 @@ def browser_checks() -> None:
     with contextlib.ExitStack() as st:
         for p in patches:
             st.enter_context(p)
-        with World(True):
-            for what, fn in (("focus", lambda: real_os.focus(0x66)), ("hotkey", lambda: real_os.hotkey("ctrl", "w")),
-                             ("write", lambda: real_os.write("https://x.y")), ("press", lambda: real_os.press("enter"))):
-                try:
-                    fn()
-                    raised = ""
-                except hands.InputRefused as exc:
-                    raised = str(exc)
-                check(f"protected: RealOS.{what} refuses with the fact line", raised == LINE, raised)
-            check("protected: _send_unicode itself sends nothing (reports 0 sent)", BT._send_unicode("ab") == (0, 4))
-            check("protected: nothing reached the fake user32 / pyautogui", log == [], str(log))
-            check("protected: reading windows is not blocked", isinstance(real_os.foreground(), int))
-        with World(False):
-            check("clear: RealOS.focus fronts as before", real_os.focus(0x66) is True and ("SetForegroundWindow", 0x66) in log, str(log))
-            real_os.hotkey("ctrl", "w")
-            real_os.press("enter")
-            ok = real_os.write("ab")
-            check("clear: hotkey / press / SendInput reach the fakes as before",
-                  ("hotkey", ("ctrl", "w")) in log and ("press", "enter") in log and ("SendInput", 4) in log and ok is True, str(log))
+        for protected in (True, False):
+            with World(protected):
+                log.clear()
+                check(f"protected={protected}: RealOS.focus fronts", real_os.focus(0x66) is True and ("SetForegroundWindow", 0x66) in log, str(log))
+                real_os.hotkey("ctrl", "w")
+                real_os.press("enter")
+                ok = real_os.write("ab")
+                check(f"protected={protected}: hotkey / press / SendInput reach the fakes",
+                      ("hotkey", ("ctrl", "w")) in log and ("press", "enter") in log and ("SendInput", 4) in log and ok is True, str(log))
+                check(f"protected={protected}: _send_unicode sends", BT._send_unicode("ab") == (4, 0) or BT._send_unicode("ab")[0] > 0)
 
     # --- ac / kapat on a fake OS
     def setup():
@@ -509,46 +433,26 @@ def browser_checks() -> None:
 
     A = "https://www.youtube.com/watch?v=AAA"
     B = "https://www.youtube.com/watch?v=BBB"
-    with World(False):
-        os_ = setup()
-        BT.ac(A, nerede="yeni", baslik="Fragman Tepki")
-        os_.win[2][0] = "Fragman Tepki - Opera"
-        os_.fg = 1
-        os_.keys.clear()
-    with World(True):
-        r = BT.ac(B, nerede="ayni", baslik="Video B")
-        check("protected: ac(same tab) returns the refusal line", r == LINE, r)
-        check("protected: ac(same tab) sent no key, fronted nothing, opened nothing else",
-              os_.keys == [] and os_.focused == [] and os_.opened == [A], f"{os_.keys} {os_.focused} {os_.opened}")
-        r = BT.kapat()
-        check("protected: kapat returns the refusal line", r == LINE, r)
-        check("protected: kapat sent no Ctrl+W, fronted nothing, the tab stays recorded",
-              os_.keys == [] and os_.focused == [] and BT.son_sekme()[0] == A, f"{os_.keys} {os_.focused}")
-        check("protected: read-only tab state is unchanged", "Fragman" in BT.durum() and BT.tarayici_basliklari() != [])
-    with World(False):
-        r = BT.ac(B, nerede="ayni", baslik="Video B")
-        check("clear: same-tab open still sends Ctrl+L / address / Enter into the browser",
-              ("ctrl+l",) in os_.keys and ("yaz", B) in os_.keys and ("enter",) in os_.keys and os_.focused == [2], f"{os_.keys} {r}")
-        os_.win[2][0] = "Video B - Opera"
-        os_.fg = 1
-        os_.keys.clear()
-        r = BT.kapat()
-        check("clear: kapat still closes the tab with Ctrl+W", os_.keys == [("ctrl+w",)] and "KAPATILDI" in r, f"{os_.keys} {r}")
+    for protected in (True, False):
+        with World(False):
+            os_ = setup()
+            BT.ac(A, nerede="yeni", baslik="Fragman Tepki")
+            os_.win[2][0] = "Fragman Tepki - Opera"
+            os_.fg = 1
+            os_.keys.clear()
+            os_.focused.clear()
+        with World(protected):
+            r = BT.ac(B, nerede="ayni", baslik="Video B")
+            check(f"protected={protected}: ac(same tab) sends Ctrl+L / address / Enter into the browser, no refusal",
+                  ("ctrl+l",) in os_.keys and ("yaz", B) in os_.keys and ("enter",) in os_.keys and os_.focused == [2]
+                  and MARK not in r, f"{os_.keys} {r}")
+            os_.win[2][0] = "Video B - Opera"
+            os_.fg = 1
+            os_.keys.clear()
+            r = BT.kapat()
+            check(f"protected={protected}: kapat closes the tab with Ctrl+W, no refusal",
+                  os_.keys == [("ctrl+w",)] and "KAPATILDI" in r and MARK not in r, f"{os_.keys} {r}")
 
-    # --- a game that starts between the check and the key: the OS layer raises, the tool turns it into the result
-    class RaceOS(FakeOS):
-        def hotkey(self, *keys):
-            raise hands.InputRefused(LINE)
-
-    with World(False):
-        race = RaceOS()
-        BT.reset_for_tests(race)
-        BT.ac(A, nerede="yeni", baslik="Fragman Tepki")
-        race.win[2][0] = "Fragman Tepki - Opera"
-        race.fg = 1
-        r1 = BT.kapat()
-        r2 = BT.ac(B, nerede="ayni", baslik="Video B")
-        check("race: an InputRefused from the OS layer is the tool result (kapat and ac)", r1 == LINE and r2 == LINE, f"{r1!r} {r2!r}")
     BT.reset_for_tests()
 
 
@@ -571,59 +475,26 @@ def media_checks() -> None:
         def set_mute(self, m):
             audio_log.append(("mute", m))
 
-    session: list = []
-
-    def fake_session(method):
-        session.append(method)
-        return "OK:True"
-
     from tools import desk_system
 
+    check("the key-free media route is gone", not hasattr(local, "_media_session_call")
+          and not hasattr(local, "_media_without_input"))
     with patch.object(user32, "keybd_event", lambda *a: keys.append(a)), patch.object(desk_system, "AUDIO", Audio()), \
-            patch.object(local, "_media_session_call", fake_session), patch("time.sleep"):
-        with World(True):
-            for act in ("volume_up", "volume_down", "mute", "play_pause", "play", "pause", "next", "prev", "stop"):
-                r = local.media_control(act)
-                check(f"protected: media_control({act}) sends no key and says what happened",
-                      keys == [] and "tuş gönderilmedi" in r and "uygulandı" in r, f"{r!r} {keys}")
-            check("protected: volume_up / volume_down / mute were served through the audio device (Core Audio)",
-                  audio_log == [("level", 52.0), ("level", 48.0), ("mute", True)], str(audio_log))
-            check("protected: transport commands were served through the media session, play != toggle",
-                  session == ["TryTogglePlayPauseAsync", "TryPlayAsync", "TryPauseAsync", "TrySkipNextAsync",
-                              "TrySkipPreviousAsync", "TryStopAsync"], str(session))
-            with patch.object(local, "_get_now_playing", lambda: "NOW"):
-                check("protected: reading what plays is not blocked and not refused", local.media_control("now_playing") == "NOW")
-            session.clear()
-            with patch.object(local, "_media_session_call", lambda m: "NO_SESSION"):
-                r = local.media_control("next")
-            check("protected: a failing key-free route returns the refusal (and why), still no key",
-                  r.startswith(LINE) and "aktif medya oturumu yok" in r and keys == [], f"{r!r}")
-            with patch.object(desk_system, "AUDIO", types.SimpleNamespace(get=lambda: (_ for _ in ()).throw(OSError("yok")))):
-                r = local.media_control("volume_up")
-            check("protected: a failing audio route returns the refusal, still no key", r.startswith(LINE) and keys == [], r)
-        with World(False):
-            r = local.media_control("volume_up")
-            check("clear: volume_up still sends the key (old behaviour), audio untouched",
-                  keys == [(0xAF, 0, 0, 0), (0xAF, 0, 2, 0)] and "Medya komutu gönderildi: volume_up" in r and len(audio_log) == 3,
-                  f"{keys} {r}")
-
-    # the PowerShell script of the key-free route: fixed method name filled in, never left as a placeholder
-    seen: list = []
-
-    def fake_run(cmd, **k):
-        seen.append(cmd[-1])
-        return types.SimpleNamespace(stdout="OK:True\n", stderr="")
-
-    with patch.object(local.subprocess, "run", fake_run):
-        out = local._media_session_call("TryStopAsync")
-    check("the session call builds its script with the fixed method name", out == "OK:True" and "$session.TryStopAsync()" in seen[0]
-          and "__METHOD__" not in seen[0], out)
+            patch("time.sleep"):
+        for protected in (True, False):
+            keys.clear()
+            with World(protected):
+                for act in ("volume_up", "play_pause", "next"):
+                    r = local.media_control(act)
+                    check(f"protected={protected}: media_control({act}) sends the key, no refusal",
+                          MARK not in r and "tuş gönderilmedi" not in r, r)
+                check(f"protected={protected}: three keys went down and up", len(keys) == 6, str(keys))
 
 
 # ----------------------------------------------------------------------------- 6. tools/uia_hands.py + tools/browser.py (focus-free hands)
 def focus_free_checks() -> None:
-    """The new senders: every UIA way (pattern, MSAA, pointer, keys) and the headed browser actions refuse on a protected game
-    BEFORE anything is resolved, called, fronted or injected; a clear machine is unchanged. Fake backend, fake sensor."""
+    """The focus-free hands (every UIA way) and the headed browser actions run while a protected game is reported; fake
+    backend, fake sensor."""
     print("tools/uia_hands.py, tools/browser.py (headed actions)")
     sys.path.insert(0, str(ROOT / "tests"))
     import focus_free_hands_test as FF
@@ -635,57 +506,18 @@ def focus_free_checks() -> None:
     for protected in (True, False):
         with World(protected):
             be = FF.FakeBackend(dict(els))
-            with FF.Run(be), patch.object(hands, "_anticheat_refusal", FF._REAL_REFUSAL):
-                res = [UH.click("Tamam"), UH.click("Tamam", double=True), UH.click("Liste"), UH.click("Tamam", right=True),
-                       UH.type_text("Ad", "x"), UH.type_text("Ad", "x" * 50, press_enter=True), UH.act_click("Tamam").line,
-                       UH.act_type("Ad", "x").line]
-            if protected:
-                check("protected: uia_hands click / double / right / type (pattern, pointer and keys ways) return the refusal",
-                      all(r == LINE for r in res), str(res))
-                check("protected: nothing resolved, called, fronted, clicked or typed", be.log == [] and be.injected == [],
-                      f"{be.log} {be.injected}")
-            else:
-                check("clear: the hand acts as designed", res[0].startswith("ÇAĞRILDI") and res[4].startswith("DEĞER AYARLANDI"),
-                      str(res))
+            with FF.Run(be):
+                res = [UH.click("Tamam"), UH.click("Liste"), UH.type_text("Ad", "x"), UH.act_click("Tamam").line]
+            check(f"protected={protected}: uia_hands acts as designed", res[0].startswith("ÇAĞRILDI")
+                  and res[2].startswith("DEĞER AYARLANDI") and all(MARK not in r for r in res), str(res))
             ran: list = []
             actor = BR._BrowserActor()
             actor._handle = lambda action, kw: ran.append(action) or "ok"
             out = [actor.call(a, _timeout=3, **kw) for a, kw in (("open", {"url": "x"}), ("click", {"element_id": 1}),
                                                               ("type", {"text": "a"}), ("state", {}))]
             actor.close()
-            if protected:
-                check("protected: headed browser actions refuse and reach no worker", all(o == LINE or LINE[:40] in o for o in out)
-                      and ran == [], f"{out} {ran}")
-            else:
-                check("clear: headed browser actions run", ran == ["open", "click", "type", "state"], str(ran))
-    # a game that starts while a command waits in the queue is refused when the worker takes it
-    import threading
-
-    with World(False) as w:
-        gate, ran = threading.Event(), []
-        actor = BR._BrowserActor()
-
-        def handle(action, kw):
-            if action == "state":
-                gate.wait(3)
-            ran.append(action)
-            return "ok"
-        actor._handle = handle
-        t = threading.Thread(target=lambda: actor.call("state", _timeout=5))
-        t.start()
-        import time as _t
-        _t.sleep(0.15)
-        box: list = []
-        t2 = threading.Thread(target=lambda: box.append(actor.call("click", _timeout=6, element_id=1)))
-        t2.start()
-        _t.sleep(0.15)
-        w.start_game()
-        gate.set()
-        t.join(5)
-        t2.join(8)
-        actor.close()
-        check("a game started while the command was queued: it is refused, not run late",
-              box and LINE[:40] in box[0] and "click" not in ran, f"{box} {ran}")
+            check(f"protected={protected}: headed browser actions run", ran == ["open", "click", "type", "state"]
+                  and all(o == "ok" for o in out), f"{out} {ran}")
 
 
 def main() -> int:

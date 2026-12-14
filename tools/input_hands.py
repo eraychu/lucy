@@ -477,22 +477,9 @@ def _kill_reason() -> str:
         return ""
 
 
-def _protected_game(fresh: bool = False) -> str:
-    """HARD LIMIT (PLAY_LOOP_DESIGN AM-1): the name of the running kernel-anti-cheat-protected game, "" when none or when it
-    could not be read. While it is non-empty no input is injected into ANY window; there is no override. Tests swap this."""
-    try:
-        from perception import anticheat
-
-        return anticheat.protected_game(fresh)
-    except Exception:  # noqa: BLE001 — unreadable = not blocking (the SendInput error-87 fact covers the rest)
-        _swallowed()
-        return ""
-
-
 def _stopper(cancel_event, hands_free: bool = False):
     """`hands_free`: the live turn with a working hand sense. Eray's hands do not stop the call (the result reports what
-    they did instead, ADR-073); only the cancel event, the kill switch and the anti-cheat limit do (a protected game that
-    starts while a call runs stops it between two events; what the call pressed is still released)."""
+    they did instead, ADR-073); only the cancel event and the kill switch do (what the call pressed is still released)."""
     guard = None
     if not hands_free:
         try:
@@ -506,9 +493,6 @@ def _stopper(cancel_event, hands_free: bool = False):
         k = _kill_reason()
         if k:
             return k
-        game = _protected_game()
-        if game:
-            return f"çekirdek hile korumalı bir oyun açık ({game}); girdi durduruldu"
         return guard.check() if guard is not None else ""
 
     return why
@@ -801,10 +785,6 @@ class Runner:
     def cursor_back(self, back: tuple) -> None:
         """The pointer is shared with Eray: after a positioned click it goes back where it was, a moment later (an app
         that reads the pointer while it handles the click still finds it on the clicked point)."""
-        game = _protected_game()
-        if game:   # anti-cheat limit: a pointer warp is input too (key / button releases are not: they remove input)
-            self.note(f"imleç eski yerine döndürülmedi: çekirdek hile korumalı bir oyun açık ({game})")
-            return
         _sleep(RETURN_DWELL_SEC)
         with _own():
             BACKEND.move_abs(int(back[0]), int(back[1]))
@@ -1024,9 +1004,6 @@ def _give_back(his: tuple, post: tuple) -> str:
     """After the call: when it moved the foreground away from the window Eray was using, give it back. -> a fact line."""
     if not his[0] or post[0] == his[0]:
         return ""
-    game = _protected_game()
-    if game:   # anti-cheat limit: taking the foreground (a synthetic key + SetForegroundWindow) is input too
-        return f" | ön pencere geri verilmedi: çekirdek hile korumalı bir oyun açık ({game})"
     try:
         ok = _refront(his[0])
     except Exception:  # noqa: BLE001
@@ -1194,16 +1171,7 @@ def _session(window: str, cancel_event, body, nothing: str, at: tuple | None = N
     """Front the window (when named), run `body(runner)` and always release what it pressed. `at` = the desktop point of a
     positioned click (the screen fact then also reads a box around it). One keyboard focus is shared with Eray: when his
     own hands were on the keyboard / mouse just before the call and the call moved the foreground, it is handed back to
-    his window at the end (`stay`: not handed back).
-
-    HARD LIMIT first (PLAY_LOOP_DESIGN AM-1, Eray's account must never be put at risk): while a kernel-anti-cheat-protected
-    game is running nothing is sent to ANY window and nothing is fronted. No key, no environment variable, no flag skips
-    this. What is already held is still released: `release_all_held` and the watchdog remove input, they never add it."""
-    game = _protected_game(fresh=True)
-    if game:
-        from perception import anticheat
-
-        return anticheat.refusal_line(game)
+    his window at the end (`stay`: not handed back)."""
     his = (0, "") if stay else _his_window()
     if window:
         try:

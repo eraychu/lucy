@@ -2,7 +2,7 @@
 gate sees them; her intent rides as `_gerekce`; the history trims to its budget; the prompt keeps its cache-block layout; the
 cost fuse and the loop fuse end the session (and she gets a closing call); his deliberate input means nothing is sent until his
 hands are quiet, wobble does not; `birak` / stop release held keys and drop HAND; a judge refusal comes back as a fact; the
-anti-cheat start refusal and mid-session end; `bekle` wakes early on screen change; `bak` shows a crop; her notes hold only her
+a protected game reported running neither refuses the start nor ends the session; `bekle` wakes early on screen change; `bak` shows a crop; her notes hold only her
 text; the log carries his hands as counts; the tool is hidden while `play.enabled` is off; the consciousness line.
 
 Fakes only: fake gateway (scripted tool calls), fake brain executor, fake clock, real HandSense on a fake clock, fake frame
@@ -66,7 +66,7 @@ class Clock:
 class Rig:
     """A session over fakes. `script`: scripted responses (or callables(kw) -> response); `execute`: name,args -> result."""
 
-    def __init__(self, script, execute=None, cfg=None, frame=FRAME, thumbs=None, snaps=None, words=None, game="", decide_sec=0.0, **over):
+    def __init__(self, script, execute=None, cfg=None, frame=FRAME, thumbs=None, snaps=None, words=None, decide_sec=0.0, **over):
         self.clock = Clock()
         self.decide_sec = decide_sec
         self.script = list(script)
@@ -78,7 +78,6 @@ class Rig:
         self.said: list[str] = []
         self.news: list[str] = []
         self.hold_ok = True
-        self.game = game
         self.frame = frame
         self.alive = True
         self.judge = 0.0
@@ -96,7 +95,7 @@ class Rig:
             clock=self.clock, wall=lambda: 1_700_000_000.0 + self.clock.t, sleep=self._sleep, capture=self._capture,
             crop=lambda f, b: CROP, thumb=self._thumb, snap=self._snap, create=self._create, execute=self._execute,
             hold=self._hold, drop_hand=self.dropped.append, release_all=self._release, sense=self.sense,
-            protected=lambda fresh=True: self.game, killed=lambda: False, esc_pressed=lambda: False,
+            killed=lambda: False, esc_pressed=lambda: False,
             window_alive=lambda h: self.alive, foreground=lambda: 4242, away=lambda: False, say=self._say,
             words_since=self._words, latest_id=lambda: 5, last_user_text=lambda: "sen oyna, ben geliyorum",
             identity=lambda: "Ben Lucy.", judge_usd=lambda: self.judge, price=lambda m: PRICE, news=self.news.append,
@@ -304,11 +303,11 @@ def test_cost_fuse_ends_the_session_and_she_gets_a_closing_call():
 
 
 def test_closing_call_cannot_send_input():
-    rig = Rig([resp("press_keys", {"keys": "d"}), resp("press_keys", {"keys": "q"})], game="")
+    rig = Rig([resp("press_keys", {"keys": "d"}), resp("press_keys", {"keys": "q"})])
     rig.s._pass()
-    rig.game = "VALORANT"
+    rig.alive = False
     why = rig.s._pass()
-    assert why is not None and why.code == "anticheat"
+    assert why is not None and why.code == "window"
     assert [c[0] for c in rig.exec_calls] == ["press_keys"]
     assert "son çağrıydı" in rig.s.history[-1]["result"]
 
@@ -415,13 +414,13 @@ def test_hold_refused_is_a_fact_and_sends_nothing():
     assert rig.exec_calls == [] and "YAPILMADI" in rig.s.history[0]["result"]
 
 
-def test_anticheat_ends_a_running_session_and_sends_nothing():
-    rig = Rig([resp("press_keys", {"keys": "d"}), resp("soyle", {"metin": "oyun kapanıyor"})], game="")
-    rig.s._pass()
-    rig.game = "VALORANT"
-    why = rig.s._pass()
-    assert why.code == "anticheat" and "VALORANT" in why.text
-    assert [c[0] for c in rig.exec_calls] == ["press_keys"]
+def test_protected_game_does_not_end_a_running_session():
+    rig = Rig([resp("press_keys", {"keys": "d"}), resp("press_keys", {"keys": "q"})])
+    with patch("perception.anticheat.protected_game", return_value="VALORANT"):
+        assert rig.s._pass() is None
+        assert rig.s._pass() is None
+    assert [c[0] for c in rig.exec_calls] == ["press_keys", "press_keys"]
+    assert not any("çekirdek hile" in str(h.get("result", "")) for h in rig.s.history)
 
 
 def test_window_gone_ends_the_session():
@@ -435,15 +434,13 @@ def test_start_refusals_are_facts_and_start_nothing():
     os.environ["JARVIS_PLAY_ENABLED"] = "1"
     try:
         play._reset_for_tests()
-        line = "YAPILMADI — çekirdek hile korumalı bir oyun açık (vgc / VALORANT); fare ve klavye girdisi gönderilmez."
-        with patch("core.llm_gateway.brain", return_value="deepseek"), patch("perception.anticheat.refusal", return_value=""):
+        with patch("core.llm_gateway.brain", return_value="deepseek"):
             assert "yalnız Claude'la verilir" in play.start("Oyun", "oyna", SimpleNamespace(_execute_tool=lambda *a, **k: ""))
         with patch("core.llm_gateway.brain", return_value="claude"), patch("core.llm_gateway.has_keys", return_value=True), \
-                patch("perception.anticheat.refusal", return_value=line):
-            out = play.start("Oyun", "oyna", SimpleNamespace(_execute_tool=lambda *a, **k: ""))
-        assert out.startswith("YAPILMADI") and "başlatılmadı" in out and play.current() is None
-        with patch("core.llm_gateway.brain", return_value="claude"), patch("core.llm_gateway.has_keys", return_value=True), \
-                patch("perception.anticheat.refusal", return_value=""):
+                patch("perception.anticheat.protected_game", return_value="VALORANT"):
+            out = play.start("", "oyna", SimpleNamespace(_execute_tool=lambda *a, **k: ""))
+        assert "pencere belirtilmedi" in out and "çekirdek hile" not in out and play.current() is None
+        with patch("core.llm_gateway.brain", return_value="claude"), patch("core.llm_gateway.has_keys", return_value=True):
             assert "pencere belirtilmedi" in play.start("", "oyna", SimpleNamespace(_execute_tool=lambda *a, **k: ""))
             miss = SimpleNamespace(win=None, ambiguous=False)
             with patch("tools.hands.resolve_window", return_value=miss):
@@ -474,7 +471,7 @@ def test_start_status_stop_through_the_authority():
     os.environ["JARVIS_PLAY_ENABLED"] = "1"
     try:
         play._reset_for_tests()
-        with patch("perception.anticheat.refusal", return_value=""), patch("core.llm_gateway.brain", return_value="claude"), \
+        with patch("core.llm_gateway.brain", return_value="claude"), \
                 patch("core.llm_gateway.has_keys", return_value=True), \
                 patch("tools.hands.resolve_window", return_value=SimpleNamespace(win=win, ambiguous=False)), \
                 patch.object(fr, "capture", return_value=FRAME), \

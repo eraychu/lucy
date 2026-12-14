@@ -57,7 +57,7 @@ def _on_end(rec: dict) -> None:
 
 def start(window: str, niyet: str, brain, provenance_rec: dict | None = None, *, deps=None) -> str:
     """Start a session on the named window. Returns the result FACTS (what the window is, whether a frame could be taken, her
-    notes for this exe, the measured step length, the anti-cheat fact). Refusals are facts too; nothing is started then.
+    notes for this exe, the measured step length)). Refusals are facts too; nothing is started then.
     `deps`: tests only (a `core.play.session.Deps`)."""
     from core import config
     from core.play import frame as fr
@@ -70,11 +70,6 @@ def start(window: str, niyet: str, brain, provenance_rec: dict | None = None, *,
         cur = current()
         if cur is not None:
             return "Zaten bir oyun oturumu sürüyor: " + _describe(cur.snapshot())
-    from perception import anticheat
-
-    refusal = anticheat.refusal(fresh=True)
-    if refusal:
-        return refusal + " Oyun oturumu başlatılmadı."
     from core import llm_gateway
 
     if llm_gateway.brain() != "claude" or not llm_gateway.has_keys("anthropic"):

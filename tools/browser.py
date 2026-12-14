@@ -124,24 +124,9 @@ def last_dom() -> dict | None:
                 "items": [dict(i) for i in _LAST_DOM["items"]], "frames": [dict(f) for f in _LAST_DOM["frames"]]}
 
 
-# Actions that put a window on screen or act on the visible page of Lucy's headed browser: refused while a kernel-anti-cheat-
-# protected game runs (PLAY_LOOP_DESIGN AM-1, F2). Headless `render` / URL `download`, `read` and `close` have no window.
+# Actions that put a window on screen or act on the visible page of Lucy's headed browser (the focus-free proof covers them).
+# Headless `render` / URL `download`, `read` and `close` have no window.
 _HEADED_ACTIONS = frozenset({"open", "state", "click", "type", "scroll", "back"})
-
-
-def _game_refusal(action: str, kwargs: dict, fresh: bool) -> str:
-    """"" or the anti-cheat refusal line for a headed action; the entry of a call reads fresh, a queued one reuses the
-    sensor's ~1 s reading. Unreadable = "" (not blocking). No override."""
-    if action not in _HEADED_ACTIONS and not (action == "download" and kwargs.get("element_id") is not None):
-        return ""
-    try:
-        from perception import anticheat
-
-        game = anticheat.protected_game(fresh)
-        return anticheat.refusal_line(game, "Tarayıcı penceresi açılmadı, sayfaya eylem yapılmadı.") if game else ""
-    except Exception:  # noqa: BLE001
-        _swallowed()
-        return ""
 
 
 class _Proof:
@@ -176,7 +161,7 @@ def _focus_free() -> bool:
 
 class _BrowserActor:
     def __init__(self, headed: bool = True):
-        self._headed = headed   # False = the headless background actor (no window, no anti-cheat gate)
+        self._headed = headed   # False = the headless background actor (no window)
         self._cmd_q = queue.Queue()
         self._thread = None
         self._lock = threading.Lock()
@@ -488,12 +473,6 @@ class _BrowserActor:
                 self._cmd_q.task_done()
                 break
             action, kwargs, done_ev, box = item
-            late = _game_refusal(action, kwargs, fresh=False) if self._headed else ""
-            if late:   # a game started while the command waited in the queue
-                box["res"] = late
-                done_ev.set()
-                self._cmd_q.task_done()
-                continue
             if box.get("abandoned"):
                 # The caller timed out and was told so: running it now would act on a page state nobody is
                 # looking at (a stale click/type), so it is dropped, never run late.
@@ -509,10 +488,6 @@ class _BrowserActor:
                 self._cmd_q.task_done()
 
     def call(self, action, _timeout: float = 35.0, **kwargs):
-        if self._headed:
-            block = _game_refusal(action, kwargs, fresh=True)
-            if block:   # before the worker, the launch or any page action
-                return block
         proof = None
         if self._headed and action in _HEADED_ACTIONS and _focus_free():
             try:

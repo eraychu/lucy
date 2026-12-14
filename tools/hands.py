@@ -35,7 +35,6 @@ KEYBOARD_TOOLS = ("type", "press")   # without an explicit window they must not 
 REPORTED_TOOLS = WINDOW_FIELD_TOOLS + ("tap", "focus")
 # Every helper-MCP tool that injects input or takes the foreground (the MCP's full list is click, drag, find, focus,
 # indicator, move, press, read_text, screenshot, scroll, see, tap, type, ui_tree, wait, windows; the rest only read).
-# The anti-cheat hard limit (PLAY_LOOP_DESIGN AM-1) refuses exactly these while a protected game runs.
 INPUT_TOOLS = POINTER_TOOLS + KEYBOARD_TOOLS + ("tap", "focus")
 TARGET_TOOLS = ("ui_tree", "find", "tap", "wait")   # the MCP addresses these by title substring or pid, never by handle
 _SETTLE_SEC = 0.6   # engineering: how long a restoring editor gets to load its session before the readback
@@ -43,11 +42,6 @@ CAPTURE_TOOLS = ("read_text", "screenshot", "see")   # the MCP captures only the
 
 
 _MOUSE_UP_FLAGS = 0x0004 | 0x0010 | 0x0040 | 0x0100   # MOUSEEVENTF_LEFTUP | RIGHTUP | MIDDLEUP | XUP
-
-
-class InputRefused(RuntimeError):
-    """The anti-cheat hard limit (PLAY_LOOP_DESIGN AM-1) refused an injection / foreground grab. `str(exc)` is the fact
-    line (`YAPILMADI — çekirdek hile korumalı bir oyun açık (...)`) the caller returns as its result."""
 
 
 @dataclass(frozen=True)
@@ -269,15 +263,7 @@ class Win32Backend:
         out.sort(key=lambda m: (not m[4], m[0], m[1]))
         return out
 
-    def _guard(self) -> None:
-        """HARD LIMIT (PLAY_LOOP_DESIGN AM-1) at the lowest layer: while a kernel-anti-cheat-protected game runs, nothing
-        here injects input or takes the foreground, whoever the caller is. `InputRefused` carries the fact line."""
-        block = _anticheat_refusal()
-        if block:
-            raise InputRefused(block)
-
     def activate(self, h, aggressive=False) -> None:
-        self._guard()   # the synthetic F24 + SetForegroundWindow below are input and a foreground grab
         u = self.u
         if u.IsIconic(h):
             u.ShowWindow(h, 9)   # SW_RESTORE
@@ -356,7 +342,6 @@ class Win32Backend:
 
     # --- pointer
     def set_cursor(self, x, y) -> tuple:
-        self._guard()   # a pointer warp is input too (`tools/input_hands.py` checks first and so never reaches this)
         with self.dpi():
             self.u.SetCursorPos(int(x), int(y))
             p = self.w.POINT()
@@ -364,10 +349,6 @@ class Win32Backend:
             return (int(p.x), int(p.y))
 
     def mouse(self, flags, data=0) -> None:
-        # Releasing never adds input: a button-UP-only event always goes through (a drag that started before a game
-        # appeared must still let go). Down / move / wheel events are guarded.
-        if int(flags) & ~_MOUSE_UP_FLAGS:
-            self._guard()
         self.u.mouse_event(flags, 0, 0, data, 0)
 
     def sleep(self, s) -> None:
@@ -658,8 +639,6 @@ def focus_resolved(win, settle=0.9) -> tuple:
     while True:
         try:
             BACKEND.activate(win.hwnd, aggressive=attempt > 0)
-        except InputRefused as refused:   # anti-cheat hard limit: the real reason, not "Windows odağı vermedi"
-            return win, False, str(refused)
         except Exception:  # noqa: BLE001
             _swallowed()
         attempt += 1
@@ -834,9 +813,6 @@ def pointer_local(name, args) -> tuple:
     """click / move / drag / scroll at virtual-desktop points. -> (text, is_error)."""
     from core.task_engine.resources import own_input
 
-    block = _anticheat_refusal()
-    if block:   # HARD LIMIT (AM-1): callers other than `run` (which checks first) reach no pointer either
-        return block, True
     b = BACKEND
     mons = b.monitors()
 
@@ -1177,30 +1153,6 @@ def _windows_listing(raw, name, args, available) -> dict:
     return res if not block and not is_err else _reply(out, is_err)
 
 
-def _anticheat_refusal() -> str:
-    """HARD LIMIT (PLAY_LOOP_DESIGN AM-1): "" or the fact line saying a kernel-anti-cheat-protected game is running, so no
-    input is sent to any window. Unreadable = "" (not blocking). Tests swap this."""
-    try:
-        from perception import anticheat
-
-        return anticheat.refusal(fresh=True)
-    except Exception:  # noqa: BLE001
-        _swallowed()
-        return ""
-
-
-def _anticheat_refusal_cached() -> str:
-    """Same as `_anticheat_refusal` but reuses the sensor's ~1 s reading: for the events INSIDE a running call (the entry
-    of a call reads fresh). Tests swap this."""
-    try:
-        from perception import anticheat
-
-        return anticheat.refusal(fresh=False)
-    except Exception:  # noqa: BLE001
-        _swallowed()
-        return ""
-
-
 def run(name, arguments, raw, available=()) -> dict:
     """Run one MCP tool call through the hands layer. `raw(name, args)` is the plain MCP call. Always returns an MCP
     result dict (never raises); input tools get a state line appended, failures are structured."""
@@ -1211,10 +1163,6 @@ def run(name, arguments, raw, available=()) -> dict:
         return _windows_listing(raw, name, args, available)
     if name not in REPORTED_TOOLS and name not in TARGET_TOOLS:
         return raw(name, args)
-    if name in INPUT_TOOLS:
-        block = _anticheat_refusal()
-        if block:   # HARD LIMIT, before anything is resolved, fronted or sent; no override
-            return _reply(block, True)
     pre = foreground_win()
     target = None
     if name in TARGET_TOOLS:

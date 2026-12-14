@@ -42,8 +42,6 @@ _SW_MINIMIZE = 6
 _SW_MAXIMIZE = 3
 _SW_RESTORE = 9
 _SW_SHOWMINNOACTIVE = 7
-_SW_SHOWNOACTIVATE = 4
-_ACTIVATING = frozenset({1, 3, 5, 6, 9, 10})   # SHOWNORMAL, MAXIMIZE, SHOW, MINIMIZE (activates the next window), RESTORE, SHOWDEFAULT
 _WM_CLOSE = 0x0010
 _SWP_NOZORDER = 0x0004
 _SWP_NOACTIVATE = 0x0010
@@ -101,24 +99,8 @@ class WinOps:
         return "maximized" if self.u.IsZoomed(h) else "normal"
 
     def show(self, h, cmd) -> str:
-        """Send a ShowWindow command. "" = sent. HARD LIMIT (PLAY_LOOP_DESIGN AM-1): while a protected game runs no command
-        may ACTIVATE a window (that takes the foreground from the game): restore / show-normal / show / default become
-        SW_SHOWNOACTIVATE, minimize becomes SW_SHOWMINNOACTIVE, and maximize is not sent (it always activates); the
-        returned text is the refusal fact then."""
-        sent = cmd
-        if cmd in _ACTIVATING:
-            try:
-                from perception import anticheat
-
-                game = anticheat.protected_game(fresh=True)
-            except Exception:  # noqa: BLE001 — an unreadable sensor never blocks
-                game = ""
-            if game:
-                if cmd == _SW_MAXIMIZE:
-                    return anticheat.refusal_line(game, "Pencereyi büyütmek onu etkinleştirir (odak oyundan alınır); "
-                                                        "gönderilmedi.")
-                sent = _SW_SHOWMINNOACTIVE if cmd == _SW_MINIMIZE else _SW_SHOWNOACTIVATE
-        self.u.ShowWindowAsync(h, sent)
+        """Send a ShowWindow command. "" = sent."""
+        self.u.ShowWindowAsync(h, cmd)
         return ""
 
     def rect(self, h) -> tuple:
@@ -382,24 +364,10 @@ def _own_refusal(win) -> str:
             "Başka bir pencere seç.")
 
 
-def _is_game(win) -> bool:
-    """The window belongs to the running kernel-anti-cheat-protected game (by process name)."""
-    try:
-        from perception import anticheat
-
-        return anticheat.is_game_process(getattr(win, "proc", ""), fresh=True)
-    except Exception:  # noqa: BLE001 — unreadable = not recognised
-        return False
-
-
 def _refused(win) -> str:
-    """"" or why the hands never touch this window: Lucy's own window, or the protected game itself (HARD LIMIT: no
-    message, no close, no move / resize / minimize is sent to a game that runs under a kernel anti-cheat)."""
+    """"" or why the hands never touch this window: Lucy's own window."""
     if _is_own(win):
         return _own_refusal(win)
-    if _is_game(win):
-        return (f"YAPILMADI: «{_short(win.title)}» korumalı oyunun penceresi ({win.proc}); ona ileti göndermem, "
-                "küçültmem/taşımam/kapatmam. Oyunu Eray kendisi yönetir.")
     return ""
 
 
@@ -427,9 +395,7 @@ def _change_state(args: dict, want_cmd, want_states, verb: str, name: str, actio
     before = OPS.state(win.hwnd)
     if before in want_states:
         return f"ZATEN {verb}: «{_short(win.title)}» ({_STATE_TR.get(before, before)}); bir şey değiştirmedim."
-    not_sent = OPS.show(win.hwnd, want_cmd)
-    if isinstance(not_sent, str) and not_sent:   # a protected game runs and this command would take the foreground
-        return not_sent
+    OPS.show(win.hwnd, want_cmd)
     after = _wait_state(win.hwnd, want_states)
     if after in want_states:
         return (f"{name} (doğrulandı): «{_short(win.title)}» 0x{win.hwnd:X} — önce {_STATE_TR.get(before, before)}, "
@@ -542,9 +508,7 @@ def _to_monitor(args: dict, action: str):
     OPS.set_frame(win.hwnd, x, y, wd, ht)
     msg = _verify_frame(win, (x, y, x + wd, y + ht), start_rect, prev)
     if prev == "maximized" and msg.startswith("YERLEŞTİ"):
-        not_sent = OPS.show(win.hwnd, _SW_MAXIMIZE)
-        if isinstance(not_sent, str) and not_sent:   # protected game: maximize would activate the window
-            return msg + " Önceden ekranı kaplıyordu; yeniden kaplatmadım: " + not_sent
+        OPS.show(win.hwnd, _SW_MAXIMIZE)
         after = _wait_state(win.hwnd, ("maximized",))
         end_mon = _monitor_of(OPS.rect(win.hwnd))
         if after == "maximized" and end_mon == n:
@@ -577,7 +541,7 @@ def _snap(args: dict, action: str):
 
 
 def _show_desktop(args: dict, action: str = ""):
-    todo = [x for x in _real_windows() if not _is_own(x) and not _is_game(x) and OPS.state(x.hwnd) != "minimized"]
+    todo = [x for x in _real_windows() if not _is_own(x) and OPS.state(x.hwnd) != "minimized"]
     if not todo:
         return "Küçültülecek açık pencere yok (hepsi zaten küçültülmüş ya da yalnız Lucy'nin kendi pencereleri açık)."
     for x in todo:   # z-order, topmost first

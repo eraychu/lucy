@@ -18,8 +18,7 @@ of the input hands. `Invoke` returns nothing: without a visible change the line 
 
 Engineering limits (not behaviour): every UIA call runs in ONE daemon worker thread (COM objects stay in the thread that made
 them) and is waited `hands.uia_call_wait_sec`; a modal-opening `Invoke` blocks, then the result says "still running" and
-what the process's windows show. The anti-cheat hard limit (PLAY_LOOP_DESIGN AM-1) refuses EVERY way first: some providers
-synthesise a real click behind a pattern call. No key, flag or environment variable skips it.
+what the process's windows show.
 Never raises into the turn. All OS access goes through `BACKEND` (tests swap in a fake).
 """
 from __future__ import annotations
@@ -508,17 +507,6 @@ def _cfg(key: str, default):
         return default
 
 
-def _anticheat() -> str:
-    """HARD LIMIT (AM-1): "" or the refusal line. Fresh read at the entry of every call; no override."""
-    try:
-        from tools import hands
-
-        return hands._anticheat_refusal()
-    except Exception:  # noqa: BLE001
-        _swallowed()
-        return ""
-
-
 def _snapshot(be, state=None, wins=None) -> dict:
     return {"state": state, "wins": wins, "cursor": be.cursor(), "fg": be.foreground()}
 
@@ -594,9 +582,6 @@ def _early(be, wait: float, run: _Run, done: bool, exc, what: str) -> Outcome | 
 # ----------------------------------------------------------------------------- click
 def act_click(target_name: str, double: bool = False, right: bool = False, window: str = "") -> Outcome:
     """Ways 1-2 for a click. handled True: the line is the result (done, failed or refused); handled False: no focus-free way."""
-    block = _anticheat()
-    if block:   # before anything is resolved, called or read
-        return Outcome(True, block)
     be = BACKEND
     kill = be.kill_reason()
     if kill:
@@ -743,9 +728,6 @@ def _norm(text: str) -> str:
 def act_type(target_name: str, text: str, press_enter: bool = False, clear_first: bool = True,
              window: str = "") -> Outcome:
     """Way 1 for typing: ValuePattern.SetValue + read-back. handled False: keyboard way."""
-    block = _anticheat()
-    if block:
-        return Outcome(True, block)
     be = BACKEND
     kill = be.kill_reason()
     if kill:

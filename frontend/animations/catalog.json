@@ -23,8 +23,11 @@
   "animations/vrma_gen/mixamo/Catwalk Walk.vrma",
   "animations/vrma_gen/mixamo/Cross Punch.vrma",
   "animations/vrma_gen/mixamo/Flying Kick.vrma",
+  "animations/vrma_gen/mixamo/Gestures Pack Basic/weight shift.vrma",
   "animations/vrma_gen/mixamo/Goofy Running.vrma",
+  "animations/vrma_gen/mixamo/Happy.vrma",
   "animations/vrma_gen/mixamo/Kiss.vrma",
+  "animations/vrma_gen/mixamo/Look Around.vrma",
   "animations/vrma_gen/mixamo/Loser.vrma",
   "animations/vrma_gen/mixamo/Punch Combo.vrma",
   "animations/vrma_gen/mixamo/Running Forward Flip.vrma",
@@ -462,11 +465,10 @@
    "duration": 11.0,
    "family": "mixamo",
    "roles": [
-    "eylem",
-    "etkileşim"
+    "eylem"
    ],
    "loop": false,
-   "layer": "upper",
+   "layer": "full",
    "root_motion": true,
    "bones": 52,
    "pose_start": "ayakta",
@@ -474,8 +476,7 @@
    "hips_start": 0.975,
    "hips_end": 0.975,
    "used_in": [
-    "avatar.js:CLIPS",
-    "interactionController.js:MOOD_HAPPY_POOL"
+    "avatar.js:CLIPS"
    ]
   },
   "animations/vrma_gen/mixamo/Bicycle Crunch.vrma": {
@@ -782,7 +783,6 @@
    "family": "mixamo jest paketi",
    "roles": [
     "eylem",
-    "boşta koreografi",
     "konuşma jesti"
    ],
    "loop": false,
@@ -795,7 +795,6 @@
    "hips_end": 0.991,
    "used_in": [
     "avatar.js:CLIPS",
-    "idleChoreography.js:BEHAVIORS",
     "speechGesture.js:POOLS"
    ]
   },
@@ -860,9 +859,7 @@
    "name": "weight shift",
    "duration": 9.433,
    "family": "mixamo jest paketi",
-   "roles": [
-    "boşta koreografi"
-   ],
+   "roles": [],
    "loop": false,
    "layer": "full",
    "root_motion": true,
@@ -871,9 +868,7 @@
    "pose_end": "ayakta",
    "hips_start": 0.991,
    "hips_end": 0.991,
-   "used_in": [
-    "idleChoreography.js:BEHAVIORS"
-   ]
+   "used_in": []
   },
   "animations/vrma_gen/mixamo/Goofy Running.vrma": {
    "name": "Goofy Running",
@@ -894,20 +889,16 @@
    "name": "Happy",
    "duration": 10.0,
    "family": "mixamo",
-   "roles": [
-    "etkileşim"
-   ],
+   "roles": [],
    "loop": false,
-   "layer": "upper",
+   "layer": "full",
    "root_motion": true,
    "bones": 52,
    "pose_start": "ayakta",
    "pose_end": "ayakta",
    "hips_start": 0.975,
    "hips_end": 0.975,
-   "used_in": [
-    "interactionController.js:MOOD_HAPPY_POOL"
-   ]
+   "used_in": []
   },
   "animations/vrma_gen/mixamo/Idle.vrma": {
    "name": "Idle",
@@ -970,9 +961,7 @@
    "name": "Look Around",
    "duration": 13.333,
    "family": "mixamo",
-   "roles": [
-    "boşta koreografi"
-   ],
+   "roles": [],
    "loop": false,
    "layer": "full",
    "root_motion": true,
@@ -981,9 +970,7 @@
    "pose_end": "ayakta",
    "hips_start": 0.991,
    "hips_end": 0.991,
-   "used_in": [
-    "idleChoreography.js:BEHAVIORS"
-   ]
+   "used_in": []
   },
   "animations/vrma_gen/mixamo/Loser.vrma": {
    "name": "Loser",

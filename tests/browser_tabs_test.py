@@ -16,8 +16,6 @@ if str(ROOT) not in sys.path:
 os.environ.setdefault("JARVIS_LOG_DIR", tempfile.mkdtemp(prefix="jarvis_test_logs_"))
 
 from tools import hands  # noqa: E402
-hands._anticheat_refusal = lambda: ""   # never read the real machine's anti-cheat state (a running game would refuse input)
-hands._anticheat_refusal_cached = lambda: ""
 
 PASS = 0
 

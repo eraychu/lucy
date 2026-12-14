@@ -6,11 +6,11 @@ ONE hand she named. No timer decides her behaviour; the numbers here are enginee
 
 What the code is (ADR-073): a sense (frame, his hands as kinds and counts, his words, the cost), a hand (the input hands
 go through the brain's normal gated executor: red-line gate, K17, kill switch, loop fuse; `bak` / `bekle` / `oyun_notu` /
-`soyle` / `birak`), engineering (HAND hold per step, cost fuse, log) and hard limits (anti-cheat, kill switch, Esc).
+`soyle` / `birak`), engineering (HAND hold per step, cost fuse, log) and hard limits (kill switch, Esc).
 It never picks her move and writes nothing into her notes.
 
 Hard stops, checked before every pass: stop requested (her `play_session stop` / `birak`), kill switch, Eray's physical
-Esc, a kernel-anti-cheat-protected game running (AM-1: the session ends and no input is sent to ANY window), the game
+Esc, the game
 window gone, the loop fuse, the cost fuse. His deliberate physical input is a collision, not a stop: held keys are released,
 nothing is sent until his hands have been quiet `play.collision_quiet_sec`, then she is told what his hands did and decides.
 """
@@ -31,7 +31,7 @@ from core.play import prompt as play_prompt
 from core.play import tools as play_tools
 
 LAST_CALL_HANDS = ("oyun_notu", "soyle", "birak")   # the closing call can write, speak or end; it cannot send input
-LAST_CALL_CODES = frozenset({"cost", "fuse", "anticheat", "window"})   # ends the code knows about in advance
+LAST_CALL_CODES = frozenset({"cost", "fuse", "window"})   # ends the code knows about in advance
 WAIT_TICK_SEC = 0.5          # engineering: how often `bekle` looks at the screen
 QUIET_TICK_SEC = 0.1         # engineering: poll step while his hands are on the keyboard
 DECIDE_TIMEOUT_SEC = 30.0    # engineering: one decide call
@@ -47,7 +47,7 @@ STORE_CLIENTS = frozenset({"steamwebhelper.exe", "steam.exe", "epicgameslauncher
 
 @dataclass
 class Why:
-    """Why a session ends. `code`: cancel | stop | birak | kill | esc | anticheat | window | fuse | cost | error."""
+    """Why a session ends. `code`: cancel | stop | birak | kill | esc | window | fuse | cost | error."""
     code: str
     text: str
 
@@ -82,7 +82,6 @@ class Deps:
     drop_hand: Callable[[str], None]
     release_all: Callable[[], list]
     sense: Any                                           # perception.hand_sense.HandSense or None
-    protected: Callable[[bool], str]                     # (fresh) -> kernel anti-cheat fact: "" or the name
     killed: Callable[[], bool]
     esc_pressed: Callable[[], bool]
     window_alive: Callable[[int], bool]
@@ -179,11 +178,6 @@ def real_deps(brain: Any, provenance_rec: dict | None, cancel: threading.Event, 
             _swallowed()
             return None
 
-    def _protected(fresh: bool = True) -> str:
-        from perception import anticheat
-
-        return anticheat.protected_game(fresh)
-
     def _killed() -> bool:
         from soul import safety_shield
 
@@ -271,7 +265,7 @@ def real_deps(brain: Any, provenance_rec: dict | None, cancel: threading.Event, 
     return Deps(
         clock=time.monotonic, wall=time.time, sleep=_sleep, capture=fr.capture, crop=fr.crop, thumb=_thumb, snap=_snap,
         create=_create, execute=_execute, hold=_hold, drop_hand=_drop, release_all=_release, sense=_sense(),
-        protected=_protected, killed=_killed, esc_pressed=_esc, window_alive=_alive, foreground=_fg, away=_away,
+        killed=_killed, esc_pressed=_esc, window_alive=_alive, foreground=_fg, away=_away,
         say=_say, words_since=_words, latest_id=_latest, last_user_text=_last_user, identity=_identity, judge_usd=_judge_usd, price=_price,
         news=_news, scope=_scope, cfg=config.get, log_dir=data_paths.log_dir() / "play", frames_dir=frames_dir)
 
@@ -473,9 +467,6 @@ class PlaySession(threading.Thread):
             return Why("kill", "acil durdurma basıldı")
         if d.esc_pressed():
             return Why("esc", "Eray Esc'ye bastı (acil durdurma)")
-        game = d.protected(fresh)
-        if game:
-            return Why("anticheat", f"çekirdek hile korumalı bir oyun açık ({game})")
         if not d.window_alive(self.hwnd):
             return Why("window", "oyun penceresi kapandı")
         v = self.fuse.check()
@@ -767,11 +758,6 @@ class PlaySession(threading.Thread):
         from core.brain_util import fused_call
 
         d = self.d
-        game = d.protected(True)
-        if game:
-            from perception import anticheat
-
-            return anticheat.refusal_line(game)
         if dec.para is not False and play_tools.confirming(dec.name, dec.args):
             return self._fused_text(dec.name, dec.args, "YAPILMADI — para_yuzeyi " + ("true verdin" if dec.para else "vermedin")
                                     + f"; {dec.name} çağrısı tık, yazı, input_sequence ya da Enter/Space içeriyor ve gönderilmedi "

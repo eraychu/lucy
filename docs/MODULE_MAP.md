@@ -315,7 +315,7 @@
 ## Added 2026-12-13 (code + fake tests; not live-checked)
 | Feature | File |
 |---|---|
-| Kernel anti-cheat fact (read-only; no injected input while a protected game runs) | `perception/anticheat.py` |
+| Kernel anti-cheat fact (read-only sense: "he is playing X"; the input lock was lifted 2026-12-15 on Eray's word) | `perception/anticheat.py` |
 | What changed on screen since a basis frame (living speech sense) | `perception/scene_since.py` |
 | Mid-line decision for living speech (repeat / replace / silence) | `core/living_speech.py` |
 | Look rides with the turn (screen glance started with the plan) | `core/turn/look_ahead.py` |

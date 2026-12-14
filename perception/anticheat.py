@@ -1,5 +1,5 @@
-"""Kernel anti-cheat sense: "a protected game is running right now" (PLAY_LOOP_DESIGN AM-1, a HARD LIMIT Eray set so his
-account is never put at risk; not a decision about Lucy's behaviour).
+"""Kernel anti-cheat sense: "a protected game is running right now". A FACT her mind reads ("he is playing X"); it blocks
+nothing (Eray 2026-12-15: no game-specific rule, no restriction; whether she acts is her decision).
 
 Read-only. Two reads, and neither opens a handle to any game:
 - the Service Control Manager's status of named services (`OpenSCManager` + `QueryServiceStatusEx`; the service is only
@@ -12,27 +12,24 @@ Two tables (sensor data like a signature table, not a game list in her mind):
 - ALWAYS-ON services run from boot (Riot Vanguard `vgc`) even with no game open: the service running AND one of the process
   names it guards (prefixes, case-insensitive) running = a protected game is running. `vgc` alone is NOT a game.
 The built-in tables below are a floor: the config keys `play.kernel_ac_on_demand` / `play.kernel_ac_guarded` (JSON text)
-can only ADD entries, so no setting or environment variable can switch the limit off (Eray loosens it by his own word,
-in code, or not at all).
+can ADD entries (sensor tables, not a rule).
 
 API
 - `facts() -> dict`: plain names, see `_empty`. Never raises.
 - `protected_game() -> str`: "" or the name that makes it true (the on-demand service, else the guarded process).
-- `refusal() -> str`: "" or the fact line the input layers return instead of sending anything.
-- Unknown / unreadable is reported as unknown (`facts()["unknown"]`) and is NOT blocking. Exception: an always-on service
+- `is_game_process(proc) -> bool`: is this executable a process of the running protected game.
+- Unknown / unreadable is reported as unknown (`facts()["unknown"]`). Exception: an always-on service
   that could not be read while one of its guarded processes IS running counts as protected (the process is the read; a
   stopped service is a different, known answer).
 
 Engineering: one reading is reused for `CACHE_SEC` (measured 2026-12-13: a fresh reading costs about 0.5 ms with 340
 processes, but one per injected input EVENT is still wasteful; one second is far below the time a game needs to start).
-The input layers read FRESH (`fresh=True`) at the start of every call and use the cached reading between the events of a
-running call. Tests swap `_scm_reader` / `_proc_reader` / `_clock` and call `reset()`.
+Readers may ask for a FRESH reading (`fresh=True`). Tests swap `_scm_reader` / `_proc_reader` / `_clock` and call `reset()`.
 """
 from __future__ import annotations
 
 import ctypes
 import json
-import re
 import sys
 import threading
 import time
@@ -43,7 +40,7 @@ _OK = sys.platform == "win32"
 
 CACHE_SEC = 1.0   # engineering: how long one reading is reused (see the module docstring)
 
-# The floor (AM-1 defaults). Config can add to these, never remove.
+# The floor. Config can add to these, never remove.
 DEFAULT_ON_DEMAND = ("EasyAntiCheat", "EasyAntiCheat_EOS", "BEService", "FACEIT")
 DEFAULT_GUARDED = {"vgc": ("VALORANT", "League of Legends", "LeagueClient")}
 
@@ -250,18 +247,6 @@ def protected_game(fresh: bool = False) -> str:
     return str(facts(fresh).get("protected") or "")
 
 
-def refusal_line(name: str, why: str = "") -> str:
-    """The fact line. `why` (optional) is one short sentence naming what in this call was refused."""
-    line = f"YAPILMADI — çekirdek hile korumalı bir oyun açık ({name}); fare ve klavye girdisi gönderilmez."
-    return f"{line} {why}".rstrip() if why else line
-
-
-def refusal(fresh: bool = False) -> str:
-    """"" or the fact line an input layer returns INSTEAD of sending anything. No override exists."""
-    name = protected_game(fresh)
-    return refusal_line(name) if name else ""
-
-
 # ----------------------------------------------------------------------------- the game's own process
 def is_game_process(proc: str, fresh: bool = False) -> bool:
     """True when `proc` (an executable name, any case) is a process of the running protected game: a guarded process of an
@@ -281,54 +266,3 @@ def is_game_process(proc: str, fresh: bool = False) -> bool:
     except Exception:  # noqa: BLE001 — unreadable = not recognised
         _swallowed()
         return False
-
-
-# ----------------------------------------------------------------------------- scripts that would send input
-# Format / safety work on the TEXT of a script (like a secret scan), not an understanding decision: a script that names a
-# synthetic-input, cursor or foreground-grab API cannot run while a protected game is up. Compared on a squashed copy
-# (lower case, no whitespace, quotes, backticks, "+" or "^"), so `Send` + `Keys`, `S`endKeys and "Send Keys" all match.
-_SCRIPT_MARKERS = (
-    "sendkeys", "appactivate", "sendinput", "keybd_event", "mouse_event", "setcursorpos", "setphysicalcursorpos",
-    "clipcursor", "cursor]::position", "cursor]::clip", "forms.cursor", "setforegroundwindow", "switchtothiswindow",
-    "allowsetforegroundwindow", "bringwindowtotop", "setactivewindow", "attachthreadinput", "nircmd", "autohotkey",
-    ".ahk", "pyautogui", "pydirectinput", "pyn" "put",   # split: the injection-site scan must not read data as a call
-)
-_MSG_MARKERS = ("postmessage", "sendmessage")   # only with a key / char / mouse message named next to them
-_MSG_KINDS = ("wm_key", "wm_char", "wm_mouse", "wm_lbutton", "wm_rbutton", "wm_mbutton", "wm_syskey", "0x100", "0x101",
-              "0x102", "0x200", "0x201", "0x202", "0x204", "0x205")
-_ENCODED = re.compile(r"(?:^|\s)[-/]e(?:c|n[a-z]*)?\s+[a-z0-9+/=]{24,}")   # -e, -ec, -en.. -encodedcommand (any prefix)
-_DECODE_RUN = re.compile(r"\b(?:iex|invoke-expression)\b")
-
-
-def script_input_marker(text: str) -> str:
-    """"" or the first thing in the script text that would send input / move the cursor / force the foreground (or hides
-    the script from this scan). Pure text; no game is read."""
-    low = str(text or "").lower()
-    if not low.strip():
-        return ""
-    sq = re.sub(r"[`'\"+^\s]", "", low)
-    for m in _SCRIPT_MARKERS:
-        if m in sq:
-            return m
-    if any(m in sq for m in _MSG_MARKERS):
-        kind = next((k for k in _MSG_KINDS if k in sq), "")
-        if kind:
-            return "postmessage/sendmessage + " + kind
-    if _ENCODED.search(low):
-        return "encoded command (cannot be read)"
-    if "frombase64string" in sq and _DECODE_RUN.search(low):
-        return "decoded text run as a script (cannot be read)"
-    return ""
-
-
-def script_refusal(text: str, fresh: bool = True) -> str:
-    """"" or the refusal line (with the reason) for a script that would send input while a protected game runs. The text
-    is scanned first (cheap); the game is read only when it matched. Scripts without a marker are never refused here."""
-    marker = script_input_marker(text)
-    if not marker:
-        return ""
-    name = protected_game(fresh)
-    if not name:
-        return ""
-    return refusal_line(name, f"Bu betik girdi/imleç/ön plan işlemi içeriyor ({marker}); çalıştırılmadı. "
-                              "Girdi göndermeyen komutlar çalışır.")

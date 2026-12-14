@@ -128,9 +128,11 @@ def look_carries_the_moment():
           "images are not in a system block: they close the prompt, after the situation")
     vol = _volatile(msgs)
     for want in ("Az önce Eray'ın ekranında ani bir değişim oldu", "%40", "parlaklık arttı", "renkler soldu",
-                 "Bedenin: irkildin, gözün oyuna kaydı.", "çekirdek hile korumalı", "fare ve klavye girdin gönderilmez",
+                 "Bedenin: irkildin, gözün oyuna kaydı.", "Eray şu an kendi oyununu oynuyor: VALORANT",
                  "1. resim: andan hemen önce. 2. resim: şimdi."):
         check(want in vol, f"moment block line present: {want!r}")
+    check("no word of a hard limit on her input: the game is a fact only", "çekirdek hile" not in vol
+          and "girdin gönderilmez" not in vol)
     check(fr.asked == ["an1"], "the frames are fetched by the moment's id")
     check(r["ani_id"] == "an1" and r["kare"] == 2 and r["t_ani"] == T0 and r["t_kare"], f"journal: {r.get('ani_id')} {r.get('kare')}")
     check(str(r["karar"]["tur"]) == "hic", "the decision space is hers: nothing was forced")

@@ -163,7 +163,6 @@ class Env:
         self.refronts: list = []   # handles the call handed the foreground back to
         self.refront_ok = True
         self.win_rect = None       # the named target window's rectangle (None = unreadable -> the whole monitor)
-        self.protected = ""        # the anti-cheat sense (never read the real machine here): the running protected game
 
     def __enter__(self):
         import contextlib
@@ -190,8 +189,6 @@ class Env:
         ih._refront = lambda h: outer.refronts.append(h) or outer.refront_ok
         ih._sense = lambda: outer.sense
         ih._live_turn = lambda: outer.live
-        self.old_ac = ih._protected_game
-        ih._protected_game = lambda fresh=False: outer.protected
         ih.BACKEND, ih._now, ih._sleep = self.fake, self.clock.now, self.clock.sleep
         ih._ledger_span, ih._presence_span = ledger, presence
         ih.make_guard = lambda ev: NoGuard(ev, outer.guard_after)
@@ -207,7 +204,6 @@ class Env:
         (ih.BACKEND, ih._now, ih._sleep, ih._ledger_span, ih._presence_span, ih.make_guard, ih._fg,
          ih._kill_reason, ih._sense, ih._live_turn) = self.old
         ih._at_win, ih._eray_active, ih._refront = self.old_at
-        ih._protected_game = self.old_ac
         ih.release_all_held()
         return False
 

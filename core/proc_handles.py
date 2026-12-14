@@ -441,18 +441,6 @@ def start(argv, *, cwd: str | Path, env: dict | None = None, label: str = "", ow
               out_path=d / f"{jid}.out.log", err_path=d / f"{jid}.err.log")
     job._tails = {"out": bytearray(), "err": bytearray()}
     prune_logs(keep={jid})
-    try:   # HARD LIMIT (PLAY_LOOP_DESIGN AM-1): a command whose text sends input / moves the cursor / grabs the foreground
-        from perception import anticheat   # is not started while a protected game runs (the text is scanned first, cheap)
-
-        block = anticheat.script_refusal(" ".join(argv), fresh=True)
-    except Exception:  # noqa: BLE001 — an unreadable sensor never blocks (the sensor itself never raises)
-        block = ""
-    if block:
-        job.state, job.reason, job.ended = FAILED, block, time.time()
-        job._done.set()
-        with _LOCK:
-            _JOBS[jid] = job
-        return job
     # 6l: a tool process never inherits Lucy's API token (nor the pointer to its file) through the environment.
     env = {k: v for k, v in (os.environ if env is None else env).items()
            if k.upper() not in ("JARVIS_API_TOKEN", "JARVIS_API_TOKEN_FILE")}

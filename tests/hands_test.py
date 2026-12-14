@@ -26,7 +26,6 @@ os.environ["JARVIS_USAGE_FILE"] = str(_TMP / "usage.json")
 
 from tools import hands  # noqa: E402
 
-hands._anticheat_refusal = lambda: ""   # never read the real machine's anti-cheat state (a running game would refuse input)
 
 RESULTS: list[str] = []
 FAILS: list[str] = []

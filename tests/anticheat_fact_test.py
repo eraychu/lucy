@@ -1,18 +1,16 @@
-"""Kernel anti-cheat sense + the HARD LIMIT on injected input (`perception/anticheat.py`, `tools/input_hands.py` `_session`,
-`tools/hands.py` `run`; PLAY_LOOP_DESIGN AM-1).
+"""Kernel anti-cheat SENSE (`perception/anticheat.py`) and the lifted limit (Eray 2026-12-15: no game-specific rule, no
+restriction). The sensor only reports "a protected game is running"; the input hands (`tools/input_hands.py`,
+`tools/hands.py`) no longer refuse because of it.
 
 Fakes only: a fake Service Control Manager and a fake process snapshot are injected into the sensor, a fake backend takes
 the place of SendInput. Nothing here reads the real machine's anti-cheat state and no input reaches the desktop.
 
-Checked: an on-demand service running -> blocked; `vgc` alone -> NOT blocked; `vgc` + a guarded process -> blocked (any
-case, any prefix); a stopped `vgc` + the process -> not blocked; nothing readable -> not blocked (and reported unknown);
-the readings are cached for CACHE_SEC and `fresh` / a clock jump re-read; config can only ADD to the built-in tables (an
-empty list, bad JSON, an environment value never switch the limit off); every `_session` input hand (press_keys,
-type_text, mouse incl. up/scroll/move, input_sequence, screen_click) refuses with the fact line, sends nothing and fronts
-nothing; a protected game that starts MID-call stops it between events and what the call pressed is still released;
-held keys can still be released (`release_all_held`, the watchdog); the helper MCP's input tools (click, move, drag,
-scroll, tap, type, press, focus) refuse as the tool result while read tools pass; a refused SendInput (error 87) stays a
-fact with its number in the result.
+Checked: an on-demand service running -> reported; `vgc` alone -> NOT a game; `vgc` + a guarded process -> reported (any
+case, any prefix); a stopped `vgc` + the process -> not reported; nothing readable -> not reported (and unknown);
+the readings are cached for CACHE_SEC and `fresh` / a clock jump re-read; config can only ADD to the built-in tables;
+REGRESSION: with a protected game reported running every `_session` input hand (press_keys, type_text, mouse,
+input_sequence, screen_click) still sends, fronts and returns the normal result, a game starting mid-call does not stop the
+call, and the helper MCP's input tools reach the MCP; a refused SendInput (error 87) stays a fact with its number.
 """
 from __future__ import annotations
 
@@ -179,17 +177,16 @@ def test_sense_rules() -> None:
         f = ac.facts()
         check("on-demand service running -> protected game", ac.protected_game() == "EasyAntiCheat"
               and f["on_demand_running"] == ["EasyAntiCheat"], str(f))
-        check("the refusal line names it and states what is not sent",
-              ac.refusal() == "YAPILMADI — çekirdek hile korumalı bir oyun açık (EasyAntiCheat); fare ve klavye girdisi "
-                              "gönderilmez.", ac.refusal())
+        check("the old refusal API is gone (the sensor only senses)",
+              not hasattr(ac, "refusal") and not hasattr(ac, "refusal_line") and not hasattr(ac, "script_refusal"))
     with World({"BEService": ac.RUNNING}):
         check("BattlEye service running -> protected", ac.protected_game() == "BEService")
     with World({"vgc": ac.RUNNING}, procs=["explorer.exe", "chrome.exe"]) as w:
         f = ac.facts()
-        check("vgc running alone is NOT a game", ac.protected_game() == "" and ac.refusal() == ""
+        check("vgc running alone is NOT a game", ac.protected_game() == ""
               and f["always_on_running"] == ["vgc"] and f["guarded_processes"] == [], str(f))
         check("no unknown reported when everything was readable", f["unknown"] == [], str(f))
-        check("input is not refused by vgc alone", w.proc_calls == 1)
+        check("vgc alone: one process snapshot", w.proc_calls == 1)
     with World({"vgc": ac.RUNNING}, procs=["explorer.exe", VALORANT]):
         check("vgc + VALORANT-Win64-Shipping.exe -> protected game, named by the process",
               ac.protected_game() == VALORANT, ac.protected_game())
@@ -270,10 +267,10 @@ def test_config_only_adds() -> None:
               "VALORANT" in gd["vgc"] and gd["OtherSvc"] == ("game",), str(gd))
         os.environ[env_od] = '["MyAntiCheat"]'
         with World({"MyAntiCheat": ac.RUNNING}):
-            check("an added service blocks", ac.protected_game() == "MyAntiCheat")
+            check("an added service is reported", ac.protected_game() == "MyAntiCheat")
         os.environ[env_od] = "[]"
         with World({"EasyAntiCheat": ac.RUNNING}):
-            check("no environment value switches the limit off", ac.protected_game() == "EasyAntiCheat")
+            check("the floor stays in force with an empty config", ac.protected_game() == "EasyAntiCheat")
     finally:
         for k, v in saved.items():
             if v is None:
@@ -292,37 +289,25 @@ def test_real_sensor_is_read_only_and_safe() -> None:
     check("the sensor never opens a process handle", "OpenProcess" not in src)
 
 
-# ----------------------------------------------------------------------------- the hard limit in input_hands
-def test_session_refuses() -> None:
-    line = ac.refusal_line(VALORANT)
+# ----------------------------------------------------------------------------- the lifted limit in input_hands
+def test_session_not_refused() -> None:
     with World({"vgc": ac.RUNNING}, procs=[VALORANT]):
+        check("precondition: the sensor reports the game", ac.protected_game(fresh=True) == VALORANT)
         be = FakeBackend()
-        with SessionEnv(be) as env:
+        with SessionEnv(be):
             outs = {
                 "press_keys": ih.press_keys("ctrl+s"),
-                "press_keys window": ih.press_keys("w", window="Notepad"),
-                "press_keys down": ih.press_keys("w", action="down"),
-                "press_keys up": ih.press_keys("w", action="up"),
                 "type_text": ih.type_text("merhaba"),
                 "mouse click": ih.mouse("click", x=10, y=20),
                 "mouse move rel": ih.mouse("move", dx=5, dy=5),
                 "mouse scroll": ih.mouse("scroll", amount=2),
-                "mouse up": ih.mouse("up"),
-                "mouse down": ih.mouse("down"),
                 "input_sequence": ih.input_sequence([{"key": "w"}, {"wait": 0.1}, {"click": "left"}]),
             }
         for name, out in outs.items():
-            check(f"{name}: refused with the fact line", out == line, out)
-        check("nothing at all reached the backend", be.ev == [], str(be.ev))
-        check("no window was fronted either", env.fronted == [], str(env.fronted))
-        check("the line is a fact, not an order", "YAPILMADI" in line and "gönderilmez" in line and "bak" not in line)
-    # the same call goes through when no protected game runs (vgc alone)
-    with World({"vgc": ac.RUNNING}, procs=["chrome.exe"]):
-        be = FakeBackend()
-        with SessionEnv(be):
-            out = ih.press_keys("w")
-        check("vgc alone: the key is sent", out.startswith("GİRDİ GÖNDERİLDİ") and be.ev, out)
-    # screen_click delegates to mouse
+            check(f"{name}: not refused because of the game", "YAPILMADI — çekirdek hile" not in out
+                  and "korumalı bir oyun" not in out, out)
+        check("input reached the backend", bool(be.ev), str(be.ev))
+        ih.release_all_held()
     with World({"EasyAntiCheat": ac.RUNNING}):
         be = FakeBackend()
         with SessionEnv(be):
@@ -332,11 +317,11 @@ def test_session_refuses() -> None:
                 out = local.screen_click(10, 20)
             except Exception as exc:  # noqa: BLE001 — a heavy import must not hide the rest
                 out = f"import/call failed: {type(exc).__name__}: {exc}"
-        check("screen_click (delegates to mouse) is refused and sends nothing",
-              "çekirdek hile korumalı" in str(out) and be.ev == [], f"{out} {be.ev}")
+        check("screen_click (delegates to mouse) is not refused for the game and sends",
+              "korumalı bir oyun" not in str(out) and bool(be.ev), f"{out} {be.ev}")
 
 
-def test_midcall_stop_and_release() -> None:
+def test_midcall_not_stopped() -> None:
     with World({"vgc": ac.RUNNING}, procs=["chrome.exe"]) as w:
         def start_game(be):
             if len(be.ev) == 1:                    # right after the first key goes down: the game starts
@@ -346,24 +331,11 @@ def test_midcall_stop_and_release() -> None:
         be = FakeBackend(hook=start_game)
         with SessionEnv(be):
             out = ih.press_keys("a", hold_sec=0.3)
-        check("a game starting mid-call stops the call between events", out.startswith("DURDURULDU")
-              and VALORANT in out, out)
+        check("a game starting mid-call does not stop the call", not out.startswith("DURDURULDU")
+              and "korumalı bir oyun" not in out, out)
         downs = [e for e in be.ev if e[2] is True]
         ups = [e for e in be.ev if e[2] is False]
-        check("what the call pressed is still released (removing input stays allowed)", len(downs) == 1 and len(ups) == 1,
-              str(be.ev))
-    with World({"vgc": ac.RUNNING}, procs=["chrome.exe"]) as w:
-        def start_game2(be):
-            if be.ev and be.ev[-1][0] == "click_at":   # right after the positioned press: the game starts
-                w.procs.append(VALORANT)
-                w.t += ac.CACHE_SEC + 0.1
-
-        be = FakeBackend(hook=start_game2)
-        with SessionEnv(be):
-            out = ih.mouse("click", x=50, y=60, sec=0.2)
-        check("a positioned click cut short by a starting game: the pointer is NOT warped back",
-              not any(e[0] == "abs" for e in be.ev) and "döndürülmedi" in out, f"{be.ev} {out}")
-        check("...and the button the call pressed is still released", any(e[0] == "up_at" for e in be.ev), str(be.ev))
+        check("the key was pressed and released", len(downs) == 1 and len(ups) == 1, str(be.ev))
     with World({"EasyAntiCheat": ac.RUNNING}):
         refronts: list = []
         old = ih._refront
@@ -372,16 +344,15 @@ def test_midcall_stop_and_release() -> None:
             line = ih._give_back((7, "«Eray'ın penceresi»"), (9, "«oyun»"))
         finally:
             ih._refront = old
-        check("the foreground is not taken back while a protected game runs", refronts == [] and "geri verilmedi" in line, line)
-    with World():
-        old_guard = ih.make_guard     # the real guard reads the real keyboard / mouse: Eray at the PC is not a game
+        check("the foreground is given back even while a protected game is reported", refronts == [7]
+              and "geri verildi" in line, line)
+    with World({"EasyAntiCheat": ac.RUNNING}):
+        old_guard = ih.make_guard
         ih.make_guard = lambda _c: type("G", (), {"check": lambda self: ""})()
         try:
-            check("the stopper is quiet when no game runs", ih._stopper(None)() == "")
+            check("the stopper does not report a game", ih._stopper(None)() == "")
         finally:
             ih.make_guard = old_guard
-    with World({"EasyAntiCheat": ac.RUNNING}):
-        check("the stopper reports the game when one runs", "çekirdek hile korumalı" in ih._stopper(None)())
 
 
 def test_held_keys_still_released() -> None:
@@ -474,48 +445,38 @@ class _Recorder:
 def test_hands_layer() -> None:
     from unittest.mock import patch
 
-    line = ac.refusal_line("EasyAntiCheat")
     check("INPUT_TOOLS is the MCP's input set (read tools excluded)",
           set(hands.INPUT_TOOLS) == {"click", "move", "drag", "scroll", "type", "press", "tap", "focus"}, str(hands.INPUT_TOOLS))
-    saved = hands._anticheat_refusal
+    check("no hands-layer refusal function remains", not hasattr(hands, "_anticheat_refusal")
+          and not hasattr(hands, "InputRefused"))
     with World({"EasyAntiCheat": ac.RUNNING}):
-        rec = _Recorder()
+        check("precondition: a protected game is reported", ac.protected_game(fresh=True) == "EasyAntiCheat")
         calls: list = []
 
         def raw(name, args):
             calls.append(name)
             return {"content": [{"type": "text", "text": "ok"}], "isError": False}
 
-        with patch.object(hands, "BACKEND", rec):
-            for tool, args in (("click", {"x": 5, "y": 5}), ("click", {"x": -500, "y": 5}), ("move", {"x": 5, "y": 5}),
-                               ("drag", {"x": 1, "y": 1}), ("scroll", {"notches": 2}), ("tap", {"window": "Calc", "name": "1"}),
-                               ("type", {"text": "x"}), ("type", {"text": "x", "window": "Notepad"}),
-                               ("press", {"keys": "ctrl+a"}), ("focus", {"window": "Notepad"}), ("focus", {"pid": 4})):
-                r = hands.run(tool, args, raw, available={"click", "type", "focus", "tap"})
-                txt = r["content"][0]["text"]
-                check(f"{tool}{' ' + str(args) if len(str(args)) < 30 else ''}: refused as the tool result",
-                      txt == line and r["isError"] is True, str(r))
-            check("a refused input tool never reaches the MCP", calls == [], str(calls))
-            check("a refused input tool never touched the hands backend (no resolve, no front)", rec.used == [], str(rec.used))
-            for tool, args in (("wait", {"seconds": 1}), ("ui_tree", {}), ("find", {"text": "x"})):
-                r = hands.run(tool, args, raw)
-                check(f"read tool {tool} still runs", tool in calls and r["content"][0]["text"] != line, str(r))
-    # not blocked: the same input tool goes through
-    with World({"vgc": ac.RUNNING}, procs=["chrome.exe"]):
-        calls = []
         rec = _Recorder()
         with patch.object(hands, "BACKEND", rec):
-            try:
-                hands.run("press", {"keys": "a"}, raw)
-            except AssertionError:
-                pass   # the fake backend is strict; only the raw call matters here
-        check("vgc alone: an input tool reaches the MCP", "press" in calls, str(calls))
-    check("the module's own refusal function was not replaced by this test", hands._anticheat_refusal is saved)
+            for tool, args in (("press", {"keys": "ctrl+a"}), ("type", {"text": "x"}), ("scroll", {"notches": 2})):
+                try:
+                    r = hands.run(tool, args, raw, available={"click", "type", "focus", "tap"})
+                    txt = r["content"][0]["text"]
+                except AssertionError:
+                    txt = ""   # the strict fake backend was reached: it was not refused up front
+                check(f"{tool}: not refused because of the game", "korumalı bir oyun" not in txt, txt)
+            check("the input tool reached the MCP / backend", "press" in calls or rec.used or "type" in calls,
+                  f"{calls} {rec.used}")
+        with patch.object(hands, "BACKEND", _Recorder()):
+            for tool, args in (("wait", {"seconds": 1}), ("ui_tree", {}), ("find", {"text": "x"})):
+                r = hands.run(tool, args, raw)
+                check(f"read tool {tool} still runs", tool in calls, str(r))
 
 
 def main() -> int:
     for fn in (test_sense_rules, test_cache, test_config_only_adds, test_real_sensor_is_read_only_and_safe,
-               test_session_refuses, test_midcall_stop_and_release, test_held_keys_still_released,
+               test_session_not_refused, test_midcall_not_stopped, test_held_keys_still_released,
                test_sendinput_error_87_is_a_fact, test_hands_layer):
         print(fn.__name__)
         try:

@@ -1,7 +1,6 @@
 import time
 from core.jarvis_log import swallowed as _swallowed
 import ctypes
-from typing import Optional
 
 try:
     import uiautomation as auto
@@ -23,15 +22,6 @@ _TYPE_CHUNK = 16   # engineering limit (ADR-044): chars per injected chunk (Eray
 
 class _InputStopped(Exception):
     """Eray touched the keyboard/mouse or focus moved between injected chunks."""
-
-
-def _anticheat(fresh: bool = True) -> str:
-    """HARD LIMIT (PLAY_LOOP_DESIGN AM-1): "" or the fact line saying a kernel-anti-cheat-protected game is running, so
-    nothing here moves the pointer, clicks, types or fronts a window. The entry of a call reads fresh, the chunks of a
-    running call reuse the sensor's ~1 s reading. No override."""
-    from tools import hands
-
-    return hands._anticheat_refusal() if fresh else hands._anticheat_refusal_cached()
 
 
 def _focus_free() -> bool:
@@ -181,9 +171,6 @@ def _find_control_by_name(target_name: str, prefer_edit: bool = False, max_depth
 
 def click_ui_element(target_name: str, double_click: bool = False, right_click: bool = False, window: str = "") -> str:
     """Ekrandaki buton, sekme, menü veya bağlantıyı isimle bulup tam merkezine tıklar (`window`: hedef pencere)."""
-    block = _anticheat()
-    if block:   # before anything is resolved, fronted or clicked
-        return block
     if auto is None:
         return "HATA: uiautomation yüklü değil."
     if _focus_free():
@@ -219,9 +206,6 @@ def click_ui_element(target_name: str, double_click: bool = False, right_click: 
 def type_into_ui_element(target_name: str, text: str, press_enter: bool = False, clear_first: bool = True,
                          window: str = "") -> str:
     """Metin kutusunu isimle bulur, odaklar ve içine metni yazar (`window`: hedef pencere, önce öne alınır)."""
-    block = _anticheat()
-    if block:   # before anything is resolved, fronted, clicked or typed
-        return block
     if auto is None:
         return "HATA: uiautomation yüklü değil."
     if _focus_free():
@@ -247,9 +231,6 @@ def type_into_ui_element(target_name: str, text: str, press_enter: bool = False,
             guard = InputGuard()
 
             def step(fn) -> None:
-                late = _anticheat(fresh=False)   # a game that started during the call stops the next chunk
-                if late:
-                    raise _InputStopped(late)
                 why = guard.check()
                 if why:
                     raise _InputStopped(why)
@@ -291,9 +272,6 @@ def type_into_ui_element(target_name: str, text: str, press_enter: bool = False,
 
 def smooth_drag(x1: int, y1: int, x2: int, y2: int, duration: float = 0.35) -> str:
     """İnsan benzeri yumuşak sürükle-bırak işlemi."""
-    block = _anticheat()
-    if block:
-        return block
     if pyautogui is None:
         return "HATA: pyautogui yüklü değil."
     try:

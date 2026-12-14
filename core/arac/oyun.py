@@ -45,8 +45,8 @@ ARACLAR = (
         ad='play_session',
         tarif=("Oyun oturumu: Eray bir oyunu sana devrettiğinde start ile başlar; oturum ayrı bir karar döngüsü olarak sürer, "
                "her adımda oyun penceresinin karesini görür ve tek bir girdi eli kullanır, kendi oyun notlarını tutar. "
-               "stop oturumu bitirir ve basılı tuşları bırakır; status oturumun durumunu verir. Çekirdek hile korumalı bir "
-               "oyun açıkken oturum başlamaz. Sonuç yalnız olgulardır."),
+               "stop oturumu bitirir ve basılı tuşları bırakır; status oturumun durumunu verir. "
+               "Sonuç yalnız olgulardır."),
         sema={'type': 'object',
               'properties': {'action': {'type': 'string', 'enum': list(_ACTIONS)},
                              'window': {'type': 'string',

@@ -624,8 +624,8 @@ def _launch_browser(name: str, url: str = "", explicit: bool = False) -> str:
 
 
 def _quiet_begin() -> tuple:
-    """(quiet, foreground title before): quiet = a kernel-anti-cheat-protected game is running (HARD LIMIT: a launch may
-    start, but must not take the foreground from the game)."""
+    """(quiet, foreground title before): quiet = a kernel-anti-cheat-protected game is running (courtesy, not a refusal: the launch
+    happens, but without taking the foreground from the game)."""
     try:
         from tools import desk_home
 
@@ -844,16 +844,6 @@ def run_powershell(command: str, timeout: int = 45, cwd: str = "") -> str:
     low = _norm_mixed(cmd)
     if any(part in low for part in BLOCKED_NAME_PARTS):
         return "HATA: Korumalı dosyalara (.env / jarvis.db) PowerShell üzerinden erişilemez."
-    try:   # HARD LIMIT (PLAY_LOOP_DESIGN AM-1): a script that sends input / moves the cursor / grabs the foreground
-        from perception import anticheat   # does not run while a protected game is up; other scripts run as before
-
-        block = anticheat.script_refusal(cmd, fresh=True)
-    except Exception:  # noqa: BLE001 — unreadable sensor = not blocking (the sensor itself never raises)
-        _swallowed()
-        block = ""
-    if block:
-        return block
-
     work_dir = _resolve_path(cwd) if cwd else BASE_DIR
     if not work_dir.is_dir():
         work_dir = BASE_DIR
@@ -974,15 +964,6 @@ Write-Output "NO_MEDIA"
         return f"MEDYA BİLGİ HATASI: {exc}"
 
 
-# Transport commands served WITHOUT a key event (anti-cheat hard limit): the method of the current media session
-# (Windows.Media.Control, the same API `_get_now_playing` reads). Fixed names, never taken from the model's text.
-_MEDIA_SESSION_METHOD = {
-    "play_pause": "TryTogglePlayPauseAsync", "play": "TryPlayAsync", "pause": "TryPauseAsync",
-    "stop": "TryStopAsync", "next": "TrySkipNextAsync", "prev": "TrySkipPreviousAsync", "previous": "TrySkipPreviousAsync",
-}
-_VOLUME_STEP_PCT = 2.0   # engineering: what one Windows volume key press moves
-
-
 _VOLUME_KEYS = ("volume_up", "volume_down", "mute")
 _READBACK_WAIT_S = 0.35    # engineering: the audio endpoint / media session settle after a key or a session call
 _READBACK_RETRY_S = 0.8    # engineering: one more look for transport commands (the session reports late)
@@ -1056,64 +1037,6 @@ def _media_with_readback(key: str, lead: str, before, before_why: str, head: str
     return f"DOĞRULANAMADI: {lead}; okunan durum değişmedi: {pair}."
 
 
-def _media_without_input(key: str, block: str) -> str:
-    """A protected game is running: no key event is sent. The same request is served through the audio device (volume,
-    mute: Core Audio, `tools/desk_system.AUDIO`) or the media session (play / pause / next ...) when that works; else the
-    refusal `block` is the result, with what the key-free route said. A served request returns the state read back."""
-    why = ""
-    try:
-        if key in _VOLUME_KEYS:
-            from tools.desk_system import AUDIO
-
-            now = AUDIO.get()   # unreadable audio device -> nothing is changed, the refusal stands (except below)
-            before = {"level": float(now.get("level") or 0.0), "muted": bool(now.get("muted"))}
-            lead = f"Medya komutu uygulandı: {key} (tuş gönderilmedi, ses aygıtı üzerinden)"
-            if key == "mute":
-                AUDIO.set_mute(not before["muted"])
-            else:
-                level = before["level"] + (_VOLUME_STEP_PCT if key == "volume_up" else -_VOLUME_STEP_PCT)
-                AUDIO.set_level(max(0.0, min(100.0, level)))
-            return _media_with_readback(key, lead, before, "", head="UYGULANDI")
-        method = _MEDIA_SESSION_METHOD.get(key)
-        if method:
-            before, before_why = _media_snapshot(key)
-            out = _media_session_call(method)
-            if out == "OK:True":
-                return _media_with_readback(key, f"Medya komutu uygulandı: {key} (tuş gönderilmedi, medya oturumu üzerinden)",
-                                            before, before_why, head="UYGULANDI")
-            why = {"OK:False": "oturum komutu kabul etmedi", "NO_SESSION": "aktif medya oturumu yok"}.get(out, out[:120])
-    except Exception as exc:  # noqa: BLE001 — the key-free route failed: the refusal stands
-        _swallowed()
-        why = f"{type(exc).__name__}: {exc}"
-    return block + (f" Tuşsuz yol da sonuç vermedi: {why}" if why else "")
-
-
-def _media_session_call(method: str) -> str:
-    """Call one transport method of the current media session; -> "OK:True" | "OK:False" | "NO_SESSION" | "ERR:...".
-    `method` comes from `_MEDIA_SESSION_METHOD` only."""
-    ps_script = r"""
-$ErrorActionPreference = 'Stop'
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-try {
-    Add-Type -AssemblyName System.Runtime.WindowsRuntime
-    $asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
-        $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'
-    })[0]
-    $mgrType = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType=WindowsRuntime]
-    $op = $mgrType::RequestAsync()
-    $task = $asTaskGeneric.MakeGenericMethod([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]).Invoke($null, @($op))
-    $session = $task.GetAwaiter().GetResult().GetCurrentSession()
-    if (-not $session) { Write-Output "NO_SESSION"; exit 0 }
-    $act = $session.__METHOD__()
-    $res = $asTaskGeneric.MakeGenericMethod([bool]).Invoke($null, @($act)).GetAwaiter().GetResult()
-    Write-Output ("OK:" + $res)
-} catch { Write-Output ("ERR:" + $_.Exception.Message) }
-""".replace("__METHOD__", method)
-    res = subprocess.run(["powershell", "-NoProfile", "-Command", ps_script], capture_output=True, text=True,
-                         encoding="utf-8", errors="replace", timeout=6)
-    return (res.stdout or "").strip() or "ERR:çıktı yok"
-
-
 def media_control(action: str = "play_pause") -> str:
     if sys.platform != "win32":
         return "HATA: Yalnızca Windows desteklenir."
@@ -1123,15 +1046,6 @@ def media_control(action: str = "play_pause") -> str:
     vk = _MEDIA_VK.get(key)
     if not vk:
         return f"HATA: Geçersiz medya komutu '{action}'. Seçenekler: now_playing, {', '.join(_MEDIA_VK.keys())}"
-    try:
-        from tools import hands
-
-        block = hands._anticheat_refusal()
-    except Exception:  # noqa: BLE001 — unreadable sensor = not blocking (the sensor itself never raises)
-        _swallowed()
-        block = ""
-    if block:   # HARD LIMIT (PLAY_LOOP_DESIGN AM-1): no key event; served without input where an API exists
-        return _media_without_input(key, block)
     try:
         from core.task_engine.resources import own_input
 

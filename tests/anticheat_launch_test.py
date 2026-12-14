@@ -1,15 +1,13 @@
-"""The anti-cheat HARD LIMIT beyond the input senders (PLAY_LOOP_DESIGN AM-1; senders: `tests/anticheat_senders_test.py`).
+"""The anti-cheat SENSE beyond the input senders, after the limit was lifted (Eray 2026-12-15; senders:
+`tests/anticheat_senders_test.py`).
 
-While a kernel-anti-cheat-protected game runs:
-1. `run_powershell` / `proc_handles.start`: a script that would send synthetic input, move or clip the cursor or force the
-   foreground is refused (the anticheat fact line + the reason); every other script runs as before.
+While a kernel-anti-cheat-protected game is reported running:
+1. `run_powershell` / `proc_handles.start`: every script runs, including ones that send input (no refusal).
 2. Launches (`tools/local.py` `_startfile` / `_launch_browser` / `_open_file_in_browser`, `tools/apps.py` `launch_verified`)
-   still launch, but WITHOUT activation (`os.startfile(show_cmd=SW_SHOWNOACTIVATE)`, STARTUPINFO wShowWindow), are never
-   fronted, and the result says honestly what could not be confirmed and what happened to the foreground.
-3. `tools/desk_control.py` `WinOps.show` sends no activating ShowWindow command (restore / show -> NOACTIVATE, minimize ->
-   MINNOACTIVE, maximize not sent); the game's own window is never closed / moved / minimized; `tools/close_app.py` never
-   closes or kills the game's window nor presses a confirm dialog's default button (a key message); `tools/computer_eval.py`
-   does not run.
+   stay polite: WITHOUT activation (`os.startfile(show_cmd=SW_SHOWNOACTIVATE)`, STARTUPINFO wShowWindow), never fronted, and
+   the result says honestly what could not be confirmed and what happened to the foreground (a courtesy, not a refusal).
+3. `tools/desk_control.py` `WinOps.show` sends every command unchanged and the game's own window is handled like any other;
+   `tools/close_app.py` closes it and presses a confirm dialog's default button; `tools/computer_eval.py` runs.
 
 Fakes only: a fake Service Control Manager / process snapshot drive the real sensor (`perception/anticheat.py`); fake
 `os.startfile`, `subprocess.Popen`, `user32` and window layers take the place of the desktop. Nothing is launched, run or sent.
@@ -63,59 +61,13 @@ class World:
         return False
 
 
-NAME = GAME_PROC
-LINE = ac.refusal_line(NAME)
+REFUSED_MARK = "çekirdek hile korumalı"   # the old refusal text: must never appear again
 
 
 # ----------------------------------------------------------------------------- 1. scripts
 def script_checks() -> None:
-    print("scripts: perception/anticheat.py script_input_marker / script_refusal")
-    bad = {
-        "SendKeys": "[void][System.Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms'); "
-                    "[System.Windows.Forms.SendKeys]::SendWait('a')",
-        "WScript SendKeys": "$w = New-Object -ComObject WScript.Shell; $w.SendKeys('{ENTER}')",
-        "AppActivate": "(New-Object -ComObject WScript.Shell).AppActivate('Notepad')",
-        "Add-Type SetCursorPos": 'Add-Type -MemberDefinition \'[DllImport("user32.dll")] public static extern bool '
-                                 'SetCursorPos(int x,int y);\' -Name W -Namespace N; [N.W]::SetCursorPos(5,5)',
-        "mouse_event": "[N.W]::mouse_event(2,0,0,0,0)",
-        "keybd_event": "[N.W]::keybd_event(0x41,0,0,0)",
-        "SendInput": "[N.W]::SendInput(1, $i, 28)",
-        "Cursor position": "[System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point(10,10)",
-        "Cursor via Windows.Forms": "[Windows.Forms.Cursor]::Clip = $r",
-        "SetForegroundWindow": "[N.W]::SetForegroundWindow((Get-Process notepad).MainWindowHandle)",
-        "split string": "$m = 'Send'+'Keys'; [System.Windows.Forms.$m]::SendWait('a')",
-        "backtick": "[System.Windows.Forms.S`endKeys]::SendWait('a')",
-        "spaced": "[System.Windows.Forms. Send Keys]::SendWait('a')",
-        "nircmd": "nircmd.exe sendkeypress ctrl+v",
-        "autohotkey": "Start-Process AutoHotkey.exe script.ahk",
-        "pyautogui": "python -c \"import pyautogui; pyautogui.click(1,1)\"",
-        "PostMessage WM_KEYDOWN": "[N.W]::PostMessage($h, 0x100, 0x41, 0)",
-        "SendMessage WM_CHAR": "[N.W]::SendMessage($h, WM_CHAR, 65, 0)",
-        "encoded command": "powershell -enc " + "QQBBAEEAQQBBAEEAQQBBAEEAQQBBAEEAQQBBAEEAQQBB",
-        "decode + iex": "iex ([System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($s)))",
-    }
-    for label, text in bad.items():
-        check(f"marker found: {label}", bool(ac.script_input_marker(text)), text)
-    good = {
-        "process list": "Get-Process | Sort-Object CPU -Descending | Select-Object -First 5",
-        "dir": "Get-ChildItem C:\\Users -Recurse -Filter *.txt",
-        "start notepad": "Start-Process notepad.exe",
-        "encoding switch is not -enc": "Get-Content a.txt | Set-Content b.txt -Encoding UTF8",
-        "shortcut via WScript.Shell": "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('a.lnk'); $s.Save()",
-        "SendMessage without a key kind": "[N.W]::SendMessage(0xFFFF, 0x0112, 0xF170, 2)",
-        "text with a number": "Write-Output 'index 256'",
-        "empty": "   ",
-    }
-    for label, text in good.items():
-        check(f"no marker: {label}", ac.script_input_marker(text) == "", ac.script_input_marker(text))
-
-    with World(True):
-        r = ac.script_refusal("[System.Windows.Forms.SendKeys]::SendWait('a')")
-        check("protected: a SendKeys script gets the fact line + the reason", r.startswith(LINE) and "sendkeys" in r.lower(), r)
-        check("protected: a harmless script is not refused", ac.script_refusal("Get-Date") == "")
-    with World(False):
-        check("clear: a SendKeys script is not refused here", ac.script_refusal("[System.Windows.Forms.SendKeys]::SendWait('a')") == "")
-
+    print("sense: is_game_process; the script scan is gone")
+    check("the script refusal API is gone", not hasattr(ac, "script_refusal") and not hasattr(ac, "script_input_marker"))
     with World(True):
         check("is_game_process: the guarded game process", ac.is_game_process(GAME_PROC) and ac.is_game_process(GAME_PROC.upper()))
         check("is_game_process: a prefix of the guarded game (another process of it)", ac.is_game_process("VALORANT.exe"))
@@ -136,26 +88,26 @@ def run_powershell_checks() -> None:
         return job
 
     with patch.object(proc_handles, "run_handoff", fake_handoff):
-        with World(True):
-            r = local.run_powershell("[System.Windows.Forms.SendKeys]::SendWait('{ENTER}')")
-            check("protected: a SendKeys script returns the refusal and is never started", r.startswith(LINE) and calls == [], f"{r!r} {calls}")
-            r = local.run_powershell("Set-Cursor; [Windows.Forms.Cursor]::Position = $p")
-            check("protected: a cursor-moving script is refused", r.startswith(LINE) and calls == [], r)
-            r = local.run_powershell("Get-Date")
-            check("protected: a script without markers still runs", "OK" in r and len(calls) == 1, f"{r!r} {calls}")
-        calls.clear()
-        with World(False):
-            r = local.run_powershell("[System.Windows.Forms.SendKeys]::SendWait('{ENTER}')")
-            check("clear: the same script runs as before", "OK" in r and len(calls) == 1, f"{r!r} {calls}")
+        for protected in (True, False):
+            calls.clear()
+            with World(protected):
+                r = local.run_powershell("[System.Windows.Forms.SendKeys]::SendWait('{ENTER}')")
+                check(f"protected={protected}: a SendKeys script runs", "OK" in r and len(calls) == 1 and REFUSED_MARK not in r,
+                      f"{r!r} {calls}")
+                r = local.run_powershell("Set-Cursor; [Windows.Forms.Cursor]::Position = $p")
+                check(f"protected={protected}: a cursor-moving script runs", REFUSED_MARK not in r and len(calls) == 2, r)
 
-    # the job layer is a second net (every caller of `proc_handles.start`): no process is created
-    def no_popen(*a, **k):
-        raise AssertionError("a process was created")
+    # the job layer: the process is created
+    made: list = []
 
-    with patch.object(proc_handles.subprocess, "Popen", no_popen), World(True):
+    def fake_popen(*a, **k):
+        made.append(a)
+        raise OSError("stop here")   # the start path reports FAILED with the OS reason, not a game refusal
+
+    with patch.object(proc_handles.subprocess, "Popen", fake_popen), World(True):
         job = proc_handles.start(["powershell", "-Command", "$w.SendKeys('a')"], cwd=str(ROOT), label="t")
-        check("protected: proc_handles.start does not start a SendKeys command (FAILED + the refusal)",
-              job.state == proc_handles.FAILED and job.reason.startswith(LINE), f"{job.state} {job.reason}")
+        check("protected: proc_handles.start tries to start a SendKeys command (no game refusal)",
+              len(made) == 1 and REFUSED_MARK not in str(job.reason), f"{made} {job.state} {job.reason}")
 
 
 # ----------------------------------------------------------------------------- 2. launches
@@ -294,48 +246,25 @@ def winops_checks() -> None:
     print("tools/desk_control.py WinOps.show / game window")
     ops = object.__new__(dc.WinOps)
     ops.u = FakeU()
-    with World(True):
-        res = [ops.show(1, 9), ops.show(1, 1), ops.show(1, 5), ops.show(1, 10), ops.show(1, 6), ops.show(1, 7), ops.show(1, 3)]
-        check("protected: restore / shownormal / show / default -> SHOWNOACTIVATE; minimize -> MINNOACTIVE; MINNOACTIVE kept",
-              ops.u.shown == [(1, 4), (1, 4), (1, 4), (1, 4), (1, 7), (1, 7)], str(ops.u.shown))
-        check("protected: maximize is NOT sent and the answer is the refusal with the reason",
-              (1, 3) not in ops.u.shown and res[6].startswith(LINE) and "etkinleştirir" in res[6] and res[:6] == [""] * 6, str(res))
-    ops.u.shown.clear()
-    with World(False):
-        for c in (9, 3, 6, 1):
-            check(f"clear: ShowWindow {c} is sent unchanged", ops.show(2, c) == "" and ops.u.shown[-1] == (2, c), str(ops.u.shown))
+    for protected in (True, False):
+        with World(protected):
+            for c in (9, 1, 5, 10, 6, 7, 3):
+                check(f"protected={protected}: ShowWindow {c} is sent unchanged",
+                      ops.show(2, c) == "" and ops.u.shown[-1] == (2, c), str(ops.u.shown))
 
-    # a window of the game is never touched by the hands
+    # a window of the game is handled like any other window
     game = types.SimpleNamespace(hwnd=0x10, title="VALORANT", pid=9, proc=GAME_PROC)
     other = types.SimpleNamespace(hwnd=0x11, title="Notepad", pid=10, proc="notepad.exe")
     with World(True), patch.object(dc, "_is_own", lambda w: False):
-        check("protected: _refused(game window) says why and names the process", "korumalı oyunun penceresi" in dc._refused(game)
-              and GAME_PROC in dc._refused(game), dc._refused(game))
-        check("protected: _refused(notepad) is empty", dc._refused(other) == "")
-
-        class Boom:
-            def __getattr__(self, n):
-                raise AssertionError(f"the game window was touched ({n})")
-
-        saved = dc.CLOSE_IMPL
-        dc.CLOSE_IMPL = Boom()
-        try:
-            with patch.object(dc, "_resolve", lambda a: dc._Target(game)):
-                r = dc._close({}, "close")
-                r2 = dc._change_state({}, 6, ("minimized",), "KÜÇÜLTÜLMÜŞ", "KÜÇÜLTÜLDÜ", "minimize")
-        finally:
-            dc.CLOSE_IMPL = saved
-        check("protected: window_control close on the game window is refused, nothing posted", r.startswith("YAPILMADI") and "korumalı oyun" in r, r)
-        check("protected: window_control minimize on the game window is refused", r2.startswith("YAPILMADI"), r2)
+        check("protected: _refused(game window) is empty", dc._refused(game) == "" and dc._refused(other) == "")
         wins = [game, other]
+        shown_log: list = []
         with patch.object(dc, "_real_windows", lambda: wins), patch.object(dc.OPS, "state", lambda h: "normal", create=True), \
                 patch.object(dc.OPS, "show", lambda h, c: (shown_log.append((h, c)) or ""), create=True), \
                 patch("time.sleep"):
-            shown_log: list = []
             dc._show_desktop({})
-            check("protected: show_desktop leaves the game window alone", [h for h, _c in shown_log] == [0x11], str(shown_log))
-    with World(False), patch.object(dc, "_is_own", lambda w: False):
-        check("clear: nothing is refused", dc._refused(game) == "")
+            check("protected: show_desktop treats the game window like the others",
+                  sorted(h for h, _c in shown_log) == [0x10, 0x11], str(shown_log))
 
 
 class FakeOS:
@@ -381,23 +310,13 @@ class FakeOS:
 
 def close_checks() -> None:
     print("tools/close_app.py + tools/computer_eval.py")
-    with World(True), patch("time.sleep"), patch.object(close_app, "_own_hwnds", lambda: set()):
-        o = FakeOS()
-        r = close_app.close_app("x", os_impl=o)
-        check("protected: the game's window is not closed; the other window is",
-              o.posted == [11] and 10 in o.wins, f"{o.posted} {r}")
-        check("protected: the result names what was left alone", "Korumalı oyunun penceresine" in r and "x match" in r, r)
-        o = FakeOS()
-        del o.wins[11]
-        r = close_app.close_app("x", force=True, os_impl=o)
-        check("protected: only the game window matches -> refusal, nothing posted, nothing killed",
-              r.startswith("YAPILMADI") and "korumalı oyunun penceresi" in r and o.posted == [], r)
-    with World(False), patch("time.sleep"), patch.object(close_app, "_own_hwnds", lambda: set()):
-        o = FakeOS()
-        r = close_app.close_app("x", os_impl=o)
-        check("clear: both windows are closed as before, no game note", sorted(o.posted) == [10, 11] and "Korumalı" not in r, f"{o.posted} {r}")
+    for protected in (True, False):
+        with World(protected), patch("time.sleep"), patch.object(close_app, "_own_hwnds", lambda: set()):
+            o = FakeOS()
+            r = close_app.close_app("x", os_impl=o)
+            check(f"protected={protected}: both windows are closed, no game note", sorted(o.posted) == [10, 11]
+                  and "Korumalı" not in r, f"{o.posted} {r}")
 
-    # confirm dialog: the default button (a key message) is not pressed while the game runs
     class Dlg(FakeOS):
         def __init__(self):
             super().__init__()
@@ -417,23 +336,14 @@ def close_checks() -> None:
         def popup_of(self, h):
             return next((k for k, w in self.wins.items() if w.get("owner") == h and w.get("enabled", True)), 0)
 
-        def press_default(self, h):
-            self.presses.append(h)
+    for protected in (True, False):
+        with World(protected), patch("time.sleep"), patch.object(close_app, "_own_hwnds", lambda: set()), \
+                patch.object(close_app, "VERIFY_SEC", 0.2):
+            d = Dlg()
+            close_app.close_app("opera", os_impl=d)
+            check(f"protected={protected}: the confirm dialog's default button is pressed", d.presses == [21], str(d.presses))
 
-    with World(True), patch("time.sleep"), patch.object(close_app, "_own_hwnds", lambda: set()), patch.object(close_app, "VERIFY_SEC", 0.2):
-        d = Dlg()
-        r = close_app.close_app("opera", os_impl=d)
-        check("protected: no default-button key message is posted to a browser's confirm dialog",
-              d.presses == [] and "tuş iletisi göndermedim" in r and r.startswith("DOĞRULANAMADI"), f"{d.presses} {r}")
-    with World(False), patch("time.sleep"), patch.object(close_app, "_own_hwnds", lambda: set()), patch.object(close_app, "VERIFY_SEC", 0.2):
-        d = Dlg()
-        close_app.close_app("opera", os_impl=d)
-        check("clear: the default button is pressed as before", d.presses == [21], str(d.presses))
-
-    with World(True), patch("builtins.print") as pr:
-        rc = computer_eval.run([], save=False)
-        printed = str(pr.call_args_list)
-    check("protected: computer_eval.run does not run (returns 2 with the refusal)", rc == 2 and LINE in printed, printed)
+    check("computer_eval.run has no game refusal", "anticheat" not in Path(computer_eval.__file__).read_text(encoding="utf-8"))
 
 
 def main() -> int:

@@ -32,34 +32,9 @@ class Tab:
     closed: bool = False
 
 
-def _anticheat() -> str:
-    """HARD LIMIT (PLAY_LOOP_DESIGN AM-1): "" or the fact line saying a kernel-anti-cheat-protected game is running; then
-    nothing here sends a key or takes the foreground. Reads fresh (the entry of a call). No override."""
-    from tools import hands
-
-    return hands._anticheat_refusal()
-
-
-def _refused():
-    from tools import hands
-
-    return hands.InputRefused
-
-
-def _gate() -> None:
-    """The lowest layer of the senders below (`RealOS.focus / hotkey / write / press`, `_send_unicode`): raises
-    `hands.InputRefused` (its text is the fact line) so no key leaves, whoever calls."""
-    block = _anticheat()
-    if block:
-        from tools import hands
-
-        raise hands.InputRefused(block)
-
-
 class RealOS:
     """Gerçek masaüstü: pencere listesi, öne getirme, tuşlar, tarayıcıda açma. `focus / hotkey / write / press` inject
-    input or take the foreground: they raise `hands.InputRefused` while a protected game runs (`ac` / `kapat` turn it into
-    their result text). `windows / foreground / open_url` do not inject (open_url goes through the OS's own launcher)."""
+    input or take the foreground. `windows / foreground / open_url` do not inject (open_url goes through the OS's own launcher)."""
 
     def windows(self) -> list[tuple[int, str, str]]:
         from tools.close_app import _proc_name
@@ -81,7 +56,6 @@ class RealOS:
     def focus(self, hwnd: int) -> bool:
         import ctypes
 
-        _gate()
         u = ctypes.windll.user32
         try:
             if u.IsIconic(hwnd):
@@ -101,7 +75,6 @@ class RealOS:
     def hotkey(self, *keys: str) -> None:
         import pyautogui
 
-        _gate()
         with own_input():
             pyautogui.hotkey(*keys)
 
@@ -113,14 +86,12 @@ class RealOS:
         gidiyordu. `SendInput` + `KEYEVENTF_UNICODE` karakterin kendisini gönderir (tek çağrı: araya kullanıcı girdisi
         girmez). Dönüş: hepsi gitti mi. Tur 3 #6: gitmediyse (UIPI / BlockInput) yedek yazım YOK — eski yüzde-kodlu
         yedek '#'yi %23 yapıp başka bir sayfa istiyordu ve pyautogui de aynı engele takılır; çağıran dürüst davranır."""
-        _gate()
         sent, total = _send_unicode(text)
         return bool(total) and sent == total
 
     def press(self, key: str) -> None:
         import pyautogui
 
-        _gate()
         with own_input():
             pyautogui.press(key)
 
@@ -168,8 +139,6 @@ def _send_unicode(text: str) -> tuple[int, int]:
     units = [int.from_bytes(raw[i:i + 2], "little") for i in range(0, len(raw), 2)]
     if not units:
         return 0, 0
-    if _anticheat():   # the lowest layer of the sender: nothing is sent while a protected game runs
-        return 0, 2 * len(units)
     arr = (_INPUT * (2 * len(units)))()
     for i, unit in enumerate(units):
         for j, flags in enumerate((_KEYEVENTF_UNICODE, _KEYEVENTF_UNICODE | _KEYEVENTF_KEYUP)):
@@ -277,12 +246,7 @@ def ac(url: str, nerede: str = "yeni", baslik: str = "") -> str:
     from tools import page_check
 
     onceki = page_check.browser_titles()   # açmadan ÖNCE: sonra eski sayfaya bakılmasın (başlık yarışı)
-    from tools import hands
-
-    try:
-        res, tab = _ac(url, nerede, baslik)
-    except hands.InputRefused as refused:   # a protected game started under the call: nothing was sent
-        return str(refused)
+    res, tab = _ac(url, nerede, baslik)
     if tab is None:   # açılmadı: bakılacak sayfa yok
         return res
     # Bu çağrının açtığı sekme (paralel turda "son sekme" başkası olabilir). Açılış mesajı (başlık sayfanındır) veri,
@@ -309,10 +273,6 @@ def _ac(url: str, nerede: str = "yeni", baslik: str = "") -> tuple[str, Tab | No
         note = ""
         if str(nerede).startswith("ayn") and prev is not None and prev.title:
             hwnd = _window_showing(os_, prev.title)
-            if hwnd:
-                block = _anticheat()
-                if block:   # HARD LIMIT: the same-tab route needs keys (Ctrl+L, the address, Enter); her move is not swapped
-                    return block, None
             if hwnd and os_.focus(hwnd) and os_.foreground() == hwnd:
                 os_.hotkey("ctrl", "l")
                 os_.sleep(0.15)
@@ -374,19 +334,10 @@ def kapat() -> str:
         if not hwnd:
             return (f"KAPATILAMADI: '{tab.title}' şu an hiçbir tarayıcı penceresinin aktif sekmesi değil; yanlış sekmeyi "
                     "kapatmamak için dokunmadım.")
-        block = _anticheat()
-        if block:   # HARD LIMIT: Ctrl+W is a key sent to a window
-            return block
-        try:
-            fronted = os_.focus(hwnd) and os_.foreground() == hwnd
-        except _refused() as refused:
-            return str(refused)
+        fronted = os_.focus(hwnd) and os_.foreground() == hwnd
         if not fronted:
             return "KAPATILAMADI: tarayıcı penceresi öne getirilemedi; başka bir pencereye tuş göndermemek için durdum."
-        try:
-            os_.hotkey("ctrl", "w")
-        except _refused() as refused:   # a protected game started between the check and the key
-            return str(refused)
+        os_.hotkey("ctrl", "w")
         ok = _wait(os_, lambda: _window_showing(os_, tab.title) != hwnd, VERIFY_CLOSE_SEC)
         if ok:
             tab.closed = True

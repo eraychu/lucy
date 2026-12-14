@@ -1523,8 +1523,8 @@ def _durtu_gucu(c: str, duzey: dict) -> str:
 
 
 def _oyun_satiri(an: An) -> str:
-    """His game as a fact on a moment wake: its name (window title, else the guarded exe), that it is his and she only
-    watches, and the hard limit on her input in a kernel-anti-cheat game. "" when he is not playing."""
+    """His game as a fact on a moment wake: its name (window title, else the guarded exe), that it is his and she
+    watches. A fact only: whether she acts is her decision. "" when he is not playing."""
     korumali = ""
     try:
         from perception import anticheat
@@ -1548,8 +1548,6 @@ def _oyun_satiri(an: An) -> str:
     out = (f"Eray şu an kendi oyununu oynuyor{': ' + ad if ad else ''}. Oyun onun; sen yanında izliyorsun "
            "(maçlarını izlemene evet dedi). Sesin, onun duyduğu oyun sesinin ve varsa takımına söylediklerinin "
            "üstüne biner.")
-    if korumali:
-        out += " Bu oyun çekirdek hile korumalı: fare ve klavye girdin gönderilmez."
     return out
 
 

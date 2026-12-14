@@ -61,17 +61,16 @@ class Fake:
 
 def run(name, args, eray_window=(0, "")):
     fake = Fake()
-    old = (hands.BACKEND, hands._anticheat_refusal, ih._his_window, ih._give_back, ih._fg)
+    old = (hands.BACKEND, ih._his_window, ih._give_back, ih._fg)
     gave = []
     hands.BACKEND = fake
-    hands._anticheat_refusal = lambda: ""
     ih._his_window = lambda: eray_window
     ih._give_back = lambda his, post: gave.append(his) or f" | ön pencere Eray'ın kullandığına geri verildi: {his[1]}"
     ih._fg = lambda: (99, "Lucy Prova")
     try:
         text, err = hands.pointer_local(name, args)
     finally:
-        hands.BACKEND, hands._anticheat_refusal, ih._his_window, ih._give_back, ih._fg = old
+        hands.BACKEND, ih._his_window, ih._give_back, ih._fg = old
     return text, err, fake, gave
 
 

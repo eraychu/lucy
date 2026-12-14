@@ -51,7 +51,8 @@ Principles and ADRs record the goal; read them for their purpose, not literally.
 - Tests: no tests for `.md` changes; the module's own test for a small change; `python tests/run_all.py -j 6` (foreground)
   + `python tools/lint.py` before a big or locked-core commit. System Python 3.12, no `.venv`.
 - Locked core and touch rules: `docs/LOCKED_CORE.md`. Past lessons that cost us: `docs/LESSONS.md`.
-- Eray plays VALORANT (Vanguard): never send synthetic input or run heavy suites while a game runs.
+- While Eray is in a game, run no heavy suite and send no dev input (his frame rate and focus). No game-specific rules in
+  code (Eray 2026-12-15: "oyuna özel bi kural olmicak"); her anti-cheat input lock was lifted on his word.
 - Tools that pay off: Serena for symbol-level work in big files; context-mode for big output; Context7 for library
   docs; the built-in browser for Lucy's pages (`http://127.0.0.1:8765/pc`); `tools/lucy_drive.py` to drive a copy of her.
   Free text pools (Gemini app, AI Studio, OpenRouter free, agy) only for non-secret text work; verify their output.
