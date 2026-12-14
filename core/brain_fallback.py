@@ -64,7 +64,8 @@ _PROBE_MODEL = "claude-haiku-5-5"
 
 _LOCK = threading.RLock()
 _S: dict = {"loaded": False, "active": False, "since": 0.0, "provider": "", "model": "", "label": "", "reason": "",
-            "fail_t": 0.0, "fail": "", "fail_status": None, "served": 0, "told": False, "thread": None}
+            "fail_t": 0.0, "fail": "", "fail_status": None, "served": 0, "told": False, "shown": False,
+            "thread": None}
 _HEALTH: dict[tuple[str, str], tuple[bool, float]] = {}   # (provider, model) -> (ok, t)
 _DEAD: dict[tuple[str, str], float] = {}
 _STOP = threading.Event()
@@ -305,7 +306,7 @@ def enter(provider: str, model: str, reason: str, now: float | None = None) -> N
         if _S["active"]:
             return
         _S.update(active=True, since=t, provider=provider, model=model, label=label_for(provider, model),
-                  reason=reason, told=False)
+                  reason=reason, told=False, shown=False)
     _history("enter", t, provider=provider, model=model, reason=reason)
     _save()
     log.warning(f"yedek beyin: {provider}/{model} ({reason}); Claude dönünce kendiliğinden geri geçilecek")
@@ -326,7 +327,7 @@ def leave(why: str = "", now: float | None = None) -> None:
         if not _S["active"]:
             return
         since, prov, model, served = float(_S["since"]), _S["provider"], _S["model"], int(_S["served"])
-        _S.update(active=False, fail_t=0.0, fail="", served=0, told=False)
+        _S.update(active=False, fail_t=0.0, fail="", served=0, told=False, shown=False)
     _history("leave", t, provider=prov, model=model, why=why, duration_sec=round(t - since), served=served)
     _save()
     log.info(f"yedek beyin bitti: {why} ({round(t - since)} sn, {served} yanıt)")
@@ -350,6 +351,18 @@ def _wake_her(detail: str) -> None:
 
 
 # ---------------------------------------------------------------- views
+def note_spoken(**_ignored) -> bool:
+    """`LUCY_SPOKE`: her speech is recorded in one place (`mind.voice_gate.remember`). The first line she says after the
+    news form of the fact reached a turn marks it told: from then on the fact is quiet self-knowledge (no word match on
+    what she said; the fact was in front of her when she spoke, what she made of it is hers)."""
+    with _LOCK:
+        if not (_S["active"] and _S["shown"] and not _S["told"]):
+            return False
+        _S["told"] = True
+    _save()
+    return True
+
+
 def state(now: float | None = None) -> dict:
     """For the pages: {"active", "since", "for_sec", "label", "model", "provider", "reason"}."""
     _load_once()
@@ -368,6 +381,13 @@ def fact_line(now: float | None = None) -> str:
         return ""
     t = time.time() if now is None else float(now)
     dk = max(1, round((t - float(s["since"])) / 60))
+    with _LOCK:
+        told = bool(_S["told"])
+        if not told:
+            _S["shown"] = True   # the news form reached a turn; her next spoken line marks it told (`note_spoken`)
+    if told:   # quiet self-knowledge: Eray already heard it from her; it answers a question, it is not news any more
+        return (f"Beynin yedek modelde ({s['label']}; Claude'a ulaşılamıyor: {s['reason']}), {dk} dakikadır; Eray'a bunu "
+                "söyledin, biliyor. Sorarsa söylersin; kendiliğinden yeniden haber verme gereği yok.")
     return (f"Beynin şu an yedek: Claude'a ulaşılamıyor ({s['reason']}); {dk} dakikadır ücretsiz bir modelle "
             f"({s['label']}) düşünüyorsun, bu yüzden bazen daha yavaş ya da daha az keskin olabilirsin. Eray'ın bunu "
             "bilmesi önemli: henüz söylemediysen uygun bir anda kendi sözlerinle söyle. Claude yeniden çalışınca "
@@ -485,6 +505,14 @@ def reset_for_tests() -> None:
     _STOP.set()
     with _LOCK:
         _S.update(loaded=True, active=False, since=0.0, provider="", model="", label="", reason="", fail_t=0.0, fail="",
-                  fail_status=None, served=0, told=False, thread=None)
+                  fail_status=None, served=0, told=False, shown=False, thread=None)
     _HEALTH.clear()
     _DEAD.clear()
+
+
+try:   # her speech has one record (`mind.voice_gate.remember` -> LUCY_SPOKE): the same single path the presence module uses
+    from core import bus as _bus
+
+    _bus.subscribe(_bus.LUCY_SPOKE, note_spoken, module="brain_fallback")
+except (ImportError, AttributeError, ValueError):
+    pass

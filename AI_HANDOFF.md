@@ -59,6 +59,8 @@ per run. Fixed: the critic judged from 110-char result previews (false rejection
 `Get-ChildItem -File/-Directory` went opaque in the red-line shell parser (approval for a listing). Open: tool lane is slow
 (8-23 s, ~45k system chars per call, no lean block), "yedek beyin" said in ~4/14 answers, shell/app/screen hands untested.
 
+Fix 12-14 "yedek beyin" nag: `brain_fallback.told` is now set structurally (`note_spoken` on `LUCY_SPOKE`: the first line she says after the news form of the fact reached a turn); told -> `fact_line` becomes quiet self-knowledge (still answers "hangi beyin?", no longer news). Test `tests/brain_fallback_test.py::test_told_once_then_quiet_self_knowledge`; not live-verified.
+
 ## 4. Open questions for Eray
 - Off-machine backup: a private GitHub repo or a disk copy?
 - Older open items (guest voice authority, money approvals typed-only, downloads list, persona line 126) are listed in

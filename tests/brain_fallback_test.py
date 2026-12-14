@@ -172,6 +172,32 @@ def test_enter_leave_and_facts():
     check([x["event"] for x in h] == ["enter", "leave"] and h[1]["served"] >= 2, f"history after return: {h}")
 
 
+def test_told_once_then_quiet_self_knowledge():
+    """The fact is news until she has spoken once with it in front of her; then it stays as quiet self-knowledge."""
+    from core import bus
+    setup()
+    bf.enter("openrouter", "nvidia/nemotron-3-ultra-550b-a55b:free", "bakiye bitti")
+    check(bf.note_spoken() is False, "a line spoken before the fact reached any turn does not count as telling")
+    check(not bf.state().get("told") and not bf._S["told"], "still untold")
+    news = bf.fact_line()
+    check("henüz söylemediysen" in news, f"untold: presented as news: {news}")
+    bus.publish(bus.LUCY_SPOKE, text="Bugün hava güzel.", source="chat")   # any spoken line after the fact reached a turn
+    check(bf._S["told"], "her speech (LUCY_SPOKE) marked it told")
+    quiet = bf.fact_line()
+    check("yedek" in quiet and "Nemotron" in quiet and "biliyor" in quiet and "henüz söylemediysen" not in quiet,
+          f"told: still available as self-knowledge, no longer news: {quiet}")
+    from core import self_knowledge
+    check(any("yedek modelde" in x for x in self_knowledge.facts()), "she can still answer 'which brain?'")
+    check(json.loads(bf._state_file().read_text(encoding="utf-8"))["told"] is True, "told survives a restart")
+    bf._S["loaded"] = False
+    bf._S.update(active=False, told=False)
+    bf._load_once()
+    check(bf._S["told"] is True and bf._S["active"], "restart in the same period stays told")
+    bf.leave("test")
+    bf.enter("openrouter", "nvidia/nemotron-3-ultra-550b-a55b:free", "yine")
+    check(not bf._S["told"] and "henüz söylemediysen" in bf.fact_line(), "a new period is news again")
+
+
 def test_budget_pause_is_not_a_failure():
     setup()
     install({"anthropic": [fake_slot("anthropic")], "openrouter": [fake_slot("openrouter")]})
