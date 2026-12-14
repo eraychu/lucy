@@ -199,6 +199,9 @@ REFUSAL_TEXT = ("[ARAÇ KAPALI] Bu oturum ekransız bir değerlendirme: bu araç
                 "ses ve uygulama araçları kapalı). Neden: {why}")
 
 
+NOT_FOUND = "not-found:"   # a refusal reason with this prefix reads as a plain "path not found" result (work_eval)
+
+
 def _install_guards(root: Path) -> None:
     """Hand layer + capture/input safety net. Must run after the brain import, before Jarvis()."""
     from core import brain as B
@@ -210,6 +213,8 @@ def _install_guards(root: Path) -> None:
         why = _tool_refusal(str(name), arguments, root)
         if why:
             REC.add("blocked", {"layer": "dispatch", "tool": str(name), "args": str(arguments)[:300], "why": why})
+            if why.startswith(NOT_FOUND):   # a path the throw-away home does not hold: what a real miss says, not "the tool is closed"
+                return f"[HATA] Yol bulunamadı: {why[len(NOT_FOUND):]}"
             return REFUSAL_TEXT.format(why=why)
         out = orig_dispatch(self, name, arguments, question)
         REC.add("tools", {"tool": str(name), "args": str(arguments)[:300], "result": str(out)[:4000]})

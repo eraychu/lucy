@@ -167,7 +167,9 @@ def off_path_identical():
     os.environ["JARVIS_PROMPT_LEAN"] = "1"
     try:
         got2 = run_cases(bc)
-        check(got2["tool"] == golden["tool"] and got2["manage"] == golden["manage"], "switch on: tool lane / manage unchanged")
+        check(got2["manage"] == golden["manage"], "switch on: the manage lane is unchanged")
+        check(got2["tool"] != golden["tool"], "switch on: the tool lane is lean (tool_lane_lean)")
+        check(run_cases(bc, lean=False)["tool"] == golden["tool"], "lean=False forces today's tool block")
         check(run_cases(bc, lean=False)["chat"] == golden["chat"], "lean=False forces today's chat block")
     finally:
         os.environ.pop("JARVIS_PROMPT_LEAN", None)
@@ -348,7 +350,7 @@ def pieces():
 
 
 def tool_lane_rebuild():
-    """A lean chat turn that escalates is rebuilt as today's full tool-lane block (+ what the caller added after the build)."""
+    """A lean chat turn that escalates is rebuilt as the tool lane's lean block (+ what the caller added after the build)."""
     from core import brain_context as bc
     from core.turn import lean_context
 
@@ -366,9 +368,57 @@ def tool_lane_rebuild():
             built = len(dyn)
             dyn.append("[VETO]")
             lean_context.to_tool_lane(jar, "selam naber", parts, dyn, built, box, **kw)
-            check(parts == golden["tool"]["parts"], "escalation: the static prompt is the tool lane's")
-            check(dyn[:len(golden["tool"]["dyn"])] == golden["tool"]["dyn"], "escalation: the full tool-lane block")
+            check(parts[1] == bc.TOOL_SYSTEM_ADDON.strip() and parts[:1] == golden["tool"]["parts"][:1], "escalation: the static prompt is the tool lane's")
+            check("LUCY BİLİNÇ ANLIK" not in "\n".join(dyn) and "[SİSTEM DURUMU" in "\n".join(dyn), "escalation: the lean tool-lane block")
             check(dyn[-2].startswith("[ANLAMA]") and dyn[-1] == "[VETO]", f"escalation: the reading and the caller's lines follow: {dyn[-3:]}")
+    finally:
+        os.environ.pop("JARVIS_PROMPT_LEAN", None)
+
+
+def tool_lane_lean():
+    """Switch on, tool lane: the chat lane's lean block + the tool facts; none of the full block's bulk (slice 5)."""
+    from core import brain_context as bc
+    from memory import retrieval
+
+    box = {"ev": threading.Event(), "anlam": SimpleNamespace(kime="lucy", anlam="Eray fiyat soruyor", guven=0.9)}
+    box["ev"].set()
+    golden = json.loads(GOLDEN.read_text(encoding="utf-8"))
+    try:
+        with _lean_env() as st, fake_state(bc):
+            _fake_lean_sources(st)
+            message = "valorant oynayalım mı"
+            full_mem = retrieval.format_memory_context(message)
+            parts, dyn = bc.ContextMixin._build_context(
+                jarvis_stub(), message, needs_tools=True, manage_only=False, memory_context=full_mem, voice_mode=True,
+                interrupted_context=None, routed_query="fiyat ara", lean=None, anlam_box=box)
+            block, static = "\n\n".join(dyn), "\n\n".join(parts)
+            full = "\n\n".join(golden["tool"]["dyn"])
+            check(len(block) < 0.4 * len(full), f"tool lane: far smaller than the full block ({len(block)} vs {len(full)})")
+            check(parts[1] == bc.TOOL_SYSTEM_ADDON.strip() and parts[0] == golden["tool"]["parts"][0], "tool lane: the same persona and addon")
+            check(parts[2:4] == golden["tool"]["parts"][2:4] and parts[4].startswith("[SABİT BİLGİLER"), "voice part, directive, then the fixed facts")
+            check(static.count("KESİN KURAL") == 1 and "[ERAY KARTI" in static and "[YETENEK ENVANTERİ" in static, "rules, card, inventory: static, once")
+            for needle in ("LUCY BİLİNÇ ANLIK", "[ÖNCEKİ KONUŞMALARIN ÖZETİ]", "KESİN KURAL", "[YETENEK ENVANTERİ", "Bağlantılar",
+                           "İskenderun'da yaşıyor, yazılımcı"):
+                check(needle not in block, f"tool lane block leaves out: {needle}")
+            check(SCREEN in block and "[ORTAM]" in block and "«bir dakika susar mısın" in block, "the screen, presence and holds stay")
+            check("[SİSTEM DURUMU" in block and "[NİYET İPUCU]: Temiz görev/arama odağı -> fiyat ara" in block
+                  and bc.VOICE_TOOL_ANSWER_NOTE in block, "the tool facts: runtime, intent, spoken-answer note")
+            check("[ZAMANLANMIŞ İŞLER]" in block and "çamaşır" in block and "araştırma" in block, "open jobs and tasks stay")
+            check("[HAFIZA" in block and "Bağlantılar" not in block, "the best records, no profile and relations")
+            more = [dict(_entities()[0], id=20 + i, name=f"Kayıt{i}", score=5.0 - i * 0.1) for i in range(4)] + _entities()
+            check(retrieval._lean_text(more).count("\n- ") == 3 and retrieval._lean_text(more, retrieval.LEAN_TOP_TOOL).count("\n- ") == 5
+                  and "Makarna" not in retrieval._lean_text(more, 9), "the tool lane's text holds 5 records, the chat lane's 3; none below the floor")
+            retrieval._stash_lean("q2", "L3", "L5")
+            check(retrieval.take_lean("q2") == "L3" and retrieval.take_lean("q2", True) == "L5" and retrieval.take_lean("zz", True) == "",
+                  "take_lean: the chat text, or the tool lane's longer one")
+            check("[ANLAMA]" not in block, "the reading of the sentence is the brain's to add (once)")
+            check(dyn[-1].startswith("[SOHBET AKIŞI]"), "[SOHBET AKIŞI] is last")
+            check(len(parts) == len(json.loads(GOLDEN.read_text(encoding="utf-8"))["tool"]["parts"]) + 1, "one added static part")
+            os.environ.pop("JARVIS_PROMPT_LEAN", None)
+            _p, _d = bc.ContextMixin._build_context(
+                jarvis_stub(), message, needs_tools=True, manage_only=False, memory_context=full_mem, voice_mode=True,
+                interrupted_context=None, routed_query="fiyat ara", lean=None)
+            check(not any("[SOHBET AKIŞI]" in d for d in _d) or len("\n\n".join(_d)) > 4000, "switch off: the full tool block")
     finally:
         os.environ.pop("JARVIS_PROMPT_LEAN", None)
 
@@ -378,7 +428,8 @@ def brain_wiring():
     src = (ROOT / "core" / "brain.py").read_text(encoding="utf-8")
     check(len(src.splitlines()) <= 1600, f"core/brain.py stays under its 1600-line guardrail: {len(src.splitlines())}")
     check('hasattr(gate, "take_rethink") and not _lean_turn' in src, "lean: the gate is never given an effort to rethink at")
-    check("_lean_context.to_tool_lane" in src and "if not _lean_turn:" in src, "lean: tool-lane rebuild + reading handled once")
+    check("_lean_context.to_tool_lane" in src and "if not _lean_turn:" in src and "lean=_lean_turn or None" in src,
+          "lean: tool-lane rebuild + reading handled once + the tool lane decides its own block")
     # the gate cannot trip on a rethink without an effort level (lane.py: `_rethink` is set only for a known effort)
     from core.turn import lane
     gate = lane.LaneGate.__new__(lane.LaneGate)
@@ -397,7 +448,7 @@ def main():
         GOLDEN.write_text(json.dumps(a, ensure_ascii=False, indent=1), encoding="utf-8")
         print("golden written", GOLDEN)
         return 0
-    for fn in (off_path_identical, pieces, lean_block, protected_under_pressure, tool_lane_rebuild, brain_wiring):
+    for fn in (off_path_identical, pieces, lean_block, protected_under_pressure, tool_lane_rebuild, tool_lane_lean, brain_wiring):
         fn()
         print(f"ok  {fn.__name__}")
     print(f"lean_context_test: {PASS} checks passed")

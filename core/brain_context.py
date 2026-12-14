@@ -376,12 +376,14 @@ class ContextMixin:
                        voice_mode, interrupted_context, routed_query, chat_escape=True, lean=None, anlam_box=None):
         """Tur istemini kur: (statik parçalar, dinamik bağlam). Statik ön ek cache'lenebilir. `chat_escape`: the chat-lane
         request of this turn carries the `need_hands` escape (False: the non-streaming chat call, which cannot escalate).
-        `lean` (None = from `prompt.lean` and the lane): the chat lane's lean block (`core/turn/lean_context`); False forces
-        today's full block (the tool-lane rebuild). `anlam_box`: only the lean block reads it (the reading of this sentence)."""
+        `lean` (None = from `prompt.lean` and the lane): the chat lane's lean block, or the tool lane's (`core/turn/lean_context`);
+        False forces today's full block. `anlam_box`: only the lean block reads it (the reading of this sentence)."""
         from core.turn import lean_context
-        if (lean_context.use(needs_tools, manage_only) if lean is None else lean):
+        _tool_lean = lean is None and lean_context.use_tool(needs_tools, manage_only)   # the tool lane's lean block (slice 5)
+        if _tool_lean or (lean_context.use(needs_tools, manage_only) if lean is None else lean):
             parts = [(_persona.identity(marks=False) or BASE_SYSTEM_PROMPT.strip())]
-            parts.append(lean_context.chat_lane_line(chat_escape))   # the full chat-lane line + her look-up hands as a fact
+            # the tool lane's addon, or the full chat-lane line + her look-up hands as a fact
+            parts.append(TOOL_SYSTEM_ADDON.strip() if _tool_lean else lean_context.chat_lane_line(chat_escape))
             if voice_mode:
                 parts.append(
                     _persona.modes().get("voice")
@@ -390,6 +392,9 @@ class ContextMixin:
                 )
             parts.append(directive_instruction())
             parts.append(lean_context.static_text(self))   # the fixed rules + the Eray card: the third static block, no new breakpoint
+            if _tool_lean:
+                return parts, lean_context.build_tool(self, message, voice_mode=voice_mode, memory_context=memory_context,
+                                                      interrupted_context=interrupted_context, routed_query=routed_query)
             return parts, lean_context.build(self, message, voice_mode=voice_mode, memory_context=memory_context,
                                              interrupted_context=interrupted_context, anlam_box=anlam_box)
         runtime_summary = ""

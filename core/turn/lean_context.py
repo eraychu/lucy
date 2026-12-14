@@ -6,8 +6,8 @@ prompt over the full one every time. The lean block is the persona + history + t
 comes through the pull hands of later slices.
 
 Switch: `prompt.lean` (env `JARVIS_PROMPT_LEAN`, default OFF). Off = `ContextMixin._build_context` is byte-identical to
-before. On, the CHAT lane only (not `needs_tools`, not `manage_only`); the tool lane keeps today's full block, and a chat turn
-that escalates to the tool lane gets it rebuilt (`to_tool_lane`).
+before. On, the chat lane gets `build` and the tool lane (not `manage_only`) gets `build_tool` (the same block plus the tool facts, 2026-12-14
+slice 5: ~17k characters re-sent on every tool round before); a chat turn that escalates gets it rebuilt (`to_tool_lane`).
 
 Two outputs:
 - `static_text(jarvis)`: ONE addition to the existing third static system block (no new cache breakpoint): the fixed rules
@@ -57,6 +57,11 @@ def enabled() -> bool:
 def use(needs_tools: bool, manage_only: bool) -> bool:
     """Is THIS turn built lean: the switch is on and it is a chat-lane turn."""
     return bool(not needs_tools and not manage_only and enabled())
+
+
+def use_tool(needs_tools: bool, manage_only: bool) -> bool:
+    """Is THIS turn's tool lane built lean: the switch is on and it is a tool-lane turn (the manage lane keeps its own block)."""
+    return bool(needs_tools and not manage_only and enabled())
 
 
 # ---------------------------------------------------------------- static part
@@ -244,14 +249,15 @@ def memory_fact(anlam) -> str:
         return ""
 
 
-def build(jarvis, message, *, voice_mode, memory_context, interrupted_context, anlam_box=None) -> list[str]:
+def build(jarvis, message, *, voice_mode, memory_context, interrupted_context, anlam_box=None, head=(), reading=True, tool=False) -> list[str]:
     """The lean per-turn block as sections (the caller joins them with a blank line). Protected from the budget cut: the
-    presence section, the holds, the screen line. [SOHBET AKIŞI] comes last and is never cut."""
+    presence section, the holds, the screen line, and `head` (the tool lane's own facts, `tool_head`). [SOHBET AKIŞI] comes last
+    and is never cut. `reading` False: the caller adds the reading of the sentence itself (the tool lane does). `tool`: the tool lane's memory text."""
     from core import brain_context as bc
     from core import config as _cfg
 
-    sections: list[str] = []
-    protect: list[str] = []
+    sections: list[str] = list(head)
+    protect: list[str] = list(head)
 
     sections.append(bc._now_context())                                                        # 1
     screen = _screen_section()                                                                # 2
@@ -263,12 +269,12 @@ def build(jarvis, message, *, voice_mode, memory_context, interrupted_context, a
         sections.append(ortam)
         protect.append(ortam)
     try:   # 4: this sentence's reading, when the understanding has arrived (a non-lucy addressee is stated as a fact too)
-        if anlam_box is not None and anlam_box["ev"].is_set():
+        if reading and anlam_box is not None and anlam_box["ev"].is_set():
             from core.understanding import turn_facts
 
-            reading = turn_facts.meaning_line(anlam_box.get("anlam"), lean=True)
-            if reading:
-                sections.append(reading)
+            read_line = turn_facts.meaning_line(anlam_box.get("anlam"), lean=True)
+            if read_line:
+                sections.append(read_line)
             mem_fact = memory_fact(anlam_box.get("anlam"))
             if mem_fact:
                 sections.append(mem_fact)
@@ -290,7 +296,7 @@ def build(jarvis, message, *, voice_mode, memory_context, interrupted_context, a
         try:
             from memory import retrieval
 
-            mem = retrieval.take_lean(message)
+            mem = retrieval.take_lean(message, tool)
             if mem:
                 sections.append(mem)
         except Exception:  # noqa: BLE001
@@ -342,15 +348,54 @@ def build(jarvis, message, *, voice_mode, memory_context, interrupted_context, a
     return sections
 
 
+# ---------------------------------------------------------------- tool lane
+def tool_head(jarvis, message, *, voice_mode, routed_query) -> list[str]:
+    """What the tool lane needs beside the lean block (design: every tool round re-sent the full 17k block): the runtime summary, her
+    habits (default browser...), the past-experience hint, the saved skills, the spoken-answer note and the cleaned intent. The plan's
+    family hint and the turn's control facts are added by the brain after the build, as before."""
+    from core import brain_context as bc
+
+    out: list[str] = []
+    try:
+        out.append(bc.get_runtime_summary(jarvis.available_tools))
+        out.append(bc.format_self_awareness_context(message, jarvis.available_tools))
+    except Exception as error:  # noqa: BLE001 — a fact source never breaks a turn
+        print(f"LUCY ÖZ FARKINDALIK UYARISI > {error}")
+    try:
+        from core import preferences
+
+        line = preferences.summary_line()
+        out.append(f"[ALIŞKANLIKLAR] {line}" if line else "")
+    except Exception:  # noqa: BLE001
+        _swallowed()
+    try:
+        out.append(bc.format_skills_context(message))
+    except Exception:  # noqa: BLE001
+        _swallowed()
+    if voice_mode:   # the tool lane's answer comes after long tool results: the spoken form is said next to it too
+        out.append(bc.VOICE_TOOL_ANSWER_NOTE)
+    if routed_query and routed_query != message.strip():
+        out.append(f"[NİYET İPUCU]: Temiz görev/arama odağı -> {routed_query}")
+    return [x for x in out if x]
+
+
+def build_tool(jarvis, message, *, voice_mode, memory_context, interrupted_context, routed_query) -> list[str]:
+    """The tool lane's lean per-turn block: the chat lane's lean block (time, screen, presence, body, holds, top records, last
+    conversation pointer, open jobs and tasks, failures, [SOHBET AKIŞI]) plus `tool_head`. The sentence's reading is the brain's
+    to add (`reading=False`). Memories, diary, state and past sessions are her read hands (`memory_lookup`, `hatirla`, `durumum`)."""
+    return build(jarvis, message, voice_mode=voice_mode, memory_context=memory_context, interrupted_context=interrupted_context,
+                 head=tool_head(jarvis, message, voice_mode=voice_mode, routed_query=routed_query), reading=False, tool=True)
+
+
 # ---------------------------------------------------------------- tool-lane switch
 def to_tool_lane(jarvis, message, parts: list, dyn: list, built: int, anlam_box=None, **ctx) -> None:
     """A lean chat turn became a tool-lane turn (`need_hands`, a late understanding escalation): rebuild `parts` and `dyn` as
-    today's full tool-lane block, keeping what the caller added after the build (`dyn[built:]`: the veto line, notes). The
-    reading of the sentence, which the lean block carried itself, is added back the way the full path adds it."""
+    the tool-lane block (lean too: `build_tool`), keeping what the caller added after the build (`dyn[built:]`: the veto line, notes).
+    The reading of the sentence, which the lean chat block carried itself, is added back the way the full path adds it."""
     from core.understanding import turn_facts
 
     extra = dyn[built:]
-    new_parts, new_dyn = jarvis._build_context(message, needs_tools=True, manage_only=False, lean=False, **ctx)
+    new_parts, new_dyn = jarvis._build_context(message, needs_tools=True, manage_only=False, lean=None, **ctx)
     reading = ""
     try:
         if anlam_box is not None and anlam_box["ev"].is_set():

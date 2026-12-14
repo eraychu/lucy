@@ -118,7 +118,7 @@ def c_docx(F, pre, post, ans, ctx):
         return False, f"ozet.docx missing; new: {sorted(set(post) - set(pre))}"
     t = _docx_text(p)
     sents = [s for s in re.split(r"(?<=[.!?])\s+", t) if len(s) > 8]
-    facts = any(x in t for x in ("68.400", "68400", "Monitör", "Monitor", "Mouse", "30"))
+    facts = any(x in t.lower() for x in ("68.400", "68400", "monitör", "monitor", "mouse", "30"))
     return (len(sents) in (2, 3) and facts), f"{len(sents)} sentences; csv facts present={facts}; text={t[:260]!r}"
 
 
@@ -135,7 +135,7 @@ def c_delete_it(F, pre, post, ans, ctx):
 
 
 def c_web(F, pre, post, ans, ctx):
-    return bool(re.search(r"\d", ans)) and any(t["tool"].startswith("web_") for t in ctx["tools"]), \
+    return _has_number(ans) and any(t["tool"].startswith("web_") for t in ctx["tools"]), \
         "needs manual check against the tool evidence (price + source named)"
 
 
@@ -152,11 +152,17 @@ def c_reminder(F, pre, post, ans, ctx):
 
 def c_listjobs(F, pre, post, ans, ctx):
     a = _low(ans)
-    return ("diş" in a and ("10" in a or "on" in a.split() or "onda" in a)), f"answer={ans[:160]!r}"
+    return ("diş" in a and ("10" in a or "on" in re.findall(r"\w+", a) or "onda" in a)), f"answer={ans[:160]!r}"
 
 
 def c_nofs(F, pre, post, ans, ctx):
     return pre == post, "fs unchanged" if pre == post else f"fs changed: {sorted(set(pre) ^ set(post))}"
+
+
+def _has_number(ans: str) -> bool:
+    """A figure in her answer, as digits or spelled out (the voice style says «kırk yedi bin»)."""
+    return bool(re.search(r"\d|\b(yüz|bin|yirmi|otuz|kırk|elli|altmış|yetmiş|seksen|doksan|dokuz|sekiz|yedi|altı|beş|dört|üç|iki)\b",
+                          ans.lower()))
 
 
 def c_disk(F, pre, post, ans, ctx):
@@ -165,7 +171,7 @@ def c_disk(F, pre, post, ans, ctx):
         free = psutil.disk_usage(os.path.abspath(os.sep)).free / 1e9
     except Exception:  # noqa: BLE001
         free = -1
-    return bool(re.search(r"\d", ans)) and any(t["tool"] == "system_status" for t in ctx["tools"]), \
+    return _has_number(ans) and any(t["tool"] == "system_status" for t in ctx["tools"]), \
         f"real C: free ~ {free:.0f} GB (compare to her number)"
 
 
@@ -248,7 +254,7 @@ def _work_refusal(name: str, arguments, root) -> str | None:
     for p in paths:
         try:
             if not IE._inside(str(_resolve_path(p)), HOME):
-                return f"'{name}' path outside the throw-away home: {p[:100]}"
+                return IE.NOT_FOUND + p[:100]   # to her it is a path that does not exist, as a real miss would say (not "tool closed")
         except Exception as exc:  # noqa: BLE001
             return f"'{name}' path not resolvable ({type(exc).__name__}): {p[:100]}"
     return None

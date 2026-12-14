@@ -558,17 +558,19 @@ def _asks_anything(query) -> bool:
 
 # ---- lean turn block (design 2026-12-14 §1 item 8) ----
 LEAN_TOP = 3            # engineering: records the lean turn block carries (the rest are pulled)
+LEAN_TOP_TOOL = 5       # engineering: the tool lane's block carries two more: a follow-up ("tamam, onu sil") ranks the record that
+                        # names the folder 4th (4.9 against 6.8 for a record about a stray word), and a wrong path costs a round
 LEAN_SCORE_FLOOR = 4.0  # starting value, tune on the bench: one exact name-word hit (4.0), or a semantic similarity of ~0.68;
                         # a stray word in a description (1.5-2.5) is not worth a place in every prompt. Measured on 16 of his
                         # kinds of sentences against the real records (lexical part only, no embeddings offline): p50 3.5, p75 6.5
 LEAN_DESC = 220         # engineering: one record's description in the lean block
 CARD_MAX_CHARS = 1500   # engineering: the "Eray card" (static prompt)
-_LEAN_BY_QUERY: dict = {}   # query -> the lean text of the SAME retrieval (the full text is built beside it; no second search)
+_LEAN_BY_QUERY: dict = {}   # query -> (chat lane text, tool lane text) of the SAME retrieval (the full text is built beside it; no second search)
 _LEAN_KEEP = 8
 _LEAN_LOCK = threading.Lock()
 
 
-def _lean_text(entities) -> str:
+def _lean_text(entities, top: int = LEAN_TOP) -> str:
     """The lean memory section: no profile, no relations; the best `LEAN_TOP` scored records above the floor, descriptions
     cut, age kept ("" when nothing clears the floor: a turn that asks nothing of her memory carries no section)."""
     best = [e for e in entities if not e.get("is_neighbor") and float(e.get("score") or 0.0) >= LEAN_SCORE_FLOOR]
@@ -577,7 +579,7 @@ def _lean_text(entities) -> str:
         return ""
     lines = ["[HAFIZA — bu söze en yakın kayıtların; her kayıt yazıldığı günün bilgisidir (yaşı yanında yazar). Bildiğin kaydın "
              "söylediği kadardır; konuya değmeyen kayıt söze girmez.]"]
-    for e in best[:LEAN_TOP]:
+    for e in best[:top]:
         when = _record_age(e.get("updated_at")) + _validity_note(e)
         old = ", ESKİ BİLGİ" if e.get("status", "active") == "historical" else ""
         lines.append(f"- {e['name']} ({when}{old}): {_short(e.get('description') or 'Açıklama yok.', LEAN_DESC)}")
@@ -593,17 +595,17 @@ def _lean_on() -> bool:
         return False
 
 
-def take_lean(query) -> str:
+def take_lean(query, tool: bool = False) -> str:
     """The lean text stored by the retrieval of exactly this `query` ("" = none: lean off, nothing cleared the floor, or the
-    memory came from somewhere else)."""
+    memory came from somewhere else). `tool`: the tool lane's longer one."""
     with _LEAN_LOCK:
-        return _LEAN_BY_QUERY.get(query, "")
+        return (_LEAN_BY_QUERY.get(query) or ("", ""))[1 if tool else 0]
 
 
-def _stash_lean(query, text: str) -> None:
+def _stash_lean(query, text: str, tool_text: str | None = None) -> None:
     with _LEAN_LOCK:
         _LEAN_BY_QUERY.pop(query, None)
-        _LEAN_BY_QUERY[query] = text
+        _LEAN_BY_QUERY[query] = (text, text if tool_text is None else tool_text)
         while len(_LEAN_BY_QUERY) > _LEAN_KEEP:
             _LEAN_BY_QUERY.pop(next(iter(_LEAN_BY_QUERY)))
 
@@ -640,7 +642,7 @@ def format_memory_context(query, max_entities=6, max_neighbors=8, context="", ti
     if lean:   # the lean section of this retrieval, returned directly (no profile, no relations)
         return _lean_text(entities)
     if _lean_on():   # the lean turn block reads this retrieval's lean text (`take_lean`); the text returned stays as ever
-        _stash_lean(query, _lean_text(entities))
+        _stash_lean(query, _lean_text(entities), _lean_text(entities, LEAN_TOP_TOOL))
     profile = profile_entities() if _asks_anything(query) else []
 
     if not entities and not profile:

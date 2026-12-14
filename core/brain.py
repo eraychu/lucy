@@ -981,7 +981,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                 memory_context=memory_context, voice_mode=voice_mode,
                 interrupted_context=interrupted_context, routed_query=routed_query,
                 chat_escape=True,   # both chat requests (spoken stream, typed call) carry `need_hands`
-                lean=_lean_turn, anlam_box=anlam_box,
+                lean=_lean_turn or None, anlam_box=anlam_box,   # None: the lane decides (a tool turn is lean too, slice 5)
             )
         _built = len(dyn)
         if _ct_turn:   # Claude test turn: no anger-refusal offer; do it directly (red lines still apply in tools)
