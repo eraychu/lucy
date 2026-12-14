@@ -116,9 +116,21 @@ def test_chain_shape():
     check(all(p != "deepseek" for p, _ in chat), "paid DeepSeek is not in a Claude chain any more")
     bg = gw.build_chain("yasam")[1:]
     check(bg[0][0] == "gemini" and set(bg) == set(free), f"background purposes start with the non-OpenRouter pools: {bg}")
+    # With a Deploy key, Deploy leads the background purposes too (2026-12-15: her mind on the weakest free model was a
+    # quality loss); the free pools keep their order behind it.
+    real_has = bf._has_keys
+    bf._has_keys = lambda p: True
+    try:
+        order = [p for p, _m in bf.candidates("yasam")]
+    finally:
+        bf._has_keys = real_has
+    check(order[0] == "deploy" and order[1] in ("gemini", "groq") and order[-1] == "openrouter",
+          f"background order with Deploy keyed: Deploy, then gemini/groq, OpenRouter last: {order}")
     judge = gw.build_chain("kirmizi_cizgi")
     check(any(p == "deepseek" for p, _ in judge), f"the red-line judge keeps its own chain: {judge}")
-    check(gw.build_chain("gunluk") == [("anthropic", "claude-sonnet-5-5")], "diary stays Claude-only")
+    diary = gw.build_chain("gunluk")
+    check(diary[0] == ("anthropic", "claude-sonnet-5-5") and len(diary) > 1,
+          f"the diary has a backup now (2026-12-15: Claude-only meant no diary at all without Claude credit): {diary}")
     check(gw.build_chain("vision") == [("anthropic", "claude-sonnet-5-5")], "vision stays Claude-only")
     setup(brain="deepseek")
     check(all(p != "anthropic" for p, _ in gw.build_chain("chat")), "deepseek brain: no Claude in the chain")

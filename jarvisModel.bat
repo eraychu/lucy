@@ -22,6 +22,8 @@ set "JARVIS_OZERKLIK_ENABLED=1"
 set "JARVIS_TASK_ENGINE_ENABLED=1"
 rem Sade baglam (Eray 2026-12-14, kor testte kazandi): her turda kisa blok, hafizaya kendisi bakar. Eski hal icin 0 yap.
 set "JARVIS_PROMPT_LEAN=1"
+rem Gulme algisi (Eray 2026-12-15: "gulme algisi istiyorum"). Once olcer; esik gercek kayitlarla ayarlaninca ona baglanir.
+set "JARVIS_LAUGHTER_ENABLED=1"
 rem Telefondaki Admin > Yeniden baslat: sunucu logs\restart.flag yazar ve kapanir; bu dongu Lucy'yi yeniden acar.
 rem (Ayri surecle yeniden baslatma calismadi: cocuk surecler onunla olur.)                    
 if exist "logs\restart.flag" del "logs\restart.flag"

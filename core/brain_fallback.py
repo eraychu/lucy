@@ -186,8 +186,11 @@ def candidates(purpose: str = "chat", now: float | None = None) -> list[tuple[st
         _swallowed()
         background = False
     items = [(p, m) for p, m, _l in _candidate_list() if _has_keys(p) and t - _DEAD.get((p, m), -1e18) > DEAD_SEC]
-    if background:   # keep Eray's free OpenRouter requests for his own turns
-        items.sort(key=lambda pm: 0 if pm[0] in _BACKGROUND_FIRST else 1)   # stable
+    if background:
+        # Deploy (Eray's credit for exactly this, $105 on 2026-12-15) stays first: her own mind, the learner and the
+        # critic on the weakest free model was a quality loss. Among the free pools, keep Eray's free OpenRouter
+        # requests for his own turns.
+        items.sort(key=lambda pm: 0 if pm[0] == "deploy" else (1 if pm[0] in _BACKGROUND_FIRST else 2))   # stable
 
     def bad(pm) -> int:
         ok_t = _HEALTH.get(pm)
@@ -220,7 +223,7 @@ def shape_chain(purpose: str, chain: list[tuple[str, str]]) -> list[tuple[str, s
                 break
             head.append(pair)
         if len(head) == len(chain) and not [p for p in chain if p[0] != "anthropic"]:
-            return chain   # a Claude-only chain (diary, vision): nothing is written/seen on a weak model
+            return chain   # a Claude-only chain (vision: tools/vision.py has its own backup)
         tail = candidates(purpose)
         return head + tail if tail else chain
     except Exception:  # noqa: BLE001 - shaping must never break a call
