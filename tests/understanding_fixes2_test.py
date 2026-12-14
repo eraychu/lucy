@@ -154,7 +154,7 @@ def y3_speculative_error_commits_user():
     _fresh()
     b = L.box(ready=False)
 
-    def boom_after_understood(messages, gate, cancel_event):
+    def boom_after_understood(messages, gate, cancel_event, pull=None):
         b["anlam"] = A(guven=0.9)   # anlama hazır: söz Lucy'ye (kapı bunu çözer, sonra yazar)
         b["ev"].set()
         raise RuntimeError("sağlayıcı düştü")
@@ -179,7 +179,7 @@ def y3_speculative_error_commits_user():
     # Kapı sözü başkasına sayıp iptal ettiyse ve sonra hata çıktıysa yazılmaz.
     b2 = L.box(ready=False)
 
-    def cancelled_then_boom(messages, gate, cancel_event):
+    def cancelled_then_boom(messages, gate, cancel_event, pull=None):
         b2["anlam"] = A(kime="baska", guven=0.9)
         b2["ev"].set()
         gate("Kime diyorsun?")
@@ -1041,7 +1041,7 @@ def d3_tags_only_is_empty():
     # Sesli akış: yalnız etiket → boş söz; araç şeridine TIRMANMAZ (boş akış = araç isteği değil).
     calls, said = [], []
 
-    def tag_stream(messages, gate, cancel_event):
+    def tag_stream(messages, gate, cancel_event, pull=None):
         gate("[ifade: sakin]")
         return "[ifade: sakin]"
 
@@ -1054,7 +1054,7 @@ def d3_tags_only_is_empty():
     check(not [c for c in calls if "messages" in c], "yalnız etiket araç şeridine tırmanmaz")
 
     # Etiketli gerçek cevap aynen kalır (etiketler sesli yolda işlenir).
-    def real_stream(messages, gate, cancel_event):
+    def real_stream(messages, gate, cancel_event, pull=None):
         gate("[ifade: sakin] Tamam, susuyorum.")
         return "[ifade: sakin] Tamam, susuyorum."
 

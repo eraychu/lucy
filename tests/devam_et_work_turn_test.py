@@ -190,7 +190,7 @@ def brain_turn_continues_the_same_job():
     b = {"ev": threading.Event(), "anlam": None}
     calls, lanes, said = [], [], []
 
-    def stream(messages, gate, cancel_event):
+    def stream(messages, gate, cancel_event, pull=None):
         # the chat stream starts before the understanding is there (it is late); one sentence passes the timed-out gate
         gate("Arama kutusuna geçiyorum.")
         b["anlam"] = a

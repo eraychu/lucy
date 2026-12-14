@@ -23,6 +23,12 @@ ASK = "Not Defteri'ni kapat"
 CLOSE = Call("c1", "close_app", {"name": "Not Defteri"})
 
 
+def _chat_lane_tools():
+    """The chat-lane tool names: the one escape; under `prompt.lean` her read-only pull hands ride beside it (intentional)."""
+    from core.turn import lean_context, pull
+    return ["need_hands"] + ([d["function"]["name"] for d in pull.definitions()] if lean_context.enabled() else [])
+
+
 def _notes(req):
     return [m for m in req["messages"] if m.get("role") == "system" and "[DOĞRULAMA]" in str(m.get("content"))]
 
@@ -120,7 +126,7 @@ def test_chat_lane_reply_is_not_read_for_claims():
     system = " ".join(str(m.get("content")) for m in reqs[0]["messages"] if m.get("role") == "system")
     assert "need_hands" in system and "bir adım uzakta" in system, "the chat-lane prompt tells her where her hands are"
     assert "araç kullanamazsın" not in system, "it no longer tells her she simply has no hands"
-    assert [t["function"]["name"] for t in reqs[0]["tools"]] == ["need_hands"], "the chat lane carries the one escape"
+    assert [t["function"]["name"] for t in reqs[0]["tools"]] == _chat_lane_tools(), "the chat lane carries the one escape (lean: and her pull hands)"
 
 
 if __name__ == "__main__":

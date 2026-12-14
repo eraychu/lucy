@@ -224,6 +224,26 @@ def _last_conversation(jarvis) -> list[str]:
     return out
 
 
+def memory_fact(anlam) -> str:
+    """The plan-time reroute of a memory-only request to this chat lane (`lane.lean_recall`) drops the tool lane's family hint, so the
+    block states it as a fact: a look-up is her pull hands; keeping something in mind or forgetting a record is a write, which only
+    `need_hands` opens, and 'kept in mind' is said only on a recorded write. '' when the reading names no memory work."""
+    if anlam is None:
+        return ""
+    try:
+        from core.understanding.capabilities import CATALOG, plan_for
+
+        plan = plan_for(anlam)
+        if plan is None or "bellek" not in plan.families:
+            return ""
+        return ("[BELLEK İŞİ] Anlama bu sözü belleğinle ilgili okudu. Geçmişe ya da bir ayrıntıya bakmak için kayıtlarına bakma "
+                "araçların bu turda hemen çalışır; bir şeyi aklında tutmak ya da tek bir kaydı unutmak yazmaktır, onu yalnız "
+                "`need_hands` açar. " + CATALOG["bellek"].ipucu)
+    except Exception:  # noqa: BLE001 - a fact source never breaks a turn
+        _swallowed()
+        return ""
+
+
 def build(jarvis, message, *, voice_mode, memory_context, interrupted_context, anlam_box=None) -> list[str]:
     """The lean per-turn block as sections (the caller joins them with a blank line). Protected from the budget cut: the
     presence section, the holds, the screen line. [SOHBET AKIŞI] comes last and is never cut."""
@@ -249,6 +269,9 @@ def build(jarvis, message, *, voice_mode, memory_context, interrupted_context, a
             reading = turn_facts.meaning_line(anlam_box.get("anlam"), lean=True)
             if reading:
                 sections.append(reading)
+            mem_fact = memory_fact(anlam_box.get("anlam"))
+            if mem_fact:
+                sections.append(mem_fact)
     except Exception:  # noqa: BLE001
         _swallowed()
     try:                                                                                      # 5, 6

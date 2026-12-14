@@ -38,6 +38,7 @@ c55692d4 (to be moved into `tools/`).
    Original scope: per-turn prompt = persona + history + few facts; memories, diary, holds,
    past sessions pulled by her hands; fix addressee (who is Eray talking to); remove the double 3 s gate and the
    re-stream. Behind a switch, old path kept until Eray has used the new one. Measured on the bench first.
+   Lean test coverage (2026-12-14): a full suite under `JARVIS_PROMPT_LEAN=1` found 10 failures, all test expectations (fake streams without `pull=`, chat-lane tool list/line, screen-note placement), no lost protection; fixed. `tests/lean_lanes_test.py` now runs 10 lane-sensitive tests again with lean ON inside every suite run (`LEAN_PASS`; add new lane tests there) and pins `lane.lean_recall`: under lean a memory-only (`bellek`) plan goes to the chat lane with pull hands (write = `need_hands`, scope kept), off path unchanged.
 4. **Spend ledger** — DONE `c01dbd6`. Research answered: Lucy's own chat may NOT run on the Max subscription (consumer
    terms: automated access only via API key; apps must use API keys) — not built.
 When credit returns: Eray uses the lean Lucy freely; we read his real logs.

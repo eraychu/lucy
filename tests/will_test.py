@@ -472,7 +472,7 @@ def fix1_tags_not_stored():
     reply = "Ama çok istiyorum! [tavir: yag_cekme] " + _LONG_OFFER
     fake = SimpleNamespace(client=SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(
         create=lambda **kw: _chunks(reply)))))
-    j._stream_completion = lambda m, s, c=None: B.Jarvis._stream_completion(fake, m, s, c)
+    j._stream_completion = lambda m, s, c=None, pull=None: B.Jarvis._stream_completion(fake, m, s, c)
     saved, remembered, spoken = [], [], []
     with patch.object(B, "get_history", return_value=[]), \
             patch.object(B, "save_message", lambda role, text, *a, **k: saved.append((role, text))), \

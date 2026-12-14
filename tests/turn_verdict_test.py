@@ -283,8 +283,16 @@ def test_the_slice2_smoke_bug_a_late_recall_verdict_does_not_redo_her_answer():
 
 
 def test_control_without_the_verdict_the_bug_reproduces():
+    # the plan-time reroute of a memory-only plan (`lane.lean_recall`) is a second guard against the same bug; this control isolates
+    # the verdict by taking the reroute away (the catalog's tool-lane plan, as before slice 4)
+    with patch.object(lane, "lean_recall", lambda base, anlam: base):
+        out, spoken, lanes, _ran, _streamed = _late_recall_turn(RECALL(), with_verdict=False)
+    check("tool" in lanes, f"no verdict on the box and no reroute = today's rule: the late verdict escalates ({lanes})")
+
+
+def test_the_memory_reroute_alone_also_keeps_a_late_recall_in_the_chat_lane():
     out, spoken, lanes, _ran, _streamed = _late_recall_turn(RECALL(), with_verdict=False)
-    check("tool" in lanes, f"no verdict on the box = today's rule: the late verdict escalates ({lanes})")
+    check("tool" not in lanes, f"the plan itself is a chat-lane plan under lean: no late escalation to redo her answer ({lanes})")
 
 
 def test_a_late_real_work_verdict_still_reaches_the_tool_lane_without_repeating_her_words():

@@ -40,6 +40,13 @@ ASK = "Bak buldum Reflection Quality bak hangisini seçiyim"
 FINAL = "Reflection Quality için Yüksek seçili görünüyor, onu Orta yap."
 
 
+def _chat_lane_tools():
+    """The chat-lane request's tool names: the one escape; under `prompt.lean` her read-only pull hands ride beside it (intentional,
+    core/turn/pull.py). The off pass keeps today's exact list."""
+    from core.turn import lean_context, pull
+    return ["need_hands"] + ([d["function"]["name"] for d in pull.definitions()] if lean_context.enabled() else [])
+
+
 def _chunk(content=None, calls=None):
     delta = SimpleNamespace(content=content, tool_calls=calls)
     return SimpleNamespace(choices=[SimpleNamespace(delta=delta)])
@@ -87,7 +94,7 @@ def test_chat_lane_carries_the_one_escape_and_the_true_fact():
     spoken, lanes = [], []
     out, _ = _ask(j, spoken, lanes)
     assert len(reqs) == 1 and reqs[0].get("stream"), reqs
-    assert [t["function"]["name"] for t in reqs[0]["tools"]] == ["need_hands"] and reqs[0]["tool_choice"] == "auto"
+    assert [t["function"]["name"] for t in reqs[0]["tools"]] == _chat_lane_tools() and reqs[0]["tool_choice"] == "auto"
     assert spoken == ["Tamam.", "Şunu söyleyeyim."] and out == "Tamam. Şunu söyleyeyim." and not lanes, (spoken, lanes)
     system = _system_text(reqs[0])
     assert "need_hands" in system and "araç kullanamazsın" not in system
@@ -180,12 +187,15 @@ def test_the_typed_chat_call_carries_the_same_escape_and_the_promise_is_true():
     """A9 (live review 2026-12-08): the typed / API chat call (no sentence stream) carries the same one `need_hands` tool as the
     spoken stream, so its prompt keeps the promise (CHAT_LANE_LINE); no chat request promises hands without carrying the tool."""
     from core.brain_context import CHAT_LANE_LINE, CHAT_LANE_LINE_NO_ESCAPE
+    from core.turn import lean_context
+    if lean_context.enabled():   # lean: the same promise, plus her pull hands as a fact (intentional; core/turn/lean_context)
+        CHAT_LANE_LINE = lean_context.chat_lane_line(True)
 
     j, reqs, _ran = fake_jarvis(lambda kw, n: Msg("Merhaba."))
     out, _ = patched(lambda: j._ask_impl(ASK, route_info=_chat_route(), skip_critic=True))
     system = _system_text(reqs[0])
     assert len(reqs) == 1 and out == "Merhaba.", (len(reqs), out)
-    assert [t["function"]["name"] for t in reqs[0]["tools"]] == ["need_hands"] and reqs[0]["tool_choice"] == "auto"
+    assert [t["function"]["name"] for t in reqs[0]["tools"]] == _chat_lane_tools() and reqs[0]["tool_choice"] == "auto"
     assert chat_escape.is_escape_only(reqs[0]["tools"]), "the provider takes the escape-only (cached chat) branch"
     from core import model_policy
 
@@ -223,7 +233,7 @@ def test_typed_escape_continues_on_the_tool_lane_once_and_keeps_her_words_as_a_f
     lanes = []
     out, sm, rr = _typed_ask(j, lanes)
     assert len(reqs) == 2, len(reqs)
-    assert [t["function"]["name"] for t in reqs[0]["tools"]] == ["need_hands"]
+    assert [t["function"]["name"] for t in reqs[0]["tools"]] == _chat_lane_tools()
     names = {t["function"]["name"] for t in reqs[1]["tools"]}
     assert "need_hands" not in names and len(names) == len(j.tool_definitions), "full list, no escape"
     system = _system_text(reqs[1])

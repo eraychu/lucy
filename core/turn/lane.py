@@ -18,6 +18,7 @@ import time
 from contextlib import contextmanager
 from typing import Callable, Iterator
 
+from core.jarvis_log import swallowed as _swallowed
 
 SETTLE_WAIT_SEC = 8.0   # end of a chat stream whose lane is still provisional: longest wait for the understanding
 
@@ -239,9 +240,32 @@ def turn_plan(anlam, peek: bool = False):
                 return resume_plan(jobs[0])
             if jobs:
                 return resume_choice_plan(jobs)
-        return base
+        return lean_recall(base, anlam)
     return followup_plan(str(follow.get("goal") or ""), str(follow.get("ek") or ""), base,
                          job_id=str(follow.get("id") or ""), kanal=str(follow.get("kanal") or ""))
+
+
+def lean_recall(base, anlam):
+    """`prompt.lean`: a plan whose only work is the memory family ("what did we do yesterday", "keep this in mind") is a chat-lane turn:
+    her look-up hands (`core/turn/pull.py`) answer a recall inline, and a write (`remember_fact`, forgetting one record) is one
+    `need_hands` away, which opens the full tool lane with the family hint and scope kept (the plan keeps its families). The
+    plan stays on the tool lane when the work is anything else, or carries a start order, a job control, a held-drop question or
+    a follow-up. Structure only (no word of his sentence decides); off = the plan as it was."""
+    if base is None or base.lane != "tool" or tuple(base.families) != ("bellek",) or base.continuing or base.prefetch or base.order:
+        return base
+    try:
+        from core.turn import lean_context
+        if not lean_context.enabled():
+            return base
+        from core.understanding.capabilities import _control_hints, _order_hints
+        from core.understanding.turn import held_drop
+        if _control_hints(anlam) or _order_hints(anlam) or held_drop(anlam):
+            return base
+        import dataclasses
+        return dataclasses.replace(base, lane="chat")
+    except Exception:  # noqa: BLE001 - a plan refinement never breaks a turn: the tool lane stays
+        _swallowed()
+        return base
 
 
 def _peek_plan(anlam):

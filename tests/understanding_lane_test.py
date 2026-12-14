@@ -293,7 +293,7 @@ def brain_integration():
     calls, lanes, said = [], [], []
     b = box(ready=False)
 
-    def stream(messages, gate, cancel_event):
+    def stream(messages, gate, cancel_event, pull=None):
         b["anlam"] = A(hedefler=[H("silme", "sil", "x.txt")])
         b["ev"].set()
         gate("Tamam, siliyorum.")
@@ -320,7 +320,7 @@ def brain_integration():
     # 4) Sohbet anlamı: akış normal; araç çağrısı yok.
     calls, said = [], []
 
-    def chat_stream(messages, gate, cancel_event):
+    def chat_stream(messages, gate, cancel_event, pull=None):
         gate("Kolay gelsin.")
         return "Kolay gelsin."
 
@@ -352,7 +352,7 @@ def escalation_ledger_and_history():
     b = box(ready=False)
     seen = []
 
-    def stream(messages, gate, cancel_event):
+    def stream(messages, gate, cancel_event, pull=None):
         seen.append([m["content"] for m in messages if m.get("role") == "user"])
         b["anlam"] = A(hedefler=[H("silme", "sil", "x.txt")])
         b["ev"].set()
@@ -371,7 +371,7 @@ def escalation_ledger_and_history():
     it = C.on_turn_done("masaüstündeki dosyayı sil", "Hangi dosyayı silmemi istersin?", ["empty"], lane="tool")
     b = box(ready=False)
 
-    def stream2(messages, gate, cancel_event):
+    def stream2(messages, gate, cancel_event, pull=None):
         b["anlam"] = A(bekleyen_sorular=[{"soru_id": it["soru_id"], "ilgili": True, "eray_ne_diyor": "rapor.txt olanı"}])
         b["ev"].set()
         gate("Peki.")
@@ -388,7 +388,7 @@ def escalation_ledger_and_history():
     # and the answer is voiced and saved, with no tool-lane re-run.
     done.clear()
 
-    def innocent(messages, gate, cancel_event):
+    def innocent(messages, gate, cancel_event, pull=None):
         gate("Kapı açıldı, ayak sesini duydum.")
         return "Kapı açıldı, ayak sesini duydum."
 
@@ -401,7 +401,7 @@ def escalation_ledger_and_history():
     done.clear()
     b = box(ready=False)
 
-    def plain_words(messages, gate, cancel_event):
+    def plain_words(messages, gate, cancel_event, pull=None):
         b["anlam"] = A(hedefler=[H("uygulama", "kapat", "Not Defteri")])
         b["ev"].set()
         gate("Bir bakayım.")
@@ -422,7 +422,7 @@ def escalation_ledger_and_history():
     # B6: spekülatif akışta anlam "başkasına" der → cevap söylenmez, söz yazılmaz.
     b = box(ready=False)
 
-    def other(messages, gate, cancel_event):
+    def other(messages, gate, cancel_event, pull=None):
         b["anlam"] = A(kime="baska", guven=0.9)
         b["ev"].set()
         gate("Kime diyorsun?")
@@ -432,7 +432,7 @@ def escalation_ledger_and_history():
     check(out == "" and not users and j._learn_queue.empty(), f"spekülatif iptal yazılmaz: {out!r} {users}")
 
     # B6: sohbet cevabı → söz bir kez yazılır, öğrenmeye bir kez gider.
-    def chat(messages, gate, cancel_event):
+    def chat(messages, gate, cancel_event, pull=None):
         gate("Kolay gelsin.")
         return "Kolay gelsin."
 

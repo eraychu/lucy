@@ -104,8 +104,13 @@ def ekran_arka_plan():
             _parts, dyn = Ctx()._build_context("selam", needs_tools=False, manage_only=False, memory_context=mem,
                                                voice_mode=False, interrupted_context=None, routed_query="")
         joined = " ".join(str(d) for d in dyn)
-        check(f"{ekran} {note}" in joined, f"ilke ekran satırının yanında dinamik bağlama girer (bellek {len(mem)}): "
-              f"{joined[:200]}")
+        from core.turn import lean_context
+        if lean_context.use(False, False):   # lean (intentional): the principle is said ONCE in the static prompt, the screen line stays per turn
+            check(ekran in joined, f"lean: ekran satırı dinamik bağlamda kalır (bellek {len(mem)}): {joined[:200]}")
+            check(note in " ".join(str(p) for p in _parts), "lean: ilke cümlesi statik istemde (bir kez)")
+        else:
+            check(f"{ekran} {note}" in joined, f"ilke ekran satırının yanında dinamik bağlama girer (bellek {len(mem)}): "
+                  f"{joined[:200]}")
 
 
 def fg_since_korunur():

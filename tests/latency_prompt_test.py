@@ -184,7 +184,7 @@ def _fake_jarvis(B, captured):
     j.tasks = SimpleNamespace(list_tasks=lambda: [])
     j._wants_job_management = lambda message: False
 
-    def fake_stream(messages, on_sentence, cancel_event=None):
+    def fake_stream(messages, on_sentence, cancel_event=None, pull=None):
         captured.append(messages)
         on_sentence("Merhaba.")
         return "Merhaba."

@@ -317,7 +317,7 @@ def the_voice_path_escalating_late_also_gets_the_look():
     calls, captured, lanes = [], [], []
     b = M.box(ready=False)
 
-    def stream(messages, gate, cancel_event):
+    def stream(messages, gate, cancel_event, pull=None):
         b["anlam"] = M.A(hedefler=[M.H("ekran", "seç", "ikinci seçenek")])
         b["ev"].set()
         gate("Tamam, bakıyorum.")

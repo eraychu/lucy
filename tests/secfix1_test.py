@@ -510,7 +510,7 @@ def test_f3_hands_flag_is_reset_before_a_redone_stream():
     j, reqs, _ran = E._escalating_jarvis([])
     calls = []
 
-    def stream(messages, gate, cancel_event=None):
+    def stream(messages, gate, cancel_event=None, pull=None):
         calls.append(1)
         if len(calls) == 1:
             gate.hands_requested = True
