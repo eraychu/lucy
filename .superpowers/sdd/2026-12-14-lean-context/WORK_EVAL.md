@@ -46,12 +46,47 @@ Zero DeepSeek tool-call format failures: no DSML leak, no malformed arguments, p
    Delimiter/Wait/Encoding/Stream, Test-Path OlderThan/NewerThan); any other unbound parameter, and the same names on
    Remove-Item, stay opaque. Test: `redline_shell_test.py::test_fs_dynamic_params_stay_reads`.
 
+## Slice 5: a lean tool lane (2026-12-14, same 14 turns, lean ON, backup brain)
+Where the ~45k system characters of every tool round came from (measured with `_build_context`): static 24.6k (persona 16.9k +
+tool addon 5.2k + directive 2.4k, cached) + the full per-turn block 17.6k: [HAFIZA] with the whole profile 6.4k, the
+consciousness snapshot 6.6k, holds 1.7k, last-session gist 1.2k, session summaries 0.7k, small facts. The 88 tool definitions
+(78k characters of JSON) ride on top and are not counted in "system chars". Each of ~4 rounds per tool turn re-sent all of it.
+
+Change: under `prompt.lean` the tool lane (not the manage lane) builds `lean_context.build_tool` = the chat lane's lean block
+(time, screen, presence, body, holds, top records, last-conversation pointer, jobs/tasks, failures, [SOHBET AKIŞI]) + the tool
+facts (runtime summary, habits, past-experience hint, skills, spoken-answer note, cleaned intent); static part = persona + tool
+addon (red lines, approvals, quarantine, known folders) + the lean fixed rules (honesty rule, holds, ASR, inventory, Eray card).
+The reading of the sentence, the plan's family hint and the control facts are added by the brain as before; claims gate and
+critic are untouched. Off path byte-identical (golden test). The tool lane carries 5 memory records instead of 3
+(`LEAN_TOP_TOOL`): a follow-up like "tamam, onu sil" ranks the record that says where the folder is 4th (4.9 vs 6.8 for a stray
+word); with 3, the delete failed in 4 of 7 runs (bare relative path), with 5 in 0 of 7 (full block: 1 of 7).
+A "look-ups are your hands" fact line in the tool lane was tried and dropped: more rounds (62 vs 54 calls), no better.
+
+| | before (run 4) | after (run 8, final) |
+|---|---|---|
+| outcome | 14/14 T | 14/14 T (w6 by hand: 47,506 / 46,800 / 47,818 match the tool text, spelled in words) |
+| system chars per tool call, median / max | 45,352 / 47,977 | 33,960 / 34,592 (-25%; the three chat-lane first calls 28k unchanged) |
+| chat calls | 55 | 56 |
+| turn latency, median / max / sum | 13.0 / 23.2 / 187 s | 12.8 / 22.9 / 181 s |
+| per-call latency (chat, log), median | 2.47 s | 2.40 s |
+| cost | $0.188 | $0.174 |
+Other runs of the same code while tuning: sum 179-217 s, $0.175-0.206, median 12.6-14.4 s: the run-to-run spread (number of
+rounds the model takes, Deploy speed) is bigger than the gain. Honest reading: ~11k fewer characters per round (less
+input to pay and read), but no measurable latency win on this brain: a call costs ~2.4 s whether it carries 45k or 34k
+(a direct probe: 88 vs 12 tool definitions 3.4 s vs 2.25 s, system 33k vs 43k no difference).
+The next lever is the tool definitions (78k chars, ~70% of the request): T8 (ADR-043) sends the same fixed list every round for
+the prompt-prefix cache and so that she never meets "no tool for this"; pruning by family is a decision for Eray, not done here.
+
+Harness fixes made on the way: a path outside the throw-away home used to come back as "[ARAÇ KAPALI] this tool does not work
+here", and she then told Eray her file tools were closed (a harness artifact: a real wrong path answers "not found"); it now
+answers `[HATA] Yol bulunamadı` (`intel_eval.NOT_FOUND`). The checks read spelled-out figures («kırk yedi bin», «yüz dokuz»)
+and capitalisation («monitör»); three of the four "BAD" of the first lean run (w5, w13, w8) were these checks, not answers.
+
 ## Noticed, not changed
 - She says "beynim yedekte" in ~4 of 14 tool answers. `brain_fallback.fact_line` tells her to say it "if you have not yet", but
   `told` is never set; in the eval each conversation chain starts without history, so she cannot see she already said it.
   Real use keeps 40-60 history lines; watch Eray's real logs before touching it (a told-flag needs her own act, not a word list).
 - Permanent deletes need the red-line judge, which on the backup brain can never clear (non-primary answer = ask): by design.
-- The tool lane does not use the lean per-turn block (`needs_tools` keeps the full context): ~45k system chars per call is
-  the main latency and cost; a lean tool lane is the next speed lever.
+- (done in slice 5, below) The tool lane did not use the lean per-turn block.
 - `see_screen` / shell are refused in the harness: "close this", app open/close and shell-based tasks are untested here.
 - Cost meter note: Deploy prices x tokens, from the same `_record_cost` hook as intel_eval.
