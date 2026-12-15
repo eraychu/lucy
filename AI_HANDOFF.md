@@ -42,25 +42,22 @@ Each bet: where it stands, what "great" looks like (the proof bar), the next big
   (`tools/bvh_to_json.py`, CC BY-NC). Run: `bash tools/demo_run.sh` then `python tools/encode_demo.py`.
 - **Magica Cloth 2 (12-15, his bar: "VTuber'lar kıskansın", 10x a VTuber):** v2.18.3 from his zip (non-Store
   packaging, code scanned clean; a sold build needs a Store licence), examples left out, `com.unity.collections`
-  6.6.0. `Assets/Scripts/Demo/LucyMagica.cs` builds it at runtime. **Round 3 (default, sent
-  `Evidence/lucy_magica_r3.mp4` + `_r3_vs_r2.mp4`):** skirt = MeshCloth on its real surface (triangles cut out of
-  Body, 3.5 cm waist band pinned, shell weld 0.03: 0.015 = black shards, 0.05 = notches; `-mcsub 1` tore holes),
-  double-sided copies of its materials; no hand colliders on the skirt (they pinched cloth against the thigh =
-  holes); instead `LucyPerformer.SkirtClear` keeps each palm on last frame's simulated skirt surface
-  (`LucyMagica.SkirtRadiusToward`), plus a thigh keep-out. Hair: back AutomaticMesh (angle 0.01, bend 0.3, gravity
-  2, centrifugal 0.25), bangs FrontHair. Breeze: one MagicaWindZone, main 2. `DemoLook`: key light 35,145 + soft
-  shadows (toon shade side; cast shadows barely show on MToon). CoatSkirt chains skin no vertices. Old paths:
-  `-mcbone`, `-nomagica`. Benches: `bash tools/mc_bench.sh <tag> [args]` (`-physics`; `-sit` sits on a stool),
-  `tools/mc_diag.py`, `tools/mc_strip.py`, short takes via `LucyDemo.exe -length 3.6 -out <dir>`. Eray: round 2
-  "çok daha iyi", wants 10x more. Open: seated, cloth bridges between the thighs (pose has knees apart); skirt mesh
-  low-poly (346 verts); the outfit itself (VRoid preset) caps the look. **Next:** curated Bandai Namco clips.
-- **Model v2 (12-15):** `bash tools/model/build_v2.sh` (Blender 5.3 + VRM add-on, scripted from the untouched
-  `model/lucy.vrm`; backups `backups/model_2026-12-15/`) -> `model/lucy_v2/lucy_v2.vrm` (3D satin bows with folds +
-  V-cut tails on VRM springs, spiral roses, pearls/crystals, chest bow, black nape bow, fishbone clip, paw band-aid,
-  scar through the left brow) and `lucy_v2_ink.vrm` (+ lace garter thigh tattoo, collarbone thorn vine, ankle paws, ear
-  + cat-ear piercings). Unity: `LUCY_MODEL=v2|v2ink`, `bash tools/v2_run.sh` (Build/DemoV2*), `tools/strips.py`.
-  Sent before/after sheets + both 42 s demos; waiting on his eye. Cat tail rejected. Known: in the fast twirl the
-  bow-tail ends poke under the lifted skirt. Not yet in his daily body (`lucy.vrm` unchanged) — swap on his yes.
+  6.6.0. `Assets/Scripts/Demo/LucyMagica.cs` builds it at runtime. **Round 4 (default, sent
+  `Evidence/lucy_magica_r4.mp4` + `_r4_vs_r3.mp4`), after his round-3 verdict (twirl opened flat, seated skirt did
+  not sag, arm jittered, "eli değil eteği düzelt" - the body leads, the cloth yields):** skirt = MeshCloth on its real
+  surface (cut out of Body, 3.5 cm waist band pinned, shell weld 0.03), double-sided copies of its materials; its rest
+  shape is skinned to the hips (skirt + body seam row), not the thigh-parented skirt bones, so seated it drops between
+  the knees; no skirt centrifugal force (0.3 made the flat disc); thigh capsules 0.11 (real leg 0.092: coarse cloth
+  chords cut into the leg at 0.085/0.10); arm collider = one capsule elbow -> fingertip (`ArmPad`), which thins where
+  the hand comes closer to the real thigh/hips than the cloth is thick (Magica averages opposite pushes to zero and the
+  pinched cloth ended inside the leg). Nothing moves the hand for the cloth (the IK push was removed). Dead ends:
+  one-sided arm pads (-mcpad: black lining folds out), two separate cloth layers (petticoat drifts through), hand-only
+  colliders (pinch holes), subdivision (tears). Known: the walk clip's hand hangs inside the bell, so the cloth drapes
+  over the hand; better arm motion fixes it. Hair: back AutomaticMesh, bangs FrontHair. Breeze: MagicaWindZone 2.
+  `DemoLook`: key light 35,145 + soft shadows. Flags: `-mcbone`, `-nomagica`, `-mcskirtbones`, `-mcnohands`,
+  `-mcthigh`, `-mcfreq`, `-mc key=val`. Benches: `bash tools/mc_bench.sh <tag> [args]` (`-physics`; `-sit`),
+  `tools/mc_diag.py`, `tools/mc_strip.py`, short takes via `LucyDemo.exe -length 3.6 -out <dir>`. Eray after round 3:
+  "şimdilik idare eder ... başka işlere geçeceğiz". **Next (body):** curated Bandai Namco clips.
 - **Great:** a body that reads as a real character on his desktop; motion from mocap + a performer layer, later
   text-to-motion (his GPU is AMD RX 6650 XT 8 GB: test in cloud first).
 - **Rule:** check dense frame strips of every action before sending him a video.
