@@ -39,7 +39,12 @@
   with torso/bust keep-out (0 frames inside), finger poses in muscle space (fist/point/open/soft, wagging index),
   cloth 1.0/0.8/0.35 (settles in ~0.5 s vs 13 wobbles), hair 0.5→0.15 stiffness. Physics bench: `-physics` +
   `tools/phys_variant.sh`. He said "ne gerekiyorsa yap" toward VTuber physics: next is Magica Cloth 2 (Asset Store,
-  he buys it; I import) for skirt + hair.
+  he buys it; I import) for skirt + hair. Model is VRoid Studio 2.16 with preset outfit parts (stacked thin skirt
+  shells). `-testskirt` (generated single-layer skirt) twirls with real hem waves but reads flat/cheap without a
+  designed outfit: the look needs a well-made outfit + Magica, not only solver settings. Motion plan: Bandai Namco mocap
+  (downloaded to LucyUnitySpike/External, 3077 BVH, CC BY-NC; `tools/bvh_to_json.py` retargets onto Lucy, `-preview`
+  plays BN_* clips; no-name paid packs rejected by Eray) + performer layer, then
+  text-to-motion with cache (his GPU is AMD RX 6650 XT 8 GB: no official Windows PyTorch; test in cloud first).
 
 ## 2. Order of work (Eray 12-15)
 1. **He uses her; we read his real logs** (`logs/jarvis.log`, `data/usage.json`, her lines) and fix what he felt.
