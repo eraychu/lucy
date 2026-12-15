@@ -116,8 +116,15 @@ Each bet: where it stands, what "great" looks like (the proof bar), the next big
   mirrors avatar payloads (listening/thinking/idle -> listen/think/hush+nod, sentence emotion -> mood, her [anim:]
   -> reactions) and `speaker._play_wav_bytes` hands each levelled clip to the body as it plays. Unity: `LucyDemo.exe
   -live -motion` (`python tools/unity_body.py`), a separate window for now. Verified: bridge-level drive of the live
-  body (listen, think, say + talk pool, hush, react); not yet on his real use. Next: the Unity body replaces the web
-  avatar (transparent desktop window, her shell moves), then her own gesture cues inside a line.
+  body (listen, think, say + talk pool, hush, react); not yet on his real use. Body swap (12-16, f7aa060, Eray "geç"): Lucy
+  launches the Unity body with her shell (`unity_link.launch`); `LucyDesktopWindow.cs` = UniWindowController
+  transparency + topmost + click-through (re-asserted at 3 s and 5.5 s: Unity 6.6 resets the style), placed on the
+  shell's Win32 rect each tick, framed like avatar.js placeCamera. It draws her only while she stands still in the
+  pet window; walk / drag / fall / sit / panel hand back to the web avatar (canvas opacity 0 otherwise, still
+  rendering, so hit mask / touch / drag are unchanged). Keepalive: the body quits 15 s after her shell goes quiet.
+  Copies never drive it (JARVIS_DATA_ROOT) unless LUCY_UNITY_BODY=1. Verified on a dev copy: transparent over the
+  desktop, show/hide on movement, auto start/stop. Not yet: walking and sitting in Unity (so the swap shows), her
+  gesture cues inside a line, touch reactions drawn by Unity.
   Waiting for his verdict. Tools: `tools/gesture_sheet.py`, `tools/beat_peek.py` (stick-figure sheet of BEAT
   semantic gestures; BEAT `.txt` labels deictic/metaphoric per word). Run: `Build/DemoV2Ink/LucyDemo.exe -talk -motion`.
   - `LucyMotion.cs` (`-motion`): Playables mixer, idle cuts by pose-feature matching (`Resources/LucyMotion/
