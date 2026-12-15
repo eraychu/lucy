@@ -468,8 +468,10 @@ class Executor:
                 status = "bitti"
                 break
             tt, d0 = self.now(), cua_run.stats()[0]
+            note = " ".join(str(getattr(msg, "content", "") or "").split())[:200]    # "Yapıldı: …; Sıradaki: …"
+            self._live(note)
             failed, actions = self._cua_batch(calls, messages, efuse, question, on_approval)
-            self._note_step(model_sec, self.now() - tt, actions, cua_run.stats()[0] - d0)
+            self._note_step(model_sec, self.now() - tt, actions, cua_run.stats()[0] - d0, note=note)
             if failed:
                 stalls += 1
                 purpose = PURPOSE_DEEP          # a failed step: think more for the rest of the job
@@ -623,7 +625,28 @@ class Executor:
             _swallowed()
 
     # ------------------------------------------------------------------ bookkeeping
-    def _note_step(self, model_sec: float, tool_sec: float, actions: int, driver_sec: float = 0.0) -> None:
+    def _window_title(self) -> str:
+        try:
+            from core.hands import cua_run
+
+            return cua_run.window_title(self.target[1])[:80] if self.target else ""
+        except Exception:  # noqa: BLE001
+            _swallowed()
+            return ""
+
+    def _live(self, note: str) -> None:
+        """Her hands tell her what they do NOW (Eray 12-16: she is aware of it at once): the step note + the window ride an
+        `executor_note` event on her turn's task id. `live_voice.hands_now` reads it (an interruption "ne yapıyorsun?" is
+        answered from it) and the activity UI / subscribers see it. No prompt block of its own."""
+        try:
+            from core import agent_events
+
+            agent_events.emit("executor_note", task_id=str(getattr(self.turn.brain, "_agent_task_id", "") or ""),
+                              note=note, window=self._window_title(), step=len(self.steps) + 1)
+        except Exception:  # noqa: BLE001
+            _swallowed()
+
+    def _note_step(self, model_sec: float, tool_sec: float, actions: int, driver_sec: float = 0.0, note: str = "") -> None:
         step = {"model_sec": round(model_sec, 2), "tool_sec": round(tool_sec, 2), "actions": actions,
                 "driver_sec": round(driver_sec, 2)}
         self.steps.append(step)

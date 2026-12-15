@@ -665,10 +665,15 @@ def hands_now(now: float | None = None) -> dict:
     started: list[list] = []
     done: list[tuple] = []
     first = 0.0
+    step: dict = {}
     for ev in agent_events.recent(400, task_id=tid):
         if ev.get("background"):
             continue
         name, at = str(ev.get("name") or ""), float(ev.get("ts") or 0.0)
+        if ev.get("kind") == "executor_note":      # the screen hand's own "Yapıldı: …; Sıradaki: …" (core/hands/executor.py)
+            first = first or at
+            step = {"note": str(ev.get("note") or ""), "window": str(ev.get("window") or ""), "at": at}
+            continue
         if ev.get("kind") == "tool_started":
             first = first or at
             started.append([name, at])
@@ -681,7 +686,8 @@ def hands_now(now: float | None = None) -> dict:
             done.append((name, at))
     return {"task_id": tid, "goal": " ".join(str(job.get("ana") or job.get("goal") or "").split())[:100],
             "since": first or float(job.get("updated") or t),
-            "open": [(n, at) for n, at in started if t - at < _DEAD_TOOL_SEC], "done": done[-3:]}
+            "open": [(n, at) for n, at in started if t - at < _DEAD_TOOL_SEC], "done": done[-3:],
+            "step": step if (step and t - step["at"] < _DEAD_TOOL_SEC) else {}}
 
 
 def _running_task_id() -> str:
@@ -724,6 +730,9 @@ def _hands_block(hands: dict, label_hint: str = "", now: float | None = None) ->
                 f"{activity_label.noun(n)} ({_secs(t - at)} önce başladı)" for n, at in hands["open"]) + ".")
         else:
             lines.append("- Şu an hiçbir araç çalıştırmıyorsun.")
+        if hands.get("step") and hands["step"].get("note"):
+            w = hands["step"].get("window")
+            lines.append("- Ekran elinin şu anki adımı" + (f" («{w}» penceresinde)" if w else "") + f": {hands['step']['note']}")
         if hands["done"]:
             lines.append("- Bu işte bitirdiğin: " + ", ".join(
                 f"{activity_label.noun(n)} ({_secs(t - at)} önce)" for n, at in hands["done"]) + ".")

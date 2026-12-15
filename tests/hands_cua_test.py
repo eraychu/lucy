@@ -500,6 +500,37 @@ def test_no_touch_gate():
         CI.reset()
 
 
+def test_hands_tell_her_what_they_do():
+    from core import agent_events, live_voice
+    from core.mind import commitments
+
+    d, fake, old = fresh_driver()
+    try:
+        t, brain, env = _setup()
+        brain._agent_task_id = "task-live-1"
+        model = FakeModel([
+            _Msg("Yapıldı: pencere okundu; Sıradaki: yazıyı yazıp kaydetmek", [_call(1, "run_steps", {
+                "pid": 9, "window_id": 77, "steps": [{"tool": "set_value", "args": {"element_token": "s00000009:0", "value": "x"}}]})]),
+            _Msg("bitti")])
+        ex = EX.Executor(t, create=model)
+        with eyes.collecting():
+            ex.run({"gorev": "yaz", "pencere": "a.txt"}, None)
+        evs = [e for e in agent_events.recent(200, task_id="task-live-1") if e.get("kind") == "executor_note"]
+        check(evs and "yazıyı yazıp kaydetmek" in evs[-1]["note"], f"the step note rides her task id: {evs[-1:]}")
+        orig = (commitments.running_id, commitments.job_item)
+        commitments.running_id = lambda: "j1"
+        commitments.job_item = lambda jid: {"task_id": "task-live-1", "goal": "a.txt'ye yaz"}
+        try:
+            h = live_voice.hands_now()
+            check(h.get("step", {}).get("note", "").startswith("Yapıldı: pencere okundu"), f"hands_now carries the live step: {h.get('step')}")
+            block = live_voice._hands_block(h)
+            check("Ekran elinin şu anki adımı" in block and "yazıyı yazıp kaydetmek" in block, "her interruption block names the step")
+        finally:
+            commitments.running_id, commitments.job_item = orig
+    finally:
+        cua.set_driver(old)
+
+
 # ---------------------------------------------------------------- Lucy's side
 def test_lucy_keeps_direct_tools_with_driver_hands():
     d, fake, old = fresh_driver()
