@@ -47,15 +47,34 @@ WDA_EXCLUDEFROMCAPTURE = 0x11
 UIA_FACT_SEC = 0.5         # engineering: longest wait for the focused-element read of one step
 
 
-def canvas_size(model: str = "") -> tuple[int, int]:
-    """The run's fixed canvas: the largest 16:9 size within the long edge, the pixel cap and the model tier's token budget."""
+def _tier(model: str) -> tuple[int, int]:
     try:
         from core.turn import eyes
 
-        max_edge, max_tokens = eyes.tier_for(model) if model else eyes.STANDARD_TIER
+        return eyes.tier_for(model) if model else eyes.STANDARD_TIER
     except Exception:  # noqa: BLE001 — the standard tier is the safe floor
         _swallowed()
-        max_edge, max_tokens = MAX_EDGE, MAX_EDGE
+        return MAX_EDGE, MAX_EDGE
+
+
+def canvas_for(model: str, width: int, height: int) -> tuple[int, int]:
+    """The canvas of one monitor (2026-12-15, live: a 16:9 canvas shrank a portrait monitor to 0.42 scale and Paint's
+    icons to ~10 px): the monitor's own aspect, one uniform scale, the largest size within the long edge, the pixel cap
+    and the tier's token budget, never upscaled. 1920x1080 -> 1429x804, 1080x1920 -> 804x1429."""
+    w, h = max(1, int(width)), max(1, int(height))
+    max_edge, max_tokens = _tier(model)
+    k = min(1.0, min(max_edge, MAX_EDGE) / max(w, h), math.sqrt(MAX_PIXELS / (w * h)))
+    while k > 0.05:
+        cw, ch = max(1, int(w * k)), max(1, int(h * k))
+        if -(-cw // PATCH) * -(-ch // PATCH) <= max_tokens:
+            return cw, ch
+        k *= 0.99
+    return max(1, int(w * k)), max(1, int(h * k))
+
+
+def canvas_size(model: str = "") -> tuple[int, int]:
+    """A 16:9 reference canvas (the landscape size; tests and callers without a monitor)."""
+    max_edge, max_tokens = _tier(model)
     aw, ah = ASPECT
     k = min(min(max_edge, MAX_EDGE) / aw, math.sqrt(MAX_PIXELS / (aw * ah)))
     while k > 1:
@@ -384,6 +403,7 @@ class Shot:
     size: tuple = (0, 0)
     ocr: str | None = None
     ocr_job: Callable[[], str | None] | None = None   # OCR still running (`finish(wait_ocr=False)`); None = done
+    detail: str = ""            # fine signature for settle (`detail`): a 10 px icon's highlight changes it
 
 
 def displays(env: Env) -> list[Display]:
@@ -458,6 +478,13 @@ def fingerprint(img) -> str:
     return "-".join(letters[i:i + 4] for i in range(0, 16, 4))
 
 
+def detail(img) -> str:
+    """Exact signature of a quarter-size greyscale copy (about 3 ms): the coarse fingerprint (48x27, 8 levels) cannot see a
+    toolbar icon's selected state on a large monitor; settle must, or the picture can predate Paint's highlight."""
+    f = max(1, min(4, img.width // 320))
+    return hashlib.sha1((img.reduce(f) if f > 1 else img).convert("L").tobytes()).hexdigest()[:20]
+
+
 def grab(env: Env, mapping: Mapping) -> Shot | str:
     """One grab of the mapped display, her visible windows masked, fingerprinted (no encoding yet)."""
     img = env.grab(mapping.display)
@@ -467,7 +494,7 @@ def grab(env: Env, mapping: Mapping) -> Shot | str:
         return "EKRAN YAKALAMA HATASI: görüntü alınamadı"
     img = img.convert("RGB") if getattr(img, "mode", "RGB") != "RGB" else img
     mask_own(img, mapping.display, env.own_windows())
-    return Shot(mapping=mapping, native=img, fp=fingerprint(img))
+    return Shot(mapping=mapping, native=img, fp=fingerprint(img), detail=detail(img))
 
 
 def compose(shot: Shot):
@@ -512,8 +539,9 @@ def finish(env: Env, shot: Shot, img=None, wait_ocr: bool = True) -> Shot:
 def settle(env: Env, mapping: Mapping, cap: float = SETTLE_CAP_SEC, gap: float = SETTLE_GAP_SEC,
            before: str | None = None, change: float = SETTLE_CHANGE_SEC) -> Shot | str:
     """Grab until two grabs in a row have the same fingerprint (the screen stopped changing), at most `cap` seconds.
-    `before` = the fingerprint from before the action: a pair still equal to it returns only after `change` seconds (the
-    app may not have repainted yet); any other equal pair returns at once."""
+    `before` = the `detail` signature from before the action: a pair still equal to it returns only after `change`
+    seconds (the app may not have repainted yet); any other equal pair returns at once. Pairs compare `detail` (a
+    highlight fading in on a small icon is still changing), not the coarse fingerprint."""
     prev = grab(env, mapping)
     if isinstance(prev, str):
         return prev
@@ -523,7 +551,7 @@ def settle(env: Env, mapping: Mapping, cap: float = SETTLE_CAP_SEC, gap: float =
         cur = grab(env, mapping)
         if isinstance(cur, str):
             return prev
-        if cur.fp == prev.fp and (before is None or cur.fp != before or env.now() - t0 >= change):
+        if cur.detail == prev.detail and (before is None or cur.detail != before or env.now() - t0 >= change):
             return cur
         prev = cur
     return prev

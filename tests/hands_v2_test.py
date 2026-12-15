@@ -228,7 +228,8 @@ def test_display_follows_a_focused_window():
     brain._execute_tool = focus
     res = t.run("focus", {"window": "Paint"}, None)
     check(t.mapping.display.index == 2 and "MON 2" in res, f"focus re-targets the display to the window's monitor {res}")
-    check((t.mapping.canvas_w, t.mapping.canvas_h) == canvas, "same canvas: only the mapping changed")
+    check((t.mapping.canvas_w, t.mapping.canvas_h) != canvas and t.mapping.content == (t.mapping.canvas_w,
+          t.mapping.canvas_h), "the canvas follows the portrait monitor (no letterbox)")
     res = t.run("ui_tree", {}, None)
     check("başka monitörde" not in res, "a tool that leaves the front window alone does not re-target")
 
@@ -259,6 +260,88 @@ def test_desk_wide_shortcut_refused_on_a_shared_desk():
     with eyes.collecting():
         t2.run("computer", {"action": "key", "text": "super+m"}, None)
     check(brain2.calls, "no window elsewhere: Win+M is her call")
+
+
+def test_canvas_per_monitor():
+    check(S.canvas_for(MODEL, 1920, 1080) == (1429, 804), "landscape 1920x1080 -> 1429x804")
+    check(S.canvas_for(MODEL, 1080, 1920) == (804, 1429), "portrait 1080x1920 -> 804x1429")
+    for w, h in ((2560, 1440), (3440, 1440), (1280, 1024), (1080, 1920), (800, 600), (5120, 1440)):
+        cw, ch = S.canvas_for(MODEL, w, h)
+        check(max(cw, ch) <= 1568 and cw * ch <= 1_150_000 and cw <= w and ch <= h, f"limits {w}x{h} -> {cw}x{ch}")
+        check(-(-cw // 28) * -(-ch // 28) <= 1568, f"token budget {cw}x{ch}")
+        check(abs(cw / ch - w / h) < 0.01, f"own aspect {w}x{h} -> {cw}x{ch}")
+    for mon in (PRIMARY, VERTICAL):
+        d = S.Display.of(mon)
+        m = S.Mapping(*S.canvas_for(MODEL, d.width, d.height), d)
+        check(m.content == (m.canvas_w, m.canvas_h) and m.offset == (0, 0), f"no letterbox on MON {d.index}")
+        for cx, cy in ((0, 0), (m.canvas_w - 1, m.canvas_h - 1), (m.canvas_w // 3, m.canvas_h // 2)):
+            dx, dy = m.to_desktop(cx, cy)
+            check(d.contains(dx, dy), f"MON {d.index}: canvas ({cx},{cy}) -> desktop ({dx},{dy}) on the monitor")
+            back = m.to_canvas(dx, dy)
+            check(abs(back[0] - cx) <= 1 and abs(back[1] - cy) <= 1, f"round trip ({cx},{cy}) -> {back}")
+    big = S.Mapping(*S.canvas_for(MODEL, 1080, 1920), S.Display.of(VERTICAL))
+    check(big.scale > 0.7, f"portrait scale {big.scale:.2f} (was 0.42 with a 16:9 canvas)")
+
+
+def test_declaration_follows_the_display():
+    t, _brain, env = _turn()
+    env.cur = (1200, 700)
+    env.wins = [VIDEO, PAINT]                     # her work starts on the portrait monitor
+    tools = t.tools([_fn("mouse"), _fn("run_powershell")])
+    decl = tools[-1]
+    w, h = S.canvas_for(MODEL, 1080, 1920)
+    check((decl["display_width_px"], decl["display_height_px"]) == (w, h), f"declared the portrait canvas {decl}")
+    with eyes.collecting() as pics:
+        t.run("computer", {"action": "screenshot"}, None)
+    from PIL import Image
+    import base64
+    import io
+
+    img = Image.open(io.BytesIO(base64.b64decode(pics[-1]["b64"])))
+    check(img.size == (w, h), f"the picture matches the declaration {img.size}")
+    t.run("switch_display", {"monitor": 1}, None)
+    check((decl["display_width_px"], decl["display_height_px"]) == S.canvas_for(MODEL, 2560, 1440),
+          "switching monitors updates the SAME declaration dict (closing requests / remembered lists follow)")
+    check(t.tools([_fn("mouse")])[-1] is decl, "one declaration per turn")
+
+
+def test_held_button_released_at_turn_end():
+    from tools import input_hands
+
+    t, _brain, env = _turn()
+    released = []
+    old = input_hands.release_all_held
+    input_hands.release_all_held = lambda: released.append(1) or []
+    try:
+        with eyes.collecting():
+            t.run("computer", {"action": "left_mouse_down", "coordinate": [100, 100]}, None)
+        t.close()
+        check(released == [1], "a button left down by her is released at turn end (cancel / error included)")
+        t2, _b2, _e2 = _turn()
+        with eyes.collecting():
+            t2.run("computer", {"action": "left_click", "coordinate": [100, 100]}, None)
+        t2.close()
+        check(released == [1], "nothing held: nothing released")
+    finally:
+        input_hands.release_all_held = old
+
+
+def test_settle_sees_a_small_highlight():
+    env = FakeEnv()
+    m = mapping()
+    base = S.grab(env, m)
+    real = env.grab
+    frames = iter([0, 1, 2, 3, 3, 3])
+
+    def highlight(display):
+        img = real(display)
+        k = next(frames, 3)
+        img.paste((90 + k * 20, 90, 90), (100, 100, 108, 108))     # an 8 px icon highlight fading in
+        return img
+
+    env.grab = highlight
+    shot = S.settle(env, m, before=base.detail)
+    check(shot.native.getpixel((104, 104))[0] == 150, "settle waits until the small highlight stops changing")
 
 
 def test_mask_and_fingerprint():
@@ -299,10 +382,10 @@ def test_settle_two_equal():
 def test_settle_waits_for_a_first_repaint_only_when_unchanged():
     env = FakeEnv()
     m = mapping()
-    before = S.grab(env, m).fp
+    before = S.grab(env, m).detail
     t0 = env.t
     shot = S.settle(env, m, cap=1.0, gap=0.08, before=before, change=0.3)
-    check(env.t - t0 >= 0.3 and shot.fp == before, "an unchanged screen is watched for the action's first repaint")
+    check(env.t - t0 >= 0.3 and shot.detail == before, "an unchanged screen is watched for the action's first repaint")
     env.state = 3
     t0 = env.t
     S.settle(env, m, cap=1.0, gap=0.08, before=before, change=0.3)
@@ -499,7 +582,8 @@ def test_diet_per_request():
     names = [CT._tool_name(d) for d in defs]
     check(json.dumps(shared) == before and brain.tool_definitions is shared, "the shared list is never mutated")
     check(not set(names) & CT.DIET and "move" not in names, f"diet hides the pixel tools {names}")
-    check({"run_powershell", "ui_tree", "click_ui_element", "switch_display", "computer"} <= set(names), "the rest stay")
+    check({"run_powershell", "switch_display", "computer"} <= set(names), "the rest stay")
+    check("click_ui_element" not in names, "named-control GUI tools are folded into the computer tool (live 12-15)")
     check(defs[-1]["type"] == "computer_20251124", "the computer tool is last (stable order)")
     t2, b2, _e = _turn(mcp=())
     check("move" in [CT._tool_name(d) for d in t2.tools(b2.tool_definitions)], "a builtin `move` is not an MCP duplicate")

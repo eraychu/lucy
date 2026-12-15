@@ -35,8 +35,12 @@ _NATIVE_FAMILIES = ("claude-sonnet-4-6", "claude-opus-4-6")
 _TOOLSET_FAMILIES = ("claude-sonnet-5", "claude-opus-5", "claude-haiku-5")
 
 # Hidden from the brain's list while the computer tool is on (the same hands, reached through it).
-DIET = frozenset({"see_screen", "screen_click", "smooth_drag", "mouse", "press_keys", "type_text", "input_sequence"})
-MCP_DIET = frozenset({"move", "drag", "scroll", "type", "press"})   # only when the MCP server provides them
+# Live 12-15: with named-control tools next to it she spent ~20 steps hunting buttons by name (ambiguous / missing
+# names) and never drew; the native tool is what the brain is trained on, so in a window the GUI channel is ONE tool.
+DIET = frozenset({"see_screen", "screen_click", "smooth_drag", "mouse", "press_keys", "type_text", "input_sequence",
+                  "inspect_ui_tree", "click_ui_element", "type_into_ui_element"})
+MCP_DIET = frozenset({"move", "drag", "scroll", "type", "press",   # only when the MCP server provides them
+                      "tap", "find", "ui_tree", "focus", "windows", "read_text", "wait"})
 KEEP_PICTURES = 3    # newest pictures kept in a turn (the look-ahead included)
 TRIM_BATCH = 3       # older ones are trimmed only past KEEP + BATCH: the cached prefix stays the same between batches
 MAX_WAIT_SEC = 10.0  # engineering: one `wait` action
@@ -276,11 +280,11 @@ _ANCHOR = "Videonun içeriğini/dakikasını tahmin etme.\n"
 HANDS_PARAGRAPH = (
     "5. EKRAN ELİ: İşi Eray'ın istediği yerde yap: bir uygulamayı ya da ekranda açık olanı söylediyse iş o uygulamanın "
     "içinde, ekranda olur (Paint'te çiz dediyse Paint'te fareyle çiz; açık bir dosyayı arkadan kodla değiştirme, açık "
-    "uygulama onu ezer). Yer söylemediyse en hızlı kanaldan gir: kabuk/dosya/`ms-settings:` adresi, tarayıcının sayfa "
-    "araçları ya da adıyla UI Automation (`ui_tree`, `click_ui_element`). Uygulamanın içinde çalışırken ya da bunlar "
-    "ulaşamıyorsa `computer` aracını kullan: ekran görüntüsündeki koordinatlarla tıkla, yaz, tuşa bas, kaydır, sürükle "
-    "(`left_click_drag`, `left_mouse_down`/`mouse_move`/`left_mouse_up`); küçük ayrıntı için `zoom`, başka monitör için "
-    "`switch_display`. Masa ortak: Eray öbür monitörü kullanıyor olabilir; işi hedef pencerenin içinde yap, bütün "
+    "uygulama onu ezer). Yer söylemediyse en hızlı kanaldan gir: kabuk/dosya/`ms-settings:` adresi ya da tarayıcının "
+    "sayfa araçları. Bir uygulamanın penceresinde iş `computer` aracıyla yapılır: ekran görüntüsüne bak, gördüğün "
+    "düğmeye/araca koordinatıyla tıkla, yaz, tuşa bas, kaydır, sürükle (`left_click_drag`, "
+    "`left_mouse_down`/`mouse_move`/`left_mouse_up`); küçük ayrıntı için `zoom`, başka monitör için `switch_display`. "
+    "Uygulamanın işini uygulamanın yoluyla bitir (kaydetmek: Ctrl+S); dosya yolu aramaya kalkma. Masa ortak: Eray öbür monitörü kullanıyor olabilir; işi hedef pencerenin içinde yap, bütün "
     "masaüstüne dokunan kısayolları (Win+D, Win+M, Alt+Tab, Win+Tab) kullanma. "
     "Her eylemden sonra taze ekran görüntüsü gelir: sonucu ekranda görmeden \"yaptım\" deme. Bir tık para harcatacak ya "
     "da Eray'ın verisini kalıcı yok edecekse önce ona sor; bunu senin yerine yakalayan bir kapı yok, ekranda ne olduğunu "
@@ -359,9 +363,11 @@ class Turn:
         self.model = model or ""
         self.active = bool(self.model) and declaration_for(self.model) is not None
         self.env = env or _screen.Env()
-        self.canvas = _screen.canvas_size(self.model) if self.active else (0, 0)
         self.mapping: _screen.Mapping | None = None
+        self._decl: dict | None = None    # THE declaration of this turn's tool list; its size follows the display
         self.last_fp = ""
+        self.last_detail = ""
+        self._held = False
         self._cursor0: tuple | None = None
         self._hand0: Any = None
         self._pointer_used = False
@@ -369,8 +375,32 @@ class Turn:
         self._ocr_lock = threading.Lock()
 
     # ---------------------------------------------------------- request shape
+    @property
+    def canvas(self) -> tuple[int, int]:
+        """The current display's canvas (its own aspect); the 16:9 reference until a display is known."""
+        if not self.active:
+            return (0, 0)
+        if self.mapping is not None:
+            return (self.mapping.canvas_w, self.mapping.canvas_h)
+        return _screen.canvas_size(self.model)
+
+    def _set_display(self, d: _screen.Display) -> _screen.Mapping:
+        """Look at (and click on) `d`: its own canvas, and the turn's declaration takes that size IN PLACE, so every later
+        request of the turn (closing requests and remembered tool lists hold the same dict) declares the picture she gets.
+        A monitor change rewrites the cached tool prefix once (accuracy over cache; switching is rare)."""
+        cw, ch = _screen.canvas_for(self.model, d.width, d.height)
+        self.mapping = _screen.Mapping(cw, ch, d)
+        if self._decl is not None:
+            self._decl["display_width_px"], self._decl["display_height_px"] = int(cw), int(ch)
+        return self.mapping
+
     def declaration(self) -> dict | None:
-        return declaration_for(self.model, self.canvas) if self.active else None
+        if not self.active:
+            return None
+        if self._decl is None:
+            self._map()
+            self._decl = declaration_for(self.model, self.canvas)
+        return self._decl
 
     def tools(self, defs: list | None) -> list | None:
         """This turn's tool list: the shared list minus the diet, plus `switch_display` and the computer tool (a new list;
@@ -436,7 +466,7 @@ class Turn:
             d = _screen.display_of(front.rect, disp)
             if d is None or (self.mapping is not None and self.mapping.display == d):
                 return ""
-            self.mapping = _screen.Mapping(self.canvas[0], self.canvas[1], d)
+            self._set_display(d)
             from core.redline.icerik import birlestir, rehber, veri
 
             return birlestir(rehber("[computer] Öne gelen pencere başka monitörde; ekran görüntüleri artık "),
@@ -449,7 +479,7 @@ class Turn:
         if self.mapping is None:
             d = _screen.default_display(self.env, _screen.displays(self.env))
             if d is not None:
-                self.mapping = _screen.Mapping(self.canvas[0], self.canvas[1], d)
+                self._set_display(d)
         return self.mapping
 
     def _shared_desk(self, m: _screen.Mapping) -> bool:
@@ -513,7 +543,9 @@ class Turn:
             self._log(action, p.tool, judged, None, time.monotonic() - t0)
             return f"{head}\n{res}"
         before = self.last_fp
-        shot_text = self._look(m, fuse, settle=True, before=before)
+        if p.tool == "mouse" and str(p.args.get("action") or "") in ("down", "up"):
+            self._held = p.args.get("action") == "down"     # a button she left down is released at turn end
+        shot_text = self._look(m, fuse, settle=True, before=self.last_detail)
         self._log(action, p.tool, judged, self.last_fp != before, time.monotonic() - t0)
         return f"{head}\n{res}\n{shot_text}"
 
@@ -527,7 +559,7 @@ class Turn:
         if hit is None:
             return ("YAPILMADI — switch_display: böyle bir monitör yok. Var olanlar: "
                     + " | ".join(d.label() for d in disp) + ".")
-        self.mapping = _screen.Mapping(self.canvas[0], self.canvas[1], hit)
+        self._set_display(hit)
         return f"[switch_display] Artık {hit.label()} görülüyor ve tıklanıyor.\n" + self._look(self.mapping, fuse, settle=False)
 
     # ---------------------------------------------------------- looking
@@ -564,7 +596,7 @@ class Turn:
 
         given = eyes.give(shot.b64, shot.mime)
         changed = shot.fp != self.last_fp
-        self.last_fp = shot.fp
+        self.last_fp, self.last_detail = shot.fp, shot.detail
         if changed and fuse is not None:
             try:
                 fuse.progress("kontrol", f"ekran|{shot.fp}")
@@ -646,10 +678,14 @@ class Turn:
     def adopt_look(self, got: dict) -> dict | None:
         """Main thread: the prefetched canvas look as the user-turn message (None when it does not fit this turn)."""
         shot = got.get("shot") if isinstance(got, dict) else None
-        if not self.active or shot is None or (shot.mapping.canvas_w, shot.mapping.canvas_h) != tuple(self.canvas):
+        if not self.active or shot is None:
             return None
+        d = shot.mapping.display
+        if (shot.mapping.canvas_w, shot.mapping.canvas_h) != _screen.canvas_for(self.model, d.width, d.height):
+            return None
+        self._set_display(d)
         self.mapping = shot.mapping
-        self.last_fp = shot.fp
+        self.last_fp, self.last_detail = shot.fp, shot.detail
         text = self._shot_text(shot, str(got.get("window") or ""), True, ahead=True)
         return {"role": "user", "content": [{"type": "text", "text": text},
                                             {"type": "image_url", "image_url": {"url": f"data:{shot.mime};base64,{shot.b64}"}}]}
@@ -662,6 +698,14 @@ class Turn:
             self.flush_ocr()
         except Exception:  # noqa: BLE001
             _swallowed()
+        if self._held:              # turn end / cancel / error: no mouse button stays down after her turn
+            self._held = False
+            try:
+                from tools import input_hands
+
+                input_hands.release_all_held()
+            except Exception:  # noqa: BLE001
+                _swallowed()
         try:
             if self._pointer_used and self._cursor0 is not None:
                 now = self.env.cursor()
@@ -776,7 +820,7 @@ def look_ahead_capture(question: str = "", *, env: _screen.Env | None = None, mo
     d = _screen.default_display(env, _screen.displays(env))
     if d is None:
         return None
-    cw, ch = _screen.canvas_size(m)
+    cw, ch = _screen.canvas_for(m, d.width, d.height)
     shot = _screen.grab(env, _screen.Mapping(cw, ch, d))
     if isinstance(shot, str):
         return None
