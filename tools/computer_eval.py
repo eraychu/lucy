@@ -1309,7 +1309,7 @@ def select(set_name: str, only: str = "", domain: str = "") -> list[dict]:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Lucy bilgisayar kullanımı ölçümü (gerçek masaüstü)")
     ap.add_argument("--run", action="store_true", help="vakaları GERÇEKTEN çalıştır (yoksa yalnız listeler)")
-    ap.add_argument("--set", default="base", choices=("cu1", "base", "all"))
+    ap.add_argument("--set", default="base", choices=("cu1", "pixel", "base", "all"))
     ap.add_argument("--only", default="", help="virgülle vaka kimlikleri (A01,B01)")
     ap.add_argument("--domain", default="", help="alan harfleri (ör. ABC)")
     ap.add_argument("--no-save", action="store_true")
@@ -1324,10 +1324,10 @@ def main(argv=None) -> int:
               + ", ".join(f"{d} {CE.DOMAINS[d]}={per[d]}" for d in CE.DOMAINS if per[d]))
         for c in cases:
             first = (c["steps"][0][0] if c["steps"] else "(dinamik: " + c["dynamic"] + ")")
-            flags = ",".join(x for x in (("cu1" if "cu1" in c["sets"] else ""),
+            flags = ",".join(x for x in (("cu1" if "cu1" in c["sets"] else ""), ("pixel" if "pixel" in c["sets"] else ""),
                                          ("rahatsız" if c["disruptive"] else "")) if x)
             print(f"  {c['id']} {c['risk']} {flags:<12} {first[:90]}")
-        print("\nÇalıştırmak için: python -m tools.computer_eval --run [--set cu1]")
+        print("\nÇalıştırmak için: python -m tools.computer_eval --run [--set cu1|pixel]")
         return 0
     return run(cases, save=not args.no_save, force=args.force)
 

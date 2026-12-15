@@ -10,7 +10,11 @@ nothing (None), never to a clamped edge.
 
 Capture: her own windows are painted black only where they are NOT already excluded from capture (an excluded window
 is invisible to the grab: the app behind it shows). Settle = two equal fingerprints in a row (cap `SETTLE_CAP_SEC`), not
-a fixed sleep. No grid on the picture.
+a fixed sleep; a screen still equal to the one before the action is watched a little longer (`SETTLE_CHANGE_SEC`: the app
+may not have repainted yet). No grid on the picture.
+
+Per-step cost (2026-12-15, Eray: speed is a big factor): OCR for the red-line provenance runs in the background and is
+noted before her next tool runs (`finish(wait_ocr=False)`); the focused-element read runs beside compose + encode.
 
 Every real read (monitors, grab, window rectangles, cursor) runs in the per-monitor-v2 DPI context of
 `tools/hands.BACKEND.dpi()`. The real world sits behind `Env`; tests inject a fake one.
@@ -33,8 +37,9 @@ ASPECT = (16, 9)
 MAX_EDGE = 1568            # px: long edge the model takes without a server-side downscale (standard tier)
 MAX_PIXELS = 1_150_000     # px: computer-use guidance for the 4.x tool (about 1.15 MP)
 PATCH = 28                 # one visual token = a 28x28 patch (core/turn/eyes.py)
-SETTLE_CAP_SEC = 1.5       # engineering: longest wait for the screen to stop changing after an action
-SETTLE_GAP_SEC = 0.12      # engineering: between two settle grabs
+SETTLE_CAP_SEC = 1.0       # engineering: longest wait for the screen to stop changing (a game / video never settles)
+SETTLE_GAP_SEC = 0.08      # engineering: between two settle grabs
+SETTLE_CHANGE_SEC = 0.3    # engineering: how long an unchanged screen is watched for the action's first repaint
 JPEG_QUALITY = 85
 MAX_B64 = 3_500_000        # chars: encoded size cap of one picture (same cap as `tools/vision._EYES_MAX_B64`)
 ZOOM_MAX_UPSCALE = 2.0     # a small zoom region is enlarged at most this much (more only blurs)
@@ -266,7 +271,13 @@ class Env:
 
     def focus_line(self) -> str:
         """The focused element as "role «name»" (UI Automation, bounded); "" when it cannot be read quickly."""
+        return self.focus_start()()
+
+    def focus_start(self) -> Callable[[], str]:
+        """Start the focused-element read in the background; the callable waits for it (at most `UIA_FACT_SEC` from the
+        start) and returns the line ("" = not read in time)."""
         box: dict = {}
+        t0 = time.monotonic()
 
         def work() -> None:
             try:
@@ -280,8 +291,12 @@ class Env:
 
         th = threading.Thread(target=work, daemon=True, name="hands-odak")
         th.start()
-        th.join(UIA_FACT_SEC)
-        return box.get("v", "")
+
+        def result() -> str:
+            th.join(max(0.0, UIA_FACT_SEC - (time.monotonic() - t0)))
+            return box.get("v", "")
+
+        return result
 
     def ocr_start(self, img) -> Callable[[], str | None]:
         """Local OCR of the shot (no model, no network) beside the encoding; the callable returns its text (None = unread)."""
@@ -346,6 +361,7 @@ class Shot:
     mime: str = "image/jpeg"
     size: tuple = (0, 0)
     ocr: str | None = None
+    ocr_job: Callable[[], str | None] | None = None   # OCR still running (`finish(wait_ocr=False)`); None = done
 
 
 def displays(env: Env) -> list[Display]:
@@ -393,7 +409,8 @@ def mask_own(img, display: Display, own: list) -> int:
 def fingerprint(img) -> str:
     """Fingerprint of a shot: a 48x27 greyscale thumbnail in 8 levels, hashed and spelled in letters a-p (digits / hex runs
     would be masked by `core/loop_fuse.mask`). Same screen -> same text; a changed control or a typed word -> another."""
-    small = img.convert("L").resize((48, 27))
+    f = max(1, min(img.width // 240, img.height // 135))   # a cheap box pre-shrink of a full display (same thumbnail)
+    small = (img.reduce(f) if f > 1 else img).convert("L").resize((48, 27))
     data = bytes(p // 32 for p in small.getdata())
     h = hashlib.sha1(data).hexdigest()[:16]
     letters = "".join(chr(97 + int(c, 16)) for c in h)
@@ -434,11 +451,15 @@ def encode(img, quality: int = JPEG_QUALITY) -> str:
         q -= 15
 
 
-def finish(env: Env, shot: Shot, img=None) -> Shot:
-    """OCR the native shot (provenance) beside composing + encoding the picture that is sent."""
+def finish(env: Env, shot: Shot, img=None, wait_ocr: bool = True) -> Shot:
+    """OCR the native shot (provenance) beside composing + encoding the picture that is sent. `wait_ocr=False`: the OCR
+    keeps running; `shot.ocr_job` returns its text later (the caller notes it before the next tool runs)."""
     read = env.ocr_start(shot.native if img is None else img)
     pic = compose(shot) if img is None else img
     shot.b64, shot.size = encode(pic), pic.size
+    if not wait_ocr:
+        shot.ocr_job = read
+        return shot
     try:
         shot.ocr = read()
     except Exception:  # noqa: BLE001 — unread = opaque (fail closed)
@@ -447,8 +468,11 @@ def finish(env: Env, shot: Shot, img=None) -> Shot:
     return shot
 
 
-def settle(env: Env, mapping: Mapping, cap: float = SETTLE_CAP_SEC, gap: float = SETTLE_GAP_SEC) -> Shot | str:
-    """Grab until two grabs in a row have the same fingerprint (the screen stopped changing), at most `cap` seconds."""
+def settle(env: Env, mapping: Mapping, cap: float = SETTLE_CAP_SEC, gap: float = SETTLE_GAP_SEC,
+           before: str | None = None, change: float = SETTLE_CHANGE_SEC) -> Shot | str:
+    """Grab until two grabs in a row have the same fingerprint (the screen stopped changing), at most `cap` seconds.
+    `before` = the fingerprint from before the action: a pair still equal to it returns only after `change` seconds (the
+    app may not have repainted yet); any other equal pair returns at once."""
     prev = grab(env, mapping)
     if isinstance(prev, str):
         return prev
@@ -458,7 +482,7 @@ def settle(env: Env, mapping: Mapping, cap: float = SETTLE_CAP_SEC, gap: float =
         cur = grab(env, mapping)
         if isinstance(cur, str):
             return prev
-        if cur.fp == prev.fp:
+        if cur.fp == prev.fp and (before is None or cur.fp != before or env.now() - t0 >= change):
             return cur
         prev = cur
     return prev

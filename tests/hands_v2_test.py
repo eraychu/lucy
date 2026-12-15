@@ -89,6 +89,9 @@ class FakeEnv(S.Env):
     def focus_line(self):
         return "metin_alani «Ad»"
 
+    def focus_start(self):
+        return self.focus_line
+
     def ocr_start(self, img):
         return lambda: "ekrandaki yazı"
 
@@ -219,6 +222,65 @@ def test_settle_two_equal():
     t0 = env2.t
     S.settle(env2, m, cap=0.5, gap=0.1)
     check(env2.t - t0 <= 0.7, "a screen that never stops is capped")
+
+
+def test_settle_waits_for_a_first_repaint_only_when_unchanged():
+    env = FakeEnv()
+    m = mapping()
+    before = S.grab(env, m).fp
+    t0 = env.t
+    shot = S.settle(env, m, cap=1.0, gap=0.08, before=before, change=0.3)
+    check(env.t - t0 >= 0.3 and shot.fp == before, "an unchanged screen is watched for the action's first repaint")
+    env.state = 3
+    t0 = env.t
+    S.settle(env, m, cap=1.0, gap=0.08, before=before, change=0.3)
+    check(env.t - t0 < 0.15, "a changed screen returns on the first two equal grabs (one gap)")
+    t0 = env.t
+    S.settle(env, m, cap=1.0, gap=0.08)
+    check(env.t - t0 < 0.15, "no `before`: the first equal pair returns")
+
+
+def test_step_is_lean():
+    """Per-step speed (Eray 2026-12-15): no second screen fact inside the input hand, OCR noted before the next tool
+    (not awaited in the step), the focus read beside the encoding."""
+    from core.hands import computer_tool as CT
+    from tools import input_hands
+
+    t, brain, env = _turn()
+    seen = []
+    real = brain._execute_tool
+
+    def spy(name, args, question="", on_approval=None):
+        seen.append(input_hands._PICTURE_FOLLOWS.get())
+        return real(name, args, question=question, on_approval=on_approval)
+
+    brain._execute_tool = spy
+    noted = []
+    old = CT._note_ocr
+    CT._note_ocr = lambda ocr: noted.append(ocr)
+    started = []
+    env.focus_start = lambda: (started.append(env.t), env.focus_line)[1]
+    try:
+        with eyes.collecting():
+            res = t.run("computer", {"action": "left_click", "coordinate": [100, 100]}, None)
+        check(seen == [True], f"the input hand runs inside picture_follows (no duplicate screen fact) {seen}")
+        check(not input_hands._PICTURE_FOLLOWS.get(), "picture_follows is reset after the call")
+        check(started and "odak" in res, "the focus line comes from the parallel read")
+        check(noted == [], "the step does not wait for its OCR")
+        with eyes.collecting():
+            t.run("computer", {"action": "screenshot"}, None)
+        check(noted == ["ekrandaki yazı"], f"the next tool call notes the earlier look's OCR first {noted}")
+        t.close()
+        check(noted == ["ekrandaki yazı", "ekrandaki yazı"], "turn end notes the last look's OCR")
+        env.ocr_start = lambda img: (lambda: (_ for _ in ()).throw(RuntimeError("ocr")))
+        with eyes.collecting():
+            t.run("computer", {"action": "screenshot"}, None)
+        t.flush_ocr()
+        check(noted[-1] is None, "an OCR that failed is noted as opaque (fail closed)")
+    finally:
+        CT._note_ocr = old
+    with input_hands.picture_follows():
+        check(input_hands._PICTURE_FOLLOWS.get() is True, "picture_follows sets the flag")
 
 
 # ---------------------------------------------------------------- keys and declaration

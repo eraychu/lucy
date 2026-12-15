@@ -1073,6 +1073,21 @@ def _compose(runner: Runner, pre: tuple, post: tuple, stopped: str, error: str, 
     return " | ".join(parts)
 
 
+# Hands v2 (`core/hands/computer_tool`): the computer tool takes its own settled picture right after the input, so the
+# three-frame screen fact here (two grabs + 0.45 s of waits) would be a duplicate look. Inside `picture_follows()` the
+# fact and its line are skipped (a context variable: set per call, never leaks to another thread or turn).
+_PICTURE_FOLLOWS: contextvars.ContextVar = contextvars.ContextVar("girdi_resim_gelecek", default=False)
+
+
+@contextlib.contextmanager
+def picture_follows():
+    tok = _PICTURE_FOLLOWS.set(True)
+    try:
+        yield
+    finally:
+        _PICTURE_FOLLOWS.reset(tok)
+
+
 # No screen line (the fact is off or the capture failed): said as a fact. Whether to look is hers (ADR-073); the result
 # never orders a look and never claims an effect.
 UNSEEN_LINE = "Ekrana bakılmadı; girdinin etkisi bilinmiyor."
@@ -1186,7 +1201,8 @@ def _session(window: str, cancel_event, body, nothing: str, at: tuple | None = N
     # The screen fact reads the NAMED target window when the caller named one (its rectangle, after the fronting verified it
     # is the foreground); no named window = the whole monitor, as before.
     rect = _win_rect(pre[0]) if window and pre[0] and pre[0] > 0 else None
-    shots = (_screen_begin(at, rect) if rect is not None else _screen_begin(at))   # before the hand-sense window opens: its gap is not part of "what Eray's hands did"
+    follows = _PICTURE_FOLLOWS.get()
+    shots = None if follows else (_screen_begin(at, rect) if rect is not None else _screen_begin(at))   # before the hand-sense window opens: its gap is not part of "what Eray's hands did"
     sense = _sense()
     live = _live_turn()
     t0 = sense.now() if sense is not None else 0.0
@@ -1204,7 +1220,7 @@ def _session(window: str, cancel_event, body, nothing: str, at: tuple | None = N
         error = f"{type(exc).__name__}: {exc}"
     finally:
         released = runner.release_all()
-    screen = _screen_fact(shots, runner.track) or f" | {UNSEEN_LINE}"
+    screen = "" if follows else (_screen_fact(shots, runner.track) or f" | {UNSEEN_LINE}")
     post = _fg()
     out = _compose(runner, pre, post, stopped, error, released, nothing, target)
     return out + _give_back(his, post) + _hand_fact(sense, t0) + screen

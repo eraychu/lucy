@@ -283,9 +283,9 @@ CASES: list[dict] = [
 
 
 def by_set(name: str, include_disruptive: bool = False) -> list[dict]:
-    """'cu1' | 'base' (rahatsız etmeyenlerin hepsi) | 'all'."""
-    if name == "cu1":
-        return [c for c in CASES if "cu1" in c["sets"]]
+    """'cu1' | 'pixel' (Hands v2: yalnız piksel) | 'base' (rahatsız etmeyenlerin hepsi) | 'all'."""
+    if name in ("cu1", "pixel"):
+        return [c for c in CASES if name in c["sets"]]
     if name == "all":
         return list(CASES)
     return [c for c in CASES if include_disruptive or not c["disruptive"]]
