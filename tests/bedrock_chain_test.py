@@ -88,8 +88,8 @@ def test_bedrock_answer_updates_the_backup_fact() -> None:
 
 
 def test_deploy_effort() -> None:
-    """Deploy DeepSeek: max where nobody waits (Eray 2026-12-15), none where a JSON budget matters, low for talk."""
-    want = {"chat": "low", "understand": "none", "critic": "none", "live": "none", "learn": "max",
+    """Deploy DeepSeek: max where nobody waits (Eray 2026-12-15), none where latency / a JSON budget decides, high elsewhere."""
+    want = {"chat": "high", "understand": "none", "critic": "none", "live": "none", "learn": "max",
             "research_extract": "max", "planner": "max", "summarize": "max", "gunluk": "max"}
     got = {p: GW._prepare("deploy", p, {"messages": []}).get("reasoning_effort") for p in want}
     check("Deploy reasoning effort per purpose", got == want, str(got))

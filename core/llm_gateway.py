@@ -543,14 +543,16 @@ def _prepare(provider: str, purpose: str, kw: dict) -> dict:
     if provider == "deploy":
         # Deploy's DeepSeek Flash reasons at "high" by default (docs.deploy.com/reasoning): off where the purpose wants no
         # thinking (a JSON budget would be eaten), "max" where nobody waits for the answer (her work, summaries, diary:
-        # Eray 2026-12-15 "deepseek 1214 iyi bir model, maxta kullanabilirsin"; reasoning output is $0.35 per 1M), low
-        # elsewhere for spoken latency.
+        # Eray 2026-12-15 "deepseek 1214 iyi bir model, maxta kullanabilirsin"; reasoning output is $0.35 per 1M), "high"
+        # elsewhere ("sürekli yüksekte kullanmak mantıklı olmaz mı"): measured 12-15 on a chat question, low / high / max
+        # all gave the first word in 1.8-3.0 s (the model sizes its thinking to the question); only none is faster
+        # (0.8 s), and that is kept where latency or a JSON budget decides.
         if purpose in NO_THINKING_PURPOSES:
             effort = "none"
         elif _is_work(purpose) or purpose in DEPLOY_MAX_PURPOSES:
             effort = "max"
         else:
-            effort = "low"
+            effort = "high"
         out.setdefault("reasoning_effort", effort)
         return out
     if purpose not in NO_THINKING_PURPOSES:
