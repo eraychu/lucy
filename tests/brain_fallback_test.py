@@ -191,6 +191,21 @@ def test_enter_leave_and_facts():
     check([x["event"] for x in h] == ["enter", "leave"] and h[1]["served"] >= 2, f"history after return: {h}")
 
 
+def test_explicit_model_answer_is_no_fall():
+    """Live 12-15: the hands executor asked for DeepSeek by name (purpose `eller`, a brain_only role); every job put Lucy
+    into backup-brain mode with the brain up. A pair the caller named is no fall below the brain."""
+    setup()
+    install({"anthropic": [fake_slot("anthropic")], "deepseek": [fake_slot("deepseek")],
+             "openrouter": [fake_slot("openrouter")], "gemini": [fake_slot("gemini")], "groq": [fake_slot("groq")]})
+    gw.create("eller", model="deepseek:deepseek-chat", messages=[{"role": "user", "content": "x"}])
+    check(not bf.state()["active"], f"an explicitly named model answering is not a backup period: {bf.state()}")
+    a = fake_slot("anthropic", fail=_Err(402, "Insufficient credits"))
+    install({"anthropic": [a], "openrouter": [fake_slot("openrouter")], "deepseek": [fake_slot("deepseek")],
+             "gemini": [fake_slot("gemini")], "groq": [fake_slot("groq")]})
+    gw.create("chat", messages=[{"role": "user", "content": "x"}])
+    check(bf.state()["active"], "a real brain failure still enters backup")
+
+
 def test_told_once_then_quiet_self_knowledge():
     """The fact is news until she has spoken once with it in front of her; then it stays as quiet self-knowledge."""
     from core import bus

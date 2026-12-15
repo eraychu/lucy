@@ -978,9 +978,14 @@ def build_chain(purpose: str, model: str | None = None) -> list[tuple[str, str]]
     return usable or chain[:1]
 
 
-def _note_served(chain, idx: int, provider: str, model_name: str, purpose: str, request_fault: bool = False) -> None:
+def _note_served(chain, idx: int, provider: str, model_name: str, purpose: str, request_fault: bool = False,
+                 explicit: tuple[str, str] | None = None) -> None:
     """An answer: brain_fallback decides whether it was a fall below the brain (a brain-role purpose answered by another
-    pair). `request_fault`: the brain refused THIS request (HTTP 400/413), it was not unavailable: no backup period."""
+    pair). `request_fault`: the brain refused THIS request (HTTP 400/413), it was not unavailable: no backup period.
+    `explicit`: the pair the caller asked for by name; its own answer is no fall (live 12-15: the hands executor asked
+    for DeepSeek by name and every job put Lucy into "backup brain" with Bedrock up, telling her her brain had changed)."""
+    if explicit and (provider, model_name) == tuple(explicit):
+        return
     if not request_fault:
         try:
             from core import brain_fallback
@@ -1030,7 +1035,7 @@ def _stream_iter(purpose, start_index, kw, timeout, chain):
                 _record_partial(slot, purpose, model_name, usage, stream)
                 raise
             _record(slot, purpose, model_name, t0, _Resp(usage), ok=True)
-            _note_served(chain, idx, provider, model_name, purpose)
+            _note_served(chain, idx, provider, model_name, purpose, explicit=explicit_pair(kw.get("model")))
             return
         except Exception as exc:
             last = exc
@@ -1151,7 +1156,7 @@ def create(purpose="chat", timeout=None, **kw):
         try:
             resp = slot.client.chat.completions.create(timeout=timeout, **kw2)
             _record(slot, purpose, model_name, t0, resp, ok=True)
-            _note_served(chain, idx, provider, model_name, purpose, request_fault)
+            _note_served(chain, idx, provider, model_name, purpose, request_fault, explicit=explicit_pair(kw.get("model")))
             return resp
         except Exception as exc:
             last = exc
