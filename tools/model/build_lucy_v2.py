@@ -604,6 +604,22 @@ def add_chain(prefix, pts, parent, count):
     return names
 
 
+def densify(pts, nrs, n):
+    """Resample a surface path (points + normals) to n rows by arc length, so a long chain of bones can bend the
+    ribbon smoothly (14 rows under 8 bones bent in visible kinks)."""
+    L = [0.0]
+    for i in range(1, len(pts)):
+        L.append(L[-1] + (pts[i] - pts[i - 1]).length)
+    P, N = [], []
+    for k in range(n):
+        target = L[-1] * k / (n - 1)
+        i = max(1, next((q for q in range(1, len(L)) if L[q] >= target), len(L) - 1))
+        f = (target - L[i - 1]) / max(L[i] - L[i - 1], 1e-9)
+        P.append(pts[i - 1].lerp(pts[i], f))
+        N.append(nrs[i - 1].lerp(nrs[i], f).normalized())
+    return P, N
+
+
 def chain_weights(names, root_w):
     n = len(names)
 
@@ -674,16 +690,20 @@ def back_bow():
         xz = []
         for i in range(14):
             t = i / 13
-            x = s * (0.018 + 0.05 * t + 0.02 * math.sin(t * 2.2))
-            z = zk - 0.02 - 0.27 * t
+            # 12-15: 27 cm tails flew out over the skirt in a twirl and hid it ("her şey boka sardı"): short tails,
+            # the way real lolita bows hang
+            x = s * (0.016 + 0.03 * t + 0.012 * math.sin(t * 2.2))
+            z = zk - 0.02 - 0.15 * t
             xz.append(Vector((x, 0, z)))
         sp = surface_path(BVH_BODY, xz, Vector((0, 1, 0)), 0.012)
         pts = [p for p, _ in sp]
         nrs = [n for _, n in sp]
         # start tucked under the knot
         pts[0] = M @ Vector((s * 0.012, D * 0.25, -0.008))
-        names = add_chain("J_Sec_%s_BowTail" % ("L" if s > 0 else "R"), pts, root_bone, 4)
-        tail_ribbon(tails, pts, nrs, 0.052, 0.07, "satin", notch=0.03, weights_fn=chain_weights(names, rigid),
+        # 6 bones over 15 cm (4 bones made planks), mesh rows to match
+        pts, nrs = densify(pts, nrs, 31)
+        names = add_chain("J_Sec_%s_BowTail" % ("L" if s > 0 else "R"), pts, root_bone, 6)
+        tail_ribbon(tails, pts, nrs, 0.04, 0.05, "satin", notch=0.022, weights_fn=chain_weights(names, rigid),
                     folds=0.0012, twist_amt=0.12)
         add_spring("BowTail_" + ("L" if s > 0 else "R"), names, 0.9, 0.45, 0.25, 0.012,
                    ["J_Bip_L_UpperLeg", "J_Bip_R_UpperLeg"])
@@ -797,7 +817,8 @@ def nape_ribbon():
         pts = [p for p, _ in sp]
         nrs = [n for _, n in sp]
         pts[0] = M @ Vector((s * 0.004, 0.003, -0.003))
-        names = add_chain("J_Sec_%s_NapeRibbon" % ("L" if s > 0 else "R"), pts, root, 4)
+        pts, nrs = densify(pts, nrs, 25)
+        names = add_chain("J_Sec_%s_NapeRibbon" % ("L" if s > 0 else "R"), pts, root, 6)
         tail_ribbon(t, pts, nrs, 0.013, 0.015, "satin_black", notch=0.008, weights_fn=chain_weights(names, rigid),
                     folds=0.0002, n_across=5, twist_amt=0.25)
         add_spring("NapeRibbon_" + ("L" if s > 0 else "R"), names, 0.7, 0.4, 0.2, 0.006,
