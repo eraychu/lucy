@@ -654,6 +654,7 @@ work is done it will be presented to Eray on one page (not a priority).
 | 2026-12-15 | Models: "eski modeli yüksek fiyattan kullanmak istemem" (no old model at a high price), then "5.5 yakında açılmaz, kullanıma uygun hale getir; deepseek'i unutma, orda da 104 kredi var" → AWS ($100 credit, Bedrock): Claude Sonnet 4.6 for what he hears/reads (chat, tool lane, live lines, diary, eyes) after first-party Claude; Deploy DeepSeek 1214 ($104) for understanding, her background mind and as backup. Sonnet 5.5 / Haiku 5.5 / Opus 5.5 / GPT-6.2 Sol asked from AWS (support case; "not available for this account"). Sonnet 4.6 is not a trusted judge (missed 2 of 8 hard cases) | §9 |
 | 2026-12-15 | Keys: "api okuma yada yazma işini artık sen yap … env'e de senin yazmanı istiyorum" (I read the keys he sends and write .env myself); never echoed, never in git | — |
 | 2026-12-15 | DeepSeek Flash 1214 instead of 1017 ("12.14 versiyonu çıkmış, onu kullan"); focus-free hands on by default after the live rehearsal ("imleç testi, onu da bitir") | — |
+| 2026-12-15 | "deepseek 1214 iyi bir model, maxta kullanabilirsin" / "sürekli yüksekte" / "Evet, düzelt" → Deploy DeepSeek at high (max for background work); after the judged-deletion framing fix it cleared the whole red-line corpus and is a trusted judge (`e05ab21`) | §9 |
 
 ---
 

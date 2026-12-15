@@ -95,8 +95,8 @@ When credit returns: Eray uses the lean Lucy freely; we read his real logs.
   `lucy`; keys in `.env`) → Claude **Sonnet 4.6 on Bedrock** for chat / tool lane / live / diary / eyes; Deploy DeepSeek
   1214 ($104) for understanding, background (max effort where nobody waits) and backup. AWS keeps Sonnet 5.5 / Haiku 5.5
   / Opus 5.5 / GPT-6.2 Sol closed ("not available for this account"): Eray opened a support case + quota request; when
-  open, set `BEDROCK_MODEL` and measure the judge. No trusted judge until then (Sonnet 4.6 missed 2/8 hard cases,
-  DeepSeek max 3/8; all miss recycle-bin-bypassing `ri -r` / `rd /s /q` on "sil" → candidate fix: a sensed fact).
+  open, set `BEDROCK_MODEL`. Judge: Deploy DeepSeek 1214 (high) is TRUSTED since `e05ab21` (whole corpus, every gate 0)
+  after SISTEM_SILME stopped saying "Eray asked to delete permanently"; Bedrock Sonnet 4.6 not trusted (1/8 missed).
 - Owed: his blind picks on `.superpowers/sdd/2026-12-14-lean-context/BLIND_SHEET_SONNET46_1215.md`; his real use after
   restart (vision on Sonnet, DSML leaks, judge-reason lines, laughter shadow log).
 
