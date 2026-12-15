@@ -112,8 +112,12 @@ Each bet: where it stands, what "great" looks like (the proof bar), the next big
   matched conversational mocap pool (`beat_lib talklib`: 7 x 14 s `BT_talklib_*_talk`, cut within the pool for any
   length); speakers' gaze leaves at phrase starts and returns. Head-frame keys: the head bone sits at jaw level
   (mouth ~+0.03). A line clears a reaction's held hands. Video: `tools/encode_scenario.py` (voice at the logged times,
-  his lines as captions from the scenario file). Not yet her live body: next is Jarvis -> body server (his VAD ->
-  listen / nod, her reply wav + her own gesture tags -> say, her mood -> react) and swapping the Unity body in.
+  his lines as captions from the scenario file). Live link (12-15, f64e44e): `body/unity_link.py` - `jarvis_bridge._send`
+  mirrors avatar payloads (listening/thinking/idle -> listen/think/hush+nod, sentence emotion -> mood, her [anim:]
+  -> reactions) and `speaker._play_wav_bytes` hands each levelled clip to the body as it plays. Unity: `LucyDemo.exe
+  -live -motion` (`python tools/unity_body.py`), a separate window for now. Verified: bridge-level drive of the live
+  body (listen, think, say + talk pool, hush, react); not yet on his real use. Next: the Unity body replaces the web
+  avatar (transparent desktop window, her shell moves), then her own gesture cues inside a line.
   Waiting for his verdict. Tools: `tools/gesture_sheet.py`, `tools/beat_peek.py` (stick-figure sheet of BEAT
   semantic gestures; BEAT `.txt` labels deictic/metaphoric per word). Run: `Build/DemoV2Ink/LucyDemo.exe -talk -motion`.
   - `LucyMotion.cs` (`-motion`): Playables mixer, idle cuts by pose-feature matching (`Resources/LucyMotion/
