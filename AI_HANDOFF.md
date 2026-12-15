@@ -17,6 +17,11 @@ Each bet: where it stands, what "great" looks like (the proof bar), the next big
   "kayıtlarımda"); lean static rules in human words, capability inventory out. 24 of his real chat turns, two blind
   judges: new 14-10 (Sonnet), 13-11 (Opus) over today's. Lessons: a quoted phrase in the persona ("sus ya") became a
   tic (7/24); few-shot examples were copied. Bench + judge sheets: `Jarvis-wt/bench/talk1215`. Built, **not verified**.
+  Same day, on his "evet, temizle": memory 107 → 67 records through `memory.curation` (actor `claude`, every change
+  undoable, log ids 213-269; backup `backups/memory/jarvis-pre-card-cleanup-2026-12-15.db`): junk (electricity, a
+  swear-word note, username, monitors), dev-era feedback, one-off tasks and "right now" moments out; seven pet-name
+  records merged into one; "şu anda" facts rewritten as dated ones; "küçük kız modeli" → her adult body. The writer
+  that produced the junk is unchanged: it will come back until the memory-writer redesign lands.
 - **Before that:** compact persona from his blind picks (17k → 4.5k chars), lean prompt, memory cleaned (backup
   `backups/memory/jarvis-pre-cleanup-2026-12-15.db`), quiet mode (`yasam.v1` off: she never speaks first; mood rhythm
   stays). All built, **not verified** in his use.
