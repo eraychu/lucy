@@ -2,7 +2,7 @@
 
 Ağ geçidi (`core/llm_gateway.py`) ve beyin OpenAI biçiminde konuşur; bu sınıf onlara OpenAI istemcisiyle aynı yüzü
 gösterir (`adapter.chat.completions.create(**kw)`) ve dönüşü gerçek `openai` tipleriyle kurar (ChatCompletion /
-ChatCompletionChunk; `model_dump`, `usage.prompt_cache_hit_tokens` dahil). Tasarım: docs/superpowers/specs/
+ChatCompletionChunk; `model_dump`, `usage.prompt_cache_hit_tokens` dahil). Tasarım: docs/archive/plans-2026-11/superpowers/specs/
 2026-11-20-claude-beyni-design.md.
 
 Çeviri kuralları (Claude 5.5 API'sinin kısıtları):

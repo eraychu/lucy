@@ -1,4 +1,4 @@
-"""Röntgen Adım 2 (gecikme) sözleşmeleri — docs/LUCY_ROENTGEN_2026-11-18.md §3.2.
+"""Röntgen Adım 2 (gecikme) sözleşmeleri — docs/archive/plans-2026-11/LUCY_ROENTGEN_2026-11-18.md §3.2.
 
 1. Ön-getirme: bellek router'la paralel başlar, ask aynı mesaj için hazır alır.
 2. plan_turn: router/bellek beklemesi sınırlı (yavaşsa yerel rota / bağlamsız).

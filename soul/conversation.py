@@ -1,4 +1,4 @@
-"""Konuşma durumu: çeşitlilik + zaman/bağ gerçekleri (docs/LUCY_KARAKTER_PLANI.md §2.1–2.2).
+"""Konuşma durumu: çeşitlilik + zaman/bağ gerçekleri (docs/archive/plans-2026-11/LUCY_KARAKTER_PLANI.md §2.1–2.2).
 
 İLKE: Bu modül Lucy'ye CÜMLE yazmaz. Yalnız gerçek durumu bildirir:
   * Lucy'nin kendi son cümlelerinden çıkan konuşma alışkanlıkları ("son 10 cümlenin 6'sı soruyla bitti", tekrar eden

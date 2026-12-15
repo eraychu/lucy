@@ -1,4 +1,4 @@
-"""Judged permanent deletion (red line 1) — the FACTS side (design `docs/superpowers/specs/2026-11-24-judged-deletion-design.md`).
+"""Judged permanent deletion (red line 1) — the FACTS side (design `docs/archive/plans-2026-11/superpowers/specs/2026-11-24-judged-deletion-design.md`).
 
 `core.redline._kalici_silme` collects every permanent delete that Eray's own request asked for (`eray`/`gecici` targets);
 `core.redline._karar` then asks `judge.silme` ONE batched question for the whole call. This module gathers what the

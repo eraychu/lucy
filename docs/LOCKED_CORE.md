@@ -2,7 +2,9 @@
 
 Moved verbatim from AI_HANDOFF.md §5 on 2026-12-14.
 
-Locks are not "forbidden", they are **touch rules**. Every touch appears in this file (Section 2).
+Locks are not "forbidden", they are **touch rules**: prove behaviour before and after. They guard hand-tuned feel
+and tested contracts, not the design itself — replacing a whole group with something better (e.g. the Unity body for
+group A, a thin core for group C) is welcome when the bet calls for it; the proof rule still applies.
 
 | Group | Files | What it protects | Touch rule |
 |:---|:---|:---|:---|

@@ -1,4 +1,4 @@
-"""Anlama çekirdeği (ADR-043; docs/PLAN_ANLAYAN_LUCY_2026-11-19.md §2.1).
+"""Anlama çekirdeği (ADR-043; docs/archive/plans-2026-11/PLAN_ANLAYAN_LUCY_2026-11-19.md §2.1).
 
 Lucy Eray'ın sözünü bağlamıyla anlar; kararı Lucy verir. Bu modül anlamı çıkarır, karar vermez:
 `understand(söz) -> Anlam | None`. None = anlaşılmadı (model yok, zaman aşımı, geçersiz çıktı) → hiçbir iş kararı

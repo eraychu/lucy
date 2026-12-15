@@ -1,4 +1,4 @@
-"""A3c — kalan kelime yolları Anlama'ya (ADR-043; docs/PLAN_ANLAYAN_LUCY_2026-11-19.md §6E).
+"""A3c — kalan kelime yolları Anlama'ya (ADR-043; docs/archive/plans-2026-11/PLAN_ANLAYAN_LUCY_2026-11-19.md §6E).
 
 1) "ne dedin" → hızlı iş `tekrarla` (beyindeki `_REPEAT_RE` kalktı).
 2) Duyma teyidi → anlamayla netleştirme (komut kalıbı, evet/hayır listeleri ve hazır "Şunu mu dedin" kalktı).

@@ -1,4 +1,4 @@
-"""A4 — Ekran Durumu (ADR-043 A4; docs/PLAN_ANLAYAN_LUCY_2026-11-19.md §6F, PLAN_BIRLIKTE_IZLEME §1-B).
+"""A4 — Ekran Durumu (ADR-043 A4; docs/archive/plans-2026-11/PLAN_ANLAYAN_LUCY_2026-11-19.md §6F, PLAN_BIRLIKTE_IZLEME §1-B).
 
 Kanıt (2026-11-19 17:32–17:34): Eray videoya tıkladıktan 27 sn sonra Lucy hâlâ "ana sayfadasın / medya oturumu
 yok, video görünmüyor" dedi. Kök nedenler: tek otorite yok, "bilinmiyor" = "yok", başlık değişimi kullanılmıyor,

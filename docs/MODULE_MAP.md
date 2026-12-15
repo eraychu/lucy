@@ -1,20 +1,11 @@
 # 🗺️ Lucy Module Discovery Map
 
-> Last updated: 2026-11-29 (one mind ADR-065: life layer rows replaced by `self_loop` / `self_act`; Step 6 ADR-056: `core/gelistirme/*`, `core/arac/{gelistirme,kayit}.py`, `tools/sandbox_eval.py`, `core/tool_synthesizer.py` deleted, `worker_agent` stubs only, G0 git red-line hardening — in code, unit-tested + sandbox eval, NOT live-tested; C6 ADR-053: `core/mind/acquaintance.py`, `memory/hatiralar.py`, `core/observation_log.py`, `tools/tanima_eval.py`, `rapport` ops, `ERAY_HALLERI` — in code, unit-tested + offline eval, NOT live-tested; C5 ADR-052: `body/{crossing,gaze,watch_seat}.py`, `core/mind/{motion,body_fiils}.py`, `frontend/js/vrm/bodyLayer.js`, `tools/anim_probe.py`, `core/dev_overrides.py` — in code, unit/probe/slot-tested, not live-verified by Eray; Y2 + live-2 fixes ADR-059: `core/own_space.py`, `perception/own_space_watch.py`, `core/mind/own_fiils.py`, `tools/lucy_drive.py` — in code, unit-tested, NOT live-tested). Previous: 2026-11-22 (step 5, ADR-055: `core/loop_fuse.py`, `core/proc_handles.py`, `core/task_engine/{contracts,scheduler,resources,approval_broker,report,hooks,critique}.py`, `core/arac/{surec,arastirma}.py`, `core/turn/claim_check.py`, `tools/{apps,memory_hands,research,sysinspect,regen_tool_golden}.py`, `perception/{process_ring,evidence_vault}.py`; C4 ADR-051: `perception/watch_activity.py`, `tools/curiosity_sim.py`; health slice ADR-061/062: `memory/db.py`; all in code, not live-tested). Previous: 2026-11-21 (step 4, ADR-054: `core/redline/*`, `core/turn/provenance.py`, `core/mind/autonomy.py`, `core/presence/absence.py`, `tools/redline_eval.py`; in code, unit-tested; not tried live). Previous: 2026-11-21 (C3 emotion, ADR-050: küslük (sulking) `kus`, angry refusal `veto_gate.offer`/`prompt_line`/
-> `note_reply`, jealousy emotion `mood.apply_rival`, `apply_ignored`, ukde (lingering resentment) → bitterness `note_ukde`, `will.active_stance`,
-> `gesture.react`, `tools/affect_sim.py`; `screen.rival_ai` subscriber `soul/jealousy_guard`; not live-tested). Previous:
-> 2026-11-21 (CT1 live test 1 fixes, ADR-057: new `core/turn/addenda.py`,
-> `core/turn/activity_label.py`, `tools/page_check.py`, `core/agents/action_scope.py`, `core/mind/body_urge.py`,
-> `body/destinations.py`; updated rows: jealousy (from relationship), approval conversation, live voice, page state,
-> closing hand, critic gate, barge ducking, task ledger `extend`/`neden`, `decide_interruption` `"ekle"`; all
-> not live-tested). Previous: 2026-11-20 (step 3, ADR-048: dürtü (urge) engine `urges`, irade (will) `will`, private inner voice `private_voice`,
-> `canlilik.v1` (flag removed 2026-11-21), `ic_dunya:`, irade tag cleanup, jealousy urge, timerless narration, provider fallback;
-> locked core decomposition: `brain_context`, `brain_agent`, `turn_control`, `bg_events`, `console_io`; deleted
-> `core/fast_reflex.py`. Previous: bug cycle: task ledger IDs/states, `core/turn/interruption.py`,
-> `core/turn/speech.py`, `core/turn/tool_guard.py`, console approval; deleted `mind/command_patterns.py`; ADR-049.
-> Previous: Claude brain rows: provider, `llm.brain`, role profiles, vision, metering; ADR-047.
-> Previous: constitutional documents row added to Infrastructure, ADR-046. Previous: 2026-11-18 Body section
-> fixed to match `body/*`; missing modules added)
+> Last updated: 2026-12-15. Checked on 2026-12-15 against `git ls-files`: every path below exists unless the row says
+> removed / deleted. Rows written 2026-11-17..11-29 describe the design as of then; the section "Added since 2026-11-29"
+> at the end lists the modules that came after (lean prompt, model switch ADR-074, Bedrock + Deploy providers, paid lock,
+> focus-free hands, memory curation, play session, own moves). The old per-step changelog was dropped; use `git log`.
+> Many rows say "not live-tested": that was true on their date, not a current verdict (see `AI_HANDOFF.md`).
+> Runtime `data/*.json` files named below are untracked runtime state (`data/` is not in git); see `docs/LUCY_STATE_CONTRACT.md`.
 > For status/targets see `docs/ARCHITECTURE.md`; ★ planned components are not listed here (they have no files yet).
 > "To change or add feature X, go directly to this file."
 
@@ -114,7 +105,7 @@
 | Tool effect classes (`okuma`, `gezinme`, ...), MCP tool classification, effect cache `data/tool_effects.json` | `core/redline/effects.py` |
 | GUI context: structurally reads the target of a click/key/typing event (focused process, UIA element, browser address/element type) and whether it is a transaction; no decision (`red_line` decides) | `core/redline/gui.py` |
 | Line 3 helpers: which tool results enter the turn's content trail (by effect class), `<dis_veri>` wrapping; no decision | `core/redline/icerik.py` |
-| Lucy's own accounts (target-account check; outbound on her own account is free), `data/lucy_accounts.json` | `core/redline/accounts.py` |
+| Lucy's own accounts (target-account check; outbound on her own account is free), `data/lucy_accounts.json` | ~~`core/redline/accounts.py`~~ (**removed**; no own-account module exists now: `core/redline/__init__.py` decides) |
 | LLM judge for opaque / ambiguous cases; fail-closed (no judge / timeout / low confidence -> line assumed); one log line per verdict | `core/redline/judge.py` |
 | Persisted moved-path record (Eray's file moved into Lucy's area keeps owner `eray`), `data/moved_paths.json` | `core/redline/moved.py` |
 | Provenance box per turn/task: `Yetki`, content trail, moved-path overlay; carried to background tasks, scheduler jobs, recovery turns, parallel pool (`begin_turn`, `task_scope`, `note_content`, `note_moved`, `handoff`/`restore`, `derived`) | `core/turn/provenance.py` |
@@ -214,7 +205,7 @@
 | SpringBone (hair/skirt physics, 71 joints) | `frontend/js/vrm/springBoneTuner.js` |
 | Leg collider physics | `frontend/js/vrm/springColliders.js` |
 | Held/swinging multi-bone physics | `frontend/js/vrm/heldPhysics.js` |
-| Idle choreography | `frontend/js/vrm/idleChoreography.js` |
+| Idle motion (**`idleChoreography.js` removed**; idle now lives in the movement/animation layer) | `frontend/js/vrm/movementController.js`, `frontend/js/vrm/animationManager.js`, `frontend/js/vrm/bodyLayer.js` |
 | Physics poses (grabbed/falling/landing) | `frontend/js/vrm/physicsStates.js` |
 | Animation pack loading | `frontend/js/vrm/animationPack.js`, `frontend/js/vrm/packedClips.js` |
 | VRM model loading | `frontend/js/vrm/vrmLoader.js` |
@@ -252,7 +243,7 @@
 | Multi-mission: scheduler (tiers, DAG, preemption, Q2 recover), approval broker, result desk, engine wiring, end critic, depth-1 sub-agents | `core/task_engine/{scheduler,approval_broker,report,hooks,critique}.py`, `core/task_engine/engine.py` (`alt_isler`) |
 | Tool-lane final-answer claim check; fixed full tool list for the prompt cache; golden regeneration | `core/turn/claim_check.py`, `core/brain_tools.py` / `core/brain_agent.py`, `tools/regen_tool_golden.py` |
 | Tool registry (ToolSpec: schema, domain, risk, handler) — new capability = one entry | `core/tool_registry.py` |
-| Multi-purpose agent plan: capability catalog, `yetenek_ac`, `ise_gec`, risk classes, CU-1…CU-7 (**planned**; ADR-040) | catalog `core/tool_policy.py`; new tools: `tools/apps.py` (`open_app`, CU-1d; in code since step 5, not live-tested), **planned**: `tools/windows_ctl.py` (`window_manage`, CU-1e) |
+| Multi-purpose agent plan: capability catalog, `yetenek_ac`, `ise_gec`, risk classes, CU-1…CU-7 (**planned**; ADR-040) | catalog `core/tool_policy.py`; new tools: `tools/apps.py` (`open_app`, CU-1d; in code since step 5, not live-tested), (`tools/windows_ctl.py` was never written; windows are `tools/desk_control.py`, `tools/window_state.py`, `tools/desk_home.py`) |
 | Tool result auditing (observer / critic / recovery); observer–critic reconciliation (`reconcile`, on every audit) and critic skip gate (`verified_turn`: verified contracted actions + Understanding target count ≤ action count + no anomalies) — ADR-057 | `core/agents/observer.py`, `core/agents/critic.py` (`reconcile`, `verified_turn`, `last_action`, `action_ok`, `VERIFY_CONTRACT_TOOLS`), `core/agents/recovery.py`; gate `core/brain_agent._critic_needless` ← `core/brain.py` |
 | Side-effect tool set (critic scope; single source) — ADR-057 | `core/agents/action_scope.py` (`ACTION_TOOLS`, `ACTION_TOOL_HINTS`, `is_action_tool`); `core/brain_agent._is_action_tool` delegates here |
 | ~~LLM-written and executed scripts~~ — **deleted** (Step 6 S2, ADR-056; `core/tool_synthesizer.py` retired) | replaced by `core/gelistirme/` + `core/arac/gelistirme.py` |
@@ -308,7 +299,7 @@
 | Launcher (desktop window) | `run_jarvis3d.py` |
 | HTTP/WS server | `server.py` |
 | Frontend-backend bridge | `jarvis_bridge.py` |
-| Constitutional directive and step designs/plans (ADR-046) | `docs/LUCY_VISION.md` Ek D (Appendix D), `docs/superpowers/specs/`, `docs/superpowers/plans/` |
+| Constitutional directive and step designs/plans (ADR-046) | `docs/LUCY_VISION.md` Ek D (Appendix D), `docs/archive/plans-2026-11/superpowers/specs/`, `docs/archive/plans-2026-11/superpowers/plans/` |
 | Canonical summary of Eray's vision and all decisions (dated, sourced decision index) | `docs/ERAY_VIZYON_VE_KARARLAR.md` |
 | Cross-session memory ledger (current state, next job, live checklist) / archive of old session logs | `AI_HANDOFF.md` / `docs/archive/AI_HANDOFF_ARSIV_2026-11.md` |
 
@@ -331,3 +322,31 @@
 | `perception/fast_sense.py` | Instant spectator sense: 8 Hz tiny-frame + audio onset → `scene.moment` facts (`seyirci.enabled`, OFF) |
 | `tools/fast_sense_probe.py` | Grab-cost probe for fast_sense (refuses while a game runs) |
 | `core/mind/speak_timing.py` | WHEN she talks (his game): intensity / comms / reaction facts + her game notes in the look ("Eray'ın oyunu"); her `soyle` `"zaman": "sakin"` held and released at the calm-window fact (code + fake tests, not live) |
+
+## Added since 2026-11-29 (checked 2026-12-15)
+
+| What | File |
+|:---|:---|
+| **Model switch (ADR-074)**: ONE setting each, `llm.brain_model` (`LUCY_BRAIN`) and `llm.cheap_model` (`LUCY_CHEAP`), `provider:model`, comma = fallback; purposes name a role (`brain` / `brain_only` / `cheap` / `written`); `config/agents.json` `roles` + `purposes` override | `core/model_policy.py` (`ROLES`, `brain_pairs`, `cheap_pairs`, `deep_model`, `brain_is_claude`, `brain_sees`), `core/config.py` (`llm.*`) |
+| Providers and key pools: `deepseek`, `groq`, `gemini`, `openrouter`, `anthropic`, `bedrock` (Claude on Amazon Bedrock), `deploy`; round-robin keys, 429 cooldown, stream first-chunk timeout, per-purpose timeouts | `core/llm_gateway.py` (`_SPECS`, `PURPOSE_TIMEOUT`), `core/llm/providers/anthropic_provider.py` (request shape per model incl. Bedrock ids) |
+| **Paid lock**: only Eray's own Lucy may call `anthropic` / `bedrock` / `deploy` / `deepseek`; a copy, bench or dev tool needs `LUCY_DEV_PAID=1` | `core/llm_gateway.py` (`PAID_PROVIDERS`, `paid_allowed`), `core/data_paths.py` (`isolated_root`, `real_data`, `under_tests`), `core/data_isolation.py` |
+| Backup brain (free pool when the paid brain truly fails; she knows and returns by herself); budget pause condition | `core/brain_fallback.py`, `core/budget_pause.py` |
+| **Lean prompt** (`prompt.lean`, `prompt.lean_budget_chars`): chat-lane turn block = persona + history + few facts; the rest is pulled | `core/turn/lean_context.py` (`use`, `build`, `static_text`), `core/turn/pull.py` (look-up hands inside the answer), `core/prompt_tail.py` (medium reminder last), `core/turn/verdict.py` (one verdict per turn), `core/presence/company.py` (who is with Eray), `memory/retrieval.py` (`take_lean`) |
+| Tool-lane hardening: how hard she thinks, tool call written as text, chain limit, stuck-loop advisor (Opus), chat-lane escape | `core/turn/effort.py`, `core/turn/text_call.py`, `core/turn/chain.py`, `core/turn/advisor.py`, `core/turn/chat_escape.py`, `core/turn/look_ahead.py`, `core/turn/eyes.py`, `core/turn/trail.py`, `core/turn/prefetch.py` |
+| **Focus-free hands** (`hands.focus_free`, default ON in `core/config.py`): named control by UIA pattern without cursor/focus/clipboard; hands report what they did; what the screen did after an input | `tools/uia_hands.py`, `tools/hands.py`, `tools/input_hands.py`, `perception/screen_delta.py`, `perception/hand_sense.py` (Eray's physical hands), `core/arac/girdi.py` |
+| Hands by family (tool declarations; executors lazy-import `tools/*`): files, documents, desktop, browser, web, media, screen, memory, notebook, tasks, schedule, project, stage, wardrobe, own moves, play, holds, self-look, channels | `core/arac/{dosya,belge,masaustu,tarayici,web,medya,ekran,bellek,defter,gorev,zamanlama,proje,sahne,gardirop,hareket,oyun,kendim,kendime_bak,kanal,gorunurluk,sistem,surec,arastirma,gelistirme,kayit}.py`; executors `tools/{file_hands,doc_hands,doc_media,doc_pdf,desk_control,desk_system,desk_home,browser,browser_tabs,web,research,memory_hands,stage,apps,sysinspect}.py` |
+| Quiet mode: `yasam.v1` default OFF = she never speaks first on her own; the mood rhythm still runs; life loop (`self_loop`, `self_act`) is dormant | `core/config.py` (`yasam.*`), `core/mind/self_loop.py`, `core/mind/self_act.py`, `core/mind/speak_timing.py` |
+| **Memory curation + validity**: Eray reads, corrects, withdraws what she remembers (page `/memory`); tombstones keep junk from returning; entities carry validity/expiry; past-days recall tool; sessions continuity; skills | `memory/curation.py`, `core/api_memory.py`, `frontend/memory.html`, `memory/knowledge.py` (`record_validity`, `validity_lapsed`), `memory/recall.py` (`hatirla`), `memory/sessions.py`, `memory/skills.py`, `memory/agent_journal.py`, `memory/embeddings.py`, `memory/database.py`, `tools/memory_cleanup.py` (+ `memory_cleanup_plan.json`) |
+| Rolling context gist; local state snapshots + change log of quiet states | `core/memory_gist.py`, `core/state_backup.py` (`backups/state/`), `core/state_periods.py` |
+| Her senses/authorities added late: mic switch, listening/asleep, net state, liveness watchdog, call sense, remote input, sight, overheard words | `core/mic_switch.py`, `core/listening.py`, `core/net_state.py`, `core/liveness.py`, `perception/call_sense.py`, `perception/remote_input.py`, `perception/sight.py`, `core/understanding/overheard.py`, `core/understanding/sleep_hearing.py`, `core/understanding/turn_facts.py` |
+| Play session (look at a game window, notes per game, one tool) | `core/play/{session,frame,notes,prompt,tools}.py`, `core/arac/oyun.py`, `tools/play_testbed.py` |
+| Own moves and body knowledge: pack reader, quaternion math, clip validation/script compiler, what each clip shows, self-look facts | `core/mind/{own_moves,move_pak,move_math,move_clip,move_script,move_body,gesture_catalog,clip_facts,own_writes,own_works,akil,claims,action_ledger}.py`, `core/api_own_moves.py`, `frontend/anim.html` + `frontend/js/anim/*`, `config/move_*.json`, `tools/gesture_catalog.py` |
+| Desktop body shell (Qt): two stage windows + geometry, click-through mask, renderer guard, console placement, activity gaze, opt-in perf telemetry | `body/{stage_window,stage_geometry,hit_mask,renderer_guard,console_place,activity_gaze,perf_telemetry}.py`, `run_jarvis3d.py` |
+| Wardrobe, body views (desktop window or web page), pose trace, emote engine | `core/wardrobe.py`, `core/body_views.py`, `core/pose_trace.py`, `core/emote_engine.py` |
+| Process/start-up: autostart shortcut, log rotation, local-session proof, secret guard (core stays safe), task planner (legacy), semantic router, claude test mode, preferences, voice self-facts, loudness, fake mic, persona edit from phone | `core/autostart.py`, `core/log_rotate.py`, `core/local_session.py`, `core/secret_guard.py`, `core/task_planner.py`, `core/semantic_router.py`, `core/claudetest.py`, `core/preferences.py`, `voice/{self_facts,loudness,fake_mic,phone_stt}.py`, `soul/persona_edit.py` |
+| Judged deletion facts, stop reason of a mission, task-engine approval broker / critique / hooks / report | `core/redline/silme.py`, `core/redline/audit.py`, `core/redline/girdi.py`, `core/task_engine/{stop_reason,approval_broker,critique,hooks,report}.py` |
+| Intent-pattern leftovers (verb forms only, not meaning) and touch reflex | `mind/intent_patterns.py`, `mind/touch_reflex.py` |
+| **Replay bench** (his real past turns re-answered free on the subscription, blind compare), work eval, spend / cost reports, test-suite runner | `tools/replay_bench.py`, `tools/work_eval.py`, `tools/spend_report.py`, `tools/cost_evidence.py`, `tools/mind_cost_report.py`, `tools/chat_eval.py`, `ops/devtools/suite.py` (`python tests/run_all.py -j 6`), `tools/lint.py` |
+| Driving a copy of her (start --dev, claudetest, isolated data root); launcher after crash | `tools/lucy_drive.py`, `tools/launch_guard.py`, `Lucy PC.bat`, `jarvisModel.bat` |
+| Top level | `main.py` (brain start: `Jarvis()`, modules, voice/text loop), `run_jarvis3d.py` (Qt window + uvicorn thread + brain supervisor), `server.py` (FastAPI: pages, `/api/*`, WebSocket), `jarvis_bridge.py` (backend to frontend/window messages), `galaxy.py` + `ui/galaxy.html` (side visual page; not on the turn path, not verified), `config/settings.py` (env/keys constants) |
+

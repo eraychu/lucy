@@ -13,9 +13,10 @@ missing, catch the optimizations nobody asked for but the system needs, and thin
 simpler or entirely different design would serve Lucy's vision better, say what you would build instead.
 
 Lucy's goal is the measure: a single, consistent, alive companion on Eray's desktop (`docs/LUCY_VISION.md`,
-`docs/ERAY_VIZYON_VE_KARARLAR.md`), and above all whether Eray wants to open and use her. His priority (2026-12-14,
-`CLAUDE.md`): real conversation and an assistant that really does his work; a lean per-turn prompt; no API credit spent
-on development by default. Judge the work by what he will feel. The project's principles and ADRs record the goal;
+`docs/ERAY_VIZYON_VE_KARARLAR.md`), and above all whether Eray wants to open and use her. The five bets and their
+"great" bars are in `AI_HANDOFF.md`; his order: real conversation, then an assistant that really does his work. Judge
+the work by what he will feel. Push on ambition too (Eray 2026-12-15: "potansiyelini kapatma"): if the plan is a
+timid patch where a bigger step toward the bet's "great" bar would land, say so and sketch that step. The project's principles and ADRs record the goal;
 read them for their purpose, not literally — including the project's own process, which you may also challenge.
 Eray's firm limits (`CLAUDE.md` "Firm limits": two red lines, secrets, no money) stay firm.
 

@@ -1,4 +1,4 @@
-"""Röntgen Adım 1 (kanama durdurma) sözleşmeleri — docs/LUCY_ROENTGEN_2026-11-18.md §4.1.
+"""Röntgen Adım 1 (kanama durdurma) sözleşmeleri — docs/archive/plans-2026-11/LUCY_ROENTGEN_2026-11-18.md §4.1.
 
 1. Ruh hali sözlüğü kelime başından eşleşir: "pencereyi kapat" hakaret DEĞİL, "canım sıkıldı" sevgi DEĞİL.
 2. Etiket hijyeni: uzun [anim: …] etiketleri geçmişten/özetten/tekrar hafızasından temizlenir.

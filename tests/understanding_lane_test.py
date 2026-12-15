@@ -1,4 +1,4 @@
-"""A3b — şerit ve araç seçimi ANLAMDAN (ADR-043; docs/PLAN_ANLAYAN_LUCY_2026-11-19.md §6D).
+"""A3b — şerit ve araç seçimi ANLAMDAN (ADR-043; docs/archive/plans-2026-11/PLAN_ANLAYAN_LUCY_2026-11-19.md §6D).
 
 Eskiden Eray'ın sözüne hangi şeritte ve hangi araçlarla karşılık verileceğine kelime sistemleri karar veriyordu:
 `fast_lane` fiil kalıbı ("kod", "ekran", "kapat" geçen her cümle komut), router (Groq/Gemini JSON + kalıp yedeği) ve

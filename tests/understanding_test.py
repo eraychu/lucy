@@ -1,4 +1,4 @@
-"""A1 — Anlama çekirdeği + Bekleyen Sorular (ADR-043; docs/PLAN_ANLAYAN_LUCY_2026-11-19.md §2.1, §6A).
+"""A1 — Anlama çekirdeği + Bekleyen Sorular (ADR-043; docs/archive/plans-2026-11/PLAN_ANLAYAN_LUCY_2026-11-19.md §2.1, §6A).
 
 İlke: Lucy Eray'ın sözünü bağlamıyla ANLAR; karar kelime eşleşmesiyle ya da evet/hayır etiketiyle verilmez (Eray
 madde 11). Bir işin yapılması yalnız KANITLA olur: Eray'ın sözünden tam o işe izin veren kısmın alıntısı, sözde

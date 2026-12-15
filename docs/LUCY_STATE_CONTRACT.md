@@ -1,5 +1,7 @@
 ﻿# Lucy State & Interaction Contract (Phase 1)
 
+> **2026-12-15 check (code vs this document):** state keys of §1 (`lucy_state.json`: version, rev, updated_at, pose, pose_locked, modes.*, rule, quiet_hours, veto) re-grepped in `core/state_manager.py`: all present. All `data/*.json` names in this file have a writer in code except `lucy_accounts.json` (module removed). Identifiers and `JARVIS_*` env names re-grepped: missing/stale were `core/redline/accounts.py` + `JARVIS_LUCY_ACCOUNTS_FILE` (§10 row struck), the whole life engine of §11 (rewritten; arbiter, `tools/life_sim.py`, hobby/experience/encounter keys deleted by ADR-065), `initiative._motion_step` (§8 row). Not re-verified: field-by-field shapes of §7, §9, §12-§15 (only names/paths), and every "not live-tested" label (as of its own date). Runtime `data/` files were not opened. `yasam.v1` and `prompt.lean` code defaults are OFF (launcher env turns `prompt.lean` on).
+
 This document defines the behavior/permission/pose contract between the Python
 backend and the transparent web UI. The single source of truth is `data/lucy_state.json`,
 and only `core/state_manager.py` writes it.
@@ -366,7 +368,7 @@ In RAM; non-persistent (urges start from zero on restart).
 |---|---|---|---|
 | Channel level (`yorum`, `seslenme`, `ic_ses`, `anlatim`, `kiskanclik`, `oneri`) | `urges` | `core/mind/initiative` (tick feed: boredom, living desire; event inputs `feed_event`, `note_interest`, `drop_urge`; consumption `note_spoken` → `discharge`). Event sources: `watch_react`, `narration`, `inner_monologue.think`, `jealousy_guard.note_preferred_other` / `note_ignored_for_rival` (ADR-057; `note_rivals` no longer feeds), `will.desire` — all through `initiative` | `initiative.allows_speech`, `voice_gate`, debug `snapshot()` |
 | Silent channel `merak` (looking at the screen out of curiosity; ADR-051, C4, 2026-11-22; same silent-channel rules as `hareket`, never claims the floor; outcomes `looked` / `failed` (partial) / `skipped`) | `urges` (`SESSIZ_KANALLAR` = `hareket`, `merak`) | only `core/mind/initiative.allows_look` rolls it; `note_looked` spends it; fed by `perception/attention.feed_curiosity` | `initiative.look_receptivity` |
-| Silent channel `hareket` (body roaming; ADR-057, 2026-11-21); `jest` & `dalma` (C5 G1, ADR-052) | `urges` (`SESSIZ_KANALLAR` = `hareket`, `merak`, `jest`, `dalma`) | `core/mind/initiative._motion_step` (`hareket`), `_gesture_step` (`jest`), `_feed_dalma`/`_dalma_step` (`dalma`, own drift stream `_dalma`) | `initiative.allows_motion("roam")`, `allows_gesture`, `inner_monologue.consider` |
+| Silent channel `hareket` (body roaming; ADR-057, 2026-11-21); `jest` & `dalma` (C5 G1, ADR-052) | `urges` (`SESSIZ_KANALLAR` = `hareket`, `merak`, `jest`, `dalma`) | `core/mind/initiative` body-urge path (`hareket`; `_motion_step` no longer exists, see `core/mind/body_urge.py`), `_gesture_step` (`jest`), `_feed_dalma`/`_dalma_step` (`dalma`, own drift stream `_dalma`) | `initiative.allows_motion("roam")`, `allows_gesture`, `inner_monologue.consider` |
 | Floor owner (`eray` / `lucy` / `bos`) + liveliness (`canlılık`) | `urges.floor` | `initiative.floor_input` ← `frontend_bridge.set_floor` / `set_chat_hold(floor=…, turn=…)` ← `mind/dialog_loop` (`eray` when audio starts, valid utterance, reply finished, loop start and `finally` → `bos`), `mind/touch_reflex`, `mind/turn_control` | `initiative`, `voice_gate`, `watch_react.is_chat_active` (flag on), `inner_monologue` (thinking silence) |
 | Spontaneous speech claim (token) | `urges.try_claim` / `claim_valid` / `release_claim` | only `core/mind/voice_gate.say` (`initiative.claim_floor` / `floor_still_mine` / `release_floor`) | — |
 
@@ -471,7 +473,7 @@ at call time.
 | Provenance box (who asked: `Yetki`; content trail with fingerprints; moved-path overlay; `Box.memo` scope) | `core/turn/provenance.py` (`Box`) | turn start (`begin_turn`), `note_content` / `understood` / `extend` / `note_moved` from the tool runner (`core/brain_exec.py`, `core/task_engine/step_runner.py`); inherited via `handoff`/`restore`/`task_scope` by background tasks, scheduler jobs, recovery turns, parallel pool | `core/redline.red_line` (decision), `core/turn/tool_guard.py` | in memory per turn/task; task-engine missions persist the handoff dict with the mission; never shared across turns |
 | Moved-path record (path -> owner, e.g. `eray`) | `core/redline/moved.py` | `provenance.note_moved` only after the tool was dispatched and succeeded; pruned when the path no longer exists (no counters/age limits) | `core/redline/paths.py` via the provenance overlay | `data/moved_paths.json` (env `JARVIS_MOVED_PATHS_FILE`); lock, atomic write, `.bak` on corrupt read |
 | Tool-effect cache (tool name + summary -> effect class) | `core/redline/effects.py` | `classify_unknown` (MCP tools; name-only classes are never cached) | `effects.of`, `red_line` | `data/tool_effects.json` (env `JARVIS_TOOL_EFFECTS_FILE`); same pattern |
-| Lucy's own accounts (platform, account, domains, processes) | `core/redline/accounts.py` | `accounts.add` | `accounts.matches` from `core/redline/__init__.py` (outbound on her own account is free) | `data/lucy_accounts.json` (env `JARVIS_LUCY_ACCOUNTS_FILE`); same pattern |
+| ~~Lucy's own accounts~~ (**removed 2026-12-15 check**: `core/redline/accounts.py` no longer exists; no code reads `data/lucy_accounts.json` or `JARVIS_LUCY_ACCOUNTS_FILE`; a leftover file may sit in `data/`) | - | - | - | - |
 | Absence log (what happened while Eray was away; told / not told) | `core/presence/absence.py` | `absence.record` from `core/mind/autonomy.py`, `core/turn/tool_guard.py` (deferred approval), `mind/bg_events.py`; `mark_told` after Lucy reports | consciousness block (return-report section), return report on `presence.changed` returned | `data/absence.json` (env `JARVIS_ABSENCE_FILE`); same pattern, backup `absence.<time>.bak.json`; the one model call uses the `understand` role (`agents.donus`) |
 
 - Decision authority: `red_line` returns a `Karar`; it never writes state itself. `onay` is the only outcome that asks
@@ -479,36 +481,27 @@ at call time.
   `_tek_kapi`). Flags: `kirmizi_cizgi.v1` (default ON), `ozerklik.enabled`
   (default OFF, G-SEC).
 
-## 11. Life engine — `data/life.json` and `yasam.karar` (2026-11-22; ADR-058; in code, unit-tested; not tried live)
+## 11. Eray's rhythm — `data/life.json`; her life loop and `yasam.karar` (rewritten 2026-12-15; ADR-058 life engine was deleted by ADR-065 "one mind")
 
-**Authority.** `core/mind/life.py` is the single writer of `data/life.json` (outside git; env `JARVIS_LIFE_FILE`; under
-an RLock; unique tmp file + `os.replace`; a file read with loss is backed up to `data/life.json.*.bak` and the backup is
-never overwritten by the next write). Tests and `tools/life_sim.py` set the env to a temp dir and abort if the store
-resolves under real `data/` (fail closed). `life` imports no `soul.mood`; mood reads life one way (rhythm -> energy
-resting target; `yasam.v1` off or no data = exactly the baseline).
+**Authority.** `core/mind/life.py` is the single writer of `data/life.json` (outside git; env `JARVIS_LIFE_FILE`; `RLock`;
+unique tmp + `os.replace`; a lossy read is backed up and the backup is not overwritten). It keeps ONLY Eray's rhythm: duration
+weights per (day, hour, kind) for about two weeks, closed vocabulary `ERAY_DURUMLARI`, never a window title. `soul/mood.py`
+reads it one way (`expected_liveliness`, `rhythm_confidence`) to pull her energy's resting target; no data = baseline.
+`life` imports no `soul.mood`. Numbers: persona `ic_dunya.ritim` via `urges.params()`.
 
-**Content.** Acquired interests (`edinilen`; added/dropped by reflection), experiences (`deneyimler`: id, activity key,
-Eray's state as a closed vocabulary, short evidence, `keyif` in [-1, 1] when closed), per-activity satiation and habit
-(time of day only as learned context, never a trigger), Eray's rhythm (age-pruned buckets of closed state names
-`ACTIVITY_PATTERNS` + presence states; a title string is rejected), encounters (`karsilasmalar`: media title only,
-D15), reviewed marks. Evidence is not stored during a meeting or while Omni is paused. The activity catalog itself is
-persona data (`config/persona.yaml` `ic_dunya.yasam.etkinlikler`), not stored here. The prompt line is number-free.
+**Removed (do not look for them):** the hobby catalogue, likings, satiation, habit, `edinilen` (acquired interests), `deneyimler`
+(experiences), `karsilasmalar` (encounters), the utility arbiter (`arbiter.py`), `tools/life_sim.py`, persona
+`ic_dunya.yasam.etkinlikler`. Old keys in the file are dropped on the next write.
 
-**Arbiter state** is RAM only (decision ring, open experiences, ripe set); it is lost on restart.
+**Her life loop** is `core/mind/self_loop.py` (wake, gate, one model call, purpose `yasam`, journal `logs/self_loop.jsonl`) and
+`core/mind/self_act.py` (executes each decision once). It runs only when fuse `yasam.v1` is on; **the code default is OFF
+(quiet mode: she never speaks first; the mood rhythm above still runs)**. Eray-accepted (`kabul`) work is his request and
+starts even when `yasam.v1` is off. Tool work from her own goals needs `autonomy.enabled()` (`ozerklik.enabled` AND
+`task_engine.enabled` AND `kirmizi_cizgi.v1`; the launcher sets the first two).
 
-**Enjoyment.** From evidence only, 0 tokens: boredom drop, emotion change, Eray's reaction from the Understanding path
-(`tutum`) only, interruption, natural end, unanswered. Each experience closes exactly once.
+**Event `yasam.karar`** (`core/nervous_system/event_bus.YASAM_KARAR`, schema v2, publisher `core/mind/self_act.py`):
+`{v, secenek, tur, ...}`; consumers: `core/observation_log.py` and `core/mind/acquaintance.py`.
 
-**Event `yasam.karar`** (`core/nervous_system/event_bus.py`; publisher `arbiter._yayinla` outside the arbiter lock):
-`{v, secenek, tur, etkinlik, neden, kaynak, sonuc}`; `neden` is a number-free Turkish reason; `sonuc` is the executor
-outcome (`yapildi`, `basladi`, `engellendi`, `hic`). No consumer yet (C4/C5 plan to subscribe).
-
-**Hand gate.** Tool work happens only through `autonomy.start(aday)` (`autonomy.enabled()`: `ozerklik.enabled` AND
-task engine AND `kirmizi_cizgi.v1`); `ozerklik.enabled` stays OFF (G-SEC). Eray-accepted (`kabul`) work is his request
-and starts even when `yasam.v1` is off.
-
-**Fuse `yasam.v1`** (default ON; env `JARVIS_YASAM_V1`): off = no spontaneous speech, roaming, own-work ripening, rhythm
-energy or reflection; `allows_speech` returns False without spending.
 
 ## 12. Step 5 and C4 authorities — missions, resources, jobs, evidence, habituation (2026-11-22; ADR-055, ADR-051; in code, unit-tested; NOT live-tested)
 

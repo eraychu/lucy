@@ -1,4 +1,4 @@
-"""Gerçek gülme algısı — Karakter planı K2 (docs/LUCY_KARAKTER_PLANI.md §2.3).
+"""Gerçek gülme algısı — Karakter planı K2 (docs/archive/plans-2026-11/LUCY_KARAKTER_PLANI.md §2.3).
 
 Whisper Türkçe modda kahkahayı ya atıyor ya da "Altyazı M.K." halüsinasyonu üretiyor; metin güvenilmez.
 Bu modül SESİN kendisini YAMNet (AudioSet, 521 sınıf; Laughter/Giggle/Snicker/Belly laugh/Chuckle) ile

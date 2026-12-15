@@ -1,4 +1,4 @@
-"""A1 — onay bir KONUŞMADIR (ADR-043; docs/PLAN_ANLAYAN_LUCY_2026-11-19.md §6A).
+"""A1 — onay bir KONUŞMADIR (ADR-043; docs/archive/plans-2026-11/PLAN_ANLAYAN_LUCY_2026-11-19.md §6A).
 
 Kök neden (2026-11-19 20:42:59): Eray "Ne için lazım onay?" dedi; kelime ayrıştırıcısı bunu ONAY saydı ve fare tıklama
 PowerShell'i gerçekten çalıştı. Yeni akış: sor → dinle → ANLA → iş yalnız KANITLA yapılır; soru → Lucy açıklar ve yeniden

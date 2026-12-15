@@ -1,4 +1,4 @@
-"""Karakter planı Adım 1 (docs/LUCY_KARAKTER_PLANI.md): karakter çekirdeği, kademeli kırgınlık,
+"""Karakter planı Adım 1 (docs/archive/plans-2026-11/LUCY_KARAKTER_PLANI.md): karakter çekirdeği, kademeli kırgınlık,
 konuşma çeşitliliği, takılma izni. İlke: kod cümle üretmez, yalnız durum bildirir.
 """
 import contextlib

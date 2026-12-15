@@ -1,5 +1,78 @@
 # Lucy — Architectural Decisions (ADR Log)
 
+## Live ADRs at a glance
+> Added 2026-12-15. One line of purpose per ADR still in force; the full ADRs below are unchanged. Read them for their
+> purpose, not literally. Eray's current decisions: `docs/ERAY_VIZYON_VE_KARARLAR.md`. "In code, not live" is common:
+> see each ADR's status line. There is no ADR-045.
+
+**Principles (the ones every change is checked against)**
+- **043** Understanding, not keywords: her model layer decides from his words in context; regex only for format work.
+- **044** Liveliness: no clocks, quotas, counters or temperament knobs; his wish is a request she accepts.
+- **073** Lucy decides, code helps: code senses, is a hand, does engineering or a hard limit — never decides for her.
+- **046** Final constitution: will, universal capability (no single-scenario bots), approval-free requests, red lines,
+  presence-aware autonomy, quality not throttled / waste cut (outbound line removed by 064; brains by 074).
+- **035** Infrastructure is not success on its own — unless it is a needed step toward a real capability.
+- **010** Code does not write sentences. **011** LLM gateway; identity independent of the model.
+- **060** Records in English, Lucy's runtime text in Turkish.
+
+**Safety and authority**
+- **054** Provenance, red lines at one decision point, external-content quarantine, presence autonomy, return report.
+- **064** Outbound on his behalf is not a line: two red lines (destruction, money) + two silent protections.
+- **063** Judged permanent deletion; only a role's primary model may clear a line; G-SEC opened (self-improvement off).
+- **071** A red-line approval at the PC counts only by voice or text in her own window.
+- **036** Proportional security: freedom first, protection for real risks (its approval list → 046/054).
+- **038** Locked core groups A/B/C (`docs/LOCKED_CORE.md`).
+
+**Mind and conversation**
+- **065** One mind: a model-led life loop replaced the rule-driven life layer (`yasam.v1` off since 2026-12-15).
+- **067** One speech path from `persona.identity()`; Eray's marks on her lines reach her as knowledge.
+- **066** Her own situation (restarts, tests, code changes, audio device) as a free sense; daily diary.
+- **072** A state she enters is hers to leave. **001** One authority per state. **002** The frontend decides nothing.
+- **048** Will, urges, conversational floor (proposal feeding cut by 065; will block out of her prompt 2026-12-15).
+- **050** Emotion: sulking from grievance, refusal is hers, lingering wishes seep into mood. **031** Emotion
+  authority v2 (appraisal + grievance ledger). **032** Presence authority. **053** She learns Eray from his reactions.
+- **062** Self-awareness on demand: she inspects her own code changes with a tool, no prompt block.
+- **039** Command lane, commitment ledger, fake-action gate (no claimed action without evidence).
+
+**Hands and work**
+- **055** Universal hands, task engine bounded only by the futile-loop fuse, parallel missions.
+- **041** Task engine: one request → plan, do, finish with evidence (fixed limits → 055).
+- **040** Multipurpose agent and capability catalogue (risk tiers → 054). **030** Daily tasks approval-free.
+- **049** Job ledger: the running job is first-class; abandon by ID; approval channel rules.
+- **057** Live test 1 fixes: one voice, page state, close hand, critic gate, barge ducking.
+- **014** His real Opera GX profile, full capability. **006** `tools/` is the action package.
+- **056** Self-improvement space (STAGING / subprocess / EXTENSIONS, auto backup, CORE via review) — in code, off.
+
+**Senses and body**
+- **008** Omni-Watch 0-token perception. **033** Evidence-based touch gate. **042** Co-watching by noticing; Screen
+  State authority (watching parked). **051** Curiosity looks (parked with her own life).
+- **034** Screen reading gate — draft; its clipboard removal shipped; screen watching now follows the 12-15 plan.
+- **052** Body: physical crossings, seats, walk without skating, breath, gaze. **003** Qt/PySide6 + three.js shell.
+  Both stand until Eray's verdict on the Unity demo (port the body or fix the model).
+- **009** No shadow mode in PostureMachine. **004** In-process typed EventBus. **005** Same-object organ proxies.
+
+**Memory, data, models, budget**
+- **061** One SQLite access module (`memory/db.py`); tests can't touch his real memory.
+- **059** Her own space (diary, works, archive); privacy for content, never for actions.
+- **068** Curiosities and small things from lived material (parked with her own life).
+- **074** Model switch = two settings (`LUCY_BRAIN`, `LUCY_CHEAP`); purposes name roles; judge chain measured.
+- **069** Budget shape: economy mode and monthly pool for her own work — in code; its numbers predate the 12-14/15
+  money stance (dev spend zero, her spend read per hour).
+- **007** System Python 3.12.
+
+**Design records, proposed and only partly built (direction, not promises):** 017 activity authority (authority
+part built), 018 tool runtime, 019 task runner, 020 phased process split, 021 animation catalogue, 022 memory facade
+(storage open), 023 learning levels, 024 capability acquisition, 025 layer layout, 026 protection layers, 027 taint
+tracking (realised by 054), 028 data classes / secret store, 029 schema migration. 037 video watching as her first
+own activity (accepted; parked).
+
+**Superseded:** 012 → 060 · 013 → 046 (G-SEC opened by 063) · 015 → 046/054/069 · 016 (single roadmap) → the bets
+board in `AI_HANDOFF.md` (2026-12-15) · 047 → 074 · 058 → 065 · 070 (speech on Haiku) → 074. Partly: 036 approval
+list → 046/054; 040 risk tiers → 054; 041 fixed limits → 055; 046 outbound line → 064, its brain roles → 074;
+048 proposal feeding → 065.
+
+---
+
 > Last updated: 2026-11-21 (ADR-050 C3 emotion; C3 notes on ADR-048 known gaps and ADR-044). Previous:
 > 2026-11-21 (ADR-057 live test 1 fixes; ADR-048 jealousy feed and `hareket` channel
 > notes, ADR-049 addenda box note). Previous: 2026-11-20 (ADR-048 irade (will) + urge engine + conversational floor, step 3;
@@ -86,7 +159,7 @@
 
 ### ADR-010 — Code does not write sentences
 - **Decision:** Everything Lucy says is generated by the LLM from current state; code only reports state and
-  permission. No canned line/exclamation pools (`docs/LUCY_KARAKTER_PLANI.md` §0).
+  permission. No canned line/exclamation pools (`docs/archive/plans-2026-11/LUCY_KARAKTER_PLANI.md` §0).
 - **Status:** Accepted (2026-11-18). Remaining template pools (`_GRUDGING_*`, `_ACK`, `_VETO_LINES`) are debt.
 
 ### ADR-011 — LLM gateway and model-agnostic identity
@@ -190,7 +263,7 @@
 - **Status:** Accepted (refined by ADR-036).
 
 ### ADR-016 — Single active roadmap
-- **Decision:** `docs/DEVELOPMENT_ROADMAP.md` is the single active plan. `docs/YOL_HARITASI.md` (Phases 0–8) remains as
+- **Decision:** `docs/archive/plans-2026-11/DEVELOPMENT_ROADMAP.md` is the single active plan. `docs/archive/plans-2026-11/YOL_HARITASI.md` (Phases 0–8) remains as
   historical record; X-ray §5 and Character Plan ordering were merged into the new roadmap (Character Plan = detailed
   design of track K).
 - **Status:** Accepted.
@@ -710,7 +783,7 @@
 - **Stages:** CU-1 access (measurement + baseline, catalogue, `ise_gec`, `open_app`, `window_manage`, PowerShell classes
   + newline fix, approval memory, bugs) → CU-2 reliability (verification, ladder, background task) → Life Cycle v1 →
   CU-3 system/maintenance → CU-4 web/documents (Opera, ADR-014) → CU-5 code/automation (Y2 lightweight) → CU-6
-  communication → CU-7 learning/expansion. Order and rationale: `docs/DEVELOPMENT_ROADMAP.md` "Recommended order".
+  communication → CU-7 learning/expansion. Order and rationale: `docs/archive/plans-2026-11/DEVELOPMENT_ROADMAP.md` "Recommended order".
 - **Alternatives:** separate tool for every request type (unbounded request set never closes — rejected); presenting all
   tools every turn (selection accuracy drops on cheap models — rejected); separate "computer-use platform" (new layer;
   existing MCP engine + local tools suffice — rejected).
@@ -795,7 +868,7 @@
   narration was a persistent 42 s scheduler job in SQLite (persisting across launches); notification path bypassed the
   presence gate; stop pattern was limited to 10 words; there was no single timestamped authority for the screen; natural
   reaction path (Omni → `watch_react`) was effectively disabled during chat by ×0.3 damping. Details and full plan:
-  `docs/PLAN_BIRLIKTE_IZLEME_2026-11-19.md`.
+  `docs/archive/plans-2026-11/PLAN_BIRLIKTE_IZLEME_2026-11-19.md`.
 - **Decision:** (1) Lucy speaks **when she notices**, not by the clock: event-driven "Co-Watching Companion" (desire
   model: weight of noticed moments accumulates/decays; headroom, Eray's reaction, and requests set the rhythm; no fixed
   gap or rotating style list). (2) **Screen State authority** (`perception/screen_state.py`, first live slice of
@@ -818,7 +891,7 @@
   `llm.runaway_per_min`=90). Test: `tests/watch_dilim0_test.py`.
 - **Status:** Accepted (Eray, 2026-11-19).
 - **Slice 1 = Understanding Lucy A4 implemented (2026-11-20): Screen State authority**
-  (`docs/PLAN_ANLAYAN_LUCY_2026-11-19.md` §6F).
+  (`docs/archive/plans-2026-11/PLAN_ANLAYAN_LUCY_2026-11-19.md` §6F).
   - **Authority:** `perception/screen_state.py`; single writer is the Omni tick.
     - Channels: foreground, dual monitors, audio level, Windows media session (`winsdk` installed; Opera GX session
       read).
@@ -861,7 +934,7 @@
   understands in context, and decides what to do herself. Decisions (approval, stopping, rules, intent, addressee) rely
   on understanding in the model layer; regex remains only for formatting tasks. No action is taken on an unintelligible
   utterance; Lucy asks (safety: no action without understanding).
-- **Decision (proposal; design `docs/PLAN_ANLAYAN_LUCY_2026-11-19.md`):** Hear → Understand → Decide → Act → Verify →
+- **Decision (proposal; design `docs/archive/plans-2026-11/PLAN_ANLAYAN_LUCY_2026-11-19.md`):** Hear → Understand → Decide → Act → Verify →
   Learn. `core/understanding/` converts every utterance with its context bundle (pending questions, active modes, recent
   conversation, Screen State, items Lucy opened, date) into a versioned `Anlam` schema in a single fast structured call;
   Lucy makes the decision. Pending Questions authority (`core/mind/pending.py`) turns approval into conversation. Risk
@@ -1093,7 +1166,7 @@
     - G-SEC opening depended on a live "yapma" (don't) trial (ADR-013);
     - fixed limits of the task engine were written as if they were the target (ADR-041);
     - primary model was DeepSeek.
-  - Design: `docs/superpowers/specs/2026-11-20-anayasa-belgeleri-design.md`. This ADR is step 1 (docs) of the six-step
+  - Design: `docs/archive/plans-2026-11/superpowers/specs/2026-11-20-anayasa-belgeleri-design.md`. This ADR is step 1 (docs) of the six-step
     transformation; no code changes.
 - **Decision — eight principles** (location in vision in parentheses):
   1. **Identity and zero artificiality:** Lucy is a living digital companion. Canned lines, "yapay zekâyım" (I am an AI)
@@ -1199,8 +1272,8 @@
     §19A; Appendix D §6–§7).
   - **Eray's decision:** he will make the switch himself; he will get the API key in about a week. Until then, Lucy runs
     on DeepSeek just like today. Code must be ready, tested, and togglable via a single setting.
-  - Design: `docs/superpowers/specs/2026-11-20-claude-beyni-design.md`; plan:
-    `docs/superpowers/plans/2026-11-20-claude-beyni.md`.
+  - Design: `docs/archive/plans-2026-11/superpowers/specs/2026-11-20-claude-beyni-design.md`; plan:
+    `docs/archive/plans-2026-11/superpowers/plans/2026-11-20-claude-beyni.md`.
 - **Decision — approach:** An adapter translating OpenAI format to the Claude Messages API
   (`core/llm/providers/anthropic_provider.py`, `AnthropicChatAdapter`) plugs into the gateway (`core/llm_gateway.py`) as
   a provider. Callers stay in OpenAI format; return values are built with real `openai` types.
@@ -1290,8 +1363,8 @@
   - Until today, Lucy's spontaneous behaviors were governed by fixed numbers: `watch_react` quotas and style rotation,
     inner voice interval and hourly limit, fixed chat holds (30/25/20 s), timer-driven narration (21 / 210 s), task
     speech interval, canned sentence pools, "at most N words" rules. Lucy had no desires of her own.
-  - Design: `docs/superpowers/specs/2026-11-20-adim3-irade-istek-motoru-design.md`; plan:
-    `docs/superpowers/plans/2026-11-20-adim3-irade-istek-motoru.md`. Implementation ledger and task reports:
+  - Design: `docs/archive/plans-2026-11/superpowers/specs/2026-11-20-adim3-irade-istek-motoru-design.md`; plan:
+    `docs/archive/plans-2026-11/superpowers/plans/2026-11-20-adim3-irade-istek-motoru.md`. Implementation ledger and task reports:
     `.superpowers/sdd/2026-11-20-adim3-irade-istek-motoru/` (outside git).
   - **Eray's instruction (2026-11-20):** "en mantıklı olanı bana uyan şekilde yap, beklemeden, bitirene kadar durma"
     (do the most sensible thing in the way that suits me, without waiting, don't stop until you finish). Items marked
@@ -1589,8 +1662,8 @@
     counter, and the critical distinction was a regex pattern (`_CRITICAL_RE`). Jealousy was written to emotion without
     a reason. Ukde lived only in the consciousness line. The chosen stance did not reflect in face or voice. Indifferent
     short replies were read via counter + word list (`short_streak >= 3`, `_SHORT_OK`).
-  - Design `docs/superpowers/specs/2026-11-20-c3-duygu-design.md`; plan
-    `docs/superpowers/plans/2026-11-20-c3-duygu.md`; ledger and task reports
+  - Design `docs/archive/plans-2026-11/superpowers/specs/2026-11-20-c3-duygu-design.md`; plan
+    `docs/archive/plans-2026-11/superpowers/plans/2026-11-20-c3-duygu.md`; ledger and task reports
     `.superpowers/sdd/2026-11-20-c3-duygu/` (outside git; "Ruling:" lines).
   - **Eray's instruction (2026-11-20):** "en mantıklı olanı bana uyan şekilde yap" (do the most sensible thing in the
     way that suits me). K1–K6 are Claude decisions under this authority; all are reversible via `ic_dunya` values and
@@ -1763,7 +1836,7 @@
 ### ADR-051 — Curiosity (C4): Lucy looks at the screen because she is curious, not on a clock (Accepted — in code, unit-tested + sim criteria; not live-tested, 2026-11-22)
 - **Context:** Before C4 the eye ran on fixed thresholds, a 20 s gap, an hourly collage cap and a screen-vision refresh
   timer (against ADR-044); the collage look was gated by the speech gate, so "sus" (be quiet) also blinded her.
-  Spec `docs/superpowers/specs/2026-11-20-c4-merak-design.md`, plan `docs/superpowers/plans/2026-11-20-c4-merak.md`,
+  Spec `docs/archive/plans-2026-11/superpowers/specs/2026-11-20-c4-merak-design.md`, plan `docs/archive/plans-2026-11/superpowers/plans/2026-11-20-c4-merak.md`,
   pre-flight `.superpowers/sdd/2026-11-22-c4-merak/`. Eray 2026-11-22 (ERAY_VIZYON 2.16): watch videos together.
 - **Decision:**
   1. K1 silent channel: `merak` joins `urges.SESSIZ_KANALLAR` with `hareket`; never claims the floor. Only
@@ -1808,7 +1881,7 @@
 ### ADR-052 — Body (C5): physical crossings and seats, walk without skating, breath layer, gaze, watching together (Accepted — in code, unit/probe/slot-verified; NOT verified by Eray, 2026-11-23)
 
 > Written in English. Plan (closed slice) and slot verdicts: ledger `.superpowers/sdd/2026-11-22-c5-beden/` (`plan-v2.md`,
-> `PARKED.md`, `g1-ruling.md`, `live/*/verdict.json`). Spec: `docs/superpowers/specs/2026-11-20-c5-beden-design.md`.
+> `PARKED.md`, `g1-ruling.md`, `live/*/verdict.json`). Spec: `docs/archive/plans-2026-11/superpowers/specs/2026-11-20-c5-beden-design.md`.
 - **Context:** Eray's first video check showed Lucy dragged between monitors without physics, never turning toward the
   video she watches, skating while walking, hands inside the skirt and no breath (vision 2.16). C5 gives her a body
   that moves physically and varies from her own state.
@@ -1880,7 +1953,7 @@
 ### ADR-053 — C6 recognition: Lucy learns Eray from his reactions, with her own `tanima` model purpose (Accepted — in code, unit-tested + offline eval; NOT live-tested, 2026-11-22)
 
 > Written in English. Plan (closed slice) and critic folds: ledger `.superpowers/sdd/2026-11-22-c6-tanima/` (`plan-v3.md`).
-> Spec/plan: `docs/superpowers/` (2026-11-20-c6-tanima). Number note: 053 was left free between ADR-051 and ADR-054.
+> Spec/plan: `docs/archive/plans-2026-11/superpowers/` (2026-11-20-c6-tanima). Number note: 053 was left free between ADR-051 and ADR-054.
 - **Context:** Lucy had no structured way to notice how Eray reacts to her own lines, which jokes land, and what state he
   is in; rapport only changed by explicit requests. Vision: she should know him by watching, not by being told.
 - **Decision:**
@@ -1930,8 +2003,8 @@
 
 > Note (2026-11-22, ADR-058 K15 revision): `autonomy.tick` no longer starts own work with its die; while Eray is away the die only marks a candidate ripe and the Y1 arbiter chooses `el:kendi_isi`. `kabul` (Eray-accepted) work still starts immediately. Hand gate and red lines unchanged.
 > Number note: ADR-054 was reserved for step 4 (ADR-055 = step 5, ADR-056 = step 6, planned). Written in English; the
-> file is otherwise Turkish and will be translated later. Spec `docs/superpowers/specs/2026-11-20-adim4-onaylar-ozerklik-design.md`,
-> plan `docs/superpowers/plans/2026-11-20-adim4-onaylar-ozerklik.md`, ledger `.superpowers/sdd/2026-11-20-adim4-onaylar-ozerklik/`.
+> file is otherwise Turkish and will be translated later. Spec `docs/archive/plans-2026-11/superpowers/specs/2026-11-20-adim4-onaylar-ozerklik-design.md`,
+> plan `docs/archive/plans-2026-11/superpowers/plans/2026-11-20-adim4-onaylar-ozerklik.md`, ledger `.superpowers/sdd/2026-11-20-adim4-onaylar-ozerklik/`.
 - **Context:** ADR-046 made Eray's request approval-free except three red lines; ADR-049 made approvals one channel.
   Step 4 builds that into code: one structural decision point for every tool call, and autonomy that follows Eray's presence.
 - **Decision — provenance** (`core/turn/provenance.py`): each turn / task box carries who asked (`Yetki`: `eray_istegi`,
@@ -2015,7 +2088,7 @@
 ### ADR-055 — Step 5: universal hands, task engine, multi-mission (Accepted — in code, unit-tested + offline mission eval; NOT live-tested, 2026-11-22)
 
 > Written in English; the file is otherwise Turkish and will be translated later. Spec
-> `docs/superpowers/specs/2026-11-22-adim5-coklu-gorev-design.md`; plan decisions (closed slice) and drift list in the ledger
+> `docs/archive/plans-2026-11/superpowers/specs/2026-11-22-adim5-coklu-gorev-design.md`; plan decisions (closed slice) and drift list in the ledger
 > `.superpowers/sdd/2026-11-21-adim5/` (`plan-v4-decisions.md` overrides `plan-v3-remaining.md`).
 - **Context:** ADR-041/046 gave Lucy a task engine and universal capability (vision §5A), but it ran one mission at a
   time, capped by clocks and round counts (against ADR-044), its tools were filtered per lane (prompt-cache churn), long
@@ -2168,7 +2241,7 @@
   - First live test after ADR-046 (2026-11-20 20:00–20:23, `logs/system.log`). Because of DeepSeek 402, the brain ran
     on OpenRouter / Groq fallbacks; `kirmizi_cizgi.v1` and `ozerklik.enabled` were off (legacy approval path),
     `canlilik.v1` was on.
-  - Findings and root causes: `docs/superpowers/specs/2026-11-20-canli-test-1-bulgular.md` (authoritative). In brief:
+  - Findings and root causes: `docs/archive/plans-2026-11/superpowers/specs/2026-11-20-canli-test-1-bulgular.md` (authoritative). In brief:
     - **B1** contextless second "Lucy" voice (`live_voice` event reactions were literary and read stage directions and
       tool names aloud; `live` fallback was an 8B model).
     - **B2** "uzatma artık" (stop dragging it out) snapping pattern, "hâlâ Claude'un penceresindesin" (you're still on
@@ -2183,7 +2256,7 @@
     - **B7** closing Opera took 49.75 s, PowerShell + approval; critic scored 100 while observer said "unverified".
     - **B8** 9.38 s of a create+delete file turn was spent on critic; 18 `web_search` calls in a single research task.
     - **B9** roaming happened only while Eray was away.
-  - Plan: `docs/superpowers/plans/2026-11-20-ct1-canli-test-duzeltmeleri.md`. Implementation ledger (Rulings, live
+  - Plan: `docs/archive/plans-2026-11/superpowers/plans/2026-11-20-ct1-canli-test-duzeltmeleri.md`. Implementation ledger (Rulings, live
     benchmark, deferred items): `.superpowers/sdd/2026-11-20-ct1/progress.md`; task reports
     `.superpowers/sdd/2026-11-20-ct1-canli-test-duzeltmeleri/` (outside git).
   - **Eray's instruction (2026-11-20 night):** "tam yetki — soru sorma, onay bekleme, durma; yüzeysel/yarım iş bırakma"
@@ -2561,8 +2634,8 @@
     one that fires wins.
     The options are not compared and there is no "why" record; Lucy has no hobby, no changing likes, no habit, no goal
     (ADR-037 accepted, not implemented).
-  - Design `docs/superpowers/specs/2026-11-21-y1-yasam-motoru-design.md`; plan
-    `docs/superpowers/plans/2026-11-21-y1-yasam-motoru.md`.
+  - Design `docs/archive/plans-2026-11/superpowers/specs/2026-11-21-y1-yasam-motoru-design.md`; plan
+    `docs/archive/plans-2026-11/superpowers/plans/2026-11-21-y1-yasam-motoru.md`.
   - Eray's "tam yetki" (full authority) instruction: K1–K16 are Claude decisions; Eray can correct them.
 - **Decision:**
   1. **Three layers:** reflex (0 tokens, no decision; C5) → arbiter (0-token utility choice; Y1) → brain (LLM only for
@@ -2616,7 +2689,7 @@
 ### ADR-059 — Y2 own space ("kendi alanı"): Lucy's diary, works and archive on Eray's disk (Accepted — in code, unit-tested; NOT live-tested, 2026-11-22)
 
 - **Context:** vision §2.14/2.15/2.17 want Lucy to have a place of her own that she fills while Eray is away and that
-  he can look into, with her reacting as a person would. Design: `docs/superpowers/specs/2026-11-21-y2-kendi-alani-design.md`
+  he can look into, with her reacting as a person would. Design: `docs/archive/plans-2026-11/superpowers/specs/2026-11-21-y2-kendi-alani-design.md`
   (partly stale, see D1); plan + critic: `.superpowers/sdd/2026-11-22-y2/plan-v1*.md`.
 - **D1 (root; Eray's question open).** The design's `data/lucy_alan/` cannot be Lucy's: `data/` is red-line root
   `lucy_bellegi` owned by `eray` inside the `cekirdek` hard root, and a relaxed owner exception there is the kind of
@@ -2742,7 +2815,7 @@ from here.
   decides serbest/söyle/sor from bounded structural facts + revisable relationship learning (rapport `silme` ricalar
   and izlenimler keyed by owner+path); tainted turns, links/junctions, partial/unreadable walks, >25 targets, mixed
   findings, flag off → the old question. Lucy's own goal never deletes Eray's files (K16). The judge reasons as Lucy
-  (identity + relationship, not mood). Design: `docs/superpowers/specs/2026-11-24-judged-deletion-design.md`.
+  (identity + relationship, not mood). Design: `docs/archive/plans-2026-11/superpowers/specs/2026-11-24-judged-deletion-design.md`.
   (2) Only the role's PRIMARY model may answer "no line" (`judge.line`, `judge.silme`) or classify an unknown tool;
   a fallback answer that names a line still counts. (3) Delete counts are stable per path within a turn/task.
   (4) G-SEC opened from the launcher env (`jarvisModel.bat`), code defaults OFF; self-improvement stays off.

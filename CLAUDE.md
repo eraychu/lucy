@@ -84,8 +84,9 @@ Later, when Eray unparks them: watching and playing together, a life of her own,
 - Tests: the touched module's own test for a small change; `python tests/run_all.py -j 6` (foreground) +
   `python tools/lint.py` before a big or locked-core commit. No tests for `.md` changes.
 - Docs, only the section a task needs: `docs/ARCHITECTURE.md`, `docs/MODULE_MAP.md`, `docs/LUCY_STATE_CONTRACT.md`,
-  `docs/ARCHITECTURE_DECISIONS.md`, `docs/LOCKED_CORE.md` (touch rules). Vision in one page:
-  `docs/ERAY_VIZYON_VE_KARARLAR.md` §0–1; the long form `docs/LUCY_VISION.md` only when a detail is missing.
+  `docs/ARCHITECTURE_DECISIONS.md` ("Live ADRs at a glance" on top), `docs/LOCKED_CORE.md` (touch rules). The north
+  star: `docs/LUCY_VISION.md` (~200 lines, target scenes). Eray's decisions in force: `docs/ERAY_VIZYON_VE_KARARLAR.md`.
+  Tooling facts: `docs/AI_OPERATOR_NOTES.md`. `docs/archive/` is history, only when a detail is missing.
 - Never list `data/browser_profile`, `.venv`, `model`, `logs`, `node_modules`, `backups`; don't scan the whole project.
 - Tools that pay off: Serena for symbol work in big files; context-mode for big output; Context7 for library docs; the
   built-in browser for her pages (`http://127.0.0.1:8765/pc`); free text pools for non-secret text work (verify them).

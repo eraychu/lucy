@@ -1,4 +1,4 @@
-"""Kırmızı çizgi — tek karar işlevi (Adım 4, S4.1; spec `docs/superpowers/specs/2026-11-20-adim4-onaylar-ozerklik-design.md`).
+"""Kırmızı çizgi — tek karar işlevi (Adım 4, S4.1; spec `docs/archive/plans-2026-11/superpowers/specs/2026-11-20-adim4-onaylar-ozerklik-design.md`).
 
 `red_line(tool, args, yetki, ctx=None) -> Karar` her araç çağrısının TEK kararıdır (ikinci onay otoritesi yok). Saftır:
 önbellek dışında durum yazmaz, hiçbir komutu çalıştırmaz (komutlar yalnız ayrıştırılır), anlık görüntüyü ALMAZ — alınacak
