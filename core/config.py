@@ -188,7 +188,8 @@ SETTINGS: dict[str, Setting] = {
     "hands.screen_black_max": Setting(int, 8, "Karenin en parlak pikseli bunun altındaysa kare 'siyah / yakalanamadı' sayılır (tam ekran oyunlar siyah yakalanır); algılama eşiği, mühendislik (ADR-044)"),
     # Odaksız eller (tools/uia_hands.py, FOCUS_FREE_HANDS_DESIGN): adlandırılmış öğe önce UIA deseniyle (Invoke / Toggle /
     # Select / SetValue ...) işlenir; imleç, odak ve pano alınmaz. Canlı provadan geçene kadar KAPALI.
-    "hands.focus_free": Setting(bool, False, "click_ui_element / type_into_ui_element önce UIA deseniyle (imleç, odak ve pano almadan) çalışır, olmazsa imleç-geri-koyan tık / giriş eli; kapalıyken eski pyautogui yolu (geri alma bayrağı; canlı prova geçene kadar KAPALI)", prefs=True),
+    "hands.focus_free": Setting(bool, True, "click_ui_element / type_into_ui_element önce UIA deseniyle (imleç, odak ve pano almadan) çalışır, olmazsa imleç-geri-koyan tık / giriş eli; kapalıyken eski pyautogui yolu (geri alma bayrağı; canlı prova 2026-12-15 geçti, AÇIK)", prefs=True),
+    "hands.uia_settle_sec": Setting(float, 0.35, "UIA desen çağrısından sonra ön pencereyi izleme süresi (sn): bazı uygulamalar kendi penceresini çağrı döndükten SONRA öne alır (WinForms, canlı prova 2026-12-15); izlenmezse odak Eray'a geri verilemez; mühendislik sınırı (ADR-044)"),
     "hands.uia_call_wait_sec": Setting(float, 2.0, "UIA desen çağrısının sonucunu bekleme süresi (sn); Invoke modal diyalog açan bir düğmede çağrıyı tutar, süre dolunca sonuç 'çağrı sürüyor' olgusunu söyler; mühendislik sınırı (ADR-044)"),
     "hands.setvalue_max_chars": Setting(int, 20000, "UIA SetValue ile tek seferde yazılacak en büyük değer (karakter); üstü klavye yoluna düşer; mühendislik sınırı (ADR-044)"),
     "sysinspect.list_limit": Setting(int, 200, "Sistem denetimi liste çıktı sınırı; mühendislik sınırı (ADR-044)"),

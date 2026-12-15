@@ -648,7 +648,7 @@ def wiring_checks() -> None:
     from core import config
     from core.arac import ekran
 
-    check("hands.focus_free default is OFF", config.SETTINGS["hands.focus_free"].default is False)
+    check("hands.focus_free default is ON (live rehearsal 2026-12-15)", config.SETTINGS["hands.focus_free"].default is True)
     check("wait / max chars defaults", config.get("hands.uia_call_wait_sec") == 2.0 and config.get("hands.setvalue_max_chars") == 20000)
     seen: list = []
     with patch.object(U, "click", lambda *a: seen.append(("click",) + a) or "FF-CLICK"), \
@@ -672,8 +672,8 @@ def wiring_checks() -> None:
         off = base()
     check("tarif: flag off = the old bytes, flag on = the focus-free sentence appended", off == "TABAN" and on == "TABAN EK")
     live = {a.ad: a.tarif() for a in ekran.ARACLAR if a.ad in ("click_ui_element", "type_into_ui_element")}
-    check("tarif: default (flag off) bytes of the real tools are unchanged",
-          live["click_ui_element"].endswith("merkezine tıklar.") and live["type_into_ui_element"].endswith("içine yazar."))
+    check("tarif: by default (flag on) the real tools say the focus-free way",
+          ekran._ODAKSIZ_TIK.strip() in live["click_ui_element"] and ekran._ODAKSIZ_YAZ.strip() in live["type_into_ui_element"])
     for fn in (ekran._ODAKSIZ_TIK, ekran._ODAKSIZ_YAZ):
         check("tarif sentence is Turkish runtime text naming the way in the result", "UI Automation" in fn and "sonuç" in fn)
 
@@ -703,7 +703,7 @@ class _World:
 def browser_checks() -> None:
     print("browser actions and untouched proof")
     for protected in (True, False):
-        with _World(protected):
+        with _World(protected), patch.object(B, "_focus_free", lambda: False):   # the plain path; flag ON below
             ran: list = []
             a = B._BrowserActor()
             a._handle = lambda action, kw: ran.append(action) or "durum"
@@ -746,7 +746,7 @@ def browser_checks() -> None:
               and not any(c[0] == "give_back" for c in be.log), out2)
         a._context = None
         a.close()
-    with _World(False):
+    with _World(False), patch.object(B, "_focus_free", lambda: False):
         a = B._BrowserActor()
         a._handle = lambda action, kw: "düz"
         check("flag off: the result is untouched text", a.call("state", _timeout=3) == "düz")

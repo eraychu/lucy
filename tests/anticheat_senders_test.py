@@ -18,6 +18,7 @@ from __future__ import annotations
 import contextlib
 import ctypes
 import os
+os.environ["JARVIS_HANDS_FOCUS_FREE"] = "0"   # this test measures the plain (pointer) path; focus-free is on by default since 2026-12-15
 import sys
 import tempfile
 import types

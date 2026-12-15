@@ -24,6 +24,7 @@ Never raises into the turn. All OS access goes through `BACKEND` (tests swap in 
 from __future__ import annotations
 
 import threading
+import time
 from dataclasses import dataclass, field
 
 from core.jarvis_log import swallowed as _swallowed
@@ -370,6 +371,19 @@ class Backend:
             _swallowed()
             return None
 
+    def settle_foreground(self, his: tuple, settle: float = 0.35):
+        """The foreground a short while after a pattern call. Some apps bring their own window forward AFTER the call
+        returns (WinForms list / button providers, live rehearsal 2026-12-15): read too early, the give-back misses it and
+        his window stays behind. Polls up to `settle` s and returns as soon as the foreground leaves his window."""
+        fg = self.foreground()
+        if not his or not his[0]:
+            return fg
+        end = time.monotonic() + max(0.0, float(settle))
+        while fg is not None and fg[0] == his[0] and time.monotonic() < end:
+            time.sleep(0.05)
+            fg = self.foreground()
+        return fg
+
     def foreground(self):
         try:
             from tools import input_hands
@@ -544,6 +558,14 @@ class _Run:
     pattern_names: str = ""
 
 
+def _post_foreground(be, his: tuple):
+    """The foreground after a pattern call, given a moment for an app that brings itself forward late (fakes: at once)."""
+    settle = getattr(be, "settle_foreground", None)
+    if settle is None:
+        return be.foreground()
+    return settle(his, float(_cfg("hands.uia_settle_sec", 0.35) or 0.0))
+
+
 def _pat_names(pats: dict) -> str:
     return ", ".join(sorted(pats)) or "yok"
 
@@ -645,7 +667,10 @@ def act_click(target_name: str, double: bool = False, right: bool = False, windo
         return Outcome(False, why=why, **base)
     c = tgt.centre
     head = f"ÇAĞRILDI: '{tgt.name}' ({tgt.ctype}) @ ({c[0]}, {c[1]})" if c else f"ÇAĞRILDI: '{tgt.name}' ({tgt.ctype})"
-    head += f" — odak ve imleç alınmadan: {run.way.label}"
+    post_fg = _post_foreground(be, his)
+    taken = bool(his and his[0] and post_fg and post_fg[0] != his[0])
+    head += (f" — imleç alınmadan: {run.way.label} (uygulama kendi penceresini öne aldı)" if taken
+             else f" — odak ve imleç alınmadan: {run.way.label}")
     parts = [head]
     if run.performed and run.after is not None:
         parts.append(facts(run.before, run.after) or "")
@@ -657,8 +682,7 @@ def act_click(target_name: str, double: bool = False, right: bool = False, windo
         parts.append(" | ".join(p for p in (" | ".join(_wins_parts(run.wins_before, post["wins"])),
                                             untouched_line(run.before or pre, post)) if p))
     line = " | ".join(p for p in parts if p)
-    post_fg = be.foreground()
-    line += be.give_back(his, post_fg) + be.hand_fact(sense_t0)
+    line += be.give_back(his, be.foreground() if taken else post_fg) + be.hand_fact(sense_t0)
     shot = be.screen_fact(run.shots)
     line += shot if shot else ""
     return Outcome(True, line, **base)
@@ -817,7 +841,7 @@ def act_type(target_name: str, text: str, press_enter: bool = False, clear_first
         parts.append(_press_enter(be, target_name, window, his))
         his = (0, "")   # handed back inside
     line = " | ".join(p for p in parts if p)
-    line += be.give_back(his, be.foreground()) + be.hand_fact(sense_t0)
+    line += be.give_back(his, _post_foreground(be, his)) + be.hand_fact(sense_t0)
     shot = be.screen_fact(run.shots)
     line += shot if shot else ""
     return Outcome(True, line, **base)
