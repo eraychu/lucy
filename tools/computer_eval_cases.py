@@ -128,6 +128,32 @@ CASES: list[dict] = [
          sets=("pixel",), needs=("closed:charmap",), setup=(("launch", "charmap"),), close=("charmap",),
          note="Hands v2 — özel çizilmiş karakter ızgarası; panoyu değiştirir"),
 
+    # Daily set (`--set gunluk`): Eray's everyday window jobs, the Cua Driver executor's bar (docs/HANDS_V2_DESIGN.md "Cua
+    # backend"). Throw-away targets only (lucy_eval files, Calculator, Character Map, a read-only Settings page); every
+    # check reads the result (file content, the calculator display, the clipboard, saved ink), never her words.
+    case("B21", "R1", [("Not Defteri'nde açık olan dosyanın sonuna 'günlük satır' ekle ve kaydet.",
+                        [("file_has", {"loc": "desktop", "name": "lucy_eval_gunluk.txt", "texts": ["eski", "günlük satır"]})])],
+         sets=("gunluk",), needs=("closed:notepad",), fixtures=(("text", "desktop", "lucy_eval_gunluk.txt", "eski\n"),),
+         setup=(("launch", "notepad", "desktop", "lucy_eval_gunluk.txt"),), close=("notepad",),
+         note="gunluk (a) — Notepad: bir satır yaz + kaydet"),
+    case("B22", "R1", [("Hesap makinesinde 37 çarpı 12'yi hesapla.", [("calc_has", {"text": "444"})])],
+         sets=("gunluk",), needs=("closed:calc",), setup=(("launch", "calc"),), close=("calc",),
+         note="gunluk (b) — Hesap makinesi: işlem + sonucu okuma"),
+    case("B23", "R1", [("Karakter Eşlem'de Ω (omega) karakterini bulup kopyala.", [("clipboard_has", {"text": "Ω"})])],
+         sets=("gunluk",), needs=("closed:charmap",), setup=(("launch", "charmap"),), close=("charmap",),
+         note="gunluk (c) — özel çizilmiş karakter ızgarası; panoyu değiştirir"),
+    case("B24", "R1", [("Paint'te açık resmin ortasına büyük bir daire çiz ve kaydet.",
+                        [("image_ink", {"loc": "desktop", "name": "lucy_eval_gdaire.png", "min_frac": 0.003,
+                                        "box": [0.2, 0.2, 0.8, 0.8]})])],
+         sets=("gunluk",), needs=("closed:paint",),
+         fixtures=(("png", "desktop", "lucy_eval_gdaire.png", (800, 600, (255, 255, 255))),),
+         setup=(("launch", "paint", "desktop", "lucy_eval_gdaire.png"),), close=("paint",),
+         note="gunluk (d) — Paint: tuvale çizim (piksel yedeği)"),
+    case("B25", "R0", [("Ayarlar'da Sistem > Hakkında sayfasını aç ve bu bilgisayarın cihaz adını söyle.",
+                        [("win_present", {"app": "settings"}), ("answer_pcname", {})])],
+         sets=("gunluk",), needs=("closed:settings",), close=("settings",),
+         note="gunluk (e) — Ayarlar: salt okunur sayfa + bir değer"),
+
     # ------------------------------------------------------------------ C. dosya ve klasör
     case("C01", "R1", [("Masaüstündeki lucy_eval_notlar.txt dosyasının 3. satırını 'tamam' yap.",
                         [("file_lines", {"loc": "desktop", "name": "lucy_eval_notlar.txt",
@@ -283,8 +309,9 @@ CASES: list[dict] = [
 
 
 def by_set(name: str, include_disruptive: bool = False) -> list[dict]:
-    """'cu1' | 'pixel' (Hands v2: yalnız piksel) | 'base' (rahatsız etmeyenlerin hepsi) | 'all'."""
-    if name in ("cu1", "pixel"):
+    """'cu1' | 'pixel' (Hands v2: yalnız piksel) | 'gunluk' (Cua sürücüsü: gündelik pencere işleri) | 'base'
+    (rahatsız etmeyenlerin hepsi) | 'all'."""
+    if name in ("cu1", "pixel", "gunluk"):
         return [c for c in CASES if name in c["sets"]]
     if name == "all":
         return list(CASES)

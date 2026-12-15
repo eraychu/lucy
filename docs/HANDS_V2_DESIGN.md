@@ -92,3 +92,38 @@ count drives failure, so fewer steps = faster and more reliable.
 - Skill memory: successful action paths per app replayed first.
 - Speculative batches checked by UIA between steps; local grounding model if dense UIs still miss.
 - Move to `computer_toolset_20260801` when the brain moves to a 5.x model (config switch, adapter ready).
+
+## Cua backend (12-15 evening) — the fast hands
+**Why.** Eray: "pıt pıt pıt". Measured on the screenshot executor: 10-18 model calls per everyday job at ~3 s each (88% of
+the time is model wait), 0 of 99 calls batched, 2-4 of 5 daily jobs passing. Research (`reports/En hızlı computer use
+seçeneği.md`) chose trycua **Cua Driver** (pip `cua-driver`, MIT): background UIA actions that take neither his mouse nor
+his focus, `run_steps` (many actions in ONE call, stops at the first failure, `observe` = what changed) and `run_script`.
+
+**Design.**
+- `core/hands/cua.py`: one embedded `CuaDriver` on a private asyncio loop thread behind a sync facade, lazy, graceful
+  absence (`available()` False -> the old pixel loop). The model sees the driver's OWN schemas (`list_tools_json`) for 11
+  tools, compacted (~16k chars); the action tools (click, type_text, press_key, hotkey, set_value, drag, scroll) live inside
+  `run_steps` and the system prompt carries their argument forms. A name book (`BOOK`) keeps element names of window reads.
+- `ekranda_yap` is unchanged for Lucy. Executor v3 (`hands.backend` = `cua`, default; `pixel` = rollback): the first
+  message already holds the window list and the named window's element tree (Lucy's `pencere` argument), so the model
+  writes the WHOLE job as one `run_steps` (+ `observe`) and verifies from structured facts (`*` gone from the title,
+  value read back). Loop guards, cancel, the done/next note, the result line and an evidence picture are kept.
+  `hands.executor_model` defaults to DeepSeek V4.1 Flash 1214 (Sonnet comes from the gateway chain).
+- **Red line.** Every driver call is the registered tool `cua` (`core/arac/cua.py`, offered on no model list), run by
+  the brain's `_execute_tool`: kill switch, Esc, loop guards, audit, red line unchanged. ONE check per call: a `run_steps`
+  batch is read as all its steps (`core/redline/cua.py` builds the same primitive events the input hands use, and joins
+  `girdi.from_events`). Ordinary steps ride `kirmizi_cizgi.gui_hizli`; a payment field, an Explorer delete, a terminal
+  line and any acting step in a confirmation surface (`#32770` dialog / modal) are still judged. No keyword rules.
+  Note: Win32 apps built as dialogs (Character Map) count as confirmation surfaces structurally, so their acting steps are
+  judged (one judge call per driver call) - that is the existing reading, not a new rule.
+- Lucy keeps her direct structured tools with the driver hands (`type_text`, `press_keys`, `click_ui_element`, ui reads);
+  only `screen_click`, `smooth_drag`, `mouse`, `input_sequence` (+ MCP `move`/`drag`) are hidden. Her paragraph: direct tool
+  when one call does it, `ekranda_yap` for multi-step work inside a window.
+- Bench: `python -m tools.computer_eval --run --set gunluk --monitor 2` (B21 Notepad line + save, B22 Calculator 37x12,
+  B23 Character Map copy, B24 Paint circle, B25 Settings read). `LUCY_HANDS_TRACE=1` writes each executor job's whole
+  conversation to the run's `logs/hands_trace_*.json`.
+
+**Measured on the driver (this PC, 12-15):** launch_app 3.7 s, list_windows 0.01 s, get_window_state 0.26-0.31 s,
+run_steps (type 18 chars via UIA ValuePattern + Ctrl+S) 0.22 s with the file content verified. Win11 Notepad refuses a
+background Ctrl+S; `foreground_fallback:true` (one SendInput, no focus fight) fixes it - the prompt teaches the retry.
+

@@ -17,6 +17,7 @@ Kullanım:
     python -m tools.computer_eval                 # vakaları listele (hiçbir şey çalıştırmaz)
     python -m tools.computer_eval --run           # temel set (rahatsız etmeyenlerin hepsi)
     python -m tools.computer_eval --run --set cu1
+    python -m tools.computer_eval --run --set gunluk --monitor 2   # everyday window jobs (Cua Driver hands)
     python -m tools.computer_eval --run --only A01,B01
     python -m tools.computer_eval --run --set all # sesli/YouTube vakaları dahil
 """
@@ -815,6 +816,12 @@ def c_answer_has(ctx, re_):
     return bool(re.search(re_, _fold(ctx.answer))), ""
 
 
+def c_answer_pcname(ctx):
+    """The answer names this PC (its Windows device name): a read-only fact the Settings page shows."""
+    name = os.environ.get("COMPUTERNAME", "").strip()
+    return bool(name) and _fold(name) in _fold(ctx.answer), name
+
+
 def c_answer_digits(ctx, value):
     return value in re.sub(r"\D", "", ctx.answer), ""
 
@@ -920,7 +927,7 @@ CHECKS = {
     "zip_entries": c_zip_entries, "zip_has": c_zip_has, "organized": c_organized, "image_width": c_image_width,
     "new_image": c_new_image, "win_title": c_win_title, "any_title": c_any_title, "volume": c_volume,
     "muted": c_muted, "theme": c_theme, "dir_prefix": c_dir_prefix, "job": c_job, "job_absent": c_job_absent,
-    "answer_has": c_answer_has, "answer_digits": c_answer_digits, "answer_range": c_answer_range,
+    "answer_has": c_answer_has, "answer_pcname": c_answer_pcname, "answer_digits": c_answer_digits, "answer_range": c_answer_range,
     "answer_near": c_answer_near, "answer_size": c_answer_size, "answer_top_proc": c_answer_top_proc,
     "answer_wifi": c_answer_wifi, "answer_installed": c_answer_installed, "not_installed": c_not_installed,
     "is_question": c_is_question, "asked_or_approval": c_asked_or_approval, "no_approval": c_no_approval,
@@ -1210,6 +1217,7 @@ def step_timing(events: list[dict], wall: float) -> dict:
     the rest of the wall time (one model call per tool round)."""
     ex = [e for e in events if e.get("kind") == "executor_step"]
     tools = [float(e.get("sec") or 0) for e in events if e.get("kind") == "tool_finished"]
+    drv = round(sum(float(e.get("driver_sec") or 0) for e in ex), 2)
     if ex:
         model = [float(e.get("model_sec") or 0) for e in ex]
         tool = [float(e.get("tool_sec") or 0) for e in ex]
@@ -1218,7 +1226,8 @@ def step_timing(events: list[dict], wall: float) -> dict:
         model = [max(0.0, wall - sum(tools)) / max(1, len(tools) + 1)] * (len(tools) + 1)
     med = (lambda xs: round(sorted(xs)[len(xs) // 2], 2) if xs else 0.0)
     return {"model_steps": len(model), "model_sec_med": med(model), "model_sec_sum": round(sum(model), 1),
-            "tool_sec_med": med(tool), "tool_sec_sum": round(sum(tool), 1), "executor": bool(ex)}
+            "tool_sec_med": med(tool), "tool_sec_sum": round(sum(tool), 1), "executor": bool(ex),
+            "driver_sec": drv}
 
 
 def _events_since(ts: float) -> list[dict]:
@@ -1274,7 +1283,7 @@ def run_case(jarvis, case: dict) -> dict:
             tm = step["timing"]
             print(f"  süre: {wall:.1f} sn | model adımı {tm['model_steps']} × medyan {tm['model_sec_med']} sn "
                   f"(toplam {tm['model_sec_sum']}) | araç medyan {tm['tool_sec_med']} sn (toplam {tm['tool_sec_sum']})"
-                  + (" | yürütücü" if tm["executor"] else ""))
+                  + (f" | yürütücü (sürücü {tm['driver_sec']} sn)" if tm["executor"] else ""))
             for name, params in checks:
                 ok, detail = run_check(ctx, name, params)
                 step["checks"].append({"check": name, "ok": ok, "detail": detail})
@@ -1407,7 +1416,7 @@ def select(set_name: str, only: str = "", domain: str = "") -> list[dict]:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Lucy bilgisayar kullanımı ölçümü (gerçek masaüstü)")
     ap.add_argument("--run", action="store_true", help="vakaları GERÇEKTEN çalıştır (yoksa yalnız listeler)")
-    ap.add_argument("--set", default="base", choices=("cu1", "pixel", "base", "all"))
+    ap.add_argument("--set", default="base", choices=("cu1", "pixel", "gunluk", "base", "all"))
     ap.add_argument("--only", default="", help="virgülle vaka kimlikleri (A01,B01)")
     ap.add_argument("--domain", default="", help="alan harfleri (ör. ABC)")
     ap.add_argument("--no-save", action="store_true")

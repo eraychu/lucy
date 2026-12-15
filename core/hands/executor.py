@@ -55,7 +55,9 @@ DECLARATION = {"type": "function", "function": {
     "parameters": {"type": "object", "properties": {
         "gorev": {"type": "string", "description": "Yapılacak iş, tek parça (ör. 'Paint'te açık resmin ortasına büyük "
                                                    "bir daire çiz ve Ctrl+S ile kaydet')."},
-        "pencere": {"type": "string", "description": "İşin yapılacağı pencerenin başlığından bir parça (varsa)."},
+        "pencere": {"type": "string", "description": "İşin yapılacağı pencerenin başlığından ya da uygulama adından bir parça "
+                                                       "(ör. 'Hesap Makinesi', 'lucy_eval_notlar.txt'). Açık pencerede iş varsa HEP ver: "
+                                                       "eller pencereyi hazır okuyup işe hemen başlar."},
         "kabuk": {"type": "boolean", "description": "İş bir kabuk komutu da gerektiriyorsa true."}},
         "required": ["gorev"]}}}
 
@@ -76,8 +78,8 @@ LUCY_PARAGRAPH_CUA = (
     "5. EKRAN ELİ: Tek çağrıda biten işi doğrudan araçla yap (ses, medya, uygulama açmak, yazı okumak, `ms-settings:` "
     "sayfası, odaktaki pencereye yazı ya da tuş, adıyla bir düğme). Bir uygulamanın penceresinde birden çok adımlık işi "
     "(açık dosyaya yazıp kaydetmek, bir ayarı bulup değiştirmek, hesap makinesinde işlem yapmak, Paint'te çizmek, bir "
-    "karakteri kopyalamak) `ekranda_yap` aracına ver: işi kendi sözlerinle, hangi pencerede ve bitince ne görünmesi "
-    "gerektiğiyle anlat. Ellerin işi arka planda, birkaç saniyede yapar ve doğruladığı olguyu bir satırda getirir; "
+    "karakteri kopyalamak) `ekranda_yap` aracına ver: işi kendi sözlerinle ve bitince ne görünmesi gerektiğiyle anlat, "
+    "`pencere`ye de penceresinin adından bir parça yaz (ör. 'Hesap Makinesi'). Ellerin işi arka planda, birkaç saniyede yapar ve doğruladığı olguyu bir satırda getirir; "
     "konuşan sensin, sonucu elinin söylediği ve gördüğün kadar söyle. İş açık bir pencerede duruyorsa önce dosya, yol ya "
     "da pencere aramaya kalkma. Eray bir uygulamanın adını verdiyse iş o uygulamada olur: dosyayı kodla üretmek ya da "
     "değiştirmek o işi yapmış saymaz; yer söylemediyse en hızlı kanal kabuk/dosya/`ms-settings:` ya da tarayıcının sayfa "
@@ -130,9 +132,14 @@ CUA_SYSTEM = (
     "{element_token, value}; press_key {key:\"enter\", modifiers?}; hotkey {keys:[\"ctrl\",\"s\"]}; scroll {direction, "
     "amount}; drag {from_x,from_y,to_x,to_y}. Hedefi öğe jetonuyla ver; piksel yalnız ağaçta olmayan yüzey (tuval, "
     "video) için: önce `get_window_state` + `include_screenshot:true`, koordinatlar o görüntünün pikseli. Menü: "
-    "`invoke_menu` {pid, window_id, path:[…]} (yazılar ağaçtaki gibi). Döngü/dallanma gerekiyorsa tek `run_script`.\n"
-    "- Arka plan reddedilirse (hata `foreground_fallback`/`delivery_mode foreground` der; ör. kaydetme kısayolu) aynı "
-    "çağrıyı `foreground_fallback:true` ile bir kez tekrar et.\n"
+    "`invoke_menu` {pid, window_id, path:[…]} (yazılar ağaçtaki gibi). Döngü/dallanma ya da uygulamayı açıp işi tek çağrıda bitirmek gerekiyorsa tek `run_script` (JavaScript; "
+    "yalnız `cua` nesnesi vardır, API'si aracın tarifinde: `const app = await cua.getApp(\"Hesap Makinesi\"); await "
+    "app.click({role:\"button\", name:\"7\"})`).\n"
+    "- Eray'ın fare ve klavyesine ASLA dokunma: hep arka plan. Kaydetmek/kopyalamak/açmak gibi işlerde kısayol yerine "
+    "önce `invoke_menu` (ör. [\"Dosya\",\"Kaydet\"]) ya da `set_value`/öğe tıklaması kullan. Sürücü bir adımı arka planda "
+    "reddederse (hata `foreground`'u önerir) yalnız başarısız adımı ve sonrasını `foreground_fallback:true` ile tekrarla; "
+    "sistem Eray'ın elleri meşgulse göndermez ve bunu söyler: o zaman DUR ve Lucy'ye Eray'dan bir saniyeliğine fare/"
+    "klavyeyi bırakmasını istemesini yaz.\n"
     "- Bitti demeden önce sonucu YAPISAL olgudan doğrula: `observe` çıktısı ya da `verify_state` (başlıkta `*` yok, alanın "
     "değeri okundu, beklenen metin ağaçta). Doğrulama sonuçtan okunuyorsa ayrıca çağrı yapma. Yanlışsa en çok 1 kez "
     "düzeltip yeniden dene.\n"
@@ -210,6 +217,14 @@ def _front(env) -> int:
         return 0
 
 
+def _fold_tr(s: str) -> str:
+    """Case/diacritic-insensitive form for matching a window hint against a title (Turkish dotless i, ASCII-fold)."""
+    t = str(s or "").replace("İ", "i").replace("I", "ı").casefold()
+    for a, b in (("ı", "i"), ("ş", "s"), ("ğ", "g"), ("ü", "u"), ("ö", "o"), ("ç", "c")):
+        t = t.replace(a, b)
+    return t
+
+
 def _cua_failed(text: str) -> bool:
     """A driver call that did not do its work: our refusal / error line, or the driver's own failed batch."""
     t = str(text or "")
@@ -248,6 +263,8 @@ class Executor:
         self.shell = False
         self.target: tuple | None = None       # (pid, window_id) the cua job works in
         self.cua_job = False
+        self.messages: list = []
+        self._trace_id = int(time.time() * 1000)
 
     # ------------------------------------------------------------------ request shape
     def _tools(self, shell: bool) -> list:
@@ -385,7 +402,8 @@ class Executor:
             if cua_run._sensitive(title):
                 title = "(gizli pencere)"
             rows.append(f"{w.get('app_name')} | {title[:90]} | pid {w.get('pid')} | window_id {w.get('window_id')}")
-            if pick is None and hint and (hint in title.casefold() or hint in str(w.get("app_name") or "").casefold()):
+            if pick is None and hint and (hint in title.casefold() or hint in str(w.get("app_name") or "").casefold()
+                                           or _fold_tr(hint) in _fold_tr(title)):
                 pick = w
         if not wins:
             rows.append(res.text[:300])
@@ -419,6 +437,7 @@ class Executor:
         if pics:
             self.last_pic = pics[-1]
         messages: list = [{"role": "system", "content": CUA_SYSTEM}, {"role": "user", "content": intro}]
+        self.messages = messages
         tools = self._cua_tools(shell)
         purpose, stalls, final, status = PURPOSE, 0, "", ""
         for _ in range(MAX_CALLS):
@@ -461,6 +480,7 @@ class Executor:
                 break
             eyes.trim_old(messages, keep=KEEP_PICTURES, batch=TRIM_BATCH)
             _shrink_reads(messages)
+            self._trace("sürüyor", "")             # a job cut off from outside (turn timeout) still leaves its trace
         else:
             status = "adım sınırı"
         return self._report(status, final, t0)
@@ -616,6 +636,32 @@ class Executor:
         except Exception:  # noqa: BLE001
             _swallowed()
 
+    def _trace(self, status: str, final: str) -> None:
+        """`LUCY_HANDS_TRACE=1`: the job's whole conversation to logs/hands_trace_*.json (pictures cut), for benches."""
+        import os
+
+        if not os.environ.get("LUCY_HANDS_TRACE") or not self.cua_job:
+            return
+        try:
+            from pathlib import Path
+
+            d = Path(os.environ.get("JARVIS_LOG_DIR") or "logs")
+            d.mkdir(parents=True, exist_ok=True)
+
+            def cut(m):
+                c = m.get("content") if isinstance(m, dict) else None
+                if isinstance(c, list):
+                    c = [p if p.get("type") == "text" else {"type": p.get("type"), "note": "(görüntü)"} for p in c
+                         if isinstance(p, dict)]
+                return {**m, "content": c} if isinstance(m, dict) else m
+
+            out = {"status": status, "final": final, "steps": self.steps, "model": self.model,
+                   "messages": [cut(m) for m in self.messages]}
+            (d / f"hands_trace_{self._trace_id}.json").write_text(
+                json.dumps(out, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+        except Exception:  # noqa: BLE001 - a trace is never a failure
+            _swallowed()
+
     def _report(self, status: str, final: str, t0: float) -> str:
         from core.turn import eyes
 
@@ -632,6 +678,7 @@ class Executor:
                               sec=round(sec, 2), model_sec=round(model, 2), driver_sec=round(drv, 2))
         except Exception:  # noqa: BLE001
             _swallowed()
+        self._trace(status, final)
         if self.target is not None:
             try:
                 self._evidence()

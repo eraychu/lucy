@@ -13,16 +13,18 @@ from core.hands import cua
 from core.jarvis_log import swallowed as _swallowed
 
 MAX_TEXT = 12000          # engineering: the brain cuts a tool result at 14000 chars (`MAX_TOOL_RESULT_CHARS`)
-_TL = threading.local()
+_STATS = {"sec": 0.0, "calls": 0}      # process-wide: the brain runs a tool on any worker thread
+_SLOCK = threading.Lock()
 
 
 def reset_stats() -> None:
-    _TL.sec = 0.0
-    _TL.calls = 0
+    with _SLOCK:
+        _STATS.update(sec=0.0, calls=0)
 
 
 def stats() -> tuple[float, int]:
-    return float(getattr(_TL, "sec", 0.0)), int(getattr(_TL, "calls", 0))
+    with _SLOCK:
+        return float(_STATS["sec"]), int(_STATS["calls"])
 
 
 def window_title(hwnd) -> str:
@@ -92,8 +94,9 @@ def execute(args: dict, drv: "cua.Driver | None" = None) -> str:
                 "gönderilmedi; bu pencerede iş yapma, Eray'a söyle.")
     t0 = time.monotonic()
     r = drv.call(tool, inner)
-    _TL.sec = getattr(_TL, "sec", 0.0) + (time.monotonic() - t0)
-    _TL.calls = getattr(_TL, "calls", 0) + 1
+    with _SLOCK:
+        _STATS["sec"] += time.monotonic() - t0
+        _STATS["calls"] += 1
     try:
         if tool in ("get_window_state", "run_steps"):
             cua.BOOK.note(r.text, r.data)
