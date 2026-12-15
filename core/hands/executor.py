@@ -82,6 +82,41 @@ SYSTEM = (
     "Yapamadıysan nedenini tek satırla yaz.")
 
 
+def computer_function(w: int, h: int) -> dict:
+    """The `computer` tool as a plain function, for a seeing model without Anthropic's native tool (DeepSeek V4.1 Flash
+    1214: computer use is trained, the tool is the client's). Same inputs as the native tool, so `Turn.act` runs it."""
+    xy = {"type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2}
+    return {"type": "function", "function": {
+        "name": "computer",
+        "description": (f"Fare ve klavye. Ekran görüntüsü {w}x{h} piksel; koordinatlar [x, y] bu görüntüdedir. "
+                        "Birden çok eylemi tek yanıtta ayrı çağrılar olarak verebilirsin; sırayla yürür, sonunda tek "
+                        "görüntü gelir."),
+        "parameters": {"type": "object", "properties": {
+            "action": {"type": "string", "enum": [
+                "screenshot", "left_click", "double_click", "triple_click", "right_click", "middle_click", "mouse_move",
+                "left_click_drag", "left_mouse_down", "left_mouse_up", "type", "key", "hold_key", "scroll", "wait",
+                "zoom", "cursor_position"]},
+            "coordinate": xy, "start_coordinate": xy,
+            "text": {"type": "string", "description": "type: yazı; key: tuş/kısayol (ör. 'ctrl+s', 'Return')."},
+            "scroll_direction": {"type": "string", "enum": ["up", "down", "left", "right"]},
+            "scroll_amount": {"type": "integer"},
+            "duration": {"type": "number"},
+            "region": {"type": "array", "items": {"type": "integer"}, "minItems": 4, "maxItems": 4,
+                       "description": "zoom: [x0, y0, x1, y1]"}},
+            "required": ["action"]}}}
+
+
+def native_tool(model: str) -> bool:
+    """True when the executor model takes Anthropic's native computer tool (Claude)."""
+    try:
+        from core.model_policy import claude_family
+
+        return bool(claude_family(str(model or "")))
+    except Exception:  # noqa: BLE001
+        _swallowed()
+        return True
+
+
 def executor_model(brain_model: str = "") -> str:
     """The executor's model: `hands.executor_model`, else the brain's vision model."""
     try:
@@ -137,7 +172,10 @@ class Executor:
     def _tools(self, shell: bool) -> list:
         from core.hands import computer_tool
 
-        tools = [computer_tool.SWITCH_DECLARATION, self.turn.declaration()]
+        decl = self.turn.declaration()
+        if decl is not None and not native_tool(self.model):
+            decl = computer_function(int(decl["display_width_px"]), int(decl["display_height_px"]))
+        tools = [computer_tool.SWITCH_DECLARATION, decl]
         if shell:
             for t in getattr(self.turn.brain, "tool_definitions", None) or ():
                 if computer_tool._tool_name(t) == _SHELL:
@@ -185,6 +223,7 @@ class Executor:
             if efuse.tripped:
                 status = "döngü sigortası"
                 break
+            tools = self._tools(shell)            # the canvas follows `switch_display` (a function tool states it)
             tm = self.now()
             try:
                 resp = self.create(purpose=purpose, model=self.model or None, messages=messages, tools=tools,

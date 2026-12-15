@@ -501,6 +501,7 @@ def _record_cost(provider: str, model: str, usage, purpose: str = ""):
 # Thinking yalnız hız/kota kritik yardımcı amaçlarda (critic/observer/live) kapatılır.
 # `ext` = an extension's brokered utility call (Step 6 S3, ADR-056).
 NO_THINKING_PURPOSES = {"critic", "observer", "live", "understand", "ext", "yasam"}
+DEPLOY_HANDS_EFFORT = {"eller": "low", "eller_derin": "high"}   # the hands executor (core/hands/executor.py)
 DEPLOY_MAX_PURPOSES = frozenset({"summarize", "gunluk"})   # nobody waits for these: Deploy DeepSeek thinks at max
 
 
@@ -556,6 +557,18 @@ def _strip_cache_marks(messages: list) -> list:
     return out if out is not None else messages
 
 
+# DeepSeek V4.1 Flash 1214+ reads pictures and is trained for computer use (DeepSeek 2026-12-14; api-docs.deepseek.com
+# guides/computer_use): its screenshots go through as `image_url` parts. Live probe 12-15 on Deploy: a screenshot inside a
+# tool result accepted, ~1.1k prompt tokens, 3.5 s to the first action.
+SEEING_MODELS = ("deepseek-v4.1-flash-1214", "deepseek-flash")
+
+
+def model_sees(provider: str, model: str) -> bool:
+    """A non-Claude model that takes pictures (Claude: always, through its adapter)."""
+    m = str(model or "").lower()
+    return provider in ("deploy", "deepseek") and any(m.endswith(x) for x in SEEING_MODELS)
+
+
 def _strip_tool_images(messages: list) -> list:
     """A tool result may carry the screen look as a picture (core/turn/eyes.py), and so may the user-turn message of a look
     that rode ahead with the turn (core/turn/look_ahead.py): only the Claude adapter renders it. Another provider (a backup
@@ -587,7 +600,8 @@ def _prepare(provider: str, purpose: str, kw: dict) -> dict:
         out["_lucy_purpose"] = purpose
         return out
     if isinstance(out.get("messages"), list):
-        out["messages"] = _strip_tool_images(_strip_cache_marks(_strip_effort_marks(out["messages"])))
+        msgs = _strip_cache_marks(_strip_effort_marks(out["messages"]))
+        out["messages"] = msgs if model_sees(provider, str(out.get("model") or "")) else _strip_tool_images(msgs)
     if isinstance(out.get("tools"), list):
         out["tools"] = _function_tools_only(out["tools"])
         if not out["tools"]:
@@ -603,6 +617,8 @@ def _prepare(provider: str, purpose: str, kw: dict) -> dict:
         # (0.8 s), and that is kept where latency or a JSON budget decides.
         if purpose in NO_THINKING_PURPOSES:
             effort = "none"
+        elif purpose in DEPLOY_HANDS_EFFORT:
+            effort = DEPLOY_HANDS_EFFORT[purpose]   # her hands: every step is waited for
         elif _is_work(purpose) or purpose in DEPLOY_MAX_PURPOSES:
             effort = "max"
         else:
