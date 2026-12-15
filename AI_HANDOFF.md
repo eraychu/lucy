@@ -29,6 +29,13 @@
   **Root cause still open:** the learner writes passing remarks, misheard names and "right now" events as lasting
   facts, so junk will come back.
 
+- **Body (12-15 evening, Eray: animation before use):** the 11-25 Unity spike was never shown or decided; now a 42 s
+  "alive Lucy" demo in `C:\Users\Eraychu\LucyUnitySpike` (outside git): `Assets/Scripts/Demo/LucyPerformer.cs`
+  (breathing, gaze + saccades, blinks, speech-driven nods/lips/expressions/hands, carried dangle), `HairPhysics.cs`
+  (hair was stiffness 0.70 / gravity 0), `DemoDirector.cs`; skirt cloth fix: self-collision 0.024 → 0.008 (black
+  shards). Run: `bash tools/demo_run.sh` then `python tools/encode_demo.py`. Unity Personal licence re-activated
+  (CLI `unity auth login` + `license activate`). **Waiting on his verdict** → port the body to Unity or fix the model.
+
 ## 2. Order of work (Eray 12-15)
 1. **He uses her; we read his real logs** (`logs/jarvis.log`, `data/usage.json`, her lines) and fix what he felt.
    First open: check the boot log for errors; eyes on a real screen; DSML leaks; judge-reason lines.
