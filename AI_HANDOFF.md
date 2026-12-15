@@ -40,17 +40,19 @@ Each bet: where it stands, what "great" looks like (the proof bar), the next big
 - **Now:** Unity "alive Lucy" demo in `C:\Users\Eraychu\LucyUnitySpike` (outside git): breathing, gaze, blinks,
   speech-driven gestures, IK hands, finger poses, hair/cloth tuned; Bandai Namco mocap retargets onto her
   (`tools/bvh_to_json.py`, CC BY-NC). Run: `bash tools/demo_run.sh` then `python tools/encode_demo.py`.
-- **Magica Cloth 2 in (12-15, his bar: "VTuber'lar kıskansın", 10x a VTuber):** v2.18.3 from his zip (non-Store
+- **Magica Cloth 2 (12-15, his bar: "VTuber'lar kıskansın", 10x a VTuber):** v2.18.3 from his zip (non-Store
   packaging, code scanned clean; a sold build needs a Store licence), examples left out, `com.unity.collections`
-  6.6.0. `Assets/Scripts/Demo/LucyMagica.cs` builds at runtime: skirt ring _01 = one BoneCloth SequentialLoopMesh
-  (SoftSkirt, damping 0.2; Skirt preset moved 7 deg = stiff), rings _02.._05 copy it after Magica writes (no shell
-  split); coat flaps = lines; back hair = AutomaticMesh (angle 0.03, gravity 3; Line splayed strands), bangs
-  FrontHair; capsules on legs, VRM spheres for hair. Old SkirtCloth only with `-nomagica`. Bench:
-  `bash tools/mc_bench.sh <tag> [args]`, `python tools/mc_diag.py <tags>` (swing numbers via `-mcdiag`),
-  `tools/mc_strip.py`. Sent `Evidence/lucy_magica_r1.mp4` + `lucy_magica_vs_old.mp4`; waiting on his eye.
-  Known flaw: 6 chains -> pointed hem corners. **Next:** MeshCloth on the real skirt mesh (stacked shells reduced
-  into one proxy), then 40-60 curated Bandai Namco clips into the main demo (he said skirt + hair first).
-  The look also needs a designed outfit, not only solver settings.
+  6.6.0. `Assets/Scripts/Demo/LucyMagica.cs` builds at runtime. **Round 2 (default):** skirt = MeshCloth on the real
+  surface: skirt triangles cut out of Body into their own renderer, 3.5 cm waist band pinned, proxy weld 0.05 m
+  (0.015 left the 5 shells apart = black shards), SoftSkirt + damping 0.2 + centrifugal 0.3. Back hair AutomaticMesh
+  (angle 0.01, bend 0.3, gravity 2, damping 0.05, centrifugal 0.25; 0.5+ tore the tips), bangs FrontHair. CoatSkirt
+  chains skin no vertices (left alone). Round 1 bone ring: `-mcbone`; old Unity Cloth: `-nomagica`.
+  Eray on round 1: pointed and bone-like, "oturduğu zaman havada duracak"; the `-physics -sit` bench proved it
+  (bone skirt tents up when seated, mesh skirt drapes on the lap). Bench: `bash tools/mc_bench.sh <tag> [args]`,
+  `python tools/mc_diag.py <tags>` (`-mcdiag`), `tools/mc_strip.py`. Sent `Evidence/lucy_magica_r2.mp4` +
+  `lucy_magica_r2_vs_r1.mp4`; waiting on his eye. Open: a little drape into the gap between the thighs when seated
+  (underwear shows a bit from the front); skirt mesh is low-poly (346 verts). **Next:** 40-60 curated Bandai Namco
+  clips into the main demo. The look also needs a designed outfit, not only solver settings.
 - **Great:** a body that reads as a real character on his desktop; motion from mocap + a performer layer, later
   text-to-motion (his GPU is AMD RX 6650 XT 8 GB: test in cloud first).
 - **Rule:** check dense frame strips of every action before sending him a video.
