@@ -438,7 +438,7 @@ def _yazi_mi(ev: list, sadece_rakam: bool = False) -> bool:
     that are typed characters (`press_keys "4 1 1 1"`: card digits as keys). `sadece_rakam`: of the key presses only
     digits count (a game's letter keys are not card data)."""
     for name, ea in ev:
-        if name == "type":
+        if name in ("type", "type_into_ui_element"):
             return True
         if name == "belirsiz" and isinstance(ea, dict) and ea.get("yazi"):
             return True
@@ -499,6 +499,11 @@ def _olay_metinleri(ev: list) -> list:
         ea = ea if isinstance(ea, dict) else {}
         if ad == "type":
             out.append("yazı: " + str(ea.get("text") or ""))
+        elif ad == "type_into_ui_element":
+            out.append(f"yazı (alan: {str(ea.get('target_name') or '?')[:80]}): " + str(ea.get("text") or ""))
+        elif ad == "tap":
+            out.append(f"öğeye basma: {str(ea.get('text') or '?')[:120]}"
+                       + (" (sağ)" if ea.get("right_click") else "") + (" (çift)" if ea.get("double_click") else ""))
         elif ad == "press":
             out.append("tuş: " + str(ea.get("keys") or ""))
         elif ad == "click":
@@ -539,6 +544,12 @@ def facts(tool: str, args: dict | None, r: gui.Okuyucu) -> gui.GuiFacts:
     a = args if isinstance(args, dict) else {}
     rr = _hedef(r, a.get("window"))
     ev, ok = _olaylar(tool, a, rr)
+    return from_events(ev, ok, rr)
+
+
+def from_events(ev: list, ok: bool, rr: gui.Okuyucu) -> gui.GuiFacts:
+    """The facts of an ordered event list `[(name, args)]` read against `rr` (the pipeline of `facts`; `core.redline.cua`
+    builds the events of a Cua Driver batch and joins here, so a batch is judged by the same readings)."""
     if not ok or not ev:
         d = gui._base(rr.pencere_on(), None)
         d.update(isleme=True, neden="girdi çağrısı okunamadı (fail-closed)")

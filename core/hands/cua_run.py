@@ -1,0 +1,118 @@
+"""Run ONE Cua Driver call for the executor and shape what the model reads (the body of the registered tool `cua`).
+
+Called by `core/arac/cua.py` AFTER the red-line gate. Notes element names for the next gate check (`cua.BOOK`), hands
+screenshots to the turn's picture channel (`eyes.give`), keeps the driver's own seconds for the job report, and shields a
+sensitive window the way `computer_tool` does (the picture / tree of a banking-like window never goes to a cloud model).
+"""
+from __future__ import annotations
+
+import threading
+import time
+
+from core.hands import cua
+from core.jarvis_log import swallowed as _swallowed
+
+MAX_TEXT = 12000          # engineering: the brain cuts a tool result at 14000 chars (`MAX_TOOL_RESULT_CHARS`)
+_TL = threading.local()
+
+
+def reset_stats() -> None:
+    _TL.sec = 0.0
+    _TL.calls = 0
+
+
+def stats() -> tuple[float, int]:
+    return float(getattr(_TL, "sec", 0.0)), int(getattr(_TL, "calls", 0))
+
+
+def window_title(hwnd) -> str:
+    """The title of a top-level window (empty when unreadable). window_id of the driver IS the Win32 handle."""
+    try:
+        import ctypes
+
+        h = int(hwnd)
+        buf = ctypes.create_unicode_buffer(300)
+        ctypes.windll.user32.GetWindowTextW(h, buf, 300)
+        return buf.value
+    except Exception:  # noqa: BLE001 - not Windows / bad handle
+        _swallowed()
+        return ""
+
+
+def front_title() -> str:
+    try:
+        import ctypes
+
+        return window_title(ctypes.windll.user32.GetForegroundWindow())
+    except Exception:  # noqa: BLE001
+        _swallowed()
+        return ""
+
+
+def _sensitive(title: str) -> bool:
+    try:
+        from core.hands import computer_tool
+
+        return bool(title) and computer_tool._sensitive(title)
+    except Exception:  # noqa: BLE001
+        _swallowed()
+        return False
+
+
+def target_window(tool: str, a: dict):
+    """The window id a call names (its own, or the default of a batch / the first step that names one)."""
+    if a.get("window_id") is not None:
+        return a.get("window_id")
+    t = a.get("target")
+    if isinstance(t, dict) and t.get("window_id") is not None:
+        return t.get("window_id")
+    for st in a.get("steps") or ():
+        if isinstance(st, dict):
+            sa = st.get("args") if isinstance(st.get("args"), dict) else st
+            w = sa.get("window_id") if isinstance(sa, dict) else None
+            if w is not None:
+                return w
+    return None
+
+
+def execute(args: dict, drv: "cua.Driver | None" = None) -> str:
+    tool = str(args.get("tool") or "").strip()
+    inner = args.get("args") if isinstance(args.get("args"), dict) else {}
+    if tool not in cua.CURATED and tool not in cua.ACTIONS:
+        return f"YAPILMADI — cua: '{tool[:40]}' bu ellerde yok; hiçbir şey yapılmadı."
+    drv = drv or cua.get()
+    if tool == "run_steps" and "observe" not in inner:
+        inner = {**inner, "observe": {}}
+    from core.turn import eyes
+
+    wid = target_window(tool, inner)
+    title = window_title(wid) if wid is not None else (front_title() if tool == "get_desktop_state" else "")
+    if title and _sensitive(title) and tool in ("get_window_state", "get_desktop_state", "zoom"):
+        return (f"GİZLİLİK KALKANI AKTİF: hassas bir pencere ('{title.casefold()[:80]}') olduğu için içeriği buluta "
+                "gönderilmedi; bu pencerede iş yapma, Eray'a söyle.")
+    t0 = time.monotonic()
+    r = drv.call(tool, inner)
+    _TL.sec = getattr(_TL, "sec", 0.0) + (time.monotonic() - t0)
+    _TL.calls = getattr(_TL, "calls", 0) + 1
+    try:
+        if tool in ("get_window_state", "run_steps"):
+            cua.BOOK.note(r.text, r.data)
+            obs = r.data.get("observation") if isinstance(r.data.get("observation"), dict) else None
+            if obs:
+                cua.BOOK.note(str(obs.get("tree_markdown") or obs.get("text") or ""), obs)
+    except Exception:  # noqa: BLE001
+        _swallowed()
+    for im in r.images[:1]:
+        try:
+            eyes.give(im["b64"], im["mime"])
+        except Exception:  # noqa: BLE001
+            _swallowed()
+    text = r.text if len(r.text) <= MAX_TEXT else r.text[:MAX_TEXT] + "\n[Sonuç uzun olduğu için kısaltıldı.]"
+    if r.is_error:
+        return f"YAPILMADI — cua {tool}: {text}"
+    if tool == "run_steps" and r.data.get("ok") is False:     # the batch stopped at a failed step (earlier steps DID run)
+        n = r.data.get("failed_step")
+        done = r.data.get("executed")
+        return (f"YAPILMADI — cua run_steps: {n}. adım başarısız ({done}/{r.data.get('total')} adım çalıştı, öncekiler "
+                f"geri alınmadı).\n{text}")
+    return text or "(boş sonuç)"

@@ -1544,7 +1544,7 @@ def _yazi_tuslari(c: _C) -> bool:
 # step or an unreadable step pass: her own judgment carries them (her hands paragraph: money and permanent loss she asks
 # first). Browser DOM tools, shell, files, outbound and MCP non-GUI tools keep their judging.
 _HIZLI_GUI = frozenset({"mouse", "type_text", "press_keys", "input_sequence", "screen_click", "click_ui_element",
-                        "type_into_ui_element", "click", "tap", "type", "press"})
+                        "type_into_ui_element", "click", "tap", "type", "press", "cua"})
 
 
 def _hizli_gui(c: _C) -> bool:

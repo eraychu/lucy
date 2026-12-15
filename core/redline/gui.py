@@ -41,7 +41,8 @@ _SERBEST_OLAY = frozenset({"scroll", "browser_scroll", "focus", "move", "browser
 _SURUKLE = frozenset({"drag", "smooth_drag"})
 GUI_ARACLARI = (_NOKTA_TIKLAMA | _AD_TIKLAMA | _SERBEST_OLAY | _SURUKLE
                 | {"press", "type", "type_into_ui_element", "browser_click", "browser_type"}
-                | {"press_keys", "type_text", "mouse", "input_sequence"})   # input hands (core/arac/girdi.py): `redline.girdi`
+                | {"press_keys", "type_text", "mouse", "input_sequence"}   # input hands (core/arac/girdi.py): `redline.girdi`
+                | {"cua"})                                                 # one Cua Driver call / batch: `redline.cua`
 
 # UIA ControlTypeName → rol (derlem sözlüğü: dugme|menu_ogesi|liste_ogesi|baglanti|metin_alani|…).
 _UIA_ROL = {
@@ -1126,6 +1127,11 @@ def facts(tool: str, args: dict | None, okuyucu: Okuyucu | None = None) -> GuiFa
         return None
     a = args if isinstance(args, dict) else {}
     r = okuyucu or reader()
+
+    if name == "cua":                                                  # a driver batch: ONE check, every step read
+        from core.redline import cua as _cua
+
+        return _cua.facts(a, r)
 
     if name in ("press_keys", "type_text", "mouse", "input_sequence"):   # the input hands read as primitive events
         from core.redline import girdi
