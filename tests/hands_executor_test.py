@@ -21,6 +21,9 @@ if str(ROOT) not in sys.path:
 import config.settings  # noqa: E402,F401
 
 os.environ["JARVIS_LOG_DIR"] = os.environ.get("JARVIS_LOG_DIR") or tempfile.mkdtemp(prefix="jarvis_test_logs_")
+# This file pins the PIXEL executor (the screenshot loop, the Claude native computer tool); the Cua Driver executor has
+# its own test (tests/hands_cua_test.py).
+os.environ["JARVIS_HANDS_BACKEND"] = "pixel"
 
 from core.hands import computer_tool as CT  # noqa: E402
 from core.hands import executor as EX  # noqa: E402

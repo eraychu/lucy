@@ -41,6 +41,10 @@ DIET = frozenset({"see_screen", "screen_click", "smooth_drag", "mouse", "press_k
                   "inspect_ui_tree", "click_ui_element", "type_into_ui_element"})
 MCP_DIET = frozenset({"move", "drag", "scroll", "type", "press",   # only when the MCP server provides them
                       "tap", "find", "ui_tree", "focus", "windows", "read_text", "wait"})
+# With the Cua Driver executor her direct structured tools come back: only the tools that aim at pixels stay hidden (the
+# executor's driver does the in-window multi-step work; the direct ones did Eray's everyday jobs in 2-10 s).
+PIXEL_DIET = frozenset({"screen_click", "smooth_drag", "mouse", "input_sequence"})
+MCP_PIXEL_DIET = frozenset({"move", "drag"})
 KEEP_PICTURES = 3    # newest pictures kept in a turn (the look-ahead included)
 TRIM_BATCH = 3       # older ones are trimmed only past KEEP + BATCH: the cached prefix stays the same between batches
 MAX_WAIT_SEC = 10.0  # engineering: one `wait` action
@@ -300,8 +304,8 @@ def hands_text(text: str, executor: bool = False) -> str:
     if executor:
         from core.hands import executor as _ex
 
-        if _ANCHOR in text and _ex.LUCY_PARAGRAPH not in text:
-            text = text.replace(_ANCHOR, _ANCHOR + _ex.LUCY_PARAGRAPH + "\n", 1)
+        if _ANCHOR in text and _ex.LUCY_PARAGRAPH not in text and _ex.LUCY_PARAGRAPH_CUA not in text:
+            text = text.replace(_ANCHOR, _ANCHOR + _ex.lucy_paragraph() + "\n", 1)
         return text
     if _LINE_OLD in text and _ANCHOR in text and HANDS_PARAGRAPH not in text:
         text = text.replace(_ANCHOR, _ANCHOR + HANDS_PARAGRAPH + "\n", 1)
@@ -420,6 +424,8 @@ class Turn:
         if self.executor:     # her GUI hand is the executor; she keeps her eyes (`see_screen`)
             from core.hands import executor as _ex
 
+            if _cua_hands():     # driver hands: her direct structured tools stay, only the pixel ones go
+                hide = PIXEL_DIET | (MCP_PIXEL_DIET & mcp)
             kept = [t for t in defs if _tool_name(t) not in hide - {"see_screen"}]
             return kept + [_ex.DECLARATION]
         kept = [t for t in defs if _tool_name(t) not in hide]
@@ -755,6 +761,17 @@ def _tool_name(t: Any) -> str:
 
 
 _EXECUTOR_NAME = "ekranda_yap"
+
+
+def _cua_hands() -> bool:
+    """Are the executor's hands the Cua Driver (`hands.backend` and the driver alive)?"""
+    try:
+        from core.hands import cua
+
+        return cua.backend() == "cua" and cua.available()
+    except Exception:  # noqa: BLE001
+        _swallowed()
+        return False
 
 
 def _executor_on() -> bool:
