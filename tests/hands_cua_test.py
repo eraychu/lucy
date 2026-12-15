@@ -352,7 +352,7 @@ def test_job_one_call_writes_it_all():
               "window list + the named window's read are in the first message")
         check("opera.exe" in user["content"], "other windows are listed too")
         ran = [c for c in fake.calls if c[0] == "run_steps"]
-        check(len(ran) == 1 and ran[0][1]["observe"] == {} and ran[0][1]["foreground_fallback"] is True, "one run_steps reached the driver")
+        check(len(ran) == 1 and ran[0][1]["observe"] == {} and "foreground_fallback" not in ran[0][1], "one run_steps reached the driver, background first")
         gated = [c for c in brain.calls if c[0] == "cua"]
         check(len(gated) == 1 and gated[0][1]["tool"] == "run_steps", "the driver call went through the brain's gate once")
         check(not any(c[0] in ("mouse", "input_sequence") for c in brain.calls), "no pixel hand was used")
@@ -417,6 +417,58 @@ def test_shrink_old_reads():
     EX._shrink_reads(msgs)
     check(len(msgs[0]["content"]) < 400 and len(msgs[1]["content"]) == 3000 and len(msgs[2]["content"]) == 3000,
           "only the newest two big reads stay whole")
+
+
+# ---------------------------------------------------------------- no-touch input policy
+def test_no_touch_gate():
+    from core.hands import cua_input as CI
+
+    saved = (CI.eray_idle_for, CI.cursor_pos, CI.set_cursor, CI._sleep, CI.MAX_WAIT_SEC, CI.front_window, CI.refront)
+    moved = []
+    state = {"idle": True, "pos": (10, 20)}
+    CI.eray_idle_for = lambda span: state["idle"]
+    CI.cursor_pos = lambda: state["pos"]
+    CI.set_cursor = lambda p: moved.append(p)
+    CI._sleep = lambda s: None
+    CI.MAX_WAIT_SEC = 0.0
+    CI.front_window = lambda: 5
+    CI.refront = lambda h: None
+    d, fake, old = fresh_driver()
+    CI.reset()
+    try:
+        call = {"pid": 9, "window_id": 77, "foreground_fallback": True,
+                "steps": [{"tool": "hotkey", "args": {"keys": ["ctrl", "s"], "delivery_mode": "foreground"}}]}
+        r = d.call("run_steps", call)
+        sent = fake.calls[-1][1]
+        check("foreground_fallback" not in sent and sent["steps"][0]["args"]["delivery_mode"] == "background",
+              "first try: the foreground request is stripped, the driver is asked the quiet way")
+        check(not moved, "no pointer move on a background call")
+        # the driver refuses background -> a later foreground request may pass
+        CI.note_refusal("run_steps", call, "hotkey REFUSED in background ... retry with delivery_mode foreground or foreground_fallback:true")
+        state["idle"] = False
+        r = d.call("run_steps", call)
+        check(r.is_error and "Eray şu an bilgisayarı kullanıyor" in r.text, f"busy hands: nothing injected, a fact for Lucy: {r.text[:60]}")
+        n = len(fake.calls)
+        check(fake.calls[-1][1].get("foreground_fallback") is None, "the busy call never reached the driver")
+        state["idle"] = True
+        state["pos"] = (10, 20)
+        orig = CI.cursor_pos
+        seq = iter([(10, 20), (500, 500)])
+        CI.cursor_pos = lambda: next(seq, (500, 500))
+        r = d.call("run_steps", call)
+        check(fake.calls[-1][1]["foreground_fallback"] is True and len(fake.calls) == n + 1, "idle hands: the real input goes through")
+        check(moved == [(10, 20)], f"the pointer is put back where it was: {moved}")
+        CI.cursor_pos = orig
+        # bring_to_front without a refusal is not sent
+        CI.reset()
+        r = d.call("bring_to_front", {"pid": 9, "window_id": 77})
+        check(r.is_error and "arka plan henüz denenmedi" in r.text, "bring_to_front needs a prior refusal")
+        check(not CI.wants_foreground("run_steps", {"steps": [{"tool": "click", "args": {"element_token": "a:1"}}]}),
+              "an ordinary batch asks nothing foreground")
+    finally:
+        (CI.eray_idle_for, CI.cursor_pos, CI.set_cursor, CI._sleep, CI.MAX_WAIT_SEC, CI.front_window, CI.refront) = saved
+        cua.set_driver(old)
+        CI.reset()
 
 
 # ---------------------------------------------------------------- Lucy's side

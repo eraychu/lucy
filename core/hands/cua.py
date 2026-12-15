@@ -47,6 +47,7 @@ CALL_TIMEOUT = 60.0
 INIT_TIMEOUT = 30.0
 DESC_CHARS = 300          # engineering: a tool description's share of every executor request (the schema carries the rest)
 PROP_DESC_CHARS = 60
+FULL_DESC = frozenset({"run_script"})   # its description IS the script API (the model has no other source for it)
 
 
 @dataclass
@@ -137,12 +138,20 @@ class Driver:
         """One driver call. Never raises: a failure is `Result(is_error=True)` with the reason as text."""
         if not self.ensure():
             return Result(text=f"cua sürücüsü yok ({self.error or 'başlatılamadı'})", is_error=True)
+        from core.hands import cua_input      # the no-touch gate: background first, never over Eray's hands
+
+        plan = cua_input.before(name, args)
+        if plan.refusal:
+            return Result(text=plan.refusal, is_error=True)
         try:
-            r = self._run(self._drv.call_tool(name, json.dumps(args or {}, ensure_ascii=False)), timeout)
+            r = self._run(self._drv.call_tool(name, json.dumps(plan.args, ensure_ascii=False)), timeout)
         except Exception as exc:  # noqa: BLE001
             _swallowed()
+            cua_input.after(plan, name, "")
             return Result(text=f"cua {name}: {type(exc).__name__}: {exc}"[:400], is_error=True)
-        return _result(r)
+        res = _result(r)
+        cua_input.after(plan, name, res.text)
+        return res
 
     def close(self) -> None:
         with self._lock:
@@ -259,7 +268,8 @@ def declarations(drv: Driver | None = None, names: tuple = MODEL_TOOLS) -> list:
             continue
         schema = _compact(t.get("inputSchema") or {"type": "object", "properties": {}})
         schema.setdefault("type", "object")
-        out.append({"type": "function", "function": {"name": n, "description": _shorten(t.get("description"), DESC_CHARS),
+        out.append({"type": "function", "function": {"name": n, "description": (" ".join(str(t.get("description") or "").split()) if n in FULL_DESC
+                                                                   else _shorten(t.get("description"), DESC_CHARS)),
                                                       "parameters": schema}})
     return out
 
