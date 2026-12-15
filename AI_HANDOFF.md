@@ -36,6 +36,7 @@ Each bet: where it stands, what "great" looks like (the proof bar), the next big
 - **Next:** prototype the change gate + cheap eye; measure cost per hour of real use.
 
 ### Bet 4 — She is alive on screen
+- **Order (Eray 12-15):** "Paralel gitsin" — runs side by side with Bets 1–2, not before them.
 - **Now:** Unity "alive Lucy" demo in `C:\Users\Eraychu\LucyUnitySpike` (outside git): breathing, gaze, blinks,
   speech-driven gestures, IK hands, finger poses, hair/cloth tuned; Bandai Namco mocap retargets onto her
   (`tools/bvh_to_json.py`, CC BY-NC). Run: `bash tools/demo_run.sh` then `python tools/encode_demo.py`.
