@@ -81,6 +81,11 @@ def set_pose(pose: str, source: str = "auto", reason: str = "bridge"):
 def _send(payload: dict) -> bool:
     """Queue a payload for every client. True = handed to the event loop (delivery to a client is not known here);
     False = no loop to carry it (nothing left the process)."""
+    try:
+        from body import unity_link
+        unity_link.mirror(payload)              # her Unity body (when running) gets the same moments
+    except (ImportError, OSError, ValueError, TypeError, RuntimeError):
+        _swallowed()
     if broadcast is not None and _loop and _loop.is_running():
         asyncio.run_coroutine_threadsafe(broadcast(payload), _loop)
         return True

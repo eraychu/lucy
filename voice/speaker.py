@@ -719,6 +719,11 @@ class JarvisSpeaker:
             except Exception:
                 _swallowed()
             jarvis_bridge.set_emotion(_emo, hold_ms=_hold)
+        try:
+            from body import unity_link
+            unity_link.say_bytes(wav_bytes, _emo if text else "")   # her Unity body speaks this clip with her
+        except (ImportError, OSError, ValueError, TypeError, RuntimeError):
+            _swallowed()
         jarvis_bridge.set_state("speaking")
         if self._audio_started_for is not stop_event:
             self._audio_started_for = stop_event
