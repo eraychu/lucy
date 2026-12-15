@@ -7,6 +7,7 @@ J="C:/Users/Eraychu/Jarvis"
 B="/c/Program Files/Blender Foundation/Blender 5.3/blender.exe"
 cd "$J"
 python tools/model/make_textures.py "$J/model/lucy_v2/tex"
+python tools/model/design_shoulder.py "$J/model/lucy_v2/tex"
 "$B" -b --python tools/model/build_lucy_v2.py -- "$J/model/lucy.vrm" "$J/model/lucy_v2/lucy_v2.vrm" "$J/model/lucy_v2/tex" \
   > model/lucy_v2/blender_build.out 2>&1 || true
 if grep -qE "Traceback|RuntimeError" model/lucy_v2/blender_build.out; then

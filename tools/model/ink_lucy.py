@@ -3,12 +3,16 @@
 Called from build_lucy_v2.py (argv[3] == "ink") with that script's globals.
 Tattoos (line art, dark ink, a crimson accent):
   - lace garter band around her left thigh just under the skirt hem, small bow + a heart charm (peeks when she moves)
-  - thorn vine with leaves and a rosebud along her right collarbone
+  - cyber-sensual piece on her right shoulder + upper arm: drawn flat in design_shoulder.py, projected per texel
+    (shoulder_decal); a thin data band echoing the thigh garter; neon crimson accents glow (emissive)
   - three tiny cat paw prints climbing the outer side of her right ankle
 Piercings: two silver helix hoops + a red stud on her left ear, a small silver ring on her left cat ear.
 Frame: Z up, she faces -Y, her left is +X.
 """
 import math
+import os
+
+import bpy
 
 import numpy as np
 from mathutils import Vector
@@ -49,20 +53,20 @@ def run(G):
 
     strokes = []   # ("seg", uvA, uvB, width_px, color, alpha) | ("disc", uv, radius_px, color, alpha)
 
-    def polyline(rays, width=2.0, color=INK, alpha=0.9):
-        """rays: list of (origin, direction). Consecutive skin hits become segments."""
+    def polyline(rays, width=2.0, color=INK, alpha=0.9, glow=False):
+        """rays: list of (origin, direction). Consecutive skin hits become segments. glow: also lights the line."""
         prev = None
         for o, d in rays:
             uv, m = uv_at(o, d)
             ok = uv is not None and "Body_00_SKIN" in m
             if ok and prev is not None:
-                strokes.append(("seg", prev, uv, width, color, alpha))
+                strokes.append(("seg", prev, uv, width, color, alpha, glow))
             prev = uv if ok else None
 
-    def disc(o, d, r_px, color=INK, alpha=0.9):
+    def disc(o, d, r_px, color=INK, alpha=0.9, glow=False):
         uv, m = uv_at(o, d)
         if uv is not None and "Body_00_SKIN" in m:
-            strokes.append(("disc", uv, r_px, color, alpha))
+            strokes.append(("disc", uv, r_px, color, alpha, glow))
 
     # ------------------------------------------------------------------ 1. garter lace on the left thigh
     top = bone_head("J_Bip_L_UpperLeg")
@@ -125,40 +129,8 @@ def run(G):
     polyline([bow_ray(x, hy + y) for x, y in heart], width=1.6)
     log("ink garter: band top z=%.3f, %d strokes so far" % (z_band, len(strokes)))
 
-    # ------------------------------------------------------------------ 2. thorn vine on the right collarbone
-    pts = []
-    for i in range(60):
-        u = i / 59
-        x = -(0.058 + 0.07 * u)
-        z = 1.381 - 0.006 * u + 0.003 * math.sin(u * math.pi * 3.0)
-        pts.append((x, z))
-    front = Vector((0, 1, 0))
-    vine = [(Vector((x, -1.0, z)), front) for x, z in pts]
-    polyline(vine, width=2.0)
-    for i in range(4, 56, 6):
-        x, z = pts[i]
-        x2, z2 = pts[i + 1]
-        tx, tz = x2 - x, z2 - z
-        L = math.hypot(tx, tz)
-        nx, nz = -tz / L, tx / L
-        sgn = 1 if (i // 6) % 2 else -1
-        tip = (x + nx * sgn * 0.0028 + tx / L * 0.0012, z + nz * sgn * 0.0028 + tz / L * 0.0012)
-        polyline([(Vector((x - tx / L * 0.0011, -1, z - tz / L * 0.0011)), front),
-                  (Vector((tip[0], -1, tip[1])), front),
-                  (Vector((x + tx / L * 0.0011, -1, z + tz / L * 0.0011)), front)], width=1.5)
-    for i, sgn in ((14, 1), (33, -1), (47, 1)):   # leaves
-        x, z = pts[i]
-        leaf = []
-        for a in np.linspace(0, math.pi, 9):
-            leaf.append((x + 0.0025 * math.sin(a) * 0.6 * sgn + 0.005 * (a / math.pi) * 0.5, z + sgn * 0.0045 * (a / math.pi)))
-        for a in np.linspace(math.pi, 0, 9):
-            leaf.append((x - 0.0012 * math.sin(a) * sgn + 0.005 * (a / math.pi) * 0.5, z + sgn * 0.0045 * (a / math.pi)))
-        polyline([(Vector((lx, -1, lz)), front) for lx, lz in leaf], width=1.3)
-    bx, bz = pts[-1]
-    spiral = [(bx - 0.003 + 0.0032 * (1 - k / 30) * math.cos(k * 0.55), bz + 0.0032 * (1 - k / 30) * math.sin(k * 0.55))
-              for k in range(31)]
-    polyline([(Vector((sx, -1, sz)), front) for sx, sz in spiral], width=1.5, color=RED)
-    log("ink vine done, %d strokes" % len(strokes))
+    shoulder_band(G, polyline, log)
+    log("ink shoulder band done, %d strokes" % len(strokes))
 
     # ------------------------------------------------------------------ 3. paw prints, outer right ankle
     foot = bone_head("J_Bip_R_Foot")
@@ -176,6 +148,7 @@ def run(G):
     targets = [x.pbr_metallic_roughness.base_color_texture.index.source,
                x.extensions.vrmc_materials_mtoon.shade_multiply_texture.index.source]
     done = set()
+    decal = None
     for im in targets:
         if im is None or im.name in done:
             continue
@@ -185,16 +158,22 @@ def run(G):
         shade = im is not targets[0]
         for st in strokes:
             if st[0] == "seg":
-                _, A, B, wd, col, al = st
+                _, A, B, wd, col, al, _g = st
                 A = np.array((A.x * w, A.y * h))
                 B = np.array((B.x * w, B.y * h))
                 if np.linalg.norm(B - A) > 60:   # UV seam jump
                     continue
                 _stamp_seg(px, A, B, wd * 0.5, col, al, shade)
             else:
-                _, C, r, col, al = st
+                _, C, r, col, al, _g = st
                 C = np.array((C.x * w, C.y * h))
                 _stamp_seg(px, C, C, r, col, al, shade)
+        if decal is None and im is targets[0]:
+            decal = shoulder_decal(G, w, h, log)
+        if decal is not None:
+            rr, cc, ik, _gk = decal
+            al = ik[:, 3:4] * 0.96
+            px[rr, cc, :3] = px[rr, cc, :3] * (1 - al) + ik[:, :3] * (0.6 if shade else 1.0) * al
         changed = int((np.abs(px - orig).sum(-1) > 1e-3).sum())
         if not np.isfinite(px).all() or changed > 120000:
             raise RuntimeError("ink touched %d px on %s; refusing" % (changed, im.name))
@@ -202,6 +181,34 @@ def run(G):
         im.update()
         im.pack()
         log("ink painted on", im.name, "px changed", changed)
+
+    # glow map: only the neon strokes, as the skin's MToon emissive texture (they light up regardless of shading)
+    glows = [st for st in strokes if st[-1]]
+    if glows or decal is not None:
+        base = targets[0]
+        w, h = base.size
+        gim = bpy.data.images.new("V2_BodyGlow", w, h, alpha=True)
+        px = np.zeros((h, w, 4), np.float32)
+        px[..., 3] = 1.0
+        for st in glows:
+            if st[0] == "seg":
+                A = np.array((st[1].x * w, st[1].y * h))
+                B = np.array((st[2].x * w, st[2].y * h))
+                if np.linalg.norm(B - A) > 60:
+                    continue
+                _stamp_seg(px, A, B, st[3] * 0.5 + 0.6, st[4], 1.0, False)
+            else:
+                C = np.array((st[1].x * w, st[1].y * h))
+                _stamp_seg(px, C, C, st[2] + 0.6, st[3], 1.0, False)
+        if decal is not None:
+            rr, cc, _ik, gk = decal
+            px[rr, cc, :3] = np.maximum(px[rr, cc, :3], gk[:, :3] * gk[:, 3:4])
+        gim.pixels.foreach_set(px.ravel())
+        gim.update()
+        gim.pack()
+        x.emissive_texture.index.source = gim
+        x.emissive_factor = (1.0, 1.0, 1.0)
+        log("ink glow map:", len(glows), "strokes, lit px", int((px[..., :3].sum(-1) > 0.05).sum()))
 
     # ------------------------------------------------------------------ piercings (3D)
     Geo, sphere = G["Geo"], G["sphere"]
@@ -308,3 +315,116 @@ def _stamp_seg(px, A, B, rad, col, al, shade):
     win = px[y0:y1, x0:x1]
     for ch in range(3):
         win[..., ch] = win[..., ch] * (1 - a) + c[ch] * a
+
+
+NEON = (0.98, 0.16, 0.42)
+
+
+def _arm_frame(G):
+    bone_head = G["bone_head"]
+    j = bone_head("J_Bip_R_UpperArm")
+    el = bone_head("J_Bip_R_LowerArm")
+    a = (el - j).normalized()
+    up = Vector((0, 0, 1))
+    up = (up - a * up.dot(a)).normalized()
+    fw = a.cross(up).normalized()
+    if fw.y > 0:          # + th turns toward her front (-Y)
+        fw = -fw
+    return j, a, up, fw
+
+
+def shoulder_band(G, polyline, log):
+    """Thin data band where the shoulder piece ends on the upper arm (echo of the thigh garter), full ring."""
+    j, a, up, fw = _arm_frame(G)
+
+    def R(s, th):
+        return (j + a * s, up * math.cos(th) + fw * math.sin(th))
+    for sb in (0.158, 0.165):
+        polyline([R(sb, 2 * math.pi * i / 160) for i in range(161)], width=1.6, color=(0.08, 0.05, 0.08))
+    for i in range(40):
+        th = 2 * math.pi * i / 40
+        polyline([R(0.1615, th), R(0.1615, th + 0.07)], width=2.0, color=NEON if i % 5 == 0 else (0.08, 0.05, 0.08),
+                 alpha=0.9, glow=(i % 5 == 0))
+
+
+# design canvas (tools/model/design_shoulder.py): the right upper arm unrolled
+DECAL_TH0, DECAL_R0 = 0.6, 0.045      # canvas centre angle (front-outer), unroll radius (m)
+DECAL_SX, DECAL_SY, DECAL_S0 = 0.16, 0.24, -0.07
+
+
+def shoulder_decal(G, w, h, log):
+    """Project shoulder_ink.png / shoulder_glow.png onto the right shoulder + upper arm skin, per texture pixel:
+    every skin texel near the shoulder gets its 3D position, which is unrolled around the arm axis into canvas
+    coordinates. Returns (rows, cols, ink_rgba, glow_rgba) for the texels the design touches."""
+    BM = G["BM_BODY"]
+    BODY = G["BODY"]
+    j, a, up, fw = _arm_frame(G)
+
+    def load(name):
+        im = bpy.data.images.load(os.path.join(G["TEX"], name), check_existing=True)
+        W, H = im.size
+        px = np.empty(W * H * 4, np.float32)
+        im.pixels.foreach_get(px)
+        return px.reshape(H, W, 4)[::-1].copy(), W, H      # top-down like the canvas
+    INKD, W, H = load("shoulder_ink.png")
+    GLOWD, _, _ = load("shoulder_glow.png")
+    uvl = BM.loops.layers.uv.active
+    mats = [m.name for m in BODY.data.materials]
+    J = np.array(j)
+    A, UP, FW = np.array(a), np.array(up), np.array(fw)
+    rows, cols, inks, glows = [], [], [], []
+    for f in BM.faces:
+        if "Body_00_SKIN" not in mats[f.material_index]:
+            continue
+        c = f.calc_center_median()
+        if c.x > -0.03 or (c - j).length > 0.32:
+            continue
+        ls = f.loops
+        P3 = [np.array(l.vert.co) for l in ls]
+        UV = [np.array((l[uvl].uv.x * w, l[uvl].uv.y * h)) for l in ls]
+        for k in range(1, len(ls) - 1):
+            p0, p1, p2 = P3[0], P3[k], P3[k + 1]
+            t0, t1, t2 = UV[0], UV[k], UV[k + 1]
+            x0, x1 = int(math.floor(min(t0[0], t1[0], t2[0]))), int(math.ceil(max(t0[0], t1[0], t2[0])))
+            y0, y1 = int(math.floor(min(t0[1], t1[1], t2[1]))), int(math.ceil(max(t0[1], t1[1], t2[1])))
+            if x1 - x0 > 400 or y1 - y0 > 400:
+                continue
+            ys, xs = np.mgrid[y0:y1 + 1, x0:x1 + 1]
+            Q = np.stack([xs + 0.5, ys + 0.5], -1).reshape(-1, 2)
+            v0, v1 = t1 - t0, t2 - t0
+            den = v0[0] * v1[1] - v1[0] * v0[1]
+            if abs(den) < 1e-12:
+                continue
+            d = Q - t0
+            b1 = (d[:, 0] * v1[1] - v1[0] * d[:, 1]) / den
+            b2 = (v0[0] * d[:, 1] - d[:, 0] * v0[1]) / den
+            b0 = 1 - b1 - b2
+            inside = (b0 >= -1e-4) & (b1 >= -1e-4) & (b2 >= -1e-4)
+            if not inside.any():
+                continue
+            Q, b0, b1, b2 = Q[inside], b0[inside], b1[inside], b2[inside]
+            P = b0[:, None] * p0 + b1[:, None] * p1 + b2[:, None] * p2
+            s = (P - J) @ A
+            rv = P - J - s[:, None] * A
+            th = np.arctan2(rv @ FW, rv @ UP)
+            dx = ((th - DECAL_TH0) * DECAL_R0 + DECAL_SX / 2) / DECAL_SX * W
+            dy = (s - DECAL_S0) / DECAL_SY * H
+            ok = (dx >= 0) & (dx < W - 1) & (dy >= 0) & (dy < H - 1)
+            if not ok.any():
+                continue
+            ix, iy = dx[ok].astype(int), dy[ok].astype(int)
+            ik, gk = INKD[iy, ix], GLOWD[iy, ix]
+            keep = (ik[:, 3] > 0.01) | (gk[:, 3] > 0.01)
+            if not keep.any():
+                continue
+            q = Q[ok][keep]
+            rows.append(q[:, 1].astype(int))
+            cols.append(q[:, 0].astype(int))
+            inks.append(ik[keep])
+            glows.append(gk[keep])
+    if not rows:
+        log("shoulder decal: no texels")
+        return None
+    out = tuple(np.concatenate(x) for x in (rows, cols, inks, glows))
+    log("shoulder decal: %d texels" % len(out[0]))
+    return out
