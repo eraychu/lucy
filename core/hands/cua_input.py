@@ -204,6 +204,7 @@ def before(name: str, args: dict | None) -> Plan:
         return Plan(a, BUSY)
     p = Plan(a, real=True)
     p.cursor, p.front = cursor_pos(), front_window()
+    print(f"[CUA] GERÇEK GİRDİ (foreground): {name} - Eray'ın elleri boş, imleç sonra geri konur")
     return p
 
 
