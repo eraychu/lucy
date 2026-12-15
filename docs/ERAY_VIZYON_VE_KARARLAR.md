@@ -241,6 +241,10 @@ ships every session, and asks him only about his taste, his money, his red lines
   ise Unreal". Chosen by Claude: Unity + a procedural performer layer; the 42 s demo waits for his verdict (port the body
   to Unity or fix the model). "ne gerekiyorsa yap" (do whatever it takes) toward VTuber physics: Magica Cloth 2 for
   skirt + hair (he buys it on the Asset Store). Motion: Bandai Namco mocap (CC BY-NC) OK; no-name paid packs rejected.
+- **Model 10x (12-15):** "10 binlerce dolarlık VTuber modeli gibi … VTuber'ları kıskandıracak" (like a tens-of-thousands
+  VTuber model): flat painted bows/ribbons made 3D, personality details ("saç tokası olur, yara izi de olur … beni
+  şaşırt"), work on a copy. Separate tattoo + piercing variant: natural, fits her, "biraz ucundan şehvetli" (a little
+  sensual at the edges). **No cat tail:** "kuyruk bok gibi olmuş … siktir et kuyruğu". Build: `tools/model/build_v2.sh`.
 - **Unity tooling approved (11-24):** Unity Hub, Unity 6 LTS, UniVRM, UniWindowController.
 - **No code-picked moves (12-15):** "sürekli saçma animasyonlar devreye giriyor durduk yere" (silly animations kick in out
   of nowhere) → idle fidget clock, mood-gesture clock and urge-alone gestures removed; her moves are her own decision.

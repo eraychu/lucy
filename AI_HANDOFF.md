@@ -54,6 +54,13 @@ Each bet: where it stands, what "great" looks like (the proof bar), the next big
   `tools/mc_diag.py`, `tools/mc_strip.py`, short takes via `LucyDemo.exe -length 3.6 -out <dir>`. Eray: round 2
   "çok daha iyi", wants 10x more. Open: seated, cloth bridges between the thighs (pose has knees apart); skirt mesh
   low-poly (346 verts); the outfit itself (VRoid preset) caps the look. **Next:** curated Bandai Namco clips.
+- **Model v2 (12-15):** `bash tools/model/build_v2.sh` (Blender 5.3 + VRM add-on, scripted from the untouched
+  `model/lucy.vrm`; backups `backups/model_2026-12-15/`) -> `model/lucy_v2/lucy_v2.vrm` (3D satin bows with folds +
+  V-cut tails on VRM springs, spiral roses, pearls/crystals, chest bow, black nape bow, fishbone clip, paw band-aid,
+  scar through the left brow) and `lucy_v2_ink.vrm` (+ lace garter thigh tattoo, collarbone thorn vine, ankle paws, ear
+  + cat-ear piercings). Unity: `LUCY_MODEL=v2|v2ink`, `bash tools/v2_run.sh` (Build/DemoV2*), `tools/strips.py`.
+  Sent before/after sheets + both 42 s demos; waiting on his eye. Cat tail rejected. Known: in the fast twirl the
+  bow-tail ends poke under the lifted skirt. Not yet in his daily body (`lucy.vrm` unchanged) — swap on his yes.
 - **Great:** a body that reads as a real character on his desktop; motion from mocap + a performer layer, later
   text-to-motion (his GPU is AMD RX 6650 XT 8 GB: test in cloud first).
 - **Rule:** check dense frame strips of every action before sending him a video.
