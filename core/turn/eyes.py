@@ -43,7 +43,7 @@ def brain_vision_model() -> str:
     try:
         from core import llm_gateway, model_policy
 
-        if llm_gateway.brain() != "claude" or not llm_gateway.has_keys("anthropic"):
+        if llm_gateway.brain() != "claude":
             return ""
         try:
             from core import brain_fallback
@@ -53,13 +53,18 @@ def brain_vision_model() -> str:
         except Exception:
             _swallowed()
         chain = model_policy.chain_for("chat")   # the first model of the chain is the one that answers
-        return str(chain[0][1] or "") if chain and chain[0][0] == "anthropic" else ""
+        # A Claude on Amazon Bedrock takes the same image blocks as the first-party API; its own key must be there.
+        if chain and model_policy.is_claude_provider(chain[0][0]) and llm_gateway.has_keys(chain[0][0]):
+            return str(chain[0][1] or "")
+        return ""
     except Exception:
         return ""
 
 
 def tier_for(model: str) -> tuple[int, int]:
-    return HIGH_TIER if str(model or "").startswith(_HIGH_TIER_PREFIXES) else STANDARD_TIER
+    from core.model_policy import claude_family   # a Bedrock id (`eu.anthropic.claude-...`) is the same model
+
+    return HIGH_TIER if claude_family(model).startswith(_HIGH_TIER_PREFIXES) else STANDARD_TIER
 
 
 def tokens_for(width: int, height: int) -> int:

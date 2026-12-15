@@ -37,6 +37,7 @@ import httpx2
 from openai.types.chat import ChatCompletion, ChatCompletionChunk
 
 from core.jarvis_log import get_logger
+from core.model_policy import BEDROCK_PREFIXES, claude_family
 
 log = get_logger("llm")
 
@@ -169,6 +170,58 @@ def profile_for(purpose: str, model: str) -> dict:
         return {"thinking": {"type": "disabled"}, "effort": effort if effort in _BETWEEN_TOOLS_MAX_EFFORT else "low"}
     return {"thinking": {"type": "adaptive", "block_binding": {"prefix_mismatch_behavior": "drop_block"}},
             "effort": effort}
+
+
+# ---- Request shape per model (Amazon Bedrock, 2026-12-15). The code above is written for Claude 5.5 on the first-party
+# API. A model below 5.5 (the Bedrock ids Lucy can reach today) and any Bedrock id differ: no first-party betas, no
+# server-side `fallbacks`, no `block_binding`, no `between_tools`; effort levels and thinking forms vary by model.
+# Keyed on the model FAMILY (`claude_family`: region prefix and `-v1:0` stripped), never on the provider.
+#   thinking: "adaptive" (4.6) | "budget" (`enabled` + `budget_tokens`, Haiku 4.5)
+#   max_effort: highest effort the model takes (`xhigh` does not exist below 5.5: it becomes `high`); None = no `effort` at all
+#   version: the `anthropic_version` body field Bedrock takes for the model (the SDK's own default is for 4.7+)
+_LEGACY_SHAPES: dict[str, dict] = {
+    "claude-sonnet-4-6": {"thinking": "adaptive", "max_effort": "high", "version": "bedrock-2023-05-31"},
+    "claude-opus-4-6": {"thinking": "adaptive", "max_effort": "max", "version": "bedrock-2023-05-31"},
+    "claude-haiku-4-5": {"thinking": "budget", "max_effort": None, "version": "bedrock-2023-05-31"},
+}
+_GENERIC_BEDROCK_SHAPE = {"thinking": "adaptive", "max_effort": "high", "version": None}   # an unlisted Bedrock id
+_BUDGET_FOR = {"low": 1024, "medium": 4096, "high": 8192}   # Haiku 4.5 `budget_tokens` by effort; the rest gets the top one
+_BUDGET_TOP = 12000                                       # below the 16000 floor of `max_tokens` for thinking requests
+_EFFORT_ORDER = ("low", "medium", "high", "xhigh", "max")
+
+
+def _shape_for(model: Any) -> dict | None:
+    """The reduced request shape of a model below 5.5 or on Bedrock, else None (first-party Claude 5.5: untouched)."""
+    family = claude_family(model)
+    for key, shape in _LEGACY_SHAPES.items():
+        if family.startswith(key):
+            return shape
+    return _GENERIC_BEDROCK_SHAPE if str(model or "").lower().startswith(BEDROCK_PREFIXES) else None
+
+
+def _shaped_profile(prof: dict, shape: dict, purpose: str) -> dict:
+    """The profile (`thinking`, `effort`) in a reduced shape. The purpose's WRITTEN thinking kind decides (`profile_for`
+    turns a `between_tools` profile into adaptive for every non-5.5 model): `between_tools` / `disabled` -> disabled,
+    adaptive -> the model's form; effort clamped to the model's highest (None: no effort)."""
+    raw = _raw_profile(purpose).get("thinking")
+    kind = raw.get("type") if isinstance(raw, dict) else raw
+    if kind in ("between_tools", "disabled"):
+        kind = "disabled"
+    effort = prof.get("effort")
+    top = shape["max_effort"]
+    if effort == "xhigh":   # a 5.5 level: the older models stop at high (max where they take it, but that is not "xhigh")
+        effort = "high"
+    if top is None:
+        effort = None
+    elif effort in _EFFORT_ORDER and _EFFORT_ORDER.index(effort) > _EFFORT_ORDER.index(top):
+        effort = top
+    if kind == "disabled":
+        thinking: dict = {"type": "disabled"}
+    elif shape["thinking"] == "budget":
+        thinking = {"type": "enabled", "budget_tokens": _BUDGET_FOR.get(str(prof.get("effort")), _BUDGET_TOP)}
+    else:
+        thinking = {"type": "adaptive"}
+    return {"thinking": thinking, "effort": effort}
 
 
 def _is_haiku(model: Any) -> bool:
@@ -687,7 +740,10 @@ def _build_request(kw: dict, stream: bool) -> tuple[dict, bool, dict]:
     if quiet is not None:   # spoken chat stream, thinking off (Sonnet 5.5 `between_tools`; no other field, no per-message effort)
         prof = ({"thinking": {"type": "disabled"}, "effort": quiet} if _is_haiku(model)
                 else {"thinking": {"type": "between_tools"}, "effort": quiet})
-    adaptive = prof["thinking"]["type"] == "adaptive"
+    shape = _shape_for(model)
+    if shape is not None:
+        prof = _shaped_profile(prof, shape, purpose)
+    adaptive = prof["thinking"]["type"] in ("adaptive", "enabled")
     system, messages, recalled = _convert_messages(kw.get("messages") or [], model,
                                                    effort_ok=adaptive and str(model) in MODELS_55)
     if HAIKU_TAIL and _is_haiku(model) and not kw.get("tools") and not _tool_uses(messages):
@@ -700,14 +756,13 @@ def _build_request(kw: dict, stream: bool) -> tuple[dict, bool, dict]:
     max_tokens = int(kw.get("max_tokens") or kw.get("max_completion_tokens") or default_max)
     if adaptive:   # düşünme her zaman açık: küçük bütçeyi (critic 420, recovery 380) düşünme yer
         max_tokens = max(max_tokens, default_max)
-    req: dict = {
-        "model": model,
-        "max_tokens": max_tokens,
-        "messages": messages,
-        "betas": list(BETAS) + ([MID_EFFORT_BETA] if any("output_config" in m for m in messages) else []),
-        "fallbacks": "default",
-    }
-    output_config: dict = {"effort": prof["effort"]}
+    req: dict = {"model": model, "max_tokens": max_tokens, "messages": messages}
+    if shape is None:   # first-party betas and the server-side fallback exist only there
+        req["betas"] = list(BETAS) + ([MID_EFFORT_BETA] if any("output_config" in m for m in messages) else [])
+        req["fallbacks"] = "default"
+    elif shape.get("version"):
+        req["extra_body"] = {"anthropic_version": shape["version"]}
+    output_config: dict = {"effort": prof["effort"]} if prof.get("effort") else {}
     json_mode = False
     rf = kw.get("response_format")
     if not isinstance(rf, dict):
@@ -778,7 +833,8 @@ def _build_request(kw: dict, stream: bool) -> tuple[dict, bool, dict]:
     _collapse_single_text(messages)
     _limit_breakpoints(req)
     req["thinking"] = prof["thinking"]
-    req["output_config"] = output_config
+    if output_config:
+        req["output_config"] = output_config
     stop = kw.get("stop")
     if stop:
         req["stop_sequences"] = [stop] if isinstance(stop, str) else list(stop)

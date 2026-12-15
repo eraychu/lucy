@@ -29,7 +29,7 @@ from openai import OpenAI
 from core import metrics
 from core.budget_pause import BudgetPaused, scoped_own, work_scope  # noqa: F401 — re-exported
 from core.jarvis_log import get_logger
-from core.model_policy import chain_for, infer_provider, price_for
+from core.model_policy import chain_for, infer_provider, is_claude_provider, price_for
 
 log = get_logger("llm")
 
@@ -121,6 +121,10 @@ class _Slot:
             # anthropic SDK'sı hiç yüklenmez.
             from core.llm.providers.anthropic_provider import AnthropicChatAdapter
             self.client = AnthropicChatAdapter(api_key, base_url)
+        elif provider == "bedrock":
+            # Claude on Amazon Bedrock: the same adapter around the SDK's Bedrock client (SigV4, one slot).
+            from core.llm.providers.anthropic_provider import AnthropicChatAdapter
+            self.client = AnthropicChatAdapter(api_key, client=_bedrock_client(api_key))
         else:
             # max_retries=0: SDK'nın kendi tekrar denemesi zaman aşımını 3'e katlıyordu (critic 26 sn asılı kaldı).
             self.client = OpenAI(api_key=api_key, base_url=base_url, max_retries=0)
@@ -130,6 +134,39 @@ class _Slot:
         # Hesap bakiyesi/ödeme hatası (402) aldı: süreç boyunca kullanılmaz (stab1). Bakiye bir süreç içinde kendiliğinden
         # dolmaz; her 600 sn'de bir yeniden denemek yalnız başarısız bir çağrı ve gecikme ekliyordu (triage #1).
         self.disabled = _billing_recent(provider, key_id)
+
+
+def _bedrock_keys() -> list[tuple[str, str]]:
+    """One slot when both AWS keys are set (IAM user, SigV4). The slot's "api key" is the access key id; the secret and
+    the region are read again by `_bedrock_client`. `AWS_BEARER_TOKEN_BEDROCK` is deliberately not used (Eray's
+    organization blocks bearer tokens by an SCP)."""
+    ak, sk = (os.getenv("AWS_ACCESS_KEY_ID") or "").strip(), (os.getenv("AWS_SECRET_ACCESS_KEY") or "").strip()
+    return [("1", ak)] if ak and sk else []
+
+
+_BEDROCK_BEARER_LOCK = threading.Lock()
+
+
+def _bedrock_client(access_key: str):
+    """`anthropic.AnthropicBedrock` with explicit SigV4 credentials, no retries (the gateway retries).
+
+    The SDK has no way to say "no bearer token": `api_key=None` falls back to `AWS_BEARER_TOKEN_BEDROCK`, and a bearer
+    token next to explicit AWS credentials raises "Cannot specify both `api_key` and AWS credentials". The variable is read
+    only inside the constructor (the client keeps the result), so it is taken out of the environment for those few
+    lines under a lock and put back at once: the process environment is otherwise untouched."""
+    import anthropic
+
+    bearer = "AWS_BEARER_TOKEN_BEDROCK"
+    with _BEDROCK_BEARER_LOCK:
+        saved = os.environ.pop(bearer, None)
+        try:
+            return anthropic.AnthropicBedrock(
+                aws_access_key=access_key, aws_secret_key=(os.getenv("AWS_SECRET_ACCESS_KEY") or "").strip(),
+                aws_session_token=(os.getenv("AWS_SESSION_TOKEN") or "").strip() or None,
+                aws_region=(os.getenv("AWS_REGION") or "").strip() or "eu-central-1", max_retries=0)
+        finally:
+            if saved is not None:
+                os.environ[bearer] = saved
 
 
 def _deepseek_keys() -> list[tuple[str, str]]:
@@ -172,6 +209,8 @@ _SPECS = {
     # model isteğinde zincire girer (build_chain).
     "anthropic": ("ANTHROPIC_BASE_URL", None,
                   lambda: [("1", anthropic_key())] if anthropic_key() else []),
+    # Claude on Amazon Bedrock (2026-12-15): no base URL (the region decides); only an explicit chain entry or model uses it.
+    "bedrock": ("ANTHROPIC_BEDROCK_BASE_URL", None, _bedrock_keys),
 }
 
 BRAINS = ("deepseek", "claude")
@@ -224,7 +263,7 @@ def any_keys() -> bool:
     yalnız `llm.brain = "claude"` iken sayılır: DeepSeek beyninde `build_chain` onu çıkarır (yalnız Claude anahtarıyla
     Lucy açılıp her turda "sağlayıcı yok" diye düşüyordu)."""
     claude = brain() == "claude"
-    return any(has_keys(p) for p in _SPECS if p != "anthropic" or claude)
+    return any(has_keys(p) for p in _SPECS if not is_claude_provider(p) or claude)
 
 
 def _pick(provider: str):
@@ -319,7 +358,9 @@ def _penalize(slot: _Slot, exc: Exception):
                         f"devre dışı, yedek sağlayıcılar devralıyor ({str(exc)[:70]})")
         return
     rate_limited = status == 429 or "rate limit" in text or "quota" in text
-    auth_failed = status in (401, 403)
+    # Bedrock: AccessDenied (403) is also "model access / use-case form not approved yet": a temporary unavailability that
+    # the console can fix while Lucy runs, so it cools down like any error instead of for MAX_COOLDOWN.
+    auth_failed = status in (401, 403) and slot.provider != "bedrock"
     slot.errors += 1
     wait = COOLDOWN_429 if rate_limited else COOLDOWN_ERROR * min(4, slot.errors)
     hint = _retry_after(exc) if rate_limited else 0.0
@@ -381,7 +422,7 @@ def _record_cost(provider: str, model: str, usage, purpose: str = ""):
     price = price_for(provider, model)
     if usage is None:
         return
-    if not price and (provider == "anthropic" or str(model or "").startswith("claude")):
+    if not price and (is_claude_provider(provider) or str(model or "").startswith("claude")):
         price = _dearest_claude_price()
         _warn_once(("unpriced", model), f"UNPRICED MODEL: {model} ({purpose}) is not in the price table; recorded at the "
                    f"dearest known Claude rate (${price[0]}/{price[1]} per 1M), never as $0")
@@ -492,7 +533,7 @@ def _prepare(provider: str, purpose: str, kw: dict) -> dict:
     out = dict(kw)
     if provider != "gemini" and isinstance(out.get("messages"), list):
         out["messages"] = _strip_gemini_extras(out["messages"])
-    if provider == "anthropic":
+    if is_claude_provider(provider):
         # Bağdaştırıcı bu özel anahtarla düşünme/effort profilini seçer ve istekten çıkarır.
         out["_lucy_purpose"] = purpose
         return out
@@ -564,7 +605,7 @@ def _record(slot: _Slot, purpose: str, model: str, t0: float, resp, ok=True, exc
                        f"({purpose}); priced as {served}")
             model = served
         _record_cost(slot.provider, model, usage, purpose)
-    if ok and purpose in SPOKEN_TALLY and slot.provider == "anthropic":
+    if ok and purpose in SPOKEN_TALLY and is_claude_provider(slot.provider):
         try:   # day digest: which model served the spoken paths, and when (6i)
             metrics.note_spoken_model(purpose, model)
         except Exception:  # noqa: BLE001 — day-digest bookkeeping never breaks a call
@@ -577,7 +618,7 @@ def _record(slot: _Slot, purpose: str, model: str, t0: float, resp, ok=True, exc
                 brain_fallback.note_primary_ok()
             elif not _is_request_fault(exc):   # a refused request is not a Claude outage
                 brain_fallback.note_primary_failure(exc)
-        elif not ok:
+        elif not ok and slot.provider != "bedrock":   # Bedrock is Claude, not a free backup candidate
             brain_fallback.note_free_failure(slot.provider, model, exc)
     except Exception:  # noqa: BLE001 - bookkeeping never breaks a call
         _swallowed()
@@ -852,7 +893,7 @@ def build_chain(purpose: str, model: str | None = None) -> list[tuple[str, str]]
 def _note_served(chain, idx: int, provider: str, model_name: str, purpose: str, request_fault: bool = False) -> None:
     """A non-Claude answer: brain_fallback decides whether it was a Claude failure (Claude-first purpose, free pair).
     `request_fault`: Claude refused THIS request (HTTP 400/413), it was not unavailable: no backup-brain period."""
-    if provider != "anthropic" and not request_fault:
+    if not is_claude_provider(provider) and not request_fault:
         try:
             from core import brain_fallback
             brain_fallback.note_served(provider, model_name, purpose)
@@ -1026,7 +1067,7 @@ def create(purpose="chat", timeout=None, **kw):
         except Exception as exc:
             last = exc
             _record(slot, purpose, model_name, t0, None, ok=False, exc=exc)
-            if provider == "anthropic" and _is_request_fault(exc):
+            if is_claude_provider(provider) and _is_request_fault(exc):
                 request_fault = True
                 if _drop_pictures(kw):   # a picture was part of the refused request: this model once more, without it
                     chain.insert(idx + 1, (provider, model_name))

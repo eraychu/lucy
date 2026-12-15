@@ -26,6 +26,9 @@ Use it to compare variants with each other, not to predict absolute quality.
 Deploy) through her own gateway, as real chat messages (system + history + the turn, not flattened), Deploy only: a
 request that cannot be served by Deploy fails instead of falling to another model. It costs real money, so every answer's
 usage is priced (`core.model_policy.price_for`) and the run stops at `--max-usd`. Tools are not sent (text answers only).
+
+`--runner bedrock [--model ID]` (2026-12-15) is the same run forced to Claude on Amazon Bedrock (default model
+`eu.anthropic.claude-sonnet-4-6`, SigV4 keys from `.env`): no fall-through, priced, capped by `--max-usd`.
 """
 from __future__ import annotations
 
@@ -59,11 +62,17 @@ BUILTIN = ("full", "persona", "no_memory", "bare")
 MEMORY_HEADS = ("[HAFIZA", "[ÖNCEKİ KONUŞMALARIN")
 DEPLOY_PROVIDER = "deploy"
 DEPLOY_MODEL = "deepseek-ai/deepseek-v4.1-flash-1214"   # the backup brain's model (core/brain_fallback)
+BEDROCK_PROVIDER = "bedrock"
+BEDROCK_MODEL = "eu.anthropic.claude-sonnet-4-6"
+BEDROCK_EXPECTED_OUT = 4096   # cap guard's output estimate for a Claude that thinks (the real usage is booked after the answer)
 DEPLOY_TEMPERATURE = 0.75   # what brain.py sends for a chat turn
 DEPLOY_MAX_TOKENS = 2048    # Lucy sets none; a bound here keeps a runaway answer inside the cost cap
 FIDELITY_DEPLOY = ("clock = today; data rewound for messages, session summaries, memory entities/relations/episodes only; "
                    "answered by Deploy DeepSeek V4.1 Flash as chat messages without tools; the prompt is the captured "
                    "Anthropic-path request, not byte-for-byte what the DeepSeek path would send")
+FIDELITY_BEDROCK = ("clock = today; data rewound for messages, session summaries, memory entities/relations/episodes only; "
+                    "answered by Claude on Amazon Bedrock as chat messages without tools; the prompt is the captured "
+                    "Anthropic-path request")
 FIDELITY = ("clock = today; data rewound for messages, session summaries, memory entities/relations/episodes only; "
             "conversation flattened into one message; subscription Sonnet sampling differs from the API")
 
@@ -191,7 +200,8 @@ def deploy_messages(req: dict, variant: str = "full") -> list[dict]:
 
 
 def usage_cost(usage, model: str = DEPLOY_MODEL, provider: str = DEPLOY_PROVIDER) -> dict:
-    """Priced usage of one answer: input / cached input / output tokens and dollars (cache reads at the hit price)."""
+    """Priced usage of one answer: input / cached input / output tokens and dollars (cache reads at the hit price; a
+    Claude cache write costs 1.25x (5 m) / 2x (1 h) of the input price, the 1x part is already in the input tokens)."""
     from core import metrics, model_policy
     def n(name):
         v = usage.get(name) if isinstance(usage, dict) else getattr(usage, name, 0)
@@ -203,14 +213,20 @@ def usage_cost(usage, model: str = DEPLOY_MODEL, provider: str = DEPLOY_PROVIDER
     hit = min(metrics.cached_input(usage), pt)
     price = model_policy.price_for(provider, model)
     usd = ((pt - hit) * price[0] + hit * price[2] + ct * price[1]) / 1_000_000 if price else 0.0
+    if price:
+        usd += (n("cache_write_5m_tokens") * 0.25 + n("cache_write_1h_tokens") * 1.0) * price[0] / 1_000_000
     return {"input": pt, "cached_input": hit, "output": ct, "usd": round(usd, 6)}
 
 
 class DeployRunner:
-    """Answers chat messages on Deploy through Lucy's gateway `G`; one running dollar total with a hard cap."""
+    """Answers chat messages on ONE provider/model (Deploy by default, Bedrock Claude for `--runner bedrock`) through
+    Lucy's gateway `G`; one running dollar total with a hard cap."""
 
-    def __init__(self, G, max_usd: float):
+    def __init__(self, G, max_usd: float, provider: str = DEPLOY_PROVIDER, model: str = DEPLOY_MODEL):
         self.G, self.max_usd, self.total = G, max_usd, 0.0
+        self.provider, self.model = provider, model
+        self.label = "Deploy" if provider == DEPLOY_PROVIDER else provider.capitalize()
+        self.expected_out = BEDROCK_EXPECTED_OUT if provider == BEDROCK_PROVIDER else DEPLOY_MAX_TOKENS
         self.tokens = {"input": 0, "cached_input": 0, "output": 0}
         self.lock = threading.Lock()
         self.stopped = False
@@ -218,36 +234,44 @@ class DeployRunner:
     def _guard(self, messages: list[dict]) -> None:
         chars = sum(len(m["content"]) for m in messages)
         price = self.G_price()
-        worst = (chars / 2 * price[0] + DEPLOY_MAX_TOKENS * price[1]) / 1_000_000   # engineering: 2 chars/token upper bound
+        worst = (chars / 2 * price[0] + self.expected_out * price[1]) / 1_000_000   # engineering: 2 chars/token upper bound
         with self.lock:
             if self.total + worst > self.max_usd:
                 self.stopped = True
                 raise CostCapReached(f"cost cap: ${self.total:.4f} spent, the next answer could reach ${worst:.4f} "
                                      f"(limit ${self.max_usd:.2f}); stopping")
 
-    @staticmethod
-    def G_price():
+    def G_price(self):
         from core import model_policy
-        return model_policy.price_for(DEPLOY_PROVIDER, DEPLOY_MODEL)
+        price = model_policy.price_for(self.provider, self.model)
+        if not price:
+            raise RuntimeError(f"no price for {self.provider}/{self.model}: refusing an uncapped run")
+        return price
+
+    def _same_model(self, served: str) -> bool:
+        """Bedrock answers with the short id (`claude-sonnet-4-6` for `eu.anthropic.claude-sonnet-4-6`)."""
+        from core.model_policy import claude_family
+        return served == self.model or (self.provider == BEDROCK_PROVIDER
+                                        and claude_family(served) == claude_family(self.model))
 
     def answer(self, messages: list[dict]) -> tuple[str, dict]:
         if self.stopped:
             raise CostCapReached("cost cap reached earlier; stopping")
-        if not self.G.has_keys(DEPLOY_PROVIDER):
-            raise RuntimeError("no Deploy key in .env: refusing to use another provider")
+        if not self.G.has_keys(self.provider):
+            raise RuntimeError(f"no {self.label} key in .env: refusing to use another provider")
         self._guard(messages)
-        resp = self.G.create("chat", model=DEPLOY_MODEL, messages=messages, temperature=DEPLOY_TEMPERATURE,
+        resp = self.G.create("chat", model=self.model, messages=messages, temperature=DEPLOY_TEMPERATURE,
                              max_tokens=DEPLOY_MAX_TOKENS)
         served = str(getattr(resp, "model", "") or "")
-        if served and served != DEPLOY_MODEL:
-            raise RuntimeError(f"served by {served!r}, not Deploy {DEPLOY_MODEL}: answer refused")
+        if served and not self._same_model(served):
+            raise RuntimeError(f"served by {served!r}, not {self.label} {self.model}: answer refused")
         text = (resp.choices[0].message.content or "").strip()
-        info = usage_cost(getattr(resp, "usage", None) or {})
+        info = usage_cost(getattr(resp, "usage", None) or {}, self.model, self.provider)
         with self.lock:
             self.total += info["usd"]
             for k in self.tokens:
                 self.tokens[k] += info[k]
-            print(f"  deploy +${info['usd']:.5f}  total ${self.total:.4f} / ${self.max_usd:.2f}", flush=True)
+            print(f"  {self.provider} +${info['usd']:.5f}  total ${self.total:.4f} / ${self.max_usd:.2f}", flush=True)
             if self.total > self.max_usd:
                 self.stopped = True
         return text, info
@@ -263,14 +287,14 @@ def load_gateway():
 
 
 class _DeployOnly:
-    """While the bench runs, the gateway's chain is Deploy's one model: no fall-through to another provider."""
+    """While the bench runs, the gateway's chain is ONE model (Deploy's by default): no fall-through to another provider."""
 
-    def __init__(self, G):
-        self.G = G
+    def __init__(self, G, provider: str = DEPLOY_PROVIDER, model: str = DEPLOY_MODEL):
+        self.G, self.provider, self.model = G, provider, model
 
     def __enter__(self):
         self.old = self.G.build_chain
-        self.G.build_chain = lambda purpose, model=None: [(DEPLOY_PROVIDER, DEPLOY_MODEL)]
+        self.G.build_chain = lambda purpose, model=None: [(self.provider, self.model)]
         return self
 
     def __exit__(self, *exc):
@@ -433,8 +457,10 @@ def _run_deploy(a, out: Path, jobs: list, results: dict) -> None:
     os.environ.setdefault("JARVIS_DATA_ROOT", str(root))
     os.environ.setdefault("JARVIS_LOG_DIR", str(root / "logs"))
     G = getattr(a, "gateway", None) or load_gateway()   # tests inject a fake gateway
-    runner = DeployRunner(G, a.max_usd)
-    with _DeployOnly(G):
+    provider, model = ((BEDROCK_PROVIDER, getattr(a, "model", None) or BEDROCK_MODEL) if a.runner == "bedrock"
+                       else (DEPLOY_PROVIDER, DEPLOY_MODEL))
+    runner = DeployRunner(G, a.max_usd, provider, model)
+    with _DeployOnly(G, provider, model):
         for t, v, _system, _user, msgs in jobs:
             chars = sum(len(m["content"]) for m in msgs)
             try:
@@ -448,12 +474,12 @@ def _run_deploy(a, out: Path, jobs: list, results: dict) -> None:
             except Exception as exc:  # noqa: BLE001 - a failed call is a result
                 results.setdefault(t, {})[v] = {"answer": f"(hata: {exc})", "prompt_chars": chars, "ok": False}
                 print(f"{t} {v} FAILED {exc}", flush=True)
-    _DEPLOY_FACTS.update({"model": DEPLOY_MODEL, "provider": DEPLOY_PROVIDER, "max_usd": a.max_usd,
+    _DEPLOY_FACTS.update({"model": model, "provider": provider, "max_usd": a.max_usd,
                           "total_usd": round(runner.total, 6), "tokens": runner.tokens,
                           "stopped_by_cap": runner.stopped,
                           "answers_ok": sum(1 for r in results.values() for x in r.values() if x.get("ok")),
                           "answers_failed": sum(1 for r in results.values() for x in r.values() if not x.get("ok"))})
-    print(f"deploy total ${runner.total:.4f}  tokens {runner.tokens}  "
+    print(f"{provider} total ${runner.total:.4f}  tokens {runner.tokens}  "
           f"ok {_DEPLOY_FACTS['answers_ok']} failed {_DEPLOY_FACTS['answers_failed']}", flush=True)
 
 
@@ -475,7 +501,7 @@ def cmd_run(a) -> Path:
     jobs = []
     work = out / "prompts"
     work.mkdir(exist_ok=True)
-    deploy = a.runner == "deploy"
+    deploy = a.runner in ("deploy", "bedrock")   # both answer the captured messages through the gateway, one model, capped
     for t in turns:
         base = caps[(t, "base")]
         if not base.get("chat_req"):
@@ -514,7 +540,8 @@ def cmd_run(a) -> Path:
                      "original": base.get("original"), "variants": results.get(t, {})})
     doc = {"fidelity": FIDELITY, "rows": rows}
     if deploy:
-        doc = {"fidelity": FIDELITY_DEPLOY, "runner": "deploy", **_DEPLOY_FACTS, "rows": rows}
+        doc = {"fidelity": FIDELITY_BEDROCK if a.runner == "bedrock" else FIDELITY_DEPLOY, "runner": a.runner,
+               **_DEPLOY_FACTS, "rows": rows}
     (out / "results.json").write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"results -> {out / 'results.json'}")
     return out
@@ -590,7 +617,8 @@ def main(argv=None) -> int:
     r.add_argument("--env-variant", action="append")
     r.add_argument("--out")
     r.add_argument("-j", type=int, default=4)
-    r.add_argument("--runner", choices=("claude", "deploy"), default="claude")
+    r.add_argument("--runner", choices=("claude", "deploy", "bedrock"), default="claude")
+    r.add_argument("--model", default=None, help=f"--runner bedrock: the Bedrock model id (default {BEDROCK_MODEL})")
     r.add_argument("--max-usd", type=float, default=0.25)
     sh = sub.add_parser("sheet")
     sh.add_argument("dir")

@@ -118,7 +118,7 @@ def test_gateway_any_keys():
         check(gw.any_keys() is True, "claude beyni + yalnız ANTHROPIC → True")
         env(brain="deepseek", ANTHROPIC_API_KEY="test-key")
         check(gw.any_keys() is False, "deepseek beyni + yalnız ANTHROPIC → kullanılabilir sağlayıcı yok")
-        check(set(gw._SPECS) == {"deepseek", "anthropic", "openrouter", "gemini", "groq", "deploy"}, f"sağlayıcılar: {gw._SPECS}")
+        check(set(gw._SPECS) == {"deepseek", "anthropic", "openrouter", "gemini", "groq", "deploy", "bedrock"}, f"sağlayıcılar: {gw._SPECS}")
     finally:
         restore_env()
 

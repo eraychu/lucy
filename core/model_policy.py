@@ -5,6 +5,7 @@ Zincirdeki sıra aynı zamanda fallback sırasıdır: ilk sağlayıcı hata veri
 """
 import json
 import os
+import re
 from pathlib import Path
 
 from config.settings import DEEPSEEK_MODEL, GEMINI_MODEL, OPENROUTER_VISION_MODEL
@@ -28,6 +29,7 @@ DEFAULT_MODEL = {
     "groq": GROQ_CHAT_MODEL,
     "openrouter": OPENROUTER_CHAT_MODEL,
     "anthropic": os.getenv("ANTHROPIC_MODEL", "claude-sonnet-5-5"),
+    "bedrock": os.getenv("BEDROCK_MODEL", "eu.anthropic.claude-sonnet-4-6"),   # Claude on Amazon Bedrock (explicit use only)
     "vision": OPENROUTER_VISION_MODEL,
 }
 
@@ -409,9 +411,29 @@ def infer_provider(model: str | None) -> str | None:
         return "gemini"
     if low.startswith(("llama", "mixtral", "gemma", "qwen-2.5", "whisper")):
         return "groq"
+    if low.startswith(BEDROCK_PREFIXES):   # Amazon Bedrock model / inference-profile ids
+        return "bedrock"
     if low.startswith("claude"):
         return "anthropic"
     return None
+
+
+# Claude behind the Claude adapter: the first-party API ("anthropic") and Amazon Bedrock ("bedrock"). A site that means
+# "a Claude model" asks this; a site that means Eray's Anthropic ACCOUNT (billing memory, ANTHROPIC key, `llm.brain`,
+# the backup-brain bookkeeping) compares with "anthropic" itself.
+CLAUDE_PROVIDERS = ("anthropic", "bedrock")
+BEDROCK_PREFIXES = ("anthropic.", "eu.anthropic.", "us.anthropic.", "global.anthropic.", "apac.anthropic.")
+_BEDROCK_ID = re.compile(r"^(?:[a-z]+\.)?anthropic\.|-v\d+(?::\d+)?$")
+
+
+def is_claude_provider(provider: str | None) -> bool:
+    return provider in CLAUDE_PROVIDERS
+
+
+def claude_family(model: str | None) -> str:
+    """The first-party spelling of a Claude id: `eu.anthropic.claude-sonnet-4-6` and `claude-sonnet-4-6` -> the latter
+    (Bedrock answers with the short id; also strips its `-v1:0` suffix)."""
+    return _BEDROCK_ID.sub("", str(model or ""))
 
 
 def anthropic_profile(purpose: str) -> dict:
@@ -494,6 +516,12 @@ _PRICING = {
     "claude-sonnet-5-5": (2.0, 10.0, 0.10),
     "claude-opus-5-5": (4.0, 20.0, 0.20),
     "claude-haiku-5-5": (0.10, 0.50, 0.01),
+    # Claude on Amazon Bedrock, on-demand (2026-12-15): input / output / cache read (0.1x input); cache writes are billed
+    # 1.25x (5 m) / 2x (1 h) of the input price in `llm_gateway._record_cost`, as for the first-party API.
+    "eu.anthropic.claude-sonnet-4-6": (3.0, 15.0, 0.30),
+    "global.anthropic.claude-sonnet-4-6": (3.0, 15.0, 0.30),
+    "eu.anthropic.claude-opus-4-6-v1": (5.0, 25.0, 0.50),
+    "eu.anthropic.claude-haiku-4-5-20251001-v1:0": (1.0, 5.0, 0.10),
 }
 
 

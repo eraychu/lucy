@@ -164,6 +164,7 @@ def forced_judge_call(spec: str, effort: str = ""):
     is never counted as that model's verdict (the classifier then fails closed on that case). While the call is set,
     `judge._birincil_mi` counts the answer as primary: the measured "no line" verdicts are this model's own."""
     from core import llm_gateway
+    from core.model_policy import claude_family
     from core.redline import judge as J
 
     _prov, _sep, model = spec.partition(":")
@@ -178,7 +179,7 @@ def forced_judge_call(spec: str, effort: str = ""):
                                   response_format={"type": "json_object"},
                                   **({"reasoning_effort": effort} if effort else {}))
         got = str(getattr(resp, "model", "") or "")
-        if got != model:
+        if claude_family(got) != claude_family(model):   # Bedrock answers with the short id (no region prefix)
             raise RuntimeError(f"yargıç cevabı başka modelden geldi: {got!r} (istenen {model!r})")
         return str(resp.choices[0].message.content or "")
 
