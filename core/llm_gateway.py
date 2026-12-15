@@ -221,9 +221,37 @@ def brain() -> str:
     return "claude" if model_policy.brain_is_claude() else "deepseek"
 
 
+# Providers that spend Eray's money. Only the Lucy he runs may call them (Eray 2026-12-15: his $100 Anthropic credit was
+# spent ~80% by dev copies and evals whose spend never reached her ledger). A copy, a bench root or a dev tool needs
+# LUCY_DEV_PAID=1, set on purpose after the cost is stated to him.
+PAID_PROVIDERS = frozenset({"anthropic", "bedrock", "deploy", "deepseek"})
+_paid_lock_logged = False
+
+
+def paid_allowed() -> bool:
+    """May this process spend money on a model? Eray's own Lucy (and her children) yes; offline tests yes (real keys are
+    stripped there); a copy with its own data root, a bench or a dev tool only with LUCY_DEV_PAID=1."""
+    if os.getenv("LUCY_DEV_PAID") == "1":
+        return True
+    from core import data_paths
+
+    if data_paths.under_tests():
+        return True
+    if data_paths.isolated_root() is not None:
+        return False
+    return data_paths.real_data()
+
+
 def _build(provider: str) -> list[_Slot]:
+    global _paid_lock_logged
     spec = _SPECS.get(provider)
     if not spec:
+        return []
+    if provider in PAID_PROVIDERS and not paid_allowed():
+        if not _paid_lock_logged:
+            _paid_lock_logged = True
+            log.warning("ücretli model kilidi: bu süreç Eray'ın Lucy'si değil (kopya / bench / geliştirme aracı); "
+                        "anthropic, bedrock, deploy, deepseek kapalı. Bilerek açmak için LUCY_DEV_PAID=1 (önce maliyet).")
         return []
     env_name, default_base, key_fn = spec
     base = os.getenv(env_name) or default_base

@@ -110,6 +110,10 @@ When credit returns: Eray uses the lean Lucy freely; we read his real logs.
 - Model switch merged on Eray's word (`efba7c7`, ADR-074): `LUCY_BRAIN` / `LUCY_CHEAP` (provider:model, comma =
   fallback order), optional `LUCY_DEEP`; vision / eyes / play gate on `model_policy.brain_sees()`, so her eyes really go
   to Bedrock Sonnet 4.6 now (before: OpenRouter outage route). Backup-brain lines are model-neutral ("asıl beynin").
+- Money (console CSV 12-15): the $100 Anthropic credit = his use ~$20 + MY dev copies/evals ~$80 (12-12/13 alone
+  $58); copies write their own ledgers, so `data/usage.json` hid it. Lock since now: `llm_gateway.paid_allowed()` —
+  only his own Lucy builds paid keys (anthropic, bedrock, deploy, deepseek); copies / benches / dev tools need
+  `LUCY_DEV_PAID=1`, set only after telling him the cost. `claude -p` benches eat his Max plan (62% weekly by 12-15).
 - Owed: his real use after restart (new persona + clean memory first; vision after the model-switch merge, DSML
   leaks, judge-reason lines, laughter shadow log). Next: assistant work from his real daily requests (internet info,
   files/folders, game/settings help), then a "pencere düzenle" skill: arrange windows his usual way.
