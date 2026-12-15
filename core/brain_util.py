@@ -81,11 +81,50 @@ def fused_call(fuse, name, args, run):
     return f"{res}\n\n{note}" if note else res
 
 
-# Modelin metnine sızan DSML / <tool_call> artığı (core/brain.py'den taşındı; Task 0, 2026-11-20).
-_DSML_LEAK_RE = re.compile(r"(?:<\s*[｜|/]*\s*DSML.*|<\s*tool_call\b.*)", flags=re.DOTALL | re.IGNORECASE)
+# A tool call the model WROTE AS TEXT instead of calling it (core/brain.py'den taşındı; Task 0, 2026-11-20; widened
+# 2026-12-15). DeepSeek writes its native DSML, `<tool_call ...>`, or a bare tag named after a tool (`<list_dir>`,
+# `<need_hands/>`, `<windows></windows>`): Eray saw such text in her replies and nothing was done. Format recognition of
+# the model's output (which tool names exist comes from the registry), not a reading of her words.
+_FIXED_LEAK = r"<\s*[｜|/]*\s*DSML|<\s*/?\s*(?:tool_call|tool_use|function_call|function_calls|invoke|antml:invoke)\b"
+_DSML_LEAK_RE = re.compile(r"(?:" + _FIXED_LEAK + r").*", flags=re.DOTALL | re.IGNORECASE)
+_EXTRA_TAGS = ("need_hands",)
+_NAMES_RE: list = []   # [compiled regex] once the registry has names
+
+
+def _named_tag_re():
+    if _NAMES_RE:
+        return _NAMES_RE[0]
+    try:
+        from core.arac import kayit
+
+        names = set(kayit.adlar()) | set(_EXTRA_TAGS)   # every registered tool name
+    except Exception:  # noqa: BLE001 - no registry yet (tests, early start): the fixed forms still apply
+        names = set(_EXTRA_TAGS)
+    alt = "|".join(sorted((re.escape(n) for n in names if n and n.isascii()), key=len, reverse=True))
+    rx = re.compile(r"<\s*/?\s*(?:" + alt + r")(?=[\s/>])", flags=re.IGNORECASE)
+    if len(names) > len(_EXTRA_TAGS):
+        _NAMES_RE.append(rx)   # cached only when the registry answered
+    return rx
+
+
+# Any tag-shaped token (`<windows>`, `<path ...>`, `</list_dir>`): her replies never carry angle-bracket tags (her own
+# body/voice tags are square: `[anim: ...]`, `[whisper]`), and the tool list a backup brain sees is wider than the registry.
+_TAG_RE = re.compile(r"<\s*/?\s*(?!think\b)[A-Za-z_][\w\-:.]{1,40}(?:\s[^<>]{0,200})?/?\s*>", flags=re.IGNORECASE)
+_THINK_RE = re.compile(r"<\s*think\s*>.*?<\s*/\s*think\s*>", flags=re.DOTALL | re.IGNORECASE)   # thoughts, not a call
+
+
+def tool_markup_start(text) -> int:
+    """Index where a tool call written as text begins, -1 when there is none."""
+    if not text:
+        return -1
+    hits = [m.start() for m in (_DSML_LEAK_RE.search(text), _named_tag_re().search(text), _TAG_RE.search(text)) if m]
+    return min(hits) if hits else -1
 
 
 def _clean_dsml_leak(text):
+    """The words before a tool call written as text (the markup and everything after it are not hers to say)."""
     if not text:
         return ""
-    return _DSML_LEAK_RE.sub("", text).strip()
+    text = _THINK_RE.sub("", text)
+    i = tool_markup_start(text)
+    return (text[:i] if i >= 0 else text).strip()

@@ -129,6 +129,40 @@ def test_escape_after_words_keeps_them_as_a_fact_and_does_not_repeat():
     assert out == FINAL, out
 
 
+def test_a_tool_call_written_as_text_reaches_for_her_hands():
+    """2026-12-15 (Eray: DeepSeek's tool text showed in her replies and nothing was done): a call written as text in
+    the chat stream (DSML, a tag named after a tool, any angle tag) is never said; her words before it stand and the
+    turn goes on in the tool lane once, like a real `need_hands` call."""
+    for leak in ("<｜DSML｜ calls>\n<｜DSML｜ invoke name=\"list_dir\">", "<list_dir>\n<path>C:\\x</path>\n</list_dir>",
+                 "<need_hands/>", "<windows></windows>", "<tool_call>need_hands</tool_call>"):
+        j, reqs, _ran = _escalating_jarvis([_chunk("Bir bakayım. "), _chunk(leak[:7]), _chunk(leak[7:])])
+        spoken, lanes = [], []
+        out, _ = _ask(j, spoken, lanes)
+        tool_reqs = [r for r in reqs if not r.get("stream")]
+        assert len(tool_reqs) == 1 and lanes == ["tool"], (leak, len(tool_reqs), lanes)
+        assert spoken == ["Bir bakayım.", FINAL] and out == FINAL, (leak, spoken, out)
+        assert not any("<" in s for s in spoken), (leak, spoken)
+
+
+def test_the_tool_lane_gives_a_text_call_one_real_round():
+    """In the tool lane a call written as text ran nothing: one more round with that fact, then the real call runs."""
+    def script(kw, n):
+        if n == 2:   # request 1 is the chat stream
+            return Msg("Klasöre bakıyorum.\n<｜DSML｜ calls>\n<｜DSML｜ invoke name=\"read_file\">")
+        if n == 3:
+            return Msg("", [Call("c2", "read_file", {"path": "C:/x/a.txt"})])
+        return Msg(FINAL)
+
+    j, reqs, ran = _escalating_jarvis([_chunk(None, _escape_call())], tool_script=script)
+    spoken, lanes = [], []
+    out, _ = _ask(j, spoken, lanes)
+    tool_reqs = [r for r in reqs if not r.get("stream")]
+    assert [n for n, _a in ran] == ["read_file"], ran
+    second = " ".join(str(m.get("content")) for m in tool_reqs[1]["messages"])
+    assert "metin olarak yazdın" in second and "DSML" not in second, second[-400:]
+    assert out == FINAL and not any("DSML" in s for s in spoken), (out, spoken)
+
+
 def test_escape_saves_what_was_said_and_the_user_word_once():
     j, _reqs, _ran = _escalating_jarvis([_chunk("Bir bakayım. "), _chunk(None, _escape_call())])
     spoken, lanes = [], []

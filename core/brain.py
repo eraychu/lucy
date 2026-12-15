@@ -72,6 +72,7 @@ from core import loop_fuse as _loop_fuse  # noqa: E402 — step 5 T3: loop fuse 
 from core.brain_util import (  # noqa: E402,F401
     _DSML_LEAK_RE,
     _clean_dsml_leak,
+    tool_markup_start as _tool_markup_start,
     _DT_CLOCK_RE,
     _DT_FULL_RE,
     _parse_local_dt,
@@ -109,7 +110,8 @@ from core.brain_policy import (  # noqa: E402,F401
 
 # Üç nokta (...) bir cümle sonu değildir; "Hmm.." + "belki" gibi parçalara bölünmesin.
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])(?<!\.\.)\s+|\n+")
-_PARTIAL_DSML_TAIL_RE = re.compile(r"<\s*(?:[｜|/]*(?:D(?:S(?:ML?)?)?)?|t(?:o(?:o(?:l(?:_(?:c(?:a(?:l(?:l)?)?)?)?)?)?)?)?)?$", flags=re.IGNORECASE)
+# An unclosed tag at the end may be a call being written as text (`<｜DSML`, `<list_d`): held back, no half tag spoken.
+_PARTIAL_DSML_TAIL_RE = re.compile(r"<\s*[｜|/]*\s*[A-Za-z_｜|][^<>\n]{0,60}$|<\s*$", flags=re.IGNORECASE)
 
 
 from core.turn.speech import _wrap_directives, _emit_sentences, heard_reply, remember_reply, split_will_tags  # noqa: E402,F401
@@ -117,6 +119,7 @@ from core.turn import lane as _lane, tool_guard as _tool_guard  # noqa: E402 —
 from core.turn import addenda as _addenda  # noqa: E402 — CT1 B5: iş sürerken Eray'ın eklediği söz
 from core.understanding import turn_facts as _turn_facts  # noqa: E402 — the "heard, not understood" fact is used up at commit
 from core.turn import effort as _effort, advisor as _advisor  # noqa: E402 — think when it matters; advice when stuck
+from core.turn import text_call as _text_call  # noqa: E402 — a tool call written as text
 from core.turn import chat_escape as _chat_escape, eyes as _eyes, provenance as _provenance, pull as _pull  # noqa: E402 — chat lane reaches its hands; the look is a picture
 from core.turn import chain as _chain  # noqa: E402 — a round's chained steps: a change after a failed step does not run
 from core.turn import look_ahead as _look_ahead  # noqa: E402 — the look rides with the turn when understanding says "screen"
@@ -211,7 +214,7 @@ def _sanitize_history(history, with_trail=False):
     n = len(history)
     for i, item in enumerate(history):
         content = str(item.get("content") or "")
-        if "DSML" in content or "<tool_call" in content:
+        if _tool_markup_start(content) >= 0:
             content = _clean_dsml_leak(content)
             if not content:
                 continue
@@ -625,13 +628,14 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
             full_chunks.append(delta)
             buf += delta
 
-            if _DSML_LEAK_RE.search(buf):
+            if _tool_markup_start(buf) >= 0:   # a call written as text: words before it stand (core/turn/text_call.py)
                 clean_before = _clean_dsml_leak(buf)
                 if clean_before:
                     for sent in _SENTENCE_SPLIT_RE.split(clean_before):
                         s = sent.strip()
                         if s:
                             on_sentence(s)
+                _text_call.escalate(on_sentence)
                 buf = ""
                 break
 
@@ -1277,6 +1281,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         fuse = _loop_fuse.Fuse("tur")
         from core.turn.claim_check import ToolLaneClaims
         claim_guard = ToolLaneClaims()   # L1: the final answer must not claim an action no tool did this turn
+        markup_nudged = False   # a tool call written as text gets one real-call round per turn (2026-12-15)
         send_tools = bool(needs_tools and tool_defs)
         tool_statuses = []   # T14-lite: per-call result status (a skill is saved only from a verified turn)
         tool_images = {}     # tool call id -> pictures its tool handed to this loop (screen looks, core/turn/eyes.py)
@@ -1346,6 +1351,10 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                 # Closed round (fuse stopped / prefetch answered): a stray tool call is not run; its words stand.
                 if not assistant_message.tool_calls or not can_use_tools:
                     raw_text = assistant_message.content or ""
+                    if can_use_tools and not tools_closed and not markup_nudged and _text_call.written(raw_text):
+                        markup_nudged = True   # a call written as text ran nothing: one real-call round (text_call)
+                        _text_call.nudge(messages, raw_text)
+                        continue
                     answer = _clean_dsml_leak(raw_text)
                     if not answer:
                         retry_resp = self.client.chat.completions.create(
