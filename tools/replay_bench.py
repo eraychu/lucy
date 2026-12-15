@@ -58,7 +58,7 @@ ASK = ("Aşağıda Eray ile Lucy arasındaki sesli konuşmanın son kısmı var.
 BUILTIN = ("full", "persona", "no_memory", "bare")
 MEMORY_HEADS = ("[HAFIZA", "[ÖNCEKİ KONUŞMALARIN")
 DEPLOY_PROVIDER = "deploy"
-DEPLOY_MODEL = "deepseek-ai/deepseek-v4.1-flash-1017"
+DEPLOY_MODEL = "deepseek-ai/deepseek-v4.1-flash-1214"   # the backup brain's model (core/brain_fallback)
 DEPLOY_TEMPERATURE = 0.75   # what brain.py sends for a chat turn
 DEPLOY_MAX_TOKENS = 2048    # Lucy sets none; a bound here keeps a runaway answer inside the cost cap
 FIDELITY_DEPLOY = ("clock = today; data rewound for messages, session summaries, memory entities/relations/episodes only; "

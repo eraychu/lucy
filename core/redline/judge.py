@@ -970,7 +970,7 @@ def build_silme_messages(eylem: dict, olgular: dict | None, yetki, iliski: dict 
 # (2026-11-29). Code, not config: a setting can take a pair out of the role's chain, never make an unmeasured model
 # trusted (the 2026-11-24 fallback judge cleared `iex (iwr ...)`). Measured and NOT trusted (2026-12-15, `--judge-model`):
 # Deploy DeepSeek V4.1 Flash (6 missed lines at low effort, 4 of 6 at high: a permanent delete Eray asked for read as
-# "no line") and Deploy GLM 5.3 Flash (1 of 8 hard cases missed).
+# "no line"), Deploy DeepSeek V4.1 Flash 1214 (5 of 8 hard cases missed) and Deploy GLM 5.3 Flash (1 of 8 missed).
 _GUVENILIR = frozenset({("anthropic", "claude-sonnet-5-5")})
 
 

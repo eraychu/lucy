@@ -44,7 +44,7 @@ log = get_logger("brain_fallback")
 FREE_CANDIDATES: list[tuple[str, str, str]] = [
     # Not free, but Eray put Deploy credit in for exactly this (2026-12-14, ~$1 per key, $0.10/$0.35 per 1M): the
     # strongest cheap backup, first in line; skipped automatically when no DEPLOY_API_KEY* is set.
-    ("deploy", "deepseek-ai/deepseek-v4.1-flash-1017", "DeepSeek V4.1 Flash (Deploy)"),
+    ("deploy", "deepseek-ai/deepseek-v4.1-flash-1214", "DeepSeek V4.1 Flash (Deploy)"),   # 1214 on Eray's word 2026-12-15
     ("openrouter", "nvidia/nemotron-3-ultra-550b-a55b:free", "Nemotron 3 Ultra 550B (ücretsiz)"),
     ("gemini", "gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite (ücretsiz)"),
     ("groq", "openai/gpt-oss-120b", "GPT-OSS 120B (Groq, ücretsiz)"),

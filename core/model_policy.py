@@ -478,6 +478,7 @@ _PRICING = {
     "deepseek-v4-pro": (0.66, 1.98, 0.022),
     "deepseek/deepseek-v4.1-flash-1017": (0.02, 0.108, 0.02),
     "deepseek-ai/deepseek-v4.1-flash-1017": (0.10, 0.35, 0.003),   # Deploy, docs.deploy.com/models-and-pricing 2026-12-14
+    "deepseek-ai/deepseek-v4.1-flash-1214": (0.10, 0.35, 0.003),   # Deploy, same page 2026-12-15 (same price as 1017)
     "meta-llama/llama-3.1-8b-instruct": (0.02, 0.04, 0.02),
     "meta-llama/llama-3.3-70b-instruct": (0.71, 0.71, 0.71),
     "z-ai/glm-5.2": (0.007, 6.8, 0.007),
