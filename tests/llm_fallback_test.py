@@ -208,6 +208,36 @@ def test_sogumadaki_saglayici_her_cagrida_denenmez():
         gw.reset_for_tests()
 
 
+class APITimeoutError(Exception):
+    """Same class name as the SDKs' read timeout (the gateway matches by name across openai / anthropic / httpx)."""
+
+
+def test_zaman_asimi_saglayicinin_tum_anahtarlarini_sogutur():
+    # Live 12-15: Deploy timed out on key 1, then keys 2-4 were tried in later turns, each costing the full 8 s.
+    gw.reset_fuse_for_tests()
+    d1, d2, d3 = (slot("deploy", fail=APITimeoutError("Request timed out."), key_id=str(i)) for i in (1, 2, 3))
+    bk = slot("bedrock")
+    install({"deploy": [d1, d2, d3], "bedrock": [bk]})
+    saved = _quiet_metrics()
+    old_chain = gw.build_chain
+    gw.build_chain = lambda purpose, model=None: [("deploy", "deepseek-flash"), ("bedrock", "eu.anthropic.claude")]
+    old_log = gw.log
+    gw.log = _Log()
+    try:
+        for _ in range(3):
+            r = gw.create("understand", messages=[{"role": "user", "content": "x"}], max_tokens=10)
+            check(r.choices[0].message.content == "{}", "the backup answered")
+        tried = len(calls(d1)) + len(calls(d2)) + len(calls(d3))
+        check(tried == 1, f"one timeout, then no Deploy key is waited on again: {tried} Deploy calls")
+        check(len(calls(bk)) == 3, f"the backup answers every turn: {len(calls(bk))}")
+        check(all(s.cooldown > time.time() + 30 for s in (d1, d2, d3)), "every Deploy key cools down together")
+    finally:
+        gw.build_chain = old_chain
+        gw.log = old_log
+        _restore_metrics(saved)
+        gw.reset_for_tests()
+
+
 def test_hepsi_sogumadaysa_yine_denenir():
     gw.reset_fuse_for_tests()
     ds = slot("deepseek")

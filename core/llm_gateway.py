@@ -284,6 +284,24 @@ def any_keys() -> bool:
     return any(has_keys(p) for p in {prov for prov, _m in chain_for("chat")} if p in _SPECS)
 
 
+PROVIDER_TIMEOUT_COOLDOWN = 60.0   # engineering: a provider that just timed out is skipped this long when a backup exists
+
+
+def _is_timeout(exc: Exception) -> bool:
+    chain, e = [], exc
+    while e is not None and len(chain) < 4 and e not in chain:
+        chain.append(e)
+        e = e.__cause__ or e.__context__
+    return any(type(x).__name__ in ("APITimeoutError", "ReadTimeout", "TimeoutException", "TimeoutError") for x in chain)
+
+
+def _all_cooling(provider: str) -> bool:
+    """Every usable key of the provider is cooling down (a backup later in the chain should go first)."""
+    slots = [s for s in slots_for(provider) if not s.disabled]
+    now = time.time()
+    return bool(slots) and all(s.cooldown > now for s in slots)
+
+
 def _pick(provider: str):
     """Sıradaki sağlıklı anahtarı döndürür; hepsi soğumadaysa en erken açılanı. Kapalı (402) anahtar hiç dönmez."""
     slots = [s for s in slots_for(provider) if not s.disabled]
@@ -388,6 +406,12 @@ def _penalize(slot: _Slot, exc: Exception):
         # Geçersiz/iptal anahtar: tekrar denemek sadece gecikme ekler, uzun süre devre dışı bırak.
         wait = MAX_COOLDOWN
     slot.cooldown = time.time() + wait
+    if not rate_limited and not auth_failed and _is_timeout(exc):
+        # A read timeout is the provider (its CDN / model host) being slow, not this key: every key of it would wait the
+        # same seconds again. Live 12-15: Deploy timed out key after key and each turn lost 17-25 s before the backup.
+        wait = max(wait, PROVIDER_TIMEOUT_COOLDOWN)
+        for s in slots_for(slot.provider):
+            s.cooldown = max(s.cooldown, time.time() + wait)
     if auth_failed:
         log.warning(f"{slot.provider}#{slot.key_id} anahtar geçersiz (HTTP {status}); {wait:.0f} sn devre dışı "
                     f"({type(exc).__name__}: {str(exc)[:70]})")
@@ -1100,6 +1124,8 @@ def create(purpose="chat", timeout=None, **kw):
     last = None
     request_fault = False   # Claude refused this request (400/413): the answer of a later candidate is not an outage
     for idx, (provider, model_name) in enumerate(chain):
+        if idx < len(chain) - 1 and _all_cooling(provider) and any(not _all_cooling(p) for p, _m in chain[idx + 1:]):
+            continue   # every key of it is cooling (e.g. it just timed out): the ready backup answers first
         slot = _pick(provider)
         if slot is None:
             continue
