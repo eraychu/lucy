@@ -241,6 +241,20 @@ class Env:
             _swallowed()
             return False
 
+    def windows(self) -> list[Win]:
+        """Visible, titled top-level windows that are not hers, z-order (top first); `active` = the foreground one.
+        About 0.2 ms (one EnumWindows)."""
+        try:
+            from body import pet_windows
+
+            with self.dpi():
+                got = pet_windows.list_windows(exclude_hwnds=pet_windows.get_own_hwnds())
+            return [Win(int(w.hwnd), str(w.title or ""), (int(w.left), int(w.top), int(w.right), int(w.bottom)),
+                        bool(w.active)) for w in got]
+        except Exception:  # noqa: BLE001
+            _swallowed()
+            return []
+
     def his_window_rect(self) -> tuple[int, int, int, int] | None:
         """Rectangle of the front window when it is not hers, else of the topmost window that is not hers (z-order: the
         last one he had in front)."""
@@ -351,6 +365,14 @@ class Env:
             _swallowed()
 
 
+@dataclass(frozen=True)
+class Win:
+    hwnd: int
+    title: str
+    rect: tuple
+    active: bool = False
+
+
 # ------------------------------------------------------------------ shots
 @dataclass
 class Shot:
@@ -372,11 +394,30 @@ def displays(env: Env) -> list[Display]:
         return []
 
 
-def default_display(env: Env, disp: list[Display]) -> Display | None:
-    """The monitor of the last front window that is not hers; else the primary one."""
+def display_of(rect: tuple, disp: list[Display]) -> Display | None:
+    """The display a desktop rectangle overlaps most (None = none)."""
+    idx = _frame.monitor_for(rect, [{"index": d.index, "left": d.left, "top": d.top,
+                                     "right": d.left + d.width, "bottom": d.top + d.height} for d in disp])
+    return next((d for d in disp if d.index == idx), None)
+
+
+def default_display(env: Env, disp: list[Display], wins: list[Win] | None = None) -> Display | None:
+    """Where her pixel work starts. The shared desk: the monitor holding Eray's cursor AND his front window is his (he is
+    using it, e.g. a video); then her work is on the monitor of the top-most window that is not on his. Ambiguous (one
+    monitor, cursor and front window apart, nothing elsewhere): the monitor of the last front window that is not hers;
+    else the primary one."""
     if not disp:
         return None
     if len(disp) > 1:
+        wins = env.windows() if wins is None else wins
+        cur = env.cursor()
+        his = next((d for d in disp if cur is not None and d.contains(*cur)), None)
+        front = next((w for w in wins if w.active), None)
+        if his is not None and front is not None and display_of(front.rect, disp) == his:
+            for w in wins:
+                d = display_of(w.rect, disp)
+                if d is not None and d != his:
+                    return d
         rect = env.his_window_rect()
         if rect:
             idx = _frame.monitor_for(rect, [{"index": d.index, "left": d.left, "top": d.top,

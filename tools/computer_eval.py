@@ -174,6 +174,64 @@ def _work_area(hwnd: int) -> tuple[int, int, int, int]:
     return w.left, w.top, w.right, w.bottom
 
 
+PLACE_MONITOR = 0   # --monitor N: launched apps are maximized on that monitor (1 = primary); 0 = where Windows puts them
+
+
+def _monitor_work_areas() -> list[tuple[int, int, int, int]]:
+    """Work areas of all monitors, primary first (physical pixels)."""
+    import ctypes
+    from ctypes import wintypes
+
+    class MONITORINFO(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT),
+                    ("dwFlags", wintypes.DWORD)]
+
+    out: list[tuple[bool, tuple[int, int, int, int]]] = []
+
+    def cb(hmon, _hdc, _rect, _data):
+        mi = MONITORINFO()
+        mi.cbSize = ctypes.sizeof(MONITORINFO)
+        _user32().GetMonitorInfoW(hmon, ctypes.byref(mi))
+        w = mi.rcWork
+        out.append((bool(mi.dwFlags & 1), (w.left, w.top, w.right, w.bottom)))
+        return True
+
+    proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HMONITOR, wintypes.HDC, ctypes.POINTER(wintypes.RECT),
+                              wintypes.LPARAM)(cb)
+    _user32().EnumDisplayMonitors(None, None, proc, 0)
+    out.sort(key=lambda p: not p[0])
+    return [r for _p, r in out]
+
+
+def _place_on_monitor(hwnd: int, n: int) -> None:
+    """Move a launched app onto monitor `n` (1 = primary) and maximize it there (physical pixels: per-monitor DPI)."""
+    try:
+        from tools import hands
+
+        ctx = hands.BACKEND.dpi()
+    except Exception:  # noqa: BLE001 — no backend: unscaled
+        import contextlib
+
+        ctx = contextlib.nullcontext()
+    with ctx:
+        _place_on_monitor_dpi(hwnd, n)
+
+
+def _place_on_monitor_dpi(hwnd: int, n: int) -> None:
+    from ctypes import wintypes
+
+    areas = _monitor_work_areas()
+    if not (1 <= n <= len(areas)):
+        return
+    left, top, right, bottom = areas[n - 1]
+    u = _user32()
+    u.ShowWindow(wintypes.HWND(hwnd), 9)   # SW_RESTORE
+    u.SetWindowPos(wintypes.HWND(hwnd), None, left + 40, top + 40, max(400, right - left - 80),
+                   max(300, bottom - top - 80), 0x0004 | 0x0010)   # SWP_NOZORDER | SWP_NOACTIVATE
+    time.sleep(0.2)
+    u.ShowWindow(wintypes.HWND(hwnd), 3)   # SW_MAXIMIZE
+
+
 def _monitor_count() -> int:
     return int(_user32().GetSystemMetrics(80) or 1)   # SM_CMONITORS
 
@@ -953,6 +1011,8 @@ def _bring_front(hwnd: int) -> None:
     from ctypes import wintypes
 
     u = _user32()
+    if int(u.GetForegroundWindow() or 0) == hwnd:
+        return       # already in front (e.g. `_place_on_monitor` maximized it): SwitchToThisWindow would minimize it
     u.SwitchToThisWindow(wintypes.HWND(hwnd), True)
     end = time.monotonic() + 2.0
     while time.monotonic() < end and int(u.GetForegroundWindow() or 0) != hwnd:
@@ -971,9 +1031,15 @@ def do_setup(ctx: Ctx, step: tuple) -> str:
         hwnd = _wait_window(app, before)
         if not hwnd:
             return f"{app} açılamadı (kurulum)"
+        if PLACE_MONITOR:
+            time.sleep(0.6)
+            _place_on_monitor(hwnd, PLACE_MONITOR)
         ctx.monitor0[app] = _monitor(hwnd)
         time.sleep(0.8)
         _bring_front(hwnd)
+        if _user32().IsIconic(hwnd):
+            _user32().ShowWindow(hwnd, 9)   # SW_RESTORE: the case must start with the app open, never minimized
+            print(f"  kurulum: {app} küçültülmüş kaldı, geri açıldı")
         return ""
     if kind == "explorer":
         app = f"explorer_{step[1]}"
@@ -1314,7 +1380,11 @@ def main(argv=None) -> int:
     ap.add_argument("--domain", default="", help="alan harfleri (ör. ABC)")
     ap.add_argument("--no-save", action="store_true")
     ap.add_argument("--force", action="store_true", help="Lucy uygulaması açıkken de çalıştır")
+    ap.add_argument("--monitor", type=int, default=0,
+                    help="açılan uygulamaları bu monitörde büyüt (1 = ana); Eray diğerini kullanırken")
     args = ap.parse_args(argv)
+    global PLACE_MONITOR
+    PLACE_MONITOR = max(0, int(args.monitor or 0))
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")   # konsol dışına yönlendirmede ✗/ş çökmesin
     cases = select(args.set, args.only, args.domain)

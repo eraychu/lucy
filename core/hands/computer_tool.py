@@ -274,9 +274,14 @@ _LINE_OLD = "Ekranı `see_screen` (sol=2, sağ=1) ile kendi gözünle görürsü
 _LINE_NEW = "Ekranı `computer` aracıyla (screenshot) kendi gözünle görürsün; bakmak\n   hızlıdır."
 _ANCHOR = "Videonun içeriğini/dakikasını tahmin etme.\n"
 HANDS_PARAGRAPH = (
-    "5. EKRAN ELİ: İşe en hızlı kanaldan gir: kabuk/dosya/`ms-settings:` adresi, tarayıcının sayfa araçları ya da adıyla "
-    "UI Automation (`ui_tree`, `click_ui_element`). Bunlar ulaşamıyorsa `computer` aracını kullan: ekran görüntüsündeki "
-    "koordinatlarla tıkla, yaz, tuşa bas, kaydır, sürükle; küçük ayrıntı için `zoom`, başka monitör için `switch_display`. "
+    "5. EKRAN ELİ: İşi Eray'ın istediği yerde yap: bir uygulamayı ya da ekranda açık olanı söylediyse iş o uygulamanın "
+    "içinde, ekranda olur (Paint'te çiz dediyse Paint'te fareyle çiz; açık bir dosyayı arkadan kodla değiştirme, açık "
+    "uygulama onu ezer). Yer söylemediyse en hızlı kanaldan gir: kabuk/dosya/`ms-settings:` adresi, tarayıcının sayfa "
+    "araçları ya da adıyla UI Automation (`ui_tree`, `click_ui_element`). Uygulamanın içinde çalışırken ya da bunlar "
+    "ulaşamıyorsa `computer` aracını kullan: ekran görüntüsündeki koordinatlarla tıkla, yaz, tuşa bas, kaydır, sürükle "
+    "(`left_click_drag`, `left_mouse_down`/`mouse_move`/`left_mouse_up`); küçük ayrıntı için `zoom`, başka monitör için "
+    "`switch_display`. Masa ortak: Eray öbür monitörü kullanıyor olabilir; işi hedef pencerenin içinde yap, bütün "
+    "masaüstüne dokunan kısayolları (Win+D, Win+M, Alt+Tab, Win+Tab) kullanma. "
     "Her eylemden sonra taze ekran görüntüsü gelir: sonucu ekranda görmeden \"yaptım\" deme. Bir tık para harcatacak ya "
     "da Eray'ın verisini kalıcı yok edecekse önce ona sor; bunu senin yerine yakalayan bir kapı yok, ekranda ne olduğunu "
     "sen anlarsın.")
@@ -411,7 +416,34 @@ class Turn:
             return self._computer(args if isinstance(args, dict) else {}, fuse, question, on_approval)
         if self.active and name == SWITCH:
             return self._switch(args if isinstance(args, dict) else {}, fuse)
-        return self.brain._execute_tool(name, args, question=question, on_approval=on_approval)
+        if not self.active:
+            return self.brain._execute_tool(name, args, question=question, on_approval=on_approval)
+        front0 = _front_hwnd(self.env.windows())
+        res = self.brain._execute_tool(name, args, question=question, on_approval=on_approval)
+        note = self._follow_front(front0)
+        return f"{res}\n{note}" if note and isinstance(res, str) else res
+
+    def _follow_front(self, front0: int) -> str:
+        """The display follows her work: when a tool brought another window to the front (focus, restore, open, a UIA
+        click...), the computer session looks at that window's monitor. Same canvas, only the mapping changes (no cache
+        cost). About 0.5 ms (one EnumWindows)."""
+        try:
+            wins = self.env.windows()
+            front = next((w for w in wins if w.active), None)
+            if front is None or front.hwnd == front0:
+                return ""
+            disp = _screen.displays(self.env)
+            d = _screen.display_of(front.rect, disp)
+            if d is None or (self.mapping is not None and self.mapping.display == d):
+                return ""
+            self.mapping = _screen.Mapping(self.canvas[0], self.canvas[1], d)
+            from core.redline.icerik import birlestir, rehber, veri
+
+            return birlestir(rehber("[computer] Öne gelen pencere başka monitörde; ekran görüntüleri artık "),
+                             veri(d.label()), rehber(" gösterir.]"))
+        except Exception:  # noqa: BLE001
+            _swallowed()
+            return ""
 
     def _map(self) -> _screen.Mapping | None:
         if self.mapping is None:
@@ -419,6 +451,11 @@ class Turn:
             if d is not None:
                 self.mapping = _screen.Mapping(self.canvas[0], self.canvas[1], d)
         return self.mapping
+
+    def _shared_desk(self, m: _screen.Mapping) -> bool:
+        """Does a window that is not hers sit on a monitor other than the one she works on?"""
+        disp = _screen.displays(self.env)
+        return any((d := _screen.display_of(w.rect, disp)) is not None and d != m.display for w in self.env.windows())
 
     def _cancelled(self) -> bool:
         ev = getattr(self.brain, "_turn_cancel", None)
@@ -454,6 +491,11 @@ class Turn:
         p = plan(inp, m)
         if p.error:
             return f"YAPILMADI — computer {action or '?'}: {p.error}. Eylem gönderilmedi."
+        desk = _desk_wide(p)
+        if desk and self._shared_desk(m):
+            return (f"YAPILMADI — computer {action}: {desk} bütün masaüstündeki pencereleri küçültür; başka monitörde "
+                    "Eray'ın pencereleri açık. Gönderilmedi. Hedef pencereyi `focus` ile öne al ya da `switch_display` "
+                    "ile onun monitörüne bak.")
         for pt in p.points:
             if self.env.own_window_at(*pt):
                 return (f"YAPILMADI — computer {action}: ({pt[0]},{pt[1]}) senin kendi bedeninin penceresine denk geliyor; "
@@ -536,7 +578,8 @@ class Turn:
         from core.redline.icerik import birlestir, rehber, veri
 
         m = shot.mapping
-        others = [d for d in _screen.displays(self.env) if d.index != m.display.index]
+        disp = _screen.displays(self.env)
+        others = [d for d in disp if d.index != m.display.index]
         parts = [rehber(_AHEAD_LEAD)] if ahead else []
         parts.append(rehber("[EKRAN GÖRÜNTÜSÜ — görüntü bu sonuca ekli; ") if given
                      else rehber("[EKRAN GÖRÜNTÜSÜ — görüntü bu yola iletilemedi; "))
@@ -546,8 +589,8 @@ class Turn:
             parts.append(rehber("; siyah kenarlar monitörün dışıdır"))
         parts.append(rehber("]\n"))
         if others:
-            parts += [rehber("Diğer monitörler: "), veri(" | ".join(d.label() for d in others)),
-                      rehber("; geçmek için switch_display.\n")]
+            parts += [rehber("Diğer monitörler (geçmek için switch_display): "),
+                      veri(_others_line(others, disp, self.env.windows())), rehber("\n")]
         if focus is None:
             focus = self.env.focus_line()
         if title or focus:
@@ -636,6 +679,37 @@ def _tool_name(t: Any) -> str:
         return ""
     fn = t.get("function")
     return str((fn.get("name") if isinstance(fn, dict) else None) or t.get("name") or "")
+
+
+def _front_hwnd(wins: list) -> int:
+    return next((w.hwnd for w in wins if w.active), 0)
+
+
+_OTHERS_TITLES = 3            # main windows named per other monitor (top of the z-order)
+_TITLE_MAX = 60
+
+
+def _others_line(others: list, disp: list, wins: list) -> str:
+    """`MON 1 (ana, ...): «Video - Opera», «Claude» | MON 3 (...): boş` — what is on the monitors she is not looking at."""
+    out = []
+    for d in others:
+        names = [w.title.strip()[:_TITLE_MAX] for w in wins if _screen.display_of(w.rect, disp) == d][:_OTHERS_TITLES]
+        out.append(d.label() + ": " + (", ".join(f"«{t}»" for t in names) if names else "açık pencere yok"))
+    return " | ".join(out)
+
+
+# Shortcuts that act on the whole desktop, not a window (show desktop / minimize all). On a shared desk they would hide
+# Eray's windows on his monitor too: refused as a fact while his windows are open on another monitor.
+_DESK_WIDE = (frozenset({"win", "d"}), frozenset({"win", "m"}))
+
+
+def _desk_wide(p) -> str:
+    if getattr(p, "tool", "") != "press_keys":
+        return ""
+    for combo in str((p.args or {}).get("keys") or "").casefold().split():
+        if frozenset(combo.split("+")) in _DESK_WIDE:
+            return combo
+    return ""
 
 
 def _note_ocr(ocr) -> None:

@@ -53,6 +53,10 @@ class FakeEnv(S.Env):
         self.untouched = True
         self.t = 0.0
         self.his_rect = (10, 10, 500, 500)
+        self.wins = []              # [S.Win] z-order, top first
+
+    def windows(self):
+        return list(self.wins)
 
     def dpi(self):
         import contextlib
@@ -187,6 +191,74 @@ def test_default_display():
     check(S.default_display(env, S.displays(env)).index == 2, "his window on the vertical monitor -> MON 2")
     env.his_rect = None
     check(S.default_display(env, S.displays(env)).primary, "unknown -> primary")
+
+
+VIDEO = S.Win(11, "Video - Opera", (0, 0, 2560, 1400), True)
+PAINT = S.Win(22, "resim.png - Paint", (-1080, -545, 0, 1375), False)
+
+
+def test_default_display_is_not_erays_monitor():
+    env = FakeEnv()
+    env.cur = (1200, 700)                         # his cursor on the primary, where his video is in front
+    env.wins = [VIDEO, PAINT]
+    check(S.default_display(env, S.displays(env)).index == 2, "he is using MON 1 (cursor + front) -> her work on MON 2")
+    env.cur = (-500, 300)                         # cursor on the vertical one, front window on the primary: ambiguous
+    check(S.default_display(env, S.displays(env)).index == 1, "ambiguous -> the old rule (his front window)")
+    env.cur = (1200, 700)
+    env.wins = [VIDEO]
+    check(S.default_display(env, S.displays(env)).index == 1, "nothing elsewhere -> the old rule")
+
+
+def test_display_follows_a_focused_window():
+    t, brain, env = _turn()
+    env.cur = (1200, 700)
+    env.wins = [VIDEO]
+    with eyes.collecting():
+        t.run("computer", {"action": "screenshot"}, None)
+    check(t.mapping.display.index == 1, "starts on MON 1")
+    canvas = (t.mapping.canvas_w, t.mapping.canvas_h)
+    real = brain._execute_tool
+
+    def focus(name, args, question="", on_approval=None):
+        if name == "focus":
+            env.wins = [S.Win(22, PAINT.title, PAINT.rect, True), S.Win(11, VIDEO.title, VIDEO.rect, False)]
+            return "FOCUSED «resim.png - Paint»"
+        return real(name, args, question=question, on_approval=on_approval)
+
+    brain._execute_tool = focus
+    res = t.run("focus", {"window": "Paint"}, None)
+    check(t.mapping.display.index == 2 and "MON 2" in res, f"focus re-targets the display to the window's monitor {res}")
+    check((t.mapping.canvas_w, t.mapping.canvas_h) == canvas, "same canvas: only the mapping changed")
+    res = t.run("ui_tree", {}, None)
+    check("başka monitörde" not in res, "a tool that leaves the front window alone does not re-target")
+
+
+def test_other_monitor_line_names_windows():
+    t, _brain, env = _turn()
+    env.cur = (1200, 700)
+    env.wins = [VIDEO, PAINT]
+    with eyes.collecting():
+        res = t.run("computer", {"action": "screenshot"}, None)
+    check(t.mapping.display.index == 2, "she looks at MON 2 (his video is on MON 1)")
+    check("Diğer monitörler" in res and "MON 1" in res and "«Video - Opera»" in res, f"other-monitor line {res}")
+
+
+def test_desk_wide_shortcut_refused_on_a_shared_desk():
+    t, brain, env = _turn()
+    env.cur = (1200, 700)
+    env.wins = [VIDEO, PAINT]
+    with eyes.collecting():
+        res = t.run("computer", {"action": "key", "text": "super+d"}, None)
+    check(res.startswith("YAPILMADI") and not brain.calls, "Win+D refused while his windows are on another monitor")
+    env.wins = [PAINT]
+    with eyes.collecting():
+        res = t.run("computer", {"action": "key", "text": "ctrl+s"}, None)
+    check(brain.calls and brain.calls[-1][1].get("keys") == "ctrl+s", "a window shortcut is sent")
+    t2, brain2, env2 = _turn()
+    env2.wins = []
+    with eyes.collecting():
+        t2.run("computer", {"action": "key", "text": "super+m"}, None)
+    check(brain2.calls, "no window elsewhere: Win+M is her call")
 
 
 def test_mask_and_fingerprint():
