@@ -552,6 +552,10 @@ def edit_file(path: str, old_text: str, new_text: str) -> str:
         return f"DOSYA DÜZENLEME HATASI: {exc}"
 
 
+SEARCH_DEADLINE_SEC = 8.0   # engineering: a content search never holds a turn longer (live 12-15: home dir = minutes)
+_CLOUD_ONLY = 0x1000 | 0x40000 | 0x400000   # OFFLINE | RECALL_ON_OPEN | RECALL_ON_DATA_ACCESS: reading would download
+
+
 def search_files(pattern: str, path: str = ".", file_glob: str = "*", max_matches: int = 50) -> str:
     try:
         root = _resolve_path(path)
@@ -562,8 +566,18 @@ def search_files(pattern: str, path: str = ".", file_glob: str = "*", max_matche
 
         regex = re.compile(pattern, re.IGNORECASE)
         matches = []
+        deadline = time.monotonic() + SEARCH_DEADLINE_SEC
         for fpath in root.rglob(file_glob or "*"):
+            if time.monotonic() > deadline:
+                head = "\n".join(matches) if matches else "Eşleşme yok (taranan kısımda)."
+                return (f"{head}\n... ({SEARCH_DEADLINE_SEC:.0f} sn sınırı doldu; arama yarım kaldı: daha dar bir klasör "
+                        "ver. Bu araç dosya İÇERİĞİNDE arar; dosya ADI için list_dir / kabuk kullan.)")
             if not fpath.is_file():
+                continue
+            try:
+                if getattr(fpath.stat(), "st_file_attributes", 0) & _CLOUD_ONLY:
+                    continue   # a OneDrive cloud-only file: reading it would download it
+            except OSError:
                 continue
             if any(part in BLOCKED_DIR_PARTS for part in fpath.parts):
                 continue

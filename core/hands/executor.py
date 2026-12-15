@@ -54,7 +54,9 @@ LUCY_PARAGRAPH = (
     "5. EKRAN ELİ: Bir uygulamanın penceresinde yapılacak işi (Paint'te çizmek, bir düğmeye basmak, bir ayarı "
     "değiştirmek, açık dosyaya yazıp kaydetmek) `ekranda_yap` aracına ver: işi kendi sözlerinle, hangi pencerede ve "
     "bitince ne görünmesi gerektiğiyle anlat. Ellerin işi hızlıca yapar, sana kısa bir sonuç satırıyla son ekran "
-    "görüntüsünü getirir; konuşan sensin, sonucu görüntüde gördüğün kadar söyle. Eray bir uygulamada yapılmasını "
+    "görüntüsünü getirir; konuşan sensin, sonucu görüntüde gördüğün kadar söyle. İş açık bir pencerede duruyorsa "
+    "önce dosya, yol ya da pencere aramaya kalkma: hemen `ekranda_yap`'a ver, ellerin pencereyi kendisi bulur ve "
+    "kaydetmeyi uygulamanın kendi yoluyla yapar. Eray bir uygulamada yapılmasını "
     "söylediyse iş orada olur; yer söylemediyse en hızlı kanal kabuk/dosya/`ms-settings:` ya da tarayıcının sayfa "
     "araçlarıdır. Para harcatacak ya da Eray'ın verisini kalıcı silecek bir işi önce ona sor.")
 
