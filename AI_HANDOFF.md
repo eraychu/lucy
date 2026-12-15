@@ -35,6 +35,11 @@
   (hair was stiffness 0.70 / gravity 0), `DemoDirector.cs`; skirt cloth fix: self-collision 0.024 → 0.008 (black
   shards). Run: `bash tools/demo_run.sh` then `python tools/encode_demo.py`. Unity Personal licence re-activated
   (CLI `unity auth login` + `license activate`). **Waiting on his verdict** → port the body to Unity or fix the model.
+  Round 2 after his "videoyu izlemedin mi" (hands in chest, open-hand pointing, jelly skirt): two-bone IK hands
+  with torso/bust keep-out (0 frames inside), finger poses in muscle space (fist/point/open/soft, wagging index),
+  cloth 1.0/0.8/0.35 (settles in ~0.5 s vs 13 wobbles), hair 0.5→0.15 stiffness. Physics bench: `-physics` +
+  `tools/phys_variant.sh`. He said "ne gerekiyorsa yap" toward VTuber physics: next is Magica Cloth 2 (Asset Store,
+  he buys it; I import) for skirt + hair.
 
 ## 2. Order of work (Eray 12-15)
 1. **He uses her; we read his real logs** (`logs/jarvis.log`, `data/usage.json`, her lines) and fix what he felt.
