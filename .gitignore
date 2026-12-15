@@ -49,7 +49,7 @@ config/changelog_history.jsonl
 backups/
 
 # VRM modeli ve büyük ikili dosyalar
-model/
+/model/
 
 # Araç / editör
 node_modules/
