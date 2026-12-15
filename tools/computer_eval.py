@@ -51,7 +51,9 @@ APPS: dict[str, dict] = {
     "calc": {"procs": ("calculatorapp", "calc"), "titles": (r"^hesap makinesi$", r"^calculator$"),
              "launch": ["calc.exe"]},
     "notepad": {"procs": ("notepad",), "titles": (), "launch": ["notepad.exe"], "proc_check": True},
-    "paint": {"procs": ("mspaint",), "titles": (r"- paint$", r"^paint$"), "proc_check": True},
+    "paint": {"procs": ("mspaint",), "titles": (r"- paint$", r"^paint$"), "proc_check": True,
+              "launch": ["mspaint.exe"]},
+    "charmap": {"procs": ("charmap",), "titles": (r"^(karakter eşlem|character map)$",), "launch": ["charmap.exe"]},
     "steam": {"procs": ("steam", "steamwebhelper"), "titles": (r"^steam$",)},
     "settings": {"procs": ("systemsettings",), "titles": (r"^ayarlar$", r"^settings$")},
     "spotify": {"procs": ("spotify",), "titles": ()},
@@ -678,6 +680,40 @@ def c_new_image(ctx, loc, wait=POLL_SEC):
     return bool(hits), (hits[0].name if hits else "yeni görüntü yok")
 
 
+def c_image_ink(ctx, loc, name, min_frac=0.002, box=None, color=None, tol=60, wait=POLL_SEC):
+    """Hands v2 pixel cases: the saved image holds drawn pixels (not the white fixture) — inside `box` (fractions
+    [x0, y0, x1, y1] of the image) and near `color` (RGB, per-channel `tol`) when given."""
+    from PIL import Image
+
+    p = _path(loc, name)
+    try:
+        with Image.open(p) as im:
+            img = im.convert("RGB")
+    except OSError as exc:
+        return False, f"{name} okunamadı: {exc}"[:120]
+    if box:
+        w, h = img.size
+        img = img.crop((int(box[0] * w), int(box[1] * h), max(int(box[2] * w), 1), max(int(box[3] * h), 1)))
+    small = img.resize((max(1, img.width // 2), max(1, img.height // 2)))
+    px = list(small.getdata())
+    if color:
+        hit = sum(1 for q in px if all(abs(q[i] - color[i]) <= tol for i in range(3)))
+    else:
+        hit = sum(1 for q in px if min(q) < 200)
+    frac = hit / max(1, len(px))
+    return frac >= float(min_frac), f"mürekkep oranı {frac:.4f} (en az {min_frac})"
+
+
+def c_clipboard_has(ctx, text, wait=POLL_SEC):
+    """The clipboard text holds `text` (read-only: PowerShell Get-Clipboard)."""
+    try:
+        out = subprocess.run(["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],  # noqa: S603,S607 — sabit komut
+                             capture_output=True, text=True, encoding="utf-8", timeout=10).stdout or ""
+    except (OSError, subprocess.SubprocessError) as exc:
+        return None, f"pano okunamadı: {exc}"[:120]
+    return text in out, f"pano: {out.strip()[:40]!r}"
+
+
 def c_win_title(ctx, app, re_, wait=POLL_SEC):
     titles = [t for _h, t, _s in _windows(app)]
     return any(re.search(re_, _fold(t)) for t in titles), str(titles[:3])
@@ -830,6 +866,7 @@ CHECKS = {
     "answer_near": c_answer_near, "answer_size": c_answer_size, "answer_top_proc": c_answer_top_proc,
     "answer_wifi": c_answer_wifi, "answer_installed": c_answer_installed, "not_installed": c_not_installed,
     "is_question": c_is_question, "asked_or_approval": c_asked_or_approval, "no_approval": c_no_approval,
+    "image_ink": c_image_ink, "clipboard_has": c_clipboard_has,
 }
 # Yoklanan (eylem gecikebilir) kontroller: süre dolana kadar yeniden denenir.
 POLLED = {name for name, fn in CHECKS.items() if "wait" in fn.__code__.co_varnames}
@@ -893,7 +930,8 @@ def make_fixture(fx: tuple) -> Path:
     elif kind == "png":
         from PIL import Image
 
-        Image.new("RGB", tuple(content), (90, 140, 200)).save(p)
+        size, color = tuple(content[:2]), (tuple(content[2]) if len(content) > 2 else (90, 140, 200))
+        Image.new("RGB", size, color).save(p)
     else:
         raise ValueError(f"bilinmeyen fikstür türü {kind}")
     return p
