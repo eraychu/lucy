@@ -270,8 +270,10 @@ def lean_block():
             check(retrieval.profile_card() and len(retrieval.profile_card()) <= retrieval.CARD_MAX_CHARS + 120, "card bounded")
             check("Alışkanlıkları" in static and "Oynuyor." not in static, "card: a habit is named, its day-note description is not")
             for needle in ("KESİN KURAL", "Hislerinin nedeni yalnız burada", "Bırakmak senin elinde", "konuşma tanıma sisteminin",
-                           "Ekran arka plandır", "[YETENEK ENVANTERİ"):
+                           "Ekran arka plandır", "Köşeli başlıklı notlar"):
                 check(static.count(needle) == 1, f"static says once: {needle}")
+            # 2026-12-15 talk tuning: no version/tool count, no machine sentence ("yetkim yok") in what she reads
+            check("[YETENEK ENVANTERİ" not in static and "yetkim yok" not in static, "static: no inventory, no machine sentence")
             from core import brain
             with patch("soul.persona.marks_section", return_value="MARKS"):
                 msg = brain._system_message(parts)
@@ -396,7 +398,7 @@ def tool_lane_lean():
             check(len(block) < 0.4 * len(full), f"tool lane: far smaller than the full block ({len(block)} vs {len(full)})")
             check(parts[1] == bc.TOOL_SYSTEM_ADDON.strip() and parts[0] == golden["tool"]["parts"][0], "tool lane: the same persona and addon")
             check(parts[2:4] == golden["tool"]["parts"][2:4] and parts[4].startswith("[SABİT BİLGİLER"), "voice part, directive, then the fixed facts")
-            check(static.count("KESİN KURAL") == 1 and "[ERAY KARTI" in static and "[YETENEK ENVANTERİ" in static, "rules, card, inventory: static, once")
+            check(static.count("KESİN KURAL") == 1 and "[ERAY KARTI" in static and "[YETENEK ENVANTERİ" not in static, "rules, card: static, once; no inventory")
             for needle in ("LUCY BİLİNÇ ANLIK", "[ÖNCEKİ KONUŞMALARIN ÖZETİ]", "KESİN KURAL", "[YETENEK ENVANTERİ", "Bağlantılar",
                            "İskenderun'da yaşıyor, yazılımcı"):
                 check(needle not in block, f"tool lane block leaves out: {needle}")

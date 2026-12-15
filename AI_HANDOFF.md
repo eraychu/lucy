@@ -12,7 +12,12 @@ from his real requests and push the done-rate up) and **Bet 1's memory writer** 
 Each bet: where it stands, what "great" looks like (the proof bar), the next big move.
 
 ### Bet 1 — She talks like someone who truly knows him
-- **Now:** compact persona from his blind picks (17k → 4.5k chars), lean prompt, memory cleaned (backup
+- **12-15 talk tuning (Eray: "gerçekten orada yaşayan birisi ... yapmacık istemiyorum"):** persona rewritten (warm
+  under the tsundere, reaction first, no joke hunting, no closing extra sentence, inner notes never spoken as
+  "kayıtlarımda"); lean static rules in human words, capability inventory out. 24 of his real chat turns, two blind
+  judges: new 14-10 (Sonnet), 13-11 (Opus) over today's. Lessons: a quoted phrase in the persona ("sus ya") became a
+  tic (7/24); few-shot examples were copied. Bench + judge sheets: `Jarvis-wt/bench/talk1215`. Built, **not verified**.
+- **Before that:** compact persona from his blind picks (17k → 4.5k chars), lean prompt, memory cleaned (backup
   `backups/memory/jarvis-pre-cleanup-2026-12-15.db`), quiet mode (`yasam.v1` off: she never speaks first; mood rhythm
   stays). All built, **not verified** in his use.
 - **Great:** on a blind replay of his real turns she wins over bare Claude every time; a week of his logs has zero

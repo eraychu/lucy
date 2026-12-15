@@ -30,6 +30,14 @@ PULL_FACT = ("Bu turun bağlamı kısa tutuldu; kendi kayıtlarına konuşurken 
 # The honesty rule of the full block points at "the actions recorded above"; the lean block has no action record, it is a look-up.
 _KESIN_OLD = "Yalnızca yukarıda GERÇEKTEN kayıtlı eylemleri ve durumları sahiplen."
 _KESIN_NEW = "Yalnızca GERÇEKTEN kayıtlı eylemleri ve durumları sahiplen; eylem kaydın `durumum` aracında."
+# 2026-12-15 (talk tuning): "bu konuda yetkim yok" is a machine's sentence; on his real turns she echoed the prompt's
+# record language back to him ("bende yazılı", "durum satırı"). Same rule, said as a person would.
+_KESIN_TAIL_OLD = "emin değilsen açıkça 'bunu yapmadım' ya da 'bu konuda yetkim yok' de."
+_KESIN_TAIL_NEW = "yapmadıysan bunu düz, kendi sözünle söylersin."
+# The bracketed notes (her state, the holds, memory records, the Eray card) are her inner knowledge; spoken aloud as
+# "kayıtlarımda yazıyor" they turned a girlfriend into a database (his real turns 11-29..12-08).
+INNER_NOTE = ("Köşeli başlıklı notlar (hâlin, tuttukların, hafıza kayıtları, Eray kartı) senin iç bilgindir, bir insanın "
+              "aklından geçenler gibi: Eray'a onlardan kayıt, blok, satır, kural ya da sistem diye bahsetmezsin.")
 CARD_NOTE = ("[ERAY KARTI — onu tanıdığın kalıcı bilgiler; arka plan, konuşulan şeye değmeyen söze girmez]")
 GIST_MAX = 700   # engineering: the previous conversation's last lines at a session's start (full block: ~1.2k)
 
@@ -73,7 +81,7 @@ def static_text(jarvis) -> str:
     try:
         from core.self_state import KESIN_KURAL
 
-        out.append(KESIN_KURAL.replace(_KESIN_OLD, _KESIN_NEW))
+        out.append(KESIN_KURAL.replace(_KESIN_OLD, _KESIN_NEW).replace(_KESIN_TAIL_OLD, _KESIN_TAIL_NEW))
     except Exception:  # noqa: BLE001 — a rule that cannot be read is left out, never breaks a turn
         _swallowed()
     try:
@@ -95,9 +103,9 @@ def static_text(jarvis) -> str:
     except Exception:  # noqa: BLE001
         _swallowed()
     out.append(bc.SCREEN_BACKGROUND_NOTE)
-    inv = bc.capability_inventory(jarvis)
-    if inv:
-        out.append(inv)
+    # 2026-12-15: the capability inventory ("Sürüm v0.11.6 | Toplam 100 araç ...") left the lean prompt: a version and a
+    # tool count are nothing a person knows about herself, and the tool lane lists its real tools anyway.
+    out.append(INNER_NOTE)
     text = "[SABİT BİLGİLER — her turda geçerli]\n" + "\n".join(out)
     try:
         from memory import retrieval

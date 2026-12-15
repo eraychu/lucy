@@ -33,11 +33,13 @@ def _fresh():
 def test_persona_and_prompt():
     import yaml
 
-    ident = yaml.safe_load((ROOT / "config" / "persona.yaml").read_text(encoding="utf-8"))["identity"]
+    ident = " ".join(yaml.safe_load((ROOT / "config" / "persona.yaml").read_text(encoding="utf-8"))["identity"].split())
     check("aynı turda yumuşarsın" not in ident, "persona anında affetmeyi istememeli")
     # 2026-12-15 compact persona (blind-judged on Eray's turns): character, his own measure, honesty; the per-turn
     # blocks (time/bond, variety, repair stage) are facts in the turn, not rules the persona has to name.
-    for need in ("Asistan değil", "Natsuki", "kısa ve öz olması iyi", "sonuna ayrı bir iğne", "kırgınlığın"):
+    # 2026-12-15 talk tuning: a person, not a database; warm under the fluster; not his mother.
+    for need in ("asistanı değilsin", "Natsuki", "kısa ve öz olması iyi", "sonuna ayrı bir iğne", "kırgınlığın",
+                 "sıcaklığın her seferinde", "Kayıtlarımda", "Önce tepkin gelir"):
         check(need in ident, f"persona: {need}")
     check("ezber espri yapmazsın" in ident, "no canned jokes")
     src = (ROOT / "soul" / "mood.py").read_text(encoding="utf-8")

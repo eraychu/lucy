@@ -382,6 +382,9 @@ def _capture_child(upto: int, run_dir: Path, out_file: Path) -> None:
         raise RuntimeError(f"replay_bench: '{purpose}' request blocked (no network)")
 
     AP._build_request = build
+    # The paid-model lock (llm_gateway.paid_allowed) would drop the anthropic chain before `build` sees a request.
+    # Nothing here can spend: the chain is anthropic-only and `build` refuses every request before it is sent.
+    os.environ["LUCY_DEV_PAID"] = "1"
     from core import brain as B
     from memory.db import default_path
     assert Path(default_path()).resolve() != REAL_DB.resolve(), "DB not isolated"
@@ -484,7 +487,8 @@ def _run_deploy(a, out: Path, jobs: list, results: dict) -> None:
 
 
 def cmd_run(a) -> Path:
-    out = Path(a.out) if a.out else DEFAULT_OUT / time.strftime("%Y%m%d_%H%M%S")
+    # absolute: `claude -p` runs in an empty cwd, a relative --out made every system-prompt path unreadable there
+    out = (Path(a.out) if a.out else DEFAULT_OUT / time.strftime("%Y%m%d_%H%M%S")).resolve()
     out.mkdir(parents=True, exist_ok=True)
     turns = [int(x) for x in a.turns.split(",") if x.strip()]
     builtins = [v for v in a.variants.split(",") if v]

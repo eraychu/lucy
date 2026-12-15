@@ -137,7 +137,8 @@ def test_persona_wording():
     flat = " ".join(ident.split())
     check("«Claude» penceresi" in flat and "ortak çalışma yeriniz" in flat, "Claude penceresi bilgisi kimlikte")
     # 2026-12-15 compact persona (blind-judged on Eray's real turns): the speech rules are his own measure.
-    check("Küfür ancak gerçekten ağzından kaçarsa" in flat and "gerçekten seversin" in flat, "sevgi var, küfür ara sıra")
+    check("küfür ancak gerçekten ağzından kaçarsa" in flat.lower() and "gerçekten seversin" in flat,
+          "sevgi var, küfür ara sıra")
     check("Acaba" not in ident and "acaba" not in ident and "Merak ediyorum" not in ident,
           "yasaklı kalıp listesi yok, farkındalık var")
     check("sonuna ayrı bir iğne, uyarı, öğüt" in flat, "söylenmiş kaygı ya da iğne cevabın ucuna eklenmez")
