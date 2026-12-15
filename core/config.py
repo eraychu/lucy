@@ -44,7 +44,10 @@ SETTINGS: dict[str, Setting] = {
     "llm.brain_model": Setting(str, "bedrock:eu.anthropic.claude-sonnet-4-6",
                                "Lucy's brain: what Eray hears and sees (chat, tool lane, live, diary, eyes). `provider:model`, "
                                "comma-separated = fallback order", env="LUCY_BRAIN"),
-    "llm.cheap_model": Setting(str, "deploy:deepseek-ai/deepseek-v4.1-flash-1214",
+    # 1017, not 1214 (Eray 2026-12-15 "1017'ye geç"): measured on Deploy the same minute, a one-word answer took
+    # 0.7-1.1 s on 1017 and 4.9-10 s on 1214 (released 12-14, everyone on it); 1017 sees screenshots too (1.3-2.2 s).
+    # Re-measure 1214 before moving back. The red-line judge keeps its own measured chain (config/agents.json).
+    "llm.cheap_model": Setting(str, "deploy:deepseek-ai/deepseek-v4.1-flash-1017",
                                "Cheap model: understanding and background work, first backup of the brain. Empty = the brain",
                                env="LUCY_CHEAP"),
     "llm.daily_budget_usd": Setting(float, 0.0, "Günlük yumuşak çizgi ($) için İSTEĞE BAĞLI sabit değer. 0 (varsayılan) = YÜZEN çizgi: (aylık tavan − bu ayın bugüne kadarki harcaması) ÷ ayın kalan günü (bugün dahil); ağır bir gün sonraki günleri biraz sıkar, hafif gün gevşetir. > 0 = sabit çizgi (üzerine yazar); < 0 = kapalı. Aşılınca EKONOMİ MODU (zayıf modele düşmeden): Lucy kendiliğinden daha seyrek bakar, isteğe bağlı değerlendirmeler (tanıma) bekler; Eray'in sohbeti ve kırmızı çizgi hakemi aynen sürer", env="JARVIS_LLM_DAILY_BUDGET_USD"),
@@ -201,7 +204,7 @@ SETTINGS: dict[str, Setting] = {
     "kirmizi_cizgi.gui_hizli": Setting(bool, True, "Eray'ın istediği işte sıradan masaüstü girdi adımı (tık, yazı, tuş) yargıca sorulmaz; yalnız ödeme alanı/çerçevesi, Gezgin silmesi ve terminal Enter yapısal çizgi kalır, gerisi Lucy'nin kendi muhakemesi (Eray 12-15: 'her hareket güvenlik taramasından geçmesin'; geri alma bayrağı)"),
     # Hands v2 (core/hands, docs/HANDS_V2_DESIGN.md): the native Anthropic computer tool for a brain that can see.
     "hands.executor": Setting(bool, True, "Pencerede yapılan GUI işini Lucy `ekranda_yap` ile yalın bir yürütücüye verir (kendi kısa istemi, az araç, düşük effort, toplu eylem); kapalıyken Lucy `computer` aracını kendisi kullanır (geri alma bayrağı)"),
-    "hands.executor_model": Setting(str, "deploy:deepseek-ai/deepseek-v4.1-flash-1214", "Yürütücünün modeli (`provider:model`); boş = beynin görebilen modeli (Bedrock Sonnet). Varsayılan DeepSeek V4.1 Flash 1214 (görüntü görür, ucuz, hızlı; ağ geçidi zinciri Sonnet'e düşer)"),
+    "hands.executor_model": Setting(str, "deploy:deepseek-ai/deepseek-v4.1-flash-1017", "Yürütücünün modeli (`provider:model`); boş = beynin görebilen modeli (Bedrock Sonnet). Varsayılan DeepSeek V4.1 Flash 1214 (görüntü görür, ucuz, hızlı; ağ geçidi zinciri Sonnet'e düşer)"),
     "hands.backend": Setting(str, "cua", "Yürütücünün elleri: `cua` = Cua Driver (arka planda UIA, tek çağrıda adım listesi, Eray'ın faresini/odağını almaz); `pixel` = eski ekran görüntüsü + tek piksel eylemi döngüsü (sürücü yoksa kendiliğinden pixel)"),
     "hands.computer_tool": Setting(bool, True, "Görebilen beyin (Claude 4.6) ekran işlerini yerel `computer` aracıyla yapar: ekran görüntüsü koordinatında tık/yazı/tuş/kaydırma/sürükleme/zoom, her eylemden sonra taze görüntü; eski see_screen/ızgara araçları o turda gizlenir (geri alma bayrağı)"),
     "hands.uia_settle_sec": Setting(float, 0.35, "UIA desen çağrısından sonra ön pencereyi izleme süresi (sn): bazı uygulamalar kendi penceresini çağrı döndükten SONRA öne alır (WinForms, canlı prova 2026-12-15); izlenmezse odak Eray'a geri verilemez; mühendislik sınırı (ADR-044)"),

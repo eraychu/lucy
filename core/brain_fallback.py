@@ -54,7 +54,8 @@ FREE_CANDIDATES: list[tuple[str, str, str]] = [
 # requests, so his turns keep them.
 _BACKGROUND_FIRST = ("gemini", "groq")
 # Display names of known paid pairs (any other pair: "model (provider)"; a Bedrock Claude id is named by its family).
-_LABELS = {("deploy", "deepseek-ai/deepseek-v4.1-flash-1214"): "DeepSeek V4.1 Flash (Deploy)"}
+_LABELS = {("deploy", "deepseek-ai/deepseek-v4.1-flash-1214"): "DeepSeek V4.1 Flash (Deploy)",
+           ("deploy", "deepseek-ai/deepseek-v4.1-flash-1017"): "DeepSeek V4.1 Flash 1017 (Deploy)"}
 
 PROBE_SEC = 240.0        # engineering: how soon a backup period first re-checks Claude (one tiny call); doubles per failure
 PROBE_MAX_SEC = 1800.0   # ... up to this (slice 6h)

@@ -560,7 +560,7 @@ def _strip_cache_marks(messages: list) -> list:
 # DeepSeek V4.1 Flash 1214+ reads pictures and is trained for computer use (DeepSeek 2026-12-14; api-docs.deepseek.com
 # guides/computer_use): its screenshots go through as `image_url` parts. Live probe 12-15 on Deploy: a screenshot inside a
 # tool result accepted, ~1.1k prompt tokens, 3.5 s to the first action.
-SEEING_MODELS = ("deepseek-v4.1-flash-1214", "deepseek-flash")
+SEEING_MODELS = ("deepseek-v4.1-flash-1214", "deepseek-v4.1-flash-1017", "deepseek-flash")   # 1017: probed 12-15, sees
 
 
 def model_sees(provider: str, model: str) -> bool:

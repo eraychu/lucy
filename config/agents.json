@@ -9,6 +9,10 @@
    ],
    [
     "deploy",
+    "deepseek-ai/deepseek-v4.1-flash-1017"
+   ],
+   [
+    "deploy",
     "deepseek-ai/deepseek-v4.1-flash-1214"
    ],
    [
