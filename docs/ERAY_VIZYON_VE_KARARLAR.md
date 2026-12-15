@@ -162,6 +162,11 @@ ships every session, and asks him only about his taste, his money, his red lines
   düşünsün" (don't ask on every simple delete; let her judge what needs asking); learning stays revisable
   ("değişebilir şekilde"); the judge reasons as her identity/relationship, never her mood, and never "yapıyorum deyip
   yapamama" (says she does it and can't). Her own goal never deletes his files.
+- **Speed over per-step scanning (12-15):** "her hareket güvenlik taramasından geçmesin, hızda çok önemli bir faktör"
+  (not every action goes through the security scan; speed matters a lot). Ordinary GUI steps pass with instant
+  structural checks only; the red lines (confirm dialogs, Recycle Bin, payment fields, deletes, terminal lines) keep
+  their check; the rest is her own judgment. Goal stated the same day: "nihai şekilde ... en iyi şekilde bilgisayarı
+  kullanabilecek Lucy" (the final form: the Lucy who uses the computer best) — end state, not patches.
 - **Security beyond destruction is not urgent (11-22, 12-12):** "yıkım dışındaki güvenlik açıkları aciliyetimiz değil
   … hâlâ bir yere yayınlamıyoruz" (gaps other than destruction aren't urgent; we're not publishing her) and
   "güvenlik açıklarının acelesi yok önemli olan önce lucy'nin bitmesi" (no rush; finishing Lucy comes first). Holes are

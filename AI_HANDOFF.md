@@ -32,8 +32,13 @@ Each bet: where it stands, what "great" looks like (the proof bar), the next big
   patches. Then a replay-bench round on fresh turns.
 
 ### Bet 2 — She does his work
-- **Now:** focus-free named-control hands on by default; tool lane lean; `tools/work_eval.py` exists (paid — runs on
-  Deploy; at most one per day, cost stated).
+- **Now:** Hands v2 built (12-15, `docs/HANDS_V2_DESIGN.md`): native `computer_20251124` tool on Bedrock Sonnet 4.6
+  (probe verified), fixed 1429x804 canvas per monitor, screenshot after every action, zoom, `switch_display`, actions
+  run through her existing hands + red line. Ordinary GUI steps skip the judge (Eray: speed); confirm dialogs and the
+  Recycle Bin stay judged (`kirmizi_cizgi.gui_hizli` rollback, `hands.computer_tool` rollback). Local per-step cost
+  ~1.37 s → ~0.26 s. **Built, not verified live.** Focus-free named-control hands stay; `tools/work_eval.py` (no GUI).
+- **Proof next:** `python -m tools.computer_eval --run --set pixel` (Paint/charmap, real desktop, paid ~$5, needs
+  Eray's PC free) with `hands.computer_tool` off then on; then his real use.
 - **Great:** ≥90% of his real spoken requests (web info, files/folders, installs, settings, game settings, window
   layout) done end to end on the first try, reported in one line.
 - **Next:** mine his real requests from logs into a free bench; measure done / not done; kill the biggest failure class.
