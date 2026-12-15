@@ -23,8 +23,40 @@ def _hazir(fn: str, izinli: tuple):
         from tools import input_hands
 
         kw = {k: v for k, v in (args or {}).items() if k in izinli}
-        return getattr(input_hands, fn)(**kw, cancel_event=getattr(b, "cancel_event", None))
+        own_esc = _sends_escape(kw)
+        if own_esc:   # her own Escape must not read as Eray's emergency stop (core/brain_util._is_esc_pressed)
+            from core.brain_util import note_own_escape
+
+            note_own_escape()
+        try:
+            return getattr(input_hands, fn)(**kw, cancel_event=getattr(b, "cancel_event", None))
+        finally:
+            if own_esc:
+                note_own_escape()
     return yurut
+
+
+def _sends_escape(kw: dict) -> bool:
+    """Do these arguments press Escape (`keys` of press_keys, a key/hold/down step of input_sequence)? Name recognition
+    of her own call, not a decision."""
+    from tools import input_hands
+
+    def has(v) -> bool:
+        combos, err = input_hands.parse_combos(v)
+        return not err and any(k.name == "escape" for c in combos for k in c.keys)
+
+    if "keys" in kw and has(kw["keys"]):
+        return True
+    steps = kw.get("steps")
+    if isinstance(steps, str):
+        import json
+
+        try:
+            steps = json.loads(steps)
+        except ValueError:
+            return False
+    return isinstance(steps, list) and any(isinstance(s, dict) and any(k in s and has(s[k]) for k in ("key", "hold", "down"))
+                                           for s in steps)
 
 
 ARACLAR = (

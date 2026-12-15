@@ -198,6 +198,8 @@ SETTINGS: dict[str, Setting] = {
     # Odaksız eller (tools/uia_hands.py, FOCUS_FREE_HANDS_DESIGN): adlandırılmış öğe önce UIA deseniyle (Invoke / Toggle /
     # Select / SetValue ...) işlenir; imleç, odak ve pano alınmaz. Canlı provadan geçene kadar KAPALI.
     "hands.focus_free": Setting(bool, True, "click_ui_element / type_into_ui_element önce UIA deseniyle (imleç, odak ve pano almadan) çalışır, olmazsa imleç-geri-koyan tık / giriş eli; kapalıyken eski pyautogui yolu (geri alma bayrağı; canlı prova 2026-12-15 geçti, AÇIK)", prefs=True),
+    # Hands v2 (core/hands, docs/HANDS_V2_DESIGN.md): the native Anthropic computer tool for a brain that can see.
+    "hands.computer_tool": Setting(bool, True, "Görebilen beyin (Claude 4.6) ekran işlerini yerel `computer` aracıyla yapar: ekran görüntüsü koordinatında tık/yazı/tuş/kaydırma/sürükleme/zoom, her eylemden sonra taze görüntü; eski see_screen/ızgara araçları o turda gizlenir (geri alma bayrağı)"),
     "hands.uia_settle_sec": Setting(float, 0.35, "UIA desen çağrısından sonra ön pencereyi izleme süresi (sn): bazı uygulamalar kendi penceresini çağrı döndükten SONRA öne alır (WinForms, canlı prova 2026-12-15); izlenmezse odak Eray'a geri verilemez; mühendislik sınırı (ADR-044)"),
     "hands.uia_call_wait_sec": Setting(float, 2.0, "UIA desen çağrısının sonucunu bekleme süresi (sn); Invoke modal diyalog açan bir düğmede çağrıyı tutar, süre dolunca sonuç 'çağrı sürüyor' olgusunu söyler; mühendislik sınırı (ADR-044)"),
     "hands.setvalue_max_chars": Setting(int, 20000, "UIA SetValue ile tek seferde yazılacak en büyük değer (karakter); üstü klavye yoluna düşer; mühendislik sınırı (ADR-044)"),

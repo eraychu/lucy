@@ -1076,7 +1076,10 @@ class ToolExecutorMixin:
         traced, shown or sent here; None = no look ahead (sensitive window, a brain that cannot take images, capture
         failed): the turn then runs as before and she calls `see_screen` herself."""
         from core.turn import eyes
+        from core.hands import computer_tool
 
+        if computer_tool.brain_model():   # Hands v2: the computer tool's canvas, no grid (one coordinate system)
+            return computer_tool.look_ahead_capture(question)
         model = eyes.brain_vision_model()
         if not model:
             return None
@@ -1104,6 +1107,11 @@ class ToolExecutorMixin:
         marked as a look that already happened."""
         if not got:
             return None
+        if got.get("hands"):   # the canvas look of the computer tool (core/hands): this turn's session carries it
+            from core.hands import computer_tool
+
+            turn = computer_tool.current()
+            return turn.adopt_look(got) if turn is not None else None
         look = got["look"]
         text = self._look_text(look, got.get("window") or "", got.get("tree") or "")
         if _redline_on():

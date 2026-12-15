@@ -136,11 +136,15 @@ def _has_picture(msg: Any) -> bool:
         isinstance(p, dict) and p.get("type") == "image_url" for p in c)
 
 
-def trim_old(messages: list, keep: int = KEEP_PICTURES) -> int:
+def trim_old(messages: list, keep: int = KEEP_PICTURES, batch: int = 0) -> int:
     """Replace the pictures of all but the newest `keep` picture-carrying tool messages by a one-line note. Returns how
     many messages were trimmed. (A change inside the prefix makes the next request re-write what follows it, which is
-    why it only happens once pictures have piled up.)"""
+    why it only happens once pictures have piled up.) `batch` > 0 (Hands v2: a picture after every action): nothing is
+    trimmed until more than `keep + batch` pile up, then down to `keep` at once, so the cached prefix stays byte-identical
+    between batches instead of changing every step."""
     idx = [i for i, m in enumerate(messages) if _has_picture(m)]
+    if batch > 0 and len(idx) <= keep + batch:
+        return 0
     trimmed = 0
     for i in idx[:-keep] if keep > 0 else idx:
         old = messages[i]

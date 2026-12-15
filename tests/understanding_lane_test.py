@@ -267,7 +267,8 @@ def _patched(fn):
          patch("core.emotion_sync.push"), \
          patch("core.agents.critic.evaluate"), \
          patch("core.agents.observer.attach"), \
-         patch("core.agent_events.emit"):
+         patch("core.agent_events.emit"), \
+         patch("core.hands.computer_tool.brain_model", return_value=""):   # screen-tools path (Hands v2: hands_v2_test)
         out = fn()
         return out, save
 

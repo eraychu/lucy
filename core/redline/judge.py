@@ -323,6 +323,15 @@ def enabled() -> bool:
         return False
 
 
+_ASKED = [0]   # judge calls made by this process (Hands v2 logs the count per pixel step: the judge's cost)
+_ASKED_LOCK = threading.Lock()
+
+
+def asked() -> int:
+    """How many judge calls this process has made (a counter for logs; no decision reads it)."""
+    return _ASKED[0]
+
+
 def _ask(messages: list) -> str | None:
     """Çağrıyı süre sınırıyla yap; hata/zaman aşımı → None. Süre aşılırsa iş parçacığı arka planda biter, sonucu
     kullanılmaz (fail-closed)."""
@@ -331,6 +340,8 @@ def _ask(messages: list) -> str | None:
         if not enabled():
             return None
         fn = _gateway_call
+    with _ASKED_LOCK:
+        _ASKED[0] += 1
     timeout = _timeout()
     box: dict = {}
 

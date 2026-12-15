@@ -1,0 +1,487 @@
+"""Hands v2 capture core: the picture the native `computer` tool sees and the mapping its coordinates go through.
+
+Canvas: ONE fixed picture size for the whole run (16:9, long edge <= 1568, <= 1.15 MP, inside the model tier's visual
+token budget: 1429x804 for Sonnet 4.6). Every monitor is letterboxed into it (never upscaled), so switching monitors
+changes only the mapping, never the declared display size (a new size would rewrite the whole cached prefix).
+
+Mapping: canvas pixel -> desktop pixel through `core/play/frame.py` (`to_desktop` / `to_frame`) on the content area;
+desktop pixels may be negative (a monitor left of / above the primary). A point in the black letterbox margin maps to
+nothing (None), never to a clamped edge.
+
+Capture: her own windows are painted black only where they are NOT already excluded from capture (an excluded window
+is invisible to the grab: the app behind it shows). Settle = two equal fingerprints in a row (cap `SETTLE_CAP_SEC`), not
+a fixed sleep. No grid on the picture.
+
+Every real read (monitors, grab, window rectangles, cursor) runs in the per-monitor-v2 DPI context of
+`tools/hands.BACKEND.dpi()`. The real world sits behind `Env`; tests inject a fake one.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import io
+import math
+import threading
+import time
+from dataclasses import dataclass
+from typing import Any, Callable
+
+from core.jarvis_log import swallowed as _swallowed
+from core.play import frame as _frame
+
+ASPECT = (16, 9)
+MAX_EDGE = 1568            # px: long edge the model takes without a server-side downscale (standard tier)
+MAX_PIXELS = 1_150_000     # px: computer-use guidance for the 4.x tool (about 1.15 MP)
+PATCH = 28                 # one visual token = a 28x28 patch (core/turn/eyes.py)
+SETTLE_CAP_SEC = 1.5       # engineering: longest wait for the screen to stop changing after an action
+SETTLE_GAP_SEC = 0.12      # engineering: between two settle grabs
+JPEG_QUALITY = 85
+MAX_B64 = 3_500_000        # chars: encoded size cap of one picture (same cap as `tools/vision._EYES_MAX_B64`)
+ZOOM_MAX_UPSCALE = 2.0     # a small zoom region is enlarged at most this much (more only blurs)
+WDA_EXCLUDEFROMCAPTURE = 0x11
+UIA_FACT_SEC = 0.5         # engineering: longest wait for the focused-element read of one step
+
+
+def canvas_size(model: str = "") -> tuple[int, int]:
+    """The run's fixed canvas: the largest 16:9 size within the long edge, the pixel cap and the model tier's token budget."""
+    try:
+        from core.turn import eyes
+
+        max_edge, max_tokens = eyes.tier_for(model) if model else eyes.STANDARD_TIER
+    except Exception:  # noqa: BLE001 — the standard tier is the safe floor
+        _swallowed()
+        max_edge, max_tokens = MAX_EDGE, MAX_EDGE
+    aw, ah = ASPECT
+    k = min(min(max_edge, MAX_EDGE) / aw, math.sqrt(MAX_PIXELS / (aw * ah)))
+    while k > 1:
+        w, h = int(aw * k), int(ah * k)
+        if -(-w // PATCH) * -(-h // PATCH) <= max_tokens:
+            return w, h
+        k -= 0.25
+    return aw, ah
+
+
+# ------------------------------------------------------------------ displays and the mapping
+@dataclass(frozen=True)
+class Display:
+    """One monitor in desktop pixels (physical, per-monitor DPI). `index` = `tools/vision.get_monitors` numbering (1 = primary)."""
+    index: int
+    left: int
+    top: int
+    width: int
+    height: int
+    primary: bool = False
+
+    @classmethod
+    def of(cls, m: dict) -> Display:
+        return cls(int(m["index"]), int(m["left"]), int(m["top"]), int(m["width"]), int(m["height"]),
+                   bool(m.get("primary")))
+
+    def contains(self, x: float, y: float) -> bool:
+        return self.left <= x < self.left + self.width and self.top <= y < self.top + self.height
+
+    def label(self) -> str:
+        kind = "ana" if self.primary else ("dikey" if self.height > self.width else "yan")
+        return f"MON {self.index} ({kind}, {self.width}x{self.height}, ({self.left},{self.top}))"
+
+
+@dataclass(frozen=True)
+class Mapping:
+    """Canvas (picture) pixels <-> desktop pixels of one display, letterboxed (centred, never upscaled)."""
+    canvas_w: int
+    canvas_h: int
+    display: Display
+
+    @property
+    def scale(self) -> float:
+        d = self.display
+        return min(1.0, self.canvas_w / max(1, d.width), self.canvas_h / max(1, d.height))
+
+    @property
+    def content(self) -> tuple[int, int]:
+        s, d = self.scale, self.display
+        return (max(1, min(self.canvas_w, round(d.width * s))), max(1, min(self.canvas_h, round(d.height * s))))
+
+    @property
+    def offset(self) -> tuple[int, int]:
+        cw, ch = self.content
+        return (self.canvas_w - cw) // 2, (self.canvas_h - ch) // 2
+
+    def frame(self) -> _frame.Frame:
+        cw, ch = self.content
+        d = self.display
+        return _frame.Frame(jpeg=b"", width=cw, height=ch, left=d.left, top=d.top, crop_w=d.width, crop_h=d.height,
+                            monitor=d.index)
+
+    def to_desktop(self, x: Any, y: Any) -> tuple[int, int] | None:
+        """Canvas point -> desktop point; None when it lies outside the monitor's picture (letterbox margin, off canvas)."""
+        try:
+            fx, fy = float(x) - self.offset[0], float(y) - self.offset[1]
+        except (TypeError, ValueError):
+            return None
+        cw, ch = self.content
+        if not (-1.0 <= fx <= cw and -1.0 <= fy <= ch):
+            return None
+        return _frame.to_desktop(self.frame(), max(0.0, fx), max(0.0, fy))
+
+    def to_canvas(self, dx: float, dy: float) -> tuple[int, int] | None:
+        """Desktop point -> canvas point; None when the point is not on this display."""
+        if not self.display.contains(dx, dy):
+            return None
+        fx, fy = _frame.to_frame(self.frame(), dx, dy)
+        ox, oy = self.offset
+        return (min(self.canvas_w - 1, max(0, int(round(fx + ox)))), min(self.canvas_h - 1, max(0, int(round(fy + oy)))))
+
+    def region_to_desktop(self, x1: Any, y1: Any, x2: Any, y2: Any) -> tuple[int, int, int, int] | None:
+        """Canvas rectangle -> desktop rectangle (l, t, r, b), clipped to the monitor's picture; None when empty."""
+        try:
+            xs = sorted((float(x1), float(x2)))
+            ys = sorted((float(y1), float(y2)))
+        except (TypeError, ValueError):
+            return None
+        ox, oy = self.offset
+        cw, ch = self.content
+        fx0, fx1 = max(0.0, xs[0] - ox), min(float(cw), xs[1] - ox)
+        fy0, fy1 = max(0.0, ys[0] - oy), min(float(ch), ys[1] - oy)
+        if fx1 - fx0 < 1 or fy1 - fy0 < 1:
+            return None
+        f, d = self.frame(), self.display
+        left, top = d.left + int(fx0 / f.sx), d.top + int(fy0 / f.sy)
+        right = min(d.left + d.width, d.left + int(math.ceil(fx1 / f.sx)))
+        bottom = min(d.top + d.height, d.top + int(math.ceil(fy1 / f.sy)))
+        return left, top, max(right, left + 1), max(bottom, top + 1)
+
+
+# ------------------------------------------------------------------ the real world (tests replace it)
+class Env:
+    """Windows. Every method is safe: a failure is a fact (None / "" / an error text), never an exception."""
+
+    def dpi(self):
+        try:
+            from tools import hands
+
+            return hands.BACKEND.dpi()
+        except Exception:  # noqa: BLE001 — no backend (not Windows): no context to enter
+            _swallowed()
+            import contextlib
+
+            return contextlib.nullcontext()
+
+    def now(self) -> float:
+        return time.monotonic()
+
+    def sleep(self, sec: float) -> None:
+        time.sleep(max(0.0, float(sec)))
+
+    def monitors(self) -> list[dict]:
+        from tools import vision
+
+        with self.dpi():
+            return vision.get_monitors()
+
+    def grab(self, display: Display):
+        """PIL image of the whole display at desktop resolution, or an error text."""
+        from tools import vision
+
+        with self.dpi():
+            got = vision._grab_screen("", display.index)
+        if isinstance(got, str):
+            return got
+        shot, span_w, span_h = got[0], int(got[3]), int(got[4])
+        if shot.size != (span_w, span_h):
+            from PIL import Image
+
+            shot = shot.resize((span_w, span_h), Image.LANCZOS)
+        return shot
+
+    def own_windows(self) -> list[tuple[tuple[int, int, int, int], bool]]:
+        """[(desktop rect, excluded from capture)] of her own windows."""
+        out = []
+        try:
+            from body import pet_windows
+
+            with self.dpi():
+                for hwnd in pet_windows.get_own_hwnds():
+                    r = pet_windows.get_window_rect(int(hwnd))
+                    if r is None:
+                        continue
+                    excluded = pet_windows._affinity(int(hwnd)) == WDA_EXCLUDEFROMCAPTURE
+                    out.append(((int(r.left), int(r.top), int(r.right), int(r.bottom)), excluded))
+        except Exception:  # noqa: BLE001
+            _swallowed()
+        return out
+
+    def own_window_at(self, x: int, y: int) -> bool:
+        """Does a click at this desktop point land on one of her own windows (hit test: a transparent pixel of a layered
+        window passes through, as for a real click)?"""
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            from body import pet_windows
+
+            own = {int(h) for h in pet_windows.get_own_hwnds()}
+            if not own:
+                return False
+            u = ctypes.WinDLL("user32")
+            u.WindowFromPoint.argtypes = [wintypes.POINT]
+            u.WindowFromPoint.restype = wintypes.HWND
+            u.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+            u.GetAncestor.restype = wintypes.HWND
+            with self.dpi():
+                hwnd = u.WindowFromPoint(wintypes.POINT(int(x), int(y)))
+                root = u.GetAncestor(hwnd, 2) if hwnd else None   # GA_ROOT
+            return bool(hwnd) and (int(hwnd) in own or int(root or 0) in own)
+        except Exception:  # noqa: BLE001 — unknown: the click is not refused on a guess
+            _swallowed()
+            return False
+
+    def his_window_rect(self) -> tuple[int, int, int, int] | None:
+        """Rectangle of the front window when it is not hers, else of the topmost window that is not hers (z-order: the
+        last one he had in front)."""
+        try:
+            from body import pet_windows
+            from tools import vision
+
+            with self.dpi():
+                rect = vision._foreground_rect()
+                if rect:
+                    return rect
+                wins = pet_windows.list_windows(exclude_hwnds=pet_windows.get_own_hwnds())
+            if wins:
+                w = wins[0]
+                return int(w.left), int(w.top), int(w.right), int(w.bottom)
+        except Exception:  # noqa: BLE001
+            _swallowed()
+        return None
+
+    def front_title(self) -> str:
+        try:
+            from tools.ui_tree import get_context_snapshot
+
+            return str(get_context_snapshot().get("active_window") or "")
+        except Exception:  # noqa: BLE001
+            _swallowed()
+            return ""
+
+    def focus_line(self) -> str:
+        """The focused element as "role «name»" (UI Automation, bounded); "" when it cannot be read quickly."""
+        box: dict = {}
+
+        def work() -> None:
+            try:
+                from core.redline import gui
+
+                oge = gui.UiaOkuyucu().odak()
+                if oge is not None:
+                    box["v"] = f"{oge.rol or 'öğe'} «{(oge.ad or '').strip()[:80]}»"
+            except Exception:  # noqa: BLE001
+                _swallowed()
+
+        th = threading.Thread(target=work, daemon=True, name="hands-odak")
+        th.start()
+        th.join(UIA_FACT_SEC)
+        return box.get("v", "")
+
+    def ocr_start(self, img) -> Callable[[], str | None]:
+        """Local OCR of the shot (no model, no network) beside the encoding; the callable returns its text (None = unread)."""
+        try:
+            from tools import vision
+
+            job = vision._ScreenOcr(img)
+            return job.result
+        except Exception:  # noqa: BLE001
+            _swallowed()
+            return lambda: None
+
+    def cursor(self) -> tuple[int, int] | None:
+        try:
+            from tools import input_hands
+
+            return tuple(input_hands.BACKEND.cursor())
+        except Exception:  # noqa: BLE001
+            _swallowed()
+            return None
+
+    def hand_mark(self) -> Any:
+        """A hand-sense reading to compare with later (None = the sense is not up)."""
+        try:
+            from perception import hand_sense
+
+            return hand_sense.now() if hand_sense.ensure() else None
+        except Exception:  # noqa: BLE001
+            _swallowed()
+            return None
+
+    def hand_untouched(self, mark: Any) -> bool:
+        """True only when the hand sense listened since `mark` and saw no deliberate physical input (unknown = False)."""
+        if mark is None:
+            return False
+        try:
+            from perception import hand_sense
+
+            h = hand_sense.since(mark)
+            return bool(h.available) and not hand_sense.deliberate(h)
+        except Exception:  # noqa: BLE001
+            _swallowed()
+            return False
+
+    def restore_cursor(self, x: int, y: int) -> None:
+        try:
+            from tools import input_hands
+
+            with input_hands._own():   # her own input span: not read as Eray's hand
+                input_hands.BACKEND.move_abs(int(x), int(y))
+        except Exception:  # noqa: BLE001
+            _swallowed()
+
+
+# ------------------------------------------------------------------ shots
+@dataclass
+class Shot:
+    mapping: Mapping
+    native: Any                 # PIL image of the display at desktop resolution, her visible windows masked
+    fp: str
+    b64: str = ""
+    mime: str = "image/jpeg"
+    size: tuple = (0, 0)
+    ocr: str | None = None
+
+
+def displays(env: Env) -> list[Display]:
+    try:
+        return [Display.of(m) for m in env.monitors()]
+    except Exception:  # noqa: BLE001
+        _swallowed()
+        return []
+
+
+def default_display(env: Env, disp: list[Display]) -> Display | None:
+    """The monitor of the last front window that is not hers; else the primary one."""
+    if not disp:
+        return None
+    if len(disp) > 1:
+        rect = env.his_window_rect()
+        if rect:
+            idx = _frame.monitor_for(rect, [{"index": d.index, "left": d.left, "top": d.top,
+                                             "right": d.left + d.width, "bottom": d.top + d.height} for d in disp])
+            hit = next((d for d in disp if d.index == idx), None)
+            if hit is not None:
+                return hit
+    return next((d for d in disp if d.primary), disp[0])
+
+
+def mask_own(img, display: Display, own: list) -> int:
+    """Paint her own windows black where they are visible to the grab (not excluded from capture). Returns how many."""
+    from PIL import ImageDraw
+
+    n = 0
+    draw = None
+    for rect, excluded in own or ():
+        if excluded:
+            continue
+        box = (rect[0] - display.left, rect[1] - display.top, rect[2] - display.left, rect[3] - display.top)
+        if box[2] <= 0 or box[3] <= 0 or box[0] >= img.width or box[1] >= img.height:
+            continue
+        draw = draw or ImageDraw.Draw(img)
+        draw.rectangle([max(0, box[0]), max(0, box[1]), min(img.width, box[2]) - 1, min(img.height, box[3]) - 1],
+                       fill=(0, 0, 0))
+        n += 1
+    return n
+
+
+def fingerprint(img) -> str:
+    """Fingerprint of a shot: a 48x27 greyscale thumbnail in 8 levels, hashed and spelled in letters a-p (digits / hex runs
+    would be masked by `core/loop_fuse.mask`). Same screen -> same text; a changed control or a typed word -> another."""
+    small = img.convert("L").resize((48, 27))
+    data = bytes(p // 32 for p in small.getdata())
+    h = hashlib.sha1(data).hexdigest()[:16]
+    letters = "".join(chr(97 + int(c, 16)) for c in h)
+    return "-".join(letters[i:i + 4] for i in range(0, 16, 4))
+
+
+def grab(env: Env, mapping: Mapping) -> Shot | str:
+    """One grab of the mapped display, her visible windows masked, fingerprinted (no encoding yet)."""
+    img = env.grab(mapping.display)
+    if isinstance(img, str):
+        return img
+    if img is None:
+        return "EKRAN YAKALAMA HATASI: görüntü alınamadı"
+    img = img.convert("RGB") if getattr(img, "mode", "RGB") != "RGB" else img
+    mask_own(img, mapping.display, env.own_windows())
+    return Shot(mapping=mapping, native=img, fp=fingerprint(img))
+
+
+def compose(shot: Shot):
+    """The canvas picture: the display scaled into its content box, black letterbox around it."""
+    from PIL import Image
+
+    m = shot.mapping
+    canvas = Image.new("RGB", (m.canvas_w, m.canvas_h), (0, 0, 0))
+    content = shot.native if shot.native.size == m.content else shot.native.resize(m.content, Image.LANCZOS)
+    canvas.paste(content, m.offset)
+    return canvas
+
+
+def encode(img, quality: int = JPEG_QUALITY) -> str:
+    q = int(quality)
+    while True:
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=q)
+        b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+        if len(b64) <= MAX_B64 or q <= 40:
+            return b64
+        q -= 15
+
+
+def finish(env: Env, shot: Shot, img=None) -> Shot:
+    """OCR the native shot (provenance) beside composing + encoding the picture that is sent."""
+    read = env.ocr_start(shot.native if img is None else img)
+    pic = compose(shot) if img is None else img
+    shot.b64, shot.size = encode(pic), pic.size
+    try:
+        shot.ocr = read()
+    except Exception:  # noqa: BLE001 — unread = opaque (fail closed)
+        _swallowed()
+        shot.ocr = None
+    return shot
+
+
+def settle(env: Env, mapping: Mapping, cap: float = SETTLE_CAP_SEC, gap: float = SETTLE_GAP_SEC) -> Shot | str:
+    """Grab until two grabs in a row have the same fingerprint (the screen stopped changing), at most `cap` seconds."""
+    prev = grab(env, mapping)
+    if isinstance(prev, str):
+        return prev
+    t0 = env.now()
+    while env.now() - t0 < cap:
+        env.sleep(gap)
+        cur = grab(env, mapping)
+        if isinstance(cur, str):
+            return prev
+        if cur.fp == prev.fp:
+            return cur
+        prev = cur
+    return prev
+
+
+def zoom(env: Env, mapping: Mapping, region: Any) -> Shot | str:
+    """A canvas region at native resolution (enlarged at most `ZOOM_MAX_UPSCALE`), fitted into the canvas size."""
+    from PIL import Image
+
+    try:
+        x1, y1, x2, y2 = (float(v) for v in region)
+    except (TypeError, ValueError):
+        return "region [x1, y1, x2, y2] olarak okunamadı"
+    rect = mapping.region_to_desktop(x1, y1, x2, y2)
+    if rect is None:
+        return "bölge monitörün görüntüsünün dışında ya da boş"
+    shot = grab(env, mapping)
+    if isinstance(shot, str):
+        return shot
+    d = mapping.display
+    crop = shot.native.crop((rect[0] - d.left, rect[1] - d.top, rect[2] - d.left, rect[3] - d.top))
+    k = min(ZOOM_MAX_UPSCALE, mapping.canvas_w / crop.width, mapping.canvas_h / crop.height)
+    size = (max(1, int(crop.width * k)), max(1, int(crop.height * k)))
+    pic = crop if size == crop.size else crop.resize(size, Image.LANCZOS)
+    out = Shot(mapping=mapping, native=crop, fp=shot.fp)
+    return finish(env, out, img=pic)

@@ -122,6 +122,7 @@ from core.turn import text_call as _text_call  # noqa: E402 — a tool call writ
 from core.turn import chat_escape as _chat_escape, eyes as _eyes, provenance as _provenance, pull as _pull  # noqa: E402 — chat lane reaches its hands; the look is a picture
 from core.turn import chain as _chain  # noqa: E402 — a round's chained steps: a change after a failed step does not run
 from core.turn import look_ahead as _look_ahead  # noqa: E402 — the look rides with the turn when understanding says "screen"
+from core.hands import computer_tool as _hands_v2  # noqa: E402 — Hands v2: the native computer tool (per turn)
 from core.turn import lean_context as _lean_context  # noqa: E402 — prompt.lean: the chat lane's short turn block (design 2026-12-14)
 from core.turn import trail as _turn_trail  # noqa: E402 — her own record of what her hands did, kept next to her reply
 from core import claudetest as _claudetest  # noqa: E402 — Claude test mode (dev channel flag; personality skipped)
@@ -1195,6 +1196,8 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
             _lane.note_followup_door(cap_plan)   # a clarification's follow-up keeps the stricter door of the first request (S1)
             self._await_mcp()   # C7: first tool turn after boot gets the computer tools (bounded wait)
         tool_defs = self.tool_definitions
+        _htv = _hands_v2.start_turn(self, bool(needs_tools and not manage_only))   # Hands v2: computer tool + diet, this turn only
+        tool_defs = _htv.tools(tool_defs)
         policy_plan, _from_words = None, False
         if needs_tools and not manage_only and tool_defs:
             try:
@@ -1325,6 +1328,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                     request["model"] = _deep   # the chat chain stays behind it as the fallback (llm_gateway.build_chain)
                 if send_tools:   # T8: the same list on every request; closed rounds keep it (prefix cache)
                     request["tools"] = tool_defs
+                    _htv.rewrite(req_messages)   # hints naming see_screen follow her hands (idempotent: cache-stable)
                     request["tool_choice"] = "auto" if can_use_tools else "none"
 
                 if _first_resp is not None:   # the typed chat turn's one call (above): no second request
@@ -1423,12 +1427,8 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                                 _swallowed()
                         used_tool_names.append(t_name)
                         with _eyes.collecting() as _pics:   # a screen look hands its picture to this loop (core/turn/eyes.py)
-                            res = fused_call(fuse, t_name, args, lambda: self._execute_tool(
-                                t_name,
-                                args,
-                                question=message,
-                                on_approval=on_approval,
-                            ))
+                            res = fused_call(fuse, t_name, args, lambda: _htv.run(t_name, args, fuse, question=message,
+                                                                                  on_approval=on_approval))
                         if _pics:
                             tool_images[tc.id] = list(_pics)
                     except Exception as error:
@@ -1487,7 +1487,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                         tc_id, result_text = (tc.id, _skip) if _skip else _run_one_tc(tc)
                         tc_results.append((tc_id, result_text))
                         messages.append(_eyes.tool_message(tc_id, result_text, tool_images.pop(tc_id, None)))
-                _eyes.trim_old(messages)   # older pictures of this turn become a one-line note (cost; the newest stay)
+                _htv.trim(messages)   # older pictures of this turn become a one-line note (cost; the newest stay)
                 _round = [(tc.function.name, _safe_tool_args(tc.function.arguments), str(res or ""))
                           for tc, (_i, res) in zip(batch, tc_results)]
                 turn_calls.extend(_round)
@@ -1507,6 +1507,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                     break
         finally:
             esc_stop_event.set()
+            _htv.close()   # the shared pointer goes back if Eray did not touch it meanwhile
 
         # FAZ 3: Yalnız YAN ETKİLİ araç kullanan turlarda Critic + sınırlı Recovery.
         # Okuma/görme turları (see_screen, watch_context, read_file, web_search) critic'siz

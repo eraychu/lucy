@@ -90,7 +90,9 @@ def patched(fn, extra=()):
                   patch.object(B._mood, "tick_turn"), patch.object(B._mood, "on_user_message", return_value={}),
                   patch.object(B._mood, "emotion_axes", return_value={}), patch.object(B._mood, "on_lucy_reply"),
                   patch("core.emotion_sync.push"), patch("core.agents.observer.attach"),
-                  patch("core.agent_events.emit"), *extra):
+                  patch("core.agent_events.emit"),
+                  # the general tool-loop invariants run the screen-tools path; Hands v2 has its own (hands_v2_test)
+                  patch("core.hands.computer_tool.brain_model", return_value=""), *extra):
             st.enter_context(p)
         save = st.enter_context(patch.object(B, "save_message"))
         st.enter_context(patch.object(BA, "save_message", save))

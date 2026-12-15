@@ -50,12 +50,54 @@ def _norm_tr(text):
 
 
 def _is_esc_pressed():
+    """Eray's emergency stop: Escape held down by a PHYSICAL hand. `GetAsyncKeyState` also sees injected keys, so while
+    her own hands send Escape (`note_own_escape`, Hands v2) a held Escape counts only when the hand sense saw a physical
+    key since (`perception/hand_sense.py` tells physical from injected; unknown = hers)."""
     if sys.platform != "win32":
         return False
     try:
-        return bool(ctypes.windll.user32.GetAsyncKeyState(0x1B) & 0x8000)
+        down = bool(ctypes.windll.user32.GetAsyncKeyState(0x1B) & 0x8000)
     except Exception:
         return False
+    return down and not _own_escape_now()
+
+
+OWN_ESC_GRACE_SEC = 1.0   # engineering: how long after her own Escape a held Escape is taken as hers
+_OWN_ESC = {"until": 0.0, "mark": None}
+
+
+def note_own_escape() -> None:
+    """Her hands are sending Escape now (called before and again after the key): for a short grace a held Escape is hers
+    unless the hand sense sees a physical key press after this moment."""
+    import time
+
+    mark = None
+    try:
+        from perception import hand_sense
+
+        mark = hand_sense.now()   # the sense not up: `since` reports unavailable -> the held Escape is taken as hers
+    except Exception:  # noqa: BLE001
+        mark = None
+    if _OWN_ESC["mark"] is None or time.monotonic() >= _OWN_ESC["until"]:
+        _OWN_ESC["mark"] = mark   # the window opens at the first mark; the second call only extends it
+    _OWN_ESC["until"] = time.monotonic() + OWN_ESC_GRACE_SEC
+
+
+def _own_escape_now() -> bool:
+    import time
+
+    if time.monotonic() >= _OWN_ESC["until"]:
+        return False
+    mark = _OWN_ESC["mark"]
+    if mark is None:
+        return True
+    try:
+        from perception import hand_sense
+
+        h = hand_sense.since(mark)
+        return not (h.available and h.keys > 0)
+    except Exception:  # noqa: BLE001
+        return True
 
 
 # Red line 3 backstop (step 4 task 8): a call signature quarantined this many times in one turn/job is not retried
