@@ -12,7 +12,10 @@ SendInput with the window activated and the pointer possibly moved. This module 
 2. Never while Eray's hands are active. Before a real input the gate waits (engineering limit `MAX_WAIT_SEC`) until his
    physical input has been quiet for `IDLE_SEC` (the hand sense; the input ledger without it). If he stays active nothing
    is injected: the call returns a Turkish FACT for Lucy (she asks him; code never decides what to say to him).
-3. The pointer goes back where it was after a real input (and the front window to his if the call changed it).
+3. The pointer goes back where it was after a real input ONLY when the hand sense saw his hands untouched for the whole call
+   (then the move was ours). If he touched the mouse meanwhile, nothing is restored: snapping the pointer to an old spot
+   under his moving hand is a teleport (Eray 12-16: "mouse'um yakınımda ışınlanıyor"). The same for the front window: it
+   goes back only if it is still the window the call activated.
 
 No keyword rules about apps or words: only "did the driver refuse background" and "are his hands busy" (ADR-043/044/073).
 """
@@ -182,6 +185,8 @@ class Plan:
         self.args, self.refusal, self.real = args, refusal, real
         self.cursor = None
         self.front = 0
+        self.t0 = 0.0
+        self.wid = None
 
 
 def before(name: str, args: dict | None) -> Plan:
@@ -203,7 +208,7 @@ def before(name: str, args: dict | None) -> Plan:
     if not wait_idle():
         return Plan(a, BUSY)
     p = Plan(a, real=True)
-    p.cursor, p.front = cursor_pos(), front_window()
+    p.cursor, p.front, p.t0, p.wid = cursor_pos(), front_window(), time.monotonic(), wid
     print(f"[CUA] GERÇEK GİRDİ (foreground): {name} - Eray'ın elleri boş, imleç sonra geri konur")
     return p
 
@@ -211,10 +216,14 @@ def before(name: str, args: dict | None) -> Plan:
 def after(plan: Plan, name: str, text: str, wid=None) -> None:
     if plan.real:
         try:
-            if plan.cursor is not None and cursor_pos() != plan.cursor:
-                set_cursor(plan.cursor)
-            if plan.front and front_window() != plan.front:
-                refront(plan.front)
+            # only when his physical input stayed quiet for the whole call is a moved pointer / window OUR doing
+            untouched = eray_idle_for(max(IDLE_SEC, time.monotonic() - plan.t0 + 0.2))
+            if untouched:
+                if plan.cursor is not None and cursor_pos() != plan.cursor:
+                    set_cursor(plan.cursor)
+                now_front = front_window()
+                if plan.front and now_front != plan.front and plan.wid is not None and now_front == int(plan.wid):
+                    refront(plan.front)
         except Exception:  # noqa: BLE001
             _swallowed()
     else:

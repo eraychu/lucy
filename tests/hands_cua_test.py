@@ -486,7 +486,16 @@ def test_no_touch_gate():
         CI.cursor_pos = lambda: next(seq, (500, 500))
         r = d.call("run_steps", call)
         check(fake.calls[-1][1]["foreground_fallback"] is True and len(fake.calls) == n + 1, "idle hands: the real input goes through")
-        check(moved == [(10, 20)], f"the pointer is put back where it was: {moved}")
+        check(moved == [(10, 20)], f"our own pointer move is put back: {moved}")
+        # he touched the mouse DURING the call: the pointer is his, nothing is restored (no teleport)
+        moved.clear()
+        seq2 = iter([(10, 20), (500, 500)])
+        CI.cursor_pos = lambda: next(seq2, (500, 500))
+        calls_idle = iter([True, False])           # idle at the gate, touched by the end of the call
+        CI.eray_idle_for = lambda span: next(calls_idle, False)
+        d.call("run_steps", call)
+        check(moved == [], f"his own movement is never undone: {moved}")
+        CI.eray_idle_for = lambda span: state["idle"]
         CI.cursor_pos = orig
         # bring_to_front without a refusal is not sent
         CI.reset()
