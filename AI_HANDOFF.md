@@ -73,12 +73,17 @@ Each bet: where it stands, what "great" looks like (the proof bar), the next big
   (`J_Sec_[LR]_BowTail_01-04`) and the nape ribbon's ends (`J_Sec_[LR]_NapeRibbon_01-04`) are Magica BoneCloth
   (Line, `ribbonPreset` SoftSkirt, `bow.*`/`nape.*` keys in `defaults`) instead of VRM springs; bow ends collide with
   the legs and `MC SkirtCone`, a capsule cone re-fitted after every step to the simulated skirt radius where they hang
-  (`PlaceCone`, `-mcnocone`). **Open, not good yet:** in the twirl the bow ends fly out stiff and horizontal like
-  planks (tried inertia 0.4/0.25, gravity 5-6, angle 0.15 - little change: `Evidence/z_v2e.jpg`); without the cone
-  they sink into the skirt. Next try: more joints or bend in the ribbon mesh's weights is not ours; try
-  `limit` (angle limit ~45 deg), `rootrot`, depth inertia, or a MeshCloth on `V2_BackBowTails`. No v2 video sent
-  yet. After that: the animation system (start with the BN leg-fold fix, then a layered performer: mocap base +
-  procedural life + gaze/lip/emotion, judged against "who is driving her?").
+  (`PlaceCone`). **Fixed 12-15 (late):** the "planks" were a build bug - `tail_ribbon` skinned every ribbon vertex
+  100% to the LAST chain bone (stale loop var), so the tails could never bend. Now: real weights along the chain,
+  bow tails 15 cm / 6 bones, nape 6 bones; in Unity the chain's points collide with the simulated skirt's triangles
+  (Magica mutual collision `syncPartner`, skirt `clothMass` 1), no cone (`-mccone` brings it back), `bowbone.*` /
+  `napebone.*` gravity 6/5, damping 0.2. They hang on the skirt at rest and ride its flare. Dead ends: mesh cloth on
+  the ribbon strip (`-mcribmesh`: crumples), no skirt contact (sinks in). Bench: `bash tools/ribbon_bench.sh <tag>`
+  (`-camback` view; its mesh-baked numbers do NOT see Magica mesh cloth - judge by the strips). Sent
+  `Evidence/lucy_kurdele_once_sonra.mp4`; waiting for his verdict. Eray 12-15: the skirt itself was never broken
+  (same as v1 on the bench); length of the tails is fine if they swing for real. After that: the animation system
+  (start with the BN leg-fold fix, then a layered performer: mocap base + procedural life + gaze/lip/emotion, judged
+  against "who is driving her?").
 - **Model v2 (12-15):** `bash tools/model/build_v2.sh` (Blender 5.3 + VRM add-on, scripted from the untouched
   `model/lucy.vrm`; backups `backups/model_2026-12-15/`) -> `model/lucy_v2/lucy_v2.vrm` (3D satin bows with folds +
   V-cut tails on VRM springs, spiral roses, pearls/crystals, chest bow, black nape bow, fishbone clip, paw band-aid,

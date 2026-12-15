@@ -430,7 +430,9 @@ def tail_ribbon(geo, pts, normals, w0, w1, key, notch, weights_fn, folds=0.0025,
     env = [0.3 + 0.7 * (i / (n - 1)) for i in range(n)]
     rows, uvs = ribbon_rows(pts, bs, ws, normals, n_across=n_across, fold_amp=folds, fold_k=1.5,
                             fold_env=env, v_unit=w0 * 1.6, notch=notch, twist=tw)
-    wts = [[weights_fn(i / (n - 1)) for _ in r] for r in rows]
+    # by row: the old comprehension read the stale loop 'i' (= n-1), so every vertex went 100% to the LAST chain bone
+    # and the tails swung as rigid planks (12-15)
+    wts = [[weights_fn(ri / (len(rows) - 1)) for _ in r] for ri, r in enumerate(rows)]
     geo.add_grid(rows, uvs, key, weights=wts)
 
 
