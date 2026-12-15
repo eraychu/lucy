@@ -110,11 +110,9 @@ def identity(marks: bool = True) -> str:
     işarette yeniden yazdırmasınlar diye ayrı, küçük bir önbellek parçası olarak `marks_section()` ile verilir)."""
     data = _load_raw()
     text = str(data.get("identity") or "")
-    block = irade()
-    if "{irade}" in text:
+    if "{irade}" in text:   # the will block enters only where the identity places it (none since 2026-12-15)
+        block = irade()
         text = text.replace("{irade}", block) if block else text.replace("\n\n{irade}", "").replace("{irade}", "")
-    elif block:
-        text = text.rstrip() + "\n\n" + block
     out = _format(text).strip()
     block_marks = marks_section() if marks else ""
     return f"{out}\n\n{block_marks}" if block_marks else out

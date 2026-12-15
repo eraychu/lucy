@@ -230,8 +230,9 @@ def real_deps(brain: Any, provenance_rec: dict | None, cancel: threading.Event, 
     def _identity() -> str:
         from soul import persona
 
-        # the intro before the first section: who she is, in about 400 tokens (the whole persona is ~5k)
-        return " ".join(str(persona.identity(marks=False)).split("###", 1)[0].split())
+        # who she is and her character: the first two paragraphs of the compact persona (2026-12-15), ~400 tokens
+        paras = [p for p in str(persona.identity(marks=False)).split("###", 1)[0].split("\n\n") if p.strip()]
+        return " ".join(" ".join(paras[:2]).split())
 
     def _judge_usd() -> float:
         from core import metrics

@@ -539,7 +539,8 @@ def persona_katalog():
 
     check(not hasattr(persona, "yasam") and "yasam" not in persona.DEFAULTS,
           "one mind: no hobby catalogue in persona (what she likes is prose in identity)")
-    check("Sevdiğin şeyler" in persona.identity(), "her likes are character prose")
+    # 2026-12-15: her own-life likes left the prompt with the own-life loop (Eray: "kendi hayatı ... çıkarabilirsin").
+    check("Sevdiğin şeyler" not in persona.identity(), "no hobby list in her identity while her own life is off")
 
 
 def kaynak_denetimi():

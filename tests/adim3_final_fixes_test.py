@@ -13,6 +13,7 @@ Ağ yok; sahte saat; tohumlu; birkaç saniye.
 """
 import math
 import os
+os.environ.setdefault("JARVIS_YASAM_V1", "1")   # her own-life loop is off by default since 2026-12-15; this test exercises it
 import sys
 import tempfile
 import threading
@@ -266,9 +267,9 @@ def i4_persona_will():
     from soul import persona
 
     on = persona.identity()
-    check("### 8. İraden" in on and "[tavir:" in on and "[teklif:" in on, "I-4 açık: irade tarifi istemde")
-    check(on.index("### 7.") < on.index("### 8.") < on.index("YETENEK VE DÜRÜSTLÜK"),
-          "I-4 açık: bölüm eski yerinde (7 ile YETENEK arasında)")
+    # 2026-12-15: the will recipe left the prompt with the compact persona (Eray: "bir şeyi asla geri çevirmemeli");
+    # the block stays in persona.yaml and the [tavir:]/[teklif:] tags are still cleaned if a model writes them.
+    check("### 8. İraden" not in on and "geri çevirmezsin" in on, "I-4: no bargaining recipe in her prompt")
     check("{irade}" not in on and "{user}" not in on, "I-4: yer tutucular doldu")
 
 

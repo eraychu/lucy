@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+os.environ.setdefault("JARVIS_YASAM_V1", "1")   # her own-life loop is off by default since 2026-12-15; this test exercises it
 import re
 import sys
 import tempfile

@@ -2,6 +2,7 @@
 shares habituation with `perception.attention`, honours privacy and has no timer/quota. No network; fake clock."""
 import inspect
 import os
+os.environ.setdefault("JARVIS_YASAM_V1", "1")   # her own-life loop is off by default since 2026-12-15; this test exercises it
 import sys
 import tempfile
 import time

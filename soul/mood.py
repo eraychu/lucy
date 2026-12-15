@@ -276,15 +276,9 @@ def _axes(data: dict) -> dict:
 
 def _ritim_hedef(taban: float, now: float) -> float:
     """Enerji hedefini Eray'ın öğrenilmiş ritmine hafifçe çeker (`core/mind/life`). Tek yön: `mood` → `life` okur, `life`
-    mood'u bilmez. Ritim verisi yok / `yasam.v1` kapalı / okuma hatası → `taban` birebir. Tetik değil, yalnız hedef."""
+    mood'u bilmez. Ritim verisi yok / okuma hatası → `taban` birebir. Tetik değil, yalnız hedef. Her own-life loop
+    (`yasam.v1`) does not gate it since 2026-12-15: the rhythm is part of her mood, which Eray keeps."""
     try:
-        from core import config
-
-        try:
-            if not config.get("yasam.v1"):
-                return taban
-        except KeyError:
-            pass  # ayar henüz tanımlı değil: açık say
         from core.mind import life, urges
 
         beklenen = life.expected_liveliness(now)

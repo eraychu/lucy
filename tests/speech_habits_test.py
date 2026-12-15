@@ -134,19 +134,18 @@ def test_persona_wording():
 
     raw = yaml.safe_load((ROOT / "config" / "persona.yaml").read_text(encoding="utf-8"))
     ident = raw["identity"]
-    check("«Claude» penceresi" in ident and "rakibin değil" in ident, "Claude penceresi bilgisi kimlikte")
-    check("küfür" in ident and "tatlı bir kızsın" in ident, "tatlı ama küfür kaçabilir")
-    check("Yarım kalan cümle" in ident, "gevşek konuşma dili serbest")
+    flat = " ".join(ident.split())
+    check("«Claude» penceresi" in flat and "ortak çalışma yeriniz" in flat, "Claude penceresi bilgisi kimlikte")
+    # 2026-12-15 compact persona (blind-judged on Eray's real turns): the speech rules are his own measure.
+    check("Küfür ancak gerçekten ağzından kaçarsa" in flat and "gerçekten seversin" in flat, "sevgi var, küfür ara sıra")
     check("Acaba" not in ident and "acaba" not in ident and "Merak ediyorum" not in ident,
           "yasaklı kalıp listesi yok, farkındalık var")
-    check("[KONUŞMA ÇEŞİTLİLİĞİ]" in ident and "son söylediklerin" in ident, "kendi sesini görür")
-    # chat eval 2026-12-14: "yat artık, yarın dişçi var" rode on reply after reply of unrelated talk
-    check("her cevabının ucuna eklemezsin" in " ".join(ident.split()), "söylenmiş kaygı her cevaba eklenmez")
+    check("sonuna ayrı bir iğne, uyarı, öğüt" in flat, "söylenmiş kaygı ya da iğne cevabın ucuna eklenmez")
+    check("kısa ve öz olması iyi" in flat and "bir iki cümle yeter" in flat, "his own measure: short and to the point")
     old = yaml.safe_load((ROOT / "backups" / "persona" / "persona-pre-5a-2026-11-29.yaml").read_text(encoding="utf-8"))
-    check(raw["irade"] == old["irade"], "inatçılık (İrade bloğu) aynen duruyor")
-    check("Yumuşaman çabuktur" in ident and "yapmamazlık etmezsin" in ident, "çabuk affeder, istediğini yapar")
-    check("kırıldığını bir an belli edersin" in ident and "söner" in ident, "kırgınlığını gösterebilir, söner")
-
+    check(raw["irade"] == old["irade"], "İrade bloğu dosyada aynen duruyor (istemde değil)")
+    check("geri çevirmezsin" in flat and "yaparsın" in flat, "istediğini yapar, söylenebilir ama reddetmez")
+    check("kırgınlığın" in flat, "kırgınlığı gerçek ve tonuna yansır")
 
 def main():
     for fn in (test_variety_sees_templates_and_day_complaints, test_variety_quiet_when_diverse,

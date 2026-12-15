@@ -97,11 +97,23 @@ When credit returns: Eray uses the lean Lucy freely; we read his real logs.
   / Opus 5.5 / GPT-6.2 Sol closed ("not available for this account"): Eray opened a support case + quota request; when
   open, set `BEDROCK_MODEL`. Judge: Deploy DeepSeek 1214 (high) is TRUSTED since `e05ab21` (whole corpus, every gate 0)
   after SISTEM_SILME stopped saying "Eray asked to delete permanently"; Bedrock Sonnet 4.6 not trusted (1/8 missed).
-- Owed: his blind picks on `.superpowers/sdd/2026-12-14-lean-context/BLIND_SHEET_SONNET46_1215.md`; his real use after
-  restart (vision on Sonnet, DSML leaks, judge-reason lines, laughter shadow log).
+- Conversation tuned (this commit): compact persona (identity 17k → 4.5k chars) written from Eray's verbatim rubric and
+  blind picks; blind Opus judge on 33 real turns: compact 114 / tuned 108 / old 104 (of 165), held-out 13 turns too.
+  Will (irade) block no longer in her prompt ("bir şeyi asla geri çevirmemeli"; red lines stay). Own life `yasam.v1`
+  OFF (env `JARVIS_YASAM_V1`), mood and its daily rhythm kept. Variant data: `Jarvis-wt/bench/tune_*`.
+- Memory cleanup on Eray's per-group yes (data, not git): 83 knowledge rows (tests, old dev notes, stale "right now"
+  events, misheard names), all 75 skills, 53 November session summaries withdrawn via `memory.curation` (reversible,
+  logged); fox row corrected (his cat; "kuyruksuz tilki" is his nickname for Lucy). Verified backup
+  `backups/memory/jarvis-pre-cleanup-2026-12-15.db`. Memories (36), impressions, messages untouched.
+- Private GitHub repo `eraychu/lucy` (origin), history scanned clean first; push only on his word. `.venv` (unused),
+  `.vscode`, `GEMINI.md`, `Microsoft/`, `run_2627/` removed (folders to the Recycle Bin).
+- Model switch (`LUCY_BRAIN` / `LUCY_CHEAP`, vision really on Bedrock) is on branch `lucy/s5-modelswitch` (`efba7c7`),
+  NOT merged: Eray said wait.
+- Owed: his real use after restart (new persona + clean memory first; vision after the model-switch merge, DSML
+  leaks, judge-reason lines, laughter shadow log). Next: assistant work, internet info first (bench from his requests).
 
 ## 4. Open questions for Eray
-- Off-machine backup: a private GitHub repo or a disk copy?
+- When to merge `lucy/s5-modelswitch` (his call).
 - Older open items (guest voice authority, money approvals typed-only, downloads list, persona line 126) are listed in
   the archive §0/§3A; not urgent.
 

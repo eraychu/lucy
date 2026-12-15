@@ -14,6 +14,7 @@ import contextlib
 import hashlib
 import json
 import os
+os.environ.setdefault("JARVIS_YASAM_V1", "1")   # her own-life loop is off by default since 2026-12-15; this test exercises it
 import random
 import statistics
 import sys

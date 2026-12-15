@@ -35,10 +35,11 @@ def test_persona_and_prompt():
 
     ident = yaml.safe_load((ROOT / "config" / "persona.yaml").read_text(encoding="utf-8"))["identity"]
     check("aynı turda yumuşarsın" not in ident, "persona anında affetmeyi istememeli")
-    for need in ("[ZAMAN VE BAĞ]", "[KONUŞMA ÇEŞİTLİLİĞİ]", "Zorbalık", "nazlı → yumuşamış → barıştı",   # Eray's 2026-11-26 phone edit dropped "soğuk"
-                 "Asistan değilsin"):
+    # 2026-12-15 compact persona (blind-judged on Eray's turns): character, his own measure, honesty; the per-turn
+    # blocks (time/bond, variety, repair stage) are facts in the turn, not rules the persona has to name.
+    for need in ("Asistan değil", "Natsuki", "kısa ve öz olması iyi", "sonuna ayrı bir iğne", "kırgınlığın"):
         check(need in ident, f"persona: {need}")
-    check("ortak şaka\" uydurmazsın" in ident, "uydurma ortak şaka yasağı")
+    check("ezber espri yapmazsın" in ident, "no canned jokes")
     src = (ROOT / "soul" / "mood.py").read_text(encoding="utf-8")
     check("aynı \"\n            \"turda yumuşa" not in src and "çabuk yumuşa" not in src, "ruh hali satırı hızlı affetme istemez")
 

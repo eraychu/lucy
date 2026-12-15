@@ -173,8 +173,8 @@ def test_persona_maddesi():
     from core.understanding.schema import ERAY_HALLERI
 
     p = yaml.safe_load((ROOT / "config" / "persona.yaml").read_text(encoding="utf-8"))
-    six = p["identity"].split("### 6.")[1].split("### 7.")[0]
-    check("şu anki hâli" in six, "### 6 names the state line")
+    ident = p["identity"]   # 2026-12-15 compact persona: no numbered sections
+    check("yorgun, üzgün ya da dertliyse yumuşarsın" in ident, "her tone follows his state")
     check("yasam" not in p and ERAY_HALLERI, "no hobby catalogue tendencies (her mind reads his state itself)")
 
 
@@ -182,10 +182,8 @@ def test_kalip_yok():
     import yaml
 
     p = yaml.safe_load((ROOT / "config" / "persona.yaml").read_text(encoding="utf-8"))
-    six = p["identity"].split("### 6.")[1].split("### 7.")[0]
-    line = six[six.index("Eray'ın hâline"):]
-    line = line[:line.index("\n  -")] if "\n  -" in line else line
-    check(not re.search(r"\d", line), f"no length cap / numbers in the tone line: {line}")
+    ident = p["identity"]
+    check(not re.search(r"\d+\s*(kelime|cümle|saniye)", ident), "no length cap / numbers in her identity")
     src = (ROOT / "soul" / "affect" / "snapshot.py").read_text(encoding="utf-8")
     check("kelime" not in src.split("HAL_TAZE_SN")[1].split("def _hal_tr")[0], "no word-count style table")
 

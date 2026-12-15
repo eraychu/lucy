@@ -1,5 +1,6 @@
 """C4 Task 2 (ADR-051) — curiosity receptivity, look rolling, habituation, feed. No network; seeded; a few seconds."""
 import os
+os.environ.setdefault("JARVIS_YASAM_V1", "1")   # her own-life loop is off by default since 2026-12-15; this test exercises it
 import sys
 import tempfile
 import time

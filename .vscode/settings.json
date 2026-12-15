@@ -1,8 +1,0 @@
-{
-  "python.analysis.typeCheckingMode": "off",
-  "python.analysis.useLibraryCodeForTypes": true,
-  "python.analysis.extraPaths": [
-    "C:/Users/Eraychu/AppData/Local/Programs/Python/Python312/Lib/site-packages"
-  ],
-  "python.terminal.useEnvFile": true
-}

@@ -655,6 +655,7 @@ work is done it will be presented to Eray on one page (not a priority).
 | 2026-12-15 | Keys: "api okuma yada yazma işini artık sen yap … env'e de senin yazmanı istiyorum" (I read the keys he sends and write .env myself); never echoed, never in git | — |
 | 2026-12-15 | DeepSeek Flash 1214 instead of 1017 ("12.14 versiyonu çıkmış, onu kullan"); focus-free hands on by default after the live rehearsal ("imleç testi, onu da bitir") | — |
 | 2026-12-15 | "deepseek 1214 iyi bir model, maxta kullanabilirsin" / "sürekli yüksekte" / "Evet, düzelt" → Deploy DeepSeek at high (max for background work); after the judged-deletion framing fix it cleared the whole red-line corpus and is a trusted judge (`e05ab21`) | §9 |
+| 2026-12-15 | Order today: conversation first ("konuşmayı hallet", tuned from his blind picks), then assistant work; animation next session. Screen watching wanted like Gemini Live ("hem masaüstümü izliyor hem anında cevap veriyor"); "ekranımda kişisel şeyler yok, sorun yok görsün … imkanlarımız kısıtlı, herşeyi kullanmamız lazım" → free tiers (Gemini free, trains on content) are OK for watching his screen. Plan: local change gate → cheap eye (Gemini Flash-Lite free, Haiku 4.5 on AWS as backup) writes a one-line screen note → one Sonnet look on demand | §9 |
 
 ---
 
@@ -712,3 +713,4 @@ formally adding `mind/turn_control.py`, `mind/bg_events.py`, `mind/console_io.py
   - she may choose not to show an unfinished work (yes);
   - while Eray is there she writes to her own space without asking (yes, once G-SEC is open);
   - to notice poking around, she reads the file paths of open windows (yes).
+| 2026-12-15 | Her own life and inner world off for now, mood and the like kept ("kendi hayatı ve iç dünyasını şuanlık çıkarabilirsin ama ruh hali vs bunlar kişilik için bare minimum şeyler"); she never refuses his requests ("bir şeyi asla geri çevirmemeli"), the two red lines stay. Model change must be a setting, not code ("model değiştirmek sadece api yolu değiştirmekle mümkün olmalı"). Memory cleanup per group (tests, old dev notes, stale events, misheard names, skills, November summaries). Private GitHub repo `eraychu/lucy`; push only on his word. |

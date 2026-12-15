@@ -413,7 +413,8 @@ def persona_irade():
     from soul import persona
 
     on = persona.identity()
-    check("reddetmek senin kararın" in on and "hiçbir zaman" in on, "iki cümle istemde")
+    # 2026-12-15 (Eray: "bir şeyi asla geri çevirmemeli"): the compact persona has no refusal right; she grumbles but does it.
+    check("geri çevirmezsin" in on and "reddetmek senin kararın" not in on, "no refusal right in her identity")
     check("[ret:" not in persona.irade(), "etiket sözleşmesi yalnız teklif satırında (dinamik)")
 
 

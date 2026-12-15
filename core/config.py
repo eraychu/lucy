@@ -106,8 +106,10 @@ SETTINGS: dict[str, Setting] = {
     "tanima.kitap_kayit": Setting(int, 120, "Tanisiklik defteri kayit siniri (muhendislik degeri)"),
     "tanima.kitap_karakter": Setting(int, 6000, "Defterde degerlendirme istemi icin tutulan toplam satir metni (muhendislik)"),
     "tanima.tekrar_pencere_sn": Setting(float, 20.0, "Ayni sozun yeniden anlasilmasi tekrar penceresi (sn; muhendislik)"),
-    "yasam.v1": Setting(bool, True, "Kendi hayatı (tek zihin, ADR-065): kendiliğinden ne yapacağına yaşam döngüsü "
-                        "(core/mind/self_loop) karar verir; kapalıyken Lucy kendiliğinden hiçbir şey başlatmaz (sigorta)"),
+    # Off by default since 2026-12-15 (Eray: "kendi hayatı ve iç dünyasını şuanlık çıkarabilirsin"; mood and hurt stay).
+    "yasam.v1": Setting(bool, False, "Kendi hayatı (tek zihin, ADR-065): kendiliğinden ne yapacağına yaşam döngüsü "
+                        "(core/mind/self_loop) karar verir; kapalıyken Lucy kendiliğinden hiçbir şey başlatmaz (sigorta)",
+                        env="JARVIS_YASAM_V1"),
     "yasam.kapi_haiku": Setting(bool, False, "YEDEK anahtar (varsayılan KAPALI): açıkken yaşam döngüsünün Sonnet uyanışından önce küçük bir istemle `claude-haiku-5-5` yalnızca \"burada dikkat edilecek bir şey var mı\" diye evet/hayır der; hayırsa Sonnet çağrılmaz. Eray'a söylenen/yazılan her şey Sonnet'ten gelir; Eray'ın doğrudan istekleri, ona borçlu olduğu cevaplar ve görev motoru bu kapıdan geçmez. Her karar günlüğe `ucuz_kapi` olarak yazılır", env="JARVIS_YASAM_KAPI_HAIKU"),
     "yasam.kapi_golge": Setting(float, 0.1, "Ucuz kapı hayır dediğinde, kapının neyi gizlediğini görmek için bu olasılıkla (0-1) yine de Sonnet uyanışı çalışır ve günlüğe `golge` diye işaretlenir (sayaç/saat değil, olasılık)", env="JARVIS_YASAM_KAPI_GOLGE"),
     # Y2 (ADR-059): Lucy's own space. Fuse only (no legacy path); the root is env-only (no prefs: Lucy cannot move

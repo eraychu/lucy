@@ -107,7 +107,8 @@ def yasam_kapali_taban():
 
     real = config.get
     with patch.object(config, "get", lambda k, d=None: False if k == "yasam.v1" else real(k, d)):
-        check(mood._ritim_hedef(0.45, _at(14, 22)) == 0.45, "yasam.v1 off -> exactly taban")
+        # 2026-12-15: the rhythm is part of her mood, not of her own-life loop; switching the loop off keeps it.
+        check(mood._ritim_hedef(0.45, _at(14, 22)) > 0.45, "yasam.v1 off -> the evening rhythm still lifts the target")
 
 
 def okuma_hatasi_yutulur():
