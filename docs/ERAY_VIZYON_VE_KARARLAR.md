@@ -424,6 +424,16 @@ are in ADR-066…ADR-072):
   reset, free replay bench, lean context + turn flow (addressee, gates), spend ledger. The plan included committing
   each finished slice; push still only on his word.
 
+### 2.23 Ambition-first working mode (Eray 2026-12-15)
+- **His words:** "Lucy'yi bok gibi geliştiriyoruz ... yeni oturum açtığım zaman pat pat pat gelişim elde edelim ...
+  Claude'un potansiyelini kapatma. Net hedefler verme ... yaratıcılığını serbest bırakacak ... geniş, yüksek hedefler
+  ver ... Kısıtlama onu" (we develop Lucy badly; every new session should bring progress fast; don't cap Claude's
+  potential; not narrow targets but wide, high goals that free its creativity; don't restrict it).
+- **Consequence:** `CLAUDE.md` rebuilt as mission + Claude's role (lead engineer / co-founder, full ownership) + five
+  standing bets + firm limits only + session rhythm (read his logs → biggest felt win → ship → prove → rewrite board
+  once). `AI_HANDOFF.md` is a bets board with proof bars and an opening move. Firm limits unchanged (red lines, money
+  lock, secrets, game input, Lucy decides).
+
 ---
 
 ## 3. Digital life: activities, interests, body, relationship
