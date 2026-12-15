@@ -26,7 +26,7 @@ from core import llm_gateway as gw  # noqa: E402
 
 PASS = 0
 _KEYS = ["DEEPSEEK_API_KEY", "GROQ_API_KEY", "GEMINI_API_KEY", "GEMINI_API_KEY2", "GOOGLE_API_KEY", "OPENROUTER_API_KEY",
-         "ANTHROPIC_API_KEY", "CLAUDE_API_KEY", "JARVIS_LLM_BRAIN", "DEPLOY_API_KEY"]
+         "ANTHROPIC_API_KEY", "CLAUDE_API_KEY", "LUCY_BRAIN", "LUCY_CHEAP", "LUCY_DEEP", "DEPLOY_API_KEY"]
 _KEYS += [f"DEPLOY_API_KEY_{i}" for i in range(1, 11)]   # Eray's Deploy keys (.env) must not leak into the fakes
 _KEYS += ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"]   # nor his AWS keys (Bedrock Claude: tests/bedrock_chain_test.py)
 _SAVED = {k: os.environ.get(k) for k in _KEYS}
@@ -43,11 +43,16 @@ def check(cond, msg):
     PASS += 1
 
 
+_BRAINS = {"claude": "anthropic:claude-sonnet-5-5", "deepseek": "deepseek:deepseek-chat"}
+
+
 def setup(brain="claude", **extra):
+    """`brain`: "claude" -> the first-party Claude brain, "deepseek" -> a DeepSeek brain (model switch: `LUCY_BRAIN`);
+    the cheap model stays the default (Deploy: no key in these fakes, so the gateway leaves it out)."""
     for k in _KEYS:
         os.environ.pop(k, None)
     os.environ.update({"DEEPSEEK_API_KEY": "x", "GROQ_API_KEY": "x", "GEMINI_API_KEY": "x", "OPENROUTER_API_KEY": "x",
-                       "ANTHROPIC_API_KEY": "test-key", "JARVIS_LLM_BRAIN": brain, **extra})
+                       "ANTHROPIC_API_KEY": "test-key", "LUCY_BRAIN": _BRAINS.get(brain, brain), **extra})
     gw.reset_for_tests()
     bf.reset_for_tests()
     bf._PROBE_CALL = lambda p, m: None
@@ -115,7 +120,7 @@ def test_chain_shape():
     check(chat[0] == ("anthropic", "claude-sonnet-5-5"), f"chat starts with Claude: {chat}")
     check(chat[1:] == free, f"chat tail is the free list in order: {chat[1:]}")
     check(all(p != "deepseek" for p, _ in chat), "paid DeepSeek is not in a Claude chain any more")
-    bg = gw.build_chain("yasam")[1:]
+    bg = gw.build_chain("yasam")   # cheap role: no Claude in front, the pool only
     check(bg[0][0] == "gemini" and set(bg) == set(free), f"background purposes start with the non-OpenRouter pools: {bg}")
     # With a Deploy key, Deploy leads the background purposes too (2026-12-15: her mind on the weakest free model was a
     # quality loss); the free pools keep their order behind it.
@@ -166,7 +171,8 @@ def test_enter_leave_and_facts():
     check(st["active"] and st["provider"] == "openrouter" and "Nemotron" in st["label"], f"state: {st}")
     check("bakiye" in st["reason"], f"reason is the real failure: {st['reason']}")
     fl = bf.fact_line()
-    check("yedek" in fl and "Nemotron" in fl and "Claude" in fl, f"fact line for her: {fl}")
+    check("yedek" in fl and "Nemotron" in fl and "asıl beyn" in fl and "Claude" not in fl,
+          f"fact line for her (model-neutral since the model switch): {fl}")
     from core import self_knowledge
     check(any("Beynin şu an yedek" in x for x in self_knowledge.facts()), "self-knowledge carries the fact")
     h = history()

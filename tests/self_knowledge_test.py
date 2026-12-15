@@ -144,10 +144,16 @@ def brain_model_is_a_fact():
     t = 5000.0
     served = {"chat": ("claude-sonnet-5-5", t - 120), "live": ("claude-haiku-5-5", t - 600)}
 
-    def facts_with(brain="claude", backup=False):
+    from core import config as C
+
+    real_get = C.get
+
+    def facts_with(brain="anthropic:claude-sonnet-5-5", backup=False):
+        settings = {"llm.brain_model": brain, "llm.cheap_model": ""}   # empty cheap model = the brain: yasam runs on it
         with patch.object(SK, "audio_output", lambda now=None: None), \
                 patch.object(metrics, "spoken_model_last", lambda: served), \
-                patch.object(llm_gateway, "brain", lambda: brain), patch.object(llm_gateway, "has_keys", lambda p: True), \
+                patch.object(C, "get", lambda k, *a: settings[k] if k in settings else real_get(k, *a)), \
+                patch.object(llm_gateway, "has_keys", lambda p: True), \
                 patch.object(brain_fallback, "state", lambda now=None: {"active": backup}):
             return "\n".join(SK.facts(now=t))
 
@@ -157,7 +163,8 @@ def brain_model_is_a_fact():
     check("yaşam döngün claude-sonnet-5-5 (bugün henüz çağrı yok" in txt, f"a path with no call today: the setting: {txt}")
     check("claude-sonnet-5-5" not in facts_with(backup=True),
           "on a backup model the Claude line is not claimed (brain_fallback names the backup)")
-    check("claude-sonnet-5-5" not in facts_with(brain="deepseek"), "another brain: no Claude claim")
+    check("claude-sonnet-5-5" not in facts_with(brain="deploy:deepseek-ai/deepseek-v4.1-flash-1214"),
+          "another brain: no Claude claim")
 
 
 # ---------------------------------------------------------------- presence

@@ -13,6 +13,13 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 os.environ.setdefault("JARVIS_LOG_DIR", tempfile.mkdtemp(prefix="mpol_"))
 
+# The model switch (2026-12-15): Haiku / Opus swaps act on first-party `anthropic` pairs only. To exercise them the brain AND
+# the cheap model are set to first-party Sonnet here (the shipped defaults, Bedrock + Deploy, make the swaps a no-op:
+# `test_swaps_are_noop_without_anthropic`).
+_CLAUDE = "anthropic:claude-sonnet-5-5"
+os.environ["LUCY_BRAIN"] = _CLAUDE
+os.environ["LUCY_CHEAP"] = _CLAUDE
+
 from core import model_policy as mp  # noqa: E402
 
 S, O, H = mp.CLAUDE_SONNET, mp.CLAUDE_OPUS, mp.CLAUDE_HAIKU
@@ -51,21 +58,38 @@ def test_map() -> None:
     A = "anthropic"
     for p in ("understand", "kirmizi_cizgi", "critic", "observer", "summarize", "learn", "mission_planner",
               "mission_critic", "mission_recover", "mission_worker", "kendi_plani", "gunluk", "vision", "chat", "live",
-              "yasam"):
+              "yasam", "planner", "recovery", "research", "advisor", "research_routine", "research_extract", "ext",
+              "mission_planner_deep", "mission_critic_deep"):
         check(f"{p} chain starts on Sonnet (speech paths drop to Haiku per call, not in the chain)",
               first(p) == (A, S))
     check("tanima is on Haiku (background group), Sonnet right behind it",
           mp.chain_for("tanima")[:2] == [(A, H), (A, S)])
-    for p in ("mission_planner_deep", "mission_critic_deep", "research", "advisor", "recovery", "planner"):
-        check(f"{p} stays on Opus", first(p) == (A, O))
-    check("research_routine (first plan + routine synthesis) is Sonnet, research stays the Opus half",
-          first("research_routine") == (A, S) and first("research") == (A, O))
-    check("research_extract / ext stay on Haiku", first("research_extract") == (A, H) and first("ext") == (A, H))
-    check("no mission purpose except *_deep is Opus",
-          all(first(p)[1] != O for p in ("mission_planner", "mission_critic", "mission_recover", "mission_worker",
-                                         "kendi_plani")))
+    # One model for everything now (the brain / cheap setting): Opus only where a group or `llm.deep_model` puts it.
+    check("no purpose is on Opus by default", all(first(p)[1] != O for p in (
+        "mission_planner_deep", "mission_critic_deep", "research", "advisor", "recovery", "planner", "mission_planner")))
+    check("the roles: brain / brain_only / cheap / written", [mp.role_of(p) for p in ("chat", "vision", "understand", "kirmizi_cizgi")]
+          == ["brain", "brain_only", "cheap", "written"])
     check("mission_planner_deep has an agents entry (timeout / tokens)",
           mp.agent_settings("mission_planner_deep")["max_tokens"] >= 16000)
+
+
+def test_swaps_are_noop_without_anthropic() -> None:
+    """With the shipped defaults (Bedrock brain, Deploy cheap model) no chain carries a first-party Claude pair: the
+    group / speech swaps change nothing."""
+    saved = {k: os.environ.pop(k, None) for k in ("LUCY_BRAIN", "LUCY_CHEAP")}
+    try:
+        check("default brain is Bedrock", mp.brain_primary()[0] == "bedrock")
+        with _Cfg(model_groups={"understand": "haiku", "learn": "opus", "deep_missions": "opus"},
+                  speech_models={"chat": "haiku", "live": "haiku", "yasam": "haiku"}):
+            pure = {"messages": [{"role": "user", "content": "selam"}]}
+            for p in ("understand", "learn", "mission_planner_deep", "chat", "live", "yasam"):
+                ch = mp.chain_for(p)
+                check(f"{p}: no anthropic pair, group / speech swap is a no-op",
+                      all(pr != "anthropic" for pr, _m in ch) and mp.speech_adjust(p, ch, pure) == ch)
+    finally:
+        for k, v in saved.items():
+            if v is not None:
+                os.environ[k] = v
 
 
 def test_groups() -> None:
@@ -75,9 +99,10 @@ def test_groups() -> None:
     with _Cfg(model_groups={"background": "default", "learn": "haiku"}):
         check("background=default -> tanima on its written Sonnet", first("tanima") == ("anthropic", S))
         check("learn=haiku switches learn", first("learn") == ("anthropic", H))
-    with _Cfg(model_groups={"deep_missions": "sonnet"}):
-        check("deep_missions=sonnet turns the Opus half off", first("mission_planner_deep") == ("anthropic", S)
-              and first("mission_critic_deep") == ("anthropic", S))
+    with _Cfg(model_groups={"deep_missions": "opus"}):
+        check("deep_missions=opus puts the Opus half on Opus (Sonnet is its default now)",
+              first("mission_planner_deep") == ("anthropic", O) and first("mission_critic_deep") == ("anthropic", O)
+              and first("mission_planner") == ("anthropic", S))
     with _Cfg(model_groups={"understand": "haiku", "kirmizi_cizgi": "haiku"}):
         check("kirmizi_cizgi is never touched by a group", first("kirmizi_cizgi") == ("anthropic", S))
 
@@ -266,7 +291,7 @@ def test_speaking_tally() -> None:
 
 
 def main() -> int:
-    for t in (test_map, test_groups, test_speech, test_gateway_hook, test_difficulty, test_speaking_tally):
+    for t in (test_map, test_swaps_are_noop_without_anthropic, test_groups, test_speech, test_gateway_hook, test_difficulty, test_speaking_tally):
         try:
             t()
         except Exception as exc:  # noqa: BLE001

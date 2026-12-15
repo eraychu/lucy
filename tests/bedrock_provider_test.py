@@ -41,6 +41,15 @@ def check(name: str, cond: bool, detail: str = "") -> None:
         FAILS.append(line)
 
 
+def settings(brain="", cheap=""):
+    """Patch the model settings (llm.brain_model / llm.cheap_model); an empty value keeps the real default."""
+    from core import config as C
+
+    real = C.get
+    over = {"llm.brain_model": brain, "llm.cheap_model": cheap}
+    return patch.object(C, "get", lambda k, *a: over[k] if over.get(k) else real(k, *a))
+
+
 def env(**kw):
     """Environment with the AWS names cleared, then `kw` set (None removes)."""
     base = {k: None for k in (*AWS, BEARER, "AWS_SESSION_TOKEN")}
@@ -71,10 +80,11 @@ with env(**AWS, **{BEARER: "bearer-token-blocked-by-scp"}):
           and c.aws_secret_key == AWS["AWS_SECRET_ACCESS_KEY"])
     check("region from AWS_REGION, no SDK retries", c is not None and c.aws_region == "eu-west-1" and c.max_retries == 0)
     check("the bearer variable is back in the environment", os.environ.get(BEARER) == "bearer-token-blocked-by-scp")
-    with patch.object(G, "has_keys", side_effect=lambda p: p == "bedrock"), patch.object(G, "brain", return_value="deepseek"):
-        check("any_keys: AWS keys alone do not open Lucy under the default brain", not G.any_keys())
-    with patch.object(G, "has_keys", side_effect=lambda p: p == "bedrock"), patch.object(G, "brain", return_value="claude"):
-        check("any_keys: ... but they do under the Claude brain", G.any_keys())
+    with patch.object(G, "has_keys", side_effect=lambda p: p == "bedrock"), \
+            settings(brain="deploy:deepseek-ai/deepseek-v4.1-flash-1214", cheap="deploy:deepseek-ai/deepseek-v4.1-flash-1214"):
+        check("any_keys: AWS keys alone do not open Lucy under a non-Bedrock brain", not G.any_keys())
+    with patch.object(G, "has_keys", side_effect=lambda p: p == "bedrock"):
+        check("any_keys: ... but they do under the default (Bedrock) brain", G.any_keys())
 with env(AWS_ACCESS_KEY_ID="AKIA", AWS_SECRET_ACCESS_KEY="s"):
     G.reset_for_tests()
     c = G.slots_for("bedrock")[0].client.client
@@ -172,15 +182,13 @@ check("eyes tier: a Bedrock id is the same model", eyes.tier_for("eu.anthropic.c
       and eyes.tier_for(SONNET46) == eyes.STANDARD_TIER)
 with env(**AWS):
     G.reset_for_tests()
-    with patch.object(G, "brain", return_value="claude"), \
-            patch.object(MP, "chain_for", return_value=[("bedrock", SONNET46), ("deepseek", "deepseek-chat")]):
+    with settings(brain=f"bedrock:{SONNET46}"):
         check("brain_vision_model: a Bedrock Claude head takes images", eyes.brain_vision_model() == SONNET46)
-    with patch.object(G, "brain", return_value="claude"), \
-            patch.object(MP, "chain_for", return_value=[("deepseek", "deepseek-chat")]):
+    with settings(brain="deploy:deepseek-ai/deepseek-v4.1-flash-1214"):
         check("brain_vision_model: a non-Claude head does not", eyes.brain_vision_model() == "")
 with env():
     G.reset_for_tests()
-    with patch.object(G, "brain", return_value="claude"), patch.object(MP, "chain_for", return_value=[("bedrock", SONNET46)]):
+    with settings(brain=f"bedrock:{SONNET46}"):
         check("brain_vision_model: no AWS keys -> no images", eyes.brain_vision_model() == "")
 req = build(SONNET46, messages=[{"role": "user", "content": [
     {"type": "text", "text": "bak"}, {"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}}]}])

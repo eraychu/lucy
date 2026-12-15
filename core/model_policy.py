@@ -1,14 +1,14 @@
-"""Görev türüne göre model zinciri (sağlayıcı, model) ve ajan ayarları.
+"""Model chain per purpose (provider, model) and agent settings.
 
-Öncelik: config/agents.json -> yoksa koddaki varsayılanlar.
-Zincirdeki sıra aynı zamanda fallback sırasıdır: ilk sağlayıcı hata verirse sonrakine geçilir.
+The chains derive from two settings, the brain and the cheap model (`llm.brain_model` / `llm.cheap_model`, see "the
+model switch" below); a purpose only names its role. Chain order = fallback order.
 """
 import json
 import os
 import re
 from pathlib import Path
 
-from config.settings import DEEPSEEK_MODEL, GEMINI_MODEL, OPENROUTER_VISION_MODEL
+from config.settings import DEEPSEEK_MODEL
 
 CONFIG_PATH = Path(__file__).resolve().parent.parent / "config" / "agents.json"
 
@@ -19,110 +19,155 @@ GEMINI_CHAT_MODEL = os.getenv("GEMINI_CHAT_MODEL", "gemini-3.5-flash-lite")
 # 15.11.2026: OpenRouter canlı /models listesinde qwen3-235b YOK (eski varsayılan geçersizdi).
 # Doğrulanmış, araç çağrısı destekli ve ucuz model (0.02 / 0.108 $ per 1M).
 OPENROUTER_CHAT_MODEL = os.getenv("OPENROUTER_CHAT_MODEL", "deepseek/deepseek-v4.1-flash-1017")
-# Denetçi/gözlemci için: worker'dan FARKLI aile, ucuz, JSON çıktısına uygun (0.02 / 0.04 $ per 1M).
-OPENROUTER_REVIEW_MODEL = os.getenv("OPENROUTER_REVIEW_MODEL", "meta-llama/llama-3.1-8b-instruct")
 
-# Sağlayıcı başına varsayılan model (zincirde model null bırakılırsa bunlar kullanılır).
+# Provider default model (a written chain entry with a null model takes this).
 DEFAULT_MODEL = {
     "deepseek": DEEPSEEK_MODEL,
     "gemini": GEMINI_CHAT_MODEL,
     "groq": GROQ_CHAT_MODEL,
     "openrouter": OPENROUTER_CHAT_MODEL,
-    "anthropic": os.getenv("ANTHROPIC_MODEL", "claude-sonnet-5-5"),
-    "bedrock": os.getenv("BEDROCK_MODEL", "eu.anthropic.claude-sonnet-4-6"),   # Claude on Amazon Bedrock (explicit use only)
-    "vision": OPENROUTER_VISION_MODEL,
 }
 
-# Claude beyni (Adım 2, ADR-046/047): rol tabanlı model. Sonnet 5.5 = sohbet/anlama/canlı/görme/özet;
-# Opus 5.5 = plan/görev/öz-eleştiri/öğrenme/kurtarma. Zincirlerin başında durur ama `llm.brain = "deepseek"`
-# (varsayılan) iken ağ geçidi `build_chain` anthropic çiftlerini çıkarır: bugünkü sıra aynen kalır.
+# Claude tier names: the switchable groups and speech paths below put an `anthropic` pair on one of these (a no-op while
+# no chain carries a first-party Claude pair).
 CLAUDE_SONNET = "claude-sonnet-5-5"
 CLAUDE_OPUS = "claude-opus-5-5"
-# Haiku 5.5: cheap bulk page extracts only (step 5 T7a, plan v2.2); never chat/understanding/approval.
 CLAUDE_HAIKU = "claude-haiku-5-5"
-_SONNET = ("anthropic", CLAUDE_SONNET)
-_OPUS = ("anthropic", CLAUDE_OPUS)
-_HAIKU = ("anthropic", CLAUDE_HAIKU)
 
-# Görev türü -> [(sağlayıcı, model|None), ...]
-_DEFAULTS = {
-    # Ana sohbet/araç döngüsü: DeepSeek birincil (mevcut davranış), diğerleri yedek.
-    # OpenRouter ikinci: DeepSeek çökerse farklı altyapı devralır (gerçek yedeklilik).
-    "chat": [_SONNET, ("deepseek", None), ("openrouter", None), ("gemini", None), ("groq", None)],
-    # Niyet sınıflandırma zaten hızlı sağlayıcılarla çalışıyor.
-    "router": [_SONNET, ("groq", None), ("gemini", None)],
-    # Denetçi, işçiden farklı aile: Gemini -> OpenRouter (Llama) -> Groq -> DeepSeek.
-    "critic": [_SONNET, ("gemini", None), ("openrouter", OPENROUTER_REVIEW_MODEL), ("groq", None), ("deepseek", None)],
-    # Gözlemci yalnızca anomali şüphesinde çağrılır: en ucuz/hızlı sağlayıcı.
-    "observer": [_SONNET, ("groq", None), ("gemini", None)],
-    "planner": [_OPUS, ("deepseek", None), ("openrouter", None), ("gemini", None)],
-    "summarize": [_SONNET, ("deepseek", None), ("openrouter", None)],
-    # 6i (2026-11-29, cost review): `learn` (Eray's knowledge graph; archive/delete judgement, no eval) Opus -> Sonnet.
-    "learn": [_SONNET, ("deepseek", None), ("openrouter", None)],
-    # C6 T3 (tanima): boundary evaluation of the acquaintance book; a copy of the learn chain with its own fuse,
-    # timeout and usage line (a shared `learn` purpose would trip brain learning and hide C6 cost).
-    # 6i: Sonnet baseline (was Opus); the `background` group (below) puts it on Haiku (live eval 8/8, 0 fabrication).
-    "tanima": [_SONNET, ("deepseek", None), ("openrouter", None)],
-    # One mind (ADR-065): the life loop's single decision per meaningful moment (`core/mind/self_loop.py`); own
-    # purpose = own runaway fuse and cost line; a background purpose for the daily budget.
-    "yasam": [_SONNET, ("deepseek", None), ("openrouter", None)],
-    # Optional cheap gate before her life loop's Sonnet wake (`yasam.kapi_haiku`, OFF by default): a yes/no "anything
-    # worth her attention here?" on Haiku. Haiku only, no fallback: a failed gate means "yes" (the wake runs as usual).
-    "yasam_kapi": [_HAIKU],
-    # One mind (ADR-065): the plan of her OWN small goal (she already stated goal, success criterion, first step):
-    # Sonnet, not the Opus mission planner; own purpose = own fuse, a WORK purpose for the daily budget.
-    "kendi_plani": [_SONNET, ("deepseek", None), ("openrouter", None)],
-    # Her daily diary (`core/mind/diary.py`): one call a day in her own voice. Claude only: no weak-model fallback
-    # writes her diary (if Claude is unreachable, nothing is written that day and she knows why).
-    "gunluk": [_SONNET],
-    # Canlı kısa tepkiler: en hızlı model (OpenRouter son yedek, gecikme eklemesin).
-    "live": [_SONNET, ("deepseek", "deepseek-chat"), ("groq", None), ("openrouter", OPENROUTER_REVIEW_MODEL)],
-    # Anlama (ADR-043): Eray'ın sözü + bağlam → yapısal anlam. Onayın kanıtı buradan çıktığı için zayıf/küçük modele
-    # DÜŞMEZ; model A1b ölçümüyle seçilir (Claude dahil) — burada yalnız varsayılan zincir.
-    "understand": [_SONNET, ("deepseek", None), ("openrouter", None), ("groq", None)],
-    "recovery": [_OPUS, ("deepseek", None), ("openrouter", None), ("gemini", None)],
-    # 6i: a mission's difficulty is stated by its planner (`difficulty`: routine | hard), not fixed by role. The
-    # first plan, the progress judge and the end critic run on Sonnet (`mission_planner`, `mission_critic`); a mission
-    # the planner calls `hard` gets the Opus re-plan / critic (`*_deep`). Group `deep_missions` switches the Opus half.
-    "mission_planner": [_SONNET, ("deepseek", None), ("openrouter", None), ("gemini", None)],
-    "mission_planner_deep": [_OPUS, ("deepseek", None), ("openrouter", None), ("gemini", None)],
-    # Step 3 of "one set of hands": one Opus consultation when the chat tool loop is stuck (core/turn/advisor.py).
-    "advisor": [_OPUS, ("deepseek", None), ("openrouter", None)],
-    # Ekrana bakma (görme): yalnız Claude denemesi. Yedek (görebilen OpenRouter modeli, hızlı/ağır seçimiyle)
-    # tools/vision.py `_send_vision_request` bugünkü yolunda; geçit içinde ağır modele düşüp onu atlamasın.
-    "vision": [_SONNET],
-    # Oyun oturumu (core/play/session.py): her adımda tek karar çağrısı, kareyle birlikte; yalnız Claude (zayıf modelle oynanmaz).
-    "play": [_SONNET],
-    # Step 5 T7a: multi-source research. `research` = query planning + synthesis + "enough?" verdict (Opus);
-    # `research_extract` = question-focused extract of one page (Haiku; own purpose = own runaway fuse).
-    "research": [_OPUS, ("deepseek", None), ("openrouter", None), ("gemini", None)],
-    # Research difficulty is stated by its own plan (`difficulty`: routine | hard, like a mission): the first plan and
-    # the synthesis/verdict of a `routine` research run on Sonnet (`research_routine`); a plan that says `hard` gets the
-    # Opus re-plan and Opus synthesis (`research`). Own purpose = own runaway fuse.
-    "research_routine": [_SONNET, ("deepseek", None), ("openrouter", None), ("gemini", None)],
-    "research_extract": [_HAIKU, ("deepseek", None), ("openrouter", None)],
-    # Step 5 T4b: `mission_critic` = self-critique of a mission (progress judge "sürdür/vazgeç", T10 quality critic;
-    # Opus per ADR-046); `mission_recover` = ONE batched Q2 judgement over all unfinished missions after a restart
-    # (MM2; Sonnet-class, plan v3 P3).
-    "mission_critic": [_SONNET, ("deepseek", None), ("openrouter", None), ("gemini", None)],
-    "mission_critic_deep": [_OPUS, ("deepseek", None), ("openrouter", None), ("gemini", None)],
-    "mission_recover": [_SONNET, ("deepseek", None), ("openrouter", None), ("gemini", None)],
-    # Step 6 S3: an extension's `llm` request through the CORE broker. ONE purpose for all extensions (one shared
-    # runaway fuse; the id is a metrics unit tag), cheapest tier with the extract profile (Haiku, low effort).
-    "ext": [_HAIKU, ("deepseek", None), ("openrouter", None)],
+# --------------------------------------------------------------------------- the model switch (Eray 2026-12-15)
+# Switching the model is ONE setting, never code: `llm.brain_model` (env LUCY_BRAIN) and `llm.cheap_model` (env
+# LUCY_CHEAP), each `provider:model`, comma-separated = fallback order. A purpose names a ROLE, never a model:
+#   brain       what Eray hears and sees -> brain pairs, then the backup pool
+#   brain_only  no weak model may stand in (her eyes, a game decision, the life-loop gate) -> brain pairs only
+#   cheap       understanding, her background mind, every other / unknown purpose -> the backup pool
+#   written     the chain written in config/agents.json `purposes` (the red-line judge: a security decision, measured
+#               pair by pair, `core/redline/judge.py` _GUVENILIR; a model switch never makes an unmeasured judge trusted)
+# Backup pool = the cheap pairs, then the free candidates (`brain_fallback`; keyed / dead / health order at call time).
+# `config/agents.json` `roles` overrides a purpose's role; a purpose written in `purposes` is "written".
+ROLES: dict[str, str] = {
+    "chat": "brain", "live": "brain", "gunluk": "brain",
+    "vision": "brain_only", "play": "brain_only", "yasam_kapi": "brain_only",
 }
+DEFAULT_ROLE = "cheap"
+_ROLE_NAMES = ("brain", "brain_only", "cheap", "written")
+# The judge's written chain when config/agents.json has none (same pairs as the file).
+_WRITTEN = {"kirmizi_cizgi": [("anthropic", CLAUDE_SONNET), ("deploy", "deepseek-ai/deepseek-v4.1-flash-1214"),
+                              ("deepseek", None), ("openrouter", "deepseek/deepseek-v4.1-flash-1017"),
+                              ("groq", "openai/gpt-oss-120b")]}
 
-# Rol profilleri (spec tablosu; config/agents.json → anthropic_profiles önceliklidir). Opus 5.5'te düşünme
-# kapatılamaz: her zaman `adaptive`. Sonnet'te `between_tools` gecikme içindir, maliyet için değil (§19).
-_LOW_LATENCY = {"model": CLAUDE_SONNET, "thinking": {"type": "between_tools"}, "effort": "low"}
-_CONVERSE = {"model": CLAUDE_SONNET, "thinking": {"type": "between_tools"}, "effort": "medium"}
-_DEEP = {"model": CLAUDE_OPUS, "thinking": {"type": "adaptive"}, "effort": "high"}
+
+def _known_provider(name: str) -> bool:
+    try:
+        from core import llm_gateway
+
+        return name in llm_gateway._SPECS
+    except ImportError:
+        return name in ("anthropic", "bedrock", "deploy", "deepseek", "gemini", "groq", "openrouter")
+
+
+def parse_pairs(text) -> list[tuple[str, str]]:
+    """`"bedrock:eu.anthropic.claude-sonnet-4-6, deploy:deepseek-ai/..."` -> [(provider, model), ...]. A bare model id
+    (no known provider before the first ':') gets its provider from the id (`infer_provider`); unparseable parts drop."""
+    out: list[tuple[str, str]] = []
+    for part in str(text or "").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        prov, sep, model = part.partition(":")
+        if not (sep and model.strip() and _known_provider(prov.strip())):
+            prov, model = infer_provider(part) or "", part
+        pair = (prov.strip(), model.strip())
+        if pair[0] and pair[1] and pair not in out:
+            out.append(pair)
+    return out
+
+
+def _setting(key: str) -> str:
+    try:
+        from core import config
+
+        return str(config.get(key) or "")
+    except Exception:  # noqa: BLE001 - a config problem leaves the setting empty
+        return ""
+
+
+def brain_pairs() -> list[tuple[str, str]]:
+    """The brain (`llm.brain_model` / LUCY_BRAIN), in fallback order."""
+    return parse_pairs(_setting("llm.brain_model"))
+
+
+def cheap_pairs() -> list[tuple[str, str]]:
+    """The cheap model (`llm.cheap_model` / LUCY_CHEAP); empty -> the brain."""
+    return parse_pairs(_setting("llm.cheap_model")) or brain_pairs()
+
+
+def deep_model() -> str | None:
+    """The `provider:model` of a `derin` tool turn (`llm.deep_model` / LUCY_DEEP), None when unset (the gateway takes
+    `provider:model` as an explicit model)."""
+    pairs = parse_pairs(_setting("llm.deep_model"))
+    return f"{pairs[0][0]}:{pairs[0][1]}" if pairs else None
+
+
+def brain_primary() -> tuple[str, str] | None:
+    pairs = brain_pairs()
+    return pairs[0] if pairs else None
+
+
+def brain_is_claude() -> bool:
+    """The brain's first pair is a Claude model (first-party API or Bedrock)."""
+    first = brain_primary()
+    return bool(first) and is_claude_provider(first[0])
+
+
+def brain_sees() -> bool:
+    """The brain takes pictures (a Claude model) and its key is usable now: her eyes go through the gateway to it."""
+    if not brain_is_claude():
+        return False
+    try:
+        from core import llm_gateway
+
+        return llm_gateway.has_keys(brain_primary()[0])
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def role_of(purpose: str) -> str:
+    cfg = _load_config()
+    written = cfg.get("purposes")
+    if isinstance(written, dict) and isinstance(written.get(purpose), list) and written.get(purpose):
+        return "written"
+    roles = cfg.get("roles")
+    role = roles.get(purpose) if isinstance(roles, dict) else None
+    if role in _ROLE_NAMES and role != "written":
+        return role
+    if purpose in _WRITTEN:
+        return "written"
+    return ROLES.get(purpose, DEFAULT_ROLE)
+
+
+def backup_pool() -> list[tuple[str, str]]:
+    """Cheap pairs, then the free candidates (static: no key / health filter; the gateway orders it per call)."""
+    pool = list(cheap_pairs())
+    try:
+        from core import brain_fallback
+
+        free = [(p, m) for p, m, _l in brain_fallback._candidate_list()]
+    except Exception:  # noqa: BLE001 - config trouble must not remove the safety net
+        free = []
+    return pool + [pm for pm in free if pm not in pool]
+
+
+# Claude request profile per purpose: thinking kind + effort, for whatever Claude model the chain gives (the adapter
+# shapes it per model family: `anthropic_provider.profile_for` / `_LEGACY_SHAPES`). config/agents.json
+# `anthropic_profiles` overrides. `between_tools` is for latency, not cost (§19).
+_LOW_LATENCY = {"thinking": {"type": "between_tools"}, "effort": "low"}
+_CONVERSE = {"thinking": {"type": "between_tools"}, "effort": "medium"}
+_DEEP = {"thinking": {"type": "adaptive"}, "effort": "high"}
 # Chat + its tool loop: adaptive thinking; the per-turn level comes from understanding as a per-message effort
 # (core/turn/effort.py), this top-level value stays fixed so the cache prefix never changes with it.
-_CHAT = {"model": CLAUDE_SONNET, "thinking": {"type": "adaptive"}, "effort": "medium"}
-# Haiku 5.5 takes adaptive thinking only (no `between_tools`); low effort for short extracts.
-_EXTRACT = {"model": CLAUDE_HAIKU, "thinking": {"type": "adaptive"}, "effort": "low"}
-# Q2 recovery judgement (one batched JSON verdict, no tools): Sonnet with adaptive thinking, medium effort.
+_CHAT = {"thinking": {"type": "adaptive"}, "effort": "medium"}
+# Short extracts: adaptive thinking, low effort.
+_EXTRACT = {"thinking": {"type": "adaptive"}, "effort": "low"}
 _ANTHROPIC_PROFILES: dict[str, dict] = {
     **{p: _LOW_LATENCY for p in ("understand", "live", "router", "observer", "yasam")},
     **{p: _CONVERSE for p in ("summarize", "vision")},
@@ -131,26 +176,26 @@ _ANTHROPIC_PROFILES: dict[str, dict] = {
                               "advisor")},
     # 2026-11-29 evening: the mid-turn advisor kept Lucy silent ~17 s at high effort -> medium (same model).
     "advisor": {**_DEEP, "effort": "medium"},
-    # 6i: Sonnet where Opus was the habit (adaptive thinking kept; Haiku renders adaptive too).
-    **{p: {"model": CLAUDE_SONNET, "thinking": {"type": "adaptive"}, "effort": "high"}
+    # 6i: high effort where deep (Opus) was the habit.
+    **{p: {"thinking": {"type": "adaptive"}, "effort": "high"}
        for p in ("mission_planner", "mission_critic")},
-    **{p: {"model": CLAUDE_SONNET, "thinking": {"type": "adaptive"}, "effort": "medium"}
+    **{p: {"thinking": {"type": "adaptive"}, "effort": "medium"}
        for p in ("learn", "tanima")},
-    # The critic sits in the user-facing chat path (blocks the reply after action turns): Sonnet, not a deep Opus.
-    "critic": {"model": CLAUDE_SONNET, "thinking": {"type": "adaptive"}, "effort": "high"},   # D8 2026-12-13: it reasons
+    # The critic sits in the user-facing chat path (blocks the reply after action turns).
+    "critic": {"thinking": {"type": "adaptive"}, "effort": "high"},   # D8 2026-12-13: it reasons
     "research_extract": _EXTRACT,
-    "research_routine": {"model": CLAUDE_SONNET, "thinking": {"type": "adaptive"}, "effort": "high"},
+    "research_routine": {"thinking": {"type": "adaptive"}, "effort": "high"},
     "ext": _EXTRACT,
     "yasam_kapi": _EXTRACT,
-    "mission_recover": {"model": CLAUDE_SONNET, "thinking": {"type": "adaptive"}, "effort": "medium"},
-    # Sonnet for the long worker loop (2026-11-28, budget): deep adaptive thinking, high effort.
-    "mission_worker": {"model": CLAUDE_SONNET, "thinking": {"type": "adaptive"}, "effort": "high"},
-    "kendi_plani": {"model": CLAUDE_SONNET, "thinking": {"type": "adaptive"}, "effort": "high"},
-    "gunluk": {"model": CLAUDE_SONNET, "thinking": {"type": "adaptive"}, "effort": "medium"},
+    "mission_recover": {"thinking": {"type": "adaptive"}, "effort": "medium"},
+    # The long worker loop (2026-11-28): adaptive thinking, high effort.
+    "mission_worker": {"thinking": {"type": "adaptive"}, "effort": "high"},
+    "kendi_plani": {"thinking": {"type": "adaptive"}, "effort": "high"},
+    "gunluk": {"thinking": {"type": "adaptive"}, "effort": "medium"},
     # Oyun kararı: adaptive; adımdaki derinlik çağrı başına `_lucy_effort` işaretiyle gelir (Lucy'nin kendi `derinlik`
     # seçimi, yoksa `play.effort`; yalnız adaptive düşünmede çalışır). Gecikme `between_tools`'u isterse
     # config/agents.json anthropic_profiles.play ile değişir.
-    "play": {"model": CLAUDE_SONNET, "thinking": {"type": "adaptive"}, "effort": "low"},
+    "play": {"thinking": {"type": "adaptive"}, "effort": "low"},
 }
 
 _cache = {"path": None, "data": None}
@@ -179,12 +224,10 @@ def _resolve(provider: str, model):
     return model or DEFAULT_MODEL.get(provider) or DEFAULT_MODEL["deepseek"]
 
 
-def chain_for(purpose: str) -> list[tuple[str, str]]:
-    """Bir görev türü için denenecek (sağlayıcı, model) sırası."""
-    cfg = _load_config()
-    raw = (cfg.get("purposes") or {}).get(purpose)
+def _written(purpose: str) -> list[tuple[str, str]]:
+    raw = (_load_config().get("purposes") or {}).get(purpose)
     if not isinstance(raw, list) or not raw:
-        raw = _DEFAULTS.get(purpose) or _DEFAULTS["chat"]
+        raw = _WRITTEN.get(purpose) or []
     chain = []
     for item in raw:
         if isinstance(item, str):
@@ -194,7 +237,23 @@ def chain_for(purpose: str) -> list[tuple[str, str]]:
             model = item[1] if len(item) > 1 else None
         else:
             continue
-        pair = (provider, _resolve(provider, model))
+        chain.append((provider, _resolve(provider, model)))
+    return chain
+
+
+def chain_for(purpose: str, backup: list[tuple[str, str]] | None = None) -> list[tuple[str, str]]:
+    """The (provider, model) order tried for a purpose, derived from its role (see ROLES). `backup`: the backup pool as
+    the gateway orders it for this call (keyed, dead ids skipped, health); default the static pool."""
+    role = role_of(purpose)
+    if role == "written":
+        raw = _written(purpose)
+    elif role == "brain_only":
+        raw = brain_pairs()
+    else:
+        pool = backup or backup_pool()
+        raw = (brain_pairs() + pool) if role == "brain" else pool
+    chain: list[tuple[str, str]] = []
+    for pair in raw:
         if pair not in chain:
             chain.append(pair)
     return _apply_group(purpose, chain)
@@ -362,9 +421,9 @@ def model_fact_line(now: float | None = None) -> str:
     from core.jarvis_log import swallowed as _swallowed
 
     try:
-        from core import brain_fallback, llm_gateway, metrics
+        from core import brain_fallback, metrics
 
-        if brain_fallback.state().get("active") or llm_gateway.brain() != "claude" or not llm_gateway.has_keys("anthropic"):
+        if brain_fallback.state().get("active") or not brain_sees():
             return ""
         t = time.time() if now is None else float(now)
         served = metrics.spoken_model_last()
@@ -375,7 +434,7 @@ def model_fact_line(now: float | None = None) -> str:
                 parcalar.append(f"{_YOL_ADI[yol]} {model} (en son {max(0, round((t - son) / 60))} dk önce)")
             else:
                 zincir = speech_adjust(yol, chain_for(yol))
-                if zincir and zincir[0][0] == "anthropic":
+                if zincir and is_claude_provider(zincir[0][0]):
                     parcalar.append(f"{_YOL_ADI[yol]} {zincir[0][1]} (bugün henüz çağrı yok, ayara göre)")
         if not parcalar:
             return ""
@@ -419,8 +478,7 @@ def infer_provider(model: str | None) -> str | None:
 
 
 # Claude behind the Claude adapter: the first-party API ("anthropic") and Amazon Bedrock ("bedrock"). A site that means
-# "a Claude model" asks this; a site that means Eray's Anthropic ACCOUNT (billing memory, ANTHROPIC key, `llm.brain`,
-# the backup-brain bookkeeping) compares with "anthropic" itself.
+# "a Claude model" asks this; a site that means Eray's Anthropic ACCOUNT (billing memory, ANTHROPIC key) compares with "anthropic" itself.
 CLAUDE_PROVIDERS = ("anthropic", "bedrock")
 BEDROCK_PREFIXES = ("anthropic.", "eu.anthropic.", "us.anthropic.", "global.anthropic.", "apac.anthropic.")
 _BEDROCK_ID = re.compile(r"^(?:[a-z]+\.)?anthropic\.|-v\d+(?::\d+)?$")
@@ -437,7 +495,7 @@ def claude_family(model: str | None) -> str:
 
 
 def anthropic_profile(purpose: str) -> dict:
-    """Amaç → Claude rol profili `{"model", "thinking": {"type": ...}, "effort"}` (kopya).
+    """Amaç → Claude rol profili `{"thinking": {"type": ...}, "effort"}` (kopya).
 
     Öncelik: `config/agents.json` → `anthropic_profiles[amaç]` (kod tablosunun üstüne yazılır), yoksa koddaki tablo.
     Bilinmeyen amaç `chat` profilini alır. API'ye gidecek son biçimi (Opus'ta adaptive zorunluluğu, block_binding)

@@ -403,13 +403,13 @@ def _openrouter_vision(model: str, base64_data: str, mime_type: str, prompt_text
 
 
 def _look_with_claude(base64_data: str, mime_type: str, prompt: str, max_tokens: int):
-    """A look through the gateway's `vision` purpose (Sonnet 5.5, ADR-046): what she knows about the screen is a protected
+    """A look through the gateway's `vision` purpose (the brain, ADR-046): what she knows about the screen is a protected
     fact every turn, so it comes from her own brain's class, not from a weak model (audit 2026-12-13, D3). Returns the
     text; None when Claude is not the brain / has no key / the call failed (the caller then uses the outage route);
     "" when a fuse or the network says no call should be made at all (a fallback model must not dodge the fuse)."""
-    from core import llm_gateway
+    from core import llm_gateway, model_policy
 
-    if llm_gateway.brain() != "claude" or not llm_gateway.has_keys("anthropic"):
+    if not model_policy.brain_sees():
         return None
     try:
         resp = llm_gateway.create("vision", max_tokens=int(max_tokens), messages=[{
@@ -429,7 +429,7 @@ def _look_with_claude(base64_data: str, mime_type: str, prompt: str, max_tokens:
 
 def analyze_frame_fast(base64_data: str, question: str = "", mime_type: str = "image/jpeg",
                        max_tokens: int = 32) -> str:
-    """Event-driven look at one frame (no grid). The answer comes from Sonnet 5.5 via the gateway `vision` purpose; the
+    """Event-driven look at one frame (no grid). The answer comes from the brain via the gateway `vision` purpose; the
     cheap Flash-Lite / OpenRouter route below is ONLY the outage route (no Claude key, brain fallback, a failed call).
     Callers send >= 1280 px so small UI text stays readable. Error -> ""."""
     if not base64_data:
@@ -503,14 +503,14 @@ def _pick_flash_model(api_key: str):
 
 
 def _analyze_with_claude(base64_data: str, mime_type: str, prompt_text: str):
-    """Claude beyni (`llm.brain = "claude"` + anahtar): görme amacı ağ geçidinden (rol zinciri `vision`).
+    """Claude beyni (`llm.brain_model` Claude + anahtar): görme amacı ağ geçidinden (rol zinciri `vision`).
 
     DeepSeek beyninde ya da anahtar yokken hiç denenmez (None). Hata ya da boş cevap → None; çağıran bugünkü yola
     (OpenRouter/Gemini/Groq) düşer.
     """
-    from core import llm_gateway
+    from core import llm_gateway, model_policy
 
-    if llm_gateway.brain() != "claude" or not llm_gateway.has_keys("anthropic"):
+    if not model_policy.brain_sees():
         return None
     try:
         resp = llm_gateway.create("vision", max_tokens=1400, messages=[{

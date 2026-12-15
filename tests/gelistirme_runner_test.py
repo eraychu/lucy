@@ -712,7 +712,9 @@ def test_model_policy() -> None:
     from core import model_policy
 
     ch = model_policy.chain_for("ext")
-    check("model_policy: ext purpose starts on the cheap Haiku tier", ch and ch[0] == ("anthropic", model_policy.CLAUDE_HAIKU), str(ch))
+    check("model_policy: ext purpose is cheap-role and starts on the cheap model (never the brain)",
+          model_policy.role_of("ext") == "cheap" and ch and ch[0] == model_policy.cheap_pairs()[0]
+          and not model_policy.is_claude_provider(ch[0][0]), str(ch))
     p = model_policy.anthropic_profile("ext")
     check("model_policy: ext uses the extract profile (low effort)", p.get("effort") == "low", str(p))
     from core import llm_gateway

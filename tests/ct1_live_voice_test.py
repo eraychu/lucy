@@ -12,7 +12,6 @@ Kayıtta olay tepkileri ve durum cevapları ikinci, bağlamsız bir sesle konuş
 - `live` zincirinde 8B yedek yok; durum metni araç adı değil insan dili.
 Ağ yok: LLM istemcisi sahte; DB / iş defteri / ekran durumu geçici.
 """
-import json
 import os
 import re
 import sys
@@ -368,13 +367,12 @@ def ozet_tek_ses():
 
 
 def canli_zincir_8b_yok():
-    cfg = json.loads(_src("config/agents.json"))
-    live = cfg["purposes"]["live"]
+    from core import model_policy as mp
+
+    live = mp.chain_for("live")
     check(not any("llama-3.1-8b" in str(m) for _p, m in live), f"live zincirinde 8B yedek yok: {live}")
-    check([p for p, _m in live] == ["anthropic", "deepseek", "openrouter", "gemini", "groq"],
-          f"live sırası anthropic → deepseek → openrouter → gemini → groq: {live}")
-    check(live[2] == ["openrouter", "deepseek/deepseek-v4.1-flash-1017"] and live[3] == ["gemini", "gemini-3.5-flash-lite"]
-          and live[4] == ["groq", "openai/gpt-oss-120b"], f"yedek modeller: {live}")
+    check(mp.role_of("live") == "brain" and live[:len(mp.brain_pairs())] == mp.brain_pairs(),
+          f"live: what she says to Eray runs on the brain first (LUCY_BRAIN): {live}")
 
 
 def durum_etiketi_insan_dili():

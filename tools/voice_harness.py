@@ -287,7 +287,6 @@ def run() -> int:
         return 3
     if not (WAVS / "oh10.wav").exists():
         make()
-    os.environ["JARVIS_LLM_BRAIN"] = "claude"
     os.environ["JARVIS_OZERKLIK_ENABLED"] = "1"
     os.environ["JARVIS_TASK_ENGINE_ENABLED"] = "1"
     vol0, wins0 = volume(), folder_windows()

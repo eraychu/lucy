@@ -107,13 +107,14 @@ When credit returns: Eray uses the lean Lucy freely; we read his real logs.
   `backups/memory/jarvis-pre-cleanup-2026-12-15.db`. Memories (36), impressions, messages untouched.
 - Private GitHub repo `eraychu/lucy` (origin), history scanned clean first; push only on his word. `.venv` (unused),
   `.vscode`, `GEMINI.md`, `Microsoft/`, `run_2627/` removed (folders to the Recycle Bin).
-- Model switch (`LUCY_BRAIN` / `LUCY_CHEAP`, vision really on Bedrock) is on branch `lucy/s5-modelswitch` (`efba7c7`),
-  NOT merged: Eray said wait.
+- Model switch merged on Eray's word (`efba7c7`, ADR-074): `LUCY_BRAIN` / `LUCY_CHEAP` (provider:model, comma =
+  fallback order), optional `LUCY_DEEP`; vision / eyes / play gate on `model_policy.brain_sees()`, so her eyes really go
+  to Bedrock Sonnet 4.6 now (before: OpenRouter outage route). Backup-brain lines are model-neutral ("asıl beynin").
 - Owed: his real use after restart (new persona + clean memory first; vision after the model-switch merge, DSML
-  leaks, judge-reason lines, laughter shadow log). Next: assistant work, internet info first (bench from his requests).
+  leaks, judge-reason lines, laughter shadow log). Next: assistant work from his real daily requests (internet info,
+  files/folders, game/settings help), then a "pencere düzenle" skill: arrange windows his usual way.
 
 ## 4. Open questions for Eray
-- When to merge `lucy/s5-modelswitch` (his call).
 - Older open items (guest voice authority, money approvals typed-only, downloads list, persona line 126) are listed in
   the archive §0/§3A; not urgent.
 

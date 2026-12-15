@@ -86,25 +86,20 @@ def for_box(anlam_box, tool_lane: bool) -> str:
 
 
 def deep_model(anlam_box) -> str | None:
-    """The model of a `derin` TOOL turn (multi-step work, research, code, planning, game strategy): Claude Opus 5.5,
-    for the whole tool loop of that turn (one model per turn: caches and thinking blocks are model-scoped). None = the
-    chat chain as usual (Sonnet 5.5). Understanding's own judgement decides (`Anlam.derinlik`, a structural field, no
-    word lists); off with `llm.deep_tool_turn_opus` or when the brain is not Claude. Audit 2026-12-13 D7: hard requests
-    never reached Opus, only the advisor after two failed approaches."""
+    """The model of a `derin` TOOL turn (multi-step work, research, code, planning, game strategy), for the whole tool loop
+    of that turn (one model per turn: caches and thinking blocks are model-scoped): `llm.deep_model` (LUCY_DEEP,
+    `provider:model`). None = the chat chain as usual (the setting is empty). Understanding's own judgement decides
+    (`Anlam.derinlik`, a structural field, no word lists). Audit 2026-12-13 D7: hard requests never reached a deeper model."""
     anlam = _anlam_of(anlam_box)
     if anlam is None or getattr(anlam, "derinlik", "") != "derin":
         return None
     try:
-        from core import config as _cfg
-        from core import llm_gateway
+        from core import model_policy
 
-        if not _cfg.get("llm.deep_tool_turn_opus") or llm_gateway.brain() != "claude":
-            return None
-        from core.model_policy import CLAUDE_OPUS
+        return model_policy.deep_model()
     except Exception:  # noqa: BLE001 - the model choice never breaks a turn: the usual chain
         _swallowed()
         return None
-    return CLAUDE_OPUS
 
 
 def rethink(anlam, current: str) -> str | None:

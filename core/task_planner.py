@@ -7,7 +7,7 @@ from core.llm_gateway import any_keys, make_client
 from memory import db as _db
 
 _DB_PATH = None   # None -> memory.db path rule (the shared memory DB)
-# Planlama da anahtar havuzunu ve sağlayıcı fallback'ini kullanır; model `planner` rol zincirinden (llm.brain).
+# Planlama da anahtar havuzunu ve sağlayıcı fallback'ini kullanır; model `planner` rol zincirinden (LUCY_CHEAP).
 _ds = make_client("planner", timeout=20.0) if any_keys() else None
 
 

@@ -80,7 +80,7 @@ def summarize_for_speech(client, text, instruction=None, fallback=None) -> str:
     safe_fallback = fallback if fallback is not None else _b._trim_to_sentence(raw[:220])
     try:
         resp = client.chat.completions.create(
-            model=_b._fast_model(),
+            model=None,   # the purpose chain picks the model (core/model_policy.py roles)
             temperature=0.5,
             max_tokens=_b._SES_KACAK_TOKEN,
             messages=[

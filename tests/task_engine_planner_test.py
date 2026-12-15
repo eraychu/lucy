@@ -123,12 +123,13 @@ def planning():
 def roles():
     from core import model_policy
 
-    # Claude beyni (Adım 2): zincir başında Opus; DeepSeek beyninde (varsayılan) ağ geçidi anthropic'i çıkarır.
+    # Model-switch design: mission purposes are role "cheap" -> the backup pool (cheap model first), no per-purpose Opus/Sonnet.
     chain = model_policy.chain_for("mission_planner")
-    check(chain[0] == ("anthropic", "claude-sonnet-5-5"), "planlayıcı ilk geçişte Sonnet (6i; Opus yalnız difficulty=hard)")
-    check(model_policy.chain_for("mission_planner_deep")[0] == ("anthropic", "claude-opus-5-5"), "derin planlayıcı Opus")
-    check([p for p in chain if p[0] != "anthropic"][:2] == [("gemini", "gemini-3-flash-preview"), ("deepseek", "deepseek-v4-pro")],
-          "planlayıcı güçlü model (Claude yoksa Gemini 3 Flash, sonra DeepSeek v4 Pro)")
+    check(model_policy.role_of("mission_planner") == "cheap" and chain[0] == model_policy.cheap_pairs()[0],
+          "planlayıcı cheap model ile başlar (purpose tablosu yok)")
+    deep = model_policy.chain_for("mission_planner_deep")
+    check(deep and deep[0] == model_policy.cheap_pairs()[0], "derin planlayıcı da aynı havuzdan (Opus seçimi kalktı)")
+    check(not any("8b" in (m or "").lower() for _, m in chain), "planlayıcı zincirinde zayıf 8b model yok")
     check(len(model_policy.chain_for("mission_worker")) >= 2, "işçi rolü yedekli")
 
 

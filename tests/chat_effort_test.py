@@ -120,18 +120,19 @@ def test_lane_gate_rethink_orta():
 
 def test_deep_tool_turn_runs_on_opus():
     """D7: a `derin` TOOL turn runs on Opus 5.5 (understanding's field, no words); anything else stays on the chain."""
-    from core import config as C, llm_gateway as G
+    from core import config as C
 
-    with patch.object(G, "brain", lambda: "claude"):
-        check(E.deep_model(box(anlam(derinlik="derin"))) == "claude-opus-5-5", "derin araç turu Opus 5.5")
+    # The model switch: the deep turn's model is the `llm.deep_model` setting (`provider:model`, LUCY_DEEP), empty = the chain.
+    real = C.get
+    OPUS = "anthropic:claude-opus-5-5"
+    with patch.object(C, "get", lambda k, *a: OPUS if k == "llm.deep_model" else real(k, *a)):
+        check(E.deep_model(box(anlam(derinlik="derin"))) == OPUS, "derin araç turu Opus 5.5")
         check(E.deep_model(box(anlam(derinlik="orta"))) is None, "orta: Sonnet")
         check(E.deep_model(box(anlam(derinlik="az"))) is None, "az: Sonnet")
         check(E.deep_model({"ev": threading.Event(), "anlam": None}) is None, "anlam yok: Sonnet")
-        real = C.get
-        with patch.object(C, "get", lambda k, *a: False if k == "llm.deep_tool_turn_opus" else real(k, *a)):
-            check(E.deep_model(box(anlam(derinlik="derin"))) is None, "bayrak kapalı: Sonnet")
-    with patch.object(G, "brain", lambda: "deepseek"):
-        check(E.deep_model(box(anlam(derinlik="derin"))) is None, "beyin Claude değilse Claude'a zorlanmaz")
+    with patch.object(C, "get", lambda k, *a: "" if k == "llm.deep_model" else real(k, *a)):
+        check(E.deep_model(box(anlam(derinlik="derin"))) is None, "ayar boş: beyin zinciri (Opus'a zorlanmaz)")
+    # (the old "brain is not Claude -> never forced to Claude" check is gone: the setting names the exact model, any provider)
     src = (ROOT / "core" / "brain.py").read_text(encoding="utf-8")
     check('request["model"] = _deep' in src and "_effort.deep_model(anlam_box)" in src,
           "araç döngüsü turun modelini her istekte taşır")
@@ -330,7 +331,9 @@ def test_advisor_prompt_and_failure():
 
     check(A.consult("h", [], create=boom) == "", "danışman düşerse tur sürer")
     from core import model_policy as mp
-    check(mp.chain_for("advisor")[0] == ("anthropic", "claude-opus-5-5"), "danışman Opus")
+    # The advisor has no model of its own any more: a cheap-role purpose (the pool), never a weak model in front of the brain.
+    check(mp.role_of("advisor") == "cheap" and mp.chain_for("advisor") == mp.backup_pool(),
+          "danışman cheap rolünde, zincir havuzdan")
     check(mp.anthropic_profile("advisor")["thinking"]["type"] == "adaptive", "Opus adaptive")
     check(mp.anthropic_profile("advisor")["effort"] == "medium", "danışman effort medium (17 sn sessizlik: high çok yavaştı)")
 

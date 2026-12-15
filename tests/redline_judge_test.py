@@ -221,8 +221,9 @@ def test_role_declared():
     check("kirmizi_cizgi yedek zinciri var (Claude dışı)", len(chain) > 1 and all(p != "anthropic" for p, _ in chain[1:]),
           str(chain))
     prof = (raw.get("anthropic_profiles") or {}).get("kirmizi_cizgi") or {}
-    check("kirmizi_cizgi profili Sonnet + adaptive",
-          prof.get("model") == "claude-sonnet-5-5" and (prof.get("thinking") or {}).get("type") == "adaptive", str(prof))
+    # The profile no longer carries a model (the written chain above names it); thinking + effort stay.
+    check("kirmizi_cizgi profili adaptive + model alanı yok",
+          "model" not in prof and (prof.get("thinking") or {}).get("type") == "adaptive", str(prof))
     agent = (raw.get("agents") or {}).get("kirmizi_cizgi") or {}
     check("kirmizi_cizgi ajanı amaç + sıcaklık 0.0",
           agent.get("purpose") == "kirmizi_cizgi" and agent.get("temperature") == 0.0, str(agent))
