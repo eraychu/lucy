@@ -1,6 +1,6 @@
 # AI_HANDOFF — one page between sessions
 
-> Last updated: 2026-12-14. Keep this file one page: status, the plan, blockers, open questions. Details go to
+> Last updated: 2026-12-15. Keep this file one page: status, the plan, blockers, open questions. Details go to
 > `.superpowers/sdd/<work>/`; finished history goes to `docs/archive/`. The full previous logbook (up to 2026-12-14
 > morning) is `docs/archive/AI_HANDOFF_ARSIV_2026-12.md`; older archives sit next to it.
 
@@ -67,7 +67,27 @@ When credit returns: Eray uses the lean Lucy freely; we read his real logs.
 - Deploy spend: the ledger booked $3.79 of backup-brain dev spend on 12-14 (evals/agents) at full input price because
   OpenAI-shaped cache hits were not read (fixed `94c599a`); real spend is lower but unknown — Eray reads the balance at
   portal.deploy.com. All 4 keys answered at the end of the night. No more paid dev runs until he has seen it: Lucy's
-  own use comes first on that credit.
+  own use comes first on that credit. (12-15: $105 added; see §3C.)
+
+## 3C. Day 2026-12-15 (Eray awake; he uses her after this)
+- Eray put $105 on one Deploy account. Paid dev runs: zero by default, at most one at a day's end (cost stated).
+- Body: code-picked moves removed (`42da493`: idle fidget clock, mood-gesture clock, urge-alone gesture). Eray:
+  "sürekli saçma animasyonlar devreye giriyor durduk yere".
+- Backup-brain losses fixed: Anthropic "credit balance is too low" = billing, key off (`4a79824`); Deploy leads her
+  background purposes, diary has a backup, laughter sensing ON in the launcher (shadow: measure first) (`317d13a`).
+- Kernel anti-cheat input lock lifted on Eray's word; the game is a fact only (`e00cf0b`); no game-specific rules.
+- Bench on the brain she runs: `replay_bench.py run --runner deploy` (`c528fc2`). 20 real turns lean on DeepSeek:
+  $0.014, competent but flatter / less tsundere than Claude lean (agent read). Blind sheet for Eray (original / lean
+  Claude / lean DeepSeek): `.superpowers/sdd/2026-12-14-lean-context/BLIND_SHEET_DEEPSEEK_1215.md`, key in
+  `Jarvis-wt/bench/deepseek_1215/sheet_key.json`. If DeepSeek loses: persona/example tuning for DeepSeek first, then a
+  stronger chat model, then Claude credit for chat only — his call.
+- Judge (`b061790`): real use reaches it rarely; without Claude every judged call becomes a question. Deploy DeepSeek
+  (6 missed lines on the corpus) and GLM 5.3 Flash (1/8 hard cases) measured NOT trustworthy; Claude stays the one
+  trusted judge (`judge._GUVENILIR`, code). Every judged call now logs `yargıca gidiyor: ... bulgu=... icerik=...`.
+  Option for Eray: a small Claude credit for the judge only (needs the judge chain kept on Claude while chat stays on
+  DeepSeek).
+- Focus-free hands (`hands.focus_free`): rehearsal still owed (design §5 in `.superpowers/sdd/2026-12-11-limit-run/
+  FOCUS_FREE_HANDS_DESIGN.md`); needs no suite running and Eray off the mouse for 1-2 min.
 
 ## 4. Open questions for Eray
 - Off-machine backup: a private GitHub repo or a disk copy?
