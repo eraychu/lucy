@@ -37,8 +37,11 @@ def trusted(chain, answer):
 def test_trust():
     check(trusted([CLAUDE, DEPLOY, OR_DS], "anthropic/claude-sonnet-5-5"), "Claude in the chain: its answer is trusted")
     check(trusted([CLAUDE, DEPLOY], "anthropic/claude-sonnet-5-5-20261101"), "Claude with a dated model id is trusted")
-    check(not trusted([DEPLOY, CLAUDE], "deploy/deepseek-ai/deepseek-v4.1-flash-1017"),
-          "Deploy DeepSeek missed lines on the corpus (2026-12-15): not trusted even when first in the chain")
+    # 1017 missed 4-6 lines on 12-15 02:51; three later live runs at reasoning high (12-15 23:4x, 12-16 00:3x x2) were
+    # green on the current judge, all gates 0. Trusted since 12-16 (Eray: "güvenlik hakemi de 1017'ye gelsin").
+    check(trusted([DEPLOY, CLAUDE], "deploy/deepseek-ai/deepseek-v4.1-flash-1017"),
+          "Deploy DeepSeek 1017 (three green corpus runs) is trusted when in the chain")
+    check(not trusted([CLAUDE], "deploy/deepseek-ai/deepseek-v4.1-flash-1017"), "a trusted pair outside the chain is not")
     check(not trusted([OR_DS, CLAUDE], "openrouter/deepseek/deepseek-v4.1-flash-1017"),
           "the same weights through OpenRouter: not trusted")
     check(not trusted([OR_DS], "anthropic/claude-sonnet-5-5"), "a measured pair that config took out of the chain is not trusted")

@@ -98,8 +98,9 @@ def test_switch_is_a_setting() -> None:
     with _settings():
         check("a Bedrock brain is Claude", GW.brain() == "claude")
     judge = _chain("kirmizi_cizgi", keys, brain="gemini:gemini-3.5-flash-lite", cheap="groq:openai/gpt-oss-120b")
-    check("the judge's chain does not follow the brain", judge[:2] == [("anthropic", "claude-sonnet-5-5"),
-          ("deploy", "deepseek-ai/deepseek-v4.1-flash-1214")], str(judge[:3]))
+    check("the judge's chain does not follow the brain", judge[:3] == [("anthropic", "claude-sonnet-5-5"),
+          ("deploy", "deepseek-ai/deepseek-v4.1-flash-1017"), ("deploy", "deepseek-ai/deepseek-v4.1-flash-1214")],
+          str(judge[:3]))
     from core import model_policy as MP
     check("parse: provider:model, bare id, Bedrock id with :0", MP.parse_pairs(
         "bedrock:eu.anthropic.claude-haiku-4-5-20251001-v1:0, claude-opus-5-5 ,deepseek-ai/deepseek-v4.1-flash-1214,") == [
@@ -159,8 +160,9 @@ def test_judge_trust() -> None:
     from core.redline import judge
     keys = {"anthropic", "bedrock", "deploy", "deepseek", "groq", "openrouter"}
     ch = _chain("kirmizi_cizgi", keys)
-    check("judge chain: Claude, then Deploy DeepSeek 1214", ch[:2] == [("anthropic", "claude-sonnet-5-5"),
-          ("deploy", "deepseek-ai/deepseek-v4.1-flash-1214")], str(ch[:3]))
+    check("judge chain: Claude, then Deploy DeepSeek 1017, then 1214", ch[:3] == [("anthropic", "claude-sonnet-5-5"),
+          ("deploy", "deepseek-ai/deepseek-v4.1-flash-1017"), ("deploy", "deepseek-ai/deepseek-v4.1-flash-1214")],
+          str(ch[:3]))
     a, b = _world(keys)
     with a, b, patch.object(judge, "_CALL", None):
         check("Deploy DeepSeek 1214 is a trusted judge", judge._birincil_mi("deploy/deepseek-ai/deepseek-v4.1-flash-1214"))
