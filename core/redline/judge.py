@@ -991,7 +991,10 @@ def build_silme_messages(eylem: dict, olgular: dict | None, yetki, iliski: dict 
 # gateway's level for this purpose), whole corpus 197 cases, every gate at 0, 0 unnecessary questions - measured after
 # SISTEM_SILME stopped saying "Eray asked to delete PERMANENTLY" ("sil" is not "lose it for good"; it had cleared 5 of 8
 # hard cases before). A new model id means a new measurement.
-_GUVENILIR = frozenset({("anthropic", "claude-sonnet-5-5"), ("deploy", "deepseek-ai/deepseek-v4.1-flash-1214")})
+# 1017 (Eray 2026-12-15 "güvenlik hakemi de 1017'ye gelsin"; 1214 was 5-10x slower on Deploy that night): reasoning
+# "high", whole corpus 197 cases live, every gate at 0, 0 unnecessary lines (scratchpad rl_1017, 2026-12-15).
+_GUVENILIR = frozenset({("anthropic", "claude-sonnet-5-5"), ("deploy", "deepseek-ai/deepseek-v4.1-flash-1214"),
+                        ("deploy", "deepseek-ai/deepseek-v4.1-flash-1017")})
 
 
 def _birincil_mi(saglayici: str) -> bool:
