@@ -792,9 +792,10 @@ def test_gate_view() -> None:
     finally:
         hands.resolve_window, hands.BACKEND, hands.facts_of = old
 
-    # through the whole gate (no judge). Round 3 = DEFAULT-JUDGED: only mouse move / scroll / wait / key release and plain
-    # typed text into a text field are structurally free; any key press (a shortcut, a held game key) goes to the judge
-    # (`gui_varsayilan`, asked here because there is no judge).
+    # through the whole gate (no judge). Round 3 was DEFAULT-JUDGED (any key press went to the judge, `gui_varsayilan`);
+    # Eray 2026-12-15 ("her hareket güvenlik taramasından geçmesin"): an ordinary input step passes with no model call —
+    # only payment / Explorer delete / terminal Enter stay structural lines
+    # (redline_input_hands_test `test_gui_hizli_policy`).
     from core.redline import red_line
     from core.redline import gui as gui_mod
 
@@ -805,8 +806,8 @@ def test_gate_view() -> None:
             check(f"red_line: {tool} (plain) is serbest, no approval asked", k.eylem == "serbest", f"{k.eylem} {k.kanit}")
         for tool, args in (("press_keys", {"keys": "ctrl+s"}), ("input_sequence", {"steps": [{"hold": "w", "sec": 1}]})):
             k = red_line(tool, args, {"kaynak": "eray"}, {"yargic": None})
-            check(f"red_line: {tool} (a key press) is judged (default-judged)", k.eylem != "serbest" and "gui_varsayilan" in k.kanit,
-                  f"{k.eylem} {k.kanit}")
+            check(f"red_line: {tool} (a key press) passes with no judge (ordinary GUI step)",
+                  k.eylem == "serbest" and "gui_varsayilan" not in k.kanit and k.kaynak == "yapisal", f"{k.eylem} {k.kanit}")
     finally:
         gui_mod.set_reader(None)
 

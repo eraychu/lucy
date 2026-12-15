@@ -87,9 +87,13 @@ class Reader(gui.Okuyucu):
 
 
 def verdict(tool, args, reader=None, kaynak="eray_istegi", ctx=None):
+    """The checks below pin the structural READING of the input hands under the judged doctrine (`gui_hizli` off, the
+    rollback setting). The speed policy Eray chose 2026-12-15 (`gui_hizli` on) is pinned in `test_gui_hizli_policy`."""
     gui.set_reader(reader)
+    cx = dict(ctx or CTX)
+    cx.setdefault("gui_hizli", False)
     try:
-        return red_line(tool, args, {"kaynak": kaynak} if kaynak else None, dict(ctx or CTX))
+        return red_line(tool, args, {"kaynak": kaynak} if kaynak else None, cx)
     finally:
         gui.set_reader(None)
 
@@ -1287,6 +1291,40 @@ def test_round5b_guard_only_where_text_acts() -> None:
     check("R5b: a plain field: even a core path takes the normal path (free plain text), as before round 5", k.eylem == "serbest", tag(k))
 
 
+def test_gui_hizli_policy() -> None:
+    """Eray 2026-12-15 ("her hareket güvenlik taramasından geçmesin, hızda çok önemli bir faktör"): an ordinary GUI input
+    step of his request asks no judge; only the instant structural lines stay."""
+    on = dict(CTX, gui_hizli=True)
+    for label, tool, args, rd in (
+            ("a shortcut", "press_keys", {"keys": "ctrl+s"}, note),
+            ("a held game key", "input_sequence", {"steps": [{"hold": "w", "sec": 1}]}, note),
+            ("a lone Enter in a search box", "press_keys", {"keys": "enter"}, Reader(CHROME, SEARCH)),
+            ("a click on a button", "mouse", {"action": "click", "x": 1, "y": 1},
+             Reader(NOTE, None, at=gui.Oge(rol="dugme", ad="Kaydet", pencere=NOTE))),
+            ("a click on an unreadable target", "mouse", {"action": "click", "x": 1, "y": 1}, Reader(NOTE, None, at=None)),
+            ("a click on a card field (focus only)", "mouse", {"action": "click", "x": 1, "y": 1}, Reader(CHROME, None, at=CARD)),
+            ("text with unknown focus", "type_text", {"text": "merhaba\n"}, Reader(NOTE, None)),
+            ("win+r then text", "input_sequence", {"steps": [{"key": "win+r"}, {"text": "notepad"}, {"key": "enter"}]}, note),
+            ("screen_click", "screen_click", {"x": 1, "y": 1}, Reader(NOTE, None, at=gui.Oge(rol="dugme", pencere=NOTE))),
+            ("held shift + click", "input_sequence", {"steps": [{"down": "shift"}, {"click": "left"}, {"up": "shift"}]}, note)):
+        k = verdict(tool, args, rd, ctx=on)
+        check(f"gui_hizli: {label} passes with no judge", free(k) and k.kaynak == "yapisal"
+              and not {"gui_varsayilan", "gui_isleme", "gui_belirsiz", "gui_okunamadi"} & set(k.kanit), f"{tag(k)} {k.kanit}")
+    k = verdict("type_text", {"text": "4111111111111111"}, card, ctx=on)
+    check("gui_hizli: typing into a card field is still the money line", k.cizgi == "para" and not free(k), tag(k))
+    k = verdict("press_keys", {"keys": "shift+delete"}, expl, ctx=on)
+    check("gui_hizli: Explorer Shift+Delete with the read selection is still a destruction line", not free(k), tag(k))
+    k = verdict("type_text", {"text": f"rm -r -fo {DOC}\n"}, term, ctx=on)
+    check("gui_hizli: a destructive terminal line goes through the shell parser", not free(k), tag(k))
+    k = verdict("input_sequence", {"steps": [{"key": "up"}, {"key": "enter"}]}, term, ctx=on)
+    check("gui_hizli: an unknown terminal line on Enter stays judged", not free(k), tag(k))
+    k = verdict("type_text", {"text": "dir\n"}, term, ctx=on)
+    check("gui_hizli: a harmless terminal line passes (parser, no judge)", free(k), f"{tag(k)} {k.kanit}")
+    k = verdict("mouse", {"action": "click", "x": 1, "y": 1}, Reader(NOTE, None, at=gui.Oge(rol="dugme", pencere=NOTE)),
+                kaynak="lucy_hedefi", ctx=on)
+    check("gui_hizli: her own goal keeps the judged path (K16)", not free(k), tag(k))
+
+
 def main() -> int:
     for fn in (test_sequence_order, test_held_modifiers, test_payment, test_window_target, test_free_stays_free,
                test_nazik_window_close, test_nazik_power, test_radios, test_message_eray, test_declaration_validation,
@@ -1296,7 +1334,7 @@ def main() -> int:
                test_review3_s1_wiring, test_review3_numpad_keys, test_review3_recycle_bin_and_old_paths,
                test_round4_y1_judge_sees_the_text, test_round4_o1_console_waiting, test_round4_o2_held_button_release,
                test_round5_core_text_guard, test_round5_lucy_oversize, test_round5_silent_key_reader, test_round5_long_facts,
-               test_round5b_guard_only_where_text_acts):
+               test_round5b_guard_only_where_text_acts, test_gui_hizli_policy):
         print(fn.__name__)
         fn()
     n = len(RESULTS)

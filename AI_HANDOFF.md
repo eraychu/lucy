@@ -74,26 +74,30 @@ Each bet: where it stands, what "great" looks like (the proof bar), the next big
   (`-oldwalk`), unassigned in `DemoSetup` until the legs are right; `-footdiag` logs feet. A parallel session builds
   `lucy_v2.vrm` (3D ribbon) / `lucy_v2_ink.vrm` in the same Unity project (`tools/v2_run.sh`, `LUCY_MODEL`): check no
   Unity.exe runs before a batch build.
-- **Where we stopped (12-15, Eray: "kaldığımız yeri not et, yeni oturumdan devam"):** his order is (1) v2_ink model
-  physics, then (2) "the best animation system in the universe" - people should ask "is a VTuber driving her? who
-  controls her?". v2_ink (`LUCY_MODEL=v2ink bash tools/v2_run.sh v2ink`, build `Build/DemoV2Ink`) runs with all the
-  skirt/hair/arm/light work above: skirt cut 329 verts, hair, colliders all OK. Only the new pieces from the other
-  session matter (hair clip, tattoos, 3D bows/ribbons; nothing else is to be added - he was angry at the word
-  "kuyruk": say "kurdele uçları", the bow's hanging ribbon ends). Done: the back bow's two ribbon ends
-  (`J_Sec_[LR]_BowTail_01-04`) and the nape ribbon's ends (`J_Sec_[LR]_NapeRibbon_01-04`) are Magica BoneCloth
-  (Line, `ribbonPreset` SoftSkirt, `bow.*`/`nape.*` keys in `defaults`) instead of VRM springs; bow ends collide with
-  the legs and `MC SkirtCone`, a capsule cone re-fitted after every step to the simulated skirt radius where they hang
-  (`PlaceCone`). **Fixed 12-15 (late):** the "planks" were a build bug - `tail_ribbon` skinned every ribbon vertex
-  100% to the LAST chain bone (stale loop var), so the tails could never bend. Now: real weights along the chain,
-  bow tails 15 cm / 6 bones, nape 6 bones; in Unity the chain's points collide with the simulated skirt's triangles
-  (Magica mutual collision `syncPartner`, skirt `clothMass` 1), no cone (`-mccone` brings it back), `bowbone.*` /
-  `napebone.*` gravity 6/5, damping 0.2. They hang on the skirt at rest and ride its flare. Dead ends: mesh cloth on
-  the ribbon strip (`-mcribmesh`: crumples), no skirt contact (sinks in). Bench: `bash tools/ribbon_bench.sh <tag>`
-  (`-camback` view; its mesh-baked numbers do NOT see Magica mesh cloth - judge by the strips). Sent
-  `Evidence/lucy_kurdele_once_sonra.mp4`; waiting for his verdict. Eray 12-15: the skirt itself was never broken
-  (same as v1 on the bench); length of the tails is fine if they swing for real. After that: the animation system
-  (start with the BN leg-fold fix, then a layered performer: mocap base + procedural life + gaze/lip/emotion, judged
-  against "who is driving her?").
+- **Ribbons (12-15):** Eray "10 üzerinden 9". The planks were a build bug (`tail_ribbon` skinned every vertex to the
+  LAST chain bone); now real weights, bow tails 15 cm / 6 bones, nape 6 bones, chain points collide with the simulated
+  skirt (Magica `syncPartner`, skirt `clothMass` 1). Bench: `bash tools/ribbon_bench.sh <tag>`.
+- **Animation system (12-15, Eray: "tamamen sana bırakıyorum, muazzam bir iş istiyorum"; downloads approved):**
+  real human motion as the base, procedural life on top. Sent `Evidence/lucy_animasyon_eski_yeni.mp4` (old
+  procedural vs new, same line); waiting for his verdict. Run: `Build/DemoV2Ink/LucyDemo.exe -talk -motion`.
+  - `LucyMotion.cs` (`-motion`): Playables mixer, idle cuts by pose-feature matching (`Resources/LucyMotion/
+    features.json`), `Speak(clip)`, `Action(clip)`. **The "BN leg fold" was foot IK**: clips have no IK goal curves,
+    so `SetApplyFootIK(true)` pulled both feet to the hips (knee 180). Off now; legs straight.
+  - `LucyPerformer` in mocap mode: grounding (lowest sole to the floor via hips offset), gaze added on the mocap head,
+    arm keep-out (forearm points vs torso/bust spheres, re-solved IK), face/blink. `-probe a b` logs bones per frame.
+  - `LucyFace.cs`: the speaker's real ARKit face (brows, squints, real blinks, smile) onto VRoid `Fcl_*`, additive
+    over UniVRM (track what we wrote: UniVRM only rewrites changed shapes - adding onto our own write shut her eyes).
+  - BEAT speaker 6 Carla (`External/BEAT/6_carla`, CC BY-NC, personal use): `tools/beat_lib.py index|legs|talk|idles`.
+    `talk <wav> <speech.json> <name>` cuts her line at her pauses, covers each chunk with a real stretch whose
+    loudness rhythm correlates (Pearson), emotion fits, first pose continues the last, and legs stay still (steps
+    whipped the skirt); slerp-stitched + face track. Only set-0 takes (set 1 = reading: head down at a script).
+  - ZeroEGGS (`External/ZeroEGGS`, CPU, ~2x realtime): `bash tools/zeggs_gen.sh <wav> <Style> <out.bvh>`. Idles
+    `ZG_{relaxed,neutral,happy}_idle` from 40 s of faint room tone (digital silence gives NaN roots).
+  - `tools/bvh_to_json.py`: `retarget()` + `write_json()`, mixamo/BEAT/ZeroEGGS names, BEAT foot = ForeFoot rotation.
+    `tools/encode_sbs.py <left> <right> <out.mp4> --at 3.0` = side-by-side with her voice.
+  - Next: his verdict; live wiring (her real replies -> `beat_lib talk` or ZeroEGGS per line, cached), idle hands
+    (ZeroEGGS neutral holds palms out), BN actions via `Action()`, tune blink/saccade numbers. Never render or build
+    while he is in a game (froze his match 12-15).
 - **Model v2 (12-15):** `bash tools/model/build_v2.sh` (Blender 5.3 + VRM add-on, scripted from the untouched
   `model/lucy.vrm`; backups `backups/model_2026-12-15/`) -> `model/lucy_v2/lucy_v2.vrm` (3D satin bows with folds +
   V-cut tails on VRM springs, spiral roses, pearls/crystals, chest bow, black nape bow, fishbone clip, paw band-aid,

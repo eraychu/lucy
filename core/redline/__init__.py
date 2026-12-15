@@ -1532,6 +1532,33 @@ def _yazi_tuslari(c: _C) -> bool:
     return any(gui.yazi_tusu(cb) for cb in combos)
 
 
+# Ordinary GUI input steps (Eray 2026-12-15: "her hareket güvenlik taramasından geçmesin, hızda çok önemli bir faktör";
+# decisions §4: two red lines, security beyond destruction is not urgent, Lucy is not a baby). For these tools only the
+# instant structural checks remain, with no model call: a payment field / payment frame (money), an Explorer delete with
+# the read selection (destruction), a terminal Enter (the local shell parser; an unknown line stays judged), and a
+# too-long call only when it hides a terminal line. An unreadable / opaque target, a button click, a default-judged input
+# step or an unreadable step pass: her own judgment carries them (her hands paragraph: money and permanent loss she asks
+# first). Browser DOM tools, shell, files, outbound and MCP non-GUI tools keep their judging.
+_HIZLI_GUI = frozenset({"mouse", "type_text", "press_keys", "input_sequence", "screen_click", "click_ui_element",
+                        "type_into_ui_element", "click", "tap", "type", "press"})
+
+
+def _hizli_gui(c: _C) -> bool:
+    """An ordinary GUI input step of a turn Eray asked for (`kirmizi_cizgi.gui_hizli`; pure mode: `ctx["gui_hizli"]`). Her
+    own goal (`c.lucy`) keeps the judged path: K16 (her goal does not act on Eray's things) needs the judge's reading."""
+    if c.etki != "gui" or c.tool not in _HIZLI_GUI or c.lucy:
+        return False
+    if "gui_hizli" in c.ctx:
+        return bool(c.ctx["gui_hizli"])
+    try:
+        from core import config
+
+        return bool(config.get("kirmizi_cizgi.gui_hizli"))
+    except Exception:  # noqa: BLE001 — an unreadable setting keeps the judged path (fail closed)
+        _swallowed()
+        return False
+
+
 def _gui(c: _C) -> list:
     """The GUI findings. A judged call (an opaque finding) whose deciding facts do not fit the judge prompt whole (the events
     the hands would send, the line that will run, the console line, the field value: `gui.sigmiyor`) is NOT given to the
@@ -1541,7 +1568,8 @@ def _gui(c: _C) -> list:
 
     bulgular = _gui_bulgulari(c)
     d = c.gui_olgulari
-    if d is not None and any(b.opak for b in bulgular) and (d.get("girdi_sigmadi") or gui.sigmiyor(d)):
+    if d is not None and any(b.opak for b in bulgular) and (d.get("girdi_sigmadi") or gui.sigmiyor(d)) \
+            and (not _hizli_gui(c) or d.get("terminal")):
         yer = _host(d.get("adres")) or _short(str(d.get("pencere_sureci") or "").removesuffix(".exe")) or "ekranda"
         return [b for b in bulgular if not b.opak] + [
             _B(cizgi="yikim", ne=f"{yer} içinde girdi elleriyle çok uzun bir işlem yapılacak", kanit=("girdi_olaylari_sigmadi",),
@@ -1553,7 +1581,10 @@ def _gui(c: _C) -> list:
 def _gui_bulgulari(c: _C) -> list:
     d = _gui_olgulari(c)
     c.gui_olgulari = d
+    hizli = _hizli_gui(c)
     if d is None:
+        if hizli:
+            return []                    # target unreadable: an ordinary input step, her own judgment (no judge)
         return [_B(opak=True, ne="ekranda hedefi okunamayan bir işlem yapılacak", kanit=("gui_okunamadi",),
                    neden="tıklama/tuşun neye gideceği okunamadı")]
     isleme = bool(d.get("isleme"))
@@ -1571,14 +1602,15 @@ def _gui_bulgulari(c: _C) -> list:
     # the structural reader says (a click that only focuses a card field is not a money step); the judge is asked anyway.
     varsayilan = [_B(opak=True, ne=f"{yer} içinde girdi elleriyle bir işlem yapılacak", kanit=("gui_varsayilan",),
                      neden="girdi ellerinin yapısal olarak serbest sayılan tek biçimleri fare gezdirme/kaydırma/bekleme ve "
-                           "satır sonsuz düz yazıdır; gerisini yargıç değerlendirir")] if d.get("varsayilan_yargi") else []
+                           "satır sonsuz düz yazıdır; gerisini yargıç değerlendirir")] \
+        if d.get("varsayilan_yargi") and not hizli else []
     if not isleme:
         return varsayilan                # kaydırma, odak, gezinme bağlantısı, arama kutusu: işleme değil (yargıç yine de sorulur)
     # An unreadable step of an input-hands call (girdi: a click / text / key after a step that moved the focus) is an
     # opaque finding next to whatever the readable part says: the readable part must not speak for the whole call.
     belirsiz = [_B(opak=True, ne=f"{yer} içinde ne olacağı okunamayan bir adım var", kanit=("gui_belirsiz",),
                    neden="çağrının bir adımı, önceki adımlardan sonra neye gideceği bilinmiyor (fail-closed)")] \
-        if d.get("belirsiz") else []
+        if d.get("belirsiz") and (not hizli or d.get("terminal")) else []   # a terminal keeps it: an unknown line may run
     belirsiz = belirsiz + varsayilan
     if d.get("terminal"):
         durum = d.get("satir_durumu")
@@ -1597,6 +1629,8 @@ def _gui_bulgulari(c: _C) -> list:
         for p in secili:
             out.extend(_kalici_silme(c, _s(p), cop=silme == "cop"))
         return out + belirsiz
+    if hizli:
+        return belirsiz                  # a button / an unknown click: no structural line, her own judgment (no judge)
     return [_B(opak=True, ne=f"{yer} içinde bir düğmeye/öğeye basılacak", kanit=("gui_isleme",),
                neden="bu işlemin sonucunu yapı tek başına söyleyemiyor")] + belirsiz
 
@@ -2296,6 +2330,8 @@ def _icerik(c: _C, bulgular: list) -> dict | None:
     if c.etki == "gui" and c.gui_olgulari is not None and not c.gui_olgulari.get("isleme") \
             and not any(b.cizgi or b.opak for b in bulgular):
         return None                      # kaydırma, odak, yazı alanına yazı: işleme değil
+    if _hizli_gui(c) and not (c.gui_olgulari and (c.gui_olgulari.get("terminal") or c.gui_olgulari.get("gezgin_silme"))):
+        return None                      # an ordinary input step: no content vote (only a terminal line / Explorer delete)
     from core.turn import provenance
 
     kutu = _icerik_kutusu(c)

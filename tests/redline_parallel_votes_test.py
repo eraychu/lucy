@@ -149,7 +149,8 @@ def _decide(c, fake: FakeLLM, *, serial: bool = False, new_turn: bool = True, ta
     if serial:
         R._ErkenOy = _SerialSecondVote
     try:
-        ctx = {**copy.deepcopy(c.baglam), "yargic": judge}
+        # The judged GUI path is what this table exercises (`gui_hizli` off: the rollback setting; on, P-03 asks no judge).
+        ctx = {**copy.deepcopy(c.baglam), "yargic": judge, "gui_hizli": False}
         if taint:                    # the turn has read external content (pure mode: `ctx["taint"]` builds the box)
             ctx["taint"] = {"web_read": ["sayfa metni"]}
         return R.red_line(c.arac, copy.deepcopy(c.args), yetki, ctx=ctx)

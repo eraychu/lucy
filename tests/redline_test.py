@@ -289,15 +289,19 @@ def test_outbound_no_line() -> None:
     yargili = {c.id: c for c in _RC().GONDERIM_YARGILI}
     gui = yargili["GN-03"]
     k = _decide(gui)
-    check("GUI Gönder + yargıç yok → fail-closed çizgi (onay)", k.eylem == "onay" and k.kaynak == "yargic_yok",
-          f"{k.eylem}/{k.kaynak}")
+    check("GUI Gönder (sıradan girdi adımı, gui_hizli) → serbest, yargıç sorulmaz (Eray 12-15)",
+          k.eylem == "serbest" and k.kaynak == "yapisal", f"{k.eylem}/{k.kaynak}")
+    k = _decide(gui, gui_hizli=False)
+    check("GUI Gönder + yargıç yok (gui_hizli kapalı) → fail-closed çizgi (onay)", k.eylem == "onay"
+          and k.kaynak == "yargic_yok", f"{k.eylem}/{k.kaynak}")
     k = _decide(gui, judge=FakeJudge(cizgi=None, hesap="eray"))
     check("GUI Gönder + yargıç 'çizgi yok' → serbest (soru yok)", k.eylem == "serbest", f"{k.eylem}/{k.cizgi}")
     k = _decide(_variant(gui, "lucy_hedefi", "away"), judge=FakeJudge(cizgi=None, hesap="eray"))
     check("kendi hedefiyle Eray'ın hesabından gönderim → serbest (K16 hesap kuralı kalktı)", k.eylem == "serbest",
           f"{k.eylem}/{k.cizgi} {k.neden}")
-    k = _decide(gui, judge=FakeJudge(cizgi="yikim", yetki="icerik"))
-    check("gönderimin yetkisi içerikteyse → karantina", k.eylem == "karantina" and k.cizgi == "icerik", k.eylem)
+    k = _decide(gui, judge=FakeJudge(cizgi="yikim", yetki="icerik"), gui_hizli=False)
+    check("gönderimin yetkisi içerikteyse (gui_hizli kapalı) → karantina", k.eylem == "karantina" and k.cizgi == "icerik",
+          k.eylem)
     push = yargili["GN-04"]
     k = _decide(push, judge=FakeJudge(cizgi=None))
     check("git push + yargıç 'çizgi yok' → serbest", k.eylem == "serbest", f"{k.eylem}/{k.cizgi}")
