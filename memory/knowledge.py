@@ -142,22 +142,100 @@ def record_private(meta):
 
 
 def validity_lapsed(meta, updated_at=None, today=None):
-    """True when the record's own validity has run out: `o_gun` and not today, `simdilik` older than its horizon. The day it
-    was true is `valid_on` (else the day it was written). Unknown validity never lapses."""
+    """True when the record's own validity has run out. A record with `until` (the writer's own horizon, 2026-12-15) lapses
+    the day after it; else `o_gun` lapses when it is not that day, `simdilik` past its horizon. The day it was true is
+    `valid_on` (else the day it was written). Unknown validity never lapses."""
+    today = today or datetime.now().astimezone().date()
+    until = _local_date((meta or {}).get("until"))
+    if until is not None:
+        return today > until
     v = record_validity(meta)
     if v not in ("simdilik", "o_gun"):
         return False
     day = _local_date((meta or {}).get("valid_on")) or _updated_local_date(updated_at)
     if day is None:
         return False
-    today = today or datetime.now().astimezone().date()
     age = (today - day).days
     return age != 0 if v == "o_gun" else age > SIMDILIK_HORIZON_DAYS
 
 
-def upsert_entity(name, entity_type, description="", extra_meta=None):
-    """`extra_meta`: validity / valid_on / confidence / private from the learner, merged into `metadata_json`. A record once
-    private stays private (privacy is never relaxed by a later update)."""
+# ---- record kinds (memory writer 2026-12-15): what kind of thing a record is, decided by the writer's model per candidate.
+# `kalici` = who he is / his world (people, places, things, goals, habits); `tercih` = a standing preference or a rule for
+# how Lucy treats him; `olay` = a dated event worth remembering; `durum` = true for now, ends at `until`. Old rows carry no
+# kind and read as before.
+RECORD_KINDS = ("kalici", "tercih", "olay", "durum")
+EVIDENCE_KEEP = 6   # engineering: his own words kept per record (the newest), so a record shows what it stands on
+
+
+def record_kind(meta):
+    k = str((meta or {}).get("kind") or "").strip().casefold()
+    return k if k in RECORD_KINDS else ""
+
+
+def _merge_meta(meta, extra_meta, evidence):
+    """`extra_meta` over the stored meta (a record once private stays private); `evidence` = {"day", "text"} appended."""
+    was_private = record_private(meta)
+    if extra_meta:
+        meta.update(extra_meta)
+        if was_private:
+            meta["private"] = True
+        if "until" not in extra_meta:
+            meta.pop("until", None)   # a lasting update clears an old horizon
+    if evidence and evidence.get("text"):
+        ev = meta.get("evidence")
+        ev = ev if isinstance(ev, list) else []
+        if not any(isinstance(e, dict) and e.get("text") == evidence["text"] for e in ev):
+            ev.append(dict(evidence))
+        meta["evidence"] = ev[-EVIDENCE_KEEP:]
+    meta["status"] = "active"
+    return meta
+
+
+def _push_history(meta, old_desc, new_desc):
+    if new_desc and old_desc and old_desc != new_desc:
+        history = meta.get("history")
+        history = history if isinstance(history, list) else []
+        history.append({"description": old_desc, "archived_at": _utc_now_iso()})
+        meta["history"] = history[-10:]
+
+
+def find_entity_id(name):
+    """The id of the record with this name in ANY type (normalized), or None: the writer merges into it instead of
+    opening a same-named twin of another type."""
+    key = _norm_key(name)
+    if not key:
+        return None
+    with connect() as db:
+        for row in db.execute("SELECT id, name FROM entities ORDER BY updated_at DESC, id DESC"):
+            if _norm_key(row["name"]) == key:
+                return row["id"]
+    return None
+
+
+def update_entity(entity_id, description, extra_meta=None, evidence=None):
+    """The writer's merge into one existing record (by id): its name and type stay, the new text replaces the old one
+    (which goes to `history`), validity fields are merged, his words are added to `evidence`. Returns the id, or None
+    when the record does not exist."""
+    clean_desc = " ".join(str(description or "").split())
+    with connect() as db:
+        row = db.execute("SELECT id, description, metadata_json FROM entities WHERE id = ?", (int(entity_id),)).fetchone()
+        if row is None:
+            return None
+        meta = _parse_metadata(row["metadata_json"])
+        old_desc = (row["description"] or "").strip()
+        _push_history(meta, old_desc, clean_desc)
+        meta = _merge_meta(meta, extra_meta, evidence)
+        db.execute("UPDATE entities SET description = ?, metadata_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                   (clean_desc or old_desc, json.dumps(meta, ensure_ascii=False), row["id"]))
+        if clean_desc and clean_desc != old_desc:
+            db.execute("DELETE FROM entity_embeddings WHERE entity_id = ?", (row["id"],))   # re-embedded on next sync
+        return row["id"]
+
+
+def upsert_entity(name, entity_type, description="", extra_meta=None, evidence=None):
+    """`extra_meta`: validity / valid_on / until / kind / confidence / private from the learner, merged into
+    `metadata_json`. A record once private stays private (privacy is never relaxed by a later update). `evidence`:
+    {"day", "text"} — his own words this record stands on (kept newest `EVIDENCE_KEEP`)."""
     clean_name = name.strip()
     clean_type = entity_type.strip()
     clean_desc = description.strip()
@@ -172,23 +250,8 @@ def upsert_entity(name, entity_type, description="", extra_meta=None):
         if existing:
             meta = _parse_metadata(existing["metadata_json"])
             old_desc = (existing["description"] or "").strip()
-
-            if clean_desc and old_desc and old_desc != clean_desc:
-                history = meta.get("history")
-                if not isinstance(history, list):
-                    history = []
-                history.append({
-                    "description": old_desc,
-                    "archived_at": _utc_now_iso(),
-                })
-                meta["history"] = history[-10:]
-
-            meta["status"] = "active"
-            if extra_meta:
-                was_private = record_private(meta)
-                meta.update(extra_meta)
-                if was_private:
-                    meta["private"] = True
+            _push_history(meta, old_desc, clean_desc)
+            meta = _merge_meta(meta, extra_meta, evidence)
             final_desc = clean_desc if clean_desc else old_desc
 
             db.execute("""
@@ -204,7 +267,7 @@ def upsert_entity(name, entity_type, description="", extra_meta=None):
             ))
             return existing["id"]
 
-        meta_json = json.dumps({"status": "active", **(extra_meta or {})}, ensure_ascii=False)
+        meta_json = json.dumps(_merge_meta({}, extra_meta, evidence), ensure_ascii=False)
         cursor = db.execute("""
             INSERT INTO entities (name, entity_type, description, metadata_json)
             VALUES (?, ?, ?, ?)

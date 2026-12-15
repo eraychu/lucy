@@ -9,7 +9,8 @@ import numpy as np
 
 from memory import embeddings as _emb
 from memory.embeddings import EMBED_DIM, EMBED_MODEL, embed_query, sync_missing_embeddings
-from memory.knowledge import (connect, initialize_knowledge, record_private, record_validity, validity_lapsed)
+from memory.knowledge import (connect, initialize_knowledge, record_kind, record_private, record_validity,
+                              validity_lapsed)
 
 # The query embedding (network) runs next to the SQLite read instead of after it.
 _EMBED_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="memory_embed")
@@ -500,6 +501,8 @@ def profile_entities(stable_only: bool = False) -> list[dict]:
                 if h in habits and o in by_id and by_id[o]["entity_type"] == "other"}
     if not stable_only:
         keep |= of_habit
+    else:   # the card is who he is: a state of these weeks or a dated event is pulled when a turn asks for it
+        keep = {i for i in keep if i in eray or record_kind(by_id[i]["_meta"]) not in ("durum", "olay")}
 
     def group(i: int) -> int:
         """Who he is (facts linked to him) -> what he does (habits, their facts) -> his people -> his preferences."""
@@ -530,8 +533,14 @@ _VALIDITY_NOTE = {"simdilik": ", geçici bilgi", "o_gun": ", yalnız o günün b
 
 
 def _validity_note(entity: dict) -> str:
-    """What the record says about how long it holds (""  for lasting and for old rows without the field)."""
-    return _VALIDITY_NOTE.get(record_validity(entity.get("_meta") or _parse_metadata(entity.get("metadata_json"))), "")
+    """What the record says about how long it holds (""  for lasting and for old rows without the field). A record whose
+    own horizon has passed says so: it was true then, not now."""
+    meta = entity.get("_meta") or _parse_metadata(entity.get("metadata_json"))
+    if validity_lapsed(meta, entity.get("updated_at")):
+        return ", süresi geçmiş, artık doğru olmayabilir"
+    if meta.get("until") and record_validity(meta) == "simdilik":
+        return f", {meta['until']} tarihine kadar geçerli"
+    return _VALIDITY_NOTE.get(record_validity(meta), "")
 
 
 def _entity_line(entity: dict, compact: bool = False) -> str:

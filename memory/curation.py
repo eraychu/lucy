@@ -117,8 +117,28 @@ def is_tombstoned(kind: str, evidence: str) -> bool:
                           (kind, evidence)).fetchone() is not None
 
 
+def withdrawn_facts(limit: int = 300) -> list[dict]:
+    """Knowledge records that were withdrawn and not undone, newest first: [{"name", "text"}]. The memory writer reads
+    them so it does not write back what Eray took out of her memory. Missing table = []."""
+    if not _table_exists():
+        return []
+    out = []
+    with knowledge.connect() as db:
+        rows = db.execute(f"SELECT label, before_json FROM {TABLE} WHERE kind='bilgi' AND action='delete' AND undone=0 "
+                          "ORDER BY id DESC LIMIT ?", (int(limit),)).fetchall()
+    for row in rows:
+        try:
+            ent = (json.loads(row["before_json"] or "{}") or {}).get("entity") or {}
+        except (ValueError, TypeError, AttributeError):
+            ent = {}
+        name = str(ent.get("name") or row["label"] or "").strip()
+        if name:
+            out.append({"name": name, "text": str(ent.get("description") or "").strip()})
+    return out
+
+
 # ------------------------------------------------------------------ reading
-_TR = str.maketrans({"ç": "c", "ğ": "g", "ı": "i", "ö": "o", "ş": "s", "ü": "u", "â": "a", "î": "i", "û": "u"})
+_TR =str.maketrans({"ç": "c", "ğ": "g", "ı": "i", "ö": "o", "ş": "s", "ü": "u", "â": "a", "î": "i", "û": "u"})
 
 
 def _fold(text) -> str:

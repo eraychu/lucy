@@ -142,7 +142,7 @@
 | Chat fast lane (LLM-free classification) | `core/fast_lane.py` |
 | Memory / chat history | `memory/database.py` |
 | Knowledge base / search | `memory/retrieval.py`, `memory/embeddings.py` |
-| Skill learning | `memory/learner.py`, `core/skill_learner.py` |
+| Memory writer (kinds kalici/tercih/olay/durum, evidence, merge, horizon) + skill learning | `memory/learner.py`, `core/skill_learner.py`, `tools/memory_writer_replay.py` (free replay on his real messages) |
 | Scheduled task / reminder | `core/scheduler.py` |
 | **Acquaintance book & boundary evaluation** (C6, ADR-053: `tanima` purpose, FENCE `clear_all`, `LUCY_SPOKE`/`yasam.karar`; in code, unit-tested + offline eval, NOT live-tested) | `core/mind/acquaintance.py` |
 | **Emotionally weighted memories** (C6, ADR-053: lazy strength, `note_recalled` trace writer, `prune`; in code, unit-tested, NOT live-tested) | `memory/hatiralar.py` |
