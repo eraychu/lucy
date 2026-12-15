@@ -30,7 +30,7 @@ os.environ["JARVIS_WILL_FILE"] = str(TMP / "will.json")
 
 import config.settings  # noqa: E402,F401 — loads .env with override; keys are cleared AFTER
 
-for _k in [k for k in os.environ if k.endswith("_API_KEY") or k.endswith("_API_KEYS")]:
+for _k in [k for k in os.environ if "_API_KEY" in k or k.startswith("AWS_")]:   # numbered Deploy keys, AWS too
     os.environ.pop(_k, None)
 os.environ["JARVIS_RAPPORT_FILE"] = str(TMP / "rapport.json")
 os.environ["JARVIS_WILL_FILE"] = str(TMP / "will.json")

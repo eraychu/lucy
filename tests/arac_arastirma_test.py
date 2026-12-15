@@ -29,7 +29,7 @@ os.environ["JARVIS_MOVED_PATHS_FILE"] = str(_TMP / "moved_paths.json")
 _DL = _TMP / "Downloads"
 _DL.mkdir()
 os.environ["JARVIS_KNOWN_DOWNLOADS"] = str(_DL)
-for _k in [k for k in os.environ if k.endswith("_API_KEY") or k.endswith("_API_KEYS")]:
+for _k in [k for k in os.environ if "_API_KEY" in k or k.startswith("AWS_")]:   # numbered Deploy keys, AWS too
     os.environ.pop(_k, None)
 
 RESULTS: list[str] = []

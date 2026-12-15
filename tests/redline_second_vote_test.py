@@ -22,7 +22,7 @@ if str(ROOT) not in sys.path:
 
 import config.settings  # noqa: E402,F401 — loads .env with override=True; the test env is written AFTER this
 
-for _k in [k for k in os.environ if k.endswith("_API_KEY") or k.endswith("_API_KEYS")]:
+for _k in [k for k in os.environ if "_API_KEY" in k or k.startswith("AWS_")]:   # numbered Deploy keys, AWS too
     os.environ.pop(_k, None)
 os.environ["JARVIS_LOG_DIR"] = os.environ.get("JARVIS_LOG_DIR") or tempfile.mkdtemp(prefix="jarvis_test_logs_")
 _TMP = tempfile.mkdtemp(prefix="jarvis_test_ikinci_oy_")

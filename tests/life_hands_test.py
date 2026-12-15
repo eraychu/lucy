@@ -37,7 +37,7 @@ for _k, _n in (("JARVIS_LOG_DIR", "logs"), ("JARVIS_WILL_FILE", "will.json"), ("
                ("JARVIS_MOVED_PATHS_FILE", "moved_paths.json"), ("JARVIS_SELF_RUNS_FILE", "runs.json")):
     os.environ[_k] = str(TMP / _n)
 os.environ["JARVIS_LUCY_ALAN_INDEX"] = str(TMP / "idx" / "alan_index.json")
-for _k in [k for k in os.environ if k.endswith("_API_KEY") or k.endswith("_API_KEYS")]:
+for _k in [k for k in os.environ if "_API_KEY" in k or k.startswith("AWS_")]:   # numbered Deploy keys, AWS too
     os.environ.pop(_k, None)
 
 from core import state_manager as sm  # noqa: E402

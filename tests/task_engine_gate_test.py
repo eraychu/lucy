@@ -39,7 +39,7 @@ os.environ["JARVIS_LOG_DIR"] = os.environ.get("JARVIS_LOG_DIR") or str(TMP / "lo
 
 import config.settings  # noqa: E402,F401 — .env'i override=True ile yükler; test env'i BUNDAN SONRA yazılır
 
-for _k in [k for k in os.environ if k.endswith("_API_KEY") or k.endswith("_API_KEYS")]:
+for _k in [k for k in os.environ if "_API_KEY" in k or k.startswith("AWS_")]:   # numbered Deploy keys, AWS too
     os.environ.pop(_k, None)
 # Integration pass 2026-11-29: the scanned script deletes `Path.home()`; the judge counts that folder's items under a deadline, and on
 # the real profile (tens of thousands of files) the count differs between the ask and the re-decision when the machine is loaded

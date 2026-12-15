@@ -372,6 +372,10 @@
     "claude-sonnet-5-5"
    ],
    [
+    "deploy",
+    "deepseek-ai/deepseek-v4.1-flash-1214"
+   ],
+   [
     "deepseek",
     null
    ],

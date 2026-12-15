@@ -42,7 +42,7 @@ os.environ["JARVIS_LOG_DIR"] = os.environ.get("JARVIS_LOG_DIR") or str(TMP / "lo
 
 import config.settings  # noqa: E402,F401 — .env'i override=True ile yükler; test env'i BUNDAN SONRA yazılır
 
-for _k in [k for k in os.environ if k.endswith("_API_KEY") or k.endswith("_API_KEYS")]:
+for _k in [k for k in os.environ if "_API_KEY" in k or k.startswith("AWS_")]:   # numbered Deploy keys, AWS too
     os.environ.pop(_k, None)
 os.environ["JARVIS_WILL_FILE"] = str(TMP / "will.json")
 os.environ["JARVIS_LIFE_FILE"] = str(TMP / "life.json")   # never the real data/life.json

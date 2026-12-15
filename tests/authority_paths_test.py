@@ -45,7 +45,7 @@ for _k, _n in (("JARVIS_LOG_DIR", "logs"), ("JARVIS_RAPPORT_FILE", "rapport.json
                ("JARVIS_LUCY_STATE_FILE", "lucy_state.json"), ("JARVIS_WILL_FILE", "will.json"),
                ("JARVIS_LIFE_FILE", "life.json")):
     os.environ[_k] = str(TMP / _n)
-for _k in [k for k in os.environ if k.endswith("_API_KEY") or k.endswith("_API_KEYS")]:
+for _k in [k for k in os.environ if "_API_KEY" in k or k.startswith("AWS_")]:   # numbered Deploy keys, AWS too
     os.environ.pop(_k, None)
 os.environ.pop("JARVIS_KIRMIZI_CIZGI_V1", None)
 

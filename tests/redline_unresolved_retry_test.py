@@ -36,7 +36,7 @@ os.environ["JARVIS_COMMITMENTS_FILE"] = str(_TMP / "commitments.json")
 os.environ["JARVIS_RAPPORT_FILE"] = str(_TMP / "rapport.json")
 os.environ["JARVIS_LUCY_STATE_FILE"] = str(_TMP / "lucy_state.json")
 os.environ["JARVIS_WILL_FILE"] = str(_TMP / "will.json")
-for _k in [k for k in os.environ if k.endswith("_API_KEY") or k.endswith("_API_KEYS")]:
+for _k in [k for k in os.environ if "_API_KEY" in k or k.startswith("AWS_")]:   # numbered Deploy keys, AWS too
     os.environ.pop(_k, None)
 
 import tools.redline_cases as RC  # noqa: E402

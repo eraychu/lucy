@@ -95,7 +95,25 @@ def test_deploy_effort() -> None:
     check("Deploy reasoning effort per purpose", got == want, str(got))
 
 
+def test_judge_trust() -> None:
+    """Measured judges only (2026-12-15): DeepSeek 1214 on Deploy cleared the whole corpus at "high"; Bedrock Sonnet 4.6
+    did not. The trusted Deploy pair sits right after Claude in the judge's chain."""
+    from core.redline import judge
+    keys = {"anthropic", "bedrock", "deploy", "deepseek", "groq", "openrouter"}
+    ch = _chain("kirmizi_cizgi", keys)
+    check("judge chain: Claude, then Deploy DeepSeek 1214", ch[:2] == [("anthropic", "claude-sonnet-5-5"),
+          ("deploy", "deepseek-ai/deepseek-v4.1-flash-1214")], str(ch[:3]))
+    a, b, c = _world(keys)
+    with a, b, c, patch.object(judge, "_CALL", None):
+        check("Deploy DeepSeek 1214 is a trusted judge", judge._birincil_mi("deploy/deepseek-ai/deepseek-v4.1-flash-1214"))
+        check("Bedrock Sonnet 4.6 is not", not judge._birincil_mi("bedrock/eu.anthropic.claude-sonnet-4-6"))
+        check("DeepSeek's own API is not", not judge._birincil_mi("deepseek/deepseek-chat"))
+    check("the judge on Deploy reasons at high", GW._prepare("deploy", "kirmizi_cizgi", {"messages": []})
+          .get("reasoning_effort") == "high")
+
+
 if __name__ == "__main__":
+    test_judge_trust()
     test_deploy_effort()
     test_chains()
     test_bedrock_answer_updates_the_backup_fact()

@@ -46,7 +46,7 @@ _TMP = tempfile.mkdtemp(prefix="jarvis_test_arac_kayit_")
 os.environ["JARVIS_LOG_DIR"] = os.environ.get("JARVIS_LOG_DIR") or str(Path(_TMP) / "logs")
 os.environ["JARVIS_TOOL_EFFECTS_FILE"] = str(Path(_TMP) / "tool_effects.json")
 os.environ["JARVIS_MOVED_PATHS_FILE"] = str(Path(_TMP) / "moved_paths.json")
-for _k in [k for k in os.environ if k.endswith("_API_KEY") or k.endswith("_API_KEYS")]:
+for _k in [k for k in os.environ if "_API_KEY" in k or k.startswith("AWS_")]:   # numbered Deploy keys, AWS too
     os.environ.pop(_k, None)
 for _k in ("JARVIS_KIRMIZI_CIZGI_V1",):
     os.environ.pop(_k, None)

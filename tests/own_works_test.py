@@ -26,7 +26,7 @@ TMP = Path(tempfile.mkdtemp(prefix="own_works_test_"))
 os.environ.setdefault("JARVIS_LOG_DIR", str(TMP / "logs"))
 import config.settings  # noqa: E402,F401  (.env loads with override=True: env below is written AFTER it)
 
-for _k in [k for k in os.environ if k.endswith("_API_KEY") or k.endswith("_API_KEYS")]:
+for _k in [k for k in os.environ if "_API_KEY" in k or k.startswith("AWS_")]:   # numbered Deploy keys, AWS too
     os.environ.pop(_k, None)
 for _k, _v in {"JARVIS_LIFE_FILE": "life.json", "JARVIS_WILL_FILE": "will.json", "JARVIS_RAPPORT_FILE": "rapport.json",
                "JARVIS_COMMITMENTS_FILE": "commitments.json", "JARVIS_ABSENCE_FILE": "absence.json",

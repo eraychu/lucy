@@ -13,7 +13,7 @@ if str(ROOT) not in sys.path:
 
 import config.settings  # noqa: E402,F401 — loads .env first; the keys are cleared AFTER
 
-for _k in [k for k in os.environ if k.endswith("_API_KEY") or k.endswith("_API_KEYS")]:
+for _k in [k for k in os.environ if "_API_KEY" in k or k.startswith("AWS_")]:   # numbered Deploy keys, AWS too
     os.environ.pop(_k, None)
 
 from core import live_voice as LV  # noqa: E402

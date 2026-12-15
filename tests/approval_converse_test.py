@@ -19,7 +19,7 @@ os.environ["JARVIS_RAPPORT_FILE"] = str(Path(tempfile.mkdtemp(prefix="jarvis_tes
 
 import config.settings  # noqa: E402,F401 — .env'i yükler; anahtarlar SONRA temizlenir (CT1 B6: soru modelden, ağ yok)
 
-for _k in [k for k in os.environ if k.endswith("_API_KEY") or k.endswith("_API_KEYS")]:
+for _k in [k for k in os.environ if "_API_KEY" in k or k.startswith("AWS_")]:   # numbered Deploy keys, AWS too
     os.environ.pop(_k, None)
 
 PASS = 0

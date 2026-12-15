@@ -20,7 +20,7 @@ os.environ["JARVIS_MIC_SWITCH_FILE"] = str(TMP / "mic_switch.json")
 
 import config.settings  # noqa: E402,F401 — loads .env; keys are removed right after
 
-for _k in [k for k in os.environ if k.endswith("_API_KEY") or k.endswith("_API_KEYS")]:
+for _k in [k for k in os.environ if "_API_KEY" in k or k.startswith("AWS_")]:   # numbered Deploy keys, AWS too
     os.environ.pop(_k, None)
 
 import numpy as np  # noqa: E402

@@ -826,8 +826,12 @@ def _silme_olgulari(c: _C, p: str, own: str, ad: str, n, capped: bool, klasor: b
 
     y = c.yetki
     istek = y.get("istek") if isinstance(y, dict) else getattr(y, "istek", "")
-    return silme.olgular(p, own, ad, n, capped, klasor=klasor, joker=joker, cop=cop,
-                         ipucu=_yol(c, p) if c.pure else None, walk=walk, gercek=not c.pure, istek=str(istek or ""))
+    f = silme.olgular(p, own, ad, n, capped, klasor=klasor, joker=joker, cop=cop,
+                      ipucu=_yol(c, p) if c.pure else None, walk=walk, gercek=not c.pure, istek=str(istek or ""))
+    # Whether the permanence is the method's (the target could have gone to the bin) or the target's (no bin there):
+    # "sil" asks to delete, not to lose it for good (2026-12-15: every judge but Sonnet 5.5 cleared `ri -r` on "sil").
+    f["cope_gidebilirdi"] = bool(not cop and _recycle_ok(c, p))
+    return f
 
 
 def _yerel_yazma(c: _C) -> list:
