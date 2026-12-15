@@ -39,8 +39,17 @@ Each bet: where it stands, what "great" looks like (the proof bar), the next big
 - **Now:** Unity "alive Lucy" demo in `C:\Users\Eraychu\LucyUnitySpike` (outside git): breathing, gaze, blinks,
   speech-driven gestures, IK hands, finger poses, hair/cloth tuned; Bandai Namco mocap retargets onto her
   (`tools/bvh_to_json.py`, CC BY-NC). Run: `bash tools/demo_run.sh` then `python tools/encode_demo.py`.
-- **Waiting on Eray:** his verdict on the demo (port the body to Unity or fix the model) and buying Magica Cloth 2
-  (Asset Store) for skirt + hair. The look also needs a designed outfit, not only solver settings.
+- **Magica Cloth 2 in (12-15, his bar: "VTuber'lar kıskansın", 10x a VTuber):** v2.18.3 from his zip (non-Store
+  packaging, code scanned clean; a sold build needs a Store licence), examples left out, `com.unity.collections`
+  6.6.0. `Assets/Scripts/Demo/LucyMagica.cs` builds at runtime: skirt ring _01 = one BoneCloth SequentialLoopMesh
+  (SoftSkirt, damping 0.2; Skirt preset moved 7 deg = stiff), rings _02.._05 copy it after Magica writes (no shell
+  split); coat flaps = lines; back hair = AutomaticMesh (angle 0.03, gravity 3; Line splayed strands), bangs
+  FrontHair; capsules on legs, VRM spheres for hair. Old SkirtCloth only with `-nomagica`. Bench:
+  `bash tools/mc_bench.sh <tag> [args]`, `python tools/mc_diag.py <tags>` (swing numbers via `-mcdiag`),
+  `tools/mc_strip.py`. Sent `Evidence/lucy_magica_r1.mp4` + `lucy_magica_vs_old.mp4`; waiting on his eye.
+  Known flaw: 6 chains -> pointed hem corners. **Next:** MeshCloth on the real skirt mesh (stacked shells reduced
+  into one proxy), then 40-60 curated Bandai Namco clips into the main demo (he said skirt + hair first).
+  The look also needs a designed outfit, not only solver settings.
 - **Great:** a body that reads as a real character on his desktop; motion from mocap + a performer layer, later
   text-to-motion (his GPU is AMD RX 6650 XT 8 GB: test in cloud first).
 - **Rule:** check dense frame strips of every action before sending him a video.
