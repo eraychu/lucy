@@ -119,8 +119,8 @@ Each bet: where it stands, what "great" looks like (the proof bar), the next big
   body (listen, think, say + talk pool, hush, react); not yet on his real use. Body swap (12-16, f7aa060, Eray "geç"): Lucy
   launches the Unity body with her shell (`unity_link.launch`); `LucyDesktopWindow.cs` = UniWindowController
   transparency + topmost + click-through (re-asserted at 3 s and 5.5 s: Unity 6.6 resets the style), placed on the
-  shell's Win32 rect each tick, framed like avatar.js placeCamera. It draws her only while she stands still in the
-  pet window; walk / drag / fall / sit / panel hand back to the web avatar (canvas opacity 0 otherwise, still
+  shell's Win32 rect each tick, framed like avatar.js placeCamera. It draws her only while she wears outfit `lucy_v2_ink`
+  (b7e0f15: `model/lucy_v2_ink.vrm`, her choice) and stands still in the pet window; walk / drag / fall / sit / panel hand back to the web avatar (canvas opacity 0 otherwise, still
   rendering, so hit mask / touch / drag are unchanged). Keepalive: the body quits 15 s after her shell goes quiet.
   Copies never drive it (JARVIS_DATA_ROOT) unless LUCY_UNITY_BODY=1. Verified on a dev copy: transparent over the
   desktop, show/hide on movement, auto start/stop. Not yet: walking and sitting in Unity (so the swap shows), her
