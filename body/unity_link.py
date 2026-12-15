@@ -24,7 +24,11 @@ sent = 0
 
 
 def enabled() -> bool:
-    return os.environ.get("LUCY_UNITY_BODY", "1") != "0"
+    v = os.environ.get("LUCY_UNITY_BODY", "")
+    if v == "0":
+        return False
+    # a test copy (lucy_drive: own data root) never drives Eray's real body unless asked to with LUCY_UNITY_BODY=1
+    return v == "1" or not os.environ.get("JARVIS_DATA_ROOT")
 
 
 def _run() -> None:
@@ -114,6 +118,8 @@ _last_state = {"v": ""}
 def mirror(payload: dict) -> None:
     if not enabled() or not isinstance(payload, dict):
         return
+    if payload.get("type") == "posture":
+        _on_posture(str(payload.get("base") or "standing"))
     _ensure()
     if not connected:
         return
@@ -135,6 +141,8 @@ def mirror(payload: dict) -> None:
         e = _EMO.get(str(payload.get("value") or ""))
         if e:
             mood(*e)
+    elif t == "posture":
+        _on_posture(str(payload.get("base") or "standing"))
     elif t == "action":
         a = _ACT.get(str(payload.get("id") or ""))
         if a and a[0] == "react":
@@ -161,3 +169,92 @@ def say_bytes(wav_bytes: bytes, emo: str = "") -> None:
         f.write(bytes(wav_bytes))
     e = _EMO.get(emo or "", ("", 0.0))
     say(p, [], e[0], e[1])
+
+
+# ---------------- one body on screen ----------------
+# The Unity window sits on her shell window's rect (physical px from Win32) and is shown only when it can play the
+# moment: she stands (posture) and the shell is still (not walking, dragged, falling, following a ledge) and the shell
+# is her pet window (not the wide panel). Otherwise the web avatar draws her. Whichever draws, the other is invisible;
+# the web avatar keeps rendering under opacity 0, so its hit mask, touch and drag stay exactly as they are.
+_shell = {"rect": None, "moved_at": 0.0, "posture": "standing", "show": None, "web_hidden": False}
+STILL_S = 0.45
+PET_MAX_W = 420
+
+
+def _win_rect(hwnd: int):
+    import ctypes
+    from ctypes import wintypes
+    r = wintypes.RECT()
+    if not ctypes.windll.user32.GetWindowRect(wintypes.HWND(hwnd), ctypes.byref(r)):
+        return None
+    return (r.left, r.top, r.right - r.left, r.bottom - r.top)
+
+
+def _web_avatar(hidden: bool) -> None:
+    now = time.monotonic()
+    # re-said every 2 s while hidden: a reloaded page starts visible and would show both bodies
+    if _shell["web_hidden"] == hidden and not (hidden and now - _shell.get("web_at", 0.0) > 2.0):
+        return
+    _shell["web_hidden"] = hidden
+    _shell["web_at"] = now
+    try:
+        import jarvis_bridge
+        jarvis_bridge._send({"type": "unity_body", "on": hidden})
+    except (ImportError, RuntimeError, ValueError):
+        pass
+
+
+def tick(hwnd: int, visible: bool = True) -> None:
+    """her shell window's timer (~30 Hz): place the Unity window, decide which body draws"""
+    if not enabled():
+        return
+    _ensure()
+    if not connected:
+        _shell["show"] = None
+        _web_avatar(False)                     # no Unity body: the web avatar is her body, always
+        return
+    now = time.monotonic()
+    if now - _shell.get("alive_at", 0.0) > 2.0:          # the body ends itself 15 s after her shell goes quiet
+        _shell["alive_at"] = now
+        send({"cmd": "alive"})
+    rect = _win_rect(hwnd) if visible else None
+    if rect != _shell["rect"]:
+        _shell["rect"] = rect
+        _shell["moved_at"] = now
+        if rect:
+            send({"cmd": "place", "rect": list(rect)})
+    show = bool(rect and visible and _shell["posture"] == "standing" and rect[2] <= PET_MAX_W
+                and now - _shell["moved_at"] >= STILL_S)
+    if show != _shell["show"]:
+        _shell["show"] = show
+        send({"cmd": "show", "v": "on" if show else "off"})
+    _web_avatar(bool(show))
+
+
+def _on_posture(base: str) -> None:
+    _shell["posture"] = base or "standing"
+
+
+# ---------------- her Unity body starts and ends with her ----------------
+EXE = os.environ.get("LUCY_UNITY_EXE", r"C:\Users\Eraychu\LucyUnitySpike\Build\DemoV2Ink\LucyDemo.exe")
+_proc = {"p": None}
+
+
+def launch() -> bool:
+    """start the Unity body next to her shell (once); it closes when she does. False when off or not built."""
+    if not enabled() or _proc["p"] is not None or not os.path.exists(EXE):
+        return False
+    import atexit
+    import subprocess
+    proj = os.path.dirname(os.path.dirname(os.path.dirname(EXE)))
+    _proc["p"] = subprocess.Popen(
+        [EXE, "-screen-width", "300", "-screen-height", "450", "-screen-fullscreen", "0", "-live", "-motion",
+         "-logFile", os.path.join(proj, "Logs", "live.log")], cwd=proj)
+
+    def _end():
+        p = _proc["p"]
+        if p is not None and p.poll() is None:
+            p.terminate()
+    atexit.register(_end)
+    _ensure()
+    return True

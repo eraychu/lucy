@@ -780,6 +780,10 @@ export function createAvatar({ container, mode = 'full', modelUrl = '/model.vrm'
       if (!api.localAmp) { targetAmp = d.value; mouthTone = Number.isFinite(d.tone) ? d.tone : null; }
     } else if (d.type === 'action') {
       handleAction(d.id, d.params || {});
+    } else if (d.type === 'unity_body') {
+      // her Unity body draws her now: this canvas keeps rendering (hit mask, touch, drag read it) but is not seen
+      renderer.domElement.style.transition = 'opacity 0.18s';
+      renderer.domElement.style.opacity = d.on ? '0' : '1';
     } else if (d.type === 'posture') {
       // Duruşun TEK kaynağı backend PostureMachine; frontend karar vermez, çizer.
       api.debug.setPose(d.base || 'standing', 'authority:' + (d.source || '?'));

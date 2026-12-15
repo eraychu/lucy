@@ -258,6 +258,13 @@ def _single_instance() -> bool:
 class DesktopPetWindow(GeometryMixin, BridgeMixin, TouchMixin, LocomotionMixin, LedgeMixin, QMainWindow):
     """Kompakt, şeffaf, her zaman üstte; pencere-seviyesinde yürür, tutulur, düşer."""
 
+    def _unity_tick(self):
+        try:
+            from body import unity_link
+            unity_link.tick(int(self.winId()), self.isVisible() and not self.isMinimized())
+        except (ImportError, OSError, ValueError, RuntimeError):
+            _swallowed()
+
     def __init__(self):
         super().__init__()
         self.setWindowFlags(
@@ -357,6 +364,15 @@ class DesktopPetWindow(GeometryMixin, BridgeMixin, TouchMixin, LocomotionMixin, 
         self._cursor_timer = QTimer(self)
         self._cursor_timer.timeout.connect(self._push_cursor)
         self._cursor_timer.start(33)
+        # her Unity body (when running) stands on this window's rect; it draws her while she stands still here
+        self._unity_timer = QTimer(self)
+        self._unity_timer.timeout.connect(self._unity_tick)
+        self._unity_timer.start(33)
+        try:
+            from body import unity_link
+            unity_link.launch()   # Eray 12-15 "geç": her Unity body is her body when it can play the moment
+        except (ImportError, OSError, ValueError):
+            _swallowed()
 
         QApplication.instance().installEventFilter(self)
 
