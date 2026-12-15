@@ -130,6 +130,9 @@ def execute(args: dict, drv: "cua.Driver | None" = None) -> str:
     text = r.text if len(r.text) <= MAX_TEXT else r.text[:MAX_TEXT] + "\n[Sonuç uzun olduğu için kısaltıldı.]"
     if r.is_error:
         return f"YAPILMADI — cua {tool}: {text}"
+    if tool == "invoke_menu" and (r.data.get("ok") is False or "not found" in text[:200].lower()):
+        # "menu path segment 1 was not found" comes back as an ordinary result: nothing was invoked (Win11 Notepad, 12-16)
+        return f"YAPILMADI — cua invoke_menu: {text}"
     if tool == "run_steps" and r.data.get("ok") is False:     # the batch stopped at a failed step (earlier steps DID run)
         n = r.data.get("failed_step")
         done = r.data.get("executed")

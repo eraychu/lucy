@@ -196,7 +196,8 @@ def install(mapping):
 def test_ayar_varsayilan():
     env()
     check(config.get("llm.brain_model") == "bedrock:eu.anthropic.claude-sonnet-4-6", f"beyin varsayılanı: {config.get('llm.brain_model')}")
-    check(config.get("llm.cheap_model") == "deploy:deepseek-ai/deepseek-v4.1-flash-1017", "ucuz model varsayılanı (1017: 12-15 ölçümü)")
+    check(config.get("llm.cheap_model") == "deploy:deepseek-ai/deepseek-v4.1-flash-1214,deploy:deepseek-ai/deepseek-v4.1-flash-1017",
+          "ucuz model varsayılanı (1214 önde, 1017 yedek: 12-16 ölçümü)")
     check(config.get("llm.deep_model") == "" and mp.deep_model() is None, "derin model varsayılanı boş")
     for key, envname in (("llm.brain_model", "LUCY_BRAIN"), ("llm.cheap_model", "LUCY_CHEAP"), ("llm.deep_model", "LUCY_DEEP")):
         check(config.SETTINGS[key].env == envname, f"{key} env adı: {config.SETTINGS[key]}")

@@ -304,7 +304,8 @@ def hands_text(text: str, executor: bool = False) -> str:
     if executor:
         from core.hands import executor as _ex
 
-        if _ANCHOR in text and _ex.LUCY_PARAGRAPH not in text and _ex.LUCY_PARAGRAPH_CUA not in text:
+        if _ANCHOR in text and not any(p in text for p in (_ex.LUCY_PARAGRAPH, _ex.LUCY_PARAGRAPH_CUA,
+                                                             _ex.LUCY_PARAGRAPH_CUA_STEPS)):
             text = text.replace(_ANCHOR, _ANCHOR + _ex.lucy_paragraph() + "\n", 1)
         return text
     if _LINE_OLD in text and _ANCHOR in text and HANDS_PARAGRAPH not in text:
@@ -427,7 +428,7 @@ class Turn:
             if _cua_hands():     # driver hands: her direct structured tools stay, only the pixel ones go
                 hide = PIXEL_DIET | (MCP_PIXEL_DIET & mcp)
             kept = [t for t in defs if _tool_name(t) not in hide - {"see_screen"}]
-            return kept + [_ex.DECLARATION]
+            return kept + [_ex.declaration()]
         kept = [t for t in defs if _tool_name(t) not in hide]
         return kept + [SWITCH_DECLARATION, self.declaration()]
 

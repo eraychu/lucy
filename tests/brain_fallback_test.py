@@ -130,8 +130,10 @@ def test_chain_shape():
         order = [p for p, _m in bf.candidates("yasam")]
     finally:
         bf._has_keys = real_has
-    check(order[0] == "deploy" and order[1] in ("gemini", "groq") and order[-1] == "openrouter",
-          f"background order with Deploy keyed: Deploy, then gemini/groq, OpenRouter last: {order}")
+    after = [p for p in order if p != "deploy"]
+    check(order[0] == "deploy" and order[:order.index(after[0])] == ["deploy"] * order.index(after[0])
+          and after[0] in ("gemini", "groq") and order[-1] == "openrouter",
+          f"background order with Deploy keyed: the Deploy pairs (1214, 1017), then gemini/groq, OpenRouter last: {order}")
     judge = gw.build_chain("kirmizi_cizgi")
     check(any(p == "deepseek" for p, _ in judge), f"the red-line judge keeps its own chain: {judge}")
     diary = gw.build_chain("gunluk")

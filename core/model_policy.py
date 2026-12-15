@@ -47,7 +47,9 @@ CLAUDE_HAIKU = "claude-haiku-5-5"
 ROLES: dict[str, str] = {
     "chat": "brain", "live": "brain", "gunluk": "brain",
     "vision": "brain_only", "play": "brain_only", "yasam_kapi": "brain_only",
-    "eller": "brain_only", "eller_derin": "brain_only",   # the hands executor: her eyes, no weak model stands in
+    # the hands executor runs on the cheap chain (DeepSeek 1214 -> 1017 ...): Eray 2026-12-16, her hands never spend her
+    # talking brain's wallet (Bedrock Sonnet / AWS credit)
+    "eller": "cheap", "eller_derin": "cheap",
 }
 DEFAULT_ROLE = "cheap"
 _ROLE_NAMES = ("brain", "brain_only", "cheap", "written")

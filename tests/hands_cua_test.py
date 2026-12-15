@@ -23,6 +23,7 @@ import config.settings  # noqa: E402,F401
 
 os.environ["JARVIS_LOG_DIR"] = os.environ.get("JARVIS_LOG_DIR") or tempfile.mkdtemp(prefix="jarvis_test_logs_")
 os.environ["JARVIS_HANDS_BACKEND"] = "cua"
+os.environ["JARVIS_HANDS_LEAN"] = "0"      # the full executor's own pins; the lean hands: tests/hands_lean_test.py
 
 from core.hands import computer_tool as CT  # noqa: E402
 from core.hands import cua, cua_run  # noqa: E402

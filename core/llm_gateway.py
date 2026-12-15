@@ -501,7 +501,10 @@ def _record_cost(provider: str, model: str, usage, purpose: str = ""):
 # Thinking yalnız hız/kota kritik yardımcı amaçlarda (critic/observer/live) kapatılır.
 # `ext` = an extension's brokered utility call (Step 6 S3, ADR-056).
 NO_THINKING_PURPOSES = {"critic", "observer", "live", "understand", "ext", "yasam"}
-DEPLOY_HANDS_EFFORT = {"eller": "low", "eller_derin": "high"}   # the hands executor (core/hands/executor.py)
+# Her hands: every step is waited for. Lean lines with no thinking: 0.67 s, right buttons (probe 12-16, the real Calculator
+# request; low 0.8-1.0 s). After a failed check the executor no longer jumps to "high": Paint 12-16 had single calls of
+# 13-31 s there (Eray: "bazı adımlarda dondu").
+DEPLOY_HANDS_EFFORT = {"eller": "low", "eller_derin": "low", "eller_yalin": "none"}
 DEPLOY_MAX_PURPOSES = frozenset({"summarize", "gunluk"})   # nobody waits for these: Deploy DeepSeek thinks at max
 
 

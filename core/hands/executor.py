@@ -8,8 +8,9 @@ End state:
 - Lucy has ONE GUI tool, `ekranda_yap(gorev, pencere?, kabuk?)`. Only Lucy speaks; the executor never speaks, feels or
   writes her state. It returns one short line plus the final screenshot as evidence.
 - The executor's request is small and stable: a short Turkish system prompt (no persona), `computer` + `switch_display`
-  (+ `run_powershell` only when the job asks for a shell), prompt-cached; purpose `eller` (adaptive thinking, effort low).
-  After a failed check (an action not done, or a batch that changed nothing) it switches to `eller_derin` (medium).
+  (+ `run_powershell` only when the job asks for a shell), prompt-cached; purpose `eller` on the cheap chain (DeepSeek 1214,
+  effort low; never her talking brain's wallet, Eray 2026-12-16). After a failed check it switches to `eller_derin`, which
+  stays low too: "high" there gave single calls of 13-31 s (Paint 12-16, "bazı adımlarda dondu").
 - Several tool_use blocks per response run in order. Between actions there is a quick settle (no encode); the batch
   stops on a surprise (an action not done, the front window changed, cancel). One screenshot goes back after the batch.
 - Memory inside the job: the assistant messages keep their thinking (the Claude adapter recalls the raw blocks by tool
@@ -61,6 +62,30 @@ DECLARATION = {"type": "function", "function": {
         "kabuk": {"type": "boolean", "description": "İş bir kabuk komutu da gerektiriyorsa true."}},
         "required": ["gorev"]}}}
 
+# Her own command lines (core/hands/lean.py): offered only while the lean hands are on (`hands.lean`).
+STEPS_PROPERTY = {"type": "string", "description": (
+            "İsteğe bağlı, en hızlısı: adımları kendin yaz, eller model beklemeden hemen yapar. Satır satır: "
+            "click \"ad\" | dclick \"ad\" | set \"ad\" metin | type \"ad\" metin | key enter | menu Dosya > Kaydet "
+            "| check \"ad\" ~ beklenen | check title !~ * | check pano ~ metin. \"ad\" öğenin ekrandaki adıdır (rolüyle "
+            "daraltmak için: Button \"Yedi\"); önündeki ağaçta [N] varsa N de olur. Sonda işin değiştirdiği bir şeyi "
+            "gösteren bir check olsun. Eller arka planda çalışır: kısayol yerine menü ya da düğme; dolu bir alana set eski "
+            "metnin tamamını da içerir. Bir ad tutmazsa eller pencereyi okuyup düzeltir.")}
+
+
+def declaration() -> dict:
+    """Her `ekranda_yap` tool: + `adimlar` while the lean hands run her lines (a promise only when it is kept)."""
+    try:
+        from core.hands import lean
+
+        if lean.enabled():
+            fn = DECLARATION["function"]
+            params = {**fn["parameters"], "properties": {**fn["parameters"]["properties"], "adimlar": STEPS_PROPERTY}}
+            return {"type": "function", "function": {**fn, "parameters": params}}
+    except Exception:  # noqa: BLE001 - the plain tool still works
+        _swallowed()
+    return DECLARATION
+
+
 LUCY_PARAGRAPH = (
     "5. EKRAN ELİ: Bir uygulamanın penceresinde yapılacak işi (Paint'te çizmek, bir düğmeye basmak, bir ayarı "
     "değiştirmek, açık dosyaya yazıp kaydetmek) `ekranda_yap` aracına ver: işi kendi sözlerinle, hangi pencerede ve "
@@ -79,20 +104,27 @@ LUCY_PARAGRAPH_CUA = (
     "sayfası, odaktaki pencereye yazı ya da tuş, adıyla bir düğme). Bir uygulamanın penceresinde birden çok adımlık işi "
     "(açık dosyaya yazıp kaydetmek, bir ayarı bulup değiştirmek, hesap makinesinde işlem yapmak, Paint'te çizmek, bir "
     "karakteri kopyalamak) `ekranda_yap` aracına ver: işi kendi sözlerinle ve bitince ne görünmesi gerektiğiyle anlat, "
-    "`pencere`ye de penceresinin adından bir parça yaz (ör. 'Hesap Makinesi'). Ellerin işi arka planda, birkaç saniyede yapar ve doğruladığı olguyu bir satırda getirir; "
+    "`pencere`ye de penceresinin adından bir parça yaz (ör. 'Hesap Makinesi'). Ellerin işi "
+    "arka planda, birkaç saniyede yapar ve doğruladığı olguyu bir satırda getirir; "
     "konuşan sensin, sonucu elinin söylediği ve gördüğün kadar söyle. İş açık bir pencerede duruyorsa önce dosya, yol ya "
     "da pencere aramaya kalkma. Eray bir uygulamanın adını verdiyse iş o uygulamada olur: dosyayı kodla üretmek ya da "
     "değiştirmek o işi yapmış saymaz; yer söylemediyse en hızlı kanal kabuk/dosya/`ms-settings:` ya da tarayıcının sayfa "
     "araçlarıdır. Para harcatacak ya da Eray'ın verisini kalıcı silecek bir işi önce ona sor.")
 
 
+_STEPS_SENTENCE = ("Uygulamanın düğme ve alan adlarını biliyorsan ya da ağacı önündeyse adımları `adimlar`'a kendin "
+                   "yaz: ellerin hiç düşünmeden anında yapar. ")
+_STEPS_AT = "Ellerin işi arka planda"
+LUCY_PARAGRAPH_CUA_STEPS = LUCY_PARAGRAPH_CUA.replace(_STEPS_AT, _STEPS_SENTENCE + _STEPS_AT, 1)
+
+
 def lucy_paragraph() -> str:
-    """The hands paragraph of her system prompt for the backend in use."""
+    """The hands paragraph of her system prompt for the backend in use (+ her own steps while the lean hands are on)."""
     try:
-        from core.hands import cua
+        from core.hands import cua, lean
 
         if cua.backend() == "cua" and cua.available():
-            return LUCY_PARAGRAPH_CUA
+            return LUCY_PARAGRAPH_CUA_STEPS if lean.enabled() else LUCY_PARAGRAPH_CUA
     except Exception:  # noqa: BLE001
         _swallowed()
     return LUCY_PARAGRAPH
@@ -136,7 +168,8 @@ CUA_SYSTEM = (
     "yalnız `cua` nesnesi vardır, API'si aracın tarifinde: `const app = await cua.getApp(\"Hesap Makinesi\"); await "
     "app.click({role:\"button\", name:\"7\"})`).\n"
     "- Eray'ın fare ve klavyesine ASLA dokunma: hep arka plan. Kaydetmek/kopyalamak/açmak gibi işlerde kısayol yerine "
-    "önce `invoke_menu` (ör. [\"Dosya\",\"Kaydet\"]) ya da `set_value`/öğe tıklaması kullan. Sürücü bir adımı arka planda "
+    "önce `invoke_menu` (ör. [\"Dosya\",\"Kaydet\"]) ya da `set_value`/öğe tıklaması kullan. `invoke_menu` yolu bulamazsa "
+    "(modern menüler) menü öğesine tıkla (MenuItem \"Dosya\": arka planda açılır), ağacı oku, alt öğeye tıkla. Sürücü bir adımı arka planda "
     "reddederse (hata `foreground`'u önerir) yalnız başarısız adımı ve sonrasını `foreground_fallback:true` ile tekrarla; "
     "sistem Eray'ın elleri meşgulse göndermez ve bunu söyler: o zaman DUR ve Lucy'ye Eray'dan bir saniyeliğine fare/"
     "klavyeyi bırakmasını istemesini yaz.\n"
@@ -432,8 +465,27 @@ class Executor:
         self.cua_job = True
         cua_run.reset_stats()
         efuse = loop_fuse.Fuse("eller", parent=fuse) if isinstance(fuse, loop_fuse.Fuse) else loop_fuse.Fuse("eller")
+        tried = ""
+        from core.hands import lean
+
+        if window and lean.enabled():      # a named window: the lean hands first (one short model call)
+            ln = lean.Lean(self)
+            try:
+                with eyes.collecting():
+                    out = ln.run(goal, window, efuse, question, on_approval, steps=str(args.get("adimlar") or ""))
+            except Exception as exc:  # noqa: BLE001 - the full executor still does the job
+                _swallowed()
+                out = None
+                ln.notes.append(f"yalın el hatası ({type(exc).__name__})")
+            if out is not None:
+                return out
+            tried = "\n".join(ln.notes)
+            self.target = None
         with eyes.collecting() as pics:
             intro = self._cua_intro(goal, window)
+        if tried:
+            intro += ("\n\nÖnce yalın el denedi (yaptığı adımlar GERİ ALINMADI; tekrarlama, kaldığı yerden devam et):\n"
+                      + tried[:2000])
         if pics:
             self.last_pic = pics[-1]
         messages: list = [{"role": "system", "content": CUA_SYSTEM}, {"role": "user", "content": intro}]
@@ -650,12 +702,16 @@ class Executor:
         step = {"model_sec": round(model_sec, 2), "tool_sec": round(tool_sec, 2), "actions": actions,
                 "driver_sec": round(driver_sec, 2)}
         self.steps.append(step)
+        lines = " | ".join(str(note or "").splitlines())[:300]
         print(f"[ELLER] adım {len(self.steps)} | model {model_sec:.2f} sn | araç {tool_sec:.2f} sn | "
-              f"sürücü {driver_sec:.2f} sn | eylem {actions}")
+              f"sürücü {driver_sec:.2f} sn | eylem {actions}" + (f" | {lines}" if lines else ""))
+        if lines:
+            step = {**step, "note": lines}   # the trace keeps what the lean hands wrote (not the event: no text there)
+            self.steps[-1] = step
         try:
             from core import agent_events
 
-            agent_events.emit("executor_step", step=len(self.steps), **step)
+            agent_events.emit("executor_step", step=len(self.steps), **{k: v for k, v in step.items() if k != "note"})
         except Exception:  # noqa: BLE001
             _swallowed()
 

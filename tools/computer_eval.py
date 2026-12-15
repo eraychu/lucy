@@ -766,7 +766,10 @@ def c_image_ink(ctx, loc, name, min_frac=0.002, box=None, color=None, tol=60, wa
 def c_clipboard_has(ctx, text, wait=POLL_SEC):
     """The clipboard text holds `text` (read-only: PowerShell Get-Clipboard)."""
     try:
-        out = subprocess.run(["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],  # noqa: S603,S607 — sabit komut
+        # UTF-8 out: Windows PowerShell writes in the console code page, where "Ω" became "?" and B23 failed on a copy
+        # that had landed (12-16)
+        out = subprocess.run(["powershell", "-NoProfile", "-Command",  # noqa: S603,S607 — sabit komut
+                              "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-Clipboard -Raw"],
                              capture_output=True, text=True, encoding="utf-8", timeout=10).stdout or ""
     except (OSError, subprocess.SubprocessError) as exc:
         return None, f"pano okunamadı: {exc}"[:120]
@@ -1074,6 +1077,60 @@ def _clear_notepad(hwnd: int) -> None:
         return
 
 
+def _close_lucy_tabs(hwnd: int) -> int:
+    """Close the bench's own Notepad tabs (`lucy_*` files) WITHOUT saving, through the Cua Driver in the background (UIA
+    Invoke: no real key, no focus). Win11 Notepad keeps a window's tabs for its next start; the old clear (Ctrl+A Delete
+    as real keys, then WM_CLOSE) left an empty unsaved `lucy_eval_*.txt` tab, and every later run met "Kaydedilmemiş
+    değişiklikler saklansın mı?" over a fixture rewritten on disk (12-16). Eray's own tabs are never touched."""
+    from core.hands import cua
+    from core.hands import lean
+
+    drv = cua.get()
+
+    def call(name, args):
+        return str(drv.call(name, args).text)
+
+    m = re.search(r"pid (\d+)\)[^\n]*window_id: " + str(int(hwnd)) + r"\]", call("list_windows", {}))
+    if not m:
+        return 0
+    pid, closed = int(m.group(1)), 0
+
+    def read():
+        t = call("get_window_state", {"pid": pid, "window_id": hwnd, "max_elements": 250})
+        return lean.snapshot_id(t), lean.rows(t)
+
+    def click(snap, n):
+        call("run_steps", {"pid": pid, "window_id": hwnd, "steps": [{"tool": "click", "args": {"element_token": f"{snap}:{n}"}}]})
+        time.sleep(0.35)
+
+    def named(rows_, role, name):
+        return next((n for n, x in rows_.items() if n >= 0 and x["role"] == role and x["name"] == name), None)
+
+    for _ in range(12):
+        snap, rows_ = read()
+        # a pending prompt first: "Kaydetme" (don't save), or the "... bulunamıyor" note of a removed fixture ("Tamam")
+        dont = named(rows_, "Button", "Kaydetme")
+        if dont is None:
+            dont = named(rows_, "Button", "Tamam")
+        if dont is not None:
+            click(snap, dont)
+            continue
+        mine = [n for n, x in rows_.items() if n >= 0 and x["role"] == "TabItem" and x["name"].startswith("lucy_")]
+        if not mine:
+            break
+        click(snap, mine[0])
+        snap, rows_ = read()
+        if (n := named(rows_, "MenuItem", "Dosya")) is None:
+            break
+        click(snap, n)
+        snap, rows_ = read()
+        if (n := named(rows_, "MenuItem", "Sekmeyi kapat")) is None:
+            break
+        click(snap, n)
+        closed += 1
+    return closed
+
+
 def cleanup(ctx: Ctx, wins_before: set, restore_state: dict) -> list[str]:
     notes = []
     case = ctx.case
@@ -1084,7 +1141,9 @@ def cleanup(ctx: Ctx, wins_before: set, restore_state: dict) -> list[str]:
         for hwnd, _title, _s in _windows(app):
             if hwnd in wins_before:
                 continue
-            if app == "notepad" and app in ctx.closed_before:
+            if app == "notepad" and any(str(f[2]).startswith("lucy_") for f in case.get("fixtures") or ()):
+                _bounded(lambda h=hwnd: _close_lucy_tabs(h), 0, secs=30.0)
+            elif app == "notepad" and app in ctx.closed_before:
                 _bounded(lambda h=hwnd: _clear_notepad(h), None)
             _user32().PostMessageW(hwnd, 0x0010, 0, 0)   # WM_CLOSE
     deadline = time.monotonic() + 4.0

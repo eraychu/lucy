@@ -368,6 +368,9 @@ def run_live(model: str | None = None, sample: int | None = None, grup=None) -> 
 
 
 def main(argv=None) -> int:
+    # the Windows console (cp1254) cannot print "→": the report crashed after a full paid run (12-16)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser()
     ap.add_argument("--live", action="store_true", help="gerçek modelle koş (birkaç kuruş)")
     ap.add_argument("--model", default=None,

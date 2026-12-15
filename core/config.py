@@ -44,10 +44,11 @@ SETTINGS: dict[str, Setting] = {
     "llm.brain_model": Setting(str, "bedrock:eu.anthropic.claude-sonnet-4-6",
                                "Lucy's brain: what Eray hears and sees (chat, tool lane, live, diary, eyes). `provider:model`, "
                                "comma-separated = fallback order", env="LUCY_BRAIN"),
-    # 1017, not 1214 (Eray 2026-12-15 "1017'ye geç"): measured on Deploy the same minute, a one-word answer took
-    # 0.7-1.1 s on 1017 and 4.9-10 s on 1214 (released 12-14, everyone on it); 1017 sees screenshots too (1.3-2.2 s).
-    # Re-measure 1214 before moving back. The red-line judge keeps its own measured chain (config/agents.json).
-    "llm.cheap_model": Setting(str, "deploy:deepseek-ai/deepseek-v4.1-flash-1017",
+    # 1214 first again (Eray 2026-12-16 "1214 daha hızlıysa onu kullanalım"): re-measured on Deploy, the real understanding
+    # request (11k in, ~300 out, no thinking) took 1.3-1.7 s on 1214 vs 2.4-3.6 s on 1017; the hands' lean request 0.67 s vs
+    # 1.1-1.7 s. 12-15 night 1214 was overloaded (4.9-10 s): 1017 stays as the next pair. The red-line judge keeps its own
+    # measured chain (config/agents.json).
+    "llm.cheap_model": Setting(str, "deploy:deepseek-ai/deepseek-v4.1-flash-1214,deploy:deepseek-ai/deepseek-v4.1-flash-1017",
                                "Cheap model: understanding and background work, first backup of the brain. Empty = the brain",
                                env="LUCY_CHEAP"),
     "llm.daily_budget_usd": Setting(float, 0.0, "Günlük yumuşak çizgi ($) için İSTEĞE BAĞLI sabit değer. 0 (varsayılan) = YÜZEN çizgi: (aylık tavan − bu ayın bugüne kadarki harcaması) ÷ ayın kalan günü (bugün dahil); ağır bir gün sonraki günleri biraz sıkar, hafif gün gevşetir. > 0 = sabit çizgi (üzerine yazar); < 0 = kapalı. Aşılınca EKONOMİ MODU (zayıf modele düşmeden): Lucy kendiliğinden daha seyrek bakar, isteğe bağlı değerlendirmeler (tanıma) bekler; Eray'in sohbeti ve kırmızı çizgi hakemi aynen sürer", env="JARVIS_LLM_DAILY_BUDGET_USD"),
@@ -204,7 +205,9 @@ SETTINGS: dict[str, Setting] = {
     "kirmizi_cizgi.gui_hizli": Setting(bool, True, "Eray'ın istediği işte sıradan masaüstü girdi adımı (tık, yazı, tuş) yargıca sorulmaz; yalnız ödeme alanı/çerçevesi, Gezgin silmesi ve terminal Enter yapısal çizgi kalır, gerisi Lucy'nin kendi muhakemesi (Eray 12-15: 'her hareket güvenlik taramasından geçmesin'; geri alma bayrağı)"),
     # Hands v2 (core/hands, docs/HANDS_V2_DESIGN.md): the native Anthropic computer tool for a brain that can see.
     "hands.executor": Setting(bool, True, "Pencerede yapılan GUI işini Lucy `ekranda_yap` ile yalın bir yürütücüye verir (kendi kısa istemi, az araç, düşük effort, toplu eylem); kapalıyken Lucy `computer` aracını kendisi kullanır (geri alma bayrağı)"),
-    "hands.executor_model": Setting(str, "deploy:deepseek-ai/deepseek-v4.1-flash-1017", "Yürütücünün modeli (`provider:model`); boş = beynin görebilen modeli (Bedrock Sonnet). Varsayılan DeepSeek V4.1 Flash 1214 (görüntü görür, ucuz, hızlı; ağ geçidi zinciri Sonnet'e düşer)"),
+    "hands.executor_model": Setting(str, "deploy:deepseek-ai/deepseek-v4.1-flash-1214", "Yürütücünün modeli (`provider:model`); boş = beynin görebilen modeli (Bedrock Sonnet). Varsayılan DeepSeek V4.1 Flash 1214 (görüntü görür, ucuz, hızlı; ağ geçidi zinciri Sonnet'e düşer)"),
+    "hands.lean": Setting(bool, True, "Yalın el (core/hands/lean.py): pencere işi önce TEK kısa model çağrısıyla (ağaç girer, kısa komut satırları çıkar, sonucu kod doğrular; DeepSeek 1214 düşünmesiz ~0.7 sn) ya da Lucy'nin kendi yazdığı satırlarla (`adimlar`, model çağrısı yok) yapılır; olmazsa tam yürütücü devralır. AÇIK 12-16: günlük set (canlı, 2. monitör) Not Defteri 90 sn -> 7.4 sn, Hesap Makinesi 13.6 -> 5.6 sn, Karakter Eşlem kaldı -> 6.9 sn, Ayarlar 10 -> 7 sn; eski yürütücü 3/4, yalın el 4/4 (Paint piksel işi tam yürütücüde). Geri alma bayrağı", env="JARVIS_HANDS_LEAN"),
+    "hands.lean_model": Setting(str, "deploy:deepseek-ai/deepseek-v4.1-flash-1214", "Yalın elin modeli (`provider:model`). Ölçüm 12-16, gerçek Hesap Makinesi isteği, düşünme kapalı: Deploy DeepSeek 1214 0.67 sn doğru; 1017 1.1-1.7; Gemini 3.5 Flash 1.25-1.5; Groq gpt-oss-20b 0.5 sn ama yanlış düğmeler. Eray 12-16: eller Lucy'nin konuşma kesesini (Bedrock Sonnet) yemez: amaç `eller_yalin` ucuz zincirde, Sonnet yok", env="JARVIS_HANDS_LEAN_MODEL"),
     "hands.backend": Setting(str, "cua", "Yürütücünün elleri: `cua` = Cua Driver (arka planda UIA, tek çağrıda adım listesi, Eray'ın faresini/odağını almaz); `pixel` = eski ekran görüntüsü + tek piksel eylemi döngüsü (sürücü yoksa kendiliğinden pixel)"),
     "hands.computer_tool": Setting(bool, True, "Görebilen beyin (Claude 4.6) ekran işlerini yerel `computer` aracıyla yapar: ekran görüntüsü koordinatında tık/yazı/tuş/kaydırma/sürükleme/zoom, her eylemden sonra taze görüntü; eski see_screen/ızgara araçları o turda gizlenir (geri alma bayrağı)"),
     "hands.uia_settle_sec": Setting(float, 0.35, "UIA desen çağrısından sonra ön pencereyi izleme süresi (sn): bazı uygulamalar kendi penceresini çağrı döndükten SONRA öne alır (WinForms, canlı prova 2026-12-15); izlenmezse odak Eray'a geri verilemez; mühendislik sınırı (ADR-044)"),
