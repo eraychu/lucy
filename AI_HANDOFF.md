@@ -64,6 +64,21 @@ Each bet: where it stands, what "great" looks like (the proof bar), the next big
   (`-oldwalk`), unassigned in `DemoSetup` until the legs are right; `-footdiag` logs feet. A parallel session builds
   `lucy_v2.vrm` (3D ribbon) / `lucy_v2_ink.vrm` in the same Unity project (`tools/v2_run.sh`, `LUCY_MODEL`): check no
   Unity.exe runs before a batch build.
+- **Where we stopped (12-15, Eray: "kaldığımız yeri not et, yeni oturumdan devam"):** his order is (1) v2_ink model
+  physics, then (2) "the best animation system in the universe" - people should ask "is a VTuber driving her? who
+  controls her?". v2_ink (`LUCY_MODEL=v2ink bash tools/v2_run.sh v2ink`, build `Build/DemoV2Ink`) runs with all the
+  skirt/hair/arm/light work above: skirt cut 329 verts, hair, colliders all OK. Only the new pieces from the other
+  session matter (hair clip, tattoos, 3D bows/ribbons; nothing else is to be added - he was angry at the word
+  "kuyruk": say "kurdele uçları", the bow's hanging ribbon ends). Done: the back bow's two ribbon ends
+  (`J_Sec_[LR]_BowTail_01-04`) and the nape ribbon's ends (`J_Sec_[LR]_NapeRibbon_01-04`) are Magica BoneCloth
+  (Line, `ribbonPreset` SoftSkirt, `bow.*`/`nape.*` keys in `defaults`) instead of VRM springs; bow ends collide with
+  the legs and `MC SkirtCone`, a capsule cone re-fitted after every step to the simulated skirt radius where they hang
+  (`PlaceCone`, `-mcnocone`). **Open, not good yet:** in the twirl the bow ends fly out stiff and horizontal like
+  planks (tried inertia 0.4/0.25, gravity 5-6, angle 0.15 - little change: `Evidence/z_v2e.jpg`); without the cone
+  they sink into the skirt. Next try: more joints or bend in the ribbon mesh's weights is not ours; try
+  `limit` (angle limit ~45 deg), `rootrot`, depth inertia, or a MeshCloth on `V2_BackBowTails`. No v2 video sent
+  yet. After that: the animation system (start with the BN leg-fold fix, then a layered performer: mocap base +
+  procedural life + gaze/lip/emotion, judged against "who is driving her?").
 - **Model v2 (12-15):** `bash tools/model/build_v2.sh` (Blender 5.3 + VRM add-on, scripted from the untouched
   `model/lucy.vrm`; backups `backups/model_2026-12-15/`) -> `model/lucy_v2/lucy_v2.vrm` (3D satin bows with folds +
   V-cut tails on VRM springs, spiral roses, pearls/crystals, chest bow, black nape bow, fishbone clip, paw band-aid,
