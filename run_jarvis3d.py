@@ -261,7 +261,8 @@ class DesktopPetWindow(GeometryMixin, BridgeMixin, TouchMixin, LocomotionMixin, 
     def _unity_tick(self):
         try:
             from body import unity_link
-            unity_link.tick(int(self.winId()), self.isVisible() and not self.isMinimized())
+            unity_link.tick(int(self.winId()), self.isVisible() and not self.isMinimized(),
+                            getattr(self, "_shell_pose", None), getattr(self, "_walk_dir", None))
         except (ImportError, OSError, ValueError, RuntimeError):
             _swallowed()
 

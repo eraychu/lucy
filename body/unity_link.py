@@ -204,26 +204,47 @@ def _web_avatar(hidden: bool) -> None:
         pass
 
 
-def tick(hwnd: int, visible: bool = True) -> None:
-    """her shell window's timer (~30 Hz): place the Unity window, decide which body draws"""
+# postures the Unity body draws itself; grabbed / falling / landing stay with the web avatar (its held physics)
+UNITY_POSES = frozenset({"standing", "walking", "sitting", "ledge_sitting", "lying_side", "sleeping", "sulking"})
+WALK_DIRS = frozenset({"left", "right", "forward", "back"})
+
+
+def tick(hwnd: int, visible: bool = True, pose: str | None = None, walk_dir: str | None = None) -> None:
+    """her shell window's timer (~30 Hz): place the Unity window, tell it her posture and walk, decide which body
+    draws. `pose` / `walk_dir` are the shell's own (`_shell_pose`, `_walk_dir`): with a shell they never pass `_send`."""
     if not enabled():
         return
     _ensure()
     if not connected:
         _shell["show"] = None
+        _shell["sent_pose"] = _shell["sent_walk"] = None     # a (re)connected body is told everything again
+        _shell["rect"] = None
         _web_avatar(False)                     # no Unity body: the web avatar is her body, always
         return
     now = time.monotonic()
     if now - _shell.get("alive_at", 0.0) > 2.0:          # the body ends itself 15 s after her shell goes quiet
         _shell["alive_at"] = now
         send({"cmd": "alive"})
+    if pose:
+        _shell["posture"] = pose
+    pose = _shell["posture"] or "standing"
+    walk = walk_dir if walk_dir in WALK_DIRS else "stop"
+    if pose != _shell.get("sent_pose"):
+        _shell["sent_pose"] = pose
+        send({"cmd": "posture", "v": pose})
+    if walk != "stop":
+        _shell["walk_at"] = now
+    if walk != _shell.get("sent_walk"):
+        _shell["sent_walk"] = walk
+        send({"cmd": "loco", "v": walk})
     rect = _win_rect(hwnd) if visible else None
     if rect != _shell["rect"]:
         _shell["rect"] = rect
-        _shell["moved_at"] = now
         if rect:
             send({"cmd": "place", "rect": list(rect)})
-    show = bool(rect and visible and _shell["posture"] == "standing" and rect[2] <= PET_MAX_W
+        if walk == "stop" and pose == "standing" and now - _shell.get("walk_at", -9.0) > 1.0:
+            _shell["moved_at"] = now           # standing still yet carried (not a walk's last glide): a move it cannot play
+    show = bool(rect and visible and pose in UNITY_POSES and rect[2] <= PET_MAX_W
                 and now - _shell["moved_at"] >= STILL_S and _wearing_unity_outfit())
     if show != _shell["show"]:
         _shell["show"] = show
@@ -234,14 +255,22 @@ def tick(hwnd: int, visible: bool = True) -> None:
 UNITY_OUTFIT = os.environ.get("LUCY_UNITY_OUTFIT", "lucy_v2_ink")
 
 
+_outfit = {"at": -9.0, "on": False}
+
+
 def _wearing_unity_outfit() -> bool:
     """the Unity body is one outfit (its cloth is built for that dress): it draws her only when she wears it - her
-    wardrobe is her choice, and a body must never swap clothes mid-walk"""
+    wardrobe is her choice, and a body must never swap clothes mid-walk. Read once a second (tick runs at 30 Hz)."""
+    now = time.monotonic()
+    if now - _outfit["at"] < 1.0:
+        return _outfit["on"]
+    _outfit["at"] = now
     try:
         from core import wardrobe
-        return wardrobe.current() == UNITY_OUTFIT
+        _outfit["on"] = wardrobe.current() == UNITY_OUTFIT
     except (ImportError, OSError, ValueError, RuntimeError):
-        return False
+        _outfit["on"] = False
+    return _outfit["on"]
 
 
 def _on_posture(base: str) -> None:

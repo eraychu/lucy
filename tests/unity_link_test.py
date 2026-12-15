@@ -80,6 +80,54 @@ def main() -> int:
     check("a spoken clip arrives as a readable wav path", len(say) == 1 and os.path.exists(say[0]["wav"]),
           str(say[:1]))
     check("lip sync is not forwarded", not any(c.startswith("lip") for c in cmds))
+
+    # ---- one body on screen: the shell's tick places the Unity body and says which body draws ----
+    rect = [100, 200, 300, 450]
+    web: list[bool] = []
+    u._win_rect = lambda hwnd: tuple(rect)
+    u._wearing_unity_outfit = lambda: True
+    u._web_avatar = lambda hidden: web.append(hidden)
+    got.clear()
+
+    def sent(kind):
+        time.sleep(0.15)
+        return [g["a"] for g in got if g["a"]["cmd"] == kind]
+
+    u.tick(1, True, "standing", None)
+    check("first tick: posture, walk state and place go to the body",
+          sent("posture")[-1:] == [{"cmd": "posture", "v": "standing"}] and sent("loco")[-1]["v"] == "stop"
+          and sent("place")[-1]["rect"] == rect, str(got[-3:]))
+    check("a fresh rect is not shown at once (could be a carry)", web[-1] is False)
+    time.sleep(u.STILL_S + 0.05)
+    u.tick(1, True, "standing", None)
+    check("standing still: the Unity body draws, the web avatar hides", web[-1] is True
+          and sent("show")[-1]["v"] == "on")
+    for i in range(5):
+        rect[0] += 4
+        u.tick(1, True, "walking", "right")
+    check("walking: the Unity body keeps drawing while the window slides", web[-1] is True)
+    check("the walk direction reaches the body", sent("loco")[-1]["v"] == "right")
+    rect[0] += 2
+    u.tick(1, True, "standing", "stop")
+    check("a walk's last glide after stop does not hand over", web[-1] is True)
+    for i in range(3):
+        rect[1] += 20
+        u.tick(1, True, "grabbed", None)
+    check("held by Eray: the web avatar takes over", web[-1] is False and sent("show")[-1]["v"] == "off")
+    rect[0] += 30
+    u.tick(1, True, "ledge_sitting", None)
+    check("sitting on a moving window edge: the Unity body draws it", web[-1] is True
+          and sent("posture")[-1]["v"] == "ledge_sitting")
+    u.tick(1, True, "sleeping", None)
+    check("sleeping reaches the body", sent("posture")[-1]["v"] == "sleeping")
+    rect[2] = 900
+    u.tick(1, True, "standing", None)
+    check("the wide panel is not her pet window: web avatar", web[-1] is False)
+    rect[2] = 300
+    u._wearing_unity_outfit = lambda: False
+    time.sleep(u.STILL_S + 0.05)
+    u.tick(1, True, "standing", None)
+    check("another outfit: the web avatar draws her", web[-1] is False)
     srv.shutdown()
     print(f"{'FAIL' if FAILS else 'OK'}: {len(FAILS)} failed")
     return 1 if FAILS else 0
