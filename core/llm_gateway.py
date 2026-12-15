@@ -547,6 +547,12 @@ def _strip_tool_images(messages: list) -> list:
     return out if out is not None else messages
 
 
+def _function_tools_only(tools: list) -> list:
+    """An Anthropic-defined tool (the native `computer` tool, core/hands/computer_tool.py) exists only on Claude: a backup
+    provider gets the plain function tools (a Bedrock 400 falling through to DeepSeek must not carry it)."""
+    return [t for t in tools if not isinstance(t, dict) or "function" in t or t.get("type") in (None, "function")]
+
+
 def _prepare(provider: str, purpose: str, kw: dict) -> dict:
     """Sağlayıcıya özel istek hazırlığı: DeepSeek thinking modu; Claude'a amaç (rol profili seçimi)."""
     out = dict(kw)
@@ -558,6 +564,12 @@ def _prepare(provider: str, purpose: str, kw: dict) -> dict:
         return out
     if isinstance(out.get("messages"), list):
         out["messages"] = _strip_tool_images(_strip_cache_marks(_strip_effort_marks(out["messages"])))
+    if isinstance(out.get("tools"), list):
+        out["tools"] = _function_tools_only(out["tools"])
+        if not out["tools"]:
+            out.pop("tools")
+            out.pop("tool_choice", None)
+            out.pop("parallel_tool_calls", None)
     if provider == "deploy":
         # Deploy's DeepSeek Flash reasons at "high" by default (docs.deploy.com/reasoning): off where the purpose wants no
         # thinking (a JSON budget would be eaten), "max" where nobody waits for the answer (her work, summaries, diary:

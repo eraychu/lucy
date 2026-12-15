@@ -44,6 +44,9 @@ log = get_logger("llm")
 BETAS = ("server-side-fallback-2026-07-01", "thinking-binding-controls-2026-08-01")
 # Per-message effort (`output_config` on a `role: system` message); sent only when a request carries one.
 MID_EFFORT_BETA = "mid-conversation-output-config-2026-07-01"
+# Anthropic-defined tool type -> the beta it needs (Hands v2, core/hands/computer_tool.py). Decided on the FINAL tool list
+# (a closing request re-sends remembered tools); on Bedrock the SDK moves `betas` into the body as `anthropic_beta`.
+TOOL_BETAS = {"computer_20251124": "computer-use-2025-11-24"}
 CACHE_MARK = "_lucy_cache"     # on a text part of a system message: "5m" / "1h" = a cache breakpoint ends this part
 
 
@@ -694,6 +697,16 @@ def _tools_for_history(messages: list[dict], recalled: list[dict]) -> list[dict]
     return _mark_last_cached([{"name": n, "input_schema": {"type": "object", "properties": {}}} for n in names])
 
 
+def _tool_betas(tools: list[dict]) -> list[str]:
+    """Betas an Anthropic-defined tool in the final list needs (the computer tool), in list order, no duplicates."""
+    out: list[str] = []
+    for t in tools or []:
+        beta = TOOL_BETAS.get(str(t.get("type") or "")) if isinstance(t, dict) else None
+        if beta and beta not in out:
+            out.append(beta)
+    return out
+
+
 def _fingerprint(system_blocks: list[dict], tools: list[dict]) -> str:
     raw = json.dumps({"system": system_blocks, "tools": tools}, sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
@@ -811,6 +824,9 @@ def _build_request(kw: dict, stream: bool) -> tuple[dict, bool, dict]:
         req["tool_choice"] = {"type": "none"}
     if tools:
         req["tools"] = tools
+        tool_betas = _tool_betas(tools)
+        if tool_betas:
+            req["betas"] = list(dict.fromkeys([*(req.get("betas") or []), *tool_betas]))
     fp = _fingerprint(sys_blocks, tools)
     if not adaptive:
         # between_tools block_binding almaz: istem öneki değiştiyse eski düşünme blokları 400 verir → at.
