@@ -86,6 +86,8 @@ ships every session, and asks him only about his taste, his money, his red lines
 - **12-15 day:** "konuşmayı hallet" (sort out the conversation) first, from his blind picks; then assistant work.
 - **12-15 evening — body before use:** "kullanmaya başlamadan önce animasyon işini tam oturtmak istiyorum" (I want the
   animation fully settled before I start using her). Details §7.
+  **Order settled 12-15:** "Paralel gitsin" (run it in parallel) — body, conversation and assistant work move side
+  by side, not one after another.
 - **Screen watching like Gemini Live (12-15):** "hem masaüstümü izliyor hem anında cevap veriyor" (watches my desktop
   and answers instantly); after conversation and assistant work.
 - **"Pencere düzenle" (12-15):** she arranges his windows his usual way (right = main monitor, left = vertical);
@@ -325,7 +327,6 @@ the ADRs and `.superpowers/sdd/*/progress.md` "Ruling:" lines.
 
 ## 11. Open questions for him (ask all at once when convenient)
 - Unity demo verdict: port her body to Unity, or fix the model? Buy Magica Cloth 2? (A designed outfit is also needed.)
-- Order: is "body before use" now ahead of conversation/assistant work, or in parallel? (Board runs them in parallel.)
 - Her own folder: a visible desktop folder at the bottom of the left monitor (replacing `%LOCALAPPDATA%\Lucy`)?
 - Speaker identity: today any voice saying "Lucy, …" acts as Eray (incl. a red-line answer); money approvals typed-only?
   The downloads list.
