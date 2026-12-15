@@ -668,7 +668,7 @@ def test_f5_gateway_drops_the_picture_and_asks_the_same_model_again():
     GWT.install({"anthropic": [a3], "deepseek": [GWT.fake_openai_slot("deepseek")], "groq": [GWT.fake_openai_slot("groq")],
                  "openrouter": [GWT.fake_openai_slot("openrouter")], "gemini": [GWT.fake_openai_slot("gemini")]})
     BF.reset_for_tests()
-    GW.create("understand", messages=[{"role": "user", "content": "x"}], max_tokens=50, temperature=0)
+    GW.create("chat", messages=[{"role": "user", "content": "x"}], max_tokens=50, temperature=0)
     check(a3.cooldown > 0 and a3.errors == 1, "a 500 still cools the key down")
     BF.reset_for_tests()
     GWT.restore_env()

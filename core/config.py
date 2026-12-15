@@ -39,9 +39,14 @@ SETTINGS: dict[str, Setting] = {
     "ses.sessizlik_sn": Setting(float, 1.0, "MÜHENDİSLİK: konuşma bitti sayılmadan önce beklenen sessizlik (sn; ana sesli dinleme ve uyku dinlemesi). Kısa = Lucy daha çabuk cevap verir, ama Eray'ın düşünürken verdiği duraklarda cümle ikiye bölünebilir (bağlaçla biten söz için akıllı bitiş + devralınan metin bunu kısmen toparlar); uzun = bölünme azalır ama her tur o kadar geç başlar", env="JARVIS_SES_SESSIZLIK_SN"),
     "ses.ilk_cumle_onsentez": Setting(bool, True, "MÜHENDİSLİK (gecikme): sesli sohbet akışının ilk cümlesi anlamanın kararını beklerken sesi şimdiden sentezlenir; HİÇBİR şey çalınmaz, karar sohbet derse hazır klip çalınır (~0,3-0,8 sn kazanç). Karar araç / başkasına / iptal derse klip duyulmadan atılır (bedeli: o cümlenin TTS karakteri). Karar yine yalnız anlamadan (ADR-043). Kapalı = eski davranış", env="JARVIS_SES_ILK_CUMLE_ONSENTEZ"),
     # ---- LLM ağ geçidi ----
-    "llm.brain": Setting(str, "deepseek", "Lucy'nin beyni: 'deepseek' (varsayılan; Claude zincirlerden çıkar) | "
-                         "'claude' (rol zincirinin başında Claude; ANTHROPIC_API_KEY gerekir). Geçişi Eray yapar",
-                         env="JARVIS_LLM_BRAIN"),
+    # Model switch = these two settings (Eray 2026-12-15): `provider:model`, comma-separated = fallback order. Every
+    # purpose chain is derived from them by its role (`core/model_policy.py` ROLES); provider quirks live in the adapters.
+    "llm.brain_model": Setting(str, "bedrock:eu.anthropic.claude-sonnet-4-6",
+                               "Lucy's brain: what Eray hears and sees (chat, tool lane, live, diary, eyes). `provider:model`, "
+                               "comma-separated = fallback order", env="LUCY_BRAIN"),
+    "llm.cheap_model": Setting(str, "deploy:deepseek-ai/deepseek-v4.1-flash-1214",
+                               "Cheap model: understanding and background work, first backup of the brain. Empty = the brain",
+                               env="LUCY_CHEAP"),
     "llm.daily_budget_usd": Setting(float, 0.0, "Günlük yumuşak çizgi ($) için İSTEĞE BAĞLI sabit değer. 0 (varsayılan) = YÜZEN çizgi: (aylık tavan − bu ayın bugüne kadarki harcaması) ÷ ayın kalan günü (bugün dahil); ağır bir gün sonraki günleri biraz sıkar, hafif gün gevşetir. > 0 = sabit çizgi (üzerine yazar); < 0 = kapalı. Aşılınca EKONOMİ MODU (zayıf modele düşmeden): Lucy kendiliğinden daha seyrek bakar, isteğe bağlı değerlendirmeler (tanıma) bekler; Eray'in sohbeti ve kırmızı çizgi hakemi aynen sürer", env="JARVIS_LLM_DAILY_BUDGET_USD"),
     "llm.economy_haiku": Setting(bool, True, "Ekonomi modunda (bugünün harcaması yüzen günlük çizgiyi aştı) YALNIZ düz konuşma turları (chat, live, yaşamın sözü; araç/görev/anlama/yargıç hariç) claude-haiku-5-5 ile konuşulur ve çizgi sıfırlanınca kendiliğinden Sonnet'e döner (Eray 2026-11-29). Kapalıyken bu otomatik geçiş yok; Sonnet her zaman", env="JARVIS_LLM_ECONOMY_HAIKU"),
     "llm.own_work_monthly_usd": Setting(float, 30.0, "Lucy'nin KENDİ işlerinin (kendi görevleri, projeleri, araştırma, öğrenme) AYLIK havuzu ($): istediği gibi dağıtır (bir gün çok, bir gün hiç); bitince kendi işi ay dönene kadar duraklar (görev sürdürülebilir kalır). Aklı (yaşam döngüsü), Eray'in istekleri ve kırmızı çizgi hakemi bu havuzdan harcamaz. 0 = kapalı", env="JARVIS_LLM_OWN_WORK_MONTHLY_USD"),
@@ -54,7 +59,9 @@ SETTINGS: dict[str, Setting] = {
     "llm.runaway_usd_floor": Setting(float, 1.0, "DOLAR kaçak sigortasının en düşük saatlik eşiği ($): çizgi küçüldüğünde sigorta hassaslaşıp sürekli atmasın", env="JARVIS_LLM_RUNAWAY_USD_FLOOR"),
     "llm.timeout": Setting(float, 60.0, "LLM çağrısı varsayılan zaman aşımı (sn)", env="JARVIS_LLM_TIMEOUT"),
     "llm.runaway_per_min": Setting(int, 90, "Kaçak döngü sigortası: bir amaç 60 sn'de bundan fazla model çağırırsa devre kesilir (bütçe tavanı DEĞİL)"),
-    "llm.deep_tool_turn_opus": Setting(bool, True, "Anlamanın 'derin' dediği ARAÇ turu (çok adımlı iş, araştırma, kod, plan, oyun stratejisi) baştan sona Claude Opus 5.5 ile çalışır; öteki turlar Sonnet 5.5 (denetim 2026-12-13 D7). Kapatmak için false", env="JARVIS_LLM_DEEP_TOOL_OPUS"),
+    "llm.deep_model": Setting(str, "", "Model of a tool turn understanding calls 'derin' (multi-step work, research, code, "
+                              "planning), the whole tool loop of that turn (audit 2026-12-13 D7). `provider:model`; empty = the "
+                              "brain as usual (Claude Opus once it is reachable: `anthropic:claude-opus-5-5`)", env="LUCY_DEEP"),
     "llm.chat_first_stream_no_think": Setting(bool, False, "true = sohbetin İLK (spekülatif, anlamadan önce başlayan) akışı düşünmesiz çalışır (Sonnet 5.5 `between_tools`, effort low). Varsayılan false: ilk akış adaptive düşünmeyle, turun effort'unda (az/henüz anlam yok = low) çalışır; model sayı/mantık gerektiren soruda kısaca düşünür, sohbette atlar (eval 2026-12-13 a4: 'dokuza üç' sorusu düşünmesiz yanlış). 'orta'/'derin' akışı yine medium/high ile yeniden yapılır. Araç turları etkilenmez", env="JARVIS_LLM_CHAT_FIRST_NO_THINK"),
     "llm.stream_read_timeout": Setting(float, 12.0, "Akışta ilk parça/parçalar arası azami bekleme (sn); aşılırsa yedek sağlayıcı"),
     "llm.key_cooldown_429": Setting(float, 30.0, "429 sonrası anahtar soğuma (sn)", env="JARVIS_KEY_COOLDOWN_429"),

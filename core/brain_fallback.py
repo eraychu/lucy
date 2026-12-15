@@ -1,22 +1,23 @@
 """Backup brain: when Claude truly fails, Lucy runs on the best-suited FREE model, knows it, and returns by herself.
 
 Eray's decision (2026-11-29): "if the Anthropic API fails or credit runs out, connect her to the best-suited free model
-and tell me". This module is the one authority for that state; the gateway only reports facts to it.
+and tell me". Since 2026-12-15 the brain is a setting (`llm.brain_model` / LUCY_BRAIN, `core/model_policy.py`): a
+"backup period" is a fall BELOW the brain, whatever provider the brain is. This module is the one authority for that
+state; the gateway only reports facts to it.
 
 What it does
-- `shape_chain(purpose, chain)` (called by `llm_gateway.build_chain`): with `llm.brain = claude`, a chain that starts with
-  Claude keeps its leading Claude pairs and its tail becomes the FREE candidates (`FREE_CANDIDATES`; paid DeepSeek /
-  paid OpenRouter models are no longer silent stand-ins for the brain). Falling through only happens when Claude
-  actually raised: a budget pause (`BudgetPaused`) is raised before any chain is built, so cost never moves her.
-  Not shaped: the red-line judge (`kirmizi_cizgi` keeps its own chain; its "no line" from a non-primary model is already
-  treated as "there is a line", see `core/redline/judge.py`), explicit non-Claude model requests, Claude-only chains.
-- The gateway reports: `note_primary_failure(exc)`, `note_served(provider, model, purpose)` (an answer came from the
-  tail), `note_primary_ok()`. The first answer from the tail makes the backup brain ACTIVE (`state()`): since when, which
-  model, why. It is written to `logs/brain_fallback.jsonl` (enter / switch / leave) for the daily record, shown on `/pc`
+- `candidates(purpose)` (called by `llm_gateway.build_chain`): the backup pool for this call = the cheap pairs
+  (`llm.cheap_model`), then the FREE candidates (`FREE_CANDIDATES`), keyed ones only, dead ids skipped, healthy first.
+  Falling through only happens when the brain actually raised: a budget pause (`BudgetPaused`) is raised before any chain
+  is built, so cost never moves her. The red-line judge keeps its written chain (its "no line" from an untrusted model is
+  already treated as "there is a line", see `core/redline/judge.py`).
+- The gateway reports: `note_primary_failure(exc)` / `note_primary_ok()` (a brain pair failed / answered),
+  `note_served(provider, model, purpose)` (any answer). An answer for a brain-role purpose from a pair below the brain's
+  first one makes the backup brain ACTIVE (`state()`): since when, which model, why. It is written to `logs/brain_fallback.jsonl` (enter / switch / leave) for the daily record, shown on `/pc`
   and the phone page, and is a plain fact in her self-knowledge (`fact_line`) plus one wake of her life loop: she tells
   Eray in her own words through the normal speech path. No scripted line exists.
-- Return: Claude answering again ends it. While active, a background probe (one tiny Haiku call every `PROBE_SEC`)
-  re-opens Claude's slots (the gateway keeps a billing-failed key closed for the process) and ends the period when the
+- Return: the brain answering again ends it. While active, a background probe (one tiny call to the brain's first pair
+  every `PROBE_SEC`) re-opens its slots (the gateway keeps a billing-failed key closed for the process) and ends the period when the
   call works, so topping up credit or a transient outage heals without a restart.
 - Free candidates: `probe_free()` (all keyed ones, one tiny call each) is for explicit/diagnostic use; the backup period's
   loop probes ONLY the candidate in use, and not even that while a real answer proved it healthy (slice 6h: the old
@@ -41,10 +42,8 @@ log = get_logger("brain_fallback")
 # (provider, model, label). Order = preference for Eray's own turns. Verified live 2026-11-29 (plain + tool call):
 # nemotron-3-ultra 550B :free OK 2.8 s (OpenRouter free quota 1000 requests/day on this key), gemini-3.5-flash-lite OK
 # 1.4 s (two project keys), groq gpt-oss-120b OK 0.4 s (free tier rejects very large prompts), ernie-5.5-flash :free OK.
+# The cheap model (`llm.cheap_model`, Deploy DeepSeek today) stands before these in the pool (`model_policy.backup_pool`).
 FREE_CANDIDATES: list[tuple[str, str, str]] = [
-    # Not free, but Eray put Deploy credit in for exactly this (2026-12-14, ~$1 per key, $0.10/$0.35 per 1M): the
-    # strongest cheap backup, first in line; skipped automatically when no DEPLOY_API_KEY* is set.
-    ("deploy", "deepseek-ai/deepseek-v4.1-flash-1214", "DeepSeek V4.1 Flash (Deploy)"),   # 1214 on Eray's word 2026-12-15
     ("openrouter", "nvidia/nemotron-3-ultra-550b-a55b:free", "Nemotron 3 Ultra 550B (ücretsiz)"),
     ("gemini", "gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite (ücretsiz)"),
     ("groq", "openai/gpt-oss-120b", "GPT-OSS 120B (Groq, ücretsiz)"),
@@ -54,18 +53,13 @@ FREE_CANDIDATES: list[tuple[str, str, str]] = [
 # Background purposes (her own mind, summaries...) prefer the pools that are not Eray's daily 1000 free OpenRouter
 # requests, so his turns keep them.
 _BACKGROUND_FIRST = ("gemini", "groq")
-KEEP_OWN_CHAIN = frozenset({"kirmizi_cizgi"})   # the security judge's chain is not touched
-# Claude on Amazon Bedrock (Eray's AWS credit, 2026-12-15) stands in for first-party Claude where he feels the quality:
-# what she says (chat / tool lane, live lines), her diary and her eyes. Understanding and her background mind stay on
-# Deploy DeepSeek (cheap, fast; understanding eval 1.000 on it). The model is `model_policy.DEFAULT_MODEL["bedrock"]`
-# (env BEDROCK_MODEL): today Sonnet 4.6, the 5.x ids once AWS opens them for his account.
-BEDROCK_PURPOSES = frozenset({"chat", "live", "gunluk", "vision"})
+# Display names of known paid pairs (any other pair: "model (provider)"; a Bedrock Claude id is named by its family).
+_LABELS = {("deploy", "deepseek-ai/deepseek-v4.1-flash-1214"): "DeepSeek V4.1 Flash (Deploy)"}
 
 PROBE_SEC = 240.0        # engineering: how soon a backup period first re-checks Claude (one tiny call); doubles per failure
 PROBE_MAX_SEC = 1800.0   # ... up to this (slice 6h)
 DEAD_SEC = 6 * 3600.0    # a candidate id that answered 404 (dead model) is skipped this long
 HEALTH_SEC = 1800.0      # a candidate's last probe/answer counts this long
-_PROBE_MODEL = "claude-haiku-5-5"
 
 _LOCK = threading.RLock()
 _S: dict = {"loaded": False, "active": False, "since": 0.0, "provider": "", "model": "", "label": "", "reason": "",
@@ -190,12 +184,15 @@ def candidates(purpose: str = "chat", now: float | None = None) -> list[tuple[st
     except Exception:  # noqa: BLE001
         _swallowed()
         background = False
-    items = [(p, m) for p, m, _l in _candidate_list() if _has_keys(p) and t - _DEAD.get((p, m), -1e18) > DEAD_SEC]
+    from core import model_policy
+
+    items = [(p, m) for p, m in model_policy.backup_pool() if _has_keys(p) and t - _DEAD.get((p, m), -1e18) > DEAD_SEC]
     if background:
-        # Deploy (Eray's credit for exactly this, $105 on 2026-12-15) stays first: her own mind, the learner and the
+        # The cheap model (Eray's Deploy credit, $105 on 2026-12-15) stays first: her own mind, the learner and the
         # critic on the weakest free model was a quality loss. Among the free pools, keep Eray's free OpenRouter
         # requests for his own turns.
-        items.sort(key=lambda pm: 0 if pm[0] == "deploy" else (1 if pm[0] in _BACKGROUND_FIRST else 2))   # stable
+        cheap = set(model_policy.cheap_pairs())
+        items.sort(key=lambda pm: 0 if pm in cheap else (1 if pm[0] in _BACKGROUND_FIRST else 2))   # stable
 
     def bad(pm) -> int:
         ok_t = _HEALTH.get(pm)
@@ -217,41 +214,7 @@ def label_for(provider: str, model: str) -> str:
     for p, m, lab in _candidate_list():
         if (p, m) == (provider, model):
             return lab
-    return f"{model} ({provider})"
-
-
-def shape_chain(purpose: str, chain: list[tuple[str, str]]) -> list[tuple[str, str]]:
-    """The gateway's chain with the paid tail replaced by free candidates (see module doc). Unchanged when it does not
-    apply: not the Claude brain, not a Claude-first chain, the judge, or no free candidate has a key."""
-    try:
-        from core import llm_gateway
-
-        if llm_gateway.brain() != "claude" or purpose in KEEP_OWN_CHAIN or not chain or chain[0][0] != "anthropic":
-            return chain
-        if not llm_gateway.slots_for("anthropic"):
-            return chain   # no Claude key configured at all: nothing "failed", the old chain stays (misconfiguration)
-        head = []
-        for pair in chain:
-            if pair[0] != "anthropic":
-                break
-            head.append(pair)
-        if len(head) == len(chain) and not [p for p in chain if p[0] != "anthropic"]:
-            return chain + _bedrock_tail(purpose)   # a Claude-only chain (vision: tools/vision.py has its own backup)
-        tail = candidates(purpose)
-        return head + _bedrock_tail(purpose) + tail if tail else chain
-    except Exception:  # noqa: BLE001 - shaping must never break a call
-        _swallowed()
-        return chain
-
-
-def _bedrock_tail(purpose: str) -> list[tuple[str, str]]:
-    """[("bedrock", model)] right after first-party Claude for the purposes Eray hears / reads, when the AWS keys are set."""
-    if purpose not in BEDROCK_PURPOSES or not _has_keys("bedrock"):
-        return []
-    from core import model_policy
-
-    model = str(model_policy.DEFAULT_MODEL.get("bedrock") or "").strip()
-    return [("bedrock", model)] if model else []
+    return _LABELS.get((provider, model)) or f"{model} ({provider})"
 
 
 # ---------------------------------------------------------------- gateway reports
@@ -272,10 +235,12 @@ def note_primary_ok(now: float | None = None) -> None:
 
 
 def note_served(provider: str, model: str, purpose: str = "", now: float | None = None) -> None:
-    """A free-tail answer for a purpose whose brain is Claude = Claude failed (or is closed) for this call. The gateway
-    reports every non-Claude answer; this decides (so a closed Claude key, dropped from the usable chain, still counts)."""
-    known = provider == "bedrock" or (provider, model) in [(p, m) for p, m, _l in _candidate_list()]
-    if not known or not _claude_first(purpose):   # a Bedrock Claude answer also means first-party Claude was not there
+    """An answer for a brain-role purpose from a pair below the brain's first one = the brain failed (or is closed) for
+    this call. The gateway reports every answer; this decides (so a closed brain key, dropped from the usable chain,
+    still counts)."""
+    from core import model_policy
+
+    if (provider, model) == model_policy.brain_primary() or not _brain_first(purpose):
         return
     _load_once()
     t = time.time() if now is None else float(now)
@@ -291,26 +256,28 @@ def note_served(provider: str, model: str, purpose: str = "", now: float | None 
             _save()
 
 
-def _claude_first(purpose: str) -> bool:
-    """Is Claude this purpose's configured brain (so a free answer means Claude was unavailable)?"""
+def _brain_first(purpose: str) -> bool:
+    """Does this purpose run on the brain (role brain / brain_only) with a configured brain key (so another answer means
+    the brain was unavailable)?"""
     try:
         from core import llm_gateway, model_policy
 
-        if llm_gateway.brain() != "claude" or purpose in KEEP_OWN_CHAIN:
+        first = model_policy.brain_primary()
+        if not first or model_policy.role_of(purpose) not in ("brain", "brain_only"):
             return False
-        ch = model_policy.chain_for(purpose)
-        return bool(ch) and ch[0][0] == "anthropic" and bool(llm_gateway.slots_for("anthropic"))
+        return bool(llm_gateway.slots_for(first[0]))
     except Exception:  # noqa: BLE001
         _swallowed()
         return False
 
 
 def _closed_reason() -> str:
-    """The gateway keeps a billing-failed Claude key closed for the process (and 6 h across restarts): say why."""
+    """The gateway keeps a billing-failed brain key closed for the process (and 6 h across restarts): say why."""
     try:
-        from core import llm_gateway
+        from core import llm_gateway, model_policy
 
-        slots = llm_gateway.slots_for("anthropic")
+        first = model_policy.brain_primary()
+        slots = llm_gateway.slots_for(first[0]) if first else []
         if slots and all(s.disabled for s in slots):
             return classify(type("E", (Exception,), {"status_code": 402})())[0]
     except Exception:  # noqa: BLE001
@@ -459,20 +426,22 @@ def probe_free(now: float | None = None, only: list | None = None) -> dict:
 
 
 def probe_primary() -> tuple[bool, str]:
-    """One tiny Claude call that bypasses the gateway's closed-key state; success re-opens Claude's slots."""
+    """One tiny call to the brain's first pair that bypasses the gateway's closed-key state; success re-opens its slots."""
     if _PRIMARY_PROBE is not None:
         return _PRIMARY_PROBE()
     try:
-        from core import llm_gateway as gw
+        from core import llm_gateway as gw, model_policy
 
-        slots = gw.slots_for("anthropic")
+        first = model_policy.brain_primary()
+        slots = gw.slots_for(first[0]) if first else []
         if not slots:
-            return False, "Claude anahtarı yok"
+            return False, "beynin anahtarı yok"
         err = ""
         for s in slots:
-            try:
-                s.client.chat.completions.create(model=_PROBE_MODEL, messages=[{"role": "user", "content": "ok?"}],
-                                                 max_tokens=16, timeout=25, _lucy_purpose="ext")
+            try:   # `live`: a short line without up-front thinking on every Claude shape (16 tokens leave no room for it)
+                kw = gw._prepare(first[0], "live", {"model": first[1], "messages": [{"role": "user", "content": "ok?"}],
+                                                    "max_tokens": 16})
+                s.client.chat.completions.create(timeout=25, **kw)
             except Exception as exc:  # noqa: BLE001
                 err = classify(exc)[0]
                 continue

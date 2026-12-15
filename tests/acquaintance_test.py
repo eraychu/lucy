@@ -712,19 +712,20 @@ def model_role():
     from core import model_policy as mp
     from core.llm.providers import anthropic_provider as ap
 
-    deep = {"model": SONNET_6I, "thinking": {"type": "adaptive"}, "effort": "medium"}   # 6i: was Opus / high
-    # 6i: tanima sits in the `background` group (Haiku first, Sonnet behind it); behind that it is learn's chain.
-    check([p for p in mp.chain_for(A.AMAC) if p != ("anthropic", "claude-haiku-5-5")] == mp.chain_for("learn"),
-          f"tanima = the learn chain behind its group model: {mp.chain_for('tanima')}")
+    deep = {"thinking": {"type": "adaptive"}, "effort": "medium"}   # 6i: was Opus / high; the model field is gone (model switch)
+    # Model switch: tanima is cheap-role, so its chain is the backup pool, the same as learn's (the `background` group
+    # puts Haiku in front only when an `anthropic` pair is in the chain: a no-op with the shipped defaults).
+    check(mp.role_of(A.AMAC) == "cheap" and mp.chain_for(A.AMAC) == mp.chain_for("learn"),
+          f"tanima = the learn chain (the pool): {mp.chain_for('tanima')}")
     check(mp.anthropic_profile("tanima") == deep and "tanima" in mp._ANTHROPIC_PROFILES,
           f"O2: own profile (Sonnet adaptive since 6i), no silent chat fallback: {mp.anthropic_profile('tanima')}")
     raw = json.loads(mp.CONFIG_PATH.read_text(encoding="utf-8"))
-    check(raw["anthropic_profiles"].get("tanima") == deep and raw["purposes"].get("tanima") == raw["purposes"]["learn"],
-          "agents.json mirrors the tanima purpose and profile")
+    check(raw["anthropic_profiles"].get("tanima") == deep and "tanima" not in raw.get("purposes", {}),
+          "agents.json mirrors the tanima profile and writes no chain for it")
     old = mp.CONFIG_PATH
     try:
         mp.CONFIG_PATH = TMP / "yok.json"
-        check(mp.anthropic_profile("tanima") == deep and mp.chain_for("tanima")[1:] == mp.chain_for("learn"),
+        check(mp.anthropic_profile("tanima") == deep and mp.chain_for("tanima") == mp.chain_for("learn"),
               "code tables carry tanima without agents.json")
     finally:
         mp.CONFIG_PATH = old

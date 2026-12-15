@@ -1,13 +1,14 @@
-"""Adım 2 / Task 2 — Claude beyni ağ geçidinde: `llm.brain` geçiş anahtarı, anthropic slotu, rol zincirleri, profil.
+"""Adım 2 / Task 2 (model switch, 2026-12-15) — Claude beyni ağ geçidinde: `llm.brain_model` ayarı, anthropic slotu,
+rol zincirleri, profil.
 
 Ağ yok: anthropic slotları gerçek SDK + sahte HTTP taşıyıcıyla (httpx2.MockTransport) kurulur, öteki sağlayıcılar sahte
 istemcidir. Anahtarlar sahte ("test-key", "x"). Denetlenen:
-- `llm.brain = "deepseek"` (varsayılan): her amacın zinciri bugünküyle (config/agents.json ve kod varsayılanları) AYNI;
-  `anthropic` yalnız açıkça `claude-*` model istenince başa girer.
-- `llm.brain = "claude"`: rol tablosundaki Claude modeli başta; anahtar yoksa atlanır.
+- Beyin tek ayar (`LUCY_BRAIN`, `provider:model`); `gw.brain()` ondan TÜRER ("claude" ilk çift anthropic|bedrock ise).
+- Rol zincirleri: brain = beyin + yedek havuzu; brain_only = yalnız beyin (zayıf model yok); cheap = yalnız havuz;
+  written = agents.json'daki yazılı zincir (kırmızı çizgi yargıcı).
 - Slot = `AnthropicChatAdapter`; `_prepare` yalnız anthropic'e `_lucy_purpose` ekler; uçtan uca `create` + metrics;
   429 + retry-after → soğuma ve sıradaki sağlayıcı.
-- `model_policy`: varsayılan model, fiyatlar, `vision` amacı, `anthropic_profile` (spec tablosu, agents.json aynası).
+- `model_policy`: fiyatlar, rol tablosu, `anthropic_profile` (thinking + effort; model alanı yok).
 """
 import json
 import logging
@@ -49,65 +50,29 @@ GEM = "gemini-3.5-flash-lite"
 GEM3 = "gemini-3-flash-preview"
 GROQ = "openai/gpt-oss-120b"
 
-# Spec tablosu (docs/superpowers/specs/2026-11-20-claude-beyni-design.md) — yetkili kaynak.
+# Per-purpose Claude request profile (thinking, effort); the MODEL is no longer part of it (it comes from the chain).
 LOW = ("understand", "live", "router", "observer")
 CONVERSE = ("summarize", "vision")
-DEEP = ("planner", "recovery", "advisor", "mission_planner_deep", "mission_critic_deep")
+DEEP = ("planner", "recovery", "mission_planner_deep", "mission_critic_deep")
 TABLE = {
-    **{p: (SONNET, {"type": "between_tools"}, "low") for p in LOW},
-    **{p: (SONNET, {"type": "between_tools"}, "medium") for p in CONVERSE},
-    **{p: (OPUS, {"type": "adaptive"}, "high") for p in DEEP},
-    # 2026-11-29 evening: the advisor made Lucy sit silent 17 s mid-turn at high effort; medium (model unchanged).
-    "advisor": (OPUS, {"type": "adaptive"}, "medium"),
-    # 2026-11-29: the critic blocks the chat reply after action turns: Sonnet, not a deep Opus call.
-    # 2026-12-13 (audit D8): it reasons before its verdict: adaptive (was between_tools).
-    "critic": (SONNET, {"type": "adaptive"}, "high"),
-    # 6i (2026-11-29): Sonnet where Opus was the habit; Opus only for what the planner states hard (`*_deep`).
-    "mission_planner": (SONNET, {"type": "adaptive"}, "high"),
-    "mission_critic": (SONNET, {"type": "adaptive"}, "high"),
-    "learn": (SONNET, {"type": "adaptive"}, "medium"),
-    "mission_worker": (SONNET, {"type": "adaptive"}, "high"),   # 2026-11-28: Sonnet for the long worker loop (budget)
+    **{p: ({"type": "between_tools"}, "low") for p in LOW},
+    **{p: ({"type": "between_tools"}, "medium") for p in CONVERSE},
+    **{p: ({"type": "adaptive"}, "high") for p in DEEP},
+    # 2026-11-29 evening: the advisor made Lucy sit silent 17 s mid-turn at high effort; medium.
+    "advisor": ({"type": "adaptive"}, "medium"),
+    # 2026-12-13 (audit D8): the critic reasons before its verdict: adaptive.
+    "critic": ({"type": "adaptive"}, "high"),
+    "mission_planner": ({"type": "adaptive"}, "high"),
+    "mission_critic": ({"type": "adaptive"}, "high"),
+    "learn": ({"type": "adaptive"}, "medium"),
+    "mission_worker": ({"type": "adaptive"}, "high"),
     # step 3 of "one set of hands": chat + its tool loop think adaptively; per-turn effort is a per-message level
-    "chat": (SONNET, {"type": "adaptive"}, "medium"),
+    "chat": ({"type": "adaptive"}, "medium"),
 }
-
-# Değişiklikten ÖNCE (2026-11-20) config/agents.json ile çözülen zincirler — DeepSeek konumunda aynen kalmalı.
-BEFORE_CONFIG = {
-    "chat": [("deepseek", DS), ("openrouter", OR_FLASH), ("gemini", GEM), ("groq", GROQ)],
-    "router": [("groq", GROQ), ("gemini", GEM), ("openrouter", OR_LLAMA)],
-    "critic": [("gemini", GEM), ("openrouter", OR_LLAMA), ("groq", GROQ), ("deepseek", DS)],
-    "observer": [("groq", GROQ), ("gemini", GEM), ("openrouter", OR_LLAMA)],
-    # 2026-11-27: Gemini (second project key) + Groq tails added to the fallback chains; DeepSeek keeps its position.
-    "planner": [("deepseek", DS), ("openrouter", OR_FLASH), ("gemini", GEM3), ("gemini", GEM), ("groq", GROQ)],
-    "summarize": [("deepseek", DS), ("openrouter", OR_FLASH), ("gemini", GEM), ("groq", GROQ)],
-    "learn": [("deepseek", DS), ("openrouter", OR_FLASH), ("gemini", GEM3), ("gemini", GEM), ("groq", GROQ)],
-    # CT1 B1 (Task 1, bilinçli değişiklik): canlı sesin yedeği OpenRouter DeepSeek → Groq; 8B Llama zincirden çıktı.
-    "live": [("deepseek", "deepseek-chat"), ("openrouter", OR_FLASH), ("gemini", GEM), ("groq", GROQ)],
-    # 2026-11-20: DeepSeek bakiyesi bitince (402) anlama Groq'a düşüp JSON'da çöküyordu → OpenRouter DeepSeek yedeği.
-    "understand": [("deepseek", DS), ("openrouter", OR_FLASH), ("gemini", GEM), ("groq", GROQ)],
-    "recovery": [("deepseek", DS), ("openrouter", OR_FLASH), ("gemini", GEM3), ("gemini", GEM), ("groq", GROQ)],
-    "mission_planner": [("gemini", GEM3), ("deepseek", "deepseek-v4-pro"), ("deepseek", DS), ("openrouter", OR_FLASH),
-                        ("gemini", GEM)],
-    "mission_worker": [("deepseek", DS), ("openrouter", OR_FLASH), ("gemini", GEM3), ("gemini", GEM), ("groq", GROQ)],
-    "__bilinmeyen__": [("deepseek", DS), ("openrouter", OR_FLASH), ("gemini", GEM), ("groq", GROQ)],
-}
-# Aynısı, agents.json yokken (kod varsayılanları `_DEFAULTS`).
-_CHAT_DEF = [("deepseek", DS), ("openrouter", OR_FLASH), ("gemini", GEM), ("groq", GROQ)]
-BEFORE_DEFAULTS = {
-    "chat": _CHAT_DEF,
-    "router": [("groq", GROQ), ("gemini", GEM)],
-    "critic": [("gemini", GEM), ("openrouter", OR_LLAMA), ("groq", GROQ), ("deepseek", DS)],
-    "observer": [("groq", GROQ), ("gemini", GEM)],
-    "planner": [("deepseek", DS), ("openrouter", OR_FLASH), ("gemini", GEM)],
-    "summarize": [("deepseek", DS), ("openrouter", OR_FLASH)],
-    "learn": [("deepseek", DS), ("openrouter", OR_FLASH)],
-    "live": [("deepseek", "deepseek-chat"), ("groq", GROQ), ("openrouter", OR_LLAMA)],
-    "understand": [("deepseek", DS), ("openrouter", OR_FLASH), ("groq", GROQ)],
-    "recovery": [("deepseek", DS), ("openrouter", OR_FLASH), ("gemini", GEM)],
-    "mission_planner": [("deepseek", DS), ("openrouter", OR_FLASH), ("gemini", GEM), ("groq", GROQ)][:3],
-    "mission_worker": _CHAT_DEF,
-    "__bilinmeyen__": _CHAT_DEF,
-}
+BRAIN_ROLE = ("chat", "live", "gunluk")
+BRAIN_ONLY = ("vision", "play", "yasam_kapi")
+# Purposes written as cheap (any other / unknown purpose is cheap too).
+CHEAP = tuple(p for p in TABLE if p not in BRAIN_ROLE + BRAIN_ONLY) + ("__bilinmeyen__",)
 
 
 def _dedupe(chain):
@@ -128,7 +93,8 @@ def check(cond, msg):
 
 _ENV_KEYS = (["DEEPSEEK_API_KEY"] + [f"DEEPSEEK_API_KEY_{i}" for i in range(2, 11)]
              + ["GROQ_API_KEY", "GEMINI_API_KEY", "GEMINI_API_KEY2", "GOOGLE_API_KEY", "OPENROUTER_API_KEY",
-                "ANTHROPIC_API_KEY", "CLAUDE_API_KEY", "ANTHROPIC_WORKSPACE_ID", "ANTHROPIC_BASE_URL", "JARVIS_LLM_BRAIN"]
+                "ANTHROPIC_API_KEY", "CLAUDE_API_KEY", "ANTHROPIC_WORKSPACE_ID", "ANTHROPIC_BASE_URL",
+                "LUCY_BRAIN", "LUCY_CHEAP", "LUCY_DEEP"]
              + ["DEPLOY_API_KEY"] + [f"DEPLOY_API_KEY_{i}" for i in range(1, 11)]   # Deploy keys stay out of the fakes
              + ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"])   # and AWS (Bedrock) keys
 _SAVED_ENV = {k: os.environ.get(k) for k in _ENV_KEYS}
@@ -140,14 +106,18 @@ def _reset_slots():
     gw.reset_for_tests()
 
 
+_BRAINS = {"claude": f"anthropic:{SONNET}", "deepseek": f"deepseek:{DS}"}
+
+
 def env(brain=None, **keys):
-    """Sağlayıcı anahtarlarını ve `llm.brain`'i yalnız verilenlerle kurar; slot önbelleğini sıfırlar."""
+    """Sağlayıcı anahtarlarını ve beyni (`LUCY_BRAIN`) yalnız verilenlerle kurar; slot önbelleğini sıfırlar.
+    `brain`: "claude" | "deepseek" | a `provider:model` string; None = the default brain (Bedrock Sonnet)."""
     for k in _ENV_KEYS:
         os.environ.pop(k, None)
     for k, v in keys.items():
         os.environ[k] = v
     if brain is not None:
-        os.environ["JARVIS_LLM_BRAIN"] = brain
+        os.environ["LUCY_BRAIN"] = _BRAINS.get(brain, brain)
     _reset_slots()
 
 
@@ -225,83 +195,101 @@ def install(mapping):
 
 def test_ayar_varsayilan():
     env()
-    check(config.get("llm.brain") == "deepseek", f"llm.brain varsayılanı deepseek: {config.get('llm.brain')}")
-    s = config.SETTINGS["llm.brain"]
-    check(s.env == "JARVIS_LLM_BRAIN" and "deepseek" in s.help and "claude" in s.help, f"ayar tanımı: {s}")
-    check(gw.brain() == "deepseek", "brain() varsayılan deepseek")
-    for raw, want in (("claude", "claude"), (" Claude ", "claude"), ("DEEPSEEK", "deepseek"), ("gpt", "deepseek")):
-        os.environ["JARVIS_LLM_BRAIN"] = raw
+    check(config.get("llm.brain_model") == "bedrock:eu.anthropic.claude-sonnet-4-6", f"beyin varsayılanı: {config.get('llm.brain_model')}")
+    check(config.get("llm.cheap_model") == "deploy:deepseek-ai/deepseek-v4.1-flash-1214", "ucuz model varsayılanı")
+    check(config.get("llm.deep_model") == "" and mp.deep_model() is None, "derin model varsayılanı boş")
+    for key, envname in (("llm.brain_model", "LUCY_BRAIN"), ("llm.cheap_model", "LUCY_CHEAP"), ("llm.deep_model", "LUCY_DEEP")):
+        check(config.SETTINGS[key].env == envname, f"{key} env adı: {config.SETTINGS[key]}")
+    check("llm.brain" not in config.SETTINGS, "eski llm.brain anahtarı kalktı")
+    check(gw.brain() == "claude", "brain() varsayılan (Bedrock Claude) → claude")
+    # brain() is DERIVED from the setting's first pair: claude iff anthropic|bedrock.
+    for raw, want in ((f"anthropic:{SONNET}", "claude"), ("bedrock:eu.anthropic.claude-sonnet-4-6", "claude"),
+                      (f"deepseek:{DS}", "deepseek"), ("deploy:deepseek-ai/deepseek-v4.1-flash-1214", "deepseek"),
+                      (f"gemini:{GEM}", "deepseek")):
+        os.environ["LUCY_BRAIN"] = raw
         check(gw.brain() == want, f"brain({raw!r}) == {want}: {gw.brain()}")
+    os.environ["LUCY_DEEP"] = f"anthropic:{OPUS}"
+    check(mp.deep_model() == f"anthropic:{OPUS}", f"deep_model: {mp.deep_model()}")
+    # An empty env value means the default, so "empty cheap model = the brain" is checked on the setting itself.
+    orig = config.get
+    config.get = lambda key, *a, **k: "" if key == "llm.cheap_model" else orig(key, *a, **k)
+    try:
+        check(mp.cheap_pairs() == mp.brain_pairs(), "boş ucuz model = beyin")
+    finally:
+        config.get = orig
 
 
-def test_brain_varsayilan_deepseek():
-    env(**ALL_KEYS)
+def test_brain_deepseek():
+    env(brain="deepseek", **ALL_KEYS)
     chain = gw.build_chain("chat")
-    check(chain[0][0] == "deepseek", f"chat zinciri deepseek ile başlar: {chain}")
+    check(chain[0] == ("deepseek", DS), f"chat zinciri deepseek beyniyle başlar: {chain}")
     for purpose in list(TABLE) + ["__bilinmeyen__"]:
         check(all(p != "anthropic" for p, _ in gw.build_chain(purpose)), f"{purpose}: anthropic yok")
 
 
-def test_deepseek_zincirleri_bugunku_gibi():
-    """DeepSeek konumunda her amaç (agents.json ile ve onsuz) değişiklikten önceki sırayla çözülür."""
+def test_rol_zincirleri():
+    """Rol → zincir: brain = beyin + havuz; brain_only = yalnız beyin; cheap = yalnız havuz (beyin yok)."""
+    from core import brain_fallback as bf
+    free = {(p, m) for p, m, _l in bf.FREE_CANDIDATES}
+    for name, brain in (("claude", ("anthropic", SONNET)), ("deepseek", ("deepseek", DS))):
+        env(brain=name, **ALL_KEYS)   # no Deploy key: the cheap model drops out, the pool is the free candidates
+        for purpose in BRAIN_ROLE:
+            chain = gw.build_chain(purpose)
+            check(mp.role_of(purpose) == "brain" and chain[0] == brain, f"{name} {purpose}: beyin başta: {chain}")
+            check(len(chain) > 1 and all(pair in free for pair in chain[1:]), f"{name} {purpose}: yedekler ücretsiz: {chain}")
+        for purpose in BRAIN_ONLY:
+            check(mp.role_of(purpose) == "brain_only" and gw.build_chain(purpose) == [brain],
+                  f"{name} {purpose}: yalnız beyin (zayıf yedek yok): {gw.build_chain(purpose)}")
+        for purpose in CHEAP:
+            chain = gw.build_chain(purpose)
+            check(mp.role_of(purpose) == "cheap" and brain not in chain and chain and all(pair in free for pair in chain),
+                  f"{name} {purpose}: yalnız havuz, beyin yok: {chain}")
+    # Paid DeepSeek is never a silent backup of a Claude brain; the judge keeps its own written chain.
+    env(brain="claude", **ALL_KEYS)
+    check(all(p != "deepseek" for p, _ in gw.build_chain("chat")), "ücretli DeepSeek Claude beyninin yedeği değil")
+    judge = gw.build_chain("kirmizi_cizgi")
+    check(mp.role_of("kirmizi_cizgi") == "written" and judge[0] == ("anthropic", SONNET)
+          and ("deepseek", DS) in judge, f"yargıç yazılı zincirini korur: {judge}")
+    # The written chain is unchanged by the brain setting.
+    env(brain="deepseek", **ALL_KEYS)
+    check(gw.build_chain("kirmizi_cizgi") == judge, "yargıç zinciri beyin ayarından etkilenmez")
+
+
+def test_acik_model_deepseek():
     env(**ALL_KEYS)
-    for purpose, want in BEFORE_CONFIG.items():
-        got = gw.build_chain(purpose)
-        check(got == _dedupe(want), f"{purpose} (agents.json): {got} != {want}")
-    old = mp.CONFIG_PATH
-    try:
-        mp.CONFIG_PATH = Path(tempfile.mkdtemp()) / "yok.json"
-        for purpose, want in BEFORE_DEFAULTS.items():
-            got = gw.build_chain(purpose)
-            check(got == _dedupe(want), f"{purpose} (kod varsayılanı): {got} != {want}")
-    finally:
-        mp.CONFIG_PATH = old
-    # Açık model isteği bugünkü gibi başa geçer.
     check(gw.build_chain("chat", "deepseek-v4-pro")[0] == ("deepseek", "deepseek-v4-pro"), "açık deepseek modeli başta")
+    check(gw.build_chain("chat", f"deepseek:{DS}")[0] == ("deepseek", DS), "açık provider:model çifti başta")
 
 
 def test_brain_claude():
     env(brain="claude", **ALL_KEYS)
     check(gw.build_chain("chat")[0] == ("anthropic", SONNET), f"chat: {gw.build_chain('chat')}")
-    check(gw.build_chain("planner")[0] == ("anthropic", OPUS), f"planner: {gw.build_chain('planner')}")
-    for purpose, (model, _t, _e) in TABLE.items():
-        chain = gw.build_chain(purpose)
-        check(chain[0] == ("anthropic", model), f"{purpose} başı {model}: {chain}")
-        if purpose == "vision":   # hata avı A3: görmenin yedeği geçitte değil, tools/vision.py bugünkü yolunda
-            check(chain == [("anthropic", model)], f"vision yalnız Claude: {chain}")
-            continue
-        check(len(chain) > 1 and all(p != "anthropic" for p, _ in chain[1:]), f"{purpose}: yedekler Claude dışı: {chain}")
-    # Claude'dan sonra: kırmızı çizgi yargıcı kendi (bugünkü) zincirini korur; ötekilerde yedek ÜCRETSİZ modellerdir
-    # (Eray 2026-11-29, core/brain_fallback): ücretli DeepSeek/OpenRouter modelleri beynin sessiz yedeği olmaz.
-    from core import brain_fallback as bf
-    free = {(p, m) for p, m, _l in bf.FREE_CANDIDATES}
-    for purpose, want in BEFORE_CONFIG.items():
-        if purpose in TABLE:
-            tail = gw.build_chain(purpose)[1:]
-            if purpose in bf.KEEP_OWN_CHAIN:
-                check(tail == _dedupe(want), f"{purpose} yedek sırası bugünkü")
-            else:
-                check(tail and all(pair in free for pair in tail), f"{purpose} yedekleri ücretsiz: {tail}")
+    # Claude is the brain only: the understanding / planning purposes are cheap-role and carry no Claude.
+    check(all(p != "anthropic" for p, _ in gw.build_chain("planner")), f"planner Claude'suz: {gw.build_chain('planner')}")
+    check(gw.build_chain("vision") == [("anthropic", SONNET)], "vision yalnız Claude (hata avı A3)")
 
 
 def test_anahtar_yoksa_atlanir():
+    from core import brain_fallback as bf
     keys = dict(ALL_KEYS)
     keys.pop("ANTHROPIC_API_KEY")
     env(brain="claude", **keys)
     chain = gw.build_chain("chat")
     check(chain[0][0] != "anthropic", f"anahtarsız Claude atlanır: {chain}")
-    check(chain[0] == ("deepseek", DS), f"bugünkü birincil devralır: {chain}")
+    free = {(p, m) for p, m, _l in bf.FREE_CANDIDATES}
+    check(chain[0] in free, f"ücretsiz yedek devralır (ücretli DeepSeek değil): {chain}")
     check(gw.has_keys("anthropic") is False, "anthropic anahtarı yok")
 
 
 def test_acik_model_istisnasi():
     env(**ALL_KEYS)
+    base = gw.build_chain("understand")
     chain = gw.build_chain("understand", SONNET)
     check(chain[0] == ("anthropic", SONNET), f"açık claude-* başta: {chain}")
-    check(chain[1:] == BEFORE_CONFIG["understand"], f"gerisi bugünkü: {chain}")
+    check(chain[1:] == base, f"gerisi aynı rol zinciri: {chain}")
     chain = gw.build_chain("planner", SONNET)
     check(chain[0] == ("anthropic", SONNET) and [p for p, _ in chain].count("anthropic") == 1,
-          f"yalnız istenen Claude çifti kalır (Opus profili girmez): {chain}")
+          f"yalnız istenen Claude çifti kalır: {chain}")
 
 
 def test_slot_adaptor():
@@ -347,7 +335,8 @@ def test_create_uctan_uca():
     metrics.record_call = lambda *a, **k: seen.append(("call", a, k))
     metrics.record_llm = lambda *a, **k: seen.append(("llm", a, k))
     try:
-        resp = gw.create("understand", messages=[{"role": "user", "content": "aç şunu"}], max_tokens=50,
+        # understanding is cheap-role (no Claude in its chain): a Claude request names the model explicitly
+        resp = gw.create("understand", model=SONNET, messages=[{"role": "user", "content": "aç şunu"}], max_tokens=50,
                          temperature=0)
     finally:
         metrics.record_call, metrics.record_llm = orig_call, orig_llm
@@ -380,23 +369,37 @@ def test_hata_yolu():
     bf.reset_for_tests()
     bf._PROBE_CALL = lambda p, m: None
     bf._PRIMARY_PROBE = lambda: (False, "test")
-    resp = gw.create("understand", messages=[{"role": "user", "content": "x"}], max_tokens=50, temperature=0)
+    # `chat` is brain-role: the brain first, then the free backup pool.
+    resp = gw.create("chat", messages=[{"role": "user", "content": "x"}], max_tokens=50, temperature=0)
     check(resp.choices[0].message.content == "yedek", "sıradaki sağlayıcı (ücretsiz yedek) cevapladı")
     check(len(f.requests) == 1, "Claude bir kez denendi")
     check(t0 + 3.0 <= a.cooldown <= time.time() + 4.0, f"retry-after (3 sn) soğuması: {a.cooldown - t0:.2f}")
     check(a.errors == 1, "hata sayıldı")
     check(ds.client.chat.completions.calls == [], "ücretli DeepSeek artık sessiz yedek değil")
-    kw = orr.client.chat.completions.calls[0]
-    check(kw["model"] == next(m for pr, m, _l in bf.FREE_CANDIDATES if pr != "deploy") and "_lucy_purpose" not in kw, f"ücretsiz yedek isteği: {kw}")
-    check(kw.get("extra_body") == {"reasoning": {"enabled": False}}, "understand: akıl yürütme kapalı kalır")
     check(bf.state()["active"] is True, "yedek beyin dönemi başladı")
+    bf.reset_for_tests()
+    # The free backup keeps understanding's request shape (reasoning off) when a Claude call of it falls over.
+    env(brain="claude", **ALL_KEYS)
+    gw.reset_fuse_for_tests()
+    f2 = Fake(httpx2.Response(429, headers={"retry-after": "3"},
+                              json={"type": "error", "error": {"type": "rate_limit_error", "message": "yavaş"}}))
+    fakes = {n: fake_openai_slot(n) for n in ("deepseek", "groq", "openrouter", "gemini")}
+    install({"anthropic": [slot("anthropic", f2.adapter())], **{n: [sl] for n, sl in fakes.items()}})
+    gw.create("understand", model=SONNET, messages=[{"role": "user", "content": "x"}], max_tokens=50, temperature=0)
+    served = [(n, sl.client.chat.completions.calls[0]) for n, sl in fakes.items() if sl.client.chat.completions.calls]
+    check(len(served) == 1 and served[0][0] != "deepseek", f"tek ücretsiz yedek cevapladı: {[n for n, _ in served]}")
+    kw = served[0][1]
+    check("_lucy_purpose" not in kw, f"ücretsiz yedek isteği temiz: {kw}")
+    if served[0][0] == "openrouter":
+        check(kw.get("extra_body") == {"reasoning": {"enabled": False}}, "understand: akıl yürütme kapalı kalır")
     bf.reset_for_tests()
 
 
 # ---------------------------------------------------------------- testler: model politikası
 
 def test_politika_varsayilanlari():
-    check(mp.DEFAULT_MODEL["anthropic"] == SONNET, f"DEFAULT_MODEL anthropic: {mp.DEFAULT_MODEL['anthropic']}")
+    # (DEFAULT_MODEL["anthropic"/"bedrock"] are gone: a Claude model always comes from a setting or an explicit id.)
+    check("anthropic" not in mp.DEFAULT_MODEL and "bedrock" not in mp.DEFAULT_MODEL, f"DEFAULT_MODEL: {mp.DEFAULT_MODEL}")
     check("haiku" not in json.dumps(mp.DEFAULT_MODEL), "eski haiku varsayılanı gitti")
     check(mp.price_for("anthropic", SONNET) == (2.0, 10.0, 0.10), f"sonnet fiyatı: {mp.price_for('anthropic', SONNET)}")
     check(mp.price_for("anthropic", OPUS) == (4.0, 20.0, 0.20), f"opus fiyatı: {mp.price_for('anthropic', OPUS)}")
@@ -404,54 +407,71 @@ def test_politika_varsayilanlari():
           "kod fiyat tablosu (agents.json yokken)")
     check(gw.PURPOSE_TIMEOUT.get("vision"), "vision zaman aşımı")
     check(mp.infer_provider(SONNET) == "anthropic" and mp.infer_provider(OPUS) == "anthropic", "claude-* → anthropic")
+    check(mp.ROLES["chat"] == mp.ROLES["live"] == mp.ROLES["gunluk"] == "brain", "chat/live/gunluk = brain")
+    check(mp.ROLES["vision"] == mp.ROLES["play"] == mp.ROLES["yasam_kapi"] == "brain_only", "gözler / oyun / yaşam kapısı = brain_only")
+    check(mp.role_of("__bilinmeyen__") == "cheap" and mp.role_of("understand") == "cheap", "geri kalan her amaç cheap")
+    check(mp.role_of("kirmizi_cizgi") == "written", "yargıç = written")
 
 
 def test_politika_zincirleri():
-    for purpose, (model, _t, _e) in TABLE.items():
+    env(brain="claude", **ALL_KEYS)
+    brain = ("anthropic", SONNET)
+    for purpose in TABLE:
         chain = mp.chain_for(purpose)
-        check(chain[0] == ("anthropic", model), f"agents.json {purpose} başı {model}: {chain}")
+        role = mp.role_of(purpose)
+        if role == "brain":
+            check(chain[0] == brain and len(chain) > 1, f"{purpose} (brain): beyin + havuz: {chain}")
+        elif role == "brain_only":
+            check(chain == [brain], f"{purpose} (brain_only): yalnız beyin: {chain}")
+        else:
+            check(brain not in chain and chain == mp.backup_pool(), f"{purpose} (cheap): yalnız havuz: {chain}")
     vision = mp.chain_for("vision")
-    # Hata avı A3 (2026-11-20): Claude görme denemesi yalnız Claude; OpenRouter yedeği tools/vision.py'nin bugünkü
-    # yolunda (geçit kendi içinde ağır qwen modeline düşüp hızlı yolu atlamasın).
+    # Hata avı A3 (2026-11-20): Claude görme denemesi yalnız Claude; OpenRouter yedeği tools/vision.py'nin bugünkü yolunda.
     check(vision and all(p == "anthropic" for p, _m in vision), f"vision zinciri yalnız anthropic: {vision}")
     check(("openrouter", OPENROUTER_VISION_MODEL) not in vision, "OpenRouter görme yedeği geçitte değil")
+    # Without config/agents.json the same chains come from the code (the judge's written chain included).
     old = mp.CONFIG_PATH
     try:
         mp.CONFIG_PATH = Path(tempfile.mkdtemp()) / "yok.json"
-        for purpose, (model, _t, _e) in TABLE.items():
-            if purpose in mp._DEFAULTS:
-                check(mp.chain_for(purpose)[0] == ("anthropic", model), f"kod varsayılanı {purpose} başı {model}")
-        check("vision" in mp._DEFAULTS, "vision kod varsayılanında")
+        for purpose in TABLE:
+            if mp.role_of(purpose) == "brain":
+                check(mp.chain_for(purpose)[0] == brain, f"kod varsayılanı {purpose} başı beyin")
+        check(mp.chain_for("vision") == [brain], "vision beyin-yalnız (agents.json yokken)")
+        check(mp.role_of("kirmizi_cizgi") == "written" and mp.chain_for("kirmizi_cizgi")[0] == ("anthropic", SONNET),
+              f"yargıç yazılı zinciri (agents.json yokken): {mp.chain_for('kirmizi_cizgi')}")
     finally:
         mp.CONFIG_PATH = old
+    # Several brain pairs = fallback order; a bare model id gets its provider from the id.
+    os.environ["LUCY_BRAIN"] = f"anthropic:{SONNET}, {DS}"
+    check(mp.brain_pairs() == [("anthropic", SONNET), ("deepseek", DS)], f"beyin çiftleri: {mp.brain_pairs()}")
+    check(mp.chain_for("vision") == mp.brain_pairs(), "brain_only tüm beyin çiftlerini alır")
 
 
 def test_profil_tablosu():
     check(mp.anthropic_profile("understand")["thinking"] == {"type": "between_tools"}, "understand between_tools")
     check(mp.anthropic_profile("critic")["effort"] == "high", "critic effort high")
-    for purpose, (model, thinking, effort) in TABLE.items():
+    for purpose, (thinking, effort) in TABLE.items():
         prof = mp.anthropic_profile(purpose)
-        check(prof.get("model") == model and prof.get("thinking") == thinking and prof.get("effort") == effort,
-              f"{purpose} profili: {prof}")
-        if model == OPUS:
-            check(prof["thinking"]["type"] == "adaptive", f"{purpose}: Opus'a between_tools/disabled gitmez")
+        check(prof.get("thinking") == thinking and prof.get("effort") == effort, f"{purpose} profili: {prof}")
+        check("model" not in prof, f"{purpose}: profilde model alanı yok (model zincirden gelir): {prof}")
+        if purpose in DEEP:
+            check(prof["thinking"]["type"] == "adaptive", f"{purpose}: derin işe between_tools/disabled gitmez")
     check(mp.anthropic_profile("__bilinmeyen__") == mp.anthropic_profile("chat"), "bilinmeyen amaç → chat profili")
     p = mp.anthropic_profile("understand")
     p["thinking"]["type"] = "bozuk"
     check(mp.anthropic_profile("understand")["thinking"] == {"type": "between_tools"}, "dönen sözlük kopyadır")
     raw = json.loads(mp.CONFIG_PATH.read_text(encoding="utf-8"))
     table = raw.get("anthropic_profiles") or {}
-    for purpose, (model, thinking, effort) in TABLE.items():
+    for purpose, (thinking, effort) in TABLE.items():
         entry = table.get(purpose) or {}
-        check(entry.get("model") == model and entry.get("thinking") == thinking and entry.get("effort") == effort,
+        check(entry.get("thinking") == thinking and entry.get("effort") == effort and "model" not in entry,
               f"agents.json anthropic_profiles[{purpose}]: {entry}")
     old = mp.CONFIG_PATH
     try:
         mp.CONFIG_PATH = Path(tempfile.mkdtemp()) / "yok.json"
-        for purpose, (model, thinking, effort) in TABLE.items():
+        for purpose, (thinking, effort) in TABLE.items():
             prof = mp.anthropic_profile(purpose)
-            check((prof["model"], prof["thinking"], prof["effort"]) == (model, thinking, effort),
-                  f"kod tablosu {purpose}: {prof}")
+            check((prof["thinking"], prof["effort"]) == (thinking, effort), f"kod tablosu {purpose}: {prof}")
     finally:
         mp.CONFIG_PATH = old
     # Bağdaştırıcı profili model_policy'den okur.
@@ -465,7 +485,7 @@ def test_fiyat_agents_json():
     check(pricing.get(SONNET) == [2.0, 10.0, 0.10], f"agents.json sonnet fiyatı: {pricing.get(SONNET)}")
     check(pricing.get(OPUS) == [4.0, 20.0, 0.20], f"agents.json opus fiyatı: {pricing.get(OPUS)}")
     purposes = raw.get("purposes") or {}
-    check("vision" in purposes, "agents.json vision amacı")
+    check(set(purposes) == {"kirmizi_cizgi"}, f"agents.json yalnız yargıcın yazılı zincirini taşır: {sorted(purposes)}")
 
 
 def main():

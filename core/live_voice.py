@@ -27,7 +27,7 @@ _SILENT_RE = re.compile(r"\[\s*sess[İIiıi]z\s*\]", re.IGNORECASE)
 
 _RECENT = deque(maxlen=25)
 _LOCK = threading.Lock()
-# Canlı tepkiler: model `live` rol zincirinden (llm.brain) + anahtar havuzu (12 sn zaman aşımı korunur).
+# Canlı tepkiler: model `live` rol zincirinden (LUCY_BRAIN) + anahtar havuzu (12 sn zaman aşımı korunur).
 _ds = make_client("live", timeout=12.0) if any_keys() else None
 # Mühendislik sigortası: model takılıp durmadan yazarsa kesilsin. Söz uzunluğu sınırı DEĞİLDİR (uzunluğu Lucy seçer).
 _KACAK_SIGORTA_TOKEN = 400

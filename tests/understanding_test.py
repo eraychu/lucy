@@ -282,13 +282,15 @@ def context_pack():
 
 def gateway_purpose():
     from core import llm_gateway as G
-    from core.model_policy import _load_config, chain_for
+    from core.model_policy import cheap_pairs, chain_for, role_of
 
     check("understand" in G.NO_THINKING_PURPOSES and G.PURPOSE_TIMEOUT.get("understand"),
           "anlama: düşünme kapalı, kendi zaman aşımı")
     chain = chain_for("understand")
-    check(chain and (_load_config().get("purposes") or {}).get("understand") and all("8b" not in m for _p, m in chain),
-          f"anlama zinciri tanımlı, zayıf 8b modele düşmez: {chain}")
+    # Model-switch design: no per-purpose table; understanding is a cheap-role purpose (cheap model, then the pool).
+    check(chain and role_of("understand") == "cheap" and chain[0] == cheap_pairs()[0]
+          and all("8b" not in m for _p, m in chain),
+          f"anlama zinciri cheap modelle başlar, zayıf 8b modele düşmez: {chain}")
 
 
 def main():

@@ -1203,7 +1203,7 @@ def _admin_llm() -> dict:
         providers[name] = {"keys": len(slots), "calls": sum(s.calls for s in slots),
                            "errors": sum(s.errors for s in slots),
                            "disabled": bool(slots) and all(s.disabled for s in slots)}
-    return {"brain": _cfg.get("llm.brain"), "chat_chain": [f"{p}:{m}" for p, m in model_policy.chain_for("chat")],
+    return {"brain": _cfg.get("llm.brain_model"), "chat_chain": [f"{p}:{m}" for p, m in model_policy.chain_for("chat")],
             "providers": providers}
 
 
@@ -1597,7 +1597,7 @@ def _admin_keys() -> dict:
     keys = {k: bool((os.getenv(k) or "").strip()) for k in _ADMIN_KEYS}
     keys["ANTHROPIC_API_KEY"] = keys["ANTHROPIC_API_KEY"] or bool((os.getenv("CLAUDE_API_KEY") or "").strip())
     return {"keys": keys,
-            "brain_env": str(_config.get("llm.brain") or "").strip() or "deepseek"}
+            "brain_env": str(_config.get("llm.brain_model") or "").strip()}
 
 
 @app.post("/api/admin/secret")
@@ -1627,22 +1627,28 @@ async def admin_secret(request: Request):
 
 @app.post("/api/admin/brain")
 async def admin_brain(request: Request):
-    """Which model family is Lucy's brain (`llm.brain`): written to `.env` as JARVIS_LLM_BRAIN, live after a restart."""
+    """Lucy's brain (`llm.brain_model`): `provider:model`, comma-separated = fallback order; written to `.env` as
+    LUCY_BRAIN, live after a restart. Every purpose chain derives from it (core/model_policy.py)."""
+    from core import llm_gateway, model_policy
     try:
         body = await request.json()
     except ValueError:
         body = None
-    brain = str((body or {}).get("brain") or "") if isinstance(body, dict) else ""
-    if brain not in ("claude", "deepseek"):
-        return JSONResponse({"ok": False, "detail": "brain: claude | deepseek"}, status_code=400)
-    if brain == "claude" and not (os.getenv("ANTHROPIC_API_KEY") or os.getenv("CLAUDE_API_KEY") or "").strip():
-        return JSONResponse({"ok": False, "detail": "Önce Claude anahtarını (ANTHROPIC_API_KEY) kaydet."})
+    brain = str((body or {}).get("brain") or "").strip() if isinstance(body, dict) else ""
+    pairs = model_policy.parse_pairs(brain)
+    if not pairs or len(brain) > 400 or any(c.isspace() and c != " " or c in "\"'#" for c in brain):
+        return JSONResponse({"ok": False, "detail": "brain: sağlayıcı:model (ör. bedrock:eu.anthropic.claude-sonnet-4-6)"},
+                            status_code=400)
+    missing = [p for p, _m in pairs if not llm_gateway.slots_for(p)]
+    if missing:
+        return JSONResponse({"ok": False, "detail": f"Önce şu sağlayıcının anahtarını kaydet: {', '.join(missing)}"})
+    value = ",".join(f"{p}:{m}" for p, m in pairs)
     try:
-        await asyncio.to_thread(_env_upsert, "JARVIS_LLM_BRAIN", brain)
+        await asyncio.to_thread(_env_upsert, "LUCY_BRAIN", value)
     except OSError as exc:
         return JSONResponse({"ok": False, "detail": f".env yazılamadı: {type(exc).__name__}"})
-    _phone_log.info(f"[ADMIN] beyin -> {brain} (yeniden başlatınca)")
-    return JSONResponse({"ok": True, "detail": f"Beyin: {brain}. Yeniden başlatınca geçerli olur."})
+    _phone_log.info(f"[ADMIN] beyin -> {value} (yeniden başlatınca)")
+    return JSONResponse({"ok": True, "detail": f"Beyin: {value}. Yeniden başlatınca geçerli olur."})
 
 
 def _relaunch_then_quit() -> None:

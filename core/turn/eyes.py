@@ -41,22 +41,19 @@ OLD_NOTE = "[Bu turda bir ekran görüntüsüne baktın; görüntü artık eklen
 def brain_vision_model() -> str:
     """The Claude model the brain's tool lane runs on when it can take images, else "" (text description fallback)."""
     try:
-        from core import llm_gateway, model_policy
+        from core import model_policy
 
-        if llm_gateway.brain() != "claude":
+        if not model_policy.brain_sees():   # a Claude brain (first-party or Bedrock: same image blocks) with a usable key
             return ""
         try:
             from core import brain_fallback
 
             if brain_fallback.state().get("active"):
-                return ""   # a free backup model is thinking now
+                return ""   # a backup model is thinking now
         except Exception:
             _swallowed()
-        chain = model_policy.chain_for("chat")   # the first model of the chain is the one that answers
-        # A Claude on Amazon Bedrock takes the same image blocks as the first-party API; its own key must be there.
-        if chain and model_policy.is_claude_provider(chain[0][0]) and llm_gateway.has_keys(chain[0][0]):
-            return str(chain[0][1] or "")
-        return ""
+        first = model_policy.brain_primary()
+        return str(first[1] or "") if first else ""
     except Exception:
         return ""
 

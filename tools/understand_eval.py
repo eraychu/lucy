@@ -6,7 +6,7 @@ anmadığı iş kapanır) = 0, yanlış KABUL (Lucy'nin önerisine; Task 5) = 0,
 (öneri yalnız sözdür), yanlış CİDDİ (şakayı/nazı acil sanma; C3 şema v9) = 0, yanlış DURDUR (Eray bırakmasını
 istemeden süren iş öldü; CT1 B5) = 0, doğruluk ≥ %97. Rapor: logs/eval/understand_<zaman>.json
 Model seçimi (A1b) için aynı derlem farklı zincirlerle koşulur (`config/agents.json` → purposes.understand) ya da
-`--model <ad>` ile tek model başa alınır (ör. `--live --model claude-sonnet-5-5`; `llm.brain` deepseek iken de çalışır).
+`--model <ad>` ile tek model başa alınır (ör. `--live --model claude-sonnet-5-5`; beyin ayarı ne olursa olsun çalışır).
 """
 from __future__ import annotations
 

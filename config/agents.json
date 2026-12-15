@@ -1,371 +1,7 @@
 {
  "version": 2,
- "note": "Model zincirleri, kapsam bütçeleri ve token fiyatları. Kod: core/model_policy.py + core/llm_gateway.py. null model = saglayicinin varsayilani. Zincirdeki sira = fallback sirasi. anthropic ciftleri yalniz llm.brain = 'claude' iken (ve ANTHROPIC_API_KEY varsa) kullanilir; 'deepseek' (varsayilan) iken ag gecidi onlari cikarir. anthropic_profiles: amac -> Claude modeli, thinking, effort (Opus'ta thinking her zaman adaptive). pricing: [giris, cikis, cache_hit] $/1M token (0/0 = ucretsiz, maliyet kaydedilmez); 'saglayici:model' anahtari modele gore oncelikli. purposes.vision yalniz Claude denemesidir (llm.brain = 'claude'); Claude duserse OpenRouter gorme yedegi tools/vision.py'nin bugunku yolundadir (.env OPENROUTER_VISION_MODEL), gecit icinde degil. model_groups / speech_models (6i, 2026-11-29): one value per group (default | haiku | sonnet | opus): understand, background=tanima, learn, deep_missions=Opus half of the mission engine; speech_models = the pure-conversation speech paths chat / live / yasam (tool, deep and task turns stay on Sonnet whatever the value). kirmizi_cizgi is never touched. llm.economy_haiku: a speech path put back on Sonnet still goes to Haiku while economy mode is on.",
+ "note": "Model chains derive from two settings in .env / core/config.py: LUCY_BRAIN (llm.brain_model) and LUCY_CHEAP (llm.cheap_model), each 'provider:model', comma-separated = fallback order. Each purpose has a role (core/model_policy.py ROLES: brain | brain_only | cheap | written); 'roles' here overrides one. 'purposes' holds WRITTEN chains only: the red-line judge's (kirmizi_cizgi), measured pair by pair (core/redline/judge.py _GUVENILIR); null model = the provider's default. anthropic_profiles: purpose -> Claude thinking + effort (the adapter shapes it per model family). pricing: [input, output, cache_hit] $/1M tokens (0/0 = free, not recorded); a 'provider:model' key wins over 'model'. model_groups / speech_models (6i, 2026-11-29): put an anthropic pair of a purpose on haiku | sonnet | opus (no-op while no chain carries a first-party Claude pair); kirmizi_cizgi is never touched. Vision: the brain through the gateway when the brain is Claude; else tools/vision.py's own OpenRouter route.",
  "purposes": {
-  "chat": [
-   [
-    "anthropic",
-    "claude-sonnet-5-5"
-   ],
-   [
-    "deepseek",
-    null
-   ],
-   [
-    "openrouter",
-    "deepseek/deepseek-v4.1-flash-1017"
-   ],
-   [
-    "gemini",
-    "gemini-3.5-flash-lite"
-   ],
-   [
-    "groq",
-    "openai/gpt-oss-120b"
-   ]
-  ],
-  "router": [
-   [
-    "anthropic",
-    "claude-sonnet-5-5"
-   ],
-   [
-    "groq",
-    "openai/gpt-oss-120b"
-   ],
-   [
-    "gemini",
-    "gemini-3.5-flash-lite"
-   ],
-   [
-    "openrouter",
-    "meta-llama/llama-3.1-8b-instruct"
-   ]
-  ],
-  "critic": [
-   [
-    "anthropic",
-    "claude-sonnet-5-5"
-   ],
-   [
-    "gemini",
-    "gemini-3.5-flash-lite"
-   ],
-   [
-    "openrouter",
-    "meta-llama/llama-3.1-8b-instruct"
-   ],
-   [
-    "groq",
-    "openai/gpt-oss-120b"
-   ],
-   [
-    "deepseek",
-    null
-   ]
-  ],
-  "observer": [
-   [
-    "anthropic",
-    "claude-sonnet-5-5"
-   ],
-   [
-    "groq",
-    "openai/gpt-oss-120b"
-   ],
-   [
-    "gemini",
-    "gemini-3.5-flash-lite"
-   ],
-   [
-    "openrouter",
-    "meta-llama/llama-3.1-8b-instruct"
-   ]
-  ],
-  "planner": [
-   [
-    "anthropic",
-    "claude-opus-5-5"
-   ],
-   [
-    "deepseek",
-    null
-   ],
-   [
-    "openrouter",
-    "deepseek/deepseek-v4.1-flash-1017"
-   ],
-   [
-    "gemini",
-    "gemini-3-flash-preview"
-   ],
-   [
-    "gemini",
-    "gemini-3.5-flash-lite"
-   ],
-   [
-    "groq",
-    "openai/gpt-oss-120b"
-   ]
-  ],
-  "summarize": [
-   [
-    "anthropic",
-    "claude-sonnet-5-5"
-   ],
-   [
-    "deepseek",
-    null
-   ],
-   [
-    "openrouter",
-    "deepseek/deepseek-v4.1-flash-1017"
-   ],
-   [
-    "gemini",
-    "gemini-3.5-flash-lite"
-   ],
-   [
-    "groq",
-    "openai/gpt-oss-120b"
-   ]
-  ],
-  "learn": [
-   [
-    "anthropic",
-    "claude-sonnet-5-5"
-   ],
-   [
-    "deepseek",
-    null
-   ],
-   [
-    "openrouter",
-    "deepseek/deepseek-v4.1-flash-1017"
-   ],
-   [
-    "gemini",
-    "gemini-3-flash-preview"
-   ],
-   [
-    "gemini",
-    "gemini-3.5-flash-lite"
-   ],
-   [
-    "groq",
-    "openai/gpt-oss-120b"
-   ]
-  ],
-  "tanima": [
-   [
-    "anthropic",
-    "claude-sonnet-5-5"
-   ],
-   [
-    "deepseek",
-    null
-   ],
-   [
-    "openrouter",
-    "deepseek/deepseek-v4.1-flash-1017"
-   ],
-   [
-    "gemini",
-    "gemini-3-flash-preview"
-   ],
-   [
-    "gemini",
-    "gemini-3.5-flash-lite"
-   ],
-   [
-    "groq",
-    "openai/gpt-oss-120b"
-   ]
-  ],
-  "yasam": [
-   [
-    "anthropic",
-    "claude-sonnet-5-5"
-   ],
-   [
-    "deepseek",
-    null
-   ],
-   [
-    "openrouter",
-    "deepseek/deepseek-v4.1-flash-1017"
-   ]
-  ],
-  "live": [
-   [
-    "anthropic",
-    "claude-sonnet-5-5"
-   ],
-   [
-    "deepseek",
-    "deepseek-chat"
-   ],
-   [
-    "openrouter",
-    "deepseek/deepseek-v4.1-flash-1017"
-   ],
-   [
-    "gemini",
-    "gemini-3.5-flash-lite"
-   ],
-   [
-    "groq",
-    "openai/gpt-oss-120b"
-   ]
-  ],
-  "understand": [
-   [
-    "anthropic",
-    "claude-sonnet-5-5"
-   ],
-   [
-    "deepseek",
-    null
-   ],
-   [
-    "openrouter",
-    "deepseek/deepseek-v4.1-flash-1017"
-   ],
-   [
-    "gemini",
-    "gemini-3.5-flash-lite"
-   ],
-   [
-    "groq",
-    "openai/gpt-oss-120b"
-   ]
-  ],
-  "advisor": [
-   [
-    "anthropic",
-    "claude-opus-5-5"
-   ],
-   [
-    "deepseek",
-    null
-   ],
-   [
-    "openrouter",
-    "deepseek/deepseek-v4.1-flash-1017"
-   ]
-  ],
-  "recovery": [
-   [
-    "anthropic",
-    "claude-opus-5-5"
-   ],
-   [
-    "deepseek",
-    null
-   ],
-   [
-    "openrouter",
-    "deepseek/deepseek-v4.1-flash-1017"
-   ],
-   [
-    "gemini",
-    "gemini-3-flash-preview"
-   ],
-   [
-    "gemini",
-    "gemini-3.5-flash-lite"
-   ],
-   [
-    "groq",
-    "openai/gpt-oss-120b"
-   ]
-  ],
-  "mission_planner": [
-   [
-    "anthropic",
-    "claude-sonnet-5-5"
-   ],
-   [
-    "gemini",
-    "gemini-3-flash-preview"
-   ],
-   [
-    "deepseek",
-    "deepseek-v4-pro"
-   ],
-   [
-    "deepseek",
-    null
-   ],
-   [
-    "openrouter",
-    "deepseek/deepseek-v4.1-flash-1017"
-   ],
-   [
-    "gemini",
-    "gemini-3.5-flash-lite"
-   ]
-  ],
-  "kendi_plani": [
-   [
-    "anthropic",
-    "claude-sonnet-5-5"
-   ],
-   [
-    "deepseek",
-    null
-   ],
-   [
-    "openrouter",
-    "deepseek/deepseek-v4.1-flash-1017"
-   ]
-  ],
-  "mission_worker": [
-   [
-    "anthropic",
-    "claude-sonnet-5-5"
-   ],
-   [
-    "deepseek",
-    null
-   ],
-   [
-    "openrouter",
-    "deepseek/deepseek-v4.1-flash-1017"
-   ],
-   [
-    "gemini",
-    "gemini-3-flash-preview"
-   ],
-   [
-    "gemini",
-    "gemini-3.5-flash-lite"
-   ],
-   [
-    "groq",
-    "openai/gpt-oss-120b"
-   ]
-  ],
-  "vision": [
-   [
-    "anthropic",
-    "claude-sonnet-5-5"
-   ]
-  ],
-  "gunluk": [
-   [
-    "anthropic",
-    "claude-sonnet-5-5"
-   ],
-   [
-    "deepseek",
-    null
-   ],
-   [
-    "openrouter",
-    "deepseek/deepseek-v4.1-flash-1017"
-   ]
-  ],
   "kirmizi_cizgi": [
    [
     "anthropic",
@@ -387,331 +23,154 @@
     "groq",
     "openai/gpt-oss-120b"
    ]
-  ],
-  "research": [
-   [
-    "anthropic",
-    "claude-opus-5-5"
-   ],
-   [
-    "deepseek",
-    null
-   ],
-   [
-    "openrouter",
-    "deepseek/deepseek-v4.1-flash-1017"
-   ],
-   [
-    "gemini",
-    "gemini-3-flash-preview"
-   ],
-   [
-    "gemini",
-    "gemini-3.5-flash-lite"
-   ],
-   [
-    "groq",
-    "openai/gpt-oss-120b"
-   ]
-  ],
-  "research_extract": [
-   [
-    "anthropic",
-    "claude-haiku-5-5"
-   ],
-   [
-    "deepseek",
-    null
-   ],
-   [
-    "openrouter",
-    "deepseek/deepseek-v4.1-flash-1017"
-   ],
-   [
-    "gemini",
-    "gemini-3.5-flash-lite"
-   ],
-   [
-    "groq",
-    "openai/gpt-oss-120b"
-   ]
-  ],
-  "mission_critic": [
-   [
-    "anthropic",
-    "claude-sonnet-5-5"
-   ],
-   [
-    "deepseek",
-    null
-   ],
-   [
-    "openrouter",
-    "deepseek/deepseek-v4.1-flash-1017"
-   ],
-   [
-    "gemini",
-    "gemini-3-flash-preview"
-   ],
-   [
-    "gemini",
-    "gemini-3.5-flash-lite"
-   ],
-   [
-    "groq",
-    "openai/gpt-oss-120b"
-   ]
-  ],
-  "mission_recover": [
-   [
-    "anthropic",
-    "claude-sonnet-5-5"
-   ],
-   [
-    "deepseek",
-    null
-   ],
-   [
-    "openrouter",
-    "deepseek/deepseek-v4.1-flash-1017"
-   ],
-   [
-    "gemini",
-    "gemini-3-flash-preview"
-   ],
-   [
-    "gemini",
-    "gemini-3.5-flash-lite"
-   ],
-   [
-    "groq",
-    "openai/gpt-oss-120b"
-   ]
-  ],
-  "mission_planner_deep": [
-   [
-    "anthropic",
-    "claude-opus-5-5"
-   ],
-   [
-    "deepseek",
-    null
-   ],
-   [
-    "openrouter",
-    "deepseek/deepseek-v4.1-flash-1017"
-   ],
-   [
-    "gemini",
-    "gemini-3-flash-preview"
-   ],
-   [
-    "gemini",
-    "gemini-3.5-flash-lite"
-   ],
-   [
-    "groq",
-    "openai/gpt-oss-120b"
-   ]
-  ],
-  "mission_critic_deep": [
-   [
-    "anthropic",
-    "claude-opus-5-5"
-   ],
-   [
-    "deepseek",
-    null
-   ],
-   [
-    "openrouter",
-    "deepseek/deepseek-v4.1-flash-1017"
-   ],
-   [
-    "gemini",
-    "gemini-3-flash-preview"
-   ],
-   [
-    "gemini",
-    "gemini-3.5-flash-lite"
-   ],
-   [
-    "groq",
-    "openai/gpt-oss-120b"
-   ]
   ]
  },
  "anthropic_profiles": {
   "understand": {
-   "model": "claude-sonnet-5-5",
    "thinking": {
     "type": "between_tools"
    },
    "effort": "low"
   },
   "live": {
-   "model": "claude-sonnet-5-5",
    "thinking": {
     "type": "between_tools"
    },
    "effort": "low"
   },
   "yasam": {
-   "model": "claude-sonnet-5-5",
    "thinking": {
     "type": "between_tools"
    },
    "effort": "low"
   },
   "router": {
-   "model": "claude-sonnet-5-5",
    "thinking": {
     "type": "between_tools"
    },
    "effort": "low"
   },
   "observer": {
-   "model": "claude-sonnet-5-5",
    "thinking": {
     "type": "between_tools"
    },
    "effort": "low"
   },
   "chat": {
-   "model": "claude-sonnet-5-5",
    "thinking": {
     "type": "adaptive"
    },
    "effort": "medium"
   },
   "advisor": {
-   "model": "claude-opus-5-5",
    "thinking": {
     "type": "adaptive"
    },
    "effort": "medium"
   },
   "summarize": {
-   "model": "claude-sonnet-5-5",
    "thinking": {
     "type": "between_tools"
    },
    "effort": "medium"
   },
   "vision": {
-   "model": "claude-sonnet-5-5",
    "thinking": {
     "type": "between_tools"
    },
    "effort": "medium"
   },
   "planner": {
-   "model": "claude-opus-5-5",
    "thinking": {
     "type": "adaptive"
    },
    "effort": "high"
   },
   "mission_planner": {
-   "model": "claude-sonnet-5-5",
    "thinking": {
     "type": "adaptive"
    },
    "effort": "high"
   },
   "kendi_plani": {
-   "model": "claude-sonnet-5-5",
    "thinking": {
     "type": "adaptive"
    },
    "effort": "high"
   },
   "gunluk": {
-   "model": "claude-sonnet-5-5",
    "thinking": {
     "type": "adaptive"
    },
    "effort": "medium"
   },
   "mission_worker": {
-   "model": "claude-sonnet-5-5",
    "thinking": {
     "type": "adaptive"
    },
    "effort": "high"
   },
   "critic": {
-   "model": "claude-sonnet-5-5",
    "thinking": {
     "type": "adaptive"
    },
    "effort": "high"
   },
   "learn": {
-   "model": "claude-sonnet-5-5",
    "thinking": {
     "type": "adaptive"
    },
    "effort": "medium"
   },
   "tanima": {
-   "model": "claude-sonnet-5-5",
    "thinking": {
     "type": "adaptive"
    },
    "effort": "medium"
   },
   "recovery": {
-   "model": "claude-opus-5-5",
    "thinking": {
     "type": "adaptive"
    },
    "effort": "high"
   },
   "kirmizi_cizgi": {
-   "model": "claude-sonnet-5-5",
    "thinking": {
     "type": "adaptive"
    },
    "effort": "high"
   },
   "research": {
-   "model": "claude-opus-5-5",
    "thinking": {
     "type": "adaptive"
    },
    "effort": "high"
   },
   "research_extract": {
-   "model": "claude-haiku-5-5",
    "thinking": {
     "type": "adaptive"
    },
    "effort": "low"
   },
   "mission_critic": {
-   "model": "claude-sonnet-5-5",
    "thinking": {
     "type": "adaptive"
    },
    "effort": "high"
   },
   "mission_recover": {
-   "model": "claude-sonnet-5-5",
    "thinking": {
     "type": "adaptive"
    },
    "effort": "medium"
   },
   "mission_planner_deep": {
-   "model": "claude-opus-5-5",
    "thinking": {
     "type": "adaptive"
    },
    "effort": "high"
   },
   "mission_critic_deep": {
-   "model": "claude-opus-5-5",
    "thinking": {
     "type": "adaptive"
    },

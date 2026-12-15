@@ -70,10 +70,10 @@ def start(window: str, niyet: str, brain, provenance_rec: dict | None = None, *,
         cur = current()
         if cur is not None:
             return "Zaten bir oyun oturumu sürüyor: " + _describe(cur.snapshot())
-    from core import llm_gateway
+    from core import model_policy
 
-    if llm_gateway.brain() != "claude" or not llm_gateway.has_keys("anthropic"):
-        return ("YAPILMADI — oyun kararı yalnız Claude'la verilir; beyin Claude değil ya da anahtar yok (llm.brain); "
+    if not model_policy.brain_sees():
+        return ("YAPILMADI — oyun kararı yalnız Claude'la verilir; beyin Claude değil ya da anahtar yok (llm.brain_model); "
                 "oturum başlatılmadı.")
     spec = str(window or "").strip()
     if not spec:

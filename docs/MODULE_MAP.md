@@ -269,7 +269,7 @@
 | LLM gateway (role chain per purpose, `brain()`, `any_keys()`, `build_chain`) | `core/llm_gateway.py` |
 | Provider fallback: 402/balance error long cooldown + single warning, moving cooling-down provider to end, OpenRouter reasoning off (fast purposes), Groq `gpt-oss` `reasoning_effort=low` (ADR-048 addendum) | `core/llm_gateway.py` (`_is_billing`, `_penalize`, `_healthy_first`, `_prepare`); provider from model name `core/model_policy.infer_provider` |
 | Claude provider: OpenAI format ↔ Messages API, role profiles, cache, thinking blocks, refusal fallback, streaming (**ready, off; not live-tested**, ADR-047) | `core/llm/providers/anthropic_provider.py` |
-| Brain selection `llm.brain` (`deepseek` default / `claude`; env `JARVIS_LLM_BRAIN`; ADR-047) | `core/config.py` (setting) → `core/llm_gateway.brain()` |
+| Model switch `llm.brain_model` / `llm.cheap_model` (env `LUCY_BRAIN` / `LUCY_CHEAP`, `provider:model`; ADR-074) | `core/config.py` (settings) → `core/model_policy.py` (ROLES, `chain_for`) → `core/llm_gateway.build_chain` |
 | Role → model chain, Claude profiles (model/thinking/effort), prices (`tanima` C6, `gunluk` Y2, `ext` Step 6) | `core/model_policy.py` (`anthropic_profile`) + `config/agents.json` (`purposes`, `anthropic_profiles`, `pricing`) |
 | Settings layer | `core/config.py` |
 | State schema / migration | `core/state_schema.py` |

@@ -434,7 +434,7 @@ def test_start_refusals_are_facts_and_start_nothing():
     os.environ["JARVIS_PLAY_ENABLED"] = "1"
     try:
         play._reset_for_tests()
-        with patch("core.llm_gateway.brain", return_value="deepseek"):
+        with patch("core.model_policy.brain_sees", return_value=False):   # a non-Claude brain or no brain key
             assert "yalnız Claude'la verilir" in play.start("Oyun", "oyna", SimpleNamespace(_execute_tool=lambda *a, **k: ""))
         with patch("core.llm_gateway.brain", return_value="claude"), patch("core.llm_gateway.has_keys", return_value=True), \
                 patch("perception.anticheat.protected_game", return_value="VALORANT"):

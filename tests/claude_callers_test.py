@@ -44,7 +44,8 @@ CALLERS = ["core/brain.py", "core/live_voice.py", "core/skill_learner.py", "core
 _ENV_KEYS = (["DEEPSEEK_API_KEY"] + [f"DEEPSEEK_API_KEY_{i}" for i in range(2, 11)]
              + ["DEPLOY_API_KEY"] + [f"DEPLOY_API_KEY_{i}" for i in range(1, 11)]   # the Deploy backup brain's keys (b5ab976)
              + ["GROQ_API_KEY", "GEMINI_API_KEY", "GEMINI_API_KEY2", "GOOGLE_API_KEY", "OPENROUTER_API_KEY",
-                "ANTHROPIC_API_KEY", "CLAUDE_API_KEY", "ANTHROPIC_WORKSPACE_ID", "ANTHROPIC_BASE_URL", "JARVIS_LLM_BRAIN"])
+                "ANTHROPIC_API_KEY", "CLAUDE_API_KEY", "ANTHROPIC_WORKSPACE_ID", "ANTHROPIC_BASE_URL",
+                "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "LUCY_BRAIN", "LUCY_CHEAP", "LUCY_DEEP"])
 _SAVED_ENV = {k: os.environ.get(k) for k in _ENV_KEYS}
 
 
@@ -54,14 +55,17 @@ def check(cond, msg):
     PASS += 1
 
 
+_BRAINS = {"claude": "anthropic:claude-sonnet-5-5", "deepseek": "deepseek:deepseek-chat"}
+
+
 def env(brain=None, **keys):
     """Sağlayıcı anahtarlarını ve `llm.brain`'i yalnız verilenlerle kurar; slot önbelleğini sıfırlar."""
     for k in _ENV_KEYS:
         os.environ.pop(k, None)
     for k, v in keys.items():
         os.environ[k] = v
-    if brain is not None:
-        os.environ["JARVIS_LLM_BRAIN"] = brain
+    if brain is not None:   # the model switch: the brain is a setting (`LUCY_BRAIN`), `gw.brain()` is derived from it
+        os.environ["LUCY_BRAIN"] = _BRAINS.get(brain, brain)
     gw.reset_for_tests()
 
 
@@ -109,9 +113,14 @@ def test_gateway_any_keys():
     try:
         env()
         check(gw.any_keys() is False, "hiç anahtar yok → False")
-        for key in ("DEEPSEEK_API_KEY", "OPENROUTER_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY"):
+        for key in ("OPENROUTER_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY"):   # the backup pool of any brain
             env(**{key: "test-key"})
             check(gw.any_keys() is True, f"yalnız {key} → True")
+        # Paid DeepSeek is no backup any more: its key counts only for a DeepSeek brain.
+        env(DEEPSEEK_API_KEY="test-key")
+        check(gw.any_keys() is False, "varsayılan beyin + yalnız DEEPSEEK → False (ücretli DeepSeek yedek değil)")
+        env(brain="deepseek", DEEPSEEK_API_KEY="test-key")
+        check(gw.any_keys() is True, "deepseek beyni + DEEPSEEK → True")
         # Hata avı A2 (2026-11-20): Claude anahtarı yalnız Claude beyninde kullanılabilir (DeepSeek beyninde zincirden
         # çıkar); yalnız onunla "anahtar var" deyip her turu düşürmek yerine kurulum açık mesajla düşer.
         env(brain="claude", ANTHROPIC_API_KEY="test-key")
@@ -154,8 +163,7 @@ def test_brain_anahtar_kontrolu():
             msg = ""
         except RuntimeError as exc:
             msg = str(exc)
-        check("Claude" in msg and "llm.brain" in msg and "deepseek" in msg,
-              f"deepseek beyni + yalnız Claude anahtarı → açık mesajla düşer: {msg!r}")
+        check("anahtar" in msg, f"deepseek beyni + yalnız Claude anahtarı → açık mesajla düşer: {msg!r}")
         env(OPENROUTER_API_KEY="x")
         B._require_llm_key()
         check(True, "yalnız openrouter anahtarı yeter")
@@ -170,17 +178,7 @@ def test_brain_anahtar_kontrolu():
         restore_env()
 
 
-def test_brain_hizli_model_beyne_gore():
-    from core import brain as B
-    from config.settings import DEEPSEEK_FAST_MODEL
-
-    try:
-        env(brain="deepseek")
-        check(B._fast_model() == DEEPSEEK_FAST_MODEL, "deepseek beyninde bugünkü hızlı model korunur")
-        env(brain="claude")
-        check(B._fast_model() is None, "claude beyninde model rol zincirinden gelir (None)")
-    finally:
-        restore_env()
+# (test_brain_hizli_model_beyne_gore dropped: `brain._fast_model` is gone; the model always comes from the chain.)
 
 
 # ---------------------------------------------------------------- görme
@@ -254,14 +252,14 @@ def test_vision_amaci_yalniz_claude():
 
     raw = json.loads((ROOT / "config" / "agents.json").read_text(encoding="utf-8"))
     vision = (raw.get("purposes") or {}).get("vision") or []
-    check(vision and all(p == "anthropic" for p, _m in vision), f"agents.json purposes.vision yalnız anthropic: {vision}")
-    check(all(p == "anthropic" for p, _m in mp._DEFAULTS["vision"]), f"kod varsayılanı: {mp._DEFAULTS['vision']}")
+    check(not vision, f"agents.json no longer writes a vision chain (role brain_only): {vision}")
+    check(mp.role_of("vision") == "brain_only", f"vision role: {mp.role_of('vision')}")
     try:
         env(brain="claude", ANTHROPIC_API_KEY="test-key", OPENROUTER_API_KEY="x")
         # create("vision") bu zinciri dener: Claude düşerse geçit OpenRouter'a geçmez, çağıran bugünkü yola döner.
         ch = gw.build_chain("vision")
-        # Claude only: first-party, then (with AWS keys) the same family on Bedrock (Eray 2026-12-15); never OpenRouter.
-        check(ch[0] == ("anthropic", SONNET) and all(p in ("anthropic", "bedrock") for p, _m in ch), f"geçit zinciri: {ch}")
+        # brain_only: the brain's own pairs and nothing else; never a weak backup (OpenRouter).
+        check(ch == [("anthropic", SONNET)], f"geçit zinciri: {ch}")
     finally:
         restore_env()
 
@@ -269,7 +267,6 @@ def test_vision_amaci_yalniz_claude():
 def test_learner_beyne_gore_model():
     """Hata avı A1 (2026-11-20): bellek öğrenimi Claude beyninde "learn" rol zincirinden (Opus); DeepSeek beyninde
     bugünkü hızlı model; Claude-only kurulumda "DeepSeek anahtarı yok" diye düşmez."""
-    from config.settings import DEEPSEEK_FAST_MODEL
     from memory import learner as L
 
     seen = []
@@ -298,7 +295,8 @@ def test_learner_beyne_gore_model():
     msg = "Ben İstanbul'da yaşıyorum ve her sabah kahve içerim."
     try:
         with patch.object(L, "initialize_knowledge", lambda: None), patch.object(L, "connect", lambda: _DB()),              patch.object(L, "_load_existing_entities", lambda *a, **k: ({}, {}, "")):
-            for brain, want in (("deepseek", DEEPSEEK_FAST_MODEL), ("claude", None)):
+            # the model switch: the learner never names a model, whatever the brain is (the `learn` chain picks it)
+            for brain, want in (("deepseek", None), ("claude", None)):
                 env(brain=brain, ANTHROPIC_API_KEY="test-key", DEEPSEEK_API_KEY="test-key")
                 seen.clear()
                 try:

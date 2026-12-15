@@ -205,27 +205,20 @@ _SPECS = {
                                             ("2", os.getenv("GEMINI_API_KEY2"))) if k]),
     "openrouter": ("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1",
                    lambda: [("1", os.getenv("OPENROUTER_API_KEY"))] if os.getenv("OPENROUTER_API_KEY") else []),
-    # Claude (Adım 2): taban yoksa None → SDK'nın varsayılanı. Yalnız `llm.brain = "claude"` ya da açık claude-*
-    # model isteğinde zincire girer (build_chain).
+    # Claude (first-party API): no base URL -> the SDK's default. In a chain only when a setting or a written chain
+    # names it, or a caller asks for a claude-* model explicitly (build_chain).
     "anthropic": ("ANTHROPIC_BASE_URL", None,
                   lambda: [("1", anthropic_key())] if anthropic_key() else []),
     # Claude on Amazon Bedrock (2026-12-15): no base URL (the region decides); only an explicit chain entry or model uses it.
     "bedrock": ("ANTHROPIC_BEDROCK_BASE_URL", None, _bedrock_keys),
 }
 
-BRAINS = ("deepseek", "claude")
-_BRAIN_WARNED: set[str] = set()
-
-
 def brain() -> str:
-    """Etkin beyin (`llm.brain`): "deepseek" | "claude". Bilinmeyen değer → "deepseek" (bir kez uyarı)."""
-    raw = str(_config.get("llm.brain") or "").strip().lower()
-    if raw in BRAINS:
-        return raw
-    if raw not in _BRAIN_WARNED:
-        _BRAIN_WARNED.add(raw)
-        log.warning(f"llm.brain bilinmeyen değer {raw!r}; 'deepseek' kullanılıyor (geçerli: {', '.join(BRAINS)})")
-    return "deepseek"
+    """"claude" when the brain's first pair (`llm.brain_model` / LUCY_BRAIN) is a Claude model, else "deepseek" (a
+    non-Claude brain: no pictures, no Claude-only features). Derived, never set."""
+    from core import model_policy
+
+    return "claude" if model_policy.brain_is_claude() else "deepseek"
 
 
 def _build(provider: str) -> list[_Slot]:
@@ -259,11 +252,8 @@ def has_keys(provider: str) -> bool:
 
 
 def any_keys() -> bool:
-    """Etkin beyin için KULLANILABİLİR bir LLM sağlayıcısının (`_SPECS`: tek otorite) anahtarı var mı? Anthropic
-    yalnız `llm.brain = "claude"` iken sayılır: DeepSeek beyninde `build_chain` onu çıkarır (yalnız Claude anahtarıyla
-    Lucy açılıp her turda "sağlayıcı yok" diye düşüyordu)."""
-    claude = brain() == "claude"
-    return any(has_keys(p) for p in _SPECS if not is_claude_provider(p) or claude)
+    """Can the brain's chain answer at all: a provider of the `chat` chain (brain + backup pool) has a usable key."""
+    return any(has_keys(p) for p in {prov for prov, _m in chain_for("chat")} if p in _SPECS)
 
 
 def _pick(provider: str):
@@ -596,6 +586,7 @@ def _healthy_first(chain: list[tuple[str, str]]) -> list[tuple[str, str]]:
 def _record(slot: _Slot, purpose: str, model: str, t0: float, resp, ok=True, exc=None):
     secs = time.monotonic() - t0
     slot.calls += 1
+    asked = (slot.provider, model)   # the pair the chain asked for (a Claude server-side fallback may answer as another)
     if not ok and exc is not None:
         _penalize(slot, exc)
     try:
@@ -622,14 +613,15 @@ def _record(slot: _Slot, purpose: str, model: str, t0: float, resp, ok=True, exc
         except Exception:  # noqa: BLE001 — day-digest bookkeeping never breaks a call
             _swallowed()
     log.debug(f"llm {slot.provider}#{slot.key_id} {model} {purpose} {secs:.2f}s ok={ok}")
-    try:   # backup-brain bookkeeping (core/brain_fallback): Claude's failures and recoveries, a dead free model id
+    try:   # backup-brain bookkeeping (core/brain_fallback): the brain's failures and recoveries, a dead free model id
         from core import brain_fallback
-        if slot.provider == "anthropic":
+        from core import model_policy
+        if asked in model_policy.brain_pairs():
             if ok:
                 brain_fallback.note_primary_ok()
-            elif not _is_request_fault(exc):   # a refused request is not a Claude outage
+            elif not _is_request_fault(exc):   # a refused request is not an outage of the brain
                 brain_fallback.note_primary_failure(exc)
-        elif not ok and slot.provider != "bedrock":   # Bedrock is Claude, not a free backup candidate
+        elif not ok:
             brain_fallback.note_free_failure(slot.provider, model, exc)
     except Exception:  # noqa: BLE001 - bookkeeping never breaks a call
         _swallowed()
@@ -873,38 +865,43 @@ def budget_gate(purpose: str) -> None:
             raise BudgetPaused(purpose, metrics.month_own_work_usd(), pool)
 
 
-def build_chain(purpose: str, model: str | None = None) -> list[tuple[str, str]]:
-    """İstenen model (varsa) + politika zinciri; anahtarı olmayan sağlayıcılar çıkarılır.
+def explicit_pair(model: str | None) -> tuple[str, str] | None:
+    """A caller's explicit model: `provider:model` or a bare id whose provider the id tells (`infer_provider`)."""
+    if not model:
+        return None
+    prov, sep, rest = str(model).partition(":")
+    if sep and rest and prov in _SPECS:
+        return (prov, rest)
+    prov = infer_provider(model)
+    return (prov, str(model)) if prov else None
 
-    `llm.brain != "claude"` iken anthropic çiftleri çıkarılır (bugünkü sıra aynen kalır). Tek istisna: çağıran
-    açıkça bir claude-* model istediyse yalnız o çift başta kalır (ölçüm aracı).
-    """
+
+def build_chain(purpose: str, model: str | None = None) -> list[tuple[str, str]]:
+    """The explicit model (if any) + the purpose's chain (`model_policy.chain_for`, derived from its role); the backup
+    pool comes in the order `brain_fallback.candidates` gives for this call (keyed, dead ids skipped, healthy first).
+    Providers without a usable key drop out."""
     chain: list[tuple[str, str]] = []
-    explicit = None
-    if model:
-        prov = infer_provider(model)
-        if prov:
-            explicit = (prov, model)
-            chain.append(explicit)
-    for pair in chain_for(purpose):
+    explicit = explicit_pair(model)
+    if explicit:
+        chain.append(explicit)
+    try:
+        from core import brain_fallback
+
+        pool = brain_fallback.candidates(purpose)
+    except Exception:  # noqa: BLE001 - ordering never breaks a call: the static pool
+        _swallowed()
+        pool = None
+    for pair in chain_for(purpose, backup=pool):
         if pair not in chain:
             chain.append(pair)
-    if brain() != "claude":
-        chain = [p for p in chain if p[0] != "anthropic" or p == explicit]
-    try:   # Claude brain: the tail after Claude is the FREE backup list, not paid stand-ins (core/brain_fallback);
-        from core import brain_fallback   # shaped BEFORE the key filter: a billing-closed Claude key must not unshape it
-        chain = brain_fallback.shape_chain(purpose, chain)
-    except Exception:  # noqa: BLE001 - shaping never breaks a call
-        _swallowed()
     usable = [p for p in chain if has_keys(p[0])]
     return usable or chain[:1]
 
 
-
 def _note_served(chain, idx: int, provider: str, model_name: str, purpose: str, request_fault: bool = False) -> None:
-    """A non-Claude answer: brain_fallback decides whether it was a Claude failure (Claude-first purpose, free pair).
-    `request_fault`: Claude refused THIS request (HTTP 400/413), it was not unavailable: no backup-brain period."""
-    if provider != "anthropic" and not request_fault:   # Bedrock too: first-party Claude was not the one answering
+    """An answer: brain_fallback decides whether it was a fall below the brain (a brain-role purpose answered by another
+    pair). `request_fault`: the brain refused THIS request (HTTP 400/413), it was not unavailable: no backup period."""
+    if not request_fault:
         try:
             from core import brain_fallback
             brain_fallback.note_served(provider, model_name, purpose)
@@ -1017,7 +1014,6 @@ def reset_for_tests() -> None:
     with _LOCK:
         _slots.clear()
         _rr.clear()
-    _BRAIN_WARNED.clear()
     reset_fuse_for_tests()
 
 

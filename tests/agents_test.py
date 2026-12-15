@@ -125,16 +125,20 @@ def test_fallback():
 
 
 def test_chain_config():
-    # DeepSeek beyni (llm.brain varsayılanı): ağ geçidi anthropic çiftlerini çıkarır; Claude başı claude_gateway_test'te.
-    chat = [p for p, _ in chain_for("chat") if p != "anthropic"]
-    critic = [p for p, _ in chain_for("critic") if p != "anthropic"]
-    check("chat zinciri deepseek ile başlar", chat[0] == "deepseek")
+    # Default brain is Bedrock Claude (head of the chat chain); the cheap model (Deploy) opens the backup pool.
+    # The Claude head is covered in bedrock_chain_test; here the backup tail is checked.
+    chat_full = [p for p, _ in chain_for("chat")]
+    check("chat zinciri brain (bedrock) ile başlar", chat_full[0] == "bedrock")
+    chat = [p for p in chat_full if p not in ("anthropic", "bedrock")]
+    critic = [p for p, _ in chain_for("critic") if p not in ("anthropic", "bedrock")]
+    check("chat yedeği cheap model (deploy) ile başlar", chat[0] == "deploy")
     check("chat zincirinde OpenRouter yedek var", "openrouter" in chat)
-    check("critic farklı sağlayıcı ailesiyle başlar", critic[0] in ("gemini", "groq"))
+    check("critic farklı sağlayıcı ailesiyle başlar", critic[0] in ("deploy", "gemini", "groq"))  # cheap pool, never the Claude brain
     check("critic'te OpenRouter var ama ilk değil", "openrouter" in critic and critic[0] != "openrouter")
-    check("critic'te OpenRouter farklı aile (Llama)", any(
-        p == "openrouter" and "llama" in (m or "").lower() for p, m in chain_for("critic")))
-    check("chain'de tekrar yok", len(chat) == len(set(chat)))
+    check("critic'te OpenRouter farklı aile (Claude değil)", any(
+        p == "openrouter" and "claude" not in (m or "").lower() for p, m in chain_for("critic")))
+    pairs = chain_for("chat")
+    check("chain'de tekrar yok (provider+model çifti)", len(pairs) == len(set(pairs)))
     check("model->sağlayıcı tahmini", infer_provider("deepseek-chat") == "deepseek"
           and infer_provider("gemini-2.5-flash") == "gemini"
           and infer_provider("qwen/qwen3-235b") == "openrouter")
@@ -376,6 +380,7 @@ def test_fast_vision_fallback():
         from unittest.mock import patch
 
         from core import llm_gateway as gw
+        from core import model_policy as mp
 
         V._look_with_claude = old_claude
         seen = {}
@@ -384,23 +389,23 @@ def test_fast_vision_fallback():
             seen.update(purpose=purpose, kw=kw)
             return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="Maç ekranı, skor 7-5."))])
 
-        with patch.object(gw, "brain", lambda: "claude"), patch.object(gw, "has_keys", lambda p: True), \
+        with patch.object(mp, "brain_sees", lambda: True), \
                 patch.object(gw, "create", fake_create):
             out = V._look_with_claude("QUJD", "image/jpeg", "ne var?", 160)
         parts = seen["kw"]["messages"][0]["content"]
         check("Claude bakışı: amaç 'vision', resim+soru gönderilir",
               out == "Maç ekranı, skor 7-5." and seen["purpose"] == "vision" and seen["kw"]["max_tokens"] == 160
               and parts[1]["image_url"]["url"].startswith("data:image/jpeg;base64,"))
-        with patch.object(gw, "brain", lambda: "deepseek"), patch.object(gw, "has_keys", lambda p: True):
+        with patch.object(mp, "brain_sees", lambda: False):
             check("Claude beyni değilse None (yedek yol)", V._look_with_claude("QUJD", "image/jpeg", "q", 32) is None)
 
         def boom(purpose, **kw):
             raise gw.RunawayLoop("fuse")
 
-        with patch.object(gw, "brain", lambda: "claude"), patch.object(gw, "has_keys", lambda p: True), \
+        with patch.object(mp, "brain_sees", lambda: True), \
                 patch.object(gw, "create", boom):
             check("sigorta atınca '' (yedek modele kaçılmaz)", V._look_with_claude("QUJD", "image/jpeg", "q", 32) == "")
-        with patch.object(gw, "brain", lambda: "claude"), patch.object(gw, "has_keys", lambda p: True), \
+        with patch.object(mp, "brain_sees", lambda: True), \
                 patch.object(gw, "create", lambda purpose, **kw: (_ for _ in ()).throw(RuntimeError("api"))):
             check("API hatasında None (kesinti yolu)", V._look_with_claude("QUJD", "image/jpeg", "q", 32) is None)
 

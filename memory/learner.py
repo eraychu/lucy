@@ -6,7 +6,6 @@ from openai import OpenAI
 
 from config.settings import (
     DEEPSEEK_BASE_URL,
-    DEEPSEEK_FAST_MODEL,
 )
 from core import llm_gateway
 
@@ -317,9 +316,7 @@ def learn_from_message(
     )
 
     response = client.chat.completions.create(
-        # DeepSeek beyninde bugünkü hızlı model; Claude beyninde "learn" rol zinciri seçer (Opus; açık model
-        # verilirse geçit onu zincirin başına koyuyordu).
-        model=DEEPSEEK_FAST_MODEL if llm_gateway.brain() == "deepseek" else None,
+        model=None,   # the `learn` chain (core/model_policy.py roles) picks the model
         messages=[
             {"role": "system", "content": LEARNING_PROMPT},
             {"role": "user", "content": user_payload},

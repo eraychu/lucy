@@ -825,20 +825,23 @@ def test_fit_size_follows_the_models_tier():
 
 
 def test_who_can_look_is_decided_from_the_policy():
-    from core import brain_fallback, llm_gateway, model_policy
+    from core import brain_fallback, config, llm_gateway
 
-    with patch.object(llm_gateway, "brain", lambda: "claude"), patch.object(llm_gateway, "has_keys", lambda p: True), \
-            patch.object(brain_fallback, "state", lambda *a, **k: {"active": False}), \
-            patch.object(model_policy, "chain_for", lambda p: [("anthropic", "claude-sonnet-5-5"), ("deepseek", "x")]):
+    real = config.get
+
+    def settings(brain):
+        return patch.object(config, "get", lambda k, *a: brain if k == "llm.brain_model" else real(k, *a))
+
+    with settings("anthropic:claude-sonnet-5-5"), patch.object(llm_gateway, "has_keys", lambda p: True), \
+            patch.object(brain_fallback, "state", lambda *a, **k: {"active": False}):
         assert eyes.brain_vision_model() == "claude-sonnet-5-5"
         with patch.object(brain_fallback, "state", lambda *a, **k: {"active": True}):
             assert eyes.brain_vision_model() == "", "a free backup brain is thinking: describe with text"
-        with patch.object(model_policy, "chain_for", lambda p: [("deepseek", "x")]):
-            assert eyes.brain_vision_model() == ""
         with patch.object(llm_gateway, "has_keys", lambda p: False):
             assert eyes.brain_vision_model() == ""
-    with patch.object(llm_gateway, "brain", lambda: "deepseek"):
-        assert eyes.brain_vision_model() == "", "the DeepSeek brain cannot take images"
+    with settings("deploy:deepseek-ai/deepseek-v4.1-flash-1214"), patch.object(llm_gateway, "has_keys", lambda p: True), \
+            patch.object(brain_fallback, "state", lambda *a, **k: {"active": False}):
+        assert eyes.brain_vision_model() == "", "a non-Claude brain cannot take images"
 
 
 def _jarvis():

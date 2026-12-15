@@ -997,17 +997,25 @@ def r3_5_consent_needs_ilgili():
 # ---------------------------------------------------------------- 5: görme etiketi
 
 def y5_vision_label_real_path():
+    from core import config as C
     from core import llm_gateway as G
     from core import self_awareness as SA
 
-    with patch.object(G, "brain", return_value="claude"), patch.object(G, "has_keys", side_effect=lambda p: False):
+    real_get = C.get
+
+    def brain(value):
+        return patch.object(C, "get", lambda k, *a: value if k == "llm.brain_model" else real_get(k, *a))
+
+    with brain("anthropic:claude-sonnet-5-5"), patch.object(G, "has_keys", side_effect=lambda p: False):
         got = SA._first_model("vision", "or-vision-model")
     check(got == "or-vision-model", f"Claude beyni, Anthropic anahtarı yok → gerçek yol (OpenRouter): {got}")
-    with patch.object(G, "brain", return_value="claude"), \
-         patch.object(G, "has_keys", side_effect=lambda p: p == "anthropic"):
+    with brain("anthropic:claude-sonnet-5-5"), patch.object(G, "has_keys", side_effect=lambda p: p == "anthropic"):
         got = SA._first_model("vision", "or-vision-model")
     check(got.startswith("claude"), f"Claude beyni + anahtar → Claude ile görür: {got}")
-    with patch.object(G, "brain", return_value="deepseek"), patch.object(G, "has_keys", side_effect=lambda p: True):
+    with brain("bedrock:eu.anthropic.claude-sonnet-4-6"), patch.object(G, "has_keys", side_effect=lambda p: p == "bedrock"):
+        got = SA._first_model("vision", "or-vision-model")
+    check(got == "eu.anthropic.claude-sonnet-4-6", f"Bedrock Claude beyni + AWS anahtarı → Bedrock ile görür: {got}")
+    with brain("deploy:deepseek-ai/deepseek-v4.1-flash-1214"), patch.object(G, "has_keys", side_effect=lambda p: True):
         got = SA._first_model("vision", "or-vision-model")
     check(got == "or-vision-model", f"DeepSeek beyni → OpenRouter görme: {got}")
 

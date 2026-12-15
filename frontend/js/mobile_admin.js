@@ -230,7 +230,9 @@ export function initAdmin({ el, toast, av }) {
     }
     const keys = o.keys || {};
     l += row('Claude anahtarı', keys.ANTHROPIC_API_KEY ? pill('kayıtlı', 'ok') : pill('yok', 'bad'));
-    $('adBrain').innerHTML = ['claude', 'deepseek'].map((b) => `<button type="button" class="chip ${o.brain_env === b ? 'on' : ''}" data-brain="${b}">Beyin: ${b === 'claude' ? 'Claude' : 'DeepSeek / yedekler'}</button>`).join('');
+    if (document.activeElement?.id !== 'adBrainVal') {
+      $('adBrain').innerHTML = `<input id="adBrainVal" type="text" spellcheck="false" autocomplete="off" value="${esc(o.brain_env || '')}" placeholder="sağlayıcı:model"> <button type="button" class="chip" data-brain="save">Beyni kaydet</button>`;
+    }
     l += `<div class="row"><div class="k">Sohbet zinciri<small>${esc((llm.chat_chain || []).join(' → '))}</small></div></div>`;
     $('adLlm').querySelector('.body').innerHTML = l;
 
@@ -357,7 +359,7 @@ export function initAdmin({ el, toast, av }) {
       return;
     }
     if (t.dataset.brain) {
-      try { const r = await postJson('/api/admin/brain', { brain: t.dataset.brain }); toast(r.detail || (r.ok ? 'Tamam' : 'Olmadı')); if (r.ok) setTimeout(refresh, 300); }
+      try { const r = await postJson('/api/admin/brain', { brain: ($('adBrainVal')?.value || '').trim() }); toast(r.detail || (r.ok ? 'Tamam' : 'Olmadı')); if (r.ok) setTimeout(refresh, 300); }
       catch { toast('Bağlantı hatası'); }
       return;
     }

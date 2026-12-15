@@ -24,6 +24,7 @@ os.environ["JARVIS_LLM_PERIOD_BUDGET_USD"] = "0"   # these tests pin the MONTHLY
 
 from core import llm_gateway as gw  # noqa: E402
 from core import metrics  # noqa: E402
+from core import model_policy  # noqa: E402
 
 metrics.USAGE_PATH = Path(tempfile.mkdtemp()) / "usage.json"
 metrics._usage = None
@@ -31,7 +32,8 @@ metrics._usage = None
 PASS = 0
 _KEYS = (["DEEPSEEK_API_KEY"] + [f"DEEPSEEK_API_KEY_{i}" for i in range(2, 11)]
          + ["GROQ_API_KEY", "GEMINI_API_KEY", "GEMINI_API_KEY2", "GOOGLE_API_KEY", "OPENROUTER_API_KEY",
-            "ANTHROPIC_API_KEY", "CLAUDE_API_KEY", "JARVIS_LLM_BRAIN", "JARVIS_LLM_DAILY_BUDGET_USD",
+            "ANTHROPIC_API_KEY", "CLAUDE_API_KEY", "LUCY_BRAIN", "LUCY_CHEAP", "LUCY_DEEP", "JARVIS_LLM_DAILY_BUDGET_USD",
+            "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "DEPLOY_API_KEY",
             "JARVIS_LLM_OWN_WORK_MONTHLY_USD", "JARVIS_LLM_MONTHLY_CEILING_USD"])
 _SAVED = {k: os.environ.get(k) for k in _KEYS}
 SONNET = "claude-sonnet-5-5"
@@ -53,7 +55,7 @@ def setup(budget="3.0", spent=0.0, day="2026-11-28", own=0.0):
     for k in _KEYS:
         os.environ.pop(k, None)
     os.environ.update({"DEEPSEEK_API_KEY": "x", "GROQ_API_KEY": "x", "GEMINI_API_KEY": "x",
-                       "OPENROUTER_API_KEY": "x", "ANTHROPIC_API_KEY": "test-key", "JARVIS_LLM_BRAIN": "claude",
+                       "OPENROUTER_API_KEY": "x", "ANTHROPIC_API_KEY": "test-key", "LUCY_BRAIN": "anthropic:claude-sonnet-5-5",
                        "JARVIS_LLM_DAILY_BUDGET_USD": budget})
     gw.reset_for_tests()
     gw._budget.update({"day": None, "tripped": False, "own_tripped": False, "month": None, "ceiling_tripped": False})
@@ -62,7 +64,12 @@ def setup(budget="3.0", spent=0.0, day="2026-11-28", own=0.0):
 
 
 def has_claude(purpose):
-    return any(p == "anthropic" for p, _m in gw.build_chain(purpose))
+    """The purpose's chain still holds what it should: a brain-role purpose keeps the Claude brain (the model switch: only
+    brain / brain_only roles carry it; the cheap role has the backup pool and no Claude), and none ever comes up empty."""
+    chain = gw.build_chain(purpose)
+    if model_policy.role_of(purpose) in ("brain", "brain_only", "written"):
+        return ("anthropic", SONNET) in chain
+    return bool(chain)
 
 
 def test_under_budget_unchanged():
@@ -74,8 +81,11 @@ def test_under_budget_unchanged():
 
 def test_over_budget_is_economy_not_fallback():
     """Past the soft daily budget: economy mode, never weak models; only optional evaluations wait."""
+    setup(spent=0.0)
+    before = {p: gw.build_chain(p) for p in AMBIENT + WORK + EXPLICIT_ERAY}
     setup(spent=3.5)
     check(gw.economy(), "economy mode past the daily budget")
+    check({p: gw.build_chain(p) for p in before} == before, "economy mode changes no chain (no weak-model fallback)")
     for p in AMBIENT:
         check(has_claude(p), f"{p}: stays on Claude (no weak-model fallback)")
         exc = paused(p)
@@ -182,7 +192,7 @@ def test_eray_turns_and_judge_stay_on_claude():
 def test_never_blocks_without_fallback():
     setup(spent=99.0)
     for k in _KEYS:
-        if k not in ("ANTHROPIC_API_KEY", "JARVIS_LLM_BRAIN", "JARVIS_LLM_DAILY_BUDGET_USD"):
+        if k not in ("ANTHROPIC_API_KEY", "LUCY_BRAIN", "JARVIS_LLM_DAILY_BUDGET_USD"):
             os.environ.pop(k, None)
     gw.reset_for_tests()
     chain = gw.build_chain("live")

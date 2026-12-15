@@ -13,7 +13,6 @@ import tempfile
 import threading
 import time
 
-from config.settings import DEEPSEEK_FAST_MODEL
 from core import llm_gateway as _llm_gateway
 from core.llm_gateway import make_client
 from soul import mood as _mood
@@ -288,18 +287,10 @@ def _voice_short(text: str, limit: int = _SES_KACAK_SINIRI) -> str:
 
 
 def _require_llm_key() -> None:
-    """Etkin beyin için kullanılabilir LLM anahtarı yoksa kurulum düşer (Claude beyninde yalnız Claude anahtarı yeter)."""
+    """Beynin zincirinde (LUCY_BRAIN + yedekler) kullanılabilir LLM anahtarı yoksa kurulum düşer."""
     if not _llm_gateway.any_keys():
-        if _llm_gateway.has_keys("anthropic"):
-            raise RuntimeError("Claude anahtarı var ama llm.brain = deepseek: Claude'u kullanmak için llm.brain'i "
-                               "'claude' yap ya da bir DeepSeek/OpenRouter/Gemini/Groq anahtarı ekle.")
         raise RuntimeError("Hiçbir LLM API anahtarı bulunamadı (DeepSeek/Anthropic/OpenRouter/Gemini/Groq). "
                            ".env dosyasını kontrol et.")
-
-
-def _fast_model():
-    """Kısa yardımcı çağrılar: DeepSeek beyninde bugünkü hızlı model; Claude beyninde rol zinciri seçer (None)."""
-    return DEEPSEEK_FAST_MODEL if _llm_gateway.brain() == "deepseek" else None
 
 
 def _closed_tools(tool_defs) -> dict:
@@ -438,7 +429,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         self._agent_local = threading.local()
         _require_llm_key()
 
-        # Anahtar havuzu + sağlayıcı fallback: model rol zincirinden (llm.brain), hata olursa sıradaki sağlayıcı.
+        # Anahtar havuzu + sağlayıcı fallback: model rol zincirinden (LUCY_BRAIN / LUCY_CHEAP), hata olursa sıradaki sağlayıcı.
         self.client = make_client("chat")
         self._learn_client = make_client("learn")
         self._status_client = make_client("summarize")
@@ -534,7 +525,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
 
     def _summarize_previous_sessions(self):
         try:
-            summarize_pending(self._status_client, _fast_model(), self._session_min_id)
+            summarize_pending(self._status_client, None, self._session_min_id)
         except Exception as error:
             print(f"LUCY OTURUM ÖZETİ UYARISI > {error}")
 
@@ -1287,7 +1278,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         tool_images = {}     # tool call id -> pictures its tool handed to this loop (screen looks, core/turn/eyes.py)
         # Trouble raises the effort; two failed approaches → one advisor call; then report (core/turn/effort.py).
         ladder = _effort.Ladder(level=messages[_dyn_idx].get(_effort.MARK) or _effort.TOOL_DEFAULT)
-        _deep = _effort.deep_model(anlam_box) if send_tools else None   # D7: a `derin` tool turn runs on Opus 5.5
+        _deep = _effort.deep_model(anlam_box) if send_tools else None   # D7: a `derin` tool turn: LUCY_DEEP
         print(f"[EFFORT] tur: {ladder.level}" + (f" · {_deep}" if _deep else ""))
         # (name, args, full result) of this turn: the critic's evidence and the advisor's input (prefetch included)
         turn_calls = [(_pf["name"], _pf.get("args") or {}, pre_text)] if _pre_calls else []

@@ -7,7 +7,7 @@ from tools.local import media_control, open_target
 
 _SKILLS_PATH = str(_data_file("JARVIS_SKILLS_FILE", "custom_skills.json"))
 _FOLD = str.maketrans("çğıöşü", "cgiosu")
-# Geçit: model `learn` rol zincirinden (llm.brain) + yedek zincir + metrik; herhangi bir LLM anahtarı yeter.
+# Geçit: model `learn` rol zincirinden (LUCY_CHEAP) + yedek zincir + metrik; herhangi bir LLM anahtarı yeter.
 _ds = make_client("learn", timeout=10.0) if any_keys() else None
 
 _TEACH_RE = re.compile(

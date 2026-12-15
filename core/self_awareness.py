@@ -241,14 +241,16 @@ def inspect_codebase(base: Path | None = None) -> dict:
 
 # ---------------------------------------------------------------- runtime summary
 def _first_model(purpose: str, fallback: str) -> str:
-    """Etkin beynin (llm.brain) `purpose` için gerçekte ilk deneyeceği model (ağ geçidi `build_chain`: tek otorite).
+    """Etkin beynin (llm.brain_model) `purpose` için gerçekte ilk deneyeceği model (ağ geçidi `build_chain`: tek otorite).
 
     Yalnız anahtarı olan çiftler sayılır: `build_chain` kullanılabilir çift yoksa ilk çifti döndürür (`chain[:1]`),
     ama o yol gerçekte çalışmaz (ör. Claude beyni + Anthropic anahtarı yok → görme OpenRouter'dan, `tools/vision`).
     Kullanılabilir çift yoksa `fallback` (gerçek yedek yolun modeli) — Lucy kendini yanlış modelle anlatmasın."""
     try:
-        from core import llm_gateway
+        from core import llm_gateway, model_policy
 
+        if purpose == "vision" and not model_policy.brain_sees():
+            return fallback   # her eyes reach the gateway only on a Claude brain with a key (tools/vision.py)
         usable = [p for p in llm_gateway.build_chain(purpose) if llm_gateway.has_keys(p[0])]
         return (usable[0][1] if usable else "") or fallback
     except (ImportError, IndexError, KeyError, TypeError, ValueError):
@@ -256,7 +258,7 @@ def _first_model(purpose: str, fallback: str) -> str:
 
 
 def _chat_model_label() -> str:
-    """Sohbet modeli + beyin adı (ör. "deepseek-chat (beyin: deepseek)")."""
+    """Sohbet modeli + beyin adı (ör. "eu.anthropic.claude-sonnet-4-6 (beyin: claude)")."""
     try:
         from core import llm_gateway
 
