@@ -224,11 +224,24 @@ def tick(hwnd: int, visible: bool = True) -> None:
         if rect:
             send({"cmd": "place", "rect": list(rect)})
     show = bool(rect and visible and _shell["posture"] == "standing" and rect[2] <= PET_MAX_W
-                and now - _shell["moved_at"] >= STILL_S)
+                and now - _shell["moved_at"] >= STILL_S and _wearing_unity_outfit())
     if show != _shell["show"]:
         _shell["show"] = show
         send({"cmd": "show", "v": "on" if show else "off"})
     _web_avatar(bool(show))
+
+
+UNITY_OUTFIT = os.environ.get("LUCY_UNITY_OUTFIT", "lucy_v2_ink")
+
+
+def _wearing_unity_outfit() -> bool:
+    """the Unity body is one outfit (its cloth is built for that dress): it draws her only when she wears it - her
+    wardrobe is her choice, and a body must never swap clothes mid-walk"""
+    try:
+        from core import wardrobe
+        return wardrobe.current() == UNITY_OUTFIT
+    except (ImportError, OSError, ValueError, RuntimeError):
+        return False
 
 
 def _on_posture(base: str) -> None:
