@@ -40,6 +40,7 @@
 | Memory recall (Turkish stem `stem_tr`, background embedding sync, follow-up question context) | `memory/retrieval.py` |
 | Retention period + "her şeyi unut" (forget everything) (two-step approval) | `memory/retention.py` (command: at start of `core/self_control.apply`) |
 | **Evaluation suite** (offline: addressee/activity/memory/forgetting; `--live`: task/memory usage/style judge) | `tools/eval.py` → `logs/eval/` |
+| **Hands: GUI work in a window** (2026-12-15; ADR log 064 note) — Lucy's one GUI tool `ekranda_yap` → the executor: lean Turkish prompt, `computer` + `switch_display`, purpose `eller` (effort low → `eller_derin` after a failed check), batched actions with one picture, mouse back to Eray per batch; rollback `hands.executor` off = she uses `computer` herself. Model = `hands.executor_model` | `core/hands/executor.py`, `core/hands/computer_tool.py` (turn session, adapter, per-monitor declaration), `core/hands/screen.py` (canvas per monitor, capture, settle) |
 | **Computer use benchmark** (real desktop; 69 requests across 14 domains; independent check; lists only by default, runs with `--run`; ADR-040 CU-1a) | `tools/computer_eval.py` + corpus `tools/computer_eval_cases.py` → `logs/eval/computer_*` |
 | Lint gate + ratchet (ceilings only go down) + mypy targets | `tools/lint.py`, `pyproject.toml` |
 | Generate/check dependency lock | `tools/freeze_deps.py` → `requirements.lock` |

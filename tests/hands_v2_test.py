@@ -25,6 +25,9 @@ from core.hands import computer_tool as CT  # noqa: E402
 from core.hands import screen as S  # noqa: E402
 from core.turn import eyes  # noqa: E402
 
+# This file pins the direct computer-tool path (`hands.executor` off, the rollback); the executor: hands_executor_test.
+CT._executor_on = lambda: False
+
 PASS = 0
 MODEL = "eu.anthropic.claude-sonnet-4-6"
 

@@ -47,6 +47,7 @@ CLAUDE_HAIKU = "claude-haiku-5-5"
 ROLES: dict[str, str] = {
     "chat": "brain", "live": "brain", "gunluk": "brain",
     "vision": "brain_only", "play": "brain_only", "yasam_kapi": "brain_only",
+    "eller": "brain_only", "eller_derin": "brain_only",   # the hands executor: her eyes, no weak model stands in
 }
 DEFAULT_ROLE = "cheap"
 _ROLE_NAMES = ("brain", "brain_only", "cheap", "written")
@@ -196,6 +197,10 @@ _ANTHROPIC_PROFILES: dict[str, dict] = {
     # seçimi, yoksa `play.effort`; yalnız adaptive düşünmede çalışır). Gecikme `between_tools`'u isterse
     # config/agents.json anthropic_profiles.play ile değişir.
     "play": {"thinking": {"type": "adaptive"}, "effort": "low"},
+    # The hands executor (core/hands/executor.py): low effort (computer use: low beats thinking-off on tokens and
+    # latency); after a failed check it switches to `eller_derin` for the rest of the job.
+    "eller": {"thinking": {"type": "adaptive"}, "effort": "low"},
+    "eller_derin": {"thinking": {"type": "adaptive"}, "effort": "medium"},
 }
 
 _cache = {"path": None, "data": None}

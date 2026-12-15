@@ -293,9 +293,16 @@ _SUBS = (("(gerekirse monitor=2)", "(başka monitör: `switch_display`)"),
          ("`see_screen`", "`computer` screenshot"))
 
 
-def hands_text(text: str) -> str:
+def hands_text(text: str, executor: bool = False) -> str:
     """A system text as it reads when her hands are the computer tool: the eyes line, the hands paragraph (once, after the
-    tool lane's media/see rule) and every hint naming `see_screen`. Idempotent."""
+    tool lane's media/see rule) and every hint naming `see_screen`. Idempotent. `executor`: her hands are the executor
+    (`ekranda_yap`); she keeps `see_screen` for looking, only the hands paragraph is added."""
+    if executor:
+        from core.hands import executor as _ex
+
+        if _ANCHOR in text and _ex.LUCY_PARAGRAPH not in text:
+            text = text.replace(_ANCHOR, _ANCHOR + _ex.LUCY_PARAGRAPH + "\n", 1)
+        return text
     if _LINE_OLD in text and _ANCHOR in text and HANDS_PARAGRAPH not in text:
         text = text.replace(_ANCHOR, _ANCHOR + HANDS_PARAGRAPH + "\n", 1)
     text = text.replace(_LINE_OLD, _LINE_NEW)
@@ -373,6 +380,7 @@ class Turn:
         self._pointer_used = False
         self._ocr_pending: list = []
         self._ocr_lock = threading.Lock()
+        self.executor = self.active and _executor_on()
 
     # ---------------------------------------------------------- request shape
     @property
@@ -409,6 +417,11 @@ class Turn:
             return defs
         mcp = set(getattr(self.brain, "mcp_tool_names", None) or ())
         hide = DIET | (MCP_DIET & mcp)
+        if self.executor:     # her GUI hand is the executor; she keeps her eyes (`see_screen`)
+            from core.hands import executor as _ex
+
+            kept = [t for t in defs if _tool_name(t) not in hide - {"see_screen"}]
+            return kept + [_ex.DECLARATION]
         kept = [t for t in defs if _tool_name(t) not in hide]
         return kept + [SWITCH_DECLARATION, self.declaration()]
 
@@ -421,11 +434,12 @@ class Turn:
                 continue
             c = msg.get("content")
             if isinstance(c, str):
-                new = hands_text(c)
+                new = hands_text(c, self.executor)
                 if new != c:
                     messages[i] = {**msg, "content": new}
             elif isinstance(c, list):
-                parts = [({**p, "text": hands_text(p["text"])} if isinstance(p, dict) and isinstance(p.get("text"), str)
+                parts = [({**p, "text": hands_text(p["text"], self.executor)}
+                          if isinstance(p, dict) and isinstance(p.get("text"), str)
                           else p) for p in c]
                 if parts != c:
                     messages[i] = {**msg, "content": parts}
@@ -442,6 +456,10 @@ class Turn:
         """The loop's executor: the computer tool and `switch_display` here, everything else the brain's `_execute_tool`.
         The background OCR of earlier looks is noted first: every gate this call meets sees the screen text she saw."""
         self.flush_ocr()
+        if self.executor and name == _EXECUTOR_NAME:
+            from core.hands import executor as _ex
+
+            return _ex.Executor(self).run(args if isinstance(args, dict) else {}, fuse, question, on_approval)
         if self.active and name == NAME:
             return self._computer(args if isinstance(args, dict) else {}, fuse, question, on_approval)
         if self.active and name == SWITCH:
@@ -498,7 +516,12 @@ class Turn:
         except Exception:  # noqa: BLE001
             return False
 
-    def _computer(self, inp: dict, fuse, question: str, on_approval) -> str:
+    def act(self, inp: dict, fuse, question: str = "", on_approval=None, look: bool = True) -> str:
+        """One computer action (the executor's batches): `look=False` = no picture, only a quick settle (no encode), for an
+        action that is not the last of its batch."""
+        return self._computer(inp if isinstance(inp, dict) else {}, fuse, question, on_approval, look=look)
+
+    def _computer(self, inp: dict, fuse, question: str, on_approval, look: bool = True) -> str:
         action = str(inp.get("action") or "").strip()
         m = self._map()
         if m is None:
@@ -545,6 +568,12 @@ class Turn:
         before = self.last_fp
         if p.tool == "mouse" and str(p.args.get("action") or "") in ("down", "up"):
             self._held = p.args.get("action") == "down"     # a button she left down is released at turn end
+        if not look:
+            shot = _screen.settle(self.env, m, before=self.last_detail or None)
+            if isinstance(shot, _screen.Shot):
+                self.last_fp, self.last_detail = shot.fp, shot.detail
+            self._log(action, p.tool, judged, self.last_fp != before, time.monotonic() - t0)
+            return f"{head}\n{res}\n(ekran {'değişti' if self.last_fp != before else 'aynı'}; görüntü partinin sonunda)"
         shot_text = self._look(m, fuse, settle=True, before=self.last_detail)
         self._log(action, p.tool, judged, self.last_fp != before, time.monotonic() - t0)
         return f"{head}\n{res}\n{shot_text}"
@@ -723,6 +752,19 @@ def _tool_name(t: Any) -> str:
         return ""
     fn = t.get("function")
     return str((fn.get("name") if isinstance(fn, dict) else None) or t.get("name") or "")
+
+
+_EXECUTOR_NAME = "ekranda_yap"
+
+
+def _executor_on() -> bool:
+    try:
+        from core import config
+
+        return bool(config.get("hands.executor"))
+    except Exception:  # noqa: BLE001 — unreadable: the direct computer tool (the rollback path)
+        _swallowed()
+        return False
 
 
 def _front_hwnd(wins: list) -> int:

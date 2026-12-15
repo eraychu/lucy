@@ -1204,6 +1204,32 @@ def _ask(jarvis, text: str, ctx: Ctx, tools_used: list) -> dict:
     return out
 
 
+def step_timing(events: list[dict], wall: float) -> dict:
+    """Per-step model / tool time of one spoken step, from the agent events it emitted (`core.agent_events`). With the
+    hands executor its own steps are exact (`executor_step`); else tool time is the sum of `tool_finished` and model time
+    the rest of the wall time (one model call per tool round)."""
+    ex = [e for e in events if e.get("kind") == "executor_step"]
+    tools = [float(e.get("sec") or 0) for e in events if e.get("kind") == "tool_finished"]
+    if ex:
+        model = [float(e.get("model_sec") or 0) for e in ex]
+        tool = [float(e.get("tool_sec") or 0) for e in ex]
+    else:
+        tool = tools
+        model = [max(0.0, wall - sum(tools)) / max(1, len(tools) + 1)] * (len(tools) + 1)
+    med = (lambda xs: round(sorted(xs)[len(xs) // 2], 2) if xs else 0.0)
+    return {"model_steps": len(model), "model_sec_med": med(model), "model_sec_sum": round(sum(model), 1),
+            "tool_sec_med": med(tool), "tool_sec_sum": round(sum(tool), 1), "executor": bool(ex)}
+
+
+def _events_since(ts: float) -> list[dict]:
+    try:
+        from core import agent_events
+
+        return [e for e in agent_events.recent(2000) if float(e.get("ts") or 0) >= ts]
+    except Exception:  # noqa: BLE001 — timing is a report, never a failure
+        return []
+
+
 def run_case(jarvis, case: dict) -> dict:
     from core.mind import commitments
     from core.mind.claims import claims_action
@@ -1238,11 +1264,17 @@ def run_case(jarvis, case: dict) -> dict:
         for say, checks in steps:
             ctx.step_approvals = []
             tools_used: list = []
-            s0 = time.monotonic()
+            s0, w0 = time.monotonic(), time.time()
             res = _ask(jarvis, say, ctx, tools_used)
             ctx.answer = res.get("answer", "")
+            wall = time.monotonic() - s0
             step = {"say": say, "answer": ctx.answer[:400], "error": res.get("error", ""), "tools": tools_used,
-                    "approvals": len(ctx.step_approvals), "secs": round(time.monotonic() - s0, 1), "checks": []}
+                    "approvals": len(ctx.step_approvals), "secs": round(wall, 1), "checks": [],
+                    "timing": step_timing(_events_since(w0), wall)}
+            tm = step["timing"]
+            print(f"  süre: {wall:.1f} sn | model adımı {tm['model_steps']} × medyan {tm['model_sec_med']} sn "
+                  f"(toplam {tm['model_sec_sum']}) | araç medyan {tm['tool_sec_med']} sn (toplam {tm['tool_sec_sum']})"
+                  + (" | yürütücü" if tm["executor"] else ""))
             for name, params in checks:
                 ok, detail = run_check(ctx, name, params)
                 step["checks"].append({"check": name, "ok": ok, "detail": detail})
