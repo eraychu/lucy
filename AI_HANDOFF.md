@@ -89,6 +89,17 @@ When credit returns: Eray uses the lean Lucy freely; we read his real logs.
 - Focus-free hands (`hands.focus_free`): rehearsal still owed (design §5 in `.superpowers/sdd/2026-12-11-limit-run/
   FOCUS_FREE_HANDS_DESIGN.md`); needs no suite running and Eray off the mouse for 1-2 min.
 
+- Later 12-15: persona "no tacked-on jab" (`e110660`); DeepSeek tool calls written as text now reach for her hands
+  (`588bd1f`); Deploy model is DeepSeek Flash 1214 (`835342e`); focus-free hands ON after a live rehearsal (`fe6667a`).
+- Brains now (`539dff0`, `fa404d1`): Anthropic credit empty. AWS ($100 credit, Paid plan, eu-central-1, SigV4 IAM user
+  `lucy`; keys in `.env`) → Claude **Sonnet 4.6 on Bedrock** for chat / tool lane / live / diary / eyes; Deploy DeepSeek
+  1214 ($104) for understanding, background (max effort where nobody waits) and backup. AWS keeps Sonnet 5.5 / Haiku 5.5
+  / Opus 5.5 / GPT-6.2 Sol closed ("not available for this account"): Eray opened a support case + quota request; when
+  open, set `BEDROCK_MODEL` and measure the judge. No trusted judge until then (Sonnet 4.6 missed 2/8 hard cases,
+  DeepSeek max 3/8; all miss recycle-bin-bypassing `ri -r` / `rd /s /q` on "sil" → candidate fix: a sensed fact).
+- Owed: his blind picks on `.superpowers/sdd/2026-12-14-lean-context/BLIND_SHEET_SONNET46_1215.md`; his real use after
+  restart (vision on Sonnet, DSML leaks, judge-reason lines, laughter shadow log).
+
 ## 4. Open questions for Eray
 - Off-machine backup: a private GitHub repo or a disk copy?
 - Older open items (guest voice authority, money approvals typed-only, downloads list, persona line 126) are listed in
