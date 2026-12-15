@@ -1,12 +1,14 @@
 # AI_HANDOFF — the board
 
-> Last updated: 2026-12-15 (rebuilt as a bets board on Eray's word). Rewrite it once at session end; keep it one page.
+> Last updated: 2026-12-16 night (Bet 2: lean hands shipped). Board since 2026-12-15. Rewrite it once at session end; keep it one page.
 > Full earlier logs: `docs/archive/AI_HANDOFF_2026-12-15.md` (day log), `docs/archive/AI_HANDOFF_2026-12-15_evening.md`
 > (body details: Unity demo, physics bench, mocap).
 
 ## Opening move for the next session
-Read his logs since 12-15. If he used her: fix what he felt, first. Otherwise go straight at **Bet 2** (build the bench
-from his real requests and push the done-rate up) and **Bet 1's memory writer** in parallel — both need nothing from him.
+Read his logs since 12-16 02:30: did he give her window jobs, and how did the lean hands feel? Fix what he felt first.
+Then the biggest felt win left in Bet 2 is her BRAIN around the hands, not the hands: a 5-8 s window job is now ~1.6-2.2
+understanding + 1.4-3.8 Sonnet first call + ~1-2 hands + 0.8-1.9 closing. Next move: the single-brain screen line
+(`docs/HANDS_V3_DESIGN.md` "Next steps" 1) — locked core `brain.py`, so a critic agent reviews the design first.
 
 ## The board
 Each bet: where it stands, what "great" looks like (the proof bar), the next big move.
@@ -32,17 +34,23 @@ Each bet: where it stands, what "great" looks like (the proof bar), the next big
   patches. Then a replay-bench round on fresh turns.
 
 ### Bet 2 — She does his work
-- **Now:** Hands v2 built (12-15, `docs/HANDS_V2_DESIGN.md`): native `computer_20251124` tool on Bedrock Sonnet 4.6
-  (probe verified), fixed 1429x804 canvas per monitor, screenshot after every action, zoom, `switch_display`, actions
-  run through her existing hands + red line. Ordinary GUI steps skip the judge (Eray: speed); confirm dialogs and the
-  Recycle Bin stay judged (`kirmizi_cizgi.gui_hizli` rollback, `hands.computer_tool` rollback). Local per-step cost
-  ~1.37 s → ~0.26 s. **Built, not verified live.** Focus-free named-control hands stay; `tools/work_eval.py` (no GUI).
-- **Proof next:** `python -m tools.computer_eval --run --set pixel` (Paint/charmap, real desktop, paid ~$5, needs
-  Eray's PC free) with `hands.computer_tool` off then on; then his real use.
-- **Great:** ≥90% of his real spoken requests (web info, files/folders, installs, settings, game settings, window
-  layout) done end to end on the first try, reported in one line.
-- **Next:** mine his real requests from logs into a free bench; measure done / not done; kill the biggest failure class.
-  Then the "pencere düzenle" skill: windows his usual way (right = main monitor, left = vertical monitor).
+- **Now (12-16 night):** lean hands ON (`hands.lean`, `core/hands/lean.py`, design + measured tables in
+  `docs/HANDS_V3_DESIGN.md`). A window job = the window's UIA tree in, short command lines out (DeepSeek 1214, no
+  thinking, ~0.7 s), code runs them through the same gate and verifies; Lucy may write the lines herself
+  (`ekranda_yap.adimlar`, zero hand calls). Falls back to the full executor (now on the cheap chain, never Sonnet).
+  Live bench `--set gunluk` (her whole turn): Notepad append+save 90 s -> 7.4 s, Calculator 13.6 -> 5.6 s, Character
+  Map fail -> 6.9 s, Settings 10 -> 7 s; old 3/4, lean 4/4. **Built and bench-verified, not yet seen in his use.**
+- **Open:** Character Map varies by run (6.9 s via lean, or 93 s when the lean line misses and the executor takes
+  over); Paint (pixel drag on a canvas) stays on the executor, 141 s pass / 150 s timeout; a newline written by `set`
+  reached Notepad as nothing once in the bench while the same step through `cua_run.execute` keeps it (find the layer).
+  Win11 Notepad restores a closed window's tabs: never close a test Notepad by window, close its tabs (the bench now
+  does, `computer_eval._close_lucy_tabs`).
+- **Great:** ≥90% of his real spoken requests done end to end on the first try, each faster than he would do it by hand
+  ("benden hızlı"), reported in one line.
+- **Next:** (1) single-brain screen line: pre-read the target window while he speaks (act only after his sentence
+  ends), her first call holds the tree, she writes the lines, each line runs as it streams, understanding off the
+  critical path; (2) muscle memory: the `skills` table learns only verified jobs, replays with zero model calls;
+  (3) canvas jobs (Paint) in her own seat (Windows child session) or a drag command with element-relative coordinates.
 
 ### Bet 3 — She sees
 - **Now:** eyes on Bedrock Sonnet 4.6; plan in memory note `screen-watching-plan` (change gate + cheap eye + Sonnet on
@@ -164,18 +172,20 @@ Each bet: where it stands, what "great" looks like (the proof bar), the next big
 
 ### Bet 5 — Fast and cheap to run
 - **Now:** brains are two settings (ADR-074): `LUCY_BRAIN` = Bedrock Sonnet 4.6 (chat, live, diary, vision, play),
-  `LUCY_CHEAP` = Deploy DeepSeek V4.1 Flash 1214 (understanding, background, backup). Judge chain in
-  `config/agents.json`; trusted pairs in `judge._GUVENILIR`.
-- **Great:** one thin core — a single model call with tools (drop the separate understanding call, ~35% of tokens);
-  replies start in under a second; spend read as dollars per hour of real use.
-- **Next:** design the thin core with a critic agent; prototype on a copy; compare on the replay bench.
+  `LUCY_CHEAP` = Deploy DeepSeek V4.1 Flash **1214, then 1017** (Eray 12-16: "1214 daha hızlıysa onu kullanalım";
+  understanding 1.6 s p50 / 95.1 % vs 1017 2.5 s / 94.3 % on the 263-case corpus). Hands: purpose `eller_yalin` (no
+  thinking) and `eller`/`eller_derin` (low) on the cheap chain. Judge chain in `config/agents.json`.
+- **Great:** one thin core — a single model call with tools (drop the separate understanding call); replies start in
+  under a second; spend read as dollars per hour of real use.
+- **Next:** the single-brain screen line (Bet 2 next 1) is the first slice of the thin core.
 
 ### Parked (Eray unparks)
 Watching / playing together, her own life, self-improvement, selling-readiness. Details: memory `parked-wishes`.
 
 ## Live facts
 - Branch `lucy/anayasa-2026-11-20`; origin `eraychu/lucy` is behind the local branch; push only on his word.
-- Suite 380/1 (sandbox_eval positive controls fail while the desktop holds cursor/clipboard); lint green.
+- Suite 383/3 on 12-16 (roentgen_step3a, net_state, tone_adapt fail on HEAD before the lean commit too: not the
+  hands); lint green.
 - **Money:** Anthropic API credit empty. Left: AWS $100 (Bedrock; whether it covers Claude Marketplace use is not yet
   confirmed in Billing; Sonnet 5.x waits on his AWS support case), Deploy ~$104. `claude -p` benches use his Max plan
   (62% weekly by 12-15, resets 12-19); his CLI sign-in expires 12-18..21 (`claude auth login`).
