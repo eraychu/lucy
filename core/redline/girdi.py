@@ -113,6 +113,9 @@ class _PencereOkuyucu(gui.Okuyucu):
     def iletisim_metni(self, pencere):
         return self._b.iletisim_metni(pencere)
 
+    def onay_penceresi(self, pencere):
+        return self._b.onay_penceresi(pencere)
+
 
 def _hedef(r: gui.Okuyucu, spec) -> gui.Okuyucu:
     """The reader for a call that names a `window`: that window when it is a real, single, not-yet-front window. A

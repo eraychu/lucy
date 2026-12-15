@@ -1320,6 +1320,35 @@ def test_gui_hizli_policy() -> None:
     check("gui_hizli: an unknown terminal line on Enter stays judged", not free(k), tag(k))
     k = verdict("type_text", {"text": "dir\n"}, term, ctx=on)
     check("gui_hizli: a harmless terminal line passes (parser, no judge)", free(k), f"{tag(k)} {k.kanit}")
+    # Confirmation surfaces are still judged (irreversible destruction is asked first even when he asks), structurally:
+    dlg = gui.Pencere(surec="explorer.exe", sinif="#32770", baslik="x", hwnd=31)
+    evet = gui.Oge(rol="dugme", ad="x", pencere=dlg)
+    for label, tool, args, rd in (
+            ("a button click in a dialog", "mouse", {"action": "click", "x": 1, "y": 1}, Reader(dlg, None, at=evet)),
+            ("screen_click on a dialog button", "screen_click", {"x": 1, "y": 1}, Reader(dlg, None, at=evet)),
+            ("Enter (default button) in a dialog", "press_keys", {"keys": "enter"}, Reader(dlg, evet)),
+            ("Space on a focused dialog button", "press_keys", {"keys": "space"}, Reader(dlg, evet)),
+            ("a sequence ending in Enter in a dialog", "input_sequence", {"steps": [{"key": "enter"}]}, Reader(dlg, evet))):
+        k = verdict(tool, args, rd, ctx=on)
+        check(f"gui_hizli: {label} is judged", not free(k) and "gui_isleme" in k.kanit, f"{tag(k)} {k.kanit}")
+
+    class Modal(Reader):              # a modal owned window of the app (not #32770): the real reader says so
+        def onay_penceresi(self, p):
+            return p is not None and p.hwnd == 41
+    paint = gui.Pencere(surec="mspaint.exe", sinif="MSPaintApp", baslik="Paint", hwnd=40)
+    resize = gui.Pencere(surec="mspaint.exe", sinif="Microsoft.UI.Content", baslik="x", hwnd=41)
+    k = verdict("mouse", {"action": "click", "x": 1, "y": 1}, Modal(resize, None, at=gui.Oge(rol="dugme", pencere=resize)),
+                ctx=on)
+    check("gui_hizli: a button in a modal owned window is judged", not free(k), tag(k))
+    sett = gui.Pencere(surec="systemsettings.exe", sinif="ApplicationFrameWindow", baslik="Ayarlar", hwnd=42)
+    for label, tool, args, rd in (
+            ("a Paint tool button", "mouse", {"action": "click", "x": 1, "y": 1},
+             Modal(paint, None, at=gui.Oge(rol="dugme", ad="Fırça", pencere=paint))),
+            ("Notepad Ctrl+S", "press_keys", {"keys": "ctrl+s"}, note),
+            ("a Settings toggle", "mouse", {"action": "click", "x": 1, "y": 1},
+             Reader(sett, None, at=gui.Oge(rol="dugme", ad="Bluetooth", pencere=sett)))):
+        k = verdict(tool, args, rd, ctx=on)
+        check(f"gui_hizli: {label} stays instant (no judge)", free(k) and k.kaynak == "yapisal", f"{tag(k)} {k.kanit}")
     k = verdict("mouse", {"action": "click", "x": 1, "y": 1}, Reader(NOTE, None, at=gui.Oge(rol="dugme", pencere=NOTE)),
                 kaynak="lucy_hedefi", ctx=on)
     check("gui_hizli: her own goal keeps the judged path (K16)", not free(k), tag(k))

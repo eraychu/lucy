@@ -20,8 +20,11 @@
 - **064** Outbound on his behalf is not a line: two red lines (destruction, money) + two silent protections.
   Speed rule (Eray 2026-12-15, "her hareket güvenlik taramasından geçmesin"): an ordinary desktop input step of his
   request (`mouse`, `type_text`, `press_keys`, `input_sequence`, `screen_click`, UIA click/type, MCP click/tap/type/press)
-  asks no judge; only payment field/frame, Explorer delete and terminal Enter stay structural lines. Her own goal keeps
-  the judged path (K16). Known hole: a send/confirm button copied from injected screen text is no longer quarantined
+  asks no judge; only payment field/frame, Explorer delete and terminal Enter stay structural lines, and an acting step
+  in a confirmation surface (`#32770` / task dialog / modal owned window that is not a file picker, or the Recycle Bin
+  shell folder by CLSID) is still judged: destruction is asked first even when he asks. Timing: the share of GUI steps
+  that reach the judge should stay near zero on normal tasks (Paint, Notepad, Settings: zero; the `[HANDS]` log line
+  counts judge calls per step). Her own goal keeps the judged path (K16). Known hole: a send/confirm button copied from injected screen text is no longer quarantined
   for these tools (her judgment carries it). Rollback: `kirmizi_cizgi.gui_hizli` off.
 - **063** Judged permanent deletion; only a role's primary model may clear a line; G-SEC opened (self-improvement off).
 - **071** A red-line approval at the PC counts only by voice or text in her own window.

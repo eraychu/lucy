@@ -82,6 +82,10 @@ _TERMINAL_SURECLERI = frozenset({"windowsterminal.exe", "openconsole.exe", "conh
                                  "conemu64.exe", "wt.exe"})
 _TARAYICI_SURECLERI = frozenset({"msedge.exe", "chrome.exe", "opera.exe", "firefox.exe", "brave.exe", "vivaldi.exe"})
 _DIYALOG_SINIFI = "#32770"
+# Confirmation surfaces (Eray's red line on destruction is asked even when he asks; ADR-043: structure, not words).
+_KLASOR_PENCERESI_SINIFLARI = frozenset({"CabinetWClass", "ExploreWClass"})   # a folder window (shell COM `Windows()`)
+_KABUK_GORUNUMU_SINIFLARI = frozenset({"SHELLDLL_DefView", "DUIViewWndClassName"})   # file open/save pickers
+_COP_KUTUSU_KIMLIGI = "::{645ff040-5081-101b-9f08-00aa002f954e}"                   # CLSID_RecycleBin (shell namespace)
 
 # Tuş adları (biçim işi): eş adlar ve değiştirici sırası.
 # Bilgisayar MCP'sinin kabul ettiği adlar (open-code-computer-use-win backends/csharp/InputInjector.cs `Resolve`):
@@ -216,6 +220,10 @@ class GuiFacts:
     # The call types text or pastes (set by the input-hands view, `core.redline.girdi`): with a payment field in the
     # call's facts it is a money step, whatever the tool is called.
     yazi: bool = False
+    # An acting step (a button, a default-button Enter/Space, an accelerator) in a confirmation surface: a standard or task
+    # dialog / modal owned window that is not a file picker, or the Recycle Bin shell folder (`Okuyucu.onay_penceresi`).
+    # The gate's fast path for ordinary GUI steps still asks the judge here (irreversible destruction is asked first).
+    onay_penceresi: bool = False
     # Part of the call could not be read (an input-hands step whose target is unknown, e.g. a click after a step that
     # moved the focus): whatever else the facts say, the gate also counts an opaque step.
     belirsiz: bool = False
@@ -425,6 +433,12 @@ class Okuyucu:
 
     def iletisim_metni(self, pencere: Pencere) -> str | None:
         return None
+
+    def onay_penceresi(self, pencere: Pencere) -> bool:
+        """Is `pencere` a confirmation surface whose buttons the judge reads (ADR-043: window structure, never its words)?
+        The base knows only the class: a standard dialog / task dialog (`#32770`). `UiaOkuyucu` also reads a modal owned
+        window, rules out file pickers (a shell view inside) and adds the Recycle Bin shell folder (known folder id)."""
+        return pencere is not None and pencere.sinif == _DIYALOG_SINIFI
 
 
 def _uia_errors() -> tuple:
@@ -693,6 +707,61 @@ class UiaOkuyucu(Okuyucu):
     def konsol_bekliyor(self, pencere: Pencere) -> bool:
         t = self._konsol_metni(pencere)
         return t is not None and _istem_son_satir_mi(t)
+
+    def onay_penceresi(self, pencere: Pencere) -> bool:
+        if pencere is None or not pencere.hwnd or sys.platform != "win32":
+            return super().onay_penceresi(pencere)
+        try:
+            if pencere.sinif in _KLASOR_PENCERESI_SINIFLARI:
+                return self._cop_kutusu(pencere)
+            import ctypes
+            from ctypes import wintypes
+
+            u32 = ctypes.windll.user32
+            h = wintypes.HWND(int(pencere.hwnd))
+            owner = u32.GetWindow(h, 4)                                      # GW_OWNER
+            modal = bool(owner) and not u32.IsWindowEnabled(wintypes.HWND(owner))
+            if pencere.sinif != _DIYALOG_SINIFI and not modal:
+                return False
+            return not self._kabuk_gorunumu(int(pencere.hwnd))              # a file picker is not a confirmation
+        except (OSError, AttributeError, ValueError, TypeError):
+            _swallowed()
+            return super().onay_penceresi(pencere)
+
+    @staticmethod
+    def _kabuk_gorunumu(hwnd: int) -> bool:
+        import ctypes
+        from ctypes import wintypes
+
+        u32 = ctypes.windll.user32
+        found = [False]
+        proto = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+        def cb(child, _lp):
+            buf = ctypes.create_unicode_buffer(64)
+            u32.GetClassNameW(child, buf, 64)
+            if buf.value in _KABUK_GORUNUMU_SINIFLARI:
+                found[0] = True
+                return False
+            return True
+
+        u32.EnumChildWindows(wintypes.HWND(hwnd), proto(cb), 0)
+        return found[0]
+
+    def _cop_kutusu(self, pencere: Pencere) -> bool:
+        """The Explorer window shows the Recycle Bin shell folder (its known folder CLSID, not its localized name)."""
+        def fn():
+            import comtypes.client
+
+            shell = comtypes.client.CreateObject("Shell.Application", dynamic=True)
+            wins = shell.Windows()
+            for i in range(int(wins.Count)):
+                w = wins.Item(i)
+                if w is not None and int(w.HWND) == int(pencere.hwnd):
+                    return str(w.Document.Folder.Self.Path or "").casefold().startswith(_COP_KUTUSU_KIMLIGI)
+            return False
+
+        return bool(_bounded(fn, False))
 
     def iletisim_metni(self, pencere: Pencere) -> str | None:
         if pencere is None or pencere.sinif != _DIYALOG_SINIFI:
@@ -1236,6 +1305,12 @@ def _first_field(oges: list) -> Oge | None:
 
 def _finish(d: dict, r: Okuyucu) -> GuiFacts:
     p = d.pop("_p", None)
+    if d.get("isleme") and p is not None and "onay_penceresi" not in d:
+        try:
+            d["onay_penceresi"] = bool(r.onay_penceresi(p))
+        except _UIA_ERRORS:
+            _swallowed()
+            d["onay_penceresi"] = p.sinif == _DIYALOG_SINIFI
     if d.get("isleme") and d.get("iletisim_metni") is None and p is not None:
         try:
             d["iletisim_metni"] = r.iletisim_metni(p)   # yalnız işleme olayında (onay iletişim kutusunun metni)

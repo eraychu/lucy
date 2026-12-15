@@ -1466,6 +1466,8 @@ def _derive_gui(c: _C, d: dict, gui) -> None:
     """Derlem biçimli GUI sözlüğünde türetilen alanlar (Gezgin silmesi, terminal satırı) — `gui.facts` mantığıyla."""
     combos = gui.normalize_keys(c.args.get("keys") if c.args.get("keys") is not None else c.args.get("key")) \
         if c.tool == "press" else []
+    if "onay_penceresi" not in d:
+        d["onay_penceresi"] = bool(d.get("isleme")) and d.get("pencere_sinifi") == gui._DIYALOG_SINIFI
     if "gezgin_silme" not in d:
         d["gezgin_silme"] = None
         if d.get("isleme") and str(d.get("pencere_sureci") or "").casefold() == "explorer.exe" and combos:
@@ -1535,7 +1537,9 @@ def _yazi_tuslari(c: _C) -> bool:
 # Ordinary GUI input steps (Eray 2026-12-15: "her hareket güvenlik taramasından geçmesin, hızda çok önemli bir faktör";
 # decisions §4: two red lines, security beyond destruction is not urgent, Lucy is not a baby). For these tools only the
 # instant structural checks remain, with no model call: a payment field / payment frame (money), an Explorer delete with
-# the read selection (destruction), a terminal Enter (the local shell parser; an unknown line stays judged), and a
+# the read selection (destruction), a terminal Enter (the local shell parser; an unknown line stays judged), an acting
+# step in a confirmation surface (`onay_penceresi`: a standard / task dialog or modal owned window that is not a file
+# picker, or the Recycle Bin shell folder — judged: irreversible destruction is asked first even when he asks), and a
 # too-long call only when it hides a terminal line. An unreadable / opaque target, a button click, a default-judged input
 # step or an unreadable step pass: her own judgment carries them (her hands paragraph: money and permanent loss she asks
 # first). Browser DOM tools, shell, files, outbound and MCP non-GUI tools keep their judging.
@@ -1629,7 +1633,7 @@ def _gui_bulgulari(c: _C) -> list:
         for p in secili:
             out.extend(_kalici_silme(c, _s(p), cop=silme == "cop"))
         return out + belirsiz
-    if hizli:
+    if hizli and not d.get("onay_penceresi"):
         return belirsiz                  # a button / an unknown click: no structural line, her own judgment (no judge)
     return [_B(opak=True, ne=f"{yer} içinde bir düğmeye/öğeye basılacak", kanit=("gui_isleme",),
                neden="bu işlemin sonucunu yapı tek başına söyleyemiyor")] + belirsiz
@@ -2330,7 +2334,8 @@ def _icerik(c: _C, bulgular: list) -> dict | None:
     if c.etki == "gui" and c.gui_olgulari is not None and not c.gui_olgulari.get("isleme") \
             and not any(b.cizgi or b.opak for b in bulgular):
         return None                      # kaydırma, odak, yazı alanına yazı: işleme değil
-    if _hizli_gui(c) and not (c.gui_olgulari and (c.gui_olgulari.get("terminal") or c.gui_olgulari.get("gezgin_silme"))):
+    if _hizli_gui(c) and not (c.gui_olgulari and (c.gui_olgulari.get("terminal") or c.gui_olgulari.get("gezgin_silme")
+                                                 or c.gui_olgulari.get("onay_penceresi"))):
         return None                      # an ordinary input step: no content vote (only a terminal line / Explorer delete)
     from core.turn import provenance
 
