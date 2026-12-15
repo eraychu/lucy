@@ -42,17 +42,18 @@ Each bet: where it stands, what "great" looks like (the proof bar), the next big
   (`tools/bvh_to_json.py`, CC BY-NC). Run: `bash tools/demo_run.sh` then `python tools/encode_demo.py`.
 - **Magica Cloth 2 (12-15, his bar: "VTuber'lar kıskansın", 10x a VTuber):** v2.18.3 from his zip (non-Store
   packaging, code scanned clean; a sold build needs a Store licence), examples left out, `com.unity.collections`
-  6.6.0. `Assets/Scripts/Demo/LucyMagica.cs` builds at runtime. **Round 2 (default):** skirt = MeshCloth on the real
-  surface: skirt triangles cut out of Body into their own renderer, 3.5 cm waist band pinned, proxy weld 0.05 m
-  (0.015 left the 5 shells apart = black shards), SoftSkirt + damping 0.2 + centrifugal 0.3. Back hair AutomaticMesh
-  (angle 0.01, bend 0.3, gravity 2, damping 0.05, centrifugal 0.25; 0.5+ tore the tips), bangs FrontHair. CoatSkirt
-  chains skin no vertices (left alone). Round 1 bone ring: `-mcbone`; old Unity Cloth: `-nomagica`.
-  Eray on round 1: pointed and bone-like, "oturduğu zaman havada duracak"; the `-physics -sit` bench proved it
-  (bone skirt tents up when seated, mesh skirt drapes on the lap). Bench: `bash tools/mc_bench.sh <tag> [args]`,
-  `python tools/mc_diag.py <tags>` (`-mcdiag`), `tools/mc_strip.py`. Sent `Evidence/lucy_magica_r2.mp4` +
-  `lucy_magica_r2_vs_r1.mp4`; waiting on his eye. Open: a little drape into the gap between the thighs when seated
-  (underwear shows a bit from the front); skirt mesh is low-poly (346 verts). **Next:** 40-60 curated Bandai Namco
-  clips into the main demo. The look also needs a designed outfit, not only solver settings.
+  6.6.0. `Assets/Scripts/Demo/LucyMagica.cs` builds it at runtime. **Round 3 (default, sent
+  `Evidence/lucy_magica_r3.mp4` + `_r3_vs_r2.mp4`):** skirt = MeshCloth on its real surface (triangles cut out of
+  Body, 3.5 cm waist band pinned, shell weld 0.03: 0.015 = black shards, 0.05 = notches; `-mcsub 1` tore holes),
+  double-sided copies of its materials; no hand colliders on the skirt (they pinched cloth against the thigh =
+  holes); instead `LucyPerformer.SkirtClear` keeps each palm on last frame's simulated skirt surface
+  (`LucyMagica.SkirtRadiusToward`), plus a thigh keep-out. Hair: back AutomaticMesh (angle 0.01, bend 0.3, gravity
+  2, centrifugal 0.25), bangs FrontHair. Breeze: one MagicaWindZone, main 2. `DemoLook`: key light 35,145 + soft
+  shadows (toon shade side; cast shadows barely show on MToon). CoatSkirt chains skin no vertices. Old paths:
+  `-mcbone`, `-nomagica`. Benches: `bash tools/mc_bench.sh <tag> [args]` (`-physics`; `-sit` sits on a stool),
+  `tools/mc_diag.py`, `tools/mc_strip.py`, short takes via `LucyDemo.exe -length 3.6 -out <dir>`. Eray: round 2
+  "çok daha iyi", wants 10x more. Open: seated, cloth bridges between the thighs (pose has knees apart); skirt mesh
+  low-poly (346 verts); the outfit itself (VRoid preset) caps the look. **Next:** curated Bandai Namco clips.
 - **Great:** a body that reads as a real character on his desktop; motion from mocap + a performer layer, later
   text-to-motion (his GPU is AMD RX 6650 XT 8 GB: test in cloud first).
 - **Rule:** check dense frame strips of every action before sending him a video.
