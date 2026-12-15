@@ -28,6 +28,7 @@ PASS = 0
 _KEYS = ["DEEPSEEK_API_KEY", "GROQ_API_KEY", "GEMINI_API_KEY", "GEMINI_API_KEY2", "GOOGLE_API_KEY", "OPENROUTER_API_KEY",
          "ANTHROPIC_API_KEY", "CLAUDE_API_KEY", "JARVIS_LLM_BRAIN", "DEPLOY_API_KEY"]
 _KEYS += [f"DEPLOY_API_KEY_{i}" for i in range(1, 11)]   # Eray's Deploy keys (.env) must not leak into the fakes
+_KEYS += ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"]   # nor his AWS keys (Bedrock Claude: tests/bedrock_chain_test.py)
 _SAVED = {k: os.environ.get(k) for k in _KEYS}
 
 

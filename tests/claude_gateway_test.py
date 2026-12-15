@@ -129,7 +129,8 @@ def check(cond, msg):
 _ENV_KEYS = (["DEEPSEEK_API_KEY"] + [f"DEEPSEEK_API_KEY_{i}" for i in range(2, 11)]
              + ["GROQ_API_KEY", "GEMINI_API_KEY", "GEMINI_API_KEY2", "GOOGLE_API_KEY", "OPENROUTER_API_KEY",
                 "ANTHROPIC_API_KEY", "CLAUDE_API_KEY", "ANTHROPIC_WORKSPACE_ID", "ANTHROPIC_BASE_URL", "JARVIS_LLM_BRAIN"]
-             + ["DEPLOY_API_KEY"] + [f"DEPLOY_API_KEY_{i}" for i in range(1, 11)])   # Deploy keys stay out of the fakes
+             + ["DEPLOY_API_KEY"] + [f"DEPLOY_API_KEY_{i}" for i in range(1, 11)]   # Deploy keys stay out of the fakes
+             + ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"])   # and AWS (Bedrock) keys
 _SAVED_ENV = {k: os.environ.get(k) for k in _ENV_KEYS}
 ALL_KEYS = {"DEEPSEEK_API_KEY": "x", "GROQ_API_KEY": "x", "GEMINI_API_KEY": "x", "OPENROUTER_API_KEY": "x",
             "ANTHROPIC_API_KEY": "test-key"}

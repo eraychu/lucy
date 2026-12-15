@@ -459,6 +459,7 @@ def _record_cost(provider: str, model: str, usage, purpose: str = ""):
 # Thinking yalnız hız/kota kritik yardımcı amaçlarda (critic/observer/live) kapatılır.
 # `ext` = an extension's brokered utility call (Step 6 S3, ADR-056).
 NO_THINKING_PURPOSES = {"critic", "observer", "live", "understand", "ext", "yasam"}
+DEPLOY_MAX_PURPOSES = frozenset({"summarize", "gunluk"})   # nobody waits for these: Deploy DeepSeek thinks at max
 
 
 def _strip_gemini_extras(messages: list) -> list:
@@ -541,8 +542,16 @@ def _prepare(provider: str, purpose: str, kw: dict) -> dict:
         out["messages"] = _strip_tool_images(_strip_cache_marks(_strip_effort_marks(out["messages"])))
     if provider == "deploy":
         # Deploy's DeepSeek Flash reasons at "high" by default (docs.deploy.com/reasoning): off where the purpose wants no
-        # thinking (a JSON budget would be eaten), low elsewhere for spoken latency.
-        out.setdefault("reasoning_effort", "none" if purpose in NO_THINKING_PURPOSES else "low")
+        # thinking (a JSON budget would be eaten), "max" where nobody waits for the answer (her work, summaries, diary:
+        # Eray 2026-12-15 "deepseek 1214 iyi bir model, maxta kullanabilirsin"; reasoning output is $0.35 per 1M), low
+        # elsewhere for spoken latency.
+        if purpose in NO_THINKING_PURPOSES:
+            effort = "none"
+        elif _is_work(purpose) or purpose in DEPLOY_MAX_PURPOSES:
+            effort = "max"
+        else:
+            effort = "low"
+        out.setdefault("reasoning_effort", effort)
         return out
     if purpose not in NO_THINKING_PURPOSES:
         return out
@@ -893,7 +902,7 @@ def build_chain(purpose: str, model: str | None = None) -> list[tuple[str, str]]
 def _note_served(chain, idx: int, provider: str, model_name: str, purpose: str, request_fault: bool = False) -> None:
     """A non-Claude answer: brain_fallback decides whether it was a Claude failure (Claude-first purpose, free pair).
     `request_fault`: Claude refused THIS request (HTTP 400/413), it was not unavailable: no backup-brain period."""
-    if not is_claude_provider(provider) and not request_fault:
+    if provider != "anthropic" and not request_fault:   # Bedrock too: first-party Claude was not the one answering
         try:
             from core import brain_fallback
             brain_fallback.note_served(provider, model_name, purpose)

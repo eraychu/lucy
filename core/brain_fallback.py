@@ -55,6 +55,11 @@ FREE_CANDIDATES: list[tuple[str, str, str]] = [
 # requests, so his turns keep them.
 _BACKGROUND_FIRST = ("gemini", "groq")
 KEEP_OWN_CHAIN = frozenset({"kirmizi_cizgi"})   # the security judge's chain is not touched
+# Claude on Amazon Bedrock (Eray's AWS credit, 2026-12-15) stands in for first-party Claude where he feels the quality:
+# what she says (chat / tool lane, live lines), her diary and her eyes. Understanding and her background mind stay on
+# Deploy DeepSeek (cheap, fast; understanding eval 1.000 on it). The model is `model_policy.DEFAULT_MODEL["bedrock"]`
+# (env BEDROCK_MODEL): today Sonnet 4.6, the 5.x ids once AWS opens them for his account.
+BEDROCK_PURPOSES = frozenset({"chat", "live", "gunluk", "vision"})
 
 PROBE_SEC = 240.0        # engineering: how soon a backup period first re-checks Claude (one tiny call); doubles per failure
 PROBE_MAX_SEC = 1800.0   # ... up to this (slice 6h)
@@ -201,6 +206,14 @@ def candidates(purpose: str = "chat", now: float | None = None) -> list[tuple[st
 
 
 def label_for(provider: str, model: str) -> str:
+    if provider == "bedrock":   # "eu.anthropic.claude-sonnet-4-6" -> "Claude Sonnet 4.6 (Amazon Bedrock)"
+        from core import model_policy
+
+        fam = model_policy.claude_family(model).replace("claude-", "").split("-")
+        words = [w for w in fam if not w.startswith("v") and not w.isdigit() or len(w) == 1]
+        name = " ".join(w.capitalize() for w in words if not w[:1].isdigit())
+        ver = ".".join(w for w in fam if w.isdigit() and len(w) == 1)
+        return f"Claude {name} {ver} (Amazon Bedrock)".replace("  ", " ")
     for p, m, lab in _candidate_list():
         if (p, m) == (provider, model):
             return lab
@@ -223,12 +236,22 @@ def shape_chain(purpose: str, chain: list[tuple[str, str]]) -> list[tuple[str, s
                 break
             head.append(pair)
         if len(head) == len(chain) and not [p for p in chain if p[0] != "anthropic"]:
-            return chain   # a Claude-only chain (vision: tools/vision.py has its own backup)
+            return chain + _bedrock_tail(purpose)   # a Claude-only chain (vision: tools/vision.py has its own backup)
         tail = candidates(purpose)
-        return head + tail if tail else chain
+        return head + _bedrock_tail(purpose) + tail if tail else chain
     except Exception:  # noqa: BLE001 - shaping must never break a call
         _swallowed()
         return chain
+
+
+def _bedrock_tail(purpose: str) -> list[tuple[str, str]]:
+    """[("bedrock", model)] right after first-party Claude for the purposes Eray hears / reads, when the AWS keys are set."""
+    if purpose not in BEDROCK_PURPOSES or not _has_keys("bedrock"):
+        return []
+    from core import model_policy
+
+    model = str(model_policy.DEFAULT_MODEL.get("bedrock") or "").strip()
+    return [("bedrock", model)] if model else []
 
 
 # ---------------------------------------------------------------- gateway reports
@@ -251,7 +274,8 @@ def note_primary_ok(now: float | None = None) -> None:
 def note_served(provider: str, model: str, purpose: str = "", now: float | None = None) -> None:
     """A free-tail answer for a purpose whose brain is Claude = Claude failed (or is closed) for this call. The gateway
     reports every non-Claude answer; this decides (so a closed Claude key, dropped from the usable chain, still counts)."""
-    if (provider, model) not in [(p, m) for p, m, _l in _candidate_list()] or not _claude_first(purpose):
+    known = provider == "bedrock" or (provider, model) in [(p, m) for p, m, _l in _candidate_list()]
+    if not known or not _claude_first(purpose):   # a Bedrock Claude answer also means first-party Claude was not there
         return
     _load_once()
     t = time.time() if now is None else float(now)

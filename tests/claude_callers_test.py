@@ -259,7 +259,9 @@ def test_vision_amaci_yalniz_claude():
     try:
         env(brain="claude", ANTHROPIC_API_KEY="test-key", OPENROUTER_API_KEY="x")
         # create("vision") bu zinciri dener: Claude düşerse geçit OpenRouter'a geçmez, çağıran bugünkü yola döner.
-        check(gw.build_chain("vision") == [("anthropic", SONNET)], f"geçit zinciri: {gw.build_chain('vision')}")
+        ch = gw.build_chain("vision")
+        # Claude only: first-party, then (with AWS keys) the same family on Bedrock (Eray 2026-12-15); never OpenRouter.
+        check(ch[0] == ("anthropic", SONNET) and all(p in ("anthropic", "bedrock") for p, _m in ch), f"geçit zinciri: {ch}")
     finally:
         restore_env()
 
