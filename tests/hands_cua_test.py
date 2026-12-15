@@ -50,6 +50,7 @@ TOOLS = {"tools": [
     {"name": n, "description": f"{n}. " + "x" * 600, "inputSchema": {
         "type": "object", "$schema": "x", "additionalProperties": False,
         "properties": {"pid": {"type": "integer", "description": "d" * 300}, "window_id": {"type": "integer"},
+                       "session": {"type": "string"},
                        "steps": {"type": "array", "items": {"type": "object", "properties": {
                            "tool": {"type": "string", "description": "zzz"}}}}}}}
     for n in ("list_windows", "list_apps", "launch_app", "get_window_state", "run_steps", "run_script", "invoke_menu",
@@ -417,6 +418,34 @@ def test_shrink_old_reads():
     EX._shrink_reads(msgs)
     check(len(msgs[0]["content"]) < 400 and len(msgs[1]["content"]) == 3000 and len(msgs[2]["content"]) == 3000,
           "only the newest two big reads stay whole")
+
+
+def test_app_built_as_dialog_is_not_a_confirmation():
+    CM = gui.Pencere(surec="charmap.exe", sinif="#32770", baslik="Karakter Eşlem", hwnd=90)
+    cua.BOOK.clear()
+    cua.BOOK.note('window_id=90 pid=9 elements=2 snapshot_id=s00000090\n- [3] Button "Kopyala"\n', {})
+    call = _steps(("click", {"element_token": "s00000090:3"}), wid=90)
+    rd = Reader(CM, {"Kopyala": gui.Oge(rol="dugme", pencere=CM, ad="Kopyala")})
+    old = RC._app_window
+    try:
+        RC._app_window = lambda wid: False
+        check(verdict(call, rd).eylem != "serbest", "a dialog-class window with no app structure is judged")
+        RC._app_window = lambda wid: True
+        k = verdict(call, rd)
+        check(k.eylem == "serbest", f"an app built as a dialog (minimize box, no owner) rides the fast path: {k.eylem}/{k.cizgi}")
+    finally:
+        RC._app_window = old
+
+
+def test_one_driver_session():
+    d, fake, old = fresh_driver()
+    try:
+        cua_run.execute({"tool": "run_script", "args": {"script": "return 1"}})
+        check(fake.calls[-1][1].get("session") == cua_run.SESSION, "run_script rides the hands' session")
+        cua_run.execute({"tool": "list_apps", "args": {}})
+        check("session" not in fake.calls[-1][1] or fake.calls[-1][1]["session"] == cua_run.SESSION, "ok")
+    finally:
+        cua.set_driver(old)
 
 
 # ---------------------------------------------------------------- no-touch input policy

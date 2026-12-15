@@ -77,6 +77,22 @@ def target_window(tool: str, a: dict):
     return None
 
 
+SESSION = "lucy-hands"     # one driver session for every call of the hands: a picture / snapshot is bound to its session
+                           # (a run_script after a get_window_state of another session: "belongs to another session")
+
+
+def _with_session(drv, tool: str, inner: dict) -> dict:
+    if "session" in inner:
+        return inner
+    try:
+        t = next((x for x in drv.tools() if x.get("name") == tool), None)
+        if t and "session" in ((t.get("inputSchema") or {}).get("properties") or {}):
+            return {**inner, "session": SESSION}
+    except Exception:  # noqa: BLE001
+        _swallowed()
+    return inner
+
+
 def execute(args: dict, drv: "cua.Driver | None" = None) -> str:
     tool = str(args.get("tool") or "").strip()
     inner = args.get("args") if isinstance(args.get("args"), dict) else {}
@@ -92,6 +108,7 @@ def execute(args: dict, drv: "cua.Driver | None" = None) -> str:
     if title and _sensitive(title) and tool in ("get_window_state", "get_desktop_state", "zoom"):
         return (f"GİZLİLİK KALKANI AKTİF: hassas bir pencere ('{title.casefold()[:80]}') olduğu için içeriği buluta "
                 "gönderilmedi; bu pencerede iş yapma, Eray'a söyle.")
+    inner = _with_session(drv, tool, inner)
     t0 = time.monotonic()
     r = drv.call(tool, inner)
     with _SLOCK:

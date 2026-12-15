@@ -135,6 +135,22 @@ def _reader(r: gui.Okuyucu, wid) -> gui.Okuyucu:
         return girdi._BILINMEYEN
 
 
+def _app_window(wid) -> bool:
+    """Is this top-level window an application's own window rather than a confirmation surface? Structure only: a window
+    with a minimize / maximize box and no owner can be put in the taskbar and left (Character Map is a `#32770` dialog by
+    class but an app; a "delete this?" box has a close button only). Unreadable = not an app window (stays judged)."""
+    try:
+        import ctypes
+
+        u = ctypes.windll.user32
+        h = int(wid)
+        style = ctypes.c_long(u.GetWindowLongW(h, -16)).value & 0xFFFFFFFF
+        return bool(style & 0x00030000) and not u.GetWindow(h, 4) and bool(u.IsWindowEnabled(h))
+    except Exception:  # noqa: BLE001
+        _swallowed()
+        return False
+
+
 def facts(args: dict | None, r: gui.Okuyucu) -> gui.GuiFacts:
     """Structural facts of one `cua` call (see the module doc). Fail-closed when the call cannot be read."""
     call = args if isinstance(args, dict) else {}
@@ -144,11 +160,15 @@ def facts(args: dict | None, r: gui.Okuyucu) -> gui.GuiFacts:
         d.update(isleme=True, neden="sürücü çağrısı okunamadı (fail-closed)")
         return gui._finish(d, r)
     items = []
+    import dataclasses
+
     for wid, ev in groups:
-        items.append(girdi.from_events(ev, True, _reader(r, wid)))
+        f = girdi.from_events(ev, True, _reader(r, wid))
+        if f.onay_penceresi and wid is not None and _app_window(wid):
+            # an app built as a dialog (class `#32770`) is no confirmation surface: its acting steps are ordinary GUI steps
+            f = dataclasses.replace(f, onay_penceresi=False, iletisim_metni=None)
+        items.append(f)
     out = items[0] if len(items) == 1 else girdi._birlestir(items)
     if len(items) > 1:                    # events of several windows: the judge facts of the first would speak for all
-        import dataclasses
-
         out = dataclasses.replace(out, belirsiz=True)
     return out

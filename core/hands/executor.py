@@ -392,7 +392,7 @@ class Executor:
         rows, tree, hint = [], "", window.casefold()
         from core.hands import cua
 
-        res = cua.get().call("list_windows", {"on_screen_only": True})
+        res = cua.get().call("list_windows", {"on_screen_only": True, "session": cua_run.SESSION})
         wins = [w for w in (res.data.get("windows") or []) if isinstance(w, dict)]
         pick = None
         for w in wins:
