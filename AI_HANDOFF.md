@@ -1,16 +1,33 @@
 # AI_HANDOFF — the board
 
-> Last updated: 2026-12-16 evening (Bet 2: goal bench with films, real mouse, Paint, voice streaming). Board since 2026-12-15. Rewrite it once at session end; keep it one page.
+> Last updated: 2026-12-16 (Codex, computer use). Board since 2026-12-15.
 > Full earlier logs: `docs/archive/AI_HANDOFF_2026-12-15.md` (day log), `docs/archive/AI_HANDOFF_2026-12-15_evening.md`
 > (body details: Unity demo, physics bench, mocap).
 
 ## Opening move for the next session
-**Her brain plans, the hands execute** (Eray 12-16 evening: "en iyi şekilde düzelt ... 7 saniye çok iyi"). Drawing a
-house fails because the plan is made by the weakest model (DeepSeek Flash, thinking off, blind percent coordinates);
-a line script written by a strong model draws the full house (body, red roof, door, two windows) in ONE round, 7-13 s
-(`pk_final.png` in the 12-16 scratch notes). So: Lucy's Sonnet call that picks `ekranda_yap` also writes the drawing
-plan (shapes + percent boxes + colours) in `adimlar`; lean runs it as one batch; the lean look round only confirms.
-Bench `--only T03,U03 --monitor 2 --film` (~$0.3), judge the storyboard against that house. Then read his logs.
+**Measure the whole turn.** Eray wants faster, more effective computer use than by hand. The executor now accepts
+whole drawing plans and names controls on the captured display when ready. Next measure speech end to verified
+outcome, including understanding and planning. Compare with actual manual timings. T03/U03 house geometry and
+the final image still need a live check. No paid calls in this pass. Use medium reasoning for subagents.
+
+### 12-16 Codex changes
+- Windows Calculator, fresh instance, Cua Driver. Three supplied plans (37 × 12, 256 × 256, 7 × 3) each ran in
+  one background batch with independent UIA readback. Median execution with internal verification fell from
+  656 to 219 ms after disabling implicit screenshots on tree reads. 47 button labels read in 66 ms. Reproduce
+  with `python -m tools.lean_bench --run` outside games. Excludes launch, policy, speech and model planning.
+- Local Playwright fixture, open/type/click/enter/back/scroll. Median 3.172 s before, 0.891–0.922 s after.
+  Run `python tests/browser_settle_test.py --bench`. Excludes network, browser launch and model calls.
+- Windows Notepad saved a temporary file from supplied steps in 4.83 s, using a background edit and a foreground
+  save shortcut in two Cua Driver batches. Independent disk readback matched all 18 bytes. No prior-run comparison.
+  Time excludes app launch, speech, planning and the independent disk check.
+- The mixed tool loop runs consecutive read-only calls together and keeps writes in plan order. Partial file
+  batches and failed document outputs stop dependent changes. Verified with two real text inputs, a DOCX reopened
+  for exact paragraph comparison and a ZIP read back byte for byte. The test supplied the model's tool calls.
+- Computer eval records time to a passing independent check. Its wall-clock attribution counts overlapping tool
+  spans once and leaves unmeasured time unattributed.
+- Ported selected work from `sync_cloud_environment_config`. Nested galleries, percentage canvas plans, zoom and
+  window-relative actions. Clean supplied drawing plans return the final picture for Lucy's review. No automatic
+  personal browser attachment, reflex replay, relaxed judge or arbitrary window-title keyword matching.
 
 ## The board
 Each bet: where it stands, what "great" looks like (the proof bar), the next big move.
@@ -55,7 +72,7 @@ Each bet: where it stands, what "great" looks like (the proof bar), the next big
   `message_eray` reached his phone (isolate the whole channel in copies, not only `reach`).
 - **Great:** ≥90% of his real spoken requests done end to end on the first try, each faster than he would do it by hand
   ("benden hızlı"), reported in one line.
-- **Next:** (1) brain plans, hands execute (opening move); (2) web/Blender jobs on the bench (pixel grounding: tree
+- **Next:** (1) measure end-to-end planning (opening move); (2) web/Blender jobs on the bench (pixel grounding: tree
   first, screenshot clicks only where the tree is blind, a look after each pixel click; DSH-format+zoom 77 % on tiny
   icons); (3) muscle memory for verified jobs.
 
@@ -196,8 +213,8 @@ Watching / playing together, her own life, self-improvement, selling-readiness. 
 
 ## Live facts
 - Branch `lucy/anayasa-2026-11-20`; origin `eraychu/lucy` is behind the local branch; push only on his word.
-- Suite 383/3 on 12-16 (roentgen_step3a, net_state, tone_adapt fail on HEAD before the lean commit too: not the
-  hands); lint green.
+- Full suite on 12-16 in the clean worktree passed 390 tests, with one live test skipped, using temporary
+  portability fixes. Five unrelated test edits were left out of the computer-use delivery. Lint passed.
 - **Money:** Anthropic API credit empty. Left: AWS $100 (Bedrock; whether it covers Claude Marketplace use is not yet
   confirmed in Billing; Sonnet 5.x waits on his AWS support case), Deploy ~$104. `claude -p` benches use his Max plan
   (62% weekly by 12-15, resets 12-19); his CLI sign-in expires 12-18..21 (`claude auth login`).

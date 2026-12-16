@@ -1,6 +1,6 @@
 # Eray's decisions — the current record
 
-> Last updated: 2026-12-15 (rewritten as a current-only record; the full history up to this date is
+> Last updated: 2026-12-16 (rewritten as a current-only record; the full history up to 2026-12-15 is
 > `docs/archive/ERAY_VIZYON_VE_KARARLAR_2026-12-15.md`).
 > **Why it exists:** Eray (2026-11-20): "benim amacım net olsun, sonra tekrardan isteklerimi vizyonumu öğretmeyeyim
 > sana" (I want my goal clear, so I don't have to teach you my wishes and vision again). Every decision of his that is
@@ -103,6 +103,11 @@ ships every session, and asks him only about his taste, his money, his red lines
   param yok"); a future brain model is his call (maybe "Sol 6.2").
 
 ## 3. Working mode with Claude
+
+- **Codex (12-16):** Lead architecture and integration, and delegate independent implementation to subagents.
+  Use medium effort by default and high only when the task calls for it. Use relevant installed plugins.
+  Choose methods independently, challenge earlier assumptions and consolidate tests around meaningful outcomes.
+  Today's priority is verified computer work faster and more effective than doing it manually.
 - **Ambition first (12-15, §2.23 of the archive):** "Lucy'yi bok gibi geliştiriyoruz ... yeni oturum açtığım zaman pat
   pat pat gelişim elde edelim ... Claude'un potansiyelini kapatma. Net hedefler verme ... yaratıcılığını serbest
   bırakacak ... geniş, yüksek hedefler ver ... Kısıtlama onu" (we develop Lucy badly; every new session should bring
