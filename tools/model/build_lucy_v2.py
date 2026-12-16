@@ -7,6 +7,7 @@ blender -b --python tools/model/build_lucy_v2.py -- <in.vrm> <out.vrm> <tex_dir>
   pearl strands with crystal drops; a 3D bow over the painted chest bow.
 - Adds a fishbone hair clip (cat tail dropped on Eray's word 12-15),
   a band-aid with a paw print on her left knee, and a small healed scar on her left cheek.
+- Adds the 52 ARKit (perfect-sync) face shape keys on Face, derived from the Fcl_* keys + small procedural ones.
 - New chains get VRMC_springBone springs (names avoid "Skirt"/"Hair" so the Unity demo keeps them).
 World frame after import: Z up, she faces -Y, her left is +X.
 """
@@ -1125,6 +1126,226 @@ paint_scar()
 if INK:
     import ink_lucy
     ink_lucy.run(globals())
+
+# ----------------------------------------------------------------------------- ARKit face keys
+# The 52 ARKit blendshape names (perfect-sync), added on top of the VRoid Fcl_* keys so a face layer can drive
+# fine, asymmetric expressions. Left/Right are HER left/right (+X / -X), like VRoid's _L/_R.
+# Every delta is a function of the rest position (or of an existing Fcl delta), so split/duplicate seam vertices
+# get the same offset and nothing tears. At value 0 a key changes nothing; the Fcl keys are left untouched.
+ARKIT_NAMES = [
+    "eyeBlinkLeft", "eyeLookDownLeft", "eyeLookInLeft", "eyeLookOutLeft", "eyeLookUpLeft", "eyeSquintLeft",
+    "eyeWideLeft", "eyeBlinkRight", "eyeLookDownRight", "eyeLookInRight", "eyeLookOutRight", "eyeLookUpRight",
+    "eyeSquintRight", "eyeWideRight", "jawForward", "jawLeft", "jawRight", "jawOpen", "mouthClose", "mouthFunnel",
+    "mouthPucker", "mouthLeft", "mouthRight", "mouthSmileLeft", "mouthSmileRight", "mouthFrownLeft",
+    "mouthFrownRight", "mouthDimpleLeft", "mouthDimpleRight", "mouthStretchLeft", "mouthStretchRight",
+    "mouthRollLower", "mouthRollUpper", "mouthShrugLower", "mouthShrugUpper", "mouthPressLeft", "mouthPressRight",
+    "mouthLowerDownLeft", "mouthLowerDownRight", "mouthUpperUpLeft", "mouthUpperUpRight", "browDownLeft",
+    "browDownRight", "browInnerUp", "browOuterUpLeft", "browOuterUpRight", "cheekPuff", "cheekSquintLeft",
+    "cheekSquintRight", "noseSneerLeft", "noseSneerRight", "tongueOut",
+]
+
+
+def add_arkit_keys():
+    me = FACE.data
+    kb = me.shape_keys.key_blocks
+    basis_kb = me.shape_keys.reference_key
+    n = len(me.vertices)
+    B = np.empty(n * 3, np.float32)
+    basis_kb.data.foreach_get("co", B)
+    B = B.reshape(n, 3).astype(np.float64)
+    X, Y, Z = B[:, 0], B[:, 1], B[:, 2]
+
+    def fcl(name):
+        k = kb.get(name)
+        if k is None:
+            log("arkit: missing source", name)
+            return np.zeros((n, 3))
+        a = np.empty(n * 3, np.float32)
+        k.data.foreach_get("co", a)
+        return a.reshape(n, 3) - B
+
+    def sstep(e0, e1, v):
+        t = np.clip((v - e0) / (e1 - e0), 0.0, 1.0)
+        return t * t * (3 - 2 * t)
+
+    def blob(c, r):
+        """Smooth ellipsoid falloff: 1 at c, 0 at the ellipsoid surface (C1 at the edge)."""
+        d2 = ((X - c[0]) / r[0]) ** 2 + ((Y - c[1]) / r[1]) ** 2 + ((Z - c[2]) / r[2]) ** 2
+        return np.clip(1 - d2, 0, 1) ** 2
+
+    SIDE_W = 0.003   # 6 mm blend across the midline
+    sideL = sstep(-SIDE_W, SIDE_W, X)[:, None]
+    sideR = 1 - sideL
+    sides = {"Left": sideL, "Right": sideR}
+    sgn = {"Left": 1.0, "Right": -1.0}   # her left is +X
+
+    # face landmarks (rest pose, measured on the VRoid head; mouth slit x +-0.012, z 1.4745)
+    skin = np.zeros(n, bool)
+    mat_of = np.zeros(n, int)
+    for p in me.polygons:
+        for v in p.vertices:
+            mat_of[v] = p.material_index
+    mats = [m.name if m else "" for m in me.materials]
+    for v in range(n):
+        skin[v] = "_SKIN" in mats[mat_of[v]]
+    mouth_c = np.array((0.0, -0.0747, 1.4745))
+    mouth_hw = 0.012
+
+    D = {}
+    A = fcl("Fcl_MTH_A")
+    dzA = A[:, 2]
+    up_w = np.clip(dzA / max(dzA.max(), 1e-6), 0, 1)[:, None]          # upper lip / upper teeth (move up in A)
+    lo_w = np.clip(-dzA / max(-dzA.min(), 1e-6), 0, 1)[:, None]        # lower lip / jaw part (move down in A)
+    near_mouth = blob(mouth_c, (0.026, 0.05, 0.016))[:, None]
+
+    # --- eyes
+    close = fcl("Fcl_EYE_Close")        # Close_L also bends the mouth in this model, so split the clean both-eyes key
+    joy = fcl("Fcl_EYE_Joy")
+    spread = fcl("Fcl_EYE_Spread")
+    for s in ("Left", "Right"):
+        D["eyeBlink" + s] = close * sides[s]
+        D["eyeSquint" + s] = 0.4 * joy * sides[s]
+        D["eyeWide" + s] = spread * sides[s]
+
+    # eye look: rotate iris + highlight about the eye bone, like the VRM bone look-at does
+    ext = ARM.data.vrm_addon_extension.vrm1.look_at
+    ang = {"Out": ext.range_map_horizontal_outer.output_scale, "In": ext.range_map_horizontal_inner.output_scale,
+           "Up": ext.range_map_vertical_up.output_scale, "Down": ext.range_map_vertical_down.output_scale}
+    for k in ang:
+        if not 3.0 < ang[k] < 30.0:
+            ang[k] = 12.0
+    # her iris nearly fills the eye white (3.7 of 4.3 cm tall), so a full ARKit look uses ~60% of the bone range
+    # sideways and ~50% up/down; more pushes the iris under the lids
+    ang = {"Out": ang["Out"] * 0.6, "In": ang["In"] * 0.6, "Up": ang["Up"] * 0.5, "Down": ang["Down"] * 0.5}
+    eye_mats = {i for i, m in enumerate(mats) if "EyeIris" in m or "EyeHighlight" in m}
+    inv = FACE.matrix_world.inverted()
+    for s, bn in (("Left", "J_Adj_L_FaceEye"), ("Right", "J_Adj_R_FaceEye")):
+        grp = FACE.vertex_groups.get(bn)
+        w = np.zeros(n)
+        if grp is not None:
+            gi = grp.index
+            for v in me.vertices:
+                if mat_of[v.index] in eye_mats:
+                    for g in v.groups:
+                        if g.group == gi:
+                            w[v.index] = g.weight
+        piv = np.array(inv @ (ARM.matrix_world @ ARM.data.bones[bn].head_local))
+        rel = B - piv
+        for d, axis, a in (("Out", "Z", sgn[s] * ang["Out"]), ("In", "Z", -sgn[s] * ang["In"]),
+                           ("Up", "X", -ang["Up"]), ("Down", "X", ang["Down"])):
+            R = np.array(Matrix.Rotation(math.radians(a), 3, axis))
+            D["eyeLook%s%s" % (d, s)] = (rel @ R.T - rel) * w[:, None]
+        log("arkit eye", s, "verts", int((w > 0).sum()), "angles", {k: round(v, 1) for k, v in ang.items()})
+
+    # --- jaw
+    D["jawOpen"] = A
+    D["jawForward"] = lo_w * np.array((0, -0.004, 0))
+    D["jawLeft"] = lo_w * np.array((0.004, 0, 0))
+    D["jawRight"] = lo_w * np.array((-0.004, 0, 0))
+    # mouthClose is only meaningful on top of jawOpen (ARKit keeps it <= jawOpen): it cancels the lip opening
+    ell = np.sqrt((X / 0.03) ** 2 + ((Y - mouth_c[1]) / 0.06) ** 2 + ((Z - mouth_c[2]) / 0.022) ** 2)
+    D["mouthClose"] = -A * (1 - sstep(0.8, 1.3, ell))[:, None]
+
+    # --- mouth shapes from VRoid sources
+    D["mouthFunnel"] = fcl("Fcl_MTH_U")
+    D["mouthPucker"] = fcl("Fcl_MTH_Small") + near_mouth * np.array((0, -0.0025, 0))
+    fun, angry, large, mclose = fcl("Fcl_MTH_Fun"), fcl("Fcl_MTH_Angry"), fcl("Fcl_MTH_Large"), fcl("Fcl_MTH_Close")
+    for s in ("Left", "Right"):
+        m = sides[s]
+        D["mouthSmile" + s] = fun * m
+        D["mouthFrown" + s] = angry * m
+        D["mouthStretch" + s] = large * m + blob(mouth_c + (sgn[s] * mouth_hw, 0, 0), (0.012, 0.05, 0.01))[:, None] * np.array((0, 0, -0.0012))
+        D["mouthPress" + s] = mclose * m + blob(mouth_c + (sgn[s] * 0.006, 0, 0), (0.012, 0.05, 0.006))[:, None] * np.array((0, 0.0006, 0))
+        corner = blob(mouth_c + (sgn[s] * mouth_hw, 0.002, 0), (0.009, 0.05, 0.008))[:, None]
+        D["mouthDimple" + s] = corner * np.array((sgn[s] * 0.0012, 0.0025, 0))
+        lipband = (blob(mouth_c + (sgn[s] * 0.007, 0, 0), (0.013, 0.05, 0.012)) * sstep(-sgn[s] * 0.008, sgn[s] * 0.006, X))[:, None]
+        D["mouthUpperUp" + s] = up_w * lipband * np.array((0, 0, 0.003))
+        D["mouthLowerDown" + s] = lo_w * lipband * np.array((0, 0, -0.003))
+    mshift = blob(mouth_c, (0.03, 0.05, 0.016))[:, None]
+    D["mouthLeft"] = mshift * np.array((0.005, 0, 0))
+    D["mouthRight"] = mshift * np.array((-0.005, 0, 0))
+    roll = blob(mouth_c, (0.016, 0.05, 0.006))[:, None]
+    D["mouthRollUpper"] = roll * up_w * np.array((0, 0.0015, -0.0008))
+    D["mouthRollLower"] = roll * lo_w * np.array((0, 0.0015, 0.0008))
+    D["mouthShrugUpper"] = blob(mouth_c + (0, 0, 0.002), (0.022, 0.05, 0.012))[:, None] * np.array((0, -0.0008, 0.0012))
+    chin = blob(mouth_c + (0, 0, -0.012), (0.024, 0.05, 0.02))[:, None]
+    D["mouthShrugLower"] = chin * np.array((0, -0.0015, 0.0025))
+
+    # --- brows
+    bangry, bsor, bsur = fcl("Fcl_BRW_Angry"), fcl("Fcl_BRW_Sorrow"), fcl("Fcl_BRW_Surprised")
+    inner = sstep(0.055, 0.02, np.abs(X))[:, None]
+    outer = sstep(0.028, 0.045, np.abs(X))[:, None]
+    D["browInnerUp"] = bsor * inner
+    for s in ("Left", "Right"):
+        D["browDown" + s] = bangry * sides[s]
+        D["browOuterUp" + s] = bsur * outer * sides[s]
+
+    # --- cheeks / nose (procedural, outward = away from the head's vertical axis)
+    out_dir = np.stack([X, Y + 0.005, np.zeros(n)], 1)
+    out_dir /= np.maximum(np.linalg.norm(out_dir, axis=1, keepdims=True), 1e-6)
+    puff = blob((0.03, -0.065, 1.478), (0.024, 0.04, 0.022)) + blob((-0.03, -0.065, 1.478), (0.024, 0.04, 0.022))
+    D["cheekPuff"] = np.clip(puff, 0, 1)[:, None] * out_dir * 0.0055
+    for s in ("Left", "Right"):
+        cs = blob((sgn[s] * 0.04, -0.06, 1.494), (0.02, 0.04, 0.014))[:, None] * (1 - sstep(1.503, 1.509, Z))[:, None]
+        D["cheekSquint" + s] = cs * np.array((0, -0.0008, 0.003))
+        ns = blob((sgn[s] * 0.006, -0.088, 1.497), (0.011, 0.04, 0.01))[:, None]
+        D["noseSneer" + s] = ns * np.array((sgn[s] * 0.0005, 0, 0.002))
+
+    # --- tongue: the mouth-interior parts that are neither teeth (Fcl_HA_Hide) nor the cavity
+    tongue = np.zeros(n)
+    hide = np.linalg.norm(fcl("Fcl_HA_Hide"), axis=1) > 1e-5
+    bmf = bmesh.new()
+    bmf.from_mesh(me)
+    bmf.verts.ensure_lookup_table()
+    seen, comps = set(), []
+    for v0 in bmf.verts:
+        if v0.index in seen or "FaceMouth" not in mats[mat_of[v0.index]]:
+            continue
+        st, comp = [v0], []
+        seen.add(v0.index)
+        while st:
+            c = st.pop()
+            comp.append(c.index)
+            for e in c.link_edges:
+                o = e.other_vert(c)
+                if o.index not in seen:
+                    seen.add(o.index)
+                    st.append(o)
+        comps.append(comp)
+    bmf.free()
+    cand = [c for c in comps if not hide[c].any()]
+    cand.sort(key=len)
+    tongue_parts = cand[:-1] if len(cand) > 1 else []   # the biggest non-teeth part is the mouth cavity
+    for c in tongue_parts:
+        tongue[c] = 1.0
+    if tongue.any():
+        ty = Y[tongue > 0]
+        tip = sstep(ty.max(), ty.min(), Y) * tongue   # 0 at the back, 1 at the tip
+        D["tongueOut"] = tip[:, None] * np.array((0, -0.011, -0.003))
+    else:
+        D["tongueOut"] = np.zeros((n, 3))
+    log("arkit tongue parts", [len(c) for c in tongue_parts], "of", [len(c) for c in comps])
+
+    made = []
+    for name in ARKIT_NAMES:
+        d = D.get(name)
+        if d is None:
+            d = np.zeros((n, 3))
+        d = np.nan_to_num(np.asarray(d, np.float64))
+        if name in kb:
+            FACE.shape_key_remove(kb[name])
+        k = FACE.shape_key_add(name=name, from_mix=False)
+        k.relative_key = basis_kb
+        k.value = 0.0
+        k.slider_min, k.slider_max = 0.0, 1.0
+        k.data.foreach_set("co", (B + d).astype(np.float32).ravel())
+        mx = float(np.linalg.norm(d, axis=1).max())
+        made.append((name, round(mx * 1000, 2)))
+    me.update()
+    log("arkit keys", len(made), "max mm", made)
+
+
+add_arkit_keys()
 
 # ----------------------------------------------------------------------------- export
 bpy.context.view_layer.update()
