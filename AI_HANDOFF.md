@@ -1,14 +1,12 @@
 # AI_HANDOFF — the board
 
-> Last updated: 2026-12-16 (Codex, computer use). Board since 2026-12-15.
+> Last updated: 2026-12-17 (Codex, branch integration). Board since 2026-12-15.
 > Full earlier logs: `docs/archive/AI_HANDOFF_2026-12-15.md` (day log), `docs/archive/AI_HANDOFF_2026-12-15_evening.md`
 > (body details: Unity demo, physics bench, mocap).
 
 ## Opening move for the next session
-**Measure the whole turn.** Eray wants faster, more effective computer use than by hand. The executor now accepts
-whole drawing plans and names controls on the captured display when ready. Next measure speech end to verified
-outcome, including understanding and planning. Compare with actual manual timings. T03/U03 house geometry and
-the final image still need a live check. No paid calls in this pass. Use medium reasoning for subagents.
+**Measure speech end to verified outcome.** The goal bench now measures text command to independent verification.
+Compare real spoken runs with manual timings. Check long-job recovery and isolated notifications together on a dev copy.
 
 ### 12-16 Codex changes
 - Windows Calculator, fresh instance, Cua Driver. Three supplied plans (37 × 12, 256 × 256, 7 × 3) each ran in
@@ -28,6 +26,9 @@ the final image still need a live check. No paid calls in this pass. Use medium 
 - Ported selected work from `sync_cloud_environment_config`. Nested galleries, percentage canvas plans, zoom and
   window-relative actions. Clean supplied drawing plans return the final picture for Lucy's review. No automatic
   personal browser attachment, reflex replay, relaxed judge or arbitrary window-title keyword matching.
+- The memory writer checks contiguous quotes, stores relevant excerpts and protects lasting facts from temporary
+  updates. The Unity bridge drops superseded speech motions. Both were tested offline or on loopback and await real
+  use. The latest model build script adds ARKit shapes, also awaiting live use.
 
 ## The board
 Each bet: where it stands, what "great" looks like (the proof bar), the next big move.
@@ -48,9 +49,7 @@ Each bet: where it stands, what "great" looks like (the proof bar), the next big
   stays). All built, **not verified** in his use.
 - **Great:** on a blind replay of his real turns she wins over bare Claude every time; a week of his logs has zero
   nonsense lines; she brings up the right past thing unprompted and it lands.
-- **Next:** the memory writer (`memory/learner.py`, `memory/knowledge.py`) still turns passing remarks, misheard names
-  and "right now" events into lasting facts — junk will return. Redesign it around validity/expiry and evidence, not
-  patches. Then a replay-bench round on fresh turns.
+- **Next:** check the revised memory writer on fresh turns for semantic mistakes that literal quote checks cannot detect.
 
 ### Bet 2 — She does his work
 - **Now (12-16 evening):** goal-only bench `--set hedef` (T01-T07) + `--film` storyboards (`tools/bench_film.py`).
@@ -59,25 +58,22 @@ Each bet: where it stands, what "great" looks like (the proof bar), the next big
   Lean hands draw on canvases as one real-input batch, remember gallery items (`data/lean_galleries.json`), see the
   window at native size (DeepSeek grounding halves at 1000 px), never wipe a drawing, hand Lucy the final picture.
   Bench (her whole turn): red rectangle 68 -> 25 s, 2^16 in Calculator 31-49 -> 13 s, note to Ali 63 -> 15-25 s,
-  list sort 159 -> 16.5 s. **House drawing still fails** (roof geometry, plan quality). Bench-verified, not his use.
+  list sort 159 -> 16.5 s. A later Deploy-only run drew and saved the house in 24.30 s, with roof alignment checked
+  against the final picture and the saved PNG independently checked. The last full set passed six of seven tasks.
 - **Measured and rejected 12-16:** native DSH-format hands (`worktree-agent-adba05cf8a7652571`, behind
   `hands.engine`): faster steps, worse plans (Paint 56 s / fail) - not merged. Groq/Gemini free tiers for
   understanding: blocked / overloaded. Leaner understanding output: -0.14 s but 93.9 % - not shipped.
-- **Waiting for Eray's word (not merged):** long jobs as missions (`refs/heads/claude/long-jobs-7b36e0`: GUI hands in
-  missions, resume after crash, model-outage waits, Telegram milestones; live DeepSeek-only run of an 81-province job
-  was in progress, see its handover note); red-line quarantine fix (`refs/heads/claude/affectionate-mendeleev-af1e6c`
-  `139cee7`). Eray: "önce sonucu göster". Long-jobs live run (DeepSeek copy, 65 min, $0.47): crash resume WORKS; open
-  bugs before merging: children write research under `alt/<child>/` but the parent's check looks in its own folder;
-  the same job ran twice (her startup review + a foreground redo); a dev copy polls his real Telegram bot and its
-  `message_eray` reached his phone (isolate the whole channel in copies, not only `reach`).
+- **Long jobs (12-17 integration):** GUI mission steps, crash recovery, provider-outage waits and progress notifications.
+  A previous DeepSeek dev run (81 provinces, 65 min, $0.47) demonstrated crash recovery. Follow-up fixes report child
+  artifacts from their actual folders, deduplicate startup and foreground jobs, and isolate Telegram in dev copies.
 - **Now (12-16 night):** lean hands ON (`hands.lean`, `core/hands/lean.py`, design + measured tables in
   `docs/HANDS_V3_DESIGN.md`). A window job = the window's UIA tree in, short command lines out (DeepSeek 1214, no
   thinking, ~0.7 s), code runs them through the same gate and verifies; Lucy may write the lines herself
   (`ekranda_yap.adimlar`, zero hand calls). Falls back to the full executor (now on the cheap chain, never Sonnet).
   Live bench `--set gunluk` (her whole turn): Notepad append+save 90 s -> 7.4 s, Calculator 13.6 -> 5.6 s, Character
   Map fail -> 6.9 s, Settings 10 -> 7 s; old 3/4, lean 4/4. **Built and bench-verified, not yet seen in his use.**
-- **Open:** Character Map varies by run (6.9 s via lean, or 93 s when the lean line misses and the executor takes
-  over); Paint (pixel drag on a canvas) stays on the executor, 141 s pass / 150 s timeout; a newline written by `set`
+- **Earlier observations:** Character Map varied by run (6.9 s via lean, or 93 s when the lean line missed and the
+  executor took over). An older Paint run took 141 s or timed out at 150 s. A newline written by `set`
   reached Notepad as nothing once in the bench while the same step through `cua_run.execute` keeps it (find the layer).
   Win11 Notepad restores a closed window's tabs: never close a test Notepad by window, close its tabs (the bench now
   does, `computer_eval._close_lucy_tabs`).

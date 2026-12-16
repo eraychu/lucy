@@ -35,7 +35,7 @@ that bar that you can land, propose bolder designs when you see them, and say wh
 
 ## Practical
 - Codex owns architecture, delegation, integration and final verification. Delegate independent implementation
-  and investigation to subagents. Use medium reasoning by default and reserve high reasoning for tasks that
+  and investigation to subagents, including memory work. Use medium reasoning by default and reserve high reasoning for tasks that
   need it. Prefer a relevant installed plugin. Check earlier claims against real behavior.
 - Batch tests by risk. Prefer a direct result check and focused regressions over repeating the suite after every edit.
   Keep the full gate for locked-core changes. Read the actual output.

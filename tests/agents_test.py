@@ -492,8 +492,9 @@ def test_fish_provider():
     sp = S.JarvisSpeaker.__new__(S.JarvisSpeaker)
     sp.provider = "fish"
     sp._fish_block_until = 0.0
-    old_syn = F.synthesize
+    old_syn, old_available = F.synthesize, F.available
     try:
+        F.available = lambda: True
         F.synthesize = lambda text, stop_event=None, **k: b"RIFF" + b"\0" * 40
         wav = sp._try_fish("Merhaba Eray", None)
         check("fish WAV döndürdü", bool(wav) and wav[:4] == b"RIFF")
@@ -515,7 +516,7 @@ def test_fish_provider():
         wav2, retry = sp2._synthesize_attempt("Merhaba", __import__("threading").Event())
         check("yedek sağlayıcıya düşüldü", bool(wav2) and retry is False)
     finally:
-        F.synthesize = old_syn
+        F.synthesize, F.available = old_syn, old_available
 
 
 def test_fish_msgpack():

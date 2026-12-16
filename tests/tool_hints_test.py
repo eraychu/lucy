@@ -92,7 +92,8 @@ def patched(fn, extra=()):
                   patch("core.emotion_sync.push"), patch("core.agents.observer.attach"),
                   patch("core.agent_events.emit"),
                   # the general tool-loop invariants run the screen-tools path; Hands v2 has its own (hands_v2_test)
-                  patch("core.hands.computer_tool.brain_model", return_value=""), *extra):
+                  patch("core.hands.computer_tool.brain_model", return_value=""),
+                  patch("core.hands.computer_tool.enabled", return_value=False), *extra):
             st.enter_context(p)
         save = st.enter_context(patch.object(B, "save_message"))
         st.enter_context(patch.object(BA, "save_message", save))

@@ -104,7 +104,7 @@ ships every session, and asks him only about his taste, his money, his red lines
 
 ## 3. Working mode with Claude
 
-- **Codex (12-16):** Lead architecture and integration, and delegate independent implementation to subagents.
+- **Codex (12-16):** Lead architecture and integration, and delegate independent work to subagents, including memory.
   Use medium effort by default and high only when the task calls for it. Use relevant installed plugins.
   Choose methods independently, challenge earlier assumptions and consolidate tests around meaningful outcomes.
   Today's priority is verified computer work faster and more effective than doing it manually.

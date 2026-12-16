@@ -268,7 +268,8 @@ def _patched(fn):
          patch("core.agents.critic.evaluate"), \
          patch("core.agents.observer.attach"), \
          patch("core.agent_events.emit"), \
-         patch("core.hands.computer_tool.brain_model", return_value=""):   # screen-tools path (Hands v2: hands_v2_test)
+         patch("core.hands.computer_tool.brain_model", return_value=""), \
+         patch("core.hands.computer_tool.enabled", return_value=False):   # screen-tools path (covered separately by Hands tests)
         out = fn()
         return out, save
 

@@ -118,11 +118,18 @@ def test_reads_overlap_only_between_changes_and_keep_model_order():
 
 
 def test_incomplete_file_and_document_work_is_not_success():
+    from core import tool_result
+    from core.agents import critic
+
     for tool, outcome in (("copy_path", "KISMEN: 2 öğe"), ("unzip", "ATLANDI: hiçbir dosya açılmadı"),
                           ("edit_document", "YAZILMADI: hedef var"), ("read_document", "OKUNAMADI: bozuk"),
                           ("write_file", "YAPILMADI — ertelendi"), ("ekranda_yap", "[ekranda_yap] Çizim tuvalde ama eksik")):
         assert chain.skip_text([(tool, outcome)], "zip_paths", {})
         assert not chain.skip_text([(tool, outcome)], "list_dir", {})
+    assert tool_result.is_ok("KISMEN: hikâye", "read_file")
+    assert not critic.call_verified("write_document", "HATA: YAZILDI (doğrulandı): x")
+    assert not critic.call_verified("write_document", "YAZILDI (doğrulandı): PDF (içerik sözcük sözcük karşılaştırılmadı)")
+    assert not critic.call_verified("copy_path", "KOPYALANDI (doğrulandı): x (1 korumalı dosya kopyalanmadı)")
 
 
 def test_a_held_back_step_is_not_a_failed_approach_for_the_effort_ladder():
