@@ -49,7 +49,10 @@ Each bet: where it stands, what "great" looks like (the proof bar), the next big
 - **Waiting for Eray's word (not merged):** long jobs as missions (`refs/heads/claude/long-jobs-7b36e0`: GUI hands in
   missions, resume after crash, model-outage waits, Telegram milestones; live DeepSeek-only run of an 81-province job
   was in progress, see its handover note); red-line quarantine fix (`refs/heads/claude/affectionate-mendeleev-af1e6c`
-  `139cee7`). Eray: "önce sonucu göster".
+  `139cee7`). Eray: "önce sonucu göster". Long-jobs live run (DeepSeek copy, 65 min, $0.47): crash resume WORKS; open
+  bugs before merging: children write research under `alt/<child>/` but the parent's check looks in its own folder;
+  the same job ran twice (her startup review + a foreground redo); a dev copy polls his real Telegram bot and its
+  `message_eray` reached his phone (isolate the whole channel in copies, not only `reach`).
 - **Great:** ≥90% of his real spoken requests done end to end on the first try, each faster than he would do it by hand
   ("benden hızlı"), reported in one line.
 - **Next:** (1) brain plans, hands execute (opening move); (2) web/Blender jobs on the bench (pixel grounding: tree
