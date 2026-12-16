@@ -134,6 +134,7 @@ def test_gateway_short_circuits_while_offline_and_resumes_when_back():
     ns.reset_for_tests()
     gw.reset_for_tests()
     with patch.object(gw, "build_chain", lambda purpose, model=None: [("deepseek", "m1"), ("openrouter", "m2")]), \
+            patch.object(gw, "_healthy_first", lambda c: c), patch.object(gw, "_all_cooling", lambda p: False), \
             patch.object(gw, "_pick", pick), patch.object(gw, "_record", lambda *a, **k: None), \
             patch.object(gw, "_note_served", lambda *a, **k: None), patch.object(gw, "budget_gate", lambda p: None), \
             patch.object(gw.log, "warning", lambda m, *a, **k: logged.append(m)):

@@ -438,12 +438,95 @@ def test_learner_sees_similar_records() -> None:
         check("en yeniler de duruyor", "Dolgu 11" in text)
 
 
+def test_semantic_edge_cases() -> None:
+    """Four offline semantic edge-cases: (a) durum vs lasting update_id, (b) trivial fragment quote,
+    (c) duplicate pet-name/personal-info merging, (d) isolated dev/test DB & system framing guard."""
+    import os
+    from datetime import date
+    from core import data_paths
+    from memory import db as mdb
+    from memory import knowledge
+
+    _, p = _setup()
+    with p:
+        knowledge.initialize_knowledge()
+        today = date(2026, 12, 16)
+        # (a) "Şu anda / bugün" durum with update_id pointing to a kalici record must NOT overwrite the lasting fact
+        perm_id = knowledge.upsert_entity(
+            "Uyku düzeni", "routine", "Eray geceleri 01:00 civarı uyur.",
+            extra_meta={"kind": "kalici", "validity": "kalici", "valid_on": "2026-12-01"},
+        )
+        msg_a = "Normalde 1'de uyurum ama bugün çok yorgunum, şimdi yatacağım."
+        resp_a = {"candidates": [{
+            "kind": "durum", "name": "Uyku düzeni", "type": "state",
+            "text": "Eray bugün çok yorgun ve şimdi yatacak.",
+            "evidence": "bugün çok yorgunum, şimdi yatacağım",
+            "until": "2026-12-16", "update_id": perm_id, "confidence": 0.9,
+        }]}
+        res_a = _learn(_Client(resp_a), msg_a, today=today)
+        check("(a) durum never overwrites lasting fact even with update_id",
+              res_a["status"] == "saved" and res_a["records"][0]["merged"] is False
+              and _meta("Uyku düzeni")[0] == "Eray geceleri 01:00 civarı uyur.")
+
+        # (b) Trivial 1-word fragment (<5 chars) passing literal quote check is rejected
+        msg_b = "Bugün çok yorgunum ama yarın erken kalkacağım."
+        resp_b = {"candidates": [{
+            "kind": "kalici", "name": "Alakasız", "type": "other",
+            "text": "Eray erken kalkar.", "evidence": "ama", "confidence": 0.9,
+        }]}
+        res_b = _learn(_Client(resp_b), msg_b, today=today)
+        check("(b) trivial fragment quote rejected",
+              res_b["status"] == "no_new_info" and any(d["kind"] == "kanıt yetersiz" for d in res_b["dropped"]))
+
+        # (c) Duplicate/conflicting pet-name candidates merge into one record
+        pet_id = knowledge.upsert_entity(
+            "Hitaplar", "relationship", "Eray Lucy'ye aşkım ve kuzum der.",
+            extra_meta={"kind": "kalici", "validity": "kalici", "valid_on": "2026-12-01"},
+        )
+        msg_c = "Bundan sonra sana bebişim de diyeceğim, aşkım."
+        resp_c = {"candidates": [
+            {"kind": "kalici", "name": "Hitaplar", "type": "relationship",
+             "text": "Eray Lucy'ye aşkım, kuzum ve bebişim der.",
+             "evidence": "sana bebişim de diyeceğim", "update_id": pet_id, "confidence": 0.95},
+            {"kind": "kalici", "name": "Hitaplar", "type": "relationship",
+             "text": "Eray Lucy'ye aşkım, kuzum, bebişim ve kedim der.",
+             "evidence": "sana bebişim de diyeceğim, aşkım", "confidence": 0.95},
+        ]}
+        res_c = _learn(_Client(resp_c), msg_c, today=today)
+        with knowledge.connect() as con:
+            cnt = con.execute("SELECT COUNT(*) FROM entities WHERE LOWER(name) LIKE 'hitaplar%'").fetchone()[0]
+        check("(c) duplicate pet-name records merge into one",
+              res_c["status"] == "saved" and all(r["merged"] for r in res_c["records"]) and cnt == 1,
+              f"cnt={cnt} res={res_c}")
+
+    # (d) Isolated dev/test root never resolves to the real repo jarvis.db
+    old_db_env = os.environ.pop(mdb.ENV, None)
+    old_root_env = os.environ.get(data_paths.ROOT_ENV)
+    try:
+        iso_root = Path(tempfile.gettempdir()) / "lucy_iso_mem_check"
+        os.environ[data_paths.ROOT_ENV] = str(iso_root)
+        with patch.object(data_paths, "under_tests", lambda: False):
+            p_iso = mdb.default_path()
+        real_repo_db = (data_paths.BASE_DIR / "memory" / "jarvis.db").resolve()
+        check("(d) isolated root DB stays inside JARVIS_DATA_ROOT",
+              p_iso.resolve() == (iso_root / "memory" / "jarvis.db").resolve() and p_iso.resolve() != real_repo_db,
+              str(p_iso))
+    finally:
+        if old_db_env is not None:
+            os.environ[mdb.ENV] = old_db_env
+        if old_root_env is not None:
+            os.environ[data_paths.ROOT_ENV] = old_root_env
+        else:
+            os.environ.pop(data_paths.ROOT_ENV, None)
+
+
 def main() -> int:
     for fn in (test_no_keyword_gate_model_decides, test_prompt_wording, test_kinds_decide_what_is_written,
                test_evidence_must_be_his_words, test_quote_boundaries_and_sources, test_relation_evidence,
                test_text_shape, test_durum_has_a_horizon, test_merge_not_twin, test_legacy_validity,
                test_withdrawn_not_written_back, test_delete_is_reversible, test_private_only_when_asked,
-               test_profile_excludes_private_and_lapsed, test_learner_sees_similar_records):
+               test_profile_excludes_private_and_lapsed, test_learner_sees_similar_records,
+               test_semantic_edge_cases):
         try:
             fn()
         except Exception as exc:
