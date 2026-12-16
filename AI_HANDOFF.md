@@ -83,8 +83,9 @@ Each bet: where it stands, what "great" looks like (the proof bar), the next big
   arac)`, `tools.local.calisma_klasoru`), the output stays content. (2) `computer_eval` asked with no staged authority:
   bench turns were origin-less, the judges were told no request existed and every `istek` vote was dropped as
   "yargıç yok". It now stages `eray_turn` like the live loop. Test `tests/redline_local_facts_test.py`; offline corpus
-  unchanged (gates 0). Bench re-run of T05 not done. Seen: no first-party Sonnet 5.5 judge tokens on 12-15/16
-  (`data/usage.json`), every verdict came from Deploy 1017.
+  unchanged (gates 0). On 12-17 the integrated branch passed the live system-info case in 14.41 s with Deploy only.
+  Independent disk readback confirmed all three facts. Lucy reported the save accurately, with no approval or
+  quarantine. The run cost $0.005167.
 - **Great:** ≥90% of his real spoken requests done end to end on the first try, each faster than he would do it by hand
   ("benden hızlı"), reported in one line.
 - **Next:** (1) measure end-to-end planning (opening move); (2) web/Blender jobs on the bench (pixel grounding: tree
