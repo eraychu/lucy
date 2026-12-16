@@ -1,14 +1,16 @@
 # AI_HANDOFF — the board
 
-> Last updated: 2026-12-16 night (Bet 2: lean hands shipped). Board since 2026-12-15. Rewrite it once at session end; keep it one page.
+> Last updated: 2026-12-16 evening (Bet 2: goal bench with films, real mouse, Paint, voice streaming). Board since 2026-12-15. Rewrite it once at session end; keep it one page.
 > Full earlier logs: `docs/archive/AI_HANDOFF_2026-12-15.md` (day log), `docs/archive/AI_HANDOFF_2026-12-15_evening.md`
 > (body details: Unity demo, physics bench, mocap).
 
 ## Opening move for the next session
-Read his logs since 12-16 02:30: did he give her window jobs, and how did the lean hands feel? Fix what he felt first.
-Then the biggest felt win left in Bet 2 is her BRAIN around the hands, not the hands: a 5-8 s window job is now ~1.6-2.2
-understanding + 1.4-3.8 Sonnet first call + ~1-2 hands + 0.8-1.9 closing. Next move: the single-brain screen line
-(`docs/HANDS_V3_DESIGN.md` "Next steps" 1) — locked core `brain.py`, so a critic agent reviews the design first.
+**Her brain plans, the hands execute** (Eray 12-16 evening: "en iyi şekilde düzelt ... 7 saniye çok iyi"). Drawing a
+house fails because the plan is made by the weakest model (DeepSeek Flash, thinking off, blind percent coordinates);
+a line script written by a strong model draws the full house (body, red roof, door, two windows) in ONE round, 7-13 s
+(`pk_final.png` in the 12-16 scratch notes). So: Lucy's Sonnet call that picks `ekranda_yap` also writes the drawing
+plan (shapes + percent boxes + colours) in `adimlar`; lean runs it as one batch; the lean look round only confirms.
+Bench `--only T03,U03 --monitor 2 --film` (~$0.3), judge the storyboard against that house. Then read his logs.
 
 ## The board
 Each bet: where it stands, what "great" looks like (the proof bar), the next big move.
@@ -34,23 +36,25 @@ Each bet: where it stands, what "great" looks like (the proof bar), the next big
   patches. Then a replay-bench round on fresh turns.
 
 ### Bet 2 — She does his work
-- **Now (12-16 night):** lean hands ON (`hands.lean`, `core/hands/lean.py`, design + measured tables in
-  `docs/HANDS_V3_DESIGN.md`). A window job = the window's UIA tree in, short command lines out (DeepSeek 1214, no
-  thinking, ~0.7 s), code runs them through the same gate and verifies; Lucy may write the lines herself
-  (`ekranda_yap.adimlar`, zero hand calls). Falls back to the full executor (now on the cheap chain, never Sonnet).
-  Live bench `--set gunluk` (her whole turn): Notepad append+save 90 s -> 7.4 s, Calculator 13.6 -> 5.6 s, Character
-  Map fail -> 6.9 s, Settings 10 -> 7 s; old 3/4, lean 4/4. **Built and bench-verified, not yet seen in his use.**
-- **Open:** Character Map varies by run (6.9 s via lean, or 93 s when the lean line misses and the executor takes
-  over); Paint (pixel drag on a canvas) stays on the executor, 141 s pass / 150 s timeout; a newline written by `set`
-  reached Notepad as nothing once in the bench while the same step through `cua_run.execute` keeps it (find the layer).
-  Win11 Notepad restores a closed window's tabs: never close a test Notepad by window, close its tabs (the bench now
-  does, `computer_eval._close_lucy_tabs`).
+- **Now (12-16 evening):** goal-only bench `--set hedef` (T01-T07) + `--film` storyboards (`tools/bench_film.py`).
+  Real mouse/keys allowed whenever faster (Eray 12-16: there was never a no-touch rule; Skydive is the bar); the gate
+  keeps only a 0.4 s collision guard; pointer/window restore OFF (`cua_input.RESTORE_AFTER`, Eray: it may break jobs).
+  Lean hands draw on canvases as one real-input batch, remember gallery items (`data/lean_galleries.json`), see the
+  window at native size (DeepSeek grounding halves at 1000 px), never wipe a drawing, hand Lucy the final picture.
+  Bench (her whole turn): red rectangle 68 -> 25 s, 2^16 in Calculator 31-49 -> 13 s, note to Ali 63 -> 15-25 s,
+  list sort 159 -> 16.5 s. **House drawing still fails** (roof geometry, plan quality). Bench-verified, not his use.
+- **Measured and rejected 12-16:** native DSH-format hands (`worktree-agent-adba05cf8a7652571`, behind
+  `hands.engine`): faster steps, worse plans (Paint 56 s / fail) - not merged. Groq/Gemini free tiers for
+  understanding: blocked / overloaded. Leaner understanding output: -0.14 s but 93.9 % - not shipped.
+- **Waiting for Eray's word (not merged):** long jobs as missions (`refs/heads/claude/long-jobs-7b36e0`: GUI hands in
+  missions, resume after crash, model-outage waits, Telegram milestones; live DeepSeek-only run of an 81-province job
+  was in progress, see its handover note); red-line quarantine fix (`refs/heads/claude/affectionate-mendeleev-af1e6c`
+  `139cee7`). Eray: "önce sonucu göster".
 - **Great:** ≥90% of his real spoken requests done end to end on the first try, each faster than he would do it by hand
   ("benden hızlı"), reported in one line.
-- **Next:** (1) single-brain screen line: pre-read the target window while he speaks (act only after his sentence
-  ends), her first call holds the tree, she writes the lines, each line runs as it streams, understanding off the
-  critical path; (2) muscle memory: the `skills` table learns only verified jobs, replays with zero model calls;
-  (3) canvas jobs (Paint) in her own seat (Windows child session) or a drag command with element-relative coordinates.
+- **Next:** (1) brain plans, hands execute (opening move); (2) web/Blender jobs on the bench (pixel grounding: tree
+  first, screenshot clicks only where the tree is blind, a look after each pixel click; DSH-format+zoom 77 % on tiny
+  icons); (3) muscle memory for verified jobs.
 
 ### Bet 3 — She sees
 - **Now:** eyes on Bedrock Sonnet 4.6; plan in memory note `screen-watching-plan` (change gate + cheap eye + Sonnet on
@@ -175,6 +179,11 @@ Each bet: where it stands, what "great" looks like (the proof bar), the next big
   `LUCY_CHEAP` = Deploy DeepSeek V4.1 Flash **1214, then 1017** (Eray 12-16: "1214 daha hızlıysa onu kullanalım";
   understanding 1.6 s p50 / 95.1 % vs 1017 2.5 s / 94.3 % on the 263-case corpus). Hands: purpose `eller_yalin` (no
   thinking) and `eller`/`eller_derin` (low) on the cheap chain. Judge chain in `config/agents.json`.
+- **12-16 evening:** a work turn's answer is spoken as it is written (`core/turn/answer_stream.py`; review fixes
+  c8cf4a7; locked B `dialog_loop` touched - live check: status line finishes before the answer, a cough mid-line
+  gives the answer once, ESC mid-answer). An out-of-credit provider stays skipped across starts (Anthropic credit is
+  empty; Bedrock has only Sonnet 4.6 - 5.5 "not available for this account"). Telegram bot @LucykisiselBot paired
+  (`.env`), dev copies never message him.
 - **Great:** one thin core — a single model call with tools (drop the separate understanding call); replies start in
   under a second; spend read as dollars per hour of real use.
 - **Next:** the single-brain screen line (Bet 2 next 1) is the first slice of the thin core.
