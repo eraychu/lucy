@@ -60,12 +60,12 @@ SYSTEM = (
     "click_px x y | dclick_px x y | rclick_px x y — ağaçta olmayan yere pencere yüzdesiyle (0-100) gerçek tıklama. Tek başına yaz; ardından yeni resme bak.\n"
     "drag_px x1 y1 x2 y2 [...] — pencere yüzdesiyle (0-100) serbest sürükleme (3B/CAD görünümü için)\n"
     "zoom x1 y1 x2 y2 — pencerenin o yüzde bölgesini yakınlaştırıp % ızgarasıyla gösterir\n"
-    "drag tuval x1 y1 x2 y2 [x3 y3 ...] — gerçek tuvalde 0-100 yüzdeyle sürükle (0 0 sol üst). "
-    "Örnek: drag tuval 30 20 70 45. Belirli tuval öğesini seçmek için `tuval` yerine N yaz. "
-    "Şekil aracında her drag TEK şekil çizer: kutunun sol üst ve sağ alt köşesi, eni de boyu da sıfır olmasın. "
+    "box tuval x1 y1 x2 y2 — seçili şekil aracının kutusu: sol üst, sağ alt. Her şekil (üçgen dahil) "
+    "yalnız dört sayı alır; şeklin köşelerini listeleme. Örnek: box tuval 30 20 70 45. "
     "Birleşen şekillerde temas eden kenara aynı x veya y değerini ver. Önce ana şekilleri tamamla; yalnızca istenen "
-    "ayrıntıları ekle. Kalem/"
-    "fırçada ikiden çok nokta art arda çizgi olur. Yanlış bir şekli geri al; bitmiş çizimi silme, tuvali temizleme. "
+    "ayrıntıları ekle. Yanlış bir şekli geri al; bitmiş çizimi silme, tuvali temizleme. "
+    "drag tuval x1 y1 x2 y2 [x3 y3 ...] — kalem ya da fırçayla serbest çizgi. Her iki komut da "
+    "tuvalin 0-100 yüzdesiyle işler (0 0 sol üst); belirli bir tuval öğesi için `tuval` yerine N yaz. "
     "Önce aracı/şekli ve rengi seç. Tuvalin konumunu, açık galeriyi ve bekleyen şekli el kendisi halleder. "
     "Bir turdaki bütün drag'ler tek seferde "
     "çizilir, sonra resmi görürsün\n"
@@ -309,7 +309,7 @@ def _int(tok: str) -> int | None:
 
 _PX_CLICKS = {"click_px": "click", "dclick_px": "double_click", "rclick_px": "right_click"}
 _OPS = (set(_CLICKS) | set(_PX_CLICKS)
-        | {"set", "set!", "type", "key", "menu", "scroll", "drag", "drag_px", "zoom", "wait", "check", "done", "fail"})
+        | {"set", "set!", "type", "key", "menu", "scroll", "box", "drag", "drag_px", "zoom", "wait", "check", "done", "fail"})
 
 
 def _pct(x: str) -> float | None:
@@ -418,7 +418,7 @@ def parse(text: str, known: dict | None = None, app: str = "") -> tuple[list[Cmd
                 bad.append(f"'{s[:60]}': yön up/down/left/right")
             else:
                 cmds.append(Cmd("scroll", n, f"{direction} {amount or 3}"))
-        elif op == "drag":
+        elif op in ("box", "drag"):
             sp = rest.strip().split(None, 1)
             tok0 = sp[0].strip("\"'").lower() if sp else ""
             is_canvas = tok0 in ("tuval", "canvas", "*")
@@ -428,11 +428,13 @@ def parse(text: str, known: dict | None = None, app: str = "") -> tuple[list[Cmd
                 n, tail, why = _target(rest, known, act=True)
             nums = [_pct(x) for x in tail.replace(",", " ").split()] if (n is not None or is_canvas) else []
             if n is None and not is_canvas:
-                bad.append(f"'{s[:60]}': {why or 'drag bir hedef ister (N ya da tuval)'}")
+                bad.append(f"'{s[:60]}': {why or 'N ya da tuval gerekli'}")
             elif len(nums) < 4 or any(v is None for v in nums):
                 # one miscounted stroke only loses itself, never the whole drawing batch (bench 12-16: a full house
                 # plan was thrown away three rounds running for one "drag 52 30 48 48")
-                bad.append(f"{SKIPPED}'{s[:60]}': drag N x1 y1 x2 y2 (resimde yüzde, 0-100, çift sayıda)")
+                bad.append(f"{SKIPPED}'{s[:60]}': {op} tuval x1 y1 x2 y2 (0-100 yüzde)")
+            elif op == "box" and (len(nums) != 4 or nums[0] >= nums[2] or nums[1] >= nums[3]):
+                bad.append(f"{SKIPPED}'{s[:60]}': box tuval x1 y1 x2 y2 (sol üst ve sağ alt, dört sayı)")
             else:
                 nums = nums[:len(nums) // 2 * 2]       # a stray odd number: the points before it are the stroke
                 cmds.append(Cmd("drag", n, " ".join(f"{v:g}" for v in nums)))
@@ -959,7 +961,8 @@ class Lean:
 
         return cua_run.window_title(self.wid)
 
-    def run(self, goal: str, window: str, fuse, question: str, on_approval, steps: str = "") -> str | None:
+    def run(self, goal: str, window: str, fuse, question: str, on_approval, steps: str = "",
+            visual: bool = False) -> str | None:
         """The job done -> the report line for Lucy; None -> the full executor takes over (`self.notes` say why).
         `steps`: the command lines Lucy wrote herself (`ekranda_yap.adimlar`) = the first round with NO model call; only a
         line that does not resolve or a check that does not hold brings the lean model in (it sees her lines + the read)."""
@@ -989,7 +992,7 @@ class Lean:
                       f"{shown(self.tree)[:TREE_CHARS]}{gallery_note(self.app, self.first)}")
         # a window with a surface the tree cannot see (a canvas): the model plans the drawing from its picture at once
         # (bench 12-16: blind first rounds spent the job; with the picture a whole house is one batch)
-        pic0 = self._picture(reuse=True) if not steps.strip() and self._blind_surface() else ""
+        pic0 = self._picture(reuse=True) if not steps.strip() and (visual or self._blind_surface()) else ""
         if pic0:
             self.drawing = True
         messages: list = [{"role": "system", "content": SYSTEM},

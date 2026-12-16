@@ -62,6 +62,8 @@ DECLARATION = {"type": "function", "function": {
         "pencere": {"type": "string", "description": "İşin yapılacağı pencerenin başlığından ya da uygulama adından bir parça "
                                                        "(ör. 'Hesap Makinesi', 'lucy_eval_notlar.txt'). Açık pencerede iş varsa HEP ver: "
                                                        "eller pencereyi hazır okuyup işe hemen başlar."},
+        "gorsel": {"type": "boolean", "description": "Çizim veya başka bir piksel düzeni işi görünüyorsa true: "
+                                                   "eller başlamadan pencerenin resmine bakar."},
         "kabuk": {"type": "boolean", "description": "İş bir kabuk komutu da gerektiriyorsa true."}},
         "required": ["gorev"]}}}
 
@@ -69,12 +71,13 @@ DECLARATION = {"type": "function", "function": {
 STEPS_PROPERTY = {"type": "string", "description": (
             "İsteğe bağlı, en hızlısı: adımları kendin yaz, eller model beklemeden hemen yapar. Satır satır: "
             "click \"ad\" | dclick \"ad\" | set \"ad\" metin | type \"ad\" metin | key enter | menu Dosya > Kaydet "
-            "| drag tuval x1 y1 x2 y2 | check \"ad\" ~ beklenen | check title !~ * | check pano ~ metin. \"ad\" "
+            "| box tuval x1 y1 x2 y2 | drag tuval x1 y1 x2 y2 | check \"ad\" ~ beklenen | check title !~ * "
+            "| check pano ~ metin. \"ad\" "
             "öğenin ekrandaki adıdır (rolüyle daraltmak için: Button \"Yedi\"); önündeki ağaçta [N] varsa N de olur. "
             "Pencerenin denetimlerini gördüysen çizim planını burada kur: şekil aracı, renk ve tuval yüzdesi "
             "(0-100, sol üst 0 0, sağ alt 100 100) kutularıyla tek parça yaz (ör. click \"Kahverengi\" / "
-            "click \"Dikdörtgen\" / drag tuval 28 48 72 86). Ağaçta görünüyorsa gerçek adını/numarasını kullan; "
-            "Şekiller sol üst ve sağ alt köşeyle çizilir. "
+            "click \"Dikdörtgen\" / box tuval 28 48 72 86). Ağaçta görünüyorsa gerçek adını/numarasını kullan. "
+            "Şekil aracı için box, serbest çizgi için drag kullan. "
             "Denetimleri görmediysen hedefi ver; el pencereyi okuyup planı kurar. "
             "Açılır galeriyi el bulabilir. Yalnızca istenmişse kaydet. Çizimi dönen son görüntüden kontrol et. "
             "Çizim dışı işlerde sonucu gösteren check ekle. Dolu alana set eski metnin tamamını da içerir. "
@@ -488,7 +491,8 @@ class Executor:
             ln = lean.Lean(self)
             try:
                 with eyes.collecting():
-                    out = ln.run(goal, window, efuse, question, on_approval, steps=str(args.get("adimlar") or ""))
+                    out = ln.run(goal, window, efuse, question, on_approval, steps=str(args.get("adimlar") or ""),
+                                 visual=args.get("gorsel") is True)
             except Exception as exc:  # noqa: BLE001 - the full executor still does the job
                 _swallowed()
                 out = None
