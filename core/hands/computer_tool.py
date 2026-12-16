@@ -295,6 +295,8 @@ HANDS_PARAGRAPH = (
     "sen anlarsın.")
 _SUBS = (("(gerekirse monitor=2)", "(başka monitör: `switch_display`)"),
          ("`see_screen`", "`computer` screenshot"))
+_WINDOW_HINT = ("İş açık bir uygulamanın içindeyse önce `ekranda_yap` ile orada çalış. "
+                "Açık belgenin yolunu kabukta aramadan veya ayrı ekran okumaları yapmadan pencere adını ve hedefi ver.")
 
 
 def hands_text(text: str, executor: bool = False) -> str:
@@ -307,6 +309,8 @@ def hands_text(text: str, executor: bool = False) -> str:
         if _ANCHOR in text and not any(p in text for p in (_ex.LUCY_PARAGRAPH, _ex.LUCY_PARAGRAPH_CUA,
                                                              _ex.LUCY_PARAGRAPH_CUA_STEPS)):
             text = text.replace(_ANCHOR, _ANCHOR + _ex.lucy_paragraph() + "\n", 1)
+        if "[ARAÇ İPUCU]" in text and _WINDOW_HINT not in text:
+            text = text + "\n\n" + _WINDOW_HINT
         return text
     if _LINE_OLD in text and _ANCHOR in text and HANDS_PARAGRAPH not in text:
         text = text.replace(_ANCHOR, _ANCHOR + HANDS_PARAGRAPH + "\n", 1)
@@ -327,9 +331,9 @@ def current() -> Turn | None:
 
 
 def start_turn(brain, wants: bool, *, env: _screen.Env | None = None, model: str | None = None) -> Turn:
-    """The session of one brain turn (`core/brain._ask_impl`): active when the turn has tools and the brain can see."""
+    """Choose the native computer tool and the window executor for this turn."""
     m = (brain_model() if model is None else model) if wants else ""
-    turn = Turn(brain, m, env=env)
+    turn = Turn(brain, m, env=env, standalone_executor=wants and enabled())
     _TL.turn = turn
     return turn
 
@@ -370,7 +374,7 @@ def _shield(title: str) -> str:
 
 
 class Turn:
-    def __init__(self, brain, model: str = "", *, env: _screen.Env | None = None):
+    def __init__(self, brain, model: str = "", *, env: _screen.Env | None = None, standalone_executor: bool = False):
         self.brain = brain
         self.model = model or ""
         self.active = bool(self.model) and declaration_for(self.model) is not None
@@ -385,7 +389,7 @@ class Turn:
         self._pointer_used = False
         self._ocr_pending: list = []
         self._ocr_lock = threading.Lock()
-        self.executor = self.active and _executor_on()
+        self.executor = (self.active or standalone_executor) and _executor_on() and (self.active or _cua_hands())
 
     # ---------------------------------------------------------- request shape
     @property
@@ -418,14 +422,14 @@ class Turn:
     def tools(self, defs: list | None) -> list | None:
         """This turn's tool list: the shared list minus the diet, plus `switch_display` and the computer tool (a new list;
         the shared one is never touched)."""
-        if not self.active or not defs:
+        if not defs or not (self.active or self.executor):
             return defs
         mcp = set(getattr(self.brain, "mcp_tool_names", None) or ())
         hide = DIET | (MCP_DIET & mcp)
         if self.executor:     # her GUI hand is the executor; she keeps her eyes (`see_screen`)
             from core.hands import executor as _ex
 
-            if _cua_hands():     # driver hands: her direct structured tools stay, only the pixel ones go
+            if not self.active or _cua_hands():     # CUA keeps the direct structured tools
                 hide = PIXEL_DIET | (MCP_PIXEL_DIET & mcp)
             kept = [t for t in defs if _tool_name(t) not in hide - {"see_screen"}]
             return kept + [_ex.declaration()]
@@ -434,7 +438,7 @@ class Turn:
 
     def rewrite(self, messages: list) -> None:
         """System texts of the request read as her hands are (see `hands_text`); replaced, not mutated in place."""
-        if not self.active:
+        if not (self.active or self.executor):
             return
         for i, msg in enumerate(messages or ()):
             if not isinstance(msg, dict) or msg.get("role") != "system":
@@ -463,6 +467,11 @@ class Turn:
         """The loop's executor: the computer tool and `switch_display` here, everything else the brain's `_execute_tool`.
         The background OCR of earlier looks is noted first: every gate this call meets sees the screen text she saw."""
         self.flush_ocr()
+        monitor = _screen.capture_monitor()
+        if monitor is not None and name in ("see", "see_screen"):
+            if not monitor:
+                return "YAPILMADI — izin verilen monitör bulunamadı."
+            args = {**(args or {}), "monitor": monitor}
         if self.executor and name == _EXECUTOR_NAME:
             from core.hands import executor as _ex
 
