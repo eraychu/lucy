@@ -57,12 +57,26 @@ def unwrap(text) -> str:
     return re.sub(r"\s*</dis_veri>", "", _VERI_ACILIS.sub("", t, count=1), count=1, flags=re.IGNORECASE)
 
 
+# Only interpret a producer's own status lines. A file or a search hit may contain the same words.
+_FILE_BATCH = frozenset({"make_dir", "move_path", "copy_path", "zip_paths", "unzip"})
+_DOC_OUTPUT = frozenset({"write_document", "edit_document", "make_qr", "save_screenshot", "transcribe_media"})
+
+
 def classify(text, tool: str = "") -> ToolResult:
     """Araç çıktısı → yapısal sonuç. Boş çıktı `empty` sayılır."""
     t = str(text or "")
-    if not unwrap(t).strip():
+    head = unwrap(t).strip()[:120]
+    if not head:
         return ToolResult("empty", t, tool)
-    head = unwrap(t).lstrip()[:120]
+    if tool in _FILE_BATCH and head.startswith(("KISMEN:", "ATLANDI:")):
+        return ToolResult("unverified", t, tool)
+    if tool in _DOC_OUTPUT and head.startswith("YAZILMADI:"):
+        return ToolResult("blocked", t, tool)
+    if tool == "read_document" and head.startswith(("OKUNAMADI:", "SAYFA BULUNAMADI:", "ARALIK ANLAŞILMADI:")):
+        return ToolResult("error", t, tool)
+    if tool == "ekranda_yap" and head.startswith(("[ekranda_yap] Çizim tuvalde ama",
+                                                 "[ekranda_yap] Yapıldı (elin sözü;")):
+        return ToolResult("unverified", t, tool)
     for status, rx in _RULES:
         if rx.search(head):
             return ToolResult(status, t, tool)
