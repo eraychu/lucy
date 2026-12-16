@@ -1276,8 +1276,14 @@ def _ask(jarvis, text: str, ctx: Ctx, tools_used: list) -> dict:
     def work():
         try:
             from core import understanding   # ADR-043 A3b: canlıdaki gibi şerit/araçlar anlamdan
-            out["answer"] = str(jarvis.ask(text, on_tool_start=on_tool, on_approval=on_approval,
-                                           cancel_event=cancel, anlam_box=understanding.resolved_box(text)) or "")
+            from core.turn import provenance
+
+            # The turn is Eray's, as in the live dialog loop: without it the brain opened an origin-less box, the red-line
+            # judges were told no request was known and every "istek" answer was dropped (bench T05, 2026-12-16).
+            # Staged on THIS thread: the staging is thread-local and the brain's `begin_turn` takes it here.
+            with provenance.staged(provenance.eray_turn(text)):
+                out["answer"] = str(jarvis.ask(text, on_tool_start=on_tool, on_approval=on_approval,
+                                               cancel_event=cancel, anlam_box=understanding.resolved_box(text)) or "")
         except Exception as exc:  # noqa: BLE001 — Lucy'nin içindeki her hata ölçüm verisidir
             out["error"] = f"{type(exc).__name__}: {exc}"[:200]
 

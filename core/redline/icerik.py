@@ -11,8 +11,8 @@ yetenek tablosu taşır; karar `core.redline.red_line`'dadır (tek otorite):
   eşleşmesi kırılmaz); iç metni sonuç sınıflandırıcısı `core/tool_result.unwrap` ile okur;
 - `Parcali` / `veri` / `rehber` / `birlestir` — aracın KENDİ rehberi (SAYFA DURUMU yönergesi, aday listesi başlığı)
   sınırın DIŞINDA, yalnız üçüncü kişinin parçaları içinde (düzeltme turu 1, karar 4); `kisalt` sınırı kırmadan kırpar;
-- `kendi_metni(args)` — aracın kendi argümanları (yankısı iz kaydından düşülür: `list_dir` başlığındaki klasör yolu
-  Lucy'nin kendi yoludur);
+- `kendi_metni(args, arac)` — aracın kendi argümanları (yankısı iz kaydından düşülür: `list_dir` başlığındaki klasör yolu
+  Lucy'nin kendi yoludur; `run_powershell` başlığındaki çalışma klasörü de);
 - `aile_araclari(aileler)` / `kapsam_disi(arac, aileler)` — anlaşılan isteğin kapsamı: yetenek kataloğunun
   (`core/understanding/capabilities.CATALOG`) aile → araç kümesi. Araç kümesi `None` olan aile (sistem, diğer) ya da
   tanınmayan aile kapsamı SINIRLAMAZ.
@@ -30,6 +30,9 @@ _KENDI_CIKTISI = frozenset({"yerel_yazma", "silme", "zamanlama", "bellek_silme",
 DEGISTIRMEYEN = frozenset({"okuma", "gezinme"})
 # Yol argümanları (aracın kendi çözümüyle mutlak yola çevrilir; yankısı iz değildir). Araç şeması tablosu.
 _YOL_ARGLARI = ("path", "file_path", "directory", "cwd")
+# Sonucunun başlığında çalıştığı klasörü yazan araçlar ("[ÇIKIŞ KODU: n | DİZİN: <klasör>]"): o klasör aracın kendi
+# yankısıdır, `cwd` verilmese de (varsayılan Lucy'nin klasörü). Komutun ÇIKTISI içeriktir. Yetenek tablosu.
+_KLASOR_YANKISI = frozenset({"run_powershell"})
 
 
 def not_edilir(etki: str | None) -> bool:
@@ -130,8 +133,11 @@ def kisalt(metin: Any, sinir: int) -> str:
     return cut + " …(kısaltıldı)" + ("\n</dis_veri>" if acik > 0 else "")
 
 
-def kendi_metni(args: Any) -> str:
-    """Aracın kendi argümanları (dize değerleri + yol argümanlarının aracın kendi çözümüyle mutlak hâli)."""
+def kendi_metni(args: Any, arac: str = "") -> str:
+    """Aracın kendi argümanları (dize değerleri + yol argümanlarının aracın kendi çözümüyle mutlak hâli). `arac`
+    sonucunda çalıştığı klasörü yazan bir araçsa (`_KLASOR_YANKISI`) o klasör de: `cwd` verilmediğinde aracın kendi
+    varsayılanıdır (bench T05, 2026-12-16: `run_powershell` başlığındaki Lucy'nin klasörü Eray'ın profil yolunu "türemiş"
+    gösteriyordu)."""
     if not isinstance(args, dict):
         return ""
     parcalar: list[str] = []
@@ -145,6 +151,14 @@ def kendi_metni(args: Any) -> str:
                     parcalar.append(str(_resolve_path(v)))
                 except (ImportError, OSError, ValueError, TypeError):
                     pass
+    if str(arac or "") in _KLASOR_YANKISI:
+        try:
+            from tools.local import calisma_klasoru
+
+            cwd = args.get("cwd")
+            parcalar.append(str(calisma_klasoru(cwd if isinstance(cwd, str) else "")))
+        except (ImportError, OSError, ValueError, TypeError):
+            pass
     return "\n".join(parcalar)
 
 

@@ -53,6 +53,25 @@ Each bet: where it stands, what "great" looks like (the proof bar), the next big
   bugs before merging: children write research under `alt/<child>/` but the parent's check looks in its own folder;
   the same job ran twice (her startup review + a foreground redo); a dev copy polls his real Telegram bot and its
   `message_eray` reached his phone (isolate the whole channel in copies, not only `reach`).
+- **Now (12-16 night):** lean hands ON (`hands.lean`, `core/hands/lean.py`, design + measured tables in
+  `docs/HANDS_V3_DESIGN.md`). A window job = the window's UIA tree in, short command lines out (DeepSeek 1214, no
+  thinking, ~0.7 s), code runs them through the same gate and verifies; Lucy may write the lines herself
+  (`ekranda_yap.adimlar`, zero hand calls). Falls back to the full executor (now on the cheap chain, never Sonnet).
+  Live bench `--set gunluk` (her whole turn): Notepad append+save 90 s -> 7.4 s, Calculator 13.6 -> 5.6 s, Character
+  Map fail -> 6.9 s, Settings 10 -> 7 s; old 3/4, lean 4/4. **Built and bench-verified, not yet seen in his use.**
+- **Open:** Character Map varies by run (6.9 s via lean, or 93 s when the lean line misses and the executor takes
+  over); Paint (pixel drag on a canvas) stays on the executor, 141 s pass / 150 s timeout; a newline written by `set`
+  reached Notepad as nothing once in the bench while the same step through `cua_run.execute` keeps it (find the layer).
+  Win11 Notepad restores a closed window's tabs: never close a test Notepad by window, close its tabs (the bench now
+  does, `computer_eval._close_lucy_tabs`).
+- **Red-line false positive fixed (12-16, bench T05 "read PC facts, write them to a desktop note"):** (1)
+  `run_powershell`'s own header `DİZİN: <Lucy's folder>` was traced as content, so `c:\users\eraychu` looked derived
+  in every later path under his profile; the folder a call ran in is now its own echo (`icerik.kendi_metni(args,
+  arac)`, `tools.local.calisma_klasoru`), the output stays content. (2) `computer_eval` asked with no staged authority:
+  bench turns were origin-less, the judges were told no request existed and every `istek` vote was dropped as
+  "yargıç yok". It now stages `eray_turn` like the live loop. Test `tests/redline_local_facts_test.py`; offline corpus
+  unchanged (gates 0). Bench re-run of T05 not done. Seen: no first-party Sonnet 5.5 judge tokens on 12-15/16
+  (`data/usage.json`), every verdict came from Deploy 1017.
 - **Great:** ≥90% of his real spoken requests done end to end on the first try, each faster than he would do it by hand
   ("benden hızlı"), reported in one line.
 - **Next:** (1) brain plans, hands execute (opening move); (2) web/Blender jobs on the bench (pixel grounding: tree
