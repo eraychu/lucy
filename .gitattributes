@@ -2,3 +2,5 @@
 .githooks/* text eol=lf
 *.sh text eol=lf
 *.bat text eol=crlf
+# A running launcher resumes by byte offset, so preserve its original LF bytes.
+jarvisModel.bat text eol=lf
