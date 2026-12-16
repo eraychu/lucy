@@ -635,7 +635,7 @@ class CanvasDrv(FakeDrv):
         args = json.loads(args_json)
         if name == "get_window_state" and args.get("window_id") == 77:
             self.calls.append((name, args))
-            if args.get("tree_format") == "elements":
+            if args.get("tree_format") == "elements" or args.get("include_accessibility_tree") is False:
                 r = FakeResult("read", {"window_bounds": {"x": -800, "y": 0, "width": 800, "height": 600},
                                         "elements": [{"element_token": "s00000041:1", "role": "Pane", "name": "",
                                                       "frame": {"x": -800, "y": 0, "w": 800, "h": 600}}]})
@@ -779,7 +779,8 @@ def test_lines_after_an_opening_click_wait_for_the_new_tree():
     class GalleryDrv(CanvasDrv):
         async def call_tool(self, name, args_json):
             args = json.loads(args_json)
-            if name == "get_window_state" and args.get("window_id") == 77 and args.get("tree_format") != "elements":
+            if (name == "get_window_state" and args.get("window_id") == 77 and args.get("tree_format") != "elements"
+                    and args.get("include_accessibility_tree") is not False):
                 self.calls.append((name, args))
                 return FakeResult(GALLERY_TREE, {"window_id": 77})
             return await super().call_tool(name, args_json)

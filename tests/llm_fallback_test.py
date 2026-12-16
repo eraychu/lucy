@@ -347,6 +347,13 @@ def test_bakiyesiz_anahtar_yeniden_baslatmada_hatirlanir():
         check(not gw._Slot("deepseek", "9", "k" * 30, "http://x").disabled, "süre dolunca bir kez yeniden denenir")
     finally:
         gw._BILLING_RETRY_SEC = eski
+    gw._penalize(gw._Slot("anthropic", "1", "k" * 30, "http://x"), Exception("Your credit balance is too low"))
+    gw.billing_forget("bedrock")
+    check(gw._Slot("anthropic", "1", "k" * 30, "http://x").disabled and gw._Slot("deepseek", "9", "k" * 30, "http://x").disabled,
+          "başka bir sağlayıcının cevap vermesi bakiyesiz anahtarları unutturmaz (12-16: her açılışta ilk yargıç 4-6 sn)")
+    gw.billing_forget("deepseek")
+    check(not gw._Slot("deepseek", "9", "k" * 30, "http://x").disabled and gw._Slot("anthropic", "1", "k" * 30, "http://x").disabled,
+          "cevap veren sağlayıcı yalnız kendi kaydını siler")
     gw.billing_forget()
     check(not gw._Slot("deepseek", "9", "k" * 30, "http://x").disabled, "anahtar kaydedilince unutulur")
 

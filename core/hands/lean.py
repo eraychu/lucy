@@ -910,7 +910,7 @@ class Lean:
             n, _why = resolve(seg, "", known, act=True)
         return n
 
-    def _shot(self):
+    def _shot(self, tree: bool = True):
         """One read of the window with its picture and element frames (the driver keeps it as the frame later pixel
         actions are placed on) -> (BGR image, window->picture scale, window bounds, elements) | "YAPILMADI ..." text."""
         import base64
@@ -926,7 +926,8 @@ class Lean:
         drv = cua.get()
         args = cua_run._with_session(drv, "get_window_state", {
             "pid": self.pid, "window_id": self.wid, "tree_format": "elements", "include_screenshot": True,
-            "max_elements": TREE_MAX})
+            "max_elements": TREE_MAX} if tree else {
+            "pid": self.pid, "window_id": self.wid, "include_accessibility_tree": False})   # a look: picture only
         r = drv.call("get_window_state", args)
         if r.is_error or not r.images:
             return f"YAPILMADI — pencerenin resmi okunamadı: {r.text[:200]}"
@@ -999,7 +1000,7 @@ class Lean:
             for k in range(polls):
                 if k:
                     time.sleep(SETTLE_SEC)
-                shot2 = self._shot()
+                shot2 = self._shot(tree=False)
                 if isinstance(shot2, str):
                     return shot2, False
                 if changed(img, shot2[0], area):

@@ -102,10 +102,16 @@ def _billing_write(d: dict) -> None:
         _swallowed()
 
 
-def billing_forget() -> None:
-    """Forget every remembered "no balance" answer (a key was saved or topped up); live after the next start."""
-    if _billing_load():
-        _billing_write({})
+def billing_forget(provider: str | None = None) -> None:
+    """Forget remembered "no balance" answers: all of them (a key was saved), or only `provider`'s (it just answered).
+    A brain probe that reached Bedrock used to forget Anthropic's record too: every start then paid 4-6 s on the first
+    red-line judge call, which tried the out-of-credit first-party key again (measured 12-16)."""
+    d = _billing_load()
+    if not d:
+        return
+    keep = {k: v for k, v in d.items() if provider is not None and not k.startswith(f"{provider}#")}
+    if keep != d:
+        _billing_write(keep)
 
 
 class _Slot:

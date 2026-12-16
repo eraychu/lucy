@@ -447,7 +447,7 @@ def probe_primary() -> tuple[bool, str]:
                 err = classify(exc)[0]
                 continue
             s.disabled, s.cooldown, s.errors = False, 0.0, 0
-            gw.billing_forget()
+            gw.billing_forget(first[0])        # only the provider that answered; another's empty balance stays known
             return True, ""
         return False, err
     except Exception as exc:  # noqa: BLE001
