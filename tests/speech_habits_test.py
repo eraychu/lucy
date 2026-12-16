@@ -130,6 +130,8 @@ def test_claude_window_is_not_a_rival():
 
 
 def test_persona_wording():
+    from hashlib import sha256
+
     import yaml
 
     raw = yaml.safe_load((ROOT / "config" / "persona.yaml").read_text(encoding="utf-8"))
@@ -143,8 +145,10 @@ def test_persona_wording():
           "yasaklı kalıp listesi yok, farkındalık var")
     check("sonuna ayrı bir iğne, uyarı, öğüt" in flat, "söylenmiş kaygı ya da iğne cevabın ucuna eklenmez")
     check("kısa ve öz olması iyi" in flat and "bir iki cümle yeter" in flat, "his own measure: short and to the point")
-    old = yaml.safe_load((ROOT / "backups" / "persona" / "persona-pre-5a-2026-11-29.yaml").read_text(encoding="utf-8"))
-    check(raw["irade"] == old["irade"], "İrade bloğu dosyada aynen duruyor (istemde değil)")
+    # Pin the full block from the tracked revision that introduced this test (57bd257).
+    irade_digest = sha256(raw["irade"].encode("utf-8")).hexdigest()
+    check(irade_digest == "b0bddbb2c9e704363be866fcb4f41a0227d8fd4d8b34c86b48540183b35174a8",
+          "İrade bloğu dosyada aynen duruyor (istemde değil)")
     check("geri çevirmezsin" in flat and "yaparsın" in flat, "istediğini yapar, söylenebilir ama reddetmez")
     check("kırgınlığın" in flat, "kırgınlığı gerçek ve tonuna yansır")
 
