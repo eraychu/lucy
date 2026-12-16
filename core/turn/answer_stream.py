@@ -1,0 +1,162 @@
+"""A tool-lane round heard while it is written (2026-12-16, "fişek gibi").
+
+Voice turns used to hear the tool lane's final answer only after the whole reply and the whole turn, voiced as one clip by
+the dialog loop: first sound 0.4-2.4 s (median 0.86 s) after the answer existed, against 0.63 s for a chat sentence
+(Eray's 12-12 latency record). Here a tool-loop round streams; each sentence goes to the speaker the moment it is
+complete, with the chat stream's split and cleaning (`_SENTENCE_SPLIT_RE`, `_clean_dsml_leak`, words before a call
+written as text stand, nothing after it).
+
+The brain asks for a voiced round only where nothing needs the whole text first (`brain._ask_impl`): a voice turn, a tool
+already ran this turn (the claim guard never reviews such an answer), and the critic gate would not hold the answer for
+its verdict (`_critic_gate(..., peek=True)`). Everything else keeps the plain call. A round whose text turns out to be a
+preamble to tool calls was heard as a status line (as `on_progress` said it before); the dialog loop closes that stream
+when the tool starts.
+
+`create` returns the same response shape as the plain call (`choices[0].message` with `content`, `tool_calls`,
+`model_dump`), so the loop reads both the same way. Engineering only: no word of hers decides anything here.
+"""
+from __future__ import annotations
+
+from typing import Any, Callable
+
+from core.jarvis_log import swallowed as _swallowed
+
+
+def create(client: Any, request: dict, sink: Callable[[str], Any] | None = None, cancel_event=None) -> tuple[Any, list]:
+    """One tool-loop request -> (response, sentences voiced). `sink` None -> the plain call, nothing voiced."""
+    if sink is None:
+        return client.chat.completions.create(**request), []
+    stream = client.chat.completions.create(**request, stream=True)
+    if hasattr(stream, "choices"):   # a client that answers whole (test doubles, a provider without streams)
+        return stream, []
+    voiced: list[str] = []
+    try:
+        resp, finished = _consume(stream, sink, cancel_event, voiced)
+    finally:
+        _close(stream)
+    if finished and resp.choices[0].finish_reason == "content_filter":
+        return resp, []   # a refusal has no words: the loop's own retry answers, and that answer is voiced by its path
+    if finished or (cancel_event is not None and cancel_event.is_set()):
+        return resp, voiced
+    # The stream broke before its end (the gateway does not retry a stream that already gave words): the plain call keeps
+    # the round whole, else a half reply would read as her final answer and a lost tool call as a job left undone. What
+    # was already heard stays heard (like a status line); the new reply is voiced by the loop's own path.
+    _note(f"akış yarıda kesildi ({len(voiced)} cümle söylenmişti): tur akışsız yeniden istendi")
+    return client.chat.completions.create(**request), []
+
+
+def _consume(stream, sink, cancel_event, voiced: list) -> tuple[Any, bool]:
+    from core.brain import _PARTIAL_DSML_TAIL_RE, _SENTENCE_SPLIT_RE, _SES_KACAK_SINIRI
+    from core.brain_util import _clean_dsml_leak, tool_markup_start
+
+    text: list[str] = []
+    reasoning: list[str] = []
+    calls: dict[int, dict] = {}
+    finish = None
+    meta = {"id": "chatcmpl-stream", "model": "", "created": 0}
+    buf = ""
+    open_ = True          # still voicing: no call written as text, no cancel, under the runaway fuse
+    size = 0
+
+    def say(part: str) -> None:
+        nonlocal size, open_
+        clean = _clean_dsml_leak(part)
+        if not clean:
+            return
+        if size + len(clean) > _SES_KACAK_SINIRI:   # the voice's runaway fuse (as `_voice_short`): text stays, voice stops
+            open_ = False
+            return
+        size += len(clean)
+        sink(clean)
+        voiced.append(clean)
+
+    for chunk in stream:
+        if cancel_event is not None and cancel_event.is_set():
+            break   # stopped: the loop ends the turn right after; nothing more is read or said
+        meta.update({k: getattr(chunk, k) for k in ("id", "model", "created") if getattr(chunk, k, None)})
+        if not chunk.choices:
+            continue
+        choice = chunk.choices[0]
+        finish = getattr(choice, "finish_reason", None) or finish
+        delta = getattr(choice, "delta", None)
+        if delta is None:
+            continue
+        for tc in getattr(delta, "tool_calls", None) or ():
+            _add_call(calls, tc)
+        rc = getattr(delta, "reasoning_content", None)
+        if rc:
+            reasoning.append(rc)
+        piece = getattr(delta, "content", None) or ""
+        if not piece:
+            continue
+        text.append(piece)
+        if not open_:
+            continue
+        buf += piece
+        if tool_markup_start(buf) >= 0:   # a call written as text: the words before it stand, nothing after is said
+            for part in _SENTENCE_SPLIT_RE.split(buf):
+                say(part)
+            buf, open_ = "", False
+            continue
+        if _PARTIAL_DSML_TAIL_RE.search(buf):
+            continue
+        parts = _SENTENCE_SPLIT_RE.split(buf)
+        for part in parts[:-1]:
+            say(part)
+        buf = parts[-1]
+    if open_ and buf and finish is not None and not (cancel_event is not None and cancel_event.is_set()):
+        say(buf)   # the last sentence of a whole reply (a stream that broke off never says its half sentence)
+    content = "" if finish == "content_filter" else "".join(text)   # a refusal has no words (as the plain call)
+    message: dict = {"role": "assistant", "content": content}
+    if calls:
+        message["tool_calls"] = [calls[i] for i in sorted(calls)]
+    if reasoning:
+        message["reasoning_content"] = "".join(reasoning)   # providers that think aloud want it back with the calls
+    return _completion(meta, message, finish), finish is not None
+
+
+def _add_call(calls: dict, tc) -> None:
+    """Tool-call deltas by index: Claude's adapter gives each call whole; OpenAI-style streams give the name first and the
+    arguments in pieces."""
+    idx = getattr(tc, "index", None)
+    idx = len(calls) if idx is None else int(idx)
+    cur = calls.setdefault(idx, {"id": "", "type": "function", "function": {"name": "", "arguments": ""}})
+    if getattr(tc, "id", None):
+        cur["id"] = tc.id
+    fn = getattr(tc, "function", None)
+    if fn is not None:
+        if getattr(fn, "name", None):
+            cur["function"]["name"] = fn.name
+        if getattr(fn, "arguments", None):
+            cur["function"]["arguments"] += fn.arguments
+
+
+_FINISHES = ("stop", "length", "tool_calls", "content_filter", "function_call")
+
+
+def _completion(meta: dict, message: dict, finish) -> Any:
+    from openai.types.chat import ChatCompletion
+
+    if finish not in _FINISHES:   # the schema's values only (a provider's own word would fail validation)
+        finish = "tool_calls" if message.get("tool_calls") else "stop"
+    return ChatCompletion.model_validate({
+        "id": meta["id"] or "chatcmpl-stream", "object": "chat.completion", "created": int(meta["created"] or 0),
+        "model": meta["model"] or "", "choices": [{"index": 0, "finish_reason": finish, "message": message}],
+    })
+
+
+def _close(stream) -> None:
+    fn = getattr(stream, "close", None)
+    if callable(fn):
+        try:
+            fn()
+        except Exception:  # noqa: BLE001 - closing a finished stream never breaks the turn
+            _swallowed()
+
+
+def _note(msg: str) -> None:
+    try:
+        from core.system_log import system_log
+        system_log("warning", "ses_akisi", msg, echo_console=False)
+    except (ImportError, OSError):
+        _swallowed()

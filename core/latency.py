@@ -163,7 +163,27 @@ def audio_started(async_io: bool = False, **spans_ms) -> None:
             if "first_sentence_at_ms" in _marks:   # (no marker and no sentence yet: not known what it was; left unlabelled)
                 _meta["first_audio_kind"] = "answer"
             _marks.update(spans)
+        elif (_t0 is not None and _meta.get("first_audio_kind") == "status" and "answer_audio_at_ms" not in _marks
+              and "first_sentence_at_ms" in _marks):
+            # A work turn's answer sounding while the turn still runs (heard as it is written, core/turn/answer_stream.py),
+            # after its status line: the answer's own sound, as for an answer voiced after the turn.
+            _marks["answer_audio_at_ms"] = round((_now() - _t0) * 1000)
     _drain(background=async_io)
+
+
+def streamed_status() -> None:
+    """Sentences streamed as a work turn's reply turned out to be a status line (their round went on to call tools; the dialog
+    loop closes that stream when the tool starts). Measurement attribution only: the turn's first sound, if it was theirs, is
+    a status line's, and the answer's own first sentence is marked when it comes."""
+    global _status_pending
+    with _LOCK:
+        if _t0 is None:
+            return
+        _marks.pop("first_sentence_at_ms", None)
+        if "first_audio_at_ms" not in _marks:
+            _status_pending = True   # its sound has not started yet: the next sound is that line
+        elif _meta.get("first_audio_kind") == "answer":
+            _meta["first_audio_kind"] = "status"
 
 
 def status_line() -> None:
@@ -262,7 +282,8 @@ def _finish_locked(expect_audio: bool, note: str | None, extra: dict) -> None:
         if note:
             _meta.setdefault("note", note)
         status_first = _meta.get("first_audio_kind") == "status"   # a status line sounded; the answer's sound is still to come
-        if not expect_audio or _meta.get("note") or ("first_audio_at_ms" in _marks and not status_first):
+        heard = "first_audio_at_ms" in _marks and (not status_first or "answer_audio_at_ms" in _marks)   # (or came already)
+        if not expect_audio or _meta.get("note") or heard:
             _flush_locked()
             return
         _awaiting.append({"t0": _t0, "turn": _turn, "meta": dict(_meta), "marks": dict(_marks), "at": _now(),

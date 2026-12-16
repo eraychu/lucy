@@ -98,6 +98,58 @@ def summarize_for_speech(client, text, instruction=None, fallback=None) -> str:
         return safe_fallback
 
 
+def inner_voice(jarvis, kind: str, region: str = "", intensity: float = 0.5, extra: str = "", avoid: str = "",
+                tags: list | None = None) -> str:
+    """Fiziksel temas / spontan an için LLM'den tek kısa iç ses cümlesi üret. Moved out of `core/brain.Jarvis.inner_voice`
+    unchanged (2026-12-16, brain.py size guardrail); the method delegates here. `jarvis`: its `_voice_lock`,
+    `_voice_context` and `_voice_recent`.
+
+    Statik replik YOK. LLM yoksa/başarısızsa boş döner; çağıran susar. `tags` verilirse modelin yazdığı köşeli
+    etiketler (ör. iç sesin isteği `[istek: …]`, Adım 3) temizlenmeden önce buraya eklenir (biçim işi).
+    """
+    from core import brain as _b
+
+    if not jarvis._voice_lock.acquire(blocking=False):
+        return ""
+    try:
+        system, user = jarvis._voice_context(kind, region, intensity, " ".join(x for x in (extra, avoid) if x).strip())
+        from core.llm_gateway import create
+        resp = create(
+            "live",
+            messages=[{"role": "system", "content": system},
+                      {"role": "user", "content": user}],
+            temperature=0.95,
+            max_tokens=_b._SES_KACAK_TOKEN,   # yalnız kaçak sigortası; söz uzunluğu modelin (kısa sınır yok)
+            timeout=6,
+        )
+        choice = resp.choices[0]
+        raw = (choice.message.content or "").strip()
+        cut = getattr(choice, "finish_reason", None) == "length"
+    except Exception:  # noqa: BLE001 - unchanged from the brain method: no line, the caller stays quiet
+        return ""
+    finally:
+        try:
+            jarvis._voice_lock.release()
+        except Exception:  # noqa: BLE001
+            _swallowed()
+    if re.search(r"\[\s*sess[İIiıi]z\s*\]", raw, re.IGNORECASE):
+        return ""
+    if "</think>" in raw:
+        raw = raw.split("</think>")[-1].strip()
+    if tags is not None:
+        tags.extend(re.findall(r"\[[^\[\]\n]{1,200}\]", raw))
+    raw = re.sub(r"\[[^\[\]\n]{1,200}\]" if tags is not None else r"\[[^\[\]\n]{1,80}\]", " ", raw)
+    line = " ".join(str(raw).strip().strip('"“”').split())
+    if cut or len(line) > _b._SES_KACAK_SINIRI:
+        # Söz kelimenin ortasında kesilmez: sigortaya takılan söz son tam cümlede biter.
+        line = _b._trim_to_sentence(line[:_b._SES_KACAK_SINIRI])
+    if not line:
+        return ""
+    # Tekrar kararı + hafızaya yazma tek yerde: core.mind (VoiceGate/RepeatGuard).
+    jarvis._voice_recent.append(line)
+    return line
+
+
 def heard_reply(spoken, cancel_event) -> tuple[str, bool]:
     """(geçmişe yazılacak söylenmiş cevap, tur durduruldu mu) — iptal durumu TEK kez okunur.
 

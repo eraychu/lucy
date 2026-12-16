@@ -48,11 +48,13 @@ def _is_action_tool(name: str) -> bool:
     return _action_scope.is_action_tool(name)
 
 
-def _critic_needless(tid: str, anlam_box=None, used=(), calls=None) -> bool:
+def _critic_needless(tid: str, anlam_box=None, used=(), calls=None, peek: bool = False) -> bool:
     """CT1 B8 (vizyon §19A: kalite kısılmaz, israf kesilir): turun her yan etkili aracı kendi sonucunu doğruladıysa
     ("(doğrulandı)"), beynin çağırdığı her yan etkili araç bu kanıtta varsa, Anlama'nın hedefleri doğrulanmış eylem
     sayısını aşmıyorsa ve gözlemci bu görev için anomali görmediyse denetçi turu israftır → True (atla; ölçüye
-    `critic_skipped` + log). Anlam yoksa ya da kanıt okunamazsa False (denetçi bugünkü gibi çalışır)."""
+    `critic_skipped` + log). Anlam yoksa ya da kanıt okunamazsa False (denetçi bugünkü gibi çalışır).
+    `peek`: the same answer with no side effect (no log, no metric, no journal cleanup): the voiced-round check before a
+    round (`core/turn/answer_stream.py`); the turn's one real ask stays at the loop exit."""
     if not tid:
         return False
     try:
@@ -71,6 +73,8 @@ def _critic_needless(tid: str, anlam_box=None, used=(), calls=None) -> bool:
     except (ImportError, AttributeError, TypeError, ValueError, KeyError, RuntimeError):
         _swallowed()
         return False
+    if peek:
+        return True
     _log.info("[DENETİM] atlandı: doğrulanmış araç sonuçları")
     try:
         from core import metrics as _metrics

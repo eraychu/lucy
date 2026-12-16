@@ -118,7 +118,7 @@ from core.turn import lane as _lane, tool_guard as _tool_guard  # noqa: E402 —
 from core.turn import addenda as _addenda  # noqa: E402 — CT1 B5: iş sürerken Eray'ın eklediği söz
 from core.understanding import turn_facts as _turn_facts  # noqa: E402 — the "heard, not understood" fact is used up at commit
 from core.turn import effort as _effort, advisor as _advisor  # noqa: E402 — think when it matters; advice when stuck
-from core.turn import text_call as _text_call  # noqa: E402 — a tool call written as text
+from core.turn import text_call as _text_call, answer_stream as _answer_stream  # noqa: E402 — a call written as text; a round heard as it is written
 from core.turn import chat_escape as _chat_escape, eyes as _eyes, provenance as _provenance, pull as _pull  # noqa: E402 — chat lane reaches its hands; the look is a picture
 from core.turn import chain as _chain  # noqa: E402 — a round's chained steps: a change after a failed step does not run
 from core.turn import look_ahead as _look_ahead  # noqa: E402 — the look rides with the turn when understanding says "screen"
@@ -305,17 +305,19 @@ def _all_ok(statuses) -> bool:
     return bool(statuses) and all(st == "ok" for st in statuses)
 
 
-def _critic_gate(jarvis, calls, used, cancelled, skip_critic, fast_lane, needs_tools, anlam_box, turn_calls, corrections) -> str:
+def _critic_gate(jarvis, calls, used, cancelled, skip_critic, fast_lane, needs_tools, anlam_box, turn_calls, corrections,
+                 peek=False) -> str:
     """THE one predicate for "does this tool turn's answer meet the critic": "skip" (read/see-only, chat, fast lane, inner
     turn, cancelled) | "verified" (every action self-verified: `_critic_needless`) | "run". Asked once per turn, at the loop
-    exit when the answer is about to be voiced (a turn that will be judged is voiced AFTER the verdict), else after the loop."""
+    exit when the answer is about to be voiced (a turn that will be judged is voiced AFTER the verdict), else after the loop.
+    `peek`: the same verdict without side effects, before a round that may be voiced as it is written (answer_stream)."""
     if not (calls > 0 and not skip_critic and not fast_lane and needs_tools and not cancelled
             and any(_is_action_tool(n) for n in used)):
         return "skip"
     # Step 3: full results as evidence (hands state lines, tools' own stamps); an answer the claim guard had to correct is
     # not evidence-backed -> the critic runs.
     _ev = [(n, r) for n, _a, r in turn_calls] if corrections == 0 else None
-    return "verified" if _critic_needless(getattr(jarvis, "_agent_task_id", ""), anlam_box, used, calls=_ev) else "run"
+    return "verified" if _critic_needless(getattr(jarvis, "_agent_task_id", ""), anlam_box, used, calls=_ev, peek=peek) else "run"
 
 
 def _control_facts(anlam_box, cap_plan=None, have: str = "") -> list[str]:
@@ -688,51 +690,10 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
 
     def inner_voice(self, kind: str, region: str = "", intensity: float = 0.5,
                     extra: str = "", avoid: str = "", tags: list | None = None) -> str:
-        """Fiziksel temas / spontan an için LLM'den tek kısa iç ses cümlesi üret.
+        """Fiziksel temas / spontan an için tek kısa iç ses cümlesi (`core/turn/speech.inner_voice`; davranış aynı)."""
+        from core.turn import speech as _speech
 
-        Statik replik YOK. LLM yoksa/başarısızsa boş döner; çağıran susar. `tags` verilirse modelin yazdığı köşeli
-        etiketler (ör. iç sesin isteği `[istek: …]`, Adım 3) temizlenmeden önce buraya eklenir (biçim işi).
-        """
-        if not self._voice_lock.acquire(blocking=False):
-            return ""
-        try:
-            system, user = self._voice_context(kind, region, intensity,
-                                               " ".join(x for x in (extra, avoid) if x).strip())
-            from core.llm_gateway import create
-            resp = create(
-                "live",
-                messages=[{"role": "system", "content": system},
-                          {"role": "user", "content": user}],
-                temperature=0.95,
-                max_tokens=_SES_KACAK_TOKEN,   # yalnız kaçak sigortası; söz uzunluğu modelin (kısa sınır yok)
-                timeout=6,
-            )
-            choice = resp.choices[0]
-            raw = (choice.message.content or "").strip()
-            cut = getattr(choice, "finish_reason", None) == "length"
-        except Exception:
-            return ""
-        finally:
-            try:
-                self._voice_lock.release()
-            except Exception:
-                _swallowed()
-        if re.search(r"\[\s*sess[İIiıi]z\s*\]", raw, re.IGNORECASE):
-            return ""
-        if "</think>" in raw:
-            raw = raw.split("</think>")[-1].strip()
-        if tags is not None:
-            tags.extend(re.findall(r"\[[^\[\]\n]{1,200}\]", raw))
-        raw = re.sub(r"\[[^\[\]\n]{1,200}\]" if tags is not None else r"\[[^\[\]\n]{1,80}\]", " ", raw)
-        line = " ".join(str(raw).strip().strip('"“”').split())
-        if cut or len(line) > _SES_KACAK_SINIRI:
-            # Söz kelimenin ortasında kesilmez: sigortaya takılan söz son tam cümlede biter.
-            line = _trim_to_sentence(line[:_SES_KACAK_SINIRI])
-        if not line:
-            return ""
-        # Tekrar kararı + hafızaya yazma tek yerde: core.mind (VoiceGate/RepeatGuard).
-        self._voice_recent.append(line)
-        return line
+        return _speech.inner_voice(self, kind, region, intensity, extra=extra, avoid=avoid, tags=tags)
 
     def ask(self, message, *args, **kwargs):
         """Tur girişi: gecikme saati + her çıkış yolunda tur kaydı (asıl iş `_ask_impl`)."""
@@ -1332,10 +1293,16 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                     request["tool_choice"] = "auto" if can_use_tools else "none"
 
                 if _first_resp is not None:   # the typed chat turn's one call (above): no second request
-                    response, _first_resp = _first_resp, None
+                    response, _first_resp, _heard = _first_resp, None, []
                 else:
                     _lat_mark("llm_call")
-                    response = self.client.chat.completions.create(**request)
+                    # Heard as it is written (answer_stream) only where nothing needs the whole text first: a tool ran (no
+                    # claim review) and the critic would not hold the answer for its verdict (peek: no side effect).
+                    _voice = on_sentence is not None and tool_call_count > _pre_calls and _critic_gate(
+                        self, tool_call_count, used_tool_names, _is_cancelled(), skip_critic, fast_lane, needs_tools,
+                        anlam_box, turn_calls, claim_guard.corrections, peek=True) != "run"
+                    response, _heard = _answer_stream.create(self.client, request, on_sentence if _voice else None,
+                                                             cancel_event)
                     _lat_mark("llm_first_done")
                 assistant_message = response.choices[0].message
 
@@ -1373,7 +1340,9 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                     if on_sentence is not None:
                         _gate = _critic_gate(self, tool_call_count, used_tool_names, _is_cancelled(), skip_critic, fast_lane,
                                              needs_tools, anlam_box, turn_calls, claim_guard.corrections)
-                        if _gate == "run":   # voiced after the verdict, once (below): no "done" heard before a rejection
+                        if _heard:   # already heard as it was written; its gate was asked (peek) before the round
+                            spoken = " ".join(_heard)
+                        elif _gate == "run":   # voiced after the verdict, once (below): no "done" heard before a rejection
                             held_voice = True
                         else:
                             spoken = _emit_sentences(answer, on_sentence, cancel_event)
@@ -1383,7 +1352,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                     watcher = threading.Thread(target=_watch_esc, daemon=True)
                     watcher.start()
 
-                if on_progress is not None and assistant_message.content:
+                if on_progress is not None and assistant_message.content and not _heard:   # heard: it was the status line
                     prog = _clean_dsml_leak(assistant_message.content)
                     if prog:
                         _set_status(prog)

@@ -1006,9 +1006,9 @@ def run_voice_mode(jarvis):
                 return False
             if not _gate():
                 return False
-            # Araçlı uzun görevlerin çıktısını cümle cümle okuyup kilitleme; bitince harmanlayıp söyle
-            if mode["tool"]:
-                return
+            # A work turn's answer is heard sentence by sentence too, the moment the brain has it (2026-12-16; it used to be
+            # dropped here and voiced as one clip after the whole turn). In the tool lane the brain hands over only its answer
+            # or a round it streams (core/turn/answer_stream.py); a streamed status line is closed when the tool starts.
             # One line per sentence handed to the speaker from the stream: a turn may end with no `LUCY >` line (it returns
             # nothing) and what she said aloud must still be in the console/log. A distinct label: `LUCY >` is the turn's
             # answer line (the day digest reads it), this is the stream, so her words are never counted twice.
@@ -1069,8 +1069,9 @@ def run_voice_mode(jarvis):
                 speaker.clear_last_interrupt()
             except Exception:
                 _swallowed()
-            if heard and mode["tool"]:
-                # A work turn's cut line was a status line; its answer, voiced by the caller, is what comes next.
+            if heard and mode["tool"] and not state["streamed"]:
+                # A work turn's cut line was a status line; its answer, voiced by the caller, is what comes next. (A cut
+                # answer of a work turn is its stream, `state["streamed"]`: she decides on it below, as on a chat answer.)
                 barge_state.clear("kesilen durum satırı")
                 return True
             from voice.speaker import split_sentences
@@ -1116,9 +1117,24 @@ def run_voice_mode(jarvis):
                 _swallowed()
             speaker.speak(progress_text, block=False)
 
+        stream_lock = threading.Lock()
+
         def on_tool_start(tool_name):
-            """CT1 B1: araç başlarken dolgu bekleme sözü yok (iş kendini anlatmaz; ana cevap gelir)."""
+            """CT1 B1: araç başlarken dolgu bekleme sözü yok (iş kendini anlatmaz; ana cevap gelir). Sentences the brain streamed
+            before a tool starts were a status line (its round went on to call tools, core/turn/answer_stream.py): that
+            stream ends once they are said, so the work's own answer is voiced as its own line, not taken for "already said"
+            (the same close `on_lane` does for a late escalation). Tools of one round may start in parallel: closed once."""
             del tool_name
+            with stream_lock:
+                if not (mode["tool"] and state["streamed"]):
+                    return
+                state["streamed"] = False
+            try:
+                speaker.end_stream()
+                from core import latency
+                latency.streamed_status()   # measurement only: that sound was a status line, not her answer
+            except (ImportError, OSError, RuntimeError, AttributeError, ValueError):
+                _swallowed()
 
         on_approval = _queued_approval(approval_q, approval_pending, cancel_event)   # iş durunca bekleyen onay RET (R13-2)
 
