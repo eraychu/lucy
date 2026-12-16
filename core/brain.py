@@ -63,6 +63,7 @@ def _build_mcp_manager():
 
 
 # Veri blokları ayrı modüllerde (Faz 5); isimler burada aynen erişilebilir.
+from core import brain_exec as _brain_exec  # noqa: E402
 from core.brain_exec import ToolExecutorMixin  # noqa: E402
 from core.brain_context import ContextMixin, CHAT_LANE_LINE, VOICE_TOOL_ANSWER_NOTE  # noqa: E402 — tur istemi (Task 0 ayrıştırması)
 from core.brain_agent import AgentLoopMixin, _critic_needless, _is_action_tool  # noqa: E402 — arka plan ajanı + denetim
@@ -1435,12 +1436,14 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                     return tc.id, res
 
                 batch = list(assistant_message.tool_calls)
-                can_parallel = (
+                arguments = [_safe_tool_args(tc.function.arguments) for tc in batch]
+                tool_call_count += len(batch)
+                legacy_parallel = (
                     len(batch) > 1
-                    and all(not self._needs_approval(tc.function.name, _safe_tool_args(tc.function.arguments)) for tc in batch)
+                    and not _brain_exec._redline_on()
+                    and all(not self._needs_approval(tc.function.name, args) for tc, args in zip(batch, arguments))
                 )
-                if can_parallel:
-                    tool_call_count += len(batch)
+                if legacy_parallel:
                     # Onay kararı grup öncesinde (henüz okunmamış içerikle) verildi; gruptaki dış içerik okuması riskli
                     # yazmayla yarışırsa yazma okumanın köken işaretinden ÖNCE onaysız geçebiliyordu (iş parçacığı
                     # sırası). Okumalar önce biter, riskli araçlar sonra karar verir; sonuç sırası modelinki kalır.
@@ -1452,20 +1455,18 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                     with ThreadPoolExecutor(max_workers=min(4, len(batch))) as pool:
                         for _wave in _waves:
                             _by_tc.update(zip(map(id, _wave), pool.map(_run, _wave)))
-                    tc_results = [_by_tc[id(tc)] for tc in batch]
-                    for tc_id, result_text in tc_results:
-                        messages.append(_eyes.tool_message(tc_id, result_text, tool_images.pop(tc_id, None)))
+                    results = (_by_tc[id(tc)] for tc in batch)
+                elif len(batch) == 1:
+                    results = [_run_one_tc(batch[0])]
                 else:
-                    tc_results = []
-                    for tc in batch:   # a call after the fuse stopped does not run (`fused_call` → YAPILMADI); nor a change after a failed step (chain)
-                        tool_call_count += 1
-                        _skip = _chain.skip_text([(b.function.name, r) for b, (_i, r) in zip(batch, tc_results)], tc.function.name, _safe_tool_args(tc.function.arguments))
-                        tc_id, result_text = (tc.id, _skip) if _skip else _run_one_tc(tc)
-                        tc_results.append((tc_id, result_text))
-                        messages.append(_eyes.tool_message(tc_id, result_text, tool_images.pop(tc_id, None)))
+                    results = _chain.mixed_results(batch, arguments, _run_one_tc, self)
+                tc_results = []
+                for tc_id, result_text in results:
+                    tc_results.append((tc_id, result_text))
+                    messages.append(_eyes.tool_message(tc_id, result_text, tool_images.pop(tc_id, None)))
                 _htv.trim(messages)   # older pictures of this turn become a one-line note (cost; the newest stay)
-                _round = [(tc.function.name, _safe_tool_args(tc.function.arguments), str(res or ""))
-                          for tc, (_i, res) in zip(batch, tc_results)]
+                _round = [(tc.function.name, args, str(res or ""))
+                          for tc, args, (_i, res) in zip(batch, arguments, tc_results)]
                 turn_calls.extend(_round)
                 if skip_critic:
                     _turn_trail.note_inner(_round)
