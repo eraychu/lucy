@@ -49,14 +49,21 @@ def _run() -> None:
                     ws.send(msg)
                     sent += 1
         except Exception:  # noqa: BLE001 - no body running / it closed: wait and retry, never disturb her mind
-            connected = False
-            # what queued while the body was away is stale (a line already spoken): drop it
-            while not _q.empty():
-                try:
-                    _q.get_nowait()
-                except queue.Empty:
-                    break
+            _disconnected()
             time.sleep(3.0)
+
+
+def _disconnected() -> None:
+    global connected
+    with _vm_cv:
+        connected = False
+        _vm["line"] = None
+        _last_state["v"] = ""
+        while True:
+            try:
+                _q.get_nowait()
+            except queue.Empty:
+                break
 
 
 def _ensure() -> None:
@@ -67,16 +74,20 @@ def _ensure() -> None:
             _thread.start()
 
 
-def send(a: dict) -> None:
+def send(a: dict) -> bool:
     if not enabled():
-        return
+        return False
     _ensure()
-    if not connected:
-        return
-    try:
-        _q.put_nowait(json.dumps({"cmd": "actor", "a": a}, ensure_ascii=False))
-    except queue.Full:
-        pass
+    with _vm_cv:
+        if a.get("cmd") in {"say", "hush"}:
+            _vm["line"] = None
+        if not connected:
+            return False
+        try:
+            _q.put_nowait(json.dumps({"cmd": "actor", "a": a}, ensure_ascii=False))
+            return True
+        except queue.Full:
+            return False
 
 
 def state(v: str, gesture: str = "", hold: float = 0.8) -> None:
@@ -86,8 +97,8 @@ def state(v: str, gesture: str = "", hold: float = 0.8) -> None:
     send(d)
 
 
-def say(wav: str, cues: list | None = None, emo: str = "", w: float = 0.4) -> None:
-    send({"cmd": "say", "wav": os.path.abspath(wav), "cues": cues or [], "emo": emo, "w": w})
+def say(wav: str, cues: list | None = None, emo: str = "", w: float = 0.4) -> bool:
+    return send({"cmd": "say", "wav": os.path.abspath(wav), "cues": cues or [], "emo": emo, "w": w})
 
 
 def react(kind: str, k: float = 1.0) -> None:
@@ -146,8 +157,6 @@ def mirror(payload: dict) -> None:
         e = _EMO.get(str(payload.get("value") or ""))
         if e:
             mood(*e)
-    elif t == "posture":
-        _on_posture(str(payload.get("base") or "standing"))
     elif t == "action":
         a = _ACT.get(str(payload.get("id") or ""))
         if a and a[0] == "react":
@@ -173,8 +182,14 @@ def say_bytes(wav_bytes: bytes, emo: str = "") -> None:
     with open(p, "wb") as f:
         f.write(bytes(wav_bytes))
     e = _EMO.get(emo or "", ("", 0.0))
-    say(p, [], e[0], e[1])
-    _voice_motion(p, emo or "")
+    with _vm_cv:
+        if not say(p, [], e[0], e[1]) or not _vm_enabled() or not _vm_supported(wav_bytes):
+            return
+        styles, ratio = _VM_STYLE.get(emo, _VM_DEFAULT)
+        _vm["n"] += 1
+        _vm["line"] = {"id": _vm["n"], "wav": p, "styles": styles, "ratio": ratio}
+        _vm_cv.notify()
+    _vm_start()
 
 
 # ---------------- her voice drives her body ----------------
@@ -184,7 +199,22 @@ _VM_STYLE = {"happy": (["Happy", "Relaxed"], [0.7, 0.3]), "sad": (["Sad", "Relax
              "angry": (["Angry", "Relaxed"], [0.6, 0.4]), "surprised": (["Happy", "Relaxed"], [0.6, 0.4]),
              "shy": (["Happy", "Relaxed"], [0.4, 0.6]), "smug": (["Happy", "Relaxed"], [0.5, 0.5])}
 _VM_DEFAULT = (["Happy", "Relaxed"], [0.5, 0.5])
-_vm = {"p": None, "q": None, "n": 0, "dead": False}
+# One live line even during warmup. Serialize its replacement/cancellation with queuing the
+# corresponding actor commands. No subprocess I/O under this lock: the audio never waits for inference.
+_vm_cv = threading.Condition()
+_vm_start_lock = threading.Lock()
+_vm = {"p": None, "line": None, "n": 0, "dead": False}
+
+
+def _vm_supported(wav_bytes: bytes) -> bool:
+    """voice_motion_server rejects clips under 0.8 seconds. Unity still lip-syncs those clips."""
+    import io
+    import wave
+    try:
+        with wave.open(io.BytesIO(wav_bytes)) as wav:
+            return wav.getnframes() >= 0.8 * wav.getframerate()
+    except (EOFError, wave.Error, ValueError):
+        return False
 
 
 def _vm_enabled() -> bool:
@@ -199,10 +229,15 @@ def _vm_paths():
 
 def _vm_start() -> bool:
     """the gesture model's process (once, lazily); False when it cannot run here"""
-    if _vm["p"] is not None:
-        return _vm["p"].poll() is None
-    if _vm["dead"] or not _vm_enabled():
-        return False
+    with _vm_start_lock:
+        if _vm["dead"] or not _vm_enabled():
+            return False
+        if _vm["p"] is not None and _vm["p"].poll() is None:
+            return True
+        return _vm_launch()
+
+
+def _vm_launch() -> bool:
     py, server, proj = _vm_paths()
     if not (os.path.exists(py) and os.path.exists(server)):
         _vm["dead"] = True
@@ -216,52 +251,54 @@ def _vm_start() -> bool:
     except OSError:
         _vm["dead"] = True
         return False
-    _vm["q"] = queue.Queue(maxsize=8)
-    threading.Thread(target=_vm_writer, name="voice-motion-in", daemon=True).start()
-    threading.Thread(target=_vm_reader, name="voice-motion-out", daemon=True).start()
+    p = _vm["p"]
+    with _vm_cv:
+        _vm_cv.notify_all()   # an old worker waiting when its process died can leave
+    threading.Thread(target=_vm_worker, args=(p,), name="voice-motion", daemon=True).start()
     import atexit
 
     def _end():
-        p = _vm["p"]
-        if p is not None and p.poll() is None:
+        if p.poll() is None:
             p.terminate()
     atexit.register(_end)
     return True
 
 
-def _vm_writer() -> None:
-    p, q = _vm["p"], _vm["q"]
-    while p.poll() is None:
-        req = q.get()
-        if time.monotonic() - req.pop("_at", 0.0) > 20.0:   # a line long spoken: its motion would come too late
-            continue
-        try:
-            p.stdin.write(json.dumps(req) + "\n")
-            p.stdin.flush()
-        except OSError:
-            return
+def _vm_worker(p) -> None:
+    """The server emits ready, then one reply per request. Never queue old audio into its pipe.
 
-
-def _vm_reader() -> None:
-    p = _vm["p"]
+    Unity VoiceMotion.Load replaces the current line if the path differs. Even a matching path
+    can be an old sentence after the wav ring wraps, so require the live request as well.
+    """
+    req = None
     for line in p.stdout:
         try:
             r = json.loads(line)
         except ValueError:
             continue
-        if r.get("ok") and r.get("json"):
-            send({"cmd": "vmotion", "wav": r.get("wav", ""), "json": r["json"]})
-
-
-def _voice_motion(wav: str, emo: str) -> None:
-    if not _vm_enabled() or not _vm_start():
-        return
-    styles, ratio = _VM_STYLE.get(emo, _VM_DEFAULT)
-    _vm["n"] += 1
-    try:
-        _vm["q"].put_nowait({"id": _vm["n"], "wav": wav, "styles": styles, "ratio": ratio, "_at": time.monotonic()})
-    except queue.Full:
-        pass
+        if not isinstance(r, dict):
+            continue
+        with _vm_cv:
+            if p is not _vm["p"]:
+                return
+            if req is None:
+                if not r.get("ready"):
+                    continue
+            elif r.get("id") != req["id"]:
+                continue
+            elif _vm["line"] is req:
+                _vm["line"] = None
+                if r.get("ok") and r.get("json") and r.get("wav") == req["wav"] and _vm_enabled():
+                    send({"cmd": "vmotion", "wav": req["wav"], "json": r["json"]})
+            _vm_cv.wait_for(lambda: p is not _vm["p"] or _vm["line"] is not None)
+            if p is not _vm["p"]:
+                return
+            req = _vm["line"]
+        try:
+            p.stdin.write(json.dumps(req) + "\n")
+            p.stdin.flush()
+        except (OSError, ValueError):
+            return
 
 
 # ---------------- one body on screen ----------------
@@ -323,26 +360,25 @@ def tick(hwnd: int, visible: bool = True, pose: str | None = None, walk_dir: str
     pose = _shell["posture"] or "standing"
     walk = walk_dir if walk_dir in WALK_DIRS else "stop"
     if pose != _shell.get("sent_pose"):
-        _shell["sent_pose"] = pose
-        send({"cmd": "posture", "v": pose})
+        if send({"cmd": "posture", "v": pose}):
+            _shell["sent_pose"] = pose
     if walk != "stop":
         _shell["walk_at"] = now
     if walk != _shell.get("sent_walk"):
-        _shell["sent_walk"] = walk
-        send({"cmd": "loco", "v": walk})
+        if send({"cmd": "loco", "v": walk}):
+            _shell["sent_walk"] = walk
     rect = _win_rect(hwnd) if visible else None
     if rect != _shell["rect"]:
-        _shell["rect"] = rect
-        if rect:
-            send({"cmd": "place", "rect": list(rect)})
+        if not rect or send({"cmd": "place", "rect": list(rect)}):
+            _shell["rect"] = rect
         if walk == "stop" and pose == "standing" and now - _shell.get("walk_at", -9.0) > 1.0:
             _shell["moved_at"] = now           # standing still yet carried (not a walk's last glide): a move it cannot play
     show = bool(rect and visible and pose in UNITY_POSES and rect[2] <= PET_MAX_W
                 and now - _shell["moved_at"] >= STILL_S and _wearing_unity_outfit())
     if show != _shell["show"]:
-        _shell["show"] = show
-        send({"cmd": "show", "v": "on" if show else "off"})
-    _web_avatar(bool(show))
+        if send({"cmd": "show", "v": "on" if show else "off"}):
+            _shell["show"] = show
+    _web_avatar(bool(show and _shell["show"] and _shell["rect"] == rect))
 
 
 UNITY_OUTFIT = os.environ.get("LUCY_UNITY_OUTFIT", "lucy_v2_ink")
