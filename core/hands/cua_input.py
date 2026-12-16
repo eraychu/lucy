@@ -30,6 +30,9 @@ from core.jarvis_log import swallowed as _swallowed
 MAX_WAIT_SEC = 2.0     # engineering: the longest a real input waits for Eray's hands to stop
 IDLE_SEC = 0.4         # engineering: his input must have been quiet this long (a collision guard, not a courtesy pause)
 _POLL = 0.05
+# Eray 12-16: "mouse'umun geri yerine gelmesi işi bozuyor olabilir, şimdilik siktir edelim" - after a real input the
+# pointer and the front window stay where the job left them (putting them back between steps broke the next step).
+RESTORE_AFTER = False
 
 
 # ---------------------------------------------------------------------- what a call asks for
@@ -185,7 +188,7 @@ def after(plan: Plan, name: str, text: str, wid=None) -> str:
     """Book-keeping after a call; returns a note for the caller to append to the result ("" = none)."""
     if not plan.real and _drag_ignored(name, text):
         return NO_EFFECT
-    if plan.real:
+    if plan.real and RESTORE_AFTER:
         try:
             # only when his physical input stayed quiet for the whole call is a moved pointer / window OUR doing
             untouched = eray_idle_for(max(IDLE_SEC, time.monotonic() - plan.t0 + 0.2))

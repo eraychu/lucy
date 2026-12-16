@@ -491,7 +491,13 @@ def test_real_input_gate():
         sent = fake.calls[-1][1]
         check(sent.get("foreground_fallback") is True and sent["steps"][0]["args"]["delivery_mode"] == "foreground",
               f"the real input goes as asked, first time: {sent}")
-        check(moved == [(10, 20)], f"our own pointer move is put back: {moved}")
+        check(moved == [], f"Eray 12-16: the pointer stays where the job left it (no restore): {moved}")
+        CI.RESTORE_AFTER = True
+        moved.clear()
+        seq = iter([(10, 20), (500, 500)])
+        CI.cursor_pos = lambda: next(seq, (500, 500))
+        d.call("run_steps", call)
+        check(moved == [(10, 20)], f"with the switch on, our own pointer move is put back: {moved}")
         # his hands are moving: nothing is injected, a fact for Lucy
         state["idle"] = False
         n = len(fake.calls)
@@ -511,6 +517,7 @@ def test_real_input_gate():
         CI.eray_idle_for = lambda span: next(calls_idle, False)
         d.call("run_steps", call)
         check(moved == [], f"his own movement is never undone: {moved}")
+        CI.RESTORE_AFTER = False
         # bring_to_front needs no prior refusal, only resting hands
         CI.eray_idle_for = lambda span: True
         r = d.call("bring_to_front", {"pid": 9, "window_id": 77})
