@@ -395,6 +395,8 @@ def _judge(cand, message, today):
     evidence = _evidence_quote(cand.get("evidence"), message)
     if not evidence:
         return None, "kanıt onun sözünde yok"
+    if len(_WORD.findall(evidence)) < 2 and len(evidence.strip()) < 5:
+        return None, "kanıt yetersiz"
     try:
         confidence = min(1.0, max(0.0, float(cand.get("confidence"))))
     except (TypeError, ValueError):
