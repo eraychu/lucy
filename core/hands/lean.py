@@ -59,8 +59,9 @@ SYSTEM = (
     "scroll N down 3\n"
     "drag N x1 y1 x2 y2 [x3 y3 ...] — N'deki resmin (tuval) üstünde gerçek fareyle sürükler; yüzde (0-100, 0 0 sol "
     "üst köşe). Şekil aracında (dikdörtgen, üçgen, oval ...) her drag TEK şekil çizer ve yalnız iki nokta alır: şeklin "
-    "kutusunun sol üst ve sağ alt köşesi (üçgen çatı: drag N 30 20 70 45). Kalem/fırçada ikiden çok nokta art arda çizgi "
-    "olur. Önce aracı/şekli ve rengi seç. Tuvalin kendi öğesi yoksa (Paint) onu tutan en büyük Pane'i ver; resmin "
+    "kutusunun sol üst ve sağ alt köşesi, eni de boyu da sıfır olmasın (üçgen çatı: drag N 30 20 70 45). Kalem/"
+    "fırçada ikiden çok nokta art arda çizgi olur. Yanlış bir şekli geri al; bitmiş çizimi silme, tuvali temizleme. "
+    "Önce aracı/şekli ve rengi seç. Tuvalin kendi öğesi yoksa (Paint) onu tutan en büyük Pane'i ver; resmin "
     "yerini, açık kalan galeriyi ve bekleyen şekli el kendisi halleder. Bir turdaki bütün drag'ler tek seferde "
     "çizilir, sonra resmi görürsün\n"
     "wait 300         — milisaniye; yalnız uygulamanın açması gereken bir şey için\n"
@@ -70,7 +71,8 @@ SYSTEM = (
     "check title ~ metin | check title !~ *   — pencere başlığı (kaydedilince * kalkar)\n"
     "check pano ~ metin — panoya kopyalanan (kopyalama işlerinde)\n"
     "fail neden       — iş bu pencerede yapılamıyorsa ya da para harcatacak/veriyi kalıcı silecekse\n"
-    "Kurallar: Önceden bildiğin bütün adımları hemen yaz; araya okuma koyma. Sonda işin bittiğini kanıtlayan en az bir "
+    "Kurallar: Önceden bildiğin bütün adımları hemen yaz; araya okuma koyma. Bir çizimi parça parça değil, ilk "
+    "yanıtta bütün parçalarıyla yaz: her parça için şekil/araç, renk ve drag, sonunda kaydet ve check. Sonda işin bittiğini kanıtlayan en az bir "
     "`check` olsun ve işin DEĞİŞTİRDİĞİ bir şeyi göstersin: işten önce de doğru olan bir check (bir düğmenin adı) "
     "kanıt sayılmaz. Ağaçta öğesi olan düğme, menü ve alan UIA ile anında olur, fare oynamaz; ağacın görmediği yer "
     "(tuval) gerçek fareyle çizilir. Kısayol tuşu sessiz gider ve bazı uygulamalar onu yok sayar: kaydetmek, kopyalamak "
@@ -90,6 +92,7 @@ CLIP = -1                 # a `check pano ~ …` names the clipboard, not a row
 _QUOTE = re.compile(r'(?<!\\)"')
 READ_ONLY = -100          # rows with no [N] in the read: checks only (keys -100, -101, ...)
 _PLAIN = re.compile(r'^\s*-\s+([A-Za-z]\w*)(?:\s+"((?:[^"\\]|\\.)*)")?(.*)$', re.S)
+NO_INK = "YAPILMADI — sürükleme çizim alanında iz bırakmadı"
 _STEP_FAIL = re.compile(r"step (\d+) of (\d+) failed")
 _NO_TEXT = ("press_key", "hotkey", "click", "double_click", "right_click", "scroll")
 
@@ -694,6 +697,61 @@ def find_app(hint: str) -> dict | None:
     return near[0] if len(near) == 1 else None
 
 
+def _within(a: dict, b: dict) -> bool:
+    return bool(a.get("w")) and a.get("x", 0) >= b.get("x", 0) and a.get("y", 0) >= b.get("y", 0) and \
+        a.get("x", 0) + a.get("w", 0) <= b.get("x", 0) + b.get("w", 0) and \
+        a.get("y", 0) + a.get("h", 0) <= b.get("y", 0) + b.get("h", 0)
+
+
+_GALLERIES: dict | None = None     # {app: {opener name: [item names]}}: what a gallery showed when the hand opened it
+
+
+def _gallery_file():
+    from pathlib import Path
+
+    return Path(__file__).resolve().parents[2] / "data" / "lean_galleries.json"
+
+
+def galleries() -> dict:
+    global _GALLERIES
+    if _GALLERIES is None:
+        try:
+            _GALLERIES = json.loads(_gallery_file().read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001 - none yet
+            _GALLERIES = {}
+    return _GALLERIES
+
+
+def remember_gallery(app: str, opener: str, before: dict, now: dict) -> None:
+    """A re-read after an opening click: the rows that appeared are that gallery's items. Remembered per app and
+    opener name (muscle memory of the hand), so the next job names them without opening the gallery to look first."""
+    if not app or not opener:
+        return
+    old = {(r["role"], r["name"]) for r in before.values()}
+    new = [r["name"] for k, r in now.items() if k >= 0 and r["name"] and (r["role"], r["name"]) not in old]
+    if not opener or len(new) < 2:
+        return
+    g = galleries().setdefault(app, {})
+    if g.get(opener) == new[:40]:
+        return
+    g[opener] = new[:40]
+    try:
+        f = _gallery_file()
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps(galleries(), ensure_ascii=False, indent=1), encoding="utf-8")
+    except Exception:  # noqa: BLE001
+        _swallowed()
+
+
+def gallery_note(app: str, known: dict) -> str:
+    """What the openers in this read showed when opened before ("" when nothing is remembered)."""
+    g = galleries().get(app) or {}
+    lines = [f"[{k}] \"{r['name']}\" açılınca: {', '.join(g[r['name']])}" for k, r in known.items()
+             if k >= 0 and opens(r) and r["name"] in g]
+    return ("\n\nAçılır öğelerin içi (önceki açılışta görüldü; açtıktan sonra adıyla yaz):\n" + "\n".join(lines)) \
+        if lines else ""
+
+
 def _chunks(acts: list[Cmd], first: dict) -> list[list[Cmd]]:
     """Lines split where the window changes under them: after a click that opens something and after a drawing batch
     (its margin press closes what was open)."""
@@ -729,6 +787,8 @@ class Lean:
         self.unseen = False                 # ink the hand model has not looked at yet (it looks before "done")
         self.saw = False                    # the hand model saw its drawing in a picture after drawing
         self.live: dict[int, dict] = {}     # rows of the newest read the running lines are pointed at (`_repoint`)
+        self.app = ""
+        self.misses: list[str] = []         # this round's strokes that left no ink (told to the model, round goes on)
 
     def _clip(self) -> str:
         from core.hands import cua
@@ -798,9 +858,18 @@ class Lean:
             return None
         self._adopt(text)
         self.base = (self.first, self._title(), None)
+        self.app = str(w.get("app_name") or "")
+        first_text = (f"İş: {goal}\nPencere: {w.get('app_name')} | {self._title()[:90]}\n\n"
+                      f"{shown(self.tree)[:TREE_CHARS]}{gallery_note(self.app, self.first)}")
+        # a window with a surface the tree cannot see (a canvas): the model plans the drawing from its picture at once
+        # (bench 12-16: blind first rounds spent the job; with the picture a whole house is one batch)
+        pic0 = self._picture() if self._blind_surface() else ""
+        if pic0:
+            self.drawing = True
         messages: list = [{"role": "system", "content": SYSTEM},
-                          {"role": "user", "content": f"İş: {goal}\nPencere: {w.get('app_name')} | {self._title()[:90]}\n\n"
-                                                      f"{shown(self.tree)[:TREE_CHARS]}"}]
+                          {"role": "user", "content": [
+                              {"type": "text", "text": first_text + "\n\nPencerenin resmi ekte."},
+                              {"type": "image_url", "image_url": {"url": pic0}}] if pic0 else first_text}]
         self.ex.messages = messages
         failed_checks: list[str] = []
         pending: list[tuple[Cmd, dict | None]] = []   # checks that did not hold yet: they stay the job's bar
@@ -902,11 +971,18 @@ class Lean:
                 return f"YAPILMADI — ekranda_yap: {now_text}"
             self._adopt(now_text)
             if look:
-                why = (f"Çizdiklerin tuvalde ({look[:300]}). Resme işe göre bak: istenen her parça var mı, rengi ve yeri "
-                       "doğru mu? Tamamsa yalnız `done <resimde ne gördüğün>` yaz. Eksik ya da yanlışsa yalnız düzelten "
-                       "komutları yaz (iş kaydetmeyi istiyorsa düzeltmeden sonra yeniden kaydet). Açıklama yazma, yalnız satırlar.")
+                # judge the GOAL, not perfection (bench 12-16: the look saw a finished house with a few stray lines,
+                # called it "old marks to clean", and the canvas was wiped)
+                why = (f"Çizdiklerin tuvalde ({look[:300]}). Resme işe göre bak: iş istenen şey resimde tanınıyor mu "
+                       "(istenen nesne, renkler)? Tanınıyorsa `done <resimde ne gördüğün>` yaz; küçük kusur (fazla bir "
+                       "çizgi) bitmiş işi bozmaz, olguya yaz. Tümünü seçip silme, tuvali temizleme: bitmiş işi yok eder. "
+                       "İstenen bir parça eksikse yalnız onu ekleyen komutları yaz (iş kaydetmeyi istiyorsa sonra "
+                       "kaydet). Açıklama yazma, yalnız satırlar.")
             else:
                 why = outcome or ("kontrol tutmadı: " + "; ".join(facts) if checks else "kanıtlayan bir `check` yazmadın")
+            if self.misses:
+                why = (f"Şu sürüklemeler iz bırakmadı (kutu düz mü, araç seçili mi?): {'; '.join(self.misses)[:300]}. "
+                       + why)
             self.notes.append(f"yalın el {_round + 1}. tur: {why[:300]}")
             text = f"Sonuç: {why[:1500]}\n\nGüncel ağaç:\n{shown(self.tree)[:TREE_CHARS]}"
             pic = self._picture() if self.drawing else ""
@@ -920,6 +996,10 @@ class Lean:
                                                 "tuvalde ne olduğunu gör."},
                 {"type": "image_url", "image_url": {"url": pic}}] if pic else text})
         self.notes.append("yalın el: tur sınırı")
+        if self.drew_job:
+            # a drawing is on the canvas: the full executor once "cleaned it up" by wiping it (bench 12-16, 95 s, no
+            # redraw). Lucy gets the picture and decides
+            return self._report(f"son tur: {self.notes[-2][:300] if len(self.notes) > 1 else '-'}", t0, proven="partial")
         return None
 
     def _act(self, acts: list[Cmd], fuse, question: str, on_approval) -> tuple[str, int]:
@@ -927,11 +1007,12 @@ class Lean:
         The window changes under the hand: a click that opens a gallery adds its items (and renumbers the tree), a
         drawing batch's margin press closes it again. After either, the rest of the lines are found again in a fresh
         read (`_repoint`), like a hand that looks before the next move (T03 12-16: one shape per two rounds before)."""
-        n, walked, stale = 0, False, False
+        n, walked, stale, opener = 0, False, False, ""
         self.live, snap = self.first, self.snap
+        self.misses = []
         for chunk in _chunks(acts, self.first):
             if stale:
-                chunk, snap, why = self._repoint(chunk)
+                chunk, snap, why = self._repoint(chunk, opener)
                 if why:
                     return why, n
             for kind, payload in segments(chunk, snap):
@@ -946,6 +1027,9 @@ class Lean:
                 if kind == "drag":
                     res = self._drag(payload, fuse, question, on_approval)
                     n += len(payload)
+                    if bare(res).startswith(NO_INK):    # one empty stroke (a flat box) does not cost the round
+                        self.misses.append(" | ".join(" ".join(f"{v:g}" for v in p) for _n, p in payload)[:120])
+                        continue
                     if stopped(res):
                         return bare(res)[:1500], n
                     continue
@@ -964,9 +1048,12 @@ class Lean:
                 if stopped(res):
                     return bare(res)[:1500], n
             stale = True
+            last = chunk[-1] if chunk else None      # the chunk ended with an opening click: name it for the memory
+            row = self.live.get(last.n) if last is not None and last.n is not None else None
+            opener = row["name"] if last is not None and last.op in _CLICKS.values() and opens(row) else ""
         return "", n
 
-    def _repoint(self, cmds: list[Cmd]) -> tuple[list[Cmd], str, str]:
+    def _repoint(self, cmds: list[Cmd], opener: str = "") -> tuple[list[Cmd], str, str]:
         """Lines written against an earlier read, pointed at the window as it is now. A line that NAMED its target is
         found by that name; a numbered one by its row's role + name + automation id in the read it was written against.
         One that is gone or ambiguous is not guessed; a drag keeps its surface (the picture is found by pixels).
@@ -975,6 +1062,8 @@ class Lean:
         if text.startswith(("GİZLİLİK", "YAPILMADI")):
             return cmds, self.snap, text[:300]
         now, snap = rows(text), snapshot_id(text)
+        if opener:
+            remember_gallery(self.app, opener, self.live, now)
         out, lost = [], []
         for c in cmds:
             if c.n is None and c.want is None:
@@ -1096,6 +1185,26 @@ class Lean:
         ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 75])
         return "data:image/jpeg;base64," + base64.b64encode(buf.tobytes()).decode() if ok else ""
 
+    def _blind_surface(self) -> bool:
+        """Does the window hold a big surface the tree cannot see into (a drawing canvas: one large pane with at most a
+        couple of named things inside)? Code senses; the model decides what to do with the picture."""
+        shot = self._shot()
+        if isinstance(shot, str):
+            return False
+        img, scale, wb, els = shot
+        area = float(wb.get("width") or 0) * float(wb.get("height") or 0)
+        if area <= 0:
+            return False
+        for e in els:
+            fr = e.get("frame") or {}
+            if str(e.get("role") or "") != "Pane" or not fr.get("w") or fr["w"] * fr.get("h", 0) < 0.35 * area:
+                continue
+            inside = [x for x in els if x is not e and str(x.get("label") or x.get("name") or "").strip()
+                      and _within(x.get("frame") or {}, fr)]
+            if len(inside) <= 2:
+                return True
+        return False
+
     def final_picture(self) -> dict | None:
         """The window as it is now, for Lucy with a drawing job's result ({"b64", "mime"} JPEG, one picture): she sees the
         outcome without a `see_screen` round of her own (U03 12-16: two looks and a second job, 30 s)."""
@@ -1174,8 +1283,7 @@ class Lean:
                 self.drew_job += len(paths)
                 self.unseen = True
                 return res
-        return ("YAPILMADI — sürükleme çizim alanında iz bırakmadı (gerçek fareyle): araç ya da renk seçili olmayabilir, "
-                "ya da hedef yanlış.")
+        return NO_INK + " (gerçek fareyle): araç ya da renk seçili olmayabilir, kutu düz olabilir, ya da hedef yanlış."
 
     def _heal_foreground(self, steps: list, res: str, fuse, question: str, on_approval) -> str:
         """The driver refused a step in the BACKGROUND (Win11 Notepad's Ctrl+S, UWP keys): that one step goes again with
@@ -1232,6 +1340,8 @@ class Lean:
         if proven is False and self.saw and self.drew_job:
             proven = "drew"
         head = ("Yapıldı, doğrulandı" if proven is True else
+                "Çizim tuvalde ama eller bitirmeden tur sınırına geldi (resim ekte: eksiği ve kaydı sen gör)"
+                if proven == "partial" else
                 "Çizildi; el bitmiş resme bakıp işe uygun buldu" if proven == "drew" and self.saw else
                 "Çizildi (her sürüklemede çizim alanının değiştiği görüldü; şeklin ve rengin doğruluğu bakılmadı)"
                 if proven == "drew" else

@@ -31,6 +31,9 @@ from tests.hands_executor_test import FakeModel, _Msg, _call  # noqa: E402
 
 os.environ["JARVIS_HANDS_BACKEND"] = "cua"
 os.environ["JARVIS_HANDS_LEAN"] = "1"
+_GFILE = Path(tempfile.mkdtemp(prefix="lean_gal_")) / "lean_galleries.json"
+L._gallery_file = lambda: _GFILE      # the hand's gallery memory never touches data/ in tests
+L._GALLERIES = {}
 
 PASS = 0
 
@@ -898,16 +901,57 @@ def test_a_gallery_round_draws_every_shape():
         t, brain, env = _setup()
         model = _text_model('click 0\nclick "Üçgen"\ndrag 1 30 20 70 45\nclick 0\nclick "Dikdörtgen"\n'
                             'drag 1 30 45 70 85\ndone', "done ev: üçgen çatı, dikdörtgen gövde")
+        seen0 = []
+
+        def create(**kw):        # the first message as the model got it (older pictures become text later)
+            if not seen0:
+                seen0.append(json.dumps(kw["messages"][1]["content"], ensure_ascii=False))
+            return model(**kw)
+
         with eyes.collecting():
-            res = EX.Executor(t, create=model).run({"gorev": "Paint'te bir ev çiz", "pencere": "Paint"}, None)
+            res = EX.Executor(t, create=create).run({"gorev": "Paint'te bir ev çiz", "pencere": "Paint"}, None)
         check(fake.clicked == ["s00000070:0", "s00000071:1", "s00000070:0", "s00000071:0"],
               f"open, roof shape by name, open again by its own row, body shape: {fake.clicked}")
         drag_batches = [b for b in fake.batches if any(st["tool"] == "drag" for st in b)]
         check(len(drag_batches) == 2 and len(model.requests) == 2, f"both shapes in one round, then the look: "
               f"{len(drag_batches)} batches, {len(model.requests)} calls")
         check("Çizildi" in res, f"drawn: {res[:120]}")
+        check(seen0 and "image_url" in seen0[0], "a canvas the tree cannot see: the picture comes in round 1")
+        gal = L.galleries().get(fake.windows[0]["app_name"], {}).get("Şekiller") or []
+        check("Dikdörtgen" in gal and "Üçgen" in gal and "Kaydet" not in gal, f"the gallery's items are remembered: {gal}")
+        fake.open = False
+        model2 = _text_model("done")
+        with eyes.collecting():
+            EX.Executor(t, create=model2).run({"gorev": "Paint'te bir ev daha çiz", "pencere": "Paint"}, None)
+        nxt = json.dumps(model2.requests[0]["messages"][1]["content"], ensure_ascii=False)
+        check("açılınca: Dikdörtgen, Üçgen" in nxt, "the next job names them without opening the gallery to look")
         cmds, bad = L.parse('click "Üçgen"', L.rows(closed))
         check(bad and not cmds, "a name that is not there is still a problem when nothing opens before it")
+    finally:
+        cua.set_driver(old)
+        cua_run.window_title = old_title
+        _restore_gate(saved)
+
+
+def test_a_drawing_is_never_handed_to_the_full_executor():
+    """Bench 12-16: lean ran out of rounds with a house on the canvas, the full executor "cleaned up" by wiping it and
+    never redrew. With ink on the canvas the rounds' end goes to Lucy with the picture; empty strokes do not end a
+    round."""
+    from core.hands import cua_run
+
+    saved = _quiet_gate()
+    d, fake, old = fresh_driver(CanvasDrv())
+    old_title = cua_run.window_title
+    cua_run.window_title = lambda hwnd: fake.windows[0]["title"]
+    try:
+        t, brain, env = _setup()
+        model = _text_model(*(["drag 1 10 10 90 90\nclick 0\ndrag 1 20 20 30 30"] * L.MAX_ROUNDS))
+        with eyes.collecting() as pics:
+            res = EX.Executor(t, create=model).run({"gorev": "Paint'te bir ev çiz", "pencere": "Paint"}, None)
+        check("tur sınırına geldi" in res and len(pics) == 1, f"Lucy gets the drawing, not a wiping executor: {res[:120]}")
+        check(len(model.requests) == L.MAX_ROUNDS, f"no full executor call after the lean rounds: {len(model.requests)}")
+        rounds = [b for b in fake.batches if any(st["tool"] == "drag" for st in b)]
+        check(len(rounds) >= 2 * 2, f"an empty stroke does not end its round (both drags ran each time): {len(rounds)}")
     finally:
         cua.set_driver(old)
         cua_run.window_title = old_title
