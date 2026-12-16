@@ -1232,8 +1232,8 @@ class Engine:
                 continue
             provenance.absorb(ctx.kutu, c.koken)   # taint never drops on the way back
             ok = c.phase == "tamamlandı"
-            rel = os.path.relpath(c.workspace, m.workspace) if c.workspace and m.workspace else ""
-            satir = f"{item.get('baslik') or c.goal[:60]}: {voice.alt_ozeti(c, rel)}"
+            rel = os.path.relpath(c.workspace, m.workspace).replace("\\", "/") if c.workspace and m.workspace else ""
+            satir = f"{item.get('baslik') or c.goal[:60]} [{rel}]: {voice.alt_ozeti(c, rel)}" if rel else f"{item.get('baslik') or c.goal[:60]}: {voice.alt_ozeti(c, rel)}"
             satirlar.append(satir)
             sonuclar.append(("alt_is", ok, satir[:300]))
             out.statuses.append((f"alt:{cid}", "ok" if ok else "error"))

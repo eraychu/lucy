@@ -53,7 +53,10 @@ _DAGIT_KURALI = """- İş gerçekten birbirinden BAĞIMSIZ, aynı anda yürüyeb
   incelemek) o adımı yardımcılara dağıtabilirsin: adıma "tur": "dagit" ve "alt_isler" yaz; her alt iş kendi başına
   doğrulanabilir bir hedef ve kendi başarı ölçütleriyle (doğrulayıcılar) ayrı bir yardımcıya gider, sonuçlarını sonraki
   adımda birleştirirsin. Küçük, kısa ya da sıralı işi ASLA dağıtma; ekran/pencere/fare gerektiren işi dağıtma. Yardımcı
-  Eray'la konuşmaz; dosyalarını kendi alt klasörüne yazar."""
+  Eray'la konuşmaz; her yardımcı ana çalışma klasörünün altındaki kendi `alt/<alt_is>/` klasöründe çalışır ve dosyalarını
+  oraya yazar. Bu yüzden alt işin üreteceği dosyaları dağıtım adımının kendi `checks` listesine değil, alt işin
+  `basari_olcutleri` listesine yaz; sonraki birleştirme adımı ise özetlenen `alt/<alt_is>/` klasörlerinden okuyarak
+  ana klasöre birleştirir."""
 _SEMA = """JSON şeması:
 {"difficulty": "routine" | "hard", "understanding": str, "assumptions": [str], "blocking_questions": [str],
  "methods": [{"name": str, "pro": str, "con": str}], "chosen": {"name": str, "why": str},

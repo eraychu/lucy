@@ -81,7 +81,22 @@ def _env(name: str) -> str:
     return str(os.getenv(name) or "").strip()
 
 
+def _isolated() -> bool:
+    """Dev/automated copy (`JARVIS_DATA_ROOT` set) never polls or messages Eray's real Telegram bot unless
+    `LUCY_DEV_TELEGRAM=1` (explicit opt-in) or running an offline unit test (`under_tests()`)."""
+    if os.getenv("LUCY_DEV_TELEGRAM") == "1":
+        return False
+    try:
+        from core import data_paths
+
+        return data_paths.isolated_root() is not None and not data_paths.under_tests()
+    except ImportError:
+        return False
+
+
 def _token() -> str:
+    if _isolated():
+        return ""
     tok = _env("TELEGRAM_BOT_TOKEN")
     return tok if _TOKEN_RE.match(tok) else ""
 
@@ -305,6 +320,9 @@ def send_file(path: str, caption: str = "", data: bytes | None = None, name: str
 
 def message_eray(metin: str = "", dosya: str = "", ekran: bool = False) -> str:
     """The tool's body: a verified send, or an honest "not sent" with the reason (channel off / unpaired / failed)."""
+    if _isolated():
+        return ("KANAL HATASI (izole kopya): geliştirme/deneme kopyası Eray'ın gerçek Telegram botunu kullanmaz, "
+                "mesaj GÖNDERİLMEDİ.")
     tok, cid = _token(), _chat_id()
     if not tok:
         return ("KANAL HATASI (kapalı): Telegram botu tanımlı değil (TELEGRAM_BOT_TOKEN yok), mesaj GÖNDERİLMEDİ. Eray'ın "
@@ -651,6 +669,8 @@ def _save_offset(n: int) -> None:
 
 def poll_once(timeout: int = POLL_SEC) -> int:
     """One getUpdates round: save each update's offset, then handle it (never the other way round). Returns how many arrived (-1 on a failed call)."""
+    if _isolated():
+        return 0
     r = _api("getUpdates", {"timeout": int(timeout), "offset": _S["offset"], "limit": 50,
                             "allowed_updates": ["message"]}, timeout=timeout + HTTP_SEC)
     if not r["ok"]:

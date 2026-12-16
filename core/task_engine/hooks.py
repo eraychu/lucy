@@ -323,6 +323,24 @@ def _running(mid: str) -> bool:
     return _thread_alive(eng, mid)
 
 
+def _active_duplicate(eng, goal: str, task_id: str = ""):
+    """Return an already-active root mission matching `task_id` or normalized `goal` (prevents startup review +
+    foreground start from running the same job twice)."""
+    norm = " ".join(str(goal or "").split()).casefold()
+    try:
+        candidates = list(eng.store.active())
+    except Exception:  # noqa: BLE001
+        return None
+    for m in candidates:
+        if getattr(m, "kind", "") == "alt":
+            continue
+        if task_id and str(getattr(m, "task_id", "") or "") == str(task_id):
+            return m
+        if norm and " ".join(str(getattr(m, "goal", "") or "").split()).casefold() == norm:
+            return m
+    return None
+
+
 def start(goal: str, yetki=None, task_id: str = "", *, title: str = "", jarvis=None, after: str = "",
           oncelik: str = "") -> str:
     """Eray's background mission (`start_background_task` with the engine on). `yetki` None = this thread's turn.
@@ -345,6 +363,14 @@ def start(goal: str, yetki=None, task_id: str = "", *, title: str = "", jarvis=N
         once = _resolve(str(after))[0]
         if not once:
             return f"YAPILMADI — «{after}» diye açık bir iş yok; sonrasına bağlanamadı. Başlattım deme."
+    with _LOCK:
+        dup = _active_duplicate(eng, goal, str(task_id or ""))
+    if dup is not None:
+        if task_id:
+            commitments.attach_mission(str(task_id), dup.id)
+        return (f"Bu görev zaten arka planda devam ediyor -> ID: {dup.id} (iş: {dup.task_id or task_id or '-'}) | "
+                f"Durum: {dup.phase}\n[NOT: Aynı iş ikinci kez başlatılmadı; mevcut görevin durumunu "
+                "list_background_tasks ile görebilirsin.]")
     is_id = str(task_id or "") or commitments.begin_mission(ad)
     try:
         m = eng.start(goal, task_id=is_id, background=True, yetki=yetki,
@@ -1285,8 +1311,12 @@ def _uygula(eng, sched, c: dict, v: dict, soz: str) -> str:
             yeni = _retry(eng, parent, v["yaklasim"])
             sonuc = "ust_yeniden" if yeni is not None and sched.replace_dep(m.id, parent.id, yeni.id) else ""
     elif tur == "kesik" and karar == "surdur":
+        if _active_duplicate(eng, m.goal, m.task_id) is not None:
+            return ""   # foreground start() or another resume already started an active copy
         sonuc = "surduruldu" if _resume(m) else ""
     else:   # yeniden / baska_yolla on a cut or failed job, surdur on a failed one: a fresh run that knows the past
+        if _active_duplicate(eng, m.goal, m.task_id) is not None:
+            return ""   # foreground start() already started an active copy while review was thinking
         yeni = _retry(eng, m, v["yaklasim"])
         if yeni is None:
             return ""

@@ -601,6 +601,61 @@ def gui_step_has_no_outer_gate():
         check(gui.run(ctx, {"gorev": "x"}).startswith("YAPILMADI"), "no driver: an honest 'not done'")
 
 
+def alt_path_reported_and_planner_rule():
+    """Bug 1: planner knows children write under `alt/<alt_is>/` and `_dagit` reports forward-slash `alt/...` paths."""
+    from core.task_engine import engine, mission, planner
+
+    check("alt/<alt_is>/" in planner._DAGIT_KURALI and "basari_olcutleri" in planner._DAGIT_KURALI,
+          "planner rule documents alt/<alt_is>/ path and child checks")
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        store = mission.MissionStore(root / "missions")
+        eng = engine.Engine(store=store, planner_llm=lambda *a, **k: {}, worker=lambda *a, **k: {})
+        parent = store.create("ana iş", workspace=str(root / "ws"))
+        (root / "ws").mkdir(parents=True, exist_ok=True)
+        child = store.create("alt iş", kind="alt", parent_id=parent.id, phase="tamamlandı")
+        child.workspace = str(root / "ws" / "alt" / "ankara")
+        Path(child.workspace).mkdir(parents=True, exist_ok=True)
+        store.save(child)
+        step = mission.Step(idx=0, title="dağıt", intent="dağıt",
+                            alt_isler=[{"baslik": "Ankara", "hedef": "araştır", "mid": child.id}])
+        ctx = engine.MissionContext(eng, parent)
+        out, results = eng._dagit(ctx, step)
+        check(len(results) == 1 and results[0][1] is True, f"child reused as ok: {results}")
+        check("alt/ankara" in out.summary and "\\" not in out.summary, f"summary carries alt/ankara: {out.summary}")
+
+
+def hooks_start_and_review_deduplicated():
+    """Bug 2: foreground `hooks.start()` and `review_backlog()` never launch a duplicate of an active job."""
+    from core.task_engine import hooks, mission
+
+    with tempfile.TemporaryDirectory() as td:
+        store = mission.MissionStore(Path(td) / "missions")
+        active = store.create("81 il araştırması", task_id="T_81", phase="yürütülüyor")
+        store.save(active)
+        eng = SimpleNamespace(
+            store=store,
+            external_tools=[],
+            start=lambda *a, **k: (_ for _ in ()).throw(AssertionError("must not start duplicate")),
+            get=lambda mid: store.load(mid),
+        )
+        old_eng = hooks._S["engine"]
+        hooks._S["engine"] = eng
+        try:
+            with patch.object(hooks, "ensure", lambda j=None: eng):
+                r1 = hooks.start("81 il   araştırması", task_id="T_81")
+                r2 = hooks.start("81 il araştırması")
+            check(active.id in r1 and "ikinci kez başlatılmadı" in r1, f"same task_id deduplicated: {r1}")
+            check(active.id in r2 and "ikinci kez başlatılmadı" in r2, f"same normalized goal deduplicated: {r2}")
+            cut = store.create("81 il araştırması", task_id="T_81", phase="yarıda_kaldı")
+            store.save(cut)
+            resumed = hooks._uygula(eng, SimpleNamespace(), {"mid": cut.id, "pid": "", "tur": "kesik", "imza": ""},
+                                    {"karar": "surdur", "neden": "", "yaklasim": "", "soru": ""}, "")
+            check(resumed == "", f"_uygula skips cut job when active copy exists: {resumed!r}")
+        finally:
+            hooks._S["engine"] = old_eng
+
+
 if __name__ == "__main__":
     if len(sys.argv) > 2 and sys.argv[1] == "--child":
         _child(sys.argv[2])
@@ -608,7 +663,8 @@ if __name__ == "__main__":
     tests = [classify_and_scope, llm_gateway_billing_retry, executor_long_mode, busy_here_marks_own_loop,
              screen_judge_unit, desk_blocked_route, phone_only_on_the_real_lucy, hands_crash_is_a_result,
              planner_reasks_with_low_thinking,
-             gui_step_has_no_outer_gate, model_outage_waits_and_reaches_eray, long_gui_job_survives_crash]
+             gui_step_has_no_outer_gate, model_outage_waits_and_reaches_eray, long_gui_job_survives_crash,
+             alt_path_reported_and_planner_rule, hooks_start_and_review_deduplicated]
     for fn in tests:
         fn()
         print(f"OK {fn.__name__}")
