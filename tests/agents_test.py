@@ -522,7 +522,7 @@ def test_fish_provider():
 def test_fish_msgpack():
     from tools import fish_voice as F
 
-    old_ref, old_http, old_vid = F._reference_payload, F._http, F.voice_id
+    old_ref, old_http, old_vid, old_available = F._reference_payload, F._http, F.voice_id, F.available
     captured = {}
 
     class _Resp:
@@ -536,6 +536,7 @@ def test_fish_msgpack():
             return _Resp()
 
     try:
+        F.available = lambda: True
         F._reference_payload = lambda: [{"audio": b"\x01\x02" * 8, "text": "deneme"}]
         F._http = lambda: _Client()
         F.voice_id = lambda: ""
@@ -544,13 +545,13 @@ def test_fish_msgpack():
         check("gövde ham byte", isinstance(captured["content"], (bytes, bytearray)) and len(captured["content"]) > 8)
         check("msgpack yanıtı WAV", bool(wav) and wav[:4] == b"RIFF")
     finally:
-        F._reference_payload, F._http, F.voice_id = old_ref, old_http, old_vid
+        F._reference_payload, F._http, F.voice_id, F.available = old_ref, old_http, old_vid, old_available
 
 
 def test_fish_free_fallback():
     from tools import fish_voice as F
 
-    old_ref, old_http, old_vid = F._reference_payload, F._http, F.voice_id
+    old_ref, old_http, old_vid, old_available = F._reference_payload, F._http, F.voice_id, F.available
     models = []
 
     class _R402:
@@ -565,6 +566,7 @@ def test_fish_free_fallback():
             return _R402() if len(models) == 1 else _R200()
 
     try:
+        F.available = lambda: True
         F._reference_payload = lambda: [{"audio": b"\x00" * 8, "text": "deneme"}]
         F._http = lambda: _Client()
         F.voice_id = lambda: ""
@@ -572,7 +574,7 @@ def test_fish_free_fallback():
         check("402'de ücretsiz modele düşüldü",
               len(models) == 2 and models[1] == "s2.1-pro-free" and bool(wav))
     finally:
-        F._reference_payload, F._http, F.voice_id = old_ref, old_http, old_vid
+        F._reference_payload, F._http, F.voice_id, F.available = old_ref, old_http, old_vid, old_available
 
 
 def test_metrics_record():
