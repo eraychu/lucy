@@ -656,6 +656,25 @@ def hooks_start_and_review_deduplicated():
             hooks._S["engine"] = old_eng
 
 
+def mission_load_follows_a_concurrent_retirement():
+    from core.task_engine.mission import MissionStore
+
+    with tempfile.TemporaryDirectory() as td:
+        reader, writer = MissionStore(td), MissionStore(td)
+        job = writer.create("Complete a job", phase="yürütülüyor")
+        read = reader._read
+
+        def finish_before_read(path):
+            if path.parent == reader.root:
+                job.set_phase("tamamlandı", "completed during read")
+                writer.save(job)
+            return read(path)
+
+        with patch.object(reader, "_read", side_effect=finish_before_read):
+            found = reader.load(job.id)
+        check(found is not None and found.phase == "tamamlandı", "load follows a mission moved to done during its read")
+
+
 if __name__ == "__main__":
     if len(sys.argv) > 2 and sys.argv[1] == "--child":
         _child(sys.argv[2])
@@ -664,7 +683,7 @@ if __name__ == "__main__":
              screen_judge_unit, desk_blocked_route, phone_only_on_the_real_lucy, hands_crash_is_a_result,
              planner_reasks_with_low_thinking,
              gui_step_has_no_outer_gate, model_outage_waits_and_reaches_eray, long_gui_job_survives_crash,
-             alt_path_reported_and_planner_rule, hooks_start_and_review_deduplicated]
+             alt_path_reported_and_planner_rule, hooks_start_and_review_deduplicated, mission_load_follows_a_concurrent_retirement]
     for fn in tests:
         fn()
         print(f"OK {fn.__name__}")

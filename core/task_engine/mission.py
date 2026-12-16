@@ -384,8 +384,8 @@ class MissionStore:
 
     def load(self, mid: str) -> Mission | None:
         with self._lock:
-            live = self._path(mid)
-            return self._read(live if live.exists() else self._done_path(mid))
+            # Another store may retire the live file while this reader opens it.
+            return self._read(self._path(mid)) or self._read(self._done_path(mid))
 
     def _live_missions(self) -> list[Mission]:
         out = []
