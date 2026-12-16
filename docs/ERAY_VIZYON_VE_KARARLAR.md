@@ -97,6 +97,10 @@ ships every session, and asks him only about his taste, his money, his red lines
 - **Laughter sensing on (12-15):** "gülme algısı istiyorum" (I want laughter sensing).
 
 - **Computer use (2026-12-16):** "benden hızlı kullansın" — the bar is faster than Eray by hand, consistent, every time; one-step jobs at once, long jobs back to back without waiting ("patır patır"). Not a patch of the old: the best possible. Old direct one-call tools stay. Her hands must NOT spend her talking brain's wallet (Bedrock Sonnet / AWS credit): hands models live on a separate pot. Gemini Live / preview realtime models: dropped ("dandik"). Starting before he finishes speaking: only invisible preparation (read, plan); actions only after his sentence ends and still says the same — he may change his mind. Skydive (OpenAI, 12-14) is his reference for speed. Cheap model: DeepSeek 1214 first ("1214 daha hızlıysa onu kullanalım ... daha yeni, daha güçlü"; measured 12-16: understanding 1.6 s p50 / 95.1 % vs 1017 2.5 s / 94.3 %), 1017 as its backup. No 20-30 s "freezes": hands models never think long on a step.
+- **Real mouse (2026-12-16 evening):** "fareme dokunma diye bir kural yok ... Skydive gibi hızlı olsun dedim sadece":
+  her hands use the real mouse/keyboard whenever faster; the 12-15 "mouse'umu hiç ellemeden" meant HE should not have to.
+  Pointer put-back after each step is off for now ("işi bozuyor olabilir"). Paid top-ups: none for now ("yükleyecek
+  param yok"); a future brain model is his call (maybe "Sol 6.2").
 
 ## 3. Working mode with Claude
 - **Ambition first (12-15, §2.23 of the archive):** "Lucy'yi bok gibi geliştiriyoruz ... yeni oturum açtığım zaman pat
