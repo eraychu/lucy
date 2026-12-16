@@ -233,6 +233,7 @@ def long_gui_job_survives_crash():
           and cut.status == "doğrulandı", f"the cut step was judged on the screen, re-run, verified: {cut.attempts}")
     check(not planned, "the resume kept the plan (no new planner call)")
     check(any(e["check"] == "ekranda" and e["ok"] for e in m.evidence), "success came from the screen judge")
+    _wait(lambda: (commitments.mission_item(m.task_id) or {}).get("status") == "yapıldı", 10)   # on_finished runs after
     item = commitments.mission_item(m.task_id)
     check(item is not None and item["status"] == "yapıldı", f"the ledger shows the job done: {item}")
 
@@ -292,6 +293,7 @@ def model_outage_waits_and_reaches_eray():
     check(not m.model_bekleme, "the wait is cleared once the model answered")
     blocked = [r for r in records if r[0] == "olay"]
     check(len(blocked) == 1 and "kredi" in blocked[0][1], f"credit: ONE absence record for Eray: {records}")
+    _wait(lambda: any(k == "done" for k, _t in phoned), 10)   # the finish milestone lands after the phase
     kinds = [k for k, _t in phoned]
     check(kinds.count("blocked") == 1 and "done" in kinds, f"his phone heard the block once and the finish: {kinds}")
     check(any(r[0] == "is_sonucu" for r in records), "the verified finish is in the absence record too")
@@ -441,6 +443,34 @@ def phone_only_on_the_real_lucy():
     hooks.reset_for_tests()
 
 
+def planner_reasks_with_low_thinking():
+    """12-16 live: a reasoning model that spends the whole budget thinking (empty content, finish=length) is asked the
+    same request once more with little thinking; an ordinary empty reply is not re-asked."""
+    from core import llm_gateway
+    from core.task_engine import planner
+
+    calls = []
+
+    def reply(content, finish, thought):
+        msg = SimpleNamespace(content=content, reasoning_content="uzun düşünce" if thought else None)
+        return SimpleNamespace(model="m", choices=[SimpleNamespace(message=msg, finish_reason=finish)])
+
+    answers = [reply("", "length", True), reply('{"plan": 1}', "stop", True)]
+
+    def fake(purpose, **kw):
+        calls.append(kw.get("reasoning_effort"))
+        return answers.pop(0)
+
+    with patch.object(llm_gateway, "create", fake):
+        out = planner._default_llm([{"role": "user", "content": "x"}])
+    check(out == '{"plan": 1}' and calls == [None, "low"], f"one re-ask with low thinking: {calls}")
+    calls.clear()
+    answers[:] = [reply("", "stop", False)]
+    with patch.object(llm_gateway, "create", fake):
+        out = planner._default_llm([{"role": "user", "content": "x"}])
+    check(out == "" and calls == [None], "an ordinary empty reply is not re-asked here")
+
+
 def hands_crash_is_a_result():
     from core.budget_pause import BudgetPaused
     from core.task_engine import model_wait, step_runner
@@ -577,6 +607,7 @@ if __name__ == "__main__":
         sys.exit(0)
     tests = [classify_and_scope, llm_gateway_billing_retry, executor_long_mode, busy_here_marks_own_loop,
              screen_judge_unit, desk_blocked_route, phone_only_on_the_real_lucy, hands_crash_is_a_result,
+             planner_reasks_with_low_thinking,
              gui_step_has_no_outer_gate, model_outage_waits_and_reaches_eray, long_gui_job_survives_crash]
     for fn in tests:
         fn()

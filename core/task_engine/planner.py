@@ -239,17 +239,27 @@ def _default_llm(messages: list[dict], purpose: str = "mission_planner") -> str:
         cfg = agent_settings(purpose)
     except (ImportError, OSError, ValueError, TypeError, KeyError):
         cfg = {}
-    r = create(purpose, messages=messages, temperature=float(cfg.get("temperature", 0.2)),
-               max_tokens=int(cfg.get("max_tokens", 16000)), timeout=float(cfg.get("timeout", 180)),
-               response_format={"type": "json_object"})
+    kw = dict(messages=messages, temperature=float(cfg.get("temperature", 0.2)),
+              max_tokens=int(cfg.get("max_tokens", 16000)), timeout=float(cfg.get("timeout", 180)),
+              response_format={"type": "json_object"})
+    r = create(purpose, **kw)
     ch = r.choices[0]
     text = str(ch.message.content or "")
     if getattr(ch, "finish_reason", "") == "length":   # cut off by the token limit: the re-ask must say so
         _log().warning("mission_planner yanıtı token sınırında kesildi: model=%s", getattr(r, "model", "?"))
     if not text.strip():   # live-2 A4: an empty reply (e.g. a reasoning-only fallback model) must be visible
+        thought = bool(getattr(ch.message, "reasoning_content", None))
         _log().warning("mission_planner boş yanıt: model=%s finish=%s reasoning=%s",
-                       getattr(r, "model", "?"), getattr(ch, "finish_reason", "?"),
-                       bool(getattr(ch.message, "reasoning_content", None)))
+                       getattr(r, "model", "?"), getattr(ch, "finish_reason", "?"), thought)
+        if thought and getattr(ch, "finish_reason", "") == "length":
+            # 12-16 live: Deploy DeepSeek at "max" spent the whole budget thinking about an 81-step plan, three times in
+            # a row, and the job died before it began. The same request once more with little thinking leaves the
+            # budget to the plan itself (the reasoning already happened; the plan is mostly writing).
+            r = create(purpose, reasoning_effort="low", **kw)
+            ch = r.choices[0]
+            text = str(ch.message.content or "")
+            _log().warning("mission_planner az düşünmeyle yeniden soruldu: %s",
+                           "plan geldi" if text.strip() else f"yine boş (finish={getattr(ch, 'finish_reason', '?')})")
     return text
 
 
