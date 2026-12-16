@@ -296,7 +296,9 @@ HANDS_PARAGRAPH = (
 _SUBS = (("(gerekirse monitor=2)", "(başka monitör: `switch_display`)"),
          ("`see_screen`", "`computer` screenshot"))
 _WINDOW_HINT = ("İş açık bir uygulamanın içindeyse önce `ekranda_yap` ile orada çalış. "
-                "Açık belgenin yolunu kabukta aramadan veya ayrı ekran okumaları yapmadan pencere adını ve hedefi ver.")
+                "Açık belgenin yolunu kabukta aramadan veya ayrı ekran okumaları yapmadan pencere adını ve hedefi ver. "
+                "Ellerin olgularına ve ekli son görüntüye bak. Bunlar sonucu karşılıyorsa kısa cevapla. "
+                "Eksik kanıt varsa aynı pencerede yalnız eksik olanı kontrol et.")
 
 
 def hands_text(text: str, executor: bool = False) -> str:
