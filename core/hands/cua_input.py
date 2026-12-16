@@ -67,8 +67,11 @@ def eray_idle_for(span: float) -> bool:
     try:
         from perception import hand_sense
 
-        if hand_sense.ensure():
+        if hand_sense.ensure() and hand_sense.SENSE.up_for() >= span:
             return not hand_sense.deliberate(hand_sense.since(hand_sense.now() - span))
+        # The sense was not listening for the whole span (fresh start): what happened before it is unknown, so the OS
+        # clock of the last input answers (it also counts injected input: fail closed). Probe 12-16: right after
+        # start the sense called him idle for 60 s while he was typing.
     except Exception:  # noqa: BLE001
         _swallowed()
     try:

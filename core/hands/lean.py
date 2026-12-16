@@ -1076,7 +1076,7 @@ class Lean:
             return "YAPILMADI — pencerenin resmi çözülemedi."
         return img, img.shape[1] / float(wb["width"]), wb, list(r.data.get("elements") or [])
 
-    def _picture(self, long_edge: int = 1000) -> str:
+    def _picture(self, long_edge: int = 2048) -> str:
         """The window as a small JPEG data URL for the hand model ("" when it cannot be read). Drawing jobs only: the
         tree does not show which tool is active, that a flyout is still open or what the canvas holds (film 12-16: a
         house job went 8 blind rounds on Paint's collapsed ribbon without one line of ink). Deploy DeepSeek 1214 reads
@@ -1093,7 +1093,7 @@ class Lean:
         k = min(1.0, long_edge / float(max(h, w)))
         if k < 1.0:
             img = cv2.resize(img, (int(w * k), int(h * k)), interpolation=cv2.INTER_AREA)
-        ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 80])
+        ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 75])
         return "data:image/jpeg;base64," + base64.b64encode(buf.tobytes()).decode() if ok else ""
 
     def final_picture(self) -> dict | None:

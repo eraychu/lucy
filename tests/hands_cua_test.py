@@ -626,6 +626,22 @@ def test_backend_setting():
     check("deepseek" in str(config.get("hands.executor_model")), "executor model defaults to DeepSeek 1214")
 
 
+def test_a_fresh_sense_does_not_vouch_for_time_it_did_not_hear():
+    from core.hands import cua_input
+    from perception import hand_sense
+    from core.task_engine import resources
+    saved = (hand_sense.ensure, hand_sense.SENSE.up_for, resources.eray_input_idle)
+    try:
+        hand_sense.ensure = lambda: True
+        hand_sense.SENSE.up_for = lambda: 2.0               # listening for 2 s only
+        resources.eray_input_idle = lambda: 0.5             # the OS saw input 0.5 s ago
+        check(not cua_input.eray_idle_for(10.0), "a 2 s old sense does not answer for 10 s: the OS clock says busy")
+        resources.eray_input_idle = lambda: 30.0
+        check(cua_input.eray_idle_for(10.0), "the OS clock says quiet for 30 s: idle")
+    finally:
+        hand_sense.ensure, hand_sense.SENSE.up_for, resources.eray_input_idle = saved
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_") and callable(fn):
