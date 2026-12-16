@@ -155,6 +155,49 @@ def test_evidence_must_be_his_words() -> None:
         check("modelin 'emin değilim' dediği yazılmaz", _meta("Emin değil")[0] is None)
 
 
+def test_quote_boundaries_and_sources() -> None:
+    from memory import knowledge
+    _, p = _setup()
+    with p:
+        msg = "Vali ile değil, Ece ile çalışırım. Takviye kullanıyorum. Kahveyi, şekersiz içerim."
+        c = _Client(_result(
+            _cand("Parça", evidence="Ali"),
+            _cand("Eksik olumsuzluk", evidence="Vali ile çalışırım"),
+            _cand("Sıra", evidence="Ece çalışırım ile"),
+            _cand("İsim değişikliği", evidence="Deniz ile çalışırım"),
+            _cand("Özel", evidence="Takviye kullanıyorum", private=True),
+            _cand("Kahve", evidence="KAHVEYİ şekersiz içerim!"),
+            _cand("İş arkadaşı", kind="kalici", text="Eray Ece ile çalışır.", evidence="Ece ile çalışırım"),
+        ))
+        r = _learn(c, msg)
+        check("alıntı tek parça, tam sözcüklerle ve aynı sırada olmalı",
+              [rec["name"] for rec in r["records"]] == ["Kahve", "İş arkadaşı"], str(r))
+        check("kanıt modelin yazımı yerine gerçek alıntıyı korur",
+              _meta("Kahve")[1]["evidence"][0]["text"] == "Kahveyi, şekersiz içerim")
+        with knowledge.connect() as db:
+            rows = db.execute("SELECT e.name, s.title, es.excerpt FROM entity_sources es "
+                              "JOIN sources s ON s.id = es.source_id JOIN entities e ON e.id = es.entity_id").fetchall()
+        check("ortak kaynak başlığı elenen bilgiyi saklamaz", all("Takviye" not in row["title"] for row in rows))
+        check("her kaydın kaynağında yalnız o kaydın sözü var", {row["name"]: row["excerpt"] for row in rows}
+              == {"Kahve": "Kahveyi, şekersiz içerim", "İş arkadaşı": "Ece ile çalışırım"})
+        check("kaynağın metni daraltılsa da aynı mesaj bir daha işlenmez", _learn(c, msg)["status"] == "already_saved")
+
+
+def test_relation_evidence() -> None:
+    from memory import knowledge
+    _, p = _setup()
+    with p:
+        knowledge.initialize_knowledge()
+        knowledge.upsert_entity("Eray", "person", "Ana kullanıcı.")
+        knowledge.upsert_entity("Ece", "person", "Ece.")
+        relation = {"source": "Eray", "target": "Ece", "type": "arkadaş"}
+        c = _Client(_result(relations=[relation, dict(relation, evidence="Ece arkadaşım")]))
+        r = _learn(c, "Ece sınıf arkadaşım değilmiş.")
+        check("kanıtsız ilişki kalıcı olamaz", r["status"] == "no_new_info" and not knowledge.get_graph()["edges"], str(r))
+        r = _learn(c, "Ece arkadaşım, evet.")
+        check("alıntıyla desteklenen ilişki ayrı yazılabilir", r["relations"] == 1 and len(knowledge.get_graph()["edges"]) == 1)
+
+
 def test_text_shape() -> None:
     _, p = _setup()
     with p:
@@ -237,6 +280,28 @@ def test_merge_not_twin() -> None:
         # the model is shown the records with their numbers
         shown = c.calls[0]["messages"][1]["content"]
         check("model kayıtları numarasıyla görür", f"[#{pet}] Eray'ın Lucy'ye hitapları" in shown, shown[:400])
+
+
+def test_legacy_validity() -> None:
+    from memory import knowledge
+    _, p = _setup()
+    with p:
+        knowledge.initialize_knowledge()
+        old = knowledge.upsert_entity("Okul", "other", "Eray öğrenci.", extra_meta={"validity": "kalici"})
+        knowledge.upsert_entity("Kahve", "note", "Kahve notu.")
+        active = knowledge.upsert_entity("Proje", "project", "Eski proje.", extra_meta={"validity": "simdilik"})
+        c = _Client(_result(
+            _cand("Okul", kind="durum", text="Bu hafta okul tatil.", evidence="Okul tatil", update_id=old),
+            _cand("Kahve", kind="durum", text="Bugün kahve bitti.", evidence="kahve bitti"),
+            _cand("Proje", kind="durum", text="Proje sürüyor.", evidence="proje sürüyor"),
+            _cand("Çelişki", kind="kalici", until=_today().isoformat(), evidence="Okul tatil"),
+        ))
+        r = _learn(c, "Okul tatil, kahve bitti, proje sürüyor.")
+        check("eski kalıcı kaydın ve özel notun yerini geçici durum almaz",
+              _meta("Okul")[0] == "Eray öğrenci." and _meta("Kahve")[0] == "Kahve notu.", str(r))
+        check("eski geçici durum güncellenebilir", _meta("Proje")[0] == "Proje sürüyor."
+              and any(x["id"] == active and x["merged"] for x in r["records"]))
+        check("bitiş tarihli aday kalıcı gerçeğe çevrilmez", _meta("Çelişki")[0] is None)
 
 
 def test_withdrawn_not_written_back() -> None:
@@ -375,7 +440,8 @@ def test_learner_sees_similar_records() -> None:
 
 def main() -> int:
     for fn in (test_no_keyword_gate_model_decides, test_prompt_wording, test_kinds_decide_what_is_written,
-               test_evidence_must_be_his_words, test_text_shape, test_durum_has_a_horizon, test_merge_not_twin,
+               test_evidence_must_be_his_words, test_quote_boundaries_and_sources, test_relation_evidence,
+               test_text_shape, test_durum_has_a_horizon, test_merge_not_twin, test_legacy_validity,
                test_withdrawn_not_written_back, test_delete_is_reversible, test_private_only_when_asked,
                test_profile_excludes_private_and_lapsed, test_learner_sees_similar_records):
         try:

@@ -7,8 +7,8 @@ thing it is (ADR-043/073: understanding, not keyword rules); code only enforces 
 - kinds `kalici` / `tercih` / `olay` / `durum` are written; `an` (a moment, a mood, a one-off request), `is` (a task for
   Lucy), `gelistirme` (feedback about Lucy's build) and `onemsiz` (trivia) are not. Naming the drop kinds lets the model
   put a passing remark somewhere other than a lasting kind.
-- every written candidate carries `evidence`: his own words, checked against his message (not Lucy's lines, not a
-  paraphrase). No evidence in his words = not written.
+- every written candidate and relation needs `evidence`: a contiguous quote from his message. Only the matched
+  passage is copied into a record's sources, since the rest of the message can contain unrelated private details.
 - `update_id` merges into an existing record (shown with its number); a candidate named like an existing record of any
   type merges into it too, so a subject has one record.
 - `durum` has a horizon (`until`); it lapses on its own (`knowledge.validity_lapsed`).
@@ -32,6 +32,8 @@ from memory.knowledge import (
     find_entity_id,
     initialize_knowledge,
     link_entity_source,
+    record_kind,
+    record_validity,
     update_entity,
     upsert_entity,
 )
@@ -111,7 +113,8 @@ YAZIM:
   ("Eray ... belirtti / ifade etti / söyledi") ve mesaja gönderme ("mesajda") YOK.
 - Lucy'den hep "Lucy" diye söz et, Eray'dan "Eray".
 - `name` konuyu adlandıran kısa bir başlık ("Kız kardeşi", "Sabah kahvesi"), cümle değil.
-- `evidence`: bu bilgiyi taşıyan, Eray'ın son mesajından kısa ve BİREBİR alıntı.
+- `evidence`: bu bilgiyi taşıyan, Eray'ın son mesajından kısa ve BİREBİR alıntı. Aradan sözcük çıkarma,
+  olumsuzluğu ve süreyi koru. İlişkiler için de aynı kural geçerli; geçici veya gizli bilgiyi ilişki olarak yazma.
 - `date`: bilginin doğru olduğu ya da olayın olduğu gün (YYYY-MM-DD); söylenmediyse BUGÜN.
 - `confidence`: 0 ile 1 arası; tahmine ya da yanlış duyulmuş olabilecek bilgiye düşük ver.
 
@@ -143,7 +146,8 @@ DEĞİŞEN VE SİLİNEN BİLGİ:
       "explicit": false
     }
   ],
-  "relations": [{"source": "Kaynak kayıt adı", "target": "Hedef kayıt adı", "type": "ilişki türü"}],
+  "relations": [{"source": "Kaynak kayıt adı", "target": "Hedef kayıt adı", "type": "ilişki türü",
+                 "evidence": "İlişkiyi gösteren birebir söz"}],
   "archive": [{"id": 0, "reason": "Kısa sebep"}],
   "delete": [0]
 }
@@ -189,15 +193,23 @@ def _words(text):
     return re.findall(r"[a-z0-9]+", normalize_key(text or "").translate(_FOLD))
 
 
-def _evidence_holds(evidence, message):
-    """Are these really his words? The quote is found in his message (folded), or nearly all its words are."""
-    ev, msg = _words(evidence), _words(message)
-    if not ev or not msg:
-        return False
-    if " ".join(ev) in " ".join(msg):
-        return True
-    have = set(msg)
-    return sum(1 for w in ev if w in have) >= max(1, round(0.8 * len(ev)))
+_WORD = re.compile(r"[^\W_]+")
+
+
+def _evidence_quote(evidence, message):
+    """Recover his spelling and punctuation. A missing word (especially a negation), an altered name,
+    or a match inside a longer word is not a quote. Ignore case and punctuation between words."""
+    if not isinstance(evidence, str):
+        return ""
+    words = [normalize_key(w) for w in _WORD.findall(evidence)]
+    if not words:
+        return ""
+    spans = list(_WORD.finditer(message))
+    tokens = [normalize_key(m.group()) for m in spans]
+    for i in range(len(tokens) - len(words) + 1):
+        if tokens[i] == words[0] and tokens[i:i + len(words)] == words:
+            return message[spans[i].start():spans[i + len(words) - 1].end()]
+    return ""
 
 
 # Her old names, rewritten to "Lucy" with the suffix that fits her name (Lusi: front vowel, ends in a vowel).
@@ -380,8 +392,8 @@ def _judge(cand, message, today):
     private = cand.get("private") is True
     if private and not explicit:
         return None, "gizli, istenmedi"
-    evidence = " ".join(str(cand.get("evidence") or "").split())
-    if not _evidence_holds(evidence, message):
+    evidence = _evidence_quote(cand.get("evidence"), message)
+    if not evidence:
         return None, "kanıt onun sözünde yok"
     try:
         confidence = min(1.0, max(0.0, float(cand.get("confidence"))))
@@ -397,6 +409,8 @@ def _judge(cand, message, today):
         until = min(max(until, date), date + timedelta(days=MAX_HORIZON_DAYS))
         meta["validity"] = "o_gun" if until == date else "simdilik"
         meta["until"] = until.isoformat()
+    elif _day(cand.get("until"), None) is not None:
+        return None, "kalıcı tür ile bitiş tarihi çelişiyor"
     else:
         meta["validity"] = "kalici"
     if confidence is not None:
@@ -413,23 +427,26 @@ def _judge(cand, message, today):
 
 def _target_id(rec, existing_ids):
     """Which existing record this candidate merges into (None = a new one). The model's `update_id` when it names a
-    record it was shown; else a record with the same name in any type (one subject, one record). A `durum` never merges
-    into a record the writer marked lasting (kalici / tercih / olay): that would put a horizon on it and the lasting
-    fact would lapse with the state."""
+    record it was shown; else a record with the same name in any type (one subject, one record). A `durum` can only
+    replace another temporary state. Otherwise it could put an expiry on an older fact or an explicit note."""
     uid = rec["update_id"]
     target = uid if uid is not None and uid in existing_ids else find_entity_id(rec["name"])
-    if target is not None and rec["kind"] == "durum" and _stored_kind(target) in ("kalici", "tercih", "olay"):
+    if target is not None and rec["kind"] == "durum" and not _stored_state(target):
         return None
     return target
 
 
-def _stored_kind(entity_id):
+def _stored_state(entity_id):
     with connect() as db:
         row = db.execute("SELECT metadata_json FROM entities WHERE id = ?", (int(entity_id),)).fetchone()
     try:
-        return str((json.loads(row["metadata_json"] or "{}") if row else {}).get("kind") or "")
+        meta = json.loads(row["metadata_json"] or "{}") if row else {}
     except ValueError:
-        return ""
+        return False
+    if not isinstance(meta, dict):
+        return False
+    kind = record_kind(meta)
+    return kind == "durum" if kind else record_validity(meta) in ("o_gun", "simdilik")
 
 
 def _protected_id(entity_id):
@@ -527,6 +544,8 @@ def learn_from_message(
     result = result if isinstance(result, dict) else {}
     candidates = result.get("candidates", result.get("entities", []))
     relations = result.get("relations", [])
+    relations = [r for r in relations if isinstance(r, dict) and _evidence_quote(r.get("evidence"), message)] \
+        if isinstance(relations, list) else []
     archive_items = result.get("archive", [])
     delete_items = result.get("delete", [])
 
@@ -550,7 +569,8 @@ def learn_from_message(
         out["dropped"] = dropped
         return out
 
-    source_id = add_source(source_type=source_type, title=message.strip()[:120], content_hash=content_hash)
+    # A source is shared by all records from this turn. Keep deduplication by hash without copying the entire turn.
+    source_id = add_source(source_type=source_type, title=f"Eray · {today.isoformat()}", content_hash=content_hash)
 
     entity_ids, records = {}, []
     for rec in to_write:
@@ -571,15 +591,13 @@ def learn_from_message(
         entity_ids[normalize_key(rec["name"])] = entity_id
         records.append({"id": entity_id, "name": rec["name"], "kind": rec["kind"], "text": rec["text"],
                         "merged": target is not None, "until": rec["meta"].get("until")})
-        link_entity_source(entity_id, source_id, excerpt=message.strip()[:200])   # his own words
+        link_entity_source(entity_id, source_id, excerpt=rec["evidence"]["text"])
 
     all_entity_ids = dict(existing_map)
     all_entity_ids.update(entity_ids)
 
     relation_count = 0
-    for relation in relations if isinstance(relations, list) else []:
-        if not isinstance(relation, dict):
-            continue
+    for relation in relations:
         a = all_entity_ids.get(normalize_key(_lucy_name(relation.get("source", ""))))
         b = all_entity_ids.get(normalize_key(_lucy_name(relation.get("target", ""))))
         relation_type = str(relation.get("type", "related_to")).strip() or "related_to"
