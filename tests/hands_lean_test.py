@@ -109,6 +109,9 @@ def test_evaluate_finds_moved_elements():
     moved = L.rows(CALC_DONE.replace("[3] Text", "[5] Text"))
     ok, facts = L.evaluate([L.Cmd("check", 3, "21")], first, moved, "Hesap Makinesi")
     check(ok and "21" in facts[0], f"found by automation id after renumbering: {facts}")
+    reused = {**moved, 3: {**first[3], "id": "PreviousResult", "name": "121"}}
+    check(L._index_of(first[3], 3, reused) == 5, "a different result occupied the old display index")
+    check(L._find(first[3], 3, {3: reused[3]}) is None, "a different field cannot verify the job")
     ok, facts = L.evaluate([L.Cmd("check", 3, "?")], first, L.rows(CALC_DONE), "")
     check(ok and "Görüntülenen değer 21" in facts[0], "a '?' check reads the value")
     ok, facts = L.evaluate([L.Cmd("check", None, "*", neg=True)], {}, {}, "*a.txt - Not Defteri")
@@ -1042,6 +1045,8 @@ def test_digit_grouping_does_not_fail_a_check():
     check(L._holds(c, "Görüntülenen değer 65.536") and L._holds(L.Cmd("check", 3, "65.536"), "değer 65536"),
           "Calculator's '65.536' is the 65536 the hand checks (film 12-16: a done job redone, 31 s)")
     check(not L._holds(L.Cmd("check", 3, "65536", neg=True), "değer 65.536"), "and a negated check sees it too")
+    check(all(not L._holds(L.Cmd("check", 3, "21"), s) for s in ("121", "211", "−21", "21,5")),
+          "partial or wrong-sign numbers are not proof")
 
 
 def test_multi_line_values_are_shown_with_escaped_breaks():
@@ -1065,6 +1070,384 @@ def test_setting_off_keeps_the_full_executor():
         check(model.requests[0].get("tools"), "lean off -> the executor's own first call")
     finally:
         os.environ["JARVIS_HANDS_LEAN"] = "1"
+        cua.set_driver(old)
+
+
+def test_drag_tuval_parses_and_targets_largest_pane():
+    known = L.rows(CALC_TREE)
+    cmds, bad = L.parse("drag tuval 28 48 72 86", known)
+    check(not bad and len(cmds) == 1 and cmds[0].op == "drag" and cmds[0].n is None
+          and cmds[0].text == "28 48 72 86", f"drag tuval parses targetless: {cmds} {bad}")
+    cmds, bad = L.parse("drag canvas 10 20 80 90 95", known)
+    check(not bad and cmds[0].text == "10 20 80 90", f"odd trailing number dropped: {cmds} {bad}")
+    cmds, bad = L.parse("drag tuval 10 20 80", known)
+    check(not cmds and len(bad) == 1 and bad[0].startswith(L.SKIPPED), f"too few coords skipped: {bad}")
+    els = [{"role": "Pane", "frame": {"x": 0, "y": 0, "w": 120, "h": 80}},
+           {"role": "Button", "frame": {"x": 0, "y": 0, "w": 900, "h": 900}},
+           {"role": "Pane", "frame": {"x": 10, "y": 10, "w": 600, "h": 400}}]
+    picked = L._largest_pane(els)
+    check(picked is not None and picked["frame"]["w"] == 600, f"largest Pane picked: {picked}")
+
+
+def test_opened_resets_after_drag_and_menu():
+    known = L.rows(GALLERY_TREE)
+    c_open = L.Cmd("click", 0)
+    c_drag = L.Cmd("drag", None, "10 10 90 90")
+    c_menu = L.Cmd("menu", None, "Dosya > Kaydet")
+    check(L._opened([c_open], known), "open right after expand click")
+    check(not L._opened([c_open, c_drag], known), "drag closes the open gallery")
+    check(not L._opened([c_open, c_menu], known), "menu closes the open gallery")
+
+
+def test_brain_drawing_plan_auto_opens_gallery_and_runs_in_zero_plan_calls():
+    from core.hands import cua_run
+
+    closed = ('window_id=77 pid=9 elements=3 snapshot_id=s00000070 ui_tree_revision=1\n\n- Window "a.png - Paint"\n'
+              '    - [0] Button "Şekiller" [id=CollapsedButton actions=[invoke,expand]]\n'
+              '    - [1] Pane [id=scrollViewer actions=[scroll]]\n    - [2] Button "Kaydet" [actions=[invoke]]\n')
+    opened = ('window_id=77 pid=9 elements=5 snapshot_id=s00000071 ui_tree_revision=2\n\n- Window "a.png - Paint"\n'
+              '    - [0] Button "Dikdörtgen" [actions=[toggle]]\n    - [1] Button "Üçgen" [actions=[toggle]]\n'
+              '    - [2] Button "Şekiller" [id=CollapsedButton actions=[invoke,expand]]\n'
+              '    - [3] Pane [id=scrollViewer actions=[scroll]]\n    - [4] Button "Kaydet" [actions=[invoke]]\n')
+
+    class AutoGalleryDrv(CanvasDrv):
+        def __init__(self):
+            super().__init__()
+            self.open = False
+            self.clicked = []
+
+        async def call_tool(self, name, args_json):
+            args = json.loads(args_json)
+            if (name == "get_window_state" and args.get("window_id") == 77 and args.get("tree_format") != "elements"
+                    and args.get("include_accessibility_tree") is not False):
+                self.calls.append((name, args))
+                return FakeResult(opened if self.open else closed, {"window_id": 77})
+            if name == "run_steps":
+                for st in args.get("steps") or ():
+                    tok = (st.get("args") or {}).get("element_token")
+                    if tok:
+                        self.clicked.append(tok)
+                        if tok in ("s00000070:0", "s00000071:2"):
+                            self.open = True
+                    if st.get("tool") == "drag":
+                        self.open = False
+            return await super().call_tool(name, args_json)
+
+    saved = _quiet_gate()
+    d, fake, old = fresh_driver(AutoGalleryDrv())
+    old_title = cua_run.window_title
+    cua_run.window_title = lambda hwnd: fake.windows[0]["title"]
+    old_gal = L._GALLERIES
+    L._GALLERIES = {str(fake.windows[0].get("app_name") or "mspaint.exe"): {"Şekiller": ["Dikdörtgen", "Üçgen"]}}
+    try:
+        t, brain, env = _setup()
+        model = _text_model("done kırmızı çatılı ev")
+        plan = ('click "Dikdörtgen"\ndrag tuval 28 48 72 86\n'
+                'click "Üçgen"\ndrag tuval 22 18 78 48\ncheck title !~ *')
+        with eyes.collecting() as pics:
+            res = EX.Executor(t, create=model).run(
+                {"gorev": "Paint'te ev çiz", "pencere": "Paint", "adimlar": plan}, None)
+        check(fake.clicked == ["s00000070:0", "s00000071:0", "s00000070:0", "s00000071:1"],
+              f"auto-opened Şekiller before both shapes: {fake.clicked}")
+        check(len(fake.drags) == 2, f"both drags ran in Round 0: {len(fake.drags)}")
+        # The fake canvas repaints the same line on the second drag. Missing ink needs a look.
+        check(len(model.requests) == 1, f"zero planning calls, only 1 look call: {len(model.requests)}")
+        check("el bitmiş resme bakıp" in res and len(pics) == 1, f"done + picture for Lucy: {res} ({len(pics)})")
+    finally:
+        L._GALLERIES = old_gal
+        cua.set_driver(old)
+        cua_run.window_title = old_title
+        _restore_gate(saved)
+
+
+def test_brain_drawing_plan_without_check_returns_picture_for_review():
+    from core.hands import cua_run
+
+    saved = _quiet_gate()
+    d, fake, old = fresh_driver(CanvasDrv())
+    old_title = cua_run.window_title
+    cua_run.window_title = lambda hwnd: fake.windows[0]["title"]
+    try:
+        t, brain, env = _setup()
+        model = _text_model("done dikdörtgen")
+        with eyes.collecting() as pics:
+            res = EX.Executor(t, create=model).run(
+                {"gorev": "Paint'te dikdörtgen çiz", "pencere": "Paint", "adimlar": "drag tuval 20 20 80 80"}, None)
+        check(len(model.requests) == 0, f"clean brain drawing plan skips extra look call: {len(model.requests)}")
+        check("Çizildi" in res and len(pics) == 1, f"clean finish with final picture for Lucy: {res} ({len(pics)})")
+    finally:
+        cua.set_driver(old)
+        cua_run.window_title = old_title
+        _restore_gate(saved)
+
+
+def test_zero_screenshot_fast_path_on_non_pane_trees():
+    d, fake, old = fresh_driver(CalcDrv())
+    try:
+        t, brain, env = _setup()
+        model = _text_model("click 11\nclick 12\nclick 10\nclick 13\ncheck 3 ~ 21")
+        with eyes.collecting():
+            res = EX.Executor(t, create=model).run(
+                {"gorev": "Hesap Makinesi'nde 7 çarpı 3", "pencere": "Hesap Makinesi"}, None)
+        shots = [c for c in fake.calls if c[0] == "get_window_state"
+                 and (c[1].get("include_screenshot") or c[1].get("tree_format") == "elements"
+                      or c[1].get("include_accessibility_tree") is False)]
+        check(len(shots) == 0, f"non-Pane tree takes 0 screenshots: {shots}")
+        check("Yapıldı" in res, f"job still completes: {res}")
+    finally:
+        cua.set_driver(old)
+
+
+def test_cached_shot_reuse_drops_screenshot_count():
+    from core.hands import cua_run
+
+    saved = _quiet_gate()
+    d, fake, old = fresh_driver(CanvasDrv())
+    old_title = cua_run.window_title
+    cua_run.window_title = lambda hwnd: fake.windows[0]["title"]
+    try:
+        t, brain, env = _setup()
+        model = _text_model("drag tuval 20 20 80 80")
+        with eyes.collecting() as pics:
+            res = EX.Executor(t, create=model).run(
+                {"gorev": "dikdörtgen çiz", "pencere": "Paint", "adimlar": "drag tuval 20 20 80 80"}, None)
+        shots = [c for c in fake.calls if c[0] == "get_window_state"
+                 and (c[1].get("include_screenshot") or c[1].get("tree_format") == "elements"
+                      or c[1].get("include_accessibility_tree") is False)]
+        check(len(shots) == 2, f"only before and after shots on a planned drawing: {len(shots)}")
+        check("Çizildi" in res and len(pics) == 1, f"finished with final picture: {res} ({len(pics)})")
+    finally:
+        cua.set_driver(old)
+        cua_run.window_title = old_title
+        _restore_gate(saved)
+
+
+def test_click_px_drag_px_zoom_parsing_and_execution():
+    import base64
+    import cv2
+    import numpy as np
+    from core.hands import cua_run
+
+    known = {0: {"role": "Pane", "name": "Viewport", "id": "", "value": "", "actions": []}}
+    cmds, bad = L.parse(
+        "click_px 50 25\ndclick_px 10 20\nrclick_px 80 90\n"
+        "drag_px 10 10 50 50 80 80\nzoom 20 20 60 60",
+        known,
+    )
+    check(not bad and len(cmds) == 5, f"all pixel/zoom commands parsed cleanly: {cmds} / {bad}")
+    _, bad_zoom = L.parse("zoom 60 20 20 60\nclick_px 120 50", known)
+    check(len(bad_zoom) == 2, f"invalid zoom and out-of-range click_px rejected: {bad_zoom}")
+
+    segs = L.segments(cmds, "s1")
+    check([k for k, _ in segs] == ["click_px", "click_px", "click_px", "drag_px", "zoom"],
+          f"segments preserve click_px, drag_px, zoom: {segs}")
+
+    saved = _quiet_gate()
+    d, fake, old = fresh_driver(CanvasDrv())
+    old_title = cua_run.window_title
+    cua_run.window_title = lambda hwnd: fake.windows[0]["title"]
+    try:
+        import copy
+
+        t, brain, env = _setup()
+        model = _text_model("zoom 20 20 60 60", "click_px 40 40", "drag_px 20 20 80 80", "done viewport ok")
+        snaps = []
+
+        def spy_model(*a, **kw):
+            snaps.append(copy.deepcopy(kw.get("messages") or []))
+            return model(*a, **kw)
+
+        res = EX.Executor(t, create=spy_model).run({"gorev": "3B görünümü döndür", "pencere": "Paint"}, None)
+        check(len(snaps) == 4, f"zoom + click + drag + look = 4 model calls: {len(snaps)}")
+        round2_user = snaps[1][-1]
+        imgs = [p["image_url"]["url"] for p in round2_user["content"] if isinstance(p, dict) and p.get("type") == "image_url"]
+        check(len(imgs) >= 1 and imgs[-1].startswith("data:image/jpeg;base64,"),
+              f"zoom crop attached as JPEG data URL: {len(imgs)}")
+        raw = base64.b64decode(imgs[-1].split(",", 1)[1])
+        arr = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
+        check(arr is not None and arr.shape[1] >= 600, f"zoom crop upscaled to >= 600px wide: {None if arr is None else arr.shape}")
+        step_tools = [st for c in fake.calls if c[0] == "run_steps" for st in (c[1].get("steps") or [])]
+        fg_clicks = [st for st in step_tools if st.get("tool") == "click" and (st.get("args") or {}).get("delivery_mode") == "foreground"]
+        check(len(fg_clicks) >= 1, f"click_px executed as foreground click: {fg_clicks}")
+        check(len(fake.drags) >= 1 and "viewport ok" in res, f"drag_px ran and job completed: {res}")
+    finally:
+        cua.set_driver(old)
+        cua_run.window_title = old_title
+        _restore_gate(saved)
+
+
+def test_skip_double_look_on_clean_brain_drawing_plan():
+    from core.hands import cua_run
+
+    saved = _quiet_gate()
+    d, fake, old = fresh_driver(CanvasDrv())
+    old_title = cua_run.window_title
+    cua_run.window_title = lambda hwnd: fake.windows[0]["title"]
+    try:
+        t, brain, env = _setup()
+        model = _text_model("done shouldn't be called")
+        with eyes.collecting() as pics:
+            res = EX.Executor(t, create=model).run(
+                {"gorev": "kare çiz", "pencere": "Paint", "adimlar": "drag tuval 20 20 80 80\ncheck title !~ *"},
+                None,
+            )
+        check(len(model.requests) == 0, f"clean brain plan with check skips DeepSeek look: {len(model.requests)}")
+        check("Çizildi" in res and len(pics) == 1, f"returns drew + final_picture: {res} ({len(pics)})")
+    finally:
+        cua.set_driver(old)
+        cua_run.window_title = old_title
+        _restore_gate(saved)
+
+
+def test_brain_plan_name_mismatch_preserves_plan_prompt_and_declaration():
+    d, fake, old = fresh_driver(CanvasDrv())
+    try:
+        t, brain, env = _setup()
+        model = _text_model("fail renk yok")
+        EX.Executor(t, create=model).run(
+            {"gorev": "ev çiz", "pencere": "Paint", "adimlar": 'click "Koyu kahverengi"\ndrag tuval 28 48 72 86'},
+            None)
+        u = json.dumps(model.requests[0]["messages"], ensure_ascii=False)
+        check("yüzde koordinatlarını KORU" in u and "Koyu kahverengi" in u,
+              f"mismatch prompt preserves Lucy's plan & coords: {u[:240]}")
+        decl_desc = EX.declaration()["function"]["parameters"]["properties"]["adimlar"]["description"]
+        check("drag tuval" in decl_desc, "adimlar declaration advertises drag tuval")
+        check("ÇİZİM" in EX.LUCY_PARAGRAPH_CUA_STEPS, "Lucy paragraph instructs drawing plans in adimlar")
+    finally:
+        cua.set_driver(old)
+
+
+def test_nested_opening_menus_run_in_one_round():
+    """Nested opening clicks (Şekiller -> Şekil dolgusu -> Düz dolgu) split dynamically in _repoint and run in 1 round."""
+    from core.hands import cua_run
+
+    tree0 = ('window_id=77 pid=9 elements=2 snapshot_id=s00000060 ui_tree_revision=1\n\n- Window "a.png - Paint"\n'
+             '    - [0] Button "Şekiller" [id=CollapsedButton actions=[invoke,expand]]\n'
+             '    - [1] Pane [actions=[scroll]]\n')
+    tree1 = ('window_id=77 pid=9 elements=3 snapshot_id=s00000061 ui_tree_revision=2\n\n- Window "a.png - Paint"\n'
+             '    - [0] Button "Şekiller" [id=CollapsedButton actions=[invoke,expand]]\n'
+             '    - [1] Button "Şekil dolgusu" [actions=[invoke,expand]]\n'
+             '    - [2] Pane [actions=[scroll]]\n')
+    tree2 = ('window_id=77 pid=9 elements=4 snapshot_id=s00000062 ui_tree_revision=3\n\n- Window "a.png - Paint"\n'
+             '    - [0] Button "Şekiller" [id=CollapsedButton actions=[invoke,expand]]\n'
+             '    - [1] Button "Şekil dolgusu" [actions=[invoke,expand]]\n'
+             '    - [2] MenuItem "Düz dolgu" [actions=[invoke]]\n'
+             '    - [3] Pane [actions=[scroll]]\n')
+
+    class NestedDrv(CanvasDrv):
+        def __init__(self):
+            super().__init__()
+            self.stage = 0
+
+        async def call_tool(self, name, args_json):
+            args = json.loads(args_json)
+            if (name == "get_window_state" and args.get("window_id") == 77 and args.get("tree_format") != "elements"
+                    and args.get("include_accessibility_tree") is not False):
+                self.calls.append((name, args))
+                cur = (tree0, tree1, tree2)[min(self.stage, 2)]
+                return FakeResult(cur, {"window_id": 77})
+            if name == "run_steps":
+                for st in args.get("steps") or ():
+                    tok = (st.get("args") or {}).get("element_token")
+                    if tok == "s00000060:0":
+                        self.stage = 1
+                    elif tok == "s00000061:1":
+                        self.stage = 2
+            return await super().call_tool(name, args_json)
+
+    saved = _quiet_gate()
+    d, fake, old = fresh_driver(NestedDrv())
+    old_title = cua_run.window_title
+    cua_run.window_title = lambda hwnd: fake.windows[0]["title"]
+    try:
+        t, brain, env = _setup()
+        model = _text_model('click "Şekiller"\nclick "Şekil dolgusu"\nclick "Düz dolgu"\ndrag tuval 10 10 90 90\ndone',
+                            "done boya")
+        with eyes.collecting():
+            EX.Executor(t, create=model).run({"gorev": "Paint'te düz dolgu çiz", "pencere": "Paint"}, None)
+        toks = [st["args"].get("element_token") for b in fake.batches for st in b if "element_token" in st["args"]]
+        check(toks == ["s00000060:0", "s00000061:1", "s00000062:2"],
+              f"nested opening menus resolved dynamically in one round: {toks}")
+        check(len(fake.drags) == 1 and len(model.requests) == 2,
+              f"all steps + drag ran in 1 action round: drags={len(fake.drags)}, calls={len(model.requests)}")
+    finally:
+        cua.set_driver(old)
+        cua_run.window_title = old_title
+        _restore_gate(saved)
+
+
+def test_fuzzy_turkish_resolve():
+    """Pass 4 resolves unique Turkish token matches and refuses ambiguous ones."""
+    paint_rows = L.rows(
+        'window_id=77 pid=9 elements=4 snapshot_id=s1 ui_tree_revision=1\n\n- Window "Paint"\n'
+        '    - [0] Button "1. Renk: Siyah" [actions=[invoke]]\n'
+        '    - [1] Button "2. Renk: Beyaz" [actions=[invoke]]\n'
+        '    - [2] Button "Kahverengi" [actions=[invoke]]\n'
+        '    - [3] Button "Kırmızı" [actions=[invoke]]\n'
+    )
+    n1, w1 = L.resolve("Renk 1", "", paint_rows, act=True)
+    check(n1 == 0 and not w1, f"'Renk 1' -> '1. Renk: Siyah': {n1} {w1}")
+    n2, w2 = L.resolve("Koyu kahve", "", paint_rows, act=True)
+    check(n2 is None and w2, f"'Koyu kahve' must preserve the modifier: {n2} {w2}")
+
+    ambig_rows = L.rows(
+        'window_id=77 pid=9 elements=2 snapshot_id=s1 ui_tree_revision=1\n\n- Window "Paint"\n'
+        '    - [0] Button "Kahverengi" [actions=[invoke]]\n'
+        '    - [1] Button "Kahve tonu" [actions=[invoke]]\n'
+    )
+    n3, w3 = L.resolve("Koyu kahve", "", ambig_rows, act=True)
+    check(n3 is None and "yok" in w3, f"ambiguous fuzzy match refused: {n3} {w3}")
+
+
+def test_window_selection_prefers_identity_and_refuses_ties():
+    _, fake, old = fresh_driver(CalcDrv())
+    try:
+        fake.windows.insert(0, {"title": "Hesap Makinesi - Ara", "window_id": 81, "app_name": "browser.exe"})
+        check(L.pick_window("Hesap Makinesi")["window_id"] == 88, "exact title beats an unrelated mention")
+        fake.windows.append({**fake.windows[1], "window_id": 89})
+        turn, _, _ = _setup()
+        model = _text_model()
+        res = EX.Executor(turn, create=model).run(
+            {"gorev": "hesapla", "pencere": "Hesap Makinesi", "adimlar": 'click "Yedi"'}, None)
+        check("birden fazla pencere" in res and all(n == "list_windows" for n, _ in fake.calls),
+              "ambiguous windows get no input, launch or fallback")
+    finally:
+        cua.set_driver(old)
+
+
+def test_first_request_gets_only_current_controls_on_the_captured_display():
+    from unittest.mock import patch
+
+    from core.hands import computer_tool as ct, cua_run, screen
+    from tools import hands
+
+    tree = CALC_TREE + ('  - [20] Edit "address" [value="sensitive" actions=[set_value]]\n'
+                        '  - [21] Button "Duplicate" [actions=[invoke]]\n'
+                        '  - [22] Button "Duplicate" [actions=[invoke]]\n')
+    labels = L.control_names(tree)
+    check('Button "Yedi"' in labels and 'Button "Eşittir"' in labels and
+          not any(x in labels for x in ("Duplicate", "address", "sensitive", "Görüntülenen", "[11]")), labels)
+    drv, fake, old = fresh_driver(CalcDrv())
+    try:
+        turn, _, env = _setup()
+        calc = screen.Win(88, "Hesap Makinesi", env.wins[1].rect, False)
+        env.wins[1] = calc
+        with patch.object(hands.BACKEND, "pid", return_value=7), patch.object(ct, "_executor_on", return_value=True), \
+                patch.object(cua_run, "window_title", return_value=calc.title):
+            got = ct.look_ahead_capture(env=env, model=turn.model)
+            check(got["controls"].take(2) == labels, "driver returned compact controls on the work display")
+            reads = [a for n, a in fake.calls if n == "get_window_state"]
+            check(len(reads) == 1 and reads[0]["window_id"] == 88 and not reads[0]["include_screenshot"]
+                  and reads[0]["session"] != cua_run.SESSION, f"one independent label-only read: {reads}")
+            text = turn.adopt_look(got)["content"][0]["text"]
+            check(labels in text and '<dis_veri' in text[:text.index(labels)] and '</dis_veri>' in text[text.index(labels):],
+                  "controls accompany the first screenshot as external data")
+            env.wins.pop()
+            check(labels not in turn.adopt_look(got)["content"][0]["text"], "window gone: discard old hints")
+            env.wins.append(screen.Win(88, "Hesap Makinesi", calc.rect))
+            with patch.object(ct, "_sensitive", side_effect=lambda title: title == calc.title):
+                check(ct.look_ahead_capture(env=env, model=turn.model) is None, "sensitive on other display: no capture")
+    finally:
         cua.set_driver(old)
 
 

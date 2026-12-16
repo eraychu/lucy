@@ -57,6 +57,9 @@ SYSTEM = (
     "key tuş          — alanın içindeki tuşlar: enter, tab, esc, ok tuşları, ctrl+end ...\n"
     "menu Dosya > Kaydet — uygulamanın menüsü (eller menüyü UIA ile açıp öğesine basar)\n"
     "scroll N down 3\n"
+    "click_px x y | dclick_px x y | rclick_px x y — ağaçta olmayan yere pencere yüzdesiyle (0-100) gerçek tıklama. Tek başına yaz; ardından yeni resme bak.\n"
+    "drag_px x1 y1 x2 y2 [...] — pencere yüzdesiyle (0-100) serbest sürükleme (3B/CAD görünümü için)\n"
+    "zoom x1 y1 x2 y2 — pencerenin o yüzde bölgesini yakınlaştırıp % ızgarasıyla gösterir\n"
     "drag N x1 y1 x2 y2 [x3 y3 ...] — N'deki resmin (tuval) üstünde gerçek fareyle sürükler; yüzde (0-100, 0 0 sol "
     "üst köşe). Şekil aracında (dikdörtgen, üçgen, oval ...) her drag TEK şekil çizer ve yalnız iki nokta alır: şeklin "
     "kutusunun sol üst ve sağ alt köşesi, eni de boyu da sıfır olmasın (üçgen çatı: drag N 30 20 70 45). Kalem/"
@@ -148,6 +151,21 @@ def rows(text: str) -> dict[int, dict]:
     return out
 
 
+def control_names(tree: str) -> str:
+    """Only nameable action controls. Window values, free text and snapshot indices stay out."""
+    labels = {}
+    for k, r in rows(tree).items():
+        if k < 0 or r["role"] not in {"Button", "MenuItem", "CheckBox", "RadioButton", "TabItem", "SplitButton"}:
+            continue
+        name = r["name"].strip()
+        if not name or len(name) > 48 or not name.isprintable() or any(c in name for c in '<>"'):
+            continue
+        key = (r["role"], fold(name))
+        labels[key] = None if key in labels else f'{r["role"]} "{name}"'
+    line = " | ".join(label for label in labels.values() if label)
+    return line if len(line) <= 1600 else line[:1600].rsplit(" | ", 1)[0]
+
+
 def opens(row: dict | None) -> bool:
     """Clicking this row opens something (a gallery, dropdown, flyout: `expand` without select/toggle, e.g. Paint's
     collapsed "Şekiller" button): what it shows is not in the read the next lines were written from."""
@@ -171,6 +189,13 @@ def _element(els: list, row: dict, n: int | None) -> dict | None:
     if len(same) == 1 or (same and name):
         return same[0]
     panes = [e for e in framed if str(e.get("role") or "") in ("Pane", role)]
+    return max(panes, key=lambda e: e["frame"]["w"] * e["frame"]["h"]) if panes else None
+
+
+def _largest_pane(els: list) -> dict | None:
+    """The largest framed Pane in the window (target of targetless `drag tuval ...`)."""
+    framed = [e for e in els if isinstance(e.get("frame"), dict) and e["frame"].get("w") and e["frame"].get("h")]
+    panes = [e for e in framed if str(e.get("role") or "") == "Pane"]
     return max(panes, key=lambda e: e["frame"]["w"] * e["frame"]["h"]) if panes else None
 
 
@@ -280,7 +305,9 @@ def _int(tok: str) -> int | None:
     return int(t) if t.isdigit() else None
 
 
-_OPS = set(_CLICKS) | {"set", "set!", "type", "key", "menu", "scroll", "drag", "wait", "check", "done", "fail"}
+_PX_CLICKS = {"click_px": "click", "dclick_px": "double_click", "rclick_px": "right_click"}
+_OPS = (set(_CLICKS) | set(_PX_CLICKS)
+        | {"set", "set!", "type", "key", "menu", "scroll", "drag", "drag_px", "zoom", "wait", "check", "done", "fail"})
 
 
 def _pct(x: str) -> float | None:
@@ -296,7 +323,7 @@ def _lines(t: str) -> str:
     return fold(str(t or "").replace("\r\n", "\n").replace("\r", "\n")).strip()
 
 
-def parse(text: str, known: dict | None = None) -> tuple[list[Cmd], list[str]]:
+def parse(text: str, known: dict | None = None, app: str = "") -> tuple[list[Cmd], list[str]]:
     """The model's answer -> (commands, problems). `known` = rows of the read the lines refer to (an index that is not
     there is a problem, never a guess)."""
     cmds: list[Cmd] = []
@@ -332,6 +359,10 @@ def parse(text: str, known: dict | None = None) -> tuple[list[Cmd], list[str]]:
             want = (named.group(1) or "", named.group(2)) if named else None
             if n is None and want and "yok" in why and _opened(cmds, known):
                 cmds.append(Cmd(_CLICKS[op], None, want=want))    # inside what an earlier line opens: found once open
+            elif n is None and want and "yok" in why and (opener_k := _gallery_opener(want[1], known, app)) is not None:
+                orow = known[opener_k]
+                cmds.append(Cmd("click", opener_k, want=(orow["role"], orow["name"])))
+                cmds.append(Cmd(_CLICKS[op], None, want=want))
             elif n is None:
                 bad.append(f"'{s[:60]}': {why or 'hedef yok'}")
             elif len([x for x in _tail.split() if _pct(x) is not None]) >= 2:
@@ -386,10 +417,16 @@ def parse(text: str, known: dict | None = None) -> tuple[list[Cmd], list[str]]:
             else:
                 cmds.append(Cmd("scroll", n, f"{direction} {amount or 3}"))
         elif op == "drag":
-            n, tail, why = _target(rest, known, act=True)
-            nums = [_pct(x) for x in tail.replace(",", " ").split()] if n is not None else []
-            if n is None:
-                bad.append(f"'{s[:60]}': {why or 'drag bir hedef ister (N)'}")
+            sp = rest.strip().split(None, 1)
+            tok0 = sp[0].strip("\"'").lower() if sp else ""
+            is_canvas = tok0 in ("tuval", "canvas", "*")
+            if is_canvas:
+                n, tail, why = None, (sp[1] if len(sp) > 1 else ""), ""
+            else:
+                n, tail, why = _target(rest, known, act=True)
+            nums = [_pct(x) for x in tail.replace(",", " ").split()] if (n is not None or is_canvas) else []
+            if n is None and not is_canvas:
+                bad.append(f"'{s[:60]}': {why or 'drag bir hedef ister (N ya da tuval)'}")
             elif len(nums) < 4 or any(v is None for v in nums):
                 # one miscounted stroke only loses itself, never the whole drawing batch (bench 12-16: a full house
                 # plan was thrown away three rounds running for one "drag 52 30 48 48")
@@ -397,6 +434,25 @@ def parse(text: str, known: dict | None = None) -> tuple[list[Cmd], list[str]]:
             else:
                 nums = nums[:len(nums) // 2 * 2]       # a stray odd number: the points before it are the stroke
                 cmds.append(Cmd("drag", n, " ".join(f"{v:g}" for v in nums)))
+        elif op in _PX_CLICKS:
+            nums = [_pct(x) for x in rest.replace(",", " ").split()]
+            if len(nums) != 2 or nums[0] is None or nums[1] is None:
+                bad.append(f"'{s[:60]}': {op} x y (pencerede yüzde 0-100)")
+            else:
+                cmds.append(Cmd(op, None, f"{nums[0]:g} {nums[1]:g}"))
+        elif op == "drag_px":
+            nums = [_pct(x) for x in rest.replace(",", " ").split()]
+            if len(nums) < 4 or any(v is None for v in nums):
+                bad.append(f"{SKIPPED}'{s[:60]}': drag_px x1 y1 x2 y2 (pencerede yüzde 0-100, çift sayıda)")
+            else:
+                nums = nums[:len(nums) // 2 * 2]
+                cmds.append(Cmd("drag_px", None, " ".join(f"{v:g}" for v in nums)))
+        elif op == "zoom":
+            nums = [_pct(x) for x in rest.replace(",", " ").split()]
+            if len(nums) != 4 or any(v is None for v in nums) or nums[2] <= nums[0] or nums[3] <= nums[1]:
+                bad.append(f"'{s[:60]}': zoom x1 y1 x2 y2 (x2 > x1, y2 > y1, 0-100 yüzde)")
+            else:
+                cmds.append(Cmd("zoom", None, " ".join(f"{v:g}" for v in nums)))
         elif op == "wait":
             ms = _int(rest.split()[0]) if rest.split() else None
             cmds.append(Cmd("wait", None, str(min(ms or 300, 3000))))
@@ -429,8 +485,37 @@ _NAMED = re.compile(r'^(?:([^\s"]+)\s+)?"([^"]+)"\s*(.*)$', re.S)
 
 
 def _opened(cmds: list, known: dict | None) -> bool:
-    """Does an earlier line of this answer click something that opens (a gallery, a dropdown)?"""
-    return bool(known) and any(c.op in _CLICKS.values() and c.n is not None and opens(known.get(c.n)) for c in cmds)
+    """Is a gallery/dropdown opened by an earlier line STILL open here (no drag or menu closed it since)?"""
+    if not known:
+        return False
+    for c in reversed(cmds):
+        if c.op in ("drag", "drag_px", "menu"):
+            return False
+        if c.op in _CLICKS.values() and c.n is not None and opens(known.get(c.n)):
+            return True
+    return False
+
+
+def _gallery_opener(name: str, known: dict | None, app: str) -> int | None:
+    """A remembered gallery button in `known` whose items contain `name` (exact, then prefix, then contains).
+    Only a unique opener counts; else None."""
+    if not known or not app or not name:
+        return None
+    g = galleries().get(app) or {}
+    if not g:
+        return None
+    want = fold(name)
+    openers = [(k, [fold(item) for item in g[r["name"]]]) for k, r in known.items()
+               if k >= 0 and opens(r) and r["name"] in g]
+    if not openers:
+        return None
+    for test in (lambda nm: nm == want, lambda nm: nm.startswith(want), lambda nm: want in nm):
+        hits = [k for k, items in openers if any(test(it) for it in items)]
+        if len(hits) == 1:
+            return hits[0]
+        if len(hits) > 1:
+            return None
+    return None
 
 
 def resolve(name: str, role: str, known: dict, act: bool = False) -> tuple[int | None, str]:
@@ -454,6 +539,12 @@ def resolve(name: str, role: str, known: dict, act: bool = False) -> tuple[int |
             return hits[0], ""
         if len(hits) > 1:
             return None, f"'{name[:40]}' adıyla {len(hits)} öğe var; satır numarasıyla ya da rolüyle ver"
+    # "Renk 1" -> "1. Renk: Siyah". Keep every qualifier and match whole tokens, including numbers.
+    tokens = re.findall(r"\w+", want)
+    if len(tokens) >= 2:
+        hits = [n for n, x in rows_ if set(tokens).issubset(re.findall(r"\w+", fold(x["name"])))]
+        if len(hits) == 1:
+            return hits[0], ""
     return None, f"'{name[:40]}' adlı öğe pencerede yok"
 
 
@@ -539,6 +630,20 @@ def segments(cmds: list[Cmd], snap: str) -> list[tuple[str, Any]]:
                 out[-1][1].append(path)
             else:
                 out.append(("drag", [path]))
+        elif c.op in _PX_CLICKS:
+            flush()
+            px_x, px_y = (float(v) for v in c.text.split())
+            out.append(("click_px", (_PX_CLICKS[c.op], px_x, px_y)))
+        elif c.op == "drag_px":
+            flush()
+            path = [float(v) for v in c.text.split()]
+            if out and out[-1][0] == "drag_px":
+                out[-1][1].append(path)
+            else:
+                out.append(("drag_px", [path]))
+        elif c.op == "zoom":
+            flush()
+            out.append(("zoom", tuple(float(v) for v in c.text.split())))
         elif c.op == "wait":
             flush()
             out.append(("wait", int(c.text) / 1000.0))
@@ -548,21 +653,9 @@ def segments(cmds: list[Cmd], snap: str) -> list[tuple[str, Any]]:
 
 # ---------------------------------------------------------------------- checks
 def _find(row0: dict | None, n: int, now: dict[int, dict]) -> dict | None:
-    """The element a check names, in a NEW read: same index + same role, else same role + automation id, else same role +
-    name. The index of the first read is the model's word; a re-read may renumber."""
-    if row0 is None:
-        return now.get(n)
-    r = now.get(n)
-    if r is not None and r["role"] == row0["role"]:
-        return r
-    if row0.get("id"):
-        for r in now.values():
-            if r["role"] == row0["role"] and r["id"] == row0["id"]:
-                return r
-    for r in now.values():
-        if r["role"] == row0["role"] and r["name"] == row0["name"]:
-            return r
-    return None
+    """Use the same identity for a verification and a check carried to the next round."""
+    k = _index_of(row0, n, now)
+    return now.get(k) if k is not None else None
 
 
 def _seen(c: Cmd, first: dict[int, dict], now: dict[int, dict], title: str, clip: str) -> tuple[str, str] | None:
@@ -591,7 +684,13 @@ def _holds(c: Cmd, seen: str) -> bool:
     if c.text in ("?", ""):
         return True
     want, got = fold(c.text), fold(seen)
-    has = want in got or _plain_numbers(want) in _plain_numbers(got)
+    number = _plain_numbers(want).replace("−", "-")
+    if re.fullmatch(r"-?\d+(?:[.,]\d+)?", number):
+        # A substring is not evidence for a numeric result (21 vs 121, -21 or 21.5).
+        actual = _plain_numbers(got).replace("−", "-")
+        has = number in re.findall(r"-?\d+(?:[.,]\d+)?", actual)
+    else:
+        has = want in got or _plain_numbers(want) in _plain_numbers(got)
     return (not has) if c.neg else has
 
 
@@ -653,36 +752,47 @@ def carried(pending: list, new: list[Cmd], now: dict[int, dict]) -> list[Cmd]:
 
 
 def _index_of(row0: dict | None, n: int, now: dict[int, dict]) -> int | None:
-    """Where the row of an earlier read is in a new read: same index + role, else role + automation id, else role + name."""
+    """A stable identifier outranks a reused row number. A display's name can change with its value."""
     if row0 is None:
         return n if n in now else None
+    if row0.get("id"):
+        hits = [k for k, r in now.items() if r["role"] == row0["role"] and r["id"] == row0["id"]]
+        return hits[0] if len(hits) == 1 else None
     r = now.get(n)
     if r is not None and r["role"] == row0["role"]:
         return n
-    for k, r in now.items():
-        if r["role"] == row0["role"] and row0.get("id") and r["id"] == row0["id"]:
-            return k
-    for k, r in now.items():
-        if r["role"] == row0["role"] and r["name"] == row0["name"]:
-            return k
-    return None
+    hits = [k for k, r in now.items() if r["role"] == row0["role"] and r["name"] == row0["name"]]
+    return hits[0] if len(hits) == 1 else None
 
 
 # ---------------------------------------------------------------------- the job
+class AmbiguousWindow(ValueError):
+    """A fresh title is needed before any input or launch."""
+
+
 def pick_window(hint: str) -> dict | None:
-    """The window a job names (title or app name contains the hint, Turkish-folded). Reads only."""
+    """Prefer a full title or executable over a mention in another window. Never break ties by z-order."""
     from core.hands import cua, cua_run
 
     h = fold(hint)
     if not h:
         return None
     res = cua.get().call("list_windows", {"on_screen_only": True, "session": cua_run.SESSION})
+    matches = []
     for w in (res.data.get("windows") or []):
         if not isinstance(w, dict) or w.get("minimized") or int(w.get("layer") or 0) != 0:
             continue
-        title = str(w.get("title") or "")
-        if title and (h in fold(title) or h in fold(str(w.get("app_name") or ""))):
-            return w
+        title = fold(w.get("title") or "")
+        app = fold(w.get("app_name") or "")
+        if title and (h in title or h in app):
+            rank = 0 if title == h else 1 if h in (app, app.removesuffix(".exe")) else 2
+            matches.append((rank, w))
+    if matches:
+        best = min(rank for rank, _ in matches)
+        windows = [w for rank, w in matches if rank == best]
+        if len(windows) != 1:
+            raise AmbiguousWindow
+        return windows[0]
     return None
 
 
@@ -713,9 +823,9 @@ _GALLERIES: dict | None = None     # {app: {opener name: [item names]}}: what a 
 
 
 def _gallery_file():
-    from pathlib import Path
+    from core.data_paths import data_file
 
-    return Path(__file__).resolve().parents[2] / "data" / "lean_galleries.json"
+    return data_file("JARVIS_LEAN_GALLERIES_FILE", "lean_galleries.json")
 
 
 def galleries() -> dict:
@@ -767,7 +877,7 @@ def _chunks(acts: list[Cmd], first: dict) -> list[list[Cmd]]:
         cur.append(c)
         nxt = acts[i + 1] if i + 1 < len(acts) else None
         if ((c.op in _CLICKS.values() and c.n is not None and opens(first.get(c.n)))
-                or (c.op == "drag" and (nxt is None or nxt.op != "drag"))):
+                or (c.op in ("drag", "drag_px") and (nxt is None or nxt.op != c.op))):
             out.append(cur)
             cur = []
     if cur:
@@ -796,6 +906,9 @@ class Lean:
         self.app = ""
         self.skipped: list[str] = []        # this round's malformed drawing lines, dropped while the rest ran
         self.misses: list[str] = []         # this round's strokes that left no ink (told to the model, round goes on)
+        self._last_shot: tuple | None = None
+        self._last_img = None
+        self._zoom_pic: str = ""
 
     def _clip(self) -> str:
         from core.hands import cua
@@ -834,7 +947,7 @@ class Lean:
         from core.hands import cua_run
 
         return cua_run.execute({"tool": "get_window_state", "args": {
-            "pid": self.pid, "window_id": self.wid, "max_elements": TREE_MAX}})
+            "pid": self.pid, "window_id": self.wid, "max_elements": TREE_MAX, "include_screenshot": False}})
 
     def _adopt(self, text: str) -> None:
         self.tree, self.snap, self.first = text, snapshot_id(text), rows(text)
@@ -849,9 +962,13 @@ class Lean:
         `steps`: the command lines Lucy wrote herself (`ekranda_yap.adimlar`) = the first round with NO model call; only a
         line that does not resolve or a check that does not hold brings the lean model in (it sees her lines + the read)."""
         t0 = self.ex.now()
-        w = pick_window(window)
-        if w is None:
-            w = self._launch(window, fuse, question, on_approval)
+        try:
+            w = pick_window(window)
+            if w is None:
+                w = self._launch(window, fuse, question, on_approval)
+        except AmbiguousWindow:
+            return ("YAPILMADI — ekranda_yap: birden fazla pencere eşleşti. Hedefin tam başlığını kullan. "
+                    "Hiçbir pencereye girdi gönderilmedi.")
         if w is None:
             self.notes.append(f"yalın el: '{window[:60]}' adlı açık pencere yok, o adla tek bir uygulama da bulunamadı")
             return None
@@ -866,11 +983,11 @@ class Lean:
         self._adopt(text)
         self.base = (self.first, self._title(), None)
         self.app = str(w.get("app_name") or "")
-        first_text = (f"İş: {goal}\nPencere: {w.get('app_name')} | {self._title()[:90]}\n\n"
+        first_text = (f"İş: {goal}\nPencere: {w.get('app_name')} | {self.base[1][:90]}\n\n"
                       f"{shown(self.tree)[:TREE_CHARS]}{gallery_note(self.app, self.first)}")
         # a window with a surface the tree cannot see (a canvas): the model plans the drawing from its picture at once
         # (bench 12-16: blind first rounds spent the job; with the picture a whole house is one batch)
-        pic0 = self._picture() if self._blind_surface() else ""
+        pic0 = self._picture(reuse=True) if not steps.strip() and self._blind_surface() else ""
         if pic0:
             self.drawing = True
         messages: list = [{"role": "system", "content": SYSTEM},
@@ -897,7 +1014,7 @@ class Lean:
                     return None
                 model_sec = self.ex.now() - tm
                 answer = str(getattr(resp.choices[0].message, "content", "") or "").strip()
-            cmds, bad = parse(answer, self.first)
+            cmds, bad = parse(answer, self.first, app=self.app)
             if hers:                 # her lines: the model sees them as Lucy's, not as something it wrote
                 messages.append({"role": "user", "content": f"Lucy bu iş için şu satırları yazdı:\n{answer[:1500]}"})
             else:
@@ -912,13 +1029,25 @@ class Lean:
             skipped = [b[len(SKIPPED):] for b in bad if b.startswith(SKIPPED)]
             self.skipped = skipped
             bad = [b for b in bad if not b.startswith(SKIPPED)]
-            if skipped and not bad and not any(c.op == "drag" for c in cmds):
+            if skipped and not bad and not any(c.op in ("drag", "drag_px") for c in cmds):
                 bad = skipped                        # nothing left to draw: the round is the model's to rewrite
+            if any(c.op in _PX_CLICKS or c.op == "zoom" for c in cmds) and len(cmds) != 1:
+                bad.append("Piksel tıklamasını veya yakınlaştırmayı tek başına yaz; yeni görüntüden devam et.")
             if bad:
                 self.ex._note_step(model_sec, 0.0, 0, note=answer[:200])
                 self.notes.append(f"yalın el {_round + 1}. tur: okunamayan satırlar: " + " / ".join(bad[:3])[:300])
-                messages.append({"role": "user", "content": "Bu satırlar okunamadı, hiçbiri çalıştırılmadı:\n- "
-                                 + "\n- ".join(bad[:6]) + "\nKomutları ağaçtaki numaralarla yeniden yaz."})
+                if hers and any(c.op == "drag" for c in cmds):
+                    msg = ("Lucy'nin yazdığı satırlardan şunlar bu pencerede bulunamadı, hiçbiri çalıştırılmadı:\n- "
+                           + "\n- ".join(bad[:6])
+                           + "\nLucy'nin planındaki şekil, sıra ve yüzde koordinatlarını KORU; yalnız uyuşmayan adları "
+                           "aşağıdaki ağaçtaki doğru numaralarla (açılır galeriyse önce galeriyi açıp adıyla) değiştirip "
+                           "planın tamamını tek seferde yaz. Ağaçta karşılığı olmayan isteğe bağlı/süs adımlarını "
+                           "(ör. dolgu/anahat alt menüsü) atla, aynı bozuk satırı tekrarlama; şekilleri ve "
+                           "koordinatları koruyarak çizimi tamamla.")
+                else:
+                    msg = ("Bu satırlar okunamadı, hiçbiri çalıştırılmadı:\n- "
+                           + "\n- ".join(bad[:6]) + "\nKomutları ağaçtaki numaralarla yeniden yaz.")
+                messages.append({"role": "user", "content": msg})
                 continue
             checks = [c for c in cmds if c.op == "check"]
             checks += carried(pending, checks, self.first)
@@ -939,9 +1068,14 @@ class Lean:
             pending = [(c, first.get(c.n) if c.n not in (None, CLIP) else None) for c in checks
                        if outcome or not evaluate([c], first, after[0], after[1], after[2])[0]]
             self.ex._note_step(model_sec, self.ex.now() - tt, nact, _driver_sec() - d0, note=answer[:200])
-            # a drawing nobody looked at yet: the hand model sees it before Lucy hears "done" (U03 12-16: the pencil drew
-            # a diagonal for a rectangle, the changed canvas went to Lucy as done, her own look + a second job cost 30 s)
+            # For an intact drawing plan Lucy reviews the final frame herself. Repairs still need a hand-model look.
             look = ""
+            skip_look = (hers and self.drew > 0 and self._last_img is not None
+                         and all(c.op not in ("drag_px", "key", "menu") for c in acts) and not outcome and not self.skipped
+                         and not self.misses and (not checks or ok))
+            if skip_look:
+                return self._report(f"Çizim alanı değişti ({self.drew_job} sürükleme). Şekli ve rengi resimden kontrol et.",
+                                    t0, proven="drew")
             can_look = self.unseen and _round + 1 < MAX_ROUNDS
             if not outcome and checks and ok:
                 base = (self.base[0], self.base[1], self.base[2] or "")
@@ -969,6 +1103,8 @@ class Lean:
                 else:
                     return self._report(f"{done.text}; çizim alanı değişti ({self.drew_job} çizgi/şekil)", t0,
                                         proven="drew")
+            if not outcome and not checks and self.drew and can_look and not look:
+                look = "çizim yapıldı"
             if done is not None and not acts and not outcome and not look:
                 if failed_checks:      # a check did not hold and nothing new proves it: no "done" goes to Lucy
                     self.notes.append(f"yalın el 'bitti' dedi ama kanıtlayamadı: {done.text[:200]}")
@@ -982,6 +1118,7 @@ class Lean:
             if now_text.startswith("GİZLİLİK"):
                 return f"YAPILMADI — ekranda_yap: {now_text}"
             self._adopt(now_text)
+            zoom_pic, self._zoom_pic = self._zoom_pic, ""
             if look:
                 # judge the GOAL, not perfection (bench 12-16: the look saw a finished house with a few stray lines,
                 # called it "old marks to clean", and the canvas was wiped)
@@ -990,6 +1127,8 @@ class Lean:
                        "çizgi) bitmiş işi bozmaz, olguya yaz. Tümünü seçip silme, tuvali temizleme: bitmiş işi yok eder. "
                        "İstenen bir parça eksikse yalnız onu ekleyen komutları yaz (iş kaydetmeyi istiyorsa sonra "
                        "kaydet). Açıklama yazma, yalnız satırlar.")
+            elif zoom_pic and not outcome and not checks:
+                why = "Yakınlaştırılmış bölge (% ızgaralı) ekte; click_px veya drag_px için tam pencere yüzdesini oku."
             else:
                 why = outcome or ("kontrol tutmadı: " + "; ".join(facts) if checks else "kanıtlayan bir `check` yazmadın")
             if self.skipped:
@@ -999,16 +1138,24 @@ class Lean:
                        + why)
             self.notes.append(f"yalın el {_round + 1}. tur: {why[:300]}")
             text = f"Sonuç: {why[:1500]}\n\nGüncel ağaç:\n{shown(self.tree)[:TREE_CHARS]}"
-            pic = self._picture() if self.drawing else ""
+            pic = self._picture(reuse=self._last_img is not None) if self.drawing else ""
             if pic and self.drew_job:
                 self.unseen, self.saw = False, True
             for m in messages:          # only the newest picture travels: older ones become their text
                 if m.get("role") == "user" and isinstance(m.get("content"), list):
                     m["content"] = " ".join(str(p.get("text") or "") for p in m["content"] if p.get("type") == "text")
-            messages.append({"role": "user", "content": [
-                {"type": "text", "text": text + "\n\nPencerenin şu anki resmi ekte: seçili aracı, açık kalan menüyü ve "
-                                                "tuvalde ne olduğunu gör."},
-                {"type": "image_url", "image_url": {"url": pic}}] if pic else text})
+            imgs = []
+            if pic:
+                imgs.append({"type": "image_url", "image_url": {"url": pic}})
+            if zoom_pic:
+                imgs.append({"type": "image_url", "image_url": {"url": zoom_pic}})
+            if imgs:
+                suffix = ("\n\nYakınlaştırılmış bölge (% ızgaralı) ekte." if zoom_pic and not pic else
+                          "\n\nPencerenin şu anki resmi ekte: seçili aracı, açık kalan menüyü ve tuvalde ne olduğunu gör."
+                          + (" Yakınlaştırılmış bölge (% ızgaralı) da ekte." if zoom_pic else ""))
+                messages.append({"role": "user", "content": [{"type": "text", "text": text + suffix}, *imgs]})
+            else:
+                messages.append({"role": "user", "content": text})
         self.notes.append("yalın el: tur sınırı")
         if self.drew_job:
             # a drawing is on the canvas: the full executor once "cleaned it up" by wiping it (bench 12-16, 95 s, no
@@ -1024,36 +1171,61 @@ class Lean:
         n, walked, stale, opener = 0, False, False, ""
         self.live, snap = self.first, self.snap
         self.misses = []
-        for chunk in _chunks(acts, self.first):
+        queue: list[list[Cmd]] = list(_chunks(acts, self.first))
+        while queue:
+            chunk = queue.pop(0)
             if stale:
-                chunk, snap, why = self._repoint(chunk, opener)
+                chunk, rest_cmds, snap, why = self._repoint(chunk, opener)
                 if why:
                     return why, n
+                if rest_cmds:
+                    queue.insert(0, rest_cmds)
             for kind, payload in segments(chunk, snap):
                 if self.turn._cancelled():
                     return "DURDURULDU — Eray durdurdu.", n
                 if kind == "wait":
+                    self._last_img = self._last_shot = None
                     time.sleep(float(payload))
                     continue
                 if walked and kind == "steps":    # the walk re-read the window: these tokens are from before it
                     return ("YAPILMADI — menü yürütüldü, pencerenin ağacı değişti; şu adımlar ÇALIŞMADI, yeni ağaca göre "
                             "yeniden yaz: " + json.dumps(payload, ensure_ascii=False)[:600]), n
-                if kind == "drag":
-                    res = self._drag(payload, fuse, question, on_approval)
-                    n += len(payload)
-                    if bare(res).startswith(NO_INK):    # one empty stroke (a flat box) does not cost the round
-                        self.misses.append(" | ".join(" ".join(f"{v:g}" for v in p) for _n, p in payload)[:120])
+                if kind in ("drag", "drag_px"):
+                    paths = payload if kind == "drag" else [(None, path) for path in payload]
+                    res = self._drag(paths, fuse, question, on_approval, viewport=kind == "drag_px")
+                    n += len(paths)
+                    if bare(res).startswith(NO_INK):
+                        self.misses.append(" | ".join(" ".join(f"{v:g}" for v in p) for _n, p in paths)[:120])
                         continue
                     if stopped(res):
                         return bare(res)[:1500], n
                     continue
+                if kind == "click_px":
+                    tool_name, px_x, px_y = payload
+                    res = self._click_px(tool_name, px_x, px_y, fuse, question, on_approval)
+                    n += 1
+                    if stopped(res):
+                        return bare(res)[:1500], n
+                    continue
+                if kind == "zoom":
+                    res = self._zoom_crop(payload)
+                    if res.startswith(("YAPILMADI", "GİZLİLİK")):
+                        return res, n
+                    continue
                 if kind == "menu":
+                    self._last_img = None
+                    self._last_shot = None
                     res, re_read = self._menu(payload, fuse, question, on_approval)
                     walked = walked or re_read
                     n += 1
                     if stopped(res):
                         return bare(res)[:1500], n
                     continue
+                self._last_img = None
+                self._last_shot = None
+                if self.drawing:
+                    payload = [{**st, "args": {**st["args"], "delivery_mode": "foreground"}}
+                               if st.get("tool") == "hotkey" else st for st in payload]
                 call = {"tool": "run_steps", "args": {"pid": self.pid, "window_id": self.wid, "steps": payload}}
                 res = str(self.turn.run("cua", call, fuse, question, on_approval))
                 n += len(payload)
@@ -1067,19 +1239,20 @@ class Lean:
             opener = row["name"] if last is not None and last.op in _CLICKS.values() and opens(row) else ""
         return "", n
 
-    def _repoint(self, cmds: list[Cmd], opener: str = "") -> tuple[list[Cmd], str, str]:
+    def _repoint(self, cmds: list[Cmd], opener: str = "") -> tuple[list[Cmd], list[Cmd], str, str]:
         """Lines written against an earlier read, pointed at the window as it is now. A line that NAMED its target is
         found by that name; a numbered one by its row's role + name + automation id in the read it was written against.
         One that is gone or ambiguous is not guessed; a drag keeps its surface (the picture is found by pixels).
-        -> (lines, snapshot, "" | why they did not run)."""
+        Stops at an opening click when more lines follow so nested menus/flyouts resolve in the same round.
+        -> (resolved_prefix, remaining_suffix, snapshot, "" | why they did not run)."""
         text = self._read()
         if text.startswith(("GİZLİLİK", "YAPILMADI")):
-            return cmds, self.snap, text[:300]
+            return cmds, [], self.snap, text[:300]
         now, snap = rows(text), snapshot_id(text)
         if opener:
             remember_gallery(self.app, opener, self.live, now)
         out, lost = [], []
-        for c in cmds:
+        for idx, c in enumerate(cmds):
             if c.n is None and c.want is None:
                 out.append(c)
                 continue
@@ -1095,12 +1268,15 @@ class Lean:
                 lost.append(f"{c.op} {row0.get('role', '')} \"{row0.get('name', '')}\"".strip())
                 continue
             out.append(Cmd(c.op, k, c.text, c.neg, c.want))
+            if not lost and k is not None and c.op in _CLICKS.values() and opens(now.get(k)) and idx + 1 < len(cmds):
+                self.live = now
+                return out, cmds[idx + 1:], snap, ""
         self.live = now
         if lost:
-            return cmds, snap, ("YAPILMADI — pencerenin ağacı değişti (bir galeri açıldı ya da kapandı); şu satırlar "
-                                "bulunamadı ya da birden çok: " + ", ".join(lost)[:300] + ". Bunlar ve sonrası "
-                                "ÇALIŞMADI; yeni ağaca göre yeniden yaz (açılanın içindekini adıyla: click \"ad\").")
-        return out, snap, ""
+            return cmds, [], snap, ("YAPILMADI — pencerenin ağacı değişti (bir galeri açıldı ya da kapandı); şu satırlar "
+                                    "bulunamadı ya da birden çok: " + ", ".join(lost)[:300] + ". Bunlar ve sonrası "
+                                    "ÇALIŞMADI; yeni ağaca göre yeniden yaz (açılanın içindekini adıyla: click \"ad\").")
+        return out, [], snap, ""
 
     def _menu(self, path: list, fuse, question: str, on_approval) -> tuple[str, bool]:
         """`menu A > B`: the driver's own menu call first (Win32 menu bars); when it cannot find the path, the menu is
@@ -1169,7 +1345,7 @@ class Lean:
         args = cua_run._with_session(drv, "get_window_state", {
             "pid": self.pid, "window_id": self.wid, "tree_format": "elements", "include_screenshot": True,
             "max_elements": TREE_MAX} if tree else {
-            "pid": self.pid, "window_id": self.wid, "include_accessibility_tree": False})   # a look: picture only
+            "pid": self.pid, "window_id": self.wid, "include_screenshot": True, "include_accessibility_tree": False})
         r = drv.call("get_window_state", args)
         if r.is_error or not r.images:
             return f"YAPILMADI — pencerenin resmi okunamadı: {r.text[:200]}"
@@ -1177,9 +1353,10 @@ class Lean:
         wb = r.data.get("window_bounds") or {}
         if img is None or not wb.get("width"):
             return "YAPILMADI — pencerenin resmi çözülemedi."
-        return img, img.shape[1] / float(wb["width"]), wb, list(r.data.get("elements") or [])
+        shot = (img, img.shape[1] / float(wb["width"]), wb, list(r.data.get("elements") or []))
+        return shot
 
-    def _picture(self, long_edge: int = 2048) -> str:
+    def _picture(self, long_edge: int = 2048, reuse: bool = False) -> str:
         """The window as a small JPEG data URL for the hand model ("" when it cannot be read). Drawing jobs only: the
         tree does not show which tool is active, that a flyout is still open or what the canvas holds (film 12-16: a
         house job went 8 blind rounds on Paint's collapsed ribbon without one line of ink). Deploy DeepSeek 1214 reads
@@ -1188,10 +1365,13 @@ class Lean:
 
         import cv2
 
-        shot = self._shot()
-        if isinstance(shot, str):
-            return ""
-        img = shot[0]
+        if reuse and self._last_img is not None:
+            img = self._last_img
+        else:
+            shot = self._shot()
+            if isinstance(shot, str):
+                return ""
+            img = shot[0]
         h, w = img.shape[:2]
         k = min(1.0, long_edge / float(max(h, w)))
         if k < 1.0:
@@ -1202,10 +1382,14 @@ class Lean:
     def _blind_surface(self) -> bool:
         """Does the window hold a big surface the tree cannot see into (a drawing canvas: one large pane with at most a
         couple of named things inside)? Code senses; the model decides what to do with the picture."""
+        if not any(str(r.get("role") or "") == "Pane" for r in self.first.values()):
+            return False
         shot = self._shot()
         if isinstance(shot, str):
             return False
         img, scale, wb, els = shot
+        self._last_shot = shot
+        self._last_img = img
         area = float(wb.get("width") or 0) * float(wb.get("height") or 0)
         if area <= 0:
             return False
@@ -1222,12 +1406,84 @@ class Lean:
     def final_picture(self) -> dict | None:
         """The window as it is now, for Lucy with a drawing job's result ({"b64", "mime"} JPEG, one picture): she sees the
         outcome without a `see_screen` round of her own (U03 12-16: two looks and a second job, 30 s)."""
-        url = self._picture()
+        url = self._picture(reuse=self._last_img is not None)
         if not url.startswith("data:image/jpeg;base64,"):
             return None
         return {"b64": url.split(",", 1)[1], "mime": "image/jpeg"}
 
-    def _drag(self, paths: list, fuse, question: str, on_approval) -> str:
+    def _click_px(self, tool_name: str, px_x: float, px_y: float, fuse, question: str, on_approval) -> str:
+        """Run a foreground pixel click at window-relative percent (px_x, px_y)."""
+        self.drawing = True
+        shot = self._shot()
+        if isinstance(shot, str):
+            return shot
+        img, _scale, _wb, _els = shot
+        h, w = img.shape[:2]
+        x = round(px_x * (w - 1) / 100)
+        y = round(px_y * (h - 1) / 100)
+        self._last_img = None
+        self._last_shot = None
+        step = {"tool": tool_name, "args": {"x": x, "y": y, "delivery_mode": "foreground"}}
+        return str(self.turn.run("cua", {"tool": "run_steps",
+                                         "args": {"pid": self.pid, "window_id": self.wid, "steps": [step]}},
+                                 fuse, question, on_approval))
+
+    @staticmethod
+    def _canvas_area(shot, row, n):
+        img, scale, wb, els = shot
+        el = _largest_pane(els) if n is None else _element(els, row or {"role": "Pane", "name": ""}, n)
+        if el is None:
+            return None
+        fr = el["frame"]
+        x, y = fr["x"] - wb["x"], fr["y"] - wb.get("y", 0)
+        box = (max(0, int(x * scale)), max(0, int(y * scale)),
+               min(img.shape[1], int((x + fr["w"]) * scale)), min(img.shape[0], int((y + fr["h"]) * scale)))
+        if box[2] <= box[0] or box[3] <= box[1]:
+            return None
+        return canvas_box(img, box), box
+
+    def _zoom_crop(self, box: tuple[float, float, float, float]) -> str:
+        """Crop a window-percent box, upscale if <600px wide, overlay a full-window % grid, and store on `_zoom_pic`."""
+        import base64
+
+        import cv2
+
+        shot = self._last_shot if self._last_shot is not None else self._shot()
+        if isinstance(shot, str):
+            return shot
+        img = shot[0]
+        h, w = img.shape[:2]
+        x1, y1, x2, y2 = box
+        px1 = max(0, min(w - 1, int(round(x1 * w / 100.0))))
+        py1 = max(0, min(h - 1, int(round(y1 * h / 100.0))))
+        px2 = max(px1 + 1, min(w, int(round(x2 * w / 100.0))))
+        py2 = max(py1 + 1, min(h, int(round(y2 * h / 100.0))))
+        crop = img[py1:py2, px1:px2].copy()
+        ch, cw = crop.shape[:2]
+        scale = min(max(1.0, 600 / cw), 2048 / max(ch, cw))
+        if scale != 1:
+            size = max(1, round(cw * scale)), max(1, round(ch * scale))
+            crop = cv2.resize(crop, size, interpolation=cv2.INTER_CUBIC)
+        ch, cw = crop.shape[:2]
+        step = 5 if max(x2 - x1, y2 - y1) <= 35 else 10
+        gx = ((int(x1) // step) + 1) * step
+        while gx < x2:
+            cx = int(round((gx - x1) / (x2 - x1) * cw))
+            cv2.line(crop, (cx, 0), (cx, ch - 1), (0, 200, 200), 1)
+            cv2.putText(crop, f"{gx}%", (cx + 3, 16), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 200, 200), 1, cv2.LINE_AA)
+            gx += step
+        gy = ((int(y1) // step) + 1) * step
+        while gy < y2:
+            cy = int(round((gy - y1) / (y2 - y1) * ch))
+            cv2.line(crop, (0, cy), (cw - 1, cy), (0, 200, 200), 1)
+            cv2.putText(crop, f"{gy}%", (4, max(14, cy - 4)), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 200, 200), 1,
+                        cv2.LINE_AA)
+            gy += step
+        ok, buf = cv2.imencode(".jpg", crop, [cv2.IMWRITE_JPEG_QUALITY, 80])
+        self._zoom_pic = "data:image/jpeg;base64," + base64.b64encode(buf.tobytes()).decode() if ok else ""
+        return "ok" if self._zoom_pic else "YAPILMADI — yakınlaştırma resmi kodlanamadı."
+
+    def _drag(self, paths: list, fuse, question: str, on_approval, *, viewport=False) -> str:
         """The round's `drag` lines [(N, percents), ...] as ONE real-input batch on the drawing surface, in percent of
         the PICTURE inside each line's element. Paint's canvas has no UIA element of its own (one big pane holds it), so
         the drawable area is found in the window's picture (code senses).
@@ -1243,34 +1499,42 @@ class Lean:
         canvas (U03: the rectangle after picking the shape drew nothing). The margin press finishes both, draws nothing.
         A batch that changed nothing on the picture is reported as not done."""
         self.drawing = True
+        self._last_img = None
+        self._last_shot = None
         res, img, area_all = "", None, None
         base = {"pid": self.pid, "window_id": self.wid}
         for attempt in range(2):
             shot = self._shot()
             if isinstance(shot, str):
                 return shot
-            img, scale, wb, els = shot
+            img = shot[0]
             steps: list = []
             area_all, press = None, None
             for n, pct in paths:
-                live = getattr(self, "live", None) or self.first
-                el = _element(els, live.get(n) or {"role": "Pane", "name": ""}, n)
-                if el is None:
-                    return f"YAPILMADI — drag: [{n}] pencerede bulunamadı (ağacı yeniden oku)."
-                fr = el["frame"]
-                box = (int((fr["x"] - wb["x"]) * scale), int((fr["y"] - wb.get("y", 0)) * scale),
-                       int((fr["x"] + fr["w"] - wb["x"]) * scale), int((fr["y"] + fr["h"] - wb.get("y", 0)) * scale))
-                area = canvas_box(img, box)
+                if viewport:
+                    area = box = (0, 0, img.shape[1], img.shape[0])
+                    vals = pct
+                else:
+                    found = self._canvas_area(shot, (self.live or self.first).get(n), n)
+                    if not found:
+                        return "YAPILMADI — drag: çizim alanı pencerede bulunamadı (ağacı yeniden oku)."
+                    area, box = found
+                    press = margin(area, box)
+                    vals = [min(max(p, 1.0), 99.0) for p in pct]  # avoid resize handles
                 area_all = area if area_all is None else (min(area_all[0], area[0]), min(area_all[1], area[1]),
                                                           max(area_all[2], area[2]), max(area_all[3], area[3]))
-                press = margin(area, box)
-                vals = [min(max(float(p), 1.0), 99.0) for p in pct]     # the very edge is a resize handle
-                w, h = area[2] - area[0], area[3] - area[1]
+                w, h = area[2] - area[0] - int(viewport), area[3] - area[1] - int(viewport)
                 pts = [(round(area[0] + vals[i] * w / 100), round(area[1] + vals[i + 1] * h / 100))
                        for i in range(0, len(vals), 2)]
                 for a, b in zip(pts, pts[1:]):
-                    if press and not steps:   # the batch's first press twice: a gallery whose item AND a colour were
-                        steps.append(_real_click((press[0] + 40, press[1])))  # clicked ate one more (probe 12-16)
+                    if press and not steps:
+                        # A gallery can eat one press. Keep the extra one inside the margin.
+                        x, y = press
+                        if y < area[1] or y >= area[3]:
+                            x = min(x + 40, box[2] - 2)
+                        else:
+                            y = min(y + 40, box[3] - 2)
+                        steps.append(_real_click((x, y)))
                     if press:
                         steps.append(_real_click(press))
                     steps.append({"tool": "drag", "args": {"from_x": a[0], "from_y": a[1], "to_x": b[0], "to_y": b[1],
@@ -1291,7 +1555,11 @@ class Lean:
                 time.sleep(INK_SEC)
             after = self._shot(tree=False)
             if isinstance(after, str):
-                return res
+                self._last_img = self._last_shot = None
+                return after
+            self._last_img, self._last_shot = after[0], None
+            if img.shape != after[0].shape:
+                return "YAPILMADI — pencere boyutu değişti; sürükleme doğrulanamadı, tekrar etmeden önce bak."
             if changed(img, after[0], area_all):
                 self.drew += len(paths)
                 self.drew_job += len(paths)
@@ -1357,7 +1625,7 @@ class Lean:
                 "Çizim tuvalde ama eller bitirmeden tur sınırına geldi (resim ekte: eksiği ve kaydı sen gör)"
                 if proven == "partial" else
                 "Çizildi; el bitmiş resme bakıp işe uygun buldu" if proven == "drew" and self.saw else
-                "Çizildi (her sürüklemede çizim alanının değiştiği görüldü; şeklin ve rengin doğruluğu bakılmadı)"
+                "Çizildi (tuval değişti, şeklin ve rengin doğruluğu bakılmadı)"
                 if proven == "drew" else
                 "Eller yaptı ve şunu OKUDU (karşılaştırmadı: bu değer işi gösteriyor mu, sen bak)" if proven == "read" else
                 "Yapıldı (elin sözü; yapısal kanıt yok, gerekirse bak)")

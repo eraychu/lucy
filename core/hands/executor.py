@@ -69,10 +69,15 @@ DECLARATION = {"type": "function", "function": {
 STEPS_PROPERTY = {"type": "string", "description": (
             "İsteğe bağlı, en hızlısı: adımları kendin yaz, eller model beklemeden hemen yapar. Satır satır: "
             "click \"ad\" | dclick \"ad\" | set \"ad\" metin | type \"ad\" metin | key enter | menu Dosya > Kaydet "
-            "| check \"ad\" ~ beklenen | check title !~ * | check pano ~ metin. \"ad\" öğenin ekrandaki adıdır (rolüyle "
-            "daraltmak için: Button \"Yedi\"); önündeki ağaçta [N] varsa N de olur. Sonda işin değiştirdiği bir şeyi "
-            "gösteren bir check olsun. Ağaçta adı olan öğe (düğme, menü, alan) fare oynamadan anında olur; kısayol da olur. "
-            "Dolu bir alana set eski metnin tamamını da içerir. Bir ad tutmazsa eller pencereyi okuyup düzeltir.")}
+            "| drag tuval x1 y1 x2 y2 | check \"ad\" ~ beklenen | check title !~ * | check pano ~ metin. \"ad\" "
+            "öğenin ekrandaki adıdır (rolüyle daraltmak için: Button \"Yedi\"); önündeki ağaçta [N] varsa N de olur. "
+            "Çizim işlerinde (şekil, ev, sahne vb.) planı MUTLAKA burada kur: şekil aracı, renk ve tuval yüzdesi "
+            "(0-100, sol üst 0 0, sağ alt 100 100) kutularıyla tek parça yaz (ör. click \"Kahverengi\" / "
+            "click \"Dikdörtgen\" / drag tuval 28 48 72 86). Ağaçta görünüyorsa gerçek adını/numarasını kullan; "
+            "Şekiller sol üst ve sağ alt köşeyle çizilir. "
+            "Açılır galeriyi el bulabilir. Yalnızca istenmişse kaydet. Çizimi dönen son görüntüden kontrol et. "
+            "Çizim dışı işlerde sonucu gösteren check ekle. Dolu alana set eski metnin tamamını da içerir. "
+            "Bir ad tutmazsa eller planını koruyup pencereye eşleştirir.")}
 
 
 def declaration() -> dict:
@@ -112,12 +117,16 @@ LUCY_PARAGRAPH_CUA = (
     "konuşan sensin, sonucu elinin söylediği ve gördüğün kadar söyle. İş açık bir pencerede duruyorsa önce dosya, yol ya "
     "da pencere aramaya kalkma. Eray bir uygulamanın adını verdiyse iş o uygulamada olur: dosyayı kodla üretmek ya da "
     "değiştirmek o işi yapmış saymaz: açık bir pencerede duran dosyayı diskte değiştirirsen pencere eskisini göstermeye "
-    "devam eder (Not Defteri yeniden yüklemez) ve Eray sonra kaydederse senin değişikliğin silinir; yer söylemediyse en hızlı kanal kabuk/dosya/`ms-settings:` ya da tarayıcının sayfa "
+    "devam eder (Not Defteri yeniden yüklemez) ve Eray sonra kaydederse senin değişikliğin silinir. Eray'ın adını "
+    "verdiği bir uygulamada `ekranda_yap` başarısız ya da yarım kalırsa dosyanın arkasından `run_powershell` veya "
+    "Python betiğiyle çizim/değişiklik yapmaya ASLA geçme; elin döndüğü kadarıyla kal ya da Eray'a durumu söyle. "
+    "Yer söylemediyse en hızlı kanal kabuk/dosya/`ms-settings:` ya da tarayıcının sayfa "
     "araçlarıdır. Para harcatacak ya da Eray'ın verisini kalıcı silecek bir işi önce ona sor.")
 
 
-_STEPS_SENTENCE = ("Pencerenin ağacı bu turda önündeyse adımları `adimlar`'a kendin yaz: ellerin hiç düşünmeden anında "
-                   "yapar; ağacı görmediğin pencerede tahminle yazma (yanlış ad bir tur yakar). ")
+_STEPS_SENTENCE = ("Pencerenin ağacı önündeyse ya da iş bir ÇİZİM işiyse (şekiller, renkler, yüzde kutuları) "
+                   "planı `adimlar`'a kendin yaz: ellerin modeli beklemeden tek seferde uygular; çizim dışı ve "
+                   "ağacını görmediğin pencerede ad tahmin etme. ")
 _STEPS_AT = "Ellerin işi birkaç saniyede"
 LUCY_PARAGRAPH_CUA_STEPS = LUCY_PARAGRAPH_CUA.replace(_STEPS_AT, _STEPS_SENTENCE + _STEPS_AT, 1)
 
