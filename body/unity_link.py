@@ -5,7 +5,12 @@ Fire-and-forget: every call returns at once; a background thread keeps one conne
 what it cannot send (a body that is not running costs nothing). Off with LUCY_UNITY_BODY=0.
 
 Commands (LucyPerformer.Actor.cs): state listen|think|speak|idle, say {wav, cues, emo, w}, react {v, k}, nod {k},
-cue {v, hold}, mood {v, w}.
+cue {v, hold}, mood {v, w}, vmotion {wav, json}.
+
+Her voice drives her upper body (12-16): every line's wav also goes to a speech-driven gesture model (ZEGGS, a real
+actress with fingers; LucyUnitySpike/tools/voice_motion_server.py, kept warm in its own process at low priority) in her
+sentence's emotion's style; when its motion is ready (~0.3 s per second of audio) the body plays it from the audio's
+current time. Off with LUCY_VOICE_MOTION=0.
 """
 from __future__ import annotations
 
@@ -169,6 +174,94 @@ def say_bytes(wav_bytes: bytes, emo: str = "") -> None:
         f.write(bytes(wav_bytes))
     e = _EMO.get(emo or "", ("", 0.0))
     say(p, [], e[0], e[1])
+    _voice_motion(p, emo or "")
+
+
+# ---------------- her voice drives her body ----------------
+# sentence emotion -> ZEGGS style mix (label model: Happy Old Disagreement Sad Speech Relaxed Neutral Agreement Angry).
+# Blind check 12-16: Happy+Relaxed read most natural; pure Relaxed/Speech read stiff or puppet-like.
+_VM_STYLE = {"happy": (["Happy", "Relaxed"], [0.7, 0.3]), "sad": (["Sad", "Relaxed"], [0.7, 0.3]),
+             "angry": (["Angry", "Relaxed"], [0.6, 0.4]), "surprised": (["Happy", "Relaxed"], [0.6, 0.4]),
+             "shy": (["Happy", "Relaxed"], [0.4, 0.6]), "smug": (["Happy", "Relaxed"], [0.5, 0.5])}
+_VM_DEFAULT = (["Happy", "Relaxed"], [0.5, 0.5])
+_vm = {"p": None, "q": None, "n": 0, "dead": False}
+
+
+def _vm_enabled() -> bool:
+    return os.environ.get("LUCY_VOICE_MOTION", "1") != "0"
+
+
+def _vm_paths():
+    proj = os.path.dirname(os.path.dirname(os.path.dirname(EXE)))
+    return (os.path.join(proj, "External", "ZeroEGGS", ".venv", "Scripts", "python.exe"),
+            os.path.join(proj, "tools", "voice_motion_server.py"), proj)
+
+
+def _vm_start() -> bool:
+    """the gesture model's process (once, lazily); False when it cannot run here"""
+    if _vm["p"] is not None:
+        return _vm["p"].poll() is None
+    if _vm["dead"] or not _vm_enabled():
+        return False
+    py, server, proj = _vm_paths()
+    if not (os.path.exists(py) and os.path.exists(server)):
+        _vm["dead"] = True
+        return False
+    import subprocess
+    flags = 0x00004000 | 0x08000000 if os.name == "nt" else 0   # BELOW_NORMAL_PRIORITY_CLASS | CREATE_NO_WINDOW
+    try:
+        _vm["p"] = subprocess.Popen([py, server], cwd=proj, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL, text=True, encoding="utf-8", bufsize=1,
+                                    creationflags=flags)
+    except OSError:
+        _vm["dead"] = True
+        return False
+    _vm["q"] = queue.Queue(maxsize=8)
+    threading.Thread(target=_vm_writer, name="voice-motion-in", daemon=True).start()
+    threading.Thread(target=_vm_reader, name="voice-motion-out", daemon=True).start()
+    import atexit
+
+    def _end():
+        p = _vm["p"]
+        if p is not None and p.poll() is None:
+            p.terminate()
+    atexit.register(_end)
+    return True
+
+
+def _vm_writer() -> None:
+    p, q = _vm["p"], _vm["q"]
+    while p.poll() is None:
+        req = q.get()
+        if time.monotonic() - req.pop("_at", 0.0) > 20.0:   # a line long spoken: its motion would come too late
+            continue
+        try:
+            p.stdin.write(json.dumps(req) + "\n")
+            p.stdin.flush()
+        except OSError:
+            return
+
+
+def _vm_reader() -> None:
+    p = _vm["p"]
+    for line in p.stdout:
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        if r.get("ok") and r.get("json"):
+            send({"cmd": "vmotion", "wav": r.get("wav", ""), "json": r["json"]})
+
+
+def _voice_motion(wav: str, emo: str) -> None:
+    if not _vm_enabled() or not _vm_start():
+        return
+    styles, ratio = _VM_STYLE.get(emo, _VM_DEFAULT)
+    _vm["n"] += 1
+    try:
+        _vm["q"].put_nowait({"id": _vm["n"], "wav": wav, "styles": styles, "ratio": ratio, "_at": time.monotonic()})
+    except queue.Full:
+        pass
 
 
 # ---------------- one body on screen ----------------
@@ -299,4 +392,5 @@ def launch() -> bool:
             p.terminate()
     atexit.register(_end)
     _ensure()
+    _vm_start()   # the gesture model warms up while her body opens (~6 s)
     return True
