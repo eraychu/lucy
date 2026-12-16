@@ -328,8 +328,12 @@ def _setup(executor=True):
 
 
 def test_job_one_call_writes_it_all():
+    from core.hands import cua_input as CI
+
     d, fake, old = fresh_driver()
     cua.BOOK.clear()
+    idle0, cur0, set0 = CI.eray_idle_for, CI.cursor_pos, CI.set_cursor
+    CI.eray_idle_for, CI.cursor_pos, CI.set_cursor = (lambda span: True), (lambda: (1, 1)), (lambda p: None)
     try:
         t, brain, env = _setup()
         job = {"tool": "run_steps", "args": {"pid": 9, "window_id": 77, "steps": [
@@ -354,13 +358,15 @@ def test_job_one_call_writes_it_all():
               "window list + the named window's read are in the first message")
         check("opera.exe" in user["content"], "other windows are listed too")
         ran = [c for c in fake.calls if c[0] == "run_steps"]
-        check(len(ran) == 1 and ran[0][1]["observe"] == {} and "foreground_fallback" not in ran[0][1], "one run_steps reached the driver, background first")
+        check(len(ran) == 1 and ran[0][1]["observe"] == {} and ran[0][1].get("foreground_fallback") is True,
+              "one run_steps reached the driver, its real-input fallback as asked (Eray 12-16)")
         gated = [c for c in brain.calls if c[0] == "cua"]
         check(len(gated) == 1 and gated[0][1]["tool"] == "run_steps", "the driver call went through the brain's gate once")
         check(not any(c[0] in ("mouse", "input_sequence") for c in brain.calls), "no pixel hand was used")
         check(len(ex.steps) == 2 and ex.steps[0]["actions"] == 2, f"steps {ex.steps}")
         check("sürücü" in res, "the report carries the driver's own seconds")
     finally:
+        CI.eray_idle_for, CI.cursor_pos, CI.set_cursor = idle0, cur0, set0
         cua.set_driver(old)
 
 
@@ -449,11 +455,22 @@ def test_one_driver_session():
         cua.set_driver(old)
 
 
-# ---------------------------------------------------------------- no-touch input policy
-def test_no_touch_gate():
+# ---------------------------------------------------------------- input gate (Eray 12-16: real input when faster)
+def _gate_fakes():
     from core.hands import cua_input as CI
 
     saved = (CI.eray_idle_for, CI.cursor_pos, CI.set_cursor, CI._sleep, CI.MAX_WAIT_SEC, CI.front_window, CI.refront)
+    return CI, saved
+
+
+def _gate_restore(CI, saved):
+    (CI.eray_idle_for, CI.cursor_pos, CI.set_cursor, CI._sleep, CI.MAX_WAIT_SEC, CI.front_window, CI.refront) = saved
+
+
+def test_real_input_gate():
+    """Real input passes as asked (no background-first, no prior refusal); it is held only while Eray's hands move; the
+    pointer is put back only when the move was ours."""
+    CI, saved = _gate_fakes()
     moved = []
     state = {"idle": True, "pos": (10, 20)}
     CI.eray_idle_for = lambda span: state["idle"]
@@ -464,30 +481,28 @@ def test_no_touch_gate():
     CI.front_window = lambda: 5
     CI.refront = lambda h: None
     d, fake, old = fresh_driver()
-    CI.reset()
     try:
+        check(CI.IDLE_SEC <= 0.5 and CI.MAX_WAIT_SEC <= 2.0 or CI.MAX_WAIT_SEC == 0.0, "a collision guard, not a pause")
         call = {"pid": 9, "window_id": 77, "foreground_fallback": True,
                 "steps": [{"tool": "hotkey", "args": {"keys": ["ctrl", "s"], "delivery_mode": "foreground"}}]}
-        r = d.call("run_steps", call)
-        sent = fake.calls[-1][1]
-        check("foreground_fallback" not in sent and sent["steps"][0]["args"]["delivery_mode"] == "background",
-              "first try: the foreground request is stripped, the driver is asked the quiet way")
-        check(not moved, "no pointer move on a background call")
-        # the driver refuses background -> a later foreground request may pass
-        CI.note_refusal("run_steps", call, "hotkey REFUSED in background ... retry with delivery_mode foreground or foreground_fallback:true")
-        state["idle"] = False
-        r = d.call("run_steps", call)
-        check(r.is_error and "Eray şu an bilgisayarı kullanıyor" in r.text, f"busy hands: nothing injected, a fact for Lucy: {r.text[:60]}")
-        n = len(fake.calls)
-        check(fake.calls[-1][1].get("foreground_fallback") is None, "the busy call never reached the driver")
-        state["idle"] = True
-        state["pos"] = (10, 20)
-        orig = CI.cursor_pos
         seq = iter([(10, 20), (500, 500)])
         CI.cursor_pos = lambda: next(seq, (500, 500))
-        r = d.call("run_steps", call)
-        check(fake.calls[-1][1]["foreground_fallback"] is True and len(fake.calls) == n + 1, "idle hands: the real input goes through")
+        d.call("run_steps", call)
+        sent = fake.calls[-1][1]
+        check(sent.get("foreground_fallback") is True and sent["steps"][0]["args"]["delivery_mode"] == "foreground",
+              f"the real input goes as asked, first time: {sent}")
         check(moved == [(10, 20)], f"our own pointer move is put back: {moved}")
+        # his hands are moving: nothing is injected, a fact for Lucy
+        state["idle"] = False
+        n = len(fake.calls)
+        r = d.call("run_steps", call)
+        check(r.is_error and "Eray'ın elleri şu an" in r.text and len(fake.calls) == n,
+              f"busy hands: nothing reached the driver: {r.text[:80]}")
+        # ... but a UIA batch never waits for his hands (it does not touch the pointer)
+        d.call("run_steps", {"pid": 9, "window_id": 77, "steps": [{"tool": "click", "args": {"element_token": "a:1"}}]})
+        check(len(fake.calls) == n + 1, "a quiet batch runs while he works")
+        check(not CI.wants_foreground("run_steps", {"steps": [{"tool": "click", "args": {"element_token": "a:1"}}]}),
+              "an ordinary batch asks nothing foreground")
         # he touched the mouse DURING the call: the pointer is his, nothing is restored (no teleport)
         moved.clear()
         seq2 = iter([(10, 20), (500, 500)])
@@ -496,26 +511,19 @@ def test_no_touch_gate():
         CI.eray_idle_for = lambda span: next(calls_idle, False)
         d.call("run_steps", call)
         check(moved == [], f"his own movement is never undone: {moved}")
-        CI.eray_idle_for = lambda span: state["idle"]
-        CI.cursor_pos = orig
-        # bring_to_front without a refusal is not sent
-        CI.reset()
+        # bring_to_front needs no prior refusal, only resting hands
+        CI.eray_idle_for = lambda span: True
         r = d.call("bring_to_front", {"pid": 9, "window_id": 77})
-        check(r.is_error and "arka plan henüz denenmedi" in r.text, "bring_to_front needs a prior refusal")
-        check(not CI.wants_foreground("run_steps", {"steps": [{"tool": "click", "args": {"element_token": "a:1"}}]}),
-              "an ordinary batch asks nothing foreground")
+        check(not r.is_error and fake.calls[-1][0] == "bring_to_front", f"bring_to_front passes: {r.text[:60]}")
     finally:
-        (CI.eray_idle_for, CI.cursor_pos, CI.set_cursor, CI._sleep, CI.MAX_WAIT_SEC, CI.front_window, CI.refront) = saved
+        _gate_restore(CI, saved)
         cua.set_driver(old)
-        CI.reset()
 
 
-def test_canvas_drag_ignored_then_real_mouse_when_idle():
-    """Paint's canvas ignores posted drags (live 12-16: 20 steps, 88 s, then real input smuggled through run_script).
-    A background drag the window ignored marks it; the next foreground drag passes the gate, only while Eray rests."""
-    from core.hands import cua_input as CI
-
-    saved = (CI.eray_idle_for, CI.cursor_pos, CI.set_cursor, CI._sleep, CI.MAX_WAIT_SEC, CI.front_window, CI.refront)
+def test_script_real_input_and_ignored_drag():
+    """A script's inner calls never pass the gate (the collision guard could not see them): real input goes as the tool
+    itself. A quiet drag the window ignored is named, with the real-input way on."""
+    CI, saved = _gate_fakes()
     CI.eray_idle_for = lambda span: True
     CI.cursor_pos = lambda: (1, 1)
     CI.set_cursor = lambda p: None
@@ -524,7 +532,6 @@ def test_canvas_drag_ignored_then_real_mouse_when_idle():
     CI.front_window = lambda: 5
     CI.refront = lambda h: None
     d, fake, old = fresh_driver()
-    CI.reset()
     try:
         r = d.call("run_script", {"script": 'await cua.call("drag", {pid: 9, window_id: 77, delivery_mode: "foreground"})'})
         check(r.is_error and "run_script içinden" in r.text and not any(c[0] == "run_script" for c in fake.calls),
@@ -535,20 +542,10 @@ def test_canvas_drag_ignored_then_real_mouse_when_idle():
                                             "observation: no change since s00000002 (below)")
         r = d.call("run_steps", drag)
         check("yok saydı" in r.text and "foreground" in r.text, f"the ignored drag is named, with the way on: {r.text[-90:]}")
-        fg = {**drag, "steps": [{"tool": "drag", "args": {**drag["steps"][0]["args"], "delivery_mode": "foreground"}}]}
-        fake.fail["run_steps"] = FakeResult("run_steps: 1/1 steps ok\n1. drag ok\nobservation: since s3: 2 added")
-        d.call("run_steps", fg)
-        sent = fake.calls[-1][1]
-        check(sent["steps"][0]["args"].get("delivery_mode") == "foreground", "after the ignored drag the real drag passes")
-        CI.reset()
-        d.call("run_steps", fg)
-        check(fake.calls[-1][1]["steps"][0]["args"].get("delivery_mode") == "background",
-              "without that evidence a foreground drag is still tried the quiet way first")
     finally:
-        (CI.eray_idle_for, CI.cursor_pos, CI.set_cursor, CI._sleep, CI.MAX_WAIT_SEC, CI.front_window, CI.refront) = saved
+        _gate_restore(CI, saved)
         fake.fail.clear()
         cua.set_driver(old)
-        CI.reset()
 
 
 def test_hands_tell_her_what_they_do():

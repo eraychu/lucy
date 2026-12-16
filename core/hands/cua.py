@@ -138,7 +138,7 @@ class Driver:
         """One driver call. Never raises: a failure is `Result(is_error=True)` with the reason as text."""
         if not self.ensure():
             return Result(text=f"cua sürücüsü yok ({self.error or 'başlatılamadı'})", is_error=True)
-        from core.hands import cua_input      # the no-touch gate: background first, never over Eray's hands
+        from core.hands import cua_input      # the input gate: real input allowed, never into Eray's moving hands
 
         plan = cua_input.before(name, args)
         if plan.refusal:

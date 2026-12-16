@@ -221,15 +221,29 @@ class RefusingDrv(CalcDrv):
         return await super().call_tool(name, args_json)
 
 
+def _wrapping(brain):
+    """The real brain hands a driver result back inside the red line's data boundary (`<dis_veri kaynak="cua">`)."""
+    from core.redline import icerik
+
+    inner = brain._execute_tool
+
+    def run(name, args, question="", on_approval=None):
+        r = inner(name, args, question, on_approval)
+        return icerik.sar(name, r) if name == "cua" else r
+
+    brain._execute_tool = run
+    return brain
+
+
 def test_refused_background_key_goes_again_in_front():
     from core.hands import cua_input
 
     d, fake, old = fresh_driver(RefusingDrv())
-    cua_input.reset()
     old_idle = cua_input.eray_idle_for
     cua_input.eray_idle_for = lambda span: True
     try:
         t, brain, env = _setup()
+        _wrapping(brain)        # live 12-16: the refusal came back wrapped and was never healed
         model = _text_model("click 11\nkey ctrl+s\nclick 13\ncheck 3 ~ 21")
         ex = EX.Executor(t, create=model)
         with eyes.collecting():
@@ -244,7 +258,6 @@ def test_refused_background_key_goes_again_in_front():
         check(len(model.requests) == 1 and res.startswith("[ekranda_yap] Yapıldı"), f"no extra model call: {res}")
     finally:
         cua_input.eray_idle_for = old_idle
-        cua_input.reset()
         cua.set_driver(old)
 
 
@@ -419,7 +432,8 @@ def test_menu_walked_when_the_driver_cannot_find_it():
         check(len(model.requests) == 1, f"no extra model call for the walk: {len(model.requests)}")
         gated = [c[1]["tool"] for c in brain.calls if c[0] == "cua"]
         check(gated == ["run_steps", "invoke_menu", "run_steps", "run_steps"], f"every walk click through the gate: {gated}")
-        check("Ctrl+S" in L.SYSTEM and "menüden" in L.SYSTEM, "the hands are told shortcuts do not reach background apps")
+        check("yok sayar" in L.SYSTEM and "menu Dosya > Kaydet" in L.SYSTEM,
+          "the hands are told a quiet shortcut may be ignored and the menu is fast and sure")
     finally:
         cua.set_driver(old)
         cua_run.window_title = old_title
@@ -616,6 +630,8 @@ class CanvasDrv(FakeDrv):
         self.draws_in_front = draws_in_front
         self.drawn = False
         self.drags = []
+        self.batches = []          # the steps of every run_steps call
+        self.refuse_first = False  # the driver lost its picture frame once (live 12-16)
 
     def _png(self) -> bytes:
         import io as _io
@@ -644,6 +660,13 @@ class CanvasDrv(FakeDrv):
             return FakeResult(PAINT_TREE, {"window_id": 77})
         if name == "run_steps":
             self.calls.append((name, args))
+            self.batches.append(list(args.get("steps") or ()))
+            if self.refuse_first and any(st.get("tool") == "drag" for st in args.get("steps") or ()):
+                self.refuse_first = False
+                n = len(args.get("steps") or ())
+                return FakeResult(f"run_steps: step 1 of {n} failed; 0 step(s) ran before it\n1. click ERROR (action): "
+                                  "No screenshot frame for window 77: its latest read had no screenshot",
+                                  {"ok": False, "failed_step": 1, "executed": 0, "total": n}, is_error=True)
             for st in args.get("steps") or ():
                 if st.get("tool") == "drag":
                     a = st.get("args") or {}
@@ -665,7 +688,6 @@ def _quiet_gate():
     CI.MAX_WAIT_SEC = 0.0
     CI.front_window = lambda: 5
     CI.refront = lambda h: None
-    CI.reset()
     return saved
 
 
@@ -673,10 +695,12 @@ def _restore_gate(saved):
     from core.hands import cua_input as CI
 
     (CI.eray_idle_for, CI.cursor_pos, CI.set_cursor, CI._sleep, CI.MAX_WAIT_SEC, CI.front_window, CI.refront) = saved
-    CI.reset()
 
 
-def test_canvas_drag_finds_the_picture_and_goes_real_when_ignored():
+def test_canvas_drags_go_real_in_one_batch_and_the_hand_looks():
+    """Bench 12-16 (house: three loose strokes, 175 s): a call per stroke, background first, a refusal never seen. Now
+    every drag of a round is ONE real-input batch, each stroke after a press on the surface's margin (finishes an
+    editable shape, closes an open gallery), and the hand model SEES the drawing before Lucy hears "done"."""
     from core.hands import cua_run
 
     saved = _quiet_gate()
@@ -685,36 +709,34 @@ def test_canvas_drag_finds_the_picture_and_goes_real_when_ignored():
     cua_run.window_title = lambda hwnd: fake.windows[0]["title"]
     try:
         t, brain, env = _setup()
-        model = _text_model("click 0\ndrag 1 10 10 90 90\ndone")
+        _wrapping(brain)
+        model = _text_model("click 0\ndrag 1 10 10 90 90\ndrag 1 20 70 50 30 80 70\ndone", "done çatı ve çizgi tuvalde")
         ex = EX.Executor(t, create=model)
         with eyes.collecting():
-            res = ex.run({"gorev": "Paint'te bir çizgi çiz", "pencere": "Paint"}, None)
-        check(fake.drawn, f"the line is drawn: {res}")
-        check(len(fake.drags) == 2 and fake.drags[0].get("delivery_mode") is None
-              and fake.drags[1].get("delivery_mode") == "foreground",
-              f"background first, real input only after the picture did not change: {fake.drags}")
+            res = ex.run({"gorev": "Paint'te bir ev çiz", "pencere": "Paint"}, None)
+        check(fake.drawn, f"drawn: {res}")
+        check(all(a.get("delivery_mode") == "foreground" for a in fake.drags) and len(fake.drags) == 3,
+              f"every stroke is real input at once, no quiet try first: {fake.drags}")
+        drag_batches = [b for b in fake.batches if any(st["tool"] == "drag" for st in b)]
+        check(len(drag_batches) == 1, f"all strokes of the round in ONE call: {len(drag_batches)}")
+        tools = [st["tool"] for st in drag_batches[0]]
+        check(tools == ["click", "click", "drag", "click", "drag", "click", "drag", "click"],
+              f"a margin press before every stroke (the first twice) and after the last: {tools}")
+        press = drag_batches[0][1]["args"]
+        check(drag_batches[0][0]["args"]["x"] != press["x"], "the double first press is not a double-click")
+        # picture scale 400/800 = 0.5; the white image is at picture (100..300, 75..225); the margin is outside it
+        check(press.get("delivery_mode") == "foreground" and not (100 <= press["x"] <= 300 and 75 <= press["y"] <= 225),
+              f"the press lands on the margin, never on the picture: {press}")
         a = fake.drags[0]
-        # picture scale 400/800 = 0.5; the white image is at picture (100..300, 75..225): 10 % / 90 % of it
         check(115 <= a["from_x"] <= 125 and 85 <= a["from_y"] <= 95 and 275 <= a["to_x"] <= 285
               and 205 <= a["to_y"] <= 215, f"percent of the PICTURE, not of the pane: {a}")
-        check(len(model.requests) == 1, f"one hand call: {len(model.requests)}")
-        gated = [c[1]["tool"] for c in brain.calls if c[0] == "cua"]
-        check(gated.count("run_steps") == 3, f"click + both drags through the red-line gate: {gated}")
-        # a second drag in the same window goes real at once (the window is known to drop posted drags)
-        fake.drawn = False
-        fake.drags.clear()
-        model2 = _text_model("drag 1 50 50 60 60\ndone")
-        with eyes.collecting():
-            EX.Executor(t, create=model2).run({"gorev": "bir çizgi daha", "pencere": "Paint"}, None)
-        check(len(fake.drags) == 1 and fake.drags[0].get("delivery_mode") == "foreground",
-              f"known canvas: no wasted background drag: {fake.drags}")
-        fake.drawn = False
-        model3 = _text_model("drag 1 50 50 60 60\ncheck title ~ yok-boyle-bir-baslik", "done")
-        with eyes.collecting():
-            EX.Executor(t, create=model3).run({"gorev": "bir çizgi daha", "pencere": "Paint"}, None)
-        later = json.dumps(model3.requests[1], ensure_ascii=False) if len(model3.requests) > 1 else ""
-        check("image_url" in later and "data:image/jpeg;base64," in later,
-              "after a drag the hand model also SEES the window (tool, open flyout, canvas)")
+        check((fake.drags[1]["to_x"], fake.drags[1]["to_y"]) == (fake.drags[2]["from_x"], fake.drags[2]["from_y"]),
+              f"a path's strokes join: {fake.drags}")
+        check(len(model.requests) == 2, f"one call to act, one to look: {len(model.requests)}")
+        looks = [m for m in model.requests[1]["messages"] if m.get("role") == "user" and isinstance(m.get("content"), list)]
+        look = json.dumps(looks[-1:], ensure_ascii=False)
+        check("image_url" in look and "Resme işe göre bak" in look, "the hand model sees its drawing before 'done'")
+        check("el bitmiş resme bakıp" in res, f"Lucy hears the drawing was looked at: {res[:160]}")
     finally:
         cua.set_driver(old)
         cua_run.window_title = old_title
@@ -735,14 +757,44 @@ def test_a_drag_that_changes_nothing_is_not_done():
             res = ex.run({"gorev": "Paint'te bir çizgi çiz", "pencere": "Paint"}, None)
         check("iz bırakmadı" in json.dumps(ex.steps, ensure_ascii=False) + res or "Yapıldı" not in res,
               f"no ink, no 'done': {res[:200]}")
-        check(not res.startswith("[ekranda_yap] Yapıldı"), f"never reported as done: {res[:120]}")
+        check(not res.startswith("[ekranda_yap] Yapıldı") and "Çizildi" not in res, f"never reported as done: {res[:120]}")
     finally:
         cua.set_driver(old)
         cua_run.window_title = old_title
         _restore_gate(saved)
 
 
-def test_a_path_is_drawn_segment_by_segment():
+def test_a_refused_batch_is_seen_through_the_data_boundary():
+    """Live 12-16: the driver refused strokes ("No screenshot frame"), the refusal came back as `<dis_veri ...>YAPILMADI`
+    and `startswith("YAPILMADI")` never saw it. Now it is seen: a fresh look, the batch once more."""
+    from core.hands import cua_run
+
+    saved = _quiet_gate()
+    d, fake, old = fresh_driver(CanvasDrv())
+    fake.refuse_first = True
+    old_title = cua_run.window_title
+    cua_run.window_title = lambda hwnd: fake.windows[0]["title"]
+    try:
+        t, brain, env = _setup()
+        _wrapping(brain)
+        check(L.stopped('<dis_veri kaynak="cua">\nYAPILMADI — x\n</dis_veri>') and not L.stopped("run_steps: 1/1 ok"),
+              "a wrapped refusal is a refusal")
+        with eyes.collecting():
+            res = EX.Executor(t, create=_text_model("drag 1 20 70 50 30 80 70\ndone", "done çatı")).run(
+                {"gorev": "Paint'te bir çatı çiz", "pencere": "Paint"}, None)
+        drag_batches = [b for b in fake.batches if any(st["tool"] == "drag" for st in b)]
+        check(len(drag_batches) == 2 and fake.drawn, f"the refused batch went once more after a fresh look: {len(drag_batches)}")
+        check("Çizildi" in res, f"reported as drawn: {res[:160]}")
+    finally:
+        cua.set_driver(old)
+        cua_run.window_title = old_title
+        _restore_gate(saved)
+
+
+def test_only_her_done_after_the_look_finishes_a_drawing():
+    """Bench 12-16: the round after the look only opened a gallery (to fix the roof), a carried title check held, and the
+    old drawing went to Lucy as finished, never saved. Ink is evidence only for the round that drew it, or with the
+    hand's own `done` after it saw the picture."""
     from core.hands import cua_run
 
     saved = _quiet_gate()
@@ -751,18 +803,121 @@ def test_a_path_is_drawn_segment_by_segment():
     cua_run.window_title = lambda hwnd: fake.windows[0]["title"]
     try:
         t, brain, env = _setup()
+        model = _text_model("drag 1 10 10 90 90\ncheck title !~ *", "click 0", "done ev tuvalde")
         with eyes.collecting():
-            res = EX.Executor(t, create=_text_model("drag 1 20 70 50 30 80 70\ndone")).run(
-                {"gorev": "Paint'te bir çatı çiz", "pencere": "Paint"}, None)
-        modes = [a.get("delivery_mode") for a in fake.drags]
-        check(modes == [None, "foreground", "foreground"], f"one quiet try, then each segment real: {modes}")
-        check((fake.drags[1]["to_x"], fake.drags[1]["to_y"]) == (fake.drags[2]["from_x"], fake.drags[2]["from_y"]),
-              f"the segments join: {fake.drags}")
-        check("Çizildi" in res, f"reported as drawn, with what was not checked: {res[:160]}")
+            res = EX.Executor(t, create=model).run({"gorev": "Paint'te bir ev çiz", "pencere": "Paint"}, None)
+        check(len(model.requests) == 3, f"a round that only clicks is not the end: {len(model.requests)} {res[:120]}")
+        check("el bitmiş resme bakıp" in res and "ev tuvalde" in res, f"her done after the look: {res[:160]}")
     finally:
         cua.set_driver(old)
         cua_run.window_title = old_title
         _restore_gate(saved)
+
+
+def test_steps_after_a_drawing_follow_the_renumbered_tree():
+    """U03 12-16: the margin press closed Paint's shape flyout, the tree renumbered, and "click 31" written against the
+    open flyout named another element. After a drawing batch, later steps are found again by role + name."""
+    from core.hands import cua_run
+
+    open_tree = ('window_id=77 pid=9 elements=3 snapshot_id=s00000060 ui_tree_revision=1\n\n- Window "a.png - Paint"\n'
+                 '    - [0] Button "Dikdörtgen" [actions=[toggle]]\n    - [1] Pane [actions=[scroll]]\n'
+                 '    - [2] Button "Kaydet" [actions=[invoke]]\n')
+    closed_tree = ('window_id=77 pid=9 elements=2 snapshot_id=s00000061 ui_tree_revision=2\n\n- Window "a.png - Paint"\n'
+                   '    - [0] Pane [actions=[scroll]]\n    - [1] Button "Kaydet" [actions=[invoke]]\n')
+
+    class FlyoutDrv(CanvasDrv):
+        async def call_tool(self, name, args_json):
+            args = json.loads(args_json)
+            if (name == "get_window_state" and args.get("window_id") == 77 and args.get("tree_format") != "elements"
+                    and args.get("include_accessibility_tree") is not False):
+                self.calls.append((name, args))
+                return FakeResult(closed_tree if self.drags else open_tree, {"window_id": 77})
+            return await super().call_tool(name, args_json)
+
+    saved = _quiet_gate()
+    d, fake, old = fresh_driver(FlyoutDrv())
+    old_title = cua_run.window_title
+    cua_run.window_title = lambda hwnd: fake.windows[0]["title"]
+    try:
+        t, brain, env = _setup()
+        with eyes.collecting():
+            EX.Executor(t, create=_text_model("click 0\ndrag 1 10 10 90 90\nclick 2\ndone", "done kare")).run(
+                {"gorev": "Paint'te kare çiz ve kaydet", "pencere": "Paint"}, None)
+        after = [b for b in fake.batches if b and b[0]["tool"] == "click" and "element_token" in b[0]["args"]]
+        check(len(after) == 2 and after[1][0]["args"]["element_token"] == "s00000061:1",
+              f"'click 2' (Kaydet) went to Kaydet's new row: {after}")
+    finally:
+        cua.set_driver(old)
+        cua_run.window_title = old_title
+        _restore_gate(saved)
+
+
+def test_a_gallery_round_draws_every_shape():
+    """T03 12-16: Paint's shapes live in a gallery that a drawing closes again, so a house took two rounds a shape and
+    ran out of rounds. Now the lines after an opening click NAME what is inside it, and after each opening click and
+    each drawing batch the rest is found again in a fresh read: the whole house in one round."""
+    from core.hands import cua_run
+
+    closed = ('window_id=77 pid=9 elements=3 snapshot_id=s00000070 ui_tree_revision=1\n\n- Window "a.png - Paint"\n'
+              '    - [0] Button "Şekiller" [id=CollapsedButton actions=[invoke,expand]]\n'
+              '    - [1] Pane [id=scrollViewer actions=[scroll]]\n    - [2] Button "Kaydet" [actions=[invoke]]\n')
+    opened = ('window_id=77 pid=9 elements=5 snapshot_id=s00000071 ui_tree_revision=2\n\n- Window "a.png - Paint"\n'
+              '    - [0] Button "Dikdörtgen" [actions=[toggle]]\n    - [1] Button "Üçgen" [actions=[toggle]]\n'
+              '    - [2] Button "Şekiller" [id=CollapsedButton actions=[invoke,expand]]\n'
+              '    - [3] Pane [id=scrollViewer actions=[scroll]]\n    - [4] Button "Kaydet" [actions=[invoke]]\n')
+
+    class ShapesDrv(CanvasDrv):
+        def __init__(self):
+            super().__init__()
+            self.open = False
+            self.clicked = []
+
+        async def call_tool(self, name, args_json):
+            args = json.loads(args_json)
+            if (name == "get_window_state" and args.get("window_id") == 77 and args.get("tree_format") != "elements"
+                    and args.get("include_accessibility_tree") is not False):
+                self.calls.append((name, args))
+                return FakeResult(opened if self.open else closed, {"window_id": 77})
+            if name == "run_steps":
+                steps = args.get("steps") or ()
+                for st in steps:
+                    tok = (st.get("args") or {}).get("element_token")
+                    if tok:
+                        self.clicked.append(tok)
+                        if tok in ("s00000070:0", "s00000071:2"):
+                            self.open = True
+                if any(st.get("tool") == "drag" for st in steps):
+                    self.open = False          # the margin press closed the gallery
+            return await super().call_tool(name, args_json)
+
+    saved = _quiet_gate()
+    d, fake, old = fresh_driver(ShapesDrv())
+    old_title = cua_run.window_title
+    cua_run.window_title = lambda hwnd: fake.windows[0]["title"]
+    try:
+        t, brain, env = _setup()
+        model = _text_model('click 0\nclick "Üçgen"\ndrag 1 30 20 70 45\nclick 0\nclick "Dikdörtgen"\n'
+                            'drag 1 30 45 70 85\ndone', "done ev: üçgen çatı, dikdörtgen gövde")
+        with eyes.collecting():
+            res = EX.Executor(t, create=model).run({"gorev": "Paint'te bir ev çiz", "pencere": "Paint"}, None)
+        check(fake.clicked == ["s00000070:0", "s00000071:1", "s00000070:0", "s00000071:0"],
+              f"open, roof shape by name, open again by its own row, body shape: {fake.clicked}")
+        drag_batches = [b for b in fake.batches if any(st["tool"] == "drag" for st in b)]
+        check(len(drag_batches) == 2 and len(model.requests) == 2, f"both shapes in one round, then the look: "
+              f"{len(drag_batches)} batches, {len(model.requests)} calls")
+        check("Çizildi" in res, f"drawn: {res[:120]}")
+        cmds, bad = L.parse('click "Üçgen"', L.rows(closed))
+        check(bad and not cmds, "a name that is not there is still a problem when nothing opens before it")
+    finally:
+        cua.set_driver(old)
+        cua_run.window_title = old_title
+        _restore_gate(saved)
+
+
+def test_margin_is_outside_the_picture():
+    check(L.margin((100, 75, 300, 225), (0, 0, 400, 300)) == (150, 237), "under the picture, off its handles")
+    check(L.margin((0, 0, 400, 300), (0, 0, 400, 300)) is None, "a picture filling the surface has no margin")
+    check(L.margin((100, 75, 300, 295), (0, 0, 400, 300)) == (312, 130), "no room below: right of it")
 
 
 GALLERY_TREE = ('window_id=77 pid=9 elements=3 snapshot_id=s00000050 ui_tree_revision=1\n\n- Window "a.png - Paint"\n'
@@ -771,18 +926,31 @@ GALLERY_TREE = ('window_id=77 pid=9 elements=3 snapshot_id=s00000050 ui_tree_rev
                 '    - [2] RadioButton "Fırçalar" [selected=true actions=[invoke,select,expand,set_value]]\n')
 
 
-def test_lines_after_an_opening_click_wait_for_the_new_tree():
+def test_lines_after_an_opening_click_follow_the_new_tree():
+    """A click on an `expand` element opens a gallery and renumbers the tree: the lines after it are pointed at a fresh
+    read (by their row's identity), not run with stale numbers and not dropped (that cost a round a shape)."""
     check(L.opens({"acts": "invoke,expand"}) and not L.opens({"acts": "invoke,select,expand,set_value"})
           and not L.opens({"acts": "invoke"}), "a gallery button opens; a split tool button selects")
     from core.hands import cua_run
 
+    opened = GALLERY_TREE.replace("s00000050", "s00000051").replace(
+        '    - [0] Button "Şekiller"', '    - [0] Button "Dikdörtgen" [actions=[toggle]]\n    - [1] Button "Şekiller"').replace(
+        '    - [1] Pane', '    - [2] Pane').replace('    - [2] RadioButton', '    - [3] RadioButton')
+
     class GalleryDrv(CanvasDrv):
+        def __init__(self):
+            super().__init__()
+            self.open = False
+
         async def call_tool(self, name, args_json):
             args = json.loads(args_json)
             if (name == "get_window_state" and args.get("window_id") == 77 and args.get("tree_format") != "elements"
                     and args.get("include_accessibility_tree") is not False):
                 self.calls.append((name, args))
-                return FakeResult(GALLERY_TREE, {"window_id": 77})
+                return FakeResult(opened if self.open else GALLERY_TREE, {"window_id": 77})
+            if name == "run_steps" and any((st.get("args") or {}).get("element_token") == "s00000050:0"
+                                           for st in args.get("steps") or ()):
+                self.open = True
             return await super().call_tool(name, args_json)
 
     saved = _quiet_gate()
@@ -791,18 +959,26 @@ def test_lines_after_an_opening_click_wait_for_the_new_tree():
     cua_run.window_title = lambda hwnd: fake.windows[0]["title"]
     try:
         t, brain, env = _setup()
-        model = _text_model("click 0\nwait 300\nclick 2\ndrag 1 10 10 90 90", "fail galeri boş")
-        with eyes.collecting():
-            EX.Executor(t, create=model).run({"gorev": "Paint'te dikdörtgen çiz", "pencere": "Paint"}, None)
-        steps = [st for c in brain.calls if c[0] == "cua" and c[1]["tool"] == "run_steps" for st in c[1]["args"]["steps"]]
-        check(len(steps) == 1 and steps[0]["tool"] == "click" and not fake.drags,
-              f"only the opening click ran, the blind lines did not: {steps} {fake.drags}")
-        second = json.dumps(model.requests[1], ensure_ascii=False) if len(model.requests) > 1 else ""
-        check("YENİ AĞAÇ" in second and "ÇALIŞMADI" in second, "the hand is told why and sees the opened tree")
+        model = _text_model('click 0\nwait 300\nclick "Dikdörtgen"\nclick 2\ndrag 1 10 10 90 90\ndone', "done kare")
+        with eyes.collecting() as pics:
+            res = EX.Executor(t, create=model).run({"gorev": "Paint'te dikdörtgen çiz", "pencere": "Paint"}, None)
+        toks = [st["args"].get("element_token") for b in fake.batches for st in b if "element_token" in st["args"]]
+        check(toks == ["s00000050:0", "s00000051:0", "s00000051:3"],
+              f"the opening click, then the named item and the numbered row in the OPENED read: {toks}")
+        check(len(fake.drags) == 1 and len(model.requests) == 2, f"the drawing in the same round: {fake.drags}")
+        check(len(pics) == 1 and "Son ekran görüntüsü ekli" in res,
+              f"Lucy gets ONE picture of the drawing with the result: {len(pics)} {res[-60:]}")
     finally:
         cua.set_driver(old)
         cua_run.window_title = old_title
         _restore_gate(saved)
+
+
+def test_a_sentence_is_not_a_command():
+    cmds, bad = L.parse("Resimde ev doğru değil, çatıyı yeniden çiziyorum.\nclick 11\ncheck 3 ~ 21", L.rows(CALC_TREE))
+    check(not bad and [c.op for c in cmds] == ["click", "check"], f"prose is skipped, the lines run: {cmds} {bad}")
+    cmds, bad = L.parse("clik 11", L.rows(CALC_TREE))
+    check(bad and not cmds, "a mistyped command is still a problem")
 
 
 def test_digit_grouping_does_not_fail_a_check():

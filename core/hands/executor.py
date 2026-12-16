@@ -21,7 +21,8 @@ End state:
 - Model = one setting (`hands.executor_model`; empty = the brain's vision model).
 
 Cua backend (`hands.backend` = "cua", the default; docs/HANDS_V2_DESIGN.md "Cua backend"): the same `ekranda_yap`, but the
-hands are the Cua Driver (`core/hands/cua.py`): background UI Automation that does not take Eray's mouse or focus, a whole
+hands are the Cua Driver (`core/hands/cua.py`): UI Automation where the tree has the element, real mouse/keys where faster
+(Eray 12-16: real input allowed when faster, Skydive the reference; `core/hands/cua_input.py` only avoids his moving hands), a whole
 job in ONE `run_steps` call (stops at the first failure, `observe` says what changed), a window read as a compact element
 tree instead of a screenshot. The model gets the window list (and the named window's tree) up front, writes the job in one
 call and verifies from structured facts: a typical job is 1-2 model calls. Every driver call runs through the brain's
@@ -57,8 +58,7 @@ DECLARATION = {"type": "function", "function": {
         "gorev": {"type": "string", "description": "Yapılacak iş ve bitince ne görünmesi gerektiği, tek parça (ör. "
                                                    "'Paint'te açık resmin ortasına büyük bir daire çiz ve kaydet'). Sonucu "
                                                    "anlat, yolu değil: tuş, kısayol ya da tıklama sırası yazma; eller "
-                                                   "pencereyi görüp yolu kendisi seçer (arka planda kısayollar çoğu "
-                                                   "uygulamaya gitmez)."},
+                                                   "pencereyi görüp yolu kendisi seçer."},
         "pencere": {"type": "string", "description": "İşin yapılacağı pencerenin başlığından ya da uygulama adından bir parça "
                                                        "(ör. 'Hesap Makinesi', 'lucy_eval_notlar.txt'). Açık pencerede iş varsa HEP ver: "
                                                        "eller pencereyi hazır okuyup işe hemen başlar."},
@@ -71,8 +71,8 @@ STEPS_PROPERTY = {"type": "string", "description": (
             "click \"ad\" | dclick \"ad\" | set \"ad\" metin | type \"ad\" metin | key enter | menu Dosya > Kaydet "
             "| check \"ad\" ~ beklenen | check title !~ * | check pano ~ metin. \"ad\" öğenin ekrandaki adıdır (rolüyle "
             "daraltmak için: Button \"Yedi\"); önündeki ağaçta [N] varsa N de olur. Sonda işin değiştirdiği bir şeyi "
-            "gösteren bir check olsun. Eller arka planda çalışır: kısayol yerine menü ya da düğme; dolu bir alana set eski "
-            "metnin tamamını da içerir. Bir ad tutmazsa eller pencereyi okuyup düzeltir.")}
+            "gösteren bir check olsun. Ağaçta adı olan öğe (düğme, menü, alan) fare oynamadan anında olur; kısayol da olur. "
+            "Dolu bir alana set eski metnin tamamını da içerir. Bir ad tutmazsa eller pencereyi okuyup düzeltir.")}
 
 
 def declaration() -> dict:
@@ -108,7 +108,7 @@ LUCY_PARAGRAPH_CUA = (
     "(açık dosyaya yazıp kaydetmek, bir ayarı bulup değiştirmek, hesap makinesinde işlem yapmak, Paint'te çizmek, bir "
     "karakteri kopyalamak) `ekranda_yap` aracına ver: işi kendi sözlerinle ve bitince ne görünmesi gerektiğiyle anlat, "
     "`pencere`ye de penceresinin adından bir parça yaz (ör. 'Hesap Makinesi'). Ellerin işi "
-    "arka planda, birkaç saniyede yapar ve doğruladığı olguyu bir satırda getirir; "
+    "birkaç saniyede yapar ve doğruladığı olguyu bir satırda getirir; "
     "konuşan sensin, sonucu elinin söylediği ve gördüğün kadar söyle. İş açık bir pencerede duruyorsa önce dosya, yol ya "
     "da pencere aramaya kalkma. Eray bir uygulamanın adını verdiyse iş o uygulamada olur: dosyayı kodla üretmek ya da "
     "değiştirmek o işi yapmış saymaz: açık bir pencerede duran dosyayı diskte değiştirirsen pencere eskisini göstermeye "
@@ -118,7 +118,7 @@ LUCY_PARAGRAPH_CUA = (
 
 _STEPS_SENTENCE = ("Pencerenin ağacı bu turda önündeyse adımları `adimlar`'a kendin yaz: ellerin hiç düşünmeden anında "
                    "yapar; ağacı görmediğin pencerede tahminle yazma (yanlış ad bir tur yakar). ")
-_STEPS_AT = "Ellerin işi arka planda"
+_STEPS_AT = "Ellerin işi birkaç saniyede"
 LUCY_PARAGRAPH_CUA_STEPS = LUCY_PARAGRAPH_CUA.replace(_STEPS_AT, _STEPS_SENTENCE + _STEPS_AT, 1)
 
 
@@ -157,7 +157,8 @@ SYSTEM = (
 
 CUA_SYSTEM = (
     "Sen Lucy'nin ekran elisin: Eray'ın Windows bilgisayarında Lucy'nin verdiği TEK işi yaparsın. Konuşmazsın; Eray'la "
-    "Lucy konuşur. Aracın Cua Driver: uygulamayı ARKA PLANDA, UI Automation ile sürer; Eray'ın faresini ve odağını almaz.\n"
+    "Lucy konuşur. Aracın Cua Driver: ağaçta öğesi olanı UI Automation ile anında sürer (fare oynamaz); tuval, kısayol "
+    "ya da ağacın görmediği yer için gerçek fare/klavye de kullanır.\n"
     "- Aşağıda açık pencereler (ve ipucu verilen pencerenin öğe ağacı) var. Ağaçta satır `[N]` öğenin numarasıdır; "
     "öğe_jetonu = `<snapshot_id>:N` (ör. \"s0000002a:14\"). Ağaç yoksa ya da eskiyse `get_window_state` ile dar oku "
     "(`query`, `max_elements`); uygulama kapalıysa önce `launch_app` (aumid ya da path).\n"
@@ -171,12 +172,12 @@ CUA_SYSTEM = (
     "`invoke_menu` {pid, window_id, path:[…]} (yazılar ağaçtaki gibi). Döngü/dallanma ya da uygulamayı açıp işi tek çağrıda bitirmek gerekiyorsa tek `run_script` (JavaScript; "
     "yalnız `cua` nesnesi vardır, API'si aracın tarifinde: `const app = await cua.getApp(\"Hesap Makinesi\"); await "
     "app.click({role:\"button\", name:\"7\"})`).\n"
-    "- Eray'ın fare ve klavyesine ASLA dokunma: hep arka plan. Kaydetmek/kopyalamak/açmak gibi işlerde kısayol yerine "
-    "önce `invoke_menu` (ör. [\"Dosya\",\"Kaydet\"]) ya da `set_value`/öğe tıklaması kullan. `invoke_menu` yolu bulamazsa "
-    "(modern menüler) menü öğesine tıkla (MenuItem \"Dosya\": arka planda açılır), ağacı oku, alt öğeye tıkla. Sürücü bir adımı arka planda "
-    "reddederse (hata `foreground`'u önerir) yalnız başarısız adımı ve sonrasını `foreground_fallback:true` ile tekrarla; "
-    "sistem Eray'ın elleri meşgulse göndermez ve bunu söyler: o zaman DUR ve Lucy'ye Eray'dan bir saniyeliğine fare/"
-    "klavyeyi bırakmasını istemesini yaz.\n"
+    "- Her adımda en hızlı yolu seç: ağaçta öğesi varsa öğe jetonuyla tıklama, `set_value` ya da `invoke_menu` anında "
+    "olur ve fareyi oynatmaz (`invoke_menu` yolu bulamazsa menü öğesine tıkla, ağacı oku, alt öğeye tıkla). Tuval, "
+    "ağacın görmediği yüzey ya da bir kısayol (ör. Ctrl+S) için adıma `delivery_mode:\"foreground\"` ekle: gerçek fare/"
+    "klavye, pencere bir an öne gelir. Sürücü sessiz bir adımı reddederse yalnız o adımı ve sonrasını "
+    "`foreground_fallback:true` ile tekrarla. Eray'ın elleri o an farede/klavyedeyse sistem gerçek girdiyi göndermez ve "
+    "bunu söyler: UIA yolu yoksa DUR ve Lucy'ye bunu yaz.\n"
     "- Bitti demeden önce sonucu YAPISAL olgudan doğrula: `observe` çıktısı ya da `verify_state` (başlıkta `*` yok, alanın "
     "değeri okundu, beklenen metin ağaçta). Doğrulama sonuçtan okunuyorsa ayrıca çağrı yapma. Yanlışsa en çok 1 kez "
     "düzeltip yeniden dene.\n"
@@ -482,6 +483,10 @@ class Executor:
                 out = None
                 ln.notes.append(f"yalın el hatası ({type(exc).__name__})")
             if out is not None:
+                if ln.drew_job and out.startswith("[ekranda_yap]"):    # a drawing: Lucy sees it with the result
+                    pic = ln.final_picture()
+                    if pic and eyes.give(pic["b64"], pic["mime"]):
+                        out += " Son ekran görüntüsü ekli."
                 return out
             tried = "\n".join(ln.notes)
             self.target = None
