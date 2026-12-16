@@ -553,7 +553,7 @@ def parse(text: str, is_ids=None, rica_ids=None) -> Anlam | None:
     cevap_gerekir = cg if isinstance(cg, bool) else True   # yalnız gerçek bool; "false" dizesi vb. → cevap verilir
     return Anlam(kime=kime, anlam=anlam, guven=guven, beklenti=_s(d.get("beklenti")), bekleyen_sorular=bekleyen,
                  durum_degisikligi=tuple(degisiklik), hedefler=hedefler, ton=_s(d.get("ton"), 80),
-                 guncel_bilgi_gerekir=_s(d.get("guncel_bilgi_gerekir")), netlestir=_s(d.get("netlestir")),
+                 guncel_bilgi_gerekir=_s(d.get("guncel_bilgi_gerekir")), netlestir=_netlestir(d),
                  cevap_gerekir=cevap_gerekir,
                  hizli_eylem=tuple(hizli), tutum=tuple(tutum), oneri_cevabi=_oneri(d.get("oneri_cevabi")),
                  ciddi=d.get("ciddi") is True,   # v9: yalnız gerçek bool; "true" dizesi, 1, eksik → False
@@ -561,6 +561,23 @@ def parse(text: str, is_ids=None, rica_ids=None) -> Anlam | None:
                  is_sonucu_sorusu=d.get("is_sonucu_sorusu") is True,   # only a real bool; a string / 1 / missing → False
                  yaninda=tuple(yaninda[:3]), yaninda_bitti=d.get("yaninda_bitti") is True,
                  ham=d)
+
+
+def _netlestir(d: dict) -> str:
+    """The question Lucy must ask. The prompt says "is_id'siz vazgec + netlestir": the model often writes that question
+    on the item itself (`durum_degisikligi[].netlestir` / `hedefler[].netlestir`). When it skips the top-level copy
+    (measured 12-16 with an "omit empty fields" prompt, 3 of 4 runs) an ambiguous "rapor işini bırak" closed the latest
+    job instead of asking: an item's question counts as the meaning's own when the top level has none."""
+    top = _s(d.get("netlestir"))
+    if top:
+        return top
+    for key in ("durum_degisikligi", "hedefler"):
+        items = d.get(key)
+        for x in items if isinstance(items, list) else []:
+            q = _s(x.get("netlestir")) if isinstance(x, dict) else ""
+            if q:
+                return q
+    return ""
 
 
 def _rica_ids(c: dict, rica_ids) -> tuple | None:
