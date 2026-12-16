@@ -116,7 +116,8 @@ CATALOG: dict[str, Yetenek] = dict([
     _y("tarayici", "bir sitede gezinmek, tıklamak, form doldurmak, giriş yapmak, indirmek", "tool",
        {"browser_open", "browser_state", "browser_click", "browser_type", "browser_scroll", "browser_back",
         "browser_close", "browser_tab", "page_state", "screen_click"},
-       "Sayfa içinde işlem: `browser_open` + `browser_state` ile başla, her adımda tek araç çağır."),
+       "`browser_open`, tıklama, yazma ve kaydırma güncel sayfayı da döndürür. Sonuçtaki numaralarla devam et. "
+       "`browser_state` yalnız yeniden bakmak gerektiğinde."),
     _y("zamanlama", "hatırlatma, alarm, ileri bir zamana iş kurmak", "tool",
        {"schedule_job", "list_scheduled_jobs", "cancel_scheduled_job"},
        "Zamanlama için `schedule_job` (veya liste/iptal) kullan."),

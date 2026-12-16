@@ -2,14 +2,19 @@ import atexit
 import hashlib
 import io
 import os
-import re
-from core.jarvis_log import swallowed as _swallowed
-from pathlib import Path
 import queue
+import re
 import threading
+import time
+from contextlib import contextmanager
+from pathlib import Path
+
+from playwright.sync_api import Error as _PWError
 from playwright.sync_api import TimeoutError as _PWTimeout
 from playwright.sync_api import sync_playwright
+
 from core import config, data_paths
+from core.jarvis_log import swallowed as _swallowed
 
 
 PROFILE_DIR = data_paths.data_base() / "browser_profile"   # isolated root: a fresh profile, never Eray's cookies
@@ -51,7 +56,10 @@ EXTRACT_DOM_JS = """
         const name = el.getAttribute('name') || '';
         const href = tag === 'a' ? (el.getAttribute('href') || '') : '';
         const autocomplete = el.getAttribute('autocomplete') || '';
-        let label = (el.innerText || el.value || aria || placeholder || name || '').replace(/\\s+/g, ' ').trim();
+        // The model and the structural reader need a field's label, never its current contents.
+        const field = tag === 'input' || tag === 'textarea' || el.isContentEditable;
+        const caption = tag === 'input' && ['submit', 'button', 'reset'].includes(el.type) ? el.value : '';
+        let label = ((field ? caption : el.innerText) || aria || placeholder || name || '').replace(/\\s+/g, ' ').trim();
         if (label.length > 70) label = label.slice(0, 67) + '...';
 
         items.push({
@@ -127,6 +135,74 @@ def last_dom() -> dict | None:
 # Actions that put a window on screen or act on the visible page of Lucy's headed browser (the focus-free proof covers them).
 # Headless `render` / URL `download`, `read` and `close` have no window.
 _HEADED_ACTIONS = frozenset({"open", "state", "click", "type", "scroll", "back"})
+
+# Upper bounds from the old unconditional sleeps. A moving page may never go idle.
+_OBSERVE_MS = {"open": 500, "click": 600, "type": 250, "scroll": 350, "back": 400}
+_QUIET_JS = """
+() => new Promise(resolve => {
+    const finish = (stable) => {
+        clearTimeout(quiet);
+        clearTimeout(limit);
+        observer.disconnect();
+        document.removeEventListener('scroll', changed, true);
+        resolve(stable && document.readyState !== 'loading' && !!document.body &&
+                !document.querySelector('[aria-busy="true"]') &&
+                (!!document.body.innerText.trim() ||
+                 !!document.querySelector('input:not([type=hidden]), textarea, select, button, canvas, video, iframe')));
+    };
+    let quiet;
+    const changed = () => {
+        clearTimeout(quiet);
+        quiet = setTimeout(() => finish(true), 90);
+    };
+    const observer = new MutationObserver(changed);
+    observer.observe(document, {subtree:true, childList:true, characterData:true, attributes:true,
+                                attributeFilter:['aria-busy', 'hidden', 'disabled', 'open']});
+    document.addEventListener('scroll', changed, true);
+    const limit = setTimeout(() => finish(false), 850);
+    changed();
+})
+"""
+
+
+@contextmanager
+def _watch_requests(page):
+    """Start before input to include an immediate fetch in the post-action observation."""
+    pending = set()
+
+    def started(req):
+        if req.resource_type in {"document", "fetch", "xhr"}:
+            pending.add(req)
+
+    def finished(req):
+        pending.discard(req)
+
+    events = (("request", started), ("requestfinished", finished), ("requestfailed", finished))
+    for event, fn in events:
+        page.on(event, fn)
+    try:
+        yield pending
+    finally:
+        for event, fn in events:
+            page.remove_listener(event, fn)
+
+
+def _page_quiet(page, pending, cap_ms) -> bool:
+    """Bound even a throttled background tab. A quiet DOM does not prove an action succeeded."""
+    deadline = time.monotonic() + cap_ms / 1000
+    while (remaining := int((deadline - time.monotonic()) * 1000)) > 0:
+        try:
+            result = page.wait_for_function(_QUIET_JS, timeout=remaining)
+            try:
+                ready = result.json_value()
+            finally:
+                result.dispose()
+        except _PWError:
+            # Timeout or navigation mid-observation. The normal state read follows the new document.
+            return False
+        if ready and not pending:
+            return True
+    return False
 
 
 class _Proof:
@@ -389,6 +465,23 @@ class _BrowserActor:
 
         page = self._ensure_page()
 
+        if action == "state":
+            return self._format_state(page)
+        if action not in _OBSERVE_MS:
+            return f"HATA: Bilinmeyen tarayıcı işlemi: {action}"
+        cap = 800 if action == "type" and kwargs.get("press_enter") else _OBSERVE_MS[action]
+        with _watch_requests(page) as pending:
+            error = self._interact(page, action, kwargs)
+            if error:
+                return error
+            quiet = _page_quiet(page, pending, cap)
+        state = self._format_state(page)
+        if not quiet:
+            state += "\n[Sayfa hâlâ değişiyor olabilir. Sonuç görünmüyorsa eylemi tekrarlamadan browser_state ile bak.]"
+        return state
+
+    @staticmethod
+    def _interact(page, action, kwargs):
         if action == "open":
             url = (kwargs.get("url") or "").strip()
             if not url:
@@ -396,13 +489,7 @@ class _BrowserActor:
             if not url.startswith(("http://", "https://", "data:", "file://")):
                 url = "https://" + url
             page.goto(url, wait_until="domcontentloaded", timeout=20000)
-            page.wait_for_timeout(500)
-            return self._format_state(page)
-
-        if action == "state":
-            return self._format_state(page)
-
-        if action == "click":
+        elif action == "click":
             el_id = kwargs.get("element_id")
             text = (kwargs.get("text") or "").strip()
             if el_id is not None:
@@ -413,10 +500,7 @@ class _BrowserActor:
                 page.get_by_text(text, exact=False).first.click(timeout=7000)
             else:
                 return "HATA: element_id veya text gerekli."
-            page.wait_for_timeout(600)
-            return self._format_state(page)
-
-        if action == "type":
+        elif action == "type":
             el_id = kwargs.get("element_id")
             text = str(kwargs.get("text") or "")
             clear = bool(kwargs.get("clear", True))
@@ -433,25 +517,13 @@ class _BrowserActor:
                 page.keyboard.type(text, delay=20)
             if press_enter:
                 page.keyboard.press("Enter")
-                page.wait_for_timeout(800)
-            else:
-                page.wait_for_timeout(250)
-            return self._format_state(page)
-
-        if action == "scroll":
+        elif action == "scroll":
             direction = (kwargs.get("direction") or "down").lower()
             amount = int(kwargs.get("amount") or 1100)
             delta = amount if direction != "up" else -amount
             page.mouse.wheel(0, delta)
-            page.wait_for_timeout(350)
-            return self._format_state(page)
-
-        if action == "back":
+        elif action == "back":
             page.go_back(wait_until="domcontentloaded", timeout=10000)
-            page.wait_for_timeout(400)
-            return self._format_state(page)
-
-        return f"HATA: Bilinmeyen tarayıcı işlemi: {action}"
 
     def _shutdown_sync(self):
         for obj, method in ((self._context, "close"), (self._headless, "close"), (self._pw, "stop")):
