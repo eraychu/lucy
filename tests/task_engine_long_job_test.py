@@ -661,7 +661,7 @@ def mission_load_follows_a_concurrent_retirement():
 
     with tempfile.TemporaryDirectory() as td:
         reader, writer = MissionStore(td), MissionStore(td)
-        job = writer.create("Complete a job", phase="yürütülüyor")
+        job = writer.create("Complete a job", phase="doğrulanıyor")
         read = reader._read
 
         def finish_before_read(path):
