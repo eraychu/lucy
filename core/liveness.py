@@ -90,6 +90,20 @@ def busy(name: str, why: str = "", max_sec: float = 600.0):
         beat(name)
 
 
+@contextlib.contextmanager
+def busy_here(why: str = "", max_sec: float = 600.0):
+    """`busy` for every stamped loop the CALLING thread is (12-16: the hands run on the voice loop in a live turn and on
+    a mission thread in a long job). A thread no loop owns declares nothing (a mission is judged by its own progress).
+    Never re-binds a loop to another thread. Yields the loop names it covered."""
+    ident = threading.get_ident()
+    with _LOCK:
+        names = [n for n, e in _E.items() if e.get("ident") == ident]
+    with contextlib.ExitStack() as stack:
+        for n in names:
+            stack.enter_context(busy(n, why, max_sec))
+        yield names
+
+
 def watch_thread(name: str, thread_name_prefix: str) -> None:
     """A loop that cannot stamp (event-driven; idle for hours is normal): judged by its thread's stack. Parked on its own
     idle wait = fine; working with an unchanged stack beyond the limit = stuck."""

@@ -143,8 +143,9 @@ def _external(jarvis) -> Callable[[str, dict], str]:
     return call
 
 
-def build(jarvis, *, store=None, recover: bool = True, sched=None, desk=None, **engine_kw):
-    """Build and install the one process engine (no flag check; `ensure` is the G-SEC entry)."""
+def build(jarvis, *, store=None, recover: bool = True, sched=None, desk=None, phone=None, **engine_kw):
+    """Build and install the one process engine (no flag check; `ensure` is the G-SEC entry). `phone` reaches Eray's
+    phone while he is away (`reach.telefon`; only `ensure` passes it, so tests never message him)."""
     from core.task_engine import engine as engine_mod
     from core.task_engine.mission import MissionStore
     from core.task_engine.report import ResultDesk
@@ -177,7 +178,7 @@ def build(jarvis, *, store=None, recover: bool = True, sched=None, desk=None, **
         else:
             eng.planner_llm = _abandonable(eng, eng.planner_llm, "")
         eng.worker = _abandonable(eng, eng.worker, {"content": "", "tool_calls": []})
-        desk = desk or ResultDesk(notifier=_push_note, save=eng.save)
+        desk = desk or ResultDesk(notifier=_push_note, save=eng.save, phone=phone)
         _S["jarvis"] = jarvis
         _S["broker_dirty"] = True   # parked missions' questions are rebuilt when Eray is here (`open_approval`)
         set_engine(eng, sched=sched, desk=desk, broker=brk)
@@ -221,10 +222,13 @@ def _abandonable(eng, fn, stopped_value):
             provenance.adopt(kutu)
             try:
                 box["r"] = fn(*args, **kwargs)
-            except Exception as exc:
-                box["e"] = exc   # re-raised on the mission thread below (visible there too)
-                logger = _model_log()
-                logger.error("görev model çağrısı hata verdi: %s", type(exc).__name__, exc_info=True)
+            except Exception as exc:  # noqa: BLE001 - re-raised on the mission thread below (visible there too)
+                box["e"] = exc
+                from core.task_engine import model_wait
+
+                if model_wait.of(exc) is None:
+                    _model_log().error("görev model çağrısı hata verdi: %s", type(exc).__name__, exc_info=True)
+                # an outage is logged by `model_wait` itself (the mission waits; no traceback per retry)
             finally:
                 bitti.set()
 
@@ -262,12 +266,17 @@ def ensure(jarvis=None):
             return _S["engine"]
         if jarvis is None:
             return None
-        return build(jarvis)
+        from core.task_engine import reach
+
+        return build(jarvis, phone=reach.telefon)
 
 
 def reset_for_tests() -> None:
     set_engine(None)
     with _LOCK:
+        t = _S.pop("stable_review", None)
+        if t is not None:
+            t.cancel()
         _S.update(jarvis=None, greeted=False, backlog_judge=None, review=None, review_again=False, broker_dirty=False)
         _NOTES.clear()
         _ASKS.clear()
@@ -314,6 +323,24 @@ def _running(mid: str) -> bool:
     return _thread_alive(eng, mid)
 
 
+def _active_duplicate(eng, goal: str, task_id: str = ""):
+    """Return an already-active root mission matching `task_id` or normalized `goal` (prevents startup review +
+    foreground start from running the same job twice)."""
+    norm = " ".join(str(goal or "").split()).casefold()
+    try:
+        candidates = list(eng.store.active())
+    except Exception:  # noqa: BLE001
+        return None
+    for m in candidates:
+        if getattr(m, "kind", "") == "alt":
+            continue
+        if task_id and str(getattr(m, "task_id", "") or "") == str(task_id):
+            return m
+        if norm and " ".join(str(getattr(m, "goal", "") or "").split()).casefold() == norm:
+            return m
+    return None
+
+
 def start(goal: str, yetki=None, task_id: str = "", *, title: str = "", jarvis=None, after: str = "",
           oncelik: str = "") -> str:
     """Eray's background mission (`start_background_task` with the engine on). `yetki` None = this thread's turn.
@@ -336,6 +363,14 @@ def start(goal: str, yetki=None, task_id: str = "", *, title: str = "", jarvis=N
         once = _resolve(str(after))[0]
         if not once:
             return f"YAPILMADI — «{after}» diye açık bir iş yok; sonrasına bağlanamadı. Başlattım deme."
+    with _LOCK:
+        dup = _active_duplicate(eng, goal, str(task_id or ""))
+    if dup is not None:
+        if task_id:
+            commitments.attach_mission(str(task_id), dup.id)
+        return (f"Bu görev zaten arka planda devam ediyor -> ID: {dup.id} (iş: {dup.task_id or task_id or '-'}) | "
+                f"Durum: {dup.phase}\n[NOT: Aynı iş ikinci kez başlatılmadı; mevcut görevin durumunu "
+                "list_background_tasks ile görebilirsin.]")
     is_id = str(task_id or "") or commitments.begin_mission(ad)
     try:
         m = eng.start(goal, task_id=is_id, background=True, yetki=yetki,
@@ -826,13 +861,12 @@ def resume_own(m) -> bool:
 
 
 def _resume(m, neden: str = "Eray devam dedi (yeniden başlatma sonrası)") -> bool:
-    """Q2 / `devam_et` on a cut (`yarıda_kaldı`) or thread-less paused mission: re-verify each interrupted step first
-    (no code runs here: a code-running check counts as not verified, so that step re-runs as a new attempt through
-    `red_line`), then run it again in this process through scheduler admission (slot, tier, G-SEC re-check for
-    Lucy's own; `_kos` frees the slot and resources) — the same path as `_resume_parked`. The run keeps the steps
-    (`Engine._plan` resume branch). Never while the kill switch is on."""
+    """Q2 / `devam_et` on a cut (`yarıda_kaldı`) or thread-less paused mission: run it again in this process through
+    scheduler admission (slot, tier, G-SEC re-check for Lucy's own; `_kos` frees the slot and resources) — the same
+    path as `_resume_parked`. The run first re-verifies each interrupted step on the mission's own thread
+    (`Engine._kesilenleri_yokla`: a screen check may ask a model; the caller here may be Eray's live reply) and keeps
+    the steps (`Engine._plan` resume branch). Never while the kill switch is on."""
     from core.mind import commitments
-    from core.task_engine import verify
 
     from core.task_engine.engine import MissionContext
 
@@ -843,16 +877,13 @@ def _resume(m, neden: str = "Eray devam dedi (yeniden başlatma sonrası)") -> b
         if m.id in _RESUMING or _thread_alive(eng, m.id):
             return False
         _RESUMING.add(m.id)
-    try:   # the checks run outside the lock (a check may wait on the disk / network)
+    try:   # outside the lock: saving and admission may wait on the disk
         baslat = getattr(eng, "_baslat", None)
         live, ctxs = getattr(eng, "_live", None), getattr(eng, "_ctx", None)
         if not callable(baslat) or not isinstance(live, dict) or not isinstance(ctxs, dict):
             return False
         if m.phase == "duraklatıldı":   # Eray's pause from before a restart: it was cut there like any wait
             m.set_phase("yarıda_kaldı", neden)
-        for step in m.interrupted_steps():
-            res = verify.run_all(step.checks, m.workspace, verify.VerifyContext())
-            m.settle_interrupted(step, bool(res) and all(ok is True for _c, ok, _d in res))
         m.failure_reason = ""
         eng.store.save(m)
         eng.scheduler.submit(m)   # the scheduler indexes the object the admitted run uses
@@ -886,9 +917,11 @@ def after_greeting(judge: Callable | None = None, *, wait: bool = False):
             return None
         _S["greeted"] = True
     try:   # slice 6h: a start right after a crash pays no model call just for starting (a crash loop would pay for every try);
-        from tools import launch_guard   # the jobs stay "yarıda_kaldı" and are judged at the next trigger (Eray back, a failing parent...)
+        from tools import launch_guard   # the jobs stay "yarıda_kaldı" until this process proves it lives (12-16 long jobs:
+                                         # a job Eray left running must not wait for his return), or the next trigger
 
         if launch_guard.quiet_start():
+            _review_when_stable(judge)
             return None
     except ImportError:
         _swallowed()
@@ -896,6 +929,38 @@ def after_greeting(judge: Callable | None = None, *, wait: bool = False):
     if wait and th is not None:
         th.join()
     return th
+
+
+def _stable_sec() -> float:
+    """How long a process started right after a crash must live before her backlog review runs: the launcher's own
+    "this run was not a quick crash" bound (`launch_guard.QUICK_SEC`; a crash loop never reaches it)."""
+    try:
+        from tools import launch_guard
+
+        return float(launch_guard.QUICK_SEC)
+    except (ImportError, AttributeError, TypeError, ValueError):
+        return 600.0
+
+
+def _review_when_stable(judge: Callable | None = None) -> None:
+    """12-16 long jobs: after a crash restart her cut jobs are reviewed once the process has lived `_stable_sec()`
+    (one model call, the same review as after a normal greeting; she decides per job). Only when something is open."""
+    eng = _S["engine"]
+    try:
+        if eng is None or not any(m.phase == "yarıda_kaldı" and _eray_mission(m) for m in eng.store.live()):
+            return
+    except Exception:  # noqa: BLE001 - a broken store: nothing to schedule
+        _swallowed()
+        return
+    t = threading.Timer(_stable_sec(), _review_async, args=(judge,))
+    t.daemon = True
+    t.name = "gorev-kararli-geri-bakis"
+    with _LOCK:
+        old = _S.get("stable_review")
+        if old is not None:
+            old.cancel()
+        _S["stable_review"] = t
+    t.start()
 
 
 # ---------------------------------------------------------------- Lucy owns her unfinished work (backlog review)
@@ -1004,6 +1069,10 @@ def _ozet(m, now: float) -> dict:
         d["neden_durdu"] = stop_reason.truthful(m.id, m.failure_reason)[:_GOREV_METNI]
     if m.steps:
         d["adimlar"] = f"{sum(1 for s in m.steps if s.status == 'doğrulandı')}/{len(m.steps)} doğrulandı"
+        # 12-16 long jobs: a job that keeps being cut by restarts may be what crashes her (her call: go on, drop, ask)
+        kesik = sum(1 for s in m.steps for a in s.attempts if isinstance(a, dict) and a.get("kesildi"))
+        if kesik:
+            d["kesintiler"] = f"bu iş {kesik} kez Lucy yeniden başlarken yarıda kesildi"
     if m.denenen_yontemler:
         d["denenenler"] = [f"{x.get('ad', '')}: {str(x.get('neden') or '')[:200]}"
                            for x in m.denenen_yontemler[-5:] if isinstance(x, dict)]
@@ -1242,8 +1311,12 @@ def _uygula(eng, sched, c: dict, v: dict, soz: str) -> str:
             yeni = _retry(eng, parent, v["yaklasim"])
             sonuc = "ust_yeniden" if yeni is not None and sched.replace_dep(m.id, parent.id, yeni.id) else ""
     elif tur == "kesik" and karar == "surdur":
+        if _active_duplicate(eng, m.goal, m.task_id) is not None:
+            return ""   # foreground start() or another resume already started an active copy
         sonuc = "surduruldu" if _resume(m) else ""
     else:   # yeniden / baska_yolla on a cut or failed job, surdur on a failed one: a fresh run that knows the past
+        if _active_duplicate(eng, m.goal, m.task_id) is not None:
+            return ""   # foreground start() already started an active copy while review was thinking
         yeni = _retry(eng, m, v["yaklasim"])
         if yeni is None:
             return ""

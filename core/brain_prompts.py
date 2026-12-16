@@ -124,7 +124,9 @@ DÜRÜSTLÜK: Yapmadığın işi yapılmış gibi anlatma, araç hatasını gizl
 Hafıza komutlarında ("hafızana at/unut/sil") araç çağırma; arka planda işlenir.
 KENDİNİ İYİLEŞTİRME: `ModuleNotFoundError` → `pip install` + tekrar test; bot engeli → alternatif kaynak;
 "kopyaladığım hataya bak" → `get_active_context` ile pencere/panoyu oku.
-ARKA PLAN: Yalnız açıkça istenirse veya iş uzun sürecekse `start_background_task`; kısa işleri doğrudan yap.
+ARKA PLAN: İşin süresini sen tart. Eray'ın yanında kısa sürede biten işi bu turda yap. Uzun, çok adımlı, birkaç
+uygulamaya ya da web'e yayılan işi ve Eray uzaklaşırken sana bıraktığı işi `start_background_task` ile görev olarak
+üstlen: görev yeniden başlamaya dayanır, bitene ya da gerçekten Eray'a ihtiyacın olana dek sürer; sen konuşmaya devam edersin.
 `start_background_task` sadece kuyruğa alır; ilerleme uydurma, başlattığını söyle.
 ZAMANLAMA: `schedule_job` için `delay_minutes` veya [ŞU AN]'dan hesaplanmış `run_at` ver; saat uydurma.
 Hatırlatmada `payload` kullanıcıya söylenecek NİHAİ cümle olsun. İptalde önce `list_scheduled_jobs`, sonra `cancel_scheduled_job`.

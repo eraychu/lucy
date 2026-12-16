@@ -1,9 +1,9 @@
 {
  "_doc": "Pre-migration bytes of the tool schemas (arac_kaydi R1/R2 golden; default flags).",
  "sha256": {
-  "BUILTIN_TOOL_DEFINITIONS": "b91b4428e757d327f9e795da4e869d126268d905015bc9b693ee3daf3c10d8ef",
+  "BUILTIN_TOOL_DEFINITIONS": "721ebb35bfcf3708074c7eb08ce41935167d5da39ad2af59ce9b54d4abf0bb72",
   "SEE_SCREEN_DEF": "ddc197321ab5f57ed1b6da604687a7e3d9c2ddfe7f4458b1a7ae320fbbf6b036",
-  "EXTRA_AUTONOMOUS_DEFS": "bc2524dd7eb3f1031320709e4cc3796a4f8d9d51aa884eccbb76e21da9acae48",
+  "EXTRA_AUTONOMOUS_DEFS": "4c50cefce13deff1ab29f99476449b3ff753d02f1c3b069ae51f03be7085bc9c",
   "gorev": "8ab857a3f1d24fd441ace4b3220b0084eeed350db3796ae4167bd00881573bc6"
  },
  "defs": {
@@ -515,13 +515,13 @@
     "type": "function",
     "function": {
      "name": "start_background_task",
-     "description": "Uzun sürecek bir işi (paket kurma, kod yazma/test, çok adımlı dosya/araştırma) arka plana atar; ön yüzde sohbet kesintisiz devam eder.",
+     "description": "Uzun sürecek bir işi görev olarak üstlenir (uygulamaların penceresinde çok adımlı iş, birkaç uygulamayı ve web'i birleştiren iş, kod yazma/test, araştırma, paket kurma): görev kesilse de kaldığı yerden sürer ve kanıtla biter; ön yüzde sohbet kesintisiz devam eder.",
      "parameters": {
       "type": "object",
       "properties": {
        "task_prompt": {
         "type": "string",
-        "description": "Arka plan ajanının eksiksiz yapacağı görev talimatı."
+        "description": "Görevin eksiksiz talimatı: ne yapılacak ve bitince ne görünmeli / ne var olmalı."
        },
        "title": {
         "type": "string",
@@ -2598,6 +2598,17 @@
       "required": [
        "ne"
       ]
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "durumum",
+     "description": "Şu anki halinin tam kaydı: bedenin ve ne yaptığın, üstündeki kıyafet, kendi hareketlerin, duyguların, Eray'a son söylediklerin, 'sen yokken' olanlar, yapamadıkların, kendi alanın ve gerçekten kayıtlı eylemlerin. Bir şeyi (ne giydiğini, az önce ne yaptığını, bir işin olup olmadığını) hatırlamıyor ya da emin değilsen tahmin etmek yerine buna bak. Yalnız okur.",
+     "parameters": {
+      "type": "object",
+      "properties": {}
      }
     }
    }

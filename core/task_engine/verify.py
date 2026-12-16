@@ -6,6 +6,9 @@ kod çalıştırma onayı yok). Modelin "bitti" demesi hiçbir yerde başarı sa
 Genişletme: yeni iş türü için `@verifier("ad", ...)` ile bir işlev eklemek yeter; planlayıcı listeyi `describe()`
 ile okur, motor değişmez. Bilerek `tools/computer_eval` kontrollerini KULLANMAZ: ölçüm bağımsız kalmalı (ortak bir
 hata ikisini birden geçirmesin).
+
+`ekranda` (12-16 long jobs): a GUI step's result is judged on the screen by Lucy's own eye (`screen_judge`): the window's
+element tree, her eyes on its picture when the tree cannot tell; only "evet" passes.
 """
 from __future__ import annotations
 
@@ -162,6 +165,16 @@ def _window_title(ws: Path, ctx: VerifyContext, contains: str, wait: float = 8.0
         if hit or time.monotonic() >= end:
             return bool(hit), (hit[:80] if hit else f"'{contains}' başlıklı pencere yok")
         time.sleep(0.5)
+
+
+@verifier("ekranda", "durum, pencere=''",
+          "bir pencerede yapılan işin sonucu ekranda görünüyor: `durum` = adım bitince pencerede görünmesi gereken son hal "
+          "(görünür olgularla, ör. 'Belge1 başlıklı belgede ilk satır Merhaba'), `pencere` = pencere başlığından ya da "
+          "uygulama adından bir parça. Lucy'nin gözü pencerenin öğe ağacına, gerekirse görüntüsüne bakarak yargılar")
+def _ekranda(ws: Path, ctx: VerifyContext, durum: str, pencere: str = ""):
+    from core.task_engine import screen_judge
+
+    return screen_judge.judge(durum, pencere)
 
 
 def run_check(check, ws: str | Path, ctx: VerifyContext | None = None) -> tuple[bool | None, str]:

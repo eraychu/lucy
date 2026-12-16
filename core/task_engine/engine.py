@@ -77,7 +77,7 @@ from typing import Any, Callable
 from core import loop_fuse
 from core.budget_pause import PAUSE_PREFIX, SAY as _BUTCE_SOZ, BudgetPaused, work_scope
 from core.jarvis_log import swallowed as _swallowed
-from core.task_engine import critique, planner, scan, step_runner, tek_karar, verify, voice, workspace, ws_tools
+from core.task_engine import critique, gui, model_wait, planner, scan, step_runner, tek_karar, verify, voice, workspace, ws_tools
 from core.task_engine import resources as _kaynaklar
 from core.task_engine import scheduler as _sira
 from core.task_engine.mission import Mission, MissionStore, PhaseError
@@ -95,6 +95,9 @@ _T4_ARGLARI = ("path", "file_path", "target", "directory")   # dış araçta T4 
 _GORSEL_YOKLAMA_SN = 2.0   # engineering limit (ADR-044): presence re-read interval, not a behaviour clock
 _ALT_YOKLAMA_SN = 0.25     # engineering limit (ADR-044): parent re-checks cancel/pause while its sub-agents run
 _ALT_OLAY_HALKASI = 64     # engineering limit (ADR-044): memory bound of a parent's sub-agent event ring
+# 12-16 long jobs: a model outage this long is told to Eray once even when waiting alone would fix it (he may want to
+# know his job stands still). Engineering bound, not a behaviour clock: nothing ends at it.
+MODEL_UZUN_BEKLEME_SN = 1800.0
 
 # Progress judge (T4b; contract `contracts.ENGINE_KWARGS["progress_judge"]`): Callable[[Mission], str].
 SURDUR, VAZGEC = "surdur", "vazgec"
@@ -239,6 +242,9 @@ class MissionContext:
         self.etkinlik_bekleyen = 0                # HAND refused: Eray in a game/call/fullscreen (Q1)
         self.sira_neden = ""                      # why the slot could not be re-acquired after a preemption
         self.iptal_nedeni = ""                    # who stopped it (Eray / kill switch); `_cancel` records it
+        # 12-16 long jobs: the mission's GUI hands (`ekranda_yap`; root missions only) and the open model outage
+        self.eller: Callable[[dict, Any], str] | None = None
+        self.model_yok: dict = {}                 # {tur, ayrinti, t0, ulasildi} while a model call waits
 
     @property
     def workspace(self) -> Path | None:
@@ -284,7 +290,8 @@ class Engine:
                  fuse_root: loop_fuse.Fuse | None = None, progress_judge: Callable[[Mission], str] | None = None,
                  mission_critic: Callable[[Mission], dict] | None = None,
                  scheduler: _sira.MissionScheduler | None = None,
-                 resources: _kaynaklar.ResourceCoordinator | None = None):
+                 resources: _kaynaklar.ResourceCoordinator | None = None,
+                 hands: Callable[[MissionContext, dict, Any], str] | None = None):
         self.store = store or MissionStore()
         self.planner_llm = planner_llm
         self.deep_planner_llm = None   # 6i: set by hooks.build on the production path only (an injected planner = offline)
@@ -315,6 +322,9 @@ class Engine:
         # beynin kapılı yürütücüsü (`_execute_tool`) VERİLMEZ: karar iki kez verilir, onay kanalsız kalır (çizgi işi ret).
         # S5 bağlantısı `ToolExecutorMixin._dispatch_tool` düzeyini vermeli; test: red_line dış çağrı başına TEK kez.
         self.external = external
+        # 12-16 long jobs (contracts.ENGINE_KWARGS["hands"]): the GUI hands of a mission step; None = `gui.run` (the
+        # live turn's executor in long mode) when her hands are on.
+        self.hands = hands
         self._lock = threading.RLock()
         self._live: dict[str, Mission] = {}
         self._ctx: dict[str, MissionContext] = {}
@@ -880,10 +890,11 @@ class Engine:
         if ctx.cancelled():   # stopped before the planner call: no model call, an honest stop
             self._cancel(ctx)
             return False
+        llm = self.planner_llm or (planner.own_llm if _kendi_gorevi(m) else planner._default_llm)
         r = planner.make_plan(m.goal, env_text=self._env(), tools_text=self._tools_text(m), skills_text=skills,
                               notes=tuple(m.pending_notes()), replan_context=replan_context,
-                              llm=self.planner_llm or (planner.own_llm if _kendi_gorevi(m) else None),
-                              deep_llm=self.deep_planner_llm,
+                              llm=model_wait.wrap(llm, stopped=""),   # 12-16: an outage waits, the plan is not lost
+                              deep_llm=model_wait.wrap(self.deep_planner_llm, stopped=""),
                               critique=critique_gaps, alt_ust=self._alt_ust(m), cancelled=ctx.cancelled)
         if ctx.cancelled():   # live-2 A4/A5: a cancel during planning is a stop (vazgeçildi), never a planner failure
             self._cancel(ctx)
@@ -929,13 +940,66 @@ class Engine:
         workspace tools + the external tools declaring the "alt" channel, in the parent's fixed order (the same
         array for every child: shared prompt-cache prefix, P3)."""
         if m is None or m.kind != "alt":
-            return ws_tools.TOOL_NAMES, self.external_tools, None
+            return ws_tools.TOOL_NAMES, self._dis_araclar(), None
         from core.arac import kayit
 
         alt = set(kayit.adlar("alt"))
         names = tuple(n for n in ws_tools.TOOL_NAMES if n not in VISIBLE_TOOLS)
         ext = [d for d in self.external_tools if _ad(d) in alt]
         return names, ext, frozenset(names) | frozenset(_ad(d) for d in ext)
+
+    def _el_tanimi(self) -> dict | None:
+        """12-16 long jobs: the `ekranda_yap` declaration a root mission's worker sees (None = no GUI hands). A
+        sub-agent never gets it (window work is not fanned out: one screen, one pair of hands)."""
+        if self.hands is not None:
+            from core.hands import executor
+
+            return executor.DECLARATION
+        return gui.declaration()
+
+    def _dis_araclar(self) -> list[dict]:
+        tanim = self._el_tanimi()
+        if tanim is None or any(_ad(d) == gui.NAME for d in self.external_tools):
+            return self.external_tools
+        return [*self.external_tools, tanim]
+
+    def _eller(self, ctx: MissionContext) -> Callable[[dict, Any], str]:
+        """The step's `ekranda_yap`: the injected hands, else the live turn's executor in long mode (`gui.run`); its
+        driver calls pass this engine's gate through the same external dispatcher as the worker's tools."""
+        ext = self._external(ctx)
+
+        def run(args: dict, fuse) -> str:
+            if self.hands is not None:
+                return str(self.hands(ctx, args, fuse))
+            return gui.run(ctx, args, external=ext, tool_definitions=self.external_tools, fuse=fuse)
+        return run
+
+    # ------------------------------------------------------------------ 12-16 long jobs: a model outage waits
+    def _model_yok(self, ctx: MissionContext, d: model_wait.Down, waited: float, tries: int) -> None:
+        """A model call of this mission waits for the model (`model_wait`). The record shows it (progress line); Eray
+        is reached ONCE per outage when only he can fix it (credit, key) or when it has lasted long. Nothing ends."""
+        m = ctx.mission
+        if not ctx.model_yok or ctx.model_yok.get("tur") != d.tur:
+            ctx.model_yok = {"tur": d.tur, "t0": time.time(), "ulasildi": bool(ctx.model_yok.get("ulasildi"))}
+            m.model_bekleme = {"tur": d.tur, "neden": d.metin()[:200], "t": time.time()}
+            self._progress(m)
+        if ctx.model_yok.get("ulasildi") or not (d.eray_gerek or waited >= MODEL_UZUN_BEKLEME_SN):
+            return
+        ctx.model_yok["ulasildi"] = True
+        sonra = ("bunu yalnız sen düzeltebilirsin; düzelince kaldığım yerden kendim sürdürürüm" if d.eray_gerek
+                 else "geri gelince kaldığım yerden kendim sürdürürüm")
+        adim = m.current_step
+        yer = f" (adım {adim.idx + 1}/{len(m.steps)}: {adim.title[:60]})" if adim is not None else ""
+        self._notify(m, "blocked", f"İş bekliyor{yer}: {d.metin()}; {sonra}.")
+
+    def _model_geldi(self, ctx: MissionContext, d: model_wait.Down, waited: float) -> None:
+        m = ctx.mission
+        ulasildi = bool(ctx.model_yok.get("ulasildi"))
+        ctx.model_yok = {}
+        m.model_bekleme = {}
+        self._progress(m)
+        if ulasildi:   # Eray was told it waits: he hears that it goes on (routine progress, not urgent)
+            self._notify(m, "progress", f"Model geri geldi ({int(waited // 60)} dk bekledim); işe devam ediyorum.")
 
     def _alt_ust(self, m: Mission) -> str:
         """A sub-agent's ids + root goal (after the static prompt prefix); "" for a root mission."""
@@ -1168,8 +1232,8 @@ class Engine:
                 continue
             provenance.absorb(ctx.kutu, c.koken)   # taint never drops on the way back
             ok = c.phase == "tamamlandı"
-            rel = os.path.relpath(c.workspace, m.workspace) if c.workspace and m.workspace else ""
-            satir = f"{item.get('baslik') or c.goal[:60]}: {voice.alt_ozeti(c, rel)}"
+            rel = os.path.relpath(c.workspace, m.workspace).replace("\\", "/") if c.workspace and m.workspace else ""
+            satir = f"{item.get('baslik') or c.goal[:60]} [{rel}]: {voice.alt_ozeti(c, rel)}" if rel else f"{item.get('baslik') or c.goal[:60]}: {voice.alt_ozeti(c, rel)}"
             satirlar.append(satir)
             sonuclar.append(("alt_is", ok, satir[:300]))
             out.statuses.append((f"alt:{cid}", "ok" if ok else "error"))
@@ -1267,6 +1331,9 @@ class Engine:
         m = ctx.mission
         prev = [f"{s.title}: {s.attempts[-1].get('summary', '')}" for s in m.steps
                 if s.status == "doğrulandı" and s.attempts]
+        # 12-16 long jobs: a model outage parks the worker's call and retries it (`model_wait`); a stop during the
+        # wait answers "no calls" and the loop sees the cancel.
+        isci = model_wait.wrap(self.worker, stopped={"content": "", "tool_calls": []}) or self.worker
         while m.cursor < len(m.steps):
             if ctx.cancelled():
                 return self._cancel(ctx)
@@ -1305,7 +1372,7 @@ class Engine:
                 else:
                     names, ext_tools, _izinli = self._arac_kumesi(m)
                     adim_sigortasi = loop_fuse.Fuse(f"adim:{m.id}.{step.idx}", parent=ctx.fuse)
-                    out = step_runner.run_step(m, step, ctx, self.worker, prev_summaries=prev, last_failure=failure,
+                    out = step_runner.run_step(m, step, ctx, isci, prev_summaries=prev, last_failure=failure,
                                                tool_names=names, external_tools=ext_tools,
                                                external=self._external(ctx), fuse=adim_sigortasi,
                                                alt_ust=self._alt_ust(m))
@@ -1447,6 +1514,20 @@ class Engine:
                 m.maliyet = d
         return sink
 
+    def _kesilenleri_yokla(self, ctx: MissionContext) -> None:
+        """Steps cut mid-run (crash / restart) are checked first, here on the mission's own thread inside its outage
+        scope (a screen check may ask a model; Eray's live reply never waits on it). Verified = done; otherwise the
+        step re-runs as a new attempt through the gate (a code-running check counts as not verified)."""
+        m = ctx.mission
+        kesik = m.interrupted_steps()
+        if not kesik:
+            return
+        vctx = verify.VerifyContext(cancel_event=ctx.cancel_event)
+        for st in kesik:
+            res = verify.run_all(st.checks, m.workspace, vctx)
+            m.settle_interrupted(st, bool(res) and all(ok is True for _c, ok, _d in res))
+        self.save(m)
+
     def run(self, mid: str) -> Mission:
         # MM4: an admitted background mission keeps its live object (the scheduler indexes that same object, so
         # `list()`/dependents see real phases); a direct run reloads the record from disk as before.
@@ -1467,15 +1548,24 @@ class Engine:
         ctx.yanilgi = set()
         ctx.son_sonuclar = []
         ctx.izinli_araclar = self._arac_kumesi(m)[2]   # MM4: closed tool set for a sub-agent
+        ctx.eller = self._eller(ctx) if m.kind != "alt" and self._el_tanimi() is not None else None
+        ctx.model_yok = {}
+        if m.model_bekleme:   # a wait from before a restart is over: this run asks the model again
+            m.model_bekleme = {}
         from core import metrics
 
-        with self._gorev_kutusu(ctx), metrics.cost_scope(self._maliyet_kaydi(m)), work_scope(_sira.is_lucy(m)):
+        bekleme = model_wait.scope(stop_wait=ctx.cancel_event.wait, cancelled=ctx.cancelled,
+                                   on_down=lambda d, sn, n: self._model_yok(ctx, d, sn, n),
+                                   on_back=lambda d, sn: self._model_geldi(ctx, d, sn))
+        with self._gorev_kutusu(ctx), metrics.cost_scope(self._maliyet_kaydi(m)), work_scope(_sira.is_lucy(m)), \
+                bekleme:
             try:
                 if not m.workspace:
                     m.workspace = str(workspace.create(m.goal, base=Path(self.ws_base) if self.ws_base else None))
                     self._progress(m)
                 if ctx.kutu is not None and m.workspace:
                     ctx.kutu.memo["gorev_klasoru"] = str(m.workspace)
+                self._kesilenleri_yokla(ctx)
                 if not self._plan(ctx):
                     return m
                 while True:
@@ -1512,6 +1602,8 @@ class Engine:
                         break
             except BudgetPaused as exc:   # not a failure: stays resumable (`yarıda_kaldı`), the backlog review continues it
                 self._butce_durdu(ctx, exc)
+            except model_wait.Cancelled:   # stopped while a model call waited for the model: a stop, not a failure
+                self._cancel(ctx)
             except Exception as exc:  # noqa: BLE001 — motor çökmesi görevi yarım bırakmamalı: dürüst başarısızlık
                 m.failure_reason = f"iç hata: {type(exc).__name__}: {str(exc)[:160]}"
                 self._fail(ctx)

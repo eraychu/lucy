@@ -140,6 +140,7 @@ def main() -> int:
         test_offset_before_handling()
         test_send_path_and_protection()
         test_outbound_scrub()
+        test_isolated_copy_blocks_poll_and_send()
         test_declaration()
     check("the token never appeared in any log line", not any(TOKEN in line or TOKEN.split(":")[1] in line for line in LOGS),
           "\n".join(l for l in LOGS if TOKEN in l)[:300])
@@ -724,6 +725,32 @@ def test_declaration() -> None:
     f = setup()
     with patch.object(T, "_urlopen", f):
         check("executor sends", a.yurut({"metin": "selam"}, None).startswith("GÖNDERİLDİ") and len(f.sent()) == 1)
+
+
+def test_isolated_copy_blocks_poll_and_send() -> None:
+    from core import data_paths
+
+    f = setup()
+    try:
+        os.environ[data_paths.ROOT_ENV] = str(_TMP / "isolated_copy")
+        os.environ.pop("LUCY_DEV_TELEGRAM", None)
+        with patch.object(T, "_urlopen", f), patch.object(data_paths, "under_tests", lambda: False):
+            st = T.status()
+            check("isolated: status reports off/unpaired", not st["acik"] and not st["eslesmis"] and not st["polling"])
+            check("isolated: start() refuses to poll", T.start() is False and T._S["thread"] is None and not f.calls)
+            check("isolated: poll_once() is a no-op", T.poll_once() == 0 and not f.calls)
+            msg = T.message_eray("selam")
+            check("isolated: message_eray() blocked", "izole kopya" in msg and not f.calls, msg)
+            T._S["owed"] = [time.time()]
+            T.on_assistant_line("yanıt")
+            time.sleep(0.05)
+            check("isolated: on_assistant_line() does not send", not f.calls)
+            os.environ["LUCY_DEV_TELEGRAM"] = "1"
+            check("isolated: LUCY_DEV_TELEGRAM=1 opts back in", T.message_eray("selam").startswith("GÖNDERİLDİ"))
+    finally:
+        os.environ.pop(data_paths.ROOT_ENV, None)
+        os.environ.pop("LUCY_DEV_TELEGRAM", None)
+        T.reset_for_tests()
 
 
 if __name__ == "__main__":

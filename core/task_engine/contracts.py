@@ -65,6 +65,8 @@ ENGINE_KWARGS: dict[str, tuple[str, str]] = {
                          "snapshot; None = process-wide coordinator"),
     "fuse_root": ("T4b", "loop_fuse.Fuse | None: parent of every mission fuse; None = loop_fuse.ROOT"),
     "progress_judge": ("T4b", "Callable[[Mission], str] | None -> 'surdur'|'vazgec'; None = mission_critic role"),
+    "hands": ("LJ", "Callable[[MissionContext, dict, Fuse], str] | None: a root mission's GUI hands (`ekranda_yap`, "
+                    "12-16 long jobs); None = core/task_engine/gui.run (the live turn's executor in long mode)"),
     "backlog_judge": ("MM2", "Callable[[list[dict]], dict | str | None] | None (hooks, not an Engine kwarg): Lucy's "
                              "ONE batched backlog review (after the greeting / on Eray's return / a parent failing): "
                              "{'kararlar': [{id, karar: surdur|yeniden|baska_yolla|birak|sor, neden, yaklasim, soru}], "

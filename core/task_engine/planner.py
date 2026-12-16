@@ -43,13 +43,20 @@ _KURALLAR = """- Görevi anla. Sonucu belirgin biçimde değiştirecek ve makul 
   Yazılım işinde en az bir derleme kontrolü ve en az bir çalıştırma kontrolü olsun (pygame için
   process_survives + env {"SDL_VIDEODRIVER": "dummy"}).
 - Kullanıcının görmesi gereken bir şey varsa (ör. projeyi VS Code'da açmak, oyunu başlatmak) bunu ayrı bir adım yap.
+- Bir uygulamanın penceresinde yapılacak iş (`ekranda_yap` araçlar arasındaysa: menü, form, çizim, 3B modelleme)
+  doğrulanabilir adımlara bölünür; böyle bir adımın kontrolü `ekranda`dır: adım bitince pencerede görünmesi gereken
+  hali görünür olgularla yaz ve pencereyi söyle. Uzun ekran işini tek adıma sıkıştırma: her doğrulanan adım, iş
+  kesilirse kaldığı yerdir. Böyle işin dosyaları uygulamanın kaydettiği yerdedir; yalnız kod dosyaları çalışma klasöründe.
 - Adım sayısı işin gerçek büyüklüğü kadar olsun (uzun iş uzun plan; yapay olarak birleştirme ya da bölme). Her adımın "intent"i, o adımı yapacak işçinin ne yapacağını açıkça söylesin; "tool_hints"
   yalnız verilen araç adlarından olsun."""
 _DAGIT_KURALI = """- İş gerçekten birbirinden BAĞIMSIZ, aynı anda yürüyebilecek parçalara bölünüyorsa (ör. birkaç ayrı kaynağı ayrı ayrı
   incelemek) o adımı yardımcılara dağıtabilirsin: adıma "tur": "dagit" ve "alt_isler" yaz; her alt iş kendi başına
   doğrulanabilir bir hedef ve kendi başarı ölçütleriyle (doğrulayıcılar) ayrı bir yardımcıya gider, sonuçlarını sonraki
   adımda birleştirirsin. Küçük, kısa ya da sıralı işi ASLA dağıtma; ekran/pencere/fare gerektiren işi dağıtma. Yardımcı
-  Eray'la konuşmaz; dosyalarını kendi alt klasörüne yazar."""
+  Eray'la konuşmaz; her yardımcı ana çalışma klasörünün altındaki kendi `alt/<alt_is>/` klasöründe çalışır ve dosyalarını
+  oraya yazar. Bu yüzden alt işin üreteceği dosyaları dağıtım adımının kendi `checks` listesine değil, alt işin
+  `basari_olcutleri` listesine yaz; sonraki birleştirme adımı ise özetlenen `alt/<alt_is>/` klasörlerinden okuyarak
+  ana klasöre birleştirir."""
 _SEMA = """JSON şeması:
 {"difficulty": "routine" | "hard", "understanding": str, "assumptions": [str], "blocking_questions": [str],
  "methods": [{"name": str, "pro": str, "con": str}], "chosen": {"name": str, "why": str},
@@ -235,17 +242,27 @@ def _default_llm(messages: list[dict], purpose: str = "mission_planner") -> str:
         cfg = agent_settings(purpose)
     except (ImportError, OSError, ValueError, TypeError, KeyError):
         cfg = {}
-    r = create(purpose, messages=messages, temperature=float(cfg.get("temperature", 0.2)),
-               max_tokens=int(cfg.get("max_tokens", 16000)), timeout=float(cfg.get("timeout", 180)),
-               response_format={"type": "json_object"})
+    kw = dict(messages=messages, temperature=float(cfg.get("temperature", 0.2)),
+              max_tokens=int(cfg.get("max_tokens", 16000)), timeout=float(cfg.get("timeout", 180)),
+              response_format={"type": "json_object"})
+    r = create(purpose, **kw)
     ch = r.choices[0]
     text = str(ch.message.content or "")
     if getattr(ch, "finish_reason", "") == "length":   # cut off by the token limit: the re-ask must say so
         _log().warning("mission_planner yanıtı token sınırında kesildi: model=%s", getattr(r, "model", "?"))
     if not text.strip():   # live-2 A4: an empty reply (e.g. a reasoning-only fallback model) must be visible
+        thought = bool(getattr(ch.message, "reasoning_content", None))
         _log().warning("mission_planner boş yanıt: model=%s finish=%s reasoning=%s",
-                       getattr(r, "model", "?"), getattr(ch, "finish_reason", "?"),
-                       bool(getattr(ch.message, "reasoning_content", None)))
+                       getattr(r, "model", "?"), getattr(ch, "finish_reason", "?"), thought)
+        if thought and getattr(ch, "finish_reason", "") == "length":
+            # 12-16 live: Deploy DeepSeek at "max" spent the whole budget thinking about an 81-step plan, three times in
+            # a row, and the job died before it began. The same request once more with little thinking leaves the
+            # budget to the plan itself (the reasoning already happened; the plan is mostly writing).
+            r = create(purpose, reasoning_effort="low", **kw)
+            ch = r.choices[0]
+            text = str(ch.message.content or "")
+            _log().warning("mission_planner az düşünmeyle yeniden soruldu: %s",
+                           "plan geldi" if text.strip() else f"yine boş (finish={getattr(ch, 'finish_reason', '?')})")
     return text
 
 
