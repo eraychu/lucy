@@ -95,6 +95,21 @@ def note_refusal(name: str, args: dict | None, text: str) -> None:
             _REFUSED.add(_window(args or {}))
 
 
+def background_refused(wid) -> bool:
+    """This window already showed it drops background input of some kind (this process): real input may be asked."""
+    with _LOCK:
+        return wid is not None and wid in _REFUSED
+
+
+def note_no_effect(wid) -> None:
+    """Background input was sent, the driver said "ok", and a pixel check of the target showed NOTHING changed (Paint's
+    canvas ignores posted mouse events: 30 executor calls, 150 s, live 12-16). That is a refusal by effect: later
+    foreground requests for this window may pass, still only while Eray's hands rest (`before`)."""
+    if wid is not None:
+        with _LOCK:
+            _REFUSED.add(wid)
+
+
 # ---------------------------------------------------------------------- Eray's hands
 def eray_idle_for(span: float) -> bool:
     """Has Eray's physical input been quiet for `span` seconds? Unknown = busy (fail closed)."""
@@ -173,6 +188,12 @@ def refront(hwnd: int) -> None:
 # ---------------------------------------------------------------------- the gate
 BUSY = ("YAPILMADI — bu adım uygulamanın arka planda kabul etmediği bir girdi: gerçek fare/klavye gerekiyor, ama Eray şu an "
         "bilgisayarı kullanıyor; hiçbir şey gönderilmedi. Eray'a bir saniyeliğine fare/klavyesini bırakmasını sor.")
+SCRIPT_FG = ("YAPILMADI — gerçek fare/klavye run_script içinden gönderilmez (kapı onu göremez, Eray'ın ellerini "
+             "bekleyemez); aracın kendisini (drag, click, hotkey) delivery_mode foreground ile doğrudan çağır: arka plan "
+             "denendiyse ve Eray'ın elleri boşsa kapı geçirir.")
+NO_EFFECT = ("\n[eller] Bu pencere arka plandan gelen sürüklemeyi yok saydı (sürükleme 'ok' ama pencerede hiçbir şey "
+             "değişmedi: tuval/çizim alanı). Aynı sürüklemeyi bir daha arka planda deneme; delivery_mode \"foreground\" "
+             "ile gönder (gerçek fare, yalnız Eray'ın elleri boşken; imleç sonra geri konur).")
 NOT_REFUSED = ("YAPILMADI — arka plan henüz denenmedi: önce aynı işi foreground_fallback/delivery_mode foreground OLMADAN "
                "çağır (ya da `invoke_menu` / `set_value` gibi arka planda çalışan yolu kullan); sürücü reddederse yalnız "
                "başarısız adımı ve sonrasını foreground_fallback:true ile tekrarla.")
@@ -193,6 +214,8 @@ def before(name: str, args: dict | None) -> Plan:
     a = dict(args) if isinstance(args, dict) else {}
     if not wants_foreground(name, a):
         return Plan(a)
+    if name == "run_script":           # real input from inside a script would pass the gate unseen (Paint, live 12-16)
+        return Plan(a, SCRIPT_FG)
     if name == "bring_to_front":
         wid = _window(a)
         with _LOCK:
@@ -213,7 +236,18 @@ def before(name: str, args: dict | None) -> Plan:
     return p
 
 
-def after(plan: Plan, name: str, text: str, wid=None) -> None:
+def _drag_ignored(name: str, text: str) -> bool:
+    """A background drag the driver sent ("drag ok") while its own observation of the window saw nothing change."""
+    low = str(text or "").lower()
+    return name in ("drag", "run_steps") and "drag ok" in low and "no change since" in low
+
+
+def after(plan: Plan, name: str, text: str, wid=None) -> str:
+    """Book-keeping after a call; returns a note for the caller to append to the result ("" = none)."""
+    if not plan.real and _drag_ignored(name, text):
+        note_no_effect(_window(plan.args))
+        note_refusal(name, plan.args, text)
+        return NO_EFFECT
     if plan.real:
         try:
             # only when his physical input stayed quiet for the whole call is a moved pointer / window OUR doing
@@ -228,6 +262,7 @@ def after(plan: Plan, name: str, text: str, wid=None) -> None:
             _swallowed()
     else:
         note_refusal(name, plan.args, text)
+    return ""
 
 
 def dumps(a: dict) -> str:

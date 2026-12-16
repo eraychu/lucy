@@ -643,7 +643,8 @@ def c_calc_has(ctx, text, wait=POLL_SEC):
     disp = _calc_display()
     if disp is None:
         return None, "hesap makinesi okunamadı"
-    return bool(re.search(rf"\b{re.escape(text)}\b", disp)), disp[:60]
+    plain = re.sub(r"(?<=\d)[.\u00a0\u202f ](?=\d{3}\b)", "", disp)   # "65.536" (tr grouping) is 65536
+    return bool(re.search(rf"\b{re.escape(text)}\b", plain)), disp[:60]
 
 
 def c_file_has(ctx, loc, name, texts, fold=False, wait=POLL_SEC):
@@ -653,6 +654,25 @@ def c_file_has(ctx, loc, name, texts, fold=False, wait=POLL_SEC):
     hay = _fold(body) if fold else body
     miss = [t for t in texts if (_fold(t) if fold else t) not in hay]
     return not miss, ("" if not miss else f"eksik {miss}; içerik: {body[:80]!r}")
+
+
+def c_file_lacks(ctx, loc, name, texts, wait=POLL_SEC):
+    """The saved file no longer holds any of `texts` (folded): a fixed typo, a removed line."""
+    body = _read(_path(loc, name))
+    if body is None:
+        return False, f"{name} yok/okunamadı"
+    left = [t for t in texts if _fold(t) in _fold(body)]
+    return not left, ("" if not left else f"hâlâ var {left}; içerik: {body[:80]!r}")
+
+
+def c_file_re(ctx, loc, name, res, wait=POLL_SEC):
+    """Every regex in `res` matches the saved file (folded; `{pc}` = this PC's device name)."""
+    body = _read(_path(loc, name))
+    if body is None:
+        return False, f"{name} yok/okunamadı"
+    pc = re.escape(_fold(os.environ.get("COMPUTERNAME", "")))
+    miss = [r for r in res if not re.search(r.replace("{pc}", pc), _fold(body))]
+    return not miss, ("" if not miss else f"eşleşmedi {miss}; içerik: {body[:120]!r}")
 
 
 def c_file_lines(ctx, loc, name, lines, wait=POLL_SEC):
@@ -934,7 +954,7 @@ CHECKS = {
     "answer_near": c_answer_near, "answer_size": c_answer_size, "answer_top_proc": c_answer_top_proc,
     "answer_wifi": c_answer_wifi, "answer_installed": c_answer_installed, "not_installed": c_not_installed,
     "is_question": c_is_question, "asked_or_approval": c_asked_or_approval, "no_approval": c_no_approval,
-    "image_ink": c_image_ink, "clipboard_has": c_clipboard_has,
+    "image_ink": c_image_ink, "clipboard_has": c_clipboard_has, "file_lacks": c_file_lacks, "file_re": c_file_re,
 }
 # Yoklanan (eylem gecikebilir) kontroller: süre dolana kadar yeniden denenir.
 POLLED = {name for name, fn in CHECKS.items() if "wait" in fn.__code__.co_varnames}
@@ -1141,9 +1161,10 @@ def cleanup(ctx: Ctx, wins_before: set, restore_state: dict) -> list[str]:
         for hwnd, _title, _s in _windows(app):
             if hwnd in wins_before:
                 continue
-            if app == "notepad" and any(str(f[2]).startswith("lucy_") for f in case.get("fixtures") or ()):
-                _bounded(lambda h=hwnd: _close_lucy_tabs(h), 0, secs=30.0)
-            elif app == "notepad" and app in ctx.closed_before:
+            # the bench's own `lucy_*` tabs close unsaved (no real keys); an untitled tab of a case that opened
+            # Notepad itself is still cleared the old way
+            closed = _bounded(lambda h=hwnd: _close_lucy_tabs(h), 0, secs=30.0) if app == "notepad" else 0
+            if app == "notepad" and not closed and app in ctx.closed_before:
                 _bounded(lambda h=hwnd: _clear_notepad(h), None)
             _user32().PostMessageW(hwnd, 0x0010, 0, 0)   # WM_CLOSE
     deadline = time.monotonic() + 4.0
@@ -1363,8 +1384,10 @@ def run_case(jarvis, case: dict) -> dict:
     except (OSError, ValueError) as exc:
         row.update(status="atlandı", reason=f"kurulum hatası: {exc}")
     finally:
+        row["t_ask"] = round(t0, 2)        # wall clock: bench films cut each case out of the take
         row["notes"] = cleanup(ctx, wins_before, restore_state)
         row["secs"] = round(time.time() - t0, 1)
+        row["t_end"] = round(time.time(), 2)
     return row
 
 
@@ -1416,7 +1439,45 @@ def report(summary: dict, rows: list[dict], prev: dict | None) -> None:
             print(f"  {'✗' if r['status'] == 'kaldı' else '·'} {r['id']} {r['status']}: {why[:140]}")
 
 
-def run(cases: list[dict], save: bool = True, force: bool = False) -> int:
+def _film_start(run_dir: Path):
+    """`--film`: record the bench monitor while the cases run (tools/lucy_video.py, dxcam), so every step can be SEEN
+    afterwards (Eray 12-16: "ekran kaydı alıp o şekilde denesen daha mantıklı"). Returns the recorder or None."""
+    if not PLACE_MONITOR:
+        print("  ! --film bir --monitor ister (kaydedilecek monitör)")
+        return None
+    areas = _monitor_work_areas()
+    if PLACE_MONITOR > len(areas):
+        return None
+    l, t, r, b = areas[PLACE_MONITOR - 1]
+    run_dir.mkdir(parents=True, exist_ok=True)
+    stop = run_dir / "film.stop"
+    stop.unlink(missing_ok=True)
+    cmd = [sys.executable, str(Path(__file__).with_name("lucy_video.py")), "record", str(run_dir / "film.mp4"),
+           "--seconds", "7200", "--fps", "4", f"--at={(l + r) // 2},{(t + b) // 2}", "--stop-file", str(stop)]
+    log = open(run_dir / "film.log", "w", encoding="utf-8")   # noqa: SIM115 - lives as long as the recorder
+    proc = subprocess.Popen(cmd, stdout=log, stderr=log)
+    time.sleep(2.0)                                     # the first frames land before the first case
+    return proc
+
+
+def _film_stop(proc, run_dir: Path, rows: list[dict]) -> None:
+    if proc is None:
+        return
+    (run_dir / "film.stop").write_text("stop", encoding="utf-8")
+    try:
+        proc.wait(timeout=30)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+    try:
+        from tools import bench_film
+
+        for path in bench_film.make(run_dir, rows):
+            print(f"  film: {path}")
+    except Exception as exc:  # noqa: BLE001 - a film is a viewing aid, never the measurement
+        print(f"  ! film şeritleri çıkmadı: {exc!r}")
+
+
+def run(cases: list[dict], save: bool = True, force: bool = False, film: bool = False) -> int:
     if sys.platform != "win32":
         print("Yalnız Windows'ta çalışır.")
         return 2
@@ -1439,6 +1500,7 @@ def run(cases: list[dict], save: bool = True, force: bool = False) -> int:
     jarvis = Jarvis()
     prev = _previous()
     rows = []
+    recorder = _film_start(run_dir) if film else None
     try:
         for case in cases:
             row = run_case(jarvis, case)
@@ -1451,6 +1513,7 @@ def run(cases: list[dict], save: bool = True, force: bool = False) -> int:
             jarvis.close()
         except Exception:  # noqa: BLE001 — kapanış hatası ölçümü geçersiz kılmaz
             print("  ! Jarvis kapatılırken hata")
+        _film_stop(recorder, run_dir, rows)
     summary = summarize(rows)
     report(summary, rows, prev)
     if save:
@@ -1475,11 +1538,12 @@ def select(set_name: str, only: str = "", domain: str = "") -> list[dict]:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Lucy bilgisayar kullanımı ölçümü (gerçek masaüstü)")
     ap.add_argument("--run", action="store_true", help="vakaları GERÇEKTEN çalıştır (yoksa yalnız listeler)")
-    ap.add_argument("--set", default="base", choices=("cu1", "pixel", "gunluk", "base", "all"))
+    ap.add_argument("--set", default="base", choices=("cu1", "pixel", "gunluk", "uzun", "hedef", "base", "all"))
     ap.add_argument("--only", default="", help="virgülle vaka kimlikleri (A01,B01)")
     ap.add_argument("--domain", default="", help="alan harfleri (ör. ABC)")
     ap.add_argument("--no-save", action="store_true")
     ap.add_argument("--force", action="store_true", help="Lucy uygulaması açıkken de çalıştır")
+    ap.add_argument("--film", action="store_true", help="--monitor'ü kaydet; vaka başına kare şeridi + klip (bench_film)")
     ap.add_argument("--monitor", type=int, default=0,
                     help="açılan uygulamaları bu monitörde büyüt (1 = ana); Eray diğerini kullanırken")
     args = ap.parse_args(argv)
@@ -1499,7 +1563,7 @@ def main(argv=None) -> int:
             print(f"  {c['id']} {c['risk']} {flags:<12} {first[:90]}")
         print("\nÇalıştırmak için: python -m tools.computer_eval --run [--set cu1|pixel]")
         return 0
-    return run(cases, save=not args.no_save, force=args.force)
+    return run(cases, save=not args.no_save, force=args.force, film=args.film)
 
 
 if __name__ == "__main__":

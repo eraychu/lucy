@@ -593,6 +593,233 @@ def test_no_silent_overwrite_and_id_names():
     check(not bad and [c.n for c in cmds] == [10, 12], f"automation ids name buttons when names do not: {cmds} {bad}")
 
 
+class _Img:
+    def __init__(self, png: bytes):
+        import base64
+
+        self.data_base64 = base64.b64encode(png).decode()
+        self.mime_type = "image/png"
+
+
+PAINT_TREE = ('window_id=77 pid=9 elements=3 snapshot_id=s00000040 ui_tree_revision=1\n\n- Window "a.png - Paint"\n'
+              '    - [0] Button "Dikdörtgen" [actions=[toggle]]\n'
+              '    - [1] Pane [actions=[scroll]]\n')
+
+
+class CanvasDrv(FakeDrv):
+    """Paint as probed 12-16: the canvas has no UIA element (one big pane holds it), posted drags draw nothing, a real
+    (foreground) drag draws. The picture: a grey workspace with a white 200x150 image at (100, 75)."""
+
+    def __init__(self, draws_in_front=True):
+        super().__init__()
+        self.windows[0]["title"] = "a.png - Paint"
+        self.draws_in_front = draws_in_front
+        self.drawn = False
+        self.drags = []
+
+    def _png(self) -> bytes:
+        import io as _io
+
+        from PIL import Image, ImageDraw
+
+        im = Image.new("RGB", (400, 300), (40, 40, 40))
+        dr = ImageDraw.Draw(im)
+        dr.rectangle([100, 75, 299, 224], fill=(255, 255, 255))
+        if self.drawn:
+            dr.line([120, 90, 280, 210], fill=(0, 0, 0), width=2)
+        b = _io.BytesIO()
+        im.save(b, "PNG")
+        return b.getvalue()
+
+    async def call_tool(self, name, args_json):
+        args = json.loads(args_json)
+        if name == "get_window_state" and args.get("window_id") == 77:
+            self.calls.append((name, args))
+            if args.get("tree_format") == "elements":
+                r = FakeResult("read", {"window_bounds": {"x": -800, "y": 0, "width": 800, "height": 600},
+                                        "elements": [{"element_token": "s00000041:1", "role": "Pane", "name": "",
+                                                      "frame": {"x": -800, "y": 0, "w": 800, "h": 600}}]})
+                r.images = [_Img(self._png())]
+                return r
+            return FakeResult(PAINT_TREE, {"window_id": 77})
+        if name == "run_steps":
+            self.calls.append((name, args))
+            for st in args.get("steps") or ():
+                if st.get("tool") == "drag":
+                    a = st.get("args") or {}
+                    self.drags.append(a)
+                    if a.get("delivery_mode") == "foreground" and self.draws_in_front:
+                        self.drawn = True
+            return FakeResult("run_steps: 1/1 steps ok\n1. drag ok: Sent, effect not verified", {})
+        return await super().call_tool(name, args_json)
+
+
+def _quiet_gate():
+    from core.hands import cua_input as CI
+
+    saved = (CI.eray_idle_for, CI.cursor_pos, CI.set_cursor, CI._sleep, CI.MAX_WAIT_SEC, CI.front_window, CI.refront)
+    CI.eray_idle_for = lambda span: True
+    CI.cursor_pos = lambda: (1, 1)
+    CI.set_cursor = lambda p: None
+    CI._sleep = lambda s: None
+    CI.MAX_WAIT_SEC = 0.0
+    CI.front_window = lambda: 5
+    CI.refront = lambda h: None
+    CI.reset()
+    return saved
+
+
+def _restore_gate(saved):
+    from core.hands import cua_input as CI
+
+    (CI.eray_idle_for, CI.cursor_pos, CI.set_cursor, CI._sleep, CI.MAX_WAIT_SEC, CI.front_window, CI.refront) = saved
+    CI.reset()
+
+
+def test_canvas_drag_finds_the_picture_and_goes_real_when_ignored():
+    from core.hands import cua_run
+
+    saved = _quiet_gate()
+    d, fake, old = fresh_driver(CanvasDrv())
+    old_title = cua_run.window_title
+    cua_run.window_title = lambda hwnd: fake.windows[0]["title"]
+    try:
+        t, brain, env = _setup()
+        model = _text_model("click 0\ndrag 1 10 10 90 90\ndone")
+        ex = EX.Executor(t, create=model)
+        with eyes.collecting():
+            res = ex.run({"gorev": "Paint'te bir çizgi çiz", "pencere": "Paint"}, None)
+        check(fake.drawn, f"the line is drawn: {res}")
+        check(len(fake.drags) == 2 and fake.drags[0].get("delivery_mode") is None
+              and fake.drags[1].get("delivery_mode") == "foreground",
+              f"background first, real input only after the picture did not change: {fake.drags}")
+        a = fake.drags[0]
+        # picture scale 400/800 = 0.5; the white image is at picture (100..300, 75..225): 10 % / 90 % of it
+        check(115 <= a["from_x"] <= 125 and 85 <= a["from_y"] <= 95 and 275 <= a["to_x"] <= 285
+              and 205 <= a["to_y"] <= 215, f"percent of the PICTURE, not of the pane: {a}")
+        check(len(model.requests) == 1, f"one hand call: {len(model.requests)}")
+        gated = [c[1]["tool"] for c in brain.calls if c[0] == "cua"]
+        check(gated.count("run_steps") == 3, f"click + both drags through the red-line gate: {gated}")
+        # a second drag in the same window goes real at once (the window is known to drop posted drags)
+        fake.drawn = False
+        fake.drags.clear()
+        model2 = _text_model("drag 1 50 50 60 60\ndone")
+        with eyes.collecting():
+            EX.Executor(t, create=model2).run({"gorev": "bir çizgi daha", "pencere": "Paint"}, None)
+        check(len(fake.drags) == 1 and fake.drags[0].get("delivery_mode") == "foreground",
+              f"known canvas: no wasted background drag: {fake.drags}")
+        fake.drawn = False
+        model3 = _text_model("drag 1 50 50 60 60\ncheck title ~ yok-boyle-bir-baslik", "done")
+        with eyes.collecting():
+            EX.Executor(t, create=model3).run({"gorev": "bir çizgi daha", "pencere": "Paint"}, None)
+        later = json.dumps(model3.requests[1], ensure_ascii=False) if len(model3.requests) > 1 else ""
+        check("image_url" in later and "data:image/jpeg;base64," in later,
+              "after a drag the hand model also SEES the window (tool, open flyout, canvas)")
+    finally:
+        cua.set_driver(old)
+        cua_run.window_title = old_title
+        _restore_gate(saved)
+
+
+def test_a_drag_that_changes_nothing_is_not_done():
+    from core.hands import cua_run
+
+    saved = _quiet_gate()
+    d, fake, old = fresh_driver(CanvasDrv(draws_in_front=False))
+    old_title = cua_run.window_title
+    cua_run.window_title = lambda hwnd: fake.windows[0]["title"]
+    try:
+        t, brain, env = _setup()
+        ex = EX.Executor(t, create=_text_model("drag 1 10 10 90 90\ndone", "fail tuvale çizilemiyor"))
+        with eyes.collecting():
+            res = ex.run({"gorev": "Paint'te bir çizgi çiz", "pencere": "Paint"}, None)
+        check("iz bırakmadı" in json.dumps(ex.steps, ensure_ascii=False) + res or "Yapıldı" not in res,
+              f"no ink, no 'done': {res[:200]}")
+        check(not res.startswith("[ekranda_yap] Yapıldı"), f"never reported as done: {res[:120]}")
+    finally:
+        cua.set_driver(old)
+        cua_run.window_title = old_title
+        _restore_gate(saved)
+
+
+def test_a_path_is_drawn_segment_by_segment():
+    from core.hands import cua_run
+
+    saved = _quiet_gate()
+    d, fake, old = fresh_driver(CanvasDrv())
+    old_title = cua_run.window_title
+    cua_run.window_title = lambda hwnd: fake.windows[0]["title"]
+    try:
+        t, brain, env = _setup()
+        with eyes.collecting():
+            res = EX.Executor(t, create=_text_model("drag 1 20 70 50 30 80 70\ndone")).run(
+                {"gorev": "Paint'te bir çatı çiz", "pencere": "Paint"}, None)
+        modes = [a.get("delivery_mode") for a in fake.drags]
+        check(modes == [None, "foreground", "foreground"], f"one quiet try, then each segment real: {modes}")
+        check((fake.drags[1]["to_x"], fake.drags[1]["to_y"]) == (fake.drags[2]["from_x"], fake.drags[2]["from_y"]),
+              f"the segments join: {fake.drags}")
+        check("Çizildi" in res, f"reported as drawn, with what was not checked: {res[:160]}")
+    finally:
+        cua.set_driver(old)
+        cua_run.window_title = old_title
+        _restore_gate(saved)
+
+
+GALLERY_TREE = ('window_id=77 pid=9 elements=3 snapshot_id=s00000050 ui_tree_revision=1\n\n- Window "a.png - Paint"\n'
+                '    - [0] Button "Şekiller" [id=CollapsedButton actions=[invoke,expand]]\n'
+                '    - [1] Pane [actions=[scroll]]\n'
+                '    - [2] RadioButton "Fırçalar" [selected=true actions=[invoke,select,expand,set_value]]\n')
+
+
+def test_lines_after_an_opening_click_wait_for_the_new_tree():
+    check(L.opens({"acts": "invoke,expand"}) and not L.opens({"acts": "invoke,select,expand,set_value"})
+          and not L.opens({"acts": "invoke"}), "a gallery button opens; a split tool button selects")
+    from core.hands import cua_run
+
+    class GalleryDrv(CanvasDrv):
+        async def call_tool(self, name, args_json):
+            args = json.loads(args_json)
+            if name == "get_window_state" and args.get("window_id") == 77 and args.get("tree_format") != "elements":
+                self.calls.append((name, args))
+                return FakeResult(GALLERY_TREE, {"window_id": 77})
+            return await super().call_tool(name, args_json)
+
+    saved = _quiet_gate()
+    d, fake, old = fresh_driver(GalleryDrv())
+    old_title = cua_run.window_title
+    cua_run.window_title = lambda hwnd: fake.windows[0]["title"]
+    try:
+        t, brain, env = _setup()
+        model = _text_model("click 0\nwait 300\nclick 2\ndrag 1 10 10 90 90", "fail galeri boş")
+        with eyes.collecting():
+            EX.Executor(t, create=model).run({"gorev": "Paint'te dikdörtgen çiz", "pencere": "Paint"}, None)
+        steps = [st for c in brain.calls if c[0] == "cua" and c[1]["tool"] == "run_steps" for st in c[1]["args"]["steps"]]
+        check(len(steps) == 1 and steps[0]["tool"] == "click" and not fake.drags,
+              f"only the opening click ran, the blind lines did not: {steps} {fake.drags}")
+        second = json.dumps(model.requests[1], ensure_ascii=False) if len(model.requests) > 1 else ""
+        check("YENİ AĞAÇ" in second and "ÇALIŞMADI" in second, "the hand is told why and sees the opened tree")
+    finally:
+        cua.set_driver(old)
+        cua_run.window_title = old_title
+        _restore_gate(saved)
+
+
+def test_digit_grouping_does_not_fail_a_check():
+    c = L.Cmd("check", 3, "65536")
+    check(L._holds(c, "Görüntülenen değer 65.536") and L._holds(L.Cmd("check", 3, "65.536"), "değer 65536"),
+          "Calculator's '65.536' is the 65536 the hand checks (film 12-16: a done job redone, 31 s)")
+    check(not L._holds(L.Cmd("check", 3, "65536", neg=True), "değer 65.536"), "and a negated check sees it too")
+
+
+def test_multi_line_values_are_shown_with_escaped_breaks():
+    tree = '- Window "x"\n  - [0] Document [value="eski\r\ngünlük" actions=[set_value]]\n  - [1] Button "Kaydet"\n'
+    shown = L.shown(tree)
+    check('[value="eski\\ngünlük"' in shown and shown.count("\n") == 2,
+          f"one row per element, the break written as \\n: {shown!r}")
+    cmds, bad = L.parse("set 0 eski\\ngünlük\\nyeni", L.rows(tree))[:2]
+    check(not bad and cmds[0].text == "eski\ngünlük\nyeni", f"the written \\n becomes a real break: {cmds}")
+
+
 def test_setting_off_keeps_the_full_executor():
     d, fake, old = fresh_driver(CalcDrv())
     os.environ["JARVIS_HANDS_LEAN"] = "0"

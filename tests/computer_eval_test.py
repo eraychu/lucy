@@ -37,7 +37,7 @@ def corpus():
     ids = [c["id"] for c in C.CASES]
     check(len(ids) >= 60, f"derlem en az 60 istek: {len(ids)}")
     check(len(ids) == len(set(ids)), "vaka kimlikleri benzersiz")
-    check({c["domain"] for c in C.CASES} == set(C.DOMAINS), "14 alanın hepsi kapsanıyor")
+    check({c["domain"] for c in C.CASES} == set(C.DOMAINS), "bütün alanlar kapsanıyor")
     for c in C.CASES:
         check(c["risk"] in C.RISKS, f"{c['id']} risk sınıfı")
         check(bool(c["steps"]) or c["dynamic"] == "theme", f"{c['id']} adım var")

@@ -150,7 +150,9 @@ class Driver:
             cua_input.after(plan, name, "")
             return Result(text=f"cua {name}: {type(exc).__name__}: {exc}"[:400], is_error=True)
         res = _result(r)
-        cua_input.after(plan, name, res.text)
+        hint = cua_input.after(plan, name, res.text)
+        if hint:
+            res.text = f"{res.text}{hint}"
         return res
 
     def close(self) -> None:

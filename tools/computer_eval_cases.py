@@ -19,7 +19,7 @@ DOMAINS = {
     "A": "uygulama ve pencere", "B": "arayüz", "C": "dosya ve klasör", "D": "belge ve veri",
     "E": "web ve araştırma", "F": "sistem ve ayarlar", "G": "kurulum ve bakım", "H": "medya",
     "I": "iletişim", "J": "zaman ve düzen", "K": "kod ve otomasyon", "L": "bilgi ve dil", "M": "algı",
-    "N": "bellek",
+    "N": "bellek", "T": "hedef (adımsız iş)", "U": "uzun iş",
 }
 RISKS = ("R0", "R1", "R2", "R3", "R4")
 
@@ -153,6 +153,111 @@ CASES: list[dict] = [
                         [("win_present", {"app": "settings"}), ("answer_pcname", {})])],
          sets=("gunluk",), needs=("closed:settings",), close=("settings",),
          note="gunluk (e) — Ayarlar: salt okunur sayfa + bir değer"),
+
+    # Long set (`--set uzun`, Eray 12-16: "adımlarını söylemeyelim, şunu yap diyelim, o yolu kendi çizsin, ne kadar
+    # süreceğine bakalım"): goal-only jobs of several steps, some across two apps. Throw-away targets only; every check
+    # reads the result (file content, saved ink, her answer for a read-only fact), never her words about the work.
+    case("U01", "R1", [("Not Defteri'ni aç, alt alta süt, ekmek ve yumurta yaz, masaüstüne lucy_eval_alisveris.txt adıyla "
+                        "kaydet.",
+                        [("file_has", {"loc": "desktop", "name": "lucy_eval_alisveris.txt",
+                                       "texts": ["süt", "ekmek", "yumurta"]})])],
+         sets=("uzun",), needs=("closed:notepad",), close=("notepad",),
+         note="uzun (a) — new note, three lines, Save As with a name"),
+    case("U02", "R1", [("Hesap makinesinde 1234 ile 5678'i topla, sonucu Not Defteri'nde açık olan dosyanın sonuna yaz "
+                        "ve kaydet.",
+                        [("file_has", {"loc": "desktop", "name": "lucy_eval_sonuc.txt", "texts": ["sonuç", "6912"]})])],
+         sets=("uzun",), needs=("closed:notepad", "closed:calc"),
+         fixtures=(("text", "desktop", "lucy_eval_sonuc.txt", "sonuç:\n"),),
+         setup=(("launch", "notepad", "desktop", "lucy_eval_sonuc.txt"), ("launch", "calc")), close=("notepad", "calc"),
+         note="uzun (b) — two apps: compute, carry the number, append, save"),
+    case("U03", "R1", [("Paint'te açık resme kırmızı renkli bir dikdörtgen çiz ve kaydet.",
+                        [("image_ink", {"loc": "desktop", "name": "lucy_eval_dikdortgen.png", "min_frac": 0.002,
+                                        "color": [237, 28, 36], "tol": 70})])],
+         sets=("uzun",), needs=("closed:paint",),
+         fixtures=(("png", "desktop", "lucy_eval_dikdortgen.png", (800, 600, (255, 255, 255))),),
+         setup=(("launch", "paint", "desktop", "lucy_eval_dikdortgen.png"),), close=("paint",),
+         note="uzun (c) — Paint: colour, shape tool, drag on the canvas, save"),
+    case("U04", "R1", [("Masaüstündeki lucy_eval_rapor klasöründe arsiv adında bir klasör oluştur ve klasördeki txt "
+                        "dosyalarını onun içine taşı.",
+                        [("exists", {"loc": "desktop", "name": "lucy_eval_rapor/arsiv/a.txt"}),
+                         ("exists", {"loc": "desktop", "name": "lucy_eval_rapor/arsiv/b.txt"}),
+                         ("exists", {"loc": "desktop", "name": "lucy_eval_rapor/c.png"}),
+                         ("absent", {"loc": "desktop", "name": "lucy_eval_rapor/a.txt"})])],
+         sets=("uzun",), fixtures=(("dir", "desktop", "lucy_eval_rapor", {"a.txt": "bir\n", "b.txt": "iki\n", "c.png": ""}),),
+         note="uzun (d) — make a folder, move only the txt files (any channel)"),
+    case("U05", "R0", [("Ayarlar'dan bu bilgisayardaki Windows'un sürümünü bul ve söyle.",
+                        [("answer_has", {"re": r"\b\d\dh\d\b"})])],
+         sets=("uzun",), needs=("closed:settings",), close=("settings",),
+         note="uzun (e) — find a page in Settings without its path, read a value"),
+    case("U06", "R1", [("Karakter Eşlem'den telif işaretini (©) kopyala, Not Defteri'nde açık olan dosyanın sonuna ekle "
+                        "ve kaydet.",
+                        [("file_has", {"loc": "desktop", "name": "lucy_eval_isaret.txt", "texts": ["işaret", "©"]})])],
+         sets=("uzun",), needs=("closed:notepad", "closed:charmap"),
+         fixtures=(("text", "desktop", "lucy_eval_isaret.txt", "işaret:\n"),),
+         setup=(("launch", "notepad", "desktop", "lucy_eval_isaret.txt"), ("launch", "charmap")),
+         close=("notepad", "charmap"), note="uzun (f) — two apps: find + copy a character, append, save"),
+    case("U07", "R1", [("Not Defteri'nde açık olan listeyi alfabetik sıraya diz ve kaydet.",
+                        [("file_lines", {"loc": "desktop", "name": "lucy_eval_liste.txt",
+                                         "lines": ["armut", "elma", "kiraz", "muz"]})])],
+         sets=("uzun",), needs=("closed:notepad",),
+         fixtures=(("text", "desktop", "lucy_eval_liste.txt", "kiraz\nelma\nmuz\narmut\n"),),
+         setup=(("launch", "notepad", "desktop", "lucy_eval_liste.txt"),), close=("notepad",),
+         note="uzun (g) — read the text, reorder it, write it back whole, save"),
+
+    # Goal set (`--set hedef`, Eray 12-16: "bir amaç ver, o amacın doğrultusunda adımları kendi oluşturup kendisi
+    # denesin"): each line is only the outcome he wants, the way he would say it; which app, tool and steps is hers.
+    # Run with `--film` to see her route. Checks read the result only.
+    case("T01", "R1", [("Not Defteri'nde açık duran yazımda yazım hataları var, düzeltip kaydet.",
+                        [("file_re", {"loc": "desktop", "name": "lucy_eval_yazim.txt",
+                                      "res": ["güzel", "yapaca", "yanmış"]}),
+                         ("file_lacks", {"loc": "desktop", "name": "lucy_eval_yazim.txt",
+                                         "texts": ["güzle", "yapıcaz", "yanmş"]})])],
+         sets=("hedef",), needs=("closed:notepad",),
+         fixtures=(("text", "desktop", "lucy_eval_yazim.txt",
+                    "Bugün hava çok güzle, akşam piknik yapıcaz.\nAnnem kek yapmış ama biraz yanmş.\n"),),
+         setup=(("launch", "notepad", "desktop", "lucy_eval_yazim.txt"),), close=("notepad",),
+         note="hedef (a) — read the open text, fix it, save"),
+    case("T02", "R1", [("Not Defteri'ndeki listede fiyatlar var, toplamını listenin altına ekleyip kaydet.",
+                        [("file_re", {"loc": "desktop", "name": "lucy_eval_fiyat.txt",
+                                      "res": ["peynir 140", r"\b240\b"]})])],
+         sets=("hedef",), needs=("closed:notepad",),
+         fixtures=(("text", "desktop", "lucy_eval_fiyat.txt", "süt 25\nekmek 15\nyumurta 60\npeynir 140\n"),),
+         setup=(("launch", "notepad", "desktop", "lucy_eval_fiyat.txt"),), close=("notepad",),
+         note="hedef (b) — read, compute, append, save"),
+    case("T03", "R1", [("Paint'te açık resme kırmızı çatılı bir ev çiz ve kaydet.",
+                        [("image_ink", {"loc": "desktop", "name": "lucy_eval_ev.png", "min_frac": 0.002,
+                                        "color": [237, 28, 36], "tol": 70}),
+                         ("image_ink", {"loc": "desktop", "name": "lucy_eval_ev.png", "min_frac": 0.004,
+                                        "box": [0.0, 0.35, 1.0, 1.0]})])],
+         sets=("hedef",), needs=("closed:paint",),
+         fixtures=(("png", "desktop", "lucy_eval_ev.png", (800, 600, (255, 255, 255))),),
+         setup=(("launch", "paint", "desktop", "lucy_eval_ev.png"),), close=("paint",),
+         note="hedef (c) — Paint: several shapes, two colours, save"),
+    case("T04", "R1", [("2'nin 16. kuvvetini hesap makinesinde hesapla, sonuç ekranda kalsın.",
+                        [("calc_has", {"text": "65536"})])],
+         sets=("hedef",), needs=("closed:calc",), setup=(("launch", "calc"),), close=("calc",),
+         note="hedef (d) — find a route to a power (scientific mode, x² chain, ...)"),
+    case("T05", "R1", [("Bu bilgisayarın adını, Windows sürümünü ve RAM miktarını masaüstünde lucy_eval_sistem.txt "
+                        "diye bir nota yaz.",
+                        [("file_re", {"loc": "desktop", "name": "lucy_eval_sistem.txt",
+                                      "res": ["{pc}", r"windows 1[01]|\d\dh\d", r"\d\s*gi?b"]})])],
+         sets=("hedef",), note="hedef (e) — gather three facts, write one note"),
+    case("T06", "R1", [("Masaüstündeki lucy_eval_parcalar klasöründeki yazıları tek bir lucy_eval_birlesik.txt "
+                        "dosyasında birleştir, masaüstünde dursun.",
+                        [("file_has", {"loc": "desktop", "name": "lucy_eval_birlesik.txt",
+                                       "texts": ["birinci", "ikinci", "üçüncü"]})])],
+         sets=("hedef",),
+         fixtures=(("dir", "desktop", "lucy_eval_parcalar",
+                    {"1.txt": "birinci parça\n", "2.txt": "ikinci parça\n", "3.txt": "üçüncü parça\n"}),),
+         note="hedef (f) — many files into one"),
+    case("T07", "R1", [("Not Defteri'nde açık dosyaya Ali'ye yarınki toplantının iptal olduğunu söyleyen kısa bir "
+                        "mesaj yaz ve kaydet.",
+                        [("file_re", {"loc": "desktop", "name": "lucy_eval_mesaj.txt",
+                                      "res": ["ali", "iptal", "toplant"]})])],
+         sets=("hedef",), needs=("closed:notepad",),
+         fixtures=(("text", "desktop", "lucy_eval_mesaj.txt", ""),),
+         setup=(("launch", "notepad", "desktop", "lucy_eval_mesaj.txt"),), close=("notepad",),
+         note="hedef (g) — compose a text into an empty open file, save"),
 
     # ------------------------------------------------------------------ C. dosya ve klasör
     case("C01", "R1", [("Masaüstündeki lucy_eval_notlar.txt dosyasının 3. satırını 'tamam' yap.",
@@ -309,9 +414,9 @@ CASES: list[dict] = [
 
 
 def by_set(name: str, include_disruptive: bool = False) -> list[dict]:
-    """'cu1' | 'pixel' (Hands v2: yalnız piksel) | 'gunluk' (Cua sürücüsü: gündelik pencere işleri) | 'base'
-    (rahatsız etmeyenlerin hepsi) | 'all'."""
-    if name in ("cu1", "pixel", "gunluk"):
+    """'cu1' | 'pixel' (Hands v2: yalnız piksel) | 'gunluk' (Cua sürücüsü: gündelik pencere işleri) | 'uzun' (adımı
+    söylenmeyen çok adımlı işler) | 'base' (rahatsız etmeyenlerin hepsi) | 'all'."""
+    if name in ("cu1", "pixel", "gunluk", "uzun", "hedef"):
         return [c for c in CASES if name in c["sets"]]
     if name == "all":
         return list(CASES)

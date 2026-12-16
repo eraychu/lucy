@@ -510,6 +510,47 @@ def test_no_touch_gate():
         CI.reset()
 
 
+def test_canvas_drag_ignored_then_real_mouse_when_idle():
+    """Paint's canvas ignores posted drags (live 12-16: 20 steps, 88 s, then real input smuggled through run_script).
+    A background drag the window ignored marks it; the next foreground drag passes the gate, only while Eray rests."""
+    from core.hands import cua_input as CI
+
+    saved = (CI.eray_idle_for, CI.cursor_pos, CI.set_cursor, CI._sleep, CI.MAX_WAIT_SEC, CI.front_window, CI.refront)
+    CI.eray_idle_for = lambda span: True
+    CI.cursor_pos = lambda: (1, 1)
+    CI.set_cursor = lambda p: None
+    CI._sleep = lambda s: None
+    CI.MAX_WAIT_SEC = 0.0
+    CI.front_window = lambda: 5
+    CI.refront = lambda h: None
+    d, fake, old = fresh_driver()
+    CI.reset()
+    try:
+        r = d.call("run_script", {"script": 'await cua.call("drag", {pid: 9, window_id: 77, delivery_mode: "foreground"})'})
+        check(r.is_error and "run_script içinden" in r.text and not any(c[0] == "run_script" for c in fake.calls),
+              f"real input from inside a script never reaches the driver: {r.text[:60]}")
+        drag = {"pid": 9, "window_id": 77, "observe": {"include_screenshot": False},
+                "steps": [{"tool": "drag", "args": {"from_x": 10, "from_y": 10, "to_x": 90, "to_y": 90}}]}
+        fake.fail["run_steps"] = FakeResult("run_steps: 1/1 steps ok\n1. drag ok: Sent, effect not verified\n"
+                                            "observation: no change since s00000002 (below)")
+        r = d.call("run_steps", drag)
+        check("yok saydı" in r.text and "foreground" in r.text, f"the ignored drag is named, with the way on: {r.text[-90:]}")
+        fg = {**drag, "steps": [{"tool": "drag", "args": {**drag["steps"][0]["args"], "delivery_mode": "foreground"}}]}
+        fake.fail["run_steps"] = FakeResult("run_steps: 1/1 steps ok\n1. drag ok\nobservation: since s3: 2 added")
+        d.call("run_steps", fg)
+        sent = fake.calls[-1][1]
+        check(sent["steps"][0]["args"].get("delivery_mode") == "foreground", "after the ignored drag the real drag passes")
+        CI.reset()
+        d.call("run_steps", fg)
+        check(fake.calls[-1][1]["steps"][0]["args"].get("delivery_mode") == "background",
+              "without that evidence a foreground drag is still tried the quiet way first")
+    finally:
+        (CI.eray_idle_for, CI.cursor_pos, CI.set_cursor, CI._sleep, CI.MAX_WAIT_SEC, CI.front_window, CI.refront) = saved
+        fake.fail.clear()
+        cua.set_driver(old)
+        CI.reset()
+
+
 def test_hands_tell_her_what_they_do():
     from core import agent_events, live_voice
     from core.mind import commitments

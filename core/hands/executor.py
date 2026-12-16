@@ -54,8 +54,11 @@ DECLARATION = {"type": "function", "function": {
                     "eller yapar: işi kendi sözlerinle ve bitince ekranda ne görünmesi gerektiğiyle ver. Hızlıdır; kısa "
                     "bir sonuç satırı ve son ekran görüntüsü döner. Ekrana yalnız bakmak için `see_screen` yeter."),
     "parameters": {"type": "object", "properties": {
-        "gorev": {"type": "string", "description": "Yapılacak iş, tek parça (ör. 'Paint'te açık resmin ortasına büyük "
-                                                   "bir daire çiz ve Ctrl+S ile kaydet')."},
+        "gorev": {"type": "string", "description": "Yapılacak iş ve bitince ne görünmesi gerektiği, tek parça (ör. "
+                                                   "'Paint'te açık resmin ortasına büyük bir daire çiz ve kaydet'). Sonucu "
+                                                   "anlat, yolu değil: tuş, kısayol ya da tıklama sırası yazma; eller "
+                                                   "pencereyi görüp yolu kendisi seçer (arka planda kısayollar çoğu "
+                                                   "uygulamaya gitmez)."},
         "pencere": {"type": "string", "description": "İşin yapılacağı pencerenin başlığından ya da uygulama adından bir parça "
                                                        "(ör. 'Hesap Makinesi', 'lucy_eval_notlar.txt'). Açık pencerede iş varsa HEP ver: "
                                                        "eller pencereyi hazır okuyup işe hemen başlar."},
@@ -108,12 +111,13 @@ LUCY_PARAGRAPH_CUA = (
     "arka planda, birkaç saniyede yapar ve doğruladığı olguyu bir satırda getirir; "
     "konuşan sensin, sonucu elinin söylediği ve gördüğün kadar söyle. İş açık bir pencerede duruyorsa önce dosya, yol ya "
     "da pencere aramaya kalkma. Eray bir uygulamanın adını verdiyse iş o uygulamada olur: dosyayı kodla üretmek ya da "
-    "değiştirmek o işi yapmış saymaz; yer söylemediyse en hızlı kanal kabuk/dosya/`ms-settings:` ya da tarayıcının sayfa "
+    "değiştirmek o işi yapmış saymaz: açık bir pencerede duran dosyayı diskte değiştirirsen pencere eskisini göstermeye "
+    "devam eder (Not Defteri yeniden yüklemez) ve Eray sonra kaydederse senin değişikliğin silinir; yer söylemediyse en hızlı kanal kabuk/dosya/`ms-settings:` ya da tarayıcının sayfa "
     "araçlarıdır. Para harcatacak ya da Eray'ın verisini kalıcı silecek bir işi önce ona sor.")
 
 
-_STEPS_SENTENCE = ("Uygulamanın düğme ve alan adlarını biliyorsan ya da ağacı önündeyse adımları `adimlar`'a kendin "
-                   "yaz: ellerin hiç düşünmeden anında yapar. ")
+_STEPS_SENTENCE = ("Pencerenin ağacı bu turda önündeyse adımları `adimlar`'a kendin yaz: ellerin hiç düşünmeden anında "
+                   "yapar; ağacı görmediğin pencerede tahminle yazma (yanlış ad bir tur yakar). ")
 _STEPS_AT = "Ellerin işi arka planda"
 LUCY_PARAGRAPH_CUA_STEPS = LUCY_PARAGRAPH_CUA.replace(_STEPS_AT, _STEPS_SENTENCE + _STEPS_AT, 1)
 
@@ -522,6 +526,9 @@ class Executor:
             tt, d0 = self.now(), cua_run.stats()[0]
             note = " ".join(str(getattr(msg, "content", "") or "").split())[:200]    # "Yapıldı: …; Sıradaki: …"
             self._live(note)
+            did = "; ".join(f"{getattr(c.function, 'name', '?')} {str(getattr(c.function, 'arguments', ''))[:140]}"
+                            for c in calls if getattr(c, "function", None))
+            note = f"{note} || {did}" if note else did           # the trace (and a bench film) shows what each step sent
             failed, actions = self._cua_batch(calls, messages, efuse, question, on_approval)
             self._note_step(model_sec, self.now() - tt, actions, cua_run.stats()[0] - d0, note=note)
             if failed:
@@ -700,7 +707,7 @@ class Executor:
 
     def _note_step(self, model_sec: float, tool_sec: float, actions: int, driver_sec: float = 0.0, note: str = "") -> None:
         step = {"model_sec": round(model_sec, 2), "tool_sec": round(tool_sec, 2), "actions": actions,
-                "driver_sec": round(driver_sec, 2)}
+                "driver_sec": round(driver_sec, 2), "t": round(time.time(), 2)}   # wall end: bench films label frames
         self.steps.append(step)
         lines = " | ".join(str(note or "").splitlines())[:300]
         print(f"[ELLER] adım {len(self.steps)} | model {model_sec:.2f} sn | araç {tool_sec:.2f} sn | "
@@ -711,7 +718,8 @@ class Executor:
         try:
             from core import agent_events
 
-            agent_events.emit("executor_step", step=len(self.steps), **{k: v for k, v in step.items() if k != "note"})
+            agent_events.emit("executor_step", step=len(self.steps),
+                              **{k: v for k, v in step.items() if k not in ("note", "t")})
         except Exception:  # noqa: BLE001
             _swallowed()
 

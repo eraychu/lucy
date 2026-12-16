@@ -28,7 +28,11 @@ from core.jarvis_log import swallowed as _swallowed
 
 PURPOSE = "eller_yalin"     # role cheap (model_policy default): never falls onto her talking brain's wallet (Eray 12-16)
 CALL_TIMEOUT = 12.0       # engineering: a stuck provider hands over to the next pair in the chain
-MAX_ROUNDS = 3            # engineering: lean model calls of one job before the full executor takes over
+SETTLE_SEC = 0.25         # between looks at a canvas after a drag (an app paints a beat after the release)
+MAX_ROUNDS = 8            # engineering: lean rounds of one job (Lucy's own lines count as one) before the full executor
+                          # takes over. 3 was too few (films 12-16): a house drawing, a calculator job and a note were
+                          # done or one round from done when the executor took over and spent 60-170 s (once undoing
+                          # the written text). A lean round is 1-3 s.
 MAX_TOKENS = 600
 TREE_MAX = 220            # elements per read
 SETTLE_SEC = 1.6          # engineering: how long a check polls the window for the UI to catch up
@@ -43,10 +47,14 @@ SYSTEM = (
     "click N | dclick N | rclick N\n"
     "set N metin      — alanın değerini metin yapar; dolu alanda eski metnin TAMAMI da içinde olmalı\n"
     "set! N metin     — dolu alanı bilerek TAMAMEN değiştirir (eski metin gider)\n"
-    "type N metin     — N alanına yazar (eller arka planda: alansız yazı bir yere gitmez)\n"
+    "type N metin     — N alanına tuşlarla yazar; arka planda her alana gitmez (boş Not Defteri'ne gitmedi): metin "
+    "alanına önce `set`\n"
     "key tuş          — alanın içindeki tuşlar: enter, tab, esc, ok tuşları, ctrl+end ...\n"
     "menu Dosya > Kaydet — uygulamanın menüsü (eller menüyü arka planda açıp öğesine basar)\n"
     "scroll N down 3\n"
+    "drag N x1 y1 x2 y2 [x3 y3 ...] — N'nin içindeki resimde (tuval) yüzdeyle (0-100) sürükle; ikiden çok nokta art "
+    "arda çizgiler çizer (kalem/çizgi aracıyla çatı, çokgen). Önce aracı/şekli ve rengi seç. "
+    "Tuvalin kendi öğesi yoksa (Paint) onu tutan en büyük Pane'i ver; kod resmin yerini kendisi bulur\n"
     "wait 300         — milisaniye; yalnız uygulamanın açması gereken bir şey için\n"
     "check N ~ metin  — iş bitince N'nin adı/değeri metni İÇERMELİ\n"
     "check N !~ metin — İÇERMEMELİ\n"
@@ -66,6 +74,7 @@ SYSTEM = (
 _ROW = re.compile(r'^\s*-\s*\[(\d+)\]\s+(\S+)(?:\s+"((?:[^"\\]|\\.)*)")?(.*)$', re.S)
 _ATTR_VALUE = re.compile(r'value="((?:[^"\\]|\\.)*)"')
 _ATTR_ID = re.compile(r'\bid=([^\s\]]+)')
+_ATTR_ACTS = re.compile(r'actions=\[([^\]]*)\]')
 _SNAP = re.compile(r"snapshot_id=(\w+)")
 _CLICKS = {"click": "click", "dclick": "double_click", "rclick": "right_click"}
 CLIP = -1                 # a `check pano ~ …` names the clipboard, not a row
@@ -104,9 +113,83 @@ def rows(text: str) -> dict[int, dict]:
         rest = rest or ""
         v = _ATTR_VALUE.search(rest)
         i = _ATTR_ID.search(rest)
+        acts = _ATTR_ACTS.search(rest)
         out[key] = {"role": role, "name": _unq(name or ""), "value": _unq(v.group(1)) if v else "",
-                    "id": i.group(1) if i else ""}
+                    "id": i.group(1) if i else "", "acts": acts.group(1) if acts else ""}
     return out
+
+
+def opens(row: dict | None) -> bool:
+    """Clicking this row opens something (a gallery, dropdown, flyout: `expand` without select/toggle, e.g. Paint's
+    collapsed "Şekiller" button): what it shows is not in the read the next lines were written from."""
+    acts = {a.strip() for a in str((row or {}).get("acts") or "").split(",")}
+    return "expand" in acts and not acts & {"select", "toggle"}
+
+
+def _element(els: list, row: dict, n: int) -> dict | None:
+    """The structured element a markdown row [N] names: same index and role first, then role+name(+id), then (an
+    unnamed pane, the usual canvas holder) the largest pane."""
+    def idx(e):
+        tok = str(e.get("element_token") or "")
+        return int(tok.rsplit(":", 1)[1]) if ":" in tok and tok.rsplit(":", 1)[1].isdigit() else e.get("element_index")
+
+    framed = [e for e in els if isinstance(e.get("frame"), dict) and e["frame"].get("w") and e["frame"].get("h")]
+    role, name = str(row.get("role") or ""), str(row.get("name") or "")
+    for e in framed:
+        if idx(e) == n and (not role or str(e.get("role") or "") == role):
+            return e
+    same = [e for e in framed if str(e.get("role") or "") == role and str(e.get("name") or "") == name]
+    if len(same) == 1 or (same and name):
+        return same[0]
+    panes = [e for e in framed if str(e.get("role") or "") in ("Pane", role)]
+    return max(panes, key=lambda e: e["frame"]["w"] * e["frame"]["h"]) if panes else None
+
+
+def canvas_box(img, box: tuple) -> tuple:
+    """The drawable picture inside `box` (picture pixels): the largest region that differs from the box's margin
+    colour (Paint: the white image on its grey workspace). Not found -> the box itself."""
+    import cv2
+    import numpy as np
+
+    h, w = img.shape[:2]
+    x0, y0, x1, y1 = max(0, box[0]), max(0, box[1]), min(w, box[2]), min(h, box[3])
+    if x1 - x0 < 20 or y1 - y0 < 20:
+        return (x0, y0, x1, y1)
+    crop = img[y0:y1, x0:x1].astype(np.int16)
+    edge = np.concatenate([crop[0], crop[-1], crop[:, 0], crop[:, -1]])
+    bg = np.median(edge, axis=0)
+    mask = (np.abs(crop - bg).max(axis=2) > 6).astype(np.uint8)
+    k, _labels, stats, _c = cv2.connectedComponentsWithStats(mask, 8)
+    if k <= 1:
+        return (x0, y0, x1, y1)
+    i = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+    bx, by, bw, bh = (int(v) for v in stats[i, :4])
+    if bw * bh < 0.02 * (x1 - x0) * (y1 - y0):
+        return (x0, y0, x1, y1)
+    return (x0 + bx, y0 + by, x0 + bx + bw, y0 + by + bh)
+
+
+def changed(before, after, area: tuple, min_px: int = 40) -> bool:
+    """Did the picture change inside `area`? At least `min_px` pixels moved by more than 30 levels (a 1 px line counts;
+    JPEG-like noise does not)."""
+    import numpy as np
+
+    if before is None or after is None or before.shape != after.shape:
+        return True                                     # a resized window: cannot tell, do not repeat the drag
+    x0, y0, x1, y1 = area
+    a, b = before[y0:y1, x0:x1].astype(np.int16), after[y0:y1, x0:x1].astype(np.int16)
+    return a.size > 0 and int((np.abs(a - b).max(axis=2) > 30).sum()) >= min_px
+
+
+def shown(text: str) -> str:
+    """The tree as the model sees it: a value with line breaks stays on its row with each break written as \\n. Shown
+    as several physical lines, the model rewrote "eski\\ngünlük" as "eskigünlük" and a fixed text as one line (bench
+    12-16, the lost-newline bug); `set` turns the written \\n back into a line break."""
+    out = []
+    for line in _logical_lines(text):
+        out.append(line.replace("\r\n", "\\n").replace("\n", "\\n").replace("\r", "\\n") if "\n" in line or "\r" in line
+                   else line)
+    return "\n".join(out)
 
 
 def _logical_lines(text: str) -> list[str]:
@@ -152,7 +235,15 @@ def _int(tok: str) -> int | None:
     return int(t) if t.isdigit() else None
 
 
-_OPS = set(_CLICKS) | {"set", "set!", "type", "key", "menu", "scroll", "wait", "check", "done", "fail"}
+_OPS = set(_CLICKS) | {"set", "set!", "type", "key", "menu", "scroll", "drag", "wait", "check", "done", "fail"}
+
+
+def _pct(x: str) -> float | None:
+    try:
+        v = float(str(x).strip().rstrip("%"))
+    except ValueError:
+        return None
+    return v if 0 <= v <= 100 else None
 
 
 def _lines(t: str) -> str:
@@ -239,6 +330,15 @@ def parse(text: str, known: dict | None = None) -> tuple[list[Cmd], list[str]]:
                 bad.append(f"'{s[:60]}': yön up/down/left/right")
             else:
                 cmds.append(Cmd("scroll", n, f"{direction} {amount or 3}"))
+        elif op == "drag":
+            n, tail, why = _target(rest, known, act=True)
+            nums = [_pct(x) for x in tail.replace(",", " ").split()] if n is not None else []
+            if n is None:
+                bad.append(f"'{s[:60]}': {why or 'drag bir hedef ister (N)'}")
+            elif len(nums) < 4 or len(nums) % 2 or any(v is None for v in nums):
+                bad.append(f"'{s[:60]}': drag N x1 y1 x2 y2 [x3 y3 ...] (resimde yüzde, 0-100, çift sayıda)")
+            else:
+                cmds.append(Cmd("drag", n, " ".join(f"{v:g}" for v in nums)))
         elif op == "wait":
             ms = _int(rest.split()[0]) if rest.split() else None
             cmds.append(Cmd("wait", None, str(min(ms or 300, 3000))))
@@ -367,6 +467,9 @@ def segments(cmds: list[Cmd], snap: str) -> list[tuple[str, Any]]:
         elif c.op == "menu":
             flush()
             out.append(("menu", c.text.split(" > ")))
+        elif c.op == "drag":
+            flush()
+            out.append(("drag", (c.n, [float(v) for v in c.text.split()])))
         elif c.op == "wait":
             flush()
             out.append(("wait", int(c.text) / 1000.0))
@@ -406,10 +509,20 @@ def _seen(c: Cmd, first: dict[int, dict], now: dict[int, dict], title: str, clip
     return label, " ".join(x for x in (r["name"], r["value"]) if x)
 
 
+_GROUP = re.compile(r"(?<=\d)[.,\u00a0\u202f ](?=\d{3}(?!\d))")
+
+
+def _plain_numbers(s: str) -> str:
+    """Digit grouping dropped: Calculator shows 2^16 as "65.536" (tr) and a hand checks "65536" (film 12-16: the job
+    was done at 12 s, the check missed, the full executor cleared the display and the turn took 31 s)."""
+    return _GROUP.sub("", s)
+
+
 def _holds(c: Cmd, seen: str) -> bool:
     if c.text in ("?", ""):
         return True
-    has = fold(c.text) in fold(seen)
+    want, got = fold(c.text), fold(seen)
+    has = want in got or _plain_numbers(want) in _plain_numbers(got)
     return (not has) if c.neg else has
 
 
@@ -533,6 +646,8 @@ class Lean:
         self.first: dict[int, dict] = {}    # rows of the read the model's current lines refer to
         self.tree = ""
         self.base: tuple = ({}, "", None)   # the window before the job: rows, title, clipboard (read when a check asks)
+        self.drew = 0                       # drags this round whose picture DID change (a drawing's own evidence)
+        self.drawing = False                # a drag was tried in this job: later rounds also SEE the window
 
     def _clip(self) -> str:
         from core.hands import cua
@@ -604,7 +719,7 @@ class Lean:
         self.base = (self.first, self._title(), None)
         messages: list = [{"role": "system", "content": SYSTEM},
                           {"role": "user", "content": f"İş: {goal}\nPencere: {w.get('app_name')} | {self._title()[:90]}\n\n"
-                                                      f"{self.tree[:TREE_CHARS]}"}]
+                                                      f"{shown(self.tree)[:TREE_CHARS]}"}]
         self.ex.messages = messages
         failed_checks: list[str] = []
         pending: list[tuple[Cmd, dict | None]] = []   # checks that did not hold yet: they stay the job's bar
@@ -649,7 +764,17 @@ class Lean:
             if self.base[2] is None and any(c.n == CLIP for c in checks):
                 self.base = (self.base[0], self.base[1], self._clip())
             tt, d0 = self.ex.now(), _driver_sec()
+            self.drew = 0
+            cut = next((i for i, c in enumerate(acts) if c.op in _CLICKS and opens(self.first.get(c.n))), None)
+            later = [c for c in acts[cut + 1:] if c.op != "wait"] if cut is not None else []
+            if later:      # a click opened a gallery/flyout: the lines after it were written blind (Paint, film 12-16)
+                acts = acts[:cut + 1]
             outcome, nact = self._act(acts, fuse, question, on_approval)
+            if later and not outcome:
+                row = self.first.get(acts[cut].n) or {}
+                outcome = (f"YENİ AĞAÇ — [{acts[cut].n}] {row.get('role', '')} \"{row.get('name', '')}\" açılır bir öğe; "
+                           "açıldı, ağaç değişti. Şu satırlar ÇALIŞMADI, açılan öğelere göre yeniden yaz: "
+                           + " | ".join(f"{c.op} {c.n if c.n is not None else ''} {c.text}".strip() for c in later)[:500])
             if outcome.startswith(("DURDURULDU", "GİZLİLİK")):
                 self.ex._note_step(model_sec, self.ex.now() - tt, nact, _driver_sec() - d0, note=answer[:200])
                 return f"YAPILMADI — ekranda_yap: {outcome}"
@@ -660,7 +785,10 @@ class Lean:
             self.ex._note_step(model_sec, self.ex.now() - tt, nact, _driver_sec() - d0, note=answer[:200])
             if not outcome and checks and ok:
                 base = (self.base[0], self.base[1], self.base[2] or "")
-                kind = proof(checks, first, base, after)
+                kind = proof(checks, first, base, after) or ("drew" if self.drew else "")
+                if kind == "drew":
+                    return self._report("; ".join(facts) + f"; çizim alanı değişti ({self.drew} sürükleme)", t0,
+                                        proven="drew")
                 if kind:
                     return self._report("; ".join(facts), t0, proven=kind == "check" or "read")
                 facts = ["bu kontroller iş yapılmadan önce de doğruydu ya da değer değişmedi, işi kanıtlamıyor: "
@@ -668,6 +796,9 @@ class Lean:
                 failed_checks.append(facts[0])
             elif not outcome and checks:
                 failed_checks.append("; ".join(facts))
+            if self.drew and not outcome and not checks and done is not None:
+                # drags whose picture changed + the hand's "done": the canvas change is the evidence there is
+                return self._report(f"{done.text}; çizim alanı değişti ({self.drew} sürükleme)", t0, proven="drew")
             if done is not None and not acts and not outcome:
                 if failed_checks:      # a check did not hold and nothing new proves it: no "done" goes to Lucy
                     self.notes.append(f"yalın el 'bitti' dedi ama kanıtlayamadı: {done.text[:200]}")
@@ -683,7 +814,15 @@ class Lean:
             self._adopt(now_text)
             why = outcome or ("kontrol tutmadı: " + "; ".join(facts) if checks else "kanıtlayan bir `check` yazmadın")
             self.notes.append(f"yalın el {_round + 1}. tur: {why[:300]}")
-            messages.append({"role": "user", "content": f"Sonuç: {why[:1500]}\n\nGüncel ağaç:\n{self.tree[:TREE_CHARS]}"})
+            text = f"Sonuç: {why[:1500]}\n\nGüncel ağaç:\n{shown(self.tree)[:TREE_CHARS]}"
+            pic = self._picture() if self.drawing else ""
+            for m in messages:          # only the newest picture travels: older ones become their text
+                if m.get("role") == "user" and isinstance(m.get("content"), list):
+                    m["content"] = " ".join(str(p.get("text") or "") for p in m["content"] if p.get("type") == "text")
+            messages.append({"role": "user", "content": [
+                {"type": "text", "text": text + "\n\nPencerenin şu anki resmi ekte: seçili aracı, açık kalan menüyü ve "
+                                                "tuvalde ne olduğunu gör."},
+                {"type": "image_url", "image_url": {"url": pic}}] if pic else text})
         self.notes.append("yalın el: tur sınırı")
         return None
 
@@ -699,6 +838,12 @@ class Lean:
             if walked and kind == "steps":    # the walk re-read the window: these tokens are from before it
                 return ("YAPILMADI — menü yürütüldü, pencerenin ağacı değişti; şu adımlar ÇALIŞMADI, yeni ağaca göre "
                         "yeniden yaz: " + json.dumps(payload, ensure_ascii=False)[:600]), n
+            if kind == "drag":
+                res = self._drag(payload[0], payload[1], fuse, question, on_approval)
+                n += 1
+                if res.startswith(("YAPILMADI", "DURDURULDU", "GİZLİLİK")) or "ONAY" in res[:40]:
+                    return res[:1500], n
+                continue
             if kind == "menu":
                 res, re_read = self._menu(payload, fuse, question, on_approval)
                 walked = walked or re_read
@@ -765,6 +910,126 @@ class Lean:
             n, _why = resolve(seg, "", known, act=True)
         return n
 
+    def _shot(self):
+        """One read of the window with its picture and element frames (the driver keeps it as the frame later pixel
+        actions are placed on) -> (BGR image, window->picture scale, window bounds, elements) | "YAPILMADI ..." text."""
+        import base64
+
+        import cv2
+        import numpy as np
+
+        from core.hands import cua, cua_run
+
+        title = cua_run.window_title(self.wid)
+        if title and cua_run._sensitive(title):
+            return "GİZLİLİK KALKANI AKTİF: hassas bir pencere; içeriği okunmadı."
+        drv = cua.get()
+        args = cua_run._with_session(drv, "get_window_state", {
+            "pid": self.pid, "window_id": self.wid, "tree_format": "elements", "include_screenshot": True,
+            "max_elements": TREE_MAX})
+        r = drv.call("get_window_state", args)
+        if r.is_error or not r.images:
+            return f"YAPILMADI — pencerenin resmi okunamadı: {r.text[:200]}"
+        img = cv2.imdecode(np.frombuffer(base64.b64decode(r.images[0]["b64"]), np.uint8), cv2.IMREAD_COLOR)
+        wb = r.data.get("window_bounds") or {}
+        if img is None or not wb.get("width"):
+            return "YAPILMADI — pencerenin resmi çözülemedi."
+        return img, img.shape[1] / float(wb["width"]), wb, list(r.data.get("elements") or [])
+
+    def _picture(self, long_edge: int = 1000) -> str:
+        """The window as a small JPEG data URL for the hand model ("" when it cannot be read). Drawing jobs only: the
+        tree does not show which tool is active, that a flyout is still open or what the canvas holds (film 12-16: a
+        house job went 8 blind rounds on Paint's collapsed ribbon without one line of ink). Deploy DeepSeek 1214 reads
+        pictures (probe 12-16: 1.26 s)."""
+        import base64
+
+        import cv2
+
+        shot = self._shot()
+        if isinstance(shot, str):
+            return ""
+        img = shot[0]
+        h, w = img.shape[:2]
+        k = min(1.0, long_edge / float(max(h, w)))
+        if k < 1.0:
+            img = cv2.resize(img, (int(w * k), int(h * k)), interpolation=cv2.INTER_AREA)
+        ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 80])
+        return "data:image/jpeg;base64," + base64.b64encode(buf.tobytes()).decode() if ok else ""
+
+    def _drag(self, n: int, pct: list, fuse, question: str, on_approval) -> str:
+        """`drag N x1 y1 x2 y2`: a drag on a drawing surface, in percent of the PICTURE inside element N. Paint's canvas
+        has no UIA element of its own (probe 12-16: one 1080x1661 pane holds it), so the drawable area is found in the
+        window's picture (code senses). The drag goes in the background first; when the picture did not change there
+        (Paint ignores posted drags), the window is marked and the same drag goes as real input, which the no-touch
+        gate lets through only while Eray's hands rest. A drag that changed nothing either way is reported as not done."""
+        from core.hands import cua_input
+
+        self.drawing = True
+        shot = self._shot()
+        if isinstance(shot, str):
+            return shot
+        img, scale, wb, els = shot
+        el = _element(els, self.first.get(n) or {}, n)
+        if el is None:
+            return f"YAPILMADI — drag: [{n}] pencerede bulunamadı (ağacı yeniden oku)."
+        fr = el["frame"]
+        box = (int((fr["x"] - wb["x"]) * scale), int((fr["y"] - wb.get("y", 0)) * scale),
+               int((fr["x"] + fr["w"] - wb["x"]) * scale), int((fr["y"] + fr["h"] - wb.get("y", 0)) * scale))
+        area = canvas_box(img, box)
+        vals = [min(max(float(p), 2.0), 98.0) for p in pct]     # the very edge is a resize handle
+        w, h = area[2] - area[0], area[3] - area[1]
+        pts = [(round(area[0] + vals[i] * w / 100), round(area[1] + vals[i + 1] * h / 100)) for i in range(0, len(vals), 2)]
+        base = {"pid": self.pid, "window_id": self.wid}
+        real = cua_input.background_refused(self.wid)
+
+        def send(a: tuple, b: tuple, front: bool) -> str:
+            args = {"from_x": a[0], "from_y": a[1], "to_x": b[0], "to_y": b[1], "duration_ms": 300, "steps": 24}
+            if front:
+                args["delivery_mode"] = "foreground"
+            return str(self.turn.run("cua", {"tool": "run_steps", "args": {**base, "steps": [{"tool": "drag", "args": args}]}},
+                                     fuse, question, on_approval))
+
+        def stopped(res: str) -> bool:
+            return res.startswith(("YAPILMADI", "DURDURULDU", "GİZLİLİK")) or "ONAY" in res[:40]
+
+        def settled(polls: int):
+            """The window's picture once it shows the drag (Paint paints a shape a moment after the release: an
+            immediate look said "no ink" while the film showed the rectangle, 12-16) -> (shot | text, changed)."""
+            shot2 = None
+            for k in range(polls):
+                if k:
+                    time.sleep(SETTLE_SEC)
+                shot2 = self._shot()
+                if isinstance(shot2, str):
+                    return shot2, False
+                if changed(img, shot2[0], area):
+                    return shot2, True
+            return shot2, False
+
+        res = ""
+        for i in range(len(pts) - 1):
+            res = send(pts[i], pts[i + 1], real)
+            if stopped(res):
+                return res
+            if i == 0 and not real:                   # does this window take a background drag at all?
+                after, moved = settled(3)
+                if isinstance(after, str):
+                    return after
+                if not moved:
+                    cua_input.note_no_effect(self.wid)
+                    real = True
+                    res = send(pts[0], pts[1], True)
+                    if stopped(res):
+                        return res
+        final, moved = settled(4)
+        if isinstance(final, str):
+            return res
+        if moved:
+            self.drew += 1
+            return res
+        return ("YAPILMADI — sürükleme çizim alanında iz bırakmadı (arka planda da gerçek fareyle de): araç ya da renk "
+                "seçili olmayabilir, ya da hedef yanlış.")
+
     def _heal_foreground(self, steps: list, res: str, fuse, question: str, on_approval) -> str:
         """The driver refused a step in the BACKGROUND (Win11 Notepad's Ctrl+S, UWP keys): that one step goes again with
         a real input in front, the rest again in the background. Each is a new call through the gate (red line, Esc, loop
@@ -818,6 +1083,8 @@ class Lean:
         self.ex._trace("bitti", fact)
         line = " ".join(str(fact or "-").split())[:400]
         head = ("Yapıldı, doğrulandı" if proven is True else
+                "Çizildi (her sürüklemede çizim alanının değiştiği görüldü; şeklin ve rengin doğruluğu bakılmadı)"
+                if proven == "drew" else
                 "Eller yaptı ve şunu OKUDU (karşılaştırmadı: bu değer işi gösteriyor mu, sen bak)" if proven == "read" else
                 "Yapıldı (elin sözü; yapısal kanıt yok, gerekirse bak)")
         return f"[ekranda_yap] {head}: {line} ({calls} çağrı, {actions} eylem, {sec:.1f} sn; model {model:.1f} sn)."

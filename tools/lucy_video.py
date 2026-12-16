@@ -167,6 +167,8 @@ def _crop_padded(frame, mon_rect, box):
 def cmd_record(a) -> int:
     import dxcam
     hwnd = None
+    if a.at and a.monitor is None and not a.follow:
+        a.monitor = -1                                  # resolved below, once the outputs are open
     if a.monitor is None or a.follow:
         hwnd = find_lucy_hwnd()
         if hwnd is None and a.monitor is None:
@@ -177,6 +179,9 @@ def cmd_record(a) -> int:
             return 2
     mons = Monitors(dxcam)
     rect0 = window_rect(hwnd)
+    if a.monitor == -1:
+        x, y = (int(v) for v in a.at.split(","))
+        a.monitor = mons.index_at(x, y)
     if a.monitor is not None:
         mon = a.monitor
         if mon not in mons.cams:
@@ -212,6 +217,8 @@ def cmd_record(a) -> int:
             now = time.perf_counter()
             if now - t_start >= a.seconds:
                 break
+            if a.stop_file and len(frames) % max(a.fps, 1) == 0 and os.path.exists(a.stop_file):
+                break                                   # bench films: the caller ends the take cleanly
             if now < next_t:
                 time.sleep(min(next_t - now, 0.005))
                 continue
@@ -471,6 +478,8 @@ def main() -> int:
     r.add_argument("--fps", type=int, default=30)
     r.add_argument("--follow", action="store_true")
     r.add_argument("--monitor", type=int, default=None, help="dxcam output index (no Lucy window needed)")
+    r.add_argument("--at", default="", help="X,Y desktop point: record the monitor that holds it (bench films)")
+    r.add_argument("--stop-file", default="", help="end the take when this file appears (bench films)")
     an = sub.add_parser("analyze")
     an.add_argument("json")
     an.add_argument("--json", dest="json_out", action="store_true", help="machine-readable metrics")

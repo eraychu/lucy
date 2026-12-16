@@ -82,9 +82,30 @@ Eray says a job; it is done and verified before he could have reached for the mo
   | B24 Paint circle | fail | 141 s pass / 150 s fail (executor, pixel drag) |
   What is left of a turn is her brain: understanding ~1.6-2.2 s + Sonnet first call 1.4-3.8 s + closing 0.8-1.9 s.
 
+## Goal set and bench films (12-16 afternoon)
+Eray: "adımlarını söylemeyelim, şunu yap diyelim, o yolu kendi çizsin" and "ekran kaydı alıp o şekilde denesen daha
+mantıklı". `--set hedef` (T01-T07) says only the outcome; `--film` records the bench monitor (`tools/lucy_video.py`,
+dxcam, 4 fps) and `tools/bench_film.py` cuts per-case clips + storyboards labelled with each hand step (traces now carry
+a wall time per step and the full executor's calls). What the films and traces showed, each fixed in code:
+- **Paint**: the canvas has no UIA element (one big pane), so percent-of-pane drags fell off the image; posted drags draw
+  nothing; the gate silently turned the executor's foreground requests back to background (20 steps, 88 s) until it
+  smuggled real input through `run_script` (a gate hole: now refused). Lean `drag` finds the picture in the window shot,
+  tries background once, and when the picture did not change marks the window and draws with real input (only while
+  Eray's hands rest); multi-point paths; a changed canvas is the drawing's evidence ("Çizildi", shape not judged).
+- **Blind lines after an opening click**: a click on an `expand` element (Paint's collapsed "Şekiller") ends the round;
+  the lines after it are rewritten against the opened tree.
+- **Lost newlines** (the open item of the morning): the model saw a multi-line value as several physical lines and wrote
+  it back joined. The tree now shows breaks as `\n`, which `set` turns back into line breaks.
+- **Digit grouping**: Calculator shows "65.536"; a "65536" check missed, the executor cleared a finished job (31 s).
+- **Stale window**: Win11 Notepad does not reload a file changed on disk (probe), so `write_file` on a file open in
+  Notepad leaves a stale view Eray could save over. Lucy is told the fact; the job text describes the outcome only
+  (the tool's own example had taught her "Ctrl+S ile kaydet").
+- **Not the hands**: the red-line provenance vote (Deploy 1017) quarantined "write the facts you read to a note" (T05,
+  107 s, never written) - proposed as its own session.
+
 ## Next steps
-0. **Open:** a newline written by `set` reached Notepad as nothing once in the bench ("eskigünlük satır") while the same
-   step through `cua_run.execute` keeps it (probe 12-16): find the layer between the gate and the driver.
+0. Brain overhead around the hands: in the films her first hand step starts ~9 s after the request (understanding +
+   Sonnet first call) - item 1 below.
 1. **Single-brain screen line** (locked core `brain.py`, critic first): pre-read the target window while Eray speaks (act
    only after his sentence ends: he may change his mind), put its tree in her first call, she writes the lines, each line
    runs as it streams (Freefall's planner pattern, without its bugs: verified typing, no double sends, no repeat loops).
