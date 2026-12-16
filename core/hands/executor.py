@@ -28,6 +28,13 @@ call and verifies from structured facts: a typical job is 1-2 model calls. Every
 `_execute_tool("cua", ...)` (the registered tool `core/arac/cua.py`): ONE red-line check per call, a batch judged once with
 all its steps as facts (`core/redline/cua.py`). The screenshot loop above stays as `hands.backend` = "pixel" and as the
 automatic fallback when the driver is missing.
+
+Long mode (`uzun=True`, 12-16 long jobs, `core/task_engine/gui.py`): a mission step's hands work in slices
+(`DILIM_CAGRI` calls / `DILIM_SN`), not the live turn's caps (`MAX_CALLS` / `MAX_SEC` stay for Eray's live turn). A full
+slice is no failure: it reports "SÜRÜYOR" with her last note and the worker hands the rest out again, so the mission
+engine's checkpoints (pause, stop, crash marker, progress judge) run between slices of an hours-long job. The loop fuse
+and the stall rule still end a stuck job. The hands always declare themselves busy to the liveness watchdog of the loop
+they run on (`liveness.busy_here`).
 """
 from __future__ import annotations
 
@@ -42,6 +49,8 @@ PURPOSE = "eller"
 PURPOSE_DEEP = "eller_derin"
 MAX_CALLS = 30          # model calls of one job
 MAX_SEC = 300.0         # one job's wall time
+DILIM_CAGRI = 40        # long mode: model calls of one slice (then the mission engine gets the step back)
+DILIM_SN = 600.0        # long mode: one slice's wall time
 STALL_MAX = 4           # batches in a row with a failed check -> stop and report
 KEEP_PICTURES = 3
 TRIM_BATCH = 2
@@ -289,11 +298,16 @@ def _args(tc) -> dict:
 
 
 class Executor:
-    def __init__(self, turn, *, create: Callable[..., Any] | None = None, now: Callable[[], float] = time.monotonic):
+    def __init__(self, turn, *, create: Callable[..., Any] | None = None, now: Callable[[], float] = time.monotonic,
+                 uzun: bool = False):
         self.turn = turn
         self.env = turn.env
         self.create = create or _gateway_create
         self.now = now
+        # Long mode (a mission step): slices, not the live turn's caps; a full slice reports "SÜRÜYOR".
+        self.uzun = uzun
+        self.max_calls = DILIM_CAGRI if uzun else MAX_CALLS
+        self.max_sec = DILIM_SN if uzun else MAX_SEC
         self.model = executor_model(turn.model)
         self.steps: list[dict] = []            # per model call: model_sec, tool_sec, actions
         self.last_pic: dict | None = None
@@ -321,11 +335,32 @@ class Executor:
     # ------------------------------------------------------------------ the job
     def run(self, args: dict, fuse=None, question: str = "", on_approval=None) -> str:
         """One job. The Cua Driver when `hands.backend` says so and it is alive; else the screenshot loop."""
+        from core import liveness
         from core.hands import cua
 
-        if cua.backend() == "cua" and self.cua_ready():
-            return self._run_cua(args, fuse, question, on_approval)
-        return self._run_pixel(args, fuse, question, on_approval)
+        # Live turn: busy for its own cap. Long mode: a slice may wait out a model outage in place.
+        with liveness.busy_here("eller: ekranda iş", max_sec=liveness.BUSY_MAX_SEC if self.uzun else self.max_sec):
+            if cua.backend() == "cua" and self.cua_ready():
+                return self._run_cua(args, fuse, question, on_approval)
+            return self._run_pixel(args, fuse, question, on_approval)
+
+    def _rounds(self):
+        return range(self.max_calls)
+
+    def _out_of_time(self, t0: float) -> bool:
+        return self.now() - t0 > self.max_sec
+
+    def _last_note(self) -> str:
+        """Her last words to herself in this job (the assistant text beside her calls), for a slice report."""
+        for m in reversed(self.messages):
+            if isinstance(m, dict) and m.get("role") == "assistant":
+                c = m.get("content")
+                if isinstance(c, list):
+                    c = " ".join(str(p.get("text", "")) for p in c if isinstance(p, dict))
+                c = " ".join(str(c or "").split())
+                if c:
+                    return c
+        return ""
 
     def cua_ready(self) -> bool:
         from core.hands import cua
@@ -363,13 +398,14 @@ class Executor:
             user = [{"type": "text", "text": intro},
                     {"type": "image_url", "image_url": {"url": f"data:{pics[-1]['mime']};base64,{pics[-1]['b64']}"}}]
         messages: list = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}]
+        self.messages = messages
         tools = self._tools(shell)
         purpose, stalls, final, status = PURPOSE, 0, "", ""
-        for _ in range(MAX_CALLS):
+        for _ in self._rounds():
             if self.turn._cancelled():
                 status = "durduruldu"
                 break
-            if self.now() - t0 > MAX_SEC:
+            if self._out_of_time(t0):
                 status = "süre doldu"
                 break
             if efuse.tripped:
@@ -496,11 +532,11 @@ class Executor:
         self.messages = messages
         tools = self._cua_tools(shell)
         purpose, stalls, final, status = PURPOSE, 0, "", ""
-        for _ in range(MAX_CALLS):
+        for _ in self._rounds():
             if self.turn._cancelled():
                 status = "durduruldu"
                 break
-            if self.now() - t0 > MAX_SEC:
+            if self._out_of_time(t0):
                 status = "süre doldu"
                 break
             if efuse.tripped:
@@ -776,4 +812,8 @@ class Executor:
         line = (final or "-").replace("\n", " ")[:400]
         if status == "bitti":
             return f"[ekranda_yap] {line} {tail}.{pic}"
+        if self.uzun and status in ("adım sınırı", "süre doldu"):
+            note = self._last_note()[:400] or "-"
+            return (f"[ekranda_yap] SÜRÜYOR — iş bitmedi, bu dilim doldu {tail}. Son notun: {note}.{pic} "
+                    "Kalan işi ekranın şimdiki haline göre yeniden ekranda_yap ile ver.")
         return f"YAPILMADI — ekranda_yap {status}: {line} {tail}.{pic}"

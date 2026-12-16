@@ -7,6 +7,9 @@ It writes no sentence for Lucy and adds no voice: a result is routed by fact, no
   VoiceGate, floor respected);
 - Eray present + routine done -> the urge channel `haber` when it exists and `yasam.v1` is on (Lucy tells it when she
   wants to, from her life loop's snapshot), otherwise the same notifier path.
+- 12-16 long jobs: `blocked` (his job waits on something only he can fix: model credit / key) is urgent like
+  `need_input`; away -> an absence record (`olay`). While he is away, every routed final result, approval wait and block
+  also goes to his phone when he paired a Telegram bot (`reach.telefon`, in her words; else the record is the report).
 Lucy's own missions (`lucy_hedefi`) and sub-agents (`kind="alt"`, reported through the root) are skipped: autonomy
 owns the former (preflight D2). `Mission.anlatildi` is the durable "told" mark; the untold list is rebuilt from the
 mission records on recover, so nothing is persisted here.
@@ -19,7 +22,7 @@ from typing import Any, Callable
 
 from core.task_engine import voice
 
-URGENT_KINDS = frozenset({"failed", "need_input"})   # a parent failing is Lucy's backlog review (hooks), not a desk line
+URGENT_KINDS = frozenset({"failed", "need_input", "blocked"})   # a parent failing is Lucy's backlog review (hooks)
 _TERMINAL_KIND = {"tamamlandı": "done", "başarısız": "failed"}
 
 
@@ -74,7 +77,7 @@ def _importance(m) -> float:
 class ResultDesk:
     def __init__(self, *, notifier: Callable[[dict], None] | None = None, away: Callable[[], bool] | None = None,
                  absence_record: Callable[..., str] | None = None, feed: Callable[[float, str], bool] | None = None,
-                 save: Callable[[Any], None] | None = None):
+                 save: Callable[[Any], None] | None = None, phone: Callable[[Any, str, str], None] | None = None):
         """`notifier(payload)`: the engine's existing notifier (bg_events -> VoiceGate); `save(m)`: persists
         `Mission.anlatildi` (MissionStore.save)."""
         self._notifier = notifier
@@ -82,6 +85,9 @@ class ResultDesk:
         self._absence = absence_record or _default_absence
         self._feed = feed or _default_feed
         self._save = save
+        # `(m, kind, text)`: his phone while he is away (12-16). None = no phone (tests, copies); only the production
+        # entry (`hooks.ensure`) passes `reach.telefon`.
+        self._phone = phone
         self._lock = threading.Lock()
         self._untold: dict[str, dict] = {}   # mid -> item (in-memory view; durable mark is Mission.anlatildi)
         self._missions: dict[str, Any] = {}
@@ -156,6 +162,14 @@ class ResultDesk:
                 _swallowed()
 
     # ------------------------------------------------------------------ internals
+    def _call_phone(self, m, kind: str, text: str) -> None:
+        if self._phone is None:
+            return
+        try:
+            self._phone(m, kind, str(text)[:400])
+        except Exception:  # noqa: BLE001 - the record stays; a phone failure never changes the route
+            _swallowed()
+
     @staticmethod
     def _item(m, kind: str, text: str, yol: str, final: bool = True, t: float | None = None) -> dict:
         return {"mid": m.id, "is_id": str(getattr(m, "task_id", "") or ""), "is_adi": str(m.goal or "")[:120],
@@ -170,14 +184,17 @@ class ResultDesk:
             with self._lock:
                 self._untold[m.id] = self._item(m, kind, text, "baglam", final)
                 self._missions[m.id] = m
+            self._call_phone(m, kind, text)
             return "baglam"
         if away:
             try:
-                rid = self._absence("is_sonucu", f"{str(m.goal or '')[:120]}: {text}", [text[:200]], m.id,
+                tur = "olay" if kind == "blocked" else "is_sonucu"
+                rid = self._absence(tur, f"{str(m.goal or '')[:120]}: {text}", [text[:200]], m.id,
                                     kind == "done" if final else None)
             except (ImportError, OSError, ValueError, TypeError, KeyError):
                 _swallowed()
                 rid = ""
+            self._call_phone(m, kind, text)
             if rid:
                 with self._lock:   # the return report tells it now; not in the live untold view
                     self._untold.pop(m.id, None)

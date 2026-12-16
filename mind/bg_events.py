@@ -346,6 +346,9 @@ _GOREV_TALIMATI = {
               "söyle.",
     "need_input": "Arka planda yürüttüğün «{is}» görevi için Eray'dan bir şey öğrenmen gerekiyor. Soruyu kendi sözünle, "
                   "kısaca sor.",
+    # 12-16 long jobs: the job waits on something only Eray can fix (model credit / key); it resumes by itself after.
+    "blocked": "Arka planda yürüttüğün «{is}» görevi duruyor ve bekliyor: yalnız Eray'ın düzeltebileceği bir şey var. "
+               "Durumu ve neyin gerektiğini kendi sözünle, kısaca ve dürüstçe söyle.",
     # Step 5 backlog review (hooks.review_backlog): the content is her own line, decided by her over all her open
     # work; it is rendered in her voice like any note, nothing is added to it.
     "geri_bakis": "Yarım kalan, bekleyen ve başarısız işlerine baktın ve her biri için kendin karar verdin; içerik, bu "

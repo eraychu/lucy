@@ -18,7 +18,7 @@ tells Eray, through the root mission's milestones.
 from __future__ import annotations
 
 FINAL = {"done", "failed", "cancelled"}
-URGENT = {"need_input"}
+URGENT = {"need_input", "blocked"}   # blocked (12-16): the job waits on something only Eray can fix
 
 
 class VoicePolicy:

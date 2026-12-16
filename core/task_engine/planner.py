@@ -43,6 +43,10 @@ _KURALLAR = """- Görevi anla. Sonucu belirgin biçimde değiştirecek ve makul 
   Yazılım işinde en az bir derleme kontrolü ve en az bir çalıştırma kontrolü olsun (pygame için
   process_survives + env {"SDL_VIDEODRIVER": "dummy"}).
 - Kullanıcının görmesi gereken bir şey varsa (ör. projeyi VS Code'da açmak, oyunu başlatmak) bunu ayrı bir adım yap.
+- Bir uygulamanın penceresinde yapılacak iş (`ekranda_yap` araçlar arasındaysa: menü, form, çizim, 3B modelleme)
+  doğrulanabilir adımlara bölünür; böyle bir adımın kontrolü `ekranda`dır: adım bitince pencerede görünmesi gereken
+  hali görünür olgularla yaz ve pencereyi söyle. Uzun ekran işini tek adıma sıkıştırma: her doğrulanan adım, iş
+  kesilirse kaldığı yerdir. Böyle işin dosyaları uygulamanın kaydettiği yerdedir; yalnız kod dosyaları çalışma klasöründe.
 - Adım sayısı işin gerçek büyüklüğü kadar olsun (uzun iş uzun plan; yapay olarak birleştirme ya da bölme). Her adımın "intent"i, o adımı yapacak işçinin ne yapacağını açıkça söylesin; "tool_hints"
   yalnız verilen araç adlarından olsun."""
 _DAGIT_KURALI = """- İş gerçekten birbirinden BAĞIMSIZ, aynı anda yürüyebilecek parçalara bölünüyorsa (ör. birkaç ayrı kaynağı ayrı ayrı

@@ -117,3 +117,45 @@ a wall time per step and the full executor's calls). What the films and traces s
 Skydive (OpenAI, 2026-12-14) is the speed reference: one realtime multimodal model, ~300 clicks/min, safety pauses before
 send/delete. Freefall (open clone): planner over a `#N` element table, one command per line, each streamed line dispatched
 at once; known bugs #214 (type reports ok without typing), #85 (double send), #95 (repeat loops), #71 (1 fps lag).
+
+## Long jobs (12-16 evening)
+Eray: "Blender'ı aç, ben gelene kadar şu modeli yap" / a job across Google and his apps must keep going to the end; no
+crashed or frozen Lucy when he is back; she stops only for something truly critical, and then writes to him. Not rules
+added one by one: she judges, code gives her the means.
+- **She chooses it.** The brain's ARKA PLAN line is now her judgement of the job's length (a long, many-step, multi-app
+  job, or one he leaves her while he goes away, becomes a mission via `start_background_task`), not a trigger word.
+- **GUI hands inside a mission** (`core/task_engine/gui.py`): the worker sees `ekranda_yap` (root missions only); a call
+  runs the same lean hands + executor as a live turn, in long mode (`Executor(uzun=True)`: slices of 40 calls / 10 min
+  instead of the live 30 / 300 s cap; a full slice reports "SÜRÜYOR" with her last note and the worker hands out the
+  rest, so pause / stop / the crash marker / the progress judge run between slices; the loop fuse and the stall rule
+  end a stuck job). Every driver call goes through the ENGINE's gate (`step_runner.execute_tool`, one red_line decision
+  per call); `ekranda_yap` itself is a container (like `Turn.run`); a crash inside the hands is a "YAPILMADI" result
+  she reads, and the hands' turn is closed after each call (no held button, pointer restored if Eray did not touch it).
+- **Success from the screen** (`ekranda` check, `core/task_engine/screen_judge.py`): the window's element tree goes to
+  ONE cheap-chain call (`ekran_yargic`) with the tree and the window picture (DeepSeek reads pictures; never the Bedrock
+  `vision` purpose: Eray protects that credit), answering evet / hayir / belirsiz with its reason. Only "evet" is
+  evidence. The planner splits window work into checked steps:
+  every verified step is where a cut job resumes.
+- **Crash / restart**: the cut step's in-flight marker (`Step.inflight`) is re-judged on the screen by the mission's own
+  thread at the start of its run (`Engine._kesilenleri_yokla`, inside the outage scope; never on Eray's live reply);
+  done -> not re-run, not done -> re-run with "a partial run happened". A start right after a crash still pays no model call at the
+  greeting, but her backlog review runs once the process has lived `launch_guard.QUICK_SEC` (a crash loop never gets
+  there); the review sees how many times the job was cut (`kesintiler`) and decides.
+- **Model outages wait** (`core/task_engine/model_wait.py`): inside a mission every model call (planner, worker, hands,
+  screen check) parks on a transient error (network, timeout, 429/5xx, no credit, no key) and retries the same request
+  with a growing pause; the record shows "model bekleniyor". Only the error and its explicit causes are read (not an
+  implicit `__context__`; a 403 is "no key" only when the provider says so). A credit / key wait re-opens the keys the
+  gateway closed for "no balance" every retry from the 4th (`llm_gateway.billing_retry`), so a top-up is noticed; an
+  overload / timeout of the same request gives up after ~3 h (`TEKRAR_SINIRI`) into the normal failure path. A hands
+  retry after a 60 s+ wait carries a note that the screen may have changed. Eray is reached once per outage when only
+  he can fix it (credit, key) or after 30 min. Outside a mission nothing waits (a live turn answers now).
+- **Reaching Eray** (`core/task_engine/reach.py` via `ResultDesk`): while he is away, a finished / failed job, an
+  approval wait (red line) and a `blocked` job go to his phone when a Telegram bot is paired (her words via
+  `summarize_for_speech`, the plain status if her brain is the thing that is down); the absence record is written either
+  way and is what he sees on return when no bot is paired. Only the production entry (`hooks.ensure`) gives the desk
+  the phone, and an isolated copy (`JARVIS_DATA_ROOT`) is never paired: tests and dev copies never message him.
+- **Liveness**: the hands declare themselves busy for the loop they run on (`liveness.busy_here`); a mission thread is
+  judged by its own progress, not the watchdog.
+- Proof: `tests/task_engine_long_job_test.py` - a 6-step fake window job in a child process is hard-killed mid-step 4;
+  a fresh process (quiet start) resumes it after the stable review, re-runs only step 4, finishes verified; a network
+  then credit outage waits, reaches Eray once, finishes.

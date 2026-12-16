@@ -114,6 +114,21 @@ def billing_forget(provider: str | None = None) -> None:
         _billing_write(keep)
 
 
+def billing_retry() -> int:
+    """Re-open every key this process closed for "no balance" and forget the record (12-16 long jobs: a job that waits on
+    credit asks again whether Eray topped up; the next 402 closes the key again). Returns how many keys were re-opened."""
+    n = 0
+    with _LOCK:
+        for slots in list(_slots.values()):
+            for s in slots:
+                if getattr(s, "disabled", False):
+                    s.disabled = False
+                    s.errors = 0
+                    n += 1
+    billing_forget()
+    return n
+
+
 class _Slot:
     """Tek bir (sağlayıcı, anahtar) çifti ve sağlık durumu."""
 

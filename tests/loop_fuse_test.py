@@ -215,7 +215,7 @@ def test_frozen_contracts_match_code():
 
     have = set(inspect.signature(Engine.__init__).parameters)
     for name, (owner, _doc) in C.ENGINE_KWARGS.items():
-        assert owner in ("MM2", "MM4", "T4b", "T9"), name
+        assert owner in ("MM2", "MM4", "T4b", "T9", "LJ"), name   # LJ: 12-16 long jobs (GUI hands)
         if name in have:
             assert inspect.signature(Engine.__init__).parameters[name].kind is inspect.Parameter.KEYWORD_ONLY, name
 

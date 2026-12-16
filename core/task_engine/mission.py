@@ -149,6 +149,8 @@ class Mission:
     # 6i: the planner's own statement of the task's difficulty ("routine" | "hard" | "" = not stated). It picks the
     # model of the end critic (and whether the plan was redone on the deep model); no role -> Opus table.
     zorluk: str = ""
+    # 12-16 long jobs: an open model outage this mission waits on ({tur, neden, t}; empty = none). Additive field.
+    model_bekleme: dict = field(default_factory=dict)
     schema_version: int = SCHEMA_VERSION
 
     # ------------------------------------------------------------------ durum
@@ -270,9 +272,10 @@ class Mission:
         if self.phase == "onay_bekliyor" and self.bekleyen_onaylar:
             ne = "; ".join(str(b.get("ne") or "") for b in self.bekleyen_onaylar[-2:])
             return f"onay_bekliyor: Eray'ın onayını bekleyen {len(self.bekleyen_onaylar)} iş ({ne[:120]})"
+        bekle = f" | model bekleniyor: {self.model_bekleme.get('neden', '')[:80]}" if self.model_bekleme else ""
         if step is None:
-            return f"{self.phase}{ev_txt}"
-        return f"{self.phase} — adım {step.idx + 1}/{n}: {step.title[:60]}{ev_txt}"
+            return f"{self.phase}{bekle}{ev_txt}"
+        return f"{self.phase} — adım {step.idx + 1}/{n}: {step.title[:60]}{bekle}{ev_txt}"
 
     # ------------------------------------------------------------------ JSON
     def to_dict(self) -> dict:
@@ -410,6 +413,11 @@ class MissionStore:
     def active(self) -> list[Mission]:
         with self._lock:
             return [m for m in self._live_missions() if m.active]
+
+    def live(self) -> list[Mission]:
+        """Every mission not in done/ (active ones and the cut `yarıda_kaldı` ones)."""
+        with self._lock:
+            return self._live_missions()
 
     def restart_scan(self) -> list[Mission]:
         """Açılışta: bitmemiş görevler `yarıda_kaldı` olur. Yan etkili adımlar kendiliğinden yeniden çalıştırılmaz

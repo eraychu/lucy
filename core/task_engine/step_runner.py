@@ -53,6 +53,12 @@ ALT_KURALI = ("- Sen ana görevin bir parçasını yapan bir yardımcısın (alt
               "Lucy'nin belleğine ya da durumuna dokunmazsın. Yalnız verilen araçları kullan; dosyalarını kendi çalışma "
               "klasörüne yaz. Sonucunu kısa bir özetle bildir; ana görev onu birleştirip Eray'a Lucy anlatır.")
 ARAC_YOK = "HATA: '{ad}' bu alt işin araçları arasında yok; yalnız verilen araçları kullan."
+EKRANDA_YAP = "ekranda_yap"   # a mission's GUI hands (`core/task_engine/gui.py`), run through `ctx.eller`
+# 12-16 long jobs: the worker's one line about window work (static: shared prompt-cache prefix).
+_EKRAN_KURALI = ("- Bir uygulamanın penceresinde yapılacak işi (menü, form, çizim, düzenleme) `ekranda_yap` ile ver: "
+                 "adımın işini sonuç olarak tarif et, ellerin yolu kendisi bulur. Eller SÜRÜYOR derse ya da durursa "
+                 "(ilerlemedi, yapılmadı) ekranın şimdiki haline göre kalan işi yeniden ver; aynı çağrıyı aynen "
+                 "tekrarlama.")
 
 
 @dataclass
@@ -73,15 +79,18 @@ def _plan_view(m) -> str:
     return "\n".join(rows)
 
 
-def worker_system(tek_karar: bool | None = None, alt: bool = False) -> str:
-    """İşçi sistem istemi; bayrak kapalıyken birebir eski (`WORKER_SYSTEM`). `alt`: sub-agent (+ `ALT_KURALI`)."""
+def worker_system(tek_karar: bool | None = None, alt: bool = False, ekran: bool = False) -> str:
+    """İşçi sistem istemi; bayrak kapalıyken birebir eski (`WORKER_SYSTEM`). `alt`: sub-agent (+ `ALT_KURALI`);
+    `ekran`: the worker has the GUI hands (+ `_EKRAN_KURALI`)."""
     on = _tek_karar_acik() if tek_karar is None else tek_karar
     base = f"{WORKER_SYSTEM}\n{_TEK_KARAR_KURALI}" if on else WORKER_SYSTEM
+    if ekran:
+        base = f"{base}\n{_EKRAN_KURALI}"
     return f"{base}\n{ALT_KURALI}" if alt else base
 
 
 def build_messages(m, step, *, prev_summaries: list[str], notes: list[str], last_failure: str,
-                   tek_karar: bool | None = None, alt_ust: str = "") -> list[dict]:
+                   tek_karar: bool | None = None, alt_ust: str = "", ekran: bool = False) -> list[dict]:
     """`alt_ust`: a sub-agent's ids + root goal; they open the user part, after the static system prefix (P3)."""
     checks = "\n".join(f"- {c.kind} {json.dumps(c.params, ensure_ascii=False)} {c.desc}".rstrip() for c in step.checks)
     parts = [f"ALT İŞ ({alt_ust})", ""] if alt_ust else []
@@ -97,7 +106,7 @@ def build_messages(m, step, *, prev_summaries: list[str], notes: list[str], last
         parts += ["", "ERAY'IN EK İSTEKLERİ:", *[f"- {n}" for n in notes]]
     if last_failure:
         parts += ["", "ÖNCEKİ DENEME BAŞARISIZ OLDU — nedeni (aynı hatayı tekrarlama):", last_failure[:4000]]
-    return [{"role": "system", "content": worker_system(tek_karar, alt=bool(alt_ust))},
+    return [{"role": "system", "content": worker_system(tek_karar, alt=bool(alt_ust), ekran=ekran)},
             {"role": "user", "content": "\n".join(parts)}]
 
 
@@ -145,6 +154,33 @@ def execute_tool(name: str, args: dict, ctx: Any, external: Callable[[str, dict]
 
 
 _HEDEF_ALANLARI = ("window", "pid", "x", "y", "monitor")   # only where the tool points: never typed text or paths
+
+
+def _ekranda(eller: Callable[[dict, Any], Any], args: dict, fz: Any, ctx: Any) -> str:
+    """One `ekranda_yap` call through the mission's hands: a crash inside the hands is a tool result she reads (the
+    step goes on), never a mission-ending exception; a stop / budget pause still propagates. Her API token is masked."""
+    from core.budget_pause import BudgetPaused
+    from core.task_engine import model_wait
+
+    kimlik = _arac_yayin("basladi", "", EKRANDA_YAP, args, ctx)
+    try:
+        res: Any = eller(args, fz)
+    except (BudgetPaused, model_wait.Cancelled):
+        raise
+    except Exception as exc:  # noqa: BLE001 - the hands' own bug: an honest result, the worker decides what next
+        from core.jarvis_log import swallowed
+
+        swallowed()
+        res = f"YAPILMADI — ekran elleri hata verdi ({type(exc).__name__}); ekranı yeniden oku ve kalan işi yeniden ver."
+    finally:
+        _arac_yayin("bitti", kimlik, EKRANDA_YAP, None, ctx)
+    try:
+        from core.secret_filter import mask_result
+
+        res = mask_result(res)
+    except ImportError:
+        pass
+    return str(res)
 
 
 def _arac_yayin(durum: str, kimlik: str, name: str, args: dict | None, ctx: Any) -> str:
@@ -246,9 +282,11 @@ def run_step(m, step, ctx: Any, worker: Callable[[list, list], dict], *, prev_su
     out = StepOutcome()
     fz = fuse if fuse is not None else loop_fuse.Fuse(f"adim:{getattr(m, 'id', '')}.{getattr(step, 'idx', 0)}")
     tek = bool(getattr(ctx, "tek_karar", False))
-    messages = build_messages(m, step, prev_summaries=prev_summaries or [], notes=notes or [],
-                              last_failure=last_failure, tek_karar=tek, alt_ust=alt_ust)
     tools = REGISTRY.definitions(tool_names) + list(external_tools or [])
+    ekran = callable(getattr(ctx, "eller", None)) and any(
+        ((d or {}).get("function") or {}).get("name") == EKRANDA_YAP for d in tools)
+    messages = build_messages(m, step, prev_summaries=prev_summaries or [], notes=notes or [],
+                              last_failure=last_failure, tek_karar=tek, alt_ust=alt_ust, ekran=ekran)
     if tek:   # ayrılmış `_gerekce` alanı (karantinada yargıca giden gerekçe; beyinle aynı tanım, Görev 8)
         from core.brain_tools import with_gerekce
 
@@ -306,7 +344,13 @@ def run_step(m, step, ctx: Any, worker: Callable[[list, list], dict], *, prev_su
                     messages.append({"role": "tool", "tool_call_id": rest["id"], "content": loop_fuse.message(v)})
                 return _stop(v)
             out.calls += 1
-            res = execute_tool(c["name"], args, ctx, external)
+            eller = getattr(ctx, "eller", None)
+            if c["name"] == EKRANDA_YAP and callable(eller):
+                # 12-16 long jobs: the GUI hands (a container, like the live turn's `Turn.run`): every driver call
+                # inside passes the engine's gate on its own; this step's fuse is the hands' parent fuse.
+                res = _ekranda(eller, args, fz, ctx)
+            else:
+                res = execute_tool(c["name"], args, ctx, external)
             out.statuses.append((c["name"], classify(res, c["name"]).status))
             v = fz.after(c["name"], args, res)
             note = loop_fuse.message(v)

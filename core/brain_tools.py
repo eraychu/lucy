@@ -335,11 +335,11 @@ BUILTIN_TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "start_background_task",
-            "description": "Uzun sürecek bir işi (paket kurma, kod yazma/test, çok adımlı dosya/araştırma) arka plana atar; ön yüzde sohbet kesintisiz devam eder.",
+            "description": "Uzun sürecek bir işi görev olarak üstlenir (uygulamaların penceresinde çok adımlı iş, birkaç uygulamayı ve web'i birleştiren iş, kod yazma/test, araştırma, paket kurma): görev kesilse de kaldığı yerden sürer ve kanıtla biter; ön yüzde sohbet kesintisiz devam eder.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "task_prompt": {"type": "string", "description": "Arka plan ajanının eksiksiz yapacağı görev talimatı."},
+                    "task_prompt": {"type": "string", "description": "Görevin eksiksiz talimatı: ne yapılacak ve bitince ne görünmeli / ne var olmalı."},
                     "title": {"type": "string", "description": "Kısa görev başlığı (ör: 'Test betiği oluşturma')."}
                 },
                 "required": ["task_prompt"],
