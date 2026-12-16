@@ -25,6 +25,7 @@ import base64
 import hashlib
 import io
 import math
+import os
 import threading
 import time
 from dataclasses import dataclass
@@ -414,6 +415,31 @@ def displays(env: Env) -> list[Display]:
         return []
 
 
+def capture_monitor() -> int | None:
+    """Optional process bound for desktop automation that may only expose one display."""
+    setting = os.getenv("JARVIS_HANDS_CAPTURE_MONITOR")
+    if setting is None:
+        return None
+    try:
+        return max(0, int(setting))
+    except ValueError:
+        return 0
+
+
+def window_on_monitor(hwnd, monitor: int) -> bool:
+    from body import pet_windows
+
+    try:
+        hwnd = int(hwnd)
+    except (TypeError, ValueError):
+        return False
+    rect = pet_windows.get_window_rect(hwnd)
+    display = next((d for d in displays(Env()) if d.index == monitor), None)
+    return bool(rect and display and rect.right > rect.left and rect.bottom > rect.top
+                and display.left <= rect.left < rect.right <= display.left + display.width
+                and display.top <= rect.top < rect.bottom <= display.top + display.height)
+
+
 def display_of(rect: tuple, disp: list[Display]) -> Display | None:
     """The display a desktop rectangle overlaps most (None = none)."""
     idx = _frame.monitor_for(rect, [{"index": d.index, "left": d.left, "top": d.top,
@@ -487,6 +513,9 @@ def detail(img) -> str:
 
 def grab(env: Env, mapping: Mapping) -> Shot | str:
     """One grab of the mapped display, her visible windows masked, fingerprinted (no encoding yet)."""
+    monitor = capture_monitor()
+    if monitor is not None and mapping.display.index != monitor:
+        return "EKRAN YAKALAMA HATASI: bu monitör için izin yok."
     img = env.grab(mapping.display)
     if isinstance(img, str):
         return img

@@ -102,6 +102,9 @@ def test_parse_and_segments():
     check(not bad and [c.n for c in cmds] == [11, 12, 3, 3], f"names resolve to rows: {cmds} {bad}")
     cmds, bad = L.parse('click "Olmayan"', known)
     check(bad and "yok" in bad[0], "an unknown name is a problem")
+    cmds, bad = L.parse("box tuval 20 10 80 40\nbox tuval 20 40 80 40 50 10\ndrag tuval 20 40 80 40 50 10", known)
+    check([c.text for c in cmds] == ["20 10 80 40", "20 40 80 40 50 10"], "box and freehand map to the same input path")
+    check(len(bad) == 1 and "dört sayı" in bad[0], "a shape box takes two corners, a freehand stroke can take more")
 
 
 def test_evaluate_finds_moved_elements():

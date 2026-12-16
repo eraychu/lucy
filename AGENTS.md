@@ -34,7 +34,12 @@ that bar that you can land, propose bolder designs when you see them, and say wh
 - Commit each finished slice; push only when Eray asks.
 
 ## Practical
-- Tests: the touched module's test mid-work; `python tests/run_all.py -j 6` + `python tools/lint.py` before a big or
-  locked-core commit. Read the real output — never trust a self-reported green.
+- Codex owns architecture, delegation, integration and final verification. Delegate independent implementation
+  and investigation to subagents. Use medium reasoning by default and reserve high reasoning for tasks that
+  need it. Prefer a relevant installed plugin. Check earlier claims against real behavior.
+- Batch tests by risk. Prefer a direct result check and focused regressions over repeating the suite after every edit.
+  Keep the full gate for locked-core changes. Read the actual output.
+- Fast local checks for computer use are `python tests/browser_settle_test.py --bench` (isolated Playwright)
+  and `python -m tools.lean_bench --run` (fresh Windows Calculator outside games). Neither times a full voice turn.
 - Prove it on Eray's real turns first (`tools/replay_bench.py`), a live copy next (`tools/lucy_drive.py start --dev`).
 - Worktrees, merge gate, gotchas: `docs/AI_OPERATOR_NOTES.md`. agy writes into its cwd, so run it inside a worktree.

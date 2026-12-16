@@ -7,7 +7,16 @@ son eylemin seçimi). Bağımlılığı yoktur (katman: `core.agents` → `core.
 """
 
 ACTION_TOOL_HINTS = ("write", "edit", "delete", "remove", "send", "payment", "install", "powershell")
+# Exact result headers owned by file_hands, doc_hands and doc_media. The path and other data follow the colon.
+OUTPUT_HEADERS = {
+    "make_dir": "OLUŞTURULDU (doğrulandı):", "copy_path": "KOPYALANDI (doğrulandı):",
+    "move_path": "TAŞINDI (doğrulandı):", "zip_paths": "ZIP'LENDİ (doğrulandı):",
+    "unzip": "AÇILDI (doğrulandı):", "write_document": "YAZILDI (doğrulandı):",
+    "edit_document": "DÜZENLENDİ (doğrulandı):", "make_qr": "QR YAZILDI (doğrulandı):",
+    "save_screenshot": "KAYDEDİLDİ (doğrulandı):",
+}
 ACTION_TOOLS = frozenset({
+    *OUTPUT_HEADERS,
     "schedule_job", "cancel_scheduled_job", "start_background_task", "run_multistep_plan",
     "browser_click", "browser_type", "press", "type", "click", "drag", "tap",
     # CT1 B8: uygulama kapatma / geri getirme de yan etkilidir (doğrulanmışsa denetçi atlanır, doğrulanamadıysa çalışır;

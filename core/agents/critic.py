@@ -257,6 +257,13 @@ def call_verified(name: str, text: str) -> bool:
     t = str(text or "")
     if not tool_result.classify(t, n).ok or _HANDS_WARN in t:
         return False
+    if n in action_scope.OUTPUT_HEADERS:
+        if not tool_result.unwrap(t).lstrip().startswith(action_scope.OUTPUT_HEADERS[n]):
+            return False
+        # A reopened PDF has no content comparison. A protected file omitted by the copy or archive
+        # can matter to the goal even if all the remaining bytes checked out.
+        return not any(note in t for note in ("içerik sözcük sözcük karşılaştırılmadı",
+                                              "korumalı dosya kopyalanmadı", "korumalı/bağlantı dosyası arşive konmadı"))
     if n in STAMPED_TOOLS:   # "KAPANDI (doğrulandı): …", "Uygulama açıldı (doğrulandı: …" — before the first colon
         head = tool_result.unwrap(t).lstrip()[:_STAMP_HEAD].split(":", 1)[0]
         return "(" in head and tool_result.verified(head.split("(", 1)[1], n)

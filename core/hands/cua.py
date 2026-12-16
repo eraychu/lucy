@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import threading
 from dataclasses import dataclass, field
@@ -136,6 +137,18 @@ class Driver:
     # ------------------------------------------------------------------ calls
     def call(self, name: str, args: dict | None = None, timeout: float = CALL_TIMEOUT) -> Result:
         """One driver call. Never raises: a failure is `Result(is_error=True)` with the reason as text."""
+        from core.hands import screen
+
+        monitor = screen.capture_monitor()
+        window_id = None
+        if monitor is not None:
+            from core.hands.cua_run import target_window
+
+            if name in ("get_desktop_state", "run_script"):
+                return Result(text="Bu oturum yalnız izin verilen monitördeki bir pencereyi yakalayabilir.", is_error=True)
+            window_id = target_window(name, args or {})
+            if name in ("get_window_state", "zoom") and not screen.window_on_monitor(window_id, monitor):
+                return Result(text="Hedef pencere izin verilen monitörün dışında.", is_error=True)
         if not self.ensure():
             return Result(text=f"cua sürücüsü yok ({self.error or 'başlatılamadı'})", is_error=True)
         from core.hands import cua_input      # the input gate: real input allowed, never into Eray's moving hands
@@ -151,6 +164,12 @@ class Driver:
             return Result(text=f"cua {name}: {type(exc).__name__}: {exc}"[:400], is_error=True)
         res = _result(r)
         hint = cua_input.after(plan, name, res.text)
+        if monitor is not None and res.images and not screen.window_on_monitor(window_id, monitor):
+            return Result(text="Görüntünün izin verilen monitöre ait olduğu doğrulanamadı.", is_error=True)
+        if res.images and os.getenv("LUCY_HANDS_TRACE"):
+            from core import agent_events
+
+            agent_events.emit("window_capture", count=len(res.images), tool=name)
         if hint:
             res.text = f"{res.text}{hint}"
         return res
@@ -261,6 +280,10 @@ def _compact(node: Any, depth: int = 0) -> Any:
 
 def declarations(drv: Driver | None = None, names: tuple = MODEL_TOOLS) -> list:
     """OpenAI function tools for the curated driver tools, from the driver's own schemas. [] when the driver is down."""
+    from core.hands import screen
+
+    if screen.capture_monitor() is not None:
+        names = tuple(name for name in names if name not in ("get_desktop_state", "run_script"))
     drv = drv or get()
     by = {t["name"]: t for t in drv.tools()}
     out = []

@@ -144,6 +144,13 @@ def test_evidence_turn():
     check(not critic.evidence_turn([("click", click)], {}, goals=1), "clicks alone prove nothing")
     check(not critic.evidence_turn([("type", "TYPED 3 chars\n[eller] değer: «x» (yazılan metin değerde: hayır)")], {}, goals=1),
           "typed text missing from the value: critic runs")
+    check(critic.evidence_turn([("write_document", "YAZILDI (doğrulandı): rapor.docx")], {}, goals=1),
+          "a completed document with verified content has proof")
+    check(not critic.call_verified("write_document", "HATA: YAZILDI (doğrulandı): x"), "an error cannot prove an output")
+    check(not critic.call_verified("write_document", "YAZILDI (doğrulandı): PDF (içerik sözcük sözcük karşılaştırılmadı)"),
+          "reopening a PDF alone does not verify the content")
+    check(not critic.call_verified("copy_path", "KOPYALANDI (doğrulandı): x (1 korumalı dosya kopyalanmadı)"),
+          "excluded files may matter to the goal")
 
 
 def test_observer_state_probe():

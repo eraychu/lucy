@@ -109,6 +109,9 @@ def fake_state(mod, *, history_len=2):
         st.enter_context(patch("memory.database.get_history", return_value=fake_hist))
         st.enter_context(patch("core.mind.guard", return_value=g))
         st.enter_context(patch("core.self_awareness.load_manifest", return_value={"version": "9.9", "capabilities": {"tested": [1, 2]}}))
+        st.enter_context(patch("core.self_awareness._chat_model_label", return_value="eu.anthropic.claude-sonnet-4-6 (beyin: claude)"))
+        st.enter_context(patch("core.self_awareness._first_model", return_value="eu.anthropic.claude-sonnet-4-6"))
+        st.enter_context(patch("core.self_awareness.get_memory_stats", return_value=(0, 0)))
         st.enter_context(patch("core.task_engine.hooks.list_lines", return_value=["- görev A: sürüyor"]))
         yield
 

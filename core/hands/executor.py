@@ -62,6 +62,8 @@ DECLARATION = {"type": "function", "function": {
         "pencere": {"type": "string", "description": "İşin yapılacağı pencerenin başlığından ya da uygulama adından bir parça "
                                                        "(ör. 'Hesap Makinesi', 'lucy_eval_notlar.txt'). Açık pencerede iş varsa HEP ver: "
                                                        "eller pencereyi hazır okuyup işe hemen başlar."},
+        "gorsel": {"type": "boolean", "description": "Çizim veya başka bir piksel düzeni işi görünüyorsa true: "
+                                                   "eller başlamadan pencerenin resmine bakar."},
         "kabuk": {"type": "boolean", "description": "İş bir kabuk komutu da gerektiriyorsa true."}},
         "required": ["gorev"]}}}
 
@@ -69,12 +71,14 @@ DECLARATION = {"type": "function", "function": {
 STEPS_PROPERTY = {"type": "string", "description": (
             "İsteğe bağlı, en hızlısı: adımları kendin yaz, eller model beklemeden hemen yapar. Satır satır: "
             "click \"ad\" | dclick \"ad\" | set \"ad\" metin | type \"ad\" metin | key enter | menu Dosya > Kaydet "
-            "| drag tuval x1 y1 x2 y2 | check \"ad\" ~ beklenen | check title !~ * | check pano ~ metin. \"ad\" "
+            "| box tuval x1 y1 x2 y2 | drag tuval x1 y1 x2 y2 | check \"ad\" ~ beklenen | check title !~ * "
+            "| check pano ~ metin. \"ad\" "
             "öğenin ekrandaki adıdır (rolüyle daraltmak için: Button \"Yedi\"); önündeki ağaçta [N] varsa N de olur. "
-            "Çizim işlerinde (şekil, ev, sahne vb.) planı MUTLAKA burada kur: şekil aracı, renk ve tuval yüzdesi "
+            "Pencerenin denetimlerini gördüysen çizim planını burada kur: şekil aracı, renk ve tuval yüzdesi "
             "(0-100, sol üst 0 0, sağ alt 100 100) kutularıyla tek parça yaz (ör. click \"Kahverengi\" / "
-            "click \"Dikdörtgen\" / drag tuval 28 48 72 86). Ağaçta görünüyorsa gerçek adını/numarasını kullan; "
-            "Şekiller sol üst ve sağ alt köşeyle çizilir. "
+            "click \"Dikdörtgen\" / box tuval 28 48 72 86). Ağaçta görünüyorsa gerçek adını/numarasını kullan. "
+            "Şekil aracı için box, serbest çizgi için drag kullan. "
+            "Denetimleri görmediysen hedefi ver; el pencereyi okuyup planı kurar. "
             "Açılır galeriyi el bulabilir. Yalnızca istenmişse kaydet. Çizimi dönen son görüntüden kontrol et. "
             "Çizim dışı işlerde sonucu gösteren check ekle. Dolu alana set eski metnin tamamını da içerir. "
             "Bir ad tutmazsa eller planını koruyup pencereye eşleştirir.")}
@@ -124,9 +128,8 @@ LUCY_PARAGRAPH_CUA = (
     "araçlarıdır. Para harcatacak ya da Eray'ın verisini kalıcı silecek bir işi önce ona sor.")
 
 
-_STEPS_SENTENCE = ("Pencerenin ağacı önündeyse ya da iş bir ÇİZİM işiyse (şekiller, renkler, yüzde kutuları) "
-                   "planı `adimlar`'a kendin yaz: ellerin modeli beklemeden tek seferde uygular; çizim dışı ve "
-                   "ağacını görmediğin pencerede ad tahmin etme. ")
+_STEPS_SENTENCE = ("Pencerenin denetimlerini gördüysen planı `adimlar`'a yaz (ÇİZİM dahil): ellerin tek seferde uygular. "
+                   "Görmediysen hedefi ve pencereyi ver; denetim adlarını tahmin etme. ")
 _STEPS_AT = "Ellerin işi birkaç saniyede"
 LUCY_PARAGRAPH_CUA_STEPS = LUCY_PARAGRAPH_CUA.replace(_STEPS_AT, _STEPS_SENTENCE + _STEPS_AT, 1)
 
@@ -335,6 +338,8 @@ class Executor:
 
         if cua.backend() == "cua" and self.cua_ready():
             return self._run_cua(args, fuse, question, on_approval)
+        if not self.turn.active:
+            return "YAPILMADI — ekranda_yap: pencere sürücüsüne ulaşılamadı."
         return self._run_pixel(args, fuse, question, on_approval)
 
     def cua_ready(self) -> bool:
@@ -486,7 +491,8 @@ class Executor:
             ln = lean.Lean(self)
             try:
                 with eyes.collecting():
-                    out = ln.run(goal, window, efuse, question, on_approval, steps=str(args.get("adimlar") or ""))
+                    out = ln.run(goal, window, efuse, question, on_approval, steps=str(args.get("adimlar") or ""),
+                                 visual=args.get("gorsel") is True)
             except Exception as exc:  # noqa: BLE001 - the full executor still does the job
                 _swallowed()
                 out = None

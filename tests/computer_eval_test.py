@@ -176,6 +176,24 @@ def fixtures_and_checks():
     check(E.run_check(ctx, "job_absent", {"words": ["su iç"], "wait": 0})[0] is False, "iptal edilmemiş iş görünür")
 
 
+def timing_attribution():
+    from tools.computer_eval import step_timing
+
+    reads = [{"kind": "tool_finished", "ts": 12.75, "sec": 2.0},
+             {"kind": "tool_finished", "ts": 12.5, "sec": 2.0}]
+    tm = step_timing(reads, 3.0, 10.0)
+    check(tm["tool_sec_sum"] == 4.0 and tm["tool_wall_sec"] == 2.25 and tm["unattributed_sec"] == 0.75,
+          f"çakışan okumalar geçen süreye bir kez sayılır: {tm}")
+
+    executor = {"kind": "executor_step", "ts": 12.5, "model_sec": 1.0, "tool_sec": 1.0}
+    tm = step_timing([executor], 3.0, 10.0)
+    check(tm["tool_wall_sec"] == 1.0 and tm["unattributed_sec"] == 1.0,
+          f"yürütücünün ölçülen model süresi ayrıştırılır: {tm}")
+    tm = step_timing([executor, {"kind": "tool_finished", "ts": 13.25, "sec": 2.75}], 3.0, 10.0)
+    check(tm["tool_wall_sec"] == 2.5 and tm["unattributed_sec"] == 0.5,
+          f"iç içe süreler bir kez sayılır ve adım sonuna kırpılır: {tm}")
+
+
 def summary_and_cli():
     from tools import computer_eval as E
 
@@ -204,6 +222,7 @@ def main():
     approval_policy()
     parsers()
     fixtures_and_checks()
+    timing_attribution()
     summary_and_cli()
     print(f"BILGISAYAR KULLANIMI OLCUM TESTI GECTI ({PASS} kontrol)")
 

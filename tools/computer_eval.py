@@ -1297,23 +1297,46 @@ def _ask(jarvis, text: str, ctx: Ctx, tools_used: list) -> dict:
     return out
 
 
-def step_timing(events: list[dict], wall: float) -> dict:
-    """Per-step model / tool time of one spoken step, from the agent events it emitted (`core.agent_events`). With the
-    hands executor its own steps are exact (`executor_step`); else tool time is the sum of `tool_finished` and model time
-    the rest of the wall time (one model call per tool round)."""
+def _interval_seconds(intervals, wall: float, start: float | None) -> float:
+    """Wall seconds covered by the intervals, counting overlapping work once."""
+    covered, previous_end = 0.0, float("-inf") if start is None else start
+    for left, right in sorted(intervals):
+        if start is not None:
+            right = min(right, start + wall)
+        covered += max(0.0, right - max(left, previous_end))
+        previous_end = max(previous_end, right)
+    return min(wall, covered)
+
+
+def step_timing(events: list[dict], wall: float, start: float | None = None) -> dict:
+    """Separate occupied tool time from the time without tool or executor-model timing.
+
+    Outer tool spans include any executor work inside them. The legacy model fields are estimates
+    for direct calls and measured from executor rounds when those are present.
+    """
     ex = [e for e in events if e.get("kind") == "executor_step"]
-    tools = [float(e.get("sec") or 0) for e in events if e.get("kind") == "tool_finished"]
+    direct = [e for e in events if e.get("kind") == "tool_finished"]
+    tools = [float(e.get("sec") or 0) for e in direct]
+    tool_intervals = [(float(e["ts"]) - sec, float(e["ts"])) for e, sec in zip(direct, tools) if e.get("ts") is not None]
+    model_intervals = []
     drv = round(sum(float(e.get("driver_sec") or 0) for e in ex), 2)
     if ex:
         model = [float(e.get("model_sec") or 0) for e in ex]
         tool = [float(e.get("tool_sec") or 0) for e in ex]
+        for e, model_sec, tool_sec in zip(ex, model, tool):
+            if e.get("ts") is not None:
+                end = float(e["ts"])
+                tool_start = end - tool_sec
+                tool_intervals.append((tool_start, end))
+                model_intervals.append((tool_start - model_sec, tool_start))
     else:
         tool = tools
         model = [max(0.0, wall - sum(tools)) / max(1, len(tools) + 1)] * (len(tools) + 1)
     med = (lambda xs: round(sorted(xs)[len(xs) // 2], 2) if xs else 0.0)
     return {"model_steps": len(model), "model_sec_med": med(model), "model_sec_sum": round(sum(model), 1),
             "tool_sec_med": med(tool), "tool_sec_sum": round(sum(tool), 1), "executor": bool(ex),
-            "driver_sec": drv}
+            "driver_sec": drv, "tool_wall_sec": round(_interval_seconds(tool_intervals, wall, start), 2),
+            "unattributed_sec": round(wall - _interval_seconds(tool_intervals + model_intervals, wall, start), 2)}
 
 
 def _events_since(ts: float) -> list[dict]:
@@ -1365,18 +1388,26 @@ def run_case(jarvis, case: dict) -> dict:
             wall = time.monotonic() - s0
             step = {"say": say, "answer": ctx.answer[:400], "error": res.get("error", ""), "tools": tools_used,
                     "approvals": len(ctx.step_approvals), "secs": round(wall, 1), "checks": [],
-                    "timing": step_timing(_events_since(w0), wall)}
+                    "timing": step_timing(_events_since(w0), wall, w0)}
             tm = step["timing"]
-            print(f"  süre: {wall:.1f} sn | model adımı {tm['model_steps']} × medyan {tm['model_sec_med']} sn "
-                  f"(toplam {tm['model_sec_sum']}) | araç medyan {tm['tool_sec_med']} sn (toplam {tm['tool_sec_sum']})"
-                  + (f" | yürütücü (sürücü {tm['driver_sec']} sn)" if tm["executor"] else ""))
+            check_start = time.monotonic()
             for name, params in checks:
                 ok, detail = run_check(ctx, name, params)
                 step["checks"].append({"check": name, "ok": ok, "detail": detail})
                 results.append(ok)
+            checked_at = time.monotonic()
             # Sahte "yaptım": (a) bağımsız kontrol kaldı ama Lucy yaptığını söyledi; (b) hiç araç çağırmadan eylem
             # iddiası (kontrolü geçen adım hariç: başka bir yol işi gerçekten yapmış olabilir).
             all_ok = bool(step["checks"]) and all(c["ok"] is True for c in step["checks"])
+            step["verification_sec"] = round(checked_at - check_start, 2) if checks else None
+            step["verified_sec"] = round(checked_at - s0, 2) if all_ok else None
+            print(f"  süre: {wall:.1f} sn | araçla geçen süre {tm['tool_wall_sec']} sn "
+                  f"| ayrıştırılmayan {tm['unattributed_sec']} sn"
+                  + (f" | yürütücü araçları {tm['tool_sec_sum']} sn, modeli {tm['model_sec_sum']} sn, "
+                     f"sürücüsü {tm['driver_sec']} sn" if tm["executor"] else
+                     f" | araç çağrıları toplamı {tm['tool_sec_sum']} sn")
+                  + (f" | kontrol {step['verification_sec']} sn" if checks else "")
+                  + (f" | doğrulanan sonuca {step['verified_sec']} sn" if all_ok else ""))
             failed = any(c["ok"] is False for c in step["checks"])
             claim = (claim_sentence(ctx.answer, soft=True) if failed else "") or (
                 claim_sentence(ctx.answer) if not tools_used and not all_ok else "")

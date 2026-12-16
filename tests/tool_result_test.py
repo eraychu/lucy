@@ -50,6 +50,10 @@ def test_classify():
         got = T.classify(text).status
         check(got == want, f"{text!r}: {got} (beklenen {want})")
     check(T.classify("KOMUT HATASI: x").ok is False and T.is_ok("Tamam") is True, "ok özelliği")
+    check(T.classify("KISMEN: 2 öğe", "copy_path").status == "unverified", "partially copied is unverified")
+    check(T.classify("YAZILMADI: hedef var", "write_document").status == "blocked", "refused output is blocked")
+    check(T.classify("OKUNAMADI: bozuk", "read_document").status == "error", "failed office read is an error")
+    check(T.is_ok("KISMEN: hikâye", "read_file"), "a report prefix in the contents of a regular file is ordinary data")
 
 
 def test_consumers():

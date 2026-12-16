@@ -610,6 +610,50 @@ def test_lucy_keeps_direct_tools_with_driver_hands():
               "her hands paragraph says direct tool first, ekranda_yap for multi-step")
         t.rewrite(sysmsg)
         check(sysmsg[0]["content"].count("5. EKRAN ELİ") == 1, "idempotent")
+
+    finally:
+        cua.set_driver(old)
+
+
+def test_function_tools_can_use_the_window_executor_without_native_computer():
+    from unittest.mock import patch
+
+    _, _, old = fresh_driver()
+    try:
+        env = FakeEnv()
+        brain = CuaBrain(env)
+        defs = [_fn(n) for n in ("see_screen", "mouse", "type_text")]
+        deploy = "deepseek-ai/deepseek-v4.1-flash-1214"
+        with patch.object(CT, "_executor_on", return_value=True), patch.object(CT, "enabled", return_value=True):
+            turn = CT.start_turn(brain, True, env=env, model=deploy)
+            no_tools = CT.start_turn(brain, False, env=env, model=deploy)
+        check(not turn.active and turn.executor, "window executor is independent of the native declaration")
+        names = [CT._tool_name(tool) for tool in turn.tools(defs)]
+        check(EX.NAME in names and "computer" not in names and "type_text" in names, f"Deploy tool list: {names}")
+        sysmsg = [{"role": "system", "content": CT._ANCHOR}]
+        turn.rewrite(sysmsg)
+        check(EX.NAME in sysmsg[0]["content"], "Deploy sees the window executor guidance")
+        check(not no_tools.executor and no_tools.tools(defs) is defs, "a chat turn keeps its original tools")
+    finally:
+        cua.set_driver(old)
+
+
+def test_scoped_capture_rejects_desktop_and_out_of_scope_windows():
+    from unittest.mock import patch
+
+    from core.hands import screen
+
+    driver, fake, old = fresh_driver()
+    try:
+        with patch.dict(os.environ, {"JARVIS_HANDS_CAPTURE_MONITOR": "2"}):
+            names = [t["function"]["name"] for t in cua.declarations(driver)]
+            check("get_window_state" in names and "get_desktop_state" not in names and "run_script" not in names,
+                  f"only window-scoped capture offered: {names}")
+            check(driver.call("get_desktop_state", {}).is_error, "desktop calls cannot bypass the scoped declaration")
+            with patch.object(screen, "window_on_monitor", return_value=False) as on_monitor:
+                check(driver.call("get_window_state", {"window_id": 77}).is_error, "deny a window outside the scope")
+                on_monitor.assert_called_once_with(77, 2)
+            check(not fake.calls, "denied calls did not reach the driver")
     finally:
         cua.set_driver(old)
 
