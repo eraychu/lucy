@@ -45,6 +45,14 @@ Each bet: where it stands, what "great" looks like (the proof bar), the next big
   reached Notepad as nothing once in the bench while the same step through `cua_run.execute` keeps it (find the layer).
   Win11 Notepad restores a closed window's tabs: never close a test Notepad by window, close its tabs (the bench now
   does, `computer_eval._close_lucy_tabs`).
+- **Red-line false positive fixed (12-16, bench T05 "read PC facts, write them to a desktop note"):** (1)
+  `run_powershell`'s own header `DİZİN: <Lucy's folder>` was traced as content, so `c:\users\eraychu` looked derived
+  in every later path under his profile; the folder a call ran in is now its own echo (`icerik.kendi_metni(args,
+  arac)`, `tools.local.calisma_klasoru`), the output stays content. (2) `computer_eval` asked with no staged authority:
+  bench turns were origin-less, the judges were told no request existed and every `istek` vote was dropped as
+  "yargıç yok". It now stages `eray_turn` like the live loop. Test `tests/redline_local_facts_test.py`; offline corpus
+  unchanged (gates 0). Bench re-run of T05 not done. Seen: no first-party Sonnet 5.5 judge tokens on 12-15/16
+  (`data/usage.json`), every verdict came from Deploy 1017.
 - **Great:** ≥90% of his real spoken requests done end to end on the first try, each faster than he would do it by hand
   ("benden hızlı"), reported in one line.
 - **Next:** (1) single-brain screen line: pre-read the target window while he speaks (act only after his sentence

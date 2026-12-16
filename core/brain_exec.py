@@ -126,7 +126,7 @@ def _icerik_sonucu(name, run_args, result) -> str:
     text = result if isinstance(result, str) else str(result)
     veri = icerik.veri_metni(text)   # parçalı çıktıda aracın kendi rehberi iz değildir (düzeltme 1, karar 4)
     if veri.strip() or not isinstance(text, icerik.Parcali):
-        _provenance.note_content(name, veri, kendi=icerik.kendi_metni(run_args))
+        _provenance.note_content(name, veri, kendi=icerik.kendi_metni(run_args, tool))
     return icerik.sar(name, text)
 
 

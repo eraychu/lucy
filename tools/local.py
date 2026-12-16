@@ -851,6 +851,13 @@ def is_safe_readonly_powershell(command: str) -> bool:
     return True
 
 
+def calisma_klasoru(cwd: str = "") -> Path:
+    """The folder `run_powershell` runs in and names in its result header (`DİZİN:`): the resolved `cwd`, else (no `cwd`,
+    or not a folder) Lucy's own folder. One place, so the content trace can tell that echo from the command's output."""
+    work_dir = _resolve_path(cwd) if cwd else BASE_DIR
+    return work_dir if work_dir.is_dir() else BASE_DIR
+
+
 def run_powershell(command: str, timeout: int = 45, cwd: str = "") -> str:
     cmd = (command or "").strip()
     if not cmd:
@@ -858,9 +865,7 @@ def run_powershell(command: str, timeout: int = 45, cwd: str = "") -> str:
     low = _norm_mixed(cmd)
     if any(part in low for part in BLOCKED_NAME_PARTS):
         return "HATA: Korumalı dosyalara (.env / jarvis.db) PowerShell üzerinden erişilemez."
-    work_dir = _resolve_path(cwd) if cwd else BASE_DIR
-    if not work_dir.is_dir():
-        work_dir = BASE_DIR
+    work_dir = calisma_klasoru(cwd)
     try:   # 6l: last backstop on EVERY path (red-line gate, legacy gate, task engine): the resolved targets of the command
         from core import secret_guard
 
