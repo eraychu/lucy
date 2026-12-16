@@ -933,6 +933,18 @@ def test_a_gallery_round_draws_every_shape():
         _restore_gate(saved)
 
 
+def test_one_miscounted_stroke_does_not_lose_the_batch():
+    """Bench 12-16: a whole house plan was refused three rounds running for one "drag 52 30 48 48". A malformed drawing
+    line is dropped (and told), the rest runs; a stray odd number keeps the points before it."""
+    tree = L.rows("- [0] Button \"Şekiller\" [actions=[invoke,expand]]\n- [1] Button \"Kırmızı\"\n- [2] Pane \"\"")
+    cmds, bad = L.parse("click 1\ndrag 2 30 48 48\ndrag 2 30 42 68 72 80\nclick 2 30 52 52 78\nclick 0", tree)
+    check([c.op for c in cmds] == ["click", "drag", "click"], f"the good lines stay: {[c.op for c in cmds]}")
+    check(cmds[1].text == "30 42 68 72", f"the odd number is dropped: {cmds[1].text}")
+    check(len(bad) == 2 and all(b.startswith(L.SKIPPED) for b in bad), f"two skipped, none refusing: {bad}")
+    _c, bad2 = L.parse("click 9\ndrag 2 30 48 48", tree)
+    check(any(not b.startswith(L.SKIPPED) for b in bad2), "a bad target still refuses the batch")
+
+
 def test_a_drawing_is_never_handed_to_the_full_executor():
     """Bench 12-16: lean ran out of rounds with a house on the canvas, the full executor "cleaned up" by wiping it and
     never redrew. With ink on the canvas the rounds' end goes to Lucy with the picture; empty strokes do not end a

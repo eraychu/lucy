@@ -92,6 +92,7 @@ CLIP = -1                 # a `check pano ~ …` names the clipboard, not a row
 _QUOTE = re.compile(r'(?<!\\)"')
 READ_ONLY = -100          # rows with no [N] in the read: checks only (keys -100, -101, ...)
 _PLAIN = re.compile(r'^\s*-\s+([A-Za-z]\w*)(?:\s+"((?:[^"\\]|\\.)*)")?(.*)$', re.S)
+SKIPPED = "ATLANDI: "                 # a bad drawing line that is dropped while the rest of the batch runs
 NO_INK = "YAPILMADI — sürükleme çizim alanında iz bırakmadı"
 _STEP_FAIL = re.compile(r"step (\d+) of (\d+) failed")
 _NO_TEXT = ("press_key", "hotkey", "click", "double_click", "right_click", "scroll")
@@ -333,6 +334,8 @@ def parse(text: str, known: dict | None = None) -> tuple[list[Cmd], list[str]]:
                 cmds.append(Cmd(_CLICKS[op], None, want=want))    # inside what an earlier line opens: found once open
             elif n is None:
                 bad.append(f"'{s[:60]}': {why or 'hedef yok'}")
+            elif len([x for x in _tail.split() if _pct(x) is not None]) >= 2:
+                bad.append(f"{SKIPPED}'{s[:60]}': click yer almaz; tuvalde çizgi/şekil `drag N x1 y1 x2 y2`")
             else:
                 cmds.append(Cmd(_CLICKS[op], n, want=want))
         elif op in ("set", "set!"):
@@ -387,9 +390,12 @@ def parse(text: str, known: dict | None = None) -> tuple[list[Cmd], list[str]]:
             nums = [_pct(x) for x in tail.replace(",", " ").split()] if n is not None else []
             if n is None:
                 bad.append(f"'{s[:60]}': {why or 'drag bir hedef ister (N)'}")
-            elif len(nums) < 4 or len(nums) % 2 or any(v is None for v in nums):
-                bad.append(f"'{s[:60]}': drag N x1 y1 x2 y2 [x3 y3 ...] (resimde yüzde, 0-100, çift sayıda)")
+            elif len(nums) < 4 or any(v is None for v in nums):
+                # one miscounted stroke only loses itself, never the whole drawing batch (bench 12-16: a full house
+                # plan was thrown away three rounds running for one "drag 52 30 48 48")
+                bad.append(f"{SKIPPED}'{s[:60]}': drag N x1 y1 x2 y2 (resimde yüzde, 0-100, çift sayıda)")
             else:
+                nums = nums[:len(nums) // 2 * 2]       # a stray odd number: the points before it are the stroke
                 cmds.append(Cmd("drag", n, " ".join(f"{v:g}" for v in nums)))
         elif op == "wait":
             ms = _int(rest.split()[0]) if rest.split() else None
@@ -788,6 +794,7 @@ class Lean:
         self.saw = False                    # the hand model saw its drawing in a picture after drawing
         self.live: dict[int, dict] = {}     # rows of the newest read the running lines are pointed at (`_repoint`)
         self.app = ""
+        self.skipped: list[str] = []        # this round's malformed drawing lines, dropped while the rest ran
         self.misses: list[str] = []         # this round's strokes that left no ink (told to the model, round goes on)
 
     def _clip(self) -> str:
@@ -902,6 +909,11 @@ class Lean:
                 self.ex._note_step(model_sec, 0.0, 0, note=answer[:200])
                 self.notes.append(f"yalın el vazgeçti: {fail.text[:200]}")
                 return None
+            skipped = [b[len(SKIPPED):] for b in bad if b.startswith(SKIPPED)]
+            self.skipped = skipped
+            bad = [b for b in bad if not b.startswith(SKIPPED)]
+            if skipped and not bad and not any(c.op == "drag" for c in cmds):
+                bad = skipped                        # nothing left to draw: the round is the model's to rewrite
             if bad:
                 self.ex._note_step(model_sec, 0.0, 0, note=answer[:200])
                 self.notes.append(f"yalın el {_round + 1}. tur: okunamayan satırlar: " + " / ".join(bad[:3])[:300])
@@ -980,6 +992,8 @@ class Lean:
                        "kaydet). Açıklama yazma, yalnız satırlar.")
             else:
                 why = outcome or ("kontrol tutmadı: " + "; ".join(facts) if checks else "kanıtlayan bir `check` yazmadın")
+            if self.skipped:
+                why = "Şu satırlar okunamadı, atlandı (geri kalanı çalıştı): " + "; ".join(self.skipped)[:300] + ". " + why
             if self.misses:
                 why = (f"Şu sürüklemeler iz bırakmadı (kutu düz mü, araç seçili mi?): {'; '.join(self.misses)[:300]}. "
                        + why)
