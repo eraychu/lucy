@@ -179,7 +179,9 @@ def streamed_status() -> None:
     with _LOCK:
         if _t0 is None:
             return
-        _marks.pop("first_sentence_at_ms", None)
+        said_at = _marks.pop("first_sentence_at_ms", None)
+        if said_at is not None and _marks.get("answer_audio_at_ms", -1) >= said_at:
+            _marks.pop("answer_audio_at_ms")   # that "answer" sound was this status line too (several narrated rounds)
         if "first_audio_at_ms" not in _marks:
             _status_pending = True   # its sound has not started yet: the next sound is that line
         elif _meta.get("first_audio_kind") == "answer":

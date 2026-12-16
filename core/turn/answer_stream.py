@@ -22,32 +22,84 @@ from typing import Any, Callable
 from core.jarvis_log import swallowed as _swallowed
 
 
-def create(client: Any, request: dict, sink: Callable[[str], Any] | None = None, cancel_event=None) -> tuple[Any, list]:
-    """One tool-loop request -> (response, sentences voiced). `sink` None -> the plain call, nothing voiced."""
+def create(client: Any, request: dict, sink: Callable[[str], Any] | None = None, cancel_event=None,
+           stop: Callable[[], bool] | None = None) -> tuple[Any, list]:
+    """One tool-loop request -> (response, sentences voiced). `sink` None -> the plain call, nothing voiced. `stop`: an
+    emergency stop (ESC) asked while the stream is read; reading ends at once, like a cancel."""
     if sink is None:
         return client.chat.completions.create(**request), []
     stream = client.chat.completions.create(**request, stream=True)
     if hasattr(stream, "choices"):   # a client that answers whole (test doubles, a provider without streams)
         return stream, []
-    voiced: list[str] = []
+    voice = _Voice(sink)
+
+    def halted() -> bool:
+        return bool((cancel_event is not None and cancel_event.is_set()) or (stop is not None and stop()))
+
     try:
-        resp, finished = _consume(stream, sink, cancel_event, voiced)
+        resp, finished, was_halted = _consume(stream, voice, halted)
     finally:
         _close(stream)
     if finished and resp.choices[0].finish_reason == "content_filter":
         return resp, []   # a refusal has no words: the loop's own retry answers, and that answer is voiced by its path
-    if finished or (cancel_event is not None and cancel_event.is_set()):
-        return resp, voiced
+    if finished or was_halted:
+        return resp, voice.said
     # The stream broke before its end (the gateway does not retry a stream that already gave words): the plain call keeps
-    # the round whole, else a half reply would read as her final answer and a lost tool call as a job left undone. What
-    # was already heard stays heard (like a status line); the new reply is voiced by the loop's own path.
-    _note(f"akış yarıda kesildi ({len(voiced)} cümle söylenmişti): tur akışsız yeniden istendi")
-    return client.chat.completions.create(**request), []
+    # the round whole, else a half reply would read as her final answer and a lost tool call as a job left undone.
+    _note(f"akış yarıda kesildi ({len(voice.said)} cümle söylenmişti): tur akışsız yeniden istendi")
+    if not voice.said:
+        return client.chat.completions.create(**request), []
+    return _go_on(client, request, voice)
 
 
-def _consume(stream, sink, cancel_event, voiced: list) -> tuple[Any, bool]:
-    from core.brain import _PARTIAL_DSML_TAIL_RE, _SENTENCE_SPLIT_RE, _SES_KACAK_SINIRI
+def _go_on(client: Any, request: dict, voice: "_Voice") -> tuple[Any, list]:
+    """A broken stream after some sentences were heard: the retry knows what Eray already heard and writes only the rest,
+    and only the rest is said (review 12-16: the whole answer was heard a second time). A sentence it repeats anyway is
+    not said again; the round's text is what was heard plus the rest."""
+    from core.brain import _SENTENCE_SPLIT_RE
     from core.brain_util import _clean_dsml_leak, tool_markup_start
+
+    heard = " ".join(voice.said)
+    note = {"role": "system", "content": (
+        f"[AKIŞ KESİLDİ] Bu cevabının şu kısmını Eray zaten duydu: «{heard}». Onu tekrar yazma; kaldığın yerden "
+        "devam et (araç gerekiyorsa çağır).")}
+    resp = client.chat.completions.create(**dict(request, messages=list(request["messages"]) + [note]))
+    msg = resp.choices[0].message
+    before = set(voice.said)
+    new = " ".join(p.strip() for p in _SENTENCE_SPLIT_RE.split(msg.content or "")
+                   if p.strip() and _clean_dsml_leak(p) not in before)   # a sentence it repeats anyway is not said again
+    cut = tool_markup_start(new)
+    for part in _SENTENCE_SPLIT_RE.split(new[:cut] if cut >= 0 else new):
+        voice.say(part)
+    msg.content = f"{heard} {new}".strip()
+    return resp, voice.said
+
+
+class _Voice:
+    """What a round said aloud: sentence by sentence to the sink, cleaned, under the voice's runaway fuse."""
+
+    def __init__(self, sink: Callable[[str], Any]):
+        self.sink, self.open, self.size = sink, True, 0
+        self.said: list[str] = []
+
+    def say(self, part: str) -> None:
+        from core.brain import _SES_KACAK_SINIRI
+        from core.brain_util import _clean_dsml_leak
+
+        clean = _clean_dsml_leak(part)
+        if not clean or not self.open:
+            return
+        if self.size + len(clean) > _SES_KACAK_SINIRI:   # the voice's runaway fuse (as `_voice_short`): text stays, voice stops
+            self.open = False
+            return
+        self.size += len(clean)
+        self.sink(clean)
+        self.said.append(clean)
+
+
+def _consume(stream, voice: _Voice, halted: Callable[[], bool]) -> tuple[Any, bool, bool]:
+    from core.brain import _PARTIAL_DSML_TAIL_RE, _SENTENCE_SPLIT_RE
+    from core.brain_util import tool_markup_start
 
     text: list[str] = []
     reasoning: list[str] = []
@@ -55,24 +107,12 @@ def _consume(stream, sink, cancel_event, voiced: list) -> tuple[Any, bool]:
     finish = None
     meta = {"id": "chatcmpl-stream", "model": "", "created": 0}
     buf = ""
-    open_ = True          # still voicing: no call written as text, no cancel, under the runaway fuse
-    size = 0
-
-    def say(part: str) -> None:
-        nonlocal size, open_
-        clean = _clean_dsml_leak(part)
-        if not clean:
-            return
-        if size + len(clean) > _SES_KACAK_SINIRI:   # the voice's runaway fuse (as `_voice_short`): text stays, voice stops
-            open_ = False
-            return
-        size += len(clean)
-        sink(clean)
-        voiced.append(clean)
+    stopped = False
 
     for chunk in stream:
-        if cancel_event is not None and cancel_event.is_set():
-            break   # stopped: the loop ends the turn right after; nothing more is read or said
+        if halted():
+            stopped = True
+            break   # stopped (cancel / ESC): the loop ends the turn right after; nothing more is read or said
         meta.update({k: getattr(chunk, k) for k in ("id", "model", "created") if getattr(chunk, k, None)})
         if not chunk.choices:
             continue
@@ -90,29 +130,30 @@ def _consume(stream, sink, cancel_event, voiced: list) -> tuple[Any, bool]:
         if not piece:
             continue
         text.append(piece)
-        if not open_:
+        if not voice.open:
             continue
         buf += piece
-        if tool_markup_start(buf) >= 0:   # a call written as text: the words before it stand, nothing after is said
-            for part in _SENTENCE_SPLIT_RE.split(buf):
-                say(part)
-            buf, open_ = "", False
+        cut = tool_markup_start(buf)
+        if cut >= 0:   # a call written as text: the words before it stand, nothing of the markup or after is said
+            for part in _SENTENCE_SPLIT_RE.split(buf[:cut]):
+                voice.say(part)
+            buf, voice.open = "", False
             continue
         if _PARTIAL_DSML_TAIL_RE.search(buf):
             continue
         parts = _SENTENCE_SPLIT_RE.split(buf)
         for part in parts[:-1]:
-            say(part)
+            voice.say(part)
         buf = parts[-1]
-    if open_ and buf and finish is not None and not (cancel_event is not None and cancel_event.is_set()):
-        say(buf)   # the last sentence of a whole reply (a stream that broke off never says its half sentence)
+    if buf and finish is not None and not stopped:
+        voice.say(buf)   # the last sentence of a whole reply (a stream that broke off never says its half sentence)
     content = "" if finish == "content_filter" else "".join(text)   # a refusal has no words (as the plain call)
     message: dict = {"role": "assistant", "content": content}
     if calls:
         message["tool_calls"] = [calls[i] for i in sorted(calls)]
     if reasoning:
         message["reasoning_content"] = "".join(reasoning)   # providers that think aloud want it back with the calls
-    return _completion(meta, message, finish), finish is not None
+    return _completion(meta, message, finish), finish is not None, stopped
 
 
 def _add_call(calls: dict, tc) -> None:

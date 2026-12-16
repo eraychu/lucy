@@ -51,6 +51,8 @@ from mind.turn_control import (
 
 # Lucy'nin son cümlesi soruysa bu süre içinde gelen "evet/tamam" bir CEVAPTIR.
 ANSWER_WINDOW_SEC = 180.0
+# A work turn's next line waits at most this long for the line she is saying (a stream never cuts her own line).
+LINE_QUEUE_SEC = 12.0
 
 
 def _end_of_speech_sec() -> float:
@@ -1021,6 +1023,8 @@ def run_voice_mode(jarvis):
                     state["pending_sentences"].append(sentence)
                 return
             if not state["streamed"]:
+                if mode["tool"]:
+                    _after_current_line()   # a work turn's lines queue: a new stream never cuts her status line
                 # Kullanıcı konuşuyorsa akış başlamaz (False); cümleyi kaybetme,
                 # sonraki cümlede akış açılınca biriktirilenleri sırayla gönder.
                 if speaker.start_stream(composed_at=turn_decision.get("t0")) is False:   # canli_soz: she composed at the turn's start
@@ -1032,6 +1036,14 @@ def run_voice_mode(jarvis):
                 for item in pending:
                     speaker.push_stream(item)
             speaker.push_stream(sentence)
+
+        def _after_current_line(limit=LINE_QUEUE_SEC):
+            """A work turn: the line she is saying (a status line from `on_progress`, or a narrated round whose stream ended at
+            the tool start) is finished before the next stream opens: `start_stream` stops what plays (review 12-16: "Spotify'ı
+            açı—" then "Açtım."). Bounded; a stop or a barge-in ends the wait (the barge path owns what follows)."""
+            end = time.monotonic() + limit
+            while speaker.is_speaking() and time.monotonic() < end and not cancel_event.is_set() and not barge_state.halted:
+                time.sleep(0.05)
 
         def _turn_is_hers():
             """The gate without a sentence: a reply that is only body tags has no sentence to ask it (`_wrap_directives`)."""
@@ -1056,6 +1068,9 @@ def run_voice_mode(jarvis):
                 s for s in (state["resume_tail"] + state["pending_sentences"])
                 if s and s.strip()
             ]
+            # Sentences held after a work turn's status stream closed are its next words (its answer, or a later round's
+            # line): once replayed below they are what she said, and the caller must not voice the answer again.
+            after_close = any(s and s.strip() for s in state["pending_sentences"])
             state["resume_tail"].clear()
             state["pending_sentences"].clear()
             state["cut"], state["heard"] = None, []
@@ -1092,7 +1107,7 @@ def run_voice_mode(jarvis):
                 state["cut"], state["heard"] = (dict(intr, remaining=""), heard) if heard else (None, [])
                 return False
             barge_state.resume("kesilen cevap sürdürüldü")
-            if not mode["tool"]:   # a cut status line of a work turn is not its answer: the answer is still voiced after
+            if not mode["tool"] or after_close:   # a cut status line alone is not a work turn's answer: that is voiced after
                 state["streamed"] = True
             state["resumed"] = True
             if heard:

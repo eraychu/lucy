@@ -1237,6 +1237,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         from core.turn.claim_check import ToolLaneClaims
         claim_guard = ToolLaneClaims()   # L1: the final answer must not claim an action no tool did this turn
         markup_nudged = False   # a tool call written as text gets one real-call round per turn (2026-12-15)
+        _said_before = []   # words of a call-written-as-text round already heard: its nudge round is not voiced again
         send_tools = bool(needs_tools and tool_defs)
         tool_statuses = []   # T14-lite: per-call result status (a skill is saved only from a verified turn)
         tool_images = {}     # tool call id -> pictures its tool handed to this loop (screen looks, core/turn/eyes.py)
@@ -1298,16 +1299,20 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                     _lat_mark("llm_call")
                     # Heard as it is written (answer_stream) only where nothing needs the whole text first: a tool ran (no
                     # claim review) and the critic would not hold the answer for its verdict (peek: no side effect).
-                    _voice = on_sentence is not None and tool_call_count > _pre_calls and _critic_gate(
+                    _voice = on_sentence is not None and not _said_before and tool_call_count > _pre_calls and _critic_gate(
                         self, tool_call_count, used_tool_names, _is_cancelled(), skip_critic, fast_lane, needs_tools,
                         anlam_box, turn_calls, claim_guard.corrections, peek=True) != "run"
-                    response, _heard = _answer_stream.create(self.client, request, on_sentence if _voice else None,
-                                                             cancel_event)
+                    response, _heard = _answer_stream.create(   # stop: ESC read while the round streams (it sets the mark)
+                        self.client, request, on_sentence if _voice else None, cancel_event,
+                        stop=lambda: esc_triggered.is_set() or (_is_esc_pressed() and not esc_triggered.set()))
                     _lat_mark("llm_first_done")
                 assistant_message = response.choices[0].message
 
                 if _is_cancelled():
                     answer = CANCEL_LINE
+                    break
+                if esc_triggered.is_set():   # pressed while the round was heard: no more of it, no tool of it runs
+                    answer = _say_fact(_ESC_FACT)
                     break
 
                 # Closed round (fuse stopped / prefetch answered): a stray tool call is not run; its words stand.
@@ -1315,6 +1320,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                     raw_text = assistant_message.content or ""
                     if can_use_tools and not tools_closed and not markup_nudged and _text_call.written(raw_text):
                         markup_nudged = True   # a call written as text ran nothing: one real-call round (text_call)
+                        _said_before = list(_heard)
                         _text_call.nudge(messages, raw_text)
                         continue
                     answer = _clean_dsml_leak(raw_text)
@@ -1352,7 +1358,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                     watcher = threading.Thread(target=_watch_esc, daemon=True)
                     watcher.start()
 
-                if on_progress is not None and assistant_message.content and not _heard:   # heard: it was the status line
+                if on_progress is not None and assistant_message.content and not (_heard or _said_before):   # heard: said
                     prog = _clean_dsml_leak(assistant_message.content)
                     if prog:
                         _set_status(prog)
@@ -1362,6 +1368,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                             _swallowed()
 
                 messages.append(assistant_message.model_dump(exclude_none=True))
+                _said_before = []
 
                 def _run_one_tc(tc):
                     while pause_event is not None and pause_event.is_set():
