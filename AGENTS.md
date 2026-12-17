@@ -34,9 +34,10 @@ that bar that you can land, propose bolder designs when you see them, and say wh
 - Commit each finished slice; push only when Eray asks.
 
 ## Practical
-- Codex owns architecture, delegation, integration and final verification. Delegate independent implementation
-  and investigation to subagents, including memory work. Use medium reasoning by default and reserve high reasoning for tasks that
-  need it. Prefer a relevant installed plugin. Check earlier claims against real behavior.
+- Codex owns architecture, integration and final verification. Internal Codex subagents are off by default.
+  Before using one, explain why, estimate quota use and get Eray's approval. Use DeepSeek 1214 via
+  `python C:\Users\Eraychu\.codex\scripts\dsh_run.py --cwd <folder> --title "<title>"` for scoped implementation
+  and tests. Check earlier claims against real behavior. Never terminate the desktop app by process name.
 - Batch tests by risk. Prefer a direct result check and focused regressions over repeating the suite after every edit.
   Keep the full gate for locked-core changes. Read the actual output.
 - Fast local checks for computer use are `python tests/browser_settle_test.py --bench` (isolated Playwright)
