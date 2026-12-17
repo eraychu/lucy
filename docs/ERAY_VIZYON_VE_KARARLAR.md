@@ -79,6 +79,13 @@ ships every session, and asks him only about his taste, his money, his red lines
   tabs don't pile up; a verified single-step local job needs no reviewer round.
 
 ## 2. What he wants now, and in which order
+- **Daily use (2026-12-18, current order).** Eray asked to record the following priorities. Weights guide development effort, not completion estimates or fixed quotas. Start with conversation and understanding, one focused goal per session.
+  1. **Conversation and reasoning (30%).** Understand intent, humor, implications and mood. Speak naturally, remember relevant context, keep a consistent personality and disagree when warranted.
+  2. **Computer work (25%).** Beat manual work on everyday tasks such as research, installs, Windows and game settings, files and multi-app workflows. Recover from errors and verify results.
+  3. **Real-time voice (20%).** Listen while working, prepare safely during speech, respond quickly, handle interruptions and recognize Turkish accurately.
+  4. **Screen awareness (10%).** Follow changes and understand what “why did this happen?” refers to without a full explanation.
+  5. **Long-term memory (10%).** Distinguish lasting preferences from temporary situations, resume projects and correct mistaken memories.
+  6. **Visual presence (5%).** Natural gaze, expressions, transitions and speech-aligned movement. Unity remains parked until Eray asks.
 - **12-14 order:** (1) real conversation — smart, logical, lively, remembers, never nonsense ("bazen düz bi sohbet
   botundan bile daha kötü konuşuyor" — sometimes worse than a plain chatbot); (2) an assistant that really does his
   work, without approvals. His daily asks: internet info, files/folders, installs, settings, game settings, window

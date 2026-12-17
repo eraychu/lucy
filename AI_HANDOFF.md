@@ -5,6 +5,9 @@
 > (body details: Unity demo, physics bench, mocap).
 
 ## Opening move for the next session
+**2026-12-18 — Next session: conversation and understanding.** Eray wants Lucy to be worth opening every day, even without a task. See the six priorities in `docs/ERAY_VIZYON_VE_KARARLAR.md` §2. Focus on one goal. Compare natural Turkish multi-turn dialogue before and after, including corrections, humor, disagreement and accurate recall. Fix the most consequential observed failures. Use sanitized fixtures for Deploy 1214. Keep private data local. Unity stays parked.
+
+## Previous voice work
 **2026-12-18 — Local Turkish speech latency.** No push. Keep the previous Thin Core verdict, approval, cancellation and verification gates.
 
 - 16 kHz mono, 30 ms frames, RMS onset and echo-aware ducking. A pause starts one discardable local decode after 420–550 ms, adjusted for earlier gaps. A 240 ms prototype wasted a decode on a 390 ms clause break. Every resumed voiced frame revokes the snapshot. Keep listening up to 600 ms beyond the configured silence while the decoder is busy. Only a settled result supplies text and confidence to the existing filters and continuation path. Worker failure retries synchronously. `JARVIS_LOCAL_OVERLAP=0` restores serial decoding and default CPU threads. Groq still takes precedence if configured. No extra remote requests.
