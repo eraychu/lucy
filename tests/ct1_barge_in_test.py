@@ -553,7 +553,50 @@ def kelime_kapisi_yok():
     check(not found, f"kelime kalıbı bulundu: {found}")
 
 
+def pause_revision():
+    """A pause permits local work only. One new voiced frame revokes the snapshot."""
+    from unittest.mock import patch
+
+    class Immediate:
+        def __init__(self, decode):
+            self.value = decode()
+
+        def done(self):
+            return True
+
+        def result(self):
+            return self.value
+
+    for remote in (False, True):
+        clock = _Clock()
+        frames = (_frames(0.04, 22) + _frames(0.001, 20)
+                  + _frames(0.08, 28) + _frames(0.001, 65))
+        li = _listener(frames, clock)
+        li._local_overlap = True
+        li._preview = None
+        li.groq_api_key = "stub" if remote else ""
+        li.prompt_hint_fn = None
+        li.last_confidence = None
+        calls = []
+
+        def decode(audio, prompt):
+            calls.append(float(audio.max()))
+            return ("son" if calls[-1] > 0.06 else "ilk", {"avg_logprob": -0.2})
+
+        li._decode_local = decode
+        with patch.object(L, "PauseDecode", Immediate), patch.object(L, "time", clock):
+            seg = li._capture_segment(drain_before=False, silence_duration=0.95)
+        check(li.last_confidence is None, "no provisional confidence published")
+        if remote:
+            check(not calls and li._settled is None, "no speculative remote request")
+        else:
+            check(len(calls) == 2 and calls[0] < 0.06, "two distinct snapshots")
+            check(li._finish_segment(seg) == "son" and len(calls) == 2, "only final snapshot consumed once")
+            check(li._settled is None, "no carry to next utterance")
+
+
 def main():
+    pause_revision()
     olcum_kok_neden()
     yumusak_ses_kisar()
     kisinca_tetik_gelir()

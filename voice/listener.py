@@ -4,6 +4,7 @@ from core import mic_switch   # Eray's microphone switch (2026-11-29): OFF = not
 from core import liveness   # slice 6h: the voice loop stamps a heartbeat the watchdog reads
 from collections import deque
 import io
+import os
 import queue
 import re
 import threading
@@ -20,6 +21,7 @@ import numpy as np
 import sounddevice as sd
 
 from config.settings import GROQ_API_KEY, GROQ_WHISPER_MODEL
+from voice.overlap import PauseDecode
 
 
 SAMPLE_RATE = 16000
@@ -393,6 +395,9 @@ class JarvisListener:
         self.groq_api_key = groq_api_key or GROQ_API_KEY
         self.groq_model = groq_model or GROQ_WHISPER_MODEL
         self._local_model = None
+        self._preview = None
+        self._settled = None
+        self._local_overlap = os.getenv("JARVIS_LOCAL_OVERLAP", "1") != "0"
 
         self.ambient_rms = 0.003
         self.speech_threshold = 0.0065
@@ -604,6 +609,7 @@ class JarvisListener:
                 self.model_size,
                 device=self.device,
                 compute_type=self.compute_type,
+                cpu_threads=6 if self._local_overlap and self.device == "cpu" else 0,
             )
             print("Yerel ses tanıma hazır.")
         return self._local_model
@@ -686,6 +692,23 @@ class JarvisListener:
             except Exception as error:
                 print(f"\nSES UYARISI (Groq) > {error}")
 
+        text, self.last_confidence = self._decode_local(audio, prompt)
+        return text
+
+    def _finish_segment(self, audio):
+        settled, self._settled = self._settled, None
+        if settled is None:
+            return self._transcribe_audio(audio)
+        self._preview = None
+        decoded = settled.result()
+        if mic_switch.is_off() or self._stop_event.is_set():
+            return ""
+        if decoded is None:
+            return self._transcribe_audio(audio)
+        text, self.last_confidence = decoded
+        return text
+
+    def _decode_local(self, audio, prompt):
         model = self._get_local_model()
         segments, _ = model.transcribe(
             audio,
@@ -696,8 +719,8 @@ class JarvisListener:
             initial_prompt=prompt,
         )
         seg_list = list(segments)
-        self.last_confidence = _summarize_confidence(seg_list)
-        return " ".join(seg.text.strip() for seg in seg_list if not _segment_is_noise(seg)).strip()
+        text = " ".join(seg.text.strip() for seg in seg_list if not _segment_is_noise(seg)).strip()
+        return text, _summarize_confidence(seg_list)
 
     def calibrate(self, duration=0.7):
         self._ensure_stream()
@@ -738,6 +761,11 @@ class JarvisListener:
         if drain_before:
             self._drain_old_frames(keep_last=drain_keep)
 
+        self._settled = None
+        preview = None
+        # Keep a 390 ms clause break in the Turkish fixture below the speculation threshold.
+        pause_delay = 0.42
+        overlap = getattr(self, "_local_overlap", False) and not self.groq_api_key
         pre_roll = deque(maxlen=18)
         recorded = []
         triggered = False
@@ -941,13 +969,29 @@ class JarvisListener:
                                 return seg
                 else:
                     recorded.append(frame)
+                    quiet = now - last_voice_time
                     if rms >= continue_threshold:
+                        # Keep all audio but revoke the hypothesis on every resumed frame.
+                        preview = None
+                        pause_delay = max(pause_delay, min(0.55, quiet + 0.06))
                         last_voice_time = now
                         active_speech_frames += 1
+                    elif (overlap and preview is None and active_speech_frames >= 5
+                          and pause_delay <= quiet < silence_duration
+                          and (self._preview is None or self._preview.done())):
+                        snapshot = np.concatenate(recorded).astype(np.float32)
+                        prompt = self._build_prompt()
+                        preview = PauseDecode(lambda a=snapshot, p=prompt: self._decode_local(a, p))
+                        self._preview = preview
 
-                    if (now - last_voice_time) >= silence_duration:
+                    # While decoding, still listen for revisions instead of committing
+                    # a clipped turn. Never wait past the normal recording cap.
+                    if (now - last_voice_time >= silence_duration
+                            and (preview is None or preview.done() or quiet >= silence_duration + 0.6)):
+                        self._settled = preview
                         break
                     if (now - speech_start_time) >= max_record_seconds:
+                        self._settled = preview
                         break
         finally:
             if hint_on:
@@ -991,6 +1035,7 @@ class JarvisListener:
         self.last_voice_turn_id = None
         self._last_voice_end = 0.0
         self._capture_end_at = None
+        self._settled = None
         try:
             seg = self._capture_segment(
                 timeout=timeout,
@@ -1017,7 +1062,11 @@ class JarvisListener:
             return None
 
         t0 = time.monotonic()
-        text = self._transcribe_audio(seg)
+        preview = self._settled
+        text = self._finish_segment(seg)
+        if mic_switch.is_off():
+            self._release_stream()
+            return None
         conf = self.last_confidence or {}
         if (_is_hallucination(text) and not self._is_confident_soft(text)) \
                 or _is_hint_echo(text, getattr(self, "_last_hint", "")):
@@ -1059,7 +1108,7 @@ class JarvisListener:
                 if cont_seg is None or isinstance(cont_seg, str):
                     break
 
-                cont_text = self._transcribe_audio(cont_seg)
+                cont_text = self._finish_segment(cont_seg)
                 if not _is_hallucination(cont_text) and not _is_hint_echo(cont_text, getattr(self, "_last_hint", "")):
                     text = (text.rstrip(".… ") + " " + cont_text).strip()
                 else:
@@ -1096,6 +1145,9 @@ class JarvisListener:
                 if cap_end is not None:
                     latency.record("stt_endpoint", max(0.0, cap_end - speech_end) * 1000)
                 latency.record("stt_transcribe", (time.monotonic() - t0) * 1000)
+                if preview is not None and preview.started >= speech_end:
+                    latency.record("stt_preview", preview.elapsed_ms)
+                    latency.record("stt_preview_start", (preview.started - speech_end) * 1000)
             except Exception:
                 _swallowed()
         return text

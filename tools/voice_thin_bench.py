@@ -1,6 +1,6 @@
 """One isolated Turkish WAV through run_voice_mode. Windows TTS, silent mixer, Deploy 1214 only.
 
-Run in a fresh process with python -m tools.voice_thin_bench --run [--correct | --interrupt].
+Run in a fresh process with python -m tools.voice_thin_bench --run [--correct | --interrupt | --chat | --aside].
 The second WAV arrives during planning or playback respectively. No server, desktop input,
 real microphone, data seed or cloud TTS. Times include the local synthesizer's process startup.
 """
@@ -27,7 +27,7 @@ def synth(folder, text):
     return folder / (key + ".wav")
 
 
-def run(correct=False, interrupt=False):
+def run(correct=False, interrupt=False, chat=False, aside=False):
     root = Path(tempfile.mkdtemp(prefix="lucy_voice_wav_"))
     from tools import intel_eval, latency_pair, voice_harness, work_eval
     if voice_harness.blockers():
@@ -75,8 +75,12 @@ def run(correct=False, interrupt=False):
     loop.pop_remote_command = lambda: None
     omni_watch.start = lambda **kw: True
     inner_monologue.start = safety_shield.start_global_killswitch = lambda *a, **kw: None
-    wav = synth(root, "Lusi, masaüstünde bir metin dosyası oluştur. İçine sadece mavi kalem yaz.")
-    audio = fake_mic.load_wav(wav)
+    phrase = "Lusi, masaüstünde bir metin dosyası oluştur. İçine sadece mavi kalem yaz."
+    if chat:
+        phrase = "Lusi, nasılsın?"
+    if aside:
+        phrase = "Ali, sen pencereyi açar mısın? Ben birazdan geliyorum."
+    audio = fake_mic.load_wav(synth(root, phrase))
     extra = None
     if correct or interrupt:
         phrase = ("Hayır, mavi kalem yerine sadece kırmızı kalem yaz." if correct
@@ -114,6 +118,8 @@ def run(correct=False, interrupt=False):
     def ask(*a, **kw):
         result = original_ask(*a, **kw)
         times.setdefault("answer", time.monotonic())
+        if aside and result:
+            times.setdefault("nonempty_answer", time.monotonic())
         return result
 
     def observe():
@@ -133,6 +139,8 @@ def run(correct=False, interrupt=False):
         if "feed" not in times:
             times["feed"] = time.monotonic()
             fake_mic.FEED.push(audio, "write", lead_sec=0.35)
+        elif aside and "stt" in times and time.monotonic() - times["stt"] > 12:
+            raise KeyboardInterrupt
         elif time.monotonic() - times["feed"] > 70 or (
                 "answer" in times and "audio" in times and not kw.get("abort_event")
                 and not kw["is_speaking_fn"]() and (extra is None or "extra_stt" in times)):
@@ -174,6 +182,12 @@ def run(correct=False, interrupt=False):
                     for i, clip in enumerate(normalized))
     print("VOICE_RESULT", json.dumps(dict(ms=metrics, audio_starts=len(clips), stale=stale,
                                          writes=len(writes), duplicate=duplicate)))
+    if aside:
+        # ask() also completes for a silent verdict. Check its output, not just its return time.
+        return 0 if ("stt" in times and not clips and not intel_eval.REC.tools
+                     and "nonempty_answer" not in times and "answer" in times) else 1
+    if chat:
+        return 0 if {"audio", "answer", "stt"} <= times.keys() and not duplicate and not intel_eval.REC.tools else 1
     required = {"audio", "answer", "stt", "verified"}
     if extra is not None:
         required.update({"barge", "extra_stt"})
@@ -183,6 +197,7 @@ def run(correct=False, interrupt=False):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] not in (["--run"], ["--run", "--correct"], ["--run", "--interrupt"]) or os.getenv("LUCY_DEV_PAID") != "1":
+    options = ([], ["--correct"], ["--interrupt"], ["--chat"], ["--aside"])
+    if sys.argv[1:2] != ["--run"] or sys.argv[2:] not in options or os.getenv("LUCY_DEV_PAID") != "1":
         raise SystemExit("Requires --run and explicit Deploy opt-in")
-    raise SystemExit(run("--correct" in sys.argv, "--interrupt" in sys.argv))
+    raise SystemExit(run("--correct" in sys.argv, "--interrupt" in sys.argv, "--chat" in sys.argv, "--aside" in sys.argv))

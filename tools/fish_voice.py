@@ -68,6 +68,12 @@ def _http() -> httpx.Client:
         return _client
 
 
+def prepare_client() -> None:
+    """Build the local HTTP pool and TLS context. No request or synthesis."""
+    if available():
+        _http()
+
+
 def _auth() -> dict:
     return {"Authorization": f"Bearer {FISH_API_KEY}"}
 

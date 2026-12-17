@@ -474,6 +474,14 @@ def _log_tts_mode():
         if not fish_voice.available():
             print("[SES] Fish anahtarı yok — Cartesia kullanılacak.")
             return
+
+        def prepare():
+            try:
+                fish_voice.prepare_client()
+            except (OSError, RuntimeError, ValueError):
+                _swallowed()
+
+        threading.Thread(target=prepare, daemon=True, name="fish-prepare").start()
         vid = fish_voice.voice_id()
         if vid:
             print(f"[SES] Fish klonu aktif: {vid[:10]}…")
