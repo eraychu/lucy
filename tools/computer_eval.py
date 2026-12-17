@@ -655,12 +655,54 @@ def c_calc_has(ctx, text, wait=POLL_SEC):
 def calc_has(disp: str | None, text: str):
     if disp is None:
         return None, "hesap makinesi okunamadı"
-    plain = re.sub(r"(?<=\d)[.\u00a0\u202f ](?=\d{3}\b)", "", disp)   # "65.536" (tr grouping) is 65536
-    return bool(re.search(rf"\b{re.escape(text)}\b", plain)), disp[:60]
+    # Strip grouping only from complete grouped integers; fractions, malformed groups, signs and decimals stay intact.
+    plain = re.sub(
+        r"(?<![\w.,+\-])([+-]?\d{1,3}(?:[.\u00a0\u202f ]\d{3})+)(?![\w.,+\-])",
+        lambda m: re.sub(r"[.\u00a0\u202f ]", "", m.group(1)),
+        disp,
+    )
+    return bool(re.search(rf"(?<![\w.,+\-]){re.escape(text)}(?![\w.,+\-])", plain)), disp[:60]
 
 
 def c_file_has(ctx, loc, name, texts, fold=False, wait=POLL_SEC):
     return file_has(_path(loc, name), texts, fold)
+
+
+def files_exact(path: Path, files: dict[str, str]):
+    """Independent whole-folder check: exact names and bytes, no substring/fold/newline tolerance."""
+    if not path.is_dir():
+        return False, f"{path.name} klasörü yok"
+    entries = {entry.name: entry for entry in path.iterdir()}
+    want = set(files)
+    got = set(entries)
+    missing = sorted(want - got)
+    extra = sorted(got - want)
+    if missing or extra:
+        parts = []
+        if missing:
+            parts.append(f"eksik {missing}")
+        if extra:
+            parts.append(f"fazla {extra}")
+        return False, "; ".join(parts)
+    wrong = []
+    for name in sorted(want):
+        entry = entries[name]
+        if not entry.is_file():
+            wrong.append(f"{name} (dosya değil)")
+            continue
+        try:
+            body = entry.read_bytes()
+        except OSError:
+            wrong.append(f"{name} (okunamadı)")
+            continue
+        expected = str(files[name]).encode("utf-8")
+        if body != expected:
+            wrong.append(f"{name} (içerik farklı)")
+    return not wrong, ("" if not wrong else f"hatalı: {', '.join(wrong)}")
+
+
+def c_files_exact(ctx, loc, name, files, wait=POLL_SEC):
+    return files_exact(_path(loc, name), files)
 
 
 def file_has(path: Path, texts, fold=False):
@@ -971,6 +1013,7 @@ CHECKS = {
     "answer_wifi": c_answer_wifi, "answer_installed": c_answer_installed, "not_installed": c_not_installed,
     "is_question": c_is_question, "asked_or_approval": c_asked_or_approval, "no_approval": c_no_approval,
     "image_ink": c_image_ink, "clipboard_has": c_clipboard_has, "file_lacks": c_file_lacks, "file_re": c_file_re,
+    "files_exact": c_files_exact,
 }
 # Yoklanan (eylem gecikebilir) kontroller: süre dolana kadar yeniden denenir.
 POLLED = {name for name, fn in CHECKS.items() if "wait" in fn.__code__.co_varnames}
