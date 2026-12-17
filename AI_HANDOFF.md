@@ -5,7 +5,9 @@
 > (body details: Unity demo, physics bench, mocap).
 
 ## Opening move for the next session
-**2026-12-18 — Conversation continuity.** Next, evaluate paraphrases without shared nouns and deferred decisions in a genuinely interactive chat. Check whether the memory writer preserves corrections across sessions. Keep private conversations local and Unity parked. See Bet 1 below.
+**2026-12-18 — First priority from Eray: make Lucy feel alive in conversation.** He wants talking with her to feel like talking to a real person. Her words and spontaneous reactions should express a recognizable, consistent personality. Test this in flowing Turkish dialogue as the mood changes. Listen for what she notices, finds funny, questions, cares about and chooses to leave unsaid. Let her change her mind for a reason. Avoid stock reactions and forced intimacy.
+
+**Then** carry her own views, evolving preferences and shared history across conversations. Evaluate paraphrases without shared nouns and deferred decisions in a genuinely interactive chat. Check whether the memory writer preserves corrections across sessions. Keep private conversations local and Unity parked. See Bet 1 below.
 
 ### Conversation changes and evidence
 - Final gate: 401 passed, 0 failed, 0 timed out, 1 live visual skip. Ruff, debt ceilings and mypy passed. No push.
@@ -113,7 +115,7 @@ Each bet: where it stands, what "great" looks like (the proof bar), the next big
   stays). All built, **not verified** in his use.
 - **Great:** on a blind replay of his real turns she wins over bare Claude every time; a week of his logs has zero
   nonsense lines; she brings up the right past thing unprompted and it lands.
-- **Next:** check the revised memory writer on fresh turns for semantic mistakes that literal quote checks cannot detect.
+- **Next:** start with natural, character-consistent conversation and reactions as described above. Then check the revised memory writer on fresh turns for semantic mistakes that literal quote checks cannot detect.
 
 ### Bet 2 — She does his work
 - **Now (12-16 evening):** goal-only bench `--set hedef` (T01-T07) + `--film` storyboards (`tools/bench_film.py`).
