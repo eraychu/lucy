@@ -8,6 +8,7 @@ import io
 import os
 import sys
 import tempfile
+import threading
 from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
@@ -217,6 +218,106 @@ def summary_and_cli():
     check([c["id"] for c in E.select("base", only="a01,B01")] == ["A01", "B01"], "--only seçimi")
 
 
+def typed_turn_paths_and_provenance():
+    """`_ask` typed yolu gerçek `_take_understanding` ile açar; kutu aynen beyne gider, provenance http korunur."""
+    from core import thin_core
+    from core.turn import lean_context, provenance
+    from mind import turn_control as tc
+    from perception import remote_input as RI
+    from tools import computer_eval as E
+
+    text = "merhaba"
+
+    class FakeJarvis:
+        def __init__(self):
+            self.box = None
+            self.yetki = None
+            self.staged_left = None
+
+        def ask(self, message, **kw):
+            from core.turn import tool_guard
+
+            tool_guard.begin_turn()            # beyin `ask` başında hazırlanan yetkiyi tüketir
+            self.box = kw.get("anlam_box")
+            self.yetki = provenance.current()
+            self.staged_left = provenance.take_staged()
+            return "tamam"
+
+    def check_provenance(fj, out, label):
+        check(not out.get("error"), f"{label}: hata olmamalı: {out}")
+        check(out.get("answer") == "tamam", f"{label}: cevap korunmalı: {out}")
+        check(fj.staged_left is None, f"{label}: staged yetki bir kez tüketilmeli")
+        y = fj.yetki
+        check(getattr(y, "kaynak", None) == "eray_istegi" and text in getattr(y, "istek", ""),
+              f"{label}: tur Eray'ın yetkisini taşımalı: {y!r}")
+        check(getattr(y, "kanal", None) == "http", f"{label}: http kanalı korunmalı: {y!r}")
+
+    real_channel_of = RI.channel_of
+    before_box = provenance.box()
+    before_yetki = provenance.current()
+    RI.reset_channels_for_tests()
+    try:
+        # Doğrudan (thin) typed kutu: `direct` girdisi turn_path'i thin_typed yapar.
+        direct_box = {"ev": threading.Event(), "anlam": None, "applied": [], "gorev_cevabi": [],
+                      "direct": lambda: None}
+        direct_box["ev"].set()
+        with patch.object(tc, "_take_understanding", wraps=tc._take_understanding) as take, \
+             patch.object(thin_core, "start_direct_turn", return_value=direct_box) as direct_turn, \
+             patch.object(tc, "_start_understanding",
+                          side_effect=AssertionError("doğrudan yolda çağrılmamalı")), \
+             patch.object(lean_context, "enabled", return_value=False), \
+             patch("perception.remote_input.channel_of", return_value="http") as channel_spy:
+            check(real_channel_of(text) == "ses", "doğrudan: önceki kanal durumu temiz olmalı")
+            fj = FakeJarvis()
+            out = E._ask(fj, text, None, [])
+            check(out.get("turn_path") == "thin_typed", f"doğrudan: turn_path thin_typed olmalı: {out}")
+            check(fj.box is direct_box, f"doğrudan: jarvis.ask aynı kutu nesnesini almalı: {out}")
+            check(take.call_count == 1 and take.call_args.args == ({}, text)
+                  and take.call_args.kwargs == {"typed": True},
+                  f"doğrudan: gerçek `_take_understanding({{}}, text, typed=True)` çağrılmalı: {take.call_args}")
+            check(direct_turn.call_count == 1 and direct_turn.call_args.args == (text,),
+                  f"doğrudan: thin_core.start_direct_turn metinle çağrılmalı: {direct_turn.call_args}")
+            check(channel_spy.call_count >= 1
+                  and all(c.args == (text,) for c in channel_spy.call_args_list),
+                  f"doğrudan: channel_of(text) çağrılmalı: {channel_spy.call_args_list}")
+            check(real_channel_of(text) == "http", "doğrudan: http kanalı kaydedilmeli")
+            check_provenance(fj, out, "doğrudan")
+            check(provenance.box() is before_box and provenance.current() is before_yetki,
+                  "doğrudan: provenance staged durumu ana iş parçacığına sızmamalı")
+
+        # Standart typed kutu: `direct` yoksa turn_path standard_typed olur.
+        RI.reset_channels_for_tests()
+        standard_box = {"ev": threading.Event(), "anlam": None, "applied": [], "gorev_cevabi": []}
+        standard_box["ev"].set()
+        with patch.object(tc, "_take_understanding", wraps=tc._take_understanding) as take, \
+             patch.object(thin_core, "start_direct_turn", return_value=None) as direct_turn, \
+             patch.object(tc, "_start_understanding", return_value=standard_box) as start, \
+             patch.object(lean_context, "enabled", return_value=False), \
+             patch("perception.remote_input.channel_of", return_value="http") as channel_spy:
+            check(real_channel_of(text) == "ses", "standart: önceki kanal durumu temiz olmalı")
+            fj = FakeJarvis()
+            out = E._ask(fj, text, None, [])
+            check(out.get("turn_path") == "standard_typed", f"standart: turn_path standard_typed olmalı: {out}")
+            check(fj.box is standard_box, f"standart: jarvis.ask aynı kutu nesnesini almalı: {out}")
+            check(take.call_count == 1 and take.call_args.args == ({}, text)
+                  and take.call_args.kwargs == {"typed": True},
+                  f"standart: gerçek `_take_understanding({{}}, text, typed=True)` çağrılmalı: {take.call_args}")
+            check(direct_turn.call_count == 1 and direct_turn.call_args.args == (text,),
+                  f"standart: thin_core.start_direct_turn metinle çağrılmalı: {direct_turn.call_args}")
+            check(start.call_count == 1 and start.call_args.args == (text,),
+                  f"standart: _start_understanding metinle çağrılmalı: {start.call_args}")
+            check(channel_spy.call_count >= 1
+                  and all(c.args == (text,) for c in channel_spy.call_args_list),
+                  f"standart: channel_of(text) çağrılmalı: {channel_spy.call_args_list}")
+            check(real_channel_of(text) == "http", "standart: http kanalı kaydedilmeli")
+            check_provenance(fj, out, "standart")
+            check(provenance.box() is before_box and provenance.current() is before_yetki,
+                  "standart: provenance staged durumu ana iş parçacığına sızmamalı")
+    finally:
+        RI.reset_channels_for_tests()
+        provenance.adopt(before_box)
+
+
 def main():
     corpus()
     approval_policy()
@@ -224,6 +325,7 @@ def main():
     fixtures_and_checks()
     timing_attribution()
     summary_and_cli()
+    typed_turn_paths_and_provenance()
     print(f"BILGISAYAR KULLANIMI OLCUM TESTI GECTI ({PASS} kontrol)")
 
 

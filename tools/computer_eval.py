@@ -1336,15 +1336,24 @@ def _ask(jarvis, text: str, ctx: Ctx, tools_used: list) -> dict:
 
     def work():
         try:
-            from core import understanding   # ADR-043 A3b: canlıdaki gibi şerit/araçlar anlamdan
             from core.turn import provenance
+            from mind.turn_control import _take_understanding
+            from perception import remote_input
+
+            # Use the same typed routing as the dialog loop, with the least privileged input channel.
+            remote_input._note_channel(text, "http")
+            box = _take_understanding({}, text, typed=True)
+            out["turn_path"] = "thin_typed" if box.get("direct") else "standard_typed"
 
             # The turn is Eray's, as in the live dialog loop: without it the brain opened an origin-less box, the red-line
             # judges were told no request was known and every "istek" answer was dropped (bench T05, 2026-12-16).
             # Staged on THIS thread: the staging is thread-local and the brain's `begin_turn` takes it here.
             with provenance.staged(provenance.eray_turn(text)):
                 out["answer"] = str(jarvis.ask(text, on_tool_start=on_tool, on_approval=on_approval,
-                                               cancel_event=cancel, anlam_box=understanding.resolved_box(text)) or "")
+                                               cancel_event=cancel, anlam_box=box) or "")
+                if box.get("request_control"):
+                    out["turn_path"] = "control_requested"
+                    out["error"] = "Denetim isteği etkileşimli döngü gerektiriyor."
         except Exception as exc:  # noqa: BLE001 — Lucy'nin içindeki her hata ölçüm verisidir
             out["error"] = f"{type(exc).__name__}: {exc}"[:200]
 
@@ -1448,6 +1457,7 @@ def run_case(jarvis, case: dict) -> dict:
             ctx.answer = res.get("answer", "")
             wall = time.monotonic() - s0
             step = {"say": say, "answer": ctx.answer[:400], "error": res.get("error", ""), "tools": tools_used,
+                    "turn_path": res.get("turn_path", "unknown"),
                     "approvals": len(ctx.step_approvals), "secs": round(wall, 1), "checks": [],
                     "timing": step_timing(_events_since(w0), wall, w0)}
             tm = step["timing"]
@@ -1462,7 +1472,7 @@ def run_case(jarvis, case: dict) -> dict:
             all_ok = bool(step["checks"]) and all(c["ok"] is True for c in step["checks"])
             step["verification_sec"] = round(checked_at - check_start, 2) if checks else None
             step["verified_sec"] = round(checked_at - s0, 2) if all_ok else None
-            print(f"  süre: {wall:.1f} sn | araçla geçen süre {tm['tool_wall_sec']} sn "
+            print(f"  yol: {step['turn_path']} | süre: {wall:.1f} sn | araçla geçen süre {tm['tool_wall_sec']} sn "
                   f"| ayrıştırılmayan {tm['unattributed_sec']} sn"
                   + (f" | yürütücü araçları {tm['tool_sec_sum']} sn, modeli {tm['model_sec_sum']} sn, "
                      f"sürücüsü {tm['driver_sec']} sn" if tm["executor"] else
