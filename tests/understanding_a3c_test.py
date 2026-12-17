@@ -245,9 +245,16 @@ def feelings():
         mood.MOOD_PATH = old
         mood._STATE = None
 
-    brain = src("core/brain.py")
-    i = brain.index("_mood.tick_turn()")
-    check("if anlam_box is None" in brain[i:i + 400], "anlam varken beyin sözden kelimeyle duygu çıkarmaz")
+    from core.brain import _turn_mood
+    with patch.object(mood, "tick_turn") as tick, patch.object(mood, "emotion_axes", return_value={}), \
+            patch.object(mood, "on_user_message") as fallback, patch("soul.repair_loop.after_user_message") as repair, \
+            patch("soul.jealousy_guard.mark_activity"), patch("core.emotion_sync.push"):
+        _turn_mood("merhaba", has_understanding=True)
+        check(tick.call_count == 1 and not fallback.called and not repair.called,
+              "anlam varken duygu ve gönül alma ikinci kez işlenmez")
+        _turn_mood("merhaba", has_understanding=False)
+        check(tick.call_count == 2 and fallback.call_count == 1 and repair.call_count == 1,
+              "anlam kutusu yoksa duygu yedeği bir kez çalışır")
     loop = src("mind/turn_control.py")   # Task 0: duygu kapısı (_apply_feelings) anlama kapısı modülünde
     check('meta={"tutum": tutum' in loop and "_own_stance(anlam, text)" in loop, "duygu anlam gelince tek kapıdan (affect.appraise) işlenir")
 

@@ -272,7 +272,7 @@ def test_wiring() -> None:
     check("turn_plan sub-stages", '"memory_db", "memory_embed"' in brain)
     i = loop.find("jarvis.prefetch_memory(text)")
     j = loop.find('anlam_box["ev"].wait(4.0)')
-    k = loop.find("anlam_box = _take_understanding(carried, text, hints=_hints)")
+    k = loop.find("anlam_box = _take_understanding(carried, text, hints=_hints, typed=bool(remote_cmd))")
     # 2026-12-08 (slice `lat`): the memory recall starts for EVERY voice turn, as soon as the understanding has started
     # (0 of 25 chat turns were prefetched when it started only at the barge-in wait); the barge-in wait then finds it running
     check("prefetch starts right after the understanding starts, before the barge-in wait",

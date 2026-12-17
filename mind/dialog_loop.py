@@ -1600,7 +1600,7 @@ def run_voice_mode(jarvis):
                     _hints = {**(_hints or {}), **_probe["fact"]}
                 # Davranış değişiklikleri anlam gelince uygulanır; araya girip buraya dönen sözün anlamı taşınır.
                 carry_gated = carried.get("gate") == text   # a microphone carry-over is checked like any spoken word (H1)
-                anlam_box = _take_understanding(carried, text, hints=_hints)
+                anlam_box = _take_understanding(carried, text, hints=_hints, typed=bool(remote_cmd))
                 # Memory recall (the embed is ~0.3 s) overlaps the understanding and this loop's own work for EVERY voice
                 # turn, as soon as the transcript exists; `ask` takes it for the same text (never slower than inline).
                 try:
@@ -1644,6 +1644,12 @@ def run_voice_mode(jarvis):
                 # Telefon/klavye komutu Lucy'ye yazılmıştır: hitap kararı uygulanmaz; şerit ve araçlar yine anlamdan.
                 answer, already_streamed, next_text = run_task_with_live_voice(
                     text, anlam_box, gate_turn=(not from_pending) or carry_gated)
+                if answer == "" and anlam_box.get("request_control"):
+                    # No tool or history row yet. Reuse the normal control gate, including barge-in.
+                    anlam_box = _start_understanding(text)
+                    answer, already_streamed, following = run_task_with_live_voice(text, anlam_box, gate_turn=True)
+                    if following:
+                        next_text = _queue_next(next_text, following, carried) if next_text else following
                 last_activity = time.monotonic()
                 _kind = turn_decision["kind"]
                 if _kind not in (None, "cevap"):

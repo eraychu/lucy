@@ -114,7 +114,7 @@ _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])(?<!\.\.)\s+|\n+")
 _PARTIAL_DSML_TAIL_RE = re.compile(r"<\s*[｜|/]*\s*[A-Za-z_｜|][^<>\n]{0,60}$|<\s*$", flags=re.IGNORECASE)
 
 
-from core.turn.speech import _wrap_directives, _emit_sentences, heard_reply, remember_reply, split_will_tags  # noqa: E402,F401
+from core.turn.speech import _turn_mood, _wrap_directives, _emit_sentences, heard_reply, remember_reply, split_will_tags  # noqa: E402,F401
 from core.turn import lane as _lane, tool_guard as _tool_guard  # noqa: E402 — A3b şerit; tur 12 onay/dış içerik
 from core.turn import addenda as _addenda  # noqa: E402 — CT1 B5: iş sürerken Eray'ın eklediği söz
 from core.understanding import turn_facts as _turn_facts  # noqa: E402 — the "heard, not understood" fact is used up at commit
@@ -127,6 +127,7 @@ from core.hands import computer_tool as _hands_v2  # noqa: E402 — Hands v2: th
 from core.turn import lean_context as _lean_context  # noqa: E402 — prompt.lean: the chat lane's short turn block (design 2026-12-14)
 from core.turn import trail as _turn_trail  # noqa: E402 — her own record of what her hands did, kept next to her reply
 from core import claudetest as _claudetest  # noqa: E402 — Claude test mode (dev channel flag; personality skipped)
+from core import thin_core as _thin_core  # noqa: E402
 from core.turn import activity_label  # noqa: E402 — durum metni insan dili (CT1 B1)
 from core.turn.speech import requested_body as _requested_body  # noqa: E402 — C5 G1: requested gesture from anlam
 
@@ -200,6 +201,8 @@ def _after_lucy_reply(answer, test=False):
     """Lucy cevabı sonrası ruh hali: küslük sayacı bir tur azalır, yorgunluk birikir; avatar senkronu."""
     if test:   # Claude test turn: no affect update
         _claudetest.note("after-reply mood")
+        return
+    if _thin_core.defer(_after_lucy_reply, answer):
         return
     try:
         _mood.on_lucy_reply(answer)
@@ -507,6 +510,10 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         print("[MCP] bağlantı hâlâ kuruluyor; bu tur bilgisayar araçları olmadan sürüyor.")
         return False
 
+    def _learn_turn(self, message, recent_history):
+        learn_from_message(message, source_type="conversation", recent_history=recent_history,
+                           client=self._learn_client)
+
     def _learning_loop(self):
         q = self._learn_queue   # one reference for the worker's life: close() never swaps it (shutdown race)
         while True:
@@ -514,14 +521,11 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
             if item is None:
                 q.task_done()
                 break
-            message, recent_history = item
             try:
-                learn_from_message(
-                    message,
-                    source_type="conversation",
-                    recent_history=recent_history,
-                    client=self._learn_client,
-                )
+                if callable(item):
+                    item()
+                    continue
+                self._learn_turn(*item)
             except Exception:
                 _swallowed()
             finally:
@@ -708,7 +712,11 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
             kwargs["on_sentence"] = _timed
         ok, out, own = False, None, _lane.begin_turn()   # görev defteri işi YALNIZ kullanıcı turunda (tur 8 N1)
         try:
-            out = self._ask_impl(message, *args, **kwargs)
+            token = _thin_core.begin(kwargs.get("anlam_box"))
+            try:
+                out = self._ask_impl(message, *args, **kwargs)
+            finally:
+                _thin_core.finish(token, self, bool(out) and out != CANCEL_LINE and not _lane.cancel_set(args, kwargs))
             ok = True
             return out
         finally:   # tur başında açılan iş kapanır; iptal DURUMDUR (cancel_event), cevap metni değil (tur 8 N2)
@@ -808,7 +816,8 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                 else:
                     save_message("user", message)
                     if not getattr(self, "_closed", False):   # after close() the worker is gone: nothing learns
-                        self._learn_queue.put((message, recent_history))
+                        if not _thin_core.defer(self._learn_turn, message, recent_history):
+                            self._learn_queue.put((message, recent_history))
 
         # TurnPipeline: şerit turda BİR KEZ belirlenir ve tur boyunca değişmez.
         _set_status("Düşünüyorum")
@@ -831,6 +840,10 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                 print(f"LUCY GERİ ÇAĞIRMA UYARISI > {error}")
                 return ""
 
+        direct = bool(anlam_box and anlam_box.get("direct") and route_info is None and not skip_critic)
+        if direct:
+            # Offer native tools on the first call. Only the model decides whether to use one.
+            route_info = {"intent": IntentType.COMPUTER_TASK, "needs_tools": True, "query": str(message)}
         if fast_lane and route_info is None:
             from core import fast_lane as _fl
             route_info = _fl.chat_route()
@@ -887,7 +900,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
             if on_lane is not None and not on_lane(plan.lane):
                 return ""   # söz Lucy'ye değil / yalnız geri bildirim / hızlı iş: tur dinleyicide, hiçbir araç çalışmaz
             _lane.consume_followup(cap_plan, anlam_box.get("anlam"))   # an answered clarification closes only now (T6b SF3)
-        if not plan.speculative or on_sentence is None:   # spekülatif akışta kapı akışın içinde (aşağıda)
+        if not direct and (not plan.speculative or on_sentence is None):   # spekülatif akışta kapı akışın içinde (aşağıda)
             _commit_user()
         try:
             from core import metrics
@@ -905,25 +918,11 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         if _ct_turn:
             _claudetest.note("turn mood/repair/jealousy")
         elif not skip_critic:
-            try:
-                _mood_before = _mood.emotion_axes()
-                _mood.tick_turn()
-                if anlam_box is None:   # A3c: anlam varsa Eray'ın tutumu anlamdan (mind/turn_control._apply_feelings)
-                    _mood.on_user_message(str(message))
-                    from soul import repair_loop
-                    repair_loop.after_user_message(str(message), before=_mood_before)
-                try:
-                    from soul import jealousy_guard
-                    jealousy_guard.mark_activity()
-                except Exception:
-                    _swallowed()
-                from core import emotion_sync
-                emotion_sync.push()
-            except Exception:
-                _swallowed()
+            if not _thin_core.defer(_turn_mood, message, True):
+                _turn_mood(message, anlam_box is not None)
 
         # Ajan denetimi (observer + tur kimliği) yalnız araç şeridinde.
-        self._agent_task_id = "" if fast_lane else _lane.start_agent_audit(message, voice_mode, plan)
+        self._agent_task_id = "" if fast_lane or direct else _lane.start_agent_audit(message, voice_mode, plan)
 
         mode_label = "GÖREV YÖNETİMİ" if manage_only else ("AÇIK" if needs_tools else "SOHBET")
         if plan.classified.startswith("anlam"):
@@ -1249,6 +1248,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         markup_nudged = False   # a tool call written as text gets one real-call round per turn (2026-12-15)
         _said_before = []   # words of a call-written-as-text round already heard: its nudge round is not voiced again
         send_tools = bool(needs_tools and tool_defs)
+        offer_control = direct
         tool_statuses = []   # T14-lite: per-call result status (a skill is saved only from a verified turn)
         tool_images = {}     # tool call id -> pictures its tool handed to this loop (screen looks, core/turn/eyes.py)
         # Trouble raises the effort; two failed approaches → one advisor call; then report (core/turn/effort.py).
@@ -1299,7 +1299,7 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                 if _deep:
                     request["model"] = _deep   # the chat chain stays behind it as the fallback (llm_gateway.build_chain)
                 if send_tools:   # T8: the same list on every request; closed rounds keep it (prefix cache)
-                    request["tools"] = tool_defs
+                    request["tools"] = [*tool_defs, _thin_core.CONTROL] if offer_control else tool_defs
                     _htv.rewrite(req_messages)   # hints naming see_screen follow her hands (idempotent: cache-stable)
                     request["tool_choice"] = "auto" if can_use_tools else "none"
 
@@ -1324,6 +1324,13 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                 if esc_triggered.is_set():   # pressed while the round was heard: no more of it, no tool of it runs
                     answer = _say_fact(_ESC_FACT)
                     break
+
+                if offer_control:
+                    if can_use_tools and _thin_core.requests_control(assistant_message):
+                        anlam_box["request_control"] = True
+                        return ""
+                    _commit_user()
+                    offer_control = False
 
                 # Closed round (fuse stopped / prefetch answered): a stray tool call is not run; its words stand.
                 if not assistant_message.tool_calls or not can_use_tools:
@@ -1364,6 +1371,9 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                             spoken = _emit_sentences(answer, on_sentence, cancel_event)
                     break
 
+                # Offering tools does not make a chat or a control handoff a ledger job.
+                if direct and not self._agent_task_id:
+                    self._agent_task_id = _lane.start_agent_audit(message, voice_mode, plan)
                 if watcher is None:
                     watcher = threading.Thread(target=_watch_esc, daemon=True)
                     watcher.start()

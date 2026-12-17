@@ -490,12 +490,25 @@ def _queue_next(existing, text, carried, box=None):
     return joined
 
 
-def _take_understanding(carried, text, hints=None):
+def _take_understanding(carried, text, hints=None, *, typed=False):
     """Araya giren söz yeni tura döndüyse o sözün ZATEN anlaşılmış kutusu taşınır: yeniden anlaşılmaz, değişiklikleri
     ikinci kez uygulanmaz. Taşınan kutu yoksa (ya da söz farklıysa) söz şimdi anlaşılmaya başlar."""
     box = carried.get("box") if carried.get("text") == text else None
     carried.clear()
-    return box if box is not None else _start_understanding(text, hints=hints)
+    if box is not None:
+        return box
+    if not typed:
+        return _start_understanding(text, hints=hints)
+    try:
+        from core import thin_core
+        direct = thin_core.start_direct_turn(text, hints=hints)
+    except Exception:  # noqa: BLE001 — thin-core opt-in can never break the real gate
+        _swallowed()
+        direct = None
+    if direct is not None:
+        _attach_verdict(direct)
+        return direct
+    return _start_understanding(text, hints=hints)
 
 
 def _text_turn_control(anlam, applied, mic_active):

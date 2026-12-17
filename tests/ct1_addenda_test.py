@@ -1480,7 +1480,43 @@ def gec_hizli_arac_seridinde_yinelenmez():
           f"the tool lane did it; no late quick run, no late line: {ran} {voiced}")
 
 
+def thin_voice_entry():
+    """Same words and registered channel. Only a fresh remote command can skip the reading."""
+    from mind import dialog_loop as D
+
+    for remote, enabled, direct in ((False, True, False), (True, False, False), (True, True, True)):
+        _fresh()
+        text = "Lucy, programı kapat."
+        commands = iter([text] if remote else [])
+        seen, lines = [], []
+        meaning = A(guven=0.99, cevap_gerekir=False, durum_degisikligi=[{"tur": "programi_kapat"}])
+
+        def ask(words, kw):
+            b = kw["anlam_box"]
+            seen.append(bool(b.get("direct")))
+            if b.get("direct"):
+                b["request_control"] = True
+            else:
+                b["ev"].wait(4)
+                kw["on_lane"]("chat")
+            return ""
+
+        _, heard, _ = _voice_run(
+            [] if remote else [text], {text: meaning}, [ask, ask], _interrupts(),
+            extra=[patch.dict(os.environ, JARVIS_THIN_CORE_ENABLED=str(int(enabled))),
+                   patch("perception.remote_input.channel_of", return_value="qt"),
+                   patch("core.listening.state", return_value={"uyuyor": False}),
+                   patch("core.understanding.overheard.overhearing", return_value=False),
+                   patch.object(D, "pop_remote_command", side_effect=lambda: next(commands, None)),
+                   patch.object(D, "speak_live_event", side_effect=lambda sp, ctx, *a, **k: lines.append(ctx))])
+        check(seen == ([True, False] if direct else [False]), f"entry remote={remote} enabled={enabled}: {seen}")
+        check(heard == [text], f"one reading for the original request: {heard}")
+        if direct or not remote:
+            check(sum("vedalaşıyor" in line for line in lines) == 1, f"one close decision: {lines}")
+
+
 def main():
+    thin_voice_entry()
     govde_istegi_hizli_yola_girmez()
     gec_gelen_hizli_is_bir_kez_ve_sessiz_yapilir()
     gec_gelen_hizli_basarisizsa_gercek_sonuc_ona_ulasir()

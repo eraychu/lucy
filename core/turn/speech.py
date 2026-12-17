@@ -172,6 +172,27 @@ def split_will_tags(answer) -> tuple[str, str]:
     return will.strip_tags(raw), raw
 
 
+def _turn_mood(message, has_understanding):
+    from soul import mood as _mood
+
+    try:
+        _mood_before = _mood.emotion_axes()
+        _mood.tick_turn()
+        if not has_understanding:   # A3c: anlam varsa Eray'ın tutumu anlamdan (mind/turn_control._apply_feelings)
+            _mood.on_user_message(str(message))
+            from soul import repair_loop
+            repair_loop.after_user_message(str(message), before=_mood_before)
+        try:
+            from soul import jealousy_guard
+            jealousy_guard.mark_activity()
+        except Exception:
+            _swallowed()
+        from core import emotion_sync
+        emotion_sync.push()
+    except Exception:
+        _swallowed()
+
+
 def remember_reply(answer, raw=None, acted: bool = False, test: bool = False, answers_him=True) -> None:
     """Lucy'nin geçmişe yazılan cevabı belleğe (`core.mind.remember`); bellek düşerse tur bozulmaz. `raw`: etiketli
     ham cevap (irade etiketleri; verilmezse `answer`). Boş `answer` (yalnız etiket) belleğe yazılmaz. `acted`: bu turda
@@ -193,7 +214,9 @@ def remember_reply(answer, raw=None, acted: bool = False, test: bool = False, an
         from core import claudetest
         claudetest.note("reply memory / will stance / veto record")
     else:
-        _remember_personal(answer, text, acted, answers_him)
+        from core import thin_core
+        if not thin_core.defer(_remember_personal, answer, text, acted, answers_him):
+            _remember_personal(answer, text, acted, answers_him)
     try:
         # Y1 (söz = eylem, §2.16): cevabın `[yuru: hedef]` etiketi → yürüyüş (core/mind/initiative.note_reply; arka plan).
         from core.mind import initiative
