@@ -343,10 +343,10 @@ def kendi_yankisi_suzulur():
         L._log_stt, L._observe_laughter = old
 
     # Duyma ipucu Anlama'ya gider: sohbet ve görev-arası yolu (karar modelin; kelime kapısı yok).
-    src = (ROOT / "mind" / "dialog_loop.py").read_text(encoding="utf-8")
-    check('heard_hint = getattr(listener, "last_hearing_hint", None)' in src and '_hints["duyma"]' in src,
-          "sohbet yolu duyma ipucunu Anlama'ya verir")
-    check('hearing=getattr(listener, "last_hearing_hint", None)' in src, "görev sırasında araya giren söz de ipucuyla")
+    from mind.dialog_loop import _hearing_fact
+    check(_hearing_fact(None, "yankı olabilir: x") == "yankı olabilir: x", "duyma ipucu korunur")
+    both = _hearing_fact({"avg_logprob": -3.0}, "yankı olabilir: x")
+    check("düşük güven" in both and "yankı olabilir: x" in both, "iki sinyal birlikte taşınır")
     import mind.turn_control as TC
     seen = {}
     old_start = TC._start_understanding

@@ -727,11 +727,18 @@ def test_direct_decisions():
           "araya girilince geç kontrol uygulanmamalı")
 
 
-def test_action_before_voice():
+def test_action_before_voice(spoken=False):
     text = "Notumu kaydet"
     calls, events = [], []
     j = _fake_jarvis(None, calls)
     b, _ = _direct_box(text)
+    if spoken:
+        b = {"ev": threading.Event(), "anlam": None, "applied": []}
+        with eligible_env(returns={"perception.remote_input.channel_of": "ses"}), \
+             patch("core.understanding.turn.company", return_value=False):
+            thin_core.prepare_voice(b, text)
+        check("voice_hold" in b, "fresh microphone turn keeps a live verdict")
+        tc._attach_verdict(b)
     args = {"path": "note.txt", "content": "test"}
     fn = {"name": "write_file", "arguments": json.dumps(args)}
     call = SimpleNamespace(id="w", function=SimpleNamespace(**fn))
@@ -749,7 +756,16 @@ def test_action_before_voice():
         kw["outcome"]["accepted"] = False
         return "Kaydı doğrulayamadım."
 
-    j.client.chat.completions.create = lambda **kw: SimpleNamespace(choices=[SimpleNamespace(message=next(replies))])
+    def create(**kw):
+        calls.append(kw)
+        if spoken and len(calls) == 1:
+            check(not b["ev"].is_set() and kw.get("stream"), "first proposal overlaps understanding")
+            check(any(d.get("function", {}).get("name") == "write_file" for d in kw["tools"]), "native tool on first call")
+            b["anlam"] = A(hedefler=[H("dosya", "yaz", "not")])
+            b["ev"].set()
+        return SimpleNamespace(choices=[SimpleNamespace(message=next(replies), finish_reason="tool_calls")])
+
+    j.client.chat.completions.create = create
     j._execute_tool = execute
     j._verify_and_recover = verify
     with patch.object(B, "_critic_needless", return_value=False), patch.object(mind_commitments, "begin", return_value="") as job:
@@ -759,6 +775,25 @@ def test_action_before_voice():
     job.assert_called_once()
     check(events == ["approve", "write", "verify", "Kaydı doğrulayamadım."], f"onay ve denetim sırası: {events}")
     check(out == events[-1] and save.call_count == 2, "yalnız doğrulama sonrası cevap kaydedilmeli")
+    if spoken:
+        check(len(calls) == 2, "one native proposal and one final response")
+
+
+def test_mixed_proposal_is_silent():
+    from core.turn import voice_draft
+    from unittest.mock import Mock
+
+    gate = Mock(tripped=False, cancelled=False, hands_requested=False)
+    msg = SimpleNamespace(content="Yazdım.", tool_calls=[object()])
+    reply = SimpleNamespace(choices=[SimpleNamespace(message=msg)])
+
+    def mixed(client, request, sink, cancel, stop):
+        sink(msg.content)
+        return reply, [msg.content]
+
+    with patch("core.hands.computer_tool.start_turn"), patch("core.turn.answer_stream.create", mixed):
+        voice_draft.stream(Mock(), [], gate, None)
+    check(gate.hands_requested and not gate.called, "araçla gelen erken sonuç seslendirilmez")
 
 
 def test_no_wrappers():
@@ -795,6 +830,8 @@ def main():
     test_first_local_tool_route()
     test_direct_decisions()
     test_action_before_voice()
+    test_action_before_voice(spoken=True)
+    test_mixed_proposal_is_silent()
     test_no_wrappers()
     print(f"OK {PASS} checks")
 

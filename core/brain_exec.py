@@ -15,6 +15,7 @@ from contextlib import contextmanager, nullcontext
 from dataclasses import replace as _replace
 
 from core.jarvis_log import swallowed as _swallowed
+from core.turn import voice_draft as _voice_draft
 from core.turn import provenance as _provenance, tool_guard as _tool_guard
 from core.brain_policy import (
     AUTONOMOUS_TOOLS,
@@ -850,6 +851,8 @@ class ToolExecutorMixin:
         with _p0_el(name, arguments) as el:   # MM5: the live turn's HAND-class call holds HAND at P0
             if el is not None and not el.ok:
                 return f"YAPILMADI — {el.note}. Yapıldı deme." + _ek
+            if not _voice_draft.may_dispatch():
+                return _voice_draft.STALE
             result = _p0_sonuc(el, self._dispatch_tool(name, arguments, question))
         if name in UNTRUSTED_SOURCE_TOOLS:   # Adım 4 S4.2: GERÇEKTEN çalışan kaynak aracın sonucu iz kaydına (türeme)
             _provenance.note_content(name, result)
@@ -949,6 +952,8 @@ class ToolExecutorMixin:
         with _p0_el(name, run_args) as el:   # MM5: the live turn's HAND-class call holds HAND at P0
             if el is not None and not el.ok:
                 return f"YAPILMADI — {el.note}. Yapıldı deme." + ek
+            if not _voice_draft.may_dispatch():
+                return _voice_draft.STALE
             sonuc = None
             try:
                 with _own_input_span(name, run_args), (_input_pin(pin) if pin else nullcontext()):   # her own clicks / keys are not "Eray is back" (presence)

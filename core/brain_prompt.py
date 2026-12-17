@@ -10,6 +10,35 @@ import time
 from contextlib import contextmanager
 
 from core.jarvis_log import swallowed as _swallowed
+from core.turn import effort as _effort
+
+
+def _put_dynamic(messages: list, idx, content: str):
+    """Dinamik sistem bloğunu (saat, bilinç, bellek, araç ipucu) yerleştirir ya da yerinde günceller → konum.
+
+    Hep son kullanıcı mesajından SONRA durur: statik önek + geçmiş + kullanıcı turlar arası bayt bayt aynı kalır
+    (DeepSeek önek önbelleği, Claude istem önbelleği); Claude bağdaştırıcısı onu konuşma içi sistem mesajı tutar.
+    """
+    if not content:
+        return idx
+    msg = {"role": "system", "content": content}
+    if idx is not None:
+        if _effort.MARK in messages[idx]:   # the turn's effort level rides on this block (core/turn/effort.py)
+            msg[_effort.MARK] = messages[idx][_effort.MARK]
+        messages[idx] = msg
+        return idx
+    messages.append(msg)
+    return len(messages) - 1
+
+
+def _set_effort(messages: list, idx, level: str):
+    """Put the turn's effort level on the dynamic block (a bare marker message when there is none) → its index."""
+    if idx is None:
+        messages.append(_effort.marker(level))
+        return len(messages) - 1
+    messages[idx][_effort.MARK] = level
+    return idx
+
 
 def _fit_budget(sections, budget, section_cap, protect=()):
     """Dinamik bağlam bütçesi: tek bölüm `section_cap`'i, toplam `budget`'ı aşmasın.

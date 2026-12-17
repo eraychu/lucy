@@ -231,6 +231,7 @@ SETTINGS: dict[str, Setting] = {
     "perception.touch_gate": Setting(bool, True, "Dokunma kanıt kapısı: sallama yalnız gerçekten tutulurken, hayalet dürtme yok (ADR-033)", prefs=True),
     "understanding.enabled": Setting(bool, True, "Anlama çekirdeği (ADR-043): Eray'ın sözü bağlamıyla anlaşılır; kapalıyken onay istenen işler yapılmaz, kurallar yalnız beynin aracıyla uygulanır", prefs=True),
     "thin_core.enabled": Setting(bool, True, "Doğrudan yazılı tur, yanıt sonrası duygu ve kayıt", env="JARVIS_THIN_CORE_ENABLED"),
+    "thin_core.voice": Setting(bool, True, "Sesli turda ilk araç çağrısını anlamayla birlikte hazırla", env="JARVIS_THIN_VOICE"),
     "presence.enabled": Setting(bool, True, "Varlık otoritesi: Eray yokken/boştayken Lucy kendiliğinden sesli konuşmaz; dönüşü fark eder (ADR-032)", prefs=True),
     "presence.away_model_calls": Setting(bool, False, "Eray bilgisayarın başında DEĞİLKEN (varlık `away`) Lucy'nin kendiliğinden model çağrısı (yaşam döngüsü `yasam`, tanışıklık değerlendirmesi `tanima`) yapıp yapmayacağı. Varsayılan KAPALI: Eray yokken kredi harcanmaz, yerel şeyler (jest, boşta animasyon) sürer; Eray'ın sebep olduğu çağrılar (tur, dürtme/davet, gerçek dönüş anı, vakti gelen hatırlatma) etkilenmez. Eray ('kurcalamayı ileride açarız') kendi hayatını yokken de açmak isteyince bu anahtar açılır", prefs=True, env="JARVIS_AWAY_MODEL_CALLS"),
     "affect.v2": Setting(bool, True, "Duygu otoritesi v2: nedenli duygu bloğu, kırgınlık defteri, şefkatte yumuşak/kısık ses (ADR-031)", prefs=True),

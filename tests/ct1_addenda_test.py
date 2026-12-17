@@ -209,7 +209,7 @@ def _interrupts(*items):
     return said
 
 
-def _voice_run(main_said, meanings, asks, task_said, extra=()):
+def _voice_run(main_said, meanings, asks, task_said, extra=(), speech_started=None, hearing_log=None):
     """Gerçek `run_voice_mode`: ana dinleme `main_said` sözlerini sırayla verir (bitince Ctrl+C), görev sürerken
     dinleme `task_said`. `meanings`: söz → Anlam (ya da çağrılabilir: geç gelen anlam). `asks`: her beyin turu için
     `fn(text, kw)`. Dönüş: (konsol çıktısı, anlama çağrıları, beyne giden sözler)."""
@@ -234,13 +234,24 @@ def _voice_run(main_said, meanings, asks, task_said, extra=()):
             return False
 
         def listen_once(self, timeout=None, abort_event=None, wake_event=None, **k):
+            if hearing_log is not None:
+                self.last_confidence = {"avg_logprob": -3.0}
+                self.last_hearing_hint = "yankı olabilir"
             if abort_event is not None:   # görev sürerken araya giren söz
+                if speech_started and not speech_started.is_set():
+                    k["on_speech_start"]()
+                    speech_started.set()
                 return task_said(abort_event, wake_event)
             if main_q:
+                if speech_started and not speech_started.is_set() and not asks:
+                    k["on_speech_start"]()
+                    speech_started.set()
                 return main_q.pop(0)
             raise KeyboardInterrupt
 
     def understand(text, source="voice", hints=None):
+        if hearing_log is not None:
+            hearing_log[text] = (hints or {}).get("duyma", "")
         heard.append(text)
         m = meanings[text]
         return m() if callable(m) else m
@@ -479,6 +490,53 @@ def beyin_eki_okur():
     check([e["text"] for e in left] == [NOT_AL], f"ek kutuda kalır → leftover (sonraki tur): {left}")
     check(("user", NOT_AL) not in [c.args for c in save2.call_args_list], "okunmayan ek geçmişe yazılmaz")
     check(AD.drain(keys[0]) == [], "beyin eki tüketti (kutu boş)")
+
+
+def idle_cut_respects_controls():
+    for who, change, resumes in (("lucy", "durdur", 0), ("lucy", "sessizlik", 0),
+                                 ("lucy", "beklet", 0), ("lucy", None, 1), ("baska", "durdur", 1)):
+        _fresh()
+        meaning = A(kime=who, cevap_gerekir=False, durum_degisikligi=[{"tur": change}] if change else [])
+        with patch.object(_Speaker, "is_speaking", return_value=True), patch.object(_Speaker, "resume_interrupted") as play:
+            _, heard, calls = _voice_run(["Bir saniye"], {"Bir saniye": meaning}, [], None,
+                                         speech_started=threading.Event())
+        check(heard == ["Bir saniye"] and not calls and play.call_count == resumes,
+              f"kesilen ses, hitap ve davranış kararı: {who}, {change}, {play.call_count}")
+
+
+def speech_stops_pending_action():
+    """The real listener callback holds the worker through interpretation of a replacement command."""
+    from core.turn.voice_draft import SpeechHold
+
+    _fresh()
+    triggered, attempted, seen = threading.Event(), threading.Event(), {}
+    hold = SpeechHold()
+
+    def work(text, kw):
+        kw["on_lane"]("tool")
+        triggered.wait(3)
+        attempted.set()
+        seen["allowed"] = hold.wait(kw["cancel_event"])
+        return ""
+
+    def stop_new():
+        seen["overlap"] = attempted.wait(3) and "allowed" not in seen
+        return A(anlam="öncekini bırakıp yenisine geç", durum_degisikligi=[{"tur": "durdur"}],
+                 hedefler=[H("video", "aç", "YouTube")])
+
+    def prepare(box, *args):
+        box["voice_hold"] = hold
+
+    hearing_log = {}
+    _, _, calls = _voice_run([ARASTIR], {ARASTIR: _research(), BOSVER: stop_new},
+                             [work, _record(seen)], _interrupts((attempted, BOSVER)),
+                             extra=[patch("core.thin_core.prepare_voice", side_effect=prepare)],
+                             speech_started=triggered, hearing_log=hearing_log)
+    for said in (ARASTIR, BOSVER):
+        check("düşük güven" in hearing_log[said] and "yankı olabilir" in hearing_log[said],
+              f"duyma bilgileri ilk sözde ve kesmede Anlama'ya ulaşır: {hearing_log}")
+    check(hold.changed and seen.get("overlap"), f"ses başlar başlamaz işlem bekler: {seen}")
+    check(seen.get("allowed") is False and calls == [ARASTIR, BOSVER], f"eski işlem iptal, yeni söz bir kez: {seen}")
 
 
 def arac_turunda_ekle():
@@ -1535,6 +1593,8 @@ def main():
     ek_kutusu_temel()
     defter_ek_ve_neden()
     beyin_eki_okur()
+    speech_stops_pending_action()
+    idle_cut_respects_controls()
     arac_turunda_ekle()
     spekulatif_turda_ekle()
     sohbette_yeni_soru_ustune_gecer()

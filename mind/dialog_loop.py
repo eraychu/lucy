@@ -55,6 +55,14 @@ ANSWER_WINDOW_SEC = 180.0
 LINE_QUEUE_SEC = 12.0
 
 
+def _hearing_fact(confidence, hint):
+    """The same evidence reaches understanding on first speech and interruptions."""
+    if not stt_low_confidence(confidence):
+        return hint
+    low = f"düşük güven: kelimeler yanlış duyulmuş olabilir (avg_logprob={confidence.get('avg_logprob')})"
+    return f"{low}; {hint}" if hint else low
+
+
 def _end_of_speech_sec() -> float:
     """Silence that ends an utterance in the main (awake / asleep) listening: `ses.sessizlik_sn` (engineering; floor 0.3 s
     so a bad value cannot cut every word in two). The task / approval / interjection listens keep their own shorter values."""
@@ -678,6 +686,9 @@ def run_voice_mode(jarvis):
         _swallowed()
 
     def _stop_speaking_on_user_voice():
+        hold = active_task.get("voice_hold")
+        if hold:
+            hold.begin()
         # Canlı sohbet barge-in: kullanıcı sesi başlar başlamaz Jarvis susar.
         # Kesilen metin speaker._last_interrupt'ta saklanır; STT sonucu boş/başkasına
         # ise buradan kaldığı yerden devam edilir.
@@ -1004,6 +1015,7 @@ def run_voice_mode(jarvis):
         def on_sentence(sentence):
             # False = this sentence's turn is cancelled / not for her / not a chat turn: `_wrap_directives` then lets none of
             # the body tags riding on it (posture, gesture, emotion) act (review W2A M1). None = taken (spoken or queued).
+            # Keep composing into the barge queues below. Only tool dispatch waits for interpretation.
             if cancel_event.is_set():
                 return False
             if not _gate():
@@ -1196,11 +1208,15 @@ def run_voice_mode(jarvis):
                     speaker.end_stream()
                 task_done.set()
 
+        hold = (anlam_box or {}).get("voice_hold")
+        active_task["voice_hold"] = hold
         t = threading.Thread(target=worker, daemon=True)
         t.start()
         active_task["task"] = (cancel_event, t, approval_q)   # Ctrl+C bu döngünün içinde gelirse iş durur (R9-2)
 
         while not task_done.is_set():
+            if hold:
+                hold.release()   # previous interruption fully handled, including any addendum
             try:
                 tool_name, arguments, resp_event, box = approval_q.get_nowait()
                 approval_pending.clear()
@@ -1255,6 +1271,8 @@ def run_voice_mode(jarvis):
             # path), not a message queued behind the turn. The mic wait wakes every _ARA_YOKLAMA_SN to look.
             remote_i = pop_remote_command()
             if remote_i:
+                if hold:
+                    hold.begin()
                 interruption = remote_i
                 listener.last_hearing_hint = None   # typed words carry no hearing hint (no stale one from the mic)
             else:
@@ -1285,8 +1303,10 @@ def run_voice_mode(jarvis):
             # (sessizlik vb.) _start_understanding içinde uygulanır. Tur 7: süren iş defterdedir; vazgeç kimlikle (süren
             # işin kimliği → iş durur ve kapanır; başka işin kimliği → yalnız o kapanır, iş sürer). Yazılı modla aynı yol.
             from core.understanding.turn import quick_done, repeat_only, run_quick
+            hearing = None if remote_i else _hearing_fact(getattr(listener, "last_confidence", None),
+                                                         getattr(listener, "last_hearing_hint", None))
             box_i, act = _understand_interruption(interruption, user_text, task_status["text"], pause_event.is_set(),
-                                                  worker=t, hearing=getattr(listener, "last_hearing_hint", None))
+                                                  worker=t, hearing=hearing)
             anlam_i = box_i["anlam"]
             if barge_state.halted:   # her line stands cut: what he said is a fact for her choice at the resume
                 state["cut"] = state["cut"] or speaker.get_last_interrupt()
@@ -1338,6 +1358,8 @@ def run_voice_mode(jarvis):
             # turun kendi sözüyle birleşir ya da (salt sohbette) kendi turunda ele alınır. Yazılı yolla aynı yardımcı.
             ek = _add_to_turn(interruption, user_text, box_i, t, anlam_box) if act == "ekle" else None
             if ek and ek[0] == "ek":
+                if hold:
+                    hold.revise()
                 if ek[1:] not in ek_keys:
                     ek_keys.append(ek[1:])
                 print(f"\n[LUCY] Süren işe eklendi: {interruption}")
@@ -1398,6 +1420,9 @@ def run_voice_mode(jarvis):
                 send_chat("assistant", live_reply, tur="canlı durum")
                 _say(speaker, live_reply, "canlı durum")
 
+        active_task.pop("voice_hold", None)
+        if hold:
+            hold.release()
         active_task.pop("task", None)
         _refuse_pending(approval_q)   # döngü çıktı ("dur" onayda / araya giren söz): karşılanmamış onay kalmaz (R13-2)
         t.join(timeout=2.0)
@@ -1589,13 +1614,10 @@ def run_voice_mode(jarvis):
                 # A3c: düşük güvenle duyulmuş söz bir SİNYAL olarak anlamaya gider; iş isteyen ama emin olunamayan sözde
                 # Lucy kendi sözüyle sorar (karar "netlestir"). Eskiden komut kalıbı + hazır teyit cümlesi + evet/hayır
                 # kelime listesiydi.
-                _hints = None
-                if not from_pending and stt_low_confidence(heard_conf):
-                    _hints = {"duyma": "düşük güven: kelimeler yanlış duyulmuş olabilir "
-                                       f"(avg_logprob={heard_conf.get('avg_logprob')})"}
-                if not from_pending and heard_hint:
-                    _hints = dict(_hints or {})
-                    _hints["duyma"] = "; ".join(x for x in (_hints.get("duyma"), heard_hint) if x)
+                hearing = None if from_pending else _hearing_fact(heard_conf, heard_hint)
+                _hints = {"duyma": hearing} if hearing else None
+                if barge_state.halted and not from_pending:
+                    _hints = {**(_hints or {}), "lucy_su_an": "Lucy konuşurken Eray araya girdi. Ses kesildi."}
                 if _probe:   # idle-asleep sentence: the same understanding call plus one context fact (no prompt change)
                     _hints = {**(_hints or {}), **_probe["fact"]}
                 # Davranış değişiklikleri anlam gelince uygulanır; araya girip buraya dönen sözün anlamı taşınır.
@@ -1607,6 +1629,9 @@ def run_voice_mode(jarvis):
                     jarvis.prefetch_memory(text)
                 except Exception:  # noqa: BLE001 - no prefetch only means the turn recalls memory inline
                     _swallowed()
+                if not from_pending and not _probe and not barge_state.halted:
+                    from core import thin_core
+                    thin_core.prepare_voice(anlam_box, text, _hints)
                 if _probe:
                     # She is still asleep until the understanding says the words were for her: no reply is prepared before
                     # that (a late reading must never let her answer a sentence meant for someone else).
@@ -1630,13 +1655,16 @@ def run_voice_mode(jarvis):
                 if barge_state.halted and not from_pending:
                     # Lucy'nin yarım kalmış cevabı var: söz yalnız geri bildirimse ya da başkasınaysa cevap kaldığı
                     # yerden sürsün diye yeni tur başlamadan anlamın kararı beklenir.
-                    from core.understanding.turn import decide_turn as _decide_turn
+                    from core.understanding.turn import decide_turn as _decide_turn, holds_playback
                     from core.turn import prefetch as _prefetch
                     anlam_box["ev"].wait(4.0)
                     _pre = _decide_turn(anlam_box["anlam"]) if anlam_box["ev"].is_set() else "cevap"
                     if _pre in ("yok_say", "geri_bildirim"):
                         _prefetch.discard("memory")
-                        _resume_if_halted()
+                        if _pre == "geri_bildirim" and holds_playback(anlam_box["anlam"]):
+                            barge_state.clear("sesin sürmesini istemedi")
+                        else:
+                            _resume_if_halted()
                         continue
 
                 last_interrupt[0] = speaker.get_last_interrupt() or last_interrupt[0]
@@ -1785,6 +1813,9 @@ def run_voice_mode(jarvis):
         _interrupt_running(active_task)   # görev sürüyorduysa iş durur, "çalışıyor" kalmaz (R9-2)
         print("\nLUCY > Görüşürüz.")
     finally:
+        if active_task.get("voice_hold") and active_task.get("task"):
+            active_task["task"][0].set()
+            active_task["voice_hold"].release()
         set_floor("bos")
         listener.stop()
         speaker.close()

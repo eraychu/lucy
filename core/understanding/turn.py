@@ -30,6 +30,11 @@ def _turs(anlam: Anlam, running: str = "") -> set:
     return {d.tur for d in anlam.changes() if not _job_targeted(d, running)}
 
 
+def holds_playback(anlam: Anlam | None) -> bool:
+    """A no-reply verdict can still tell Lucy to stop the clip that was playing."""
+    return bool(anlam and anlam.kime == "lucy" and _turs(anlam) & {"durdur", "beklet", "sessizlik"})
+
+
 def _only_quick(anlam: Anlam) -> bool:
     """Hızlı iş var ve hedefler yalnız onu tekrarlıyor mu (aynı yetenek ailesi)? Model bazen "Spotify'ı aç"ı hem hızlı
     işe hem hedefe yazıyor; başka bir hedef (ör. hava durumu) varsa tam tur gerekir."""

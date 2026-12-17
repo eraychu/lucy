@@ -26,7 +26,7 @@ def requests_control(message):
 _jobs = ContextVar("post_turn_jobs", default=None)
 
 
-def start_direct_turn(text, hints=None):
+def _eligible(text, hints, channels):
     from core import claudetest, config, listening, understanding
     from core.mind import commitments, pending
     from core.understanding import overheard
@@ -34,13 +34,32 @@ def start_direct_turn(text, hints=None):
 
     if not config.get("thin_core.enabled") or hints or not str(text or "").strip():
         return None
-    if remote_input.channel_of(text) not in ("qt", "http") or not understanding.enabled():
+    if remote_input.channel_of(text) not in channels or not understanding.enabled():
         return None
     if claudetest.active() or claudetest.active(text) or listening.state()["uyuyor"] or overheard.overhearing():
         return None
     if pending.get_open() or commitments.open_jobs() or commitments.running_id():
         return None
     if any(i.get("kind") == "gorev" and i.get("status") in commitments.OPEN_STATES for i in commitments.mission_items()):
+        return None
+    return True
+
+
+def prepare_voice(box, text, hints=None):
+    """Only the live loop can opt a fresh microphone turn in. Keep its real understanding."""
+    from core import config
+    from core.turn.voice_draft import SpeechHold
+    from core.understanding.turn import company
+
+    try:
+        if config.get("thin_core.voice") and _eligible(text, hints, ("ses",)) and not company():
+            box["voice_hold"] = SpeechHold()
+    except Exception:  # noqa: BLE001 — an unavailable signal keeps the regular voice path
+        _swallowed()
+
+
+def start_direct_turn(text, hints=None):
+    if not _eligible(text, hints, ("qt", "http")):
         return None
     from core.mind import gesture
     gesture.begin_exchange()

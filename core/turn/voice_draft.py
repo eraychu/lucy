@@ -1,0 +1,122 @@
+"""A spoken turn can prepare one native call while listening. Only the normal tool loop executes it."""
+import json
+import threading
+import time
+from contextlib import contextmanager
+from contextvars import ContextVar
+
+
+_proposal = ContextVar("spoken_proposal", default=None)
+STALE = "İşlem başlamadı. Yeni sözü dikkate al."
+
+
+@contextmanager
+def proposal(hold, revision, cancel, pause):
+    """Bind each worker's original revision across approval and policy checks."""
+    if hold is None:
+        yield
+        return
+    token = _proposal.set((hold, revision, cancel, pause))
+    try:
+        yield
+    finally:
+        _proposal.reset(token)
+
+
+def may_dispatch():
+    pending = _proposal.get()
+    if pending is None:
+        return True
+    hold, revision, cancel, pause = pending
+    return hold.wait(cancel, pause) and revision == hold.revision
+
+
+class SpeechHold:
+    """One turn, one listener. An acoustic interruption is separate from an explicit user pause."""
+
+    def __init__(self):
+        self._clear = threading.Event()
+        self._clear.set()
+        self.changed = False
+        self.revision = 0
+
+    def begin(self):
+        self._clear.clear()
+        self.changed = True
+
+    def release(self):
+        self._clear.set()
+
+    def revise(self):
+        self.changed = True
+        self.revision += 1
+
+    def wait(self, cancel_event, pause=None):
+        while True:
+            if cancel_event is not None and cancel_event.is_set():
+                return False
+            if not self._clear.wait(0.05):
+                continue
+            if pause is None or not pause.is_set():
+                if self._clear.is_set():
+                    return not (cancel_event and cancel_event.is_set())
+                continue
+            time.sleep(0.05)
+
+
+def reusable(response, box, plan, definitions):
+    """A draft has no authority. Require agreement with a settled, uncorrected, single spoken goal."""
+    hold = box.get("voice_hold")
+    if not hold or hold.changed or not box["ev"].is_set() or box.get("applied"):
+        return False
+    meaning = box.get("anlam")
+    if (not meaning or meaning.kime != "lucy" or meaning.netlestir or meaning.duzeltmeler
+            or meaning.durum_degisikligi or meaning.hizli_eylem or len(meaning.hedefler) != 1
+            or not plan or plan.lane != "tool" or plan.continuing or plan.prefetch or not plan.tools):
+        return False
+    try:
+        choice = response.choices[0]
+        if choice.finish_reason != "tool_calls" or (choice.message.content or "").strip():
+            return False
+        call, = choice.message.tool_calls
+        name = call.function.name
+        return bool(call.id and name in plan.tools
+                    and any((d.get("function") or {}).get("name") == name for d in definitions)
+                    and isinstance(json.loads(call.function.arguments), dict))
+    except (AttributeError, IndexError, TypeError, ValueError):
+        return False
+
+
+def stream(brain, messages, gate, cancel_event):
+    """Stream normal sentences through the existing verdict. Keep a tool proposal entirely local."""
+    from core.brain_prompt import _lat_mark
+    from core.brain_util import _clean_dsml_leak
+    from core.hands import computer_tool
+    from core.turn import answer_stream, chat_escape, speech, text_call
+
+    hands = computer_tool.start_turn(brain, True)
+    try:
+        sent = list(messages)
+        hands.rewrite(sent)
+        request = dict(messages=sent, temperature=0.65, tools=hands.tools(brain.tool_definitions), tool_choice="auto")
+    finally:
+        hands.close()   # schema only, never keep a computer session attached to chat
+    _lat_mark("voice_draft_start")
+    _lat_mark("llm_call")
+    # A provider can append a call *after* a sentence. Never voice that preamble
+    # as an answer before the tool and its verification have even run.
+    response, heard = answer_stream.create(brain.client, request, lambda part: None, cancel_event,
+                                           stop=lambda: gate.cancelled)
+    _lat_mark("llm_first_done")
+    msg = response.choices[0].message
+    text = msg.content or ""
+    if msg.tool_calls or text_call.written(text):
+        chat_escape.mark(gate)
+    elif heard:
+        for part in heard:
+            if gate.tripped or (cancel_event and cancel_event.is_set()):
+                break
+            gate(part)
+    elif text and not gate.tripped and not (cancel_event and cancel_event.is_set()):
+        speech._emit_sentences(text, gate, cancel_event)
+    return _clean_dsml_leak(text), response
