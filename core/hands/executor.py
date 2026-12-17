@@ -530,11 +530,19 @@ class Executor:
         from core.hands import lean
 
         if window and lean.enabled():      # a named window: the lean hands first (one short model call)
+            steps = str(args.get("adimlar") or "")
+            snap = None
+            if steps.strip():
+                from core.hands import preread
+
+                snap, why = preread.claim_direct(window)
+                if why:
+                    return f"YAPILMADI — ekranda_yap: {why}"
             ln = lean.Lean(self)
             try:
                 with eyes.collecting():
-                    out = ln.run(goal, window, efuse, question, on_approval, steps=str(args.get("adimlar") or ""),
-                                 visual=args.get("gorsel") is True)
+                    out = ln.run(goal, window, efuse, question, on_approval, steps=steps,
+                                 visual=args.get("gorsel") is True, snapshot=snap)
             except Exception as exc:  # noqa: BLE001 - the full executor still does the job
                 _swallowed()
                 out = None

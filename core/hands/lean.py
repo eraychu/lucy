@@ -915,6 +915,8 @@ class Lean:
         self._last_shot: tuple | None = None
         self._last_img = None
         self._zoom_pic: str = ""
+        self._preread = None
+        self._preread_refusal = False
 
     def _clip(self) -> str:
         from core.hands import cua
@@ -964,33 +966,41 @@ class Lean:
         return cua_run.window_title(self.wid)
 
     def run(self, goal: str, window: str, fuse, question: str, on_approval, steps: str = "",
-            visual: bool = False) -> str | None:
+            visual: bool = False, snapshot=None) -> str | None:
         """The job done -> the report line for Lucy; None -> the full executor takes over (`self.notes` say why).
         `steps`: the command lines Lucy wrote herself (`ekranda_yap.adimlar`) = the first round with NO model call; only a
         line that does not resolve or a check that does not hold brings the lean model in (it sees her lines + the read)."""
         t0 = self.ex.now()
-        try:
-            w = pick_window(window)
+        if snapshot is not None:
+            self.pid, self.wid = snapshot.pid, snapshot.hwnd
+            self.ex.target = (self.pid, self.wid)
+            self._adopt(snapshot.tree)
+            self._preread = snapshot
+            self.base = (self.first, snapshot.title, None)
+            self.app = snapshot.app
+        else:
+            try:
+                w = pick_window(window)
+                if w is None:
+                    w = self._launch(window, fuse, question, on_approval)
+            except AmbiguousWindow:
+                return ("YAPILMADI — ekranda_yap: birden fazla pencere eşleşti. Hedefin tam başlığını kullan. "
+                        "Hiçbir pencereye girdi gönderilmedi.")
             if w is None:
-                w = self._launch(window, fuse, question, on_approval)
-        except AmbiguousWindow:
-            return ("YAPILMADI — ekranda_yap: birden fazla pencere eşleşti. Hedefin tam başlığını kullan. "
-                    "Hiçbir pencereye girdi gönderilmedi.")
-        if w is None:
-            self.notes.append(f"yalın el: '{window[:60]}' adlı açık pencere yok, o adla tek bir uygulama da bulunamadı")
-            return None
-        self.pid, self.wid = w.get("pid"), w.get("window_id")
-        self.ex.target = (self.pid, self.wid)
-        text = self._read()
-        if text.startswith(("GİZLİLİK", "YAPILMADI")):
-            if text.startswith("GİZLİLİK"):
-                return f"YAPILMADI — ekranda_yap: {text}"
-            self.notes.append(f"yalın el: pencere okunamadı ({text[:160]})")
-            return None
-        self._adopt(text)
-        self.base = (self.first, self._title(), None)
-        self.app = str(w.get("app_name") or "")
-        first_text = (f"İş: {goal}\nPencere: {w.get('app_name')} | {self.base[1][:90]}\n\n"
+                self.notes.append(f"yalın el: '{window[:60]}' adlı açık pencere yok, o adla tek bir uygulama da bulunamadı")
+                return None
+            self.pid, self.wid = w.get("pid"), w.get("window_id")
+            self.ex.target = (self.pid, self.wid)
+            text = self._read()
+            if text.startswith(("GİZLİLİK", "YAPILMADI")):
+                if text.startswith("GİZLİLİK"):
+                    return f"YAPILMADI — ekranda_yap: {text}"
+                self.notes.append(f"yalın el: pencere okunamadı ({text[:160]})")
+                return None
+            self._adopt(text)
+            self.base = (self.first, self._title(), None)
+            self.app = str(w.get("app_name") or "")
+        first_text = (f"İş: {goal}\nPencere: {self.app} | {self.base[1][:90]}\n\n"
                       f"{shown(self.tree)[:TREE_CHARS]}{gallery_note(self.app, self.first)}")
         # a window with a surface the tree cannot see (a canvas): the model plans the drawing from its picture at once
         # (bench 12-16: blind first rounds spent the job; with the picture a whole house is one batch)
@@ -1067,6 +1077,9 @@ class Lean:
             # points the rest at a fresh read (numbers by their row's identity, gallery items by name). Cutting the
             # round there cost two rounds a shape (T03 12-16: a house ran out of rounds)
             outcome, nact = self._act(acts, fuse, question, on_approval)
+            if self._preread_refusal:
+                self.ex._note_step(model_sec, self.ex.now() - tt, nact, _driver_sec() - d0, note=answer[:200])
+                return f"YAPILMADI — ekranda_yap: {outcome}"
             if outcome.startswith(("DURDURULDU", "GİZLİLİK")):
                 self.ex._note_step(model_sec, self.ex.now() - tt, nact, _driver_sec() - d0, note=answer[:200])
                 return f"YAPILMADI — ekranda_yap: {outcome}"
@@ -1175,6 +1188,14 @@ class Lean:
         The window changes under the hand: a click that opens a gallery adds its items (and renumbers the tree), a
         drawing batch's margin press closes it again. After either, the rest of the lines are found again in a fresh
         read (`_repoint`), like a hand that looks before the next move (T03 12-16: one shape per two rounds before)."""
+        if acts and self._preread is not None:
+            from core.hands import preread
+
+            ok, why = preread.recheck(self._preread)
+            if not ok:
+                self._preread_refusal = True
+                return why, 0
+            self._preread = None
         n, walked, stale, opener = 0, False, False, ""
         self.live, snap = self.first, self.snap
         self.misses = []
