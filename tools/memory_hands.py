@@ -17,6 +17,7 @@ Storage is the existing memory DB (`memory/db.py` path rule: tests get a temp DB
 from __future__ import annotations
 
 import hashlib
+import sqlite3
 
 from core.jarvis_log import swallowed as _swallowed
 
@@ -103,6 +104,41 @@ def _snippet(tokens: list[str], text: str) -> str:
     return ("…" if start else "") + cut + ("…" if start + SNIPPET < len(t) else "")
 
 
+def _dialogue_context(hits):
+    """Include nearby replies and corrections even when they never repeat the search term."""
+    from core.understanding.overheard import split_unsure_row
+    from memory import database
+    from memory.dialogue import excerpt
+    from memory.recall import SESSION_GAP_S
+
+    labels = {int(label.split("#")[1].split(",")[0]): label for _, _, label, _ in hits
+              if label.startswith("konuşma #")}
+    if not labels:
+        return {}
+    seen = set(labels)
+    lines: dict[str, list[str]] = {}
+    with database.connect() as db:
+        for mid, label in labels.items():
+            rows = db.execute(
+                "SELECT m.id, m.role, m.content FROM messages m JOIN messages a ON a.id = ? "
+                "WHERE m.id BETWEEN a.id - 1 AND a.id + 2 "
+                "AND abs(strftime('%s', m.created_at) - strftime('%s', a.created_at)) <= ? ORDER BY m.id",
+                (mid, SESSION_GAP_S)).fetchall()
+            for rid, role, content in rows:
+                # A user anchor starts its own exchange. An assistant anchor needs the question before it.
+                if rid < mid and role != "user":
+                    continue
+                if rid in seen or role not in ("user", "assistant") or split_unsure_row(content)[0]:
+                    continue
+                seen.add(rid)
+                who = "Eray" if role == "user" else "Lucy"
+                when = "öncesi" if rid < mid else "sonrası"
+                lines.setdefault(label, []).append(f"  [{when} #{rid}, {who}] {excerpt(' '.join(content.split()), 160)}")
+                if len(seen) - len(labels) == 6:
+                    return lines
+    return lines
+
+
 def _konusmalar(tokens):
     from memory import database
 
@@ -111,8 +147,12 @@ def _konusmalar(tokens):
                    "content TEXT NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
         rows = db.execute("SELECT id, role, content, created_at FROM messages ORDER BY id DESC LIMIT ?",
                           (SCAN_ROWS,)).fetchall()
+    from core.understanding.overheard import split_unsure_row
+
     kim = {"user": "Eray", "assistant": "Lucy"}
     for rid, role, content, ts in rows:
+        if role not in kim or split_unsure_row(content)[0]:
+            continue
         s = _score(tokens, content)
         if s:
             yield s, str(ts or ""), f"konuşma #{rid}, {str(ts or '')[:16]}, {kim.get(role, role)}", content
@@ -243,7 +283,14 @@ def memory_lookup(sorgu: str, kaynak: str = "hepsi") -> str:
     if not hits:
         return f"SONUÇ YOK: kayıtlarda «{q}» ile ilgili bir şey bulunamadı ({k}).{tail}"
     lines = [f"[BELLEK ARAMASI] «{q}» — {len(hits)} kayıt ({k}; en ilgili ve en yeni önce):"]
-    lines += [f"- [{etiket}] {_snippet(tokens, text)}" for _s, _ts, etiket, text in hits]
+    try:
+        nearby = _dialogue_context(hits)
+    except (sqlite3.Error, OSError, ValueError, TypeError):
+        _swallowed()
+        nearby = {}
+    for _, _, label, text in hits:
+        lines.append(f"- [{label}] {_snippet(tokens, text)}")
+        lines.extend(nearby.get(label, []))
     return "\n".join(lines) + (f"\n{tail.strip()}" if tail else "")
 
 

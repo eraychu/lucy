@@ -207,14 +207,22 @@ def _run_one(jarvis, call: dict, question: str) -> str:
     return icerik.kisalt(res, RESULT_MAX) or "Boş sonuç döndü."
 
 
-def _round_messages(jarvis, text: str, calls: list[dict], question: str, reasoning: str = "") -> list[dict]:
+_CLOSED = ("Bu turda arama bitti, artık araç çağrısı yok. Şimdi elindeki sonuçlarla kendi sözlerinle cevap ver. "
+           "Aramada çıkmaması olayın yaşanmadığını göstermez. Eksik kalan kısmı açık bırak.")
+
+
+def _round_messages(jarvis, text: str, calls: list[dict], question: str, reasoning: str = "",
+                    *, closed=False) -> list[dict]:
     """The assistant call and its results, as the next request carries them (this request chain only, never history)."""
     assistant = {"role": "assistant", "content": text or None,
                  "tool_calls": [{"id": c["id"], "type": "function",
                                  "function": {"name": c["name"], "arguments": c["arguments"] or "{}"}} for c in calls]}
     if reasoning:
         assistant["reasoning_content"] = reasoning   # a thinking backup brain wants its reasoning back beside its tool call
-    return [assistant] + [{"role": "tool", "tool_call_id": c["id"], "content": _run_one(jarvis, c, question)} for c in calls]
+    results = [{"role": "tool", "tool_call_id": c["id"], "content": _run_one(jarvis, c, question)} for c in calls]
+    if closed:
+        results.append({"role": "system", "content": _CLOSED})
+    return [assistant, *results]
 
 
 def _note(gate, pull_calls="", pulled: int = 0) -> None:
@@ -250,7 +258,8 @@ def stream(jarvis, messages, gate, cancel_event=None, question: str = "") -> str
                 or any(c["name"] == chat_escape.NAME for c in todo)):
             break
         _note(gate, pulled=len(todo))
-        sent = sent + _round_messages(jarvis, texts[-1], todo, question, calls.reasoning)
+        sent = sent + _round_messages(jarvis, texts[-1], todo, question, calls.reasoning,
+                                      closed=rnd + 1 >= MAX_ROUNDS)
     _note(gate, pull_calls=None)
     return " ".join(t.strip() for t in texts if t and t.strip()) if len(texts) > 1 else texts[0]
 
@@ -267,7 +276,7 @@ def typed(jarvis, messages, first_resp, cancelled=None, question: str = "", temp
         if not todo or chat_escape.has_call(msg) or (cancelled is not None and cancelled()):
             return resp
         sent = sent + _round_messages(jarvis, _field(msg, "content") or "", todo, question,
-                                      str(_field(msg, "reasoning_content") or ""))
+                                      str(_field(msg, "reasoning_content") or ""), closed=rnd + 1 >= MAX_ROUNDS)
         resp = jarvis.client.chat.completions.create(
             messages=sent, temperature=temperature, **chat_escape.request_kwargs(lean=True, closed=rnd + 1 >= MAX_ROUNDS))
     return resp

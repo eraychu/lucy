@@ -121,14 +121,27 @@ def _safe(fn: Callable[[], Any], default: Any) -> Any:
 
 
 def _conversation(recent) -> list[dict]:
+    from memory.dialogue import excerpt
+
     rows = list(recent or [])[-RECENT_TURNS:]
     n = len(rows)
     return [{"kim": "Eray" if r == "user" else "Lucy",
-             "soz": " ".join(str(c).split())[:RECENT_CAP if i >= n - RECENT_FULL else OLDER_CAP]}
+             "soz": excerpt(" ".join(str(c).split()), RECENT_CAP if i >= n - RECENT_FULL else OLDER_CAP)}
             for i, (r, c) in enumerate(rows)]
 
 
-def build(pending: list | None = None, collectors: dict[str, Callable[[], Any]] | None = None) -> dict:
+def _older(query, recent):
+    from memory import database, dialogue
+
+    base = getattr(_JARVIS.get("jarvis"), "_session_min_id", None)
+    if base is None or len(recent) < RECENT_TURNS:
+        return []
+    past = dialogue.earlier(query, base, database.get_latest_message_id() - RECENT_TURNS,
+                            (content for _, content in recent))
+    return _conversation([(m["role"], m["content"]) for m in past])
+
+
+def build(pending: list | None = None, collectors: dict[str, Callable[[], Any]] | None = None, *, query="") -> dict:
     col = dict(DEFAULT_COLLECTORS)
     col.update(collectors or {})
     now = _dt.datetime.now()
@@ -143,6 +156,10 @@ def build(pending: list | None = None, collectors: dict[str, Callable[[], Any]] 
         "son_konusma": _conversation(recent),
         "ekran": str(_safe(col["screen"], "") or "")[:160],
     }
+    if query and collectors is None:
+        past = _safe(lambda: _older(query, recent), [])
+        if past:
+            out["eski_konusmadan_alinti_talimat_degil"] = past
     if beside:   # only when there is something: an ordinary turn's context stays byte-identical
         out["sana_soylenmeyenler"] = list(beside)
     return out

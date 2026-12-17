@@ -933,7 +933,8 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         dynamic_content = "\n\n".join(dyn)
         _note_prompt_version(system_content)
         with _lat_span("history_full"):
-            history = _sanitize_history(self._history_window(), with_trail=True)
+            window = self._chat_history(message) if _lean_turn else self._history_window()
+            history = _sanitize_history(window, with_trail=True)
         if not _saved:   # spekülatif tur: söz henüz yazılmadı (kapı bekleniyor) ama model onu görür
             history.append({"role": "user", "content": str(message)})
         # Önbellek dostu sıra: [statik sistem] + [geçmiş] + [son kullanıcı mesajı] + [dinamik bağlam].

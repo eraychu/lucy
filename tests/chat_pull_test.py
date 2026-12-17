@@ -262,6 +262,9 @@ def test_at_most_two_rounds_then_the_request_is_closed():
         spoken = []
         out, _rows = _ask(j, spoken)
     assert len(ran) == 2 and len(streamed) == 3, (len(ran), len(streamed))
+    assert streamed[1]["messages"][-1]["role"] == "tool"
+    assert streamed[2]["messages"][-1]["role"] == "system"
+    assert "arama bitti" in streamed[2]["messages"][-1]["content"]
     assert [s["tool_choice"] for s in streamed] == ["auto", "auto", "none"], [s["tool_choice"] for s in streamed]
     assert streamed[2]["tools"] == streamed[0]["tools"], "the list stays (a tool round is in the history)"
     assert out == "Tamam, buldum." and spoken == ["Tamam, buldum."]
@@ -314,6 +317,9 @@ def test_typed_rounds_are_capped_and_the_last_is_closed():
         j, _s, reqs, ran = _harness([[]], typed_script=script)
         out, _rows = _ask(j, [], typed=True)
     assert len(ran) == 2 and len(reqs) == 3 and out == "Bitti.", (len(ran), len(reqs), out)
+    assert reqs[1]["messages"][-1]["role"] == "tool"
+    assert reqs[2]["messages"][-1]["role"] == "system"
+    assert "arama bitti" in reqs[2]["messages"][-1]["content"]
     assert [r["tool_choice"] for r in reqs] == ["auto", "auto", "none"]
 
 
