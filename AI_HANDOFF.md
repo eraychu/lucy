@@ -1,12 +1,32 @@
 # AI_HANDOFF — the board
 
-> Last updated: 2026-12-17 (Codex, branch integration). Board since 2026-12-15.
+> Last updated: 2026-12-17 (Antigravity + DeepSeek 1214 / Gemini Pro / AI Studio). Board since 2026-12-15.
 > Full earlier logs: `docs/archive/AI_HANDOFF_2026-12-15.md` (day log), `docs/archive/AI_HANDOFF_2026-12-15_evening.md`
 > (body details: Unity demo, physics bench, mocap).
 
 ## Opening move for the next session
-**Measure speech end to verified outcome.** The goal bench now measures text command to independent verification.
-Compare real spoken runs with manual timings. Check long-job recovery and isolated notifications together on a dev copy.
+**Run the first real speech-end → verified-outcome baseline (Deploy-only, `JARVIS_ALLOWED_PROVIDERS=deploy`) and measure Slice 2A's live gain**, then design/build **Slice 2B (header-free Thin Core: natural speech default + `[SESSIZ]` + native tools + async post-turn feelings/will)** from real numbers. In parallel: get Eray's verdict on the ARKit face comparison video (`C:\Users\Eraychu\LucyUnitySpike\Evidence\face_arkit_ab.mp4`) and rebuild `DemoV2Ink` once Unity Hub refreshes the local license token so the 4 live-mode face/motion C# fixes enter `LucyDemo.exe`.
+
+### 12-17 night changes (built & verified offline/unit; awaiting live spoken baseline)
+- **Slice 1 — Speech-end to verified-outcome measurement foundation (`c1b03e6`, zero locked core touched):**
+  - Fail-closed provider isolation (`llm.allowed_providers` / `JARVIS_ALLOWED_PROVIDERS` in `core/config.py` + `core/llm_gateway.py`): when set, no role (`brain`, `brain_only`, `written`, fallbacks) can silently fall back to Bedrock/Anthropic (`ProviderIsolationError`).
+  - `voice/fake_mic.py` marks `speech_end_offset_sec` / `speech_end_mono` on the last voiced frame rather than WAV EOF.
+  - Explicit `turn_id` propagation across `voice/listener.py` -> `core/latency.py` -> `voice/speaker.py` -> `core/agent_events.py` with separate `first_audio_at_ms` (`status`/`answer`), `answer_audio_at_ms`, and `verified_outcome_at_ms`.
+  - Fixed `tools/voice_harness.py` guard aborting on Lucy's own `cua_input` synthetic mouse/keyboard input (`Runner(computer_use=True)` still aborts on games / other Lucy instances) and wired `tools/voice_harness.py outcomes --offline`.
+  - Verified: `tests/voice_outcome_test.py` (7/7), `tools/voice_harness.py outcomes --offline` (`verified_rate=1.0`, `verified_outcome_at_ms=343`), 36+ voice/gateway suites, `tools/lint.py` PASS, Gemini Pro second-eye review APPROVE.
+- **Slice 2A — Safe speech-parallel foreground control-name pre-read (`81746d7`, Group C `core/brain.py` +9 lines):**
+  - New `core/hands/preread.py`: triggered on speech onset (`voice/listener.py` after `on_speech_start()`, <1 ms lock+debounce+spawn on audio thread), skips when disabled, cold driver (`not cua.is_warm()`), `cua_run.busy()`, game/anti-cheat, `overhearing()`, sensitive window, or Lucy's own window (`pid == os.getpid()` + title hints).
+  - Reads actionable control labels only (`lean.control_names`, no values/free text, no `[N]` indices), 24 s TTL, re-verifies foreground `hwnd` + sensitivity at turn start, single-use injection into `dyn` only on tool turns (`needs_tools and not manage_only and not skip_critic and not _is_cancelled()` — 0 bytes on chat turns, cache-prefix safe) so Lucy can emit `ekranda_yap(pencere=..., adimlar=...)` directly with 0 `eller_yalin` model calls.
+  - Hardened `core/hands/cua.py` (future cancel on `TimeoutError`, locked `tools()`, `nonblocking_lock` on `call()`, `is_warm()`), `core/hands/cua_run.py` (ref-counted `busy_scope()`), `core/hands/executor.py`, `core/config.py` (`hands.preread`, default True).
+  - Verified: `tests/hands_preread_test.py` (131/131), full suite `python tests/run_all.py -j 6` (**393/394 PASS**, 1 live skipped; only failure was `sandbox_eval_test` `ctl_input_setcursorpos` positive-control cursor mismatch in active desktop session, 0 escapes), `tools/lint.py` PASS, Gemini Pro second-eye review APPROVE.
+- **Thin Core architectural ruling (adversarial-critic + latency audit):**
+  - Pre-speech structured JSON decision headers in the main brain call were **rejected**: they hurt persona naturalness (Dec 14–15 lesson), delay chat TTFA by 1–2.5 s, and burn Bedrock credits on overheard speech.
+  - Adopted path: Slice 1 (measurement) -> Slice 2A (done) -> Slice 2B (header-free native-tool Thin Core + cheap DeepSeek gate only while `overhearing()`/sleeping + async post-turn feelings/will/acquaintance).
+- **Unity ARKit facial muscles (`C:\Users\Eraychu\LucyUnitySpike`, outside git):**
+  - Encoded final 52 s voiced A/B comparison video (`Evidence/face_arkit_ab.mp4`) and visually audited 20-frame close-up strip (`Evidence/face_arkit_dense.png`).
+  - Live loopback smoke test of the existing 12-16 20:12 `DemoV2Ink` build passed (`listen` -> `think` -> 2.85 s WAV `say` -> `laugh` -> `hush`, 0 Exception/NullRef).
+  - Fixed 4 live-mode C# bugs (`FaceLife.cs`, `LucyPerformer.cs`, `LucyPerformer.Actor.cs`, `VoiceMotion.cs`: stale `LastAccent` bleed, pressed lips fighting laugh mouth, double-stacked blinks, early `vmotion` cutting current speech + live head pitch). C# compiles clean; **pending** one Unity batch build (`LUCY_MODEL=v2ink`) once Unity Hub refreshes the local license token (headless exit 198).
+- **Hygiene:** Removed merged worktree `lucy_architectural_vision_assessment` and pruned.
 
 ### 12-16 Codex changes
 - Windows Calculator, fresh instance, Cua Driver. Three supplied plans (37 × 12, 256 × 256, 7 × 3) each ran in
@@ -88,7 +108,7 @@ Each bet: where it stands, what "great" looks like (the proof bar), the next big
   quarantine. The run cost $0.005167.
 - **Great:** ≥90% of his real spoken requests done end to end on the first try, each faster than he would do it by hand
   ("benden hızlı"), reported in one line.
-- **Next:** (1) measure end-to-end planning (opening move); (2) web/Blender jobs on the bench (pixel grounding: tree
+- **Next:** (1) run the first live spoken baseline via `tools/voice_harness.py outcomes` with `JARVIS_ALLOWED_PROVIDERS=deploy` and compare `hands.preread` ON vs OFF; (2) web/Blender jobs on the bench (pixel grounding: tree
   first, screenshot clicks only where the tree is blind, a look after each pixel click; DSH-format+zoom 77 % on tiny
   icons); (3) muscle memory for verified jobs.
 
@@ -222,18 +242,15 @@ Each bet: where it stands, what "great" looks like (the proof bar), the next big
   (`.env`), dev copies never message him.
 - **Great:** one thin core — a single model call with tools (drop the separate understanding call); replies start in
   under a second; spend read as dollars per hour of real use.
-- **Next:** the single-brain screen line (Bet 2 next 1) is the first slice of the thin core.
+- **Next:** after Slice 1+2A live spoken baseline numbers arrive, build Slice 2B (header-free native-tool single brain + async post-turn feelings/will + cheap DeepSeek gate only while `overhearing()`/sleeping).
 
 ### Parked (Eray unparks)
 Watching / playing together, her own life, self-improvement, selling-readiness. Details: memory `parked-wishes`.
 
 ## Live facts
 - Branch `lucy/anayasa-2026-11-20`; origin `eraychu/lucy` is behind the local branch; push only on his word.
-- Full suite on 12-16 in the clean worktree passed 390 tests, with one live test skipped, using temporary
-  portability fixes. Five unrelated test edits were left out of the computer-use delivery. Lint passed.
-- **Money:** Anthropic API credit empty. Left: AWS $100 (Bedrock; whether it covers Claude Marketplace use is not yet
-  confirmed in Billing; Sonnet 5.x waits on his AWS support case), Deploy ~$104. `claude -p` benches use his Max plan
-  (62% weekly by 12-15, resets 12-19); his CLI sign-in expires 12-18..21 (`claude auth login`).
+- Full suite on 12-17 after Slice 2A (`python tests/run_all.py -j 6`) passed **393/394** runnable tests (1 live skipped; only `sandbox_eval_test` `ctl_input_setcursorpos` positive control failed due to active desktop cursor, 0 escapes). `python tools/lint.py` passed.
+- **Money & workers (see `docs/AI_OPERATOR_NOTES.md` §6):** Anthropic API credit empty; APIMaster Codex (`gpt-6.2-sol`) has ~$1 left — emergency only with Eray's explicit approval (`gpt-6.3-astra` forbidden). Primary coder/tester: `dsh` on Deploy DeepSeek 1214 (~$104 bonus). Free analysis/second-eye pools: `gemini-app` and `aistudio-gemini` (separate free quotas, no limits); `openrouter-free` sparingly. AWS $100 (Bedrock; Marketplace coverage still unconfirmed; Sonnet 5.x waits on AWS support case).
 - Live checks owed from his free use (no checklist for him): Discord call with a friend → she stays out; "geçen sefer
-  ne konuşmuştuk" answered inline; loudness by ear; first greeting without "X gün kapalıydım".
-- Cleanup: worktree `Jarvis-wt/modelswitch` is merged and can go.
+  ne konuşmuştuk" answered inline; loudness by ear; first greeting without "X gün kapalıydım"; Slice 2A foreground control-name pre-read in live spoken tool use (`core/brain.py` Group C touch).
+- Cleanup: merged worktree `lucy_architectural_vision_assessment` removed 12-17; remaining worktrees (`sync_cloud_environment_config`, `.claude/worktrees/*`, detached pools) left untouched until reviewed.
