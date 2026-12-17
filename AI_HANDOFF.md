@@ -5,7 +5,7 @@
 > (body details: Unity demo, physics bench, mocap).
 
 ## Opening move for the next session
-**Run the first real speech-end → verified-outcome baseline (Deploy-only, `JARVIS_ALLOWED_PROVIDERS=deploy`) and measure Slice 2A's live gain**, then design/build **Slice 2B (header-free Thin Core: natural speech default + `[SESSIZ]` + native tools + async post-turn feelings/will)** from real numbers. In parallel: get Eray's verdict on the ARKit face comparison video (`C:\Users\Eraychu\LucyUnitySpike\Evidence\face_arkit_ab.mp4`) and rebuild `DemoV2Ink` once Unity Hub refreshes the local license token so the 4 live-mode face/motion C# fixes enter `LucyDemo.exe`.
+**Run the first real speech-end → verified-outcome baseline (Deploy-only, `JARVIS_ALLOWED_PROVIDERS=deploy`) and measure Slice 2A's live gain**, then cut the two biggest model round-trip wastes exposed by the 12-17 03:48 bench (**sequential one-by-one `write_file` turns** and **redundant `open_target`/`windows` hops on already-open windows**) alongside **Slice 2B (header-free Thin Core: natural speech default + `[SESSIZ]` + native tools + async post-turn feelings/will)**. In parallel: get Eray's verdict on the ARKit face comparison video (`C:\Users\Eraychu\LucyUnitySpike\Evidence\face_arkit_ab.mp4`) and rebuild `DemoV2Ink` once Unity Hub refreshes the local license token so the 4 live-mode face/motion C# fixes enter `LucyDemo.exe`.
 
 ### 12-17 night changes (built & verified offline/unit; awaiting live spoken baseline)
 - **Slice 1 — Speech-end to verified-outcome measurement foundation (`c1b03e6`, zero locked core touched):**
@@ -27,6 +27,12 @@
   - Live loopback smoke test of the existing 12-16 20:12 `DemoV2Ink` build passed (`listen` -> `think` -> 2.85 s WAV `say` -> `laugh` -> `hush`, 0 Exception/NullRef).
   - Fixed 4 live-mode C# bugs (`FaceLife.cs`, `LucyPerformer.cs`, `LucyPerformer.Actor.cs`, `VoiceMotion.cs`: stale `LastAccent` bleed, pressed lips fighting laugh mouth, double-stacked blinks, early `vmotion` cutting current speech + live head pitch). C# compiles clean; **pending** one Unity batch build (`LUCY_MODEL=v2ink`) once Unity Hub refreshes the local license token (headless exit 198).
 - **Hygiene:** Removed merged worktree `lucy_architectural_vision_assessment` and pruned.
+- **12-17 03:48 live 4-task Deploy-only bench (`logs/eval/computer_20261217_034824.json`, `JARVIS_ALLOWED_PROVIDERS=deploy`, `LUCY_BRAIN=deploy:deepseek-ai/deepseek-v4.1-flash-1214`, 84 s total, 0 approvals, 0 fake claims):**
+  - **Paint red rectangle + save (`U03`):** **PASS in 13.1 s** (down from 68 s -> 25 s; single real-input batch, driver 1.47 s, independent pixel/file check passed).
+  - **Web page read (`E03`, `iana.org/help/example-domains`):** **PASS in 6.0 s** (`web_read` 0.76 s, answer check passed).
+  - **Calculator `37 × 12` (`B22`):** **PASS in 30.2 s** (`444` verified), **bottleneck exposed:** actual Cua Driver clicks took only **0.50 s**, while ~29 s was lost to redundant brain round-trips (`open_target` -> `ekranda_yap` -> `windows` -> `ekranda_yap`) even though Calculator was already open.
+  - **Desktop folder + 5 distinct files (`C99` custom case):** ran in **19.4 s** (`make_dir` + 5× `write_file` + `list_dir`; independent disk check errored due to `**params` signature typo in throwaway scratch script, so marked unverified; Desktop cleaned). **Bottleneck exposed:** actual disk tool time was **0.25 s total**, while **19.15 s** was spent on **8 sequential model turns** emitting one `write_file` per turn instead of batching all 5 writes in one tool turn.
+  - **Key takeaway for next session:** Hands/driver execution is already sub-second to 1.5 s; >90% of wall time is redundant brain round-trips (one-by-one file tool calls + re-opening/listing already-open windows). Batching multi-file calls in one turn + Slice 2A pre-read + Slice 2B Thin Core can bring these 20–30 s jobs under 5 s.
 
 ### 12-16 Codex changes
 - Windows Calculator, fresh instance, Cua Driver. Three supplied plans (37 × 12, 256 × 256, 7 × 3) each ran in
