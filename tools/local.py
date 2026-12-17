@@ -12,6 +12,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 BLOCKED_NAME_PARTS = (".env", "jarvis.db", "id_rsa", "id_ed25519", "api_token")
 BLOCKED_DIR_PARTS = {".git", ".venv", "__pycache__", "backups"}
+WRITE_BLOCKED_SUFFIXES = (".exe", ".dll", ".sys", ".bat", ".cmd")
 
 # Tarayıcı adı -> kurulum yolları (ilk bulunan kullanılır). Opera'nın sistem varsayılanı
 # olmasına rağmen Jarvis'in Edge açması Playwright kanalından kaynaklanıyordu; burada
@@ -84,12 +85,13 @@ def _norm_mixed(text: str) -> str:
     return text.lower() + " " + text.replace("İ", "i").replace("I", "ı").casefold()
 
 
-def _resolve_path(raw_path: str) -> Path:
+def _expand_path(raw_path: str) -> Path:
+    """Expand a user path spelling (known-folder alias, env vars, ~, repo-relative) without following links."""
     raw = (raw_path or ".").strip()
     low = raw.lower().replace("\\", "/")
     # Gerçek bilinen klasörler (OneDrive yönlendirmesi dahil). Eskiden Path.home()/"Desktop" kullanılıyordu →
     # Eray'ın masaüstü OneDrive'dayken Lucy yanlış klasöre bakıp "dosya yok" diyordu (canlı test 2026-11-18).
-    from tools.known_folders import known_folder, remap_legacy
+    from tools.known_folders import known_folder
 
     for prefix, key in (
         ("desktop/", "desktop"),
@@ -104,13 +106,19 @@ def _resolve_path(raw_path: str) -> Path:
         if low == prefix[:-1] or low.startswith(prefix):
             rest = raw[len(prefix[:-1]):].lstrip("/\\")
             root = known_folder(key)
-            return (root / rest).resolve() if rest else root.resolve()
+            return root / rest if rest else root
 
     expanded = os.path.expandvars(os.path.expanduser(raw))
     p = Path(expanded)
     if not p.is_absolute():
         p = BASE_DIR / p
-    return remap_legacy(p.resolve())
+    return p
+
+
+def _resolve_path(raw_path: str) -> Path:
+    from tools.known_folders import remap_legacy
+
+    return remap_legacy(_expand_path(raw_path).resolve())
 
 
 def _is_protected_path(path: Path, write_mode: bool = False) -> bool:
@@ -127,7 +135,7 @@ def _is_protected_path(path: Path, write_mode: bool = False) -> bool:
             return True
     except ImportError:
         pass
-    if any(d in {p.lower() for p in path.parts} for d in (".git", ".venv", "__pycache__")):
+    if any(p.lower() in BLOCKED_DIR_PARTS for p in path.parts):
         return True
     if write_mode and any(s in low for s in ("c:\\windows", "c:/windows", "\\program files", "/program files")):
         return True
@@ -495,7 +503,7 @@ def write_file(path: str, content: str, mode: str = "overwrite") -> str:
         target = _resolve_path(path)
         if _is_protected_path(target, write_mode=True):
             return "HATA: Güvenlik nedeniyle korumalı dosyalara yazılamaz."
-        if target.suffix.lower() in (".exe", ".dll", ".sys", ".bat", ".cmd"):
+        if target.suffix.lower() in WRITE_BLOCKED_SUFFIXES:
             return "HATA: Bu uzantıya doğrudan yazma güvenlik nedeniyle kapalı."
 
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -526,6 +534,13 @@ def _written(target: Path, content: str, tail: bool = False) -> bool:
     except OSError:
         return False
     return back.endswith(want) if tail else back == want
+
+
+def write_files(files=None, folder=None) -> str:
+    """Batch text writer: one folder + independent non-overwriting files (see tools.write_batch)."""
+    from tools.write_batch import write_files as _write_files
+
+    return _write_files(files, folder)
 
 
 def edit_file(path: str, old_text: str, new_text: str) -> str:
