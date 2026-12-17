@@ -467,15 +467,18 @@ def pooled(fn, jarvis):
     turun sahibi değildir: iş açmaz, turu kapatmaz. Tur 12 R12-2: dış içerik korumasının kutusu da taşınır (havuzda
     okunan web/dosya içeriği turun sonraki riskli yazmalarına onay sordurur). Adım 4: taşınan kutu köken kutusudur
     (`provenance`: turun yetkisi + havuzda okunan içeriğin izi tura yazılır)."""
+    from core import latency
     from core.turn import provenance
 
     tid, state, guard = getattr(jarvis, "_agent_task_id", ""), getattr(_TURN, "state", None), provenance.carry()
+    voice_turn_id = latency.current_voice_turn_id()
 
     def run(arg):
         jarvis._agent_task_id, _TURN.state = tid, state
         provenance.adopt(guard)
         try:
-            return fn(arg)
+            with latency.voice_scope(voice_turn_id):
+                return fn(arg)
         finally:
             jarvis._agent_task_id, _TURN.state = "", None
             provenance.adopt(None)

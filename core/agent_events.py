@@ -5,6 +5,7 @@ Araç çağrıları, adımlar, anomaliler ve kararlar buradan geçer.
 - `logs/agents.jsonl` dosyasına yazılır (denetim izi).
 """
 import json
+import os
 import threading
 import time
 import uuid
@@ -44,7 +45,19 @@ def emit(kind: str, task_id: str = "", **fields) -> dict:
     """Olayı yayınlar ve diske yazar. Asla hata fırlatmaz."""
     ev = {"ts": round(time.time(), 3), "kind": kind, "task_id": task_id or ""}
     ev.update({k: v for k, v in fields.items() if v is not None})
+    if os.getenv("JARVIS_FAKE_MIC") == "1" and kind in ("task_started", "tool_started"):
+        from core import latency
+        voice_turn = latency.current_voice_turn_id()
+        if voice_turn:
+            ev["voice_turn_id"] = voice_turn
     with _lock:
+        if os.getenv("JARVIS_FAKE_MIC") == "1" and kind == "tool_started" and task_id:
+            # A parallel tool worker does not own the dialog's thread-local measurement.
+            for started in reversed(_recent):
+                if started["task_id"] == task_id and started["kind"] == "task_started":
+                    if started.get("voice_turn_id"):
+                        ev["voice_turn_id"] = started["voice_turn_id"]
+                    break
         _recent.append(ev)
         subs = list(_subscribers)
     for fn in subs:

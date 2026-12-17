@@ -1122,13 +1122,31 @@ def _dev_act(body: dict) -> dict:
         return reflex.dev_inject(str(body.get("kind") or "ses"), body.get("strength", 0.8))
     if action == "moves_seed":
         return _dev_moves_seed(bool(body.get("force")))
-    if action in ("mic_wav", "mic_state"):
+    if action in ("mic_wav", "mic_state", "mic_verified"):
         # Voice harness seam (copy started with JARVIS_FAKE_MIC=1): a WAV's samples go into the listener's own frame
         # stream, so VAD, STT, understanding, reply and barge-in run for real; mic_state = the fake feed's history.
         from voice import fake_mic
         if action == "mic_wav":
             return fake_mic.dev_push(body)
+        turn_id = body.get("turn_id")
+        if turn_id and not isinstance(turn_id, str):
+            return {"ok": False, "detail": "turn_id must be a string"}
+        if action == "mic_verified":
+            from core import latency
+
+            at = body.get("at_mono")
+            if (not fake_mic.installed() or not turn_id or not isinstance(at, (float, int))
+                    or not 0 < at <= time.monotonic()):
+                return {"ok": False, "detail": "fake mic, turn_id and valid at_mono required"}
+            return {"ok": latency.verified_outcome(turn_id, at)}
         res = fake_mic.dev_state()
+        if turn_id and fake_mic.installed():
+            from core import agent_events, latency
+
+            res["detail"]["turn"] = latency.turn_snapshot(turn_id)
+            res["detail"]["answer"] = latency.observed_answer(turn_id)
+            res["detail"]["tools"] = [e["name"] for e in agent_events.recent(800)
+                                      if e["kind"] == "tool_started" and e.get("voice_turn_id") == turn_id]
         res["detail"]["speaking"] = bool(debug_speaker.is_speaking()) if debug_speaker is not None else None
         return res
     return {"ok": False, "detail": f"unknown action {action!r}; "

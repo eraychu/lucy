@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import os
 import threading
+import uuid
 import time
 import wave
 from collections import deque
@@ -48,14 +49,23 @@ class _Feed:
         self.history: deque = deque(maxlen=HISTORY_MAX)
         self._next_id = 1
         self.frames_out = 0
+        self._last_stamp = 0.0
 
-    def push(self, audio: np.ndarray, name: str, lead_sec: float = 0.0) -> dict:
+    def push(self, audio: np.ndarray, name: str, lead_sec: float = 0.0, turn_id: str | None = None) -> dict:
         audio = np.asarray(audio, dtype=np.float32).reshape(-1)
+        # Measure before adding queue lead-in so it cannot shift the RMS frame boundaries.
+        speech_end = next((min(end, len(audio)) for end in range(
+            ((len(audio) + FRAME_SAMPLES - 1) // FRAME_SAMPLES) * FRAME_SAMPLES, 0, -FRAME_SAMPLES)
+            if np.mean(audio[end - FRAME_SAMPLES:end] ** 2) > (2 * AMBIENT_RMS) ** 2), None)
+        lead_samples = max(0, int(lead_sec * SAMPLE_RATE))
         if lead_sec > 0:
-            audio = np.concatenate([np.zeros(int(lead_sec * SAMPLE_RATE), np.float32), audio])
+            audio = np.concatenate([np.zeros(lead_samples, np.float32), audio])
+        speech_offset = (speech_end + lead_samples) / SAMPLE_RATE if speech_end is not None else None
         with self._lock:
             item = {"id": self._next_id, "name": name, "sec": round(len(audio) / SAMPLE_RATE, 3),
                     "pushed_wall": time.time(), "start_wall": None, "end_wall": None, "end_mono": None,
+                    "turn_id": turn_id or uuid.uuid4().hex, "speech_end_offset_sec": speech_offset,
+                    "speech_end_mono": None,
                     "queued_ahead_sec": round(self.queued_sec_locked(), 3)}
             self._next_id += 1
             self._items.append([item, audio, 0])
@@ -68,6 +78,9 @@ class _Feed:
     def next_frame(self) -> np.ndarray:
         frame = (self._rng.standard_normal(FRAME_SAMPLES) * AMBIENT_RMS).astype(np.float32)
         with self._lock:
+            # Coarse OS clocks can return the same tick for consecutive frames; keep delivery order strict.
+            stamp = max(time.monotonic(), self._last_stamp + 1e-6)
+            self._last_stamp = stamp
             need, pos = FRAME_SAMPLES, 0
             while need > 0 and self._items:
                 entry = self._items[0]
@@ -77,10 +90,13 @@ class _Feed:
                 take = min(need, len(audio) - off)
                 frame[pos:pos + take] += audio[off:off + take]
                 entry[2] = off + take
+                offset = item["speech_end_offset_sec"]
+                if offset is not None and item["speech_end_mono"] is None and entry[2] >= round(offset * SAMPLE_RATE):
+                    item["speech_end_mono"] = stamp
                 pos += take
                 need -= take
                 if entry[2] >= len(audio):
-                    item["end_wall"], item["end_mono"] = time.time(), time.monotonic()
+                    item["end_wall"], item["end_mono"] = time.time(), stamp
                     self._items.popleft()
             self.frames_out += 1
         return frame
@@ -89,6 +105,21 @@ class _Feed:
         with self._lock:
             return {"queued_sec": round(self.queued_sec_locked(), 3), "frames_out": self.frames_out,
                     "history": [dict(h) for h in self.history]}
+
+    def heard(self, at: float) -> dict | None:
+        """Match the captured last voiced frame to the clip being fed at that time."""
+        with self._lock:
+            matches = (item for item in self.history if item["speech_end_mono"] is not None)
+            item = min(matches, key=lambda item: abs(at - item["speech_end_mono"]), default=None)
+            return dict(item) if item is not None and abs(at - item["speech_end_mono"]) <= 0.45 else None
+
+    def note_stt(self, turn_id: str, text: str) -> None:
+        with self._lock:
+            for item in reversed(self.history):
+                if item["turn_id"] == turn_id:
+                    item["stt_empty"] = not bool(text)
+                    item["stt_done_mono"] = time.monotonic()
+                    break
 
 
 FEED = _Feed()

@@ -70,6 +70,28 @@ _slots: dict[str, list["_Slot"]] = {}
 _rr: dict[str, int] = {}
 
 
+class ProviderIsolationError(RuntimeError):
+    """The configured provider allowlist leaves no usable route."""
+
+
+def allowed_providers() -> frozenset[str] | None:
+    value = str(_config.get("llm.allowed_providers") or "").strip()
+    if not value:
+        return None
+    return frozenset(name.strip().lower() for name in value.split(",") if name.strip())
+
+
+def _provider_allowed(provider: str) -> bool:
+    allowed = allowed_providers()
+    return allowed is None or provider in allowed
+
+
+def _isolation_error(purpose: str) -> ProviderIsolationError:
+    names = ", ".join(sorted(allowed_providers() or ())) or "(boş)"
+    return ProviderIsolationError(
+        f"{purpose}: JARVIS_ALLOWED_PROVIDERS ({names}) içinde kullanılabilir sağlayıcı/anahtar yok")
+
+
 # A "no balance" (402) answer is remembered across restarts: every new process used to pay one failed call per dead
 # provider before falling through (2026-11-29: DeepSeek and OpenRouter both at zero, Lucy restarted many times a
 # day). After this long the key gets one fresh try; saving a key in the admin panel clears the memory at once.
@@ -288,6 +310,8 @@ def _build(provider: str) -> list[_Slot]:
 
 def slots_for(provider: str) -> list[_Slot]:
     """Sağlayıcının anahtar slotları (ilk kullanımda kurulur)."""
+    if not _provider_allowed(provider):
+        return []
     with _LOCK:
         if provider not in _slots:
             _slots[provider] = _build(provider)
@@ -998,6 +1022,7 @@ def build_chain(purpose: str, model: str | None = None) -> list[tuple[str, str]]
     for pair in chain_for(purpose, backup=pool):
         if pair not in chain:
             chain.append(pair)
+    chain = [p for p in chain if _provider_allowed(p[0])]
     usable = [p for p in chain if has_keys(p[0])]
     return usable or chain[:1]
 
@@ -1032,6 +1057,8 @@ def _stream_iter(purpose, start_index, kw, timeout, chain):
     last = None
     for idx in range(start_index, len(chain)):
         provider, model_name = chain[idx]
+        if not _provider_allowed(provider):
+            continue
         slot = _pick(provider)
         if slot is None:
             continue
@@ -1072,6 +1099,8 @@ def _stream_iter(purpose, start_index, kw, timeout, chain):
             continue
     if last is not None:
         raise last
+    if allowed_providers() is not None:
+        raise _isolation_error(purpose)
 
 
 class RunawayLoop(RuntimeError):
@@ -1161,7 +1190,9 @@ def create(purpose="chat", timeout=None, **kw):
             chain = model_policy.speech_adjust(purpose, chain, kw)
         except Exception:  # noqa: BLE001 - the policy never breaks a call
             _swallowed()
-    chain = _healthy_first(chain)
+    chain = _healthy_first([pair for pair in chain if _provider_allowed(pair[0])])
+    if allowed_providers() is not None and not any(has_keys(p) for p, _ in chain):
+        raise _isolation_error(purpose)
     timeout = timeout_for(purpose, timeout)
     if stream:
         return _stream_iter(purpose, 0, kw, timeout, chain)
@@ -1169,6 +1200,8 @@ def create(purpose="chat", timeout=None, **kw):
     last = None
     request_fault = False   # Claude refused this request (400/413): the answer of a later candidate is not an outage
     for idx, (provider, model_name) in enumerate(chain):
+        if not _provider_allowed(provider):
+            continue
         if idx < len(chain) - 1 and _all_cooling(provider) and any(not _all_cooling(p) for p, _m in chain[idx + 1:]):
             continue   # every key of it is cooling (e.g. it just timed out): the ready backup answers first
         slot = _pick(provider)
@@ -1191,6 +1224,8 @@ def create(purpose="chat", timeout=None, **kw):
                     chain.insert(idx + 1, (provider, model_name))
             log.warning(f"{purpose}: {provider}/{model_name} başarısız ({type(exc).__name__}: {str(exc)[:80]}) -> sıradaki")
             continue
+    if last is None and allowed_providers() is not None:
+        raise _isolation_error(purpose)
     raise last or RuntimeError("Kullanılabilir LLM sağlayıcısı/anahtarı yok (.env anahtarlarını kontrol et)")
 
 

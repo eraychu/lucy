@@ -237,7 +237,7 @@ def _start_fake_mic(env: dict, root: str) -> None:
         sys.exit(3)
 
 
-def start(dev: bool = False, mic: bool = False, sound: bool = False, fakemic: bool = False) -> None:
+def start(dev: bool = False, mic: bool = False, sound: bool = False, fakemic: bool = False) -> int:
     why = _slot_guard()
     if why:
         print(f"refuse: {why}")
@@ -284,6 +284,7 @@ def start(dev: bool = False, mic: bool = False, sound: bool = False, fakemic: bo
     d["off"] = off
     _save(d)
     print(f"--- pid {p.pid}")
+    return p.pid
 
 
 def say(text: str, wait: float = 60.0, test: bool = False) -> None:
@@ -372,7 +373,11 @@ def _find_lucy_pids() -> list[int]:
     return found
 
 
-def stop() -> None:
+def stop(pid: int | None = None) -> None:
+    if pid is not None:
+        if _pid_alive(pid):
+            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, check=False)
+        return
     pid = _load().get("pid")
     if pid and _pid_alive(pid):
         pids = [pid]

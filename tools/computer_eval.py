@@ -324,6 +324,15 @@ def _calc_display_raw() -> str | None:
     return ""
 
 
+def calc_target_display(hwnd: int) -> str | None:
+    """Read only the result element of the benchmark's Calculator window."""
+    import uiautomation as auto
+
+    with auto.UIAutomationInitializerInThread():
+        result = auto.ControlFromHandle(hwnd).Control(AutomationId="CalculatorResults", searchDepth=8)
+        return str(result.Name) if result.Exists(0.05, 0.02) else None
+
+
 _VOL: dict = {}
 
 
@@ -640,7 +649,10 @@ def c_notepad_has(ctx, text, wait=POLL_SEC):
 
 
 def c_calc_has(ctx, text, wait=POLL_SEC):
-    disp = _calc_display()
+    return calc_has(_calc_display(), text)
+
+
+def calc_has(disp: str | None, text: str):
     if disp is None:
         return None, "hesap makinesi okunamadı"
     plain = re.sub(r"(?<=\d)[.\u00a0\u202f ](?=\d{3}\b)", "", disp)   # "65.536" (tr grouping) is 65536
@@ -648,9 +660,13 @@ def c_calc_has(ctx, text, wait=POLL_SEC):
 
 
 def c_file_has(ctx, loc, name, texts, fold=False, wait=POLL_SEC):
-    body = _read(_path(loc, name))
+    return file_has(_path(loc, name), texts, fold)
+
+
+def file_has(path: Path, texts, fold=False):
+    body = _read(path)
     if body is None:
-        return False, f"{name} yok/okunamadı"
+        return False, f"{path.name} yok/okunamadı"
     hay = _fold(body) if fold else body
     miss = [t for t in texts if (_fold(t) if fold else t) not in hay]
     return not miss, ("" if not miss else f"eksik {miss}; içerik: {body[:80]!r}")
@@ -1057,6 +1073,8 @@ def do_setup(ctx: Ctx, step: tuple) -> str:
         cmd = list(APPS[app]["launch"])
         if len(step) >= 4:
             cmd.append(str(_path(step[2], step[3])))
+        elif len(step) == 3 and isinstance(step[2], Path):
+            cmd.append(str(step[2]))
         subprocess.Popen(cmd)  # noqa: S603 — sabit uygulama komutu + kendi fikstür yolumuz
         hwnd = _wait_window(app, before)
         if not hwnd:

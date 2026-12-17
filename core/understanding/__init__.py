@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 import time
 
 from core.jarvis_log import swallowed as _swallowed
@@ -333,6 +334,9 @@ def understand(text: str, source: str = "voice", pending: list | None = None, co
 
     `model`: ölçüm aracı (`understand_eval --model`) için açık model; verilmezse rol zinciri (`understand`).
     """
+    if threading.current_thread().name == "anlama":
+        from core import latency
+        latency.attach_voice_turn()
     söz = " ".join(str(text or "").split())
     if not söz or not enabled():
         return None

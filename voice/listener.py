@@ -8,6 +8,7 @@ import queue
 import re
 import threading
 import time
+import uuid
 import wave
 import warnings
 warnings.filterwarnings("ignore", category=DeprecationWarning)
@@ -815,6 +816,7 @@ class JarvisListener:
             if len(audio) < int(SAMPLE_RATE * 0.35):
                 return None
             self._last_voice_end = hint_last_voice
+            self._capture_end_at = time.monotonic()
             self._last_seg_untriggered = True
             self._cand_echo = (list(echo_playing), echo_recent)
             barge_log("\n[BARGE-IN] kısık söz tetiksiz bitti; Anlama'ya gidiyor")
@@ -980,6 +982,9 @@ class JarvisListener:
         self._ensure_stream()
         self.last_confidence = None
         self.last_hearing_hint = None
+        self.last_voice_turn_id = None
+        self._last_voice_end = 0.0
+        self._capture_end_at = None
         try:
             seg = self._capture_segment(
                 timeout=timeout,
@@ -998,6 +1003,8 @@ class JarvisListener:
         finally:
             self._user_speaking = False
         if seg is None or isinstance(seg, str):
+            if seg == "":
+                self._note_empty_stt()
             return seg
         if mic_switch.is_off():   # switched off while he was speaking: that speech is dropped, never transcribed
             self._release_stream()
@@ -1010,6 +1017,7 @@ class JarvisListener:
                 or _is_hint_echo(text, getattr(self, "_last_hint", "")):
             _log_stt(text, conf, time.monotonic() - t0, len(seg) / SAMPLE_RATE, dropped=True)
             _observe_laughter(seg, text, dropped=True)
+            self._note_empty_stt()
             return ""
         if getattr(self, "_last_seg_untriggered", False) and callable(getattr(self, "echo_text_fn", None)):
             playing, recent = getattr(self, "_cand_echo", ([], ""))
@@ -1017,6 +1025,7 @@ class JarvisListener:
             if drop:
                 _log_stt(text, conf, time.monotonic() - t0, len(seg) / SAMPLE_RATE, dropped=True)
                 barge_log("\n[BARGE-IN] kısık söz çalan cümlenin yankısı (ardışık ≥3 kelime); atıldı")
+                self._note_empty_stt()
                 return ""
             self.last_hearing_hint = hint
         _log_stt(text, conf, time.monotonic() - t0, len(seg) / SAMPLE_RATE, dropped=False)
@@ -1067,16 +1076,36 @@ class JarvisListener:
         if text and getattr(self, "_last_voice_end", 0.0):
             try:
                 from core import latency
-                latency.turn_start(at=self._last_voice_end, src="voice")
+                clip = self._fake_clip()
+                speech_end = clip["speech_end_mono"] if clip else self._last_voice_end
+                self.last_voice_turn_id = clip["turn_id"] if clip else uuid.uuid4().hex
+                latency.turn_start(at=speech_end, src="voice", turn_id=self.last_voice_turn_id,
+                                   observe_answer=clip is not None)
                 latency.mark_once("stt_done")
+                if clip:
+                    from voice import fake_mic
+                    fake_mic.FEED.note_stt(clip["turn_id"], text)
                 # stt_done = silence wait + transcription (+ a continuation capture when the sentence looked unfinished)
                 cap_end = getattr(self, "_capture_end_at", None)
                 if cap_end is not None:
-                    latency.record("stt_endpoint", max(0.0, cap_end - self._last_voice_end) * 1000)
+                    latency.record("stt_endpoint", max(0.0, cap_end - speech_end) * 1000)
                 latency.record("stt_transcribe", (time.monotonic() - t0) * 1000)
             except Exception:
                 _swallowed()
         return text
+
+    def _fake_clip(self):
+        from voice import fake_mic
+
+        if fake_mic.installed() and getattr(self, "_last_voice_end", 0.0):
+            return fake_mic.FEED.heard(self._last_voice_end)
+        return None
+
+    def _note_empty_stt(self):
+        clip = self._fake_clip()
+        if clip:
+            from voice import fake_mic
+            fake_mic.FEED.note_stt(clip["turn_id"], "")
 
     def stop(self):
         self._stop_event.set()

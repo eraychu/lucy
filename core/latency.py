@@ -17,11 +17,10 @@ sesli olmayan turlarda (telefon/yazı) `brain.ask` başlatır. İşaretler tur b
                           kendi sesi `answer_audio_at_ms`'e yazılır
     answer_done_at_ms     ask() döndü
 
-Tur kaydı ask bitince ve ilk ses geldiğinde yazılır (hangisi sonra olursa). Cevap sesi bekleyen
-turlar sırayla (FIFO) bekler: hoparlör her akışın İLK sesini bir kez bildirir (`audio_started`) ve
-ses en eski bekleyen tura yazılır — ses yeni tur başladıktan sonra çalsa da kendi turunun kaydına
-gider (stab1 2026-11-23: eskiden yeni tur başı bekleyeni "ses gelmedi" diye kapatıyor, geç gelen
-sesi de yeni tura yazıyordu). Sessiz kalınan tur (Lucy'ye söylenmedi, sessizlik ricası, geri
+Tur kaydı ask bitince ve ilk ses geldiğinde yazılır (hangisi sonra olursa). Hoparlör akışa
+bağlanan `voice_turn_id` ile ilk sesi bildirir. Kimliği olmayan eski çağrılar sırayla eşleşir.
+`verified_outcome_at_ms`, bağımsız gözlemcinin ilk başarılı kontrolüdür. Sonradan gelen ölçüm,
+aynı tur kimliğiyle güncel bir satır ekler. Sessiz kalınan tur (Lucy'ye söylenmedi, sessizlik ricası, geri
 bildirim) "sessiz tur" notuyla hemen yazılır; ses çalmadan kesilen akış (`audio_cut`, barge-in)
 "ses kesildi", hiç ses üretemeden biten akış (`audio_failed`) "ses üretilemedi" notu alır. Not
 "ses gelmedi" artık yalnız bekleme sınırını aşan (gerçekten kaybolan) cevaptır. Her tur
@@ -71,33 +70,46 @@ _RECENT: deque = deque(maxlen=100)
 # audio thread (audio_started) and the brain thread (mark_once) never wait on file I/O. _IO_LOCK keeps file order.
 _PENDING: list = []
 _IO_LOCK = threading.Lock()
+_tagged: dict[str, dict] = {}
+_voice_thread = threading.local()
 
 
 def _now() -> float:
     return time.monotonic()
 
 
-def turn_start(at: float | None = None, src: str = "ask") -> None:
+def _tagged_for(turn_id: str | None) -> dict | None:
+    return _tagged.get(turn_id) if turn_id is not None else None
+
+
+def turn_start(at: float | None = None, src: str = "ask", turn_id: str | None = None,
+               observe_answer: bool = False, persist: bool = True) -> None:
     """Yeni tur. `at` = time.monotonic() cinsinden gerçek başlangıç (konuşmanın bittiği an).
 
     Önceki cevabın sesi henüz çalmadıysa kayıt KAPATILMAZ: o ses yeni tur sürerken de çalabilir (araç turunun
     cevabı, Eray'ın araya girdiği söz sırada beklerken) ve kendi turuna yazılır."""
-    global _t0, _turn, _status_pending
+    global _t0, _turn, _status_pending, _meta, _marks
     with _LOCK:
         _expire_awaiting_locked()
         # A tool answer that sounds AFTER its status line is only waited for until Eray speaks again: if it had not
         # started by then it was cut or dropped, and must not take the next answer's sound.
         if src == "voice":
-            for item in [i for i in _awaiting if i.get("status_first")]:
+            for item in [i for i in _awaiting if i.get("status_first") and not i["meta"].get("voice_turn_id")]:
                 _awaiting.remove(item)
                 _write_locked(item, "cevap sesi gelmedi")
         # ask'a hiç ulaşmayan sesli tur (uyandırma sözcüğü yok, boş STT) kaydedilmez.
         _t0 = float(at) if at is not None else _now()
-        _marks.clear()
-        _meta.clear()
-        _meta["src"] = src
+        _marks = {}
+        _meta = {"src": src}
         _turn += 1
         _status_pending = False
+        _voice_thread.turn_id = turn_id
+        if turn_id is not None:
+            _meta["voice_turn_id"] = turn_id
+            _tagged[turn_id] = {"t0": _t0, "turn": _turn, "meta": _meta, "marks": _marks,
+                                "registered_wall": time.time(), "observe_answer": observe_answer, "persist": persist}
+            if len(_tagged) > 100:
+                del _tagged[next(iter(_tagged))]
     _drain()
 
 
@@ -106,12 +118,82 @@ def ensure_turn() -> None:
     with _LOCK:
         fresh = (_t0 is not None and not _marks.get("answer_done_at_ms")
                  and _now() - _t0 < STALE_SEC)
+        _voice_thread.turn_id = _meta.get("voice_turn_id") if fresh else None
     if not fresh:
         turn_start(src="ask")
 
 
 def active() -> bool:
     return _t0 is not None
+
+
+def current_voice_turn_id() -> str | None:
+    return getattr(_voice_thread, "turn_id", None)
+
+
+@contextmanager
+def voice_scope(turn_id: str | None):
+    previous = current_voice_turn_id()
+    _voice_thread.turn_id = turn_id
+    try:
+        yield
+    finally:
+        _voice_thread.turn_id = previous
+
+
+def attach_voice_turn() -> None:
+    """Attach a newly started worker to the listener's current turn."""
+    with _LOCK:
+        _voice_thread.turn_id = _meta.get("voice_turn_id")
+
+
+def audio_context(turn_id: str | None = None, composed_at: float | None = None) -> dict | None:
+    """Capture attribution before a speaker stream hands work off to its playback thread."""
+    with _LOCK:
+        if turn_id is None:
+            turn_id = current_voice_turn_id()
+            if composed_at is not None:
+                for candidate in reversed(_tagged.values()):
+                    if 0 <= composed_at - candidate["registered_wall"] < STALE_SEC:
+                        turn_id = candidate["meta"]["voice_turn_id"]
+                        break
+        item = _tagged_for(turn_id)
+        if item is None:
+            return None
+        context = {"turn_id": turn_id, "kind": "status" if item.pop("status_pending", False) else "answer"}
+        item["stream"] = context
+        return context
+
+
+def turn_snapshot(turn_id: str) -> dict:
+    with _LOCK:
+        item = _tagged.get(turn_id)
+        return {"turn": item["turn"], **item["meta"], **item["marks"]} if item else {}
+
+
+def observed_answer(turn_id: str) -> str:
+    with _LOCK:
+        return _tagged.get(turn_id, {}).get("answer_audio_text", "")
+
+
+def verified_outcome(turn_id: str, at: float | None = None) -> bool:
+    """Record the external observer's first passing check, even after the turn was written."""
+    with _LOCK:
+        item = _tagged.get(turn_id)
+        when = _now() if at is None else at
+        if item is None or when < item["t0"]:
+            return False
+        if "verified_outcome_at_ms" not in item["marks"]:
+            item["marks"]["verified_outcome_at_ms"] = round((when - item["t0"]) * 1000)
+            _refresh_written_locked(item)
+    _drain()
+    return True
+
+
+def _refresh_written_locked(item: dict) -> None:
+    # Append a revised snapshot for late events, keeping one in-memory row per turn.
+    if item.get("written"):
+        _write_locked(item)
 
 
 def mark_once(name: str) -> None:
@@ -121,17 +203,27 @@ def mark_once(name: str) -> None:
         return
     global _status_pending
     with _LOCK:
-        if _t0 is None:
+        item = _tagged_for(current_voice_turn_id())
+        marks, t0 = (item["marks"], item["t0"]) if item else (_marks, _t0)
+        if t0 is None:
             return
         key = f"{name}_at_ms"
-        if key in _marks:
+        if key in marks:
             return
-        _marks[key] = round((_now() - _t0) * 1000)
+        marks[key] = round((_now() - t0) * 1000)
         if name == "first_sentence":
-            _status_pending = False   # the answer itself is speaking: a status line that never sounded is no longer pending
+            if item is not None:
+                item.pop("status_pending", None)
+            else:
+                _status_pending = False
+        if item is not None and name == "anlam_done":
+            _refresh_written_locked(item)
+    if name == "anlam_done":
+        _drain(background=True)
 
 
-def audio_started(async_io: bool = False, **spans_ms) -> None:
+def audio_started(async_io: bool = False, turn_id: str | None = None, kind: str | None = None,
+                  at: float | None = None, context: dict | None = None, text: str = "", **spans_ms) -> None:
     """Hoparlör bir akışın İLK sesini çalmaya başladı (akış başına bir kez). Ses en eski bekleyen cevaba aittir
     (cevaplar sırayla seslenir); bekleyen yoksa süren turun ilk sesidir. `spans_ms` (ör. tts_synth=, play_prep=):
     ilk ses zincirinin açık süreleri, `<ad>_ms` olarak o turun kaydına yazılır. `async_io`: dosya yazımı ses
@@ -140,7 +232,32 @@ def audio_started(async_io: bool = False, **spans_ms) -> None:
     with _LOCK:
         _expire_awaiting_locked()
         spans = {f"{k}_ms": round(v) for k, v in spans_ms.items() if v is not None}
-        if _status_pending and _t0 is not None and "first_audio_at_ms" not in _marks:
+        if context is not None:
+            turn_id, kind = context["turn_id"], context["kind"]
+        if turn_id is not None:
+            item = _tagged_for(turn_id)
+            if item is not None:
+                marks, meta = item["marks"], item["meta"]
+                at_ms = round(((at if at is not None else _now()) - item["t0"]) * 1000)
+                if context is not None:
+                    context["audio_at_ms"] = at_ms
+                if "first_audio_at_ms" not in marks:
+                    marks.update(first_audio_at_ms=at_ms, **spans)
+                    meta["first_audio_kind"] = kind or "answer"
+                if kind != "status":
+                    if "answer_audio_at_ms" not in marks and meta.get("note") in ("ses kesildi", "ses üretilemedi"):
+                        meta.pop("note", None)
+                    if "answer_audio_at_ms" not in marks and text and item.get("observe_answer"):
+                        item["answer_audio_text"] = text
+                    marks.setdefault("answer_audio_at_ms", at_ms)
+                    if item in _awaiting:
+                        _awaiting.remove(item)
+                        _write_locked(item)
+                    else:
+                        _refresh_written_locked(item)
+                else:
+                    _refresh_written_locked(item)
+        elif _status_pending and _t0 is not None and not _meta.get("voice_turn_id") and "first_audio_at_ms" not in _marks:
             # The running turn's own status line ("Bakıyorum."): it belongs to THIS turn, never to an older answer that
             # is still waiting for its sound (2026-12-08: a superseded answer took the next turn's status line, 26 s).
             _status_pending = False
@@ -148,8 +265,8 @@ def audio_started(async_io: bool = False, **spans_ms) -> None:
             _marks["first_audio_at_ms"] = round((_now() - _t0) * 1000)
             _meta["first_audio_kind"] = "status"
             _marks.update(spans)
-        elif _awaiting:
-            item = _awaiting.popleft()
+        elif (item := next((i for i in _awaiting if not i["meta"].get("voice_turn_id")), None)) is not None:
+            _awaiting.remove(item)
             at_ms = round((_now() - item["t0"]) * 1000)
             if item.get("status_first"):   # its status line sounded already: this is the answer's own sound
                 item["marks"]["answer_audio_at_ms"] = at_ms
@@ -158,12 +275,13 @@ def audio_started(async_io: bool = False, **spans_ms) -> None:
                 item["meta"]["first_audio_kind"] = "answer"
             item["marks"].update(spans)
             _write_locked(item)
-        elif _t0 is not None and "first_audio_at_ms" not in _marks:
+        elif _t0 is not None and not _meta.get("voice_turn_id") and "first_audio_at_ms" not in _marks:
             _marks["first_audio_at_ms"] = round((_now() - _t0) * 1000)
             if "first_sentence_at_ms" in _marks:   # (no marker and no sentence yet: not known what it was; left unlabelled)
                 _meta["first_audio_kind"] = "answer"
             _marks.update(spans)
-        elif (_t0 is not None and _meta.get("first_audio_kind") == "status" and "answer_audio_at_ms" not in _marks
+        elif (_t0 is not None and not _meta.get("voice_turn_id") and _meta.get("first_audio_kind") == "status"
+              and "answer_audio_at_ms" not in _marks
               and "first_sentence_at_ms" in _marks):
             # A work turn's answer sounding while the turn still runs (heard as it is written, core/turn/answer_stream.py),
             # after its status line: the answer's own sound, as for an answer voiced after the turn.
@@ -177,6 +295,20 @@ def streamed_status() -> None:
     a status line's, and the answer's own first sentence is marked when it comes."""
     global _status_pending
     with _LOCK:
+        item = _tagged_for(current_voice_turn_id())
+        if item is not None and (stream := item.get("stream")) is not None:
+            stream["kind"] = "status"
+            marks, meta = item["marks"], item["meta"]
+            marks.pop("first_sentence_at_ms", None)
+            if "audio_at_ms" in stream:
+                played = stream["audio_at_ms"]
+                if marks.get("answer_audio_at_ms") == played:
+                    marks.pop("answer_audio_at_ms")
+                    item.pop("answer_audio_text", None)
+                if marks.get("first_audio_at_ms") == played:
+                    meta["first_audio_kind"] = "status"
+                _refresh_written_locked(item)
+            return
         if _t0 is None:
             return
         said_at = _marks.pop("first_sentence_at_ms", None)
@@ -193,7 +325,10 @@ def status_line() -> None:
     attribution only (which turn the sound belongs to and what it was); nothing is spoken or decided here."""
     global _status_pending
     with _LOCK:
-        if _t0 is not None:
+        item = _tagged_for(current_voice_turn_id())
+        if item is not None:
+            item["status_pending"] = True
+        elif _t0 is not None and not _meta.get("voice_turn_id"):
             _status_pending = True
 
 
@@ -201,37 +336,48 @@ def _drop_superseded_locked() -> None:
     """A newer turn's sound has started, and the speaker plays in order: an older answer that never sounded will not (its
     stream was dropped, e.g. the words went stale while Eray spoke again). Its record is written as it was, with no
     first audio, instead of taking the NEXT sound that plays."""
-    while _awaiting:
-        item = _awaiting.popleft()
+    for item in [i for i in _awaiting if not i["meta"].get("voice_turn_id")]:
+        _awaiting.remove(item)
         _write_locked(item, "cevap sesi gelmedi" if item.get("status_first") else "yerini yeni tur aldı")
 
 
-def _no_audio(reason: str) -> None:
+def _no_audio(reason: str, turn_id: str | None = None) -> None:
     with _LOCK:
         _expire_awaiting_locked()
-        if _awaiting:
-            _write_locked(_awaiting.popleft(), reason)
+        if turn_id is not None:
+            item = _tagged_for(turn_id)
+            if item is not None and "answer_audio_at_ms" not in item["marks"]:
+                item["meta"].setdefault("note", reason)
+                if item in _awaiting:
+                    _awaiting.remove(item)
+                    _write_locked(item)
+        elif (item := next((i for i in _awaiting if not i["meta"].get("voice_turn_id")), None)) is not None:
+            _awaiting.remove(item)
+            _write_locked(item, reason)
         # Süren turun sesi (ilk cümle TTS'e gitmişti) çalmadan kesildi: tur bitince beklemeden yazılır.
-        elif _t0 is not None and "first_audio_at_ms" not in _marks and "first_sentence_at_ms" in _marks:
+        elif (_t0 is not None and not _meta.get("voice_turn_id")
+              and "first_audio_at_ms" not in _marks and "first_sentence_at_ms" in _marks):
             _meta.setdefault("note", reason)
     _drain()
 
 
-def audio_cut() -> None:
+def audio_cut(turn_id: str | None = None) -> None:
     """Hoparlör henüz hiç ses çalmamış bir akışı kesti (barge-in / yeni söz): bekleyen cevabın sesi gelmeyecek."""
-    _no_audio("ses kesildi")
+    _no_audio("ses kesildi", turn_id)
 
 
-def audio_failed() -> None:
+def audio_failed(turn_id: str | None = None) -> None:
     """Akış kesilmeden bitti ama hiç ses üretemedi (TTS sağlayıcıları başarısız): gerçek ses kaybı."""
-    _no_audio("ses üretilemedi")
+    _no_audio("ses üretilemedi", turn_id)
 
 
 def annotate(**kw) -> None:
     """Tur kaydına etiket ekle (ör. prompt_v, model). Açık tur yoksa yok sayılır."""
     with _LOCK:
-        if _t0 is not None:
-            _meta.update({k: v for k, v in kw.items() if v is not None})
+        item = _tagged_for(current_voice_turn_id())
+        if item is not None or _t0 is not None:
+            meta = item["meta"] if item else _meta
+            meta.update({k: v for k, v in kw.items() if v is not None})
 
 
 def note_usage(usage) -> None:
@@ -254,7 +400,9 @@ def note_usage(usage) -> None:
 def record(name: str, ms: float) -> None:
     """`<name>_ms` = açık süre (ms)."""
     with _LOCK:
-        _marks[f"{name}_ms"] = round(ms)
+        item = _tagged_for(current_voice_turn_id())
+        marks = item["marks"] if item else _marks
+        marks[f"{name}_ms"] = round(ms)
 
 
 @contextmanager
@@ -277,20 +425,26 @@ def finish(expect_audio: bool = True, note: str | None = None, **extra) -> None:
 
 def _finish_locked(expect_audio: bool, note: str | None, extra: dict) -> None:
     with _LOCK:
-        if _t0 is None:
+        tagged = _tagged_for(current_voice_turn_id())
+        if tagged is None and _t0 is None:
             return
+        if tagged is not None and "answer_done_at_ms" in tagged["marks"]:
+            return
+        meta, marks = (tagged["meta"], tagged["marks"]) if tagged else (_meta, _marks)
+        item = tagged or {"t0": _t0, "turn": _turn, "meta": meta, "marks": marks}
         mark_once("answer_done")
-        _meta.update({k: v for k, v in extra.items() if v is not None})
+        meta.update({k: v for k, v in extra.items() if v is not None})
         if note:
-            _meta.setdefault("note", note)
-        status_first = _meta.get("first_audio_kind") == "status"   # a status line sounded; the answer's sound is still to come
-        heard = "first_audio_at_ms" in _marks and (not status_first or "answer_audio_at_ms" in _marks)   # (or came already)
-        if not expect_audio or _meta.get("note") or heard:
-            _flush_locked()
+            meta.setdefault("note", note)
+        status_first = meta.get("first_audio_kind") == "status"
+        heard = "first_audio_at_ms" in marks and (not status_first or "answer_audio_at_ms" in marks)
+        if meta is _meta:
+            _clear_active_locked()
+        if not expect_audio or meta.get("note") or heard:
+            _write_locked(item)
             return
-        _awaiting.append({"t0": _t0, "turn": _turn, "meta": dict(_meta), "marks": dict(_marks), "at": _now(),
-                          "status_first": status_first})
-        _clear_active_locked()
+        item.update(at=_now(), status_first=status_first)
+        _awaiting.append(item)
         while len(_awaiting) > AWAIT_MAX_TURNS:
             _write_locked(_awaiting.popleft(), "ses gelmedi")
 
@@ -306,17 +460,18 @@ def _expire_awaiting_locked() -> None:
 
 
 def _clear_active_locked() -> None:
-    global _t0, _status_pending
+    global _t0, _status_pending, _marks, _meta
     _status_pending = False
-    _marks.clear()
-    _meta.clear()
+    _marks = {}
+    _meta = {}
     _t0 = None
 
 
 def _flush_locked(reason: str = "") -> None:
     if _t0 is None:
         return
-    item = {"t0": _t0, "turn": _turn, "meta": dict(_meta), "marks": dict(_marks)}
+    item = _tagged_for(_meta.get("voice_turn_id")) or {
+        "t0": _t0, "turn": _turn, "meta": dict(_meta), "marks": dict(_marks)}
     _clear_active_locked()
     _write_locked(item, reason)
 
@@ -328,14 +483,23 @@ def _write_locked(item: dict, reason: str = "") -> None:
         rec["auto"] = automated_tag()   # automated run: never counted as Eray's latency
     if reason:
         rec.setdefault("note", reason)
+        item["meta"].setdefault("note", reason)
     if "llm_first_done_at_ms" in rec:
         rec["lane"] = "tool"
     elif "llm_first_token_at_ms" in rec:
         rec["lane"] = "chat"
     if not any(k.endswith("_ms") for k in rec):
         return
-    _RECENT.append(rec)
-    _PENDING.append((rec, log_path()))   # disk + system_log happen in _drain(), outside _LOCK
+    if item.get("written"):
+        for idx, previous in enumerate(_RECENT):
+            if previous["turn"] == item["turn"]:
+                _RECENT[idx] = rec
+                break
+    else:
+        _RECENT.append(rec)
+    item["written"] = True
+    if item.get("persist", True):
+        _PENDING.append((rec, log_path()))   # disk + system_log happen in _drain(), outside _LOCK
 
 
 def _write_out(rec: dict, path: Path) -> None:
@@ -458,6 +622,8 @@ def _reset_for_tests() -> None:
         _t0 = None
         _status_pending = False
         _awaiting.clear()
+        _tagged.clear()
+        _voice_thread.turn_id = None
         _turn = 0
         _marks.clear()
         _meta.clear()

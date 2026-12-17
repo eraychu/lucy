@@ -62,6 +62,7 @@ SETTINGS: dict[str, Setting] = {
     "llm.runaway_usd_multiple": Setting(float, 8.0, "DOLAR kaçak sigortası: son 1 saatteki arka plan (Eray'ın istemediği) harcama, günlük çizginin saatlik payının (çizgi ÷ 24) bu katını aşarsa arka plan işleri duraklar (Eray'la sohbet ve istekleri asla). 0 = kapalı", env="JARVIS_LLM_RUNAWAY_USD_MULTIPLE"),
     "llm.runaway_usd_floor": Setting(float, 1.0, "DOLAR kaçak sigortasının en düşük saatlik eşiği ($): çizgi küçüldüğünde sigorta hassaslaşıp sürekli atmasın", env="JARVIS_LLM_RUNAWAY_USD_FLOOR"),
     "llm.timeout": Setting(float, 60.0, "LLM çağrısı varsayılan zaman aşımı (sn)", env="JARVIS_LLM_TIMEOUT"),
+    "llm.allowed_providers": Setting(str, "", "İzinli LLM sağlayıcı listesi (virgülle ayrılmış; doluysa yalnız bu sağlayıcılar çağrılır, fail-closed)", env="JARVIS_ALLOWED_PROVIDERS"),
     "llm.runaway_per_min": Setting(int, 90, "Kaçak döngü sigortası: bir amaç 60 sn'de bundan fazla model çağırırsa devre kesilir (bütçe tavanı DEĞİL)"),
     "llm.deep_model": Setting(str, "", "Model of a tool turn understanding calls 'derin' (multi-step work, research, code, "
                               "planning), the whole tool loop of that turn (audit 2026-12-13 D7). `provider:model`; empty = the "

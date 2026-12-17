@@ -180,11 +180,17 @@ def strip_emotion_tags(text):
     return re.sub(r"\s+", " ", re.sub(r"\[[^\]\n]{1,80}\]", " ", text or "")).strip()
 
 
-def _report_no_audio(kind: str) -> None:
+def _report_no_audio(kind: str, stop_event) -> None:
     """Gecikme ölçümüne: bir akış hiç ses çalmadan kesildi ("cut") ya da bitti ("failed")."""
     try:
         from core import latency
-        (latency.audio_cut if kind == "cut" else latency.audio_failed)()
+        context = getattr(stop_event, "latency_context", None)
+        if context is None or context["kind"] != "status":
+            report = latency.audio_cut if kind == "cut" else latency.audio_failed
+            if context and context.get("turn_id"):
+                report(turn_id=context["turn_id"])
+            else:
+                report()
     except Exception:
         _swallowed()
 
@@ -725,17 +731,6 @@ class JarvisSpeaker:
         except (ImportError, OSError, ValueError, TypeError, RuntimeError):
             _swallowed()
         jarvis_bridge.set_state("speaking")
-        if self._audio_started_for is not stop_event:
-            self._audio_started_for = stop_event
-            try:
-                from core import latency
-                # tts_synth = first sentence's synth time (set by the synth worker); play_prep = this function's own
-                # work before the avatar starts speaking. async_io: the record's disk write must not delay playback.
-                latency.audio_started(async_io=True, tts_synth=getattr(stop_event, "synth_ms", None),
-                                      play_prep=(time.perf_counter() - _t_enter) * 1000)
-            except Exception:
-                _swallowed()
-
         # Komut telefondan geldiyse ve telefon sesi açıksa ses yalnızca telefonda çalar (PC susar).
         # Telefon bağlı değilse ya da sesi açmadıysa otomatik olarak PC hoparlörüne düşer.
         routed_phone = False
@@ -748,6 +743,7 @@ class JarvisSpeaker:
 
         start_t = time.monotonic()
         _gain = 1.0
+        started_now = False
         with self._play_lock:
             if stop_event.is_set():
                 jarvis_bridge.send_amplitude(0.0)
@@ -763,6 +759,18 @@ class JarvisSpeaker:
                     self._channel.set_volume(DUCK_VOLUME if self.is_ducked() else 1.0)
                 except (AttributeError, RuntimeError, TypeError):
                     _swallowed()
+            if self._audio_started_for is not stop_event:
+                self._audio_started_for = stop_event
+                started_now = True
+
+        if started_now:
+            try:
+                from core import latency
+                latency.audio_started(async_io=True, context=getattr(stop_event, "latency_context", None),
+                                      at=time.monotonic(), text=text, tts_synth=getattr(stop_event, "synth_ms", None),
+                                      play_prep=(time.perf_counter() - _t_enter) * 1000)
+            except Exception:
+                _swallowed()
 
         loudness.record(_clip, sent=_sent, expr_gain=_gain, text=text)   # what this clip measured + one log line
         self._now_playing = text or ""   # CT1 B4: yankı süzgeci yalnız ÇALAN cümleyle karşılaştırır
@@ -1262,7 +1270,7 @@ class JarvisSpeaker:
                 self._stream_completed = not stop_event.is_set()
             if (not stop_event.is_set() and getattr(stop_event, "has_speech", False)
                     and self._audio_started_for is not stop_event):
-                _report_no_audio("failed")   # akış bitti, tek ses çalınamadı (TTS sağlayıcıları başarısız)
+                _report_no_audio("failed", stop_event)
 
     def _run_cached(self, cache_path, text, stop_event):
         try:
@@ -1337,7 +1345,7 @@ class JarvisSpeaker:
                 return None
         return job["wav"]
 
-    def start_stream(self, living=True, composed_at=None, picture_at=None):
+    def start_stream(self, living=True, composed_at=None, picture_at=None, turn_id=None):
         """Yeni bir konuşma akışı başlatır. Kullanıcı o an konuşuyorsa başlatmaz ve False döner.
 
         living: the stream may be revised while it speaks (canli_soz; False for a red-line question etc.). composed_at:
@@ -1353,6 +1361,8 @@ class JarvisSpeaker:
         self._last_interrupt = None
         self._stream_completed = False
         stop_event = threading.Event()
+        from core import latency
+        stop_event.latency_context = latency.audio_context(turn_id, composed_at)
         text_q = queue.Queue()
         audio_q = queue.Queue()
         stop_event.living = bool(living)
@@ -1434,7 +1444,7 @@ class JarvisSpeaker:
             except Exception:
                 _swallowed()
 
-    def speak(self, text, block=False, interrupt=True, living=True, composed_at=None, picture_at=None):
+    def speak(self, text, block=False, interrupt=True, living=True, composed_at=None, picture_at=None, turn_id=None):
         """Metni seslendirir.
 
         interrupt=False: arka plan/izleme sesi mevcut konuşmayı ASLA kesmez
@@ -1449,7 +1459,8 @@ class JarvisSpeaker:
         if not interrupt and (self._speaking or self._user_is_speaking()):
             return False
 
-        if self.start_stream(living=living, composed_at=composed_at, picture_at=picture_at) is False:
+        timing = {"turn_id": turn_id} if turn_id is not None else {}
+        if self.start_stream(living=living, composed_at=composed_at, picture_at=picture_at, **timing) is False:
             return False  # kullanıcı konuşuyor; üstüne konuşma
         split_all = bool(living) and bool(_canli("canli_soz.enabled", True))
         parts = ([clean] if (len(clean) < 220 and not split_all)
@@ -1462,7 +1473,7 @@ class JarvisSpeaker:
             self._play_thread.join()
         return True
 
-    def speak_cached(self, cache_key, text, block=False, interrupt=True):
+    def speak_cached(self, cache_key, text, block=False, interrupt=True, turn_id=None):
         clean = clean_text_for_speech(text, fish_tags=getattr(self, "_fish_tags", False))
         if not clean:
             return False
@@ -1476,6 +1487,8 @@ class JarvisSpeaker:
 
         cache_path = CACHE_DIR / f"{cache_key}_{self.voice_id}.wav"
         stop_event = threading.Event()
+        from core import latency
+        stop_event.latency_context = latency.audio_context(turn_id)
         self._current_stop_event = stop_event
         self._speaking = True
 
@@ -1509,7 +1522,7 @@ class JarvisSpeaker:
                 and getattr(self._current_stop_event, "has_speech", False)
                 and self._audio_started_for is not self._current_stop_event
                 and not self._current_stop_event.is_set()):
-            _report_no_audio("cut")   # süren akış hiç ses çalmadan kesiliyor (barge-in / yeni söz)
+            _report_no_audio("cut", self._current_stop_event)
         if self._current_stop_event is not None:
             self._current_stop_event.set()
         if self._text_queue is not None:
