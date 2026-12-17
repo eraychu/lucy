@@ -641,6 +641,7 @@ def _function_tools_only(tools: list) -> list:
 def _prepare(provider: str, purpose: str, kw: dict) -> dict:
     """Sağlayıcıya özel istek hazırlığı: DeepSeek thinking modu; Claude'a amaç (rol profili seçimi)."""
     out = dict(kw)
+    session_digest = out.pop("_session_digest", False)
     if provider != "gemini" and isinstance(out.get("messages"), list):
         out["messages"] = _strip_gemini_extras(out["messages"])
     if is_claude_provider(provider):
@@ -663,7 +664,9 @@ def _prepare(provider: str, purpose: str, kw: dict) -> dict:
         # elsewhere ("sürekli yüksekte kullanmak mantıklı olmaz mı"): measured 12-15 on a chat question, low / high / max
         # all gave the first word in 1.8-3.0 s (the model sizes its thinking to the question); only none is faster
         # (0.8 s), and that is kept where latency or a JSON budget decides.
-        if purpose in NO_THINKING_PURPOSES:
+        # Extracting yesterday's conversation needs visible text. Max reasoning exhausted even 4096
+        # tokens without returning a summary. Other summarize calls keep their existing profile.
+        if purpose in NO_THINKING_PURPOSES or (purpose == "summarize" and session_digest):
             effort = "none"
         elif purpose in DEPLOY_HANDS_EFFORT:
             effort = DEPLOY_HANDS_EFFORT[purpose]   # her hands: every step is waited for

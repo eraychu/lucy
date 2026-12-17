@@ -512,6 +512,13 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
         except Exception as error:
             print(f"LUCY OTURUM ÖZETİ UYARISI > {error}")
 
+        try:
+            from memory import local_dialogue
+
+            local_dialogue.warm()
+        except Exception:  # noqa: BLE001 — missing runtime must not block startup or lexical recall
+            _swallowed()
+
     def _history_window(self):
         """The chat history of this request: a window whose START stays put while it grows from HISTORY_MIN to
         HISTORY_MAX messages, then drops back to HISTORY_MIN. A plain "last 20" slid by one message every turn, so the

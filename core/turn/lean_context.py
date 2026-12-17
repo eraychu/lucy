@@ -257,6 +257,10 @@ def memory_fact(anlam) -> str:
         return ""
 
 
+def channel_fact(voice_mode: bool) -> str:
+    return "Girdi: konuşma dökümü; ses tonu aktarılmadı." if voice_mode else "Girdi: yazılı mesaj."
+
+
 def build(jarvis, message, *, voice_mode, memory_context, interrupted_context, anlam_box=None, head=(), reading=True, tool=False) -> list[str]:
     """The lean per-turn block as sections (the caller joins them with a blank line). Protected from the budget cut: the
     presence section, the holds, the screen line, and `head` (the tool lane's own facts, `tool_head`). [SOHBET AKIŞI] comes last
@@ -268,6 +272,8 @@ def build(jarvis, message, *, voice_mode, memory_context, interrupted_context, a
     protect: list[str] = list(head)
 
     sections.append(bc._now_context())                                                        # 1
+    if not tool:
+        sections.append(channel_fact(voice_mode))
     screen = _screen_section()                                                                # 2
     if screen:
         sections.append(screen)

@@ -22,6 +22,14 @@ SUMMARY_PROMPT = (
     "- Neler konuşuldu / ne yapıldı\n"
     "- Yarım kalan veya söz verilen işler, kurulan hatırlatmalar/görevler\n"
     "- Eray'ın ruh hali, bu oturumda belirttiği tercihler (üslup, ses, davranış)\n"
+    "Lucy'nin kendine ait görüşünü gerekçesiyle, değiştiyse nedenini, Eray'ın kararından ayrı yaz. "
+    "Geçici duyguyu kalıcı özellik, yorumu olay sanma. Son düzeltmeyi esas al. "
+    "Özellikle Lucy'nin gerekçeli zevkini ya da sonra anlam kazanan ortak bir anı seç. "
+    "Test konuşmalarını, varsayımları, birinin niyeti hakkındaki tahminleri seçme. "
+    "Aralarında iz bırakan bir an, açık bir mesele ya da Lucy'nin kendine özgü bir fikri varsa özetin başına "
+    "tek satır ekleyebilirsin: İZ|Eray'ın sözünden birebir parça|hemen ardından Lucy'nin cevabından birebir parça\n"
+    "Her parça 4-70 karakterlik tam bir cümle. Bağlamı bozan, sonradan geçersiz kalan, gizli, belirsiz ya da başkasına ait sözleri "
+    "seçme. Böyle bir an yoksa doğrudan özete geç.\n"
     "Kurallar: Yalnızca metinde yazanları kullan, uydurma. Ses tanıma hatası gibi görünen anlamsız cümleleri yok say. "
     "Parola/anahtar gibi gizli bilgileri yazma. Kişisel bilgi grafiğinde zaten tutulan kalıcı bilgileri (kim olduğu, "
     "hedefleri) tekrar etme; yalnızca bu konuşmaya özgü bağlamı yaz. "
@@ -82,6 +90,36 @@ def _heard_line(h) -> str:
     return f"DUYDUĞUN ({saat}, {kime}; sana söylenmedi): «{h['soz']}»{gist}"
 
 
+_TRACE = "O konuşmadan alıntı · "
+
+
+def _ground_trace(summary, rows):
+    """Keep a selected exchange only when both exact fragments occur in adjacent, attributed messages."""
+    from core.understanding.overheard import split_unsure_row
+
+    lines = summary.splitlines()
+    if not lines:
+        return ""
+    parts = [s.strip() for s in lines[0].split("|")]
+    body = "\n".join(line for line in lines if not line.lstrip("- *").startswith(("İZ|", _TRACE))).strip()
+    if len(parts) != 3 or parts[0] != "İZ" or not all(4 <= len(s) <= 70 for s in parts[1:]):
+        return body
+
+    def matches(piece, message):
+        text = " ".join(message.split())
+        return piece == text or piece in re.split(r"(?<=[.!?…])\s+", text)
+
+    _, user, lucy = parts
+    for a, b in zip(rows, rows[1:]):
+        if a["role"] != "user" or b["role"] != "assistant" or b["id"] != a["id"] + 1:
+            continue
+        if split_unsure_row(a["content"])[0]:
+            continue
+        if matches(user, a["content"]) and matches(lucy, b["content"]):
+            return f"{_TRACE}Eray «{user}» · Lucy «{lucy}»\n{body}".strip()
+    return body
+
+
 def summarize_pending(client, model, up_to_id, complete=None, heard_before=None):
     """
     Henüz özeti çıkarılmamış, id <= up_to_id olan mesajları özetler ve kaydeder.
@@ -139,14 +177,17 @@ def summarize_pending(client, model, up_to_id, complete=None, heard_before=None)
         resp = client.chat.completions.create(
             model=model,
             temperature=0.2,
-            max_tokens=500,
+            _session_digest=True,
+            max_tokens=1200,
             messages=[
                 {"role": "system", "content": SUMMARY_PROMPT},
                 {"role": "user", "content": transcript},
             ],
         )
+        if getattr(resp.choices[0], "finish_reason", None) == "length":
+            return None  # leave the range pending instead of committing a partial summary
         summary = resp.choices[0].message.content or ""
-    summary = (summary or "").strip()
+    summary = _ground_trace((summary or "").strip(), rows)
     if not summary:
         return None
     if len(summary) > MAX_SUMMARY_CHARS:
@@ -220,7 +261,10 @@ def format_session_pointer(max_chars: int = 180) -> str:
     when, _sep, ago = label.rpartition(", ")
     label = f"{when} ({ago})" if when else label
     text = " ".join(str(it.get("summary") or "").split()).lstrip("-*• ")   # the summary is a bullet list: no leading marker
-    first = re.split(r"(?<=[.!?…])\s", text, maxsplit=1)[0] if text else ""
+    if text.startswith(_TRACE):
+        first = str(it["summary"]).splitlines()[0]
+    else:
+        first = re.split(r"(?<=[.!?…])\s", text, maxsplit=1)[0] if text else ""
     if len(first) > max_chars:
         first = first[:max_chars].rsplit(" ", 1)[0].rstrip() + "…"
     return f"Son konuşmanız: {label}" + (f" — {first}" if first else "")

@@ -174,7 +174,8 @@ def test_persona_maddesi():
 
     p = yaml.safe_load((ROOT / "config" / "persona.yaml").read_text(encoding="utf-8"))
     ident = p["identity"]   # 2026-12-15 compact persona: no numbered sections
-    check("yorgun, üzgün ya da dertliyse yumuşarsın" in ident.lower(), "her tone follows his state")
+    check("onun ne hissettiğini en iyi o bilir" in ident.lower() and "nazın soğukluk değildir" in ident.lower(),
+          "her tone respects his state")
     check("yasam" not in p and ERAY_HALLERI, "no hobby catalogue tendencies (her mind reads his state itself)")
 
 
