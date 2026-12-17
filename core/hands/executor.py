@@ -506,6 +506,12 @@ class Executor:
         return out
 
     def _run_cua(self, args: dict, fuse=None, question: str = "", on_approval=None) -> str:
+        from core.hands import cua_run
+
+        with cua_run.busy_scope():
+            return self._run_cua_inner(args, fuse=fuse, question=question, on_approval=on_approval)
+
+    def _run_cua_inner(self, args: dict, fuse=None, question: str = "", on_approval=None) -> str:
         from core import loop_fuse
         from core.hands import cua_run
         from core.turn import eyes

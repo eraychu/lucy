@@ -6,6 +6,7 @@ sensitive window the way `computer_tool` does (the picture / tree of a banking-l
 """
 from __future__ import annotations
 
+import contextlib
 import threading
 import time
 
@@ -15,6 +16,27 @@ from core.jarvis_log import swallowed as _swallowed
 MAX_TEXT = 12000          # engineering: the brain cuts a tool result at 14000 chars (`MAX_TOOL_RESULT_CHARS`)
 _STATS = {"sec": 0.0, "calls": 0}      # process-wide: the brain runs a tool on any worker thread
 _SLOCK = threading.Lock()
+_BUSY_LOCK = threading.Lock()
+_ACTIVE = 0
+
+
+def busy() -> bool:
+    """Is a hands lane call active right now? (background pre-read skips while it is)."""
+    with _BUSY_LOCK:
+        return _ACTIVE > 0
+
+
+@contextlib.contextmanager
+def busy_scope():
+    """Mark one hands lane call active; nested scopes are counted (the pre-read only looks when none is)."""
+    global _ACTIVE
+    with _BUSY_LOCK:
+        _ACTIVE += 1
+    try:
+        yield
+    finally:
+        with _BUSY_LOCK:
+            _ACTIVE = max(0, _ACTIVE - 1)
 
 
 def reset_stats() -> None:
@@ -110,7 +132,8 @@ def execute(args: dict, drv: "cua.Driver | None" = None) -> str:
                 "gönderilmedi; bu pencerede iş yapma, Eray'a söyle.")
     inner = _with_session(drv, tool, inner)
     t0 = time.monotonic()
-    r = drv.call(tool, inner)
+    with busy_scope():
+        r = drv.call(tool, inner)
     with _SLOCK:
         _STATS["sec"] += time.monotonic() - t0
         _STATS["calls"] += 1

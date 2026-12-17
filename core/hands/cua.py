@@ -22,7 +22,9 @@ import asyncio
 import json
 import os
 import re
+import concurrent.futures
 import threading
+import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -46,6 +48,7 @@ ACTIONS = frozenset({"click", "double_click", "right_click", "set_value", "type_
 STEP_TOOLS = ACTIONS | {"invoke_menu"}
 CALL_TIMEOUT = 60.0
 INIT_TIMEOUT = 30.0
+RETRY_COOLDOWN = 1.0
 DESC_CHARS = 300          # engineering: a tool description's share of every executor request (the schema carries the rest)
 PROP_DESC_CHARS = 60
 FULL_DESC = frozenset({"run_script"})   # its description IS the script API (the model has no other source for it)
@@ -69,7 +72,10 @@ class Driver:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._thread: threading.Thread | None = None
         self._lock = threading.RLock()
+        self._call_lock = threading.Lock()
         self._tools: list | None = None
+        self._ensure_fail_at = 0.0
+        self._tools_fail_at = 0.0
         self.error = ""
 
     # ------------------------------------------------------------------ lifecycle
@@ -92,7 +98,12 @@ class Driver:
 
     def _run(self, coro, timeout: float):
         loop = self._start_loop()
-        return asyncio.run_coroutine_threadsafe(coro, loop).result(timeout)
+        fut = asyncio.run_coroutine_threadsafe(coro, loop)
+        try:
+            return fut.result(timeout)
+        except concurrent.futures.TimeoutError:
+            fut.cancel()
+            raise
 
     async def _create(self):
         if self._factory is not None:
@@ -106,36 +117,54 @@ class Driver:
         with self._lock:
             if self._drv is not None:
                 return True
+            if self._ensure_fail_at and time.monotonic() - self._ensure_fail_at < RETRY_COOLDOWN:
+                return False
             try:
                 self._drv = self._run(self._create(), INIT_TIMEOUT)
                 self.error = ""
+                self._ensure_fail_at = 0.0
             except Exception as exc:  # noqa: BLE001 - absence is a normal state
                 _swallowed()
                 self._drv = None
                 self.error = f"{type(exc).__name__}: {exc}"[:200]
+                self._ensure_fail_at = time.monotonic()
             return self._drv is not None
 
     def tools(self) -> list:
         """The driver's own tool list (`name`, `description`, `inputSchema`, ...); [] when unavailable."""
-        if self._tools is not None:
+        with self._lock:
+            if self._tools is not None:
+                return self._tools
+            if self._tools_fail_at and time.monotonic() - self._tools_fail_at < RETRY_COOLDOWN:
+                return []
+            if not self.ensure():
+                return []
+            try:
+                raw = self._run(self._drv.list_tools_json(), CALL_TIMEOUT)
+                data = json.loads(raw) if isinstance(raw, str) else raw
+                tools = data.get("tools") if isinstance(data, dict) else data
+                self._tools = [t for t in (tools or []) if isinstance(t, dict) and t.get("name")]
+            except Exception:  # noqa: BLE001
+                _swallowed()
+                self._tools_fail_at = time.monotonic()
+                return []
             return self._tools
-        if not self.ensure():
-            return []
-        try:
-            raw = self._run(self._drv.list_tools_json(), CALL_TIMEOUT)
-            data = json.loads(raw) if isinstance(raw, str) else raw
-            tools = data.get("tools") if isinstance(data, dict) else data
-            self._tools = [t for t in (tools or []) if isinstance(t, dict) and t.get("name")]
-        except Exception:  # noqa: BLE001
-            _swallowed()
-            self._tools = []
-        return self._tools
 
     def healthy(self) -> bool:
         return bool(self.tools())
 
     # ------------------------------------------------------------------ calls
-    def call(self, name: str, args: dict | None = None, timeout: float = CALL_TIMEOUT) -> Result:
+    def call(self, name: str, args: dict | None = None, timeout: float = CALL_TIMEOUT,
+             nonblocking_lock: bool = False) -> Result:
+        """One driver call, serialized per driver. `nonblocking_lock` lets a background read skip a busy driver."""
+        if not self._call_lock.acquire(blocking=not nonblocking_lock):
+            return Result(text=f"cua {name}: sürücü meşgul, çağrı atlandı", is_error=True)
+        try:
+            return self._call_impl(name, args, timeout)
+        finally:
+            self._call_lock.release()
+
+    def _call_impl(self, name: str, args: dict | None = None, timeout: float = CALL_TIMEOUT) -> Result:
         """One driver call. Never raises: a failure is `Result(is_error=True)` with the reason as text."""
         from core.hands import screen
 
@@ -232,6 +261,12 @@ def available() -> bool:
     except (ImportError, ValueError):
         return False
     return get().healthy()
+
+
+def is_warm() -> bool:
+    """Is the process-wide driver already created and initialized? Never starts it."""
+    d = _DRIVER
+    return bool(d is not None and getattr(d, "_drv", None) is not None)
 
 
 def backend() -> str:

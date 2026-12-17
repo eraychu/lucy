@@ -911,6 +911,12 @@ class JarvisListener:
                                     on_speech_start()
                                 except Exception as cb_err:
                                     print(f"\nSES UYARISI (on_speech_start) > {cb_err}")
+                            try:
+                                from core.hands import preread
+
+                                preread.trigger()
+                            except Exception:  # noqa: BLE001 - speech never waits for the pre-read
+                                _swallowed()
                     else:
                         # Tek bir düşük kare sayacı sıfırlamasın (doğal konuşmada kısa düşüşler olur).
                         consecutive_speech = max(0, consecutive_speech - 1)
@@ -1122,4 +1128,10 @@ class JarvisListener:
         try:
             self._http.close()
         except Exception:
+            _swallowed()
+        try:
+            from core.hands import preread
+
+            preread.shutdown()
+        except Exception:  # noqa: BLE001
             _swallowed()

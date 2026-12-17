@@ -1171,6 +1171,15 @@ class Jarvis(ContextMixin, AgentLoopMixin, ToolExecutorMixin):
                     _dyn_idx = _put_dynamic(messages, _dyn_idx, "\n\n".join(dyn))
             except Exception:
                 _swallowed()
+        if needs_tools and not manage_only and not skip_critic and not _is_cancelled():
+            try:
+                from core.hands import preread
+                _pre_hint = preread.take_hint()
+                if _pre_hint:
+                    dyn.append(_pre_hint)
+                    _dyn_idx = _put_dynamic(messages, _dyn_idx, "\n\n".join(dyn))
+            except Exception:  # noqa: BLE001 - pre-read is optional and must never break a turn
+                _swallowed()
 
         if look_job is not None:   # the look taken beside the preparation: in the first request, or the turn goes on without
             try:
