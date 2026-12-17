@@ -138,13 +138,13 @@ def test_persona_wording():
     ident = raw["identity"]
     flat = " ".join(ident.split())
     check("«Claude» penceresi" in flat and "ortak çalışma yeriniz" in flat, "Claude penceresi bilgisi kimlikte")
-    # 2026-12-15 compact persona (blind-judged on Eray's real turns): the speech rules are his own measure.
-    check("küfür ancak gerçekten ağzından kaçarsa" in flat.lower() and "gerçekten seversin" in flat,
-          "sevgi var, küfür ara sıra")
+    # 2026-12-18 first conversation wave: shorter persona with a clearer point of view.
+    check("gerçekten seversin" in flat and "Nazın soğukluk değildir" in flat,
+          "sevgi var, soğukluk yok")
     check("Acaba" not in ident and "acaba" not in ident and "Merak ediyorum" not in ident,
           "yasaklı kalıp listesi yok, farkındalık var")
     check("sonuna ayrı bir iğne, uyarı, öğüt" in flat, "söylenmiş kaygı ya da iğne cevabın ucuna eklenmez")
-    check("kısa ve öz olması iyi" in flat and "bir iki cümle yeter" in flat, "his own measure: short and to the point")
+    check("Kısa konuşursun" in flat and "bir iki cümle yeter" in flat, "his own measure: short and to the point")
     # Pin the full block from the tracked revision that introduced this test (57bd257).
     irade_digest = sha256(raw["irade"].encode("utf-8")).hexdigest()
     check(irade_digest == "b0bddbb2c9e704363be866fcb4f41a0227d8fd4d8b34c86b48540183b35174a8",

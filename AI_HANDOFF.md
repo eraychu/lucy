@@ -1,6 +1,6 @@
 # AI_HANDOFF — the board
 
-> Last updated: 2026-12-18 (Codex + DeepSeek 1214). Board since 2026-12-15.
+> Last updated: 2026-12-18 (Antigravity + DeepSeek 1214). Board since 2026-12-15.
 > Full earlier logs: `docs/archive/AI_HANDOFF_2026-12-15.md` (day log), `docs/archive/AI_HANDOFF_2026-12-15_evening.md`
 > (body details: Unity demo, physics bench, mocap).
 
@@ -17,6 +17,16 @@
 - Synthetic Deploy DeepSeek 1214 only, isolated DB, no microphone. With explicit Deploy bonus opt-in (USD 0.10 guard per run), run `python -m tools.dialogue_probe --run` and add `--month` for dated lookup. Fixed 31-exchange transcript, independent questions, not an interactive session. Persona + history only: 0/4 to 4/4 for revised colour, schedule exception, second location and unconfirmed proposal. Last eight requests had a median of 1.29 s vs 1.63 s before (single samples, cache/load uncontrolled). Month mode seeds the same facts 30 days back and uses the typed pull loop with conversation search only. Last two runs 4/4 and abstained on an unknown colour. One earlier run missed the location before grouping neighbours.
 - Interim shuffled A/B on 10 other questions: Codex preferred new 7, old 2, neither 1. Single evaluator, not Eray, before final refinements. A proposal was mistaken for agreement. A raw tool call appeared on a missing fact before closed-round grounding. Three missing-colour repeats then admitted uncertainty. Seven synthetic voice-text understanding probes included two asides (both silent, no goals), concurrent video work and chat, a two-goal request and an ambiguous correction. No desktop effects tested.
 - Research background: [LongMemEval](https://arxiv.org/abs/2410.10813), [Lost in the Middle](https://arxiv.org/abs/2307.03172), [Contextual Retrieval](https://www.anthropic.com/engineering/contextual-retrieval). These informed evaluation and excerpt design. No external embedding service added.
+
+## First conversation wave — verified & committed (2026-12-18)
+
+- Committed on the main checkout (no push; unrelated local edits and untracked folders preserved). The first wave adds a shorter persona with a clearer point of view, text/voice channel context, source-checked session excerpts (`_ground_trace` + `finish_reason == "length"` guard + `effort="none"` on Deploy session digests), and optional local semantic search on deliberate conversation lookup.
+- In 18 matched synthetic Turkish turns, the final candidate won 10, lost 7 and tied 1 with a blind Gemini 4 Hydrogen judge. Median complete text response was 1.73 s vs 1.93 s. This was one judge, and the candidate still invented details in some answers. An independent interactive exhibition chat recovered Lucy's own analogy and Eray's revised decision from conversation records, while admitting the exhibition outcome was unknown.
+- The last month-old synthetic probe answered four paraphrased questions correctly and admitted the unknown bicycle color. Local search retrieved the seeded source on three of the four initial queries. Earlier runs wrongly applied one topic's deferral to another. No real microphone or full voice test.
+- Final verification:
+  - Synthetic Deploy DeepSeek 1214 session-digest check on an isolated temp DB (no microphone, no personal data): confirmed `reasoning_effort="none"`, `reasoning_tokens=0`, `finish_reason="stop"` (297 completion tokens), clean separation of Eray's revised decision vs Lucy's reasoned opinion, no misattribution of unsure-addressee rows, `_ground_trace` stripping non-verbatim quotes, and clean post-boundary retrieval via `format_session_pointer()`, `format_session_context()` and `memory_lookup()`.
+  - Full offline suite (`python tests/run_all.py -j 6`, standard env): initial run 397 pass, 5 fail, 0 timeout, 1 live-only skip (`pet_visual_test`); earlier `ct1_addenda_test` and `killswitch_inflight_test` both passed. Updated 4 outdated literal persona-wording assertions (`roentgen_step3a_test`, `character_step1_test`, `tone_adapt_test`, `speech_habits_test`) and fixed duplicate-row seeding order in `dialogue_perspective_test`; all 5 re-ran green (effective 402 pass, 0 fail, 0 timeout, 1 live skip). `python tools/lint.py` (ruff, debt ceilings, 13 mypy targets) passed.
+- Ready for Eray's live conversation use. Keep the next wave pending Eray's review.
 
 ## Previous voice work
 **2026-12-18 — Local Turkish speech latency.** No push. Keep the previous Thin Core verdict, approval, cancellation and verification gates.

@@ -116,30 +116,27 @@ def _dialogue_context(hits):
     if not labels:
         return {}
     seen = set(labels)
-    lines: dict[str, list[str]] = {}
+    lines: dict[int, str] = {}
     with database.connect() as db:
-        for mid, label in labels.items():
+        for mid in labels:
             rows = db.execute(
                 "SELECT m.id, m.role, m.content FROM messages m JOIN messages a ON a.id = ? "
-                "WHERE m.id BETWEEN a.id - 1 AND a.id + 2 "
+                "WHERE m.id BETWEEN a.id - 2 AND a.id + 2 "
                 "AND abs(strftime('%s', m.created_at) - strftime('%s', a.created_at)) <= ? ORDER BY m.id",
                 (mid, SESSION_GAP_S)).fetchall()
             for rid, role, content in rows:
-                # A user anchor starts its own exchange. An assistant anchor needs the question before it.
-                if rid < mid and role != "user":
-                    continue
-                if rid in seen or role not in ("user", "assistant") or split_unsure_row(content)[0]:
+                if (rid in seen or role not in ("user", "assistant") or split_unsure_row(content)[0]
+                        or content.startswith("[claudetest]")):
                     continue
                 seen.add(rid)
                 who = "Eray" if role == "user" else "Lucy"
-                when = "öncesi" if rid < mid else "sonrası"
-                lines.setdefault(label, []).append(f"  [{when} #{rid}, {who}] {excerpt(' '.join(content.split()), 160)}")
-                if len(seen) - len(labels) == 6:
+                lines[rid] = f"  [komşu #{rid}, {who}] {excerpt(' '.join(content.split()), 160)}"
+                if len(seen) - len(labels) == 12:
                     return lines
     return lines
 
 
-def _konusmalar(tokens):
+def _konusmalar(tokens, query=""):
     from memory import database
 
     with database.connect() as db:
@@ -149,13 +146,18 @@ def _konusmalar(tokens):
                           (SCAN_ROWS,)).fetchall()
     from core.understanding.overheard import split_unsure_row
 
+    from memory import local_dialogue
+
     kim = {"user": "Eray", "assistant": "Lucy"}
-    for rid, role, content, ts in rows:
-        if role not in kim or split_unsure_row(content)[0]:
-            continue
-        s = _score(tokens, content)
-        if s:
-            yield s, str(ts or ""), f"konuşma #{rid}, {str(ts or '')[:16]}, {kim.get(role, role)}", content
+    eligible = [(rid, role, content, ts) for rid, role, content, ts in rows
+                if role in kim and not split_unsure_row(content)[0] and not content.startswith("[claudetest]")]
+    nearby = local_dialogue.nearest(query, [(rid, text) for rid, _, text, _ in eligible]) if query else {}
+    for rid, role, content, ts in eligible:
+        score = _score(tokens, content)
+        if score or rid in nearby:
+            hint = ", anlamca yakın, eşleşme kesin değil" if not score else ""
+            rank = score + nearby.get(rid, 0) if score else 1 + nearby[rid]
+            yield rank, str(ts or ""), f"konuşma #{rid}, {str(ts or '')[:16]}, {kim[role]}{hint}", content
 
 
 def _ozetler(tokens):
@@ -256,7 +258,7 @@ def memory_lookup(sorgu: str, kaynak: str = "hepsi") -> str:
         if k not in ("hepsi", ad):
             continue
         try:
-            hits.extend(fn(tokens))
+            hits.extend(_konusmalar(_icerik(q) or tokens, q) if ad == "konusmalar" else fn(tokens))
         except Exception as exc:  # noqa: BLE001 — one unreadable source must not hide the others; reported below
             _swallowed()
             errors.append(f"{ad} okunamadı ({type(exc).__name__})")
@@ -282,15 +284,27 @@ def memory_lookup(sorgu: str, kaynak: str = "hepsi") -> str:
     tail = f" Not: {'; '.join(errors)}." if errors else ""
     if not hits:
         return f"SONUÇ YOK: kayıtlarda «{q}» ile ilgili bir şey bulunamadı ({k}).{tail}"
-    lines = [f"[BELLEK ARAMASI] «{q}» — {len(hits)} kayıt ({k}; en ilgili ve en yeni önce):"]
+    lines = [f"[BELLEK ARAMASI] «{q}» — {len(hits)} kayıt ({k}):"]
     try:
         nearby = _dialogue_context(hits)
     except (sqlite3.Error, OSError, ValueError, TypeError):
         _swallowed()
         nearby = {}
     for _, _, label, text in hits:
-        lines.append(f"- [{label}] {_snippet(tokens, text)}")
-        lines.extend(nearby.get(label, []))
+        line = f"- [{label}] {_snippet(tokens, text)}"
+        if label.startswith("konuşma #"):
+            nearby[int(label.split("#")[1].split(",")[0])] = line
+        else:
+            lines.append(line)
+    if nearby:
+        lines.append("Konuşma alıntıları eskiden yeniye. Komşu söz başka bir konuya geçebilir. "
+                     "Düzeltme veya erteleme yalnız ilgili seçime ait.")
+        last = None
+        for rid, line in sorted(nearby.items()):
+            if last is not None and rid != last + 1:
+                lines.append("…")
+            lines.append(line)
+            last = rid
     return "\n".join(lines) + (f"\n{tail.strip()}" if tail else "")
 
 

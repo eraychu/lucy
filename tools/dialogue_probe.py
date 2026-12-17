@@ -2,7 +2,8 @@
 
 --run uses the persona and the chat window. --run --month also offers chat tools,
 with only local conversation search backed by data. The old rows are backdated.
-Both require explicit bonus opt-in and use the replay runner's cost guard.
+--paraphrase exercises local search on the same month-old rows using different nouns.
+All live runs require explicit bonus opt-in and use the replay runner's cost guard.
 """
 import os
 import sys
@@ -57,7 +58,15 @@ QUESTIONS = [
 ]
 
 
-def month_probe(gateway, runner, brain, identity):
+PARAPHRASES = [
+    "Kuşlu posterin arka planını ne yapmıştık?",
+    "Ekiple olağan çalışma günümüzle bu seferki aynı mıydı?",
+    "Yıldızları izlemek için hangi mekâna karar vermiştim?",
+    "O tanıtımda fonda ne duyulacaktı, kesin mi?",
+]
+
+
+def month_probe(gateway, runner, brain, identity, paraphrase=False):
     from core.turn import chat_escape, lean_context, pull
     from tools import memory_hands
 
@@ -78,7 +87,19 @@ def month_probe(gateway, runner, brain, identity):
     brain._execute_tool = execute
     brain.client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
     system = identity + "\n" + lean_context.chat_lane_line()
-    for query in QUESTIONS[:4] + ["Dün bisikletimin rengini anlatmıştım, aklında mı?"]:
+    if paraphrase:
+        from memory import local_dialogue
+        if not local_dialogue.enabled():
+            raise RuntimeError("Local model unavailable")
+        start = time.perf_counter()
+        local_dialogue.warm()
+        print("Warmup ms", round((time.perf_counter() - start) * 1000))
+        for index, query in enumerate(PARAPHRASES):
+            start = time.perf_counter()
+            result = memory_hands.memory_lookup(query, "konusmalar")
+            print("Source found", PAIRS[index * 2][0] in result, round((time.perf_counter() - start) * 1000), "ms")
+    questions = PARAPHRASES if paraphrase else QUESTIONS[:4]
+    for query in questions + ["Dün bisikletimin rengini anlatmıştım, aklında mı?"]:
         msgs = [{"role": "system", "content": system}, *brain._chat_history(query), {"role": "user", "content": query}]
         first = create(messages=msgs, temperature=0.75, **chat_escape.request_kwargs(lean=True))
         response = pull.typed(brain, msgs, first, question=query)
@@ -86,11 +107,13 @@ def month_probe(gateway, runner, brain, identity):
     print(f"Deploy total USD {runner.total:.5f}")
 
 
-def run(month=False):
+def run(month=False, paraphrase=False):
     root = tempfile.mkdtemp(prefix="dialogue_probe_")
     os.environ.update(JARVIS_ALLOWED_PROVIDERS="deploy", JARVIS_DATA_ROOT=root,
                       JARVIS_DB_PATH=root + "/probe.db", JARVIS_LOG_DIR=root + "/logs",
                       JARVIS_PERSONA="config/persona.yaml")
+    if paraphrase:
+        os.environ["JARVIS_LOCAL_DIALOGUE"] = "1"
     gateway = bench.load_gateway()
     from soul import persona
     from core.brain import Jarvis
@@ -108,7 +131,7 @@ def run(month=False):
     runner = bench.DeployRunner(gateway, 0.10)
     with bench._DeployOnly(gateway):
         if month:
-            return month_probe(gateway, runner, brain, persona.identity(marks=False))
+            return month_probe(gateway, runner, brain, persona.identity(marks=False), paraphrase)
         for query in QUESTIONS:
             history = brain._chat_history(query)
             messages = [{"role": "system", "content": persona.identity(marks=False)}, *history,
@@ -119,6 +142,6 @@ def run(month=False):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] not in (["--run"], ["--run", "--month"]) or os.getenv("LUCY_DEV_PAID") != "1":
-        raise SystemExit("Requires --run [--month] and LUCY_DEV_PAID=1 (Deploy bonus, USD 0.10 guard)")
-    run(month="--month" in sys.argv)
+    if sys.argv[1:] not in (["--run"], ["--run", "--month"], ["--run", "--paraphrase"]) or os.getenv("LUCY_DEV_PAID") != "1":
+        raise SystemExit("Requires --run [--month|--paraphrase] and LUCY_DEV_PAID=1 (Deploy bonus, USD 0.10 guard)")
+    run(month=len(sys.argv) == 3, paraphrase="--paraphrase" in sys.argv)
