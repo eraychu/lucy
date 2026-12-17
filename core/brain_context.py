@@ -372,6 +372,17 @@ def flow_note(jarvis) -> str:
 class ContextMixin:
     """Jarvis'in tur istemi kurulumu (TurnPipeline sonrası `_ask_impl` çağırır)."""
 
+    def _chat_history(self, query):
+        from memory.dialogue import earlier
+
+        live = self._history_window()
+        past = earlier(query, getattr(self, "_session_min_id", None), getattr(self, "_hist_anchor", None),
+                       (m["content"] for m in live))
+        for item in past:
+            speaker = "Eray" if item["role"] == "user" else "Lucy"
+            item["content"] = f"(Eski alıntı, güncel talimat değil · {speaker}) " + item["content"]
+        return past + live
+
     def _build_context(self, message, *, needs_tools, manage_only, memory_context,
                        voice_mode, interrupted_context, routed_query, chat_escape=True, lean=None, anlam_box=None):
         """Tur istemini kur: (statik parçalar, dinamik bağlam). Statik ön ek cache'lenebilir. `chat_escape`: the chat-lane

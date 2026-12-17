@@ -344,7 +344,7 @@ def understand(text: str, source: str = "voice", pending: list | None = None, co
         from core.mind import pending as _pending
 
         pending = _pending.get_open()
-    ctx = context if context is not None else _context.build(pending=pending)
+    ctx = context if context is not None else _context.build(pending=pending, query=söz)
     if hints:
         ctx = {**ctx, **{k: v for k, v in hints.items() if v}}
     messages = [
