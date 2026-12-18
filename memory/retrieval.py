@@ -586,8 +586,8 @@ def _lean_text(entities, top: int = LEAN_TOP) -> str:
     best.sort(key=lambda e: float(e.get("score") or 0.0), reverse=True)
     if not best:
         return ""
-    lines = ["[HAFIZA — bu söze en yakın kayıtların; her kayıt yazıldığı günün bilgisidir (yaşı yanında yazar). Bildiğin kaydın "
-             "söylediği kadardır; konuya değmeyen kayıt söze girmez.]"]
+    lines = ["[HAFIZA — bu söze en yakın kayıtlar; eksik olabilir. Her kayıt gününün bilgisidir (yaşı yanında). "
+             "Bildiğin kadarı kaydın söylediğidir; yok diye hiç yaşanmadı deme; hatırlamıyorsan söyle.]"]
     for e in best[:top]:
         when = _record_age(e.get("updated_at")) + _validity_note(e)
         old = ", ESKİ BİLGİ" if e.get("status", "active") == "historical" else ""
@@ -663,10 +663,12 @@ def format_memory_context(query, max_entities=6, max_neighbors=8, context="", ti
     # 2026-12-14 (chat eval O2): the "inventions" were real records shown every turn (the profile) and pulled into talk
     # they had nothing to do with ("Men's Physique" on a 5 km run, then on salty pasta). What a record is, said plainly:
     # background she knows him by, its exact words the limit of what she knows.
-    lines = ["[HAFIZA — Eray hakkında kayıtlı bildiklerin; her kayıt yazıldığı günün bilgisidir, içindeki «bugün», "
-             "«şu an» o günü anlatır; kaydın yaşı yanında yazar. Bunlar onu tanıdığın arka plan: konuşulan şeye "
-             "değmeyen bir kayıt söze girmez. Bildiğin, kaydın kendi söylediği kadardır; kaydın söylemediği bir "
-             "ayrıntıyı tamamlamazsın, emin değilsen öyle söylersin.]"]
+    lines = ["[HAFIZA — Eray hakkında kayıtlı bildiklerin; kayıtların eksiktir. Her kayıt yazıldığı günün bilgisidir, "
+             "içindeki «bugün», «şu an» o günü anlatır; kaydın yaşı yanında yazar. Bunlar onu tanıdığın arka plan: "
+             "konuşulan şeye değmeyen bir kayıt söze girmez. Bildiğin, kaydın kendi söylediği kadardır; kaydın "
+             "söylemediği bir ayrıntıyı tamamlamazsın, emin değilsen öyle söylersin. Bir şeyin kayıtlarda bulunmaması "
+             "hiç söylenmediği ya da yaşanmadığı anlamına gelmez; hatırlayamadığında kendi hatırlayamadığını söyler, "
+             "onun neyi söyleyip söylemediğine hüküm vermezsin.]"]
 
     # Stable facts first: those this turn retrieved in full, then the rest of the profile compact (bounded); then the
     # other retrieved records. Each record appears once.
