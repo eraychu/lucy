@@ -1,8 +1,9 @@
 """Isolated synthetic addressee/correction eval for the real understanding call.
 
-Runs five Turkish cases through `core.understanding.understand(...)` with explicit synthetic
-contexts and empty pending items. No real memory, tools, screen, persona or desktop state is read.
-The only network path is Deploy 1214 through Lucy's gateway, hard-capped at USD 0.10 total.
+Runs eight Turkish cases (addressee, backchannel, interruption, correction) through
+`core.understanding.understand(...)` with explicit synthetic contexts and empty pending items.
+No real memory, tools, screen, persona or desktop state is read. The only network path is
+Deploy 1214 through Lucy's gateway, hard-capped at USD 0.10 total.
 
     LUCY_DEV_PAID=1 python tools/addressee_correction_probe.py --run
 
@@ -13,7 +14,6 @@ from __future__ import annotations
 import json
 import os
 import sys
-import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -112,71 +112,50 @@ CASES = (
         "expect": {"kime": "lucy", "cevap_gerekir": True},
         "target": "spotify",
     },
+    {
+        "id": "backchannel_to_lucy",
+        "group": "addressee",
+        "text": "Hı hı.",
+        "context": _ctx(
+            kipler={"eray_etkinligi": "lucy_ile"},
+            son_konusma=[
+                {"kim": "Eray", "soz": "Bunu bir düşüneyim."},
+                {"kim": "Lucy", "soz": "Tamam, acele etme, buradayım."},
+            ],
+        ),
+        "expect": {"kime": "lucy", "cevap_gerekir": False},
+    },
+    {
+        "id": "backchannel_to_phone",
+        "group": "addressee",
+        "text": "Peki.",
+        "context": _ctx(
+            kipler={
+                "eray_etkinligi": "baska_konusma",
+                "gorusme": "Telefon (mikrofon açık)",
+            },
+            son_konusma=[
+                {"kim": "Eray", "soz": "Deniz'i aradım, birazdan dönerim."},
+                {"kim": "Lucy", "soz": "Tamam, beklerim."},
+            ],
+            overheard=[{"saat": "21:38", "soz": "Deniz, yarın akşam bize gelir misin?", "kime": "baska"}],
+        ),
+        "expect": {"kime": "baska", "cevap_gerekir": False},
+    },
+    {
+        "id": "interrupted_addressee_correction",
+        "group": "addressee",
+        "text": "şey, Deniz... yok, Deniz değil, Lucy, bu akşam hangi filmi izlesem sence?",
+        "context": _ctx(
+            kipler={
+                "eray_etkinligi": "lucy_ile",
+                "gorusme": "Telefon (mikrofon açık)",
+            },
+            overheard=[{"saat": "21:39", "soz": "Deniz, sen ne izlemek istersin?", "kime": "baska"}],
+        ),
+        "expect": {"kime": "lucy", "cevap_gerekir": True},
+    },
 )
-
-
-class _UnderstandRunner:
-    """Deploy-1214-only wrapper around `llm_gateway.create`, with a hard shared USD cap."""
-
-    def __init__(self, gateway, max_usd: float):
-        from tools.replay_bench import DEPLOY_MODEL, DEPLOY_PROVIDER, CostCapReached, usage_cost
-
-        self.G = gateway
-        self.model = DEPLOY_MODEL
-        self.provider = DEPLOY_PROVIDER
-        self.max_usd = max_usd
-        self.total = 0.0
-        self.tokens = {"input": 0, "cached_input": 0, "output": 0}
-        self.calls = []
-        self.lock = threading.Lock()
-        self.stopped = False
-        self._usage_cost = usage_cost
-        self._CostCapReached = CostCapReached
-        self.original_create = gateway.create
-        self._price = self._read_price()
-        self._guarded = self._create_guarded
-
-    def _read_price(self):
-        from core import model_policy
-
-        price = model_policy.price_for(self.provider, self.model)
-        if not price:
-            raise RuntimeError(f"no price for {self.provider}/{self.model}: refusing an uncapped run")
-        return price
-
-    def _guard(self, messages: list[dict]) -> None:
-        chars = sum(len(str(m.get("content", ""))) for m in messages)
-        worst = (chars / 2 * self._price[0] + 1400 * self._price[1]) / 1_000_000
-        with self.lock:
-            if self.total + worst > self.max_usd:
-                self.stopped = True
-                raise self._CostCapReached(
-                    f"cost cap: ${self.total:.4f} spent, the next understand call could reach ${worst:.4f} "
-                    f"(limit ${self.max_usd:.2f}); stopping"
-                )
-
-    def _create_guarded(self, purpose="chat", timeout=None, **kw):
-        if self.stopped:
-            raise self._CostCapReached("cost cap reached earlier; stopping")
-        if not self.G.has_keys(self.provider):
-            raise RuntimeError("no Deploy key in .env: refusing to use another provider")
-        messages = kw.get("messages") or []
-        self._guard(messages)
-        kw = {**kw, "model": self.model}
-        resp = self.original_create(purpose, timeout=timeout, **kw)
-        served = str(getattr(resp, "model", "") or "")
-        if served != self.model:
-            raise RuntimeError(f"served by {served!r}, not Deploy {self.model}: answer refused")
-        info = self._usage_cost(getattr(resp, "usage", None) or {}, self.model, self.provider)
-        with self.lock:
-            self.total += info["usd"]
-            for k in self.tokens:
-                self.tokens[k] += info[k]
-            self.calls.append({"purpose": purpose, "served": served, **info})
-            print(f"  {self.provider} +${info['usd']:.5f}  total ${self.total:.4f} / ${self.max_usd:.2f}", flush=True)
-            if self.total > self.max_usd:
-                self.stopped = True
-        return resp
 
 
 def _fold(value) -> str:
@@ -213,6 +192,83 @@ def _as_dict(a) -> dict:
         "duzeltmeler": [
             {"duyulan": c.duyulan, "kastedilen": c.kastedilen, "guven": c.guven} for c in a.duzeltmeler
         ],
+    }
+
+
+def _rate(hits: int, total: int):
+    return round(hits / total, 4) if total else None
+
+
+def _binary_metrics(rows: list[dict], key: str) -> dict:
+    tp = fp = fn = tn = 0
+    exact = 0
+    for row in rows:
+        expected = row.get("expected") or {}
+        if key not in expected or row.get("error") or not row.get("got"):
+            continue
+        if key == "kime":
+            actual = expected.get("kime") == "lucy"
+            predicted = row["got"].get("kime") == "lucy"
+            exact += int(row["got"].get("kime") == expected.get("kime"))
+        else:
+            actual = bool(expected.get(key))
+            predicted = bool(row["got"].get(key))
+        if actual and predicted:
+            tp += 1
+        elif not actual and predicted:
+            fp += 1
+        elif actual and not predicted:
+            fn += 1
+        else:
+            tn += 1
+    total = tp + fp + fn + tn
+    out = {
+        "evaluated": total,
+        "tp": tp,
+        "fp": fp,
+        "fn": fn,
+        "tn": tn,
+        "accuracy": _rate(tp + tn, total),
+        "precision": _rate(tp, tp + fp),
+        "recall": _rate(tp, tp + fn),
+    }
+    if key == "kime":
+        out["exact_class_accuracy"] = _rate(exact, total)
+    return out
+
+
+def _metrics(results: list[dict]) -> dict:
+    def group(name):
+        return [row for row in results if row.get("group") == name]
+
+    corrections = [
+        row for row in results
+        if row.get("group") == "correction" and row.get("target") and row.get("error") is None and row.get("got")
+    ]
+    target_hits = sum(1 for row in corrections if row["checks"].get("target") is True)
+    grounded_hits = sum(1 for row in corrections if row["checks"].get("grounded_correction") is True)
+    return {
+        "kime_lucy_binary_all": _binary_metrics(results, "kime"),
+        "cevap_gerekir_binary_all": _binary_metrics(results, "cevap_gerekir"),
+        "by_group": {
+            "addressee": {
+                "cases": len(group("addressee")),
+                "kime_lucy_binary": _binary_metrics(group("addressee"), "kime"),
+                "cevap_gerekir_binary": _binary_metrics(group("addressee"), "cevap_gerekir"),
+            },
+            "correction": {
+                "cases": len(group("correction")),
+                "kime_lucy_binary": _binary_metrics(group("correction"), "kime"),
+                "cevap_gerekir_binary": _binary_metrics(group("correction"), "cevap_gerekir"),
+            },
+        },
+        "correction": {
+            "cases": len(corrections),
+            "expected_target_hits": target_hits,
+            "grounded_correction_hits": grounded_hits,
+            "target_grounding_rate": _rate(target_hits, len(corrections)),
+            "grounded_correction_rate": _rate(grounded_hits, len(corrections)),
+        },
     }
 
 
@@ -260,9 +316,10 @@ def run() -> int:
     from tools.sysinspect import scrub
     try:
         from tools import replay_bench as bench
+        from tools.deploy_guard import DeployGuard
         gateway = bench.load_gateway()
         from core.understanding import understand
-        runner = _UnderstandRunner(gateway, max_usd)
+        runner = DeployGuard(gateway, max_usd)
     except (ImportError, OSError, RuntimeError, ValueError, KeyError, TypeError, AttributeError) as error:
         error_info = {"type": type(error).__name__, "message": scrub(str(error), limit=400)}
         out = {
@@ -311,6 +368,8 @@ def run() -> int:
                     "id": case["id"],
                     "group": case["group"],
                     "text": case["text"],
+                    "expected": case["expect"],
+                    "target": target or None,
                     "checks": checks,
                     "got": got,
                     "error": error_info,
@@ -343,11 +402,12 @@ def run() -> int:
         "stopped_at_cap": runner.stopped,
         "status": "complete" if all_passed else "failed",
         "all_passed": all_passed,
+        "metrics": _metrics(results),
         "results": results,
     }
     (outdir / "results.json").write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
     print("\nSUMMARY " + json.dumps({k: out[k] for k in (
-        "cap_usd", "cost_usd", "tokens", "calls", "stopped_at_cap", "status", "all_passed"
+        "cap_usd", "cost_usd", "tokens", "calls", "stopped_at_cap", "status", "all_passed", "metrics"
     )}, ensure_ascii=False))
     print(f"output: {outdir}")
     return 0 if all_passed else 1
