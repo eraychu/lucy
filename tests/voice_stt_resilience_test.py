@@ -91,6 +91,8 @@ def new_listener(groq="test-key", http=None, model=None, deadline=0.3):
     obj._groq_circuit_lock = threading.Lock()
     obj._groq_circuit_until = 0.0
     obj._groq_probe_inflight = False
+    obj._groq_worker_lock = threading.Lock()
+    obj._groq_worker = None
     obj._groq_deadline = deadline
     return obj
 
@@ -300,6 +302,167 @@ def test_half_open_probe_is_single_flight():
     check("probe flag cleared after completion", obj._groq_probe_inflight is False)
 
 
+def test_missing_local_cache_is_graceful_without_download_and_recovers():
+    import faster_whisper
+
+    old_wm = faster_whisper.WhisperModel
+    attempts = []
+
+    class MissingModel:
+        def __init__(self, size, **kwargs):
+            attempts.append((size, kwargs))
+            raise RuntimeError("model not cached")
+
+    faster_whisper.WhisperModel = MissingModel
+    try:
+        http = FakeHTTP(lambda *a, **k: FakeResp(429, {"error": "rate"}, {"retry-after": "60"}))
+        obj = new_listener(groq="k", http=http, model=None, deadline=0.2)
+        obj.last_confidence = {"avg_logprob": -0.01, "no_speech": 0.0}
+        text = obj._transcribe_audio(np.zeros(1600, dtype=np.float32))
+        check("missing local cache returns empty text", text == "", repr(text))
+        check("missing local cache loads local-only", attempts and attempts[0][1].get("local_files_only") is True, repr(attempts))
+        check("missing local cache clears stale confidence", obj.last_confidence is None)
+        check("missing local cache records graceful local timing",
+              obj.last_stt_timing.get("route") == "local" and obj.last_stt_timing.get("local_unavailable") is True,
+              repr(obj.last_stt_timing))
+        check("missing local cache does not retain a failed model", obj._local_model is None)
+
+        class RecoveryModel(StubModel):
+            def __init__(self, size, **kwargs):
+                attempts.append((size, kwargs))
+                super().__init__("model geri geldi")
+
+        faster_whisper.WhisperModel = RecoveryModel
+        recovered = obj._transcribe_audio(np.zeros(1600, dtype=np.float32))
+        check("local fallback recovers once cache exists", recovered == "model geri geldi", repr(recovered))
+        check("recovery publishes fresh confidence and route",
+              obj.last_confidence is not None and obj.last_stt_timing.get("route") == "local",
+              repr(obj.last_confidence))
+        check("recovery still uses local-only model loading",
+              len(attempts) >= 2 and attempts[-1][1].get("local_files_only") is True, repr(attempts))
+    finally:
+        faster_whisper.WhisperModel = old_wm
+
+
+def test_single_inflight_groq_worker_after_timeout():
+    entered = threading.Event()
+    release = threading.Event()
+    payload = {"text": "bulut", "segments": [{"text": "bulut", "avg_logprob": -0.1, "no_speech_prob": 0.01}]}
+
+    def post(*a, **k):
+        entered.set()
+        release.wait(1.5)
+        return FakeResp(200, payload)
+
+    http = FakeHTTP(post)
+    obj = new_listener(groq="k", http=http, model=StubModel("yerel"), deadline=0.05)
+    try:
+        t0 = time.monotonic()
+        first = obj._transcribe_audio(np.zeros(1600, dtype=np.float32))
+        first_elapsed = time.monotonic() - t0
+        check("timed-out request falls back locally", first == "yerel" and first_elapsed < 0.5, f"{first_elapsed:.3f}s")
+        check("timed-out worker remains in-flight", entered.wait(0.5) and obj._groq_worker is not None and obj._groq_worker.is_alive())
+        check("timed-out cloud timing marked", obj.last_stt_timing.get("timeout") is True, repr(obj.last_stt_timing))
+
+        second = obj._transcribe_audio(np.zeros(1600, dtype=np.float32))
+        check("second call skips HTTP while old worker is alive", second == "yerel" and len(http.calls) == 1, repr(http.calls))
+        check("second call reports in-flight fallback", obj.last_stt_timing.get("in_flight") is True, repr(obj.last_stt_timing))
+
+        release.set()
+        deadline = time.monotonic() + 1.0
+        while obj._groq_worker is not None and time.monotonic() < deadline:
+            time.sleep(0.01)
+        check("in-flight slot clears when worker exits", obj._groq_worker is None)
+        third = obj._transcribe_audio(np.zeros(1600, dtype=np.float32))
+        check("next turn sends HTTP once worker is free", third == "bulut" and len(http.calls) == 2, f"{third!r} {len(http.calls)}")
+        check("late worker result does not override accepted result",
+              obj.last_stt_timing.get("route") == "groq" and obj.last_confidence is not None, repr(obj.last_stt_timing))
+    finally:
+        release.set()
+
+
+def test_mic_recheck_before_after_send_and_local_decode():
+    old_is_off = L.mic_switch.is_off
+    state = {"off": False}
+    L.mic_switch.is_off = lambda: state["off"]
+    try:
+        http = FakeHTTP(lambda *a, **k: FakeResp(200, {"text": "bulut"}))
+        obj = new_listener(groq="k", http=http, model=StubModel("yerel"), deadline=0.5)
+        old_wav = L._float32_to_wav_bytes
+
+        def wav_then_off(audio):
+            state["off"] = True
+            return old_wav(audio)
+
+        L._float32_to_wav_bytes = wav_then_off
+        try:
+            obj.last_confidence = {"avg_logprob": -0.02, "no_speech": 0.0}
+            text = obj._transcribe_audio(np.zeros(1600, dtype=np.float32))
+        finally:
+            L._float32_to_wav_bytes = old_wav
+        check("mic off immediately before send prevents HTTP", text == "" and not http.calls, repr(http.calls))
+        check("pre-send mute clears stale confidence", obj.last_confidence is None)
+
+        state["off"] = False
+
+        def post_then_off(*a, **k):
+            state["off"] = True
+            return FakeResp(200, {"text": "bulut"})
+
+        http2 = FakeHTTP(post_then_off)
+        obj2 = new_listener(groq="k", http=http2, model=StubModel("yerel"), deadline=0.5)
+        obj2.last_confidence = {"avg_logprob": -0.02, "no_speech": 0.0}
+        text2 = obj2._transcribe_audio(np.zeros(1600, dtype=np.float32))
+        check("mic off immediately after send drops cloud text", text2 == "" and len(http2.calls) == 1, f"{text2!r} {len(http2.calls)}")
+        check("post-send mute leaves no confidence", obj2.last_confidence is None)
+        check("post-send mute is marked in timing", obj2.last_stt_timing.get("muted") is True, repr(obj2.last_stt_timing))
+
+        state["off"] = False
+
+        class MuteDuringDecode(StubModel):
+            def transcribe(self, audio, **kwargs):
+                result = super().transcribe(audio, **kwargs)
+                state["off"] = True
+                return result
+
+        obj3 = new_listener(groq=None, http=http, model=MuteDuringDecode("yerel"), deadline=0.5)
+        obj3.last_confidence = {"avg_logprob": -0.02, "no_speech": 0.0}
+        text3 = obj3._transcribe_audio(np.zeros(1600, dtype=np.float32))
+        check("mic off after local decode drops local text", text3 == "", repr(text3))
+        check("post-decode mute clears confidence", obj3.last_confidence is None)
+
+        state["off"] = True
+        obj4 = new_listener(groq="k", http=http, model=StubModel("yerel"), deadline=0.5)
+        obj4.last_confidence = {"avg_logprob": -0.02, "no_speech": 0.0}
+        text4 = obj4._transcribe_audio(np.zeros(1600, dtype=np.float32))
+        check("muted turn returns empty and clears stale confidence", text4 == "" and obj4.last_confidence is None)
+
+        class MuteOnLock:
+            def __init__(self):
+                self._lock = threading.Lock()
+
+            def __enter__(self):
+                self._lock.acquire()
+                state["off"] = True
+
+            def __exit__(self, *args):
+                self._lock.release()
+
+        state["off"] = False
+        http5 = FakeHTTP(lambda *a, **k: FakeResp(200, {"text": "bulut"}))
+        obj5 = new_listener(groq="k", http=http5, model=StubModel("yerel"), deadline=0.5)
+        obj5._groq_circuit_until = time.monotonic() - 0.001
+        obj5._groq_circuit_lock = MuteOnLock()
+        text5 = obj5._transcribe_audio(np.zeros(1600, dtype=np.float32))
+        check(
+            "pre-send mute after probe acquisition releases probe flag",
+            text5 == "" and not http5.calls and obj5._groq_probe_inflight is False,
+            f"{text5!r} calls={len(http5.calls)} flag={obj5._groq_probe_inflight}",
+        )
+    finally:
+        L.mic_switch.is_off = old_is_off
+
+
 def bench_real_cached_model():
     path = ROOT / "tests" / "fixtures" / "stt_synthetic.wav"
     if not path.is_file():
@@ -337,6 +500,9 @@ def main() -> int:
         test_429_circuit_open_skip_and_half_open_probe,
         test_retry_after_parser_bounds,
         test_half_open_probe_is_single_flight,
+        test_missing_local_cache_is_graceful_without_download_and_recovers,
+        test_single_inflight_groq_worker_after_timeout,
+        test_mic_recheck_before_after_send_and_local_decode,
     )
     for test in tests:
         try:

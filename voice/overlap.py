@@ -13,8 +13,7 @@ class PauseDecode:
         def run():
             try:
                 self._value = decode()
-            except (RuntimeError, ValueError, OSError, TypeError, ArithmeticError):
-                # Final synchronous transcription owns error reporting.
+            except Exception:  # noqa: BLE001 - final synchronous transcription owns error reporting
                 self._value = None
             finally:
                 self.elapsed_ms = (time.monotonic() - self.started) * 1000

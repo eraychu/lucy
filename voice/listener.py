@@ -465,6 +465,8 @@ class JarvisListener:
         self._groq_circuit_lock = threading.Lock()
         self._groq_circuit_until = 0.0
         self._groq_probe_inflight = False
+        self._groq_worker_lock = threading.Lock()
+        self._groq_worker = None
         self._groq_deadline = GROQ_STT_DEADLINE_SEC
         self.last_stt_timing = {}
 
@@ -810,10 +812,20 @@ class JarvisListener:
     def _groq_request(self, audio, prompt):
         """Run one bounded HTTP request in a daemon worker; never mutates listener state."""
         box = {}
+        worker_lock = getattr(self, "_groq_worker_lock", None)
+        if worker_lock is None:
+            worker_lock = self._groq_worker_lock = threading.Lock()
 
         def run():
+            current = threading.current_thread()
             try:
+                if mic_switch.is_off():
+                    box["out"] = ("muted",)
+                    return
                 wav_bytes = _float32_to_wav_bytes(audio)
+                if mic_switch.is_off():
+                    box["out"] = ("muted",)
+                    return
                 resp = self._http.post(
                     GROQ_STT_URL,
                     headers={"Authorization": f"Bearer {self.groq_api_key}"},
@@ -826,6 +838,9 @@ class JarvisListener:
                         "response_format": "verbose_json",
                     },
                 )
+                if mic_switch.is_off():
+                    box["out"] = ("muted",)
+                    return
                 if resp.status_code != 200:
                     retry = resp.headers.get("retry-after") if resp.status_code == 429 else None
                     box["out"] = ("http", int(resp.status_code), _retry_after_seconds(retry))
@@ -846,9 +861,25 @@ class JarvisListener:
                 box["out"] = ("ok", text, conf)
             except Exception as error:
                 box["out"] = ("error", _safe_groq_error(error))
+            finally:
+                with worker_lock:
+                    if getattr(self, "_groq_worker", None) is current:
+                        self._groq_worker = None
 
-        worker = threading.Thread(target=run, daemon=True, name="stt-groq")
-        worker.start()
+        with worker_lock:
+            active = getattr(self, "_groq_worker", None)
+            if active is not None and active.is_alive():
+                return ("inflight",)
+            self._groq_worker = None
+            if mic_switch.is_off():
+                return ("muted",)
+            worker = threading.Thread(target=run, daemon=True, name="stt-groq")
+            self._groq_worker = worker
+            try:
+                worker.start()
+            except RuntimeError as error:
+                self._groq_worker = None
+                return ("error", _safe_groq_error(error))
         worker.join(max(0.0, float(getattr(self, "_groq_deadline", GROQ_STT_DEADLINE_SEC))))
         if worker.is_alive():
             return ("timeout",)
@@ -872,6 +903,7 @@ class JarvisListener:
             self._groq_circuit_until = time.monotonic() + delay
 
     def _transcribe_audio(self, audio):
+        self.last_confidence = None
         if mic_switch.is_off():   # switched off while a segment was being cut: it is never sent to STT
             return ""
         prompt = self._build_prompt()
@@ -904,6 +936,12 @@ class JarvisListener:
                         probe_acquired = True
                 timing["probe"] = probe_acquired
             if not skip_cloud:
+                if mic_switch.is_off():
+                    if probe_acquired:
+                        with self._groq_circuit_lock:
+                            self._groq_probe_inflight = False
+                    self.last_confidence = None
+                    return ""
                 cloud_started = time.monotonic()
                 try:
                     outcome = self._groq_request(audio, prompt)
@@ -911,6 +949,13 @@ class JarvisListener:
                     outcome = ("error", _safe_groq_error(error))
                 timing["cloud_ms"] = round((time.monotonic() - cloud_started) * 1000.0, 1)
                 failed_delay = GROQ_RATE_LIMIT_DEFAULT_SEC
+                if mic_switch.is_off() or outcome[0] == "muted":
+                    if probe_acquired:
+                        with self._groq_circuit_lock:
+                            self._groq_probe_inflight = False
+                    self.last_confidence = None
+                    timing["muted"] = True
+                    return finish("", "muted")
                 if outcome[0] == "ok":
                     self.last_confidence = outcome[2]
                     self._close_groq_circuit()
@@ -919,11 +964,8 @@ class JarvisListener:
                             self._groq_probe_inflight = False
                     return finish(outcome[1], "groq")
                 if probe_acquired:
-                    try:
-                        with self._groq_circuit_lock:
-                            self._groq_probe_inflight = False
-                    except Exception:
-                        _swallowed()
+                    with self._groq_circuit_lock:
+                        self._groq_probe_inflight = False
                 if outcome[0] == "http":
                     status = outcome[1]
                     if status == 429:
@@ -932,7 +974,13 @@ class JarvisListener:
                     else:
                         print(f"\nSES UYARISI (Groq) > Groq HTTP {status}")
                 else:
-                    label = "zaman aşımı" if outcome[0] == "timeout" else outcome[1]
+                    if outcome[0] == "timeout":
+                        label = "zaman aşımı"
+                    elif outcome[0] == "inflight":
+                        label = "önceki istek hâlâ sürüyor"
+                        timing["in_flight"] = True
+                    else:
+                        label = outcome[1]
                     print(f"\nSES UYARISI (Groq) > {label}")
                 if outcome[0] == "http" and outcome[1] == 429:
                     self._open_groq_circuit(failed_delay)
@@ -945,12 +993,31 @@ class JarvisListener:
                 elif outcome[0] == "timeout":
                     timing["timeout"] = True
 
+        if mic_switch.is_off():
+            self.last_confidence = None
+            return ""
         local_started = time.monotonic()
-        self._get_local_model()
-        timing["local_load_ms"] = round((time.monotonic() - local_started) * 1000.0, 1)
-        decode_started = time.monotonic()
-        text, self.last_confidence = self._decode_local(audio, prompt)
-        timing["local_decode_ms"] = round((time.monotonic() - decode_started) * 1000.0, 1)
+        local_only = bool(getattr(self, "groq_api_key", None))
+        try:
+            self._get_local_model(local_only=local_only)
+            timing["local_load_ms"] = round((time.monotonic() - local_started) * 1000.0, 1)
+            if mic_switch.is_off():
+                self.last_confidence = None
+                return ""
+            decode_started = time.monotonic()
+            text, confidence = self._decode_local(audio, prompt, local_only=local_only)
+            timing["local_decode_ms"] = round((time.monotonic() - decode_started) * 1000.0, 1)
+        except Exception:
+            self.last_confidence = None
+            if mic_switch.is_off():
+                return ""
+            timing["local_unavailable"] = True
+            print("\nSES UYARISI (Yerel) > yerel ses modeli kullanılamıyor")
+            return finish("", "local")
+        if mic_switch.is_off():
+            self.last_confidence = None
+            return ""
+        self.last_confidence = confidence
         return finish(text, "local")
 
     def _finish_segment(self, audio):
@@ -958,16 +1025,21 @@ class JarvisListener:
         if settled is None:
             return self._transcribe_audio(audio)
         self._preview = None
+        if mic_switch.is_off() or self._stop_event.is_set():
+            self.last_confidence = None
+            return ""
         decoded = settled.result()
         if mic_switch.is_off() or self._stop_event.is_set():
+            self.last_confidence = None
             return ""
         if decoded is None:
             return self._transcribe_audio(audio)
-        text, self.last_confidence = decoded
+        text, confidence = decoded
+        self.last_confidence = confidence
         return text
 
-    def _decode_local(self, audio, prompt):
-        model = self._get_local_model()
+    def _decode_local(self, audio, prompt, local_only=False):
+        model = self._get_local_model(local_only=local_only)
         segments, _ = model.transcribe(
             audio,
             language="tr",
@@ -1240,7 +1312,10 @@ class JarvisListener:
                           and (self._preview is None or self._preview.done())):
                         snapshot = np.concatenate(recorded).astype(np.float32)
                         prompt = self._build_prompt()
-                        preview = PauseDecode(lambda a=snapshot, p=prompt: self._decode_local(a, p))
+                        local_only = bool(getattr(self, "groq_api_key", None))
+                        preview = PauseDecode(
+                            lambda a=snapshot, p=prompt, lo=local_only: self._decode_local(a, p, local_only=lo)
+                        )
                         self._preview = preview
 
                     # While decoding, still listen for revisions instead of committing
