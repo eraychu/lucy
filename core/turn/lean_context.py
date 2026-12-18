@@ -32,13 +32,23 @@ TRUTH_NOTE = (
     "söyle. Eray'ın mikrofonunun açık ya da kapalı olduğunu yalnız gerçekten mikrofonun durumu hakkında bilgi geldiyse "
     "söyle; ekrandaki başka bir simge, pencere ya da ses göstergesi bunu tek başına göstermez."
 )
+# The records she can see are only part of her history; a missing record is not proof that something never happened.
+MEMORY_LIMIT_NOTE = (
+    "Hafıza kayıtların eksik olabilir; bir şeyin kayıtlarda ya da konuşma özetinde bulunmaması Eray'ın onu hiç "
+    "söylemediğini ya da yaşanmadığını kanıtlamaz. Hatırlayamadığında kendi hatırlayamadığını söyler, onun neyi "
+    "söyleyip söylemediğine hüküm vermezsin. Fiziksel erişimin yok; bir nesneyi elle tutma, taşıma ya da tamir etme "
+    "gibi fiziksel eylemleri kendin yapmış olamazsın, bunları kendi başına gerçekleştiremezsin. Böyle bir eylem "
+    "sorulduğunda hatırlamadığını söylemekle yetinme: fiziksel olarak yapamayacağını açıkça söyle, konuda bilgi ya da "
+    "öneri vermiş olabileceğini kabul et ve Eray'ın bundan geçmişte bahsetmiş olmasını inkâr etme."
+)
 # The honesty rule of the full block points at "the actions recorded above"; the lean block has no action record, it is a look-up.
 _KESIN_OLD = "Yalnızca yukarıda GERÇEKTEN kayıtlı eylemleri ve durumları sahiplen."
 _KESIN_NEW = "Yalnızca GERÇEKTEN kayıtlı eylemleri ve durumları sahiplen; eylem kaydın `durumum` aracında."
 # 2026-12-15 (talk tuning): "bu konuda yetkim yok" is a machine's sentence; on his real turns she echoed the prompt's
-# record language back to him ("bende yazılı", "durum satırı"). Same rule, said as a person would.
+# record language back to him ("bende yazılı", "durum satırı"). Same rule, said as a person would; 2026-12-18:
+# an unrecorded action is not proof she did not do it — when unsure she says she cannot remember, not "I didn't".
 _KESIN_TAIL_OLD = "emin değilsen açıkça 'bunu yapmadım' ya da 'bu konuda yetkim yok' de."
-_KESIN_TAIL_NEW = "yapmadıysan bunu düz, kendi sözünle söylersin."
+_KESIN_TAIL_NEW = "yapıp yapmadığını hatırlamıyorsan bunu açıkça söyle; kayıtta olmaması yapmadığın anlamına gelmez."
 # The bracketed notes (her state, the holds, memory records, the Eray card) are her inner knowledge; spoken aloud as
 # "kayıtlarımda yazıyor" they turned a girlfriend into a database (his real turns 11-29..12-08).
 INNER_NOTE = ("Köşeli başlıklı notlar (hâlin, tuttukların, hafıza kayıtları, Eray kartı) senin iç bilgindir, bir insanın "
@@ -109,6 +119,7 @@ def static_text(jarvis) -> str:
         _swallowed()
     out.append(bc.SCREEN_BACKGROUND_NOTE)
     out.append(TRUTH_NOTE)
+    out.append(MEMORY_LIMIT_NOTE)
     # 2026-12-15: the capability inventory ("Sürüm v0.11.6 | Toplam 100 araç ...") left the lean prompt: a version and a
     # tool count are nothing a person knows about herself, and the tool lane lists its real tools anyway.
     out.append(INNER_NOTE)
