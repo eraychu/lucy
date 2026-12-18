@@ -2143,6 +2143,9 @@ def _ozet(c: _C) -> str:
         return f"{_ad(c, _resolve(c, c.args.get('path')))} silinecek"
     if c.tool == "close_app":
         return f"'{_short(c.args.get('target'))}' kapatılacak"
+    if c.tool == "cancel_background_task":
+        tid = _short(c.args.get("task_id"), 24)
+        return f"'{tid}' arka plan görevi iptal edilecek" if tid else "arka plan görevi iptal edilecek"
     if c.etki == "komut":
         return "bir komut çalışacak"
     return {"okuma": "bilgi okunacak", "gezinme": "bir şey açılacak", "gui": "ekranda bir işlem yapılacak",

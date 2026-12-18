@@ -712,6 +712,15 @@ def _asked_clip_running(s: str, requested: frozenset[str]) -> str:
     return next((a for a in played if a in asked and a != s), "")
 
 
+_REQUESTED_FAMILIES = (frozenset({"flip_forward", "flip_back", "cartwheel"}),)
+
+
+def _matches_requested(s: str, requested: frozenset[str]) -> bool:
+    if s in requested:
+        return True
+    return any(s in fam and bool(fam & requested) for fam in _REQUESTED_FAMILIES)
+
+
 def _own_clip(s: str, requested: frozenset[str], now: float | None) -> tuple[str | None, str]:
     """A clip tag she wrote is HER hand, like a posture tag (ADR-073, 2026-12-12): it plays when the body can, whether or not the
     understanding labelled his words, with no urge dice, no energy veto and no "just did it" pull (a decision of hers, not a
@@ -721,11 +730,12 @@ def _own_clip(s: str, requested: frozenset[str], now: float | None) -> tuple[str
     urge is still fed by the tag and spent when it plays (inner state), it does not decide."""
     from core.mind import initiative
 
-    if s not in requested:   # his own request neither feeds nor rolls the urge
+    req = _matches_requested(s, requested)
+    if not req:   # his own request neither feeds nor rolls the urge
         initiative.feed_event("jest", "jest_oneri", 1.0, f"öneri {s}", now=now)
-    if _is_body(s) and s not in requested:
+    if _is_body(s) and not req:
         return _declined(s, "bu hareket bir cevap etiketiyle oynamaz (yürümek için [yuru: yer] etiketi var; küslük duruşu başka yoldan)", now)
-    if s not in requested and not (_cat.known(s) or _hand_vocabulary(s)):   # (a clip he asked for by name plays: the body decides)
+    if not req and not (_cat.known(s) or _hand_vocabulary(s)):   # (a clip he asked for by name plays: the body decides)
         return _declined(s, "bilinmeyen hareket (bedeninde bu adla bir hareket yok)", now)
     limit = _clip_limit()
     if limit:
@@ -738,7 +748,7 @@ def _own_clip(s: str, requested: frozenset[str], now: float | None) -> tuple[str
         return _declined(s, f"Eray'ın istediği {running} hareketi sürüyor; {s} onu bölerdi, oynatılmadı", now)
     note_played(s, now)
     _effort(s)
-    if s in requested:
+    if req:
         return s, WHY_REQUESTED
     initiative.note_gestured("gestured", now=now)
     return s, WHY_OWN_CLIP

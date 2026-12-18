@@ -11,7 +11,11 @@ export async function getJson(url) {
 
 export async function postJson(url, body) {
   const r = await fetch(url, { method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(body) });
-  return r.json();
+  const data = await r.json().catch(() => ({}));
+  if (r.status === 401) {
+    return { ...data, ok: false, detail: 'Bu sekmede anahtar yok — PC için "Lucy PC.bat" ile aç.' };
+  }
+  return data;
 }
 
 /** "14:05" from a unix time (s). */

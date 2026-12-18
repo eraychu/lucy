@@ -118,9 +118,9 @@ WAKE_ALIASES = (
     "lucy", "lusi", "lüsi", "lüsiy", "lucie", "luzi", "lussi", "lusy",
 )
 
-# Yalnızca özel isimler/teknik terimler: komut kelimeleri (aç, çal, bak...) buraya KONMAZ; yoksa halüsinasyon
-# filtresi gerçek komutları "istem tekrarı" sanıp atar.
-WHISPER_PROMPT = "Lucy, Eray, JARVIS, GitHub, FastAPI, YouTube, Spotify, Discord, Chrome, Python."
+# Yalnızca çekirdek özel adlar: uygulama/ekran adları (Discord, Opera vb.) veya komut kelimeleri KONMAZ;
+# aksi halde Whisper sessiz/boğuk seslerde prompt'taki kelimeleri Eray söylemiş gibi uyduruyor (canlı 2026-12-18).
+WHISPER_PROMPT = "Lucy, Eray, JARVIS."
 
 # Gerçek bir cümle olabilecek kısa sözler: yalnızca güven düşükse halüsinasyon sayılır.
 SOFT_HALLUCINATIONS = {"merhaba", "teşekkürler", "teşekkür ederim", "sağ ol", "tamam"}
@@ -155,9 +155,11 @@ _HALLUCINATION_SUBSTR = (
     "thank you for watching",
 )
 
-# Whisper'ın kendi "sessizlik" kuralı: no_speech_prob > 0.6 ve avg_logprob < -1.0
+# Whisper'ın kendi "sessizlik" kuralı: no_speech_prob > 0.6 ve avg_logprob < -1.0;
+# ayrıca aşırı düşük güvenli (avg_logprob < -1.25) tekil halüsinasyon parçaları (ör. 'Dissord' -1.62).
 _NO_SPEECH_PROB = 0.6
 _LOW_LOGPROB = -1.0
+_SEVERE_LOW_LOGPROB = -1.25
 _MAX_COMPRESSION = 2.4
 
 SENSITIVE_TITLE_HINTS = (
@@ -185,14 +187,10 @@ def get_foreground_title() -> str:
 
 
 def default_context_hint() -> str:
-    """STT prompt'una eklenecek bağlam: ekrandaki pencere başlığı (hassas pencerelerde boş)."""
-    title = get_foreground_title()
-    if not title:
-        return ""
-    low = title.casefold()
-    if any(k in low for k in SENSITIVE_TITLE_HINTS):
-        return ""
-    return title[:120]
+    """STT prompt'una eklenecek bağlam: boş (canlı 2026-12-18: ön plandaki pencere başlığını Whisper'a vermek
+    ekrandaki Discord kanal/sunucu adlarını — 'Yaratıcı Bir İsim', '🎮Masa-1🎮', 'Dissord' — Eray'ın sözü gibi
+    uydurtuyor; ekran bağlamı STT'ye değil Anlama katmanına gider)."""
+    return ""
 
 TRAILING_CONNECTORS = {
     "ve", "veya", "ama", "fakat", "ancak", "lakin", "çünkü", "sonra",
@@ -251,20 +249,28 @@ def _echo_verdict(text: str, playing: list, recent: str):
 
 
 def _is_hint_echo(text: str, hint: str) -> bool:
-    """Whisper sometimes writes back the END of its own prompt instead of the sound it got (a cough, a far voice). The
-    fixed prompt is covered by `_is_hallucination`; this covers the changing part, the foreground window title appended
-    as a vocabulary hint (live 2026-12-08: "Lucy- Opera" and "Dicord- Opera" arrived as Eray's words three times in a
-    minute). A format check on the recogniser's own artefact, not a reading of what Eray meant: the transcript must be,
-    word for word (a small spelling slip allowed), a run of TWO or more words that ends the hint. A single word he
+    """Whisper sometimes writes back a slice of its own prompt instead of the sound it got (a cough, a far voice). The
+    fixed prompt is covered by `_is_hallucination`; this covers any dynamic hint appended to the prompt (live 2026-12-08:
+    "Lucy- Opera", "Dicord- Opera"; live 2026-12-18: "Yaratıcı Bir İsim", "🎮Masa-1🎮 🎮Masa-1🎮"). A format check on the
+    recogniser's own artefact, not a reading of what Eray meant: the transcript must be, word for word (a small spelling
+    slip allowed), a contiguous run of TWO or more words from the hint (or a repeated token from it). A single word he
     may really say ("Discord") is never dropped."""
     words = _norm_hall(text).split()
     ref = _norm_hall(hint).split()
-    if len(words) < 2 or len(words) > len(ref):
+    if len(words) < 2 or not ref:
         return False
     import difflib
 
-    return all(w == r or difflib.SequenceMatcher(None, w, r).ratio() >= 0.8
-               for w, r in zip(words, ref[-len(words):]))
+    def _sim(a: str, b: str) -> bool:
+        return a == b or difflib.SequenceMatcher(None, a, b).ratio() >= 0.8
+
+    if len(words) <= len(ref):
+        for i in range(len(ref) - len(words) + 1):
+            if all(_sim(w, r) for w, r in zip(words, ref[i:i + len(words)])):
+                return True
+    if len(set(words)) == 1 and any(_sim(words[0], r) for r in ref):
+        return True
+    return False
 
 
 def _is_hallucination(text: str) -> bool:
@@ -272,6 +278,10 @@ def _is_hallucination(text: str) -> bool:
     if not norm or norm in _HALL_NORM:
         return True
     if len(norm.split()) <= 8 and any(s in norm for s in _HALLUCINATION_SUBSTR):
+        return True
+    # Aynı parçanın 3+ kez birebir tekrarı (ör. '🎮Masa-1🎮 🎮Masa-1🎮 🎮Masa-1🎮') Whisper döngü halüsinasyonudur.
+    raw_toks = [t for t in str(text or "").strip().split() if t]
+    if len(raw_toks) >= 3 and len({_norm_tr(t) for t in raw_toks}) == 1:
         return True
     prompt_norm = _norm_hall(WHISPER_PROMPT)
     if norm == prompt_norm or (len(norm) >= 18 and norm in prompt_norm):
@@ -309,6 +319,8 @@ def _segment_is_noise(seg) -> bool:
         lp = get("avg_logprob", None)
         cr = get("compression_ratio", None)
         if isinstance(cr, (int, float)) and cr > _MAX_COMPRESSION:
+            return True
+        if isinstance(lp, (int, float)) and lp < _SEVERE_LOW_LOGPROB:
             return True
         if isinstance(nsp, (int, float)) and isinstance(lp, (int, float)):
             return nsp > _NO_SPEECH_PROB and lp < _LOW_LOGPROB
