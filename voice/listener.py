@@ -279,10 +279,18 @@ def _is_hallucination(text: str) -> bool:
         return True
     if len(norm.split()) <= 8 and any(s in norm for s in _HALLUCINATION_SUBSTR):
         return True
-    # Aynı parçanın 3+ kez birebir tekrarı (ör. '🎮Masa-1🎮 🎮Masa-1🎮 🎮Masa-1🎮') Whisper döngü halüsinasyonudur.
+    # Aynı gürültü/simge parçasının 3+ kez tekrarı (ör. '🎮Masa-1🎮 🎮Masa-1🎮 🎮Masa-1🎮') Whisper döngü
+    # halüsinasyonudur. Anlamlı konuşma tekrarı ("dur dur dur", "hayır hayır hayır") korunur: yalnız harf olmayan
+    # (simge/rakam/emoji/noktalama içeren) parçalar döngü sayılır.
     raw_toks = [t for t in str(text or "").strip().split() if t]
-    if len(raw_toks) >= 3 and len({_norm_tr(t) for t in raw_toks}) == 1:
-        return True
+    # Normal sentence punctuation is not decoration: "dur! dur! dur!" is confident speech. Strip it before the
+    # repeated-token check, while emojis/digits/symbols (often Whisper noise like "🎮Masa-1🎮") stay and reject.
+    sentence_punct = ".,!?;:…\"“”‘’()[]{}"
+    toks = [_norm_tr(t.strip(sentence_punct)) for t in raw_toks]
+    if len(raw_toks) >= 3 and len(set(toks)) == 1:
+        tok = toks[0]
+        if not tok or any(not (ch.isalpha() or ch == "'") for ch in tok):
+            return True
     prompt_norm = _norm_hall(WHISPER_PROMPT)
     if norm == prompt_norm or (len(norm) >= 18 and norm in prompt_norm):
         return True

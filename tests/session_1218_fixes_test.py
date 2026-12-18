@@ -41,6 +41,13 @@ def test_stt_no_window_title_hallucination() -> None:
     check("embedded hint echo dropped ('Yaratıcı Bir İsim')",
           L._is_hint_echo("Yaratıcı Bir İsim", "🎮Masa-1🎮 | Yaratıcı Bir İsim - Discord"))
     check("repeated token hallucination dropped", L._is_hallucination("🎮Masa-1🎮 🎮Masa-1🎮 🎮Masa-1🎮"))
+    check("repeated decorated token hallucination dropped with punctuation",
+          L._is_hallucination("🎮Masa-1🎮! 🎮Masa-1🎮! 🎮Masa-1🎮!"))
+    check("repeated digit/hyphen token hallucination dropped",
+          L._is_hallucination("Masa-1! Masa-1! Masa-1!"))
+    check("confident repeated 'dur!' kept", not L._is_hallucination("dur! dur! dur!"))
+    check("confident repeated 'dur' kept", not L._is_hallucination("dur dur dur"))
+    check("confident repeated token with mixed punctuation kept", not L._is_hallucination("dur. dur? dur!"))
     check("severe low-logprob garbage dropped ('Dissord' -1.62)",
           L._segment_is_noise({"avg_logprob": -1.621, "no_speech_prob": 0.015, "compression_ratio": 1.0}))
     check("normal Turkish speech kept (-0.30)",
@@ -152,6 +159,55 @@ def test_gesture_flip_family_requested() -> None:
           not gesture._matches_requested("wave", frozenset({"flip_forward"})))
 
 
+def test_conversation_prompt_and_truth_guards() -> None:
+    import yaml
+
+    persona = " ".join(yaml.safe_load(
+        (ROOT / "config" / "persona.yaml").read_text(encoding="utf-8"))["identity"].split())
+    from core.prompt_tail import _SPEECH
+    from core.turn.lean_context import TRUTH_NOTE
+
+    speech = _SPEECH
+    truth = TRUTH_NOTE
+
+    check("persona drops absolute one-breath ban",
+          "bir soluk kadar" not in persona and "Konuşma bir soluk kadar" not in speech)
+    check("persona allows natural extra sentence in social chat",
+          "bir cümle daha ekleme isteği geldiğinde" not in persona)
+    check("persona does not force an opinion or invent shared context",
+          "kendi görüşünü içeren" not in persona
+          and "aranızdaki ortak bağlama yaslanan" not in persona
+          and "kendi görüşünü söyleyen" not in speech
+          and "aranızdaki ortak bağlama yaslanan" not in speech)
+    check("persona and truth note do not assert mic is closed without state info",
+          "mikrofonunun kapalı olduğunu" not in persona and "mikrofonunun kapalı olduğunu" not in truth)
+    check("persona and truth note keep mic open/closed uncertainty",
+          "mikrofonunun açık ya da kapalı olduğunu" in persona
+          and "mikrofonunun açık ya da kapalı olduğunu" in truth)
+    check("prompt tail softens length/context without forcing opinions",
+          "kendi görüşünü söyleyen" not in speech and "yoksa uydurma" in speech)
+
+
+def test_understanding_high_confidence_goal_is_not_clarified() -> None:
+    import json
+
+    from core.understanding import schema as S
+    from core.understanding.turn import decide_turn
+
+    def parse(guven: float):
+        return S.parse(json.dumps({
+            "kime": "lucy", "anlam": "notları temizle", "guven": guven, "cevap_gerekir": True,
+            "netlestir": "Hangi notlar?", "hedefler": [{"eylem": "sil"}],
+        }, ensure_ascii=False))
+
+    high = parse(0.9)
+    check("high-confidence goal is not sent to clarify",
+          high is not None and decide_turn(high) == "cevap", str(high))
+    low = parse(0.5)
+    check("low-confidence goal with clarify question asks",
+          low is not None and decide_turn(low) == "netlestir", str(low))
+
+
 if __name__ == "__main__":
     test_stt_no_window_title_hallucination()
     test_internal_tools_do_not_taint_quarantine()
@@ -160,4 +216,6 @@ if __name__ == "__main__":
     test_apps_clear_choice_mspaint()
     test_browser_tab_forwards_tarayici()
     test_gesture_flip_family_requested()
+    test_conversation_prompt_and_truth_guards()
+    test_understanding_high_confidence_goal_is_not_clarified()
     print("ALL SESSION 12-18 FIX CHECKS PASSED")

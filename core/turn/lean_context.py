@@ -27,6 +27,11 @@ PULL_FACT = ("Bu turun bağlamı kısa tutuldu; kendi kayıtlarına konuşurken 
              "çalışır ve `need_hands` gibi turu değiştirmez: `memory_lookup` (bir ayrıntıyı arar), `hatirla` (geçmiş bir günü ya "
              "da dönemi), `durumum` (şu anki tam halin: kıyafetin, kendi hareketlerin, «sen yokken» olanlar, gerçekten kayıtlı "
              "eylemlerin), `defter` ve `kendim` (yalnız okumak için).")
+TRUTH_NOTE = (
+    "Bir iş kuyrukta, planlanıyor ya da henüz başlamamışsa onu yürüyormuş gibi anlatma; yalnız gerçekten çalışan adımı "
+    "söyle. Eray'ın mikrofonunun açık ya da kapalı olduğunu yalnız gerçekten mikrofonun durumu hakkında bilgi geldiyse "
+    "söyle; ekrandaki başka bir simge, pencere ya da ses göstergesi bunu tek başına göstermez."
+)
 # The honesty rule of the full block points at "the actions recorded above"; the lean block has no action record, it is a look-up.
 _KESIN_OLD = "Yalnızca yukarıda GERÇEKTEN kayıtlı eylemleri ve durumları sahiplen."
 _KESIN_NEW = "Yalnızca GERÇEKTEN kayıtlı eylemleri ve durumları sahiplen; eylem kaydın `durumum` aracında."
@@ -103,6 +108,7 @@ def static_text(jarvis) -> str:
     except Exception:  # noqa: BLE001
         _swallowed()
     out.append(bc.SCREEN_BACKGROUND_NOTE)
+    out.append(TRUTH_NOTE)
     # 2026-12-15: the capability inventory ("Sürüm v0.11.6 | Toplam 100 araç ...") left the lean prompt: a version and a
     # tool count are nothing a person knows about herself, and the tool lane lists its real tools anyway.
     out.append(INNER_NOTE)

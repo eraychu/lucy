@@ -9,6 +9,18 @@
 
 **Then** carry her own views, evolving preferences and shared history across conversations. Evaluate paraphrases without shared nouns and deferred decisions in a genuinely interactive chat. Check whether the memory writer preserves corrections across sessions. Keep private conversations local and Unity parked. See Bet 1 below.
 
+**2026-12-18 — Conversation follow-up.** Softened the social/simple-task length
+rules in `config/persona.yaml` and `core/prompt_tail.py` (natural short replies, optional extra beat in small talk, no
+forced opinion or invented shared context); aligned mic open/closed honesty in persona and
+`core/turn/lean_context.py` so an open/closed claim requires actual mic-state info (a screen icon/window/audio indicator
+alone is not proof); fixed the repeated-token hallucination filter in `voice/listener.py` to ignore sentence
+punctuation while still rejecting decorated/digit tokens; added regression checks in
+`tests/session_1218_fixes_test.py`. Voice understanding now asks the model to resolve sound-alike app names
+against context, respect corrections and ask about ambiguous targets. Planning alone is not evidence of execution.
+Focused tests and lint passed, including a clean-provider rerun. Six synthetic Deploy persona replies were sampled.
+Real mic accuracy, interruption handling and conversational preference remain unmeasured. Check cold local STT
+fallback after Groq 429 next (one 20.67 s transcription in 84 events, median about 0.53 s).
+
 ## Live voice session bug-fix wave — verified & committed (2026-12-18, `c55894e`)
 - Audited Eray's real 2026-12-18 02:24–02:48 voice session (`logs/jarvis.log`, `logs/events.jsonl`, `logs/system.log`) and fixed all 8 bugs hit live (permanent pitfalls recorded in `docs/LESSONS.md` #13–#19 — **do not regress**):
   1. **STT screen-title hallucinations (`voice/listener.py`):** stopped injecting foreground window titles (`🎮Masa-1🎮`, `Yaratıcı Bir İsim`, `Dissord`, `Dicord, ...`) into Whisper `prompt`; trimmed `WHISPER_PROMPT` to `"Lucy, Eray, JARVIS."`; added severe low-logprob (`< -1.25`), embedded hint-echo, and 3× repeated-token filters.
