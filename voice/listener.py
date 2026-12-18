@@ -439,6 +439,63 @@ def _float32_to_wav_bytes(audio_float32, sample_rate=SAMPLE_RATE):
     return buf.getvalue()
 
 
+class _LocalHedge:
+    """Private speculative local decode overlapping one cloud request.
+
+    It never publishes timing or confidence; only the owning transcription consumes it.
+    """
+
+    def __init__(self, listener, audio, prompt, local_only, grace_sec):
+        self._listener = listener
+        self._audio = audio
+        self._prompt = prompt
+        self._local_only = local_only
+        self._grace_sec = max(0.0, float(grace_sec))
+        self._gate = threading.Event()
+        self._cancel = False
+        self._done = threading.Event()
+        self._value = None
+        self.started = time.monotonic()
+        self.elapsed_ms = 0.0
+        self.failed = False
+        threading.Thread(target=self._run, daemon=True, name="voice-stt-hedge").start()
+
+    def _run(self):
+        self._gate.wait(self._grace_sec)
+        if self._cancel or self._listener._hedge_aborted():
+            self._done.set()
+            self._listener._clear_hedge(self)
+            return
+        decode_started = time.monotonic()
+        try:
+            self._value = self._listener._decode_local(
+                self._audio,
+                self._prompt,
+                local_only=self._local_only,
+            )
+        except (ImportError, OSError, ValueError, RuntimeError):
+            self.failed = True
+            self._value = None
+        finally:
+            self.elapsed_ms = round((time.monotonic() - decode_started) * 1000.0, 1)
+            self._done.set()
+            self._listener._clear_hedge(self)
+
+    def cancel(self):
+        self._cancel = True
+        self._gate.set()
+
+    def release(self):
+        self._gate.set()
+
+    def done(self):
+        return self._done.is_set()
+
+    def result(self):
+        self._done.wait()
+        return self._value
+
+
 class JarvisListener:
     def __init__(
         self,
@@ -456,6 +513,8 @@ class JarvisListener:
         self._local_model = None
         self._preview = None
         self._settled = None
+        self._hedge = None
+        self._hedge_lock = threading.Lock()
         self._local_overlap = os.getenv("JARVIS_LOCAL_OVERLAP", "1") != "0"
         self._model_lock = threading.Lock()
         self._prewarm_lock = threading.Lock()
@@ -684,7 +743,7 @@ class JarvisListener:
             from faster_whisper.utils import download_model
             download_model(size, local_files_only=True)
             return True
-        except Exception:
+        except (ImportError, OSError, ValueError, RuntimeError):
             _swallowed()
             return False
 
@@ -707,7 +766,7 @@ class JarvisListener:
                     if self._local_model_cached(getattr(self, "model_size", "small")):
                         self._get_local_model(local_only=True, prime=True)
                         self._prewarm_elapsed_ms = (time.monotonic() - started) * 1000.0
-                except Exception:
+                except (ImportError, OSError, ValueError, RuntimeError):
                     _swallowed()
                 finally:
                     self._prewarm_event.set()
@@ -757,7 +816,7 @@ class JarvisListener:
                         initial_prompt="",
                     )
                     list(segments)
-                except Exception:
+                except (ImportError, OSError, ValueError, RuntimeError):
                     _swallowed()
                 finally:
                     self._prewarm_prime_ms = (time.monotonic() - prime_started) * 1000.0
@@ -905,10 +964,12 @@ class JarvisListener:
     def _transcribe_audio(self, audio):
         self.last_confidence = None
         if mic_switch.is_off():   # switched off while a segment was being cut: it is never sent to STT
+            self.last_stt_timing = {"route": "muted", "total_ms": 0.0, "muted": True}
             return ""
         prompt = self._build_prompt()
         started = time.monotonic()
         timing = {}
+        hedge = None
 
         def finish(text, route):
             timing["route"] = route
@@ -941,13 +1002,24 @@ class JarvisListener:
                         with self._groq_circuit_lock:
                             self._groq_probe_inflight = False
                     self.last_confidence = None
-                    return ""
+                    timing["muted"] = True
+                    return finish("", "muted")
+                hedge = self._start_local_hedge(audio, prompt, True)
                 cloud_started = time.monotonic()
                 try:
                     outcome = self._groq_request(audio, prompt)
-                except Exception as error:
+                except (httpx.HTTPError, OSError, RuntimeError, ValueError) as error:
                     outcome = ("error", _safe_groq_error(error))
+                except BaseException:
+                    if hedge is not None:
+                        hedge.cancel()
+                    raise
                 timing["cloud_ms"] = round((time.monotonic() - cloud_started) * 1000.0, 1)
+                if hedge is not None:
+                    if mic_switch.is_off() or outcome[0] in ("ok", "muted"):
+                        hedge.cancel()
+                    else:
+                        hedge.release()
                 failed_delay = GROQ_RATE_LIMIT_DEFAULT_SEC
                 if mic_switch.is_off() or outcome[0] == "muted":
                     if probe_acquired:
@@ -995,47 +1067,160 @@ class JarvisListener:
 
         if mic_switch.is_off():
             self.last_confidence = None
-            return ""
+            if hedge is not None:
+                hedge.cancel()
+            timing["muted"] = True
+            return finish("", "muted")
+        if (hedge is None and getattr(self, "_local_overlap", False)
+                and getattr(self, "_local_model", None) is not None and self._hedge_aborted()):
+            self.last_confidence = None
+            timing["hedge_discarded"] = True
+            return finish("", "local")
         local_started = time.monotonic()
         local_only = bool(getattr(self, "groq_api_key", None))
+        if hedge is not None:
+            if self._hedge_aborted():
+                self.last_confidence = None
+                timing["hedge_discarded"] = True
+                return finish("", "local")
+            decoded = hedge.result()
+            if self._hedge_aborted():
+                self.last_confidence = None
+                timing["hedge_discarded"] = True
+                return finish("", "local")
+            timing["hedge"] = True
+            timing["local_decode_ms"] = round(float(getattr(hedge, "elapsed_ms", 0.0) or 0.0), 1)
+            if decoded is None:
+                self.last_confidence = None
+                if getattr(hedge, "failed", False):
+                    timing["local_unavailable"] = True
+                    print("\nSES UYARISI (Yerel) > yerel ses modeli kullanılamıyor")
+                else:
+                    timing["hedge_discarded"] = True
+                return finish("", "local")
+            self.last_confidence = decoded[1]
+            return finish(decoded[0], "local")
         try:
             self._get_local_model(local_only=local_only)
             timing["local_load_ms"] = round((time.monotonic() - local_started) * 1000.0, 1)
             if mic_switch.is_off():
                 self.last_confidence = None
-                return ""
+                timing["muted"] = True
+                return finish("", "muted")
             decode_started = time.monotonic()
             text, confidence = self._decode_local(audio, prompt, local_only=local_only)
             timing["local_decode_ms"] = round((time.monotonic() - decode_started) * 1000.0, 1)
-        except Exception:
+        except (ImportError, OSError, ValueError, RuntimeError):
             self.last_confidence = None
             if mic_switch.is_off():
-                return ""
+                timing["muted"] = True
+                return finish("", "muted")
             timing["local_unavailable"] = True
             print("\nSES UYARISI (Yerel) > yerel ses modeli kullanılamıyor")
             return finish("", "local")
         if mic_switch.is_off():
             self.last_confidence = None
-            return ""
+            timing["muted"] = True
+            return finish("", "muted")
         self.last_confidence = confidence
         return finish(text, "local")
 
+    def _hedge_aborted(self):
+        if mic_switch.is_off():
+            return True
+        stop = getattr(self, "_stop_event", None)
+        if stop is not None and stop.is_set():
+            return True
+        return bool(getattr(self, "_user_speaking", False))
+
+    def _clear_hedge(self, hedge):
+        lock = getattr(self, "_hedge_lock", None)
+        if lock is None:
+            return
+        with lock:
+            if getattr(self, "_hedge", None) is hedge:
+                self._hedge = None
+
+    def _start_local_hedge(self, audio, prompt, local_only):
+        if not getattr(self, "_local_overlap", False):
+            return None
+        if getattr(self, "_local_model", None) is None:
+            return None
+        if self._hedge_aborted():
+            return None
+        deadline = getattr(self, "_groq_deadline", GROQ_STT_DEADLINE_SEC)
+        try:
+            deadline = float(deadline)
+        except (TypeError, ValueError):
+            deadline = GROQ_STT_DEADLINE_SEC
+        # Observed median local decode is 0.53 s; a short 15 ms gate still paid CPU cost on almost every
+        # normal cloud success. Scale the delay with the request deadline and cap it below that median.
+        grace = min(0.9, max(0.0, deadline * 0.25))
+        lock = getattr(self, "_hedge_lock", None)
+        if lock is None:
+            lock = threading.Lock()
+            self._hedge_lock = lock
+        with lock:
+            active = getattr(self, "_hedge", None)
+            if active is not None and callable(getattr(active, "done", None)) and not active.done():
+                return None
+            preview = getattr(self, "_preview", None)
+            if preview is not None and callable(getattr(preview, "done", None)) and not preview.done():
+                return None
+            hedge = _LocalHedge(self, audio, prompt, local_only, grace)
+            self._hedge = hedge
+            return hedge
+
     def _finish_segment(self, audio):
         settled, self._settled = self._settled, None
+        self.last_confidence = None
         if settled is None:
             return self._transcribe_audio(audio)
         self._preview = None
-        if mic_switch.is_off() or self._stop_event.is_set():
+        started = getattr(settled, "started", None)
+        stop = getattr(self, "_stop_event", None)
+
+        def stopped():
+            return stop is not None and stop.is_set()
+
+        def settled_total_ms():
+            try:
+                return round(max(0.0, (time.monotonic() - float(started)) * 1000.0), 1)
+            except (TypeError, ValueError):
+                return 0.0
+
+        def muted_timing():
+            timing = {"route": "muted", "total_ms": settled_total_ms(), "preview": True}
+            if mic_switch.is_off():
+                timing["muted"] = True
+            if stopped():
+                timing["stopped"] = True
+            self.last_stt_timing = timing
+
+        if mic_switch.is_off() or stopped():
             self.last_confidence = None
+            muted_timing()
             return ""
         decoded = settled.result()
-        if mic_switch.is_off() or self._stop_event.is_set():
+        if mic_switch.is_off() or stopped():
             self.last_confidence = None
+            muted_timing()
             return ""
         if decoded is None:
             return self._transcribe_audio(audio)
+        elapsed = getattr(settled, "elapsed_ms", 0.0)
+        try:
+            local_decode_ms = round(max(0.0, float(elapsed)), 1)
+        except (TypeError, ValueError):
+            local_decode_ms = 0.0
         text, confidence = decoded
         self.last_confidence = confidence
+        self.last_stt_timing = {
+            "route": "local",
+            "total_ms": settled_total_ms(),
+            "preview": True,
+            "local_decode_ms": local_decode_ms,
+        }
         return text
 
     def _decode_local(self, audio, prompt, local_only=False):
@@ -1097,6 +1282,10 @@ class JarvisListener:
         pause_delay = 0.42
         circuit_open = getattr(self, "_groq_circuit_until", 0.0) > time.monotonic()
         overlap = getattr(self, "_local_overlap", False) and (not self.groq_api_key or circuit_open)
+        if overlap and circuit_open and getattr(self, "_local_model", None) is None:
+            cached = getattr(self, "_local_model_cached", None)
+            if not callable(cached) or not cached(getattr(self, "model_size", "small")):
+                overlap = False
         pre_roll = deque(maxlen=18)
         recorded = []
         triggered = False
@@ -1313,9 +1502,14 @@ class JarvisListener:
                         snapshot = np.concatenate(recorded).astype(np.float32)
                         prompt = self._build_prompt()
                         local_only = bool(getattr(self, "groq_api_key", None))
-                        preview = PauseDecode(
-                            lambda a=snapshot, p=prompt, lo=local_only: self._decode_local(a, p, local_only=lo)
-                        )
+                        if local_only:
+                            preview = PauseDecode(
+                                lambda a=snapshot, p=prompt: self._decode_local(a, p, local_only=True)
+                            )
+                        else:
+                            preview = PauseDecode(
+                                lambda a=snapshot, p=prompt: self._decode_local(a, p)
+                            )
                         self._preview = preview
 
                     # While decoding, still listen for revisions instead of committing

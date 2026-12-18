@@ -131,22 +131,14 @@ def _espeak_turkish(root, text):
 
 
 def _synth_turkish(root, text):
-    previous = os.environ.get("PSExecutionPolicyPreference")
-    os.environ["PSExecutionPolicyPreference"] = "Bypass"
     windows_error = None
     try:
-        try:
-            path = Path(synth(Path(root), text))
-            if path.is_file() and path.stat().st_size > 44:
-                return path, "windows-tts"
-            windows_error = "empty Windows TTS output"
-        except Exception as error:  # noqa: BLE001 - any Windows TTS failure falls back to espeak-ng
-            windows_error = f"{type(error).__name__}: {error}"
-    finally:
-        if previous is None:
-            os.environ.pop("PSExecutionPolicyPreference", None)
-        else:
-            os.environ["PSExecutionPolicyPreference"] = previous
+        path = Path(synth(Path(root), text))
+        if path.is_file() and path.stat().st_size > 44:
+            return path, "windows-tts"
+        windows_error = "empty Windows TTS output"
+    except Exception as error:  # noqa: BLE001 - any Windows TTS failure falls back to espeak-ng
+        windows_error = f"{type(error).__name__}: {error}"
     print(
         json.dumps(
             {"tts_fallback": "espeak-ng", "windows_error": windows_error},
