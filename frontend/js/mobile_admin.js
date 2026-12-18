@@ -2,9 +2,10 @@
  * Phone "Admin" tab (Eray 2026-11-26): see Lucy's state, test the body, change user settings.
  * Server: /api/admin/* (token-guarded). Autonomy flags are shown read-only (launcher/env only, G-SEC).
  */
-import { authHeaders } from '/static/js/auth.js';
+import { authHeaders, hasToken } from '/static/js/auth.js';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const _AUTH_MSG = 'Bu sekmede yönetim anahtarı yok — PC için "Lucy PC.bat", telefon için "Telefon Linki.bat" ile aç.';
 
 async function getJson(url) {
   const r = await fetch(url, { headers: authHeaders(), cache: 'no-store' });
@@ -13,7 +14,9 @@ async function getJson(url) {
 }
 async function postJson(url, body) {
   const r = await fetch(url, { method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(body) });
-  return r.json();
+  const data = await r.json().catch(() => ({}));
+  if (r.status === 401) return { ...data, ok: false, detail: _AUTH_MSG };
+  return data;
 }
 
 const PRESENCE = { present: ['PC başında', 'ok'], idle: ['PC boşta', 'warn'], away: ['Uzakta', 'warn'] };
@@ -37,6 +40,7 @@ export function initAdmin({ el, toast, av }) {
   let filter = '';
 
   el.innerHTML = `
+    ${hasToken() ? '' : `<div class="card" id="adAuthWarn"><h3>Yetki gerekli</h3><div class="note">${esc(_AUTH_MSG)}</div></div>`}
     <div class="card" id="adDay"><h3>Lucy'nin günü <span class="seg" style="margin:0;text-transform:none;letter-spacing:0"><button type="button" class="chip on" data-day="bugun">Bugün</button><button type="button" class="chip" data-day="dun">Dün</button></span></h3><div class="body">Yükleniyor…</div></div>
     <div class="card" id="adLines"><h3>Sözleri <button type="button" class="ghost" id="adLinesRefresh">Yenile</button></h3>
       <div class="note">Lucy'nin son sözleri, her yoldan. Birini işaretlersen bunu kendi hafızasında bilir; ne çıkaracağı onun kararı.</div>

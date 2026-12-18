@@ -255,14 +255,19 @@ def _default_llm(messages: list[dict], purpose: str = "mission_planner") -> str:
         _log().warning("mission_planner boş yanıt: model=%s finish=%s reasoning=%s",
                        getattr(r, "model", "?"), getattr(ch, "finish_reason", "?"), thought)
         if thought and getattr(ch, "finish_reason", "") == "length":
-            # 12-16 live: Deploy DeepSeek at "max" spent the whole budget thinking about an 81-step plan, three times in
-            # a row, and the job died before it began. The same request once more with little thinking leaves the
-            # budget to the plan itself (the reasoning already happened; the plan is mostly writing).
+            # 12-16 live: Deploy DeepSeek at "max" spent the whole budget thinking; retry with low thinking first.
             r = create(purpose, reasoning_effort="low", **kw)
             ch = r.choices[0]
             text = str(ch.message.content or "")
             _log().warning("mission_planner az düşünmeyle yeniden soruldu: %s",
                            "plan geldi" if text.strip() else f"yine boş (finish={getattr(ch, 'finish_reason', '?')})")
+            if not text.strip() and getattr(ch, "finish_reason", "") == "length":
+                # 12-18 live: even "low" hit finish=length on M47; drop to "none" so the JSON plan is emitted.
+                r = create(purpose, reasoning_effort="none", **kw)
+                ch = r.choices[0]
+                text = str(ch.message.content or "")
+                _log().warning("mission_planner düşünmesiz yeniden soruldu: %s",
+                               "plan geldi" if text.strip() else f"yine boş (finish={getattr(ch, 'finish_reason', '?')})")
     return text
 
 
@@ -343,11 +348,26 @@ def make_plan(goal: str, *, env_text: str, tools_text: str, skills_text: str = "
                       calls=_PLAN_TRIES)
 
 
-def _deepen(res: PlanResult, convo: list[dict], deep_llm, alt: bool) -> None:
+def _same_deep_model() -> bool:
+    """True when `mission_planner_deep` resolves to the exact same primary (provider, model) as `mission_planner`
+    (e.g. Deploy DeepSeek on both): a second full planning call on the identical model wastes 30–70 s without upgrading."""
+    try:
+        from core.model_policy import chain_for
+
+        c1 = chain_for("mission_planner")
+        c2 = chain_for("mission_planner_deep")
+        return bool(c1 and c2 and c1[0] == c2[0])
+    except (ImportError, OSError, ValueError, TypeError, KeyError, AttributeError):
+        return False
+
+
+def _deepen(res: PlanResult, convo: list[dict], deep_llm_fn, alt: bool) -> None:
     """One deep re-plan of a plan the first planner called hard; any failure keeps the first (valid) plan."""
+    if deep_llm_fn is deep_llm and _same_deep_model():
+        return
     try:
         shown = [{"role": "assistant", "content": res.raw[:6000]}, {"role": "user", "content": _DERIN_ISTEK}]
-        raw2 = deep_llm(convo + shown)
+        raw2 = deep_llm_fn(convo + shown)
         plan2 = _extract_json(raw2)
         res.calls += 1
         if plan2 is not None and not validate(plan2, alt):

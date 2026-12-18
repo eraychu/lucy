@@ -95,10 +95,10 @@ class RealOS:
         with own_input():
             pyautogui.press(key)
 
-    def open_url(self, url: str) -> str:
+    def open_url(self, url: str, browser: str = "") -> str:
         from tools.local import open_url
 
-        return open_url(url)
+        return open_url(url, browser=browser)
 
     def sleep(self, sec: float) -> None:
         time.sleep(sec)
@@ -239,14 +239,14 @@ def son_sekme() -> tuple[str, str]:
         return (tab.url, tab.title) if tab is not None else ("", "")
 
 
-def ac(url: str, nerede: str = "yeni", baslik: str = "") -> str:
+def ac(url: str, nerede: str = "yeni", baslik: str = "", tarayici: str = "") -> str:
     """URL'yi aç ve sonuca sayfanın GERÇEK durumunu ekle (CT1 B3: komut başarı kanıtı değildir — oynuyor mu, engel var
     mı, engel Lucy'nin mi Eray'ın mı). Kontrol `_LOCK` DIŞINDA: görme birkaç saniye sürebilir, sekme kapatmayı kilitlemez.
     `_open_new` sonucu da bu yoldan geçer (yeni sekme ve aynı-sekme yedeği)."""
     from tools import page_check
 
     onceki = page_check.browser_titles()   # açmadan ÖNCE: sonra eski sayfaya bakılmasın (başlık yarışı)
-    res, tab = _ac(url, nerede, baslik)
+    res, tab = _ac(url, nerede, baslik, tarayici=tarayici)
     if tab is None:   # açılmadı: bakılacak sayfa yok
         return res
     # Bu çağrının açtığı sekme (paralel turda "son sekme" başkası olabilir). Açılış mesajı (başlık sayfanındır) veri,
@@ -256,7 +256,7 @@ def ac(url: str, nerede: str = "yeni", baslik: str = "") -> str:
     return birlestir(res, "\n", page_check.line_for(tab.title, tab.url, onceki))
 
 
-def _ac(url: str, nerede: str = "yeni", baslik: str = "") -> tuple[str, Tab | None]:
+def _ac(url: str, nerede: str = "yeni", baslik: str = "", tarayici: str = "") -> tuple[str, Tab | None]:
     """(sonuç, açılan sekme ya da None) — URL'yi aç. nerede="ayni": Lucy'nin son sekmesi aktifse onun yerine (Ctrl+L), değilse yeni sekme + dürüst not."""
     url = str(url or "").strip()
     if not url:
@@ -284,7 +284,7 @@ def _ac(url: str, nerede: str = "yeni", baslik: str = "") -> tuple[str, Tab | No
                     os_.press("esc")
                     note = (" Not: adresi aynı sekmeye yazamadım (Windows klavye girdisini engelledi); yeni sekmede "
                             f"açtım, önceki '{prev.title}' sekmesi açık duruyor.")
-                    return _open_new(os_, url, baslik, note)
+                    return _open_new(os_, url, baslik, note, tarayici=tarayici)
                 os_.press("enter")
                 prev.closed = True
                 tab = Tab(url=url, title=baslik, opened_at=os_.now())
@@ -306,12 +306,18 @@ def _ac(url: str, nerede: str = "yeni", baslik: str = "") -> tuple[str, Tab | No
                 return f"AYNI SEKMEDE AÇILDI ({durum}): {baslik or url} — önceki '{prev.title}' sekmesinin yerine.", tab
             note = (f" Not: önceki sekme ('{prev.title}') şu an aktif değil; Eray'ın başka bir sekmesinin üstüne yazmamak "
                     "için yeni sekmede açtım.")
-        return _open_new(os_, url, baslik, note)
+        return _open_new(os_, url, baslik, note, tarayici=tarayici)
 
 
-def _open_new(os_, url: str, baslik: str, note: str) -> tuple[str, Tab]:
+def _open_new(os_, url: str, baslik: str, note: str, tarayici: str = "") -> tuple[str, Tab]:
     """Yeni sekmede aç ve başlıkla doğrula (`_LOCK` altında çağrılır); (sonuç, açılan sekme)."""
-    res = os_.open_url(url)
+    if tarayici:
+        try:
+            res = os_.open_url(url, browser=tarayici)
+        except TypeError:
+            res = os_.open_url(url)
+    else:
+        res = os_.open_url(url)
     tab = Tab(url=url, title=baslik, opened_at=os_.now())
     _S["tabs"].append(tab)
     ok = _wait(os_, lambda: bool(_window_showing(os_, baslik)), VERIFY_OPEN_SEC) if baslik else False

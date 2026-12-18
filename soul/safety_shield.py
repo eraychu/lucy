@@ -86,6 +86,41 @@ def check_sandbox_path(target_path: str, write_mode: bool = False) -> tuple[bool
     return True, ""
 
 
+_MIC_HOTKEY_STARTED = False
+
+
+def start_mic_hotkey():
+    """Numpad '+' (VK_ADD) basıldığında Eray'ın mikrofon dinleme anahtarını aç/kapat (kenar tetikli)."""
+    global _MIC_HOTKEY_STARTED
+    if _MIC_HOTKEY_STARTED:
+        return
+    _MIC_HOTKEY_STARTED = True
+
+    def _poll():
+        user32 = ctypes.windll.user32
+        VK_ADD = 0x6B   # Numpad +
+        was_down = False
+        while True:
+            try:
+                down = bool(user32.GetAsyncKeyState(VK_ADD) & 0x8000)
+                if down and not was_down:
+                    try:
+                        from core.mic_switch import state as _mic_state, set_off as _mic_set
+                        st = _mic_state()
+                        now_off = not st["kapali"]
+                        _mic_set(now_off, kaynak="hotkey")
+                        print(f"\n[MİKROFON] kısayol (Numpad +): {'kapalı' if now_off else 'açık'}")
+                    except (ImportError, OSError, RuntimeError, ValueError, TypeError, KeyError):
+                        _swallowed()
+                    time.sleep(0.25)
+                was_down = down
+            except (OSError, AttributeError, RuntimeError):
+                _swallowed()
+            time.sleep(0.03)
+
+    threading.Thread(target=_poll, daemon=True, name="mic-hotkey").start()
+
+
 def start_global_killswitch(on_trigger=None):
     """Ctrl+Alt+Space basıldığında milisaniyeler içinde tüm ajan eylemlerini dondurur."""
     global _MONITOR_STARTED

@@ -117,7 +117,7 @@ def _icerik_sonucu(name, run_args, result) -> str:
     from core.redline import _gelistirme_araci, effects, icerik
 
     tool = str(name or "")
-    if not icerik.not_edilir(effects.of(tool, run_args)):
+    if not icerik.not_edilir(effects.of(tool, run_args), tool):
         return result
     # Step 6: CORE-only replies of `eklenti` / `cekirdek_onerisi` (listele, test, terfi, geri_al, kaldir,
     # background handoff, YAPILMADI) carry only CORE-made text and never taint the turn; extension/proposal
@@ -1450,8 +1450,12 @@ class ToolExecutorMixin:
             from tools import browser_tabs
             eylem = str(arguments.get("eylem") or "").strip()
             if eylem == "ac":
-                return browser_tabs.ac(str(arguments.get("url") or ""), nerede=str(arguments.get("nerede") or "yeni"),
-                                       baslik=str(arguments.get("baslik") or ""))
+                return browser_tabs.ac(
+                    str(arguments.get("url") or ""),
+                    nerede=str(arguments.get("nerede") or "yeni"),
+                    baslik=str(arguments.get("baslik") or ""),
+                    tarayici=str(arguments.get("tarayici") or arguments.get("browser") or ""),
+                )
             if eylem == "kapat":
                 return browser_tabs.kapat()
             return browser_tabs.durum()

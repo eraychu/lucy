@@ -26,6 +26,10 @@ from typing import Any
 
 # Lucy'nin kendi yerel işinin onay metni: iz kaydına girmez (kendi çıktısı türeme sayılmasın).
 _KENDI_CIKTISI = frozenset({"yerel_yazma", "silme", "zamanlama", "bellek_silme", "gorev"})
+# Lucy'nin yalnızca kendi iç durumunu/kayıtlarını okuyan araçlar (canlı 2026-12-18: `list_background_tasks`
+# dış içerik sayılıp kendi `cancel_background_task` / `start_background_task` çağrılarını karantinaya alıyordu).
+_KENDI_IC_OKUMA = frozenset({"list_background_tasks", "list_scheduled_jobs", "durumum", "list_moves",
+                             "run_self_diagnosis"})
 # Değiştirmeyen sınıflar: içerik (yetki) denetimi yalnız DEĞİŞTİREN sınıflarda çalışır.
 DEGISTIRMEYEN = frozenset({"okuma", "gezinme"})
 # Yol argümanları (aracın kendi çözümüyle mutlak yola çevrilir; yankısı iz değildir). Araç şeması tablosu.
@@ -35,8 +39,10 @@ _YOL_ARGLARI = ("path", "file_path", "directory", "cwd")
 _KLASOR_YANKISI = frozenset({"run_powershell"})
 
 
-def not_edilir(etki: str | None) -> bool:
+def not_edilir(etki: str | None, arac: str = "") -> bool:
     """Bu etki sınıfındaki aracın SONUCU dış içerik mi (iz kaydına girer, veri sınırıyla sarılır)?"""
+    if str(arac or "") in _KENDI_IC_OKUMA:
+        return False
     return etki not in _KENDI_CIKTISI
 
 

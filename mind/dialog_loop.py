@@ -170,8 +170,9 @@ def _ensure_background_watchers(on_kill=None):
     except Exception:
         _swallowed()
     try:
-        from soul.safety_shield import start_global_killswitch
+        from soul.safety_shield import start_global_killswitch, start_mic_hotkey
         start_global_killswitch(on_trigger=on_kill)
+        start_mic_hotkey()
     except Exception:
         _swallowed()
     # Rakip YZ olayının sahibi yüklensin (abonelik modül yüklenince; sesli kipte initiative de yükler).
@@ -610,8 +611,9 @@ def run_voice_mode(jarvis):
     except Exception:
         _swallowed()
     try:
-        from soul.safety_shield import start_global_killswitch, reset_kill_switch
+        from soul.safety_shield import start_global_killswitch, start_mic_hotkey, reset_kill_switch
         start_global_killswitch(on_trigger=lambda: speaker.stop())
+        start_mic_hotkey()
     except Exception:
         _swallowed()
     listener = JarvisListener(model_size="small")

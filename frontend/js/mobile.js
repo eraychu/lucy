@@ -2,7 +2,7 @@ import { createAvatar } from '/static/js/avatar.js?v=20261129e';   // version: p
 import { createPlayer } from '/static/js/mobile_audio.js';
 import { createVoice, micAvailable } from '/static/js/mobile_voice.js?v=20261129d';
 import { authHeaders, hasToken } from '/static/js/auth.js';
-import { initAdmin } from '/static/js/mobile_admin.js?v=20261129a';
+import { initAdmin } from '/static/js/mobile_admin.js?v=20261218a';
 import { createApprovalCard } from '/static/js/approval_card.js?v=2';
 
 // The same page logic serves the phone (/mobile) and Eray's PC page (/pc, <body data-page="pc">): only the layout

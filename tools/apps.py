@@ -323,10 +323,17 @@ def resolve(name: str) -> list[Aday]:
 
 
 def clear_choice(cands: list[Aday]) -> Aday | None:
-    """The single clear candidate: one exact name, or exactly one strong (all-tokens) match and no exact one."""
+    """The single clear candidate: one exact name, or exactly one strong (all-tokens) match and no exact one.
+    When an installed app and a URI protocol handler both score 1.0 (e.g. `mspaint [app_paths]` + `ms-paint [protokol]`),
+    the single non-protocol app wins."""
     exact = [a for a in cands if a.puan >= 1.0]
     if exact:
-        return exact[0] if len(exact) == 1 else None
+        if len(exact) == 1:
+            return exact[0]
+        non_proto = [a for a in exact if a.kaynak != "protokol"]
+        if len(non_proto) == 1:
+            return non_proto[0]
+        return None
     strong = [a for a in cands if a.puan >= _STRONG]
     return strong[0] if len(strong) == 1 else None
 
