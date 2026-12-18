@@ -126,7 +126,7 @@ def make_listener(groq=None, model=None, http=None, deadline=0.3):
     obj._settled = None
     obj._settled_gen = None
     obj._preview = None
-    obj._preview_gen = None
+    obj._preview_inflight = []
     obj._hedge_lock = threading.Lock()
     obj._hedge = None
     obj._user_speaking = False
@@ -357,7 +357,7 @@ def test_finish_segment_stale_preview_and_settled_gen():
     obj._settled = settled
     obj._settled_gen = g0
     obj._preview = settled
-    obj._preview_gen = g0
+    obj._preview_inflight = [settled]
     obj.last_confidence = {"eski": True}
     text = quiet(obj._finish_segment, audio_fixture(), mic_gen=g0)
     check(text == "" and not model.calls, "off->on during delayed preview decode discards preview text")
@@ -365,8 +365,12 @@ def test_finish_segment_stale_preview_and_settled_gen():
     check(timing.get("route") == "muted" and timing.get("muted") is True and timing.get("preview") is True,
           "stale delayed preview publishes muted preview timing")
     check(obj.last_confidence is None, "stale delayed preview clears confidence")
-    check(obj._settled is None and obj._settled_gen is None and obj._preview is None and obj._preview_gen is None,
+    check(obj._settled is None and obj._settled_gen is None and obj._preview is None,
           "stale delayed preview clears settled and preview state")
+    check(obj._preview_inflight == [settled] and settled.done(),
+          "finished stale worker is retained until the next state clear")
+    obj._clear_audio_state()
+    check(not obj._preview_inflight, "next audio-state clear prunes finished worker")
 
     fresh_switch()
     g0 = mic_switch.generation()
@@ -380,7 +384,7 @@ def test_finish_segment_stale_preview_and_settled_gen():
     obj2._settled = stale_preview
     obj2._settled_gen = g0
     obj2._preview = stale_preview
-    obj2._preview_gen = g0
+    obj2._preview_inflight = [stale_preview]
     obj2.last_confidence = {"eski": True}
     text2 = quiet(obj2._finish_segment, audio_fixture(), mic_gen=g1)
     check(text2 == "" and not model.calls, "stale settled generation rejects preview even with current capture gen")
@@ -388,8 +392,8 @@ def test_finish_segment_stale_preview_and_settled_gen():
     check(timing2.get("route") == "muted" and timing2.get("muted") is True and timing2.get("preview") is True,
           "stale settled generation publishes muted timing")
     check(obj2.last_confidence is None, "stale settled generation clears confidence")
-    check(obj2._settled is None and obj2._settled_gen is None and obj2._preview is None and obj2._preview_gen is None,
-          "stale settled generation clears settled and preview state")
+    check(obj2._settled is None and obj2._settled_gen is None and obj2._preview is None and not obj2._preview_inflight,
+          "stale settled generation clears settled and preview state and prunes finished worker")
 
 
 def test_capture_queue_drain_and_mid_capture_off_on():
@@ -490,11 +494,79 @@ def test_listen_once_off_on_drops_turn_and_cleans_state():
     check(obj._stream is None and obj._stream_gen is None, "listen_once releases stream after stale turn")
     check(not http.calls and not model.calls, "stale listen_once turn never reaches Groq or local STT")
     check(obj.last_confidence is None, "stale listen_once turn clears confidence")
-    check(obj._settled is None and obj._settled_gen is None and obj._preview is None and obj._preview_gen is None,
+    check(obj._settled is None and obj._settled_gen is None and obj._preview is None and not obj._preview_inflight,
           "stale listen_once turn clears settled and preview state")
     check(obj._pending_capture_gen is None and obj._user_speaking is False and not obj._frame_q.qsize(),
           "stale listen_once turn clears pending generation, speech flag and queue")
     check(mic_switch.generation() == g0 + 1 and not mic_switch.is_off(), "listen_once toggle left generation advanced")
+
+
+def test_stale_pause_worker_retained_and_never_published():
+    fresh_switch()
+    g0 = mic_switch.generation()
+    model = R.StubModel("olmamali")
+    http = R.FakeHTTP(lambda *a, **k: R.FakeResp(200, {"text": "bulut"}))
+    obj = make_listener(groq="test-key", model=model, http=http)
+    old_entered, old_release = threading.Event(), threading.Event()
+    new_entered, new_release = threading.Event(), threading.Event()
+
+    def decode_old():
+        old_entered.set()
+        old_release.wait(1.0)
+        return "eski onizleme", {"avg_logprob": -0.2}
+
+    def decode_new():
+        new_entered.set()
+        new_release.wait(1.0)
+        return "yeni onizleme", {"avg_logprob": -0.1}
+
+    old = L.PauseDecode(decode_old)
+    new = None
+    try:
+        check(old_entered.wait(1.0), "stale pause worker entered decode")
+        if not old_entered.is_set():
+            return
+        obj._settled = old
+        obj._settled_gen = g0
+        obj._track_preview(old)
+        obj._clear_audio_state()
+        check(obj._settled is None and obj._preview is None and obj._preview_inflight == [old],
+              "clearing audio state keeps a running pause worker reference")
+        check(not obj._preview_busy(),
+              "cleared stale preview does not block the next capture preview")
+
+        new = L.PauseDecode(decode_new)
+        obj._track_preview(new)
+        check(new_entered.wait(1.0), "new pause worker entered decode")
+        check(obj._preview is new and old in obj._preview_inflight and new in obj._preview_inflight,
+              "new capture preview starts without waiting for the stale worker")
+        check(obj._settled is None and obj._preview_busy(),
+              "new preview is current while stale worker remains un-published")
+
+        old_release.set()
+        check(wait_until(old.done, 1.0), "stale pause worker finished")
+        check(old.result() == ("eski onizleme", {"avg_logprob": -0.2}),
+              "stale worker result stays private")
+        check(obj._preview is new and obj._settled is None,
+              "stale worker completion never publishes preview or settled state")
+
+        obj._settled = new
+        obj._settled_gen = g0
+        new_release.set()
+        check(wait_until(new.done, 1.0), "current pause worker finished")
+        text = quiet(obj._finish_segment, audio_fixture(), mic_gen=g0)
+        check(text == "yeni onizleme" and not model.calls and not http.calls,
+              "finish consumes only the current preview and never the stale one")
+        check(obj._settled is None and obj._settled_gen is None and obj._preview is None
+              and not obj._preview_inflight,
+              "finish clears current preview and prunes finished workers")
+    finally:
+        old_release.set()
+        if new is not None:
+            new_release.set()
+        old.result()
+        if new is not None:
+            new.result()
 
 
 def main() -> int:
@@ -508,6 +580,7 @@ def main() -> int:
         test_capture_queue_drain_and_mid_capture_off_on,
         test_ensure_stream_replaces_stale_stream_and_callback_drops,
         test_listen_once_off_on_drops_turn_and_cleans_state,
+        test_stale_pause_worker_retained_and_never_published,
     )
     for test in tests:
         try:

@@ -532,6 +532,7 @@ class JarvisListener:
         self.groq_model = groq_model or GROQ_WHISPER_MODEL
         self._local_model = None
         self._preview = None
+        self._preview_inflight = []
         self._settled = None
         self._hedge = None
         self._hedge_lock = threading.Lock()
@@ -560,7 +561,6 @@ class JarvisListener:
         self._pending_capture_gen = None
         self._stream_gen = None
         self._queue_gen = None
-        self._preview_gen = None
         self._settled_gen = None
         self._http = httpx.Client(timeout=httpx.Timeout(
             GROQ_READ_TIMEOUT_SEC,
@@ -660,7 +660,7 @@ class JarvisListener:
     _pending_capture_gen = None
     _stream_gen = None
     _queue_gen = None
-    _preview_gen = None
+    _preview_inflight = None
     _settled_gen = None
 
     def _deaf_attempt(self, detail: str) -> None:
@@ -932,11 +932,11 @@ class JarvisListener:
         def run():
             current = threading.current_thread()
             try:
-                if mic_switch.is_off() or self._mic_stale(mic_gen):
+                if self._mic_stale(mic_gen):
                     box["out"] = ("muted",)
                     return
                 wav_bytes = _float32_to_wav_bytes(audio)
-                if mic_switch.is_off() or self._mic_stale(mic_gen):
+                if self._mic_stale(mic_gen):
                     box["out"] = ("muted",)
                     return
                 resp = self._http.post(
@@ -951,7 +951,7 @@ class JarvisListener:
                         "response_format": "verbose_json",
                     },
                 )
-                if mic_switch.is_off() or self._mic_stale(mic_gen):
+                if self._mic_stale(mic_gen):
                     box["out"] = ("muted",)
                     return
                 if resp.status_code != 200:
@@ -971,7 +971,7 @@ class JarvisListener:
                         text = (payload.get("text") or "").strip()
                 else:
                     text = (payload.get("text") or "").strip()
-                if mic_switch.is_off() or self._mic_stale(mic_gen):
+                if self._mic_stale(mic_gen):
                     box["out"] = ("muted",)
                     return
                 box["out"] = ("ok", text, conf)
@@ -987,7 +987,7 @@ class JarvisListener:
             if active is not None and active.is_alive():
                 return ("inflight",)
             self._groq_worker = None
-            if mic_switch.is_off() or self._mic_stale(mic_gen):
+            if self._mic_stale(mic_gen):
                 return ("muted",)
             worker = threading.Thread(target=run, daemon=True, name="stt-groq")
             self._groq_worker = worker
@@ -999,7 +999,7 @@ class JarvisListener:
         worker.join(max(0.0, float(getattr(self, "_groq_deadline", GROQ_STT_DEADLINE_SEC))))
         if worker.is_alive():
             return ("timeout",)
-        if mic_switch.is_off() or self._mic_stale(mic_gen):
+        if self._mic_stale(mic_gen):
             return ("muted",)
         return box.get("out", ("error", "istek hatası"))
 
@@ -1025,7 +1025,7 @@ class JarvisListener:
         self.last_confidence = None
         self._stt_started_at = None
         self._stt_ended_at = None
-        if mic_switch.is_off() or self._mic_stale(mic_gen):   # switched off while a segment was being cut: it is never sent to STT
+        if self._mic_stale(mic_gen):   # switched off while a segment was being cut: it is never sent to STT
             self.last_stt_timing = {"route": "muted", "total_ms": 0.0, "muted": True}
             return ""
         prompt = self._build_prompt()
@@ -1063,7 +1063,7 @@ class JarvisListener:
                         probe_acquired = True
                 timing["probe"] = probe_acquired
             if not skip_cloud:
-                if mic_switch.is_off() or self._mic_stale(mic_gen):
+                if self._mic_stale(mic_gen):
                     if probe_acquired:
                         with self._groq_circuit_lock:
                             self._groq_probe_inflight = False
@@ -1083,12 +1083,12 @@ class JarvisListener:
                 cloud_ended = time.monotonic()
                 timing["cloud_ms"] = round((cloud_ended - cloud_started) * 1000.0, 1)
                 if hedge is not None:
-                    if mic_switch.is_off() or self._mic_stale(mic_gen) or outcome[0] in ("ok", "muted"):
+                    if self._mic_stale(mic_gen) or outcome[0] in ("ok", "muted"):
                         hedge.cancel()
                     else:
                         hedge.release()
                 failed_delay = GROQ_RATE_LIMIT_DEFAULT_SEC
-                if mic_switch.is_off() or self._mic_stale(mic_gen) or outcome[0] == "muted":
+                if self._mic_stale(mic_gen) or outcome[0] == "muted":
                     if hedge is not None:
                         hedge.cancel()
                     if probe_acquired:
@@ -1098,7 +1098,7 @@ class JarvisListener:
                     timing["muted"] = True
                     return finish("", "muted")
                 if outcome[0] == "ok":
-                    if mic_switch.is_off() or self._mic_stale(mic_gen):
+                    if self._mic_stale(mic_gen):
                         if hedge is not None:
                             hedge.cancel()
                         if probe_acquired:
@@ -1144,7 +1144,7 @@ class JarvisListener:
                 elif outcome[0] == "timeout":
                     timing["timeout"] = True
 
-        if mic_switch.is_off() or self._mic_stale(mic_gen):
+        if self._mic_stale(mic_gen):
             self.last_confidence = None
             if hedge is not None:
                 hedge.cancel()
@@ -1188,7 +1188,7 @@ class JarvisListener:
                 else:
                     timing["hedge_discarded"] = True
                 return finish("", "local")
-            if mic_switch.is_off() or self._mic_stale(mic_gen):
+            if self._mic_stale(mic_gen):
                 self.last_confidence = None
                 hedge.cancel()
                 timing["muted"] = True
@@ -1200,7 +1200,7 @@ class JarvisListener:
         try:
             self._get_local_model(local_only=local_only)
             timing["local_load_ms"] = round((time.monotonic() - local_started) * 1000.0, 1)
-            if mic_switch.is_off() or self._mic_stale(mic_gen):
+            if self._mic_stale(mic_gen):
                 self.last_confidence = None
                 timing["muted"] = True
                 return finish("", "muted")
@@ -1210,13 +1210,13 @@ class JarvisListener:
             timing["local_decode_ms"] = round((decode_ended - decode_started) * 1000.0, 1)
         except (ImportError, OSError, ValueError, RuntimeError):
             self.last_confidence = None
-            if mic_switch.is_off() or self._mic_stale(mic_gen):
+            if self._mic_stale(mic_gen):
                 timing["muted"] = True
                 return finish("", "muted")
             timing["local_unavailable"] = True
             print("\nSES UYARISI (Yerel) > yerel ses modeli kullanılamıyor")
             return finish("", "local")
-        if mic_switch.is_off() or self._mic_stale(mic_gen):
+        if self._mic_stale(mic_gen):
             self.last_confidence = None
             timing["muted"] = True
             return finish("", "muted")
@@ -1283,12 +1283,49 @@ class JarvisListener:
             active = getattr(self, "_hedge", None)
             if active is not None and callable(getattr(active, "done", None)) and not active.done():
                 return None
-            preview = getattr(self, "_preview", None)
-            if preview is not None and callable(getattr(preview, "done", None)) and not preview.done():
+            if self._preview_busy():
                 return None
             hedge = _LocalHedge(self, audio, prompt, local_only, grace, mic_gen)
             self._hedge = hedge
             return hedge
+
+    def _clear_audio_state(self):
+        self._settled = None
+        self._settled_gen = None
+        self._preview = None
+        workers = getattr(self, "_preview_inflight", None)
+        if isinstance(workers, list):
+            workers[:] = [
+                worker for worker in workers
+                if callable(getattr(worker, "done", None)) and not worker.done()
+            ]
+
+    def _drop_stale_audio(self, *, clear_confidence=True, clear_hearing_hint=False, release_first=False):
+        if release_first:
+            self._release_stream()
+        if clear_confidence:
+            self.last_confidence = None
+        if clear_hearing_hint:
+            self.last_hearing_hint = None
+        self._clear_audio_state()
+        if not release_first:
+            self._release_stream()
+
+    def _preview_busy(self):
+        preview = getattr(self, "_preview", None)
+        done = getattr(preview, "done", None)
+        return preview is not None and callable(done) and not done()
+
+    def _track_preview(self, preview):
+        workers = getattr(self, "_preview_inflight", None)
+        if not isinstance(workers, list):
+            workers = self._preview_inflight = []
+        workers[:] = [
+            worker for worker in workers
+            if callable(getattr(worker, "done", None)) and not worker.done()
+        ]
+        workers.append(preview)
+        self._preview = preview
 
     def _finish_segment(self, audio, mic_gen=None):
         settled, self._settled = self._settled, None
@@ -1300,13 +1337,11 @@ class JarvisListener:
         self._stt_ended_at = None
         if settled is None:
             if self._mic_stale(mic_gen):
-                self._preview = None
-                self._preview_gen = None
+                self._clear_audio_state()
                 self.last_stt_timing = {"route": "muted", "total_ms": 0.0, "muted": True}
                 return ""
             return self._transcribe_audio(audio)
-        self._preview = None
-        self._preview_gen = None
+        self._clear_audio_state()
         started = getattr(settled, "started", None)
         stop = getattr(self, "_stop_event", None)
 
@@ -1321,7 +1356,7 @@ class JarvisListener:
 
         def muted_timing():
             timing = {"route": "muted", "total_ms": settled_total_ms(), "preview": True}
-            if (mic_switch.is_off() or self._mic_stale(mic_gen)
+            if (self._mic_stale(mic_gen)
                     or (settled_gen is not None and self._mic_stale(settled_gen))):
                 timing["muted"] = True
             if stopped():
@@ -1437,10 +1472,7 @@ class JarvisListener:
         if drain_before:
             self._drain_old_frames(keep_last=drain_keep)
 
-        self._settled = None
-        self._settled_gen = None
-        self._preview = None
-        self._preview_gen = None
+        self._clear_audio_state()
         preview = None
         # Keep a 390 ms clause break in the Turkish fixture below the speculation threshold.
         pause_delay = 0.42
@@ -1537,11 +1569,7 @@ class JarvisListener:
             return audio
 
         def _drop_stale_capture():
-            self._settled = None
-            self._settled_gen = None
-            self._preview = None
-            self._preview_gen = None
-            self._release_stream()
+            self._drop_stale_audio(clear_confidence=False)
             return None
 
         needed_frames = 4
@@ -1675,13 +1703,12 @@ class JarvisListener:
                     if rms >= continue_threshold:
                         # Keep all audio but revoke the hypothesis on every resumed frame.
                         preview = None
-                        self._preview_gen = None
                         pause_delay = max(pause_delay, min(0.55, quiet + 0.06))
                         last_voice_time = now
                         active_speech_frames += 1
                     elif (overlap and preview is None and active_speech_frames >= 5
                           and pause_delay <= quiet < silence_duration
-                          and (self._preview is None or self._preview.done())):
+                          and not self._preview_busy()):
                         if self._mic_stale(mic_gen):
                             return _drop_stale_capture()
                         snapshot = np.concatenate(recorded).astype(np.float32)
@@ -1700,8 +1727,7 @@ class JarvisListener:
                             return result
 
                         preview = PauseDecode(_decode_preview)
-                        self._preview = preview
-                        self._preview_gen = mic_gen
+                        self._track_preview(preview)
 
                     # While decoding, still listen for revisions instead of committing
                     # a clipped turn. Never wait past the normal recording cap.
@@ -1758,14 +1784,7 @@ class JarvisListener:
         self._pending_capture_gen = mic_gen
         self._ensure_stream()
         if self._mic_stale(mic_gen):
-            self.last_confidence = None
-            self.last_hearing_hint = None
-            self._settled = None
-            self._settled_gen = None
-            self._preview = None
-            self._preview_gen = None
-            self._release_stream()
-            return None
+            return self._drop_stale_audio(clear_hearing_hint=True)
         self.last_confidence = None
         self.last_hearing_hint = None
         self.last_voice_turn_id = None
@@ -1773,10 +1792,7 @@ class JarvisListener:
         self._capture_end_at = None
         self._stt_started_at = None
         self._stt_ended_at = None
-        self._settled = None
-        self._settled_gen = None
-        self._preview = None
-        self._preview_gen = None
+        self._clear_audio_state()
         self._pending_capture_gen = mic_gen
         try:
             seg = self._capture_segment(
@@ -1797,24 +1813,13 @@ class JarvisListener:
             self._pending_capture_gen = None
             self._user_speaking = False
         if self._mic_stale(mic_gen):
-            self.last_confidence = None
-            self._settled = None
-            self._settled_gen = None
-            self._preview = None
-            self._preview_gen = None
-            self._release_stream()
-            return None
+            return self._drop_stale_audio()
         if seg is None or isinstance(seg, str):
             if seg == "":
                 self._note_empty_stt()
             return seg
         if self._mic_stale(mic_gen):   # switched off while he was speaking: that speech is dropped, never transcribed
-            self._release_stream()
-            self._settled = None
-            self._settled_gen = None
-            self._preview = None
-            self._preview_gen = None
-            return None
+            return self._drop_stale_audio(clear_confidence=False, release_first=True)
 
         t0 = time.monotonic()
         preview = self._settled
@@ -1832,13 +1837,7 @@ class JarvisListener:
         text = self._finish_segment(seg)
         merge_stt_span()
         if self._mic_stale(mic_gen):
-            self.last_confidence = None
-            self._settled = None
-            self._settled_gen = None
-            self._preview = None
-            self._preview_gen = None
-            self._release_stream()
-            return None
+            return self._drop_stale_audio()
         conf = self.last_confidence or {}
         if (_is_hallucination(text) and not self._is_confident_soft(text)) \
                 or _is_hint_echo(text, getattr(self, "_last_hint", "")):
@@ -1856,13 +1855,7 @@ class JarvisListener:
                 return ""
             self.last_hearing_hint = hint
         if self._mic_stale(mic_gen):
-            self.last_confidence = None
-            self._settled = None
-            self._settled_gen = None
-            self._preview = None
-            self._preview_gen = None
-            self._release_stream()
-            return None
+            return self._drop_stale_audio()
         _log_stt(text, conf, time.monotonic() - t0, len(seg) / SAMPLE_RATE, dropped=False)
         _observe_laughter(seg, text, dropped=False)
 
@@ -1874,13 +1867,7 @@ class JarvisListener:
                     break
 
                 if self._mic_stale(mic_gen):
-                    self._release_stream()
-                    self.last_confidence = None
-                    self._settled = None
-                    self._settled_gen = None
-                    self._preview = None
-                    self._preview_gen = None
-                    return None
+                    return self._drop_stale_audio(release_first=True)
                 self._pending_capture_gen = mic_gen
                 try:
                     cont_seg = self._capture_segment(
@@ -1896,25 +1883,13 @@ class JarvisListener:
                 finally:
                     self._pending_capture_gen = None
                 if self._mic_stale(mic_gen):
-                    self._release_stream()
-                    self.last_confidence = None
-                    self._settled = None
-                    self._settled_gen = None
-                    self._preview = None
-                    self._preview_gen = None
-                    return None
+                    return self._drop_stale_audio(release_first=True)
                 if cont_seg is None or isinstance(cont_seg, str):
                     break
 
                 cont_text = self._finish_segment(cont_seg)
                 if self._mic_stale(mic_gen):
-                    self._release_stream()
-                    self.last_confidence = None
-                    self._settled = None
-                    self._settled_gen = None
-                    self._preview = None
-                    self._preview_gen = None
-                    return None
+                    return self._drop_stale_audio(release_first=True)
                 if not _is_hallucination(cont_text) and not _is_hint_echo(cont_text, getattr(self, "_last_hint", "")):
                     text = (text.rstrip(".… ") + " " + cont_text).strip()
                     merge_stt_span()
@@ -1924,13 +1899,7 @@ class JarvisListener:
         if self._mic_stale(mic_gen):
             # Switched off while this speech was being transcribed (2026-12-08: a sentence said two seconds before the
             # switch reached her 32 ms after it): off means nothing heard is acted on, so the transcript goes nowhere.
-            self._release_stream()
-            self.last_confidence = None
-            self._settled = None
-            self._settled_gen = None
-            self._preview = None
-            self._preview_gen = None
-            return None
+            return self._drop_stale_audio(release_first=True)
 
         if text:
             try:   # 6m (F1a): words heard through the microphone are the one text-like proof that Eray is at the PC
