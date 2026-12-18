@@ -35,12 +35,23 @@ that bar that you can land, propose bolder designs when you see them, and say wh
 
 ## Practical
 - Codex owns architecture, integration and final verification. Internal Codex subagents are off by default.
-  Before using one, explain why, estimate quota use and get Eray's approval. Use DeepSeek 1214 via
+  Before using one, explain why, estimate quota use and get Eray's approval. Check earlier claims against real
+  behavior. Never terminate the desktop app by process name.
+- Host assistants only (Codex/Astra, Antigravity and other host assistants): use DeepSeek 1214 via
   `python C:\Users\Eraychu\.codex\scripts\dsh_run.py --cwd <folder> --title "<title>"` for scoped implementation
-  and tests. Check earlier claims against real behavior. Never terminate the desktop app by process name.
+  and tests. DeepSeek Harness agents must never invoke it; see below.
 - Batch tests by risk. Prefer a direct result check and focused regressions over repeating the suite after every edit.
   Keep the full gate for locked-core changes. Read the actual output.
 - Fast local checks for computer use are `python tests/browser_settle_test.py --bench` (isolated Playwright)
   and `python -m tools.lean_bench --run` (fresh Windows Calculator outside games). Neither times a full voice turn.
 - Prove it on Eray's real turns first (`tools/replay_bench.py`), a live copy next (`tools/lucy_drive.py start --dev`).
 - Worktrees, merge gate, gotchas: `docs/AI_OPERATOR_NOTES.md`. agy writes into its cwd, so run it inside a worktree.
+
+## Only if you are a DeepSeek Harness agent (DeepSeek 1214)
+Scope: every agent running inside DeepSeek Harness, whatever the entry point or profile (desktop app, `dsh` CLI, headless worker or resumed session). Host assistants ignore this section.
+
+- You are already the worker. Never start another DeepSeek worker or session: do not run `dsh_run.py` and do not invoke `dsh` for that. If an instruction (including a skill) says "delegate to DeepSeek 1214", for you it means "do the job yourself". Your own built-in subagents are fine where available (keep to about 4 in parallel, never two writing the same file).
+- Before editing, run `git status`. If another assistant (Astra or Antigravity) may be working in this checkout, only read, search and answer; ask Eray before writing.
+- You have no Serena. Use your search tools or `rg` for code maps. Ignore the Claude-only tool lines in `CLAUDE.md` (`claude -p`, Sonnet/Opus subagents, `context-mode`).
+- For hard design, Turkish tone or screenshot questions, ask a free model first from PowerShell, then apply the answer: Gemini Pro `C:\Users\Eraychu\gemini-app\venv\Scripts\python.exe C:\Users\Eraychu\gemini-app\gemini_app.py -f <file> "<question>"`, AI Studio `C:\Users\Eraychu\aistudio-proxy-src\mcp-venv\Scripts\python.exe C:\Users\Eraychu\aistudio-proxy-src\aistudio_ask.py --model gemini-4-neon -f <file> "<question>"`. Never send secrets, `.env`, `data/` or `jarvis.db`.
+- Do not open a persistent goal for short tasks. Deploy is the only paid provider and the balance is limited: run heavy suites (`python tests/run_all.py -j 6`) only when asked, and not while another test run is active.
