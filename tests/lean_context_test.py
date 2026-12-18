@@ -258,11 +258,11 @@ def lean_block():
             # --- body + feelings, no rules
             check("- Beden: duruş=ayakta" in block and "- Genel: keyifli" in block and "- Hislerin:" in block, "body and feelings lines")
             check("KURAL" not in block and "Kırgınlık hatıraların" not in block, "the rule and the long feelings lines are gone")
-            # --- the last conversation: a pointer + the gist tail
-            check("Son konuşmanız: 05.12 (" in block and "Valorant antrenmanı konuşuldu." in block
-                  and "Uzun özet" not in block.split("Son konuşmanız:")[1].split("\n")[0], "pointer: date, age, first sentence")
+            # --- the last conversation: a bounded dated digest (no pointer duplicate) + the gist tail
+            check("[ÖNCEKİ KONUŞMALARIN ÖZETİ — tarihli hatıra" in block and "konuşma: 05.12" in block
+                  and "Valorant antrenmanı konuşuldu." in block, "digest: dated summary in the block")
+            check("Son konuşmanız:" not in block, "no separate pointer duplicating the digest")
             check("[SON KONUŞMA ÖZETİ]" in block, "the gist tail while the session is young")
-            check("[ÖNCEKİ KONUŞMALARIN ÖZETİ]" not in block, "the summary text is not in the block")
             check(block.rstrip().endswith("içinde Eray'a söylediğin öğüt, uyarı ve hatırlatmaları o duydu. Şimdi onun bu sözüne cevap veriyorsun: "
                                           "söylenmiş bir kaygıyı bu cevaba yeniden eklemen için konuyu onun açması ya da yeni bir şey olması gerekir.")
                   or "[SOHBET AKIŞI]" in dyn[-1], "[SOHBET AKIŞI] is last")

@@ -15,6 +15,7 @@ from memory.knowledge import connect
 MIN_MESSAGES = 6          # bundan az yeni mesaj varsa özet çıkarılmaz
 MAX_MESSAGES = 80         # tek özette en fazla bu kadar mesaj okunur (maliyet sınırı)
 MAX_SUMMARY_CHARS = 1100
+SESSION_DIGEST_MAX = MAX_SUMMARY_CHARS + 200   # header + date label + one full stored summary (lean turn block)
 
 SUMMARY_PROMPT = (
     "Sen JARVIS'in (Lucy) oturum özetleyicisisin. Aşağıda Eray ile Lucy arasındaki bir konuşma var. "
@@ -23,7 +24,9 @@ SUMMARY_PROMPT = (
     "- Yarım kalan veya söz verilen işler, kurulan hatırlatmalar/görevler\n"
     "- Eray'ın ruh hali, bu oturumda belirttiği tercihler (üslup, ses, davranış)\n"
     "Lucy'nin kendine ait görüşünü gerekçesiyle, değiştiyse nedenini, Eray'ın kararından ayrı yaz. "
-    "Geçici duyguyu kalıcı özellik, yorumu olay sanma. Son düzeltmeyi esas al. "
+    "Kimin duygusu olduğunu ve geçici kapsamı (bu konuşma için / şimdilik) belirt; geçici duyguyu kalıcı özellik, "
+    "yorumu olay sanma. Fikir değiştiyse son fikri gerekçesiyle yaz; kesinleşmemiş ya da belirsiz kalan şeyi belirsiz diye yaz. "
+    "Son düzeltmeyi esas al. "
     "Özellikle Lucy'nin gerekçeli zevkini ya da sonra anlam kazanan ortak bir anı seç. "
     "Test konuşmalarını, varsayımları, birinin niyeti hakkındaki tahminleri seçme. "
     "Aralarında iz bırakan bir an, açık bir mesele ya da Lucy'nin kendine özgü bir fikri varsa özetin başına "
@@ -270,15 +273,53 @@ def format_session_pointer(max_chars: int = 180) -> str:
     return f"Son konuşmanız: {label}" + (f" — {first}" if first else "")
 
 
-def format_session_context(n=1):
-    """The latest conversation summary as a dated memory (default one: it is in every turn's context)."""
+def _bound_digest(text: str, max_chars: int) -> str:
+    """Cut a dated summary to `max_chars`, keeping the header/date and whole summary lines; a single overlong line is cut at a
+    sentence/word boundary so a partial statement never reads as a complete fact."""
+    if max_chars is None or len(text) <= max_chars:
+        return text
+    head, _nl, rest = text.partition("\n")
+    if not rest:
+        cut = head[:max(0, max_chars - 1)]
+        return (cut.rsplit(" ", 1)[0] if " " in cut else cut).rstrip() + "…"
+    date_line, _nl2, summary = rest.partition("\n")
+    prefix = head + "\n" + date_line
+    room = max_chars - len(prefix) - 1
+    if room <= 0:
+        return prefix[:max_chars]
+    if len(summary) <= room:
+        return text
+    kept: list[str] = []
+    used = 0
+    for line in summary.splitlines():
+        add = len(line) + (1 if kept else 0)
+        if used + add > room:
+            break
+        kept.append(line)
+        used += add
+    if kept:
+        return prefix + "\n" + "\n".join(kept)
+    cut = summary[:max(0, room - 1)]
+    for sep in ("\n", ". "):
+        j = cut.rfind(sep)
+        if j >= len(cut) * 0.6:
+            cut = cut[:j + (1 if sep == ". " else 0)]
+            break
+    else:
+        cut = cut.rsplit(" ", 1)[0] if " " in cut else cut
+    return prefix + "\n" + cut.rstrip() + "…"
+
+
+def format_session_context(n=1, max_chars=None):
+    """The latest conversation summary as a dated memory (default one: it is in every turn's context). `max_chars` bounds a
+    lean digest without dropping the date or whole summary lines."""
     items = get_recent_summaries(n)
     if not items:
         return ""
     lines = ["[ÖNCEKİ KONUŞMALARIN ÖZETİ — tarihli hatıra, o günün bilgisi; sorulmadıkça açmazsın]"]
     for it in items:
         lines.append(f"({_span_label(it)})\n{it['summary']}")
-    return "\n".join(lines)
+    return _bound_digest("\n".join(lines), max_chars)
 
 
 # ---- curation hands (Eray's memory page, `memory/curation.py`) ----

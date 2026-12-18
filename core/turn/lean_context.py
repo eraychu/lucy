@@ -219,14 +219,15 @@ def _holds_section() -> str:
 
 
 def _last_conversation(jarvis) -> list[str]:
-    """Item 9: the pointer to the last conversation, and the gist's tail only while this session is young."""
+    """Item 9: the bounded, dated digest of the latest conversation (stance, scope, changes and uncertainty kept whole;
+    no separate pointer repeating it), and the gist's tail only while this session is young."""
     out: list[str] = []
     try:
-        from memory.sessions import format_session_pointer
+        from memory.sessions import SESSION_DIGEST_MAX, format_session_context
 
-        ptr = format_session_pointer()
-        if ptr:
-            out.append(ptr)
+        digest = format_session_context(1, max_chars=SESSION_DIGEST_MAX)
+        if digest:
+            out.append(digest)
     except Exception:  # noqa: BLE001
         _swallowed()
     try:   # the gist's only unique value is the tail from before a restart (same rule as the full block)

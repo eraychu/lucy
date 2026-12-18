@@ -49,6 +49,34 @@ def run():
     assert "Henüz karar yok" in summary
     pointer = sessions.format_session_pointer()
     assert "Eray «Sence hangi son?»" in pointer and "Lucy «Bence saatin durması yeter.»" in pointer
+    # The lean social block's last-conversation slot keeps the dated digest (not only its first 180 chars), without a
+    # duplicate pointer; stance/reason distinct from Eray, temporary scope, feelings, changed choices and uncertainty stay.
+    from types import SimpleNamespace
+    rich = (
+        "- Eray taşınmaya karar verdi; Lucy «İskenderun'da kalmak istemiyorum» dedi, gerekçesi iş imkânlarının İstanbul'da olması.\n"
+        "- Geçici olarak yalnız bu akşam için sessiz kalacak.\n"
+        "- Eray bu akşam tedirgin hissetti; bu geçici bir ruh hâli, kalıcı özellik değil.\n"
+        "- Önce kararı ertelemek istedi, sonra yarın konuşmaya karar verdi.\n"
+        "- Toplantının saati henüz belirsiz."
+    )
+    sessions.initialize_sessions()
+    with database.connect() as db:
+        db.execute("INSERT INTO session_summaries (from_msg_id, to_msg_id, summary) VALUES (?, ?, ?)",
+                   (end + 1, end + 100, rich))
+    database.save_message("user", "Yarın yine konuşuruz.")
+    database.save_message("assistant", "Tamam.")
+    digest = sessions.format_session_context(1, max_chars=sessions.SESSION_DIGEST_MAX)
+    for needle in ("[ÖNCEKİ KONUŞMALARIN ÖZETİ — tarihli hatıra", "konuşma:", "Lucy «İskenderun'da kalmak istemiyorum»",
+                   "Eray taşınmaya karar verdi", "gerekçesi", "yalnız bu akşam için", "geçici bir ruh hâli",
+                   "Önce kararı ertelemek istedi, sonra yarın konuşmaya karar verdi", "henüz belirsiz"):
+        assert needle in digest, needle
+    assert len(digest) <= sessions.SESSION_DIGEST_MAX
+    with patch("core.memory_gist.snippet", return_value=""):
+        last = lean_context._last_conversation(SimpleNamespace(_session_min_id=None))
+    assert len(last) == 1 and last[0] == digest
+    assert "Son konuşmanız:" not in last[0]
+    bounded = sessions.format_session_context(1, max_chars=220)
+    assert len(bounded) <= 220 and "[ÖNCEKİ KONUŞMALARIN ÖZETİ — tarihli hatıra" in bounded and "konuşma:" in bounded
     database.save_message("user", overheard.unsure_row("Şüpheli kayıt"))
     database.save_message("assistant", "[claudetest] deneme")
 
