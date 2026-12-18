@@ -74,9 +74,10 @@ if sys.platform == "win32":
             ("PeakPagefileUsage", ctypes.c_size_t),
         ]
 
-    _k32 = ctypes.windll.kernel32
+    # Private WinDLL handles: argtypes/restype must not leak onto the process-wide `ctypes.windll` copies.
+    _k32 = ctypes.WinDLL("kernel32", use_last_error=True)
     _k32.GetCurrentProcess.restype = ctypes.c_void_p
-    _psapi = ctypes.windll.psapi
+    _psapi = ctypes.WinDLL("psapi", use_last_error=True)
     _psapi.GetProcessMemoryInfo.argtypes = [
         ctypes.c_void_p, ctypes.c_void_p, ctypes.c_ulong,
     ]
