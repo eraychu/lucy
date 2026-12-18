@@ -20,7 +20,7 @@ from typing import Callable
 from core.jarvis_log import swallowed as _swallowed
 
 _LOCK = threading.Lock()
-_S: dict = {"kapali": False, "since": 0.0, "kaynak": "", "yuklendi": False}
+_S: dict = {"kapali": False, "since": 0.0, "kaynak": "", "yuklendi": False, "gen": 0}
 _LISTENERS: list[Callable[[dict], None]] = []
 
 
@@ -59,6 +59,13 @@ def state() -> dict:
     with _LOCK:
         _load_locked()
         return {"kapali": bool(_S["kapali"]), "since": float(_S["since"]), "kaynak": str(_S["kaynak"])}
+
+
+def generation() -> int:
+    """Counter bumped whenever the switch turns OFF; captures/STT snapshot it to reject old audio after off->on."""
+    with _LOCK:
+        _load_locked()
+        return int(_S.get("gen", 0))
 
 
 def on_change(fn: Callable[[dict], None]) -> None:
@@ -121,6 +128,8 @@ def set_off(kapali: bool, kaynak: str = "sayfa", now: float | None = None) -> di
     with _LOCK:
         _load_locked()
         changed = bool(_S["kapali"]) is not kapali
+        if changed and kapali:
+            _S["gen"] = int(_S.get("gen", 0)) + 1
         if changed:
             _S["kapali"], _S["since"], _S["kaynak"] = kapali, t, str(kaynak or "")
             _D.update(sorun=False, since=0.0, detay="", deneme=0)   # a deliberate switch ends any device trouble record
@@ -172,7 +181,7 @@ def fact_line(now: float | None = None) -> str:
 def reset_for_tests(restart: bool = False) -> None:
     """Clear the in-memory state. `restart=True` simulates a program restart: the next read loads the file again."""
     with _LOCK:
-        _S.update(kapali=False, since=0.0, kaynak="", yuklendi=not restart)
+        _S.update(kapali=False, since=0.0, kaynak="", yuklendi=not restart, gen=0)
         _D.update(sorun=False, since=0.0, detay="", deneme=0)
         if not restart:
             _LISTENERS.clear()
