@@ -48,6 +48,45 @@ DEAF_RETRY_MAX_SEC = 300.0   # attempts back off 10, 20, 40 ... up to this while
 CLOSE_WAIT_SEC = 3.0         # closing a dead device can block: never wait for it longer than this
 DEAF_REPORT_AFTER = 3        # the pages / her fact show the device trouble only once this many reopen attempts failed
 
+# Groq STT resilience: bounded request time, rate-limit circuit, no retries.
+GROQ_STT_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
+GROQ_STT_DEADLINE_SEC = 5.5
+GROQ_CONNECT_TIMEOUT_SEC = 1.5
+GROQ_WRITE_TIMEOUT_SEC = 4.0
+GROQ_READ_TIMEOUT_SEC = 5.0
+GROQ_POOL_TIMEOUT_SEC = 1.0
+GROQ_RATE_LIMIT_DEFAULT_SEC = 8.0
+GROQ_CIRCUIT_MAX_SEC = 60.0
+LOCAL_PREWARM_SILENCE_SEC = 0.30
+
+
+def _retry_after_seconds(value, now=None):
+    """Parse Retry-After seconds or HTTP-date into a bounded non-negative delay."""
+    if not value:
+        return GROQ_RATE_LIMIT_DEFAULT_SEC
+    text = str(value).strip()
+    try:
+        return max(0.0, min(GROQ_CIRCUIT_MAX_SEC, float(text)))
+    except ValueError:
+        pass
+    try:
+        from email.utils import parsedate_to_datetime
+        then = parsedate_to_datetime(text)
+        current = time.time() if now is None else now
+        delay = then.timestamp() - current
+        return max(0.0, min(GROQ_CIRCUIT_MAX_SEC, delay))
+    except (TypeError, ValueError, OverflowError):
+        return GROQ_RATE_LIMIT_DEFAULT_SEC
+
+
+def _safe_groq_error(error):
+    """Never expose request details, headers or response bodies in logs."""
+    if isinstance(error, httpx.TimeoutException):
+        return "zaman aşımı"
+    if isinstance(error, httpx.ConnectError):
+        return "bağlantı hatası"
+    return "istek hatası"
+
 
 def _dev_log(level: str, msg: str) -> None:
     try:
@@ -418,6 +457,16 @@ class JarvisListener:
         self._preview = None
         self._settled = None
         self._local_overlap = os.getenv("JARVIS_LOCAL_OVERLAP", "1") != "0"
+        self._model_lock = threading.Lock()
+        self._prewarm_lock = threading.Lock()
+        self._prewarm_started = False
+        self._prewarm_thread = None
+        self._prewarm_event = threading.Event()
+        self._groq_circuit_lock = threading.Lock()
+        self._groq_circuit_until = 0.0
+        self._groq_probe_inflight = False
+        self._groq_deadline = GROQ_STT_DEADLINE_SEC
+        self.last_stt_timing = {}
 
         self.ambient_rms = 0.003
         self.speech_threshold = 0.0065
@@ -425,7 +474,12 @@ class JarvisListener:
         self._frame_q = queue.Queue(maxsize=250)
         self._stream = None
         self._stream_lock = threading.Lock()
-        self._http = httpx.Client(timeout=15.0)
+        self._http = httpx.Client(timeout=httpx.Timeout(
+            GROQ_READ_TIMEOUT_SEC,
+            connect=GROQ_CONNECT_TIMEOUT_SEC,
+            write=GROQ_WRITE_TIMEOUT_SEC,
+            pool=GROQ_POOL_TIMEOUT_SEC,
+        ))
         self._user_speaking = False
         # Son çevirinin güven özeti ({'avg_logprob','no_speech'}); düşük güvenli komutlarda teyit için kullanılır.
         self.last_confidence = None
@@ -445,6 +499,7 @@ class JarvisListener:
 
         if self.groq_api_key:
             print(f"Ses tanıma hazır (Groq {self.groq_model}).")
+            self._start_prewarm()
         else:
             self._get_local_model()
 
@@ -621,16 +676,90 @@ class JarvisListener:
         )
         return hits >= 2
 
-    def _get_local_model(self):
-        if self._local_model is None:
+    def _local_model_cached(self, model_size=None):
+        size = model_size or getattr(self, "model_size", "small")
+        try:
+            from faster_whisper.utils import download_model
+            download_model(size, local_files_only=True)
+            return True
+        except Exception:
+            _swallowed()
+            return False
+
+    def _start_prewarm(self):
+        if not getattr(self, "groq_api_key", None):
+            return False
+        lock = getattr(self, "_prewarm_lock", None)
+        if lock is None:
+            lock = self._prewarm_lock = threading.Lock()
+        with lock:
+            if getattr(self, "_prewarm_started", False):
+                return False
+            self._prewarm_started = True
+            if getattr(self, "_prewarm_event", None) is None:
+                self._prewarm_event = threading.Event()
+
+            def run():
+                started = time.monotonic()
+                try:
+                    if self._local_model_cached(getattr(self, "model_size", "small")):
+                        self._get_local_model(local_only=True, prime=True)
+                        self._prewarm_elapsed_ms = (time.monotonic() - started) * 1000.0
+                except Exception:
+                    _swallowed()
+                finally:
+                    self._prewarm_event.set()
+
+            thread = threading.Thread(target=run, daemon=True, name="voice-prewarm")
+            self._prewarm_thread = thread
+            thread.start()
+            return True
+
+    def _get_local_model(self, local_only=False, prime=False):
+        model = getattr(self, "_local_model", None)
+        if model is not None:
+            return model
+        lock = getattr(self, "_model_lock", None)
+        if lock is None:
+            lock = self._model_lock = threading.Lock()
+        with lock:
+            model = getattr(self, "_local_model", None)
+            if model is not None:
+                return model
             from faster_whisper import WhisperModel
-            print(f"Yerel ses tanıma modeli yükleniyor ({self.model_size})...")
-            self._local_model = WhisperModel(
-                self.model_size,
-                device=self.device,
-                compute_type=self.compute_type,
-                cpu_threads=6 if self._local_overlap and self.device == "cpu" else 0,
-            )
+            size = getattr(self, "model_size", "small")
+            device = getattr(self, "device", "cpu")
+            compute_type = getattr(self, "compute_type", "int8")
+            use_local_only = bool(local_only or getattr(self, "groq_api_key", None))
+            print(f"Yerel ses tanıma modeli yükleniyor ({size})...")
+            started = time.monotonic()
+            kwargs = {
+                "device": device,
+                "compute_type": compute_type,
+                "cpu_threads": 6 if getattr(self, "_local_overlap", False) and device == "cpu" else 0,
+            }
+            if use_local_only:
+                kwargs["local_files_only"] = True
+            model = WhisperModel(size, **kwargs)
+            self._local_model_load_ms = (time.monotonic() - started) * 1000.0
+            if prime:
+                prime_started = time.monotonic()
+                try:
+                    silence = np.zeros(int(SAMPLE_RATE * LOCAL_PREWARM_SILENCE_SEC), dtype=np.float32)
+                    segments, _ = model.transcribe(
+                        silence,
+                        language="tr",
+                        vad_filter=False,
+                        condition_on_previous_text=False,
+                        beam_size=1,
+                        initial_prompt="",
+                    )
+                    list(segments)
+                except Exception:
+                    _swallowed()
+                finally:
+                    self._prewarm_prime_ms = (time.monotonic() - prime_started) * 1000.0
+            self._local_model = model
             print("Yerel ses tanıma hazır.")
         return self._local_model
 
@@ -678,15 +807,15 @@ class JarvisListener:
             return WHISPER_PROMPT
         return f"{WHISPER_PROMPT} {hint}"[:400]
 
-    def _transcribe_audio(self, audio):
-        if mic_switch.is_off():   # switched off while a segment was being cut: it is never sent to STT
-            return ""
-        prompt = self._build_prompt()
-        if self.groq_api_key:
+    def _groq_request(self, audio, prompt):
+        """Run one bounded HTTP request in a daemon worker; never mutates listener state."""
+        box = {}
+
+        def run():
             try:
                 wav_bytes = _float32_to_wav_bytes(audio)
                 resp = self._http.post(
-                    "https://api.groq.com/openai/v1/audio/transcriptions",
+                    GROQ_STT_URL,
                     headers={"Authorization": f"Bearer {self.groq_api_key}"},
                     files={"file": ("speech.wav", wav_bytes, "audio/wav")},
                     data={
@@ -698,22 +827,131 @@ class JarvisListener:
                     },
                 )
                 if resp.status_code != 200:
-                    raise RuntimeError(f"Groq HTTP {resp.status_code}: {resp.text[:160]}")
+                    retry = resp.headers.get("retry-after") if resp.status_code == 429 else None
+                    box["out"] = ("http", int(resp.status_code), _retry_after_seconds(retry))
+                    return
                 payload = resp.json()
                 segs = payload.get("segments") or []
-                self.last_confidence = _summarize_confidence(segs)
+                conf = _summarize_confidence(segs)
                 if segs:
                     good = [s for s in segs if not _segment_is_noise(s)]
                     if not good:
-                        return ""  # tüm parçalar konuşma değil gibi: Whisper halüsinasyonu
-                    if len(good) != len(segs):
-                        return " ".join((s.get("text") or "").strip() for s in good).strip()
-                return (payload.get("text") or "").strip()
+                        text = ""
+                    elif len(good) != len(segs):
+                        text = " ".join((s.get("text") or "").strip() for s in good).strip()
+                    else:
+                        text = (payload.get("text") or "").strip()
+                else:
+                    text = (payload.get("text") or "").strip()
+                box["out"] = ("ok", text, conf)
             except Exception as error:
-                print(f"\nSES UYARISI (Groq) > {error}")
+                box["out"] = ("error", _safe_groq_error(error))
 
+        worker = threading.Thread(target=run, daemon=True, name="stt-groq")
+        worker.start()
+        worker.join(max(0.0, float(getattr(self, "_groq_deadline", GROQ_STT_DEADLINE_SEC))))
+        if worker.is_alive():
+            return ("timeout",)
+        return box.get("out", ("error", "istek hatası"))
+
+    def _close_groq_circuit(self):
+        lock = getattr(self, "_groq_circuit_lock", None)
+        if lock is None:
+            self._groq_circuit_until = 0.0
+            return
+        with lock:
+            self._groq_circuit_until = 0.0
+
+    def _open_groq_circuit(self, delay):
+        delay = max(0.0, min(GROQ_CIRCUIT_MAX_SEC, float(delay)))
+        lock = getattr(self, "_groq_circuit_lock", None)
+        if lock is None:
+            self._groq_circuit_until = time.monotonic() + delay
+            return
+        with lock:
+            self._groq_circuit_until = time.monotonic() + delay
+
+    def _transcribe_audio(self, audio):
+        if mic_switch.is_off():   # switched off while a segment was being cut: it is never sent to STT
+            return ""
+        prompt = self._build_prompt()
+        started = time.monotonic()
+        timing = {}
+
+        def finish(text, route):
+            timing["route"] = route
+            timing["total_ms"] = round((time.monotonic() - started) * 1000.0, 1)
+            self.last_stt_timing = timing
+            return text
+
+        if self.groq_api_key:
+            circuit_until = getattr(self, "_groq_circuit_until", 0.0)
+            now = time.monotonic()
+            skip_cloud = circuit_until > now
+            probe_acquired = False
+            if skip_cloud:
+                timing["circuit_open"] = True
+            elif circuit_until > 0.0:
+                lock = getattr(self, "_groq_circuit_lock", None)
+                if lock is None:
+                    lock = self._groq_circuit_lock = threading.Lock()
+                with lock:
+                    if getattr(self, "_groq_probe_inflight", False):
+                        skip_cloud = True
+                        timing["circuit_open"] = True
+                    else:
+                        self._groq_probe_inflight = True
+                        probe_acquired = True
+                timing["probe"] = probe_acquired
+            if not skip_cloud:
+                cloud_started = time.monotonic()
+                try:
+                    outcome = self._groq_request(audio, prompt)
+                except Exception as error:
+                    outcome = ("error", _safe_groq_error(error))
+                timing["cloud_ms"] = round((time.monotonic() - cloud_started) * 1000.0, 1)
+                failed_delay = GROQ_RATE_LIMIT_DEFAULT_SEC
+                if outcome[0] == "ok":
+                    self.last_confidence = outcome[2]
+                    self._close_groq_circuit()
+                    if probe_acquired:
+                        with self._groq_circuit_lock:
+                            self._groq_probe_inflight = False
+                    return finish(outcome[1], "groq")
+                if probe_acquired:
+                    try:
+                        with self._groq_circuit_lock:
+                            self._groq_probe_inflight = False
+                    except Exception:
+                        _swallowed()
+                if outcome[0] == "http":
+                    status = outcome[1]
+                    if status == 429:
+                        failed_delay = outcome[2]
+                        print("\nSES UYARISI (Groq) > Groq HTTP 429")
+                    else:
+                        print(f"\nSES UYARISI (Groq) > Groq HTTP {status}")
+                else:
+                    label = "zaman aşımı" if outcome[0] == "timeout" else outcome[1]
+                    print(f"\nSES UYARISI (Groq) > {label}")
+                if outcome[0] == "http" and outcome[1] == 429:
+                    self._open_groq_circuit(failed_delay)
+                    timing["circuit_opened"] = True
+                    if probe_acquired:
+                        timing["circuit_reopened"] = True
+                elif probe_acquired:
+                    self._open_groq_circuit(failed_delay)
+                    timing["circuit_reopened"] = True
+                elif outcome[0] == "timeout":
+                    timing["timeout"] = True
+
+        local_started = time.monotonic()
+        self._get_local_model()
+        timing["local_load_ms"] = round((time.monotonic() - local_started) * 1000.0, 1)
+        decode_started = time.monotonic()
         text, self.last_confidence = self._decode_local(audio, prompt)
-        return text
+        timing["local_decode_ms"] = round((time.monotonic() - decode_started) * 1000.0, 1)
+        return finish(text, "local")
 
     def _finish_segment(self, audio):
         settled, self._settled = self._settled, None
@@ -785,7 +1023,8 @@ class JarvisListener:
         preview = None
         # Keep a 390 ms clause break in the Turkish fixture below the speculation threshold.
         pause_delay = 0.42
-        overlap = getattr(self, "_local_overlap", False) and not self.groq_api_key
+        circuit_open = getattr(self, "_groq_circuit_until", 0.0) > time.monotonic()
+        overlap = getattr(self, "_local_overlap", False) and (not self.groq_api_key or circuit_open)
         pre_roll = deque(maxlen=18)
         recorded = []
         triggered = False
