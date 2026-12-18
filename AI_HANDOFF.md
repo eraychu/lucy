@@ -4,6 +4,12 @@
 > Full earlier logs: `docs/archive/AI_HANDOFF_2026-12-15.md` (day log), `docs/archive/AI_HANDOFF_2026-12-15_evening.md`
 > (body details: Unity demo, physics bench, mocap).
 
+## Top-priority continuation — task diagnosis (Session 1 of 4)
+- 2026-12-18, diagnosis only. Matched 24 historical voice tool turns (13.63 s median; outcomes unknown). Synthetic Deploy 1214 paired file tasks had 7/8 correct disk states and 5/8 clean exits. All three guard-limited rows passed separately with wider limits. Eleven runs logged 58 calls and USD 0.038786. Preserve both cohorts. Prioritize recovery identity, evidence before speech, cold context and draft reuse. No real-mic or GUI validation.
+- Start with [docs/TASK_DIAGNOSIS.md](docs/TASK_DIAGNOSIS.md); the paired measurement baseline is [docs/task_baseline.md](docs/task_baseline.md).
+- Order: **Session 2** architecture/performance first (unified root/attempt telemetry + independent effect verification; paired pending/cold/warm/interruption variants with safety gates), then **Session 3** recovery/skills, then **Session 4** real validation with browser GUI state and unseen holdout examples.
+- Session 2's copyable prompt is in the diagnosis. Treat 407 offline tests pass and the prior 5094 ms (n=3) synthetic median as regression/early evidence, not proof of production latency, effect correctness, or a latency win.
+
 ## 2026-12-18 — Final verification and handoff (DeepSeek 1214)
 - **Latest gate:** clean-env `python tests/run_all.py -j 6` on 8787eed → **407 PASS | 0 FAIL | 0 TIMEOUT | 1 SKIP | 408 total** (`pet_visual_test` needs `--live`). Transient caveat: the prior run had one `task_engine_long_job_test` failure (`store.load(mid)` returned `None` under parallel load); the test and `core/task_engine/mission.py` are unchanged since 8c168de (`_read` swallows OSError around Windows atomic replace), standalone passed 74 checks. One snapshot is not proof.
 - **Evidence:** [pre-live gate](docs/prelive_gate.md), [voice](docs/prelive_voice.md), [STT](docs/prelive_stt.md), [dialogue](docs/prelive_dialogue.md).

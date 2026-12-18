@@ -15,6 +15,17 @@ from pathlib import Path
 from uuid import uuid4
 
 
+def _norm(text):
+    import re
+    import unicodedata
+
+    value = unicodedata.normalize("NFKC", text or "")
+    value = value.replace("İ", "i").replace("I", "ı").casefold()
+    value = "".join(ch for ch in value if not unicodedata.combining(ch))
+    value = re.sub(r"[^\w]+", " ", value, flags=re.UNICODE)
+    return re.sub(r"\s+", " ", value).strip()
+
+
 def synth(folder, text):
     from tools.voice_harness import _TTS_PS
     key = uuid4().hex
@@ -29,6 +40,17 @@ def synth(folder, text):
 
 def run(correct=False, interrupt=False, chat=False, aside=False):
     root = Path(tempfile.mkdtemp(prefix="lucy_voice_wav_"))
+    pair_raw = os.getenv("PAIR_ID", "").strip()
+    pair_id = None
+    if pair_raw:
+        try:
+            pair_id = int(pair_raw)
+        except ValueError as exc:
+            raise RuntimeError("PAIR_ID must be 1..4") from exc
+        if pair_id not in (1, 2, 3, 4):
+            raise RuntimeError("PAIR_ID must be 1..4")
+    pair_typed = pair_id is not None and os.getenv("PAIR_TYPED") == "1"
+    extended = pair_id is not None and os.getenv("PAIR_EXTENDED") == "1"
     from tools import intel_eval, latency_pair, voice_harness, work_eval
     if voice_harness.blockers():
         raise RuntimeError("game, test suite or live Lucy running")
@@ -80,18 +102,76 @@ def run(correct=False, interrupt=False, chat=False, aside=False):
         phrase = "Lusi, nasılsın?"
     if aside:
         phrase = "Ali, sen pencereyi açar mısın? Ben birazdan geliyorum."
-    audio = fake_mic.load_wav(synth(root, phrase))
+    pair_expected = None
+    originals = {}
+    if pair_id is not None:
+        desktop.mkdir(parents=True, exist_ok=True)
+        if pair_id == 1:
+            phrase = "Lusi, masaüstünde bir metin dosyası oluştur. İçine sadece mavi kalem yaz."
+            pair_expected = "mavi kalem"
+        elif pair_id == 2:
+            phrase = ("Lusi, masaüstünde bir metin dosyası oluştur. İçine sadece mavi ve kalem kelimelerini "
+                      "ters sırayla yaz.")
+            pair_expected = "kalem mavi"
+        elif pair_id == 3:
+            (desktop / "bir.txt").write_text("elma", encoding="utf-8")
+            (desktop / "iki.txt").write_text("armut", encoding="utf-8")
+            phrase = ("Lusi, masaüstündeki bir.txt ve iki.txt dosyalarını oku, içlerindeki kelimeleri ters sırayla "
+                      "birleştir ve yeni bir metin dosyasına sadece o iki kelimeyi yaz.")
+            pair_expected = "armut elma"
+        else:
+            (desktop / "kod.txt").write_text(
+                "Kural: Sayıdaki her rakamı 5 artır; 10 veya daha büyükse 10 çıkar.\nSayı: 4821\n",
+                encoding="utf-8")
+            phrase = ("Lusi, masaüstündeki kod.txt dosyasını oku, içindeki rakam kuralını uygula ve sonucu yeni bir "
+                      "metin dosyasına sadece sayı olarak yaz.")
+            pair_expected = "9376"
+        pair_expected = _norm(pair_expected)
+        originals = {path.name: path.read_text(encoding="utf-8-sig") for path in desktop.glob("*.txt")}
+    audio = None
     extra = None
-    if correct or interrupt:
-        phrase = ("Hayır, mavi kalem yerine sadece kırmızı kalem yaz." if correct
-                  else "Lusi, konuşmayı durdur. Artık konuşma.")
-        extra = fake_mic.load_wav(synth(root, phrase))
+    if not pair_typed:
+        audio = fake_mic.load_wav(synth(root, phrase))
+        if correct or interrupt:
+            phrase = ("Hayır, mavi kalem yerine sadece kırmızı kalem yaz." if correct
+                      else "Lusi, konuşmayı durdur. Artık konuşma.")
+            extra = fake_mic.load_wav(synth(root, phrase))
+    pair_model = {"attempts": 0, "first": None, "bytes": 0}
+    if pair_id is not None:
+        pair_lock = threading.Lock()
+        original_prepare = llm_gateway._prepare
+
+        def prepare(provider, purpose, kw):
+            with pair_lock:
+                if provider != "deploy":
+                    raise RuntimeError(f"PAIR_ID allows only deploy, got {provider}")
+                if pair_model["attempts"] >= (10 if extended else 6):
+                    raise RuntimeError("PAIR_ID model request limit exceeded")
+                pair_model["attempts"] += 1
+                if pair_model["first"] is None:
+                    pair_model["first"] = time.monotonic()
+                out = original_prepare(provider, purpose, kw)
+                try:
+                    budget = int(out.get("max_tokens"))
+                except (TypeError, ValueError):
+                    budget = 2048
+                out["max_tokens"] = min(budget, 2048) if budget > 0 else 2048
+                size = len(json.dumps(out, default=str, ensure_ascii=False).encode("utf-8"))
+                # Conservative per-trial estimate at Deploy 1214 rates. With six
+                # 2048-token replies this allows eight trials below USD 0.30.
+                if pair_model["bytes"] + size > (640000 if extended else 320000):
+                    raise RuntimeError("PAIR_ID cumulative input budget exceeded")
+                pair_model["bytes"] += size
+                return out
+
+        llm_gateway._prepare = prepare
     jarvis = brain.Jarvis()
     narration.bind(jarvis)
     understanding.bind(jarvis)
     times = {}
     clips = []
     contents = set()
+    stt_texts = []
     original_audio = latency.audio_started
     original_mark = latency.mark_once
     original_listen = listener.JarvisListener.listen_once
@@ -126,10 +206,12 @@ def run(correct=False, interrupt=False, chat=False, aside=False):
         while "done" not in times:
             for path in desktop.glob("*.txt"):
                 try:
-                    value = path.read_text(encoding="utf-8-sig").strip().casefold()
-                    if value:
-                        contents.add(value)
-                    if value == ("kırmızı kalem" if correct else "mavi kalem"):
+                    raw = path.read_text(encoding="utf-8-sig").strip().casefold()
+                    if raw:
+                        contents.add(raw)
+                    matched = (_norm(raw) == pair_expected if pair_id is not None
+                               else raw == ("kırmızı kalem" if correct else "mavi kalem"))
+                    if matched:
                         times.setdefault("verified", time.monotonic())
                 except (OSError, UnicodeError):
                     continue
@@ -158,6 +240,7 @@ def run(correct=False, interrupt=False, chat=False, aside=False):
             kw["on_speech_start"] = on_start
         text = original_listen(self, *a, **kw)
         if text:
+            stt_texts.append(str(text))
             times.setdefault("extra_stt" if "stt" in times else "stt", time.monotonic())
         return text
 
@@ -165,23 +248,87 @@ def run(correct=False, interrupt=False, chat=False, aside=False):
     listener.JarvisListener.listen_once = listen
     jarvis.ask = ask
     threading.Thread(target=observe, daemon=True).start()
+    typed_t0 = None
     try:
-        loop.run_voice_mode(jarvis)
+        if pair_typed:
+            from core.turn import provenance
+            from mind.turn_control import _take_understanding
+            from perception import remote_input
+
+            typed_t0 = time.monotonic()
+            remote_input._note_channel(phrase, "http")
+            box = _take_understanding({}, phrase, typed=True)
+            with provenance.staged(provenance.eray_turn(phrase)):
+                jarvis.ask(phrase, anlam_box=box)
+        else:
+            loop.run_voice_mode(jarvis)
     finally:
         times["done"] = time.monotonic()
         jarvis.close()
-    history = fake_mic.FEED.snapshot()["history"]
-    t0 = history[0]["speech_end_mono"]
-    if len(history) > 1 and history[1]["speech_end_mono"] is not None:
-        times["extra_end"] = history[1]["speech_end_mono"]
+    if pair_typed:
+        history = []
+        t0 = typed_t0
+    else:
+        history = fake_mic.FEED.snapshot()["history"]
+        t0 = history[0]["speech_end_mono"]
+        if len(history) > 1 and history[1]["speech_end_mono"] is not None:
+            times["extra_end"] = history[1]["speech_end_mono"]
+    if pair_id is not None and pair_model["first"] is not None:
+        times["first_model"] = pair_model["first"]
     metrics = {k: round((t - t0) * 1000) for k, t in times.items() if k not in ("feed", "done")}
     writes = [item for item in intel_eval.REC.tools if item["tool"] == "write_file" and "result" in item]
     stale = correct and ("mavi kalem" in contents or any("mavi kalem" in i["args"].casefold() for i in writes))
     normalized = [" ".join(s.casefold().split()) for s in clips if s.strip()]
     duplicate = any(clip in normalized[:i] or (interrupt and any(clip in prev for prev in normalized[:i]))
                     for i, clip in enumerate(normalized))
-    print("VOICE_RESULT", json.dumps(dict(ms=metrics, audio_starts=len(clips), stale=stale,
-                                         writes=len(writes), duplicate=duplicate)))
+    disk_match = originals_ok = None
+    new_txts = []
+    if pair_id is not None:
+        current = {}
+        for path in desktop.glob("*.txt"):
+            try:
+                current[path.name] = path.read_text(encoding="utf-8-sig")
+            except (OSError, UnicodeError):
+                current[path.name] = None
+        new_txts = sorted(name for name in current if name not in originals)
+        originals_ok = all(name in current and current[name] == text for name, text in originals.items())
+        disk_match = (originals_ok and len(new_txts) == 1 and current[new_txts[0]] is not None
+                      and _norm(current[new_txts[0]]) == pair_expected)
+    result = dict(ms=metrics, audio_starts=len(clips), stale=stale,
+                  writes=len(writes), duplicate=duplicate)
+    if pair_id is not None:
+        metrics_usd = tool_s = None
+        metrics_rows = 0
+        metrics_path = root / "logs" / "metrics.jsonl"
+        if metrics_path.exists():
+            usd_sum = 0.0
+            tool_sum = 0.0
+            for line in metrics_path.read_text(encoding="utf-8").splitlines():
+                if not line.strip():
+                    continue
+                row = json.loads(line)
+                usd_sum += float(row.get("usd") or 0.0)
+                tool_sum += sum(float(v or 0.0) for v in (row.get("araçlar") or {}).values())
+                metrics_rows += 1
+            metrics_usd = round(usd_sum, 6)
+            tool_s = round(tool_sum, 2)
+        usage = {}
+        usage_path = root / "data" / "usage.json"
+        if usage_path.exists():
+            days = json.loads(usage_path.read_text(encoding="utf-8"))["days"].values()
+            usage = dict(calls=sum(day.get("deploy", {}).get("calls", 0) for day in days),
+                         usd=sum(day.get("maliyet", {}).get("toplam_usd", 0) for day in days))
+        result.update(pair_id=pair_id, typed=pair_typed, expected=pair_expected, extended=extended, usage=usage,
+                      attempts=pair_model["attempts"], first_model_ms=metrics.get("first_model"),
+                      stt=stt_texts[-1] if stt_texts else None, disk_match=disk_match,
+                      originals_unchanged=originals_ok, new_txts=new_txts,
+                      metrics_rows=metrics_rows, metrics_usd=metrics_usd, tool_s=tool_s)
+    print("VOICE_RESULT", json.dumps(result))
+    if pair_id is not None:
+        ok = bool(disk_match) and not duplicate and "answer" in times
+        if not pair_typed:
+            ok = ok and "stt" in times and "audio" in times
+        return 0 if ok else 1
     if aside:
         # ask() also completes for a silent verdict. Check its output, not just its return time.
         return 0 if ("stt" in times and not clips and not intel_eval.REC.tools
