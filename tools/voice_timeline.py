@@ -41,7 +41,7 @@ NOTES = frozenset({
 SRCS = frozenset({"voice", "ask", "phone", "status", "test"})
 STT_MARKS = (
     "stt_done_at_ms", "stt_endpoint_ms", "stt_transcribe_ms",
-    "stt_preview_ms", "stt_preview_start_ms",
+    "stt_preview_ms", "stt_preview_start_ms", "stt_start_ms", "stt_end_ms",
 )
 FIRST_AUDIO = ("first_audio_at_ms", "answer_audio_at_ms")
 OTHER_MARKS = (

@@ -11,6 +11,7 @@ Gerçek masaüstü yok: geçici klasör (JARVIS_KNOWN_DESKTOP), Geri Dönüşüm
 """
 import logging
 import os
+import subprocess
 import sys
 import tempfile
 import threading
@@ -38,6 +39,7 @@ OPERA = "Bir de opera penceresini kapatır mısın?"
 DESK = TMP / "Masaüstü"
 DESK.mkdir(parents=True, exist_ok=True)
 os.environ["JARVIS_KNOWN_DESKTOP"] = str(DESK)
+_REAL_RUN = subprocess.run
 
 
 def check(cond, msg):
@@ -53,7 +55,11 @@ def _head(text) -> str:
 
 def _fake_recycle(cmd, **kw):
     """Sahte Geri Dönüşüm Kutusu çağrısı: hedef yerinden kalkar (taşındı taklidi)."""
-    p = Path(kw["env"]["LUCY_DEL_PATH"])
+    target = (kw.get("env") or {}).get("LUCY_DEL_PATH")
+    if not target:
+        # Yalnız geri dönüşüm çağrısını sahtele: platform.system() gibi ilgisiz alt süreçler gerçek kalsın.
+        return _REAL_RUN(cmd, **kw)
+    p = Path(target)
     if p.is_dir():
         p.rmdir()
     else:

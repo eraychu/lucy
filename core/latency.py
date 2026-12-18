@@ -239,24 +239,28 @@ def audio_started(async_io: bool = False, turn_id: str | None = None, kind: str 
             if item is not None:
                 marks, meta = item["marks"], item["meta"]
                 at_ms = round(((at if at is not None else _now()) - item["t0"]) * 1000)
-                if context is not None:
+                if context is not None and "audio_at_ms" not in context:
                     context["audio_at_ms"] = at_ms
-                if "first_audio_at_ms" not in marks:
-                    marks.update(first_audio_at_ms=at_ms, **spans)
-                    meta["first_audio_kind"] = kind or "answer"
                 if kind != "status":
-                    if "answer_audio_at_ms" not in marks and meta.get("note") in ("ses kesildi", "ses üretilemedi"):
-                        meta.pop("note", None)
-                    if "answer_audio_at_ms" not in marks and text and item.get("observe_answer"):
-                        item["answer_audio_text"] = text
-                    marks.setdefault("answer_audio_at_ms", at_ms)
-                    if item in _awaiting:
-                        _awaiting.remove(item)
-                        _write_locked(item)
-                    else:
+                    if "answer_audio_at_ms" not in marks:
+                        if "first_audio_at_ms" not in marks:
+                            marks.update(first_audio_at_ms=at_ms, **spans)
+                            meta["first_audio_kind"] = "answer"
+                        if meta.get("note") in ("ses kesildi", "ses üretilemedi"):
+                            meta.pop("note", None)
+                        if text and item.get("observe_answer"):
+                            item["answer_audio_text"] = text
+                        marks["answer_audio_at_ms"] = at_ms
+                        if item in _awaiting:
+                            _awaiting.remove(item)
+                            _write_locked(item)
+                        else:
+                            _refresh_written_locked(item)
+                elif "first_audio_at_ms" not in marks:
+                    marks.update(first_audio_at_ms=at_ms, **spans)
+                    meta["first_audio_kind"] = "status"
+                    if item.get("written"):
                         _refresh_written_locked(item)
-                else:
-                    _refresh_written_locked(item)
         elif _status_pending and _t0 is not None and not _meta.get("voice_turn_id") and "first_audio_at_ms" not in _marks:
             # The running turn's own status line ("Bakıyorum."): it belongs to THIS turn, never to an older answer that
             # is still waiting for its sound (2026-12-08: a superseded answer took the next turn's status line, 26 s).

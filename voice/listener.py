@@ -469,6 +469,8 @@ class _LocalHedge:
         self._value = None
         self.started = time.monotonic()
         self.elapsed_ms = 0.0
+        self.decode_started = None
+        self.decode_ended = None
         self.failed = False
         threading.Thread(target=self._run, daemon=True, name="voice-stt-hedge").start()
 
@@ -479,6 +481,7 @@ class _LocalHedge:
             self._listener._clear_hedge(self)
             return
         decode_started = time.monotonic()
+        self.decode_started = decode_started
         try:
             value = self._listener._decode_local(
                 self._audio,
@@ -492,7 +495,9 @@ class _LocalHedge:
             self.failed = True
             self._value = None
         finally:
-            self.elapsed_ms = round((time.monotonic() - decode_started) * 1000.0, 1)
+            decode_ended = time.monotonic()
+            self.decode_ended = decode_ended
+            self.elapsed_ms = round((decode_ended - decode_started) * 1000.0, 1)
             self._done.set()
             self._listener._clear_hedge(self)
 
@@ -598,7 +603,7 @@ class JarvisListener:
                 try:
                     self._stream.stop()
                     self._stream.close()
-                except Exception:
+                except Exception:  # noqa: BLE001 - a stale stream close must never block a mic reopen
                     _swallowed()
                 self._stream = None
                 self._stream_gen = None
@@ -1018,18 +1023,24 @@ class JarvisListener:
     def _transcribe_audio(self, audio, mic_gen=None):
         mic_gen = self._resolve_mic_gen(mic_gen)
         self.last_confidence = None
+        self._stt_started_at = None
+        self._stt_ended_at = None
         if mic_switch.is_off() or self._mic_stale(mic_gen):   # switched off while a segment was being cut: it is never sent to STT
             self.last_stt_timing = {"route": "muted", "total_ms": 0.0, "muted": True}
             return ""
         prompt = self._build_prompt()
         started = time.monotonic()
         timing = {}
+        actual_start = None
+        actual_end = None
         hedge = None
 
         def finish(text, route):
             timing["route"] = route
             timing["total_ms"] = round((time.monotonic() - started) * 1000.0, 1)
             self.last_stt_timing = timing
+            self._stt_started_at = actual_start
+            self._stt_ended_at = actual_end
             return text
 
         if self.groq_api_key:
@@ -1069,7 +1080,8 @@ class JarvisListener:
                     if hedge is not None:
                         hedge.cancel()
                     raise
-                timing["cloud_ms"] = round((time.monotonic() - cloud_started) * 1000.0, 1)
+                cloud_ended = time.monotonic()
+                timing["cloud_ms"] = round((cloud_ended - cloud_started) * 1000.0, 1)
                 if hedge is not None:
                     if mic_switch.is_off() or self._mic_stale(mic_gen) or outcome[0] in ("ok", "muted"):
                         hedge.cancel()
@@ -1100,6 +1112,7 @@ class JarvisListener:
                     if probe_acquired:
                         with self._groq_circuit_lock:
                             self._groq_probe_inflight = False
+                    actual_start, actual_end = cloud_started, cloud_ended
                     return finish(outcome[1], "groq")
                 if probe_acquired:
                     with self._groq_circuit_lock:
@@ -1180,6 +1193,8 @@ class JarvisListener:
                 hedge.cancel()
                 timing["muted"] = True
                 return finish("", "muted")
+            actual_start = getattr(hedge, "decode_started", None)
+            actual_end = getattr(hedge, "decode_ended", None)
             self.last_confidence = decoded[1]
             return finish(decoded[0], "local")
         try:
@@ -1191,7 +1206,8 @@ class JarvisListener:
                 return finish("", "muted")
             decode_started = time.monotonic()
             text, confidence = self._decode_local(audio, prompt, local_only=local_only)
-            timing["local_decode_ms"] = round((time.monotonic() - decode_started) * 1000.0, 1)
+            decode_ended = time.monotonic()
+            timing["local_decode_ms"] = round((decode_ended - decode_started) * 1000.0, 1)
         except (ImportError, OSError, ValueError, RuntimeError):
             self.last_confidence = None
             if mic_switch.is_off() or self._mic_stale(mic_gen):
@@ -1204,6 +1220,7 @@ class JarvisListener:
             self.last_confidence = None
             timing["muted"] = True
             return finish("", "muted")
+        actual_start, actual_end = decode_started, decode_ended
         self.last_confidence = confidence
         return finish(text, "local")
 
@@ -1279,6 +1296,8 @@ class JarvisListener:
         if mic_gen is None:
             mic_gen = self._resolve_mic_gen(prefer_capture=True)
         self.last_confidence = None
+        self._stt_started_at = None
+        self._stt_ended_at = None
         if settled is None:
             if self._mic_stale(mic_gen):
                 self._preview = None
@@ -1334,6 +1353,14 @@ class JarvisListener:
             self.last_confidence = None
             muted_timing()
             return ""
+        try:
+            preview_start = float(started)
+            preview_end = preview_start + max(0.0, float(elapsed)) / 1000.0
+        except (TypeError, ValueError):
+            pass
+        else:
+            self._stt_started_at = preview_start
+            self._stt_ended_at = preview_end
         self.last_confidence = confidence
         self.last_stt_timing = {
             "route": "local",
@@ -1744,6 +1771,8 @@ class JarvisListener:
         self.last_voice_turn_id = None
         self._last_voice_end = 0.0
         self._capture_end_at = None
+        self._stt_started_at = None
+        self._stt_ended_at = None
         self._settled = None
         self._settled_gen = None
         self._preview = None
@@ -1789,7 +1818,19 @@ class JarvisListener:
 
         t0 = time.monotonic()
         preview = self._settled
+        stt_start = stt_end = None
+
+        def merge_stt_span():
+            nonlocal stt_start, stt_end
+            seg_start = getattr(self, "_stt_started_at", None)
+            seg_end = getattr(self, "_stt_ended_at", None)
+            if seg_start is not None and (stt_start is None or seg_start < stt_start):
+                stt_start = seg_start
+            if seg_end is not None and (stt_end is None or seg_end > stt_end):
+                stt_end = seg_end
+
         text = self._finish_segment(seg)
+        merge_stt_span()
         if self._mic_stale(mic_gen):
             self.last_confidence = None
             self._settled = None
@@ -1876,6 +1917,7 @@ class JarvisListener:
                     return None
                 if not _is_hallucination(cont_text) and not _is_hint_echo(cont_text, getattr(self, "_last_hint", "")):
                     text = (text.rstrip(".… ") + " " + cont_text).strip()
+                    merge_stt_span()
                 else:
                     break
 
@@ -1915,6 +1957,10 @@ class JarvisListener:
                 if cap_end is not None:
                     latency.record("stt_endpoint", max(0.0, cap_end - speech_end) * 1000)
                 latency.record("stt_transcribe", (time.monotonic() - t0) * 1000)
+                if stt_start is not None:
+                    latency.record("stt_start", (stt_start - speech_end) * 1000)
+                if stt_end is not None:
+                    latency.record("stt_end", (stt_end - speech_end) * 1000)
                 if preview is not None and preview.started >= speech_end:
                     latency.record("stt_preview", preview.elapsed_ms)
                     latency.record("stt_preview_start", (preview.started - speech_end) * 1000)
