@@ -20,6 +20,11 @@ from core.jarvis_log import swallowed as _swallowed
 
 PROFILE_DIR = data_paths.data_base() / "browser_profile"   # isolated root: a fresh profile, never Eray's cookies
 
+_OPERA_ENGINES = {
+    "opera-gx": {"label": "Opera GX", "folder": "Opera GX", "profile": "browser_profile_opera_gx"},
+    "opera": {"label": "Opera", "folder": "Opera", "profile": "browser_profile_opera"},
+}
+
 CAPTCHA_HINTS = (
     "verify you are human",
     "i'm not a robot",
@@ -622,6 +627,90 @@ def _focus_free() -> bool:
         return False
 
 
+def _opera_install_paths(engine: str) -> list[Path]:
+    info = _OPERA_ENGINES.get(engine)
+    if not info:
+        return []
+    roots = []
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        roots.append(Path(local) / "Programs")
+    for env in ("ProgramFiles", "ProgramFiles(x86)"):
+        base = os.environ.get(env)
+        if base:
+            roots.append(Path(base))
+    paths = []
+    seen = set()
+    for root in roots:
+        candidate = root / info["folder"] / "opera.exe"
+        key = str(candidate).casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        try:
+            if candidate.is_file():
+                paths.append(candidate)
+        except OSError:
+            _swallowed()
+    return paths
+
+
+def _automation_explicit(preferences, raw: str) -> bool:
+    pref = preferences.normalize_browser(raw or "")
+    if pref in ("opera-gx", "opera", "chrome", "firefox"):
+        return True
+    if pref != "edge":
+        return False
+    # Persisted prefs save the full merged dict, so the built-in "msedge" default is not an explicit
+    # Edge choice; an explicit Edge wording such as "edge" still is.
+    return str(raw or "").strip().lower() != "msedge"
+
+
+def _automation_and_effective():
+    pref = ""
+    effective = ""
+    explicit = False
+    try:
+        from core import preferences
+        raw = preferences.get("browser.automation", "") or ""
+        pref = preferences.normalize_browser(raw)
+        effective = preferences.normalize_browser(preferences.effective_browser() or "")
+        explicit = _automation_explicit(preferences, raw)
+    except Exception:  # noqa: BLE001 — preference read is best-effort
+        _swallowed()
+    return pref, effective, explicit
+
+
+def _opera_preference_order() -> list[str]:
+    pref, effective, explicit = _automation_and_effective()
+
+    def pair(first):
+        return [first, "opera" if first == "opera-gx" else "opera-gx"]
+
+    if explicit and pref in ("opera-gx", "opera"):
+        return pair(pref)
+    if explicit and pref in ("edge", "chrome", "firefox"):
+        return []
+    if effective in ("opera-gx", "opera"):
+        return pair(effective)
+    if effective in ("edge", "chrome", "firefox"):
+        return []
+    if pref in ("opera-gx", "opera"):
+        return pair(pref)
+    if not pref or (pref == "edge" and not explicit):
+        return ["opera-gx", "opera"]
+    return []
+
+
+def _close_quietly(obj) -> None:
+    if obj is None:
+        return
+    try:
+        obj.close()
+    except Exception:  # noqa: BLE001 — context close is best-effort
+        _swallowed()
+
+
 class _BrowserActor:
     def __init__(self, headed: bool = True):
         self._headed = headed   # False = the headless background actor (no window)
@@ -636,6 +725,10 @@ class _BrowserActor:
         self._guard_handle = None
         self._guard_page = None
         self._dom_next_id = 1
+        self._engine = None
+        self._engine_mode = ""
+        self._engine_fallback = ""
+        self._opera_managed = False
         atexit.register(self.close)
 
     def _ensure_worker(self):
@@ -645,49 +738,111 @@ class _BrowserActor:
                 self._thread = threading.Thread(target=self._loop, daemon=True)
                 self._thread.start()
 
+    def _reset_engine(self):
+        self._engine = None
+        self._engine_mode = ""
+        self._engine_fallback = ""
+        self._opera_managed = False
+
+    def _launch_managed_context(self):
+        self._page = None
+        self._reset_engine()
+        failures = []
+        for engine in _opera_preference_order():
+            info = _OPERA_ENGINES[engine]
+            paths = _opera_install_paths(engine)
+            if not paths:
+                failures.append(f"{info['label']}: kurulu değil")
+                continue
+            ctx = None
+            try:
+                profile_dir = Path(PROFILE_DIR).parent / info["profile"]
+                profile_dir.mkdir(parents=True, exist_ok=True)
+                ctx = self._pw.chromium.launch_persistent_context(
+                    executable_path=str(paths[0]),
+                    user_data_dir=str(profile_dir),
+                    headless=True,
+                    chromium_sandbox=True,
+                    timeout=12000,
+                )
+                try:
+                    ctx.set_default_timeout(12000)
+                except Exception:  # noqa: BLE001 — default timeout is best-effort
+                    _swallowed()
+                page = ctx.new_page()
+            except Exception as exc:  # noqa: BLE001 — playwright launch/new_page raises its own Error
+                failures.append(f"{info['label']}: {type(exc).__name__}")
+                _close_quietly(ctx)
+                continue
+            self._context = ctx
+            self._page = page
+            self._engine = info["label"]
+            self._engine_mode = "headless"
+            self._engine_fallback = "; ".join(failures)
+            self._opera_managed = True
+            return
+
+        PROFILE_DIR.mkdir(parents=True, exist_ok=True)
+        pref, _effective, _explicit = _automation_and_effective()
+        order = []
+        if pref == "edge":
+            order.append(({"channel": "msedge"}, "Edge"))
+        elif pref == "chrome":
+            order.append(({"channel": "chrome"}, "Chrome"))
+        for opts, label in (({"channel": "msedge"}, "Edge"), ({"channel": "chrome"}, "Chrome"), ({}, "Chromium")):
+            if all(existing != opts for existing, _ in order):
+                order.append((opts, label))
+        launch_args = ["--start-maximized"]
+        try:   # Eray's request (`desk.home_monitor`): her own browser window opens on that monitor
+            from tools import desk_home
+
+            launch_args += desk_home.browser_launch_args()
+        except Exception:
+            _swallowed()
+        last_err = None
+        for opts, label in order:
+            try:
+                ctx = self._pw.chromium.launch_persistent_context(
+                    user_data_dir=str(PROFILE_DIR),
+                    headless=False,
+                    no_viewport=True,
+                    args=launch_args,
+                    timeout=12000,
+                    **opts,
+                )
+            except Exception as exc:  # noqa: BLE001 — a missing channel raises playwright's own Error
+                last_err = exc
+                continue
+            self._context = ctx
+            self._page = None
+            self._engine = label
+            self._engine_mode = "headed"
+            self._engine_fallback = "; ".join(failures)
+            self._opera_managed = False
+            return
+        self._engine_fallback = "; ".join(failures)
+        raise RuntimeError(f"Tarayıcı başlatılamadı: {last_err}")
+
     def _ensure_page(self):
         if self._pw is None:
             self._pw = sync_playwright().start()
         if self._context is None:
-            PROFILE_DIR.mkdir(parents=True, exist_ok=True)
-            last_err = None
-            # Otomasyon tarayıcısı tercih edilebilir (data/preferences.json -> browser.automation).
-            # Not: Playwright Opera'yı desteklemez; Opera için connect_over_cdp gerekir.
-            order = []
-            try:
-                from core import preferences
-                pref = preferences.normalize_browser(preferences.get("browser.automation", "") or "")
-                if pref in ("edge", "chrome"):
-                    order.append({"channel": "msedge" if pref == "edge" else "chrome"})
-            except Exception:
-                _swallowed()
-            order += [{"channel": "msedge"}, {"channel": "chrome"}, {}]
-            launch_args = ["--start-maximized"]
-            try:   # Eray's request (`desk.home_monitor`): her own browser window opens on that monitor
-                from tools import desk_home
+            self._launch_managed_context()
 
-                launch_args += desk_home.browser_launch_args()
-            except Exception:
-                _swallowed()
-            for opts in order:
-                try:
-                    self._context = self._pw.chromium.launch_persistent_context(
-                        user_data_dir=str(PROFILE_DIR),
-                        headless=False,
-                        no_viewport=True,
-                        args=launch_args,
-                        timeout=12000,
-                        **opts,
-                    )
-                    break
-                except Exception as exc:
-                    last_err = exc
-            if self._context is None:
-                raise RuntimeError(f"Tarayıcı başlatılamadı: {last_err}")
-
-        pages = [p for p in self._context.pages if not p.is_closed()]
         if self._page is None or self._page.is_closed():
-            self._page = pages[0] if pages else self._context.new_page()
+            if self._opera_managed:
+                try:
+                    self._page = self._context.new_page()
+                except Exception:  # noqa: BLE001 — context may already be gone; fall back to relaunch
+                    ctx = self._context
+                    self._context = None
+                    self._page = None
+                    self._reset_engine()
+                    _close_quietly(ctx)
+                    self._launch_managed_context()
+            if self._page is None or self._page.is_closed():
+                pages = [p for p in self._context.pages if not p.is_closed()]
+                self._page = pages[0] if pages else self._context.new_page()
         return self._page
 
     def _drop_guard(self):
@@ -916,8 +1071,15 @@ class _BrowserActor:
         lines = [
             f"[TARAYICI] Başlık: {title}",
             f"URL: {url}",
-            f"[SAYFA KONUMU: %{sinfo.get('pct', 100)} | {sinfo.get('scrollY', 0)}/{sinfo.get('totalH', 0)} px]",
         ]
+        if self._engine:
+            engine_line = f"[TARAYICI MOTORU: {self._engine}"
+            if self._engine_mode:
+                engine_line += f" ({self._engine_mode})"
+            if self._engine_fallback:
+                engine_line += f" | yedek: {self._engine_fallback}"
+            lines.append(engine_line + "]")
+        lines.append(f"[SAYFA KONUMU: %{sinfo.get('pct', 100)} | {sinfo.get('scrollY', 0)}/{sinfo.get('totalH', 0)} px]")
         if captcha_warn:
             lines.append("[DİKKAT: Doğrulama / CAPTCHA ekranı algılandı! Eray'dan bu adımı geçmesini iste.]")
 
@@ -1229,6 +1391,7 @@ class _BrowserActor:
         self._context = None
         self._headless = None
         self._pw = None
+        self._reset_engine()
 
     def _loop(self):
         while True:

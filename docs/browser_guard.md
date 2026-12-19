@@ -156,3 +156,60 @@ until refreshed; transient exact-text match records are released after dispatch.
   rejections 0–16 ms with no effect; stable/text/type actions 125–203 ms (median clicks/text 125–172 ms, typing
   141 ms); delayed async/navigation remain `UNCERTAIN_LATE_EFFECT` / `UNCERTAIN_LATE_NAV` ×3 (late 234–266 ms).
 - `python tests/browser_settle_test.py --bench` → pass; `Six actions (s) [1.032, 0.968, 0.922] median 0.968`.
+
+## Conditional observation recovery and live recovery eval (2026-12-19)
+
+### Optional wait condition in `browser_state`
+
+- `browser_state` accepts optional `wait_text` (case-sensitive literal) and `wait_url` (exact URL or
+  path+query+hash). `timeout_ms` defaults to 3000 ms when a condition is given; conditions require two
+  same-document/URL samples. Sampling is read-only, checks cancellation/deadline at each sample, and never
+  auto-retries an action. A hung renderer is not hard-interruptible. State remains observation only, not proof of
+  general external effects. Non-wait behavior is unchanged.
+- Deterministic regressions cover asynchronous DOM, redirect, timeout, cancel, route plumbing, and no duplicate
+  server effect. On the clean recovery slice before the Opera GX overlay, the offline gate passed 415 pass / 0 fail
+  / 1 live-only skip (416 total); focused checks after the overlay passed guard 20, download 13, tabs 30, schema 15,
+  and lint. The combined full suite was not rerun, so no combined full-suite claim. Grounded Opera preference and
+  fallback checks plus an isolated headless fictional Opera GX open+state+click+recreate smoke passed on the
+  integrated checkout (temp profile, loopback server).
+- The unchanged guard benchmark still sees 3/3 late async effects and 3/3 late navigations after click return
+  (click median 141 ms); use separate conditional observation when the effect timing matters.
+
+### Paired live Deploy 1214 recovery eval
+
+- Setup: same allowlisted isolated headless fixture tasks, two forms and two redirects per arm, guard actor and
+  actual registered schemas, independent server ledger/page and exact generated refs. This is a constrained
+  harness, not the full Lucy runtime or a real desktop/microphone test. n=4 per arm.
+- Results: browser outcome and correct code were 4/4 per arm with no duplicate or wrong action. Strict success
+  was 2/4 per arm because two redirect replies correctly gave the final code but also mentioned the intermediate
+  code. Every run needed and attempted recovery. One candidate chose a real conditional wait and got the final
+  verification code in 0.413 s; two timeout-only arguments do not wait.
+- Timings: median first tool 1.3341 → 1.2694 s; median total 8.4464 → 8.4021 s; 5 model calls in both arms;
+  median total tokens 7339.5 → 8672 (+18%); all 8 runs cost estimate $0.00306679. There is no meaningful measured
+  speed or accuracy win with n=4 per arm. Form candidate r2 claimed seeing a warning that the harness did not
+  retain; that phrase is not verified.
+- Alternatives: preserve the guard; validate coalesced action+observation only with real usage. No claim compares
+  this to the prior 79k end-to-end voice suite.
+- Reproducibility: raw outputs remain only in the isolated eval checkout's
+  `logs/browser_recovery_eval_baseline.json` and `logs/browser_recovery_eval_candidate.json` (with its untracked
+  `tools/browser_recovery_eval.py`; no private artifacts or evaluator merged).
+
+### Browser check: Opera GX and vision path
+
+- Opera GX installed version 142.0.6098.52. The initial two sandbox-on headless attempts with fresh temp profiles
+  started (launcher and versioned binary) but failed: loopback `Page.goto` returned `ERR_ABORTED` in both. An
+  explicit newly created tab worked, and production guarded open+click+close/recreate via the Opera GX UA passed
+  in an isolated headless fictional fixture (temp profile, loopback server); the current tab is controlled,
+  model-visible enumeration/switching is not built, and the existing Edge/Chromium fallback remains. The user
+  profile was never used; Opera ordinary links use the existing separate path, and Opera's own general connector
+  targets other assistants and account linking and was not tested.
+- References: Playwright API <https://playwright.dev/python/docs/api/class-browsertype> and compatibility report
+  <https://github.com/microsoft/playwright/issues/31253>.
+- Existing background vision at 512 px, ~1 Hz can miss sub-second changes. Focused local future: user-selected WGC
+  window D3D11 frame pool targeting 15–30 Hz, track one model-designated ROI/motion locally, keep frames
+  ephemeral, and invalidate on occlusion, window change, or user takeover. Start with simple CPU pixel tracking;
+  compare CPU vs Windows ML only if needed. No prototype or hardware benchmark is claimed here.
+  References: <https://learn.microsoft.com/en-us/windows/apps/develop/media-authoring-processing/screen-capture>
+  and, if needed, <https://learn.microsoft.com/en-us/windows/ai/directml/>.
+- Skydive equivalence, the full user desktop app, steering/control/chat, real voice, and public browsing lie
+  beyond this experiment. Next: repeat full user goals in an isolated real desktop with focus-safe takeover.
