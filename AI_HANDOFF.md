@@ -1,8 +1,15 @@
 # AI_HANDOFF — the board
 
-> Last updated: 2026-12-19 (measured browser recovery slice; earlier sessions kept below as history). Board since 2026-12-15.
+> Last updated: 2026-12-19 (workspace checkpoint, paired fixture results and visual tracking).
 > Full earlier logs: `docs/archive/AI_HANDOFF_2026-12-15.md` (day log), `docs/archive/AI_HANDOFF_2026-12-15_evening.md`
 > (body details: Unity demo, physics bench, mocap).
+
+## Workspace checkpoint (2026-12-19)
+- Paused by Eray for the hourly quota at a clean checkpoint. Both worktree branches are committed, neither is merged or pushed. Main already contains the independent visual benchmark below. Preserve unrelated worktree edits.
+- `codex/lucy-workspace-wave` (`0cc5f52`) adds managed tabs and a registry route. Two targeted bundled headless Chromium tests and lint passed. The tests cover stable handles, selection, stale element rejection, closed active tab, and cancelled close. Review the sizable actor diff and legacy provenance before integration. The new path has no live Opera or full-suite result. The commit hook was explicitly skipped to avoid unreviewed browser launches.
+- `codex/lucy-task-evidence` (`06d648b`) contains the safe runner and paired report (`docs/workspace_eval.md` on that branch). Deploy 1214 with explicit response formats improved exact answers from 6/15 to 13/15, with source visits 14/15 each. Median wall time 5.266 to 5.578 s, 47 calls per arm, 48,971 to 49,614 total tokens. These are read-only fictional fixtures, not desktop completion, a visual comparison, or a tab-feature A/B. Raw synthetic summaries are `lucy_workspace_baseline_pinned.jsonl` and `lucy_workspace_format_pinned.jsonl` in `%TEMP%`.
+- Test isolation correction: an initial worker launched Opera GX repeatedly because the general actor selected Opera even with `headed=False`. Its separate splash appeared on Eray's desktop. Both worker trees were stopped. The verified reruns force bundled Chromium, headless, in a temp profile without a branded fallback. No Opera splash/test process remained. Keep this boundary on every test and obtain a non-disruptive safe launch design before a new Opera runtime check.
+- Next: audit and integrate the staged branches, then validate chat versus steering during a long task, with independent effects and explicit checks for queued versus dispatched actions. Gemini 4 Hydrogen flagged that cancellation blocks future dispatch but cannot revoke a browser effect already sent. Leave real WGC capture and game claims behind a later measured gate.
 
 ## Visual tracking bench slice (2026-12-19)
 - **Actual results:** `python tools/visual_tracking_bench.py` passes all guards and `python tools/lint.py` passes; details in `docs/visual_tracking_bench.md`. Synthetic 320x180 offline bench tracks ONE target among distractors (same-color cyan disk, magenta disk, gray occluder). Before/same fixture at 1 Hz: 4 samples, 75.00% coverage, p50/p95 error 0.02/0.02 px, p50/p95 compute 0.71/11.91 ms, 0.375 CPU-s (9.4%). After pacing: 10/20/30/60 Hz achieved 10/20/30/60 Hz with 92.50/93.75/94.17/93.75% coverage, p50 error 0.02/0.48/0.33/0.33 px, p95 ~3.65-3.76 px, p50 compute 0.35-0.42 ms; 60 Hz used 1.531 CPU-s (38.3%).
