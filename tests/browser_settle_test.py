@@ -4,6 +4,7 @@ from __future__ import annotations
 import statistics
 import sys
 import time
+import re
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -20,6 +21,14 @@ FORM = """
 <output></output>
 <div style="height:2400px"></div><button>Son</button>
 """
+
+_ITEM = re.compile(r"^\[(\d+)\] <[^>]+> (.+)$", re.MULTILINE)
+
+
+def _fresh_id(state, label):
+    ids = [int(item_id) for item_id, text in _ITEM.findall(state) if text.strip() == label]
+    assert len(ids) == 1, (label, ids, state)
+    return ids[0]
 
 
 def _fixture(route):
@@ -56,11 +65,11 @@ def _flow(actor):
     start = time.monotonic()
     state = actor.call("open", url=ORIGIN + "/")
     assert "Sorgu" in state and "Önizle" in state, state
-    state = actor.call("type", element_id=1, text="test")
+    state = actor.call("type", element_id=_fresh_id(state, "Sorgu"), text="test")
     assert "Önizle" in state, state
-    state = actor.call("click", element_id=2)
+    state = actor.call("click", element_id=_fresh_id(state, "Önizle"))
     assert "OK" in state, state
-    state = actor.call("type", element_id=1, text="test", press_enter=True)
+    state = actor.call("type", element_id=_fresh_id(state, "Sorgu"), text="test", press_enter=True)
     assert "Ready" in state and "/result" in state, state
     state = actor.call("back")
     assert "Önizle" in state, state

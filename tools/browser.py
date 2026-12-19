@@ -96,6 +96,307 @@ EXTRACT_DOM_JS = """
 }
 """
 
+# Page-private target registry. IDs are allocated monotonically inside a JSHandle closure and bound to live nodes +
+# semantic identity; page-writable attributes such as data-jarvis-id are never consulted for authority. Input values
+# are never stored (only labels/placeholders/names and destinations).
+_GUARD_INIT_JS = r"""
+(startId) => {
+    let nextId = Math.max(1, Number(startId) || 1);
+    let nodeIds = new WeakMap();
+    let records = new Map();
+    let observedFocus = null;
+    let lastUrl = null;
+    const selector = 'a, button, input, textarea, select, [role="button"], [role="link"], [role="tab"], [contenteditable="true"]';
+    const norm = (v) => String(v || '').replace(/\s+/g, ' ').trim();
+    const lower = (v) => norm(v).toLocaleLowerCase('tr');
+
+    function syncUrl() {
+        const url = window.location.href || '';
+        if (lastUrl !== null && url !== lastUrl) {
+            nodeIds = new WeakMap();
+            records = new Map();
+            observedFocus = null;
+        }
+        lastUrl = url;
+        return url;
+    }
+
+    function isEditable(el) {
+        if (!el || el.nodeType !== 1) return false;
+        const tag = (el.tagName || '').toLowerCase();
+        if (tag === 'textarea' || tag === 'select') return true;
+        if (el.isContentEditable) return true;
+        if (tag !== 'input') return false;
+        const type = (el.getAttribute('type') || el.type || 'text').toLowerCase();
+        return !['button', 'submit', 'reset', 'checkbox', 'radio', 'file', 'image', 'range', 'color', 'hidden'].includes(type);
+    }
+
+    function captionOf(el) {
+        const tag = (el.tagName || '').toLowerCase();
+        if (tag !== 'input') return '';
+        const type = (el.type || el.getAttribute('type') || '').toLowerCase();
+        return ['submit', 'button', 'reset'].includes(type) ? String(el.value || '') : '';
+    }
+
+    function labelOf(el) {
+        const tag = (el.tagName || '').toLowerCase();
+        const field = tag === 'input' || tag === 'textarea' || tag === 'select' || !!el.isContentEditable;
+        const aria = norm(el.getAttribute('aria-label'));
+        const placeholder = norm(el.getAttribute('placeholder'));
+        const name = norm(el.getAttribute('name'));
+        const inner = field ? '' : norm(el.innerText || el.textContent || '');
+        return norm((field ? captionOf(el) : inner) || aria || placeholder || name || '');
+    }
+
+    function displayLabel(label) {
+        return label.length > 70 ? label.slice(0, 67) + '...' : label;
+    }
+
+    function identityOf(el) {
+        const tag = (el.tagName || '').toLowerCase();
+        const type = (el.getAttribute('type') || '').toLowerCase();
+        const role = (el.getAttribute('role') || '').toLowerCase();
+        const field = tag === 'input' || tag === 'textarea' || tag === 'select' || !!el.isContentEditable;
+        const inner = field ? '' : norm(el.innerText || el.textContent || '');
+        const aria = norm(el.getAttribute('aria-label'));
+        const placeholder = norm(el.getAttribute('placeholder'));
+        const name = el.getAttribute('name') || '';
+        const href = tag === 'a' ? (el.getAttribute('href') || '') : '';
+        const hrefResolved = tag === 'a' && typeof el.href === 'string' ? el.href : '';
+        const form = el.form || (el.closest ? el.closest('form') : null);
+        const formAction = form ? (form.getAttribute('action') || form.action || '') : '';
+        const formMethod = form ? (form.getAttribute('method') || form.method || '') : '';
+        const formActionAttr = el.getAttribute('formaction') || '';
+        const formMethodAttr = el.getAttribute('formmethod') || '';
+        const autocomplete = el.getAttribute('autocomplete') || '';
+        const title = el.getAttribute('title') || '';
+        const idAttr = el.getAttribute('id') || '';
+        const contentEditable = el.isContentEditable ? (el.getAttribute('contenteditable') || 'true') : '';
+        return JSON.stringify([
+            tag, type, role, labelOf(el), inner, aria, placeholder, name, href, hrefResolved,
+            formAction, formMethod, formActionAttr, formMethodAttr, autocomplete, title, idAttr, contentEditable
+        ]);
+    }
+
+    function isVisibleish(el) {
+        const rect = el.getBoundingClientRect();
+        const style = window.getComputedStyle(el);
+        if (rect.width < 6 || rect.height < 6) return false;
+        if (!style || style.visibility === 'hidden' || style.visibility === 'collapse' ||
+            style.display === 'none' || style.opacity === '0' || parseFloat(style.opacity) <= 0) return false;
+        return true;
+    }
+
+    function bindNode(el, url, transient) {
+        const ident = identityOf(el);
+        const entry = nodeIds.get(el);
+        let id;
+        if (entry && entry.identity === ident) {
+            id = entry.id;
+        } else {
+            id = nextId++;
+            nodeIds.set(el, {id: id, identity: ident});
+        }
+        const prev = records.get(id);
+        const keepObserved = !!(prev && !prev.transient);
+        const isTransient = !!transient && !keepObserved;
+        records.set(id, {node: el, identity: ident, url: url, transient: isTransient});
+        return {id: id, identity: ident, transient: isTransient};
+    }
+
+    function basicError(el, rec, opts) {
+        if (!rec || !el) return 'öğe artık gözlemlenmiş durumda değil';
+        if (!(el instanceof Element) || !el.isConnected || !document.documentElement.contains(el)) {
+            return "öğe DOM'dan ayrıldı";
+        }
+        if (rec.url !== (window.location.href || '')) return 'sayfa değişti';
+        if (identityOf(el) !== rec.identity) return 'öğenin etiketi veya hedefi değişti';
+        if (el.disabled === true || (el.matches && el.matches(':disabled')) ||
+            String(el.getAttribute('aria-disabled') || '').toLowerCase() === 'true') {
+            return 'öğe devre dışı';
+        }
+        if (el.closest && el.closest('[inert]')) return 'öğe inert (etkisiz)';
+        if (opts && opts.editable) {
+            if (!isEditable(el)) return 'öğe yazılabilir değil';
+            if (el.readOnly || String(el.getAttribute('aria-readonly') || '').toLowerCase() === 'true') {
+                return 'öğe salt okunur';
+            }
+        }
+        const style = window.getComputedStyle(el);
+        if (!style || style.display === 'none' || style.visibility === 'hidden' ||
+            style.visibility === 'collapse' || style.opacity === '0' ||
+            parseFloat(style.opacity) <= 0 || style.pointerEvents === 'none') {
+            return 'öğe görünür veya etkin değil';
+        }
+        const rect = el.getBoundingClientRect();
+        if (rect.width < 2 || rect.height < 2) return 'öğe görünür değil';
+        return null;
+    }
+
+    function hitError(el) {
+        const rect = el.getBoundingClientRect();
+        const left = Math.max(0, rect.left);
+        const right = Math.min(window.innerWidth || 0, rect.right);
+        const top = Math.max(0, rect.top);
+        const bottom = Math.min(window.innerHeight || 0, rect.bottom);
+        if (right - left < 1 || bottom - top < 1) return "öğe görünür alanda değil";
+        const x = (left + right) / 2;
+        const y = (top + bottom) / 2;
+        const hit = document.elementFromPoint(x, y);
+        if (!hit || !(hit === el || el.contains(hit))) return 'öğe başka bir katman tarafından kaplanmış';
+        return null;
+    }
+
+    function prepare(id, opts) {
+        opts = opts || {};
+        syncUrl();
+        const num = Number(id);
+        const rec = records.get(num);
+        if (!rec) return {ok: false, reason: 'öğe artık gözlemlenmiş durumda değil', nextId: nextId};
+        const el = rec.node;
+        let err = basicError(el, rec, opts);
+        if (err) return {ok: false, reason: err, nextId: nextId};
+        if (opts.scroll) {
+            try { el.scrollIntoView({block: 'center', inline: 'center'}); } catch (e) {}
+        }
+        err = basicError(el, rec, opts);
+        if (err) return {ok: false, reason: err, nextId: nextId};
+        if (opts.hit) {
+            err = hitError(el);
+            if (err) return {ok: false, reason: err, nextId: nextId};
+        }
+        return {ok: true, nextId: nextId};
+    }
+
+    function observeFocus(url) {
+        observedFocus = null;
+        const active = document.activeElement;
+        if (!active || active === document.body || active === document.documentElement) return;
+        if (!isEditable(active)) return;
+        const rec = {node: active, identity: identityOf(active), url: url};
+        if (basicError(active, rec, {editable: true})) return;
+        observedFocus = rec;
+    }
+
+    function snapshot() {
+        const url = syncUrl();
+        records = new Map();
+        const candidates = Array.from(document.querySelectorAll(selector));
+        const items = [];
+        let idx = 0;
+        for (const el of candidates) {
+            if (idx >= 65) break;
+            const rect = el.getBoundingClientRect();
+            const style = window.getComputedStyle(el);
+            if (rect.width < 6 || rect.height < 6) continue;
+            if (!style || style.visibility === 'hidden' || style.visibility === 'collapse' ||
+                style.display === 'none' || style.opacity === '0' || parseFloat(style.opacity) <= 0) continue;
+            if (rect.bottom < -120 || rect.top > window.innerHeight + 200) continue;
+            const bound = bindNode(el, url);
+            const tag = el.tagName.toLowerCase();
+            const type = el.getAttribute('type') || '';
+            const role = el.getAttribute('role') || '';
+            const href = tag === 'a' ? (el.getAttribute('href') || '') : '';
+            const autocomplete = el.getAttribute('autocomplete') || '';
+            items.push({
+                id: bound.id,
+                tag: tag,
+                type: type,
+                role: role,
+                label: displayLabel(labelOf(el)),
+                placeholder: el.getAttribute('placeholder') || '',
+                href: href.slice(0, 90),
+                autocomplete: autocomplete.slice(0, 60)
+            });
+            idx++;
+        }
+        observeFocus(url);
+        const bodyText = (document.body ? document.body.innerText : '').replace(/\n{3,}/g, '\n\n').trim();
+        const scrollY = Math.round(window.scrollY || 0);
+        const viewH = Math.round(window.innerHeight || 900);
+        const totalH = Math.max(viewH, Math.round((document.documentElement && document.documentElement.scrollHeight) || viewH));
+        const pct = Math.min(100, Math.round(((scrollY + viewH) / totalH) * 100));
+        const frames = Array.from(document.querySelectorAll('iframe')).slice(0, 20).map(f => ({
+            src: (f.getAttribute('src') || '').slice(0, 160),
+            allow: (f.getAttribute('allow') || '').slice(0, 160)
+        }));
+        return {
+            title: document.title || '',
+            url: url,
+            items: items,
+            frames: frames,
+            text: bodyText.slice(0, 4800),
+            scrollInfo: { scrollY: scrollY, viewH: viewH, totalH: totalH, pct: pct },
+            nextId: nextId
+        };
+    }
+
+    function findText(text) {
+        const url = syncUrl();
+        const want = lower(text);
+        if (!want) return {ok: false, reason: 'metin boş', nextId: nextId};
+        const matches = [];
+        for (const el of Array.from(document.querySelectorAll(selector))) {
+            if (!isVisibleish(el)) continue;
+            if (lower(labelOf(el)) === want) matches.push(el);
+        }
+        if (!matches.length) {
+            return {ok: false, reason: 'metinle eşleşen görünür etkileşimli öğe bulunamadı', nextId: nextId};
+        }
+        if (matches.length > 1) {
+            return {ok: false, reason: 'metinle eşleşen birden fazla görünür etkileşimli öğe var (belirsiz)', nextId: nextId};
+        }
+        const bound = bindNode(matches[0], url, true);
+        return {ok: true, id: bound.id, transient: bound.transient, nextId: nextId};
+    }
+
+    function releaseTransient(id) {
+        const num = Number(id);
+        const rec = records.get(num);
+        if (rec && rec.transient) records.delete(num);
+        return {ok: true, nextId: nextId};
+    }
+
+    function prepareFocus() {
+        syncUrl();
+        if (!observedFocus) return {ok: false, reason: 'gözlemlenmiş odaklanmış yazılabilir öğe yok', nextId: nextId};
+        const rec = observedFocus;
+        const err = basicError(rec.node, rec, {editable: true});
+        if (err) return {ok: false, reason: err, nextId: nextId};
+        if (document.activeElement !== rec.node) return {ok: false, reason: 'odak başka bir öğeye kaydı', nextId: nextId};
+        return {ok: true, nextId: nextId};
+    }
+
+    function checkActive(id) {
+        syncUrl();
+        const rec = records.get(Number(id));
+        if (!rec) return {ok: false, reason: 'öğe artık gözlemlenmiş durumda değil', nextId: nextId};
+        const err = basicError(rec.node, rec, {editable: true});
+        if (err) return {ok: false, reason: err, nextId: nextId};
+        if (document.activeElement !== rec.node) return {ok: false, reason: 'odak hedef öğede değil', nextId: nextId};
+        return {ok: true, nextId: nextId};
+    }
+
+    function checkObservedFocus() {
+        return prepareFocus();
+    }
+
+    return {
+        snapshot: () => snapshot(),
+        prepare: (id, opts) => prepare(id, opts),
+        node: (id) => {
+            const rec = records.get(Number(id));
+            return rec ? rec.node : null;
+        },
+        findText: (text) => findText(text),
+        release: (id) => releaseTransient(id),
+        prepareFocus: () => prepareFocus(),
+        checkActive: (id) => checkActive(id),
+        checkObservedFocus: () => checkObservedFocus()
+    };
+}
+"""
+
 
 # Son DOM özeti (Adım 4 Görev 5: `core/redline/gui.py` tıklanacak öğenin türünü buradan okur — `[numara]` kimlikleri
 # modelin son gördüğü durumla aynıdır). Yalnız yapı: url, başlık, öğeler (etiket dahil), iframe kaynak/izinleri; sayfanın
@@ -205,6 +506,15 @@ def _page_quiet(page, pending, cap_ms) -> bool:
     return False
 
 
+class _GuardRejected(Exception):
+    """A guarded dispatch refused before the action ran; its Turkish HATA message is returned unchanged."""
+
+
+def _hata(message: str) -> str:
+    text = str(message or "işlem güvenli değil").strip().rstrip(".")
+    return f"HATA: {text}. Sayfa değişmiş olabilir; browser_state ile güncel durumu doğrulayıp yeniden deneyin."
+
+
 class _Proof:
     """`hands.focus_free`: the untouched proof of a headed browser action (pointer + foreground before / after, what Eray's
     hands did meanwhile) and the foreground given back when the first launch of her window took it while he was using the
@@ -246,6 +556,9 @@ class _BrowserActor:
         self._page = None
         self._headless = None
         self._read_state = None   # ((url, text sha), PageState) of the last browser_read blocker check
+        self._guard_handle = None
+        self._guard_page = None
+        self._dom_next_id = 1
         atexit.register(self.close)
 
     def _ensure_worker(self):
@@ -300,12 +613,225 @@ class _BrowserActor:
             self._page = pages[0] if pages else self._context.new_page()
         return self._page
 
+    def _drop_guard(self):
+        handle = self._guard_handle
+        self._guard_handle = None
+        self._guard_page = None
+        if handle is not None:
+            try:
+                handle.dispose()
+            except Exception:  # noqa: BLE001 — page/context may already be gone
+                _swallowed()
+
+    def _ensure_guard(self, page):
+        if self._guard_handle is not None and self._guard_page is page:
+            return self._guard_handle
+        self._drop_guard()
+        handle = page.evaluate_handle(_GUARD_INIT_JS, self._dom_next_id)
+        self._guard_handle = handle
+        self._guard_page = page
+        return handle
+
+    def _guard_call(self, page, expression, arg=None):
+        last_err = None
+        for attempt in (0, 1):
+            try:
+                handle = self._ensure_guard(page)
+                result = handle.evaluate(expression, arg)
+                if isinstance(result, dict) and "nextId" in result:
+                    try:
+                        self._dom_next_id = max(self._dom_next_id, int(result["nextId"]))
+                    except (TypeError, ValueError):
+                        pass
+                return result
+            except _PWError as exc:
+                last_err = exc
+                self._drop_guard()
+                if attempt:
+                    raise
+        raise last_err
+
+    def _snapshot_dom(self, page):
+        data = self._guard_call(page, "(reg, arg) => reg.snapshot()")
+        if not isinstance(data, dict):
+            raise RuntimeError("DOM gözlemi alınamadı")
+        data.pop("nextId", None)
+        return data
+
+    def _guard_node_handle(self, page, element_id):
+        try:
+            element_id = int(element_id)
+        except (TypeError, ValueError):
+            return None
+        for attempt in (0, 1):
+            try:
+                handle = self._ensure_guard(page)
+                js_handle = handle.evaluate_handle("(reg, arg) => reg.node(arg)", element_id)
+                if js_handle is None:
+                    return None
+                element = js_handle.as_element()
+                if element is None:
+                    try:
+                        js_handle.dispose()
+                    except Exception:  # noqa: BLE001
+                        _swallowed()
+                    return None
+                return element
+            except _PWError:
+                self._drop_guard()
+                if attempt:
+                    raise
+
+    def _guarded_click(self, page, element_id, timeout_ms: int = 1500):
+        try:
+            element_id = int(element_id)
+        except (TypeError, ValueError):
+            return _hata("öğe kimliği geçerli bir sayı değil")
+        node = None
+        try:
+            prep = self._guard_call(
+                page, "(reg, arg) => reg.prepare(arg.id, arg)",
+                {"id": element_id, "scroll": True, "hit": True, "editable": False})
+            if not isinstance(prep, dict) or not prep.get("ok"):
+                return _hata((prep or {}).get("reason") or "öğe artık güvenli değil")
+            node = self._guard_node_handle(page, element_id)
+            if node is None:
+                return _hata("öğe artık gözlemlenmiş durumda değil")
+            again = self._guard_call(
+                page, "(reg, arg) => reg.prepare(arg.id, arg)",
+                {"id": element_id, "scroll": False, "hit": True, "editable": False})
+            if not isinstance(again, dict) or not again.get("ok"):
+                return _hata((again or {}).get("reason") or "öğe artık güvenli değil")
+            node.click(timeout=timeout_ms)
+            return None
+        except _PWTimeout:
+            return _hata("tıklama güvenli doğrulamayı geçemedi (zaman aşımı)")
+        except _PWError as exc:
+            first = str(exc).splitlines()[0][:160] if str(exc) else "tıklama başarısız"
+            return _hata(f"tıklama yapılamadı: {first}")
+        finally:
+            if node is not None:
+                try:
+                    node.dispose()
+                except Exception:  # noqa: BLE001
+                    _swallowed()
+
+    def _guard_error_result(self, result, default_reason):
+        if not isinstance(result, dict) or not result.get("ok"):
+            return _hata((result or {}).get("reason") or default_reason)
+        return None
+
+    def _check_guard(self, page, expression, arg, default_reason):
+        result = self._guard_call(page, expression, arg)
+        return self._guard_error_result(result, default_reason)
+
+    def _guarded_type(self, page, element_id, text, clear, press_enter):
+        try:
+            element_id = int(element_id)
+        except (TypeError, ValueError):
+            return _hata("öğe kimliği geçerli bir sayı değil")
+        node = None
+        try:
+            prep = self._guard_call(
+                page, "(reg, arg) => reg.prepare(arg.id, arg)",
+                {"id": element_id, "scroll": True, "hit": True, "editable": True})
+            if not isinstance(prep, dict) or not prep.get("ok"):
+                return _hata((prep or {}).get("reason") or "öğe yazılabilir değil")
+            node = self._guard_node_handle(page, element_id)
+            if node is None:
+                return _hata("öğe artık gözlemlenmiş durumda değil")
+            again = self._guard_call(
+                page, "(reg, arg) => reg.prepare(arg.id, arg)",
+                {"id": element_id, "scroll": False, "hit": True, "editable": True})
+            if not isinstance(again, dict) or not again.get("ok"):
+                return _hata((again or {}).get("reason") or "öğe yazılabilir değil")
+            node.click(timeout=1500)
+            active_err = self._check_guard(
+                page, "(reg, arg) => reg.checkActive(arg)", element_id,
+                "odak hedef öğede değil")
+            if active_err:
+                return active_err
+            if clear:
+                node.fill(text, timeout=1500)
+            else:
+                for ch in str(text):
+                    active_err = self._check_guard(
+                        page, "(reg, arg) => reg.checkActive(arg)", element_id,
+                        "odak hedef öğede değil")
+                    if active_err:
+                        return active_err
+                    page.keyboard.type(ch, delay=20)
+            if press_enter:
+                active_err = self._check_guard(
+                    page, "(reg, arg) => reg.checkActive(arg)", element_id,
+                    "odak hedef öğede değil")
+                if active_err:
+                    return active_err
+                page.keyboard.press("Enter")
+            return None
+        except _PWTimeout:
+            return _hata("yazma güvenli doğrulamayı geçemedi (zaman aşımı)")
+        except _PWError as exc:
+            first = str(exc).splitlines()[0][:160] if str(exc) else "yazma başarısız"
+            return _hata(f"yazma yapılamadı: {first}")
+        finally:
+            if node is not None:
+                try:
+                    node.dispose()
+                except Exception:  # noqa: BLE001
+                    _swallowed()
+
+    def _guarded_type_focus(self, page, text, press_enter):
+        try:
+            err = self._check_guard(
+                page, "(reg, arg) => reg.prepareFocus()", None,
+                "gözlemlenmiş odaklanmış yazılabilir öğe yok")
+            if err:
+                return err
+            for ch in str(text):
+                err = self._check_guard(
+                    page, "(reg, arg) => reg.checkObservedFocus()", None,
+                    "odak başka bir öğeye kaydı")
+                if err:
+                    return err
+                page.keyboard.type(ch, delay=20)
+            if press_enter:
+                err = self._check_guard(
+                    page, "(reg, arg) => reg.checkObservedFocus()", None,
+                    "odak başka bir öğeye kaydı")
+                if err:
+                    return err
+                page.keyboard.press("Enter")
+            return None
+        except _PWTimeout:
+            return _hata("yazma güvenli doğrulamayı geçemedi (zaman aşımı)")
+        except _PWError as exc:
+            first = str(exc).splitlines()[0][:160] if str(exc) else "yazma başarısız"
+            return _hata(f"yazma yapılamadı: {first}")
+
+    def _guarded_text_click(self, page, text):
+        try:
+            found = self._guard_call(page, "(reg, arg) => reg.findText(arg)", str(text))
+        except _PWError as exc:
+            first = str(exc).splitlines()[0][:160] if str(exc) else "metin araması başarısız"
+            return _hata(f"metin araması yapılamadı: {first}")
+        if not isinstance(found, dict) or not found.get("ok"):
+            return _hata((found or {}).get("reason") or "metinle eşleşen öğe bulunamadı")
+        try:
+            return self._guarded_click(page, found.get("id"))
+        finally:
+            if found.get("transient"):
+                try:
+                    self._guard_call(page, "(reg, arg) => reg.release(arg)", found.get("id"))
+                except Exception:  # noqa: BLE001 — page/context may already be gone
+                    _swallowed()
+
     def _format_state(self, page):
         try:
             page.wait_for_load_state("domcontentloaded", timeout=4000)
         except Exception:
             _swallowed()
-        data = page.evaluate(EXTRACT_DOM_JS)
+        data = self._snapshot_dom(page)
         _remember_dom(data)
         title = data.get("title", "")
         url = data.get("url", "")
@@ -409,11 +935,11 @@ class _BrowserActor:
         hedef_dir, ad = kwargs["hedef_dir"], kwargs.get("ad")
         classify_fn = kwargs.get("classify_fn")
         if el_id is None and not url:
-            return "HATA: element_id ya da url gerekli."
+            return _hata("element_id ya da url gerekli")
         own_ctx = None
         if el_id is not None:
             if self._context is None or self._page is None or self._page.is_closed():
-                return "HATA: açık tarayıcı sayfası yok (önce browser_open)."
+                return _hata("açık tarayıcı sayfası yok (önce browser_open)")
             page = self._page
         else:
             if not url.startswith(("http://", "https://")):
@@ -427,21 +953,27 @@ class _BrowserActor:
         try:
             def trigger():
                 if el_id is not None:
-                    loc = page.locator(f'[data-jarvis-id="{int(el_id)}"]').first
-                    loc.scroll_into_view_if_needed(timeout=4000)
-                    loc.click(timeout=7000)
+                    err = self._guarded_click(page, el_id, timeout_ms=2500)
+                    if err:
+                        raise _GuardRejected(err)
                 else:
                     try:
                         page.goto(url, wait_until="commit", timeout=RENDER_GOTO_MS)
                     except Exception:  # noqa: BLE001 — a download URL aborts navigation ("Download is starting")
                         _swallowed()
-            dl = _expect_download(page, trigger)
+            try:
+                dl = _expect_download(page, trigger)
+            except _GuardRejected as exc:
+                return str(exc)
             if dl is None:
                 # No download started: tell what the page shows (page_check), never claim success.
                 state, dismissed = _settle_page(page, classify_fn, with_dismissed=True)
                 if not dismissed or state.engel_sinifi == "eray_gerekir":
                     return _indirme_yok(state)
-                dl = _expect_download(page, trigger)   # evidence: a blocker Lucy dismissed was in the way
+                try:
+                    dl = _expect_download(page, trigger)   # evidence: a blocker Lucy dismissed was in the way
+                except _GuardRejected as exc:
+                    return str(exc)
                 if dl is None:
                     return _indirme_yok(_settle_page(page, classify_fn))
             return save_download(dl, hedef_dir, ad)
@@ -468,7 +1000,7 @@ class _BrowserActor:
         if action == "state":
             return self._format_state(page)
         if action not in _OBSERVE_MS:
-            return f"HATA: Bilinmeyen tarayıcı işlemi: {action}"
+            return _hata(f"Bilinmeyen tarayıcı işlemi: {action}")
         cap = 800 if action == "type" and kwargs.get("press_enter") else _OBSERVE_MS[action]
         with _watch_requests(page) as pending:
             error = self._interact(page, action, kwargs)
@@ -480,12 +1012,11 @@ class _BrowserActor:
             state += "\n[Sayfa hâlâ değişiyor olabilir. Sonuç görünmüyorsa eylemi tekrarlamadan browser_state ile bak.]"
         return state
 
-    @staticmethod
-    def _interact(page, action, kwargs):
+    def _interact(self, page, action, kwargs):
         if action == "open":
             url = (kwargs.get("url") or "").strip()
             if not url:
-                return "HATA: URL belirtilmedi."
+                return _hata("URL belirtilmedi")
             if not url.startswith(("http://", "https://", "data:", "file://")):
                 url = "https://" + url
             page.goto(url, wait_until="domcontentloaded", timeout=20000)
@@ -493,30 +1024,20 @@ class _BrowserActor:
             el_id = kwargs.get("element_id")
             text = (kwargs.get("text") or "").strip()
             if el_id is not None:
-                loc = page.locator(f'[data-jarvis-id="{int(el_id)}"]').first
-                loc.scroll_into_view_if_needed(timeout=4000)
-                loc.click(timeout=7000)
+                return self._guarded_click(page, el_id)
             elif text:
-                page.get_by_text(text, exact=False).first.click(timeout=7000)
+                return self._guarded_text_click(page, text)
             else:
-                return "HATA: element_id veya text gerekli."
+                return _hata("element_id veya text gerekli")
         elif action == "type":
             el_id = kwargs.get("element_id")
             text = str(kwargs.get("text") or "")
             clear = bool(kwargs.get("clear", True))
             press_enter = bool(kwargs.get("press_enter", False))
             if el_id is not None:
-                loc = page.locator(f'[data-jarvis-id="{int(el_id)}"]').first
-                loc.scroll_into_view_if_needed(timeout=4000)
-                loc.click(timeout=5000)
-                if clear:
-                    loc.fill(text, timeout=5000)
-                else:
-                    loc.type(text, delay=20)
+                return self._guarded_type(page, el_id, text, clear, press_enter)
             else:
-                page.keyboard.type(text, delay=20)
-            if press_enter:
-                page.keyboard.press("Enter")
+                return self._guarded_type_focus(page, text, press_enter)
         elif action == "scroll":
             direction = (kwargs.get("direction") or "down").lower()
             amount = int(kwargs.get("amount") or 1100)
@@ -526,6 +1047,7 @@ class _BrowserActor:
             page.go_back(wait_until="domcontentloaded", timeout=10000)
 
     def _shutdown_sync(self):
+        self._drop_guard()
         for obj, method in ((self._context, "close"), (self._headless, "close"), (self._pw, "stop")):
             if obj is not None:
                 try:
@@ -551,6 +1073,7 @@ class _BrowserActor:
                 done_ev.set()
                 self._cmd_q.task_done()
                 continue
+            box["started"] = True
             try:
                 box["res"] = self._handle(action, kwargs)
             except Exception as exc:
@@ -572,8 +1095,12 @@ class _BrowserActor:
         self._cmd_q.put((action, kwargs, done_ev, box))
         if not done_ev.wait(timeout=_timeout):
             box["abandoned"] = True   # still queued -> skipped; already running -> its result is discarded
+            if box.get("started"):
+                return (f"TARAYICI ZAMAN AŞIMI: İşlem {int(_timeout)} saniyede tamamlanamadı; "
+                        "işlem başlatıldığı için etkisi sonradan gerçekleşebilir. Yeniden denemeden önce "
+                        "browser_state ile durumu doğrulayın; otomatik yeniden deneme yapılmaz.")
             return (f"TARAYICI ZAMAN AŞIMI: İşlem {int(_timeout)} saniyede tamamlanamadı; "
-                    "sırada bekliyorsa iptal edildi.")
+                    "sırada bekliyorsa iptal edildi. Durumu browser_state ile doğrulayın.")
         res = box["res"]
         if proof is not None and isinstance(res, str):
             try:
