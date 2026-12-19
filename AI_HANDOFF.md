@@ -1,10 +1,17 @@
 # AI_HANDOFF — the board
 
-> Last updated: 2026-12-19 (Session 2 board; earlier 2026-12-18 Antigravity + DeepSeek 1214). Board since 2026-12-15.
+> Last updated: 2026-12-19 (Session 3 final verification; Session 2 board below kept as history). Board since 2026-12-15.
 > Full earlier logs: `docs/archive/AI_HANDOFF_2026-12-15.md` (day log), `docs/archive/AI_HANDOFF_2026-12-15_evening.md`
 > (body details: Unity demo, physics bench, mocap).
 
-## Top-priority continuation — Session 2 results (2026-12-19)
+## Top-priority continuation — Session 3 final verification (2026-12-19)
+- **Latest offline gate:** clean offline `python tests/run_all.py -j 4` → **414 pass, 0 fail, 0 timeout, 1 live skip (415 total)**. Run with clean env (unset ambient `JARVIS_ALLOWED_PROVIDERS=deploy` and `JARVIS_LLM_BRAIN=claude`, which caused unrelated provider/Claude test failures); `pet_visual_test` skips without `--live`.
+- **Lint / format:** `python tools/lint.py` passed (`ruff kapısı`, S110 18/18, F401 50/50, BLE001 641/641, mypy 13 targets). `python -m ruff format --check` clean on new `tools/task_latency_ab.py` and both new test files; pre-existing `core/redline/judge.py` and `tools/voice_thin_bench.py` still fail whole-file format check due to pre-existing style and were not reformatted to avoid unrelated churn.
+- **New tests:** `tests/task_latency_ab_test.py` 4/4 (44-row deterministic matrix, allowlisted extraction, write-only marker/disk/guard cases, paid-gate refusal); `tests/redline_judge_call_errors_test.py` 3/3 (lazy SDK import, rollback eager imports, loaded exceptions fail closed and tuple is not cached). Both are in the offline runner.
+- **A/B report:** `docs/task_performance.md` + `reports/task_latency_ab_rows.json` (44 rows, 22 old / 22 new, live Deploy 1214, 18m57s; 41/44 strict marker, 3 retained `unexpected_read` write-only failures; 7 unfinished `learn` calls have no usage/cost). Task-turn calls 5.0 → 5.0; task-turn tokens 89,632.5 → 84,371.5; row-total tokens 89,984.5 → 89,574.0; `chat_end_to_dispatch_ms` 2,406.0 → 78.0. Traced cost $0.1411998 (old $0.07019951, new $0.07100029, ≈+1.1%; not independently verified billed cost; not a cost win).
+- **Next:** isolate voice STT overlap/handoff and run the focused schema/tool-definition experiment; keep read barriers, disk/verification/strict-marker guardrails, and no pruning or single-call blind success.
+
+## Superseded — Session 2 results (2026-12-19)
 - **Session 2 measurement report:** [docs/task_session2.md](docs/task_session2.md). **Next prompt:** [docs/session3_prompt.md](docs/session3_prompt.md). The Session 1 instructions below are superseded as the current priority and kept as history.
 - **Latest offline gate:** clean offline `python tests/run_all.py -j 4` → **412 pass, 0 fail, 0 timeout, 1 live pet skip**; lint passed. Earlier `-j 6` intermittent `sandbox_eval` cursor-control and `proc_handles` failures passed standalone; an earlier `-j 3` long-job `None` was intermittent. Canonical-root shared mission lock is now tested in the same process, with no cross-process guarantee and no claim all flakes are solved.
 - **Scope limits:** ask roots track events, not authority; other tool effects stay unverified unless an existing action-specific check covers them; critic is conditional. Bench timings predate the final shared mission lock and nested finish-event fix. A/B rollback tests used a stub critic, the actual temp journal, and only the outer `task_finished` was tested.

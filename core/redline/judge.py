@@ -31,7 +31,9 @@ import dataclasses
 import hashlib
 import html
 import json
+import os
 import re
+import sys
 import threading
 from dataclasses import dataclass
 from typing import Any, Callable
@@ -223,17 +225,25 @@ def set_call(fn: Call | None) -> Call | None:
 
 def _call_errors() -> tuple:
     """Yargıç çağrısının beklenen hata türleri (hepsi fail-closed None). Sağlayıcı kütüphaneleri yüklüyse onların taban
-    hataları da (geniş `except Exception` yerine)."""
+    hataları da (geniş `except Exception` yerine). Varsayılan olarak SDK içe aktarmaz; yalnız `sys.modules`'a bakar.
+    `LUCY_REDLINE_EAGER_SDK_IMPORTS=1` eski eager içe aktarma davranışını geri getirir."""
     errs: list = [TimeoutError, OSError, ValueError, TypeError, KeyError, LookupError, RuntimeError, AttributeError]
+    eager = os.getenv("LUCY_REDLINE_EAGER_SDK_IMPORTS") == "1"
     for mod, name in (("openai", "OpenAIError"), ("anthropic", "AnthropicError"), ("httpx", "HTTPError")):
-        try:
-            errs.append(getattr(__import__(mod), name))
-        except (ImportError, AttributeError):
-            continue
+        if eager:
+            try:
+                errs.append(getattr(__import__(mod), name))
+            except (ImportError, AttributeError):
+                continue
+        else:
+            try:
+                errs.append(getattr(sys.modules.get(mod), name))
+            except AttributeError:
+                continue
     return tuple(errs)
 
 
-_CALL_ERRORS = _call_errors()
+_CALL_ERRORS = _call_errors() if os.getenv("LUCY_REDLINE_EAGER_SDK_IMPORTS") == "1" else None
 
 
 def _settings() -> dict:
@@ -348,7 +358,7 @@ def _ask(messages: list) -> str | None:
     def work() -> None:
         try:
             box["v"] = fn(messages, timeout)
-        except _CALL_ERRORS as exc:
+        except (_CALL_ERRORS if _CALL_ERRORS is not None else _call_errors()) as exc:
             box["e"] = exc
 
     th = threading.Thread(target=work, daemon=True, name="kirmizi-cizgi-yargic")
