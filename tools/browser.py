@@ -1049,7 +1049,15 @@ class _BrowserActor:
         except Exception:  # noqa: BLE001
             raw_title = ""
         title = " ".join(str(raw_title or "").split())
-        url = " ".join(str(raw_url or "").split())
+        # Inactive tabs do not need full destinations in model context.
+        try:
+            parts = urllib.parse.urlsplit(str(raw_url or ""))
+            if parts.scheme in ("http", "https") and parts.hostname:
+                url = f"{parts.scheme}://{parts.netloc.rsplit('@', 1)[-1]}"
+            else:
+                url = f"{parts.scheme}:" if parts.scheme else ""
+        except ValueError:
+            url = ""
         if len(title) > 120:
             title = title[:119] + "…"
         if len(url) > 200:
