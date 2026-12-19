@@ -1,10 +1,16 @@
 # AI_HANDOFF — the board
 
-> Last updated: 2026-12-18 (Antigravity + DeepSeek 1214). Board since 2026-12-15.
+> Last updated: 2026-12-19 (Session 2 board; earlier 2026-12-18 Antigravity + DeepSeek 1214). Board since 2026-12-15.
 > Full earlier logs: `docs/archive/AI_HANDOFF_2026-12-15.md` (day log), `docs/archive/AI_HANDOFF_2026-12-15_evening.md`
 > (body details: Unity demo, physics bench, mocap).
 
-## Top-priority continuation — task diagnosis (Session 1 of 4)
+## Top-priority continuation — Session 2 results (2026-12-19)
+- **Session 2 measurement report:** [docs/task_session2.md](docs/task_session2.md). **Next prompt:** [docs/session3_prompt.md](docs/session3_prompt.md). The Session 1 instructions below are superseded as the current priority and kept as history.
+- **Latest offline gate:** clean offline `python tests/run_all.py -j 4` → **412 pass, 0 fail, 0 timeout, 1 live pet skip**; lint passed. Earlier `-j 6` intermittent `sandbox_eval` cursor-control and `proc_handles` failures passed standalone; an earlier `-j 3` long-job `None` was intermittent. Canonical-root shared mission lock is now tested in the same process, with no cross-process guarantee and no claim all flakes are solved.
+- **Scope limits:** ask roots track events, not authority; other tool effects stay unverified unless an existing action-specific check covers them; critic is conditional. Bench timings predate the final shared mission lock and nested finish-event fix. A/B rollback tests used a stub critic, the actual temp journal, and only the outer `task_finished` was tested.
+- **Next:** Session 3 replay-resistant recovery and skills ([docs/session3_prompt.md](docs/session3_prompt.md)); first live checks are barge-in and a real GUI postcondition. No synthetic run is a latency win claim.
+
+## Superseded — task diagnosis (Session 1 of 4, 2026-12-18)
 - 2026-12-18, diagnosis only. Matched 24 historical voice tool turns (13.63 s median; outcomes unknown). Synthetic Deploy 1214 paired file tasks had 7/8 correct disk states and 5/8 clean exits. All three guard-limited rows passed separately with wider limits. Eleven runs logged 58 calls and USD 0.038786. Preserve both cohorts. Prioritize recovery identity, evidence before speech, cold context and draft reuse. No real-mic or GUI validation.
 - Start with [docs/TASK_DIAGNOSIS.md](docs/TASK_DIAGNOSIS.md); the paired measurement baseline is [docs/task_baseline.md](docs/task_baseline.md).
 - Order: **Session 2** architecture/performance first (unified root/attempt telemetry + independent effect verification; paired pending/cold/warm/interruption variants with safety gates), then **Session 3** recovery/skills, then **Session 4** real validation with browser GUI state and unseen holdout examples.

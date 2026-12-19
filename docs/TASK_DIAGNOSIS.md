@@ -1,5 +1,7 @@
 # Task diagnosis — Session 1 (diagnosis only)
 
+> Status (2026-12-19): Session 2 measurement report is [task_session2.md](task_session2.md); the Session 3 handoff prompt is [session3_prompt.md](session3_prompt.md). Session 1 numbers below are preserved as early evidence.
+
 This source-level diagnosis maps Lucy's turn, tool, recovery, and verification path against [task_baseline.md](task_baseline.md). It establishes no production timing, latency win, GUI-state correctness, or data-loss event; code, evidence, and hypotheses are separated.
 
 ## Current turn path

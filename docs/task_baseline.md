@@ -1,5 +1,7 @@
 # Paired voice-thin baseline — 2026-12-18
 
+> Status (2026-12-19): later Session 2 measurements and limitations are in [task_session2.md](task_session2.md); the next prompt is [session3_prompt.md](session3_prompt.md). Baseline numbers below are preserved.
+
 ## Decision summary
 
 Four synthetic Turkish tasks asked for one new desktop text file. The simple task dictated two words, the intermediate task reversed their order, the complex task combined two input files in reverse order, and the novel fixture specified a digit transformation in a file (4821 to 9376). Novel means custom to this trial. Model training history is unknown. The independent check compares normalized content, exactly one new top-level .txt and unchanged original text. It ignores punctuation, case and whitespace differences. It does not inspect every possible side effect.
